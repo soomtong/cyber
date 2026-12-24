@@ -81,8 +81,8 @@ pub fn resolveGenericFunc(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig, params
         .instances = .empty,
         .mod = undefined,
     };
-    // The kind changes together with its payload. `Func.destroy` and `deinit_func_ct_values` read `data.generic`
-    // from the kind alone.
+    // The kind changes together with its payload. `Func.destroy` and `deinit_func_ct_values` look only at the kind
+    // before they read `data.generic`.
     func.type = .generic;
     func.data = .{ .generic = template };
     try c.resolveFunc(func, sig);
@@ -275,8 +275,8 @@ pub fn declareUseImport(c: *cy.Chunk, node: *ast.ImportStmt) !void {
         // Import all symbols into this module.
         for (import_c.syms.items) |sym| {
             // `syms` also holds what the declarations of the module own, like the methods of a type.
-            // Those are reached through their owner. As names of this module, the methods `show` of
-            // two imported types would be the same name declared twice.
+            // Those are reached through their owner. If they were names of this module, the methods `show`
+            // of two imported types would be the same name declared twice.
             if (sym.parent != @as(*cy.Sym, @ptrCast(import_c.sym))) {
                 continue;
             }
@@ -381,7 +381,7 @@ pub const ResolveContext = struct {
         }
     }
 
-    /// The slot of a new entry. On failure the entry is removed again.
+    /// Allocates the slot of a new entry. On failure the entry is removed again.
     fn newSlot(self: *ResolveContext, res: *std.StringHashMapUnmanaged(*CtParam).GetOrPutResult, name: []const u8) !void {
         const slot = self.chunk.heap.alloc.create(CtParam) catch |err| {
             _ = self.ct_params.remove(name);
@@ -541,23 +541,24 @@ pub fn pushResolveContext2(c: *cy.Chunk, ctx: ResolveContext, node: ?*ast.Node) 
 /// The most nested calls of a compile-time evaluation.
 pub const MaxInlineEvalCalls: u32 = 100;
 
-/// The most of the compiler's own stack that the nested calls of a compile-time evaluation may use. Each call
+/// The most bytes of the compiler's own stack that the nested calls of a compile-time evaluation may use. Each call
 /// evaluates its body on that stack, and a body with deeply nested expressions takes much more of it than a simple
-/// one: a debug build used about 35 KiB for a call of `count(n - 1)` and over 300 KiB for a body of 20 nested
+/// body. A debug build used about 35 KiB for a call of `count(n - 1)` and over 300 KiB for a body of 20 nested
 /// parentheses. The main thread has 8 MiB and a worker 16 MiB.
 pub const MaxInlineEvalStack: usize = 4 * 1024 * 1024;
 
 /// The most loop iterations and calls that compile-time evaluation may take in one compile, counted across the
-/// chunks of the compile (`Compiler.ct_eval_steps`). Without it a range `for` with a large end or a wide recursion
-/// held the compiler without end: unlike the VM, the evaluator sees no fuel, interrupt or memory limit (findings
-/// O-20). The test suite and the examples take at most a few thousand; a debug build runs about half a million a
-/// second and a release build several million.
+/// chunks of the compile (`Compiler.ct_eval_steps`). Without this limit a range `for` with a large end or a wide
+/// recursion held the compiler without end, because the evaluator, unlike the VM, sees no fuel, interrupt or memory
+/// limit (findings O-20). The test suite and the examples take at most a few thousand steps. A debug build runs about
+/// half a million steps a second and a release build several million.
 pub const MaxInlineEvalSteps: u32 = 1_000_000;
 
-/// The most steps of compile-time evaluation that one compile may take, counting also those of an analysis that
-/// overload matching discards (`Compiler.ct_eval_work`). `ct_eval_steps` gives those back, so a call nested in
-/// overloaded calls analyzed its arguments once for each candidate of each level and took the candidates to the
-/// power of the depth times `MaxInlineEvalSteps` (findings O-20, security review).
+/// The most steps of compile-time evaluation that one compile may take, including the steps of an analysis that
+/// overload matching discards (`Compiler.ct_eval_work`). `ct_eval_steps` does not keep the discarded steps, so it does
+/// not bound calls nested in overloaded calls. Their arguments are analyzed once for each candidate of each level.
+/// Without this limit that took the candidates to the power of the depth times `MaxInlineEvalSteps` (findings O-20,
+/// security review).
 pub const MaxInlineEvalWork: u32 = 4 * MaxInlineEvalSteps;
 
 /// Counts one loop iteration or call of compile-time evaluation at `node`.
@@ -574,10 +575,11 @@ pub fn countInlineEvalStep(c: *cy.Chunk, node: ?*ast.Node) !void {
     c.compiler.ct_eval_work += 1;
 }
 
-/// The most template instances (of types and functions) that one compile may create. An instance costs far more
-/// than a step of evaluation (about 1.6 ms in a debug build), so it has its own limit: a template that expands
-/// itself with two new arguments (`f[N - 1, P * 2]() + f[N - 1, P * 2 + 1]()`) doubled the instances with each level
-/// and took no evaluation steps (findings O-20). The test suite and the examples create at most about 2300 in a compile (core included).
+/// The most template instances (of types and functions) that one compile may create. Instances have their own limit
+/// because one costs far more than a step of evaluation (about 1.6 ms in a debug build) and takes no evaluation steps.
+/// A template that expands itself with two new arguments (`f[N - 1, P * 2]() + f[N - 1, P * 2 + 1]()`) doubled the
+/// instances with each level (findings O-20). The test suite and the examples create at most about 2300 in a compile
+/// (core included).
 pub const MaxTemplateInstances: u32 = 50_000;
 
 /// Counts one new template instance at `node`.
@@ -631,7 +633,8 @@ pub const CtStorage = struct {
     }
 };
 
-/// One message for both limits: which one a recursion meets first depends on the build and on the bodies.
+/// Reports that a call at compile time exceeds the limit of nested calls or of the stack. Both limits share one message
+/// because the build and the bodies decide which one a recursion meets first.
 fn reportInlineEvalTooDeep(c: *cy.Chunk, caller: ?*ast.Node) anyerror {
     return c.reportErrorFmt("The calls at compile time are nested too deeply. The limit is {} calls, and fewer when the bodies are large.", &.{v(MaxInlineEvalCalls)}, caller);
 }
@@ -708,16 +711,16 @@ pub fn resolveFuncVariant(c: *cy.Chunk, func: *cy.Func, resolve_new_types: bool,
     }
 }
 
-/// With recovery, whether the declaration `decl` failed to resolve earlier in this compile. Its error was
-/// reported there, so the caller fails with `error.CompileError` and no report of its own. It is marked failed
-/// too, and the declaration that asked for it does not report an error caused by the first.
+/// Whether the declaration `decl` failed to resolve earlier in this compile. Always false without recovery. The error
+/// of `decl` was reported then, so the caller fails with `error.CompileError` and no report of its own. The caller's
+/// declaration is marked failed too, so a declaration that asks for it does not report an error caused by the first.
 pub fn declFailed(c: *cy.Chunk, decl: *const anyopaque) bool {
     const compiler = c.compiler;
     return compiler.recover and compiler.reports.items.len > 0 and compiler.failed_decls.contains(decl);
 }
 
-/// With recovery, marks the declaration `decl` that failed to resolve (`declFailed`). Its state is half set:
-/// a struct still resolving, a const without a value.
+/// Marks the declaration `decl` as failed to resolve (`declFailed`). Does nothing without recovery. The state of such
+/// a declaration is half set: a struct still resolving, a const without a value.
 pub fn markDeclFailed(c: *cy.Chunk, decl: *const anyopaque) void {
     if (!c.compiler.recover) return;
     // Without memory the compile ends anyway, with the error that the caller returns.
@@ -823,7 +826,7 @@ pub fn ensure_resolved_func(c: *cy.Chunk, func: *cy.Func, resolve_new_types: boo
                 return c.reportError("An `@extern` function cannot be a method.", @ptrCast(func.decl));
             }
             // The program init calls `@initBindLib` of the `c` module for an extern function. Without `c` loaded
-            // that lookup is null, so the script is a compile error here instead.
+            // that lookup would be null, so it is a compile error here instead.
             if (c.compiler.chunk_map.get("c") == null) {
                 return c.reportError("An `#[extern]` function needs the `c` module. Add `use c`.", @ptrCast(func.decl));
             }
@@ -995,8 +998,9 @@ pub fn reserveConst(c: *cy.Chunk, parent: *cy.Sym, name: []const u8, decl: *ast.
     }
 }
 
-/// `deny_ffi`: a script chunk may not declare an extern function, global or function type. Such a declaration
-/// binds a symbol of the host process or of a library (`dlsym`) and calls it without a host function in between.
+/// Reports an extern function, global or function type in a script chunk, which `deny_ffi` does not allow. Such a
+/// declaration binds a symbol of the host process or of a library (`dlsym`) and calls it without a host function in
+/// between.
 pub fn reportDenyFfi(c: *cy.Chunk, node: *ast.Node) error{CompileError, OutOfMemory, FormatError, WriteFailed} {
     return c.reportErrorFmt("`#[extern]` is not allowed. The host disabled C FFI for this script (`deny_ffi`).", &.{}, node);
 }
@@ -1253,7 +1257,8 @@ pub fn getResolvedName(c: *cy.Chunk, name: []const u8, node: *ast.Node) !?NameRe
         if (ctx.ct_params.get(name)) |param| {
             const param_t = param.getType();
             if (param_t.id() == bt.Type and param.value.asPtr(*cy.Type).id() == bt.Dependent) {
-                // A parameter that no argument is bound to yet. A real argument can be `Any` (`Set[Any]`).
+                // No argument is bound to the parameter yet. `Any` does not mean that: it can be a real argument
+                // (`Set[Any]`).
                 return error.FoundDependentType;
             }
 
@@ -1266,7 +1271,8 @@ pub fn getResolvedName(c: *cy.Chunk, name: []const u8, node: *ast.Node) !?NameRe
         }
     }
 
-    // A local `const` of the function body, or one before a local `const` whose value is evaluated.
+    // A local `const` of the function body. While the value of a local `const` is evaluated, only the ones
+    // declared before it are found.
     if (search_c.local_consts.items.len > 0) {
         const found = switch (ctx.type) {
             .sym => cy.sema_local.lookupLocalConst(search_c, ctx.data.sym, null, name),
@@ -1605,8 +1611,8 @@ pub const DeclNamePathResult = struct {
     variant: bool,
 };
 
-/// `parent` of the declaration of `name` is not the name of a type or `T[]`: a receiver `&Dyn[Shape]`, `&Box[int]`,
-/// `[]int`.
+/// Reports a declaration of `name` whose `parent` is neither the name of a type nor `T[]`, such as a receiver
+/// `&Dyn[Shape]`, `&Box[int]` or `[]int`.
 fn reportDeclParent(c: *cy.Chunk, mod: *cy.Sym, name: []const u8, parent: *ast.Node) anyerror {
     const text = c.nodeString(parent);
     if (parent.type() == .index_expr and parent.cast(.index_expr).left.type() == .ident) {
@@ -1627,7 +1633,8 @@ fn reportDeclParent(c: *cy.Chunk, mod: *cy.Sym, name: []const u8, parent: *ast.N
         v(name), v(text)}, parent);
 }
 
-/// `p + 1` and `p[i]` of a pointer never reach a method of the type that it points to.
+/// Whether `name` is an operator or an index method. A pointer has its own operators and indexing, so `p + 1` and
+/// `p[i]` never reach a method of the type that `p` points to.
 fn isPtrOp(name: []const u8) bool {
     if (name.len == 0) return false;
     if (name[0] == '@') {
@@ -1720,20 +1727,20 @@ pub fn ensureDeclNamePath(c: *cy.Chunk, mod: *cy.Sym, parent_opt: ?*ast.Node, na
     };
 }
 
-/// The `@` methods that the resolution of a type reads (`sema_type.resolve_type_info`, `managed`) or that a
-/// template of core asks for once per instance (`@sendable`). Code that an earlier eval compiled destroys,
-/// copies and sends the values of the type without them.
+/// The `@` methods that cannot be declared for a type after it is resolved. The resolution of a type reads them
+/// (`sema_type.resolve_type_info`, `managed`), or a template of core asks for them once per instance (`@sendable`).
+/// Code that an earlier eval compiled destroys, copies and sends the values of the type without them.
 const late_decl_hooks = std.StaticStringMap(void).initComptime(.{
     .{"@deinit"}, .{"@copy"}, .{"@clone"}, .{"@send"},
 });
 
-/// The parent of a declaration (`fn (&V) m()`, `fn V :: f()`, `const V :: K`) when the name `V` is a `use`
+/// Returns the parent of a declaration (`fn (&V) m()`, `fn V :: f()`, `const V :: K`) when the name `V` is a `use`
 /// alias of the chunk.
 ///
-/// A `persist_main` eval sees what the earlier evals declared as aliases without a declaration
+/// A `persist_main` eval sees the declarations of the earlier evals as aliases that have no declaration of their own
 /// (`Compiler.compileInner`). The evals of a session are one module (`module.is_sym_visible`), so a type of an
-/// earlier eval takes the declaration: it joins the module of the type, which a surviving chunk owns. The
-/// compiler takes it out again when this compile fails or is discarded (`Compiler.dropLateDecls`).
+/// earlier eval can take a new declaration. The declaration joins the module of the type, which a surviving chunk
+/// owns. The compiler takes it out again when this compile fails or is discarded (`Compiler.dropLateDecls`).
 ///
 /// A `use` of this source names a symbol of another module, which does not take declarations.
 fn lateDeclParent(c: *cy.Chunk, alias: *cy.sym.UseAlias, parent_name: []const u8, name: []const u8, parent: *ast.Node) !*cy.Sym {
@@ -1743,8 +1750,9 @@ fn lateDeclParent(c: *cy.Chunk, alias: *cy.sym.UseAlias, parent_name: []const u8
     }
     var target = alias.sym;
     if (target.type == .type_const) {
-        // A type that an earlier eval's `const` body created takes the declaration. The compiler takes it out of
-        // that type's module when this compile fails, so the type is what is noted below.
+        // A type that an earlier eval's `const` body created takes the declaration. `noteLateDeclParent` below gets
+        // that type and not the const, because the compiler takes the declaration out of the type's module when this
+        // compile fails.
         const type_const = target.cast(.type_const);
         if (type_const.resolved and type_const.owns_type) {
             target = @ptrCast(type_const.type.sym());
@@ -1757,7 +1765,7 @@ fn lateDeclParent(c: *cy.Chunk, alias: *cy.sym.UseAlias, parent_name: []const u8
         return c.reportErrorFmt(other_module, &.{v(name), v(parent_name), v(parent_name)}, parent);
     }
     if (target.type == .type_alias or target.getMod() == null) {
-        // The caller reports a type alias and what is not a type.
+        // The caller reports a type alias and a symbol that is not a type.
         return target;
     }
     const owner = target.parent orelse {

@@ -1042,8 +1042,9 @@ beginSwitch:
             }
             RETURN(RES_PANIC);
         }
-        // A stop that came during the call, as in a C callback that returned zeroes to C (`host_call_func`):
-        // the next instruction would use the result. The fuel was counted at the checkpoint before the call.
+        // A stop can come during the call, as in a C callback that returned zeroes to C (`host_call_func`). Stop
+        // here, since the next instruction would use the result. The fuel was counted at the checkpoint before the
+        // call.
         if (UNLIKELY(*(volatile u8*)t->c.interrupt || t->c.fuel < 0)) {
             RETURN(RES_INTERRUPT);
         }
@@ -1614,7 +1615,7 @@ beginSwitch:
             NEXT();
         }
         if (f->host_depth != t->c.host_depth) {
-            // A host function called back into the VM. Its C frame can not be suspended.
+            // A host function called back into the VM. Its C frame cannot be suspended.
             panicStaticMsg(t, "Cannot suspend across a host call.");
             RETURN(RES_PANIC);
         }
@@ -1634,8 +1635,8 @@ beginSwitch:
         Value future = stack[pc[1]];
         Fiber* f = t->c.cur_fiber;
         if (f != NULL && f->host_depth == t->c.host_depth && zAwaitWaitsForCancel(t, future)) {
-            // The awaited thread and this one are cancelled by a scope above both: wait at this inst, where the
-            // scope cancels the fiber, like a `suspend` that runs this inst again.
+            // A scope above both threads cancels the awaited thread and this one. The fiber waits at this inst, where
+            // the scope cancels it, like a `suspend` that runs this inst again.
             f->pc = pc;
             f->fp = stack;
             FIBER_SWITCH_OUT(f, FIBER_SUSPENDED);
@@ -2012,10 +2013,12 @@ beginSwitch:
         NEXT();
     }
     CASE(CHK_ERR_SET): {
-        // After a call of a `#[bind]` function that returns an error set (`E`, pc[2] bit 1 clear) or a result with
-        // one (`E!T`, bit 1 set): the error that the host gave must be a name of the set. The error case of a result
-        // has tag 0, so a success costs one compare. Mode bit 2: a call through a function value, a function union
-        // or a trait, and the operand is the return type instead of the `*cy.Func`.
+        // Follows a call of a `#[bind]` function that returns an error set or a result with one. The error that the
+        // host gave must be a name of the set. The error case of a result has tag 0, so a success costs one compare.
+        // `pc[2]` is a mask:
+        // - 1: the function returns a result (`E!T`). Clear for an error set (`E`).
+        // - 2: the call went through a function value, a function union or a trait. The operand is the return type
+        //   instead of the `*cy.Func`.
         Value* val = stack + pc[1];
         bool is_result = (pc[2] & 1) != 0;
         if (!is_result || val[0] == 0) {
@@ -2029,7 +2032,7 @@ beginSwitch:
     CASE(GLOBAL_ADDR): {
         // The address of a global that holds heap values. The global belongs to the main thread (id 0): a spawned
         // thread that used it would race the main thread's refcounts and could leave a value of its own heap in it.
-        // A `@deinit` that runs at the end of the program can not use a global that is deinitialized already.
+        // A `@deinit` that runs at the end of the program cannot use a global that is deinitialized already.
         if (t->c.check_globals && !zCheckGlobal(t, READ_U48(6))) {
             RETURN(RES_PANIC);
         }

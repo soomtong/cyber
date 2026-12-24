@@ -1,6 +1,6 @@
--- Monads without higher-kinded types: the bind of `?T` and `!T` is already in the language (`?else return none`,
--- `!`), `[]T` gets one from a generic function, a `Writer[T]` gets one as a method that infers the next type, and
--- one `sequence` works for options, lists and results through an enum that names the type constructor, the way
+-- Monads without higher-kinded types. The bind of `?T` and `!T` is already in the language (`?else return none`,
+-- `!`). `[]T` gets one from a generic function, and a `Writer[T]` gets one as a method that infers the next type.
+-- One `sequence` works for options, lists and results. It takes an enum that names the type constructor, the way
 -- fp-ts names it with `URItoKind` in TypeScript:
 --   cyber examples/monads.cy
 

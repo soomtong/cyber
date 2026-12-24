@@ -4,8 +4,8 @@
 -- each pair of neighbours that is out of order, until a walk swaps nothing: up to n(n - 1)/2 comparisons, and one
 -- swap for each pair of elements that is out of order. Both are generic over the element type with a `less`
 -- function, and both are stable: equal elements keep their order. Without arguments, numbers from a seeded
--- generator and a few words are sorted, and a table shows how the counts grow with n; with numbers, those are
--- sorted:
+-- generator and a few words are sorted, and a table shows how the counts grow with n. Numbers given as arguments are
+-- sorted instead:
 --   cyber examples/sorting.cy
 --   cyber examples/sorting.cy 5 -2 9 1 5
 use os

@@ -7,7 +7,7 @@
 -- The graph keeps the links out of each node in a list (an adjacency list). A breadth-first search from a node
 -- finds every node it can reach; repeated from each node that no search found yet, it splits the graph into its
 -- connected components. Links that go one way can make a graph that is connected when the direction is ignored
--- (weakly) but where some node can not get back (not strongly). Kosaraju's algorithm finds the strongly connected
+-- (weakly) but where some node cannot get back (not strongly). Kosaraju's algorithm finds the strongly connected
 -- components with two depth-first searches: one on the graph and one on the graph with every link reversed.
 use os
 use regex

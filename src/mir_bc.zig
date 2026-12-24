@@ -63,21 +63,21 @@ pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !void {
     return reportFrameTooLarge(c, node, too_large);
 }
 
-/// No policy fits the function's frame in `emit.max_frame_regs` registers: reported at the local or the
-/// instruction whose registers went past the limit, as `emit.reserve_reg_at` reports it.
+/// Reports that no policy fits the function's frame in `emit.max_frame_regs` registers. The error is at the local or
+/// the instruction whose registers went past the limit, as in `emit.reserve_reg_at`.
 fn reportFrameTooLarge(c: *Chunk, func_node: *ast.Node, node: ?*ast.Node) anyerror {
-    // A local of an inlined callee belongs to another source: reported at the function. A template instance is
-    // generated in another chunk than its source, so the function's own source is the one compared.
+    // A local of an inlined callee belongs to another source, so its error is at the function. A template instance
+    // is generated in another chunk than its source, so the function's own source is the one compared.
     const at = if (node) |n| (if (n.src() == func_node.src()) n else func_node) else func_node;
     return c.reportErrorFmt(emit.frame_too_large_msg, &.{}, at);
 }
 
-/// How the registers are given, tried in order until the frame fits (`Gen.frameTooLarge`). Each takes some frames
-/// that the others do not; the first is the best on the examples (fewest instructions).
+/// How the registers are given. The policies are tried in order until the frame fits (`Gen.frameTooLarge`). Each one
+/// fits some frames that the others do not. The first is the best on the examples (fewest instructions).
 const Policy = struct {
-    /// Whether a call gives up its slots for a local the analysis does not cover (its address is taken) that
-    /// starts after its leads and lives across it (`Gen.needsAtCall`). It keeps the call's frame above that local,
-    /// but every such call then moves its values, which can make other frames larger.
+    /// Whether a call gives up its slots for a local that starts after the call's leads and lives across the call,
+    /// when the analysis does not cover the local because its address is taken (`Gen.needsAtCall`). This keeps the
+    /// call's frame above that local, but every such call then moves its values, which can make other frames larger.
     uncovered_needed: bool = false,
     /// Whether a lead also keeps off the slots reserved for another call (`PendingSlot`). That call keeps its
     /// slots, but the lead's own call moves its values, and the frame can grow.
@@ -91,8 +91,8 @@ const policies = [_]Policy{
     .{ .uncovered_needed = true, .pending_wants = true },
 };
 
-/// Generates the main block of a chunk through the MIR: its locals in the main frame, `end` at the end, and
-/// `ByteCodeBuffer.main_pc` · `mainStackSize`.
+/// Generates the main block of a chunk through the MIR. Its locals are in the main frame and its code ends with `end`.
+/// Sets `ByteCodeBuffer.main_pc` and `mainStackSize`.
 pub fn genMainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !void {
     const cache = &c.compiler.mir_cache;
     if (cache.body == null) cache.body = mir.Body.init(c.alloc, .main, null, stmt.base.node);
@@ -127,10 +127,12 @@ pub fn genMainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !void {
     return reportFrameTooLarge(c, node, too_large);
 }
 
-/// What generating a function adds to the chunk, to take back when the frame does not fit (`Gen.frameTooLarge`):
-/// the function is then generated with the next `Policy`, and after the last its frame is a compile error. Left as
-/// they are, since the next try writes them again or they are only looked up: `buf.markers` and the `pc` in
-/// `genSymMap` (the same pc), the pointer layouts and constant strings (pools), `ensureFunc` (the same id).
+/// What generating a function adds to the chunk, to take back when the frame does not fit (`Gen.frameTooLarge`).
+/// The function is then generated with the next `Policy`. After the last policy its frame is a compile error.
+/// These are not taken back, since the next try writes them again or they are only looked up:
+/// - `buf.markers` and the `pc` in `genSymMap` (the same pc)
+/// - the pointer layouts and constant strings (pools)
+/// - `ensureFunc` (the same id)
 const Snapshot = struct {
     ops: usize,
     opcodes: usize,
@@ -288,8 +290,8 @@ pub const Cache = struct {
     }
 };
 
-/// `n` items of `list`, which keeps its memory for the next function. The items are undefined (and not filled as
-/// `clearRetainingCapacity` fills them in a safe build).
+/// Returns `n` undefined items of `list`, which keeps its memory for the next function. The items are not filled,
+/// unlike with `clearRetainingCapacity`, which fills them in a safe build.
 fn take(comptime T: type, alloc: std.mem.Allocator, list: *std.ArrayList(T), n: usize) ![]T {
     list.items.len = 0;
     try list.ensureTotalCapacity(alloc, n);
@@ -321,16 +323,17 @@ fn closeRanges(open: *std.DynamicBitSetUnmanaged, ranges: []LiveRange, end: u32)
     open.unsetAll();
 }
 
-/// A lead whose registers are a slot of a call's frame (`Gen.assignRegs`): the call's return slot for its
-/// destination, or an argument's slot. The call then finds the value where it wants it (`Gen.frameStart`).
+/// The slot of a call's frame that a lead takes as its registers (`Gen.assignRegs`): the return slot for the
+/// destination of the call, or the slot of an argument. The call then finds the value where it wants it
+/// (`Gen.frameStart`).
 const Want = struct {
     /// The block that ends with the call, or `none_block`.
     call: BlockId,
-    /// From the first register of the frame (`FrameShape`).
+    /// The offset of the slot from the first register of the frame (`FrameShape`).
     off: u32,
     /// The call whose return slot the lead is, or `none_block`. An argument slot of a later call overrides the return
-    /// slot (`call` then names the later call): the earlier call's frame then starts at the lead (`frameStart`), so
-    /// its result is written straight into the argument slot.
+    /// slot, and `call` then names the later call. The frame of the earlier call starts at the lead (`frameStart`),
+    /// so its result is written straight into the argument slot.
     dest: BlockId = none_block,
 };
 
@@ -348,7 +351,8 @@ const PendingSlot = struct {
 /// the arguments.
 const FrameShape = struct {
     ret_t: *cy.Type,
-    /// The registers of the return slot: a generator's also holds the `?T` of its `yield`s (`emit.callRetSlotType`).
+    /// The size of the return slot in registers. The slot of a generator also holds the `?T` of its `yield`s
+    /// (`emit.callRetSlotType`).
     slot_size: u32,
     args_off: u32,
 };
@@ -500,9 +504,10 @@ const Gen = struct {
         }
     }
 
-    /// The code emitted next comes from the inline site `site` (`mir.no_inline` for the body's own code). Ends the
-    /// entries of `inline_sites` that do not contain it and starts the ones it needs, so the entries are ordered by
-    /// their start and each one is inside its parent (`debug.getInlineSite`). Its debug symbols name its frame.
+    /// Sets `site` as the inline site of the code emitted next (`mir.no_inline` for the body's own code). Ends the
+    /// entries of `inline_sites` that do not contain that code and starts the ones it needs, so the entries are
+    /// ordered by their start and each one is inside its parent (`debug.getInlineSite`). The debug symbols of the
+    /// code name the frame of the site.
     fn enterSite(self: *Gen, site: u32) !void {
         if (site == self.cur_site) return;
         const c = self.c;
@@ -558,7 +563,8 @@ const Gen = struct {
         return j;
     }
 
-    /// The node that a diagnostic of code from `site` points to: a node of the callee is in another source.
+    /// The node that a diagnostic of code from `site` points to. For inlined code it is the site's `root_node`, since a
+    /// node of the callee is in another source.
     fn siteNode(self: *Gen, site: u32, node: *ast.Node) *ast.Node {
         return if (site == mir.no_inline) node else self.sites[site].root_node;
     }
@@ -695,10 +701,10 @@ const Gen = struct {
         var cur = Sets.view(self.bit_words, &next_set, words_per, nl);
 
         // May-live sets at the start of each block: a forward union to a fixed point, which gives the live ranges
-        // too. The layout order is a reverse postorder of the body with the side code after its sites, so a block
-        // takes in what its blocks earlier in the order give it before it is visited: only a change along an edge back
-        // starts another round, and the ranges of that round are made again. The lowering ends the locals of a loop
-        // body before its edge back, so that is rare.
+        // too. The layout order is a reverse postorder of the body with the side code after its sites. So when a block
+        // is visited, it has already taken in the sets of its predecessors that are earlier in the order. Only a
+        // change along an edge back starts another round, which makes the ranges again. The lowering ends the locals
+        // of a loop body before its edge back, so another round is rare.
         try mir.layoutSplit(body, alloc, &cache.order_scratch, &cache.order, &self.main_len);
         self.order = cache.order.items;
         const main_len = self.main_len;
@@ -712,9 +718,10 @@ const Gen = struct {
         // of a block, a statement, or the end of a block. A local that is live at no point gets no range and shares
         // registers with anything.
         // The side code (cancel pads, the deinit code) comes after the body. A local of the body that is live there is
-        // live at each site that goes there, so its range in the body holds its registers: stretching it to the side
-        // code would keep them from everything in between. Only the locals that start in the side code get ranges
-        // there, and those keep off the registers of every local of the body that the side code has live (`pinned`).
+        // live at each site that goes there, so its range in the body holds its registers. Stretching the range to the
+        // side code would keep the registers from everything in between. Only the locals that start in the side code
+        // get ranges there, and those keep off the registers of every local of the body that the side code has live
+        // (`pinned`).
         const none = std.math.maxInt(u32);
         const ranges = try take(LiveRange, alloc, &cache.ranges, nl);
         // The locals in the order their ranges start: the points are visited in order, and the locals live at the
@@ -899,7 +906,7 @@ const Gen = struct {
         var top = base;
         for (ranges[first..]) |r| {
             if (r.start != none) continue;
-            // Live nowhere: the registers above the base, which nothing can be using when it is.
+            // Live at no point: it gets the registers from the base, which it can share with anything.
             if (base + self.sizes[r.local] > emit.max_frame_regs) return self.frameTooLarge(body.locals.items[r.local].node);
             self.regs[r.local] = @intCast(base);
             top = @max(top, base + self.sizes[r.local]);
@@ -933,8 +940,8 @@ const Gen = struct {
                 fill[w.call] += 1;
             }
         }
-        // The slots of the leads that start later, of the calls whose frames are placed: a local that is live when
-        // such a lead starts keeps off its slot, or the lead would not get it.
+        // The slots that calls with a placed frame keep for their leads that start later. A local that is live when
+        // such a lead starts keeps off the slot, or the lead would not get it.
         const pending = &cache.pending;
         pending.items.len = 0;
         // The ranges still running, by their first register.
@@ -980,9 +987,9 @@ const Gen = struct {
             var fit = true;
             placed: {
                 if (w.call == none_block) break :placed;
-                // The frame starts above the locals that may be live at the call and that the call does not take
-                // in. A local that starts later and is live there can still end up above it: the call then moves
-                // the values (`frameStart`).
+                // The frame starts above the locals that may be live at the call, except those that take a slot of
+                // the frame. A local that starts later and is live at the call can still end up above the start of
+                // the frame. The call then moves the values (`frameStart`).
                 if (frame_base[w.call] == none) {
                     // A destination placed already in a slot of a later call (`Want.dest`) starts the frame, when
                     // nothing else live at the call is above it.
@@ -998,9 +1005,9 @@ const Gen = struct {
                     }
                     if (dest_reg) |d| p = if (d >= p) d else @max(p, d + self.sizes[dl]);
                     frame_base[w.call] = @intCast(p);
-                    // Only when an argument places the frame: it starts close to the call. A destination is often a
-                    // local that starts long before, and keeping the slots free that long would raise the frames of
-                    // the locals in between.
+                    // The slots are kept free only when an argument places the frame, since an argument starts close to
+                    // the call. A destination is often a local that starts long before, and keeping the slots free
+                    // that long would raise the frames of the locals in between.
                     if (w.dest != w.call) {
                         for (call_leads[call_first[w.call]..call_first[w.call + 1]]) |y| {
                             if (!LiveRange.lessThan({}, r, ranges[y])) continue;
@@ -1056,12 +1063,14 @@ const Gen = struct {
         self.reach(top);
     }
 
-    /// Picks the leads that take a slot of a call's frame (`Want`): the destination of a call, when the old value of
-    /// its group is not needed in the cancel pad (the callee can write the slot before it is cancelled) and no
-    /// member's address is taken (the callee writes the slot before it returns, and code that runs after that, like
-    /// a destructor, can read or write the local through a pointer: `s = f(&s)`), and an argument whose group is not
-    /// needed after the call (the callee owns its arguments' registers). Only calls of the body: the side code keeps
-    /// its frames above the pinned locals.
+    /// Picks the leads that take a slot of a call's frame (`Want`):
+    /// - The destination of a call, when the old value of its group is not needed in the cancel pad and no member's
+    ///   address is taken. The callee can write the slot before it is cancelled. It also writes the slot before it
+    ///   returns, and code that runs after that, like a destructor, can read or write the local through a pointer
+    ///   (`s = f(&s)`).
+    /// - An argument whose group is not needed after the call. The callee owns its arguments' registers.
+    ///
+    /// Only the calls of the body are looked at: the side code keeps its frames above the pinned locals.
     fn wantFrameSlots(self: *Gen, first: LocalId, ranges: []const LiveRange, term_pos: []const u32) !void {
         const c = self.c;
         const alloc = c.alloc;
@@ -1125,13 +1134,13 @@ const Gen = struct {
             }
         }
         // The scan places a lead in its slot when the lead starts, and the frame of that call starts above the locals
-        // then live across it. A lead that starts later, is live across the call and does not go into it would
-        // then be placed under the frame or in it, and the call would move every value (`frameStart`): such a call
-        // gives up its slots, and its frame starts above everything (`n2b`-like: `t := a; k := one(); f(.., t, k)`
-        // with `k` used after the call).
-        // Only the leads that start before the local give up: the frame of the call is placed when the first lead
-        // left starts, above the local. A lead that gives up the slot of a later call goes back to the return slot
-        // of its own call (`Want.dest`), which is checked again.
+        // then live across the call. Another lead can start later, be live across the call and not go into its frame.
+        // It would be placed under the frame or in it, and the call would move every value (`frameStart`). Such a
+        // call gives up its slots, and its frame starts above everything. An example (`n2b`-like) is
+        // `t := a; k := one(); f(.., t, k)` with `k` used after the call.
+        // Only the leads that start before that other lead give up their slots. The frame of the call is then placed
+        // when the first lead left starts, above the other lead. A lead that gives up the slot of a later call goes
+        // back to the return slot of its own call (`Want.dest`), which is checked again.
         var again = true;
         while (again) {
             again = false;
@@ -1159,10 +1168,10 @@ const Gen = struct {
         }
     }
 
-    /// Whether the value of a member of the group led by `ld` is known to be needed after the call that ends block
-    /// `b`, or the call reads it: the call's frame can not cover its registers (`deadAtCall`). The analysis covers
-    /// the locals live across a call (`Input.across_calls`) but those whose address is taken: such a local counts
-    /// only under `Policy.uncovered_needed`.
+    /// Whether the call that ends block `b` reads a member of the group led by `ld`, or the value of a member is known
+    /// to be needed after the call. The call's frame cannot cover the registers of the group then (`deadAtCall`).
+    /// The analysis covers the locals live across a call (`Input.across_calls`), except those whose address is
+    /// taken. Such a local counts as needed after the call only under `Policy.uncovered_needed`.
     fn needsAtCall(self: *Gen, ld: LocalId, next: []const LocalId, b: BlockId, callee: mir.Callee, args: []const mir.Operand) bool {
         const lists = &self.cache.coalesce;
         var m = ld;
@@ -1194,11 +1203,11 @@ const Gen = struct {
         return .{ .ret_t = ret_t, .slot_size = slot_size, .args_off = slot_size + 4 + extra };
     }
 
-    /// The first register of the frame of the call that ends the block being generated, when the registers of the
-    /// leads that `wantFrameSlots` gave its slots are where it wants them: every other local that may be live
-    /// here is below it, or holds no value that is needed after the call and is not an operand of it (a temporary
-    /// already moved into another, whose storage ends after the call). Otherwise `null`: the frame starts at the
-    /// first free register, and the values are moved.
+    /// The first register of the frame of the call that ends the block being generated, when the leads that
+    /// `wantFrameSlots` gave its slots are in the registers where the call wants them. Every other local that may be
+    /// live here must be below the frame, or hold no value that is needed after the call and not be an operand of the
+    /// call. An example of the second is a temporary already moved into another, whose storage ends after the call.
+    /// Otherwise `null`: the frame starts at the first free register, and the values are moved.
     fn frameStart(self: *Gen, dest: ?mir.Place, callee: mir.Callee, args: []const mir.Operand, shape: FrameShape) ?Reg {
         const b = self.cur_block;
         const first = self.body.firstFree();
@@ -1238,8 +1247,8 @@ const Gen = struct {
         return @intCast(p);
     }
 
-    /// Whether the registers of `x` hold nothing that the call ending the block being generated needs, or that is
-    /// needed after it (on a normal edge or in its cancel pad), so the call's frame can cover them.
+    /// Whether the frame of the call that ends the block being generated can cover the registers of `x`: they hold
+    /// nothing that the call needs, and nothing that is needed after it on a normal edge or in its cancel pad.
     fn deadAtCall(self: *Gen, x: LocalId, callee: mir.Callee, args: []const mir.Operand) bool {
         const lists = &self.cache.coalesce;
         if (!lists.covers(x) or lists.liveAfter(self.body, self.cur_block, x)) return false;
@@ -1256,10 +1265,10 @@ const Gen = struct {
         return true;
     }
 
-    /// Trace builds: the locals that may be live at this point of block `b` hold different registers. In the side
-    /// code two locals of the body may share them: each is live at some of the sites that go there, and the side
-    /// code uses only what is live at all of them (`mir.verify`), which the ranges in the body keep apart. That is
-    /// checked by `checkSideUses`.
+    /// Checks in trace builds that the locals that may be live at this point of block `b` hold different registers. In
+    /// the side code two locals of the body may share registers, since each is live at some of the sites that go
+    /// there. The side code uses only the locals that are live at all of those sites (`mir.verify`), and the ranges
+    /// in the body keep these apart. `checkSideUses` checks that.
     fn checkLiveRegs(self: *Gen, b: BlockId, side: bool) !void {
         const alloc = self.c.alloc;
         var held: std.ArrayList(LocalId) = .empty;
@@ -1295,8 +1304,8 @@ const Gen = struct {
         }
     }
 
-    /// Trace builds: each statement and the terminator of the side block `b` uses no local that shares registers with
-    /// another local that may be live there.
+    /// Checks in trace builds that no statement of the side block `b`, nor its terminator, uses a local that shares
+    /// registers with another local that may be live there.
     fn checkSideUses(self: *Gen, b: BlockId) !void {
         const alloc = self.c.alloc;
         const body = self.body;
@@ -1340,8 +1349,8 @@ const Gen = struct {
         }
     }
 
-    /// The frame does not fit: the caller takes the function's code back and tries the next `Policy`, and reports
-    /// the error at `node` after the last (`Snapshot`).
+    /// Returns the error for a frame that does not fit. The caller takes the function's code back and tries the next
+    /// `Policy`. After the last policy it reports the error at `node` (`Snapshot`).
     fn frameTooLarge(self: *Gen, node: ?*ast.Node) anyerror {
         self.too_large = node;
         return error.FrameTooLarge;
@@ -1360,7 +1369,7 @@ const Gen = struct {
         return @intCast(end);
     }
 
-    /// The frame reaches register `end` (exclusive).
+    /// Records that the frame reaches register `end` (exclusive).
     fn reach(self: *Gen, end: usize) void {
         if (end > self.c.cur_proc.max_regs) self.c.cur_proc.max_regs = @intCast(end);
     }
@@ -1408,9 +1417,9 @@ const Gen = struct {
                     t = f.type;
                 },
                 .deref => {
-                    // A pointer in registers starts a register: the low half of it on wasm32, whose upper half the
-                    // VM does not read. A 4-byte pointer field can also be the upper half (F-156): it is loaded
-                    // through the local's address.
+                    // A pointer in registers is at the start of a register. On wasm32 it is the low half, and the VM
+                    // does not read the upper half. A 4-byte pointer field can also be the upper half (F-156). It is
+                    // then loaded through the local's address.
                     if (in_mem) {
                         const ptr = try self.takeScratch(1);
                         try emit.push_load(c, ptr, base, @intCast(off), t, node);
@@ -1777,11 +1786,12 @@ const Gen = struct {
         for (regs, 0..) |r, i| c.buf.ops.items[start + 7 + i].val = r;
     }
 
-    /// A struct's fields into the registers from `dst`. Every operand is read before a field is
-    /// written: one can be in the destination (`s = {x=s.y, y=s.x}`). Fields that cover whole registers are moved
-    /// there; otherwise the fields are stored through the address of `dst` with the gaps zeroed.
-    /// `lift` of an `init`: the operands are read, then the box is made and the fields are
-    /// stored into it. A box made first would leak when a cancel comes while a field is computed (N-67).
+    /// Generates the `lift` of an `init`: the operands are read, then the box is made and the fields are stored into
+    /// it. A box made first would leak when a cancel comes while a field is computed (N-67).
+    ///
+    /// `genInit` puts a struct's fields into the registers from `dst` instead. It reads every operand before it writes
+    /// a field, since an operand can be in the destination (`s = {x=s.y, y=s.x}`). Fields that cover whole registers
+    /// are moved there. Otherwise the fields are stored through the address of `dst` with the gaps zeroed.
     fn genInitBox(self: *Gen, t: *cy.Type, dst: Reg, ops: []const mir.Operand, node: *ast.Node) !void {
         const c = self.c;
         const fields = try self.initFields(t, ops);
@@ -2133,15 +2143,16 @@ const Gen = struct {
         }
     }
 
-    /// The deinit code and the resume point of the `ret_gen` or `ret_y` at `pc`, whose resume offset is operand
-    /// `operand`. The VM runs the deinit code from the next instruction, and takes a resume offset that points there
-    /// as no deinit code. The deinit code is laid out right after the site: in a long generator a jump to the side
-    /// code would be out of reach. The resume block comes after it, and its offset is patched when it is placed.
+    /// Generates the deinit code and the resume point of the `ret_gen` or `ret_y` at `pc`, whose resume offset is
+    /// operand `operand`. The VM runs the deinit code from the next instruction. A resume offset that points to the
+    /// next instruction tells it that there is no deinit code. The deinit code is laid out right after the site: in a
+    /// long generator a jump to the side code would be out of reach. The resume block comes after the deinit code, and
+    /// the resume offset is patched when that block is placed.
     fn genResume(self: *Gen, pc: usize, operand: usize, kind: @FieldType(Fixup, "kind"), resume_: BlockId, deinit_code: ?BlockId,
         next: ?BlockId, node: *ast.Node) !void {
         const c = self.c;
         if (deinit_code) |d| {
-            // Not the next block only if the layout changes: a jump there keeps the code right.
+            // `d` is the next block unless the layout changes. A jump to it then keeps the code right.
             try self.jumpTo(d, next, node);
             std.debug.assert(!self.isPlaced(resume_));
             try self.fixups.append(c.alloc, .{ .pc = @intCast(pc), .kind = kind, .target = resume_, .node = node });
@@ -2151,8 +2162,8 @@ const Gen = struct {
         }
     }
 
-    /// `gen_next` · `gen_end`: the generator's frame runs above `base`, and its
-    /// return slot is the `?T` at `ret`. Returns the pc of the instruction.
+    /// Generates a `gen_next` or a `gen_end` and returns the pc of the instruction. The generator's frame runs above
+    /// `base`, and its return slot is the `?T` at `ret`.
     fn genGenCall(self: *Gen, dest: ?mir.Place, callee: mir.Callee, node: *ast.Node) !u32 {
         const c = self.c;
         const op = switch (callee) {
@@ -2173,9 +2184,8 @@ const Gen = struct {
         return pc;
     }
 
-    /// The call frame starts above the locals: the return value, the call info with the callee slot
-    /// (four registers, `FrameShape`), then the arguments.
-    /// Returns the pc of the call instruction.
+    /// Generates a call and returns the pc of the call instruction. The call frame starts above the locals: the return
+    /// value, the call info with the callee slot (four registers, `FrameShape`), then the arguments.
     fn genCall(self: *Gen, dest: ?mir.Place, callee: mir.Callee, args: []const mir.Operand, node: *ast.Node) !u32 {
         const c = self.c;
         if (callee == .gen_next or callee == .gen_end) return self.genGenCall(dest, callee, node);
@@ -2259,8 +2269,8 @@ const Gen = struct {
         return pc;
     }
 
-    /// `release` of the counted pointer at `place`, and on the last one a call of `deinit` with the object.
-    /// Returns the pc of the call: the destructor runs under this frame.
+    /// Generates a `release` of the counted pointer at `place` and, for the last reference, a call of `deinit` with
+    /// the object. Returns the pc of the call, since the destructor runs under this frame.
     fn genDrop(self: *Gen, place: mir.Place, optional: bool, deinit_fn: *cy.Func, node: *ast.Node) !u32 {
         const c = self.c;
         const reg = try self.operandReg(.{ .copy = place }, node);
@@ -2279,15 +2289,15 @@ const Gen = struct {
         return call_pc;
     }
 
-    /// Makes the frame's pointer layout (`ptr_layout_builder`) the one of the site being generated: the
-    /// parameters, and the locals whose storage may be live here (`bc_emit.push_site_ptr_layout`). In the body a
-    /// local that shares its registers with another is live only where that one is not. In the side code two such
-    /// locals can both be marked: the side code reads neither, and a register is patched only when its value points
-    /// into the old stack. The call frame above the locals is the callee's, but its arguments are marked too: a
-    /// host function has no layout of its own. `trait_obj` is the trait object of a trait call, in the two registers
-    /// before `args_reg` (`genCall`).
-    /// `frame` is where `frameStart` put the call's frame: a local whose registers reach into it holds no value then
-    /// (`deadAtCall`) or is an argument in its slot, marked as an argument.
+    /// Sets the frame's pointer layout (`ptr_layout_builder`) to the one of the site being generated: the parameters,
+    /// and the locals whose storage may be live here (`bc_emit.push_site_ptr_layout`). In the body a local that shares
+    /// its registers with another is live only where the other is not. In the side code two such locals can both be
+    /// marked. That is safe: the side code reads neither, and a register is patched only when its value points into
+    /// the old stack. The call frame above the locals is the callee's, but its arguments are marked too, since a host
+    /// function has no layout of its own.
+    /// - `trait_obj` is the trait object of a trait call, in the two registers before `args_reg` (`genCall`).
+    /// - `frame` is where `frameStart` put the call's frame. A local whose registers reach into the frame holds no
+    ///   value then (`deadAtCall`), or it is an argument in its slot and is marked as an argument.
     fn setSiteLayout(self: *Gen, trait_obj: ?mir.Operand, args: []const mir.Operand, args_reg: usize, frame: ?Reg) !void {
         const c = self.c;
         const builder = &c.buf.ptr_layout_builder;
@@ -2381,7 +2391,8 @@ fn checkResumeOffset(c: *Chunk, offset: usize, node: *ast.Node) !u16 {
     return @intCast(offset);
 }
 
-/// The width that a `sext` or a `zext` of `t` extends from: a pointer's or a borrow's is its size (`mir_lower.widenBits`).
+/// The width that a `sext` or a `zext` of `t` extends from. For a pointer or a borrow it is its size
+/// (`mir_lower.widenBits`).
 fn widenBits(t: *cy.Type) u32 {
     return switch (t.kind()) {
         .pointer, .borrow, .ex_borrow => @intCast(t.size() * 8),

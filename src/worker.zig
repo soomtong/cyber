@@ -27,8 +27,9 @@ pub const Task = struct {
 
 /// Bumped when a task is queued or finishes, and on an interrupt. A thread that waits for a spawned thread
 /// (`await`, `Future.wait_any`, `Fiber.wait_ready`) sleeps on it instead of spinning.
-/// Not behind `Pool.mutex`: `cl_vm_interrupt` can be called from a signal handler. One for the process, not a
-/// `Pool` field: `vm.h` mirrors the layout of `VM`. Another VM's event only wakes a waiter once more.
+/// It is not behind `Pool.mutex` because `cl_vm_interrupt` can be called from a signal handler. The process has one
+/// counter instead of a field in each `Pool` because `vm.h` mirrors the layout of `VM`. An event of another VM only
+/// wakes a waiter once more.
 var progress: std.atomic.Value(u32) = .init(0);
 
 pub const Pool = struct {
@@ -42,8 +43,9 @@ pub const Pool = struct {
     workers: []Worker,
     active_workers: usize,
     num_workers: usize,
-    // Workers for the CPU: `active_workers - blocked_workers` that run code stay below this, and `workers` has room
-    // for `MaxBlockedWorkers` more that wait in a blocking call (a socket, a sleep).
+    // Workers for the CPU: a new worker starts only while fewer than this many run code
+    // (`active_workers - blocked_workers`), with one more allowed for each of `waiting_threads`. `workers` has room for
+    // `MaxBlockedWorkers` more that wait in a blocking call (a socket, a sleep).
     cpu_workers: usize,
     // Active workers between `enterBlocking` and `exitBlocking` (`c.blocking_begin()`, a socket of `net`), or between
     // `beginWait` and `endWait` (`await`).
@@ -51,8 +53,8 @@ pub const Pool = struct {
     // Tasks in `task_queue`.
     queued_tasks: usize,
     task_queue: std.DoublyLinkedList,
-    // Threads that are not workers (the main thread) between `beginWait` and `endWait`. Each leaves its CPU to one more
-    // worker.
+    // Threads that are not workers (the main thread) between `beginWait` and `endWait`. Each of them leaves its CPU to
+    // one more worker.
     waiting_threads: usize,
     // Set by `deinit`. Workers that wake up exit instead of waiting again.
     shutdown: bool,
@@ -94,10 +96,10 @@ pub const Pool = struct {
         cy.fiber_wait.wakePollers();
     }
 
-    /// `notifyProgress` for a signal handler (`cl_vm_interrupt`). It does not build the process `Io`: before it
-    /// is built no thread waits in `waitProgress`, which builds it first. The wake itself is one system call on
-    /// Linux, the Apple systems and FreeBSD. Elsewhere the futex can be a userland one with locks (Windows), so
-    /// only the epoch moves, and a waiter sees it within the timeout of `waitProgress`.
+    /// `notifyProgress` for a signal handler (`cl_vm_interrupt`). It does not build the process `Io`: `waitProgress`
+    /// builds the `Io` before it waits, so without an `Io` there is no thread to wake.
+    /// The wake is one system call on Linux, the Apple systems and FreeBSD. Elsewhere the futex can be a userland one
+    /// with locks (Windows), so only the epoch moves, and a waiter sees it within the timeout of `waitProgress`.
     pub fn notifyProgressFromSignal(self: *Pool) void {
         _ = self;
         if (comptime builtin.single_threaded) return;
@@ -147,8 +149,8 @@ pub const Pool = struct {
     }
 
     /// Stops and joins the worker threads. The caller has stopped the tasks first (`VM.stopSpawnedThreads`).
-    /// Workers used to outlive the VM, waiting on the condition inside the freed pool; a later VM at the same
-    /// address could wake them into freed memory.
+    /// A worker that outlived the VM would wait on the condition inside the freed pool, and a later VM at the same
+    /// address could wake it into freed memory.
     pub fn deinit(self: *Pool, alloc: std.mem.Allocator) void {
         if (comptime !builtin.single_threaded) {
             self.mutex.lockUncancelable(stdx.io());
@@ -168,15 +170,15 @@ pub const Pool = struct {
         if (comptime builtin.single_threaded) return error.Unsupported;
         // The CPU is taken: the task waits in the queue for a worker that ends a task or blocks.
         if (self.active_workers - self.blocked_workers + self.queued_tasks >= self.cpu_workers + self.waiting_threads) return;
-        // An idle worker takes one queued task: the task being added needs a worker of its own when the queued ones
-        // already have all the idle workers. Otherwise a second `spawn` right after a first waits until a task ends,
-        // which a task that waits on the main thread (a server) never does.
+        // Each idle worker takes one queued task. When the queued tasks already have all the idle workers, the task
+        // being added needs a worker of its own. Otherwise a second `spawn` right after a first one waits until a task
+        // ends, and a task that waits on the main thread (a server) never ends.
         if (self.active_workers + self.queued_tasks < self.num_workers) return;
         try self.startWorker();
     }
 
-    /// A thread began to wait: one more worker starts when tasks wait in the queue, no idle worker can take them, and
-    /// fewer workers than CPUs run code.
+    /// Starts one more worker after a thread began to wait, when tasks wait in the queue, no idle worker can take them,
+    /// and fewer workers than CPUs run code.
     // Assumes in critical section.
     fn startWorkerForQueue(self: *Pool) !void {
         const idle = self.num_workers - self.active_workers;
@@ -247,8 +249,8 @@ pub const Pool = struct {
         task.data.thread.fut_sync_state.queued_task = null;
     }
 
-    /// Runs the task of `state` on the calling OS thread when no worker has taken it yet. For a thread that waits only
-    /// for this task: it would do nothing else until the task ends. Returns false when the task is not in the queue.
+    /// Runs the task of `state` on the calling OS thread when no worker has taken it yet. Returns false when the task
+    /// is not in the queue. For a thread that waits only for this task and would do nothing else until the task ends.
     pub fn runTaskOf(self: *Pool, state: *cy.sync.FutureSyncState) bool {
         if (comptime builtin.single_threaded) return false;
         self.mutex.lockUncancelable(stdx.io());
@@ -263,12 +265,13 @@ pub const Pool = struct {
         return true;
     }
 
-    /// The calling thread is about to wait for other threads, until `endWait`. It does not run the queued tasks
-    /// itself: a task runs to its end before the wait looks again, and it can wait for what the calling thread does
-    /// next (a server whose client is the calling thread). The thread leaves its place for the CPU to a worker instead,
-    /// and one more starts when the queue needs it.
-    /// Returns false when no worker can take the queued tasks (the pool can not grow) and `can_help`: the thread does not
-    /// wait then, and runs one (`run_queued_task`), so that threads that wait on each other's queued tasks go on.
+    /// Marks the calling thread as waiting for other threads, until `endWait`. The thread leaves its place for the CPU
+    /// to a worker, and one more worker starts when the queue needs it.
+    /// The thread does not run the queued tasks itself: a task runs to its end before the wait looks again, and the
+    /// task can wait for what the calling thread does next (a server whose client is the calling thread).
+    /// Returns false when `can_help` is set and no worker can take the queued tasks because the pool cannot grow. The
+    /// thread then does not wait and runs one of them (`run_queued_task`), so that threads that wait on each other's
+    /// queued tasks go on.
     pub fn beginWait(self: *Pool, can_help: bool) bool {
         if (comptime builtin.single_threaded) return true;
         self.mutex.lockUncancelable(stdx.io());
@@ -283,7 +286,7 @@ pub const Pool = struct {
         return false;
     }
 
-    /// The wait of `beginWait` ended.
+    /// Ends the wait of `beginWait`.
     pub fn endWait(self: *Pool) void {
         if (comptime builtin.single_threaded) return;
         self.mutex.lockUncancelable(stdx.io());
@@ -359,7 +362,7 @@ pub const Pool = struct {
                     sync_state.outcome = failed;
                     if (@cmpxchgStrong(u8, &sync_state.state, 0, failed, .acq_rel, .monotonic) != null) {
                         // The owner destructed the future (6). Nobody reads the message, unless a `Scope` waits for
-                        // the thread: it panics with it.
+                        // the thread: the scope panics with the message.
                         if (sync_state.scoped == 0) if (msg) |m| {
                             sync_state.panic_msg_ptr = null;
                             sync_state.panic_msg_len = 0;
@@ -411,10 +414,10 @@ pub const Pool = struct {
 
     /// Destructs a done thread's result in the thread's own heap and frees the thread. The caller owns the
     /// thread exclusively: the producer after the owner abandoned the future (6), or the owner after 2.
-    /// Runs the thread's drop function on the calling OS thread, like `run_queued_task` runs a task there.
-    /// Then nothing of the thread holds a heap object, so what is left is a `^T` cycle (`Thread.check_memory`):
-    /// returns its panic message, allocated with `pool.alloc`, and the heap is swept without `@deinit`.
-    /// A destructor that panicked returns its message the same way.
+    /// The thread's drop function runs on the calling OS thread, like a task of `run_queued_task`.
+    /// After it nothing of the thread holds a heap object, so what is left is a `^T` cycle (`Thread.check_memory`).
+    /// `dropThreadResult` returns the panic message of such a cycle, allocated with `pool.alloc`, and sweeps the heap
+    /// without `@deinit`. The message of a destructor that panicked is returned the same way.
     pub fn dropThreadResult(pool: *Pool, sync_state: *cy.sync.FutureSyncState) ?[]const u8 {
         const thread: *cy.Thread = @ptrCast(@alignCast(sync_state.thread orelse return null));
         const result = sync_state.result;
@@ -430,8 +433,9 @@ pub const Pool = struct {
         thread.c.fuel_limit = 0;
         thread.resetFuel();
 
-        // The thread's body ended. What it registered and still holds becomes the VM's before the drop: a panic of
-        // the result's `@deinit` would otherwise release a `File` that a user `@send` made for another thread.
+        // The thread's body ended. Before the drop the VM takes over the cleanups that the thread still holds.
+        // Otherwise a panic of the result's `@deinit` would release a `File` that a user `@send` made for another
+        // thread.
         thread.c.vm.disownThreadCleanups(thread);
 
         const prev_thread = vmc.cur_thread;
@@ -459,8 +463,8 @@ pub const Pool = struct {
                 }
             }
         } else |err| {
-            // A destructor panicked. The thread already unwound and freed its heap. The awaiting thread panics
-            // with the message, such as a `@deinit` that used a global of the main thread (`global_addr`).
+            // A destructor panicked, such as a `@deinit` that used a global of the main thread (`global_addr`). The
+            // thread already unwound and freed its heap. The awaiting thread panics with the message.
             log.tracev("thread result drop failed: {}", .{err});
             const msg = thread.panic_msg() orelse "Unknown panic.";
             cycle_msg = std.fmt.allocPrint(pool.alloc, "The result's destructor panicked: {s}", .{msg}) catch null;
@@ -473,8 +477,8 @@ pub const Pool = struct {
         return cycle_msg;
     }
 
-    /// `dropThreadResult` where no thread is there to panic: the future was abandoned or never awaited.
-    /// A cycle is swept all the same.
+    /// `dropThreadResult` for a future that was abandoned or never awaited: no thread is there to panic, so the message
+    /// is only logged. A cycle is swept all the same.
     fn dropThreadResultQuiet(pool: *Pool, sync_state: *cy.sync.FutureSyncState) void {
         if (pool.dropThreadResult(sync_state)) |msg| {
             log.tracev("{s}", .{msg});
@@ -482,8 +486,8 @@ pub const Pool = struct {
         }
     }
 
-    /// The owner took a done thread's result (`Future.await`): 2 -> 5, and the thread is freed.
-    /// Returns the panic message of a cycle that the thread left (`dropThreadResult`).
+    /// Marks the result of a done thread as received (2 -> 5) and frees the thread, after the owner took the result
+    /// (`Future.await`). Returns the panic message of a cycle that the thread left (`dropThreadResult`).
     pub fn claimThreadResult(pool: *Pool, sync_state: *cy.sync.FutureSyncState) ?[]const u8 {
         // Only the owner moves the state on from 2.
         std.debug.assert(@atomicLoad(u8, &sync_state.state, .acquire) == 2);
@@ -491,9 +495,9 @@ pub const Pool = struct {
         return pool.dropThreadResult(sync_state);
     }
 
-    /// The owner destructs the future of a spawned thread. Whichever of the owner and the producer ends
-    /// last frees the thread: a pending future is marked abandoned (0 -> 6) and the producer drops its result
-    /// when it ends. A done future's thread is freed here (2 -> 5).
+    /// Gives up the owner's claim on a spawned thread when its future is destructed. Whichever of the owner and the
+    /// producer ends last frees the thread. A pending future is marked abandoned (0 -> 6), and the producer drops its
+    /// result when it ends. The thread of a done future is freed here (2 -> 5).
     pub fn dropFuture(pool: *Pool, sync_state: *cy.sync.FutureSyncState) void {
         if (@cmpxchgStrong(u8, &sync_state.state, 0, 6, .acq_rel, .acquire)) |actual| {
             if (actual == 2) {
@@ -506,7 +510,7 @@ pub const Pool = struct {
         }
     }
 
-    /// Frees the done threads whose futures were never awaited nor destructed (a main local that the eval
+    /// Frees the done threads whose futures were neither awaited nor destructed (a main local that the eval
     /// does not release, a future in an object that a panic sweep freed). Called after `stopSpawnedThreads`,
     /// while the compiled code still exists.
     pub fn dropUnclaimedResults(pool: *Pool, states: []const *cy.sync.FutureSyncState) void {
@@ -521,16 +525,16 @@ pub const Pool = struct {
     }
 };
 
-/// The pool of the worker that runs on this thread, none on the main thread and on threads of the host.
+/// The pool of the worker that runs on this thread. Null on the main thread and on threads of the host.
 threadlocal var current_pool: ?*Pool = null;
-/// `enterBlocking` calls without their `exitBlocking` on this worker. Only the first counts in the pool, and the
-/// worker takes back what a task left (an error or a panic between the two in a script, `c.blocking_begin()`
-/// without its end), so a call without its pair can not make the counts wrong.
+/// The number of `enterBlocking` calls on this worker that have no `exitBlocking` yet. Only the first one counts in the
+/// pool. A task can leave a call without its pair: an error or a panic between the two in a script, or
+/// `c.blocking_begin()` without its end. The worker takes such calls back after the task, so the counts stay right.
 threadlocal var blocking_depth: u32 = 0;
 
-/// A worker is about to wait in a blocking call (`c.blocking_begin()`): its place for the CPU is free while it
-/// waits. When tasks wait in the queue and no idle worker can take them, one more worker starts. On the main thread
-/// it does nothing.
+/// Marks this worker as waiting in a blocking call (`c.blocking_begin()`), so that its place for the CPU is free while
+/// it waits. When tasks wait in the queue and no idle worker can take them, one more worker starts. Does nothing on the
+/// main thread.
 pub fn enterBlocking() void {
     if (comptime builtin.single_threaded) return;
     const pool = current_pool orelse return;
@@ -542,7 +546,7 @@ pub fn enterBlocking() void {
     pool.startWorkerForQueue() catch {};
 }
 
-/// The blocking call of `enterBlocking` returned.
+/// Ends the blocking call of `enterBlocking`.
 pub fn exitBlocking() void {
     if (comptime builtin.single_threaded) return;
     const pool = current_pool orelse return;
@@ -577,7 +581,7 @@ pub const Worker = struct {
             defer {
                 pool.mutex.lockUncancelable(stdx.io());
                 pool.active_workers -= 1;
-                // A task that ended between `enterBlocking` and `exitBlocking`.
+                // When the task ended between `enterBlocking` and `exitBlocking`, its place is taken back here.
                 if (blocking_depth > 0) {
                     blocking_depth = 0;
                     pool.blocked_workers -= 1;

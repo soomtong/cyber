@@ -130,9 +130,9 @@ fn prepareFuncSym(c: *cy.Chunk, parent: *cy.Sym, mod: *Module, name: []const u8,
     return sym;
 }
 
-/// Takes out of `mod` what the chunks from `start` on declared in it: the module belongs to a type of an
-/// earlier eval of the session, and the compile that declared a method or a member for it failed or was
-/// discarded (`Compiler.dropLateDecls`, F-199). The chunks still own the symbols and the functions.
+/// Takes out of `mod` what the chunks from `start` on declared in it. The module belongs to a type of an earlier
+/// eval of the session. This is called when the compile that declared a method or a member for the type failed or
+/// was discarded (`Compiler.dropLateDecls`, F-199). The chunks still own the symbols and the functions.
 pub fn dropDeclsFrom(alloc: std.mem.Allocator, mod: *Module, start: u32) void {
     // A removal invalidates the iterator, so the scan starts again after each one.
     scan: while (true) {
@@ -147,7 +147,7 @@ pub fn dropDeclsFrom(alloc: std.mem.Allocator, mod: *Module, start: u32) void {
     }
 }
 
-/// Returns whether nothing of `sym` is left.
+/// Takes out of `sym` what the chunks from `start` on declared. Returns whether nothing of `sym` is left.
 fn dropSymDeclsFrom(alloc: std.mem.Allocator, mod: *Module, sym: *cy.Sym, start: u32) bool {
     switch (sym.type) {
         .func => {
@@ -363,9 +363,10 @@ pub fn addUserLambda(c: *cy.Chunk, parent: *cy.Sym, decl: *ast.Node) !*cy.Func {
     return func;
 }
 
-/// A lambda can not return a borrow (`&T`, `?&T`, `!&T`, a borrow container): a call of a function value does not
-/// tie its result to an argument, and a lambda has no `scope` parameter that its body is checked against. Only a
-/// named function with a `scope` parameter and a `scope` return type returns one.
+/// Resolves the signature of a lambda. A lambda cannot return a borrow (`&T`, `?&T`, `!&T`, a borrow container): a
+/// call of a function value does not tie its result to an argument, and a lambda has no `scope` parameter that its
+/// body is checked against. Only a named function with a `scope` parameter and a `scope` return type can return a
+/// borrow.
 pub fn resolveUserLambda(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {
     if (sig.ret.info.borrow_only) {
         const decl = func.decl.?;
@@ -512,7 +513,7 @@ pub fn reserveFunc(
         }
     }
 
-    // After the `#[cond]` check. A skipped declaration must not leave a function symbol without a function.
+    // This comes after the `#[cond]` check: a skipped declaration must not leave a function symbol without a function.
     const sym = try prepareFuncSym(c, parent, mod, name, decl);
 
     const config = cy.sym.FuncConfig{
@@ -563,9 +564,10 @@ pub fn resolveUserFunc(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {
 const free_ops = [_][]const u8{ "+", "-", "*", "/", "%", "**", "&&", "||", "~", "<<", ">>" };
 const compare_ops = [_][]const u8{ "<", "<=", ">", ">=" };
 
-/// A module-level `` fn `*`(a A, b B) `` is found by `a * b` only through the module that declares `A` or `B`
-/// (`sema_expr.semaFreeOp`). Anywhere else it would never be called, so it is an error: one module can not add an
-/// operator to two types that it does not own. Comparison operators are only methods of the left type.
+/// Checks the declaration of a module-level operator function. `` fn `*`(a A, b B) `` is found by `a * b` only through
+/// the module that declares `A` or `B` (`sema_expr.semaFreeOp`). Anywhere else the function would never be called, so
+/// it is an error: one module cannot add an operator to two types that it does not own. Comparison operators are only
+/// methods of the left type.
 fn checkFreeOperatorFunc(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {
     if (func.decl == null) return;
     if (func.isMethod()) return checkCompareMethod(c, func, sig);
@@ -598,8 +600,9 @@ fn checkFreeOperatorFunc(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {
     return c.reportErrorFmt("The operator function `{}` must take a type declared in this module, so that `a {} b` can find it from the type of `a` or `b`.", &.{v(name), v(name)}, func.decl);
 }
 
-/// A comparison method of a type that can not be copied borrows both operands (`` fn (&R) `<`(o &R) -> bool ``).
-/// By value, `a < b` would move `a` and `b` away, and `sort()` could not compare the elements that it borrows.
+/// Checks that a comparison method of a type that cannot be copied borrows both operands
+/// (`` fn (&R) `<`(o &R) -> bool ``). By value, `a < b` would move `a` and `b` away, and `sort()` could not compare the
+/// elements that it borrows. Also checks the form of a `!=` method.
 fn checkCompareMethod(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {
     // A trait method is checked where a type implements it. Its `Self` is the trait, and resolving the trait again
     // from its own method would not end.
@@ -639,7 +642,7 @@ fn checkCompareMethod(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {
 
 pub fn resolveFunc(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {
     if (func.instance == null and func.type == .generic and hasInferParamType(c, sig)) {
-        // Every parameter type with an infer parameter is the same placeholder in the signature: `x ?%T` and
+        // The signature has the same placeholder for every parameter type with an infer parameter, so `x ?%T` and
         // `x []%T` have the same `FuncSig`. Two such overloads are the same only when their parameters are
         // declared the same way.
         const sym = func.parent.cast(.func);
@@ -660,8 +663,8 @@ pub fn resolveFunc(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {
             sym.firstFuncSig = sig;
         }
         if (sym.numFuncs > 1) {
-            // A function that was resolved as the only one of its name is in neither map. A later eval of a
-            // session can declare an overload of a method of an earlier eval (F-199).
+            // A function that was resolved as the only one of its name is in neither map, so the first one is added
+            // here. A later eval of a session can declare an overload of a method of an earlier eval (F-199).
             if (sym.first != func) {
                 if (sym.firstFuncSig) |first_sig| {
                     const first_res = try mod.overloadedFuncMap.getOrPut(c.alloc, ModFuncKey.initModFuncKey(sym, first_sig));
@@ -674,7 +677,7 @@ pub fn resolveFunc(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {
             const key = ModFuncKey.initModFuncKey(sym, sig);
             try mod.overloadedFuncMap.putNoClobber(c.alloc, key, func);
 
-            // Overloads that differ only in the return type can not be told apart at a call site.
+            // Overloads that differ only in the return type cannot be told apart at a call site.
             const params_sig = try c.sema.ensureFuncSig2(sig.params(), c.sema.void_t, sig.extern_, if (sig.scope_param_idx == cy.NullU8) null else sig.scope_param_idx);
             const params_key = ModFuncKey.initModFuncKey(sym, params_sig);
             const params_res = try mod.overloadedParamsMap.getOrPut(c.alloc, params_key);
@@ -816,15 +819,16 @@ pub fn access_chunk(c: *cy.Chunk, node: *ast.Node) *cy.Chunk {
     return c.compiler.chunks.items[src];
 }
 
-/// Whether two chunks are one module. A `persist_main` session creates a new main chunk for every eval: they
-/// are one module (F-30), under the same uri or not (`Chunk.session_main`, F-202).
+/// Whether two chunks are one module. A `persist_main` session creates a new main chunk for every eval. These chunks
+/// are one module (F-30), whether they have the same uri or not (`Chunk.session_main`, F-202).
 pub fn sameModule(a: *cy.Chunk, b: *cy.Chunk) bool {
     if (a == b) return true;
     if (a.session_main and b.session_main) return true;
     return std.mem.eql(u8, a.srcUri, b.srcUri);
 }
 
-/// A `-` symbol is visible to the module that declares it (`sameModule`).
+/// Whether the code at `node` can access `sym`. A `-` symbol is visible only to the module that declares it
+/// (`sameModule`).
 pub fn is_sym_visible(c: *cy.Chunk, sym: *cy.Sym, node: *ast.Node) bool {
     if (!sym.getMetadata().private) {
         return true;
@@ -948,9 +952,9 @@ fn expandVariantFuncs(
 ) !void {
     const name = variant_sym.head.name();
     // The functions are reserved in the module of the instance before their signatures are resolved.
-    // If one fails, the name is taken out again: the next lookup would otherwise find a function
-    // without a signature (a crash in a session that compiles again, and with error recovery in the
-    // next body that calls it). It then fails here once more, with its report.
+    // If one fails, the name is taken out again, and the next lookup fails here once more with its report.
+    // Otherwise that lookup would find a function without a signature and crash, in a session that compiles
+    // again or, with error recovery, in the next body that calls the function.
     var resolved = false;
     defer if (!resolved) {
         _ = mod.symMap.remove(name);
@@ -973,7 +977,7 @@ fn expandVariantFuncs(
     }
 }
 
-/// `func_sym` is a method of the instance `modSym`. Adds the overloads that the template got since the instance
+/// Adds to `func_sym`, a method of the instance `modSym`, the overloads that the template got since the instance
 /// expanded the method.
 fn expandLateOverloads(
     c: *cy.Chunk, modSym: *cy.Sym, mod: *Module, variant: *cy.Instance, func_sym: *cy.sym.FuncSym, node: *ast.Node,
@@ -1005,7 +1009,9 @@ pub fn expandLateOverloadsOf(c: *cy.Chunk, template: *cy.sym.Template, variant_s
     }
 }
 
-/// After `dropDeclsFrom` on the module of an instance: the template lost the overloads from `start` on.
+/// Lowers `FuncSym.variant_decls` of the methods of an instance to the number of declarations that the template still
+/// has. Called after `dropDeclsFrom` on the module of the instance, when the template lost the overloads from `start`
+/// on.
 pub fn clampVariantDecls(inst_mod: *Module, template_mod: *Module) void {
     var iter = inst_mod.symMap.iterator();
     while (iter.next()) |e| {

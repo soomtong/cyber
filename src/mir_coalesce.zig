@@ -1,21 +1,22 @@
 //! Register coalescing for the MIR → bytecode generator (`mir_bc.zig`), step 2 of
-//! `docs/specs/2026-12-14-mid-ir-plan.md`. A copy `d = s` of one local to another (see below) costs a `mov`. When `d` and `s` never hold different values where both are needed,
-//! they can share registers and the `mov` goes away (`bc_emit.push_mov` skips a move to itself).
+//! `docs/specs/2026-12-14-mid-ir-plan.md`. A copy `d = s` of one local to another costs a `mov` (the last item below
+//! says what counts as a copy). When `d` and `s` never hold different values where both are needed, they can share
+//! registers and the `mov` goes away (`bc_emit.push_mov` skips a move to itself).
 //!
-//! - Interference. A backward data flow over the body gives the locals whose value is needed later (value
-//!   liveness, not storage). A local written where another one is live interferes with it, except when the write
-//!   is a copy of that one: then both hold the same value (Chaitin). A local written by any other statement also
-//!   interferes with the locals the statement reads, so an instruction sequence that writes part of its
-//!   destination before it reads all its operands still works.
+//! - Interference. A backward data flow over the body gives the locals whose value is needed later (value liveness, not
+//!   storage). A local `a` that is written where a local `b` is live interferes with `b`. The exception is a write that
+//!   copies `b`: then both hold the same value (Chaitin). When the write is not a copy, `a` also interferes with the
+//!   locals that the statement reads. So an instruction sequence that writes part of its destination before it reads
+//!   all its operands still works.
 //! - Locals whose address is taken (`&x`, `&x.f`) are left alone: a write through the pointer is not seen here.
-//! - Groups. The copies are taken in program order, and two groups merge when no member of one interferes with a
-//!   member of the other. Members of a group are live, by storage, in the hull of their ranges, which `assignRegs`
-//!   gives one set of registers.
-//! - A parameter keeps the register the call convention gives it, so a group with a parameter takes that register.
-//!   Two parameters never merge. The frame's pointer layout marks the parameters once (`emit.beginFunc`) below the
-//!   registers that a site layout resets, so a member joins a parameter only when the layout is right for it too:
-//!   neither may hold a stack pointer, or both may and mark it alike (one type, or two single pointers such as
-//!   `&T` and `Ptr[T]`).
+//! - Groups. The copies are taken in program order, and two groups merge when no member of one interferes with a member
+//!   of the other. The storage of a group counts as live over the hull of its members' ranges, and `assignRegs` gives
+//!   that hull one set of registers.
+//! - A parameter keeps the register the call convention gives it, so a group with a parameter takes that register. Two
+//!   parameters never merge. The frame's pointer layout marks the parameters once (`emit.beginFunc`), below the
+//!   registers that a site layout resets. So a member joins a parameter only when that layout is right for the member
+//!   too: neither of them may hold a stack pointer, or both may and mark it alike (one type, or two single pointers
+//!   such as `&T` and `Ptr[T]`).
 //! - A copy is a `use`, a `bitcast` between types of one size, or a struct of one field made of a local
 //!   (`wrapOf`). Not a `trunc`: an instruction can extend a narrow operand in its register, which would change a
 //!   wider value that shares it.
@@ -28,7 +29,8 @@ const BlockId = mir.BlockId;
 
 const none = std.math.maxInt(u32);
 
-/// With more locals in copies than this, the rest are left alone: the interference rows grow with the square.
+/// The most locals that the analysis covers. The rest are left alone: the interference rows grow with the square of the
+/// number of locals.
 const max_locals = 1024;
 
 const Pair = struct { dst: LocalId, src: LocalId };
@@ -45,11 +47,11 @@ pub const Lists = struct {
     parent: std.ArrayList(u32) = .empty,
     /// The parameter in the group of each root, or `none`.
     fixed: std.ArrayList(LocalId) = .empty,
-    /// The type of the members that may hold a stack pointer, of each root: `null` when none may.
+    /// For each root, the type of the members that may hold a stack pointer, or `null` when none may.
     sp_type: std.ArrayList(?*cy.Type) = .empty,
-    /// Whether the members of each root that may hold a stack pointer have different types.
+    /// For each root, whether the members that may hold a stack pointer have different types.
     sp_mixed: std.ArrayList(bool) = .empty,
-    /// Whether a member of each root can not hold a stack pointer.
+    /// For each root, whether some member cannot hold a stack pointer.
     no_sp: std.ArrayList(bool) = .empty,
     words: std.ArrayList(usize) = .empty,
     sets: std.ArrayList(std.DynamicBitSetUnmanaged) = .empty,
@@ -66,8 +68,8 @@ pub const Lists = struct {
     /// The live-in set of each block, over the dense locals, from the last `coalesce`. Empty when it had none.
     live_in: []std.DynamicBitSetUnmanaged = &.{},
 
-    /// Whether the value of `x` may be needed after the terminator of block `b`: on any edge, the cancel pad too.
-    /// True for a local the analysis did not cover.
+    /// Whether the value of `x` may be needed after the terminator of block `b`, on any edge including the one to the
+    /// cancel pad. True for a local the analysis did not cover.
     pub fn liveAfter(self: *const Lists, body: *const mir.Body, b: BlockId, x: LocalId) bool {
         if (self.live_in.len == 0) return true;
         const d = self.dense.items[x];
@@ -78,8 +80,8 @@ pub const Lists = struct {
         return false;
     }
 
-    /// Whether the analysis covers `x`: a local whose address is taken is not, as a write or a read through a pointer
-    /// is not seen.
+    /// Whether the analysis covers `x`. It does not cover a local whose address is taken, because it does not see a
+    /// write or a read through a pointer.
     pub fn covers(self: *const Lists, x: LocalId) bool {
         return self.live_in.len != 0 and self.dense.items[x] != none;
     }
@@ -126,9 +128,9 @@ pub const Input = struct {
     sizes: []const u32,
     /// Whether each local may hold a pointer into the stack.
     stack_ptrs: []const bool,
-    /// Locals whose storage may be live across a call of the body: covered too (after the frame locals), so the
-    /// call's frame can take their registers when their values are not needed after it (`mir_bc.Gen.deadAtCall`),
-    /// such as a pointer temporary that only read its value.
+    /// Locals whose storage may be live across a call of the body. The analysis covers them too, after the frame
+    /// locals. So the call's frame can take the registers of a local whose value is not needed after the call
+    /// (`mir_bc.Gen.deadAtCall`), such as a pointer temporary that only read its value.
     across_calls: []const LocalId = &.{},
 };
 
@@ -255,8 +257,8 @@ const Coalescer = struct {
         }
     }
 
-    /// What the search for copies needs of a statement: its copy (`info.copy_src`, `info.def`) and the locals
-    /// whose address it takes.
+    /// Fills only what the search for copies needs of a statement: its copy (`info.copy_src`, `info.def`) and the
+    /// locals whose address it takes.
     fn scan(self: *Coalescer, s: *const mir.Stmt) void {
         self.info.copy_src = none;
         const a = switch (s.kind) {
@@ -277,7 +279,7 @@ const Coalescer = struct {
         }
     }
 
-    /// `setCopy` where it matters, in the events: a copy to a dense local (`interfere`).
+    /// `setCopy` for the events. Only a copy to a dense local matters there (`interfere`).
     fn setDenseCopy(self: *Coalescer, dst: mir.Place, src: LocalId) void {
         if (self.l.dense.items[dst.local] != none) self.setCopy(dst, src);
     }
@@ -315,9 +317,9 @@ const Coalescer = struct {
         }
     }
 
-    /// Ends the info of the statement or terminator just decoded and keeps it, if it reads or writes a dense local
-    /// or `always`. Adds it to the `gen` and `kill` of its block: what the block reads before it writes it, and
-    /// what it writes.
+    /// Completes the info of the statement or terminator just decoded. Keeps it as an event when it reads or writes a
+    /// dense local, or when `always` is set. Adds its reads and its write to the sets of the block: `gen` holds what
+    /// the block reads before it writes it, and `kill` what the block writes.
     fn record(self: *Coalescer, always: bool, gen: *std.DynamicBitSetUnmanaged, kill: *std.DynamicBitSetUnmanaged) !void {
         const ev = &self.info;
         ev.uses_end = @intCast(self.l.uses.items.len);
@@ -340,7 +342,8 @@ const Coalescer = struct {
         return self.l.dense.items[x];
     }
 
-    /// Backward transfer of an event. `kill`: the write ends what was live of the local after it.
+    /// Turns `live` from what is live after an event into what is live before it. With `kill`, a write of a whole local
+    /// removes that local from `live`.
     fn transfer(self: *const Coalescer, ev: Info, live: *std.DynamicBitSetUnmanaged, kill: bool) void {
         if (kill and ev.def != none and ev.whole) {
             const d = self.dense(ev.def);
@@ -352,9 +355,9 @@ const Coalescer = struct {
         }
     }
 
-    /// Makes `live` what is live after a terminator (event `ev`, successors `succs`), and records what its write
-    /// interferes with when `writes` is given. The destination of a call is written on the edge to `next` only: a
-    /// cancel pad sees the value it had before.
+    /// Sets `live` to what is live after a terminator (event `ev`, successors `succs`). When `writes` is given, also
+    /// records what the terminator's write interferes with. The destination of a call is written on the edge to `next`
+    /// only: a cancel pad sees the value that the destination had before.
     fn termOut(self: *const Coalescer, succs: []const BlockId, ev: Info, live_in: []std.DynamicBitSetUnmanaged,
         live: *std.DynamicBitSetUnmanaged, writes: ?[]std.DynamicBitSetUnmanaged) void {
         @memset(live.masks[0..numMasks(live.bit_length)], 0);
@@ -370,15 +373,15 @@ const Coalescer = struct {
         if (writes) |w| self.interfere(ev, live, w);
     }
 
-    /// Records what the write of an event interferes with: `live` is what is live after it. Only the row of the
-    /// written local gets them (see `writes`).
+    /// Records the locals that the write of an event interferes with. `live` is what is live after the event. Only the
+    /// row of the written local gets them (see `writes` in `coalesce`).
     fn interfere(self: *const Coalescer, ev: Info, live: *const std.DynamicBitSetUnmanaged, writes: []std.DynamicBitSetUnmanaged) void {
         if (ev.def == none) return;
         const d = self.dense(ev.def);
         if (d == none) return;
         const row = &writes[d];
         if (ev.copy_src != none) {
-            // All but the source: a bit that an earlier write set stays.
+            // All but the source. If an earlier write has set the source's bit, it stays.
             const src = self.dense(ev.copy_src);
             const had = src != none and row.isSet(src);
             row.setUnion(live.*);
@@ -410,8 +413,8 @@ fn numMasks(bits: usize) usize {
     return (bits + @bitSizeOf(usize) - 1) / @bitSizeOf(usize);
 }
 
-/// Whether values of `a` and `b` get the same marks in a pointer layout (`emit.mark_stack_ptr_regs`): one type, or
-/// two that are each a single pointer (`Ptr[T]`, `&T`, an ex borrow), which mark their register alike.
+/// Whether values of `a` and `b` get the same marks in a pointer layout (`emit.mark_stack_ptr_regs`). They do when `a`
+/// and `b` are one type, or when each is a single pointer (`Ptr[T]`, `&T`, an ex borrow).
 fn sameLayout(a: *cy.Type, b: *cy.Type) bool {
     return a == b or (singlePtr(a) and singlePtr(b));
 }
@@ -439,8 +442,8 @@ fn hasDeref(p: mir.Place) bool {
     return false;
 }
 
-/// The local that a struct of one field is made of, when the field is the whole struct: `w = init W {move x}` is a
-/// copy of the bits of `x`, which `mir_bc.genInit` leaves in place when `w` shares its registers.
+/// The local that a struct of one field is made of, when the field is the whole struct. `w = init W {move x}` is a copy
+/// of the bits of `x`, and `mir_bc.genInit` leaves them in place when `w` shares the registers of `x`.
 fn wrapOf(x: anytype) ?LocalId {
     if (x.kind != .init or x.box != null or x.operands.len != 1) return null;
     if (x.type.kind() != .struct_t) return null;
@@ -465,8 +468,8 @@ fn take(comptime T: type, alloc: std.mem.Allocator, list: *std.ArrayList(T), n: 
     return list.items;
 }
 
-/// The first look at a body (`Scan`), which `mir_bc.Gen.assignRegs` takes along its own walk over the statements:
-/// the copies, the addressed locals and the locals of the call frames.
+/// The first look at a body. It collects the copies, the addressed locals and the locals of the call frames.
+/// `mir_bc.Gen.assignRegs` runs it along with its own walk over the statements.
 pub const Scan = struct {
     co: Coalescer,
 
@@ -485,14 +488,14 @@ pub const Scan = struct {
         }, .l = l } };
     }
 
-    /// A statement other than `nop` and `breakpoint`, in layout order.
+    /// Takes the next statement in layout order. The caller skips `nop` and `breakpoint`.
     pub fn stmt(self: *Scan, s: *const mir.Stmt) !void {
         const co = &self.co;
         co.scan(s);
         if (co.info.copy_src != none) try co.l.pairs.append(co.alloc, .{ .dst = co.info.def, .src = co.info.copy_src });
     }
 
-    /// The terminator of each block, after its statements.
+    /// Takes the terminator of a block, after the block's statements.
     pub fn term(self: *Scan, t: *const mir.Terminator) !void {
         if (t.kind != .call) return;
         const l = self.co.l;
@@ -506,9 +509,10 @@ pub const Scan = struct {
     }
 };
 
-/// Groups the locals that can share registers. `group[x]` gets the local whose registers `x` takes: a parameter in
-/// the group, or else any member, the same for all of them. A local in no group gets itself. Comes after a `Scan` of
-/// every block of `in.order`, and needs the successors of the body (`Body.buildSuccs`, `next` of a call first).
+/// Groups the locals that can share registers. `group[x]` gets the local whose registers `x` takes: the parameter of
+/// the group if it has one, or else one member, the same for the whole group. A local in no group gets itself. Runs
+/// after a `Scan` of every block of `in.order`, and needs the successors of the body (`Body.buildSuccs`, `next` of a
+/// call first).
 pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId) !void {
     const body = in.body;
     const nl = body.locals.items.len;
@@ -524,7 +528,7 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
     const dense = try take(u32, alloc, &l.dense, nl);
     @memset(dense, none);
 
-    // The locals of the copies that can share registers.
+    // Give a dense index to the locals of the copies that can share registers.
     const first = body.firstFree();
     l.locals.items.len = 0;
     var num_pairs: usize = 0;
@@ -568,16 +572,17 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
     const gen = sets[nb .. 2 * nb];
     const kill = sets[2 * nb .. 3 * nb];
     var live = sets[3 * nb];
-    // `writes[x]`: the locals live where `x` is written, and the operands of the write when it is not a copy.
-    // Two locals interfere when either one is in the other's row. Only the written local's row is set, which costs
-    // one union of words for a write rather than a bit in the row of every live local. Kept for each root of a
-    // group as the union of its members' rows, with the members in `members`.
+    // `writes[x]`: the locals live where `x` is written, and the operands of the write when it is not a copy. Two
+    // locals interfere when either one is in the other's row. Only the written local's row is set, which costs one
+    // union of words for a write rather than a bit in the row of every live local. The row of a group's root is the
+    // union of its members' rows, and `members` has the members.
     const writes = sets[3 * nb + 1 .. 3 * nb + 1 + n];
     const members = sets[3 * nb + 1 + n ..];
 
-    // What each statement and terminator reads and writes of the dense locals. A block's events are
-    // `events[ev_start[b]..ev_end[b]]`, its terminator's last. With them the reads of each block before a write in
-    // it (`gen`), and its writes (`kill`). A call's destination is handled on its edges (`termOut`).
+    // Collect what each statement and terminator reads and writes of the dense locals. A block's events are
+    // `events[ev_start[b]..ev_end[b]]`, with its terminator's event last. The same loop fills `gen` (what each block
+    // reads before a write in it) and `kill` (what it writes). A call's destination is handled on its edges
+    // (`termOut`).
     const ev_start = try take(u32, alloc, &l.ev_start, blocks.len);
     const ev_end = try take(u32, alloc, &l.ev_end, blocks.len);
     for (in.order) |b| {
@@ -597,8 +602,9 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
     }
 
     const events = l.events.items;
-    // Value liveness to a fixed point, the blocks in reverse layout order. After the first round a block is visited
-    // again only when the live-in set of a successor changed after its last visit: `clock` counts the changes.
+    // Value liveness to a fixed point. The blocks are visited in reverse layout order. After the first round a block is
+    // visited again only when the live-in set of a successor changed after the block's last visit. `clock` counts the
+    // changes.
     const changed_at = try take(u32, alloc, &l.changed_at, nb);
     const visited_at = try take(u32, alloc, &l.visited_at, nb);
     @memset(changed_at, 0);
@@ -695,7 +701,7 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
         members[root].setUnion(members[other]);
     }
 
-    // A parameter root names its group. Another root names it by any member: the root's local.
+    // A group with a parameter is named by the parameter, another group by the local of its root.
     for (0..n) |i| {
         const r = co.find(@intCast(i));
         group[l.locals.items[i]] = if (fixed[r] != none) fixed[r] else l.locals.items[r];

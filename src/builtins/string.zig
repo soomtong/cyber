@@ -62,7 +62,7 @@ pub fn concat(t: *cy.Thread) !Ret {
     return RetOk;
 }
 
-/// `strs.len == args.len + 1`. Both spans are borrowed.
+/// Joins `strs` with one of `args` between each two of them. `strs.len == args.len + 1`. Both spans are borrowed.
 pub fn interpolate(t: *cy.Thread) !Ret {
     const ret = t.ret(cy.heap.Str);
     const strs = t.param(cy.heap.Span).items(cy.heap.Str);
@@ -228,7 +228,7 @@ pub fn index(t: *cy.Thread) !Ret {
     defer t.heap.destructStr(&needle_s);
     const needle = needle_s.slice();
     if (needle.len > 0 and needle.len <= str.len) {
-        // One byte: `indexOfChar`, which needs no second search when it finds nothing.
+        // For one byte, `indexOfChar` needs no second search when it finds nothing.
         const found = if (needle.len == 1) string.indexOfChar(str, needle[0]) else string.indexOf(str, needle);
         if (found) |idx| {
             ret.* = cy.value.Option(i64).some(@intCast(idx));
@@ -341,7 +341,7 @@ pub fn index_rune(t: *cy.Thread) !Ret {
     const str = obj.slice();
     const needle = t.param(i64);
 
-    // A negative number, a number beyond 0x10FFFF and a surrogate are no code points: no string holds them.
+    // A negative number, a number beyond 0x10FFFF and a surrogate are not found, because no string holds them.
     if (needle >= 0 and needle <= 0x10FFFF and std.unicode.utf8ValidCodepoint(@intCast(needle))) {
         const code: u21 = @intCast(needle);
         if (code < 128) {
@@ -383,10 +383,10 @@ pub fn lower(t: *cy.Thread) !Ret {
     return caseMap(t, false);
 }
 
-/// `str.upper` and `str.lower`: the full case mappings of Unicode, as Python's `str.upper` and Rust's
-/// `str::to_uppercase`. A letter can become more than one (`ß` to `SS`), and a capital sigma becomes a final `ς` at the
-/// end of a word (Final_Sigma). The mappings of a language (Turkish, Lithuanian) are not applied. Bytes that are not
-/// valid UTF-8 are kept as they are.
+/// `str.upper` and `str.lower`: apply the full case mappings of Unicode, like Python's `str.upper` and Rust's
+/// `str::to_uppercase`. A letter can become more than one letter (`ß` to `SS`), and a capital sigma becomes a final `ς`
+/// at the end of a word (Final_Sigma). Mappings that belong to one language (Turkish, Lithuanian) are not applied.
+/// Bytes that are not valid UTF-8 are kept as they are.
 fn caseMap(t: *cy.Thread, comptime to_upper: bool) !Ret {
     const ret = t.ret(cy.heap.Str);
     const str_v = t.param(*cy.heap.Str);
@@ -445,7 +445,7 @@ fn appendRune(alloc: std.mem.Allocator, buf: *std.ArrayList(u8), c: u32) !void {
     try buf.appendSlice(alloc, tmp[0..n]);
 }
 
-/// The mapping of `cp` in a sorted table of `{ from, to }`.
+/// Returns the mapping of `cp` in a sorted table of `{ from, to }`, or null.
 fn findPair(table: []const [2]u32, cp: u32) ?u32 {
     var lo: usize = 0;
     var hi: usize = table.len;
@@ -460,7 +460,7 @@ fn findPair(table: []const [2]u32, cp: u32) ?u32 {
     return null;
 }
 
-/// The code points that `cp` maps to in a sorted table of `{ from, to... }`.
+/// Returns the code points that `cp` maps to in a sorted table of `{ from, to... }`, or null.
 fn findFull(table: []const [4]u32, cp: u32) ?[]const u32 {
     var lo: usize = 0;
     var hi: usize = table.len;
@@ -495,7 +495,8 @@ fn inRanges(table: []const [2]u32, cp: u32) bool {
     return false;
 }
 
-/// Final_Sigma, before: after skipping case-ignorable code points backward, a cased one comes.
+/// The condition of Final_Sigma on the text `s` before the sigma: whether the last code point of `s` that is
+/// not case-ignorable is a cased one.
 fn casedBefore(s: []const u8) bool {
     var end = s.len;
     while (end > 0) {
@@ -512,7 +513,8 @@ fn casedBefore(s: []const u8) bool {
     return false;
 }
 
-/// Final_Sigma, after: after skipping case-ignorable code points, a cased one comes.
+/// The condition of Final_Sigma on the text `s` after the sigma: whether the first code point of `s` that is not
+/// case-ignorable is a cased one. The sigma is final only when this is false and `casedBefore` is true.
 fn casedAfter(s: []const u8) bool {
     var i: usize = 0;
     while (i < s.len) {
@@ -558,8 +560,8 @@ pub fn seek_pos(t: *cy.Thread) anyerror!Ret {
     const obj = t.param(*cy.heap.Str);
     const str = obj.slice();
     const idx = t.param(i64);
-    // A string has at most as many runes as bytes. The rune index one past the last rune gives the length, as
-    // the end of a slice.
+    // A string has at most as many runes as bytes. The rune index one past the last rune is valid and gives the
+    // length, for the end of a slice.
     if (idx < 0 or idx > str.len) {
         return t.ret_panic_fmt("The rune index {} is out of bounds.", &.{cy.fmt.v(idx)});
     }
@@ -767,14 +769,14 @@ fn uniTable(comptime name: []const u8) u16 {
     @compileError("no Unicode table " ++ name);
 }
 
-/// The tables of `r.is_letter()` and the others, by the class number that core.cy passes: letter (L), digit (Nd),
-/// number (N), space (White_Space), upper (Lu), lower (Ll), punctuation (P).
+/// The Unicode tables of `r.is_letter()` and the other tests of a rune. The index is the class number that core.cy
+/// passes: letter (L), digit (Nd), number (N), space (White_Space), upper (Lu), lower (Ll), punctuation (P).
 const rune_tables = [_]u16{
     uniTable("l"), uniTable("nd"), uniTable("n"), uni.space, uniTable("lu"), uniTable("ll"), uniTable("p"),
 };
 
 /// `r.is_letter()` and the other tests of a rune: whether the code point is in the Unicode table of the class `id`
-/// (`rune_tables`), from the tables of `regex`.
+/// (`rune_tables`). The tables are those of `regex`.
 pub fn runeIn(t: *cy.Thread) callconv(.c) Ret {
     const ret = t.ret(bool);
     const cp = t.param(i64);

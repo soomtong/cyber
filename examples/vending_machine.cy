@@ -1,5 +1,5 @@
 -- A vending machine: coins go in, a code picks an item, and the change comes back in coins from the cash box. The
--- box holds a few coins of each kind, so the machine refuses a sale that it can not give change for. Money is in
+-- box holds a few coins of each kind, so the machine refuses a sale that it cannot give change for. Money is in
 -- cents. The commands come from the command line, one per argument, or a line at a time from a terminal or a pipe:
 --   cyber examples/vending_machine.cy 'insert 100 25' 'select B1' 'insert 25' 'select A1' refund
 --   cyber examples/vending_machine.cy
@@ -45,12 +45,13 @@ fn (&&Machine) insert(coin int) -> CoinError!void:
     self.box[i] += 1
     self.credit += coin
 
--- The coins for `amount` from the box, or none when the box can not make it. The box is not changed.
+-- The coins for `amount` from the box, or none when the box cannot make it. The box is not changed.
 fn (&Machine) change_for(amount int) -> ?[]int:
     return self.pay(amount, 0)
 
--- Pays `amount` with the coins from `Coins[i]` down. It tries the most of the largest coin first, then one fewer:
--- taking the largest that fits is not enough when a kind runs out, as 40c from 25c, 10c and no 5c is 4 x 10c.
+-- The coins that pay `amount`, from `Coins[i]` down, or none when the box cannot make it. It tries as many of the
+-- largest coin as fit, then one fewer each time. Always taking the largest coin that fits is not enough when a kind
+-- runs out: with 25c and 10c coins but no 5c, 40c is 4 x 10c.
 fn (&Machine) pay(amount int, i int) -> ?[]int:
     if amount == 0:
         return []int{}
@@ -114,7 +115,7 @@ type Command enum:
     case restock
     case quit
 
--- Runs one command. Whether to go on.
+-- Runs one command and returns whether to go on.
 fn (&&Machine) run(line str) -> bool:
     words := line.split()
     if words.len() == 0:

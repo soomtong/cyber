@@ -21,11 +21,11 @@ const sema_move = cy.sema_move;
 const sema_alias = cy.sema_alias;
 const sema_borrow = cy.sema_borrow;
 
-/// The payload types of the choice cases that lead to one body: those of its `case` and of the cases without a body
-/// right before it.
+/// The payload types of the choice cases that lead to one body: the cases of its `case`, and those of each `case`
+/// without a body right before it.
 const CasePayloads = struct {
     first: ?Payload = null,
-    /// The first one whose type differs from that of `first`.
+    /// The first payload whose type differs from the type of `first`.
     other: ?Payload = null,
 
     const Payload = struct {
@@ -74,18 +74,19 @@ pub const SwitchInfo = struct {
 
     end_reachable: bool,
 
-    /// The local that holds the value of the control, which a borrow capture (`|&v|`) borrows from. The hidden
-    /// `control` local that points to it is not bound to an owner.
+    /// The local that holds the value of the control. A borrow capture (`|&v|`) borrows from it. The hidden `control`
+    /// local that points to the value is not bound to an owner.
     control_parent: ?sema.LocalId = null,
 
-    /// The local that the value of the control borrows from, before a temp holds it. A copy capture (`|p|`) of a
-    /// borrow payload borrows from it.
+    /// The local that the value of the control borrows from, found before a temp holds the value. A copy capture
+    /// (`|p|`) of a borrow payload borrows from this local.
     control_owner: ?sema.LocalId = null,
 
     /// For a `switch` expression: the owner of a borrow result, joined over the cases (`sema_borrow.joinBranchOwner`).
     borrow_owner: ?sema.LocalId = null,
 
-    /// While the target type is not known: a case does not return (`case 0 => panic('zero')`), which gives no type.
+    /// Whether a case does not return (`case 0 => panic('zero')`) and so gives no type. Set only while the target type
+    /// is not known.
     never_case: bool = false,
 
     /// The places that a borrow capture marks, when a case has one (`sema_alias.markCapture`).
@@ -156,8 +157,8 @@ pub const SwitchInfo = struct {
     }
 };
 
-/// Whether a capture of a case can borrow from the control of type `control_t`: `|&x|`, or a copy of a payload that holds a
-/// borrow.
+/// Whether a capture of a case can borrow from the control of type `control_t`: `|&x|`, or a copy of a payload that
+/// holds a borrow.
 fn capturesBorrow(block: *ast.SwitchBlock, control_t: *cy.Type) bool {
     for (block.cases.slice()) |case_n| {
         // The cases that a `#for` or a `#if` makes are not known here.
@@ -199,8 +200,8 @@ pub fn semaSwitchStmt(c: *cy.Chunk, block: *ast.SwitchBlock) !void {
 
     info.cond_local = (try sema_local.declareHiddenLocal(c, "_cond", c.sema.bool_t, null, @ptrCast(block))).id;
 
-    // A local for the values of `=> expr` cases, which the statement drops. Any case can be the first of them:
-    // `case 0 => continue` is a block.
+    // A local for the values of `=> expr` cases, which the statement drops. Every case is searched, because the first
+    // one can have a block: `case 0 => continue`.
     for (block.cases.slice()) |case_n| {
         if (case_n.type() == .case_stmt and case_n.cast(.case_stmt).body_kind == .expr) {
             const res_local = try sema_local.declareHiddenLocal(c, "_temp", c.sema.void_t, null, @ptrCast(block));
@@ -216,7 +217,7 @@ pub fn semaSwitchStmt(c: *cy.Chunk, block: *ast.SwitchBlock) !void {
     if (case_moves.kept.items.len > 0) {
         // Every way through the statement is a case: there is no implicit `else`.
         try sema_stmt.joinBranchMoves(c, @ptrCast(block), 0, case_moves.branches.items, case_moves.kept.items, true);
-        // A local of a block further out is a move of the enclosing branch.
+        // The move of a local that belongs to a block further out is a move of the enclosing branch.
         for (case_moves.kept.items) |id| {
             if (id < c.block().varStart) try c.branch_moves.append(c.alloc, id);
         }
@@ -344,7 +345,7 @@ fn semaSwitchBody(c: *cy.Chunk, info: *SwitchInfo, block: *ast.SwitchBlock, cont
 
     // TODO: Check for exhaustive by looking at all case conds.
     var has_else = false;
-    // Only one case runs: a call of a case does not come after the borrows of the cases before it.
+    // Only one case runs, so a call in a case does not come after the borrows of the cases before it.
     const created_start = c.alias_created.items.len;
     for (block.cases.slice()) |case_n| {
         var sibling = try sema_alias.saveSiblingLater(c, created_start);
@@ -395,8 +396,8 @@ fn semaSwitchBody(c: *cy.Chunk, info: *SwitchInfo, block: *ast.SwitchBlock, cont
                     const value_t = next.type.cast(.option).child_t;
 
                     // NOTE: Only one variable before case block so avoid pushing another ct block.
-                    // The case is analyzed again with another value, as in a new ct block: what an overloaded call picked in
-                    // the last one is not kept (`sema_func.OverloadPickKey`).
+                    // The case is analyzed again with another value, as in a new ct block. What an overloaded call
+                    // picked for the last value is not kept (`sema_func.OverloadPickKey`).
                     c.ct_block_gen +%= 1;
                     if (for_stmt.each) |each| {
                         const cx = sema_resolve.getResolveContext(c);
@@ -435,8 +436,8 @@ fn semaSwitchBody(c: *cy.Chunk, info: *SwitchInfo, block: *ast.SwitchBlock, cont
         }
     }
 
-    // A case without a body runs the body of the next `case`: an `else` after it, or no case at all, would leave
-    // its matches nowhere to go.
+    // A case without a body runs the body of the next `case`. Before an `else`, or as the last case, its matches would
+    // have nowhere to go.
     for (cases_buf.items, 0..) |case_e, i| {
         if (!case_e.cast(.switch_case).fallthrough) continue;
         const next_ok = i + 1 < cases_buf.items.len and cases_buf.items[i + 1].cast(.switch_case).numConds > 0;
@@ -642,7 +643,7 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
 
     const fallthrough = case.body_kind == .fallthrough;
     if (!fallthrough) {
-        // A case without a body shares the body of the next one, and its capture.
+        // A case without a body shares the body of the next one, so the payloads are kept for the capture of that body.
         info.payloads = .{};
         if (!info.end_reachable and c.block().endReachable) {
             info.end_reachable = true;
@@ -651,8 +652,9 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
     return popCaseBlock(c, info, case, conds, fallthrough);
 }
 
-/// While a case is analyzed, the result local is not one to destruct: a jump out of the case leaves before the
-/// case sets it, and a value that an earlier pass of a loop set has moved on.
+/// Marks the result local as `.dead` while a case is analyzed, so that a jump out of the case does not destruct it.
+/// Such a jump leaves before the case sets the local, and a value that an earlier pass of a loop set has moved on.
+/// Returns the state that `showResult` puts back.
 fn hideResult(c: *cy.Chunk, info: *SwitchInfo) sema.LocalVarType {
     const res_var = &c.varStack.items[info.res_local];
     const saved = res_var.type;
@@ -664,8 +666,8 @@ fn showResult(c: *cy.Chunk, info: *SwitchInfo, saved: sema.LocalVarType) void {
     c.varStack.items[info.res_local].type = saved;
 }
 
-/// The block of a case. In a `switch` expression it gives no value, so it leaves: `case 0 => continue`, or a block
-/// that ends in `return`, `break` or `continue`.
+/// Analyzes the block of a case. In a `switch` expression the block gives no value, so it must leave:
+/// `case 0 => continue`, or a block that ends in `return`, `break` or `continue`.
 fn semaExprCaseBlock(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt) !void {
     if (!info.is_expr) {
         return sema_stmt.semaStmts(c, case.body_data.block.slice());
@@ -712,8 +714,8 @@ fn semaCaseCondEnd(c: *cy.Chunk, var_start: usize, cond_local: u32, control_n: *
     return finishCaseCond(c, var_start, cond_local, right_n, cond_res);
 }
 
-/// Ends the statement block of a case condition that `pushStmtBlock` began. A condition that declared locals is
-/// kept in `cond_local` and its locals end with the condition: they must not outlive it into the next case.
+/// Ends the statement block of a case condition that `pushStmtBlock` began. When the condition declared locals, its
+/// result is kept in `cond_local` and the locals end with the condition: they must not outlive it into the next case.
 fn finishCaseCond(c: *cy.Chunk, var_start: usize, cond_local: u32, right_n: *ast.Node, res: sema.ExprResult) !*ir.Expr {
     var cond_res = res;
     if (c.varStack.items.len > var_start) {
@@ -763,7 +765,7 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
                 return c.reportError("Expected a range with a start and an end.", cond);
             }
             // The bounds of an `r64` are its own values: `0xffff_ffff_ffff_ffff` is the largest and `-5` does not fit.
-            // A compile-time `int` can not tell those two apart, and its order is signed.
+            // A compile-time `int` cannot tell those two apart, and its order is signed.
             const is_r64 = info.control_t.kind() == .raw and info.control_t.cast(.raw).bits == 64;
             const eval_t = if (is_r64) info.control_t else c.sema.eval_int_t;
             const start = try cte.evalCheck(c, range.start.?, eval_t);
@@ -781,8 +783,8 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
             if (!is_r64 and start_i > end_i) {
                 return c.reportErrorFmt("The range starts at `{}`, after its end `{}`.", &.{v(start_i), v(end_i)}, cond);
             }
-            // A bound outside a narrow control type was cut to its width when compared (`case 6..1000` of an `i8`
-            // matched as `6..-24`, N-93).
+            // A bound that does not fit a narrow control type is an error. Without the check the bound was cut to the
+            // width of the type when compared: `case 6..1000` of an `i8` matched as `6..-24` (N-93).
             const bad_start = !rangeBoundFits(info.control_t, start_i);
             if (bad_start or !rangeBoundFits(info.control_t, end_i)) {
                 const type_name = try c.sema.allocTypeName(info.control_t);
@@ -793,8 +795,8 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
                 return c.reportErrorFmt("The range end `{}` does not fit `{}`.", &.{v(end_i), v(type_name)}, range.end.?);
             }
 
-            // `semaLogicAnd2` declares a local and writes statements: they belong to this condition, as for any
-            // other case (N-63, they went to the block around the `switch`).
+            // `semaLogicAnd2` declares a local and writes statements. They belong to this condition, as for any other
+            // case, and not to the block around the `switch` (N-63).
             try c.ir.pushStmtBlock(c.alloc);
             const var_start = c.varStack.items.len;
 
@@ -813,7 +815,7 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
             const right = try cte.evalTarget(c, cond, info.control_t); 
             defer c.heap.destructValue(right);
             if (right.type != info.control_t) {
-                // A case of an enum or an error set has the type of the control: `case E2.b` for an `E1` would
+                // A case of an enum or an error set must have the type of the control: `case E2.b` for an `E1` would
                 // count the wrong case.
                 if (cy.types.errSetOf(info.control_t)) |set| {
                     if (!cy.types.isErrorValueType(right.type)) {
@@ -851,12 +853,12 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
     }
 }
 
-/// The most names an `else` can take and still get the hint of `recordElseNames`. An `else` that takes more
+/// The most names that an `else` can take and still get the hint of `recordElseNames`. An `else` that takes more names
 /// (`case .NotFound` and `else` for `os.Error`) is the usual way to handle a few names of a large set.
 pub const max_else_hint_names = 3;
 
-/// Records the `else` of a `switch` on a value of the error set `set` with the names that no `case` names, for an
-/// editor (`refs.HintKind.switch_else`). Only when it takes `max_else_hint_names` or fewer.
+/// Records the `else` of a `switch` on a value of the error set `set`, with the names that no `case` names, for an
+/// editor (`refs.HintKind.switch_else`). It is recorded only when it takes `max_else_hint_names` or fewer.
 fn recordElseNames(c: *cy.Chunk, info: *SwitchInfo, set: *const cy.types.ErrorSet, else_n: *ast.Node) !void {
     if (!c.compiler.record_refs) return;
     if (set.names.len - info.enum_num_covered > max_else_hint_names) return;
@@ -868,8 +870,9 @@ fn recordElseNames(c: *cy.Chunk, info: *SwitchInfo, set: *const cy.types.ErrorSe
     cy.refs.recordSwitchElse(c, else_n, names.items);
 }
 
-/// A `switch` on an enum, a choice or a value of an error set that does not handle every case and has no `else`.
-/// The report lists the cases and carries the edit that adds them after the last case (`missingCasesFix`).
+/// Reports a `switch` on an enum, a choice or a value of an error set that does not handle every case and has no
+/// `else`. The report lists the missing cases and carries the edit that adds them after the last case
+/// (`missingCasesFix`).
 fn reportUnhandledCases(c: *cy.Chunk, info: *SwitchInfo, block: *ast.SwitchBlock) anyerror {
     var names: std.ArrayListUnmanaged([]const u8) = .empty;
     defer names.deinit(c.alloc);
@@ -907,9 +910,10 @@ fn reportUnhandledCases(c: *cy.Chunk, info: *SwitchInfo, block: *ast.SwitchBlock
     }, @ptrCast(block), fix);
 }
 
-/// The edit that adds `case .<name>` for each of `names` after the last case of `block`, with the indent of that
-/// case and a body that panics. A case with an expression body (`case .a => 1`) gets `case .b => panic('TODO')`.
-/// No edit when the last case is not a plain `case` that starts its line (`#for`, a fallthrough case).
+/// The edit that adds `case .<name>` for each of `names` after the last case of `block`. A new case has the indent of
+/// the last one and a body that panics. After a case with an expression body (`case .a => 1`) it is
+/// `case .b => panic('TODO')`. There is no edit when the last case is not a plain `case` that starts its line (`#for`,
+/// a fallthrough case).
 fn missingCasesFix(c: *cy.Chunk, block: *ast.SwitchBlock, names: []const []const u8, w: *std.Io.Writer) !cy.compiler.ReportFix {
     const none: cy.compiler.ReportFix = .{ .pos = cy.NullId, .end_pos = 0, .text = "" };
     if (block.cases.len == 0) return none;

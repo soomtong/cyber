@@ -1,9 +1,9 @@
 -- Finds the country that an IP address is registered in. The five regional internet registries (AFRINIC, APNIC,
 -- ARIN, LACNIC, RIPE NCC) publish every day which ranges of addresses they gave to whom, with the country of each:
 -- `registry|cc|ipv4|start|count|date|status` for IPv4 and `...|ipv6|prefix|bits|...` for IPv6. The first run
--- downloads the five files at once (`spawn`), keeps the ranges that were given out, joins neighbors of the same
--- country, and caches them; a cache older than a week is downloaded again, or now with `-update`. A lookup is a
--- binary search in the sorted ranges. A host name is looked up by each of its addresses.
+-- downloads the five files at the same time (`spawn`), keeps the ranges that were given out, joins neighbors of the
+-- same country, and caches them. When the cache is older than a week, or with `-update`, the files are downloaded
+-- again. A lookup is a binary search in the sorted ranges. A host name is looked up by each of its addresses.
 --   cyber examples/ip_country.cy 8.8.8.8 2001:67c:2e8::1 example.com
 --   cyber examples/ip_country.cy -update
 --   cyber examples/ip_country.cy
@@ -42,7 +42,7 @@ type Use:
     prefix str
     name   str
 
--- A network of `Special`, read.
+-- A network of `Special` with its prefix parsed.
 type Named:
     prefix net.Prefix
     name   str
@@ -52,7 +52,8 @@ type Table:
     ranges  []Range
     special []Named
 
--- The table of special networks is right, so `unwrap` (as Go's `netip.MustParsePrefix`).
+-- The networks of `Special`, parsed. Their prefixes are known to be right, so `unwrap` takes each result without
+-- handling an error (as Go's `netip.MustParsePrefix`).
 fn special_networks() -> []Named:
     var res []Named = {}
     for Special |u|:
@@ -145,8 +146,8 @@ fn load(path str) -> ![]Range:
         res += Range{first=net.parse_ip(f[0])!, last=net.parse_ip(f[1])!, country=f[2], registry=f[3]}
     return res
 
--- The ranges from the cache in `dir`, downloaded first when the cache is missing, old or broken, or `update` asks.
--- When the download fails, an old cache still answers.
+-- The ranges from the cache in `dir`. They are downloaded first when the cache is missing, old or broken, or when
+-- `update` is true. When the download fails, an old cache still answers.
 fn ranges(dir str, sources [&]Source, update bool) -> ![]Range:
     path := dir + '/ranges.txt'
     if !update and fresh(path):

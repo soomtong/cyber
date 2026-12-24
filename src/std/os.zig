@@ -21,7 +21,7 @@ pub const Src = @embedFile("os.cy");
 /// Adjusted by the CLI main when args are used to interpret a script file.
 pub var argv_start: usize = 0;
 
-/// Set by the CLI `main`. Zig 0.16 hands the process arguments only to `main`, so an embedder sees none.
+/// The process arguments, set by the CLI `main`. Zig 0.16 hands them only to `main`, so an embedder sees none.
 pub var process_args: ?std.process.Args = null;
 
 const funcs = [_]struct{[]const u8, C.BindFunc}{
@@ -55,8 +55,8 @@ const types = [_]struct{[]const u8, C.BindType}{
 };
 
 pub fn bind(_: ?*C.VM, mod: ?*C.Sym) callconv(.c) C.Bytes {
-    // Part of the standard library, so that it calls the fiber helpers of core (`@in_fiber`, `@await_fd`) without
-    // loading `time`.
+    // Mark the module as part of the standard library, so that it can call the fiber helpers of core (`@in_fiber`,
+    // `@await_fd`) without loading `time`.
     C.mod_std(mod.?);
     for (funcs) |e| {
         C.mod_add_func(mod.?, e.@"0", e.@"1");
@@ -153,9 +153,9 @@ pub fn allocCacheUrl(vm: *C.VM, url: []const u8) ![]const u8 {
 }
 
 /// Whether a child that is given no environment gets the environment of this process as it is now.
-/// On Windows it does. Where libc holds the environment it does not: the `Io` instance remembers the block that
+/// On Windows it does. Where libc holds the environment it does not. The `Io` instance remembers the block that
 /// it read when it was built, and `setenv` moves `environ` to a new array, so the variables that `os.set_env`
-/// has set since are missing. There a child is given `currentEnvMap`.
+/// has set since then are missing. There a child is given `currentEnvMap`.
 const inherits_current_env = builtin.os.tag == .windows;
 
 /// The environment of this process as it is now.
@@ -192,10 +192,11 @@ const CmdFail = enum(i64) {
     unknown = 9,
     /// The time limit of the command passed and its stages were stopped.
     timed_out = 10,
-    /// The host asked the VM to stop and the stages were stopped. The caller loops so that its checkpoint stops the VM.
+    /// The host asked the VM to stop and the stages were stopped. The caller loops, so that its checkpoint stops the
+    /// VM.
     interrupted = 11,
     /// The stages were stopped because the VM was asked to stop, but the calling thread does not stop at its
-    /// checkpoint (a drop that runs to its end). An error, so that the caller does not loop.
+    /// checkpoint (a drop that runs to its end). This is an error for the caller, so that it does not loop.
     stopped = 12,
     /// A read of stdin in a fiber would wait: the fiber waits for stdin and calls again (`stdin_op` in `os.cy`).
     would_block = 13,
@@ -203,7 +204,8 @@ const CmdFail = enum(i64) {
     stdin_busy = 14,
 };
 
-/// `.interrupted` only when the checkpoint of `t` stops it: the script loops until then (`Cmd.launch`, `proc_op`).
+/// Returns the `CmdFail` of `err`. `.interrupted` is returned only when the checkpoint of `t` stops it, because the
+/// script loops until then (`Cmd.launch`, `proc_op`). Otherwise it becomes `.stopped`.
 fn cmdFailFor(t: *C.Thread, err: anyerror) CmdFail {
     const fail = cmdFail(err);
     if (fail == .interrupted and !C.thread_interrupted(t)) return .stopped;
@@ -284,10 +286,13 @@ fn cmdFail(err: anyerror) CmdFail {
 }
 
 /// Runs the pipeline of an `os.Cmd`. The command is described by flat spans so that nothing is copied:
-/// `args` holds the arguments of all stages, `counts` three numbers per stage (arguments, environment pairs, the
-/// `CmdIo` of its stderr), `dirs` one working directory per stage (empty to inherit), `envs` the name and value
-/// pairs of all stages, `errs` one stderr path per stage (empty when it is not a file), `texts` the stdin text or
-/// path and the stdout path, and `opts` the `CmdIo` of stdin, the `CmdIo` of stdout and the time limit in ms.
+/// - `args`: the arguments of all stages
+/// - `counts`: three numbers per stage (arguments, environment pairs, the `CmdIo` of its stderr)
+/// - `dirs`: one working directory per stage (empty to inherit)
+/// - `envs`: the name and value pairs of all stages
+/// - `errs`: one stderr path per stage (empty when it is not a file)
+/// - `texts`: the stdin text or path, and the stdout path
+/// - `opts`: the `CmdIo` of stdin, the `CmdIo` of stdout and the time limit in ms
 pub fn cmdRun(t: *C.Thread) anyerror!C.Ret {
     if (is_wasm) return C.thread_ret_panic(t, "This is not supported.");
 
@@ -339,7 +344,7 @@ pub fn cmdRun(t: *C.Thread) anyerror!C.Ret {
         };
         if (options.in_io == .append or options.in_io == .stdout or options.out_io == .text or options.out_io == .stdout or
             options.timeout_ms < 0) fail = .invalid_argument;
-        // A detached command is not watched: nothing would stop it when its time is up.
+        // A detached command is not watched, so nothing would stop it when its time is up.
         if (mode == .detach and options.timeout_ms != 0) fail = .invalid_argument;
         if (options.in_io == .file and !cmdValidPath(options.in)) fail = .invalid_argument;
         if (options.out_io != .default and !cmdValidPath(options.out_path)) fail = .invalid_argument;
@@ -384,7 +389,8 @@ pub fn cmdRun(t: *C.Thread) anyerror!C.Ret {
                 fail = cmdFailFor(t, err);
             }
         } else if (fail == .none and mode == .detach) {
-            // Not freed by the VM: the stages can outlive it, and the thread that reaps them frees the command.
+            // The VM does not free this command, because the stages can outlive the VM. The thread that reaps the
+            // stages frees it.
             if (CmdProc.start(std.heap.smp_allocator, arena, stages, options, mode, t)) |proc| {
                 out.code = proc.pid;
                 if (std.Thread.spawn(.{}, CmdProc.reapDetached, .{proc})) |thread| {
@@ -422,24 +428,25 @@ fn cmdIo(n: i64) ?CmdIo {
     return @enumFromInt(n);
 }
 
-/// A path names a file: it is not empty and a NUL does not cut it short.
+/// Whether `path` can name a file: it is not empty and has no NUL, which would cut it short.
 fn cmdValidPath(path: []const u8) bool {
     return path.len > 0 and std.mem.indexOfScalar(u8, path, 0) == null;
 }
 
-/// Writes the input text to the stdin of the first stage and closes it, on a thread of its own: the stage may
-/// not read its input before its output is read, and a pipe holds only so much.
+/// Writes the input text to the stdin of the first stage and closes it. This runs on a thread of its own, because the
+/// stage may not read its input before its output is read, and a pipe holds only so much.
 fn cmdFeedInput(file: std.Io.File, bytes: []const u8) void {
     const io = stdx.io();
     // A stage that exits without reading its input makes the write fail with `SIGPIPE`, which would end this
-    // process. The write must return an error instead, without a change that another thread or a stage sees:
-    // a signal mask is inherited by the programs that a thread starts.
+    // process. The write must return an error instead. Another thread or a stage must not see the change that does
+    // this, and the programs that a thread starts inherit its signal mask.
     if (comptime builtin.os.tag.isDarwin()) {
-        // Per descriptor. `sigprocmask` is not used here: on Darwin it sets the mask of every thread of the
-        // process, and the stages that the other threads start afterwards would have `SIGPIPE` blocked.
+        // This applies to the descriptor only. `sigprocmask` is not used here, because on Darwin it sets the mask of
+        // every thread of the process. The stages that the other threads start afterwards would then have `SIGPIPE`
+        // blocked.
         _ = std.c.fcntl(file.handle, std.c.F.SETNOSIGPIPE, @as(c_int, 1));
     } else if (builtin.os.tag != .windows) {
-        // Blocked on this thread only, the signal goes away with the thread.
+        // The signal is blocked on this thread only, and a pending one goes away with the thread.
         var set = std.posix.sigemptyset();
         std.posix.sigaddset(&set, .PIPE);
         if (builtin.link_libc) {
@@ -456,12 +463,14 @@ fn cmdFeedInput(file: std.Io.File, bytes: []const u8) void {
 
 fn cmdDoNothingSignalHandler(_: std.posix.SIG) callconv(.c) void {}
 
-/// A program keeps an ignored `SIGPIPE` when it is started, and a handler is set back to the default action.
-/// When this process ignores the signal, a stage in front of one that closes its input (`yes` before `head`)
-/// is not stopped by the signal: its write fails and it ends with an error status, so the pipeline would fail.
-/// A handler that does nothing is the same to this process (a write to a closed pipe returns an error) and
-/// gives the stages the default action. `std.Io.Threaded.init` does the same for the processes it starts.
-/// The default action and a handler of the host are left alone.
+/// Replaces an ignored `SIGPIPE` of this process with a handler that does nothing, so that the stages get the default
+/// action. A program that is started keeps an ignored signal, but a signal with a handler is set back to the default
+/// action.
+///
+/// With an ignored `SIGPIPE`, a stage in front of one that closes its input (`yes` before `head`) is not stopped by the
+/// signal. Its write fails and it ends with an error status, so the pipeline would fail. For this process the handler
+/// is the same as ignoring the signal: a write to a closed pipe returns an error. `std.Io.Threaded.init` does the same
+/// for the processes it starts. The default action and a handler of the host are left alone.
 fn cmdLetStagesGetSigpipe() void {
     if (builtin.os.tag == .windows) return;
     var old: std.posix.Sigaction = undefined;
@@ -477,14 +486,14 @@ fn cmdLetStagesGetSigpipe() void {
 
 /// How often the watch of a running command looks at the interrupt request of the VM, in milliseconds.
 const cmd_watch_ms = 20;
-/// How long the reading of the output waits before it looks whether the watch stopped the stages, in ms.
-/// A program that a stage started may keep the pipe open after the stage is stopped.
+/// How long a read of the output waits before it checks whether the watch stopped the stages, in ms. The check is
+/// needed because a program that a stage started may keep the pipe open after the stage is stopped.
 const cmd_read_poll_ms = 50;
 
 /// Watches the stages of a running command from a thread of its own, and stops them when the time limit passes
 /// or the host asks the VM to stop. The thread that runs the command is blocked meanwhile, in a read or a wait.
-/// A stage is stopped only before the running thread has seen it end: once it has, the running thread may reap
-/// it, and its id may then name another process.
+/// A stage is stopped only as long as the running thread has not seen it end. After that, the running thread may reap
+/// the stage, and the id of the stage may then name another process.
 const CmdWatch = struct {
     /// The thread of the VM that runs the command, for its interrupt request.
     thread: *C.Thread,
@@ -536,7 +545,7 @@ const CmdWatch = struct {
         w.ended[i] = true;
     }
 
-    /// The error that the running thread returns when the watch stopped the stages.
+    /// Returns an error when the watch stopped the stages, for the running thread to return.
     fn check(w: *CmdWatch) !void {
         switch (w.stopped.load(.acquire)) {
             .timed_out => return error.CmdTimedOut,
@@ -559,8 +568,8 @@ fn cmdTerminate(child: *const std.process.Child) void {
 /// Darwin's `waitid`, which `std.c` does not declare.
 extern "c" fn waitid(idtype: c_uint, id: c_uint, info: *std.c.siginfo_t, options: c_int) c_int;
 
-/// Blocks until a stage ends, without reaping it: its id stays that of the stage until `wait`.
-/// Where this can not be done the watch can not stop the stage while it is waited for.
+/// Blocks until a stage ends, without reaping it, so that its id stays that of the stage until `wait`.
+/// Where this cannot be done, the watch cannot stop the stage while it is waited for.
 fn cmdAwaitEnd(child: *const std.process.Child) void {
     const id = child.id orelse return;
     switch (builtin.os.tag) {
@@ -591,9 +600,9 @@ const CmdFiles = struct {
         path: []const u8,
         io: CmdIo,
         file: std.Io.File,
-        /// The streams that write to it.
+        /// The number of streams that write to the file.
         uses: usize = 1,
-        /// Set when relays write to it. The `CmdProc` closes it.
+        /// Set when relays write to the file. The `CmdProc` then closes it.
         sink: ?*CmdSink = null,
     };
 
@@ -618,7 +627,7 @@ const CmdFiles = struct {
 
     fn openInput(self: *CmdFiles, io: std.Io, path: []const u8) !std.Io.File {
         const file = try std.Io.Dir.cwd().openFile(io, path, .{});
-        // `.default` is never an output kind, so the entry is not shared with one.
+        // `.default` is never an output kind, so an output does not share this entry.
         self.list[self.len] = .{ .path = path, .io = .default, .file = file };
         self.len += 1;
         return file;
@@ -628,7 +637,7 @@ const CmdFiles = struct {
 const FILE_END = 2;
 extern "kernel32" fn SetFilePointerEx(file: std.os.windows.HANDLE, distance: i64, new_pos: ?*i64, method: u32) callconv(.winapi) std.os.windows.BOOL;
 
-/// Opens an output file: emptied for `.file`, added to for `.append`. Created when it does not exist.
+/// Opens an output file and creates it when it does not exist. `.file` empties the file, `.append` adds to it.
 fn cmdOpenOutput(io: std.Io, path: []const u8, kind: CmdIo) !std.Io.File {
     if (kind != .append) return std.Io.Dir.cwd().createFile(io, path, .{});
     if (builtin.os.tag == .windows) {
@@ -637,7 +646,7 @@ fn cmdOpenOutput(io: std.Io, path: []const u8, kind: CmdIo) !std.Io.File {
         if (SetFilePointerEx(file.handle, 0, null, FILE_END) == .FALSE) return error.Unexpected;
         return file;
     }
-    // Every write goes to the end, also when another process adds to the file meanwhile.
+    // With `APPEND`, every write goes to the end, also when another process adds to the file meanwhile.
     const fd = try std.posix.openat(std.posix.AT.FDCWD, path, .{
         .ACCMODE = .WRONLY,
         .CREAT = true,
@@ -647,13 +656,13 @@ fn cmdOpenOutput(io: std.Io, path: []const u8, kind: CmdIo) !std.Io.File {
     return .{ .handle = fd, .flags = .{ .nonblocking = false } };
 }
 
-/// A pipe for a stage whose stderr goes where its stdout goes (`2>&1`): the read end, then the write end that the
-/// stage gets for both. Made like the pipes of `std.process.spawn`.
+/// Makes a pipe for a stage whose stderr goes where its stdout goes (`2>&1`). Returns the read end, then the write end
+/// that the stage gets for both. The pipe is made like the pipes of `std.process.spawn`.
 fn cmdMakePipe() ![2]std.Io.File {
     if (builtin.os.tag == .windows) {
         const handles = try stdx.threadedPtr().windowsCreatePipe(.{
             .server = .{ .attributes = .{ .INHERIT = false }, .mode = .{ .IO = .ASYNCHRONOUS } },
-            // Relays of this process write to it, no program.
+            // Only relays of this process write to this end, not a program.
             .client = .{ .attributes = .{ .INHERIT = false }, .mode = .{ .IO = .SYNCHRONOUS_NONALERT } },
             .inbound = true,
         });
@@ -671,15 +680,18 @@ fn cmdMakePipe() ![2]std.Io.File {
 
 extern "kernel32" fn GetProcessId(process: std.os.windows.HANDLE) callconv(.winapi) u32;
 
-/// Whether this process carries the output of a stage where the stage itself can not write: to the stdin of the next, to
-/// a file that is added to or that two streams share, and into the stream of `2>&1` (`CmdRelay`). `std.process.spawn`
-/// does not hand the handle of `.file` to a program on Windows, it opens it again: that fails for a pipe, and a file is
-/// then written from its start by each stream.
+/// Whether this process carries the output of a stage to places where the stage itself cannot write (`CmdRelay`):
+/// - the stdin of the next stage
+/// - a file that is added to or that two streams share
+/// - the stream of `2>&1`
+///
+/// This is needed on Windows, where `std.process.spawn` does not hand the handle of `.file` to a program but opens it
+/// again. That fails for a pipe, and with a file each stream then writes from the start of the file.
 const cmd_relays = builtin.os.tag == .windows;
 
-/// Ends the reads of `files` that wait, so that `Batch.cancel` (also in `MultiReader.deinit`) returns. On Windows Zig
-/// 0.17.1 waits there for a read to end before it cancels any, which takes until every program that holds the write
-/// end is gone, such as one that a stopped stage started.
+/// Ends the reads of `files` that wait, so that `Batch.cancel` (also in `MultiReader.deinit`) returns. On Windows, Zig
+/// 0.17.1 waits in `Batch.cancel` for a read to end before it cancels any. That takes until every program that holds
+/// the write end is gone, such as one that a stopped stage started.
 fn cmdCancelReads(files: []const std.Io.File) void {
     if (builtin.os.tag != .windows) return;
     for (files) |file| _ = CancelIoEx(file.handle, null);
@@ -690,9 +702,9 @@ extern "kernel32" fn CancelIoEx(file: std.os.windows.HANDLE, overlapped: ?*anyop
 /// Where relays write.
 const CmdSink = struct {
     file: std.Io.File,
-    /// The relays that still write. The last one closes a pipe, so that its reader sees the end.
+    /// The number of relays that still write. The last one closes a pipe, so that its reader sees the end.
     users: std.atomic.Value(u32),
-    /// Not a pipe but a file or the stdout of this process, which the relays leave open.
+    /// Set when `file` is not a pipe but a file or the stdout of this process, which the relays leave open.
     keep_open: bool = false,
     /// The error of a write that failed, as a number, or 0.
     failed: std.atomic.Value(u32) = .init(0),
@@ -702,11 +714,12 @@ const CmdSink = struct {
     }
 };
 
-/// What a relay still copies to a file after the stages ended: more than a pipe holds.
+/// The number of bytes that a relay still copies to a file after the stages ended. It is more than a pipe holds.
 const cmd_relay_rest = 256 * 1024;
 
-/// Copies what a stage writes to a sink, on a thread of its own, and closes `from`. When the next stage ends, the write
-/// fails and closing `from` makes the writes of this stage fail too, as with a pipe between the two.
+/// Copies what a stage writes to a sink, on a thread of its own, and closes `from` at the end. When the next stage
+/// ends, the write of the relay fails. Closing `from` then makes the writes of this stage fail too, as with a pipe
+/// between the two stages.
 const CmdRelay = struct {
     from: std.Io.File,
     sink: *CmdSink,
@@ -723,7 +736,7 @@ const CmdRelay = struct {
         var vec = [1][]u8{&buf};
         var storage: [1]std.Io.Operation.Storage = undefined;
         var batch: std.Io.Batch = .init(&storage);
-        // Before the files are closed: a read that still waits writes to `buf`.
+        // End the reads before the files are closed, because a read that still waits writes to `buf`.
         defer {
             cmdCancelReads(&.{relay.from});
             batch.cancel(io);
@@ -733,13 +746,14 @@ const CmdRelay = struct {
             batch.addAt(0, .{ .file_read_streaming = .{ .file = relay.from, .data = &vec } });
             const done = while (true) {
                 const stopped = relay.stop.load(.acquire);
-                // What the stage left in the pipe still goes to a file. Nobody reads the other sinks any more.
+                // After the stop, what the stage left in the pipe still goes to a file. Nobody reads the other sinks
+                // any more.
                 if (stopped and !relay.sink.keep_open) return;
                 batch.awaitConcurrent(io, .{ .duration = .{ .raw = .fromMilliseconds(cmd_read_poll_ms), .clock = .awake } }) catch |err| switch (err) {
                     error.Timeout => if (stopped) return else continue,
                     else => return,
                 };
-                // No completion: the read was canceled.
+                // Without a completion, the read was canceled.
                 break batch.next() orelse return;
             };
             const len = done.result.file_read_streaming catch return;
@@ -763,20 +777,22 @@ fn cmdPid(child: *const std.process.Child) i64 {
     return @intCast(id);
 }
 
-/// A command that runs: its stages and the threads that serve them. `_cmd_run` makes one for each run and
+/// A running command: its stages and the threads that serve them. `_cmd_run` makes a `CmdProc` for each run and
 /// destroys it before it returns. `Cmd.start` keeps one for its `Process` in `proc_table`.
 const CmdProc = struct {
     alloc: std.mem.Allocator,
     n: usize,
     children: [cmd_max_stages]std.process.Child = undefined,
     nspawned: usize = 0,
-    /// Writes the input text. Joined after the stages are stopped: it may be writing to a stage that nobody reads
-    /// from any more, and only the end of that stage lets the write return.
+    /// The thread that writes the input text. It is joined after the stages are stopped, because it may be writing to a
+    /// stage that nobody reads from any more. Only the end of that stage lets the write return.
     feeder: ?std.Thread = null,
-    /// From each stage to the next, and for the stdout and stderr of each stage. None but on Windows.
+    /// The relays from each stage to the next, and those for the stdout and stderr of each stage. Only Windows has
+    /// them.
     relays: [if (cmd_relays) 3 * cmd_max_stages else 0]CmdRelay = undefined,
     nrelays: usize = 0,
-    /// The stdin of the next stage and the pipe of `2>&1` for each stage, the files, and the stdout of this process.
+    /// Where the relays write, in no fixed order: the stdin of the next stage and the pipe of `2>&1` for each stage,
+    /// the files, and the stdout of this process.
     sinks: [if (cmd_relays) 3 * cmd_max_stages + 3 else 0]CmdSink = undefined,
     nsinks: usize = 0,
     /// Whether the next stage ended before it read all of the output of this one.
@@ -786,7 +802,7 @@ const CmdProc = struct {
     owned_input: ?[]u8 = null,
     watch: CmdWatch,
     watcher: ?std.Thread = null,
-    /// The stdout of the last stage, read by a `Process`. Set up by `startReading`.
+    /// Whether a `Process` reads the stdout of the last stage. `startReading` sets this and the reader below.
     reading: bool = false,
     reader_buffer: std.Io.File.MultiReader.Buffer(1) = undefined,
     reader: std.Io.File.MultiReader = undefined,
@@ -797,11 +813,11 @@ const CmdProc = struct {
     code: i64 = 0,
     /// The process id of the last stage, kept after it is reaped.
     pid: i64 = 0,
-    /// The cleanup that destroys a `Process` whose value was swept without its `@deinit`.
+    /// The VM and the id of the cleanup that destroys a `Process` whose value was swept without its `@deinit`.
     vm: ?*C.VM = null,
     cleanup_id: u64 = 0,
 
-    /// Opens the files of the redirections, starts the stages and the threads that serve them.
+    /// Opens the files of the redirections, and starts the stages and the threads that serve them.
     fn start(alloc: std.mem.Allocator, arena: std.mem.Allocator, stages: []const CmdStage, opts: CmdOptions, mode: CmdMode, t: *C.Thread) !*CmdProc {
         const io = stdx.io();
         const n = stages.len;
@@ -812,9 +828,10 @@ const CmdProc = struct {
             .alloc = alloc,
             .n = n,
             .watch = .{
-                // A run is watched with the flag that the checkpoint of its thread reads, so that the loop of
-                // `Cmd.launch` stops. A `Process` may outlive the thread that started it: the flag of the main thread
-                // is that of every thread that runs script code, and the main thread lives as long as the VM.
+                // A run is watched with the interrupt flag that the checkpoint of its thread reads, so that the loop of
+                // `Cmd.launch` stops. A `Process` may outlive the thread that started it, so it uses the flag of the
+                // main thread. Every thread that runs script code has that same flag, and the main thread lives as long
+                // as the VM.
                 .thread = if (mode == .stream) C.vm_main_thread(C.thread_vm(t)) else t,
                 .deadline = if (opts.timeout_ms > 0)
                     .fromNow(io, .{ .raw = .fromMilliseconds(opts.timeout_ms), .clock = .awake })
@@ -828,8 +845,8 @@ const CmdProc = struct {
 
         var base_env: ?std.process.Environ.Map = if (inherits_current_env) null else try currentEnvMap(arena);
 
-        // Opened before any stage starts, so that a file that can not be opened starts nothing. Each stage that is
-        // given one has its own copy, and these are closed once all have started.
+        // The files are opened before any stage starts, so that nothing starts when one cannot be opened. Each stage
+        // that is given a file has its own copy, and the files here are closed once all stages have started.
         var files: CmdFiles = .{};
         defer files.deinit(io);
         const in_file: ?std.Io.File = if (opts.in_io == .file) try files.openInput(io, opts.in) else null;
@@ -841,7 +858,8 @@ const CmdProc = struct {
         if (stages[n - 1].err_io == .stdout) {
             if (out_file) |entry| entry.uses += 1;
         }
-        // `Cmd.detach` refuses such files: the relays end with this process.
+        // A file that is added to or shared needs relays. `Cmd.detach` refuses such files, because the relays end with
+        // this process.
         if (cmd_relays and mode != .detach) {
             for (files.list[0..files.len]) |*entry| {
                 if (entry.io == .append or entry.uses > 1) entry.sink = proc.addSink(entry.file, entry.uses, true);
@@ -881,11 +899,11 @@ const CmdProc = struct {
             else
                 .inherit;
             const merge = stage.err_io == .stdout;
-            // Where relays carry the two streams, when the stage can not write there itself.
+            // Where relays carry the two streams to, when the stage cannot write there itself.
             var out_sink: ?*CmdSink = null;
             var err_sink: ?*CmdSink = null;
-            // `2>&1` with a pipe: both streams get the write end of one pipe, and the read end is what `.pipe`
-            // would have given as `stdout`.
+            // For `2>&1` with a pipe, both streams get the write end of this pipe. Its read end takes the place of the
+            // `stdout` that `.pipe` would have given.
             var merged: ?[2]std.Io.File = null;
             if (merge and child_out == .pipe) {
                 merged = try cmdMakePipe();
@@ -928,7 +946,7 @@ const CmdProc = struct {
                 .stdout = stdout_io,
                 .stderr = child_err,
                 .create_no_window = true,
-                // A detached command is in a process group of its own: a Ctrl-C at the terminal does not reach it.
+                // A detached command is in a process group of its own, so a Ctrl-C at the terminal does not reach it.
                 .pgid = if (mode == .detach and builtin.os.tag != .windows) 0 else null,
             }) catch |err| {
                 if (merged) |pipe| for (pipe) |file| file.close(io);
@@ -936,7 +954,7 @@ const CmdProc = struct {
             };
             proc.nspawned += 1;
             if (cmd_relays) {
-                // Both, also when one fails: the merged pipe is closed by the last of its two relays.
+                // Start both relays even when one fails, because the last of the two relays closes the merged pipe.
                 const out_res = if (out_sink) |sink| proc.addRelay(&children[i].stdout, sink, null) else {};
                 const err_res = if (err_sink) |sink| proc.addRelay(&children[i].stderr, sink, null) else {};
                 if (merged) |pipe| children[i].stdout = pipe[0];
@@ -952,7 +970,8 @@ const CmdProc = struct {
                 children[i].stdin = null;
                 try proc.addRelay(&children[i - 1].stdout, sink, &proc.relays_broken[i - 1]);
             } else if (i > 0) {
-                // The next stage holds the read end now. Kept open here, the stage before would never see it close.
+                // The next stage holds the read end now. If it stayed open here too, the stage before would never see
+                // it close.
                 children[i - 1].stdout.?.close(io);
                 children[i - 1].stdout = null;
             }
@@ -1000,9 +1019,9 @@ const CmdProc = struct {
         proc.nrelays += 1;
     }
 
-    /// Ends the relays, once the stages have ended, and closes the files they wrote to. A relay can still wait for a
-    /// program that a stage left running, whose later output is lost. Returns the error of a file that could not be
-    /// written, which the program did not see.
+    /// Ends the relays after the stages have ended, and closes the files that they wrote to. A relay can still wait
+    /// for the output of a program that a stage left running. The later output of that program is lost. Returns the
+    /// error of a file that could not be written, which the program did not see.
     fn stopRelays(proc: *CmdProc) !void {
         if (!cmd_relays) return;
         proc.relays_stop.store(true, .release);
@@ -1019,16 +1038,17 @@ const CmdProc = struct {
         return failed;
     }
 
-    /// Stops what still runs and frees the command. Also for one that did not finish starting.
+    /// Stops what still runs and frees the command. This also works for a command that did not finish starting.
     fn destroy(proc: *CmdProc) void {
         const io = stdx.io();
         proc.stopWatch();
         if (proc.reading) {
-            // `finish` closed the file: another command can have its handle by now.
+            // After `finish` the file is closed, and another command can have its handle by now. Its reads must not be
+            // canceled.
             if (!proc.finished and !proc.eof) cmdCancelReads(&proc.reader_files);
             proc.reader.deinit();
         }
-        // Reaps the stages that `finish` did not.
+        // Reap the stages that `finish` did not reap.
         for (proc.children[0..proc.nspawned]) |*child| child.kill(io);
         proc.stopRelays() catch {};
         if (proc.feeder) |thread| thread.join();
@@ -1036,7 +1056,8 @@ const CmdProc = struct {
         proc.alloc.destroy(proc);
     }
 
-    /// The thread of a detached command: waits for its stages, so that none stays a zombie, and frees it.
+    /// Runs on the thread of a detached command. Waits for its stages, so that none stays a zombie, and frees the
+    /// command.
     fn reapDetached(proc: *CmdProc) void {
         const io = stdx.io();
         for (proc.children[0..proc.nspawned]) |*child| _ = child.wait(io) catch {};
@@ -1054,7 +1075,7 @@ const CmdProc = struct {
     }
 
     /// Waits for every stage to end and returns the code of the command: 0 when every stage succeeded, otherwise
-    /// that of the last stage that failed. Returns the error of the watch when it stopped the stages.
+    /// the code of the last stage that failed. Returns the error of the watch when the watch stopped the stages.
     fn finish(proc: *CmdProc) !i64 {
         if (proc.finished) return proc.code;
         const io = stdx.io();
@@ -1066,13 +1087,13 @@ const CmdProc = struct {
         proc.stopWatch();
         try proc.watch.check();
 
-        // A stage before the last one that was stopped because the next stage closed its input did what it was
-        // asked.
+        // A stage before the last one can be stopped because the next stage closed its input. Such a stage did what
+        // it was asked, so its code is 0.
         var code: i64 = 0;
         for (proc.children[0..n], 0..) |*child, i| {
             const term = try child.wait(io);
             const stage_code: i64 = switch (term) {
-                // The programs of Windows end with a code of their own there, as they have no `SIGPIPE`.
+                // Windows has no `SIGPIPE`, so its programs end with a code of their own in that case.
                 .exited => |status| if (cmd_relays and i + 1 < n and proc.relays_broken[i].load(.acquire)) 0 else status,
                 .signal => |sig| b: {
                     if (builtin.os.tag != .windows) {
@@ -1087,12 +1108,12 @@ const CmdProc = struct {
         }
         proc.finished = true;
         proc.code = code;
-        // The files hold all of the output from here on.
+        // After this, the files hold all of the output.
         try proc.stopRelays();
         return code;
     }
 
-    /// Stops the stages that still run. Their end is then that of a signal (`kill`).
+    /// Stops the stages that still run. They then end like a process that a signal ended (`kill`).
     fn kill(proc: *CmdProc) void {
         if (proc.finished) return;
         const io = stdx.io();
@@ -1113,7 +1134,8 @@ const CmdProc = struct {
         proc.reading = true;
     }
 
-    /// Reads more of the stdout. Sets `eof` at its end. Returns the error of the watch when it stopped the stages.
+    /// Reads more of the stdout and sets `eof` at its end. Returns the error of the watch when the watch stopped the
+    /// stages.
     fn fill(proc: *CmdProc) !void {
         proc.reader.fill(64, .{ .duration = .{ .raw = .fromMilliseconds(cmd_read_poll_ms), .clock = .awake } }) catch |err| switch (err) {
             error.EndOfStream => {
@@ -1137,7 +1159,7 @@ const CmdProc = struct {
                 return buf[0..end];
             }
             if (proc.eof) {
-                // The stages were stopped by the watch: what they wrote is not the whole output.
+                // When the watch stopped the stages, what they wrote is not the whole output.
                 try proc.watch.check();
                 if (buf.len == 0) return null;
                 r.toss(buf.len);
@@ -1148,7 +1170,7 @@ const CmdProc = struct {
         }
     }
 
-    /// Returns the rest of the stdout. Valid until the next read.
+    /// Returns the rest of the stdout. The text is valid until the next read.
     fn readAll(proc: *CmdProc) ![]const u8 {
         const r = proc.reader.reader(0);
         while (!proc.eof) {
@@ -1162,8 +1184,8 @@ const CmdProc = struct {
         return buf;
     }
 
-    /// Reads the rest of the stdout and drops it, so that a stage is not blocked on a full pipe, nor stopped by a
-    /// closed one, while it is waited for.
+    /// Reads the rest of the stdout and drops it. While a stage is waited for, a full pipe would block it and a closed
+    /// pipe would stop it.
     fn drain(proc: *CmdProc) !void {
         const r = proc.reader.reader(0);
         while (!proc.eof) {
@@ -1181,7 +1203,7 @@ fn cmdRunPipeline(alloc: std.mem.Allocator, arena: std.mem.Allocator, stages: []
     const children = proc.children[0..proc.n];
     const n = proc.n;
 
-    // Stream 0 is the stdout of the last stage when it is captured, the others are the captured stderr of the
+    // Stream 0 is the stdout of the last stage when it is captured. The other streams are the captured stderr of the
     // stages in order.
     const capture_out = mode != .run and opts.out_io == .default;
     var streams_in: [cmd_max_stages + 1]std.Io.File = undefined;
@@ -1241,8 +1263,8 @@ fn cmdRunPipeline(alloc: std.mem.Allocator, arena: std.mem.Allocator, stages: []
     out.code = try proc.finish();
 }
 
-/// The `CmdProc` of each `os.Process`, by the id that the value holds. A value that its eval swept without its
-/// `@deinit` leaves its entry to the cleanup that the VM runs (`cl_vm_add_cleanup`).
+/// The `CmdProc` of each `os.Process`, by the id that the value holds. When an eval sweeps a value without its
+/// `@deinit`, the cleanup that the VM runs removes the entry (`cl_vm_add_cleanup`).
 var proc_table: std.AutoHashMapUnmanaged(u64, *CmdProc) = .empty;
 var proc_table_lock: std.Io.Mutex = .init;
 var proc_next_id: u64 = 1;
@@ -1254,7 +1276,7 @@ fn procLookup(id: i64) ?*CmdProc {
     return proc_table.get(@bitCast(id));
 }
 
-/// Takes the entry out of the table: the caller destroys it.
+/// Takes the entry of `id` out of the table and returns its command, which the caller destroys.
 fn procTake(id: u64) ?*CmdProc {
     const io = stdx.io();
     proc_table_lock.lockUncancelable(io);
@@ -1263,7 +1285,7 @@ fn procTake(id: u64) ?*CmdProc {
     return entry.value;
 }
 
-/// The cleanup of a `Process` whose value went away without its `@deinit`. `ctx` is its id.
+/// The cleanup of a `Process` whose value went away without its `@deinit`. `ctx` is the id of the `Process`.
 fn procCleanup(ctx: ?*anyopaque) callconv(.c) void {
     const proc = procTake(@intFromPtr(ctx)) orelse return;
     proc.destroy();
@@ -1301,7 +1323,7 @@ const ProcOp = enum(i64) {
 };
 
 /// `fn _proc_op(id int, op int) -> CmdRaw`. For `read_line`, `code` is 1 with a line in `out` and 0 at the end of
-/// the output. For `wait`, `code` is that of the command.
+/// the output. For `wait`, `code` is the code of the command.
 pub fn procOp(t: *C.Thread) anyerror!C.Ret {
     if (is_wasm) return C.thread_ret_panic(t, "This is not supported.");
     const ret = C.thread_ret(t, CmdRaw);
@@ -1342,16 +1364,17 @@ fn procFail(t: *C.Thread, ret: *CmdRaw, err: anyerror) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// `fn _fd_guard(fd int) -> int`. A `File` or a `Dir` that a panic, an interrupt or the end of the VM sweeps
-/// without its `@deinit` would keep its handle open until the process ends. The cleanup closes it.
+/// `fn _fd_guard(fd int) -> int`. Adds a cleanup that closes the handle of a `File` or a `Dir`, and returns its id. A
+/// panic, an interrupt or the end of the VM can sweep the value without its `@deinit`. Without the cleanup, the handle
+/// would then stay open until the process ends.
 pub fn fdGuard(t: *C.Thread) anyerror!C.Ret {
     const ret = C.thread_ret(t, i64);
     ret.* = fdGuardOn(t, C.thread_int(t));
     return C.RetOk;
 }
 
-/// `fn _fd_guard_for(dst Thread, fd int) -> int`. `fdGuard` for a value that `@send` makes for the thread `dst`: its
-/// panic runs the cleanup, and that of the thread that sends does not (N-126).
+/// `fn _fd_guard_for(dst Thread, fd int) -> int`. `fdGuard` for a value that `@send` makes for the thread `dst`. A
+/// panic of `dst` runs the cleanup, and a panic of the thread that sends does not (N-126).
 pub fn fdGuardFor(t: *C.Thread) anyerror!C.Ret {
     const ret = C.thread_ret(t, i64);
     const dst = C.thread_param(t, *C.Thread);
@@ -1365,7 +1388,7 @@ fn fdGuardOn(owner: *C.Thread, fd: i64) i64 {
     return @bitCast(C.thread_add_cleanup(owner, fdCleanup, @ptrFromInt(@as(usize, @intCast(fd)) + 1)));
 }
 
-/// `fn _fd_unguard(id int)`. The handle is closed as usual.
+/// `fn _fd_unguard(id int)`. Removes the cleanup of `_fd_guard`, because the handle is closed as usual.
 pub fn fdUnguard(t: *C.Thread) anyerror!C.Ret {
     _ = C.thread_ret(t, void);
     const id = C.thread_int(t);
@@ -1420,9 +1443,9 @@ pub fn dlopen(path: []const u8) !dynlib.DynLib {
 
 // Standard input.
 
-/// The bytes of stdin that were read and not yet given to the script. Stdin is one per process, so every VM and
-/// thread reads through this buffer: a line that one call read past stays for the next (`os.read_line`, then
-/// `os.stdin().read`). A call that is interrupted keeps what it read.
+/// The bytes of stdin that were read and not yet given to the script. A process has one stdin, so every VM and
+/// thread reads through this buffer. What one call read beyond its line stays for the next call (`os.read_line`, then
+/// `os.stdin().read`). A call that is interrupted leaves what it read in the buffer.
 const StdinBuf = struct {
     mutex: std.Io.Mutex = .init,
     pending: std.ArrayList(u8) = .empty,
@@ -1430,7 +1453,7 @@ const StdinBuf = struct {
     scanned: usize = 0,
 };
 var stdin_buf: StdinBuf = .{};
-/// The buffer and the texts it gives outlive any VM.
+/// The allocator of the buffer and of the texts it gives. They outlive any VM.
 const stdin_alloc = if (is_wasm) std.heap.wasm_allocator else std.heap.smp_allocator;
 
 /// Mirrored by `stdin_op` in `os.cy`.
@@ -1438,8 +1461,8 @@ const StdinOp = enum(i64) {
     read_line = 0,
     read_all = 1,
     read_password = 2,
-    /// At most `n` bytes, for `File.read` of stdin: what was read already, else what one read gives. Empty at the end
-    /// of the input.
+    /// At most `n` bytes, for `File.read` of stdin. They come from what was read already, or else from one read. Empty
+    /// at the end of the input.
     read = 3,
 };
 
@@ -1488,7 +1511,7 @@ const StdinResult = struct {
     fail: CmdFail = .none,
 };
 
-/// The next line without its line break (`\n` or `\r\n`). The last line can be without one.
+/// Returns the next line without its line break (`\n` or `\r\n`). The last line of the input can lack a line break.
 fn stdinLine(t: *C.Thread, nowait: bool) StdinResult {
     const b = &stdin_buf;
     while (true) {
@@ -1515,7 +1538,7 @@ fn stdinLine(t: *C.Thread, nowait: bool) StdinResult {
     }
 }
 
-/// The rest of the input.
+/// Returns the rest of the input.
 fn stdinAll(t: *C.Thread, nowait: bool) StdinResult {
     const b = &stdin_buf;
     while (true) {
@@ -1553,7 +1576,7 @@ const win = struct {
     extern "kernel32" fn SetConsoleMode(h: std.os.windows.HANDLE, mode: u32) callconv(.winapi) std.os.windows.BOOL;
 };
 
-/// A line with the echo of a terminal turned off. Without a terminal, a line as `stdinLine` reads it.
+/// Reads a line with the echo of the terminal turned off. Without a terminal, it reads the line like `stdinLine`.
 fn stdinPassword(t: *C.Thread) StdinResult {
     const handle = std.Io.File.stdin().handle;
     if (comptime has_termios) {
@@ -1562,7 +1585,7 @@ fn stdinPassword(t: *C.Thread) StdinResult {
         quiet.lflag.ECHO = false;
         quiet.lflag.ECHONL = true;
         password_saved = old;
-        // With a `Trap` of `interrupt`, a Ctrl-C does not end the process: the echo comes back after the line.
+        // With a `Trap` of `interrupt`, a Ctrl-C does not end the process, and the echo comes back after the line.
         const trapped = b: {
             const io = stdx.io();
             trap_lock.lockUncancelable(io);
@@ -1639,7 +1662,7 @@ pub fn stdinOp(t: *C.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// `fn _hostname() -> str`: the name of this computer, `''` where the system can not tell (Windows reads
+/// `fn _hostname() -> str`: the name of this computer, or `''` where the system cannot tell (Windows reads
 /// `COMPUTERNAME` in `os.cy`).
 pub fn hostname(t: *C.Thread) anyerror!C.Ret {
     const ret = C.thread_ret(t, C.str);
@@ -1648,7 +1671,8 @@ pub fn hostname(t: *C.Thread) anyerror!C.Ret {
         return C.RetOk;
     }
     if (builtin.link_libc) {
-        // macOS's HOST_NAME_MAX of Zig is 72, shorter than the names that the system allows: ask libc with 256.
+        // Zig's HOST_NAME_MAX for macOS is 72, which is shorter than the names that the system allows. So ask libc with
+        // a buffer of 256.
         var buf: [256]u8 = undefined;
         if (std.c.gethostname(&buf, buf.len) != 0) {
             ret.* = C.str_init(t, "");
@@ -1689,7 +1713,8 @@ comptime {
 
 /// How many times each signal came since the process started. The handler only adds to it.
 var trap_counts: [trap_signal_count]std.atomic.Value(u32) = @splat(.init(0));
-/// How many `Trap`s catch each signal, and the action that was there before the first. Guarded by `trap_lock`.
+/// How many `Trap`s catch each signal. `trap_prev` holds the action that was there before the first of them. Both are
+/// guarded by `trap_lock`.
 var trap_refs: [trap_signal_count]u32 = @splat(0);
 var trap_prev: if (trap_signals.len > 0) [trap_signal_count]std.posix.Sigaction else void = undefined;
 var trap_lock: std.Io.Mutex = .init;
@@ -1732,7 +1757,8 @@ const win_signal = struct {
     extern "kernel32" fn GetLastError() callconv(.winapi) u32;
 };
 
-/// Called with `trap_lock` held: catches the signals of `mask` once more, or once less with `add` false.
+/// Counts one more `Trap` for each signal of `mask`, or one less when `add` is false. The first `Trap` of a signal sets
+/// the handler, and the end of the last one restores the previous action. The caller holds `trap_lock`.
 fn trapRetain(mask: u32, add: bool) void {
     for (0..trap_signal_count) |i| {
         if (mask & (@as(u32, 1) << @intCast(i)) == 0) continue;
@@ -1747,7 +1773,7 @@ fn trapRetain(mask: u32, add: bool) void {
             if (i == 0) _ = win_signal.SetConsoleCtrlHandler(trapConsoleHandler, if (add) .TRUE else .FALSE);
         } else if (comptime trap_signals.len > 0) {
             if (add) {
-                // `RESTART`: a read or a wait of the script goes on after the signal instead of failing.
+                // With `RESTART`, a read or a wait of the script goes on after the signal instead of failing.
                 var act: std.posix.Sigaction = .{
                     .handler = .{ .handler = trapSignalHandler },
                     .mask = std.posix.sigemptyset(),
@@ -1775,7 +1801,7 @@ pub fn trapNew(t: *C.Thread) anyerror!C.Ret {
     const id = trap_next_id;
     try trap_table.put(std.heap.c_allocator, id, state);
     trap_next_id += 1;
-    // Before the handler: a signal between the two is caught, not lost.
+    // Read the counts before the handler is set, so that a signal between the two is caught and not lost.
     for (&state.seen, &trap_counts) |*s, *n| s.* = n.load(.monotonic);
     trapRetain(mask, true);
     state.vm = C.thread_vm(t);
@@ -1799,7 +1825,7 @@ fn trapCleanup(ctx: ?*anyopaque) callconv(.c) void {
     std.heap.c_allocator.destroy(state);
 }
 
-/// `fn _trap_free(id int)`: the `@deinit` of a `Trap`. The signals act as before it.
+/// `fn _trap_free(id int)`: the `@deinit` of a `Trap`. The signals then act as they did before the `Trap`.
 pub fn trapFree(t: *C.Thread) anyerror!C.Ret {
     _ = C.thread_ret(t, void);
     const id = std.math.cast(usize, C.thread_int(t)) orelse return C.RetOk;
@@ -1809,13 +1835,13 @@ pub fn trapFree(t: *C.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// The case of the first signal of `state` that came since it last looked, or -1.
+/// Returns the case of the first signal of `state` that came since the last look, or -1.
 fn trapPoll(state: *TrapState) i64 {
     for (0..trap_signal_count) |i| {
         if (state.mask & (@as(u32, 1) << @intCast(i)) == 0) continue;
         const n = trap_counts[i].load(.monotonic);
         if (n != state.seen[i]) {
-            // One at a time: a signal that came twice is caught twice.
+            // Count one signal at a time, so that a signal that came twice is caught twice.
             state.seen[i] +%= 1;
             return @intCast(i);
         }
@@ -1824,8 +1850,10 @@ fn trapPoll(state: *TrapState) i64 {
 }
 
 /// `fn _trap_wait(id int, ms int) -> int`: waits up to `ms` milliseconds (forever when negative) for a signal of the
-/// `Trap`. Returns its case, -1 when the time passed, -2 when the host asked the VM to stop (the script calls again
-/// and its checkpoint stops it), -3 when the `Trap` is gone. `ms` 0 only looks.
+/// `Trap`. With `ms` 0 it only looks. Returns the case of the signal, or:
+/// - -1 when the time passed
+/// - -2 when the host asked the VM to stop (the script calls again and its checkpoint stops it)
+/// - -3 when the `Trap` is gone
 pub fn trapWait(t: *C.Thread) anyerror!C.Ret {
     const ret = C.thread_ret(t, i64);
     const id = std.math.cast(usize, C.thread_int(t)) orelse 0;
@@ -1836,8 +1864,8 @@ pub fn trapWait(t: *C.Thread) anyerror!C.Ret {
     else
         null;
     while (true) {
-        // Looked up again each time under the lock: a cleanup on another thread (a panic of the main thread) can
-        // free the state while this waits (N-60).
+        // Look the state up again each time under the lock, because a cleanup on another thread (a panic of the main
+        // thread) can free it while this waits (N-60).
         const got = b: {
             trap_lock.lockUncancelable(io);
             defer trap_lock.unlock(io);
@@ -1868,7 +1896,7 @@ pub fn trapWait(t: *C.Thread) anyerror!C.Ret {
     }
 }
 
-/// `fn _pid() -> int`: the id of this process, 0 where there is none (wasm).
+/// `fn _pid() -> int`: the id of this process, or 0 where there is none (wasm).
 pub fn pid(t: *C.Thread) anyerror!C.Ret {
     const ret = C.thread_ret(t, i64);
     if (comptime is_wasm) {
@@ -1884,8 +1912,10 @@ pub fn pid(t: *C.Thread) anyerror!C.Ret {
 }
 
 /// `fn _send_signal(pid int, sig int) -> int`: sends case `sig` of `Signal` to the process `pid` (1 to 2^31 - 1, which
-/// `os.cy` checks). Returns 0, the `errno` or Windows error, -1 for a signal that the system can not send (Windows
-/// sends only `terminate`), -2 for no such process on Windows.
+/// `os.cy` checks). Returns 0 on success, or:
+/// - the `errno` or Windows error
+/// - -1 for a signal that the system cannot send (Windows sends only `terminate`)
+/// - -2 on Windows when there is no such process
 pub fn sendSignal(t: *C.Thread) anyerror!C.Ret {
     const ret = C.thread_ret(t, i64);
     const target = C.thread_int(t);
@@ -1900,12 +1930,12 @@ pub fn sendSignal(t: *C.Thread) anyerror!C.Ret {
         const PROCESS_TERMINATE = 0x0001;
         const h = win_signal.OpenProcess(PROCESS_TERMINATE, .FALSE, @intCast(target)) orelse {
             const code = win_signal.GetLastError();
-            // ERROR_INVALID_PARAMETER is what a process id that names no process gets.
+            // A process id that names no process gets ERROR_INVALID_PARAMETER.
             ret.* = if (code == 87) -2 else code;
             return C.RetOk;
         };
         defer _ = win_signal.CloseHandle(h);
-        // The exit code of a process ended by SIGTERM in a shell.
+        // 143 is the exit code that a shell gives a process that SIGTERM ended.
         ret.* = if (win_signal.TerminateProcess(h, 143).toBool()) 0 else win_signal.GetLastError();
     } else {
         const rc = std.posix.system.kill(@intCast(target), trap_signals[sig]);

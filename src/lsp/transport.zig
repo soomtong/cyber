@@ -12,7 +12,7 @@ pub const Frame = struct {
 };
 
 pub const FrameError = error{
-    /// The header has no usable `Content-Length`. The stream can not be read any further.
+    /// The header has no usable `Content-Length`. The stream cannot be read any further.
     BadHeader,
     MessageTooLarge,
 };
@@ -68,9 +68,9 @@ pub const Reader = struct {
         self.buf.deinit(self.alloc);
     }
 
-    /// Waits for the next message. With `timeout_ms` it returns `.idle` if the client sends nothing for that long,
-    /// which is when the server does the work it put off. Without a way to wait with a timeout (Windows)
-    /// `.idle` is returned at once when no complete message is buffered.
+    /// Waits for the next message. With `timeout_ms` it returns `.idle` if the client sends nothing for that long:
+    /// the server then does the work it put off. On a platform without a wait with a timeout (Windows), `.idle` is
+    /// returned at once when no complete message is buffered.
     pub fn next(self: *Reader, timeout_ms: ?u32) !Event {
         if (self.consumed > 0) {
             const rest = self.buf.items.len - self.consumed;
@@ -131,9 +131,9 @@ pub const Stdout = struct {
     }
 };
 
-/// Writes the queued messages in order with `sink.write` and frees each one. `out` is empty afterwards, also when a
-/// write fails: the messages not sent yet are dropped, as the client can not be reached any more, and the error is
-/// returned.
+/// Writes the queued messages in order with `sink.write` and frees each one. When a write fails, the error is returned
+/// and the messages not sent yet are dropped, because the client cannot be reached any more. `out` is empty afterwards
+/// in both cases.
 pub fn sendAll(alloc: std.mem.Allocator, out: *std.ArrayList([]u8), sink: anytype) !void {
     defer {
         for (out.items) |body| alloc.free(body);

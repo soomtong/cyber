@@ -132,7 +132,7 @@ test "ARC releases temp call arg reference." {
 }
 
 test "ARC for function return values." {
-    // Assignment from owned return does need anymore retains.
+    // Assignment from owned return does not need any more retains.
     try evalPass(.{},
         \\use test
         \\use meta

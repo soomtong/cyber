@@ -66,9 +66,9 @@ pub fn panic(t: *Thread, err: cy.Value) !void {
         }
     }
     recordPanicTrace(t, cx) catch |trace_err| {
-        // The trace is a record of the panic. With no memory for it, or a frame without a debug symbol, the panic goes
-        // on without one: its message is still reported, and the thread's heap still has to be released, or the
-        // objects of this run stay until the VM is destroyed.
+        // The trace only records the panic. When there is no memory for it, or a frame has no debug symbol, the panic
+        // goes on without a trace. Its message is still reported, and the thread's heap still has to be released, or
+        // the objects of this run stay until the VM is destroyed.
         logger.tracev("no panic trace: {}", .{trace_err});
         t.stack_trace.deinit(t.alloc);
         t.compact_trace.clearAndFree(t.alloc);
@@ -163,9 +163,11 @@ fn ptr_slot_tags_hold(stack: [*]cy.Value, idx: usize, slot: cy.bytecode.PtrSlot)
     return true;
 }
 
-/// Patches the registers of the frame at `fp` in `stack` that `layout` marks and that hold an address inside the
-/// stack that moves (`old_bytes` bytes at `old_start`, now at `new_start`). `stack` is the new copy of the moved
-/// stack, or the stack of a suspended fiber that borrows from it (`Thread.patchFiberPtrs`).
+/// Patches the pointers that the frame at `fp` in `stack` holds into a stack that moves: `old_bytes` bytes at
+/// `old_start`, now at `new_start`. A register is patched when `layout` marks it and it holds an address inside the
+/// old stack.
+/// `stack` is the new copy of the moved stack, or the stack of a suspended fiber that borrows from it
+/// (`Thread.patchFiberPtrs`).
 pub fn patch_frame_ptrs(stack: [*]cy.Value, fp: usize, layout: []const cy.bytecode.PtrSlot, old_start: usize, old_bytes: usize, new_start: usize) void {
     for (layout, 0..) |slot, i| {
         if (!slot.any()) continue;
@@ -180,8 +182,8 @@ pub fn patch_frame_ptrs(stack: [*]cy.Value, fp: usize, layout: []const cy.byteco
             continue;
         }
 
-        // A marked register can still hold something else than an address (a pointer field that was not set,
-        // a case whose check did not fit), so the value is compared before it is taken as an address.
+        // A marked register can still hold something other than an address: a pointer field that was not set, or a
+        // case whose check did not fit. So `patch_addr` changes the value only when it is inside the old stack.
         const val = &stack[fp + i].val;
         if (@sizeOf(usize) == 4) {
             // A 4 byte pointer is one half of the register. The other half is another field, or garbage: it is
@@ -194,7 +196,7 @@ pub fn patch_frame_ptrs(stack: [*]cy.Value, fp: usize, layout: []const cy.byteco
     }
 }
 
-/// `addr` moved with the stack, or as it is when it is not inside the old stack.
+/// Returns the address that `addr` has after the stack moved, or `addr` itself when it is not inside the old stack.
 inline fn patch_addr(addr: u64, old_start: usize, old_bytes: usize, new_start: usize) u64 {
     if (addr >= old_start and addr < old_start + old_bytes) {
         return new_start + (addr - old_start);
@@ -203,7 +205,7 @@ inline fn patch_addr(addr: u64, old_start: usize, old_bytes: usize, new_start: u
 }
 
 /// Makes `owner` the fiber that runs `fiber` (`vmc.Fiber.owner`), or the root context with null. `fiber` is not
-/// running, and `owner` is the fiber that runs now: its owners are the running fibers, so the links stay a tree.
+/// running. `owner` is the fiber that runs now, so its own owners are all running fibers and the links stay a tree.
 pub fn setFiberOwner(fiber: *vmc.Fiber, owner: ?*vmc.Fiber) void {
     if (fiber.owner == owner) return;
     if (fiber.owner) |old| {
@@ -266,10 +268,10 @@ const UnwindTarget = union(enum) {
     unwound,
 };
 
-/// `get_cancel_pad` for a frame of a fiber that is unwound. A return address that a cancel already sent to a pad
-/// is the start of that pad, not a site (`.unwound`). It happens when a `@deinit` that a pad called stops again
-/// and the fiber is unwound once more. The table is searched for the pad only then, once per unwind: the walk
-/// ends there.
+/// `get_cancel_pad` for a frame of a fiber that is unwound. Returns `.unwound` when `pc` is the start of a pad: a
+/// return address that an earlier cancel already sent there. It happens when a `@deinit` that a pad called stops
+/// again and the fiber is unwound once more. Only then is the table searched for the pad, and only once per unwind,
+/// because the walk ends there.
 fn get_unwind_target(vm: *cy.VM, pc: [*]cy.Inst) ?UnwindTarget {
     if (get_cancel_pad(vm, pc)) |target| {
         return switch (target) {
@@ -460,14 +462,14 @@ pub const Thread = struct {
     stack_trace: cy.StackTrace,
 
     /// The host kept a reference with `cl_thread_retain` during this eval (main thread) or this thread's run
-    /// (spawned thread). The objects that it holds are alive without a cycle, so the end does not look for cycles
-    /// (`VM.checkCycles`, `Pool.dropThreadResult`). A reference still held at the next eval keeps the heap from
-    /// being empty at its start, which skips the check there too.
+    /// (spawned thread). The objects that the reference holds are alive without a cycle, so the end of the eval or
+    /// run does not look for cycles (`VM.checkCycles`, `Pool.dropThreadResult`). When the reference is still held at
+    /// the next eval, the heap is not empty at its start, which skips the check there too.
     host_retained: bool = false,
 
-    /// The objects on the main thread's heap when the eval started: the main locals that `persist_main` carried
-    /// over, values that the host owns. Not zero, the end of the eval can not tell them from a cycle
-    /// (`VM.checkCycles`).
+    /// The number of objects on the main thread's heap when the eval started: the main locals that `persist_main`
+    /// carried over and values that the host owns. When it is not zero, the end of the eval cannot tell these objects
+    /// from a cycle (`VM.checkCycles`).
     objects_at_eval_start: usize = 0,
 
     /// The suspended fibers by the futures that they await (`fiber_wait.zig`).
@@ -559,9 +561,9 @@ pub const Thread = struct {
 
     pub fn deinit(self: *Thread, reset: bool) void {
         // A cleanup that the thread registered and did not remove stands for a value that another thread may hold:
-        // a user `@send` can make a `File` or a `Trap` on this thread for the thread that it sends to. The cleanup
-        // becomes the VM's, which runs it at a panic of the main thread or its own end. Kept with this thread, it
-        // would be run by a panic of the next thread at its address.
+        // a user `@send` can make a `File` or a `Trap` on this thread for the thread that it sends to. So the VM takes
+        // over the cleanup and runs it at a panic of the main thread or at the end of the VM. If the cleanup stayed
+        // with this thread, a panic of the next thread at the same address would run it.
         if (self != self.c.vm.main_thread) self.c.vm.disownThreadCleanups(self);
         self.free_panic();
         self.heap.deinit(reset);
@@ -665,10 +667,11 @@ pub const Thread = struct {
     /// Prepares a suspended fiber to end without running the rest of its code: every frame is sent to the
     /// cancel pad of the site it is at, which destructs the frame's locals and returns. The next `resume`
     /// then runs the pads from the top frame down to the entry frame and the fiber is done.
-    /// Returns false, changing nothing, when the fiber can not be unwound this way: it is not suspended, or a
-    /// frame has no pad. A fiber that stopped again in the pads (a `@deinit` that they called) is unwound again:
-    /// the call sites inside the pads are `.keep`, and the walk ends at the first frame that already returns to
-    /// a pad (`.unwound`). So the frames of a fiber are walked once however often it stops again.
+    /// Returns false and changes nothing when the fiber cannot be unwound this way: it is not suspended, or a
+    /// frame has no pad.
+    /// A fiber that stopped again in a `@deinit` that a pad called is unwound again. The call sites inside the pads
+    /// are `.keep`, and the walk ends at the first frame that already returns to a pad (`.unwound`). So the frames of
+    /// a fiber are walked once however often it stops again.
     pub fn unwindFiber(self: *Thread, fiber: *vmc.Fiber) bool {
         if (fiber.state != vmc.FIBER_SUSPENDED or !fiber.started) return false;
         const fstack_ptr: [*]Value = @ptrCast(@alignCast(fiber.stack_ptr));
@@ -811,7 +814,7 @@ pub const Thread = struct {
     pub fn callFunc(self: *Thread, ret_: [*]Value, ret_size: u16, func_ptr: Value, args: []const Value) ![*]Value {
         const fpOff = getStackOffset(self.c.stack_ptr, ret_);
 
-        // Since the compiler isn't aware of a re-entry call, it can not predetermine the stack size required
+        // Since the compiler isn't aware of a re-entry call, it cannot predetermine the stack size required
         // for the arguments.
         try ensureTotalStackCapacity(self, fpOff + CallArgStart + args.len);
 
@@ -949,9 +952,9 @@ pub const Thread = struct {
     fn handleStop(self: *Thread, handle_panic: bool) !void {
         const msg = if (@atomicLoad(u8, self.c.interrupt, .acquire) == 1) "Interrupted." else "Out of fuel.";
         _ = self.ret_panic(msg);
-        // The request is handled. Host calls into the VM after this eval should not stop at once. A VM function that
-        // a host function called (a C callback) leaves it to the VM below the host call, which stops at its next
-        // check (`host_call_func`).
+        // The request is handled, so it is cleared: host calls into the VM after this eval should not stop at once.
+        // A VM function that a host function called (a C callback) leaves the request set for the VM below the host
+        // call, which stops at its next check (`host_call_func`).
         defer if (self == self.c.vm.main_thread and self.c.host_depth == 0) @atomicStore(u8, self.c.interrupt, 0, .release);
         if (handle_panic) {
             handleInterrupt(self) catch |err| {
@@ -981,8 +984,8 @@ pub const Thread = struct {
             return error.Unsupported;
         } else if (comptime build_config.vmEngine == .c) {
             // A thread that waits runs queued spawned threads itself (`Future.await`). Their C glue finds the
-            // thread with `cur_thread`, so the waiter's is put back when the inner thread is done: a later C
-            // callback of the waiter used the spawned thread's state.
+            // thread with `cur_thread`, so `cur_thread` is set back to the waiter when the inner thread is done.
+            // Otherwise a later C callback of the waiter would use the spawned thread's state.
             const prev_thread = vmc.cur_thread;
             vmc.cur_thread = @ptrCast(self);
             defer vmc.cur_thread = prev_thread;
@@ -1373,9 +1376,9 @@ pub const Thread = struct {
         return c.RetInterrupt;
     }
 
-    /// Gives back the stack a thread grew to. For a thread that has unwound to its base and whose frames are
-    /// dead, which is the main thread after an eval that panicked or was stopped: deep recursion would otherwise
-    /// keep counting against the memory limit in every later eval.
+    /// Shrinks the stack of the thread back to its initial length. The thread must have unwound to its base and its
+    /// frames must be dead, which holds for the main thread after an eval that panicked or was stopped. Without this
+    /// the stack of a deep recursion would keep counting against the memory limit in every later eval.
     pub fn resetStack(self: *cy.Thread) void {
         if (self.c.stack_len <= InitStackLen) return;
         const new_stack = self.alloc.realloc(self.c.stack(), InitStackLen) catch return;
@@ -1456,8 +1459,8 @@ pub const Thread = struct {
         };
     }
 
-    /// The stack is at `stack_limit`, or growing it would pass the memory limit, and the current frame still does
-    /// not fit. Unwinds like a panic.
+    /// Panics with `msg` because the current frame does not fit in the stack: the stack is at `stack_limit`, or growing
+    /// it would pass the memory limit. Unwinds like a panic.
     /// At `CHK_STK` the callee frame has no debug symbol yet (its first failable instruction has not run), so the
     /// panic is attributed to the call site: `pc` and `fp` are moved to the caller's context. `GEN_NEXT` / `GEN_END`
     /// are failable instructions in the caller and are left alone.
@@ -1485,14 +1488,15 @@ pub const Thread = struct {
         return error.Panic;
     }
 
-    /// A fiber of a `scope` block can hold borrows of the stack that started it (`sema.checkScopeStart`). When
-    /// that stack moves, the fibers that borrow from it are suspended: the stack that runs is the one that
-    /// grows, and a fiber is only resumed through the scope that the borrowed frame holds. So the frames of
-    /// every suspended fiber are walked. The site of each frame has a pointer layout: a call, the `SUSPEND` or
-    /// `AWAIT` that the fiber stopped at, or the entry of a fiber that did not start yet.
-    /// A borrow leaves a stack only through the arguments of a fiber that is started on it, or that one of those starts
-    /// in turn. So nothing is walked for a stack that started no fiber: with N fibers asleep, the growth of the stack of
-    /// each new one would walk all the others (N-144).
+    /// Patches the pointers that suspended fibers hold into a stack that moves. A fiber of a `scope` block can hold
+    /// borrows of the stack that started it (`sema.checkScopeStart`).
+    /// The fibers that borrow from the moving stack are suspended: the stack that runs is the one that grows, and a
+    /// fiber is only resumed through the scope that the borrowed frame holds. So the frames of every suspended fiber
+    /// are walked. The site of each frame has a pointer layout: a call, the `SUSPEND` or `AWAIT` that the fiber
+    /// stopped at, or the entry of a fiber that did not start yet.
+    /// A borrow leaves a stack only through the arguments of a fiber that is started on it, or of a fiber that such a
+    /// fiber starts in turn. So nothing is walked for a stack that started no fiber. Otherwise, with N fibers asleep,
+    /// the growth of the stack of each new fiber would walk all the others (N-144).
     fn patchFiberPtrs(self: *Thread, old_start: usize, old_bytes: usize, new_start: usize) void {
         if (!(if (self.c.cur_fiber) |cur| cur.*.has_started else self.c.root_has_started)) return;
         var opt_fiber = self.c.fibers;
@@ -1690,9 +1694,9 @@ pub const Thread = struct {
         }
     }
 
-    /// The objects that a `^T` cycle keeps alive (the docs' "Cycle detection"). Valid where nothing of the
-    /// program holds a heap object any more: the end of an eval after the main block and the globals were
-    /// released, and a spawned thread after its result was destructed. Every object still on the heap is then
+    /// Counts the objects that a `^T` cycle keeps alive (the docs' "Cycle detection"). The count is valid only where
+    /// nothing of the program holds a heap object any more: at the end of an eval after the main block and the globals
+    /// were released, and in a spawned thread after its result was destructed. Every object still on the heap is then
     /// kept alive by other objects on the heap, so the count needs no roots and no walk of the object graph.
     pub fn check_memory(self: *cy.Thread) !c.MemoryCheck {
         self.log_tracev("check memory.", .{});
@@ -1745,7 +1749,7 @@ pub const Thread = struct {
         var w = std.Io.Writer.Allocating.init(alloc);
         defer w.deinit();
         const noun = if (total == 1) "object is" else "objects are";
-        // Objects that hold no reference can not form a cycle: something did not release them (N-154).
+        // Objects that hold no reference cannot form a cycle: something did not release them (N-154).
         const has_ref = for (counts.keys()) |id| {
             if (id == cy.types.BuiltinTypes.StrBuffer) continue;
             const type_ = self.heap.getType(id);
@@ -1755,8 +1759,8 @@ pub const Thread = struct {
             };
             if (!leaf) break true;
         } else false;
-        // Only builtin types, such as the buffer of a list: a list that holds itself and one that a host function did not
-        // release look the same.
+        // Whether all the objects are of builtin types, such as the buffer of a list. Then a list that holds itself and
+        // a list that a host function did not release look the same here.
         const only_core = Sort.isCore(.{ .keys = counts.keys(), .vals = counts.values(), .heap = &self.heap, .core = core }, counts.keys()[0]);
         const kind: []const u8 = if (has_ref and !only_core) "Reference cycle" else "Memory leak";
         try w.writer.print("{s}: {} heap {s} still alive {s}: ", .{kind, total, noun, when});

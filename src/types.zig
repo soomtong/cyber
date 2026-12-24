@@ -126,7 +126,7 @@ pub const Type = extern struct {
         return self.kind() == .struct_t and self.cast(.struct_t).hasEmbeddings();
     }
 
-    /// The types that `self` embeds, also those that they embed in turn, nearer ones first. At most `buf.len`.
+    /// Returns the types that `self` embeds and those that they embed in turn, nearer ones first. At most `buf.len`.
     pub fn embeddedTypes(self: *Type, buf: []*Type) []*Type {
         var n: usize = 0;
         var next: usize = 0;
@@ -165,7 +165,7 @@ pub const Type = extern struct {
         return false;
     }
 
-    /// What is const eligible is a subset of what is eval eligible.
+    /// The const eligible types are a subset of the eval eligible types.
     /// The type must be immutable.
     pub fn isConstEligible(self: *Type) bool {
         switch (self.id()) {
@@ -229,7 +229,7 @@ pub const Type = extern struct {
     }
 
     /// Whether a compile-time value of the type can be expanded into runtime IR at each use: an unmanaged value,
-    /// a `str`, or a struct or fixed array made of them. A slice is not: copies of it share one buffer.
+    /// a `str`, or a struct or fixed array made of them. A slice cannot, because copies of it share one buffer.
     pub fn isConstExpandable(self: *Type) bool {
         if (self.id() == bt.Str) return true;
         if (!self.isManaged()) return true;
@@ -884,8 +884,8 @@ pub const Raw = extern struct {
     bits: u32,
     distinct: bool,
 
-    /// The names of an error set type (`type E error:`, `A || B`). Its values are `error` values whose name is one
-    /// of them, and the set is static information only: the runtime handles them as `error`.
+    /// The names of an error set type (`type E error:`, `A || B`). A value of the type is an `error` whose name is one
+    /// of them. The set is static information only: the runtime handles the values as `error`.
     err_set: ?*ErrorSet = null,
 };
 
@@ -894,8 +894,8 @@ pub const ErrorSet = struct {
     /// Symbol ids, sorted and unique.
     names: []const u32,
 
-    /// Whether the set was declared with `type E error:`. A union (`A || B`) is unnamed: its type name lists the
-    /// named sets it was made of, `parts`.
+    /// Whether the set was declared with `type E error:`. A union (`A || B`) is unnamed. Its type name lists the
+    /// named sets that it was made of (`parts`).
     named: bool,
 
     /// The named sets of an unnamed union, sorted by name. Owned.
@@ -904,8 +904,8 @@ pub const ErrorSet = struct {
     /// The type name of an unnamed union: `parts` joined by ` || `. Owned.
     union_name: []const u8 = "",
 
-    /// The first type alias that names an unnamed union (`type LoadError = FsError || ParseError`), the name it
-    /// prints with. Set when the alias is resolved (`sema_type.resolve_type_alias`).
+    /// The first type alias that names an unnamed union (`type LoadError = FsError || ParseError`). The union prints
+    /// with the name of the alias. Set when the alias is resolved (`sema_type.resolve_type_alias`).
     alias: ?*cy.Sym = null,
 
     /// Whether the set prints with a name of its own: declared, or named by an alias.
@@ -1335,8 +1335,9 @@ pub fn isFuncUnion(type_: *Type) bool {
     return type_.kind() == .func;
 }
 
-/// Whether a box `^T` of `child_t` is marked with `^T` rather than `T`: a `Func`, whose mark is that of the function
-/// object itself, or a reference that is marked so (`^Func`, `^^Func`, ...). Each box then has a mark of its own (N-109).
+/// Whether a box `^T` of `child_t` is marked with the type `^T` rather than `T`. This holds for a `Func`, whose own
+/// mark is already that of the function object itself, and for a reference whose box is marked this way (`^Func`,
+/// `^^Func`, ...). Each box then has a mark of its own (N-109).
 pub fn boxMarkedByRef(child_t: *Type) bool {
     if (isFuncUnion(child_t)) return true;
     if (child_t.isRefPointer()) return boxMarkedByRef(child_t.cast(.pointer).child_t);

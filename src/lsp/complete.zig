@@ -8,9 +8,9 @@
 //!   1. The rest of the line after the cursor is dropped and the brackets opened on the line are closed.
 //!   2. The line is replaced by the receiver (or the placeholder) alone.
 //!
-//! This is text surgery, not parsing. For a completion a cursor inside a string or a comment is not recognized,
-//! and a line that opens a block can not be replaced. Signature help finds its call with the tokenizer
-//! (`enclosingCall`). See docs/specs/2026-11-12-lsp-design.md.
+//! This is text surgery, not parsing. A completion does not recognize a cursor inside a string or a comment, and a
+//! line that opens a block cannot be replaced. Signature help finds its call with the tokenizer (`enclosingCall`).
+//! See docs/specs/2026-11-12-lsp-design.md.
 
 const std = @import("std");
 const cy = @import("../cyber.zig");
@@ -67,9 +67,9 @@ const Opened = struct {
     quotes: u8 = 0,
 };
 
-/// What closes the brackets and the strings that `text` opens from `start` on, innermost first. The brackets in a string
-/// or a comment are not counted, those in the `%{...}` of a string are. The text before `start` is read only to know
-/// whether a string of several lines is open there.
+/// Appends to `out` what closes the brackets and the strings that `text` opens from `start` on, innermost first. The
+/// brackets in a string or a comment are not counted, but those in the `%{...}` of a string are. The text before
+/// `start` is read only to know whether a string of several lines is open there.
 fn appendClosers(alloc: std.mem.Allocator, out: *std.ArrayList(u8), text: []const u8, start: usize) !void {
     var stack: std.ArrayList(Opened) = .empty;
     defer stack.deinit(alloc);
@@ -134,7 +134,8 @@ fn isTriple(text: []const u8, i: usize) bool {
     return i + 2 < text.len and text[i + 1] == text[i] and text[i + 2] == text[i];
 }
 
-/// The start of the receiver that ends at `end`: names, `.`, and call or index brackets with what is in them.
+/// The start of the receiver that ends at `end`. A receiver is names, `.`, and call or index brackets with what is in
+/// them.
 /// `self.items[i + 1].name` is one receiver, `a + b.c` gives `b.c`.
 fn receiverStart(text: []const u8, end: usize) usize {
     var i = end;
@@ -198,8 +199,9 @@ fn codeEnd(line: []const u8) usize {
     return end;
 }
 
-/// For a `.` that is the first thing on its line, a chain continued from the line before: the end of the code
-/// on the last line before it that has code. Blank lines and comment lines are skipped. Null otherwise.
+/// The end of the receiver of a chain that is continued from the line before. When the `.` at `dot` is the first thing
+/// on its line, this is the end of the code on the last line before it that has code. Blank lines and comment lines
+/// are skipped. Null otherwise.
 fn chainReceiverEnd(text: []const u8, dot: usize) ?usize {
     var line_start = lineStart(text, dot);
     for (text[line_start..dot]) |ch| {
@@ -308,11 +310,12 @@ pub fn enclosingCall(alloc: std.mem.Allocator, text: []const u8, offset_: usize)
     tokenizer.tokenize() catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         // `ignoreErrors` does not cover every error: a number that is being typed (`1e`) or a bad one anywhere
-        // before the cursor stops the tokenizer. The bytes are scanned then, as before.
+        // before the cursor stops the tokenizer. The bytes are scanned then.
         else => return if (inComment(text, offset)) null else enclosingCallInBytes(text, offset),
     };
     const tokens = tokenizer.tokens.items;
-    // Only spaces and comments are not in a token. A string still open at the cursor is one, whatever it holds.
+    // Everything but spaces and comments is in a token. A string still open at the cursor is one token, whatever it
+    // holds.
     const last_end = if (tokens.len > 0) tokens[tokens.len - 1].data.end else 0;
     if (last_end < offset) {
         const rest = text[@max(last_end, lineStart(text, offset))..offset];
@@ -348,8 +351,8 @@ pub fn enclosingCall(alloc: std.mem.Allocator, text: []const u8, offset_: usize)
     return null;
 }
 
-/// The call of `enclosingCall` from the bytes, for text that does not tokenize. Brackets and commas in strings
-/// are counted.
+/// The result of `enclosingCall` for text that does not tokenize, found by scanning the bytes. Brackets and commas in
+/// strings are counted too.
 fn enclosingCallInBytes(text: []const u8, offset: usize) ?Call {
     var depth: usize = 0;
     var commas: u32 = 0;
@@ -637,7 +640,7 @@ test "The closers of a text skip its strings and comments." {
     try S.check(")}')", "add('%{f(1, ", 0);
     try S.check(")", "add('%{x}', `raw \\`, '\\'(', ", 0);
     try S.check(")", "add(1, -- it's (\n  2, ", 0);
-    // Only what is opened from `start` on, but a string of several lines that is open there ends in the text.
+    // Only what is opened from `start` on is closed. A string of several lines that is open there ends in the text.
     try S.check(")", "f(\nadd(", 3);
     try S.check(")", "x := '''a\nb''' + f(", 11);
     // A string left open on a line before.

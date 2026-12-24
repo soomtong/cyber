@@ -1,6 +1,6 @@
 // Runs the language server (`cyber-lsp.wasm`, the WASI build of `cyber-lsp`) off the main thread.
 //
-// The server reads the Language Server Protocol from stdin and blocks there, which a worker can not do without
+// The server reads the Language Server Protocol from stdin and blocks there, which a worker cannot do without
 // shared memory. So the server is not kept running: each batch starts a fresh instance, opens the document,
 // sends its requests and ends the server. A batch takes about 50 ms.
 //

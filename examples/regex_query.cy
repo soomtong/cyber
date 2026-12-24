@@ -18,7 +18,7 @@ fn mark(line str, matches []regex.Match, terminal bool) -> str:
         at = m.end
     return out + line[at..]
 
--- Prints the line, marked, and the groups of each match. Whether it matched.
+-- Prints the line with its matches marked, and the groups of each match. Returns whether the line matched.
 fn query(re &regex.Regex, line str, n int, terminal bool) -> bool:
     all := re.captures_all(line)
     if all.len() == 0:

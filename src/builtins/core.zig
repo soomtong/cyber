@@ -553,8 +553,8 @@ fn createOpaqueFuncType(vm: ?*C.VM, c_mod: ?*C.Sym, decl: ?*C.Node) callconv(.c)
     const sig = fn_t.sig;
 
     const new_t = c.sema.createType(.func, .{ .sig = sig, .opaque_ = true }) catch |err| return cy.compiler.failCreateType(c, err);
-    // It can hold a pinned closure that captures borrows of locals, so it is a borrow container. Set here and not when
-    // the type info resolves: a return type spec is checked before that.
+    // It can hold a pinned closure that captures borrows of locals, so it is a borrow container. The flag is set here
+    // and not when the type info resolves, because a return type spec is checked before that.
     new_t.info.borrow_only = true;
     return @ptrCast(new_t);
 }
@@ -711,7 +711,7 @@ fn createPtrType(vm: ?*C.VM, c_mod: ?*C.Sym, decl: ?*C.Node) callconv(.c) ?*C.Ty
     return @ptrCast(new_t);
 }
 
-/// A compile error for a bit size that has no builtin type. Aborted the host before.
+/// Reports a compile error for a bit size that has no builtin type. This used to abort the host.
 fn unsupportedBits(c: *cy.Chunk, instance: *cy.Instance, comptime name: []const u8, comptime expected: []const u8, bits: i64) ?*C.Type {
     const err = c.reportErrorFmt("Unsupported bit size `{}` for `" ++ name ++ "`. Expected " ++ expected ++ ".", &.{v(bits)}, instance.siteIn(c.compiler));
     return cy.compiler.failCreateType(c, err);
@@ -1079,7 +1079,8 @@ pub fn intToFloat_eval(c: *cy.Chunk, ctx: *cy.BuiltinContext) !cy.TypeValue {
     return cy.TypeValue.init(target_t, Value.initFloat64(i));
 }
 
-/// The `int` of `f`, truncated toward 0. NaN or a value outside of `int` is an error, as the conversion at runtime panics.
+/// Returns `f` as an `int`, truncated toward 0. NaN and a value outside of `int` are compile errors, because the
+/// conversion panics at runtime.
 fn evalFloatToInt(c: *cy.Chunk, f: f64, node: *ast.Node) !i64 {
     if (std.math.isNan(f) or f < -0x1p63 or f >= 0x1p63) {
         return c.reportError("The float is NaN or out of the range of `int`.", node);
@@ -1335,10 +1336,10 @@ pub fn abort(t: *cy.Thread) anyerror!C.Ret {
     @panic(msg);
 }
 
-/// `fn dur_format_(sec int, nsec int) -> str`: the text of `Duration.format`, for the duration of `sec` seconds
-/// (rounded down) and `nsec` nanoseconds (0 to 999999999). Below a second it is in the largest of `ms`, `µs` and `ns`
-/// that is at most the duration, from a second in hours, minutes and seconds; no digit is rounded off. Read back by
-/// `time.parse_duration`.
+/// `fn dur_format_(sec int, nsec int) -> str`: the text of `Duration.format`. The duration is `sec` seconds (rounded
+/// down) and `nsec` nanoseconds (0 to 999999999). Below a second, the text is in the largest of `ms`, `µs` and `ns`
+/// that is at most the duration. From a second, it is in hours, minutes and seconds. No digit is rounded off, and
+/// `time.parse_duration` reads the text back.
 fn durFormat(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(cy.heap.Str);
     var sec = t.param(i64);
@@ -1347,7 +1348,7 @@ fn durFormat(t: *cy.Thread) anyerror!C.Ret {
     var w: std.Io.Writer = .fixed(&buf);
     if (sec < 0) {
         try w.writeByte('-');
-        // The size: a negative duration keeps `nsec` above `sec`.
+        // Turn the duration into its absolute value. In a negative duration, `nsec` counts up from `sec`.
         if (nsec == 0) {
             sec = -sec;
         } else {
@@ -1406,7 +1407,7 @@ fn durFrac(w: *std.Io.Writer, nsec: i64) !void {
 pub fn str_initRune(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(cy.heap.Str);
     const num = t.param(i64);
-    // A negative number, a number beyond 0x10FFFF and a surrogate are no Unicode scalar values.
+    // A negative number, a number beyond 0x10FFFF and a surrogate are not Unicode scalar values.
     if (num < 0 or num > 0x10FFFF or !std.unicode.utf8ValidCodepoint(@intCast(num))) {
         return t.ret_panic_fmt("Invalid rune {}.", &.{cy.fmt.v(num)});
     }
@@ -1441,7 +1442,8 @@ pub fn isUniqueRef(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// The text of a place for a borrow mark: a string literal lives as long as the program.
+/// Returns the text of a place for a borrow mark. Only a string literal is returned as it is, because it lives as long
+/// as the program. For any other string the text is empty.
 fn borrowWhat(t: *cy.Thread, str: *const cy.heap.Str) []const u8 {
     defer t.heap.destructStr(str);
     if (str.buf != null) return "";
@@ -1452,8 +1454,8 @@ fn borrowOverlap(m: cy.thread.BorrowMark, addr: usize, size: usize) bool {
     return addr < m.addr + m.size and m.addr < addr + size;
 }
 
-/// Whether a map of the thread looks for an entry with a `hash` or `==` of the program, which holds a mark of size 0
-/// meanwhile (`core.cy` `@mark_map_scan`).
+/// Whether a map of the thread is looking for an entry with a `hash` or `==` of the program. During such a search the
+/// map holds a mark of size 0 (`core.cy` `@mark_map_scan`).
 fn mapScans(t: *cy.Thread) bool {
     for (t.borrow_marks.items) |m| {
         if (m.size == 0) return true;
@@ -1462,7 +1464,7 @@ fn mapScans(t: *cy.Thread) bool {
 }
 
 /// Records that a call, a loop or a local borrows the place at `addr`, reached through a global or a reference. An
-/// exclusive borrow can not overlap another borrow, and a shared one can not overlap an exclusive one.
+/// exclusive borrow cannot overlap another borrow, and a shared one cannot overlap an exclusive one.
 pub fn borrow_push(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(i64);
     const addr: usize = @truncate(@as(u64, @bitCast(t.param(i64))));
@@ -1472,7 +1474,8 @@ pub fn borrow_push(t: *cy.Thread) anyerror!C.Ret {
     const str = t.param(cy.heap.Str);
     const what = borrowWhat(t, &str);
     const entry = t.param(bool);
-    // A mark for the lookup of an entry (`m[k]`) checks nothing itself: the statement did not before N-142.
+    // A mark for the lookup of an entry (`m[k]`) is recorded but not checked against the other marks. The statement
+    // did no such check before the mark was added (N-142, where the `hash` of a key changes the map).
     for (if (entry or size == 0) t.borrow_marks.items[0..0] else t.borrow_marks.items) |m| {
         if (!borrowOverlap(m, addr, size)) continue;
         if (!ex and !m.ex) continue;
@@ -1515,7 +1518,7 @@ pub fn borrow_pop(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// The size of the object at `obj`, which a `^Dyn[T]` refers to.
+/// Returns the size of the object at `obj`, which a `^Dyn[T]` refers to.
 pub fn dyn_size(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(i64);
     const obj: *cy.HeapObject = @ptrFromInt(@as(usize, @truncate(@as(u64, @bitCast(t.param(i64))))));
@@ -1523,8 +1526,8 @@ pub fn dyn_size(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// The program is about to deinitialize the global `sym` (a `*cy.sym.UserVar`). From here on `global_addr` checks each
-/// use of a global (`vm.zCheckGlobal`).
+/// Records that the program is about to deinitialize the global `sym` (a `*cy.sym.UserVar`). From here on,
+/// `global_addr` checks each use of a global (`vm.zCheckGlobal`).
 pub fn global_end(t: *cy.Thread) anyerror!C.Ret {
     _ = t.ret(void);
     const sym: *cy.Sym = @ptrFromInt(@as(usize, @truncate(@as(u64, @bitCast(t.param(i64))))));
@@ -1648,7 +1651,7 @@ pub fn freePinnedClosure(t: *cy.Thread) callconv(.c) C.Ret {
     }
     _ = t.heap.pinned_closures.remove(obj);
     const num_captured: usize = @intCast(obj.func.data.closure.numCaptured);
-    // The copies of locals that the closure took over (`Heap.allocClosure`).
+    // Release the copies of locals that the closure took over (`Heap.allocClosure`).
     const owned = obj.func.data.closure.owned;
     if (owned != 0) {
         for (obj.func.getCapturedValuesPtr()[0..num_captured], 0..) |captured, i| {
@@ -1805,8 +1808,8 @@ pub fn call(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResult) !void 
     }
     const sig = func_ptr.type.cast(.func_ptr).sig;
     if (sig.extern_) {
-        // An extern function as the entry of `spawn` or `fiber`: the call goes through the C dispatch of its
-        // pointer type, like `semaCallPtr`. Without it the dispatch was never bound.
+        // The entry of `spawn` or `fiber` is an extern function. The call goes through the C dispatch of its
+        // pointer type, like in `semaCallPtr`. Without this flag the dispatch is never bound.
         func_ptr.type.cast(.func_ptr).extern_is_called = true;
     }
     if (tuple_t.cast(.struct_t).base.sym().instance.?.params[0].asPtr(*cy.FuncSig) != sig) {
@@ -1827,7 +1830,7 @@ pub fn call(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResult) !void 
         .nargs = @intCast(ir_args.len),
         .args = ir_args.ptr,
     });
-    // The entry frame of a fiber is at this call while the fiber's function runs.
+    // While the fiber's function runs, the entry frame of the fiber is at this call.
     try sema_call.semaCancelPad(c, @intFromPtr(expr), ctx.node);
     out.* = sema.ExprResult.initOwned(expr);
 }
@@ -1858,10 +1861,10 @@ pub fn start_thread(t: *cy.Thread) !C.Ret {
     const ret_reg_size = (ret_size + 7) >> 3;
 
     // Prepare entry func call arguments. A large result or large arguments can need more than the new thread's
-    // first stack: grow it first. The thread has no frames yet.
+    // first stack, so grow the stack first. The thread has no frames yet.
     thread.stackEnsureTotalCapacityPrecise(ret_reg_size + 5 + func_args.len + 1) catch |err| {
-        // Like a failed `add_thread_task`: no task will end and drop the producer's use of the state. A `Scope`
-        // does not wait for it.
+        // Release the producer's use of the state here, like after a failed `add_thread_task`, because no task will end
+        // and drop it. A `Scope` then does not wait for the thread.
         t.c.vm.releaseProducer(sync_state);
         return err;
     };
@@ -1870,7 +1873,7 @@ pub fn start_thread(t: *cy.Thread) !C.Ret {
     @memcpy(thread.c.stack_ptr[ret_reg_size+5..ret_reg_size+5+func_args.len], func_args);
     sync_state.drop_func = drop_func.val;
     t.c.vm.worker_pool.add_thread_task(thread, entry_func, sync_state, ret_size) catch |err| {
-        // No task will end and drop the producer's use of the state.
+        // Release the producer's use of the state here, because no task will end and drop it.
         t.c.vm.releaseProducer(sync_state);
         return err;
     };
@@ -1896,7 +1899,7 @@ pub fn cur_thread(t: *cy.Thread) !C.Ret {
     return C.RetOk;
 }
 
-/// The result of a spawned thread whose future is done (`Future.await`). `await` only gets here
+/// Returns the result of a spawned thread whose future is done (`Future.await`). `await` only gets here
 /// after it saw state 2, and only the owner moves the state on from 2.
 pub fn thread_result(t: *cy.Thread) !C.Ret {
     const ret = t.ret(?[*]u8);
@@ -1910,7 +1913,7 @@ pub fn thread_result_done(t: *cy.Thread) !C.Ret {
     _ = t.ret(void);
     const sync_state = t.param(*cy.sync.FutureSyncState);
     if (t.c.vm.worker_pool.claimThreadResult(sync_state)) |msg| {
-        // The result is already out. The awaiting thread panics for the cycle that the spawned one left.
+        // The result is already out, but the spawned thread left a `^T` cycle. The awaiting thread panics for it.
         defer t.c.vm.worker_pool.alloc.free(msg);
         return t.ret_panic_fmt("Spawned thread panicked: {}", &.{cy.fmt.v(msg)});
     }
@@ -1927,10 +1930,10 @@ pub fn future_drop(t: *cy.Thread) !C.Ret {
 }
 
 /// A future that is not completed is freed: a timer (`time.after`) that has not fired is taken out.
-/// `@in_fiber()`: whether a wait of a standard module here suspends a fiber. Not inside a host call that a fiber
-/// made, whose C frame can not be suspended, and not in a fiber that is cancelled: its `@deinit` that runs a command
-/// or a request to clean up would end at the `await` (a cancelled fiber does not wait), so the call waits with the
-/// thread to its end, as it did before.
+/// `@in_fiber()`: whether a wait of a standard module here suspends a fiber. There are two exceptions in a fiber:
+/// - Inside a host call that the fiber made, because the C frame of the call cannot be suspended.
+/// - In a fiber that is cancelled. It does not wait, so a `@deinit` that runs a command or a request to clean up would
+///   end at the `await`. Instead, the call blocks the thread until the call is done.
 pub fn in_fiber(t: *cy.Thread) !C.Ret {
     const ret = t.ret(bool);
     ret.* = if (t.c.cur_fiber) |fiber| fiber.host_depth == t.c.host_depth and !fiber.cancelled else false;
@@ -1938,9 +1941,9 @@ pub fn in_fiber(t: *cy.Thread) !C.Ret {
 }
 
 /// `@offload_blocking()`: whether a blocking call of a standard module (`os.cmd`, `http`) runs on a thread of the
-/// pool so that only the fiber waits: in a fiber (`@in_fiber`), but not in the entry fiber of a scope's thread. That
-/// fiber is the only work of its thread, and a call handed to the pool would outlive a cancel of the thread: the
-/// call runs on the thread and ends before the cancel.
+/// pool so that only the fiber waits. That is so in a fiber (`@in_fiber`), except in the entry fiber of a scope's
+/// thread. That fiber is the only work of its thread, and a call handed to the pool would outlive a cancel of the
+/// thread. There the call runs on the thread and ends before the cancel.
 pub fn offload_blocking(t: *cy.Thread) !C.Ret {
     const ret = t.ret(bool);
     const fiber = t.c.cur_fiber orelse {
@@ -1968,14 +1971,14 @@ pub fn timer_add(t: *cy.Thread) !C.Ret {
     return C.RetOk;
 }
 
-/// `@fd_wake(fd)`: the socket is closed (`fiber_wait.wakeFd`).
+/// `@fd_wake(fd)`: wakes the waits for the socket `fd`, which is closed (`fiber_wait.wakeFd`).
 pub fn fd_wake(t: *cy.Thread) !C.Ret {
     _ = t.ret(void);
     cy.fiber_wait.wakeFd(t, t.param(i64));
     return C.RetOk;
 }
 
-/// `@fd_wait(fut, fd, events)`: `fut` is completed when the socket is ready (`fiber_wait.addFdWait`).
+/// `@fd_wait(fut, fd, events)`: completes `fut` when the socket is ready (`fiber_wait.addFdWait`).
 pub fn fd_wait(t: *cy.Thread) !C.Ret {
     _ = t.ret(void);
     const future = t.param(*cy.heap.FutureValue);
@@ -2001,8 +2004,8 @@ pub fn await_(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResult) !voi
 
 /// `Future.wait_any`: the index of the first future that is done, or -1 when the wait was interrupted (the caller
 /// loops, and the loop's checkpoint stops the eval).
-/// When no future is done and none belongs to a spawned thread, only the host can complete one: the eval is
-/// suspended (`CL_AWAIT`) and a resume calls this function again with the same arguments.
+/// When no future is done and none belongs to a spawned thread, only the host can complete one. The eval is then
+/// suspended (`CL_AWAIT`), and a resume calls this function again with the same arguments.
 pub fn await_any(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(i64);
     const base = t.param(?[*]const *cy.heap.FutureValue);
@@ -2013,8 +2016,8 @@ pub fn await_any(t: *cy.Thread) anyerror!C.Ret {
     var futures = base.?[0..len];
     if (t.c.cur_fiber) |fiber| {
         if (fiber.await_owned) {
-            // The call runs again after the fiber was suspended in it. The list it was called with was only
-            // borrowed and can be gone by now. The fiber's copy has the same futures in the same order.
+            // The call runs again after the fiber was suspended in it. The caller's list was only borrowed and can
+            // be gone by now. The fiber's copy has the same futures in the same order.
             futures = fiberFutures(fiber);
         }
     }
@@ -2073,15 +2076,15 @@ pub fn await_any(t: *cy.Thread) anyerror!C.Ret {
             ret.* = -1;
             return C.RetOk;
         }
-        // A queued task that this thread ran would run to its end without a look at the timers: with a timer in
-        // the list (`time.await_timeout`), the wait leaves the tasks to the workers and only waits.
+        // If this thread ran a queued task, it would not look at the timers until the task ends. So with a timer in
+        // the list (`time.await_timeout`), it leaves the tasks to the workers and only waits.
         var has_timer = false;
         for (futures) |future| {
             if (!future.completed and cy.fiber_wait.isTimer(t, future)) has_timer = true;
         }
         const can_help = !has_timer and !cy.fiber_wait.needsThread(t);
-        // Only when it is the one future: with more, another one can be done first, and the task can wait for what
-        // this thread does then.
+        // Run the task of the future on this thread only when the list has no other future. With more, another one can
+        // be done first, and the task can wait for what this thread does then.
         if (can_help and futures.len == 1 and pool.runTaskOf(futures[0].shared_state.?)) continue;
         waitForThreads(t, epoch, can_help);
     }
@@ -2119,8 +2122,8 @@ pub fn mainResult(t: *cy.Thread) !C.Ret {
     return C.RetOk;
 }
 
-/// Drops the save of a main local that the program moved. The value has another owner, so only the bookkeeping is
-/// freed.
+/// Drops the save of a main local that the program moved. The value has another owner now, so only the bookkeeping
+/// is freed.
 pub fn untrackMainLocal(t: *cy.Thread) !C.Ret {
     _ = t.ret(void);
     const name_s = t.param(cy.heap.Str);
@@ -2206,7 +2209,7 @@ pub fn ref_addr(t: *cy.Thread) !C.Ret {
 pub fn new_thread(t: *cy.Thread) !C.Ret {
     const ret = t.ret(*cy.Thread);
     if (t.c.vm.config.deny_spawn) {
-        // The compiler rejects `spawn` in a script (`deny_spawn`). This is for a call that got past it.
+        // The compiler rejects `spawn` in a script (`deny_spawn`). This stops a call that got past the compiler.
         return t.ret_panic("`spawn` is not allowed. The host disabled threads (`deny_spawn`).");
     }
     var thread = try t.alloc.create(cy.Thread);
@@ -2231,8 +2234,9 @@ pub fn memmove(t: *cy.Thread) !C.Ret {
     return C.RetOk;
 }
 
-/// A `RawBuffer` or `StrBuffer` with its length. The VM can stop right after a host call returns, and the sweep of
-/// that stop sizes a buffer by its length: one written by the script a statement later would still be undefined.
+/// Creates a `RawBuffer` or `StrBuffer` with its length set. The VM can stop right after a host call returns, and the
+/// sweep of that stop sizes a buffer by its length. If the script set the length a statement later, the sweep could
+/// read an undefined length.
 pub fn new_buffer_undef(t: *cy.Thread) !C.Ret {
     const ret = t.ret(*cy.HeapObject);
     const type_id: cy.TypeId = @intCast(t.param(i64));
@@ -2242,7 +2246,7 @@ pub fn new_buffer_undef(t: *cy.Thread) !C.Ret {
     return C.RetOk;
 }
 
-/// As `new_buffer_undef`, in the heap of another thread.
+/// Like `new_buffer_undef`, but in the heap of another thread.
 pub fn new_buffer_undef2(t: *cy.Thread) !C.Ret {
     const ret = t.ret(*cy.HeapObject);
     const thread = t.param(*cy.Thread);
@@ -2271,7 +2275,7 @@ pub fn alloc(t: *cy.Thread) !C.Ret {
     return C.RetOk;
 }
 
-/// `@alloc_in(thread, len)`: as `alloc_`, in the heap of `thread`, which frees it (`@send`).
+/// `@alloc_in(thread, len)`: like `alloc_`, but in the heap of `thread`, which frees the memory (`@send`).
 pub fn alloc_in(t: *cy.Thread) !C.Ret {
     const ret = t.ret(?[*]align(8) u8);
     const thread = t.param(*cy.Thread);
@@ -2701,16 +2705,19 @@ fn fiberFutureReady(fiber: *const vmc.Fiber) bool {
     return false;
 }
 
-/// `Fiber.wait_ready`: 1 when a future that a suspended fiber of this thread awaits is done, 0 when no fiber
-/// awaits a future, -1 when the wait was interrupted (the caller loops, and the loop's checkpoint stops the eval).
-/// Otherwise it waits. Futures of spawned threads are waited for like `await` does. When only the host can
-/// complete one, the eval is suspended (`CL_AWAIT`) with all of the awaited futures pending, and a resume calls
-/// this function again. Inside a fiber, the fiber is suspended instead and waits for the other fibers' futures.
+/// `Fiber.wait_ready`: waits until a future that a suspended fiber of this thread awaits is done. Returns:
+/// - 1 when such a future is done
+/// - 0 when no fiber awaits a future
+/// - -1 when the wait was interrupted (the caller loops, and the loop's checkpoint stops the eval)
+///
+/// It waits for futures of spawned threads like `await` does. When only the host can complete one, the eval is
+/// suspended (`CL_AWAIT`) with all of the awaited futures pending, and a resume calls this function again. Inside a
+/// fiber, the fiber is suspended instead and waits for the other fibers' futures.
 pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(i64);
     if (t.c.cur_fiber) |fiber| {
         if (fiber.await_yielded) {
-            // The call that suspended the fiber runs again: the resumer saw a future that is done.
+            // The call that suspended the fiber runs again, because the resumer saw a future that is done.
             fiber.await_yielded = false;
             ret.* = 1;
             return C.RetOk;
@@ -2725,9 +2732,9 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
         var has_shared = false;
         var opt_fiber = t.c.fibers;
         if (t.c.cur_fiber) |cur| {
-            // A fiber waits for the fibers that it runs, and the ones that they run (`vmc.Fiber.owner`). It
-            // gives control back once even when one of their futures is done: its resumer decides when it
-            // goes on (`Fiber.waiting`), also for a fiber that this one does not run anymore.
+            // A fiber waits for the fibers that it runs and the ones that they run (`vmc.Fiber.owner`). It gives
+            // control back once, even when one of their futures is done. Its resumer decides when it goes on
+            // (`Fiber.waiting`), also for a fiber that this one does not run anymore.
             var it = cur;
             while (cy.thread.nextOwnedFiber(cur, it)) |fiber| : (it = fiber) {
                 if (fiber.state != vmc.FIBER_SUSPENDED) continue;
@@ -2738,12 +2745,14 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
             while (opt_fiber) |fiber| : (opt_fiber = fiber.list_next) {
                 if (fiber.state != vmc.FIBER_SUSPENDED) continue;
                 if (cy.fiber_wait.deadlineWakes(fiber)) {
-                    // It waits in a scope whose deadline is due (`fiber_wait.deadlineDue`) or whose thread ended.
+                    // The fiber waits in a scope whose deadline is due (`fiber_wait.deadlineDue`) or whose thread
+                    // ended.
                     ret.* = 1;
                     return C.RetOk;
                 }
                 if (cy.fiber_wait.waitsForThreads(fiber)) {
-                    // In `@scope_wait` of a scope with threads that did not end: their progress wakes it.
+                    // The fiber is in the `@scope_wait` of a scope with threads that did not end. Their progress
+                    // wakes it.
                     num_awaiting += 1;
                     has_shared = true;
                 }
@@ -2798,16 +2807,16 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
     }
 }
 
-/// The list that a wait collects the futures of the fibers in. The main thread's is the one that the host reads
-/// (`cl_vm_pending_futures`). A spawned thread has its own: the threads wait at the same time.
+/// Returns the list in which a wait collects the futures of the fibers. The main thread uses the list that the host
+/// reads (`cl_vm_pending_futures`). A spawned thread has its own list, because the threads can wait at the same time.
 fn awaitBuf(t: *cy.Thread) struct { list: *std.ArrayListUnmanaged(*cy.heap.FutureValue), alloc: std.mem.Allocator } {
     if (t == t.c.vm.main_thread) return .{ .list = &t.c.vm.compiler.await_buf, .alloc = t.c.vm.compiler.alloc };
     return .{ .list = &t.await_scratch, .alloc = t.alloc };
 }
 
-/// The futures that the host is asked to complete when the eval is suspended (`CL_AWAIT`,
-/// `cl_vm_pending_futures`): those of `pending` that are not timers, which the thread completes itself. The host
-/// resumes the eval by the next timer at the latest (`cl_vm_next_timer`). `pending` can be `await_buf` itself.
+/// Sets the futures that the host is asked to complete when the eval is suspended (`CL_AWAIT`,
+/// `cl_vm_pending_futures`). These are the futures of `pending` without the timers, which the thread completes itself.
+/// The host resumes the eval by the next timer at the latest (`cl_vm_next_timer`). `pending` can be `await_buf` itself.
 fn setHostPending(t: *cy.Thread, pending: []const *cy.heap.FutureValue) !void {
     const compiler = t.c.vm.compiler;
     var n: usize = 0;
@@ -2833,14 +2842,14 @@ fn setHostPending(t: *cy.Thread, pending: []const *cy.heap.FutureValue) !void {
     compiler.await_any = compiler.await_buf.items;
 }
 
-/// `Fiber.cancel` for a fiber that was started: see `Thread.unwindFiber`.
+/// `Fiber.cancel` for a fiber that was started (see `Thread.unwindFiber`).
 fn fiber_unwind(t: *cy.Thread) callconv(.c) C.Ret {
     const ret = t.ret(bool);
     const fiber = t.param(*vmc.Fiber);
     ret.* = t.unwindFiber(fiber);
     if (ret.*) {
         cy.fiber_wait.unregister(t, fiber);
-        // The wait is over. The list of a `Future.wait_any` is given back: the call does not run again.
+        // The wait is over. Give back the list of a `Future.wait_any`, because the call does not run again.
         if (fiber.await_owned) fiberClearAwait(t, fiber);
         fiber.await_len = 0;
         fiber.await_fibers = false;
@@ -2849,17 +2858,17 @@ fn fiber_unwind(t: *cy.Thread) callconv(.c) C.Ret {
     return C.RetOk;
 }
 
-/// Whether the fiber is suspended at an `await` that can not go on yet.
+/// Whether the fiber is suspended at an `await` that cannot go on yet.
 fn fiber_waiting(t: *cy.Thread) callconv(.c) C.Ret {
     const ret = t.ret(bool);
     const fiber = t.param(*vmc.Fiber);
     ret.* = false;
-    // A loop that resumes fibers without `Fiber.wait_ready` sees the timers that are due, and the scope threads
-    // that ended.
+    // A loop that resumes fibers without `Fiber.wait_ready` must also see the timers that are due and the scope
+    // threads that ended.
     cy.fiber_wait.fireTimers(t);
     if (t.scope_threads > 0) cy.fiber_wait.pollScopeThreads(t);
     if (fiber.state == vmc.FIBER_SUSPENDED) {
-        // The one that asks is the one that runs the fiber: a scheduler loop asks before it waits itself.
+        // The context that asks is taken as the one that runs the fiber: a scheduler loop asks before it waits itself.
         cy.thread.setFiberOwner(fiber, t.c.cur_fiber);
         if (fiber.await_len > 0) {
             ret.* = !fiberFutureReady(fiber);
@@ -2871,7 +2880,7 @@ fn fiber_waiting(t: *cy.Thread) callconv(.c) C.Ret {
 }
 
 /// Whether a suspended fiber that `root` runs, directly or through the fibers that it runs, awaits a future that
-/// is done. Only those wake a fiber in `Fiber.wait_ready`: a future of another group does not.
+/// is done. Only such a future wakes a fiber in `Fiber.wait_ready`. A future of another group does not.
 fn ownedFiberFutureReady(root: *vmc.Fiber) bool {
     var it = root;
     while (cy.thread.nextOwnedFiber(root, it)) |fiber| : (it = fiber) {
@@ -2889,8 +2898,8 @@ fn scope_queue_new(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// Whether a scope above can cancel the scope of `queue` (`ScopeQueue.cancel_src` of a scope inside a scope's
-/// thread): `Scope.run` then looks for it each round like for a deadline.
+/// Whether a scope above can cancel the scope of `queue`. That is so for a scope inside a scope's thread
+/// (`ScopeQueue.cancel_src`). `Scope.run` then looks for the cancel each round, like for a deadline.
 fn scope_queue_stops(t: *cy.Thread) callconv(.c) C.Ret {
     const ret = t.ret(bool);
     ret.* = t.param(*ScopeQueue).cancel_src != null;
@@ -2920,7 +2929,7 @@ fn scope_pop(t: *cy.Thread) callconv(.c) C.Ret {
     return C.RetOk;
 }
 
-/// A fiber of the scope that `Scope.run` resumed is suspended.
+/// Records that a fiber of the scope, which `Scope.run` resumed, is suspended.
 fn scope_park(t: *cy.Thread) callconv(.c) C.Ret {
     _ = t.ret(void);
     const q = t.param(*ScopeQueue);
@@ -2928,7 +2937,7 @@ fn scope_park(t: *cy.Thread) callconv(.c) C.Ret {
     return C.RetOk;
 }
 
-/// `Scope.timeout` and `Scope.cancel_after`.
+/// Sets the deadline of the scope for `Scope.timeout` and `Scope.cancel_after`.
 fn scope_set_deadline(t: *cy.Thread) anyerror!C.Ret {
     _ = t.ret(void);
     const q = t.param(*ScopeQueue);
@@ -2938,8 +2947,9 @@ fn scope_set_deadline(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// The mode of the deadline when it is due (1 `timeout`, 2 `cancel_after`), or 0. Takes it: the deadline is over.
-/// A request to stop a scope's thread (`@scope_link_cancel`) is due like a `cancel_after` deadline.
+/// Returns the mode of the deadline when it is due (1 `timeout`, 2 `cancel_after`), or 0. A due deadline is cleared, so
+/// it is returned once. A request to stop a scope's thread (`@scope_link_cancel`) is due like a `cancel_after`
+/// deadline.
 fn scope_deadline_due(t: *cy.Thread) callconv(.c) C.Ret {
     const ret = t.ret(i64);
     const q = t.param(*ScopeQueue);
@@ -2971,8 +2981,8 @@ fn scope_count(t: *cy.Thread) callconv(.c) C.Ret {
     return C.RetOk;
 }
 
-/// `Scope.spawn`: the scope waits for the thread and holds a use of its state until it saw the thread end. Called
-/// before the thread is started, so nothing else uses the state yet.
+/// `Scope.spawn`: adds a thread that the scope waits for. The scope holds a use of the thread's state until it saw the
+/// thread end. This is called before the thread is started, so nothing else uses the state yet.
 fn scope_add_thread(t: *cy.Thread) anyerror!C.Ret {
     _ = t.ret(void);
     const q = t.param(*ScopeQueue);
@@ -2988,15 +2998,15 @@ fn scope_add_thread(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// The threads of the scope that it has not seen end.
+/// The number of threads that the scope has not seen end yet.
 fn scope_thread_count(t: *cy.Thread) callconv(.c) C.Ret {
     const ret = t.ret(i64);
     ret.* = @intCast(t.param(*ScopeQueue).threads.items.len);
     return C.RetOk;
 }
 
-/// Takes out the threads of the scope that ended. Panics for one that panicked. Returns whether a thread returned
-/// an error that `@scope_thread_err` hands out.
+/// Takes out the threads of the scope that ended, and panics when one of them panicked. Returns whether a thread
+/// returned an error, which `@scope_thread_err` hands out.
 fn scope_threads_poll(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(bool);
     const q = t.param(*ScopeQueue);
@@ -3006,16 +3016,16 @@ fn scope_threads_poll(t: *cy.Thread) anyerror!C.Ret {
             if (msg.len == 0) return t.ret_panic("Spawned thread did not finish.");
             return t.ret_panic_fmt("Spawned thread panicked: {}", &.{cy.fmt.v(msg)});
         },
-        // Like `await` of a thread that was stopped (`vm.zAwait` returns `RES_INTERRUPT`): the eval stops after the
-        // call, at the VM's check of the fuel. `handleStop` says 'Interrupted.' for an interrupt of the VM and
-        // 'Out of fuel.' otherwise, as for `await`.
+        // A thread was stopped. The eval stops too, like at an `await` of such a thread (`vm.zAwait` returns
+        // `RES_INTERRUPT`). It stops after the call, at the VM's check of the fuel. As for `await`, `handleStop` says
+        // 'Interrupted.' for an interrupt of the VM and 'Out of fuel.' otherwise.
         .stopped => t.c.fuel = -1,
     }
     ret.* = q.thread_err != null;
     return C.RetOk;
 }
 
-/// The error that `@scope_threads_poll` saw. Takes it.
+/// Returns the error that `@scope_threads_poll` saw, and clears it in the queue.
 fn scope_thread_err(t: *cy.Thread) callconv(.c) C.Ret {
     const ret = t.ret(u64);
     const q = t.param(*ScopeQueue);
@@ -3024,8 +3034,8 @@ fn scope_thread_err(t: *cy.Thread) callconv(.c) C.Ret {
     return C.RetOk;
 }
 
-/// The entry of a scope's thread returned an error (`@scope_thread_entry`). Runs on the spawned thread before its
-/// task ends, which publishes it with `ended`.
+/// Stores the error that the entry of a scope's thread returned (`@scope_thread_entry`). This runs on the spawned
+/// thread before its task ends. The end of the task publishes the error with `ended`.
 fn thread_set_err(t: *cy.Thread) callconv(.c) C.Ret {
     _ = t.ret(void);
     const state = t.param(*cy.sync.FutureSyncState);
@@ -3046,13 +3056,14 @@ fn scope_cancel_threads(t: *cy.Thread) callconv(.c) C.Ret {
         @atomicStore(u8, &state.cancel, 1, .release);
         any = true;
     }
-    // A thread that sleeps in a wait looks again (`scope_wait`, `fiber_wait.waitTimer`).
+    // Wake the threads that sleep in a wait, so that they look again (`scope_wait`, `fiber_wait.waitTimer`).
     if (any) t.c.vm.worker_pool.notifyProgress();
     return C.RetOk;
 }
 
-/// The scope that runs the entry of a scope's thread on that thread (`@scope_thread_entry`) takes the thread's
-/// requests to stop: its `run` cancels the entry fiber. Marks the queue (`ScopeQueue.entry_state`).
+/// Links the requests to stop a scope's thread to the scope that runs the entry on that thread
+/// (`@scope_thread_entry`). On a request, the `run` of that scope cancels the entry fiber. The queue of the scope is
+/// marked with `ScopeQueue.entry_state`.
 fn scope_link_cancel(t: *cy.Thread) callconv(.c) C.Ret {
     _ = t.ret(void);
     const q = t.param(*ScopeQueue);
@@ -3061,9 +3072,9 @@ fn scope_link_cancel(t: *cy.Thread) callconv(.c) C.Ret {
     return C.RetOk;
 }
 
-/// The entry fiber of a scope's thread was cancelled before it returned. The thread ends without a result: the
-/// panic unwinds it and frees its heap, and the future gets state 7 (`worker.run_task`). The values of the entry
-/// were already destructed by the cancel, with their `@deinit`.
+/// Ends a scope's thread whose entry fiber was cancelled before it returned. The thread ends without a result: the
+/// panic unwinds it and frees its heap, and the future gets state 7 (`worker.run_task`). The cancel already destructed
+/// the values of the entry, with their `@deinit`.
 fn thread_cancelled(t: *cy.Thread) callconv(.c) C.Ret {
     _ = t.ret(void);
     const state = t.param(*cy.sync.FutureSyncState);
@@ -3083,21 +3094,22 @@ fn scope_next(t: *cy.Thread) callconv(.c) C.Ret {
     return C.RetOk;
 }
 
-/// `Scope.run` has no fiber that can run, and the scope's fibers wait. Returns true when one can run, or after an
-/// interrupt (the caller loops, and the loop's checkpoint stops the eval). Returns false when nothing can wake
-/// one: no fiber of the thread awaits a future.
+/// Waits until a fiber of the scope can run. `Scope.run` calls this when all of the scope's fibers wait. Returns true
+/// when a fiber can run, or after an interrupt (the caller loops, and the loop's checkpoint stops the eval). Returns
+/// false when nothing can wake a fiber, because no fiber of the thread awaits a future.
+///
 /// In a fiber, the fiber gives control back. It is woken when a fiber of the scope is put in the queue
 /// (`fiber_wait.wakeFiber`), and the call returns true when it is resumed. The root context waits like
-/// `Fiber.wait_ready`: it leaves queued thread tasks to the workers, sleeps until the worker pool makes progress, or suspends the
-/// eval (`CL_AWAIT`) when only the host can complete the futures.
+/// `Fiber.wait_ready`: it leaves queued thread tasks to the workers, sleeps until the worker pool makes progress, or
+/// suspends the eval (`CL_AWAIT`) when only the host can complete the futures.
 fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(bool);
     const q = t.param(*ScopeQueue);
     ret.* = true;
     if (t.c.cur_fiber) |fiber| {
         if (fiber.await_yielded) {
-            // Resumed after the wait. A waiter that is not a fiber of a scope still holds the queue when its
-            // deadline woke it (`fiber_wait.deadlineDue`).
+            // The fiber is resumed after the wait. A waiter that is not a fiber of a scope is still linked to the queue
+            // when its deadline woke it (`fiber_wait.deadlineDue`).
             fiber.await_yielded = false;
             if (fiber.waiting_in != null) {
                 q.waiter = null;
@@ -3111,17 +3123,20 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
         const epoch = pool.progressEpoch();
         cy.fiber_wait.fireTimers(t);
         cy.fiber_wait.pollShared(t, true);
-        // The deadline is due: `Scope.run` cancels the fibers. A thread ended: `Scope.run` takes it.
-        // The owner's scope asked this scope's thread to stop: `Scope.run` cancels the entry fiber.
+        // Besides a fiber that can run, `Scope.run` handles three events:
+        // - The deadline is due. `Scope.run` cancels the fibers.
+        // - A thread ended. `Scope.run` takes the thread out.
+        // - The owner's scope asked this scope's thread to stop. `Scope.run` cancels the entry fiber.
         if (q.ready_head != null or q.deadline_due or q.threads_ended or q.cancelRequested()) return C.RetOk;
-        // A thread of a scope wakes a wait too: of this scope, or of the scope of a fiber that waits here.
+        // The end of a scope's thread also wakes a wait, whether the thread belongs to this scope or to the scope of a
+        // fiber that waits here.
         if (t.waits.count() == 0 and t.scope_threads == 0) {
             ret.* = false;
             return C.RetOk;
         }
         if (t.c.cur_fiber) |fiber| suspend_: {
-            // A fiber that is being cancelled does not wait (`@in_fiber`): its `Scope.@deinit` waits for the threads
-            // with the thread, like the root context below.
+            // A fiber that is being cancelled does not wait (`@in_fiber`). Its `Scope.@deinit` blocks the thread to
+            // wait for the scope's threads, like the root context below.
             if (fiber.cancelled and q.threads.items.len > 0) break :suspend_;
             if (fiber.host_depth != t.c.host_depth) {
                 return t.ret_panic("Cannot await across a host call.");
@@ -3161,11 +3176,12 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
     }
 }
 
-/// `fiber_wait.waitProgress` for a wait of the root context. The queued thread tasks are left to the workers
-/// (`Pool.beginWait`): a task that this thread ran would run to its end before the wait looks again, and it can wait for
-/// what this thread does next, or be a thread of the same scope that sleeps until it is cancelled. Only when no worker
-/// can take them, and with `can_help`, this thread runs one: errors and a cancel are seen late then, but the threads do
-/// not wait on each other forever.
+/// Calls `fiber_wait.waitProgress` for a wait of the root context. The queued thread tasks are left to the workers
+/// (`Pool.beginWait`). If this thread ran a task, the wait would not look again until the task ends. The task can wait
+/// for what this thread does next, or be a thread of the same scope that sleeps until it is cancelled.
+///
+/// This thread runs a task only when no worker can take the tasks and `can_help` is set. Errors and a cancel are then
+/// seen late, but the threads do not wait on each other forever.
 fn waitForThreads(t: *cy.Thread, epoch: u32, can_help: bool) void {
     const pool = &t.c.vm.worker_pool;
     if (!pool.beginWait(can_help)) {
@@ -3176,9 +3192,9 @@ fn waitForThreads(t: *cy.Thread, epoch: u32, can_help: bool) void {
     cy.fiber_wait.waitProgress(t, epoch);
 }
 
-/// Whether a wait for fibers can run a queued task when no worker can: only for one fiber that waits, and not while
-/// fibers wait for timers or sockets. The task would hold the other fibers until it ends, such as a command of `os`
-/// that a fiber handed to the pool.
+/// Whether a wait for fibers can run a queued task when no worker can. It can when at most one fiber waits and no fiber
+/// waits for a timer or a socket. A task, such as a command of `os` that a fiber handed to the pool, would hold the
+/// other fibers until it ends.
 fn canHelp(t: *const cy.Thread) bool {
     return t.waits.count() <= 1 and !cy.fiber_wait.needsThread(t);
 }
@@ -3272,7 +3288,8 @@ pub fn Ptr_add_eval(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     _ = c;
     const child_t = ctx.func.sig.params_ptr[0].get_type().cast(.pointer).child_t;
     const addr: usize = @intFromPtr(ctx.args[0].asPtr(?*anyopaque));
-    // Wraps as at runtime: a compile-time `Ptr` is not dereferenced (N-41), so a negative offset is only an address.
+    // The arithmetic wraps as at runtime. A compile-time `Ptr` is not dereferenced (N-41), so a negative offset only
+    // makes another address.
     const right: usize = @truncate(@as(u64, @bitCast(ctx.args[1].asInt() *% @as(i64, @intCast(child_t.size())))));
     return cy.TypeValue.init(ctx.func.sig.ret, Value.initPtr(@ptrFromInt(addr +% right)));
 }
@@ -3313,16 +3330,16 @@ fn f32_fmt_config(t: *cy.Thread) anyerror!C.Ret {
     return floatFmtConfig(t, f32);
 }
 
-/// The most digits after the point that `float.fmt` writes.
+/// The largest number of digits after the point that `float.fmt` writes.
 const max_float_places: i64 = 100;
 
-/// The most significant digits that `float.fmt` writes. 17 tell any two `f64` apart.
+/// The largest number of significant digits that `float.fmt` writes. 17 digits tell any two `f64` apart.
 const max_float_digits: i64 = 17;
 
-/// `val` rounded to `n` significant digits, written without an exponent: `3.10686`, `0.000000621371`, `1200.0`.
-/// Like `places`, the shortest digits are rounded half away from zero. Zeros at the end of the fraction are dropped
-/// down to `.0`, the form of `fmt()`. The longest result, the digits of `f64` max or of the smallest subnormal,
-/// fits in `buf`.
+/// Returns `val` rounded to `n` significant digits and written without an exponent: `3.10686`, `0.000000621371`,
+/// `1200.0`. As with `places`, the shortest digits are rounded half away from zero. Zeros at the end of the fraction
+/// are dropped, but one digit stays after the point (`.0`), the form of `fmt()`. The longest result, the digits of
+/// `f64` max or of the smallest subnormal, fits in `buf`.
 fn renderSignificant(buf: *[cy.fmt.float_buf_size + max_float_places]u8, val: anytype, n: usize) []const u8 {
     var sci_buf: [64]u8 = undefined;
     const sci = std.fmt.float.render(&sci_buf, val, .{ .mode = .scientific, .precision = n - 1 }) catch unreachable;
@@ -3330,7 +3347,7 @@ fn renderSignificant(buf: *[cy.fmt.float_buf_size + max_float_places]u8, val: an
         @memcpy(buf[0..sci.len], sci);
         return buf[0..sci.len];
     }
-    // `-d.ddde-x`: the sign, the digits without the point and the exponent of the first digit.
+    // Split `-d.ddde-x` into the sign, the digits without the point and the exponent of the first digit.
     const e_idx = std.mem.indexOfScalar(u8, sci, 'e').?;
     const exp = std.fmt.parseInt(i32, sci[e_idx + 1 ..], 10) catch unreachable;
     const neg = sci[0] == '-';
@@ -3518,8 +3535,8 @@ fn validFormatPad(pad: u8) bool {
 
 /// Returns `digits` with `opts.sep` between each group of `group` digits before the point, padded at the start to
 /// `opts.width` with `opts.pad`. A leading `-` stays in front of a `0` pad. The padding goes straight to the result,
-/// so a width can be larger than the digits buffer. An invalid width, pad or separator gives `error.InvalidArgument`;
-/// a script caller checks them first to panic with a message.
+/// so a width can be larger than the digits buffer. An invalid width, pad or separator gives `error.InvalidArgument`.
+/// A caller for a script checks them first (`checkFormatConfig`) to panic with a message.
 fn initPaddedDigits(heap: *cy.Heap, digits: []const u8, group: usize, opts: cy.heap.NumberFormatConfig) !cy.heap.Str {
     var width: usize = 0;
     if (opts.width.from()) |w| {
@@ -3584,8 +3601,9 @@ pub fn intFmtExt(heap: *cy.Heap, val: i64, format: NumberFormat, opts: cy.heap.N
         };
         // 65 bytes hold any `i64` in base 2 with a sign.
         var buf: [65]u8 = undefined;
-        // A negative number is a `-` and the digits of its magnitude in every base, so `int.parse(s, format)` reads it
-        // back. `ufmt` writes the two's complement bits. The magnitude is a u64 so that no `+` is emitted.
+        // A negative number is written as a `-` and the digits of its magnitude in every base, so that
+        // `int.parse(s, format)` reads it back. `ufmt` writes the two's complement bits instead. The magnitude is a u64
+        // so that no `+` is emitted.
         const sign: usize = if (val < 0) 1 else 0;
         buf[0] = '-';
         const n = sign + std.fmt.printInt(buf[sign..], @abs(val), base, .lower, .{});
@@ -3628,7 +3646,7 @@ test "intFmtExt pads past the digits buffer." {
     defer heap.destructStr(&plain);
     try std.testing.expectEqualStrings("-42", plain.slice());
 
-    // A width beyond 64 digits. Aborted the host with a fixed buffer.
+    // A width beyond 64 digits. With a fixed buffer this aborted the host.
     const wide = try intFmtExt(heap, 255, .hex, .{ .pad = .some('0'), .width = .some(100) });
     defer heap.destructStr(&wide);
     try std.testing.expectEqual(100, wide.slice().len);

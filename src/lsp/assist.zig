@@ -50,7 +50,8 @@ pub fn quickFix(alloc: std.mem.Allocator, text: []const u8, start: usize, end: u
     return null;
 }
 
-/// The tokenizer takes ASCII letters, digits and `_` in a name.
+/// Whether `text` has the form of a name: ASCII letters, digits and `_`, with no digit at the start. A keyword has it
+/// too (`isKeyword`).
 pub fn isIdentifier(text: []const u8) bool {
     if (text.len == 0 or std.ascii.isDigit(text[0])) return false;
     for (text) |ch| {
@@ -59,7 +60,7 @@ pub fn isIdentifier(text: []const u8) bool {
     return true;
 }
 
-/// Whether `text` is a keyword of the language (`return`, `fn`, `type`), which can not name anything.
+/// Whether `text` is a keyword of the language (`return`, `fn`, `type`), which cannot name anything.
 pub fn isKeyword(text: []const u8) bool {
     return cy.tokenizer.isKeyword(text);
 }
@@ -92,7 +93,7 @@ pub fn docComment(alloc: std.mem.Allocator, src: []const u8, pos: usize) ![]cons
 }
 
 /// Whether the type of `x := init` is already written at the start of `init`: `Vec2{...}`, `Foo(...)`,
-/// `[]int{...}`, `Map[str, int]{}`, `'text'` for `str`, or a number for `int` and `float`. The hint then repeats it.
+/// `[]int{...}`, `Map[str, int]{}`, `'text'` for `str`, or a number for `int` and `float`. A hint would only repeat it.
 pub fn typeIsWritten(init: []const u8, type_name: []const u8) bool {
     const s = std.mem.trimStart(u8, init, " \t");
     // A lambda shows its signature already.
@@ -168,8 +169,8 @@ test "A type hint is left out when the initializer already names the type." {
     try t.expect(typeIsWritten("fn() -> int:", "OpaqueFunc[fn() -> int]"));
 }
 
-/// The offsets of the identifiers `name` in `text`, from the tokenizer: not the words in comments and strings,
-/// but the names in the expressions of an interpolated string. Null if the text does not tokenize.
+/// The offsets of the identifiers `name` in `text`, from the tokenizer. The words in comments and strings are not
+/// among them, but the names in the expressions of an interpolated string are. Null if the text does not tokenize.
 pub fn identsNamed(alloc: std.mem.Allocator, text: []const u8, name: []const u8) !?[]u32 {
     var tokenizer = cy.Tokenizer.init(alloc, text);
     defer tokenizer.deinit();
@@ -262,13 +263,18 @@ pub const LineEdit = struct {
 };
 
 /// The edits that turn the lines `first`..`last` (0-based, inclusive) of `old` into the formatted `new`, one edit
-/// per line that differs. The formatter never joins or splits a line (`format.zig`): it changes what is in a line
-/// and drops blank lines (a run of them becomes one, those at the start and the end go). So the lines of `new`
-/// are those of `old` in order, less some blank ones. A line break is not part of a line and `\r` before it is
-/// left as it is. A dropped line is deleted with its line break. What follows the last line break of `new` is
-/// not a line when it is empty, so every blank line at the end of `old` is dropped, and a last line of `old`
-/// without a line break gets the one of `new`: the edits of every line give `new`, like a format of the whole
-/// document. Null if `new` is not such a copy of `old`.
+/// per line that differs. Null if the lines of `new` are not those of `old` as described here.
+///
+/// The formatter never joins or splits a line (`format.zig`). It changes what is in a line and drops blank lines: a
+/// run of them becomes one, and those at the start and the end go. So the lines of `new` are those of `old` in order,
+/// less some blank ones.
+///
+/// - A line break is not part of a line, and a `\r` before it is left as it is.
+/// - A dropped line is deleted with its line break.
+/// - What follows the last line break of `new` is not a line when it is empty. So every blank line at the end of `old`
+///   is dropped, and a last line of `old` without a line break gets the one of `new`.
+///
+/// The edits of every line together give `new`, like a format of the whole document.
 pub fn lineEdits(alloc: std.mem.Allocator, old: []const u8, new: []const u8, first: usize, last: usize) !?[]LineEdit {
     var old_lines = std.mem.splitScalar(u8, old, '\n');
     var new_lines: NewLines = .{ .iter = std.mem.splitScalar(u8, new, '\n') };

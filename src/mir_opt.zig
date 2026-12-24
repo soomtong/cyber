@@ -1,10 +1,11 @@
 //! MIR passes that run on a lowered body before the bytecode is generated (step 2 of
 //! `docs/specs/2026-12-14-mid-ir-plan.md`).
 //!
-//! `forwardAddrs`: a local that only ever holds the address of one local `x` (`p = &x`, `p = &&x`, `p = raw &x`, or a
-//! copy or `bitcast` of such a local) makes `p.*.f` the place `x.f`: the generator reads a register field of `x`
-//! instead of loading through the pointer (an inlined `&x` argument is the common case). A local whose only reads
-//! were such places loses its writes, and so on along the copies.
+//! `forwardAddrs` replaces a place behind a pointer with the local it points at. When a local `p` only ever holds the
+//! address of one local `x` (`p = &x`, `p = &&x`, `p = raw &x`, or a copy or `bitcast` of such a local), the place
+//! `p.*.f` becomes `x.f`: the generator reads a register field of `x` instead of loading through the pointer. An
+//! inlined `&x` argument is the common case. When such places were the only reads of `p`, the writes of `p` are removed
+//! too, and so on along the copies.
 
 const std = @import("std");
 const cy = @import("cyber.zig");
@@ -12,7 +13,7 @@ const mir = cy.mir;
 const LocalId = mir.LocalId;
 
 const none = std.math.maxInt(u32);
-/// More than one local, or a write that is not an address: the local is left alone.
+/// The local holds addresses of more than one local, or has a write that is not an address. It is left alone.
 const conflict = none - 1;
 
 /// The working lists, kept from one body to the next (`mir_bc.Cache`).
@@ -48,7 +49,8 @@ pub const Lists = struct {
     }
 };
 
-/// See the file comment. Needs the successors of the body (`Body.buildSuccs`).
+/// Replaces places behind a pointer to a local with places of that local (see the file comment). Needs the successors
+/// of the body (`Body.buildSuccs`).
 pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void {
     if (!body.local_addrs) return;
     const nl = body.locals.items.len;
@@ -60,10 +62,11 @@ pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void 
     @memset(reads, 0);
     const blocks = body.blocks.items;
 
-    // One pass over the body. What each local holds: `none` while no write is seen, then the local whose address
-    // every write gives, or `conflict`. The copies of a whole local are kept and visited again until nothing
-    // changes: a copy of a local that is still `none` gives nothing yet. Also the reads of each local, the writes
-    // that may become dead, and the places `p.*...` that may be forwarded, with where they are.
+    // One pass over the body collects what each local holds (`addr`): `none` while no write is seen, then the local
+    // whose address every write gives, or `conflict`. The copies of a whole local are kept and visited again until
+    // nothing changes, because a copy of a local that is still `none` gives nothing yet. The pass also collects the
+    // reads of each local, the writes that may become dead, and the places `p.*...` that may be forwarded, with where
+    // they are.
     var any = false;
     l.copies.items.len = 0;
     l.defs.items.len = 0;
@@ -124,9 +127,10 @@ pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void 
     }
     for (l.copies.items) |stmt| try l.defs.append(alloc, stmt);
 
-    // The storage of each target `x` that every path to a point has started and not ended there (a forward
-    // must-analysis over `storage_live` · `storage_dead`, like `mir.verify`): `p.*` is only made `x` where `x` is
-    // there. A pointer can outlive its local in code that is not safe (`Ptr` of a local returned by an inlined call).
+    // `p.*` is made `x` only where the storage of the target `x` is live: every path to that point has started it and
+    // not ended it. This is a forward must-analysis over `storage_live` · `storage_dead`, like `mir.verify`. It is
+    // needed because a pointer can outlive its local in code that is not safe (`Ptr` of a local returned by an inlined
+    // call).
     const target = try take(u32, alloc, &l.target, nl);
     @memset(target, none);
     var nt: u32 = 0;
@@ -136,8 +140,8 @@ pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void 
         nt += 1;
     }
     if (nt == 0) return;
-    // The sets are words, `wp` for each: `outs`, `gen` and `kill` of each block, then `cur` and `entry`. The bits
-    // past `nt` are not read, and set in `entry` like in the rest so that they never change an `out`.
+    // Each set takes `wp` words: `outs`, `gen` and `kill` of each block, then `cur` and `entry`. The bits past `nt` are
+    // not read. They are set in `entry` like in the other sets, so that they never change an `out`.
     const nb = blocks.len;
     const wp = (nt + @bitSizeOf(usize) - 1) / @bitSizeOf(usize);
     const words = try take(usize, alloc, &l.words, wp * (3 * nb + 2));
@@ -191,7 +195,7 @@ pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void 
             }
         }
     };
-    // A work list of the blocks to visit again, first all of them by id. A block whose `out` changes puts its
+    // A work list of the blocks to visit. It starts with all blocks by id. A block whose `out` changes puts its
     // successors back.
     const queue = try take(mir.BlockId, alloc, &l.queue, nb);
     const queued = try take(bool, alloc, &l.queued, nb);
@@ -224,7 +228,7 @@ pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void 
     var cur: std.DynamicBitSetUnmanaged = .{ .bit_length = nt, .masks = cur_w.ptr };
 
     // `p.*.rest` → `x.rest`, where `p.*` has the type of `x` and the storage of `x` is live. The sites are in body
-    // order: each block's are walked with its storage.
+    // order, so the sites of a block are walked together with its storage markers.
     var rewrote = false;
     var i: usize = 0;
     const sites = l.sites.items;
@@ -249,8 +253,8 @@ pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void 
     }
     if (!rewrote) return;
 
-    // The writes of a local that holds an address and that nothing reads any more do nothing (`undef` makes no
-    // code). Removing one can leave its source unread, so this goes on until nothing changes.
+    // A local that holds an address and that nothing reads any more needs no writes: they become `undef`, which makes
+    // no code. Removing a write can leave its source unread, so this goes on until nothing changes.
     changed = true;
     while (changed) {
         changed = false;
@@ -270,7 +274,7 @@ pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void 
     }
 }
 
-/// The statement index of a terminator's places in `Site`.
+/// The value of `stmt` in a `Site` whose place is in a terminator.
 const term_site = std.math.maxInt(u32);
 
 /// A place `p.*...` that may become `x...`.
@@ -344,7 +348,7 @@ fn set(addr: []LocalId, x: LocalId, v: LocalId) bool {
     return new != old;
 }
 
-/// A write of `p` that is not an address.
+/// Records a write of `p` whose value is not an address. Returns whether that changed what the local holds.
 fn writeOther(addr: []LocalId, p: mir.Place) bool {
     if (hasDeref(p)) return false;
     return set(addr, p.local, conflict);
@@ -395,8 +399,9 @@ fn take(comptime T: type, alloc: std.mem.Allocator, list: *std.ArrayList(T), n: 
 
 const UseKind = enum { read, write, borrow };
 
-/// Calls `v.use(place, kind)` for each place of a statement, by pointer so a pass can change it (the operand lists
-/// of a body are in its arena, which it can change): the destination first, then the operands in order.
+/// Calls `v.use(place, kind)` for each place of a statement: the destination first, then the operands in order. The
+/// place is passed by pointer so that a pass can change it. That is allowed because the operand lists of a body are in
+/// its arena.
 fn stmtPlaces(s: *mir.Stmt, v: anytype) !void {
     switch (s.kind) {
         .assign => |*a| {

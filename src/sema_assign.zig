@@ -20,8 +20,8 @@ const sema_move = cy.sema_move;
 
 fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, op_assign: bool, node: *ast.Node) !void {
     var rec = try c.semaExpr(left.left, .{});
-    // An element of a vector in the copy (`d.v[0] = 1`); a list shares its buffer, so `d.items[0] = 1` changes the
-    // element's list.
+    // An element of a vector in the copy (`d.v[0] = 1`) belongs to the copy. A list shares its buffer, so
+    // `d.items[0] = 1` changes the element's list.
     if (rec.type.kind() == .vector) try checkElemCopyWriteNode(c, left.left, node);
     // An element of an array value that is not a place (`mk().v[1] = 5`, a call result): the write would be lost.
     if (rec.type.kind() == .vector and (!rec.addressable or isHeldOperand(c, rec))) {
@@ -150,11 +150,12 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
     }
 }
 
-/// `d.n = 1` of `for xs |d|` changes the copy of an element, not the element: an error that points to `|&&d|`
-/// (N-123). A write through a pointer in the copy (`d.p.n`) changes what the element points to, and `d = ...` assigns
-/// the capture as a whole.
-/// `checkElemCopyWrite` for the receiver of a field assignment, before the assignment analyzes it: a field path of the
-/// copy (`d.items = ...`, `d.v.n = 1`).
+/// Reports an assignment to a field or a vector element of the copy of an element (`d.n = 1` or `d.v[0] = 1` of
+/// `for xs |d|`). It changes only the copy, not the element, and the error points to `|&&d|` (N-123). `rec_n` is the
+/// receiver of the assignment: the capture or a field path of it (`d` of `d.items = ...`, `d.v` of `d.v.n = 1`). Only
+/// the nodes are read, so a field assignment is checked before its receiver is analyzed. A write through a pointer in
+/// the copy (`d.p.n`) changes what the element points to, and `d = ...` assigns the capture as a whole: neither is an
+/// error.
 fn checkElemCopyWriteNode(c: *cy.Chunk, rec_n: *ast.Node, node: *ast.Node) !void {
     var root = rec_n;
     while (root.type() == .accessExpr) root = root.cast(.accessExpr).left;
@@ -300,7 +301,7 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
     }
     if (sym.type != .field) {
         if (sym.type == .func) {
-            // A method can not be assigned: the hint of a read (`total()`) has no fix here.
+            // A method cannot be assigned: the hint of a read (`total()`) has no fix here.
             return c.reportErrorFmt("Type `{}` does not have a field named `{}`. `{}` is a method.", &.{v(type_.name()), v(access_right_name), v(access_right_name)}, access_right_n);
         }
         return sema_access.reportNotField(c, type_.name(), access_right_name, sym, access_right_n);
@@ -447,7 +448,7 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
 }
 
 /// The place of an assignment while its right side is analyzed. The keys of the place (`k` of `xs[k].v = f()`) are
-/// evaluated first, then the right side, then the place is found: the right side can free what the place was in
+/// evaluated first, then the right side. The place is found last, because the right side can free what the place was in
 /// (`docs/decisions/project_eval_order.md` "받는 쪽 포인터", N-79).
 const StorePlace = struct {
     seq_start: usize,
@@ -464,8 +465,8 @@ const StorePlace = struct {
         return self;
     }
 
-    /// The value to store in a place that owns nothing: `right`, or the hidden local that it was evaluated into when
-    /// it calls and the place would be found before it.
+    /// Returns the value to store in a place that owns nothing. It is `right`, or a read of the hidden local that
+    /// `right` is evaluated into when it calls and the place would be found before it.
     fn value(self: StorePlace, c: *cy.Chunk, right: *ir.Expr, right_n: *ast.Node) !*ir.Expr {
         if (!self.early or c.ir.call_count == self.calls or right.code == .local) return right;
         const res = try sema_local.declareHiddenLocal(c, "_res", right.type, sema.ExprResult.init(right, right.type), right_n);
@@ -474,17 +475,18 @@ const StorePlace = struct {
         return read.ir;
     }
 
-    /// Once the place is found, or before the locals of the statement are popped. A second call does nothing.
+    /// Ends the keys of the place, once the place is found or before the locals of the statement are popped. A second
+    /// call does nothing.
     fn end(self: StorePlace, c: *cy.Chunk) void {
         sema_move.seqPop(c, self.seq_start);
     }
 };
 
-/// Writes the managed value `res` (the hidden local `res_id`, dead after) to the place that `ptr` points to and destructs the old value.
-/// The address is evaluated once, into a hidden local: it can call (`v[next()] = x`). The new value is written
-/// before the old one is destructed, so a destructor that suspends and is cancelled finds the new value in the
-/// place, not the half destructed old one, and a destructor that changes the container does not write through a
-/// stale address.
+/// Writes the managed value `res` (the hidden local `res_id`, dead after) to the place that `ptr` points to and
+/// destructs the old value. The address is evaluated once, into a hidden local, because it can call (`v[next()] = x`).
+/// The new value is written before the old one is destructed. So a destructor that suspends and is cancelled finds the
+/// new value in the place, not the half destructed old one, and a destructor that changes the container does not write
+/// through a stale address.
 fn replaceManaged(c: *cy.Chunk, store: StorePlace, ptr: sema.ExprResult, t: *cy.Type, res_id: sema.LocalId, res: *ir.Expr, place_n: *ast.Node, node: *ast.Node) !void {
     var ptr_ir = ptr.ir;
     var place_id: ?sema.LocalId = null;
@@ -531,16 +533,16 @@ fn placeHasCall(expr: *ir.Expr) bool {
     }
 }
 
-/// The quick fix of a name hint on an assignment. A method (`p.total() = 3`) can not be assigned: none.
+/// The quick fix of a name hint on an assignment. None for a method (`p.total() = 3`), which cannot be assigned.
 fn assignFix(c: *cy.Chunk, name: []const u8, node: *ast.Node) cy.compiler.ReportFix {
     const fix = cy.sema_hint.suggestedFix(c, name, node);
     if (std.mem.endsWith(u8, fix.text, ")")) return .{ .pos = cy.NullId, .end_pos = 0, .text = "" };
     return fix;
 }
 
-/// Before a write of a value that owns no memory to `place`: a zero union option (`?fn() -> int`) can be borrowed past
-/// its unwrap (`&m.cb.?`), and the runtime exclusivity check sees the write. The right side is held in a hidden local
-/// first, like a managed value. Gives what to write.
+/// Checks a write of a value that owns no memory to `place` and returns what to write. A zero union option
+/// (`?fn() -> int`) can be borrowed past its unwrap (`&m.cb.?`), so the runtime exclusivity check has to see the write.
+/// Its right side is held in a hidden local first, like a managed value.
 fn checkUnmanagedWrite(c: *cy.Chunk, place: *ir.Expr, t: *cy.Type, right: sema.ExprResult, right_n: *ast.Node, node: *ast.Node) !*ir.Expr {
     if (t.kind() != .option or !t.cast(.option).zero_union) return right.ir;
     const res = try sema_local.declareHiddenLocal(c, "_res", t, right, right_n);
@@ -628,9 +630,9 @@ fn isPlaceSubst(c: *cy.Chunk, node: *ast.Node) bool {
     return false;
 }
 
-/// Whether `res` reads a hidden local that `stabilizeOpAssignLeft` evaluated a call into (`mk().a += 1`), or a field
-/// of one that is in its value (`mk().i.a += 1`, not through a reference as in `get_ref().i.a += 1`): a value made for
-/// the statement, not a place.
+/// Whether `res` is a value made for the statement, not a place. It is one when it reads a hidden local that
+/// `stabilizeOpAssignLeft` evaluated a call into (`mk().a += 1`), or a field in the value of such a local
+/// (`mk().i.a += 1`). A field behind a reference is not (`get_ref().i.a += 1`).
 pub fn isHeldOperand(c: *cy.Chunk, res: sema.ExprResult) bool {
     var cur = res.ir;
     while (true) {
@@ -668,7 +670,8 @@ pub fn isOwnerlessMultiTemp(c: *cy.Chunk, id: sema.LocalId) bool {
     return false;
 }
 
-/// Sema of a node that `stabilizeOpAssignLeft` or `semaMultiStmt` evaluated reads its local.
+/// Returns a read of the hidden local that `stabilizeOpAssignLeft` or `semaMultiStmt` evaluated `node` into, or null
+/// when they did not evaluate it.
 pub fn semaPlaceSubst(c: *cy.Chunk, node: *ast.Node) !?sema.ExprResult {
     var i = c.place_subst.items.len;
     while (i > 0) {
@@ -688,11 +691,12 @@ pub fn semaPlaceSubst(c: *cy.Chunk, node: *ast.Node) !?sema.ExprResult {
     return null;
 }
 
-/// `x op= y` is `x = x op y`, and the left side is analyzed twice: once to read and once to write. A receiver or an
-/// index whose evaluation calls a function (`f()[g()] += 1`, `get(p).a += 1`, `ptr().* += 1`, `a[ix + 1] += 1` with a
-/// user `+`, `h.items[0] += 1` with a user `@get`) is evaluated once, before the right side, into a hidden local, and
-/// both analyses read the local. A variable, a field, a constant and a builtin operation of those are analyzed twice
-/// as before, so `x += 1`, `a[i] += 1` and `a[i + 1] += 1` keep their IR.
+/// Holds the receivers and indexes in the left side of `x op= y` that call a function in hidden locals. Each is
+/// evaluated once, before the right side. Examples are `f()[g()] += 1`, `get(p).a += 1`, `ptr().* += 1`,
+/// `a[ix + 1] += 1` with a user `+`, and `h.items[0] += 1` with a user `@get`. `x op= y` is `x = x op y`, and the left
+/// side is analyzed twice: once to read and once to write. Both analyses then read the local. A variable, a field, a
+/// constant and a builtin operation of those are analyzed twice as before, so `x += 1`, `a[i] += 1` and `a[i + 1] += 1`
+/// keep their IR.
 fn stabilizeOpAssignLeft(c: *cy.Chunk, node: *ast.Node, top: bool) !void {
     switch (node.type()) {
         .ident, .at_lit => {},
@@ -761,9 +765,10 @@ pub fn isLiteralOperand(node: *ast.Node) bool {
     };
 }
 
-/// `a, b = b, a + b` and `a, b := 0, 1`. Every right side that is not a literal is evaluated, from left to right, into
-/// a hidden local first. Then each pair is analyzed as its own assignment or declaration, whose right side reads the
-/// hidden local (`place_subst`). A literal is left in place, so that it takes the type of its target (`i32` `x, y = 0, 1`).
+/// Analyzes a multiple assignment (`a, b = b, a + b`) or declaration (`a, b := 0, 1`). Every right side that is not a
+/// literal is evaluated, from left to right, into a hidden local first. Then each pair is analyzed as its own
+/// assignment or declaration, whose right side reads the hidden local (`place_subst`). A literal is left in place, so
+/// that it takes the type of its target (`i32` `x, y = 0, 1`).
 pub fn semaMultiStmt(c: *cy.Chunk, node: *ast.Node) !void {
     const multi = node.cast(.multi_stmt);
     const var_start = c.varStack.items.len;
@@ -799,7 +804,7 @@ pub fn semaMultiStmt(c: *cy.Chunk, node: *ast.Node) !void {
         if (res.type.kind() == .void or res.type.kind() == .never) {
             return c.reportError("Expected a value.", right);
         }
-        // A declaration keeps the value past the statement, so it can not borrow a temporary, like `r := &mk().x`.
+        // A declaration keeps the value past the statement, so it cannot borrow a temporary, like `r := &mk().x`.
         if (multi.decl and res.type.info.borrow_only and (res.resType == .value or res.resType == .value_field)) {
             if (res.recParentLocal()) |parent_local| {
                 if (c.varStack.items[parent_local].lifetime.kind == .temp) {
@@ -836,8 +841,8 @@ pub fn semaMultiStmt(c: *cy.Chunk, node: *ast.Node) !void {
     if (!multi.decl) try sema_local.popLocals(c, var_start, node);
 }
 
-/// The local that a place of a `multi_stmt` names (`a`), if it is one that an assignment can give a value again:
-/// not hidden and not a top level local that the next input of a session reads.
+/// The local that a place of a `multi_stmt` names (`a`), if an assignment can give it a value again. A hidden local and
+/// a top level local that the next input of a session reads are not such locals.
 fn placeLocal(c: *cy.Chunk, node: *ast.Node) ?sema.LocalId {
     if (node.type() != .ident or c.semaProcs.items.len == 0) return null;
     const entry = c.proc().var_cache_entries.get(c.nodeString(node)) orelse return null;
@@ -1171,9 +1176,9 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                     local.has_inactive_struct_fields = false;
                 }
 
-                // The local now holds a different borrow. In a block inside the one that declared it, the old borrow
-                // is still held where the blocks join when this one does not run (`if c: r = &x`): its owners stay
-                // as loans until the local ends.
+                // The local now holds a different borrow. In a block inside the one that declared the local, the old
+                // borrow is still held where the blocks join when this block does not run (`if c: r = &x`). So the
+                // owners of the old borrow stay as loans until the local ends.
                 const local_id = leftRes.data.value_local;
                 var kept = try sema_borrow.heldOwners(c, local_id);
                 defer kept.deinit(c.alloc);
@@ -1262,8 +1267,8 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
 /// The right side of `left_n = right`. While it is analyzed, the chunk knows the variable that is assigned
 /// (`Chunk.assign_target`).
 /// An assignment `x = right` to the local `id`, while its right side is checked. The right side can move the local
-/// where it always runs (`r = eat(r)`, `xs = xs.appended(v)`): the local is alive again when the statement ends, so
-/// the move is allowed from a loop body or any other block too. See `docs/decisions/project_last_use.md`.
+/// where it always runs (`r = eat(r)`, `xs = xs.appended(v)`). The local is alive again when the statement ends, so the
+/// move is allowed from a loop body or any other block too. See `docs/decisions/project_last_use.md`.
 pub const AssignRevive = struct {
     id: sema.LocalId,
     /// The block of the statement. A move from a deeper block is a part that is evaluated conditionally, or a lambda.
@@ -1277,16 +1282,16 @@ pub fn movesIntoAssign(c: *cy.Chunk, id: sema.LocalId) bool {
     return rev.id == id and rev.block == c.semaBlocks.items.len - 1;
 }
 
-/// Whether the outer local `id` was moved in the current block (or by a statement of it that joined its branches):
-/// every path to this point moved it, so an assignment here gives it a value on every path, and the block then ends
-/// like one that did not move it.
+/// Whether the outer local `id` was moved in the current block, or by a statement of the block that joined its
+/// branches. Every path to this point then moved it, so an assignment here gives it a value on every path, and the
+/// block ends like one that did not move it.
 fn movedInBlock(c: *cy.Chunk, id: sema.LocalId) bool {
     const b = c.block();
     if (b.move_branch != .branch and b.move_branch != .plain) return false;
     return std.mem.indexOfScalar(sema.LocalId, c.branch_moves.items[b.moves_start..], id) != null;
 }
 
-/// The assignment gives the moved local `id` a value: it is alive again.
+/// Makes the moved local `id` alive again, because the assignment gives it a value.
 fn reviveLocal(c: *cy.Chunk, id: sema.LocalId) !void {
     // The move is no longer one that the block leaves to its `if` statement or loop.
     var i: usize = c.block().moves_start;
@@ -1317,9 +1322,9 @@ fn reportAssignMovedOuter(c: *cy.Chunk, id: sema.LocalId, node: *ast.Node) anyer
     return c.reportErrorFmt("Cannot assign to `{}` here. It was moved at {}:{} and is declared in an outer block. Assign to it in the block that declares it, or declare a new variable.", &.{v(local.name()), v(line + 1), v(col + 1)}, node);
 }
 
-/// A jump out of the block `block_idx` (`break`, `continue`, a failing `!` in a `try` block). The right side of an
-/// assignment that moved its local can not jump to where the local is still declared: the local would be read as
-/// alive there.
+/// Reports a jump out of the block `block_idx` (`break`, `continue`, a failing `!` in a `try` block) from the right
+/// side of an assignment that moved its local, when the local is declared outside that block. The local would be read
+/// as alive where the jump goes.
 pub fn checkAssignMoveJump(c: *cy.Chunk, block_idx: usize, node: *ast.Node) !void {
     var cur = c.assign_revive;
     while (cur) |rev| : (cur = rev.prev) {

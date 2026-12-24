@@ -18,13 +18,14 @@ pub fn resolve_type_const(c: *cy.Chunk, sym: *cy.sym.TypeConst) !void {
     return resolve_type_const2(c, sym, @ptrCast(sym.decl));
 }
 
-/// `node` is where the type is used, for the error when it is used in its own body.
+/// Resolves a type const by running its body. `node` is where the type is used. The error for a type that is used in
+/// its own body points there.
 pub fn resolve_type_const2(c: *cy.Chunk, sym: *cy.sym.TypeConst, node: *ast.Node) !void {
     if (sym.resolved) {
         return;
     }
     if (sym.resolving) {
-        // The type is what the body returns, so the body can not refer to it.
+        // The type is what the body returns, so the body cannot refer to it.
         return c.reportErrorFmt("The type `{}` cannot be used before its `const` body returns it.", &.{v(sym.head.name())}, node);
     }
     sym.resolving = true;
@@ -42,8 +43,8 @@ pub fn resolve_type_const2(c: *cy.Chunk, sym: *cy.sym.TypeConst, node: *ast.Node
     // Only a type the body created (an anonymous `meta.new_struct` result) takes the const's name.
     // An existing type is returned as it is: `type X const: return int` must not rename `int`.
     const res_sym = res_t.sym();
-    // A type const that the body resolved on the way (`return Gen` before `Gen` was resolved) already took the
-    // struct and its name: it keeps them.
+    // The body may have resolved another type const on the way (`return Gen` before `Gen` was resolved). That
+    // const already gave the struct its own name and keeps it.
     const anonymous = std.mem.eql(u8, res_sym.head.name(), "Struct");
     if (res_sym.instance == null and anonymous and created_by(c, syms_before, @ptrCast(res_sym))) {
         res_sym.head.parent = sym.head.parent.?;
@@ -56,9 +57,9 @@ pub fn resolve_type_const2(c: *cy.Chunk, sym: *cy.sym.TypeConst, node: *ast.Node
     sym.resolved = true;
 }
 
-/// The methods declared with the const's name (`fn (&Gen) m()`, `fn Gen :: f()`) were reserved in the const's own
-/// module before the body ran. They belong to the type that the body created. An existing type keeps its own
-/// declarations: `fn (&Al) m()` for `type Al const: return Foo` is declared on `Foo`.
+/// Moves the methods declared with the const's name (`fn (&Gen) m()`, `fn Gen :: f()`) to the type that the body
+/// created. They were reserved in the const's own module before the body ran. When the body returned an existing type,
+/// they are an error: `fn (&Al) m()` for `type Al const: return Foo` must be declared on `Foo`.
 fn move_type_const_members(c: *cy.Chunk, sym: *cy.sym.TypeConst, res_t: *cy.Type) !void {
     const src = sym.getMod();
     if (src.symMap.count() == 0) {
@@ -161,7 +162,7 @@ pub fn resolve_trait_type(c: *cy.Chunk, trait_t: *cy.types.GenericTrait, node: *
     const members = try c.alloc.alloc(cy.types.TraitMember, decl.funcs.len);
     var num_members: u32 = 0;
     // The trait owns its funcs, and a reserved func is already linked into its func sym. When a later method
-    // fails, the trait keeps the ones reserved so far and destroys them with the type.
+    // fails, the trait keeps the funcs reserved so far and destroys them with the type.
     errdefer {
         trait_t.members_ptr = members.ptr;
         trait_t.members_len = num_members;
@@ -194,7 +195,7 @@ pub fn ensure_resolved_type(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) anye
     if (type_.isResolved()) {
         return;
     }
-    // Before the check of a struct that is still resolving: a struct that failed is one.
+    // This comes before the check for a struct that is still resolving, because a struct that failed looks like one.
     if (sema_resolve.declFailed(c, type_)) return error.CompileError;
     errdefer sema_resolve.markDeclFailed(c, type_);
     if (cy.Trace) {
@@ -230,7 +231,7 @@ pub fn ensure_resolved_type(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) anye
             try resolve_trait_type(c, type_.cast(.generic_trait), node);
         },
         .borrow_trait => {
-            // A borrow of the value behind it, like `&T`: it can not outlive the owner or let it move.
+            // A borrow of the value behind it, like `&T`: it cannot outlive the owner or let it move.
             type_.info.borrow_only = true;
             type_.info.managed = false;
             type_.info.copy_base = false;
@@ -389,8 +390,8 @@ pub fn reserve_enum(c: *cy.Chunk, decl: *ast.EnumDecl) !*cy.sym.TypeSym {
     return sym;
 }
 
-/// `type E error:`. The type is complete when it is reserved: its names are symbols, which need no other
-/// declaration. A union with the same names (`A || B`) is this type (`sema.unionErrorSets`).
+/// Reserves the type of `type E error:`. The type is already complete then, because its names are symbols, which need
+/// no other declaration. A union with the same names (`A || B`) is this same type (`sema.unionErrorSets`).
 pub fn reserve_error_set(c: *cy.Chunk, decl: *ast.EnumDecl) !*cy.sym.TypeSym {
     const name = decl.name.declName();
 
@@ -575,7 +576,7 @@ pub fn resolve_choice_type(c: *cy.Chunk, choice_t: *cy.types.Choice, node: *ast.
 
     const decl = sym.decl.?.cast(.enumDecl);
     const tag_t = sym.getMod().getSym("Tag").?.cast(.type).type;
-    // The tag has the same cases. Resolved on its own after a failure, it would report the same error again.
+    // The tag has the same cases. If it were resolved on its own after a failure, it would report the same error again.
     errdefer sema_resolve.markDeclFailed(c, tag_t);
     // The traits belong to the choice. Its `Tag` has the cases only.
     if (!choice_t.base.isResolved()) {
@@ -610,7 +611,7 @@ pub fn declare_choice_cases(c: *cy.Chunk, choice_t: *cy.types.Choice, decl: *ast
         return c.reportErrorFmt("The choice has {} cases. A choice can have at most 256 cases. Group them in nested choices, or use an enum with a struct.", &.{v(decl.members.len)}, @ptrCast(decl.members.ptr[256]));
     }
     const cases = try c.alloc.alloc(cy.types.Case, decl.members.len);
-    // Until the type takes the list. `resolve_type_info` can still fail after that.
+    // The list is freed here until the type takes it. `resolve_type_info` can still fail after that.
     var cases_owned = false;
     errdefer if (!cases_owned) c.alloc.free(cases);
     for (decl.members.slice(), 0..) |member, i| {
@@ -869,7 +870,7 @@ pub const StructField = extern struct {
 
 /// Number of partial-move states a field of type `field_t` occupies in its parent struct.
 /// A struct field without a custom `@deinit` exposes the states of its own fields so its members can be moved out one by one.
-/// Any other field, including a struct with `@deinit` (it can only be destructed as a whole), is a single state.
+/// Any other field is a single state. That includes a struct with `@deinit`, which can only be destructed as a whole.
 pub fn fieldStateLen(field_t: *cy.Type) usize {
     if (field_t.kind() != .struct_t) {
         return 1;
@@ -987,7 +988,8 @@ pub fn resolveStructType(c: *cy.Chunk, struct_t: *cy.types.Struct, node: *ast.No
     } else {
         decl = sym.decl.?.cast(.struct_decl);
     }
-    // Before the impls: `AsSpan[T]` asks for `[&]T`, which would report itself instead of the type that was written.
+    // This comes before the impls: `AsSpan[T]` asks for `[&]T`, which would report itself instead of the type that
+    // was written.
     if (sym.instance) |inst| try requireHeldTypes(c, inst, @ptrCast(decl));
     try resolve_type_impls(c, &struct_t.base, decl.impls.slice());
     {
@@ -1014,14 +1016,14 @@ fn indexOfTypedField(fields: []const *ast.Field, start: usize) ?usize {
     return null;
 }
 
-/// `Func`, `OpaqueFunc` and `Generator` take a function type. Reported where the type is asked for, not at the template
-/// in core.
+/// Returns the function type that `Func`, `OpaqueFunc` or `Generator` takes as its argument. Any other argument is an
+/// error, reported where the type is asked for and not at the template in core.
 pub fn requireFuncTypeArg(c: *cy.Chunk, inst: *cy.Instance, fallback: *ast.Node) !*cy.types.FuncPtr {
     const arg_t = inst.params[0].asPtr(*cy.Type);
     if (arg_t.kind() == .func_ptr) return arg_t.cast(.func_ptr);
     const name = inst.data.sym.template.head.name();
     if (arg_t.id() == bt.Infer) {
-        // `f Func[%F]` with a lambda, which has no type before the parameter gives it one.
+        // `f Func[%F]` with a lambda. The lambda has no type before the parameter gives it one.
         return c.reportErrorFmt("`{}` takes a function type, and it cannot be inferred as a whole here. Write its form, such as `{}[fn(%A) -> %B]`.", &.{v(name), v(name)}, inst.siteIn(c.compiler) orelse fallback);
     }
     const arg_name = try c.sema.allocTypeName(arg_t);
@@ -1041,8 +1043,8 @@ fn reportBorrowInBuffer(c: *cy.Chunk, inst_t: *cy.Type, arg_t: *cy.Type, fallbac
     return c.reportErrorFmt("`{}` keeps values of the borrow type `{}` in a buffer, where a borrow is not checked. Use an owned type, `^T` or a vector `[N]T`.", &.{cy.fmt.v(name), cy.fmt.v(arg_name)}, at);
 }
 
-/// `inst_t` is a `Slice` whose element type `arg_t` can not be copied. Before 2026-11-22 the error came from a
-/// body of `PtrSpan[T]` in core, and only when one was checked.
+/// Reports that `inst_t` is a `Slice` whose element type `arg_t` cannot be copied. Before 2026-11-22 the error came
+/// from a function body of `PtrSpan[T]` in core, and only when such a body was checked.
 fn reportNoCopyInSlice(c: *cy.Chunk, inst_t: *cy.Type, arg_t: *cy.Type, fallback: *ast.Node) anyerror {
     // Reported where the type is asked for, not at the template in another module.
     const at: *ast.Node = inst_t.sym().instance.?.siteIn(c.compiler) orelse fallback;
@@ -1055,7 +1057,7 @@ fn reportNoCopyInSlice(c: *cy.Chunk, inst_t: *cy.Type, arg_t: *cy.Type, fallback
 
 pub fn resolveStructFields(c: *cy.Chunk, struct_t: *cy.types.Struct, decl: *ast.StructDecl) !void {
     struct_t.resolving_struct = true;
-    // A failed resolve does not leave the struct marked, or a later resolve would report a circular dependency.
+    // Clear the mark when the resolve fails. Otherwise a later resolve would report a circular dependency.
     errdefer struct_t.resolving_struct = false;
     std.debug.assert(!struct_t.base.isResolved());
 
@@ -1194,7 +1196,7 @@ pub fn resolveStructFields(c: *cy.Chunk, struct_t: *cy.types.Struct, decl: *ast.
     struct_t.resolving_struct = false;
 
     if (!has_borrow_child) {
-        // A type argument that is a borrow, and no field that is one: the borrows are behind a pointer (`[]&int`,
+        // When a type argument is a borrow but no field is one, the borrows are behind a pointer (`[]&int`,
         // `Array[Holder]`), where their lifetime and exclusivity are not checked.
         if (struct_t.base.sym().instance) |inst| {
             for (inst.params, 0..) |param, i| {
@@ -1349,9 +1351,9 @@ pub fn resolve_type_impls(c: *cy.Chunk, type_: *cy.Type, impl_decls: []*ast.Impl
     }
 }
 
-/// `with Ops[`+`, `<`]`: records the operators that the newtype `type_` takes from the type of its field in
-/// `Struct.field_ops`. `Ops` is a marker trait of core that a type does not implement. False for another impl. The
-/// field is checked once the fields are resolved (`checkOpsField`).
+/// Handles `with Ops[`+`, `<`]`: records in `Struct.field_ops` the operators that the newtype `type_` takes from the
+/// type of its field. Returns false for any other impl. `Ops` is a marker trait of core that a type does not
+/// implement. The field is checked once the fields are resolved (`checkOpsField`).
 fn resolveOpsImpl(c: *cy.Chunk, type_: *cy.Type, impl: *ast.ImplDecl) !bool {
     const name_n = switch (impl.trait.type()) {
         .index_expr => impl.trait.cast(.index_expr).left,
@@ -1400,7 +1402,8 @@ fn fieldOp(name: []const u8) ?cy.BinaryExprOp {
     return null;
 }
 
-/// The newtype of `with Ops` has one field of a number type, and declares no method for an operator it lists.
+/// Checks that the newtype of `with Ops` has one field of a number type and declares no method for an operator it
+/// lists.
 fn checkOpsField(c: *cy.Chunk, struct_t: *cy.types.Struct, decl: *ast.StructDecl) !void {
     if (struct_t.field_ops == 0) return;
     var borrow_n: *ast.Node = @ptrCast(decl);
@@ -1432,15 +1435,17 @@ fn checkOpsField(c: *cy.Chunk, struct_t: *cy.types.Struct, decl: *ast.StructDecl
     }
 }
 
-/// Gives `type_` the default methods of `trait_t` that it does not define: for each one a method of `type_`
+/// Gives `type_` the default methods of `trait_t` that it does not define. Each one becomes a method of `type_`
 /// with the receiver `&type_` and the body of the trait's method. A direct call and the vtable of the type
 /// (`Compiler.resolveImplFuncs`) then find it like a method that the type declares. Inside the body `self` is
 /// the receiver as `&Dyn[Trait]` (`sema_local.semaMethodBody2`).
 ///
-/// A method of the type with the same name and the same parameter types keeps the default out: it is the
-/// type's own version, or with another return type the usual `does not implement` error. A method with other
-/// parameters is another overload and the default is added next to it. A member that is not a method (a field,
-/// a function without a receiver) keeps the default out whatever its signature.
+/// What a member of the type with the same name does to the default:
+/// - A method with the same parameter types keeps the default out. It is the type's own version. When its return
+///   type differs, the usual `does not implement` error follows.
+/// - A method with other parameters is another overload, and the default is added next to it.
+/// - A member that is not a method (a field, a function without a receiver) keeps the default out whatever its
+///   signature.
 fn reserveDefaultMethods(c: *cy.Chunk, type_: *cy.Type, trait_t: *cy.types.GenericTrait, node: *ast.Node) !void {
     const trait_decl = trait_t.base.sym().decl orelse return;
     if (trait_decl.type() != .trait_decl) return;
@@ -1504,8 +1509,8 @@ fn reserveDefaultMethods(c: *cy.Chunk, type_: *cy.Type, trait_t: *cy.types.Gener
     }
 }
 
-/// Whether two method signatures take the same parameters after the receiver. The return type is not compared:
-/// overloads can not differ only in it (`module.resolveFunc`).
+/// Whether two method signatures take the same parameters after the receiver. The return type is not compared,
+/// because overloads cannot differ only in their return type (`module.resolveFunc`).
 fn sameMethodParams(a: *cy.FuncSig, b: *cy.FuncSig) bool {
     const a_params = a.params()[1..];
     const b_params = b.params()[1..];
@@ -1538,9 +1543,9 @@ pub fn resolveFuncType(c: *cy.Chunk, func_type: *ast.FuncType) !*cy.FuncSig {
         try c.func_param_stack.append(c.alloc, .init(param_t));
     }
 
-    // Get return type. A return type that names a template parameter that is not bound yet (`op fn() -> T` after
-    // `%T type`) makes the whole parameter type dependent, like such a parameter type does (`fn(T) -> T`):
-    // `resolveAnyParamType` evaluates it again once the arguments before it are bound.
+    // Get return type. A return type may name a template parameter that is not bound yet (`op fn() -> T` after
+    // `%T type`). It then makes the whole function type dependent, as a parameter type does in `fn(T) -> T`.
+    // `resolveAnyParamType` evaluates the function type again once the arguments before it are bound.
     const ret_t = if (func_type.ret) |ret| try cte.evalType(c, ret) else c.sema.void_t;
     if (func_type.ret) |ret| try requireValueType(c, ret_t, "a return type", ret);
     if (ret_t.info.borrow_only) {
@@ -1552,11 +1557,12 @@ pub fn resolveFuncType(c: *cy.Chunk, func_type: *ast.FuncType) !*cy.FuncSig {
     return c.sema.ensureFuncSig2(@ptrCast(c.func_param_stack.items[start..]), ret_t, func_type.extern_ != null, null);
 }
 
-/// The largest value type in bytes. Bytecode operands that hold the size of a value or a byte offset into it
+/// The size limit of a value type in bytes. Bytecode operands that hold the size of a value or a byte offset into it
 /// (`new`, `load_n`, `store_n`, field offsets) are 16 bits wide (N-24).
 pub const max_value_size: usize = std.math.maxInt(u16);
 
-/// A trait or a function symbol (`fnsym`) is not a value: a layout that holds one would panic in `Type.size`.
+/// Reports an error when `type_` has no size. A trait or a function symbol (`fnsym`) is not a value, and a layout that
+/// holds one would panic in `Type.size`.
 pub fn requireSize(c: *cy.Chunk, type_: *cy.Type, what: []const u8, node: *ast.Node) !void {
     if (type_.has_size()) return;
     const name = try c.sema.allocTypeName(type_);
@@ -1564,12 +1570,12 @@ pub fn requireSize(c: *cy.Chunk, type_: *cy.Type, what: []const u8, node: *ast.N
     return c.reportErrorFmt("The type `{}` has no size. It cannot be {}.", &.{v(name), v(what)}, node);
 }
 
-/// `what` of `requireValueType` for a parameter.
+/// The `what` argument of `requireValueType` for a parameter.
 pub const param_type_what = "the type of a parameter";
 
-/// A trait, `Any` and `Dyn[T]` only name what a value implements or constrain a type: a parameter, a return slot or a
-/// variable of one has no layout (N-101, N-102). A trait as the type of a parameter of a named function is not checked
-/// here, it makes the function generic.
+/// Reports an error when `type_` is a trait, `Any` or `Dyn[T]`. These only name what a value implements or constrain a
+/// type, so a parameter, a return slot or a variable of such a type has no layout (N-101, N-102). A trait as the type
+/// of a parameter of a named function is not checked here, because it makes the function generic.
 pub fn requireValueType(c: *cy.Chunk, type_: *cy.Type, what: []const u8, node: *ast.Node) !void {
     if (!isValueless(type_)) return;
     // The compile-time functions of `meta` (`access`, `eval`, `field_default`) declare `-> Any`.
@@ -1586,8 +1592,9 @@ pub fn requireValueType(c: *cy.Chunk, type_: *cy.Type, what: []const u8, node: *
     }
 }
 
-/// `^T`, `&T` and `Ptr[T]` point to a value: no value has the type `Any` or a trait (N-132). `Dyn[Shape]` is what a trait
-/// reference points to. The loader of `&&T` reports a trait (`core.zig` `createExBorrowType`).
+/// Reports an error when `^T`, `&T`, `&&T` or `Ptr[T]` points to `Any` or a trait, because no value has such a type
+/// (N-132). `Dyn[Shape]` is allowed: it is what a trait reference points to. A trait in `&&T` is reported by the loader
+/// of that type (`core.zig` `createExBorrowType`).
 fn requirePointee(c: *cy.Chunk, inst: *cy.Instance, fallback: *ast.Node) !void {
     const template = inst.data.sym.template;
     const what = if (template == c.sema.ref_tmpl)
@@ -1604,15 +1611,16 @@ fn requirePointee(c: *cy.Chunk, inst: *cy.Instance, fallback: *ast.Node) !void {
     try requireValueType(c, child_t, what, inst.siteIn(c.compiler) orelse fallback);
 }
 
-/// The struct templates of core (`Slice`, `Map`, `Set`, `Future`, ...) hold values of their type arguments. The fields
-/// alone do not show it: `Slice[T]` has a `Ptr[T]`, and `Map` reads a value only in its methods (N-132).
+/// Reports a type argument that no value has (`isValueless`) in an instance of a struct template of core. These
+/// templates (`Slice`, `Map`, `Set`, `Future`, ...) hold values of their type arguments. The fields alone do not show
+/// it: `Slice[T]` has a `Ptr[T]`, and `Map` reads a value only in its methods (N-132).
 fn requireHeldTypes(c: *cy.Chunk, inst: *cy.Instance, fallback: *ast.Node) !void {
     const template = inst.data.sym.template;
     if (template.head.declNode().src() != c.compiler.builtins_chunk.id) return;
     for (inst.params, inst.param_types) |param, param_t| {
         if (param_t.id() != bt.Type) continue;
         const arg_t = param.asPtr(*cy.Type);
-        // It points to the value.
+        // The template only points to the value.
         if (arg_t.kind() == .dyn_trait and template == c.sema.ref_child_tmpl) continue;
         if (!isValueless(arg_t)) continue;
         const node = inst.siteIn(c.compiler) orelse fallback;
@@ -1629,7 +1637,7 @@ fn requireHeldTypes(c: *cy.Chunk, inst: *cy.Instance, fallback: *ast.Node) !void
     }
 }
 
-/// A type that no value has: `Any`, a trait or `Dyn[T]`.
+/// Whether no value has the type `type_`: `Any`, a trait or `Dyn[T]`.
 fn isValueless(type_: *cy.Type) bool {
     return type_.kind() == .dyn_trait or type_.kind() == .generic_trait or type_.id() == bt.Any;
 }
@@ -1663,7 +1671,7 @@ pub fn resolvePartialVectorType(c: *cy.Chunk, array_t: *cy.types.PartialVector, 
     array_t.base.info.managed = has_managed_child;
     array_t.base.info.copy_base = has_copy_child;
     array_t.base.info.copy_user = false;
-    // A vector of elements that can not be copied (`[2]R` with `R` `NoCopy`) can not be copied either: it moves.
+    // A vector of elements that cannot be copied (`[2]R` with `R` `NoCopy`) cannot be copied either: it moves.
     array_t.base.info.no_copy = array_t.elem_t.info.no_copy;
     // A vector of borrows (`[2]&int`) holds the borrows like a struct with borrow fields.
     array_t.base.info.borrow_only = array_t.elem_t.info.borrow_only;
@@ -1688,7 +1696,7 @@ pub fn resolveVectorType(c: *cy.Chunk, array_t: *cy.types.Vector, decl: *ast.Nod
     array_t.base.info.managed = has_managed_child;
     array_t.base.info.copy_base = has_copy_child;
     array_t.base.info.copy_user = false;
-    // A vector of elements that can not be copied (`[2]R` with `R` `NoCopy`) can not be copied either: it moves.
+    // A vector of elements that cannot be copied (`[2]R` with `R` `NoCopy`) cannot be copied either: it moves.
     array_t.base.info.no_copy = array_t.elem_t.info.no_copy;
     // A vector of borrows (`[2]&int`) holds the borrows like a struct with borrow fields.
     array_t.base.info.borrow_only = array_t.elem_t.info.borrow_only;
@@ -1800,8 +1808,8 @@ pub fn resolveOptionType(c: *cy.Chunk, option_t: *cy.types.Option, decl: *ast.No
     const has_no_copy_payload = option_t.child_t.info.no_copy;
 
     option_t.base.info.managed = has_managed_child;
-    // `?&T` holds the borrow, so it is bound to the borrowed value's lifetime like `&T` (can not be lifted,
-    // returned without `scope`, carried over by the REPL or taken by a generator).
+    // `?&T` holds the borrow, so it is bound to the borrowed value's lifetime like `&T`. It cannot be lifted,
+    // returned without `scope`, carried over by the REPL or taken by a generator.
     option_t.base.info.borrow_only = option_t.child_t.info.borrow_only;
     option_t.base.info.ex_borrow = option_t.child_t.info.ex_borrow;
 
@@ -1904,7 +1912,7 @@ fn findInferParams(c: *cy.Chunk, node: *ast.Node) !void {
             }
         },
         .binExpr => {
-            // `[%N + 1]T`. Declared here so that a call says which parameter it can not infer.
+            // `[%N + 1]T`. Declared here so that a call says which parameter it cannot infer.
             const bin = node.cast(.binExpr);
             try findInferParams(c, bin.left);
             try findInferParams(c, bin.right);
@@ -2006,7 +2014,8 @@ fn evalTypeInferMode(c: *cy.Chunk, mode: sema_resolve.InferParamMode, resolve_ne
     return type_;
 }
 
-/// A function symbol only exists at compile time: a parameter or return slot of it has no layout (N-27).
+/// Reports an error when a parameter or return type is a function symbol. A function symbol only exists at compile
+/// time, so a slot for it has no layout (N-27). A return type must also be the type of a value (`requireValueType`).
 pub fn checkSigType(c: *cy.Chunk, type_: *cy.Type, ret: bool, node: *ast.Node) !void {
     if (ret) try requireValueType(c, type_, "a return type", node);
     if (type_.kind() != .func_sym) return;
@@ -2041,9 +2050,10 @@ fn resolveCopiedType(c: *cy.Chunk, sym: *cy.sym.TypeSym, src_t: *cy.Type, node: 
     }
 }
 
-/// A call through `Dyn[Trait]` passes the address of the implementing value as the receiver. That is a shared
-/// borrow `&T`: a method that takes the receiver by value, as `^T` or as a pointer would read the address as
-/// something else. An exclusive receiver `&&T` is reported for the type (`Compiler.resolveImplFuncs`).
+/// Reports a method of `impl_t` that a call through `Dyn[Trait]` cannot use. Such a call passes the address of the
+/// implementing value as the receiver, which is a shared borrow `&T`. A method that takes the receiver by value, as
+/// `^T` or as a pointer would read the address as something else. An exclusive receiver `&&T` is not reported here but
+/// for the type (`Compiler.resolveImplFuncs`).
 pub fn checkDynReceivers(c: *cy.Chunk, impl_t: *cy.Type, trait: *cy.types.GenericTrait, node: *ast.Node) !void {
     for (trait.members()) |member| {
         const func = impl_t.get_trait_method_impl(member) orelse continue;
@@ -2074,9 +2084,9 @@ pub fn implements(c: *cy.Chunk, impl_t: *cy.Type, trait: *cy.types.GenericTrait,
     switch (impl_t.kind()) {
         .struct_t => {
             const struct_t = impl_t.cast(.struct_t);
-            // The traits of a struct are set when it is resolved. One that is declared later than its use
-            // (a field `w Wrap[I]` above `type I`, with `Wrap[T Num]`) is resolved here: its list of
-            // traits was read before it was set. A struct that failed to resolve ends the check.
+            // The traits of a struct are set when it is resolved. A struct that is declared later than its use
+            // (a field `w Wrap[I]` above `type I`, with `Wrap[T Num]`) is resolved here, because its list of
+            // traits would otherwise be read before it is set. A struct that failed to resolve ends the check.
             if (struct_t.impls_len == cy.NullId) {
                 try ensure_resolved_type(c, impl_t, node);
             }

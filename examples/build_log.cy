@@ -6,11 +6,12 @@ use os
 -- A task that writes progress to stdout and warnings to stderr, then fails.
 task := os.cmd({'sh', '-c', 'echo "compile a.c"; echo "warning: unused x" >&2; echo "compile b.c"; echo "error: no main" >&2; exit 2'})
 
--- Without it, `run_status` gives the two streams apart, and the order between them is lost.
+-- Without `stderr_to_stdout`, `run_status` gives the two streams apart, and the order between them is lost.
 res := task.run_status()!
 print('stdout:\n%{res.out}stderr:\n%{res.err}exit code: %{res.code}\n')
 
--- With it, stderr goes where stdout goes. Here that is what `start` reads, so every line comes in order.
+-- With it, stderr goes where stdout goes. Here both go to this script, which reads the lines of the program that
+-- `start` started, so every line comes in order.
 p := task.stderr_to_stdout().start()!
 for p.lines() |i, line|:
     print('%{i + 1}: %{line}')

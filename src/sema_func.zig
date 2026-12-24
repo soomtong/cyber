@@ -122,8 +122,9 @@ const MatchGenericFuncCtResult = struct {
     res: sema.ExprResult,
 };
 
-/// With `overloaded`, an argument that the template can not take returns null with `match_err.rematch` (see
-/// `matchTemplateArgCt`), so the call tries the next overload.
+/// Matches a compile-time call of the function template and evaluates it. With `overloaded`, an argument that the
+/// template cannot take returns null with `match_err.rematch` (see `matchTemplateArgCt`), so the call tries the next
+/// overload.
 pub fn matchGenericFuncCt(c: *cy.Chunk, template: *cy.sym.FuncTemplate,
     pre_args: []const Argument, end_args: []const *ast.Node, cstr: cte.CallCstr, overloaded: bool,
     match_err: *FuncMatchError, node: *ast.Node) !?MatchGenericFuncCtResult {
@@ -152,8 +153,8 @@ pub fn matchGenericFuncCt(c: *cy.Chunk, template: *cy.sym.FuncTemplate,
     try c.typeStack.resize(c.alloc, argt_start + nargs);
 
     var arg_idx: u32 = 0;
-    // The callee owns the arguments once it is called, like in `matchFuncCt`: it binds them as compile-time
-    // params and destructs them when its block ends. Destructing them here as well freed a string argument
+    // The callee owns the arguments once it is called, like in `matchFuncCt`. It binds them as compile-time
+    // params and destructs them when its block ends. Destructing them here as well would free a string argument
     // twice (`fn f(x %T)` evaluated with `'abc'`, F-112).
     var called = false;
     defer {
@@ -261,7 +262,7 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
         const final_arg = try matchTemplateArg(c, params[i], arg, template, &template_ctx, i, overloaded, false);
         if (final_arg.resolve_t == .incompat) {
             // Only for an overload: the argument does not have the type of the parameter, or the infer
-            // parameters can not be bound from it. The call tries the next overload (`matchFuncSym`).
+            // parameters cannot be bound from it. The call tries the next overload (`matchFuncSym`).
             match_err.* = FuncMatchError.init(params[i], i + 1, c.sema.void_t);
             match_err.rematch = true;
             return null;
@@ -301,8 +302,8 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
     const func_instance = try genFunc(c, template, &template_ctx, node);
     try cy.sema_alias.markCallArgs(c, func_instance, func_instance.sig.params(), func_instance.sig.scope_param_idx, args[0..arg_idx], borrows.nodes[0..arg_idx], borrows.seqs[0..arg_idx], &.{});
     const scope_idx = func_instance.sig.scope_param_idx;
-    // The result of a `scope` return lives as long as the argument of the `scope` parameter, like that of a
-    // function that is not generic (`keep(mk())` with `fn keep(scope xs [&]%T) -> scope [&]T`).
+    // The result of a `scope` return lives as long as the argument of the `scope` parameter
+    // (`keep(mk())` with `fn keep(scope xs [&]%T) -> scope [&]T`). A function that is not generic does the same.
     var ret_parent_scope_local: ?u32 = null;
     if (scope_idx != cy.NullU8 and scope_idx < arg_idx) {
         try borrows.lendScopeArg(c, scope_idx, arg_idx);
@@ -500,11 +501,11 @@ pub const FuncMatchError = struct {
     arg_t: *cy.Type,
     param: sema.FuncParam,
 
-    /// The argument was not reported and has no type to name (`arg_t` is not its type): an inferred lambda
-    /// whose body does not have the result type of the parameter (`error.LambdaResult`), a literal that needs
-    /// a target type and can not be made for the parameter (`none`, `.red`, `{1, 2}`), or any mismatch of an
-    /// overload that infers template parameters. Matching the overload alone reports the error
-    /// (`matchFuncSym`).
+    /// The argument was not reported and has no type to name: `arg_t` is not its type. Matching the overload alone
+    /// reports the error (`matchFuncSym`). This is set for:
+    /// - an inferred lambda whose body does not have the result type of the parameter (`error.LambdaResult`)
+    /// - a literal that needs a target type and cannot be made for the parameter (`none`, `.red`, `{1, 2}`)
+    /// - any mismatch of an overload that infers template parameters
     rematch: bool = false,
 
     fn init(param: sema.FuncParam, arg: usize, arg_t: *cy.Type) FuncMatchError {
@@ -663,8 +664,8 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
         if (arg_idx == 0 and callee != null and callee.?.type == .trait and args[0].type.kind() == .ref_trait and
             !(arg_res.resType == .value and arg_res.owned))
         {
-            // The `^Dyn[T]` receiver is read before the arguments, one of which can replace it and free the object
-            // (`h.s.grow(replace(&&h))`): a copy holds it then.
+            // The `^Dyn[T]` receiver is read before the arguments. An argument can replace it and free the object
+            // (`h.s.grow(replace(&&h))`), so a copy holds the object then.
             try sema_move.seqPushPlaceValue(c, &args[0], arg.node);
         } else if (arg_res.resType == .value and !arg_res.addressable) {
             try sema_move.seqPush(c, &args[arg_idx], arg_res.owned, arg.node);
@@ -705,8 +706,8 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
         try sema_move.finishGlobalTake(c, args[1..arg_idx], borrows.nodes[1..arg_idx], cy.sema_alias.takenMayChange(c, callee, args[1..arg_idx]));
     }
 
-    // The result borrows only from the `scope` argument, so the owners that the other arguments note end with the
-    // call.
+    // The result borrows only from the `scope` argument, so the owners that the other arguments note are
+    // dropped here.
     if (c.borrow_pending.items.len > call_pending_start) {
         var keep: []const sema.BorrowOwner = &.{};
         if (scope_arg_idx) |idx| keep = c.borrow_pending.items[borrows.pending_start[idx]..borrows.pending_end[idx]];
@@ -720,7 +721,7 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
 }
 
 /// The borrows that the arguments of one call hold. All arguments are alive inside the call, so an exclusive borrow
-/// can not share its owner with another argument. `matchFuncSig` and `matchGenericFuncRt` both check it.
+/// cannot share its owner with another argument. `matchFuncSig` and `matchGenericFuncRt` both check it.
 const ArgBorrows = struct {
     // Owners borrowed by each argument, to reject an exclusive borrow next to another borrow of the same local.
     owners: []?sema.LocalId,
@@ -860,16 +861,17 @@ const ArgBorrows = struct {
         try self.hold(c, idx, receiver);
     }
 
-    /// A borrow argument is alive inside the call, so a later argument can not move what it borrows
-    /// (`two(&m, move m)`, `two(&h.m, move h.m)`, `w.eat(move w)`). The owners stay in `Chunk.call_arg_borrows`
-    /// until `release`. An earlier move is already an error where the borrow reads the moved local.
+    /// Records the owners that the borrow argument `idx` holds in `Chunk.call_arg_borrows`, until `release`. The
+    /// borrow is alive inside the call, so a later argument cannot move what it borrows (`two(&m, move m)`,
+    /// `two(&h.m, move h.m)`, `w.eat(move w)`). An earlier move is already an error where the borrow reads the moved
+    /// local.
     fn hold(self: *ArgBorrows, c: *cy.Chunk, idx: u32, receiver: bool) !void {
         if (self.held_start == null) self.held_start = @intCast(c.call_arg_borrows.items.len);
         const res = self.results[idx];
         if (!sema_borrow.isHeldBorrowType(res.type)) return;
         const owner = self.owners[idx] orelse sema_borrow.borrowOwner(c, res) orelse return;
-        // A receiver that a `scope` call returned (`l.span()[grow(&&l)]`, N-163) was made before the other arguments:
-        // unlike a place, it does not see their changes.
+        // A receiver that a `scope` call returned (`l.span()[grow(&&l)]`, N-163) was made before the other arguments.
+        // Unlike a place, it does not see their changes, so the source of that call is held too.
         if (receiver) {
             if (cy.sema_alias.scopeCallSource(c, res.ir)) |src| {
                 const src_owner = sema_borrow.borrowOwnerOf(c, src.data.value.parent_local.?);
@@ -877,7 +879,7 @@ const ArgBorrows = struct {
             }
         }
         try sema_borrow.holdBorrow(c, res, owner, receiver, self.nodes[idx]);
-        // The other owners that it notes (`if c: &y else &a[0]`) are held whole.
+        // The other owners that the argument notes (`if c: &y else &a[0]`) are held whole.
         var k: u32 = self.pending_start[idx];
         while (nextArgOwner(c, self.pending_end[idx], &k)) |o| {
             try c.call_arg_borrows.append(c.alloc, .{ .local = o, .field = sema.borrow_field_unknown, .into = true,
@@ -890,10 +892,10 @@ const ArgBorrows = struct {
         c.call_arg_borrows.items.len = @min(c.call_arg_borrows.items.len, start);
     }
 
-    /// A function can store a borrow that its `scope` parameter gives behind another borrow parameter
-    /// (`fn (&&Outer) set(scope p &int): self.v = View{a=p}`, `sema_borrow.checkFieldOwner`). So the value behind
-    /// each other borrow argument of a borrow container type borrows what the `scope` argument borrows, like a field
-    /// assignment: it can not outlive it, and it keeps it borrowed.
+    /// Makes the borrow containers behind the other borrow arguments borrow what the `scope` argument borrows. The
+    /// function can store the borrow of its `scope` parameter behind another borrow parameter
+    /// (`fn (&&Outer) set(scope p &int): self.v = View{a=p}`, `sema_borrow.checkFieldOwner`). So the rules of a
+    /// field assignment apply: the container cannot outlive the borrowed value, and it keeps the value borrowed.
     fn lendScopeArg(self: *const ArgBorrows, c: *cy.Chunk, scope_idx: u32, nargs: u32) !void {
         const scope_arg = self.results[scope_idx];
         if (!scope_arg.type.info.borrow_only) return;
@@ -911,7 +913,8 @@ const ArgBorrows = struct {
         }
     }
 
-    /// Checks the first `nargs` arguments.
+    /// Checks the exclusive borrows among the first `nargs` arguments against the borrows of locals and of the other
+    /// arguments.
     fn check(self: *const ArgBorrows, c: *cy.Chunk, nargs: u32) !void {
         for (0..nargs) |i| {
             if (!self.ex[i]) {
@@ -1050,9 +1053,10 @@ pub fn matchFuncSym(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const A
         }
     }
 
-    // A call nested in the arguments of another overloaded call is analyzed again for each candidate of the parent,
-    // with the same locals and arguments: what it picked before it picks again. The candidates before that one
-    // failed (in the same passes), so it alone is tried. Should it fail all the same, every candidate is tried.
+    // A call nested in the arguments of another overloaded call is analyzed again for each candidate of the parent.
+    // The locals and the arguments are the same, so the nested call picks the same overload again. The candidates
+    // before that overload failed in the same passes, so only the picked one is tried. If it fails all the same,
+    // every candidate is tried.
     if (req_value or c.semaProcs.items.len == 0 or !rtOverloads(func_sym)) {
         return matchFuncSymAll(c, func_sym, pre_args, end_args, req_value, nargs, node);
     }
@@ -1088,9 +1092,10 @@ pub const OverloadPickKey = struct {
     resolve_ctx: usize,
 };
 
-/// Whether every overload is a runtime function: a call nested in the arguments of another overloaded call then
+/// Whether every overload is a runtime function. A call nested in the arguments of another overloaded call then
 /// keeps its pick. A template overload is picked as its instance, which `matchPickedOverload` matches as a plain
-/// function: the narrower template (`tryNarrower`) and the passes that came before it failed the first time too.
+/// function. That is enough, because the narrower templates (`tryNarrower`) and the passes that came before it
+/// failed the first time too.
 fn rtOverloads(func_sym: *cy.sym.FuncSym) bool {
     var next: ?*cy.Func = func_sym.first;
     while (next) |func| : (next = func.next) {
@@ -1099,11 +1104,12 @@ fn rtOverloads(func_sym: *cy.sym.FuncSym) bool {
     return true;
 }
 
-/// The body being analyzed, for the keys of `Chunk.overload_picked` and `Chunk.ambiguity_checked`. A lambda is
-/// created again each time the argument that holds it is analyzed for a candidate of the parent call, so it is
-/// named by its node and the signature and form that it is checked with (`Proc.lambda_sig`, set before the signature
-/// of a lambda that infers its result type), and those of the lambdas around it, down to the function that holds
-/// them. The same lambda with other parameter types (an inferred lambda for another candidate) is another body.
+/// An id of the body being analyzed, for the keys of `Chunk.overload_picked` and `Chunk.ambiguity_checked`. A
+/// function is identified by its `Func`. A lambda is not, because it is created again each time the argument that
+/// holds it is analyzed for a candidate of the parent call. Its id combines its node with the signature and the form
+/// that it is checked with (`Proc.lambda_sig`, set before the signature of a lambda that infers its result type), and
+/// the same of the lambdas around it, down to the function that holds them. The same lambda with other parameter
+/// types (an inferred lambda for another candidate) is another body.
 fn bodyId(c: *cy.Chunk) u64 {
     var hasher = std.hash.Wyhash.init(0);
     var i = c.semaProcs.items.len;
@@ -1125,8 +1131,8 @@ fn bodyId(c: *cy.Chunk) u64 {
     return hasher.final();
 }
 
-/// Whether every overload is a runtime function without template parameters: `matchFuncSymAll` then tries each in
-/// its exact pass and then its passes with conversions, and nothing else.
+/// Whether every overload is a runtime function without template parameters. `matchFuncSymAll` then tries each of
+/// them in its exact pass and then in its passes with conversions, and nothing else.
 fn plainRtOverloads(func_sym: *cy.sym.FuncSym) bool {
     var next: ?*cy.Func = func_sym.first;
     while (next) |func| : (next = func.next) {
@@ -1136,9 +1142,9 @@ fn plainRtOverloads(func_sym: *cy.sym.FuncSym) bool {
     return true;
 }
 
-/// `matchFuncSymAll` with only `func` as the candidate, in the same passes. Null when it does not match. With a known
-/// `pass`, only that pass is tried: the ones before it failed the last time with the same arguments. `pass` is set
-/// to the one that matched.
+/// `matchFuncSymAll` with only `func` as the candidate, in the same passes. Returns null when `func` does not match.
+/// With a known `pass`, only that pass is tried, because the passes before it failed the last time with the same
+/// arguments. `pass` is set to the pass that matched.
 fn matchPickedOverload(c: *cy.Chunk, func: *cy.Func, pass: *PickPass, pre_args: []const Argument, end_args: []const *ast.Node,
     nargs: usize, node: *ast.Node) !?FuncSymResult {
     const loc = try c.ir.allocArray(*ir.Expr, nargs);
@@ -1177,8 +1183,8 @@ fn matchFuncSymAll(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Ar
 
     // First pass: a candidate whose parameter types match the arguments without implicit conversions wins,
     // regardless of declaration order. Otherwise fall back to the first candidate that matches with conversions (F-21).
-    // A slice lent as a span (`spanArg`) is tried only when no candidate matches without it: `xs += xs` copies
-    // the elements through `AsSpan[T]` as before, instead of borrowing `xs` beside `&&xs`.
+    // A slice lent as a span (`spanArg`) is tried only when no candidate matches without it. So `xs += xs` copies
+    // the elements through `AsSpan[T]` instead of borrowing `xs` beside `&&xs`.
     const saved_span_args = c.no_span_args;
     defer c.no_span_args = saved_span_args;
     c.no_span_args = CallArgs{ .pre = pre_args, .end = end_args };
@@ -1196,11 +1202,11 @@ fn matchFuncSymAll(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Ar
         }
     }
 
-    // A compile-time call has the exact pass too, for an argument that would be wrapped in an option: `f('x')` takes
-    // `fn f(a str)` over `fn f(a ?str)`, and `k(3)` `fn k(a int)` over `fn k(a ?int)`, as at run time.
-    // The candidates are resolved in order: one that matches leaves the signatures after it unresolved, which can
-    // name the constant being evaluated (`const N = f('x')` with `fn f(a ?[N]int)` after `fn f(a str)`). The analysis
-    // of a candidate that does not match is not counted toward the step limit.
+    // A compile-time call has the exact pass too, for an argument that would be wrapped in an option. As at run time,
+    // `f('x')` takes `fn f(a str)` over `fn f(a ?str)`, and `k(3)` takes `fn k(a int)` over `fn k(a ?int)`.
+    // The candidates are resolved in order. A candidate that matches leaves the signatures after it unresolved, which
+    // can name the constant being evaluated (`const N = f('x')` with `fn f(a ?[N]int)` after `fn f(a str)`).
+    // The analysis of a candidate that does not match is not counted toward the step limit.
     if (req_value and func_sym.numFuncs > 1) {
         var next_exact: ?*cy.Func = func_sym.first;
         while (next_exact) |func| : (next_exact = func.next) {
@@ -1220,9 +1226,9 @@ fn matchFuncSymAll(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Ar
 
     // A candidate that would take a string literal as a rune, or an integer literal expression as a float, comes after
     // the others in each pass (findings N-32, N-150).
-    // Not with a template overload: it would take the literal as `str` before a concrete one (`byte('/')` and
-    // `Raw[] :: @init(x %T)`), which declares the order that it means.
-    // A compile-time call has them too after its exact pass, which resolved the candidates.
+    // These rounds are not used with a template overload. It would take the literal as `str` before a concrete
+    // overload (`byte('/')` and `Raw[] :: @init(x %T)`), and such a set declares the order that it means.
+    // A compile-time call has the rounds too, after its exact pass, which resolved the candidates.
     const lit_rounds: []const u2 = if (hasLiteralRounds(pre_args, end_args) and plainRtOverloads(func_sym))
         &.{ 0, 1, 2, 3 } else &.{0};
     for ([_]bool{ false, true }) |span| for (lit_rounds) |lit_round| {
@@ -1297,8 +1303,8 @@ fn matchFuncSymAll(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Ar
     return reportCallFuncMismatch2(c, pre_args, end_args, best_func, best_match_err, node);
 }
 
-/// Matches the template overloads that are a narrower form of `func`, the narrowest first: the first that the
-/// arguments fit, or null. A call at compile time (`req_value`) matches them the same way.
+/// Matches the template overloads that are a narrower form of `func`, the narrowest first. Returns the first one that
+/// the arguments fit, or null. A call at compile time (`req_value`) matches them the same way.
 fn tryNarrower(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, func: *cy.Func, pre_args: []const Argument,
     end_args: []const *ast.Node, loc: []*ir.Expr, req_value: bool, node: *ast.Node, depth: u32) !?FuncSymResult {
     // The forms are a strict order, so the recursion ends; the depth only bounds it.
@@ -1335,9 +1341,10 @@ fn declInfers(c: *cy.Chunk, func: *cy.Func) bool {
     return false;
 }
 
-/// Whether the parameters of the template overload `a` are a narrower form of those of `b`: each type of `a` is that of
-/// `b` with an infer parameter of `b` written as a form that infers (`?%T` for `%T`). `fn f(x Future[%E!%T])` is narrower than
-/// `fn f(x Future[%T])`, and `fn f(x ?%T)` than `fn f(x %T)`, but not the other way.
+/// Whether the parameters of the template overload `a` are a narrower form of those of `b`. Each type of `a` is then
+/// the type of `b` with an infer parameter written as a form that infers too (`?%T` for `%T`).
+/// `fn f(x Future[%E!%T])` is narrower than `fn f(x Future[%T])`, and `fn f(x ?%T)` than `fn f(x %T)`, but not the
+/// other way.
 fn isNarrowerTemplate(c: *cy.Chunk, a: *cy.Func, b: *cy.Func) bool {
     const a_decl = (a.decl orelse return false);
     const b_decl = (b.decl orelse return false);
@@ -1363,8 +1370,8 @@ fn typeFormFits(c: *cy.Chunk, node_: *ast.Node, pattern_: *ast.Node) bool {
     while (node.type() == .group) node = node.cast(.group).child;
     while (pattern.type() == .group) pattern = pattern.cast(.group).child;
     // An infer parameter stands for a form that infers too (`?%T`, `[]%T`, `%E!%T`). A particular type in its place
-    // (`float`, `?T`) can take an argument through a conversion that the wider form takes as it is, so the
-    // declaration order decides between those, as for the other overloads.
+    // (`float`, `?T`) does not count as narrower: it can take an argument through a conversion, while the wider form
+    // takes the argument as it is. The declaration order decides between those, as for the other overloads.
     if (pattern.type() == .infer_param) return std.mem.indexOfScalar(u8, c.nodeString(node), '%') != null;
     if (node.type() != pattern.type()) return false;
     return switch (node.type()) {
@@ -1408,7 +1415,7 @@ fn typeFormFits(c: *cy.Chunk, node_: *ast.Node, pattern_: *ast.Node) bool {
     };
 }
 
-/// `a == b` apart from spaces: the source of two types written the same way.
+/// Whether `a == b` apart from spaces. `a` and `b` are the source of two types.
 fn eqlNoSpace(a: []const u8, b: []const u8) bool {
     var i: usize = 0;
     var j: usize = 0;
@@ -1422,7 +1429,8 @@ fn eqlNoSpace(a: []const u8, b: []const u8) bool {
     }
 }
 
-/// An argument whose analysis has no effect beyond the call: it can be matched against every overload and undone.
+/// Whether the analysis of the argument has no effect beyond the call, so that it can be matched against every overload
+/// and undone.
 fn isProbeSafeArg(node: *ast.Node) bool {
     return switch (node.type()) {
         .ident, .noneLit, .decLit, .binLit, .octLit, .hexLit, .floatLit, .trueLit, .falseLit, .raw_string_lit,
@@ -1432,12 +1440,14 @@ fn isProbeSafeArg(node: *ast.Node) bool {
     };
 }
 
-/// A call that two runtime overloads match is a compile error unless the one that the call would pick (the first
-/// declared) is more specific than the other: the declaration order must not decide what a call means. Every
-/// candidate is matched and undone here. Names and literals are matched as they are: their type can depend on the
-/// parameter (`none`, `'a'`, `1`), and they can be analyzed once per candidate. A call argument (`h(get())`) has a
-/// type of its own: it is analyzed once without a target, and each candidate only fits that result (O-23). A
-/// lambda or a block argument is analyzed again for each candidate, so a call with one is not checked.
+/// Reports a call that two runtime overloads match, unless the one that the call would pick (the first declared) is
+/// more specific than the other. The declaration order must not decide what a call means. Every candidate is matched
+/// and undone here. How an argument is matched depends on its form:
+/// - Names and literals are matched as they are. Their type can depend on the parameter (`none`, `'a'`, `1`), and they
+///   can be analyzed once per candidate.
+/// - A call argument (`h(get())`) has a type of its own. It is analyzed once without a target, and each candidate only
+///   fits that result (O-23).
+/// - A lambda or a block argument is analyzed again for each candidate, so a call with one is not checked.
 fn checkAmbiguousCall(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Argument, end_args: []const *ast.Node,
     nargs: usize, node: *ast.Node) !void {
     var num_calls: usize = 0;
@@ -1452,7 +1462,8 @@ fn checkAmbiguousCall(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const
         num_calls += 1;
     }
     // A template overload can be the one that the call picks, in declaration order like the others. Matching it
-    // would make an instance, so a call with one is not checked: the probe could not tell what the call picks.
+    // would make an instance, so the probe cannot tell what the call picks. A call with a template overload is
+    // not checked.
     var next_generic: ?*cy.Func = func_sym.first;
     while (next_generic) |func| : (next_generic = func.next) {
         if (!func.info.const_eval_only and func.type == .generic) return;
@@ -1474,9 +1485,9 @@ pub const AmbiguityKey = struct {
     resolve_ctx: usize,
 };
 
-/// The symbol or function of the innermost resolve context. The same node is analyzed with other types under
-/// another one while an overloaded call is matched: the default of a field of a template type, for each instance
-/// (`Box[float]{}` and `Box[int]{}` as arguments of one call).
+/// An id of the innermost resolve context: its symbol, function or chunk. While an overloaded call is matched, the
+/// same node can be analyzed with other types under another context. An example is the default of a field of a
+/// template type, for each instance (`Box[float]{}` and `Box[int]{}` as arguments of one call).
 fn resolveCtxId(c: *cy.Chunk) usize {
     const items = c.resolve_stack.items;
     if (items.len == 0) return 0;
@@ -1516,7 +1527,8 @@ fn checkAmbiguousCallArgs(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []c
         if (arg.type != .standard or isProbeSafeArg(arg.node)) continue;
         const res = c.semaExpr(arg.node, .{}) catch |err| {
             if (err != error.CompileError or c.compiler.ct_limit_reached) return err;
-            // Its type depends on the parameter after all (a template that infers from the target). Not checked.
+            // The type of the argument depends on the parameter after all (a template that infers from the target), so
+            // the call is not checked.
             for (c.compiler.reports.items[report_start..]) |*report| {
                 report.deinit(c.alloc);
             }
@@ -1594,7 +1606,8 @@ fn reportAmbiguousCall(c: *cy.Chunk, picked: *cy.Func, other: *cy.Func, pre_args
         names[i] = name_bufs[i].written();
     }
 
-    // The first argument whose parameter differs: converting it to one of the two types picks that overload.
+    // The hint converts the first argument whose parameter differs. Converting it to one of the two types picks that
+    // overload.
     var hint: []const u8 = "";
     defer if (hint.len > 0) c.alloc.free(hint);
     const call_src = c.nodeString(node);
@@ -1618,7 +1631,8 @@ fn reportAmbiguousCall(c: *cy.Chunk, picked: *cy.Func, other: *cy.Func, pre_args
     return c.reportErrorFmt("The call is ambiguous: both `{}` and `{}` match, and neither is more specific.{}", &.{ v(names[0]), v(names[1]), v(hint) }, node);
 }
 
-/// `arg_src` converted to `type_`: `?int(x)`, and `as[!int] x` for a result type, since `!int(x)` is `not int(x)`.
+/// The source of `arg_src` converted to `type_`: `?int(x)`, or `as[!int] x` for a result type, since `!int(x)` is
+/// `not int(x)`.
 fn convertedArg(c: *cy.Chunk, type_: *cy.Type, arg_src: []const u8) ![]const u8 {
     const name = try c.sema.allocTypeName(type_);
     defer c.alloc.free(name);
@@ -1647,10 +1661,10 @@ fn moreSpecificSig(a: *cy.FuncSig, b: *cy.FuncSig) bool {
     return true;
 }
 
-/// Whether the parameters of `a` and `b` only differ in pairs that are not ambiguous by design: two number types
-/// (`float(x)` with an `i32` takes `float` before `int`, and the value is the same), or `str` and an integer at a
-/// string literal argument (a one-character literal is a string first and a rune only where no string fits: `s.index('\n')` with `byte`,
-/// `v['n']` with an `int` index). The same holds inside `?T`.
+/// Whether the parameters of `a` and `b` only differ in pairs that are not ambiguous by design, also inside `?T`:
+/// - Two number types. `float(x)` with an `i32` takes `float` before `int`, and the value is the same.
+/// - `str` and an integer at a string literal argument. A one-character literal is a string first and a rune only where
+///   no string fits (`s.index('\n')` with `byte`, `v['n']` with an `int` index).
 fn interchangeableSigs(a: *cy.FuncSig, b: *cy.FuncSig, pre_args: []const Argument, end_args: []const *ast.Node) bool {
     const a_params = a.params();
     const b_params = b.params();
@@ -1683,7 +1697,8 @@ fn matchRtOverload(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument, end
     return tryRtOverload(c, func, pre_args, end_args, loc, exact, false, match_err, node);
 }
 
-/// Takes back what matching a candidate (or analyzing an argument for `checkAmbiguousCall`) generated since the marks.
+/// Undoes what was generated since the marks by matching a candidate, or by analyzing an argument for
+/// `checkAmbiguousCall`.
 fn undoProbe(c: *cy.Chunk, mark: sema_move.UndoMark, var_start: usize, saved_take: ?sema_move.GlobalTake,
     start_stmt: ?*ir.Stmt, alias_mark: cy.sema_alias.StmtMark) void {
     // What the candidate recorded for the runtime exclusivity check.
@@ -1707,8 +1722,8 @@ fn undoProbe(c: *cy.Chunk, mark: sema_move.UndoMark, var_start: usize, saved_tak
     }
 }
 
-/// With `probe`, what the candidate generated is discarded whether it matches or not, and also on an error. The
-/// result then only tells whether it matched.
+/// Tries one runtime overload candidate and discards what it generated on a mismatch. With `probe`, that is discarded
+/// whether the candidate matches or not, and also on an error. The result then only tells whether it matched.
 fn tryRtOverload(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument, end_args: []const *ast.Node,
     loc: []*ir.Expr, exact: bool, probe: bool, match_err: *FuncMatchError, node: *ast.Node) !?FuncSymResult {
 
@@ -1720,8 +1735,8 @@ fn tryRtOverload(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument, end_a
     const undo_mark = try sema_move.beginUndo(c);
     defer sema_move.endUndo(c, undo_mark);
     errdefer if (probe) undoProbe(c, undo_mark, var_start, saved_take, start_stmt, alias_mark);
-    // A candidate whose analysis is discarded did not take the compile-time steps of its arguments: the candidate
-    // that is kept analyzes them again.
+    // The compile-time steps of a candidate whose analysis is discarded do not count: the candidate that is kept
+    // analyzes the arguments again.
     const saved_steps = c.compiler.ct_eval_steps;
 
     if (try matchOverloadedFunc(c, func, pre_args, end_args, loc, exact, match_err, node)) |res| {
@@ -1943,7 +1958,7 @@ fn spanArg(c: *cy.Chunk, res: sema.ExprResult, target_t: *cy.Type, node: *ast.No
     const elem_t = target_t.sym().instance.?.params[0].asPtr(*cy.Type);
     const arg_t = res.type;
     if (is_const) {
-        // A `[&]T` is lent read only, as `xs.const_span()`. A slice, an array and a vector as a span of it first.
+        // A `[&]T` is lent read only, as `xs.const_span()`. A slice, an array and a vector become a `[&]T` first.
         if (arg_t.isInstanceOf(c.sema.span_tmpl)) {
             if (arg_t.sym().instance.?.params[0].asPtr(*cy.Type) != elem_t) return null;
             return try callMethod0(c, res, "const_span", node);
@@ -2174,9 +2189,9 @@ fn getFuncTemplateParamType(c: *cy.Chunk, template: *cy.sym.FuncTemplate, ctx: *
     }
 }
 
-/// The type of a parameter from the template parameters that the arguments before it bound (`b []T`,
-/// `f fn(T) -> %U`). Returns `null` when the type declares an infer parameter that is not bound yet:
-/// the argument is resolved first and the parameter is inferred from its type.
+/// Evaluates the type of a parameter with the template parameters that the arguments before it bound (`b []T`,
+/// `f fn(T) -> %U`). Returns `null` when the type declares an infer parameter that is not bound yet. The caller then
+/// resolves the argument first and infers the parameter from its type.
 fn evalParamType(c: *cy.Chunk, template: *cy.sym.FuncTemplate, ctx: *sema_resolve.ResolveContext, idx: usize, resolve_new_type: bool) !?*cy.Type {
     const prev = ctx.infer_param;
     ctx.infer_param = .bound;
@@ -2191,7 +2206,7 @@ fn evalParamType(c: *cy.Chunk, template: *cy.sym.FuncTemplate, ctx: *sema_resolv
 
 /// The type of a parameter before its argument is analysed, to tell which parts of it are known.
 /// An infer parameter that is not bound yet is the placeholder type `Sema.infer_t` for the evaluation, and
-/// so is every later use of its name (`Pair[%U, U]`). A type that can not be expanded with the placeholder
+/// so is every later use of its name (`Pair[%U, U]`). A type that cannot be expanded with the placeholder
 /// (`Map[%K, int]`, `[%N]T`) is the placeholder too, see `template.resolveTemplateArgs`.
 /// The type is only looked at. It is not resolved.
 fn evalParamTypeHint(c: *cy.Chunk, template: *cy.sym.FuncTemplate, ctx: *sema_resolve.ResolveContext, idx: usize) !?*cy.Type {
@@ -2247,12 +2262,12 @@ pub fn funcSigOfType(type_: *cy.Type) ?*cy.FuncSig {
     }
 }
 
-/// An inferred lambda (`|x| expr`) as the argument of a parameter that still has infer parameters to bind:
-/// `f fn(T) -> %U`. The parameters of the lambda are typed from the function type, which must be known from
-/// the arguments before it. The result type is the type of the body, and the parameter is then inferred
-/// from the function type of the lambda like from any other function.
-/// Returns `null` when the argument is not such a lambda.
-/// With `soft`, a lambda that the parameter can not take is `error.InferMismatch` instead of a report.
+/// Resolves an inferred lambda (`|x| expr`) that is the argument of a parameter with infer parameters still to bind
+/// (`f fn(T) -> %U`). Returns `null` when the argument is not such a lambda.
+/// The parameters of the lambda take their types from the function type. The arguments before the lambda must give
+/// those types. The result type is the type of the body. The caller then infers the parameter from the function type
+/// of the lambda, like from any other function.
+/// With `soft`, a lambda that the parameter cannot take is `error.InferMismatch` instead of a report.
 fn resolveInferLambdaArg(c: *cy.Chunk, arg: Argument, template: *cy.sym.FuncTemplate, ctx: *sema_resolve.ResolveContext, idx: usize, soft: bool) !?sema.ExprResult {
     if (arg.type != .standard) {
         return null;
@@ -2304,7 +2319,7 @@ fn resolveInferLambdaArg(c: *cy.Chunk, arg: Argument, template: *cy.sym.FuncTemp
             return c.reportErrorFmt("Cannot infer the template parameter `{}` from the lambda for `{}`. The arguments before the lambda must give the type of the lambda parameter `{}`. Declare the types of the lambda (`fn(x T) -> U: ...`), or declare `%{} type` as its own parameter and pass the type in the call.", &.{v(name), v(param_name), v(lambda_param), v(name)}, arg.node);
         }
     }
-    // Among overloads, a lambda must have the form of the parameter itself, like a function: a lambda that returns
+    // Among overloads, a lambda must have the form of the parameter itself, like a function. A lambda that returns
     // `float` does not match `f fn(T) -> ?%U`, and the call goes on to the next overload.
     const form: sema_expr.InferRetForm = if (soft or c.rematch_template == template) .plain else inferRetForm(paramTypeSpec(template, idx));
     if (block_lambda) {
@@ -2412,8 +2427,10 @@ fn firstInferParam(node: *ast.Node, ctx: ?*sema_resolve.ResolveContext) ?*ast.No
     }
 }
 
-/// With `overloaded`, an argument that does not have the type of its parameter, or whose type does not have the form
-/// that the infer parameters are bound from, is returned as `.incompat` instead of reported.
+/// Resolves an argument of a compile-time call for the template parameter at `param_idx`, and binds the infer
+/// parameters of its type. With `overloaded`, an argument that does not fit is returned as `.incompat` instead of
+/// reported: it does not have the type of its parameter, or its type does not have the form that the infer parameters
+/// are bound from.
 fn matchTemplateArgCt(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, template: *cy.sym.FuncTemplate,
     template_ctx: *sema_resolve.ResolveContext, param_idx: usize, overloaded: bool) !Argument {
 
@@ -2521,12 +2538,12 @@ fn matchTemplateArgCt(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, templa
     return new_arg;
 }
 
-/// With `overloaded`, an argument that the parameter can not take is not reported: it is returned as `.incompat`.
+/// With `overloaded`, an argument that the parameter cannot take is not reported: it is returned as `.incompat`.
 /// That is an argument that does not have the type of the parameter, an inferred lambda whose body does not
-/// have the result type of the parameter, a literal that can not be made for the parameter, and an argument
+/// have the result type of the parameter, a literal that cannot be made for the parameter, and an argument
 /// whose type does not have the form that the infer parameters are bound from (`inferCtArgs`).
 /// An error inside the argument is reported, and so is an error of the declaration.
-/// `#[view] fn print(x %T)`: an argument that can not be copied is borrowed, not moved.
+/// `#[view] fn print(x %T)`: an argument that cannot be copied is borrowed, not moved.
 fn hasViewAttr(template: *cy.sym.FuncTemplate) bool {
     if (template.decl.type() != .funcDecl) return false;
     for (template.decl.cast(.funcDecl).attrs.slice()) |attr| {
@@ -2716,7 +2733,7 @@ fn incompatArg(arg: Argument) Argument {
     return incompat_arg;
 }
 
-// Owns a copy of the argument, unless its obtaining a borrow to a receiver.
+// Returns an owned copy of the argument, unless it obtains a borrow to a receiver.
 fn matchPreArgCt(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, req_value: bool, out_match: *bool) !cy.TypeValue {
     const param_t = param.get_type();
     var ct_value: cy.TypeValue = undefined;
@@ -2754,7 +2771,7 @@ fn matchPreArgCt(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, req_value: 
                 const ptr_t = rec.type.cast(.pointer);
                 if (param_child_t.id() == ptr_t.child_t.id()) {
                     if (!ptr_t.ref) {
-                        // A `Ptr` receiver would be read through as a borrow: the compiler's memory (N-41).
+                        // Borrowing through a `Ptr` receiver would read the compiler's memory (N-41).
                         const type_name = try c.sema.allocTypeName(rec.type);
                         defer c.alloc.free(type_name);
                         return c.reportErrorFmt("Cannot dereference `{}` at compile time.", &.{v(type_name)}, arg.node);
@@ -2777,8 +2794,8 @@ fn matchPreArgCt(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, req_value: 
                 return cy.TypeValue.init(param_t, try c.heap.copyValue3(param_t, rec.value.asBytes()));
             }
         }
-        // Not a match: no value is passed on. (It fell through to the end and passed an undefined value as a match:
-        // a `&&T` receiver panicked, findings N-37.)
+        // Not a match: no value is passed on. Falling through to the end would pass an undefined value as a match,
+        // which made a `&&T` receiver panic (findings N-37).
         out_match.* = false;
         return cy.TypeValue.init(rec.type, undefined);
     } else if (arg.type == .pre_resolved) {
@@ -2823,8 +2840,9 @@ fn matchPreArgCt(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, req_value: 
 }
 
 /// Evaluates the argument of a compile-time call for `param_t`. In the exact pass of an overloaded call
-/// (`Chunk.ct_exact_pass`), the argument itself is not wrapped in an option, and a string literal is not a rune for an
-/// integer parameter: null then. The calls inside the argument match as usual.
+/// (`Chunk.ct_exact_pass`), the argument itself is not wrapped in an option. The result is null for a literal that is
+/// not an exact match, such as a string literal for an integer parameter, where it would be a rune. The calls inside
+/// the argument match as usual.
 fn evalCtCallArg(c: *cy.Chunk, arg: *ast.Node, param_t: *cy.Type) !?cy.TypeValue {
     const saved_exact = c.ct_exact_pass;
     const saved_arg = c.ct_exact_arg;
@@ -2875,19 +2893,20 @@ fn matchArg(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, overloaded: bool
     }
     var res = try resolveRtArg(c, arg, arg.node, param, overloaded, !exact);
     if (res.resType == .infer_error) {
-        // Only set for an overload: the argument can not take the type of the parameter.
+        // Only set for an overload: the argument cannot take the type of the parameter.
         out_match.* = false;
         return res;
     }
     if (exact and res.resType == .const_ and param.get_type().kind() == .option and
         res.data.const_.cast(.const_).type.kind() != .option) {
-        // A constant that is wrapped in an option is not an exact match, as its literal is not: `f(S)` for
+        // A constant that is wrapped in an option is not an exact match, and neither is its literal. So `f(S)` for
         // `const S = 'abc'` takes `fn f(a str)` over `fn f(a ?str)`.
         out_match.* = false;
         return res;
     }
     if (overloaded and (!cy.types.isTypeCompat(c.compiler, res.type, param.get_type()) or sema_move.ownCopiesNoCopy(c, res))) {
-        // Not this overload: an argument that can not be copied (`self.arr` of a `NoCopy` type) is not owned for it.
+        // This overload does not match. That includes an argument that cannot be copied (`self.arr` of a `NoCopy`
+        // type): it is not owned for the overload.
         out_match.* = false;
         return res;
     }
@@ -2921,13 +2940,14 @@ fn literal_fits_exact(node: *ast.Node, param_t: *cy.Type) bool {
     }
 }
 
-/// Whether the mismatch of `func` is reported over that of `best`: it got further through the arguments, or as far
-/// and is declared before it. The candidates are not tried in the declaration order where a literal is a string
-/// first (`lit_rounds`), and the error names the first declared among those that got the furthest.
+/// Whether the mismatch of `func` is reported instead of the mismatch of `best`: `func` got further through the
+/// arguments, or it got as far and is declared first. The declaration order is compared here because the candidates
+/// are not tried in that order where a literal is a string first (`lit_rounds`). The error names the first declared
+/// among the candidates that got the furthest.
 fn betterMismatch(func_sym: *cy.sym.FuncSym, func: *cy.Func, err: FuncMatchError, span: bool, best: *cy.Func,
     best_err: FuncMatchError, best_span: bool) bool {
     if (err.arg != best_err.arg) return err.arg > best_err.arg;
-    // An earlier pass was tried first, as is the same candidate.
+    // The mismatch of an earlier pass stays, and so does an earlier mismatch of the same candidate.
     if (span != best_span or func == best) return false;
     var next: ?*cy.Func = func_sym.first;
     while (next) |f| : (next = f.next) {
@@ -2958,9 +2978,11 @@ fn unwrapOptResult(t: *cy.Type) *cy.Type {
     };
 }
 
-/// The round in which `func` is tried in a pass, by the literal arguments that it would take as their second choice,
-/// with parameters also inside `?T` or `!T`: 2 for a string literal as a rune for an integer (findings N-32), and 1 for
-/// an integer literal expression as a float (`7 / 2`, findings N-150). A string literal decides before a number.
+/// The round in which `func` is tried in a pass, by the literal arguments that it would take as their second choice. A
+/// parameter type also counts inside `?T` or `!T`. The round adds up the kinds that occur, each counted once:
+/// - 2 for a string literal as a rune for an integer (findings N-32)
+/// - 1 for an integer literal expression as a float (`7 / 2`, findings N-150)
+/// So a string literal decides before a number.
 fn literalRound(func: *cy.Func, pre_args: []const Argument, end_args: []const *ast.Node) u2 {
     if (func.type == .generic or func.type == .unresolved) return 0;
     var rune = false;
@@ -3006,9 +3028,9 @@ pub fn reportCallFuncMismatch2(c: *cy.Chunk, pre_args: []const Argument, end_arg
     return reportCallFuncMismatch3(c, pre_args, end_args, func.name(), func.sig, func, match_err, node);
 }
 
-/// A method that changes its receiver in place (`&&T`) called on a `^T`: name the `.*` form.
+/// The hint that names the `.*` form when a method that changes its receiver in place (`&&T`) is called on a `^T`.
 /// `^T` does not turn into `&&T` on its own, since other references may share the value.
-/// `rec_ir` counts the `.*` that the call already took on its own (`c.set(3)` of `c &&^H`, `sema_expr.derefToOneRef`).
+/// `rec_ir` tells how many `.*` the call already took on its own (`c.set(3)` of `c &&^H`, `sema_expr.derefToOneRef`).
 fn refReceiverHint(c: *cy.Chunk, param_t: *cy.Type, arg_t: *cy.Type, rec_n: *ast.Node, rec_ir: ?*cy.ir.Expr, func_name: []const u8, buf: []u8) []const u8 {
     if (param_t.kind() != .ex_borrow or arg_t.kind() != .pointer) return "";
     const pointer = arg_t.cast(.pointer);
@@ -3238,7 +3260,7 @@ fn expectTypeArg(c: *cy.Chunk, arg: cy.TypeValue, soft: bool, node: *ast.Node) !
 /// the specifier once its parameters are bound and checks the argument against that type.
 /// `alias` is set while `template_n` is a node of the target of a type alias template.
 /// With `soft`, an argument type that does not have the form of the specifier (`float` for `?%T`, a closure
-/// for `fn(T) -> %U`) is `error.InferMismatch` instead of a report: an overload that the call does not match.
+/// for `fn(T) -> %U`) is `error.InferMismatch` instead of a report. The call then does not match the overload.
 fn inferCtArgs(c: *cy.Chunk, arg: cy.TypeValue, template: *cy.sym.FuncTemplate, template_ctx: *sema_resolve.ResolveContext, template_n: *ast.Node, alias: ?*const AliasArgs, soft: bool, node: *ast.Node) !void {
     switch (template_n.type()) {
         .infer_param => {
@@ -3308,7 +3330,7 @@ fn inferCtArgs(c: *cy.Chunk, arg: cy.TypeValue, template: *cy.sym.FuncTemplate, 
             const option_type = template_n.cast(.option_type);
             const arg_t = try expectTypeArg(c, arg, soft, node);
             if (!soft and !arg_t.isInstanceOf(c.sema.option_tmpl) and arg_t.id() != bt.Infer) {
-                // A value for `?%T` binds `T` from its own type and is wrapped as for `?int`: `f(node)` with
+                // A value for `?%T` binds `T` from its own type and is wrapped, like a value for `?int`: `f(node)` with
                 // `fn f(n ?^Node[%T])`. An overloaded function still takes only an option here, so the
                 // overload that is picked does not change.
                 return inferCtArgs(c, arg, template, template_ctx, option_type.child, alias, soft, node);
@@ -3367,7 +3389,8 @@ fn inferCtArgs(c: *cy.Chunk, arg: cy.TypeValue, template: *cy.sym.FuncTemplate, 
                 const name = try c.sema.allocTypeName(arg_t);
                 defer c.alloc.free(name);
                 if (arg_t.kind() == .func) {
-                    // In an alias (`f MapFn[T, %U]`) the function type is written in the names of the alias: name the parameter.
+                    // In an alias (`f MapFn[T, %U]`) the function type is written in the names of the alias, so the
+                    // hint names the type of the parameter as it is written.
                     const spec_src = if (alias != null and c.infer_param_spec != null) c.nodeString(c.infer_param_spec.?) else c.nodeString(template_n);
                     const hint = try sema_hint.funcTemplateArgHint(c, spec_src, arg_t, node);
                     return c.reportErrorFmt("Expected a function for `{}`, found `{}`.{}", &.{v(c.nodeString(template_n)), v(name), v(hint)}, node);

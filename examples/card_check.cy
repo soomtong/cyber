@@ -11,8 +11,8 @@ use os
 const MinDigits = 12
 const MaxDigits = 19
 
--- The numbers of a network start with a prefix from `low` to `high`, which have the same number of digits, and
--- have `min_len` to `max_len` digits.
+-- A card network. Its numbers have `min_len` to `max_len` digits and start with a prefix from `low` to `high`. `low`
+-- and `high` have the same number of digits.
 type Network:
     name    str
     low     int
@@ -66,7 +66,7 @@ fn luhn_sum(digits str) -> int:
 
 -- The last digit that makes the Luhn sum of `digits` end in 0.
 fn check_digit(digits str) -> int:
-    -- With a 0 in its place, the digits before it move one place to the left, as they are with the check digit.
+    -- With a 0 in place of the last digit, the digits before it stay where they are, so the same ones are doubled.
     return (10 - luhn_sum(digits[0..digits.len() - 1] + '0') % 10) % 10
 
 -- The network of a number from its first digits and its length, or `none` for one that is not in the table.
@@ -86,7 +86,7 @@ fn grouped(digits str) -> str:
             groups += digits[i..math.min(i + 4, digits.len())]
     return groups.join(' ')
 
--- Prints whether the number in `text` is valid and its network. Whether it is valid.
+-- Prints whether the number in `text` is valid, and its network. Returns whether it is valid.
 fn check(text str) -> bool:
     digits := parse_digits(text) ?else return false
     name := network(digits) ?else 'an unknown network'

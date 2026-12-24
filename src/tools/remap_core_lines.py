@@ -1,6 +1,6 @@
-# Moves the `--core:<line>:<col>` positions in the expected outputs of `src/test` to the lines that they name in
-# the edited `src/builtins/core.cy`, by a diff against the committed one. Run once from the repository root after
-# editing core and before committing: a second run shifts the lines again.
+# Updates the `--core:<line>:<col>` positions in the expected outputs of `src/test` after an edit of
+# `src/builtins/core.cy`. The new lines come from a diff of the edited file against the committed one. Run it once from
+# the repository root, after editing core and before committing. A second run shifts the lines again.
 import difflib, re, subprocess, sys, pathlib
 old = subprocess.run(['git','show','HEAD:src/builtins/core.cy'],capture_output=True,text=True).stdout.splitlines()
 new = open('src/builtins/core.cy').read().splitlines()

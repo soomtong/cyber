@@ -54,8 +54,8 @@ const FailingAlloc = struct {
     const vtable: std.mem.Allocator.VTable = .{ .alloc = alloc, .resize = resize, .remap = remap, .free = free };
 };
 
-/// Evals `failing_alloc_src` on a new VM whose allocator fails at `fail_at`, in a REPL session after a first
-/// eval if `session`. Returns the number of allocations the eval asked for.
+/// Evals `failing_alloc_src` on a new VM whose allocator fails at `fail_at`, and returns the number of allocations
+/// the eval asked for. With `session` the eval runs in a REPL session, after a first eval.
 fn evalWithFailingAlloc(session: bool, fail_at: usize, sticky: bool) !usize {
     var fa = FailingAlloc{ .child = zt.alloc, .fail_at = fail_at, .sticky = sticky };
     const vm = C.vm_initx(fa.allocator());
@@ -78,8 +78,8 @@ fn evalWithFailingAlloc(session: bool, fail_at: usize, sticky: bool) !usize {
     if (!fa.fired) {
         try zt.eq(C.Success, code);
     } else if (code != C.Success) {
-        // A failure that is not absorbed (a buffer that could not grow in place is allocated anew) is an error
-        // of the eval: in the compiler, in the script, or in the bookkeeping after the run.
+        // A failure can be absorbed: a buffer that could not grow in place is allocated anew. Any other failure is
+        // an error of the eval: in the compiler, in the script, or in the bookkeeping after the run.
         try zt.expect(code == C.ErrorCompile or code == C.ErrorPanic or code == C.ErrorUnknown);
     }
 
@@ -187,8 +187,8 @@ test "A type declaration that fails part way frees what it reserved." {
 }
 
 test "A VM that can not be created returns null and leaves nothing allocated." {
-    // `zt.alloc` reports what a failed `cl_vm_initx` did not give back. Every allocation of the init fails
-    // once, and with `sticky` every allocation after it too, as a host arena that ran out would.
+    // `zt.alloc` reports what a failed `cl_vm_initx` did not give back. Each allocation of the init fails in one
+    // run. With `sticky` every allocation after it fails too, as in a host arena that ran out.
     for ([_]bool{ false, true }) |sticky| {
         const n = try initWithFailingAlloc(sticky);
         try zt.expect(n > 10);
@@ -208,12 +208,12 @@ fn initWithFailingAlloc(sticky: bool) !usize {
         // A failure can be absorbed (a block that could not grow in place is allocated anew). The VM works.
         var res: C.EvalResult = undefined;
         try zt.eq(C.Success, C.vm_eval(vm, "a := 1", &res));
-        // Past the last allocation of the init.
+        // `n` is past the last allocation of the init.
         if (!fa.fired) return n;
     }
 }
 
-/// The allocator of the VM in the host functions below, which fail the next allocation they ask for.
+/// The allocator of the VM that calls the host functions below. They make the next allocation they ask for fail.
 var host_fa: ?*FailingAlloc = null;
 
 fn failNextAlloc() void {
@@ -249,7 +249,7 @@ const HostOom = struct {
         failNextAlloc();
         ret.* = C.str_init(t, long_host_str);
         host_fa.?.armed = false;
-        // A host that checks gives its own panic, which is kept.
+        // A host that checks for the failure returns its own panic, and the VM keeps that one.
         return C.thread_ret_panic(t, "The host is out of memory.");
     }
     fn loader(vm_: *C.VM, mod: *C.Sym, uri: C.Bytes, res: [*c]C.LoaderResult) callconv(.c) bool {
@@ -299,7 +299,7 @@ test "A value that a host function can not create ends the call with an OutOfMem
 }
 
 test "A reset that runs out of memory leaves a pending reset, and the next eval starts over." {
-    // Every allocation of `cl_vm_reset` fails once, and with `sticky` every allocation after it too.
+    // Each allocation of `cl_vm_reset` fails in one run. With `sticky` every allocation after it fails too.
     for ([_]bool{ false, true }) |sticky| {
         var pending_seen = false;
         var n: usize = 1;
@@ -319,7 +319,7 @@ test "A reset that runs out of memory leaves a pending reset, and the next eval 
             if (C.vm_reset_pending(vm)) pending_seen = true;
             try zt.eq(C.Success, C.vm_evalx(vm, "main", "a := 2", config, &res));
             try zt.expect(!C.vm_reset_pending(vm));
-            // The session of before the reset is gone either way.
+            // The session from before the reset is gone either way.
             try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "main", "b := kept", config, &res));
             if (!fa.fired) break;
         }

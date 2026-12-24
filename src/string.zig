@@ -134,10 +134,12 @@ fn indexOfCharSimdRemain(comptime VecSize: usize, buf: []const u8, needle: u8) ?
     return null;
 }
 
-/// Compares four vectors per step and finds which one has the first hit only when one does.
-/// It was inline asm for AVX2 that returned `i + 128` for a hit in the fourth vector (the mask of the third, 0, went
-/// to `@ctz`) and read `ymm1`..`ymm3` in later asm statements that did not own them. LLVM emits the same
-/// `vpcmpeqb` / `vpor` / `vpmovmskb` sequence for this code.
+/// Returns the index of the first `needle` in the part of `buf` that whole groups of four vectors cover. Compares four
+/// vectors per step, and looks for the vector with the first hit only when one of the four has a hit.
+///
+/// This used to be inline asm for AVX2, which had two bugs. It returned `i + 128` for a hit in the fourth vector,
+/// because the mask of the third, 0, went to `@ctz`. It also read `ymm1`..`ymm3` in later asm statements that did not
+/// own them. LLVM emits the same `vpcmpeqb` / `vpor` / `vpmovmskb` sequence for this code.
 fn indexOfCharSimdFixed4(comptime VecSize: usize, buf: []const u8, needle: u8) ?usize {
     const MaskInt = @Int(.unsigned, VecSize);
     const vneedle: @Vector(VecSize, u8) = @splat(needle);
@@ -181,7 +183,7 @@ fn indexOfScalar(str: []const u8, needle: []const u8) ?usize {
 }
 
 /// `needle` can be any UTF-8 string.
-/// `str` is assumed to have `needle.len` additional bytes so that an offset buffer can loaded without bounds check.
+/// `str` is assumed to have `needle.len` additional bytes so that an offset buffer can be loaded without bounds check.
 fn indexOfSimdFixed(comptime VecSize: usize, str: []const u8, needle: []const u8) ?usize {
     const MaskInt = @Int(.unsigned, VecSize);
     // Algorithm based on: http://0x80.pl/articles/simd-strfind.html.
@@ -270,8 +272,8 @@ fn indexOfSimdRemain(comptime VecSize: usize, str_: []const u8, needle: []const 
     const first: @Vector(VecSize, u8) = @splat(needle[0]);
     const last: @Vector(VecSize, u8) = @splat(needle[needle.len-1]);
 
-    // `load` fills the lanes past the end with 0, which a needle with a NUL byte matches: only the starts where the
-    // whole needle fits in `str_` count.
+    // `load` fills the lanes past the end with 0, which a needle with a NUL byte would match. So only the starts where
+    // the whole needle fits in `str_` count.
     const starts = @min(str_.len - needle.len + 1, VecSize);
     const remainMask: MaskInt = if (starts == VecSize) ~@as(MaskInt, 0) else (@as(MaskInt, 1) << @intCast(starts)) - 1;
     const buf1 = cy.simd.load(VecSize, u8, str);
@@ -306,7 +308,8 @@ inline fn unsetLowestBit(mask: anytype, idx: anytype) @TypeOf(mask) {
     return mask & ~(@as(Mask, 1) << @intCast(idx));
 }
 
-/// `null` for an empty needle or one longer than `str`.
+/// Returns the index of the first `needle` in `str`, or `null`. The result is `null` for an empty needle and for a
+/// needle longer than `str`.
 pub fn indexOf(str: []const u8, needle: []const u8) ?usize {
     // The searches below take `str.len - needle.len` and `needle.len - 1`.
     if (needle.len == 0 or needle.len > str.len) return null;
@@ -317,8 +320,9 @@ pub fn indexOf(str: []const u8, needle: []const u8) ?usize {
     }
 }
 
-/// Takes the vector size so tests can check those of other targets (32 for AVX2, 64 for AVX-512).
-/// `needle.len` is assumed to be at most `str.len`.
+/// Same as `indexOf` for a given vector size, so that tests can check the sizes of other targets (32 for AVX2, 64 for
+/// AVX-512).
+/// `needle.len` is assumed to be at least 1 and at most `str.len`.
 fn indexOfSimd(comptime VecSize: usize, str: []const u8, needle: []const u8) ?usize {
     var i: usize = 0;
     // Ensure that there is `needle.len` additional bytes after the fixed width.
@@ -592,7 +596,7 @@ test "ustringSeekByRuneIndex takes usize indexes." {
     try std.testing.expectEqual(3, try ustringSeekByRuneIndex(s, 0, 0, 2, &bad_byte));
     try std.testing.expectEqual(4, try ustringSeekByRuneIndex(s, 0, 0, 3, &bad_byte));
     try std.testing.expectError(error.OutOfBounds, ustringSeekByRuneIndex(s, 0, 0, 4, &bad_byte));
-    // An index past `u32` gives an error, not a cast abort. A 32-bit `usize` can not hold it.
+    // An index past `u32` gives an error, not a cast abort. A 32-bit `usize` cannot hold it.
     if (@bitSizeOf(usize) >= 64) {
         const big: usize = @intCast(@as(u64, 1) << 33);
         try std.testing.expectError(error.OutOfBounds, ustringSeekByRuneIndex(s, 0, 0, big, &bad_byte));
@@ -640,7 +644,8 @@ test "string.indexOf matches std.mem.find." {
         try find.check(str[0..len], needle[0..nlen]);
     }
 
-    // NUL bytes, which `cy.simd.load` puts in the lanes past the end. Before, a needle with one matched there.
+    // NUL bytes. `cy.simd.load` fills the lanes past the end with them, and a needle with a NUL byte used to match
+    // there.
     for (0..3000) |_| {
         const len = rand.uintAtMost(usize, 300);
         for (str[0..len]) |*ch| ch.* = if (rand.uintLessThan(u8, 4) == 0) 0 else 'a';

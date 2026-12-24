@@ -1,15 +1,17 @@
 //! Prebuilt glue from the VM to an extern C function, so that `@initBindLib` (`c.zig`) does not start TinyCC for
-//! the common signatures. A TinyCC state and its compile were about 1 ms of every run that called a libc function
-//! (`docs/decisions/project_startup_compile_cost.md`).
+//! the common signatures. Creating a TinyCC state and compiling with it took about 1 ms of every run that called a
+//! libc function (`docs/decisions/project_startup_compile_cost.md`).
 //!
-//! The VM calls a host function with the thread only and writes its address into the call sites, so every extern
-//! function needs a code address of its own. Here they are a fixed pool of small trampolines. A slot keeps the
-//! address of the C function, how each argument is widened and the shape of the call. The shape picks a typed call
-//! for the C ABI: integers, pointers and `bool` go in general registers widened to 64 bits as their type says (what
-//! a C caller does for an `int` or a `short`), `float` in floating point registers.
+//! The VM passes only the thread to a host function and writes the function's address into the call sites, so every
+//! extern function needs a code address of its own. The addresses come from a fixed pool of small trampolines, each
+//! with a slot. A slot keeps the address of the C function, how each argument is widened and the shape of the call.
+//! The shape picks a typed call for the C ABI. Integers, pointers and `bool` go in general registers, widened to
+//! 64 bits as their type says, which is what a C caller does for an `int` or a `short`. A `float` goes in a floating
+//! point register.
 //!
 //! A slot is process wide and is never freed: the same function with the same signature takes the slot it had.
-//! A signature outside the shapes (a struct by value, `f32`, more arguments) or a full pool goes to TinyCC as before.
+//! TinyCC still makes the glue for a signature outside the shapes (a struct by value, `f32`, more arguments) and when
+//! the pool is full.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -34,7 +36,8 @@ const Shape = struct {
 };
 
 const max_params = 8;
-/// The floating point shapes: every mix of general and `float` parameters up to this many.
+/// The most parameters of a floating point shape. There is a shape for every mix of general and `float` parameters up
+/// to this many.
 const max_float_params = 3;
 
 const shapes: []const Shape = blk: {
@@ -129,19 +132,20 @@ fn callShape(comptime shape: Shape, slot: *const Slot, regs: [*]const u64) u64 {
 }
 
 fn callSlot(slot: *const Slot, t: *cy.Thread) C.Ret {
-    // `ret_sized` moves `fp_end` to the arguments. Its return register is found again after the call: a C function
-    // that calls back into the VM can move the stack (N-77).
+    // `ret_sized` moves `fp_end` to the arguments. The return register that it returns is not kept but found again
+    // after the call, because a C function that calls back into the VM can move the stack (N-77).
     _ = t.ret_sized(slot.ret_size);
     const regs: [*]const u64 = @ptrCast(@alignCast(t.c.fp_end.?));
-    // Past the arguments before the call, as `thread_param` leaves it: a C function that calls back into the VM
-    // pushes its frame there.
+    // Move `fp_end` past the arguments before the call, as `thread_param` leaves it. A C function that calls back into
+    // the VM pushes its frame there.
     t.c.fp_end = t.c.fp_end.? + slot.nparams;
     var res: u64 = undefined;
     switch (slot.shape) {
         inline 0...shapes.len - 1 => |i| res = callShape(shapes[i], slot, regs),
         else => unreachable,
     }
-    // Only the bytes of the return type, like `*ret = f(...)`. The upper bits of a narrow C result are unspecified.
+    // Write only the bytes of the return type, like `*ret = f(...)`. The upper bits of a narrow C result are
+    // unspecified.
     if (slot.ret == .none) return C.RetOk;
     const ret: *anyopaque = t.c.fp - ((slot.ret_size + 7) >> 3);
     switch (slot.ret_size) {
@@ -190,7 +194,7 @@ fn extOf(type_: *cy.Type) ?Ext {
     }
 }
 
-/// The VM entry of the extern function `func` at `ptr`, or null when its signature needs the C glue of TinyCC.
+/// Returns the VM entry of the extern function `func` at `ptr`, or null when the function needs the C glue of TinyCC.
 pub fn bind(func: *cy.Func, ptr: *const anyopaque) ?cy.vm.FuncSymbol {
     if (@sizeOf(usize) != 8 or builtin.cpu.arch.isWasm()) return null;
     const sig_params = func.sig.params();

@@ -1,24 +1,25 @@
 //! Tree IR → MIR (`mir.zig`): lowers one function block of the tree IR into a body of basic blocks. Step 1 of
 //! `docs/specs/2026-12-14-mid-ir-plan.md`.
 //!
-//! The lowering takes every form of the tree IR that sema lets through. A form it does not take
-//! (`error.MirUnsupported`) is an internal error, reported as a compile error at the node (`reportUnsupported`).
+//! The lowering takes every form of the tree IR that sema lets through. Any other form gives `error.MirUnsupported`: an
+//! internal error, reported as a compile error at the node (`reportUnsupported`).
 //!
-//! Covered now: functions, generators, lambdas and the main block whose locals, parameters, temporaries and
-//! return value are values (`isValue`): scalars (`bool`, integers, floats, pointers and borrows) and structs that need
-//! no cleanup, with locals, fields, `p.*`, `init`, `if`, `switch`, `loop`, range `for`, `block`, `break`, `continue`,
-//! direct calls of user and host functions, and the scalar operators. A call of a function that
-//! `inline_policy.can_inline` accepts, at a site that `inlineCost` accepts, is inlined (`lowerInline`, step 2 of the
-//! plan): the callee's tree IR body is lowered in place of the call.
+//! Covered now are functions, generators, lambdas and the main block. Their locals, parameters, temporaries and return
+//! value must be values (`isValue`): scalars (`bool`, integers, floats, pointers and borrows) and structs that need no
+//! cleanup. The bodies can have locals, fields, `p.*`, `init`, `if`, `switch`, `loop`, range `for`, `block`, `break`,
+//! `continue`, direct calls of user and host functions, and the scalar operators.
+//!
+//! A call is inlined (`lowerInline`, step 2 of the plan) when `inline_policy.can_inline` accepts the function and
+//! `inlineCost` accepts the site: the callee's tree IR body is lowered in place of the call.
 //!
 //! How the tree IR maps:
-//! - A tree IR local id is a slot that `pop_locals` and the end of a block give back, so the ids are mapped to
-//!   MIR locals through a stack (`ir_locals`). Each `declare_local` makes a new MIR local.
+//! - A tree IR local id is a slot that `pop_locals` and the end of a block free for reuse, so the ids are mapped to MIR
+//!   locals through a stack (`ir_locals`). Each `declare_local` makes a new MIR local.
 //! - The end of a scope, `pop_locals`, `break` and `continue` end the storage of the locals they leave
 //!   (`storage_dead`). A temporary lives until the end of its statement.
 //! - `break` and `continue` name a block by its depth from the function's block (`ir.Break.block_offset`), counting
 //!   the function, `if` and `switch` bodies, loops and `block`.
-//! - Statements after a `return`, `break`, `continue` or `trap` in the same list can not run and are not lowered.
+//! - Statements after a `return`, `break`, `continue` or `trap` in the same list cannot run and are not lowered.
 
 const std = @import("std");
 const cy = @import("cyber.zig");
@@ -87,9 +88,9 @@ fn run(c: *Chunk, body: *mir.Body, lists: *Lists, name: []const u8, stmt: anytyp
     };
 }
 
-/// A tree IR form that the lowering does not take. Sema rejects the programs that would make one (the audit of
-/// `docs/specs/2026-12-14-mid-ir-plan.md` 8절, "M4b 감사"), so reaching this is a bug of the compiler: it is reported
-/// at the innermost node that failed, with what failed, rather than generating wrong code.
+/// Reports a tree IR form that the lowering does not take, at the innermost node that failed and with what failed. Sema
+/// rejects the programs that would make such a form (the audit of `docs/specs/2026-12-14-mid-ir-plan.md` 8절, "M4b 감사").
+/// So reaching this is a bug of the compiler, and an error is better than wrong code.
 fn reportUnsupported(c: *Chunk, l: *const Lowerer, name: []const u8, func_node: *ast.Node) anyerror {
     const what = l.fail orelse "?";
     const node = l.fail_node orelse func_node;
@@ -135,7 +136,8 @@ const Pad = struct {
     head: *ir.Stmt,
     locals: []const LocalId,
     block: BlockId,
-    /// Inside an inlined body: the pad of the inlined call, which the pad goes on to instead of ending the frame.
+    /// For a pad inside an inlined body, the pad of the inlined call: this pad goes on to it instead of ending the
+    /// frame.
     next: ?BlockId,
 };
 
@@ -145,7 +147,8 @@ const InlineCtx = struct {
     func: *cy.Func,
     /// 1 for a call in the body's own code, 2 for a call in an inlined body, and so on.
     depth: u8,
-    /// IR nodes inlined under the outermost inline, nested ones included. Kept in the outermost context only.
+    /// The number of IR nodes inlined under the outermost inlined call, nested calls included. Kept in the outermost
+    /// context only.
     total_cost: u32,
     /// Index in `Body.inline_sites`.
     site: u32,
@@ -153,11 +156,11 @@ const InlineCtx = struct {
     ret: ?LocalId,
     /// Where the callee's `ret` goes. Made at the first `ret`.
     end: ?BlockId = null,
-    /// The length of `ir_locals` before the parameters: a `ret` ends the storage of the locals after.
+    /// The length of `ir_locals` before the parameters: a `ret` ends the storage of the locals from there on.
     local_start: usize,
-    /// The cancel of the call: what a cancel inside the body goes on to after the body's own pad. Lowered at the first
-    /// site that needs it (`callCancel`), with the locals of the call: a pad that no site reaches would be a block
-    /// that the entry does not reach.
+    /// The cancel of the call: what a cancel inside the body goes on to after the body's own pad. `callCancel` lowers
+    /// it with the locals of the call, at the first site that needs it. Lowered earlier, a pad that no site needs would
+    /// be a block that the entry does not reach.
     call_cancel: ?mir.Cancel = null,
     /// The tree IR node of the call (the key of its pad), and the caller's locals and `ir_base` at the call.
     call_key: usize,
@@ -168,16 +171,16 @@ const InlineCtx = struct {
 const Lowerer = struct {
     c: *Chunk,
     body: *mir.Body,
-    /// The block that statements go to, or `null` after a terminator: the statements that follow can not run.
+    /// The block that statements go to, or `null` after a terminator: the statements that follow cannot run.
     cur: ?BlockId = null,
     /// Tree IR local id → MIR local.
     ir_locals: std.ArrayList(LocalId) = .empty,
     scopes: std.ArrayList(Scope) = .empty,
     /// The temporaries of the statements being lowered. Their storage ends with the statement.
     temps: std.ArrayList(LocalId) = .empty,
-    /// The cancel pads lowered so far: a pad's statements and the locals of its sites.
+    /// The cancel pads lowered so far, each with its statements and the locals of its sites.
     pads: std.ArrayList(Pad) = .empty,
-    /// Lowering the statements of a cancel pad: `ret` ends the frame of a cancelled fiber.
+    /// Whether the statements of a cancel pad are being lowered: there `ret` ends the frame of a cancelled fiber.
     in_pad: bool = false,
     /// The innermost tree IR node that the lowering did not cover (`-v` in a trace build).
     fail: ?[]const u8 = null,
@@ -191,18 +194,20 @@ const Lowerer = struct {
     inline_ctx: ?*InlineCtx = null,
     /// The inline site of the statements being lowered (`InlineCtx.site`), or `mir.no_inline`.
     site: u32 = mir.no_inline,
-    /// Where the tree IR local ids of the body being lowered start in `ir_locals`: an inlined callee counts its own.
+    /// Where the tree IR local ids of the body being lowered start in `ir_locals`. An inlined callee counts its ids
+    /// from 0.
     ir_base: usize = 0,
-    /// Where the block offsets of `break` and `continue` start in `scopes`: an inlined callee counts from its body.
+    /// Where the block offsets of `break` and `continue` start in `scopes`. An inlined callee counts them from its own
+    /// body.
     scope_base: usize = 0,
-    /// Loops around the statements being lowered, those of inlined bodies included (`Proc.loop_depth`).
+    /// The number of loops around the statements being lowered, loops of inlined bodies included (`Proc.loop_depth`).
     loop_depth: u32 = 0,
-    /// Statement lists around the statements being lowered that end with a call that does not return
-    /// (`inline_policy.stmts_end_in_never`): an error path, whose calls are not inlined.
+    /// The number of enclosing statement lists that end with a call that does not return
+    /// (`inline_policy.stmts_end_in_never`). Such a list is an error path, and its calls are not inlined.
     cold_depth: u32 = 0,
-    /// In a pad of an inlined body: the pad of the inlined call, which the pad's `ret` goes on to.
+    /// While a pad of an inlined body is lowered, the pad of the inlined call: the `ret` of the pad goes on to it.
     pad_next: ?BlockId = null,
-    /// A left operand of a long chain that `lowerChainLeft` lowered already: `lowerOperand` of `expr` gives `op`.
+    /// The left operand of a long chain that `lowerChainLeft` has already lowered: `lowerOperand` of `expr` gives `op`.
     pre_left: ?PreLeft = null,
 
     const PreLeft = struct { expr: *ir.Expr, op: Operand };
@@ -214,8 +219,9 @@ const Lowerer = struct {
     fn lowerFunc(self: *Lowerer, stmt: *ir.FuncBlock) Error!void {
         const func = stmt.func;
         const body = self.body;
-        // A generator's return slot holds the generator for its start (`ret_gen`, written by the VM) and the `?T` of
-        // each `yield` (`set_ret`). The `?T` is never smaller than the pointer (`emit.pushFuncBlockCommon`).
+        // A generator's return slot first holds the generator itself, which the VM writes at the start (`ret_gen`), and
+        // then the `?T` of each `yield` (`set_ret`). The `?T` is never smaller than the pointer to the generator
+        // (`emit.pushFuncBlockCommon`).
         const ret_t = if (func.info.generator) try generatorNextType(self.c, func.sig.ret) else func.sig.ret;
         // A `-> never` function ends with a `trap` or a call that does not return.
         if (ret_t.kind() != .never and !isVoid(ret_t) and !isValue(ret_t)) {
@@ -245,16 +251,16 @@ const Lowerer = struct {
         self.cur = try body.addBlock();
         try self.scopes.append(self.body.gpa, .{ .local_start = self.ir_locals.items.len });
         try self.lowerStmts(stmt.bodyHead);
-        // Sema ends a body with a `ret` where its end is reached. Where sema found it is not (a `switch` over
-        // every case of an enum, each with a `return`), a build with trace adds a `trap`, and a build without
-        // has nothing: the lowering ends it with the same `trap`, which keeps the code from running into the next
-        // function.
+        // Sema ends a body with a `ret` where its end is reached. Where sema found that the end is not reached (a
+        // `switch` over every case of an enum, each with a `return`), it adds a `trap` in a build with trace and
+        // nothing in a build without. The lowering ends the body with the same `trap`, which keeps the code from
+        // running into the next function.
         self.terminate(.unreachable_, stmt.base.node);
     }
 
-    /// The main block: no return value or parameters. Its end, like a `return` in it, ends the program (`end`).
-    /// The top level locals that a REPL eval keeps (`persist_main`) are read through their addresses after the
-    /// `end`: their storage ends only at the end of the block, so no other local takes their registers before.
+    /// Lowers the main block, which has no return value or parameters. Its end, like a `return` in it, ends the program
+    /// (`end`). The top level locals that a REPL eval keeps (`persist_main`) are read through their addresses after the
+    /// `end`. So their storage ends only at the end of the block, and no other local takes their registers before that.
     fn lowerMain(self: *Lowerer, stmt: *ir.MainBlock) Error!void {
         const body = self.body;
         _ = try body.addLocal(.{ .type = self.c.sema.void_t, .kind = .ret, .node = stmt.base.node });
@@ -414,9 +420,9 @@ const Lowerer = struct {
                 }
             },
             .await_ => {
-                // `await`: a fiber whose future is not done gives control back, and a resume runs the
-                // `await` again. The future's register is read again then: its temporary lives until the statement's
-                // end, in the resume block.
+                // `await`: a fiber whose future is not done gives control back, and a resume runs the `await` again,
+                // which reads the future's register again. So the future's temporary lives until the end of the
+                // statement, in the resume block.
                 const op = try self.lowerOperand(stmt.cast(.await_).expr);
                 const cancel = try self.lowerCancel(@intFromPtr(stmt));
                 const resume_ = try self.body.addBlock();
@@ -492,8 +498,7 @@ const Lowerer = struct {
                 self.cur = next;
             },
             .nop_label => {
-                // The label of a pad belongs to the chunk that analyzed it, and so does the
-                // label of an inlined body.
+                // The label of a pad or of an inlined body belongs to the chunk that analyzed it.
                 if (self.in_pad or self.inline_ctx != null) return;
                 const data = stmt.cast(.nop_label);
                 const label = self.c.ir.buf.items[data.label_idx..data.label_idx + data.label_len];
@@ -530,15 +535,15 @@ const Lowerer = struct {
             self.terminate(.{ .goto = after }, node);
         }
         const scope = self.popScope();
-        // A `break` names a loop or a `block`, never the body of an `if`: its target would have no terminator.
+        // A `break` names a loop or a `block`, never the body of an `if`. If one named the body of an `if`, its target
+        // would have no terminator.
         if (scope.brk != null) return error.MirUnsupported;
         self.cur = after;
     }
 
-    /// `switch`: the conditions of the cases are tested in order. A condition runs its
-    /// statements, then tests its value: a match goes to the case's body, a miss to the next condition. The
-    /// matches of a case with `fallthrough` go to the body of the next case. A body ends at the block after the
-    /// `switch`.
+    /// Lowers a `switch`: the conditions of the cases are tested in order. A condition runs its statements, then tests
+    /// its value: a match goes to the case's body, a miss to the next condition. The matches of a case with
+    /// `fallthrough` go to the body of the next case. A body ends at the block after the `switch`.
     ///
     ///   cond:   stmts; t = <expr>; switch t [1 => match] else next_cond
     ///   match:  (end of t) goto body
@@ -550,7 +555,7 @@ const Lowerer = struct {
         // The match blocks of the cases since the last body: a `fallthrough` case sends them to the next body.
         var matches: std.ArrayList(BlockId) = .empty;
         for (cases) |case_e| {
-            // The cases after an `else` can not run.
+            // The cases after an `else` cannot run.
             if (self.cur == null) break;
             const case_n = case_e.node;
             const case = case_e.cast(.switch_case);
@@ -614,7 +619,8 @@ const Lowerer = struct {
         try self.lowerStmts(stmt.body_head);
         self.loop_depth -= 1;
         if (self.cur != null) {
-            // In the tree IR a loop body ends with a `continue`: a body that does not falls out of the loop.
+            // In the tree IR a loop repeats by a `continue` at the end of its body. A body without one falls out of the
+            // loop.
             try self.killLocalsFrom(self.topScope().local_start);
             const exit = try self.breakTarget(self.scopes.items.len - 1);
             self.terminate(.{ .goto = exit }, node);
@@ -623,7 +629,7 @@ const Lowerer = struct {
         self.cur = scope.brk;
     }
 
-    /// `for a..b |i|`, `for (a..b).step_by(k) |i|`:
+    /// Lowers `for a..b |i|` and `for (a..b).step_by(k) |i|`:
     ///
     ///     counter = a; end = b; step = k
     ///   head:
@@ -726,9 +732,8 @@ const Lowerer = struct {
     /// Evaluates `expr` into `place`.
     fn lowerInto(self: *Lowerer, place: Place, expr: *ir.Expr) Error!void {
         const place_t = self.body.placeType(place).?;
-        // A `void` place takes no value: the expression runs for its effects. A call that does not return
-        // (`r !else panic(..)` of a `!void`) can be given to it too.
-        // A call that does not return (`x = r !else panic(..)`): no value reaches the place.
+        // A call that does not return (`x = r !else panic(..)`): no value reaches the place. The place can be `void`
+        // too (`r !else panic(..)` of a `!void`). Any other expression given to a `void` place runs for its effects.
         if (isNever(expr)) return self.lowerNever(expr);
         if (isVoid(place_t) and place_t == expr.type) return self.lowerVoid(expr);
         if (place_t != expr.type) {
@@ -757,16 +762,17 @@ const Lowerer = struct {
         try self.assign(place, rv, expr.node);
     }
 
-    /// Evaluates the fields of a large struct literal into the fields of `place`, in order, each as its value is
-    /// made: no temporary holds a field (a place read before a later field runs code is copied straight into its
-    /// field), and a nested large literal is made in place too. Only for a local that is being declared or a new
-    /// temporary: nothing can read it before the literal ends, and its type needs no cleanup (`isValue`), so a field written before a cancel
-    /// or an error is not seen.
+    /// Evaluates the fields of a large struct literal into the fields of `place`, in order. Each value is made in its
+    /// field, so no temporary holds it: a place that must be read before a later field runs code is copied straight
+    /// into its field, and a nested large literal is made in place too.
+    ///
+    /// Only for a local that is being declared or a new temporary. Nothing can read such a place before the literal
+    /// ends, and its type needs no cleanup (`isValue`), so a field written before a cancel or an error is not seen.
     fn lowerFieldsInto(self: *Lowerer, place: Place, expr: *ir.Expr) Error!void {
         const data = expr.cast(.init);
         const fields = expr.type.cast(.struct_t).fields();
-        // A write of the whole place that makes no code: before it the old value is dead, also along a loop's edge
-        // back (a field write alone does not end it).
+        // A write of the whole place that makes no code. It tells the liveness that the old value is dead before this
+        // point, also along a loop's edge back. A write of a field alone does not end the old value.
         if (place.proj.len == 0) try self.assign(place, .{ .undef = expr.type }, expr.node);
         for (fields, data.args[0..data.nargs]) |field, arg| {
             const proj = try self.alloc().alloc(mir.Proj, place.proj.len + 1);
@@ -793,11 +799,11 @@ const Lowerer = struct {
         return .{ .move = Place.of(temp) };
     }
 
-    /// A value of `never`: a call that does not return (`panic(..)`), or a read of a value that can not exist (a
-    /// `never` parameter or field, `p.*` of a `Ptr[never]`). `never` has no size: a read is that of a value with no
-    /// size (`lowerVoid`), whose pointer still runs with its checks (`c.!a` of another case panics). The code after
-    /// either is not reached, but it stays in the block like the code after a call, so the blocks it makes are
-    /// reached from the entry.
+    /// Lowers an expression of type `never`. It is a call that does not return (`panic(..)`), or a read of a value that
+    /// cannot exist (a `never` parameter or field, `p.*` of a `Ptr[never]`). `never` has no size, so such a read is
+    /// lowered like the read of any value with no size (`lowerVoid`): its pointer still runs with its checks (`c.!a` of
+    /// another case panics). The code after the expression does not run, but it stays in the block like the code after
+    /// any call, so the blocks it makes are reached from the entry.
     fn lowerNever(self: *Lowerer, expr: *ir.Expr) Error!void {
         switch (expr.code) {
             .call, .call_ptr, .call_union, .call_trait, .gen_next, .gen_end, .fiber_resume => try self.lowerAnyCall(expr, null),
@@ -807,8 +813,8 @@ const Lowerer = struct {
         }
     }
 
-    /// Evaluates `exprs` in order, for their effects, up to the first call that does not return, which ends the
-    /// code (`isNever`): what would use their values is never reached.
+    /// Evaluates `exprs` in order, for their effects, up to and including the first call that does not return
+    /// (`isNever`). The code that would use their values is never reached.
     fn lowerUntilNever(self: *Lowerer, exprs: []const *ir.Expr) Error!void {
         for (exprs) |e| {
             if (isNever(e)) return self.lowerNever(e);
@@ -827,7 +833,7 @@ const Lowerer = struct {
             .call, .call_ptr, .call_union, .call_trait, .gen_next, .gen_end, .fiber_resume => return self.lowerAnyCall(expr, null),
             .voidv => return,
             .field, .case => if (expr.type.size() == 0 and !isVoid(expr.type)) {
-                // Nothing is read: only the record's root runs. A `!void` that is unwrapped and dropped is this.
+                // Nothing is read: only the record's root runs. An example is a `!void` that is unwrapped and dropped.
                 var rec = expr;
                 while (!rec.type.isRefLike()) {
                     rec = switch (rec.code) {
@@ -915,15 +921,15 @@ const Lowerer = struct {
             .const64 => return self.constant(expr.type, expr.cast(.const64).val),
             .truev => return self.constant(expr.type, 1),
             .falsev => return self.constant(expr.type, 0),
-            // A field of a place is read where it is used, like a local. An operand that code after it can change is
-            // read first where that matters (`lowerArgs`, `lowerLeft`).
+            // A field of a place is read where it is used, like a local. Where later code can change the operand and
+            // that matters, the caller reads it first (`lowerArgs`, `lowerLeft`).
             .field, .case, .captured => {
                 if (!isValue(expr.type)) return error.MirUnsupported;
                 const temps_start = self.temps.items.len;
                 const place = try self.lowerPlace(expr);
                 // A scalar field of a value that was computed into a temporary (`mk(0).x`): the field is copied out and
-                // the temporary ends now. Held to the end of the statement, a large value took its registers once per
-                // read (`mk(0).x + mk(1).x + ...` overflowed the frame).
+                // the temporary ends now. If the temporary lived to the end of the statement, a large value would take
+                // its registers once per read (`mk(0).x + mk(1).x + ...` overflowed the frame).
                 if (self.cur != null and expr.code == .field and isScalar(expr.type) and place.proj.len > 0 and
                     self.temps.items.len == temps_start + 1 and place.local == self.temps.items[temps_start])
                 {
@@ -1055,7 +1061,7 @@ const Lowerer = struct {
                 return .{ .cast = .{ .op = .unwrap_nz, .operand = try self.lowerOperand(opt), .to = expr.type } };
             },
             .unwrap_addr => {
-                // The address of a choice's payload behind a pointer, with a panic for another case.
+                // The address of the payload of a choice behind a pointer, with a panic for another case.
                 const data = expr.cast(.unwrap_addr);
                 // The choice is behind a pointer: a borrow, or a `^T` (`res.root.?.!root`), which is only read.
                 if (!isScalar(data.choice.type) and !data.choice.type.isRefPointer()) return error.MirUnsupported;
@@ -1302,7 +1308,6 @@ const Lowerer = struct {
                         self.body.local_addrs = true;
                         return .{ .borrow = .{ .kind = borrowKind(expr.type), .place = Place.of(local), .type = expr.type } };
                     },
-                    // `&p.*` is `p`.
                     // `&p.*` is `p`, as the type of the borrow (`&&T`, `Ptr[T]` to `&T`).
                     .deref => {
                         const ptr = inner.cast(.deref).expr;
@@ -1350,11 +1355,10 @@ const Lowerer = struct {
         }
     }
 
-    /// The left operand of a binary operator. A value behind a pointer (or a global, behind its address) is read
-    /// before the right operand runs code: sema orders such
-    /// reads around a call only when the call takes the pointer (`_seq`), and in `p.x + chg()` or `H.x + bump()` the
-    /// call can change the value through an alias or the global. A local and a field of one are read where they
-    /// are used, in their registers.
+    /// Lowers the left operand of a binary operator. A value behind a pointer (or a global, behind its address) is read
+    /// into a temporary before the right operand runs code. Sema orders such reads around a call only when the call
+    /// takes the pointer (`_seq`), but in `p.x + chg()` or `H.x + bump()` the call can change the value through an
+    /// alias or the global. A local and a field of a local are read where they are used, in their registers.
     fn lowerLeft(self: *Lowerer, left_e: *ir.Expr, right_e: *ir.Expr) Error!Operand {
         const op = try self.lowerChainLeft(left_e);
         if (isPlainOperand(right_e)) return op;
@@ -1368,12 +1372,13 @@ const Lowerer = struct {
         return .{ .move = Place.of(temp) };
     }
 
-    /// `lowerOperand` of a left operand. `a + b + c ...` nests to the left one level for each operator, and the
-    /// lowering would recurse once a level: sema analyzes a chain of arithmetic operators in a loop
-    /// (`sema_expr.semaArithLeft`), so the chain can be as long as the parser allows. A chain longer than
-    /// `chain_loop_min` is lowered from the innermost operator out instead: each level into its temporary as
-    /// `lowerOperand` would, with the level below it handed over in `pre_left`. A shorter one keeps the recursion
-    /// and its order of temporaries.
+    /// `lowerOperand` of a left operand, without deep recursion for a long chain. `a + b + c ...` nests to the left one
+    /// level for each operator, and `lowerOperand` recurses once for each level. The chain can be as long as the parser
+    /// allows, because sema analyzes a chain of arithmetic operators in a loop (`sema_expr.semaArithLeft`).
+    ///
+    /// A chain longer than `chain_loop_min` is lowered from the innermost operator out instead. Each level goes into
+    /// its temporary as `lowerOperand` would do it, and the level below is handed over in `pre_left`. A shorter chain
+    /// keeps the recursion and its order of temporaries.
     fn lowerChainLeft(self: *Lowerer, left_e: *ir.Expr) Error!Operand {
         if (self.pre_left) |pre| {
             if (pre.expr == left_e) return self.lowerOperand(left_e);
@@ -1431,7 +1436,7 @@ const Lowerer = struct {
         return .{ .cast = .{ .op = op, .operand = try self.lowerOperand(child), .to = to } };
     }
 
-    /// A direct call. The statements that follow go to the block after it.
+    /// Lowers a direct call. The statements that follow go to the block after it.
     fn lowerCall(self: *Lowerer, call: *ir.Call, dest: ?Place) Error!void {
         errdefer if (self.fail_node == null) { self.fail_node = call.base.node; };
         errdefer if (self.fail == null) {
@@ -1492,8 +1497,8 @@ const Lowerer = struct {
                 return self.lowerCallValue(expr, .func_union, data.callee, data.args[0..data.nargs], dest);
             },
             .call_trait => {
-                // A method of a trait object: the trait object, then the arguments after the receiver, which the trait
-                // object carries.
+                // A method of a trait object: the trait object, then the arguments without the receiver, which the
+                // trait object carries.
                 const data = expr.cast(.call_trait);
                 if (data.nargs == 0) return error.MirUnsupported;
                 return self.lowerCallValue(expr, .trait, data.trait, data.args[1..data.nargs], dest);
@@ -1508,15 +1513,18 @@ const Lowerer = struct {
     }
 
     /// The cost of lowering the body of `func` in place of a call of it here, or `null` when the call stays a call. The
-    /// function qualifies by `inline_policy.can_inline`; the site rules (`docs/decisions/project_bc_inline.md`): a
-    /// small body anywhere, a larger one at a hot site (in a loop, in a function that a loop calls, a self call) or with
-    /// `#[inline]`. Not on an error path or in a cancel pad, not past the nesting and size limits, and not where a
-    /// cancel would mix a destruction routine with other code.
+    /// caller has checked the function with `inline_policy.can_inline`. This function applies the rules for the site
+    /// (`docs/decisions/project_bc_inline.md`):
+    /// - A small body is inlined anywhere.
+    /// - A larger body is inlined at a hot site (in a loop, in a function that a loop calls, a self call) or with
+    ///   `#[inline]`.
+    /// - Nothing is inlined on an error path or in a cancel pad, past the nesting and size limits, or where a cancel
+    ///   would mix a destruction routine with other code.
     fn inlineCost(self: *Lowerer, func: *cy.Func) ?u32 {
         if (self.in_pad or self.cold_depth > 0) return null;
-        // An inlined body adds its registers to the frame. Inlining stops at a frame size
-        // (`inline_policy.inline_max_reg_end`): the lowering counts the locals and temporaries alive here, and the
-        // parameters, which become locals (a call would take its large arguments in its own frame instead).
+        // An inlined body adds its registers to the frame, so inlining stops at a frame size
+        // (`inline_policy.inline_max_reg_end`). The size counts the locals and temporaries alive here, and the
+        // parameters of `func`, which become locals (a call would take its large arguments in its own frame instead).
         var params: usize = 0;
         for (func.data.userFunc.loc.cast(.funcBlock).params[0..func.sig.params_len]) |param| {
             params += bc_emit.type_reg_size(param.declType);
@@ -1556,7 +1564,7 @@ const Lowerer = struct {
         return n;
     }
 
-    /// Whether the frame here is a destruction routine all the way, the inlined bodies included.
+    /// Whether the function of the frame and all the inlined bodies around this point are destruction routines.
     fn keepChain(self: *Lowerer) bool {
         const compiler = self.c.compiler;
         const proc_func = self.body.func orelse return false;
@@ -1568,7 +1576,8 @@ const Lowerer = struct {
         return true;
     }
 
-    /// A cancel site in an inlined body needs all the parts of the frame to be destruction routines, or none.
+    /// Whether `func` can be inlined here without breaking a cancel. A cancel site in an inlined body needs all the
+    /// parts of the frame to be destruction routines, or none.
     fn inlineKeepsCancel(self: *Lowerer, func: *cy.Func) bool {
         const callee_keep = cy.sema_call.isCancelKeepFunc(self.c.compiler, func);
         if (self.keepChain()) {
@@ -1581,10 +1590,10 @@ const Lowerer = struct {
         return !cy.sema_call.destructMayRunScript(self.c, subject, 0);
     }
 
-    /// Lowers the body of the called function in place of the call. The arguments are
-    /// evaluated like a call's and given to new locals for the parameters. The body's `set_ret` writes a temporary,
-    /// which goes to `dest` after the body, and its `ret` goes on after the call. Its statements carry the new inline
-    /// site, and a cancel inside it runs the body's pad and then the call's.
+    /// Lowers the body of the called function in place of the call. The arguments are evaluated like a call's and given
+    /// to new locals for the parameters. In the body, `set_ret` writes a temporary, which is moved to `dest` after the
+    /// body, and `ret` goes on after the call. The statements of the body carry the new inline site. A cancel inside
+    /// the body runs the body's pad and then the call's.
     fn lowerInline(self: *Lowerer, call: *ir.Call, cost: u32, dest: ?Place) Error!void {
         const func = call.func;
         const block = func.data.userFunc.loc.cast(.funcBlock);
@@ -1606,9 +1615,9 @@ const Lowerer = struct {
             }
         }
 
-        // Each argument is evaluated into its parameter: no
-        // temporary and no copy, and an argument is read before the next one runs (`lowerArgs`). The parameters
-        // are the callee's IR locals only after the arguments, which are the caller's code.
+        // Each argument is evaluated into its parameter, with no temporary and no copy. So an argument is read before
+        // the next one runs (`lowerArgs`). The parameters become the callee's IR locals only after all the arguments,
+        // because the arguments are the caller's code.
         const param_ids = try self.alloc().alloc(LocalId, params.len);
         for (params, call.args[0..call.numArgs], param_ids) |param, arg, *id| {
             // The argument of a `never` parameter does not return (`lowerInto`).
@@ -1670,7 +1679,7 @@ const Lowerer = struct {
         // The function's block: block offset 0 of the body.
         try self.pushScope(.{ .local_start = self.ir_locals.items.len });
         try self.lowerStmts(block.bodyHead);
-        // An end that sema found is not reached has no `ret` in a build without trace (`lowerFunc`).
+        // Where sema found that the end is not reached, a build without trace has no `ret` there (`lowerFunc`).
         self.terminate(.unreachable_, block.base.node);
         self.scopes.items.len = saved_scopes;
         self.ir_locals.items.len = local_start;
@@ -1683,9 +1692,8 @@ const Lowerer = struct {
         }
     }
 
-    /// A call of a function value: a function pointer, a function union
-    /// or a method of a trait object. The callee is evaluated
-    /// before the arguments.
+    /// Lowers a call of a function value: a function pointer, a function union or a method of a trait object. The
+    /// callee is evaluated before the arguments.
     fn lowerCallValue(self: *Lowerer, expr: *ir.Expr, comptime kind: std.meta.Tag(mir.Callee), callee: *ir.Expr,
         args: []const *ir.Expr, dest: ?Place) Error!void {
         errdefer if (self.fail_node == null) { self.fail_node = expr.node; };
@@ -1724,8 +1732,8 @@ const Lowerer = struct {
         try self.endMovedTemps(ops);
     }
 
-    /// `init` of a choice, an option or a result: the tag, then the payload of the case (`init_case`) when it has
-    /// one. `none` has `voidv` for the payload.
+    /// Lowers the `init` of a choice, an option or a result: the tag, then the payload of the case (`init_case`) when
+    /// the case has one. `none` has `voidv` for the payload.
     fn lowerInitCase(self: *Lowerer, t: *cy.Type, args: []const *ir.Expr) Error!Rvalue {
         if (args.len != 2) return error.MirUnsupported;
         var case: u32 = 0;
@@ -1735,7 +1743,8 @@ const Lowerer = struct {
             payload = payload.cast(.init_case).child;
         }
         if (!isScalar(args[0].type) or args[0].type.size() != 8) return error.MirUnsupported;
-        // A `void` payload (`none`, or `?void` of a call) is only evaluated. The tag is a constant: no code to order.
+        // A `void` payload (`none`, or `?void` of a call) is only evaluated. The tag is a constant, so there is no
+        // other code to order it with.
         const n: usize = if (isVoid(payload.type)) 1 else 2;
         if (n == 1 and payload.code != .voidv) {
             switch (args[0].code) {
@@ -1749,8 +1758,8 @@ const Lowerer = struct {
         return .{ .aggregate = .{ .kind = .init_case, .type = t, .case = case, .operands = ops } };
     }
 
-    /// A call of a `str` function that is one instruction. It runs no script code: a
-    /// statement, not a terminator.
+    /// Lowers a call of a `str` function that is one instruction. It runs no script code, so it is a statement and not
+    /// a terminator.
     fn lowerIntrinsic(self: *Lowerer, call: *ir.Call, dest: ?Place) Error!void {
         const kind: mir.Intrinsic = switch (@as(bc_emit.Intrinsic, @fromBackingInt(@intCast(call.func.info.gen_intrinsic)))) {
             .null => return error.MirUnsupported,
@@ -1774,20 +1783,20 @@ const Lowerer = struct {
     }
 
     /// Where a frame goes when its fiber is cancelled at the site whose tree IR node is at `key`
-    /// (`sema_call.semaCancelPad`). A pad is lowered once for each set of locals that are alive at its sites, so
-    /// sites share it.
+    /// (`sema_call.semaCancelPad`). A pad is lowered once for each set of locals that are alive at its sites, so sites
+    /// with the same locals share it.
     fn lowerCancel(self: *Lowerer, key: usize) Error!mir.Cancel {
         // A call inside a pad lets the frame finish its cleanup.
         if (self.in_pad) return .keep;
         // The main block is not in a fiber that can be cancelled.
         if (self.body.kind == .main) return .none;
         const pad = findCancelPad(self.c, self.inline_ctx != null, key) orelse return .none;
-        // In an inlined body, the frames of the site and of the inlined calls are one frame. Each part must have an
-        // entry, and they must all keep running or all have a pad. The call's cancel
-        // already joined the calls around it.
+        // In an inlined body, the frames of the site and of the inlined calls are one frame. Each of these parts must
+        // have a cancel entry, and they must all keep running or all have a pad. The cancel of the innermost inlined
+        // call already takes in the calls around it.
         var next: ?BlockId = null;
         if (self.inline_ctx) |ctx| {
-            // The kind first: a pad of the call is lowered only when the site goes on to it.
+            // Look at the kind first: a pad of the call is lowered only when the site goes on to it.
             switch (self.callCancelKind(ctx)) {
                 .none => return .none,
                 .keep => return if (pad == .keep) .keep else .none,
@@ -1836,8 +1845,8 @@ const Lowerer = struct {
         return .{ .pad = block };
     }
 
-    /// The pad of the site whose tree IR node is at `key`. A body is analyzed in its chunk, but an inlined body (a
-    /// template's instance) can be analyzed in another one.
+    /// The pad of the site whose tree IR node is at `key`, or `null`. The body itself is analyzed in chunk `c`, but an
+    /// inlined body (a template's instance) can be analyzed in another chunk, so the other chunks are searched too.
     fn findCancelPad(c: *Chunk, inlined: bool, key: usize) ?cy.sema_call.CancelPad {
         if (c.cancel_pads.get(key)) |pad| return pad;
         if (!inlined) return null;
@@ -1909,9 +1918,9 @@ const Lowerer = struct {
         return block;
     }
 
-    /// The operands of a call or an `init`, in order. A place is read before the operands after it run
-    /// (`docs/decisions/project_eval_order.md`): `two(x, set(&&x, 7))` passes the old `x`. A place before an
-    /// operand that can run code is copied to a temporary.
+    /// Lowers the operands of a call or an `init`, in order. A place is read before the operands after it run
+    /// (`docs/decisions/project_eval_order.md`): `two(x, set(&&x, 7))` passes the old `x`. So a place before an operand
+    /// that can run code is copied to a temporary.
     fn lowerArgs(self: *Lowerer, args: []const *ir.Expr) Error![]const Operand {
         const ops = try self.alloc().alloc(Operand, args.len);
         var last_complex: usize = 0;
@@ -1933,8 +1942,9 @@ const Lowerer = struct {
             }
             const op = try self.lowerOperand(arg);
             if (i < last_complex and readsPlace(self.body, op)) {
-                // The copy takes no frame space of its own: it is moved into the call, which ends it
-                // (`endMovedTemps`), and the generator gives it the argument's slot (`mir_bc.wantFrameSlots`).
+                // The copy takes no frame space of its own. It is moved into the call, which ends the temporary
+                // (`endMovedTemps`), and the generator gives the temporary the argument's slot
+                // (`mir_bc.wantFrameSlots`).
                 const temp = try self.newTemp(arg.type, arg.node);
                 try self.assign(Place.of(temp), .{ .use = op }, arg.node);
                 ops[i] = .{ .move = Place.of(temp) };
@@ -2004,8 +2014,8 @@ const Lowerer = struct {
                     }
                 }
                 if (inner.type.getRefLikeChild() != expr.type) {
-                    // A raw pointer read as another type (`as[Ptr] p` read as `Raw`, loaded as the
-                    // type of the read): the value at offset 0 of the pointee, as that type.
+                    // A raw pointer read as another type (`as[Ptr] p` read as `Raw`): the value at offset 0 of the
+                    // pointee, loaded as the type of the read.
                     if (!inner.type.isPointer() or !isValue(expr.type)) return error.MirUnsupported;
                     const ptr = try self.lowerDerefOf(inner);
                     const proj = try self.alloc().alloc(mir.Proj, ptr.proj.len + 1);
@@ -2040,9 +2050,9 @@ const Lowerer = struct {
         return temp;
     }
 
-    /// `ptr.*` of a pointer expression. A pointer in a place (a local or a field) is read where the place is used,
-    /// when the value is stored (`docs/decisions/project_eval_order.md`): in `h.p.n = f(&&h)`
-    /// the call can change `h.p`. Another pointer is computed into a temporary first.
+    /// The place `ptr.*` of a pointer expression. A pointer in a place (a local or a field) is read where the place is
+    /// used, when the value is stored (`docs/decisions/project_eval_order.md`): in `h.p.n = f(&&h)` the call can change
+    /// `h.p`. Any other pointer is computed into a temporary first.
     fn lowerDerefOf(self: *Lowerer, ptr: *ir.Expr) Error!Place {
         if (!ptr.type.isRefLike()) return error.MirUnsupported;
         if (!isPlacePath(ptr)) return self.derefPlace(try self.lowerPtrLocal(ptr));
@@ -2058,8 +2068,8 @@ const Lowerer = struct {
         }
     }
 
-    /// The value of a global, `t`: the pointee of a temporary that holds its address. The
-    /// address is a `Ptr[void]`, read as `t` at offset 0.
+    /// The place of a global of type `t`: the pointee of a temporary that holds the address of the global. The address
+    /// is a `Ptr[void]`, and the pointee is read as `t` at offset 0.
     fn globalPlace(self: *Lowerer, sym: *cy.Sym, t: *cy.Type, node: *ast.Node) Error!Place {
         const ptr_t = self.c.sema.ptr_void_t;
         const temp = try self.newTemp(ptr_t, node);
@@ -2094,8 +2104,8 @@ const Lowerer = struct {
         self.temps.items.len = start;
     }
 
-    /// Ends the storage of the temporary `id` now, when its value has been moved out: its registers are free for
-    /// what follows in the statement (a large field made in place, the next argument's slot).
+    /// Ends the storage of the temporary `id` now, because its value has been moved out. Its registers are then free
+    /// for what follows in the statement (a large field made in place, the next argument's slot).
     fn endTemp(self: *Lowerer, id: LocalId) Error!void {
         if (self.cur == null) return;
         var i = self.temps.items.len;
@@ -2107,7 +2117,7 @@ const Lowerer = struct {
         }
     }
 
-    /// Ends the temporaries that a call took in (`endTemp`): the callee owns their values now.
+    /// Ends the temporaries that were moved into a call (`endTemp`): the callee owns their values now.
     fn endMovedTemps(self: *Lowerer, ops: []const Operand) Error!void {
         for (ops) |op| {
             if (op == .move and op.move.proj.len == 0 and self.body.locals.items[op.move.local].kind == .temp) {
@@ -2190,10 +2200,10 @@ const Lowerer = struct {
     }
 };
 
-/// The projections of `p.*`. A place's projections are never written, so the places share them.
+/// The projections of `p.*`. The projections of a place are never written, so all such places share these.
 const deref_proj = [_]mir.Proj{.deref};
 
-/// A struct literal larger than `large_init_regs` whose fields match its type (`lowerFieldsInto`).
+/// Whether `expr` is a struct literal larger than `large_init_regs` whose fields match its type (`lowerFieldsInto`).
 fn isLargeStructInit(expr: *ir.Expr) bool {
     if (expr.code != .init or expr.type.kind() != .struct_t) return false;
     if (expr.type.reg_size() <= large_init_regs or expr.type.size() > std.math.maxInt(u16)) return false;
@@ -2242,9 +2252,9 @@ fn isScalar(t: *cy.Type) bool {
 /// How long a chain of operators `Lowerer.lowerChainLeft` leaves to the recursion.
 const chain_loop_min = 64;
 
-/// An operator that `lowerRvalue` lowers with `binop` (`add` also as `offset`): its left operand is read with
-/// `lowerOperand`, of the expression itself, before anything else of it is lowered. A level of a chain has a left
-/// operand of the same kind, a value computed into a temporary.
+/// Whether `expr` is a level of a chain of operators (`Lowerer.lowerChainLeft`). `lowerRvalue` lowers such an operator
+/// with `binop` (`add` also as `offset`): before anything else of the expression it reads the left operand itself, with
+/// `lowerOperand`. The left operand is an operator of the same kind, so its value is computed into a temporary.
 fn isChainLevel(expr: *ir.Expr) bool {
     switch (expr.code) {
         .add, .sub, .mul, .imul, .div, .idiv, .mod, .imod, .and_op, .or_op, .xor, .lsl, .lsr, .asr,
@@ -2289,8 +2299,8 @@ fn throughPointer(p: Place) bool {
     return false;
 }
 
-/// A place reached from a local or a global through fields and `p.*`: reading it has no effect. A pointer in such a place is read
-/// when the value is stored (`docs/decisions/project_eval_order.md`).
+/// Whether `e` is a place reached from a local or a global through fields and `p.*`. Reading it has no effect. A
+/// pointer in such a place is read when the value is stored (`docs/decisions/project_eval_order.md`).
 fn isPlacePath(e: *ir.Expr) bool {
     return switch (e.code) {
         // The closure's captured values do not change while it runs: sema rejects an assignment to one and a borrow
@@ -2315,8 +2325,8 @@ fn isPlainOperand(e: *ir.Expr) bool {
     };
 }
 
-/// The operand reads a place that code can change: not a constant, and not a temporary that holds a value made for
-/// the operand.
+/// Whether the operand reads a place that code can change. A constant does not, and neither does a temporary that holds
+/// a value made for the operand.
 fn readsPlace(body: *const mir.Body, op: Operand) bool {
     return switch (op) {
         .constant => false,
@@ -2328,9 +2338,9 @@ fn readsPlace(body: *const mir.Body, op: Operand) bool {
     };
 }
 
-/// A value the lowering covers: a scalar, a counted pointer (`^T`), or a struct. The tree IR makes ownership
-/// explicit (`release`, `retain`, calls of destructors and copy constructors), so a value is moved and copied as its
-/// bits. The type of a field matters only where the field is read: `lowerOperand` checks it there.
+/// Whether the lowering covers values of type `t`: a scalar, a counted pointer (`^T`), or a struct. The tree IR makes
+/// ownership explicit (`release`, `retain`, calls of destructors and copy constructors), so a value is moved and copied
+/// as its bits. The type of a field matters only where the field is read: `lowerOperand` checks it there.
 fn isValue(t: *cy.Type) bool {
     if (isScalar(t)) return true;
     return switch (t.kind()) {
@@ -2360,8 +2370,8 @@ fn isCounted(t: *cy.Type) bool {
     return t.isRefPointer() or (t.kind() == .func and isWord(t));
 }
 
-/// The `?T` that `next` of a generator gives: `gen_t` is the `^Generator` that the generator function returns.
-/// Sema made it already.
+/// The `?T` that `next` of a generator gives. `gen_t` is the `^Generator` that the generator function returns. Sema has
+/// already made the `?T`.
 pub fn generatorNextType(c: *Chunk, gen_t: *cy.Type) Error!*cy.Type {
     const box_t = gen_t.cast(.pointer).child_t;
     const val_t = box_t.sym().instance.?.params[0].asPtr(*cy.Type).cast(.func_ptr).sig.ret;
@@ -2400,8 +2410,8 @@ fn borrowKind(t: *cy.Type) mir.BorrowKind {
     };
 }
 
-/// A value type that `bc_emit.pushCmp` compares: the numbers, a `symbol`, an `error` or a value of an error set, an
-/// enum, a pointer (`^T` by identity), a function pointer.
+/// Whether `bc_emit.pushCmp` compares values of type `t`: the numbers, a `symbol`, an `error` or a value of an error
+/// set, an enum, a pointer (`^T` by identity), a function pointer.
 fn isEqComparable(t: *cy.Type) bool {
     return switch (t.id()) {
         bt.Bool, bt.R8, bt.I8, bt.F32, bt.F64, bt.R16, bt.I16, bt.R32, bt.I32, bt.R64, bt.I64, bt.Symbol, bt.Error => true,

@@ -5,7 +5,7 @@
 --
 -- The object-oriented part: each operator is a type that implements the `Operation` trait, and a
 -- `Calculator` keeps the operators and the history of its results. A new operator is added with
--- `register`, the calculator itself does not change. `describe` is a default method of the trait: an
+-- `register`. The calculator itself does not change. `describe` is a default method of the trait: an
 -- operator gets it without declaring it, and `Mod` overrides it.
 --
 -- The functional part: `map`, `filter` and `fold` take a function value and are used with inferred

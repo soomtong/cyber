@@ -29,7 +29,8 @@ pub const usage =
     \\
 ;
 
-/// Returns the process exit code. `color` colors the reported range of a compile error.
+/// Runs `cyber check` with `args` and returns the process exit code. `color` colors the reported range of a compile
+/// error.
 pub fn main(alloc: std.mem.Allocator, args: []const []const u8, color: bool) !u8 {
     var paths: std.ArrayList([]const u8) = .empty;
     defer paths.deinit(alloc);
@@ -113,8 +114,8 @@ const Files = struct {
         self.list.appendAssumeCapacity(file);
     }
 
-    /// `path` with `/` for each `\` on Windows, where a searched directory gives `src\a.cy` for the `src/a.cy` of an
-    /// argument.
+    /// The key of `path` in `seen`: on Windows `path` with `/` for each `\`, elsewhere a copy. On Windows a searched
+    /// directory gives `src\a.cy` for a file that an argument names as `src/a.cy`.
     fn seenKey(alloc: std.mem.Allocator, path: []const u8) ![]u8 {
         const key = try alloc.dupe(u8, path);
         if (builtin.os.tag == .windows) std.mem.replaceScalar(u8, key, '\\', '/');
@@ -122,7 +123,7 @@ const Files = struct {
     }
 };
 
-/// Adds a file, or every `.cy` file below a directory in sorted order. A path that can not be read, and a directory
+/// Adds a file, or every `.cy` file below a directory in sorted order. A path that cannot be read, and a directory
 /// without a `.cy` file (likely a wrong path), are reported and counted as failed.
 fn collectPath(alloc: std.mem.Allocator, path: []const u8, files: *Files, num_failed: *u32) !void {
     const io = stdx.io();

@@ -335,8 +335,8 @@ pub fn switchCaseInner(c: *cy.Chunk, case_stmt: *ast.CaseStmt, _: ?*anyopaque, _
 }
 
 fn forRangeInner(c: *cy.Chunk, for_range: *ast.ForRangeStmt, _: ?*anyopaque) anyerror!bool {
-    // The body is checked once for each iteration in the same block, so no statement of it is the last use of a
-    // local of the block (`sema_call.reuseSliceBuffer`).
+    // The body is checked once for each iteration, always in the same block. So no statement of the body is the
+    // last use of a local of the block (`sema_call.reuseSliceBuffer`).
     const saved_ctx = c.stmt_ctx;
     c.stmt_ctx = .{};
     defer c.stmt_ctx = saved_ctx;

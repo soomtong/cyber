@@ -1,6 +1,6 @@
-//! Bytecode emitter: writes ops into a chunk's `ByteCodeBuffer` and keeps the state around them. Frames (`Proc`,
-//! `beginFunc` · `endFunc`), the pointer layout of a frame (`ptr_layout_builder`, `ptr_table`), calls and returns,
-//! relocations, debug symbols, function symbols and vtables. It does not walk any IR and does not allocate
+//! Bytecode emitter: writes ops into a chunk's `ByteCodeBuffer` and keeps the state around them. It covers frames
+//! (`Proc`, `beginFunc` · `endFunc`), the pointer layout of a frame (`ptr_layout_builder`, `ptr_table`), calls and
+//! returns, relocations, debug symbols, function symbols and vtables. It does not walk any IR and does not allocate
 //! temporaries: the MIR generator (`mir_bc.zig`) drives it. See `docs/specs/2026-12-14-mid-ir-plan.md` step 0 and M2.
 
 const std = @import("std");
@@ -146,7 +146,8 @@ pub fn finishChunk(c: *Chunk, funcs: anytype) !void {
     });
 }
 
-/// After every new chunk was generated: static relocations, vtables and the runtime type info.
+/// Finishes a compile after every new chunk was generated: applies the static relocations, and fills the vtables and
+/// the runtime type info.
 pub fn finishAll(c: *cy.Compiler) !void {
     // Perform static relocations.
     for (c.newChunks()) |chunk| {
@@ -242,7 +243,7 @@ pub fn reserveVtables(c: *cy.Compiler, sym: *cy.Sym) !void {
     }
 }
 
-/// `chunk` is the chunk whose code holds the methods.
+/// Fills the vtables of the type `sym`. `chunk` is the chunk whose code holds the methods.
 pub fn fillVtables(c: *cy.Compiler, chunk: *cy.Chunk, sym: *cy.Sym) void {
     if (sym.type != .type) return;
     const type_sym = sym.cast(.type);
@@ -413,7 +414,7 @@ pub fn completeFunc(c: *cy.Compiler, id: u32, func: *cy.Func, sym: cy.vm.FuncSym
     c.vm.funcSyms.items[id] = sym;
 }
 
-/// A `nops` with a label that the bytecode dump shows.
+/// Pushes a `nops` with a label that the bytecode dump shows.
 pub fn pushNopLabel(c: *Chunk, label: []const u8, node: *ast.Node) !void {
     const res = try c.buf.getOrPushConstString(label);
     const ptr_len = (@as(u64, @intFromPtr(res.slice.ptr)) & 0xffffffffffff) | (@as(u64, res.slice.len) << 48);
@@ -422,7 +423,7 @@ pub fn pushNopLabel(c: *Chunk, label: []const u8, node: *ast.Node) !void {
     c.buf.setOpArgU64(pc + 1, ptr_len);
 }
 
-/// The address of a global into `dst`, through a relocation.
+/// Loads the address of a global into `dst`, through a relocation.
 pub fn pushGlobalAddr(c: *Chunk, dst: Reg, global: *cy.Sym, node: *ast.Node) !void {
     const global_id = c.compiler.genSymMap.get(global).?.varSym.id;
     if (cy.Trace) {
@@ -501,9 +502,10 @@ pub fn pushConstString(c: *Chunk, str: []const u8, dst: Reg, node: *ast.Node) !v
     c.buf.setOpArgU64(pc + 2, ptr_len);
 }
 
-/// A `#[bind]` function that returns an error set (`-> E`) or a result with one (`-> E!T`): the compiler trusts
-/// the names of the set (`switch` without `else`), which the host code may not keep to. `chk_err_set` checks the
-/// error after the call and panics for a name outside the set. A success only compares the tag.
+/// Pushes a `chk_err_set` after a call of a `#[bind]` function that returns an error set (`-> E`) or a result with
+/// one (`-> E!T`). The compiler trusts the names of the set (`switch` without `else`), but the host code may return
+/// another name. `chk_err_set` checks the error and panics for a name outside the set. A success only compares the
+/// tag.
 pub fn push_chk_err_set(c: *Chunk, ret: Reg, func: *cy.Func, node: *ast.Node) !void {
     const ret_t = func.sig.ret;
     const is_result = ret_t.kind() == .result;
@@ -649,8 +651,9 @@ pub fn push_load(c: *cy.Chunk, dst: Reg, src_ptr: Reg, src_off: u16, src_t: *cy.
     }
 }
 
-/// A closure names each captured register in 15 bits: the high bit marks a value it takes over
-/// (`Heap.owned_capture_bit`). A capture in a higher register would be read as another register.
+/// Reports an error for a capture in a register that does not fit in 15 bits. A closure names each captured register
+/// in 15 bits, since the high bit marks a value it takes over (`Heap.owned_capture_bit`). A capture in a higher
+/// register would be read as another register.
 pub fn checkCaptureReg(c: *Chunk, reg: Reg, node: *ast.Node) !void {
     if (reg < cy.heap.owned_capture_bit) return;
     return c.reportErrorFmt("A lambda can capture only the locals in the first 32768 slots of a function frame. Keep large data in a slice (`[]T`).", &.{}, node);
@@ -845,9 +848,9 @@ pub fn merge_ptr_slots(a: cy.bytecode.PtrSlot, b: cy.bytecode.PtrSlot) cy.byteco
 /// Marks the registers of a local of type `type_` at `reg` that can hold a pointer into the stack, and returns
 /// how many there are. Growing the stack can move it, and these registers are patched then (only when the
 /// value is an address inside the stack, so a register that holds another address is left alone).
-/// Besides `&T` and `Ptr[T]` that is an exclusive borrow (`&&T`, the receiver of a mutating method) and every
-/// such pointer inside a struct, an option, a result, a choice or a vector: the `base` of a span over an array
-/// literal's elements points into the frame that holds them.
+/// Such a pointer is a `&T`, a `Ptr[T]` or an exclusive borrow (`&&T`, the receiver of a mutating method). One inside
+/// a struct, an option, a result, a choice or a vector is marked too: the `base` of a span over an array literal's
+/// elements points into the frame that holds them.
 /// A pointer inside a result, a choice or an option with a tag is a pointer only in its case. The slot records
 /// the tag checks (`bytecode.PtrSlot`), so a register that holds an `int` of another case is not patched when
 /// its value happens to be in the moved range.
@@ -1076,7 +1079,7 @@ pub fn pushFuncBlockCommon(c: *Chunk, params: []align(1) const ir.FuncParam, fun
 
     // `reserveFuncRegs` may emit copy and box insts.
     // A generator's return slot also holds the `?T` of its `yield`s. A caller sizes the slot by the return type
-    // (`callRetSlotType`): it can not tell a generator from a function that returns one (N-97).
+    // (`callRetSlotType`): it cannot tell a generator from a function that returns one (N-97).
     try reserveFuncSlots(c, params, try callRetSlotType(c, func.sig.ret));
 }
 
@@ -1394,8 +1397,8 @@ pub fn pushCall(c: *cy.Chunk, base: Reg, func: *cy.Func, node: *ast.Node) !void 
 /// Records the current proc's live pointer locals at a site that can be suspended under a callee frame
 /// (`call` · `call_host` · `call_ptr` · `call_union` · `call_trait`, `gen_next`, `gen_end`). Growing the stack
 /// patches the frame's stack pointers from this layout (F-10: the indirect calls used to have no entry).
-/// A frame of a suspended fiber is patched too when the stack it borrows from moves, so the sites that a fiber
-/// stops at have one: `suspend` (the inst after it), `await` and the function entry.
+/// A frame of a suspended fiber is patched too when the stack it borrows from moves. So the sites that a fiber stops
+/// at have a layout as well: `suspend` (the inst after it), `await` and the function entry.
 pub fn push_site_ptr_layout(c: *cy.Chunk, pc: usize) !void {
     if (c.cur_proc.num_ptr_locals > 0) {
         const layout = try get_uniq_ptr_layout(c, c.buf.ptr_layout_builder.items);
@@ -1417,7 +1420,7 @@ pub fn pushInlineUnExpr(c: *cy.Chunk, code: cy.OpCode, dst: Reg, child: Reg, nod
 }
 
 pub fn push_new(c: *cy.Chunk, dst: Reg, type_: *cy.Type, val_size: u16, node: *ast.Node) !void {
-    // Failable: the allocation panics with `OutOfMemory` when the heap can not grow.
+    // Failable: the allocation panics with `OutOfMemory` when the heap cannot grow.
     try c.pushFCode(.new, &.{ dst, @intCast(type_.id()), val_size }, node);
 }
 

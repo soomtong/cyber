@@ -36,7 +36,7 @@ pub const FuncSymbol = extern struct {
     type: FuncSymbolType,
 
     /// Since dynamic method calls reuse the same func symbol table,
-    /// this is needed during for the overloaded search path.
+    /// this is needed for the overloaded search path.
     is_method: bool,
 
     /// A func requires type checking if at least one of the params is not the `any` or `dynamic` type.

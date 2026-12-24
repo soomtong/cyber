@@ -44,12 +44,13 @@ const ParseOptions = struct {
     /// Used by libcyber's `findType`.
     parse_func_types: bool = false,
 
-    /// Go on after a syntax error to report the next ones. A statement that fails is left out of the tree and
-    /// parsing resumes at the next line that is not indented deeper than it. The result still has `has_error`.
+    /// Continue after a syntax error to report the next ones. A statement that fails is left out of the tree, and
+    /// parsing resumes at the next line that is not indented deeper than that statement. The result still has
+    /// `has_error`.
     recover: bool = false,
 };
 
-/// Syntax errors after which recovery stops.
+/// The number of syntax errors after which recovery stops.
 const max_recover_errors = 100;
 
 /// Parses source code into AST.
@@ -66,13 +67,14 @@ pub const Parser = struct {
     node_stack: std.ArrayList(*ast.Node),
     blockStack: std.ArrayList(Block),
     cur_indent: u32,
-    /// The indent of the cases of the `switch` being parsed, or 0. A chain continues only on a line deeper than
-    /// it too: a `.name` line at the indent of the cases is not part of the case before.
+    /// The indent of the cases of the `switch` being parsed, or 0. A chain continues only on a line that is indented
+    /// deeper than the cases too: a `.name` line at their indent is not part of the case before it.
     case_indent: u32 = 0,
 
-    /// The number of argument lists and literals (`f(...)`, `{...}`) around the current position, since the start of
-    /// the indented body the position is in. A `,` after a one-line body inside one ends the body
-    /// (`run(fn(): f(), 2)`); outside, it can continue a multiple assignment (`if c: a, b = b, a`).
+    /// The number of argument lists and literals (`f(...)`, `{...}`) around the current position, counted from the
+    /// start of the indented body that holds the position. Inside a list or literal, a `,` after a one-line body
+    /// ends the body (`run(fn(): f(), 2)`). Outside, the `,` can continue a multiple assignment
+    /// (`if c: a, b = b, a`).
     list_depth: u32 = 0,
 
     /// How deeply the parser's recursion over terms and statements is nested now (`enterNest`).
@@ -92,8 +94,9 @@ pub const Parser = struct {
 
     parse_func_types: bool,
 
-    /// Inside the type arguments or the element type of a type (`Box[A!%T]`, `[]A!%T`). The `!` of `E!%T` there is
-    /// the infix of a result type, as in the outer type. Cleared in call arguments, which are expressions.
+    /// Whether the parser is inside the type arguments or the element type of a type (`Box[A!%T]`, `[]A!%T`). There
+    /// the `!` of `E!%T` is the infix of a result type, as it is in the outer type. The flag is cleared in call
+    /// arguments, which are expressions.
     in_type_args: bool,
 
     /// `ParseOptions.recover`.
@@ -102,11 +105,12 @@ pub const Parser = struct {
     error_count: u32,
     /// Where the last syntax error was reported. A resumed statement that fails at the same place is not reported twice.
     last_error_pos: u32,
-    /// With recovery: where every error was reported, since a statement can be parsed again.
+    /// With recovery: where every error was reported. A statement can be parsed again, and its errors are not reported
+    /// twice.
     error_positions: std.ArrayList(u32) = .empty,
     /// With recovery: the token after the last statement of the last body that ended with tokens left (`hasBodyRest`).
     body_rest: ?u32 = null,
-    /// With recovery: tokens that nothing takes after a statement of a body. The body reports them.
+    /// With recovery: the tokens after a statement of a body that no surrounding syntax takes. The body reports them.
     body_ends: std.ArrayList(u32) = .empty,
 
     /// For custom functions.
@@ -243,8 +247,8 @@ pub const Parser = struct {
         var stmts = try self.parseBodyStatements(0, .{ .allow_decls = true });
         _ = self.popBlock();
 
-        // The top level ends at the end of the tokens. With recovery a line that is left unfinished or a line
-        // indented deeper is reported and parsing resumes at the next line of the top level.
+        // The top level ends at the end of the tokens. With recovery, a line that is left unfinished or a line that is
+        // indented deeper is reported, and parsing resumes at the next line of the top level.
         while (true) {
             const end_pos = self.next_pos;
             if (self.consumeRootEnd()) |_| break else |err| {
@@ -396,7 +400,7 @@ pub const Parser = struct {
         const prevIndent = self.cur_indent;
         self.cur_indent = reqIndent;
         defer self.cur_indent = prevIndent;
-        // The statements of an indented body start new lines: a list around the body does not hold them.
+        // The statements of an indented body start new lines, so they do not count as inside a list around the body.
         const prev_list_depth = self.list_depth;
         self.list_depth = 0;
         defer self.list_depth = prev_list_depth;
@@ -430,12 +434,14 @@ pub const Parser = struct {
                         self.next_pos = start;
                         break;
                     }
-                    // Nested bodies end at the same token. The innermost one, which has the statement, comes first.
+                    // Nested bodies end at the same token. The innermost body, which holds the statement, gets here
+                    // first.
                     if (self.body_rest != start) {
                         self.body_rest = start;
                     } else if (reqIndent == 0) {
                         // Nothing around the body took the tokens. Reporting them here would skip the rest of the
-                        // bodies that they ended, so the statement is parsed again with the error in its body (N-157).
+                        // bodies that they ended. So the statement is parsed again, and its body reports the
+                        // error (N-157).
                         try self.body_ends.append(self.alloc, start);
                         self.node_stack.items.len = last_len;
                         self.next_pos = last_start;
@@ -460,8 +466,8 @@ pub const Parser = struct {
         return self.ast.dupeNodes(self.node_stack.items[stmt_start..]);
     }
 
-    /// Whether tokens are left after the last statement of a body at `req_indent`: more on its line, or a line indented
-    /// deeper. What is around the body can still take them (`run(fn(): f(), 2)`).
+    /// Whether tokens are left after the last statement of a body at `req_indent`: more tokens on its line, or a line
+    /// indented deeper. The syntax around the body can still take them (`run(fn(): f(), 2)`).
     fn hasBodyRest(self: *Parser, req_indent: u32) bool {
         switch (self.peek().tag()) {
             .null => return false,
@@ -475,7 +481,7 @@ pub const Parser = struct {
         }
     }
 
-    /// The first token of the next line that is not blank, from the new line token at the parser.
+    /// Returns the index of the first token of the next line that is not blank. The parser is at a new line token.
     fn nextLineToken(self: *Parser) u32 {
         var i = self.next_pos;
         while (i < self.tokens.len) : (i += 1) {
@@ -515,8 +521,8 @@ pub const Parser = struct {
         return self.chainTokenAt(self.next_pos);
     }
 
-    /// A statement of a body at `req_indent`. With recovery a statement that fails is reported, left out
-    /// (null) and the parser is put at the line to resume at.
+    /// Parses a statement of a body at `req_indent`. With recovery, a statement that fails is reported and left out:
+    /// the result is null and the parser moves to the line to resume at.
     fn parseStatementOrRecover(self: *Parser, req_indent: u32, config: ParseStmtConfig) !?*ast.Node {
         const start = self.next_pos;
         const block_len = self.blockStack.items.len;
@@ -529,7 +535,7 @@ pub const Parser = struct {
         };
     }
 
-    /// Recovery from an error outside a statement, from the token at `start`.
+    /// Recovers from an error outside a statement: the parser moves to the line to resume at after the token `start`.
     fn recoverAt(self: *Parser, err: anyerror, start: u32, req_indent: u32) !void {
         if (!self.canRecover(err)) return err;
         self.next_pos = self.resumePos(start, req_indent);
@@ -539,11 +545,14 @@ pub const Parser = struct {
         return self.recover and err == error.ParseError and self.error_count < max_recover_errors;
     }
 
-    /// The new line token before the line to resume at, after a statement at `start` failed in a body at
-    /// `req_indent`. That is the first line after `start` that is indented less than the body, which ends it,
-    /// or as much as the body and at or after the error, so that lines that the failed statement already
-    /// read are not read again. Lines indented deeper belong to the failed statement. At the end of the
-    /// tokens, the end.
+    /// Returns the new line token before the line to resume at, after a statement at `start` failed in a body at
+    /// `req_indent`. The line to resume at is the first line after `start` that is one of:
+    /// - A line indented less than the body. It ends the body.
+    /// - A line indented as much as the body, at or after the error. Lines before the error were already read by the
+    ///   failed statement and are not read again.
+    ///
+    /// Lines indented deeper belong to the failed statement. When no such line is left, the result is the end of the
+    /// tokens.
     fn resumePos(self: *Parser, start: u32, req_indent: u32) u32 {
         const req = req_indent & 0x7fffffff;
         var i = start + 1;
@@ -632,8 +641,8 @@ pub const Parser = struct {
         });
     }
 
-    /// `fn(P1, P2) -> R`. The return type extends as far to the right as it can, so a function type that
-    /// returns a function type needs no parentheses: `fn(int) -> fn(int) -> int`.
+    /// Parses a function type, `fn(P1, P2) -> R`. The return type extends as far to the right as it can, so a function
+    /// type that returns a function type needs no parentheses: `fn(int) -> fn(int) -> int`.
     /// `ret_config` is the term config of the return type: `[]fn() -> int{f}` initializes the slice and not `int`.
     fn parseFuncType(self: *Parser, call_attr: ?*ast.Attribute, ret_config: ParseTermConfig) !*ast.Node {
         const start = self.next_pos;
@@ -667,9 +676,9 @@ pub const Parser = struct {
         });
     }
 
-    /// `fn(...)` where an expression is expected is a function type when `)`, `]`, `,` or `}` follows its
-    /// signature (`Func[fn(int) -> int]`, `Map[str, fn(int) -> int]{}`) and a lambda otherwise, which needs
-    /// `:` or `=>` there.
+    /// Parses `fn(...)` where an expression is expected. It is a function type when `)`, `]`, `,` or `}` follows its
+    /// signature (`Func[fn(int) -> int]`, `Map[str, fn(int) -> int]{}`). Otherwise it is a lambda, which needs `:` or
+    /// `=>` after the signature.
     fn parseLambdaOrFuncType(self: *Parser) !*ast.Node {
         const start = self.next_pos;
 
@@ -873,8 +882,8 @@ pub const Parser = struct {
         return @ptrCast(try self.ast.dupeNodes(params));
     }
 
-    /// A parameter of a function declaration, a lambda or a template is declared by name.
-    /// Only a function type takes a parameter that is a type alone.
+    /// Reports a parameter without a name. A function declaration, a lambda and a template declare their parameters by
+    /// name. Only a function type takes a parameter that is a type alone.
     fn checkParamNames(self: *Parser, params: []const *ast.FuncParam) !void {
         for (params) |param| {
             if (param.name_type.nameOrNull() == null) {
@@ -1014,7 +1023,7 @@ pub const Parser = struct {
         }
     }
 
-    /// A return type written without `->` before the `:` of a declaration: `fn main() !void:`, `fn f() int:`.
+    /// Reports a return type written without `->` before the `:` of a declaration: `fn main() !void:`, `fn f() int:`.
     fn reportMissingReturnArrow(self: *Parser) !void {
         const first = self.peek();
         const looks_like_type = switch (first.tag()) {
@@ -1081,8 +1090,8 @@ pub const Parser = struct {
         return name;
     }
 
-    /// A method name, or a name after `.`: `spawn` is one too (`Scope.spawn`), though it starts a `spawn` expression
-    /// elsewhere.
+    /// Parses a method name or a name after `.`. `spawn` is such a name too (`Scope.spawn`), though elsewhere it starts
+    /// a `spawn` expression.
     fn parseOptMemberName(self: *Parser) !?*ast.Node {
         if (self.peek().tag() == .spawn_k) {
             const start = self.next_pos;
@@ -1761,8 +1770,9 @@ pub const Parser = struct {
         return @ptrCast(try self.ast.dupeNodes(self.node_stack.items[field_start..]));
     }
 
-    /// A newtype `type Id(int)`, `type Email(-str)`, `type Name(use str)`: one field given by its type alone. Its name
-    /// is `0`, read as `x.0`. Anything else is parsed again as named fields.
+    /// Parses the field of a newtype, which is given by its type alone: `type Id(int)`, `type Email(-str)`,
+    /// `type Name(use str)`. The name of the field is `0`, read as `x.0`. Returns null for anything else, which is
+    /// then parsed again as named fields.
     fn parseUnnamedTupleField(self: *Parser) !?*ast.Field {
         const start = self.next_pos;
         var hidden = false;
@@ -2012,8 +2022,8 @@ pub const Parser = struct {
         }
     }
 
-    /// Whether the expression ends with a statement block (a lambda with a body, `fiber:`). Nothing can follow
-    /// it on the same statement.
+    /// Whether the expression ends with a statement block (a lambda with a body, `fiber:`). Nothing can follow such an
+    /// expression in the same statement.
     fn endsWithBlock(node: *ast.Node) bool {
         return switch (node.type()) {
             .lambda_multi => true,
@@ -2339,7 +2349,7 @@ pub const Parser = struct {
         defer self.node_stack.items.len = case_start;
         try self.pushNode(@ptrCast(case));
 
-        // Parse body statements until no more case blocks indentation recedes.
+        // Parse case blocks until the indentation recedes.
         while (true) {
             const save = self.next_pos;
             if (!try self.consumeNextLineIndent(caseIndent)) {
@@ -2364,11 +2374,11 @@ pub const Parser = struct {
         return switch_n;
     }
 
-    /// The `else |err|:` block after the body of `for`, at the indent of `for`. It handles the error that the
-    /// `next` of the iterator returns (`!?T`). The capture is optional, as for `try:`.
+    /// Parses the `else |err|:` block after the body of `for`, at the indent of `for`. The block handles the error that
+    /// the `next` of the iterator returns (`!?T`). The capture is optional, as for `try:`.
     fn parseForElse(self: *Parser, ct: bool) !?*ast.CatchStmt {
-        // `#for` has none: its iterator runs at compile time. An `else` after it is not its own: in a `switch`,
-        // `#for` makes cases and the `else` case follows it at the same indent.
+        // `#for` has no `else` block, because its iterator runs at compile time. An `else` after `#for` belongs to
+        // something else: in a `switch`, `#for` makes cases and the `else` case follows it at the same indent.
         if (ct) return null;
         const save = self.next_pos;
         const indent = try self.consumeFirstIndent();
@@ -2857,7 +2867,7 @@ pub const Parser = struct {
         return res;
     }
 
-    /// The token after the iterable of a `for` is neither `:` nor `|`.
+    /// Reports that the token after the iterable of a `for` is neither `:` nor `|`.
     fn reportForHeadError(self: *Parser, token: Token) anyerror {
         if (token.tag() == .ident and std.mem.eql(u8, self.ast.src[token.pos()..token.data.end], "in")) {
             return self.reportError("Expected `:` or `|x|:`. A `for` loop is written `for xs |x|:` or `for 0..n |i|:`, not `for x in xs:`.", &.{});
@@ -2876,7 +2886,7 @@ pub const Parser = struct {
         return token.tag() == .ident and std.mem.eql(u8, self.ast.src[token.pos()..token.data.end], text);
     }
 
-    /// The token after `|x|` of a `for` is not `:`. `bar_pos` is the token index of the closing `|`.
+    /// Reports that the token after `|x|` of a `for` is not `:`. `bar_pos` is the token index of the closing `|`.
     fn reportForCaptureEndError(self: *Parser, token: Token, bar_pos: u32) anyerror {
         if (!self.isIdentText(token, "in")) {
             return self.reportError("Expected `:`.", &.{});
@@ -2922,8 +2932,8 @@ pub const Parser = struct {
         return null;
     }
 
-    /// Declaration keywords of other languages. `let x = 1` would otherwise read as `name T = v`.
-    /// `const` is not here: it declares a constant in Cyber.
+    /// Whether `name` is a declaration keyword of another language. `let x = 1` would otherwise read as `name T = v`.
+    /// `const` is not in the list, because it declares a constant in Cyber.
     fn isForeignDeclKeyword(name: []const u8) bool {
         const keywords = [_][]const u8{ "let", "mut", "val", "auto" };
         for (keywords) |kw| {
@@ -2932,8 +2942,9 @@ pub const Parser = struct {
         return false;
     }
 
-    /// `my x = 1` or `dyn x = 1` of older Cyber, not a typed declaration of a variable named `my` or `dyn`
-    /// (`dyn str = 'a'`): the second name is not a builtin type and does not start with a capital letter.
+    /// Whether the names `name second` start a declaration of older Cyber (`my x = 1`, `dyn x = 1`) and not a typed
+    /// declaration of a variable named `my` or `dyn` (`dyn str = 'a'`). In the older form the second name is not a
+    /// builtin type and does not start with a capital letter.
     fn isOldCyberDecl(name: []const u8, second: []const u8) bool {
         if (!std.mem.eql(u8, name, "my") and !std.mem.eql(u8, name, "dyn")) return false;
         if (second.len == 0 or std.ascii.isUpper(second[0])) return false;
@@ -2944,8 +2955,8 @@ pub const Parser = struct {
         return true;
     }
 
-    /// The fix for a statement keyword of another language or of older Cyber at the start of a statement:
-    /// `def f(x):`, `class P:`, `import os`, `raise E()`, `throw error.X`, `match x:`.
+    /// Returns the message that tells how to fix a statement keyword of another language or of older Cyber at the start
+    /// of a statement: `def f(x):`, `class P:`, `import os`, `raise E()`, `throw error.X`, `match x:`.
     fn foreignStmtHint(name: []const u8) ?[]const u8 {
         const Hint = struct { []const u8, []const u8 };
         const hints = [_]Hint{
@@ -2965,7 +2976,8 @@ pub const Parser = struct {
         return null;
     }
 
-    /// `let x = 1`, `let x: int = 1`, `let mut x = 1`. `kw_pos` is the token index of the first keyword.
+    /// Reports a declaration with a foreign keyword: `let x = 1`, `let x: int = 1`, `let mut x = 1`. `kw_pos` is the
+    /// token index of the first keyword.
     fn reportForeignDeclError(self: *Parser, kw_pos: u32) anyerror {
         const src = self.ast.src;
         const kw_tok = self.tokens[kw_pos];
@@ -3042,7 +3054,7 @@ pub const Parser = struct {
         }, kw_tok.pos());
     }
 
-    /// A typed variable written without `var`: `name: T = v` or `name T = v`.
+    /// Reports a typed variable written without `var`: `name: T = v` or `name T = v`.
     /// `name_pos` and `type_pos` are token indexes.
     fn reportTypedDeclError(self: *Parser, name_pos: u32, type_pos: u32) anyerror {
         const src = self.ast.src;
@@ -3085,10 +3097,10 @@ pub const Parser = struct {
         return self.reportErrorAtSrc("To declare a typed variable, write `var {} {} = {}`.", &.{v(name), v(type_src), v(value)}, name_tok.pos());
     }
 
-    /// `for xs |&&x|:` changes the elements in place: it is `for 0..xs.len() |i|:` with `x := &&xs[i]` first in the
-    /// body and `_ = x` last, so the element stays borrowed through the body and the body can not change `xs`. `xs` is
-    /// read for each iteration, so it is a place without calls: a variable or a field of one (`self.items`). The
-    /// checker sees the loop as `ex_iterable` (`sema_stmt`).
+    /// Rewrites `for xs |&&x|:`, which changes the elements in place, to `for 0..xs.len() |i|:`. The body starts with
+    /// `x := &&xs[i]` and ends with `_ = x`, so the element stays borrowed through the body and the body cannot change
+    /// `xs`. `xs` is read for each iteration, so it must be a place without calls: a variable or a field of one
+    /// (`self.items`). `ex_iterable` marks the loop for the checker (`sema_stmt`).
     fn desugarForExBorrow(self: *Parser, iterable: *ast.Node, each: *ast.Node, count: ?*ast.Node, stmts: []*ast.Node,
         else_stmt: ?*ast.CatchStmt, ct: bool, start: u32) !*ast.Node {
         const pos = self.tokenPos(start);
@@ -3108,8 +3120,9 @@ pub const Parser = struct {
         if (std.mem.eql(u8, placeRootName(iterable), name.cast(.ident).name.slice())) {
             return self.reportErrorAtSrc("The element cannot have the name of the list that it is in. Give it another name.", &.{}, name.pos());
         }
-        // The nodes that the source does not have are placed on the `for` keyword, so a hover or a message on `xs` or
-        // `x` finds those. The hidden index of an inner loop hides the one of an outer loop.
+        // The nodes that are not in the source get the position of the `for` keyword, so that a hover or a message on
+        // `xs` or `x` finds the nodes of `xs` and `x`. The hidden index of an inner loop hides the one of an outer
+        // loop.
         const index = count orelse try self.ast.newNodeErase(.ident, .{
             .src = self.ast.src_id,
             .pos = pos,
@@ -3136,7 +3149,7 @@ pub const Parser = struct {
         const elem = try self.ast.newNodeErase(.index_expr, .{
             .left = iterable,
             .args = .{ .ptr = index_args.ptr, .len = 1 },
-            // Its source runs to the end of the capture: a message about `x` shows `xs |&&x`.
+            // The source of the element runs to the end of the capture, so a message about `x` shows `xs |&&x`.
             .end = name.end(),
         });
         const decl = try self.ast.newNodeErase(.var_decl, .{
@@ -3177,7 +3190,7 @@ pub const Parser = struct {
         };
     }
 
-    /// A variable or a field path of one (`a`, `a.b.c`): reading it twice runs no code.
+    /// Whether `node` is a variable or a field path of one (`a`, `a.b.c`). Reading such a place twice runs no code.
     fn isPlainPlace(node: *ast.Node) bool {
         return switch (node.type()) {
             .ident => true,
@@ -3202,7 +3215,7 @@ pub const Parser = struct {
         }
     }
 
-    /// `(a..b).step_by(k)` in a `for` header: a `for` range with a step.
+    /// Returns the range and the step of `(a..b).step_by(k)` in a `for` header, or null for another expression.
     fn steppedRange(expr: *ast.Node) ?struct { range: *ast.Range, step: *ast.Node } {
         if (!isStepByCall(expr)) return null;
         const call = expr.cast(.callExpr);
@@ -3213,7 +3226,7 @@ pub const Parser = struct {
         return .{ .range = child.cast(.range), .step = call.args.ptr[0] };
     }
 
-    /// `x.step_by(k)` with one positional argument.
+    /// Whether `expr` is `x.step_by(k)` with one positional argument.
     fn isStepByCall(expr: *ast.Node) bool {
         if (expr.type() != .callExpr) return false;
         const call = expr.cast(.callExpr);
@@ -3493,7 +3506,8 @@ pub const Parser = struct {
             .pos = self.tokenPos(start),
         });
 
-        // Parse body. `=> return x`, `=> break` and `=> continue` leave without a value: a block of one statement.
+        // Parse body. `=> return x`, `=> break` and `=> continue` leave without a value, so the body is a block of one
+        // statement.
         if (bodyExpr and !isJumpKeyword(self.peek().tag())) {
             const expr = (try self.parseExpr(.{})) orelse {
                 return self.reportError("Expected an expression.", &.{});
@@ -3604,9 +3618,9 @@ pub const Parser = struct {
         return self.parseStatement2(config);
     }
 
-    /// The deepest the parser's recursion may go (findings N-21). A term nested in parentheses, brackets, calls or
-    /// prefix operators takes one or two levels, a statement in a block one. Sema has its own, smaller limit
-    /// (`sema.max_nest`): this one keeps the parser and the formatter, which do not run sema, off the end of the
+    /// The limit of the parser's recursion depth (findings N-21). A term nested in parentheses, brackets, calls or
+    /// prefix operators takes one or two levels, and a statement in a block takes one. Sema has its own, smaller limit
+    /// (`sema.max_nest`). This limit keeps the parser and the formatter, which do not run sema, from overflowing the
     /// native stack.
     pub const max_nest = 1000;
 
@@ -3789,7 +3803,7 @@ pub const Parser = struct {
                 return try self.parseReturnStatement();
             },
             .const_k => {
-                // A `const` in a block is seen only there (`sema_local.declareLocalConst`).
+                // A `const` in a block is visible only in that block (`sema_local.declareLocalConst`).
                 return try self.parseConstDecl(start, .{ .attrs = &.{}, .hidden = false, .allow_static = true });
             },
             .global_k => {
@@ -3823,7 +3837,8 @@ pub const Parser = struct {
 
     fn reportErrorAtSrc(self: *Parser, format: []const u8, args: []const fmt.FmtValue, srcPos: u32) anyerror {
         if (self.recover) {
-            // A statement resumed after an error that fails at the same place again, or one that is parsed again.
+            // This place was already reported: a statement resumed after the error failed here again, or the statement
+            // was parsed again.
             if (std.mem.indexOfScalar(u32, self.error_positions.items, srcPos) != null) {
                 self.last_error_pos = srcPos;
                 return error.ParseError;
@@ -3836,7 +3851,7 @@ pub const Parser = struct {
         return self.reportFn(self, format, args, srcPos);
     }
 
-    /// `#` followed by a space or the line end is a comment written in another language's syntax.
+    /// Reports a `#` followed by a space or the line end, which is a comment in another language's syntax.
     fn checkPoundComment(self: *Parser, token: Token) !void {
         const pos = token.pos() + 1;
         if (pos < self.ast.src.len) {
@@ -4085,12 +4100,12 @@ pub const Parser = struct {
         return self.ast.dupeNodes(self.node_stack.items[arg_start..]);
     }
 
-    /// `for 0..n |_|:`. A loop that does not use its value has no capture.
+    /// Reports `for 0..n |_|:`. A loop that does not use its value has no capture.
     fn reportLoopPlaceholder(self: *Parser) anyerror {
         return self.reportErrorAt("A loop that does not use its value is written `for 0..n:` or `for xs:`. `|_|` is not allowed.", &.{}, self.next_pos);
     }
 
-    /// `s[:3]`, `s[2:]`, `s[1:3]`: Python's slice. The `:` is at the next token.
+    /// Reports Python's slice: `s[:3]`, `s[2:]`, `s[1:3]`. The `:` is the next token.
     fn reportPythonSlice(self: *Parser) anyerror {
         return self.reportErrorAt("A slice is written `s[..3]`, `s[2..]` or `s[1..3]`, not `s[:3]`.", &.{}, self.next_pos);
     }
@@ -4439,13 +4454,13 @@ pub const Parser = struct {
         return saved;
     }
 
-    /// The position of the `.` that continues a postfix chain on a later line, or null. The line must be indented
-    /// deeper than the statements of the block, and start with `.name`, `.?`, `.*`, `.!` or `?.`:
+    /// Returns the index of the token that continues a postfix chain on a later line, or null. The line must be
+    /// indented deeper than the statements of the block and must start with `.name`, `.?`, `.*`, `.!` or `?.`:
     ///
     ///     p := retry.exponential(time.millis(100))
     ///         .cap(time.seconds(5))
     ///
-    /// Blank and comment lines between are skipped. A line like that was an indentation error before.
+    /// Blank and comment lines in between are skipped. Such a line was an indentation error before.
     fn chainContinuation(self: *Parser) ?u32 {
         var i = self.next_pos;
         var indent: ?u32 = null;
@@ -4537,8 +4552,8 @@ pub const Parser = struct {
                     });
                 },
                 .bang => {
-                    // `res !else d` is written together. With a space, `f()! else` unwraps and the `else` belongs to an
-                    // `if` expression: `if (c) f()! else g()`.
+                    // The `!else` of `res !else d` is written without a space. With a space, `f()! else` unwraps and
+                    // the `else` belongs to an `if` expression: `if (c) f()! else g()`.
                     if (self.peekAhead(1).tag() == .else_k and self.tokenPos(self.next_pos + 1) == self.tokenPos(self.next_pos) + 1) {
                         break;
                     }
@@ -4574,8 +4589,9 @@ pub const Parser = struct {
                     });
                 },
                 .question => {
-                    // `opt?.name` is written together. The rest of the postfix chain runs on the payload, so it is the
-                    // body of the chain: `a?.b.c(1)` is `none` without reading `.b` or calling `.c` when `a` is `none`.
+                    // The `?.` of `opt?.name` is written without a space. The rest of the postfix chain runs on the
+                    // payload, so it becomes the body of the `opt_chain` node: when `a` is `none`, `a?.b.c(1)` is
+                    // `none` without reading `.b` or calling `.c`.
                     if (self.peekAhead(1).tag() != .dot or self.tokenPos(self.next_pos + 1) != self.tokenPos(self.next_pos) + 1) {
                         break;
                     }
@@ -4794,7 +4810,7 @@ pub const Parser = struct {
                 if (try self.parseOptName()) |name| {
                     if (name.pos() != self.tokenPos(start) + 1) {
                         // The literal's text runs from the `.` to the end of the name, and the name is that text
-                        // without the `.`. With whitespace in between no case could ever match.
+                        // without the `.`. With whitespace in between, the name could never match a case.
                         return self.reportErrorAtSrc("Expected the name right after `.`.", &.{}, self.tokenPos(start));
                     }
                     return @ptrCast(try self.ast.newLitNode(.dot_lit, self.tokenPos(start), name.end()));
@@ -5102,8 +5118,8 @@ pub const Parser = struct {
                     });
                 }
             },
-            // `fiber` and `spawn` are tight terms, so that a prefix operator takes one: `-spawn f(x).await()` is
-            // `-(spawn f(x).await())`.
+            // `fiber` and `spawn` are tight terms, so that a prefix operator applies to the whole term:
+            // `-spawn f(x).await()` is `-(spawn f(x).await())`.
             .fiber_k => {
                 self.advance();
                 if (self.peek().tag() == .colon) {
@@ -5268,7 +5284,7 @@ pub const Parser = struct {
         return try self.parseExprWithLeft(start, left, .{ .parse_infer_lambda = config.parse_infer_lambda });
     }
 
-    /// A term includes the following in order of precendence:
+    /// A term includes the following in order of precedence:
     /// 1. Postfix operators.
     /// 2. Tight prefix operators.
     /// 3. Spaced prefix operators.
@@ -5358,7 +5374,7 @@ pub const Parser = struct {
                 }
             },
             .fnsym_k => {
-                // `fnsym` only starts a type, also outside type declarations: a `const` template parameter
+                // `fnsym` always starts a type, also outside type declarations, as in the `const` template parameter
                 // `const HASH fnsym(K) -> int` (N-27).
                 return self.parseFuncSymType();
             },
@@ -5381,7 +5397,7 @@ pub const Parser = struct {
                     .end = self.tokenPos(end) + 1,
                 });
                 const term = try self.parseTightTermWithLeft(group, .{ .type_spec = config.type_spec });
-                // A group is a term. The caller goes on with the operators after it, so that the precedence of the
+                // A group is a term. The caller parses the operators after the group, so that the precedence of the
                 // operator before the group holds: `a - (b) / 2 + 1` is `(a - ((b) / 2)) + 1`.
                 return term;
             },
@@ -5731,8 +5747,8 @@ pub const Parser = struct {
         });
     }
 
-    /// `a, b = b, a + b` and `a, b := 0, 1`, after the first left expression. Each pair becomes an `assign_stmt` or a
-    /// `var_decl` of a `multi_stmt`.
+    /// Parses the rest of `a, b = b, a + b` or `a, b := 0, 1` after the first left expression. Each pair becomes an
+    /// `assign_stmt` or a `var_decl` of a `multi_stmt`.
     fn parseMultiStmt(self: *Parser, start: u32, first: *ast.Node) !*ast.Node {
         var lefts: std.ArrayList(*ast.Node) = .empty;
         defer lefts.deinit(self.alloc);
@@ -5924,7 +5940,8 @@ pub const Parser = struct {
             .right_brace => {
                 return self.newTokenNode(.returnStmt, start);
             },
-            // A `,` ends it only inside a list (`f(o ?else return, 2)`): `return ,a` is a missing value.
+            // A `,` ends the `return` only inside a list (`f(o ?else return, 2)`). Elsewhere, `return ,a` is a missing
+            // value.
             .comma => {
                 if (self.list_depth == 0) {
                     return self.reportError("Expected an expression after `return`.", &.{});
@@ -6051,7 +6068,7 @@ pub const Parser = struct {
             .index_expr,
             .ident => {},
             .opt_chain => {
-                // `a?.b = 1` would assign nothing when `a` is `none`, without a word.
+                // `a?.b = 1` would silently assign nothing when `a` is `none`.
                 return self.reportErrorAtSrc("Cannot assign through `?.`: there is no place to assign when the option is `none`. Unwrap it with `.?` (`opt.?.x = 1`), which panics on `none`.", &.{}, expr.pos());
             },
             else => {
@@ -6169,7 +6186,7 @@ pub const ResultView = struct {
     name: []const u8,
 };
 
-/// A name that can be an error set: `E`, `mod.E` or a parenthesized union `(A || B)`.
+/// Whether `node` can name an error set: `E`, `mod.E` or a parenthesized union `(A || B)`.
 fn isTypeNameNode(node: *ast.Node) bool {
     return switch (node.type()) {
         .ident => true,
@@ -6296,8 +6313,8 @@ fn defaultReportFn(p: *cy.Parser, format: []const u8, args: []const cy.fmt.FmtVa
     return error.ParseError;
 }
 
-/// A statement that leaves the code after `?else` or `!else` without a value: it can follow them on the same line
-/// without `:` (`?else return none`).
+/// Whether `tag` starts a `return`, `break` or `continue` statement. Such a statement leaves the code after `?else` or
+/// `!else` without a value, so it can follow `?else` or `!else` on the same line without `:` (`?else return none`).
 fn isJumpKeyword(tag: cy.tokenizer.TokenType) bool {
     return tag == .return_k or tag == .break_k or tag == .continue_k;
 }

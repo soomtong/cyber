@@ -44,7 +44,8 @@ const Collector = struct {
         return self.src[start..end];
     }
 
-    /// The range of the name is kept inside the range of the declaration, which the protocol requires.
+    /// The symbol of `decl`. The range of the name is kept inside the range of the declaration, which the protocol
+    /// requires.
     fn symbol(self: *Collector, decl: *Node, name: *Node, kind: Kind) Symbol {
         const len: u32 = @intCast(self.src.len);
         const name_pos = @min(name.pos(), len);
@@ -194,8 +195,8 @@ pub const Fold = struct {
     end_line: u32,
 };
 
-/// A line followed by more indented lines folds up to the last of them. Blank lines at the end of a block
-/// are left outside.
+/// The folds of `src`. A line followed by lines with a deeper indent folds up to the last of them. Blank lines at the
+/// end of a block are left outside.
 pub fn foldingRanges(alloc: std.mem.Allocator, src: []const u8) error{OutOfMemory}![]Fold {
     const Open = struct { line: u32, indent: u32 };
     var out: std.ArrayList(Fold) = .empty;

@@ -337,11 +337,10 @@ fn repl(alloc: std.mem.Allocator) !void {
     }
 }
 
-/// The program awaits a future that nothing completes: the CLI is not a host that completes futures.
-/// The eval is dropped and reported like a panic at the `await`.
-/// The CLI completes no futures. An eval that waits for one that is not a timer while timers are left (a scope
-/// deadline, a sleeping fiber) is resumed at the next timer: one of them can complete the future or cancel its
-/// fiber. Without timers the wait is over.
+/// Resumes an eval that awaits a future (`first` is its result) at each next timer, until it ends or no timer is
+/// left. Returns the last result code. The CLI is not a host that completes futures, but a timer (a scope deadline, a
+/// sleeping fiber) can complete the future or cancel its fiber. Without timers nothing completes the future: the
+/// caller then drops the eval and reports it like a panic at the `await` (`reportAbandonedAwait`).
 fn resumeAtTimers(vm: *c.VM, first: c.ResultCode, eval_res: *c.EvalResult) c.ResultCode {
     var res = first;
     while (res == c.Await) {

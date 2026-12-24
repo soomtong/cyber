@@ -331,8 +331,8 @@ test "Fibers that await host futures run interleaved, and the host sees all of t
     try zt.eq(null, C.vm_pending_future(vm));
 }
 
-/// Sleeps until the next timer is due. A sleep can end a few ms before the time the VM's clock reads (the
-/// Windows CI runner), so one sleep for `cl_vm_next_timer` is not enough: a host resumes and gets `CL_AWAIT` again.
+/// Sleeps until the next timer is due by the VM's clock. One sleep for `cl_vm_next_timer` is not enough: on the
+/// Windows CI runner a sleep can end a few ms early by that clock. A host that resumes then gets `CL_AWAIT` again.
 fn sleepUntilTimer(vm: *C.VM) void {
     while (true) {
         const ns = C.vm_next_timer(vm);
@@ -851,8 +851,8 @@ test "The limits of an eval carry over a suspension." {
     }
     C.vm_set_fuel(vm, 0);
 
-    // An interrupt request that arrives while the eval is suspended is dropped by the resume, like one that
-    // arrives before an eval starts. The time of the suspension is the host's.
+    // The resume drops an interrupt request that arrived while the eval was suspended, as the start of an eval drops
+    // one that arrived before it. The time of the suspension belongs to the host.
     try zt.eq(C.Await, C.vm_eval(vm,
         \\use host
         \\use test
@@ -1105,7 +1105,7 @@ test "cl_future_tag identifies the request of a pending future." {
     defer C.setSilent(false);
 
     var res: C.EvalResult = undefined;
-    // Futures that the script drops are freed and their addresses are used again. The tags stay apart.
+    // Futures that the script drops are freed and their addresses are used again. Each future still has its own tag.
     try zt.eq(C.Await, C.vm_eval(vm,
         \\use host
         \\use test

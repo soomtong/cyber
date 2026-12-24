@@ -30,7 +30,7 @@ while upper.read_line()! |line|:
     print(line)
 upper.wait()!
 
--- A `Process` that goes away stops its program: nothing is left running.
+-- When a `Process` value ends, here with the function, it stops its program: nothing is left running.
 fn first_line(cmd os.Cmd) -> !?str:
     p := cmd.start()!
     return p.read_line()!

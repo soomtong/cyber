@@ -56,13 +56,15 @@ fn (&Mortgage) payment(months int) -> int:
     growth := (1 + self.rate) ** float(months)
     return int(math.ceil(self.amount * self.rate * growth / (growth - 1)))
 
--- The payments that pay the loan back: how many, the last one, which can be smaller, and the interest of them all.
+-- The payments that pay the loan back: how many there are, the last one (it can be smaller than the others), and the
+-- interest in all of them.
 type Payoff:
     months   int
     last     int
     interest int
 
--- Pays `payment` each month until nothing is owed, or `none` when that takes more than `MaxYears`.
+-- Pays `payment` each month until nothing is owed and returns what that takes, or `none` when it takes more than
+-- `MaxYears`.
 fn (&Mortgage) pay_off(payment int) -> ?Payoff:
     balance, months, last, total := self.amount, 0, 0, 0
     while balance > 0:

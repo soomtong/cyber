@@ -201,8 +201,8 @@ pub fn stack_trace(t: *cy.Thread) anyerror!C.Ret {
     t.compact_trace.clearRetainingCapacity();
     try t.recordCurFrames();
 
-    // Drop the innermost frame, the host frame of this `stack_trace` call. The outermost frames (`main` and
-    // its callees) stay. Popping from the end used to drop those instead.
+    // Drop the innermost frame, the host frame of this `stack_trace` call. It is the first item. The last items are
+    // the outermost frames (`main` and its callees), which stay.
     if (t.compact_trace.items.len > 0 and t.compact_trace.items[0].pc == null) {
         _ = t.compact_trace.orderedRemove(0);
     }
@@ -449,7 +449,7 @@ pub fn enum_case(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
 }
 
 pub fn eval(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
-    // Not implemented. Aborted the host before.
+    // Not implemented. This used to abort the host.
     return c.reportError("`meta.eval` is not supported yet. Use the compile-time expression `#{}`.", ctx.node);
 }
 
@@ -462,8 +462,8 @@ pub fn error_(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
 pub fn log_(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     const val_t = ctx.func.instance.?.params[0].asPtr(*cy.Type);
     const val = ctx.args[0];
-    // A function that the host evaluates leaves its reference arguments to the call site (`matchGenericFuncCt`),
-    // an `EvalStr` among them. Releasing those here as well freed the string twice.
+    // The call site releases the reference arguments of a function that the host evaluates (`matchGenericFuncCt`),
+    // such as an `EvalStr`. Releasing them here too would free the string twice.
     defer if (!val_t.isObjectLike()) c.heap.destructValue2(val_t, val);
 
     var w = std.Io.Writer.Allocating.init(c.alloc);
@@ -580,8 +580,8 @@ pub fn load_(c: *cy.Chunk, cx: *cy.ConstEvalContext) !cy.TypeValue {
     const path = cx.args[0].asString();
     defer c.heap.release(cx.args[0]);
 
-    // The script reads at compile time with the host's authority. A host that keeps a script from C keeps it
-    // from the file system this way too. See `docs/decisions/project_meta_load_root.md`.
+    // The script reads at compile time with the host's authority. A host that denies C to a script with `deny_ffi`
+    // also denies it the file system here. See `docs/decisions/project_meta_load_root.md`.
     if (c.compiler.config.deny_ffi and !sema_expr.isBuiltinModuleNode(c, cx.node)) {
         return c.reportError("`meta.load` is not allowed. The host disabled C FFI for this script (`deny_ffi`), which also keeps it from reading files at compile time. Pass the file's contents to the script instead.", cx.node);
     }
@@ -608,7 +608,8 @@ pub fn load_(c: *cy.Chunk, cx: *cy.ConstEvalContext) !cy.TypeValue {
             return c.reportErrorFmt("`meta.load` cannot read `{}`: {}.", &.{v(path), v(@errorName(err))}, cx.node);
         };
         defer c.alloc.free(file_real);
-        // `/proj2/x` is not under `/proj`. A root that ends with a separator (`/`, `C:\\`) has it already.
+        // `/proj2/x` is not under `/proj`, so a separator must follow the root. A root such as `/` or `C:\\` already
+        // ends with one.
         const root_sep = root_real.len > 0 and std.Io.Dir.path.isSep(root_real[root_real.len - 1]);
         const inside = file_real.len > root_real.len and std.mem.startsWith(u8, file_real, root_real) and
             (root_sep or std.Io.Dir.path.isSep(file_real[root_real.len]));
@@ -616,8 +617,8 @@ pub fn load_(c: *cy.Chunk, cx: *cy.ConstEvalContext) !cy.TypeValue {
             return c.reportErrorFmt("`meta.load` reads files under the directory of the main source. `{}` leaves it. Copy the file next to the script, or pass its contents to the script.", &.{v(path)}, cx.node);
         }
     } else |err| {
-        // No real path on this platform (wasi): the path check above stands. Another failure would turn the check
-        // of symbolic links off, so it is an error.
+        // This platform has no real paths (wasi), so only the path check above applies. Any other failure is an error,
+        // because it would turn the check of symbolic links off.
         if (err != error.OperationUnsupported) {
             return c.reportErrorFmt("`meta.load` cannot open the directory of the main source: {}.", &.{v(@errorName(err))}, cx.node);
         }
@@ -632,7 +633,7 @@ pub fn load_(c: *cy.Chunk, cx: *cy.ConstEvalContext) !cy.TypeValue {
     return cy.TypeValue.init(c.sema.eval_str_t, str);
 }
 
-/// Whether the relative `path` stays inside its directory: a `..` never climbs above the start.
+/// Whether the relative `path` stays inside its directory, so that no `..` climbs above the start.
 fn pathStaysInside(path: []const u8) bool {
     var depth: usize = 0;
     var it = std.mem.tokenizeAny(u8, path, "/\\");
@@ -772,13 +773,14 @@ fn has_decl(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     defer c.heap.release(ctx.args[1]);
     const parent = try cy.cte.evalSym(c, parent_n);
     if (parent.type == .type_const) {
-        // The declarations are those of the type that the body returns: `S` in its own body is an error.
+        // The declarations are those of the type that the body returns, so the body is resolved first. Using `S` in its
+        // own body is an error.
         try cy.sema_type.resolve_type_const2(c, parent.cast(.type_const), parent_n);
     }
     const res = try c.getResolvedSym(parent, name, ctx.node);
     var has = res != null;
     if (!has) {
-        // An operator that a newtype takes from its field (`with Ops[`<`]`) is a declaration of the type too.
+        // An operator that a newtype takes from its field (`with Ops[`<`]`) also counts as a declaration of the type.
         if (parent.getStaticType()) |type_| {
             if (type_.kind() == .struct_t) {
                 for (0..@intFromEnum(cy.BinaryExprOp.dummy)) |i| {
@@ -924,8 +926,9 @@ pub fn type_of(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
         const res = try c.semaExpr(expr, .{});
         return cy.TypeValue.init(ctx.func.sig.ret, cy.Value.initPtr(res.type));
     }
-    // The expression is only looked at. Statements it lowers to (the hidden local of an `if` expression and its
-    // branches) go in a block behind `if false`, so they never run and its value is dropped where it ends.
+    // Only the type of the expression is needed, so the expression must not run. The statements it lowers to (such as
+    // the hidden local of an `if` expression and its branches) go in a block behind `if false`. The value is dropped at
+    // the end of that block.
     const block_id = try sema_local.pushBlock(c, expr);
     c.semaBlocks.items[block_id].type_of = true;
     const res = try c.semaExpr(expr, .{});
@@ -983,11 +986,11 @@ const field_init = cy.heap.field_init;
 
 fn type_info2(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !cy.Value {
     const info_t = (try c.findResolvedType("meta.TypeInfo", node)).?;
-    // The cases and the info structs are declared when `TypeInfo` is resolved. A `type.info` call that is
-    // evaluated before anything else used the type (at the top level of a script) comes here first.
+    // Resolving `TypeInfo` declares its cases and the info structs. A `type.info` call at the top level of a script can
+    // be evaluated before anything else used `TypeInfo`, so it is resolved here.
     try sema_type.ensure_resolved_type(c, info_t, c.ast.null_node);
-    // The type itself, for the same reason: a struct read by a top-level `#info := type.info(T)` has no fields
-    // until it is resolved.
+    // Resolve the type itself for the same reason. A struct that a top-level `#info := type.info(T)` reads has no
+    // fields until it is resolved.
     try sema_type.ensure_resolved_type(c, type_, node);
     if (cy.types.errSetOf(type_) != null) {
         // A value of an error set is an `error`.

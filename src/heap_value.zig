@@ -1004,7 +1004,7 @@ pub fn writeValue2(self: *const cy.Heap, w: anytype, val_static_t: cy.TypeId, va
     }
 }
 
-/// `bt.Error` for an error set type, whose values are `error` values.
+/// Returns `bt.Error` for an error set type, whose values are `error` values, and any other type as it is.
 fn errorSetAsError(self: *const cy.Heap, type_id: cy.TypeId) cy.TypeId {
     if (type_id < self.sema.types.items.len and cy.types.errSetOf(self.sema.types.items[type_id]) != null) {
         return bt.Error;

@@ -380,7 +380,7 @@ fn is_prefix_keyword(word str) -> bool:
 -- Decides for each operator whether it is binary, unary or part of an op assignment.
 fn (&Formatter) classify():
     -- For each open bracket, whether its closing bracket ends an operand.
-    -- It does not for a type such as `[]int`: `[]*int`.
+    -- In a type such as `[]int` it does not, so the `*` in `[]*int` is not binary.
     operands := []bool{}
 
     -- For each open bracket, whether it holds the condition of an `if`: `if (a) -b else b`.
@@ -741,7 +741,7 @@ fn (&Formatter) spacing(i int) -> int:
     else is_spaced_op(a) or is_spaced_op(b):
         want = 1
     else (a.text == '=' and !a.in_attr) or (b.text == '=' and !b.in_attr):
-        -- A field of a literal like an assignment. Only an attribute keeps its `=` as written.
+        -- The `=` of a field in a literal gets the spaces of an assignment. Only an attribute keeps its `=` as written.
         want = 1
 
     if want == 0 and keep == 1 and !can_join(a, b):

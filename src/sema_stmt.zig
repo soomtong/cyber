@@ -54,10 +54,12 @@ pub fn semaStmts(c: *cy.Chunk, stmts: []const *ast.Node) anyerror!void {
     }
 }
 
-/// The frame of a generator is saved at a `yield` and restored where the consumer calls `next`, which can be another
-/// place of the stack. A borrow of a variable of the generator would still point to the old place, so no variable of
-/// the generator can be borrowed while it waits. A `^T` variable is not the value: what it points to does not move.
-/// A borrow that the `yield` statement is the last one to name is read before the generator waits (`yield p.*`).
+/// Reports a variable of the generator that is borrowed while the generator waits at a `yield`. The frame is saved at
+/// the `yield` and restored where the consumer calls `next`, which can be another place of the stack. The borrow would
+/// still point to the old place. Two cases are allowed:
+/// - The variable is a `^T`. It is not the value itself, and what it points to does not move.
+/// - The `yield` statement is the last one that names the borrow (`yield p.*`). The borrow is read before the generator
+///   waits.
 fn checkNoBorrowAcrossYield(c: *cy.Chunk, node: *ast.Node) !void {
     var id: usize = c.proc().varStart;
     while (id < c.varStack.items.len) : (id += 1) {
@@ -86,8 +88,8 @@ fn borrowedByForLoop(c: *cy.Chunk, owner: sema.LocalId) bool {
     return false;
 }
 
-/// How many borrows of `owner` are held by a local of the current block that no statement after the current one
-/// names (`endBorrowsAfter` ends them after it).
+/// How many borrows of `owner` end with the current statement. They are held by locals of the current block that no
+/// later statement names (`endBorrowsAfter` ends them).
 fn borrowsEndAtStmt(c: *cy.Chunk, owner: sema.LocalId) usize {
     const ctx = c.stmt_ctx;
     if (ctx.block != c.semaBlocks.items.len - 1) return 0;
@@ -113,10 +115,11 @@ const BorrowEnd = struct {
 
 const BorrowEnds = std.ArrayListUnmanaged(BorrowEnd);
 
-/// Non-lexical borrow lifetimes. A local of the block that can hold a borrow stops counting as a borrow of its owner
-/// after the last statement of the block that names it, not at the end of the block. Only a local without a destructor
-/// ends early: a destructor runs at the end of the block and could read the borrow. A statement names the local when
-/// its source text has the name as a word, so a mention in a nested block, a lambda or a string interpolation counts.
+/// Ends the borrows whose last use is the statement `stmts[i]` (non-lexical borrow lifetimes). A local of the block
+/// that can hold a borrow stops counting as a borrow of its owner after the last statement of the block that names it,
+/// not at the end of the block. Only a local without a destructor ends early, because a destructor runs at the end of
+/// the block and could read the borrow. A statement names the local when its source text has the name as a word, so a
+/// mention in a nested block, a lambda or a string interpolation counts.
 /// See `docs/decisions/project_borrow_model.md` "비어휘적 수명".
 fn endBorrowsAfter(c: *cy.Chunk, ends: *BorrowEnds, stmts: []const *ast.Node, i: usize, var_start: usize) !void {
     // A local of the REPL's top level is read by later inputs.
@@ -130,8 +133,8 @@ fn endBorrowsAfter(c: *cy.Chunk, ends: *BorrowEnds, stmts: []const *ast.Node, i:
         const last = lastNamingStmt(c, stmts, i, local.name()) orelse continue;
         try ends.append(c.alloc, .{ .local = @intCast(id), .last = last });
     }
-    // A local that another live local points into (`hr := &h`) keeps its borrows while that local lives: a borrow
-    // that is read through it (`hr.b`) needs them. It ends after a later statement.
+    // A local that another live local points into (`hr := &h`) keeps its borrows while the other one lives, because a
+    // borrow that is read through the other one (`hr.b`) needs them. Such a local ends after a later statement.
     var progress = true;
     while (progress) {
         progress = false;
@@ -167,8 +170,9 @@ fn endBorrowsAfter(c: *cy.Chunk, ends: *BorrowEnds, stmts: []const *ast.Node, i:
     try cy.sema_alias.endFreeHolds(c, stmts[i]);
 }
 
-/// The borrow capture of a `switch` case (`Block.end_capture`), which is declared before the statements of the case, ends
-/// after the last one that names it: `case .s |&x|: n := x.len(); c.s = Ch.n(n)` can change what it borrowed.
+/// Adds the borrow capture of a `switch` case (`Block.end_capture`) to `ends`. The capture is declared before the
+/// statements of the case and ends after the last statement that names it. The case can then change what the capture
+/// borrowed: `case .s |&x|: n := x.len(); c.s = Ch.n(n)`.
 fn addCaptureEnd(c: *cy.Chunk, ends: *BorrowEnds, stmts: []const *ast.Node) !void {
     const id = c.block().end_capture;
     if (id == cy.NullId) return;
@@ -189,7 +193,7 @@ pub fn namesLocal(c: *cy.Chunk, stmts: []const *ast.Node, name: []const u8) bool
     return namesWord(code, name);
 }
 
-/// The index of the last statement from `i` on whose source text names `name`, or null when it can not be told.
+/// The index of the last statement from `i` on whose source text names `name`, or null when it cannot be told.
 pub fn lastNamingStmt(c: *cy.Chunk, stmts: []const *ast.Node, i: usize, name: []const u8) ?usize {
     const src_id = stmts[i].src();
     var last = i;
@@ -208,9 +212,9 @@ pub fn lastNamingStmt(c: *cy.Chunk, stmts: []const *ast.Node, i: usize, name: []
     return last;
 }
 
-/// Whether a statement is a declaration of the top level that can not read the locals of the main block: a function
-/// does not capture them, and a type, a `const`, a `global` or an import is evaluated apart from them (N-44:
-/// `fn later(): r := 5` after `r := &h.xs[0]` kept the borrow of `r` to the end).
+/// Whether a statement is a declaration of the top level that cannot read the locals of the main block. A function
+/// does not capture them, and a type, a `const`, a `global` or an import is evaluated apart from them. Without this
+/// check, `fn later(): r := 5` after `r := &h.xs[0]` would keep the borrow of `r` to the end (N-44).
 fn isStaticDecl(stmt: *ast.Node) bool {
     return switch (stmt.type()) {
         .funcDecl, .template, .struct_decl, .cstruct_decl, .cunion_decl, .custom_type_decl, .enumDecl, .impl_decl,
@@ -270,9 +274,9 @@ fn declaresLocal(stmt: *ast.Node) bool {
     };
 }
 
-/// With error recovery, a statement that failed in an earlier pass of the body is skipped (`BodyRecover`).
-/// The block is then taken as not reaching its end: a `return` that is skipped does not leave the function
-/// without one.
+/// Checks a statement. With error recovery, a statement that failed in an earlier pass of the body is skipped
+/// (`BodyRecover`). The block then counts as not reaching its end, so that a skipped `return` does not make the
+/// function look like one without a `return`.
 /// When the statement fails, the innermost statement of the body that failed is recorded for the next pass.
 pub fn semaStmt(c: *cy.Chunk, node: *ast.Node) !void {
     try sema.enterNest(c, node);
@@ -320,7 +324,7 @@ fn semaStmt1(c: *cy.Chunk, node: *ast.Node) !void {
         }
         return err;
     };
-    // A failure inside that was handled is not one of the body's.
+    // A failure inside the statement that was handled is not a failure of the body.
     comp.recover_failed_stmt = null;
 }
 
@@ -333,12 +337,13 @@ fn semaExprStmt(c: *cy.Chunk, node: *ast.Node) !void {
     try semaExprStmtEnd(c, expr, var_start, node);
 }
 
-/// `f() !else |err|: block` as a statement is `try: f()!` with `else |err|: block`. A statement has no value to give
-/// after the block, so the block may reach its end, and the statement goes on after it: `os.remove_file(p) !else |err|:
-/// print(err)`. As an expression the block must still end (`return`, `break`, ...), since the expression needs a value.
+/// Checks `f() !else |err|: block` as a statement. It means `try: f()!` with `else |err|: block`. A statement needs no
+/// value after the block, so the block may reach its end, and the program goes on after the statement:
+/// `os.remove_file(p) !else |err|: print(err)`. In an expression the block must still leave (`return`, `break`, ...),
+/// because the expression needs a value.
 fn semaElseBlockStmt(c: *cy.Chunk, unwrap: *ast.UnwrapResOrBlock, node: *ast.Node) !void {
-    // The call first, where the statement is: a `!` in its arguments goes out of the function or to a `try` around,
-    // not to the block.
+    // The call is checked first, outside of the block. A `!` in its arguments leaves the function or goes to an
+    // enclosing `try`, not to the block.
     const var_start = c.varStack.items.len;
     const res = try c.sema_expr_cstr_template(unwrap.res, c.sema.result_tmpl);
     const res_local = try sema_local.declareHiddenLocal(c, "_else_res", res.type, res, unwrap.res);
@@ -386,7 +391,7 @@ pub fn semaExprStmtEnd(c: *cy.Chunk, expr: sema.ExprResult, var_start: usize, no
         if (expr.type.kind() == .result) {
             return c.reportErrorFmt("The error case of `{}` is not handled. Add `!` after the call to unwrap it, or handle the error with `!else` or `try`.", &.{v(name)}, node);
         } else {
-            // The fix with the statement's own text, when it is short (`xs.pop()`).
+            // Shows the fix with the text of the statement when that text is short (`xs.pop()`).
             if (node.src() == c.id) {
                 const text = c.ast.nodeString(node);
                 if (text.len <= 60 and std.mem.indexOfScalar(u8, text, '\n') == null) {
@@ -525,10 +530,10 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                 const iter_ir = iterable_init.ir;
                 const branch_iter = try cy.sema_alias.markLoopBranches(c, iterable_init.ir, created, global_created);
                 mark_global: {
-                    // A loop over what a global list or map holds (`for M['a'].span() |x|:`, N-49): the body can
-                    // change the global by its name, so the global is marked while the loop runs. Through a hidden
-                    // local (`M.get_or_put(k, v)`) there is no place to mark. A branch value marked what its branches
-                    // borrowed (`markLoopBranches`).
+                    // The loop iterates what a global list or map holds (`for M['a'].span() |x|:`, N-49). The body can
+                    // change the global by its name, so the global is marked while the loop runs. There is no place
+                    // to mark when the iterable comes through a hidden local (`M.get_or_put(k, v)`). For a branch
+                    // value, `markLoopBranches` has marked what the branches borrowed.
                     var root: ?*ir.Expr = null;
                     if (sema_borrow.globalBufferRoot(c, iterable_init.ir, &root)) {
                         const g = root orelse if (branch_iter and !sema_borrow.borrowsIntoUnmarkedBranch(c, iterable_init.ir))
@@ -544,8 +549,8 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                 }
                 if (!branch_iter) try cy.sema_alias.markLoopCalls(c, iter_ir, false);
                 if (iterable_init.type.kind() == .borrow or iterable_init.type.kind() == .ex_borrow) {
-                    // A borrowed iterable (`a &[]int`) is iterated in place, like `for a.* |x|:`. Borrowing the
-                    // borrow asked for `iterator(&&[]int)`.
+                    // A borrowed iterable (`a &[]int`) is iterated in place, like `for a.* |x|:`. A borrow of the
+                    // borrow would ask for `iterator(&&[]int)`.
                     iterable_init = try sema_expr.semaDeref(c, iterable_init, iterable_n);
                 }
                 var iterable_expr = iterable_init;
@@ -556,8 +561,9 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                     if (iterable_expr.type.info.borrow_only and iterable_expr.resType == .value and
                         iterable_expr.data.value.parent_local != null)
                     {
-                        // A borrow container that a call gives (`for xs[..] |p|:`) is held by a local that borrows
-                        // what it borrows, so an element borrows from that owner, not from a temporary value.
+                        // A borrow container that a call returns (`for xs[..] |p|:`) is kept in a hidden local. The
+                        // local borrows from the owner that the container borrows from, so an element borrows from
+                        // that owner and not from a temporary value.
                         const owned = try sema_move.semaOwn(c, iterable_expr, iterable_n);
                         const span_v = try sema_local.declareHiddenLocal(c, "_span", owned.type, owned, iterable_n);
                         try sema_borrow.bindBorrowLocal(c, span_v.id, iterable_expr);
@@ -589,7 +595,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                 }
                 // The loop borrows the iterable until it ends.
                 try sema_borrow.bindBorrowLocal(c, iterable_v.id, iterable_expr);
-                // The iterator can keep a pointer into the value, so the value can not be replaced in the loop.
+                // The iterator can keep a pointer into the value, so the value cannot be replaced in the loop.
                 c.varStack.items[iterable_v.id].borrow_inline = false;
                 const iterable = try sema_expr.semaLocal(c, iterable_v.id, node);
 
@@ -687,9 +693,9 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                             // A move of the capture or of the index is a move in their block, which ends with the
                             // iteration.
                             endPlainBlockMoves(c_, block_idx);
-                            // The capture and the index end with the body: a `continue` that jumps to the end of
-                            // this block destructs them like this end does (`semaContinue`). A path that moved one
-                            // and a path that did not then meet with nothing left to destruct.
+                            // The capture and the index end with the body. A `continue` that jumps to the end of
+                            // this block destructs them too (`semaContinue`). When a path that moved one of them
+                            // meets a path that did not, nothing is left to destruct.
                             if (c_.block().endReachable) {
                                 try sema_local.semaDestructBlock2(c_, &c_.semaBlocks.items[block_idx - 1]);
                             }
@@ -774,8 +780,9 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                         return c.reportErrorFmt("An `else` block of `for` handles the error of an iterator that can fail, and `{}` returns `{}`. Remove the `else` block.", &.{v(next_name), v(type_name)}, @ptrCast(else_stmt));
                     }
                     if (each_n != null and stmt.each.?.type() != .borrow and next.type.kind() == .option) {
-                        // `for a |r|` copies each element (`next` of `Array` does). The capture of an `if` or
-                        // `while` unwrap would take a `NoCopy` payload, and the error would come from `next`.
+                        // `for a |r|` copies each element (`next` of `Array` does), so a `NoCopy` element is reported
+                        // here. The capture of an `if` or `while` unwrap would take the payload, and the error would
+                        // then come from `next`.
                         const elem_t = next.type.cast(.option).child_t;
                         if (elem_t.info.no_copy) {
                             const name = try c.sema.allocTypeName(elem_t);
@@ -789,7 +796,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                         .stmt = stmt,
                         .counterv = counterv,
                         .outer = outer,
-                        // As written: `v[..]` is read out of a hidden local by now.
+                        // The iterable as written. By now `v[..]` is read out of a hidden local.
                         .iterable = iter_ir,
                         .deep_capture = if (each_n != null and each_n.?.type() == .ident and deep_iter) c.nodeString(each_n.?) else null,
                     };
@@ -802,8 +809,8 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                         if (!copies) closure_data.loop_mark = loop_mark;
                         closure_data.borrow_capture = c.nodeString(each_n.?);
                     }
-                    // `|&&x|` changes the elements of a list or of a vector in place, so a write to a field of the
-                    // copy is a mistake.
+                    // The capture of `|x|` is a copy of the element, so a write to one of its fields is a mistake.
+                    // `|&&x|` changes the elements of a list or of a vector in place.
                     if (each_n != null and stmt.each.?.type() == .ident and std.mem.eql(u8, next_name, "next") and
                         (copies or iterable_init.type.isInstanceOf(c.sema.slice_tmpl) or iterable_init.type.isInstanceOf(c.sema.array_tmpl)))
                     {
@@ -941,7 +948,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                         _ = opt_local;
                         c_.block().move_branch = .plain;
                         const stmt_: *ast.WhileUnwrapStmt = @ptrCast(@alignCast(data));
-                        // The option expression is checked and owned by now.
+                        // By now the option expression is checked and owned.
                         try checkLoopCondMoves(c_, c_.semaBlocks.items.len - 2, stmt_.opt);
                         try semaStmts(c_, stmt_.stmts);
                         try semaContinue(c_, @ptrCast(stmt_));
@@ -1119,9 +1126,9 @@ fn beginLoopBlock(c: *cy.Chunk, wrap: usize) void {
     c.block().loop_wrap = @intCast(wrap);
 }
 
-/// Ends the wrap block of a loop (the current block), after the loop statement. The outer locals that a `break` moved
-/// are destructed here for the other ways out of the loop (its end, a `break` that moved nothing), and before each
-/// `break` that moved other locals, so they are dead after the loop on every path.
+/// Ends the wrap block of a loop (the current block), after the loop statement. An outer local that a `break` moved
+/// must be dead after the loop on every path. For the other ways out of the loop (its end, a `break` that moved
+/// nothing) it is destructed here. A `break` that moved other locals destructs it before it jumps.
 /// See `docs/decisions/project_last_use.md`.
 fn popLoopWrap(c: *cy.Chunk, wrap: usize, node: *ast.Node) !void {
     const b = c.semaBlocks.items[wrap];
@@ -1167,8 +1174,8 @@ fn popLoopWrap(c: *cy.Chunk, wrap: usize, node: *ast.Node) !void {
     }
 }
 
-/// Ends a block whose moves of outer locals are moves of the block around it (`MoveBranch.plain`): a local of that
-/// block is moved like by a statement of it.
+/// Ends a block whose moves of outer locals count as moves of the block around it (`MoveBranch.plain`). A local of the
+/// surrounding block is then moved as if a statement of that block had moved it, so its entry is removed.
 fn endPlainBlockMoves(c: *cy.Chunk, idx: usize) void {
     const parent_start = c.semaBlocks.items[idx - 1].varStart;
     var i: usize = c.semaBlocks.items[idx].moves_start;
@@ -1179,8 +1186,8 @@ fn endPlainBlockMoves(c: *cy.Chunk, idx: usize) void {
     }
 }
 
-/// The moves of outer locals since `start` were made on paths that do not reach this point (they left with `return`
-/// or a `break`): the locals are alive here.
+/// Makes the outer locals that were moved since `start` alive again. The paths that moved them left with `return` or a
+/// `break` and do not reach this point.
 fn restoreMoves(c: *cy.Chunk, start: usize) void {
     for (c.branch_moves.items[start..]) |id| {
         c.varStack.items[id].type = .local;
@@ -1188,8 +1195,8 @@ fn restoreMoves(c: *cy.Chunk, start: usize) void {
     c.branch_moves.items.len = start;
 }
 
-/// The body of the loop block `idx` goes on to the next iteration here. A local that is declared outside the loop
-/// and was moved on the way would be read again.
+/// Reports a local that is declared outside the loop and was moved on the way to this point. The body of the loop
+/// block `idx` goes on to the next iteration here, which would read the local again.
 fn checkLoopMoves(c: *cy.Chunk, idx: usize, node: *ast.Node) !void {
     const b = c.semaBlocks.items[idx];
     if (b.loop_wrap == cy.NullId or !c.block().endReachable) return;
@@ -1201,9 +1208,10 @@ fn checkLoopMoves(c: *cy.Chunk, idx: usize, node: *ast.Node) !void {
     }
 }
 
-/// The condition of a `while` loop (or the option of `while opt |v|`) was checked in the loop block `idx`. It runs
-/// before every iteration, also the one that ends the loop: a local that is declared outside the loop can not move in
-/// it. A move that stayed in `Chunk.branch_moves` would count as a move of a body that then leaves the loop.
+/// Reports a move of an outer local in the condition of a `while` loop (or in the option of `while opt |v|`), which was
+/// checked in the loop block `idx`. The condition runs before every iteration, and also when it ends the loop, so a
+/// local that is declared outside the loop cannot move in it. If the move stayed in `Chunk.branch_moves`, it would
+/// count as a move of a body that then leaves the loop.
 fn checkLoopCondMoves(c: *cy.Chunk, idx: usize, node: *ast.Node) !void {
     const b = c.semaBlocks.items[idx];
     const wrap_start = c.semaBlocks.items[b.loop_wrap].varStart;
@@ -1214,9 +1222,9 @@ fn checkLoopCondMoves(c: *cy.Chunk, idx: usize, node: *ast.Node) !void {
     }
 }
 
-/// A `break` of the loop block `idx` after the body moved outer locals: it jumps to the end of the wrap block of the
-/// loop. Returns false when nothing was moved. The locals are dead after the loop: `popLoopWrap` destructs them on
-/// the other ways out, and the ones that another such `break` moved in the slot before this one.
+/// Generates a `break` of the loop block `idx` after the body moved outer locals. It jumps to the end of the wrap block
+/// of the loop. Returns false when nothing was moved. The moved locals are dead after the loop: `popLoopWrap` destructs
+/// them on the other ways out. The slot before this `break` is for the locals that only another such `break` moved.
 fn semaMovedBreak(c: *cy.Chunk, idx: usize, node: *ast.Node) !bool {
     const wrap = c.semaBlocks.items[idx].loop_wrap;
     if (wrap == cy.NullId or !c.block().endReachable) return false;
@@ -1279,8 +1287,8 @@ fn semaContinue(c: *cy.Chunk, node: *ast.Node) !void {
     try checkLoopMoves(c, idx, node);
     const b = &c.semaBlocks.items[idx];
     if (b.pre_continue_block != cy.NullId) {
-        // With the locals of the block around the body (the capture and the index of `for xs |i, x|`): they are dead
-        // after the body, whichever path moved them.
+        // Also destructs the locals of the block around the body (the capture and the index of `for xs |i, x|`). They
+        // are dead after the body, whichever path moved them.
         const pre_cont_block = &c.semaBlocks.items[b.pre_continue_block - 1];
         try sema_local.semaDestructBlock2(c, pre_cont_block);
         _ = try c.ir.pushStmt(.break_, node, .{ .block_offset = @intCast(b.pre_continue_block - start) });
@@ -1291,8 +1299,9 @@ fn semaContinue(c: *cy.Chunk, node: *ast.Node) !void {
     c.block().endReachable = false;
 }
 
-/// An `!else` or `?else` block reaches its end. Says how it can end here: `return` only in a function, `break` and
-/// `continue` only in a loop. The main block can not `return`, so it gets the other forms.
+/// Reports an `!else` or `?else` block that reaches its end. The message says how the block can end here: `return` only
+/// in a function, `break` and `continue` only in a loop. The main block cannot `return`, so its message gives the other
+/// forms.
 pub fn reportElseBlockEnd(c: *cy.Chunk, kind: enum { result, option }, node: *ast.Node) anyerror {
     const op: []const u8 = if (kind == .result) "!else" else "?else";
     const in_func = c.proc().func != null;
@@ -1319,8 +1328,8 @@ pub fn semaReturnExpr(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) !voi
     return semaReturnExpr2(c, expr, null, node);
 }
 
-/// `value_start`: `expr` is the value of a `return` of the program, whose hidden locals start there. Null for an error that
-/// leaves the function (`f()!`).
+/// `value_start` is where the hidden locals of `expr` start when `expr` is the value of a `return` that the program
+/// wrote. It is null for an error that leaves the function (`f()!`).
 fn semaReturnExpr2(c: *cy.Chunk, expr: sema.ExprResult, value_start: ?usize, node: *ast.Node) !void {
     _ = try c.ir.pushStmt(.set_ret, node, .{
         .right = expr.ir,
@@ -1397,8 +1406,8 @@ pub fn semaReturn(c: *cy.Chunk, node: *ast.Node) !void {
         const expr = try sema_init.semaInitChoice(c, ret_t, 1, 1, voidv, node);
         try semaReturnExpr(c, expr, node);
     } else if (proc.soft_ret_fits) |fits| {
-        // The lambda is the argument of an overload: a mismatch of the overload, like a value of another type
-        // (`semaReturnExprStmt2`).
+        // The lambda is the argument of an overload. The missing value is a mismatch of the overload, like a value of
+        // another type (`semaReturnExprStmt2`).
         fits.* = false;
     } else {
         const ret_name = try c.sema.allocTypeName(ret_t);
@@ -1414,10 +1423,11 @@ pub fn semaReturnExprStmt(c: *cy.Chunk, child: *ast.Node, ret_opt: ?*cy.Type, no
     return semaReturnExprStmt2(c, child, ret_opt, null, node);
 }
 
-/// With `opt_fits`, an expression whose type does not fit `ret_opt` is not reported: `opt_fits` is set to false,
-/// no return is generated and the type of the expression is returned. The caller drops the function
-/// (`sema_local.dropLambdaProc`). `opt_fits` is never set to true: the `return`s of a block share it.
-/// An error inside the expression is reported as usual.
+/// Checks a `return` with the value `child`. Returns the type of the value after it is fitted to `ret_opt`, or the
+/// option type that `next` returns in a generator. With `opt_fits`, an expression whose type does not fit `ret_opt` is
+/// not reported. Instead `opt_fits` is set to false, no return is generated, and the type of the expression is
+/// returned. The caller then drops the function (`sema_local.dropLambdaProc`). `opt_fits` is never set to true, because
+/// the `return`s of a block share it. An error inside the expression is reported as usual.
 pub fn semaReturnExprStmt2(c: *cy.Chunk, child: *ast.Node, ret_opt: ?*cy.Type, opt_fits: ?*bool, node: *ast.Node) !*cy.Type {
     const proc = c.proc();
     if (proc.func != null and proc.func.?.info.generator) {
@@ -1441,8 +1451,9 @@ pub fn semaReturnExprStmt2(c: *cy.Chunk, child: *ast.Node, ret_opt: ?*cy.Type, o
         });
         const b = c.procBlock();
         try sema_local.semaDestructBlock2(c, b);
-        // `next` returns the value and the generator stays open for one more `next`, which returns `none` and
-        // ends it, so a `for` loop or `collect()` stops there. The locals are already destructed: no deinit code.
+        // `next` returns the value, and the generator stays open for one more `next`. That one returns `none` and ends
+        // the generator, so a `for` loop or `collect()` stops there. The locals are already destructed, so the `yield`
+        // has no deinit code.
         _ = try c.ir.pushStmt(.yield, node, .{
             .deinit_head = null,
             .ret_opt_t = opt_t,
@@ -1485,7 +1496,7 @@ pub fn semaReturnExprStmt2(c: *cy.Chunk, child: *ast.Node, ret_opt: ?*cy.Type, o
                 .fit_target = false,
             });
         } else if (opt_fits) |fits| {
-            // This expression only: an earlier `return` of the block can have set `fits` to false.
+            // Holds the result of this expression only. An earlier `return` of the block can have set `fits` to false.
             var expr_fits = true;
             expr = try sema_expr.semaExprCstrSoft(c, child, ret_t, &expr_fits);
             if (!expr_fits) {
@@ -1591,9 +1602,10 @@ fn semaIfBlock(c: *cy.Chunk, cond_n: *ast.Node, stmts: []const *ast.Node, outer:
 }
 
 /// `cond_moves_end` receives the length of `Chunk.branch_moves` after the condition.
-/// The condition of an `if` or `while` statement. The hidden locals that it declares (`_temp` of `hh.items()`, the
-/// `_mark` of a `scope` call that returns a borrow) end with it, like those of a statement: the value is kept in a
-/// hidden local, and the body can change what they borrowed (`while hh.items().len() < 4: h2.xs = ...`).
+/// Checks the condition of an `if` or `while` statement. The hidden locals that the condition declares (`_temp` of
+/// `hh.items()`, the `_mark` of a `scope` call that returns a borrow) end with it, like those of a statement, so the
+/// body can change what they borrowed (`while hh.items().len() < 4: h2.xs = ...`). The value of the condition is kept
+/// in a hidden local of its own.
 fn semaCondExpr(c: *cy.Chunk, cond_n: *ast.Node) !sema.ExprResult {
     const var_start = c.varStack.items.len;
     const cond = try c.semaExprCstr(cond_n, c.sema.bool_t);
@@ -1653,9 +1665,9 @@ fn semaElseIfBlock(c: *cy.Chunk, block: *ast.ElseIfBlock, outer: usize, is_last:
     return semaIfBlock2(c, block.cond, block.stmts, outer, is_last, end_reachable, if_stmt, null, node);
 }
 
-/// `xs` of `for xs |&&x|` is a list or a vector that the program can borrow in place: not a map or an iterator, whose
-/// `len` and index the loop would call, and not a list that a global holds, whose elements a call in the body could
-/// move (N-47).
+/// Checks that `xs` of `for xs |&&x|` is a list or a vector that the program can borrow in place. These are reported:
+/// - a map or an iterator, whose `len` and index the loop would call.
+/// - a list that a global holds, whose elements a call in the body could move (N-47).
 fn checkExIterable(c: *cy.Chunk, iterable: *ast.Node) !void {
     const res = try c.semaExprSkipSym(iterable, .{});
     var t = res.type;
@@ -1719,11 +1731,13 @@ fn semaIfUnwrapBlock2(c: *cy.Chunk, opt: sema.ExprResult, opt_n: *ast.Node, opt_
     }
 }
 
-/// `opt_id` is the hidden local that owns the option. A `NoCopy` payload moves out of it to the capture: the option
-/// is then dead in the branch (it has nothing left to destruct). `opt_owner` is the local that the option was read
-/// from, or `opt_id` for a new value: a borrow payload points to what it borrows, so the capture borrows from it
-/// until the branch ends. `elem_of` is the local that a `for` loop reads the elements of a vector or a span through
-/// (`sema_borrow.bindCaptureCopy`).
+/// Declares the capture of an option unwrap in the branch that has the payload.
+/// - `opt_id` is the hidden local that owns the option. A `NoCopy` payload moves out of it to the capture. The option
+///   is then dead in the branch, since it has nothing left to destruct.
+/// - `opt_owner` is the local that the option was read from, or `opt_id` for a new value. A borrow payload points to
+///   what `opt_owner` borrows, so the capture borrows from `opt_owner` until the branch ends.
+/// - `elem_of` is the local through which a `for` loop reads the elements of a vector or a span
+///   (`sema_borrow.bindCaptureCopy`).
 fn semaCaptureUnwrap(c: *cy.Chunk, opt: sema.ExprResult, opt_id: sema.LocalId, opt_owner: sema.LocalId,
     elem_of: ?sema.LocalId, get_opt: sema.ExprResult, capture: *ast.Node) !void {
     const opt_t = opt.type;
@@ -1904,11 +1918,11 @@ fn semaIfUnwrapStmt(c: *cy.Chunk, stmt: *ast.IfUnwrapStmt) !void {
     }
 }
 
-/// A lambda whose return type is inferred from its body (`fn(x str) => expr`, or `|x| expr` for a function type that
-/// infers its result, `fn(T) -> %U`) has no signature while the body is checked the first time. What leaves the lambda
-/// early needs the return type, so nothing is generated for it: the exit is noted in the proc and true is returned.
-/// The code of this check is dropped, and the body is checked again with the return type that this check gives
-/// (`sema_expr.semaLambdaInferRetBody`).
+/// Notes an early exit of a lambda whose return type is not known yet, and returns true. Returns false for any other
+/// function. A lambda whose return type is inferred from its body (`fn(x str) => expr`, or `|x| expr` for a function
+/// type that infers its result, `fn(T) -> %U`) has no signature while the body is checked the first time. An early exit
+/// needs the return type, so nothing is generated for it. The code of this check is dropped, and the body is checked
+/// again with the return type that this check gives (`sema_expr.semaLambdaInferRetBody`).
 fn noteInferRetExit(c: *cy.Chunk, kind: enum { bang, ret }) bool {
     const proc = c.proc();
     const func = proc.func orelse return false;
@@ -1921,11 +1935,13 @@ fn noteInferRetExit(c: *cy.Chunk, kind: enum { bang, ret }) bool {
     return true;
 }
 
-/// The value of a `return` in the first check of a lambda with a block that infers its return type
-/// (`sema_expr.semaLambdaMultiInferRet`). The value is checked without a target and its type is noted: the first
-/// type is the result type, a `!T` after a `T` makes it `!T`, and an error (`return error.Failed`) makes it `!U`.
-/// The other values are checked against the result type by the second check. A value that has no type without a
-/// target (`none`, `{...}`, `.name`) is only noted, and so is a `never` value (`return panic(...)`).
+/// Notes the type of a `return` value in the first check of a lambda with a block that infers its return type
+/// (`sema_expr.semaLambdaMultiInferRet`). The value is checked without a target:
+/// - The first type is the result type. A `!T` after a `T` makes it `!T`, and an error (`return error.Failed`) makes it
+///   `!U`.
+/// - The other values are checked against the result type by the second check.
+/// - A value that has no type without a target (`none`, `{...}`, `.name`) is only noted, and so is a `never` value
+///   (`return panic(...)`).
 fn noteInferRetValue(c: *cy.Chunk, child: *ast.Node) !void {
     const proc = c.proc();
     var value = child;
@@ -1959,9 +1975,9 @@ fn noteInferRetValue(c: *cy.Chunk, child: *ast.Node) !void {
     }
 }
 
-/// A `!` that leaves a lambda whose inferred return type `U` is not a `!T` (`Proc.infer_ret_open`): the first check
-/// did not see this `!`, which is in the value of a `return`. The same as `noteInferRetExit`: the body is checked
-/// again with `!U`.
+/// Notes a `!` that leaves a lambda whose inferred return type `U` is not a `!T` (`Proc.infer_ret_open`), and returns
+/// true. The first check did not see this `!`, because it is in the value of a `return`. As with `noteInferRetExit`,
+/// the body is checked again, here with `!U`.
 fn noteInferRetBang(c: *cy.Chunk) bool {
     const proc = c.proc();
     if (!proc.infer_ret_open) return false;
@@ -1970,8 +1986,8 @@ fn noteInferRetBang(c: *cy.Chunk) bool {
     return true;
 }
 
-/// What a failing `!` does with its error: it goes to the `else` block of the enclosing `try`, or the function
-/// returns it, or the main block panics.
+/// Generates what a failing `!` does with its error. The error goes to the `else` block of the enclosing `try`.
+/// Without a `try`, the function returns it, or the main block panics.
 pub fn semaPropagateError(c: *cy.Chunk, err: sema.ExprResult, node: *ast.Node) !void {
     const proc = c.proc();
     if (proc.try_ctx) |*try_ctx| {
@@ -2006,8 +2022,8 @@ pub fn semaPropagateError(c: *cy.Chunk, err: sema.ExprResult, node: *ast.Node) !
         } else {
             if (noteInferRetBang(c)) return;
             if (proc.soft_ret_fits) |fits| {
-                // The lambda is the argument of an overload whose function parameter does not return a `!T`:
-                // a mismatch of the overload, like a `return` with another type. Nothing is generated.
+                // The lambda is the argument of an overload whose function parameter does not return a `!T`. This is a
+                // mismatch of the overload, like a `return` with another type. Nothing is generated.
                 fits.* = false;
                 c.block().endReachable = false;
                 return;
@@ -2050,7 +2066,7 @@ pub fn semaPropagateError(c: *cy.Chunk, err: sema.ExprResult, node: *ast.Node) !
 ///
 /// The error of `s.join()!` has the union of the error sets of the fibers that the body starts with `s.start`
 /// (`OpenScopeBlock.fiber_err_t`), so the block works in a function that returns `E!T`. When the body names `s`
-/// in another way, other code can start a fiber with any error: the error is an open `error`. The error of the
+/// in another way, other code can start a fiber with any error, so the error is an open `error`. The error of the
 /// body at `mid` has the sets of its failing `!` and of the joins at its early exits.
 fn sema_scope_stmt(c: *cy.Chunk, stmt: *ast.ScopeStmt) !void {
     const node: *ast.Node = @ptrCast(stmt);
@@ -2058,8 +2074,8 @@ fn sema_scope_stmt(c: *cy.Chunk, stmt: *ast.ScopeStmt) !void {
         return c.reportError("Expected a name for the scope.", stmt.name);
     }
     {
-        // An error of the body or of a fiber leaves the block like a failing `!`. Say so here instead of at
-        // the `!` that the block is lowered to.
+        // An error of the body or of a fiber leaves the block like a failing `!`. A function that cannot return it is
+        // reported here instead of at the `!` that the block is lowered to.
         const proc = c.proc();
         if (proc.try_ctx == null) {
             if (proc.func != null) {
@@ -2084,7 +2100,7 @@ fn sema_scope_stmt(c: *cy.Chunk, stmt: *ast.ScopeStmt) !void {
     // The error type of the fibers (`scopeFiberErrType`), and whether an early exit joined them.
     var fiber_err_t: ?*cy.Type = null;
     var exit_joined = false;
-    // The outer locals that the body moved where it reaches its end: they are dead after the statement.
+    // The outer locals that the body moved on the way to its end. They are dead after the statement.
     var end_moves: std.ArrayListUnmanaged(sema.LocalId) = .empty;
     defer end_moves.deinit(c.alloc);
     const scope_idx = try sema_local.pushBlock(c, node);
@@ -2100,7 +2116,7 @@ fn sema_scope_stmt(c: *cy.Chunk, stmt: *ast.ScopeStmt) !void {
 
         const mid = try sema_local.pushBlock(c, node);
         c.block().move_branch = .plain;
-        // The locals that the body moved before some failing `!`: dead where the body failed.
+        // The locals that the body moved before some failing `!`. They are dead where the body failed.
         var fail_moves: std.ArrayListUnmanaged(sema.LocalId) = .empty;
         defer fail_moves.deinit(c.alloc);
         {
@@ -2167,7 +2183,8 @@ fn sema_scope_stmt(c: *cy.Chunk, stmt: *ast.ScopeStmt) !void {
             const body = try sema_local.popBlock2(c, false);
             _ = try c.ir.pushStmt(.block, node, .{ .bodyHead = body.first });
 
-            // Each failing `!` destructs the ones that it did not move itself, in the slot before its `break`.
+            // Each failing `!` destructs the locals of `fail_moves` that it did not move itself, in the slot before its
+            // `break`.
             for (exits) |ex| {
                 const own = exit_moves[ex.start - exit_moves_start..ex.end - exit_moves_start];
                 if (own.len == fail_moves.items.len) continue;
@@ -2179,8 +2196,8 @@ fn sema_scope_stmt(c: *cy.Chunk, stmt: *ast.ScopeStmt) !void {
                 ex.slot.cast(.block).bodyHead = c.ir.popStmtBlock().first;
             }
 
-            // The body failed. The moves are moves on the way of the error for the statements around (an enclosing
-            // `try`), and the locals are dead for a `return` of the error.
+            // The body failed. For the surrounding statements (an enclosing `try`) the moves happened on the way of the
+            // error. For a `return` of the error the locals are dead.
             const fail_moves_start = c.branch_moves.items.len;
             try c.branch_moves.appendSlice(c.alloc, fail_moves.items);
             for (fail_moves.items) |id| {
@@ -2239,8 +2256,8 @@ pub const OpenScopeBlock = struct {
     captured: bool = false,
     /// An early exit joined the fibers and handed the error to the block's own `mid` (`semaScopeExitJoin`).
     exit_joined: bool = false,
-    /// The `E!T` return type that the error of the block leaves (`TryCtx.check_ret`): `s.start` checks the
-    /// fiber against it.
+    /// The `E!T` return type through which the error of the block leaves (`TryCtx.check_ret`). `s.start` checks
+    /// the error of the fiber against it.
     check_ret: ?*cy.Type = null,
 };
 
@@ -2253,14 +2270,15 @@ fn findScopeBlock(c: *cy.Chunk, local: sema.LocalId) ?*OpenScopeBlock {
     return null;
 }
 
-/// A lookup of the name of a `scope |s|:` block (`sema_local.lookupIdent`). `captured` when a lambda names it.
+/// Counts a lookup of the name of a `scope |s|:` block (`sema_local.lookupIdent`). `captured` is true when a lambda
+/// names it.
 pub fn countScopeNameUse(c: *cy.Chunk, local: sema.LocalId, captured: bool) void {
     const open = findScopeBlock(c, local) orelse return;
     open.uses += 1;
     if (captured) open.captured = true;
 }
 
-/// `s.active()` or `s.cancel_after(d)` on the name of a `scope |s|:` block: a use that starts no fiber.
+/// Counts `s.active()` or `s.cancel_after(d)` on the name of a `scope |s|:` block as a use that starts no fiber.
 pub fn noteScopeNameUse(c: *cy.Chunk, rec: *ast.Node, rec_res: sema.ExprResult) void {
     _ = scopeBlockOf(c, rec, rec_res);
 }
@@ -2274,7 +2292,7 @@ fn scopeBlockOf(c: *cy.Chunk, rec: *ast.Node, rec_res: sema.ExprResult) ?*OpenSc
     return open;
 }
 
-/// `s.timeout(d)` of a `scope |s|:` block: `error.TimedOut` is an error of the block.
+/// Adds `error.TimedOut` to the errors of a `scope |s|:` block for `s.timeout(d)`.
 pub fn noteScopeTimeout(c: *cy.Chunk, rec: *ast.Node, rec_res: sema.ExprResult, node: *ast.Node) !void {
     const open = scopeBlockOf(c, rec, rec_res) orelse return;
     const err_t = c.sema.timeout_error_t;
@@ -2282,21 +2300,21 @@ pub fn noteScopeTimeout(c: *cy.Chunk, rec: *ast.Node, rec_res: sema.ExprResult, 
     open.fiber_err_t = try cy.sema_err.joinErrTypes(c, open.fiber_err_t, err_t, node);
 }
 
-/// The error type of the fibers of a `scope` block: null when none can fail, `error` when the body names `s` in
-/// a way other than `s.start` and `s.active()`.
+/// The error type of the fibers of a `scope` block. It is null when none can fail, and `error` when the body names `s`
+/// in a way other than `s.start` and `s.active()`.
 fn scopeFiberErrType(c: *cy.Chunk, open: OpenScopeBlock) ?*cy.Type {
     if (open.captured or open.uses > open.known_uses) return c.sema.error_t;
     return open.fiber_err_t;
 }
 
-/// `s.start(func, args)` of a `scope |s|:` block: the errors of `func` are errors of the block.
+/// Adds the errors of `func` to the errors of a `scope |s|:` block for `s.start(func, args)`.
 fn addScopeFiber(c: *cy.Chunk, local: sema.LocalId, res: sema.ExprResult, node: *ast.Node) !void {
     const open = findScopeBlock(c, local) orelse return;
     try addScopeMember(c, open, res, false, node);
 }
 
-/// A fiber (`s.start`) or a thread (`s.spawn`) of a `scope |s|:` block. The entry of a fiber returns `void` or a
-/// result. The entry of a thread returns any value, and only a result can fail.
+/// Adds the errors of a fiber (`s.start`) or a thread (`s.spawn`) to the errors of a `scope |s|:` block. The entry of a
+/// fiber returns `void` or a result. The entry of a thread returns any value, and only a result can fail.
 fn addScopeMember(c: *cy.Chunk, open: *OpenScopeBlock, res: sema.ExprResult, thread: bool, node: *ast.Node) !void {
     open.known_uses += 1;
     const known_ret: ?*cy.Type = b: {
@@ -2309,20 +2327,20 @@ fn addScopeMember(c: *cy.Chunk, open: *OpenScopeBlock, res: sema.ExprResult, thr
         }
         break :b null;
     };
-    // Not known: any error.
+    // When the return type is not known, the entry can fail with any error.
     const ret_t = known_ret orelse c.sema.error_t;
     if (ret_t.id() == bt.Void) return;
     // A thread fails only with a result. An `error` that it returns is its value.
     if (thread and known_ret != null and ret_t.kind() != .result) return;
     const err_t = if (ret_t.kind() == .result) ret_t.cast(.result).err_t else c.sema.error_t;
-    // Say it at the call instead of at the end of the block.
+    // Reports a mismatch at the call instead of at the end of the block.
     if (open.check_ret) |check_t| try cy.sema_err.checkPropagate(c, err_t, check_t, node);
     open.fiber_err_t = try cy.sema_err.joinErrTypes(c, open.fiber_err_t, err_t, node);
 }
 
-/// `s.spawn(func, {args})`: a thread of the scope (`Scope.spawn`). Its arguments are sent like those of `spawn`, so
-/// they take no borrow on any `Scope` (`sema_func.semaCallFuncSym`). On the name of a `scope |s|:` block the errors
-/// of `func` are errors of the block.
+/// Checks `s.spawn(func, {args})`, which starts a thread of the scope (`Scope.spawn`). The arguments are sent like
+/// those of `spawn`, so they take no borrow on any `Scope` (`sema_func.semaCallFuncSym`). When `s` is the name of a
+/// `scope |s|:` block, the errors of `func` are errors of the block.
 pub fn semaScopeSpawn(c: *cy.Chunk, rec: *ast.Node, rec_res: sema.ExprResult, call: *ast.CallExpr, node: *ast.Node) !sema.ExprResult {
     const res = try c.semaCallFuncSymRec(c.sema.scope_spawn_sym, rec, rec_res, call.args.slice(), false, node);
     if (scopeBlockOf(c, rec, rec_res)) |open| {
@@ -2333,8 +2351,8 @@ pub fn semaScopeSpawn(c: *cy.Chunk, rec: *ast.Node, rec_res: sema.ExprResult, ca
     return res;
 }
 
-/// The error of a `scope` block goes on like at a failing `!`, as an `err_t`. Without `err_t` nothing fails and
-/// the code is not reached.
+/// Passes the error of a `scope` block on like a failing `!`, as an `err_t`. Without `err_t` nothing can fail, and the
+/// generated code is not reached.
 fn semaScopeError(c: *cy.Chunk, err: sema.ExprResult, err_t: ?*cy.Type, node: *ast.Node) !void {
     if (err_t) |t| {
         try semaPropagateError(c, try cy.sema_err.toErrType(c, err, t, node), node);
@@ -2345,9 +2363,10 @@ fn semaScopeError(c: *cy.Chunk, err: sema.ExprResult, err_t: ?*cy.Type, node: *a
     }
 }
 
-/// `s.join()!` for the `Scope` in the local `scope_local`: the fibers run to their end, and an error of a fiber
-/// goes on like at a failing `!`, as an `err_t` (`semaScopeError`). With `keep_ctx_type`, the error goes to the
-/// block's own `mid` and leaves the error type of the `try` context as it was: `mid` adds the fibers' type.
+/// Generates `s.join()!` for the `Scope` in the local `scope_local`. The fibers run to their end, and an error of a
+/// fiber goes on like at a failing `!`, as an `err_t` (`semaScopeError`). With `keep_ctx_type`, the error goes to the
+/// block's own `mid`. The error type of the `try` context then stays as it was, because `mid` adds the type of the
+/// fibers.
 fn semaScopeJoinCheck(c: *cy.Chunk, scope_local: sema.LocalId, err_t: ?*cy.Type, keep_ctx_type: bool, node: *ast.Node) !void {
     const scope_t = c.sema.scope_new_fn.sig.ret;
     const borrow_t = try sema.get_ex_borrow_type(c, scope_t);
@@ -2382,10 +2401,10 @@ fn semaScopeJoinCheck(c: *cy.Chunk, scope_local: sema.LocalId, err_t: ?*cy.Type,
     });
 }
 
-/// Before a `return` (`loop_block` is null), or a `break` · `continue` of the loop at `loop_block`: the `scope`
-/// blocks that the statement leaves are joined first, innermost first, and an error of a fiber goes on like at
-/// a failing `!` instead of the statement. Without this the join would be left to `Scope.@deinit`, where an
-/// error can only panic.
+/// Joins the `scope` blocks that a statement leaves, innermost first, before the statement runs. The statement is a
+/// `return` (`loop_block` is null), or a `break` · `continue` of the loop at `loop_block`. When a fiber fails, its
+/// error goes on like at a failing `!`, and the statement does not run. Without this the join would be left to
+/// `Scope.@deinit`, where an error can only panic.
 fn semaScopeExitJoin(c: *cy.Chunk, loop_block: ?usize, node: *ast.Node) !void {
     const proc_depth = c.semaProcs.items.len;
     var i = c.scope_blocks.items.len;
@@ -2398,9 +2417,10 @@ fn semaScopeExitJoin(c: *cy.Chunk, loop_block: ?usize, node: *ast.Node) !void {
             if (open.body_block < idx) break;
         }
         if (c.compiler.record_refs and i == c.scope_blocks.items.len - 1) cy.refs.recordScopeExit(c, node);
-        // The block's own `try` context takes the error: its `mid` gives it the type of all the fibers of the
-        // body once the body is done (in a loop, a fiber that comes after the exit can have started in an earlier
-        // round). Another context (an inner `try` or `scope`) is done before that and takes an open `error`.
+        // When the block's own `try` context takes the error, its `mid` gives the error the type of all the fibers of
+        // the body once the body is done. In a loop, a fiber that comes after the exit in the source can have started
+        // in an earlier round. Another context (an inner `try` or `scope`) is done before that and takes an open
+        // `error`.
         const own = if (c.proc().try_ctx) |ctx| ctx.body_block == open.body_block else false;
         if (own) c.scope_blocks.items[i].exit_joined = true;
         _ = try sema_local.pushBlock(c, node);
@@ -2430,11 +2450,11 @@ fn endScopeBorrows(c: *cy.Chunk, start: usize) void {
     c.scope_borrows.items.len = start;
 }
 
-/// `s.start(func, {args})`. A fiber of a `Scope` runs after the call, so its arguments can not borrow in
-/// general (`checkScopeStartCall`). The fibers of a `scope |s|:` block are done when the block is left, so
-/// there `s.start` takes borrows of values that are declared before the block. A value that is declared in
-/// the block is destructed before the fibers are joined.
-/// The borrow lasts until the end of the block: the owner counts it like a borrow that a local holds.
+/// Checks `s.start(func, {args})`. A fiber of a `Scope` runs after the call, so in general its arguments cannot borrow
+/// (`checkScopeStartCall`). The fibers of a `scope |s|:` block are done when the block is left, so there `s.start`
+/// takes borrows of values that are declared before the block. A value that is declared in the block cannot be
+/// borrowed, because it is destructed before the fibers are joined.
+/// The borrow lasts until the end of the block. The owner counts it like a borrow that a local holds.
 pub fn semaScopeStart(c: *cy.Chunk, rec: *ast.Node, rec_res: sema.ExprResult, call: *ast.CallExpr, node: *ast.Node) !sema.ExprResult {
     var scope_local: ?sema.LocalId = null;
     if (rec.type() == .ident and rec_res.resType == .value_local) {
@@ -2472,7 +2492,7 @@ pub fn semaScopeStart(c: *cy.Chunk, rec: *ast.Node, rec_res: sema.ExprResult, ca
         if (owner_id > scope_local.?) {
             return c.reportErrorFmt("A fiber of the `scope` block cannot borrow `{}`, which is declared inside the block and is gone before the fibers are done. Declare it before the block.", &.{v(owner.name())}, borrow.node);
         }
-        // The earlier arguments and the earlier `start` calls of the open blocks count.
+        // The borrows of the earlier arguments and of the earlier `start` calls of the open blocks count too.
         if (borrow.ex) {
             try sema_borrow.checkExclusiveBorrow(c, owner_id, borrow.node);
             owner.active_ex_borrows += 1;
@@ -2512,11 +2532,12 @@ fn sema_begin_stmt(c: *cy.Chunk, node: *ast.BeginStmt) !void {
 /// Only `!` in the body is redirected (see `.unwrap_res`). `return`, `!else` and panics keep their
 /// meaning. Both paths continue after the statement, so the handler may reach its end.
 ///
-/// The body and the handler move outer locals (see `docs/decisions/project_last_use.md` "try 블록"). Without a
-/// runtime flag, each way through the statement leaves such a local in one state:
-/// - the locals that the body moved before some failing `!` are dead in the handler: each failing `!` destructs the
-///   ones that it did not move itself, in a slot before its `break` (`semaTryExit`).
-/// - the locals that either way to the end of the statement moved are dead after it: the other way destructs them.
+/// The body and the handler can move outer locals (see `docs/decisions/project_last_use.md` "try 블록"). Each way
+/// through the statement leaves such a local in the same state, so no runtime flag is needed:
+/// - A local that the body moved before some failing `!` is dead in the handler. Each failing `!` that did not move the
+///   local itself destructs it, in a slot before its `break` (`semaTryExit`).
+/// - A local that one of the two ways to the end of the statement moved is dead after the statement. The other way
+///   destructs it.
 fn sema_try_stmt(c: *cy.Chunk, stmt: *ast.TryStmt) !void {
     const node: *ast.Node = @ptrCast(stmt);
     const proc = c.proc();
@@ -2543,7 +2564,7 @@ fn sema_try_stmt(c: *cy.Chunk, stmt: *ast.TryStmt) !void {
         const exit_moves_start = c.try_moves.items.len;
         const prev_ctx = proc.try_ctx;
         proc.try_ctx = .{ .body_block = @intCast(body_block), .err_local = err_local.id, .track_moves = true };
-        // The outer locals that the body moved where it reaches its end, and the slot before its `break`.
+        // The outer locals that the body moved on the way to its end, and the slot before its `break`.
         var end_moves: std.ArrayListUnmanaged(sema.LocalId) = .empty;
         defer end_moves.deinit(c.alloc);
         var end_slot: ?*ir.Stmt = null;
@@ -2580,8 +2601,8 @@ fn sema_try_stmt(c: *cy.Chunk, stmt: *ast.TryStmt) !void {
         const body = try sema_local.popBlock2(c, false);
         _ = try c.ir.pushStmt(.block, node, .{ .bodyHead = body.first });
 
-        // They are moves on the way of the handler for the statements around: a `break` or `continue` of a loop,
-        // a failing `!` of an enclosing `try`.
+        // For the surrounding statements these moves happened on the way of the handler. They count for a `break` or
+        // `continue` of a loop and for a failing `!` of an enclosing `try`.
         const fail_moves_start = c.branch_moves.items.len;
         try c.branch_moves.appendSlice(c.alloc, fail_moves.items);
         for (fail_moves.items) |id| {
@@ -2629,8 +2650,8 @@ fn sema_try_stmt(c: *cy.Chunk, stmt: *ast.TryStmt) !void {
         // The else block falls through to the end of `outer`, where the body's `break outer` lands.
         c.block().endReachable = body_end_reachable or handler_end_reachable;
 
-        // The slots. The locals are alive where the statements of a slot run, apart from the ones that its exit
-        // moved (`destructBranchEnd`).
+        // Fills the slots. Where the statements of a slot run, the locals are alive except for the ones that the exit
+        // of the slot moved (`destructBranchEnd`).
         for (fail_moves.items) |id| {
             c.varStack.items[id].type = .local;
         }
@@ -2682,9 +2703,9 @@ fn appendOuterMoves(c: *cy.Chunk, list: *std.ArrayListUnmanaged(sema.LocalId), m
     }
 }
 
-/// A failing `!` in the body block `body_block` of a `try` statement: it leaves the body for the handler. The outer
-/// locals that the body moved on the way are noted (`Chunk.try_exits`), and `sema_try_stmt` fills the slot before
-/// the `break` with the destructors of the ones that only the other failing `!` of the body moved.
+/// Generates the jump of a failing `!` from the body block `body_block` of a `try` statement to the handler. The outer
+/// locals that the body moved on the way are noted (`Chunk.try_exits`). `sema_try_stmt` later fills the slot before the
+/// `break` with the destructors of the locals that only the other failing `!` of the body moved.
 fn semaTryExit(c: *cy.Chunk, body_block: usize, node: *ast.Node) !void {
     try sema_assign.checkAssignMoveJump(c, body_block, node);
     const b = &c.semaBlocks.items[body_block];
@@ -2718,10 +2739,10 @@ fn semaIfStmt(c: *cy.Chunk, node: *ast.IfStmt) !void {
     var blocks_end_reachable = false;
     var has_else = false;
     const outer = try sema_local.pushBlock(c, @ptrCast(node));
-    // The first condition always runs: it can move a local like a statement of the block of the `if` statement.
+    // The first condition always runs, so it can move a local like any statement of the block that has the `if`.
     c.semaBlocks.items[outer].move_branch = .if_cond;
     const outer_start = c.semaBlocks.items[outer].varStart;
-    // Set to the end of the moves of the first condition: they are moves of the enclosing branch, not of a branch of
+    // Set to the end of the moves of the first condition. Those are moves of the enclosing branch, not of a branch of
     // this statement.
     var moves_start: usize = c.branch_moves.items.len;
     var branches: std.ArrayListUnmanaged(IfBranch) = .empty;
@@ -2813,9 +2834,10 @@ pub fn endIfBranch(c: *cy.Chunk, branches: *std.ArrayListUnmanaged(IfBranch), ke
     try branches.append(c.alloc, branch);
 }
 
-/// After the branches of an `if` statement: an outer local that a branch moved is destructed at the end of the other
-/// branches that reach the end, and of the implicit `else`. It is dead after the statement. Each path to the join then
-/// leaves it in one state, without a runtime flag. See `docs/decisions/project_last_use.md` "E".
+/// Joins the moves of the branches of an `if` statement. An outer local that a branch moved is destructed at the end of
+/// the other branches that reach the end, and at the end of the implicit `else`. It is dead after the statement. Each
+/// path to the join then leaves it in the same state, without a runtime flag.
+/// See `docs/decisions/project_last_use.md` "E".
 pub fn joinBranchMoves(c: *cy.Chunk, node: *ast.Node, outer: usize, branches: []const IfBranch, moved: []const sema.LocalId,
     has_else: bool) !void {
     // Each local once, in the order of the moves.
@@ -2841,7 +2863,7 @@ pub fn joinBranchMoves(c: *cy.Chunk, node: *ast.Node, outer: usize, branches: []
         }
     }
     if (!has_else) {
-        // The last branch falls through to the implicit `else`: it breaks out first, like the other branches.
+        // The last branch would fall through to the implicit `else`, so it breaks out first, like the other branches.
         const last = branches[branches.len - 1];
         if (last.end_reachable) {
             for (ids.items) |id| {
@@ -2863,11 +2885,14 @@ pub fn joinBranchMoves(c: *cy.Chunk, node: *ast.Node, outer: usize, branches: []
     }
 }
 
-/// Destructs the locals `ids` that a branch of an `if` statement did not move (`own` are the ones that it moved), for
-/// the end of that branch. The statements are made after all the branches, so the locals get the state that they
-/// have at the end of the branch for the cancel pads of the destructors (`semaCancelPad`): the locals from `var_end`
-/// up are not alive there (the locals of a later branch, or the ones that the `break` of the branch destructed), and
-/// neither are the locals that the branch moved or the ones that are destructed already. `ids` are alive on return.
+/// Generates the destructors for the end of a branch of an `if` statement. They destruct the locals of `ids` that the
+/// branch did not move (`own` are the ones that it moved). The statements are made after all the branches, so the
+/// locals first get the state that they have at the end of the branch. The cancel pads of the destructors need it
+/// (`semaCancelPad`). These locals are not alive there:
+/// - the locals from `var_end` up: the locals of a later branch, or the ones that the `break` of the branch destructed.
+/// - the locals that the branch moved.
+/// - the locals that are destructed already.
+/// `ids` are alive on return.
 fn destructBranchEnd(c: *cy.Chunk, ids: []const sema.LocalId, own: []const sema.LocalId, var_end: usize, node: *ast.Node) !void {
     const saved_end = c.cancel_pad_var_end;
     const saved_proc = c.cancel_pad_var_proc;
@@ -2895,8 +2920,8 @@ fn destructBranchEnd(c: *cy.Chunk, ids: []const sema.LocalId, own: []const sema.
     }
 }
 
-/// Puts `chain` at the end of the body of a branch (`body_head` is its head), before the `break` out of the `if`
-/// statement that a branch other than the last one ends with.
+/// Puts `chain` at the end of the body of a branch (`body_head` is the head of the body). A branch other than the last
+/// one ends with a `break` out of the `if` statement, and `chain` goes before it.
 fn spliceBranchEnd(body_head: *?*ir.Stmt, chain: ir.StmtBlock) void {
     const first = chain.first orelse return;
     var prev: ?*ir.Stmt = null;
@@ -2960,9 +2985,9 @@ pub fn semaMoveOrCopyResultPayload(c: *cy.Chunk, res: sema.ExprResult, owned: bo
     return sema_expr.sema_copy(c, payload, node);
 }
 
-/// The option of `?else` before the block of the expression begins. A new value (a call) goes to `_opt` as it is,
-/// and a `NoCopy` option that is read from a variable moves here, in the block of the statement (`o ?else x`): the
-/// option always runs. Both let a `NoCopy` payload be unwrapped.
+/// Returns the option of `?else` in the form that `_opt` takes, before the block of the expression begins. A new value
+/// (a call) goes to `_opt` as it is. A `NoCopy` option that is read from a variable (`o ?else x`) moves here, in the
+/// block of the statement, because the option always runs. Both let a `NoCopy` payload be unwrapped.
 pub fn semaElseOptionOwner(c: *cy.Chunk, opt: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
     if (opt.owned) return opt;
     if (opt.type.info.no_copy) return sema_move.semaOwn(c, opt, node);

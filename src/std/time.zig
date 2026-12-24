@@ -73,8 +73,8 @@ fn timerAdd(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// `fn in_fiber_() -> bool`: whether an `await` here suspends a fiber instead of the thread. Not inside a host call
-/// that a fiber made, whose C frame can not be suspended.
+/// `fn in_fiber_() -> bool`: whether an `await` here suspends a fiber instead of the thread. It does not
+/// inside a host call that a fiber made, because the C frame of the call cannot be suspended.
 fn inFiber(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(bool);
     ret.* = if (t.c.cur_fiber) |fiber| fiber.host_depth == t.c.host_depth else false;
@@ -88,7 +88,7 @@ const has_zoneinfo = switch (builtin.target.os.tag) {
     else => !builtin.target.cpu.arch.isWasm(),
 };
 
-/// Where the compiled zones are, after `$TZDIR`. The same list as Go and zeit.
+/// The directories where the compiled zones can be, tried after `$TZDIR`. This is the same list as in Go and zeit.
 const zoneinfo_dirs = [_][]const u8{
     "/usr/share/zoneinfo",
     "/usr/share/lib/zoneinfo",
@@ -96,7 +96,7 @@ const zoneinfo_dirs = [_][]const u8{
     "/etc/zoneinfo",
 };
 
-/// A TZif file of the zones that exist is a few kilobytes.
+/// The largest TZif file that is read. The files of the zones that exist are a few kilobytes.
 const max_tzif_len = 1 << 20;
 
 /// Whether `name` can be joined to a zoneinfo directory: `Area/Location` of letters, digits and `+ - _`.
@@ -134,7 +134,7 @@ fn readZone(alloc: std.mem.Allocator, name: []const u8) ?[]u8 {
     if (stdx.getEnvVarOwned(alloc, "TZDIR")) |dir| {
         defer alloc.free(dir);
         if (dir.len > 0 and std.Io.Dir.path.isAbsolute(dir)) {
-            // Like jiff and zeit, `TZDIR` replaces the list when it has the zone.
+            // As in jiff and zeit, `TZDIR` replaces the list when it has the zone.
             if (std.fmt.bufPrint(&buf, "{s}/{s}", .{ dir, name })) |path| {
                 if (readTzifFile(alloc, path)) |data| return data;
             } else |_| {}
@@ -172,10 +172,12 @@ fn nameOfLink(target: []const u8) []const u8 {
     return if (validZoneName(name)) name else "";
 }
 
-/// `fn tz_local_() -> str`: how the system says what the local zone is.
-/// `''`: it does not say. `U`: UTC (`TZ` is set and empty). `T<value>`: the value of `TZ`, a zone name or a
-/// POSIX rule. `L<name>`: a TZif file, read with `tz_local_data_`: `TZ` is an absolute path, or `/etc/localtime`.
-/// `<name>` is the zone that the link points at, or empty.
+/// `fn tz_local_() -> str`: how the system says what the local zone is. Returns one of:
+/// - `''`: the system does not say.
+/// - `U`: UTC (`TZ` is set and empty).
+/// - `T<value>`: the value of `TZ`, a zone name or a POSIX rule.
+/// - `L<name>`: a TZif file, which `tz_local_data_` reads. `TZ` is an absolute path, or the file is `/etc/localtime`.
+///   `<name>` is the zone that the link points at, or empty.
 fn tzLocal(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(cy.heap.Str);
     const alloc = t.alloc;
@@ -186,7 +188,7 @@ fn tzLocal(t: *cy.Thread) anyerror!C.Ret {
     var buf: [1100]u8 = undefined;
     if (stdx.getEnvVarOwned(alloc, "TZ")) |raw| {
         defer alloc.free(raw);
-        // A leading `:` marks an implementation defined value: here, as in glibc, a file or a zone name.
+        // A leading `:` marks an implementation defined value. Here it is a file or a zone name, as in glibc.
         const value = if (raw.len > 0 and raw[0] == ':') raw[1..] else raw;
         if (value.len == 0) {
             ret.* = try t.heap.init_astr("U");
@@ -206,7 +208,7 @@ fn tzLocal(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// `fn tz_local_data_() -> str`: the TZif file that `tz_local_` answered `L` for, or `''` when it can not be read.
+/// `fn tz_local_data_() -> str`: the TZif file that `tz_local_` answered `L` for, or `''` when it cannot be read.
 fn tzLocalData(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(cy.heap.Str);
     const alloc = t.alloc;

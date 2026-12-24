@@ -1,7 +1,7 @@
--- Tells whether text is a palindrome, the same read backward, by its letters and digits in any script and any case:
--- `A man, a plan, a canal: Panama!` and `다시 합창합시다` are. For text that is not, it shows the longest part that is,
--- found by growing a palindrome around each center. The text comes from the command line, or a line at a time from
--- a terminal (an empty line stops) or a pipe:
+-- Tells whether text is a palindrome, which is the same when it is read backward. Only letters and digits count, in any
+-- script, and case does not matter: `A man, a plan, a canal: Panama!` and `다시 합창합시다` are palindromes. For text that
+-- is not one, it shows the longest part that is, found by growing a palindrome around each center. The text comes from
+-- the command line, or a line at a time from a terminal (an empty line stops) or a pipe:
 --   cyber examples/palindrome.cy 'A man, a plan, a canal: Panama!' 'Was it a car or a cat I saw?' 'banana'
 --   printf 'racecar\nÉté\n' | cyber examples/palindrome.cy
 use os

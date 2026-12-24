@@ -1,6 +1,7 @@
-//! The test runner of lib-test, cli-test and lsp-test. It does what the terminal mode of Zig's default runner does: a
-//! testing allocator and Io for each test, a leak or a logged error fails the run. Unlike it, the allocator records no
-//! stack trace unless `CYBER_TEST_STACK_FRAMES` asks for one (docs/decisions/project_test_alloc_stack_traces.md).
+//! The test runner of lib-test, cli-test and lsp-test. It does what the terminal mode of Zig's default runner does:
+//! each test gets its own testing allocator and Io, and a leak or a logged error fails the run. Unlike in the default
+//! runner, the allocator records no stack trace unless `CYBER_TEST_STACK_FRAMES` asks for one
+//! (docs/decisions/project_test_alloc_stack_traces.md).
 //! behavior-test and trace-test use test_runner.zig, which also sets up the VM harness of test/setup.zig.
 const std = @import("std");
 const builtin = @import("builtin");
@@ -69,7 +70,8 @@ pub fn main(init: std.process.Init.Minimal) void {
     if (leak_count != 0 or log_err_count != 0 or fail_count != 0) std.process.exit(1);
 }
 
-/// As in Zig's default runner: an error log fails the run, and only messages up to `testing.log_level` are printed.
+/// Handles a log message as Zig's default runner does: an error log fails the run, and only messages up to
+/// `testing.log_level` are printed.
 pub fn log(
     comptime message_level: std.log.Level,
     comptime scope: @EnumLiteral(),
@@ -84,8 +86,8 @@ pub fn log(
     }
 }
 
-/// The frames the testing allocator records for each allocation, from `CYBER_TEST_STACK_FRAMES` (default 0), as
-/// `stackTraceFrames` in test_runner.zig.
+/// Returns how many stack frames the testing allocator records for each allocation: `CYBER_TEST_STACK_FRAMES`, 0 by
+/// default. The same as `stackTraceFrames` in test_runner.zig.
 fn stackTraceFrames(environ: std.process.Environ) usize {
     if (builtin.cpu.arch.isWasm()) return 0;
     const val = environ.getAlloc(std.heap.page_allocator, "CYBER_TEST_STACK_FRAMES") catch return 0;

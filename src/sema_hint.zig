@@ -123,7 +123,8 @@ pub fn suggestMember(c: *cy.Chunk, rec_t: *cy.Type, name: []const u8, node: *ast
         }
     }
 
-    // A misspelled member, also one of an embedded type: `h.twise()` for the `twice` that `b use Base` brings in.
+    // A misspelled member, which can also be a member of an embedded type: `h.twise()` for the `twice` that
+    // `b use Base` brings in.
     var mods_buf: [66]?*cy.Module = undefined;
     typeMods(base_t, mods_buf[0..2]);
     var types_buf: [32]*cy.Type = undefined;

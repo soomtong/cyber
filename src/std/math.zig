@@ -156,14 +156,14 @@ pub fn cosh(t: *cy.Thread) callconv(.c) C.Ret {
     return C.RetOk;
 }
 
-/// Returns ex, where x is the argument, and e is Euler's number (2.718…, the base of the natural logarithm).
+/// Returns e^x, where x is the argument, and e is Euler's number (2.718…, the base of the natural logarithm).
 pub fn exp(t: *cy.Thread) callconv(.c) C.Ret {
     const ret = t.ret(f64);
     ret.* = std.math.exp(t.param(f64));
     return C.RetOk;
 }
 
-/// Returns subtracting 1 from exp(x).
+/// Returns exp(x) minus 1.
 pub fn expm1(t: *cy.Thread) callconv(.c) C.Ret {
     const ret = t.ret(f64);
     ret.* = std.math.expm1(t.param(f64));

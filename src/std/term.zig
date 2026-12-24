@@ -44,8 +44,8 @@ fn ansi(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// `fn size_(stream int) -> int`: the columns times 65536 plus the rows of the terminal of the stream, or 0 when it
-/// is not a terminal or does not tell.
+/// `fn size_(stream int) -> int`: the size of the terminal of the stream, as the columns times 65536 plus the rows.
+/// Returns 0 when the stream is not a terminal or the terminal does not tell its size.
 fn size(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(i64);
     const stream = t.param(i64);

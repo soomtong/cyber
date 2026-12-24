@@ -122,7 +122,7 @@ test "cl_vm_set_memory_limit turns runaway allocation into a panic." {
     var res: C.EvalResult = undefined;
     // The first eval loads `core`. The limit is set on top of what the VM holds after it.
     try zt.eq(C.Success, C.vm_eval(vm, "a := 1", &res));
-    // The count is the host allocator's, less the `VM` object and the counter itself.
+    // The count is what the host allocator holds, less the `VM` object and the counter itself.
     try zt.expect(C.vm_memory_used(vm) > 1024 * 1024);
     try zt.expect(C.vm_memory_used(vm) < host.held.load(.monotonic));
     try zt.expect(host.held.load(.monotonic) - C.vm_memory_used(vm) < 64 * 1024);
@@ -206,7 +206,7 @@ test "cl_vm_set_memory_limit turns runaway allocation into a panic." {
         , &res));
     }
 
-    // A limit below what the VM already holds: the script can not allocate, and the compiler is not refused.
+    // A limit below what the VM already holds: the script cannot allocate, and the compiler is not refused.
     C.vm_set_memory_limit(vm, 1);
     try zt.eq(C.ErrorPanic, C.vm_eval(vm,
         \\a := Array[int]{}
@@ -324,7 +324,7 @@ const CMem = struct {
 };
 
 test "cl_vm_init_mem runs a VM on the C memory functions of a host." {
-    // F-41. A C host can not fill in a `CLAllocator`, which is a Zig vtable.
+    // F-41. A C host cannot fill in a `CLAllocator`, which is a Zig vtable.
     var host = CMem{ .child = zt.alloc };
     {
         const vm = C.vm_init_mem(host.funcs());
@@ -382,7 +382,8 @@ test "cl_vm_init_mem runs a VM on the C memory functions of a host." {
 }
 
 test "cl_vm_init_mem returns null when the host runs out of memory, and the host gets every block back." {
-    // The memory functions return null from an allocation on: the first one is the VM's own record of them.
+    // The memory functions return null from the `n`-th allocation on. The first allocation is the VM's own record of
+    // these functions.
     var n: usize = 1;
     while (true) : (n += 1) {
         var host = CMem{ .child = zt.alloc, .fail_from = n };
@@ -392,15 +393,15 @@ test "cl_vm_init_mem returns null when the host runs out of memory, and the host
         };
         C.vm_deinit(vm);
         try zt.eq(@as(usize, 0), host.blocks.load(.monotonic));
-        // An init that never reached the failing allocation.
+        // The init never reached the failing allocation.
         if (host.allocs.load(.monotonic) < n) break;
     }
     try zt.expect(n > 10);
 }
 
 test "A stop right after a buffer is allocated frees the buffer with its length." {
-    // N-121. `RawBuffer.@init` and the `str` builders took the memory in one host call and wrote the length a
-    // statement later. A stop between the two left the sweep a length of undefined bytes, and it freed that much.
+    // N-121. `RawBuffer.@init` and the `str` builders used to take the memory in one host call and write the length a
+    // statement later. After a stop between the two the length was undefined bytes, and the sweep freed that much.
     if (is_wasm) return;
     const S = struct {
         var host: *CMem = undefined;
@@ -627,7 +628,8 @@ test "cl_thread_add_cleanup runs when its spawned thread panics." {
     C.vm_set_loader(vm, @ptrCast(&S.loader));
     var res: C.EvalResult = undefined;
 
-    // The panic of the spawned thread runs its cleanup, though its future is not awaited. The main thread's stays.
+    // The panic of the spawned thread runs the cleanup of that thread, though its future is not awaited. The cleanup
+    // of the main thread stays.
     try zt.eq(C.Success, C.vm_eval(vm,
         \\use mod
         \\use time
@@ -644,7 +646,7 @@ test "cl_thread_add_cleanup runs when its spawned thread panics." {
         \\test.eq(1, mod.runs())
         \\test.eq(0, mod.main_runs())
     , &res));
-    // One that is still registered when its thread ends is the VM's: it runs at the deinit of the VM.
+    // A cleanup that is still registered when its thread ends passes to the VM and runs at the deinit of the VM.
     try zt.eq(C.Success, C.vm_eval(vm,
         \\use mod
         \\use test
@@ -777,8 +779,8 @@ test "cl_vm_interrupt stops a peg match without a failed match." {
     };
     C.vm_set_loader(vm, @ptrCast(&S.loader));
 
-    // The match backtracks for a very long time. The interrupt stops the eval: the script never sees it as a failed
-    // match. The matcher returns its own result for it and `peg.cy` loops to the checkpoint.
+    // The match backtracks for a very long time. The interrupt stops the eval, and the script never sees it as a
+    // failed match. The matcher has a separate result for an interrupt, and `peg.cy` loops to the checkpoint.
     const thread = try std.Thread.spawn(.{}, S.interrupter, .{vm});
     var res: C.EvalResult = undefined;
     try zt.eq(C.ErrorInterrupt, C.vm_eval(vm,
@@ -888,8 +890,8 @@ test "cl_vm_interrupt stops a regex search without a failed search." {
     };
     C.vm_set_loader(vm, @ptrCast(&S.loader));
 
-    // The search runs for a long time. The interrupt stops the eval: the script never sees it as a failed search.
-    // The search returns its own result for it and `regex.cy` loops to the checkpoint.
+    // The search runs for a long time. The interrupt stops the eval, and the script never sees it as a failed search.
+    // The search has a separate result for an interrupt, and `regex.cy` loops to the checkpoint.
     const thread = try std.Thread.spawn(.{}, S.interrupter, .{vm});
     var res: C.EvalResult = undefined;
     try zt.eq(C.ErrorInterrupt, C.vm_eval(vm,
@@ -912,7 +914,7 @@ fn liveStates(zv: *cy.VM) usize {
     return zv.shared_states.items.len;
 }
 
-/// Waits until no spawned thread is left, for 10 s at most. Returns how many are.
+/// Waits until no spawned thread is left, for 10 s at most. Returns how many are left.
 fn waitSpawnedIdle(zv: *cy.VM) usize {
     var n = liveStates(zv);
     var i: usize = 0;
@@ -960,8 +962,8 @@ test "The sync states of spawned threads are freed when both sides are done." {
     defer C.vm_deinit(vm);
     const zvm: *cy.VM = @ptrCast(@alignCast(vm));
     var res: C.EvalResult = undefined;
-    // Awaited and dropped futures, and a thread that spawns its own. The list of sync states grew by one
-    // entry per spawn for the VM's lifetime.
+    // Awaited and dropped futures, and a thread that spawns its own. The list of sync states used to grow
+    // by one entry per spawn for the VM's lifetime.
     const src =
         \\use test
         \\fn sq(n int) -> int:
@@ -1036,8 +1038,8 @@ test "A spawned thread runs to its end when its future is dropped before it star
     };
     C.vm_set_loader(vm, @ptrCast(&S.loader));
     var res: C.EvalResult = undefined;
-    // Most of the 100 futures are dropped while their task is still queued. Fire and forget: each task still
-    // runs, on a worker: the pool has two at least, so the loop ends on a machine with one CPU too.
+    // Most of the 100 futures are dropped while their task is still queued. Each task still runs on a worker (fire
+    // and forget). The pool has at least two workers, so the loop ends on a machine with one CPU too.
     try zt.eq(C.Success, C.vm_eval(vm,
         \\use mod
         \\fn job(n int) -> int:
@@ -1188,7 +1190,7 @@ test "Spawned threads stop with the eval and do not abort the host." {
     , &res));
     thread.join();
 
-    // A panic in a spawned thread fails the eval instead of aborting the process, with the thread's message.
+    // A panic in a spawned thread fails the eval with the thread's message instead of aborting the process.
     try zt.eq(C.ErrorPanic, C.vm_eval(vm,
         \\fn boom(n int) -> int:
         \\  panic('boom')

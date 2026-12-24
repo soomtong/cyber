@@ -20,7 +20,8 @@ for 1..tokenizer.tokens.len() |i|:
     if tokenizer.tokens[i - 1].tag() == .colon_equal and tokenizer.tokens[i].tag() == .equal:
         panic('Expected one token for `:=`.')
 
--- With `ignore_errors`, an unterminated string is one `err` token to the end of its line, or of the source.
+-- Returns the tags of the tokens of `src`, one letter each. The end of an `err` token follows its `E`.
+-- With `ignore_errors`, an unterminated string is one `err` token to the end of its line or of the source.
 fn ignoredErrorTags(src str) -> !str:
     t := Tokenizer(src)
     t.ignore_errors = true

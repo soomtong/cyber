@@ -5,7 +5,7 @@ const C = @import("../capi.zig");
 const zt = stdx.testing;
 const format = cy.format;
 
-/// Formats `src`, compares with `exp` and checks that formatting the result again changes nothing.
+/// Formats `src`, compares the result with `exp` and checks that formatting the result again changes nothing.
 fn eqFormat(exp: []const u8, src: []const u8) !void {
     const alloc = std.testing.allocator;
     var diag: format.Diagnostic = .{};

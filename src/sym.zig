@@ -360,7 +360,7 @@ pub const Sym = extern struct {
         return self.declNodeOrNull() orelse std.debug.panic("Unsupported: {}", .{self.type});
     }
 
-    /// Null for a sym that does not keep its declaration: a field, an enum or choice case.
+    /// Returns the declaration of the sym, or null for a sym that does not keep it: a field, an enum or choice case.
     pub fn declNodeOrNull(self: *Sym) ?*ast.Node {
         switch (self.type) {
             .type_alias => {
@@ -561,7 +561,8 @@ pub const FuncSym = extern struct {
 
     /// For a method of a template instance: how many declarations of the template method
     /// (`VariantFunc.decl` and `rest`) the instance has expanded. A later eval of a session can declare another
-    /// overload for the template (`module.expandLateOverloads`). 0 if the symbol was not expanded from one.
+    /// overload for the template (`module.expandLateOverloads`). 0 if the symbol was not expanded from a template
+    /// method.
     variant_decls: u16 = 0,
 
     /// Duped to perform uniqueness check without dereferencing the first ModuleFunc.
@@ -709,9 +710,9 @@ pub fn deinit_sym_ct_values(heap: *cy.Heap, sym: *Sym) void {
             }
         },
         .template => {
-            // The parameters of the instances of a type template (`Tag['x']` owns a string). They used to be
-            // released when the sym was destroyed, after the point where a sweep of the heap expects every
-            // owned value to be gone (`Compiler.deinit`).
+            // Release the parameters of the instances of a type template (`Tag['x']` owns a string). This cannot
+            // wait until the sym is destroyed: a sweep of the heap before that expects every owned value to be
+            // gone (`Compiler.deinit`).
             const template = sym.cast(.template);
             for (template.instances.items) |variant| {
                 cy.Instance.releaseValues(heap, variant);
@@ -778,7 +779,7 @@ pub const TypeConst = extern struct {
     mod: vmc.Module,
     instance: ?*cy.Instance,
     resolved: bool,
-    /// The body is being evaluated: `type` is not set yet.
+    /// The body is being evaluated and `type` is not set yet.
     resolving: bool,
     /// The body created `type` (`meta.new_struct`) instead of returning an existing type. Only then can the
     /// const's name declare methods (`fn (&Gen) m()`), which move to the type when the body has run.
@@ -969,7 +970,7 @@ const FuncInfo = packed struct {
     /// `sema_call.isCancelKeepFunc` cache: 0 unknown, 1 a destruction routine, 2 not one.
     cancel_keep: u2 = 0,
 
-    /// The body of this function of a template instance did not compile, in a session that goes on. It has no
+    /// The body of this function of a template instance did not compile, and the session goes on. The function has no
     /// IR and is not carried to the next compile. A call to it checks the body again (`sema_call.checkCallee`).
     body_failed: bool = false,
 
@@ -1229,7 +1230,7 @@ pub fn createTypeSym(c: *cy.Chunk, parent: *Sym, name: []const u8, opt_type: ?*c
     const sym = try createSym(c.alloc, .type, .{
         .head = Sym.init(.type, parent, name),
         .decl = decl,
-        // A custom type is filled in by its creator. Until then the sym must not hold an undefined pointer,
+        // A custom type is filled in by its creator. Until then the sym must not hold an undefined pointer, because
         // `deinit_sym_ct_values` reads it when a failed compile is torn down.
         .type = opt_type orelse &cy.types.NullType,
         .instance = null,
@@ -1733,8 +1734,8 @@ pub fn writeSymName(s: *cy.Sema, w: *std.Io.Writer, sym: *cy.Sym, config: SymFor
     }
 }
 
-/// The module name to write before a named error set: the module that declares it, unless that is the core
-/// module (its names are global) or the main chunk.
+/// The module name to write before a named error set, or null for none. This is the module that declares the set,
+/// unless that is the core module (its names are global) or the main chunk.
 pub fn errSetModuleName(s: *cy.Sema, sym: *cy.Sym) ?[]const u8 {
     if (sym.type != .type) return null;
     const set = cy.types.errSetOf(sym.cast(.type).type) orelse return null;
@@ -1763,7 +1764,7 @@ fn aliasModuleName(s: *cy.Sema, alias: *cy.Sym) ?[]const u8 {
     return parent.name();
 }
 
-/// Whether `chunk` is a module other than the script that is compiled (or an earlier eval of its session).
+/// Whether `chunk` is neither the script that is compiled nor an earlier eval of its session.
 pub fn isForeignChunk(s: *cy.Sema, chunk: *cy.Chunk) bool {
     if (chunk.session_main) return false;
     if (s.compiler.chunks.items.len > 0 and chunk == s.compiler.main_chunk) return false;

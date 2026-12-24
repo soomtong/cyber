@@ -41,9 +41,10 @@ pub fn main(init: std.process.Init.Minimal) !void {
     }
 }
 
-/// The frames a testing allocator records for each allocation, from `CYBER_TEST_STACK_FRAMES` (default 0). Recording
-/// them unwinds the stack for every allocation and took almost 90% of a Debug test run
-/// (docs/decisions/project_test_alloc_stack_traces.md). Set it, e.g. to 7, to see where a leaked block was allocated.
+/// Returns how many stack frames a testing allocator records for each allocation: `CYBER_TEST_STACK_FRAMES`, 0 by
+/// default. Recording them unwinds the stack for every allocation and took almost 90% of a Debug test run
+/// (docs/decisions/project_test_alloc_stack_traces.md). Set the variable, e.g. to 7, to see where a leaked block was
+/// allocated.
 /// `unit_test_runner.zig` and `VMrunner.init` (test/setup.zig) read the same variable.
 fn stackTraceFrames(environ: std.process.Environ) usize {
     if (builtin.cpu.arch.isWasm()) return 0;

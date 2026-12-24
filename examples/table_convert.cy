@@ -4,10 +4,10 @@
 --   cyber examples/table_convert.cy -to=csv -cols=name,geo.lat cities.json
 --   curl -s https://example.com/users.json | cyber examples/table_convert.cy -from=json -to=toon
 --   cyber examples/table_convert.cy
--- Without a file and `-from=` it converts a built-in table to every format. CSV holds only text, so a cell that is
--- written as JSON writes a number, `true` or `false` becomes one, and an empty cell becomes `null`. `007` and `1.50`
--- stay text, as a number would lose their zeros. `-text` keeps every cell as it is. The other way, an object in a row
--- is spread over columns with dotted names (`geo.lat`), and a list is written into its cell as JSON.
+-- Without a file and `-from=` it converts a built-in table to every format. CSV holds only text, so a cell with exactly
+-- the text that JSON writes for a number, `true` or `false` becomes that value, and an empty cell becomes `null`. `007`
+-- and `1.50` stay text, as a number would lose their zeros. `-text` keeps every cell as it is. The other way, an object
+-- in a row is spread over columns with dotted names (`geo.lat`), and a list is written into its cell as JSON.
 use csv
 use json
 use os
@@ -68,7 +68,7 @@ fn cell_text(v json.Value) -> str:
         case .str |s|: return s
         else: return json.stringify(v)
 
--- Adds the members of `obj` to `row`, those of an object inside it under `prefix.name`.
+-- Adds the members of `obj` to `row`. The members of an object inside it get names of the form `prefix.name`.
 fn flatten(obj json.Object, prefix str, row &&json.Object):
     for obj.entries |e|:
         key := prefix + e.key

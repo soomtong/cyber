@@ -63,7 +63,8 @@ fn unhex(text str) -> ?[]byte:
 const English = [_]float{8.2, 1.5, 2.8, 4.3, 12.7, 2.2, 2.0, 6.1, 7.0, 0.15, 0.77, 4.0, 2.4, 6.7, 7.5, 1.9, 0.095, 6.0,
     6.3, 9.1, 2.8, 0.98, 2.4, 0.15, 2.0, 0.074}
 
--- The Caesar shift of `text` whose letters are most like English, by the chi-squared distance of their counts.
+-- The Caesar shift that `text` was most likely encrypted with: the one that brings the counts of its letters closest
+-- to those of English, by the chi-squared distance.
 fn crack(text str) -> int:
     counts := [26]int(0)
     letters := 0

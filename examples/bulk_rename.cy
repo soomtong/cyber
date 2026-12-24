@@ -1,9 +1,9 @@
 -- Renames many files at once by a regular expression, like `rename` of Perl. Each file of a directory whose whole name
--- matches the pattern gets the name that the template makes: `$1` or `${name}` for a group, and `#` for its number
--- among the files that match, counted in name order by bytes, with at least as many digits as there are `#` (`###`
--- gives `007`). Files whose names start with `.` are left alone. It shows the plan, and renames only with `-apply`.
--- A plan that puts two files on one name, or a file on the name of a file that stays, is refused as a whole, and a
--- rename that fails halfway puts every file back.
+-- matches the pattern gets the name that the template makes. In the template, `$1` or `${name}` stands for a group of
+-- the pattern. `#` stands for the number of the file among the files that match, counted in name order by bytes, with
+-- at least as many digits as there are `#` (`###` gives `007`). Files whose names start with `.` are left alone.
+-- It shows the plan, and renames only with `-apply`. A plan is refused as a whole when it gives one name to two files,
+-- or gives a file the name of a file that stays. A rename that fails halfway puts every file back.
 --   cyber examples/bulk_rename.cy photos 'IMG_(\d+)\.JPG' 'holiday-###.jpg'
 --   cyber examples/bulk_rename.cy -apply photos '(.+)\.jpeg' '$1.jpg'
 --   cyber examples/bulk_rename.cy
@@ -45,8 +45,9 @@ fn is_name(s str) -> bool:
             return false
     return true
 
--- Why the plan can not be done, or `none`. A name that a file has is taken, unless that file is one that moves: its
--- name or its inode tells, so that `a.txt` to `A.txt` passes where the file system takes the two for one name.
+-- Why the plan cannot be done, or `none` when it can. A name that a file has is taken, unless that file is itself one
+-- that moves. The name or the inode of the file tells whether it is, so that `a.txt` to `A.txt` passes where the file
+-- system takes the two for one name.
 -- Windows gives no inode (0), and there such a clash is found only when the rename stops.
 fn check(dir str, renames &[]Rename) -> ?str:
     moving := Set[int]{}
@@ -95,8 +96,8 @@ fn apply(dir str, renames &[]Rename) -> !void:
         return error.Refused
     os.remove_dir(wait)!
 
--- Undoes `apply` after `moved` files went into `Waiting` and `done` of them on to their new names. When that fails
--- too, it tells which file each waiting one was.
+-- Undoes `apply` after `moved` files went into `Waiting` and `done` of them went on to their new names. When that
+-- fails too, it prints the old name of each file that is not back yet.
 fn put_back(dir str, renames &[]Rename, moved int, done int) -> !void:
     wait := dir + '/' + Waiting
     try:
@@ -115,8 +116,8 @@ fn put_back(dir str, renames &[]Rename, moved int, done int) -> !void:
                 eprint('  %{wait}/%{i} was %{r.from}')
         return err
 
--- Shows the plan for the files of `dir`, and renames with `do_apply`. A plan that can not be done is
--- `error.Refused`, after the reason.
+-- Shows the plan for the files of `dir`, and renames them when `do_apply` is true. For a plan that cannot be done, it
+-- prints the reason and returns `error.Refused`.
 fn run(dir str, pattern str, template str, do_apply bool) -> !void:
     renames := plan(dir, pattern, template)!
     if renames.len() == 0:

@@ -1,8 +1,8 @@
 -- The closest pair of points: of n points in the plane, find the two that are nearest to each other. Measuring
 -- every pair takes n(n-1)/2 distances. Dividing the points at the middle x, solving each half and then looking only
--- at a narrow strip around the line takes O(n log n), since a point of the strip has at most 7 others to measure.
--- Up to 5,000 points, both are run and must agree. The points are `x,y` arguments, lines of `x,y` from a pipe, or a count of random
--- points (1,000 when left out) and a seed:
+-- at a narrow strip around the dividing line takes O(n log n), since a point of the strip has at most 7 others to
+-- measure. Up to 5,000 points, both ways are run and must agree. The points are `x,y` arguments, lines of `x,y` from a
+-- pipe, or a count of random points (1,000 when left out) and a seed:
 --   cyber examples/closest_pair.cy 0,0 5,1 2,3 4,4 1.5,2
 --   cyber examples/closest_pair.cy 100000 7
 --   printf '0,0\n3,4\n1,1\n' | cyber examples/closest_pair.cy
@@ -63,7 +63,8 @@ fn (&&Search) measure(a Point, b Point):
     if d < self.best.dist:
         self.best = {a=a, b=b, dist=d}
 
--- Finds the closest pair of `by_x[lo..hi]` if it is nearer than `best`, and puts them in `by_y[lo..hi]` by y.
+-- Puts the closest pair of `by_x[lo..hi]` in `best` if it is nearer than the pair there, and fills `by_y[lo..hi]` with
+-- the points sorted by y.
 fn (&&Search) solve(lo int, hi int):
     if hi - lo <= 3:
         for lo..hi |i|:
@@ -78,8 +79,9 @@ fn (&&Search) solve(lo int, hi int):
     self.solve(mid, hi)
     self.merge(lo, mid, hi)
 
-    -- The points within `best.dist` of the dividing line, by y. Each one is measured against those above it until
-    -- they are `best.dist` higher, which are few: they fit in a 2d by d box of the two halves.
+    -- The points within `best.dist` of the dividing line, by y. Each one is measured only against the points that are
+    -- less than `best.dist` above it. Those are few: with d for `best.dist`, they fit in a box 2d wide and d high, and
+    -- the points of one half are at least d apart.
     strip := 0
     for lo..hi |i|:
         p := self.by_y[i]

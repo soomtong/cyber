@@ -2183,7 +2183,8 @@ test "Tests." {
 
 test "Compile." {
     if (!inFirstShard()) return;
-    // A filter that names this test ("Compile") compiles every example, any other filter the paths that contain it.
+    // A filter that names this test ("Compile") compiles every example. Any other filter compiles the paths that
+    // contain it.
     const filter = testCaseFilter();
     defer if (filter) |f| t.alloc.free(f);
     compile_filter = if (filter) |f| (if (std.mem.find(u8, "test.Compile.", f) != null) null else f) else null;

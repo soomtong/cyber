@@ -1,4 +1,4 @@
-//! Kernels of the `encoding` module: base64 and hex. Encoding makes the ASCII `str` directly; decoding fills a
+//! Kernels of the `encoding` module: base64 and hex. Encoding makes the ASCII `str` directly. Decoding fills a
 //! buffer that `encoding.cy` sized and returns the length, or a negative error code.
 
 const std = @import("std");
@@ -128,9 +128,10 @@ fn b64Value(c: u8, url: bool) ?u32 {
     };
 }
 
-/// Decodes base64 `src` into `dst`, which holds at least `src.len / 4 * 3 + 2` bytes. ASCII white space is
-/// skipped. The padding is optional; when it is there, it fills the last group to 4 characters and only white
-/// space follows it. The bits after the last byte are not checked (as Go, Python and JavaScript).
+/// Decodes base64 `src` into `dst`, which holds at least `src.len / 4 * 3 + 2` bytes. Returns the length or a negative
+/// error code. ASCII white space is skipped. The padding is optional. When it is there, it must fill the last group to
+/// 4 characters, and only white space may follow it. The bits after the last byte are not checked, like in Go, Python
+/// and JavaScript.
 pub fn b64DecodeSlice(src: []const u8, dst: []u8, url: bool) i64 {
     var acc: u32 = 0;
     // Characters of the current group.
@@ -155,7 +156,7 @@ pub fn b64DecodeSlice(src: []const u8, dst: []u8, url: bool) i64 {
     }
     if (n == 1) return ErrLength;
     if (i < src.len) {
-        // `=`: as many as fill the group, then only white space.
+        // From the first `=` on, there must be as many `=` as fill the group, and besides them only white space.
         if (n == 0) return ErrPadding;
         var pads: usize = 0;
         while (i < src.len) : (i += 1) {
@@ -233,9 +234,10 @@ fn hexValue(c: u8) ?u8 {
     };
 }
 
-/// Decodes hex digits of either case into `dst`, which holds at least `src.len / 2` bytes. ASCII white space
-/// between two bytes is skipped, as Python's `bytes.fromhex`. A digit without a second one before white space or
-/// the end is `ErrLength`, so an odd count is that error also with a line break after it.
+/// Decodes hex digits of either case into `dst`, which holds at least `src.len / 2` bytes. Returns the length or a
+/// negative error code. ASCII white space between two bytes is skipped, like in Python's `bytes.fromhex`. A digit
+/// followed by white space or the end instead of a second digit gives `ErrLength`. So an odd count gives that error
+/// also when a line break comes after it.
 pub fn hexDecodeSlice(src: []const u8, dst: []u8) i64 {
     var o: usize = 0;
     var i: usize = 0;

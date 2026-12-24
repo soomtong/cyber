@@ -49,11 +49,12 @@ pub const Chunk = struct {
     src: []const u8,
     manage_src: bool,
 
-    /// A builtin module (`core`, `meta`, `cy`, `c`, `math`, `io`, `test`). Set by the module's bind function.
-    /// Only these declare `@` functions other than the hooks and use the attributes reserved for the compiler.
+    /// Whether this is a builtin module (`core`, `meta`, `cy`, `c`, `math`, `io`, `test`). Set by the module's bind
+    /// function. Only these modules declare `@` functions other than the hooks and use the attributes reserved for
+    /// the compiler.
     is_builtin: bool = false,
 
-    /// The bodies of the functions declared in this source are checked only once the program reaches them
+    /// Whether the bodies of the functions declared in this source are checked only once the program reaches them
     /// (`Func.info.reached`, `compiler.semaReachedFuncs`). Set for the standard modules (`cl_mod_lazy_bodies`).
     lazy_bodies: bool = false,
 
@@ -96,14 +97,14 @@ pub const Chunk = struct {
     hide_locals_below: ?usize = null,
 
     /// The local at the root of the operand of `*x` that sema is resolving (`x` of `*x`, `*x.a`, `*x[i]`,
-    /// `*meta.access(x, f)`). In a builtin module a local declared with `undef` counts as given a value there: the code
-    /// writes it in place (`sema.Local.undef_init`).
+    /// `*meta.access(x, f)`). In a builtin module a local declared with `undef` counts as given a value there, since
+    /// the code writes it in place (`sema.Local.undef_init`).
     ptr_of_root: ?*ast.Node = null,
 
     /// The left side of a plain `x = y` that sema is resolving. An undeclared name there gets a `:=` hint.
     assign_left: ?*ast.Node = null,
 
-    /// The variable and the right side of the assignment `x = right` while sema analyzes the right side, for the
+    /// The variable and the right side of the assignment `x = right`. Set while sema analyzes the right side, for the
     /// error of `xs = xs.append(v)` (`sema_call.checkSliceInPlaceAssign`).
     assign_target: ?*ast.Node = null,
     assign_right: ?*ast.Node = null,
@@ -113,15 +114,15 @@ pub const Chunk = struct {
 
     /// The last method call of a `Slice` that returned nothing (`sema_call.semaCallFuncSymRec`).
     slice_void_call: ?*ast.Node = null,
-    /// The last lambda that became a closure and the local that made it one: the first borrow it captures for a
-    /// pinned closure, else its first capture (`sema_local.popLambdaProc`). Named by the error of a function value
-    /// that does not fit its target (`sema_hint.funcValueHint`).
+    /// The last lambda that became a closure, and the name of the local that made it one (`sema_local.popLambdaProc`).
+    /// For a pinned closure that local is the first borrow it captures, otherwise its first capture. The error of a
+    /// function value that does not fit its target names the local (`sema_hint.funcValueHint`).
     last_closure: ?*ast.Node = null,
     last_closure_capture: []const u8 = "",
-    /// The capture that pins `last_closure` is an `OpaqueFunc`, not a borrow.
+    /// Whether the capture that pins `last_closure` is an `OpaqueFunc`, not a borrow.
     last_closure_pin_func: bool = false,
-    /// The type spec of the parameter whose argument infers template parameters (`sema_func.inferCtArgs`), for a hint
-    /// that is written in the spec of the parameter and not in the body of an alias (`f MapFn[T, %U]`).
+    /// The type spec of the parameter whose argument infers template parameters (`sema_func.inferCtArgs`). An error
+    /// hint uses it to show the spec of the parameter and not the body of an alias (`f MapFn[T, %U]`).
     infer_param_spec: ?*ast.Node = null,
     /// The statement being checked (`sema_stmt.semaStmts`).
     stmt_ctx: cy.sema.StmtCtx = .{},
@@ -173,16 +174,16 @@ pub const Chunk = struct {
     place_subst: std.ArrayList(cy.sema_assign.PlaceSubst) = .empty,
 
     /// Owners that the borrow values of the current statement borrow from (`sema_borrow.noteBorrowOwner`). A local that is
-    /// bound in the statement takes those that are not its `parent_local` as loans.
+    /// bound in the statement takes the owners other than its `parent_local` as loans.
     borrow_pending: std.ArrayList(cy.sema.BorrowOwner) = .empty,
     borrow_pending_start: u32 = 0,
-    /// The borrows of a local besides the one to its `parent_local`: a borrow container can borrow from more than one
+    /// The borrows of a local besides the one from its `parent_local`. A borrow container can borrow from more than one
     /// local (`Pair{a=&&x, b=&&y}`, `h.r = &&f`).
     borrow_loans: std.ArrayList(cy.sema.BorrowLoan) = .empty,
     /// The locals that the borrows of places held by a local point into (`Local.borrow_places`).
     borrow_place_targets: std.ArrayList(cy.sema.BorrowPlace) = .empty,
-    /// The argument node of a `&&T` parameter that `sema_func.matchFuncSig` is matching. An exclusive borrow made by
-    /// that node gives the callee nothing to store but its `scope` argument, which `ArgBorrows.lendScopeArg` records.
+    /// The argument node of a `&&T` parameter that `sema_func.matchFuncSig` is matching. Through an exclusive borrow
+    /// made by that node the callee can store only its `scope` argument, which `ArgBorrows.lendScopeArg` records.
     ex_borrow_arg: ?*cy.ast.Node = null,
     /// Where a local of the current procs was moved (`move x`, or an implicit move of a `NoCopy` value), for the
     /// error of a later use. Cleared when the id is given to a new local.
@@ -199,8 +200,8 @@ pub const Chunk = struct {
     /// The `break` statements that left a loop after they moved outer locals, from `Block.moved_breaks_start` of the
     /// wrap block of the loop.
     moved_breaks: std.ArrayList(sema.MovedBreak) = .empty,
-    /// The failing `!` of the body of a `try` statement and the outer locals that the body moved before each
-    /// (`sema_stmt.semaTryExit`), until the body ends.
+    /// The failing `!`s of the body of a `try` statement, each with the outer locals that the body moved before it
+    /// (`sema_stmt.semaTryExit`). Kept until the body ends.
     try_exits: std.ArrayList(sema.MovedBreak) = .empty,
     /// The hidden locals that hold the results of the `!else` statements being analyzed
     /// (`sema_stmt.semaElseBlockStmt`), innermost last.
@@ -211,19 +212,19 @@ pub const Chunk = struct {
     move_undo: std.ArrayList(cy.sema_move.MoveUndo) = .empty,
     /// The IR slots that `sema_move.seqPushPlaceKeys` rewrote in a receiver, which the next candidate analyzes again.
     slot_undo: std.ArrayList(cy.sema_move.SlotUndo) = .empty,
-    /// The function that the next `sema_func.matchFuncSig` matches the arguments of, for the runtime exclusivity
-    /// check (`sema_alias.markCallArgs`). Null for a function value.
+    /// The function whose arguments the next `sema_func.matchFuncSig` matches, for the runtime exclusivity check
+    /// (`sema_alias.markCallArgs`). Null for a function value.
     match_callee: ?*cy.Func = null,
-    /// The path on the left of `op=` is being analyzed to see what it is (`sema_assign.holdPath`,
-    /// `sema_call.semaOpAssignMethodOn`). Its calls are in hidden locals already, and the IR can be dropped, so the
-    /// analysis adds no statement for its keys.
+    /// Whether the path on the left of `op=` is being analyzed only to see what it is (`sema_assign.holdPath`,
+    /// `sema_call.semaOpAssignMethodOn`). The calls of the path are in hidden locals already, and the IR can be
+    /// dropped, so the analysis adds no statement for the keys of the path.
     place_trial: bool = false,
     /// Whether the marks being made hold only while a map looks for an entry (`sema_alias.markMapEntry`).
     mark_map_entry: bool = false,
     /// The hidden locals of the marks of the call that is being analyzed (`sema_alias.endCallMarks`).
     call_marks: std.ArrayList(cy.sema_alias.CallMark) = .empty,
-    /// The marks of places behind a reference that a local keeps a borrow of (`r := &a.*[0]`), until no local
-    /// borrows their owner (`sema_alias.holdLocalBorrow`).
+    /// The marks of places behind a reference that a local keeps a borrow of (`r := &a.*[0]`). A mark lasts until no
+    /// local borrows its owner (`sema_alias.holdLocalBorrow`).
     alias_holds: std.ArrayList(cy.sema_alias.AliasHold) = .empty,
     /// The borrows that the statement being analyzed keeps in a local, marked when it ends (`sema_alias.endStmtHolds`).
     alias_pending: std.ArrayList(cy.sema_alias.AliasPending) = .empty,
@@ -232,8 +233,8 @@ pub const Chunk = struct {
     /// The borrows of places behind a reference, and of places in the elements of a managed slice
     /// (`sema_alias.CreatedBorrow.slice`), that the statement being analyzed wrote (`&p`).
     alias_created: std.ArrayList(cy.sema_alias.CreatedBorrow) = .empty,
-    /// Where the entries of `alias_created` of the innermost statement being analyzed start: those before it belong
-    /// to the statements around it (the head of an `if` whose body is being analyzed).
+    /// Where the entries of `alias_created` of the innermost statement being analyzed start. The entries before that
+    /// belong to the statements around it (the head of an `if` whose body is being analyzed).
     alias_stmt_created: usize = 0,
     /// Where the entries of `alias_global_created` of the innermost statement being analyzed start.
     alias_stmt_global_created: usize = 0,
@@ -246,21 +247,23 @@ pub const Chunk = struct {
     alias_kept_temps: std.ArrayList(cy.sema_alias.KeptTemps) = .empty,
     /// Set while the value of a `return` is looked at (`sema_alias.holdReturn`).
     alias_return: cy.sema_alias.ReturnHold = .none,
-    /// Whether that value borrows the object of a trait method call (`sema_alias.collectUnheld`).
+    /// Whether the value of that `return` borrows the object of a trait method call (`sema_alias.collectUnheld`).
     alias_return_trait: bool = false,
     /// The locals that the branches of the `if` and `switch` expressions and `?else` · `!else` of the statement being
-    /// analyzed give their value from (`out = if (c) r else r`): the value is read out of a hidden local.
+    /// analyzed take their value from (`out = if (c) r else r`). They are recorded here because the value of such an
+    /// expression is read out of a hidden local.
     alias_branch_srcs: std.ArrayList(cy.sema.LocalId) = .empty,
     /// Where the entries of `alias_branch_srcs` of the innermost statement being analyzed start.
     alias_stmt_branch_srcs: usize = 0,
     /// The branch values of the `if` and `switch` expressions and `?else` · `!else` of the statement being analyzed that
     /// borrow into a list or a map that a global holds (`if (c) &G.xs[0] else ...`, `sema_borrow.borrowsIntoGlobalBuffer`).
-    /// The expression that reads them out of its hidden local takes them (`sema_alias.noteBranchResult`) and adds that
-    /// local to `global_take_res`. `created` is the length of `alias_created` when the value was noted.
+    /// The branch expression, which reads its value out of a hidden local, takes these entries
+    /// (`sema_alias.noteBranchResult`) and adds that local to `global_take_res`. `created` is the length of
+    /// `alias_created` when the value was noted.
     alias_global_branch: std.ArrayList(cy.sema_alias.GlobalBranch) = .empty,
     /// The branch values of the statement being analyzed that borrow a place of a global itself (`if (c) &G else &G`,
-    /// `sema_alias.noteBranchValue`). They are no borrow behind a reference (`alias_created`), but a local or a loop that
-    /// keeps the value through the hidden local of the branch expression marks them (`sema_alias.keptPlaces`,
+    /// `sema_alias.noteBranchValue`). They are not borrows behind a reference (`alias_created`). A local or a loop that
+    /// keeps the value through the hidden local of the branch expression still marks them (`sema_alias.keptPlaces`,
     /// `markLoopBranches`, N-53).
     alias_global_created: std.ArrayList(cy.sema_alias.GlobalCreated) = .empty,
     /// Set while the marks of a `switch` control are collected instead of made (`sema_alias.collectCaptureMarks`).
@@ -269,28 +272,29 @@ pub const Chunk = struct {
     alias_loop_slices: std.ArrayList(cy.sema_alias.LoopSlice) = .empty,
     /// The pointers that `sema_alias.holdPointer` moved into hidden locals in the statement being analyzed.
     alias_ptr_subst: std.ArrayList(cy.sema_alias.PtrSubst) = .empty,
-    /// The hidden locals of the statement being analyzed that hold the result of a `scope` call to give it as a
-    /// receiver (`d.items()` of `&d.items()[0]`, `sema_move.semaManage`): `local` reads the call `orig` (N-43).
+    /// The hidden locals of the statement being analyzed that hold the result of a `scope` call so that it can be a
+    /// receiver (`d.items()` of `&d.items()[0]`, `sema_move.semaManage`). `local` holds the result of the call `orig`
+    /// (N-43).
     alias_temp_src: std.ArrayList(cy.sema_alias.PtrSubst) = .empty,
     /// The declarations of the hidden locals that hold a borrow that a call on a taken global returns
     /// (`G.get_or_put(k, v)`, `sema_move.restoreGlobal`). Such a borrow points into the memory of the global.
     global_take_res: std.ArrayList(*cy.ir.Stmt) = .empty,
     /// The declarations of the hidden locals of branch expressions whose value borrows a place of a global itself
-    /// (`if (c) &G.xs else &G.ys`, `sema_alias.noteBranchResult`): an element read through it (`[0]`) is in the
-    /// memory that the global manages (N-50).
+    /// (`if (c) &G.xs else &G.ys`, `sema_alias.noteBranchResult`). An element read through such a value (`[0]`) is in
+    /// the memory that the global manages (N-50).
     global_place_res: std.ArrayList(*cy.ir.Stmt) = .empty,
     /// The declarations of the hidden locals of branch expressions with a branch that borrows into a global list or
-    /// map through a hidden local of its own (`M.get_or_put(k, v)`): no mark can name the global (N-49).
+    /// map through a hidden local of its own (`M.get_or_put(k, v)`). No mark can name the global for them (N-49).
     global_unmarked_res: std.ArrayList(*cy.ir.Stmt) = .empty,
     move_undo_depth: u32 = 0,
     /// The locals that the borrow arguments of the calls being matched borrow (`sema_func.ArgBorrows.hold`). A
-    /// later argument of the same call can not move them (`two(&m, move m)`): the borrow is alive in the call.
+    /// later argument of the same call cannot move them (`two(&m, move m)`), since the borrow is alive in the call.
     call_arg_borrows: std.ArrayList(cy.sema_borrow.HeldBorrow) = .empty,
-    /// Where the borrows of the call whose arguments are matched start in `call_arg_borrows`. Those before it are
-    /// held by outer calls.
+    /// Where the borrows of the call whose arguments are being matched start in `call_arg_borrows`. The borrows before
+    /// that are held by outer calls.
     call_arg_borrows_call: usize = 0,
-    /// The receiver node of the index assignment being matched (`xs` of `xs[0] = v`): it is looked up after the right
-    /// side, so a later argument may change it (`sema_borrow.checkOuterHeld`).
+    /// The receiver node of the index assignment being matched (`xs` of `xs[0] = v`). The receiver is looked up after
+    /// the right side, so a later argument may change it (`sema_borrow.checkOuterHeld`).
     set_index_rec: ?*ast.Node = null,
     /// The index expression whose range indexes are matched as `Range` values (`m[0..2, j]` of a user type). A range
     /// among its indexes can leave out its start (`0`) or its end (`int.max`): `m[.., j]`.
@@ -300,49 +304,50 @@ pub const Chunk = struct {
     /// The call that `sema_call.reuseSliceBuffer` turned into an in-place method, for the error of a mismatch
     /// (`sema_func.reportCallFuncMismatch2` names the method that the script wrote).
     reuse_call: ?cy.sema_call.ReuseCall = null,
-    /// The arguments of an overloaded call that may not be lent as a span yet (`sema_func.spanArg`): overload
+    /// The arguments of an overloaded call that may not be lent as a span yet (`sema_func.spanArg`). Overload
     /// resolution tries a `[]T`, `Array[T]` or `[N]T` for a `[&]T` parameter only after the candidates that match
-    /// without it. The arguments of a call nested in one of them are not in it.
+    /// without lending. The arguments of a call nested in one of these arguments are not included.
     no_span_args: ?cy.sema_func.CallArgs = null,
-    /// Overloaded calls that `sema_func.checkAmbiguousCall` found unambiguous, by the call, the function whose
+    /// Overloaded calls that `sema_func.checkAmbiguousCall` found unambiguous. The key is the call, the function whose
     /// body has it and `ct_block_gen`. A parent call analyzes its arguments again for each candidate, and checking
-    /// the nested calls again each time would grow with the power of the nesting depth. Only kept while an
-    /// overloaded call is matched (`overload_match_depth`): elsewhere the same node can be analyzed with other types
-    /// (a field default of a template type).
+    /// the nested calls again each time would grow with the power of the nesting depth. The entries are kept only
+    /// while an overloaded call is matched (`overload_match_depth`), since elsewhere the same node can be analyzed
+    /// with other types (a field default of a template type).
     ambiguity_checked: std.AutoHashMapUnmanaged(cy.sema_func.AmbiguityKey, void) = .empty,
     /// The overload that a nested overloaded call picked (`sema_func.matchFuncSym`), kept like `ambiguity_checked`.
-    /// The parent analyzes its arguments again for each candidate; the nested call then tries only the overload it
-    /// picked before, instead of every candidate again, which grew with the power of the nesting depth (findings N-31).
+    /// The parent analyzes its arguments again for each candidate. The nested call then tries only the overload that
+    /// it picked before. Trying every candidate again grew with the power of the nesting depth (findings N-31).
     overload_picked: std.AutoHashMapUnmanaged(cy.sema_func.OverloadPickKey, cy.sema_func.OverloadPick) = .empty,
     overload_match_depth: u32 = 0,
     /// Set while the exact pass of an overloaded compile-time call is matched (`sema_func.matchFuncSymAll`).
     ct_exact_pass: bool = false,
-    /// The argument whose value is not wrapped in an option to fit its parameter (`cte.evalFitTarget`): the exact
-    /// pass takes `f('x')` to `fn f(a str)` over `fn f(a ?str)` in either declaration order, as at run time.
+    /// The argument whose value is not wrapped in an option to fit its parameter (`cte.evalFitTarget`). With it the
+    /// exact pass picks `fn f(a str)` over `fn f(a ?str)` for `f('x')` in either declaration order, as at run time.
     ct_exact_arg: ?*ast.Node = null,
     /// Counts the compile-time blocks that were expanded (`ct_inline.pushCtBlock`).
     ct_block_gen: u32 = 0,
-    /// The overload that came closest while it is matched again to report its error (`sema_func.matchFuncSym`): a
-    /// lambda for it is not given the form of the parameter (`sema_func.inferRetForm`), as for an overload. Calls
-    /// of other functions inside the lambda are not affected.
+    /// The overload that came closest, while it is matched again to report its error (`sema_func.matchFuncSym`). As
+    /// when overloads are matched, a lambda argument is not given the form of the parameter
+    /// (`sema_func.inferRetForm`). Calls of other functions inside the lambda are not affected.
     rematch_template: ?*cy.sym.FuncTemplate = null,
     /// The contexts of the lambdas inside a lambda (`sema_local.lambdaCtx`), and the result types that
     /// `sema_expr.semaLambdaMultiInferRet` and `semaLambdaInferRetBody` inferred in them. A lambda whose result type
-    /// is inferred is checked twice, and the lambdas inside it are checked again in each check: without the memo the
+    /// is inferred is checked twice, and the lambdas inside it are checked again in each check. Without the memo the
     /// checks would grow with the power of the nesting depth (findings O-19).
     lambda_ctxs: std.AutoHashMapUnmanaged(cy.sema_local.LambdaCtxKey, u32) = .empty,
     lambda_ctx_next: u32 = 0,
     infer_ret_memo: std.AutoHashMapUnmanaged(u32, *cy.Type) = .empty,
-    /// A parameter type is evaluated with `Infer` for its infer parameters that are not bound yet
+    /// Whether a parameter type is being evaluated with `Infer` for its infer parameters that are not bound yet
     /// (`sema_func.evalParamTypeHint`). Only then is `Infer` taken as the error type of a result: `%E!%T`.
     infer_hint: bool = false,
     /// The constants declared in the blocks being analyzed (`const Words = ...` in a function body), innermost last.
     /// Each is a hidden constant of the module, seen by its name only in its block (`sema_local.lookupLocalConst`).
     local_consts: std.ArrayList(cy.sema_local.LocalConst) = .empty,
-    /// The hidden constant of each local `const` declaration, made once though a template body is analyzed again.
+    /// The hidden constant of each local `const` declaration. It is made once, even when a template body is analyzed
+    /// again.
     local_const_syms: std.AutoHashMapUnmanaged(*ast.Node, *cy.Sym) = .empty,
-    /// For the hidden constant of a local `const`, the constants of `local_consts` that its value sees: those before
-    /// it, from `start` to `end` (`const Twice = Words * 2`).
+    /// For the hidden constant of a local `const`, the range (`start` to `end`) of the constants of `local_consts` that
+    /// its value sees. These are the constants declared before it (`const Twice = Words * 2`).
     local_const_scope: std.AutoHashMapUnmanaged(*cy.Sym, [2]u32) = .empty,
     seq_flushing: bool = false,
 
@@ -362,11 +367,11 @@ pub const Chunk = struct {
     /// returns. A fiber that is cancelled while one of its frames is at the node continues there.
     /// See `sema_call.semaCancelPad` and `mir_lower` (its pads).
     cancel_pads: std.AutoHashMapUnmanaged(usize, cy.sema_call.CancelPad) = .empty,
-    /// A pad is being analyzed. Its own calls (destructors) get no pad.
+    /// Whether a pad is being analyzed. Its own calls (destructors) get no pad.
     cancel_pad_building: bool = false,
-    /// While the locals of a block are destructed from the youngest down (`sema_local.semaDestructBlock2`): the index
-    /// of the local that is destructed now, and the proc depth it belongs to. The locals from here up are
-    /// destructed or being destructed, so the pad of the destructor call only destructs the older ones.
+    /// The index of the local that is destructed now, and the proc depth it belongs to. Set while the locals of a
+    /// block are destructed from the youngest down (`sema_local.semaDestructBlock2`). The locals from this index up
+    /// are destructed or being destructed, so the pad of the destructor call only destructs the older ones.
     cancel_pad_var_end: ?usize = null,
     cancel_pad_var_proc: usize = 0,
     /// The one local that is destructed now outside of that order (a temporary at the end of a statement, the old
@@ -410,10 +415,10 @@ pub const Chunk = struct {
     /// Reference the current resolve context.
     resolve_stack: std.ArrayList(sema_resolve.ResolveContext),
 
-    /// The contexts of `resolve_stack` that are calls of a compile-time evaluation (`const x = fib(20)`).
+    /// The number of contexts of `resolve_stack` that are calls of a compile-time evaluation (`const x = fib(20)`).
     /// They do not count toward the depth limit of template expansions.
     inline_eval_calls: u32 = 0,
-    /// The frame address of the outermost of those calls: the stack that the calls use is measured from it.
+    /// The frame address of the outermost of those calls. The stack that the calls use is measured from it.
     inline_eval_stack_base: usize = 0,
     /// Emptied maps and lists of returned calls, reused by the next call. Each call used to allocate its own,
     /// and a debug build records a stack trace for every allocation: `fib(25)` took a minute.
@@ -432,8 +437,8 @@ pub const Chunk = struct {
     /// Maps ir local to bc reg.
     bc_local_map: std.ArrayList(bc.LocalSlot),
 
-    /// Set while the MIR generator emits a statement of an inlined callee body (`mir_bc.Gen.enterSite`): the frame
-    /// of its debug symbols.
+    /// The frame of the debug symbols of a statement of an inlined callee body. Set while the MIR generator emits such
+    /// a statement (`mir_bc.Gen.enterSite`).
     mir_inline: ?MirInlineFrame = null,
 
     relocations: std.ArrayList(bc.Relocation),
@@ -454,25 +459,25 @@ pub const Chunk = struct {
     has_bind_lib: bool,
     bind_lib: ?[]const u8,
     has_extern_func: bool,
-    /// `@initBindLib` gave the extern variables of this chunk their addresses. A chunk whose extern functions are
-    /// all left for a later call (`waitsForReach` in `builtins/c.zig`) still has its variables bound.
+    /// Whether `@initBindLib` gave the extern variables of this chunk their addresses. A chunk whose extern functions
+    /// are all left for a later call (`waitsForReach` in `builtins/c.zig`) still has its variables bound.
     extern_vars_bound: bool = false,
 
     has_static_init: bool,
 
-    /// Bytecode was generated for this chunk (`codegen.genAll` finished with it in `newChunks`).
+    /// Whether bytecode was generated for this chunk (`codegen.genAll` finished with it in `newChunks`).
     rt_ready: bool,
-    /// A program that ran called this chunk's `@init` and bound its extern functions. A chunk compiled by
-    /// `VM.validate` (never run) stays false and the next executed program initializes it (F-05).
+    /// Whether a program that ran called this chunk's `@init` and bound its extern functions. For a chunk compiled by
+    /// `VM.validate` (never run) it stays false, and the next executed program initializes the chunk (F-05).
     rt_inited: bool,
 
-    /// A module that a failed compile loaded first. It left the module cache, so the next `use` loads the
-    /// module again (`Compiler.carryFailedCompile`).
+    /// Whether this is a module that a failed compile loaded first. It left the module cache, so the next `use` loads
+    /// the module again (`Compiler.carryFailedCompile`).
     evicted: bool = false,
 
-    /// The main chunk of a `persist_main` eval or validate. The main chunks of a session are one module, also
-    /// when they are compiled under different uris (`cl_vm_validate` compiles as `main`): a `-` symbol of an
-    /// earlier eval is visible, and a type of an earlier eval takes a method (`module.sameModule`).
+    /// Whether this is the main chunk of a `persist_main` eval or validate. The main chunks of a session are one
+    /// module, also when they are compiled under different uris (`cl_vm_validate` compiles as `main`). So a `-` symbol
+    /// of an earlier eval is visible, and a type of an earlier eval takes a method (`module.sameModule`).
     session_main: bool = false,
 
     encoder: cy.ast.Encoder,
@@ -576,9 +581,9 @@ pub const Chunk = struct {
         }
     }
 
-    /// Frees the room of the work stacks that are empty. A chunk whose code is done keeps it until the VM ends (a
-    /// session keeps the chunk of every eval), and is not compiled again except for a template instance, which
-    /// allocates again.
+    /// Frees the memory of the work stacks that are empty. Otherwise a chunk whose code is done would keep that memory
+    /// until the VM ends (a session keeps the chunk of every eval). Such a chunk is not compiled again except for a
+    /// template instance, which allocates again.
     pub fn freeEmptyStacks(self: *Chunk) void {
         inline for (.{
             &self.semaProcs,        &self.semaBlocks,       &self.listDataStack,  &self.typeStack,
@@ -760,17 +765,18 @@ pub const Chunk = struct {
         return self.compiler.chunk_map.get(ruri);
     }
 
-    /// A builtin module (`c`, `meta`) that the compiler itself needs. A loaded one is found by its name without
-    /// calling the host resolver, so the resolver sees only the `use` declarations of the source: a host that
-    /// allows `math` but not `use c` from its scripts would otherwise see this lookup as `main` importing `c`.
+    /// Returns a builtin module (`c`, `meta`) that the compiler itself needs. A loaded module is found by its name
+    /// without calling the host resolver, so the resolver sees only the `use` declarations of the source. Otherwise a
+    /// host that allows `math` but not `use c` from its scripts would see this lookup as `main` importing `c`.
     pub fn get_builtin_chunk(self: *Chunk, name: []const u8) !?*cy.Chunk {
         if (self.compiler.chunk_map.get(name)) |chunk| return chunk;
         return self.get_chunk_by_uri(name);
     }
 
-    /// A jump operand is one `Inst` slot. `jump` · `release` · `release_opt` read it as i16, `jump_f` · `jump_t` as u16.
-    /// A body long enough to push a jump past that is reported as a compile error instead of tripping `@intCast`
-    /// (or, for a forward `jump` between 32768 and 65535, jumping backward at runtime). F-09.
+    /// The longest distance of a jump. A jump operand is one `Inst` slot. `jump` · `release` · `release_opt` read it as
+    /// i16, `jump_f` · `jump_t` as u16. A body that needs a longer jump is reported as a compile error. Without that
+    /// check the distance would trip `@intCast`, or a forward `jump` between 32768 and 65535 would jump backward at
+    /// runtime (F-09).
     pub const max_jump: u32 = std.math.maxInt(i16);
     pub const max_cond_jump: u32 = std.math.maxInt(u16);
 
@@ -869,9 +875,9 @@ pub const Chunk = struct {
         return false;
     }
 
-    /// An error in the body of a template instance names the instance and where it was asked for, then the
-    /// instances that asked for that one. Instances asked for by the template's own source (core types used by
-    /// core) end the trace where the site is not in the running compile.
+    /// Extends the trace of an error in the body of a template instance. It names the instance and where it was asked
+    /// for, then the instances that asked for that one. The trace ends at a site that is not in the running compile, as
+    /// for instances asked for by the template's own source (core types used by core).
     fn appendInstanceTrace(self: *Chunk, report: *cy.compiler.Report, tail: *cy.compiler.Report) error{OutOfMemory}!void {
         var last = tail;
         var opt_inst = sema_borrow.bodyInstance(self);
@@ -1192,8 +1198,8 @@ pub const ListData = union {
     jumpToEndPc: u32,
 };
 
-/// The option of a `?.` chain: a hidden local that holds it (`is_ptr` false) or its address (`is_ptr` true, for an
-/// option that is read in place). `owner` is the local that the payload belongs to.
+/// The option of a `?.` chain. A hidden local holds the option (`is_ptr` false), or its address when the option is read
+/// in place (`is_ptr` true). `owner` is the local that the payload belongs to.
 pub const OptChainFrame = struct {
     id: u32,
     is_ptr: bool,

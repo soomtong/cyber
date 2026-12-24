@@ -707,15 +707,15 @@ pub fn host_call_func(t: *cy.Thread, ret_size: usize, func: cy.Value) callconv(.
     const func_ptr = t.c.vm.funcSyms.items[func_id].to_vm_ptr();
     const ret = t.c.fp_end orelse @panic("expected frame end marker");
 
-    // To return to C after a stop, below. The stack can move in the call, and fibers that the callback resumed can
-    // be running.
+    // Saved for the return to C after a stop (`error.Interrupted` below). The stack can move in the call, and fibers
+    // that the callback resumed can be running.
     const fiber_save = t.c.cur_fiber;
     const pc_save = t.c.pc;
     const fp_save = t.c.fp - t.c.stack_ptr;
     const fp_end_save = t.c.fp_end.? - t.c.stack_ptr;
     const ret_off = ret - t.c.stack_ptr;
 
-    // A panic or a stop returns here before it unwinds: it can not unwind through the C frames between here and
+    // A panic or a stop returns here before it unwinds, since it cannot unwind through the C frames between here and
     // the VM below the host call.
     return t.callFunc3(ret, @intCast(ret_size), func_ptr, false) catch |err| switch (err) {
         error.Panic => {

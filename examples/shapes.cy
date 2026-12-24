@@ -102,7 +102,7 @@ fn (Kind) arity() -> int:
         case .rect, .polygon => 2
         case .triangle => 3
 
--- A shape from words such as `rect 3 4`. A shape that is not one is told on stderr.
+-- The shape that `text` names, such as `rect 3 4`. When it is not a shape, it says why on stderr and returns `none`.
 fn parse(text str) -> ?^Dyn[Shape]:
     words := text.split()
     kind := (if (words.len() > 0) Kind.from_name(words[0]) else none) ?else:

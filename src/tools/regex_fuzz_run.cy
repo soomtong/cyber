@@ -22,20 +22,20 @@ for doc.as_array().? |c|:
         pass
     rejected := c['matches'].is_null()
     if re == none:
-        -- ripgrep wraps the pattern in `(?:...)`, which closes a stray `)`.
+        -- ripgrep wraps the pattern in `(?:...)`, so a stray `)` can close the group of the wrapper.
         if !rejected and diag.msg.index('closes no group') == none and diag.msg.index('is not closed') == none:
             ours_only += 1
             print('REJECT `%{pat}`: %{diag.msg}')
         continue
     if rejected:
-        -- ripgrep's `(?:...)` wrapper is swallowed by a comment of the `x` flag.
+        -- With the `x` flag, a comment in the pattern swallows the end of ripgrep's `(?:...)` wrapper.
         if pat.index('#') != none:
             continue
         bad += 1
         print('ACCEPT `%{pat}`: ripgrep rejects it')
         continue
-    -- ripgrep searches bytes, so its empty matches also fall inside a code point. It searches a line, and the
-    -- empty match at the end of the line is not always there. Both are left out.
+    -- Two kinds of empty matches are left out. ripgrep searches bytes, so it also finds empty matches inside a
+    -- code point. It searches a line, and does not always give the empty match at the end of the line.
     got := ''
     for re.?.find_all(hay) |m|:
         if m.end > m.start or m.end < hay.len():

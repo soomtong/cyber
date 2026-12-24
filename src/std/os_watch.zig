@@ -1,9 +1,12 @@
 //! `os.watch`: the changes of files under a path (`docs/decisions/project_os_watch.md`). Linux uses inotify, macOS
 //! FSEvents (loaded with `dlopen`, as the Zig compiler's `--watch` does), Windows `ReadDirectoryChangesW`.
 //!
-//! A watch hands `os.cy` raw changes as records of a kind and a path relative to the watched directory, each ended
-//! by a 0 byte (a name can hold a line break): `c` created, `m` modified, `r` removed, `x` changes were lost (look
-//! again). `os.cy` merges and debounces them.
+//! A watch hands raw changes to `os.cy`, which merges and debounces them. Each change is a record of a kind and a path
+//! relative to the watched directory. A 0 byte ends the record, because a name can hold a line break. The kinds are:
+//! - `c`: created
+//! - `m`: modified
+//! - `r`: removed
+//! - `x`: changes were lost (look again)
 const std = @import("std");
 const builtin = @import("builtin");
 const stdx = @import("stdx");
@@ -39,7 +42,7 @@ fn push(out: *Raw, kind: u8, rel: []const u8) error{OutOfMemory}!void {
     out.appendAssumeCapacity(0);
 }
 
-/// `a` and `b` joined by the separator, `b` alone when `a` is empty.
+/// Returns `a` and `b` joined by the separator, or `b` alone when `a` is empty.
 fn joinRel(a: []const u8, b: []const u8) error{OutOfMemory}![]u8 {
     if (a.len == 0) return gpa.dupe(u8, b);
     return std.mem.concat(gpa, u8, &.{ a, &.{sep}, b });
@@ -66,7 +69,8 @@ const Unsupported = struct {
 
 const Watch = struct {
     backend: Backend,
-    /// A watch of a file: the backend watches its directory, and only changes of this name are kept.
+    /// The name of the file when the watch is of a file. The backend then watches the directory of the file, and only
+    /// changes of this name are kept.
     file_name: ?[]u8,
     vm: ?*C.VM,
     cleanup_id: u64,
@@ -103,7 +107,8 @@ fn cleanup(ctx: ?*anyopaque) callconv(.c) void {
     w.destroy();
 }
 
-/// `fn _watch_new(path str, recursive int) -> int`: the id of a new watch of `path`, or the negative `Fail`.
+/// `fn _watch_new(path str, recursive int) -> int`: starts a watch of `path` and returns its id, or
+/// the negative `Fail`.
 pub fn watchNew(t: *C.Thread) anyerror!C.Ret {
     const ret = C.thread_ret(t, i64);
     var path_s = C.thread_param(t, C.str);
@@ -198,9 +203,9 @@ pub fn watchIsFile(t: *C.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// `fn _watch_read(id int, ms int) -> str`: the raw changes that came, waiting up to `ms` milliseconds (at most 100,
-/// so that the caller looks at the stop request of the VM) when none did. `''` when none came, `!` and the `Fail`
-/// on an error.
+/// `fn _watch_read(id int, ms int) -> str`: returns the raw changes that came. When there are none yet, it waits up to
+/// `ms` milliseconds, but at most 100, so that the caller looks at the stop request of the VM. Returns `''` when none
+/// came, and `!` with the `Fail` on an error.
 pub fn watchRead(t: *C.Thread) anyerror!C.Ret {
     const ret = C.thread_ret(t, C.str);
     const id = std.math.cast(usize, C.thread_int(t)) orelse 0;
@@ -218,8 +223,8 @@ pub fn watchRead(t: *C.Thread) anyerror!C.Ret {
         return C.RetOk;
     };
     if (w.file_name) |name| {
-        // Only the records of that name, a loss, and the directory itself (it went away, and the file with it: macOS
-        // and Windows tell only of the directory).
+        // Keep only the records of that name, of a loss and of the directory itself. When the directory goes away, the
+        // file goes with it, and macOS and Windows report only the directory.
         var kept: Raw = .empty;
         defer kept.deinit(gpa);
         var lines = std.mem.splitScalar(u8, out.items, 0);
@@ -237,14 +242,15 @@ pub fn watchRead(t: *C.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// Whether a name of the directory is the watched file's: without case on macOS and Windows, whose file systems
-/// usually ignore it (the name in the changes is the one on the disk, the watched one is as the script gave it).
+/// Whether a name in the directory is the name of the watched file. On macOS and Windows the case is ignored, because
+/// their file systems usually ignore it. The name in a change is the one on the disk, while the watched name is as the
+/// script gave it.
 fn sameName(a: []const u8, b: []const u8) bool {
     if (os_tag == .macos or os_tag == .windows) return std.ascii.eqlIgnoreCase(a, b);
     return std.mem.eql(u8, a, b);
 }
 
-/// `s` with a 0 after it in `buf`, or null when it does not fit.
+/// Copies `s` to `buf` with a 0 after it. Returns null when it does not fit.
 fn toZ(buf: []u8, s: []const u8) ?[:0]u8 {
     if (s.len >= buf.len) return null;
     @memcpy(buf[0..s.len], s);
@@ -325,15 +331,15 @@ const Inotify = struct {
         return self.fd_;
     }
 
-    /// Watches the directory `rel` and, when recursive, those under it. With `out`, what is in it is new: each entry
-    /// is a `created` change, since it may have come before the watch.
+    /// Watches the directory `rel` and, when recursive, the directories under it. With `out`, the directory is new, and
+    /// each entry in it is reported as `created`, because it may have come before the watch.
     fn addDir(self: *Inotify, rel: []const u8, out: ?*Raw, fail: *Fail) FailError!void {
         const full = (if (rel.len == 0) gpa.dupeSentinel(u8, self.root, 0) else std.mem.concatWithSentinel(gpa, u8, &.{ self.root, "/", rel }, 0)) catch {
             fail.* = .out_of_memory;
             return error.Fail;
         };
         defer gpa.free(full);
-        // Below the root a link is not followed: `.unknown` entries come here too.
+        // Below the root a link is not followed. An entry of the kind `.unknown` comes here too and can be a link.
         const rc = linux.inotify_add_watch(self.fd_, full, if (rel.len == 0) mask else mask | IN.DONT_FOLLOW);
         switch (linux.errno(rc)) {
             .SUCCESS => {},
@@ -341,7 +347,7 @@ const Inotify = struct {
                 fail.* = .no_space;
                 return error.Fail;
             },
-            // A directory under the root that went away or can not be read is left out.
+            // A directory under the root that went away or cannot be read is left out.
             else => |e| {
                 if (rel.len > 0) return;
                 fail.* = switch (e) {
@@ -384,13 +390,13 @@ const Inotify = struct {
                 fail.* = .out_of_memory;
                 return error.Fail;
             };
-            // A file system without the kind in its entries (`.unknown`) is tried as a directory: `ONLYDIR` fails
-            // for a file, which `addDir` leaves out.
+            // Some file systems do not give the kind of an entry (`.unknown`). Such an entry is tried as a directory.
+            // For a file, `ONLYDIR` fails and `addDir` leaves it out.
             if (entry.kind == .directory or entry.kind == .unknown) try self.addDir(child, out, fail);
         }
     }
 
-    /// Stops the watches of `rel` and the directories under it: it moved out of their places.
+    /// Stops the watches of `rel` and the directories under it, because `rel` moved to another place.
     fn dropTree(self: *Inotify, rel: []const u8) void {
         var it = self.dirs.iterator();
         while (it.next()) |e| {
@@ -449,10 +455,11 @@ const Inotify = struct {
             return;
         }
         if (ev.mask & (IN.DELETE_SELF | IN.MOVE_SELF) != 0) {
-            // The directory above tells of the others.
+            // For a directory other than the root, the watch of the directory above reports the change.
             if (ev.wd == self.root_wd) {
                 try push(out, 'r', "");
-                // Moved elsewhere, the root goes on under another path: its changes would come under the old one.
+                // A root that moved goes on under another path. Its changes would still be reported under the old one,
+                // so remove the watches.
                 if (ev.mask & IN.MOVE_SELF != 0) {
                     var it = self.dirs.keyIterator();
                     while (it.next()) |wd| _ = linux.inotify_rm_watch(self.fd_, wd.*);
@@ -467,7 +474,8 @@ const Inotify = struct {
         if (ev.mask & (IN.CREATE | IN.MOVED_TO) != 0) {
             try push(out, 'c', rel);
             if (is_dir and self.recursive) self.addDir(rel, out, fail) catch |err| switch (err) {
-                // Past the limit of watches the new directory is not watched: a loss, and the watch goes on.
+                // Past the limit of watches, the new directory is not watched. This is reported as a loss, and the
+                // watch goes on.
                 error.Fail => if (fail.* == .out_of_memory) return error.Fail else if (fail.* == .no_space) try push(out, 'x', ""),
             };
         } else if (ev.mask & (IN.DELETE | IN.MOVED_FROM) != 0) {
@@ -534,18 +542,19 @@ const FsEvents = struct {
     syms: Syms,
     queue: dispatch.queue_t,
     stream: StreamRef,
-    /// The real path of the watched directory, which FSEvents gives the paths under.
+    /// The real path of the watched directory. The paths that FSEvents gives start with it.
     real_root: []u8,
     recursive: bool,
-    /// Written by the callback to wake a waiter, read by `read`.
+    /// The callback writes to this pipe to wake a waiter, and `read` reads from it.
     pipe: [2]std.c.fd_t,
-    /// The changes that the callback took and `read` did not, guarded by `lock`.
+    /// `pending` holds the changes that the callback took and `read` did not take yet. `lock` guards it.
     lock: std.c.pthread_mutex_t,
     pending: Raw,
-    /// The paths that this watch saw there. FSEvents keeps the flags of a path for a while, so a file that was made
-    /// and is written later comes with `ItemCreated` again: one that is known is `modified`. Only the callback uses it.
+    /// The paths that this watch saw exist. FSEvents keeps the flags of a path for a while, so a file that was made
+    /// and is written later comes with `ItemCreated` again. A path that is in this map is therefore `modified`. Only
+    /// the callback uses the map.
     known: std.StringHashMapUnmanaged(void),
-    /// The wall clock when the watch began: a file with `ItemCreated` that was born before is an old one.
+    /// The wall clock when the watch began. A file with `ItemCreated` that was born before this time is an old one.
     start_ns: i128,
     /// The monotonic clock at the start, for `pre_start_window_ns`.
     start_mono: i128,
@@ -648,7 +657,7 @@ const FsEvents = struct {
     fn deinit(self: *FsEvents) void {
         self.syms.FSEventStreamStop(self.stream);
         self.syms.FSEventStreamInvalidate(self.stream);
-        // A callback that runs now ends before the state goes away.
+        // Wait until a callback that runs now has ended, before the state goes away.
         dispatch.sync_f(self.queue, null, noop);
         self.syms.FSEventStreamRelease(self.stream);
         self.queue.as_object().release();
@@ -668,7 +677,7 @@ const FsEvents = struct {
         return @as(i128, ts.sec) * std.time.ns_per_s + ts.nsec;
     }
 
-    /// How long after the start the changes of paths untouched since it are left out.
+    /// For how long after the start a change is left out when its path has not changed since the start.
     const pre_start_window_ns: i128 = 2 * std.time.ns_per_s;
 
     fn monoNs() i128 {
@@ -716,7 +725,7 @@ const FsEvents = struct {
             path[1..]
         else
             return;
-        // Without following a link: a link that points nowhere is there.
+        // Look at the path without following a link, because a link that points nowhere also exists.
         var st: std.c.Stat = undefined;
         const exists = exists: {
             var buf: [std.c.PATH_MAX]u8 = undefined;
@@ -730,21 +739,21 @@ const FsEvents = struct {
         if (!self.recursive and std.mem.indexOfScalar(u8, rel, '/') != null) return;
         if (flags & ev_item_any == 0) return;
         if (!exists) {
-            // `ItemCreated` can be of long ago, so a file that was made and removed before this callback is `removed`
-            // too: a removal is not lost for a file that only looked new.
+            // `ItemCreated` can come from long ago. So a file that seems to be made and removed before this callback is
+            // reported as `removed` too. Otherwise the removal of a file that only looked new would be lost.
             if (self.known.fetchRemove(path)) |e| gpa.free(e.key);
             try push(&self.pending, 'r', rel);
             return;
         }
-        // FSEvents also hands changes from just before the stream began: a path that has not changed since is left
-        // out.
-        // Only near the start: later the wall clock could have been set back, and a file system with whole seconds
-        // (HFS+, exFAT) would drop the changes of the first second for good.
+        // FSEvents also hands changes from just before the stream began, so a path that has not changed since then is
+        // left out.
+        // This is done only near the start. Later, the wall clock could have been set back, and on a file system with
+        // whole seconds (HFS+, exFAT) the changes of the first second would be dropped for good.
         if (monoNs() - self.start_mono < pre_start_window_ns and tsNs(st.ctime()) < self.start_ns) return;
         var kind: u8 = 'm';
         if (!self.known.contains(path)) {
-            // A file born before the watch is an old one, whatever flags it carries. One that was removed and made
-            // again in the same event is a replaced file, as an editor saves it.
+            // A file born before the watch is an old one, whatever flags it carries. A file that was removed and made
+            // again in the same event was replaced, like when an editor saves it.
             const fresh = flags & ev_created != 0 and flags & ev_removed == 0 and tsNs(st.birthtime()) >= self.start_ns;
             if (flags & ev_renamed != 0 or fresh) kind = 'c';
             const key = try gpa.dupe(u8, path);
@@ -817,12 +826,12 @@ const WinDir = struct {
     event: HANDLE,
     ov: Overlapped,
     buf: []align(4) u8,
-    /// The directory in UTF-16, to look at what a change names.
+    /// The path of the directory in UTF-16, used to look up the path that a change names.
     root16: []u16,
     recursive: bool,
     /// A read is in flight.
     armed: bool,
-    /// The directory went away: nothing more comes.
+    /// The directory went away, so nothing more comes.
     gone: bool,
 
     fn init(self: *WinDir, dir: []const u8, recursive: bool, fail: *Fail) FailError!void {
@@ -897,14 +906,14 @@ const WinDir = struct {
 
     fn read(self: *WinDir, out: *Raw, ms: i64, fail: *Fail) FailError!void {
         if (self.gone or !self.armed) {
-            // Nothing more comes: wait as asked, not in a busy loop of the caller.
+            // Nothing more comes. Still wait as asked, so that the caller does not run in a busy loop.
             if (ms > 0) k32.Sleep(@intCast(ms));
             return;
         }
         if (k32.WaitForSingleObject(self.event, @intCast(ms)) != 0) return;
         var n: DWORD = 0;
         if (k32.GetOverlappedResult(self.dir, &self.ov, &n, .FALSE) == .FALSE) {
-            // The read failed: the directory went away when the next one can not start, else changes were lost.
+            // The read failed. When the next read cannot start, the directory went away. Otherwise changes were lost.
             self.armed = false;
             if (self.arm()) {
                 push(out, 'x', "") catch {};
@@ -916,7 +925,7 @@ const WinDir = struct {
         }
         self.armed = false;
         if (n == 0) {
-            // More changes than the buffer holds.
+            // There were more changes than the buffer holds.
             push(out, 'x', "") catch {};
         } else {
             self.parse(out, n) catch {
@@ -955,10 +964,10 @@ const WinDir = struct {
                 else => 0,
             };
             if (kind == 'm' and try self.isDir(name16)) {
-                // A directory is `modified` when a path in it comes or goes, which is told of that path: Linux and
-                // macOS do not tell of the directory either.
+                // A directory is `modified` when a path in it comes or goes. That change is reported for the path
+                // itself, and Linux and macOS do not report the directory either.
             } else if (kind != 0) {
-                // Straight into `out`: a WTF-8 byte sequence is at most 3 bytes for each UTF-16 unit.
+                // Convert straight into `out`. WTF-8 takes at most 3 bytes for each UTF-16 unit.
                 try out.ensureUnusedCapacity(gpa, name16.len * 3 + 2);
                 out.appendAssumeCapacity(kind);
                 const len = std.unicode.wtf16LeToWtf8(out.unusedCapacitySlice(), name16);

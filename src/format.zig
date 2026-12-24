@@ -144,7 +144,8 @@ const Parsed = struct {
     diag: *Diagnostic,
     src: []const u8,
 
-    /// `self` must not move after this, the parser reports errors through a pointer to it.
+    /// Parses `src` into `self`. `self` must not move after this, because the parser reports errors through a pointer
+    /// to it.
     fn init(self: *Parsed, alloc: std.mem.Allocator, src: []const u8, diag: *Diagnostic) Error!void {
         self.* = .{
             .alloc = alloc,
@@ -272,12 +273,12 @@ fn holdsNodes(comptime T: type, comptime depth: u32) bool {
     }
 }
 
-/// Fields of kind `other` that hold nodes and are handled by hand in `Formatter.walk` and `Comparer.eqNode`
-/// behind a generic loop that still sees them. Empty: `case_stmt` returns before its generic loop.
+/// Fields of kind `other` that hold nodes, that `Formatter.walk` and `Comparer.eqNode` handle by hand and that their
+/// generic loop still sees. The list is empty, because `case_stmt` returns before the generic loop.
 const manual_fields = [_][]const u8{};
 
 comptime {
-    // The check below relies on this: the unions of a `case` are seen as holding nodes.
+    // `checkOtherField` below relies on `holdsNodes` seeing that the unions of a `case` hold nodes.
     std.debug.assert(holdsNodes(@FieldType(ast.CaseStmt, "body_data"), 4));
     std.debug.assert(holdsNodes(@FieldType(ast.CaseStmt, "data"), 4));
     std.debug.assert(!holdsNodes(u32, 4));
@@ -383,7 +384,7 @@ fn nameIs(comptime name: []const u8, comptime options: []const []const u8) bool 
 // Formatter.
 // ---------------------------------------------------------------------------------------------------------
 
-/// A token, a comment, or a whole string template. Templates are opaque, their text is copied as is.
+/// A token, a comment, or a whole string template. Templates are opaque: their text is copied as is.
 const Atom = struct {
     pos: u32,
     end: u32,
@@ -744,7 +745,8 @@ const Formatter = struct {
         return last;
     }
 
-    /// Spacing a range bound would read as if the range bound tighter: `0..n - 1`.
+    /// Marks the binary operators of a range bound so that their spacing is kept as written. With added spaces,
+    /// `0..n - 1` would read as if `..` bound tighter than `-`.
     fn keepBinary(self: *Formatter, node: *Node) void {
         if (node.type() != .binExpr) {
             return;
@@ -755,7 +757,7 @@ const Formatter = struct {
         self.keepBinary(expr.right);
     }
 
-    /// `children` are the statements or members of a block opened by `owner`.
+    /// Walks `children`, the statements or members of a block opened by `owner`, and sets the role of their lines.
     fn walkBlock(self: *Formatter, owner: *Node, children: []const *Node) u32 {
         var last: u32 = 0;
         const owner_pos = owner.pos();
@@ -795,7 +797,7 @@ const Formatter = struct {
         return last;
     }
 
-    /// `node` starts a line of its own that belongs at the level of `owner`.
+    /// Gives the line of `node` the level of `owner`, for a `node` that starts a line of its own.
     fn markSame(self: *Formatter, owner: *Node, node: *Node) void {
         const owner_pos = owner.pos();
         const pos = node.pos();
@@ -1043,7 +1045,7 @@ const Formatter = struct {
         } else if (isSpacedOp(a.tag) or isSpacedOp(b.tag)) {
             want = 1;
         } else if (a.tag == .equal and !a.in_attr) {
-            // A field of a literal like an assignment. Only an attribute keeps its `=` as written.
+            // The `=` of a field in a literal is spaced like an assignment. Only an attribute keeps its `=` as written.
             want = 1;
         } else if (b.tag == .equal and !b.in_attr) {
             want = 1;

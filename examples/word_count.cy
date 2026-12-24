@@ -20,7 +20,7 @@ fn (&&Counts) add(o Counts):
 fn (&Counts) row(name str) -> str:
     return '%{self.lines.fmt(.dec, {width=8})}%{self.words.fmt(.dec, {width=8})}%{self.runes.fmt(.dec, {width=9})}%{self.bytes.fmt(.dec, {width=9})} %{name}'
 
--- The counts of the text, and each word of it added to `freq`.
+-- Returns the counts of `text` and adds each word of it to `freq`.
 fn count(text str, freq &&Map[str, int]) -> Counts:
     res := Counts{lines=text.count('\n'), words=0, runes=text.count(), bytes=text.len()}
     var word []r32 = {}

@@ -1,8 +1,8 @@
 //! The runtime exclusivity check of places reached through a global or a reference (`docs/decisions/
-//! project_alias_exclusivity.md`). The borrow checker counts only locals. A place in a global or behind a `^T` can
-//! be changed by another name (the global, another reference to the same object) while a call or a loop borrows it,
-//! which would free what the borrow points to. Such a borrow is marked in a table of the thread
-//! (`builtins/core.zig` `borrow_push`), and an assignment to such a place checks the table first.
+//! project_alias_exclusivity.md`). The borrow checker counts only locals. While a call or a loop borrows a place in a
+//! global or behind a `^T`, the place can be changed by another name (the global, another reference to the same
+//! object), and the change would free what the borrow points to. Such a borrow is therefore marked in a table of the
+//! thread (`builtins/core.zig` `borrow_push`), and an assignment to such a place checks the table first.
 
 const std = @import("std");
 const cy = @import("cyber.zig");
@@ -18,24 +18,29 @@ const sema_move = cy.sema_move;
 const bt = cy.types.BuiltinTypes;
 const v = cy.fmt.v;
 
-/// The part of `place` that a borrow of it marks, or that an assignment to it checks: the outermost value that holds
-/// the place in its own memory, after the last hop through a pointer (`h.m` of `h.m[k]`, `g.xs` of `g.xs[0]`). A
-/// list or a map moves its elements when it grows or shrinks, so a borrow of an element is a borrow of the container.
-/// Null for a place that is not reached through a global or a pointer: the borrow checker counts the locals. Null
-/// also for a place behind a borrow (`self.xs` of `self &H`): whoever lent the borrow marked the place.
+/// Returns the anchor of `place`: the part that a borrow of it marks, or that an assignment to it checks. This is the
+/// outermost value that holds the place in its own memory, after the last hop through a pointer (`h.m` of `h.m[k]`,
+/// `g.xs` of `g.xs[0]`). A list or a map moves its elements when it grows or shrinks, so a borrow of an element is a
+/// borrow of the container.
 ///
-/// The pointer of the last hop, when it is not a local, is evaluated once into a hidden local, so that the anchor is
-/// a path of fields that can be read again. A reference (`^T`) there is copied, which keeps its target alive while
-/// the borrow is held: the call could assign the field or the global that held it (`g.next = nil`).
+/// The result is null in two cases:
+/// - The place is not reached through a global or a pointer. The borrow checker counts the locals.
+/// - The place is behind a borrow (`self.xs` of `self &H`). Whoever lent the borrow marked the place.
+///
+/// If the pointer of the last hop is not a local, it is evaluated once into a hidden local, so that the anchor is a
+/// path of fields that can be read again. A reference (`^T`) there is copied, which keeps its target alive while the
+/// borrow is held. Without the copy the call could free the target by assigning the field or the global that held the
+/// reference (`g.next = nil`).
 fn anchorOf(c: *cy.Chunk, place: *ir.Expr, lifetime: ?sema.Lifetime, node: *ast.Node) !?*ir.Expr {
     return anchorOf2(c, place, false, lifetime, node);
 }
 
-/// `anchorOf`. With `declared`, `place` is in the initializer of a hidden local that the statement declared before
-/// (`BorrowedPlace.declared`). That initializer can not read the pointer of the last hop out of a hidden local that comes
-/// after it, so a copy of the path is anchored: the pointer is read a second time. Code of the program that could change it
-/// between the two reads, in an index or an argument after the span, is rejected (`checkUnmarkedLater`), and so is a path
-/// that runs such code itself (`readsTwice`).
+/// `anchorOf` for a place that can be in an initializer. With `declared`, `place` is in the initializer of a hidden
+/// local that the statement declared before (`BorrowedPlace.declared`). That initializer cannot read the pointer of the
+/// last hop out of a hidden local that comes after it, so a copy of the path is anchored and the pointer is read a
+/// second time. An index or an argument after the span is rejected if it runs code of the program that could change the
+/// pointer between the two reads (`checkUnmarkedLater`). A path that runs such code itself is rejected too
+/// (`readsTwice`).
 fn anchorOf2(c: *cy.Chunk, place: *ir.Expr, declared: bool, lifetime: ?sema.Lifetime, node: *ast.Node) !?*ir.Expr {
     var cur = place;
     var anchor = place;
@@ -112,9 +117,11 @@ fn copyDeclared(c: *cy.Chunk, anchor: *ir.Expr, node: *ast.Node) !*ir.Expr {
     return c.reportErrorFmt("`{}` borrows a place behind a reference that is read with a call, a computed index or a map key, so the borrow cannot be checked while it is used. Keep the reference in a local first (`n := ...`), then borrow through it.", &.{v(placeText(c, node))}, node);
 }
 
-/// Whether a copy of the path `expr` (`clonePlace`) can be read after `expr` was. Not a call of the program, a map whose
-/// key type has a `hash` or `==` of the program, or an index that owns memory: `@index_addr` takes the key by value, so the
-/// first read released it (`g.m[s]` of `s str`), unless each read copies the key (`holdScopeKeys`).
+/// Whether a copy of the path `expr` (`clonePlace`) can be read after `expr` was read. False for a path with:
+/// - a call of the program
+/// - a map whose key type has a `hash` or `==` of the program
+/// - an index that owns memory (`g.m[s]` of `s str`), unless each read copies the key (`holdScopeKeys`). `@index_addr`
+///   takes the key by value, so the first read released it.
 fn readsTwice(c: *cy.Chunk, expr: *ir.Expr) bool {
     return switch (expr.code) {
         .local, .global, .captured, .const8, .const16, .const32, .const64, .string => true,
@@ -128,7 +135,7 @@ fn readsTwice(c: *cy.Chunk, expr: *ir.Expr) bool {
             if (!builtinIndex(c, call.func) or cy.sema_call.mapEntryRunsScript(call.func)) break :blk false;
             for (call.args[0..call.numArgs], 0..) |arg, i| {
                 if (i > 0 and arg.type.isManaged() and !isConst(arg)) {
-                    // Only the copy of a hidden local, which the program can not change between the reads.
+                    // Only the copy of a hidden local, which the program cannot change between the reads.
                     const key = copiedKey(arg) orelse break :blk false;
                     if (!isHiddenLocal(c, key)) break :blk false;
                     continue;
@@ -155,10 +162,11 @@ fn holdPointer(c: *cy.Chunk, slot: **ir.Expr, lifetime: ?sema.Lifetime, node: *a
     try c.alias_ptr_subst.append(c.alloc, .{ .local = slot.*, .orig = ptr });
 }
 
-/// Holds the keys of the maps in the path of the `scope` argument at `slot` (`&g.m[s]` of `s str`) in hidden locals of the
-/// statement when a read of the path releases one: `@index_addr` takes the key by value, and the marks of the call, and of
-/// the one that takes its result, read the path before the call does (`lastHopRef`, `ScopeReceiver.target`). Each read then
-/// takes a copy of the key. Also for the borrows that a literal holds (`W{p=&g.m[s].r.p}`).
+/// Holds the keys of the maps in the path of the `scope` argument at `slot` (`&g.m[s]` of `s str`) in hidden locals of
+/// the statement, when a read of the path releases a key. Each read then takes a copy of the key. This is needed
+/// because `@index_addr` takes the key by value, and the path is read before the call reads it: by the marks of the
+/// call and by the marks of the call that takes its result (`lastHopRef`, `ScopeReceiver.target`).
+/// The keys in the borrows that a literal holds (`W{p=&g.m[s].r.p}`) are held too.
 fn holdScopeKeys(c: *cy.Chunk, slot: **ir.Expr, node: *ast.Node) anyerror!void {
     const arg = scopePath(c, slot.*);
     if (arg.code == .init) {
@@ -169,8 +177,8 @@ fn holdScopeKeys(c: *cy.Chunk, slot: **ir.Expr, node: *ast.Node) anyerror!void {
         return;
     }
     if (!takesKey(c, arg)) return;
-    // The operands before the key are evaluated first. An argument given by value can be one of them, and is then in a
-    // hidden local.
+    // The operands before the key are evaluated first. The argument itself, when it is given by value, can be one of
+    // them. It is then in a hidden local, so the path is looked up again.
     try sema_move.seqFlush(c);
     const path = scopePath(c, slot.*);
     if (takesKey(c, path)) try sema_move.holdPlaceKeys(c, path, node);
@@ -190,10 +198,10 @@ fn scopePath(c: *cy.Chunk, arg: *ir.Expr) *ir.Expr {
     }
 }
 
-/// Whether the marks read a key in the path `expr` again and that read releases it (`holdScopeKeys`): a key that owns memory
-/// and is not a copy, below a reference in the path (`g.m[s].next`, `g.m[s]` of a `Map[str, ^N]`). A place without one
-/// (`g.v[s].name`) is marked by its container, which has no key. A `^T` or a function is not taken: the caller releases it
-/// (`sema_func.ownOrManageArg`).
+/// Whether the marks read a key in the path `expr` again and that read releases the key (`holdScopeKeys`). This is a
+/// key that owns memory and is not a copy, below a reference in the path (`g.m[s].next`, `g.m[s]` of a `Map[str, ^N]`).
+/// A place without such a reference (`g.v[s].name`) is marked by its container, whose path has no key. A key that is a
+/// `^T` or a function does not count, because the caller releases it (`sema_func.ownOrManageArg`).
 fn takesKey(c: *cy.Chunk, expr: *ir.Expr) bool {
     var cur = expr;
     var through_ref = false;
@@ -237,7 +245,7 @@ fn clonePlace(c: *cy.Chunk, expr: *ir.Expr) !*ir.Expr {
 }
 
 /// `clonePlace`. With `unsubst`, a pointer that `holdPointer` moved into a hidden local of the statement is read
-/// again from where it was read (`Chunk.alias_ptr_subst`).
+/// from its original place instead of from that local (`Chunk.alias_ptr_subst`).
 fn clonePlace2(c: *cy.Chunk, expr: *ir.Expr, unsubst: bool) anyerror!*ir.Expr {
     const node = expr.node;
     return switch (expr.code) {
@@ -300,8 +308,8 @@ fn rangeArgs(c: *cy.Chunk, anchor: *ir.Expr, node: *ast.Node) ![2]*ir.Expr {
     return .{ addr_int.ir, size.ir };
 }
 
-/// A method call of a trait object that the place is read through (`&d.fst().*`, `&d.items()[0]`) and that borrows
-/// the object (`scopeReceiver`): the object can not be marked.
+/// Finds the method call of a trait object that the place is read through (`&d.fst().*`, `&d.items()[0]`), when the
+/// call borrows the object (`scopeReceiver`). Such an object cannot be marked.
 fn traitCallUnder(c: *cy.Chunk, place: *ir.Expr) !?ScopeReceiver {
     var cur = place;
     var depth: usize = 0;
@@ -329,9 +337,9 @@ fn traitCallUnder(c: *cy.Chunk, place: *ir.Expr) !?ScopeReceiver {
     return null;
 }
 
-/// The `scope` call that the place is read through: one whose result a hidden local of the statement holds
-/// (`&hh.items()[0]` reads `@index_addr(&_temp, 0).*`, `Chunk.alias_temp_src`), or one in the path itself
-/// (`&hh.fst().*`, `&hh.efst().name`). The place borrows what the call borrows.
+/// The `scope` call that the place is read through. The place borrows what the call borrows. The call is in the path
+/// itself (`&hh.fst().*`, `&hh.efst().name`), or a hidden local of the statement holds its result (`&hh.items()[0]`
+/// reads `@index_addr(&_temp, 0).*`, `Chunk.alias_temp_src`).
 fn tempCallUnder(c: *cy.Chunk, place: *ir.Expr) ?*ir.Expr {
     var declared = false;
     return tempCallUnder2(c, place, &declared);
@@ -340,7 +348,8 @@ fn tempCallUnder(c: *cy.Chunk, place: *ir.Expr) ?*ir.Expr {
 /// `tempCallUnder`. Sets `declared` when the call is in the initializer of a hidden local (`BorrowedPlace.declared`).
 fn tempCallUnder2(c: *cy.Chunk, place: *ir.Expr, declared: *bool) ?*ir.Expr {
     var cur = place;
-    // Without a limit: the path is a finite tree, and a place that is not followed to its end is not checked.
+    // The loop has no limit. The path is a finite tree, and a place that is not followed to its end would not be
+    // checked.
     while (true) {
         const orig = substOrig(c, cur);
         if (orig != cur) declared.* = true;
@@ -396,8 +405,9 @@ fn scopeArgOf(call: *ir.Expr) ?*ir.Expr {
     return if (idx != cy.NullU8 and idx < c_.numArgs) c_.args[idx] else null;
 }
 
-/// When the borrow `expr` is, or is read out of, the result of a `scope` call (`l.span()`, `d.res()![0]`): the innermost
-/// such call as a value that borrows from the local it reads. Null when it is not, or when no local is read.
+/// The innermost `scope` call that the borrow `expr` is the result of, or is read out of (`l.span()`, `d.res()![0]`).
+/// It is returned as a value that borrows from the local it reads. Null when there is no such call or it reads no
+/// local.
 pub fn scopeCallSource(c: *cy.Chunk, expr: *ir.Expr) ?sema.ExprResult {
     var cur = expr;
     var last: ?*ir.Expr = null;
@@ -455,9 +465,9 @@ pub const CallMark = struct {
 };
 
 /// Marks the places that the borrow arguments of a call (`&h.xs`, a receiver `&h.*`, a `^T` given as `&T`) borrow
-/// while the call runs. `callee` is null for a call of a function value. A call of a builtin function that runs no code
-/// of the program can not change the place by another name: an exclusive borrow there is the change itself, which is
-/// checked like an assignment.
+/// while the call runs. `callee` is null for a call of a function value.
+/// A builtin function that runs no code of the program cannot change the place by another name, so its call marks
+/// nothing. An exclusive borrow given to it is the change itself and is checked like an assignment.
 pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncParam, scope_param: u8, args: []*ir.Expr,
     nodes: []const *ast.Node, seqs: []const ArgSeq, skip: []const bool) !void {
     const script_: bool = callMayRunScript(c, callee, args, skip);
@@ -465,9 +475,12 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
     // (`C(5)` of its `@init`) is a function like another.
     const hook = if (callee) |f| std.mem.startsWith(u8, f.name(), "@") and !definedByProgram(c, f) else false;
     if (c.alias_created.items.len > 0) {
-        // Looking for an entry of a map runs the `hash` and `==` of its key (`m[K{..}]`), the `==` of an option or a struct
-        // (`@eq`) that of its parts, `str(x)` the `text` of a `Display`, `Set[K]{..}` the `hash` of `K`: they can change a
-        // place that the statement borrowed before. An access (`xs[0]`) runs none but that of the map.
+        // These builtin calls run code of the program, which can change a place that the statement borrowed before:
+        // - looking for an entry of a map (`m[K{..}]`): the `hash` and `==` of its key
+        // - the `==` of an option or a struct (`@eq`): the `==` of its parts
+        // - `str(x)`: the `text` of a `Display`
+        // - `Set[K]{..}`: the `hash` of `K`
+        // An access (`xs[0]`) runs no such code, except that of the map.
         const entry = if (callee) |f| cy.sema_call.mapEntryRunsScript(f) else false;
         if (!hook) {
             try noteCallOfCreated(c, callee, scope_param, args, skip, script_ or entry);
@@ -479,7 +492,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
     if (script_ and scope_param < args.len and !(scope_param < skip.len and skip[scope_param])) {
         try holdScopeKeys(c, &args[scope_param], nodes[scope_param]);
     }
-    // `markTraitReceiver` holds the receiver of a trait method, not another `scope` argument (`s.sel(d)`).
+    // `markTraitReceiver` holds the receiver of a trait method. Another `scope` argument (`s.sel(d)`) is held here.
     if (script_ and callee != null and (callee.?.type != .trait or scope_param != 0) and callee.?.sig.ret.info.borrow_only and
         scope_param < args.len and scope_param < params.len and !(scope_param < skip.len and skip[scope_param]))
     {
@@ -487,7 +500,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
     }
     var script: ?bool = script_;
     const key = @intFromPtr(args.ptr);
-    // From the signature: a call of a function value (`f := id`, `f(&h.m.*)`) has no callee.
+    // The index comes from the signature, since a call of a function value (`f := id`, `f(&h.m.*)`) has no callee.
     const scope_idx: usize = scope_param;
     for (args, nodes, 0..) |*arg_slot, node, i| {
         if (i < skip.len and skip[i]) continue;
@@ -501,8 +514,9 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
         const dyn = params[i].get_type().kind() == .borrow_trait and slot.*.code == .trait;
         if (dyn) slot = &slot.*.cast(.trait).ref;
         const arg = slot.*;
-        // A borrow into a list or a map that a global holds, read out of a hidden local (`take(if (c) &G.xs[0] else
-        // ...)`, `take(G.get_or_put(k, v))`): no mark names the global, and the callee could change it (N-47).
+        // A borrow into a list or a map that a global holds can be read out of a hidden local
+        // (`take(if (c) &G.xs[0] else ...)`, `take(G.get_or_put(k, v))`). No mark names the global then, and the callee
+        // could change it (N-47).
         if (script_ and arg.type.info.borrow_only and cy.sema_borrow.borrowsIntoGlobalBufferByLocal(c, arg)) {
             return c.reportErrorFmt("`{}` takes a borrow into a list or a map of a global from an `if` or `switch` expression, `?else` or a call such as `G.get_or_put(k, v)`. The function that it is passed to can change the global and move what the borrow points to. Pass the place itself (`&G.xs[0]`, `&G[k]`), or copy the value.", &.{v(c.nodeString(node))}, node);
         }
@@ -511,7 +525,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             .ex_borrow => true,
             else => {
                 // A value that a `scope` call returned (`G.span()`, a span that `f(G)` lends) borrows the
-                // receiver of that call: that call ended, but this one holds the borrow.
+                // receiver of that call. That call ended, but the call analyzed here holds the borrow.
                 if (try scopeReceiver(c, arg)) |rec| {
                     if (script == null) script = callMayRunScript(c, callee, args, skip);
                     if (!script.?) continue;
@@ -524,7 +538,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
                 var w: Wrapped = .{};
                 defer w.places.deinit(c.alloc);
                 if (arg.code == .call) {
-                    // A value that `scope` calls by value point into (`VS{..}.sp[..]`, N-20).
+                    // The argument points into a value that is given to `scope` calls by value (`VS{..}.sp[..]`, N-20).
                     const base = scopeValueBase(slot) orelse continue;
                     try wrappedPlaces(c, base, &w);
                 } else try wrappedPlaces(c, slot, &w);
@@ -537,9 +551,9 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
         var ptr_slot: **ir.Expr = slot;
         if (arg.code == .bitcast and arg.cast(.bitcast).expr.type.isRefPointer()) ptr_slot = &arg.cast(.bitcast).expr;
         const from_ptr = ptr_slot.*.type.kind() == .pointer;
-        // A borrow read out of a literal (`usem(W{p=&m.*}.p)`, N-19), or of a place that a literal holds or reaches
-        // through a borrow it holds (`W{p=&m.*}.wfirst()`, `uses(&W{p=&m.*}.p.xs)`, N-20): the borrows of the literal
-        // that it lends.
+        // A borrow can be read out of a literal (`usem(W{p=&m.*}.p)`, N-19). It can also borrow a place that a literal
+        // holds, or that the literal reaches through a borrow (`W{p=&m.*}.wfirst()`, `uses(&W{p=&m.*}.p.xs)`, N-20).
+        // The borrows of the literal that the argument lends are marked.
         if (script_ and !from_ptr and arg.code != .local) {
             if (rootLocal(c, arg)) |root| try checkBranchArg(c, root);
             var w: Wrapped = .{};
@@ -553,7 +567,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
         }
         if (!from_ptr and arg.code != .address_of) {
             if (script_) try checkBranchArg(c, arg);
-            // A borrow that a `scope` call returned (`use(first(&h), h)`): the places that call borrows.
+            // For a borrow that a `scope` call returned (`use(first(&h), h)`), mark the places that the call borrows.
             if (try scopeReceiver(c, arg)) |rec| {
                 if (script == null) script = callMayRunScript(c, callee, args, skip);
                 if (!script.?) continue;
@@ -564,12 +578,13 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
         }
         if (script == null) script = callMayRunScript(c, callee, args, skip);
         // An argument after this one can replace the reference that holds the place and free its target (`R.s + f()` of
-        // `R ^N`, `h.r.xs[0] = f(h)`, N-79). The arguments are evaluated first, and the place is read after them.
+        // `R ^N`, `h.r.xs[0] = f(h)`, N-79). The arguments are then evaluated first, and the place is read after them.
         const changes = !c.place_trial and i + 1 < args.len and (findsPlace(callee) or !script.?) and
             argPointerMayChange(c, ptr_slot.*, from_ptr, seqs[i]);
         if (changes) try sema_move.seqFlush(c);
         if (!script.? and !ex) {
-            // One that is not held in a local (a borrow that a call returns) runs in the call: the target is kept alive.
+            // A later argument that `seqFlush` does not hold in a local (a borrow that a call returns) still runs in
+            // the call, so the target is kept alive.
             if (changes and !findsPlace(callee)) {
                 if (from_ptr) {
                     try holdPointer(c, ptr_slot, .initTemp(), node);
@@ -585,9 +600,9 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             place = arg.cast(.address_of).expr;
         }
         if (script.?) {
-            // A callee that gets an element of a managed slice exclusively can replace what is in it: it must not
-            // be borrowed through a copy of the slice. Checked once, not marked: an element receiver is common in
-            // loops (`xs[i].bump()`).
+            // A callee that gets an element of a managed slice exclusively can replace what is in the element, so the
+            // element must not be borrowed through a copy of the slice. This is checked once and not marked, because an
+            // element receiver is common in loops (`xs[i].bump()`).
             if (ex) try checkSliceElemWrite(c, place, node);
             if (!from_ptr) try markPlacesUnder(c, place, node, key, i == scope_idx);
             try markArg(c, .{ .place = place, .ex = ex, .node = node }, node, key, i == scope_idx);
@@ -603,15 +618,17 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
 }
 
 /// Holds the reference of a `scope` argument whose object the result of the call can borrow, for a loop over the result
-/// (`markLoopCalls`). A `^Dyn[T]` given by value is held to the end of the statement: the loop, or the function itself, can
-/// replace the place that it was read from and free the object (`for god(b.d) |x|: b.d = ...`). A reference that is lent
-/// out of a computed element (`gob(&es[i - 1])`) is found once, so that the mark can read it again.
+/// (`markLoopCalls`).
+/// - A `^Dyn[T]` given by value is held to the end of the statement. The loop, or the function itself, can replace the
+///   place that it was read from and free the object (`for god(b.d) |x|: b.d = ...`).
+/// - A reference that is lent out of a computed element (`gob(&es[i - 1])`) is evaluated once, so that the mark can
+///   read it again.
 fn holdScopeRef(c: *cy.Chunk, slot: **ir.Expr, param_t: *cy.Type, node: *ast.Node) !void {
     const arg = slot.*;
     if (param_t.kind() == .ref_trait) {
         // The function owns the argument and releases it when it returns. The caller keeps a count of its own.
-        // The other arguments are evaluated first, as for the receiver of a trait method, which can move this one into a
-        // hidden local.
+        // The other arguments are evaluated first, as for the receiver of a trait method. That can move this argument
+        // into a hidden local.
         const orig = uncopied(c, arg);
         try sema_move.seqFlush(c);
         const owned = slot.*;
@@ -653,10 +670,11 @@ fn markPlacesUnder2(c: *cy.Chunk, place: *ir.Expr, declared: bool, node: *ast.No
     for (under.items) |p| try markArg(c, p, node, key, scope_arg);
 }
 
-/// Marks the map at `slot`, the receiver of `m[k]` or `m.get_or_put(k, v)`, for the `hash` and `==` of its key
-/// (`sema_call.mapEntryRunsScript`, N-142). The marks last to the end of the statement like those of any call that
-/// returns a borrow, but they hold only while a map looks for an entry (`core.cy` `@mark_map_scan`): the rest of the statement
-/// can change the map (`G.m[k].n = v`, `G.m[k].xs.append(size_of_g())`) as it can with another key type.
+/// Marks the map at `slot`, the receiver of `m[k]` or `m.get_or_put(k, v)`, while the `hash` and `==` of its key run
+/// (`sema_call.mapEntryRunsScript`), so that they cannot change the map (N-142). The marks last to the end of the
+/// statement like those of any call that returns a borrow, but they are in force only while a map looks for an entry
+/// (`core.cy` `@mark_map_scan`). The rest of the statement can change the map (`G.m[k].n = v`,
+/// `G.m[k].xs.append(size_of_g())`), as it can with another key type.
 fn markMapEntry(c: *cy.Chunk, slot: **ir.Expr, node: *ast.Node, key: usize) !void {
     try holdScopeKeys(c, slot, node);
     var ptr_slot: **ir.Expr = slot;
@@ -674,9 +692,9 @@ fn markMapEntry(c: *cy.Chunk, slot: **ir.Expr, node: *ast.Node, key: usize) !voi
     try markArg(c, .{ .place = place, .ex = false, .node = node }, node, key, true);
 }
 
-/// Whether an argument after `arg` can replace the pointer that the borrow argument `arg` goes through: one that calls
-/// (`later_calls`), when the pointer is in a global or a field, or in a local that it borrows
-/// (`p.xs[0] = f(&&p)`).
+/// Whether an argument after `arg` can replace the pointer that the borrow argument `arg` goes through. The later
+/// argument must make a call (`later_calls`), and the pointer must be in a global or a field, or in a local that the
+/// later argument borrows (`p.xs[0] = f(&&p)`).
 fn argPointerMayChange(c: *cy.Chunk, arg: *ir.Expr, from_ptr: bool, seq: ArgSeq) bool {
     if (c.ir.call_count == seq.calls) return false;
     return switch (if (from_ptr) sema_move.pointerHopOf(arg) else sema_move.pointerHop(arg)) {
@@ -688,8 +706,8 @@ fn argPointerMayChange(c: *cy.Chunk, arg: *ir.Expr, from_ptr: bool, seq: ArgSeq)
     };
 }
 
-/// The lengths of `ir.Buffer.call_count` and `borrow_roots` after an argument of a call was analyzed: a later argument
-/// that calls or borrows raises them.
+/// The value of `ir.Buffer.call_count` and the length of `borrow_roots` after an argument of a call was analyzed. A
+/// later argument that calls or borrows raises them.
 pub const ArgSeq = struct {
     calls: u32 = 0,
     borrows: u32 = 0,
@@ -703,18 +721,18 @@ fn findsPlace(callee: ?*cy.Func) bool {
 
 /// Marks the place `p`, which the argument at `node` borrows while the call with the argument array `key` runs. The
 /// argument of the `scope` parameter (`scope_arg`) also marks the reference whose target holds the place (`h.m` of
-/// `&h.m.*`): the callee could replace it (`GH.m = ...`), and the borrow it returns would then point into the old target,
-/// which the statement frees when it ends (N-20).
+/// `&h.m.*`). The callee could replace that reference (`GH.m = ...`). The borrow that the callee returns would then
+/// point into the old target, which the statement frees when it ends (N-20).
 fn markArg(c: *cy.Chunk, p: BorrowedPlace, node: *ast.Node, key: usize, scope_arg: bool) !void {
     if (scope_arg) {
-        // Every reference on the way: replacing an outer one (`GH2.h` of `&h2.h.m.*`, `GH` of `&GH.m.*`) frees the
-        // inner one with its target.
+        // Every reference on the way is marked. Replacing an outer one (`GH2.h` of `&h2.h.m.*`, `GH` of `&GH.m.*`)
+        // frees the inner one with its target.
         var opt_ref = try lastHopRef(c, p.place);
         while (opt_ref) |ref| {
-            // `anchorOf` can move a pointer of `ref` into a hidden local: the next reference is found first.
+            // The next reference is found first, because `anchorOf` can move a pointer of `ref` into a hidden local.
             opt_ref = try lastHopRef(c, ref);
             if (try anchorOf(c, ref, .initTemp(), node)) |anchor| {
-                // Named by the reference (`h.m`), which is what the mark checks.
+                // The message names the reference (`h.m`), which is what the mark checks.
                 var buf: std.Io.Writer.Allocating = .init(c.alloc);
                 defer buf.deinit();
                 try refText(c, &buf.writer, ref);
@@ -734,9 +752,10 @@ fn markArg(c: *cy.Chunk, p: BorrowedPlace, node: *ast.Node, key: usize, scope_ar
     try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
 }
 
-/// A copy of the reference (`^T`) of the last hop to `place` (`h.m` of `h.m.xs[0]`, `G` of `G.*`), read from where
-/// the program read it when `holdPointer` moved it into a hidden local. Null when that is a local, which the callee can
-/// not replace, or is not a path that can be read again.
+/// A copy of the reference (`^T`) of the last hop to `place` (`h.m` of `h.m.xs[0]`, `G` of `G.*`). If `holdPointer`
+/// moved the reference into a hidden local, the copy reads it from where the program read it. Null when the
+/// program read the reference from a local, which the callee cannot replace, or when it is not a path that can be read
+/// again.
 fn lastHopRef(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
     var cur = place;
     while (true) {
@@ -774,7 +793,7 @@ fn refPath(c: *cy.Chunk, ptr_: *ir.Expr) !?*ir.Expr {
         } else return null;
         if (ptr.code == .local) return null;
     }
-    // The copy of a reference that a closure holds, which no callee can replace. It has no address to mark.
+    // A closure holds its own copy of the reference, which no callee can replace. The copy has no address to mark.
     if (ptr.code == .captured) return null;
     if (!ptr.type.isRefPointer() or !plainPath(c, ptr)) return null;
     return clonePlace2(c, ptr, true) catch |err| {
@@ -789,14 +808,15 @@ const Wrapped = struct {
     /// A part of the value before this one can run code of the program.
     after_call: bool = false,
     /// The value is the initializer of a hidden local that the statement declared before the marks (`tempSlot`):
-    /// a pointer can not be read into another hidden local before it.
+    /// a pointer cannot be read into another hidden local before it.
     in_local: bool = false,
 };
 
-/// The places that the value argument at `slot` borrows: `&p`, a reference converted to a borrow (`W{p=m}`) and the
-/// receiver of a `scope` call, in a struct literal or an option that holds them. The pointer of the last hop is read
-/// into a hidden local before the call (`holdPointer`), which reads it before the parts of the value that come first:
-/// a call among those could change it, so that is rejected.
+/// Collects in `w` the places that the value argument at `slot` borrows: `&p`, a reference converted to a borrow
+/// (`W{p=m}`) and the receiver of a `scope` call, in a struct literal or an option that holds them.
+/// The pointer of the last hop is read into a hidden local before the call (`holdPointer`), so it is read before the
+/// parts of the value that come first. If one of those parts makes a call, which could change the pointer, the argument
+/// is rejected.
 fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
     const expr = slot.*;
     switch (expr.code) {
@@ -806,14 +826,14 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
         },
         .init_case => try wrappedPlaces(c, &expr.cast(.init_case).child, w),
         .field => {
-            // A field of a struct literal (`usem(W{p=&m.*}.p)`): the borrows of that field's value (N-19).
+            // For a field of a struct literal (`usem(W{p=&m.*}.p)`), collect the borrows of that field's value (N-19).
             if (tempSlot(c, slot, w) orelse lentTempSlot(c, slot, w)) |part| return wrappedPlaces(c, part, w);
             if (rootLocal(c, expr)) |root| try checkBranchArg(c, root);
             if (!plainPath(c, expr)) w.after_call = true;
         },
         .deref, .unwrap_nz => {
-            // An element or a payload of a literal (`[1]W{..}[0]`, `O{o=W{..}}.o.?`, N-20). At an index that is not
-            // a constant, the whole literal (`lentTempSlot`).
+            // For an element or a payload of a literal (`[1]W{..}[0]`, `O{o=W{..}}.o.?`, N-20), collect the borrows of
+            // that part. At an index that is not a constant, collect those of the whole literal (`lentTempSlot`).
             if (tempSlot(c, slot, w) orelse lentTempSlot(c, slot, w)) |part| return wrappedPlaces(c, part, w);
             if (rootLocal(c, expr)) |root| try checkBranchArg(c, root);
             if (!plainPath(c, expr)) w.after_call = true;
@@ -826,7 +846,7 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
             if (!plainPath(c, expr.cast(.trait).ref)) w.after_call = true;
         },
         .address_of => {
-            // A raw pointer (`*x`, `Ptr[T]`) is not checked by the borrow rules: marking it would put
+            // A raw pointer (`*x`, `Ptr[T]`) is not checked by the borrow rules. Marking it would put
             // `@borrow_push` into every core template that passes one (`@destruct`, `HashMap`).
             const place = expr.cast(.address_of).expr;
             if (!isBorrowType(expr.type)) {
@@ -869,7 +889,7 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
                 }
                 if (rec.target) |target| try w.places.append(c.alloc, .{ .place = target, .ex = rec.ex, .node = rec.node, .declared = rec.declared });
             } else if (scopeValueBase(slot)) |base| {
-                // A value that `scope` calls by value point into (`VS{..}.sp[..]`, N-20).
+                // The result points into a value that is given to `scope` calls by value (`VS{..}.sp[..]`, N-20).
                 try wrappedPlaces(c, base, w);
             }
             w.after_call = true;
@@ -883,8 +903,8 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
     }
 }
 
-/// Adds the `unmarkedPlacesUnder` of `place` to `w`, which can not read a pointer before the parts of the value that come
-/// first.
+/// Adds the `unmarkedPlacesUnder` of `place` to `w`. Reports an error for a place whose pointer would have to be read
+/// before the parts of the value that come first.
 fn wrappedPlacesUnder(c: *cy.Chunk, place: *ir.Expr, declared: bool, w: *Wrapped) !void {
     const start = w.places.items.len;
     try unmarkedPlacesUnder(c, place, declared, &w.places);
@@ -895,12 +915,14 @@ fn wrappedPlacesUnder(c: *cy.Chunk, place: *ir.Expr, declared: bool, w: *Wrapped
     }
 }
 
-/// The slot of the part of a struct, array or option literal that the value at `slot` reads: `&m.*` of `W{p=&m.*}.p`,
-/// through more fields, constant indexes (`[1]W{W{p=&m.*}}[0].p`) and unwraps (`O{o=&m.*}.o.?`), and the literal
-/// itself. Null when the value does not lead to a literal. A literal that owns memory, or one that is indexed or
-/// borrowed, is first kept in a hidden local (`semaManage`, `semaEnsureAddressable`), which `w.in_local` notes.
-/// `w.after_call` is set when a part that the literal evaluates before that one can run code of the program
-/// (`W2{k=swap(), p=&h.m.*}.p`).
+/// The slot of the part of a struct, array or option literal that the value at `slot` reads (`&m.*` of `W{p=&m.*}.p`).
+/// The path to the part can go through more fields, constant indexes (`[1]W{W{p=&m.*}}[0].p`) and unwraps
+/// (`O{o=&m.*}.o.?`). When the value is the literal itself, the result is its slot. Null when the value does not lead
+/// to a literal.
+///
+/// A literal that owns memory, or one that is indexed or borrowed, is first kept in a hidden local (`semaManage`,
+/// `semaEnsureAddressable`). `w.in_local` is set for it. `w.after_call` is set when a part that the literal evaluates
+/// before the one that is read can run code of the program (`W2{k=swap(), p=&h.m.*}.p`).
 fn tempSlot(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) ?**ir.Expr {
     const expr = slot.*;
     switch (expr.code) {
@@ -1009,8 +1031,9 @@ fn constIndex(expr: *ir.Expr) ?usize {
     };
 }
 
-/// The slot of the borrow behind which `place` is reached, when that borrow is a part of a literal (`&m.*` of
-/// `&W{p=&m.*}.p.xs`), or the literal that holds `place` (`W{p=&m.*}` of the receiver of `W{p=&m.*}.wfirst()`).
+/// The slot of the part of a literal that lends the place at `slot`. This is the borrow in the literal that the place
+/// is reached through (`&m.*` of `&W{p=&m.*}.p.xs`), or the literal that holds the place (`W{p=&m.*}` of the receiver
+/// of `W{p=&m.*}.wfirst()`).
 fn lentTempSlot(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) ?**ir.Expr {
     var cur = slot;
     while (true) {
@@ -1104,8 +1127,9 @@ fn rootLocal(c: *cy.Chunk, expr: *ir.Expr) ?*ir.Expr {
     }
 }
 
-/// The argument that the value of a chain of `scope` calls given by value points into (`VS{..}.sp` of
-/// `VS{..}.sp[..]`): its borrows are those of the value. Null when `slot` is not such a call.
+/// The value at the start of a chain of `scope` calls that take their argument by value (`VS{..}.sp` of
+/// `VS{..}.sp[..]`). The result of the chain points into that value, so both have the same borrows. Null when `slot` is
+/// not such a call.
 fn scopeValueBase(slot: **ir.Expr) ?**ir.Expr {
     var cur = slot;
     while (cur.*.code == .call) {
@@ -1124,12 +1148,12 @@ fn scopeValueBase(slot: **ir.Expr) ?**ir.Expr {
     return if (cur == slot) null else cur;
 }
 
-/// Whether `expr` (`.local`) reads a hidden local, which the program can not assign.
+/// Whether `expr` (`.local`) reads a hidden local, which the program cannot assign.
 pub fn isHiddenLocal(c: *cy.Chunk, expr: *ir.Expr) bool {
     return hiddenLocalDecl(c, expr) != null;
 }
 
-/// The declaration of the hidden local of the function that `expr` reads, the last one with its id.
+/// The declaration of the hidden local that `expr` reads in the current function. This is the last local with its id.
 fn hiddenLocalDecl(c: *cy.Chunk, expr: *ir.Expr) ?*ir.Stmt {
     const ir_id = expr.cast(.local).id;
     var k = c.varStack.items.len;
@@ -1192,15 +1216,15 @@ fn reportWrappedAfterCall(c: *cy.Chunk, node: *ast.Node) anyerror {
     return c.reportErrorFmt("`{}` borrows a place behind a reference, but an earlier call in the same argument could change that reference. Keep the reference in a local first (`n := ...`), then borrow through it.", &.{v(placeText(c, node))}, node);
 }
 
-/// A field of a value that is kept in a hidden local (`usew(V{w=W{p=&h.m.*}, s='x'}.w)`) borrows a place whose last
-/// reference the marks would read again after the statements that come before the call (N-19).
+/// Reports a borrow in a field of a value that is kept in a hidden local (`usew(V{w=W{p=&h.m.*}, s='x'}.w)`). The marks
+/// would read the last reference to the borrowed place again, after the statements that come before the call (N-19).
 fn reportWrappedInLocal(c: *cy.Chunk, node: *ast.Node) anyerror {
     return c.reportErrorFmt("`{}` borrows a place behind a reference inside a value of which only a field is passed, so the call cannot check the borrow while it runs. Keep the reference in a local first (`n := ...`), then borrow through it.", &.{v(placeText(c, node))}, node);
 }
 
 /// Rejects an argument that is the value of an `if` or `switch` expression or of `?else` whose branches borrow places
-/// behind a reference (`usew(if (c) W{p=&m.*} else ...)`): the branch that ran is not known, so the call can not mark
-/// them. A local that keeps the value marks them (`keptPlaces`).
+/// behind a reference (`usew(if (c) W{p=&m.*} else ...)`). The call does not know which branch ran, so it cannot mark
+/// the places. A local that keeps the value marks them (`keptPlaces`).
 fn checkBranchArg(c: *cy.Chunk, arg: *ir.Expr) !void {
     if (arg.code != .local) return;
     const id = arg.cast(.local).id;
@@ -1213,26 +1237,26 @@ fn checkBranchArg(c: *cy.Chunk, arg: *ir.Expr) !void {
 }
 
 const ScopeReceiver = struct {
-    /// Null when the call borrows the target of a reference that a borrow points to (`first_of(hr)` of `hr &^H`):
-    /// whoever lent `hr` marked the reference itself.
+    /// The borrowed place. Null when the call borrows the target of a reference that a borrow points to (`first_of(hr)`
+    /// of `hr &^H`). Whoever lent `hr` marked the reference itself.
     place: ?*ir.Expr,
-    /// The target of the reference at `place` (`h.*` of `pick(&h)` for `scope hr &^H`): the callee can return a
-    /// borrow of a place behind it (N-12). `checkReturnHops` keeps it from going further.
+    /// The target of the reference at `place` (`h.*` of `pick(&h)` for `scope hr &^H`). The callee can return a borrow
+    /// of a place behind that reference (N-12). `checkReturnHops` rejects one that goes through a further reference.
     target: ?*ir.Expr,
     ex: bool,
     /// The borrow argument (`&h.xs`).
     node: *ast.Node,
-    /// The reference whose target the call borrows is read with a call (`first_of(href(&w))`): its target can not
-    /// be read again to mark it. A caller that needs the mark rejects it (`reportUnheldRef`).
+    /// The reference whose target the call borrows is read with a call (`first_of(href(&w))`), so its target cannot be
+    /// read again to mark it. A caller that needs the mark reports an error (`reportUnheldRef`).
     unheld: bool = false,
-    /// With `unheld`: the call is a method of a trait object (`d.fst()` of `d ^Dyn[Fst]`), whose target's type and
-    /// size are not known to mark it.
+    /// With `unheld`: the call is a method of a trait object (`d.fst()` of `d ^Dyn[Fst]`). The mark would need the
+    /// type and size of the object, which are not known.
     trait: bool = false,
     /// The call takes the reference `^T` by value (`go(h)` of `scope h ^H`), so it marks nothing itself.
     by_value: bool = false,
     /// With `trait`: the `^Dyn[T]` is an argument of a `scope` function (`go(d)` of `scope d ^Dyn[T]`, `go(&d)`).
     trait_arg: bool = false,
-    /// With `trait`: that `^Dyn[T]`, or null when it can not be read again.
+    /// With `trait`: that `^Dyn[T]`, or null when it cannot be read again.
     dyn: ?*ir.Expr = null,
     /// `BorrowedPlace.declared` of `place` and `target`.
     declared: bool = false,
@@ -1303,7 +1327,8 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
             const place = arg.cast(.address_of).expr;
             var res: ScopeReceiver = .{ .place = place, .target = null, .ex = ex, .node = arg.node, .declared = declared };
             if (place.type.isRefPointer()) {
-                // A path that releases a key can not be read again to mark the target. `holdScopeKeys` left none.
+                // A path that releases a key cannot be read again to mark the target. `holdScopeKeys` left no such
+                // path.
                 if (plainPath(c, place) and !takesKey(c, place)) {
                     res.target = try c.ir.newExpr(.deref, place.type.cast(.pointer).child_t, arg.node, .{ .expr = place });
                 } else res.unheld = true;
@@ -1349,10 +1374,10 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
     }
 }
 
-/// The places behind a reference that `place` is read out of through the result of `scope` calls (`&go(d)[0]`,
-/// `&viar(&h)[0]`) and that those calls do not mark: the target of a reference given by value, and of one that a
-/// borrow argument points to. The borrow arguments themselves are marked to the end of the statement. `declared_` is
-/// `BorrowedPlace.declared` of `place`.
+/// Adds to `out` the places behind a reference that `place` is read out of through the result of `scope` calls
+/// (`&go(d)[0]`, `&viar(&h)[0]`), when those calls do not mark them. Such a place is the target of a reference that is
+/// given by value or that a borrow argument points to. The borrow arguments themselves are marked to the end of the
+/// statement. `declared_` is `BorrowedPlace.declared` of `place`.
 fn unmarkedPlacesUnder(c: *cy.Chunk, place_: *ir.Expr, declared_: bool, out: *std.ArrayListUnmanaged(BorrowedPlace)) !void {
     var place = place_;
     var declared = declared_;
@@ -1385,10 +1410,12 @@ fn checkArgsUnmarkedLater(c: *cy.Chunk, args: []const *ir.Expr, skip: []const bo
     }
 }
 
-/// Rejects a value that is read out of a `scope` call that marks nothing (`go(d)[i]` of `scope d ^E`), or out of a
-/// branch value, whose marks ended with the branch, when something after that call could change the place it borrows
-/// (`go(d)[set(h)]`, `two(&go(d)[0], set(h))`, `(if (c) d.items() else ...)[set(h)]`, N-162, N-164, N-168). `noteCallOfCreated`
-/// finds the other borrows.
+/// Rejects a value whose borrow is not marked, when something evaluated after the borrow could change the borrowed
+/// place (N-162, N-164, N-168). The value is read out of one of these:
+/// - a `scope` call that marks nothing (`go(d)[i]` of `scope d ^E`), as in `go(d)[set(h)]` and `two(&go(d)[0], set(h))`
+/// - a branch value, whose marks ended with the branch (`(if (c) d.items() else ...)[set(h)]`)
+///
+/// `noteCallOfCreated` finds the other borrows.
 fn checkUnmarkedLater(c: *cy.Chunk, arg: *ir.Expr) !void {
     if (!arg.type.info.borrow_only and !isBorrowType(arg.type)) return;
     var cur = arg;
@@ -1418,7 +1445,8 @@ fn checkUnmarkedLater(c: *cy.Chunk, arg: *ir.Expr) !void {
 }
 
 /// The place node of the `scope` call at `node` when something after it could change the place (`CreatedBorrow.later`).
-/// A copy that an overload probe analyzed does not count against the one that was kept.
+/// When an overload probe analyzed the call more than once, a discarded copy does not count against the one that was
+/// kept.
 fn createdLater(c: *cy.Chunk, node: *ast.Node) ?*ast.Node {
     var place_node: ?*ast.Node = null;
     for (c.alias_created.items) |e| {
@@ -1429,7 +1457,8 @@ fn createdLater(c: *cy.Chunk, node: *ast.Node) ?*ast.Node {
     return place_node;
 }
 
-/// A call that ran took `arg` and marked what it borrows: the `scope` calls that `arg` is read out of start over.
+/// Clears `CreatedBorrow.later` of the `scope` calls that `arg` is read out of. A call that ran took `arg` and marked
+/// what it borrows, so a change counts again only from here.
 fn clearUnmarkedLater(c: *cy.Chunk, arg: *ir.Expr) !void {
     var cur = arg;
     while (tempCallUnder(c, cur)) |call| {
@@ -1443,8 +1472,9 @@ fn reportUnmarkedLater(c: *cy.Chunk, node: *ast.Node) anyerror {
     return c.reportErrorFmt("A value borrows `{}` behind a reference, but a later index or argument could change the place before the borrow is used. Compute that index or argument in a statement before this one.", &.{v(placeText(c, node))}, node);
 }
 
-/// Whether `expr` reads the same value again: fields, dereferences and unwraps of a local or a global, and elements
-/// of a list or a map at a local or a constant index (`hs[i]`, `m['a']`) or at a copy of a key (`copiedKey`).
+/// Whether `expr` gives the same value when it is read again. This holds for fields, dereferences and unwraps of a
+/// local or a global, and for elements of a list or a map at a local or a constant index (`hs[i]`, `m['a']`) or at a
+/// copy of a key (`copiedKey`).
 fn plainPath(c: *cy.Chunk, expr: *ir.Expr) bool {
     return switch (expr.code) {
         .local, .global, .captured => true,
@@ -1501,10 +1531,12 @@ fn callKey(expr: *ir.Expr) ?usize {
 }
 
 /// Ends the marks of the call `res` when it returns, so that the rest of the statement can change the places
-/// (`g.xs = plus(&g.xs)`). The result is kept in a hidden local. A borrow that the call returns points into a marked
-/// place, and a call that does not return has no rest: their marks end with the statement.
-/// The marks of a call are found by its argument array: analyzing the call can analyze other calls in between (the
-/// destructors of a cancel pad), and a call that was matched but not made leaves its marks to the statement.
+/// (`g.xs = plus(&g.xs)`). The result is kept in a hidden local.
+/// The marks end with the statement instead when the call returns a borrow, which points into a marked place, or when
+/// the call does not return.
+/// The marks of a call are found by its argument array and not by their position. Analyzing the call can analyze other
+/// calls in between (the destructors of a cancel pad), and a call that was matched but not made leaves its marks to the
+/// statement.
 pub fn endCallMarks(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
     try noteScopeCall(c, res);
     if (c.call_marks.items.len == 0) return res;
@@ -1586,7 +1618,7 @@ fn callMayRunScript(c: *cy.Chunk, callee: ?*cy.Func, args: []const *ir.Expr, ski
 /// finds an entry of a map (`get_or_put`) calls the `hash` and `==` of its key.
 pub fn takenMayChange(c: *cy.Chunk, callee: ?*cy.Func, args: []const *ir.Expr) bool {
     const func = callee orelse return true;
-    // `G.append(v)` of a list of numbers runs none, though it is a function of an instance.
+    // `G.append(v)` of a list of numbers runs no such code, though it is a function of an instance.
     if (cy.sema_call.builtinInstanceRunsNone(c, func)) return false;
     return callMayRunScript(c, func, args, &.{}) or cy.sema_call.mapEntryRunsScript(func);
 }
@@ -1605,11 +1637,12 @@ pub fn markLoop(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !?sema.LocalId {
     return try mark(c, anchor, false, node, null);
 }
 
-/// Marks for a loop the places that the `scope` calls of `iterable` borrow and do not mark (N-162). Before the iterable is
-/// evaluated into its hidden local (`evaluated` false): the receivers of builtin calls (`for h.rows.span() |x|:`), whose
-/// pointer the call then reads from where the mark read it. After it: the target of a reference given by value or
-/// through a borrow (`for go(d) |x|:` of `scope d ^E`, `for its(&d) |x|:` of `scope d &^H`), which an argument before it
-/// could have changed.
+/// Marks for a loop the places that the `scope` calls of `iterable` borrow and do not mark themselves (N-162).
+/// - Before the iterable is evaluated into its hidden local (`evaluated` false), it marks the receivers of builtin
+///   calls (`for h.rows.span() |x|:`). The call then reads the pointer of the receiver from where the mark read it.
+/// - After that, it marks the target of a reference given by value or through a borrow (`for go(d) |x|:` of
+///   `scope d ^E`, `for its(&d) |x|:` of `scope d &^H`), because an argument before the reference could have changed
+///   it.
 pub fn markLoopCalls(c: *cy.Chunk, iterable: *ir.Expr, evaluated: bool) !void {
     if (!iterable.type.info.borrow_only and !isBorrowType(iterable.type)) return;
     return markScopeCalls(c, iterable, evaluated);
@@ -1664,9 +1697,9 @@ fn markLoopPlace(c: *cy.Chunk, place: *ir.Expr, declared: bool, rec: ScopeReceiv
 }
 
 /// Records that the capture `id` of a loop over `iterable` holds a borrow that the mark `loop_mark` of the loop checks.
-/// The mark ends with the loop, so a local declared before the loop can not keep the borrow (`checkHoldOutlives`, N-57).
-/// An iterable behind a borrow (`h.xs` of `for p.* |&h|`) has no mark of its own: the capture borrows what the marks of
-/// that borrow check.
+/// The mark ends with the loop, so a local declared before the loop cannot keep the borrow (`checkHoldOutlives`, N-57).
+/// An iterable behind a borrow (`h.xs` of `for p.* |&h|`) has no mark of its own. The capture then borrows what the
+/// marks of that borrow check.
 pub fn noteLoopCapture(c: *cy.Chunk, id: sema.LocalId, iterable: *ir.Expr, loop_mark: ?sema.LocalId) !void {
     if (loop_mark) |first| try c.alias_holders.append(c.alloc, .{ .holder = id, .first = first, .loop = true });
     var srcs: std.ArrayListUnmanaged(sema.LocalId) = .empty;
@@ -1702,11 +1735,13 @@ pub const SwitchControl = struct {
     }
 };
 
-/// Collects the places that a borrow of the payload of the `switch` control points into (`b.c` of `switch b.c:` with
-/// `case .s |&x|:`): what a loop over a borrow of the control would mark (N-171). They are marked in the cases that borrow
-/// (`markCapture`), so that another case can change the control. The pointers of the places are held for the statement, like
-/// a loop holds them. Before the control is evaluated into its hidden local (`evaluated` false), and after it
-/// (`markLoopCalls`). `place` is the control as an addressable place. `created` and `global_created` are the lengths of
+/// Collects in `control` the places that a borrow of the payload of the `switch` control points into (`b.c` of
+/// `switch b.c:` with `case .s |&x|:`). These are the places that a loop over a borrow of the control would mark
+/// (N-171). Only the cases that borrow mark them (`markCapture`), so that another case can change the control. The
+/// pointers of the places are held for the statement, as for a loop.
+///
+/// Called before the control is evaluated into its hidden local (`evaluated` false) and again after it, like
+/// `markLoopCalls`. `place` is the control as an addressable place. `created` and `global_created` are the lengths of
 /// `Chunk.alias_created` and `Chunk.alias_global_created` before the control.
 pub fn collectCaptureMarks(c: *cy.Chunk, control: *SwitchControl, place: *ir.Expr, created: usize, global_created: usize, evaluated: bool) !void {
     const saved = c.alias_mark_sink;
@@ -1719,13 +1754,13 @@ pub fn collectCaptureMarks(c: *cy.Chunk, control: *SwitchControl, place: *ir.Exp
     try markScopeCalls(c, control.expr, evaluated);
     if (evaluated) return;
     if (globalOfPlace(place) == null) _ = try markLoopGlobalCall(c, control.expr, control.node);
-    // The slices first: `markLoop` moves a pointer of the path into a hidden local.
+    // The slices are marked first, because `markLoop` moves a pointer of the path into a hidden local.
     try markOuterSlices(c, place, control.node);
     _ = try markLoop(c, place, control.node);
 }
 
 /// Marks what the capture `id` of a `switch` case borrows, until its last use. A local that takes the borrow from the capture
-/// can not outlive the case (`checkHoldOutlives`).
+/// cannot outlive the case (`checkHoldOutlives`).
 pub fn markCapture(c: *cy.Chunk, id: sema.LocalId, control: *const SwitchControl) !void {
     const first: sema.LocalId = @intCast(c.varStack.items.len);
     for (control.marks.items) |m| {
@@ -1744,11 +1779,11 @@ pub fn markCapture(c: *cy.Chunk, id: sema.LocalId, control: *const SwitchControl
     try noteLoopCapture(c, id, control.expr, null);
 }
 
-/// The value `res` of a `switch` case can borrow from the capture `id` of the case (`case .s |&x| => &x[0]`), whose marks
-/// end with the case: what keeps the value of the `switch` marks the payload again, like a borrow of the control that the
-/// case wrote.
-/// `branch_srcs` is the length of `Chunk.alias_branch_srcs` before the value: what its inner branches gave
-/// (`=> if (c) &x[0] else &K`) is after it.
+/// Records a borrow of the `switch` control when the value `res` of a case borrows from the capture `id` of the case
+/// (`case .s |&x| => &x[0]`). The marks of the capture end with the case. With the record, what keeps the value of the
+/// `switch` marks the payload again, as if the case had written a borrow of the control.
+/// `branch_srcs` is the length of `Chunk.alias_branch_srcs` before the value. The entries after it come from the inner
+/// branches of the value (`=> if (c) &x[0] else &K`).
 pub fn noteCaptureValue(c: *cy.Chunk, id: sema.LocalId, control: *const SwitchControl, res: *ir.Expr, branch_srcs: usize) !void {
     if (!res.type.info.borrow_only) return;
     var srcs: std.ArrayListUnmanaged(sema.LocalId) = .empty;
@@ -1763,9 +1798,10 @@ pub fn noteCaptureValue(c: *cy.Chunk, id: sema.LocalId, control: *const SwitchCo
     try sourceLocals2(c, control.expr, &c.alias_branch_srcs, false);
 }
 
-/// Marks for a loop the place in a global whose `scope` call the iterable reads (`S.rows[i]` of `S.rows[i].span()`,
-/// `M['a']` of `M['a'].span()`, N-49): the body can change the global by its name. Returns whether it marked one, or
-/// null for a path of places from the global with no such call (`S.rows[i]`), which `markLoop` marks.
+/// Marks for a loop the place in a global that the iterable reads through a `scope` call (`S.rows[i]` of
+/// `S.rows[i].span()`, `M['a']` of `M['a'].span()`, N-49). The body can change the global by its name. Returns whether
+/// it marked a place. Null for a path of places from the global with no such call (`S.rows[i]`), which `markLoop`
+/// marks.
 pub fn markLoopGlobalCall(c: *cy.Chunk, iterable: *ir.Expr, node: *ast.Node) !?bool {
     var cur = iterable;
     var steps: usize = 0;
@@ -1804,12 +1840,13 @@ pub fn markLoopGlobalCall(c: *cy.Chunk, iterable: *ir.Expr, node: *ast.Node) !?b
 
 /// Marks the object of the `^Dyn[T]` that a trait method is called on, while the call runs (N-158). The marks of a call
 /// that returns a borrow last to the end of the statement (`endCallMarks`), so also while a loop runs over the span that
-/// it returned (N-43). The type of the object is not known here: the runtime reads its size from the object.
+/// it returned (N-43). The type of the object is not known here, so the runtime reads its size from the object.
 /// The object of a `&Dyn[T]` was marked, or counted by the borrow checker, where it was lent.
-/// The other arguments are evaluated first (`sema_move.seqFlush`): one that changes the object (`d.put(grow(h))`) does
-/// not meet the mark.
+/// The other arguments are evaluated first (`sema_move.seqFlush`), so that an argument that changes the object
+/// (`d.put(grow(h))`) does not meet the mark.
 fn markTraitReceiver(c: *cy.Chunk, ret_t: *cy.Type, args: []*ir.Expr, node: *ast.Node) !void {
-    // First, since it can replace `args[0]` by a copy that was read before an argument that changes the place.
+    // This comes first, since it can replace `args[0]` by a copy that was read before an argument that changes the
+    // place.
     try sema_move.seqFlush(c);
     try holdScopeKeys(c, &args[0], node);
     try sema_call.holdTraitReceiver(c, ret_t, args, node);
@@ -1910,11 +1947,12 @@ fn globalOfPlace(place: *ir.Expr) ?*ir.Expr {
 }
 
 /// Marks for a loop the places that the branches of the iterable's `if` or `switch` expression borrowed
-/// (`for (if (c) hh.items() else ...) |x|:`, N-48): the iterable is read out of a hidden local. `created` is the length
-/// of `Chunk.alias_created` before the iterable.
+/// (`for (if (c) hh.items() else ...) |x|:`, N-48). Such an iterable is read out of a hidden local. `created` is the
+/// length of `Chunk.alias_created` before the iterable.
 /// Returns whether the iterable is such a value.
 pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize, global_created: usize) !bool {
-    // Also a value read through it (`(if ...)[0..]`, `(if ...).span()`, `(if ...)[0].tags`, N-49).
+    // This includes a value read through the branch value (`(if ...)[0..]`, `(if ...).span()`, `(if ...)[0].tags`,
+    // N-49).
     if (!readsBranchResult(c, iterable, created, 0)) return false;
     var places: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     defer places.deinit(c.alloc);
@@ -1935,8 +1973,8 @@ pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize, global
         try collectPlaces(c, e.expr, &places);
     }
     for (places.items) |p| {
-        // A place in a global (`G` of `G.items()`, `G.es[0].tags`): what holds it in the global, which has no pointer on
-        // the way to read into a hidden local.
+        // For a place in a global (`G` of `G.items()`, `G.es[0].tags`), mark what holds it in the global. There is no
+        // pointer on the way that would have to be read into a hidden local.
         if (findAnchor(p.place) == null) {
             if (globalOfPlace(p.place) == null) continue;
             const held = (try anchorOf(c, p.place, null, p.node)) orelse continue;
@@ -1990,9 +2028,9 @@ fn mark3(c: *cy.Chunk, anchor: *ir.Expr, ex: bool, by_local: bool, node: *ast.No
 }
 
 /// A mark of a place behind a reference that a local keeps a borrow of (`r := &a.*[0]`, `w := W{p=&a.*[0]}`). The
-/// hidden locals from `first` to `end` (the mark and the copies of the references that `holdPointer` keeps) live
-/// until no local borrows `owner`, the local that the borrow checker counts the borrow on, or to the end of the block.
-/// Without an owner (a borrow through a captured reference) to the end of the block.
+/// hidden locals from `first` to `end` are the mark and the copies of the references that `holdPointer` keeps. They
+/// live until no local borrows `owner`, or to the end of the block. `owner` is the local that the borrow checker counts
+/// the borrow on. Without an owner (a borrow through a captured reference) they live to the end of the block.
 /// See `docs/decisions/project_alias_exclusivity.md` "지역에 담은 빌림".
 pub const AliasHold = struct {
     owner: sema.LocalId,
@@ -2000,8 +2038,8 @@ pub const AliasHold = struct {
     end: sema.LocalId,
 };
 
-/// A local that holds a borrow that the hold starting at `first` marks: the local that took it, and the locals that
-/// copied it from that one (`Chunk.alias_holders`).
+/// A local that holds a borrow that the hold starting at `first` marks. There is an entry for the local that took the
+/// borrow and for each local that copied it from there (`Chunk.alias_holders`).
 pub const AliasHolder = struct {
     holder: sema.LocalId,
     first: sema.LocalId,
@@ -2026,11 +2064,11 @@ pub const AliasPending = struct {
 pub const CreatedBorrow = struct {
     expr: *ir.Expr,
     proc: usize,
-    /// A call that can run code of the program, or a change of a place behind a reference, came after it in the
-    /// statement: it could change the place before a local that keeps the borrow is marked. A call that takes the
-    /// borrow as an argument marks it while it runs, which clears this.
+    /// A call that can run code of the program, or a change of a place behind a reference, came after the borrow in the
+    /// statement. It could change the place before a local that keeps the borrow is marked. A call that takes the
+    /// borrow as an argument marks the place while it runs, which clears this flag.
     later: bool = false,
-    /// A call took it as an argument that its result does not borrow from (not `scope`): the borrow ends there.
+    /// A call took the borrow as an argument that its result does not borrow from (not `scope`). The borrow ends there.
     arg_only: bool = false,
     /// The node of the places that `collectPlaces` finds in it: the borrow argument of a `scope` call
     /// (`ScopeReceiver.node`), else the node of `expr`.
@@ -2060,8 +2098,8 @@ pub const CreatedBorrow = struct {
 fn noteCallOfCreated(c: *cy.Chunk, callee: ?*cy.Func, scope_param: u8, args: []const *ir.Expr, skip: []const bool, script: bool) !void {
     const depth = c.semaProcs.items.len;
     // A borrow that a `scope` call returned is made when that call runs, before the arguments after it
-    // (`take(first_of(&h), grow(h2))`): a call or a change among them could free the place. A borrow `&p` is taken
-    // after the other arguments (F-260).
+    // (`take(first_of(&h), grow(h2))`). A call or a change among those arguments could free the place. A borrow `&p` is
+    // taken after the other arguments (F-260).
     for (args, 0..) |arg, i| {
         if (i < skip.len and skip[i]) continue;
         if (laterIn(c, arg, true, false)) |node| {
@@ -2083,7 +2121,8 @@ fn noteCallOfCreated(c: *cy.Chunk, callee: ?*cy.Func, scope_param: u8, args: []c
     }
 }
 
-/// Whether the builtin `@` function `func`, not one that finds an entry of a map, can run code of the program.
+/// Whether the builtin `@` function `func` can run code of the program. False for one that finds an entry of a map,
+/// which the caller checks.
 fn builtinHookRunsScript(c: *cy.Chunk, func: *cy.Func, args: []const *ir.Expr) bool {
     if (func.sig.scope_param_idx != cy.NullU8) return false;
     if (std.mem.eql(u8, func.name(), "@copy") and args.len == 1 and args[0].type.kind() == .pointer) {
@@ -2146,16 +2185,17 @@ fn clearWrapped(c: *cy.Chunk, expr: *ir.Expr, depth: usize, script: bool, arg_on
 }
 
 /// The `later` flags of the borrows that the branches before this one of an `if` or `switch` expression or of
-/// `?else` · `!else` wrote (`Chunk.alias_created` from `start` on). Only one branch runs: a call of this branch does not
-/// come after their borrows, which `restoreSiblingLater` puts back.
+/// `?else` · `!else` wrote (`Chunk.alias_created` from `start` on). Only one branch runs, so a call of this branch does
+/// not come after their borrows. `restoreSiblingLater` puts the flags back.
 pub const SiblingLater = struct {
     start: usize,
     flags: std.ArrayListUnmanaged(bool) = .empty,
 };
 
-/// Where the borrows that the default of `?else` or `!else` does not come after start: those of the option or the
-/// result (`created`), which it gives instead. When that expression kept a borrow in a local (`set(&&b, &h.xs[0])
-/// ?else grow(h2)`), the default runs after it: from the end of the expression.
+/// The index in `Chunk.alias_created` of the first borrow that the default of `?else` or `!else` does not come after.
+/// The borrows from there on (`created`) are those of the option or the result, which the default replaces. When the
+/// expression kept a borrow in a local (`set(&&b, &h.xs[0]) ?else grow(h2)`), the default does come after its borrows,
+/// so the index is the end of the list.
 pub fn siblingStart(c: *cy.Chunk, created: usize, pending: usize) usize {
     if (c.alias_pending.items.len > pending) return c.alias_created.items.len;
     return created;
@@ -2181,14 +2221,15 @@ pub fn restoreSiblingLater(c: *cy.Chunk, s: *SiblingLater) void {
     }
 }
 
-/// The value `res` of an `if` or `switch` expression or of `?else` · `!else`, read out of a hidden local, borrows what
-/// its branches borrowed (`Chunk.alias_created` from `start` on). They were made in order, before the arguments after
-/// it: it is recorded like a `scope` call (`call_only`), so that a later argument of a call that takes it is found
-/// (`noteCallOfCreated`, `take(if (c) first_of(&h) else ..., grow(h2))`).
+/// Records the value `res` of an `if` or `switch` expression or of `?else` · `!else`, which is read out of a hidden
+/// local and borrows what its branches borrowed (`Chunk.alias_created` from `start` on). Those borrows were made before
+/// the arguments that come after the value. The value is therefore recorded like a `scope` call (`call_only`), so that
+/// a call that takes it finds a later argument that could change the place (`noteCallOfCreated`,
+/// `take(if (c) first_of(&h) else ..., grow(h2))`).
 pub fn noteBranchResult(c: *cy.Chunk, start: usize, res: *ir.Expr) !void {
     if (!res.type.info.borrow_only) return;
-    // A branch that borrows into a list or a map that a global holds (`if (c) &G.xs[0] else ...`): the hidden local
-    // that the value is read out of borrows there too. The branches of an inner expression were taken by it.
+    // When a branch borrows into a list or a map that a global holds (`if (c) &G.xs[0] else ...`), the hidden local
+    // that the value is read out of borrows there too. An inner expression took the entries of its own branches.
     var g = c.alias_global_branch.items.len;
     var buffer = false;
     var unmarked = false;
@@ -2218,9 +2259,9 @@ pub fn noteBranchResult(c: *cy.Chunk, start: usize, res: *ir.Expr) !void {
     }
 }
 
-/// Whether the branch value `expr` borrows into a global list or map through a hidden local that no mark can name: the
-/// result of a call that took the global, or an inner branch value with such a branch. An inner branch value whose
-/// branches borrow from the global by its name is marked like them (`markLoopBranches`).
+/// Whether the branch value `expr` borrows into a global list or map through a hidden local that no mark can name. Such
+/// a local holds the result of a call that took the global, or an inner branch value with such a branch. When the
+/// branches of the inner value borrow from the global by its name, the value is marked like them (`markLoopBranches`).
 fn unmarkedGlobalBranch(c: *cy.Chunk, expr: *ir.Expr) bool {
     if (!cy.sema_borrow.borrowsIntoGlobalBufferByLocal(c, expr)) return false;
     if (readsBranchResult(c, expr, 0, 0)) return cy.sema_borrow.borrowsIntoUnmarkedBranch(c, expr);
@@ -2234,7 +2275,7 @@ pub const GlobalBranch = struct {
     /// The value borrows a place of the global itself (`&G.xs`), not one in the memory that it manages.
     place: bool = false,
     /// The value borrows into the global through a hidden local (`M.get_or_put(k, v)`, an inner branch value), so a
-    /// loop over the branch value can not mark the global (`markLoopBranches`).
+    /// loop over the branch value cannot mark the global (`markLoopBranches`).
     unmarked: bool = false,
 };
 
@@ -2250,14 +2291,16 @@ pub fn declOfIrLocal(c: *cy.Chunk, expr: *ir.Expr) ?*ir.Stmt {
     return null;
 }
 
-/// The place node of a borrow that the argument `expr` holds and that something after it changed (`later`): a `scope`
-/// call (`first_of(&h)`), a branch value, or `&p` inside a value that the argument builds (`P{p=&h.xs[0]}`). `&p` as
-/// the argument itself (`top`) is taken after the other arguments (F-260). The args of another call are that call's.
+/// The place node of a borrow that the argument `expr` holds, when something after the borrow could change the place
+/// (`later`). The borrow is a `scope` call (`first_of(&h)`), a branch value, or `&p` inside a value that the argument
+/// builds (`P{p=&h.xs[0]}`). `&p` as the argument itself (`top`) does not count, because it is taken after the other
+/// arguments (F-260). The arguments of another call are checked for that call.
 fn laterIn(c: *cy.Chunk, expr: *ir.Expr, top: bool, place: bool) ?*ast.Node {
     return laterIn2(c, expr, top, place, top and expr.code == .address_of);
 }
 
-/// `late`: the argument is `&p`, whose path is read after the other arguments, except for the calls in it.
+/// `laterIn`. With `late`, the argument is `&p`, whose path is read after the other arguments, except for the calls in
+/// the path.
 fn laterIn2(c: *cy.Chunk, expr: *ir.Expr, top: bool, place: bool, late: bool) ?*ast.Node {
     const depth = c.semaProcs.items.len;
     // A value that holds no borrow was read before the later argument (`xs.insert(xs[0], bump())`). The path of a
@@ -2301,7 +2344,7 @@ fn laterIn2(c: *cy.Chunk, expr: *ir.Expr, top: bool, place: bool, late: bool) ?*
         .address_of => laterIn2(c, expr.cast(.address_of).expr, false, true, late),
         .local => blk: {
             // A hidden local that a value was moved into to be addressed (`(if (c) opt_of(&h) else none).?`). It can
-            // be dead already (moved into the call): the last one of the function with the id.
+            // be dead already (moved into the call), so look for the last local of the function with the id.
             const ir_id = expr.cast(.local).id;
             var k = c.varStack.items.len;
             const local = while (k > c.proc().varStart) {
@@ -2324,8 +2367,9 @@ fn markCreatedLater(c: *cy.Chunk) void {
     markCreatedLaterTo(c, c.alias_created.items.len);
 }
 
-/// The locals from `var_start` up are released where a branch of an expression ends. A `@deinit` can change a place that
-/// the statement borrowed before the local that keeps the borrow is marked, which is after the statement (N-148).
+/// Sets `later` on the borrows of the statement when the release of a local from `var_start` up can run a `@deinit` of
+/// the program. These locals are released where a branch of an expression ends. The local that keeps a borrow is marked
+/// only after the statement, so the `@deinit` could change a borrowed place before that (N-148).
 pub fn markDeinitLater(c: *cy.Chunk, var_start: usize) void {
     const depth = c.semaProcs.items.len;
     const start = @min(c.alias_stmt_created, c.alias_created.items.len);
@@ -2340,19 +2384,21 @@ pub fn markDeinitLater(c: *cy.Chunk, var_start: usize) void {
     }
 }
 
-/// Whether the release of `local` can run a `@deinit` of the program. The count that `holdPointer` takes (`_ref`) can be
-/// the last one: the call can replace the reference that it was read from (`&h.xs[b.q.swap(b)]`).
+/// Whether the release of `local` can run a `@deinit` of the program. This includes the count that `holdPointer` takes
+/// (`_ref`). It can be the last one, because the call can replace the reference that it was read from
+/// (`&h.xs[b.q.swap(b)]`).
 fn releaseMayChange(c: *cy.Chunk, local: sema.Local) bool {
     if (local.type != .local or !local.decl_t.isManaged()) return false;
     return cy.sema_call.destructMayRunScript(c, local.decl_t, 0);
 }
 
-/// The value `expr` of a `return` borrows places behind a reference (`&h.xs[0]` of `scope h ^H`), which the caller does not
-/// mark while the function runs. The locals and the temporaries of the function are released after the value is computed: the
-/// places are marked first, so that a `@deinit` that changes one panics (N-170). `late` gets the marks of what the value
-/// borrows, for `destructBeforeMarks`: the new ones, and those of the locals that the value copies its borrows from
-/// (`return r`). Another mark ends in the order of the locals: it can be of an object that the function releases.
-/// The hidden locals of the statement start at `stmt_start`.
+/// Marks the places behind a reference that the value `expr` of a `return` borrows (`&h.xs[0]` of `scope h ^H`). The
+/// caller does not mark them while the function runs. The locals and the temporaries of the function are released after
+/// the value is computed, so with the marks a `@deinit` that changes such a place panics (N-170).
+///
+/// `late` gets the marks of what the value borrows, for `destructBeforeMarks`. These are the new marks and those of the
+/// locals that the value copies its borrows from (`return r`). Any other mark ends in the order of the locals, because
+/// it can be of an object that the function releases. The hidden locals of the statement start at `stmt_start`.
 pub fn holdReturn(c: *cy.Chunk, expr: *ir.Expr, var_start: usize, stmt_start: usize, late: *std.ArrayListUnmanaged(sema.LocalId)) !void {
     const saved = c.alias_return;
     defer c.alias_return = saved;
@@ -2367,7 +2413,7 @@ pub fn holdReturn(c: *cy.Chunk, expr: *ir.Expr, var_start: usize, stmt_start: us
     var places = try keptPlaces(c, pending, c.alias_stmt_created, c.alias_stmt_global_created);
     defer places.deinit(c.alloc);
     for (places.items) |place| try checkNoLaterCall(c, place, pending.proc);
-    // In a `plain` one this only checks that no call comes after the borrow.
+    // In a `plain` return this only checks that no call comes after the borrow.
     if (c.alias_return == .plain) return holdSliceBuffers(c, pending, c.alias_stmt_created, c.alias_stmt_local_writes);
     for (places.items) |place| _ = try holdPlace(c, cy.NullId, place);
     try holdSliceBuffers(c, pending, c.alias_stmt_created, c.alias_stmt_local_writes);
@@ -2408,7 +2454,7 @@ fn addMarks(c: *cy.Chunk, start: usize, end: usize, out: *std.ArrayListUnmanaged
     }
 }
 
-/// The `return` whose value is looked at (`holdReturn`).
+/// The kind of the `return` whose value `holdReturn` looks at.
 pub const ReturnHold = enum {
     none,
     /// No release of the function can run a `@deinit` of the program.
@@ -2451,9 +2497,10 @@ pub const KeptTemps = struct {
     node: *ast.Node,
 };
 
-/// The end of the temporaries from `var_start` up. When the statement keeps a borrow in a local, and a release can run a
-/// `@deinit` of the program, they are released after the borrow is marked (`endStmtHolds`): the `@deinit` that changes the
-/// borrowed place then panics (N-148). Returns whether they were kept.
+/// Keeps the temporaries from `var_start` up past the end of the statement, when the statement keeps a borrow in a
+/// local and a release can run a `@deinit` of the program. They are then released after the borrow is marked
+/// (`endStmtHolds`), so that a `@deinit` that changes the borrowed place panics (N-148). Returns whether they were
+/// kept.
 pub fn keepTemps(c: *cy.Chunk, var_start: usize, node: *ast.Node) !bool {
     if (c.alias_pending.items.len <= c.alias_stmt_pending or c.semaBlocks.items.len != c.alias_stmt_block) return false;
     for (c.varStack.items[var_start..]) |local| {
@@ -2548,7 +2595,8 @@ pub fn keepLocalBorrow(c: *cy.Chunk, target: sema.LocalId, owner: sema.LocalId, 
 }
 
 /// Records a borrow `&p` or `&&p` that the program wrote. A borrow that an `if` or a `switch` expression gives is read
-/// out of a hidden local, so the places that a kept borrow can point to are those that its statement borrowed.
+/// out of a hidden local, which does not tell the place. The places that such a kept borrow can point to are therefore
+/// those that its statement borrowed.
 pub fn noteBorrowExpr(c: *cy.Chunk, res: sema.ExprResult) !void {
     if (res.ir.code != .address_of) return;
     const place = res.ir.cast(.address_of).expr;
@@ -2572,8 +2620,8 @@ fn callBehindRef(c: *cy.Chunk, place: *ir.Expr, depth: usize) !bool {
 }
 
 /// Records a borrow that a `scope` call returned (`first_of(&h)`) as the value of a branch of an `if` or `switch`
-/// expression or of `?else` (`sema_borrow.joinBranchOwner`), like `noteBorrowExpr`: the value is read out of a
-/// hidden local, and `keptPlaces` finds the places from here.
+/// expression or of `?else` (`sema_borrow.joinBranchOwner`), like `noteBorrowExpr`. The value is read out of a hidden
+/// local, so `keptPlaces` finds the places from this record.
 pub fn noteBranchValue(c: *cy.Chunk, res: sema.ExprResult) !void {
     if (cy.sema_borrow.borrowsIntoGlobalBuffer(c, res.ir)) {
         try c.alias_global_branch.append(c.alloc, .{ .node = res.ir.node, .created = c.alias_created.items.len,
@@ -2581,7 +2629,8 @@ pub fn noteBranchValue(c: *cy.Chunk, res: sema.ExprResult) !void {
     } else if (cy.sema_borrow.borrowsGlobalPlace(c, res.ir)) {
         try c.alias_global_branch.append(c.alloc, .{ .node = res.ir.node, .created = c.alias_created.items.len, .place = true });
         // A local or a loop that keeps the value marks the place (`gg := if (c) &G else &G`, N-53). Only the branch
-        // values: a borrow of the global that a condition or an argument takes (`if (cnt(&G) > 0) ...`) is not kept.
+        // values are recorded. A borrow of the global that a condition or an argument takes (`if (cnt(&G) > 0) ...`) is
+        // not kept.
         try c.alias_global_created.append(c.alloc, .{ .expr = res.ir, .proc = c.semaProcs.items.len });
     }
     try sourceLocals2(c, res.ir, &c.alias_branch_srcs, false);
@@ -2589,8 +2638,9 @@ pub fn noteBranchValue(c: *cy.Chunk, res: sema.ExprResult) !void {
 }
 
 /// Records a `scope` call (`first_of(&h)`) whose result borrows a place behind a reference, so that a later call or
-/// change of the statement is found (`CreatedBorrow.later`): before a local that keeps the result is marked
-/// (`checkNoLaterCall`), or before a call that takes it as an argument runs (`noteCallOfCreated`).
+/// change in the statement is found (`CreatedBorrow.later`). Such a change matters when it comes before a local that
+/// keeps the result is marked (`checkNoLaterCall`), or before a call that takes the result as an argument runs
+/// (`noteCallOfCreated`).
 fn noteScopeCall(c: *cy.Chunk, res: sema.ExprResult) !void {
     if (res.ir.code != .call) return;
     if (res.ir.cast(.call).func.sig.scope_param_idx == cy.NullU8) return;
@@ -2607,7 +2657,7 @@ fn noteScopeValue(c: *cy.Chunk, res: sema.ExprResult, call_only: bool) !void {
         }
     }
     if (cur.code == .init or isOptionInit(c, cur)) {
-        // A literal that a branch gives (`if (c) W{p=h.at(1)} else ...`): the calls in it.
+        // For a literal that a branch gives (`if (c) W{p=h.at(1)} else ...`), record the calls in it.
         const init = if (cur.code == .init) cur.cast(.init) else cur.cast(.call).args[0].cast(.init);
         for (init.args[0..init.nargs]) |arg| {
             if (arg.type.info.borrow_only) try noteScopeValue(c, sema.ExprResult.init2(arg), call_only);
@@ -2625,7 +2675,7 @@ fn noteScopeValue(c: *cy.Chunk, res: sema.ExprResult, call_only: bool) !void {
         // An argument after the borrow could already have replaced the element (`two(&rs[0][1], chg())`).
         var found = false;
         for (c.alias_created.items) |e| {
-            // Another analysis of this call is no argument of it.
+            // An entry from another analysis of this same call is not an argument of it.
             if (e.proc != entry.proc or !e.slice or e.placeNode() != entry.placeNode() or e.expr.node == entry.expr.node) continue;
             entry.later = (!found or entry.later) and e.later;
             entry.later_deinit = entry.later_deinit orelse e.later_deinit;
@@ -2687,21 +2737,21 @@ pub fn endStmtHolds(c: *cy.Chunk, m: StmtMark) !void {
 }
 
 /// Marks the places behind a reference that the capture `target` of `if (e) |r|:` or `while (e) |r|:` borrows
-/// (`if (opt_of(&h)) |r|`), before the body that uses it. The marks end with the body, like the borrow checker
-/// counts a capture: the hold has no owner and lasts while the capture does (`holdersLive`).
+/// (`if (opt_of(&h)) |r|`), before the body that uses it. The hold has no owner and lasts while the capture does
+/// (`holdersLive`), so the marks end with the body, as the borrow checker counts a capture.
 pub fn holdCapture(c: *cy.Chunk, target: sema.LocalId, init: *ir.Expr) !void {
     const start = c.alias_pending.items.len;
     defer c.alias_pending.items.len = start;
     try keepLocalBorrow(c, target, cy.NullId, init);
-    // The borrows that the head wrote, not those of the statements around it.
+    // Only the borrows that the head wrote, not those of the statements around it.
     try holdPending(c, start, c.alias_stmt_created, c.alias_stmt_global_created, c.alias_stmt_local_writes);
 }
 
 /// `endStmtHolds` for the borrows kept from `pending` on. `created` is where the borrows that the statement wrote
 /// start (`keptPlaces`).
 fn holdPending(c: *cy.Chunk, pending: usize, created: usize, global_created: usize, writes: usize) !void {
-    // The marks that this statement made, by the borrow that they mark. Another local that keeps the same borrow
-    // (`r, k := &&a.*[0], 1` keeps it in `_multi` and in `r`) shares the mark.
+    // The marks that this statement made, each with the node of the borrow that it marks. Another local that keeps the
+    // same borrow (`r, k := &&a.*[0], 1` keeps it in `_multi` and in `r`) shares the mark.
     var made: std.ArrayListUnmanaged(struct { node: *ast.Node, first: sema.LocalId }) = .empty;
     defer made.deinit(c.alloc);
     var i = pending;
@@ -2715,14 +2765,15 @@ fn holdPending(c: *cy.Chunk, pending: usize, created: usize, global_created: usi
                 k -= 1;
                 const t = c.alias_pending.items[k];
                 if (t.target_ir != p.init.cast(.local).id) continue;
-                // Or one that stays to the end of the block but gave its value away (`_multi` of `gg, n := &G, 1`).
+                // The hidden local can also stay to the end of the block after it gave its value away (`_multi` of
+                // `gg, n := &G, 1`).
                 if (t.target < c.varStack.items.len and !c.varStack.items[t.target].inner.local.hidden) continue;
                 p.init = t.init;
                 break;
             }
         }
-        // A hidden local of the statement (`_multi` of `r, k := &a.*[0], 1`) passed the borrow on and is gone: the
-        // local that took it from there marks it.
+        // A hidden local of the statement (`_multi` of `r, k := &a.*[0], 1`) passed the borrow on and is gone. The
+        // borrow is marked for the local that took it from there.
         if (p.target >= c.varStack.items.len) continue;
         var firsts: std.ArrayListUnmanaged(sema.LocalId) = .empty;
         defer firsts.deinit(c.alloc);
@@ -2746,8 +2797,8 @@ fn holdPending(c: *cy.Chunk, pending: usize, created: usize, global_created: usi
     }
 }
 
-/// Before a statement of a body, the borrows that the head of the statement around it keeps (`if set(&&w,
-/// &a.*[0]):`) would be marked after the body. They are rejected.
+/// Rejects the borrows that the head of a statement keeps in a local (`if set(&&w, &a.*[0]):`). This is checked before
+/// a statement of the body, because such a borrow would be marked only after the body.
 pub fn checkHeadHolds(c: *cy.Chunk, m: StmtMark) !void {
     _ = m;
     if (c.alias_pending.items.len == 0) return;
@@ -2760,22 +2811,24 @@ pub fn checkHeadHolds(c: *cy.Chunk, m: StmtMark) !void {
     }
 }
 
-/// The places behind a reference that the kept borrow `p` points into. When its value does not show them (it is read
-/// out of a hidden local), the borrows of such places that the statement wrote from `created` on.
+/// The places behind a reference that the kept borrow `p` points into. When the value of `p` does not show them because
+/// it is read out of a hidden local, the result is the borrows of such places that the statement wrote from `created`
+/// on.
 fn keptPlaces(c: *cy.Chunk, p: AliasPending, created: usize, global_created: usize) !std.ArrayListUnmanaged(BorrowedPlace) {
     var places: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     errdefer places.deinit(c.alloc);
     try collectPlaces(c, p.init, &places);
     dropUnanchored(&places);
-    // A value read out of a hidden local of the statement (`if (c) hh.fst() else ...`, an element of a span that a
-    // branch gave `&(if (c) hh.items() else ...)[0]`, N-48): what the branches borrowed.
-    // Also a value that shows other places beside such a read (`W2{a=&K, b=if (c) &G else &G}`, N-53).
+    // For a value read out of a hidden local of the statement, take what the branches borrowed. The value is a branch
+    // value (`if (c) hh.fst() else ...`), or an element of a span that a branch gave
+    // (`&(if (c) hh.items() else ...)[0]`, N-48).
+    // The same goes for a value that shows other places beside such a read (`W2{a=&K, b=if (c) &G else &G}`, N-53).
     if ((places.items.len == 0 and sourceLocal(c, p.init) == null) or readsGoneLocal(c, p.init, 0)) {
         for (c.alias_created.items[@min(created, c.alias_created.items.len)..]) |e| {
             if (e.proc != p.proc or e.slice or e.arg_only or e.call_only) continue;
             try collectPlaces(c, e.expr, &places);
         }
-        // Or of a place of a global itself (`gg := if (c) &G else &G`, `o ?else &G`, N-53).
+        // The branches can also borrow a place of a global itself (`gg := if (c) &G else &G`, `o ?else &G`, N-53).
         for (c.alias_global_created.items[@min(global_created, c.alias_global_created.items.len)..]) |e| {
             if (e.proc != p.proc) continue;
             try collectPlaces(c, e.expr, &places);
@@ -2810,13 +2863,14 @@ fn readsGoneLocal(c: *cy.Chunk, expr: *ir.Expr, depth: usize) bool {
     };
 }
 
-/// The anchor of a place that a local keeps a borrow of: `findAnchor`, or a place of a global itself that manages
-/// memory (`gg := &G`, `xs := &G.xs`, N-51). A borrow taken through the local (`&gg.xs[0]`) points into that
-/// memory, which an assignment to the global by its name would free, so the place is marked while the local lives.
+/// The anchor of a place that a local keeps a borrow of. This is the result of `findAnchor`, or a place of a global
+/// itself that manages memory (`gg := &G`, `xs := &G.xs`, N-51). A borrow taken through the local (`&gg.xs[0]`) points
+/// into that memory. An assignment to the global by its name would free the memory, so the place is marked while the
+/// local lives.
 fn keptAnchor(place: *ir.Expr) ?*ir.Expr {
     if (findAnchor(place)) |anchor| return anchor;
     if (!place.type.isManaged()) return null;
-    // Through fields and the elements of a `[N]T` (`&GV[0].xs`), whose anchor is the vector, a path that can be read
+    // Follow fields and the elements of a `[N]T` (`&GV[0].xs`), whose anchor is the vector. Such a path can be read
     // again (`clonePlace`).
     var cur = place;
     var anchor = place;
@@ -2855,9 +2909,9 @@ fn dropUnanchored(places: *std.ArrayListUnmanaged(BorrowedPlace)) void {
     }
 }
 
-/// Marks the place `p`, which is behind a reference. The path to it is read again after the statement: it is only
-/// fields, dereferences, unwraps and live locals, so it reaches the same place. A pointer that a call of the statement
-/// held in a hidden local (`first(&self.h.xs)`) is read again from where the call read it.
+/// Marks the place `p`, which is behind a reference. The path to the place is read again after the statement. It
+/// consists only of fields, dereferences, unwraps and live locals, so it reaches the same place. A pointer that a call
+/// of the statement held in a hidden local (`first(&self.h.xs)`) is read again from where the call read it.
 fn holdPlace(c: *cy.Chunk, owner: sema.LocalId, p: BorrowedPlace) !?sema.LocalId {
     const anchor = keptAnchor(p.place) orelse return null;
     const copy = cloneAnchor(c, anchor) catch |err| {
@@ -2872,9 +2926,9 @@ fn holdPlace(c: *cy.Chunk, owner: sema.LocalId, p: BorrowedPlace) !?sema.LocalId
     return first;
 }
 
-/// A call of the statement after the borrow was made (`r, k := &h.xs[0], grow(h2)`, `W{p=&h.xs[0], k=grow(h2)}`)
-/// could change the place before the mark, which comes after the statement. A call that takes the borrow as an
-/// argument marks it while it runs.
+/// Rejects the borrow of `place` when a call of the statement after the borrow (`r, k := &h.xs[0], grow(h2)`,
+/// `W{p=&h.xs[0], k=grow(h2)}`) could change the place before the mark, which comes after the statement. A call that
+/// takes the borrow as an argument does not count, because it marks the place while it runs.
 fn checkNoLaterCall(c: *cy.Chunk, place: BorrowedPlace, proc: usize) !void {
     var found = false;
     var later = true;
@@ -2965,8 +3019,9 @@ fn sourceLocal(c: *cy.Chunk, expr: *ir.Expr) ?sema.LocalId {
     }
 }
 
-/// The local that the value `expr` is read from like in `sourceLocal`, dead or alive, also through an element of a span
-/// that it holds (`&s[1]`) and the hidden local that keeps the result of a call (`&s[0..3][1]`).
+/// The local that the value `expr` is read from, as in `sourceLocal`, but dead or alive. It is also found through an
+/// element of a span that the local holds (`&s[1]`) and through the hidden local that keeps the result of a call
+/// (`&s[0..3][1]`).
 fn valueLocal(c: *cy.Chunk, expr: *ir.Expr) ?*ir.Expr {
     var cur = expr;
     while (true) {
@@ -2996,7 +3051,7 @@ fn valueLocal(c: *cy.Chunk, expr: *ir.Expr) ?*ir.Expr {
     }
 }
 
-/// The local with the IR id `id` that a `return` moved out (`return w`, `return move w`): the caller gets its borrows.
+/// The local with the IR id `id` that a `return` moved out (`return w`, `return move w`). The caller gets its borrows.
 fn returnedLocal(c: *cy.Chunk, id: u8) ?sema.LocalId {
     if (c.alias_return == .none) return null;
     var k = c.varStack.items.len;
@@ -3009,16 +3064,18 @@ fn returnedLocal(c: *cy.Chunk, id: u8) ?sema.LocalId {
     return null;
 }
 
-/// The live locals that the value `expr` copies borrows from: `valueLocal`, and those of the values that a struct
-/// literal or an option (`?&T` is built with `.init`) holds (`out = r` of `out ?&T`, `w = W{p=r}`).
+/// Adds to `out` the live locals that the value `expr` copies borrows from. These are the `valueLocal` of `expr`, and
+/// those of the values that a struct literal or an option holds (`w = W{p=r}`, `out = r` of `out ?&T`). An option `?&T`
+/// is built with `.init`.
 fn sourceLocals(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(sema.LocalId)) !void {
     return sourceLocals2(c, expr, out, true);
 }
 
-/// `branches`: a value read out of a hidden local takes the sources of the statement's branches. Not when they are
-/// being recorded (`noteBranchValue`): those of an inner branch expression are there already.
+/// `sourceLocals`. With `branches`, a value read out of a hidden local takes the sources of the statement's branches.
+/// `branches` is false while those sources are being recorded (`noteBranchValue`), because the sources of an inner
+/// branch expression are there already.
 fn sourceLocals2(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(sema.LocalId), branches: bool) !void {
-    // A raw pointer that is an element (`last = s[0]`) is not followed to the span: it is the program's to check.
+    // A raw pointer that is an element (`last = s[0]`) is not followed to the span. The program has to check it.
     const raw = expr.type.kind() == .pointer and !expr.type.isRefPointer();
     if (raw) {
         if (sourceLocal(c, expr)) |src| return out.append(c.alloc, src);
@@ -3026,8 +3083,8 @@ fn sourceLocals2(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(sema
         if (liveLocalOfIr(c, local.cast(.local).id) orelse returnedLocal(c, local.cast(.local).id)) |src| {
             return out.append(c.alloc, src);
         }
-        // A value read out of a hidden local of the statement (`out = if (c) r else r`): the locals that the branches
-        // of the statement gave.
+        // For a value read out of a hidden local of the statement (`out = if (c) r else r`), take the locals that the
+        // branches of the statement gave.
         if (!branches) return;
         const items = c.alias_branch_srcs.items;
         return out.appendSlice(c.alloc, items[@min(c.alias_stmt_branch_srcs, items.len)..]);
@@ -3060,24 +3117,25 @@ const BorrowedPlace = struct {
     /// (`pick(xs)`).
     elems: bool = false,
     /// `place` is in the initializer of a hidden local that the statement declared (`g.xs` of `&g.xs.span()[0]`, whose
-    /// span is in a `_temp`): it can not be changed to read a hidden local that comes later (`anchorOf2`).
+    /// span is in a `_temp`). The initializer cannot be changed to read a hidden local that comes later (`anchorOf2`).
     declared: bool = false,
 };
 
-/// The places that the value `expr` borrows: `&p`, the receiver of a `scope` call, and those in a struct literal or
-/// an option that holds them.
+/// Adds to `out` the places that the value `expr` borrows: `&p`, the receiver of a `scope` call, and those in a struct
+/// literal or an option that holds them.
 fn collectPlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(BorrowedPlace)) !void {
     switch (expr.code) {
         .address_of => {
             if (try traitCallUnder(c, expr.cast(.address_of).expr)) |rec| return collectUnheld(c, rec);
-            // An element of the span that a `scope` call returned (`&hh.items()[0]`): what the call borrows.
+            // For an element of the span that a `scope` call returned (`&hh.items()[0]`), add what the call borrows.
             if (tempCallUnder(c, expr.cast(.address_of).expr)) |call| try collectPlaces(c, call, out);
             const ex = expr.type.kind() == .ex_borrow;
             try out.append(c.alloc, .{ .place = expr.cast(.address_of).expr, .ex = ex, .node = expr.node });
         },
         .call, .call_trait => {
             if (expr.code == .call) {
-                // A conversion to an option (`?&str(&hh.items()[0])`, `?W(W{p=hh.fst()})`): what the value borrows.
+                // For a conversion to an option (`?&str(&hh.items()[0])`, `?W(W{p=hh.fst()})`), add what the value
+                // borrows.
                 const call = expr.cast(.call);
                 if (call.numArgs == 1 and call.args[0].code == .init and call.args[0].type.kind() == .option and
                     builtinFunc(c, call.func, "@init"))
@@ -3088,7 +3146,8 @@ fn collectPlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(Borr
             if (try scopeReceiver(c, expr)) |rec| {
                 if (rec.unheld) return collectUnheld(c, rec);
                 if (rec.place) |place| {
-                    // A receiver read out of another `scope` call (`hh.elems()[0].tags.span()`): what that call borrows.
+                    // For a receiver read out of another `scope` call (`hh.elems()[0].tags.span()`), add what that call
+                    // borrows.
                     if (tempCallUnder(c, place)) |call| try collectPlaces(c, call, out);
                     try out.append(c.alloc, .{ .place = place, .ex = rec.ex, .node = rec.node });
                 }
@@ -3118,8 +3177,9 @@ fn collectPlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(Borr
     }
 }
 
-/// `collectPlaces` for a borrow of an object that has no place (`ScopeReceiver.unheld`). A local can not keep it. For a
-/// `return` (`holdReturn`) the object is marked to the end of the statement, by the call of the trait method or here.
+/// `collectPlaces` for a borrow of an object that has no place (`ScopeReceiver.unheld`). A local cannot keep such a
+/// borrow. For a `return` (`holdReturn`) the object is marked to the end of the statement, by the call of the trait
+/// method or here.
 fn collectUnheld(c: *cy.Chunk, rec: ScopeReceiver) !void {
     switch (c.alias_return) {
         .none => return reportUnheldRef(c, rec),
@@ -3138,8 +3198,8 @@ fn collectUnheld(c: *cy.Chunk, rec: ScopeReceiver) !void {
     }
 }
 
-/// A copy of the anchor that `findAnchor` gave (`clonePlace2`). For a list behind a reference it gave the index call
-/// (`@index_addr(p, 0)` of `p[0]`, `p ^[]E`): the target of the reference (`p.*`).
+/// A copy of the anchor that `findAnchor` gave (`clonePlace2`). For a list behind a reference, `findAnchor` gave the
+/// index call (`@index_addr(p, 0)` of `p[0]`, `p ^[]E`), and the copy is the target of the reference (`p.*`).
 fn cloneAnchor(c: *cy.Chunk, anchor: *ir.Expr) !*ir.Expr {
     if (anchor.code != .call) return clonePlace2(c, anchor, true);
     const ptr = try clonePlace2(c, anchor.cast(.call).args[0], true);
@@ -3150,8 +3210,8 @@ fn cloneAnchor(c: *cy.Chunk, anchor: *ir.Expr) !*ir.Expr {
 fn findAnchor(place: *ir.Expr) ?*ir.Expr {
     var cur = place;
     var anchor = place;
-    // A borrow of a global stays valid when the global changes, but not one of the payload of a global option
-    // (`r := &G.?`): `G = none` leaves it pointing at `none`.
+    // A borrow of a global stays valid when the global changes. A borrow of the payload of a global option
+    // (`r := &G.?`) does not, because `G = none` leaves it pointing at `none`.
     var through_nz = false;
     while (true) {
         switch (cur.code) {
@@ -3171,8 +3231,8 @@ fn findAnchor(place: *ir.Expr) ?*ir.Expr {
                     const call = inner.cast(.call);
                     if (call.numArgs == 0) return null;
                     const rec = call.args[0];
-                    // A list behind a reference (`p[0]` of `p ^[]E`, `anchorOf`): the index call, whose reference's
-                    // target a mark reads (`cloneAnchor`).
+                    // For a list behind a reference (`p[0]` of `p ^[]E`, `anchorOf`), the anchor is the index call. A
+                    // mark reads the target of the reference from it (`cloneAnchor`).
                     if (rec.code != .address_of) return if (rec.type.isRefPointer()) inner else null;
                     cur = rec.cast(.address_of).expr;
                     anchor = cur;
@@ -3192,8 +3252,8 @@ fn findAnchor(place: *ir.Expr) ?*ir.Expr {
     }
 }
 
-/// Ends the marks of the current block whose owner no local borrows any more. After each statement of a block, with
-/// the non-lexical end of the borrows (`sema_stmt.endBorrowsAfter`).
+/// Ends the marks of the current block whose owner no local borrows any more. Called after each statement of a block,
+/// together with the non-lexical end of the borrows (`sema_stmt.endBorrowsAfter`).
 pub fn endFreeHolds(c: *cy.Chunk, node: *ast.Node) !void {
     if (c.alias_holds.items.len == 0) return;
     const block_start = c.block().varStart;
@@ -3228,9 +3288,9 @@ fn removeHold(c: *cy.Chunk, i: usize) void {
     }
 }
 
-/// For a hold without an owner (a borrow through a captured reference), whether a local that holds its borrow
-/// (`Chunk.alias_holders`) is alive and its borrow did not end (`Local.borrow_ended`). Without a holder, it lasts to
-/// the end of its block.
+/// Whether a hold without an owner (a borrow through a captured reference) is still needed. This is so while a local
+/// that holds its borrow (`Chunk.alias_holders`) is alive and the borrow of that local did not end
+/// (`Local.borrow_ended`). A hold without a holder lasts to the end of its block.
 fn holdersLive(c: *cy.Chunk, first: sema.LocalId) bool {
     var any = false;
     for (c.alias_holders.items) |h| {
@@ -3279,13 +3339,14 @@ pub fn dropHolds(c: *cy.Chunk, var_start: usize) void {
 }
 
 /// Whether the iterable of a `for` loop of a `scope` function (`&hr.next.?.xs`, or a reference `l ^[]str`) is a place
-/// behind a reference that the caller does not check: its capture can not be returned (`noteDeepCapture`).
+/// behind a reference that the caller does not check. The capture of such a loop cannot be returned
+/// (`noteDeepCapture`).
 pub fn deepIterable(c: *cy.Chunk, iterable: *ir.Expr) bool {
     const param = scopeParam(c) orelse return false;
     return deepRef(c, iterable, param, true, 0) != null;
 }
 
-/// Marks the capture `id` of a loop over a `deepIterable` as a local that a `scope` function can not return
+/// Marks the capture `id` of a loop over a `deepIterable` as a local that a `scope` function cannot return
 /// (`Local.borrow_deep`).
 pub fn noteDeepCapture(c: *cy.Chunk, id: sema.LocalId) void {
     c.varStack.items[id].borrow_deep = true;
@@ -3306,9 +3367,10 @@ fn blockOf(c: *cy.Chunk, id: sema.LocalId) usize {
     return 0;
 }
 
-/// Records the local that keeps the borrow `p` as a holder of the marks of the borrow: those that the statement made
-/// for it (`made`), and those of the local it copies the borrow from (`out = r`, `r = w.p`). A local of an outer
-/// block can not keep a borrow whose mark lives in this block, which ends first (`if c: r = &a.*[1]`).
+/// Records the local that keeps the borrow `p` as a holder of the marks of the borrow. These are the marks that the
+/// statement made for it (`made`), and those of the local that it copies the borrow from (`out = r`, `r = w.p`).
+/// Reports an error when a local of an outer block would keep a borrow whose mark lives in this block, which ends first
+/// (`if c: r = &a.*[1]`).
 fn checkHoldOutlives(c: *cy.Chunk, p: AliasPending, made: []const sema.LocalId) !void {
     // A value read through a borrow (`last = r.*`) holds no borrow.
     if (!isBorrowType(p.init.type) and !p.init.type.info.borrow_only and
@@ -3338,25 +3400,26 @@ fn checkHoldOutlives(c: *cy.Chunk, p: AliasPending, made: []const sema.LocalId) 
     }
 }
 
-/// Checks before an assignment to `place` that no call or loop up the stack borrows it. Only a value that owns
-/// memory: the assignment frees what it held.
+/// Checks before an assignment to `place` that no call or loop up the stack borrows it. Only a value that owns memory
+/// is checked, because the assignment frees what the value held.
 pub fn checkWrite(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
     return checkWriteAfter(c, place, node, c.alias_created.items.len);
 }
 
 /// `checkWrite` for a write that comes after the first `created` borrows of the statement (`Chunk.alias_created`). The
-/// arguments of a call that takes its receiver out (`sema_move.finishGlobalTake`) are borrows after those: the call
-/// uses them while it runs.
+/// write counts as a later change only for those. The borrows after them are the arguments of a call that takes its
+/// receiver out (`sema_move.finishGlobalTake`), which uses them while it runs.
 pub fn checkWriteAfter(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, created: usize) !void {
-    // A zero union option (`?fn() -> int`) can be borrowed past its unwrap (`&m.cb.?`): `none` would leave the
-    // borrow pointing at nothing.
+    // A zero union option (`?fn() -> int`) can be borrowed past its unwrap (`&m.cb.?`). Assigning `none` would leave
+    // the borrow pointing at nothing.
     const nz_option = place.type.kind() == .option and place.type.cast(.option).zero_union;
     if (!place.type.isManaged() and !nz_option) return;
     try checkSliceElemWrite(c, place, node);
     // A builtin module writes the elements of a buffer through a raw pointer (`buf[i] = buf[j]` of `reverse`, the
-    // `self.ptr[idx] = val` of `Slice.@set_index`), which a mark of the buffer (`holdSliceBuffers`) would see as a
-    // change of a borrowed element. The program's own write was checked where it wrote. The body of a template
-    // instance is analyzed in another chunk, so the source of the node tells.
+    // `self.ptr[idx] = val` of `Slice.@set_index`). A mark of the buffer (`holdSliceBuffers`) would see that as a
+    // change of a borrowed element, so it is not checked. The program's own write was checked where the program wrote
+    // it. The body of a template instance is analyzed in another chunk, so the source of the node tells whether the
+    // write is builtin.
     if (c.compiler.chunks.items[node.src()].is_builtin and rawPointerPlace(place)) return;
     const anchor = (try anchorOf(c, place, .initTemp(), node)) orelse return;
     markCreatedLaterTo(c, created);
@@ -3430,8 +3493,8 @@ fn sliceOfPlace(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
     }
 }
 
-/// The address and the size of the elements that the slice `slice`, a path that can be read again (`slicePath`),
-/// sees: its `ptr` and `_len` times the element size.
+/// The address and the size of the elements that the slice `slice` sees: its `ptr`, and its `_len` times the element
+/// size. `slice` is a path that can be read again (`slicePath`).
 fn sliceBufferArgs(c: *cy.Chunk, slice: *ir.Expr, unsubst: bool, node: *ast.Node) ![2]*ir.Expr {
     const fields = slice.type.fields().?;
     var ptr_idx: u8 = 0;
@@ -3450,11 +3513,12 @@ fn sliceBufferArgs(c: *cy.Chunk, slice: *ir.Expr, unsubst: bool, node: *ast.Node
     return .{ addr.ir, size };
 }
 
-/// Whether `expr` is a path that `cloneSlicePath` can copy and that reads the same place again: fields,
-/// dereferences, unwraps and the elements of slices and the values of maps (`@index_addr`) at an index that is a
-/// constant, a string literal or a local. A local that the statement assigned or borrowed exclusively from
-/// `c.ir.local_writes[writes..]` on can hold another index by the time the path is read again (`t, i = &xs[i][0], 1`);
-/// `writes` null is a path read at once.
+/// Whether `expr` is a path that `cloneSlicePath` can copy and that reads the same place again. The path consists of
+/// fields, dereferences, unwraps, elements of slices and values of maps (`@index_addr`). The index must be a constant,
+/// a string literal or a local.
+/// A local in `c.ir.local_writes[writes..]` is not accepted as an index. The statement assigned it or borrowed it
+/// exclusively, so it can hold another index by the time the path is read again (`t, i = &xs[i][0], 1`). `writes` is
+/// null for a path that is read at once.
 fn slicePath(c: *cy.Chunk, expr: *ir.Expr, writes: ?usize) bool {
     var cur = expr;
     while (true) {
@@ -3492,7 +3556,7 @@ fn slicePath(c: *cy.Chunk, expr: *ir.Expr, writes: ?usize) bool {
 }
 
 /// A copy of the path `expr` (`slicePath`). With `unsubst`, a pointer that `holdPointer` moved into a hidden local of
-/// the statement is read again from where it was read.
+/// the statement is read from its original place instead of from that local.
 fn cloneSlicePath(c: *cy.Chunk, expr: *ir.Expr, unsubst: bool) anyerror!*ir.Expr {
     const node = expr.node;
     switch (expr.code) {
@@ -3525,7 +3589,7 @@ fn cloneSlicePath(c: *cy.Chunk, expr: *ir.Expr, unsubst: bool) anyerror!*ir.Expr
     }
 }
 
-/// Whether the locals that the path `expr` reads, its indexes too, are alive (`livePlace`).
+/// Whether the locals that the path `expr` reads are alive, including those of its indexes (`livePlace`).
 fn liveSlicePath(c: *cy.Chunk, expr: *ir.Expr) bool {
     var cur = expr;
     while (cur.code == .call or cur.code == .address_of or cur.code == .field or cur.code == .deref or cur.code == .unwrap_nz or
@@ -3548,14 +3612,15 @@ fn liveSlicePath(c: *cy.Chunk, expr: *ir.Expr) bool {
     return livePlace(c, cur);
 }
 
-/// Checks before a write that frees an element of the managed slice `slice` (`xs[0] = v`, `xs[0].tags = {}`) that no
-/// local, call or loop borrows into the elements it sees. A copy or a range of the slice (`ys := xs`, `v := xs[0..1]`)
-/// shares the buffer, and the borrow checker counts borrows by name (N-61).
+/// Checks before a write that frees an element of the managed slice `slice_` (`xs[0] = v`, `xs[0].tags = {}`) that no
+/// local, call or loop borrows into the elements that the slice sees. A runtime check is needed because a copy or a
+/// range of the slice (`ys := xs`, `v := xs[0..1]`) shares the buffer, while the borrow checker counts borrows by name
+/// (N-61).
 pub fn checkSliceWrite(c: *cy.Chunk, slice_: *ir.Expr, node: *ast.Node) !void {
     if (!isManagedSlice(c, slice_.type)) return;
-    // A slice that can not be read again (`v[k - 1]`) is checked by the nearest slice that holds it and can (`v`):
-    // marking a borrowed place marks the slices on its path too (`holdSliceBuffers`), so a copy of one of them
-    // overlaps the mark of the outer one.
+    // For a slice that cannot be read again (`v[k - 1]`), the check uses the nearest slice that holds it and can be
+    // read again (`v`). Marking a borrowed place marks the slices on its path too (`holdSliceBuffers`), so a copy of
+    // one of them overlaps the mark of the outer one.
     markSlicesLater(c);
     var slice = slice_;
     while (!slicePath(c, slice, null)) slice = (try sliceOfPlace(c, slice)) orelse return;
@@ -3609,18 +3674,19 @@ fn markSliceBuffer(c: *cy.Chunk, slice: *ir.Expr, ex: bool, by_local: bool, unsu
     return local.id;
 }
 
-/// For a loop that borrows the elements of a managed slice (`for xs |&x|`), marks them while the loop runs: a write
-/// through a copy of the slice would free the element that the capture points to.
+/// Marks the elements of a managed slice while a loop that borrows them runs (`for xs |&x|`). A write through a copy of
+/// the slice would free the element that the capture points to.
 pub fn markLoopSlice(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
     if (!isManagedSlice(c, place.type)) return;
-    // A slice that can not be read again (`for rows[k - 1] |&r|`) still marks the outer ones that can (`rows`).
+    // For a slice that cannot be read again (`for rows[k - 1] |&r|`), the outer ones that can be are still marked
+    // (`rows`).
     if (slicePath(c, place, null)) _ = try markSliceBuffer(c, place, false, false, false, node, null);
     try markOuterSlices(c, place, node);
 }
 
-/// Marks, shared, the managed slices whose elements hold the slice `place` (`rows` of `for rows[0] |&r|`), for a loop
-/// over `place`: replacing the element through a copy (`v := rows`, `v[0] = {...}`) would free the slice that the
-/// loop goes over.
+/// Marks the managed slices whose elements hold the slice `place` (`rows` of `for rows[0] |&r|`), for a loop over
+/// `place`. The marks are shared. Replacing the element through a copy (`v := rows`, `v[0] = {...}`) would free the
+/// slice that the loop goes over.
 fn markOuterSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
     var cur = place;
     while (try sliceOfPlace(c, cur)) |slice| {
@@ -3630,9 +3696,9 @@ fn markOuterSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
     }
 }
 
-/// For `for xs |&&x|`, which the parser writes as `x := &&xs[i]` in a loop over the indexes, marks the elements of
-/// the managed slice `xs` exclusively for the whole loop, once, instead of a mark for each `x` (`holdSliceBuffers`).
-/// The mark is a local of the statement, which ends with the loop. Returns whether it marked.
+/// Marks the elements of the managed slice `xs` exclusively for the whole loop `for xs |&&x|`. The parser writes this
+/// loop as `x := &&xs[i]` in a loop over the indexes, so one mark replaces a mark for each `x` (`holdSliceBuffers`).
+/// The mark is a local of the statement, which ends with the loop. Returns whether it marked the elements.
 pub fn markExLoopSlice(c: *cy.Chunk, iterable_n: *ast.Node) !bool {
     var res = try c.semaExpr(iterable_n, .{});
     if (res.type.getRefLikeChild()) |child| {
@@ -3647,9 +3713,9 @@ pub fn markExLoopSlice(c: *cy.Chunk, iterable_n: *ast.Node) !bool {
     return true;
 }
 
-/// A managed slice whose elements a loop marks (`markExLoopSlice`). A local of the same function (`proc`, the depth of
-/// `Chunk.semaProcs`) declared from `var_start` on, in the loop, does not mark them again. A lambda in the loop is
-/// another function: its IR ids start again and can name another local.
+/// A managed slice whose elements a loop marks (`markExLoopSlice`). A local that is declared in the loop (from
+/// `var_start` on) does not mark them again. This holds only for a local of the same function (`proc`, the depth of
+/// `Chunk.semaProcs`). A lambda in the loop is another function, whose IR ids start again and can name another local.
 pub const LoopSlice = struct {
     slice: *ir.Expr,
     var_start: u32,
@@ -3690,16 +3756,18 @@ fn samePath(a: *ir.Expr, b: *ir.Expr) bool {
     };
 }
 
-/// After a statement that keeps the borrow `p` in a local, marks the elements of the managed slices that the borrowed
-/// place is in (`xs` and `xs[0]` of `t := &xs[0][0][0]`), until no local borrows the owner (`AliasHold`). A write of
-/// an element through a copy of one of them (`ys := xs`, `v := xs[0]`) would free what the borrow points to. A slice
-/// whose path can not be read again after the statement (an index that is not a constant or a local) is not marked.
+/// Marks the elements of the managed slices that the place of the borrow `p` is in (`xs` and `xs[0]` of
+/// `t := &xs[0][0][0]`), after a statement that keeps the borrow in a local. The marks last until no local borrows the
+/// owner (`AliasHold`). A write of an element through a copy of one of the slices (`ys := xs`, `v := xs[0]`) would free
+/// what the borrow points to. A slice whose path cannot be read again after the statement (an index that is not a
+/// constant or a local) is not marked.
 fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize) !void {
     var places: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     defer places.deinit(c.alloc);
     try collectSlicePlaces(c, p.init, &places);
     if (places.items.len == 0 or readsGoneLocal(c, p.init, 0)) {
-        // A value read out of a hidden local of the statement (`if (c) &xs[0] else &ys[0]`): what its branches borrowed.
+        // For a value read out of a hidden local of the statement (`if (c) &xs[0] else &ys[0]`), take what its branches
+        // borrowed.
         for (c.alias_created.items[@min(created, c.alias_created.items.len)..]) |e| {
             if (e.proc != p.proc or !e.slice or e.arg_only or e.call_only) continue;
             try collectSlicePlaces(c, e.expr, &places);
@@ -3726,13 +3794,13 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
     }
 }
 
-/// The places in the elements of a managed slice that the value `expr` borrows (`collectPlaces` without the places
-/// behind a reference that it reports).
+/// Adds to `out` the places in the elements of a managed slice that the value `expr` borrows. The value is followed as
+/// in `collectPlaces`, but the other places behind a reference are left out.
 fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(BorrowedPlace)) !void {
     switch (expr.code) {
         .address_of => {
             const place = expr.cast(.address_of).expr;
-            // An element of the span that a `scope` call returned (`&items(&rs)[0]`): what the call borrows.
+            // For an element of the span that a `scope` call returned (`&items(&rs)[0]`), add what the call borrows.
             if (tempCallUnder(c, place)) |call| try collectSlicePlaces(c, call, out);
             if ((try sliceOfPlace(c, place)) == null) return;
             const ex = expr.type.kind() == .ex_borrow;
@@ -3764,15 +3832,15 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
     }
 }
 
-/// The managed slices that a `scope` argument lends (`xs` of `pick(&xs)`, `w.rows` of `w.first()`, `rows` of
-/// `pickw(W{p=&rows})`): the result of type `ret_t` can borrow from their elements (N-172).
+/// Adds to `out` the managed slices that a `scope` argument lends (`xs` of `pick(&xs)`, `w.rows` of `w.first()`, `rows`
+/// of `pickw(W{p=&rows})`) and from whose elements the result of type `ret_t` can borrow (N-172).
 fn collectArgSlices(c: *cy.Chunk, arg_: *ir.Expr, ret_t: *cy.Type, out: *std.ArrayListUnmanaged(BorrowedPlace)) !void {
     var arg = copiedFrom(c, arg_);
     // A reference lent as a borrow of its target.
     if (arg.code == .bitcast and arg.cast(.bitcast).expr.type.isRefPointer()) arg = arg.cast(.bitcast).expr;
     const node = arg.node;
     if (arg.code == .init) {
-        // A literal given by value: the borrows in it.
+        // For a literal given by value, follow the borrows in it.
         const init = arg.cast(.init);
         for (init.args[0..init.nargs]) |part| {
             if (part.type.info.borrow_only) try collectArgSlices(c, part, ret_t, out);
@@ -3786,13 +3854,14 @@ fn collectArgSlices(c: *cy.Chunk, arg_: *ir.Expr, ret_t: *cy.Type, out: *std.Arr
         const child_t = arg.type.getRefLikeChild() orelse return;
         arg = try c.ir.newExpr(.deref, child_t, arg.node, .{ .expr = arg });
     }
-    // A path that can not be read again after the statement is not marked, like the one of `&xs[f()][0]`.
+    // A path that cannot be read again after the statement is not marked, like the one of `&xs[f()][0]`.
     if (!slicePath(c, arg, null)) return;
     const target_t = ret_t.getRefLikeChild() orelse ret_t;
     try collectHeldSlices(c, arg, node, target_t, out, 0);
 }
 
-/// The managed slices in the memory of `place`: itself, or the fields of a struct. Also through a borrow in a field.
+/// Adds to `out` the managed slices in the memory of `place`: `place` itself, or the fields of a struct. A borrow in a
+/// field is followed too. Only slices whose elements can hold a `target_t` are added (`mayHold`).
 fn collectHeldSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, target_t: *cy.Type, out: *std.ArrayListUnmanaged(BorrowedPlace), depth: usize) !void {
     if (isManagedSlice(c, place.type)) {
         const elem_t = place.type.sym().instance.?.params[0].asPtr(*cy.Type);
@@ -3813,14 +3882,14 @@ fn collectHeldSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, target_t: *
     }
 }
 
-/// Whether a borrow of a `target_t` can point into the memory of a value of type `t`, or behind it. True when the types do
-/// not tell: a target that holds borrows itself (a struct, a span), and a deep type.
+/// Whether a borrow of a `target_t` can point into the memory of a value of type `t`, or behind it. Also true when the
+/// types do not tell, which is the case for a target that holds borrows itself (a struct, a span) and for a deep type.
 fn mayHold(c: *cy.Chunk, t: *cy.Type, target_t: *cy.Type, depth: usize) bool {
     if (t == target_t or depth > 6 or target_t.info.borrow_only) return true;
     if (!t.isManaged() and target_t.isManaged()) return false;
     switch (t.kind()) {
         .struct_t => {
-            // The bytes of a `str` (a span of them holds a borrow, above).
+            // A borrow into a `str` points to its bytes. A span of them holds a borrow and is handled above.
             if (t.id() == bt.Str) return target_t == c.sema.r8_t;
             const fields = t.fields() orelse return true;
             for (fields) |f| {
@@ -3844,9 +3913,10 @@ fn scopeParam(c: *cy.Chunk) ?sema.LocalId {
     return @intCast(proc.varStart + idx);
 }
 
-/// A `scope` function returns a borrow of a place behind a reference only through the reference that its `scope`
-/// parameter is or points to (`&hr.xs[0]` of `scope hr &^H`, `&self.xs[0]` of `h.first()` for `h ^H`). The caller
-/// marks that target (`ScopeReceiver.target`) while it keeps the borrow, and nothing behind it (N-12).
+/// Checks that a `scope` function returns a borrow of a place behind a reference only through the reference that its
+/// `scope` parameter is or points to (`&hr.xs[0]` of `scope hr &^H`, `&self.xs[0]` of `h.first()` for `h ^H`). The
+/// caller marks the target of that reference (`ScopeReceiver.target`) while it keeps the borrow, and nothing behind the
+/// target (N-12).
 pub fn checkReturnHops(c: *cy.Chunk, expr: sema.ExprResult, pending_start: usize, param: sema.LocalId, node: *ast.Node) !void {
     const ref = valueDeep(c, expr) orelse sema_borrow.pendingDeep(c, pending_start) orelse
         deepCreated(c, expr.ir, param) orelse return;
@@ -3862,10 +3932,13 @@ pub fn checkReturnHops(c: *cy.Chunk, expr: sema.ExprResult, pending_start: usize
 }
 
 /// In a `scope` function, the first reference other than the `scope` parameter that the borrows of the value `expr`
-/// go through (`deepRef`), or the local that it is read from or through when that local holds such a borrow
-/// (`Local.borrow_deep`: `pp.*` of `pp := &r`, `a[0]` of `a := [2]&str{&hr.next.?.xs[0], ...}`). The borrow checker
-/// carries the result to the locals that keep the value (`sema_borrow.bindBorrowLocal`) and to the parts of a value
-/// that a statement builds (`BorrowOwner.deep`), so that `checkReturnHops` sees it whichever way the value flows.
+/// go through (`deepRef`). The value can also be read from or through a local that holds such a borrow
+/// (`Local.borrow_deep`), as in `pp.*` of `pp := &r` and `a[0]` of `a := [2]&str{&hr.next.?.xs[0], ...}`. The result is
+/// then that local.
+///
+/// The borrow checker carries the result to the locals that keep the value (`sema_borrow.bindBorrowLocal`) and to the
+/// parts of a value that a statement builds (`BorrowOwner.deep`), so that `checkReturnHops` sees it whichever way the
+/// value flows.
 pub fn valueDeep(c: *cy.Chunk, expr: sema.ExprResult) ?*ir.Expr {
     if (!expr.type.info.borrow_only) return null;
     const param = scopeParam(c) orelse return null;
@@ -3880,10 +3953,11 @@ pub fn valueDeep(c: *cy.Chunk, expr: sema.ExprResult) ?*ir.Expr {
     return localIr(c, expr.ir, root) orelse expr.ir;
 }
 
-/// A local of a `scope` function that is declared before a loop and first gets a borrow behind another reference
-/// (`Local.borrow_deep`) in the loop could pass it to a copy that an earlier statement of the loop makes in the next
-/// iteration (`q = t; t = x`), which the single pass of the checker does not see. In the loop, the bit of such a local
-/// only grows (`sema_assign` keeps it where blocks join), so the first change is rejected.
+/// Rejects a local of a `scope` function that is declared before a loop and first gets a borrow behind another
+/// reference (`Local.borrow_deep`) in the loop. In the next iteration, an earlier statement of the loop could copy that
+/// borrow out of the local (`q = t; t = x`), which the single pass of the checker does not see. In the loop,
+/// `borrow_deep` of such a local is only ever set and not cleared (`sema_assign` keeps it where blocks join), so
+/// rejecting the first change is enough.
 pub fn checkLoopDeep(c: *cy.Chunk, id: sema.LocalId, was_deep: bool, node: *ast.Node) !void {
     if (was_deep or !c.varStack.items[id].borrow_deep) return;
     if (scopeParam(c) == null) return;
@@ -3923,14 +3997,15 @@ fn localIr(c: *cy.Chunk, expr: *ir.Expr, id: sema.LocalId) ?*ir.Expr {
     return null;
 }
 
-/// A value that an `if` or `switch` expression or a `?else` default gives is read out of a local of the statement
-/// (`_temp`): the borrows of places behind a reference that the statement wrote (`Chunk.alias_created`), like
-/// `keptPlaces`. A statement that only reads a local (`return r`) wrote none.
+/// `deepRef` for a value that an `if` or `switch` expression or a `?else` default gives. Such a value is read out of a
+/// local of the statement (`_temp`), so the borrows of places behind a reference that the statement wrote are looked at
+/// (`Chunk.alias_created`), like in `keptPlaces`. A statement that only reads a local (`return r`) wrote none.
 fn deepCreated(c: *cy.Chunk, expr: *ir.Expr, param: sema.LocalId) ?*ir.Expr {
     const src = substOrig(c, expr);
     if (src.code != .local) return null;
     const proc = c.semaProcs.items.len;
-    // The borrows of this statement: those of the statements around it (the head of an `if`) are not returned here.
+    // Only the borrows of this statement. Those of the statements around it (the head of an `if`) are not returned
+    // here.
     for (c.alias_created.items[@min(c.alias_stmt_created, c.alias_created.items.len)..]) |e| {
         if (e.proc != proc or e.slice or e.arg_only or e.call_only) continue;
         if (deepRef(c, e.expr, param, true, 0)) |ref| return ref;
@@ -3962,8 +4037,8 @@ fn isParamRef(c: *cy.Chunk, ptr: *ir.Expr, param: sema.LocalId) bool {
     const param_t = c.varStack.items[param].decl_t;
     const param_ref_t = if (isRef(param_t)) param_t else param_t.getRefLikeChild() orelse return false;
     if (ptr.type.id() != param_ref_t.id()) return false;
-    // A borrow local that marks nothing (`hr2 := hr`) points where the `scope` parameter does: the borrow checker
-    // ties it to the parameter. One that borrows a place behind a reference (`n := &hr.next.?`) has a mark.
+    // A borrow local that marks nothing (`hr2 := hr`) points where the `scope` parameter does, because the borrow
+    // checker ties it to the parameter. A local that borrows a place behind a reference (`n := &hr.next.?`) has a mark.
     if (c.varStack.items[id].decl_t.kind() != .borrow and c.varStack.items[id].decl_t.kind() != .ex_borrow) return false;
     for (c.alias_holders.items) |h| {
         if (h.holder == id) return false;
@@ -3986,19 +4061,19 @@ fn substOrig(c: *cy.Chunk, expr: *ir.Expr) *ir.Expr {
     return cur;
 }
 
-/// The first reference that the borrows of the value `expr` go through and that is not `isParamRef`, or null. `lent`
-/// when the value is given as a borrow: a reference there lends its target. A reference that a struct holds
-/// (`It{w=self, cur=self.h}`) is a copy that keeps its target alive.
+/// The first reference that the borrows of the value `expr_` go through and that is not `isParamRef`, or null. `lent`
+/// is true when the value is given as a borrow. A reference given like that lends its target. A reference that a struct
+/// holds (`It{w=self, cur=self.h}`) is a copy that keeps its target alive, so it does not count.
 fn deepRef(c: *cy.Chunk, expr_: *ir.Expr, param: sema.LocalId, lent: bool, depth: usize) ?*ir.Expr {
     const expr = substOrig(c, expr_);
-    // Too deep to follow (`id(id(...))`): rejected, not let through.
+    // A value that is too deep to follow (`id(id(...))`) is rejected, not let through.
     if (depth > 16) return expr;
     if (isRef(expr.type)) {
         if (!lent) return null;
-        // A `^T` given as a `^Dyn[T]` (`go(self.h)` of `scope d ^Dyn[T]`): the reference that was converted.
+        // For a `^T` given as a `^Dyn[T]` (`go(self.h)` of `scope d ^Dyn[T]`), follow the reference that was converted.
         if (expr.code == .trait) return deepRef(c, expr.cast(.trait).ref, param, true, depth + 1);
         const ref = uncopied(c, expr);
-        // One that the call holds (`holdScopeRef`).
+        // The `^Dyn[T]` can also be one that the call holds (`holdScopeRef`). Follow the reference in it.
         if (ref.code == .trait) return deepRef(c, ref.cast(.trait).ref, param, true, depth + 1);
         return if (isParamRef(c, ref, param)) null else ref;
     }
@@ -4041,7 +4116,7 @@ fn deepRef(c: *cy.Chunk, expr_: *ir.Expr, param: sema.LocalId, lent: bool, depth
         .deref => {
             const inner = substOrig(c, expr.cast(.deref).expr);
             if (inner.code == .call and expr.type.info.borrow_only) {
-                // A borrow in an element of a container (`ls[0]` of `ls []&str`): what the container holds.
+                // For a borrow in an element of a container (`ls[0]` of `ls []&str`), follow what the container holds.
                 const call = inner.cast(.call);
                 if (call.numArgs == 0 or !builtinIndex(c, call.func)) return null;
                 const rec = substOrig(c, call.args[0]);
@@ -4090,7 +4165,8 @@ fn deepScopeArg(c: *cy.Chunk, arg: *ir.Expr, param_t: *cy.Type, param: sema.Loca
         return null;
     }
     if (deepRef(c, arg, param, true, depth + 1)) |ref| return ref;
-    // A borrow of a reference (`pick(hr)` of `scope hr &^H`): the callee can go through its target.
+    // When the argument is a borrow of a reference (`pick(hr)` of `scope hr &^H`), the callee can go through that
+    // reference.
     if (isRef(param_t)) return null;
     const child_t = param_t.getRefLikeChild() orelse return null;
     if (!isRef(child_t)) return null;
@@ -4099,13 +4175,15 @@ fn deepScopeArg(c: *cy.Chunk, arg: *ir.Expr, param_t: *cy.Type, param: sema.Loca
     return arg_;
 }
 
-/// The reference that `expr` copies to give it by value (`go(d)`), or `expr`: the copy refers to the same object.
+/// The reference that `expr` copies to give it by value (`go(d)`), or `expr` when it is no copy. The copy refers to the
+/// same object.
 fn uncopied(c: *cy.Chunk, expr: *ir.Expr) *ir.Expr {
     const src = copiedFrom(c, expr);
     return if (src == expr) expr else substOrig(c, src);
 }
 
-/// `uncopied`, where a reference that is held for the statement (`holdScopeRef`) is the hidden local that holds it.
+/// `uncopied`, except that for a reference that is held for the statement (`holdScopeRef`) the result is the hidden
+/// local that holds it.
 fn copiedFrom(c: *cy.Chunk, expr: *ir.Expr) *ir.Expr {
     if (expr.code == .retain) return expr.cast(.retain).expr;
     if (expr.code != .call) return expr;

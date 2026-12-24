@@ -28,8 +28,8 @@ const sema_move = cy.sema_move;
 const sema_init = cy.sema_init;
 const sema_lit = cy.sema_lit;
 
-/// An operand of `and` or `or` is a `bool`. An option gets a note: `if ok and s.index(x) |i|:` unwraps the whole
-/// condition, so the `|i|` does not reach the operand.
+/// Analyzes an operand of `and` or `or`, which must be a `bool`. The error for an option explains that
+/// `if ok and s.index(x) |i|:` unwraps the whole condition, so the `|i|` does not reach the operand.
 fn semaLogicOperand(c: *cy.Chunk, node: *ast.Node) !sema.ExprResult {
     const res = try c.semaExprTarget(node, c.sema.bool_t);
     if (res.type.id() == bt.Bool or res.type.id() == bt.Never) return res;
@@ -182,8 +182,8 @@ pub fn targetFuncSig(opt_target: ?*cy.Type) ?*cy.FuncSig {
     return sema_func.funcSigOfType(target_t);
 }
 
-/// The overload of `func_sym` whose signature fits a function type target, `var f fn(int) -> int = foo`. Null without
-/// such a target or when not exactly one fits (N-26).
+/// The overload of `func_sym` whose signature fits the function type target `opt_target`, as in
+/// `var f fn(int) -> int = foo`. Null when there is no such target, or when not exactly one overload fits (N-26).
 pub fn overloadForTarget(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, opt_target: ?*cy.Type, node: *ast.Node) !?*cy.Func {
     const target_sig = targetFuncSig(opt_target) orelse return null;
     var found: ?*cy.Func = null;
@@ -369,11 +369,14 @@ pub fn symbol2(c: *cy.Chunk, sym: *Sym, prefer_ct_sym: bool, opt_target: ?*cy.Ty
     return c.reportErrorFmt("The symbol `{}` cannot be used as a value at run time.", &.{v(sym.name())}, node);
 }
 
-/// Reads the result of an expression out of its hidden local and kills the local. A branch that leaves early does not
-/// see it alive (it is `.dead` until the branches set it), and the read is a move, as in `sema_alias`: an operand
-/// after it (`W{b=f() !else g(), n=susp()}`) whose cancel pad runs before the consumer takes the value destructs it
-/// (`sema_move.seqPush`). A value with nothing to destruct is read as a plain local: a moved read is held in a local
-/// of its own when a later operand runs a statement, and a long list of branch results would use up the locals.
+/// Reads the result of an expression out of its hidden local and kills the local. The local is `.dead` until the
+/// branches set it, so a branch that leaves early does not see it alive.
+///
+/// The read is a move, as in `sema_alias`. When the cancel pad of a later operand runs before the consumer takes the
+/// value (`W{b=f() !else g(), n=susp()}`), that pad destructs the value (`sema_move.seqPush`).
+///
+/// A value with nothing to destruct is read as a plain local. A moved read is held in a local of its own when a later
+/// operand runs a statement, and a long list of branch results would use up the locals.
 pub fn takeHiddenResult(c: *cy.Chunk, id: sema.LocalId, node: *ast.Node) !*ir.Expr {
     c.varStack.items[id].type = .local;
     const read = (try semaLocal(c, id, node)).ir;
@@ -439,11 +442,11 @@ pub fn semaCaptured(c: *cy.Chunk, idx: usize, node: *ast.Node) !sema.ExprResult 
     const info = &c.proc().captures.items[idx];
     const loc = try c.ir.newExpr(.captured, info.val_t, node, .{ .idx = @intCast(idx) });
     if (info.copy) {
-        // The closure's own `^T` copy of the local. The borrows of the copy in the lambda are checked against the
-        // captured local (`acc.add(1)` of a `fn (&&Acc) add`, `&&acc`, `r := &acc.items[0]`): it outlives the lambda's
-        // locals, and the copy lives as long as the closure. Changing the copy through a method is allowed, assigning
-        // to it is not (`sema_assign.checkConstPart`). The borrows of the local itself are set aside until
-        // `popLambdaProc`: they point into the local, not into the copy.
+        // The closure has its own `^T` copy of the local. The borrows of the copy in the lambda (`acc.add(1)` of a
+        // `fn (&&Acc) add`, `&&acc`, `r := &acc.items[0]`) are checked against the captured local. That local outlives
+        // the lambda's locals, and the copy lives as long as the closure. A method can change the copy, but an
+        // assignment to the copy is an error (`sema_assign.checkConstPart`). The borrows of the local itself are set
+        // aside until `popLambdaProc`, because they point into the local and not into the copy.
         if (!info.borrows_set_aside) {
             const outer = &c.varStack.items[info.parent_var_idx];
             info.outer_borrows = outer.active_borrows;
@@ -630,8 +633,8 @@ pub fn semaBitcast(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, node
     return sema_bitcast_nocheck(c, expr, target_t, node);
 }
 
-/// A member access on a reference to a reference (`hr.n` of `hr &^H`) dereferences until one reference is left,
-/// like `hr.*.n` (N-10). The access takes the last one itself.
+/// Dereferences a reference to a reference until one reference is left, for a member access: `hr.n` of `hr &^H` works
+/// like `hr.*.n` (N-10). The access takes the last reference itself.
 pub fn derefToOneRef(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
     var cur = res;
     while (cur.type.getRefLikeChild()) |child_t| {
@@ -875,11 +878,13 @@ pub fn semaExprCstr(c: *cy.Chunk, node: *ast.Node, target_t: *cy.Type) !sema.Exp
     });
 }
 
-/// `semaExprCstr` for a caller that tries something else when the type does not fit `target_t`: `fits` is set
-/// to false and the expression is returned with its own type instead of a report. `fits` is never set to true,
-/// so that one flag can be shared by the branches of an `if` or `switch` expression, which are checked the
-/// same way (`Cstr.soft_fits`): the expression is then returned with the type `target_t` and `fits` is false.
-/// An error inside the expression is reported as usual.
+/// `semaExprCstr` for a caller that tries something else when the type does not fit `target_t`. Instead of a report,
+/// `fits` is set to false and the expression is returned with its own type. An error inside the expression is reported
+/// as usual.
+///
+/// `fits` is never set to true, so the branches of an `if` or `switch` expression can share one flag. They are checked
+/// the same way (`Cstr.soft_fits`). When a branch does not fit, the whole expression is returned with the type
+/// `target_t` and `fits` is false.
 pub fn semaExprCstrSoft(c: *cy.Chunk, node_: *ast.Node, target_t: *cy.Type, fits: *bool) !sema.ExprResult {
     // A group hands its constraint to the child, which would report.
     var node = node_;
@@ -894,9 +899,9 @@ pub fn semaExprCstrSoft(c: *cy.Chunk, node_: *ast.Node, target_t: *cy.Type, fits
         .soft_fits = fits,
     });
     if (res.resType == .infer_error) {
-        // A literal that can not be made for `target_t` (`{1, 2}` for `str`), or an inferred lambda whose
-        // body does not have the result type that `target_t` declares. There is no expression: the caller
-        // gets a placeholder to go on with.
+        // A literal that cannot be made for `target_t` (`{1, 2}` for `str`), or an inferred lambda whose body does not
+        // have the result type that `target_t` declares. There is no expression, so the caller gets a placeholder to go
+        // on with.
         fits.* = false;
         return sema_lit.semaVoid(c, node);
     }
@@ -971,10 +976,10 @@ fn checkExprCstr(c: *cy.Chunk, res: sema.ExprResult, cstr: sema.Cstr, node: *ast
     return res;
 }
 
-/// `deny_raw_ptrs` (F-06): a script chunk may not produce a value of a raw pointer type. Without `Ptr[T]` and
-/// `PtrSpan[T]` values there is nothing to dereference at an arbitrary address (`as[Ptr[int]] 8`, `Ptr[int](8)`,
-/// `as[Ptr[int]] &x` + `p[100000]`, `alloc(int)`, `PtrSpan[int]{length=4}`). Standard module chunks are exempt
-/// because the core library is built on raw pointers. `^T` and `&T` can not be cast from an integer and stay allowed.
+/// Reports a value of a raw pointer type in a script chunk when the host sets `deny_raw_ptrs` (F-06). Without `Ptr[T]`
+/// and `PtrSpan[T]` values there is nothing to dereference at an arbitrary address (`as[Ptr[int]] 8`, `Ptr[int](8)`,
+/// `as[Ptr[int]] &x` + `p[100000]`, `alloc(int)`, `PtrSpan[int]{length=4}`). Standard module chunks are exempt because
+/// the core library is built on raw pointers. `^T` and `&T` cannot be cast from an integer and stay allowed.
 pub fn check_raw_ptr(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !void {
     var ptr_t = type_;
     if (ptr_t.kind() == .null) {
@@ -1284,10 +1289,10 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
 
             // Turn into if statement that writes to a result local.
             const res_local = try sema_local.declareHiddenLocal(c, "_temp", cstr.target_t orelse c.sema.void_t, null, node);
-            // Not set until a branch sets it: a branch that returns (`if (c) a else f()!`) or a cancel in a branch
-            // must not release it (as `!else`).
+            // The local has no value until a branch sets it. A branch that returns (`if (c) a else f()!`) or a cancel
+            // in a branch must not release it, as for `!else`.
             c.varStack.items[res_local.id].type = .dead;
-            // A borrow result lives as long as the owner of either branch that goes out of scope first.
+            // Both branches can have an owner. A borrow result lives as long as the owner that goes out of scope first.
             var if_owner: ?sema.LocalId = null;
             const expr_created = c.alias_created.items.len;
 
@@ -1382,8 +1387,9 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                 if (kept.items.len > 0) {
                     try sema_stmt.joinBranchMoves(c, node, outer, branches.items, kept.items, true);
                 }
-                // A local of a block further out is a move of the enclosing branch. The block around the expression
-                // can be one that passes its moves on (the condition of an `if` statement, the left of an `and`).
+                // The move of a local that belongs to a block further out is a move of the enclosing branch. The block
+                // around the expression can be one that passes its moves on (the condition of an `if` statement, the
+                // left of an `and`).
                 c.branch_moves.items.len = moves_start;
                 const parent_start = c.semaBlocks.items[sema_move.moveBlockFrom(c, outer - 1)].varStart;
                 for (kept.items) |id| {
@@ -1730,7 +1736,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             return c.reportError("A compile-time type cannot be used here. Use the `MetaType` initializer.", node);
         },
         .fnsym_type => {
-            // Parsed anywhere since N-27; a value position names a compile-time type.
+            // `fnsym(...)` is parsed in an expression too (N-27). There it names a compile-time type, not a value.
             return c.reportError("A compile-time type cannot be used here. Use the `MetaType` initializer.", node);
         },
         .accessExpr => {
@@ -1871,7 +1877,8 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             // `x !else none` gives `?T`: the payload is wrapped.
             const opt_t = try noneDefaultOption(c, payload_t, unwrap.default);
             const dst_local = try sema_local.declareHiddenLocal(c, "_temp", opt_t orelse payload_t, null, node);
-            // Not set until a branch sets it: a default that returns (`f() !else g()!`) must not release it.
+            // The local has no value until a branch sets it. A default that returns (`f() !else g()!`) must not release
+            // it.
             c.varStack.items[dst_local.id].type = .dead;
             const cond = try c.semaIsError(res, node);
 
@@ -1989,7 +1996,8 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             {
                 try sema_stmt.semaUnwrapOrStmt(c, opt, res_local.ir_id, outer, unwrap.opt);
 
-                // Else. It leaves the statement: its calls come after no borrow that the statement keeps.
+                // Else. The block leaves the statement, so its calls do not come after any borrow that the statement
+                // keeps.
                 var sibling = try cy.sema_alias.saveSiblingLater(c, c.alias_stmt_created);
                 defer cy.sema_alias.restoreSiblingLater(c, &sibling);
                 try sema_stmt.semaStmts(c, unwrap.else_stmts);
@@ -2094,9 +2102,10 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                 const init_lit = node.cast(.init_lit);
 
                 if (!cstr.reqTypeCstr and !cstr.fit_target) {
-                    // Only a hint (the left operand of `{0} ** 3` gets `[3]int`, `?[3]int` or `![3]int`): it does not
-                    // fix the length, and the literal is a vector of its own elements. A target that the value must
-                    // fit (a declared type, an element of a vector) keeps its length and a wrong count is an error.
+                    // The target is only a hint: the left operand of `{0} ** 3` gets `[3]int`, `?[3]int` or `![3]int`.
+                    // A hint does not fix the length, and the literal is a vector of its own elements. A target that
+                    // the value must fit (a declared type, an element of a vector) keeps its length, and a wrong count
+                    // is an error.
                     if (hintVectorType(target_t)) |vec_t| {
                         if (vec_t.n != init_lit.args.len) {
                             const lit_t = try sema.getVectorType(c, vec_t.elem_t, @intCast(init_lit.args.len));
@@ -2167,7 +2176,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                 // the overload and not an error: the call tries the next one (`sema_func.matchFuncSym`).
                 var fits = true;
                 if (cstr.return_infer_error) {
-                    // For a `!` in the body that the result type can not pass on.
+                    // For a `!` in the body that the result type cannot pass on.
                     c.proc().soft_ret_fits = &fits;
                 }
                 _ = try sema_stmt.semaReturnExprStmt2(c, lambda.expr, func.sig.ret, if (cstr.return_infer_error) &fits else null, lambda.expr);
@@ -2315,11 +2324,12 @@ pub fn semaIsError(c: *cy.Chunk, rec: sema.ExprResult, node: *ast.Node) !sema.Ex
     return semaIsZero(c, field, node);
 }
 
-/// `opt?.body`: the body when `opt` is not `none`, as an option, and `none` otherwise. A body that is already an
-/// option is not wrapped again (`a?.checked_add(1)` is a `?int`), and a `void` body makes a `void` statement
-/// (`f?.close()`). `opt` is evaluated once, held in a hidden local or, when it is read in place, by its address.
-/// The body is evaluated conditionally, so like the default of `?else` it can not move an outer local.
-/// A borrow of an option (`o &?str`, `for xs |&o|`) is read in place through the borrow.
+/// `opt?.body`: the value of the body as an option when `opt` is not `none`, and `none` otherwise.
+/// - A body that is already an option is not wrapped again (`a?.checked_add(1)` is a `?int`).
+/// - A `void` body makes a `void` statement (`f?.close()`).
+/// - `opt` is evaluated once. A hidden local holds it, or its address when it is read in place.
+/// - A borrow of an option (`o &?str`, `for xs |&o|`) is read in place through the borrow.
+/// - The body is evaluated conditionally, so it cannot move an outer local, like the default of `?else`.
 fn semaOptChain(c: *cy.Chunk, chain: *ast.OptChain, node: *ast.Node) !sema.ExprResult {
     var opt = try c.semaExpr(chain.opt, .{});
     const borrows_opt = switch (opt.type.kind()) {
@@ -2645,7 +2655,7 @@ pub fn semaBorrowOrType(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !sema.Ex
     child_cstr.fit_target = true;
     const child = try c.semaExprSkipSym(borrow.child, child_cstr);
     if ((child.resType == .sym and child.data.sym.type == .func) or child.resType == .func) {
-        // A function name is already a value; a borrow of one has no place to point to (N-29).
+        // A function name is already a value, and a borrow of a function has no place to point to (N-29).
         const name = c.nodeString(borrow.child);
         return c.reportErrorFmt("Cannot borrow the function `{}`. A function is already a value: `f := {}`.", &.{v(name), v(name)}, borrow.child);
     }
@@ -2665,7 +2675,8 @@ pub fn semaBorrowOrType(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !sema.Ex
         // return res;
         return c.reportError("Cannot borrow a temporary value.", borrow.child);
     } else {
-        // Written `&n`: not a borrow of a copy that a call needs (`apply(g)` of a `&OpaqueFunc` parameter).
+        // The source writes this borrow (`&n`). It is not the borrow of a copy that a call makes itself (`apply(g)` of
+        // a `&OpaqueFunc` parameter).
         try sema_move.checkSharedCaptureBorrow(c, child, node);
         const res = try sema_borrow.semaBorrow(c, child, node);
         try cy.sema_alias.noteBorrowExpr(c, res);
@@ -2932,8 +2943,9 @@ pub fn unaryOperandTarget(target_opt: ?*cy.Type) ?*cy.Type {
     }
 }
 
-/// `-n` or `not b` where `n` is a `&int` or `b` is a `^bool`: the operator is on the value it points to, as for a
-/// binary operator (`checkRefOperand`). Without this the lookup found the reserved `int.-`.
+/// Reports `-n` or `not b` where `n` is a `&int` or `b` is a `^bool`. The operator is on the value that the operand
+/// points to, so the operand must be dereferenced first, as for a binary operator (`checkRefOperand`). Without this
+/// check the lookup finds the reserved `int.-`.
 fn checkRefUnaryOperand(c: *cy.Chunk, child_t: *cy.Type, unary: *ast.Unary, node: *ast.Node) !void {
     if (child_t.kind() == .pointer and !child_t.isRefPointer()) return;
     const pointee_t = child_t.getRefLikeChild() orelse return;
@@ -3008,9 +3020,10 @@ pub fn sema_bin_expr3(c: *cy.Chunk, left: sema.ExprResult, left_n: *ast.Node, ri
     }
 }
 
-/// Folds a 64-bit integer op whose operands are all `const64` into one `const64`.
-/// Matches the VM: `r64` add/sub/mul wrap, an `int` result that does not fit is left for the instruction to panic,
-/// a shift amount of 64 or more gives 0.
+/// Folds a 64-bit integer op whose operands are all `const64` into one `const64`. The result matches the VM:
+/// - `r64` add/sub/mul wrap.
+/// - An `int` result that does not fit is not folded, so that the instruction panics.
+/// - A shift amount of 64 or more gives 0.
 fn fold_const_int(c: *cy.Chunk, res: sema.ExprResult) !sema.ExprResult {
     const expr = res.ir;
     switch (expr.type.id()) {
@@ -3281,8 +3294,9 @@ fn sema_bin_expr2(c: *cy.Chunk, left: sema.ExprResult, left_n: *ast.Node, right:
     return c.semaCallFuncSymRec2(func_sym, &args, node);
 }
 
-/// `n + 1` where `n` is a `^int` or `&float`: the operator is on the value it points to. Without this the lookup
-/// found the reserved `int.+` and reported ``Cannot invoke the reserved function `int.+`.``.
+/// Reports `n + 1` where `n` is a `^int` or `&float`. The operator is on the value that `n` points to, so `n` must be
+/// dereferenced first. Without this check the lookup finds the reserved `int.+` and reports ``Cannot invoke the
+/// reserved function `int.+`.``.
 fn checkRefOperand(c: *cy.Chunk, left_t: *cy.Type, op: cy.BinaryExprOp, left_n: *ast.Node, node: *ast.Node) !void {
     // Raw `Ptr[T]` keeps pointer arithmetic.
     if (left_t.kind() == .pointer and !left_t.isRefPointer()) return;
@@ -3393,23 +3407,24 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
     }
 }
 
-/// An integer that is an operand of a number literal expression computed as a float (`sema_lit.operandTarget`): the
-/// result of a bitwise operator, as in `(1 << 3) / 3`.
+/// Converts an integer operand of a number literal expression that is computed as a float (`sema_lit.operandTarget`).
+/// Such an integer is the result of a bitwise operator, as in `(1 << 3) / 3`.
 fn fitLitOperand(c: *cy.Chunk, res: sema.ExprResult, target_t: ?*cy.Type, node: *ast.Node) !sema.ExprResult {
     const float_t = target_t orelse return res;
     if (float_t.kind() != .float or !isNumberType(res.type)) return res;
     return (try sema_lit.semaFitTarget(c, res, float_t, node)) orelse res;
 }
 
-/// The left operand of a number operator, converted to the float type of the right one. A number literal expression
-/// is computed as that type (`7 / 2 + f` is `f + 7 / 2`). It has no effects, so analyzing it again is safe.
+/// The left operand of a number operator, converted to the float type of the right one. A number literal expression is
+/// analyzed again and computed as that type (`7 / 2 + f` is `f + 7 / 2`). The expression has no effects, so analyzing
+/// it again is safe.
 fn semaLeftToFloat(c: *cy.Chunk, left: sema.ExprResult, left_n: *ast.Node, float_t: *cy.Type) !?sema.ExprResult {
     if (sema_lit.numberLit(left_n) != null) return try c.semaExprCstr(left_n, float_t);
     return sema_lit.semaFitTarget(c, left, float_t, left_n);
 }
 
-/// An integer literal expression on the left takes the integer type of the right operand (`2 * 8 + b` of `b byte`), as it
-/// does on the right (`b + 2 * 8`). `right` was analyzed without converting it to `int`.
+/// Gives an integer literal expression on the left the integer type of the right operand (`2 * 8 + b` of `b byte`), as
+/// on the right side (`b + 2 * 8`). `right` was analyzed without converting it to `int`.
 fn fitIntLitLeft(c: *cy.Chunk, left: *sema.ExprResult, left_n: *ast.Node, right: *sema.ExprResult, right_n: *ast.Node) !void {
     if (sema_lit.isLitTarget(right.type)) {
         left.* = try c.semaExprCstr(left_n, right.type);
@@ -3423,9 +3438,9 @@ fn isIntLitBeside(node: *ast.Node, other: *ast.Node) bool {
     return sema_lit.numberLit(node) == .int and sema_lit.numberLit(other) == null;
 }
 
-/// A number literal expression with a float literal on the left (`0.5 * x`) takes the float type of the right operand,
-/// as it does on the right (`x * 0.5` of `x f32`). A right operand of another type converts to the type of the left.
-/// The right operand is analyzed without that conversion, which would widen an `f32`.
+/// Gives a number literal expression with a float literal on the left (`0.5 * x`) the float type of the right operand,
+/// as on the right side (`x * 0.5` of `x f32`). A right operand of another type converts to the type of the left. The
+/// right operand was analyzed without that conversion, which would widen an `f32`.
 fn fitFloatLitLeft(c: *cy.Chunk, left: *sema.ExprResult, left_n: *ast.Node, right: *sema.ExprResult, right_n: *ast.Node) !void {
     if (left.type.id() == right.type.id()) return;
     if (right.type.kind() == .float) {
@@ -3444,9 +3459,9 @@ fn isChainOp(op: cy.BinaryExprOp) bool {
     };
 }
 
-/// Whether `semaArithLeft` analyzes `node` as one level of a chain: an arithmetic operator whose left operand is
-/// not a number literal (that one is analyzed after the right operand) and that is not a place `semaPlaceSubst`
-/// substitutes.
+/// Whether `semaArithLeft` analyzes `node` as one level of a chain: an arithmetic operator, with two exceptions.
+/// - Its left operand is a number literal, which is analyzed after the right operand.
+/// - It is a place that `semaPlaceSubst` substitutes.
 fn isArithChainLevel(c: *cy.Chunk, node: *ast.Node) bool {
     if (node.type() != .binExpr) return false;
     const bin = node.cast(.binExpr);
@@ -3509,13 +3524,13 @@ fn semaArithLeft(c: *cy.Chunk, target_t: ?*cy.Type, left_n: *ast.Node) !sema.Exp
     return res;
 }
 
-/// An operand of type `never` (`panic('x') + 1`) has no value for the operator (N-103).
+/// Reports an operand of type `never` (`panic('x') + 1`), which has no value for the operator (N-103).
 pub fn checkNeverOperand(c: *cy.Chunk, type_: *cy.Type, op_name: []const u8, node: *ast.Node) !void {
     if (type_.id() != bt.Never) return;
     return c.reportErrorFmt("This operand of `{}` has the type `never`, which has no value. Write an expression that does not return as a statement of its own.", &.{v(op_name)}, node);
 }
 
-/// An arithmetic operator once its left operand is analyzed.
+/// Analyzes an arithmetic operator whose left operand is already analyzed.
 fn semaArithOp(c: *cy.Chunk, left_: sema.ExprResult, left_n: *ast.Node, op: cy.BinaryExprOp, right_n: *ast.Node, node: *ast.Node) !sema.ExprResult {
     var left = left_;
     try checkRefOperand(c, left.type, op, left_n, node);
@@ -3669,7 +3684,7 @@ fn semaEq(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, node: *ast.Node, 
         if (right.type.id() != bt.Never) try checkNeverOperand(c, left.type, op_name, left_n);
         return semaCompare(c, left_n, left, right_n, right, node);
     }
-    // `==` borrows a place on the left after the right side is analyzed, so the right side can not move it
+    // `==` borrows a place on the left after the right side is analyzed, so the right side cannot move it
     // (`p == re(move p)`).
     const held_start = c.call_arg_borrows.items.len;
     defer c.call_arg_borrows.items.len = @min(c.call_arg_borrows.items.len, held_start);
@@ -3710,8 +3725,8 @@ fn semaEq(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, node: *ast.Node, 
     return semaCompare(c, left_n, left, right_n, right, node);
 }
 
-/// The `else` branch of an `if` expression whose first branch is an error value or a result and that has no target
-/// type: both branches take the wider type (`A` and `A || B`, `A!T` and `!T`), and the result local is retyped.
+/// Analyzes the `else` branch of an `if` expression that has no target type and whose first branch is an error value or
+/// a result. Both branches take the wider type (`A` and `A || B`, `A!T` and `!T`), and the result local is retyped.
 fn semaElseJoin(c: *cy.Chunk, else_n: *ast.Node, target_t: **cy.Type, res_local: sema.LocalId) !sema.ExprResult {
     // An `else if` takes the first branch's type as a join hint: its branches convert to it or join with it.
     // `else (if ...)` joins like `else if`.
@@ -3735,8 +3750,10 @@ fn semaElseJoin(c: *cy.Chunk, else_n: *ast.Node, target_t: **cy.Type, res_local:
     return sema_lit.reportExpectedType(c, target_t.*, res.type, else_n);
 }
 
-/// The first branch of an `if` expression under a join hint (`Cstr.join_hint`): the hint's type when the branch has
-/// it or converts to it, the wider type of an error value or result that joins with it, or else its own type.
+/// Analyzes the first branch of an `if` expression under a join hint (`Cstr.join_hint`). The type of the result is:
+/// - the type of the hint, when the branch has that type or converts to it
+/// - the wider type, when the branch is an error value or a result that joins with the hint
+/// - the branch's own type otherwise
 fn semaJoinBranch(c: *cy.Chunk, node: *ast.Node, hint_t: *cy.Type) !sema.ExprResult {
     const inner_n = ungroup(node);
     var res = if (inner_n.type() == .if_expr)
@@ -3766,8 +3783,8 @@ fn ungroup(node_: *ast.Node) *ast.Node {
     return node;
 }
 
-/// The newtype that takes `op` from its field (`with Ops[...]`), when `left_t` is one or a borrow of one (`&Meters`),
-/// like an operator method that it would declare.
+/// The newtype that takes `op` from its field (`with Ops[...]`), when `left_t` is such a newtype or a borrow of one
+/// (`&Meters`). The operator then works like an operator method that the newtype declares.
 fn fieldOpOf(left_t: *cy.Type, op: cy.BinaryExprOp) ?*cy.types.Struct {
     const t = switch (left_t.kind()) {
         .borrow => left_t.cast(.borrow).child_t,
@@ -3780,7 +3797,8 @@ fn fieldOpOf(left_t: *cy.Type, op: cy.BinaryExprOp) ?*cy.types.Struct {
     return struct_t;
 }
 
-/// A newtype operand of `with Ops`, read through a borrow (`&Meters`). The field is a number, so the value is copied.
+/// The value of a newtype operand of `with Ops`, which can be a borrow (`&Meters`). The field is a number, so the value
+/// is copied out of the borrow.
 fn derefFieldOpOperand(c: *cy.Chunk, val: sema.ExprResult, struct_t: *cy.types.Struct, node: *ast.Node) !?sema.ExprResult {
     if (val.type == &struct_t.base) return val;
     switch (val.type.kind()) {
@@ -3791,8 +3809,9 @@ fn derefFieldOpOperand(c: *cy.Chunk, val: sema.ExprResult, struct_t: *cy.types.S
     return null;
 }
 
-/// `a op b` of a newtype that takes `op` from its field: `T{a.0 op b.0}`, and a comparison `a.0 op b.0`. The right operand is of
-/// the newtype or a borrow of it, so another newtype or a bare number is an error. The count of a shift is of the field type.
+/// `a op b` of a newtype that takes `op` from its field: `T{a.0 op b.0}`, or `a.0 op b.0` for a comparison. The right
+/// operand is of the newtype or a borrow of it, so another newtype or a bare number is an error. The count of a shift
+/// is of the field type.
 fn semaFieldOp(c: *cy.Chunk, struct_t: *cy.types.Struct, left_n: *ast.Node, left_: sema.ExprResult, op: cy.BinaryExprOp,
     right_n: *ast.Node, node: *ast.Node) !sema.ExprResult {
     const field_t = struct_t.fields()[0].type;
@@ -3810,7 +3829,7 @@ fn semaFieldOp(c: *cy.Chunk, struct_t: *cy.types.Struct, left_n: *ast.Node, left
             if (!fits) {
                 right = try derefFieldOpOperand(c, right, struct_t, right_n) orelse {
                     if (right.type.id() == bt.Void) {
-                        // A literal that can not be made for the newtype: report it as the literal would.
+                        // A literal that cannot be made for the newtype: report it as the literal would.
                         _ = try c.semaExprCstr(right_n, &struct_t.base);
                     }
                     return sema_lit.reportExpectedType(c, &struct_t.base, right.type, right_n);
@@ -3839,9 +3858,9 @@ fn semaNewtypeOf(c: *cy.Chunk, struct_t: *cy.types.Struct, val: sema.ExprResult,
     return sema.ExprResult.initOwned(init);
 }
 
-/// The operator method `op` of `left_t`. A comparison of a borrow (`&R`, `&&R`) finds a method of the type it
-/// borrows only when the method takes `self` by borrow (`` fn (&R) `<`(o &R) ``): a method that takes `self` by
-/// value would need a copy of it.
+/// The operator method `op` of `left_t`. A comparison of a borrow (`&R`, `&&R`) finds a method of the borrowed type
+/// only when the method takes `self` by borrow (`` fn (&R) `<`(o &R) ``): a method that takes `self` by value would
+/// need a copy of the borrowed value.
 fn opMethodSym(c: *cy.Chunk, left_t: *cy.Type, op: cy.BinaryExprOp, compare: bool, node: *ast.Node) !?*cy.sym.FuncSym {
     const sym = (try c.accessResolvedSym(left_t, op.name(), node)) orelse return null;
     const borrowed = left_t.kind() == .borrow or left_t.kind() == .ex_borrow;
@@ -3889,8 +3908,8 @@ fn takesRightByBorrow(sym: *cy.sym.FuncSym) bool {
     return false;
 }
 
-/// `a op b` with the operator method `sym` of the type of `a`. When the method takes the right operand by borrow,
-/// `b` is borrowed like the receiver: `a < b` then works for a type that can not be copied.
+/// `a op b` with the operator method `sym` of the type of `a`. When the method takes the right operand by borrow, `b`
+/// is borrowed like the receiver, so `a < b` works for a type that cannot be copied.
 fn semaOpMethod(c: *cy.Chunk, sym: *cy.sym.FuncSym, left_n: *ast.Node, left: *sema.ExprResult, right_n: *ast.Node,
     node: *ast.Node) !sema.ExprResult {
     if (takesRightByBorrow(sym)) {
@@ -3932,13 +3951,14 @@ fn freeOpSym(c: *cy.Chunk, op: cy.BinaryExprOp, type_: *cy.Type) ?*cy.sym.FuncSy
     return sym.cast(.func);
 }
 
-/// The left operand for `semaFreeOp`: null for a number literal such as `-2` or `2.5`, which takes the type of
-/// the parameter like `2` does, instead of the `int` or `float` it was analyzed as.
+/// The left operand for `semaFreeOp`. It is null for a number literal such as `-2` or `2.5`: the literal takes the type
+/// of the parameter, like `2` does, and not the `int` or `float` that it was analyzed as.
 fn freeOpLeft(left_n: *ast.Node, left: sema.ExprResult) ?sema.ExprResult {
     return if (isNumberLitNode(left_n)) null else left;
 }
 
-/// A number literal expression (`-2`, `7 / 2`): its type comes from where it goes.
+/// Whether `node` is a number literal expression (`-2`, `7 / 2`). The type of such an expression comes from where it
+/// goes.
 fn isNumberLitNode(node: *ast.Node) bool {
     return sema_lit.numberLit(node) != null;
 }
@@ -3977,7 +3997,7 @@ fn semaFreeOp(c: *cy.Chunk, op: cy.BinaryExprOp, left_n: *ast.Node, left: ?sema.
     return try sema_call.semaCallFuncSymRec2(c, func_sym, &.{ left_arg, right_arg }, node);
 }
 
-/// `x == none` where `x` can not hold `none`. `semaNone` would only say that it expected `?T`.
+/// Reports `x == none` where `x` cannot hold `none`. `semaNone` would only say that it expected `?T`.
 fn checkNoneCompare(c: *cy.Chunk, left_t: *cy.Type, left_n: *ast.Node, right_n: *ast.Node) !void {
     if (right_n.type() != .noneLit) return;
     if (noneFits(left_t)) return;
@@ -4152,8 +4172,8 @@ pub fn semaCompare(c: *cy.Chunk, left_n: *ast.Node, left: sema.ExprResult, right
     }
 }
 
-/// An inferred lambda (`|x| expr`) whose parameter types are known and whose result type is not: the result type
-/// is the type of the body. `sema_func` types the parameters from a function type that still has an infer
+/// Analyzes an inferred lambda (`|x| expr`) whose parameter types are known and whose result type is not. The result
+/// type is the type of the body. `sema_func` takes the parameter types from a function type that still has an infer
 /// parameter in its return type (`f fn(T) -> %U`).
 pub fn semaLambdaInferRet(c: *cy.Chunk, node: *ast.Node, params: []const sema.FuncParam, form: InferRetForm) !sema.ExprResult {
     return semaLambdaInferRetBody(c, node.cast(.lambda_expr), params, form);
@@ -4167,8 +4187,8 @@ pub const InferRetForm = enum {
     result,
     option,
 
-    /// `error` alone becomes `!void`, like a block that only returns errors. A `!T` for `?%U` stays as it is, and the
-    /// call reports it.
+    /// The result type for a body of the type `ret_t`. `error` alone becomes `!void`, like a block that only returns
+    /// errors. A `!T` for `?%U` stays as it is, and the call reports it.
     pub fn wrap(form: InferRetForm, c: *cy.Chunk, ret_t: *cy.Type) !*cy.Type {
         return switch (form) {
             .plain => ret_t,
@@ -4186,18 +4206,20 @@ pub const InferRetForm = enum {
     }
 };
 
-/// An expression lambda without a declared return type: the return type is the type of the body `U`.
-/// A `!` in the body that leaves the lambda makes it `!U` (`U` when the body is a `!T` or an `error` already), like
-/// the declared `fn(x T) -> !U => expr`.
+/// Analyzes an expression lambda without a declared return type. The return type is the type `U` of the body. When a
+/// `!` in the body leaves the lambda, the return type is `!U`, like the declared `fn(x T) -> !U => expr`. It stays `U`
+/// when the body is a `!T` or an `error` already.
 ///
-/// The body is checked without a signature first. A `!` or a `return` that would leave the lambda needs the
-/// return type, so that check only notes it (`sema_stmt.noteInferRetExit`). The lambda of the check is then
-/// dropped, with the lambdas inside it, and the body is checked again with the signature. The value of a `return`
-/// is not checked without a signature, so a `!` in it is noted by the second check, which is dropped the same way
-/// for a third one with `!U`. A body that does not leave the lambda early is checked once.
+/// The body is checked without a signature first. A `!` or a `return` that would leave the lambda needs the return
+/// type, so the first check only notes it (`sema_stmt.noteInferRetExit`). The lambda of that check is then dropped,
+/// with the lambdas inside it, and the body is checked again with the signature.
+///
+/// The value of a `return` is not checked without a signature, so only the second check notes a `!` in that value. The
+/// second check is then dropped the same way, and a third one uses `!U`. A body that does not leave the lambda early is
+/// checked once.
 fn semaLambdaInferRetBody(c: *cy.Chunk, lambda: *ast.LambdaExpr, params: []const sema.FuncParam, form: InferRetForm) !sema.ExprResult {
     const func = try c.addUserLambda(@ptrCast(c.sym), @ptrCast(lambda));
-    // After the lambda itself: it is kept for the next check, the lambdas inside it are dropped.
+    // Taken after the lambda is added: the lambda is kept for the next check, and the lambdas inside it are dropped.
     const mark = sema_local.LambdaMark.take(c);
     const params_sig = try c.sema.ensureFuncSig(@ptrCast(params), c.sema.void_t);
 
@@ -4242,24 +4264,28 @@ fn semaLambdaInferRetBody(c: *cy.Chunk, lambda: *ast.LambdaExpr, params: []const
     }
 }
 
-/// An inferred lambda with a block (`|x|:` and the statements, or `|x|` that continues in the block of the
-/// statement) whose parameter types are known and whose result type is not, for `f fn(T) -> %U`.
+/// Analyzes an inferred lambda with a block, for `f fn(T) -> %U`: its parameter types are known and its result type is
+/// not. The lambda is `|x|:` and the statements, or `|x|` that continues in the block of the statement.
 ///
-/// Like `semaLambdaInferRetBody`, the body is checked without a signature first. Each `return` notes the type of
-/// its value (`sema_stmt.noteInferRetValue`), and a `!` or a `return error.X` that leaves the lambda notes it. The
-/// result type is the type of the first value, `?U` when a `return none` is there too, `!U` when an error can leave
-/// the lambda, and `void` without a value. The check is dropped, with the lambdas inside it, and the body is checked
-/// again with that signature: the other `return` values must fit it, and a block that can reach its end must
-/// return a value.
+/// Like in `semaLambdaInferRetBody`, the body is checked without a signature first. Each `return` notes the type of its
+/// value (`sema_stmt.noteInferRetValue`), and a `!` or a `return error.X` that leaves the lambda is noted too. The
+/// result type is:
+/// - the type of the first value
+/// - `?U` when there is also a `return none`
+/// - `!U` when an error can leave the lambda
+/// - `void` without a value
+///
+/// The lambda of the first check is dropped, with the lambdas inside it, and the body is checked again with the
+/// signature. The other `return` values must fit it, and a block that can reach its end must return a value.
 ///
 /// With `soft` (the argument of an overload), a body that does not fit the result type is a mismatch of the
 /// overload like in `semaLambdaMulti`: the lambda is dropped and the result is an infer error.
 pub fn semaLambdaMultiInferRet(c: *cy.Chunk, node: *ast.Node, stmts: []const *ast.Node, params: []const sema.FuncParam, form: InferRetForm, soft: bool) !sema.ExprResult {
     const lambda: *ast.LambdaMulti = if (node.type() == .lambda_cont) node.cast(.lambda_cont) else node.cast(.lambda_multi);
-    // Before the lambda: a mismatch drops it too.
+    // Taken before the lambda is added: a mismatch drops the lambda too.
     const outer_mark = sema_local.LambdaMark.take(c);
     const func = try c.addUserLambda(@ptrCast(c.sym), @ptrCast(lambda));
-    // After the lambda itself: it is kept for the next check, the lambdas inside it are dropped.
+    // Taken after the lambda is added: the lambda is kept for the next check, and the lambdas inside it are dropped.
     const mark = sema_local.LambdaMark.take(c);
     const params_sig = try c.sema.ensureFuncSig(@ptrCast(params), c.sema.void_t);
 
@@ -4331,12 +4357,13 @@ fn passesError(ret_t: *cy.Type) bool {
     return ret_t.kind() == .result or cy.types.isErrorValueType(ret_t);
 }
 
-/// The signature that an inferred lambda (`|x| expr`, `|x|` with a block) takes from the target type, or `null`
-/// for a lambda that declares its types (`sema_resolve.inferLambdaFuncSig`). The lambda must declare as many
+/// The signature that an inferred lambda (`|x| expr`, `|x|` with a block) takes from the target type
+/// (`sema_resolve.inferLambdaFuncSig`), or `null` for a lambda that declares its types. The lambda must declare as many
 /// parameters as the function type.
-/// As the argument of an overload (`cstr.return_infer_error`), a target type that is not a function type or that
-/// has another number of parameters is a mismatch of the overload and not an error: `mismatch` is set and the
-/// call tries the next one (`sema_func.matchFuncSym`).
+///
+/// For the argument of an overload (`cstr.return_infer_error`), a target type that is not a function type or that has
+/// another number of parameters is not an error. `mismatch` is set instead, and the call tries the next overload
+/// (`sema_func.matchFuncSym`).
 fn inferLambdaSig(c: *cy.Chunk, sig_t: ast.FuncSigType, ast_params: []const *ast.FuncParam, cstr: sema.Cstr, mismatch: *bool, node: *ast.Node) !?*sema.FuncSig {
     mismatch.* = false;
     if (sig_t != .infer) {
@@ -4501,7 +4528,7 @@ pub fn isBuiltinModuleNode(c: *cy.Chunk, node: *ast.Node) bool {
     return c.compiler.chunks.items[src_id].is_builtin;
 }
 
-/// A script can not name an intrinsic: the `@` functions of the builtin modules are the runtime's internals
+/// Reports an intrinsic that a script names. The `@` functions of the builtin modules are the runtime's internals
 /// (reference counts, object layout, VM instructions). `node` is the `@name` node.
 pub fn checkIntrinsicUse(c: *cy.Chunk, node: *ast.Node) !void {
     if (isBuiltinModuleNode(c, node)) return;
@@ -4591,7 +4618,7 @@ fn semaExprTemplate(c: *cy.Chunk, node: *ast.Node, template: *cy.sym.Template, e
         } else if (template == c.sema.option_tmpl and res.type.kind() == .result) {
             hint = std.fmt.bufPrint(&sema_hint.suggest_buf, " `.?` and `?else` handle a `?T`. For `{s}`, use `!` or `!else`.", .{type_name}) catch "";
         } else if (else_ctx != null and res.type.id() != bt.Never) {
-            // `s.ends_with('a') ?else false`: the value can not be `none`, so the default is never used.
+            // `s.ends_with('a') ?else false`: the value cannot be `none`, so the default is never used.
             const default_src: []const u8 = if (else_ctx.?.default_n) |n| c.nodeString(n) else "";
             if (default_src.len > 0 and default_src.len <= 40 and std.mem.indexOfScalar(u8, default_src, '\n') == null) {
                 hint = std.fmt.bufPrint(&sema_hint.suggest_buf, " This value is `{s}`, not an option. Remove `?else {s}`.", .{type_name, default_src}) catch "";
@@ -4632,7 +4659,7 @@ pub fn semaUnwrapResElse(c: *cy.Chunk, res_init: sema.ExprResult, res_n: *ast.No
     _ = try sema_local.pushBlock(c, node);
     c.block().for_else = end == .break_loop;
     {
-        // The block leaves the statement: its calls come after no borrow that the statement keeps.
+        // The block leaves the statement, so its calls do not come after any borrow that the statement keeps.
         var sibling = try cy.sema_alias.saveSiblingLater(c, c.alias_stmt_created);
         defer cy.sema_alias.restoreSiblingLater(c, &sibling);
         if (capture_opt) |capture| {

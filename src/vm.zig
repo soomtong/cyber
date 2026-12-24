@@ -39,10 +39,11 @@ const VMC = extern struct {
 };
 
 /// Cleanups that hosts registered with `cl_vm_add_cleanup` or `cl_thread_add_cleanup`. They all run when the main
-/// thread's heap is swept (a panic or an interrupt of the eval) and when the VM is deinited. The ones of a spawned
-/// thread (`owner`) also run when that thread panics, since its values went away with its heap (N-59). When it is
-/// freed, the ones that are left become the VM's. Kept in `VM.data` ("cleanups"): a field of `VM` would move
-/// `VM.c`, whose offset `vm.h` mirrors. A host function on any thread of the VM may add or remove one.
+/// thread's heap is swept (a panic or an interrupt of the eval) and when the VM is deinited. The cleanups of a spawned
+/// thread (`owner`) also run when that thread panics, since its values went away with its heap (N-59). When the thread
+/// is freed, the VM takes over the cleanups that are left. A host function on any thread of the VM may add or remove a
+/// cleanup.
+/// Kept in `VM.data` ("cleanups"), because a field of `VM` would move `VM.c`, whose offset `vm.h` mirrors.
 pub const Cleanups = struct {
     list: std.ArrayList(Cleanup) = .empty,
     locked: std.atomic.Value(bool) = .init(false),
@@ -133,7 +134,7 @@ pub const VM = struct {
     print_err: C.PrintErrorFn,
     log_fn: C.LogFn,
 
-    /// One TCC state for each `@initBindLib` that ran. A state can not compile again after it was relocated, and
+    /// One TCC state for each `@initBindLib` that ran. A state cannot compile again after it was relocated, and
     /// its code stays in use, so a session that binds extern functions in a later eval adds a state.
     tcc_states: if (cy.hasFFI) std.ArrayList(*tcc.TCCState) else std.ArrayList(*anyopaque),
     placeholder: Value = undefined,
@@ -154,8 +155,9 @@ pub const VM = struct {
     /// from a the previous bytecode buffer.
     num_cont_evals: u32,
 
-    /// `child` is the host's allocator. Everything the VM allocates goes through a `MemAccount` on top of it,
-    /// which `deinit` frees again and replaces with `child` (the host frees the VM itself with it).
+    /// Inits the VM. `child` is the host's allocator. Everything the VM allocates goes through a `MemAccount` on top of
+    /// `child`. `deinit` frees the `MemAccount` and puts `child` back in its place, because the host frees the VM
+    /// itself with `child`.
     /// Leaves nothing allocated when it fails: the host frees `self` with `child`.
     pub fn init(self: *VM, child: std.mem.Allocator) !void {
         // Once the main thread and the data exist, `deinit` frees whatever else the init built.
@@ -262,8 +264,8 @@ pub const VM = struct {
         cy.fiber_wait.releaseAllScopeThreads(self.main_thread);
         // Before the sweep below frees the values that the cleanups stand in for.
         self.runCleanups();
-        // A done thread keeps its result until its future is awaited or destructed. Free the ones whose
-        // future was neither, while their drop functions still exist.
+        // A done thread keeps its result until its future is awaited or destructed. Free the threads whose future was
+        // neither, while their drop functions still exist.
         if (comptime build_config.threads) {
             self.worker_pool.dropUnclaimedResults(self.shared_states.items);
         }
@@ -426,10 +428,11 @@ pub const VM = struct {
         return cy.MemAccount.of(self.alloc).?;
     }
 
-    /// Checks `src` against the current session: the persisted locals and the declarations of earlier evals are
-    /// visible, nothing is run, and nothing the source declares is kept for the next eval (`Compiler.main_discarded`).
-    /// Unlike `compile`, the VM is not reset (F-05). Code is still generated so that a module the source loads
-    /// first (`use math`) is complete; the next eval that runs initializes it (`emit_program_init_func`).
+    /// Checks `src` against the current session. The persisted locals and the declarations of earlier evals are
+    /// visible. Nothing is run, and nothing the source declares is kept for the next eval (`Compiler.main_discarded`).
+    /// Unlike `compile`, this does not reset the VM (F-05).
+    /// Code is still generated, so that a module that this source is the first to load (`use math`) is complete. The
+    /// next eval that runs initializes the module (`emit_program_init_func`).
     pub fn validate(self: *VM, srcUri: []const u8, src: ?[]const u8, config: C.ValidateConfig) !void {
         _ = config;
         if (self.isSuspended()) {
@@ -500,8 +503,8 @@ pub const VM = struct {
         self.compiler.main_discarded = false;
     }
 
-    /// A program ran, so every chunk with generated code has had its `@init` and extern binding run, by this
-    /// program or an earlier one. See `compiler.emit_program_init_func` (F-05).
+    /// Marks every chunk with generated code as initialized after a program ran: this program or an earlier one ran the
+    /// `@init` and the extern binding of the chunk. See `compiler.emit_program_init_func` (F-05).
     fn markChunksInited(self: *VM) void {
         for (self.compiler.chunks.items) |chunk| {
             if (chunk.rt_ready) chunk.rt_inited = true;
@@ -598,7 +601,7 @@ pub const VM = struct {
         }
     }
 
-    /// Makes the cleanups that `owner` registered the VM's (no owner): `owner` is freed.
+    /// Hands the cleanups that `owner` registered over to the VM (no owner), because `owner` is freed.
     pub fn disownThreadCleanups(self: *VM, owner: *cy.Thread) void {
         // A thread freed after the VM let go of its cleanups (its deinit) has none left: they ran before.
         const cleanups: *Cleanups = @ptrCast(@alignCast(self.data.get("cleanups") orelse return));
@@ -638,8 +641,8 @@ pub const VM = struct {
         self.compiler.main_res = null;
     }
 
-    /// A panic unwinds the main frame and frees the thread's heap, so the tracked values are gone.
-    /// Only the bookkeeping is freed here.
+    /// Frees the bookkeeping of the tracked main locals after a panic. The values themselves are gone: the panic
+    /// unwound the main frame and freed the thread's heap.
     fn dropMainLocalSaves(self: *VM) void {
         for (self.env_local_saves.items) |save| {
             save.deinit(self.alloc);
@@ -702,11 +705,14 @@ pub const VM = struct {
     }
 
     /// Panics the eval when objects outlived the program: a `^T` cycle keeps them alive (`Thread.check_memory`).
-    /// Checked where the main block released its locals and the globals, so not with `persist_main` or
-    /// `single_run`, and not when `main` returns a value that owns heap objects, which the VM keeps for the host.
-    /// Nor when the heap was not empty at the start (main locals of an earlier `persist_main` eval, values that the
-    /// host owns) or the host kept a reference during the eval (`cl_thread_retain`): those objects are alive without
-    /// a cycle. Like any panic, the heap is swept without the objects' `@deinit`.
+    /// Like at any panic, the heap is swept without the objects' `@deinit`.
+    /// The check needs a main block that released its locals and the globals, and objects that only a cycle can keep
+    /// alive. So it is skipped:
+    /// - With `persist_main` or `single_run`.
+    /// - When `main` returns a value that owns heap objects, which the VM keeps for the host.
+    /// - When the heap was not empty at the start (main locals of an earlier `persist_main` eval, values that the host
+    ///   owns).
+    /// - When the host kept a reference during the eval (`cl_thread_retain`).
     fn checkCycles(self: *VM) !void {
         if (self.config.persist_main or self.config.single_run) return;
         if (self.main_thread.objects_at_eval_start > 0 or self.env_local_saves.items.len > 0) return;
@@ -764,8 +770,8 @@ pub const VM = struct {
         }
     }
 
-    /// The heap of the main thread was swept, and the values of the globals with it. A later eval that uses one
-    /// panics (`zCheckGlobal`).
+    /// Marks the globals whose values are gone because the heap of the main thread was swept. A later eval that uses
+    /// such a global panics (`zCheckGlobal`).
     fn endGlobals(self: *VM) void {
         for (self.globals.items) |global| {
             if (global.sym.type != .userVar) continue;
@@ -782,8 +788,8 @@ pub const VM = struct {
     }
 
     /// Continues the eval that is suspended at an `await`. The result follows the rules of `eval`.
-    /// An interrupt request from the time of the suspension is cleared, as at the start of an eval: that time is
-    /// the host's, and the host drops a suspended eval with `abandonEval`. The fuel is not refilled.
+    /// An interrupt request that came during the suspension is cleared, as at the start of an eval: the host has
+    /// control during that time, and it drops a suspended eval with `abandonEval`. The fuel is not refilled.
     pub fn resumeEval(self: *VM) anyerror!C.EvalResult {
         if (!self.isSuspended()) {
             return error.NotSuspended;
@@ -956,7 +962,7 @@ pub const VM = struct {
         return self.c.types_ptr[id];
     }
 
-    /// Without memory for the copy, the error is reported with an empty message.
+    /// Sets the API error to a copy of `str`. Without memory for the copy, the error is reported with an empty message.
     pub fn setApiError(self: *const VM, str: []const u8) void {
         self.compiler.hasApiError = true;
         const msg = self.alloc.dupe(u8, str) catch "";
@@ -969,7 +975,7 @@ pub const VM = struct {
     }
 
     pub fn expandTypeTemplate(vm: *cy.VM, template: *cy.sym.Template, arg_types: []const *cy.Type, args: []const cy.Value) !*cy.Type {
-        // A host's call between compiles counts on its own, not on what the last compile left.
+        // A host's call between compiles starts its own count of the limits instead of going on from the last compile.
         if (!vm.compiler.compiling) vm.compiler.resetCtLimits();
         const chunk = vm.compiler.chunks.items[template.head.declNode().src()];
         const sym = try cy.template.expand_template(chunk, template, arg_types, args);
@@ -980,7 +986,7 @@ pub const VM = struct {
         if (vm.compiler.chunks.items.len == 0) {
             return null;
         }
-        // A host's call between compiles counts on its own, not on what the last compile left.
+        // A host's call between compiles starts its own count of the limits instead of going on from the last compile.
         if (!vm.compiler.compiling) vm.compiler.resetCtLimits();
 
         // First check the cache.
@@ -1018,8 +1024,8 @@ pub const VM = struct {
         defer cy.sema_resolve.popResolveContext(c);
 
         const expr_stmt = c.ast.root.?.stmts.ptr[0].cast(.exprStmt);
-        // A spec that does not name a type is "not found". A failed allocation is not: a caller that knows the type
-        // exists would unwrap the null.
+        // A spec that does not name a type is "not found" (null). A failed allocation is returned as an error, because
+        // a caller that knows that the type exists would unwrap the null.
         const ct_expr = cy.cte.evalExprInfer(c, expr_stmt.child) catch |err| {
             if (err == error.OutOfMemory) return err;
             return null;
@@ -1254,8 +1260,9 @@ pub fn zDumpObjectTrace(t: *cy.Thread, obj: *HeapObject) callconv(.c) void {
     t.c.vm.log(w.written());
 }
 
-/// An allocation the interpreter asked for failed. Out of memory becomes the panic a host function reports for
-/// the same error (`panic: OutOfMemory`), so the memory limit ends the same way wherever it is hit.
+/// The result code for an allocation of the interpreter that failed. Out of memory becomes the panic that a host
+/// function reports for the same error (`panic: OutOfMemory`), so the memory limit ends the same way wherever it is
+/// hit.
 fn allocFailed(t: *cy.Thread, err: anyerror) vmc.ResultCode {
     if (err != error.OutOfMemory) return vmc.RES_UNKNOWN;
     _ = t.ret_panic("OutOfMemory");
@@ -1315,14 +1322,15 @@ pub fn canSuspendEval(t: *cy.Thread) bool {
         return false;
     }
     if (t.c.host_depth != 0) {
-        // A host function called back into the VM. Its C frame can not be suspended.
+        // A host function called back into the VM. Its C frame cannot be suspended.
         _ = t.ret_panic("Cannot await across a host call.");
         return false;
     }
     return true;
 }
 
-/// Whether a future no longer waits: it is completed, or its spawned thread ended (the `await` reports how).
+/// Whether an `await` of `future` no longer waits: the future is completed, or its spawned thread ended (the `await`
+/// reports how).
 pub fn futureDone(future: *const cy.heap.FutureValue) bool {
     if (future.shared_state) |shared_state| {
         return @atomicLoad(u8, &shared_state.state, .acquire) >= 2;
@@ -1337,14 +1345,15 @@ fn zFiberSetOwner(fiber: *vmc.Fiber, owner: ?*vmc.Fiber) callconv(.c) void {
     cy.thread.setFiberOwner(fiber, owner);
 }
 
-/// A fiber is suspended at an `await` or in `Future.wait_any`: completing one of its futures wakes it.
+/// Registers the wait of a fiber that is suspended at an `await` or in `Future.wait_any`, so that completing one of its
+/// futures wakes it.
 fn zFiberRegisterWait(t: *cy.Thread, fiber: *vmc.Fiber) callconv(.c) vmc.ResultCode {
     cy.fiber_wait.register(t, fiber) catch |err| return allocFailed(t, err);
     return vmc.RES_SUCCESS;
 }
 
-/// `Fiber.resume` of a fiber that waits: a loop that resumes fibers without `Fiber.wait_ready` sees the timers
-/// that are due.
+/// Fires the timers that are due at a `Fiber.resume` of a fiber that waits, so that a loop that resumes fibers without
+/// `Fiber.wait_ready` sees them.
 fn zFireTimers(t: *cy.Thread) callconv(.c) void {
     cy.fiber_wait.fireTimers(t);
 }
@@ -1358,15 +1367,16 @@ fn zFiberAwaitReady(_: *cy.Thread, fut_value_bits: u64) callconv(.c) bool {
     return futureDone(fut_value_ptr.asPtr(*cy.heap.FutureValue));
 }
 
-/// The future of a scope thread that was cancelled (state 7), awaited by a fiber of a scope thread that is being
-/// cancelled too: a scope above both cancelled them, and the awaiting thread can see it first (a fiber that an earlier
-/// result woke goes on to the next `await`). The fiber waits there for its own cancel instead of panicking.
+/// Whether an `await` of a cancelled scope thread (state 7) waits for the cancel of the awaiting fiber instead of
+/// panicking. True when the fiber belongs to a scope thread that is being cancelled too. A scope above both threads
+/// cancelled them, and the awaiting fiber can see the cancelled future before its own cancel (a fiber that an earlier
+/// result woke goes on to the next `await`).
 fn zAwaitWaitsForCancel(t: *cy.Thread, fut_value_bits: u64) callconv(.c) bool {
     const fut_value_ptr: Value = .{ .val = fut_value_bits };
     const shared_state = fut_value_ptr.asPtr(*cy.heap.FutureValue).shared_state orelse return false;
     if (@atomicLoad(u8, &shared_state.state, .acquire) != 7) return false;
-    // Only a fiber of a scope, which the scope cancels at this inst. Another one (`fiber f()`) panics as before: its
-    // resumer would run it again and again.
+    // Only a fiber of a scope waits, because the scope cancels it at this inst. Any other fiber (`fiber f()`) panics as
+    // before: its resumer would run it again and again.
     const fiber = t.c.cur_fiber orelse return false;
     if (fiber.cancelled) return false;
     const q = cy.fiber_wait.ScopeQueue.of(fiber) orelse return false;
@@ -1381,9 +1391,9 @@ fn zAwait(t: *cy.Thread, fut_value_bits: u64) callconv(.c) vmc.ResultCode {
         // Block until the future is done. Stops for an interrupt, and when the spawned thread failed
         // (it panicked, was interrupted or ran out of fuel).
         // A spawned thread awaits the same way. The task it waits for is run here when it is still in the queue.
-        // Other queued tasks are left to the workers (`Pool.beginWait`): one can wait for what this thread does after
-        // the `await` (N-178). The place of the thread for the CPU goes to a worker meanwhile, so awaiting inside
-        // spawned threads can not exhaust the worker pool.
+        // Other queued tasks are left to the workers (`Pool.beginWait`), because such a task can wait for what this
+        // thread does after the `await` (N-178). Meanwhile the thread's place for the CPU goes to a worker, so awaiting
+        // inside spawned threads cannot exhaust the worker pool.
         const pool = &t.c.vm.worker_pool;
         while (true) {
             const epoch = pool.progressEpoch();
@@ -1421,8 +1431,8 @@ fn zAwait(t: *cy.Thread, fut_value_bits: u64) callconv(.c) vmc.ResultCode {
         }
     } else {
         while (!future.completed) {
-            // A timer that is due is completed here: also one that is not this future, so that the host that
-            // resumes at `cl_vm_next_timer` does not see it again.
+            // Completes every timer that is due, also when it is not the timer of this future, so that the host
+            // that resumes at `cl_vm_next_timer` does not see it again.
             cy.fiber_wait.fireTimers(t);
             if (future.completed) break;
             if (cy.fiber_wait.isTimer(t, future)) {
@@ -1606,9 +1616,10 @@ fn z_panic_unexpected_choice(t: *cy.Thread, exp: i64, act: i64) callconv(.c) voi
     t.log_tracev("{s}", .{msg});
 }
 
-/// Whether the thread can use the global `sym_bits` (`global_addr`). Not, and the thread panics: a spawned thread
-/// (`docs/decisions/project_spawn_globals.md`), or a global that `@program_deinit` deinitialized already
-/// (`docs/decisions/project_program_deinit_order.md`).
+/// Whether the thread can use the global `sym_bits` (`global_addr`). When it cannot, the thread panics:
+/// - A spawned thread cannot use a global (`docs/decisions/project_spawn_globals.md`).
+/// - No thread can use a global that `@program_deinit` deinitialized already
+///   (`docs/decisions/project_program_deinit_order.md`).
 fn zCheckGlobal(t: *cy.Thread, sym_bits: u64) callconv(.c) bool {
     @branchHint(.cold);
     const sym: *cy.Sym = @ptrFromInt(@as(usize, @intCast(sym_bits)));
@@ -1625,9 +1636,10 @@ fn zCheckGlobal(t: *cy.Thread, sym_bits: u64) callconv(.c) bool {
     return false;
 }
 
-/// `chk_err_set`: whether the error `err` that the `#[bind]` function `func_bits` (a `*cy.Func`, or with `mode` bit 2
-/// the return `*cy.Type` of a call through a value) gave is a name of the error set of its return type. Not, and the call panics: the compiler trusts the declaration (`switch`
-/// without `else`), so a name from outside the set would match no case.
+/// `chk_err_set`: whether the error `err` that a `#[bind]` function returned is a name of the error set of its return
+/// type. `func_bits` is the `*cy.Func`, or with `mode` bit 2 the return `*cy.Type` of a call through a value.
+/// When the error is not in the set, the call panics: the compiler trusts the declaration (`switch` without `else`), so
+/// a name from outside the set would match no case.
 fn zCheckErrSet(t: *cy.Thread, func_bits: u64, err: u64, mode: u16) callconv(.c) bool {
     const dyn = (mode & 2) != 0;
     const func: ?*cy.Func = if (dyn) null else @ptrFromInt(@as(usize, @intCast(func_bits)));

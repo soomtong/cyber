@@ -1,9 +1,9 @@
--- Looks up who holds a domain name, an IP address or an AS number, like `whois`. It asks the IANA server, which
--- tells which registry knows the name (`refer:`, or `whois:` for some address blocks), asks that one, and goes on
--- while an answer names another server: a registry names the registrar with `Registrar WHOIS Server:`, ARIN another
--- server with `ReferralServer: rwhois://host:port`. A server is asked on TCP port 43 unless the referral names a
--- port: the query and a line break go out, and the answer is the text that comes back until the server closes the
--- connection. Each answer is shown as it comes; a referral that fails is reported and ends the lookup.
+-- Looks up who holds a domain name, an IP address or an AS number, like `whois`. It first asks the IANA server, which
+-- tells which registry knows the name (`refer:`, or `whois:` for some address blocks), and then that registry. It goes
+-- on while an answer names another server: a registry names the registrar with `Registrar WHOIS Server:`, and ARIN
+-- names another server with `ReferralServer: rwhois://host:port`. A server is asked on TCP port 43 unless the referral
+-- names a port. The query and a line break go out, and the answer is the text that comes back until the server closes
+-- the connection. Each answer is shown as it comes. A referral that fails is reported and ends the lookup.
 --   cyber examples/whois.cy google.com
 --   cyber examples/whois.cy 8.8.8.8
 --   cyber examples/whois.cy

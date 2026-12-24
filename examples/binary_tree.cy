@@ -42,7 +42,8 @@ fn (&&Tree[]) insert(node ?^Node[K, V], key K, val V) -> ?^Node[K, V]:
         n.val = val
     return n
 
--- Removes `key`. A node with two children takes the key of the smallest node on its right, which is removed.
+-- Removes `key` and returns whether it was in the tree. A node with two children stays: it takes the key and the value
+-- of the smallest node on its right, and that node is removed instead.
 fn (&&Tree[]) remove(key K) -> bool:
     len := self.len
     self.root = self.delete(self.root, key)
@@ -76,7 +77,7 @@ fn depth(node ?^Node[%K, %V]) -> int:
     n := node ?else return 0
     return 1 + max(depth(n.left), depth(n.right))
 
--- The keys from `lo` to `hi`, both in, in order. It goes down only into the subtrees that can hold one.
+-- The keys from `lo` to `hi`, both included, in order. It goes down only into the subtrees that can hold such a key.
 fn (&Tree[]) range(lo K, hi K) -> []K:
     res := []K{}
     collect(self.root, lo, hi, &&res)
@@ -91,7 +92,8 @@ fn collect(node ?^Node[%K, %V], lo K, hi K, out &&[]K):
     if n.key < hi:
         collect(n.right, lo, hi, out)
 
--- In key order: a cursor keeps the nodes whose left subtree is done and whose key comes next.
+-- Starts a loop over the tree in key order. The cursor is a stack of nodes whose keys are still to come. The key of
+-- the top node is next, since its left subtree is done.
 fn (&Tree[]) iterator() -> []^Node[K, V]:
     stack := []^Node[K, V]{}
     push_left(&&stack, self.root)
@@ -108,7 +110,7 @@ fn push_left(stack &&[]^Node[%K, %V], node ?^Node[K, V]):
         stack.append(n)
         cur = n.left
 
--- The tree on its side, the root on the left and the larger keys up.
+-- The tree drawn on its side, with the root on the left and the larger keys at the top.
 fn (&Tree[]) draw() -> str:
     lines := []str{}
     draw_node(self.root, '', &&lines)

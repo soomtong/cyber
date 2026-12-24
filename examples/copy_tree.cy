@@ -1,8 +1,8 @@
 -- Copies a directory tree to another place and keeps it in step, like `rsync -rt`: it makes the directories, copies
 -- the files that are new or changed, and gives each copy the modification time of its original, so that the next run
--- can tell what changed. A file is the same when its size and its modification time, in whole seconds, are. Only the
--- contents and the times are copied: not the permissions, and not links. `-delete` removes what the source does not
--- have any more, and `-dry` only tells what a run would do:
+-- can tell what changed. A file counts as unchanged when its copy has the same size and the same modification time, in
+-- whole seconds. Only the contents and the times are copied: not the permissions, and not links. `-delete` removes what
+-- the source does not have any more, and `-dry` only tells what a run would do:
 --   cyber examples/copy_tree.cy photos backup/photos
 --   cyber examples/copy_tree.cy -delete -dry photos backup/photos
 --   cyber examples/copy_tree.cy
@@ -41,7 +41,7 @@ fn under(p str, dir str) -> bool:
         return false
     return p.len() == dir.len() or p[dir.len()] == '/' or p[dir.len()] == '\\'
 
--- The absolute path of `p`, also when it is not there yet: then that of its parent with its name.
+-- The absolute path of `p`. When `p` is not there yet, it is the absolute path of its parent followed by its name.
 fn absolute(p str) -> !str:
     if os.file_exists(p):
         return os.resolve_path(p)
@@ -127,8 +127,9 @@ fn remove(p str) -> !void:
     else:
         os.remove_file(p)!
 
--- The entries under `dst` whose paths are not in `seen`, without what is under such a directory, since it goes with
--- it. They are found before anything is removed, so that the walk does not read a directory that is going away.
+-- The entries under `dst` whose paths are not in `seen`. For a directory, the entries inside it are left out, since
+-- they are removed with it. All are found before anything is removed, so that the walk does not read a directory that
+-- is going away.
 fn extras(dst str, seen &Set[str]) -> ![]os.WalkEntry:
     var res []os.WalkEntry = {}
     walker := os.open_dir(dst)!.walk()

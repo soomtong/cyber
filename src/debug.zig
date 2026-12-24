@@ -624,7 +624,7 @@ test "debug internals." {
     }
 }
 
-/// Can only rely on pc and other non-reference values to build the stack frame since
+/// Builds the stack frame of `frame` for a trace. Can only rely on pc and other non-reference values since
 /// unwinding could have already freed reference values.
 pub fn compactToStackFrame(vm: *cy.VM, stack: []const cy.Value, frame: vmc.CompactFrame) !C.StackFrame {
     if (frame.pc) |pc| {
@@ -946,9 +946,9 @@ pub fn dumpBytecode(vm: *cy.VM, opts: DumpBytecodeOptions) !void {
     vm.log(lw.written());
 }
 
-/// For the REPL command `.bc`. The bytecode of every compiled function that `query` names: the name of the
-/// function alone (`len2`) or the name as the full dump prints it (`Vec2.len2`). The overloads of a name and the
-/// instances of a template are all listed. Empty if none matches. The caller frees the result with `vm.alloc`.
+/// Returns the bytecode of every compiled function that `query` names, for the REPL command `.bc`. `query` is the name
+/// of the function alone (`len2`) or the name as the full dump prints it (`Vec2.len2`). The overloads of a name and
+/// the instances of a template are all listed. Empty if none matches. The caller frees the result with `vm.alloc`.
 pub fn allocFuncBytecode(vm: *cy.VM, query: []const u8) ![]const u8 {
     var lw = std.Io.Writer.Allocating.init(vm.alloc);
     defer lw.deinit();
@@ -1012,8 +1012,8 @@ pub fn alloc_value_desc(vm: *cy.VM, val_t: cy.TypeId, val: *cy.Value) ![]const u
     return buf.toOwnedSlice();
 }
 
-/// `` `type` value `` as the REPL shows it (`docs/docs.md`, REPL). Values are rendered by walking the type layout,
-/// nesting up to `DescMaxDepth` and showing up to `DescMaxElems` elements of a container.
+/// Writes `` `type` value `` as the REPL shows it (`docs/docs.md`, REPL). Values are rendered by walking the type
+/// layout, nesting up to `DescMaxDepth` and showing up to `DescMaxElems` elements of a container.
 pub fn write_value_desc(vm: *cy.VM, w: *std.Io.Writer, val_t: cy.TypeId, val: *cy.Value) !void {
     if (val_t == bt.Void) return;
     const type_ = vm.main_thread.heap.getType(val_t);
@@ -1183,7 +1183,7 @@ fn write_float(w: *std.Io.Writer, f: anytype) !void {
     try w.writeAll(fmt.renderFloat(&buf, f));
 }
 
-/// A nested value stops at `DescMaxDepth` so cyclic references and deep records stay short.
+/// Writes a nested value. Nesting stops at `DescMaxDepth` so cyclic references and deep records stay short.
 fn write_nested(vm: *cy.VM, w: *std.Io.Writer, type_: *cy.Type, ptr: [*]const u8, depth: u32) anyerror!void {
     if (depth >= DescMaxDepth) {
         try w.writeAll("...");
@@ -1217,7 +1217,8 @@ fn write_struct(vm: *cy.VM, w: *std.Io.Writer, type_: *cy.Type, ptr: [*]const u8
     try w.writeByte('}');
 }
 
-/// `HashMap` keeps parallel key and value arrays; `meta` marks a slot as 1 when it holds a pair.
+/// Writes the pairs of a `HashMap`. It keeps parallel key and value arrays, and `meta` is 1 for a slot that holds a
+/// pair.
 fn write_hash_map(vm: *cy.VM, w: *std.Io.Writer, instance: *cy.Instance, type_: *cy.Type, ptr: [*]const u8, depth: u32) !void {
     const key_t = instance.params[0].asPtr(*cy.Type);
     const val_t = instance.params[1].asPtr(*cy.Type);

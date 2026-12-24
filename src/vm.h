@@ -458,7 +458,7 @@ typedef struct Fiber {
     Inst* pc;
     Value* fp;
 
-    // The resumer's context while the fiber runs. The resumer's stack can not grow in the meantime.
+    // The resumer's context while the fiber runs. The resumer's stack cannot grow in the meantime.
     Value* prev_stack_ptr;
     size_t prev_stack_len;
     Value* prev_fp;
@@ -481,13 +481,12 @@ typedef struct Fiber {
     // returns without the call, which releases the arguments.
     bool cancelled;
 
-    // What the fiber waits for while it is suspended at an `await`. Cleared by `resume`: the inst that
-    // suspended the fiber runs again and sets it again when the wait is not over. An owned list stays until
-    // the `Future.wait_any` call that made it returns.
-    // `await_len` futures at `await_ptr` (`FutureValue*`). For a single future `await_ptr` is `&await_single`
-    // and the fiber's register keeps the future alive. For `Future.wait_any` the list is a copy that the fiber
-    // owns, with a reference to each future (`await_owned`): the caller's list can change while the fiber is
-    // suspended.
+    // What the fiber waits for while it is suspended at an `await`: `await_len` futures at `await_ptr`
+    // (`FutureValue*`). For a single future `await_ptr` is `&await_single` and the fiber's register keeps the
+    // future alive. For `Future.wait_any` the list is a copy that the fiber owns, with a reference to each future
+    // (`await_owned`), since the caller's list can change while the fiber is suspended.
+    // `resume` clears the wait. The inst that suspended the fiber runs again and sets it again when the wait is
+    // not over. An owned list stays until the `Future.wait_any` call that made it returns.
     void* await_single;
     void** await_ptr;
     size_t await_len;
@@ -499,7 +498,7 @@ typedef struct Fiber {
     // `Fiber.wait_ready` gave control back from this fiber. The call returns when the fiber is resumed.
     bool await_yielded;
 
-    // The fiber that runs this one: it resumed it last, or asked last whether it waits (`Fiber.waiting`).
+    // The fiber that runs this one: the last that resumed it or asked whether it waits (`Fiber.waiting`).
     // NULL for the root context. A fiber in `Fiber.wait_ready` waits for the futures of the fibers that it
     // owns and of the ones that they own, not for every fiber of the thread (`Thread.setFiberOwner`).
     struct Fiber* owner;
@@ -521,7 +520,7 @@ typedef struct Fiber {
     // The fibers of the scope in the order they were started.
     struct Fiber* scope_prev;
     struct Fiber* scope_next;
-    // The fibers of the scope that can run, in the order they can.
+    // The fibers of the scope that can run, in the order they became ready.
     struct Fiber* ready_prev;
     struct Fiber* ready_next;
     // The `ScopeQueue` whose wait the fiber is suspended in (`@scope_wait`). A fiber that is put in that queue

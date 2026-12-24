@@ -173,9 +173,9 @@ Homebrew `soomtong/tap/cyber`). 기록은
   순서
 - [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보"의 남은 것: 바이트 크기 포매터, `main` 오류의 trace 위치, wasi의
   `os`(지원 대상에서 빼고 컴파일 오류로 막는 안을 제안함), `Result.is_ok()` · `is_error()`
-- [ ] JIT 준비: `docs/specs/2026-12-24-jit-plan.md`. 0단계의 벤치 확충과 측정 도구(`task bench:compare`)는 2026-12-25에
-  마쳤다. 다음은 0단계 3 ~ 6번(시간 분해, 명령 쌍의 빈도, 프레임 규약 실험, 대표 스크립트 목록)이다. 사용자에게 물을
-  것은 그 문서 9절에 있다.
+- [ ] JIT 준비: `docs/specs/2026-12-24-jit-plan.md`. 0단계의 벤치 확충, 측정 도구(`task bench:compare`), 시간
+  분해(`src/tools/time_split/time_split.py`)는 2026-12-25에 마쳤다. 다음은 0단계 4 ~ 6번(명령 쌍의 빈도, 프레임 규약
+  실험, 대표 스크립트 목록)이다. 사용자에게 물을 것은 그 문서 9절에 있다.
 - [ ] numpy 같은 배열 모듈: 언어 준비는 2026-12-21에 끝났다(`!=` 메서드, 사용자 타입의 섞인 범위 인덱스, 비교 검토
   `project_std_ndarray_survey.md`). 용도 · 차원 · BLAS · 모듈 이름과 `Range` step은 사용자가 0.6 이후로 미뤘다.
   `random`의 가중치 선택과 비복원 추출도 그때 한다.

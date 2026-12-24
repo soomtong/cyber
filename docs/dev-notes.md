@@ -159,6 +159,9 @@
   `src/test/bench/<주제>/<이름>`에 언어별 짝을 두고, `src/tools/bench_compare.cy`의 `Benches`와
   `src/behavior_test.zig`의 "Compile."에 더한다. 첫 실행은 `time:`, 가장 빠른 실행은 `best:`로 찍고, 결과는 모든
   언어에서 같아야 한다.
+- 한 스크립트의 시간을 컴파일, 바이트코드, 할당, 네이티브 std, I/O로 나누려면 `src/tools/time_split/time_split.py`를
+  쓴다(arm64 macOS). 심볼을 남긴 빌드(`-Doptimize=ReleaseSafe -Dstrip=false`)가 필요하고, 저장소의 `zig-out`을 덮지
+  않게 `-p`로 다른 곳에 만든다.
 - 벤치를 돌리기 전에 다른 프로세스가 CPU를 쓰는지 본다(tars-linux `services_test`, 종료 금지). 테스트와 동시에 돌리지
   않는다.
 - 셸 도구의 함정: zsh는 `$files`를 단어로 나누지 않는다(`rg -l0 ... | xargs -0`). `cat >> /dev/null`을 섞으면 stdin을

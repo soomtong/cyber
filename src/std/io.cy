@@ -6,7 +6,7 @@
 type Reader trait:
     fn read(bytes [&]byte) -> !int
 
-fn Reader :: @init(s str) -> StrReader:
+fn Reader::@init(s str) -> StrReader:
     return {
         val = s
     }
@@ -21,12 +21,12 @@ type Scanner[T Reader]:
     -- An error of the reader that came after part of a piece: the part is returned first, and the error next.
     err ?error = none
 
-const Scanner :: DefaultBufferSize = 8192
+const Scanner::DefaultBufferSize = 8192
 
-fn Scanner :: @init(scope reader &%T) -> scope Scanner[T]:
+fn Scanner::@init(scope reader &%T) -> scope Scanner[T]:
     return Scanner(reader, Scanner.DefaultBufferSize)
 
-fn Scanner :: @init(scope reader &%T, buf_size int) -> scope Scanner[T]:
+fn Scanner::@init(scope reader &%T, buf_size int) -> scope Scanner[T]:
     return {
         reader = reader,
         -- One spare byte that `read_more` never fills: `take` puts a byte back in front.

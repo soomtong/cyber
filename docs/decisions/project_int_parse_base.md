@@ -21,7 +21,7 @@
 
 ## 결정
 
-1. `fn Int[] :: parse(s str, format NumberFormat) -> !Self`를 더한다. 기존 `parse(s)`는 `parse(s, .dec)`다. 진법은 정수
+1. `fn Int[]::parse(s str, format NumberFormat) -> !Self`를 더한다. 기존 `parse(s)`는 `parse(s, .dec)`다. 진법은 정수
    기수 인자 대신 `fmt`가 이미 쓰는 `NumberFormat`으로 받는다. 쓸 수 있는 진법이 넷뿐이고 `fmt`와 짝이 맞기 때문이다.
    모든 `Int[N]`에 붙는다.
 2. `fmt(format)`이 찍는 것을 그대로 읽는 것이 기준이다. 부호(`-` · `+`) 한 글자를 받고, 16진수는 대 · 소문자를 모두

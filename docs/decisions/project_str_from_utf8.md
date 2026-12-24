@@ -9,7 +9,7 @@
 `.utf8`만 받았다. 이 구현은 삭제된 heap API(`newAstrSlice`)를 써서 컴파일되지 않았고, 미참조 decl 정리(2026-11-04)에서
 지웠다.
 
-지금 바이트에서 문자열을 만드는 길은 `str(bytes)`(`str :: @init(PtrSpan[byte])` → `heap.init_str`)뿐인데, ASCII 여부만
+지금 바이트에서 문자열을 만드는 길은 `str(bytes)`(`str::@init(PtrSpan[byte])` → `heap.init_str`)뿐인데, ASCII 여부만
 보고 UTF-8 유효성은 검사하지 않는다. 그래서 깨진 바이트도 `str`이 되고, `count()`처럼 유효한 UTF-8을 전제로 코드포인트를
 걷는 함수가 잘못된 값을 낼 수 있다. `File.read_all()`이 `[]byte`를 주므로 외부 입력은 모두 이 길을 지난다.
 

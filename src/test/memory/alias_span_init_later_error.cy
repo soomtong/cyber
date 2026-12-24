@@ -4,7 +4,7 @@ type H:
 global g ^H = ^H{xs={'v%{1}'}}
 type C:
     k int
-fn C :: @init(n int) -> C:
+fn C::@init(n int) -> C:
     g.xs = {}
     return C{k=n}
 fn two(a &str, n int):

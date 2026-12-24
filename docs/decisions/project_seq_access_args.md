@@ -24,7 +24,7 @@
    `#[cond]`로 빠진다.
 3. `count(pred)`: 조건은 `fn(T) -> bool`로 받는다. 복사할 수 없는 원소는 `fn(&T) -> bool`로 받는다(`Span` · `Array`).
    `sort_by_key`의 두 꼴과 같다. `str.count()`(rune 수) · `count(needle)`과 이름이 겹치지만 수신자가 다르다.
-4. enum 값의 `e.name()`: `EnumFns[E] :: name(e E)`로 두었고, 메서드 호출이 수신자를 첫 인자로 넘긴다. enum이 `name`을
+4. enum 값의 `e.name()`: `EnumFns[E]::name(e E)`로 두었고, 메서드 호출이 수신자를 첫 인자로 넘긴다. enum이 `name`을
    선언하면 그쪽이 먼저고(매뉴얼의 `Base.name()` 예), `name`이라는 case가 있으면 case가 먼저다. `str(e)`는 그대로
    `Fruit.kiwi`다.
 5. `os.parse_args`:

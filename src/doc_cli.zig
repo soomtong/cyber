@@ -644,7 +644,7 @@ fn exportSkill(alloc: std.mem.Allocator, toc: *const Toc, guide: *const Toc, dir
 }
 
 /// `cyber doc --api [module]`. Prints the entries of `docs/api.json` for one module: its functions, then its types
-/// with their methods (`fn (&T) m(...)`) and type functions (`fn T :: f(...)`). Each signature is followed by the
+/// with their methods (`fn (&T) m(...)`) and type functions (`fn T::f(...)`). Each signature is followed by the
 /// first line of its doc. Without a module, lists the modules.
 /// Returns false for a module that has no entry.
 fn apiText(alloc: std.mem.Allocator, out: *std.ArrayList(u8), version: []const u8, module: []const u8) !bool {
@@ -688,7 +688,7 @@ fn apiText(alloc: std.mem.Allocator, out: *std.ArrayList(u8), version: []const u
         try out.append(alloc, '\n');
         try writeDoc(alloc, out, str(ty, "doc"), "    ");
         for (ty.object.get("funcs").?.array.items) |f| {
-            try out.print(alloc, "  fn {s} :: ", .{str(ty, "name")});
+            try out.print(alloc, "  fn {s}::", .{str(ty, "name")});
             try writeSig(alloc, out, f);
         }
         for (ty.object.get("methods").?.array.items) |f| {

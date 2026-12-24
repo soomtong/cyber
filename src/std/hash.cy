@@ -83,7 +83,7 @@ type Hasher:
     -state []int
 
 --| A new hasher of `alg`.
-fn Hasher :: @init(alg Algorithm) -> Self:
+fn Hasher::@init(alg Algorithm) -> Self:
     state := []int(state_words_(int(alg)), 0)
     init_(int(alg), state)
     return Hasher{alg=alg, state=state}

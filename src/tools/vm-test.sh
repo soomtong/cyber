@@ -316,7 +316,7 @@ cmd_shell() {
   if [ "$FAMILY" = linux ]; then vmpal ssh "$VM"; else vmpal show "$VM"; fi
 }
 
-usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; }
 
 # A long run must survive an edit of this file. sh reads a script while it runs it, so the call and the exit are on one
 # line, which sh reads whole before the call starts.

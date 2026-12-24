@@ -4,11 +4,11 @@ type Foo:
     a int
 
 -- Test using `Self` in function signature.
-fn Foo :: foo() -> Self:
+fn Foo::foo() -> Self:
     return {a=123}
 
 -- Test using `Self` inside function body.
-fn Foo :: foo2() -> Self:
+fn Foo::foo2() -> Self:
     new := Self{a=123}
     return new
 

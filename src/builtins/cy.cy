@@ -1329,7 +1329,7 @@ type VM:
 --| Creates an isolated VM. The new VM prints where this VM prints, but has none of its other settings.
 --| Its resolver, loader and user data are the defaults of the library, so it can import only the builtin modules.
 #[bind]
-fn VM :: @init() -> VM
+fn VM::@init() -> VM
 
 #[bind]
 fn (&VM) @deinit()
@@ -1381,13 +1381,13 @@ type REPL:
     doc_fn ?DocFn = none
 
 --| Returns a REPL whose session runs in a new, isolated `VM()`.
-fn REPL :: new() -> REPL:
+fn REPL::new() -> REPL:
     return REPL.new(VM())
 
 --| Returns a REPL whose session runs in `vm`. Whoever makes the VM decides what the session can import.
 --| `VM()` has only the modules of the library. A host can pass a VM that it has set up, as the CLI does
 --| (see `cli.new_vm`).
-fn REPL :: new(vm VM) -> REPL:
+fn REPL::new(vm VM) -> REPL:
     ctx := REPL{
         vm = move vm,
         indent = 0,

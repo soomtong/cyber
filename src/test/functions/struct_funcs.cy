@@ -29,13 +29,13 @@ fn (&Node) set2(param int):
 fn (&Node) set3(param int):
     self.value = 1 + param
 
-fn Node :: getFn() -> int:
+fn Node::getFn() -> int:
     return 123
 
-fn Node :: getFn2(param int) -> int:
+fn Node::getFn2(param int) -> int:
     return 123 + param
 
-fn Node :: getFn3(param int, param2 int) -> int:
+fn Node::getFn3(param int, param2 int) -> int:
     return 123 + param - param2
 
 n := Node{value=123}

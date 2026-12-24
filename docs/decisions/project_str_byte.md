@@ -5,7 +5,7 @@
 ## 계기
 
 Credit Card Validator 예제(`examples/card_check.cy`)에서 문자열을 돌며 얻은 `byte`를 오류 문구에 넣자 `str(c)`가
-`0x78`이었다. `str :: @init`의 `byte` 분기가 `x.fmt(.hex)`였고, `print` · 보간 · slice 표시가 모두 이 분기를 거친다.
+`0x78`이었다. `str::@init`의 `byte` 분기가 `x.fmt(.hex)`였고, `print` · 보간 · slice 표시가 모두 이 분기를 거친다.
 매뉴얼의 `print(a[1]) --> 0x62`도 같았다.
 
 ## 다른 언어

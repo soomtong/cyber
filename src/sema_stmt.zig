@@ -2154,8 +2154,8 @@ fn sema_scope_stmt(c: *cy.Chunk, stmt: *ast.ScopeStmt) !void {
                     const ret_name = try c.sema.allocTypeName(open.check_ret.?);
                     defer c.alloc.free(ret_name);
                     const name = stmt.name.cast(.ident).name.slice();
-                    return c.reportErrorFmt("The fibers of the `scope` block can return any `error`: the block uses `{}` other than in `{}.start(...)`, `{}.spawn(...)` and `{}.active()`, so other code can start a fiber with it, and the function returns `{}`. Use `{}` only in `{}.start`, `{}.spawn` and `{}.active()`, or give the function an open `!T` return type.", &.{
-                        v(name), v(name), v(name), v(name), v(ret_name), v(name), v(name), v(name), v(name),
+                    return c.reportErrorFmt("The fibers of the `scope` block can return any `error`: the block uses `{}` other than in `{}.start(...)`, `{}.spawn(...)`, `{}.active()`, `{}.timeout(...)` and `{}.cancel_after(...)`, so other code can start a fiber with it, and the function returns `{}`. Use `{}` only in these calls, or give the function an open `!T` return type.", &.{
+                        v(name), v(name), v(name), v(name), v(name), v(name), v(ret_name), v(name),
                     }, node);
                 }
                 body_end_reachable = c.block().endReachable;

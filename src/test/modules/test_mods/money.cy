@@ -2,7 +2,7 @@
 type Cents(-int):
     with Ops[`+`, `-`, `<`]
 
-fn Cents :: of(n int) -> ?Cents:
+fn Cents::of(n int) -> ?Cents:
     if n < 0: return none
     return Cents{n}
 

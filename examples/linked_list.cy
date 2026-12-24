@@ -14,7 +14,7 @@ type List[T Any]:
     head ?^Node[T]
     len  int
 
-fn List[] :: @init() -> Self:
+fn List[]::@init() -> Self:
     return {head=none, len=0}
 
 fn (&&List[]) push(value T):

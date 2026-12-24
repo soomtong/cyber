@@ -46,7 +46,7 @@ test.eq(time.Weekday.cases()[6], time.Weekday.sunday)
 type One enum:
     case only
 
-fn One :: cases() -> int:
+fn One::cases() -> int:
     return 7
 
 test.eq(One.cases(), 7)

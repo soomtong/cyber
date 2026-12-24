@@ -1,7 +1,7 @@
 type Foo[T type]:
     a T
 
-fn Foo[] :: bar(self):
+fn Foo[]::bar(self):
     pass
 
 Foo.bar()

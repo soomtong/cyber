@@ -15,7 +15,7 @@ type Tree[K Any, V Any]:
     root ?^Node[K, V]
     len  int
 
-fn Tree[] :: @init() -> Self:
+fn Tree[]::@init() -> Self:
     return {root=none, len=0}
 
 fn (&Tree[]) get(key K) -> ?V:

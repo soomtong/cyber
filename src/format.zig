@@ -1015,6 +1015,11 @@ const Formatter = struct {
             return @max(b.gap, 1);
         }
 
+        if (a.tag == .colon2 or b.tag == .colon2) {
+            // `Parent::name`. A `::` stands between names, so nothing next to it joins with it.
+            return 0;
+        }
+
         var want: u32 = keep;
         if ((b.tag == .left_bracket or b.tag == .space_left_bracket) and !startsTerm(a)) {
             // After an operand, whitespace before `[` decides between indexing and a new term.

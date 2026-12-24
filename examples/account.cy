@@ -2,7 +2,7 @@ type Account:
     name    str
     balance float
 
-fn Account :: @init(name str) -> Account:
+fn Account::@init(name str) -> Account:
     return {name=name, balance=0}
 
 fn (&Account) deposit(amt float):

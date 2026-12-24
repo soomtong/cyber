@@ -71,7 +71,7 @@ test.eq('CompileError: The trait `Many` is not the type of a value. It cannot be
 -- A session reports the same input the same way each time, and goes on with the next one.
 vm := cy.VM()
 _ = vm.eval('eval', 'type Plain trait:\n    fn n() -> int\na := 1', {persist_main=true})
-for {'fn g(x []Plain) -> int:\n    return 3', 'fn g(x []Plain) -> int:\n    return 3', 'fn Plain :: mk(x []Plain) -> int:\n    return 3'} |src|:
+for {'fn g(x []Plain) -> int:\n    return 3', 'fn g(x []Plain) -> int:\n    return 3', 'fn Plain::mk(x []Plain) -> int:\n    return 3'} |src|:
     test.eq(cy.ErrorCompile, vm.eval('eval', src, {persist_main=true}).code)
     test.eq(true, vm.compile_error_summary().starts_with('CompileError: The trait `Plain` is not the type of a value. It cannot be held by `[]Plain`.'))
     test.eq(cy.Success, vm.eval('eval', 'a + 1', {persist_main=true}).code)

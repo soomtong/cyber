@@ -42,7 +42,7 @@ karan Text 범주(회문, 낱말 세기, 문자열 뒤집기)의 초안에서 �
 
 ## 구현
 
-`src/builtins/core.cy` `Raw[]`의 `is_*` · `upper` · `lower`, `str :: rune_in` · `rune_case` · `init_runes`,
+`src/builtins/core.cy` `Raw[]`의 `is_*` · `upper` · `lower`, `str::rune_in` · `rune_case` · `init_runes`,
 `(&str) split()`. `src/builtins/string.zig` `runeIn`(`regex_unicode.zig`의 표, `rune_tables`) ·
 `runeCase`(`unicode_case.zig`) · `initRunes`. 테스트 `core/rune_class.cy`.
 
@@ -61,7 +61,7 @@ karan Text 범주(회문, 낱말 세기, 문자열 뒤집기)의 초안에서 �
   · `\U`+8자리 대신 하나로 둔다. 서로게이트와 `10FFFF` 너머는 컴파일 오류다. `byte` 룬 리터럴에서 `FF`를 넘으면 `'😀'`과
   같은 타입 오류다.
 
-구현: `core.cy` `str :: @init(x %T)`의 `r32` 분기, `Raw[]`의 `is_rune` · `len_utf8`; `src/sema_lit.zig`의
+구현: `core.cy` `str::@init(x %T)`의 `r32` 분기, `Raw[]`의 `is_rune` · `len_utf8`; `src/sema_lit.zig`의
 `CharAdvance.write` · `unescapeSeq`의 `'u'` · `reportEscapeError`. 테스트 `core/rune_class.cy`,
 `core/escape_sequences.cy`, `syntax/string_escape_rune_error.cy` · `string_escape_rune_range_error.cy` ·
 `string_escape_rune_byte_error.cy`.

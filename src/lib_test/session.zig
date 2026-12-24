@@ -1295,7 +1295,7 @@ test "A later eval declares a method for a type of an earlier eval." {
     const decl =
         \\fn (&V) twice() -> float:
         \\    return self.x * 2
-        \\fn V :: make() -> V:
+        \\fn V::make() -> V:
         \\    return V{x=1}
         \\use test
         \\test.eq(4.0, v.twice())
@@ -1389,10 +1389,10 @@ test "A later eval declares a method for a type of an earlier eval." {
 
     // A function declared for something that is not a type of the session is a compile error. These cases used to be
     // the same panic, also in one source.
-    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "fn dbl :: sub() -> int:\n    return 1", config, &res));
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "fn dbl::sub() -> int:\n    return 1", config, &res));
     try S.expectError(vm, "`dbl` is not a type.");
     try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use math", config, &res));
-    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "fn math :: sub() -> int:\n    return 1", config, &res));
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "fn math::sub() -> int:\n    return 1", config, &res));
     try S.expectError(vm, "`math` belongs to another module.");
     try zt.eq(C.Success, C.vm_evalx(vm, "repl", use, config, &res));
 

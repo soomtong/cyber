@@ -45,7 +45,7 @@ ignored_cases := []str{
     "a = \"abc\\", 'i=E9',
     "a = \"\"\"abc\nb", 'i=E12',
     "a = '''abc", 'i=E10',
-    "a = \"x" + pct + "{b}", 'i=??i?E10',
+    "a = \"x" + pct + "{b}", 'i=???i?E10',
     "a = `abc", 'i=E8',
     "a = `abc\nb", 'i=E8ni',
     "a = ```abc\nb", 'i=E12',
@@ -55,6 +55,31 @@ for 0..ignored_cases.len() / 2 |i|:
     tags := ignoredErrorTags(ignored_cases[i * 2])!
     if tags != ignored_cases[i * 2 + 1]:
         panic('Tags of `%{ignored_cases[i * 2]}` with ignore_errors: %{tags}')
+
+-- Returns the names of the tokens of `src`.
+fn tokenNames(src str) -> !str:
+    t := Tokenizer(src)
+    t.tokenize()!
+    out := ''
+    for t.tokens |token|:
+        out = out + meta.enum_name(token.tag()) + ' '
+    return out
+
+-- A string with `%{...}` starts and ends with a `stringt` token, and only the first `%{` adds the one at the start.
+template_body := 'x' + pct + '{b}y' + pct + '{c}z'
+template_cases := []str{
+    '"' + template_body + '"', 'stringt',
+    "'" + template_body + "'", 'stringt',
+    '"""' + template_body + '"""', 'stringt_multi',
+    "'''" + template_body + "'''", 'stringt_multi',
+}
+for 0..template_cases.len() / 2 |i|:
+    delim := template_cases[i * 2 + 1]
+    expr := 'stringt_part stringt_expr ident right_brace '
+    want := delim + ' ' + expr + expr + 'stringt_part ' + delim + ' '
+    names := tokenNames(template_cases[i * 2])!
+    if names != want:
+        panic('Tokens of `%{template_cases[i * 2]}`: %{names}')
 
 type TokenType enum:
     -- Used to indicate no token.
@@ -179,13 +204,13 @@ type Token:
     -- Can hold the end position or the number of indent spaces.
     data i32
 
-fn Token :: @init(token_t TokenType, start_pos i32, end_pos i32) -> Token:
+fn Token::@init(token_t TokenType, start_pos i32, end_pos i32) -> Token:
     return {
         head = (start_pos << 8) || i32(int(token_t)),
         data = end_pos,
     }
 
-fn Token :: indent(start_pos i32, indent i32) -> Token:
+fn Token::indent(start_pos i32, indent i32) -> Token:
     return {
         head = (start_pos << 8) || i32(int(TokenType.indent)),
         data = indent,
@@ -248,7 +273,7 @@ type Tokenizer:
     report_fn ReportFn
     ctx       Ptr[void]
 
-fn Tokenizer :: @init(src str) -> Tokenizer:
+fn Tokenizer::@init(src str) -> Tokenizer:
     keywords := Map[str, TokenType]{
         'and'      = .and_k,
         'as'       = .as_k,
@@ -783,7 +808,7 @@ fn (&&Tokenizer) tokenizeStringOne(start int, state TokenizeState) -> !TokenizeS
                 ch2 := self.peekAhead(1) ?else 0
                 if ch2 == '{':
                     next := state
-                    if state.has_template_expr:
+                    if !state.has_template_expr:
                         -- Encounter first expression.
                         switch state.string_delim:
                             case .sq_single

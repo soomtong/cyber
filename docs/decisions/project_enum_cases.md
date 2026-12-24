@@ -22,7 +22,7 @@ compile-time statement. for_iter_stmt'였다. 컴파일 타임 `#for` 순회는 
 1. `E.cases()`는 모든 case를 선언 순서로 담은 벡터 `[N]E`다. Swift `allCases` · Zig `values`와 같은 목록이고, 따로
    선언하지 않아도 모든 enum에 있다. 벡터라 `len` · `index` · `contains` 등 slice 읽기 메서드를 그대로 쓴다.
 2. core의 `EnumFns[E]`가 그 함수들을 둔다. enum 타입에서 찾지 못한 이름은 `EnumFns[E]`에서 찾는다. error set 값이
-   `error`의 메서드를 찾는 것과 같은 길이다. enum이 같은 이름을 선언하면 그것이 먼저다(`fn E :: cases()`).
+   `error`의 메서드를 찾는 것과 같은 길이다. enum이 같은 이름을 선언하면 그것이 먼저다(`fn E::cases()`).
 3. 이름에서 case를 읽는 `E.from_name(s)`는 두지 않았다. case 이름은 코드의 이름이라 입력 형식과 다르기 쉽다(`bin` 대
    `binary`). 대신 `cases()`를 돌며 사용자 `name()`과 비교하는 꼴을 매뉴얼에 적었다.
 

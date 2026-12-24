@@ -8,7 +8,7 @@ o := Foo2[int]{a=123}
 type Foo[T Any] struct:
     a T
 
-fn Foo[] :: foo(a T) -> T:
+fn Foo[]::foo(a T) -> T:
     ret := as[T] a
     return ret
 

@@ -22,7 +22,7 @@ type Lru[K Any, V Any]:
     tail  ?int
     cap   int
 
-fn Lru[] :: @init(cap int) -> Self:
+fn Lru[]::@init(cap int) -> Self:
     if cap < 1:
         panic('An `Lru` needs room for 1 key or more.')
     return {index=Map[K, int]{}, slots={}, head=none, tail=none, cap=cap}

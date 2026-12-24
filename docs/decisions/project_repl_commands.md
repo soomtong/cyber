@@ -100,7 +100,7 @@ fn largest[float](float, float) -> float  (eval)
 `docs/decisions/project_session_methods.md`.
 
 1. F-199: 세션에서 앞 입력이 선언한 타입에 뒤 입력이 메서드나 타입 함수를 선언하면 호스트 프로세스가 죽는다.
-   - REPL에 `type V:` 블록을 넣고 `fn (&V) twice() -> float:` 또는 `fn V :: make() -> V:`를 넣으면
+   - REPL에 `type V:` 블록을 넣고 `fn (&V) twice() -> float:` 또는 `fn V::make() -> V:`를 넣으면
      `module.reserveFunc`의 `parent.getMod().?`가 'attempt to use null value' panic이다(`compiler.reserveChunkSyms`에서
      옴).
    - REPL에서는 빈 줄이 입력을 끝내므로 타입과 메서드를 한 입력에 넣을 수 없다. 그래서 REPL에서 메서드를 선언할 길이

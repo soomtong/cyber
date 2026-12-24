@@ -66,6 +66,33 @@ test "fmt: `=` of a literal field has a space on each side, `=` of an attribute 
     );
 }
 
+test "fmt: `::` has no space around it." {
+    try eqFormat(
+        \\fn Email::parse(s str) -> ?Email:
+        \\    pass
+        \\fn Email::text() -> str
+        \\fn Email::len() -> int
+        \\fn Vec2::@init(x int) -> Self
+        \\#[bind] -fn Vec2::make[T Any](x T) -> T
+        \\fn Box[]::@init(v T) -> Self
+        \\const Int[]::umin Self = 0
+        \\global Hash::secret [2]int = {1, 2}
+        \\type Map::Auto[K Any] = Map[K]
+        \\
+    ,
+        \\fn Email :: parse(s str) -> ?Email:
+        \\    pass
+        \\fn Email ::text() -> str
+        \\fn Email:: len() -> int
+        \\fn Vec2 :: @init(x int) -> Self
+        \\#[bind] -fn Vec2  ::  make[T Any](x T) -> T
+        \\fn Box[] :: @init(v T) -> Self
+        \\const Int[] :: umin Self = 0
+        \\global Hash :: secret [2]int = {1, 2}
+        \\type Map :: Auto[K Any] = Map[K]
+        \\
+    );
+}
 test "fmt: operators in a range bound are kept as written." {
     try eqFormat(
         \\a := b[i..i+n]

@@ -20,13 +20,13 @@ type Node:
     word     bool
     count    int
 
-fn Node :: @init() -> Node:
+fn Node::@init() -> Node:
     return {children=Map[r32, ^Node]{}, word=false, count=0}
 
 type Trie:
     root ^Node
 
-fn Trie :: @init() -> Trie:
+fn Trie::@init() -> Trie:
     return {root=^Node()}
 
 fn (&Trie) add(word str):

@@ -1771,7 +1771,7 @@ test "cl_vm_members_at and cl_vm_names_at list what can be written at a place." 
         \\fn (&Vec2) sum() -> float:
         \\    return self.x + self.y
         \\
-        \\fn Vec2 :: zero() -> Vec2:
+        \\fn Vec2::zero() -> Vec2:
         \\    return Vec2{x = 0.0, y = 0.0, secret = 0}
         \\
         \\type Color enum:
@@ -1852,7 +1852,7 @@ test "cl_vm_members_at and cl_vm_names_at list what can be written at a place." 
     try zt.eq(C.ItemCase, S.find(items, len, "red").?.kind);
     try zt.eqStr("case Color.green", C.from_bytes(S.find(items, len, "green").?.detail));
     len = C.vm_members_at(vm, S.after(src, ":= Vec2", 0), &items);
-    try zt.eqStr("fn Vec2 :: zero() -> Vec2", C.from_bytes(S.find(items, len, "zero").?.detail));
+    try zt.eqStr("fn Vec2::zero() -> Vec2", C.from_bytes(S.find(items, len, "zero").?.detail));
     // A function of a type without a receiver is a function, one with a receiver is a method.
     try zt.eq(C.ItemFunction, S.find(items, len, "zero").?.kind);
     try zt.eq(C.ItemMethod, S.find(items, len, "sum").?.kind);
@@ -2241,7 +2241,7 @@ test "A method of a template instance whose signature fails is not found half bu
         \\    v T
         \\fn (&W[]) bad() -> T.nope:
         \\    return self.v
-        \\fn W[] :: make(v T) -> T.nope:
+        \\fn W[]::make(v T) -> T.nope:
         \\    return v
         \\fn a() -> int:
         \\    w := W[int]{v = 1}

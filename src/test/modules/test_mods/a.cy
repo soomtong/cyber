@@ -41,7 +41,7 @@ type Vec2:
     x float
     y float
 
-fn Vec2 :: new(x float, y float) -> Vec2:
+fn Vec2::new(x float, y float) -> Vec2:
     return Vec2{x=x, y=y}
 type Vec2Alias = Vec2
 

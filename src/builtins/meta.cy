@@ -257,74 +257,74 @@ fn (PartialStructLayout) is_field_active(state_offset int) -> bool
 fn (PartialStructLayout) field_layout(state_offset int, state_len int) -> ?PartialStructLayout
 
 #[bind]
-fn type :: @init(s str) -> type
+fn type::@init(s str) -> type
 
 #[bind]
-fn type :: field(T type, s str) -> StructField
+fn type::field(T type, s str) -> StructField
 
 #[bind]
-fn type :: fn_ret(T type) -> type
+fn type::fn_ret(T type) -> type
 
 --| Returns a unique ID for this type.
 #[bind]
-fn type :: id(T type) -> int
+fn type::id(T type) -> int
 
 #[bind]
-fn type :: implements(T type, Trait type) -> bool
+fn type::implements(T type, Trait type) -> bool
 
 --| Returns info about a type.
 #[bind]
-fn type :: info(T type) -> TypeInfo
+fn type::info(T type) -> TypeInfo
 
 --| Returns whether a type is an instance of a template.
 #[bind]
-fn type :: is_instance_of(T type, Template Code) -> bool
+fn type::is_instance_of(T type, Template Code) -> bool
 
 --| Returns whether a type is copyable.
 --| A type can be copyable if it does not implement `NoCopy` and contains members that are all copyable.
 #[bind]
-fn type :: is_copyable(T type) -> bool
+fn type::is_copyable(T type) -> bool
 
 --| Returns whether the type is const eligible, which means that a constant can have this type.
 #[bind]
-fn type :: is_const(T type) -> bool
+fn type::is_const(T type) -> bool
 
 --| Returns the type of an expression. 
 #[bind]
-fn type :: of(expr Code) -> type
+fn type::of(expr Code) -> type
 
-fn type :: offset(T type, s str) -> int:
+fn type::offset(T type, s str) -> int:
     return type.field(T, s).offset
 
 #[bind]
-fn type :: struct_state_len(T type) -> int
+fn type::struct_state_len(T type) -> int
 
 --| Returns whether the type is managed.
 --| Managed types either have a builtin destructor or a `@deinit` method.
 #[bind]
-fn type :: managed(T type) -> bool
+fn type::managed(T type) -> bool
 
 --| Returns whether a container of `T` values can run code of the program. It can when `T` or a field of `T` declares
 --| `hash`, `text`, an operator or an `@` function such as `@deinit`. It also can when `T` is a function or a trait
 --| value.
 #[bind]
-fn type :: runs_script(T type) -> bool
+fn type::runs_script(T type) -> bool
 
 --| Returns whether a function that takes a `T` by value runs code of the program (`@deinit`) when it drops the value.
 --| Returns false for a reference (`^T`), because the caller keeps it.
 #[bind]
-fn type :: drops_script(T type) -> bool
+fn type::drops_script(T type) -> bool
 
 #[bind]
-fn type :: name(T type) -> EvalStr
+fn type::name(T type) -> EvalStr
 
 --| Returns the runtime type name. This is only available in trace mode.
 #[bind]
-fn type :: name_rt(id int) -> str
+fn type::name_rt(id int) -> str
 
 --| Returns the number of bytes that the type occupies.
 #[bind]
-fn type :: size(T type) -> int
+fn type::size(T type) -> int
 
 type TypeInfo enum:
     case int         IntInfo

@@ -8,7 +8,7 @@
 Factorization(`examples/prime_factors.cy`)은 `Factor`를 `2^3`으로 찍는 `product_text`를 두었고, Complex Number
 Algebra(`examples/complex.cy`)는 `text()` 메서드를 매번 불렀다.
 
-`str(x)` · `print` · `%{}` · `join`은 모두 core.cy의 `to_print_string`(보간 · `print`)과 `str :: @init`(`str(x)`,
+`str(x)` · `print` · `%{}` · `join`은 모두 core.cy의 `to_print_string`(보간 · `print`)과 `str::@init`(`str(x)`,
 `Slice.join`)을 거친다. 여기서 struct는 `Point{x=1, y=2}` 꼴로만 찍혔다(`project_print_string.md`).
 
 ## 비교
@@ -31,7 +31,7 @@ Algebra(`examples/complex.cy`)는 `text()` 메서드를 매번 불렀다.
    우연히 같은 이름의 메서드가 출력을 바꾸지 않는다. 메서드가 없거나 시그니처가 다르면 기존 trait 규칙의 컴파일 오류다.
 3. `str` 값을 돌려준다(Go · Nim 쪽). writer를 받는 꼴(Rust · Zig)은 할당을 줄이지만, 지금은 core의 출력 경로가 모두
    `str`을 이어 붙이는 구조라 이득이 없다. 필요해지면 default method로 writer 꼴을 더할 수 있다.
-4. `to_print_string`과 `str :: @init`에서 기본 타입 다음, slice · struct · choice 앞에 `type.implements(T, Display)`
+4. `to_print_string`과 `str::@init`에서 기본 타입 다음, slice · struct · choice 앞에 `type.implements(T, Display)`
    분기를 둔다. 그래서 레코드 필드, 옵션, slice 원소(`to_elem_string`), `join`도 따른다. 컨테이너 안에서도 `text()`를
    쓰고, Python의 `repr` 구분은 두지 않는다.
 5. `^T` · `&T` · `^Dyn[Display]` · `&Dyn[Display]`도 안쪽의 `text()`를 쓴다(Rust의 위임). `^T`는 순환할 수 있어 타입
@@ -43,7 +43,7 @@ Algebra(`examples/complex.cy`)는 `text()` 메서드를 매번 불렀다.
 ## 구현
 
 - `src/builtins/core.cy`: `Display`를 NoCopy 뒤에 두었다. `to_print_string`에 `Display` 분기와 `.ref` · `.ref_trait` ·
-  `.borrow_trait` 분기를, `str :: @init`에 `Display` 분기와 `str_through_display`를 넣었다.
+  `.borrow_trait` 분기를, `str::@init`에 `Display` 분기와 `str_through_display`를 넣었다.
 - 테스트는 `src/test/modules/core.cy`의 `Display` 절이다(레코드 · 옵션 · slice · `join` · 참조 · borrow · `Dyn`, `with`
   없는 `text()`). core.cy 앞부분이 밀려 panic trace 줄 일곱 개를 고쳤다.
 - 예제: `prime_factors.cy`는 `Factor`가 `Display`라서 `factors.join(' × ')`로 쓰고, `complex.cy`는 `'a = %{a}'`로 쓴다.

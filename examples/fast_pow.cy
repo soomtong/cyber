@@ -43,7 +43,7 @@ type Big:
 
 const LimbBase = 1_000_000_000
 
-fn Big :: of(n int) -> Big:
+fn Big::of(n int) -> Big:
     var limbs []int = {}
     rest := n
     while:

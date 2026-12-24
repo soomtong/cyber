@@ -813,7 +813,7 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 - 시험은 `functions/call_trait_values.cy`다. `&Dyn` · `^Dyn`, 매개변수 · 결과 · 필드 · 리스트의 trait 객체, 구조체 ·
   `str` · `!int` 결과, 기본 메서드, trait 객체와 인자의 평가 순서를 본다.
 - `src/test`와 예제 전체(`-Dmir -Dno-inline`)에서 `declare_local Borrow`(trait 기본 메서드의 `self` 등) 미지원 사유가
-  없어졌다. 예제 `calculator`의 `Calculator :: @init`은 이제 `^Add{}`(크기 0 구조체의 `lift`)에서 멈춘다.
+  없어졌다. 예제 `calculator`의 `Calculator::@init`은 이제 `^Add{}`(크기 0 구조체의 `lift`)에서 멈춘다.
 - 생성 코드(인라인 켬): trait 함수에서 늘어난 명령은 아래 "남은 것" 2의 `mov`(인자와 결과를 임시 값으로 옮김)뿐이다.
   예제 셋 fmt는 27,638 그대로다.
 - 같은 날 두 경로 공통의 기존 결함 N-86을 고쳤다. 프레임 포인터 배치가 `&Dyn[T]`의 수신자(두 번째 레지스터)를 표시하지
@@ -839,7 +839,7 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 - `cunion` 값(`isValue`)과 그 `init`을 덮는다. `init`은 `init_case` aggregate이고 피연산자는 payload 하나다.
   `initFields`가 오프셋 0의 case를 주고 나머지는 0으로 채운다.
 - `^T{}`인 크기 0 구조체(`^Add{}`): 필드는 효과만 평가하고(`lowerVoid`의 `init`), 상자에는 쓸 것이 없다(`initFields`가
-  빈 목록). 예제 `calculator`의 `Calculator :: @init`이 내려간다.
+  빈 목록). 예제 `calculator`의 `Calculator::@init`이 내려간다.
 - 시험은 `types/cunion_values.cy`다.
 - Fable 리뷰: MIR만의 버그는 없다. 기존 결함 둘을 등록했다. 호출 결과의 `cunion` case를 인덱싱하면 트리 경로에서만 나는
   컴파일 오류(N-88)와, 두 경로 공통으로 스택 주소를 담은 `cunion` case가 스택 이동 뒤에 고쳐지지 않는 것(N-89)이다.

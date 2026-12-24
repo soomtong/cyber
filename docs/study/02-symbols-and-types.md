@@ -982,7 +982,7 @@ default method(0.4.19)는 `reserveDefaultMethods`(`src/sema_type.zig:1444`)가 �
 
 `Display`(0.5.0, `src/builtins/core.cy:1287`)는 `fn text() -> str` 하나의 nominal trait다. 구현을 선언하지 않고
 `text()`만 있는 타입은 출력이 바뀌지 않는다(Go `Stringer`의 structural 만족과 반대). core의 `to_print_string`과
-`str :: @init`이 `type.implements(T, Display)`를 컴파일 타임에 물어 갈라지므로, 컨테이너 안 원소(`[]Side{...}`의
+`str::@init`이 `type.implements(T, Display)`를 컴파일 타임에 물어 갈라지므로, 컨테이너 안 원소(`[]Side{...}`의
 `{H, T, H}`)도 따른다(6.7).
 
 trait는 제약으로도 쓴다. `fn total[T Shape](xs []T)`의 `T Shape`가 그 예다. `fn less(a Shape, b Shape)`처럼 trait를
@@ -1996,7 +1996,7 @@ Flag[true, Lvl.high, 'tag']
 ```cy
 type Email(-str)
 
-fn Email :: parse(s str) -> ?Email:
+fn Email::parse(s str) -> ?Email:
     if s.index('@') == none:
         return none
     return Email{s}

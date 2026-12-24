@@ -55,7 +55,7 @@ stmts = parseStmts('fn foo(): pass')
 t.eq(cy.Node.Tag.func_decl, meta.choice_tag(stmts[0].*))
 t.eq('foo', stmts[0].!func_decl.name.name())
 
-stmts = parseStmts('fn Foo :: foo(): pass')
+stmts = parseStmts('fn Foo::foo(): pass')
 t.eq(cy.Node.Tag.func_decl, meta.choice_tag(stmts[0].*))
 t.eq('Foo', stmts[0].!func_decl.parent.?.name())
 t.eq('foo', stmts[0].!func_decl.name.name())

@@ -62,7 +62,7 @@ type UnionFind:
     parent []int
     size   []int
 
-fn UnionFind :: new(n int) -> UnionFind:
+fn UnionFind::new(n int) -> UnionFind:
     var uf UnionFind = {parent=[]int(n, 0), size=[]int(n, 1)}
     for 0..n |i|:
         uf.parent[i] = i

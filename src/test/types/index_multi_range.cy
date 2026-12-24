@@ -8,7 +8,7 @@ type Grid:
     cols int
     d    []float
 
-fn Grid :: new(rows int, cols int) -> Grid:
+fn Grid::new(rows int, cols int) -> Grid:
     var d []float = {}
     for 0..rows*cols |i|:
         d += float(i)

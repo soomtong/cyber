@@ -397,6 +397,27 @@ Inst fiber_end_code[1] = { CodeFIBER_END };
         } \
     } while (false)
 
+// The two forms of a comparison with a jump. The end of a loop runs the checkpoint in both directions: the test at the
+// start of the loop would have come after a backward `JUMP`, which is a checkpoint too.
+#define COND_JUMP(name, test) \
+    CASE(J_##name): { \
+        if (test) { \
+            pc += pc[3]; \
+            NEXT(); \
+        } \
+        pc += 4; \
+        NEXT(); \
+    } \
+    CASE(LOOP_##name): { \
+        CHECKPOINT(); \
+        if (test) { \
+            pc -= pc[3]; \
+            NEXT(); \
+        } \
+        pc += 4; \
+        NEXT(); \
+    }
+
 #define INTEGER_UNOP(...) \
     u16 dst = pc[1]; \
     i64 val = BITCAST(i64, stack[pc[2]]); \
@@ -513,10 +534,58 @@ ResultCode execBytecode(ZThread* t) {
         JENTRY(JUMP_F),
         JENTRY(JUMP_T),
         JENTRY(JUMP),
+        JENTRY(J_LT),
+        JENTRY(J_LE),
+        JENTRY(J_ULT),
+        JENTRY(J_ULE),
+        JENTRY(J_EQ),
+        JENTRY(J_NE),
+        JENTRY(J_LT_K),
+        JENTRY(J_GE_K),
+        JENTRY(J_ULT_K),
+        JENTRY(J_UGE_K),
+        JENTRY(J_EQ_K),
+        JENTRY(J_NE_K),
+        JENTRY(J_EQ_8),
+        JENTRY(J_NE_8),
+        JENTRY(J_EQ_8K),
+        JENTRY(J_NE_8K),
+        JENTRY(J_FLT),
+        JENTRY(J_FLE),
+        JENTRY(J_FNLT),
+        JENTRY(J_FNLE),
+        JENTRY(J_FEQ),
+        JENTRY(J_FNE),
+        JENTRY(LOOP_LT),
+        JENTRY(LOOP_LE),
+        JENTRY(LOOP_ULT),
+        JENTRY(LOOP_ULE),
+        JENTRY(LOOP_EQ),
+        JENTRY(LOOP_NE),
+        JENTRY(LOOP_LT_K),
+        JENTRY(LOOP_GE_K),
+        JENTRY(LOOP_ULT_K),
+        JENTRY(LOOP_UGE_K),
+        JENTRY(LOOP_EQ_K),
+        JENTRY(LOOP_NE_K),
+        JENTRY(LOOP_EQ_8),
+        JENTRY(LOOP_NE_8),
+        JENTRY(LOOP_EQ_8K),
+        JENTRY(LOOP_NE_8K),
+        JENTRY(LOOP_FLT),
+        JENTRY(LOOP_FLE),
+        JENTRY(LOOP_FNLT),
+        JENTRY(LOOP_FNLE),
+        JENTRY(LOOP_FEQ),
+        JENTRY(LOOP_FNE),
+        JENTRY(LOOP_T),
+        JENTRY(LOOP_F),
         JENTRY(ReleaseOpt),
         JENTRY(Release),
         JENTRY(DTOR_STR),
         JENTRY(COPY_STR),
+        JENTRY(DTOR_STR_L),
+        JENTRY(COPY_STR_L),
         JENTRY(CHK_STK),
         JENTRY(CALL),
         JENTRY(CALL_HOST),
@@ -534,6 +603,8 @@ ResultCode execBytecode(ZThread* t) {
         JENTRY(LOAD_3W),
         JENTRY(LOAD_4W),
         JENTRY(LOAD_N),
+        JENTRY(LOAD_8X),
+        JENTRY(LOAD_64X),
         JENTRY(CLOSURE),
         JENTRY(CMP_8),
         JENTRY(CMP),
@@ -581,6 +652,8 @@ ResultCode execBytecode(ZThread* t) {
         JENTRY(STORE_3W),
         JENTRY(STORE_4W),
         JENTRY(STORE_N),
+        JENTRY(STORE_8X),
+        JENTRY(STORE_64X),
         JENTRY(MEMSETZ),
         JENTRY(RET_GEN),
         JENTRY(RET_Y),
@@ -619,6 +692,11 @@ ResultCode execBytecode(ZThread* t) {
         JENTRY(SubOvf),
         JENTRY(MulOvf),
         JENTRY(AddI16Ovf),
+        JENTRY(MulI16Ovf),
+        JENTRY(IDIV_K),
+        JENTRY(IMOD_K),
+        JENTRY(LSL_K),
+        JENTRY(LSR_K),
         JENTRY(NegOvf),
         JENTRY(ZEXT),
         JENTRY(SEXT),
@@ -929,6 +1007,48 @@ beginSwitch:
         pc += offset;
         NEXT();
     }
+    // `J_x left right offset` compares two registers, or a register and an immediate (`_K`), and jumps forward.
+    // `FNLT` · `FNLE` are not `FLE` · `FLT` with the operands swapped: they also jump for a NaN.
+    COND_JUMP(LT, (i64)stack[pc[1]] < (i64)stack[pc[2]])
+    COND_JUMP(LE, (i64)stack[pc[1]] <= (i64)stack[pc[2]])
+    COND_JUMP(ULT, stack[pc[1]] < stack[pc[2]])
+    COND_JUMP(ULE, stack[pc[1]] <= stack[pc[2]])
+    COND_JUMP(EQ, stack[pc[1]] == stack[pc[2]])
+    COND_JUMP(NE, stack[pc[1]] != stack[pc[2]])
+    COND_JUMP(LT_K, (i64)stack[pc[1]] < (i64)(i16)pc[2])
+    COND_JUMP(GE_K, (i64)stack[pc[1]] >= (i64)(i16)pc[2])
+    COND_JUMP(ULT_K, stack[pc[1]] < (u64)pc[2])
+    COND_JUMP(UGE_K, stack[pc[1]] >= (u64)pc[2])
+    COND_JUMP(EQ_K, (i64)stack[pc[1]] == (i64)(i16)pc[2])
+    COND_JUMP(NE_K, (i64)stack[pc[1]] != (i64)(i16)pc[2])
+    COND_JUMP(EQ_8, (u8)stack[pc[1]] == (u8)stack[pc[2]])
+    COND_JUMP(NE_8, (u8)stack[pc[1]] != (u8)stack[pc[2]])
+    COND_JUMP(EQ_8K, (u8)stack[pc[1]] == (u8)pc[2])
+    COND_JUMP(NE_8K, (u8)stack[pc[1]] != (u8)pc[2])
+    COND_JUMP(FLT, (VALUE_AS_FLOAT(stack[pc[1]]) < VALUE_AS_FLOAT(stack[pc[2]])))
+    COND_JUMP(FLE, (VALUE_AS_FLOAT(stack[pc[1]]) <= VALUE_AS_FLOAT(stack[pc[2]])))
+    COND_JUMP(FNLT, !(VALUE_AS_FLOAT(stack[pc[1]]) < VALUE_AS_FLOAT(stack[pc[2]])))
+    COND_JUMP(FNLE, !(VALUE_AS_FLOAT(stack[pc[1]]) <= VALUE_AS_FLOAT(stack[pc[2]])))
+    COND_JUMP(FEQ, (VALUE_AS_FLOAT(stack[pc[1]]) == VALUE_AS_FLOAT(stack[pc[2]])))
+    COND_JUMP(FNE, (VALUE_AS_FLOAT(stack[pc[1]]) != VALUE_AS_FLOAT(stack[pc[2]])))
+    CASE(LOOP_T): {
+        CHECKPOINT();
+        if (*(bool*)&stack[pc[1]]) {
+            pc -= pc[2];
+            NEXT();
+        }
+        pc += 3;
+        NEXT();
+    }
+    CASE(LOOP_F): {
+        CHECKPOINT();
+        if (!*(bool*)&stack[pc[1]]) {
+            pc -= pc[2];
+            NEXT();
+        }
+        pc += 3;
+        NEXT();
+    }
     CASE(ReleaseOpt): {
         // The option is a pointer: on wasm32 only the lower half of the register is its value.
         if ((uintptr_t)stack[pc[1]] == 0) {
@@ -968,7 +1088,28 @@ beginSwitch:
         pc += 3;
         NEXT();
     }
+    // `DTOR_STR` and `COPY_STR` of a string in the registers of this frame.
+    CASE(DTOR_STR_L): {
+        String* str = (String*)(stack + pc[1]);
+        if (str->buf != 0) {
+            release(t, (HeapObject*)str->buf);
+        }
+        pc += 2;
+        NEXT();
+    }
+    CASE(COPY_STR_L): {
+        String val = *(String*)(stack + pc[2]);
+        if (val.buf != 0) {
+            retain(t, (HeapObject*)val.buf);
+        }
+        *(String*)(stack + pc[1]) = val;
+        pc += 3;
+        NEXT();
+    }
     CASE(CHK_STK): {
+#if !TRACE
+    check_stack:;
+#endif
         u16 ret_size = pc[1];
         u16 frame_size = pc[2];
         // Update fp before stack check so it can be reliably at ret.
@@ -993,6 +1134,12 @@ beginSwitch:
         stack[1] = (uintptr_t)(pc + CALL_INST_LEN);
         stack[2] = ret_fp;
         pc = (Inst*)READ_U48(2);
+#if !TRACE
+        // A function starts with `CHK_STK`. Running it here saves a dispatch.
+        if (LIKELY(*(u8*)pc == CodeCHK_STK)) {
+            goto check_stack;
+        }
+#endif
         NEXT();
     }
     CASE(CALL_HOST): {
@@ -1178,6 +1325,19 @@ beginSwitch:
         u16 size = pc[4];
         memcpy(dst, ptr + offset, size);
         pc += 5;
+        NEXT();
+    }
+    // `AddMulI16` and a load through its result: dst, base, index, scale, offset.
+    CASE(LOAD_8X): {
+        u8* ptr = (u8*)(uintptr_t)(stack[pc[2]] + stack[pc[3]] * (u64)pc[4]);
+        stack[pc[1]] = *(ptr + pc[5]);
+        pc += 6;
+        NEXT();
+    }
+    CASE(LOAD_64X): {
+        u8* ptr = (u8*)(uintptr_t)(stack[pc[2]] + stack[pc[3]] * (u64)pc[4]);
+        stack[pc[1]] = *(Value*)(ptr + pc[5]);
+        pc += 6;
         NEXT();
     }
     CASE(CLOSURE): {
@@ -1448,6 +1608,19 @@ beginSwitch:
         u16 size = pc[4];
         memcpy(dst + offset, src, size);
         pc += 5;
+        NEXT();
+    }
+    // `AddMulI16` and a store through its result: base, index, scale, offset, src.
+    CASE(STORE_8X): {
+        u8* ptr = (u8*)(uintptr_t)(stack[pc[1]] + stack[pc[2]] * (u64)pc[3]);
+        *(ptr + pc[4]) = *(u8*)&stack[pc[5]];
+        pc += 6;
+        NEXT();
+    }
+    CASE(STORE_64X): {
+        u8* ptr = (u8*)(uintptr_t)(stack[pc[1]] + stack[pc[2]] * (u64)pc[3]);
+        *(Value*)(ptr + pc[4]) = stack[pc[5]];
+        pc += 6;
         NEXT();
     }
     CASE(MEMSETZ): {
@@ -1885,6 +2058,41 @@ beginSwitch:
         }
         stack[dst] = BITCAST(u64, res);
         pc += 5;
+        NEXT();
+    }
+    CASE(MulI16Ovf): {
+        u16 dst = pc[1];
+        u16 bits = pc[4];
+        i64 left = sextBits(stack[pc[2]], bits);
+        i64 res;
+        if (__builtin_mul_overflow(left, (i64)BITCAST(i16, pc[3]), &res) || !fitsBits(res, bits)) {
+            panicIntOverflow(t);
+            RETURN(RES_PANIC);
+        }
+        stack[dst] = BITCAST(u64, res);
+        pc += 5;
+        NEXT();
+    }
+    // The 64-bit `IDIV` and `IMOD` by a constant that is not 0 or -1, so nothing is checked.
+    CASE(IDIV_K): {
+        stack[pc[1]] = BITCAST(u64, BITCAST(i64, stack[pc[2]]) / (i64)BITCAST(i16, pc[3]));
+        pc += 4;
+        NEXT();
+    }
+    CASE(IMOD_K): {
+        stack[pc[1]] = BITCAST(u64, BITCAST(i64, stack[pc[2]]) % (i64)BITCAST(i16, pc[3]));
+        pc += 4;
+        NEXT();
+    }
+    // The amount is less than 64.
+    CASE(LSL_K): {
+        stack[pc[1]] = stack[pc[2]] << (pc[3] & 63);
+        pc += 4;
+        NEXT();
+    }
+    CASE(LSR_K): {
+        stack[pc[1]] = stack[pc[2]] >> (pc[3] & 63);
+        pc += 4;
         NEXT();
     }
     CASE(NegOvf): {

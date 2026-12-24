@@ -19,7 +19,7 @@ panic을 내 호스트 프로세스가 abort했다(발견 이슈 F-08 · F-09 ·
 ## 한계 표
 
 사용자 문서(`docs/docs.md`)는 Local variables 절에 지역 변수 256, 매개변수 255, 필드 255와 점프 거리(32767, `else` 없는
-`if` 본문은 65535)를, 문자열 절에 리터럴 65535바이트를 적었다. 아래 표가 전체다.
+`if` 본문과 비교 하나가 조건인 루프는 65535)를, 문자열 절에 리터럴 65535바이트를 적었다. 아래 표가 전체다.
 
 | 대상 | 한계 | 폭이 좁은 곳 | 넘으면 | 상태 |
 | --- | --- | --- | --- | --- |
@@ -32,6 +32,7 @@ panic을 내 호스트 프로세스가 abort했다(발견 이슈 F-08 · F-09 ·
 | 문자열 리터럴 길이(보간 문자열의 조각 포함) | 65535바이트 | `pushConstString`의 `len << 48`(16비트), `vm.c` `CONST_STR` | `String literal too long. A string literal can have at most 65535 bytes. Split it and join the parts at runtime.` | `10f8290b` 컴파일 오류. `bc_emit.max_str_literal_len`, F-24. 수정 전에는 길이가 잘렸다(65536 → 0, 70000 → 4464) |
 | 점프 거리. `jump`(`break` · `continue` · 루프 끝 · if 갈래 끝) · `release` · `release_opt` | 32767 명령 슬롯 | `vm.c` `JUMP`의 `int16_t`, `Inst.val u16` | `Function body too large. A jump can span at most 32767 bytecode slots. Move part of the body into another function.` | `8560b025` 컴파일 오류. `chunk.zig` `checkJump` · `backJump`(`patchJumpToCurPc` · `patchBreaks` · `patchForBlockJumps` · `pushJumpBackTo`), F-09 |
 | 조건 점프 거리. `jump_f` · `jump_t`(앞으로만) | 65535 명령 슬롯 | `vm.c` `JUMP_F` · `JUMP_T`의 `pc += pc[2]`(부호 없음) | 같은 메시지, 65535 | `8560b025`. `patchJumpCondToCurPc` · `patchJumpNotCondToCurPc`. 수정 전: 32768~65535 슬롯의 앞 `jump`는 VM이 음수로 읽어 세그폴트, 그 이상은 `@intCast` panic |
+| 비교하며 뛰는 점프 거리. `j_x`(앞) · `loop_x`(뒤, 루프 끝에 복제한 조건) | 65535 명령 슬롯 | `vm.c`의 거리 칸 `u16` | 같은 메시지, 65535 | 2026-12-25 JIT 계획 1단계에서 추가. `mir_bc.zig`의 fixup `.test_`, `genHeadCopy` |
 | 한 청크의 함수 수 · 심볼 수 | u32 | `FuncSig.id` 등 | 실질적으로 닿지 않음 | 한계 아님 |
 | 소스 파일 크기 | 16777215바이트(16 MiB - 1) | `tokenizer.Token.head`의 시작 위치 24비트 | `The source is N bytes. A source can be at most 16 MiB (16777215 bytes). Split it into modules, or read large data at run time.`(TokenError, 위치 1:1) | 2026-12-11 오류, findings O-17. `Tokenizer.tokenize` 시작에서 `MaxSrcLen`. 수정 전에는 시작 위치가 감겨 오류 위치가 틀리고, 이름을 잘린 텍스트로 읽어 맞는 프로그램을 거부했다. `cyber fmt`는 파일을 `1 << 24`바이트까지만 읽어(`format_cli.zig`) 'StreamTooLong'이고, stdin이나 `format()`은 'Source is too large.' |
 | 식 · 문장의 중첩(sema) | 256단 | 네이티브 스택. Debug에서 호출 한 단 약 85 KiB, `+` 한 단 약 59 KiB, ReleaseSafe는 약 25 KiB | `The code nests too deeply. Expressions and statements can nest at most 256 levels. Move inner parts into local variables or functions.` | 2026-12-11 오류, findings N-21. `sema.enterNest`가 `semaExprNoCheck` · `semaStmt`에서 `Compiler.sema_nest`를 센다. 식 가운데서 검사하는 템플릿 본문도 같은 스택 위에 있으므로 청크를 건너 센다. 수정 전에는 `+` 300개 한 줄, 괄호 400겹, 호출 200겹(Debug)이 출력 없이 segfault 139 |

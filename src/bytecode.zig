@@ -13,7 +13,7 @@ const bc_emit = @import("bc_emit.zig");
 
 /// Surface bad inst generation by recording just the opcodes and comparing that by walking the bytecode.
 /// Used with `checkBytecode`.
-const RecordOpcodes = builtin.mode == .debug and false;
+pub const RecordOpcodes = builtin.mode == .debug and false;
 
 pub const StringSlice = struct {
     idx: u64,
@@ -650,6 +650,30 @@ pub fn write_inst(vm: *cy.VM, w: *std.Io.Writer, code: OpCode, chunk_id: ?usize,
             const right_amt: i16 = @bitCast(pc[3].val);
             try w.print("%{} = %{} + {} i{}", .{pc[1].val, pc[2].val, right_amt, pc[4].val});
         },
+        .mul_i16_ovf => {
+            try w.print("%{} = %{} * {} i{}", .{pc[1].val, pc[2].val, @as(i16, @bitCast(pc[3].val)), pc[4].val});
+        },
+        .idiv_k, .imod_k, .lsl_k, .lsr_k => {
+            const op: []const u8 = switch (code) {
+                .idiv_k => "/",
+                .imod_k => "%",
+                .lsl_k => "<<",
+                else => ">>",
+            };
+            try w.print("%{} = %{} {s} {}", .{pc[1].val, pc[2].val, op, @as(i16, @bitCast(pc[3].val))});
+        },
+        .load_8x, .load_64x => {
+            try w.print("%{} = [%{} + %{} * {} + {}]", .{pc[1].val, pc[2].val, pc[3].val, pc[4].val, pc[5].val});
+        },
+        .store_8x, .store_64x => {
+            try w.print("[%{} + %{} * {} + {}] = %{}", .{pc[1].val, pc[2].val, pc[3].val, pc[4].val, pc[5].val});
+        },
+        .dtor_str_l => {
+            try w.print("%{}", .{pc[1].val});
+        },
+        .copy_str_l => {
+            try w.print("%{} = %{}", .{pc[1].val, pc[2].val});
+        },
         .neg_ovf => {
             try w.print("%{} = -%{} i{}", .{pc[1].val, pc[2].val, pc[3].val});
         },
@@ -788,7 +812,33 @@ pub fn write_inst(vm: *cy.VM, w: *std.Io.Writer, code: OpCode, chunk_id: ?usize,
             const offset = pc[4].val;
             try w.print("%{} = %{}.!{} + {}", .{dst, choice_s, tag, offset});
         },
-        else => {},
+        .loop_t, .loop_f => {
+            const not = if (code == .loop_f) "!" else "";
+            if (pc_off) |off| {
+                try w.print("if ({s}%{}) jmp @{}", .{not, pc[1].val, off - pc[2].val});
+            } else {
+                try w.print("if ({s}%{}) jmp {*}", .{not, pc[1].val, pc - pc[2].val});
+            }
+        },
+        else => {
+            const name = @tagName(code);
+            const loop = std.mem.startsWith(u8, name, "loop_");
+            if (loop or std.mem.startsWith(u8, name, "j_")) {
+                if (!std.mem.endsWith(u8, name, "k")) {
+                    try w.print("%{}, %{}", .{pc[1].val, pc[2].val});
+                } else if (std.mem.find(u8, name, "_u") != null) {
+                    try w.print("%{}, {}", .{pc[1].val, pc[2].val});
+                } else {
+                    try w.print("%{}, {}", .{pc[1].val, @as(i16, @bitCast(pc[2].val))});
+                }
+                const dist: usize = pc[3].val;
+                if (pc_off) |off| {
+                    try w.print(" jmp @{}", .{if (loop) off - dist else off + dist});
+                } else {
+                    try w.print(" jmp {*}", .{if (loop) pc - dist else pc + dist});
+                }
+            }
+        },
     }
 
     if (opts.extra) |extra| {
@@ -900,6 +950,15 @@ test "getInstLenAt" {
     try t.eq(vmc.CALL_INST_LEN, getInstLenAt(@ptrCast(&code)));
 }
 
+/// The `loop_x` of a `j_x`, or of `jump_t` · `jump_f`.
+pub fn loopOf(code: OpCode) OpCode {
+    return switch (code) {
+        .jump_t => .loop_t,
+        .jump_f => .loop_f,
+        else => @fromBackingInt(@as(u8, @intCast(@backingInt(code) + (vmc.CodeLOOP_LT - vmc.CodeJ_LT)))),
+    };
+}
+
 pub fn getInstLenAt(pc: [*]const Inst) u8 {
     switch (pc[0].opcode()) {
         .end,
@@ -919,6 +978,7 @@ pub fn getInstLenAt(pc: [*]const Inst) u8 {
         .true,
         .false,
         .dtor_str,
+        .dtor_str_l,
         .ret_n,
         .call_ptr,
         .call_union,
@@ -927,6 +987,7 @@ pub fn getInstLenAt(pc: [*]const Inst) u8 {
         },
         .fiber_resume,
         .copy_str,
+        .copy_str_l,
         .const_16s,
         .const_16 => {
             return 3;
@@ -953,6 +1014,8 @@ pub fn getInstLenAt(pc: [*]const Inst) u8 {
         // .sliceList,
         .jump_t,
         .jump_f,
+        .loop_t,
+        .loop_f,
         .extern_func,
         .call_trait,
         .mov,
@@ -1026,6 +1089,54 @@ pub fn getInstLenAt(pc: [*]const Inst) u8 {
         .ule,
         .uge,
         .add_i16,
+        .idiv_k,
+        .imod_k,
+        .lsl_k,
+        .lsr_k,
+        .j_lt,
+        .j_le,
+        .j_ult,
+        .j_ule,
+        .j_eq,
+        .j_ne,
+        .j_lt_k,
+        .j_ge_k,
+        .j_ult_k,
+        .j_uge_k,
+        .j_eq_k,
+        .j_ne_k,
+        .j_eq_8,
+        .j_ne_8,
+        .j_eq_8k,
+        .j_ne_8k,
+        .j_flt,
+        .j_fle,
+        .j_fnlt,
+        .j_fnle,
+        .j_feq,
+        .j_fne,
+        .loop_lt,
+        .loop_le,
+        .loop_ult,
+        .loop_ule,
+        .loop_eq,
+        .loop_ne,
+        .loop_lt_k,
+        .loop_ge_k,
+        .loop_ult_k,
+        .loop_uge_k,
+        .loop_eq_k,
+        .loop_ne_k,
+        .loop_eq_8,
+        .loop_ne_8,
+        .loop_eq_8k,
+        .loop_ne_8k,
+        .loop_flt,
+        .loop_fle,
+        .loop_fnlt,
+        .loop_fnle,
+        .loop_feq,
+        .loop_fne,
         .mov_n,
         .new,
         .const_32,
@@ -1053,6 +1164,7 @@ pub fn getInstLenAt(pc: [*]const Inst) u8 {
         .sub_ovf,
         .mul_ovf,
         .add_i16_ovf,
+        .mul_i16_ovf,
         .cast => {
             return 5;
         },
@@ -1068,6 +1180,10 @@ pub fn getInstLenAt(pc: [*]const Inst) u8 {
             return 5;
         },
         .chk_err_set,
+        .load_8x,
+        .load_64x,
+        .store_8x,
+        .store_64x,
         .const_64 => {
             return 6;
         },
@@ -1123,10 +1239,63 @@ pub const OpCode = enum(u8) {
     /// Jumps the pc by an 16-bit integer offset.
     jump = vmc.CodeJUMP,
 
+    /// A comparison and a jump forward: left, right (a register, or an immediate for `_k`), distance.
+    j_lt = vmc.CodeJ_LT,
+    j_le = vmc.CodeJ_LE,
+    j_ult = vmc.CodeJ_ULT,
+    j_ule = vmc.CodeJ_ULE,
+    j_eq = vmc.CodeJ_EQ,
+    j_ne = vmc.CodeJ_NE,
+    j_lt_k = vmc.CodeJ_LT_K,
+    j_ge_k = vmc.CodeJ_GE_K,
+    j_ult_k = vmc.CodeJ_ULT_K,
+    j_uge_k = vmc.CodeJ_UGE_K,
+    j_eq_k = vmc.CodeJ_EQ_K,
+    j_ne_k = vmc.CodeJ_NE_K,
+    j_eq_8 = vmc.CodeJ_EQ_8,
+    j_ne_8 = vmc.CodeJ_NE_8,
+    j_eq_8k = vmc.CodeJ_EQ_8K,
+    j_ne_8k = vmc.CodeJ_NE_8K,
+    j_flt = vmc.CodeJ_FLT,
+    j_fle = vmc.CodeJ_FLE,
+    j_fnlt = vmc.CodeJ_FNLT,
+    j_fnle = vmc.CodeJ_FNLE,
+    j_feq = vmc.CodeJ_FEQ,
+    j_fne = vmc.CodeJ_FNE,
+
+    /// The same at the end of a loop: a checkpoint, the comparison and a jump back (`loopOf`).
+    loop_lt = vmc.CodeLOOP_LT,
+    loop_le = vmc.CodeLOOP_LE,
+    loop_ult = vmc.CodeLOOP_ULT,
+    loop_ule = vmc.CodeLOOP_ULE,
+    loop_eq = vmc.CodeLOOP_EQ,
+    loop_ne = vmc.CodeLOOP_NE,
+    loop_lt_k = vmc.CodeLOOP_LT_K,
+    loop_ge_k = vmc.CodeLOOP_GE_K,
+    loop_ult_k = vmc.CodeLOOP_ULT_K,
+    loop_uge_k = vmc.CodeLOOP_UGE_K,
+    loop_eq_k = vmc.CodeLOOP_EQ_K,
+    loop_ne_k = vmc.CodeLOOP_NE_K,
+    loop_eq_8 = vmc.CodeLOOP_EQ_8,
+    loop_ne_8 = vmc.CodeLOOP_NE_8,
+    loop_eq_8k = vmc.CodeLOOP_EQ_8K,
+    loop_ne_8k = vmc.CodeLOOP_NE_8K,
+    loop_flt = vmc.CodeLOOP_FLT,
+    loop_fle = vmc.CodeLOOP_FLE,
+    loop_fnlt = vmc.CodeLOOP_FNLT,
+    loop_fnle = vmc.CodeLOOP_FNLE,
+    loop_feq = vmc.CodeLOOP_FEQ,
+    loop_fne = vmc.CodeLOOP_FNE,
+    loop_t = vmc.CodeLOOP_T,
+    loop_f = vmc.CodeLOOP_F,
+
     release_opt = vmc.CodeReleaseOpt,
     release = vmc.CodeRelease,
     dtor_str = vmc.CodeDTOR_STR,
     copy_str = vmc.CodeCOPY_STR,
+    /// `dtor_str` and `copy_str` of a string in registers.
+    dtor_str_l = vmc.CodeDTOR_STR_L,
+    copy_str_l = vmc.CodeCOPY_STR_L,
 
     chk_stk = vmc.CodeCHK_STK,
     call = vmc.CodeCALL,
@@ -1146,6 +1315,9 @@ pub const OpCode = enum(u8) {
     load_3w = vmc.CodeLOAD_3W,
     load_4w = vmc.CodeLOAD_4W,
     load_n = vmc.CodeLOAD_N,
+    /// `add_mul_i16` and a load: dst, base, index, scale, offset.
+    load_8x = vmc.CodeLOAD_8X,
+    load_64x = vmc.CodeLOAD_64X,
 
     closure = vmc.CodeCLOSURE,
     cmp_8 = vmc.CodeCMP_8,
@@ -1200,6 +1372,9 @@ pub const OpCode = enum(u8) {
     store_3w = vmc.CodeSTORE_3W,
     store_4w = vmc.CodeSTORE_4W,
     store_n = vmc.CodeSTORE_N,
+    /// `add_mul_i16` and a store: base, index, scale, offset, src.
+    store_8x = vmc.CodeSTORE_8X,
+    store_64x = vmc.CodeSTORE_64X,
     memsetz = vmc.CodeMEMSETZ,
 
     ret_gen = vmc.CodeRET_GEN,
@@ -1239,6 +1414,12 @@ pub const OpCode = enum(u8) {
     sub_ovf = vmc.CodeSubOvf,
     mul_ovf = vmc.CodeMulOvf,
     add_i16_ovf = vmc.CodeAddI16Ovf,
+    mul_i16_ovf = vmc.CodeMulI16Ovf,
+    /// 64-bit operations with an immediate right operand that needs no check.
+    idiv_k = vmc.CodeIDIV_K,
+    imod_k = vmc.CodeIMOD_K,
+    lsl_k = vmc.CodeLSL_K,
+    lsr_k = vmc.CodeLSR_K,
     neg_ovf = vmc.CodeNegOvf,
     zext = vmc.CodeZEXT,
     sext = vmc.CodeSEXT,
@@ -1276,7 +1457,7 @@ pub const OpCode = enum(u8) {
 };
 
 test "bytecode internals." {
-    try t.eq(145, std.enums.values(OpCode).len);
+    try t.eq(202, std.enums.values(OpCode).len);
     try t.eq(@sizeOf(Inst), 2);
     try t.eq(@sizeOf(DebugSym), 16);
 }

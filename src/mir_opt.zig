@@ -402,7 +402,7 @@ const UseKind = enum { read, write, borrow };
 /// Calls `v.use(place, kind)` for each place of a statement. The destination of an assignment comes before its
 /// operands, and the destination of an intrinsic after them. The place is passed by pointer so that a pass can change
 /// it. That is allowed because the operand lists of a body are in its arena.
-fn stmtPlaces(s: *mir.Stmt, v: anytype) !void {
+pub fn stmtPlaces(s: *mir.Stmt, v: anytype) !void {
     switch (s.kind) {
         .assign => |*a| {
             try v.use(&a.place, .write);
@@ -442,7 +442,7 @@ fn stmtPlaces(s: *mir.Stmt, v: anytype) !void {
 }
 
 /// Like `stmtPlaces` for a terminator: a call's callee operand, its arguments, then its destination.
-fn termPlaces(t: *mir.Terminator, v: anytype) !void {
+pub fn termPlaces(t: *mir.Terminator, v: anytype) !void {
     switch (t.kind) {
         .goto, .return_, .return_gen, .yield_end, .cancel_return, .unreachable_, .panic => {},
         .switch_ => |*s| try opPlace(&s.discr, v),

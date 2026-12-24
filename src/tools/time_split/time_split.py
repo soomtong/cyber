@@ -53,14 +53,23 @@ GROUPS = {
     "move": "MOV MOV_2 MOV_3 MOV_4 MOV_N CONST_64 CONST_STR CONST_16S CONST_16 CONST_32 True False ADDR ZEXT SEXT "
     "GLOBAL_ADDR FN_VM FN_HOST FN_UNION Cast CastAbstract Captured",
     "memory": "LOAD_8 LOAD_16 LOAD_32 LOAD_64 LOAD_2W LOAD_3W LOAD_4W LOAD_N STORE_8 STORE_16 STORE_32 STORE_64 "
-    "STORE_2W STORE_3W STORE_4W STORE_N MEMSETZ UnwrapAddr UnwrapNZ",
+    "STORE_2W STORE_3W STORE_4W STORE_N LOAD_8X LOAD_64X "
+    "STORE_8X STORE_64X MEMSETZ UnwrapAddr UnwrapNZ",
     "branch": "JUMP_F JUMP_T JUMP CMP_8 CMP CMP_STR LNOT IsZero LT GT LE GE ULT ULE UGT UGE FEQ FLT FGT FLE FGE FEQ32 "
-    "FLT32 FGT32 FLE32 FGE32",
+    "FLT32 FGT32 FLE32 FGE32 LOOP_T LOOP_F "
+    # `J_x` and `LOOP_x`: a comparison with a jump.
+    + " ".join(
+        f"{jump}_{test}"
+        for jump in ("J", "LOOP")
+        for test in "LT LE ULT ULE EQ NE LT_K GE_K ULT_K UGE_K EQ_K NE_K EQ_8 NE_8 EQ_8K NE_8K FLT FLE FNLT FNLE FEQ "
+        "FNE".split()
+    ),
     "call": "CHK_STK CALL CALL_HOST CALL_TRAIT RET_0 RET RET_N CALL_PTR CALL_UNION RET_GEN RET_Y GEN_NEXT GEN_END "
     "FIBER_RESUME SUSPEND FIBER_END AWAIT",
-    "refcount": "ReleaseOpt Release DTOR_STR COPY_STR RetainNZ Retain NEW Trait CLOSURE",
+    "refcount": "ReleaseOpt Release DTOR_STR DTOR_STR_L COPY_STR COPY_STR_L RetainNZ Retain NEW Trait CLOSURE",
     "arithmetic": "FADD32 FSUB32 FMUL32 FDIV32 FMOD32 FNEG32 FADD FSUB FMUL FDIV FMOD FNEG AND And64 OR XOR NOT LSL "
-    "LSR ASR Add AddI16 AddMulI16 Sub IMUL MUL IDIV DIV Pow IMOD MOD Neg AddOvf SubOvf MulOvf AddI16Ovf NegOvf F2I "
+    "LSR ASR Add AddI16 AddMulI16 Sub IMUL MUL IDIV DIV Pow IMOD MOD Neg AddOvf SubOvf MulOvf AddI16Ovf MulI16Ovf IDIV_K "
+    "IMOD_K LSL_K LSR_K NegOvf F2I "
     "F32_2I I2F I2F32 U2F U2F32 FABS F32ABS",
 }
 GROUP_OF = {op: group for group, ops in GROUPS.items() for op in ops.split()}

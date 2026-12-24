@@ -250,6 +250,8 @@ pub const Cache = struct {
     call_leads: std.ArrayList(LocalId) = .empty,
     pending: std.ArrayList(PendingSlot) = .empty,
     across_calls: std.ArrayList(LocalId) = .empty,
+    reads: std.ArrayList(u8) = .empty,
+    pred_counts: std.ArrayList(u8) = .empty,
 
     pub fn deinit(self: *Cache, alloc: std.mem.Allocator) void {
         self.coalesce.deinit(alloc);
@@ -268,6 +270,8 @@ pub const Cache = struct {
         self.call_leads.deinit(alloc);
         self.pending.deinit(alloc);
         self.across_calls.deinit(alloc);
+        self.reads.deinit(alloc);
+        self.pred_counts.deinit(alloc);
         if (self.body) |*b| b.deinit();
         self.lower.deinit(alloc);
         self.regs.deinit(alloc);
@@ -361,9 +365,128 @@ const Fixup = struct {
     pc: u32,
     /// `resume_gen` · `resume_y`: the resume offset of a `ret_gen` (operand 4) or a `ret_y` (operand 2), which the
     /// VM reads as unsigned.
-    kind: enum { jump, cond, resume_gen, resume_y },
+    kind: enum { jump, cond, test_, resume_gen, resume_y },
     target: BlockId,
     node: *ast.Node,
+};
+
+/// The condition of a jump: a `bool` in a register, or a comparison that the jump makes itself.
+const Cond = union(enum) {
+    reg: Reg,
+    test_: Test,
+
+    const Test = struct {
+        /// With an immediate one of `lt`, `ge`, `ult`, `uge`, `eq` and `ne`.
+        cond: ir.Condition,
+        kind: enum { reg, imm, reg8, imm8, f64_ },
+        left: Reg,
+        right: u16,
+    };
+
+    /// A `j_x` with its operands.
+    const Inst = struct { code: cy.OpCode, left: Reg, right: u16 };
+
+    /// The instruction that jumps when the result of the comparison is `when`.
+    fn inst(t: Test, when: bool) Inst {
+        const l = t.left;
+        const r = t.right;
+        if (t.kind == .f64_) {
+            // A comparison with a NaN is false, so the opposite of `a < b` is not `b <= a`.
+            return switch (t.cond) {
+                .eq => .{ .code = if (when) .j_feq else .j_fne, .left = l, .right = r },
+                .ne => .{ .code = if (when) .j_fne else .j_feq, .left = l, .right = r },
+                .lt => .{ .code = if (when) .j_flt else .j_fnlt, .left = l, .right = r },
+                .le => .{ .code = if (when) .j_fle else .j_fnle, .left = l, .right = r },
+                .gt => .{ .code = if (when) .j_flt else .j_fnlt, .left = r, .right = l },
+                .ge => .{ .code = if (when) .j_fle else .j_fnle, .left = r, .right = l },
+                else => unreachable,
+            };
+        }
+        const cond: ir.Condition = if (when) t.cond else switch (t.cond) {
+            .eq => .ne,
+            .ne => .eq,
+            .lt => .ge,
+            .le => .gt,
+            .gt => .le,
+            .ge => .lt,
+            .ult => .uge,
+            .ule => .ugt,
+            .ugt => .ule,
+            .uge => .ult,
+        };
+        return switch (t.kind) {
+            .reg => switch (cond) {
+                .eq => .{ .code = .j_eq, .left = l, .right = r },
+                .ne => .{ .code = .j_ne, .left = l, .right = r },
+                .lt => .{ .code = .j_lt, .left = l, .right = r },
+                .le => .{ .code = .j_le, .left = l, .right = r },
+                .gt => .{ .code = .j_lt, .left = r, .right = l },
+                .ge => .{ .code = .j_le, .left = r, .right = l },
+                .ult => .{ .code = .j_ult, .left = l, .right = r },
+                .ule => .{ .code = .j_ule, .left = l, .right = r },
+                .ugt => .{ .code = .j_ult, .left = r, .right = l },
+                .uge => .{ .code = .j_ule, .left = r, .right = l },
+            },
+            .imm => .{ .left = l, .right = r, .code = switch (cond) {
+                .eq => .j_eq_k,
+                .ne => .j_ne_k,
+                .lt => .j_lt_k,
+                .ge => .j_ge_k,
+                .ult => .j_ult_k,
+                .uge => .j_uge_k,
+                else => unreachable,
+            } },
+            .reg8 => .{ .left = l, .right = r, .code = if (cond == .eq) .j_eq_8 else .j_ne_8 },
+            .imm8 => .{ .left = l, .right = r, .code = if (cond == .eq) .j_eq_8k else .j_ne_8k },
+            .f64_ => unreachable,
+        };
+    }
+
+    /// The comparison of the register `left` with the constant `k`, extended from `bits` bits, when the constant fits
+    /// in an immediate. `x <= k` becomes `x < k + 1`.
+    fn immediate(cond: ir.Condition, left: Reg, k: u64, bits: u32) ?Test {
+        const shift: u6 = @intCast(64 - bits);
+        switch (cond) {
+            .eq, .ne, .ult, .ule, .ugt, .uge => {
+                const val = (k << shift) >> shift;
+                const max: u64 = if (cond == .eq or cond == .ne) std.math.maxInt(i16) else std.math.maxInt(u16);
+                if (cond == .eq or cond == .ne) {
+                    // The sign of a 64-bit constant is kept in the immediate.
+                    const s: i64 = @bitCast(val);
+                    if (s < std.math.minInt(i16) or s > max) return null;
+                    return .{ .cond = cond, .kind = .imm, .left = left, .right = @truncate(val) };
+                }
+                const inc: u64 = @intFromBool(cond == .ule or cond == .ugt);
+                if (val > max - inc) return null;
+                return .{ .cond = if (cond == .ult or cond == .ule) .ult else .uge, .kind = .imm, .left = left, .right = @intCast(val + inc) };
+            },
+            .lt, .le, .gt, .ge => {
+                const val = @as(i64, @bitCast(k << shift)) >> shift;
+                const inc: i64 = @intFromBool(cond == .le or cond == .gt);
+                if (val < std.math.minInt(i16) or val > std.math.maxInt(i16) - inc) return null;
+                return .{ .cond = if (cond == .lt or cond == .le) .lt else .ge, .kind = .imm, .left = left, .right = @bitCast(@as(i16, @intCast(val + inc))) };
+            },
+        }
+    }
+};
+
+/// The most statements in the head of a loop that is copied to the end of the loop (`Gen.canCopyHead`).
+const max_head_stmts = 4;
+
+/// Counts the reads of each local, up to 2 (`Gen.reads`). A borrow of the local and a write to a part of it count too.
+const ReadCounter = struct {
+    reads: []u8,
+
+    pub fn use(self: *ReadCounter, p: *mir.Place, kind: anytype) !void {
+        for (p.proj) |proj| {
+            if (proj == .index) self.add(proj.index);
+        }
+        if (kind != .write or p.proj.len != 0) self.add(p.local);
+    }
+
+    fn add(self: *ReadCounter, x: LocalId) void {
+        self.reads[x] = @min(self.reads[x] + 1, 2);
+    }
 };
 
 const Gen = struct {
@@ -394,6 +517,15 @@ const Gen = struct {
     want: []Want = &.{},
     /// The block being generated.
     cur_block: BlockId = 0,
+    /// Whether that block is in the side code.
+    cur_side: bool = false,
+    /// How often each local is read in the body: 0, 1, or 2 for more (`ReadCounter`).
+    reads: []u8 = &.{},
+    /// The number of blocks that go to each block, up to 2.
+    pred_counts: []u8 = &.{},
+    /// The address that the last instruction made, when only the next read of its register needs it. That read can take
+    /// the instruction back and make the address itself (`takeAddr`).
+    last_addr: ?LastAddr = null,
     /// Whether each local may hold a pointer into the stack (`emit.may_hold_stack_ptr`): the site layouts skip the
     /// others.
     stack_ptrs: []bool = &.{},
@@ -440,6 +572,13 @@ const Gen = struct {
         site: u32,
         /// Index in `ByteCodeBuffer.inline_sites`.
         entry: u32,
+    };
+
+    const LastAddr = struct {
+        /// The pc of an `add_mul_i16` or an `addr`.
+        pc: u32,
+        /// The register it writes.
+        reg: Reg,
     };
 
     const CancelSite = struct {
@@ -579,15 +718,33 @@ const Gen = struct {
         const unset = std.math.maxInt(u32);
         self.block_pc = try take(u32, c.alloc, &self.cache.block_pc, body.blocks.items.len);
         @memset(self.block_pc, unset);
+        self.reads = try take(u8, c.alloc, &self.cache.reads, body.locals.items.len);
+        @memset(self.reads, 0);
+        var counter: ReadCounter = .{ .reads = self.reads };
+        for (order) |b| {
+            const block = &body.blocks.items[b];
+            for (block.stmts.items) |*stmt| try mir_opt.stmtPlaces(stmt, &counter);
+            try mir_opt.termPlaces(&block.term.?, &counter);
+        }
+        self.pred_counts = try take(u8, c.alloc, &self.cache.pred_counts, body.blocks.items.len);
+        @memset(self.pred_counts, 0);
+        for (order) |b| {
+            for (body.succs(b)) |succ| self.pred_counts[succ] = @min(self.pred_counts[succ] + 1, 2);
+        }
 
         for (order, 0..) |b, i| {
             const side = i >= self.main_len;
-            self.cur_block = b;
+            self.cur_side = side;
             self.block_pc[b] = @intCast(c.buf.ops.items.len);
             const next: ?BlockId = if (i + 1 < order.len) order[i + 1] else null;
-            const block = &body.blocks.items[b];
-            self.live.unsetAll();
-            self.live.setUnion(self.ins[b]);
+            const term = body.blocks.items[b].term.?;
+            const addr = self.last_addr;
+            self.startBlock(b);
+            // Only the block before leads here, so the code goes on as in one block.
+            if (i > 0 and self.pred_counts[b] == 1) {
+                const prev = body.blocks.items[order[i - 1]].term.?.kind;
+                if (prev == .goto and prev.goto == b) self.last_addr = addr;
+            }
             if (cy.Trace) {
                 try self.checkLiveRegs(b, side);
                 if (side) try self.checkSideUses(b);
@@ -598,33 +755,11 @@ const Gen = struct {
                 try self.setSiteLayout(null, &.{}, 0, null);
                 try emit.push_site_ptr_layout(c, self.block_pc[b]);
             }
-            const stmts = block.stmts.items;
-            const marks = block.marks.items;
-            var mi: usize = 0;
-            var si: usize = 0;
-            while (si < stmts.len) : (si += 1) {
-                mi = try self.applyMarks(b, side, marks, mi, si);
-                const stmt = stmts[si];
-                try self.enterSite(stmt.inline_site);
-                c.curNode = self.siteNode(stmt.inline_site, stmt.node);
-                self.scratch_set = false;
-                // The assignments that pass the value on have no storage markers between them.
-                const next_mark = if (mi < marks.len) marks[mi].at else stmts.len;
-                const n = self.forwardLen(stmts[0..next_mark], si);
-                if (n > 0) {
-                    const a = stmt.kind.assign;
-                    try self.genAssignStmt(self.body.placeType(a.place).?, stmts[si + n].kind.assign.place, a.rvalue, stmt.node);
-                    si += n;
-                    continue;
-                }
-                try self.genStmt(stmt);
-            }
-            _ = try self.applyMarks(b, side, marks, mi, stmts.len);
-            const term = block.term.?;
+            const cond = try self.genStmts(b);
             try self.enterSite(term.inline_site);
             c.curNode = self.siteNode(term.inline_site, term.node);
             self.scratch_set = false;
-            try self.genTerm(term, next);
+            try self.genTerm(term, cond, next);
         }
         try self.enterSite(mir.no_inline);
 
@@ -634,6 +769,7 @@ const Gen = struct {
             switch (f.kind) {
                 .jump => c.buf.ops.items[f.pc + 1].val = try c.checkJump(target - f.pc, Chunk.max_jump, f.node),
                 .cond => c.buf.ops.items[f.pc + 2].val = try c.checkJump(target - f.pc, Chunk.max_cond_jump, f.node),
+                .test_ => c.buf.ops.items[f.pc + 3].val = try c.checkJump(target - f.pc, Chunk.max_cond_jump, f.node),
                 .resume_gen => c.buf.ops.items[f.pc + 4].val = try checkResumeOffset(c, target - f.pc, f.node),
                 .resume_y => c.buf.ops.items[f.pc + 2].val = try checkResumeOffset(c, target - f.pc, f.node),
             }
@@ -647,6 +783,133 @@ const Gen = struct {
                 .pad => |b| self.block_pc[b],
             };
             try c.buf.cancel_table.append(c.alloc, .{ .pc = site.pc, .pad = pad });
+        }
+    }
+
+    /// Starts the code of block `b`, or of a copy of it.
+    fn startBlock(self: *Gen, b: BlockId) void {
+        self.cur_block = b;
+        self.last_addr = null;
+        self.live.unsetAll();
+        self.live.setUnion(self.ins[b]);
+    }
+
+    /// Generates the statements of block `b`. When the last one only makes the condition of the block's jump, no code
+    /// is made for its result: the operands are put in registers, and the condition is returned for the jump.
+    fn genStmts(self: *Gen, b: BlockId) !?Cond {
+        const block = &self.body.blocks.items[b];
+        const stmts = block.stmts.items;
+        const marks = block.marks.items;
+        var mi: usize = 0;
+        var si: usize = 0;
+        while (si < stmts.len) : (si += 1) {
+            mi = try self.applyMarks(b, self.cur_side, marks, mi, si);
+            const stmt = stmts[si];
+            try self.enterSite(stmt.inline_site);
+            self.c.curNode = self.siteNode(stmt.inline_site, stmt.node);
+            self.scratch_set = false;
+            if (si == stmts.len - 1) {
+                // The marks after the statement make no code, so the registers still hold the operands at the jump.
+                if (try self.genCond(stmt, block.term.?)) |cond| return cond;
+            }
+            // The assignments that pass the value on have no storage markers between them.
+            const next_mark = if (mi < marks.len) marks[mi].at else stmts.len;
+            const n = self.forwardLen(stmts[0..next_mark], si);
+            if (n > 0) {
+                const a = stmt.kind.assign;
+                const place = stmts[si + n].kind.assign.place;
+                const pc = self.c.buf.ops.items.len;
+                try self.genAssignStmt(self.body.placeType(a.place).?, place, a.rvalue, stmt.node);
+                self.noteAddr(pc, place, a.rvalue);
+                si += n;
+                continue;
+            }
+            try self.genStmt(stmt);
+        }
+        _ = try self.applyMarks(b, self.cur_side, marks, mi, stmts.len);
+        return null;
+    }
+
+    /// The condition of the jump `term` when `stmt`, the statement before it, makes it: `t = a < b`, `t = lnot x` or
+    /// `t = is_zero x`, where the jump reads the temporary `t`. A moved temporary is not read again. Returns null,
+    /// with no code made, for any other statement and for a comparison that has no `j_x`.
+    fn genCond(self: *Gen, stmt: mir.Stmt, term: mir.Terminator) !?Cond {
+        if (term.kind != .switch_ or stmt.kind != .assign) return null;
+        const s = term.kind.switch_;
+        const a = stmt.kind.assign;
+        if (s.cases.len != 1 or s.discr != .move) return null;
+        const x = s.discr.move;
+        if (x.proj.len != 0 or a.place.proj.len != 0 or a.place.local != x.local) return null;
+        if (self.body.locals.items[x.local].kind != .temp) return null;
+        switch (a.rvalue) {
+            .compare => |cmp| return self.genTest(cmp.cond, cmp.left, cmp.right, stmt.node),
+            .unop => |u| {
+                const t = self.body.operandType(u.operand).?;
+                const zero: mir.Operand = .{ .constant = .{ .type = t, .bits = 0 } };
+                if (u.op == .lnot or (u.op == .is_zero and emit.eqBits(t) != null)) return self.genTest(.eq, u.operand, zero, stmt.node);
+                return null;
+            },
+            else => return null,
+        }
+    }
+
+    /// Puts the operands of a comparison in registers, extended like in `genCompare`, and picks the instructions that
+    /// compare them and jump. A small constant becomes an immediate.
+    fn genTest(self: *Gen, cond_: ir.Condition, left_: mir.Operand, right_: mir.Operand, node: *ast.Node) !?Cond {
+        var cond = cond_;
+        var left = left_;
+        var right = right_;
+        const t = self.body.operandType(left).?;
+        if (left == .constant and right != .constant) {
+            std.mem.swap(mir.Operand, &left, &right);
+            cond = switch (cond) {
+                .eq, .ne => cond,
+                .lt => .gt,
+                .le => .ge,
+                .gt => .lt,
+                .ge => .le,
+                .ult => .ugt,
+                .ule => .uge,
+                .ugt => .ult,
+                .uge => .ule,
+            };
+        }
+        if (t.kind() == .float) {
+            if (t.id() != bt.F64) return null;
+            const l = try self.operandReg(left, node);
+            const r = try self.operandReg(right, node);
+            return .{ .test_ = .{ .cond = cond, .kind = .f64_, .left = l, .right = r } };
+        }
+        const equality = cond == .eq or cond == .ne;
+        const bits: u32 = if (equality) (emit.eqBits(t) orelse return null) else intBits(t);
+        const unsigned = equality or cond.isUnsigned();
+        const l = try self.operandReg(left, node);
+        if (right == .constant) {
+            const k = right.constant.bits;
+            if (bits == 8 and equality) {
+                return .{ .test_ = .{ .cond = cond, .kind = .imm8, .left = l, .right = @as(u8, @truncate(k)) } };
+            }
+            if (Cond.immediate(cond, l, k, bits)) |x| {
+                if (bits < 64) try self.extend(l, bits, unsigned, node);
+                return .{ .test_ = x };
+            }
+        }
+        const r = try self.operandReg(right, node);
+        if (bits == 8 and equality) {
+            return .{ .test_ = .{ .cond = cond, .kind = .reg8, .left = l, .right = r } };
+        }
+        if (bits < 64) {
+            try self.extend(l, bits, unsigned, node);
+            try self.extend(r, bits, unsigned, node);
+        }
+        return .{ .test_ = .{ .cond = cond, .kind = .reg, .left = l, .right = r } };
+    }
+
+    fn extend(self: *Gen, reg: Reg, bits: u32, unsigned: bool, node: *ast.Node) !void {
+        if (unsigned) {
+            try emit.push_zext(self.c, reg, reg, @intCast(bits), node);
+        } else {
+            try emit.push_sext(self.c, reg, reg, @intCast(bits), node);
         }
     }
 
@@ -1422,7 +1685,7 @@ const Gen = struct {
                     // then loaded through the local's address.
                     if (in_mem) {
                         const ptr = try self.takeScratch(1);
-                        try emit.push_load(c, ptr, base, @intCast(off), t, node);
+                        try self.pushLoad(ptr, base, @intCast(off), t, node);
                         base = ptr;
                     } else if (off % 8 == 0) {
                         base += @intCast(off / 8);
@@ -1508,7 +1771,7 @@ const Gen = struct {
                 .mem => |m| {
                     const t = self.body.placeType(p).?;
                     const reg = try self.takeScratch(emit.type_reg_size(t));
-                    try emit.push_load(self.c, reg, m.ptr, m.off, t, node);
+                    try self.pushLoad(reg, m.ptr, m.off, t, node);
                     return reg;
                 },
             },
@@ -1546,7 +1809,7 @@ const Gen = struct {
                 const t = self.body.placeType(p).?;
                 switch (try self.locate(p, node)) {
                     .reg => |r| try emit.push_mov(self.c, dst, r, @intCast(emit.type_reg_size(t)), node),
-                    .mem => |m| try emit.push_load(self.c, dst, m.ptr, m.off, t, node),
+                    .mem => |m| try self.pushLoad(dst, m.ptr, m.off, t, node),
                 }
             },
             .constant => |k| try self.loadConst(dst, k, node),
@@ -1557,7 +1820,11 @@ const Gen = struct {
 
     fn genStmt(self: *Gen, stmt: mir.Stmt) !void {
         switch (stmt.kind) {
-            .assign => |a| try self.genAssignStmt(self.body.placeType(a.place).?, a.place, a.rvalue, stmt.node),
+            .assign => |a| {
+                const pc = self.c.buf.ops.items.len;
+                try self.genAssignStmt(self.body.placeType(a.place).?, a.place, a.rvalue, stmt.node);
+                self.noteAddr(pc, a.place, a.rvalue);
+            },
             .nop => |label| try self.genNop(label, stmt.node),
             .breakpoint => try self.c.pushFCode(.trap_debug, &.{}, stmt.node),
             .retain => |p| {
@@ -1584,7 +1851,7 @@ const Gen = struct {
                         break :b reg;
                     },
                 };
-                try emit.push_store(self.c, m.ptr, m.off, src, t, node);
+                try self.pushStore(m.ptr, m.off, src, t, node);
             },
         }
     }
@@ -1595,10 +1862,18 @@ const Gen = struct {
         var regs: [2]Reg = undefined;
         for (args, 0..) |arg, i| regs[i] = try self.operandReg(arg, node);
         switch (kind) {
-            .dtor_str => try c.pushCode(.dtor_str, &.{regs[0]}, node),
+            .dtor_str => if (self.takeAddr(.addr, regs[0])) |a| {
+                try c.pushCode(.dtor_str_l, &.{a[2]}, node);
+            } else {
+                try c.pushCode(.dtor_str, &.{regs[0]}, node);
+            },
             // The lowering gives these a local (`lowerInto` sends a result for a projected place through one).
             .cmp_str => try c.pushCode(.cmp_str, &.{ self.placeReg(dest.?), regs[0], regs[1] }, node),
-            .copy_str => try c.pushCode(.copy_str, &.{ self.placeReg(dest.?), regs[0] }, node),
+            .copy_str => if (self.takeAddr(.addr, regs[0])) |a| {
+                try c.pushCode(.copy_str_l, &.{ self.placeReg(dest.?), a[2] }, node);
+            } else {
+                try c.pushCode(.copy_str, &.{ self.placeReg(dest.?), regs[0] }, node);
+            },
         }
     }
 
@@ -1633,7 +1908,89 @@ const Gen = struct {
         return n;
     }
 
+    /// Remembers the address that `place = rv` made with the code from `start`, when it is read once (`last_addr`).
+    /// A move between locals that share a register makes no code, and passes the address on.
+    fn noteAddr(self: *Gen, start: usize, place: mir.Place, rv: mir.Rvalue) void {
+        const ops = self.c.buf.ops.items;
+        if (rv == .offset or rv == .borrow) self.last_addr = null;
+        var pc = start;
+        const code: cy.OpCode = switch (rv) {
+            // The instructions before it only put the operands in registers.
+            .offset => b: {
+                pc = ops.len - 5;
+                break :b .add_mul_i16;
+            },
+            .borrow => .addr,
+            else => {
+                const last = self.last_addr orelse return;
+                if (place.proj.len == 0 and self.regs[place.local] == last.reg and self.reads[place.local] != 1) self.last_addr = null;
+                return;
+            },
+        };
+        if (place.proj.len != 0 or self.reads[place.local] != 1 or pc >= ops.len) return;
+        if (ops[pc].opcode() != code or pc + cy.bytecode.getInstLenAt(ops.ptr + pc) != ops.len) return;
+        self.last_addr = .{ .pc = @intCast(pc), .reg = self.regs[place.local] };
+    }
+
+    /// Takes back the instruction `code` when it is the last one and made the address in `reg`, which nothing else
+    /// reads. Returns the instruction, whose operands are still in their registers.
+    fn takeAddr(self: *Gen, code: cy.OpCode, reg: Reg) ?[5]u16 {
+        const last = self.last_addr orelse return null;
+        const buf = &self.c.buf;
+        const pc = last.pc;
+        if (last.reg != reg or buf.ops.items[pc].opcode() != code) return null;
+        const len = cy.bytecode.getInstLenAt(buf.ops.items.ptr + pc);
+        if (pc + len != buf.ops.items.len) return null;
+        var res: [5]u16 = undefined;
+        for (buf.ops.items[pc..], res[0..len]) |x, *y| y.* = x.val;
+        buf.ops.items.len = pc;
+        if (cy.bytecode.RecordOpcodes) buf.opcodes.items.len -= 1;
+        const syms = &buf.debugTable;
+        while (syms.items.len > 0 and syms.items[syms.items.len - 1].pc >= pc) syms.items.len -= 1;
+        // The address can come from an inline site that ended after it, or from the block before. Nothing jumps to the
+        // blocks in between.
+        const entries = buf.inline_sites.items;
+        var i = entries.len;
+        while (i > 0) {
+            i -= 1;
+            // The pieces that are not inside another one do not overlap, so only the last of them can reach `pc`.
+            const last_piece = entries[i].start < pc and entries[i].parent == cy.NullId;
+            entries[i].start = @min(entries[i].start, pc);
+            entries[i].end = @min(entries[i].end, pc);
+            if (last_piece) break;
+        }
+        self.block_pc[self.cur_block] = @min(self.block_pc[self.cur_block], pc);
+        self.last_addr = null;
+        return res;
+    }
+
+    /// `bc_emit.push_load`. A load through the address of an element takes in the instruction that made the address.
+    fn pushLoad(self: *Gen, dst: Reg, ptr: Reg, off: u16, t: *cy.Type, node: *ast.Node) !void {
+        const size = t.size();
+        if (size == 8 or size == 1) {
+            if (self.takeAddr(.add_mul_i16, ptr)) |a| {
+                try self.c.pushCode(if (size == 8) .load_64x else .load_8x, &.{ dst, a[2], a[3], a[4], off }, node);
+                return;
+            }
+        }
+        try emit.push_load(self.c, dst, ptr, off, t, node);
+    }
+
+    /// `bc_emit.push_store`, like `pushLoad`.
+    fn pushStore(self: *Gen, ptr: Reg, off: u16, src: Reg, t: *cy.Type, node: *ast.Node) !void {
+        const size = t.size();
+        if (size == 8 or size == 1) {
+            if (self.takeAddr(.add_mul_i16, ptr)) |a| {
+                try self.c.pushCode(if (size == 8) .store_64x else .store_8x, &.{ a[2], a[3], a[4], off, src }, node);
+                return;
+            }
+        }
+        try emit.push_store(self.c, ptr, off, src, t, node);
+    }
+
     fn genNop(self: *Gen, label: []const u8, node: *ast.Node) !void {
+        // The labels are for the dumps of a trace build. The instruction would run in a release build too.
+        if (!cy.Trace) return;
         try emit.pushNopLabel(self.c, label, node);
     }
 
@@ -1905,8 +2262,23 @@ const Gen = struct {
 
     /// `t` is the type of the left operand, `res_t` the type of the result. The result type
     /// decides overflow checks and the float width, the operand type the width of the extensions.
-    fn genBinop(self: *Gen, dst: Reg, op: mir.BinOp, left: mir.Operand, right: mir.Operand, t: *cy.Type, res_t: *cy.Type, node: *ast.Node) !void {
+    fn genBinop(self: *Gen, dst: Reg, op_: mir.BinOp, left_: mir.Operand, right_: mir.Operand, t: *cy.Type, res_t: *cy.Type, node: *ast.Node) !void {
         const c = self.c;
+        var op = op_;
+        var left = left_;
+        var right = right_;
+        switch (op) {
+            .add, .wadd, .imul => if (left == .constant and right != .constant) std.mem.swap(mir.Operand, &left, &right),
+            // `a - k` is `a + -k`, and overflows for the same `a`.
+            .sub, .wsub => if (right == .constant and right.constant.type.size() == 8) {
+                const k: i64 = @bitCast(right.constant.bits);
+                if (k > -std.math.maxInt(i16) and k <= std.math.maxInt(i16)) {
+                    op = if (op == .sub) .add else .wadd;
+                    right.constant.bits = @bitCast(-k);
+                }
+            },
+            else => {},
+        }
         const ovf_bits = emit.ovfBits(res_t);
         // `a + k` with a small constant is one `add_i16`, `a && k` one `and_64`. Only for a 64-bit constant
         // (`const64`): the immediate is not extended from a narrower width.
@@ -1931,6 +2303,27 @@ const Gen = struct {
                     const pc = c.buf.len();
                     try c.pushCode(.and_64, &.{ dst, l, 0, 0, 0, 0 }, node);
                     c.buf.setOpArgU64(pc + 3, k);
+                    return;
+                },
+                .imul => if (ovf_bits) |bits| {
+                    const ki: i64 = @bitCast(k);
+                    if (ki >= std.math.minInt(i16) and ki <= std.math.maxInt(i16)) {
+                        const l = try self.operandReg(left, node);
+                        try c.pushFCode(.mul_i16_ovf, &.{ dst, l, @truncate(k), bits }, node);
+                        return;
+                    }
+                },
+                .idiv, .imod => {
+                    const ki: i64 = @bitCast(k);
+                    if (intBits(t) == 64 and ki != 0 and ki != -1 and ki >= std.math.minInt(i16) and ki <= std.math.maxInt(i16)) {
+                        const l = try self.operandReg(left, node);
+                        try c.pushCode(if (op == .idiv) .idiv_k else .imod_k, &.{ dst, l, @truncate(k) }, node);
+                        return;
+                    }
+                },
+                .lsl, .lsr => if (intBits(t) == 64 and k < 64) {
+                    const l = try self.operandReg(left, node);
+                    try c.pushCode(if (op == .lsl) .lsl_k else .lsr_k, &.{ dst, l, @intCast(k) }, node);
                     return;
                 },
                 else => {},
@@ -2059,20 +2452,25 @@ const Gen = struct {
 
     // ------------------------------------------------------------------------------------------- terminators
 
-    fn genTerm(self: *Gen, term: mir.Terminator, next: ?BlockId) !void {
+    /// `cond` is the condition of a `switch_` when `genStmts` returned one.
+    fn genTerm(self: *Gen, term: mir.Terminator, cond_: ?Cond, next: ?BlockId) !void {
         const c = self.c;
         const node = term.node;
         switch (term.kind) {
-            .goto => |b| try self.jumpTo(b, next, node),
+            .goto => |b| if (self.canCopyHead(b)) {
+                try self.genHeadCopy(b, term, next);
+            } else {
+                try self.jumpTo(b, next, node);
+            },
             .switch_ => |s| {
                 if (s.cases.len != 1) return error.Unexpected;
                 const case = s.cases[0];
-                const reg = try self.operandReg(s.discr, node);
+                const cond = cond_ orelse Cond{ .reg = try self.operandReg(s.discr, node) };
                 // A bool: `jump_t` · `jump_f`. The block after this one is reached by falling through.
                 if (next == case.target) {
-                    try self.condJump(reg, case.value == 0, s.otherwise, node);
+                    try self.condJump(cond, case.value == 0, s.otherwise, node);
                 } else {
-                    try self.condJump(reg, case.value != 0, case.target, node);
+                    try self.condJump(cond, case.value != 0, case.target, node);
                     try self.jumpTo(s.otherwise, next, node);
                 }
             },
@@ -2363,18 +2761,84 @@ const Gen = struct {
         try self.fixups.append(c.alloc, .{ .pc = pc, .kind = .jump, .target = target, .node = node });
     }
 
-    /// Jumps to `target` when `reg` is `when` (a `jump_t` or a `jump_f`). These only jump forward: a target behind
-    /// is reached by skipping a backward `jump` with the opposite test.
-    fn condJump(self: *Gen, reg: Reg, when: bool, target: BlockId, node: *ast.Node) !void {
+    /// Jumps to `target` when the condition is `when`. These instructions only jump forward: a target behind is
+    /// reached by skipping a backward `jump` with the opposite test.
+    fn condJump(self: *Gen, cond: Cond, when: bool, target: BlockId, node: *ast.Node) !void {
         const c = self.c;
-        if (self.isPlaced(target)) {
-            const pc = if (when) try c.pushEmptyJumpNotCond(reg, node) else try c.pushEmptyJumpCond(reg, node);
+        const placed = self.isPlaced(target);
+        const pc: u32 = @intCast(c.buf.ops.items.len);
+        const jump_when = when != placed;
+        switch (cond) {
+            .reg => |r| try c.pushCode(if (jump_when) .jump_t else .jump_f, &.{ r, 0 }, node),
+            .test_ => |t| {
+                const inst = Cond.inst(t, jump_when);
+                try c.pushCode(inst.code, &.{ inst.left, inst.right, 0 }, node);
+            },
+        }
+        if (placed) {
+            const len = c.buf.ops.items.len - pc;
             try c.pushJumpBackTo(self.block_pc[target], node);
-            try c.patchJumpNotCondToCurPc(pc, node);
+            c.buf.ops.items[pc + len - 1].val = @intCast(c.buf.ops.items.len - pc);
             return;
         }
-        const pc = if (when) try c.pushEmptyJumpCond(reg, node) else try c.pushEmptyJumpNotCond(reg, node);
-        try self.fixups.append(c.alloc, .{ .pc = pc, .kind = .cond, .target = target, .node = node });
+        try self.fixups.append(c.alloc, .{ .pc = pc, .kind = if (cond == .reg) .cond else .test_, .target = target, .node = node });
+    }
+
+    /// Whether a jump back to the loop head `b` can run a copy of the head instead (`genHeadCopy`): the head is short
+    /// and ends with the test of the loop, whose one side is the body, after the head, and whose other side is an exit
+    /// that is not laid out yet.
+    fn canCopyHead(self: *Gen, b: BlockId) bool {
+        if (!self.isPlaced(b)) return false;
+        const block = &self.body.blocks.items[b];
+        const s = switch (block.term.?.kind) {
+            .switch_ => |s| s,
+            else => return false,
+        };
+        if (s.cases.len != 1 or block.stmts.items.len > max_head_stmts) return false;
+        const then = s.cases[0].target;
+        if (self.isPlaced(then) == self.isPlaced(s.otherwise)) return false;
+        const inner = if (self.isPlaced(then)) then else s.otherwise;
+        return self.block_pc[inner] > self.block_pc[b];
+    }
+
+    /// Ends a loop with a copy of its head `b`, whose test jumps back to the body. An iteration then runs one jump and
+    /// not two. The registers hold at this jump what they hold at the start of the head (`ins`). `loop_x` is the
+    /// checkpoint that the backward `jump` was, and comes after the statements of the head and before the test.
+    fn genHeadCopy(self: *Gen, b: BlockId, back: mir.Terminator, next: ?BlockId) !void {
+        const c = self.c;
+        const node = back.node;
+        self.startBlock(b);
+        const s = self.body.blocks.items[b].term.?.kind.switch_;
+        const cond = try self.genStmts(b) orelse b: {
+            self.scratch_set = false;
+            break :b Cond{ .reg = try self.operandReg(s.discr, node) };
+        };
+        try self.enterSite(back.inline_site);
+        c.curNode = self.siteNode(back.inline_site, node);
+        const case = s.cases[0];
+        const to_case = self.isPlaced(case.target);
+        const target = if (to_case) case.target else s.otherwise;
+        const exit = if (to_case) s.otherwise else case.target;
+        const when = (case.value != 0) == to_case;
+        const pc = c.buf.ops.items.len;
+        const dist = try c.checkJump(pc - self.block_pc[target], Chunk.max_cond_jump, node);
+        switch (cond) {
+            .reg => |r| try c.pushFCode(if (when) .loop_t else .loop_f, &.{ r, dist }, node),
+            .test_ => |t| {
+                const inst = Cond.inst(t, when);
+                try c.pushFCode(cy.bytecode.loopOf(inst.code), &.{ inst.left, inst.right, dist }, node);
+            },
+        }
+        if (next == exit) return;
+        // The exit can be as far as the test in the head can jump, which is farther than a `jump`. A register is equal
+        // to itself, so this always jumps.
+        const reg = switch (cond) {
+            .reg => |r| r,
+            .test_ => |t| t.left,
+        };
+        const exit_pc: u32 = @intCast(c.buf.ops.items.len);
+        try c.pushCode(.j_eq, &.{ reg, reg, 0 }, node);
+        try self.fixups.append(c.alloc, .{ .pc = exit_pc, .kind = .test_, .target = exit, .node = node });
     }
 
     fn isPlaced(self: *Gen, b: BlockId) bool {

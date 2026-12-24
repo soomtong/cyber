@@ -208,7 +208,7 @@ Functions, sources, expressions and types have size limits. Exceeding a limit is
 These limits apply to a function:
 * A function body, including the main block, can hold at most 256 locals. Parameters and the hidden temporaries that the compiler creates count towards that limit.
 * A function signature can have at most 255 parameters.
-* A single branch (the body of a loop, an `if` or a `switch` case) can span at most 32767 bytecode slots, roughly 8000 simple statements. A plain `if` body without `else` can span 65535.
+* A single branch (the body of a loop, an `if` or a `switch` case) can span at most 32767 bytecode slots, roughly 8000 simple statements. A plain `if` body without `else`, and the body of a loop whose condition is one comparison, can span 65535.
 * The parameters, locals and temporaries of one function can take at most 65535 slots of 8 bytes, about 512 KiB. More is the error 'The function's locals and temporaries are too large. ...'.
 * A lambda can capture only the locals in the first 32768 of those slots. Capturing one after them is the error 'A lambda can capture only the locals in the first 32768 slots of a function frame. ...'.
 

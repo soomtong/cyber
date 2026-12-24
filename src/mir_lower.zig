@@ -674,7 +674,7 @@ const Lowerer = struct {
         else
             (if (stmt.end_inclusive) .ge else .gt);
         try self.assign(Place.of(cond), .{ .compare = .{ .cond = cmp, .left = copyOf(counter), .right = copyOf(end) } }, node);
-        try self.switchBool(copyOf(cond), body_b, exit, node);
+        try self.switchBool(.{ .move = Place.of(cond) }, body_b, exit, node);
 
         self.cur = body_b;
         try self.pushScope(.{ .local_start = self.ir_locals.items.len, .brk = exit, .lazy_cont = true });
@@ -702,7 +702,7 @@ const Lowerer = struct {
                 const fits: ir.Condition = if (stmt.end_inclusive) .ule else .ult;
                 try self.assign(Place.of(cond), .{ .compare = .{ .cond = fits, .left = copyOf(step), .right = copyOf(rest) } }, node);
                 const bump = try self.body.addBlock();
-                try self.switchBool(copyOf(cond), bump, exit, node);
+                try self.switchBool(.{ .move = Place.of(cond) }, bump, exit, node);
                 self.cur = bump;
                 const op: mir.BinOp = if (stmt.increment) .wadd else .wsub;
                 try self.assign(Place.of(counter), .{ .binop = .{ .op = op, .left = copyOf(counter), .right = copyOf(step) } }, node);

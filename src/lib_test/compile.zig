@@ -333,7 +333,7 @@ test "Nested lambdas that infer their result type compile in polynomial time." {
 }
 
 test "Jumps past the one-slot offset are compile errors, not panics or runtime crashes." {
-    // F-09. `jump` · `release` offsets are i16, `jump_f` · `jump_t` offsets u16. A long body used to trip `@intCast` in
+    // F-09. `jump` · `release` offsets are i16, `jump_f` · `jump_t` offsets u16, and `loop_x` jumps back by a u16. A long body used to trip `@intCast` in
     // bc_gen (host abort), and a forward `jump` of 32768..65535 slots was read back as negative by the VM (SIGSEGV).
     if (is_wasm) return;
     C.setSilent(true);
@@ -346,12 +346,30 @@ test "Jumps past the one-slot offset are compile errors, not panics or runtime c
     const jump_msg = "The function body is too large. A jump can span at most 32767 bytecode slots.";
     const cond_jump_msg = "The function body is too large. A jump can span at most 65535 bytecode slots.";
 
-    // Loop body: the backward `jump` of `continue` at the end of the body.
+    // Loop body: the backward `loop_x` at the end of the body (u16).
     {
         const vm = C.vm_init();
         defer C.vm_deinit(vm);
         lw.clearRetainingCapacity();
-        try repeat_src(w, "s := 0\ni := 0\nwhile i < 2:\n    i += 1\n", "    s += 1\n", "", 9000, "print(s)\n");
+        try repeat_src(w, "s := 0\ni := 0\nwhile i < 2:\n    i += 1\n", "    s += 1\n", "", 14000, "print(s)\n");
+        try expect_limit_error(vm, lw.written(), cond_jump_msg);
+    }
+    // A `continue` far from the end of a loop that does not repeat there. The exit, where its copy of the test
+    // goes, is farther than a forward `jump` can go.
+    {
+        const vm = C.vm_init();
+        defer C.vm_deinit(vm);
+        lw.clearRetainingCapacity();
+        try repeat_src(w, "use test\ns := 0\ni := 0\nwhile i < 9:\n    i += 1\n    if i < 3:\n        continue\n", "    s += 1\n", "", 8000, "    break\ntest.eq(s, 8000)\n");
+        var res: C.EvalResult = undefined;
+        try zt.eq(C.Success, C.vm_eval(vm, lw.written(), &res));
+    }
+    // A loop whose test is not one comparison: the backward `jump` at the end of the body (i16).
+    {
+        const vm = C.vm_init();
+        defer C.vm_deinit(vm);
+        lw.clearRetainingCapacity();
+        try repeat_src(w, "s := 0\ni := 0\nwhile i < 2 and s >= 0:\n    i += 1\n", "    s += 1\n", "", 9000, "print(s)\n");
         try expect_limit_error(vm, lw.written(), jump_msg);
     }
     // `if` without `else`: the forward `jump_f` over the body (u16).
@@ -370,13 +388,13 @@ test "Jumps past the one-slot offset are compile errors, not panics or runtime c
         try repeat_src(w, "s := 1\nif s == 1:\n    s = -1\nelse:\n", "    s += 1\n", "", 9000, "print(s)\n");
         try expect_limit_error(vm, lw.written(), jump_msg);
     }
-    // Inside the limits the bodies compile and run: a loop body of 6000 `add_i16_ovf` (5 slots each) and an `if` body
-    // of 12000 (60000 slots fit the u16 conditional jump).
+    // Inside the limits the bodies compile and run: a loop body of 12000 `add_i16_ovf` (5 slots each) and an `if` body
+    // of 12000 (60000 slots fit the u16 distances).
     {
         const vm = C.vm_init();
         defer C.vm_deinit(vm);
         lw.clearRetainingCapacity();
-        try repeat_src(w, "use test\ns := 0\ni := 0\nwhile i < 2:\n    i += 1\n", "    s += 1\n", "", 6000, "test.eq(s, 12000)\n");
+        try repeat_src(w, "use test\ns := 0\ni := 0\nwhile i < 2:\n    i += 1\n", "    s += 1\n", "", 12000, "test.eq(s, 24000)\n");
         var res: C.EvalResult = undefined;
         try zt.eq(C.Success, C.vm_eval(vm, lw.written(), &res));
     }

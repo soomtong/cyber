@@ -588,6 +588,23 @@ pub fn pushCmp(c: *Chunk, val_t: *cy.Type, dst: Reg, left: Reg, right: Reg, node
     }
 }
 
+/// The number of low bits that `==` compares in a register that holds a `t`, or null for a float or a type that is not
+/// compared as one integer. `pushCmp` compares the same types.
+pub fn eqBits(t: *cy.Type) ?u8 {
+    switch (t.id()) {
+        bt.Bool, bt.R8, bt.I8 => return 8,
+        bt.R16, bt.I16 => return 16,
+        bt.R32, bt.I32 => return 32,
+        bt.R64, bt.Symbol, bt.Error, bt.I64 => return 64,
+        else => {},
+    }
+    if (cy.types.errSetOf(t) != null) return 64;
+    return switch (t.kind()) {
+        .pointer, .func_ptr, .enum_t => @intCast(@min(t.size() * 8, 64)),
+        else => null,
+    };
+}
+
 /// The width of a signed integer type whose `+`, `-`, `*` and unary `-` panic on overflow, else null (`Raw` types,
 /// pointers and floats wrap or do not overflow).
 pub fn ovfBits(t: *cy.Type) ?u16 {

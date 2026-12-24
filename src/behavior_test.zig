@@ -110,6 +110,7 @@ fn test_syntax(run: *Runner) void {
     run.case("syntax/init_infer_pairs_error.cy");
     run.case("syntax/bracket_list_literal_error.cy");
     run.case("syntax/bracket_list_one_error.cy");
+    run.case("control_flow/cmp_jump.cy");
     run.case("control_flow/for_range_no_start_error.cy");
     run.case("control_flow/for_in_error.cy");
     run.case("control_flow/for_comma_error.cy");
@@ -1568,6 +1569,9 @@ fn test_core(run: *Runner) void {
     run.case("core/int_overflow.cy");
     run.case("core/int_overflow_add_panic.cy");
     run.case("core/int_overflow_mul_narrow_panic.cy");
+    run.case("core/int_overflow_mul_const_panic.cy");
+    run.case("core/int_overflow_sub_const_panic.cy");
+    run.case("core/const_operands.cy");
     run.case("core/int_overflow_neg_panic.cy");
     run.case("core/int_overflow_div_panic.cy");
     run.case("core/int_overflow_const_error.cy");

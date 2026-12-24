@@ -128,7 +128,7 @@
 - [string_interpolation](project_string_interpolation.md) — 문자열 보간 성능
 - [merge_sort](project_merge_sort.md) — `sort` · `sort_by_key`를 안정 병합 정렬로
 - [precompiled_bytecode](project_precompiled_bytecode.md) — [검토] 미리 컴파일한 바이트코드 · 단일 실행 파일, 나중에 다시 논의
-- [jit_gate](project_jit_gate.md) [검토] — JIT 컴파일러: 지금은 넣지 않고 관문(측정 조건)과 설계 제약만 둔다
+- [jit_gate](project_jit_gate.md) [검토] — JIT 컴파일러: 구현 전, 준비 단계 계획은 `docs/specs/2026-12-24-jit-plan.md`(MIR 최적화 먼저, 관문 뒤 MIR 입력 JIT)
 
 ## 컬렉션 · 문자열 · 수
 

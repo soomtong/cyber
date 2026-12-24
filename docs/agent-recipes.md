@@ -58,7 +58,7 @@ fn grep_lines(word str) -> int:
             print('%{num}: %{line}')
             found += 1
     else |err|:
-        eprint('error: can not read stdin: %{err}')
+        eprint('error: cannot read stdin: %{err}')
     return found
 ~~~
 
@@ -331,7 +331,7 @@ fn page_title(url str) -> !?str:
 
 ## Do work on several threads
 
-`spawn f(x)` runs a call on a thread of its own and gives a `Future`. `Future.await_all` waits for a list of them and gives their results in order. Pass values in and return results: a spawned thread can not use a global that holds a string, list or Map (numbers are shared). For many waits on the network or on programs, use `scope` with fibers instead (`cyber doc --list` lists the sections on fibers and `scope`).
+`spawn f(x)` runs a call on a thread of its own and gives a `Future`. `Future.await_all` waits for a list of them and gives their results in order. Pass values in and return results: a spawned thread cannot use a global that holds a string, list or Map (numbers are shared). For many waits on the network or on programs, use `scope` with fibers instead (`cyber doc --list` lists the sections on fibers and `scope`).
 
 ~~~cy
 use test

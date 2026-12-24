@@ -48,6 +48,9 @@ How to read it:
 - Cyber is in the range of the fast interpreters. An engine with a JIT is several times faster in code that only
   computes.
 - `fib` gains from inlining, which unrolls the recursion by one level.
+- LuaJIT without its JIT is the closest comparison. It is also a register bytecode interpreter, but one written in
+  assembly. Cyber is level with it in `fib`, faster in `heap` and 2.4 times slower in `for`, where Cyber runs more than
+  four times as many instructions per iteration.
 - `string/index` measures the native search, not the VM.
 - Appending to a list is a weak spot.
 

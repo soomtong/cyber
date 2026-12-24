@@ -3,7 +3,7 @@ use math
 
 --| TOON (Token-Oriented Object Notation, spec v4.4) encoder and decoder.
 --| TOON encodes the JSON data model (`json.Value`) with indentation, declared array lengths
---| and one header for arrays of uniform objects, which takes fewer tokens than JSON in a prompt.
+--| and one header for arrays of uniform objects. In a prompt it takes fewer tokens than JSON.
 --| Spec: https://github.com/toon-format/spec
 --| Sample usage:
 --| ```cy
@@ -18,8 +18,11 @@ use math
 --| back := toon.decode('tags[2]: a,b')!
 --| print(json.stringify(back))     --> {"tags":["a","b"]}
 --| ```
---| Numbers decode as `json.parse` reads them: an integer token that fits `int` to `json.Value.int`, another integer and
---| a number beyond the `float` range to `json.Value.number` (its text, without loss), others to `json.Value.float`.
+--| Numbers decode as `json.parse` reads them:
+--| - An integer token that fits `int` becomes `json.Value.int`.
+--| - Another integer, or a number beyond the `float` range, becomes `json.Value.number`: its text, without loss.
+--| - Any other number becomes `json.Value.float`.
+--|
 --| The reference implementation decodes a number beyond the `float` range to a string instead.
 
 --| The errors of `encode`.
@@ -52,10 +55,14 @@ type EncodeOptions:
 type DecodeOptions:
     --| Spaces per indentation level, at least 1.
     indent int = 2
-    --| When `false`, the decoder accepts count mismatches, duplicate keys (the last wins), tab indentation,
-    --| blank lines inside arrays and deeper first lines of a nested scope, as the spec's non-strict mode.
+    --| Rejects input that the spec's non-strict mode accepts. When `false`, the decoder accepts:
+    --| - count mismatches
+    --| - duplicate keys: the last one wins
+    --| - tab indentation
+    --| - blank lines inside arrays
+    --| - a first line of a nested scope that is indented deeper than expected
     strict bool = true
-    --| Keeps every number with a fraction or an exponent as `json.Value.number`, as `json.ParseOptions`.
+    --| Keeps every number with a fraction or an exponent as `json.Value.number`, like `exact` in `json.ParseOptions`.
     exact  bool = false
 
 --| Encodes a value as TOON text. Returns `error.Unicode` when a string or key is not valid UTF-8
@@ -902,7 +909,7 @@ fn (&&Decoder) field_list(l Line, text str, i &int, delim byte) -> Error![]Col:
     i.* += 1
     while:
         start := i.*
-        -- A quote opens a span, also in the middle of a name, so `{` `}` and delimiters in it do not count.
+        -- A quote opens a span, even in the middle of a name. `{`, `}` and delimiters inside the span do not count.
         while i.* < n:
             c := text[i.*]
             if c == '"':
@@ -1082,7 +1089,8 @@ fn (&&Decoder) list_item(l Line, depth int) -> Error!json.Value:
             self.pos += 1
             return self.header_value(h, l, depth + 1)
     if s.colon >= 0:
-        -- An object: the first field is on the hyphen line, its scope at `depth + 2`, other fields at `depth + 1`.
+        -- An object. The first field is on the hyphen line and its nested scope is at `depth + 2`. The other fields
+        -- are at `depth + 1`.
         var obj json.Object = {}
         self.field(&&obj, l, rest, depth + 2)!
         self.fields(&&obj, depth + 1, depth + 1)!

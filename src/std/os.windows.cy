@@ -354,7 +354,8 @@ fn create_file(path str, truncate bool) -> os.Error!os.File:
     
     return os.File{fd=handle}
 
--- The error of a failed `CreateFileW` of `path16`. A directory fails with `ERROR_ACCESS_DENIED`; POSIX gives `EISDIR`.
+-- The error of a failed `CreateFileW` of `path16`. Windows refuses a directory with `ERROR_ACCESS_DENIED`, where POSIX
+-- gives `EISDIR`.
 -fn open_error(path16 core.LPCWSTR) -> os.Error:
     code := kernel32.GetLastError()
     if code == core.ERROR_ACCESS_DENIED:
@@ -472,14 +473,14 @@ fn seek_file(handle HANDLE, offset int) -> os.Error!void:
     return seek_file(handle, offset, core.FILE_CURRENT)
 
 --| Seek to absolute position from start.
---| Negative offset is invalid.
+--| A negative offset is `error.InvalidArgument`.
 fn seek_file_from_start(handle HANDLE, offset int) -> os.Error!void:
     if offset < 0:
         return error.InvalidArgument
     return seek_file(handle, offset, core.FILE_BEGIN)
 
 --| Seek to position relative to end.
---| Positive offset is invalid.
+--| A positive offset is `error.InvalidArgument`.
 fn seek_file_from_end(handle HANDLE, offset int) -> os.Error!void:
     if offset > 0:
         return error.InvalidArgument
@@ -505,8 +506,8 @@ fn seek_file(handle HANDLE, offset int, whence DWORD) -> os.Error!void:
 
 --| Windows directory iterator state.
 --| Uses FindFirstFileW/FindNextFileW pattern.
---| Note: We don't store dir_path here to avoid string reference counting issues.
---| Instead, we access dir.path directly in next() since Dir is passed by reference.
+--| The path of the directory is not stored here, to avoid string reference counting issues.
+--| next() reads dir.path instead, since Dir is passed by reference.
 type DirIteratorImpl:
     handle HANDLE = none
     find_data core.WIN32_FIND_DATAW
@@ -569,7 +570,7 @@ fn (&DirIteratorImpl) next(dir &os.Dir) -> os.Error!?os.DirEntry:
     }
 
 --| Map Windows file attributes to FileKind enum.
---| A reparse point (a symbolic link or a junction) is `.sym_link` also when it points to a directory, so
+--| A reparse point (a symbolic link or a junction) is `.sym_link` even when it points to a directory, so
 --| `Dir.walk` does not follow it.
 fn fileKindFromAttributes(attrs DWORD) -> os.FileKind:
     if (attrs && core.FILE_ATTRIBUTE_REPARSE_POINT) != 0:
@@ -621,8 +622,8 @@ fn fileInfoFromWin32Attr(data Ptr[kernel32.WIN32_FILE_ATTRIBUTE_DATA]) -> os.Fil
         ctime_nsec = ctime_ns % 1000000000,
     }
 
---| The permission bits that the attributes stand for, as Go has them: `0o444` for a read-only file and `0o666` for
---| another, with `0o111` more for a directory.
+--| Returns the permission bits that the attributes stand for: `0o444` for a read-only file and `0o666` for any other.
+--| A directory gets `0o111` in addition. Go uses the same bits.
 fn modeFromAttributes(attrs DWORD) -> i32:
     var mode i32 = if ((attrs && core.FILE_ATTRIBUTE_READONLY) != 0) 0o444 else 0o666
     if (attrs && core.FILE_ATTRIBUTE_DIRECTORY) != 0:
@@ -719,10 +720,12 @@ fn getEnvAllWindows() -> ^Map[str, str]:
     _ = kernel32.FreeEnvironmentStringsW(env_block)
     return result
 
---| The info of the file at `path`. With `follow`, of what a link points to, else of the link itself, whose kind is
---| then `.sym_link`. A handle gives the volume and the file index too. With no access asked for, it opens files that
---| others hold open, and `FILE_FLAG_BACKUP_SEMANTICS` opens a directory. A file that is there but still can not be
---| opened falls back to its attributes, without `inode` and `device`.
+--| Returns the info of the file at `path`. When `path` is a link and `follow` is true, it is the info of what the link
+--| points to. Without `follow` it is the info of the link itself, whose kind is then `.sym_link`.
+--|
+--| The info is read from a handle, which gives the volume and the file index too. The handle asks for no access, so
+--| files that others hold open can be opened, and `FILE_FLAG_BACKUP_SEMANTICS` lets it open a directory. For a file
+--| that is there but still cannot be opened, the info comes from its attributes, without `inode` and `device`.
 fn pathInfo(path str, follow bool) -> os.Error!os.FileInfo:
     path16 := utf8ToUtf16Le(path)!
     share := core.FILE_SHARE_READ || core.FILE_SHARE_WRITE || core.FILE_SHARE_DELETE
@@ -761,8 +764,9 @@ fn pathInfo(path str, follow bool) -> os.Error!os.FileInfo:
         res.kind = fileKindFromAttributes(data.dwFileAttributes)
     return res
 
---| The target of the symbolic link or junction at `path`, from its reparse data: the name that it shows (`PrintName`),
---| or the one that it resolves (`SubstituteName`) without its `\??\` when that is empty.
+--| Returns the target of the symbolic link or junction at `path`, from its reparse data. The target is the name that
+--| the link shows (`PrintName`). When that name is empty, it is the name that the link resolves (`SubstituteName`),
+--| without its `\??\`.
 fn readLink(path str) -> os.Error!str:
     path16 := utf8ToUtf16Le(path)!
     share := core.FILE_SHARE_READ || core.FILE_SHARE_WRITE || core.FILE_SHARE_DELETE
@@ -780,7 +784,7 @@ fn readLink(path str) -> os.Error!str:
         return err
     _ = kernel32.CloseHandle(handle)
     tag := u32At(buf, 0)
-    -- The names follow the header: 20 bytes for a link, which has `Flags`, 16 for a junction.
+    -- The names follow the header. It has 20 bytes for a link, which has `Flags`, and 16 for a junction.
     var names int = 0
     if tag == kernel32.IO_REPARSE_TAG_SYMLINK:
         names = 20
@@ -814,9 +818,10 @@ fn readLink(path str) -> os.Error!str:
         units[i] = WCHAR(u16At(buf, at + i * 2))
     return utf16LeToUtf8(units)
 
---| Makes `path` a symbolic link to `target`. A target that is a directory, seen from the directory of the link when
---| it is relative, makes a link to a directory, as Windows needs to know. `/` in the target becomes `\`, which
---| Windows needs to follow it.
+--| Makes `path` a symbolic link to `target`. `target_is_dir` tells whether the target is a directory, because Windows
+--| needs to know that when the link is made. For a relative target, the caller checks this from the
+--| directory of the link.
+--| Each `/` in the target becomes a `\`, because Windows cannot follow the link otherwise.
 fn symlink(target str, path str, target_is_dir bool) -> os.Error!void:
     target16 := utf8ToUtf16Le(target.replace('/', '\\'))!
     path16 := utf8ToUtf16Le(path)!
@@ -830,8 +835,8 @@ fn symlink(target str, path str, target_is_dir bool) -> os.Error!void:
             return error.AlreadyExists
         return from_win32_error(int(code))
 
---| Sets or clears the read-only attribute of the file at `path`, or of what a link there points to: the file is
---| read-only when `mode` has no owner write bit (`0o200`), as Go does. The other bits have no meaning on Windows.
+--| Sets or clears the read-only attribute of the file at `path`, or of what a link there points to. The file becomes
+--| read-only when `mode` has no owner write bit (`0o200`), as in Go. The other bits have no meaning on Windows.
 fn setMode(path str, mode int) -> os.Error!void:
     path16 := utf8ToUtf16Le(path)!
     share := core.FILE_SHARE_READ || core.FILE_SHARE_WRITE || core.FILE_SHARE_DELETE
@@ -867,9 +872,13 @@ fn setMode(path str, mode int) -> os.Error!void:
             return err
     _ = kernel32.CloseHandle(handle)
 
---| After a remove that Windows refused with `code` (`ERROR_ACCESS_DENIED`): clears the read-only attribute of `path` and returns
---| its attributes before, or `none` when it was not read-only (the refusal is for another reason). Go's `os.Remove`
---| does the same, as POSIX lets a read-only file be removed.
+--| Clears the read-only attribute of `path` after Windows refused to remove it, and returns the attributes that it had
+--| before. `code` is the error of the refused remove.
+--|
+--| The result is `none` when the refusal has another reason: `code` is not `ERROR_ACCESS_DENIED`, or the file was not
+--| read-only. It is also `none` when the attribute cannot be cleared.
+--|
+--| Go's `os.Remove` does the same, because POSIX lets a read-only file be removed.
 fn clearReadOnly(path16 []WCHAR, code DWORD) -> ?DWORD:
     if code != core.ERROR_ACCESS_DENIED:
         return none

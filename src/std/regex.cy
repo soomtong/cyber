@@ -1,7 +1,7 @@
 --| Regular expressions without backtracking: a search takes time linear in the length of the input.
---| The syntax is a subset of the Rust `regex` crate's, which is the default syntax of ripgrep.
---| A pattern that compiles matches what it matches there. There are no look-arounds and no backreferences.
---| Matching is by Unicode code point (`\w`, `\d`, `\s`, `\b` and `(?i)` are Unicode aware), offsets are in bytes.
+--| The syntax is a subset of the syntax of the Rust `regex` crate, which is the default syntax of ripgrep.
+--| A pattern that compiles here matches what it matches there. There are no look-arounds and no backreferences.
+--| Matching is by Unicode code point: `\w`, `\d`, `\s`, `\b` and `(?i)` are Unicode aware. Offsets are in bytes.
 --| Sample usage:
 --| ```cy
 --| use regex
@@ -25,15 +25,17 @@
 --| Counted repetitions are expanded: `\w{100}` takes 100 instructions.
 const MaxInsts = 32768
 
---| Compiling stops with `error.TooBig` when the instructions times the capture slots (two per group, group 0
---| too) is over this. A search for groups keeps a row of slots for each instruction, twice: this keeps it to 16 MiB.
+--| Compiling stops with `error.TooBig` when the number of instructions times the number of capture slots is over this.
+--| Each group has two capture slots, and group 0 counts too. A search for groups keeps two rows of slots for each
+--| instruction. This limit keeps those rows to 16 MiB.
 const MaxSlotTable = 1 << 20
 
 --| Compiling stops with `error.Syntax` when groups, classes and repetitions nest deeper than this.
 const MaxDepth = 250
 
---| The errors of `regex.compile`. `Syntax`: the pattern is malformed, is not valid UTF-8 or uses a feature that is
---| not supported. `TooBig`: the pattern is over `MaxInsts` or `MaxSlotTable`. A search does not fail.
+--| The errors of `regex.compile`. A search does not fail.
+--| - `Syntax`: the pattern is malformed, is not valid UTF-8 or uses a feature that is not supported.
+--| - `TooBig`: the pattern is over `MaxInsts` or `MaxSlotTable`.
 type Error error:
     case Syntax
     case TooBig
@@ -132,15 +134,17 @@ const NGroup = 8     -- a: child, b: group number
 #[bind]
 -fn exec_(prog [&]int, hay str, start int, skip bool, slots [&]int, work [&]int) -> int
 
--- Whether the search finds a match. When the host asks the VM to stop, the search ends without a result, and the
--- checkpoint of this loop stops the VM before it runs again: it is never taken for a failed search.
+-- Returns whether the search finds a match. When the host asks the VM to stop, `exec_` ends without a result. The
+-- checkpoint of this loop then stops the VM before the search runs again, so a search that was stopped is never taken
+-- for one that found nothing.
 -fn exec(prog [&]int, hay str, start int, skip bool, slots [&]int, work [&]int) -> bool:
     while:
         res := exec_(prog, hay, start, skip, slots, work)
         if res >= 0:
             return res == 1
 
---| The length of the scratch buffer that `exec` uses for `nslots` slots. A repeated search makes it once.
+--| Returns the length of the scratch buffer that `exec` uses for `nslots` slots. A repeated search makes the buffer
+--| once.
 #[bind]
 -fn work_len(prog [&]int, nslots int) -> int
 
@@ -208,11 +212,11 @@ fn escape(s str) -> str:
 fn (&Regex) pattern() -> str:
     return self.source
 
---| Returns the number of groups, with group 0 (the whole match).
+--| Returns the number of groups, counting group 0, the whole match.
 fn (&Regex) captures_len() -> int:
     return self.names.len()
 
---| Returns the names of the groups by number. A group without a name, as group 0, has `''`.
+--| Returns the names of the groups in the order of their numbers. A group without a name, such as group 0, has `''`.
 fn (&Regex) capture_names() -> []str:
     return self.names
 
@@ -291,9 +295,13 @@ fn (&Regex) replace(s str, repl str) -> str:
     return self.replace_n(s, repl, 1)
 
 --| Returns `s` with every match replaced by `repl`.
---| In `repl`, `$1` and `${1}` stand for a group by number, `$name` and `${name}` by name, and `$$` for a `$`.
---| A name takes the longest run of letters, digits and `_`: write `${1}a`, since `$1a` is the group named `1a`.
---| A group that does not exist or did not take part gives nothing.
+--| In `repl`:
+--| - `$1` and `${1}` stand for a group by number.
+--| - `$name` and `${name}` stand for a group by name.
+--| - `$$` stands for a `$`.
+--|
+--| A name takes the longest run of letters, digits and `_`. Write `${1}a`, because `$1a` is the group named `1a`.
+--| A group that does not exist or did not take part in the match gives nothing.
 fn (&Regex) replace_all(s str, repl str) -> str:
     return self.replace_n(s, repl, 0)
 
@@ -372,7 +380,7 @@ fn (&Regex) split(s str, limit int) -> []str:
     res.append(s[last..])
     return res
 
---| Returns the number of groups, with group 0.
+--| Returns the number of groups, counting group 0.
 fn (&Captures) len() -> int:
     return self.names.len()
 
@@ -400,7 +408,8 @@ fn (&Captures) get(name str) -> ?Match:
             return i
     return none
 
---| Returns the text of group `i`, `''` when it did not take part in the match. Panics for a group that does not exist.
+--| Returns the text of group `i`, or `''` when the group did not take part in the match.
+--| Panics for a group that does not exist.
 fn (&Captures) @index(i int) -> str:
     if i < 0 or i >= self.names.len():
         panic('Group %{i} does not exist. The pattern has groups 0..%{self.names.len() - 1}.')
@@ -408,7 +417,7 @@ fn (&Captures) @index(i int) -> str:
         return m.text
     return ''
 
---| Returns the text of the group named `name`, `''` when it did not take part in the match.
+--| Returns the text of the group named `name`, or `''` when the group did not take part in the match.
 --| Panics for a name that the pattern does not have.
 fn (&Captures) @index(name str) -> str:
     i := self.index_of(name) ?else panic('The pattern has no group named `%{name}`.')
@@ -534,7 +543,8 @@ fn (&Captures) expand(repl str) -> str:
     ops     []int = {}
     names   []str = {''}
     insts   []int = {}
-    -- Nodes visited by `gen`, to stop a pattern that repeats nothing a great many times.
+    -- The number of nodes that `gen` has visited. The limit on it stops a pattern that repeats an empty pattern a great
+    -- many times.
     work    int = 0
 
 fn (&&Builder) fail(msg str) -> Error:
@@ -1036,7 +1046,8 @@ fn (&&Builder) escape_char(start int, in_class bool) -> Error!int:
     -- Punctuation and space stand for themselves.
     return c
 
--- `\pL`, `\p{Name}`, `\p{gc=Name}`, `\p{sc=Name}`, and `\P` for the rest. `pos` is at the backslash.
+-- Parses `\pL`, `\p{Name}`, `\p{gc=Name}` or `\p{sc=Name}`, or the same with `\P` for the characters that are not in
+-- the class. `pos` is at the backslash.
 -- Adds one value to `ops`.
 fn (&&Builder) unicode_class() -> Error!void:
     start := self.pos
@@ -1274,7 +1285,8 @@ fn (&&Builder) emit(op int, a int, b int) -> Error!int:
     self.insts.append(b)
     return self.insts.len() / 3 - 1
 
--- Emits a split whose first way enters the code that follows it. Returns the split, to set its other way later.
+-- Emits a split with one way into the code that follows it. The search tries that way first when greedy, and last
+-- otherwise. Returns the split, so that `split_leave` can set its other way.
 fn (&&Builder) split_enter(greedy bool) -> Error!int:
     s := self.emit(OpSplit, 0, 0)!
     if greedy:
@@ -1283,14 +1295,15 @@ fn (&&Builder) split_enter(greedy bool) -> Error!int:
         self.insts[s * 3 + 2] = s + 1
     return s
 
--- Sets the way of a split that leaves, to the next instruction.
+-- Points the other way of the split `s`, the one that leaves, at the next instruction.
 fn (&Builder) split_leave(s int, greedy bool):
     if greedy:
         self.insts[s * 3 + 2] = self.pc()
     else:
         self.insts[s * 3 + 1] = self.pc()
 
--- Emits a split that goes back to `top` first when greedy, and on to the next instruction otherwise.
+-- Emits a split between going back to `top` and going on to the next instruction. The search tries going back first
+-- when greedy, and going on first otherwise.
 fn (&&Builder) split_back(top int, greedy bool) -> Error!void:
     s := self.emit(OpSplit, 0, 0)!
     if greedy:
@@ -1355,7 +1368,7 @@ fn (&&Builder) gen_repeat(node Node) -> Error!void:
     if node.c == -1:
         if node.b == 0:
             if self.nodes[child].empty:
-                -- `e*` for an `e` that can match nothing is `(e+)?`, which keeps the order of the alternatives.
+                -- When `e` can match nothing, `e*` becomes `(e+)?`, which keeps the order of the alternatives.
                 s := self.split_enter(greedy)!
                 top := self.pc()
                 self.gen(child)!

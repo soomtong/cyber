@@ -24,10 +24,10 @@ h.m[1].append('b'.repeat(40))
 --@MainPath():10:9 my_hash:
 --        g.?.m = {}
 --        ^
---core:3892:13 HashMap.find_slot:
+--core:3914:13 HashMap.find_slot:
 --    hash := HASH(key)
 --            ^
---core:3786:13 HashMap.@index_addr:
+--core:3807:13 HashMap.@index_addr:
 --    slot := self.find_slot(key)
 --            ^
 --@MainPath():18:1 main:

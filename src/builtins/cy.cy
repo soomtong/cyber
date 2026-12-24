@@ -195,7 +195,7 @@ fn (&Node) name() -> str:
         case .ident |node| => node.name
         else => panic('No name: %{meta.choice_tag(self.*)}')
 
--- Returns whether a two statements are adjacent to one another.
+-- Returns whether two statements are adjacent to one another.
 -- Two lines are adjacent if separated by a new line and optional indentation.
 fn is_adjacent_stmt(src str, a_end int, b_start int) -> bool:
     if b_start < a_end:
@@ -970,7 +970,7 @@ type OptionType:
     child ^Node
     pos   i32
 
---| `E!T`.
+--| The type `E!T`.
 type ErrorUnion:
     err   ^Node
     child ^Node
@@ -978,7 +978,7 @@ type ErrorUnion:
 type SpanType:
     child ^Node
     pos i32
-    --| `[&const]T`.
+    --| Whether the type is `[&const]T`.
     is_const bool
 
 type SliceType:
@@ -1173,7 +1173,7 @@ fn (&ParseResult) stmt_docs(stmt ^Node) -> ?str:
         else:
             return .eq
 
-    -- The last comment before the statement, also when it is the last of the file.
+    -- Take the last comment before the statement, even when it is the last comment of the file.
     if comment_idx == 0:
         return none
     comment_idx -= 1
@@ -1247,14 +1247,14 @@ fn destroy_parser(parser Ptr[void]):
 
 --| Starts an isolated REPL session.
 --| The callback `read_line(prefix string) string` is responsible for obtaining the input.
---| The session runs in a new `VM()`: it imports the modules of the library and nothing that the host added.
+--| The session runs in a new `VM()`. It can import the modules of the library, but nothing that the host added.
 --| A host that wants its own modules in the session makes the VM itself and uses `REPL.new(vm)`.
 #[runs_script]
 fn repl(read_line ReadLineFn) -> void:
     ctx := REPL.new()
     ctx.run(read_line)
 
---| Starts an isolated REPL session like `repl(read_line)`, with `doc` behind the command `.doc`.
+--| Starts an isolated REPL session like `repl(read_line)`, in which the command `.doc` calls `doc`.
 --| `doc(query)` gets the text after `.doc` and prints what the host has to say about it.
 #[runs_script]
 fn repl(read_line ReadLineFn, doc DocFn) -> void:
@@ -1281,8 +1281,8 @@ type EvalResult:
 type Value:
     ptr  Ptr[void]
 
--- The type ID returned is only recognized by the VM instance that created the value,
--- with the exception of predefined type IDs that is shared across VMs.
+-- The returned type ID is only recognized by the VM instance that created the value.
+-- Predefined type IDs are the exception: they are shared across VMs.
 #[bind]
 fn (&Value) object_type() -> int:
     panic('Unsupported')
@@ -1326,8 +1326,8 @@ fn (&Thread) deinit_str(value Value)
 type VM:
     inner Ptr[void]
 
---| Create an isolated VM. It prints where this VM prints and has none of its other settings: the resolver,
---| the loader and the user data are the defaults of the library, so it imports the builtin modules only.
+--| Creates an isolated VM. The new VM prints where this VM prints, but has none of its other settings.
+--| Its resolver, loader and user data are the defaults of the library, so it can import only the builtin modules.
 #[bind]
 fn VM :: @init() -> VM
 
@@ -1356,15 +1356,16 @@ fn (&VM) value_desc(val_t int, value Value) -> str:
 fn (&VM) main_thread() -> Thread:
     panic('Unsupported')
 
---| Compiles `code` against the session without running it and describes the function that its outermost call
---| picks: the header of the declaration, the instance of a template, where it is declared and its doc comment.
---| Without a call it describes the name at the end of `code`. A compile error is returned as its summary.
+--| Describes the function that the outermost call in `code` picks. `code` is compiled against the session and is not
+--| run. The description has the header of the declaration, the instance of a template, where the function is declared
+--| and its doc comment. When `code` has no call, the description is of the name at the end of `code`.
+--| When `code` does not compile, the result is the summary of the compile error.
 #[bind]
 fn (&VM) which(code str) -> str:
     panic('Unsupported')
 
---| Returns the bytecode of the compiled functions that `name` names: a function name, or a name with its
---| type or module as the dump prints it (`Vec2.len2`). Empty if no compiled function matches.
+--| Returns the bytecode of the compiled functions that match `name`. `name` is a function name, alone or with its
+--| type or module as the dump prints it (`Vec2.len2`). The result is empty if no compiled function matches.
 #[bind]
 fn (&VM) bytecode(name str) -> str:
     panic('Unsupported')
@@ -1379,12 +1380,13 @@ type REPL:
     -- Prints the manual for the command `.doc`. None in a host that has no manual.
     doc_fn ?DocFn = none
 
---| A REPL whose session runs in a new, isolated `VM()`.
+--| Returns a REPL whose session runs in a new, isolated `VM()`.
 fn REPL :: new() -> REPL:
     return REPL.new(VM())
 
---| A REPL whose session runs in `vm`. Who makes the VM decides what the session can import: `VM()` has the
---| modules of the library only, and a host can hand over a VM that it has set up (the CLI does, see `cli.new_vm`).
+--| Returns a REPL whose session runs in `vm`. Whoever makes the VM decides what the session can import.
+--| `VM()` has only the modules of the library. A host can pass a VM that it has set up, as the CLI does
+--| (see `cli.new_vm`).
 fn REPL :: new(vm VM) -> REPL:
     ctx := REPL{
         vm = move vm,

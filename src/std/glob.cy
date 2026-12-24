@@ -1,8 +1,8 @@
 use meta
 use os
 
---| Globs: patterns of file paths, as a shell reads them. `glob.glob` finds the files that fit one, and
---| `glob.match` tells whether a path fits one.
+--| Finds files by glob patterns: patterns of file paths, as a shell reads them. `glob.glob` finds the files that fit
+--| a pattern, and `glob.match` tells whether a path fits one.
 --| ```cy
 --| use glob
 --|
@@ -12,24 +12,31 @@ use os
 --| glob.match('*', '.env')                       --> false
 --| ```
 --| A pattern is a path with `/` between its parts, on Windows too:
---| - `*` is any run of characters but `/`, and `?` one character but `/`.
---| - `**` as a whole part is any number of parts, none included: `src/**/*.cy` fits `src/a.cy` and `src/a/b/c.cy`.
---| - `[abc]` is one of the characters, `[a-z]` one of a range, and `[!a-z]` (or `[^a-z]`) one not in it. A `]` right
---|   after the `[` (or `[!`) is one of the characters; there is no `\` inside the brackets.
---| - `{cy,zig}` is one of the comma-separated choices, which can hold the others: `*.{cy,zig}`. Braces without a
---|   comma (`{a}`), and a `[` or `{` without its end, are plain text.
---| - `\` makes the next character plain: `\*` is a `*`. On Windows `\` is a `/` instead, as Python reads it there, and
---|   the paths that `glob` gives have `/`; write `[*]` for a plain `*` and `[{]` for a plain `{`. `C:/` is a root
---|   there, but `C:` without a `/` (the current directory of a drive) and UNC paths (`//server/share`) are not.
---| A wildcard does not match a `.` at the start of a name, so `*` leaves out hidden files, as `ls` and bash do;
---| write the `.` to match them (`.*`, `**/.env`). Python's `glob` and `fnmatch`, Node's `fs.glob` and
---| `path.matchesGlob`, Bun's `Glob`.
+--| - `*` is any run of characters except `/`, and `?` is one character except `/`.
+--| - `**` as a whole part is any number of parts, including none: `src/**/*.cy` fits `src/a.cy` and `src/a/b/c.cy`.
+--| - `[abc]` is one of the characters, `[a-z]` is one of a range, and `[!a-z]` (or `[^a-z]`) is one not in it. A `]`
+--|   right after the `[` (or `[!`) is one of the characters. A `\` does not escape inside the brackets.
+--| - `{cy,zig}` is one of the comma-separated choices: `*.{cy,zig}`. A choice can hold the other forms.
+--| - Braces without a comma (`{a}`), and a `[` or `{` without its end, are plain text.
+--| - `\` makes the next character plain: `\*` is a `*`.
+--|
+--| On Windows `\` is a `/` instead, as Python reads it there, and the paths that `glob` gives have `/`. Write `[*]` for
+--| a plain `*` and `[{]` for a plain `{`. `C:/` is a root there. `C:` without a `/` (the current directory of a drive)
+--| and UNC paths (`//server/share`) are not.
+--|
+--| A wildcard does not match a `.` at the start of a name, so `*` leaves out hidden files, as `ls` and bash do. Write
+--| the `.` to match them (`.*`, `**/.env`).
+--|
+--| The module is like Python's `glob` and `fnmatch`, Node's `fs.glob` and `path.matchesGlob`, and Bun's `Glob`.
 
---| The paths of the files and directories that fit `pattern`, sorted. A relative pattern reads from the current
---| directory and gives relative paths; `**` at the end gives everything below, files too. A pattern that ends
---| with `/` gives directories only, with the `/`. `**` does not go into hidden directories, and does not follow
---| links to directories, so it does not loop (bash and Node's `fs.glob` do the same; Python follows them). A
---| directory that can not be read is skipped, and a pattern that fits nothing gives `{}`, not an error.
+--| Returns the paths of the files and directories that fit `pattern`, sorted. A relative pattern reads from the
+--| current directory and gives relative paths. A pattern that ends with `/` gives directories only, with the `/`.
+--|
+--| `**` at the end gives everything below, including files. `**` does not go into hidden directories. It does not
+--| follow links to directories either, so it does not loop. Bash and Node's `fs.glob` do the same, but Python follows
+--| them.
+--|
+--| A directory that cannot be read is skipped. A pattern that fits nothing gives `{}`, not an error.
 fn glob(pattern str) -> []str:
     var found Set[str] = {}
     for expand_braces(pattern) |p|:
@@ -45,7 +52,7 @@ fn glob(pattern str) -> []str:
     res.sort()
     return res
 
---| Whether the path `name` fits `pattern`, by the strings only.
+--| Returns whether the path `name` fits `pattern`. It reads the strings only, not the file system.
 fn match(pattern str, name str) -> bool:
     names := native(name).split('/')
     for expand_braces(pattern) |p|:
@@ -53,8 +60,8 @@ fn match(pattern str, name str) -> bool:
             return true
     return false
 
---| The patterns of `pattern` with its `{a,b}` choices written out, in order: `x.{a,b}` gives `x.a` and `x.b`.
---| On Windows its `\` are `/` first, as in `glob`.
+--| Returns the patterns that `pattern` stands for, with its `{a,b}` choices written out in order: `x.{a,b}` gives
+--| `x.a` and `x.b`. On Windows each `\` becomes a `/` first, as in `glob`.
 fn expand_braces(pattern str) -> []str:
     return expand_from(native(pattern), 0)
 
@@ -74,7 +81,7 @@ fn expand_braces(pattern str) -> []str:
                 return 3
     return 0
 
--- The patterns of `pattern` with the braces at `from` or after written out.
+-- The patterns that `pattern` stands for, with the braces at or after `from` written out.
 -fn expand_from(pattern str, from int) -> []str:
     open := find_brace(pattern, from) ?else return {pattern}
     -- The `}` and the `,` at the depth of the `{`.
@@ -117,7 +124,7 @@ fn expand_braces(pattern str) -> []str:
         start = end + 1
     return res
 
--- The first `{` at `from` or after that is not after a `\` or in a `[...]`.
+-- The index of the first `{` at or after `from` that does not follow a `\` and is not inside a `[...]`.
 -fn find_brace(pattern str, from int) -> ?int:
     i := 0
     while i < pattern.len():
@@ -134,7 +141,7 @@ fn expand_braces(pattern str) -> []str:
         i += 1
     return none
 
--- The parts with each run of `**` made one, which fits the same paths.
+-- The parts with each run of `**` reduced to one `**`, which fits the same paths.
 -fn collapse(parts []str) -> []str:
     var res []str = {}
     for parts |p|:
@@ -144,8 +151,8 @@ fn expand_braces(pattern str) -> []str:
     return res
 
 -fn match_parts(pats [&]str, names [&]str) -> bool:
-    -- `seen[i * (names.len() + 1) + j]`: whether the parts from `i` were tried against the names from `j`, which
-    -- did not fit; without it each `**` would try every split again.
+    -- `seen[i * (names.len() + 1) + j]` tells whether the parts from `i` were already tried against the names from `j`
+    -- and did not fit. Without it each `**` would try every split again.
     seen := []bool((pats.len() + 1) * (names.len() + 1), false)
     return match_at(pats, 0, names, 0, &&seen)
 
@@ -168,8 +175,8 @@ fn expand_braces(pattern str) -> []str:
         return false
     return match_name(pats[i], names[j]) and match_at(pats, i + 1, names, j + 1, seen)
 
---| Whether one name (without `/`) fits one part of a pattern: `*`, `?`, `[...]` and `\`, without `{}` and `**`. Here
---| `\` escapes on Windows too, since a name has no `/`.
+--| Returns whether one name (without `/`) fits one part of a pattern. The part can use `*`, `?`, `[...]` and `\`, but
+--| not `{}` and `**`. Here `\` escapes on Windows too, since a name has no `/`.
 fn match_name(pat str, name str) -> bool:
     if name.starts_with('.') and pat.len() > 0 and (pat[0] == '*' or pat[0] == '?' or pat[0] == '['):
         return false
@@ -276,7 +283,7 @@ fn match_name(pat str, name str) -> bool:
             return true
     return false
 
--- Whether there is a file at `p`, also a link that points nowhere.
+-- Whether there is a file at `p`. A link that points nowhere counts too.
 -fn exists(p str) -> bool:
     _ = os.link_info(p) !else return false
     return true

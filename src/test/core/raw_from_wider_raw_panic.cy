@@ -5,7 +5,7 @@ _ = byte(r)
 --panic: The conversion to `byte` would lose data.
 --
 --[trace]
---core:591:25 Raw.@init:
+--core:595:25 Raw.@init:
 --                        panic('The conversion to `%{type.name(Self)}` would lose data.')
 --                        ^
 --@MainPath():2:5 main:

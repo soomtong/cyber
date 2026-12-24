@@ -219,7 +219,7 @@ fn SetFileAttributesW(lpFileName LPCWSTR, dwFileAttributes DWORD) -> BOOL
 
 const FILE_READ_ATTRIBUTES = DWORD(0x80)
 
---| `FileBasicInfo` of `SetFileInformationByHandle`. A time of 0 is left as it is.
+--| The data that `SetFileInformationByHandle` takes for `FileBasicInfo`. A time field of 0 leaves that time unchanged.
 type FILE_BASIC_INFO cstruct:
     CreationTime   i64
     LastAccessTime i64
@@ -233,7 +233,8 @@ const FileBasicInfo = DWORD(0)
 #[extern]
 fn SetFileInformationByHandle(hFile HANDLE, FileInformationClass DWORD, lpFileInformation Ptr[void], dwBufferSize DWORD) -> BOOL
 
---| `dwFlags`: `SYMBOLIC_LINK_FLAG_DIRECTORY` for a link to a directory. Returns a `BOOLEAN` (one byte).
+--| Makes a symbolic link. `dwFlags` is `SYMBOLIC_LINK_FLAG_DIRECTORY` for a link to a directory. Returns a `BOOLEAN`
+--| (one byte).
 #[extern]
 fn CreateSymbolicLinkW(lpSymlinkFileName LPCWSTR, lpTargetFileName LPCWSTR, dwFlags DWORD) -> byte
 

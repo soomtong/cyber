@@ -12,11 +12,11 @@ use time
 --| print(res.text()!)
 --| ```
 --|
---| A response with any status is a `Response`, also 404 and 500: only a request that gets no response is an error.
+--| A response with any status is a `Response`, even 404 and 500. Only a request that gets no response is an error.
 --| Redirects are followed, up to `Options.redirects`. A body in `gzip`, `deflate` or `zstd` is unpacked.
 --| WebAssembly has no HTTP: requests are `error.Unsupported` there.
 
---| The errors of a request: those of `os.Error` (`HostNotFound`, `ConnectionRefused`, `TimedOut`, ...), and these.
+--| The errors of a request besides those of `os.Error` (`HostNotFound`, `ConnectionRefused`, `TimedOut`, ...).
 type HttpError error:
     --| The URL is not one of `http://host/...` and `https://host/...`, or has a space or a control character. An IPv6
     --| address in brackets (`http://[::1]/`) is not supported yet.
@@ -28,7 +28,7 @@ type HttpError error:
     --| The server answered with something that is not HTTP, or with a control character in the reason.
     case BadResponse
     --| The proxy did not open a tunnel for an `https` URL: its answer to `CONNECT` was not 2xx (407 when it wants a
-    --| user and a password, 403, 502, ...). An `http` request through a proxy gets its answer as a `Response`.
+    --| user and a password, 403, 502, ...). For an `http` URL, the answer of the proxy is a `Response`.
     case ProxyFailed
 
 type Error = os.Error || HttpError
@@ -38,28 +38,37 @@ type Options:
     --| The longest time for the whole request, from connecting to the end of the body. `none` waits as long as it
     --| takes.
     timeout ?time.Duration = none
-    --| Headers to send. `Host`, `User-Agent`, `Accept-Encoding` and `Content-Type` replace those of the client;
-    --| `Content-Length`, `Transfer-Encoding` and `Connection` are the client's and `error.InvalidArgument`.
-    --| `Authorization`, `Proxy-Authorization` and `Cookie` go only to the scheme, host and port of the URL, not on
-    --| after a redirect elsewhere, and `Host` only to the server of the URL.
+    --| Headers to send. `Host`, `User-Agent`, `Accept-Encoding` and `Content-Type` replace those of the client.
+    --| `Content-Length`, `Transfer-Encoding` and `Connection` are set by the client only: giving one of them here is
+    --| `error.InvalidArgument`.
+    --| `Authorization`, `Proxy-Authorization` and `Cookie` go only to the scheme, host and port of the URL. After a
+    --| redirect elsewhere they are left out. `Host` goes only to the server of the URL.
     headers Map[str, str] = {}
     --| The body to send, with `Content-Length`. A request with a body does not follow redirects.
     body ?str = none
     --| The most redirects to follow. With 0 a redirect is returned as it is (status 301, 302, ...).
     redirects int = 10
-    --| The HTTP proxy to send the request through, `http://host:port` or `host:port`, with
-    --| `http://user:password@host:port` for one that wants a user. `none` takes the proxy of the environment, and
-    --| `''` sends the request without a proxy. A URL of another scheme (`https://`, `socks5://`) is
+    --| The HTTP proxy to send the request through: `http://host:port` or `host:port`, or
+    --| `http://user:password@host:port` for a proxy that wants a user. `none` takes the proxy of the environment, and
+    --| `''` sends the request without a proxy. A proxy URL of another scheme (`https://`, `socks5://`) is
     --| `error.Unsupported`, and one that does not parse is `error.InvalidArgument`.
     --|
-    --| The environment has `https_proxy` (or `HTTPS_PROXY`) for `https` URLs, `http_proxy` for `http` URLs, and
-    --| `all_proxy` (or `ALL_PROXY`) for both, as curl reads them. `HTTP_PROXY` in capitals is not read: a CGI program
-    --| has the `Proxy` header of its request there. `no_proxy` (or `NO_PROXY`) lists the hosts to reach without it,
-    --| split by commas: `*` for all, a domain for itself and the names under it (`example.com` or `.example.com`),
-    --| an IPv4 address or block (`10.0.0.0/8`), and any of these with `:port`. `localhost` and the loopback addresses
-    --| are never sent to the proxy of the environment. A proxy given here takes every request, `localhost` too.
+    --| The proxy of the environment comes from these variables, as curl reads them:
+    --| - `https_proxy` (or `HTTPS_PROXY`) for `https` URLs.
+    --| - `http_proxy` for `http` URLs. `HTTP_PROXY` in capitals is not read: a CGI program has the `Proxy` header of
+    --|   its request there.
+    --| - `all_proxy` (or `ALL_PROXY`) for both.
     --|
-    --| An `http` request goes to the proxy as it is, and an `https` request through a `CONNECT` tunnel, with its TLS
+    --| `no_proxy` (or `NO_PROXY`) lists the hosts to reach without the proxy of the environment, split by commas. An
+    --| entry is one of these, and any of them can have a `:port`:
+    --| - `*` for all hosts.
+    --| - A domain, for itself and the names under it (`example.com` or `.example.com`).
+    --| - An IPv4 address or block (`10.0.0.0/8`).
+    --|
+    --| Requests to `localhost` and the loopback addresses never go to the proxy of the environment. A proxy given here
+    --| takes every request, even one to `localhost`.
+    --|
+    --| An `http` request goes to the proxy as it is. An `https` request goes through a `CONNECT` tunnel, with its TLS
     --| to the server of the URL. Each hop of a redirect picks its proxy again.
     proxy ?str = none
 
@@ -77,11 +86,11 @@ type Response:
     url       str = ''
     --| The redirects that were followed to get here, in order.
     redirects []Redirect = {}
-    --| The bytes of the body: those in `body`, or for a 2xx `download` those written to the file.
+    --| The number of bytes of the body: those in `body`, or for a 2xx `download` those written to the file.
     size      int = 0
 
---| A redirect that a request followed: the URL that answered with a 3xx `status`, and the URL that its
---| `Location` led to, which is the `url` of the next redirect or of the response.
+--| A redirect that a request followed. `url` is the URL that answered with a 3xx `status`. `location` is the URL that
+--| its `Location` header led to, which is the `url` of the next redirect or of the response.
 type Redirect:
     status   int
     url      str
@@ -106,13 +115,15 @@ fn get(url str) -> Error!Response:
 fn get(url str, opts Options) -> Error!Response:
     return request('GET', url, opts)
 
---| Gets `url` into the file at `path` without holding the body in memory, for a large download. Only the body of a
---| 2xx response goes to the file, and `Response.size` tells its bytes. Another status (404, 500), and a 2xx without
---| a body (204), leave the file alone; the body of a 404 is in `Response.body` as `get` gives it, so check `ok()`.
---| The body is written to a new file beside `path`, which replaces `path` once it is whole: a download that fails or
---| runs out of time leaves `path` as it was. `path` must be a regular file or not there yet: a directory is
---| `error.IsADirectory`, and a device, a pipe or a symbolic link is `error.InvalidArgument`. Python's
---| `urlretrieve`, `curl -o`.
+--| Gets `url` into the file at `path` without holding the body in memory, for a large download.
+--| Only the body of a 2xx response goes to the file, and `Response.size` tells its number of bytes. Another status
+--| (404, 500) and a 2xx without a body (204) leave the file alone. The body of a 404 is in `Response.body`, as `get`
+--| gives it, so check `ok()`.
+--| The body is written to a new file beside `path`, which replaces `path` once it is whole. So a download that fails
+--| or runs out of time leaves `path` as it was.
+--| `path` must be a regular file or not there yet. A directory is `error.IsADirectory`, and a device, a pipe or a
+--| symbolic link is `error.InvalidArgument`.
+--| Python has `urlretrieve` for this, and curl has `curl -o`.
 --| ```cy
 --| fn fetch_data() -> !int:
 --|     res := http.download('https://example.com/data.zip', 'data.zip', {timeout=time.minutes(10)})!
@@ -186,8 +197,8 @@ fn request(method str, url str, opts Options) -> Error!Response:
     return Response{status=raw.status, reason=raw.reason, headers=move headers, body=raw.body.to_bytes(), url=raw.url,
         redirects=move redirects, size=raw.size}
 
--- The proxies of a request: that of `http` URLs and that of `https` URLs (`''` for none), the hosts without a proxy,
--- and 1 when `localhost` goes to the proxy too.
+-- The proxies of a request. `http` is the proxy of `http` URLs and `https` that of `https` URLs, `''` for none.
+-- `no_proxy` lists the hosts to reach without a proxy. `local` is 1 when `localhost` goes to the proxy too.
 -type Proxies:
     http     str = ''
     https    str = ''
@@ -202,7 +213,7 @@ fn request(method str, url str, opts Options) -> Error!Response:
     return {http=if (http.len() > 0) http else all, https=if (https.len() > 0) https else all,
         no_proxy=env_first('no_proxy', 'NO_PROXY'), local=0}
 
--- The value of `a`, or else of `b`, that is not empty, or `''`.
+-- The value of the environment variable `a` when it is not empty, or else the value of `b`, or `''`.
 -fn env_first(a str, b str) -> str:
     if os.get_env(a) |v|:
         if v.len() > 0:
@@ -231,12 +242,12 @@ fn request(method str, url str, opts Options) -> Error!Response:
     size    int
     fail    int
 
--- `_fetch`, again while it returns 18: the VM asked the thread to stop, and the checkpoint of the loop stops it. The
--- result is never taken for that of the request.
+-- `fetch_now` calls `_fetch` again while `fail` is 18, which means that the VM asked the thread to stop. The
+-- checkpoint of its loop then stops the thread, so that result is never taken for the result of the request.
 -- In a fiber only the fiber waits: the request runs on a thread of the worker pool
--- (`docs/decisions/project_io_blocking_model.md` 규칙 4). A fiber that is cancelled meanwhile does not stop the
--- request: it runs until it ends or its `timeout` passes. The entry fiber of a scope's thread runs it on its thread
--- (`@offload_blocking`).
+-- (`docs/decisions/project_io_blocking_model.md` 규칙 4). Cancelling the fiber meanwhile does not stop the request,
+-- which runs until it ends or its `timeout` passes. The entry fiber of a scope's thread runs the request on its own
+-- thread (`@offload_blocking`).
 -fn fetch_raw(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int, path str,
         proxies Proxies) -> FetchRaw:
     if time._offload_blocking():

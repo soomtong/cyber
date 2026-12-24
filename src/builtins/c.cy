@@ -2,18 +2,18 @@
 #[bind]
 #fn @initBindLib() -> void
 
---| Declares that the extern declarations in the current source file is to be binded at runtime
---| to a dynamic library. When `path == none`, the symbols will be searched from the host exe.
+--| Binds the extern declarations in the current source file to a dynamic library at runtime.
+--| When `path == none`, the symbols are looked up in the host executable.
 #[bind]
 #fn bind_lib(path ?EvalStr)
 
 #[bind]
 #fn flag(s EvalStr) -> void
 
---| Marks a C call that waits without the CPU, such as `poll`, `recv` or `sleep`: write `blocking_begin()` before the
---| call and `blocking_end()` after it, on the same thread. While a spawned thread waits there it leaves its place to
---| another task, and the pool starts another thread when tasks are waiting, so threads that wait on the network
---| are not held to the number of CPUs. On the main thread both do nothing.
+--| Marks the start of a C call that waits without using the CPU, such as `poll`, `recv` or `sleep`. Write
+--| `blocking_begin()` before the C call and `blocking_end()` after it, on the same thread. While a spawned thread waits
+--| in the call, it leaves its place to another task. The pool starts another thread when tasks are waiting, so the
+--| number of CPUs does not limit how many threads wait on the network. On the main thread both functions do nothing.
 #[bind]
 fn blocking_begin()
 

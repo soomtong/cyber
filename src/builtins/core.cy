@@ -13,14 +13,14 @@ use meta
 --| Functions.
 --|
 
---| Terminate program with an error message.
+--| Terminates the program with an error message.
 #[bind]
 fn abort(err str) -> never
 
 fn alloc(%T type) -> Ptr[T]:
     return as alloc_(type.size(T))
 
---| Unsafe. Allocate memory using the default allocator.
+--| Allocates memory for `n` elements using the default allocator. Unsafe.
 fn alloc(%T type, n int) -> PtrSpan[T]:
     if n == 0:
         return {
@@ -38,7 +38,8 @@ fn alloc(%T type, n int) -> PtrSpan[T]:
 #[bind]
 -fn alloc_(len int) -> Ptr[byte]
 
--- As `alloc_`, in the heap of `thread`: for a `@send` that runs on another thread than the one it sends to.
+-- Like `alloc_`, but allocates in the heap of `thread`. It is for a `@send` that runs on a different thread than the
+-- one it sends to.
 #[bind]
 fn @alloc_in(thread Thread, len int) -> Ptr[byte]
 
@@ -50,6 +51,7 @@ fn assert(exp %T, act T):
     if exp != act:
         panic('Expected `%{exp}`, found `%{act}`.')
 
+--| Returns the index of an element that matches the needle, or `none` if there is none.
 --| Assumes a sorted span in ascending order.
 fn binary_search(len int, needle %T, compare &OpaqueFunc[CompareIndexFn[T]]) -> ?int:
     low := 0
@@ -62,10 +64,9 @@ fn binary_search(len int, needle %T, compare &OpaqueFunc[CompareIndexFn[T]]) -> 
             case .lt: high = mid
     return none
 
---| Assumes a sorted span in ascending order.
---| Returns the lowest index where the element at the index 
---| is greater than or equal to the needle.
+--| Returns the lowest index where the element is greater than or equal to the needle.
 --| If no such element exists, the index after the last element is returned.
+--| Assumes a sorted span in ascending order.
 fn binary_search_lower(len int, needle %T, compare &OpaqueFunc[CompareIndexFn[T]]) -> int:
     if len == 0:
         return 0
@@ -79,8 +80,8 @@ fn binary_search_lower(len int, needle %T, compare &OpaqueFunc[CompareIndexFn[T]
             high = mid
     return low
 
---| Deep dump of a value. Records, slices and vectors put each field or element on its own line
---| and nested strings keep their quotes. Scalars render like `print`.
+--| Logs a deep dump of a value. Records, slices and vectors put each field or element on its own line.
+--| Nested strings keep their quotes. Scalars render like `print`.
 fn dump(val %T):
     log(dump_str(&val, 0))
 
@@ -116,7 +117,7 @@ fn dump_str(val &%T, indent int) -> str:
             return type.name(T) + '{}'
         out := type.name(T) + '{\n'
         #if type.is_instance_of(T, Array):
-            -- Indexed through borrows so an element that can not be copied is not copied.
+            -- Indexed through borrows, because an element may be of a type that cannot be copied.
             for 0..val.len() |i|:
                 out += '  '.repeat(indent+1)
                 out += dump_str(&val[i], indent+1) + '\n'
@@ -206,7 +207,7 @@ fn eprints(x %T):
 #[bind]
 -fn eprints_(s str)
 
---| Unsafe. Frees memory allocated by the default allocator.
+--| Frees memory allocated by the default allocator. Unsafe.
 #[bind] fn free(ptr Ptr[void])
 
 --| Builds a stack trace and aborts the current thread.
@@ -267,12 +268,11 @@ fn to_print_string(x %T) -> str:
     #else type.implements(T, Display):
         return x.text()
     #else type.is_instance_of(T, Slice) or type.is_instance_of(T, Span) or type.is_instance_of(T, ConstSpan):
-        -- A slice and a span print their elements, `{1, 2, 3}`. A span prints those of the value that it views,
-        -- not its start and length, and an element that can not be copied (`[&]Array[int]`) is read through a
-        -- borrow.
+        -- A slice and a span print their elements, `{1, 2, 3}`. A span prints the elements of the value that it views,
+        -- not its start and length. An element that cannot be copied (`[&]Array[int]`) is read through a borrow.
         return to_seq_string(x)
     #else !type.is_copyable(T):
-        -- A `Map`, an `Array` or a value holding one is read through a borrow so nothing is copied.
+        -- A `Map`, an `Array` or a value that holds one is read through a borrow, so nothing is copied.
         return to_borrowed_string(&x)
     #else:
         #switch type.info(T):
@@ -319,7 +319,7 @@ fn to_print_string(x %T) -> str:
                 #else:
                     return to_borrowed_string(x)
             #case .result:
-                -- Script code can not print a `!T` (`checkPrintCall`). Generic code such as `test.eq` prints the
+                -- Script code cannot print a `!T` (`checkPrintCall`). Generic code such as `test.eq` prints the
                 -- value or the error.
                 val := x !else |err|:
                     return str(err)
@@ -332,7 +332,8 @@ fn to_print_string(x %T) -> str:
                 #else:
                     return type.name(T)
             #case .ref |info|:
-                -- A reference is not followed (it can be part of a cycle), unless the type gives its own text.
+                -- A reference is not followed, because it can be part of a cycle. The exception is a type that gives
+                -- its own text.
                 #if type.implements(info.child, Display):
                     return x.text()
                 #else:
@@ -364,8 +365,10 @@ fn to_print_string(x %T) -> str:
             #else:
                 return to_print_string(x)
 
--- `to_print_string` of a value that can not be copied: a `Map` or `HashMap` gives its entries, an `Array` or
--- `ArrayStore` its elements, and a record, option, choice or vector holding one its parts, read through borrows.
+-- `to_print_string` for a value that cannot be copied. The parts of the value are read through borrows:
+-- - A `Map` or `HashMap` gives its entries.
+-- - An `Array` or `ArrayStore` gives its elements.
+-- - A record, option, choice or vector that holds one of these gives its parts.
 -fn to_borrowed_string(x &%T) -> str:
     #if type.implements(T, Display):
         return x.text()
@@ -375,7 +378,7 @@ fn to_print_string(x %T) -> str:
             parts += to_elem_string(entry.key) + ': ' + to_elem_string(entry.value)
         return '{' + parts.join(', ') + '}'
     #else type.is_instance_of(T, Array):
-        -- Indexed through borrows so an element that can not be copied is not copied.
+        -- Indexed through borrows, because an element may be of a type that cannot be copied.
         parts := []str{}
         for 0..x.len() |i|:
             parts += to_borrowed_elem_string(&x[i])
@@ -424,7 +427,7 @@ fn to_print_string(x %T) -> str:
             #else:
                 return type.name(T)
 
--- `to_elem_string` of a borrowed part: a copyable part is read by value, any other through the borrow.
+-- `to_elem_string` for a borrowed part. A copyable part is read by value, any other part through the borrow.
 -fn to_borrowed_elem_string(x &%T) -> str:
     #if type.is_copyable(T):
         return to_elem_string(x.*)
@@ -469,11 +472,11 @@ fn (bool) `!`() -> bool
 
 #[bind] type error _
 
---| Create an error from symbol.
+--| Creates an error from a symbol.
 fn error :: @init(val symbol) -> error:
     return as val
 
---| Return the underlying `symbol`.
+--| Returns the underlying `symbol`.
 fn (error) sym() -> symbol:
     return as self
 
@@ -505,8 +508,8 @@ type NumberFormatConfig:
     --| `width` is the minimum width. Shorter digits are padded at the start. A negative width panics.
     width ?int = none
 
-    --| `sep` provides the ASCII rune put between groups of digits: 3 in decimal, 4 in the other bases. The width
-    --| counts the separators. A byte of 128 or more panics.
+    --| `sep` provides the ASCII rune that is put between groups of digits. A group has 3 digits in decimal and 4 in the
+    --| other bases. The width counts the separators. A byte of 128 or more panics.
     sep   ?byte = none
 
 type FloatFormatConfig:
@@ -516,15 +519,16 @@ type FloatFormatConfig:
     --| `width` is the minimum width. Shorter text is padded at the start. A negative width panics.
     width  ?int = none
 
-    --| `sep` provides the ASCII rune put between groups of 3 digits before the point. The width counts the
+    --| `sep` provides the ASCII rune that is put between groups of 3 digits before the point. The width counts the
     --| separators. A byte of 128 or more panics.
     sep    ?byte = none
 
     --| `places` is the number of digits after the point, from 0 to 100. Without it, the digits are those of `fmt()`.
     places ?int = none
 
-    --| `digits` is the most significant digits, from 1 to 17: `3.1068559611866697` with 6 is `3.10686`. Zeros at the
-    --| end of the fraction are dropped down to `.0`, and there is no exponent. It can not be given with `places`.
+    --| `digits` is the maximum number of significant digits, from 1 to 17: `3.1068559611866697` with 6 is `3.10686`.
+    --| Zeros at the end of the fraction are dropped down to `.0`. There is no exponent. `digits` cannot be given with
+    --| `places`.
     digits ?int = none
 
 type byte = Raw[8]
@@ -534,7 +538,7 @@ type r32 = Raw[32]
 type r64 = Raw[64]
 type rsize = if (meta.pointer_width() == 64) r64 else r32
 
---| Represents a raw integer value with bits of widths 8, 16, 32, or 64.
+--| Represents a raw integer value that is 8, 16, 32, or 64 bits wide.
 #[bind] type Raw[const Bits EvalInt] _
 
 const Raw[] :: zero Self = 0
@@ -555,8 +559,8 @@ fn Raw[] :: @init(x %T) -> Self:
         #why := 'Cannot convert `' + type.name(T) + '` to `' + type.name(Self) + '`: the newtype wraps another type. '
         meta.error(why + 'Convert its field, `x.0`.')
     #else T == float:
-        -- A raw integer is unsigned. `@floatToInt` gives an `int`, so the upper half of `r64` is converted
-        -- below 2^63 and moved back up.
+        -- A raw integer is unsigned, but `@floatToInt` gives an `int`. A value in the upper half of `r64` is therefore
+        -- lowered by 2^63, converted and moved back up.
         #if Bits == 64:
             if !(x >= 0.0) or x >= 18446744073709551616.0:
                 panic('The conversion to `%{type.name(Self)}` would lose data.')
@@ -647,8 +651,8 @@ fn (Raw[]) fmt(format NumberFormat, config NumberFormatConfig) -> str:
 
 #[bind] fn raw_fmt(x r64, format NumberFormat, config NumberFormatConfig) -> str
 
--- The tests and case mappings of a rune, an `r32` from `str.runes` or `rune_at`, by the Unicode tables of `regex`.
--- The names are those of Go's `unicode` package.
+-- The tests and case mappings of a rune, which is an `r32` from `str.runes` or `rune_at`. They use the Unicode tables
+-- of `regex`. The names are those of Go's `unicode` package.
 
 --| Whether the rune is a letter of any script (general category L): `'é'`, `'세'` and `'Ж'` are.
 #[cond=Bits == 32]
@@ -691,8 +695,8 @@ fn (Raw[]) is_rune() -> bool:
     n := int(self)
     return n <= 0x10ffff and (n < 0xd800 or n > 0xdfff)
 
---| The number of bytes of the rune in UTF-8, 1 to 4, as Rust's `char::len_utf8`: what `str.runes` steps over.
---| A value that is not a rune counts as U+FFFD, 3 bytes.
+--| Returns the number of bytes of the rune in UTF-8, 1 to 4. This is the number of bytes that `str.runes` steps over.
+--| A value that is not a rune counts as U+FFFD, 3 bytes. The method is like Rust's `char::len_utf8`.
 #[cond=Bits == 32]
 fn (Raw[]) len_utf8() -> int:
     n := int(self)
@@ -704,13 +708,13 @@ fn (Raw[]) len_utf8() -> int:
         return 3
     return 4
 
---| The upper case of the rune by the simple mapping, one rune to one: `'é'` to `'É'`. `'ß'` stays `'ß'`.
---| `str.upper` maps whole strings, `'ß'` to `'SS'`.
+--| Returns the upper case of the rune: `'é'` gives `'É'`. The simple mapping is used, which maps one rune to one rune,
+--| so `'ß'` stays `'ß'`. `str.upper` maps whole strings and turns `'ß'` into `'SS'`.
 #[cond=Bits == 32]
 fn (Raw[]) upper() -> r32:
     return r32(str.rune_case(int(self), true))
 
---| The lower case of the rune by the simple mapping, one rune to one.
+--| Returns the lower case of the rune. The simple mapping is used, which maps one rune to one rune.
 #[cond=Bits == 32]
 fn (Raw[]) lower() -> r32:
     return r32(str.rune_case(int(self), false))
@@ -723,7 +727,7 @@ type i64 = Int[64]
 type int = Int[64]
 type isize = if (meta.pointer_width() == 64) i64 else i32
 
---| A two's complement signed integer for bit widths: 8, 16, 32, and 64.
+--| A two's complement signed integer that is 8, 16, 32, or 64 bits wide.
 #[bind] type Int[const Bits EvalInt] _
 
 const Int[] :: min = @compute_int_min(Self)
@@ -796,8 +800,8 @@ fn Int[] :: unsigned(x %T) -> Self:
             #else:
                 meta.error('Cannot convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
 
---| The errors of `int.parse`: a byte that is not a digit of the base (or an empty string), and a number that does
---| not fit the integer type.
+--| The errors of `int.parse`. `InvalidCharacter` is for an empty string or a byte that is not a digit of the base.
+--| `Overflow` is for a number that does not fit the integer type.
 type ParseIntError error:
     case InvalidCharacter
     case Overflow
@@ -818,13 +822,14 @@ type EnumValueError error:
 type TimeoutError error:
     case TimedOut
 
---| Parses decimal digits with an optional `-` or `+` in front. Gives `error.InvalidCharacter` or `error.Overflow`.
+--| Parses decimal digits with an optional `-` or `+` in front. Fails with `error.InvalidCharacter` or `error.Overflow`.
 fn Int[] :: parse(s str) -> ParseIntError!Self:
     return Self.parse(s, .dec)
 
 --| Parses digits in the base of `format`, with an optional `-` or `+` in front: `int.parse('-101', .bin)` is `-5`.
---| Hex digits can be in either case. A prefix (`0b`, `0o`, `0x`) and digit separators are not digits, so the string
---| reads back what `fmt(format)` writes. Gives `error.InvalidCharacter` or `error.Overflow`. `.ch` panics.
+--| Hex digits can be in either case. A prefix (`0b`, `0o`, `0x`) and digit separators are not digits, so the function
+--| reads back what `fmt(format)` writes. Fails with `error.InvalidCharacter` or `error.Overflow`. The format `.ch`
+--| panics.
 fn Int[] :: parse(s str, format NumberFormat) -> ParseIntError!Self:
     base := 10
     switch format:
@@ -867,7 +872,7 @@ fn Int[] :: parse(s str, format NumberFormat) -> ParseIntError!Self:
     pos := -res
     return pos
 
--- The value of an ASCII digit in bases up to 16, or 16 for a byte that is not one.
+-- The value of an ASCII digit in bases up to 16, or 16 for a byte that is not a digit.
 fn digit_value(b byte) -> int:
     if b >= '0' and b <= '9':
         return int(b - '0')
@@ -906,16 +911,16 @@ fn (Int[]) ugt(right Self) -> bool:
 fn (Int[]) uge(right Self) -> bool:
     return (as[Raw[Bits]] self) >= (as[Raw[Bits]] right)
 
---| `self + right` that wraps at the width of the type, where `+` panics with 'Integer overflow.'. For hashes,
---| checksums and random numbers.
+--| Returns `self + right`, wrapped at the width of the type. Where this wraps, `+` panics with 'Integer overflow.'.
+--| Wrapping is for hashes, checksums and random numbers.
 fn (Int[]) wrapping_add(right Self) -> Self:
     return (as[Raw[Bits]] self) + (as[Raw[Bits]] right)
 
---| `self - right` that wraps at the width of the type.
+--| Returns `self - right`, wrapped at the width of the type.
 fn (Int[]) wrapping_sub(right Self) -> Self:
     return (as[Raw[Bits]] self) - (as[Raw[Bits]] right)
 
---| `self * right` that wraps at the width of the type.
+--| Returns `self * right`, wrapped at the width of the type.
 fn (Int[]) wrapping_mul(right Self) -> Self:
     return (as[Raw[Bits]] self) * (as[Raw[Bits]] right)
 
@@ -957,7 +962,7 @@ fn (Int[]) checked_div(right Self) -> ?Self:
             return none
     return self / right
 
---| `self % right`, or `none` when `right` is 0. The remainder by -1 is 0, also of `Self.min`, as with `%`.
+--| `self % right`, or `none` when `right` is 0. The remainder by -1 is 0, even for `Self.min`, as with `%`.
 fn (Int[]) checked_rem(right Self) -> ?Self:
     if right == 0:
         return none
@@ -1081,8 +1086,8 @@ fn Float[] :: @init(x %T) -> Self:
     #else:
         meta.error('Cannot convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
 
---| Reads a decimal number such as `'1.5'`, `'-2'`, `'1e3'`, `'inf'` or `'nan'`. Unlike `float(s)`, which gives 0 for a
---| string that is not a number, returns `error.InvalidCharacter`. Spaces around the number are not allowed.
+--| Parses a decimal number such as `'1.5'`, `'-2'`, `'1e3'`, `'inf'` or `'nan'`. Spaces around the number are not
+--| allowed. Fails with `error.InvalidCharacter` for a string that is not a number, where `float(s)` gives 0.
 fn Float[] :: parse(s str) -> ParseFloatError!Self:
     if !is_float_str(s):
         return error.InvalidCharacter
@@ -1119,8 +1124,9 @@ fn (Float[]) abs() -> Self:
 
 #[bind] fn @fabs(x Float[%Bits]) -> Float[Bits]
 
---| Returns the text of the float, the same as `str(x)` and `print`: the shortest digits that read back as the same value,
---| in plain decimals. A finite value without a fraction gets `.0` (`3.0`, `-0.0`). Infinity and NaN are `inf`, `-inf` and `nan`.
+--| Returns the text of the float, the same as `str(x)` and `print`. The text has the shortest digits that read back
+--| as the same value, in plain decimals. A finite value without a fraction gets `.0` (`3.0`, `-0.0`). Infinity and NaN
+--| are `inf`, `-inf` and `nan`.
 fn (Float[]) fmt() -> str:
     #if Self == float:
         return f64_fmt(self)
@@ -1129,8 +1135,8 @@ fn (Float[]) fmt() -> str:
     #else:
         meta.unsupported()
 
---| Formats the float using a FloatFormatConfig: `x.fmt({places=2, sep=','})` is `1,234.50` for `1234.5`. `places`
---| rounds the digits that `fmt()` shows, half away from zero, so `2.675` gives `2.68`.
+--| Formats the float using a FloatFormatConfig: `x.fmt({places=2, sep=','})` is `1,234.50` for `1234.5`.
+--| `places` rounds the digits that `fmt()` shows. A half is rounded away from zero, so `2.675` gives `2.68`.
 fn (Float[]) fmt(config FloatFormatConfig) -> str:
     #if Self == float:
         return f64_fmt_config(self, config)
@@ -1147,7 +1153,8 @@ type Object:
     inner Ptr[void]
 
 fn Object :: @init(ref ^%T) -> Object:
-    -- Ensure @deinitObject is expanded for the mark of the box: `T`, or `^T` for a box of a `Func` (`@boxMarkedByRef`).
+    -- Ensure @deinitObject is expanded for the type that marks the box. That type is `T`, or `^T` for a box of a `Func`
+    -- (`@boxMarkedByRef`).
     #if @boxMarkedByRef(T):
         _ = @deinitObject[^T]
     #else:
@@ -1223,14 +1230,15 @@ type type = meta.type
 type PartialStructLayout = meta.PartialStructLayout
 type Code = meta.Code
 
---| Can only be created as an object.
+--| A buffer of `length` elements that can only be created as an object.
 --| Unsafe because elements are not guaranteed to be initialized.
 type RawBuffer[T Any]:
     length int
     data   void
 
 fn RawBuffer[] :: @init(nelems int) -> ^Self:
-    -- The host writes `length` with the allocation: a stop between the two leaves the sweep a buffer without one.
+    -- The host writes `length` as part of the allocation. If the script wrote it afterwards, the VM could stop between
+    -- the two steps, and the sweep would find a buffer without a length.
     ptr := @new_buffer_undef(type.id(Self), 8 + nelems * type.size(T), nelems)
     return as move ptr
 
@@ -1261,17 +1269,18 @@ type Copyable trait
 fn Copyable :: @predicate(T type) -> bool:
     return type.is_copyable(T)
 
---| Describes a type that forbids implicit copying disregarding whether the type is implicitly `Copyable`.
+--| Describes a type that forbids implicit copying, even when the type is implicitly `Copyable`.
 #[bind]
 type NoCopy trait
 
---| `with Ops[`+`, `-`, `<`]` in a newtype gives it the listed operators of the number type it wraps: `a + b` is
---| `Meters{a.0 + b.0}` and `a < b` is `a.0 < b.0`. Both operands are of the newtype, the count of a shift (`<<`, `>>`)
---| is of the field type, and `-` also gives the unary `-a`. A type does not implement `Ops` itself.
+--| Gives a newtype the listed operators of the number type that it wraps. With `with Ops[`+`, `-`, `<`]` in a newtype
+--| `Meters`, `a + b` is `Meters{a.0 + b.0}` and `a < b` is `a.0 < b.0`. Both operands are of the newtype, except that
+--| the count of a shift (`<<`, `>>`) is of the field type. `-` also gives the unary `-a`. A type does not implement
+--| `Ops` itself.
 type Ops trait
 
 --| A type that gives its own text to `str(x)`, `print`, `%{x}` and `join`, in place of the record form
---| `Point{x=1, y=2}`. It is declared with `with Display`; a `text()` method alone does not change the text.
+--| `Point{x=1, y=2}`. The type must be declared with `with Display`. A `text()` method alone does not change the text.
 --| The REPL still shows the fields.
 --| ```cy
 --| type Point:
@@ -1540,9 +1549,9 @@ fn (&&Buffer[]) size_down(new_len int):
     self.length = new_len
 
 --| A dynamically sized data structure that contains a sequence of elements.
---| Two copies initially point to the same element buffer and allow read/write to the elements.
+--| Two copies initially point to the same element buffer, and both can read and write the elements.
 --| However, any resize operation on a slice that is shared results in a clone of the underlying buffer.
---| Any resize operation on a sub-slice clones the underlying buffer regardless if it's shared.
+--| Any resize operation on a sub-slice clones the underlying buffer, whether or not the buffer is shared.
 type Slice[T Any]:
     with AsSpan[T]
 
@@ -1557,8 +1566,8 @@ type Slice[T Any]:
     -- The rest represents the buffer capacity.
     header  int
 
---| Copies the slice and its elements (`@send`) to the heap of thread `dst`. Elements that cannot be sent are a
---| compile error at `spawn` (`@sendable`).
+--| Copies the slice and its elements to the heap of thread `dst`. The elements are copied with `@send`, or as bytes
+--| when they hold no references. Elements that cannot be sent are a compile error at `spawn` (`@sendable`).
 fn (&Slice[]) @send(dst Thread) -> Self:
     n := self.len()
     if n == 0:
@@ -1568,15 +1577,16 @@ fn (&Slice[]) @send(dst Thread) -> Self:
             _len   = 0,
             header = 1 << 63,
         }
-    -- As `new_slice_buffer`, in the heap of `dst`: a `Ptr`, since this thread's heap does not have the buffer.
+    -- Like `new_slice_buffer`, but in the heap of `dst`. The buffer is held as a `Ptr`, because it is not in the heap
+    -- of this thread.
     nbytes := 8 + type.size(T) * n
-    -- `length` comes with the allocation, as in `RawBuffer.@init`.
+    -- The allocation also writes `length`, as in `RawBuffer.@init`.
     raw := as[Ptr[RawBuffer[byte]]] @new_buffer_undef(dst, type.id(RawBuffer[byte]), 8 + nbytes, nbytes)
     count := slice_buffer_count(raw)
     count.* = 0
     elems := slice_buffer_elems(T, raw)
     #if !type.managed(T) and type.is_copyable(T):
-        -- Values without references are their bytes.
+        -- Values without references can be copied as bytes.
         @memcpy(as elems, as self.ptr, type.size(T) * n)
         count.* = n
     #else:
@@ -1611,18 +1621,19 @@ fn Slice[] :: @init_sequence(init [&]T) -> Self:
         header = cap,
     }
 
---| A `Slice` buffer holds the number of initialized elements in its first 8 bytes, then the elements.
---| Slices that share a buffer can have different lengths, so `Slice.@deinit` destructs this count
---| instead of its own length. Ops that resize keep it equal to the result's length. A `Slice` that
---| owns its buffer (`owns_buffer`) is never a sub-slice, so its count is `(as[Ptr[int]] ptr)[-1]`
---| (no call, hot path).
+--| Creates a `Slice` buffer with room for `cap` elements and a count of 0.
+--| The buffer holds the number of initialized elements in its first 8 bytes, then the elements.
+--| Slices that share a buffer can have different lengths, so `Slice.@deinit` destructs as many elements as this count
+--| says, not as many as its own length. Ops that resize keep the count equal to the result's length.
+--| A `Slice` that owns its buffer (`owns_buffer`) is never a sub-slice, so its count is at `(as[Ptr[int]] ptr)[-1]`.
+--| The resize ops read it there because they are a hot path, and this way needs no call.
 --| Only managed element types read the count, so the resize ops skip it for the others.
 fn new_slice_buffer(%T type, cap int) -> ^RawBuffer[byte]:
     size := type.size(T)
     if cap < 0 or (size != 0 and cap > (0x7fffffffffffffff - 16) / size):
         panic('Invalid allocation length %{cap}.')
     nbytes := 8 + size * cap
-    -- `length` comes with the allocation, as in `RawBuffer.@init`.
+    -- The allocation also writes `length`, as in `RawBuffer.@init`.
     ptr := @new_buffer_undef(type.id(RawBuffer[byte]), 8 + nbytes, nbytes)
     buf := as[^RawBuffer[byte]] ptr
     slice_buffer_count(@unsafeCast(Ptr[RawBuffer[byte]], buf)).* = 0
@@ -1648,8 +1659,8 @@ fn Slice[] :: @init(n int, val T) -> Self:
         header = n,
     }
 
---| An empty `Slice` with room for `cap` elements, for a list literal too large for a function frame. The compiler
---| adds its elements with `@lit_push`.
+--| Creates an empty `Slice` with room for `cap` elements. The compiler uses it for a list literal that is too large for
+--| a function frame, and adds the elements with `@lit_push`.
 fn Slice[] :: @lit_new(cap int) -> Self:
     buf := new_slice_buffer(T, cap)
     elems_ptr := slice_buffer_elems(T, @unsafeCast(Ptr[RawBuffer[byte]], buf))
@@ -1668,7 +1679,7 @@ fn (&&Slice[]) @lit_push(val T):
         (as[Ptr[int]] self.ptr)[-1] = self._len
 
 --| Moves the next part of a large literal into the room that `@lit_new` made. The compiler does not destruct the
---| part after.
+--| elements of `span` afterwards.
 fn (&&Slice[]) @lit_push_span(span [&]T):
     n := self._len + span.length
     @memcpy(as (self.ptr + self._len), as span.base, type.size(T) * span.length)
@@ -1682,7 +1693,7 @@ fn (&Slice[]) @deinit():
         if buf == none: return
         if !@isUniqueRef(buf): return
 
-        -- The buffer's count, not `_len`: another slice that shared the buffer may have been longer.
+        -- Use the buffer's count, not `_len`, because another slice that shared the buffer may have been longer.
         base := slice_buffer_elems(T, buf)
         for 0..slice_buffer_count(buf).* |i|:
             @destruct(T, base + i)
@@ -1842,7 +1853,7 @@ fn (&&Slice[]) append(span_ [&const]T):
         (as[Ptr[int]] res.ptr)[-1] = n
     self.* = move res
 
---| Appends the elements of a `AsSpan` to the end of this `Slice` in place.
+--| Appends the elements of an `AsSpan` to the end of this `Slice` in place.
 fn (&&Slice[]) append(arr AsSpan[T]):
     self.append(arr.span().const_span())
 
@@ -1869,20 +1880,21 @@ fn (&Slice[]) appended(arr AsSpan[T]) -> Self:
 fn (&&Slice[]) clear():
     self.size_down(0)
 
---| A copy of the elements in a new buffer that only the result holds. A copy of a slice (`ys := xs`) shares the
---| elements, so a write to one (`ys[0] = 9`, `ys.sort()`) is seen through the other. `xs.clone()` is not.
+--| Returns a copy of the slice in a new buffer that only the result holds. A plain copy of a slice (`ys := xs`) shares
+--| the elements, so a write to one (`ys[0] = 9`, `ys.sort()`) is seen through the other. The result of `xs.clone()`
+--| does not share them.
 fn (&Slice[]) clone() -> Self:
     return self.clone_copy(self._len)
 
 fn (&Slice[]) contains(needle T) -> bool:
     return self.span().contains(needle)
 
---| Whether both slices have the same length and equal elements in the same order (`Span.==`), whether or not they
+--| Whether both slices have the same length and equal elements in the same order (`Span.==`). The slices do not have to
 --| share a buffer: `[]int{1, 2} == {1, 2}` is true.
 fn (&Slice[]) `==`(o &Self) -> bool:
     return self.span() == o.span()
 
---| Whether this `Slice` holds its buffer alone (it is not a sub-slice and no other value holds the buffer).
+--| Whether this `Slice` holds its buffer alone: it is not a sub-slice, and no other value holds the buffer.
 --| Only then can a resize op change the buffer in place.
 fn (&Slice[]) owns_buffer() -> bool:
     if self.header >> 63 != 0:
@@ -1893,9 +1905,9 @@ fn (&Slice[]) owns_buffer() -> bool:
 fn (&Slice[]) owns_room(new_cap int) -> bool:
     return self.owns_buffer() and new_cap <= self.header
 
---| Destructs the elements past this view's length in a buffer that this `Slice` owns. A `Slice` that
---| shared the buffer and was longer left them (`size_down` on a shared buffer keeps them alive), and it
---| is gone now, so nothing else can see them.
+--| Destructs the elements past this view's length in a buffer that this `Slice` owns.
+--| Such elements were left by a longer `Slice` that shared the buffer, because `size_down` on a shared buffer keeps
+--| them alive. That `Slice` is gone now, so nothing else can see them.
 fn (&Slice[]) drop_tail():
     #if type.managed(T):
         count := (as[Ptr[int]] self.ptr)[-1]
@@ -1904,21 +1916,22 @@ fn (&Slice[]) drop_tail():
                 @destruct(T, self.ptr + i)
             (as[Ptr[int]] self.ptr)[-1] = self._len
 
---| Makes this `Slice` own a buffer with room for `new_cap` elements: in place when it already owns one
---| with room, otherwise a copy replaces it. Other values that shared the old buffer keep it.
+--| Makes this `Slice` own a buffer with room for `new_cap` elements. The buffer stays in place when this `Slice`
+--| already owns one with room. Otherwise a copy replaces it, and other values that shared the old buffer keep the old
+--| one.
 fn (&&Slice[]) reserve_own(new_cap int):
     if self.owns_room(new_cap):
         self.drop_tail()
         return
     self.* = self.clone_copy(new_cap)
 
---| Makes this `Slice` hold its buffer alone: a copy replaces a buffer that another value shares.
+--| Makes this `Slice` hold its buffer alone. A buffer that another value shares is replaced with a copy.
 fn (&&Slice[]) own_buffer():
     self.reserve_own(self._len)
 
---| A copy of this view in a new buffer that only the result holds, with room for at least `new_cap`
---| elements. The ops that return a new `Slice` (`appended`, `inserted`, `removed`, `+`) start from it,
---| so the receiver never shares a buffer with their result.
+--| Returns a copy of this view in a new buffer that only the result holds, with room for at least `new_cap` elements.
+--| The ops that return a new `Slice` (`appended`, `inserted`, `removed`, `+`) start from this copy, so the receiver
+--| never shares a buffer with their result.
 fn (&Slice[]) clone_copy(new_cap int) -> Self:
     sub_slice := (self.header >> 63 != 0)
     if new_cap < self._len:
@@ -1960,12 +1973,12 @@ fn (&&Slice[]) ensure_cap(new_cap int):
 fn (&Slice[]) index(needle T) -> ?int:
     return self.span().index(needle)
 
---| The first element. Panics when the slice is empty, like `xs[0]`: `xs.get(0)` gives `none` instead.
+--| The first element. Panics when the slice is empty, like `xs[0]`. `xs.get(0)` gives `none` instead.
 fn (&Slice[]) first() -> T:
     return self[0]
 
---| The element at `idx`, or `none` when `idx` is out of range (negative or not less than `len()`). `xs[idx]` panics
---| there instead: `args.get(1) ?else 'default'`.
+--| The element at `idx`, or `none` when `idx` is out of range (negative or not less than `len()`):
+--| `args.get(1) ?else 'default'`. `xs[idx]` panics for such an index.
 fn (&Slice[]) get(idx int) -> ?T:
     return self.span().get(idx)
 
@@ -2075,8 +2088,8 @@ fn (&Slice[]) removed(idx int) -> Self:
     res.remove(idx)
     return res
 
---| Decreases the size of the `Slice` to `new_len` elements in place. The elements past `new_len` are
---| removed. It does not copy: when another value shares the buffer, the elements stay alive for it.
+--| Decreases the size of the `Slice` to `new_len` elements in place. The elements past `new_len` are removed.
+--| The buffer is not copied. When another value shares the buffer, the elements stay alive for that value.
 fn (&&Slice[]) size_down(new_len int):
     if new_len.ugt(self._len):
         panic('Invalid argument.')
@@ -2109,7 +2122,7 @@ fn (&Slice[]) sort():
     self.span().sort(|a, b| a < b)
 
 --| Sorts the array with the given `less` function.
---| If element `a` should be ordered before `b`, the function should return `true` otherwise `false`.
+--| The function should return `true` if element `a` should be ordered before `b`, and `false` otherwise.
 fn (&Slice[]) sort(less &OpaqueFunc[LessFn[T]]):
     return self.span().sort(less)
 
@@ -2119,21 +2132,23 @@ fn (&Slice[]) sort(less &OpaqueFunc[LessFn[T]]):
 fn (&Slice[]) sort_by_key(key &OpaqueFunc[fn(T) -> %K]):
     self.span().sort_by_key(key)
 
---| The largest element by `<`, the first of equal ones, or `none` when the slice is empty.
+--| Returns the largest element by `<`, or `none` when the slice is empty. Of equal elements, the first is returned.
 fn (&Slice[]) max() -> ?T:
     return self.span().max()
 
---| The smallest element by `<`, the first of equal ones, or `none` when the slice is empty.
+--| Returns the smallest element by `<`, or `none` when the slice is empty. Of equal elements, the first is returned.
 fn (&Slice[]) min() -> ?T:
     return self.span().min()
 
---| The element with the largest key that `key` returns, the first of those with equal keys, or `none` when the
---| slice is empty: `words.max_by_key(|w| w.len())`. `key` is called once for each element.
+--| Returns the element with the largest key, or `none` when the slice is empty: `words.max_by_key(|w| w.len())`.
+--| `key` returns the key of an element and is called once for each element. Of elements with equal keys, the first is
+--| returned.
 fn (&Slice[]) max_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T:
     return self.span().max_by_key(key)
 
---| The element with the smallest key that `key` returns, the first of those with equal keys, or `none` when the
---| slice is empty. `key` is called once for each element.
+--| Returns the element with the smallest key, or `none` when the slice is empty.
+--| `key` returns the key of an element and is called once for each element. Of elements with equal keys, the first is
+--| returned.
 fn (&Slice[]) min_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T:
     return self.span().min_by_key(key)
 
@@ -2166,9 +2181,9 @@ fn Const :: @predicate(T type) -> bool:
     return type.is_const(T)
 
 --| A read only borrowed view over a sequence of elements, written `[&const]T`. It reads like a `[&]T`, but its
---| elements can not be written through it. `str.span()` gives a `[&const]byte`: a string is immutable. A `[&]T`, a
---| `[]T`, an `Array[T]` and a `[N]T` are lent as a `[&const]T` where one is expected, so a function that only reads
---| the elements takes `[&const]T` and gets any of them.
+--| elements cannot be written through it. `str.span()` gives a `[&const]byte`, because a string is immutable.
+--| A `[&]T`, a `[]T`, an `Array[T]` and a `[N]T` are lent as a `[&const]T` where one is expected. A function that only
+--| reads the elements can therefore take a `[&const]T` and accept any of them.
 type ConstSpan[T Any]:
     -base   &T
     -length int
@@ -2180,7 +2195,8 @@ fn ConstSpan[] :: @init_sequence(scope span [&]T) -> scope [&const]T:
 -fn (scope ConstSpan[]) view() -> scope [&]T:
     return {base=self.base, length=self.length}
 
---| The element at `idx`, a copy. A `[&const]T` has no `@index_addr`: an element can not be written through it.
+--| Returns a copy of the element at `idx`. A `[&const]T` has no `@index_addr`, because an element cannot be written
+--| through it.
 #[cond=type.is_copyable(T)]
 fn (&ConstSpan[]) @index(idx int) -> T:
     if (as[r64] idx) >= (as[r64] self.length):
@@ -2206,15 +2222,15 @@ fn (scope ConstSpan[]) as_bytes() -> scope [&const]byte:
 fn (&ConstSpan[]) len() -> int:
     return self.length
 
---| A raw pointer to the first element, for a C function that reads the bytes. Writing through it is undefined
---| behavior: the elements can be those of a string.
+--| Returns a raw pointer to the first element, for a C function that reads the bytes. Writing through the pointer is
+--| undefined behavior, because the elements can be those of a string.
 fn (&ConstSpan[]) ptr() -> Ptr[T]:
     return as[Ptr[T]] self.base
 
 fn (&ConstSpan[]) iterator() -> int:
     return 0
 
--- `scope` so a span of borrows (`[&const]&int`) can be iterated: an element borrows what the span borrows.
+-- `scope` lets a span of borrows (`[&const]&int`) be iterated: an element borrows what the span borrows.
 fn (scope &ConstSpan[]) next(idx &int) -> scope ?T:
     if idx.* == self.length:
         return none
@@ -2222,7 +2238,7 @@ fn (scope &ConstSpan[]) next(idx &int) -> scope ?T:
     idx.* += 1
     return val
 
---| Whether both spans have the same length and equal elements in the same order, each pair compared with `==`.
+--| Whether both spans have the same length and equal elements in the same order. Each pair is compared with `==`.
 fn (&ConstSpan[]) `==`(o &Self) -> bool:
     return self.view() == o.view()
 
@@ -2239,7 +2255,7 @@ fn (&ConstSpan[]) contains(needle T) -> bool:
 fn (&ConstSpan[]) index(needle T) -> ?int:
     return self.view().index(needle)
 
---| The first element. Panics when the span is empty: `xs.get(0)` gives `none` instead.
+--| The first element. Panics when the span is empty. `xs.get(0)` gives `none` instead.
 #[cond=type.is_copyable(T)]
 fn (&ConstSpan[]) first() -> T:
     return self.view().first()
@@ -2259,7 +2275,7 @@ fn (&ConstSpan[]) get(idx int) -> ?T:
 fn (&ConstSpan[]) count(pred &OpaqueFunc[fn(T) -> bool]) -> int:
     return self.view().count(pred)
 
---| Returns a new string that joins the elements, each as `str(x)` gives it, with `separator`.
+--| Returns a new string that joins the elements with `separator`. Each element is written as `str(x)` gives it.
 fn (&ConstSpan[]) join(sep str) -> str:
     return self.view().join(sep)
 
@@ -2324,7 +2340,7 @@ fn (scope Span[]) as_bytes() -> scope [&]byte:
 fn (scope Span[]) span() -> scope [&]T:
     return self
 
---| The elements as a read only `[&const]T`. A `[&]T` argument for a `[&const]T` parameter is lent this way.
+--| Returns the elements as a read only `[&const]T`. A `[&]T` argument for a `[&const]T` parameter is lent this way.
 fn (scope Span[]) const_span() -> scope [&const]T:
     return {base=self.base, length=self.length}
 
@@ -2334,8 +2350,8 @@ fn (scope Span[]) vec(idx int, %size int) -> scope &[size]T:
     ptr := (as[Ptr[T]] self.base) + idx
     return @scope_ptr_to_borrow('self', as[Ptr[[size]T]] ptr)
 
---| Whether both spans have the same length and equal elements in the same order, each pair compared with `==`.
---| `!=` is its negation.
+--| Whether both spans have the same length and equal elements in the same order. Each pair is compared with `==`.
+--| `!=` is the negation.
 fn (&Span[]) `==`(o &Self) -> bool:
     if self.length != o.length:
         return false
@@ -2349,8 +2365,8 @@ fn (&Span[]) `==`(o &Self) -> bool:
 fn (&Span[]) `==`(o [&const]T) -> bool:
     return self.*.const_span() == o
 
---| A new `Slice` with a copy of the elements, as Rust's `to_vec`. `Words.to_slice()` turns a fixed size
---| array into a `Slice` that can grow.
+--| Returns a new `Slice` with a copy of the elements, like Rust's `to_vec`. For example, `Words.to_slice()` turns a
+--| fixed size array into a `Slice` that can grow.
 #[cond=type.is_copyable(T)]
 fn (&Span[]) to_slice() -> []T:
     res := []T{}
@@ -2360,7 +2376,7 @@ fn (&Span[]) to_slice() -> []T:
 fn (&Span[]) contains(needle T) -> bool:
     return self.index(needle) != none
 
---| Returns a new string that joins the elements, each as `str(x)` gives it, with `separator`.
+--| Returns a new string that joins the elements with `separator`. Each element is written as `str(x)` gives it.
 fn (&Span[]) join(sep str) -> str:
     if self.length == 0:
         return ''
@@ -2377,18 +2393,18 @@ fn (&Span[]) join(sep str) -> str:
 fn (&Span[]) index(needle T) -> ?int:
     return (as[Ptr[T]] self.base)[0..self.length].index(needle)
 
---| The first element. Panics when the span is empty, like `xs[0]`: `xs.get(0)` gives `none` instead.
+--| The first element. Panics when the span is empty, like `xs[0]`. `xs.get(0)` gives `none` instead.
 #[cond=type.is_copyable(T)]
 fn (&Span[]) first() -> T:
     return self[0]
 
---| The last element. Panics when the span is empty: `xs.get(xs.len() - 1)` gives `none` instead.
+--| The last element. Panics when the span is empty. `xs.get(xs.len() - 1)` gives `none` instead.
 #[cond=type.is_copyable(T)]
 fn (&Span[]) last() -> T:
     return self[self.length - 1]
 
 --| The element at `idx`, or `none` when `idx` is out of range (negative or not less than `len()`). `xs[idx]` panics
---| there instead.
+--| for such an index.
 #[cond=type.is_copyable(T)]
 fn (&Span[]) get(idx int) -> ?T:
     if idx < 0 or idx >= self.length:
@@ -2405,7 +2421,7 @@ fn (&Span[]) count(pred &OpaqueFunc[fn(T) -> bool]) -> int:
             n += 1
     return n
 
---| The number of elements for which `pred` is true. An element that can not be copied is passed by borrow.
+--| The number of elements for which `pred` is true. An element that cannot be copied is passed by borrow.
 #[cond=!type.is_copyable(T)]
 fn (&Span[]) count(pred &OpaqueFunc[fn(&T) -> bool]) -> int:
     buf := as[Ptr[T]] self.base
@@ -2421,7 +2437,7 @@ fn (&Span[]) iterator() -> int:
 fn (&Span[]) len() -> int:
     return self.length
 
--- `scope` so a span of borrows (`[&]&int`) can be iterated: an element borrows what the span borrows.
+-- `scope` lets a span of borrows (`[&]&int`) be iterated: an element borrows what the span borrows.
 fn (scope &Span[]) next(idx &int) -> scope ?T:
     if idx.* == self.length:
         return none
@@ -2445,15 +2461,15 @@ fn (&Span[]) set(val T):
     @unsafeCast(&PtrSpan[T], self).set(val)
 
 --| Sorts in ascending order with `<`. The element type needs a `<` operator.
---| When the elements can not be copied, the operator takes borrows: ``fn (&T) `<`(o &T) -> bool``.
+--| When the elements cannot be copied, the operator takes borrows: ``fn (&T) `<`(o &T) -> bool``.
 #[cond=meta.has_decl(T, '<')]
 fn (&Span[]) sort():
     self.sort(|a, b| a < b)
 
 --| Sorts the span with the given `less` function.
---| If element `a` should be ordered before `b`, the function should return `true` otherwise `false`.
---| The sort is stable (elements that are not `less` than each other keep their order) and takes O(n log n) time.
---| When the elements can not be copied, `less` receives borrows: `fn(&T, &T) -> bool`.
+--| The function should return `true` if element `a` should be ordered before `b`, and `false` otherwise.
+--| The sort is stable: elements that are not `less` than each other keep their order. It takes O(n log n) time.
+--| When the elements cannot be copied, `less` receives borrows: `fn(&T, &T) -> bool`.
 fn (&Span[]) sort(less &OpaqueFunc[LessFn[T]]):
     if self.length < 2:
         return
@@ -2478,7 +2494,8 @@ fn (&Span[]) sort_by_key(key &OpaqueFunc[fn(T) -> %K]):
         keys += key.*(buf[i])
     sort_apply(T, buf, sort_order(self.length, |a, b| keys[a] < keys[b]))
 
---| When the elements can not be copied, `key` receives a borrow: `fn(&T) -> K`.
+--| Sorts in ascending order of the key that `key` returns for an element, for elements that cannot be copied.
+--| `key` receives a borrow: `fn(&T) -> K`.
 #[cond=!type.is_copyable(T)]
 fn (&Span[]) sort_by_key(key &OpaqueFunc[fn(&T) -> %K]):
     #if !meta.has_decl(K, '<'):
@@ -2491,7 +2508,7 @@ fn (&Span[]) sort_by_key(key &OpaqueFunc[fn(&T) -> %K]):
         keys += key.*(&buf[i])
     sort_apply(T, buf, sort_order(self.length, |a, b| keys[a] < keys[b]))
 
---| The largest element by `<`, the first of equal ones, or `none` when the span is empty.
+--| Returns the largest element by `<`, or `none` when the span is empty. Of equal elements, the first is returned.
 #[cond=type.is_copyable(T)]
 fn (&Span[]) max() -> ?T:
     #if !meta.has_decl(T, '<'):
@@ -2505,7 +2522,7 @@ fn (&Span[]) max() -> ?T:
             best = i
     return buf[best]
 
---| The smallest element by `<`, the first of equal ones, or `none` when the span is empty.
+--| Returns the smallest element by `<`, or `none` when the span is empty. Of equal elements, the first is returned.
 #[cond=type.is_copyable(T)]
 fn (&Span[]) min() -> ?T:
     #if !meta.has_decl(T, '<'):
@@ -2519,9 +2536,9 @@ fn (&Span[]) min() -> ?T:
             best = i
     return buf[best]
 
---| The element with the largest key that `key` returns, the first of those with equal keys, or `none` when the
---| span is empty: `words.max_by_key(|w| w.len())`. The key type needs a `<` operator. `key` is called once for
---| each element.
+--| Returns the element with the largest key, or `none` when the span is empty: `words.max_by_key(|w| w.len())`.
+--| `key` returns the key of an element and is called once for each element. The key type needs a `<` operator.
+--| Of elements with equal keys, the first is returned.
 #[cond=type.is_copyable(T)]
 fn (&Span[]) max_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T:
     #if !meta.has_decl(K, '<'):
@@ -2538,8 +2555,9 @@ fn (&Span[]) max_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T:
             best_key = k
     return buf[best]
 
---| The element with the smallest key that `key` returns, the first of those with equal keys, or `none` when the
---| span is empty. The key type needs a `<` operator. `key` is called once for each element.
+--| Returns the element with the smallest key, or `none` when the span is empty.
+--| `key` returns the key of an element and is called once for each element. The key type needs a `<` operator.
+--| Of elements with equal keys, the first is returned.
 #[cond=type.is_copyable(T)]
 fn (&Span[]) min_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T:
     #if !meta.has_decl(K, '<'):
@@ -2556,7 +2574,7 @@ fn (&Span[]) min_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T:
             best_key = k
     return buf[best]
 
---| An element can not be copied out of the span when its type can not be copied (`Array`).
+--| Reports a compile error. An element cannot be copied out of the span when its type cannot be copied (`Array`).
 #[cond=!type.is_copyable(T)]
 fn (&Span[]) max() -> ?T:
     meta.error('`max` returns a copy of an element, and the element type `' + type.name(T) + '` cannot be copied.')
@@ -2573,8 +2591,8 @@ fn (&Span[]) max_by_key(key &OpaqueFunc[fn(&T) -> %K]) -> ?T:
 fn (&Span[]) min_by_key(key &OpaqueFunc[fn(&T) -> %K]) -> ?T:
     meta.error('`min_by_key` returns a copy of an element, and the element type `' + type.name(T) + '` cannot be copied.')
 
--- The indices `0..n` in the order that sorts them by `less`, stable: a merge sort. Runs of 16 are sorted by
--- insertion, then pairs of runs are merged into runs twice as long.
+-- Returns the indices `0..n` in the order that sorts them by `less`. This is a stable merge sort: runs of 16 are sorted
+-- by insertion, then pairs of runs are merged into runs twice as long.
 -fn sort_order(n int, less &OpaqueFunc[fn(int, int) -> bool]) -> []int:
     order := []int(n, 0)
     for 0..n |i|:
@@ -2641,7 +2659,7 @@ fn (&Span[]) reverse():
             i += 1
             j -= 1
 
--- Swaps the `n` bytes at `a` and `b`. Moves elements that can not be copied.
+-- Swaps the `n` bytes at `a` and `b`. This moves elements that cannot be copied.
 -fn swap_bytes(a Ptr[byte], b Ptr[byte], n int):
     for 0..n |k|:
         tmp := a[k]
@@ -2668,7 +2686,7 @@ fn (&Span[]) starts_with(target [&const]T) -> bool:
 
 --| A dynamically sized data structure that contains a sequence of elements.
 --| Meant for storing and retrieving small value types such as primitives and references.
---| Cannot be sliced and does not allow referencing to the elements.
+--| Cannot be sliced and does not allow references to the elements.
 --| These constraints allow resizing operations without an exclusive borrow.
 type ArrayStore[T Any]:
     with NoCopy
@@ -2737,7 +2755,7 @@ fn (&ArrayStore[]) append(slice_ [&const]T):
     self.buf[self.length..self.length + slice.length].init(as slice)
     self.length += slice.length
 
---| Appends the elements of a `AsSpan` to the end of this `ArrayStore`.
+--| Appends the elements of an `AsSpan` to the end of this `ArrayStore`.
 fn (&ArrayStore[]) append(arr AsSpan[T]):
     self.append(arr.span().const_span())
 
@@ -2749,7 +2767,7 @@ fn (&ArrayStore[]) ensure_cap(new_cap int):
     if self.buf != none:
         new_buf := alloc(T, final_cap).ptr
 
-        -- Move the elements: the bytes carry the ownership, so no copy and no destructor runs.
+        -- Move the elements. The bytes carry the ownership, so no copy and no destructor runs.
         @memcpy(as new_buf, as self.buf, self.length * type.size(T))
         free(self.buf)
 
@@ -2806,7 +2824,7 @@ fn Array[] :: @init_sequence(init [&]T) -> Self:
         buf[0..init.length].init(as init)
     #else:
         -- The compiler passes the elements of the literal and does not destruct them after this call.
-        -- Move them: the bytes carry the ownership.
+        -- Move them. The bytes carry the ownership.
         @memcpy(as buf, as init.base, init.length * type.size(T))
     return {
         buf    = buf,
@@ -2933,7 +2951,7 @@ fn (&&Array[]) `+=`(arr AsSpan[T]):
 
 --| Appends a value to the end of the array.
 --| The value is moved into the buffer. A reference element (`^T`, function value) is retained instead,
---| since a reference parameter is managed by the caller and can not be moved.
+--| because a reference parameter is managed by the caller and cannot be moved.
 fn (&&Array[]) append(val T):
     if self.length >= (self.header && ~(3 << 62)):
         self.ensure_cap(self.length + 1)
@@ -2956,7 +2974,7 @@ fn (&&Array[]) append(span_ [&const]T):
     self.buf[self.length..self.length + span.length].init(as span)
     self.length += span.length
 
---| Appends the elements of a `AsSpan` to the end of this array.
+--| Appends the elements of an `AsSpan` to the end of this array.
 #[cond=type.is_copyable(T)]
 fn (&&Array[]) append(arr AsSpan[T]):
     self.append(arr.span().const_span())
@@ -3019,7 +3037,7 @@ fn (&&Array[]) ensure_cap(new_cap int):
     if self.buf != none:
         new_buf := alloc(T, final_cap).ptr
 
-        -- Move the elements: the bytes carry the ownership, so no copy and no destructor runs.
+        -- Move the elements. The bytes carry the ownership, so no copy and no destructor runs.
         @memcpy(as new_buf, as self.buf, self.length * type.size(T))
         free(self.buf)
 
@@ -3040,7 +3058,7 @@ fn (&&Array[]) ensure_unused_cap(unused int):
 fn (&Array[]) index(needle T) -> ?int:
     return self[..].index(needle)
 
---| The first element. Panics when the array is empty: `xs.get(0)` gives `none` instead.
+--| The first element. Panics when the array is empty. `xs.get(0)` gives `none` instead.
 #[cond=type.is_copyable(T)]
 fn (&Array[]) first() -> T:
     return self[0]
@@ -3055,7 +3073,7 @@ fn (&Array[]) get(idx int) -> ?T:
 fn (&Array[]) count(pred &OpaqueFunc[fn(T) -> bool]) -> int:
     return self[..].count(pred)
 
---| The number of elements for which `pred` is true. An element that can not be copied is passed by borrow.
+--| The number of elements for which `pred` is true. An element that cannot be copied is passed by borrow.
 #[cond=!type.is_copyable(T)]
 fn (&Array[]) count(pred &OpaqueFunc[fn(&T) -> bool]) -> int:
     return self[..].count(pred)
@@ -3186,7 +3204,7 @@ fn (&Array[]) set_last(val T) -> void:
     self[self.length-1] = val
 
 --| Sorts in ascending order with `<`. The element type needs a `<` operator.
---| When the elements can not be copied, the operator takes borrows: ``fn (&T) `<`(o &T) -> bool``.
+--| When the elements cannot be copied, the operator takes borrows: ``fn (&T) `<`(o &T) -> bool``.
 #[cond=meta.has_decl(T, '<')]
 fn (&Array[]) sort():
     self[0..].sort(|a, b| a < b)
@@ -3196,8 +3214,8 @@ fn (&Array[]) reverse():
     self[0..].reverse()
 
 --| Sorts the array with the given `less` function.
---| If element `a` should be ordered before `b`, the function should return `true` otherwise `false`.
---| When the elements can not be copied, `less` receives borrows: `fn(&T, &T) -> bool`.
+--| The function should return `true` if element `a` should be ordered before `b`, and `false` otherwise.
+--| When the elements cannot be copied, `less` receives borrows: `fn(&T, &T) -> bool`.
 fn (&Array[]) sort(less &OpaqueFunc[LessFn[T]]):
     return self[0..].sort(less)
 
@@ -3208,27 +3226,30 @@ fn (&Array[]) sort(less &OpaqueFunc[LessFn[T]]):
 fn (&Array[]) sort_by_key(key &OpaqueFunc[fn(T) -> %K]):
     self[0..].sort_by_key(key)
 
---| When the elements can not be copied, `key` receives a borrow: `fn(&T) -> K`.
+--| Sorts in ascending order of the key that `key` returns for an element, for elements that cannot be copied.
+--| `key` receives a borrow: `fn(&T) -> K`.
 #[cond=!type.is_copyable(T)]
 fn (&Array[]) sort_by_key(key &OpaqueFunc[fn(&T) -> %K]):
     self[0..].sort_by_key(key)
 
---| The largest element by `<`, the first of equal ones, or `none` when the array is empty.
+--| Returns the largest element by `<`, or `none` when the array is empty. Of equal elements, the first is returned.
 fn (&Array[]) max() -> ?T:
     return self[0..].max()
 
---| The smallest element by `<`, the first of equal ones, or `none` when the array is empty.
+--| Returns the smallest element by `<`, or `none` when the array is empty. Of equal elements, the first is returned.
 fn (&Array[]) min() -> ?T:
     return self[0..].min()
 
---| The element with the largest key that `key` returns, the first of those with equal keys, or `none` when the
---| array is empty. `key` is called once for each element.
+--| Returns the element with the largest key, or `none` when the array is empty.
+--| `key` returns the key of an element and is called once for each element. Of elements with equal keys, the first is
+--| returned.
 #[cond=type.is_copyable(T)]
 fn (&Array[]) max_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T:
     return self[0..].max_by_key(key)
 
---| The element with the smallest key that `key` returns, the first of those with equal keys, or `none` when the
---| array is empty. `key` is called once for each element.
+--| Returns the element with the smallest key, or `none` when the array is empty.
+--| `key` returns the key of an element and is called once for each element. Of elements with equal keys, the first is
+--| returned.
 #[cond=type.is_copyable(T)]
 fn (&Array[]) min_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T:
     return self[0..].min_by_key(key)
@@ -3310,7 +3331,7 @@ type Func[SIG Any] _
 -- Function symbol.
 #[bind] type funcsym_t[SIG FuncSig] _
 
---| Elements that can not be copied are compared by borrow.
+--| The type of the `less` function that compares two elements. Elements that cannot be copied are compared by borrow.
 type LessFn[T Any] = if (type.is_copyable(T)) LessValFn[T] else LessBorrowFn[T]
 type LessValFn[T Any] = fn(T, T) -> bool
 type LessBorrowFn[T Any] = fn(&T, &T) -> bool
@@ -3332,9 +3353,9 @@ type Table:
 -- fn Table.@set(self, name str, value Object):
 --     (self as ^MapValue.Auto[str, Object])[name] = value
 
---| A priority queue: a binary min-heap that `pop` takes the least element from, by the `<` of `T`. `push` and
---| `pop` take O(log n) time, and `Heap[T]{...}` makes a heap of n elements in O(n). For the greatest element first,
---| give the element type a `<` that compares the other way. Elements that are equal come out in no set order.
+--| A priority queue, stored as a binary min-heap. `pop` takes out the least element by the `<` of `T`. To get the
+--| greatest element first, give the element type a `<` that compares the other way. Elements that are equal come out in
+--| no set order. `push` and `pop` take O(log n) time, and `Heap[T]{...}` makes a heap of n elements in O(n).
 type Heap[T Any]:
     with NoCopy
     -items Array[T]
@@ -3429,10 +3450,10 @@ type RefChild[P Any, T Any]:
 type HashFn[T Any] = fnsym(T) -> int
 type EqFn[T Any] = fnsym(T, T) -> bool
 
---| NOTE: Unused, may be redesigned or removed.
 --| A precomputed hash map from an initial set of entries.
 --| Insertions and deletions are not allowed.
 --| Implemented with open addressing and linear probing.
+--| NOTE: Unused, may be redesigned or removed.
 type StaticMap[K type, V type, HASH HashFn[K], EQ EqFn[K]]:
     vacs Ptr[bool]
     keys Ptr[K]
@@ -3558,7 +3579,7 @@ fn (scope &Map[]) @index_addr(key K) -> scope &V:
     #else:
         return self.base.@index_addr(key)
 
---| Returns the value of `key`, after mapping `key` to `val` when it is not in the map yet.
+--| Returns the value of `key`. When `key` is not in the map yet, it is first mapped to `val`.
 fn (scope &&Map[]) get_or_put(key K, val V) -> scope &&V:
     #if type.drops_script(K):
         #if type.drops_script(V):
@@ -3607,20 +3628,20 @@ fn (&&Map[]) remove(key K):
 fn (&Map[]) contains(key K) -> bool:
     return self.base.contains(key)
 
---| Whether both maps have the same keys, each mapped to an equal value (`HashMap.==`). The order of insertion does
---| not matter: `Map[str, int]{a=1, b=2} == {b=2, a=1}` is true.
+--| Returns whether both maps have the same keys, each mapped to an equal value (`HashMap.==`). The order of insertion
+--| does not matter: `Map[str, int]{a=1, b=2} == {b=2, a=1}` is true.
 fn (&Map[]) `==`(o &Self) -> bool:
     return self.base == o.base
 
---| A set of distinct values: `Set[str]{'a', 'b'}`. `add` puts a value in, `contains` asks for one, and
---| `for s |x|:` goes through the values in no set order. The values are kept as the keys of a `Map`, so a set takes
---| the same types: `str`, numbers, enums, structs of those, and types with their own `hash` and `==`. Python's `set`,
---| Rust's `HashSet`.
+--| A set of distinct values: `Set[str]{'a', 'b'}`. `add` puts a value in, and `contains` tells whether a value is in
+--| the set. `for s |x|:` goes through the values in no particular order.
+--| The values are kept as the keys of a `Map`, so a set takes the same types: `str`, numbers, enums, structs of those,
+--| and types with their own `hash` and `==`. It is like Python's `set` and Rust's `HashSet`.
 type Set[T Any]:
     with Display
     -map Map[T, bool]
 
---| The values as `print` shows them, in the order of `for`: `{'a', 'b'}`.
+--| Returns the values as `print` shows them, in the order of `for`: `{'a', 'b'}`.
 fn (&Set[]) text() -> str:
     parts := []str{}
     for self |x|:
@@ -3642,7 +3663,7 @@ fn (&&Set[]) add(x T):
 fn (&Set[]) contains(x T) -> bool:
     return self.map.contains(x)
 
---| Removes `x`, which must be in the set: a missing one panics. `try_remove` returns whether it was there.
+--| Removes `x`. Panics when `x` is not in the set. `try_remove` does not panic and returns whether `x` was there.
 fn (&&Set[]) remove(x T):
     if !self.map.try_remove(x):
         panic('The set does not have the value %{x}.')
@@ -3663,11 +3684,11 @@ fn (&&Set[]) clear():
 fn (&Set[]) to_slice() -> []T:
     return self.map.keys()
 
---| The start of a `for` loop over the values.
+--| Returns the start state of a `for` loop over the values.
 fn (&Set[]) iterator() -> int:
     return self.map.iterator()
 
---| The value at or after `idx`, for `for`, which moves `idx` past it; `none` at the end.
+--| Returns the value at or after `idx` and moves `idx` past it. Returns `none` at the end. A `for` loop calls it.
 fn (&Set[]) next(idx &int) -> ?T:
     e := self.map.next(idx) ?else return none
     return e.key
@@ -3676,7 +3697,7 @@ fn (&Set[]) next(idx &int) -> ?T:
 fn (&Set[]) `==`(o &Self) -> bool:
     return self.map == o.map
 
---| A new set with the values of both sets. Python's `|`, Rust's and JavaScript's `union`.
+--| Returns a new set with the values of both sets. It is like Python's `|` and the `union` of Rust and JavaScript.
 fn (&Set[]) union(o &Self) -> Self:
     var res Self = {}
     for self |x|:
@@ -3688,7 +3709,7 @@ fn (&Set[]) union(o &Self) -> Self:
 --| A new set with the values that are in both sets.
 fn (&Set[]) intersection(o &Self) -> Self:
     var res Self = {}
-    -- Through the smaller set.
+    -- Go through the smaller set.
     if o.size() < self.size():
         for o |x|:
             if self.contains(x):
@@ -3787,11 +3808,11 @@ fn (scope &HashMap[]) @index_addr(key K) -> scope &V:
     if slot == -1:
         panic('The map does not have this key.')
     #if type.drops_script(K):
-        -- Its `@deinit` can change the map: it runs before `_scan` ends.
+        -- The `@deinit` of the key can change the map, so it runs before `_scan` ends.
         _key := move key
     return @scope_ptr_to_borrow('self', *self.vals[slot])
 
---| Returns the value of `key`, after mapping `key` to `val` when it is not in the map yet.
+--| Returns the value of `key`. When `key` is not in the map yet, it is first mapped to `val`.
 fn (scope &&HashMap[]) get_or_put(key K, val V) -> scope &&V:
     #if type.runs_script(Self):
         _scan := @mark_map_scan()
@@ -3801,7 +3822,7 @@ fn (scope &&HashMap[]) get_or_put(key K, val V) -> scope &&V:
         slot = self.find_slot(key)
     else:
         #if type.drops_script(V):
-            -- Its `@deinit` can change the map: it runs here, while the marks of the map hold.
+            -- The `@deinit` of `val` can change the map, so it runs here, while the marks of the map hold.
             _dropped := move val
     #if type.drops_script(K):
         _key := move key
@@ -3825,8 +3846,9 @@ fn (&&HashMap[]) clear():
 fn (&HashMap[]) contains(key K) -> bool:
     return self.find_slot(key) != -1
 
---| Whether both maps have the same number of entries and every key of this map is in `o` with a value that is equal
---| by `==`. Keys are looked up with `EQ`, so the order of the entries does not matter. `!=` is its negation.
+--| Returns whether both maps have the same entries. That is so when they have the same number of entries and every key
+--| of this map is in `o` with a value that is equal by `==`. Keys are looked up with `EQ`, so the order of the entries
+--| does not matter. `!=` is the negation of `==`.
 fn (&HashMap[]) `==`(o &Self) -> bool:
     if self.len != o.len:
         return false
@@ -3840,7 +3862,7 @@ fn (&HashMap[]) `==`(o &Self) -> bool:
             return false
     return true
 
---| Returns value mapped to `key` or returns `none`.
+--| Returns the value mapped to `key`, or `none` when `key` is not in the map.
 fn (&HashMap[]) get(key K) -> ?V:
     slot := self.find_slot(key)
     if slot == -1:
@@ -3853,9 +3875,9 @@ fn (&&HashMap[]) grow():
     else:
         self.resize(self.cap << 1)
 
---| Assumes there is at least 1 vacant slot.
+--| Returns the slot to store `key` in. Assumes there is at least 1 vacant slot.
 --| If the entry already exists, the sign bit is set on the result.
---| This returns the first tombstone slot if the key is missing unlike `find_slot`.
+--| If the key is missing, this returns the first tombstone slot, unlike `find_slot`.
 -fn (&HashMap[]) findSetSlot(key K) -> int:
     mask := self.cap - 1
     hash := HASH(key)
@@ -3884,7 +3906,7 @@ fn (&&HashMap[]) grow():
             if EQ(self._keys[slot], key):
                 return slot || int.min
 
---| Returns -1 if not found.
+--| Returns the slot of `key`, or -1 if not found.
 fn (&HashMap[]) find_slot(key K) -> int:
     if self.cap == 0:
         return -1
@@ -3949,7 +3971,7 @@ fn (&HashMap[]) next(idx &int) -> ?MapEntry[K, V]:
 
     return none
 
---| Removes the element with the given key `key`.
+--| Removes the element with the key `key` and returns whether it was in the map.
 fn (&&HashMap[]) try_remove(key K) -> bool:
     slot := self.find_slot(key)
     if slot == -1:
@@ -3970,12 +3992,12 @@ fn (&&HashMap[]) try_remove(key K) -> bool:
     self.len -= 1
     return true
 
---| Removes the element with the given key `key` or panic.
+--| Removes the element with the key `key`. Panics when the map does not have it.
 fn (&&HashMap[]) remove(key K):
     if !self.try_remove(key):
         panic('The map does not have the key %{key}.')
 
---| Perform rehashing.
+--| Rehashes the entries into a table of `new_cap` slots.
 fn (&&HashMap[]) resize(new_cap int):
     old_meta := self.meta
     old_keys := self._keys
@@ -4036,14 +4058,14 @@ fn (&&HashMap[]) set(key K, val V):
 fn (&HashMap[]) size() -> int:
     return self.len
 
---| Copies the map and its keys and values (`@send`) to the heap of thread `dst`, for `spawn`. Keys and values
---| that cannot be sent are a compile error.
+--| Copies the map to the heap of thread `dst`, for `spawn`. The keys and values are copied with `@send`. Keys and
+--| values that cannot be sent are a compile error.
 fn (&HashMap[]) @send(dst Thread) -> Self:
     @check_sendable(K)
     @check_sendable(V)
     if self.cap == 0:
         return meta.init_type(Self, {meta=none, _keys=none, vals=none, len=0, nvac=0, cap=0})
-    -- The same slots, tombstones too, so that a key is found where it was.
+    -- Keeps the same slots, including the tombstones, so that a key is found where it was.
     meta_ := @alloc_in(dst, self.cap)
     @memcpy(as meta_, as self.meta, self.cap)
     keys := as[Ptr[K]] @alloc_in(dst, type.size(K) * self.cap)
@@ -4093,14 +4115,15 @@ fn @memeq(a []%T, b []T) -> bool:
 
 #[bind] fn @memmove(dst Ptr[byte], src Ptr[byte], len int)
 
---| An object of `nbytes` whose first word is `len`: the length of a `RawBuffer` or `StrBuffer`.
+--| Returns a new object of `nbytes` bytes whose first word is `len`. That word is the length of a `RawBuffer` or
+--| `StrBuffer`.
 #[bind] fn @new_buffer_undef(type_id int, nbytes int, len int) -> Ptr[void]
 
 #[bind='@new_buffer_undef2']
 fn @new_buffer_undef(thread Thread, type_id int, nbytes int, len int) -> Ptr[void]
 
 fn @init_astr_undef(len int) -> str:
-    -- `length` comes with the allocation, as in `RawBuffer.@init`.
+    -- The allocation sets `length`, as in `RawBuffer.@init`.
     buf := as[^StrBuffer] @new_buffer_undef(type.id(StrBuffer), 8 + len, len)
     return {
         buf    = buf,
@@ -4109,7 +4132,7 @@ fn @init_astr_undef(len int) -> str:
     }
 
 fn @init_astr_undef(thread Thread, len int) -> str:
-    -- `length` comes with the allocation, as in `RawBuffer.@init`.
+    -- The allocation sets `length`, as in `RawBuffer.@init`.
     buf := as[Ptr[StrBuffer]] @new_buffer_undef(thread, type.id(StrBuffer), 8 + len, len)
     var ptr Ptr[byte] = as *buf.inner.data
     return {
@@ -4119,7 +4142,7 @@ fn @init_astr_undef(thread Thread, len int) -> str:
     }
 
 fn @init_ustr_undef(len int) -> str:
-    -- `length` comes with the allocation, as in `RawBuffer.@init`.
+    -- The allocation sets `length`, as in `RawBuffer.@init`.
     buf := as[^StrBuffer] @new_buffer_undef(type.id(StrBuffer), 8 + len, len)
     return {
         buf    = buf,
@@ -4130,7 +4153,7 @@ fn @init_ustr_undef(len int) -> str:
 fn @init_ustr_undef(thread Thread, len int) -> str:
     -- A `Ptr`, as in `@init_astr_undef`: a `^` here would retain and release the buffer on this thread, whose heap
     -- does not have it.
-    -- `length` comes with the allocation, as in `RawBuffer.@init`.
+    -- The allocation sets `length`, as in `RawBuffer.@init`.
     buf := as[Ptr[StrBuffer]] @new_buffer_undef(thread, type.id(StrBuffer), 8 + len, len)
     var ptr Ptr[byte] = as *buf.inner.data
     return {
@@ -4148,7 +4171,7 @@ fn @init_ustr_undef(thread Thread, len int) -> str:
 
 #[bind] fn @isUniqueRef(ptr Ptr[void]) -> bool
 
---| Insert a nop IR with a label.
+--| Inserts a nop IR with a label.
 #[bind] fn @nop(label EvalStr)
 
 #[bind] fn @breakpoint()
@@ -4163,7 +4186,7 @@ type ClosureData:
 --| Consumes a local. Does not invoke destructor.
 #[bind] fn @consume(a Code)
 
---| Compare like a primitive.
+--| Compares like a primitive.
 #[bind] fn @cmp(a Code, b Code) -> bool
 
 fn @memByteEqs(a PtrSpan[byte], b PtrSpan[byte]) -> bool:
@@ -4185,13 +4208,14 @@ fn @memEqs(a PtrSpan[%T], b PtrSpan[T]) -> bool:
     }
     return @memByteEqs(a_bytes, b_bytes)
 
---| This is invoked for the comparison operator for non primitive types.
+--| Returns whether two values are equal. The comparison operator calls this for non-primitive types.
 --| Comparing references returns true if they refer to the same instance.
 fn @eq(a &%T, b &T) -> bool:
     #switch type.info(T):
         #case .struct |struct_t|:
             #if meta.has_decl(T, '=='):
-                -- The type's own `==` (`Slice`, `Array`): a field of such a type compares by it too.
+                -- The type declares its own `==`, as `Slice` and `Array` do. A field of such a type is compared by it
+                -- too.
                 return a.* == b.*
             #if T == str:
                 -- TODO: Consider moving this overloaded operator for `str`.
@@ -4265,7 +4289,7 @@ fn @eq(a &%T, b &T) -> bool:
 #[bind, unsafe]
 fn @copyStruct(%T type, src_ptr Code) -> T
 
---| Casting without compatibility checking.
+--| Casts without compatibility checking.
 #[bind, unsafe] fn @unsafeCast(%T type, src Code) -> T
 
 #[bind, unsafe]
@@ -4290,8 +4314,8 @@ fn @send(dst Thread, src Ptr[%T]) -> T:
             #if meta.has_decl(T, '@send'):
                 return src.@send(dst)
             #else type.managed(T):
-                -- A record (`@sendable_fields`): each field is sent. A `@send` of the user that sends a field of
-                -- another type gets here without the check of `spawn`.
+                -- A record (see `@sendable_fields`): each field is sent. The check is needed here because a user's
+                -- `@send` can send a field of another type, which the check of `spawn` has not seen.
                 @check_sendable(T)
                 var res T = undef
                 #for 0..struct_t.fields.len() |i|:
@@ -4321,9 +4345,9 @@ fn @send(dst Thread, src Ptr[%T]) -> T:
         #else:
             return @send_bytes(T, src)
 
--- A struct of references that has no `@send` is sent field by field when it is a plain record: not declared
--- `NoCopy` (which owns a resource), without `@deinit`, and with fields that can all be sent. A record that is
--- `NoCopy` only through a field, such as a `Map`, is sent when that field has a `@send`.
+-- A struct of references that has no `@send` is sent field by field when it is a plain record. A plain record is not
+-- declared `NoCopy` (such a type owns a resource), has no `@deinit`, and has only fields that can be sent. A record
+-- that is `NoCopy` only through a field, such as a `Map`, is sent when that field has a `@send`.
 #[consteval]
 fn @sendable_fields(T type, a type, b type) -> bool:
     #if type.implements(T, NoCopy) or meta.has_decl(T, '@deinit'):
@@ -4358,16 +4382,19 @@ fn @send_bytes(%T type, src Ptr[T]) -> T:
     #else:
         meta.error('Expected sendable: ' + type.name(T))
 
---| Whether `@send` can copy a value of `T` to another thread: a value without references, a struct with a `@send`
---| method, a slice of values that can be sent, a struct whose fields can all be sent (and that is copyable and
---| has no `@deinit`), or an option or a result whose payload can be sent.
+--| Returns whether `@send` can copy a value of `T` to another thread. These types can be sent:
+--| - a value without references
+--| - a struct with a `@send` method
+--| - a slice of values that can be sent
+--| - a struct whose fields can all be sent (and that is copyable and has no `@deinit`)
+--| - an option or a result whose payload can be sent
 #[consteval]
 fn @sendable(T type) -> bool:
     return @sendable(T, void, void, void)
 
--- `a`, `b` and `c` are the last records on the way down, the nearest first (`void` for none). A type that holds
--- itself through a slice (`Tree{kids []Tree}`, or `A{bs []B}` and `B{as []A}`) comes back to one of them: it is
--- taken as sendable there, as the check of that record higher up looks at its other fields.
+-- `a`, `b` and `c` are the last records on the way down, the nearest first (`void` for none). A type that holds itself
+-- through a slice (`Tree{kids []Tree}`, or `A{bs []B}` and `B{as []A}`) comes back to one of them. It is taken as
+-- sendable there, because the check of that record higher up looks at its other fields.
 #[consteval]
 fn @sendable(T type, a type, b type, c type) -> bool:
     #if T == a or T == b or T == c:
@@ -4511,7 +4538,7 @@ fn @intToEnumResult(%T type, val int) -> EnumValueError!T:
         else:
             return error.InvalidArgument
 
---| Returns a function to release and destroy for a object runtime type.
+--| Returns the function that releases and destroys `obj`, by its runtime type.
 --| Returns `none` if the function is a no-op.
 --| Panics if the function could not be found.
 #[bind] fn @getDeinitObject(obj Ptr[void]) -> ?DeinitFn
@@ -4569,8 +4596,9 @@ fn @deinitObject[T Any](obj Ptr[void]):
             #else:
                 @freeObject(obj, as type.size(T))
 
---| Whether a box `^T` of `T` is marked with `^T` rather than `T`: a `Func` (`Func` is the mark of the function
---| object itself) or a reference to such a type. Same as `types.boxMarkedByRef`.
+--| Returns whether a box `^T` is marked with the type `^T` rather than `T`. That is so when `T` is a `Func`, because
+--| `Func` is the mark of the function object itself, and when `T` is a reference to such a type. Same as
+--| `types.boxMarkedByRef`.
 fn @boxMarkedByRef(T type) -> bool:
     #switch type.info(T):
         #case .func |func_t|:
@@ -4874,8 +4902,8 @@ fn Wyhash :: hash(seed int, input_ [&const]byte) -> int:
     new.cur_len = input_span.length
     return new.final2()
 
---| This is subtly different from other hash function update calls. Wyhash requires the last
---| full 48-byte block to be run through final1 if is exactly aligned to 48-bytes.
+--| Adds `input_` to the hash. This is subtly different from the update calls of other hash functions: Wyhash requires
+--| the last full 48-byte block to be run through `final1` if the input is exactly aligned to 48 bytes.
 fn (&Wyhash) update(input_ [&const]byte):
     input := input_.view()
     self.cur_len += input.length
@@ -4954,8 +4982,8 @@ fn (&Wyhash) small_key(input_ [&const]byte):
         self.a = 0
         self.b = 0
 
---| Runs `round` on each 48-byte block of `input` but the last, which `final` needs, and returns the bytes used: a
---| multiple of 48 that leaves 1 to 48 bytes. In Zig, as the loop in Cyber is far slower.
+--| Runs `round` on each 48-byte block of `input` except the last, which `final` needs. Returns the number of bytes
+--| used: a multiple of 48 that leaves 1 to 48 bytes. This is written in Zig because the loop in Cyber is far slower.
 #[bind='Wyhash.rounds']
 -fn Wyhash :: rounds(state Ptr[int], input [&]byte) -> int
 
@@ -4997,9 +5025,8 @@ fn (&Wyhash) final0():
     self.state[0] ~= self.state[1] ~ self.state[2]
 
 --@inline
---| input_lb must be at least 16-bytes long (in shorter key cases the small_key function will be
---| used instead). We use an index into a slice to for comptime processing as opposed to if we
---| used pointers.
+--| `input_lb` must be at least 16 bytes long. For shorter keys, `small_key` is used instead. The position is an index
+--| into a slice and not a pointer, for comptime processing.
 fn (&Wyhash) final1(input_lb_ [&const]byte, start_pos int):
     input_lb := input_lb_.view()
     assert(input_lb.length >= 16)
@@ -5041,7 +5068,8 @@ type str:
     ptr Ptr[byte]
 
     --| Contains the byte length and whether the string is ASCII.
-    --| The ASCII flag only serves as an optimization hint. When false, the string can still contain just ASCII characters.
+    --| The ASCII flag only serves as an optimization hint. When it is false, the string can still contain just ASCII
+    --| characters.
     --| `len()` returns the byte length.
     --| `count()` returns the number of runes.
     header int
@@ -5060,9 +5088,9 @@ fn str :: @init(span_ [&const]byte) -> str:
 #[bind='str.initPtrSpan']
 fn str :: @init(span PtrSpan[byte]) -> str
 
---| The runes in UTF-8, as Rust's `collect::<String>()` and Python's `''.join(chars)`: collect runes from
---| `s.runes()` into a `[]r32`, change them, and make the string once. Panics for a value that is not a rune
---| (a surrogate or beyond `0x10FFFF`).
+--| Returns a `str` of the runes encoded in UTF-8, like Rust's `collect::<String>()` and Python's `''.join(chars)`. To
+--| change the runes of a string, collect them from `s.runes()` into a `[]r32`, change them, and make the string once.
+--| Panics for a value that is not a rune (a surrogate or beyond `0x10FFFF`).
 fn str :: @init(runes []r32) -> str:
     return str(runes.span())
 
@@ -5090,9 +5118,9 @@ fn str :: from_utf8(span_ [&const]byte) -> Utf8Error!str:
 fn str :: from_utf8(slice []byte) -> Utf8Error!str:
     return str.from_utf8(slice.span())
 
---| Returns a `str` of the bytes with U+FFFD (`\u{fffd}`) in place of each byte that is not part of valid UTF-8, as
---| `runes` reads them. For text from outside the program that is shown whatever it holds; `from_utf8` tells the
---| error instead.
+--| Returns a `str` of the bytes with U+FFFD (`\u{fffd}`) in place of each byte that is not part of valid UTF-8. `runes`
+--| reads such bytes the same way. Use this for text from outside the program that is shown whatever it holds.
+--| `from_utf8` returns an error instead.
 fn str :: from_utf8_lossy(span_ [&const]byte) -> str:
     span := span_.view()
     if str.is_utf8(span):
@@ -5176,7 +5204,7 @@ fn str :: @init(x %T) -> str:
         #else:
             meta.error('Cannot convert `' + type.name(T) + '` to `str`. Interpolate it in a string for the text that `print` shows, or declare the type `with Display` and give it a `text()` method.')
 
--- Whether `T` is a reference, a borrow or a `Dyn` of a `Display` type, which `str(x)` gives the text of.
+-- Whether `T` is a reference, a borrow or a `Dyn` of a `Display` type. `str(x)` gives the text of such a value.
 -fn str_through_display(%T type) -> bool:
     #switch type.info(T):
         #case .ref |info|:
@@ -5193,7 +5221,7 @@ fn str :: @init(x %T) -> str:
             pass
     return false
 
--- Whether `T` is a borrow of bytes, which `str(x)` gives the text of: `str(a)` of an `Array[byte]`.
+-- Whether `T` is a borrow of bytes. `str(x)` gives the text of such a value, as in `str(a)` of an `Array[byte]`.
 -fn str_through_span(%T type) -> bool:
     #switch type.info(T):
         #case .borrow |info|:
@@ -5354,7 +5382,8 @@ fn (&str) to_bytes() -> []byte:
     @memcpy(new.ptr, self.ptr, len)
     return new
 
---| The bytes of the string as a read only span. A string is immutable, so its bytes can not be written through it.
+--| Returns the bytes of the string as a read-only span. A string is immutable, so its bytes cannot be written through
+--| the span.
 fn (scope &str) span() -> scope [&const]byte:
     return {
         base   = @scope_ptr_to_borrow('self', self.ptr),
@@ -5526,8 +5555,8 @@ fn (&str) count() -> int:
         idx += cp_len
     return res
 
---| Returns the number of times `needle` is in the string, without overlaps: `'aaaa'.count('aa')` is 2. An empty `needle`
---| matches before and after each rune, as in Python and Go, so it gives the rune count plus 1.
+--| Returns the number of times `needle` is in the string, without overlaps: `'aaaa'.count('aa')` is 2. An empty
+--| `needle` matches before and after each rune, as in Python and Go, so it gives the rune count plus 1.
 fn (&str) count(needle str) -> int:
     if needle.len() == 0:
         return self.count() + 1
@@ -5575,7 +5604,7 @@ fn (&str) index(b byte) -> ?int:
             return i
     return none
 
---| Returns the first byte index of `\n` or `\r` or `none`. SIMD accelerated.
+--| Returns the first byte index of `\n` or `\r`, or `none` if not found. SIMD accelerated.
 #[bind]
 fn (&str) index_newline() -> ?int
 
@@ -5611,7 +5640,7 @@ fn (&str) index_any_rune(runes AsSpan[int]) -> ?int:
 fn (&str) iterator() -> int:
     return 0
 
---| Replaces each placeholder `{}` from the receiver string with the corresponding value in `args` converted to a string.
+--| Returns the string with each placeholder `{}` replaced by the corresponding value in `args`, converted to a string.
 --| TODO: This should accept tuple instead of []Object.
 fn (&str) fmt(args %T) -> str:
     return self.fmt('{}', move args)
@@ -5669,7 +5698,7 @@ fn (&str) insert(idx int, b byte) -> str:
         @memcpy(res.ptr + idx + 1, self.ptr + idx, len - idx)
     return move res
 
---| Returns whether the string contains all ASCII runes.
+--| Returns whether the string contains only ASCII runes.
 --| Every time this function is called a full scan is performed.
 #[bind]
 fn (&str) is_ascii() -> bool:
@@ -5716,7 +5745,8 @@ fn (str) `>`(right str) -> bool:
 fn (str) `>=`(right str) -> bool:
     return self.compare(right) != .lt
 
---| Returns this string in lowercase by the full case mappings of Unicode: `'ÉA'.lower()` is `'éa'`, a final `Σ` becomes `ς`.
+--| Returns this string in lowercase by the full case mappings of Unicode: `'ÉA'.lower()` is `'éa'`. A final `Σ` becomes
+--| `ς`.
 #[bind]
 fn (&str) lower() -> str:
     len := self.len()
@@ -5758,7 +5788,7 @@ fn (&str) repeat(n int) -> str:
 fn (&str) seek(n int) -> r32:
     return self.rune_at(self.seek_pos(n))
 
---| Returns the starting byte index for the n'th rune. `n` equal to the rune count gives the length of the
+--| Returns the starting byte index for the n'th rune. When `n` is equal to the rune count, this is the length of the
 --| string. Panics for a negative `n` or one beyond the rune count.
 #[bind]
 fn (&str) seek_pos(n int) -> int:
@@ -5777,9 +5807,10 @@ fn (&str) seek_pos(n int) -> int:
         return i
     panic('Out of bounds.')
 
---| Returns the runes of the string in order, decoded from UTF-8. A byte that does not start a valid sequence
---| (a stray continuation byte, a cut or overlong sequence, a surrogate) gives the replacement rune 0xFFFD and the
---| next rune starts after it, as Go's `range` over a string does. `str.init_rune(r)` turns a rune back into text.
+--| Returns the runes of the string in order, decoded from UTF-8. A byte that does not start a valid sequence gives the
+--| replacement rune 0xFFFD, and the next rune starts after that byte, as Go's `range` over a string does. Such a byte
+--| is, for example, a stray continuation byte or the first byte of a cut or overlong sequence or of a surrogate.
+--| `str.init_rune(r)` turns a rune back into text.
 --| ```cy
 --| for 'añ🐶'.runes() |r|:
 --|     print(str.init_rune(r))    --> a, ñ, 🐶
@@ -5801,7 +5832,7 @@ fn (&StrRunes) iterator() -> int:
 fn (&StrRunes) next(idx &int) -> ?r32:
     return str_next_rune(self.s, idx)
 
--- The rune at byte `pos.*` of `s`, moving `pos` past it, or `none` at the end.
+-- Returns the rune at byte `pos.*` of `s` and moves `pos` past it. Returns `none` at the end.
 -fn str_next_rune(s str, pos &int) -> ?r32:
     i := pos.*
     len := s.len()
@@ -5821,7 +5852,7 @@ fn (&StrRunes) next(idx &int) -> ?r32:
             pos.* = i + 1
             return 0xFFFD
     r := utf8_decode(s.ptr + i)
-    -- The shortest encoding only, no surrogates, nothing past 0x10FFFF.
+    -- Only the shortest encoding is valid. Surrogates and values past 0x10FFFF are not.
     min := if (n == 2) r32(0x80) else if (n == 3) r32(0x800) else r32(0x10000)
     if r < min or (r >= 0xD800 and r <= 0xDFFF) or r > 0x10FFFF:
         pos.* = i + 1
@@ -5829,11 +5860,15 @@ fn (&StrRunes) next(idx &int) -> ?r32:
     pos.* = i + n
     return r
 
---| Returns the string with its control characters shown as the escape sequences of string literals, for text from
---| outside the program that goes to a terminal, where a control character would move the cursor or change colors:
---| `\n`, `\r`, `\t`, `\0`, `\a`, `\b` and `\e`, the other bytes below 0x20 and DEL as `\x??`, the C1 controls
---| (U+0080 to U+009F) as `\u{9b}`, and each byte that is not part of valid UTF-8 as `\x??`. A backslash becomes `\\`,
---| so the result reads one way. Other runes stay as they are: `'tab\there'.escape()` is `tab\there`.
+--| Returns the string with its control characters shown as the escape sequences of string literals. Use it for text
+--| from outside the program that goes to a terminal, where a control character would move the cursor or change colors.
+--| For example, `'tab\there'.escape()` is `tab\there`.
+--| - `\n`, `\r`, `\t`, `\0`, `\a`, `\b` and `\e` are shown as these sequences.
+--| - The other bytes below 0x20 and DEL are shown as `\x??`.
+--| - The C1 controls (U+0080 to U+009F) are shown by their code point, such as `\u{9b}`.
+--| - Each byte that is not part of valid UTF-8 is shown as `\x??`.
+--| - A backslash becomes `\\`, so the result can be read in only one way.
+--| - Other runes stay as they are.
 fn (&str) escape() -> str:
     var parts []str = {}
     start := 0
@@ -5930,8 +5965,9 @@ fn pad_count(s str, width int, fill str) -> int:
         return 0
     return n
 
---| Splits at runs of white space (`r.is_space()`) and leaves out empty strings, as Python's `s.split()` and Go's
---| `strings.Fields`: `'  a b\t\nc '.split()` is `{'a', 'b', 'c'}`. White space only gives an empty slice.
+--| Splits at runs of white space (`r.is_space()`) and leaves out empty strings: `'  a b\t\nc '.split()` is
+--| `{'a', 'b', 'c'}`. A string of only white space gives an empty slice. This is like Python's `s.split()` and Go's
+--| `strings.Fields`.
 fn (&str) split() -> []str:
     res := []str{}
     len := self.len()
@@ -5956,7 +5992,8 @@ fn (&str) split() -> []str:
         res += self[start..]
     return res
 
---| Cuts at each `sep`. Empty pieces stay, also the last one: `'a,,b,'` is `{'a', '', 'b', ''}`. An empty `sep` gives `{self}`.
+--| Splits at each `sep`. Empty pieces stay, including the last one: `'a,,b,'` is `{'a', '', 'b', ''}`. An empty `sep`
+--| gives `{self}`.
 fn (&str) split(sep str) -> []str:
     res := []str{}
     if self.len() == 0:
@@ -5967,7 +6004,7 @@ fn (&str) split(sep str) -> []str:
     while self[i..].index(sep) |found_idx|:
         res += self[i..i+found_idx]
         i += found_idx + sep.len()
-    -- What follows the last `sep`, also when it is empty (`'a,'` is `{'a', ''}`, as `regex` splits).
+    -- Add what follows the last `sep`, even when it is empty (`'a,'` is `{'a', ''}`, as `regex` splits).
     res += self[i..]
     return res
 
@@ -5978,8 +6015,8 @@ type StrSplit:
     --| What comes after the separator.
     after  str
 
---| Splits at the first `sep`: what comes before and after it, or `none` when `sep` is not in the `str`. Rust's
---| `split_once`, Go's `strings.Cut`. An empty `sep` splits before the first byte:
+--| Splits at the first `sep` and returns what comes before and after it, or `none` when `sep` is not in the `str`. This
+--| is like Rust's `split_once` and Go's `strings.Cut`. An empty `sep` splits before the first byte.
 --| ```cy
 --| kv := 'name=ada=1'.split_once('=').?
 --| print(kv.before)     --> name
@@ -5991,22 +6028,24 @@ fn (&str) split_once(sep str) -> ?StrSplit:
     i := self.index(sep) ?else return none
     return StrSplit{before=self[0..i], after=self[i + sep.len()..]}
 
---| Splits at the last `sep`, as `split_once` does at the first: `'a.tar.gz'.split_once_last('.')` is `a.tar` and
---| `gz`. Rust's `rsplit_once`. An empty `sep` splits after the last byte.
+--| Splits at the last `sep`, as `split_once` does at the first: `'a.tar.gz'.split_once_last('.')` is `a.tar` and `gz`.
+--| This is like Rust's `rsplit_once`. An empty `sep` splits after the last byte.
 fn (&str) split_once_last(sep str) -> ?StrSplit:
     if sep.len() == 0:
         return StrSplit{before=self.*, after=''}
     i := self.last_index(sep) ?else return none
     return StrSplit{before=self[0..i], after=self[i + sep.len()..]}
 
---| The rest of the `str` after `prefix`, or `none` when it does not start with `prefix`. Rust's `strip_prefix`.
---| `trim_left(prefix)` removes it as many times as it is there, and leaves a `str` without it as it is.
+--| Returns the rest of the `str` after `prefix`, or `none` when the `str` does not start with `prefix`. This is like
+--| Rust's `strip_prefix`. In contrast, `trim_left(prefix)` removes every repeat of `prefix` at the start, and returns
+--| the `str` unchanged when it does not start with `prefix`.
 fn (&str) strip_prefix(prefix str) -> ?str:
     if !self.starts_with(prefix):
         return none
     return self[prefix.len()..]
 
---| The `str` before `suffix`, or `none` when it does not end with `suffix`. Rust's `strip_suffix`.
+--| Returns the `str` before `suffix`, or `none` when the `str` does not end with `suffix`. This is like Rust's
+--| `strip_suffix`.
 fn (&str) strip_suffix(suffix str) -> ?str:
     if !self.ends_with(suffix):
         return none
@@ -6094,18 +6133,19 @@ fn (&str) upper() -> str:
 type EnumFns[E Any]:
     -unused int
 
---| Every case of the enum in the order of declaration: `for Fruit.cases() |f|:`.
+--| Returns every case of the enum in the order of declaration: `for Fruit.cases() |f|:`.
 fn EnumFns[] :: cases() -> [meta.enum_values(E).len()]E:
     res := as[[meta.enum_values(E).len()]E] undef
     #for 0..meta.enum_values(E).len() |i|:
         res[#{i}] = #{meta.enum_values(E)[i]}
     return res
 
---| The name of the case as declared, without the type: `Fruit.kiwi.name()` is `'kiwi'`. `str(e)` is `'Fruit.kiwi'`.
+--| Returns the name of the case as declared, without the type: `Fruit.kiwi.name()` is `'kiwi'`. `str(e)` is
+--| `'Fruit.kiwi'`.
 fn EnumFns[] :: name(e E) -> str:
     return meta.enum_name(e)
 
---| The case named `name`, or `none`: `Fruit.from_name('kiwi')` is `.kiwi`. The name is the case as declared.
+--| Returns the case named `name`, or `none`: `Fruit.from_name('kiwi')` is `.kiwi`. The name is the case as declared.
 fn EnumFns[] :: from_name(name str) -> ?E:
     for EnumFns[E].cases() |c|:
         if meta.enum_name(c) == name:
@@ -6126,7 +6166,7 @@ fn (scope &PartialVector[]) @index_addr(idx int) -> scope &T:
 
 --| Alias for `append`.
 fn (&PartialVector[]) `<<`(x T):
-    -- A reference parameter can not be moved: it is copied as `Array.append` does.
+    -- A reference parameter cannot be moved, so it is copied as `Array.append` does.
     #switch type.info(T):
         #case .ref:
             Self.append(self, x)
@@ -6180,7 +6220,8 @@ fn (scope &Vector[]) @index_addr(idx int) -> scope &T:
 fn (scope &Vector[]) @slice() -> scope [&]T:
     return self[0..N]
 
---| The elements as a span `[&]T`, as `self[..]`. A `[N]T` argument for a `[&]T` parameter is borrowed this way.
+--| Returns the elements as a span `[&]T`, like `self[..]`. A `[N]T` argument for a `[&]T` parameter is borrowed this
+--| way.
 fn (scope &Vector[]) span() -> scope [&]T:
     return self[0..N]
 
@@ -6242,7 +6283,8 @@ fn (&Vector[]) iterator() -> int:
 fn (&Vector[]) len() -> int:
     return N
 
--- The methods that read a slice, so a vector needs no `[..]` for them: `Names.contains(x)`, `Names.join(', ')`.
+-- These methods of a slice are declared here too, so that a vector needs no `[..]` for them: `Names.contains(x)`,
+-- `Names.join(', ')`.
 
 #[cond=type.is_copyable(T)]
 fn (&Vector[]) contains(needle T) -> bool:
@@ -6261,7 +6303,8 @@ fn (&Vector[]) join(sep str) -> str:
 fn (&Vector[]) last() -> T:
     return self[N-1]
 
---| A new `Slice` with a copy of the elements: `Sample.to_slice()` for a list that starts from a constant.
+--| Returns a new `Slice` with a copy of the elements. For example, `Sample.to_slice()` gives a list that starts from a
+--| constant.
 #[cond=type.is_copyable(T)]
 fn (&Vector[]) to_slice() -> []T:
     return self[0..].to_slice()
@@ -6289,20 +6332,20 @@ fn (&Vector[]) sort_by_key(key &OpaqueFunc[fn(&T) -> %K]):
 fn (&Vector[]) reverse():
     self[0..].reverse()
 
---| The largest element by `<`, the first of equal ones, or `none` when the vector is empty.
+--| Returns the largest element by `<`, or `none` when the vector is empty. Of equal elements, the first is returned.
 fn (&Vector[]) max() -> ?T:
     return self[0..].max()
 
---| The smallest element by `<`, the first of equal ones, or `none` when the vector is empty.
+--| Returns the smallest element by `<`, or `none` when the vector is empty. Of equal elements, the first is returned.
 fn (&Vector[]) min() -> ?T:
     return self[0..].min()
 
---| The element with the largest key that `key` returns, the first of those with equal keys.
+--| Returns the element for which `key` returns the largest key. Of elements with equal keys, the first is returned.
 #[cond=type.is_copyable(T)]
 fn (&Vector[]) max_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T:
     return self[0..].max_by_key(key)
 
---| The element with the smallest key that `key` returns, the first of those with equal keys.
+--| Returns the element for which `key` returns the smallest key. Of elements with equal keys, the first is returned.
 #[cond=type.is_copyable(T)]
 fn (&Vector[]) min_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T:
     return self[0..].min_by_key(key)
@@ -6398,9 +6441,10 @@ type Range:
     start int
     end   int
 
---| The range within a length `n`, for an index operator that takes a `Range` (`m[0..2, j]`). An end of `int.max`,
---| from a range index without an end (`m[1.., j]`, `m[.., j]`), becomes `n`. A start or an end past `n` panics with
---| 'The index ... is out of bounds.', and an end before the start panics with 'Invalid argument.', as a slice does.
+--| Returns the range within a length `n`, for an index operator that takes a `Range` (`m[0..2, j]`). An end of
+--| `int.max` becomes `n`. A range index without an end (`m[1.., j]`, `m[.., j]`) gives such an end.
+--| Panics as a slice does: with 'The index ... is out of bounds.' when the start or the end is past `n`, and with
+--| 'Invalid argument.' when the end is before the start.
 --| ```cy
 --| r := (2..int.max).within(5)
 --| print(r.end)    --> 5
@@ -6417,9 +6461,9 @@ fn (Range) within(n int) -> Range:
         panic('Invalid argument.')
     return {start=self.start, end=end}
 
---| Returns every `k`th value of the range: `start`, `start + k`, `start + 2*k` and so on while below `end`.
---| `k` below 1 panics. In a `for` header, `(a..b).step_by(k)` also takes `..=`, `..>` and `..>=`, and a constant
---| `k` below 1 is a compile error there.
+--| Returns every `k`th value of the range: `start`, `start + k`, `start + 2*k` and so on while the value is below
+--| `end`. Panics when `k` is below 1. In a `for` header, `(a..b).step_by(k)` also takes `..=`, `..>` and `..>=`. A
+--| constant `k` below 1 is a compile error there.
 --| ```cy
 --| for (0..10).step_by(3) |i|:
 --|     print(i)    --> 0, 3, 6, 9
@@ -6427,7 +6471,7 @@ fn (Range) within(n int) -> Range:
 fn (Range) step_by(k int) -> RangeStep:
     return {start=self.start, end=self.end, step=@range_step(k)}
 
---| The values of a `Range` `step` apart, from `Range.step_by`.
+--| The values of a `Range` that are `step` apart, from `Range.step_by`.
 type RangeStep:
     start int
     end   int
@@ -6493,8 +6537,8 @@ fn @timer_forget(fut &FutureValue[%T])
 type Future[T Any]:
     inner ^FutureValue[T]
 
---| Waits for the result. A result that can not be copied (`NoCopy`, such as a `Map` or a record that holds one)
---| moves out: a second `await` of the same future panics.
+--| Waits for the future and returns its result. A result that cannot be copied (`NoCopy`, such as a `Map` or a record
+--| that holds one) moves out, so a second `await` of the same future panics.
 #[runs_script]
 fn (&Future[]) await() -> T:
     @await_(as[&FutureValue[T]] self.inner)
@@ -6510,11 +6554,11 @@ fn (&Future[]) await() -> T:
         @ptr_init(slot, as[?T] none)
         return res ?else panic('The result of this future was taken by an earlier `await`.')
 
--- A spawned thread is done and its result is still in its own heap. Copies it into this thread's heap:
--- `@send` runs on this thread, so it allocates only in the heap of the thread that runs it.
--- Then the spawned thread is freed.
+-- Called when a spawned thread is done and its result is still in the heap of that thread. Copies the result into this
+-- thread's heap, and then frees the spawned thread. `@send` runs on this thread, so it allocates only in the heap of
+-- the thread that runs it.
 -- Only a spawned thread's future gets here, and `spawn` takes only the results that `@send` can copy
--- (`@check_sendable`). Other types keep `await` compiling for the futures that the host completes.
+-- (`@check_sendable`). The branch for other types keeps `await` compiling for the futures that the host completes.
 fn (&Future[]) @receive():
     res := as[Ptr[T]] @thread_result(self.inner.shared_state)
     #if @sendable(T):
@@ -6538,8 +6582,8 @@ type FutureValue[T Any]:
 
     data      ?T
 
--- A spawned thread's future that was never awaited still owns the thread and its result. A timer of
--- `time.after` that has not fired is taken out.
+-- A spawned thread's future that was never awaited still owns the thread and its result. They are freed here, or by the
+-- thread itself when it ends later. A timer of `time.after` that has not fired is removed.
 fn (&FutureValue[]) @deinit():
     if self.shared_state != none:
         @future_drop(self.shared_state)
@@ -6570,10 +6614,10 @@ const NullId = (1 << 32) - 1
 #[bind, runs_script]
 fn @await_any(futures Ptr[void], len int) -> int
 
---| Waits until one of `futures` is done and returns its index. When several are done, the first in the list.
---| The future at that index does not wait when it is awaited.
---| Futures of spawned threads are waited for like `await` does. When none of the futures belongs to a spawned
---| thread, the host completes one of them (see `cl_vm_pending_futures`).
+--| Waits until one of `futures` is done and returns its index. When several are done, it returns the index of the first
+--| of them in the list. An `await` of the future at that index does not wait.
+--| Futures of spawned threads are waited for as `await` does. When none of the futures belongs to a spawned thread, the
+--| host completes one of them (see `cl_vm_pending_futures`).
 #[runs_script]
 fn Future :: wait_any(futures [&]Future[%T]) -> int:
     while:
@@ -6581,8 +6625,8 @@ fn Future :: wait_any(futures [&]Future[%T]) -> int:
         if idx >= 0:
             return idx
 
---| Waits for every future and returns their results in the order of the list. JavaScript's `Promise.all`. A
---| spawned thread that panicked makes this panic as its `await` does, and the futures after it are not waited for.
+--| Waits for every future and returns their results in the order of the list, like JavaScript's `Promise.all`. When a
+--| spawned thread panicked, this panics as the `await` of its future does, and the futures after it are not waited for.
 #[runs_script]
 fn Future :: await_all(futures [&]Future[%T]) -> []T:
     var res []T = {}
@@ -6783,8 +6827,7 @@ type Generator[FnPtr Any]:
     resume_pc Ptr[byte]
     deinit_pc Ptr[byte]
 
-    -- Since generators can not be resumed while active,
-    -- save the prev_fp here and store the generator handle in frame[3]
+    -- Since generators cannot be resumed while active, save the prev_fp here and store the generator handle in frame[3]
     prev_fp Ptr[int]
     running bool
     done    bool
@@ -6819,8 +6862,9 @@ fn @gen_next(gen Generator[%FnPtr]) -> ?(type.fn_ret(FnPtr))
 
 #[bind] fn (&Generator[]) status() -> GeneratorStatus
 
---| Returns the next `n` values of the generator, or fewer if it ends before them. The result shares the generator and
---| resumes it only when it is iterated, so a generator in a variable goes on after them. Panics for a negative `n`.
+--| Returns the next `n` values of the generator, or fewer if it ends before them. Panics for a negative `n`. The result
+--| shares the generator and resumes it only when the result is iterated. A generator in a variable therefore goes on
+--| after these values.
 --| ```cy
 --| for primes().take(3) |p|:
 --|     print(p)    --> 2, 3, 5
@@ -6830,8 +6874,8 @@ fn (^Generator[]) take(n int) -> GeneratorTake[FnPtr]:
         panic('Expected a count of 0 or more, found %{n}.')
     return {gen=self, left=n}
 
---| Resumes the generator until it ends and returns the values in a new slice. It does not return for a generator
---| that never ends; take the first values with `take(n).collect()`.
+--| Resumes the generator until it ends and returns the values in a new slice. This does not return for a generator that
+--| never ends. Take the first values of such a generator with `take(n).collect()`.
 --| ```cy
 --| print(primes().take(3).collect())    --> {2, 3, 5}
 --| ```
@@ -6858,7 +6902,7 @@ fn (&GeneratorTake[]) iterator() -> int:
 fn (&GeneratorTake[]) next(idx &int) -> ?(type.fn_ret(FnPtr)):
     return self.next()
 
---| The remaining values in a new slice (`Generator.collect`).
+--| Returns the remaining values in a new slice, like `Generator.collect`.
 fn (&GeneratorTake[]) collect() -> [](type.fn_ret(FnPtr)):
     var res [](type.fn_ret(FnPtr)) = {}
     while self.next() |x|:
@@ -6879,15 +6923,16 @@ type Fiber:
 
 #[runs_script]
 fn (&Fiber) @deinit():
-    -- A fiber that is in progress is cancelled. One that can not be cancelled panics below.
+    -- A fiber that is in progress is cancelled. One that cannot be cancelled panics below.
     _ = self.cancel()
     @fiber_deinit(self.state)
 
---| Ends a fiber that is not done without running the rest of its function. Every call that the fiber is in
---| returns at once, from the innermost one out, and the values that the calls own are destructed as at a
---| `return`. A fiber that was never resumed is ended without the call and its arguments are released.
---| A `@deinit` that the unwinding calls runs, and when it stops at a `suspend` or an `await` it ends there
---| the same way. Returns whether the fiber is done afterwards. A fiber that is running is not cancelled.
+--| Ends a fiber that is not done without running the rest of its function, and returns whether the fiber is done
+--| afterwards. A fiber that is running is not cancelled.
+--| Every call that the fiber is in returns at once, from the innermost one out. The values that the calls own are
+--| destructed as at a `return`. A fiber that was never resumed is ended without the call, and its arguments are
+--| released.
+--| A `@deinit` that the unwinding calls runs. When it stops at a `suspend` or an `await`, it ends there the same way.
 #[runs_script]
 fn (&Fiber) cancel() -> bool:
     return fiber_cancel(self.state)
@@ -6901,11 +6946,11 @@ fn (&Fiber) cancel() -> bool:
     if !@fiber_unwind(state):
         return @fiber_status(state) == .done
     while @bitCast(FiberStatus, @fiber_resume(state)) != .done:
-        -- A `@deinit` that the unwinding called stopped. It ends where it is, like the calls before it, and
-        -- the unwinding goes on.
+        -- A `@deinit` that the unwinding called was suspended. It ends where it is, like the calls before it, and the
+        -- unwinding goes on.
         if !@fiber_unwind(state):
-            -- A site without a cancel pad. No script is known to get here: every site that a fiber can stop
-            -- at has a pad (`concurrency/fiber_cancel_deinit_suspend.cy` goes through them).
+            -- The fiber stopped at a site without a cancel pad. No script is known to get here: every site that a fiber
+            -- can stop at has a pad (`concurrency/fiber_cancel_deinit_suspend.cy` goes through them).
             panic('A fiber that was cancelled stopped where it cannot be cancelled.')
     return true
 
@@ -6927,20 +6972,20 @@ type FiberStatus enum:
 
 #[bind] fn @fiber_status(state Ptr[void]) -> FiberStatus
 
---| Whether the fiber is suspended at an `await` or a `Future.wait_any` whose future is not done, or in a
---| `Fiber.wait_ready` while none of its own fibers can go on.
---| A `resume` of such a fiber returns `.suspended` at once.
+--| Returns whether the fiber waits for something that is not done yet. A `resume` of such a fiber returns `.suspended`
+--| at once.
+--| The fiber waits when it is suspended at an `await` or a `Future.wait_any` whose future is not done. It also waits
+--| when it is in a `Fiber.wait_ready` while none of its own fibers can go on.
 fn (&Fiber) waiting() -> bool:
     return @fiber_waiting(self.state)
 
---| Waits until a future that a suspended fiber of this thread awaits is done, and returns `true`.
---| Returns `false` at once when no fiber awaits a future. A scheduler loop calls it when a round of
---| `resume` calls made no progress. Futures of spawned threads are waited for like `await` does. When only
---| the host can complete the futures, the eval is suspended and all of them are pending
---| (see `cl_vm_pending_futures`).
---| Inside a fiber, that fiber is suspended until a future is done that one of its own fibers awaits: a fiber that
---| it resumed last or asked `waiting()` about last, or a fiber of one of those. It returns `false` at once when
---| none of them awaits a future.
+--| Waits until a future that a suspended fiber of this thread awaits is done, and returns `true`. Returns `false` at
+--| once when no fiber awaits a future. A scheduler loop calls this when a round of `resume` calls made no progress.
+--| Futures of spawned threads are waited for as `await` does. When only the host can complete the futures, the eval is
+--| suspended and all of them are pending (see `cl_vm_pending_futures`).
+--| Inside a fiber, that fiber is suspended until a future is done that one of its own fibers awaits. Its own fibers are
+--| the ones that it was the last to resume or to ask `waiting()` about, and the fibers of those. The call returns
+--| `false` at once when none of them awaits a future.
 #[runs_script]
 fn Fiber :: wait_ready() -> bool:
     while:
@@ -6960,7 +7005,8 @@ fn Fiber :: wait_ready() -> bool:
 
 #[bind, runs_script] fn @fiber_resume(state Ptr[void]) -> int
 
---| `fiber func(args)` is this call. The arguments are evaluated now, the call happens at the first `resume`.
+--| Creates the fiber of `fiber func(args)`, which compiles to this call. The arguments are evaluated now, and the call
+--| of `func` happens at the first `resume`.
 fn @new_fiber(func funcptr_t[%Sig], args FnTuple[Sig]) -> Fiber:
     #if Sig.ret() != void:
         meta.error('The entry function of a fiber must return `void`.')
@@ -6977,25 +7023,25 @@ fn @fiber_entry[const Sig FuncSig](func funcptr_t[Sig], args FnTuple[Sig]):
 
 -type FiberBlockFn = fn()
 
---| `fiber:` with a body is this call. The body is a closure.
+--| Creates the fiber of a `fiber:` with a body, which compiles to this call. The body is a closure.
 fn @new_fiber_block(body Func[FiberBlockFn]) -> Fiber:
     return @new_fiber(fiber_block_entry, {body})
 
--- A plain name: `@name` without a call is a symbol literal.
+-- This has a plain name because `@name` without a call is a symbol literal.
 -fn fiber_block_entry(body Func[FiberBlockFn]):
     body()
 
---| A group of fibers that do not outlive it. `start` adds a fiber and `join` runs the fibers until all of
---| them are done. A scope that is destructed joins its fibers first, so a fiber of a scope never runs after
---| the block that holds the scope.
+--| A group of fibers that do not outlive the group. `start` adds a fiber, and `join` runs the fibers until all of them
+--| are done. A scope that is destructed joins its fibers first, so a fiber of a scope never runs after the block that
+--| holds the scope.
 --| The entry function of a fiber returns `void`, `!void` or `E!void`. `join` returns the first error that a fiber
 --| returned. After an error the other fibers are cancelled (`Fiber.cancel`): they do not run on.
 --| `timeout` and `cancel_after` give the fibers a deadline.
---| `spawn` adds a thread. A scope waits for its threads like for its fibers. After an error and at a deadline it
---| cancels them too: a thread stops where it waits, and the scope waits until it ended.
+--| `spawn` adds a thread. A scope waits for its threads as it does for its fibers, and cancels them too after an error
+--| and at a deadline. A cancelled thread stops where it waits, and the scope waits until the thread has ended.
 type Scope:
     with NoCopy
-    -- The fibers that are not done, in the order they were started, and the ones that can run
+    -- The fibers that are not done, in the order they were started, and the fibers that can run
     -- (`fiber_wait.ScopeQueue`). `run` frees a fiber when it is done.
     queue Ptr[void]
     state ^ScopeState
@@ -7012,14 +7058,14 @@ type ScopeState:
 --| Returns a scope without fibers.
 fn Scope :: new() -> Scope:
     queue := @scope_queue_new()
-    -- Inside a scope's thread a scope above can cancel it, which `run` looks for like a deadline.
+    -- Inside a scope's thread, a scope above can cancel this scope. `run` looks for that as it does for a deadline.
     return {queue = queue, state = ^ScopeState{err = none, taken = false, running = false, deadline = @scope_queue_stops(queue)}}
 
 #[runs_script]
 fn (&&Scope) @deinit():
     if @fiber_cancelled():
-        -- The fiber that holds the scope is cancelled, maybe inside `run`. Its fibers end with it and their
-        -- error has no one to go to.
+        -- The fiber that holds the scope is cancelled, maybe inside `run`. The fibers of the scope end with it, and
+        -- nothing is left to take their error.
         self.state.running = false
         self.abort()
         @scope_queue_free(self.queue)
@@ -7041,13 +7087,14 @@ fn (&Scope) start(func funcptr_t[%Sig], args FnTuple[Sig]):
     @scope_add(self.queue, @start_scope_fiber(@scope_entry[Sig], func, args_size, self.state, move args))
 
 --| Starts a thread that calls `func(args)` and returns its future, like `spawn func(args...)`. The arguments are
---| evaluated and sent now, and the thread runs at once, with the code that follows. The scope waits for the thread
---| when it joins, also when the future was dropped: the thread does not outlive the scope.
+--| evaluated and sent now. The thread runs at once, alongside the code that follows. The scope waits for the thread
+--| when it joins, even when the future was dropped, so the thread does not outlive the scope.
 --| An error that the entry function returns (`E!T`) fails the scope like an error of a fiber. `await` of the future
 --| gives the same result. A panic of the thread panics where the scope joins, unless an `await` saw it first.
 --| When the scope cancels its members (an error, a deadline, `abort`), the thread stops where it waits, like a
---| cancelled fiber: at an `await`, a `time.sleep`, a `suspend` or a nested scope. Its values are destructed with their
---| `@deinit`. It has no result then, and `await` of its future panics: 'The spawned thread was cancelled.'
+--| cancelled fiber: at an `await`, a `time.sleep`, a `suspend` or a nested scope. The values of the thread are
+--| destructed with their `@deinit`. The thread has no result then, and `await` of its future panics:
+--| 'The spawned thread was cancelled.'
 fn (&Scope) spawn(func funcptr_t[%Sig], args FnTuple[Sig]) -> Future[Sig.ret()]:
     @check_sendable(Sig.ret())
     thread := @new_thread()
@@ -7063,7 +7110,7 @@ fn (&Scope) spawn(func funcptr_t[%Sig], args FnTuple[Sig]) -> Future[Sig.ret()]:
     state := @new_shared_state()
     state.* = 0
     future.inner.shared_state = state
-    -- Before the thread starts: a thread that fails to start is not waited for.
+    -- This comes before the thread starts. A thread that fails to start is not waited for.
     @scope_add_thread(self.queue, state)
 
     -- The state takes one value slot before the arguments, like `@start_scope_fiber`.
@@ -7080,7 +7127,7 @@ fn @scope_fiber_ret(T type) -> bool:
                 return true
     return T == void
 
---| The number of fibers that are not done and threads that the scope has not seen end.
+--| Returns the number of fibers that are not done plus the number of threads that the scope has not seen end.
 fn (&Scope) active() -> int:
     return self.members()
 
@@ -7088,9 +7135,10 @@ fn (&Scope) active() -> int:
 -fn (&Scope) members() -> int:
     return @scope_count(self.queue) + @scope_thread_count(self.queue)
 
---| Runs the fibers until all of them are done, and waits for the threads. A fiber that stops at `suspend` gives
---| the others a turn. When every fiber waits for a future, the scope waits like `Fiber.wait_ready`.
---| Returns the first error that a fiber or a thread returned. More fibers can be started after a `join`.
+--| Runs the fibers until all of them are done, and waits for the threads. Returns the first error that a fiber or a
+--| thread returned. More fibers can be started after a `join`.
+--| A fiber that stops at `suspend` gives the others a turn. When every fiber waits for a future, the scope waits like
+--| `Fiber.wait_ready`.
 #[runs_script]
 fn (&Scope) join() -> !void:
     self.run()
@@ -7099,23 +7147,23 @@ fn (&Scope) join() -> !void:
             self.state.taken = true
             return err
 
---| Cancels the fibers that are not done (`Fiber.cancel`) and the threads, and drops an error that a fiber returned.
---| A fiber that can not be cancelled runs to its end first, and the threads are waited for.
+--| Cancels the fibers that are not done (`Fiber.cancel`) and the threads, and drops an error that a fiber returned. A
+--| fiber that cannot be cancelled runs to its end first, and the threads are waited for.
 #[runs_script]
 fn (&Scope) abort():
     self.cancel_all()
     self.run()
     self.state.taken = true
 
---| The fibers that are not done after `d` (a `time.Duration`) are cancelled, and the scope fails with
---| `error.TimedOut` (`TimeoutError`) unless a fiber failed first. The time counts from the call, and a later call of
---| `timeout` or `cancel_after` replaces the deadline. A fiber is cancelled where it waits: at an `await`, a
---| `time.sleep`, a `suspend` or a nested scope.
+--| Cancels the fibers that are not done after `d` (a `time.Duration`). The scope then fails with `error.TimedOut`
+--| (`TimeoutError`), unless a fiber failed first.
+--| The time counts from the call. A later call of `timeout` or `cancel_after` replaces the deadline. A fiber is
+--| cancelled where it waits: at an `await`, a `time.sleep`, a `suspend` or a nested scope.
 fn (&Scope) timeout(d Duration):
     self.set_deadline(d, 1)
 
---| The fibers that are not done after `d` (a `time.Duration`) are cancelled, and the scope ends without an error:
---| the work of a fiber that repeats until it is stopped. Otherwise as `timeout`.
+--| Cancels the fibers that are not done after `d` (a `time.Duration`), and the scope ends without an error. Use it for
+--| a fiber that repeats its work until it is stopped. Otherwise this is the same as `timeout`.
 fn (&Scope) cancel_after(d Duration):
     self.set_deadline(d, 2)
 
@@ -7126,8 +7174,8 @@ fn (&Scope) cancel_after(d Duration):
     @scope_set_deadline(self.queue, ns, mode)
     self.state.deadline = true
 
--- Cancels every fiber that is not done, in the order they were started, and frees the ones that are done then.
--- Asks the threads to stop: `run` waits for them.
+-- Cancels every fiber that is not done, in the order they were started, and frees the ones that are done after that.
+-- Asks the threads to stop. `run` waits for them.
 #[runs_script]
 -fn (&Scope) cancel_all():
     @scope_cancel_threads(self.queue)
@@ -7155,8 +7203,8 @@ fn @scope_join(s &&Scope) -> !void:
     if self.state.running:
         panic('The scope is already running its fibers.')
     self.state.running = true
-    -- Sets `running` back when `run` ends, also when the fiber that runs it is cancelled meanwhile: its locals are
-    -- destructed then, and a later `join` runs the fibers that are left.
+    -- Sets `running` back when `run` ends, even when the fiber that runs it is cancelled in the meantime. The locals of
+    -- that fiber are destructed then, and a later `join` runs the fibers that are left.
     _running := ScopeRunning{state = self.state}
     -- Whether the fibers were cancelled after an error.
     cancelled := false
@@ -7169,18 +7217,18 @@ fn @scope_join(s &&Scope) -> !void:
             if self.state.err == none:
                 self.state.err = err
         if !cancelled and self.state.err != none:
-            -- After an error the others end where they are. One that can not be cancelled runs on, and a thread
-            -- runs to its end.
+            -- After an error the others end where they are. One that cannot be cancelled runs on, and a thread runs to
+            -- its end.
             cancelled = true
             self.cancel_all()
         else cancelled:
-            -- A thread that a fiber which runs on started after the error.
+            -- Cancels a thread that was started after the error, by a fiber that runs on.
             @scope_cancel_threads(self.queue)
         -- A deadline without fibers or threads left fails nothing.
         if self.state.deadline and self.members() > 0:
             mode := @scope_deadline_due(self.queue)
             if mode != 0:
-                -- A scope inside a scope's thread still looks for a cancel of a scope above after its own deadline.
+                -- After its own deadline, a scope inside a scope's thread still looks for a cancel by a scope above.
                 self.state.deadline = @scope_queue_stops(self.queue)
                 if mode == 1:
                     if self.state.err == none:
@@ -7188,14 +7236,15 @@ fn @scope_join(s &&Scope) -> !void:
                     continue
                 stopped = mode == 3
                 self.cancel_all()
-        -- Only the fibers that can go on are resumed: one that awaits a future is put in the queue when the
-        -- future is completed (`fiber_wait.zig`).
+        -- Only the fibers that can go on are resumed. A fiber that awaits a future is put in the queue when the future
+        -- is completed (`fiber_wait.zig`).
         child := @scope_pop(self.queue)
         if child == none:
             if self.members() == 0:
                 break
             if !@scope_wait(self.queue):
-                -- Nothing would wake them. They look for themselves.
+                -- Nothing would wake the fibers. All of them are resumed, so that each one checks again what it waits
+                -- for.
                 @scope_wake_all(self.queue)
             continue
         if self.state.err != none and fiber_cancel(child):
@@ -7209,12 +7258,13 @@ fn @scope_join(s &&Scope) -> !void:
     if self.state.deadline:
         mode := @scope_deadline_due(self.queue)
         if mode != 0:
-            -- It was due when no fibers were left: it is over, and the fibers of a later `start` do not see it.
+            -- The deadline was due when no fibers were left. It is over, and the fibers of a later `start` do not see
+            -- it.
             self.state.deadline = @scope_queue_stops(self.queue)
             stopped = stopped or mode == 3
     if stopped and !@fiber_cancelled():
-        -- The code that waited for this scope is cancelled too, here: the scope that runs its fiber cancels it, so
-        -- that it does not go on with the results of threads that were cancelled.
+        -- The code that waited for this scope is cancelled here too. The scope that runs the fiber of that code cancels
+        -- the fiber, so that the code does not go on with the results of threads that were cancelled.
         suspend
 
 -type ScopeRunning:
@@ -7336,8 +7386,8 @@ fn @thread_entry[const Sig FuncSig](func funcptr_t[Sig], args FnTuple[Sig]) -> S
 #[bind]
 fn @start_scope_thread(thread Thread, entry funcptr_t[%EntrySig], drop funcptr_t[%DropSig], func funcptr_t[%Sig], args_size int, entry_state Ptr[byte], args FnTuple[Sig], shared_state Ptr[byte], ret_size int)
 
--- The entry of a thread of a scope runs the call in a fiber of a scope on the thread, so that the owner's scope can
--- cancel it: a request to stop (`@scope_cancel_threads`) is due in this scope like a `cancel_after` deadline, and
+-- The entry of a scope's thread. It runs the call in a fiber of a scope on the thread, so that the owner's scope can
+-- cancel the call. A request to stop (`@scope_cancel_threads`) is due in this scope like a `cancel_after` deadline, and
 -- `run` cancels the fiber where it waits. The result goes to the future only: the owner's scope does not take it.
 #[runs_script]
 fn @scope_thread_entry[const Sig FuncSig](func funcptr_t[Sig], state Ptr[byte], args FnTuple[Sig]) -> Sig.ret():
@@ -7368,7 +7418,7 @@ fn @scope_thread_entry[const Sig FuncSig](func funcptr_t[Sig], state Ptr[byte], 
 fn @scope_thread_body[const Sig FuncSig](func funcptr_t[Sig], state Ptr[byte], out ^ScopeThreadOut[Sig.ret()], args FnTuple[Sig]):
     out.res = @scope_thread_call(func, state, args)
 
--- Tells the owner's scope an error of the result (`E!T`).
+-- Makes the call and tells the owner's scope when the result is an error (`E!T`).
 fn @scope_thread_call(func funcptr_t[%Sig], state Ptr[byte], args FnTuple[Sig]) -> Sig.ret():
     #switch type.info(Sig.ret()):
         #case .result |result_t|:
@@ -7392,12 +7442,12 @@ fn @thread_drop[const Sig FuncSig](res Ptr[Sig.ret()]):
 #[bind]
 fn @thread_result(shared_state Ptr[byte]) -> Ptr[void]
 
--- The owner took the result: drops it in the spawned thread's heap and frees the thread.
+-- Called after the owner took the result. Drops the result in the spawned thread's heap and frees the thread.
 #[bind]
 fn @thread_result_done(shared_state Ptr[byte])
 
--- The owner destructs a spawned thread's future. Frees the thread and its result when the thread is done, or
--- tells the thread to free them itself when it ends. Nothing for a future without a shared state.
+-- Called when the owner destructs a spawned thread's future. When the thread is done, frees the thread and its result.
+-- Otherwise, tells the thread to free them itself when it ends. Does nothing for a future without a shared state.
 #[bind]
 fn @future_drop(shared_state Ptr[byte])
 
@@ -7413,7 +7463,7 @@ fn @call(func funcptr_t[%Sig], args &FnTuple[Sig]) -> Sig.ret()
 #[bind] fn @borrow_check(addr int, size int, what str)
 #[bind] fn @global_end(sym int)
 
--- A place borrowed by a call, a loop or a local, held by a hidden local until it ends.
+-- The mark of a place that a call, a loop or a local borrows. A hidden local holds the mark until the borrower ends.
 -type BorrowMark_:
     with NoCopy
     id int
@@ -7433,13 +7483,14 @@ fn (&BorrowMark_) @deinit():
 -fn @borrow_mark_dyn(d DynRef_, what str) -> BorrowMark_:
     return {id=@borrow_push(d.obj, @dyn_size(d.obj), false, false, what, false)}
 
--- Held while a map looks for an entry with a `hash` or `==` of the program: the marks with `entry` hold meanwhile.
+-- Held while a map looks for an entry with a `hash` or `==` of the program. The marks with `entry` hold during that
+-- time.
 -fn @mark_map_scan() -> BorrowMark_:
     return {id=@borrow_push(0, 0, false, false, '', false)}
 
--- Duration. The type of `time`, kept here so that a module that does not load `time` can take one, as
--- `os.Trap.wait` does: `time` adds 1.6 ms to the start of a script that uses `os`. The functions that make a
--- duration (`time.seconds` and the others) and `time.parse_duration` stay in `time`.
+-- Duration. The type belongs to `time` and is kept here so that a module that does not load `time` can take a duration,
+-- as `os.Trap.wait` does. Loading `time` would add 1.6 ms to the start of a script that uses `os`. The functions that
+-- make a duration (`time.seconds` and the others) and `time.parse_duration` stay in `time`.
 
 --| A length of time with nanosecond resolution, negative or positive. A day is 86400 seconds. `time.Duration` is
 --| this type, and `time.seconds(n)`, `time.millis(n)` and the other functions of `time` make one.
@@ -7449,10 +7500,10 @@ type Duration:
     -nsec int
 
 -const DurNsPerSec = 1000000000
--- 0001-01-01 to 9999-12-31 in seconds: the range is the same on both sides, so that `-d` is always in it.
+-- The seconds from 0001-01-01 to 9999-12-31. The range is the same on both sides, so that `-d` is always in it.
 -const DurMaxSec = 315537897600
 
--- For `time`: the duration of `sec` seconds and `nsec` nanoseconds, `sec` rounded down and `nsec` 0 to 999999999.
+-- For `time`: the duration of `sec` seconds and `nsec` nanoseconds. `sec` is rounded down and `nsec` is 0 to 999999999.
 fn _duration(sec int, nsec int) -> Duration:
     return dur_new(sec, nsec)
 
@@ -7530,14 +7581,14 @@ fn (&Duration) `*`(n int) -> Duration:
     -- `-n` of the least `int` is not an `int`. Half of it is, and doubling the half is exact.
     if n == -9223372036854775807 - 1:
         return (self.* * (n / 2)) * 2
-    -- Multiply the sizes and set the sign at the end. A negative duration keeps `nsec` above `sec`, so its size
-    -- is not `-sec`, and the range is the same on both sides, so the size is in range when the product is.
+    -- Multiply the sizes and set the sign at the end. The size of a negative duration is not `-sec`, because `nsec`
+    -- counts up from `sec`. The range is the same on both sides, so the size is in range when the product is.
     a := self.abs()
     m := dur_abs_int(n)
     if a.sec > 0 and m > DurMaxSec / a.sec:
         panic('The duration is out of range.')
-    -- `nsec * m` can pass the range of `int`: multiply the billions of `m` apart. The sum stays below `m` when
-    -- `a.sec` is 0, and below `DurMaxSec + m` with `m <= DurMaxSec` otherwise.
+    -- `nsec * m` can pass the range of `int`, so the billions of `m` are multiplied separately. The sum stays below `m`
+    -- when `a.sec` is 0. Otherwise it stays below `DurMaxSec + m` with `m <= DurMaxSec`.
     q := m / DurNsPerSec
     low := a.nsec * (m % DurNsPerSec)
     res := dur_new(a.sec * m + a.nsec * q + low / DurNsPerSec, low % DurNsPerSec)
@@ -7557,9 +7608,9 @@ fn (&Duration) `>`(o Duration) -> bool:
 fn (&Duration) `>=`(o Duration) -> bool:
     return self.sec > o.sec or (self.sec == o.sec and self.nsec >= o.nsec)
 
---| Returns the duration rounded to the nearest multiple of `m`, halfway away from zero:
---| `time.nanos(133842125).round(time.millis(1))` is `134ms`. A zero or negative `m` returns the duration unchanged,
---| and a result past the range of `Duration` is the longest duration of that sign.
+--| Returns the duration rounded to the nearest multiple of `m`: `time.nanos(133842125).round(time.millis(1))` is
+--| `134ms`. Halfway cases are rounded away from zero. A zero or negative `m` returns the duration unchanged. A result
+--| past the range of `Duration` is the longest duration of that sign.
 fn (&Duration) round(m Duration) -> Duration:
     if m.sec < 0 or (m.sec == 0 and m.nsec == 0):
         return self.*
@@ -7593,36 +7644,38 @@ fn (&Duration) round(m Duration) -> Duration:
         t = Duration{sec=t.sec / 2, nsec=t.sec % 2 * 500000000 + t.nsec / 2}
         k -= 1
 
---| Returns the duration as text that `time.parse_duration` reads back. Below a second it is in the largest unit of
---| `ms`, `µs` and `ns` that is at most the duration, such as `271.49ms`, `7.292µs` or `15ns`. From a second it is
---| in hours, minutes and seconds, such as `1.5s`, `1h2m3.5s` or `-1h30m`. Zero is `0s`. No digit is rounded off.
---| The text of `format()`: `print(x)` and `'%{x}'` show it.
+--| Returns the duration as text that `time.parse_duration` reads back. This is the text of `format()`, and `print(x)`
+--| and `'%{x}'` show it.
+--| Below a second, the text is in the largest unit of `ms`, `µs` and `ns` that is at most the duration, such as
+--| `271.49ms`, `7.292µs` or `15ns`. From a second, it is in hours, minutes and seconds, such as `1.5s`, `1h2m3.5s` or
+--| `-1h30m`. Zero is `0s`. No digit is rounded off.
 fn (&Duration) text() -> str:
     return self.format()
 
 fn (&Duration) format() -> str:
     return dur_format_(self.sec, self.nsec)
 
--- The text of `Duration.format`, in Zig (`core.zig`): a body here would be compiled for every script, as `Display`
--- reaches `format` through a vtable.
+-- The text of `Duration.format`. It is written in Zig (`core.zig`) because a body here would be compiled for every
+-- script: `Display` reaches `format` through a vtable.
 #[bind] -fn dur_format_(sec int, nsec int) -> str
 
--- For `time._await_socket`: completes `fut` when the socket `fd` is ready for `events` (`POLLIN`, `POLLOUT`) or fails, so that a
--- fiber that awaits it waits for the socket alone and the other fibers of the thread run (`fiber_wait.pollFds`).
+-- For `time._await_socket`: completes `fut` when the socket `fd` is ready for `events` (`POLLIN`, `POLLOUT`) or fails.
+-- So only the fiber that awaits `fut` waits for the socket, and the other fibers of the thread run
+-- (`fiber_wait.pollFds`).
 #[bind]
 fn @fd_wait(fut &FutureValue[void], fd int, events int)
 
--- For `time._socket_closed`: the fibers of this thread that wait for the socket `fd` go on (`fiber_wait.wakeFd`).
+-- For `time._socket_closed`: wakes the fibers of this thread that wait for the socket `fd` (`fiber_wait.wakeFd`).
 #[bind]
 fn @fd_wake(fd int)
 
--- For the standard modules (`os`, which does not load `time`): whether a wait here suspends a fiber instead of the
--- thread, as for `time.sleep`.
+-- For the standard modules, such as `os`, which does not load `time`: whether a wait here suspends a fiber instead of
+-- the thread, as for `time.sleep`.
 #[bind]
 fn @in_fiber() -> bool
 
--- Whether a blocking call of a standard module (a command, a request) runs on a thread of the pool so that only the
--- fiber waits: in a fiber, but not in the entry fiber of a scope's thread, where the call runs on the thread.
+-- Whether a blocking call of a standard module (a command, a request) runs on a thread of the pool, so that only the
+-- fiber waits. That is so in a fiber, except in the entry fiber of a scope's thread, where the call runs on the thread.
 #[bind]
 fn @offload_blocking() -> bool
 
@@ -7634,7 +7687,7 @@ fn @mono_ns() -> int
 fn @timer_add(fut &FutureValue[void], ns int)
 
 -- For the standard modules: a fiber waits until the file descriptor `fd` is ready for `events` (`POLLIN` is 1,
--- `POLLOUT` 4) or fails, and the other fibers of the thread run meanwhile (`fiber_wait.pollFds`).
+-- `POLLOUT` 4) or fails. The other fibers of the thread run in the meantime (`fiber_wait.pollFds`).
 #[runs_script]
 fn @await_fd(fd int, events int):
     fut := Future(void)
@@ -7672,8 +7725,8 @@ fn @fiber_sleep(ns int):
     #else:
         return dump_str(&val[i], indent)
 
--- After a call that took the value of the place `what` out: `n` elements were put there meanwhile, which the value
--- that moves back would replace.
+-- Checks the place `what` after a call that took its value out. `n` elements were put there in the meantime, and the
+-- value that moves back would replace them.
 -fn @taken_check(n int, what str):
     if n != 0:
         panic("Cannot change `%{what}` while a call up the stack borrows it, because the change would be lost. Change it after that call ends.")

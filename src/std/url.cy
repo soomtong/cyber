@@ -15,25 +15,25 @@
 --| q.add('q', 'a&b')
 --| print('https://example.com/search?' + q.text())   --> https://example.com/search?q=a%26b
 --| ```
---| The parts keep the percent-encoding that the text has (`path` is `/docs/a%20b`); `decode_component` reads it.
---| Python's `urllib.parse`, Go's `net/url`, JavaScript's `URL` and `URLSearchParams`.
+--| The parts keep the percent-encoding that the text has (`path` is `/docs/a%20b`), and `decode_component` decodes it.
+--| The module is like Python's `urllib.parse`, Go's `net/url`, and JavaScript's `URL` and `URLSearchParams`.
 
 --| The errors of `parse` and of decoding.
 type Error error:
-    --| A control character, a space, or another byte that a URL can not have in that part.
+    --| A control character, a space, or another byte that a URL cannot have in that part.
     case InvalidCharacter
-    --| A scheme that does not start with a letter, or a `:` where the first segment of a path would take it for
-    --| one (`:x`, `1a:b`).
+    --| A scheme that does not start with a letter, or a `:` in the first segment of a path, where the text before it
+    --| is read as a scheme (`:x`, `1a:b`).
     case InvalidScheme
     --| A port that is not a number from 0 to 65535.
     case InvalidPort
-    --| `%` that two hex digits do not follow, or escapes that do not make UTF-8.
+    --| A `%` without two hex digits after it, or escapes that do not make UTF-8.
     case InvalidEscape
 
---| A URL or a reference to one, in its parts: `scheme://user:password@host:port/path?query#fragment`. Each part
---| but `scheme` and `port` is as the text has it, percent-encoded. A part that is not there is `none` (`''` for
---| `scheme` and `path`), so that `text()` gives the same text back: `http://h/?` keeps its empty query. A struct
---| literal makes one, and `print` or `text()` writes it:
+--| A URL or a reference to one, in its parts: `scheme://user:password@host:port/path?query#fragment`.
+--| Each part but `scheme` and `port` is as the text has it, percent-encoded. A part that is not there is `none`, or
+--| `''` for `scheme` and `path`. So `text()` gives the same text back: `http://h/?` keeps its empty query.
+--| A struct literal makes a `Url`, and `print` or `text()` writes it:
 --| ```cy
 --| u := url.Url{scheme='https', host='example.com', path='/search', query='q=x'}
 --| print(u)                      --> https://example.com/search?q=x
@@ -44,8 +44,8 @@ type Url:
     scheme   str = ''
     user     ?str = none
     password ?str = none
-    --| The host after `//`, `''` in `file:///etc/hosts`, without the `[` and `]` of an IPv6 address. `none` when
-    --| there is no `//`.
+    --| The host after `//`, without the `[` and `]` of an IPv6 address. It is `''` in `file:///etc/hosts`, and `none`
+    --| when there is no `//`.
     host     ?str = none
     port     ?int = none
     path     str = ''
@@ -55,7 +55,7 @@ type Url:
     fragment ?str = none
 
 --| Reads `text` into its parts. A reference without a scheme or a host (`/a`, `../b?c`, `#top`) is a `Url` too, for
---| `join`. It does not check what a scheme needs: `parse('https:x')` has no host.
+--| `join`. `parse` does not check what a scheme needs: the result of `parse('https:x')` has no host.
 fn parse(text str) -> Error!Url:
     for 0..text.len() |i|:
         b := text[i]
@@ -187,8 +187,8 @@ fn (&Url) text() -> str:
     s := path.split_once('/') ?else return path
     return s.before
 
---| The port, or the one that the scheme uses when there is none: 80 for `http` and `ws`, 443 for `https` and
---| `wss`, 21 for `ftp`. `none` for another scheme without a port.
+--| Returns the port, or the default port of the scheme when the URL has none: 80 for `http` and `ws`, 443 for `https`
+--| and `wss`, 21 for `ftp`. For another scheme without a port it returns `none`.
 fn (&Url) port_or_default() -> ?int:
     if self.port |p|:
         return p
@@ -198,12 +198,12 @@ fn (&Url) port_or_default() -> ?int:
         case 'ftp' => 21
         else => none
 
---| The pairs of the query, decoded: `+` is a space and `%xx` a byte. An empty `Query` when there is none.
+--| Returns the pairs of the query, decoded: `+` is a space and `%xx` a byte. Without a query, the `Query` is empty.
 fn (&Url) params() -> Error!Query:
     return parse_query(self.query ?else '')
 
---| The URL that `ref` leads to from this one, as a browser follows a link (RFC 3986, section 5.2): a relative
---| path replaces the last segment of the path, and `.` and `..` segments go away.
+--| Returns the URL that `ref` leads to from this one, as a browser follows a link (RFC 3986, section 5.2). A relative
+--| path replaces the last segment of the path, and `.` and `..` segments are removed.
 --| ```cy
 --| base := url.parse('https://example.com/docs/guide/intro.html')!
 --| base.join('setup.html')!      --> https://example.com/docs/guide/setup.html
@@ -286,13 +286,13 @@ type Param:
 
 --| The pairs of a query string, `a=1&b=x+y`, in their order. A name can be there more than once (`tag=a&tag=b`).
 --| `text()` encodes them as an HTML form does: a space is `+`, and a byte outside `A-Z a-z 0-9 - . _ ~` is `%XX`.
---| `url.Query{}` is empty; `for q.params |p|:` goes through the pairs.
+--| `url.Query{}` is empty, and `for q.params |p|:` goes through the pairs.
 type Query:
     with Display
     params []Param = {}
 
---| The query of `text` (without the `?`). An empty pair (`a=1&&b=2`) is skipped, and a pair without `=` has the
---| value `''`.
+--| Reads the query string `text` (without the `?`) into its pairs, decoded. An empty pair (`a=1&&b=2`) is skipped, and
+--| a pair without `=` has the value `''`.
 fn parse_query(text str) -> Error!Query:
     var q Query = {}
     for text.split('&') |pair|:
@@ -323,12 +323,12 @@ fn (&Query) get_all(name str) -> []str:
 fn (&Query) has(name str) -> bool:
     return self.get(name) != none
 
---| Adds a pair at the end, also when `name` is there already.
+--| Adds a pair at the end, even when `name` is there already.
 fn (&&Query) add(name str, value str):
     self.params += Param{name=name, value=value}
 
---| Sets `name` to `value`: the first pair of that name takes the value and the others go, or the pair is added at
---| the end.
+--| Sets `name` to `value`. The first pair of that name takes the value, and the other pairs of that name are removed.
+--| When no pair has the name, a new pair is added at the end.
 fn (&&Query) set(name str, value str):
     var res []Param = {}
     found := false
@@ -357,12 +357,14 @@ fn (&Query) text() -> str:
         parts += encode_form(p.name) + '=' + encode_form(p.value)
     return parts.join('&')
 
---| `s` with every byte outside `A-Z a-z 0-9 - . _ ~` written as `%XX`, for one part of a URL: a segment of a path,
---| or a name or a value of a query. JavaScript's `encodeURIComponent`, Python's `quote(s, safe='')`.
+--| Returns `s` with every byte outside `A-Z a-z 0-9 - . _ ~` written as `%XX`. Use it for one part of a URL: a segment
+--| of a path, or a name or a value of a query. It is like JavaScript's `encodeURIComponent` and Python's
+--| `quote(s, safe='')`.
 fn encode_component(s str) -> str:
     return encode(s, false)
 
---| `s` with each `%XX` read as a byte. `+` stays `+` (`parse_query` reads it as a space). The bytes must be UTF-8.
+--| Returns `s` with each `%XX` read as a byte. The bytes must be UTF-8. `+` stays `+`, but `parse_query` reads it as a
+--| space.
 fn decode_component(s str) -> Error!str:
     return decode(s, false)
 

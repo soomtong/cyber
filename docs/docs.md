@@ -11752,7 +11752,7 @@ fn largest(a %T, b T) -> T
 > .which xs.sort()
 fn (&Slice[]) sort()
   one of 2 overloads
-  at core:1636:1
+  at core:2120:1
   Sorts in ascending order with `<`. The element type needs a `<` operator.
 > .which xs
 xs []int

@@ -1,6 +1,6 @@
 use os
 
---| Colors and styles for text on a terminal, and the size of the terminal.
+--| Styles text for a terminal with colors, bold and the like, and tells the size of the terminal.
 --| ```cy
 --| use term
 --|
@@ -10,9 +10,10 @@ use os
 --| line := '-'.repeat(term.width())
 --| ```
 --| A style is written only when the stream goes to a terminal that shows it, so the output of `cyber app.cy > out.txt`
---| or of a pipe has no escape codes. `NO_COLOR` (set and not empty) turns colors off and `FORCE_COLOR` (set, not
---| empty and not `0`) turns them on, as most command-line programs agree (no-color.org). Node's `util.styleText`,
---| Nim's `terminal`, Python's `shutil.get_terminal_size`.
+--| or of a pipe has no escape codes. `NO_COLOR` (set and not empty) turns colors off, and `FORCE_COLOR` (set, not
+--| empty and not `0`) turns them on, as most command-line programs agree (no-color.org).
+--|
+--| The module is like Node's `util.styleText`, Nim's `terminal` and Python's `shutil.get_terminal_size`.
 
 --| A standard stream.
 type Stream enum:
@@ -31,9 +32,10 @@ type Color enum:
     case white
     case gray
 
---| How text looks. Each part that is set is turned on before the text and off after it, and turned on again after
---| a part inside that turns it off, so a styled part can sit in a line of another style: `blue('a ' + red('b') + ' c')`
---| has `c` in blue.
+--| How text looks. Each part that is set is turned on before the text and turned off after it.
+--|
+--| Styled text can sit inside text of another style: `blue('a ' + red('b') + ' c')` has `c` in blue. When the inner
+--| text turns a part off, the outer style is turned on again after it.
 type Style:
     fg        ?Color = none
     bg        ?Color = none
@@ -50,9 +52,12 @@ type Size:
 #[bind] -fn ansi_(stream int) -> bool
 #[bind] -fn size_(stream int) -> int
 
---| Whether `style` writes escape codes for the stream: `NO_COLOR` says no, then `FORCE_COLOR` says yes, then
---| `TERM=dumb` says no, and then it depends on whether the stream is a terminal that takes them. On Windows this
---| turns them on in the console when it can.
+--| Returns whether `style` writes escape codes for the stream. The first of these that applies decides:
+--| - `NO_COLOR` says no.
+--| - `FORCE_COLOR` says yes.
+--| - `TERM=dumb` says no.
+--| - Otherwise it is yes when the stream is a terminal that takes escape codes. On Windows this check turns them on in
+--|   the console when it can.
 fn color_enabled(stream Stream) -> bool:
     if os.get_env('NO_COLOR') |v|:
         if v.len() > 0:
@@ -64,17 +69,19 @@ fn color_enabled(stream Stream) -> bool:
         return false
     return ansi_(int(stream))
 
---| `text` in the style `s` when stdout shows colors (`color_enabled(.stdout)`), and as it is otherwise.
+--| Returns `text` in the style `s` when stdout shows colors (`color_enabled(.stdout)`), and unchanged otherwise.
 fn style(text str, s Style) -> str:
     return style(text, s, .stdout)
 
---| `text` in the style `s` when `stream` shows colors. Use `.stderr` for what goes to `eprint`.
+--| Returns `text` in the style `s` when `stream` shows colors, and unchanged otherwise. Use `.stderr` for text that
+--| goes to `eprint`.
 fn style(text str, s Style, stream Stream) -> str:
     if !color_enabled(stream):
         return text
     return paint(text, s)
 
---| `text` in the style `s` with its escape codes always, as for a file that a terminal shows later.
+--| Returns `text` in the style `s`, always with the escape codes. Use it for a file that a terminal shows later, for
+--| example.
 fn paint(text str, s Style) -> str:
     on, off := '', ''
     if s.bold:
@@ -94,7 +101,8 @@ fn paint(text str, s Style) -> str:
     on_seq := '\x1b[' + on[0..on.len() - 1] + 'm'
     return on_seq + reopen(text, on_seq, off) + '\x1b[' + off[0..off.len() - 1] + 'm'
 
--- `text` with `on_seq` again after each `ESC [ ... m` in it that turns off one of `offs` (`22;39;`), or resets all.
+-- Returns `text` with `on_seq` written again after each `ESC [ ... m` in it that turns off one of the codes in `offs`
+-- (`22;39;`) or resets everything.
 -fn reopen(text str, on_seq str, offs str) -> str:
     if text.index(byte(0x1b)) == none:
         return text
@@ -125,37 +133,42 @@ fn paint(text str, s Style) -> str:
 -fn color_code(c Color, base int) -> int:
     return if (c == .gray) base + 60 else base + int(c)
 
---| `text` in red on stdout, when it shows colors.
+--| Returns `text` in red when stdout shows colors, and unchanged otherwise.
 fn red(text str) -> str:
     return style(text, {fg=.red})
 
---| `text` in green on stdout, when it shows colors.
+--| Returns `text` in green when stdout shows colors, and unchanged otherwise.
 fn green(text str) -> str:
     return style(text, {fg=.green})
 
---| `text` in yellow on stdout, when it shows colors.
+--| Returns `text` in yellow when stdout shows colors, and unchanged otherwise.
 fn yellow(text str) -> str:
     return style(text, {fg=.yellow})
 
---| `text` in blue on stdout, when it shows colors.
+--| Returns `text` in blue when stdout shows colors, and unchanged otherwise.
 fn blue(text str) -> str:
     return style(text, {fg=.blue})
 
---| `text` in gray on stdout, when it shows colors.
+--| Returns `text` in gray when stdout shows colors, and unchanged otherwise.
 fn gray(text str) -> str:
     return style(text, {fg=.gray})
 
---| `text` in bold on stdout, when it shows colors.
+--| Returns `text` in bold when stdout shows colors, and unchanged otherwise.
 fn bold(text str) -> str:
     return style(text, {bold=true})
 
---| `text` dimmed on stdout, when it shows colors.
+--| Returns `text` dimmed when stdout shows colors, and unchanged otherwise.
 fn dim(text str) -> str:
     return style(text, {dim=true})
 
---| `text` without its escape codes: the CSI sequences (`ESC [ ... m`, cursor moves), the OSC sequences
---| (`ESC ] ... BEL`, links and titles), the DCS, SOS, PM and APC strings, and the short ones (`ESC ( B`, `ESC 7`).
---| Node's `util.stripVTControlCharacters`. For the length of what a line shows, or text for a log file.
+--| Returns `text` without its escape codes. Use it for the length of what a line shows, or for text in a log file. It
+--| removes:
+--| - the CSI sequences (`ESC [ ... m`, cursor moves)
+--| - the OSC sequences (`ESC ] ... BEL`, links and titles)
+--| - the DCS, SOS, PM and APC strings
+--| - the short sequences (`ESC ( B`, `ESC 7`)
+--|
+--| It is like Node's `util.stripVTControlCharacters`.
 fn strip(text str) -> str:
     if text.index(byte(0x1b)) == none:
         return text
@@ -164,8 +177,8 @@ fn strip(text str) -> str:
     while i < text.len():
         b := text[i]
         if b == 0x1b and i + 1 < text.len() and text[i + 1] == '[':
-            -- Parameters and intermediates (0x20 to 0x3f), then one final byte from `@` to `~`. A sequence cut
-            -- short by another byte ends there, and the byte stays.
+            -- Parameters and intermediates (0x20 to 0x3f), then one final byte from `@` to `~`. When another byte cuts
+            -- the sequence short, the sequence ends there and that byte stays in the text.
             i += 2
             while i < text.len() and text[i] >= 0x20 and text[i] <= 0x3f:
                 i += 1
@@ -197,8 +210,9 @@ fn strip(text str) -> str:
         i += 1
     return str.from_utf8(out) !else text
 
---| The size of the terminal of stdout, or of stderr when stdout is not one. `COLUMNS` and `LINES` (whole numbers
---| over 0) come first, as in Python's `shutil.get_terminal_size`. `none` when neither stream is a terminal.
+--| Returns the size of the terminal of stdout, or of stderr when stdout is not a terminal. The environment variables
+--| `COLUMNS` and `LINES` (whole numbers over 0) come first, as in Python's `shutil.get_terminal_size`. When neither
+--| stream is a terminal, the result is `none` unless both variables are set.
 fn size() -> ?Size:
     cols, rows := env_int('COLUMNS'), env_int('LINES')
     if cols != none and rows != none:
@@ -210,7 +224,8 @@ fn size() -> ?Size:
         return none
     return Size{columns=cols ?else v >> 16, rows=rows ?else v && 0xffff}
 
---| The number of columns of the terminal, or 80 when there is none: for lines that fill the width.
+--| Returns the number of columns of the terminal, for lines that fill the width. Without a terminal it is `COLUMNS`, or
+--| 80 when that is not a whole number over 0.
 fn width() -> int:
     s := size() ?else return env_int('COLUMNS') ?else 80
     return s.columns

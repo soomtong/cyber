@@ -156,8 +156,8 @@ type timespec = switch meta.system():
     else => void
 
 --| The `errno` of the calling thread. Read it right after the call that failed.
---| An extern global `errno` was bound once to one address, the `errno` of the thread that loaded the module, so a
---| spawned thread read the main thread's code (a `connect` on a worker failed with `EINVAL`).
+--| It is a function because an extern global `errno` was bound only once, to the `errno` of the thread that loaded the
+--| module. A spawned thread then read the main thread's code (a `connect` on a worker failed with `EINVAL`).
 fn errno() -> c_int:
     #if meta.system() == .macos:
         return macos.__error().*

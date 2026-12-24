@@ -1,8 +1,11 @@
 use meta
 
---| Numbers in bytes, as file formats and network protocols store them: `read` takes an integer or a float out of a
---| byte slice at an offset, `write` puts one in, and `append` adds one at the end. A `Reader` reads one after
---| another and tells when the data ends.
+--| Reads and writes numbers in bytes, as file formats and network protocols store them.
+--| - `read` takes an integer or a float out of a byte slice at an offset.
+--| - `write` puts one into a byte slice at an offset.
+--| - `append` adds one at the end.
+--| - A `Reader` reads one after another and tells when the data ends.
+--|
 --| ```cy
 --| use binary
 --|
@@ -15,18 +18,24 @@ use meta
 --| r := binary.Reader(out)
 --| magic := r.read(r32, .big)!
 --| ```
---| The types are `byte`, `r16`, `r32`, `r64` (unsigned), `i8`, `i16`, `i32`, `int` (signed, two's complement) and
---| `f32`, `float` (IEEE 754), and the type of a value sets how many bytes it takes: write `r16(n)` for two, since
---| a plain `5` is an `int` of eight. The `Endian` is `.little` or `.big`; a one-byte type needs none. An unsigned
---| value prints as a character (`byte`, `r32`) or in hex (`r16`, `r64`): `int(x)` is the number. The same as Go's
---| `encoding/binary`, Python's `struct`, Node's `Buffer.readUInt32LE` and Zig's `std.mem.readInt`.
+--| The types are:
+--| - unsigned integers: `byte`, `r16`, `r32`, `r64`
+--| - signed integers (two's complement): `i8`, `i16`, `i32`, `int`
+--| - floats (IEEE 754): `f32`, `float`
+--|
+--| The type of a value sets how many bytes it takes. Write `r16(n)` for two bytes, since a plain `5` is an `int` of
+--| eight. The `Endian` is `.little` or `.big`. A one-byte type needs none.
+--|
+--| An unsigned value prints as a character (`byte`, `r32`) or in hex (`r16`, `r64`). `int(x)` is the number.
+--|
+--| Go's `encoding/binary`, Python's `struct`, Node's `Buffer.readUInt32LE` and Zig's `std.mem.readInt` do the same.
 
 --| The errors of a `Reader`.
 type Error error:
     --| The data ends before the bytes that were asked for.
     case EndOfData
 
---| The number of type `T` in the bytes of `data` from `at`. It panics when they go past the end.
+--| Returns the number of type `T` in the bytes of `data` from `at`. Panics when the bytes go past the end.
 fn read(%T type, data [&const]byte, at int, endian Endian) -> T:
     #n := size_of(T)
     check_range(at, #{n}, data.len())
@@ -40,13 +49,13 @@ fn read(%T type, data [&const]byte, at int, endian Endian) -> T:
                 v = (v << 8) || r64(data[at + #{i}])
     return from_bits(T, v)
 
---| The `byte` or `i8` at `at` of `data`.
+--| Returns the `byte` or `i8` at index `at` of `data`.
 fn read(%T type, data [&const]byte, at int) -> T:
     #if size_of(T) != 1:
         meta.error('`binary.read` of `' + type.name(T) + '` needs an `Endian`: `.little` or `.big`.')
     return read(T, data, at, .little)
 
---| Puts `value` into the bytes of `data` from `at`. It panics when they go past the end.
+--| Puts `value` into the bytes of `data` from `at`. Panics when the bytes go past the end.
 fn write(data [&]byte, at int, value %T, endian Endian):
     #n := size_of(T)
     check_range(at, #{n}, data.len())
@@ -59,7 +68,7 @@ fn write(data [&]byte, at int, value %T, endian Endian):
             #for 0..n |i|:
                 data[at + #{i}] = byte(@bitTrunc(r8, v >> r64(#{(n - 1 - i) * 8})))
 
---| Puts the `byte` or `i8` `value` at `at` of `data`.
+--| Puts `value`, a `byte` or an `i8`, at index `at` of `data`.
 fn write(data [&]byte, at int, value %T):
     #if size_of(T) != 1:
         meta.error('`binary.write` of `' + type.name(T) + '` needs an `Endian`: `.little` or `.big`.')
@@ -77,7 +86,7 @@ fn append(buf &&[]byte, value %T, endian Endian):
             #for 0..n |i|:
                 buf.append(byte(@bitTrunc(r8, v >> r64(#{(n - 1 - i) * 8}))))
 
---| Adds the `byte` or `i8` `value` at the end of `buf`.
+--| Adds `value`, a `byte` or an `i8`, at the end of `buf`.
 fn append(buf &&[]byte, value %T):
     #if size_of(T) != 1:
         meta.error('`binary.append` of `' + type.name(T) + '` needs an `Endian`: `.little` or `.big`.')
@@ -104,7 +113,7 @@ fn append(buf &&[]byte, value %T):
             #else:
                 meta.error('`binary` reads and writes integers and floats, not `' + type.name(T) + '`.')
 
--- The bits of `value` in the low bits of an `r64`.
+-- Returns the bits of `value` in the low bits of an `r64`.
 -fn to_bits(value %T) -> r64:
     #if T == f32:
         return r64(@bitCast(r32, value))
@@ -142,11 +151,16 @@ fn append(buf &&[]byte, value %T):
             #else:
                 meta.error('`binary` reads and writes integers and floats, not `' + type.name(T) + '`.')
 
---| Reads numbers and bytes from the start of some data, one after another: for a file header or a message of a
---| protocol. Each read moves `pos` past what it read, and fails with `error.EndOfData`, moving nothing, when the
---| data ends first (or `pos` is outside it). The Reader shares the bytes of `data` and does not copy them, and so
---| do the slices that `take` gives: `clone()` one to change it apart. A copy of a Reader (`saved := r`) reads on
---| from the same place, to look ahead and go back.
+--| Reads numbers and bytes from the start of some data, one after another. Use it for a file header or a message of a
+--| protocol.
+--|
+--| Each read moves `pos` past what it read. When the data ends first, or `pos` is outside the data, the read fails with
+--| `error.EndOfData` and does not move `pos`.
+--|
+--| The Reader shares the bytes of `data` and does not copy them. The slices that `take` returns share them too, so
+--| `clone()` a slice before you change it on its own.
+--|
+--| A copy of a Reader (`saved := r`) reads on from the same place. Use a copy to look ahead and go back.
 type Reader:
     -data []byte
     --| The index of the next byte to read.
@@ -155,7 +169,7 @@ type Reader:
 fn Reader :: @init(data []byte) -> Self:
     return Reader{data=data}
 
---| The next number of type `T`.
+--| Returns the next number of type `T`.
 fn (&&Reader) read(%T type, endian Endian) -> Error!T:
     #n := size_of(T)
     if self.pos < 0 or self.pos > self.data.len() - #{n}:
@@ -164,13 +178,13 @@ fn (&&Reader) read(%T type, endian Endian) -> Error!T:
     self.pos += #{n}
     return v
 
---| The next `byte` or `i8`.
+--| Returns the next `byte` or `i8`.
 fn (&&Reader) read(%T type) -> Error!T:
     #if size_of(T) != 1:
         meta.error('`Reader.read` of `' + type.name(T) + '` needs an `Endian`: `.little` or `.big`.')
     return self.read(T, .little)
 
---| The next `n` bytes.
+--| Returns the next `n` bytes.
 fn (&&Reader) take(n int) -> Error![]byte:
     if n < 0 or self.pos < 0 or self.pos > self.data.len() - n:
         return error.EndOfData
@@ -184,8 +198,8 @@ fn (&&Reader) skip(n int) -> Error!void:
         return error.EndOfData
     self.pos += n
 
---| The bytes up to the next `delim`, which is read too and not in the result: a string that ends with a NUL
---| (`take_until(0)`), or a line. `error.EndOfData` when no `delim` comes.
+--| Returns the bytes up to the next `delim`. The `delim` is read too, but it is not in the result. Use it for a string
+--| that ends with a NUL (`take_until(0)`), or for a line. Returns `error.EndOfData` when no `delim` comes.
 fn (&&Reader) take_until(delim byte) -> Error![]byte:
     if self.pos < 0 or self.pos > self.data.len():
         return error.EndOfData
@@ -196,7 +210,7 @@ fn (&&Reader) take_until(delim byte) -> Error![]byte:
             return res
     return error.EndOfData
 
---| All the bytes after `pos`, which moves to the end.
+--| Returns all the bytes from `pos` on, and moves `pos` to the end.
 fn (&&Reader) rest() -> []byte:
     if self.pos < 0 or self.pos >= self.data.len():
         return {}
@@ -204,7 +218,7 @@ fn (&&Reader) rest() -> []byte:
     self.pos = self.data.len()
     return res
 
---| The number of bytes after `pos`, 0 when `pos` is outside the data.
+--| Returns the number of bytes from `pos` to the end, or 0 when `pos` is outside the data.
 fn (&Reader) remaining() -> int:
     if self.pos < 0 or self.pos > self.data.len():
         return 0

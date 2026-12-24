@@ -1,8 +1,8 @@
---| SIMD accelerated.
+--| Returns the index of the first `\n` or `\r` in `buf`, or `none`. SIMD accelerated.
 #[bind] fn index_newline(buf [&const]byte) -> ?int
 
---| A source of bytes. `read` returns an open `!int`: each implementation has its own errors (`os.File`, `StrReader`),
---| and an implementation must declare the same return type.
+--| A source of bytes. `read` returns an open `!int`, because each implementation (`os.File`, `StrReader`) has its own
+--| errors. An implementation must declare the same return type.
 type Reader trait:
     fn read(bytes [&]byte) -> !int
 
@@ -29,7 +29,7 @@ fn Scanner :: @init(scope reader &%T) -> scope Scanner[T]:
 fn Scanner :: @init(scope reader &%T, buf_size int) -> scope Scanner[T]:
     return {
         reader = reader,
-        -- One byte more, never read into: `take` puts a byte back in front.
+        -- One spare byte that `read_more` never fills: `take` puts a byte back in front.
         buf = []byte(buf_size + 1, 0),
         cur = 0,
         end = 0,
@@ -50,17 +50,18 @@ type NextRange:
     end   int
     advance_end int
 
---| Returns the next piece that `next_fn` finds in the buffered input, reading more while it finds none. `next_fn`
---| returns `none` to ask for more. At the end of the input, the rest is the last piece, and `none` follows.
+--| Returns the next piece that `next_fn` finds in the buffered input. While `next_fn` returns `none`, the scanner
+--| reads more input. At the end of the input, the rest is the last piece, and `none` follows.
 --| The errors are those of `next_fn` and of the reader, so the result is an open `!T`.
 #[runs_script]
 fn (&Scanner[]) next(next_fn ScannerNextFn) -> !?[]byte:
     return self.next(next_fn, -1)
 
---| As `next(next_fn)`, but a piece longer than `limit` bytes is cut there, and the rest of it is read as the start
---| of the next piece. Input from outside the program can be one piece without end; this bounds the memory.
---| A negative `limit` is none, and 0 panics. When the reader fails after part of a piece, as a connection whose
---| time is up, that part is returned and the error comes from the next call.
+--| Returns the next piece as `next(next_fn)` does, but cuts a piece longer than `limit` bytes at the limit. The rest
+--| is read as the start of the next piece. Input from outside the program can be one piece without end, and the limit
+--| bounds the memory that it takes. A negative `limit` means no limit, and 0 panics.
+--| When the reader fails after part of a piece, as a connection does when its time is up, that part is returned and
+--| the error comes from the next call.
 #[runs_script]
 fn (&Scanner[]) next(next_fn ScannerNextFn, limit int) -> !?[]byte:
     if limit == 0:
@@ -74,7 +75,8 @@ fn (&Scanner[]) next(next_fn ScannerNextFn, limit int) -> !?[]byte:
         if self.cur < self.end:
             if next_fn(self.buf.span()[self.cur..self.end])! |range|:
                 size := res.len() + range.end - range.start
-                -- The `\r` of a `\r\n` that two reads split ends the piece one past the limit; `next_line` drops it.
+                -- When two reads split a `\r\n`, the piece can end with the `\r`, one byte past the limit. `next_line`
+                -- drops that `\r`.
                 split_cr := size == limit + 1 and range.end == range.start and res.len() > 0 and
                     res[res.len() - 1] == '\r'
                 if limit >= 0 and size > limit and !split_cr:
@@ -86,8 +88,8 @@ fn (&Scanner[]) next(next_fn ScannerNextFn, limit int) -> !?[]byte:
                 if res.len() > 0:
                     return res + slice
                 return slice
-            -- One byte past the limit is kept before it is cut: a line of `limit` bytes can end with a `\r` whose
-            -- `\n` comes in the next read.
+            -- A piece whose end is not in the buffer yet is cut only when it is more than one byte past the limit: a
+            -- line of `limit` bytes can end with a `\r` whose `\n` comes in the next read.
             if limit >= 0 and res.len() + self.end - self.cur > limit + 1:
                 return self.take(res, limit)
             -- Keep the partial piece and read more.
@@ -126,8 +128,8 @@ fn (&Scanner[]) next(next_fn ScannerNextFn, limit int) -> !?[]byte:
 fn (&Scanner[]) next_line() -> !?[]byte:
     return self.next_line(-1)
 
---| As `next_line()`, but a line longer than `limit` bytes is cut there, and the rest of it comes as the next line,
---| as Python's `readline(limit)` does. For lines from a server or a file that can be without end.
+--| Returns the next line as `next_line()` does, but cuts a line longer than `limit` bytes at the limit. The rest comes
+--| as the next line, as with Python's `readline(limit)`. Use it for a server or a file whose lines can be without end.
 #[runs_script]
 fn (&Scanner[]) next_line(limit int) -> !?[]byte:
     next := fn(span [&]byte) -> !?NextRange:
@@ -160,7 +162,7 @@ type StrReader:
     val str
     idx int = 0
 
---| Copies the next bytes of the string into `buf`, and returns 0 at the end, as a file does.
+--| Copies the next bytes of the string into `buf` and returns their number. At the end it returns 0, as a file does.
 fn (&StrReader) read(buf [&]byte) -> !int:
     vlen := self.val.len()
     if self.idx == vlen:

@@ -45,8 +45,9 @@ type FileHandle = switch meta.system():
     case .windows => Ptr[void]
     else => lc.fd_t
 
---| The errors of an OS call: the same names on every platform. `from_errno` and `from_win32_error` map the codes
---| to them, and the code itself is `last_os_error()`. The table of codes is in the manual ('OS errors').
+--| The errors of an OS call. The names are the same on every platform.
+--| `from_errno` and `from_win32_error` convert an OS error code to a name, and `last_os_error()` returns the code of
+--| the last failed call. The table of codes is in the manual ('OS errors').
 type Error error:
     case NotFound
     case PermissionDenied
@@ -74,22 +75,23 @@ type Error error:
     case Unsupported
     case Unknown
 
---| An output of a command over its limit of 10 MiB: the stdout or stderr that `Cmd.read` and `Cmd.run_status`
---| capture, or a line or the rest that `Process` reads.
+--| The error of a command whose output is over the limit of 10 MiB. The limit applies to the stdout and to the stderr
+--| that `Cmd.read` and `Cmd.run_status` capture, and to a line or the rest of the output that a `Process` reads.
 type OutputError error:
     case TooBig
 
---| A stage of a command that ended with an exit code other than 0 or was stopped by a signal.
+--| The error of a command with a stage that ended with an exit code other than 0 or was stopped by a signal.
 type ExitError error:
     case ExitStatus
 
---| The errors of a command that does not check the exit code (`Cmd.run_status`, `Cmd.start`, `Cmd.detach` and the
---| reads of a `Process`): the OS errors, where `TimedOut` is the time limit of `Cmd.timeout` and `Interrupted` a
---| stop that the thread does not take, and `TooBig`.
+--| The errors of the methods that do not check the exit code: `Cmd.run_status`, `Cmd.start`, `Cmd.detach` and the
+--| reads of a `Process`. They are the OS errors and `TooBig`.
+--| `TimedOut` means that the time limit of `Cmd.timeout` passed. `Interrupted` means that the host asked the VM to
+--| stop, but the thread keeps running.
 type CmdError = Error || OutputError
 
---| The errors of a command that checks the exit code (`Cmd.run`, `Cmd.read`, `Process.wait`): those of `CmdError`
---| and `ExitStatus`.
+--| The errors of the methods that check the exit code: `Cmd.run`, `Cmd.read` and `Process.wait`. They are the errors
+--| of `CmdError` and `ExitStatus`.
 type RunError = CmdError || ExitError
 
 --| Default SIMD vector bit size.
@@ -119,9 +121,10 @@ fn stdout() -> File:
     #else:
         return {fd=lc.fd_t(n), std=n + 1}
 
---| Reads the next line of stdin and returns it without its line break (`\n` or `\r\n`). The last line can be
---| without one. Returns `none` at the end of the input: when a pipe or a file runs out, or after Ctrl-D (Ctrl-Z
---| and Enter on Windows) at a terminal. The host can stop the VM while it waits (`cl_vm_interrupt`).
+--| Reads the next line of stdin and returns it without its line break (`\n` or `\r\n`). The last line may have none.
+--| Returns `none` at the end of the input. The input ends when a pipe or a file runs out, or after Ctrl-D (Ctrl-Z and
+--| Enter on Windows) at a terminal.
+--| The host can stop the VM while the call waits (`cl_vm_interrupt`).
 #[runs_script]
 fn read_line() -> Error!?str:
     raw := stdin_op(0, 0)
@@ -132,7 +135,7 @@ fn read_line() -> Error!?str:
     return raw.out
 
 --| Prints `prompt` without a line break and reads a line of stdin, as `read_line` does. The prompt is printed only
---| when stdin is a terminal, like `read -p` of a shell: input from a pipe or a file is not asked for, and the output
+--| when stdin is a terminal, like `read -p` of a shell. Input from a pipe or a file gets no prompt, so the output
 --| stays clean for the next program.
 --| ```cy
 --| name := os.input('Name: ')! ?else 'stranger'
@@ -164,7 +167,7 @@ fn read_stdin() -> Error!str:
         return os_error(raw.fail)
     return raw.out
 
---| Returns the lines of stdin, for `for`. An error ends the loop in the `else |err|:` block:
+--| Returns the lines of stdin, for `for`. An error ends the loop and runs its `else |err|:` block:
 --| ```cy
 --| for os.stdin_lines() |line|:
 --|     print(line.to_upper())
@@ -191,10 +194,10 @@ fn (&StdinLines) next(count &int) -> Error!?str:
 
 -- `op` is a `StdinOp` of `os.zig`. Like `Cmd.launch`, it calls again when the host function returns
 -- `CmdFail.interrupted` (11), so that the checkpoint of the loop stops the VM.
--- In a fiber on POSIX only the fiber waits for input: the host function does not wait (`op` + 16) and returns
--- `CmdFail.would_block` (13), and the fiber waits until stdin can be read. Nothing is taken from stdin while it
--- waits, so a fiber that is cancelled then loses no input. A password is read with the thread, as the terminal
--- does not echo meanwhile.
+-- In a fiber on POSIX only the fiber waits for input. The host function does not wait (`op` + 16) and returns
+-- `CmdFail.would_block` (13), and the fiber waits until stdin can be read. Nothing is taken from stdin during that
+-- wait, so a fiber that is cancelled then loses no input.
+-- A password is the exception. Its read blocks the whole thread, because the terminal does not echo during it.
 #[runs_script]
 -fn stdin_op(op int, n int) -> CmdRaw:
     flag := 0
@@ -206,7 +209,7 @@ fn (&StdinLines) next(count &int) -> Error!?str:
         if raw.fail == 13:
             @await_fd(0, 1)
             continue
-        -- Another thread reads stdin: the fiber looks again later instead of waiting for its lock with the thread.
+        -- Another thread reads stdin. The fiber looks again later, so that its thread does not wait for the lock.
         if raw.fail == 14:
             @fiber_sleep(10_000_000)
             continue
@@ -248,9 +251,10 @@ fn args() -> []str:
 --| If no such file exists locally, it's fetched from `url`.
 #[bind] fn cache_url(url str) -> str
 
---| Copies the contents of the file at `src_path` to `dst_path`, which is created or replaced. The permissions and
---| the times of the file are not copied. A directory at `src_path` returns `error.IsADirectory`, and the same file
---| at both paths `error.InvalidArgument`, before `dst_path` is changed.
+--| Copies the contents of the file at `src_path` to `dst_path`, which is created or replaced. The permissions and the
+--| times of the file are not copied.
+--| Returns `error.IsADirectory` when `src_path` is a directory, and `error.InvalidArgument` when both paths name the
+--| same file. `dst_path` is not changed in either case.
 fn copy_file(src_path str, dst_path str) -> Error!void:
     #if meta.system() == .windows:
         -- Two paths to one file: `CopyFileW` would answer that it is in use.
@@ -303,8 +307,8 @@ fn create_dir(path str) -> Error!void:
         if lc.mkdir(cpath.ptr, lc.DefaultDirMode) != 0:
             return last_error()
 
---| Creates the directory at `path` and the missing directories above it. A directory that is already there is
---| no error, and a file there is `error.AlreadyExists`.
+--| Creates the directory at `path` and the missing directories above it. A directory that is already at `path` is not
+--| an error. A file at `path` is `error.AlreadyExists`.
 fn create_dir_all(path str) -> Error!void:
     try:
         create_dir(path)!
@@ -317,7 +321,7 @@ fn create_dir_all(path str) -> Error!void:
             return err
         parent := parent_dir(path) ?else return err
         create_dir_all(parent)!
-    -- Another process can make it in between.
+    -- Another process can create the directory in between.
     create_dir(path) !else |err|:
         if err != error.AlreadyExists or !is_dir(path):
             return err
@@ -340,7 +344,7 @@ fn create_dir_all(path str) -> Error!void:
         return none
     parent := path[..end]
     #if meta.system() == .windows:
-        -- A drive (`C:`) is there, or not, as a whole.
+        -- A drive (`C:`) exists or does not. It cannot be created.
         if parent.len() == 2 and parent[1] == ':':
             return none
     return parent
@@ -370,8 +374,9 @@ fn create_file(path str, truncate bool) -> Error!File:
             return last_error()
         return {fd=fd, guard=_fd_guard(as[int] fd)}
 
---| Returns the directory for temporary files, without a trailing separator: `TMPDIR`, or `/tmp` when it is not
---| set. On Windows `TMP`, `TEMP` or `USERPROFILE`, or the Windows directory. It does not check that it is there.
+--| Returns the directory for temporary files, without a trailing separator. It is `TMPDIR`, or `/tmp` when `TMPDIR`
+--| is not set. On Windows it is the first of `TMP`, `TEMP` and `USERPROFILE` that is set, or else the Windows
+--| directory. The function does not check that the directory exists.
 fn temp_dir() -> str:
     #if meta.system() == .windows:
         for {'TMP', 'TEMP', 'USERPROFILE'} |name|:
@@ -385,11 +390,14 @@ fn temp_dir() -> str:
             return '/tmp'
         return trim_seps(dir)
 
---| Returns the directory for the user's cached data, which a program may keep between runs and the user may
---| delete, as Go's `os.UserCacheDir`: `XDG_CACHE_HOME`, or `~/.cache` (Linux and other Unix), `~/Library/Caches`
---| (macOS), `LocalAppData` (Windows). A program keeps its files in a directory of its own in it. `none` when the
---| variables that name it are not set; `XDG_CACHE_HOME` and `~/.cache` are used only as absolute paths, as the XDG
---| specification says. It does not check that the directory is there.
+--| Returns the directory for the user's cached data, or `none` when the variables that name it are not set. A program
+--| may keep data there between runs, and the user may delete it. A program keeps its files there in a directory of
+--| its own. The function does not check that the directory exists.
+--| The directory depends on the system, as with Go's `os.UserCacheDir`:
+--| - Linux and other Unix: `XDG_CACHE_HOME`, or `~/.cache`. Each is used only as an absolute path, as the XDG
+--|   specification says.
+--| - macOS: `~/Library/Caches`
+--| - Windows: `LocalAppData`
 fn cache_dir() -> ?str:
     #if meta.system() == .windows:
         dir := get_env('LocalAppData') ?else return none
@@ -404,15 +412,16 @@ fn cache_dir() -> ?str:
         home := get_env('HOME') ?else return none
         return if (!home.starts_with('/')) none else home_join(home, '.cache')
 
--- `home/sub` with one separator between, also when `home` is `/`.
+-- `home/sub` with one separator between, even when `home` is `/`.
 -fn home_join(home str, sub str) -> str:
     base := trim_seps(home)
     return if (base.ends_with('/')) base + sub else base + '/' + sub
 
---| Creates a new directory in `temp_dir()` whose name starts with `prefix` and ends with random characters, and
---| returns its path. Outside Windows only the user can read it (mode 0700, as `mkdtemp`). On Windows it has the
---| permissions of `temp_dir()`. The caller removes it, with `remove_dir_all`. A `prefix` with a separator or a NUL
---| is `error.InvalidArgument`.
+--| Creates a new directory in `temp_dir()` and returns its path. The name starts with `prefix` and ends with random
+--| characters. Outside Windows only the user can read the directory (mode 0700, as `mkdtemp`). On Windows it has the
+--| permissions of `temp_dir()`.
+--| The caller removes the directory with `remove_dir_all`. A `prefix` with a separator or a NUL is
+--| `error.InvalidArgument`.
 fn make_temp_dir(prefix str) -> Error!str:
     for 0..prefix.len() |i|:
         -- A NUL would end the C string before `XXXXXX`.
@@ -422,7 +431,7 @@ fn make_temp_dir(prefix str) -> Error!str:
     #if meta.system() == .windows:
         seed := nano_time()!
         for 0..100 |i|:
-            -- Not a secret: the name only has to be new. `CreateDirectoryW` fails when it is there.
+            -- The name need not be secret, only new. `CreateDirectoryW` fails when the directory exists.
             n := (seed + i * 7919) && 0xffffffffff
             dir := base + n.fmt(.hex)
             create_dir(dir) !else |err|:
@@ -448,7 +457,7 @@ fn cwd() -> Error!str:
             return last_error()
         return c.from_strz(*buf[0])
 
---| Change the current working directory.
+--| Changes the current working directory.
 fn chdir(path str) -> Error!void:
     #if meta.system() == .windows:
         return windows.set_cwd(path)
@@ -458,10 +467,11 @@ fn chdir(path str) -> Error!void:
             return last_error()
 
 --| Runs the program `args[0]` with the rest of `args` as its arguments and returns its stdout, stderr and exit code.
---| There is no shell: an argument is passed as it is. stdin is empty, and `code` is 128 plus the signal number for
---| a program that a signal stopped. A program that can not be started is a panic (`error.NotFound` and the like).
---| It is `os.cmd(args).run_status()` with a panic for an error. `cmd` gives the errors as values, and pipes, a
---| working directory, environment variables, input and a time limit.
+--| There is no shell: an argument is passed as it is. stdin is empty. For a program that a signal stopped, `code` is
+--| 128 plus the signal number.
+--| A program that cannot be started is a panic (`error.NotFound` and the like). `exec` is `os.cmd(args).run_status()`
+--| with a panic for an error. Use `cmd` to get the errors as values, and for pipes, a working directory, environment
+--| variables, input and a time limit.
 #[runs_script]
 fn exec(args AsSpan[str]) -> ExecResult:
     raw := cmd(args).launch(2)
@@ -476,11 +486,13 @@ type ExecResult:
     err  str
     code int
 
---| A command: a program with its arguments, or several that are joined by pipes, and where and how they run.
---| A `Cmd` is a value. Nothing starts until `run`, `read` or `run_status` is called, and it can be run again.
---| There is no shell. An argument reaches the program as it is, with its spaces, quotes and `$`, so text from
---| outside can not turn into more arguments or another command. A pipe, a working directory, an
---| environment variable, a file for a stream and a time limit are set with methods instead of shell syntax.
+--| A command: a program with its arguments, or several programs that are joined by pipes, and where and how they run.
+--| Each program is a stage of the command.
+--| A `Cmd` is a value. Nothing starts until a method such as `run`, `read` or `run_status` is called, and a command
+--| can be run again.
+--| There is no shell. An argument reaches the program as it is, with its spaces, quotes and `$`, so text from outside
+--| cannot turn into more arguments or another command. A pipe, a working directory, an environment variable, a file
+--| for a stream and a time limit are set with methods instead of shell syntax.
 --| Sample usage:
 --| ```cy
 --| use os
@@ -513,8 +525,12 @@ type Cmd:
     err_io int = 0
     err    str = ''
 
--- Mirrored by `CmdIo` in `os.zig`. 0: what the method that runs the command says, 1: the input text,
--- 2: a file that is read, or created or emptied, 3: a file that is created or added to, 4: (stderr) the stdout.
+-- Mirrored by `CmdIo` in `os.zig`:
+-- - 0: what the method that runs the command says
+-- - 1: the input text
+-- - 2: a file that is read, or created or emptied
+-- - 3: a file that is created or added to
+-- - 4: (stderr) the stdout
 -const CmdIoText = 1
 -const CmdIoFile = 2
 -const CmdIoAppend = 3
@@ -532,10 +548,11 @@ fn cmd(args AsSpan[str]) -> Cmd:
     return {stages=stages, in_io=self.in_io, in=self.in, out_io=self.out_io, out=self.out, limit_ms=self.limit_ms}
 
 --| Returns this command with its stdout joined to the stdin of `next`. The result runs both at once.
---| It succeeds when both do. A stage that is stopped because the next one closed its input (as `head` does)
---| counts as a success. The stdin of the result is that of this command and its stdout is that of `next`:
---| text or a file that `stdin` or `stdin_file` gave to `next` is not used, since the stdin of `next` is the pipe,
---| and neither is a file that `stdout_file` gave to this command. The time limit is the shorter one of the two.
+--| It succeeds when both do. A stage that is stopped because the next one closed its input (as `head` does) counts as
+--| a success.
+--| The stdin of the result is that of this command, and its stdout is that of `next`. Text or a file that `stdin` or
+--| `stdin_file` gave to `next` is not used, since the stdin of `next` is the pipe. A file that `stdout_file` gave to
+--| this command is not used either. The time limit is the shorter one of the two.
 fn (&Cmd) pipe(next Cmd) -> Cmd:
     limit := self.limit_ms
     if next.limit_ms != 0 and (limit == 0 or next.limit_ms < limit):
@@ -569,9 +586,9 @@ fn (&Cmd) stdin(text str) -> Cmd:
 fn (&Cmd) stdin_file(path str) -> Cmd:
     return {stages=self.stages, in_io=CmdIoFile, in=path, out_io=self.out_io, out=self.out, limit_ms=self.limit_ms}
 
---| Returns this command with the stdout of its last stage written to the file at `path`. The file is created, or
---| emptied when it exists, when the command runs. A relative path is relative to the working directory of this
---| process. `read` can not be used with it, and `run_status` returns an empty `out`.
+--| Returns this command with the stdout of its last stage written to the file at `path`. When the command runs, the
+--| file is created, or emptied if it exists. A relative path is relative to the working directory of this process.
+--| `read` cannot be used with it, and `run_status` returns an empty `out`.
 fn (&Cmd) stdout_file(path str) -> Cmd:
     return {stages=self.stages, in_io=self.in_io, in=self.in, out_io=CmdIoFile, out=path, limit_ms=self.limit_ms}
 
@@ -579,9 +596,9 @@ fn (&Cmd) stdout_file(path str) -> Cmd:
 fn (&Cmd) stdout_append(path str) -> Cmd:
     return {stages=self.stages, in_io=self.in_io, in=self.in, out_io=CmdIoAppend, out=path, limit_ms=self.limit_ms}
 
---| Returns this command with the stderr of every stage it has so far written to the file at `path`. The file is
---| created, or emptied when it exists, when the command runs. Stages that name the same file write to it
---| together. `run_status` does not return what goes to the file in `err`.
+--| Returns this command with the stderr of every stage it has so far written to the file at `path`. When the command
+--| runs, the file is created, or emptied if it exists. Stages that name the same file write to it together. What goes
+--| to the file is not in the `err` of `run_status`.
 fn (&Cmd) stderr_file(path str) -> Cmd:
     return self.stderr_to(CmdIoFile, path)
 
@@ -589,11 +606,12 @@ fn (&Cmd) stderr_file(path str) -> Cmd:
 fn (&Cmd) stderr_append(path str) -> Cmd:
     return self.stderr_to(CmdIoAppend, path)
 
---| Returns this command with the stderr of every stage it has so far going where its stdout goes, like `2>&1`:
---| into the pipe to the next stage, into what `read` or `start` reads, into the file of `stdout_file`, or to the
---| stdout of this process. The two streams are written in the order the program writes them, but on Windows, where
---| this process joins them, what is written at nearly the same time can change places, also inside a line.
---| `run_status` does not return it in `err`.
+--| Returns this command with the stderr of every stage it has so far going where the stdout of that stage goes, like
+--| `2>&1`. That is the pipe to the next stage, what `read` or `start` reads, the file of `stdout_file`, or the stdout
+--| of this process.
+--| The two streams are written in the order the program writes them. On Windows this process joins them, so what is
+--| written at nearly the same time can change places there, even inside a line. `run_status` does not return this
+--| stderr in `err`.
 fn (&Cmd) stderr_to_stdout() -> Cmd:
     return self.stderr_to(CmdIoStdout, '')
 
@@ -603,10 +621,10 @@ fn (&Cmd) stderr_to_stdout() -> Cmd:
         stages += CmdStage{args=stage.args, dir=stage.dir, env=stage.env, err_io=io, err=path}
     return self.with_stages(stages)
 
---| Returns this command with the time limit `d` (`time.seconds(5)`), rounded up to whole milliseconds. When the
---| limit passes before the command ends, its stages are stopped (`SIGKILL`, `TerminateProcess`) and the method that
---| ran it returns `error.TimedOut`. The programs that a stage started itself are not stopped. A limit that is not
---| over 0 is `error.InvalidArgument` when the command runs.
+--| Returns this command with the time limit `d` (`time.seconds(5)`), rounded up to whole milliseconds. When the limit
+--| passes before the command ends, its stages are stopped (`SIGKILL`, `TerminateProcess`) and the method that ran it
+--| returns `error.TimedOut`. The programs that a stage started itself are not stopped. A limit of 0 or less is
+--| `error.InvalidArgument` when the command runs.
 fn (&Cmd) timeout(d Duration) -> Cmd:
     -- -1 is refused when the command runs.
     limit := -1
@@ -616,12 +634,14 @@ fn (&Cmd) timeout(d Duration) -> Cmd:
             limit = -1
     return {stages=self.stages, in_io=self.in_io, in=self.in, out_io=self.out_io, out=self.out, limit_ms=limit}
 
---| Runs the command and waits for it. Its stdout and stderr are those of this process, and so is its stdin
---| unless `stdin` or `stdin_file` gave it one, or a method gave it a file.
---| Returns `error.ExitStatus` when a stage ends with an exit code other than 0 or is stopped by a signal,
---| `error.TimedOut` when the time limit passed, and `error.NotFound`, `error.PermissionDenied` and the like when a
---| program can not be started or a file can not be opened.
+--| Runs the command and waits for it. Its stdin, stdout and stderr are those of this process, except where `stdin`
+--| gave it text or a method such as `stdin_file` or `stdout_file` gave it a file.
 --| When the host asks the VM to stop (`cl_vm_interrupt`), the stages are stopped and so is the VM.
+--| Returns an error in these cases:
+--| - `error.ExitStatus` when a stage ends with an exit code other than 0 or is stopped by a signal
+--| - `error.TimedOut` when the time limit passed
+--| - `error.NotFound`, `error.PermissionDenied` and the like when a program cannot be started or a file cannot be
+--|   opened
 #[runs_script]
 fn (&Cmd) run() -> RunError!void:
     raw := self.launch(0)
@@ -645,14 +665,16 @@ fn (&Cmd) read() -> RunError!str:
         return error.ExitStatus
     return raw.out
 
---| Runs the command, waits for it and returns the stdout of its last stage, the stderr of all stages and the
---| exit code. An exit code other than 0 is not an error here: `code` is that of the last stage that failed, and
---| 128 plus the signal number for a stage that a signal stopped.
---| Without `stdin` or `stdin_file`, the first stage reads an empty input. A stream that goes to a file is not
---| in the result.
---| Returns an error only when a program can not be started or a file can not be opened (`error.NotFound` and
---| the like), when the time limit passed (`error.TimedOut`), or when stdout or stderr is over 10 MiB
---| (`error.TooBig`).
+--| Runs the command, waits for it and returns the stdout of its last stage, the stderr of all stages and the exit
+--| code.
+--| An exit code other than 0 is not an error here. `code` is that of the last stage that failed. For a stage that a
+--| signal stopped it is 128 plus the signal number.
+--| Without `stdin` or `stdin_file`, the first stage reads an empty input. A stream that goes to a file is not in the
+--| result.
+--| Returns an error only in these cases:
+--| - `error.NotFound` and the like when a program cannot be started or a file cannot be opened
+--| - `error.TimedOut` when the time limit passed
+--| - `error.TooBig` when stdout or stderr is over 10 MiB
 #[runs_script]
 fn (&Cmd) run_status() -> CmdError!ExecResult:
     raw := self.launch(2)
@@ -679,18 +701,18 @@ fn (&Cmd) run_status() -> CmdError!ExecResult:
         errs += stage.err
     texts := []str{self.in, self.out}
     opts := []int{self.in_io, self.out_io, self.limit_ms}
-    -- In a fiber only the fiber waits for a command that runs to its end (`run`, `read`, `run_status`): it runs on
-    -- a thread of the worker pool (`docs/decisions/project_io_blocking_model.md` 규칙 4). A fiber that is cancelled
-    -- meanwhile does not stop it: it runs until it ends or its time limit passes. The entry fiber of a scope's thread
-    -- runs it on its thread (`@offload_blocking`).
+    -- In a fiber only the fiber waits for a command that runs to its end (`run`, `read`, `run_status`). The command
+    -- runs on a thread of the worker pool (`docs/decisions/project_io_blocking_model.md` 규칙 4). Cancelling the fiber
+    -- during the wait does not stop the command: it runs until it ends or its time limit passes.
+    -- The entry fiber of a scope's thread runs the command on its own thread (`@offload_blocking`).
     if mode <= 2 and @offload_blocking():
         return (spawn cmd_run(args, counts, dirs, envs, errs, texts, opts, mode)).await()
     return cmd_run(args, counts, dirs, envs, errs, texts, opts, mode)
 
 -fn cmd_run(args []str, counts []int, dirs []str, envs []str, errs []str, texts []str, opts []int, mode int) -> CmdRaw:
-    -- When the host asks the VM to stop, the host function stops the stages and returns `CmdFail.interrupted`
-    -- (11). The checkpoint of this loop then stops the VM: the result is never taken for that of the command.
-    -- A worker thread that waits for the command leaves its place for the CPU to another task.
+    -- When the host asks the VM to stop, the host function stops the stages and returns `CmdFail.interrupted` (11).
+    -- The checkpoint of this loop then stops the VM, so the result is never taken for that of the command.
+    -- While a worker thread waits for the command, another task can use its place on the CPU.
     while:
         c.blocking_begin()
         raw := _cmd_run(args.span(), counts.span(), dirs.span(), envs.span(), errs.span(), texts.span(), opts.span(),
@@ -700,10 +722,10 @@ fn (&Cmd) run_status() -> CmdError!ExecResult:
             return raw
 
 --| Starts the command and returns it while it runs, to read the stdout of its last stage a line at a time.
---| stderr is that of this process, and the first stage reads an empty input without `stdin` or `stdin_file`.
---| The time limit of `timeout` counts from here.
---| Returns the errors of a program that can not be started or a file that can not be opened, as `run` does,
---| and `error.InvalidArgument` when `stdout_file` or `stdout_append` sent the output to a file.
+--| stderr is that of this process. Without `stdin` or `stdin_file`, the first stage reads an empty input. The time
+--| limit of `timeout` counts from this call.
+--| Returns the errors of `run` when a program cannot be started or a file cannot be opened, and
+--| `error.InvalidArgument` when `stdout_file` or `stdout_append` sent the output to a file.
 --| Sample usage:
 --| ```cy
 --| p := os.cmd({'ping', '-c', '3', 'localhost'}).start()!
@@ -720,18 +742,18 @@ fn (&Cmd) start() -> CmdError!Process:
         return cmd_error(raw.fail)
     return {id=raw.code}
 
---| Starts the command and returns without waiting for it, for a program that keeps running on its own, such as a
---| server. Returns the process id of the last stage.
---| Its stdin is empty without `stdin` or `stdin_file`, and its stdout and stderr are dropped unless a method sends
---| them to a file (`stdout_file`, `stderr_file`). It is not stopped when the value of this command, the eval or the
---| VM ends, nor by `cl_vm_interrupt`, and it is in a process group of its own (POSIX), so that a Ctrl-C at the
---| terminal does not reach it. The host reaps it when it ends.
---| Returns the errors of a program that can not be started or a file that can not be opened, as `run` does, and
---| `error.InvalidArgument` with a time limit: nothing would stop it.
---| On Windows a file that is added to (`stdout_append`, `stderr_append`) or that two streams share
---| (`stdout_file(p).stderr_to_stdout()`) is `error.Unsupported`: this process writes such a file for the programs,
+--| Starts the command and returns the process id of its last stage without waiting for the command. This is for a
+--| program that keeps running on its own, such as a server.
+--| stdin is empty without `stdin` or `stdin_file`. stdout and stderr are dropped unless a method sends them to a file
+--| (`stdout_file`, `stderr_file`).
+--| The command is not stopped when this `Cmd` value, the eval or the VM ends, nor by `cl_vm_interrupt`. On POSIX it is
+--| in a process group of its own, so a Ctrl-C at the terminal does not reach it. The host reaps it when it ends.
+--| Returns the errors of `run` when a program cannot be started or a file cannot be opened. A time limit is
+--| `error.InvalidArgument`, since nothing would stop the command.
+--| On Windows, a file that is added to (`stdout_append`, `stderr_append`) or that two streams share
+--| (`stdout_file(p).stderr_to_stdout()`) is `error.Unsupported`. This process writes such a file for the programs,
 --| and they run on after it ended. Send stdout and stderr to a new file each. For the same reason a pipeline breaks
---| off there when this process ends.
+--| off on Windows when this process ends.
 --| Sample usage:
 --| ```cy
 --| pid := os.cmd({'python3', '-m', 'http.server', '8000'}).stdout_file('out.log').stderr_file('err.log').detach()!
@@ -748,7 +770,7 @@ fn (&Cmd) detach() -> CmdError!int:
         return cmd_error(raw.fail)
     return raw.code
 
--- Whether a file is added to or shared by two streams, which `CmdRelay` of `os.zig` writes on Windows.
+-- Whether a file is added to, or is shared by two streams. On Windows `CmdRelay` of `os.zig` writes such a file.
 -fn (&Cmd) needs_this_process() -> bool:
     if self.out_io == CmdIoAppend:
         return true
@@ -766,11 +788,11 @@ fn (&Cmd) detach() -> CmdError!int:
             files += stage.err
     return false
 
---| A command that runs: what `Cmd.start` returns. Its stdout is read with `read_line` or `read_all`, and `wait` or
+--| A running command, which `Cmd.start` returns. Its stdout is read with `read_line` or `read_all`, and `wait` or
 --| `wait_code` waits for its end.
---| When the value goes away before the command ended, its programs are stopped. Also when the eval ends with a
---| panic, and when the host asks the VM to stop (`cl_vm_interrupt`). A thread that does not stop then, such as a
---| `@deinit` that runs to its end, gets `error.Interrupted` from the methods.
+--| When the value goes away before the command ended, its programs are stopped. This happens even when the eval ends
+--| with a panic or the host asks the VM to stop (`cl_vm_interrupt`). A thread that does not stop then, such as one in
+--| a `@deinit` that runs to its end, gets `error.Interrupted` from the methods.
 type Process:
     with NoCopy
     -id int
@@ -789,8 +811,8 @@ fn (&Process) read_line() -> CmdError!?str:
         return none
     return raw.out
 
---| Returns the lines that the last stage writes to stdout, for `for`. An error of `read_line` ends the loop in
---| the `else |err|:` block:
+--| Returns the lines that the last stage writes to stdout, for `for`. An error of `read_line` ends the loop and runs
+--| its `else |err|:` block:
 --| ```cy
 --| for p.lines() |line|:
 --|     print(line)
@@ -800,7 +822,8 @@ fn (&Process) read_line() -> CmdError!?str:
 fn (&Process) lines() -> ProcessLines:
     return {id=self.id}
 
---| The lines of a `Process`, for `for`. It reads from the `Process` it came from while that is alive.
+--| The lines of a `Process`, for `for`. They are read from the `Process` that `lines` was called on, while that is
+--| alive.
 type ProcessLines:
     -id int
 
@@ -824,30 +847,31 @@ fn (&Process) read_all() -> CmdError!str:
         return cmd_error(raw.fail)
     return raw.out
 
---| Waits for the command to end. stdout that was not read is read and dropped, so that a program does not wait
---| for room in a full pipe.
---| Returns `error.ExitStatus` when a stage ends with an exit code other than 0 or is stopped by a signal (also
---| by `kill`), and `error.TimedOut` when the time limit passed. Waiting again returns the same.
+--| Waits for the command to end. stdout that was not read is read and dropped, so that a program does not wait for
+--| room in a full pipe.
+--| Returns `error.ExitStatus` when a stage ends with an exit code other than 0 or is stopped by a signal, including
+--| one from `kill`. Returns `error.TimedOut` when the time limit passed. Waiting again returns the same.
 fn (&Process) wait() -> RunError!void:
     code := self.wait_code()!
     if code != 0:
         return error.ExitStatus
 
---| Like `wait`, but returns the exit code instead of `error.ExitStatus`: 0 when every stage succeeded, otherwise
---| that of the last stage that failed, and 128 plus the signal number for a stage that a signal stopped.
+--| Like `wait`, but returns the exit code instead of `error.ExitStatus`. The code is 0 when every stage succeeded,
+--| and otherwise that of the last stage that failed. For a stage that a signal stopped it is 128 plus the signal
+--| number.
 fn (&Process) wait_code() -> CmdError!int:
     raw := self.op(2)
     if raw.fail != 0:
         return cmd_error(raw.fail)
     return raw.code
 
---| Returns the process id of the last stage. It stays the same after the program ended, when the id may name
---| another process.
+--| Returns the process id of the last stage. The id stays the same after the program ended, and may name another
+--| process by then.
 fn (&Process) pid() -> int:
     return self.op(4).code
 
 --| Stops the programs that still run (`SIGKILL`, `TerminateProcess`). Does nothing after they ended.
---| `read_line` then returns what they wrote before, and `wait` returns `error.ExitStatus`.
+--| After a kill, `read_line` returns what they wrote before, and `wait` returns `error.ExitStatus`.
 fn (&Process) kill():
     _ = self.op(3)
 
@@ -869,8 +893,8 @@ fn (&Process) kill():
 -- Returns its id, or 0 when there is none.
 #[bind] -fn _fd_guard(fd int) -> int
 
--- As `_fd_guard`, for a value that is sent to the thread `dst`: a panic of `dst` runs the cleanup, one of this
--- thread does not.
+-- As `_fd_guard`, for a value that is sent to the thread `dst`. A panic of `dst` runs the cleanup, and a panic of
+-- this thread does not.
 #[bind] -fn _fd_guard_for(dst Thread, fd int) -> int
 
 #[bind] -fn _fd_unguard(id int)
@@ -887,7 +911,7 @@ fn (&Process) kill():
         return error.TooBig
     return os_error(fail)
 
--- The OS error of a `CmdFail` other than `too_big` (4), which does not come from stdin.
+-- The OS error of a `CmdFail` other than `too_big` (4). A call on stdin never fails with `too_big`.
 -fn os_error(fail int) -> Error:
     switch fail:
         case 1: return error.NotFound
@@ -918,8 +942,8 @@ fn file_exists(path str) -> bool:
         return false
     return true
 
---| The info of the file at `path`. A link is followed: the info is of what it points to, and a link that points
---| nowhere is `error.NotFound`. `link_info` tells of the link itself.
+--| Returns the info of the file at `path`. A link is followed: the info is that of what it points to, and a link that
+--| points nowhere is `error.NotFound`. `link_info` returns the info of the link itself.
 fn file_info(path str) -> Error!FileInfo:
     cpath := str.initz(path)
     #if meta.system() == .linux:
@@ -954,15 +978,15 @@ fn free(ptr Ptr[void]):
     #else:
         lc.free(ptr)
 
---| The error of the last failed OS call, from `errno` (POSIX) or `GetLastError` (Windows). Read it right after the
---| call: a later call can change it. `last_os_error` gives the code itself.
+--| Returns the error of the last failed OS call, from `errno` (POSIX) or `GetLastError` (Windows). Read it right
+--| after the call, since a later call can change it. `last_os_error` returns the code itself.
 fn last_error() -> Error:
     #if meta.system() == .windows:
         return windows.fromWin32Error()
     #else:
         return from_errno(int(lc.errno()))
 
---| The code of the last failed OS call: `errno` (POSIX) or `GetLastError` (Windows).
+--| Returns the code of the last failed OS call: `errno` (POSIX) or `GetLastError` (Windows).
 fn last_os_error() -> int:
     #if meta.system() == .windows:
         return int(kernel32.GetLastError())
@@ -970,21 +994,21 @@ fn last_os_error() -> int:
         return int(lc.errno())
 
 --| Converts a Windows error code (`GetLastError`) to the standard error name. See `from_errno`.
---| Off Windows it gives `error.Unknown`.
+--| On other platforms it returns `error.Unknown`.
 fn from_win32_error(code int) -> Error:
     #if meta.system() == .windows:
         return windows.from_win32_error(code)
     #else:
         return error.Unknown
 
---| Converts an `errno` code to the standard error name. Codes without a name give `error.Unknown`, and so does
+--| Converts an `errno` code to the standard error name. A code without a name gives `error.Unknown`, and so does
 --| every code on Windows.
---| The names are those of `os.Error`, the same on every platform (`from_win32_error` for Windows codes).
+--| The names are those of `os.Error`, the same on every platform. Use `from_win32_error` for Windows codes.
 fn from_errno(code int) -> Error:
     #if meta.system() == .windows:
         return error.Unknown
     #else:
-        -- An `errno` is a C `int`. A code outside it has no name.
+        -- An `errno` is a C `int`. A code outside its range has no name.
         if code < -0x80000000 or code > 0x7fffffff:
             return error.Unknown
         e := lc.c_int(code)
@@ -1058,18 +1082,23 @@ fn malloc(size int) -> Error!Ptr[void]:
             return last_error()
         return ptr
 
---| The name of this computer, as `hostname` prints it (`COMPUTERNAME` on Windows). Node's `os.hostname()`,
---| Python's `socket.gethostname()`. `''` when the system does not tell.
+--| Returns the name of this computer, as `hostname` prints it (`COMPUTERNAME` on Windows), or `''` when the system
+--| does not tell. Like Node's `os.hostname()` and Python's `socket.gethostname()`.
 fn hostname() -> str:
     #if meta.system() == .windows:
         return get_env('COMPUTERNAME') ?else ''
     #else:
         return _hostname()
 
---| A signal that a `Trap` catches and `send_signal` sends. The names say what the POSIX signal is for:
---| `interrupt` is SIGINT (Ctrl-C), `terminate` SIGTERM (what `kill` and a service manager send), `hangup` SIGHUP,
---| `quit` SIGQUIT (Ctrl-\\), `user1` and `user2` SIGUSR1 and SIGUSR2, `window_change` SIGWINCH (the terminal changed
---| size). On Windows only `interrupt` comes, from Ctrl-C and Ctrl-Break.
+--| A signal that a `Trap` catches and `send_signal` sends. On Windows only `interrupt` comes, from Ctrl-C and
+--| Ctrl-Break.
+--| The names say what the POSIX signal is for:
+--| - `interrupt`: SIGINT (Ctrl-C)
+--| - `terminate`: SIGTERM (what `kill` and a service manager send)
+--| - `hangup`: SIGHUP
+--| - `quit`: SIGQUIT (Ctrl-\\)
+--| - `user1` and `user2`: SIGUSR1 and SIGUSR2
+--| - `window_change`: SIGWINCH (the terminal changed size)
 type Signal enum:
     case interrupt
     case terminate
@@ -1079,9 +1108,10 @@ type Signal enum:
     case user2
     case window_change
 
---| Catches `signals` while the `Trap` lives: they no longer end the process, and the script asks for them with
---| `try_wait` or waits with `wait`. When the `Trap` goes away, they act as before it. A shell's `trap`, Go's
---| `signal.Notify`, Node's `process.on('SIGINT')`:
+--| Catches `signals` while the returned `Trap` lives. The signals no longer end the process. The script asks for them
+--| with `try_wait` or waits for one with `wait`. When the `Trap` goes away, they act as before it.
+--| A shell's `trap`, Go's `signal.Notify` and Node's `process.on('SIGINT')` do the same. A loop that ends at a
+--| signal:
 --| ```cy
 --| trap := os.trap({.interrupt, .terminate})
 --| while trap.try_wait() == none:
@@ -1094,8 +1124,8 @@ fn trap(signals [&]Signal) -> Trap:
         mask = mask || (1 << int(sig))
     return {id=_trap_new(mask)}
 
---| Signals that are caught: what `os.trap` returns. Each `Trap` gets every signal of its own that comes after it
---| was made, also when another `Trap` catches the same signal.
+--| The caught signals, which `os.trap` returns. Each `Trap` gets every signal of its own that comes after it was
+--| made, even when another `Trap` catches the same signal.
 type Trap:
     with NoCopy
     -id int
@@ -1103,13 +1133,13 @@ type Trap:
 fn (&Trap) @deinit():
     _trap_free(self.id)
 
---| The next signal that came and was not taken yet, or `none`. Does not wait. A signal that came twice is
+--| Returns the next signal that came and was not taken yet, or `none`. Does not wait. A signal that came twice is
 --| returned twice.
 fn (&Trap) try_wait() -> ?Signal:
     return self.wait_up_to(0)
 
---| Waits for the next signal. Stops for `cl_vm_interrupt`. In a fiber only the fiber waits, and it looks for a
---| signal every 20 ms.
+--| Waits for the next signal and returns it. The wait stops for `cl_vm_interrupt`. In a fiber only the fiber waits,
+--| and it looks for a signal every 20 ms.
 #[runs_script]
 fn (&Trap) wait() -> Signal:
     if @in_fiber():
@@ -1124,8 +1154,8 @@ fn (&Trap) wait() -> Signal:
         if got == -3:
             panic('The `Trap` is gone.')
 
---| Waits for the next signal up to `timeout`, `none` when none came. Sleeps as `time.sleep` does, but wakes for a
---| signal. A `timeout` of 0 or less does not wait, as `try_wait`:
+--| Waits up to `timeout` for the next signal and returns it, or `none` when none came. Sleeps as `time.sleep` does,
+--| but wakes for a signal. With a `timeout` of 0 or less it does not wait, like `try_wait`.
 --| ```cy
 --| for:
 --|     check()
@@ -1164,14 +1194,18 @@ fn (&Trap) wait(timeout Duration) -> ?Signal:
         if got == -3:
             panic('The `Trap` is gone.')
 
---| The id of this process. Python's `os.getpid()`, Node's `process.pid`.
+--| Returns the id of this process. Like Python's `os.getpid()` and Node's `process.pid`.
 fn pid() -> int:
     return _pid()
 
---| Sends `signal` to the process `pid`: `error.NotFound` when there is none, `error.PermissionDenied` when it
---| belongs to another user, `error.InvalidArgument` for a `pid` that is 0 or less (POSIX `kill` would send to a
---| group of processes) or over 2^31 - 1. On Windows only `terminate` can be sent, and it ends the process at once (exit code
---| 143); the others are `error.Unsupported`. Python's `os.kill`, Go's `Process.Signal`.
+--| Sends `signal` to the process `pid`, like Python's `os.kill` and Go's `Process.Signal`.
+--| On Windows only `terminate` can be sent, and it ends the process at once (exit code 143). The others are
+--| `error.Unsupported`.
+--| Returns an error in these cases:
+--| - `error.NotFound` when there is no such process
+--| - `error.PermissionDenied` when it belongs to another user
+--| - `error.InvalidArgument` when `pid` is over 2^31 - 1, or is 0 or less (POSIX `kill` would send to a group of
+--|   processes)
 fn send_signal(pid int, signal Signal) -> Error!void:
     if pid <= 0 or pid > 0x7fffffff:
         return error.InvalidArgument
@@ -1189,9 +1223,10 @@ fn send_signal(pid int, signal Signal) -> Error!void:
             return error.NotFound
         return from_errno(code)
 
---| Watches the files at `path` for changes: a directory and, unless `{recursive=false}`, everything under it, or a
---| single file. `wait` returns the changes that came since, in a batch: Python's `watchfiles`, chokidar, Go's
---| `fsnotify`. A program that runs again when a file changes:
+--| Watches the files at `path` for changes. `path` is a single file or a directory. Everything under a directory is
+--| watched too, unless `{recursive=false}` is given.
+--| `wait` returns the changes that came since, in a batch. Python's `watchfiles`, chokidar and Go's `fsnotify` are
+--| similar. A program that runs again when a file changes:
 --| ```cy
 --| w := os.watch('src')!
 --| for:
@@ -1200,9 +1235,9 @@ fn send_signal(pid int, signal Signal) -> Error!void:
 --|         print('%{c.kind} %{c.path}')
 --|     rebuild()
 --| ```
---| `path` that is not there is `error.NotFound`. Linux has a limit of watched directories for a user
---| (`/proc/sys/fs/inotify/max_user_watches`), past which a large tree is `error.NoSpace`. WebAssembly is
---| `error.Unsupported`.
+--| A `path` that is not there is `error.NotFound`. Linux limits how many directories a user can watch
+--| (`/proc/sys/fs/inotify/max_user_watches`), and a large tree past the limit is `error.NoSpace`. On WebAssembly the
+--| result is `error.Unsupported`.
 fn watch(path str) -> Error!Watcher:
     return watch(path, {})
 
@@ -1219,9 +1254,10 @@ fn watch(path str, opts WatchOptions) -> Error!Watcher:
 type WatchOptions:
     --| Whether the directories under a directory are watched too. A watch of a file sees that file only.
     recursive bool = true
-    --| How long `wait` waits after a change for more of them, which come in the same batch: an editor that saves a
-    --| file writes and renames it, a build writes many files. The batch comes when no change came for this long, or
-    --| a second after its first change when they go on. Up to a second; 0 returns the changes that came at once.
+    --| How long `wait` waits after a change for more of them, which come in the same batch. An editor that saves a
+    --| file writes and renames it, and a build writes many files.
+    --| The batch ends when no change came for this long, or a second after its first change when they go on. A value
+    --| over a second counts as a second. With 0, `wait` returns the changes as soon as they come.
     debounce Duration = _duration(0, 50_000_000)
 
 --| What happened to a path.
@@ -1229,21 +1265,21 @@ type ChangeKind enum:
     --| It was made, or moved here.
     case created
     --| Its content or its attributes changed. A file that was removed and made again in one batch is `modified`. An
-    --| editor that saves by renaming a new file over the old one gives `created`: take both for a save.
+    --| editor that saves by renaming a new file over the old one gives `created`, so take both kinds for a save.
     case modified
     --| It was removed, or moved away. A path that was made and removed in one batch is left out.
     case removed
-    --| The system lost changes (too many of them at once): look at `path` again. It is the watched path.
+    --| The system lost changes because too many came at once. `path` is the watched path: look at it again.
     case rescan
 
 --| A change that `Watcher.wait` returns.
 type Change:
     kind ChangeKind
-    --| The path that changed: the watched path joined with the name under it, so relative when that was relative.
-    --| The watched path itself when it was removed.
+    --| The path that changed: the watched path joined with the name under it. It is relative when the watched path
+    --| is. When the watched path itself was removed, it is the watched path.
     path str
 
---| The watch of `os.watch`. It stops when the `Watcher` goes away.
+--| A running watch, which `os.watch` returns. It stops when the `Watcher` goes away.
 type Watcher:
     with NoCopy
     -id int
@@ -1258,13 +1294,13 @@ fn (&Watcher) @deinit():
     _watch_free(self.id)
 
 --| Waits for changes and returns them, at least one, in the order they first came. A path comes once, with what
---| happened to it in the end. Stops for `cl_vm_interrupt`. In a fiber only the fiber waits.
+--| happened to it in the end. The wait stops for `cl_vm_interrupt`. In a fiber only the fiber waits.
 #[runs_script]
 fn (&Watcher) wait() -> Error![]Change:
     return self.collect(-1)!.?
 
---| Waits for changes up to `timeout`, `none` when none came. A batch that started within `timeout` is waited for
---| to its end.
+--| Waits up to `timeout` for changes and returns them, or `none` when none came. When a batch started within
+--| `timeout`, the call waits for the end of the batch.
 #[runs_script]
 fn (&Watcher) wait(timeout Duration) -> Error!?[]Change:
     if timeout.is_negative():
@@ -1272,12 +1308,12 @@ fn (&Watcher) wait(timeout Duration) -> Error!?[]Change:
     secs := timeout.secs()
     return self.collect(if (secs >= 4_000_000_000) 4_000_000_000_000_000_000 else secs * 1_000_000_000 + timeout.subsec_nanos())
 
---| The changes that came, or `none`. Does not wait, also not for the rest of a batch.
+--| Returns the changes that came, or `none`. Does not wait, not even for the rest of a batch.
 #[runs_script]
 fn (&Watcher) try_wait() -> Error!?[]Change:
     return self.collect(0)
 
--- The longest wait in one call of `_watch_read`, and between two looks of a fiber on Windows.
+-- The longest wait in one call of `_watch_read`, and the time between two looks of a fiber on Windows.
 -const WatchSliceNs = 100_000_000
 -const WatchFiberLookNs = 20_000_000
 -- The longest batch.
@@ -1310,7 +1346,7 @@ fn (&Watcher) try_wait() -> Error!?[]Change:
                             res += Change{kind=k, path=p}
                             kinds.remove(p)
                     return res
-                -- What came cancelled itself (made and removed): wait on.
+                -- The changes cancelled each other out (made and removed), so the wait goes on.
                 first = -1
                 order = {}
                 if ns >= 0 and now - start >= ns:
@@ -1409,8 +1445,8 @@ fn (&Watcher) try_wait() -> Error!?[]Change:
 #[bind] -fn _pid() -> int
 #[bind] -fn _send_signal(pid int, sig int) -> int
 
---| The home directory of the user: `HOME`, and on Windows `USERPROFILE`. `none` when it is not set or, outside
---| Windows, not an absolute path. Go's `os.UserHomeDir`, Node's `os.homedir()`.
+--| Returns the home directory of the user: `HOME`, and on Windows `USERPROFILE`. Returns `none` when the variable is
+--| not set or, outside Windows, is not an absolute path. Like Go's `os.UserHomeDir` and Node's `os.homedir()`.
 fn home_dir() -> ?str:
     #if meta.system() == .windows:
         dir := get_env('USERPROFILE') ?else return none
@@ -1498,7 +1534,7 @@ fn nano_time() -> Error!int:
     #else:
         panic('`nano_time` is not supported on this platform.')
 
---| High resolution timestamp. Returns a relative up-time in nanoseconds.
+--| Returns a high resolution timestamp: a relative up-time in nanoseconds.
 fn now() -> Error!int:
     #if meta.system() == .macos:
         tp := lc.timespec{}
@@ -1551,17 +1587,20 @@ fn open_file(path str, mode OpenMode) -> Error!File:
             return last_error()
         return {fd=fd, guard=_fd_guard(as[int] fd)}
 
---| Parses the command line arguments (`args()`). `opts` are the names of the options without the hyphen: `-path` and
---| `-path=a.txt` are the option `path`. Every other argument goes to `rest` in order, the script path first.
---| `--` ends the options: the arguments after it go to `rest` as they are. `-` alone and a number (`-5`, `-1e3`) are
---| arguments, unless `opts` names them. A value is joined with `=` (`-min=3`): `-min 3` gives `min` the value `''`.
+--| Parses the command line arguments (`args()`) into options and other arguments.
+--| `opts` are the names of the options without the hyphen: `-path` and `-path=a.txt` are the option `path`. A value
+--| is joined with `=` (`-min=3`): `-min 3` gives `min` the value `''`.
+--| Every other argument goes to `rest` in order, the script path first. `-` alone is such an argument, and so is a
+--| number (`-5`, `-1e3`) unless `opts` names it. `--` ends the options: the arguments after it go to `rest` as they
+--| are.
 --| Any other argument that starts with `-` and is not in `opts` prints 'Unknown option `-x`.' with the options to
 --| stderr and exits with status 2, like Python `argparse` and Go `flag`.
 fn parse_args(opts []str) -> ArgsResult:
     return parse_args(opts, args())
 
---| `parse_args` of the arguments `cmd_args` instead of those of the program (Python `parse_args(args)`, Go
---| `FlagSet.Parse`). `rest` gets the arguments that are not options, from the first one.
+--| Parses the arguments `cmd_args` instead of those of the program, by the rules of `parse_args` with `opts` alone.
+--| Like Python `parse_args(args)` and Go `FlagSet.Parse`. `rest` gets the arguments that are not options, from the
+--| first one.
 fn parse_args(opts []str, cmd_args []str) -> ArgsResult:
     arg_opts := []ArgOption{}
     rest := []str{}
@@ -1628,7 +1667,7 @@ fn parse_args(opts []str, cmd_args []str) -> ArgsResult:
     exit(2)
 
 --| Returns the entries of the directory at `path`, sorted by name (byte order), without `.` and `..`. It lists one
---| directory: `Dir.walk` goes below it. For a large directory read one entry at a time with `Dir.iterator`.
+--| directory. Use `Dir.walk` to go below it. For a large directory read one entry at a time with `Dir.iterator`.
 fn read_dir(path str) -> Error![]DirEntry:
     dir := open_dir(path, true)!
     iter := dir.iterator()
@@ -1647,7 +1686,8 @@ fn read_file(path str) -> (Error || Utf8Error)!str:
 --| Reads the file contents from `path` as bytes.
 fn read_file_bytes(path str) -> Error![]byte:
     file := open_file(path)!
-    -- An opened file is never stdin: its reads do not suspend a fiber (`#[runs_script]` of `File.read_all`).
+    -- An opened file is never stdin, so its reads do not suspend a fiber. `File.read_all` is `#[runs_script]`, since
+    -- a read of stdin can suspend one.
     res := []byte{}
     buf := [4096]byte(0)
     while:
@@ -1672,18 +1712,18 @@ fn remove_dir(path str) -> Error!void:
         if lc.rmdir(cpath.ptr) != 0:
             return last_error()
 
---| Removes the directory at `path` and everything in it. It does not follow links: a link inside is removed,
---| not what it points to, and a link at `path` is removed itself, also with a trailing `/`. A file at `path` is
---| `error.NotADirectory`, and a root (`/`, `C:\`) or a path that ends with `.` or `..` `error.InvalidArgument`
---| (a Windows share `\\server\share` is not taken for a root). An entry that another process removes in
---| between is no error, and on another error the rest stays.
+--| Removes the directory at `path` and everything in it. It does not follow links. A link inside is removed, not what
+--| it points to, and a link at `path` is removed itself, even with a trailing `/`.
+--| An entry that another process removes in between is not an error. On another error the rest stays.
+--| A file at `path` is `error.NotADirectory`. A root (`/`, `C:\`) or a path that ends with `.` or `..` is
+--| `error.InvalidArgument`. A Windows share `\\server\share` is not taken for a root.
 fn remove_dir_all(path str) -> Error!void:
-    -- `lnk/` would name the directory behind a link: the trailing separators go, so that the link is removed.
+    -- `lnk/` would name the directory behind a link. Without the trailing separators the link itself is removed.
     p := trim_seps(path)
     if p.len() == 0:
         return error.NotFound
-    -- A root (`/`, `C:\`), or a drive (`C:`), whose entries a joined path would name from the root. `.` and `..`
-    -- can not be removed (`rmdir` refuses them), so they are refused before what is in them is removed.
+    -- Refused: a root (`/`, `C:\`), and a drive (`C:`), whose entries a joined path would name from the root. `.` and
+    -- `..` cannot be removed (`rmdir` refuses them), so they are refused here, before what is in them is removed.
     if is_root(p) or p == '.' or p == '..' or ends_with_dot_part(p):
         return error.InvalidArgument
     switch link_info(p)!.kind:
@@ -1756,9 +1796,9 @@ fn remove_dir_all(path str) -> Error!void:
     return remove_file(path)
 
 -- The kind of the file at `path`, without following a link there.
---| The info of the file at `path` without following a link: for a symbolic link, of the link itself, whose `kind` is
---| `.sym_link` (POSIX `lstat`). Another file gives what `file_info` gives. On Windows a junction and any other reparse
---| point is `.sym_link` too.
+--| Returns the info of the file at `path` without following a link. For a symbolic link it is the info of the link
+--| itself, whose `kind` is `.sym_link` (POSIX `lstat`). For another file it is what `file_info` returns. On Windows a
+--| junction and any other reparse point is `.sym_link` too.
 fn link_info(path str) -> Error!FileInfo:
     #if meta.system() == .windows:
         return windows.pathInfo(path, false)
@@ -1774,14 +1814,15 @@ fn link_info(path str) -> Error!FileInfo:
     #else:
         panic('`link_info` is not supported on this platform.')
 
---| The target of the symbolic link at `path`, as it was written: a relative target is relative to the directory of
---| the link. A path that is not a link is `error.InvalidArgument`. On Windows a junction gives its target too.
+--| Returns the target of the symbolic link at `path`, as it was written. A relative target is relative to the
+--| directory of the link. A path that is not a link is `error.InvalidArgument`. On Windows the target of a junction
+--| is returned too.
 fn read_link(path str) -> Error!str:
     #if meta.system() == .windows:
         return windows.readLink(path)
     #else:
         cpath := str.initz(path)
-        -- The length of the target is not known before: a target that fills the buffer may have been cut.
+        -- The length of the target is not known beforehand. A target that fills the buffer may have been cut.
         var size int = 256
         while:
             buf := []byte(size, 0)
@@ -1792,11 +1833,11 @@ fn read_link(path str) -> Error!str:
                 return str(buf[0..int(n)])
             size *= 2
 
---| Makes `path` a symbolic link to `target`, as `ln -s target path`. The target need not be there, and a relative
---| one is relative to the directory of the link, not to the current directory. Something at `path` is
---| `error.AlreadyExists`. On Windows a target that is a directory when the link is made gives a link to a directory,
---| and making a link needs Developer Mode or the privilege to (`error.PermissionDenied`). An empty target is
---| `error.InvalidArgument`.
+--| Makes `path` a symbolic link to `target`, as `ln -s target path` does. The target need not exist. A relative
+--| target is relative to the directory of the link, not to the current directory.
+--| Something at `path` is `error.AlreadyExists`, and an empty target is `error.InvalidArgument`.
+--| On Windows, a target that is a directory when the link is made gives a link to a directory. Making a link there
+--| needs Developer Mode or the privilege to make links, and is `error.PermissionDenied` without either.
 fn symlink(target str, path str) -> Error!void:
     if target.len() == 0:
         return error.InvalidArgument
@@ -1810,15 +1851,16 @@ fn symlink(target str, path str) -> Error!void:
         if lc.symlink(ctarget.ptr, cpath.ptr) != 0:
             return last_error()
 
--- Whether a link target names a place without the directory of the link: `/x`, `\x`, `C:\x` or `C:x`.
+-- Whether a link target does not depend on the directory of the link: `/x`, `\x`, `C:\x` or `C:x`.
 -fn is_absolute_target(target str) -> bool:
     if target.len() > 0 and is_sep(target[0]):
         return true
     return target.len() >= 2 and target[1] == ':'
 
---| Sets the permission bits of the file at `path` to `mode` (`0o644`, `0o755`), as `chmod`. A link is followed.
---| `FileInfo.mode` gives them back. Windows keeps only whether a file is read-only: `mode` without the owner write
---| bit (`0o200`) makes it read-only, and with it makes it writable, as Go does.
+--| Sets the permission bits of the file at `path` to `mode` (`0o644`, `0o755`), like `chmod`. A link is followed.
+--| `FileInfo.mode` gives the bits back.
+--| Windows keeps only whether a file is read-only. A `mode` without the owner write bit (`0o200`) makes the file
+--| read-only, and a `mode` with it makes the file writable, as Go does.
 fn set_file_mode(path str, mode int) -> Error!void:
     if mode < 0 or mode > 0o7777:
         return error.InvalidArgument
@@ -1846,9 +1888,9 @@ fn remove_file(path str) -> Error!void:
         if lc.unlink(cpath.ptr) != 0:
             return last_error()
 
---| Renames or moves the file or directory at `src_path` to `dst_path`. A file at `dst_path` is replaced, and so
---| is an empty directory when `src_path` is a directory (not on Windows). Across file systems it returns
---| `error.CrossesDevices`: copy, then remove the original. `rename_new` does not replace.
+--| Renames or moves the file or directory at `src_path` to `dst_path`. A file at `dst_path` is replaced. An empty
+--| directory there is replaced too when `src_path` is a directory, but not on Windows. `rename_new` does not replace.
+--| Across file systems it returns `error.CrossesDevices`. In that case, copy it and then remove the original.
 fn rename(src_path str, dst_path str) -> Error!void:
     #if meta.system() == .windows:
         src16 := windows.utf8ToUtf16Le(src_path)!
@@ -1861,12 +1903,13 @@ fn rename(src_path str, dst_path str) -> Error!void:
         if lc.rename(csrc.ptr, cdst.ptr) != 0:
             return last_error()
 
---| Renames or moves the file or directory at `src_path` to `dst_path`, like `rename`, but never replaces: when
---| something is at `dst_path` it returns `error.AlreadyExists` and changes nothing. The check and the rename are one
---| step, so another process can not put a file there in between, and a name that the file system takes for the
---| same (`A.txt` for `a.txt` on macOS) counts as there, unless it is the file itself: macOS then renames it, so a
---| change of case works, and Linux returns `error.AlreadyExists`. A file system that can not do it gives
---| `error.InvalidArgument` on Linux (some network file systems) and `error.Unsupported` on macOS.
+--| Renames or moves the file or directory at `src_path` to `dst_path`, like `rename`, but never replaces. When
+--| something is at `dst_path`, it returns `error.AlreadyExists` and changes nothing. The check and the rename are one
+--| step, so another process cannot put a file there in between.
+--| A name that the file system takes for the same (`A.txt` for `a.txt` on macOS) counts as there. When it is the file
+--| itself, macOS renames it, so a change of case works, and Linux returns `error.AlreadyExists`.
+--| A file system that cannot rename this way gives `error.InvalidArgument` on Linux (some network file systems) and
+--| `error.Unsupported` on macOS.
 fn rename_new(src_path str, dst_path str) -> Error!void:
     #if meta.system() == .windows:
         src16 := windows.utf8ToUtf16Le(src_path)!
@@ -1973,9 +2016,9 @@ fn sleep(nsecs int) -> Error!void:
         if lc.nanosleep(*req, *rem) != 0:
             return last_error()
 
---| Sets the last modification time of the file or directory at `path`, in seconds and nanoseconds since the UNIX
---| epoch, as `FileInfo` has it (`mtime_sec`, `mtime_nsec`). The access time stays. A link is followed. On Windows
---| a time before 1601 is `error.InvalidArgument`, and the time is kept to 100 ns.
+--| Sets the last modification time of the file or directory at `path`. The time is in seconds and nanoseconds since
+--| the UNIX epoch, as in `FileInfo` (`mtime_sec`, `mtime_nsec`). The access time stays. A link is followed. On
+--| Windows a time before 1601 is `error.InvalidArgument`, and the time is kept to 100 ns.
 fn set_file_mtime(path str, sec int, nsec int) -> Error!void:
     if nsec < 0 or nsec >= ns_per_s:
         return error.InvalidArgument
@@ -2049,7 +2092,7 @@ type ArgOption:
 type ArgsResult:
     opts []ArgOption
 
-    -- `args` that contains the non-option arguments.
+    -- The arguments that are not options.
     rest []str
 
 fn (&ArgsResult) at(name str) -> str:
@@ -2076,8 +2119,8 @@ type File:
     with io.Writer
     with NoCopy
     fd     FileHandle
-    -- Private: `close` also forgets the cleanup of `guard`. Setting it from outside would leave the cleanup to
-    -- close a handle number that may belong to another file by then.
+    -- Private, because `close` also drops the cleanup of `guard`. Setting the field from outside would leave the
+    -- cleanup to close a handle number that may belong to another file by then.
     -closed bool = false
     -- The id of the cleanup that closes `fd` when the value is swept without `@deinit` (a panic, an interrupt or
     -- the end of the VM). 0 for none: the standard streams and a handle that the caller gave.
@@ -2089,7 +2132,7 @@ type File:
 fn (&File) @deinit():
     self.close()
 
---| A file is sent to another thread (`spawn`) as a new handle to the same open file, which the other thread closes.
+--| Sends the file to another thread (`spawn`) as a new handle to the same open file, which the other thread closes.
 --| `spawn work(move file)` closes the handle of this thread. Both handles share the position in the file.
 fn (&File) @send(dst Thread) -> File:
     -- The standard streams belong to the process, and a closed file has no handle.
@@ -2099,7 +2142,7 @@ fn (&File) @send(dst Thread) -> File:
         panic('Cannot send the file to another thread: %{err}.')
     return File{fd=fd, guard=_fd_guard_for(dst, as[int] fd)}
 
--- A new handle to the open file of `fd`, which programs that this one starts do not get.
+-- Returns a new handle to the open file of `fd`. The programs that this process starts do not inherit it.
 -fn dup_handle(fd FileHandle) -> Error!FileHandle:
     #if meta.system() == .windows:
         process := kernel32.GetCurrentProcess()
@@ -2165,8 +2208,8 @@ fn (&File) info() -> Error!FileInfo:
     #else:
         panic('`File.info` is not supported on this platform.')
 
---| Returns number of bytes read. If 0 is returned, then the file has reached the end. Implements `io.Reader`
---| (`io.Reader.read` returns an open `!int`, and `os.Error!int` stands for it).
+--| Reads into `buf` and returns the number of bytes read, or 0 at the end of the file. Implements `io.Reader`: the
+--| open `!int` that `io.Reader.read` returns accepts `os.Error!int`.
 #[runs_script]
 fn (&File) read(buf [&]byte) -> Error!int:
     return self.read_span(buf)
@@ -2174,7 +2217,7 @@ fn (&File) read(buf [&]byte) -> Error!int:
 #[runs_script]
 -fn (&File) read_span(buf [&]byte) -> Error!int:
     if self.std == 1:
-        -- Through the buffer of `read_line`, which has what it read past its line.
+        -- Reads through the buffer of `read_line`, which holds what `read_line` read past its line.
         if buf.length == 0:
             return 0
         raw := stdin_op(3, buf.length)
@@ -2218,8 +2261,8 @@ fn (&File) read_all() -> Error![]byte:
             break
     return res
 
---| Returns number of bytes read to the buffer `to`.
---| If read bytes is less than `to.len()`, the end of file was reached.
+--| Reads until the buffer `to` is full or the file ends, and returns the number of bytes read. A number less than
+--| `to.len()` means that the end of the file was reached.
 #[runs_script]
 fn (&File) read_fill(as_buf AsSpan[byte]) -> Error!int:
     buf := as_buf.span()
@@ -2232,8 +2275,8 @@ fn (&File) read_fill(as_buf AsSpan[byte]) -> Error!int:
     return i
 
 --| Reads the next line and returns it without its line break (`\n` or `\r\n`), or `none` at the end of the file.
---| A file other than stdin is read one byte at a time, so that nothing past the line is consumed: use
---| `io.Scanner` to read many lines.
+--| A file other than stdin is read one byte at a time, so that nothing past the line is consumed. Use `io.Scanner` to
+--| read many lines.
 #[runs_script]
 fn (&File) read_line() -> Error!?str:
     if self.std == 1:
@@ -2302,8 +2345,8 @@ fn (&File) write(val str) -> Error!int:
             return last_error()
         return written
 
---| Writes the span `buf` to the file and returns the number of bytes written. Implements `io.Writer`
---| (`io.Writer.write` returns an open `!int`, and `os.Error!int` stands for it).
+--| Writes the span `buf` to the file and returns the number of bytes written. Implements `io.Writer`: the open `!int`
+--| that `io.Writer.write` returns accepts `os.Error!int`.
 fn (&File) write(buf [&const]byte) -> Error!int:
     return self.write_span(buf)
 
@@ -2422,11 +2465,12 @@ fn (&Dir) iterator() -> DirIterator:
         panic('`DirIterator` is not supported on this platform.')
     return new
 
---| Returns a depth-first walker over the entries of the directory and of its subdirectories:
---| `while w.next()! |e|:`. A directory is yielded before its contents. The order inside one directory is
---| the order of the OS. Symbolic links are yielded with their kind and are not followed. The walker opens
---| its own handle to the directory, so it does not borrow `self`. An error from opening it comes from the
---| first `next`.
+--| Returns a depth-first walker over the entries of the directory and of its subdirectories, for
+--| `while w.next()! |e|:`.
+--| A directory is yielded before its contents. The order inside one directory is the order of the OS. Symbolic links
+--| are yielded with their kind and are not followed.
+--| The walker opens its own handle to the directory, so it does not borrow `self`. An error from opening it comes
+--| from the first `next`.
 fn (&Dir) walk() -> Walker:
     w := Walker{}
     dir := open_walk_root(self) !else |err|:
@@ -2442,7 +2486,7 @@ type Walker:
     -stack Array[WalkFrame] = {}
     -- An error from opening the root, returned by the first `next`.
     -pending ?Error = none
-    -- Whether the last `next` gave an entry, which `skip` can skip below. Not after an error, `none` or a `skip`.
+    -- Whether the last `next` gave an entry that `skip` can act on. False after an error, `none` or a `skip`.
     -can_skip bool = false
 
 -type WalkFrame:
@@ -2515,10 +2559,11 @@ fn (&&Walker) next() -> Error!?WalkEntry:
         self.stack.remove(self.stack.len() - 1)
     return none
 
---| Skips what is left of the walk below the last entry: when `next` gave a directory, its contents, and otherwise
---| the rest of the directory that holds the entry, as walkdir's `skip_current_dir` (Go: `fs.SkipDir`). The directory
---| is closed now. It acts on the entry that the last `next` gave: after an error, after `none`, before the first
---| entry and a second time in a row it does nothing.
+--| Skips what is left of the walk below the last entry. When `next` gave a directory, that is its contents. Otherwise
+--| it is the rest of the directory that holds the entry, as with walkdir's `skip_current_dir` (Go: `fs.SkipDir`). The
+--| directory is closed at once.
+--| `skip` acts on the entry that the last `next` gave. It does nothing before the first entry, after an error, after
+--| `none` and when it is called a second time in a row.
 fn (&&Walker) skip():
     if self.can_skip and self.stack.len() > 0:
         self.stack.remove(self.stack.len() - 1)
@@ -2552,15 +2597,15 @@ type DirIteratorImpl = switch meta.system():
 
 --| An entry of a directory, from `read_dir` and `Dir.iterator`.
 type DirEntry:
-    --| The kind that the directory tells. A link is `.sym_link`. On Linux a file system that does not tell
-    --| (some network and overlay file systems) gives `.unknown`: then `file_info` tells.
+    --| The kind that the directory reports. A link is `.sym_link`. On Linux some file systems do not report it (some
+    --| network and overlay file systems). The kind is then `.unknown`, and `file_info` tells it.
     kind FileKind
     --| The base name.
     name str
 
 type FileInfo:
-    --| The number of the file on its device, which hard links to one file share. With `device` it tells one file from
-    --| another. 0 on Windows when the file could not be opened to ask.
+    --| The number of the file on its device. Hard links to one file share it. With `device` it tells one file from
+    --| another. On Windows it is 0 when the file could not be opened to ask.
     inode int
     --| The device (Windows: the volume serial number) that holds the file. An `inode` is unique only on one device.
     device int
@@ -2598,6 +2643,6 @@ type OpenMode enum:
     --| Writes from the start, over what is there.
     case write
     case read_write
-    --| Creates the file if it is missing, and puts each write at the end of the file, also when another process
-    --| writes to it (`O_APPEND`). The file can not be read through it.
+    --| Creates the file if it is missing, and puts each write at the end of the file, even when another process
+    --| writes to it (`O_APPEND`). The file cannot be read through it.
     case append

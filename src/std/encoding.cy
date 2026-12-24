@@ -9,10 +9,10 @@
 --| encoding.hex_encode('hi')                     --> 6869
 --| encoding.hex_decode('68 69')!                 -- {0x68, 0x69}
 --| ```
---| Encoding takes a `str` or bytes and gives a `str`; decoding gives bytes, which `str.from_utf8` reads as text.
---| Decoding skips ASCII white space, so base64 broken into lines (PEM, MIME) and hex with spaces between the bytes
---| decode as they are. White space is space, tab, `\n`, `\r`, `\v` and `\f`. Python's `base64` and `bytes.hex`,
---| Go's `encoding/base64` and `encoding/hex`, JavaScript's `Uint8Array.toBase64` and `toHex`.
+--| Encoding takes a `str` or bytes and returns a `str`. Decoding returns bytes, which `str.from_utf8` reads as text.
+--| Decoding skips ASCII white space: space, tab, `\n`, `\r`, `\v` and `\f`. So base64 broken into lines (PEM, MIME) and
+--| hex with spaces between the bytes decode as they are. The module is like Python's `base64` and `bytes.hex`, Go's
+--| `encoding/base64` and `encoding/hex`, and JavaScript's `Uint8Array.toBase64` and `toHex`.
 
 --| The errors of decoding.
 type Error error:
@@ -21,8 +21,8 @@ type Error error:
     case InvalidCharacter
     --| Base64 whose last group has one character, or a hex digit without its pair before white space or the end.
     case InvalidLength
-    --| `=` that does not fill the last group of base64 to four characters, or that something other than white
-    --| space follows.
+    --| `=` that does not fill the last group of base64 to four characters, or `=` with something other than white
+    --| space after it.
     case InvalidPadding
 
 type Base64Options:

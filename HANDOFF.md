@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-24): 0.5.16 릴리스 뒤
+# HANDOFF (2026-12-25): 0.5.16 릴리스 뒤, VM 최적화
 
 진행 중인 일과 다음 할 일만 적는다. 그 밖의 내용은 다음 문서에 있다.
 
@@ -6,7 +6,7 @@
   정리 · Networking과 2026-12-24에 옮긴 0.5.15 항목)
 - 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정: `docs/dev-notes.md`
 - 결정: `docs/decisions/INDEX.md`
-- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-210, 머리에 열린 항목 현황)
+- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-214, 머리에 열린 항목 현황)
 
 ## 목표
 
@@ -117,6 +117,12 @@ Homebrew `soomtong/tap/cyber`). 기록은
   - `task verify`는 이 작업 때 약 9분이었다. 스파이크용 모델은 opencode · omp에서 `google/gemini-3.6-flash`만 됐다.
     opencode 무료 · OpenRouter `:free` · HF · cerebras는 키 만료 · 권한 · 결제로 실패했고, groq는 요청 크기를 넘었고,
     omp의 기본 cerebras 모델은 보관됐다. 유료일 수 있어(회당 약 $1) 쓰기 전에 사용자에게 알린다.
+- [ ] N-211(해제된 메모리 읽기, 0.5.16에도 있음): `^T`나 함수 값 지역 변수를 넘기면서 뒤 인자가 그것을 바꾸면
+  (`show(r, set(&&r))`) 부르기 전에 객체가 해제된다. 같은 자리의 N-212(앞의 정수 인자가 바뀐 값으로 넘어감) ·
+  N-213(취소 때 수신자 복사본의 누수)과 함께 `src/sema_move.zig`의 인자 대기 목록을 고친다. 한 번 고쳐 보고 회귀 때문에
+  뺀 안과 다음에 지킬 조건은 `project_vm_fast_calls.md`에 있다. 고치면 `if opt |f|`의 `^T` · 함수 값도 캡처로 옮길 수
+  있다(`call/closure` 약 절반).
+- [ ] N-214: 오버로드 함수에 호출이 든 `if` 식을 넘기면 첫 후보의 타입으로 오류가 난다.
 - [ ] borrow의 열린 구멍을 고친다. 코드는 아직 손대지 않았다. 목록과 재현 파일은 등록부
   `docs/study/10-findings-register.md`의 '빌림의 열린 구멍' 절에 있다. 2026-12-24에 문서를 다듬다가 등록한 셋부터 한다.
   - N-179(계산한 인덱스로 `^T` 원소를 빌려 준 `scope` 호출): `src/sema_alias.zig` `holdScopeRef`가 원소의 주소를
@@ -173,10 +179,10 @@ Homebrew `soomtong/tap/cyber`). 기록은
   순서
 - [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보"의 남은 것: 바이트 크기 포매터, `main` 오류의 trace 위치, wasi의
   `os`(지원 대상에서 빼고 컴파일 오류로 막는 안을 제안함), `Result.is_ok()` · `is_error()`
-- [ ] JIT 준비: `docs/specs/2026-12-24-jit-plan.md`. 0단계의 벤치, 측정 도구(`task bench:compare`), 시간
-  분해(`src/tools/time_split/time_split.py`), 명령 빈도는 2026-12-25에 마쳤다. 사용자가 JIT 앞의 VM 최적화(1 ~ 3단계)를
-  이어서 하라고 했다. 0단계의 남은 5 · 6번(프레임 규약 실험, 대표 스크립트 목록)은 관문 전에 하면 된다. 사용자에게 물을
-  것은 그 문서 9절에 있다.
+- [ ] JIT를 시작할지(관문): `docs/specs/2026-12-24-jit-plan.md`. JIT 앞의 VM 최적화(1 ~ 3단계)는 2026-12-25에 마쳤다.
+  계산 벤치의 시간이 0.62배가 되었다(Python의 0.32배, Lua의 0.70배). 첫 조건 "바이트코드가 CPU의 절반 이상"은 도는
+  시간으로 셈하면 예제 15개 가운데 12개로 참이고, 컴파일을 넣으면 4개로 거짓이다. 어느 쪽으로 셈할지 먼저 정한다(9절
+  6번). 0단계의 5 · 6번(프레임 규약 실험, 대표 스크립트 목록)도 남았다.
 - [ ] numpy 같은 배열 모듈: 언어 준비는 2026-12-21에 끝났다(`!=` 메서드, 사용자 타입의 섞인 범위 인덱스, 비교 검토
   `project_std_ndarray_survey.md`). 용도 · 차원 · BLAS · 모듈 이름과 `Range` step은 사용자가 0.6 이후로 미뤘다.
   `random`의 가중치 선택과 비복원 추출도 그때 한다.
@@ -255,6 +261,9 @@ borrow 마감은 끝났다. 시험 케이스의 기대값은 `cyber`의 stderr�
 결정은 `docs/decisions/project_startup_compile_cost.md`에 있다. `use os` + `print(1)`이 17.8 → 8.6 ms까지 왔다.
 
 - [ ] core · std의 파싱 캐시, `semaCancelPad` · `ct_inline.evalStmts`
+- [ ] 컴파일 시간. 1 ~ 3단계가 6 ~ 13%(1 ~ 3 ms)를 더했다. 실제 입력의 예제 15개 가운데 7개가 시간의 30% 넘게 컴파일에
+  쓴다. MIR 패스 가운데는 두 번째 `propagate`가 크고(`project_mir_opt.md` "비용"), `get_uniq_ptr_layout`의 비교와
+  해시가 약 5%다.
 - [ ] ReleaseSafe의 큰 할당과 해제에서 `undefined` 채우기(`memset`)를 뺀다(`src/heap.zig`, JIT 계획의 0단계
   진행 상황 3번).
 - [ ] 벤치에 시작 비용과 `spawn`을 추가한다. `Map` · `json` · `regex` · 파일 · 정렬은 넣었다.

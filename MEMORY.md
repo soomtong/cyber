@@ -10,7 +10,7 @@
 - [로컬 VM 시험](docs/decisions/project_local_vm_test.md) — VMPal 골든 VM 복제본에서 `task vm:test OS=ubuntu|fedora|windows`, VMPal은 메인 PC에만, 원격 CI 대체 아님
 - [fork의 방향](docs/decisions/project_direction.md) — 스크립트 CLI · tars-agent 임베딩 · 백엔드 서버(개인 목표), 바이트코드 VM이 유일한 백엔드(C · LLVM · JIT 없음)
 - [범용화 검토](docs/decisions/project_general_purpose.md) — 의존성 관리 · `cyber test` 등 툴체인 · 컴파일 캐시 · 1.0 약속이 먼저(검토만)
-- [JIT 관문](docs/decisions/project_jit_gate.md) — 구현 전. 계획은 `docs/specs/2026-12-24-jit-plan.md`: MIR · 바이트코드 최적화(0 ~ 3단계) 뒤 바이트코드 실행이 CPU 절반 이상이면 MIR 입력 JIT, 손으로 맞추는 두 번째 구현 금지
+- [JIT 관문](docs/decisions/project_jit_gate.md) — 구현 전. 계획 `docs/specs/2026-12-24-jit-plan.md`의 1 ~ 3단계(VM 최적화)는 끝남(2026-12-25). 관문은 몫을 셈하는 법(컴파일 포함 여부)부터 정한다. 손으로 맞추는 두 번째 구현 금지
 - [백엔드 서버](docs/decisions/project_backend_server.md) — Node.js · Bun 대체가 목표, nginx · Redis · 프로세스 다중화 뒤의 API 백엔드로 한정(2026-12-09), HTTP 서버 모듈부터
 - [0.3 → 0.4 재설계 역사](docs/history/cyber_0_3_to_0_4_overview.md) — 세 구간과 기준 커밋, 주제 문서는 `docs/history/`
 - [tree-sitter와 cyber.nvim](docs/decisions/project_tree_sitter.md) — 문법은 `exts/tree-sitter`, 고치면 커밋 뒤 nvim 쪽 `task sync`
@@ -77,6 +77,8 @@
 - [문자열 보간](docs/decisions/project_string_interpolation.md) — 네이티브 `str.interpolate`
 - [바이트코드 인라인](docs/decisions/project_bc_inline.md) — 1 ~ 5단계, `inline_sites` 트레이스, `bc_hot`
 - [레지스터 레코드 필드](docs/decisions/project_bc_register_fields.md) — 필드를 레지스터로, `and_64` opcode
+- [MIR 최적화 패스](docs/decisions/project_mir_opt.md) — 값 전달 · 다시 읽기 · 분기 잇기. fuel과 panic 순서를 지킨다
+- [VM 빠른 길](docs/decisions/project_vm_fast_calls.md) — trait · 함수 값 호출, 참조 계수, 빌림 표시를 명령으로
 - [미리 컴파일한 바이트코드](docs/decisions/project_precompiled_bytecode.md) — [검토] 시작 시간만 이득, 1순위는 core · std 스냅숏
 
 ## 컬렉션 · 문자열 · 출력 · REPL

@@ -89,3 +89,9 @@
 - `project_backend_server.md`, `project_c10k_server_todo.md`
 - `project_mid_ir.md`, `docs/specs/2026-12-14-mid-ir-plan.md`
 - `project_precompiled_bytecode.md`(시작 시간만 줄이는 쪽)
+
+## 2026-12-25: 1 ~ 3단계를 마친 뒤
+
+VM 최적화 세 단계를 마쳤다(`project_mir_opt.md`, `project_vm_fast_calls.md`). 계산 벤치의 시간은 0.62배가 되었다. 실제
+입력의 예제 15개에서 바이트코드가 도는 시간의 절반을 넘는 것은 12개, 컴파일을 넣은 전체의 절반을 넘는 것은 4개다.
+첫 조건은 어느 쪽으로 셈할지에 달렸다. 아직 정하지 않았다. 표는 계획 문서 7절의 관문에 있다.

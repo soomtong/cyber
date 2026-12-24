@@ -824,6 +824,10 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_span_copy_later.cy");
     run.case("memory/alias_kept_set_literal_later_error.cy");
     run.case("memory/alias_span_option_payload_later_error.cy");
+    run.case("memory/alias_global_ref_index_ops.cy");
+    run.case("memory/alias_ref_map_key_scope.cy");
+    run.case("memory/alias_ref_map_key_scope_panic.cy");
+    run.case("memory/alias_ref_map_key_scope_hash_panic.cy");
     run.case("memory/alias_scope_call_valid.cy");
     run.case("memory/alias_loop_scope_trait_held.cy");
     run.case("memory/alias_loop_scope_trait_method_held.cy");

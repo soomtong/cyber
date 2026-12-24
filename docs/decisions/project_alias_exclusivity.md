@@ -851,5 +851,19 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
   (옵션 · 구조체의 `==`인 `@eq`, `Display`의 `str(x)`, `Set[K]{...}`, `noteScriptCall`), 값 옵션의 payload(`refAnchored`).
 - 암시적 복사(`@copy`)는 타입 인자가 아니라 복사가 닿는 값에 프로그램의 `@copy`가 있는지로 본다(`copyRunsProgram`): 필드, 옵션 ·
   choice · result의 payload, `[N]T`의 원소. 타입 인자로 보면 참조만 복사하는 `k := d.sel(e.its())` 같은 맞는 코드가 거부된다.
-- 남은 것: `&^N` 인자로 빌려 주는 맵 값(`one(via(&g.m[s]))`)은 키를 두 번 놓는다(`scopeReceiver`의 `target`).
-  이 변경 전부터 있었다.
+- 맵 값을 `scope` 호출에 빌려 줄 때(`one(via(&g.m[s]))`) 값을 소유하는 키가 두 번 해제되던 것은 키를 복사해서 읽는 것으로 고쳤다
+  (`holdScopeKeys`). 표시는 호출보다 먼저 경로를 읽는다: 지나온 참조(`lastHopRef`), 참조의 대상(`ScopeReceiver.target`), trait 객체
+  (`markDyn`). 키를 숨은 지역 `_key`에 담고, 경로의 키 인자는 그 복사가 된다(`copiedKey`). `takeGlobal`이 쓰던
+  `sema_move.holdPlaceKeys`를 그대로 쓴다.
+  - 경로가 키 뒤에서 참조를 지날 때만 담는다(`takesKey`). `g.v[s].name`처럼 값이 맵 안에 있으면 표시가 컨테이너만 읽는다.
+  - `^T`나 함수인 키는 부르는 쪽이 해제하므로(`ownOrManageArg`) 복사하면 샌다. `holdPlaceKeys`도 복사하지 않게 고쳐, `takeGlobal`에
+    있던 같은 누수(`G[p].append(f())`)가 없어졌다.
+  - 원소의 주소를 지역에 한 번만 담는 방법(`holdScopeRef`가 계산한 인덱스에 쓰는 것)은 버렸다. 경로에서 컨테이너가 사라져, 맵 자체를
+    바꾸는 것을 막는 표시와 전역 버퍼 검사가 맵을 찾지 못한다.
+- 남은 것(이 변경 전부터 있음):
+  - 계산한 인덱스로 빌려 주면(`via(&es[i - 1])`) `holdScopeRef`가 원소의 주소를 담아 컨테이너 `es`를 표시하지 않는다. 그 함수가
+    `es = {}`를 하면 해제된 메모리를 읽는다.
+  - `r := via(&j.n)`은 `j.n`만 표시하고 그 대상은 표시하지 않는다(`holdPending`이 같은 노드의 두 자리를 하나로 본다). 뒤의
+    `j.n.xs = {}`가 `r`이 가리키는 메모리를 해제한다.
+  - `h.hm[k] += 1`은 `hash`를 정의하고 메모리를 소유하는 키의 복사 하나를 해제하지 않는다('Memory leak: 1 heap object ...'). 맵이
+    참조 뒤나 전역에 있을 때만 그렇고, 지역 맵과 `str` 키는 괜찮다.

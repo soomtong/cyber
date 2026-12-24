@@ -114,7 +114,7 @@ fn copyDeclared(c: *cy.Chunk, anchor: *ir.Expr, node: *ast.Node) !*ir.Expr {
 
 /// Whether a copy of the path `expr` (`clonePlace`) can be read after `expr` was. Not a call of the program, a map whose
 /// key type has a `hash` or `==` of the program, or an index that owns memory: `@index_addr` takes the key by value, so the
-/// first read released it (`g.m[s]` of `s str`).
+/// first read released it (`g.m[s]` of `s str`), unless each read copies the key (`holdScopeKeys`).
 fn readsTwice(c: *cy.Chunk, expr: *ir.Expr) bool {
     return switch (expr.code) {
         .local, .global, .captured, .const8, .const16, .const32, .const64, .string => true,
@@ -127,7 +127,12 @@ fn readsTwice(c: *cy.Chunk, expr: *ir.Expr) bool {
             const call = expr.cast(.call);
             if (!builtinIndex(c, call.func) or cy.sema_call.mapEntryRunsScript(call.func)) break :blk false;
             for (call.args[0..call.numArgs], 0..) |arg, i| {
-                if (i > 0 and arg.type.isManaged() and !isConst(arg)) break :blk false;
+                if (i > 0 and arg.type.isManaged() and !isConst(arg)) {
+                    // Only the copy of a hidden local, which the program can not change between the reads.
+                    const key = copiedKey(arg) orelse break :blk false;
+                    if (!isHiddenLocal(c, key)) break :blk false;
+                    continue;
+                }
                 if (!readsTwice(c, arg)) break :blk false;
             }
             break :blk true;
@@ -148,6 +153,82 @@ fn holdPointer(c: *cy.Chunk, slot: **ir.Expr, lifetime: ?sema.Lifetime, node: *a
     if (c.move_undo_depth > 0) try c.slot_undo.append(c.alloc, .{ .slot = slot, .orig = ptr });
     slot.* = (try sema_expr.semaLocal(c, local.id, node)).ir;
     try c.alias_ptr_subst.append(c.alloc, .{ .local = slot.*, .orig = ptr });
+}
+
+/// Holds the keys of the maps in the path of the `scope` argument at `slot` (`&g.m[s]` of `s str`) in hidden locals of the
+/// statement when a read of the path releases one: `@index_addr` takes the key by value, and the marks of the call, and of
+/// the one that takes its result, read the path before the call does (`lastHopRef`, `ScopeReceiver.target`). Each read then
+/// takes a copy of the key. Also for the borrows that a literal holds (`W{p=&g.m[s].r.p}`).
+fn holdScopeKeys(c: *cy.Chunk, slot: **ir.Expr, node: *ast.Node) anyerror!void {
+    const arg = scopePath(c, slot.*);
+    if (arg.code == .init) {
+        const init = arg.cast(.init);
+        for (init.args[0..init.nargs]) |*part| {
+            if (isBorrowType(part.*.type) or part.*.type.info.borrow_only) try holdScopeKeys(c, part, node);
+        }
+        return;
+    }
+    if (!takesKey(c, arg)) return;
+    // The operands before the key are evaluated first. An argument given by value can be one of them, and is then in a
+    // hidden local.
+    try sema_move.seqFlush(c);
+    const path = scopePath(c, slot.*);
+    if (takesKey(c, path)) try sema_move.holdPlaceKeys(c, path, node);
+}
+
+/// The place, or the literal, that the `scope` argument `arg` lends, without the conversions around it.
+fn scopePath(c: *cy.Chunk, arg: *ir.Expr) *ir.Expr {
+    var cur = copiedFrom(c, arg);
+    while (true) {
+        cur = switch (cur.code) {
+            .bitcast => cur.cast(.bitcast).expr,
+            .trait => cur.cast(.trait).ref,
+            .lift => cur.cast(.lift).child,
+            .init_case => cur.cast(.init_case).child,
+            else => return cur,
+        };
+    }
+}
+
+/// Whether the marks read a key in the path `expr` again and that read releases it (`holdScopeKeys`): a key that owns memory
+/// and is not a copy, below a reference in the path (`g.m[s].next`, `g.m[s]` of a `Map[str, ^N]`). A place without one
+/// (`g.v[s].name`) is marked by its container, which has no key. A `^T` or a function is not taken: the caller releases it
+/// (`sema_func.ownOrManageArg`).
+fn takesKey(c: *cy.Chunk, expr: *ir.Expr) bool {
+    var cur = expr;
+    var through_ref = false;
+    while (true) {
+        if (isRef(cur.type)) through_ref = true;
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .bitcast => cur = cur.cast(.bitcast).expr,
+            .case => cur = cur.cast(.case).child,
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs == 0 or call.func.sig.scope_param_idx != 0) return false;
+                if (through_ref and builtinIndex(c, call.func)) {
+                    for (call.args[1..call.numArgs]) |key| {
+                        if (key.type.isManaged() and !key.type.isObjectLike() and !isConst(key) and copiedKey(key) == null) return true;
+                    }
+                }
+                cur = call.args[0];
+            },
+            else => return false,
+        }
+    }
+}
+
+/// The hidden local of a key that each read of a path copies (`@copy(&_key)`, `sema_move.holdPlaceKeys`).
+fn copiedKey(arg: *ir.Expr) ?*ir.Expr {
+    if (arg.code != .call) return null;
+    const call = arg.cast(.call);
+    if (call.numArgs != 1 or call.args[0].code != .address_of or !std.mem.eql(u8, call.func.name(), "@copy")) return null;
+    const src = call.args[0].cast(.address_of).expr;
+    return if (src.code == .local) src else null;
 }
 
 /// A copy of the path of fields that `anchorOf` returned.
@@ -190,7 +271,7 @@ fn clonePlace2(c: *cy.Chunk, expr: *ir.Expr, unsubst: bool) anyerror!*ir.Expr {
             for (args, data.args[0..data.numArgs]) |*arg, src| {
                 arg.* = switch (src.code) {
                     .const8, .const16, .const32, .const64, .string => src,
-                    else => try clonePlace2(c, src, unsubst),
+                    else => if (copiedKey(src) != null) try cloneCopiedKey(c, src) else try clonePlace2(c, src, unsubst),
                 };
             }
             data.args = args.ptr;
@@ -198,6 +279,16 @@ fn clonePlace2(c: *cy.Chunk, expr: *ir.Expr, unsubst: bool) anyerror!*ir.Expr {
         },
         else => error.Unexpected,
     };
+}
+
+/// Another copy of the key that `copiedKey` found.
+fn cloneCopiedKey(c: *cy.Chunk, arg: *ir.Expr) !*ir.Expr {
+    const key = try clonePlace(c, copiedKey(arg).?);
+    var data = arg.cast(.call).*;
+    const args = try c.ir.allocArray(*ir.Expr, 1);
+    args[0] = try c.ir.newExpr(.address_of, data.args[0].type, data.args[0].node, .{ .expr = key });
+    data.args = args.ptr;
+    return c.ir.newExpr(.call, arg.type, arg.node, data);
 }
 
 /// The address and the size of `anchor` as arguments of `@borrow_mark` and `@borrow_check`.
@@ -385,6 +476,9 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             if (entry or builtinHookRunsScript(c, callee.?, args)) try noteScriptCall(c, args, skip);
         }
     }
+    if (script_ and scope_param < args.len and !(scope_param < skip.len and skip[scope_param])) {
+        try holdScopeKeys(c, &args[scope_param], nodes[scope_param]);
+    }
     // `markTraitReceiver` holds the receiver of a trait method, not another `scope` argument (`s.sel(d)`).
     if (script_ and callee != null and (callee.?.type != .trait or scope_param != 0) and callee.?.sig.ret.info.borrow_only and
         scope_param < args.len and scope_param < params.len and !(scope_param < skip.len and skip[scope_param]))
@@ -564,6 +658,7 @@ fn markPlacesUnder2(c: *cy.Chunk, place: *ir.Expr, declared: bool, node: *ast.No
 /// returns a borrow, but they hold only while a map looks for an entry (`core.cy` `@mark_map_scan`): the rest of the statement
 /// can change the map (`G.m[k].n = v`, `G.m[k].xs.append(size_of_g())`) as it can with another key type.
 fn markMapEntry(c: *cy.Chunk, slot: **ir.Expr, node: *ast.Node, key: usize) !void {
+    try holdScopeKeys(c, slot, node);
     var ptr_slot: **ir.Expr = slot;
     if (slot.*.code == .bitcast and slot.*.cast(.bitcast).expr.type.isRefPointer()) ptr_slot = &slot.*.cast(.bitcast).expr;
     var place: *ir.Expr = undefined;
@@ -1208,7 +1303,8 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
             const place = arg.cast(.address_of).expr;
             var res: ScopeReceiver = .{ .place = place, .target = null, .ex = ex, .node = arg.node, .declared = declared };
             if (place.type.isRefPointer()) {
-                if (plainPath(c, place)) {
+                // A path that releases a key can not be read again to mark the target. `holdScopeKeys` left none.
+                if (plainPath(c, place) and !takesKey(c, place)) {
                     res.target = try c.ir.newExpr(.deref, place.type.cast(.pointer).child_t, arg.node, .{ .expr = place });
                 } else res.unheld = true;
             } else if (place.type.kind() == .ref_trait) {
@@ -1348,7 +1444,7 @@ fn reportUnmarkedLater(c: *cy.Chunk, node: *ast.Node) anyerror {
 }
 
 /// Whether `expr` reads the same value again: fields, dereferences and unwraps of a local or a global, and elements
-/// of a list or a map at a local or a constant index (`hs[i]`, `m['a']`).
+/// of a list or a map at a local or a constant index (`hs[i]`, `m['a']`) or at a copy of a key (`copiedKey`).
 fn plainPath(c: *cy.Chunk, expr: *ir.Expr) bool {
     return switch (expr.code) {
         .local, .global, .captured => true,
@@ -1365,7 +1461,7 @@ fn plainPath(c: *cy.Chunk, expr: *ir.Expr) bool {
             for (call.args[1..call.numArgs]) |arg| {
                 switch (arg.code) {
                     .local, .const8, .const16, .const32, .const64, .string => {},
-                    else => return false,
+                    else => if (copiedKey(arg) == null) return false,
                 }
             }
             return true;
@@ -1715,6 +1811,7 @@ pub fn markLoopGlobalCall(c: *cy.Chunk, iterable: *ir.Expr, node: *ast.Node) !?b
 fn markTraitReceiver(c: *cy.Chunk, ret_t: *cy.Type, args: []*ir.Expr, node: *ast.Node) !void {
     // First, since it can replace `args[0]` by a copy that was read before an argument that changes the place.
     try sema_move.seqFlush(c);
+    try holdScopeKeys(c, &args[0], node);
     try sema_call.holdTraitReceiver(c, ret_t, args, node);
     const id = try markDyn(c, args[0], node, .initTemp());
     try c.call_marks.append(c.alloc, .{ .key = @intFromPtr(args.ptr), .id = id });

@@ -131,16 +131,19 @@ fn read(alloc: std.mem.Allocator, dir: []const u8, url: []const u8) !?File {
     };
     defer alloc.free(src);
 
-    const parsed = std.json.parseFromSlice(Meta, alloc, src, .{ .ignore_unknown_fields = true }) catch |err| switch (err) {
+    // Not parsed as a `Meta`: the typed parser of `std.json` needs `f128` functions, and with them an arm64 macOS build
+    // gets the slower `memset` and `memcpy` of Zig instead of those of the system (src/tools/check_system_mem.sh).
+    const parsed = std.json.parseFromSlice(std.json.Value, alloc, src, .{}) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return error.DamagedCache,
     };
     defer parsed.deinit();
-    const meta = parsed.value;
+    const meta_url = stringField(parsed.value, "url") orelse return error.DamagedCache;
+    const sha256 = stringField(parsed.value, "sha256") orelse return error.DamagedCache;
     // The hash becomes a file name.
-    if (!isHex(meta.sha256) or !std.mem.eql(u8, meta.url, url)) return error.DamagedCache;
+    if (!isHex(sha256) or !std.mem.eql(u8, meta_url, url)) return error.DamagedCache;
 
-    const path = try contentPath(alloc, dir, meta.sha256, url);
+    const path = try contentPath(alloc, dir, sha256, url);
     errdefer alloc.free(path);
     const body = Dir.cwd().readFileAlloc(io, path, alloc, .limited(http.max_body_size)) catch |err| switch (err) {
         error.FileNotFound => {
@@ -150,8 +153,15 @@ fn read(alloc: std.mem.Allocator, dir: []const u8, url: []const u8) !?File {
         else => return err,
     };
     errdefer alloc.free(body);
-    if (!std.mem.eql(u8, &hash(body), meta.sha256)) return error.DamagedCache;
+    if (!std.mem.eql(u8, &hash(body), sha256)) return error.DamagedCache;
     return .{ .path = path, .body = body, .cached = true };
+}
+
+/// Returns null if `val` is not an object with a string in the field `name`.
+fn stringField(val: std.json.Value, name: []const u8) ?[]const u8 {
+    if (val != .object) return null;
+    const field = val.object.get(name) orelse return null;
+    return if (field == .string) field.string else null;
 }
 
 /// Adds `body` as the content of `url` and returns the path of the content.
@@ -364,6 +374,11 @@ test "cache: a damaged entry is an error until it is downloaded again." {
     defer t.alloc.free(meta_path);
     const metas = [_][]const u8{
         "{",
+        "[]",
+        \\{"url":"https://a.example/x.cy"}
+        ,
+        \\{"url":"https://a.example/x.cy","sha256":1}
+        ,
         \\{"url":"https://a.example/x.cy","sha256":"../../../../etc/passwd","size":1,"fetched":1}
         ,
         \\{"url":"https://b.example/x.cy","sha256":"2d8bd7d9bb5f85ba643f0110d50cb506a1fe439e769a22503193ea6046bb87f7","size":6,"fetched":1}

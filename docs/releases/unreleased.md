@@ -55,3 +55,9 @@
 - `task bench:compare`: Cyber, Python, Lua, LuaJIT, Node를 번갈아 재서 표로 찍는다(`src/tools/bench_compare.cy`). 결과는
   `docs/performance.md`에 있다.
 - `src/tools/bench.cy`는 본문을 여러 번 도는 스크립트에서 'Load' 줄을 찍지 않는다.
+
+## 성능
+
+- arm64 macOS 빌드에서 긴 문자열에 `s += 'x'`를 되풀이하는 코드가 0.5.15의 속도로 돌아왔다. 0.5.16에서는 시스템의
+  `memset` · `memcpy` 대신 Zig의 느린 판이 링크되어 약 1.9배 느렸다(`src/cache.zig`). `task verify`의 18단계
+  (`src/tools/check_system_mem.sh`)가 이것을 검사한다.

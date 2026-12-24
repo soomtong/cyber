@@ -420,7 +420,7 @@ tasks:
       - FILTER='{{.FILTER}}' src/tools/vm-test.sh test {{.OS}} {{.CLI_ARGS}}
 
   verify:
-    desc: 'Run the 16-step verification before a commit (all optimize modes, lib tests, wasm32-wasi with wasmtime, ReleaseSafe CLI, api.json, piped REPL, piped script). Usage: task verify -- <log dir>'
+    desc: 'Run the 18-step verification before a commit (all optimize modes, lib tests, wasm32-wasi with wasmtime, ReleaseSafe CLI, api.json, piped REPL, piped script, same bytecode twice, system memset on macOS). Usage: task verify -- <log dir>'
     cmds:
       - src/tools/verify.sh {{.CLI_ARGS}}
 

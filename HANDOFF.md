@@ -254,10 +254,8 @@ borrow 마감은 끝났다. 시험 케이스의 기대값은 `cyber`의 stderr�
 결정은 `docs/decisions/project_startup_compile_cost.md`에 있다. `use os` + `print(1)`이 17.8 → 8.6 ms까지 왔다.
 
 - [ ] core · std의 파싱 캐시, `semaCancelPad` · `ct_inline.evalStmts`
-- [ ] macOS 실행 파일이 시스템의 `memset` · `memcpy` 대신 `compiler_rt` 것을 쓴다(0.5.16부터, `string/append` 1.9배).
-  원인은 `src/cache.zig`의 `std.json.parseFromSlice`이고, `std.json.Value`로 읽으면 돌아온다(임시 빌드로 확인). 다시
-  생기지 않게 `nm -u`로 `_memset`을 확인하는 검사도 필요하다. 자세한 것은 JIT 계획의 0단계 진행 상황에 있다.
-- [ ] ReleaseSafe의 큰 할당과 해제에서 `undefined` 채우기(`memset`)를 뺀다(`src/heap.zig`, 같은 곳 3번).
+- [ ] ReleaseSafe의 큰 할당과 해제에서 `undefined` 채우기(`memset`)를 뺀다(`src/heap.zig`, JIT 계획의 0단계
+  진행 상황 3번).
 - [ ] 벤치에 시작 비용과 `spawn`을 추가한다. `Map` · `json` · `regex` · 파일 · 정렬은 넣었다.
 
 ## 시도했으나 실패한 / 피할 접근

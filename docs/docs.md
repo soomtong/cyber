@@ -6155,7 +6155,8 @@ What a record covers depends on the borrow:
 - A borrow of a list or map element records the list or the map (`h.m` for `h.m[k]`), because the list or the map moves
   its elements when it grows.
 - A span that a `scope` method returns records its receiver: `take(g.xs.span())` records `g.xs` while `take` runs. So
-  does `take(g.xs)`, which lends the list to a `[&]T` parameter.
+  does `take(g.xs)`, which lends the list to a `[&]T` parameter, and `one(&g.xs.span()[0])`, which borrows an element
+  of the span.
 
 A borrow inside an argument is recorded as well:
 - A borrow that a struct literal or an option argument holds: `usew(W{p=&h.*})` for `type W: p &H`, `usew(W{p=h})`, and
@@ -6197,6 +6198,18 @@ Some arguments are compile errors because the call could not record or check the
   (`(if (c) W{p=&h.*} else W{p=h}).walk()`). They are the compile error 'An argument borrows `h.*` behind a reference
   through an `if` or `switch` expression, `?else` or `!else`. The call cannot check such a borrow while it runs. Keep
   the value in a local first (`w := ...`), then pass it.' A local records it (see below).
+
+- To record an element of a span, the call reads the reference on the way to it once more. A reference that is read with
+  a call, a computed index (`one(&h.es[i - 1].r.xs.span()[0])`), a key that owns memory such as a `str` that is not a
+  constant (`one(&g.m[s].xs.span()[0])`), or a key with its own `hash` or `==` cannot be read twice. It is the compile
+  error '`g.m[s].xs.span()[0]` borrows a place behind a reference that is read with a call, a computed index or a map
+  key, so the borrow cannot be checked while it is used. Keep the reference in a local first (`n := ...`), then borrow
+  through it.' With `n := g.m[s]`, `one(&n.xs.span()[0])` works.
+- Code of the program that runs after an element of a span was borrowed, but before the call starts, could change the
+  place. `two(&g.xs.span()[0], m[K{k=1}])` with a `hash` in `K` is the compile error 'A value borrows `g.xs` behind a
+  reference, but a later index or argument could change the place before the borrow is used. Compute that index or
+  argument in a statement before this one.' What the code really changes does not matter. Besides a call of a function,
+  the code that counts is listed [below](#code-that-can-change-a-borrowed-place).
 
 A loop over such a branch value records what its branches borrow while the loop runs
 (`for (if (c) hh.items() else hh2.items()) |it|:`, including through `[0..]`, `.span()`, `.?` or `[0].tags`). A field of
@@ -6296,6 +6309,8 @@ These rules apply to borrows that a local or a statement keeps:
     '`h.xs[0]` borrows a place behind a reference, but a later call or change in this statement could change the place
     before the local that keeps the borrow is checked. Take the borrow in a statement of its own, or after that call.'
     - A `scope` call that borrows such a place counts like the borrow: `r, k := first(&h), grow(h2)` is the same error.
+    - A later expression that runs code of the program without a visible call counts too, such as `str(d)` in
+      `p, n := &h.xs[0], str(d)` (see [below](#code-that-can-change-a-borrowed-place)).
     - A call that takes the borrow as an argument (`first(&h.xs)`) records it while it runs, so that is fine.
     - Only one branch of an `if` or `switch` expression or of `?else` runs, so a call in one branch does not come after
       a borrow of another (`r := if (c) &h.xs[0] else first(&h)` works).
@@ -6321,6 +6336,18 @@ These rules apply to borrows that a local or a statement keeps:
 
 To change the value anyway, read what the loop needs into a local first (`xs := h.xs` copies it), or change it after the
 loop ends.
+
+#### Code that can change a borrowed place.
+Some expressions run code of the program although they do not look like a call of a function. After a borrow in the same
+statement they are compile errors as described above, because that code could change the borrowed place:
+- A map lookup with a key type that has its own `hash` or `==`: `m[K{k=1}]`.
+- An `@init`, `@index` or `@index_addr` of the program: `C(5)`, `c[0]`.
+- `==` of an option, a choice or a struct that holds a type with its own `==`: `a == b` of two `?U`.
+- `str(x)` of a type that implements `Display`, and a `Set[K]{...}` whose elements have their own `hash`.
+- A copy of a value that has its own `@copy`, or that holds such a value in a field, in the payload of an option, a
+  choice or a result, or in an element of a `[N]T`. A copy of a reference or a list does not run `@copy`.
+
+Move the value to a statement before the borrow: `n := m[K{k=1}]`, then `two(&g.xs.span()[0], n)`.
 
 ### Cycle detection.
 When shared references form a reference cycle, it is a runtime error. The cycle is found when the program ends. The

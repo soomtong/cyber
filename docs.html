@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.15-dev 787-3ba042b</div>
+    <div class="sub-title">v0.5.15-dev 789-ba02f1c</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -6134,7 +6134,7 @@ A significant amount of retain/release ops can be avoided when the lifetime of a
 For example, passing a reference to a function call doesn't need a retain, since the reference is guaranteed to be alive when the call returns.</p>
 <a href="#memory">^topic</a>
 <h3 id="default-allocator">Default allocator. <a href="#default-allocator">#</a></h3>
-<p>Currently, <code>mimalloc</code> is used as the default heap allocator for objects, but it can be swapped with libc <code>malloc</code> or a custom allocator.</p>
+<p>A release build of the <code>cyber</code> command uses <code>mimalloc</code> for the heap. An MSVC build uses libc <code>malloc</code> instead, and a WebAssembly build Zig's allocator. The build option <code>-Dmalloc</code> selects another one. A VM that a host creates with <code>cl_vm_init</code> uses libc <code>malloc</code>, and <code>cl_vm_init_mem</code> takes the functions of the host.</p>
 <a href="#memory">^topic</a>
 <h3 id="back-references">Back references. <a href="#back-references">#</a></h3>
 <p>There is no weak reference type, and none is planned: a reference cycle is a bug, not a structure to support. A back reference from a child to its parent cannot be a <code>^T</code> without forming a cycle. Keep an index or a key of the parent instead, or pass the parent to the function that needs it. For example, a doubly linked list keeps its nodes in a slice and links them by index, <code>prev ?int</code> and <code>next ?int</code>, so no two nodes keep each other alive (<code>examples/lru_cache.cy</code>).</p>
@@ -10509,7 +10509,7 @@ for (size_t i = 0; i < count; i += 1) {
 <p><code>fix_title</code> says what an edit does when it is not one name written over another (<code>Add the missing cases</code>), and is empty otherwise. <code>cyber-lsp</code> offers the edit as a quick fix. A note never has a fix.</p>
 <p>By default the compiler stops at its first error and the count is 0 or 1. <code>cl_vm_set_error_recovery(vm, true)</code> lets it go on and report more errors:</p>
 <ul>
-<li>Syntax errors: every syntax error is reported. A statement with a syntax error is skipped together with the lines indented under it, and parsing goes on at the next line of the same block or of a block around it. A source with a syntax error is not checked further, so its other errors are reported once the syntax errors are fixed.</li>
+<li>Syntax errors: every syntax error is reported, up to 100 in a source. An error in a token, such as a string without its closing quote, is reported alone, because the source is not parsed then. A statement with a syntax error is skipped together with the lines indented under it, and parsing goes on at the next line of the same block or of a block around it. A source with a syntax error is not checked further, so its other errors are reported once the syntax errors are fixed.</li>
 <li>Errors in declarations: every declaration is resolved. When a signature, the fields of a type, the type of a global or of a const, or a type alias fails, it is reported and the next declaration is resolved. A declaration that refers to one that failed fails without a report of its own. With an error in a declaration no body is checked, so the errors in bodies are reported once the declarations are fixed.</li>
 <li>Errors in bodies: the main block, each function and each method is checked again without the statement that failed. The errors of its other statements are therefore reported too, and the other bodies are still checked. A statement that failed to declare a local (<code>x := ...</code>) ends its block, so the uses of the local after it are not reported as undeclared. A body is checked at most ten times.</li>
 </ul>

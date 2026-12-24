@@ -329,7 +329,7 @@ pub const Pool = struct {
     }
 
     /// Runs a thread task to completion and frees it. The task's future state is set to
-    /// 2 (completed), 3 (panicked) or 4 (stopped).
+    /// 2 (completed), 3 (panicked), 4 (stopped) or 7 (cancelled by its scope).
     fn run_task(pool: *Pool, task: *Task) void {
         if (comptime builtin.single_threaded) return;
         defer pool.alloc.destroy(task);

@@ -1157,7 +1157,7 @@ pub const EmbeddedFieldInfo = struct {
     /// Index into the fields array
     field_idx: u32,
     
-    /// TypeId of the embedded type
+    /// The type of the embedded field.
     embedded_type: *cy.Type,
 };
 

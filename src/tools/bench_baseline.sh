@@ -6,8 +6,9 @@
 #
 # Build the binary with ReleaseSafe. Run from the repository root. The results are:
 # - <out-dir>/startup.txt: hyperfine -N -w 3 -r 30 for `print(1)`, `use os` + `print(1)`, and `cyber compile` of
-#   examples/port_scanner.cy and examples/fmt.cy.
-# - <out-dir>/body.txt: the median `time:` of each bench in src/test/bench, from 15 runs (alloc: 5).
+#   examples/port_scanner.cy and examples/fmt.cy. <out-dir>/startup.json has the same results as JSON.
+# - <out-dir>/body.txt: the median `time:` of six benches in src/test/bench (fib, for, string/index, heap, alloc,
+#   fiber), from 15 runs (alloc: 5).
 set -euo pipefail
 
 if [ $# -ne 2 ] || [ ! -x "$1" ]; then

@@ -836,9 +836,6 @@ pub fn sema_call_ir(c: *cy.Chunk, func: *cy.Func, args: []const *ir.Expr, node: 
     return sema.ExprResult.initOwned(expr);
 }
 
-/// Whether the code that is analyzed can run in a frame of a fiber that is cancelled.
-/// The main block is never on a fiber's stack. A generator body can be: its frame runs on the stack of the
-/// fiber that consumes it, and its pad ends the generator (`semaCancelPad`).
 /// Where a frame goes when its fiber is cancelled at a site (`Chunk.cancel_pads`).
 pub const CancelPad = union(enum) {
     /// The frame keeps running. This is for the sites of a destruction routine (`isCancelKeepFunc`). A fiber
@@ -952,6 +949,9 @@ pub fn cancelKeepSubject(c: *cy.Chunk, func: *cy.Func) ?*cy.Type {
     return null;
 }
 
+/// Whether the code that is analyzed can run in a frame of a fiber that is cancelled. False while a cancel pad is
+/// built. The main block is never on a fiber's stack. A generator body can be: its frame runs on the stack of the
+/// fiber that consumes it, and its pad ends the generator (`semaCancelPad`).
 fn cancelPadApplies(c: *cy.Chunk) bool {
     if (c.cancel_pad_building) return false;
     return c.proc().func != null;

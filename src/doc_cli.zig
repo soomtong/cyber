@@ -991,7 +991,8 @@ test "doc: every error that the guide quotes has a case." {
     }
     try t.expect(quotes.items.len >= 25);
 
-    // The first line of the expected error of each case in src/test/agent_guide, without `CompileError: `.
+    // The first line of the expected error of each case in src/test/agent_guide, without `CompileError: `,
+    // `ParseError: ` or `panic: `.
     const io = stdx.io();
     const registry = try std.Io.Dir.cwd().readFileAlloc(io, "src/behavior_test.zig", t.allocator, .limited(1 << 24));
     defer t.allocator.free(registry);

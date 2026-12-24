@@ -50,7 +50,7 @@ pub const ByteCodeBuffer = struct {
     /// Ordered pc to each func's `CHK_STK` inst. Used to recover return reg size during unwind.
     func_table: std.ArrayList(usize),
 
-    /// Maps pc to a bitset with active pointer locals.
+    /// Maps the pc of a site to the pointer layout of its frame, an index in `ptr_layouts`. Ordered by `pc`.
     ptr_table: std.ArrayList(PcPtrLayout),
     /// Where a frame at a call, a `suspend` or an `await` goes on when its fiber is cancelled. Ordered by `pc`.
     cancel_table: std.ArrayList(PcCancelPad),
@@ -1110,10 +1110,12 @@ pub const OpCode = enum(u8) {
 
     // appendList = vmc.CodeAppendList,
 
-    /// First operand points the first elem and also the dst local. Second operand contains the number of elements.
+    // First operand points the first elem and also the dst local.
+    // Second operand contains the number of elements.
     // list = vmc.CodeList,
-    /// First operand points the first entry value and also the dst local. Second operand contains the number of elements.
-    /// Const key indexes follow the size operand.
+    // First operand points the first entry value and also the dst local.
+    // Second operand contains the number of elements.
+    // Const key indexes follow the size operand.
     // map = vmc.CodeMap,
     // sliceList = vmc.CodeSliceList,
     jump_f = vmc.CodeJUMP_F,

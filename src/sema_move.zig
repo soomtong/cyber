@@ -451,7 +451,7 @@ pub fn isPlaceThroughCall(c: *cy.Chunk, expr: *ir.Expr) !bool {
 /// Registers the keys of a receiver that is a place in the memory of another value (`k` of `m[k].append(f())`) as
 /// pending operands. The place itself is found when the call runs, after the arguments, since an argument can change
 /// the value and move the place (`f` inserts into `m`). As pending operands, the keys are still evaluated before the
-/// arguments, in the order of the source. `flushPlaceArgs` then evaluates them and the arguments into locals.
+/// arguments, in the order of the source. `seqFlush` then evaluates them and the arguments into locals.
 pub fn seqPushPlaceKeys(c: *cy.Chunk, expr: *ir.Expr, node: *ast.Node) !void {
     var calls: std.ArrayListUnmanaged(*ir.Call) = .empty;
     defer calls.deinit(c.alloc);
@@ -1137,7 +1137,8 @@ test "placePath" {
 /// global cannot be borrowed exclusively, because a function could reach it through the global while it holds the
 /// borrow. Instead, the value of the place moves into a hidden local for the call, and the place holds an empty value
 /// meanwhile. `restoreGlobal` moves the value back right after the call. This is done only for a type that has an empty
-/// value (`@init_sequence`: `Slice`, `Array`). Returns the hidden local, or null for another type.
+/// value: a list (`@init_sequence`: `Slice`, `Array`) or a map (`@init_record`). Returns the hidden local, or null for
+/// another type.
 ///
 /// The value moves after the arguments are evaluated (`finishGlobalTake`), so an argument reads the place as it
 /// was, and an argument that leaves the call (`f()!`) leaves the place as it was. Until then the hidden local holds

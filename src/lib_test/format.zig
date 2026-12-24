@@ -268,7 +268,7 @@ test "fmt: source that ends in the middle of a token." {
     for ([_][]const u8{ "x := a.", "x := 1 <", "x >", "a -", "a &", "a |", "a *", "a _", "1.", "1_", "a:" }) |src| {
         try expectParseError(src);
     }
-    // A last line that starts like a chain continuation, less deep than its statement.
+    // A last line that starts like a chain continuation but has nothing after the `.` or `?`.
     for ([_][]const u8{ "a := 1\n  .", "fn f():\n    a := 1\n  .", "a := 1\n  ?", "a := 1\n    .\n" }) |src| {
         try expectParseError(src);
     }

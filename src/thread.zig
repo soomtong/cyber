@@ -1344,8 +1344,6 @@ pub const Thread = struct {
         return c.RetInterrupt;
     }
 
-    /// There is no memory for the message of a panic. The panic goes on with a static message, which masks the
-    /// original one.
     /// The result of a host function, checked after it returns: when a value-creating C API function failed to
     /// allocate during the call (`host_alloc_failed`), the call ends with `panic: OutOfMemory`, unless the host
     /// already returned a panic of its own (`cl_thread_ret_panic`).
@@ -1361,6 +1359,8 @@ pub const Thread = struct {
         self.c.host_alloc_failed = 1;
     }
 
+    /// Panics with the static message `OutOfMemory`, which needs no memory: when there is no memory for the message of
+    /// a panic, which it masks, or when a C API function could not allocate (`hostCallResult`).
     fn ret_panic_no_msg(self: *cy.Thread) c.Ret {
         const msg: []const u8 = "OutOfMemory";
         self.c.panic_payload = (@as(u64, @intCast(@intFromPtr(msg.ptr))) & 0xffffffffffff) | (@as(u64, msg.len) << 48);

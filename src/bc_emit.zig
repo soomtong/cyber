@@ -516,7 +516,8 @@ pub fn push_chk_err_set(c: *Chunk, ret: Reg, func: *cy.Func, node: *ast.Node) !v
     c.buf.setOpArgU48(start + 3, @intCast(@intFromPtr(func)));
 }
 
-/// `push_chk_err_set_dyn` for the result at `ret`.
+/// Like `push_chk_err_set` for a call through a value, where the function is not known. `chk_err_set` then gets the
+/// return type `ret_t` instead of the function (mode bit 2).
 pub fn push_chk_err_set_dyn_reg(c: *Chunk, ret: Reg, ret_t: *cy.Type, node: *ast.Node) !void {
     const is_result = ret_t.kind() == .result;
     const err_t = if (is_result) ret_t.cast(.result).err_t else ret_t;
@@ -870,7 +871,7 @@ pub fn mark_stack_ptr_bytes(c: *Chunk, type_: *cy.Type, byte: usize, conds: PtrC
         const cur = &c.buf.ptr_layout_builder.items[reg];
         if (cur.any()) {
             // The cases of a choice can mark the same register, and so can the two halves of one. Count it once:
-            // `gen_pop_locals` counts registers.
+            // `Proc.num_ptr_locals` counts registers.
             cur.* = merge_ptr_slots(cur.*, new);
             return 0;
         }
@@ -1077,7 +1078,6 @@ pub fn pushFuncBlockCommon(c: *Chunk, params: []align(1) const ir.FuncParam, fun
     const src_chunk = func.decl.?.src();
     try pushProc(c, .func, src_chunk, func, func.name(), node);
 
-    // `reserveFuncRegs` may emit copy and box insts.
     // A generator's return slot also holds the `?T` of its `yield`s. A caller sizes the slot by the return type
     // (`callRetSlotType`): it cannot tell a generator from a function that returns one (N-97).
     try reserveFuncSlots(c, params, try callRetSlotType(c, func.sig.ret));
@@ -1248,8 +1248,6 @@ pub const Proc = struct {
     /// Pc of the generator function's `ret_gen`. Its frame end operand is patched with the final frame size.
     ret_gen_pc: ?usize = null,
 
-    /// LLVM
-
     fn init(btype: ProcType, id: usize, chunk_id: u32) Proc {
         return .{
             .id = @intCast(id),
@@ -1301,7 +1299,7 @@ pub const GenValueType = enum {
     temp,
 };
 
-/// Returned from `genExpr`.
+/// Where a generated value goes (`genConstInt`).
 pub const GenValue = struct {
     type: GenValueType = undefined,
 

@@ -1132,9 +1132,9 @@ fn getVarPtr(self: *cy.Chunk, name: []const u8) ?*sema.Local {
     } else return null;
 }
 
-/// Captures the parent local `parentVarId` in the lambda that is being checked. A reference `^T` or a borrow `&T` is
-/// captured as it is. Any other local is copied: the lambda keeps a `^T` with the value that the local has when the
-/// lambda is created. `NoCopy` values and borrow containers cannot be copied that way.
+/// Captures the parent local `parentVarId` in the lambda that is being checked. A reference `^T`, a `Func` or a borrow
+/// `&T` is captured as it is. Any other local is copied: the lambda keeps a `^T` with the value that the local has when
+/// the lambda is created. `NoCopy` values and borrow containers cannot be copied that way.
 fn captureParentLocal(c: *cy.Chunk, name: []const u8, parentVarId: sema.LocalId, node: *ast.Node) !u32 {
     const decl_t = c.varStack.items[parentVarId].decl_t;
     if (decl_t.isObjectLike() or decl_t.kind() == .borrow) {

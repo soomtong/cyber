@@ -1929,7 +1929,6 @@ pub fn future_drop(t: *cy.Thread) !C.Ret {
     return C.RetOk;
 }
 
-/// A future that is not completed is freed: a timer (`time.after`) that has not fired is taken out.
 /// `@in_fiber()`: whether a wait of a standard module here suspends a fiber. There are two exceptions in a fiber:
 /// - Inside a host call that the fiber made, because the C frame of the call cannot be suspended.
 /// - In a fiber that is cancelled. It does not wait, so a `@deinit` that runs a command or a request to clean up would
@@ -1988,6 +1987,7 @@ pub fn fd_wait(t: *cy.Thread) !C.Ret {
     return C.RetOk;
 }
 
+/// `@timer_forget(fut)`: takes out the timer of a future (`time.after`) that is freed before the timer fired.
 pub fn timer_forget(t: *cy.Thread) !C.Ret {
     _ = t.ret(void);
     cy.fiber_wait.forgetTimer(t, t.param(*cy.heap.FutureValue));
@@ -2706,7 +2706,8 @@ fn fiberFutureReady(fiber: *const vmc.Fiber) bool {
 }
 
 /// `Fiber.wait_ready`: waits until a future that a suspended fiber of this thread awaits is done. Returns:
-/// - 1 when such a future is done
+/// - 1 when such a future is done, or when a fiber waits in a scope whose deadline is due or whose thread ended
+///   (`fiber_wait.deadlineWakes`)
 /// - 0 when no fiber awaits a future
 /// - -1 when the wait was interrupted (the caller loops, and the loop's checkpoint stops the eval)
 ///
@@ -2880,7 +2881,8 @@ fn fiber_waiting(t: *cy.Thread) callconv(.c) C.Ret {
 }
 
 /// Whether a suspended fiber that `root` runs, directly or through the fibers that it runs, awaits a future that
-/// is done. Only such a future wakes a fiber in `Fiber.wait_ready`. A future of another group does not.
+/// is done, or waits in a scope whose deadline is due or whose thread ended (`fiber_wait.deadlineWakes`). Only these
+/// wake a fiber in `Fiber.wait_ready`. A future of another group does not.
 fn ownedFiberFutureReady(root: *vmc.Fiber) bool {
     var it = root;
     while (cy.thread.nextOwnedFiber(root, it)) |fiber| : (it = fiber) {
@@ -3096,7 +3098,7 @@ fn scope_next(t: *cy.Thread) callconv(.c) C.Ret {
 
 /// Waits until a fiber of the scope can run. `Scope.run` calls this when all of the scope's fibers wait. Returns true
 /// when a fiber can run, or after an interrupt (the caller loops, and the loop's checkpoint stops the eval). Returns
-/// false when nothing can wake a fiber, because no fiber of the thread awaits a future.
+/// false when nothing can wake a fiber: no fiber of the thread awaits a future and no thread of a scope runs.
 ///
 /// In a fiber, the fiber gives control back. It is woken when a fiber of the scope is put in the queue
 /// (`fiber_wait.wakeFiber`), and the call returns true when it is resumed. The root context waits like

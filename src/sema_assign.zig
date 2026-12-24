@@ -195,6 +195,8 @@ fn checkElemCopyWriteNode(c: *cy.Chunk, rec_n: *ast.Node, node: *ast.Node) !void
     return reportElemCopyWrite(c, id, node);
 }
 
+/// `checkElemCopyWriteNode` for the analyzed receiver `rec` of a field assignment (`d.n = 1` of `for xs |d|`). A
+/// receiver that is a pointer or a borrow is allowed, since the write changes what it points to.
 fn checkElemCopyWrite(c: *cy.Chunk, rec: sema.ExprResult, node: *ast.Node) !void {
     const local = rec.recParentLocal() orelse return;
     if (local >= c.varStack.items.len or !c.varStack.items[local].elem_copy) return;
@@ -651,8 +653,6 @@ pub fn isHeldOperand(c: *cy.Chunk, res: sema.ExprResult) bool {
     return false;
 }
 
-/// Whether `id` is a hidden local of `semaMultiStmt` that took a borrow without an owner local (`g, n = &G, 1`). It ends
-/// with the statement, so the place that takes the borrow is bound to no owner, like `g = &G` (N-58).
 /// The value that a hidden local of `semaMultiStmt` was given, when `res` reads one, else `res.ir`.
 pub fn multiOrigIr(c: *cy.Chunk, res: sema.ExprResult) *ir.Expr {
     const id = res.recParentLocal() orelse return res.ir;
@@ -662,6 +662,8 @@ pub fn multiOrigIr(c: *cy.Chunk, res: sema.ExprResult) *ir.Expr {
     return res.ir;
 }
 
+/// Whether `id` is a hidden local of `semaMultiStmt` that took a borrow without an owner local (`g, n = &G, 1`). It
+/// ends with the statement, so the place that takes the borrow is bound to no owner, like `g = &G` (N-58).
 pub fn isOwnerlessMultiTemp(c: *cy.Chunk, id: sema.LocalId) bool {
     if (c.varStack.items[id].parent_local != cy.NullId) return false;
     for (c.place_subst.items) |e| {
@@ -919,9 +921,9 @@ const AssignOptions = struct {
     moved_by_right: bool = false,
 };
 
-/// Pass rightId explicitly to perform custom sema on op assign rhs.
-/// A const is expanded at each use, so an element or field of it is a temporary copy. Writing to it would change
-/// nothing, so `I[0] = 5` and `P.x = 1` on a const are errors, like `I = 5`.
+/// Reports an assignment to a part of a constant, or to a captured local that the lambda cannot change. A const is
+/// expanded at each use, so an element or field of it is a temporary copy. Writing to it would change nothing, so
+/// `I[0] = 5` and `P.x = 1` on a const are errors, like `I = 5`.
 fn checkConstPart(c: *cy.Chunk, left_n: *ast.Node) !void {
     var root = left_n;
     while (true) {
@@ -1264,8 +1266,6 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
     return c.reportErrorFmt("Cannot assign to this kind of target: `{}`.", &.{v(left_n.type())}, node);
 }
 
-/// The right side of `left_n = right`. While it is analyzed, the chunk knows the variable that is assigned
-/// (`Chunk.assign_target`).
 /// An assignment `x = right` to the local `id`, while its right side is checked. The right side can move the local
 /// where it always runs (`r = eat(r)`, `xs = xs.appended(v)`). The local is alive again when the statement ends, so the
 /// move is allowed from a loop body or any other block too. See `docs/decisions/project_last_use.md`.
@@ -1335,6 +1335,8 @@ pub fn checkAssignMoveJump(c: *cy.Chunk, block_idx: usize, node: *ast.Node) !voi
     }
 }
 
+/// Analyzes the right side of `left_n = right`. Meanwhile the chunk knows the variable that is assigned
+/// (`Chunk.assign_target`).
 fn semaAssignRight(c: *cy.Chunk, left_n: *ast.Node, right: *ast.Node, cstr: sema.Cstr, op_assign_bin_expr: bool) !sema.ExprResult {
     c.assign_target = left_n;
     c.assign_right = right;

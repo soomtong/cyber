@@ -92,7 +92,7 @@ pub const SwitchInfo = struct {
     /// The places that a borrow capture marks, when a case has one (`sema_alias.markCapture`).
     alias_control: ?*sema_alias.SwitchControl = null,
 
-    /// For a `switch` statement: the moves of outer locals by its cases.
+    /// The moves of outer locals by the cases.
     moves: ?*CaseMoves = null,
 
     pub fn init(c: *cy.Chunk, control_n: *ast.Node, control: sema.ExprResult, is_expr: bool, opts: sema.Cstr, node: *ast.Node) !SwitchInfo {
@@ -225,7 +225,7 @@ pub fn semaSwitchStmt(c: *cy.Chunk, block: *ast.SwitchBlock) !void {
     try sema_local.popLocals(c, var_start, @ptrCast(block));
 }
 
-/// The cases of a `switch` statement as branches that move outer locals (`joinBranchMoves`).
+/// The cases of a `switch` as branches that move outer locals (`joinBranchMoves`).
 const CaseMoves = struct {
     branches: std.ArrayListUnmanaged(sema_stmt.IfBranch) = .empty,
     kept: std.ArrayListUnmanaged(sema.LocalId) = .empty,
@@ -236,7 +236,7 @@ const CaseMoves = struct {
     }
 };
 
-/// Begins the body block of a case. In a `switch` statement it can move outer locals.
+/// Begins the body block of a case, which can move outer locals.
 fn pushCaseBlock(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt) !void {
     _ = try sema_local.pushBlock(c, @ptrCast(case));
     if (info.moves != null) c.block().move_branch = .branch;

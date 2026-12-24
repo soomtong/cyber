@@ -1402,8 +1402,8 @@ fn recoverBody(self: *Compiler, c: *cy.Chunk, marks: *const RecoverMarks, err: a
 }
 
 /// Whether the next body can be checked after one failed. It cannot after a refused allocation or a failed host
-/// callback, which can leave something half built. A refused allocation can arrive as any error, a compile error
-/// included.
+/// callback, which can leave something half built, or after a compile-time limit, which every later evaluation would
+/// report again (`ct_limit_reached`). A refused allocation can arrive as any error, a compile error included.
 fn canGoOn(self: *Compiler) bool {
     if (self.alloc_failed or self.host_error != null or self.ct_limit_reached) return false;
     if (cy.MemAccount.of(self.alloc)) |acct| {
@@ -2437,7 +2437,7 @@ fn resolveChunkSyms(c: *cy.Chunk) !void {
     // Evaluate any top level ct stmts.
     try sema_resolve.semaChunkTopCtStmts(c, null);
 
-    // With recovery a declaration that fails is reported and the next one is resolved (`recoverDecl`).
+    // With recovery a declaration that fails is reported and the next one is resolved (`recoverableDecl`).
     const recover = c.compiler.recover and c != c.compiler.builtins_chunk;
     var marks: ?RecoverMarks = if (recover) try RecoverMarks.take(c.compiler) else null;
     defer if (marks) |*m| m.deinit(c.compiler);
@@ -2619,7 +2619,9 @@ pub fn resolveModuleUri(self: *cy.Compiler, buf: []u8, uri: []const u8) ![]const
 
 test "vm compiler internals." {
 }
-/// Whether a later compile can reach `func`, which a failed compile made (`Compiler.carryFailedCompile`).
+/// Whether a later compile can reach `func`, which a compile that failed (`Compiler.carryFailedCompile`) or that
+/// `VM.validate` discards (`Compiler.discardLateDecls`) made. `start` and `type_start` are the first chunk and the
+/// first type of the current compile, which can be a later one (`Compiler.dropFailedCarries`).
 fn carryFunc(func: *cy.Func, start: u32, type_start: u32) bool {
     switch (func.type) {
         .userFunc, .extern_, .hostFunc => {},
@@ -2685,7 +2687,6 @@ fn typeSurvives(type_: *cy.Type, start: u32, type_start: u32, depth: u32) bool {
     }
 }
 
-/// The functions of a type that implement each of its traits.
 /// The trait expression of the `j`th `with` of a struct, enum or choice declaration.
 fn implTraitNode(decl: *ast.Node, j: usize) *ast.Node {
     return switch (decl.type()) {
@@ -2694,6 +2695,8 @@ fn implTraitNode(decl: *ast.Node, j: usize) *ast.Node {
     };
 }
 
+/// Sets the functions of `type_` that implement each of its traits. Reports a trait method that the type does not
+/// implement or that a trait cannot call.
 fn resolveImplFuncs(self: *Compiler, type_: *cy.Type) !void {
     switch (type_.kind()) {
         .struct_t, .enum_t, .choice => {},

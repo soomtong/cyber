@@ -6117,7 +6117,7 @@ A significant amount of retain/release ops can be avoided when the lifetime of a
 For example, passing a reference to a function call doesn't need a retain, since the reference is guaranteed to be alive when the call returns.
 
 ### Default allocator.
-Currently, `mimalloc` is used as the default heap allocator for objects, but it can be swapped with libc `malloc` or a custom allocator.
+A release build of the `cyber` command uses `mimalloc` for the heap. An MSVC build uses libc `malloc` instead, and a WebAssembly build Zig's allocator. The build option `-Dmalloc` selects another one. A VM that a host creates with `cl_vm_init` uses libc `malloc`, and `cl_vm_init_mem` takes the functions of the host.
 
 ### Back references.
 There is no weak reference type, and none is planned: a reference cycle is a bug, not a structure to support. A back reference from a child to its parent cannot be a `^T` without forming a cycle. Keep an index or a key of the parent instead, or pass the parent to the function that needs it. For example, a doubly linked list keeps its nodes in a slice and links them by index, `prev ?int` and `next ?int`, so no two nodes keep each other alive (`examples/lru_cache.cy`).
@@ -11196,7 +11196,7 @@ When the compiler knows the edit that fixes an error, `has_fix` is set. To apply
 
 By default the compiler stops at its first error and the count is 0 or 1. `cl_vm_set_error_recovery(vm, true)` lets it go on and report more errors:
 
-* Syntax errors: every syntax error is reported. A statement with a syntax error is skipped together with the lines indented under it, and parsing goes on at the next line of the same block or of a block around it. A source with a syntax error is not checked further, so its other errors are reported once the syntax errors are fixed.
+* Syntax errors: every syntax error is reported, up to 100 in a source. An error in a token, such as a string without its closing quote, is reported alone, because the source is not parsed then. A statement with a syntax error is skipped together with the lines indented under it, and parsing goes on at the next line of the same block or of a block around it. A source with a syntax error is not checked further, so its other errors are reported once the syntax errors are fixed.
 * Errors in declarations: every declaration is resolved. When a signature, the fields of a type, the type of a global or of a const, or a type alias fails, it is reported and the next declaration is resolved. A declaration that refers to one that failed fails without a report of its own. With an error in a declaration no body is checked, so the errors in bodies are reported once the declarations are fixed.
 * Errors in bodies: the main block, each function and each method is checked again without the statement that failed. The errors of its other statements are therefore reported too, and the other bodies are still checked. A statement that failed to declare a local (`x := ...`) ends its block, so the uses of the local after it are not reported as undeclared. A body is checked at most ten times.
 

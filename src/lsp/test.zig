@@ -690,7 +690,7 @@ test "The outline and the folding ranges of a document." {
     try t.expectEqual(@as(i64, 7), int(folds[2], &.{"startLine"}));
     try t.expectEqual(@as(i64, 8), int(folds[2], &.{"endLine"}));
 
-    // A document that does not parse has no outline. Folding does not need the parser.
+    // A declaration that does not parse is left out of the outline. Folding does not need the parser.
     try s.change(main_uri, 2, "fn add(a int:\n    return a\n");
     reply = try s.request("textDocument/documentSymbol", main_uri);
     try t.expectEqual(@as(usize, 0), items(reply, &.{"result"}).len);

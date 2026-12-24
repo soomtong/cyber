@@ -189,7 +189,8 @@ pub fn indexCallArgs(buf: *[MaxIndexArgs + 2]sema_func.Argument, rec_n: *ast.Nod
 }
 
 /// Reports `xs[0, 1]` for a type whose index operator takes another number of indexes. This check runs before the call,
-/// which would report its arguments. `extra` is 1 for the value of `@set_index`. A template overload is not counted.
+/// which would report its arguments. `extra` is 1 for the value of `@set_index`. Nothing is reported when one of the
+/// overloads is a template.
 pub fn checkIndexArity(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, rec_t: *cy.Type, nidx: usize, extra: usize, node: *ast.Node) !void {
     var counts: [MaxIndexArgs + 1]bool = @splat(false);
     var next: ?*cy.Func = func_sym.first;

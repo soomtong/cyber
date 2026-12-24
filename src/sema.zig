@@ -68,7 +68,8 @@ const LocalVarS = struct {
 const LifetimeKind = enum(u2) {
     block,
 
-    /// Temporary, usually an rvalue that.
+    /// A temporary: a hidden local that holds a value, such as the result of a call. A borrow of it cannot be kept in a
+    /// local that the source declares.
     temp,
 
     /// Continues to live beyond after function returns.
@@ -286,10 +287,11 @@ pub const Block = struct {
 
     pre_continue_block: u32 = cy.NullId,
 
-    /// Whether there is a break stmt in the body of the loop.
     /// The `else |err|:` block of `for`. The iterator failed, so `continue` cannot ask it again.
     for_else: bool = false,
 
+    /// Whether the body of the loop has a `break` statement. A `break` after a move of an outer local is not counted
+    /// here but noted in `Chunk.moved_breaks`.
     loop_has_break: bool,
 
     /// The borrow capture of a `switch` case, until its statements are analyzed (`sema_stmt.addCaptureEnd`).
@@ -327,12 +329,14 @@ pub const Block = struct {
 
 pub const ProcId = u32;
 
-/// A `break` that left a loop after the body moved outer locals (`semaMovedBreak`).
+/// A jump out of a block, with the outer locals that the block moved before it: a `break` that left a loop
+/// (`semaMovedBreak`), or a failing `!` that left the body of a `try` or `scope` statement (`semaTryExit`).
 pub const MovedBreak = struct {
-    /// An empty block before the `break`. `popLoopWrap` fills it with the destructors of the locals that the other
-    /// such `break` statements of the loop moved and this one did not.
+    /// An empty block before the jump. It is filled with the destructors of the locals that the other such jumps out
+    /// of the block moved and this one did not (`popLoopWrap`, `sema_try_stmt`, `sema_scope_stmt`).
     slot: *ir.Stmt,
-    /// The locals that were moved before this `break`, a range of `Chunk.break_moves`.
+    /// The locals that were moved before this jump: a range of `Chunk.break_moves` for a `break`, and of
+    /// `Chunk.try_moves` for a failing `!`.
     start: u32,
     end: u32,
 };
@@ -362,7 +366,8 @@ pub const TryCtx = struct {
     body_block: BlockId,
     /// Hidden `error` local that carries the failure to the `else` block.
     err_local: LocalId,
-    /// For a `try` statement. A failing `!` notes the outer locals that the body moved on the way (`semaTryExit`).
+    /// For a `try` or `scope` statement. A failing `!` notes the outer locals that the body moved on the way
+    /// (`semaTryExit`).
     track_moves: bool = false,
     /// The union of the error types of the `!`s in the body. This is the type of the capture of `else |err|`. It is
     /// `null` before the first `!`, and `error` once one of them is an open result.

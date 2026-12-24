@@ -48,7 +48,8 @@ fn is_name(s str) -> bool:
 -- Why the plan cannot be done, or `none` when it can. A name that a file has is taken, unless that file is itself one
 -- that moves. The name or the inode of the file tells whether it is, so that `a.txt` to `A.txt` passes where the file
 -- system takes the two for one name.
--- Windows gives no inode (0), and there such a clash is found only when the rename stops.
+-- On Windows the inode is 0 for a file that cannot be opened. The name of such a file counts as taken, unless a file
+-- of exactly that name is one that moves.
 fn check(dir str, renames &[]Rename) -> ?str:
     moving := Set[int]{}
     froms := Set[str]{}

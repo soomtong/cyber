@@ -29,7 +29,7 @@ test "The VM owns what main returns and releases it." {
     , &res));
     try zt.eqStr("abc-padding-padding-padding-padding-padding", C.str_bytes(@as(*C.str, @ptrCast(res.res)).*));
 
-    // Released by the next eval. A result with a value inside, then an error.
+    // Released by the next eval. The next result holds a struct inside `!?Pair`, the last one is a closure.
     try zt.eq(C.Success, C.vm_eval(vm,
         \\type Pair:
         \\  name str

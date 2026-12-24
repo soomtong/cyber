@@ -991,9 +991,9 @@ fn expandLateOverloads(
     try expandVariantFuncs(c, modSym, mod, variant, variant_sym, func_sym.variant_decls, node);
 }
 
-/// Adds the overload `decl` of the template method `variant_sym`, which a later eval of the session declared,
-/// to the instances that expanded the method before (`Compiler.expandLateVariants`). A duplicate is then an
-/// error of the eval that declares it.
+/// Adds the overloads of the template method `variant_sym` that a later eval of the session declared to the instances
+/// of `template` that expanded the method before (`Compiler.expandLateVariants`). A duplicate is then an error of the
+/// eval that declares it.
 pub fn expandLateOverloadsOf(c: *cy.Chunk, template: *cy.sym.Template, variant_sym: *cy.sym.VariantFunc, node: *ast.Node) !void {
     const name = variant_sym.head.name();
     // An expansion can add an instance.

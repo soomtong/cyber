@@ -195,7 +195,6 @@ pub const VM = struct {
             .inlineSaves = .empty,
             .u8Buf = .empty,
             .debug_tables = &.{},
-            // Initialize to NullId to indicate vm is still in initing.
             .deinited = false,
             .config = C.defaultEvalConfig(),
             .userData = null,
@@ -511,11 +510,6 @@ pub const VM = struct {
         }
     }
 
-    /// Asks every spawned thread to stop at its next checkpoint and waits until the worker pool is idle.
-    /// A thread blocked inside a host function is waited for.
-    /// Drops one side's use of a spawned thread's future state (`FutureSyncState.refs`): the owner when the
-    /// `FutureValue` is destructed, the producer when its task ends. The last one removes the state from
-    /// `shared_states` and frees it, so a script that spawns in a loop does not grow the list.
     /// The producer of `state` ended: marks it (`ended`) and drops its use, and that of the parent's state.
     pub fn releaseProducer(self: *VM, state: *cy.sync.FutureSyncState) void {
         const parent = state.parent;
@@ -524,6 +518,9 @@ pub const VM = struct {
         if (parent) |p| self.releaseSharedState(p);
     }
 
+    /// Drops one use of a spawned thread's future state (`FutureSyncState.refs`): the owner's when the `FutureValue` is
+    /// destructed, the producer's when its task ends, or that of a scope or a child thread. The last one removes the
+    /// state from `shared_states` and frees it, so a script that spawns in a loop does not grow the list.
     pub fn releaseSharedState(self: *VM, state: *cy.sync.FutureSyncState) void {
         if (@atomicRmw(u32, &state.refs, .Sub, 1, .acq_rel) != 1) return;
         {
@@ -612,6 +609,8 @@ pub const VM = struct {
         }
     }
 
+    /// Asks every spawned thread to stop at its next checkpoint and waits until the worker pool is idle.
+    /// A thread blocked inside a host function is waited for.
     pub fn stopSpawnedThreads(self: *VM) void {
         if (comptime !build_config.threads) return;
         const set = @cmpxchgStrong(u8, self.main_thread.c.interrupt, 0, 2, .acq_rel, .monotonic) == null;
@@ -1338,9 +1337,6 @@ pub fn futureDone(future: *const cy.heap.FutureValue) bool {
     return future.completed;
 }
 
-/// An `await` inside a fiber: whether it can go on. The fiber is suspended otherwise.
-/// It does not run its task when that is still queued, as the blocking wait does (`zAwait`): the task would run to its
-/// end inside this fiber while the other fibers stand still. The workers take it.
 fn zFiberSetOwner(fiber: *vmc.Fiber, owner: ?*vmc.Fiber) callconv(.c) void {
     cy.thread.setFiberOwner(fiber, owner);
 }
@@ -1362,6 +1358,9 @@ fn zFiberUnregisterWait(t: *cy.Thread, fiber: *vmc.Fiber) callconv(.c) void {
     cy.fiber_wait.unregister(t, fiber);
 }
 
+/// Whether an `await` inside a fiber can go on. The fiber is suspended otherwise.
+/// It does not run its task when that is still queued, as the blocking wait does (`zAwait`): the task would run to its
+/// end inside this fiber while the other fibers stand still. The workers take it.
 fn zFiberAwaitReady(_: *cy.Thread, fut_value_bits: u64) callconv(.c) bool {
     const fut_value_ptr: Value = .{ .val = fut_value_bits };
     return futureDone(fut_value_ptr.asPtr(*cy.heap.FutureValue));
@@ -1620,6 +1619,7 @@ fn z_panic_unexpected_choice(t: *cy.Thread, exp: i64, act: i64) callconv(.c) voi
 /// - A spawned thread cannot use a global (`docs/decisions/project_spawn_globals.md`).
 /// - No thread can use a global that `@program_deinit` deinitialized already
 ///   (`docs/decisions/project_program_deinit_order.md`).
+/// - A later eval cannot use a global whose value was freed when an earlier eval panicked or was interrupted (`swept`).
 fn zCheckGlobal(t: *cy.Thread, sym_bits: u64) callconv(.c) bool {
     @branchHint(.cold);
     const sym: *cy.Sym = @ptrFromInt(@as(usize, @intCast(sym_bits)));
@@ -1781,8 +1781,7 @@ fn zEnsureListCap(vm: *VM, list: *std.ArrayList(Value), cap: usize) callconv(.c)
 /// pc -> number of retains.
 pub var traceObjRetains: std.AutoHashMapUnmanaged(u32, u32) = .empty;
 
-/// A main local kept for the next `persist_main` eval (REPL).
-/// See `Compiler.main_res`.
+/// The value of a REPL eval's last top level expression. See `Compiler.main_res`.
 pub const MainResult = struct {
     val_t: *cy.Type,
     /// Register offset from the main thread's stack start.
@@ -1794,6 +1793,7 @@ pub const MainResult = struct {
     value: []cy.Value = &.{},
 };
 
+/// A main local kept for the next `persist_main` eval (REPL).
 pub const LocalSave = struct {
     name: []const u8,
     val_t: *cy.Type,

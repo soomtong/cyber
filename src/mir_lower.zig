@@ -4,10 +4,9 @@
 //! The lowering takes every form of the tree IR that sema lets through. Any other form gives `error.MirUnsupported`: an
 //! internal error, reported as a compile error at the node (`reportUnsupported`).
 //!
-//! Covered now are functions, generators, lambdas and the main block. Their locals, parameters, temporaries and return
-//! value must be values (`isValue`): scalars (`bool`, integers, floats, pointers and borrows) and structs that need no
-//! cleanup. The bodies can have locals, fields, `p.*`, `init`, `if`, `switch`, `loop`, range `for`, `block`, `break`,
-//! `continue`, direct calls of user and host functions, and the scalar operators.
+//! A body is a function, a generator, a lambda or the main block. The type of a local, a parameter or the return value
+//! is a value (`isValue`), has no size (`isVoid`) or is `never`. A value can own a resource: the tree IR has its
+//! cleanup as explicit statements and calls.
 //!
 //! A call is inlined (`lowerInline`, step 2 of the plan) when `inline_policy.can_inline` accepts the function and
 //! `inlineCost` accepts the site: the callee's tree IR body is lowered in place of the call.
@@ -39,7 +38,7 @@ const Place = mir.Place;
 const Rvalue = mir.Rvalue;
 
 pub const Error = error{
-    /// The function uses something the lowering does not cover yet.
+    /// The tree IR has a form that the lowering does not take (`reportUnsupported`).
     MirUnsupported,
 } || std.mem.Allocator.Error;
 
@@ -182,7 +181,8 @@ const Lowerer = struct {
     pads: std.ArrayList(Pad) = .empty,
     /// Whether the statements of a cancel pad are being lowered: there `ret` ends the frame of a cancelled fiber.
     in_pad: bool = false,
-    /// The innermost tree IR node that the lowering did not cover (`-v` in a trace build).
+    /// What the lowering did not cover, for the error message (`reportUnsupported`): the tag of the innermost tree IR
+    /// node, or a short description.
     fail: ?[]const u8 = null,
     /// The type that made the lowering fail, when a type did.
     fail_type: ?*cy.Type = null,
@@ -293,7 +293,7 @@ const Lowerer = struct {
         const node = stmt.node;
         const temps_start = self.temps.items.len;
         switch (stmt.code) {
-            // `@breakpoint()` stops in a debugger (`trap_debug`). The tree generator had it; MIR left it out.
+            // `@breakpoint()` stops in a debugger (`trap_debug`).
             .breakpoint => try self.push(.breakpoint, node),
             .declare_local => {
                 const data = stmt.cast(.declare_local);
@@ -766,8 +766,10 @@ const Lowerer = struct {
     /// field, so no temporary holds it: a place that must be read before a later field runs code is copied straight
     /// into its field, and a nested large literal is made in place too.
     ///
-    /// Only for a local that is being declared or a new temporary. Nothing can read such a place before the literal
-    /// ends, and its type needs no cleanup (`isValue`), so a field written before a cancel or an error is not seen.
+    /// Only for a local that is being declared or a new temporary. Nothing reads or destructs such a place before the
+    /// literal ends, so a field written before a cancel or an error is not seen. When a later field has a call that a
+    /// cancel can end (not in the main block), sema keeps the finished fields that own a resource in locals, which the
+    /// cancel pad of the call destructs (`sema_call.semaCancelHoist`).
     fn lowerFieldsInto(self: *Lowerer, place: Place, expr: *ir.Expr) Error!void {
         const data = expr.cast(.init);
         const fields = expr.type.cast(.struct_t).fields();
@@ -787,7 +789,6 @@ const Lowerer = struct {
         }
     }
 
-    /// Evaluates `expr` for its effects.
     /// Lowers a call that does not return (`isNever`) where a value of `t` goes. The code after it is never
     /// reached: it gets a stand-in value of the type, a zero.
     fn lowerNeverAs(self: *Lowerer, expr: *ir.Expr, t: *cy.Type) Error!Operand {
@@ -823,6 +824,7 @@ const Lowerer = struct {
         unreachable;
     }
 
+    /// Evaluates `expr` for its effects.
     fn lowerDiscard(self: *Lowerer, expr: *ir.Expr) Error!void {
         errdefer if (self.fail_node == null) { self.fail_node = expr.node; };
         errdefer if (self.fail == null) {
@@ -1895,7 +1897,8 @@ const Lowerer = struct {
 
     /// The code that a generator's frame runs when the generator is destroyed while it is suspended at a `ret_gen` or a
     /// `yield`: it destructs the locals that are alive there and ends with the last `yield` (`yield_end`). `null` when
-    /// there is nothing to destruct. Laid out as side code.
+    /// there is nothing to destruct. The code is a normal successor of the site and is laid out right after it
+    /// (`mir.layout`).
     fn lowerSideCode(self: *Lowerer, head: ?*ir.Stmt) Error!?BlockId {
         const first = head orelse return null;
         const block = try self.body.addBlock();
@@ -2247,8 +2250,6 @@ fn isScalar(t: *cy.Type) bool {
     };
 }
 
-/// The value under `bitcast`s and casts without a check (`as[Ptr[T]] p`) between scalars of one word: the same register
-/// bits.
 /// How long a chain of operators `Lowerer.lowerChainLeft` leaves to the recursion.
 const chain_loop_min = 64;
 
@@ -2277,6 +2278,8 @@ fn chainLeft(expr: *ir.Expr) *ir.Expr {
     return data.left;
 }
 
+/// The value under `bitcast`s and casts without a check (`as[Ptr[T]] p`) between scalars of one word: the same register
+/// bits.
 fn stripBitcast(expr: *ir.Expr) *ir.Expr {
     var e = expr;
     while (true) {
@@ -2290,8 +2293,7 @@ fn stripBitcast(expr: *ir.Expr) *ir.Expr {
     }
 }
 
-/// A local, a constant, or a field or a `p.*` of one: reading it runs no code.
-/// The place is read through a pointer.
+/// Whether the place is read through a pointer.
 fn throughPointer(p: Place) bool {
     for (p.proj) |pr| {
         if (pr == .deref) return true;
@@ -2315,6 +2317,7 @@ fn isPlacePath(e: *ir.Expr) bool {
     };
 }
 
+/// Whether `e` is a local, a captured value, a constant, or a field or a `p.*` of one: reading it runs no code.
 fn isPlainOperand(e: *ir.Expr) bool {
     return switch (e.code) {
         .local, .captured, .const8, .const16, .const32, .const64, .truev, .falsev => true,

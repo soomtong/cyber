@@ -2057,7 +2057,7 @@ pub const Parser = struct {
         if (!config.allow_decl) {
             return self.reportError("`fn` declarations are not allowed here.", &.{});
         }
-        // Assumes first token is the `func` keyword.
+        // Assumes that the next token is the `fn` keyword.
         self.advance();
 
         if (self.peek().tag() == .left_paren) {
@@ -3601,7 +3601,6 @@ pub const Parser = struct {
         allow_block: bool = true,
     };
 
-    /// Does not consume line end.
     /// `elif cond:` from Python: the identifier `elif` followed by the start of an expression on the same line.
     fn isElifStmt(self: *Parser) bool {
         const token = self.peek();
@@ -3612,6 +3611,7 @@ pub const Parser = struct {
         };
     }
 
+    /// Parses one statement. Does not consume the line end.
     fn parseStatement(self: *Parser, config: ParseStmtConfig) anyerror!*ast.Node {
         try self.enterNest();
         defer self.nest -= 1;
@@ -3992,7 +3992,7 @@ pub const Parser = struct {
 
     fn parseSeqDestructure(self: *Parser) !*ast.SeqDestructure {
         const start = self.next_pos;
-        // Assume first token is left bracket.
+        // Assumes that the next token is the left brace.
         self.advance();
 
         const decl_start = self.node_stack.items.len;
@@ -4043,7 +4043,7 @@ pub const Parser = struct {
             }
         }
 
-        // Parse closing bracket.
+        // Parse the closing brace.
         const token = self.peek();
         if (token.tag() == .right_brace) {
             const end = self.next_pos;
@@ -4769,13 +4769,14 @@ pub const Parser = struct {
         return left;
     }
 
+    /// Parses an expression term: an operand with its prefix operators (`-x`, `&x`) and suffixes (`x.y`, `f(x)`). It
+    /// has no binary operator at the top. Reports an error when there is no term.
     fn parseTightTerm(self: *Parser, config: ParseTermConfig) anyerror!*ast.Node {
         return (try self.parseTightTermOpt(config)) orelse {
             return self.reportError("Expected an expression, found {}.", &.{v(self.peek().tag())});
         };
     }
 
-    /// An expression term doesn't contain a unary/binary expression at the top.
     /// The call after `fiber` or `spawn`, up to its first argument list: `fiber f(x).resume()` resumes the fiber.
     /// Null when the term is not a call.
     fn parseEntryCall(self: *Parser) anyerror!?*ast.Node {
@@ -6135,7 +6136,6 @@ pub const Parser = struct {
         return self.ast.newLitNode(node_t, pos, token.data.end);
     }
 
-    /// When n=0, this is equivalent to peek.
     /// The token at `pos`, or a `.null` token past the end of the list.
     inline fn tokenAt(self: Parser, pos: u32) Token {
         if (pos < self.tokens.len) {
@@ -6145,6 +6145,8 @@ pub const Parser = struct {
         }
     }
 
+    /// The token `n` places after the next one, or a `.null` token past the end of the list. With `n` 0 it is the next
+    /// token, like `peek`.
     inline fn peekAhead(self: Parser, n: u32) Token {
         if (self.next_pos + n < self.tokens.len) {
             return self.tokens[self.next_pos + n];

@@ -29,7 +29,7 @@ const FetchRaw = extern struct {
     body: C.str,
     url: C.str,
     redirects: C.str,
-    /// The bytes of the body that were written to the file of `download`.
+    /// The number of bytes of the body: of `body`, or of what was written to the file of `download`.
     size: i64,
     fail: i64,
 };
@@ -656,7 +656,7 @@ fn streamToFile(task_io: std.Io, path: []const u8, reader: *std.Io.Reader, respo
     };
     {
         defer file.close(io);
-        // On the heap: a request with a time limit runs on a task of `Io.Threaded`.
+        // On the heap: the request runs on a task of `Io.Threaded` (`watched`).
         const buf = try gpa.alloc(u8, 64 * 1024);
         defer gpa.free(buf);
         var w = file.writer(io, buf);

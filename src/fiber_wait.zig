@@ -505,14 +505,12 @@ pub fn hostWait(t: *cy.Thread, ns: i64) void {
     }
 }
 
-/// How long a wait for spawned threads sleeps at most: until the next timer.
+/// How long a wait for spawned threads sleeps at most: until the next timer, but no longer than 10 ms.
 pub fn progressWaitNs(t: *cy.Thread) i64 {
     const default_ns: i64 = 10 * std.time.ns_per_ms;
     return @min(nextTimerNs(t) orelse default_ns, default_ns);
 }
 
-/// A wait for spawned threads sleeps until one makes progress, for at most `progressWaitNs`. With sockets that
-/// fibers wait for, it polls them that long instead, and the progress ends the poll (`wakePollers`).
 /// Whether the scope thread of `state` was asked to stop: by the scope that owns it, or by a scope above it
 /// (`FutureSyncState.parent`).
 pub fn cancelChainRequested(state: *const cy.sync.FutureSyncState) bool {
@@ -523,6 +521,8 @@ pub fn cancelChainRequested(state: *const cy.sync.FutureSyncState) bool {
     return false;
 }
 
+/// Waits for spawned threads: sleeps until one makes progress, for at most `progressWaitNs`. With sockets that fibers
+/// wait for, it polls them that long instead, and the progress ends the poll (`wakePollers`).
 pub fn waitProgress(t: *cy.Thread, epoch: u32) void {
     if (t.fd_waits.count() > 0) {
         cy.worker.enterBlocking();
@@ -565,9 +565,9 @@ pub const ScopeQueue = struct {
     threads_ended: bool = false,
     /// The first error that a thread of the scope returned, until `Scope.run` takes it (`@scope_thread_err`).
     thread_err: ?u64 = null,
-    /// Set for the scope that runs the entry of a scope's thread on that thread (`@scope_link_cancel`): the state of
-    /// the thread, whose `cancel` the owner's scope sets. `Scope.run` takes the request to stop once, like a due
-    /// `cancel_after` deadline.
+    /// Set for a scope that runs on a scope's thread: the state of the thread, whose `cancel` the owner's scope sets.
+    /// The scope that runs the entry of the thread gets it from `@scope_link_cancel`, and a scope made inside it from
+    /// `newQueue`. `Scope.run` takes the request to stop once, like a due `cancel_after` deadline.
     cancel_src: ?*cy.sync.FutureSyncState = null,
     /// Set for the scope that runs the entry of a scope's thread (`@scope_link_cancel`): the state of the thread. It
     /// stays set, while `cancel_src` is cleared when the request is taken.

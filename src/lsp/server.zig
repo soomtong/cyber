@@ -128,7 +128,7 @@ pub const Server = struct {
     /// size. Dropped at the start of each message and each check, when a text can have been freed.
     lines: ?position.LineIndex = null,
 
-    /// Bodies of the messages to send, in order. Owned by the server until `takeOutput`.
+    /// Bodies of the messages to send, in order. The server owns them. `transport.sendAll` sends and frees them.
     out: std.ArrayList([]u8) = .empty,
 
     encoding: Encoding = .utf16,
@@ -759,6 +759,7 @@ pub const Server = struct {
     /// Appends a diagnostic for each hint of the compiler for the checked document that is worth one:
     /// - statements that wait for the fibers of a `scope` block (information)
     /// - names that are never used (warning, faded)
+    /// - a pattern literal of `regex.compile` or `peg.compile` that does not compile (error)
     /// - the `else` of a `switch` on an error set that takes names of the set (hint, with the edit that names
     ///   them)
     fn hintDiagnostics(self: *Server, arena: std.mem.Allocator, doc: *Document, diags: *std.ArrayList(Diagnostic)) !void {
@@ -2249,9 +2250,9 @@ pub const Server = struct {
         try self.send(&b);
     }
 
-    /// The whole document is formatted and only the lines of the range are changed: the formatter keeps the
-    /// lines, so a line of the output is the same line of the input. A range that ends at the start of a line
-    /// leaves that line out (a selection of whole lines).
+    /// Formats the whole document and replies with the edits of the lines in the range. The formatter never joins
+    /// or splits a line and only drops blank ones, so `assist.lineEdits` can match its output with the lines of the
+    /// document. A range that ends at the start of a line leaves that line out (a selection of whole lines).
     fn onRangeFormatting(self: *Server, arena: std.mem.Allocator, id: ?Value, params: Value) !void {
         const doc = try self.docOf(params);
         const range_v = getPath(params, &.{"range"}) orelse return error.InvalidParams;
@@ -2495,7 +2496,8 @@ fn renameClash(arena: std.mem.Allocator, old_name: []const u8, new_name: []const
     return std.fmt.allocPrint(arena, "Renaming `{s}` to `{s}` would change what a name refers to at {s}:{}. Choose another name.", .{ old_name, new_name, std.Io.Dir.path.basename(path), line });
 }
 
-/// The number of sources that one references request compiles at most. Each takes a few milliseconds.
+/// The number of sources that one request for references, incoming calls or a rename compiles at most. Each takes a few
+/// milliseconds. A rename that needs more is refused, the other two leave the rest out.
 const max_reference_compiles = 300;
 
 const max_workspace_symbols = 1000;

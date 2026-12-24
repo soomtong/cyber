@@ -1172,8 +1172,8 @@ fn matchFuncSymAll(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Ar
     }
 
     var best_func = func_sym.first;
-    // `node` if 0 otherwise (best_err_arg-1) indexes into `pre_args` and `end_args`.
-    // if == nargs, there is not enough arguments.
+    // `best_match_err.arg` is 0 for a wrong number of arguments. Otherwise `arg - 1` is the index of the argument that
+    // does not match, in `pre_args` followed by `end_args`.
     var best_match_err = FuncMatchError.init(undefined, 0, undefined);
     var best_span = false;
 
@@ -1440,9 +1440,12 @@ fn isProbeSafeArg(node: *ast.Node) bool {
     };
 }
 
-/// Reports a call that two runtime overloads match, unless the one that the call would pick (the first declared) is
-/// more specific than the other. The declaration order must not decide what a call means. Every candidate is matched
-/// and undone here. How an argument is matched depends on its form:
+/// Reports a call that two runtime overloads match, because the declaration order must not decide what a call means.
+/// The call would pick the first declared one, or the one of the earliest round when an argument is a literal
+/// (`literalRound`). It is not reported when that one is more specific than the others (`moreSpecificSig`), or differs
+/// from them only in parameters that are not ambiguous by design (`interchangeableSigs`).
+///
+/// Every candidate is matched and undone here. How an argument is matched depends on its form:
 /// - Names and literals are matched as they are. Their type can depend on the parameter (`none`, `'a'`, `1`), and they
 ///   can be analyzed once per candidate.
 /// - A call argument (`h(get())`) has a type of its own. It is analyzed once without a target, and each candidate only
@@ -1934,9 +1937,7 @@ pub fn ownOrManageArg(c: *cy.Chunk, arg: sema.ExprResult, node: *ast.Node) !sema
     }
 }
 
-/// A `[]T`, an `Array[T]` or a `[N]T` argument for a `[&]T` parameter is borrowed as a span: `f(xs)` is
-/// `f(xs.span())`, as Rust takes `&Vec<T>` for `&[T]`. The call goes through the `span()` method, so a borrow of a
-/// local and a temporary that must live through the call are those of `xs.span()`.
+/// The arguments of a call that `spanArg` does not lend as a span yet (`Chunk.no_span_args`).
 pub const CallArgs = struct {
     pre: []const Argument,
     end: []const *ast.Node,
@@ -1949,6 +1950,9 @@ pub const CallArgs = struct {
     }
 };
 
+/// A `[]T`, an `Array[T]` or a `[N]T` argument for a `[&]T` parameter is borrowed as a span: `f(xs)` is
+/// `f(xs.span())`, as Rust takes `&Vec<T>` for `&[T]`. The call goes through the `span()` method, so a borrow of a
+/// local and a temporary that must live through the call are those of `xs.span()`. Null when the argument is not lent.
 fn spanArg(c: *cy.Chunk, res: sema.ExprResult, target_t: *cy.Type, node: *ast.Node) !?sema.ExprResult {
     const is_const = target_t.isInstanceOf(c.sema.const_span_tmpl);
     if (!is_const and !target_t.isInstanceOf(c.sema.span_tmpl)) return null;
@@ -2538,11 +2542,6 @@ fn matchTemplateArgCt(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, templa
     return new_arg;
 }
 
-/// With `overloaded`, an argument that the parameter cannot take is not reported: it is returned as `.incompat`.
-/// That is an argument that does not have the type of the parameter, an inferred lambda whose body does not
-/// have the result type of the parameter, a literal that cannot be made for the parameter, and an argument
-/// whose type does not have the form that the infer parameters are bound from (`inferCtArgs`).
-/// An error inside the argument is reported, and so is an error of the declaration.
 /// `#[view] fn print(x %T)`: an argument that cannot be copied is borrowed, not moved.
 fn hasViewAttr(template: *cy.sym.FuncTemplate) bool {
     if (template.decl.type() != .funcDecl) return false;
@@ -2552,6 +2551,15 @@ fn hasViewAttr(template: *cy.sym.FuncTemplate) bool {
     return false;
 }
 
+/// Matches the argument `arg` to the parameter `param_idx` of `template` and returns it resolved.
+///
+/// With `overloaded`, an argument that the parameter cannot take is not reported: it is returned as `.incompat`.
+/// That is an argument that does not have the type of the parameter, an inferred lambda whose body does not
+/// have the result type of the parameter, a literal that cannot be made for the parameter, and an argument
+/// whose type does not have the form that the infer parameters are bound from (`inferCtArgs`).
+/// An error inside the argument is reported, and so is an error of the declaration.
+/// The argument of a template parameter (`%T type`) is always checked: one of another type is reported even with
+/// `overloaded`.
 fn matchTemplateArg(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, template: *cy.sym.FuncTemplate,
     template_ctx: *sema_resolve.ResolveContext, param_idx: usize, overloaded: bool, comptime sema_func: bool) !Argument {
 
@@ -2709,7 +2717,6 @@ fn matchTemplateArg(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, template
     return resolved_arg;
 }
 
-/// The argument that an overload does not take (`matchTemplateArg`).
 /// Evaluates a compile-time argument for a parameter of type `target_t`. With `overloaded`, an argument of another
 /// type is null instead of a type error.
 fn evalCtArg(c: *cy.Chunk, node: *ast.Node, target_t: *cy.Type, overloaded: bool) !?cy.TypeValue {
@@ -2726,6 +2733,7 @@ fn evalCtArg(c: *cy.Chunk, node: *ast.Node, target_t: *cy.Type, overloaded: bool
     return val;
 }
 
+/// Returns `arg` marked as an argument that the overload does not take (`matchTemplateArg`).
 fn incompatArg(arg: Argument) Argument {
     var incompat_arg = arg;
     incompat_arg.resolve_t = .incompat;

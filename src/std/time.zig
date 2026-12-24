@@ -177,7 +177,7 @@ fn nameOfLink(target: []const u8) []const u8 {
 /// - `U`: UTC (`TZ` is set and empty).
 /// - `T<value>`: the value of `TZ`, a zone name or a POSIX rule.
 /// - `L<name>`: a TZif file, which `tz_local_data_` reads. `TZ` is an absolute path, or the file is `/etc/localtime`.
-///   `<name>` is the zone that the link points at, or empty.
+///   `<name>` is the zone name in that path or in the target of the `/etc/localtime` link, or empty.
 fn tzLocal(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(cy.heap.Str);
     const alloc = t.alloc;

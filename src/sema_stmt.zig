@@ -1094,8 +1094,6 @@ pub fn semaBreakTo(c: *cy.Chunk, block_idx: usize, node: *ast.Node) !void {
     c.block().endReachable = false;
 }
 
-/// Begins the block that wraps a loop statement. A `break` that leaves the loop after it moved outer locals jumps
-/// to the end of this block, past the destructors that `popLoopWrap` puts after the loop for the other ways out.
 /// `k` of `for (a..b).step_by(k)`. A constant below 1 is a compile error. Any other value goes through
 /// `@range_step`, which panics when it is below 1, once before the loop.
 fn semaRangeStep(c: *cy.Chunk, node: *ast.Node, range_t: *cy.Type) !*ir.Expr {
@@ -1111,6 +1109,8 @@ fn semaRangeStep(c: *cy.Chunk, node: *ast.Node, range_t: *cy.Type) !*ir.Expr {
     return call.ir;
 }
 
+/// Begins the block that wraps a loop statement. A `break` that leaves the loop after it moved outer locals jumps
+/// to the end of this block, past the destructors that `popLoopWrap` puts after the loop for the other ways out.
 fn pushLoopWrap(c: *cy.Chunk, node: *ast.Node) !usize {
     const idx = try sema_local.pushBlock(c, node);
     c.block().move_branch = .plain;
@@ -1601,7 +1601,6 @@ fn semaIfBlock(c: *cy.Chunk, cond_n: *ast.Node, stmts: []const *ast.Node, outer:
     return semaIfBlock2(c, cond_n, stmts, outer, is_last, end_reachable, null, null, node);
 }
 
-/// `cond_moves_end` receives the length of `Chunk.branch_moves` after the condition.
 /// Checks the condition of an `if` or `while` statement. The hidden locals that the condition declares (`_temp` of
 /// `hh.items()`, the `_mark` of a `scope` call that returns a borrow) end with it, like those of a statement, so the
 /// body can change what they borrowed (`while hh.items().len() < 4: h2.xs = ...`). The value of the condition is kept
@@ -1628,6 +1627,8 @@ fn semaCondExpr(c: *cy.Chunk, cond_n: *ast.Node) !sema.ExprResult {
     return sema_expr.semaLocal(c, res.id, cond_n);
 }
 
+/// `semaIfBlock` with two results: `if_stmt` receives the `if_block` statement, and `cond_moves_end` the length of
+/// `Chunk.branch_moves` after the condition.
 fn semaIfBlock2(c: *cy.Chunk, cond_n: *ast.Node, stmts: []const *ast.Node, outer: usize,
     is_last: bool, end_reachable: *bool, if_stmt: ?**ir.Stmt, cond_moves_end: ?*usize, node: *ast.Node) !void {
 
@@ -2064,10 +2065,11 @@ pub fn semaPropagateError(c: *cy.Chunk, err: sema.ExprResult, node: *ast.Node) !
 ///
 /// A `return`, `break` or `continue` that leaves the body destructs `s`, which joins the fibers first.
 ///
-/// The error of `s.join()!` has the union of the error sets of the fibers that the body starts with `s.start`
-/// (`OpenScopeBlock.fiber_err_t`), so the block works in a function that returns `E!T`. When the body names `s`
-/// in another way, other code can start a fiber with any error, so the error is an open `error`. The error of the
-/// body at `mid` has the sets of its failing `!` and of the joins at its early exits.
+/// The error of `s.join()!` has the union of the error sets of the fibers and threads that the body starts with
+/// `s.start` and `s.spawn`, and `error.TimedOut` when the body calls `s.timeout` (`OpenScopeBlock.fiber_err_t`). So the
+/// block works in a function that returns `E!T`. The calls `s.active()` and `s.cancel_after(d)` add no error. When the
+/// body names `s` in another way, other code can start a fiber with any error, so the error is an open `error`. The
+/// error of the body at `mid` has the sets of its failing `!` and of the joins at its early exits.
 fn sema_scope_stmt(c: *cy.Chunk, stmt: *ast.ScopeStmt) !void {
     const node: *ast.Node = @ptrCast(stmt);
     if (stmt.name.type() != .ident) {
@@ -2245,19 +2247,19 @@ pub const OpenScopeBlock = struct {
     /// Index of the body's block in `semaBlocks`.
     body_block: usize,
     proc_depth: usize,
-    /// The union of the error sets of the fibers that `s.start` started so far. Null while none can fail,
-    /// `error` when one returns an open `!void`.
+    /// The union of the error sets of the fibers and threads that `s.start` and `s.spawn` started so far, with
+    /// `error.TimedOut` after `s.timeout`. Null while none can fail, `error` when one returns an open `!T`.
     fiber_err_t: ?*cy.Type = null,
-    /// The uses of the name `s`, and how many of them are `s.start(...)` or `s.active()`. Any other use can
-    /// hand the scope to code that starts a fiber with any error.
+    /// The uses of the name `s`, and how many of them are a call of `s.start`, `s.spawn`, `s.active`, `s.cancel_after`
+    /// or `s.timeout`. Any other use can hand the scope to code that starts a fiber with any error.
     uses: u32 = 0,
     known_uses: u32 = 0,
     /// A lambda names `s`.
     captured: bool = false,
     /// An early exit joined the fibers and handed the error to the block's own `mid` (`semaScopeExitJoin`).
     exit_joined: bool = false,
-    /// The `E!T` return type through which the error of the block leaves (`TryCtx.check_ret`). `s.start` checks
-    /// the error of the fiber against it.
+    /// The `E!T` return type through which the error of the block leaves (`TryCtx.check_ret`). `s.start`,
+    /// `s.spawn` and `s.timeout` check the error that they add against it.
     check_ret: ?*cy.Type = null,
 };
 
@@ -2300,8 +2302,8 @@ pub fn noteScopeTimeout(c: *cy.Chunk, rec: *ast.Node, rec_res: sema.ExprResult, 
     open.fiber_err_t = try cy.sema_err.joinErrTypes(c, open.fiber_err_t, err_t, node);
 }
 
-/// The error type of the fibers of a `scope` block. It is null when none can fail, and `error` when the body names `s`
-/// in a way other than `s.start` and `s.active()`.
+/// The error type of the fibers of a `scope` block (`OpenScopeBlock.fiber_err_t`). It is null when none can fail, and
+/// `error` when a lambda names `s` or the body names it in a way that `OpenScopeBlock.known_uses` does not count.
 fn scopeFiberErrType(c: *cy.Chunk, open: OpenScopeBlock) ?*cy.Type {
     if (open.captured or open.uses > open.known_uses) return c.sema.error_t;
     return open.fiber_err_t;
@@ -2703,9 +2705,10 @@ fn appendOuterMoves(c: *cy.Chunk, list: *std.ArrayListUnmanaged(sema.LocalId), m
     }
 }
 
-/// Generates the jump of a failing `!` from the body block `body_block` of a `try` statement to the handler. The outer
-/// locals that the body moved on the way are noted (`Chunk.try_exits`). `sema_try_stmt` later fills the slot before the
-/// `break` with the destructors of the locals that only the other failing `!` of the body moved.
+/// Generates the jump of a failing `!` from the body block `body_block` of a `try` or `scope` statement to the handler.
+/// The outer locals that the body moved on the way are noted (`Chunk.try_exits`). `sema_try_stmt` or `sema_scope_stmt`
+/// later fills the slot before the `break` with the destructors of the locals that only the other failing `!` of the
+/// body moved.
 fn semaTryExit(c: *cy.Chunk, body_block: usize, node: *ast.Node) !void {
     try sema_assign.checkAssignMoveJump(c, body_block, node);
     const b = &c.semaBlocks.items[body_block];
@@ -2722,13 +2725,14 @@ fn semaTryExit(c: *cy.Chunk, body_block: usize, node: *ast.Node) !void {
     c.block().endReachable = false;
 }
 
-/// A branch of an `if`, `if` unwrap or `switch` statement, for the moves of outer locals (`joinBranchMoves`).
+/// A branch of an `if` statement or expression, or of a `switch`, for the moves of outer locals (`joinBranchMoves`).
 pub const IfBranch = struct {
     /// The head of the body of the branch (of an `if_block` or a `switch_case`), or null for the `else` statements
     /// of an `if` statement, which run in its outer block.
     body: ?*?*ir.Stmt,
     end_reachable: bool,
-    /// The range of `Chunk.branch_moves` that the branch moved.
+    /// The outer locals that the branch moved, a range of the `kept` list of `endIfBranch` (`moved` of
+    /// `joinBranchMoves`). Empty when the branch does not reach its end.
     moves_start: u32,
     moves_end: u32,
     /// The end of the locals that are alive where the branch ends (`destructBranchEnd`).

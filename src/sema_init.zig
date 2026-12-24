@@ -139,7 +139,7 @@ pub fn semaInitStruct(c: *cy.Chunk, struct_t: *cy.types.Struct, initializer: *as
     const undecl_start = c.listDataStack.items.len;
     _ = undecl_start;
 
-    // Initially set to NullId so missed mappings are known from a linear scan.
+    // Initially null, so that a linear scan finds the fields that the initializer does not name.
     const fieldNodes = c.listDataStack.items[fieldsDataStart..];
     @memset(fieldNodes, .{ .node = null });
 
@@ -225,8 +225,8 @@ pub fn semaFieldDefault(c: *cy.Chunk, struct_t: *cy.types.Struct, idx: usize) !s
     return sema_move.semaOwn(c, res, field.init_n.?);
 }
 
-/// `initializerId` is a record literal node.
-/// If `ref_t` is provided, it becomes a ref initializer.
+/// Makes a value of `struct_t` from the record literal `initializer`, with the `@init_record` of the type when it has
+/// one.
 pub fn semaObjectInit2(c: *cy.Chunk, struct_t: *cy.types.Struct, initializer: *ast.InitLit) !sema.ExprResult {
     const sym = struct_t.base.sym();
     if (try c.getResolvedSym(@ptrCast(sym), "@init_record", @ptrCast(initializer))) |init_pairs| {

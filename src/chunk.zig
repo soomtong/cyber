@@ -158,9 +158,6 @@ pub const Chunk = struct {
 
     ir: cy.ir.Buffer,
 
-    /// VM locals. From a block's `localStart` offset, this is indexed by the virtual reg 
-    /// which includes function prelude regs and params for simplicity.
-
     /// Local vars.
     varStack: std.ArrayList(sema.Local),
     varShadowStack: std.ArrayList(cy.sema.VarShadow),
@@ -188,8 +185,8 @@ pub const Chunk = struct {
     /// Where a local of the current procs was moved (`move x`, or an implicit move of a `NoCopy` value), for the
     /// error of a later use. Cleared when the id is given to a new local.
     moved_sites: std.AutoHashMapUnmanaged(u32, *cy.ast.Node) = .empty,
-    /// The outer locals that a branch of an `if` statement moved, until the statement joins its branches
-    /// (`sema_stmt.semaIfStmt`).
+    /// The outer locals that the branches of a statement or expression (`if`, `switch`, `!else`, `try`) moved, until
+    /// its branches are joined. `Block.moves_start` is where the moves of a block begin.
     branch_moves: std.ArrayList(u32) = .empty,
     /// The options of the `?.` chains that are being checked, innermost last (`sema_expr.semaOptChain`). An
     /// `opt_chain_ref` reads the payload of the last one.
@@ -200,12 +197,13 @@ pub const Chunk = struct {
     /// The `break` statements that left a loop after they moved outer locals, from `Block.moved_breaks_start` of the
     /// wrap block of the loop.
     moved_breaks: std.ArrayList(sema.MovedBreak) = .empty,
-    /// The failing `!`s of the body of a `try` statement, each with the outer locals that the body moved before it
-    /// (`sema_stmt.semaTryExit`). Kept until the body ends.
+    /// The failing `!`s of the body of a `try` or `scope` statement, each with the range of `try_moves` that has the
+    /// outer locals that the body moved before it (`sema_stmt.semaTryExit`). Kept until the body ends.
     try_exits: std.ArrayList(sema.MovedBreak) = .empty,
     /// The hidden locals that hold the results of the `!else` statements being analyzed
     /// (`sema_stmt.semaElseBlockStmt`), innermost last.
     else_stmt_results: std.ArrayList(sema.LocalId) = .empty,
+    /// The outer locals of the entries of `try_exits`.
     try_moves: std.ArrayList(u32) = .empty,
     /// The moves made while an overload candidate is matched, so that a candidate that does not match leaves the
     /// locals as they were (`sema_move.undoMoves`). Recorded only while `move_undo_depth` is not 0.
@@ -224,7 +222,7 @@ pub const Chunk = struct {
     /// The hidden locals of the marks of the call that is being analyzed (`sema_alias.endCallMarks`).
     call_marks: std.ArrayList(cy.sema_alias.CallMark) = .empty,
     /// The marks of places behind a reference that a local keeps a borrow of (`r := &a.*[0]`). A mark lasts until no
-    /// local borrows its owner (`sema_alias.holdLocalBorrow`).
+    /// local borrows its owner (`sema_alias.endFreeHolds`).
     alias_holds: std.ArrayList(cy.sema_alias.AliasHold) = .empty,
     /// The borrows that the statement being analyzed keeps in a local, marked when it ends (`sema_alias.endStmtHolds`).
     alias_pending: std.ArrayList(cy.sema_alias.AliasPending) = .empty,
@@ -484,12 +482,11 @@ pub const Chunk = struct {
 
     indent: u32,
 
-    /// Fallback for name resolving. Used by libcyber's `clFindType`.
+    /// Fallback for name resolving. Set for the chunk of `cl_find_type` (`Compiler.api_chunk`).
     resolve_name_fn: ?*const fn(c: *Chunk, name: []const u8) ?sema_resolve.NameResult = null,
 
     reserved_syms: bool = false,
 
-    /// LLVM
     
     user_data: ?*anyopaque,
 
@@ -936,8 +933,8 @@ pub const Chunk = struct {
         return error.CompileError;
     }
 
-    /// `reportErrorFmt` with the edit that fixes the error. `fix.text` is copied. A fix with an empty or reversed
-    /// range that the source does not hold is dropped.
+    /// `reportErrorFmt` with the edit that fixes the error. `fix.text` is copied. A fix is dropped when it has no
+    /// position, when its range is reversed or when the range ends after the source. An empty range inserts `fix.text`.
     pub fn reportErrorFix(self: *Chunk, format: []const u8, args: []const fmt.FmtValue, node: *ast.Node, fix: cy.compiler.ReportFix) error{CompileError, OutOfMemory, FormatError, WriteFailed} {
         const id = try self.addReportFmt(format, args, node);
         const src_len = self.compiler.chunks.items[node.src()].src.len;

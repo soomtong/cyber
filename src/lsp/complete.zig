@@ -8,8 +8,9 @@
 //!   1. The rest of the line after the cursor is dropped and the brackets opened on the line are closed.
 //!   2. The line is replaced by the receiver (or the placeholder) alone.
 //!
-//! This is text surgery, not parsing. A completion does not recognize a cursor inside a string or a comment, and a
-//! line that opens a block cannot be replaced. Signature help finds its call with the tokenizer (`enclosingCall`).
+//! This is text surgery, not parsing. A completion does not recognize a cursor inside a string or a comment. Patches 1
+//! and 2 drop the `:` of a line that opens a block, so the copy does not parse when the block already has a body.
+//! Signature help finds its call with the tokenizer (`enclosingCall`).
 //! See docs/specs/2026-11-12-lsp-design.md.
 
 const std = @import("std");

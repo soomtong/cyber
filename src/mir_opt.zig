@@ -312,7 +312,7 @@ const Visitor = struct {
                 } else if (p.proj.len != 0) {
                     _ = set(self.addr, p.local, conflict);
                 } else if (self.stmt == term_site) {
-                    // A call's destination. An assignment's is taken by `forwardAddrs`, an intrinsic's here.
+                    // A call's destination. `forwardAddrs` takes the one of an assignment or an intrinsic itself.
                     _ = set(self.addr, p.local, conflict);
                 }
             },
@@ -399,9 +399,9 @@ fn take(comptime T: type, alloc: std.mem.Allocator, list: *std.ArrayList(T), n: 
 
 const UseKind = enum { read, write, borrow };
 
-/// Calls `v.use(place, kind)` for each place of a statement: the destination first, then the operands in order. The
-/// place is passed by pointer so that a pass can change it. That is allowed because the operand lists of a body are in
-/// its arena.
+/// Calls `v.use(place, kind)` for each place of a statement. The destination of an assignment comes before its
+/// operands, and the destination of an intrinsic after them. The place is passed by pointer so that a pass can change
+/// it. That is allowed because the operand lists of a body are in its arena.
 fn stmtPlaces(s: *mir.Stmt, v: anytype) !void {
     switch (s.kind) {
         .assign => |*a| {

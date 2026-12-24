@@ -639,7 +639,7 @@ const Gen = struct {
             }
         }
 
-        // The pads are laid out after the body (`mir.layout`), so the table stays sorted by pc.
+        // The sites are in the order of their pcs, so the table stays sorted by pc.
         for (self.cancel_sites.items) |site| {
             const pad: u32 = switch (site.cancel) {
                 .none => continue,
@@ -717,11 +717,11 @@ const Gen = struct {
         // Live ranges: the first and the last point of the layout where each local may be live. A point is the start
         // of a block, a statement, or the end of a block. A local that is live at no point gets no range and shares
         // registers with anything.
-        // The side code (cancel pads, the deinit code) comes after the body. A local of the body that is live there is
-        // live at each site that goes there, so its range in the body holds its registers. Stretching the range to the
-        // side code would keep the registers from everything in between. Only the locals that start in the side code
-        // get ranges there, and those keep off the registers of every local of the body that the side code has live
-        // (`pinned`).
+        // The side code (the cancel pads) comes after the body. A local of the body that may be live there is live at
+        // some of the sites that go there, and its range in the body holds its registers at those sites. Stretching the
+        // range to the side code would keep the registers from everything in between. Only the locals that start in the
+        // side code get ranges there, and those keep off the registers of every local of the body that the side code
+        // has live (`pinned`).
         const none = std.math.maxInt(u32);
         const ranges = try take(LiveRange, alloc, &cache.ranges, nl);
         // The locals in the order their ranges start: the points are visited in order, and the locals live at the
@@ -1135,8 +1135,8 @@ const Gen = struct {
         }
         // The scan places a lead in its slot when the lead starts, and the frame of that call starts above the locals
         // then live across the call. Another lead can start later, be live across the call and not go into its frame.
-        // It would be placed under the frame or in it, and the call would move every value (`frameStart`). Such a
-        // call gives up its slots, and its frame starts above everything. An example (`n2b`-like) is
+        // The scan can place it above the start of the frame, and the call would then move every value (`frameStart`).
+        // Such a call gives up its slots, and its frame starts above everything. An example is
         // `t := a; k := one(); f(.., t, k)` with `k` used after the call.
         // Only the leads that start before that other lead give up their slots. The frame of the call is then placed
         // when the first lead left starts, above the other lead. A lead that gives up the slot of a later call goes
@@ -1788,10 +1788,6 @@ const Gen = struct {
 
     /// Generates the `lift` of an `init`: the operands are read, then the box is made and the fields are stored into
     /// it. A box made first would leak when a cancel comes while a field is computed (N-67).
-    ///
-    /// `genInit` puts a struct's fields into the registers from `dst` instead. It reads every operand before it writes
-    /// a field, since an operand can be in the destination (`s = {x=s.y, y=s.x}`). Fields that cover whole registers
-    /// are moved there. Otherwise the fields are stored through the address of `dst` with the gaps zeroed.
     fn genInitBox(self: *Gen, t: *cy.Type, dst: Reg, ops: []const mir.Operand, node: *ast.Node) !void {
         const c = self.c;
         const fields = try self.initFields(t, ops);
@@ -1845,6 +1841,9 @@ const Gen = struct {
         return buf.items;
     }
 
+    /// Generates an `init` into the registers from `dst`. It reads every operand before it writes a field, since an
+    /// operand can be in the destination (`s = {x=s.y, y=s.x}`). Fields that cover whole registers are moved there.
+    /// Otherwise the fields are stored through the address of `dst` with the gaps zeroed.
     fn genInit(self: *Gen, t: *cy.Type, dst: Reg, ops: []const mir.Operand, node: *ast.Node) !void {
         const c = self.c;
         const fields = try self.initFields(t, ops);

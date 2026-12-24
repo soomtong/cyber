@@ -1342,7 +1342,7 @@ pub fn getResolvedName(c: *cy.Chunk, name: []const u8, node: *ast.Node) !?NameRe
     }
 
     // Finally invoke optional fallback logic.
-    // This is useful for implementing libcyber's `clFindType`.
+    // This is useful for implementing libcyber's `cl_find_type`.
     if (search_c.resolve_name_fn) |resolve_name_fn| {
         return resolve_name_fn(c, name);
     }

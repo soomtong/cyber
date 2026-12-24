@@ -1,5 +1,5 @@
 /**
- * @file Tree-sitter grammar for the Cyber language (soomtong/cyber fork, 0.4 syntax).
+ * @file Tree-sitter grammar for the Cyber language (soomtong/cyber fork).
  * @license MIT
  *
  * Rewritten from scratch against src/tokenizer.zig and src/parser.zig.

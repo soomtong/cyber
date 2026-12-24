@@ -3978,8 +3978,8 @@ fn takesRight(sym: *cy.sym.FuncSym, right_t: *cy.Type) bool {
 }
 
 /// `a op b` with a free operator function `` fn `op`(a A, b B) `` from the module that declares the type of `a` or
-/// of `b`. Null when neither module declares `op`. The module of the left type comes first, unless only the
-/// module of the right type has an overload for the right type.
+/// of `b`. Null when neither module declares `op`. When both do, the module of the left type is used if one of its
+/// overloads takes the right type, and the module of the right type otherwise.
 /// A null `left` or `right` is a number literal, analyzed as an argument of the chosen function.
 fn semaFreeOp(c: *cy.Chunk, op: cy.BinaryExprOp, left_n: *ast.Node, left: ?sema.ExprResult, right_n: *ast.Node,
     right: ?sema.ExprResult, node: *ast.Node) !?sema.ExprResult {
@@ -4016,7 +4016,7 @@ fn checkNoneCompare(c: *cy.Chunk, left_t: *cy.Type, left_n: *ast.Node, right_n: 
     return c.reportErrorFmt("This value is `{}`, which is never `none`. Compare with a value of the same type{}.", &.{v(type_name), v(example)}, right_n);
 }
 
-/// Whether `semaNone` can make a `none` value of type `t`.
+/// Whether `semaNone` can make a `none` value of the type `type_`.
 fn noneFits(type_: *cy.Type) bool {
     return switch (type_.kind()) {
         .option => true,
@@ -4215,8 +4215,10 @@ pub const InferRetForm = enum {
 /// with the lambdas inside it, and the body is checked again with the signature.
 ///
 /// The value of a `return` is not checked without a signature, so only the second check notes a `!` in that value. The
-/// second check is then dropped the same way, and a third one uses `!U`. A body that does not leave the lambda early is
-/// checked once.
+/// second check is then dropped the same way, and a third one uses `!U`.
+///
+/// The body is also checked again when `form` changes its type (a plain `U` for `fn(T) -> !%U`, `InferRetForm.wrap`).
+/// A body that does not leave the lambda early and keeps its type is checked once.
 fn semaLambdaInferRetBody(c: *cy.Chunk, lambda: *ast.LambdaExpr, params: []const sema.FuncParam, form: InferRetForm) !sema.ExprResult {
     const func = try c.addUserLambda(@ptrCast(c.sym), @ptrCast(lambda));
     // Taken after the lambda is added: the lambda is kept for the next check, and the lambdas inside it are dropped.
@@ -4552,10 +4554,9 @@ pub fn sema_at_symbol(c: *cy.Chunk, name: []const u8, node: *ast.Node) !sema.Exp
     return c.semaConst(@intCast(id), c.sema.symbol_t, node);
 }
 
-/// `opt ?else '' == 'x'` parses as `opt ?else ('' == 'x')`. When the default is a comparison and the payload
-/// is not a `bool`, say so instead of only ``Expected type `str`, got `bool`.``.
-/// The option type of `x !else none` and `if (c) x else none` without a target type to give it: `?T` for a value
-/// of `T` that `none` can not be on its own (an option, a raw pointer, an `@extern` function pointer or a result).
+/// The option type `?T` of `x !else none` and `if (c) x else none` without a target type to give it, where `T` is
+/// `payload_t`. Null when `default_n` is not `none`, or when `T` can be `none` on its own (an option, a raw pointer or
+/// an `@extern` function pointer), or is a result, `never` or `void`.
 fn noneDefaultOption(c: *cy.Chunk, payload_t: *cy.Type, default_n: *ast.Node) !?*cy.Type {
     if (ungroup(default_n).type() != .noneLit) return null;
     switch (payload_t.kind()) {
@@ -4568,6 +4569,9 @@ fn noneDefaultOption(c: *cy.Chunk, payload_t: *cy.Type, default_n: *ast.Node) !?
     return try cy.sema.getOptionType(c, payload_t);
 }
 
+/// Reports a comparison or a logical operation as the default of `op` (`?else`, `!else`) when the payload is not a
+/// `bool`. `opt ?else '' == 'x'` parses as `opt ?else ('' == 'x')`, and the error says so instead of only
+/// ``Expected type `str`, found `bool`.``.
 fn checkElseDefaultPrec(c: *cy.Chunk, op: []const u8, default_n: *ast.Node, payload_t: *cy.Type) !void {
     if (default_n.type() != .binExpr or payload_t.id() == bt.Bool) return;
     const bin = default_n.cast(.binExpr);

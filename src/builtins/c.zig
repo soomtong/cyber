@@ -100,8 +100,8 @@ fn newTccState(vm: *cy.VM) !*tcc.TCCState {
     return state;
 }
 
-/// Whether there is something for `initBindLib` to compile: an extern function, a variant of a variadic one or
-/// the dispatch of an extern function pointer type that no earlier call bound.
+/// Whether there is something for `initBindLib` to compile: an extern function, an extern variable, a variant of a
+/// variadic function or the dispatch of an extern function pointer type that no earlier call bound.
 fn hasUnbound(c: *cy.Compiler) !bool {
     for (c.chunks.items) |chunk| {
         if (!chunk.has_extern_func or !chunk.rt_ready) {

@@ -27,9 +27,7 @@ pub const StmtCode = enum(u8) {
     /// Main block. Only one chunk has IR for the main block.
     mainBlock,
 
-    /// A [numParams]u8 array follows.
-    /// Each elem is a boolean indicating whether the respective param
-    /// will be written to at some point in the function.
+    /// A function with its parameters and its body (`FuncBlock`).
     funcBlock,
 
     declare_local,
@@ -375,8 +373,7 @@ pub const Cast = extern struct {
     isRtCast: bool,
 };
 
-/// Can have a chain of nested struct field indexes.
-/// The array of nested indexes are located after this struct.
+/// The field `idx` of the receiver `rec`. For a nested field (`a.b.c`), `rec` is a `Field` too.
 pub const Field = extern struct {
     base: Expr = undefined,
     /// Receiver.

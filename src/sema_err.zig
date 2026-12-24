@@ -230,10 +230,13 @@ fn reportErrorPayload(c: *cy.Chunk, expr_t: *cy.Type, target_t: *cy.Type, node: 
     }, node);
 }
 
-/// The implicit conversions of error sets, for `sema_lit.semaFitTarget`:
-/// `E` -> `error`, `E1` -> `E2` (E1 ⊆ E2), `error`/`E` -> `E2!T`, `E1!T` -> `E2!T` and `E!T` -> `!T`.
-/// Returns null when `expr` is not an error value or a result of the same payload type. Reports when it is one
-/// that does not fit.
+/// The implicit conversions of error sets, for `sema_lit.semaFitTarget`. `E1` must fit `E2` (`errTypeFits`), and either
+/// can be `error`:
+/// - `E1` -> `E2`, `?E2` and `E2!T`
+/// - `E1!T` -> `E2!T` and `?E2!T`
+///
+/// Returns null when `expr` is not an error value or a result of the same payload type, and for `E` -> `?E`,
+/// which needs no conversion of the set. Reports when it is one that does not fit.
 pub fn fitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, node: *ast.Node) !?sema.ExprResult {
     const expr_t = expr.type;
     if (isErrorValueType(target_t)) {

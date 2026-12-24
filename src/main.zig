@@ -207,7 +207,7 @@ test "CLI: -e and -c ask for a file." {
     try std.testing.expect(!isEvalOption("-r"));
 }
 
-/// Present and not empty.
+/// Whether `arg` is an option of a removed backend. The CLI reports it instead of ignoring it.
 fn isRemovedBackendOption(arg: []const u8) bool {
     return std.mem.eql(u8, arg, "-tcc") or std.mem.eql(u8, arg, "-cc");
 }
@@ -219,6 +219,7 @@ test "CLI: -tcc and -cc are reported as removed." {
     try std.testing.expect(!isRemovedBackendOption("-c"));
 }
 
+/// Whether the environment variable `key` is present and not empty.
 fn envIsSet(alloc: std.mem.Allocator, key: []const u8) bool {
     const val = stdx.getEnvVarOwned(alloc, key) catch return false;
     defer alloc.free(val);
@@ -353,6 +354,7 @@ fn resumeAtTimers(vm: *c.VM, first: c.ResultCode, eval_res: *c.EvalResult) c.Res
     return res;
 }
 
+/// Drops the suspended eval and prints the panic report that names its `await`.
 fn reportAbandonedAwait(vm: *c.VM) void {
     c.vm_abandon(vm);
     if (!c.silent()) {

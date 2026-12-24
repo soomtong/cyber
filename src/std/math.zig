@@ -202,7 +202,7 @@ pub fn isInt(t: *cy.Thread) callconv(.c) C.Ret {
     return C.RetOk;
 }
 
-/// Returns the absolute value of x.
+/// Returns whether x is not a number.
 pub fn isNaN(t: *cy.Thread) callconv(.c) C.Ret {
     const ret = t.ret(bool);
     ret.* = std.math.isNan(t.param(f64));

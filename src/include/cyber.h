@@ -155,18 +155,17 @@ typedef struct CLResolverParams {
     /// The unresolved URI.
     CLBytes uri;
 
-    // Buffer to write a dynamic result to.
+    // Buffer that the resolver writes the resolved URI to.
     char* buf;
     size_t bufLen;
 } CLResolverParams;
 
-// Given the current module's resolved URI and the "to be" imported module specifier,
-// set `params.resUri`, `params.resUriLen`, and return true.
-// If the result uri is dynamic, write to `params.buf` to build the uri and set `params.resUri` to `params.buf`.
-// If the result uri is a shared reference, `params.buf` does not need to be used.
-// Return false if the uri cannot be resolved.
-// Most embedders do not need a resolver and can rely on the default resolver which
-// simply returns `params.spec` without any adjustments.
+// Resolves the module specifier `params.uri`, which the module `params.curUri` imports, to the URI of a module.
+// Write the resolved URI to `params.buf`, set `*res_uri_len` to its length in bytes, and return true. The buffer holds
+// `params.bufLen` bytes, and no null terminator is needed.
+// Return false if the URI cannot be resolved or does not fit in the buffer.
+// Most embedders do not need a resolver and can rely on the default resolver, which copies `params.uri` to
+// `params.buf` without any change.
 typedef bool (*CLResolverFn)(CLVM* vm, CLResolverParams params, size_t* res_uri_len);
 
 typedef bool (*CLDlResolverFn)(CLVM* vm, CLBytes uri, CLBytes* out);
@@ -176,7 +175,7 @@ typedef bool (*CLDlResolverFn)(CLVM* vm, CLBytes uri, CLBytes* out);
 typedef void (*CLModuleOnLoadFn)(CLVM* vm, CLSym* mod);
 
 // Callback invoked just before the module is destroyed.
-// This could be used to cleanup (eg. release) injected symbols from `CLPostLoadModuleFn`,
+// This could be used to cleanup (eg. release) injected symbols from `CLModuleOnLoadFn`.
 typedef void (*CLModuleOnDestroyFn)(CLVM* vm, CLSym* mod);
 
 typedef enum {
@@ -194,9 +193,11 @@ typedef enum {
 } CLBindFuncKind;
 
 typedef struct CLBindFunc {
-    // CLHostFn or CLCtFn
+    // The function that `kind` asks for: a `CLHostFn` for `CL_BIND_FUNC_VM`, a `CLConstEvalFn` for
+    // `CL_BIND_FUNC_CONST_EVAL`, a `CLBuiltinFn` for `CL_BIND_FUNC_BUILTIN`. Not used for `CL_BIND_FUNC_DECL`.
     const void* ptr;
-    // CLCtEvalFn
+    // Optional function that evaluates a call at compile time: a `CLBuiltinEvalFn` for `CL_BIND_FUNC_BUILTIN`, a
+    // `CLConstEvalFn` for `CL_BIND_FUNC_VM` and `CL_BIND_FUNC_DECL`. Not used for `CL_BIND_FUNC_CONST_EVAL`.
     const void* ptr2;
     CLBindFuncKind kind;
 } CLBindFunc;
@@ -422,13 +423,13 @@ CLBytes cl_vm_resolve(CLVM* vm, CLBytes uri);
 // This is only relevant for binding dynamic libs.
 void cl_vm_set_dl_resolver(CLVM* vm, CLDlResolverFn resolver);
 
-// The default module resolver. It returns `spec`.
+// The default module resolver. It copies `params.uri` to `params.buf` and does not check `params.bufLen`.
 bool cl_default_resolver(CLVM* vm, CLResolverParams params, size_t* res_uri_len);
 
 CLModuleLoaderFn cl_vm_get_loader(CLVM* vm);
 void cl_vm_set_loader(CLVM* vm, CLModuleLoaderFn loader);
 
-// The default module loader. It knows how to load the `builtins` module.
+// The default module loader. It loads the modules that have a `cl_mod_bind_*` function, such as `core` and `math`.
 bool cl_default_loader(CLVM* vm, CLSym* mod, CLBytes resolved_uri, CLLoaderResult* res);
 
 CLPrintFn cl_vm_printer(CLVM* vm);
@@ -578,7 +579,8 @@ int64_t cl_vm_next_timer(CLVM* vm);
 
 // Waits up to `ns` nanoseconds for what the VM completes itself while the eval is suspended: the sockets that its
 // fibers wait for (`net` in a fiber) and the spawned threads that they await. Returns at once when such a future is
-// completed. Without sockets it sleeps `ns`.
+// completed. Without sockets it sleeps for at most `ns`, and a spawned thread that makes progress ends the sleep early.
+// Only the library without threads (WebAssembly) always sleeps the whole `ns`.
 // A host that has nothing of its own to wait for calls this instead of sleeping until `cl_vm_next_timer`, and then
 // resumes the eval. A host with its own event loop resumes the eval by `cl_vm_next_timer`, which is at most 100 ms
 // while fibers wait for sockets.
@@ -648,7 +650,7 @@ CLResultCode cl_vm_validate(CLVM* vm, CLBytes src);
 
 /// Convenience function to return the last error summary.
 /// Returns `cl_vm_compile_error_summary` if the last result was a CL_ERROR_COMPILE,
-/// or `cl_thread_panic_summary` if the last result was a CL_ERROR_PANIC,
+/// or `cl_thread_panic_summary` if the last result was a CL_ERROR_PANIC or a CL_ERROR_INTERRUPT,
 /// or the null string.
 CLBytes cl_vm_error_summary(CLVM* vm);
 
@@ -760,7 +762,8 @@ typedef struct CLReport {
 
 /// Sets whether the compiler goes on after a compile error to report more than one. Off by default. The setting is
 /// kept across `cl_vm_reset`. When it is on, what happens after an error depends on where the error is:
-/// - Syntax: every syntax error is reported. A source with one is not checked further.
+/// - Syntax: the syntax errors are reported, up to 100. A source with one is not checked further. An error in a token,
+///   such as a string without its closing quote, is reported alone, because the source is not parsed then.
 /// - A declaration (a signature, the fields of a type, the type of a global or a const, a type alias): it is skipped
 ///   and the next one is resolved. A declaration that refers to one that failed is not reported again. No body is
 ///   checked.
@@ -948,25 +951,31 @@ typedef struct CLHint {
 } CLHint;
 
 /// Lists notes on the main source of the last compile: inferred types of locals, statements that wait for the
-/// fibers of a `scope` block, the parameter names at the arguments of calls, and, when the compile succeeded, the
-/// locals and `use`s that are never used. A failed compile did not reach every use, so it lists no unused ones.
+/// fibers of a `scope` block, the parameter names at the arguments of calls, the pattern literals of `regex.compile`
+/// and `peg.compile`, the `else` of a `switch` on an error set, and, when the compile succeeded, the locals and `use`s
+/// that are never used. A failed compile did not reach every use, so it lists no unused ones.
 /// Sorted by position. Needs `cl_vm_set_symbol_info`.
 /// The notes are owned by the VM and stay valid until the next call of this function, eval, compile, validate or
 /// reset.
 size_t cl_vm_symbol_hints(CLVM* vm, const CLHint** out);
 
-// For embedded, Cyber by default uses malloc (it can be configured to use the high-perf mimalloc).
-// If the host uses a different allocator than Cyber, use `cl_vm_alloc` to allocate memory
-// that is handed over to Cyber so it knows how to free it.
-// This is also used to manage accessible buffers when embedding WASM.
-// Only pointer is returned so wasm callsite can just receive the return value.
+// Allocate memory with the allocator of the VM. `cl_vm_init` uses `malloc`, `cl_vm_initx` and `cl_vm_init_mem` use what
+// the host passed.
+// Memory that is handed over to the VM must come from `cl_vm_allocb`, because the VM frees it with its own allocator:
+// the source of a `CLLoaderResult` with `manage_src`, and the path that a `CLDlResolverFn` returns. The VM frees them
+// by the `len` of what it is given, so `len` must be the size that was passed to `cl_vm_allocb`.
+// `cl_vm_alloc` is for buffers of the host, such as those a WASM host shares with the library. It aligns the block to
+// 8 bytes and returns only the pointer, so that a WASM caller receives a plain return value.
 // `cl_vm_alloc` returns NULL and `cl_vm_allocb` the null string when the allocation fails.
 void* cl_vm_alloc(CLVM* vm, size_t size);
 CLBytes cl_vm_allocb(CLVM* vm, size_t size);
 
-// When using the Zig allocator, you'll need to pass the original memory size.
-// For all other allocators, use 1 for `len`.
+// Frees a block from `cl_vm_alloc`. `size` must be the size that was passed to `cl_vm_alloc`, with every allocator: the
+// VM subtracts it from `cl_vm_memory_used`, which the memory limit is checked against, and passes it to the `free` of
+// the host.
 void cl_vm_free(CLVM* vm, void* ptr, size_t size);
+// Frees bytes from `cl_vm_allocb` or from a function that returns bytes to free. `len` must be the length that was
+// returned.
 void cl_vm_freeb(CLVM* vm, CLBytes bytes);
 void cl_vm_freez(CLVM* vm, const char* str);
 
@@ -1180,10 +1189,11 @@ CLType* cl_find_type(CLVM* vm, CLBytes spec);
 // [ Values ]
 // -----------------------------------
 
-// Returns a short description about a value given their type id.
-// Specializes for common types. Other types will only output the type id and the address.
-// This is very basic compared to the core API's `to_print_string` and `dump`. The null string when there is no
-// memory.
+// Returns a short description of a value given its type id: the name of the type in backticks, then the value.
+// Structs, containers and pointers to objects show what they hold, at most 3 levels deep and 10 elements for each
+// container. A long string is cut. A value of a type without a text form, such as a function, shows only the type name.
+// The description of a `void` is empty.
+// Must be freed with `cl_vm_freeb`. Returns the null string when there is no memory.
 CLBytes cl_value_desc(CLVM* vm, CLTypeId val_t, CLValue* val);
 
 // Symbol value, or -1 when there is no memory for a new symbol.
@@ -1196,8 +1206,8 @@ int64_t cl_error(CLVM* vm, CLBytes str);
 // value or store it in another value. It frees what it holds and returns as soon as it can. Whatever it returns, the
 // call then ends with `panic: OutOfMemory`, unless it returned a panic from `cl_thread_ret_panic`, which is kept.
 
-// `cl_str` is the recommended way to initialize a new string.
-// `cl_astr` or `cl_ustr` asserts an ASCII or UTF-8 string respectively.
+// `cl_str_init` is the recommended way to initialize a new string.
+// `cl_astr_init` takes an ASCII string and `cl_ustr_init` a UTF-8 string. Neither checks the bytes.
 CLstr cl_str_init(CLThread* t, CLBytes str);
 CLstr cl_astr_init(CLThread* t, CLBytes str);
 CLstr cl_ustr_init(CLThread* t, CLBytes str);

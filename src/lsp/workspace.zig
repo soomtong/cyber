@@ -1,6 +1,6 @@
-//! The files of the workspace. The server has no index: a request that needs every source lists the folders
-//! again, so that it sees the files as they are. Parsing or compiling them is what costs, and the caller
-//! narrows the list before that.
+//! The files of the workspace. The server has no index of names. It keeps a list of the files, which it makes on the
+//! first request that needs every source, again after a document was opened, saved or closed, and for each rename
+//! (`Server.files`). Parsing or compiling the files is what costs, and the caller narrows the list before that.
 
 const std = @import("std");
 const stdx = @import("stdx");

@@ -1718,7 +1718,7 @@ test "cl_vm_symbol_refs finds the places that name the same thing." {
     try zt.expect(C.vm_symbol_at(vm, @intCast(std.mem.find(u8, src, "total").?), &info));
     try zt.eq(C.SymbolLocal, info.kind);
 
-    // A function: the name in its declaration and the calls. Asked at a call or at the declaration.
+    // A function: the name in its declaration and the calls, asked at a call.
     try S.expect(vm, src, "add(", 1, &.{ 0, 1, 2 });
     try zt.expect(C.vm_symbol_at(vm, @intCast(std.mem.find(u8, src, "add(1").?), &info));
     try zt.eq(C.SymbolDecl, info.kind);

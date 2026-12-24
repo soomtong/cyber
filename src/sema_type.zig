@@ -1031,8 +1031,7 @@ pub fn requireFuncTypeArg(c: *cy.Chunk, inst: *cy.Instance, fallback: *ast.Node)
     return c.reportErrorFmt("`{}` takes a function type, such as `{}[fn() -> int]`, but found `{}`.", &.{v(name), v(name), v(arg_name)}, inst.siteIn(c.compiler) orelse fallback);
 }
 
-/// Explicit `decl` node for distinct type declarations. Must belong to `c`.
-/// `inst_t` is a template instance without a borrow field whose type argument `arg_t` is a borrow type.
+/// Reports that `inst_t`, a template instance without a borrow field, has the borrow type `arg_t` as a type argument.
 fn reportBorrowInBuffer(c: *cy.Chunk, inst_t: *cy.Type, arg_t: *cy.Type, fallback: *ast.Node) anyerror {
     // Reported where the type is asked for, not at the template in another module.
     const at: *ast.Node = inst_t.sym().instance.?.siteIn(c.compiler) orelse fallback;
@@ -1055,6 +1054,8 @@ fn reportNoCopyInSlice(c: *cy.Chunk, inst_t: *cy.Type, arg_t: *cy.Type, fallback
     return c.reportErrorFmt("A slice `{}` copies its elements, so the element type `{}` cannot be `NoCopy`. Use `Array[{}]`, which moves them.", &.{cy.fmt.v(name), cy.fmt.v(arg_name), cy.fmt.v(arg_name)}, at);
 }
 
+/// Resolves the fields of `struct_t` from its declaration `decl`, which must belong to `c`. Sets the layout of the
+/// struct and what follows from its fields (`managed`, `borrow_only`, `no_copy`).
 pub fn resolveStructFields(c: *cy.Chunk, struct_t: *cy.types.Struct, decl: *ast.StructDecl) !void {
     struct_t.resolving_struct = true;
     // Clear the mark when the resolve fails. Otherwise a later resolve would report a circular dependency.

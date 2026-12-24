@@ -14,8 +14,9 @@ type Piece:
     plural str
     cents  int
 
--- Largest first. Taking as many of each as fit gives the fewest pieces, since each one is worth at least twice the
--- next one, except a quarter which is worth 2.5 dimes. That does not matter either: 30 cents is a quarter and a nickel.
+-- Largest first. Taking as many of each as fit gives the fewest pieces. Each one is worth a whole number of the next
+-- one, except the $50 bill (2.5 $20 bills) and the quarter (2.5 dimes). Those do not matter either: a $50 and a $10
+-- bill replace three $20 bills, and a quarter and a nickel replace three dimes.
 const Pieces = [10]Piece{
     {name='$100 bill', plural='$100 bills', cents=10000},
     {name='$50 bill', plural='$50 bills', cents=5000},

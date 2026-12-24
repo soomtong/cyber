@@ -1149,8 +1149,6 @@ test "Spawned threads stop with the eval and do not abort the host." {
     C.vm_set_loader(vm, @ptrCast(&S.loader));
     var res: C.EvalResult = undefined;
 
-    // The spawned functions take an argument: `spawn f()` with no arguments crashes at compile time in
-    // ReleaseSafe when it is not the process's first VM (also before this change).
     // A spawned thread inherits the fuel limit.
     C.vm_set_fuel(vm, 10000);
     try zt.eq(C.ErrorInterrupt, C.vm_eval(vm,

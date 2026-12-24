@@ -1940,7 +1940,7 @@ pub fn evalInitStruct(c: *cy.Chunk, struct_t: *cy.types.Struct, init_lit: *ast.I
     try c.listDataStack.resize(c.alloc, c.listDataStack.items.len + struct_t.fields_len);
     defer c.listDataStack.items.len = fieldsDataStart;
 
-    // Initially set to NullId so missed mappings are known from a linear scan.
+    // Initially set to null so that a linear scan finds the fields without an initializer.
     const fieldNodes = c.listDataStack.items[fieldsDataStart..];
     @memset(fieldNodes, .{ .node = null });
 

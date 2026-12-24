@@ -481,7 +481,8 @@ pub fn heldOwners(c: *cy.Chunk, local: sema.LocalId) !std.ArrayListUnmanaged(Hel
     return out;
 }
 
-/// Whether the borrow `o` is one of `before`: of the same owner, field and access.
+/// Whether a borrow in `before` covers the borrow `o` of the same owner. It must be exclusive when `o` is, and it must
+/// be of the same field, of the whole owner or of an unknown field.
 fn heldBefore(before: []const HeldOwner, o: HeldOwner) bool {
     for (before) |b| {
         if (b.owner != o.owner or (o.ex and !b.ex)) continue;
@@ -844,7 +845,7 @@ fn addBorrowLoan(c: *cy.Chunk, local: sema.LocalId, owner: sema.LocalId, ex: boo
 }
 
 /// Forgets the loans of the locals from `var_start` on, which are removed without `unbindBorrowLocal` (the end of a
-/// function, a failed match). Their owners are removed with them or were not counted for good.
+/// function, a failed match). An owner below `var_start` stays, so the loan is taken off its borrow count.
 pub fn truncateBorrowLoans(c: *cy.Chunk, var_start: usize) void {
     var i: usize = 0;
     while (i < c.borrow_loans.items.len) {
@@ -1155,8 +1156,6 @@ pub fn unbindBorrowLocal(c: *cy.Chunk, local: *sema.Local) void {
     local.borrow_places = false;
 }
 
-/// The field of the owner that `expr` reads or points into: a field index, `borrow_field_whole` when it is the whole
-/// value of the owner, or `borrow_field_unknown`.
 /// A borrow that is alive while the rest of an expression is analyzed: an argument of a call, the left side of `==`, a
 /// borrow field of a literal (`Chunk.call_arg_borrows`). A later operand cannot move what is borrowed. When the borrow
 /// points into memory that the local manages, a later operand cannot change the local either
@@ -1210,7 +1209,6 @@ pub fn heldBorrowOf(c: *cy.Chunk, local: sema.LocalId, field: u16) ?HeldBorrow {
     return null;
 }
 
-/// A text of a borrow node without its `&` or `&&`.
 /// Reports an exclusive borrow of `owner` (its field `field`) that is made while an outer expression still borrows the
 /// same place: the receiver or an earlier argument of an outer call, the left side of `==` or a field of a literal
 /// (`v.add(reset(&&v))`, `r2(&v, v.bump())`, `self.v.add(self.zap())`). That borrower would read the place after the
@@ -1232,12 +1230,15 @@ pub fn heldBorrowName(c: *cy.Chunk, h: HeldBorrow) []const u8 {
     return trimBorrowText(c.nodeString(h.node));
 }
 
+/// The text of a borrow node without its `&` or `&&`.
 fn trimBorrowText(text: []const u8) []const u8 {
     var s = text;
     while (s.len > 0 and s[0] == '&') s = s[1..];
     return s;
 }
 
+/// The field of the owner that `expr` reads or points into: a field index, `borrow_field_whole` when it is the whole
+/// value of the owner, or `borrow_field_unknown`.
 pub fn borrowField(c: *cy.Chunk, expr: sema.ExprResult) u16 {
     var inline_: bool = undefined;
     return borrowField2(c, expr, &inline_);
@@ -1329,6 +1330,10 @@ const PlaceRole = enum {
     container,
 };
 
+/// Returns how the place `expr` is reached (`SharedPlace`). The path is followed from the place toward its root and
+/// ends at the first shared borrow, span or pointer. `role` tells whether a span at `expr` itself counts. At a call
+/// that returns a borrow, the path goes on with the first argument, which is usually the owner of that borrow. The
+/// other arguments are not followed.
 fn placeThroughShared(c: *cy.Chunk, expr: *ir.Expr, role: PlaceRole) SharedPlace {
     var cur = expr;
     // Whether `cur` is a value that the place is inside of, not the place itself.
@@ -1340,7 +1345,7 @@ fn placeThroughShared(c: *cy.Chunk, expr: *ir.Expr, role: PlaceRole) SharedPlace
                 continue;
             },
             .call => {
-                // A borrow that a function returns points into what its first argument borrows.
+                // Only the first argument is followed, the usual owner of a borrow that a function returns.
                 const call = cur.cast(.call);
                 // The elements of a span that a call returns (`G.es.span()[0] = v`, `h.elems()[0] = v`, N-55).
                 if (inside and isSpanType(c, cur.type)) return .span;

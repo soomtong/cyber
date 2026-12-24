@@ -8,7 +8,8 @@
 -- finds every node it can reach; repeated from each node that no search found yet, it splits the graph into its
 -- connected components. Links that go one way can make a graph that is connected when the direction is ignored
 -- (weakly) but where some node cannot get back (not strongly). Kosaraju's algorithm finds the strongly connected
--- components with two depth-first searches: one on the graph and one on the graph with every link reversed.
+-- components with two rounds of searches: depth-first on the graph, then breadth-first on the graph with every link
+-- reversed.
 use os
 use regex
 

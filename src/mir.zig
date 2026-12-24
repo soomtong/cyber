@@ -7,7 +7,8 @@
 //! here are about places (`docs/decisions/project_mid_ir.md`). The plan is `docs/specs/2026-12-14-mid-ir-plan.md`,
 //! which has a draft of the shape below.
 //!
-//! Everything of a body lives in its arena and is freed with it.
+//! The places and the operand lists of a body live in its arena. The lists of locals, blocks and statements are kept
+//! for the next body (`Body.reset`).
 
 const std = @import("std");
 const cy = @import("cyber.zig");
@@ -214,7 +215,7 @@ pub const Rvalue = union(enum) {
     func_ptr: struct { func: *cy.Func, type: *cy.Type },
     /// A function union (`func` of the tree IR): a function value boxed with its type.
     func_union: struct { operand: Operand, type: *cy.Type },
-    /// The address of a global. A global is read and written through it (`gen_global`, `gen_set_global`).
+    /// The address of a global. A global is read and written through it (`bc_emit.pushGlobalAddr`).
     global_addr: struct { sym: *cy.Sym, type: *cy.Type },
     /// Moves a value into a new heap box (`lift`).
     lift: struct { operand: Operand, type: *cy.Type },
@@ -344,7 +345,8 @@ pub const Terminator = struct {
         return .{ .term = self };
     }
 
-    /// The number of normal successors: the ones `successors` gives before the cancel pad and the deinit code.
+    /// The number of normal successors: the ones `successors` gives before the cancel pad. The deinit code of a
+    /// generator's `ret_gen` or `yield` is one of them.
     pub fn numNormal(self: *const Terminator) usize {
         return switch (self.kind) {
             .goto => 1,
@@ -655,8 +657,9 @@ pub fn reversePostorder(body: *const Body, alloc: std.mem.Allocator) ![]BlockId 
 
 /// The order in which the bytecode lays the blocks out: reverse postorder over the normal edges. The first successor of
 /// a block comes right after it when it can, so a loop's back edge is a backward `jump` and an `if` falls through into
-/// its body. The cancel pads and the deinit code of a generator come after the body, in the order their sites appear,
-/// as `gen_cancel_pads` places them: `cancel_table` is sorted by pc.
+/// its body. The deinit code of a generator is the first successor of its site, so it comes right after the site. The
+/// cancel pads are the side code: they come after the body, in the order in which the walk over the blocks finds their
+/// sites. That can differ from the order of the sites in the code.
 pub fn layout(body: *const Body, alloc: std.mem.Allocator) ![]BlockId {
     var scratch: OrderScratch = .{};
     defer scratch.deinit(alloc);
@@ -667,7 +670,7 @@ pub fn layout(body: *const Body, alloc: std.mem.Allocator) ![]BlockId {
 }
 
 /// Writes the `layout` of the body into `res`, using the lists of `scratch`. `main_len` gets the number of blocks
-/// before the side code (the cancel pads and the deinit code).
+/// before the side code (the cancel pads).
 pub fn layoutSplit(body: *const Body, alloc: std.mem.Allocator, scratch: *OrderScratch, res: *std.ArrayList(BlockId),
     main_len: *usize) !void {
     return blockOrder(body, alloc, .layout, scratch, res, main_len);
@@ -760,8 +763,7 @@ fn blockOrder(body: *const Body, alloc: std.mem.Allocator, mode: OrderMode, scra
     }
 }
 
-/// Pushes the successors of `block` to visit. In the layout mode the cancel pad and the deinit code
-/// go to `side` instead.
+/// Pushes the successors of `block` to visit. In the layout mode the cancel pad goes to `side` instead.
 fn pushSuccs(body: *const Body, block: BlockId, mode: OrderMode, succs: *std.ArrayList(BlockId),
     side: *std.ArrayList(BlockId), alloc: std.mem.Allocator) !void {
     const term = if (body.blocks.items[block].term) |*t| t else return;
@@ -1101,8 +1103,7 @@ pub fn applyMarks(marks: []const Mark, i: usize, si: usize, set: *std.DynamicBit
     return j;
 }
 
-/// Checks the invariants of a body that later passes rely on. Returns the first issue found, or `null`.
-/// A local that `stmt` uses and `set` does not hold, for the checks of the generator (`mir_bc`).
+/// Returns a local that `stmt` uses and `set` does not hold, or `null`. For the checks of the generator (`mir_bc`).
 pub fn stmtUseOutside(body: *const Body, stmt: Stmt, set: *const std.DynamicBitSetUnmanaged) ?LocalId {
     const v = Verifier{ .body = body };
     if (v.stmtUses(stmt, set)) |iss| return iss.local orelse 0;
@@ -1116,6 +1117,7 @@ pub fn termUseOutside(body: *const Body, term: Terminator, set: *const std.Dynam
     return null;
 }
 
+/// Checks the invariants of a body that later passes rely on. Returns the first issue found, or `null`.
 pub fn verify(body: *const Body, alloc: std.mem.Allocator) !?Issue {
     var v = Verifier{ .body = body };
     if (v.checkShape()) |issue| return issue;

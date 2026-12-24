@@ -274,9 +274,6 @@ pub fn build(b: *std.Build) !void {
     b.step("version", "Get the short version.").dependOn(&addPrintStep(b, Version).step);
 }
 
-/// A run step that inherits stdio takes a global lock, so that no other step runs or compiles in the meantime.
-/// With a check its output is collected and shown when it fails, and the test executables run at the same time.
-/// The scripts that a test reads are not inputs of the step, so it always runs.
 /// The main thread's stack of the executables that compile scripts. Sema recurses into nested expressions and
 /// statements down to `sema.max_nest` levels, and in a Debug build a level of a call takes about 85 KiB (findings
 /// N-21). On Linux the start code raises the stack rlimit to this size. A wasm stack is in linear memory and keeps
@@ -288,6 +285,9 @@ fn setMainStack(step: *std.Build.Step.Compile) void {
     step.stack_size = main_stack_size;
 }
 
+/// Makes a test step run at the same time as other steps. A run step that inherits stdio takes a global lock, so that
+/// no other step runs or compiles in the meantime. With a check, the output is collected and shown when the step fails.
+/// The scripts that a test reads are not inputs of the step, so it always runs.
 fn runTestInParallel(run: *std.Build.Step.Run) void {
     run.expectExitCode(0);
     run.has_side_effects = true;

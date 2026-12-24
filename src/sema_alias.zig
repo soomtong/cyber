@@ -692,9 +692,9 @@ fn markMapEntry(c: *cy.Chunk, slot: **ir.Expr, node: *ast.Node, key: usize) !voi
     try markArg(c, .{ .place = place, .ex = false, .node = node }, node, key, true);
 }
 
-/// Whether an argument after `arg` can replace the pointer that the borrow argument `arg` goes through. The later
-/// argument must make a call (`later_calls`), and the pointer must be in a global or a field, or in a local that the
-/// later argument borrows (`p.xs[0] = f(&&p)`).
+/// Whether an argument after `arg` can replace the pointer that the borrow argument `arg` goes through. A later
+/// argument must make a call (`seq` is the state after `arg` was analyzed), and the pointer must be in a global or a
+/// field, or in a local that a later argument borrows (`p.xs[0] = f(&&p)`).
 fn argPointerMayChange(c: *cy.Chunk, arg: *ir.Expr, from_ptr: bool, seq: ArgSeq) bool {
     if (c.ir.call_count == seq.calls) return false;
     return switch (if (from_ptr) sema_move.pointerHopOf(arg) else sema_move.pointerHop(arg)) {
@@ -1375,9 +1375,12 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
 }
 
 /// Adds to `out` the places behind a reference that `place` is read out of through the result of `scope` calls
-/// (`&go(d)[0]`, `&viar(&h)[0]`), when those calls do not mark them. Such a place is the target of a reference that is
-/// given by value or that a borrow argument points to. The borrow arguments themselves are marked to the end of the
-/// statement. `declared_` is `BorrowedPlace.declared` of `place`.
+/// (`&go(d)[0]`, `&viar(&h)[0]`), when those calls do not mark them. Such a place is one of these:
+/// - the target of a reference that is given by value or that a borrow argument points to
+/// - the receiver of a builtin function that marks nothing (`h.rows.span()`, `marksReceiver`)
+///
+/// The other borrow arguments are marked to the end of the statement. `declared_` is `BorrowedPlace.declared` of
+/// `place`.
 fn unmarkedPlacesUnder(c: *cy.Chunk, place_: *ir.Expr, declared_: bool, out: *std.ArrayListUnmanaged(BorrowedPlace)) !void {
     var place = place_;
     var declared = declared_;
@@ -3400,8 +3403,9 @@ fn checkHoldOutlives(c: *cy.Chunk, p: AliasPending, made: []const sema.LocalId) 
     }
 }
 
-/// Checks before an assignment to `place` that no call or loop up the stack borrows it. Only a value that owns memory
-/// is checked, because the assignment frees what the value held.
+/// Checks before an assignment to `place` that no call or loop up the stack borrows it. A value that owns memory is
+/// checked, because the assignment frees what the value held. A zero union option is checked too, because `none`
+/// takes away the payload that a borrow can point to. Any other value is not checked.
 pub fn checkWrite(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
     return checkWriteAfter(c, place, node, c.alias_created.items.len);
 }

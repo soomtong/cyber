@@ -440,6 +440,7 @@ typedef struct Generator {
     bool done;
 } Generator;
 
+// The states of a fiber (`Fiber.state`). The values match `FiberStatus` in `core.cy`.
 enum {
     FIBER_SUSPENDED = 0,
     FIBER_RUNNING = 1,
@@ -447,7 +448,6 @@ enum {
 };
 
 // A stackful coroutine. Allocated by `thread.newFiber` and owned by a `Fiber` value in the script.
-// The values match `FiberStatus` in `core.cy`.
 typedef struct Fiber {
     // The fiber's own stack. While the fiber runs, the `Thread` holds the live values (the stack can grow)
     // and these are stale until the fiber is switched out.

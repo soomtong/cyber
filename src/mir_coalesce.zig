@@ -47,9 +47,10 @@ pub const Lists = struct {
     parent: std.ArrayList(u32) = .empty,
     /// The parameter in the group of each root, or `none`.
     fixed: std.ArrayList(LocalId) = .empty,
-    /// For each root, the type of the members that may hold a stack pointer, or `null` when none may.
+    /// For each root, the type of a member that may hold a stack pointer, or `null` when none may.
     sp_type: std.ArrayList(?*cy.Type) = .empty,
-    /// For each root, whether the members that may hold a stack pointer have different types.
+    /// For each root, whether the members that may hold a stack pointer have types with different pointer layouts
+    /// (`sameLayout`).
     sp_mixed: std.ArrayList(bool) = .empty,
     /// For each root, whether some member cannot hold a stack pointer.
     no_sp: std.ArrayList(bool) = .empty,

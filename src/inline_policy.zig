@@ -30,8 +30,8 @@ const inline_max_nodes_attr = 120;
 pub const inline_max_depth = 3;
 /// Limit on IR nodes inlined under one outermost call site, so nesting does not multiply code size.
 pub const inline_max_total = 160;
-/// A body up to this many nodes is inlined at any site. A bigger body is inlined only at a hot site (in a loop) or with
-/// `#[inline]`.
+/// A body up to this many nodes is inlined at any site. A bigger body is inlined only at a hot site (in a loop, or in a
+/// function that a loop calls), at a self call, or with `#[inline]`.
 pub const inline_small_nodes = 16;
 /// Parameter limit of an inlined function.
 pub const inline_max_params = 8;
@@ -130,7 +130,8 @@ fn check_inline_stmts(head: ?*ir.Stmt, count: *InlineCount) bool {
                 if (!check_inline_stmts(data.body_head, count)) return false;
             },
             .block => if (!check_inline_stmts(stmt.cast(.block).bodyHead, count)) return false,
-            // Loops use the caller's absolute block depth, and `break_` · `continue_` add `InlineCtx.block_base`.
+            // `break_` and `continue_` name a block by its depth from the function's block. The lowering of an inlined
+            // body adds the depth of the call site to it (`Lowerer.scope_base`).
             // A backward jump checkpoint inside the body is expanded through the inline site like any other pc.
             .loop_block => if (!check_inline_stmts(stmt.cast(.loop_block).body_head, count)) return false,
             .forRangeStmt => {
@@ -212,7 +213,7 @@ fn check_inline_expr(expr: *ir.Expr, count: *InlineCount) bool {
             return true;
         },
         .call => {
-            // A call in an inlined body is generated as a call or a nested inline (`inline_cost_fits` decides).
+            // A call in an inlined body is generated as a call or a nested inline (`mir_lower.inlineCost` decides).
             const data = expr.cast(.call);
             for (data.args[0..data.numArgs]) |arg| {
                 if (!check_inline_expr(arg, count)) return false;

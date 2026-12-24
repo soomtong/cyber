@@ -908,14 +908,13 @@ pub const Chunk = extern struct {
 
 pub const FuncKind = enum {
     /// Unresolved until signature is resolved to determine the actual FuncKind.
-    /// Can derive to `template`, `hostFunc`, `host_ct`, or `userFunc`.
+    /// Becomes `userFunc`, `hostFunc`, `host_builtin`, `host_const_eval`, `generic`, `extern_` or `reserved`.
     unresolved,
 
     /// Invoked at runtime.
     hostFunc,
 
     /// Invoked during sema.
-    /// TODO: rename to `host_builtin`.
     /// TODO: Force attribute `#builtin` to be declared.
     host_const_eval,
     host_builtin,
@@ -1016,8 +1015,8 @@ pub const Func = struct {
             vtable_idx: u32,
         },
         userFunc: struct {
-            /// Currently used to invalidate the IR func block when removing temporary functions.
-            /// See `cte.expandValueTemplate`.
+            /// The IR of the function (`ir.FuncBlock`), set when its body was analyzed. The inliner reads the body from
+            /// it (`inline_policy.can_inline`, `mir_lower.lowerInline`).
             loc: *ir.Stmt,
             eval: ?cy.ZConstEvalFn = null,
         },

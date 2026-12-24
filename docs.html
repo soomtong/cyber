@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.15-dev 794-ce65657</div>
+    <div class="sub-title">v0.5.15-dev 798-0a20634</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -9985,9 +9985,12 @@ print(b.myVar)
 <h3 id="import-url">Import URL. <a href="#import-url">#</a></h3>
 <p>Source files can be imported from the Internet:</p>
 <pre><code class="language-cy">-- Importing a module from a CDN.
-use rl 'https://mycdn.com/raylib'
+use rl 'https://mycdn.com/raylib.cy'
 </code></pre>
-<p>When you import a URL without a file name, Cyber's CLI looks for a <code>mod.cy</code> from the path instead.</p>
+<p>When the URL is a GitHub repository (<code>https://github.com/<owner>/<repo></code>), the CLI imports <code>mod.cy</code> from the root of its <code>master</code> branch.</p>
+<p>The URL must start with <code>https://</code>. Anyone on the network path can change what <code>http://</code> returns, so it is only allowed for this computer: <code>localhost</code> and <code>127.0.0.0/8</code>. Any other host is a compile error: 'Cannot import <code>http://...</code> over <code>http</code>, which does not protect the source from changes. Use <code>https</code>.' A redirect that leaves <code>https</code>, or that goes from this computer to <code>http://</code> on another host, is also an error.</p>
+<p>The CLI downloads a URL once and keeps the content in <code>~/.cyber/url</code>. Later runs use that copy, even if the server has a newer one. <code>cyber -r main.cy</code> downloads every URL of the script again. The libraries of <code>#c.bind_lib('https://...')</code> and the files of <code>os.cache_url</code> are in the same cache. Two URLs share a copy only if they are the same text.</p>
+<p>The cache records the SHA-256 of the content and compares it on every use. When they differ, the import stops with 'The cached copy of <code>https://...</code> is damaged. Run the script with <code>cyber -r</code> to download it again.' This finds a damaged file. It does not prove who wrote the module: whoever can write to <code>~/.cyber</code> can change both the content and the hash, and the first download trusts the server. A download that is cut is an error if the server sent the length of the content. If the server only closes the connection at the end, the CLI cannot tell.</p>
 <a href="#modules">^topic</a>
 <h3 id="import-a-symbol">Import a symbol. <a href="#import-a-symbol">#</a></h3>
 <p>A symbol of an imported module is bound to a local name with an alias. <code>use os.read_file</code> is a compile error, since <code>use</code> takes a module name:</p>

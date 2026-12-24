@@ -16,7 +16,7 @@ c := true
 print(take(if (c) &h.xs[0] else &h.xs[0], grow(h2)))
 
 --cytest: error
---CompileError: An argument borrows `h.xs[0]` behind a reference, and a later argument of this call could change the place before this call gets the borrow. Compute that argument in a statement before this one.
+--CompileError: An argument borrows `h.xs[0]` behind a reference, but a later argument of this call could change the place before the call gets the borrow. Compute that argument in a statement before this one.
 --
 --@MainPath():16:19:
 --print(take(if (c) &h.xs[0] else &h.xs[0], grow(h2)))

@@ -881,7 +881,7 @@ fn (&&Builder) parse_flags(open int) -> Error!bool:
                 bit = FlagX
             case 'u':
                 if negate:
-                    return self.fail('The `u` flag can not be turned off: matching is always by Unicode code point. For ASCII only, write the class out: `[0-9]`, `[A-Za-z0-9_]`, `[[:alpha:]]`.')
+                    return self.fail('The `u` flag cannot be turned off: matching is always by Unicode code point. For ASCII only, write the class out: `[0-9]`, `[A-Za-z0-9_]`, `[[:alpha:]]`.')
                 bit = 32
             case 'R':
                 return self.fail('The `R` flag (CRLF mode) is not supported. Match an optional `\\r` before the line end: `\\r?$`.')
@@ -1030,7 +1030,7 @@ fn (&&Builder) escape_char(start int, in_class bool) -> Error!int:
     if is_digit(c):
         return self.fail_at(start, 'Backreferences (`\\1`) and octal escapes are not supported: matching never backtracks. Capture both parts and compare them in code. A character by number is `\\x41` or `\\x{1F600}`.')
     if in_class and (c == 'b' or c == 'B' or c == 'A' or c == 'z' or c == '<' or c == '>'):
-        return self.fail_at(start, 'The assertion `\\%{str.init_rune(c)}` can not be in a class.')
+        return self.fail_at(start, 'The assertion `\\%{str.init_rune(c)}` cannot be in a class.')
     if is_alpha(c):
         return self.fail_at(start, 'Unknown escape `\\%{str.init_rune(c)}`. To match the letter, remove the `\\`.')
     -- Punctuation and space stand for themselves.

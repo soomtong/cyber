@@ -10,7 +10,7 @@ r := pick(1, |x|):
 print(r)
 
 --cytest: error
---CompileError: Missing return statement.
+--CompileError: A path through this function ends without a `return`. Return a value on every path.
 --
 --@MainPath():8:14:
 --r := pick(1, |x|):

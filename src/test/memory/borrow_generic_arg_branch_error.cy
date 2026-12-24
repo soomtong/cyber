@@ -11,7 +11,7 @@ fn run(k int):
 run(1)
 
 --cytest: error
---CompileError: Cannot pass an exclusive borrow of `a` with another argument that borrows `a`.
+--CompileError: Cannot pass an exclusive borrow of `a` together with another argument that borrows `a`.
 --
 --@MainPath():9:45:
 --    print(f(int, if (k == 2) &y else &a[0], &&a))

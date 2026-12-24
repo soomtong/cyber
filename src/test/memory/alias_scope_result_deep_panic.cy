@@ -93,7 +93,7 @@ h := ini()
 fd(h, h)
 
 --cytest: panic
---panic: Cannot change `h.v.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.s` while a call or a loop up the stack borrows `d`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `h.v.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.s` while a call or a loop up the stack borrows `d`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():88:5 us:

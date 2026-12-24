@@ -5,7 +5,7 @@ fn (&Foo) foo():
     pass
 
 --cytest: error
---CompileError: A method must be bound to a template's instance `Foo[]`.
+--CompileError: A method of a template must be declared for its instance `Foo[]`.
 --
 --@MainPath():4:1:
 --fn (&Foo) foo():

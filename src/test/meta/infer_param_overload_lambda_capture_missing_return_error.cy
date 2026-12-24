@@ -11,7 +11,7 @@ r := run(1, |x|):
 print(r)
 
 --cytest: error
---CompileError: Missing return statement.
+--CompileError: A path through this function ends without a `return`. Return a value on every path.
 --
 --@MainPath():9:13:
 --r := run(1, |x|):

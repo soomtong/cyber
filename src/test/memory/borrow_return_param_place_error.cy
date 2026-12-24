@@ -12,7 +12,7 @@ r := mk(H{a=&y, x=42})
 print(r.*)
 
 --cytest: error
---CompileError: Expected to return a borrow from the same scope as `h`.
+--CompileError: The returned borrow must point to what the `scope` parameter `h` borrows.
 --
 --@MainPath():8:5:
 --    return &h.x

@@ -1024,7 +1024,7 @@ test "A host resolver gates the `use` of the script, and the compiler's own buil
         try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "main", src, config, &res));
         const summary = C.vm_compile_error_summary(vm);
         defer C.vm_freeb(vm, summary);
-        const exp = try std.fmt.bufPrint(&buf, "Failed to resolve module `{s}`.", .{name});
+        const exp = try std.fmt.bufPrint(&buf, "Failed to resolve the module `{s}`.", .{name});
         try zt.expect(std.mem.indexOf(u8, summary, exp) != null);
     }
     // The session goes on after a refused `use`.
@@ -1312,12 +1312,12 @@ test "A later eval declares a method for a type of an earlier eval." {
     // and keeps nothing: neither the method, nor the instances that call it (`dbl[V]`, `Box[V].show`).
     try zt.eq(C.Success, C.vm_validate(vm, decl));
     try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "_ = v.twice()", config, &res));
-    try S.expectError(vm, "Can not find the symbol `twice` in `V`.");
+    try S.expectError(vm, "Cannot find the symbol `twice` in `V`.");
     try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "_ = V.make()", config, &res));
     try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "_ = dbl(v)", config, &res));
-    try S.expectError(vm, "Can not find the symbol `twice` in `V`.");
+    try S.expectError(vm, "Cannot find the symbol `twice` in `V`.");
     try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "_ = b.show()", config, &res));
-    try S.expectError(vm, "Can not find the symbol `twice` in `V`.");
+    try S.expectError(vm, "Cannot find the symbol `twice` in `V`.");
     // Validated twice: the first validate left no declaration that the second one would repeat.
     try zt.eq(C.Success, C.vm_validate(vm, decl));
     try zt.eq(C.Success, C.vm_validate(vm, decl));
@@ -1370,9 +1370,9 @@ test "A later eval declares a method for a type of an earlier eval." {
 
     // The `@` methods that the resolution of the type read are refused, by the eval and by the validate.
     try zt.eq(C.ErrorCompile, C.vm_validate(vm, "fn (&V) @deinit():\n    pass"));
-    try S.expectError(vm, "Can not declare `@deinit` for `V` after the input that declares `V`.");
+    try S.expectError(vm, "Cannot declare `@deinit` for `V` after the input that declares `V`.");
     try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "fn (&V) @copy() -> V:\n    return V{x=0}", config, &res));
-    try S.expectError(vm, "Can not declare `@copy` for `V` after the input that declares `V`.");
+    try S.expectError(vm, "Cannot declare `@copy` for `V` after the input that declares `V`.");
 
     // F-202. The main chunks of a session are one module under any uri: a validate (`main`) and an eval under
     // another uri read a private field of an earlier eval and declare a method that reads it.
@@ -1399,7 +1399,7 @@ test "A later eval declares a method for a type of an earlier eval." {
     defer C.vm_deinit(vm2);
     try zt.eq(C.Success, C.vm_eval(vm2, "type V:\n    x float", &res));
     try zt.eq(C.ErrorCompile, C.vm_eval(vm2, "fn (&V) twice() -> float:\n    return self.x * 2", &res));
-    try S.expectError(vm2, "Undeclared symbol: `V`");
+    try S.expectError(vm2, "Undeclared symbol `V`.");
 }
 
 test "A main local that an earlier eval moved is named as moved." {

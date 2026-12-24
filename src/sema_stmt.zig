@@ -70,7 +70,7 @@ fn checkNoBorrowAcrossYield(c: *cy.Chunk, node: *ast.Node) !void {
         if (borrowedByForLoop(c, @intCast(id))) {
             return c.reportErrorFmt("`{}` is borrowed by the `for` loop across a `yield`. A generator moves its variables while it waits, so the loop could not go on after `yield`. Loop over the indexes instead (`for 0..{}.len() |i|:`, then `yield {}[i]`), or keep the value in a `^T`.", &.{v(local.name()), v(local.name()), v(local.name())}, node);
         }
-        return c.reportErrorFmt("`{}` is borrowed across a `yield`. A generator moves its variables while it waits, so a borrow of one can not be used after `yield`. Borrow it again after the `yield`, or keep the value in a `^T`.", &.{v(local.name())}, node);
+        return c.reportErrorFmt("`{}` is borrowed across a `yield`. A generator moves its variables while it waits, so a borrow of one cannot be used after `yield`. Borrow it again after the `yield`, or keep the value in a `^T`.", &.{v(local.name())}, node);
     }
 }
 
@@ -384,16 +384,16 @@ pub fn semaExprStmtEnd(c: *cy.Chunk, expr: sema.ExprResult, var_start: usize, no
 
         try sema_call.checkDroppedSliceResult(c, expr.type, node);
         if (expr.type.kind() == .result) {
-            return c.reportErrorFmt("Expected to handle the error case for `{}`. Add `!` after the call to unwrap it, or handle the error with `!else` or `try`.", &.{v(name)}, node);
+            return c.reportErrorFmt("The error case of `{}` is not handled. Add `!` after the call to unwrap it, or handle the error with `!else` or `try`.", &.{v(name)}, node);
         } else {
             // The fix with the statement's own text, when it is short (`xs.pop()`).
             if (node.src() == c.id) {
                 const text = c.ast.nodeString(node);
                 if (text.len <= 60 and std.mem.indexOfScalar(u8, text, '\n') == null) {
-                    return c.reportErrorFmt("Expected assignment to a variable or placeholder for `{}`. Write `_ = {}` to drop the value.", &.{v(name), v(text)}, node);
+                    return c.reportErrorFmt("A value of the type `{}` is not used. Write `_ = {}` to drop it.", &.{v(name), v(text)}, node);
                 }
             }
-            return c.reportErrorFmt("Expected assignment to a variable or placeholder for `{}`. Write `_ = ...` to drop the value.", &.{v(name)}, node);
+            return c.reportErrorFmt("A value of the type `{}` is not used. Write `_ = ...` to drop it.", &.{v(name)}, node);
         }
     }
 
@@ -472,7 +472,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                 .plus,
                 .minus => {},
                 else => {
-                    return c.reportErrorFmt("Unsupported op assign statement for {}.", &.{v(stmt.op)}, node);
+                    return c.reportErrorFmt("This compound assignment is not supported: {}.", &.{v(stmt.op)}, node);
                 }
             }
             if (try sema_call.semaOpAssignMethod(c, node)) return;
@@ -736,7 +736,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                             if ((try c.getResolvedSym(@ptrCast(iterable_sym), next_name, iterable_n)) == null) {
                                 const type_name = try c.sema.allocTypeName(iterable_init.type);
                                 defer c.alloc.free(type_name);
-                                return c.reportErrorFmt("`{}` can not be iterated by borrow. It has no `next_borrow` method.", &.{v(type_name)}, each);
+                                return c.reportErrorFmt("`{}` cannot be iterated by borrow. It has no `next_borrow` method.", &.{v(type_name)}, each);
                             }
                         }
                     }
@@ -781,7 +781,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                             const name = try c.sema.allocTypeName(elem_t);
                             defer c.alloc.free(name);
                             const each_name = c.nodeString(each_n.?);
-                            return c.reportErrorFmt("`{}` can not be copied into `{}` (`NoCopy`). Borrow each element instead: write `&{}` in the capture.", &.{v(name), v(each_name), v(each_name)}, each_n.?);
+                            return c.reportErrorFmt("`{}` cannot be copied into `{}` (`NoCopy`). Borrow each element instead: write `&{}` in the capture.", &.{v(name), v(each_name), v(each_name)}, each_n.?);
                         }
                     }
 
@@ -834,7 +834,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
             if (stmt.ex_iterable) |iterable| _ = try cy.sema_alias.markExLoopSlice(c, iterable);
             var range_start = try c.semaExprTarget(stmt.start, c.sema.i64_t);
             if (range_start.type.kind() != .int) {
-                return c.reportError("Expected integer type.", stmt.start);
+                return c.reportError("Expected an integer type.", stmt.start);
             }
             // The start is evaluated before the end and the step (`sema_move.seqSettle`).
             const seq_start = c.seq_pending.items.len;
@@ -855,7 +855,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                     const varId = try sema_local.declareLocal(c, each, range_start.type, false);
                     eachLocal = c.varStack.items[varId].inner.local.id;
                 } else {
-                    return c.reportErrorFmt("Unsupported each clause: {}", &.{v(each.type())}, each);
+                    return c.reportErrorFmt("Expected a variable name in `|x|`, found {}.", &.{v(each.type())}, each);
                 }
             }
 
@@ -1038,7 +1038,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
         .returnStmt => {
             const proc = c.proc();
             if (proc.func == null) {
-                return c.reportErrorFmt("Return statement is not allowed in the main block.", &.{}, node);
+                return c.reportErrorFmt("The main block cannot return.", &.{}, node);
             }
             try semaScopeExitJoin(c, null, node);
             if (noteInferRetExit(c, .ret)) return;
@@ -1048,7 +1048,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
             const child = node.cast(.returnExprStmt).child;
             const proc = c.proc();
             if (proc.func == null) {
-                return c.reportErrorFmt("Return statement is not allowed in the main block.", &.{}, node);
+                return c.reportErrorFmt("The main block cannot return.", &.{}, node);
             }
             // The fibers are done before the result is evaluated.
             try semaScopeExitJoin(c, null, node);
@@ -1059,7 +1059,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
             const retType = proc.getReturnType(c.sema);
             _ = try semaReturnExprStmt2(c, child, retType, proc.soft_ret_fits, node);
         },
-        else => return c.reportErrorFmt("Unsupported statement: {}", &.{v(node.type())}, node),
+        else => return c.reportErrorFmt("This statement is not supported: {}.", &.{v(node.type())}, node),
     }
 
     if (cy.Trace) {
@@ -1244,7 +1244,7 @@ fn semaMovedBreak(c: *cy.Chunk, idx: usize, node: *ast.Node) !bool {
 pub fn semaBreak(c: *cy.Chunk, node: *ast.Node) !void {
     const start = c.proc().block_start;
     const idx = c.loopBlock(start) orelse {
-        return c.reportError("Expected parent loop block.", node);
+        return c.reportError("`break` and `continue` are only allowed in a loop.", node);
     };
     try sema_assign.checkAssignMoveJump(c, idx, node);
     if (try semaMovedBreak(c, idx, node)) return;
@@ -1268,11 +1268,11 @@ fn semaContinueTo(c: *cy.Chunk, block_idx: usize, node: *ast.Node) !void {
 fn semaContinue(c: *cy.Chunk, node: *ast.Node) !void {
     const start = c.proc().block_start;
     const idx = c.loopBlock(start) orelse {
-        return c.reportError("Expected parent loop block.", node);
+        return c.reportError("`break` and `continue` are only allowed in a loop.", node);
     };
     for (c.semaBlocks.items[idx..]) |b| {
         if (b.for_else) {
-            return c.reportError("`continue` can not go on with an iterator that failed. The `else` block of `for` ends the loop: leave out `continue`.", node);
+            return c.reportError("`continue` cannot go on with an iterator that failed. The `else` block of `for` ends the loop, so leave out `continue`.", node);
         }
     }
     try sema_assign.checkAssignMoveJump(c, idx, node);
@@ -1665,13 +1665,13 @@ fn checkExIterable(c: *cy.Chunk, iterable: *ast.Node) !void {
     if (!list) {
         const name = try c.sema.allocTypeName(res.type);
         defer c.alloc.free(name);
-        return c.reportErrorFmt("`|&&x|` changes the elements of a list or a vector in place, and `{}` is not one. Iterate it with `|x|` or `|&x|`.", &.{v(name)}, iterable);
+        return c.reportErrorFmt("`|&&x|` changes the elements of a list or a vector in place, but `{}` is neither. Iterate it with `|x|` or `|&x|`.", &.{v(name)}, iterable);
     }
     var root = res.ir;
     while (root.code == .field) root = root.cast(.field).rec;
     if (root.code == .global) {
         const place = c.nodeString(iterable);
-        return c.reportErrorFmt("`|&&x|` can not change the elements of `{}` in place: a global holds it, and a call in the loop could move them. Write each element by its index: `for 0..{}.len() |i|: {}[i].n = 1`.", &.{v(place), v(place), v(place)}, iterable);
+        return c.reportErrorFmt("`|&&x|` cannot change the elements of `{}` in place: a global holds it, and a call in the loop could move them. Write each element by its index: `for 0..{}.len() |i|: {}[i].n = 1`.", &.{v(place), v(place), v(place)}, iterable);
     }
 }
 
@@ -2016,11 +2016,11 @@ pub fn semaPropagateError(c: *cy.Chunk, err: sema.ExprResult, node: *ast.Node) !
             defer c.alloc.free(ret_name);
             const func = proc.func.?;
             if (func.type == .userLambda) {
-                return c.reportErrorFmt("Expected a `!T` or `error` return type for `!`. The lambda returns `{}`, so `!` can not pass the error on. Declare it `-> !{}`, or handle the error here with `!else` or `try`.", &.{
+                return c.reportErrorFmt("Expected a `!T` or `error` return type for `!`. The lambda returns `{}`, so `!` cannot pass the error on. Declare it `-> !{}`, or handle the error here with `!else` or `try`.", &.{
                     v(ret_name), v(ret_name),
                 }, node);
             }
-            return c.reportErrorFmt("Expected a `!T` or `error` return type for `!`. The function `{}` returns `{}`, so `!` can not pass the error on. Declare it `-> !{}`, or handle the error here with `!else` or `try`.", &.{
+            return c.reportErrorFmt("Expected a `!T` or `error` return type for `!`. The function `{}` returns `{}`, so `!` cannot pass the error on. Declare it `-> !{}`, or handle the error here with `!else` or `try`.", &.{
                 v(func.name()), v(ret_name), v(ret_name),
             }, node);
         }
@@ -2467,10 +2467,10 @@ pub fn semaScopeStart(c: *cy.Chunk, rec: *ast.Node, rec_res: sema.ExprResult, ca
         const owner_id = borrow.owner orelse continue;
         const owner = &c.varStack.items[owner_id];
         if (owner.lifetime.kind == .temp) {
-            return c.reportError("A fiber can not borrow from a temporary value.", borrow.node);
+            return c.reportError("A fiber cannot borrow from a temporary value.", borrow.node);
         }
         if (owner_id > scope_local.?) {
-            return c.reportErrorFmt("A fiber of the `scope` block can not borrow `{}`: it is declared inside the block and is gone before the fibers are done. Declare it before the block.", &.{v(owner.name())}, borrow.node);
+            return c.reportErrorFmt("A fiber of the `scope` block cannot borrow `{}`, which is declared inside the block and is gone before the fibers are done. Declare it before the block.", &.{v(owner.name())}, borrow.node);
         }
         // The earlier arguments and the earlier `start` calls of the open blocks count.
         if (borrow.ex) {
@@ -2594,7 +2594,7 @@ fn sema_try_stmt(c: *cy.Chunk, stmt: *ast.TryStmt) !void {
         {
             if (catch_stmt.errorVar) |capture| {
                 if (capture.type() != .ident) {
-                    return c.reportErrorFmt("Unsupported error variable: {}", &.{v(capture.type())}, capture);
+                    return c.reportErrorFmt("The error variable must be a name, found {}.", &.{v(capture.type())}, capture);
                 }
                 c.varStack.items[err_local.id].type = .local;
                 const err = try sema_expr.semaLocal(c, err_local.id, capture);

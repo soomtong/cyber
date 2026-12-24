@@ -12,7 +12,7 @@ fn main():
     print(r.*)
 
 --cytest: error
---CompileError: Expected exclusive access. There is another active borrow to `h`.
+--CompileError: This needs exclusive access to `h`, but another borrow of it is alive.
 --
 --@MainPath():11:5:
 --    h.xs = {'zz'}

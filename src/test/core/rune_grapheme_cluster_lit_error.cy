@@ -1,7 +1,7 @@
 a := u'👨‍👨‍👦‍👦'
 
 --cytest: error
---CompileError: Invalid UTF-8 Rune.
+--CompileError: Expected one valid UTF-8 rune.
 --
 --@MainPath():1:6:
 --a := u'👨‍👨‍👦‍👦'

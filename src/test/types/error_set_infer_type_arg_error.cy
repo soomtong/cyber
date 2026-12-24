@@ -13,7 +13,7 @@ fn un(b Box[A!%T]) -> T:
 print(un(Box[B!int]{v=3}))
 
 --cytest: error
---CompileError: Expected type `Box[A!int]`. Found `Box[B!int]`.
+--CompileError: Expected type `Box[A!int]`, found `Box[B!int]`.
 --
 --@MainPath():13:10:
 --print(un(Box[B!int]{v=3}))

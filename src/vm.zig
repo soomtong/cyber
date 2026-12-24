@@ -808,7 +808,7 @@ pub const VM = struct {
             return;
         }
         const t = self.main_thread;
-        _ = t.ret_panic("Abandoned while awaiting a future.");
+        _ = t.ret_panic("The evaluation was abandoned while it awaited a future.");
         t.handleInterrupt() catch {};
         self.failExec(error.Interrupted);
     }
@@ -1127,13 +1127,13 @@ const DebugTraceStopAtNumOps: ?u32 = null;
 fn panicCastAbstractError(vm: *cy.VM, val: Value, expTypeSymId: cy.sema.SymbolId) !void {
     const sym = vm.compiler.sema.getSymbol(expTypeSymId);
     const name = cy.sema.getName(&vm.compiler, sym.key.resolvedSymKey.nameId);
-    return vm.panicFmt("Can not cast `{}` to `{}`.", &.{
+    return vm.panicFmt("Cannot cast `{}` to `{}`.", &.{
          v(vm.c.types_ptr.buf[val.getBoxType()].name), v(name), 
     });
 }
 
 fn panicCastError(vm: *cy.VM, val: Value, expTypeId: cy.TypeId) !void {
-    return vm.panicFmt("Can not cast `{}` to `{}`.", &.{
+    return vm.panicFmt("Cannot cast `{}` to `{}`.", &.{
          v(vm.c.types_ptr.buf[val.getBoxType()].name), v(vm.c.types_ptr.buf[expTypeId].name), 
     });
 }
@@ -1590,7 +1590,7 @@ fn zCheckRetainDanglingPointer(t: *cy.Thread, obj: *cy.HeapObject) callconv(.c) 
 }
 
 fn z_panic_unexpected_choice(t: *cy.Thread, exp: i64, act: i64) callconv(.c) void {
-    const msg = t.alloc.print("Expected active choice tag `{}`, found `{}`.", .{exp, act}) catch |err| {
+    const msg = t.alloc.print("Expected a value with the choice tag `{}`, found `{}`.", .{exp, act}) catch |err| {
         if (err == error.OutOfMemory) {
             // No memory for the message. A static one takes its place, as in `Thread.ret_panic_fmt`.
             const oom: []const u8 = "OutOfMemory";
@@ -1613,14 +1613,14 @@ fn zCheckGlobal(t: *cy.Thread, sym_bits: u64) callconv(.c) bool {
     @branchHint(.cold);
     const sym: *cy.Sym = @ptrFromInt(@as(usize, @intCast(sym_bits)));
     if (t.c.id != 0) {
-        _ = t.ret_panic_fmt("A spawned thread cannot use the global `{}`: a global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.", &.{cy.fmt.v(sym.name())});
+        _ = t.ret_panic_fmt("A spawned thread cannot use the global `{}`. A global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.", &.{cy.fmt.v(sym.name())});
         return false;
     }
     if (sym.type != .userVar) return true;
     switch (sym.cast(.userVar).ended) {
         .no => return true,
-        .deinit => _ = t.ret_panic_fmt("Cannot use the global `{}`: it is deinitialized already. At the end of the program the globals of a module are deinitialized in the reverse order of their declarations, and a module before the modules that it uses. Declare `{}` before the global whose `@deinit` uses it.", &.{cy.fmt.v(sym.name()), cy.fmt.v(sym.name())}),
-        .swept => _ = t.ret_panic_fmt("Cannot use the global `{}`: an earlier panic freed its value. Declare it again, and the functions that use it.", &.{cy.fmt.v(sym.name())}),
+        .deinit => _ = t.ret_panic_fmt("Cannot use the global `{}`, which is already deinitialized. At the end of the program the globals of a module are deinitialized in the reverse order of their declarations, and a module before the modules that it uses. Declare `{}` before the global whose `@deinit` uses it.", &.{cy.fmt.v(sym.name()), cy.fmt.v(sym.name())}),
+        .swept => _ = t.ret_panic_fmt("Cannot use the global `{}`: an earlier panic freed its value. Declare it again, together with the functions that use it.", &.{cy.fmt.v(sym.name())}),
     }
     return false;
 }

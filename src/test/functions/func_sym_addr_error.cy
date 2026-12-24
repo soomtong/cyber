@@ -3,7 +3,7 @@ fn f(a int) -> int:
 x := *f
 
 --cytest: error
---CompileError: Can not take the address of a function symbol. Assign it to a variable first.
+--CompileError: Cannot take the address of a function symbol. Assign it to a variable first.
 --
 --@MainPath():3:7:
 --x := *f

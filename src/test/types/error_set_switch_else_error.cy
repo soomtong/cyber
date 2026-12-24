@@ -15,7 +15,7 @@ fn f(e FsError) -> int:
             return 3
 
 --cytest: error
---CompileError: Unexpected `else` case. All cases are handled.
+--CompileError: The `switch` already handles all cases. Remove the `else`.
 --
 --@MainPath():14:9:
 --        else:

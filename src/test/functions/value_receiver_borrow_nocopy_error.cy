@@ -9,7 +9,7 @@ fn f(p &R) -> int:
     return p.val()
 
 --cytest: error
---CompileError: The method takes the receiver `R` by value, and it can not be copied out of the borrow. Declare the receiver as `&R`.
+--CompileError: The method takes the receiver `R` by value, and it cannot be copied out of the borrow. Declare the receiver as `&R`.
 --
 --@MainPath():9:12:
 --    return p.val()

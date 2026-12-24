@@ -194,13 +194,13 @@ A one-line body (`if c: a, b = b, a`) holds a multiple assignment. Inside an arg
 A function body, including the main block, can hold at most 256 locals. Parameters and the hidden temporaries the compiler creates count towards that limit. A function signature can have at most 255 parameters and a struct at most 255 fields. A single branch (the body of a loop, an `if` or a `switch` case) can span at most 32767 bytecode slots, roughly 8000 simple statements; a plain `if` body without `else` can span 65535. Exceeding a limit is a compile error. Move part of a long body into another function. A source, each module and each string given to `cy.eval` on its own, can be at most 16 MiB (16777215 bytes); a longer one is the error 'The source is N bytes. A source can be at most 16 MiB ...'. Expressions and statements can nest at most 256 levels: each operand, argument, parenthesis and block is a level, and so is each `and` or `or` of a chain and each link of `s.trim().lower()`. A chain of arithmetic or bitwise operators such as `a + b + c` is not: it can have about 990 operands, the limit of the parser. A chain whose operators call functions (`str` `+`, an operator method) also keeps a hidden temporary for each operator and stops at the locals limit, about 250 operands. Deeper code is the error 'The code nests too deeply. ...'. Hold inner parts in local variables or move them into functions. A value type (a struct, a vector `[N]T`, an option, a result or a choice) can be at most 65535 bytes: `[8191]int` and `[65535]byte` are the largest vectors. A larger type is the error 'The type `X` is too large: N bytes. ...'. A list, map or set literal has no such limit: elements past 65535 bytes go into a list on the heap, so a script can carry a table of 100000 constant entries (elements that call functions compile more slowly, and a large literal in the body of a loop can pass the branch limit above). Two kinds of literal keep the 65535-byte limit: a span literal kept in a local (`sp := [&]int{...}`, the error 'A span literal kept in a local holds its elements in the function frame ...'), whose elements live in the frame, and a literal of elements that can not be copied (`Array[Array[int]]{...}`, the error 'The literal has N elements of `T`. A literal of elements that can not be copied holds them in the function frame ...'). A choice can have at most 256 cases. The parameters, locals and temporaries of one function can take at most 65535 slots of 8 bytes, about 512 KiB; more is the error 'The function's locals and temporaries are too large. ...'. A lambda can capture only the locals in the first 32768 of those slots; capturing one after them is the error 'A lambda can capture only the locals in the first 32768 slots of a function frame. ...'. Keep large data in a slice (`[]T`), which lives on the heap.
 
 ### `var` declaration.
-When a local variable is declared with `var`, a type specifier is required. `var a = 123` is an error that points to `a := 123`: 'Expected variable type. Write `a := 123` to infer the type, or `var a T = 123`.'
+When a local variable is declared with `var`, a type specifier is required. `var a = 123` is an error that points to `a := 123`: 'Expected a type for the variable. Write `a := 123` to infer the type, or `var a T = 123`.'
 The initializer must satisfy the type constraint:
 ```cy
 -- Correct.
 var a float = 123.0
 
--- CompileError. Expected `float`, got `str`.
+-- CompileError. Expected `float`, found `str`.
 var b float = 'hello'
 ```
 
@@ -212,7 +212,7 @@ var action ?str = switch color:
     else => none
 ```
 
-`undef` declares a variable without a value. For a type without cleanup (`int`, `[100]byte`) the bytes are left as they are, and reading them before a write gives whatever was there. A variable of a type that needs cleanup (`str`, a slice, an object, a record with such a field) has no value until its first assignment, which destructs nothing; a variable that never gets one is not destructed. Reading it first is an error, and so is taking its address (`*s`): '`s` has no value yet: it was declared with `undef` at 2:17. Assign it a value first.' A top level variable of the REPL of such a type can not be declared with `undef`. The first assignment belongs to the block that declares the variable, since a branch or a loop could leave it without a value: 'Cannot assign to `s` here: it has no value yet (`undef` at 2:17) and it is declared in an outer block, so a path could leave it without one. Assign it in the block that declares it.' Choose the value with an `if` or `switch` expression instead:
+`undef` declares a variable without a value. For a type without cleanup (`int`, `[100]byte`) the bytes are left as they are, and reading them before a write gives whatever was there. A variable of a type that needs cleanup (`str`, a slice, an object, a record with such a field) has no value until its first assignment, which destructs nothing; a variable that never gets one is not destructed. Reading it first is an error, and so is taking its address (`*s`): '`s` has no value yet: it was declared with `undef` at 2:17. Assign it a value first.' A top level variable of the REPL of such a type can not be declared with `undef`. The first assignment belongs to the block that declares the variable, since a branch or a loop could leave it without a value: 'Cannot assign to `s` here. It has no value yet (`undef` at 2:17) and is declared in an outer block, so a path could leave it without one. Assign it in the block that declares it.' Choose the value with an `if` or `switch` expression instead:
 ```cy
 var name str = undef
 name = if (verbose) 'long name' else 'name'
@@ -261,7 +261,7 @@ global b int = a + 1
 
 A global initialized from another global holds a copy of its value, like an assignment: `global ys []int = xs` copies
 the list, and `global cur ^H = a` retains the object. A value that can not be copied (`Map`, a `NoCopy` type) is the
-compile error 'Cannot copy `Map[str, int]`, type member implements `NoCopy`.'
+compile error 'Cannot copy `Map[str, int]`: a member of the type implements `NoCopy`.'
 
 Using a global that is initialized later, or the global itself, is a compile error:
 ```cy
@@ -336,7 +336,7 @@ for Fields |f|:
 Fields[0].name = 'x'  --> error: Cannot assign to a part of the constant `Fields`. ...
 ```
 
-A choice value can be a constant too, alone or as a field or an element. A `cunion` value can not: 'A `cunion` value can not be made at compile time.'
+A choice value can be a constant too, alone or as a field or an element. A `cunion` value can not: 'A `cunion` value cannot be made at compile time.'
 ```cy
 type Shape enum:
     case none
@@ -358,7 +358,7 @@ An option in a constant takes a value of its child type as at runtime, a string 
 
 A method that changes its receiver (`fn (&&T)`) and an exclusive borrow `&&C` would change a copy too, so they are compile errors on a constant or a part of it. Copy the constant to a local (`f := Fields[0]`) to change the copy:
 ```cy
-Fields[0].rename('x')  --> error: Cannot exclusively borrow a part of the constant `Fields`. It is copied at each use; declare it with `global` to change it.
+Fields[0].rename('x')  --> error: Cannot exclusively borrow a part of the constant `Fields`, which is copied at each use. Declare it with `global` to change it.
 ```
 
 A slice cannot be a constant: its copies share one buffer until it grows, so a change through one copy would show in the others. The error suggests the fixed array of the same length, and the language server offers that edit. Use `global` for a list that changes:
@@ -393,7 +393,7 @@ It can not read a local variable or a parameter, since their values are only kno
 ```cy
 fn f(n int) -> int:
     const K = n * 2
---> error: The constant `K` is known at compile time, so it can not read the local `n`. Declare it with `K := ...`.
+--> error: The constant `K` is known at compile time, so it cannot read the local `n`. Declare it with `K := ...`.
 ```
 
 A local constant hides a top-level constant of the same name in its block only. Two constants of one name in the same block, or a constant with the name of a local variable, are compile errors ('`K` is already declared in this block.', '`k` is already a local variable.'). A local constant can not belong to a type (`const Shape.Max = 3`); declare that one at the top level.
@@ -505,7 +505,7 @@ e := 7 / 2 + f                -- 6.0  (3.5 + 2.5)
 ```
 Bitwise operators compute integers in any case: `var x float = (1 << 3) / 16` is 0.5.
 
-An expression made of integer literals only is computed exactly and then takes the integer type that is expected: the declared type, a parameter, or the integer on the other side of the operator, whichever side it is on. A value that does not fit is the compile error 'Integer literal does not fit the target type.' That includes a negative value for a raw type such as `byte` or `r64`. `~` and `>>` work on the bits of that type, and a bitwise expression can set the top bit of a signed type (`var m i32 = 1 << 31`), as a plain hex literal can:
+An expression made of integer literals only is computed exactly and then takes the integer type that is expected: the declared type, a parameter, or the integer on the other side of the operator, whichever side it is on. A value that does not fit is the compile error 'The integer literal does not fit the target type.' That includes a negative value for a raw type such as `byte` or `r64`. `~` and `>>` work on the bits of that type, and a bitwise expression can set the top bit of a signed type (`var m i32 = 1 << 31`), as a plain hex literal can:
 ```cy
 var n byte = 100 * 3 / 2   -- 150
 n + 2 * 8                  -- 166, a `byte`
@@ -516,7 +516,7 @@ n + -2                     -- Error: -2 is not a `byte`. Write `n - 2`.
 ```
 A `const` gives the type and the value that the same expression has at run time. What would panic at run time is a compile error there.
 
-The result does not convert back to an integer. `i += f` and `var n int = i * f` report 'Expected type `int`, got `float`.' Write `int(i * f)`. The bitwise operators take integers only, so `i && f` is an error. An operand that is not a number is an error on either side: `f + 'abc'` reports 'Expected `float`, found `str`.'
+The result does not convert back to an integer. `i += f` and `var n int = i * f` report 'Expected type `int`, found `float`.' Write `int(i * f)`. The bitwise operators take integers only, so `i && f` is an error. An operand that is not a number is an error on either side: `f + 'abc'` reports 'Expected `float`, found `str`.'
 
 Integer division rounds toward zero, and the remainder `%` takes the sign of the left side, as in C, Go and Rust. A remainder in `0..m` for any sign adds `m` once more. Division that rounds up, or to the nearest, adds to the left side first:
 ```cy
@@ -750,7 +750,7 @@ print(float(mask))                -- 18446744073709552000.0
 print(r64(9223372036854775808.0)) -- 0x8000000000000000
 print(byte(255.9))                -- 0xff
 f := -1.0
-print(r64(f))                     --> panic: Lossy conversion to `r64`.
+print(r64(f))                     --> panic: The conversion to `r64` would lose data.
 ```
 
 String literals evaluate as their UTF-8 codepoint if the target integer type is big enough:
@@ -856,7 +856,7 @@ fn factorial(n int) -> str:
 print(factorial(25))   --> 15511210043330985984000000
 ```
 
-One raw type converts to another by its call: a wider type zero-extends (`r64(byte(200))`), and a narrower one keeps the value when it fits and panics with 'Lossy conversion to `byte`.' when it does not (`byte(r32(0x100))`).
+One raw type converts to another by its call: a wider type zero-extends (`r64(byte(200))`), and a narrower one keeps the value when it fits and panics with 'The conversion to `byte` would lose data.' when it does not (`byte(r32(0x100))`).
 
 ### Floats.
 `float` (an alias for `f64`) is the default floating point type. It's encoded as 64-bit IEEE 754.
@@ -1447,7 +1447,7 @@ v := opt.?
 
 opt = none
 
--- panic: Expected active choice tag `1`, found `0`.
+-- panic: Expected a value with the choice tag `1`, found `0`.
 v = opt.?
 ```
 
@@ -1498,7 +1498,7 @@ last := root?.next?.next?.name                  -- ?str
 
 `?else` gives a default to the whole chain (`name?.len() ?else 0`), and `.?` unwraps the member it follows: write `(name?.len()).?` to unwrap the chain. An operator takes the chain as an option, so `name?.len() + 1` is a compile error. A method that returns nothing makes a statement that runs only for a payload: `counter?.bump()`.
 
-The left side must be an option or a borrow of one: a `&?T` or `&&?T` (a parameter `o &?str`, `for xs |&o|`) is read in place, and `&&?T` can call a `&&` method of the payload. A member that borrows from the option borrows from the variable that holds it, so the variable can not be assigned while the result lives. A temporary option can not be borrowed this way: `make()?.name_ref()` is the compile error 'The result of `?.` can not borrow from a temporary option. Keep the option in a local first (`o := f()`, then `o?.x`).' `n?.checked_add(1)` with an `int` is the compile error 'Expected an option before `?.`, found `int`. The value can not be `none`: use `.`.', and a result reports 'Unwrap a result with `!` (`f()!.x`), or give it a default with `!else`.' A chain is not a place: `b?.v = 2` is the parse error 'Cannot assign through `?.`: there is no place to assign when the option is `none`. Unwrap it with `.?` (`opt.?.x = 1`), which panics on `none`.' The rest of the chain is evaluated conditionally, so like the default of `?else` it can not move an outer variable ('Cannot move `xs` inside a `?.` chain: ...').
+The left side must be an option or a borrow of one: a `&?T` or `&&?T` (a parameter `o &?str`, `for xs |&o|`) is read in place, and `&&?T` can call a `&&` method of the payload. A member that borrows from the option borrows from the variable that holds it, so the variable can not be assigned while the result lives. A temporary option can not be borrowed this way: `make()?.name_ref()` is the compile error 'The result of `?.` cannot borrow from a temporary option. Keep the option in a local first (`o := f()`, then `o?.x`).' `n?.checked_add(1)` with an `int` is the compile error 'Expected an option before `?.`, found `int`. The value is never `none`, so use `.`.', and a result reports 'Unwrap a result with `!` (`f()!.x`), or give it a default with `!else`.' A chain is not a place: `b?.v = 2` is the parse error 'Cannot assign through `?.`: there is no place to assign when the option is `none`. Unwrap it with `.?` (`opt.?.x = 1`), which panics on `none`.' The rest of the chain is evaluated conditionally, so like the default of `?else` it can not move an outer variable ('Cannot move `xs` inside a `?.` chain: ...').
 
 An option that is read from a variable stays there: `opt?.len()` reads the payload in place, also for a `NoCopy` payload. A new option (`make()?.close()`) is held for the chain, and a method that takes `self` by value moves the payload out of it. `?.` is written together, and indexing through an option (`xs?[0]`) is not supported: write `if xs |s|:`.
 
@@ -1509,7 +1509,7 @@ var opt ?str = 'abc'
 if opt |value|:
     print(value)    --> abc
 ```
-When the payload is a `NoCopy` type, the capture takes it out of the option. An option that is read from a variable is [moved](#moving) then, so the variable can not be used after the statement (`if make() |v|:` and `while it.next() |v|:` take the payload of a new value; `while o |v|:` with a variable `o` from outside the loop is an error, see [moving](#moving)). An option in a member (`if s.opt |v|:`) is not moved: 'Cannot copy `?Foo`, type member implements `NoCopy`.'
+When the payload is a `NoCopy` type, the capture takes it out of the option. An option that is read from a variable is [moved](#moving) then, so the variable can not be used after the statement (`if make() |v|:` and `while it.next() |v|:` take the payload of a new value; `while o |v|:` with a variable `o` from outside the loop is an error, see [moving](#moving)). An option in a member (`if s.opt |v|:`) is not moved: 'Cannot copy `?Foo`: a member of the type implements `NoCopy`.'
 
 An `else` with a condition takes a capture the same way, so a chain of lookups tries one option after another. Its capture is a variable of that branch only:
 ```cy
@@ -1659,7 +1659,7 @@ A list literal uses braces. `['a', 'b']` is not a list literal: `[n]T` is a vect
 A slice copies its elements (two copies of a slice share the buffer until one of them is resized), so the element type can not be a [`NoCopy`](#moving) type such as `Array[T]`. Use an `Array` for those, which moves its elements:
 ```cy
 xs := []Array[int]{}
---> error: A slice `[]Array[int]` copies its elements, so the element type `Array[int]` can not be `NoCopy`. Use `Array[Array[int]]`, which moves them.
+--> error: A slice `[]Array[int]` copies its elements, so the element type `Array[int]` cannot be `NoCopy`. Use `Array[Array[int]]`, which moves them.
 
 ys := Array[Array[int]]{}
 ys.append(Array[int]{1, 2})
@@ -1824,7 +1824,7 @@ Of equal elements or keys, they return the first one, for `max` as well as for `
 `slices.MaxFunc`), so `xs.index(xs.max().?)` is the index of the element they return. `max` and `min` need a `<` on the element
 type, the `_by_key` forms on the key type: 'The key type `P` of `max_by_key` has no `<` operator.' `key` is called once for
 each element. They return a copy of the element, so they are not available for elements that can not be copied ('`max_by_key`
-returns a copy of an element, and the element type `Array[int]` can not be copied.').
+returns a copy of an element, and the element type `Array[int]` cannot be copied.').
 
 `first()` and `last()` read the ends and panic on an empty slice, like `xs[0]`. `get(i)` reads an element or gives `none`
 when `i` is out of range (negative or not less than `len()`), so an optional argument or the first element of a list that can be
@@ -1952,8 +1952,8 @@ print(log.pop().?)      --> !
   returns an error) leaves the global as it was.
 - The place is found after the arguments, like the place of an assignment: when `next` in `R.xs.append(next())`,
   `R.xs << next()` or `R.m[k] = next()` assigns the global `R ^T`, the value goes to the new object.
-- An argument that borrows the same global can not be evaluated first: `g.append(g)` is the compile error 'The
-  method takes `g` out while it runs, so this argument can not read `g`. Read it into a local first.' Another field of
+- An argument that borrows the same global can not be evaluated first: `g.append(g)` is the compile error 'The method
+  takes `g` out while it runs, so this argument cannot read `g`. Read it into a local first.' Another field of
   the same global is fine: `st.xs.append(st.ys)`.
 - Code that runs inside the method and reads the global by its name sees the empty list. The methods of `Slice` and
   `Array` do not, but a `@deinit` of an element type, or the `hash` or `==` of a map key, that reads the global would.
@@ -1967,7 +1967,7 @@ A global value that owns no memory (an `int`, a struct of numbers) is lent by `&
 `&&G.arr[1]`). A function that holds the borrow and changes the global by its name changes the same memory. A global
 value that owns memory (a `str`, a list, a struct with such a field) can not be borrowed exclusively, since an
 assignment to the global would free what the borrow points into: `H.set('b')` is the compile error 'Cannot exclusively
-borrow the global `H`: a function could reach it by its name while it holds the borrow, and an assignment to it frees
+borrow the global `H`. A function could reach it by its name while it holds the borrow, and an assignment to it frees
 the memory that `N` owns. Copy it into a local and assign it back: `g := H`, change `g`, `H = g`.'
 
 A `^[]T` reference does not turn into the `&&` borrow of an in-place method by itself, since other references may share
@@ -1978,7 +1978,7 @@ The target of a reference that no local holds, a captured `acc ^T` in a lambda o
 An index or a length that is out of range panics. This holds for `Array`, `Slice`, spans and `Buffer`:
 `remove` and `insert` need a valid index, the start and the end of a slice expression can not be negative,
 and a negative or too large length (`[]int(n, 0)`, `size_up`) panics with `Invalid allocation length`.
-`str.repeat` panics with `InvalidArgument` when the result would be longer than 4 GiB.
+`str.repeat` panics with 'Invalid argument.' when the result would be longer than 4 GiB.
 
 An `Array` changes in place. `a << v` and `a += v` both append, as for a slice. `pop` removes the last element and
 returns it, or `none` when the array is empty:
@@ -2021,9 +2021,9 @@ print(total([3]int{5, 5, 5}))       --> 15
 
 What a span can do follows from it being a view:
 - It reads its elements, and writes those that are not managed (`int`, `float`, `byte`, a struct of them) in place. The owner sees the change.
-- It can not grow or shrink. A span has no `append`: 'Can not find the symbol `append` in `[&]int`.' A function that resizes takes the slice itself as `&&[]T`.
-- It is a borrow. It can not outlive its owner, and the owner can not be resized while the span is alive, since that would move the elements the span points to: 'Expected exclusive access. There is another active borrow to `nums`.' A function that returns a span marks it `scope` (see [Scope borrows](#scope-borrows)).
-- A literal `[&]int{1, 2}` declared as a local (`s := [&]int{1, 2}`) keeps its elements for the rest of the block. Anywhere else the elements live until the end of the statement: a literal in a field (`H{c={1, 2}}` for `c [&]int`) or passed to a function that returns a `scope` span can not be kept in a local: 'Cannot assign to local `h` with a value that has a shorter lifetime.' Declare the literal as a local first, or use a slice. The same holds for a literal in a branch of an `if` expression or in the default of `?else` and `!else`, whose elements end with the branch: `total(if (c) {1, 2} else {3})` is 'The value of a branch can not borrow from a temporary value of the branch. Keep the value in a local before the expression.' A literal kept in a local can not be assigned to a variable of an outer block from an inner one (`h = {1, 2}` in a loop), and its elements can not borrow a temporary (`[&][&]int{{1, 2}}`).
+- It can not grow or shrink. A span has no `append`: 'Cannot find the symbol `append` in `[&]int`.' A function that resizes takes the slice itself as `&&[]T`.
+- It is a borrow. It can not outlive its owner, and the owner can not be resized while the span is alive, since that would move the elements the span points to: 'This needs exclusive access to `nums`, but another borrow of it is alive.' A function that returns a span marks it `scope` (see [Scope borrows](#scope-borrows)).
+- A literal `[&]int{1, 2}` declared as a local (`s := [&]int{1, 2}`) keeps its elements for the rest of the block. Anywhere else the elements live until the end of the statement: a literal in a field (`H{c={1, 2}}` for `c [&]int`) or passed to a function that returns a `scope` span can not be kept in a local: 'Cannot assign to local `h` a value that has a shorter lifetime.' Declare the literal as a local first, or use a slice. The same holds for a literal in a branch of an `if` expression or in the default of `?else` and `!else`, whose elements end with the branch: `total(if (c) {1, 2} else {3})` is 'The value of a branch cannot borrow from a temporary value of the branch. Keep the value in a local before the expression.' A literal kept in a local can not be assigned to a variable of an outer block from an inner one (`h = {1, 2}` in a loop), and its elements can not borrow a temporary (`[&][&]int{{1, 2}}`).
 - `s[i..j]` is a span of a part of it, and `to_slice()` copies the elements into a new slice that the program owns and can grow.
 - `print(s)` and `'%{s}'` show its elements like a slice, `{100, 2, 3, 4}`. `str(s)` is a compile error like `str(nums)`; interpolate it.
 
@@ -2082,7 +2082,7 @@ A `[&const]T` (`ConstSpan[T]`) is a span that can only be read, as Zig's `[]cons
 is a compile error, and so is lending it where a `[&]T` is expected:
 ```cy
 fn w(d [&const]int):
-    d[0] = 9   --> CompileError: Can not write an element of `[&const]int`, a read only span. Take `[&]T` to write the elements.
+    d[0] = 9   --> CompileError: Cannot write an element of `[&const]int`, a read-only span. Take `[&]T` to write the elements.
 ```
 `s.span()` of a string gives a `[&const]byte` of its bytes: a string is immutable, and other strings can share the
 bytes (a literal, a key of a map). `xs.const_span()` lends a `[&]T` as a `[&const]T` explicitly. `ptr()` gives a raw
@@ -2157,7 +2157,7 @@ for map |entry|:
 ```
 
 ### Changing a value in place.
-`m[k]` reads a copy of the value (`v := m[k]`). Where the value is changed, `m[k]` is the value inside the map: a method call on it, an assignment to a field of it and a compound assignment change the map. The key must be in the map, otherwise it is `panic: MissingKey`:
+`m[k]` reads a copy of the value (`v := m[k]`). Where the value is changed, `m[k]` is the value inside the map: a method call on it, an assignment to a field of it and a compound assignment change the map. The key must be in the map, otherwise it is `panic: The map does not have this key.`:
 ```cy
 type Stock:
     count int
@@ -2188,13 +2188,13 @@ for {'ox', 'cat', 'dog', 'emu'} |name|:
 print(groups[3])          --> {'cat', 'dog', 'emu'}
 ```
 
-The methods that change a map (`m[k] = v`, `set`, `remove`, `try_remove`, `clear`) take it as `&&Map`. A `&Map` can still change a value that owns no memory in place (`m[k] += 1` for an `int`), as an `&Array` can (`a[0] = 5`), since the map keeps its shape. So a map can not change while a borrow of its value lives, since the change could move or free the value: 'Expected exclusive access. There is another active borrow to `m`.'
+The methods that change a map (`m[k] = v`, `set`, `remove`, `try_remove`, `clear`) take it as `&&Map`. A `&Map` can still change a value that owns no memory in place (`m[k] += 1` for an `int`), as an `&Array` can (`a[0] = 5`), since the map keeps its shape. So a map can not change while a borrow of its value lives, since the change could move or free the value: 'This needs exclusive access to `m`, but another borrow of it is alive.'
 ```cy
 m := Map[str, int]{a=1}
 r := &m['a']
 m['b'] = 2
 print(r.*)
---> error: Expected exclusive access. There is another active borrow to `m`.
+--> error: This needs exclusive access to `m`, but another borrow of it is alive.
 ```
 A function that changes a map takes it as `&&Map`, and a map behind a reference `^Map` changes through `.*`, as an `^Array` does:
 ```cy
@@ -2207,7 +2207,7 @@ tally(&&shared.*, 'a')
 print(shared['a'])        --> 2
 ```
 
-The key is evaluated first, in the order of the source, and the place of the value is found after the arguments and after the right side of `+=`. So a call there can add to the same map: it reads the value, adds to the map, and the result goes to the key where it is now. A call that removes the key makes it `panic: MissingKey`. A list (`xs[i].append(f())`) works the same:
+The key is evaluated first, in the order of the source, and the place of the value is found after the arguments and after the right side of `+=`. So a call there can add to the same map: it reads the value, adds to the map, and the result goes to the key where it is now. A call that removes the key makes it `panic: The map does not have this key.`. A list (`xs[i].append(f())`) works the same:
 ```cy
 fn add_more(m &&Map[str, int]) -> int:
     for 0..100 |i|:
@@ -2219,7 +2219,7 @@ m['a'] += add_more(&&m)
 print(m['a'])             --> 2
 ```
 
-A global map or list changes in place in the same ways (`G[k] += 1`, `G[k].append(v)`, `G.get_or_put(k, {}).append(v)`). A borrow of a value inside it can not be kept in a local, though: any function can change the global by its name and move the value, so the borrow is used in the statement that takes it. This holds for a borrow that a `scope` method of a global struct returns, an element of a span it returns, or such a borrow converted to an option (`r := G.fst()`, `r := &G.items()[0]`, `o := ?&str(G.fst())`), and for a branch value of an `if` or `switch` expression or of `?else` or a struct literal that a local keeps (`r := if (c) &G.xs[0] else &d`, `w := W{p=G.fst()}`), and for the capture of an `if` or `while` unwrap whose payload is such a borrow (`if ?&str(&G.xs[0]) |v|:`; a copy such as `if G.m.get(k) |v|:` is fine). A function of the program gets such a borrow only as the place itself, `take(&G.xs[0])`, which is checked while the call runs; a branch value or the result of a call on the global is a compile error there (`take(if (c) &G.xs[0] else &G.xs[1])`, `take(G.get_or_put(k, v))`). A loop over such a borrow (`for M['a'].span() |x|:`) marks the global while it runs, so a change of it in the body panics; a loop over the result of `G.get_or_put(k, v)` is a compile error. A local that borrows a global that manages memory (`g := &G`, `xs := &G.xs`) marks it the same way until its last use: a change of `G` before then is the panic 'Cannot change `G.xs` while a local borrows `G`, ...', also when the local only reads (`cfg := &Config`, then `Config.name = v`), also when the borrow comes through a branch value (`g := if (c) &G else &G`, `o ?else &G`), a multiple declaration (`g, n := &G, 1`) or a call that writes it through a `&&` parameter (`setp(&&w, &G)`). A function can not write such a borrow into a borrow parameter itself (`out.p = &G` of `out &&W`), as it can not return one: '`out` would keep a borrow of a global that manages memory for the caller, which can not check it. Take the borrow as an argument (`set(&&w, &G)`) instead.' A loop over a branch value that borrows such a place (`for (if (c) &G.xs else &G.xs) |&x|:`) marks it while it runs. A lambda can not capture such a local: the mark ends with the last use of the local, and the lambda can run after it. An argument of a call on `G.get_or_put(...)` that runs a function of the program (not a builtin method such as `k.concat('!')` or `G.size()`) is read into a local first:
+A global map or list changes in place in the same ways (`G[k] += 1`, `G[k].append(v)`, `G.get_or_put(k, {}).append(v)`). A borrow of a value inside it can not be kept in a local, though: any function can change the global by its name and move the value, so the borrow is used in the statement that takes it. This holds for a borrow that a `scope` method of a global struct returns, an element of a span it returns, or such a borrow converted to an option (`r := G.fst()`, `r := &G.items()[0]`, `o := ?&str(G.fst())`), and for a branch value of an `if` or `switch` expression or of `?else` or a struct literal that a local keeps (`r := if (c) &G.xs[0] else &d`, `w := W{p=G.fst()}`), and for the capture of an `if` or `while` unwrap whose payload is such a borrow (`if ?&str(&G.xs[0]) |v|:`; a copy such as `if G.m.get(k) |v|:` is fine). A function of the program gets such a borrow only as the place itself, `take(&G.xs[0])`, which is checked while the call runs; a branch value or the result of a call on the global is a compile error there (`take(if (c) &G.xs[0] else &G.xs[1])`, `take(G.get_or_put(k, v))`). A loop over such a borrow (`for M['a'].span() |x|:`) marks the global while it runs, so a change of it in the body panics; a loop over the result of `G.get_or_put(k, v)` is a compile error. A local that borrows a global that manages memory (`g := &G`, `xs := &G.xs`) marks it the same way until its last use: a change of `G` before then is the panic 'Cannot change `G.xs` while a local borrows `G`, ...', also when the local only reads (`cfg := &Config`, then `Config.name = v`), also when the borrow comes through a branch value (`g := if (c) &G else &G`, `o ?else &G`), a multiple declaration (`g, n := &G, 1`) or a call that writes it through a `&&` parameter (`setp(&&w, &G)`). A function can not write such a borrow into a borrow parameter itself (`out.p = &G` of `out &&W`), as it can not return one: '`out` would keep a borrow of a global that manages memory for the caller, but the caller cannot check it. Take the borrow as an argument (`set(&&w, &G)`) instead.' A loop over a branch value that borrows such a place (`for (if (c) &G.xs else &G.xs) |&x|:`) marks it while it runs. A lambda can not capture such a local: the mark ends with the last use of the local, and the lambda can run after it. An argument of a call on `G.get_or_put(...)` that runs a function of the program (not a builtin method such as `k.concat('!')` or `G.size()`) is read into a local first:
 ```cy
 global G Map[str, []int] = {}
 
@@ -2231,10 +2231,10 @@ fn add(k str, v int):
     n := next_id()
     G.get_or_put('ids', {}).append(n)
     r := &G[k]
-    --> error: `&G[k]` borrows into a list or a map that a global holds, and a call can change the global and move what the borrow points to. Use the borrow in the statement that takes it (`G[k] += v`, `G.get_or_put(k, v).* += 1`), or copy the value.
+    --> error: `&G[k]` borrows into a list or a map that a global holds, but a call can change the global and move what the borrow points to. Use the borrow in the statement that takes it (`G[k] += v`, `G.get_or_put(k, v).* += 1`), or copy the value.
 ```
 
-A map is `NoCopy`, so a loop over a list of maps borrows each one, `for maps |&m|:`; `for maps |m|:` is the compile error '`Map[str, int]` can not be copied into `m` (`NoCopy`). Borrow each element instead: write `&m` in the capture.'
+A map is `NoCopy`, so a loop over a list of maps borrows each one, `for maps |&m|:`; `for maps |m|:` is the compile error '`Map[str, int]` cannot be copied into `m` (`NoCopy`). Borrow each element instead: write `&m` in the capture.'
 
 `==` compares the entries: two maps are equal when they have the same keys, each mapped to an equal value, in any order. `!=` is its negation. The values compare with their own `==`, so a value type without `==` is a compile error where maps are compared. A `HashMap` looks up the keys of one map in the other with its `EQ` function.
 ```cy
@@ -2345,9 +2345,9 @@ The following implicit casts are supported:
 | `&Raw[W]` | `Ptr[Int[W]]` | reinterpret |
 
 A `^T` that a call returns, cast to `&T` (`read(make())` for `n &T`), is released when the statement ends, like
-`&make().*`. A local can not keep that borrow: `var r &T = make()` is 'Cannot assign to local `r` with a value that has a
+`&make().*`. A local can not keep that borrow: `var r &T = make()` is 'Cannot assign to local `r` a value that has a
 shorter lifetime.' Keep the reference in a local first (`m := make()`). In a branch (`read(if (c) m else make())`) it ends
-with the branch: 'The value of a branch can not borrow from a temporary value of the branch. Keep the value in a local
+with the branch: 'The value of a branch cannot borrow from a temporary value of the branch. Keep the value in a local
 before the expression.'
 
 ## Type casts.
@@ -2365,7 +2365,7 @@ Some casts can fail at runtime. For example, a bigger integer can only be casted
 var i int = 10000
 var small i8 = 0
 
--- panic: Lossy conversion.
+-- panic: The conversion to `...` would lose data.
 small = as[i8] i
 ```
 
@@ -2469,7 +2469,7 @@ var v Vec2 = {x=30, y=40}
 Every entry of a struct initializer is a `name = value` pair. An entry without a field name is a compile error:
 ```cy
 v := Vec2{x=30, 40}
---> error: Expected key value pair.
+--> error: Expected a key and a value.
 ```
 
 Structs by default are copyable (unless a child member is not):
@@ -2497,7 +2497,7 @@ print(v.y)       --> 0.0
 
 The names in a default value are looked up where the type is declared: in its module, including private declarations, and among its template parameters (`v T = T(3)`). The locals of the code that writes the initializer are not visible to it, so a local `K` does not change the default `x int = K`.
 
-A default value is owned like a value written in the initializer: a default that reads a global or another place copies it, and one that reads a `NoCopy` value from a place is the compile error 'Cannot copy `Array[int]`, type implements `NoCopy`.' at the default.
+A default value is owned like a value written in the initializer: a default that reads a global or another place copies it, and one that reads a `NoCopy` value from a place is the compile error 'Cannot copy `Array[int]`: the type implements `NoCopy`.' at the default.
 
 `meta.has_field_default(T, name)` tells whether a field has a default value, and `meta.field_default(T, name)` evaluates it.
 
@@ -2511,7 +2511,7 @@ type Info:
     -b      int
     -secret str
 ```
-The module is the file that declares the type. From another module, reading, assigning or initializing a private field (`Info{a=1, b=2}`, and a tuple by position, `Email{'a@b.c'}` for `type Email(-v str)`), also through a borrow or pointer, is a compile error: `Can not access the private field `b` in `Info`.` A type that other modules need to initialize gives its private fields a default value, or a function of its module makes the value (`Email.parse(s)`), which can check it first. A `persist_main` session (the REPL) counts as one module.
+The module is the file that declares the type. From another module, reading, assigning or initializing a private field (`Info{a=1, b=2}`, and a tuple by position, `Email{'a@b.c'}` for `type Email(-v str)`), also through a borrow or pointer, is a compile error: `Cannot access the private field `b` in `Info`.` A type that other modules need to initialize gives its private fields a default value, or a function of its module makes the value (`Email.parse(s)`), which can check it first. A `persist_main` session (the REPL) counts as one module.
 
 ### Circular references.
 Field declarations may have circular type references if the struct can be initialized:
@@ -2662,7 +2662,7 @@ use m 'm.cy'
 use V = m.V
 
 fn (&V) twice() -> float:
-    --> CompileError: Can not declare `twice` for `V`: `V` belongs to another module. A method or a member of a type is declared in the module that declares the type.
+    --> CompileError: Cannot declare `twice` for `V`: `V` belongs to another module. A method or a member of a type is declared in the module that declares the type.
     return self.x * 2
 ```
 The same holds for a function, a constant and a function template of a type (`fn V :: make()`, `const V :: K = 1`). In a `persist_main` session the evals are one module, so a later eval declares a method for a type of an earlier one. See [REPL](#repl).
@@ -2690,12 +2690,12 @@ An operator or an index method (`` `+` ``, `@index`) can not take the receiver b
 
 The receiver names the type itself, or a template with empty brackets (`fn (&Box[]) get() -> T`) for all of its instances. Another type does not take a method:
 ```cy
-fn (&Box[int]) get() -> int:    --> CompileError: `get` can not be declared for `Box[int]`, a single instance of a template. Declare it for all of them with `Box[]`.
-fn (&Dyn[Shape]) twice():       --> CompileError: `twice` can not be declared for `Dyn[Shape]`. Declare a default method in the trait, or a function that takes a `&Dyn[Shape]`.
-fn (&[]int) total() -> int:     --> CompileError: `total` can not be declared for `[]int`. A method or a member is declared for the name of a type, in the module that declares the type. Declare a function that takes the value instead.
+fn (&Box[int]) get() -> int:    --> CompileError: Cannot declare `get` for `Box[int]`, a single instance of a template. Declare it for all of them with `Box[]`.
+fn (&Dyn[Shape]) twice():       --> CompileError: `twice` cannot be declared for `Dyn[Shape]`. Declare a default method in the trait, or a function that takes a `&Dyn[Shape]`.
+fn (&[]int) total() -> int:     --> CompileError: `total` cannot be declared for `[]int`. A method or a member is declared for the name of a type, in the module that declares the type. Declare a function that takes the value instead.
 ```
 
-A method that takes the receiver by value can be called through a borrow: `p.val()` with `p &P` or `p &&P` passes a copy of `p.*`. A value that can not be copied (`NoCopy`) is not copied out of the borrow: 'The method takes the receiver `R` by value, and it can not be copied out of the borrow. Declare the receiver as `&R`.' The same holds for an operator method, such as the `@slice` of a span: `s[1..]` with `s &&[&]int`.
+A method that takes the receiver by value can be called through a borrow: `p.val()` with `p &P` or `p &&P` passes a copy of `p.*`. A value that cannot be copied (`NoCopy`) is not copied out of the borrow: 'The method takes the receiver `R` by value, and it cannot be copied out of the borrow. Declare the receiver as `&R`.' The same holds for an operator method, such as the `@slice` of a span: `s[1..]` with `s &&[&]int`.
 
 ### Choosing a receiver.
 Start with a shared borrow `&T`. Change the receiver to an exclusive borrow `&&T` when the method does something that can invalidate another borrow of the value. The rules behind this are in [Exclusive borrows](#exclusive-borrows).
@@ -2761,7 +2761,7 @@ A call of a `&&T` method needs exclusive access to the value. No other borrow of
 c := Counter{n=0, name='c', items={1}, tag=Tag{label='t'}}
 first := &c.items[0]
 c.add(2)
---> error: Expected exclusive access. There is another active borrow to `c`.
+--> error: This needs exclusive access to `c`, but another borrow of it is alive.
 print(first.*)
 ```
 
@@ -2930,7 +2930,7 @@ print(g[1.., 0])    --> {2.0, 4.0}
 g[.., 0] = -1.0
 print(g[.., 0])     --> {-1.0, -1.0, -1.0}
 ```
-Without a `Range` overload, `g[0..2, 1]` is the error 'An index must be `int`, got `Range`.'. A decreasing range is not an index ('A decreasing range can not be an index.'). In `g[f()..h(), 1] = v` and `+=`, the bounds are evaluated once, left to right with the other indexes. An assignment with a range alone (`t[1..] = v`) calls `@set_index` with a `Range` the same way, while reading `t[1..]` calls `@slice`. A range index is not evaluated at compile time: `const Z int = K[1..3, 1]` is a compile error.
+Without a `Range` overload, `g[0..2, 1]` is the error 'An index must be `int`, found `Range`.'. A decreasing range is not an index ('A decreasing range cannot be an index.'). In `g[f()..h(), 1] = v` and `+=`, the bounds are evaluated once, left to right with the other indexes. An assignment with a range alone (`t[1..] = v`) calls `@set_index` with a `Range` the same way, while reading `t[1..]` calls `@slice`. A range index is not evaluated at compile time: `const Z int = K[1..3, 1]` is a compile error.
 
 ### Special methods.
 
@@ -2955,7 +2955,7 @@ fn (&Foo) @dinit():    --> CompileError: Unknown hook `@dinit`. A function name 
 ```
 The builtin modules also declare `@` functions that are part of the runtime (`@memcpy`, `@retain`, ...). They are not hooks and a script can not use them:
 ```cy
-x := @bitCast(float, 1)    --> CompileError: `@bitCast` is internal to the builtin modules and can not be used in a script.
+x := @bitCast(float, 1)    --> CompileError: `@bitCast` is internal to the builtin modules and cannot be used in a script.
 ```
 The standard modules provide what a script needs from them under plain names, such as `c.memcpy`, `meta.consume` and `meta.enum_from_int`.
 
@@ -3055,7 +3055,7 @@ print(u)                 --> UserId{42}
 print(find(u))           --> user 42
 find(OrderId{42})        --> error: Expected argument `UserId`, found `OrderId`, ...
 ```
-`int(u)`, `float(m)`, `str(n)` and the other number conversions give back the field of a newtype that wraps that type. A newtype of another type is a compile error: `float(u)` is 'Can not convert `UserId` to `float`: the newtype wraps another type. Convert its field, `x.0`.' Only the unnamed field converts: `type Secs(n float)` is read as `s.n`.
+`int(u)`, `float(m)`, `str(n)` and the other number conversions give back the field of a newtype that wraps that type. A newtype of another type is a compile error: `float(u)` is 'Cannot convert `UserId` to `float`: the newtype wraps another type. Convert its field, `x.0`.' Only the unnamed field converts: `type Secs(n float)` is read as `s.n`.
 
 Declare the field private and give the type's module a function that checks the value, and other modules can only make the value through that function. They can not read `.0` or convert the value either, so the module gives a method for that:
 ```cy
@@ -3074,7 +3074,7 @@ use ids './ids.cy'
 
 e := ids.Email.parse('a@b.c').?
 print(e.text())          --> a@b.c
-ids.Email{'nope'}        --> error: Can not access the private field `0` in `Email`. ...
+ids.Email{'nope'}        --> error: Cannot access the private field `0` in `Email`. ...
 ```
 A newtype compares with `==` and is a `Map` key by its field. `use` on the field (`type Title(use str)`, [type embedding](#type-embedding)) gives it the methods of the wrapped type.
 
@@ -3088,8 +3088,8 @@ b := Meters{2}
 print(a + b)             --> Meters{3.5}
 print(-a)                --> Meters{-1.5}
 print(a < b)             --> true
-a * b                    --> error: Can not find the symbol `*` for `Meters`.
-a + 2                    --> error: Expected type `Meters`, got `int`.
+a * b                    --> error: Cannot find the symbol `*` for `Meters`.
+a + 2                    --> error: Expected type `Meters`, found `int`.
 ```
 `Ops` takes `+ - * / % ** && || ~ << >>` and `< <= > >=`. `-` also gives the unary `-a`, and the count of a shift (`<<`, `>>`) is of the field type. An operator left out stays an error, so a product of two lengths or a sum of two ids is not written by mistake. A `<` listed in `Ops` sorts the newtype with `sort()` and finds it with `max()`, like a declared method. Like a declared method, the operators also work through a borrow: `ra < rb` and `ra + b` for `ra &Meters`, and `m < b` in `for xs |&m|`. `with Ops` is for a type with one field of a number type, named or not; another operator, a type that declares the same operator as a method, and `==` (a newtype compares already) are compile errors. `Ops` is a name of core: a trait that the script declares as `Ops` is an ordinary trait. For another field type, declare the operator as a [method](#operator-overloading).
 
@@ -3487,7 +3487,7 @@ The compiler does not check a borrow that points into a value behind a `^T`. Do 
 
 When a type has both a `&T` and a `&&T` method with the signature of the trait method, the `&T` method implements the trait.
 
-A method that takes the receiver by value, as `^T` or as `sink T` implements the trait for a template constraint (`fn size_of[T Sized](x T)`), but the type can not be used as a `Dyn` value and does not get the default methods of the trait: '`Unit` can not be used as `Dyn[Sized]`. The method `size` takes the receiver as `Unit`, but a call through `Dyn` passes a shared borrow `&Unit`. Declare the method as `fn (&Unit) size(...)`.'
+A method that takes the receiver by value, as `^T` or as `sink T` implements the trait for a template constraint (`fn size_of[T Sized](x T)`), but the type can not be used as a `Dyn` value and does not get the default methods of the trait: '`Unit` cannot be used as `Dyn[Sized]`. The method `size` takes the receiver as `Unit`, but a call through `Dyn` passes a shared borrow `&Unit`. Declare the method as `fn (&Unit) size(...)`.'
 
 ### Dynamic dispatch.
 Since traits are a generic type, they need to be wrapped in a `Dyn` container to be materialized into a dynamic dispatch value. Implementing types become assignable to a `Dyn` reference type:
@@ -3571,7 +3571,7 @@ Inside a default method, `self` is the receiver seen through the trait. Its type
 type Shape trait:
     fn describe() -> str:
         return 'radius %{self.radius}'
-        --> CompileError: Field `radius` does not exist in `&Dyn[Shape]`. A default method of a trait can not access the fields of the implementing type, only the methods of the trait.
+        --> CompileError: Field `radius` does not exist in `&Dyn[Shape]`. A default method of a trait cannot access the fields of the implementing type, only the methods of the trait.
 ```
 To use a value of the type, declare a required method that returns it and call that method.
 
@@ -3581,7 +3581,7 @@ The other rules:
 - The body is compiled for each type that gets the default method. A default method that every implementing type overrides is not checked.
 - When two traits of a type have a default method with the same name and the same parameter types, the type must declare the method itself. Otherwise: '`Both` gets the default method `side` from both `Left` and `Right`. Declare `side` for `Both` to say what it does.' The declared method implements both traits when its signature matches both.
 - A default method of one trait does not implement a required method of another trait: '`Both` has the method `side` only as a default method of `Left`. Declare `side` for `Both` to implement `Right`.'
-- A default method can not be a generator ('A default method of a trait can not be a generator.') and can not have a template parameter ('A default method of a trait can not have a template parameter.').
+- A default method can not be a generator ('A default method of a trait cannot be a generator.') and can not have a template parameter ('A default method of a trait cannot have a template parameter.').
 
 ## Type evaluation.
 A `type X const:` declaration runs its body at compile time and names the type that the body returns. It picks one of several types from a compile-time value, such as the system that compiles the program:
@@ -3618,7 +3618,7 @@ print(type.name(Path))     --> UnixPath
 ```
 Code that uses `Path` is written once for both systems. The name stands for the returned type like a [type alias](#type-aliases): a value, an initializer (`Path{...}`, `Path(...)`), a member (`Path.sep()`), a method (`p.join(...)`) and `meta.has_decl(Path, 'sep')` are those of `UnixPath`, at runtime and in a compile-time evaluation.
 
-A method can not be declared with the name of a `const` type that returns an existing type. `fn (&Path) is_abs()` would be a method of `UnixPath` on one system and of `WinPath` on the other, so the program would compile on one system and fail on the other. It is the compile error '`is_abs` can not be declared for `Path`: the `const` body returns the existing type `UnixPath`. Declare it for `UnixPath`.' Declare it for each type. A type that the body creates takes methods, see [Inline type creation](#inline-type-creation).
+A method can not be declared with the name of a `const` type that returns an existing type. `fn (&Path) is_abs()` would be a method of `UnixPath` on one system and of `WinPath` on the other, so the program would compile on one system and fail on the other. It is the compile error '`is_abs` cannot be declared for `Path`: the `const` body returns the existing type `UnixPath`. Declare it for `UnixPath`.' Declare it for each type. A type that the body creates takes methods, see [Inline type creation](#inline-type-creation).
 
 ## Type templates.
 Type declarations can include template parameters.
@@ -3993,9 +3993,9 @@ for dirs |&&d|:
 for nums |i, &&n|:
     n.* += i                -- An element that is no struct is written through `.*`.
 ```
-`for xs |&&x|:` is `for 0..xs.len() |i|:` with `x := &&xs[i]` at the start of the body, and the element stays borrowed to the end of the body. So `xs` is a variable or a field path of one (`for self.items |&&x|:`, a `&&[]T` parameter); another iterable is the parse error '`|&&x|` changes the elements of a variable or of a field (`for xs |&&x|:`, `for self.items |&&x|:`). Keep the list in a variable first.' It is a list (`[]T`, `Array[T]`), a vector or a span; a map or an iterator is the compile error '`|&&x|` changes the elements of a list or a vector in place, and `Map[str, int]` is not one. Iterate it with `|x|` or `|&x|`.' A list that a global holds is changed by index instead (`for 0..G.len() |i|: G[i].n = 1`): a call in the body could move its elements. The body can not change, read or loop over the list itself while an element is borrowed ('Expected exclusive access. There is another active borrow to `xs`.', 'Cannot borrow `xs`. There is an active exclusive borrow to it.'), so `|&&|` loops nest over different lists, not over a list of lists. Like a hand-written borrow, it can not be nested with an exclusive borrow of another field of the same receiver: the outer loop copies (`for self.sizes |s|:`) or uses an index.
+`for xs |&&x|:` is `for 0..xs.len() |i|:` with `x := &&xs[i]` at the start of the body, and the element stays borrowed to the end of the body. So `xs` is a variable or a field path of one (`for self.items |&&x|:`, a `&&[]T` parameter); another iterable is the parse error '`|&&x|` changes the elements of a variable or of a field (`for xs |&&x|:`, `for self.items |&&x|:`). Keep the list in a variable first.' It is a list (`[]T`, `Array[T]`), a vector or a span; a map or an iterator is the compile error '`|&&x|` changes the elements of a list or a vector in place, but `Map[str, int]` is neither. Iterate it with `|x|` or `|&x|`.' A list that a global holds is changed by index instead (`for 0..G.len() |i|: G[i].n = 1`): a call in the body could move its elements. The body can not change, read or loop over the list itself while an element is borrowed ('This needs exclusive access to `xs`, but another borrow of it is alive.', 'Cannot borrow `xs` while an exclusive borrow of it is alive.'), so `|&&|` loops nest over different lists, not over a list of lists. Like a hand-written borrow, it can not be nested with an exclusive borrow of another field of the same receiver: the outer loop copies (`for self.sizes |s|:`) or uses an index.
 
-A field of the each variable of a list or a vector is not assigned: the copy would change and the element would not. `for dirs |d|: d.path = 'x'` (also `d.n += 1`) is the compile error '`d` is a copy of the element, and this changes only the copy. Write `|&&d|` to change the elements in place, or assign the copy to a new variable.' An element of a vector field is a field too (`d.v[0] = 1`). Assigning the whole variable (`d = Dir{...}`, after which its fields can change) and a copy in a new variable (`e := d`, then `e.path = 'x'`) are allowed, and so are a write through a reference in the element (`d.p.n = 1` with `p ^Node`) and an element of a list field (`d.items[0] = 1`), which share their memory with the element. A method that changes its receiver (`d.grow()` of `&&self`) and an explicit borrow (`p := &&d`) are not checked.
+A field of the each variable of a list or a vector is not assigned: the copy would change and the element would not. `for dirs |d|: d.path = 'x'` (also `d.n += 1`) is the compile error '`d` is a copy of the element, so this changes only the copy. Write `|&&d|` to change the elements in place, or assign the copy to a new variable.' An element of a vector field is a field too (`d.v[0] = 1`). Assigning the whole variable (`d = Dir{...}`, after which its fields can change) and a copy in a new variable (`e := d`, then `e.path = 'x'`) are allowed, and so are a write through a reference in the element (`d.p.n = 1` with `p ^Node`) and an element of a list field (`d.items[0] = 1`), which share their memory with the element. A method that changes its receiver (`d.grow()` of `&&self`) and an explicit borrow (`p := &&d`) are not checked.
 
 An iterator can fail. When `next` returns `!?T`, an error ends the loop and runs the `else` block after the body, with the error in its optional `|err|` capture. The block is required: the error is handled where the loop is written. An iterator that ends without an error skips it:
 ```cy
@@ -4054,7 +4054,7 @@ An `else` fallback case is branched to when no other cases were matched.
 A switch statement requires an `else` case unless the type is [`exhaustive`](#enum-switch): an enum, a choice or an [error set](#error-set-type). A `switch` on one of those that misses cases and has no `else` is a compile error that lists them: 'The `switch` on `Fruit` does not handle `.kiwi` and `.pear`.' `cyber-lsp` offers a quick fix that adds a `case` for each after the last case, with a body that panics with 'TODO'.
 
 ### `case` range.
-Case ranges can be declared for integer types. Unlike other range clauses, a case range's last value is inclusive. A range can start below zero (`case -5..5`), and both ends must be values of the switched type: `case 6..1000` on an `i8` is the compile error 'Range end `1000` does not fit `i8`.'. An `r8` takes `0..255`, and an `r64` is compared without a sign (`case 0x8000_0000_0000_0000..0xffff_ffff_ffff_ffff`):
+Case ranges can be declared for integer types. Unlike other range clauses, a case range's last value is inclusive. A range can start below zero (`case -5..5`), and both ends must be values of the switched type: `case 6..1000` on an `i8` is the compile error 'The range end `1000` does not fit `i8`.'. An `r8` takes `0..255`, and an `r64` is compared without a sign (`case 0x8000_0000_0000_0000..0xffff_ffff_ffff_ffff`):
 ```cy
 val := 50 
 switch val:
@@ -4079,7 +4079,7 @@ switch val:
         print('val is %{val}')
 ```
 
-A case without a body needs a `case` after it: as the last case, or before `else`, it is the compile error 'A case without a body needs a `case` after it to fall through to.' Fold it into the case it means, or drop it.
+A case without a body needs a `case` after it: as the last case, or before `else`, it is the compile error 'A `case` without a body falls through to the next one, but no `case` follows it.' Fold it into the case it means, or drop it.
 
 ### `switch` expression.
 The result of a `switch` statement can be assigned to a variable. Each case must return an expression:
@@ -4201,7 +4201,7 @@ fn half(a ^float) -> !float:  -- `^float` and `!float` also name the builtin `fl
 
 xs := [2]float{float(), 2.0}
 ```
-A function is not a type. Any other function name in a type position is a compile error: `fn foo() -> foo` and `fn g(x foo)` report 'Can not derive type from `foo`. Found `func`.'. To take a function as a template argument, name its signature with `fnsym`: `type Fn1 = fnsym(int) -> int`, then `type W[const F Fn1]`.
+A function is not a type. Any other function name in a type position is a compile error: `fn foo() -> foo` and `fn g(x foo)` report 'Expected a type, but `foo` is a `func`.'. To take a function as a template argument, name its signature with `fnsym`: `type Fn1 = fnsym(int) -> int`, then `type W[const F Fn1]`.
 
 ### Function overloading.
 Functions can be overloaded by their type signature:
@@ -4241,7 +4241,7 @@ fn twice(s str) -> str:
 var f fn(int) -> int = twice
 print(f(4))          --> 8
 ```
-`g := twice` reports '`twice` names 2 overloaded functions and can not be used as a value without a function type. ...'.
+`g := twice` reports '`twice` names 2 overloaded functions and cannot be used as a value without a function type. ...'.
 An `fnsym` template argument picks the same way: with `type W[const F fnsym(int) -> int]`, `W[twice]` takes `fn twice(n int) -> int`. A function name is already a value, so `&twice` and `&one` are the compile error 'Cannot borrow the function `one`. A function is already a value: `f := one`.', and `&&one` is 'Cannot exclusively borrow the function `one`. ...'; pass the name itself to a function type parameter.
 An argument that takes its type from the parameter does not match an overload whose parameter it can not be made for: `none` for a parameter that is not a `?T`, an enum literal like `.red` for a type without that member, an initializer literal like `{1, 2}` for `int`, or an [inferred lambda](#inferred-lambdas) for a parameter that is not a function type or that has another number of parameters. The call goes on to the next overload. When more than one overload can take the argument, the call is a compile error unless one of them is more specific (`T` is more specific than `?T` and `!T`):
 ```cy
@@ -4264,7 +4264,7 @@ print(tag(none))
 --> error: The call is ambiguous: both `fn tag(?str) -> str` and `fn tag(?int) -> str` match, and neither is more specific. Write `tag(?str(none))` or `tag(?int(none))`.
 ```
 The declaration order does not decide what a call means. Two cases are not ambiguous: overloads that only differ in number types (`float(x)` with an `i32` takes `float`, and the value is the same as through `int`), and `str` against an integer at a string literal argument (a one-character literal is a string first, so `v['n']` takes the `str` key over the `int` index, and `f('a')` takes `fn f(a str)` over `fn f(a int)` in either declaration order). An overload that would take the literal as a rune is tried after the others, also inside `?T` and `!T`: `f('a')` takes `fn f(a ?str)` over `fn f(a int)` or `fn f(a ?int)`, and `bool('1')` is `bool(str)`, which is `false`. The literal is passed as a rune only where no string overload takes it. A compile-time call (`const x = f('a')`) picks the same way among overloads with concrete parameters, and an argument that must be wrapped in an option is not an exact match at compile time either: `f('x')` and `k(3)` take `fn f(a str)` and `fn k(a int)` over `fn f(a ?str)` and `fn k(a ?int)` in a `const`, as at runtime. A constant (`const S = 'abc'`, `const T str = 'x'`) goes to the overload that its literal goes to. In parentheses (`f(('a'))`), among overloads with a template one (`fn f(a %T)`) or a compile-time one (`fn f(a type)`), and between two options (`fn f(a ??str)` and `fn f(a ?str)` in a `const`), the first declared overload still decides. With both `fn f(a ?str)` and `fn f(a !str)`, `f('a')` is ambiguous. An argument that is a call has a type of its own, and is checked by that type: with `fn get() -> int`, `tag2(get())` to `fn tag2(x ?int)` and `fn tag2(x !int)` is ambiguous in either declaration order ('... Write `tag2(?int(get()))` or `tag2(as[!int] get())`.'), while `fn tag2(x int)` beside `?int` takes it exactly. A call whose type comes from the parameter (`.circle(2.0)`) and an argument that is a lambda, a block or another expression are not checked, and the first overload in the declaration order that takes them is used.
-When no overload takes the arguments, the call reports the error of the overload that got the furthest through the arguments, and of the first declared one among those. For a literal that is the error of that overload alone, such as 'Expected `?T` to infer `none` value, found `Int`.' A closure that is passed to overloads that only take a function pointer reports 'Expected argument `fn(int) -> int`, found `Func[fn(int) -> int]`, when calling `fn m(int, fn(int) -> int) -> int`. A closure is passed to a `Func[fn(...)]` or a `&OpaqueFunc[fn(...)]` parameter.'
+When no overload takes the arguments, the call reports the error of the overload that got the furthest through the arguments, and of the first declared one among those. For a literal that is the error of that overload alone, such as '`none` needs a `?T` type here, found `Int`.' A closure that is passed to overloads that only take a function pointer reports 'Expected argument `fn(int) -> int`, found `Func[fn(int) -> int]`, when calling `fn m(int, fn(int) -> int) -> int`. A closure is passed to a `Func[fn(...)]` or a `&OpaqueFunc[fn(...)]` parameter.'
 
 Overloads must differ in their parameter types. Declaring two functions with the same parameters and only a different return type is a compile error.
 
@@ -4319,7 +4319,7 @@ symbol_name(|word, prefix| prefix + word.upper())
 -- Assigning a lambda.
 app.on_update = |delta_ms| update_physics(delta_ms)
 ```
-The lambda declares as many parameters as the function type. `apply(|a, b| a)` for `f fn(int) -> int` reports 'Expected a lambda with `1` parameter(s) for `fn(int) -> int`. Found `2`.'
+The lambda declares as many parameters as the function type. `apply(|a, b| a)` for `f fn(int) -> int` reports 'Expected a lambda with `1` parameter(s) for `fn(int) -> int`, found `2`.'
 
 A blockless statement can contain one lambda that has their function body continued in a new block:
 ```cy
@@ -4363,7 +4363,7 @@ Assigning to a copied local, or to a part of it, in the lambda is a compile erro
 count := 0
 inc := fn():
     count += 1
---> error: Cannot assign to `count` in the lambda. The lambda keeps a copy of it from when it was created; declare it with `^T` to share it with the lambda.
+--> error: Cannot assign to `count` in the lambda. The lambda keeps a copy of it from when it was created. Declare it with `^T` to share it with the lambda.
 ```
 
 A method that changes its receiver can be called on the copy (`acc.add(x)`, `xs.append(x)`), and the copy can be passed as `&&acc`. It changes the copy of the lambda, which keeps the change between calls, not the local outside.
@@ -4396,7 +4396,7 @@ A [`NoCopy`](#copy-semantics) value (such as a `Map`) or a value that holds borr
 ```cy
 counts := Map[str, int]{app=7}
 f := fn() -> int => counts['app']
---> error: A lambda captures a copy of a local, but `counts` of the type `Map[str, int]` can not be copied (`NoCopy`). Declare it with `^T`, or borrow it before the lambda (`b := &counts`) and use `b` in the lambda.
+--> error: A lambda captures a copy of a local, but `counts` of the type `Map[str, int]` cannot be copied (`NoCopy`). Declare it with `^T`, or borrow it before the lambda (`b := &counts`) and use `b` in the lambda.
 ```
 
 A closure that captures a borrow `&T` becomes a pinned closure of the type `OpaqueFunc[F]`. It can also keep copies of other locals (up to the first 32 captures):
@@ -4408,7 +4408,7 @@ f := fn() -> int:
 print(f())     --> 3
 ```
 
-A borrow of a global that manages memory or of a place behind a reference (`g := &G`, `xs := &h.xs` of `h ^H`) is checked while the program runs only until the last use of the local, so a lambda can not capture it, even after the local was given another borrow (`gg = &d`): 'A lambda can not capture `g`, which borrows a place that a global or a reference holds: the place is checked only until the last use of `g`, and the lambda can run after it. Borrow the place inside the lambda.'
+A borrow of a global that manages memory or of a place behind a reference (`g := &G`, `xs := &h.xs` of `h ^H`) is checked while the program runs only until the last use of the local, so a lambda can not capture it, even after the local was given another borrow (`gg = &d`): 'A lambda cannot capture `g`, which borrows a place that a global or a reference holds. The place is checked only until the last use of `g`, but the lambda can run after it. Borrow the place inside the lambda.'
 
 Only the locals of the function right above the lambda are captured, and a function that is declared with `fn name()` captures nothing. A closure that captures copies or references `^T` has the type `Func[F]`; the [function union types](#function-union-types) take it.
 
@@ -4479,7 +4479,7 @@ A closure does not fit a function pointer type. The error names the local that t
 ```cy
 n := 3
 var f fn(int) -> int = |x| x + n
---> error: Expected type `fn(int) -> int`, got `Func[fn(int) -> int]`. The lambda captures `n`, so it is a closure, which `fn(int) -> int` can not hold. Use the type `Func[fn(int) -> int]` to hold it.
+--> error: Expected type `fn(int) -> int`, found `Func[fn(int) -> int]`. The lambda captures `n`, so it is a closure, which `fn(int) -> int` cannot hold. Use the type `Func[fn(int) -> int]` to hold it.
 ```
 
 For a parameter, the error suggests `Func[F]`, or `&OpaqueFunc[F]` when the function only calls the parameter. A lambda that captures a borrow is a pinned closure, which only `&OpaqueFunc[F]` takes.
@@ -4499,7 +4499,7 @@ fn compose(f fn(int) -> int, g fn(int) -> int) -> fn(int) -> int:
     return f
 ```
 
-Where an expression is expected, `fn(...)` is a [lambda](#lambdas) and must be followed by `:` or `=>`. It is read as a type only when `)`, `]`, `,` or `}` follows the signature, which is the case for a type argument (`Func[fn(int) -> int]`, `Map[str, fn(int) -> int]{}`). `f := fn(a int) -> int` with nothing after it reports 'Expected colon.' After a type prefix and in the positions listed above, `fn(...)` is always a type.
+Where an expression is expected, `fn(...)` is a [lambda](#lambdas) and must be followed by `:` or `=>`. It is read as a type only when `)`, `]`, `,` or `}` follows the signature, which is the case for a type argument (`Func[fn(int) -> int]`, `Map[str, fn(int) -> int]{}`). `f := fn(a int) -> int` with nothing after it reports 'Expected `:`.' After a type prefix and in the positions listed above, `fn(...)` is always a type.
 
 An inline function type can use the template parameters of its function that are known from the earlier arguments. It can also declare a new one (`f fn(T) -> %U`), which is inferred from the function or the lambda that is passed. See [infer parameter](#infer-parameter).
 ```cy
@@ -4655,7 +4655,7 @@ fn second(x %T, p Pair[T, %U]) -> U:
 
 print(second(1, Pair[int, str]{a=1, b='x'}))    --> x
 ```
-The parts of the type that are already known must match the argument: `second(1, Pair[str, str]{a='a', b='x'})` reports 'Expected type `Pair[int, str]`. Found `Pair[str, str]`.'
+The parts of the type that are already known must match the argument: `second(1, Pair[str, str]{a='a', b='x'})` reports 'Expected type `Pair[int, str]`, found `Pair[str, str]`.'
 
 A template parameter that is declared in a function type is inferred from the function that is passed. The parameter types and the return type of the function type are matched with those of the function:
 ```cy
@@ -4672,7 +4672,7 @@ print(map([]float{1, 2}, name))                 --> {'v1.0', 'v2.0'}
 print(map([]int{1, 2}, fn(x int) => x * 2))     --> {2, 4}
 print(map([]int{1, 2}, |x| 'n%{x}'))            --> {'n1', 'n2'}
 ```
-`T` is bound to `float` by the first argument, so the function must take a `float`: `map([]int{1, 2}, name)` reports 'Expected type `fn(int) -> str`. Found `fn(float) -> str`.' `U` is bound to `str`, the return type of `name`.
+`T` is bound to `float` by the first argument, so the function must take a `float`: `map([]int{1, 2}, name)` reports 'Expected type `fn(int) -> str`, found `fn(float) -> str`.' `U` is bound to `str`, the return type of `name`.
 
 The function type can declare a parameter anywhere in its signature (`fn(%A, %B) -> %C`, `fn(T) -> []%U`, `fn(T) -> ?%U`, `fn(T) -> !%U`). It can be written inline, as a type alias template (`f MapFn[T, %U]` for `type MapFn[A Any, B Any] = fn(A) -> B`), or as the argument of a function union (`f Func[fn(T) -> %U]`, `f &OpaqueFunc[fn(T) -> %U]`), which also takes a closure. This works the same for a method (`fn (&Box[]) map(f fn(T) -> %U) -> Box[U]`).
 
@@ -4690,11 +4690,11 @@ fn name(x float) -> str:
 print(rmap(name, []float{1, 2}))                    --> {'v1.0', 'v2.0'}
 print(rmap(fn(x int) => x + 1, []int{1, 2}))        --> {2, 3}
 print(rmap(|x| x + 1, []int{1, 2}))
---> error: Can not infer the template parameter `T` from the lambda for `f`. The type of the lambda parameter `x` must be known from the arguments before the lambda. Declare the types of the lambda (`fn(x T) -> U: ...`), or declare `%T type` as its own parameter and pass the type in the call.
+--> error: Cannot infer the template parameter `T` from the lambda for `f`. The arguments before the lambda must give the type of the lambda parameter `x`. Declare the types of the lambda (`fn(x T) -> U: ...`), or declare `%T type` as its own parameter and pass the type in the call.
 ```
 A function or a lambda with declared types (`fn(x int) => x + 1`) binds `T` itself, so it can come first. Declare the function parameter after the parameters that its lambda depends on, like `map` above.
 
-An inferred lambda with a block binds the result type from its `return` values. The type of the first value is the result type, and the other values must have it. A `return none` with another value makes it `?U`, a `return error.X` or a `!` that leaves the lambda makes it `!U`, a `!T` value after a `T` value makes it `!T`, and a block without a value returns `void`. A value of the type `never` (`return panic(...)`) does not set it. When the function type declares `!%U` or `?%U` inline, a plain `U` becomes `!U` or `?U`, for an expression lambda too: `try_run(|_| 6)` for `op fn() -> !%T` binds `T` to `int`, and a lambda that only returns errors is `!void`. Among [overloads](#function-overloading) it does not: there the lambda has the form of the parameter itself, or the call goes on to the next overload. Neither does a closed `E!%U` or a type alias of the function type. Since the first value decides, `return parse(s)` that returns `ParseError!int` first keeps that error set, and a later `!` with another error set does not fit it. A block that can reach its end needs a `return` there ('Missing return statement.'):
+An inferred lambda with a block binds the result type from its `return` values. The type of the first value is the result type, and the other values must have it. A `return none` with another value makes it `?U`, a `return error.X` or a `!` that leaves the lambda makes it `!U`, a `!T` value after a `T` value makes it `!T`, and a block without a value returns `void`. A value of the type `never` (`return panic(...)`) does not set it. When the function type declares `!%U` or `?%U` inline, a plain `U` becomes `!U` or `?U`, for an expression lambda too: `try_run(|_| 6)` for `op fn() -> !%T` binds `T` to `int`, and a lambda that only returns errors is `!void`. Among [overloads](#function-overloading) it does not: there the lambda has the form of the parameter itself, or the call goes on to the next overload. Neither does a closed `E!%U` or a type alias of the function type. Since the first value decides, `return parse(s)` that returns `ParseError!int` first keeps that error set, and a later `!` with another error set does not fit it. A block that can reach its end needs a `return` there ('A path through this function ends without a `return`. Return a value on every path.'):
 ```cy
 names := map([]int{1, 2, 3}, |x|):
     if x == 2:
@@ -4702,9 +4702,9 @@ names := map([]int{1, 2, 3}, |x|):
     return 'n%{x}'
 print(names)                                        --> {'n1', 'two', 'n3'}
 ```
-A value that has no type without a target (`{...}`, `.name`, `none` alone) does not bind it: when no `return` has another value, the call reports 'Can not infer the result type of the lambda: its `return` values (`none`, `{...}`, `.name`) need a target type. Declare the types of the lambda (`fn(x T) -> U:`).'
+A value that has no type without a target (`{...}`, `.name`, `none` alone) does not bind it: when no `return` has another value, the call reports 'Cannot infer the result type of the lambda. Its `return` values (`none`, `{...}`, `.name`) need a target type. Declare the types of the lambda (`fn(x T) -> U:`).'
 
-When no argument binds a template parameter, the call reports 'Can not infer the template parameter `U` from the argument for `f`. Declare it as its own parameter (`%U type`) and pass the type in the call.' A parameter inside a computed size (`fn(T) -> [%N + 1]T`) is never bound by an argument and reports the same. An explicit parameter is always an alternative to inference:
+When no argument binds a template parameter, the call reports 'Cannot infer the template parameter `U` from the argument for `f`. Declare it as its own parameter (`%U type`) and pass the type in the call.' A parameter inside a computed size (`fn(T) -> [%N + 1]T`) is never bound by an argument and reports the same. An explicit parameter is always an alternative to inference:
 ```cy
 fn convert(%U type, items []%T, f fn(T) -> U) -> []U:
     out := []U{}
@@ -4769,7 +4769,7 @@ print(opt(1, some))           --> option
 print(opt(1, |x| x / 2))      --> float
 ```
 
-When no overload takes the arguments, the call reports the error of the overload that came closest, as if it were the only one: 'Expected type `str`, got `int`.' at the branch or `return` of a lambda, 'Expected template `Option`. Found `Float`.' for `opt(1, |x| 1.5)` without the second overload, or 'Expected type `str`. Found `bool`.' Any other error in an argument, like an undeclared name in the body of a lambda, is reported right away.
+When no overload takes the arguments, the call reports the error of the overload that came closest, as if it were the only one: 'Expected type `str`, found `int`.' at the branch or `return` of a lambda, 'Expected the template `Option`, found `Float`.' for `opt(1, |x| 1.5)` without the second overload, or 'Expected type `str`, found `bool`.' Any other error in an argument, like an undeclared name in the body of a lambda, is reported right away.
 
 Two overloads that infer template parameters can differ only in the form of a parameter type: `fn f(x ?%T)`, `fn f(x []%T)` and `fn f(x %T)` are three overloads, and so are `f fn(T) -> ?%U` and `f fn(T) -> []%U`. Overloads whose parameter types are written the same way, apart from the names of the infer parameters (`fn f(x []%T)` and `fn f(y []%U)`), report '`f` has already been declared with the same function signature.' A type argument (`make(int, 1)`) goes on to an overload that takes a `%T type`, and a compile-time call (`const a = f(3)`) goes on to the next overload the same way as a runtime call.
 
@@ -4784,7 +4784,7 @@ print(show(?int(1)))   --> option
 print(show(1))         --> any
 ```
 
-An infer parameter is declared in a parameter type only. `fn f(x int) -> %U` reports '`%U` can not be declared in a return type. Declare it in a parameter (`%U type`) instead.', and `%T` in a function body or outside of a function reports '`%T` can only be declared in the signature of a function.'
+An infer parameter is declared in a parameter type only. `fn f(x int) -> %U` reports '`%U` cannot be declared in a return type. Declare it in a parameter (`%U type`) instead.', and `%T` in a function body or outside of a function reports '`%T` can only be declared in the signature of a function.'
 
 # Memory.
 
@@ -4967,7 +4967,7 @@ for a |&e|:         -- Iterate by borrow.
     print(e.a)
 
 x := a[0]
---> error: Cannot copy `Foo`, type implements `NoCopy`.
+--> error: Cannot copy `Foo`: the type implements `NoCopy`.
 ```
 The methods that copy an element, such as `clone`, `last`, `pop`, `contains`, `index` and `join`, do not exist for such an array. `remove(i)` deinitializes the element instead of returning it. `sort(less)`, `sort_by_key(key)` and `reverse` move the elements. `less` and `key` receive borrows (`fn(&T, &T) -> bool`, `fn(&T) -> K`): `a.sort(|x, y| x.a < y.a)`, `a.sort_by_key(|x| x.a)`. `sort()` without a function needs a `<` operator that takes borrows (``fn (&Foo) `<`(o &Foo) -> bool``). All of this applies to an array of arrays too: `Array[Array[int]]{{1}, {2, 3}}`.
 
@@ -5041,7 +5041,7 @@ l.all.append(move l.cur)  -- the receiver borrows `l.all`, not `l.cur`.
 ```
 'Cannot move `m`: `m` is borrowed earlier in the same call or expression, and the borrow is alive until it ends. Clone it, or move it in a statement of its own.'
 
-A later argument can not grow or clear a list or a map that an earlier argument borrows an element of: the element would move. 'Cannot borrow `xs` exclusively in a call that also borrows `xs[0]`: the call can grow or clear it and move what the borrow points to. Read `xs[0]` into a local first.' The receiver is not such an argument, since its place is found after the arguments: `xs.append(xs.pop().?)` is fine.
+A later argument can not grow or clear a list or a map that an earlier argument borrows an element of: the element would move. 'Cannot borrow `xs` exclusively in a call that also borrows `xs[0]`. The call can grow or clear it and move what the borrow points to. Read `xs[0]` into a local first.' The receiver is not such an argument, since its place is found after the arguments: `xs.append(xs.pop().?)` is fine.
 ```cy
 two(&xs[0], grow(&&xs))   -- error
 ```
@@ -5101,7 +5101,7 @@ for 0..3 |i|:
 take(acc)
 acc = Array[int]{}          -- `acc` was moved, so there is no old value to deinitialize.
 ```
-A variable that was moved before the statement gets a value in the block that declares it, or in the block that moved it (a branch or a loop body that moves a variable and then assigns to it). In another block the paths would differ: 'Cannot assign to `acc` here: it was moved at 5:6 and it is declared in an outer block. Assign to it in the block that declares it, or declare a new variable.' The right side that moved a variable of an outer block can not leave the statement with `break`, `continue` or a failing `!` inside a `try` block ('Cannot leave the assignment to `acc` here: ...'), since the variable would be read after that. `return` can. In the REPL a top level variable that was moved is declared again with `:=`, not assigned.
+A variable that was moved before the statement gets a value in the block that declares it, or in the block that moved it (a branch or a loop body that moves a variable and then assigns to it). In another block the paths would differ: 'Cannot assign to `acc` here. It was moved at 5:6 and is declared in an outer block. Assign to it in the block that declares it, or declare a new variable.' The right side that moved a variable of an outer block can not leave the statement with `break`, `continue` or a failing `!` inside a `try` block ('Cannot leave the assignment to `acc` here: ...'), since the variable would be read after that. `return` can. In the REPL a top level variable that was moved is declared again with `:=`, not assigned.
 
 The condition of an `if` statement or expression and the option of an `if` unwrap statement always run, so they move a variable like a statement of the block (`if take(f) > 0:`). So does the option of `?else` (`o ?else default` moves a `NoCopy` option out of `o`). So does the left operand of `and` and `or` (`ok := take(f) and ready`). A part of an expression that is evaluated conditionally does not move a variable: the right operand of `and` and `or`, and the default and the block of `?else` and `!else` report 'Cannot move `f` inside an `and` expression: a part of the expression is evaluated conditionally. Borrow it with `&f`, or move it to a variable in a statement before this one.' The condition of an `else` branch reports 'Cannot move `f` in the condition of an `else` branch: the condition is evaluated conditionally. Move it inside the branch, or borrow it with `&f`.'
 
@@ -5116,7 +5116,7 @@ b := move f.b
 print(f.a)
 --> 123
 ```
-The remaining members stay accessible and are deinitialized when the variable goes out of scope. A moved member can not be accessed again (`Member is no longer alive.`).
+The remaining members stay accessible and are deinitialized when the variable goes out of scope. A moved member can not be accessed again ('This member was moved and is no longer alive.').
 Members of a nested struct member can be moved one by one as long as the nested type has no custom `@deinit`:
 ```cy
 type Inner:
@@ -5176,7 +5176,7 @@ f := Foo{a=123, b='abc'}
 b := move f.b
 if cond:
     f.b = 'xyz'
---> error: Can only assign to a moved member of a variable declared in the same block.
+--> error: A moved member can only be assigned in the block that declares its variable.
 ```
 Reassigning a nested struct member while some of its members are moved out deinitializes only the members that are still alive.
 `h := move f` is rejected rather than moving the remaining members, because a value of type `Foo` promises that all of its members are alive.
@@ -5213,7 +5213,7 @@ ref := &a
 if true:
     b := 234
     ref = &b
-    --> error: `ref` can not outlive `b`.
+    --> error: `ref` cannot outlive `b`.
 ```
 
 How long a borrow lives depends on where it is kept:
@@ -5236,9 +5236,9 @@ for 0..2 |i|:
     t = &s2[0]
     --> error: `t` gets a borrow of `s2` in this loop that it did not hold when the loop began, ...
 ```
-The whole message is '`t` gets a borrow of `s2` in this loop that it did not hold when the loop began, and the loop uses `t` again: the next iteration would use that borrow before the checker sees it. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.'
+The whole message is '`t` gets a borrow of `s2` in this loop that it did not hold when the loop began, and the loop uses `t` again. The next iteration would use that borrow before the checker sees it. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.'
 
-For the same reason, the loop cannot name the new owner outside the assignment. An earlier statement of the next iteration could change the owner while the local borrows it (`if i == 1: s2 = {...}`, then `if i == 0: t = &s2[0]`). That error is '`t` gets a borrow of `s2` in this loop that it did not hold when the loop began, and the loop names `s2` elsewhere: the next iteration could change `s2` before the checker sees the borrow. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.'
+For the same reason, the loop cannot name the new owner outside the assignment. An earlier statement of the next iteration could change the owner while the local borrows it (`if i == 1: s2 = {...}`, then `if i == 0: t = &s2[0]`). That error is '`t` gets a borrow of `s2` in this loop that it did not hold when the loop began, and the loop names `s2` elsewhere. The next iteration could change `s2` before the checker sees the borrow. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.'
 
 A read of the owner counts as well (`for 0..xs.len() |i|: if xs[i].len() > 3: best = &xs[i]`), because the check cannot tell it from a change such as `xs[0] << v`. Iterate the list instead (`for xs |&x|: if x.len() > 3: best = x`), or keep the index.
 
@@ -5281,7 +5281,7 @@ r := &&f
 r.xs.append(4)      -- Reborrows `f` through `r` for this statement.
 print(r.xs.len())   --> 4
 s := &r.xs[0]
---> error: Cannot borrow `f`. There is an active exclusive borrow to it.
+--> error: Cannot borrow `f` while an exclusive borrow of it is alive.
 ```
 
 A member access, a field assignment and a method call dereference as many times as they need. When `hr` is a borrow of a reference (`&^H`) or a borrow of a borrow, `hr.n`, `hr.n = 1` and `hr.get()` are `hr.*.n`, `hr.*.n = 1` and `hr.*.get()`:
@@ -5343,11 +5343,11 @@ a << 4
 
 elem2 := &a[2]
 a << 5
---> error: Expected exclusive access. There is another active borrow to `a`.
+--> error: This needs exclusive access to `a`, but another borrow of it is alive.
 print(elem2.*)
 
 append_to(&a[2], &&a)
---> error: Cannot pass an exclusive borrow of `a` with another argument that borrows `a`.
+--> error: Cannot pass an exclusive borrow of `a` together with another argument that borrows `a`.
 
 fn append_to(elem &int, arr &&Array[int]):
     arr << elem.*
@@ -5360,7 +5360,7 @@ xs := {'a', 'b'}
 sp := xs.span()
 r := &sp[0]           -- also `r := &xs.span()[0]`
 xs = {'zz'}
---> error: Expected exclusive access. There is another active borrow to `xs`.
+--> error: This needs exclusive access to `xs`, but another borrow of it is alive.
 print(r.*)
 ```
 
@@ -5378,7 +5378,7 @@ fn reset(v &&V) -> int:
 
 v := V{n=1}
 v.add(reset(&&v))
---> error: Cannot borrow `v` exclusively while the receiver `v` is still borrowed in this expression: it would see the change. Assign the inner call to a local first.
+--> error: Cannot borrow `v` exclusively while the receiver `v` is still borrowed in this expression, because that borrow would see the change. Assign the inner call to a local first.
 
 k := reset(&&v)
 v.add(k)          -- 8
@@ -5390,9 +5390,9 @@ While an exclusive borrow is stored in a local, no other borrow of the owner can
 a := Array[int]{1, 2, 3}
 ex := &&a
 r := &a
---> error: Cannot borrow `a`. There is an active exclusive borrow to it.
+--> error: Cannot borrow `a` while an exclusive borrow of it is alive.
 print(a.len())
---> error: Cannot borrow `a`. There is an active exclusive borrow to it.
+--> error: Cannot borrow `a` while an exclusive borrow of it is alive.
 ex << 4
 ```
 
@@ -5408,12 +5408,12 @@ fn (&&Foo) each():
     for self.xs |x|:
         print(self.xs.len() + x)    -- Ok. A read.
         self.grow()
-        --> error: Expected exclusive access. There is another active borrow to `self`.
+        --> error: This needs exclusive access to `self`, but another borrow of it is alive.
 
 fn first(r &&Foo):
     s := &r.xs[0]
     r.grow()
-    --> error: Expected exclusive access. There is another active borrow to `r`.
+    --> error: This needs exclusive access to `r`, but another borrow of it is alive.
     print(s.*)
 ```
 Copies of one exclusive borrow (`r2 := r`) point to the same value and do not conflict with each other. A borrow that is assigned to `_` ends with its statement (`_ = r.add(1)`).
@@ -5443,7 +5443,7 @@ An assignment that destructs the old value needs exclusive access too. This is t
 g := Foo{xs={1, 2, 3}}
 s := &g.xs[0]
 g.xs = {7}
---> error: Expected exclusive access. There is another active borrow to `g`.
+--> error: This needs exclusive access to `g`, but another borrow of it is alive.
 print(s.*)
 
 x := 1
@@ -5467,7 +5467,7 @@ type Holder:
 f := Foo{xs={1, 2, 3}}
 h := Holder{r=&&f}
 print(f.xs.len())
---> error: Cannot borrow `f`. There is an active exclusive borrow to it.
+--> error: Cannot borrow `f` while an exclusive borrow of it is alive.
 h.r.grow()
 ```
 
@@ -5490,14 +5490,14 @@ fn (&Foo) reset():
 fn (&Foo) count():
     self.n += 1       -- A value that is not managed is written in place.
 ```
-Declare the receiver or the parameter as `&&T` (`fn (&&Foo) grow()`, `fn fill(out &&[]int)`). The call then needs exclusive access: `s := &f.xs[0]` followed by `f.grow()` and a later use of `s` is 'Expected exclusive access. There is another active borrow to `f`.' The rule also holds for an element (`self.items[i].name = 'x'`) and for a dereference (`p.* = {}` of `p &[]int`). It does not hold behind a reference or a pointer (`self.node.xs.append(1)` of `node ^Node`), and not in `@deinit`, which has the only access to the value that it ends.
+Declare the receiver or the parameter as `&&T` (`fn (&&Foo) grow()`, `fn fill(out &&[]int)`). The call then needs exclusive access: `s := &f.xs[0]` followed by `f.grow()` and a later use of `s` is 'This needs exclusive access to `f`, but another borrow of it is alive.' The rule also holds for an element (`self.items[i].name = 'x'`) and for a dereference (`p.* = {}` of `p &[]int`). It does not hold behind a reference or a pointer (`self.node.xs.append(1)` of `node ^Node`), and not in `@deinit`, which has the only access to the value that it ends.
 
 A borrow can not be an element of a type that keeps its elements in a buffer (`[]&int`, `Array[Holder]`, a `Map` of borrows), where its lifetime is not checked. Use an owned type, `^T` or a vector `[N]T`.
 
 A managed value can not be moved while a local borrows from it:
 ```cy
 h := move g
---> error: Cannot move `g`. There is an active borrow to it.
+--> error: Cannot move `g` while a borrow of it is alive.
 ```
 
 ### `self` borrow.
@@ -5525,7 +5525,7 @@ Functions can only return borrows if the scope is bound to a borrow parameter. T
 fn (scope &FooArray) @index_addr(idx int) -> scope &Foo:
     return &self.inner[idx]
 ```
-The `scope` binding informs the callsite that the returned borrow belongs to the same scope as a borrowed argument. This ensures the returned borrow's lifetime does not exceed the lifetime of the borrowed argument. The returned value can not point into a local of the function, also not into a `scope` parameter that is passed by value (`return &w.x`, `return &xs[0]` of `scope xs []T`), directly or through a local, a literal or a loop: the copy ends with the call. Take a borrow instead (`scope xs &[]T`, called with `first(&xs)`). A borrow or a span that such a parameter holds (`w.p`, `&w.span[0]`) can be returned. Every branch of the returned value (`if`, `switch`, `?else`, `!else`) must borrow from a `scope` parameter, whatever their order, and the same check applies to `?&T`, `!&T` and borrow containers: `return if (k == 1) &p[0] else &y` is the compile error 'Expected to return a borrow from the same scope as `p`.'
+The `scope` binding informs the callsite that the returned borrow belongs to the same scope as a borrowed argument. This ensures the returned borrow's lifetime does not exceed the lifetime of the borrowed argument. The returned value can not point into a local of the function, also not into a `scope` parameter that is passed by value (`return &w.x`, `return &xs[0]` of `scope xs []T`), directly or through a local, a literal or a loop: the copy ends with the call. Take a borrow instead (`scope xs &[]T`, called with `first(&xs)`). A borrow or a span that such a parameter holds (`w.p`, `&w.span[0]`) can be returned. Every branch of the returned value (`if`, `switch`, `?else`, `!else`) must borrow from a `scope` parameter, whatever their order, and the same check applies to `?&T`, `!&T` and borrow containers: `return if (k == 1) &p[0] else &y` is the compile error 'The returned borrow must point to what the `scope` parameter `p` borrows.'
 
 A `scope` function that takes a reference by value (`scope h ^H`, `scope t ^Dyn[T]`) or a borrow of one (`scope hr &^H`), and `xs.span()` of a list, do not mark the place that the result borrows while the rest of the expression is computed. An index or argument that runs script code after such a call could change the place, so it is a compile error, also when it changes something else. Compute it in a statement before. A method (`h.items()[f()]`) marks its receiver, so it is not affected:
 ```cy
@@ -5551,13 +5551,13 @@ fn first_of(scope w &W) -> scope &int:
 ```
 Return the reference (`^H`) instead, and borrow from it at the caller.
 
-The rule follows the borrow through the locals of the function, the way the borrow checker follows its owner: a struct local that holds it (`b := B{p=&hr.next.?.xs[0]}`, then `return b.p`), an optional local (`o := hr.next.?.opt()`, then `return o.?` or `return o ?else &hr.xs[0]`), the capture of a loop or an unwrap over such a place (`for hr.next.?.xs |&x|: return x`, `while o |y|`, `case .one |p|`), a branch of an `if` or `switch` expression, a borrow of such a local (`pp := &q`, then `return pp.*`), an option conversion (`?&str(q)`), a vector element (`[2]&str{q, &hr.xs[0]}[0]`), a multiple assignment (`y, k := q, 1`) and copies of those locals are the same compile error. A local that is given a borrow behind the `scope` parameter again in the same block (`q = &hr.xs[0]`) can be returned; in a branch (`if c: q = p`) it still holds the other borrow where the branches join. A local declared before a loop can not first get such a borrow in the loop (`for hr.next.?.xs |&x|: p = x`): a copy that an earlier statement makes in the next iteration (`q = p`) would hold it. That is the compile error '`p` would keep a borrow of a place behind a reference other than the `scope` parameter into the next iteration of this loop, which a `scope` function can not follow. Declare `p` in the loop, or keep a reference (`^T`) instead.'
+The rule follows the borrow through the locals of the function, the way the borrow checker follows its owner: a struct local that holds it (`b := B{p=&hr.next.?.xs[0]}`, then `return b.p`), an optional local (`o := hr.next.?.opt()`, then `return o.?` or `return o ?else &hr.xs[0]`), the capture of a loop or an unwrap over such a place (`for hr.next.?.xs |&x|: return x`, `while o |y|`, `case .one |p|`), a branch of an `if` or `switch` expression, a borrow of such a local (`pp := &q`, then `return pp.*`), an option conversion (`?&str(q)`), a vector element (`[2]&str{q, &hr.xs[0]}[0]`), a multiple assignment (`y, k := q, 1`) and copies of those locals are the same compile error. A local that is given a borrow behind the `scope` parameter again in the same block (`q = &hr.xs[0]`) can be returned; in a branch (`if c: q = p`) it still holds the other borrow where the branches join. A local declared before a loop can not first get such a borrow in the loop (`for hr.next.?.xs |&x|: p = x`): a copy that an earlier statement makes in the next iteration (`q = p`) would hold it. That is the compile error '`p` would carry a borrow of a place behind a reference other than the `scope` parameter into the next iteration of this loop, where a `scope` function cannot follow it. Declare `p` in the loop, or keep a reference (`^T`) instead.'
 
-The caller checks that target also when the reference is lent through a borrow (`p := &h`, then `first(p)`, or a parameter `hr &^H`) or is an element (`first(&hs[0])`, `first(&m['a'])`), and when the call is a branch of an `if` expression or of `?else`. An element follows the rule for [kept paths](#changing-a-borrowed-place-through-another-name): `take(first(&hs[0]), h2)` is checked while `take` runs, and `r := first(&hs[0])` is a compile error. A reference that a call returns (`first(href(&w))`) can not be read again to check its target, so neither a local nor a call that can change the target can keep the result: 'A `scope` call borrows the target of the reference `href(&w)`, which is read with a call, and the borrow it returns is kept past the call. Keep the reference in a local first (`n := ...`), then pass it.'
+The caller checks that target also when the reference is lent through a borrow (`p := &h`, then `first(p)`, or a parameter `hr &^H`) or is an element (`first(&hs[0])`, `first(&m['a'])`), and when the call is a branch of an `if` expression or of `?else`. An element follows the rule for [kept paths](#changing-a-borrowed-place-through-another-name): `take(first(&hs[0]), h2)` is checked while `take` runs, and `r := first(&hs[0])` is a compile error. A reference that a call returns (`first(href(&w))`) can not be read again to check its target, so neither a local nor a call that can change the target can keep the result: 'A `scope` call borrows the target of the reference `href(&w)`, which is read with a call, and the returned borrow is kept after the call. Keep the reference in a local first (`n := ...`), then pass it.'
 
-A method of a trait object (`d.fst()` of `d ^Dyn[Fst]`) that returns a borrow borrows the object behind the reference, whose type and size are not known to check it. Its result can be used in the same expression (`print(d.fst().*)`), but a local or a call that can change the object can not keep it: 'A method of the trait object `d` returns a borrow, which a local or a call that can change the object can not keep: the object behind the reference can not be checked while the borrow lives. Read the value in the same expression (`print(d.fst().*)`), or call the method on the concrete type.' The same holds for an element of a span that such a method returns (`r := &d.items()[0]`) and for the result converted to an option (`?&str(d.fst())`). A loop over such a span (`for d.items() |x|:`, `for ds[i].items()[1..] |x|:`) is checked while it runs, like one over the span of a concrete type: a change of the object in the body through another reference is the panic 'Cannot change `h.xs` while a call or a loop up the stack borrows `d`, which shares its memory: ...'. The loop holds the object, so the body can give `d` a new one. Every method called on a `^Dyn[T]` marks the object like this while it runs, and to the end of the statement when it returns a borrow (`d.items()[change(h)]`); an argument that changes the object (`d.put(grow(h))`) runs before that. A `scope` function can not return a borrow of the object of a `^Dyn[T]` field or local (`return self.d.items()`), as with a `^T`. The borrow that a `scope` function returns for a `^Dyn[T]` argument (`go(d)`) can not be kept either: 'A `scope` call borrows the object of `d`, which it takes as a trait object, ...'. On a concrete type, the element (`r := &h.items()[0]`) or the option keeps `h` borrowed like the result itself. So do a place read through the result (`r := &h.fst().*`, `r := &h.efst().name`), a `scope` call on an element of the span (`s := h.elems()[0].tags.span()`), and these borrows given by a branch of an `if` or `switch` expression or of `?else` (`r := if (c) &h.items()[0] else &h.items()[1]`).
+A method of a trait object (`d.fst()` of `d ^Dyn[Fst]`) that returns a borrow borrows the object behind the reference, whose type and size are not known to check it. Its result can be used in the same expression (`print(d.fst().*)`), but a local or a call that can change the object can not keep it: 'A method of the trait object `d` returns a borrow. The borrow cannot be kept by a local, or by a call that can change the object, because the object behind the reference cannot be checked while the borrow lives. Read the value in the same expression (`print(d.fst().*)`), or call the method on the concrete type.' The same holds for an element of a span that such a method returns (`r := &d.items()[0]`) and for the result converted to an option (`?&str(d.fst())`). A loop over such a span (`for d.items() |x|:`, `for ds[i].items()[1..] |x|:`) is checked while it runs, like one over the span of a concrete type: a change of the object in the body through another reference is the panic 'Cannot change `h.xs` while a call or a loop up the stack borrows `d`, which shares its memory: ...'. The loop holds the object, so the body can give `d` a new one. Every method called on a `^Dyn[T]` marks the object like this while it runs, and to the end of the statement when it returns a borrow (`d.items()[change(h)]`); an argument that changes the object (`d.put(grow(h))`) runs before that. A `scope` function can not return a borrow of the object of a `^Dyn[T]` field or local (`return self.d.items()`), as with a `^T`. The borrow that a `scope` function returns for a `^Dyn[T]` argument (`go(d)`) can not be kept either: 'A `scope` call borrows the object of `d`, which it takes as a trait object, ...'. On a concrete type, the element (`r := &h.items()[0]`) or the option keeps `h` borrowed like the result itself. So do a place read through the result (`r := &h.fst().*`, `r := &h.efst().name`), a `scope` call on an element of the span (`s := h.elems()[0].tags.span()`), and these borrows given by a branch of an `if` or `switch` expression or of `?else` (`r := if (c) &h.items()[0] else &h.items()[1]`).
 
-Only a named function returns a borrow. A lambda and a function type can not return a borrow or a borrow container (`&T`, `?&T`, `!&T`, a struct with a borrow member): a lambda has no `scope` parameter, and a call of a function value does not tie its result to an argument. `fn(n int) -> &int: return &n` is the compile error 'A lambda can not return a borrow (`&int`). Declare a named function with a `scope` parameter and a `scope` return type.', and so is a lambda whose inferred return type is a borrow (`fn(n int) => &n`). A function type `fn(&int) -> &int` is 'A function type can not return a borrow. Only a named function with a `scope` parameter and a `scope` return type can.' A function that returns a borrow can be a value (`g := first`), but calling it through the value (`g(&xs)`, `fs[0](&xs)`, or in a generic function that got it) is 'A call of a function value can not return a borrow: the result is not tied to an argument. Call the function by its name.' A `use g = first` alias is a name.
+Only a named function returns a borrow. A lambda and a function type can not return a borrow or a borrow container (`&T`, `?&T`, `!&T`, a struct with a borrow member): a lambda has no `scope` parameter, and a call of a function value does not tie its result to an argument. `fn(n int) -> &int: return &n` is the compile error 'A lambda cannot return a borrow (`&int`). Declare a named function with a `scope` parameter and a `scope` return type.', and so is a lambda whose inferred return type is a borrow (`fn(n int) => &n`). A function type `fn(&int) -> &int` is 'A function type cannot return a borrow. Only a named function with a `scope` parameter and a `scope` return type can.' A function that returns a borrow can be a value (`g := first`), but calling it through the value (`g(&xs)`, `fs[0](&xs)`, or in a generic function that got it) is 'A call of a function value cannot return a borrow, because the result is not tied to an argument. Call the function by its name.' A `use g = first` alias is a name.
 
 Any type that contains a borrow member becomes a borrow container and requires the `scope` binding:
 ```cy
@@ -5582,14 +5582,14 @@ var r Ref = Ref{p=&z}
 begin:
     y := 2
     r = Ref{p=&y}
---> error: `r` can not outlive `y`.
+--> error: `r` cannot outlive `y`.
 ```
 
-The same holds when the value is wrapped in an option (`var o ?Ref`), comes from an `if` or `switch` expression or a `?else` or `!else` default, or is assigned to a field or an element (`o.r = Ref{p=&y}`). A function can not store a borrow of one of its own locals, or of another parameter, behind a parameter: `self.r = Ref{p=&y}` is the compile error 'The value behind `self` can not outlive `y`.' Only a `scope` parameter can be stored there (`fn (&&Outer) set(scope p &int): self.v = View{a=p}`), and the caller checks each other borrow argument as if the `scope` argument were assigned to its field: `o.set(&z)` is the compile error '`o` can not outlive `z`.' when `z` ends first.
+The same holds when the value is wrapped in an option (`var o ?Ref`), comes from an `if` or `switch` expression or a `?else` or `!else` default, or is assigned to a field or an element (`o.r = Ref{p=&y}`). A function can not store a borrow of one of its own locals, or of another parameter, behind a parameter: `self.r = Ref{p=&y}` is the compile error 'The value behind `self` cannot outlive `y`.' Only a `scope` parameter can be stored there (`fn (&&Outer) set(scope p &int): self.v = View{a=p}`), and the caller checks each other borrow argument as if the `scope` argument were assigned to its field: `o.set(&z)` is the compile error '`o` cannot outlive `z`.' when `z` ends first.
 
 A borrow that can come from one of several branches (`if (c) &y else &a[0]`) borrows from the owner of each branch: `a` can not be modified while the borrow is in use. This holds also when the borrow is stored in a field or an element, or passed as an argument: `f(if (c) &y else &a[0], &&a)` is a compile error.
 
-A case capture of a `switch` borrows what the control borrows: a value capture `|p|` of a borrow payload borrows the value that the control borrows from, and a borrow capture `|&v|` borrows the local that holds the control. A borrow of a case local can not leave the case: `case .one |n| => &n` is the compile error 'The result of `switch` can not outlive `n`.'
+A case capture of a `switch` borrows what the control borrows: a value capture `|p|` of a borrow payload borrows the value that the control borrows from, and a borrow capture `|&v|` borrows the local that holds the control. A borrow of a case local can not leave the case: `case .one |n| => &n` is the compile error 'The result of `switch` cannot outlive `n`.'
 
 A borrow of a place in a borrow container (`&&r`, `&r.p`) points into the container, so it can not outlive the container either, even when the local that the container borrows from lives longer. A copy of a borrow that is read out of a container (`p = r.p`, `p = xs[i]`, `p = r.inner.p`, an option field `r.o`) borrows what the container borrows instead: it can outlive the container, but not the locals that the container borrows, and it keeps all of them borrowed. When the container can hold a borrow of a place in another borrow container (`H{b=&w.x}`, `h.b = &w.x`, or after `&&h` was taken), the copy can not outlive the container. The same holds for a borrow of a place that is read through a borrow of the container (`&hr.b` of `hr := &h`), and for a copy of a container that holds a borrow of a place in another container (`r = h` of `h := H{b=&w.x}`).
 
@@ -5719,18 +5719,18 @@ for h.xs |x|:
   - A struct literal whose borrow field is read (`W{p=&h.m.*}.p`, `O{o=&h.m.*}.o.?`), that is a borrow receiver
     (`W{p=&h.m.*}.walk()`), that a `&` reaches into (`&W{p=&G.*}.p.xs`), or that owns memory (`V{w=W{p=&h.m.*}, s='x'}.w`),
     is kept for the statement before its field is read, and a borrow in it through a reference that is not a local
-    (`&h.m.*`, `&G.*`) is the compile error '`h.m.*` borrows a place behind a
-    reference inside a value whose field is passed, and the call can not check it while it runs. Keep the reference in a
-    local first (`n := ...`), then borrow through it.'
+    (`&h.m.*`, `&G.*`) is the compile error '`h.m.*` borrows a place behind a reference inside a value of which only a
+    field is passed, so the call cannot check the borrow while it runs. Keep the reference in a local first (`n :=
+    ...`), then borrow through it.'
   - Recording such a borrow reads the reference before the call, so a call that comes before it in the same value
-    (`two(W2{k=swap(), p=&h.m.*})`) is the compile error '`h.m.*` borrows a place behind a reference inside a value
-    argument, after a call in that value that could change the reference. Keep the reference in a local first
-    (`n := ...`), then borrow through it.'
+    (`two(W2{k=swap(), p=&h.m.*})`) is the compile error '`h.m.*` borrows a place behind a reference, but an
+    earlier call in the same argument could change that reference. Keep the reference in a local first (`n :=
+    ...`), then borrow through it.'
   - The value of an `if` or `switch` expression or of `?else` whose branches borrow such places can not be recorded:
     `usew(if (c) W{p=&h.*} else W{p=h})`, a field of one (`useh((if (c) W{p=&h.*} else W{p=h}).p)`) and one as a
-    borrow receiver (`(if (c) W{p=&h.*} else W{p=h}).walk()`) are the compile error 'An argument borrows `h.*` behind a reference through the
-    value of an `if` or `switch` expression, `?else` or `!else`, which this call can not check while it runs. Keep the value in a
-    local first (`w := ...`), then pass it.' A local records it (see below).
+    borrow receiver (`(if (c) W{p=&h.*} else W{p=h}).walk()`) are the compile error 'An argument borrows `h.*` behind a
+    reference through an `if` or `switch` expression, `?else` or `!else`. The call cannot check such a borrow while it
+    runs. Keep the value in a local first (`w := ...`), then pass it.' A local records it (see below).
   - A loop over such a value (`for (if (c) hh.items() else hh2.items()) |it|:`, also through `[0..]`, `.span()`, `.?`
     or `[0].tags`) records what its branches borrow while it runs. A field of a struct literal branch
     (`for (if (c) Wp{s=hh.items()} else ...).s |x|:`) is not recorded, a known limit.
@@ -5740,8 +5740,8 @@ for h.xs |x|:
   A mark inside a list covers the whole list, so a loop over a global list can not set its elements either
   (`for G.xs |i, x|: G.xs[i] = x + '!'` panics). Collect the new values and assign the list after the loop, as the
   borrow checker asks of a local list.
-  The message is 'Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, which shares its memory: the
-  borrow would point to freed memory. Change it after that call or loop ends.'
+  The message is 'Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, which shares its memory,
+  because the borrow would point to freed memory. Change it after that call or loop ends.'
 - An exclusive borrow (`grow(&&h.xs)`, `h.*.clear()`) can not overlap a recorded borrow, and a shared borrow can not overlap
   an exclusive one: 'Cannot borrow `h.xs` exclusively while a call or a loop up the stack borrows `g.xs`, ...'.
 - The unit is memory, not the object: another field of the same object can change (`p.b = v` in a loop over `p.a`).
@@ -5770,8 +5770,8 @@ for h.xs |x|:
   h2.xs = {'zz'}  -- panic: Cannot change `h2.xs` while a local borrows `h.xs[0]`, ...
   print(r.len())
   ```
-  The message is 'Cannot change `h2.xs` while a local borrows `h.xs[0]`, which shares its memory: the borrow would point
-  to freed memory. Change it after the last use of that local.' After `print(r.len())`, `h2.xs = {'zz'}` works.
+  The message is 'Cannot change `h2.xs` while a local borrows `h.xs[0]`, which shares its memory, because the borrow
+  would point to freed memory. Change it after the last use of that local.' After `print(r.len())`, `h2.xs = {'zz'}` works.
   - The temporaries of the statement are released after the record is made, so a `@deinit` of one that changes the place
     (`r := &h.xs[idx(^T{id=1})]`) panics too. In a branch of an `if` or `switch` expression such a temporary is a
     compile error: keep it in a local first.
@@ -5779,8 +5779,8 @@ for h.xs |x|:
     A later call in the same `return` that could change the place (`return P{p=&h.xs[0], k=f(h)}`) is a compile error.
   - The record lives in the block that takes the borrow, so a local of an outer block can not keep it:
     `if c: r = &h.xs[1]` with `r` declared before the `if` is the compile error '`r` would keep a borrow of a place behind
-    a reference past this block, which checks the place only while the block runs. Declare a new local in this block
-    for the borrow, or keep a reference (`^T`) instead of a borrow.' The same goes for an option or a struct of the outer
+    a reference after this block ends, but the place is checked only while the block runs. Declare a new local in this
+    block for the borrow, or keep a reference (`^T`) instead of a borrow.' The same goes for an option or a struct of the outer
     block that takes it (`out = r` of `var out ?&str`, `w = W{p=r}`, `out = if (c) r else r`). A loop that walks a list of `^Node` keeps the
     cursor as a reference: `var cur ^Node = n`, then `cur = cur.next.?`, not `cur = &cur.next.?.*`.
   - The record of a `for` loop ends with the loop, so a local declared before it can not keep the capture of a loop
@@ -5792,9 +5792,9 @@ for h.xs |x|:
         if x.len() > 1:
             best = x  -- CompileError
     ```
-    The message is '`best` would keep a borrow of a loop capture past the loop, which checks the place behind a
-    reference only while the loop runs. Borrow the place before the loop and iterate that (`l := &p.*`, then
-    `for l |&x|:`), or keep a copy of the value.' With `l := &p.*` and `for l |&x|:` the record lasts until the last use of
+    The message is '`best` would keep a borrow of a loop capture after the loop ends, but the place behind a reference is
+    checked only while the loop runs. Borrow the place before the loop and iterate that (`l := &p.*`, then `for l |&x|:`),
+    or keep a copy of the value.' With `l := &p.*` and `for l |&x|:` the record lasts until the last use of
     `best`. A lambda can not capture such an `x` either ('A lambda can not capture `x`, which borrows a place that a
     global or a reference holds: ...').
   - The path to the place is read again after the statement, so it can have fields, `.*` and `.?` but not an index or a
@@ -5804,19 +5804,19 @@ for h.xs |x|:
   - A reference that the path reads from a field (`&h.next.?.xs[0]`) is copied while the borrow is alive, so changing
     the field (`h2.next = none`) does not free what the borrow points to. A borrow of the option's payload itself
     (`nx := &n.next.?` of `next ?^N`) points at the field, so `h2.next = none` panics while `nx` is alive. `&n.next.?`
-    checks the option like `n.next.?`: 'Expected active choice tag `1`, found `0`.' when it is `none`. The same goes
+    checks the option like `n.next.?`: 'Expected a value with the choice tag `1`, found `0`.' when it is `none`. The same goes
     for a global option (`r := &G.?`, then `G = none`) and an option of a function (`&m.cb.?`).
   - The record starts after the statement. A later call or assignment of the same statement could change the place
-    first, so `r, k := &h.xs[0], grow(h2)`, `r, h2.xs = &h.xs[0], {}` and `W{p=&h.xs[0], k=grow(h2)}` are the compile error '`h.xs[0]` borrows a place
-    behind a reference, and a later call or change of this statement could change the place before the local that
-    keeps the borrow is checked. Take the borrow in a statement of its own, or after that call.' A `scope` call that
+    first, so `r, k := &h.xs[0], grow(h2)`, `r, h2.xs = &h.xs[0], {}` and `W{p=&h.xs[0], k=grow(h2)}` are the compile error '`h.xs[0]`
+    borrows a place behind a reference, but a later call or change in this statement could change the place before the
+    local that keeps the borrow is checked. Take the borrow in a statement of its own, or after that call.' A `scope` call that
     borrows such a place counts like the borrow: `r, k := first(&h), grow(h2)` is the same error. A call that takes the
     borrow as an argument (`first(&h.xs)`) records it while it runs, so that is fine. Only one branch of an `if` or
     `switch` expression or of `?else` runs, so a call in one branch does not come after a borrow of another
     (`r := if (c) &h.xs[0] else first(&h)` works).
   - A `scope` call runs before the arguments after it, so one of them could free the place before the call that takes
-    the result gets it: `take(first(&h), grow(h2))` is the compile error 'An argument borrows `h` behind a reference, and
-    a later argument of this call could change the place before this call gets the borrow. Compute that argument in a
+    the result gets it: `take(first(&h), grow(h2))` is the compile error 'An argument borrows `h` behind a reference, but
+    a later argument of this call could change the place before the call gets the borrow. Compute that argument in a
     statement before this one.' The value of an `if` or `switch` expression or of `?else` is the same
     (`take(if (c) &h.xs[0] else first(&h), grow(h2))`), and so is a borrow inside a struct argument
     (`takep(P{p=&h.xs[0], k=1}, grow(h2))`). A borrow `&h.xs[0]` as an argument by itself is taken after the other
@@ -6105,7 +6105,7 @@ fn read() -> FsError!str:
 
 text := attempt(read, |err| if (err == .NotFound) '' else 'other')
 ```
-`E` of `on_err` is `FsError` here, so `err == .Missing` would be a compile error. A lambda without a declared result type gives the set of its body: `|_| read()` is a `FsError!str`. A lambda that does not fail is an open `!T`, and so is a block lambda whose first `return` is `return error.X` or that fails with a `!`; a block lambda whose first `return` value is a `FsError!str` keeps that set for its other `return`s. `E` can be used only by the parameters after the one that binds it: a parameter before it is a compile error ('Could not find the symbol `E`.'). A function passed for a parameter that uses `E` takes that set exactly, like any parameter type of a function value ([variance](#variance-of-error-sets)): a `fn(e error) -> bool` does not stand for a `fn(FsError) -> bool`. `%E` is also inferred through a type alias (`type Op[E Any, T Any] = fn() -> E!T` and `f Op[%E, %T]`), and in a parameter of a function type (`f fn(%E!int) -> int`). [`retry.run`](#retrying-and-repeating) is written this way.
+`E` of `on_err` is `FsError` here, so `err == .Missing` would be a compile error. A lambda without a declared result type gives the set of its body: `|_| read()` is a `FsError!str`. A lambda that does not fail is an open `!T`, and so is a block lambda whose first `return` is `return error.X` or that fails with a `!`; a block lambda whose first `return` value is a `FsError!str` keeps that set for its other `return`s. `E` can be used only by the parameters after the one that binds it: a parameter before it is a compile error ('Cannot find the symbol `E`.'). A function passed for a parameter that uses `E` takes that set exactly, like any parameter type of a function value ([variance](#variance-of-error-sets)): a `fn(e error) -> bool` does not stand for a `fn(FsError) -> bool`. `%E` is also inferred through a type alias (`type Op[E Any, T Any] = fn() -> E!T` and `f Op[%E, %T]`), and in a parameter of a function type (`f fn(%E!int) -> int`). [`retry.run`](#retrying-and-repeating) is written this way.
 
 ### Unwrap or rethrow.
 The `!` postfix operator unwraps a result's payload or rethrows the error:
@@ -6346,13 +6346,13 @@ fn fib(n int) -> int:
 
 `spawn` takes the first call only, so `spawn fib(40).await()` waits for the thread, like `(spawn fib(40)).await()`. A prefix operator takes the whole term: `-spawn fib(40).await()` is `-(spawn fib(40).await())`. `fiber` is read the same way.
 
-The entry point can be a lambda in a variable. It can not capture variables, because a closure is not `Sendable`: a lambda that uses a local of the spawning function is the compile error 'A closure can not be the entry of `spawn`: what it captures stays with this thread. Pass the values as arguments of a function instead.'
+The entry point can be a lambda in a variable. It can not capture variables, because a closure is not `Sendable`: a lambda that uses a local of the spawning function is the compile error 'A closure cannot be the entry of `spawn`, because what it captures stays with this thread. Pass the values as arguments of a function instead.'
 ```cy
 inc := fn(n int) -> int => n + 1
 print(spawn inc(3).await())    --> 4
 ```
 
-An overloaded function is chosen by the number of arguments: with `fn get(url str)` and `fn get(url str, opts Options)`, `spawn http.get(url)` runs the first. Two overloads that take as many arguments are the compile error '`spawn show(..)` can not choose between the overloads of `show` that take 1 argument. ...': the arguments are sent after the function is chosen, so their types do not decide. Spawn a function of your own that calls it.
+An overloaded function is chosen by the number of arguments: with `fn get(url str)` and `fn get(url str, opts Options)`, `spawn http.get(url)` runs the first. Two overloads that take as many arguments are the compile error '`spawn show(..)` cannot choose between the overloads of `show` that take 1 argument. ...': the arguments are sent after the function is chosen, so their types do not decide. Spawn a function of your own that calls it.
 
 A method is named through its type, with the receiver as the first argument: `spawn Job.run(job)`. `spawn job.run()` is a compile error, and so is an entry function that takes a borrow (`&T`): the arguments are sent to the new thread.
 
@@ -6362,7 +6362,7 @@ A thread of `spawn` can not be stopped from the script and its status can not be
 The result stays in the heap of the spawned thread until `await` copies it to the awaiting thread. A `Future` that is dropped without `await` frees the spawned thread and its result when the thread ends. The thread still runs to its end, also when it had not started yet: `_ = spawn log(msg)` runs `log`. Threads that are still running or queued when the program ends are stopped.
 
 ### Globals and threads.
-A global whose type holds heap values (`str`, `[]T`, `Array[T]`, `Map[K, V]`, `^T`, a struct with such a field) belongs to the main thread. A spawned thread that reads or writes it panics with 'A spawned thread cannot use the global `names`: a global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.' The check is at run time, so it also covers a function that the thread reaches through other calls. Without it, the thread would race the main thread on the global's buffer and reference counts, and a value it stored would live in the thread's heap, which is freed when the thread ends.
+A global whose type holds heap values (`str`, `[]T`, `Array[T]`, `Map[K, V]`, `^T`, a struct with such a field) belongs to the main thread. A spawned thread that reads or writes it panics with 'A spawned thread cannot use the global `names`. A global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.' The check is at run time, so it also covers a function that the thread reaches through other calls. Without it, the thread would race the main thread on the global's buffer and reference counts, and a value it stored would live in the thread's heap, which is freed when the thread ends.
 
 A global without heap values (`int`, `float`, `bool`, a struct of numbers) is shared: both threads read and write the same memory, with no lock. Values that should not be lost go back through the `Future`. A `Ptr[T]` is not checked: a raw pointer to a global that a thread receives as an argument, or a `Ptr[T]` global, reaches the main thread's memory without the check.
 
@@ -6424,7 +6424,7 @@ done := spawn write_log(move f, {'one', 'two'})
 done.await()!
 ```
 
-`s.spawn(func, {args})` of a `scope` block copies its arguments, so it does not take a `NoCopy` value such as a file or a `Map` ('Cannot copy `File`, type implements `NoCopy`.'). Its result can be one.
+`s.spawn(func, {args})` of a `scope` block copies its arguments, so it does not take a `NoCopy` value such as a file or a `Map` ('Cannot copy `File`: the type implements `NoCopy`.'). Its result can be one.
 
 Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: `Node`. ...' for a struct with a box `^Node` field. The arguments and the result follow the same rules. A type that holds itself through a slice (`Tree{kids []Tree}`) can be sent; a box `^T` cannot yet.
 
@@ -6540,7 +6540,7 @@ When more than 256 threads wait at the same time and no worker is left, a waitin
 
 If the spawned thread panicked, `await` panics with `Spawned thread panicked: <message>`. If the spawned thread was interrupted or ran out of fuel, the waiting thread is interrupted too.
 
-A future that no spawned thread completes (one from a host function, or from `FutureResolver` before `complete`) can only be completed from outside the running program. Awaiting it on the main thread suspends the whole program and returns to the host, which completes the future and resumes the program at the `await` (see [Suspending an eval](#suspending-an-eval)). This works at any call depth and in a generator body. Inside a fiber the `await` suspends the fiber instead (see [Fibers](#fibers)). The `cyber` command completes no futures, so there the program ends with `panic: Abandoned while awaiting a future.` A spawned thread can not wait for such a future, and neither can a function that a host function called: both panic.
+A future that no spawned thread completes (one from a host function, or from `FutureResolver` before `complete`) can only be completed from outside the running program. Awaiting it on the main thread suspends the whole program and returns to the host, which completes the future and resumes the program at the `await` (see [Suspending an eval](#suspending-an-eval)). This works at any call depth and in a generator body. Inside a fiber the `await` suspends the fiber instead (see [Fibers](#fibers)). The `cyber` command completes no futures, so there the program ends with `panic: The evaluation was abandoned while it awaited a future.` A spawned thread can not wait for such a future, and neither can a function that a host function called: both panic.
 
 When `await` returns, the expression evaluates to the completed value of the `Future`:
 ```cy
@@ -6684,11 +6684,11 @@ The rules of a fiber entry are checked at the `fiber` expression:
 ```cy
 generator fn countdown(n int) -> int:
     yield n
-f := fiber countdown(3)    --> CompileError: A generator cannot be a fiber entry.
+f := fiber countdown(3)    --> CompileError: A generator cannot be the entry of a fiber.
 
 fn one() -> int:
     return 1
-f := fiber one()           --> CompileError: A fiber entry function must return `void`.
+f := fiber one()           --> CompileError: The entry function of a fiber must return `void`.
 
 fn bump(n &int):
     n.* += 1
@@ -6713,7 +6713,7 @@ job := ^Job{n=0}
 f := fiber Job.work(job, 2)
 _ = f.resume()
 print(job.n)               --> 2
-g := fiber job.work(2)     --> CompileError: A fiber entry cannot be a method call on a value. Pass the receiver as the first argument: `fiber T.work(obj)`.
+g := fiber job.work(2)     --> CompileError: The entry of a fiber cannot be a method call on a value. Pass the receiver as the first argument: `fiber T.work(obj)`.
 ```
 The receiver follows the rules of a parameter, so a method with a `&T` receiver can not be a fiber entry.
 
@@ -6806,7 +6806,7 @@ When a fiber panics, the thread panics and all of its fibers are terminated. The
 
 A fiber can not resume itself or a fiber that is waiting for it:
 ```cy
---> panic: Fiber is already running.
+--> panic: The fiber is already running.
 ```
 
 ## Structured concurrency.
@@ -6905,7 +6905,7 @@ fn sum() -> !int:
 ```
 The rules follow from the lifetime of the fibers:
 
-* The borrowed value is declared before the block. A value that is declared in the body is gone before the fibers are done: 'A fiber of the `scope` block can not borrow `inner`: it is declared inside the block and is gone before the fibers are done. Declare it before the block.'
+* The borrowed value is declared before the block. A value that is declared in the body is gone before the fibers are done: 'A fiber of the `scope` block cannot borrow `inner`, which is declared inside the block and is gone before the fibers are done. Declare it before the block.'
 * The borrow lasts until the end of the block, like a borrow that a local of the block holds. While a fiber holds `&a`, the body can not resize `a`, and an exclusive borrow `&&a` is given to one fiber only.
 * The arguments are written as a literal at the call: `s.start(func, {&a, 1})`.
 * Only the name of a `scope` block takes borrows. `start` on any other `Scope`, including a `&Scope` that is passed to a function, and `fiber f(&a)` are compile errors: 'Cannot borrow a stack value across fibers. ...'
@@ -6969,7 +6969,7 @@ The thread belongs to the block on every way out:
 * When the block leaves with an error, or a deadline is due, the scope cancels its threads like its fibers: a thread stops where it waits, at an `await`, a `time.sleep`, a `suspend` or a nested `scope`, and the block waits until it ended. The thread's values are destructed with their `@deinit` on the way, and the code after the wait does not run. A thread that computes without waiting runs to its end first, so a long computation delays the error by as much, and so does a call that blocks the thread (a command of `os`, a request of `http`, the functions of C): one that the entry function makes runs on the thread itself. A fiber that the thread starts hands a command or a request to the pool like any fiber, and that call goes on after a cancel until it ends or its time limit passes. A thread that returned before the cancel keeps its result, and one that the pool had not started yet does not run its entry at all.
 * An entry function that returns `E!T` fails the scope like a fiber: the fibers are cancelled, and the error leaves the block like a failing `!`. The block adds `E` to its error type. `await` of the future gives the same `E!T`. The first error that the scope sees is the one that leaves, of a fiber or of a thread.
 * A panic of the thread panics where the block joins it, with 'Spawned thread panicked: ...'. An `await` that comes first panics there instead.
-* The join does not take the result: it stays for `await`, after the block too. A result that can not be copied (`NoCopy`) still moves out at the first `await`. A thread that was cancelled has no result, and `await` of its future panics with 'The spawned thread was cancelled.'. When a scope can cancel its threads (a deadline, an error that a `try` catches), take the results inside the block.
+* The join does not take the result: it stays for `await`, after the block too. A result that cannot be copied (`NoCopy`) still moves out at the first `await`. A thread that was cancelled has no result, and `await` of its future panics with 'The spawned thread was cancelled.'. When a scope can cancel its threads (a deadline, an error that a `try` catches), take the results inside the block.
 * A deadline covers the threads: `s.timeout(d)` with a thread that is not done cancels it and fails the scope with `error.TimedOut` when it is due, after the thread ended. `s.cancel_after(d)` cancels it and ends the scope without an error.
 
 A thread can open a scope of its own, so work that splits itself (a tree of directories, divide and conquer) is a function that spawns itself. Each block adds up its parts after they ended. A cancel of the outer scope reaches every level where a thread waits, also while a thread between computes; a thread that walks without waiting runs to its end first. Every directory below is a thread here, so a large tree holds many at once (each with its own heap): stop splitting below a few levels and walk the rest in the thread, like the `-split` of `examples/tree_size.cy`:
@@ -7123,12 +7123,12 @@ print(gen)
 ```
 `yield` pauses the current generator and returns a value back to the call site of `Generator.next`.
 
-The type argument is the function type, not the type of the values: `Generator[int]` is '`Generator` takes a function type, such as `Generator[fn() -> int]`. Found `int`.' `Func` and `OpaqueFunc` report the same.
+The type argument is the function type, not the type of the values: `Generator[int]` is '`Generator` takes a function type, such as `Generator[fn() -> int]`, but found `int`.' `Func` and `OpaqueFunc` report the same.
 
 ### Generator rules.
 A generator outlives the call that created it, so its parameters (including a method's receiver) can not be borrow types such as `&T`, `[&]T`, `?&T` or a struct that holds a borrow. Pass a value or a `^T` pointer instead:
 ```cy
-generator fn watch(p &int) -> int:    --> CompileError: A `generator fn` can not take the borrow type `&int` as a parameter.
+generator fn watch(p &int) -> int:    --> CompileError: A `generator fn` cannot take the borrow type `&int` as a parameter.
     yield p.*
 
 generator fn watch(p ^int) -> int:    -- OK
@@ -7217,7 +7217,7 @@ print(gen.status())
 --> GeneratorStatus.done
 ```
 
-`next` returns `none` once when the function returns: at the end of its body or at a `return` without a value. After that the generator is `.done`, and another `next` panics: 'Generator is already done.'
+`next` returns `none` once when the function returns: at the end of its body or at a `return` without a value. After that the generator is `.done`, and another `next` panics: 'The generator is already done.'
 
 A `return` with a value gives that value as the last one: `next` returns it, and the next `next` returns `none` and ends the generator. So `for` and `collect()` take the value of the `return` and stop after it:
 ```cy
@@ -7338,7 +7338,7 @@ fn fib(n int) -> int:
 const fib25 = fib(25)
 ```
 
-A call that a compile-time evaluation makes runs on the compiler's own stack, so the calls can be nested at most 100 deep, and fewer when their bodies are large expressions: `fib(25)` recurses 25 calls deep and is fine, and a recursion that goes past the limit is the compile error 'Inline eval: The calls are nested too deep. The limit is 100 calls, and fewer when the bodies are large.' Write a deep recursion as a loop. The limit of template expansions does not count these calls.
+A call that a compile-time evaluation makes runs on the compiler's own stack, so the calls can be nested at most 100 deep, and fewer when their bodies are large expressions: `fib(25)` recurses 25 calls deep and is fine, and a recursion that goes past the limit is the compile error 'The calls at compile time are nested too deeply. The limit is 100 calls, and fewer when the bodies are large.' Write a deep recursion as a loop. The limit of template expansions does not count these calls.
 
 Compile-time evaluation also has a step limit, as the VM has fuel: one compile can take at most 1000000 loop iterations and calls at compile time, counted across its modules (`#for` iterations included). `fib(25)` makes about 240000 calls and is fine; `fib(30)` makes 2.7 million and is the compile error 'Compile-time evaluation takes too many steps. A compile can take at most 1000000 loop iterations and calls at compile time. Move the work to run time.' Without the limit a `for` with a large end held the compiler without end. A `return` inside a `for` ends the loop, so the iterations after it are not counted. Matching an overloaded call analyzes its arguments for each candidate, and only the analysis that is kept counts toward the limit. All the analyses, those discarded included, may take at most 4000000 steps. An argument is analyzed about once more than the candidates that are tried, at each level of overloaded calls, so the steps a compile-time call can take in such an argument are fewer: `foo(spin(500000))` with four candidates of `foo` and none that matches exactly, or `foo(foo(spin(300000)))` with three, is the compile error 'Compile-time evaluation takes too many steps. Matching overloaded calls analyzes their arguments again for each candidate, and a compile can take at most 4000000 steps counting those. Move the work to run time, or call it outside the overloaded calls.' Assign its result to a `const` first.
 
@@ -7352,7 +7352,7 @@ An expression needs to be wrapped with `#{}` to perform inline evaluation if it'
 res := #{fib(25)}
 ```
 
-Inside a compile-time body, locals (`t := 0`), compound assignment (`t += 1`), `for` ranges, `if`, `switch` and fixed-size vectors (`v := [3]int(0)`, `v[i]`, `v[i] += 1`) evaluate the same as at runtime. A vector index out of range is a compile error. The operators of the built-in number types give the same value as at runtime: a signed integer that overflows is the compile error 'Integer overflow.', a raw integer (`byte`, `r16`, ...) wraps at its width, `/` truncates, `>>` is a logical shift, a shift of the width or more gives `0`, and a narrower integer widens to the type of the other operand. An integer and a float mix as they do at runtime: `const r = k * 2.5`, `const r = 2.5 * k` and `const t = k == 7.0` work for an integer constant `k`. Integer `/` or `%` by zero is a compile error instead of the runtime panic. Locals and parameters are variables as at runtime: a parameter can be assigned (`x = x + 3`, `a[1] = n`), a method call works on either (`t.len()` for `t := s + s`), and a `&self` or `&&self` method (`p.reset()`, `o.p.set(9)`, `a[0].set(9)`) changes the local or the parameter, also a field or an element of it. A string at compile time has the methods of a string literal, `len()` and indexing, also as a `str` parameter (`s.len()`, `s[1]`), so `str` methods written in Cyber such as `'abc'.last()` work. A method that has no compile-time body, such as `s.upper()`, is the compile error 'Inline eval: `str.upper` can not run at compile time.' A borrow works as at runtime: `read(&n)` and `bump(&&p)` borrow the local, `incr(&&o.n)` and `incr(&&a[1])` a field or an element of it, and `r := &p` sees a value assigned to `p` later. `id(&P{x=3}).x` borrows a temporary that lives to the end of the statement. A span literal for a `[&]T` or `[&const]T` parameter (`sum({1, 2, 3})`) borrows a temporary vector of its elements, and one in a local (`var xs [&]int = {1, 2}`) lives as long as the block. Indexing a span out of range is a compile error, and so is indexing a span built from its fields (`{base=&n, length=100}`), which could read past `n`; assigning to a span element is not supported yet. A `Ptr[T]` is not dereferenced at compile time (`p.*`, `p.* = v`): its memory is the compiler's, and one made from an integer (`as[Ptr[int]] 4096`) or with pointer arithmetic would read or write anywhere in it, so it is the compile error 'Cannot dereference `Ptr[int]` at compile time.', also as the receiver of a `&self` or `&&self` method The `Ptr` that a compile-time builtin returns for an element, as `type.info(S)` does for the fields of `S`, is read. A local that holds a text literal (`s := 'abc'`) is a `str` once it is borrowed. `&&K` of a constant `K` is the compile error 'Cannot exclusively borrow the constant `K`. ...', as at runtime. Operations the evaluator does not support yet are reported as `Unsupported inline eval`.
+Inside a compile-time body, locals (`t := 0`), compound assignment (`t += 1`), `for` ranges, `if`, `switch` and fixed-size vectors (`v := [3]int(0)`, `v[i]`, `v[i] += 1`) evaluate the same as at runtime. A vector index out of range is a compile error. The operators of the built-in number types give the same value as at runtime: a signed integer that overflows is the compile error 'Integer overflow.', a raw integer (`byte`, `r16`, ...) wraps at its width, `/` truncates, `>>` is a logical shift, a shift of the width or more gives `0`, and a narrower integer widens to the type of the other operand. An integer and a float mix as they do at runtime: `const r = k * 2.5`, `const r = 2.5 * k` and `const t = k == 7.0` work for an integer constant `k`. Integer `/` or `%` by zero is a compile error instead of the runtime panic. Locals and parameters are variables as at runtime: a parameter can be assigned (`x = x + 3`, `a[1] = n`), a method call works on either (`t.len()` for `t := s + s`), and a `&self` or `&&self` method (`p.reset()`, `o.p.set(9)`, `a[0].set(9)`) changes the local or the parameter, also a field or an element of it. A string at compile time has the methods of a string literal, `len()` and indexing, also as a `str` parameter (`s.len()`, `s[1]`), so `str` methods written in Cyber such as `'abc'.last()` work. A method that has no compile-time body, such as `s.upper()`, is the compile error '`str.upper` cannot run at compile time.' A borrow works as at runtime: `read(&n)` and `bump(&&p)` borrow the local, `incr(&&o.n)` and `incr(&&a[1])` a field or an element of it, and `r := &p` sees a value assigned to `p` later. `id(&P{x=3}).x` borrows a temporary that lives to the end of the statement. A span literal for a `[&]T` or `[&const]T` parameter (`sum({1, 2, 3})`) borrows a temporary vector of its elements, and one in a local (`var xs [&]int = {1, 2}`) lives as long as the block. Indexing a span out of range is a compile error, and so is indexing a span built from its fields (`{base=&n, length=100}`), which could read past `n`; assigning to a span element is not supported yet. A `Ptr[T]` is not dereferenced at compile time (`p.*`, `p.* = v`): its memory is the compiler's, and one made from an integer (`as[Ptr[int]] 4096`) or with pointer arithmetic would read or write anywhere in it, so it is the compile error 'Cannot dereference `Ptr[int]` at compile time.', also as the receiver of a `&self` or `&&self` method The `Ptr` that a compile-time builtin returns for an element, as `type.info(S)` does for the fields of `S`, is read. A local that holds a text literal (`s := 'abc'`) is a `str` once it is borrowed. `&&K` of a constant `K` is the compile error 'Cannot exclusively borrow the constant `K`. ...', as at runtime. Operations the evaluator does not support yet are reported as `Unsupported inline eval`.
 
 ### Inline type creation.
 Types can be created from inline evaluation. Currently, only structs can be created with `meta.new_struct`:
@@ -7405,9 +7405,9 @@ f := Flags{verbose=true, color=false, dry_run=true}
 print(f.enabled())                     --> {'verbose', 'dry_run'}
 print(Flags.all_off().enabled().len()) --> 0
 ```
-Adding `'trace'` to `FlagNames` adds the field and its place in `enabled()`. The methods move to the created type when the body has run. The body completes the type before that, so `@deinit`, `@copy`, `@clone` and `@send` can not be declared for it yet ('`@deinit` can not be declared for `Gen`: a type that a `const` body creates can not have `@deinit`, `@copy`, `@clone` or `@send` yet.'). A method can not be declared yet for a `type X[T] const:` template ('`m` can not be declared for `X`: a method can not be declared for a `type X[...] const:` template yet.').
+Adding `'trace'` to `FlagNames` adds the field and its place in `enabled()`. The methods move to the created type when the body has run. The body completes the type before that, so `@deinit`, `@copy`, `@clone` and `@send` can not be declared for it yet ('`@deinit` cannot be declared for `Gen`: a type that a `const` body creates cannot have `@deinit`, `@copy`, `@clone` or `@send` yet.'). A method can not be declared yet for a `type X[T] const:` template ('`m` can not be declared for `X`: a method can not be declared for a `type X[...] const:` template yet.').
 
-The type is what the body returns, so the body can not name the type it creates: `type.info(S)` or a field of type `?^S` inside `type S const:` is the compile error 'The type `S` can not be used before its `const` body returns it.' A struct that refers to itself is declared with `type S:`.
+The type is what the body returns, so the body can not name the type it creates: `type.info(S)` or a field of type `?^S` inside `type S const:` is the compile error 'The type `S` cannot be used before its `const` body returns it.' A struct that refers to itself is declared with `type S:`.
 
 ### `#if` inline.
 The `#if` statement performs inline evaluation on the condition expression and inserts it's child statements if the condition evaluates to `true`:
@@ -7447,7 +7447,7 @@ At the top level of a file, the case blocks of `#switch` and the body of `#for` 
 ```cy
 #switch meta.system():
     #case .macos:
-        print('macos')    --> CompileError: Only compile-time statements are allowed in this context.
+        print('macos')    --> CompileError: Only compile-time statements are allowed here.
 ```
 
 ### `switch #for` inline.
@@ -7464,7 +7464,7 @@ Compile-time variables are assigned with a leading `#`:
 ```cy
 #info := type.info(Foo)
 ```
-`#var x i32 = 1` declares the type like `var x i32 = 1`: the value must be an `i32`, and a literal takes that type. `#a, b := 1, a + 1` declares `a` and then `b`, the same as `#a := 1` and `#b := a + 1`. A compile-time variable is not assigned after its declaration: `#a = 2` and `#a, b = b, a` are the compile error 'A compile-time variable can not be assigned. Declare another one: `#b := ...`.'
+`#var x i32 = 1` declares the type like `var x i32 = 1`: the value must be an `i32`, and a literal takes that type. `#a, b := 1, a + 1` declares `a` and then `b`, the same as `#a := 1` and `#b := a + 1`. A compile-time variable is not assigned after its declaration: `#a = 2` and `#a, b = b, a` are the compile error 'A compile-time variable cannot be assigned. Declare another one: `#b := ...`.'
 
 ## Conditional compilation.
 Code is compiled conditionally with [`#if`](#if-inline) and a condition that is known at compile-time. Only the branch that is taken is analyzed, so the other branch can use declarations that do not exist on the current target:
@@ -7518,7 +7518,7 @@ A host that embeds the library gives its own modules to a session the same way: 
 ## `meta` module.
 The `meta` module contains metaprogramming utilities. See the [`meta` docs](api.html#meta).
 
-`meta.load(path)` reads a file at compile time and gives its contents as a string constant. The path is relative to the directory of the main source, also in an imported module, and the file must be under it: an absolute path, a `..` that climbs out of it or a symbolic link that points out of it is the compile error '`meta.load` reads files under the directory of the main source. `/etc/hosts` leaves it. Copy the file next to the script, or pass its contents to the script.' A file that can not be read is the compile error '`meta.load` can not read `x.txt`: FileNotFound.' (a directory: '... `sub`: IsDir.'). A source that has no directory (an eval with the uri `main`, stdin) can not load files. A host that sets `deny_ffi` keeps a script from it (see [Denying C FFI](#denying-c-ffi)).
+`meta.load(path)` reads a file at compile time and gives its contents as a string constant. The path is relative to the directory of the main source, also in an imported module, and the file must be under it: an absolute path, a `..` that climbs out of it or a symbolic link that points out of it is the compile error '`meta.load` reads files under the directory of the main source. `/etc/hosts` leaves it. Copy the file next to the script, or pass its contents to the script.' A file that can not be read is the compile error '`meta.load` cannot read `x.txt`: FileNotFound.' (a directory: '... `sub`: IsDir.'). A source that has no directory (an eval with the uri `main`, stdin) can not load files. A host that sets `deny_ffi` keeps a script from it (see [Denying C FFI](#denying-c-ffi)).
 ```cy
 use meta
 
@@ -7590,19 +7590,19 @@ fn less(a Shape, b Shape):
 ```
 When a function parameter contains a trait type, the function becomes generic. The function is then specialized by the call site arguments.
 
-`Any` only constrains a template parameter. A value has no type `Any`, so a parameter, a return type, a variable or a field of it is a compile error: `fn show(x Any)` is '`Any` is not the type of a value. It can not be the type of a parameter. It only constrains a template parameter, such as `[T Any]`. A function parameter of any type is written `x %T`.' Use an inferred parameter instead, `fn show(x %T)`, see [Function templates](#function-templates).
+`Any` only constrains a template parameter. A value has no type `Any`, so a parameter, a return type, a variable or a field of it is a compile error: `fn show(x Any)` is '`Any` is not the type of a value. It cannot be the type of a parameter. It only constrains a template parameter, such as `[T Any]`. A function parameter of any type is written `x %T`.' Use an inferred parameter instead, `fn show(x %T)`, see [Function templates](#function-templates).
 
 A trait and `Dyn[Shape]` have no size of their own either. A trait can be the type of a parameter of a named function, which makes the function generic, but not of a lambda parameter, a function type, a return type or a variable. `Dyn[Shape]` is always used behind a reference or a borrow:
 ```cy
-fn grow(s Dyn[Shape]) -> int:       --> CompileError: The type `Dyn[Shape]` has no size. It can not be the type of a parameter. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.
-fn pick(n int) -> Shape:            --> CompileError: The trait `Shape` is not the type of a value. It can not be a return type. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.
+fn grow(s Dyn[Shape]) -> int:       --> CompileError: The type `Dyn[Shape]` has no size. It cannot be the type of a parameter. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.
+fn pick(n int) -> Shape:            --> CompileError: The trait `Shape` is not the type of a value. It cannot be a return type. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.
 fn total(s &Dyn[Shape]) -> float:   -- any shape, dispatched at run time
 ```
 
 None of them can be a type argument of a container either, and a reference, a borrow or a pointer to `Any` or to a trait has no value. In a trait `Self` is the trait, so a method that takes another value of it is declared with `&Dyn[Shape]`, not `&Self`. A list of different shapes holds references to them:
 ```cy
-fn show(m Map[str, Any]):           --> CompileError: `Any` is not the type of a value. It can not be held by `Map[str, Any]`. It only constrains a template parameter, such as `[T Any]`.
-fn sum(xs []Shape) -> float:        --> CompileError: The trait `Shape` is not the type of a value. It can not be held by `[]Shape`. Use a reference `^Dyn[Shape]`.
+fn show(m Map[str, Any]):           --> CompileError: `Any` is not the type of a value. It cannot be held by `Map[str, Any]`. It only constrains a template parameter, such as `[T Any]`.
+fn sum(xs []Shape) -> float:        --> CompileError: The trait `Shape` is not the type of a value. It cannot be held by `[]Shape`. Use a reference `^Dyn[Shape]`.
 fn sum(xs []^Dyn[Shape]) -> float:  -- shapes of different types
 ```
 
@@ -7764,7 +7764,7 @@ fn main() -> !void:
     src := os.read_file('missing.txt')!
     print(src)
 
---> panic: Unwrapped error `error.NotFound`.
+--> panic: Unwrapped the error `error.NotFound`.
 ```
 
 A program that takes arguments reads them with `os.args()`, whose first element is the script. `eprint` writes to stderr, and `os.exit(code)` ends the program. `os.exit` returns `never`, so it can be the default of `?else` and `!else`:
@@ -8190,7 +8190,7 @@ os.set_file_mtime('b.txt', info.mtime_sec, info.mtime_nsec)!
 print(time.unix(info.mtime_sec, info.mtime_nsec)!)    -- 2026-12-04T09:30:00Z
 ```
 
-`os.append_file(path, text)` adds text at the end of a file and creates the file if it is missing, and `os.append_file_bytes` adds bytes. A file opened with `os.open_file(path, .append)` puts each write at the end, also when another process writes to the same file at the same time (`O_APPEND`). One write call goes out whole on a local file system, so a log line written with one `write` does not mix with the lines of another process (`write_all` can take several calls for a long line). A file opened with `.append` or `.write` can not be read. `.write` writes from the start of a file that must exist, over what is there, and `os.create_file(path)` empties the file first:
+`os.append_file(path, text)` adds text at the end of a file and creates the file if it is missing, and `os.append_file_bytes` adds bytes. A file opened with `os.open_file(path, .append)` puts each write at the end, also when another process writes to the same file at the same time (`O_APPEND`). One write call goes out whole on a local file system, so a log line written with one `write` does not mix with the lines of another process (`write_all` can take several calls for a long line). A file opened with `.append` or `.write` cannot be read. `.write` writes from the start of a file that must exist, over what is there, and `os.create_file(path)` empties the file first:
 ```cy
 use os
 use time
@@ -9391,7 +9391,7 @@ random.normal(170.0, 8.0)     -- normal distribution: mean, standard deviation
 random.choice(names) ?else '' -- an element, `none` when `names` is empty
 random.shuffle(&&names)       -- in place
 ```
-`int` takes a range, with an exclusive (`..`) or inclusive (`..=`) end, and every value of it is equally likely. An empty range panics with 'Empty range: 5..5.'. So do bounds of `uniform` that are not finite or in the wrong order, a probability outside `0.0` to `1.0` and a negative standard deviation. `random.next()` returns 64 random bits as an `r64`.
+`int` takes a range, with an exclusive (`..`) or inclusive (`..=`) end, and every value of it is equally likely. An empty range panics with 'The range 5..5 is empty.'. So do bounds of `uniform` that are not finite or in the wrong order, a probability outside `0.0` to `1.0` and a negative standard deviation. `random.next()` returns 64 random bits as an `r64`.
 
 `random.seed(n)` seeds the generator of the current thread, so that the values after it are the same in every run. Each thread has its own generator: a spawned thread is seeded from the system and is not repeated by a seed of another thread. A `random.Rng(n)` is a generator of its own with the same methods, and `random.Rng()` is seeded from the system:
 ```cy
@@ -9606,7 +9606,7 @@ This only allows the source module to access the symbol:
 -fn add(a, b int) -> int:
     return a + b
 ```
-The prefix applies to functions and methods, globals, constants, types (including templates, traits and type aliases) and [fields](#field-visibility). The module is the file that declares the symbol, so `m.add(1, 2)` from another module is a compile error: `Can not access the private symbol `add` in `m`. A symbol declared with `-` is only visible to the module that declares it.` A `use *` import skips private symbols. Overloads of one function share one visibility: declaring `fn f(a int)` and `-fn f(a float)` is a compile error. A `persist_main` session (the REPL) counts as one module, whatever uri each eval is given, so a private symbol declared by an earlier eval stays visible to the next one and to `cl_vm_validate`.
+The prefix applies to functions and methods, globals, constants, types (including templates, traits and type aliases) and [fields](#field-visibility). The module is the file that declares the symbol, so `m.add(1, 2)` from another module is a compile error: `Cannot access the private symbol `add` in `m`. A symbol declared with `-` is only visible to the module that declares it.` A `use *` import skips private symbols. Overloads of one function share one visibility: declaring `fn f(a int)` and `-fn f(a float)` is a compile error. A `persist_main` session (the REPL) counts as one module, whatever uri each eval is given, so a private symbol declared by an earlier eval stays visible to the next one and to `cl_vm_validate`.
 
 ## Symbol alias.
 `use` can create an alias to another symbol:
@@ -9944,7 +9944,7 @@ print(apply(1, 2, add))  -- C calls `add` through its C entry.
 
 C calls the entry only while the VM runs the thread that handed it over: during a call into C from that thread. A library that keeps the pointer and calls it after the eval returned, or from a thread of its own, panics with 'expected existing thread.'.
 
-An extern function with a body can not be the entry of `spawn` or `fiber`, which call their entry through its C entry: 'An extern function with a body can not be the entry of `spawn`. Call it from a function instead: `spawn run(...)` with `fn run(...)` that calls `add`.' A C function without a body can be the entry. A function value of an extern function (`fp := add`) is its C entry too: calling it (`fp(1, 2)`), or passing it as the entry of `spawn`, `fiber` or `Scope.start`, runs the body as C calls it.
+An extern function with a body can not be the entry of `spawn` or `fiber`, which call their entry through its C entry: 'An extern function with a body cannot be the entry of `spawn`. Call it from a function instead: `spawn run(...)` with `fn run(...)` that calls `add`.' A C function without a body can be the entry. A function value of an extern function (`fp := add`) is its C entry too: calling it (`fp(1, 2)`), or passing it as the entry of `spawn`, `fiber` or `Scope.start`, runs the body as C calls it.
 
 A body that C calls runs under the C frames of the call, which the VM can not unwind or suspend:
 - A panic in the body prints its report, with the C function as a `<host>` frame of the trace, and ends the process with exit code 1. It is not caught by the eval, so an embedding host does not get it back as an error.
@@ -10240,7 +10240,7 @@ bool resolver(CLVM* vm, CLResolverParams params, size_t* res_uri_len) {
     // The script is evaluated with the URI "main". An empty `curUri` resolves the script itself.
     if (params.curUri.len == 4 && strncmp(params.curUri.ptr, "main", 4) == 0) {
         if (!is_allowed(params.uri)) {
-            return false;   // Compile error: Failed to resolve module `c`.
+            return false;   // Compile error: Failed to resolve the module `c`.
         }
     }
     return cl_default_resolver(vm, params, res_uri_len);
@@ -10498,7 +10498,7 @@ Unlike conventional Cyber code, the REPL allows variable redeclarations:
 Top level variables are carried over to the next input by moving their values. A borrow would keep pointing at the old location, so a top level variable can not have a borrow type such as `&T` or `[&]T`. Use an owned type, or declare the borrow inside a block:
 ```bash
 > sp := [&]int{1, 2}
-CompileError: Cannot persist local `sp` of borrow type `[&]int` across evals. Declare it inside a block or use an owned type.
+CompileError: A top level variable of the REPL cannot keep a borrow for later inputs: `sp` has the borrow type `[&]int`. Declare it inside a block, or use an owned type.
 > sp := []int{1, 2}
 ```
 
@@ -10506,7 +10506,7 @@ A top level variable of the REPL does not move without `move`, because later inp
 ```bash
 > a := Array[str]{'x', 'y'}
 > b := a
-CompileError: Cannot copy `Array[str]`, a `NoCopy` type. The top level variable `a` of the REPL does not move without `move`: later inputs read it. Write `move a` to give it away (later inputs can not use `a` then), or borrow it.
+CompileError: Cannot copy `Array[str]`, a `NoCopy` type. The top level variable `a` of the REPL does not move without `move`: later inputs read it. Write `move a` to give it away (later inputs cannot use `a` then), or borrow it.
 > b := move a
 > a
 CompileError: `a` was moved by an earlier input. Declare it again with `a := ...` to use the name.
@@ -10547,7 +10547,7 @@ The session imports what a script run by `cyber` imports: the standard modules, 
 
 The session runs in a VM of its own, made by `cli.new_vm()`. Its variables, globals and types are not those of the script that started the REPL, and a panic resets the session only.
 
-The variables and globals of an input live until the session ends, and their `@deinit` does not run then. A panic frees their values: the variables are gone, and a global that holds heap values has to be declared again ('Cannot use the global `xs`: an earlier panic freed its value. Declare it again, and the functions that use it.'). A global like `n int` keeps its value.
+The variables and globals of an input live until the session ends, and their `@deinit` does not run then. A panic frees their values: the variables are gone, and a global that holds heap values has to be declared again ('Cannot use the global `xs`: an earlier panic freed its value. Declare it again, together with the functions that use it.'). A global like `n int` keeps its value.
 
 ```bash
 > type Foo:
@@ -10573,7 +10573,7 @@ A later input declares a method, a type function, a constant or a function templ
 * A method with the same name and other parameter types is another overload. The methods of the earlier inputs stay.
 * A method with the signature of an earlier one is a compile error, like in one source: ``CompileError: `twice` has already been declared with the same function signature.`` A method is not replaced, because the code that was compiled before would keep calling the old body. To start over, declare the type again and then its methods. The new type hides the old one, and the values of the old type keep its methods.
 * A member that is declared for a template type (`fn (&Box[]) get() -> T:`) also reaches the instances that earlier inputs made.
-* `@deinit`, `@copy`, `@clone` and `@send` are declared with the type. The code of the earlier inputs destroys, copies and sends the values of the type without them: ``CompileError: Can not declare `@deinit` for `Foo` after the input that declares `Foo`. The code that the session compiled since then destroys, copies and sends a `Foo` without it. Declare the type again, together with `@deinit`.`` A script or a host puts the type and these methods in one source. The REPL submits a type block as one input, so a type with these methods can not be declared in the REPL.
+* `@deinit`, `@copy`, `@clone` and `@send` are declared with the type. The code of the earlier inputs destroys, copies and sends the values of the type without them: ``CompileError: Cannot declare `@deinit` for `Foo` after the input that declares `Foo`. The code that the session compiled since then destroys, copies and sends a `Foo` without it. Declare the type again, together with `@deinit`.`` A script or a host puts the type and these methods in one source. The REPL submits a type block as one input, so a type with these methods can not be declared in the REPL.
 * An input that fails to compile leaves nothing in the type, so the method can be declared again.
 * An instance of a template keeps what it found when it was expanded. A template that asks `meta.has_decl(T, 'twice')` does not see a `twice` that is declared after its instance for the type was made.
 

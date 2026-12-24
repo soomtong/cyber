@@ -233,7 +233,7 @@ pub fn value(c: *cy.Chunk, val_: cy.TypeValue, target_opt: ?*cy.Type, node: *ast
             }
             const type_n = try c.sema.allocTypeName(val.type);
             defer c.alloc.free(type_n);
-            return c.reportErrorFmt("Unsupported expansion of compile-time value of type: `{}`.", &.{v(type_n)}, node);
+            return c.reportErrorFmt("A compile-time value of the type `{}` cannot be expanded here.", &.{v(type_n)}, node);
         },
     }
 }
@@ -263,7 +263,7 @@ pub fn evalTopStmts(c: *cy.Chunk, stmts: []const *ast.Node) !void {
             },
             else => {
                 if (c.compiler.main_chunk != c) {
-                    return c.reportError("Only compile-time statements are allowed in this context.", stmt);
+                    return c.reportError("Only compile-time statements are allowed here.", stmt);
                 }
             },
         }
@@ -289,7 +289,7 @@ pub fn evalStmts(c: *cy.Chunk, stmts: []const *ast.Node) anyerror!void {
                 .template,
                 .enumDecl,
                 .funcDecl => {
-                    return c.reportError("Declaration statement is not allowed here.", stmt);
+                    return c.reportError("A declaration is not allowed here.", stmt);
                 },
                 else => {
                     try sema_stmt.semaStmt(c, stmt);
@@ -322,7 +322,7 @@ pub fn evalStmts(c: *cy.Chunk, stmts: []const *ast.Node) anyerror!void {
                     try sema_resolve.declareUseImport(c, stmt.cast(.import_stmt));
                 },
                 else => {
-                    return c.reportError("Only compile-time statements are allowed in this context.", stmt);
+                    return c.reportError("Only compile-time statements are allowed here.", stmt);
                 },
             }
         }
@@ -362,14 +362,14 @@ pub fn evalStmt(c: *cy.Chunk, ct_stmt: *ast.ComptimeStmt) !void {
             // `#a, b := 1, 2` declares `a` and then `b`, like `#a := 1` and `#b := 2`.
             const multi = ct_stmt.child.cast(.multi_stmt);
             if (!multi.decl) {
-                return c.reportError("A compile-time variable can not be assigned. Declare another one: `#b := ...`.", @ptrCast(ct_stmt));
+                return c.reportError("A compile-time variable cannot be assigned. Declare another one: `#b := ...`.", @ptrCast(ct_stmt));
             }
             for (multi.stmts) |stmt| {
                 try cte.localDecl(c, stmt.cast(.var_decl));
             }
         },
         .assign_stmt, .op_assign_stmt => {
-            return c.reportError("A compile-time variable can not be assigned. Declare another one: `#b := ...`.", @ptrCast(ct_stmt));
+            return c.reportError("A compile-time variable cannot be assigned. Declare another one: `#b := ...`.", @ptrCast(ct_stmt));
         },
         .for_range_stmt => {
             try cte.forRangeStmt(c, ct_stmt.child.cast(.for_range_stmt), forRangeInner, null);
@@ -380,7 +380,7 @@ pub fn evalStmt(c: *cy.Chunk, ct_stmt: *ast.ComptimeStmt) !void {
             defer c.heap.destructValue(val);
         },
         else => {
-            return c.reportErrorFmt("Unsupported compile-time statement. {}", &.{v(ct_stmt.child.type())}, @ptrCast(ct_stmt));
+            return c.reportErrorFmt("This compile-time statement is not supported: {}.", &.{v(ct_stmt.child.type())}, @ptrCast(ct_stmt));
         },
     }
 }
@@ -402,7 +402,7 @@ pub fn ifUnwrapStmt(c: *cy.Chunk, stmt: *ast.IfUnwrapStmt) !void {
     const opt = try cte.eval(c, stmt.opt);
     defer c.heap.destructValue(opt);
     if (opt.type.kind() != .option) {
-        return c.reportErrorFmt("Expected optional type, found `{}`.", &.{v(opt.type.name())}, stmt.opt);
+        return c.reportErrorFmt("Expected an option type, found `{}`.", &.{v(opt.type.name())}, stmt.opt);
     }
     const option_t = opt.type.cast(.option);
     if (try c.heap.unwrap_option_or(option_t, opt.value)) |unwrapped| {
@@ -422,7 +422,7 @@ pub fn ifUnwrapStmt(c: *cy.Chunk, stmt: *ast.IfUnwrapStmt) !void {
 fn elseBlocks(c: *cy.Chunk, else_blocks: []*ast.Node) !void {
     for (else_blocks) |ct_else| {
         if (ct_else.type() != .ct_stmt) {
-            return c.reportErrorFmt("Expected compile-time `else` statement.", &.{}, ct_else);
+            return c.reportErrorFmt("Expected a compile-time `else`.", &.{}, ct_else);
         }
         const else_b = ct_else.cast(.ct_stmt).child;
         if (else_b.type() == .elseif_block) {
@@ -432,7 +432,7 @@ fn elseBlocks(c: *cy.Chunk, else_blocks: []*ast.Node) !void {
                 const opt = try cte.eval(c, else_.cond);
                 defer c.heap.destructValue(opt);
                 if (opt.type.kind() != .option) {
-                    return c.reportErrorFmt("Expected optional type, found `{}`.", &.{v(opt.type.name())}, else_.cond);
+                    return c.reportErrorFmt("Expected an option type, found `{}`.", &.{v(opt.type.name())}, else_.cond);
                 }
                 const option_t = opt.type.cast(.option);
                 const unwrapped = (try c.heap.unwrap_option_or(option_t, opt.value)) orelse continue;

@@ -14,7 +14,7 @@ f := Foo{xs={1, 2, 3}}
 f.bad()
 
 --cytest: error
---CompileError: Expected exclusive access. There is another active borrow to `self`.
+--CompileError: This needs exclusive access to `self`, but another borrow of it is alive.
 --
 --@MainPath():11:9:
 --        self.grow()

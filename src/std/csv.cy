@@ -275,7 +275,7 @@ fn decode(%T type, text str, opts Options, diag &&Diag) -> Error![]T:
         row := rows[r]
         if row.len() != header.len():
             diag.line = lines[r]
-            diag.msg = 'The row has %{row.len()} fields, and the header %{header.len()}.'
+            diag.msg = 'The row has %{row.len()} fields, but the header has %{header.len()}.'
             return error.FieldCount
         res += record(T, &row, cols, lines[r], diag)!
     return res

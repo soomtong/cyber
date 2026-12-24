@@ -623,7 +623,7 @@ fn (&&Decoder) skip_blanks() -> Error!void:
     if self.pos > start and self.strict and self.spans.len() > 0 and self.pos < self.lines.len():
         if self.lines[self.pos].depth >= self.spans[0]:
             blank := self.lines[start]
-            return self.fail(blank, 'A blank line can not appear inside an array or a keyed table.')
+            return self.fail(blank, 'A blank line cannot appear inside an array or a keyed table.')
 
 fn (&&Decoder) root() -> Error!json.Value:
     self.skip_blanks()!
@@ -631,7 +631,7 @@ fn (&&Decoder) root() -> Error!json.Value:
         return json.Value.object({})
     l := self.lines[self.pos]
     if l.depth > 0:
-        return self.fail(l, 'The first line can not be indented.')
+        return self.fail(l, 'The first line cannot be indented.')
     if l.text == '[]':
         self.pos += 1
         self.expect_end()!
@@ -766,7 +766,7 @@ fn (&&Decoder) quoted_token(l Line, t str) -> Error!str:
                     cp = cp * 16 + d
                 i += 4
                 if cp >= 0xd800 and cp <= 0xdfff:
-                    return self.fail(l, 'A `\\u` escape can not encode a surrogate (`\\u%{cp.fmt(.hex)}`).')
+                    return self.fail(l, 'A `\\u` escape cannot encode a surrogate (`\\u%{cp.fmt(.hex)}`).')
                 buf.append(str.init_rune(cp).span())
             else:
                 return self.fail(l, 'Unknown escape `\\%{str.init_rune(int(e))}`.')
@@ -848,7 +848,7 @@ fn (&&Decoder) header(l Line, text str) -> Error!Header:
     if b > 0:
         last := text[b - 1]
         if last == ' ' or last == '\t':
-            return self.fail(l, 'An array header can not have whitespace before `[`.')
+            return self.fail(l, 'An array header cannot have whitespace before `[`.')
         key_text := text[0..b]
         if key_text[0] == '"':
             key = self.quoted_token(l, key_text)!
@@ -892,7 +892,7 @@ fn (&&Decoder) header(l Line, text str) -> Error!Header:
         return self.fail(l, 'A keyed table header needs a field list: `key[N:]{a,b}:`.')
     rest := trim_spaces(text[i..])
     if has_fields and rest.len() > 0:
-        return self.fail(l, 'A table header can not have values after its colon.')
+        return self.fail(l, 'A table header cannot have values after its colon.')
     return Header{key=key, n=count, keyed=keyed, delim=delim, has_fields=has_fields, fields=fields, rest=rest}
 
 --| Parses `{a,b{c}}` at `i.*`.
@@ -922,7 +922,7 @@ fn (&&Decoder) field_list(l Line, text str, i &int, delim byte) -> Error![]Col:
             return self.fail(l, 'Expected `}` to close the field list.')
         raw := text[start..i.*]
         if text[i.*] == '{' and raw.len() > 0 and raw[raw.len() - 1] == ' ':
-            return self.fail(l, 'A field name can not have whitespace before `{`.')
+            return self.fail(l, 'A field name cannot have whitespace before `{`.')
         name_tok := trim_spaces(raw)
         if name_tok.len() == 0:
             return self.fail(l, 'Expected a field name in the field list.')

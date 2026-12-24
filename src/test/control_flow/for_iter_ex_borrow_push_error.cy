@@ -4,7 +4,7 @@ for xs |&&x|:
     xs = xs + {x.*}
 
 --cytest: error
---CompileError: Cannot borrow `xs`. There is an active exclusive borrow to it.
+--CompileError: Cannot borrow `xs` while an exclusive borrow of it is alive.
 --
 --@MainPath():4:10:
 --    xs = xs + {x.*}

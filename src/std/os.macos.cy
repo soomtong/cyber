@@ -30,7 +30,7 @@ fn fromStat(cstat Ptr[lc.Stat]) -> os.FileInfo:
             ctime_nsec = cstat.ctimespec.nsec,
         }
     #else:
-        panic('fromStat not supported on this platform')
+        panic('`fromStat` is not supported on this platform.')
 
 type DirIteratorImpl:
     idx  c.size_t
@@ -49,7 +49,7 @@ fn DirIteratorImpl :: @init() -> DirIteratorImpl:
             init = false,
         }
     #else:
-        panic('DirIteratorImpl not supported on this platform')
+        panic('`DirIteratorImpl` is not supported on this platform.')
 
 fn (&DirIteratorImpl) next(dir &os.Dir) -> os.Error!?os.DirEntry:
     #if meta.system() == .macos:
@@ -96,4 +96,4 @@ fn (&DirIteratorImpl) next(dir &os.Dir) -> os.Error!?os.DirEntry:
                 name = name,
             }
     #else:
-        panic('DirIteratorImpl.next not supported on this platform')
+        panic('`DirIteratorImpl.next` is not supported on this platform.')

@@ -3,7 +3,7 @@ i := 0
 i++
 
 --cytest: error
---ParseError: Expected right operand.
+--ParseError: Expected an operand on the right.
 --
 --@MainPath():3:3:
 --i++

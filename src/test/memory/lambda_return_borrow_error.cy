@@ -6,7 +6,7 @@ f := fn(n int) -> &int:
 print(f(5).*)
 
 --cytest: error
---CompileError: A lambda can not return a borrow (`&int`). Declare a named function with a `scope` parameter and a `scope` return type.
+--CompileError: A lambda cannot return a borrow (`&int`). Declare a named function with a `scope` parameter and a `scope` return type.
 --
 --@MainPath():3:19:
 --f := fn(n int) -> &int:

@@ -18,7 +18,7 @@ const sema_resolve = cy.sema_resolve;
 
 pub fn semaTupleInit(c: *cy.Chunk, type_: *cy.Type, fields: []const cy.types.Field, lit: *ast.InitLit) !sema.ExprResult {
     if (lit.args.len != fields.len) {
-        return c.reportErrorFmt("Expected {} args, found {}.", &.{v(fields.len), v(lit.args.len)}, @ptrCast(lit));
+        return c.reportErrorFmt("Expected {} arguments, found {}.", &.{v(fields.len), v(lit.args.len)}, @ptrCast(lit));
     }
 
     const args = try c.ir.allocArray(*ir.Expr, fields.len);
@@ -144,11 +144,11 @@ pub fn semaInitStruct(c: *cy.Chunk, struct_t: *cy.types.Struct, initializer: *as
 
     for (initializer.args.slice()) |arg| {
         if (arg.type() != .keyValue) {
-            return c.reportError("Expected key value pair.", arg);
+            return c.reportError("Expected a key and a value.", arg);
         }
         const pair = arg.cast(.keyValue);
         const fieldName = pair.key.nameOrNull() orelse {
-            return c.reportError("Expected field name.", pair.key);
+            return c.reportError("Expected a field name.", pair.key);
         };
         const info = try sema_access.checkSymInitField(c, @ptrCast(sym), fieldName, pair.key);
         // if (info.use_get_method) {
@@ -178,7 +178,7 @@ pub fn semaInitStruct(c: *cy.Chunk, struct_t: *cy.types.Struct, initializer: *as
                 ir_args[i] = (try semaFieldDefault(c, struct_t, i)).ir;
             } else {
                 if (!struct_t.cstruct) {
-                    return c.reportErrorFmt("Initialization requires the field `{}`.", &.{v(struct_t.fields_ptr[i].sym.head.name())}, node);
+                    return c.reportErrorFmt("The field `{}` has no default value and must be initialized.", &.{v(struct_t.fields_ptr[i].sym.head.name())}, node);
                 }
                 ir_args[i] = (try sema_lit.semaCZero(c, fieldT, node)).ir;
             }
@@ -235,7 +235,7 @@ pub fn semaObjectInit2(c: *cy.Chunk, struct_t: *cy.types.Struct, initializer: *a
 pub fn semaInitExpr(c: *cy.Chunk, node: *ast.InitExpr, cstr: sema.Cstr) !sema.ExprResult {
     const left = try c.semaExprSkipSym(node.left, .{});
     if (left.resType != .sym) {
-        return c.reportError("Expected type for initializer.", node.left);
+        return c.reportError("Expected a type for the initializer.", node.left);
     }
 
     const sym = left.data.sym.resolved();
@@ -247,23 +247,23 @@ pub fn semaInitExpr(c: *cy.Chunk, node: *ast.InitExpr, cstr: sema.Cstr) !sema.Ex
         },
         .enum_case => {
             const str = c.nodeString(node.left);
-            return c.reportErrorFmt("Can not initialize enum case `{}`.", &.{v(str)}, node.left);
+            return c.reportErrorFmt("Cannot initialize enum case `{}`.", &.{v(str)}, node.left);
         },
         .union_case => {
             const str = c.nodeString(node.left);
-            return c.reportErrorFmt("Can not initialize cunion case `{}`.", &.{v(str)}, node.left);
+            return c.reportErrorFmt("Cannot initialize cunion case `{}`.", &.{v(str)}, node.left);
         },
         .choice_case => {
             const str = c.nodeString(node.left);
-            return c.reportErrorFmt("Can not initialize choice case `{}`.", &.{v(str)}, node.left);
+            return c.reportErrorFmt("Cannot initialize choice case `{}`.", &.{v(str)}, node.left);
         },
         .template => {
             const str = c.nodeString(node.left);
-            return c.reportErrorFmt("Expected a type, found type template. Expand `{}` to a type.", &.{v(str)}, node.left);
+            return c.reportErrorFmt("Expected a type, found a type template. Expand `{}` to a type.", &.{v(str)}, node.left);
         },
         else => {
             const str = c.nodeString(node.left);
-            return c.reportErrorFmt("Can not initialize `{}`.", &.{v(str)}, node.left);
+            return c.reportErrorFmt("Cannot initialize `{}`.", &.{v(str)}, node.left);
         }
     }
 }
@@ -279,7 +279,7 @@ pub fn semaInitLitTarget(c: *cy.Chunk, init_lit: *ast.InitLit, target_t: *cy.Typ
                 if (isLargeLit(elem_t, init_lit.args.len)) {
                     const elem_name = try c.sema.allocTypeName(elem_t);
                     defer c.alloc.free(elem_name);
-                    return c.reportErrorFmt("A span literal kept in a local holds its elements in the function frame, at most 65535 bytes: {} elements of `{}` are more. Keep them in a list (`xs := []{}{...}`) and take a span of it (`xs.span()`).", &.{v(init_lit.args.len), v(elem_name), v(elem_name)}, node);
+                    return c.reportErrorFmt("A span literal that a local keeps holds its elements in the function frame, which can take at most 65535 bytes. {} elements of `{}` need more. Keep them in a list (`xs := []{}{...}`) and take a span of it (`xs.span()`).", &.{v(init_lit.args.len), v(elem_name), v(elem_name)}, node);
                 }
 
                 const vec_t = try sema.getVectorType(c, elem_t, @intCast(init_lit.args.len));
@@ -309,7 +309,7 @@ pub fn semaInitLitTarget(c: *cy.Chunk, init_lit: *ast.InitLit, target_t: *cy.Typ
                             // The vector outlives the statement, a temporary does not (`[&][&]int{{1, 2}}`).
                             if (sema_borrow.borrowOwner(c, res)) |owner| {
                                 if (c.varStack.items[owner].lifetime.kind == .temp) {
-                                    return c.reportError("An element of a `[&]T` literal kept in a local can not borrow from a temporary value. Keep the value in a local first.", arg);
+                                    return c.reportError("An element of a `[&]T` literal kept in a local cannot borrow from a temporary value. Keep the value in a local first.", arg);
                                 }
                             }
                         }
@@ -373,7 +373,7 @@ pub fn semaInitLitTarget(c: *cy.Chunk, init_lit: *ast.InitLit, target_t: *cy.Typ
                     return c.semaTupleInit(target_t, struct_t.fields(), init_lit);
                 } else if (init_lit.args.len > 0) {
                     if (!return_infer_error) {
-                        return c.reportError("Expected record initializer.", @ptrCast(init_lit));
+                        return c.reportError("Expected an initializer with fields.", @ptrCast(init_lit));
                     }
                     break :b;
                 }
@@ -381,11 +381,11 @@ pub fn semaInitLitTarget(c: *cy.Chunk, init_lit: *ast.InitLit, target_t: *cy.Typ
             return c.semaObjectInit2(struct_t, init_lit);
         },
         .enum_t => {
-            return c.reportErrorFmt("Only enum members can be used as initializers.", &.{}, @ptrCast(init_lit));
+            return c.reportErrorFmt("An enum value is one of its cases. An initializer cannot make one.", &.{}, @ptrCast(init_lit));
         },
         .c_union => {
             if (init_lit.args.len > 0) {
-                return c.reportError("Only empty initializer is allowed for a `cunion` type.", @ptrCast(init_lit));
+                return c.reportError("A `cunion` type only takes an empty initializer.", @ptrCast(init_lit));
             }
             return sema_lit.semaCZero(c, target_t, @ptrCast(init_lit));
         },
@@ -420,9 +420,9 @@ pub fn semaInitLitTarget(c: *cy.Chunk, init_lit: *ast.InitLit, target_t: *cy.Typ
         const type_name = try c.sema.allocTypeName(target_t);
         defer c.alloc.free(type_name);
         if (target_t.kind() == .choice) {
-            return c.reportErrorFmt("`{}` is a choice, which `{...}` does not make. Name a case and pass its payload: `.case(value)`.", &.{v(type_name)}, @ptrCast(init_lit));
+            return c.reportErrorFmt("`{}` is a choice, and `{...}` does not make a choice. Name a case and pass its payload: `.case(value)`.", &.{v(type_name)}, @ptrCast(init_lit));
         }
-        return c.reportErrorFmt("Can not infer initializer type `{}`.", &.{v(type_name)}, @ptrCast(init_lit));
+        return c.reportErrorFmt("Cannot make a value of type `{}` from this initializer.", &.{v(type_name)}, @ptrCast(init_lit));
     }
 }
 
@@ -458,14 +458,14 @@ pub fn sema_init_seq2(c: *cy.Chunk, init_seq: *cy.Sym, args: []*ir.Expr, node: *
     const func_sym = try sema_call.requireFuncSym(c, init_seq, node);
     const sig = func_sym.first.sig;
     if (sig.params_len != 1) {
-        return c.reportError("Expected `@init_sequence` to have one parameter.", node);
+        return c.reportError("Expected `@init_sequence` to take one parameter.", node);
     }
     const init_span_t = sig.params_ptr[0].get_type();
     const instance = init_span_t.sym().instance orelse {
-        return c.reportError("Expected `[&]T` parameter.", node);
+        return c.reportError("Expected a `[&]T` parameter.", node);
     };
     if (instance.getSymTemplate() != c.sema.span_tmpl) {
-        return c.reportError("Expected `[&]T` parameter.", node);
+        return c.reportError("Expected a `[&]T` parameter.", node);
     }
     const elem_t = instance.params[0].asPtr(*cy.Type);
     const borrow_t = try sema.getBorrowType(c, elem_t);
@@ -525,7 +525,7 @@ pub fn semaInferSliceLit(c: *cy.Chunk, lit: *ast.InitLit) !sema.ExprResult {
         if (lit_name) |name| {
             const elem_name = try c.sema.allocTypeName(elem_t);
             defer c.alloc.free(elem_name);
-            return c.reportErrorFmt("Expected type `{}`, got `{}`. A list literal without a type takes the type of its first element and does not convert the others. Write the element type: `[]T{...}`.", &.{v(elem_name), v(name)}, arg);
+            return c.reportErrorFmt("Expected type `{}`, found `{}`. A list literal without a type takes the type of its first element and does not convert the others. Write the element type: `[]T{...}`.", &.{v(elem_name), v(name)}, arg);
         }
         res = try c.semaExprCstr(arg, elem_t);
         res = try sema_move.semaOwn(c, res, arg);
@@ -554,14 +554,14 @@ fn semaInitSequence(c: *cy.Chunk, init_seq: *cy.Sym, lit: *ast.InitLit) !sema.Ex
 
     const sig = func_sym.first.sig;
     if (sig.params_len != 1) {
-        return c.reportError("Expected `@init_sequence` to have one parameter.", node);
+        return c.reportError("Expected `@init_sequence` to take one parameter.", node);
     }
     const span_t = sig.params_ptr[0].get_type();
     const instance = span_t.sym().instance orelse {
-        return c.reportError("Expected `[&]T` parameter.", node);
+        return c.reportError("Expected a `[&]T` parameter.", node);
     };
     if (instance.getSymTemplate() != c.sema.span_tmpl) {
-        return c.reportError("Expected `[&]T` parameter.", node);
+        return c.reportError("Expected a `[&]T` parameter.", node);
     }
     const elem_t = instance.params[0].asPtr(*cy.Type);
     const borrow_t = try sema.getBorrowType(c, elem_t);
@@ -680,7 +680,7 @@ const LargeLit = struct {
             const elem_name = try c.sema.allocTypeName(elem_t);
             defer c.alloc.free(elem_name);
             const size = elem_t.size();
-            return c.reportErrorFmt("The literal has {} elements of `{}`. A literal of elements that can not be copied holds them in the function frame, at most {} elements ({} bytes each, 65535 bytes in all). Split it into smaller literals and add them one after another, or read the data from a file.", &.{v(n), v(elem_name), v(cy.sema_type.max_value_size / size), v(size)}, node);
+            return c.reportErrorFmt("The literal has {} elements of `{}`. Elements that cannot be copied are held in the function frame, which has room for at most {} of them ({} bytes each, 65535 bytes in all). Split the literal into smaller ones and add them one after another, or read the data from a file.", &.{v(n), v(elem_name), v(cy.sema_type.max_value_size / size), v(size)}, node);
         }
         const slice_t = try sema.get_slice_type(c, elem_t);
         const slice_sym: *cy.Sym = @ptrCast(slice_t.sym());
@@ -892,18 +892,18 @@ fn semaInitRecord(c: *cy.Chunk, init_pairs: *cy.Sym, init_n: *ast.InitLit) !sema
     // TODO: Check signature once per `sym`.
     const sig = func_sym.first.sig;
     if (sig.params_len != 1) {
-        return c.reportError("Expected `@init_record` to have one parameter.", node);
+        return c.reportError("Expected `@init_record` to take one parameter.", node);
     }
     const span_t = sig.params_ptr[0].get_type();
     const instance = sig.params_ptr[0].get_type().sym().instance orelse {
-        return c.reportError("Expected `[&]Pair{_, _}` parameter.", node);
+        return c.reportError("Expected a `[&]Pair{_, _}` parameter.", node);
     };
     if (instance.getSymTemplate() != c.sema.span_tmpl) {
-        return c.reportError("Expected `[&]Pair{_, _}` parameter.", node);
+        return c.reportError("Expected a `[&]Pair{_, _}` parameter.", node);
     }
     const pair_t = instance.params[0].asPtr(*cy.Type);
     const pair_instance = pair_t.sym().instance orelse {
-        return c.reportError("Expected `[&]Pair{_, _}` parameter.", node);
+        return c.reportError("Expected a `[&]Pair{_, _}` parameter.", node);
     };
     const key_t = pair_instance.params[0].asPtr(*cy.Type);
     const val_t = pair_instance.params[1].asPtr(*cy.Type);
@@ -922,7 +922,7 @@ fn semaInitRecord(c: *cy.Chunk, init_pairs: *cy.Sym, init_n: *ast.InitLit) !sema
         errdefer sema_move.seqPop(c, seq_start);
         for (init_n.args.slice(), 0..) |arg, i| {
             if (arg.type() != .keyValue) {
-                return c.reportError("Expected key value pair.", arg);
+                return c.reportError("Expected a key and a value.", arg);
             }
             const kv = arg.cast(.keyValue);
             if (large) |l| try l.start(c, arg);
@@ -1079,7 +1079,7 @@ pub const InitBuilder = struct {
     pub fn pushArg2(b: *InitBuilder, expr: sema.ExprResult, exp_t: *cy.Type, node: *cy.ast.Node) !void {
         std.debug.assert(b.argIdx < b.fields.len);
         if (expr.type != exp_t) {
-            return b.c.reportErrorFmt("Expected type {}, found {}", &.{v(exp_t.name()), v(expr.type.name())}, node);
+            return b.c.reportErrorFmt("Expected type `{}`, found `{}`.", &.{v(exp_t.name()), v(expr.type.name())}, node);
         }
         b.irArgs[b.argIdx] = expr.ir;
         b.argIdx += 1;

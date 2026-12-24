@@ -109,9 +109,9 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
         const name = try c.sema.allocTypeName(rec.type);
         defer c.alloc.free(name);
         if (rec.type.isInstanceOf(c.sema.const_span_tmpl)) {
-            return c.reportErrorFmt("Can not write an element of `{}`, a read only span. Take `[&]T` to write the elements.", &.{v(name)}, @ptrCast(left));
+            return c.reportErrorFmt("Cannot write an element of `{}`, a read-only span. Take `[&]T` to write the elements.", &.{v(name)}, @ptrCast(left));
         }
-        return c.reportErrorFmt("Unsupported type `{}` for index assignment.", &.{v(name)}, @ptrCast(left));
+        return c.reportErrorFmt("Cannot assign to an element of `{}` by index.", &.{v(name)}, @ptrCast(left));
     }
 
     const ptr_t = ptr.type;
@@ -206,7 +206,7 @@ fn checkElemCopyWrite(c: *cy.Chunk, rec: sema.ExprResult, node: *ast.Node) !void
 
 fn reportElemCopyWrite(c: *cy.Chunk, local: sema.LocalId, node: *ast.Node) anyerror {
     const name = c.varStack.items[local].name();
-    return c.reportErrorFmt("`{}` is a copy of the element, and this changes only the copy. Write `|&&{}|` to change the elements in place, or assign the copy to a new variable.", &.{v(name), v(name)}, node);
+    return c.reportErrorFmt("`{}` is a copy of the element, so this changes only the copy. Write `|&&{}|` to change the elements in place, or assign the copy to a new variable.", &.{v(name), v(name)}, node);
 }
 
 fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_: sema.ExprResult, access_right_n: *ast.Node, access_right_name: []const u8, right: *ast.Node, opts: AssignOptions, node: *ast.Node) anyerror!void {
@@ -224,7 +224,7 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
             try semaAssignToGlobal(c, sym, rec_n, right_res, right, node);
             return;
         } else {
-            return c.reportError("Unsupported.", rec_n);
+            return c.reportError("This is not supported.", rec_n);
         }
     }
 
@@ -322,7 +322,7 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
             // The owner must be declared in the same block so the state is known at the block end.
             // (Same rule as reassigning a partially moved variable: no runtime drop flags.)
             if (var_id < c.block().varStart) {
-                return c.reportError("Can only assign to a moved member of a variable declared in the same block.", access_right_n);
+                return c.reportError("A moved member can only be assigned in the block that declares its variable.", access_right_n);
             }
             revive = .{
                 .var_id = var_id,
@@ -804,7 +804,7 @@ pub fn semaMultiStmt(c: *cy.Chunk, node: *ast.Node) !void {
             if (res.recParentLocal()) |parent_local| {
                 if (c.varStack.items[parent_local].lifetime.kind == .temp) {
                     const name = c.nodeString(stmt.cast(.var_decl).name);
-                    return c.reportErrorFmt("Cannot assign to local `{}` with a value that has a shorter lifetime.", &.{v(name)}, right);
+                    return c.reportErrorFmt("Cannot assign to local `{}` a value that has a shorter lifetime.", &.{v(name)}, right);
                 }
             }
         }
@@ -930,7 +930,7 @@ fn checkConstPart(c: *cy.Chunk, left_n: *ast.Node) !void {
     const name = root.cast(.ident).name.slice();
     if (c.semaProcs.items.len > 0 and sema_local.isCopyCapture(c, name)) {
         const part = if (root == left_n) "" else "a part of ";
-        return c.reportErrorFmt("Cannot assign to {}`{}` in the lambda. The lambda keeps a copy of it from when it was created; declare it with `^T` to share it with the lambda.", &.{v(part), v(name)}, left_n);
+        return c.reportErrorFmt("Cannot assign to {}`{}` in the lambda. The lambda keeps a copy of it from when it was created. Declare it with `^T` to share it with the lambda.", &.{v(part), v(name)}, left_n);
     }
     if (root == left_n and c.semaProcs.items.len > 0) {
         // A part of a reference or of a borrow (`n.x = 1`) is the shared value, which the lambda can change.
@@ -941,7 +941,7 @@ fn checkConstPart(c: *cy.Chunk, left_n: *ast.Node) !void {
     if (root == left_n) return;
     const res = try sema_local.lookupIdent(c, name, root);
     if (res == .static and res.static.type == .const_) {
-        return c.reportErrorFmt("Cannot assign to a part of the constant `{}`. It is copied at each use; declare it with `global` to change it.", &.{v(name)}, left_n);
+        return c.reportErrorFmt("Cannot assign to a part of the constant `{}`, which is copied at each use. Declare it with `global` to change it.", &.{v(name)}, left_n);
     }
 }
 
@@ -1010,7 +1010,7 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
             const access_fn = try sema_call.requireFuncSym(c, sym, call.callee);
             if (access_fn.first == c.sema.access_fn) {
                 if (call.args.len != 2) {
-                    return c.reportError("Expected 2 arguments.", left_n);
+                    return c.reportError("Expected 2 arguments, the receiver and the member name.", left_n);
                 }
 
                 var rec = try c.semaExprSkipSym(call.args.ptr[0], .{});
@@ -1041,7 +1041,7 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
             } else if (ptr.type.kind() == .ex_borrow) {
                 child_t = ptr.type.cast(.ex_borrow).child_t;
             } else {
-                return c.reportError("Expected pointer type.", ptr_n);
+                return c.reportError("Expected a pointer type.", ptr_n);
             }
             try cy.sema_type.requireValueType(c, child_t, "assigned", left_n);
             const expr = sema.Cstr.initRequire(child_t);
@@ -1127,7 +1127,7 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                         const lifetime = c.varStack.items[id].lifetime;
                         if (lifetime.kind == .block and lifetime.block_depth < c.proc().block_depth) {
                             const name = c.varStack.items[id].name();
-                            return c.reportErrorFmt("Cannot assign a `[&]T` literal to `{}` in an inner block: its elements end with the block, and `{}` outlives it. Assign it in the block of `{}`, or use a slice.", &.{v(name), v(name), v(name)}, right);
+                            return c.reportErrorFmt("Cannot assign a `[&]T` literal to `{}` in an inner block. Its elements end with the block, but `{}` outlives it. Assign it in the block of `{}`, or use a slice.", &.{v(name), v(name), v(name)}, right);
                         }
                         var_start += 1;
                     }
@@ -1163,7 +1163,7 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                     // Assigning to partially moved variable.
                     // Must be in the same scope level.
                     if (leftRes.data.value_local < c.block().varStart) {
-                        return c.reportError("Can only assign to a partially moved variable declared in the same block.", left_n);
+                        return c.reportError("A partially moved variable can only be assigned in the block that declares it.", left_n);
                     }
 
                     // Clear inactive struct fields.
@@ -1236,11 +1236,11 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                     return;
                 },
                 .func => {
-                    return c.reportErrorFmt("Cannot reassign to a static function.", &.{}, node);
+                    return c.reportErrorFmt("Cannot assign to a function.", &.{}, node);
                 },
                 .sym => {
                     if (leftRes.data.sym.type == .func) {
-                        return c.reportErrorFmt("Cannot reassign to a static function.", &.{}, node);
+                        return c.reportErrorFmt("Cannot assign to a function.", &.{}, node);
                     }
                 },
                 .capturedLocal  => {
@@ -1250,13 +1250,13 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                 },
                 else => {
                     log.tracev("leftRes {s} {*}", .{@tagName(leftRes.resType), leftRes.type});
-                    return c.reportErrorFmt("Assignment to the left `{}` is unsupported.", &.{v(left_n.type())}, node);
+                    return c.reportErrorFmt("Cannot assign to this kind of target: `{}`.", &.{v(left_n.type())}, node);
                 }
             }
         },
         else => {},
     }
-    return c.reportErrorFmt("Assignment to the left `{}` is unsupported.", &.{v(left_n.type())}, node);
+    return c.reportErrorFmt("Cannot assign to this kind of target: `{}`.", &.{v(left_n.type())}, node);
 }
 
 /// The right side of `left_n = right`. While it is analyzed, the chunk knows the variable that is assigned
@@ -1312,9 +1312,9 @@ fn reportAssignMovedOuter(c: *cy.Chunk, id: sema.LocalId, node: *ast.Node) anyer
     var line_start: u32 = undefined;
     ast_.computeLinePos(site.pos(), &line, &col, &line_start);
     if (local.undef_init) {
-        return c.reportErrorFmt("Cannot assign to `{}` here: it has no value yet (`undef` at {}:{}) and it is declared in an outer block, so a path could leave it without one. Assign it in the block that declares it.", &.{v(local.name()), v(line + 1), v(col + 1)}, node);
+        return c.reportErrorFmt("Cannot assign to `{}` here. It has no value yet (`undef` at {}:{}) and is declared in an outer block, so a path could leave it without one. Assign it in the block that declares it.", &.{v(local.name()), v(line + 1), v(col + 1)}, node);
     }
-    return c.reportErrorFmt("Cannot assign to `{}` here: it was moved at {}:{} and it is declared in an outer block. Assign to it in the block that declares it, or declare a new variable.", &.{v(local.name()), v(line + 1), v(col + 1)}, node);
+    return c.reportErrorFmt("Cannot assign to `{}` here. It was moved at {}:{} and is declared in an outer block. Assign to it in the block that declares it, or declare a new variable.", &.{v(local.name()), v(line + 1), v(col + 1)}, node);
 }
 
 /// A jump out of the block `block_idx` (`break`, `continue`, a failing `!` in a `try` block). The right side of an

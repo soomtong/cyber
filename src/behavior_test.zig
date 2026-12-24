@@ -160,6 +160,7 @@ fn test_syntax(run: *Runner) void {
     run.case("agent_guide/main_call_error.cy");
     run.case("agent_guide/list_map_error.cy");
     run.case("agent_guide/logical_and_error.cy");
+    run.case("agent_guide/map_missing_key_panic.cy");
     run.case("agent_guide/missing_return_error.cy");
     run.case("agent_guide/negative_index_panic.cy");
     run.case("agent_guide/nested_fn_error.cy");
@@ -170,6 +171,7 @@ fn test_syntax(run: *Runner) void {
     run.case("agent_guide/question_unwrap_error.cy");
     run.case("agent_guide/redeclare_error.cy");
     run.case("agent_guide/semicolon_error.cy");
+    run.case("agent_guide/str_bound_panic.cy");
     run.case("agent_guide/ternary_question_error.cy");
     run.case("agent_guide/ternary_error.cy");
     run.case("agent_guide/top_return_error.cy");
@@ -2298,7 +2300,7 @@ test "windows new lines" {
     try eval(.{ .silent = true }, "a = 123\r\nb = 234\r\nc =",
     struct { fn func(run: *VMrunner, res: EvalResult) !void {
         try run.expectErrorReport(res, c.ErrorCompile,
-            \\ParseError: Expected right expression for assignment statement.
+            \\ParseError: Expected a value to assign.
             \\
             \\@MainPath():3:4:
             \\c =

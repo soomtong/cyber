@@ -20,7 +20,7 @@ mode = 1
 g.?.c.get_or_put(K{id=1}, {}).append('b'.repeat(40))
 
 --cytest: panic
---panic: Cannot change `g.?.c` while a call or a loop up the stack borrows it: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `g.?.c` while a call or a loop up the stack borrows it, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():12:9 K.hash:

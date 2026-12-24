@@ -6,7 +6,7 @@ fn h() -> int:
 print(h())
 
 --cytest: error
---CompileError: Expected type `str`. Found `int`.
+--CompileError: Expected type `str`, found `int`.
 --
 --@MainPath():3:18:
 --    #var y str = 1

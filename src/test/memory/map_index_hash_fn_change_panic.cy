@@ -18,7 +18,7 @@ armed = true
 h.m[1].append('b'.repeat(40))
 
 --cytest: panic
---panic: Cannot change `g.?.m` while a call or a loop up the stack borrows `h.m`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `g.?.m` while a call or a loop up the stack borrows `h.m`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():10:9 my_hash:

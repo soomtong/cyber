@@ -29,7 +29,7 @@ fn pick(scope h ^H) -> scope P:
 print(pick(new()).p.*)
 
 --cytest: error
---CompileError: `h.xs[0]` borrows a place behind a reference, and a later call, change or release of a temporary in this `return` could change the place before the caller gets the borrow. Compute what needs it in a statement before the `return`.
+--CompileError: `h.xs[0]` borrows a place behind a reference, but a later call, change or release of a temporary in this `return` could change the place before the caller gets the borrow. Compute what needs it in a statement before the `return`.
 --
 --@MainPath():28:16:
 --    return P{p=&h.xs[0], k=wipe(h)}

@@ -22,7 +22,7 @@ fn run():
 run()
 
 --cytest: error
---CompileError: `r` can not outlive `h`.
+--CompileError: `r` cannot outlive `h`.
 --
 --@MainPath():19:13:
 --        r = r2

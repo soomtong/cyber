@@ -13,7 +13,7 @@ r := mk(&y)
 print(r.*)
 
 --cytest: error
---CompileError: Expected to return a borrow from the same scope as `p`.
+--CompileError: The returned borrow must point to what the `scope` parameter `p` borrows.
 --
 --@MainPath():9:5:
 --    return &w.x

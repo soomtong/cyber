@@ -30,7 +30,7 @@ armed = true
 print(pick(h, false).p.*)
 
 --cytest: panic
---panic: Cannot change `g.?.xs` while a local borrows `h.xs`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.
+--panic: Cannot change `g.?.xs` while a local borrows `h.xs`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
 --@MainPath():13:9 T.@deinit:

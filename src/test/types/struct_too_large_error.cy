@@ -6,7 +6,7 @@ var s S = undef
 print(1)
 
 --cytest: error
---CompileError: The type `S` is too large: 65536 bytes. A value can be at most 65535 bytes. Keep large data in a slice (`[]T`).
+--CompileError: The type `S` is too large: it has 65536 bytes, and a value can have at most 65535. Keep large data in a slice (`[]T`).
 --
 --@MainPath():1:1:
 --type S struct:

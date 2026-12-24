@@ -9,7 +9,7 @@ b.f = fiber entry(b)
 _ = b.f.?.resume()
 
 --cytest: panic
---panic: Fiber is already running.
+--panic: The fiber is already running.
 --
 --[trace]
 --@MainPath():9:5 main:

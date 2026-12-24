@@ -13,7 +13,7 @@ else:
     continue
 
 --cytest: error
---CompileError: `continue` can not go on with an iterator that failed. The `else` block of `for` ends the loop: leave out `continue`.
+--CompileError: `continue` cannot go on with an iterator that failed. The `else` block of `for` ends the loop, so leave out `continue`.
 --
 --@MainPath():13:5:
 --    continue

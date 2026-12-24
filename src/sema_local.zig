@@ -178,7 +178,7 @@ fn declareParam(c: *cy.Chunk, param: *ast.FuncParam, isSelf: bool, paramIdx: usi
             std.debug.assert(varInfo.type == .local);
             const data = varInfo.data.local;
             if (data.blockId == c.semaBlocks.items.len - 1) {
-                return c.reportErrorFmt("Function param `{}` is already declared.", &.{v(name)}, @ptrCast(param));
+                return c.reportErrorFmt("The parameter `{}` is already declared.", &.{v(name)}, @ptrCast(param));
             }
         }
     }
@@ -239,7 +239,7 @@ pub fn reserveLocalName(c: *cy.Chunk, name: []const u8, declType: *cy.Type, hidd
                                 // Destruct before redeclaring.
                                 try semaDestructLocal(c, svar, node);
                             } else {
-                                return c.reportErrorFmt("Variable `{}` is already declared in the block.", &.{v(name)}, node);
+                                return c.reportErrorFmt("The variable `{}` is already declared in the block.", &.{v(name)}, node);
                             }
                         }
                     } else {
@@ -253,7 +253,7 @@ pub fn reserveLocalName(c: *cy.Chunk, name: []const u8, declType: *cy.Type, hidd
                     }
                 },
                 .capture => {
-                    return c.reportErrorFmt("Variable `{}` is a captured variable in the function.", &.{v(name)}, node);
+                    return c.reportErrorFmt("The function already captures a variable named `{}`.", &.{v(name)}, node);
                 },
             }
         }
@@ -393,7 +393,7 @@ pub fn localDecl(c: *cy.Chunk, node: *ast.VarDecl) !void {
     if (right.type.info.borrow_only and node.name.type() != .void_lit and (right.resType == .value or right.resType == .value_field)) {
         if (right.recParentLocal()) |parent_local| {
             if (c.varStack.items[parent_local].lifetime.kind == .temp) {
-                return c.reportErrorFmt("Cannot assign to local `{}` with a value that has a shorter lifetime.", &.{v(name)}, node.right);
+                return c.reportErrorFmt("Cannot assign to local `{}` a value that has a shorter lifetime.", &.{v(name)}, node.right);
             }
         }
     }
@@ -419,7 +419,7 @@ pub fn localDecl(c: *cy.Chunk, node: *ast.VarDecl) !void {
         // literal borrows a hidden vector that is not carried over at all.
         const type_name = try c.sema.allocTypeName(var_t);
         defer c.alloc.free(type_name);
-        return c.reportErrorFmt("Cannot persist local `{}` of borrow type `{}` across evals. Declare it inside a block or use an owned type.", &.{v(name), v(type_name)}, node.right);
+        return c.reportErrorFmt("A top level variable of the REPL cannot keep a borrow for later inputs: `{}` has the borrow type `{}`. Declare it inside a block, or use an owned type.", &.{v(name), v(type_name)}, node.right);
     }
 
     // Local now alive.
@@ -456,7 +456,7 @@ pub fn localDecl(c: *cy.Chunk, node: *ast.VarDecl) !void {
     if (isUndefLit(node.right) and var_t.isManaged()) {
         if (isMainPersisted(c)) {
             // The REPL carries a top level local over to the next eval and destructs it later.
-            return c.reportErrorFmt("A top level variable of the REPL can not be declared with `undef`: its type `{}` needs cleanup. Give it a value, or declare it inside a block.", &.{v(var_t.name())}, node.right);
+            return c.reportErrorFmt("A top level variable of the REPL cannot be declared with `undef`: its type `{}` needs cleanup. Give it a value, or declare it inside a block.", &.{v(var_t.name())}, node.right);
         }
         // No value yet: an assignment must not destruct the bytes that `undef` leaves (N-120), and the block's end
         // does not destruct a local that never got one.
@@ -531,7 +531,7 @@ pub fn semaMainResultStmt(c: *cy.Chunk, node: *ast.Node) !void {
     if (right.type.info.borrow_only and right.resType == .value) {
         if (right.data.value.parent_local) |parent_local| {
             if (c.varStack.items[parent_local].lifetime.kind == .temp) {
-                return c.reportError("The result can not borrow from a temporary value.", child);
+                return c.reportError("The result cannot borrow from a temporary value.", child);
             }
         }
         if (right.data.value.has_aux_local) {
@@ -1135,14 +1135,14 @@ fn captureParentLocal(c: *cy.Chunk, name: []const u8, parentVarId: sema.LocalId,
         // The mark of a borrow of a global or of a place behind a reference ends with the last use of the local, but
         // the lambda can run after it (`gg := &G`, then `fn(): take(&gg.xs[0])`, N-53).
         if (decl_t.kind() == .borrow and cy.sema_alias.holdsMark(c, parentVarId)) {
-            return c.reportErrorFmt("A lambda can not capture `{}`, which borrows a place that a global or a reference holds: the place is checked only until the last use of `{}`, and the lambda can run after it. Borrow the place inside the lambda.", &.{v(name), v(name)}, node);
+            return c.reportErrorFmt("A lambda cannot capture `{}`, which borrows a place that a global or a reference holds. The place is checked only until the last use of `{}`, but the lambda can run after it. Borrow the place inside the lambda.", &.{v(name), v(name)}, node);
         }
         return pushCapturedVar(c, name, parentVarId, decl_t, false);
     }
     if (decl_t.info.borrow_only or decl_t.info.no_copy) {
         const type_name = try c.sema.allocTypeName(decl_t);
         defer c.alloc.free(type_name);
-        const why = if (decl_t.info.borrow_only) "holds borrows" else "can not be copied (`NoCopy`)";
+        const why = if (decl_t.info.borrow_only) "holds borrows" else "cannot be copied (`NoCopy`)";
         if (c.vm.config.persist_main and c.semaProcs.items.len >= 2 and c.semaProcs.items[c.semaProcs.items.len - 2].func == null) {
             return c.reportErrorFmt("A lambda captures a copy of a local, but `{}` of the type `{}` {}. Declare it with `^T`. Inside a function, you can also borrow it before the lambda (`b := &{}`) and use `b` in the lambda.", &.{v(name), v(type_name), v(why), v(name)}, node);
         }
@@ -1243,7 +1243,7 @@ pub fn referenceSym(c: *cy.Chunk, sym: *Sym, node: *ast.Node) !void {
 
 pub fn lookupSelfExpr(c: *cy.Chunk, node: *ast.Node) !sema.ExprResult {
     const self = (try lookupSelf(c, node)) orelse {
-        return c.reportErrorFmt("Can only infer `self` from a method body.", &.{}, node);
+        return c.reportErrorFmt("`self` is only available in the body of a method.", &.{}, node);
     };
     if (self.capture) {
         const capture = try sema_expr.semaCaptured(c, self.id, node);
@@ -1278,7 +1278,7 @@ pub fn lookupSelf(self: *cy.Chunk, node: *ast.Node) !?LookupSelfResult {
         if (proc.isStaticFuncBlock) {
             // Can not capture local before static function block.
             const funcName = proc.func.?.name();
-            return self.reportErrorFmt("Can not capture the local variable `self` from static function `{}`.\nOnly lambdas (anonymous functions) can capture local variables.", &.{v(funcName)}, self.curNode);
+            return self.reportErrorFmt("The static function `{}` cannot capture the local variable `self`. Only a lambda can capture local variables.", &.{v(funcName)}, self.curNode);
         }
 
         const id = try captureParentLocal(self, "self", res.varId, node);
@@ -1303,7 +1303,7 @@ pub const LocalConst = struct {
 pub fn declareLocalConst(c: *cy.Chunk, decl: *ast.ConstDecl) !void {
     const node: *ast.Node = @ptrCast(decl);
     if (decl.parent != null) {
-        return c.reportErrorFmt("A constant in a function body can not belong to a type. Declare it at the top level.", &.{}, node);
+        return c.reportErrorFmt("A constant in a function body cannot belong to a type. Declare it at the top level.", &.{}, node);
     }
     const name = decl.name.as_name();
     const block_idx = c.semaBlocks.items.len - 1;
@@ -1433,7 +1433,7 @@ fn reportBorrowEnded(c: *cy.Chunk, name: []const u8, node: *ast.Node) anyerror {
 pub fn lookupIdent2(self: *cy.Chunk, name: []const u8, node: *ast.Node) !LookupIdentResult {
     if (self.semaProcs.items.len == 0) {
         return (try lookupStaticIdent2(self, name, node)) orelse {
-            return self.reportErrorFmt("Could not find the symbol `{}`.", &.{v(name)}, node);
+            return self.reportErrorFmt("Cannot find the symbol `{}`.", &.{v(name)}, node);
         };
     }
 
@@ -1465,7 +1465,7 @@ pub fn lookupIdent2(self: *cy.Chunk, name: []const u8, node: *ast.Node) !LookupI
         if (proc.isStaticFuncBlock) {
             // Can not capture local before static function block.
             const funcName = proc.func.?.name();
-            return self.reportErrorFmt("Can not capture the local variable `{}` from static function `{}`.\nOnly lambdas (anonymous functions) can capture local variables.", &.{v(name), v(funcName)}, self.curNode);
+            return self.reportErrorFmt("Cannot capture the local variable `{}` in the static function `{}`. Only a lambda can capture local variables.", &.{v(name), v(funcName)}, self.curNode);
         }
 
         const id = try captureParentLocal(self, name, res.varId, node);
@@ -1482,7 +1482,7 @@ pub fn lookupIdent2(self: *cy.Chunk, name: []const u8, node: *ast.Node) !LookupI
         const base_t = self.cur_sema_proc.func.?.sig.params()[0].get_type().getBaseType();
         if (base_t.sym().getMod().getSym(name)) |sym| {
             if (sym.type == .field) {
-                return self.reportErrorFmt("Expected explicit `${}` or `self.{}`.", &.{v(name), v(name)}, node);
+                return self.reportErrorFmt("A field needs `$` or `self.` before its name: write `${}` or `self.{}`.", &.{v(name), v(name)}, node);
             }
         }
     }
@@ -1553,7 +1553,7 @@ fn lookupParentLocal(c: *cy.Chunk, name: []const u8, node: *ast.Node) !?LookupPa
                     if (svar.type == .local and !svar.decl_t.isObjectLike()) {
                         const type_name = try c.sema.allocTypeName(svar.decl_t);
                         defer c.alloc.free(type_name);
-                        return c.reportErrorFmt("Expected to capture a reference type, found `{}`.", &.{v(type_name)}, node);
+                        return c.reportErrorFmt("Only a value behind a reference can be captured here, found `{}`.", &.{v(type_name)}, node);
                     }
                 },
                 .capture => {},
@@ -1577,7 +1577,7 @@ pub fn popLambdaProc(c: *cy.Chunk) !sema.ExprResult {
     // A copy: `popProc` reads the captures of the proc to give back the borrows that `semaCaptured` set aside
     // (`restoreCaptureBorrows`).
     const captures = try c.alloc.dupe(sema.CaptureInfo, proc.captures.items);
-    // Also when the function ends with an error ('Missing return statement.').
+    // Also when the function ends with an error ('A path through this function ends without a `return`. ...').
     defer c.alloc.free(captures);
     try procPrologue(c);
     const stmtBlock = try popProc(c);
@@ -1630,7 +1630,7 @@ pub fn popLambdaProc(c: *cy.Chunk) !sema.ExprResult {
         if (captures_scope_locals and captures.len > cy.heap.max_pinned_owned) {
             for (captures[cy.heap.max_pinned_owned..]) |info| {
                 if (info.copy) {
-                    return c.reportErrorFmt("A lambda that captures a borrow can keep copies of the first {} captured locals only.", &.{v(cy.heap.max_pinned_owned)}, proc.node);
+                    return c.reportErrorFmt("A lambda that captures a borrow can keep copies only of its first {} captured locals.", &.{v(cy.heap.max_pinned_owned)}, proc.node);
                 }
             }
         }
@@ -1719,7 +1719,7 @@ pub fn dropLambdas(c: *cy.Chunk, mark: LambdaMark) !void {
 }
 
 /// Whether the block of the current function reaches its end without a `return` that its return type needs
-/// (`procPrologue` reports 'Missing return statement.').
+/// (`procPrologue` reports 'A path through this function ends without a `return`. ...').
 pub fn missingReturn(c: *cy.Chunk) bool {
     const proc = c.proc();
     if (!c.block().endReachable) return false;
@@ -1739,7 +1739,7 @@ pub fn procPrologue(c: *cy.Chunk) !void {
             if (ret_t.id() == bt.Void or (ret_t.kind() == .result and ret_t.cast(.result).child_t.id() == bt.Void)) {
                 _ = try sema_stmt.semaReturn(c, proc.node);
             } else {
-                return c.reportError("Missing return statement.", proc.node);
+                return c.reportError("A path through this function ends without a `return`. Return a value on every path.", proc.node);
             }
         }
     }

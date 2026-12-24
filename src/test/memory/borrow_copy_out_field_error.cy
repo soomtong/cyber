@@ -17,7 +17,7 @@ if true:
 print(o.b.?.*)
 
 --cytest: error
---CompileError: `o` can not outlive `y`.
+--CompileError: `o` cannot outlive `y`.
 --
 --@MainPath():16:11:
 --    o.b = h.inner.b

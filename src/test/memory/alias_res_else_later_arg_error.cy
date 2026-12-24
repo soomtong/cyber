@@ -22,7 +22,7 @@ h := ^H{xs={'a'.repeat(30)}}
 check(h, h)
 
 --cytest: error
---CompileError: An argument borrows `h` behind a reference, and a later argument of this call could change the place before this call gets the borrow. Compute that argument in a statement before this one.
+--CompileError: An argument borrows `h` behind a reference, but a later argument of this call could change the place before the call gets the borrow. Compute that argument in a statement before this one.
 --
 --@MainPath():19:26:
 --    print(take(first_res(&h) !else |e|: return, grow(h2)))

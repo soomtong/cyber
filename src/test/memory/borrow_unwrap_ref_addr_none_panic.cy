@@ -8,7 +8,7 @@ nx := &n.next.?
 print(nx.v)
 
 --cytest: panic
---panic: Expected active choice tag `1`, found `0`.
+--panic: Expected a value with the choice tag `1`, found `0`.
 --
 --[trace]
 --@MainPath():7:7 main:

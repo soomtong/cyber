@@ -13,7 +13,7 @@ fn round(x float) -> int:
 print(keys([]float{1, 2}, round))
 
 --cytest: error
---CompileError: Can not infer the template parameter `U` from the argument for `f`. Declare it as its own parameter (`%U type`) and pass the type in the call.
+--CompileError: Cannot infer the template parameter `U` from the argument for `f`. Declare it as its own parameter (`%U type`) and pass the type in the call.
 --
 --@MainPath():13:27:
 --print(keys([]float{1, 2}, round))

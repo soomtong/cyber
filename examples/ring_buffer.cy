@@ -44,7 +44,7 @@ fn (&&Ring[]) push(v T) -> ?T:
 -- `ring[0]` is the oldest item.
 fn (&Ring[]) @index(i int) -> T:
     if i < 0 or i >= self.items.len():
-        panic('Out of bounds index: %{i}')
+        panic('The index %{i} is out of bounds.')
     return self.items[(self.start + i) % self.items.len()]
 
 fn (&Ring[]) iterator() -> int:

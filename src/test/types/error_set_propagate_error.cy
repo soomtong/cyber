@@ -12,7 +12,7 @@ fn load(s str) -> FsError!int:
     return parse(s)!
 
 --cytest: error
---CompileError: `!` would return `error.Syntax` from a function that returns `FsError!int`, and the error set `FsError` does not have it. Add it to `FsError`, or handle the error here with `!else` or `try`.
+--CompileError: `!` would return `error.Syntax` from a function that returns `FsError!int`, but the error set `FsError` does not have it. Add it to `FsError`, or handle the error here with `!else` or `try`.
 --
 --@MainPath():12:12:
 --    return parse(s)!

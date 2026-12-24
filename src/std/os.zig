@@ -289,7 +289,7 @@ fn cmdFail(err: anyerror) CmdFail {
 /// pairs of all stages, `errs` one stderr path per stage (empty when it is not a file), `texts` the stdin text or
 /// path and the stdout path, and `opts` the `CmdIo` of stdin, the `CmdIo` of stdout and the time limit in ms.
 pub fn cmdRun(t: *C.Thread) anyerror!C.Ret {
-    if (is_wasm) return C.thread_ret_panic(t, "Unsupported.");
+    if (is_wasm) return C.thread_ret_panic(t, "This is not supported.");
 
     const alloc = C.thread_allocator(t);
     const ret = C.thread_ret(t, CmdRaw);
@@ -1303,7 +1303,7 @@ const ProcOp = enum(i64) {
 /// `fn _proc_op(id int, op int) -> CmdRaw`. For `read_line`, `code` is 1 with a line in `out` and 0 at the end of
 /// the output. For `wait`, `code` is that of the command.
 pub fn procOp(t: *C.Thread) anyerror!C.Ret {
-    if (is_wasm) return C.thread_ret_panic(t, "Unsupported.");
+    if (is_wasm) return C.thread_ret_panic(t, "This is not supported.");
     const ret = C.thread_ret(t, CmdRaw);
     const id = C.thread_int(t);
     const op: ProcOp = @enumFromInt(C.thread_int(t));

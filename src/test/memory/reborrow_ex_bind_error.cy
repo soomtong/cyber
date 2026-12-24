@@ -12,7 +12,7 @@ r.grow()
 q.append(5)
 
 --cytest: error
---CompileError: Expected exclusive access. There is another active borrow to `f`.
+--CompileError: This needs exclusive access to `f`, but another borrow of it is alive.
 --
 --@MainPath():10:6:
 --q := &&r.xs

@@ -3,7 +3,7 @@ type Shape trait:
         yield 1
 
 --cytest: error
---CompileError: A default method of a trait can not be a generator.
+--CompileError: A default method of a trait cannot be a generator.
 --
 --@MainPath():2:5:
 --    generator fn sides() -> int:

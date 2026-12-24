@@ -573,7 +573,7 @@ fn createU32Type(vm: ?*C.VM, c_mod: ?*C.Sym, decl: ?*C.Node) callconv(.c) ?*C.Ty
 }
 
 pub fn from_strz(t: *cy.Thread) !C.Ret {
-    if (cy.isWasm) return t.ret_panic("Unsupported.");
+    if (cy.isWasm) return t.ret_panic("This is not supported.");
     const ret = t.ret(cy.heap.Str);
     const ptr = t.param([*]const u8);
     const bytes = std.mem.span(@as([*:0]const u8, @ptrCast(ptr)));
@@ -582,7 +582,7 @@ pub fn from_strz(t: *cy.Thread) !C.Ret {
 }
 
 fn to_strz(t: *cy.Thread) !C.Ret {
-    if (cy.isWasm) return t.ret_panic("Unsupported.");
+    if (cy.isWasm) return t.ret_panic("This is not supported.");
     const ret = t.ret([*]u8);
     const str = t.param(cy.heap.Str);
     defer t.heap.destructStr(&str);

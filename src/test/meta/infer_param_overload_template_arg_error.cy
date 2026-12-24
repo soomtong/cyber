@@ -7,7 +7,7 @@ fn pair(x str, y float) -> str:
 print(pair(1, true))
 
 --cytest: error
---CompileError: Expected type `str`. Found `bool`.
+--CompileError: Expected type `str`, found `bool`.
 --
 --@MainPath():7:15:
 --print(pair(1, true))

@@ -14,7 +14,7 @@ if true:
 print(h.b.*)
 
 --cytest: error
---CompileError: The value behind `h` can not outlive `p`.
+--CompileError: The value behind `h` cannot outlive `p`.
 --
 --@MainPath():7:11:
 --    h.b = p

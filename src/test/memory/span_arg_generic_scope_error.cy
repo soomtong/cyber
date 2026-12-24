@@ -8,7 +8,7 @@ fn mk() -> []str:
 s := keep(mk())
 
 --cytest: error
---CompileError: Cannot assign to local `s` with a value that has a shorter lifetime.
+--CompileError: Cannot assign to local `s` a value that has a shorter lifetime.
 --
 --@MainPath():8:6:
 --s := keep(mk())

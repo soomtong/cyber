@@ -12,7 +12,7 @@ begin:
 print(o.v.a.*)
 
 --cytest: error
---CompileError: `o` can not outlive `z`.
+--CompileError: `o` cannot outlive `z`.
 --
 --@MainPath():11:11:
 --    o.v = View{a=&z}

@@ -16,7 +16,7 @@ fn main():
     print(t.*)
 
 --cytest: error
---CompileError: `t` gets a borrow of `xs` in this loop that it did not hold when the loop began, and the loop names `xs` elsewhere: the next iteration could change `xs` before the checker sees the borrow. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.
+--CompileError: `t` gets a borrow of `xs` in this loop that it did not hold when the loop began, and the loop names `xs` elsewhere. The next iteration could change `xs` before the checker sees the borrow. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.
 --
 --@MainPath():15:17:
 --            t = &xs[0].name

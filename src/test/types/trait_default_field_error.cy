@@ -13,7 +13,7 @@ fn (&Circle) area() -> float:
 print(Circle{radius=1}.describe())
 
 --cytest: error
---CompileError: Field `radius` does not exist in `&Dyn[Shape]`. A default method of a trait can not access the fields of the implementing type, only the methods of the trait.
+--CompileError: Field `radius` does not exist in `&Dyn[Shape]`. A default method of a trait cannot access the fields of the implementing type, only the methods of the trait.
 --
 --@MainPath():4:31:
 --        return 'radius %{self.radius}'

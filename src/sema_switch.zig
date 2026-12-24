@@ -354,10 +354,10 @@ fn semaSwitchBody(c: *cy.Chunk, info: *SwitchInfo, block: *ast.SwitchBlock, cont
             if (child.type() == .for_iter_stmt) {
                 const for_stmt = child.cast(.for_iter_stmt);
                 if (for_stmt.stmts.len != 1) {
-                    return c.reportError("Expected 1 case statement.", child);
+                    return c.reportError("Expected one `case` statement.", child);
                 }
                 if (for_stmt.stmts.ptr[0].type() != .case_stmt) {
-                    return c.reportError("Expected 1 case statement.", child);
+                    return c.reportError("Expected one `case` statement.", child);
                 }
                 const for_case = for_stmt.stmts.ptr[0].cast(.case_stmt);
                 const iter_n = for_stmt.iterable;
@@ -440,7 +440,7 @@ fn semaSwitchBody(c: *cy.Chunk, info: *SwitchInfo, block: *ast.SwitchBlock, cont
     for (cases_buf.items, 0..) |case_e, i| {
         if (!case_e.cast(.switch_case).fallthrough) continue;
         const next_ok = i + 1 < cases_buf.items.len and cases_buf.items[i + 1].cast(.switch_case).numConds > 0;
-        if (!next_ok) return c.reportError("A case without a body needs a `case` after it to fall through to.", case_e.node);
+        if (!next_ok) return c.reportError("A `case` without a body falls through to the next one, but no `case` follows it.", case_e.node);
     }
 
     const cases_loc = try c.ir.allocArray(*ir.Expr, cases_buf.items.len);
@@ -465,14 +465,14 @@ fn semaSwitchBody(c: *cy.Chunk, info: *SwitchInfo, block: *ast.SwitchBlock, cont
 
     // All other types check for `else`.
     if (!has_else) {
-        return c.reportErrorFmt("Expected `else` case since switch does not handle all cases.", &.{}, @ptrCast(block));
+        return c.reportErrorFmt("The `switch` does not handle all cases. Add an `else`.", &.{}, @ptrCast(block));
     }
 }
 
 fn semaSwitchElseCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt) !*ir.Expr {
     if (info.exhaust_enum) {
         if (info.enum_num_covered == info.enum_coverage.len) {
-            return c.reportError("Unexpected `else` case. All cases are handled.", @ptrCast(case));
+            return c.reportError("The `switch` already handles all cases. Remove the `else`.", @ptrCast(case));
         }
     }
 
@@ -581,7 +581,7 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
             .borrow => {
                 const borrow = case.data.case.capture.?.cast(.borrow);
                 if (borrow.child.type() != .ident) {
-                    return c.reportError("Unsupported capture.", borrow.child);
+                    return c.reportError("This capture is not supported. Write a name: `|x|` or `|&x|`.", borrow.child);
                 }
                 const name = borrow.child.cast(.ident).name.slice();
                 const borrow_t = try sema.getBorrowType(c, capture_t);
@@ -591,7 +591,7 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
                 borrow_capture = capture_v.id;
             },
             else => {
-                return c.reportError("Unsupported capture.", case.data.case.capture.?);
+                return c.reportError("This capture is not supported. Write a name: `|x|` or `|&x|`.", case.data.case.capture.?);
             },
         }
     }
@@ -683,15 +683,15 @@ fn semaChoiceCaseCond(c: *cy.Chunk, info: *SwitchInfo, right_n: *ast.Node, out_p
     const choice_t = info.control_t.cast(.choice);
     if (right_n.type() != .dot_lit) {
         const targetTypeName = choice_t.base.name();
-        return c.reportErrorFmt("Expected enum literal to match `{}`", &.{v(targetTypeName)}, right_n);
+        return c.reportErrorFmt("Expected a case of `{}`, written as `.name`.", &.{v(targetTypeName)}, right_n);
     }
     const name = right_n.cast(.dot_lit).as_dot_infer_name();
     const case = choice_t.getCase(name) orelse {
         const targetTypeName = choice_t.base.name();
-        return c.reportErrorFmt("`{}` is not a member of `{}`", &.{v(name), v(targetTypeName)}, right_n);
+        return c.reportErrorFmt("`{}` is not a member of `{}`.", &.{v(name), v(targetTypeName)}, right_n);
     };
     if (info.enum_coverage[case.idx]) {
-        return c.reportError("Duplicate case.", right_n);
+        return c.reportError("This case is already handled.", right_n);
     }
     info.enum_coverage[case.idx] = true;
     info.enum_num_covered += 1;
@@ -756,7 +756,7 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
     } else {
         if (cond.type() == .range) {
             if (info.control_t.kind() != .int and info.control_t.kind() != .raw) {
-                return c.reportError("Expected range to match `Int` or `Raw` type.", cond);
+                return c.reportError("A range in a `case` only matches an integer.", cond);
             }
             const range = cond.cast(.range);
             if (range.start == null or range.end == null) {
@@ -773,13 +773,13 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
                 const start_u = start.value.asUint();
                 const end_u = end.value.asUint();
                 if (start_u > end_u) {
-                    return c.reportErrorFmt("Expected range start `{}` <= range end `{}`.", &.{v(start_u), v(end_u)}, cond);
+                    return c.reportErrorFmt("The range starts at `{}`, after its end `{}`.", &.{v(start_u), v(end_u)}, cond);
                 }
             }
             const start_i: i64 = if (is_r64) @bitCast(start.value.asUint()) else start.value.as_eval_int();
             const end_i: i64 = if (is_r64) @bitCast(end.value.asUint()) else end.value.as_eval_int();
             if (!is_r64 and start_i > end_i) {
-                return c.reportErrorFmt("Expected range start `{}` <= range end `{}`.", &.{v(start_i), v(end_i)}, cond);
+                return c.reportErrorFmt("The range starts at `{}`, after its end `{}`.", &.{v(start_i), v(end_i)}, cond);
             }
             // A bound outside a narrow control type was cut to its width when compared (`case 6..1000` of an `i8`
             // matched as `6..-24`, N-93).
@@ -788,9 +788,9 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
                 const type_name = try c.sema.allocTypeName(info.control_t);
                 defer c.alloc.free(type_name);
                 if (bad_start) {
-                    return c.reportErrorFmt("Range start `{}` does not fit `{}`.", &.{v(start_i), v(type_name)}, range.start.?);
+                    return c.reportErrorFmt("The range start `{}` does not fit `{}`.", &.{v(start_i), v(type_name)}, range.start.?);
                 }
-                return c.reportErrorFmt("Range end `{}` does not fit `{}`.", &.{v(end_i), v(type_name)}, range.end.?);
+                return c.reportErrorFmt("The range end `{}` does not fit `{}`.", &.{v(end_i), v(type_name)}, range.end.?);
             }
 
             // `semaLogicAnd2` declares a local and writes statements: they belong to this condition, as for any
@@ -838,7 +838,7 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
                 else
                     @intCast(right.value.asInt());
                 if (info.enum_coverage[idx]) {
-                    return c.reportError("Duplicate case.", cond);
+                    return c.reportError("This case is already handled.", cond);
                 }
                 info.enum_coverage[idx] = true;
                 info.enum_num_covered += 1;

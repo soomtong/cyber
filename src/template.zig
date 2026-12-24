@@ -507,7 +507,7 @@ fn isTypeAlias(template: *cy.sym.Template) bool {
 /// declaration only passes the parameter on, and the template that it reaches decides again.
 pub fn resolveTemplateArgs(c: *cy.Chunk, args: []const *ast.Node, template: *cy.sym.Template, template_ctx: *sema_resolve.ResolveContext, node: *ast.Node) !bool {
     if (args.len != template.params.len) {
-        return c.reportErrorFmt("Expected {} template parameters.", &.{v(template.params.len)}, node);
+        return c.reportErrorFmt("Expected {} template arguments.", &.{v(template.params.len)}, node);
     }
 
     var param_group_t: ?*cy.Type = null;
@@ -525,7 +525,7 @@ pub fn resolveTemplateArgs(c: *cy.Chunk, args: []const *ast.Node, template: *cy.
                 if (param_group_t == null or i > param_group_end) {
                     // Attempt to find group type.
                     param_group_end = sema_resolve.indexOfTypedParam(template.decl.params, i + 1) orelse {
-                        return c.reportError("Expected parameter type.", @ptrCast(param));
+                        return c.reportError("Expected a type for the parameter.", @ptrCast(param));
                     };
                     param_group_t = try cte.eval_type2(c, false, template.decl.params[param_group_end].type.?);
                     param_group = template.decl.params[param_group_end];
@@ -541,7 +541,7 @@ pub fn resolveTemplateArgs(c: *cy.Chunk, args: []const *ast.Node, template: *cy.
         if (!eff_param.const_param and !param_t.is_generic()) {
             const name = try c.sema.allocTypeName(param_t);
             defer c.alloc.free(name);
-            return c.reportErrorFmt("Expected generic type, found `{}`.", &.{v(name)}, eff_param.type);
+            return c.reportErrorFmt("Expected a generic type, found `{}`.", &.{v(name)}, eff_param.type);
         }
 
         if (eff_param.const_param) {
@@ -685,7 +685,7 @@ pub fn expandTemplateFuncForArgs(c: *cy.Chunk, template: *cy.sym.FuncTemplate, a
     try sema_resolve.ensureResolvedFuncTemplate(c, template);
 
     if (template.params.len != args.len) {
-        return c.reportErrorFmt("Expected {} arguments. Found {}.", &.{v(template.params.len), v(args.len)}, node);
+        return c.reportErrorFmt("Expected {} template arguments, found {}.", &.{v(template.params.len), v(args.len)}, node);
     }
 
     // Accumulate compile-time args.
@@ -702,7 +702,7 @@ pub fn expandTemplateFuncForArgs(c: *cy.Chunk, template: *cy.sym.FuncTemplate, a
     }
 
     if (template.callable) {
-        return c.reportErrorFmt("Can not expand generic function.", &.{}, node);
+        return c.reportErrorFmt("Cannot expand the generic function.", &.{}, node);
     }
     const decl = template.decl.cast(.template);
     for (args, 0..) |arg, i| {

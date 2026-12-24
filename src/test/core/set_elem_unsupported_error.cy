@@ -4,7 +4,7 @@ type F:
 s := Set[F]{}
 
 --cytest: error
---CompileError: `fn(int) -> int` can not be a `Map` key. A key is a `str`, a number, a `bool`, a `symbol`, an `error`, an enum, a reference or a struct of those. Consider `HashMap` with your own hash function.
+--CompileError: `fn(int) -> int` cannot be a `Map` key. A key is a `str`, a number, a `bool`, a `symbol`, an `error`, an enum, a reference or a struct of those. Consider `HashMap` with your own hash function.
 --
 --core:4804:17:
 --                meta.error(why + keys + fix)

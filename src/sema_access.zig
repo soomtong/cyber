@@ -48,7 +48,7 @@ fn semaSliceExpr(c: *cy.Chunk, left: *ast.Node, left_res: sema.ExprResult, range
     const sym = try c.accessResolvedSymOrFail(left_res.type, "@slice", node);
     const func_sym = try sema_call.requireFuncSym(c, sym, node);
     if (!range.inc) {
-        return c.reportError("A decreasing range can not be a slice index.", @ptrCast(range));
+        return c.reportError("A decreasing range cannot be a slice index.", @ptrCast(range));
     }
     if (range.end_inclusive) {
         // `a[i..=j]` is `a[i..j+1]`. The receiver and the start are evaluated before the end.
@@ -287,11 +287,11 @@ pub fn semaIndexExpr(c: *cy.Chunk, left: *ast.Node, left_res: sema.ExprResult, c
             res = try semaField(c, res, node, 1, ptr_t, node);
             return sema_expr.semaDeref(c, res, node);
         } else {
-            return c.reportErrorFmt("Expected `Ptr`, `Borrow`, or `RefChild` return type for `@index_addr`.", &.{}, node);
+            return c.reportErrorFmt("Expected `@index_addr` to return a `Ptr`, `Borrow` or `RefChild` type.", &.{}, node);
         }
     } else {
         if (cstr.use_as_borrow) {
-            return c.reportErrorFmt("Cannot borrow. Missing `@index_addr`.", &.{}, node);
+            return c.reportErrorFmt("Cannot borrow the element: its container has no `@index_addr` method.", &.{}, node);
         }
     }
 
@@ -305,7 +305,7 @@ pub fn semaIndexExpr(c: *cy.Chunk, left: *ast.Node, left_res: sema.ExprResult, c
 pub fn semaUnwrapResultNoCheck(c: *cy.Chunk, rec: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
     const base_t = rec.type.getBaseType();
     if (base_t.kind() != .result) {
-        return c.reportErrorFmt("Expected result type.", &.{}, node);
+        return c.reportErrorFmt("Expected a result type.", &.{}, node);
     }
     const payload_t = base_t.cast(.result).child_t;
 
@@ -327,7 +327,7 @@ pub fn semaUnwrapResultNoCheck(c: *cy.Chunk, rec: sema.ExprResult, node: *ast.No
 pub fn semaUnwrapResultErrorNoCheck(c: *cy.Chunk, rec: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
     const base_t = rec.type.getBaseType();
     if (base_t.kind() != .result) {
-        return c.reportErrorFmt("Expected result type.", &.{}, node);
+        return c.reportErrorFmt("Expected a result type.", &.{}, node);
     }
     const err_t = base_t.cast(.result).err_t;
     const final_rec = try sema_move.semaManage(c, rec, node);
@@ -347,7 +347,7 @@ pub fn semaUnwrapResultErrorNoCheck(c: *cy.Chunk, rec: sema.ExprResult, node: *a
 
 pub fn semaUnwrapOptionNoCheck(c: *cy.Chunk, rec: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
     if (rec.type.kind() != .option) {
-        return c.reportErrorFmt("Expected option type.", &.{}, node);
+        return c.reportErrorFmt("Expected an option type.", &.{}, node);
     }
 
     const option_t = rec.type.cast(.option);
@@ -409,7 +409,7 @@ fn semaAccessFieldName(c: *cy.Chunk, rec_n: *ast.Node, rec_: sema.ExprResult, na
         };
 
         if (sym.type != .union_case) {
-            return c.reportErrorFmt("`{}` is not a union case.", &.{v(name)}, field);
+            return c.reportErrorFmt("`{}` is not a case of the `cunion`.", &.{v(name)}, field);
         }
         const case = sym.cast(.union_case);
 
@@ -484,7 +484,7 @@ fn semaAccessFieldName(c: *cy.Chunk, rec_n: *ast.Node, rec_: sema.ExprResult, na
             if (type_.kind() == .borrow_trait and c.semaProcs.items.len > 0) {
                 if (c.proc().func) |func| {
                     if (func.default_trait != null) {
-                        return c.reportErrorFmt("Field `{}` does not exist in `{}`. A default method of a trait can not access the fields of the implementing type, only the methods of the trait.", &.{v(name), v(type_name)}, field);
+                        return c.reportErrorFmt("Field `{}` does not exist in `{}`. A default method of a trait cannot access the fields of the implementing type, only the methods of the trait.", &.{v(name), v(type_name)}, field);
                     }
                 }
             }
@@ -543,7 +543,7 @@ fn check_struct_access_path(c: *cy.Chunk, node: *ast.Node) !void {
     if (states.len == 0 or std.mem.findScalar(bool, states, true) != null) {
         return;
     } else {
-        return c.reportError("Member is no longer alive.", node);
+        return c.reportError("This member was moved and is no longer alive.", node);
     }
 }
 
@@ -577,7 +577,7 @@ pub fn ensure_partial_struct_layout(c: *cy.Chunk, fields: []bool) !*sema.Partial
 /// Backtrack from ExprResult to build temp access path.
 pub fn build_move_access_path(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !bool {
     const var_id = res.recParentLocal() orelse {
-        return c.reportError("Can only move a local or local member.", node);
+        return c.reportError("Only a local variable or a member of one can be moved.", node);
     };
     c.temp_access_path.var_id = var_id;
     c.temp_access_path.struct_field_offset = 0;
@@ -632,7 +632,7 @@ pub fn build_move_access_path(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Nod
                 expr = expr.cast(.address_of).expr;
             },
             else => {
-                return c.reportError("Can only move a local or local member.", node);
+                return c.reportError("Only a local variable or a member of one can be moved.", node);
             },
         }
         root = false;

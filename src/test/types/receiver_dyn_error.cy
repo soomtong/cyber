@@ -12,7 +12,7 @@ fn (&Dyn[Shape]) twice() -> int:
     return self.area() * 2
 
 --cytest: error
---CompileError: `twice` can not be declared for `Dyn[Shape]`. Declare a default method in the trait, or a function that takes a `&Dyn[Shape]`.
+--CompileError: `twice` cannot be declared for `Dyn[Shape]`. Declare a default method in the trait, or a function that takes a `&Dyn[Shape]`.
 --
 --@MainPath():11:6:
 --fn (&Dyn[Shape]) twice() -> int:

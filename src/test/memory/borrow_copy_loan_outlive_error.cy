@@ -17,7 +17,7 @@ fn run():
 run()
 
 --cytest: error
---CompileError: `r` can not outlive `z`.
+--CompileError: `r` cannot outlive `z`.
 --
 --@MainPath():15:17:
 --            r = h

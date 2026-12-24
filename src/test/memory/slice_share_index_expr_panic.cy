@@ -12,7 +12,7 @@ fn f(k int):
 f(1)
 
 --cytest: panic
---panic: Cannot change `v[k - 1][0].tags` while a local borrows `rows[0][0].tags[0]`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.
+--panic: Cannot change `v[k - 1][0].tags` while a local borrows `rows[0][0].tags[0]`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
 --@MainPath():9:5 f:

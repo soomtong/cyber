@@ -1,7 +1,7 @@
 _ = 5.fmt(.dec, {sep=200})
 
 --cytest: panic
---panic: Invalid sep: 200, expected an ASCII rune
+--panic: Invalid sep 200. Expected an ASCII rune.
 --
 --[trace]
 --core:1011:12 Int.fmt:

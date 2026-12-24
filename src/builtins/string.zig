@@ -34,7 +34,7 @@ pub fn initRunes(t: *cy.Thread) !Ret {
     try buf.ensureTotalCapacity(t.alloc, runes.len);
     for (runes) |cp| {
         if (cp > 0x10FFFF or !std.unicode.utf8ValidCodepoint(@intCast(cp))) {
-            return t.ret_panic_fmt("Invalid rune: {}", &.{cy.fmt.v(cp)});
+            return t.ret_panic_fmt("Invalid rune {}.", &.{cy.fmt.v(cp)});
         }
         try appendRune(t.alloc, &buf, cp);
     }
@@ -119,13 +119,13 @@ pub fn sliceFn(t: *cy.Thread) callconv(.c) Ret {
     const buf = obj.buf;
 
     // A negative index arrives as a large `u64`. The cast checks it before `usize` on a 32-bit target.
-    const start = std.math.cast(usize, t.param(u64)) orelse return t.ret_panic("OutOfBounds");
+    const start = std.math.cast(usize, t.param(u64)) orelse return t.ret_panic("Out of bounds.");
     const end = str.len;
     if (start > end) {
-        return t.ret_panic("OutOfBounds");
+        return t.ret_panic("Out of bounds.");
     }
     if (end < start) {
-        return t.ret_panic("OutOfBounds");
+        return t.ret_panic("Out of bounds.");
     }
 
     if (obj.ascii()) {
@@ -151,16 +151,16 @@ pub fn slice2(t: *cy.Thread) callconv(.c) Ret {
     const buf = obj.buf;
 
     // A negative index arrives as a large `u64`. The cast checks it before `usize` on a 32-bit target.
-    const start = std.math.cast(usize, t.param(u64)) orelse return t.ret_panic("OutOfBounds");
-    const end = std.math.cast(usize, t.param(u64)) orelse return t.ret_panic("OutOfBounds");
+    const start = std.math.cast(usize, t.param(u64)) orelse return t.ret_panic("Out of bounds.");
+    const end = std.math.cast(usize, t.param(u64)) orelse return t.ret_panic("Out of bounds.");
     if (start > str.len) {
-        return t.ret_panic("OutOfBounds");
+        return t.ret_panic("Out of bounds.");
     }
     if (end > str.len) {
-        return t.ret_panic("OutOfBounds");
+        return t.ret_panic("Out of bounds.");
     }
     if (end < start) {
-        return t.ret_panic("OutOfBounds");
+        return t.ret_panic("Out of bounds.");
     }
 
     if (obj.ascii()) {
@@ -561,7 +561,7 @@ pub fn seek_pos(t: *cy.Thread) anyerror!Ret {
     // A string has at most as many runes as bytes. The rune index one past the last rune gives the length, as
     // the end of a slice.
     if (idx < 0 or idx > str.len) {
-        return t.ret_panic_fmt("Out of bounds rune index: {}", &.{cy.fmt.v(idx)});
+        return t.ret_panic_fmt("The rune index {} is out of bounds.", &.{cy.fmt.v(idx)});
     }
     if (obj.ascii()) {
         ret.* = idx;
@@ -570,7 +570,7 @@ pub fn seek_pos(t: *cy.Thread) anyerror!Ret {
         const uidx: usize = @intCast(idx);
         var bad_byte: bool = undefined;
         const start = string.ustringSeekByRuneIndex(str, 0, 0, uidx, &bad_byte) catch {
-            return t.ret_panic_fmt("Out of bounds rune index: {}", &.{cy.fmt.v(idx)});
+            return t.ret_panic_fmt("The rune index {} is out of bounds.", &.{cy.fmt.v(idx)});
         };
         ret.* = @intCast(start);
         return RetOk;
@@ -584,7 +584,7 @@ pub fn rune_at(t: *cy.Thread) anyerror!Ret {
     const str = obj.slice();
     const idx = t.param(i64);
     if (idx < 0 or idx >= str.len) {
-        return t.ret_panic("OutOfBounds");
+        return t.ret_panic("Out of bounds.");
     }
     if (obj.ascii()) {
         ret.* = @intCast(str[@intCast(idx)]);
@@ -615,7 +615,7 @@ pub fn runeStrAt(t: *cy.Thread) anyerror!Ret {
     const idx = t.param(i64);
 
     if (idx < 0 or idx >= str.len) {
-        return t.ret_panic("OutOfBounds");
+        return t.ret_panic("Out of bounds.");
     }
     const uidx: usize = @intCast(idx);
     if (obj.ascii()) {
@@ -718,13 +718,13 @@ pub fn repeat(t: *cy.Thread) !Ret {
 
     const n = t.param(i64);
     if (n < 0) {
-        return t.ret_panic("InvalidArgument");
+        return t.ret_panic("Invalid argument.");
     }
 
     // The copy loop below counts in `u32`.
-    const len64 = std.math.mul(u64, @intCast(n), str.len) catch return t.ret_panic("InvalidArgument");
+    const len64 = std.math.mul(u64, @intCast(n), str.len) catch return t.ret_panic("Invalid argument.");
     if (n > std.math.maxInt(u32) or len64 > std.math.maxInt(u32)) {
-        return t.ret_panic("InvalidArgument");
+        return t.ret_panic("Invalid argument.");
     }
     const un: u32 = @intCast(n);
     const len: usize = @intCast(len64);

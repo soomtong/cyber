@@ -7,7 +7,7 @@ fn foo(a int):
 foo = toNum
 
 --cytest: error
---CompileError: Cannot reassign to a static function.
+--CompileError: Cannot assign to a function.
 --
 --@MainPath():7:1:
 --foo = toNum

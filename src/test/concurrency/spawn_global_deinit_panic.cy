@@ -18,7 +18,7 @@ r := f.await()
 print(r.id)
 
 --cytest: panic
---panic: Spawned thread panicked: The result's destructor panicked: A spawned thread cannot use the global `log`: a global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.
+--panic: Spawned thread panicked: The result's destructor panicked: A spawned thread cannot use the global `log`. A global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.
 --
 --[trace]
 --core:6525:5 Future.@receive:

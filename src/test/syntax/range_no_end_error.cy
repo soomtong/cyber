@@ -1,7 +1,7 @@
 r := 1..
 
 --cytest: error
---CompileError: Expected range end. A range without an end is only allowed as a slice index.
+--CompileError: Expected an end for the range. Only the range of a slice index can leave it out.
 --
 --@MainPath():1:6:
 --r := 1..

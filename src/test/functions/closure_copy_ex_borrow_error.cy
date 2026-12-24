@@ -11,7 +11,7 @@ f := fn() -> int:
     return r.*
 
 --cytest: error
---CompileError: Expected exclusive access. There is another active borrow to `acc`.
+--CompileError: This needs exclusive access to `acc`, but another borrow of it is alive.
 --
 --@MainPath():10:5:
 --    acc.add(1)

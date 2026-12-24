@@ -4,7 +4,7 @@ ex2 := &&a
 ex.append(4)
 
 --cytest: error
---CompileError: Expected exclusive access. There is another active borrow to `a`.
+--CompileError: This needs exclusive access to `a`, but another borrow of it is alive.
 --
 --@MainPath():3:8:
 --ex2 := &&a

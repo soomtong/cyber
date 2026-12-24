@@ -5,7 +5,7 @@ type Bar:
     a Foo
 
 --cytest: error
---CompileError: Expected a type symbol. `Foo` is a type template and must be expanded to a type first.
+--CompileError: Expected a type. `Foo` is a type template and must be expanded to a type first.
 --
 --@MainPath():5:7:
 --    a Foo

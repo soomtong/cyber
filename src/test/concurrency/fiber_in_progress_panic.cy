@@ -11,7 +11,7 @@ b.f = fiber entry(b)
 _ = b.f.?.resume()
 
 --cytest: panic
---panic: Cannot change `b.f` while a call or a loop up the stack borrows `b.f.?`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `b.f` while a call or a loop up the stack borrows `b.f.?`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():7:5 entry:

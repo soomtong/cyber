@@ -9,7 +9,7 @@ fn main():
     print(total(if (c) {1, 2} else {3}))
 
 --cytest: error
---CompileError: The value of a branch can not borrow from a temporary value of the branch. Keep the value in a local before the expression.
+--CompileError: The value of a branch cannot borrow from a temporary value of the branch. Keep the value in a local before the expression.
 --
 --@MainPath():9:24:
 --    print(total(if (c) {1, 2} else {3}))

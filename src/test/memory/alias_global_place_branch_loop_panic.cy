@@ -19,7 +19,7 @@ fn pick(c bool):
 pick(true)
 
 --cytest: panic
---panic: Cannot change `G.xs` while a call or a loop up the stack borrows it: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `G.xs` while a call or a loop up the stack borrows it, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():16:9 pick:

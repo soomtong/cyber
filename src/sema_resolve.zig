@@ -52,7 +52,7 @@ pub fn reserveTemplate(c: *cy.Chunk, node: *ast.TemplateDecl) !*cy.sym.Template 
             template_t = .trait_t;
         },
         else => {
-            return c.reportErrorFmt("Unsupported type template.", &.{}, @ptrCast(node));
+            return c.reportErrorFmt("This kind of declaration cannot be a template.", &.{}, @ptrCast(node));
         }
     }
     return c.reserveTemplate(&c.sym.head, name_n.declName(), template_t, node);
@@ -101,7 +101,7 @@ pub fn resolveFuncTemplate(c: *cy.Chunk, template: *cy.sym.FuncTemplate) !void {
         if (param.type == null) {
             if (param_group_end == cy.NullId or idx > param_group_end) {
                 param_group_end = indexOfTypedParam(decl.params, idx+1) orelse {
-                    return c.reportError("Expected parameter type.", @ptrCast(param));
+                    return c.reportError("Expected a type for the parameter.", @ptrCast(param));
                 };
             }
             type_idx = @intCast(param_group_end);
@@ -150,7 +150,7 @@ pub fn ensure_resolved_instance_func_decl(c: *cy.Chunk, decl: *cy.sym.VariantFun
 pub fn check_instance_func_cstr(c: *cy.Chunk, instance: *cy.Instance, decl: *cy.sym.VariantFuncDecl, node: *ast.Node) !void {
     for (decl.with_cstrs.slice()) |cstr| {
         const param = instance.getParam(cstr.name) orelse {
-            return c.reportErrorFmt("Expected parameter type `{}`.", &.{v(cstr.name)}, node);
+            return c.reportErrorFmt("Expected a template parameter named `{}`.", &.{v(cstr.name)}, node);
         };
         const impl_t = param.value.asPtr(*cy.Type);
         if (!try sema_type.implements(c, impl_t, cstr.cstr_t.cast(.generic_trait), node)) {
@@ -171,7 +171,7 @@ pub fn resolveTemplate(c: *cy.Chunk, sym: *cy.sym.Template) !void {
     errdefer c.alloc.free(tparams);
     for (sym.decl.params, 0..) |param, i| {
         const param_name = param.name_type.nameOrNull() orelse {
-            return c.reportErrorFmt("Expected name, found {}.", &.{v(param.name_type.type())}, param.name_type);
+            return c.reportErrorFmt("Expected a name for the template parameter, found {}.", &.{v(param.name_type.type())}, param.name_type);
         };
         tparams[i] = .{
             .name = param_name,
@@ -533,7 +533,7 @@ pub fn pushResolveContext2(c: *cy.Chunk, ctx: ResolveContext, node: ?*ast.Node) 
     // TODO: Another approach might involve determining if expanding template args contain a derived type from a type parameter.
     //       If it does and the template is already expanding, it would be a cycle.
     if (c.resolve_stack.items.len - c.inline_eval_calls > 20) {
-        return c.reportError("Maximum resolve depth reached.", node);
+        return c.reportError("The declarations use each other too deeply. Check for a template that expands itself with new arguments.", node);
     }
     try c.resolve_stack.append(c.alloc, ctx);
 }
@@ -633,7 +633,7 @@ pub const CtStorage = struct {
 
 /// One message for both limits: which one a recursion meets first depends on the build and on the bodies.
 fn reportInlineEvalTooDeep(c: *cy.Chunk, caller: ?*ast.Node) anyerror {
-    return c.reportErrorFmt("Inline eval: The calls are nested too deep. The limit is {} calls, and fewer when the bodies are large.", &.{v(MaxInlineEvalCalls)}, caller);
+    return c.reportErrorFmt("The calls at compile time are nested too deeply. The limit is {} calls, and fewer when the bodies are large.", &.{v(MaxInlineEvalCalls)}, caller);
 }
 
 pub fn popInlineEvalFuncContext(c: *cy.Chunk) void {
@@ -820,7 +820,7 @@ pub fn ensure_resolved_func(c: *cy.Chunk, func: *cy.Func, resolve_new_types: boo
 
         if (extern_attr) |attr| {
             if (func.isMethod()) {
-                return c.reportError("@extern function cannot be a method.", @ptrCast(func.decl));
+                return c.reportError("An `@extern` function cannot be a method.", @ptrCast(func.decl));
             }
             // The program init calls `@initBindLib` of the `c` module for an extern function. Without `c` loaded
             // that lookup is null, so the script is a compile error here instead.
@@ -858,7 +858,7 @@ pub fn ensure_resolved_func(c: *cy.Chunk, func: *cy.Func, resolve_new_types: boo
             try c.resolveUserFunc(func, sig);
         } else {
             if (decl.stmts.len == 0) {
-                return c.reportError("Expected function body.", @ptrCast(decl));
+                return c.reportError("Expected a function body.", @ptrCast(decl));
             }
             func.type = .userFunc;
             func.data = .{.userFunc = .{.loc = undefined}};
@@ -918,7 +918,7 @@ pub fn resolveHostBindFunc(c: *cy.Chunk, func: *cy.Func, host_attr: *ast.Attribu
     log.tracev("Lookup embedded func for: {s}", .{bind_name});
     return src_c.host_funcs.get(bind_name) orelse {
         return src_c.fallback_bind_func orelse {
-            return c.reportErrorFmt("Host func `{}` failed to load.", &.{v(bind_name)}, @ptrCast(func.decl));
+            return c.reportErrorFmt("Failed to load the host function `{}`. The host does not provide it.", &.{v(bind_name)}, @ptrCast(func.decl));
         };
     };
 }
@@ -938,7 +938,7 @@ fn resolveGeneratorSig(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !*cy.Func
         if (param_t.info.borrow_only) {
             const name = try c.sema.allocTypeName(param_t);
             defer c.alloc.free(name);
-            return c.reportErrorFmt("A `generator fn` can not take the borrow type `{}` as a parameter. The generator outlives the call, so pass an owned value or a `^T` pointer instead.", &.{v(name)}, @ptrCast(param));
+            return c.reportErrorFmt("A `generator fn` cannot take the borrow type `{}` as a parameter. The generator outlives the call, so pass an owned value or a `^T` pointer instead.", &.{v(name)}, @ptrCast(param));
         }
     }
     func.info.generator = true;
@@ -965,7 +965,7 @@ pub fn resolveUserFuncVariant(c: *cy.Chunk, func: *cy.Func, resolve_new_types: b
     if (!func.info.const_eval_only) {
         for (sig.params()) |param| {
             if (param.get_type().info.ct) {
-                return c.reportError("Expected `#fn` declaration when signature contains a type declared with `#type`.", func.decl);
+                return c.reportError("A function whose signature has a `#type` type must be declared with `#fn`.", func.decl);
             }
         }
     }
@@ -977,7 +977,7 @@ pub fn reserveImplicitTraitMethod(c: *cy.Chunk, parent: *cy.Sym, decl: *ast.Func
     // A method with a body is a default method. Each implementing type that does not define the method gets
     // its own copy (`sema_type.reserveDefaultMethods`).
     if (decl.stmts.len > 0 and decl.generator) {
-        return c.reportErrorFmt("A default method of a trait can not be a generator.", &.{}, @ptrCast(decl));
+        return c.reportErrorFmt("A default method of a trait cannot be a generator.", &.{}, @ptrCast(decl));
     }
     const func = try c.reserveTraitFunc(parent, decl.name.declName(), decl, vtable_idx);
     return func;
@@ -989,7 +989,7 @@ pub fn reserveConst(c: *cy.Chunk, parent: *cy.Sym, name: []const u8, decl: *ast.
         // if (ast.findAttr(decl.attrs, .host) != null) {
         //     return @ptrCast(try c.reserveHostVar(decl_path.parent, decl_path.name.base_name, decl));
         // }
-        return c.reportErrorFmt("`{}` does not have an initializer.", &.{v(name)}, @ptrCast(decl));
+        return c.reportErrorFmt("`{}` has no initializer.", &.{v(name)}, @ptrCast(decl));
     } else {
         return @ptrCast(try c.reserveConst(parent, name, decl));
     }
@@ -1028,7 +1028,7 @@ pub fn reserveGlobal(c: *cy.Chunk, decl: *ast.GlobalDecl) !?*Sym {
         if (has_extern) {
             return @ptrCast(try c.reserveExternVar(decl_path.parent, decl_path.name.name, decl));
         }
-        return c.reportErrorFmt("`{}` does not have an initializer.", &.{v(decl_path.name.name)}, @ptrCast(decl));
+        return c.reportErrorFmt("`{}` has no initializer.", &.{v(decl_path.name.name)}, @ptrCast(decl));
     } else {
         return @ptrCast(try c.reserveUserVar(decl_path.parent, decl_path.name.name, decl));
     }
@@ -1057,7 +1057,7 @@ pub fn resolveConst(c: *cy.Chunk, sym: *cy.sym.Const) !void {
             }
             const name = try c.sema.allocTypeName(type_);
             defer c.alloc.free(name);
-            return c.reportErrorFmt("Expected const eligible type, found `{}`.", &.{v(name)}, if (node.type != null) @ptrCast(node.type.?) else node.right.?);
+            return c.reportErrorFmt("A constant cannot have the type `{}`.", &.{v(name)}, if (node.type != null) @ptrCast(node.type.?) else node.right.?);
         }
         res = try cte.evalCheck(c, node.right.?, type_);
     } else {
@@ -1201,7 +1201,7 @@ pub fn resolveHostVar(c: *cy.Chunk, sym: *cy.sym.HostVar) !void {
     // Value is consumed from loader.
     log.tracev("Invoke var loader for: {s}", .{bind_name});
     const binding = c.host_globals.get(bind_name) orelse {
-        return c.reportErrorFmt("Host var `{}` failed to load.", &.{v(bind_name)}, @ptrCast(decl));
+        return c.reportErrorFmt("Failed to load the host variable `{}`. The host does not provide it.", &.{v(bind_name)}, @ptrCast(decl));
     };
     try c.resolveHostVar(sym, var_t, binding.ptr.?);
 }
@@ -1453,14 +1453,14 @@ fn resolveFuncSig(c: *cy.Chunk, func: *cy.Func, resolve_new_types: bool, out_gen
         const param = params[i];
         const paramName = param.name_type.as_name();
         if (std.mem.eql(u8, paramName, "self")) {
-            return c.reportError("`self` is a reserved parameter for methods.", @ptrCast(param));
+            return c.reportError("The parameter name `self` is reserved for methods.", @ptrCast(param));
         }
         var type_: *cy.Type = undefined;
         if (param.type == null) {
             if (param_group_t == null or i > param_group_end) {
                 // Attempt to find group type.
                 param_group_end = indexOfTypedParam(params, i + 1) orelse {
-                    return c.reportError("Expected parameter type.", @ptrCast(param));
+                    return c.reportError("Expected a type for the parameter.", @ptrCast(param));
                 };
                 param_group_t = try sema_type.resolveAnyParamType(c, i, resolve_new_types, params[param_group_end].type.?, param.template_param, variant);
             }
@@ -1489,7 +1489,7 @@ fn resolveFuncSig(c: *cy.Chunk, func: *cy.Func, resolve_new_types: bool, out_gen
             }
         } else if (param.scope_param) {
             if (scope_param_idx != null) {
-                return c.reportError("Expected only one parameter with the `scope` modifier.", param.name_type);
+                return c.reportError("Only one parameter can have the `scope` modifier.", param.name_type);
             }
             scope_param_idx = @intCast(c.func_param_stack.items.len - start);
         }
@@ -1507,7 +1507,7 @@ fn resolveFuncSig(c: *cy.Chunk, func: *cy.Func, resolve_new_types: bool, out_gen
             if (ret_t.kind() == .borrow) {
                 if (ast.findAttr(func_n.attrs.slice(), .view) != null) {
                     // `#[view]` made `T` a borrow of the argument.
-                    return c.reportError("Returning a borrow requires a `scope` modifier. With `#[view]`, `T` is a borrow when the argument is a variable or a field that can not be copied: write `scope x %T` and `-> scope T`, or return something else.", func_n.ret);
+                    return c.reportError("Returning a borrow requires a `scope` modifier. With `#[view]`, `T` is a borrow when the argument is a variable or a field that cannot be copied: write `scope x %T` and `-> scope T`, or return something else.", func_n.ret);
                 }
                 return c.reportError("Returning a borrow requires a `scope` modifier.", func_n.ret);
             } else {
@@ -1515,7 +1515,7 @@ fn resolveFuncSig(c: *cy.Chunk, func: *cy.Func, resolve_new_types: bool, out_gen
             }
         }
         if (scope_param_idx == null and ast.findAttr(func_n.attrs.slice(), .unsafe) == null) {
-            return c.reportError("Missing `scope` parameter.", func_n.ret);
+            return c.reportError("A function with a `scope` return type needs a `scope` parameter.", func_n.ret);
         }
     }
 
@@ -1550,14 +1550,14 @@ pub fn pushLambdaFuncParams(c: *cy.Chunk, params: []const *ast.FuncParam) !void 
     for (params, 0..) |param, i| {
         const paramName = param.name_type.as_name();
         if (std.mem.eql(u8, paramName, "self")) {
-            return c.reportError("`self` is a reserved parameter for methods.", @ptrCast(param));
+            return c.reportError("The parameter name `self` is reserved for methods.", @ptrCast(param));
         }
         var type_: *cy.Type = undefined;
         if (param.type == null) {
             if (param_group_t == null or i > param_group_end) {
                 // Attempt to find group type.
                 param_group_end = indexOfTypedParam(params, i + 1) orelse {
-                    return c.reportError("Expected parameter type.", @ptrCast(param));
+                    return c.reportError("Expected a type for the parameter.", @ptrCast(param));
                 };
                 param_group_t = try cte.eval_type2(c, false, params[param_group_end].type.?);
             }
@@ -1580,7 +1580,7 @@ pub fn inferLambdaFuncSig(c: *cy.Chunk, sig_t: ast.FuncSigType, opt_target_t: ?*
         return null;
     }
     var target_t = opt_target_t orelse {
-        return c.reportError("Can not infer function type. Consider using an explicit `fn` declaration.", node);
+        return c.reportError("Cannot infer the function type. Declare the function with `fn`.", node);
     };
     if (target_t.kind() == .func_ptr) {
         return target_t.cast(.func_ptr).sig;
@@ -1594,7 +1594,7 @@ pub fn inferLambdaFuncSig(c: *cy.Chunk, sig_t: ast.FuncSigType, opt_target_t: ?*
             return borrow_t.child_t.cast(.func).sig;
         }
     }
-    return c.reportError("Can not infer function type.", node);
+    return c.reportError("Cannot infer the function type.", node);
 }
 
 pub const DeclNamePathResult = struct {
@@ -1615,15 +1615,15 @@ fn reportDeclParent(c: *cy.Chunk, mod: *cy.Sym, name: []const u8, parent: *ast.N
             // An earlier eval of the session declared the template.
             const sym = if (left_sym.type == .use_alias) left_sym.cast(.use_alias).sym else left_sym;
             if (sym.type == .template) {
-                return c.reportErrorFmt("`{}` can not be declared for `{}`, a single instance of a template. Declare it for all of them with `{}[]`.", &.{
+                return c.reportErrorFmt("Cannot declare `{}` for `{}`, a single instance of a template. Declare it for all of them with `{}[]`.", &.{
                     v(name), v(text), v(left)}, parent);
             }
         } else if (std.mem.eql(u8, left, "Dyn")) {
-            return c.reportErrorFmt("`{}` can not be declared for `{}`. Declare a default method in the trait, or a function that takes a `&{}`.", &.{
+            return c.reportErrorFmt("`{}` cannot be declared for `{}`. Declare a default method in the trait, or a function that takes a `&{}`.", &.{
                 v(name), v(text), v(text)}, parent);
         }
     }
-    return c.reportErrorFmt("`{}` can not be declared for `{}`. A method or a member is declared for the name of a type, in the module that declares the type. Declare a function that takes the value instead.", &.{
+    return c.reportErrorFmt("`{}` cannot be declared for `{}`. A method or a member is declared for the name of a type, in the module that declares the type. Declare a function that takes the value instead.", &.{
         v(name), v(text)}, parent);
 }
 
@@ -1660,7 +1660,7 @@ pub fn ensureDeclNamePath(c: *cy.Chunk, mod: *cy.Sym, parent_opt: ?*ast.Node, na
             mod.getMod().?.getSym("Ptr") == null)
         {
             if (isPtrOp(name.name)) {
-                return c.reportErrorFmt("`{}` can not be declared for a pointer receiver `{}`: a pointer has its own operators and indexing. Declare it for a borrow of the type.", &.{
+                return c.reportErrorFmt("`{}` cannot be declared for a pointer receiver `{}`: a pointer has its own operators and indexing. Declare it for a borrow of the type.", &.{
                     v(name.name), v(c.nodeString(parent))}, parent);
             }
             parent = index.args.ptr[0];
@@ -1678,16 +1678,16 @@ pub fn ensureDeclNamePath(c: *cy.Chunk, mod: *cy.Sym, parent_opt: ?*ast.Node, na
         return reportDeclParent(c, mod, name.name, parent);
     }
     var sym = mod.getMod().?.getSym(parent_name) orelse {
-        return c.reportErrorFmt("Undeclared symbol: `{}`", &.{v(parent_name)}, parent);
+        return c.reportErrorFmt("Undeclared symbol `{}`.", &.{v(parent_name)}, parent);
     };
     if (sym.type == .use_alias) {
         sym = try lateDeclParent(c, sym.cast(.use_alias), parent_name, name.name, parent);
     }
     if (sym.type == .type_alias) {
-        return c.reportError("Cannot declare from type alias.", name_n);
+        return c.reportError("Cannot declare this for a type alias. Declare it for the type itself.", name_n);
     }
     if (sym.type == .template and sym.cast(.template).kind == .type_const) {
-        return c.reportErrorFmt("`{}` can not be declared for `{}`: a method can not be declared for a `type {}[...] const:` template yet.", &.{
+        return c.reportErrorFmt("`{}` cannot be declared for `{}`: a method cannot be declared for a `type {}[...] const:` template yet.", &.{
             v(name.name), v(parent_name), v(parent_name)}, parent);
     }
     if (sym.type == .type_const) {
@@ -1695,7 +1695,7 @@ pub fn ensureDeclNamePath(c: *cy.Chunk, mod: *cy.Sym, parent_opt: ?*ast.Node, na
         if (late_decl_hooks.has(name.name)) {
             // The body completes the type (`meta.new_struct`) before the declarations of its name move to it, so
             // the type would be destroyed and copied without them.
-            return c.reportErrorFmt("`{}` can not be declared for `{}`: a type that a `const` body creates can not have `@deinit`, `@copy`, `@clone` or `@send` yet.", &.{
+            return c.reportErrorFmt("`{}` cannot be declared for `{}`: a type that a `const` body creates cannot have `@deinit`, `@copy`, `@clone` or `@send` yet.", &.{
                 v(name.name), v(parent_name)}, parent);
         }
         if (type_const.resolved) {
@@ -1703,7 +1703,7 @@ pub fn ensureDeclNamePath(c: *cy.Chunk, mod: *cy.Sym, parent_opt: ?*ast.Node, na
             if (!type_const.owns_type) {
                 const type_n = try c.sema.allocTypeName(type_const.type);
                 defer c.alloc.free(type_n);
-                return c.reportErrorFmt("`{}` can not be declared for `{}`: the `const` body returns the existing type `{}`. Declare it for `{}`.", &.{
+                return c.reportErrorFmt("`{}` cannot be declared for `{}`: the `const` body returns the existing type `{}`. Declare it for `{}`.", &.{
                     v(name.name), v(parent_name), v(type_n), v(type_n)}, parent);
             }
             sym = @ptrCast(type_const.type.sym());
@@ -1711,7 +1711,7 @@ pub fn ensureDeclNamePath(c: *cy.Chunk, mod: *cy.Sym, parent_opt: ?*ast.Node, na
     }
     if (sym.getMod() == null) {
         // A function, a global or a constant. The callers take the module of the parent (F-199).
-        return c.reportErrorFmt("Can not declare `{}` for `{}`: `{}` is not a type. A method `fn (&T) name()` or a member `fn T :: name()` is declared for a type of this module.", &.{v(name.name), v(parent_name), v(parent_name)}, parent);
+        return c.reportErrorFmt("Cannot declare `{}` for `{}`: `{}` is not a type. A method `fn (&T) name()` or a member `fn T :: name()` is declared for a type of this module.", &.{v(name.name), v(parent_name), v(parent_name)}, parent);
     }
     return .{
         .name = name,
@@ -1737,7 +1737,7 @@ const late_decl_hooks = std.StaticStringMap(void).initComptime(.{
 ///
 /// A `use` of this source names a symbol of another module, which does not take declarations.
 fn lateDeclParent(c: *cy.Chunk, alias: *cy.sym.UseAlias, parent_name: []const u8, name: []const u8, parent: *ast.Node) !*cy.Sym {
-    const other_module = "Can not declare `{}` for `{}`: `{}` belongs to another module. A method or a member of a type is declared in the module that declares the type.";
+    const other_module = "Cannot declare `{}` for `{}`: `{}` belongs to another module. A method or a member of a type is declared in the module that declares the type.";
     if (alias.decl != null or !alias.resolved) {
         return c.reportErrorFmt(other_module, &.{v(name), v(parent_name), v(parent_name)}, parent);
     }
@@ -1767,7 +1767,7 @@ fn lateDeclParent(c: *cy.Chunk, alias: *cy.sym.UseAlias, parent_name: []const u8
         return c.reportErrorFmt(other_module, &.{v(name), v(parent_name), v(parent_name)}, parent);
     }
     if (late_decl_hooks.has(name)) {
-        return c.reportErrorFmt("Can not declare `{}` for `{}` after the input that declares `{}`. The code that the session compiled since then destroys, copies and sends a `{}` without it. Declare the type again, together with `{}`.", &.{
+        return c.reportErrorFmt("Cannot declare `{}` for `{}` after the input that declares `{}`. The code that the session compiled since then destroys, copies and sends a `{}` without it. Declare the type again, together with `{}`.", &.{
             v(name), v(parent_name), v(parent_name), v(parent_name), v(name),
         }, parent);
     }

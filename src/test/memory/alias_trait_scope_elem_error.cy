@@ -25,7 +25,7 @@ h := mk('q')
 f(BX{d=h, h=h}, h, h)
 
 --cytest: error
---CompileError: A `scope` call borrows the object of `d`, which it takes as a trait object, and a local or a call that can change the object can not keep the borrow it returns. Read the value in the same expression, or take the concrete type.
+--CompileError: A `scope` call borrows the object of `d`, which it takes as a trait object. The borrow that it returns cannot be kept by a local, or by a call that can change the object. Read the value in the same expression, or take the concrete type.
 --
 --@MainPath():23:20:
 --    print(use1(&go(d)[0], h))

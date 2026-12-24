@@ -88,7 +88,7 @@ pub fn checkReturnOwners(c: *cy.Chunk, expr: sema.ExprResult, pending_start: usi
     if (borrowOwner(c, expr)) |owner| {
         if (owner != param) return reportReturnOwner(c, param, node);
     } else if (isBorrowType(expr.type)) {
-        return c.reportError("Expected parent lifetime local.", node);
+        return c.reportError("Cannot tell which value the returned borrow points into.", node);
     }
     // The value can not point into a local of the function: a place in a local (`&w.x`, also of a parameter that is
     // passed by value), or a borrow that a local container holds of one (`h := H{b=&w.x}`, `placeStart`).
@@ -240,7 +240,7 @@ pub fn pointsIntoFrame(c: *cy.Chunk, expr: sema.ExprResult) bool {
 
 fn reportReturnOwner(c: *cy.Chunk, param: sema.LocalId, node: *ast.Node) anyerror {
     const param_name = c.varStack.items[param].name();
-    return c.reportErrorFmt("Expected to return a borrow from the same scope as `{}`.", &.{v(param_name)}, node);
+    return c.reportErrorFmt("The returned borrow must point to what the `scope` parameter `{}` borrows.", &.{v(param_name)}, node);
 }
 
 /// Notes the owner of a borrow that becomes a part of a value (a field of a literal, a branch of an `if` expression, a
@@ -423,7 +423,7 @@ pub fn joinBranchBodyOwner(c: *cy.Chunk, cur: ?sema.LocalId, res: sema.ExprResul
     if (res.type.info.borrow_only) {
         if (borrowOwner(c, res)) |owner| {
             if (owner >= branch_var_start) {
-                return c.reportError("The value of a branch can not borrow from a temporary value of the branch. Keep the value in a local before the expression.", node);
+                return c.reportError("The value of a branch cannot borrow from a temporary value of the branch. Keep the value in a local before the expression.", node);
             }
         }
     }
@@ -437,7 +437,7 @@ pub fn joinCaseOwner(c: *cy.Chunk, cur: ?sema.LocalId, res: sema.ExprResult, cas
         if (borrowOwner(c, res)) |owner| {
             if (owner >= case_var_start) {
                 const name = c.varStack.items[owner].name();
-                return c.reportErrorFmt("The result of `switch` can not outlive `{}`.", &.{v(name)}, node);
+                return c.reportErrorFmt("The result of `switch` cannot outlive `{}`.", &.{v(name)}, node);
             }
         }
     }
@@ -520,10 +520,10 @@ fn checkLoopOwner(c: *cy.Chunk, id: sema.LocalId, written: sema.LocalId, gained:
         const name = c.varStack.items[id].name();
         const owner_name = c.varStack.items[gained].name();
         if (try loopNamesAgain(c, b.node, id, written) and !try loopKeepsHeldBorrow(c, b, id, written, gained)) {
-            return c.reportErrorFmt("`{}` gets a borrow of `{}` in this loop that it did not hold when the loop began, and the loop uses `{}` again: the next iteration would use that borrow before the checker sees it. Declare `{}` in the loop, or keep an index or a reference (`^T`) instead.", &.{v(name), v(owner_name), v(name), v(name)}, node);
+            return c.reportErrorFmt("`{}` gets a borrow of `{}` in this loop that it did not hold when the loop began, and the loop uses `{}` again. The next iteration would use that borrow before the checker sees it. Declare `{}` in the loop, or keep an index or a reference (`^T`) instead.", &.{v(name), v(owner_name), v(name), v(name)}, node);
         }
         if (!heldByHidden(c, gained, b.varStart) and try loopNamesOwner(c, b.node, gained, node)) {
-            return c.reportErrorFmt("`{}` gets a borrow of `{}` in this loop that it did not hold when the loop began, and the loop names `{}` elsewhere: the next iteration could change `{}` before the checker sees the borrow. Declare `{}` in the loop, or keep an index or a reference (`^T`) instead.", &.{v(name), v(owner_name), v(owner_name), v(owner_name), v(name)}, node);
+            return c.reportErrorFmt("`{}` gets a borrow of `{}` in this loop that it did not hold when the loop began, and the loop names `{}` elsewhere. The next iteration could change `{}` before the checker sees the borrow. Declare `{}` in the loop, or keep an index or a reference (`^T`) instead.", &.{v(name), v(owner_name), v(owner_name), v(owner_name), v(name)}, node);
         }
     }
 }
@@ -902,7 +902,7 @@ pub fn addFieldBorrowLoan(c: *cy.Chunk, left: sema.ExprResult, right: sema.ExprR
             const right_ir = cy.sema_assign.multiOrigIr(c, right);
             if (borrowsGlobalPlace(c, right_ir) and storesManagedGlobal(right_ir)) {
                 const name = c.varStack.items[target].name();
-                return c.reportErrorFmt("`{}` would keep a borrow of a global that manages memory for the caller, which can not check it. Take the borrow as an argument (`set(&&w, &G)`) instead.", &.{v(name)}, right_ir.node);
+                return c.reportErrorFmt("`{}` would keep a borrow of a global that manages memory for the caller, but the caller cannot check it. Take the borrow as an argument (`set(&&w, &G)`) instead.", &.{v(name)}, right_ir.node);
             }
             return;
         }
@@ -1208,7 +1208,7 @@ pub fn checkOuterHeld(c: *cy.Chunk, owner: sema.LocalId, field: u16, node: *ast.
         if (h.receiver and (h.into or h.sees_change)) continue;
         if (h.field < sema.borrow_field_whole and field < sema.borrow_field_whole and h.field != field) continue;
         const what: []const u8 = if (h.receiver) "the receiver " else "";
-        return c.reportErrorFmt("Cannot borrow `{}` exclusively while {}`{}` is still borrowed in this expression: it would see the change. Assign the inner call to a local first.", &.{v(trimBorrowText(c.nodeString(node))), v(what), v(heldBorrowName(c, h))}, node);
+        return c.reportErrorFmt("Cannot borrow `{}` exclusively while {}`{}` is still borrowed in this expression, because that borrow would see the change. Assign the inner call to a local first.", &.{v(trimBorrowText(c.nodeString(node))), v(what), v(heldBorrowName(c, h))}, node);
     }
 }
 
@@ -1465,7 +1465,7 @@ pub fn checkSharedBorrowOf(c: *cy.Chunk, local: sema.LocalId, node: *ast.Node) !
     const b = otherBorrows(c, local);
     if (b.ex > 0) {
         const name = c.varStack.items[b.owner].name();
-        return c.reportErrorFmt("Cannot borrow `{}`. There is an active exclusive borrow to it.", &.{v(name)}, node);
+        return c.reportErrorFmt("Cannot borrow `{}` while an exclusive borrow of it is alive.", &.{v(name)}, node);
     }
 }
 
@@ -1483,7 +1483,7 @@ pub fn checkExclusiveBorrowOfField(c: *cy.Chunk, local: sema.LocalId, field: u16
         if (loan.local != local) continue;
         const owner = c.varStack.items[loan.owner];
         if (@as(usize, owner.active_borrows) + owner.active_ex_borrows > 1) {
-            return c.reportErrorFmt("Expected exclusive access. There is another active borrow to `{}`.", &.{v(owner.name())}, node);
+            return c.reportErrorFmt("This needs exclusive access to `{}`, but another borrow of it is alive.", &.{v(owner.name())}, node);
         }
     }
     const b = otherBorrows(c, local);
@@ -1511,7 +1511,7 @@ pub fn checkExclusiveBorrowOfField(c: *cy.Chunk, local: sema.LocalId, field: u16
         if (left == 0) return;
     }
     const name = c.varStack.items[b.owner].name();
-    return c.reportErrorFmt("Expected exclusive access. There is another active borrow to `{}`.", &.{v(name)}, node);
+    return c.reportErrorFmt("This needs exclusive access to `{}`, but another borrow of it is alive.", &.{v(name)}, node);
 }
 
 /// Whether the borrow of `local` was read through the borrow container `via`.
@@ -1527,7 +1527,7 @@ fn isBorrowVia(c: *cy.Chunk, local: sema.LocalId, via: sema.LocalId) bool {
 pub fn checkSharedBorrow(c: *cy.Chunk, owner: sema.LocalId, node: *ast.Node) !void {
     if (c.varStack.items[owner].active_ex_borrows > 0) {
         const name = c.varStack.items[owner].name();
-        return c.reportErrorFmt("Cannot borrow `{}`. There is an active exclusive borrow to it.", &.{v(name)}, node);
+        return c.reportErrorFmt("Cannot borrow `{}` while an exclusive borrow of it is alive.", &.{v(name)}, node);
     }
 }
 
@@ -1535,7 +1535,7 @@ pub fn checkSharedBorrow(c: *cy.Chunk, owner: sema.LocalId, node: *ast.Node) !vo
 pub fn checkExclusiveBorrow(c: *cy.Chunk, owner: sema.LocalId, node: *ast.Node) !void {
     const local = c.varStack.items[owner];
     if (local.active_borrows > 0 or local.active_ex_borrows > 0) {
-        return c.reportErrorFmt("Expected exclusive access. There is another active borrow to `{}`.", &.{v(local.name())}, node);
+        return c.reportErrorFmt("This needs exclusive access to `{}`, but another borrow of it is alive.", &.{v(local.name())}, node);
     }
 }
 
@@ -1704,9 +1704,9 @@ fn checkFieldOwner(c: *cy.Chunk, root: sema.LocalId, owner: sema.LocalId, node: 
                 // end before it: the caller knows only that the value can borrow the `scope` argument
                 // (`sema_func.ArgBorrows.lendScopeArg`).
                 if (owner_local.lifetime.kind == .temp) {
-                    return c.reportError("The result can not borrow from a temporary value.", node);
+                    return c.reportError("The result cannot borrow from a temporary value.", node);
                 }
-                return c.reportErrorFmt("The value behind `{}` can not outlive `{}`.", &.{v(root_local.name()), v(owner_local.name())}, node);
+                return c.reportErrorFmt("The value behind `{}` cannot outlive `{}`.", &.{v(root_local.name()), v(owner_local.name())}, node);
             },
             else => {},
         }
@@ -1731,11 +1731,11 @@ fn checkOwnerOutlives(c: *cy.Chunk, var_idx: sema.LocalId, owner: sema.LocalId, 
     const owner_local = c.varStack.items[owner];
     const local = c.varStack.items[var_idx];
     if (owner_local.lifetime.kind == .temp) {
-        return c.reportError("The result can not borrow from a temporary value.", node);
+        return c.reportError("The result cannot borrow from a temporary value.", node);
     }
     if (owner_local.lifetime.kind == .block and local.lifetime.kind == .block and
         owner_local.lifetime.block_depth > local.lifetime.block_depth) {
-        return c.reportErrorFmt("`{}` can not outlive `{}`.", &.{v(local.name()), v(owner_local.name())}, node);
+        return c.reportErrorFmt("`{}` cannot outlive `{}`.", &.{v(local.name()), v(owner_local.name())}, node);
     }
 }
 
@@ -1805,7 +1805,7 @@ pub fn checkExBorrowConst(c: *cy.Chunk, place: sema.ExprResult, place_n: *ast.No
         whole = len == 0 and wholePlace(place_n, next_n);
     }
     const part = if (whole) "" else "a part of ";
-    return c.reportErrorFmt("Cannot exclusively borrow {}the constant `{}`. It is copied at each use; declare it with `global` to change it.", &.{v(part), v(name)}, place_n);
+    return c.reportErrorFmt("Cannot exclusively borrow {}the constant `{}`, which is copied at each use. Declare it with `global` to change it.", &.{v(part), v(name)}, place_n);
 }
 
 /// Whether `place_n` is the access that ends with the name `last` (`m.C`, `(m.C)`), not a part of what it names.
@@ -1851,7 +1851,7 @@ pub fn sema_ex_borrow2(c: *cy.Chunk, child: sema.ExprResult, ex_borrow_t: *cy.Ty
         if (borrowsIntoGlobalBuffer(c, eff_child.ir)) {
             // A type without an empty value can not be taken out for the call (`sema_move.takeGlobal`).
             const place = c.nodeString(node);
-            return c.reportErrorFmt("Cannot exclusively borrow `{}`, a value inside a list or a map that a global holds: the function that gets the borrow can change the global by its name and move the value. Assign to its fields in place, or copy the value into a local and assign it back: `v := {}`, change `v`, `{} = v`.", &.{v(place), v(place), v(place)}, node);
+            return c.reportErrorFmt("Cannot exclusively borrow `{}`, a value inside a list or a map that a global holds. The function that gets the borrow can change the global by its name and move the value. Assign to its fields in place, or copy the value into a local and assign it back: `v := {}`, change `v`, `{} = v`.", &.{v(place), v(place), v(place)}, node);
         }
         return c.reportError("Expected parent local.", node);
     };
@@ -1867,7 +1867,7 @@ pub fn sema_ex_borrow2(c: *cy.Chunk, child: sema.ExprResult, ex_borrow_t: *cy.Ty
         for (c.call_arg_borrows.items[0..@min(c.call_arg_borrows_call, c.call_arg_borrows.items.len)]) |h| {
             if (h.local != owner or !h.into or h.receiver) continue;
             if (h.field < sema.borrow_field_whole and field < sema.borrow_field_whole and h.field != field) continue;
-            return c.reportErrorFmt("Cannot borrow `{}` exclusively in a call that also borrows `{}`: the call can grow or clear it and move what the borrow points to. Read `{}` into a local first.", &.{v(trimBorrowText(c.nodeString(node))), v(heldBorrowName(c, h)), v(heldBorrowName(c, h))}, node);
+            return c.reportErrorFmt("Cannot borrow `{}` exclusively in a call that also borrows `{}`. The call can grow or clear it and move what the borrow points to. Read `{}` into a local first.", &.{v(trimBorrowText(c.nodeString(node))), v(heldBorrowName(c, h)), v(heldBorrowName(c, h))}, node);
         }
         try checkOuterHeld(c, owner, field, node);
     }
@@ -2126,7 +2126,7 @@ pub fn borrowsGlobalPlace(c: *cy.Chunk, expr: *ir.Expr) bool {
 }
 
 pub fn reportGlobalBufferBorrow(c: *cy.Chunk, node: *ast.Node) anyerror {
-    return c.reportErrorFmt("`{}` borrows into a list or a map that a global holds, and a call can change the global and move what the borrow points to. Use the borrow in the statement that takes it (`G[k] += v`, `G.get_or_put(k, v).* += 1`), or copy the value.", &.{v(c.nodeString(node))}, node);
+    return c.reportErrorFmt("`{}` borrows into a list or a map that a global holds, but a call can change the global and move what the borrow points to. Use the borrow in the statement that takes it (`G[k] += v`, `G.get_or_put(k, v).* += 1`), or copy the value.", &.{v(c.nodeString(node))}, node);
 }
 
 /// The global that `expr` is a place in, through the fields and the `[N]T` elements stored in the global itself.
@@ -2165,7 +2165,7 @@ fn reportGlobalExBorrow(c: *cy.Chunk, global_ir: *ir.Expr, type_: *cy.Type, node
     const name = global_ir.cast(.global).sym.name();
     const type_name = try c.sema.allocTypeName(type_);
     defer c.alloc.free(type_name);
-    return c.reportErrorFmt("Cannot exclusively borrow the global `{}`: a function could reach it by its name while it holds the borrow, and an assignment to it frees the memory that `{}` owns. Copy it into a local and assign it back: `g := {}`, change `g`, `{} = g`.", &.{v(name), v(type_name), v(name), v(name)}, node);
+    return c.reportErrorFmt("Cannot exclusively borrow the global `{}`. A function could reach it by its name while it holds the borrow, and an assignment to it frees the memory that `{}` owns. Copy it into a local and assign it back: `g := {}`, change `g`, `{} = g`.", &.{v(name), v(type_name), v(name), v(name)}, node);
 }
 
 pub fn sema_ex_borrow(c: *cy.Chunk, child: sema.ExprResult, node: *ast.Node) !sema.ExprResult {

@@ -26,7 +26,7 @@ fn pick(c bool):
 pick(true)
 
 --cytest: error
---CompileError: `&(if (c) G.items() else G.items())[0]` borrows into a list or a map that a global holds, and a call can change the global and move what the borrow points to. Use the borrow in the statement that takes it (`G[k] += v`, `G.get_or_put(k, v).* += 1`), or copy the value.
+--CompileError: `&(if (c) G.items() else G.items())[0]` borrows into a list or a map that a global holds, but a call can change the global and move what the borrow points to. Use the borrow in the statement that takes it (`G[k] += v`, `G.get_or_put(k, v).* += 1`), or copy the value.
 --
 --@MainPath():22:10:
 --    r := &(if (c) G.items() else G.items())[0]

@@ -81,7 +81,7 @@ pub const Module = struct {
 };
 
 pub fn reportDupSym(c: *cy.Chunk, sym: *cy.Sym, name: []const u8, decl: ?*ast.Node) !void {
-    const id = try c.addReportFmt("`{}` has already been declared as a `{}`", &.{v(name), v(sym.type)}, decl);
+    const id = try c.addReportFmt("`{}` has already been declared as a `{}`.", &.{v(name), v(sym.type)}, decl);
     var last = &c.compiler.reports.items[id];
     // A field or a case does not keep its declaration. The report then has no "First declared at".
     if (sym.declNodeOrNull()) |first_decl| {
@@ -377,7 +377,7 @@ pub fn resolveUserLambda(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {
         const what: []const u8 = if (sig.ret.kind() == .borrow) "a borrow" else "a borrow container";
         const name = try c.sema.allocTypeName(sig.ret);
         defer c.alloc.free(name);
-        return c.reportErrorFmt("A lambda can not return {} (`{}`). Declare a named function with a `scope` parameter and a `scope` return type.", &.{v(what), v(name)}, ret_n orelse decl);
+        return c.reportErrorFmt("A lambda cannot return {} (`{}`). Declare a named function with a `scope` parameter and a `scope` return type.", &.{v(what), v(name)}, ret_n orelse decl);
     }
     func.sig = sig;
     func.info.resolved = true;
@@ -521,7 +521,7 @@ pub fn reserveFunc(
     };
     if (config.is_method) {
         if (parent.type == .template) {
-            return c.reportErrorFmt("A method must be bound to a template's instance `{}[]`.", &.{v(parent.name())}, @ptrCast(decl));
+            return c.reportErrorFmt("A method of a template must be declared for its instance `{}[]`.", &.{v(parent.name())}, @ptrCast(decl));
         }
     }
     const func = try c.createFunc(.unresolved, @ptrCast(sym), config, @ptrCast(decl));
@@ -631,7 +631,7 @@ fn checkCompareMethod(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {
         defer c.alloc.free(type_name);
         const ret_name = try c.sema.allocTypeName(sig.ret);
         defer c.alloc.free(ret_name);
-        return c.reportErrorFmt("The comparison operator `{}` must borrow its operands, since `{}` can not be copied: `fn (&{}) `{}`(o &{}) -> {}`.", &.{
+        return c.reportErrorFmt("The comparison operator `{}` must borrow its operands, since `{}` cannot be copied: `fn (&{}) `{}`(o &{}) -> {}`.", &.{
             v(name), v(type_name), v(type_name), v(name), v(type_name), v(ret_name),
         }, func.decl);
     }
@@ -847,7 +847,7 @@ pub fn check_sym_visible(c: *cy.Chunk, sym: *cy.Sym, node: *ast.Node) !void {
     }
     const kind: []const u8 = if (sym.type == .field) "field" else "symbol";
     const parent_name = try cy.sym.formatSymName(c.sema, &cy.tempBuf, sym.parent.?, .{ .from = c });
-    return c.reportErrorFmt("Can not access the private {} `{}` in `{}`. A symbol declared with `-` is only visible to the module that declares it.", &.{v(kind), v(sym.name()), v(parent_name)}, node);
+    return c.reportErrorFmt("Cannot access the private {} `{}` in `{}`. A symbol declared with `-` is only visible to the module that declares it.", &.{v(kind), v(sym.name()), v(parent_name)}, node);
 }
 
 /// Note that resolved refers to a resolved symbol path and not the underlying symbol content.
@@ -1024,11 +1024,11 @@ pub fn getResolvedSymOrFail(c: *cy.Chunk, modSym: *cy.Sym, name: []const u8, nod
     return (try c.getResolvedSym(modSym, name, node)) orelse {
         if (modSym.getMod() == null) {
             const mod_name = try cy.sym.formatSymName(c.sema, &cy.tempBuf, modSym, .{ .from = c });
-            return c.reportErrorFmt("Can not access `{}` from parent `{}`. Parent is not a module.", &.{v(name), v(mod_name)}, node);
+            return c.reportErrorFmt("Cannot access `{}` from `{}`, which is not a module.", &.{v(name), v(mod_name)}, node);
         } else {
             const mod_name = try cy.sym.formatSymName(c.sema, &cy.tempBuf, modSym.resolved(), .{ .from = c });
             const hint = try sema_hint.suggestModuleSym(c, modSym, name, node);
-            return c.reportErrorFix("Can not find the symbol `{}` in `{}`.{}", &.{v(name), v(mod_name), v(hint)}, node, sema_hint.suggestedFix(c, name, node));
+            return c.reportErrorFix("Cannot find the symbol `{}` in `{}`.{}", &.{v(name), v(mod_name), v(hint)}, node, sema_hint.suggestedFix(c, name, node));
         }
     };
 }
@@ -1039,7 +1039,7 @@ pub fn checkResolvedSymIsDistinct(c: *cy.Chunk, sym: *cy.Sym, node: *ast.Node) !
         return;
     }
     // More than one func for sym.
-    return c.reportErrorFmt("Symbol `{}` is ambiguous. There are multiple functions with the same name.", &.{v(sym.name())}, node);
+    return c.reportErrorFmt("The symbol `{}` is ambiguous. There are several functions with this name.", &.{v(sym.name())}, node);
 }
 
 pub fn accessResolvedSym(c: *cy.Chunk, rec_t: *cy.Type, name: []const u8, node: *ast.Node) !?*cy.Sym {
@@ -1061,7 +1061,7 @@ pub fn accessResolvedSymOrFail(c: *cy.Chunk, rec_t: *cy.Type, name: []const u8, 
         const type_name = try c.sema.allocTypeName(rec_t);
         defer c.alloc.free(type_name);
         const hint = try cy.sema_hint.suggestMember(c, rec_t, name, node);
-        return c.reportErrorFix("Can not find the symbol `{}` for `{}`.{}", &.{v(name), v(type_name), v(hint)}, node, cy.sema_hint.suggestedFix(c, name, node));
+        return c.reportErrorFix("Cannot find the symbol `{}` for `{}`.{}", &.{v(name), v(type_name), v(hint)}, node, cy.sema_hint.suggestedFix(c, name, node));
     };
 }
 

@@ -16,7 +16,7 @@ fn f():
 f()
 
 --cytest: error
---CompileError: Cannot move `p`. There is an active borrow to it.
+--CompileError: Cannot move `p` while a borrow of it is alive.
 --
 --@MainPath():14:15:
 --    drop(move p)

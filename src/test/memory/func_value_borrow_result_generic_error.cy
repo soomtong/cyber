@@ -7,7 +7,7 @@ fn ap(f %F, d ^E) -> str: return f(d)[0]
 print(ap(go, ^E{xs={'a'}}))
 
 --cytest: error
---CompileError: A call of a function value can not return a borrow container: the result is not tied to an argument. Call the function by its name.
+--CompileError: A call of a function value cannot return a borrow container, because the result is not tied to an argument. Call the function by its name.
 --
 --@MainPath():6:34:
 --fn ap(f %F, d ^E) -> str: return f(d)[0]

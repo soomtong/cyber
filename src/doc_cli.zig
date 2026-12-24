@@ -281,7 +281,7 @@ pub fn main(alloc: std.mem.Allocator, args: []const []const u8, version: []const
                 return write(out.items);
             }
             const res = exportSkill(alloc, &toc, &guide, dir, version) catch |err| {
-                std.debug.print("error: can not write the skill in `{s}`: {s}\n", .{ dir, @errorName(err) });
+                std.debug.print("error: cannot write the skill in `{s}`: {s}\n", .{ dir, @errorName(err) });
                 return 1;
             };
             switch (res) {
@@ -323,7 +323,7 @@ pub fn main(alloc: std.mem.Allocator, args: []const []const u8, version: []const
             return 2;
         },
         .conflict => |pair| {
-            std.debug.print("error: `{s}` can not be used with `{s}`\n\n{s}", .{ pair[1], pair[0], usage });
+            std.debug.print("error: `{s}` cannot be used with `{s}`\n\n{s}", .{ pair[1], pair[0], usage });
             return 2;
         },
     };

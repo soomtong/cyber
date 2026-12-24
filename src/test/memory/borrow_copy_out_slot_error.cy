@@ -14,7 +14,7 @@ if true:
 print(pp.*.*)
 
 --cytest: error
---CompileError: `pp` can not outlive `h`.
+--CompileError: `pp` cannot outlive `h`.
 --
 --@MainPath():13:10:
 --    pp = &h.b

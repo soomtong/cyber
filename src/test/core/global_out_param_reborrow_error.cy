@@ -21,7 +21,7 @@ fn f():
 f()
 
 --cytest: error
---CompileError: `out` would keep a borrow of a global that manages memory for the caller, which can not check it. Take the borrow as an argument (`set(&&w, &G)`) instead.
+--CompileError: `out` would keep a borrow of a global that manages memory for the caller, but the caller cannot check it. Take the borrow as an argument (`set(&&w, &G)`) instead.
 --
 --@MainPath():13:11:
 --    o.p = &G

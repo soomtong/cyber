@@ -7,7 +7,7 @@ s := pick(1, 2, 3, 4, 5, 6, 7, 8, 9, xs[1..])
 print(s.len())
 
 --cytest: error
---CompileError: Cannot assign to local `s` with a value that has a shorter lifetime.
+--CompileError: Cannot assign to local `s` a value that has a shorter lifetime.
 --
 --@MainPath():6:6:
 --s := pick(1, 2, 3, 4, 5, 6, 7, 8, 9, xs[1..])

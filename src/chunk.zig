@@ -776,7 +776,7 @@ pub const Chunk = struct {
 
     pub fn checkJump(self: *Chunk, dist: usize, max: u32, node: ?*ast.Node) !u16 {
         if (dist > max) {
-            return self.reportErrorFmt("Function body too large. A jump can span at most {} bytecode slots. Move part of the body into another function.", &.{v(max)}, node);
+            return self.reportErrorFmt("The function body is too large. A jump can span at most {} bytecode slots. Move part of the body into another function.", &.{v(max)}, node);
         }
         return @intCast(dist);
     }

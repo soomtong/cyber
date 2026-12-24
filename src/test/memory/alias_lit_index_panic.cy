@@ -20,7 +20,7 @@ m := G
 print(usem([1]W{W{p=&m.*}}[0].p))
 
 --cytest: panic
---panic: Cannot change `G.xs` while a call or a loop up the stack borrows `m.*`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `G.xs` while a call or a loop up the stack borrows `m.*`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():8:5 grow:

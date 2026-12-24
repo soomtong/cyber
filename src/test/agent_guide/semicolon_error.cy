@@ -2,7 +2,7 @@
 x := 1; y := 2
 
 --cytest: error
---ParseError: Expected end of line or file. Got semicolon.
+--ParseError: Expected the end of the line or file, found semicolon.
 --
 --@MainPath():2:7:
 --x := 1; y := 2

@@ -3,7 +3,7 @@ type U cunion:
     case a float
 
 --cytest: error
---CompileError: `a` has already been declared as a `union_case`
+--CompileError: `a` has already been declared as a `union_case`.
 --
 --@MainPath():3:5:
 --    case a float

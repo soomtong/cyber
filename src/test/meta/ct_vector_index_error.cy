@@ -6,7 +6,7 @@ fn h() -> int:
 const z = h()
 
 --cytest: error
---CompileError: Index out of bounds. Index `3` is not in range `0..3`.
+--CompileError: The index `3` is out of bounds. It must be in the range `0..3`.
 --
 --@MainPath():3:7:
 --    v[3] += 1

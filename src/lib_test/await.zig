@@ -791,7 +791,7 @@ test "cl_vm_abandon drops a suspended eval, and the VM takes the next eval." {
     {
         const report = C.vm_error_summary(vm);
         defer C.vm_freeb(vm, report);
-        try zt.eq(true, std.mem.startsWith(u8, report, "panic: Abandoned while awaiting a future."));
+        try zt.eq(true, std.mem.startsWith(u8, report, "panic: The evaluation was abandoned while it awaited a future."));
         try zt.expect(std.mem.indexOf(u8, report, " ask:") != null);
     }
     // Nothing to abandon or to resume.

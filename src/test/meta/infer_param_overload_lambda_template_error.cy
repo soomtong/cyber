@@ -8,7 +8,7 @@ fn conv(x float, f fn(float) -> float) -> str:
 print(conv(1, |x| x > 0))
 
 --cytest: error
---CompileError: Expected type `str`, got `bool`.
+--CompileError: Expected type `str`, found `bool`.
 --
 --@MainPath():8:19:
 --print(conv(1, |x| x > 0))

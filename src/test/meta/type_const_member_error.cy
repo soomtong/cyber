@@ -11,7 +11,7 @@ fn (&Path) is_abs() -> bool:
     return self.text.starts_with('/')
 
 --cytest: error
---CompileError: `is_abs` can not be declared for `Path`: the `const` body returns the existing type `UnixPath`. Declare it for `UnixPath`.
+--CompileError: `is_abs` cannot be declared for `Path`: the `const` body returns the existing type `UnixPath`. Declare it for `UnixPath`.
 --
 --@MainPath():10:1:
 --fn (&Path) is_abs() -> bool:

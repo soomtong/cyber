@@ -6,7 +6,7 @@ const n = size(true, [3]int{1, 2, 3})
 print(n)
 
 --cytest: error
---CompileError: Expected type `[3]bool`. Found `[3]int`.
+--CompileError: Expected type `[3]bool`, found `[3]int`.
 --
 --@MainPath():5:22:
 --const n = size(true, [3]int{1, 2, 3})

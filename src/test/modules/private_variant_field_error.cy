@@ -3,7 +3,7 @@ b := p.Box[int]{v=1}
 _ = b.tag
 
 --cytest: error
---CompileError: Can not access the private field `tag` in `Box[int]`. A symbol declared with `-` is only visible to the module that declares it.
+--CompileError: Cannot access the private field `tag` in `Box[int]`. A symbol declared with `-` is only visible to the module that declares it.
 --
 --@MainPath():3:7:
 --_ = b.tag

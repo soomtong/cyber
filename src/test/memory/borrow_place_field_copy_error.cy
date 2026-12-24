@@ -16,7 +16,7 @@ if true:
 print(r.b.*)
 
 --cytest: error
---CompileError: `r` can not outlive `h`.
+--CompileError: `r` cannot outlive `h`.
 --
 --@MainPath():15:9:
 --    r = h

@@ -12,7 +12,7 @@ fn name(x float) -> str:
 print(map([]int{1, 2}, name))
 
 --cytest: error
---CompileError: Expected type `fn(int) -> str`. Found `fn(float) -> str`.
+--CompileError: Expected type `fn(int) -> str`, found `fn(float) -> str`.
 --
 --@MainPath():12:24:
 --print(map([]int{1, 2}, name))

@@ -38,24 +38,24 @@ Habits from Python, Rust, JavaScript and older Cyber, each with the Cyber form. 
 - `class P:` becomes `type P:` with a field per line such as `name str`. A method is `fn (&P) m():`.
 - `import os`, `from os import path` become `use os`. For a file: `use g 'geo.cy'`.
 - `x = 1` for a new variable becomes `x := 1`. `x = 2` only changes a variable that exists.
-- `if __name__ == '__main__': main()` becomes top-level statements, or `fn main():` alone, which runs without a call ('Body statement is not allowed when main function is declared.'). A failure of `main` is written `fn main() -> !void:`.
+- `if __name__ == '__main__': main()` becomes top-level statements, or `fn main():` alone, which runs without a call ('A program with a `main` function cannot have statements or local variables at the top level. Move this into `main`.'). A failure of `main` is written `fn main() -> !void:`.
 - `let mut x = 1`, `var x = 1`, `my x = 1` become `x := 1`, or `var x int = 1` for a type.
 - `elif c:` and `else if c:` become `else c:`.
 - `for x in xs:`, `for i, x in enumerate(xs):`, `for i in range(n):` become `for xs |x|:`, `for xs |i, x|:`, `for 0..n |i|:`.
-- `f"{x}"` and `'$(x)'` become `'%{x}'` (`f"{x}"` in a call: 'Expected closing parenthesis.'; `'$(x)'` is no error and prints `$(x)`).
-- `a if c else b` and `c ? a : b` become `if (c) a else b` (`a if c else b`: 'Expected end of line or file. Got ...'; `c ? a : b`: 'Expected `else`.').
-- `x in xs` becomes `xs.contains(x)` (in a call: 'Expected closing parenthesis.').
+- `f"{x}"` and `'$(x)'` become `'%{x}'` (`f"{x}"` in a call: 'Expected `)`.'; `'$(x)'` is no error and prints `$(x)`).
+- `a if c else b` and `c ? a : b` become `if (c) a else b` (`a if c else b`: 'Expected the end of the line or file, found ...'; `c ? a : b`: 'Expected `else`.').
+- `x in xs` becomes `xs.contains(x)` (in a call: 'Expected `)`.').
 - `len(xs)` becomes `xs.len()` ('Undeclared variable `len`.').
 - `[1, 2, 3]` becomes `{1, 2, 3}`, and an empty list `[]int{}`. `{'a': 1}` becomes `Map[str, int]{a=1}`.
 - `print(a, b)` becomes `print('%{a} %{b}')` ('Expected `1` arguments, found `2`, when calling the function `fn print(...)`').
 - `True`, `False`, `None` become `true`, `false`, `none` ('Undeclared variable `True`.').
-- `a && b`, `a || b` become `a and b`, `a or b` ('Can not find the symbol `&&` for `bool`.'). `&&` and `||` are bitwise.
-- `try:` with `except E:` becomes `try:` with `else |e|:`, around calls that end in `!` ('Expected else block.').
+- `a && b`, `a || b` become `a and b`, `a or b` ('Cannot find the symbol `&&` for `bool`.'). `&&` and `||` are bitwise.
+- `try:` with `except E:` becomes `try:` with `else |e|:`, around calls that end in `!` ('Expected an `else` block after the `try` block.').
 - `raise E()` and `throw error.X` become `return error.Name` in a function that returns `!T`.
 - Rust's `f()?` becomes `f()!` ('Expected `else`.').
 - `match x:` becomes `switch x:` with `case 'A': ...` lines and `else: ...`.
-- `lambda x: x + 1` becomes `fn(x int) -> int => x + 1`, or `|x| x + 1` where the type is known ('Expected end of line or file. Got ...').
-- `# comment` becomes `-- comment`. `x := 1; y := 2` becomes one statement per line ('Expected end of line or file. Got ...').
+- `lambda x: x + 1` becomes `fn(x int) -> int => x + 1`, or `|x| x + 1` where the type is known ('Expected the end of the line or file, found ...').
+- `# comment` becomes `-- comment`. `x := 1; y := 2` becomes one statement per line ('Expected the end of the line or file, found ...').
 - `func f():` becomes `fn f():`. `#[generator] fn f()` becomes `generator fn f()`, and `@name` becomes `symbol.name`.
 
 The Cyber forms together:
@@ -153,7 +153,7 @@ Semantics:
 - Integers and floats are separate types. An arithmetic operator or a comparison with an int and a float converts the int, on either side, and gives a float: `i * f` is `f * i`. Two ints stay ints: `i / 2` is integer division, write `i / 2.0`. Only an expression made of literals alone follows the expected type: `var x float = 7 / 2` is 3.5, but `var x float = 7 / 2 + i / 2` divides integers. An integer literal expression takes the type of a narrower integer beside it on either side and must fit: `2 * 8 + b` is a `byte`, `100 * 3 + b` and `b + -2` are errors. A float does not convert back: `i += f` and `var n int = i * f` are errors, write `int(i * f)`. A float always prints with a fraction: `5.0`, not `5`. Convert with `int(f)` to print `5`.
 - A function cannot read a local variable of the outer scope. Pass it as a parameter, or declare a global with `global g int = 0`.
 - Using a call that returns a value as a statement is an error. To discard the value, write `_ = f()`.
-- A function that returns a value must return on every path. Otherwise: 'Missing return statement.'
+- A function that returns a value must return on every path. Otherwise: 'A path through this function ends without a `return`. Return a value on every path.'
 - There are no default parameter values and no keyword arguments. Use overloading.
 - `return` is not allowed at top level.
 - A list literal without a type takes the type of its first element, and the other elements must have that type: `{1, 'a'}` and `{1.5, 2}` are errors. Write the type: `[]float{1.5, 2}`.
@@ -271,7 +271,7 @@ list comprehensions, the `lambda` keyword (a lambda is written `|a, b| a + b` an
   Large downloads: `res := http.download(url, 'file.zip')!` writes a 2xx body straight to the file (`res.size` bytes; on failure `path` is left as it was; `path` must be a regular file or new); check `res.ok()`, since another status leaves the file alone and its body is in `res.body`.
 - `meta`, `cy` (the Cyber parser), `cli` (the REPL and a VM with the modules of the CLI), `c` and `libc` (FFI) are for advanced use.
 
-An embedding host can refuse a module. Then `use name` fails with 'Failed to load module: name', 'Failed to resolve module `name`.' or a message from the host. Do not retry it; use what the host provides.
+An embedding host can refuse a module. Then `use name` fails with 'Failed to load the module `name`.', 'Failed to resolve the module `name`.' or a message from the host. Do not retry it; use what the host provides.
 
 `cyber doc --api <module>` prints the functions and types of a module with their signatures. An embedding host may give them to you in another way. The manual sections `modules` and `ffi` describe how modules and FFI work.
 
@@ -486,28 +486,28 @@ test.eq(10, clamp(42, 0, 10))
 
 Most compile errors say how to fix the code, for example 'Did you mean starts_with?', 'Write else cond:, not else if cond:', 'Unwrap it with ! first'. Follow those. The errors below do not, so the cause and the fix are given here. Each line is the first line of the error.
 
-- 'Expected end of line or file. Got ...': `lambda x:`, `a if c else b`, a semicolon, two statements on one line. Rewrite in Cyber syntax.
-- 'Expected right operand.': `i++`, `10 // 3`, a `//` comment. Write `i += 1`, `/`, `--`.
+- 'Expected the end of the line or file, found ...': `lambda x:`, `a if c else b`, a semicolon, two statements on one line. Rewrite in Cyber syntax.
+- 'Expected an operand on the right.': `i++`, `10 // 3`, a `//` comment. Write `i += 1`, `/`, `--`.
 - 'Expected `]`.': a list comprehension. Write a `for` loop that appends.
 - 'Expected `,`.' in a function declaration: a default parameter value. Remove it and add an overload.
-- 'Expected closing parenthesis.' in a call: a keyword argument `f(a=1)`, `x in xs`, `f"{x}"`. Pass arguments by position, write `xs.contains(x)` and `'%{x}'`.
-- 'Expected else block.': `except` after `try:`. Write `else |e|:`.
+- 'Expected `)`.' in a call: a keyword argument `f(a=1)`, `x in xs`, `f"{x}"`. Pass arguments by position, write `xs.contains(x)` and `'%{x}'`.
+- 'Expected an `else` block after the `try` block.': `except` after `try:`. Write `else |e|:`.
 - 'Expected `else`.': Rust's `f()?`, or the ternary `c ? a : b`. Write `f()!`, or `if (c) a else b`.
 - 'Expected a target type or at least one element.': an empty `{}`. Write `[]int{}` or `Map[str, int]{}`.
-- 'Expected type `bool`, got `int`.': a truthy condition. Use a comparison.
-- 'Expected type `int`, got `float`.': a float is stored in an int (`i += f`, `var n int = i * 0.5`). An int and a float in one expression give a float. Convert the result with `int(...)`.
+- 'Expected type `bool`, found `int`.': a truthy condition. Use a comparison.
+- 'Expected type `int`, found `float`.': a float is stored in an int (`i += f`, `var n int = i * 0.5`). An int and a float in one expression give a float. Convert the result with `int(...)`.
 - 'Expected `int`, found `float`.': a float in a bitwise operator (`i && f`, `i << f`). Convert it with `int(f)`.
-- 'Variable `x` is already declared in the block.': repeated `:=`. Write `x = ...`.
+- 'The variable `x` is already declared in the block.': repeated `:=`. Write `x = ...`.
 - 'Undeclared variable `x`.' inside a function: an outer local variable. Pass it as a parameter, or use `global`.
 - 'Undeclared variable `abs`.' (also `sum`, `sorted`, `enumerate`, `zip`): a Python builtin that Cyber does not have. Write a loop.
-- 'Can not find the symbol `map` in `[]int`.' (also `filter`): write a loop.
+- 'Cannot find the symbol `map` in `[]int`.' (also `filter`): write a loop.
 - 'Expected `1` arguments, found `2`, when calling the function `fn print(...)`': write `print('%{a} %{b}')`.
-- 'Can not find the symbol `&&` for `bool`.': logical AND. Write `and`.
-- 'Cannot copy ..., type implements `NoCopy`.': copying a `NoCopy` element out of an `Array` (`x := a[0]`). Borrow it with `&a[0]`, or use `[]T`.
-- 'Return statement is not allowed in the main block.': a top-level return. Wrap the code in `fn main():`.
-- 'Missing return statement.': some path has no return. Add a return at the end.
+- 'Cannot find the symbol `&&` for `bool`.': logical AND. Write `and`.
+- 'Cannot copy ...: the type implements `NoCopy`.': copying a `NoCopy` element out of an `Array` (`x := a[0]`). Borrow it with `&a[0]`, or use `[]T`.
+- 'The main block cannot return.': a top-level return. Wrap the code in `fn main():`.
+- 'A path through this function ends without a `return`. Return a value on every path.': some path has no return. Add a return at the end.
 - '`fn` declarations are not allowed here.': a function inside a block. Declare it at the top level.
 
-Runtime panics: 'Out of bounds index: -1' is a negative index (use `xs.last()`), `OutOfBounds` on a slice is a negative or too large bound, and `MissingKey` is `m[k]` on a missing key (use `m.get(k)`).
+Runtime panics: 'The index -1 is out of bounds.' is a negative or too large index or slice bound of a list (use `xs.last()` for the last element), 'Out of bounds.' is the same for a `str`, and 'The map does not have this key.' is `m[k]` on a missing key (use `m.get(k)`).
 
 An error raised inside a template can point to a line of a standard module (the module name and line, such as `core:196:5`) instead of your code. Check the call expression yourself.

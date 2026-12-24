@@ -2,7 +2,7 @@
 const a ^int = ^123
 
 --cytest: error
---CompileError: Expected const eligible type, found `^int`.
+--CompileError: A constant cannot have the type `^int`.
 --
 --@MainPath():2:9:
 --const a ^int = ^123

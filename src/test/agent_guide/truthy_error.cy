@@ -4,7 +4,7 @@ if n:
     print(n)
 
 --cytest: error
---CompileError: Expected type `bool`, got `int`.
+--CompileError: Expected type `bool`, found `int`.
 --
 --@MainPath():3:4:
 --if n:

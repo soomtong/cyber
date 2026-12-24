@@ -5,7 +5,7 @@ print(r.len())
 print(q)
 
 --cytest: error
---CompileError: Expected exclusive access. There is another active borrow to `x`.
+--CompileError: This needs exclusive access to `x`, but another borrow of it is alive.
 --
 --@MainPath():3:6:
 --y := &&x

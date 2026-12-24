@@ -2,7 +2,7 @@ s := 'abc'
 _ = s[-1]
 
 --cytest: panic
---panic: OutOfBounds
+--panic: Out of bounds.
 --
 --[trace]
 --@MainPath():2:5 main:

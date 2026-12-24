@@ -14,7 +14,7 @@ armed = true
 g[0][K{id=1}].append('b')
 
 --cytest: panic
---panic: Cannot change `g` while a call or a loop up the stack borrows `g[0]`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `g` while a call or a loop up the stack borrows `g[0]`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():9:9 K.hash:

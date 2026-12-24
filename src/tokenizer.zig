@@ -633,9 +633,9 @@ pub const Tokenizer = struct {
                             return .{ .stateT = .token };
                         } else if (ch == '\\' and state.stateT == .stringt_expr) {
                             // `"%{s.ends_with(\"b\")}"`: the expression is code, not string content.
-                            try t.reportErrorAt("A backslash can not be used inside `%{...}`: it is code, not part of the string. Write a string there with the other quote: `\"%{f('b')}\"`.", &.{}, start);
+                            try t.reportErrorAt("A backslash cannot be used inside `%{...}`, which is code and not part of the string. Write a string there with the other quote: `\"%{f('b')}\"`.", &.{}, start);
                         } else {
-                            try t.reportErrorAt("unknown character: {} ({}) at {}", &.{ cy.fmt.char(ch), v(ch), v(start) }, start);
+                            try t.reportErrorAt("Unknown character {} ({}) at {}.", &.{ cy.fmt.char(ch), v(ch), v(start) }, start);
                         }
                     },
                 }
@@ -773,7 +773,7 @@ pub const Tokenizer = struct {
         while (true) {
             if (isAtEnd(t)) {
                 if (t.ignoreErrors) return t.unterminatedString(start);
-                try t.reportErrorAt("UnterminatedString", &.{}, save);
+                try t.reportErrorAt("This string is not closed.", &.{}, save);
             }
 
             switch (t.peek()) {
@@ -867,7 +867,7 @@ pub const Tokenizer = struct {
                         if (state.stateT == .stringt_expr and !t.ignoreErrors) {
                             // This string is inside `%{...}` of another one. The state has one level, so the outer
                             // string would be lost.
-                            try t.reportErrorAt("An interpolated string can not contain another interpolated string. Assign the inner string to a variable first.", &.{}, t.nextPos);
+                            try t.reportErrorAt("An interpolated string cannot contain another interpolated string. Assign the inner string to a variable first.", &.{}, t.nextPos);
                         }
                         var next = state;
                         if (state.has_template_expr == 0) {
@@ -903,7 +903,7 @@ pub const Tokenizer = struct {
                     advance(t);
                     if (isAtEnd(t)) {
                         if (t.ignoreErrors) return t.unterminatedString(start);
-                        try t.reportErrorAt("UnterminatedString", &.{}, start);
+                        try t.reportErrorAt("This string is not closed.", &.{}, start);
                     }
                     advance(t);
                 },
@@ -911,9 +911,9 @@ pub const Tokenizer = struct {
                     if (state.string_delim == .single or state.string_delim == .sq_single) {
                         if (t.ignoreErrors) return t.unterminatedString(start);
                         if (state.string_delim == .sq_single) {
-                            try t.reportErrorAt("Encountered new line in single line literal. Write `\\n` for a line break, or use a multi-line string: `\'\'\'...\'\'\'`.", &.{}, t.nextPos);
+                            try t.reportErrorAt("A string in single quotes must end on its line. Write `\\n` for a line break, or use a multi-line string: `\'\'\'...\'\'\'`.", &.{}, t.nextPos);
                         } else {
-                            try t.reportErrorAt("Encountered new line in single line literal. Write `\\n` for a line break, or use a multi-line string: `\"\"\"...\"\"\"`.", &.{}, t.nextPos);
+                            try t.reportErrorAt("A string in double quotes must end on its line. Write `\\n` for a line break, or use a multi-line string: `\"\"\"...\"\"\"`.", &.{}, t.nextPos);
                         }
                     }
                     advance(t);
@@ -954,7 +954,7 @@ pub const Tokenizer = struct {
         while (true) {
             if (isAtEnd(t)) {
                 if (t.ignoreErrors) return false;
-                try t.reportError("Expected raw string.", &.{});
+                try t.reportError("Expected a raw string.", &.{});
             }
             switch (peek(t)) {
                 '`' => {
@@ -981,7 +981,7 @@ pub const Tokenizer = struct {
         while (true) {
             if (isAtEnd(t)) {
                 if (t.ignoreErrors) return false;
-                try t.reportError("Expected raw string.", &.{});
+                try t.reportError("Expected a raw string.", &.{});
             }
             switch (peek(t)) {
                 '`' => {
@@ -990,7 +990,7 @@ pub const Tokenizer = struct {
                 },
                 '\n' => {
                     if (t.ignoreErrors) return false;
-                    try t.reportError("Expected raw string on a single line.", &.{});
+                    try t.reportError("Expected a raw string on a single line.", &.{});
                 },
                 else => {
                     _ = t.consume();
@@ -1096,19 +1096,19 @@ pub const Tokenizer = struct {
             if (ch == 'e') {
                 advance(t);
                 if (isAtEnd(t)) {
-                    return t.reportError("Expected number.", &.{});
+                    return t.reportError("Expected a number.", &.{});
                 }
                 ch = peek(t);
                 if (ch == '-') {
                     advance(t);
                     if (isAtEnd(t)) {
-                        return t.reportError("Expected number.", &.{});
+                        return t.reportError("Expected a number.", &.{});
                     }
                     ch = peek(t);
                 }
                 if (ch < '0' or ch > '9') {
                     // The exponent starts with a digit: `1e_5` and `1e-_5` are not numbers.
-                    return t.reportError("Expected number.", &.{});
+                    return t.reportError("Expected a number.", &.{});
                 }
 
                 consumeDigits(t);
@@ -1177,7 +1177,7 @@ pub const Tokenizer = struct {
             } else {
                 if (std.ascii.isAlphabetic(ch)) {
                     const char: []const u8 = &[_]u8{ch};
-                    return t.reportError("Unsupported integer notation: {}", &.{v(char)});
+                    return t.reportError("This integer notation is not supported: {}.", &.{v(char)});
                 }
             }
         }

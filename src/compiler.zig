@@ -1123,10 +1123,10 @@ pub const Compiler = struct {
             }
             const sym = main_func.cast(.func);
             if (sym.numFuncs > 1) {
-                return self.main_chunk.reportError("Expected only one `main` function.", sym.first.decl);
+                return self.main_chunk.reportError("A program can have only one `main` function.", sym.first.decl);
             }
             if (sym.first.sig.params().len > 0) {
-                return self.main_chunk.reportError("Expected no parameters for `main` function.", sym.first.decl);
+                return self.main_chunk.reportError("The `main` function takes no parameters.", sym.first.decl);
             }
             self.main_func = sym.first;
         }
@@ -2108,13 +2108,13 @@ pub fn loadChunk(c: *cy.Chunk) !void {
                 if (c.compiler.hasApiError) {
                     return from.reportErrorFmt(c.compiler.apiError, &.{}, node);
                 } else {
-                    return from.reportErrorFmt("Failed to load module: {}", &.{v(c.srcUri)}, node);
+                    return from.reportErrorFmt("Failed to load the module `{}`.", &.{v(c.srcUri)}, node);
                 }
             } else {
                 if (c.compiler.hasApiError) {
                     return c.reportError(c.compiler.apiError, null);
                 } else {
-                    return c.reportErrorFmt("Failed to load module: {}", &.{v(c.srcUri)}, null);
+                    return c.reportErrorFmt("Failed to load the module `{}`.", &.{v(c.srcUri)}, null);
                 }
             }
         }
@@ -2303,7 +2303,7 @@ fn reserveChunkSyms(c: *cy.Chunk) anyerror!void {
             .ct_stmt => {},
             else => {
                 if (c != c.compiler.main_chunk) {
-                    return c.reportError("Top level statement is not allowed from imported module.", @ptrCast(stmt));
+                    return c.reportError("A module that is imported cannot have statements at the top level.", @ptrCast(stmt));
                 }
             },
         }
@@ -2570,7 +2570,7 @@ pub fn resolveModuleUriFrom(self: *cy.Chunk, buf: []u8, uri: []const u8, node: ?
         if (self.compiler.hasApiError) {
             return self.reportErrorFmt(self.compiler.apiError, &.{}, node);
         } else {
-            return self.reportErrorFmt("Failed to resolve module `{}`.", &.{v(uri)}, node);
+            return self.reportErrorFmt("Failed to resolve the module `{}`.", &.{v(uri)}, node);
         }
     }
     return buf[0..res_uri_len];
@@ -2592,7 +2592,7 @@ pub fn resolveModuleUri(self: *cy.Compiler, buf: []u8, uri: []const u8) ![]const
             _ = try self.addReport(.compile_err, self.apiError, null, 0);
             return error.CompileError;
         } else {
-            const msg = try std.fmt.allocPrint(self.alloc, "Failed to resolve module `{s}`.", .{uri});
+            const msg = try std.fmt.allocPrint(self.alloc, "Failed to resolve the module `{s}`.", .{uri});
             _ = try self.addReportConsume(.compile_err, msg, null, 0);
             return error.CompileError;
         }

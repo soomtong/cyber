@@ -135,7 +135,7 @@ t.eq(false, repl.command('.red'))
 iso := cy.VM()
 t.eq(cy.Success, iso.eval('eval', 'use math', {persist_main=true}).code)
 t.eq(cy.ErrorCompile, iso.eval('eval', 'use cli', {persist_main=true}).code)
-t.assert(iso.compile_error_summary().starts_with('CompileError: Failed to load module: cli'))
+t.assert(iso.compile_error_summary().starts_with('CompileError: Failed to load the module `cli`.'))
 -- The session goes on after the refused import.
 t.eq(cy.Success, iso.eval('eval', 'math.sqrt(4.0)', {persist_main=true}).code)
 

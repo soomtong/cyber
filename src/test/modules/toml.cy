@@ -93,7 +93,7 @@ t.eq(error.Syntax, toml.parse('[a.b.c]\n[a]\nb.x = 1\n[a.b]\ny = 2\n', &&diag).u
 t.eq(4, diag.line)
 -- Messages name the whole path of a dotted key.
 t.eq(error.Syntax, toml.parse('[a.b.c]\n[a]\nb.c.x = 1', &&diag).unwrap_error())
-t.eq('`a.b.c` is a table defined at line 1: a dotted key can not add to it here.', diag.msg)
+t.eq('`a.b.c` is a table defined at line 1: a dotted key cannot add to it here.', diag.msg)
 -- A `Diag` is cleared by each call.
 _ = toml.parse('ok = 1', &&diag)!
 t.eq('', diag.msg)

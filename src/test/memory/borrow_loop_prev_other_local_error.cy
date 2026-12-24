@@ -11,7 +11,7 @@ fn f(xs []str):
 f({'a', 'b'})
 
 --cytest: error
---CompileError: `keep` gets a borrow of `prev` in this loop that it did not hold when the loop began, and the loop names `prev` elsewhere: the next iteration could change `prev` before the checker sees the borrow. Declare `keep` in the loop, or keep an index or a reference (`^T`) instead.
+--CompileError: `keep` gets a borrow of `prev` in this loop that it did not hold when the loop began, and the loop names `prev` elsewhere. The next iteration could change `prev` before the checker sees the borrow. Declare `keep` in the loop, or keep an index or a reference (`^T`) instead.
 --
 --@MainPath():7:16:
 --        keep = prev

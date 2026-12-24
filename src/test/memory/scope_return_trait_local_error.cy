@@ -14,7 +14,7 @@ fn (scope &H) other() -> scope [&]str:
 print(mk('a').other()[0])
 
 --cytest: error
---CompileError: Can not return a borrow of a place behind `d`. A `scope` function returns borrows of places in `self` or behind the reference that `self` is or points to: the caller checks only those. Return the reference (`^T`) instead.
+--CompileError: Cannot return a borrow of a place behind `d`. A `scope` function can only return borrows of places in `self` or behind the reference that `self` is or points to, because the caller checks only those. Return the reference (`^T`) instead.
 --
 --@MainPath():13:5:
 --    return d.items()

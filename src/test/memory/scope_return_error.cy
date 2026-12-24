@@ -6,7 +6,7 @@ fn foo(scope c &int) -> scope &int:
     return &a
 
 --cytest: error
---CompileError: Expected to return a borrow from the same scope as `c`.
+--CompileError: The returned borrow must point to what the `scope` parameter `c` borrows.
 --
 --@MainPath():6:5:
 --    return &a

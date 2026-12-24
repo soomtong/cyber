@@ -9,7 +9,7 @@ fn read(path str) -> !str:
 var f fn(str) -> FsError!str = read
 
 --cytest: error
---CompileError: Expected type `fn(str) -> FsError!str`, got `fn(str) -> !str`.
+--CompileError: Expected type `fn(str) -> FsError!str`, found `fn(str) -> !str`.
 --
 --@MainPath():9:32:
 --var f fn(str) -> FsError!str = read

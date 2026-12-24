@@ -7,7 +7,7 @@ fn h(x str) -> str:
 print(h(none))
 
 --cytest: error
---CompileError: Expected `?T` to infer `none` value, found `Int`.
+--CompileError: `none` needs a `?T` type here, found `Int`.
 --
 --@MainPath():7:9:
 --print(h(none))

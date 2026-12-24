@@ -5,7 +5,7 @@ m.remove('a')
 print(r.len())
 
 --cytest: error
---CompileError: Expected exclusive access. There is another active borrow to `m`.
+--CompileError: This needs exclusive access to `m`, but another borrow of it is alive.
 --
 --@MainPath():4:1:
 --m.remove('a')

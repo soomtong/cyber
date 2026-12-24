@@ -6,7 +6,7 @@ for p.* |&x|:
     print(f())
 
 --cytest: error
---CompileError: A lambda can not capture `x`, which borrows a place that a global or a reference holds: the place is checked only until the last use of `x`, and the lambda can run after it. Borrow the place inside the lambda.
+--CompileError: A lambda cannot capture `x`, which borrows a place that a global or a reference holds. The place is checked only until the last use of `x`, but the lambda can run after it. Borrow the place inside the lambda.
 --
 --@MainPath():5:16:
 --        return x.len()

@@ -18,7 +18,7 @@ r := f(&h.m.*)
 print(r)
 
 --cytest: panic
---panic: Cannot change `GH.m` while a call or a loop up the stack borrows `h.m`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `GH.m` while a call or a loop up the stack borrows `h.m`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():12:5 idswap:

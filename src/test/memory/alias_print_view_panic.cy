@@ -17,7 +17,7 @@ h.m['a'] = Item{n=1}
 print(h.m)
 
 --cytest: panic
---panic: Cannot change `g.m` while a call or a loop up the stack borrows `h.m`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `g.m` while a call or a loop up the stack borrows `h.m`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():17:1 main:

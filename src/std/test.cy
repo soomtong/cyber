@@ -12,7 +12,7 @@ use meta
 --| Panics if `pred` is `false`.
 fn assert(pred bool):
     if !pred:
-        panic('Assert `true`, found `false`.')
+        panic('Expected `true`, found `false`.')
 
 --| Returns whether two values are equal.
 --| Panics with `error.AssertError` if types or values do not match up.
@@ -32,7 +32,7 @@ fn eq_slice(exp []%T, act []T):
 --| as if `eq` was called on those corresponding elements.
 fn eq_span(exp [&const]%T, act [&const]T):
     if exp.len() != act.len():
-        fail('Length mismatch: %{exp.len()} != %{act.len()}')
+        fail('The lengths differ: expected %{exp.len()}, found %{act.len()}.')
     for exp |i, elem|:
         if elem != act[i]:
             fail('Expected %{elem}, found %{act[i]}.\nAt element %{i}.')

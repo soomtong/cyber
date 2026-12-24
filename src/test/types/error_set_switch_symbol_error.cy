@@ -13,7 +13,7 @@ fn f(a A) -> int:
             return 2
 
 --cytest: error
---CompileError: Expected type `A`, got `symbol`.
+--CompileError: Expected type `A`, found `symbol`.
 --
 --@MainPath():10:14:
 --        case symbol.X:

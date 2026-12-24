@@ -3,7 +3,7 @@ type Shape enum:
     case circle int
 
 --cytest: error
---CompileError: `circle` has already been declared as a `choice_case`
+--CompileError: `circle` has already been declared as a `choice_case`.
 --
 --@MainPath():3:10:
 --    case circle int

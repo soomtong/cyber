@@ -3,7 +3,7 @@ xs := {1, 2}
 print(1 in xs)
 
 --cytest: error
---ParseError: Expected closing parenthesis.
+--ParseError: Expected `)`.
 --
 --@MainPath():3:9:
 --print(1 in xs)

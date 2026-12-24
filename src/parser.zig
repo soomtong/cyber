@@ -282,7 +282,7 @@ pub const Parser = struct {
                     switch (self.peek().tag()) {
                         .indent => {
                             // If another indent token is encountered, it would be a different type.
-                            return self.reportError("Can not mix tabs and spaces for indentation.", &.{});
+                            return self.reportError("Cannot mix tabs and spaces in the indentation.", &.{});
                         },
                         .new_line => {
                             self.advance();
@@ -301,9 +301,9 @@ pub const Parser = struct {
                                 } else {
                                     // Name the style the block expects, not the one just read.
                                     if (req_indent & 0x80000000 == 0x80000000) {
-                                        return self.reportError("Expected tabs for indentation.", &.{});
+                                        return self.reportError("Expected tabs for the indentation.", &.{});
                                     } else {
-                                        return self.reportError("Expected spaces for indentation.", &.{});
+                                        return self.reportError("Expected spaces for the indentation.", &.{});
                                     }
                                 }
                             }
@@ -334,7 +334,7 @@ pub const Parser = struct {
                     switch (self.peek().tag()) {
                         .indent => {
                             // If another indent token is encountered, it would be a different type.
-                            return self.reportError("Can not mix tabs and spaces for indentation.", &.{});
+                            return self.reportError("Cannot mix tabs and spaces in the indentation.", &.{});
                         },
                         .new_line => {
                             self.advance();
@@ -577,20 +577,20 @@ pub const Parser = struct {
     /// Parses the first child indent and returns the indent size.
     fn parseFirstChildIndent(self: *Parser, fromIndent: u32) !u32 {
         const indent = (try self.consumeFirstIndent()) orelse {
-            return self.reportError("Block requires an indented child statement. Use the `pass` statement as a placeholder.", &.{});
+            return self.reportError("Expected an indented statement in the block. Write `pass` for an empty block.", &.{});
         };
         if ((fromIndent ^ indent < 0x80000000) or fromIndent == 0) {
             // Either same indent style or indenting from root.
             if (indent > fromIndent) {
                 return indent;
             } else {
-                return self.reportError("Block requires an indented child statement. Use the `pass` statement as a placeholder.", &.{});
+                return self.reportError("Expected an indented statement in the block. Write `pass` for an empty block.", &.{});
             }
         } else {
             if (fromIndent & 0x80000000 == 0x80000000) {
-                return self.reportError("Expected tabs for indentation.", &.{});
+                return self.reportError("Expected tabs for the indentation.", &.{});
             } else {
-                return self.reportError("Expected spaces for indentation.", &.{});
+                return self.reportError("Expected spaces for the indentation.", &.{});
             }
         }
     }
@@ -720,7 +720,7 @@ pub const Parser = struct {
             // Parse body expr.
             try self.pushBlock();
             const expr = (try self.parseExpr(.{})) orelse {
-                return self.reportError("Expected lambda body expression.", &.{});
+                return self.reportError("Expected the body of the lambda.", &.{});
             };
             _ = self.popBlock();
 
@@ -735,7 +735,7 @@ pub const Parser = struct {
         }
 
         if (self.peek().tag() != .colon) {
-            return self.reportError("Expected colon.", &.{});
+            return self.reportError("Expected `:`.", &.{});
         }
         const sig_end = self.next_pos;
         self.advance();
@@ -769,12 +769,12 @@ pub const Parser = struct {
         if (next.tag() == .percent and self.peekAhead(1).tag() == .ident and self.errorUnionAfter(self.next_pos + 1)) {
             // `fn(%E!T)`: the type of a parameter of a function type, a result whose error set is inferred.
             name_type = (try self.parseTermExpr(.{ .type_spec = true })) orelse {
-                return self.reportError("Expected param.", &.{});
+                return self.reportError("Expected a parameter.", &.{});
             };
         } else if (next.tag() == .percent) {
             self.advance();
             if (self.peek().tag() != .ident) {
-                return self.reportError("Expected identifier.", &.{});
+                return self.reportError("Expected a name.", &.{});
             }
             name_type = @ptrCast(try self.newIdentNode(self.next_pos));
             self.advance();
@@ -782,32 +782,32 @@ pub const Parser = struct {
         } else if (next.tag() == .ident and self.errorUnionAfter(self.next_pos)) {
             // `fn(A!%T)`: the type of a parameter of a function type.
             name_type = (try self.parseTermExpr(.{ .type_spec = true })) orelse {
-                return self.reportError("Expected param.", &.{});
+                return self.reportError("Expected a parameter.", &.{});
             };
         } else if (next.tag() == .sink_k) {
             self.advance();
             sink_param = true;
             name_type = (try self.parseTermExpr(.{})) orelse {
-                return self.reportError("Expected param.", &.{});
+                return self.reportError("Expected a parameter.", &.{});
             };
         } else if (next.tag() == .scope_k) {
             self.advance();
             scope_param = true;
             name_type = (try self.parseTermExpr(.{})) orelse {
-                return self.reportError("Expected param.", &.{});
+                return self.reportError("Expected a parameter.", &.{});
             };
         } else if (next.tag() == .const_k) {
             self.advance();
             const_param = true;
             name_type = (try self.parseTermExpr(.{})) orelse {
-                return self.reportError("Expected param.", &.{});
+                return self.reportError("Expected a parameter.", &.{});
             };
         } else if (next.tag() == .ident and self.tokenEnd(self.next_pos) < self.ast.src.len and self.ast.src[self.tokenEnd(self.next_pos)] == ' ') {
             name_type = @ptrCast(try self.newIdentNode(self.next_pos));
             self.advance();
         } else {
             name_type = (try self.parseTermExpr(.{})) orelse {
-                return self.reportError("Expected param.", &.{});
+                return self.reportError("Expected a parameter.", &.{});
             };
         }
 
@@ -824,11 +824,11 @@ pub const Parser = struct {
         }
 
         if (self.peek().pos() <= self.tokenEnd(start)) {
-            return self.reportError("Expected type specifier.", &.{});
+            return self.reportError("Expected a type.", &.{});
         }
 
         const type_spec = (try self.parseOptTypeSpec()) orelse {
-            return self.reportError("Expected type specifier.", &.{});
+            return self.reportError("Expected a type.", &.{});
         };
         self.consumeWhitespaceTokens();
         return self.ast.newNode(.func_param, .{
@@ -847,7 +847,7 @@ pub const Parser = struct {
         defer self.node_stack.items.len = param_start;
 
         if (self.peek().tag() == .right_bracket) {
-            return self.reportError("Expected template parameter.", &.{});
+            return self.reportError("Expected a template parameter.", &.{});
         }
 
         // Parse params.
@@ -878,7 +878,7 @@ pub const Parser = struct {
     fn checkParamNames(self: *Parser, params: []const *ast.FuncParam) !void {
         for (params) |param| {
             if (param.name_type.nameOrNull() == null) {
-                return self.reportErrorAtSrc("Expected parameter name.", &.{}, param.name_type.pos());
+                return self.reportErrorAtSrc("Expected a parameter name.", &.{}, param.name_type.pos());
             }
         }
     }
@@ -886,7 +886,7 @@ pub const Parser = struct {
     fn parseParenAndFuncParams(self: *Parser) ![]*ast.FuncParam {
         const token = self.peek();
         if (token.tag() != .left_paren) {
-            return self.reportError("Expected open parenthesis.", &.{});
+            return self.reportError("Expected `(`.", &.{});
         }
         self.advance();
         return self.parseFuncParams(&.{});
@@ -896,7 +896,7 @@ pub const Parser = struct {
         const start = self.next_pos;
 
         const name_type = (try self.parseTermExpr(.{})) orelse {
-            return self.reportError("Expected param.", &.{});
+            return self.reportError("Expected a parameter.", &.{});
         };
 
         self.consumeWhitespaceTokens();
@@ -1050,10 +1050,10 @@ pub const Parser = struct {
             self.advance();
         }
         if (self.peek().tag() == .left_paren and self.isTupleAhead()) {
-            return self.reportError("A return type can not list several types. Declare a tuple type and return that: `type Pair(a int, b int)`, `fn f() -> Pair:`, `return {1, 2}`.", &.{});
+            return self.reportError("A return type cannot list several types. Declare a tuple type and return that: `type Pair(a int, b int)`, `fn f() -> Pair:`, `return {1, 2}`.", &.{});
         }
         const ret = (try self.parseOptTypeSpecWith(config)) orelse {
-            return self.reportError("Expected return type.", &.{});
+            return self.reportError("Expected a return type.", &.{});
         };
         return .{
             .ret = ret,
@@ -1144,7 +1144,7 @@ pub const Parser = struct {
             try self.enterNest();
             self.advance();
             const right = (try self.parseOptName()) orelse {
-                return self.reportError("Expected name.", &.{});
+                return self.reportError("Expected a name.", &.{});
             };
             name = try self.ast.newNodeErase(.accessExpr, .{
                 .left = name,
@@ -1172,15 +1172,15 @@ pub const Parser = struct {
                 break;
             } else if (tag == .stringt_expr) {
                 if (!expect_expr) {
-                    return self.reportError("Expected string template part.", &.{});
+                    return self.reportError("Expected a part of the string template.", &.{});
                 }
                 const expr_start = self.next_pos;
                 self.advance();
                 const child = (try self.parseExpr(.{})) orelse {
-                    return self.reportError("Expected expression.", &.{});
+                    return self.reportError("Expected an expression.", &.{});
                 };
                 if (self.peek().tag() != .right_brace) {
-                    return self.reportError("Expected right brace.", &.{});
+                    return self.reportError("Expected `}`.", &.{});
                 }
                 self.advance();
                 const expr = try self.ast.newNode(.stringt_expr, .{
@@ -1191,14 +1191,14 @@ pub const Parser = struct {
                 expect_expr = false;
             } else if (tag == .stringt_part) {
                 if (expect_expr) {
-                    return self.reportError("Expected string template expression.", &.{});
+                    return self.reportError("Expected an expression in the string template.", &.{});
                 }
                 const part = try self.newLitNode(.stringt_part, self.next_pos);
                 self.advance();
                 try self.pushNode(@ptrCast(part));
                 expect_expr = true;
             } else {
-                return self.reportError("Expected string template part.", &.{});
+                return self.reportError("Expected a part of the string template.", &.{});
             }
         }
 
@@ -1218,15 +1218,15 @@ pub const Parser = struct {
     fn parseUnionCase(self: *Parser) !*ast.UnionCase {
         const start = self.next_pos;
         if (self.peek().tag() != .case_k) {
-            return self.reportError("Expected case keyword.", &.{});
+            return self.reportError("Expected `case`.", &.{});
         }
         self.advance();
 
         const name = (try self.parseOptName()) orelse {
-            return self.reportError("Expected case name.", &.{});
+            return self.reportError("Expected a case name.", &.{});
         };
         const payload_t = (try self.parseOptTypeSpec()) orelse {
-            return self.reportError("Expected case payload type.", &.{});
+            return self.reportError("Expected a payload type for the case.", &.{});
         };
         return self.ast.newNode(.union_case, .{
             .name = name,
@@ -1242,12 +1242,12 @@ pub const Parser = struct {
             if (self.peek().tag() == .with_k) {
                 return self.reportError("A `with` line comes before the cases of an enum.", &.{});
             }
-            return self.reportError("Expected case keyword.", &.{});
+            return self.reportError("Expected `case`.", &.{});
         }
         self.advance();
 
         const name = (try self.parseOptName()) orelse {
-            return self.reportError("Expected member identifier.", &.{});
+            return self.reportError("Expected a case name.", &.{});
         };
 
         var typeSpec: ?*ast.Node = null;
@@ -1286,14 +1286,14 @@ pub const Parser = struct {
 
         // Validate embedded fields must have a type specifier
         if (is_embedded and typeSpec == null) {
-            return self.reportError("Embedded field must have a type specifier.", &.{});
+            return self.reportError("An embedded field needs a type.", &.{});
         }
 
         var init_expr: ?*ast.Node = null;
         if (self.peek().tag() == .equal) {
             self.advance();
             init_expr = try self.parseExpr(.{}) orelse {
-                return self.reportError("Expected default initializer.", &.{});
+                return self.reportError("Expected a default value.", &.{});
             };
         }
 
@@ -1339,7 +1339,7 @@ pub const Parser = struct {
 
         // Parse name.
         var name = (try self.parseOptName()) orelse {
-            return self.reportError("Expected type name.", &.{});
+            return self.reportError("Expected a type name.", &.{});
         };
 
         var parent: ?*ast.Node = null;
@@ -1348,7 +1348,7 @@ pub const Parser = struct {
             self.advance();
             parent = name;
             name = (try self.parseOptName()) orelse {
-                return self.reportError("Expected type name.", &.{});
+                return self.reportError("Expected a type name.", &.{});
             };
         }
 
@@ -1364,7 +1364,7 @@ pub const Parser = struct {
             },
             .error_k => {
                 if (opt_template != null) {
-                    return self.reportError("An error set can not have template parameters. It only lists names.", &.{});
+                    return self.reportError("An error set cannot have template parameters. It only lists names.", &.{});
                 }
                 decl = @ptrCast(try self.parseErrorSetDecl(start, name, config));
             },
@@ -1405,11 +1405,11 @@ pub const Parser = struct {
                     if (self.peek().tag() == .fn_k) {
                         target = try self.parseFuncType(attr, .{});
                     } else {
-                        return self.reportError("Expected `fn` type.", &.{});
+                        return self.reportError("Expected a `fn` type.", &.{});
                     }
                 } else {
                     target = (try self.parseExpr(.{ .first_expr = true })) orelse {
-                        return self.reportError("Expected target type.", &.{});
+                        return self.reportError("Expected a target type.", &.{});
                     };
                 }
                 decl = try self.ast.newNodeErase(.type_alias_decl, .{
@@ -1435,12 +1435,12 @@ pub const Parser = struct {
                 decl = @ptrCast(try self.parseCustomTypeDecl(start, name, config));
             },
             else => {
-                return self.reportError("Unexpected type definition.", &.{});
+                return self.reportError("Unexpected type declaration.", &.{});
             }
         }
 
         if (decl.type() != .type_alias_decl and parent != null) {
-            return self.reportErrorAt("Nested types are not allowed.", &.{}, start);
+            return self.reportErrorAt("Only a type alias can be declared with a parent type (`A::B`).", &.{}, start);
         }
 
         if (opt_template) |template| {
@@ -1577,7 +1577,7 @@ pub const Parser = struct {
         if (token.tag() == .colon) {
             self.advance();
         } else {
-            return self.reportError("Expected colon.", &.{});
+            return self.reportError("Expected `:`.", &.{});
         }
 
         const req_indent = try self.parseFirstChildIndent(self.cur_indent);
@@ -1716,7 +1716,7 @@ pub const Parser = struct {
             self.advance();
 
             const trait = (try self.parseExpr(.{})) orelse {
-                return self.reportError("Expected trait type.", &.{});
+                return self.reportError("Expected a trait type.", &.{});
             };
             const with = try self.ast.newNode(.impl_decl, .{
                 .trait = trait,
@@ -1751,7 +1751,7 @@ pub const Parser = struct {
                 break;
             }
             if (self.peek().tag() != .comma) {
-                return self.reportError("Expected comma or right parenthesis.", &.{});
+                return self.reportError("Expected `,` or `)`.", &.{});
             }
             self.advance();
             self.consumeWhitespaceTokens();
@@ -1837,7 +1837,7 @@ pub const Parser = struct {
         }
         var func = try self.parseStatement(.{ .allow_decls = true });
         if (func.type() != .funcDecl) {
-            return self.reportErrorAtSrc("Expected function.", &.{}, func.pos());
+            return self.reportErrorAtSrc("Expected a function.", &.{}, func.pos());
         }
 
         const func_start = self.node_stack.items.len;
@@ -1852,7 +1852,7 @@ pub const Parser = struct {
             }
             func = try self.parseStatement(.{ .allow_decls = true });
             if (func.type() != .funcDecl) {
-                return self.reportErrorAtSrc("Expected function.", &.{}, func.pos());
+                return self.reportErrorAtSrc("Expected a function.", &.{}, func.pos());
             }
             try self.pushNode(func);
         }
@@ -1862,7 +1862,7 @@ pub const Parser = struct {
     fn parseTraitDecl(self: *Parser, start: TokenId, name: *ast.Node, config: TypeDeclConfig) anyerror!*ast.TraitDecl {
         var token = self.peek();
         if (token.tag() != .trait_k) {
-            return self.reportErrorAt("Expected `trait` keyword.", &.{}, self.next_pos);
+            return self.reportErrorAt("Expected `trait`.", &.{}, self.next_pos);
         }
         self.advance();
 
@@ -1991,7 +1991,7 @@ pub const Parser = struct {
         });
 
         if (self.peek().tag() != .new_line) {
-            return self.reportError("Expected new line.", &.{});
+            return self.reportError("Expected a new line.", &.{});
         }
         self.consumeWhitespaceTokens();
 
@@ -2004,10 +2004,10 @@ pub const Parser = struct {
                     self.advance();
                     return self.parseFuncDecl(start, .{ .with = with, .attrs = attrs, .hidden = false, .allow_decl = true, .generator = true });
                 }
-                return self.reportError("Unsupported `with` declaration.", &.{});
+                return self.reportError("This `with` declaration is not supported.", &.{});
             },
             else => {
-                return self.reportError("Unsupported `with` declaration.", &.{});
+                return self.reportError("This `with` declaration is not supported.", &.{});
             },
         }
     }
@@ -2066,7 +2066,7 @@ pub const Parser = struct {
             }
 
             const self_t = (try self.parseOptTypeSpec()) orelse {
-                return self.reportError("Expected receiver type.", &.{});
+                return self.reportError("Expected a receiver type.", &.{});
             };
 
             const self_str = "self";
@@ -2095,7 +2095,7 @@ pub const Parser = struct {
             self.advance();
 
             const name = (try self.parseOptMemberName()) orelse {
-                return self.reportError("Expected method name.", &.{});
+                return self.reportError("Expected a method name.", &.{});
             };
 
             // TODO: Handle template params.
@@ -2142,7 +2142,7 @@ pub const Parser = struct {
         }
 
         var name = (try self.parseOptNameOrParent()) orelse {
-            return self.reportError("Expected function name.", &.{});
+            return self.reportError("Expected a function name.", &.{});
         };
 
         var parent: ?*ast.Node = null;
@@ -2150,7 +2150,7 @@ pub const Parser = struct {
             self.advance();
             parent = name;
             name = (try self.parseOptName()) orelse {
-                return self.reportError("Expected function name.", &.{});
+                return self.reportError("Expected a function name.", &.{});
             };
         } else if (name.type() == .generic_expand) {
             return self.reportErrorAtSrc("Expected `::` and a name after the parent type.", &.{}, name.pos());
@@ -2168,7 +2168,7 @@ pub const Parser = struct {
         }
 
         if (self.peek().tag() != .left_paren) {
-            return self.reportError("Expected function parameter list.", &.{});
+            return self.reportError("Expected a parameter list.", &.{});
         }
         self.advance();
 
@@ -2276,17 +2276,17 @@ pub const Parser = struct {
                 return self.reportError("Expected a condition or `:`. Write `else cond:`, not `else if cond:`.", &.{});
             }
             const cond = (try self.parseExpr(.{})) orelse {
-                return self.reportError("Expected else if condition.", &.{});
+                return self.reportError("Expected a condition or `:` after `else`.", &.{});
             };
             // `else opt |x|:` unwraps an option like `if opt |x|:`.
             var unwrap: ?*ast.Node = null;
             if (self.peek().tag() == .vert_bar) {
                 self.advance();
                 unwrap = (try self.parseExpr(.{})) orelse {
-                    return self.reportError("Expected unwrap variable.", &.{});
+                    return self.reportError("Expected a variable for the unwrapped value.", &.{});
                 };
                 if (self.peek().tag() != .vert_bar) {
-                    return self.reportError("Expected vertical bar.", &.{});
+                    return self.reportError("Expected `|`.", &.{});
                 }
                 self.advance();
             }
@@ -2308,7 +2308,7 @@ pub const Parser = struct {
                 }
                 return res;
             } else {
-                return self.reportError("Expected colon after else if condition.", &.{});
+                return self.reportError("Expected `:` after the `else` condition.", &.{});
             }
         }
     }
@@ -2319,7 +2319,7 @@ pub const Parser = struct {
         self.advance();
 
         const expr = (try self.parseExpr(.{})) orelse {
-            return self.reportError("Expected switch expression.", &.{});
+            return self.reportError("Expected an expression after `switch`.", &.{});
         };
 
         if (self.peek().tag() != .colon) {
@@ -2332,7 +2332,7 @@ pub const Parser = struct {
         defer self.case_indent = prev_case_indent;
 
         var case = (try self.parse_switch_case_stmt()) orelse {
-            return self.reportError("Expected case or else block.", &.{});
+            return self.reportError("Expected a `case` or an `else` block.", &.{});
         };
 
         const case_start = self.node_stack.items.len;
@@ -2347,7 +2347,7 @@ pub const Parser = struct {
                 break;
             }
             case = (try self.parse_switch_case_stmt()) orelse {
-                return self.reportError("Expected case or else block.", &.{});
+                return self.reportError("Expected a `case` or an `else` block.", &.{});
             };
             try self.pushNode(@ptrCast(case));
         }
@@ -2382,12 +2382,12 @@ pub const Parser = struct {
         if (self.peek().tag() == .vert_bar) {
             self.advance();
             if (self.peek().tag() != .ident) {
-                return self.reportError("Expected error variable.", &.{});
+                return self.reportError("Expected a variable for the error.", &.{});
             }
             error_var = @ptrCast(try self.newIdentNode(self.next_pos));
             self.advance();
             if (self.peek().tag() != .vert_bar) {
-                return self.reportError("Expected vertical bar.", &.{});
+                return self.reportError("Expected `|`.", &.{});
             }
             self.advance();
         }
@@ -2414,12 +2414,12 @@ pub const Parser = struct {
 
         const indent = try self.consumeFirstIndent();
         if (indent != self.cur_indent) {
-            return self.reportError("Expected else block.", &.{});
+            return self.reportError("Expected an `else` block after the `try` block.", &.{});
         }
 
         var token = self.peek();
         if (token.tag() != .else_k) {
-            return self.reportError("Expected else block.", &.{});
+            return self.reportError("Expected an `else` block after the `try` block.", &.{});
         }
         const catch_start = self.next_pos;
         self.advance();
@@ -2430,19 +2430,19 @@ pub const Parser = struct {
         if (token.tag() == .vert_bar) {
             self.advance();
             if (self.peek().tag() != .ident) {
-                return self.reportError("Expected error variable.", &.{});
+                return self.reportError("Expected a variable for the error.", &.{});
             }
             errorVar = @ptrCast(try self.newIdentNode(self.next_pos));
             self.advance();
             if (self.peek().tag() != .vert_bar) {
-                return self.reportError("Expected vertical bar.", &.{});
+                return self.reportError("Expected `|`.", &.{});
             }
             self.advance();
         }
 
         token = self.peek();
         if (token.tag() != .colon) {
-            return self.reportError("Expected colon.", &.{});
+            return self.reportError("Expected `:`.", &.{});
         }
         self.advance();
 
@@ -2472,11 +2472,11 @@ pub const Parser = struct {
         const name = try self.newIdentNode(self.next_pos);
         self.advance();
         if (self.peek().tag() != .vert_bar) {
-            return self.reportError("Expected vertical bar.", &.{});
+            return self.reportError("Expected `|`.", &.{});
         }
         self.advance();
         if (self.peek().tag() != .colon) {
-            return self.reportError("Expected colon.", &.{});
+            return self.reportError("Expected `:`.", &.{});
         }
         self.advance();
         const stmts = try self.parseSingleOrIndentedBodyStmts();
@@ -2493,7 +2493,7 @@ pub const Parser = struct {
         self.advance();
 
         if (self.peek().tag() != .colon) {
-            return self.reportError("Expected colon after if condition.", &.{});
+            return self.reportError("Expected `:`.", &.{});
         }
         self.advance();
         const stmts = try self.parseSingleOrIndentedBodyStmts();
@@ -2509,7 +2509,7 @@ pub const Parser = struct {
         self.advance();
 
         const cond = (try self.parseExpr(.{})) orelse {
-            return self.reportError("Expected if condition.", &.{});
+            return self.reportError("Expected a condition after `if`.", &.{});
         };
 
         var token = self.peek();
@@ -2528,16 +2528,16 @@ pub const Parser = struct {
             self.advance();
 
             const unwrap = (try self.parseExpr(.{})) orelse {
-                return self.reportError("Expected unwrap variable.", &.{});
+                return self.reportError("Expected a variable for the unwrapped value.", &.{});
             };
 
             if (self.peek().tag() != .vert_bar) {
-                return self.reportError("Expected vertical bar.", &.{});
+                return self.reportError("Expected `|`.", &.{});
             }
             self.advance();
 
             if (self.peek().tag() != .colon) {
-                return self.reportError("Expected colon.", &.{});
+                return self.reportError("Expected `:`.", &.{});
             }
             self.advance();
 
@@ -2551,7 +2551,7 @@ pub const Parser = struct {
                 .pos = self.tokenPos(start),
             });
         } else {
-            return self.reportError("Expected colon after if condition.", &.{});
+            return self.reportError("Expected `:`.", &.{});
         }
     }
 
@@ -2570,7 +2570,7 @@ pub const Parser = struct {
         var spec: ?*ast.Node = null;
         if (self.peek().tag() == .ident) {
             name = (try self.parseOptNamePath()) orelse {
-                return self.reportError("Expected name identifier.", &.{});
+                return self.reportError("Expected a name.", &.{});
             };
 
             var opt_template: ?*ast.Node = null;
@@ -2590,7 +2590,7 @@ pub const Parser = struct {
                     self.advance();
 
                     const target = (try self.parseExpr(.{})) orelse {
-                        return self.reportError("Expected target expression.", &.{});
+                        return self.reportError("Expected a target expression.", &.{});
                     };
                     const decl = try self.ast.newNodeErase(.use_alias, .{
                         .name = name,
@@ -2608,7 +2608,7 @@ pub const Parser = struct {
                     }
                 },
                 else => {
-                    return self.reportError("Expected a module specifier.", &.{});
+                    return self.reportError("Expected a module in quotes, such as `'./utils.cy'`.", &.{});
                 },
             }
         } else if (self.peek().tag() == .star) {
@@ -2616,12 +2616,12 @@ pub const Parser = struct {
             self.advance();
 
             if (self.peek().tag() != .sq_string) {
-                return self.reportError("Expected a module specifier.", &.{});
+                return self.reportError("Expected a module in quotes, such as `'./utils.cy'`.", &.{});
             }
             spec = @ptrCast(try self.newLitNode(.sq_string_lit, self.next_pos));
             self.advance();
         } else {
-            return self.reportError("Expected import clause.", &.{});
+            return self.reportError("Expected a name or `*` after `use`.", &.{});
         }
 
         const import = try self.ast.newNode(.import_stmt, .{
@@ -2653,7 +2653,7 @@ pub const Parser = struct {
 
         // Parse next token as expression.
         const expr = (try self.parseExpr(.{})) orelse {
-            return self.reportError("Expected condition expression.", &.{});
+            return self.reportError("Expected an expression.", &.{});
         };
 
         token = self.peek();
@@ -2669,20 +2669,20 @@ pub const Parser = struct {
             self.advance();
             token = self.peek();
             const ident = (try self.parseExpr(.{})) orelse {
-                return self.reportError("Expected ident.", &.{});
+                return self.reportError("Expected a name.", &.{});
             };
             if (ident.type() != .ident) {
-                return self.reportError("Expected ident.", &.{});
+                return self.reportError("Expected a name.", &.{});
             }
 
             if (self.peek().tag() != .vert_bar) {
-                return self.reportError("Expected vertical bar.", &.{});
+                return self.reportError("Expected `|`.", &.{});
             }
             self.advance();
 
             token = self.peek();
             if (token.tag() != .colon) {
-                return self.reportError("Expected :.", &.{});
+                return self.reportError("Expected `:`.", &.{});
             }
             self.advance();
             const stmts = try self.parseSingleOrIndentedBodyStmts();
@@ -2693,7 +2693,7 @@ pub const Parser = struct {
                 .pos = self.tokenPos(start),
             });
         } else {
-            return self.reportError("Expected :.", &.{});
+            return self.reportError("Expected `:`.", &.{});
         }
     }
 
@@ -2708,16 +2708,16 @@ pub const Parser = struct {
         const expr_pos = self.next_pos;
         _ = expr_pos;
         const expr = (try self.parseExpr(.{})) orelse {
-            return self.reportError("Expected condition expression.", &.{});
+            return self.reportError("Expected an expression.", &.{});
         };
 
         if (expr.type() == .range) {
             const range = expr.cast(.range);
             if (range.end == null) {
-                return self.reportError("Expected right range expression.", &.{});
+                return self.reportError("Expected the end of the range.", &.{});
             }
             if (range.start == null) {
-                return self.reportError("Expected left range expression.", &.{});
+                return self.reportError("Expected the start of the range.", &.{});
             }
 
             token = self.peek();
@@ -2732,14 +2732,14 @@ pub const Parser = struct {
                 token = self.peek();
                 if (token.tag() == .underscore) return self.reportLoopPlaceholder();
                 each = (try self.parseExpr(.{})) orelse {
-                    return self.reportError("Expected ident.", &.{});
+                    return self.reportError("Expected a name.", &.{});
                 };
                 if (each.?.type() != .ident) {
-                    return self.reportErrorAt("Expected ident.", &.{}, token.pos());
+                    return self.reportErrorAt("Expected a name.", &.{}, token.pos());
                 }
 
                 if (self.peek().tag() != .vert_bar) {
-                    return self.reportError("Expected vertical bar.", &.{});
+                    return self.reportError("Expected `|`.", &.{});
                 }
                 self.advance();
 
@@ -2751,20 +2751,20 @@ pub const Parser = struct {
                     self.advance();
                     is_body_expr = true;
                 } else {
-                    return self.reportError("Expected :.", &.{});
+                    return self.reportError("Expected `:`.", &.{});
                 }
             } else if (token.tag() == .equal_right_angle) {
                 self.advance();
                 is_body_expr = true;
             } else {
-                return self.reportError("Expected :.", &.{});
+                return self.reportError("Expected `:`.", &.{});
             }
 
             // Parse body.
             var stmts: []*ast.Node = undefined;
             if (is_body_expr) {
                 const body_expr = (try self.parseExpr(.{})) orelse {
-                    return self.reportError("Expected expression.", &.{});
+                    return self.reportError("Expected an expression.", &.{});
                 };
                 stmts = @as([*]*ast.Node, @ptrCast(@alignCast(body_expr)))[0..1];
             } else {
@@ -2796,7 +2796,7 @@ pub const Parser = struct {
                 each = @ptrCast(try self.parseSeqDestructure());
             } else {
                 each = (try self.parseExpr(.{})) orelse {
-                    return self.reportError("Expected each clause.", &.{});
+                    return self.reportError("Expected a variable name in `|x|`.", &.{});
                 };
             }
 
@@ -2805,12 +2805,12 @@ pub const Parser = struct {
                 self.advance();
                 count = each;
                 each = (try self.parseExpr(.{})) orelse {
-                    return self.reportError("Expected count declaration.", &.{});
+                    return self.reportError("Expected a variable for the element after `,`.", &.{});
                 };
             }
 
             if (self.peek().tag() != .vert_bar) {
-                return self.reportError("Expected vertical bar.", &.{});
+                return self.reportError("Expected `|`.", &.{});
             }
             self.advance();
 
@@ -2821,13 +2821,13 @@ pub const Parser = struct {
                 self.advance();
                 is_body_expr = true;
             } else {
-                return self.reportError("Expected :.", &.{});
+                return self.reportError("Expected `:`.", &.{});
             }
         } else if (token.tag() == .right_angle_equal) {
             self.advance();
             is_body_expr = true;
         } else {
-            return self.reportError("Expected :.", &.{});
+            return self.reportError("Expected `:`.", &.{});
         }
 
         var res = try self.ast.newNode(.case_stmt, .{
@@ -2845,7 +2845,7 @@ pub const Parser = struct {
         });
         if (is_body_expr) {
             const body_expr = (try self.parseExpr(.{})) orelse {
-                return self.reportError("Expected expression.", &.{});
+                return self.reportError("Expected an expression.", &.{});
             };
             res.body_data = .{ .expr = body_expr };
             res.body_kind = .expr;
@@ -2869,7 +2869,7 @@ pub const Parser = struct {
             }
             return self.reportError("Expected `:` or `|x|:`. To loop over values, put them in a list literal: `for {a, b} |x|:`.", &.{});
         }
-        return self.reportError("Expected :.", &.{});
+        return self.reportError("Expected `:`.", &.{});
     }
 
     fn isIdentText(self: *Parser, token: Token, text: []const u8) bool {
@@ -2879,7 +2879,7 @@ pub const Parser = struct {
     /// The token after `|x|` of a `for` is not `:`. `bar_pos` is the token index of the closing `|`.
     fn reportForCaptureEndError(self: *Parser, token: Token, bar_pos: u32) anyerror {
         if (!self.isIdentText(token, "in")) {
-            return self.reportError("Expected :.", &.{});
+            return self.reportError("Expected `:`.", &.{});
         }
         // `for p |s| in {'a', 'b'}:` from Python. Show the loop with the values that follow `in`.
         var open_pos = bar_pos - 1;
@@ -2991,7 +2991,7 @@ pub const Parser = struct {
             while (line_end < src.len and src[line_end] != '\n') : (line_end += 1) {}
             var value = std.mem.trim(u8, src[op_end..line_end], " \t\r");
             if (value.len == 0 or value.len > 40) value = "value";
-            return self.reportErrorAtSrc("Cyber has no `{}`. Declare with `{} := {}`.", &.{v(kw), v(name), v(value)}, kw_tok.pos());
+            return self.reportErrorAtSrc("Cyber has no `{}`. Declare a variable with `{} := {}`.", &.{v(kw), v(name), v(value)}, kw_tok.pos());
         }
 
         var value: []const u8 = "value";
@@ -3035,9 +3035,9 @@ pub const Parser = struct {
             }
         }
         if (type_src) |ty| {
-            return self.reportErrorAtSrc("Cyber has no `{}`. Declare with `var {} {} = {}`.", &.{v(kw), v(name), v(ty), v(value)}, kw_tok.pos());
+            return self.reportErrorAtSrc("Cyber has no `{}`. Declare a variable with `var {} {} = {}`.", &.{v(kw), v(name), v(ty), v(value)}, kw_tok.pos());
         }
-        return self.reportErrorAtSrc("Cyber has no `{}`. Declare with `{} := {}`, or `var {} {} = {}` for a type.", &.{
+        return self.reportErrorAtSrc("Cyber has no `{}`. Declare a variable with `{} := {}`, or `var {} {} = {}` for a type.", &.{
             v(kw), v(name), v(value), v(name), v(value_t), v(value),
         }, kw_tok.pos());
     }
@@ -3093,10 +3093,10 @@ pub const Parser = struct {
         else_stmt: ?*ast.CatchStmt, ct: bool, start: u32) !*ast.Node {
         const pos = self.tokenPos(start);
         if (ct) {
-            return self.reportErrorAtSrc("`|&&x|` can not be used in a compile-time loop.", &.{}, each.pos());
+            return self.reportErrorAtSrc("`|&&x|` cannot be used in a compile-time loop.", &.{}, each.pos());
         }
         if (else_stmt != null) {
-            return self.reportErrorAtSrc("`|&&x|` iterates the elements of a list, which can not fail: remove the `else` block.", &.{}, each.pos());
+            return self.reportErrorAtSrc("`|&&x|` iterates the elements of a list, which cannot fail. Remove the `else` block.", &.{}, each.pos());
         }
         if (!isPlainPlace(iterable)) {
             return self.reportErrorAtSrc("`|&&x|` changes the elements of a variable or of a field (`for xs |&&x|:`, `for self.items |&&x|:`). Keep the list in a variable first.", &.{}, iterable.pos());
@@ -3106,7 +3106,7 @@ pub const Parser = struct {
             return self.reportErrorAtSrc("Expected a variable name after `&&`.", &.{}, name.pos());
         }
         if (std.mem.eql(u8, placeRootName(iterable), name.cast(.ident).name.slice())) {
-            return self.reportErrorAtSrc("The element can not have the name of the list it is in: name it differently.", &.{}, name.pos());
+            return self.reportErrorAtSrc("The element cannot have the name of the list that it is in. Give it another name.", &.{}, name.pos());
         }
         // The nodes that the source does not have are placed on the `for` keyword, so a hover or a message on `xs` or
         // `x` finds those. The hidden index of an inner loop hides the one of an outer loop.
@@ -3232,7 +3232,7 @@ pub const Parser = struct {
         const expr_pos = self.next_pos;
         _ = expr_pos;
         const expr = (try self.parseExpr(.{})) orelse {
-            return self.reportError("Expected condition expression.", &.{});
+            return self.reportError("Expected an expression.", &.{});
         };
 
         var range_step: ?*ast.Node = null;
@@ -3246,14 +3246,14 @@ pub const Parser = struct {
         if (range_node) |range| {
             if (range.end) |end| {
                 if (isStepByCall(end)) {
-                    return self.reportErrorAtSrc("Write `(a..b).step_by(k)`: the range goes in parentheses.", &.{}, end.pos());
+                    return self.reportErrorAtSrc("The range goes in parentheses: write `(a..b).step_by(k)`.", &.{}, end.pos());
                 }
             }
             if (range.end == null) {
-                return self.reportError("Expected right range expression.", &.{});
+                return self.reportError("Expected the end of the range.", &.{});
             }
             if (range.start == null) {
-                return self.reportError("Expected left range expression.", &.{});
+                return self.reportError("Expected the start of the range.", &.{});
             }
 
             token = self.peek();
@@ -3267,15 +3267,15 @@ pub const Parser = struct {
                 token = self.peek();
                 if (token.tag() == .underscore) return self.reportLoopPlaceholder();
                 const ident = (try self.parseExpr(.{})) orelse {
-                    return self.reportError("Expected ident.", &.{});
+                    return self.reportError("Expected a name.", &.{});
                 };
                 if (ident.type() != .ident) {
-                    return self.reportErrorAt("Expected ident.", &.{}, token.pos());
+                    return self.reportErrorAt("Expected a name.", &.{}, token.pos());
                 }
                 each = ident;
 
                 if (self.peek().tag() != .vert_bar) {
-                    return self.reportError("Expected vertical bar.", &.{});
+                    return self.reportError("Expected `|`.", &.{});
                 }
                 const capture_end = self.next_pos;
                 self.advance();
@@ -3286,11 +3286,11 @@ pub const Parser = struct {
                 }
                 self.advance();
             } else {
-                return self.reportError("Expected :.", &.{});
+                return self.reportError("Expected `:`.", &.{});
             }
 
             const range_start = range.start orelse {
-                return self.reportError("Expected range start.", &.{});
+                return self.reportError("Expected the start of the range.", &.{});
             };
 
             const stmts = try self.parseSingleOrIndentedBodyStmts();
@@ -3328,7 +3328,7 @@ pub const Parser = struct {
                 each = @ptrCast(try self.parseSeqDestructure());
             } else {
                 each = (try self.parseExpr(.{})) orelse {
-                    return self.reportError("Expected each clause.", &.{});
+                    return self.reportError("Expected a variable name in `|x|`.", &.{});
                 };
                 if (each.?.type() != .ident and each.?.type() != .borrow and each.?.type() != .ex_borrow) {
                     return self.reportForSwapError(token);
@@ -3340,12 +3340,12 @@ pub const Parser = struct {
                 self.advance();
                 count = each;
                 each = (try self.parseExpr(.{})) orelse {
-                    return self.reportError("Expected count declaration.", &.{});
+                    return self.reportError("Expected a variable for the element after `,`.", &.{});
                 };
             }
 
             if (self.peek().tag() != .vert_bar) {
-                return self.reportError("Expected vertical bar.", &.{});
+                return self.reportError("Expected `|`.", &.{});
             }
             const capture_end = self.next_pos;
             self.advance();
@@ -3414,7 +3414,7 @@ pub const Parser = struct {
         defer self.node_stack.items.len = case_start;
 
         var cond = (try self.parseExpr(.{ .parse_infer_lambda = false })) orelse {
-            return self.reportError("Expected case condition.", &.{});
+            return self.reportError("Expected a value or a case name after `case`.", &.{});
         };
         try self.pushNode(cond);
 
@@ -3431,7 +3431,7 @@ pub const Parser = struct {
                 self.advance();
                 self.consumeWhitespaceTokens();
                 cond = (try self.parseExpr(.{ .parse_infer_lambda = false })) orelse {
-                    return self.reportError("Expected case condition.", &.{});
+                    return self.reportError("Expected a value or a case name after `case`.", &.{});
                 };
                 try self.pushNode(cond);
             } else if (token.tag() == .vert_bar) {
@@ -3441,7 +3441,7 @@ pub const Parser = struct {
                 capture = try self.parseTightTerm(.{});
 
                 if (self.peek().tag() != .vert_bar) {
-                    return self.reportError("Expected vertical bar.", &.{});
+                    return self.reportError("Expected `|`.", &.{});
                 }
                 self.advance();
 
@@ -3454,7 +3454,7 @@ pub const Parser = struct {
                     bodyExpr = true;
                     break;
                 } else {
-                    return self.reportError("Expected comma or colon.", &.{});
+                    return self.reportError("Expected `:` or `=>`.", &.{});
                 }
             } else if (token.tag() == .new_line) {
                 // Fallthrough case.
@@ -3477,7 +3477,7 @@ pub const Parser = struct {
                 }
                 return res;
             } else {
-                return self.reportError("Expected comma or colon.", &.{});
+                return self.reportError("Expected `:` or `=>`.", &.{});
             }
         }
 
@@ -3496,7 +3496,7 @@ pub const Parser = struct {
         // Parse body. `=> return x`, `=> break` and `=> continue` leave without a value: a block of one statement.
         if (bodyExpr and !isJumpKeyword(self.peek().tag())) {
             const expr = (try self.parseExpr(.{})) orelse {
-                return self.reportError("Expected expression.", &.{});
+                return self.reportError("Expected an expression.", &.{});
             };
             const case_stmt = res.cast(.case_stmt);
             case_stmt.body_data = .{ .expr = expr };
@@ -3527,7 +3527,7 @@ pub const Parser = struct {
             self.advance();
             bodyExpr = true;
         } else {
-            return self.reportError("Expected colon or `=>`.", &.{});
+            return self.reportError("Expected `:` or `=>`.", &.{});
         }
 
         var res = try self.ast.newNode(.case_stmt, .{
@@ -3540,7 +3540,7 @@ pub const Parser = struct {
         // Parse body.
         if (bodyExpr and !isJumpKeyword(self.peek().tag())) {
             const expr = (try self.parseExpr(.{})) orelse {
-                return self.reportError("Expected expression.", &.{});
+                return self.reportError("Expected an expression.", &.{});
             };
             res.body_data = .{ .expr = expr };
             res.body_kind = .expr;
@@ -3635,7 +3635,7 @@ pub const Parser = struct {
                         // `q: byte = 0` from Python.
                         return self.reportTypedDeclError(self.next_pos, self.next_pos + 2);
                     }
-                    return self.reportError("Unsupported block statement.", &.{});
+                    return self.reportError("This block statement is not supported.", &.{});
                 } else {
                     if (try self.parseExprOrAssignStatement(config.allow_block)) |id| {
                         return id;
@@ -3804,7 +3804,7 @@ pub const Parser = struct {
             return id;
         }
         const token = self.peek();
-        return self.reportErrorAtSrc("Unknown token: {}", &.{v(token.tag())}, token.pos());
+        return self.reportErrorAtSrc("Unknown token: {}.", &.{v(token.tag())}, token.pos());
     }
 
     fn reportError(self: *Parser, format: []const u8, args: []const fmt.FmtValue) anyerror {
@@ -3863,7 +3863,7 @@ pub const Parser = struct {
         if (tag == .else_k and self.next_pos > 0 and self.tokens[self.next_pos - 1].tag() == .bang) {
             return self.reportError("`!else` is written without a space: `res !else 0`. `f()! else` unwraps, and its `else` belongs to an `if` expression.", &.{});
         }
-        return self.reportError("Expected end of line or file. Got {}.", &.{v(tag)});
+        return self.reportError("Expected the end of the line or file, found {}.", &.{v(tag)});
     }
 
     fn consumeNewLineWhitespace(self: *Parser) void {
@@ -3894,7 +3894,7 @@ pub const Parser = struct {
             return null;
         };
         if (arg.type() != .ident) {
-            return self.reportError("Expected attribute name.", &.{});
+            return self.reportError("Expected an attribute name.", &.{});
         }
         const name = arg.as_name();
         const attr_t = attributes.get(name) orelse {
@@ -3908,7 +3908,7 @@ pub const Parser = struct {
         if (self.peek().tag() == .equal) {
             self.advance();
             val = (try self.parseExpr(.{})) orelse {
-                return self.reportError("Expected attribute value.", &.{});
+                return self.reportError("Expected a value for the attribute.", &.{});
             };
         }
         if (self.peek().tag() == .comma) {
@@ -3971,7 +3971,7 @@ pub const Parser = struct {
             self.advance();
             return self.parse_with_decl(start, attrs);
         } else {
-            return self.reportError("Expected declaration statement.", &.{});
+            return self.reportError("Expected a declaration.", &.{});
         }
     }
 
@@ -3989,13 +3989,13 @@ pub const Parser = struct {
 
             if (token.tag() == .right_brace) {
                 // Empty.
-                return self.reportError("Expected at least one identifier.", &.{});
+                return self.reportError("Expected at least one name.", &.{});
             } else {
                 const decl = (try self.parseExpr(.{})) orelse {
-                    return self.reportError("Expected array item.", &.{});
+                    return self.reportError("Expected a name.", &.{});
                 };
                 if (decl.type() != .ident) {
-                    return self.reportError("Expected ident.", &.{});
+                    return self.reportError("Expected a name.", &.{});
                 }
                 try self.pushNode(decl);
             }
@@ -4018,10 +4018,10 @@ pub const Parser = struct {
                     break :outer;
                 } else {
                     const decl = (try self.parseExpr(.{})) orelse {
-                        return self.reportError("Expected array item.", &.{});
+                        return self.reportError("Expected a name.", &.{});
                     };
                     if (decl.type() != .ident) {
-                        return self.reportError("Expected ident.", &.{});
+                        return self.reportError("Expected a name.", &.{});
                     }
                     try self.pushNode(decl);
                 }
@@ -4040,7 +4040,7 @@ pub const Parser = struct {
                 .pos = self.tokenPos(start),
                 .end = self.tokenPos(end) + 1,
             });
-        } else return self.reportError("Expected closing bracket.", &.{});
+        } else return self.reportError("Expected `}`.", &.{});
     }
 
     fn parseBracketArgs(self: *Parser) ![]*ast.Node {
@@ -4051,7 +4051,7 @@ pub const Parser = struct {
 
         if (self.peek().tag() == .colon) return self.reportPythonSlice();
         var arg = (try self.parseExpr(.{})) orelse {
-            return self.reportError("Expected element expression.", &.{});
+            return self.reportError("Expected an argument in `[]`.", &.{});
         };
 
         const arg_start = self.node_stack.items.len;
@@ -4071,14 +4071,14 @@ pub const Parser = struct {
             }
 
             arg = (try self.parseExpr(.{})) orelse {
-                return self.reportError("Expected element expression.", &.{});
+                return self.reportError("Expected an argument in `[]`.", &.{});
             };
             try self.pushNode(arg);
         }
 
         if (self.peek().tag() != .right_bracket) {
             if (self.peek().tag() == .colon) return self.reportPythonSlice();
-            return self.reportErrorAt("Expected closing bracket.", &.{}, self.next_pos);
+            return self.reportErrorAt("Expected `]`.", &.{}, self.next_pos);
         }
         self.advance();
 
@@ -4145,7 +4145,7 @@ pub const Parser = struct {
         }
 
         if (self.peek().tag() != .right_brace) {
-            return self.reportErrorAt("Expected closing brace.", &.{}, self.next_pos);
+            return self.reportErrorAt("Expected `}`.", &.{}, self.next_pos);
         }
         const end = self.next_pos;
         self.advance();
@@ -4162,7 +4162,7 @@ pub const Parser = struct {
 
     fn parseInitEntry(self: *Parser, is_pair: *bool) !*ast.Node {
         const arg = (try self.parseExpr(.{})) orelse {
-            return self.reportError("Expected arg.", &.{});
+            return self.reportError("Expected an element or `key=value`.", &.{});
         };
 
         if (self.peek().tag() != .equal) {
@@ -4175,11 +4175,11 @@ pub const Parser = struct {
         self.advance();
 
         if (!isRecordKeyNodeType(arg.type())) {
-            return self.reportError("Expected record key.", &.{});
+            return self.reportError("Expected a key.", &.{});
         }
 
         const val = (try self.parseExpr(.{})) orelse {
-            return self.reportError("Expected record value.", &.{});
+            return self.reportError("Expected a value.", &.{});
         };
         is_pair.* = true;
         return self.ast.newNodeErase(.keyValue, .{
@@ -4197,7 +4197,7 @@ pub const Parser = struct {
                 _ = self.consume();
                 _ = self.consume();
                 const arg = (try self.parseExpr(.{})) orelse {
-                    return self.reportError("Expected arg expression.", &.{});
+                    return self.reportError("Expected an argument.", &.{});
                 };
                 return self.ast.newNodeErase(.namedArg, .{
                     .name_pos = token.pos(),
@@ -4258,7 +4258,7 @@ pub const Parser = struct {
                     return self.reportError("A `,` in an argument list ends the one-line body of a lambda before it. Write the body as an indented block to assign more than one value.", &.{});
                 }
             }
-            return self.reportError("Expected closing parenthesis.", &.{});
+            return self.reportError("Expected `)`.", &.{});
         }
         self.advance();
 
@@ -4288,7 +4288,7 @@ pub const Parser = struct {
             self.consumeWhitespaceTokens();
         }
         const right = (try self.parseTermExpr(.{})) orelse {
-            return self.reportError("Expected right operand.", &.{});
+            return self.reportError("Expected an operand on the right.", &.{});
         };
         if (endsWithBlock(right)) {
             return right;
@@ -4364,7 +4364,7 @@ pub const Parser = struct {
         self.advance();
 
         const cond = (try self.parseExpr(.{})) orelse {
-            return self.reportError("Expected condition for `if` expression.", &.{});
+            return self.reportError("Expected a condition for the `if` expression.", &.{});
         };
 
         if (self.peek().tag() != .right_paren) {
@@ -4373,7 +4373,7 @@ pub const Parser = struct {
         self.advance();
 
         const body = (try self.parseExpr(.{})) orelse {
-            return self.reportError("Expected conditional true expression.", &.{});
+            return self.reportError("Expected a value after the condition of the `if` expression.", &.{});
         };
 
         self.consumeNewLineWhitespace();
@@ -4383,7 +4383,7 @@ pub const Parser = struct {
         self.advance();
 
         const elseExpr = (try self.parseExpr(.{})) orelse {
-            return self.reportError("Expected else body.", &.{});
+            return self.reportError("Expected a value after `else`.", &.{});
         };
 
         return self.ast.newNodeErase(.if_expr, .{
@@ -4529,7 +4529,7 @@ pub const Parser = struct {
                                 .name = .{ .ptr = self.ast.src.ptr + pos + 2, .len = 1 },
                             });
                         }
-                        return self.reportError("Expected ident.", &.{});
+                        return self.reportError("Expected a name.", &.{});
                     };
                     left = try self.ast.newNodeErase(.accessExpr, .{
                         .left = left,
@@ -4755,7 +4755,7 @@ pub const Parser = struct {
 
     fn parseTightTerm(self: *Parser, config: ParseTermConfig) anyerror!*ast.Node {
         return (try self.parseTightTermOpt(config)) orelse {
-            return self.reportError("Expected term expr. Got: {}.", &.{v(self.peek().tag())});
+            return self.reportError("Expected an expression, found {}.", &.{v(self.peek().tag())});
         };
     }
 
@@ -4829,7 +4829,7 @@ pub const Parser = struct {
                             .pos = self.tokenPos(start),
                         });
                     } else {
-                        return self.reportError("Expected symbol identifier.", &.{});
+                        return self.reportError("Expected a name for the symbol.", &.{});
                     }
                 } else {
                     // Becomes an ident.
@@ -4839,7 +4839,7 @@ pub const Parser = struct {
             .double_ampersand => {
                 self.advance();
                 const child = (try self.parseTermExpr(config)) orelse {
-                    return self.reportError("Expected right child.", &.{});
+                    return self.reportError("Expected an expression on the right.", &.{});
                 };
                 return try self.ast.newNodeErase(.ex_borrow, .{
                     .child = child,
@@ -4849,7 +4849,7 @@ pub const Parser = struct {
             .ampersand => {
                 self.advance();
                 const child = (try self.parseTermExpr(config)) orelse {
-                    return self.reportError("Expected right child.", &.{});
+                    return self.reportError("Expected an expression on the right.", &.{});
                 };
                 return try self.ast.newNodeErase(.borrow, .{
                     .child = child,
@@ -4859,7 +4859,7 @@ pub const Parser = struct {
             .star => {
                 self.advance();
                 const child = (try self.parseTightTermOpt(config)) orelse {
-                    return self.reportError("Expected right child.", &.{});
+                    return self.reportError("Expected an expression on the right.", &.{});
                 };
                 return try self.ast.newNodeErase(.ptr, .{
                     .child = child,
@@ -4869,7 +4869,7 @@ pub const Parser = struct {
             .caret => {
                 self.advance();
                 const child = (try self.parseTermExpr(config)) orelse {
-                    return self.reportError("Expected right child.", &.{});
+                    return self.reportError("Expected an expression on the right.", &.{});
                 };
                 return try self.ast.newNodeErase(.ref, .{
                     .child = child,
@@ -4976,7 +4976,7 @@ pub const Parser = struct {
                 self.advance();
 
                 const expr = (try self.parseExpr(.{})) orelse {
-                    return self.reportError("Expected expression.", &.{});
+                    return self.reportError("Expected an expression.", &.{});
                 };
 
                 const end = self.next_pos;
@@ -5134,7 +5134,7 @@ pub const Parser = struct {
                     return self.reportErrorAt("Expected a function call after `fiber`.", &.{}, start);
                 };
                 if (child.cast(.callExpr).hasNamedArg) {
-                    return self.reportErrorAt("A `fiber` call can not have named arguments.", &.{}, start);
+                    return self.reportErrorAt("A `fiber` call cannot have named arguments.", &.{}, start);
                 }
                 const node = try self.ast.newNodeErase(.fiber_expr, .{
                     .child = child,
@@ -5153,7 +5153,7 @@ pub const Parser = struct {
                     return self.reportErrorAt("Expected a function call after `spawn`.", &.{}, start);
                 };
                 if (child.cast(.callExpr).hasNamedArg) {
-                    return self.reportErrorAt("A `spawn` call can not have named arguments.", &.{}, start);
+                    return self.reportErrorAt("A `spawn` call cannot have named arguments.", &.{}, start);
                 }
                 const node = try self.ast.newNodeErase(.spawn_expr, .{
                     .child = child,
@@ -5188,7 +5188,7 @@ pub const Parser = struct {
                 const child = if (self.peek().tag() == .fn_k)
                     try self.parseFuncType(null, .{ .parse_call_expr = false, .parse_record_expr = config.parse_record_expr })
                 else (try self.parseTermExpr(.{ .parse_call_expr = false, .parse_record_expr = false, .type_spec = config.type_spec })) orelse {
-                    return self.reportError("Expected `Option` child type.", &.{});
+                    return self.reportError("Expected the type that the option holds.", &.{});
                 };
                 return self.ast.newNodeErase(.option_type, .{
                     .child = child,
@@ -5212,7 +5212,7 @@ pub const Parser = struct {
             .percent => {
                 self.advance();
                 if (self.peek().tag() != .ident) {
-                    return self.reportError("Expected identifier.", &.{});
+                    return self.reportError("Expected a name.", &.{});
                 }
                 const name = try self.newIdentNode(self.next_pos);
                 self.advance();
@@ -5233,11 +5233,11 @@ pub const Parser = struct {
         self.advance();
 
         if (self.peek().tag() != .left_brace) {
-            return self.reportError("Expected left brace.", &.{});
+            return self.reportError("Expected `{`.", &.{});
         }
         self.advance();
         const expr = (try self.parseExpr(.{})) orelse {
-            return self.reportError("Expected expression.", &.{});
+            return self.reportError("Expected an expression.", &.{});
         };
         if (self.peek().tag() != .right_brace) {
             return self.reportError("Expected `}`.", &.{});
@@ -5290,7 +5290,7 @@ pub const Parser = struct {
                 if (self.peek().tag() == .left_bracket) {
                     self.advance();
                     target = (try self.parseOptTypeSpec()) orelse {
-                        return self.reportError("Expected type specifier.", &.{});
+                        return self.reportError("Expected a type.", &.{});
                     };
                     if (self.peek().tag() != .right_bracket) {
                         return self.reportError("Expected `]`.", &.{});
@@ -5298,7 +5298,7 @@ pub const Parser = struct {
                     self.advance();
                 }
                 const expr =(try self.parseTermExpr(.{})) orelse {
-                    return self.reportError("Expected `as` expression.", &.{});
+                    return self.reportError("Expected an expression for `as`.", &.{});
                 };
                 return self.ast.newNodeErase(.as_expr, .{
                     .target = target,
@@ -5309,7 +5309,7 @@ pub const Parser = struct {
             .move_k => {
                 self.advance();
                 const expr = (try self.parseExpr(.{})) orelse {
-                    return self.reportError("Expected `move` expression.", &.{});
+                    return self.reportError("Expected an expression after `move`.", &.{});
                 };
                 return self.ast.newNodeErase(.move_expr, .{
                     .expr = expr,
@@ -5321,7 +5321,7 @@ pub const Parser = struct {
                 // `not` binds weaker than a comparison and tighter than `and` and `or`:
                 // `not a == b` is `not (a == b)` and `not a and b` is `(not a) and b`.
                 const term = (try self.parseTermExpr(.{})) orelse {
-                    return self.reportError("Expected `not` expression.", &.{});
+                    return self.reportError("Expected an expression after `not`.", &.{});
                 };
                 const child = try self.parseRightExpr2(.and_op, term);
                 return self.ast.newNodeErase(.unary_expr, .{
@@ -5366,7 +5366,7 @@ pub const Parser = struct {
                 self.advance();
 
                 const expr = (try self.parseExpr(.{})) orelse {
-                    return self.reportError("Expected expression.", &.{});
+                    return self.reportError("Expected an expression.", &.{});
                 };
 
                 const end = self.next_pos;
@@ -5469,7 +5469,7 @@ pub const Parser = struct {
                     const end: *ast.Node = if (try self.parseTightTermOpt(.{})) |right| b: {
                         break :b try self.parseRightExpr2(.reverse_range, right);
                     } else {
-                        return self.reportError("Expected range end.", &.{});
+                        return self.reportError("Expected the end of the range.", &.{});
                     };
                     left = try self.ast.newNodeErase(.range, .{
                         .start = left,
@@ -5487,7 +5487,7 @@ pub const Parser = struct {
                     const end: *ast.Node = if (try self.parseTightTermOpt(.{})) |right| b: {
                         break :b try self.parseRightExpr2(.reverse_range, right);
                     } else {
-                        return self.reportError("Expected range end.", &.{});
+                        return self.reportError("Expected the end of the range.", &.{});
                     };
                     left = try self.ast.newNodeErase(.range, .{
                         .start = left,
@@ -5505,7 +5505,7 @@ pub const Parser = struct {
                     const end: *ast.Node = if (try self.parseTightTermOpt(.{})) |right| b: {
                         break :b try self.parseRightExpr2(.range, right);
                     } else {
-                        return self.reportError("Expected range end.", &.{});
+                        return self.reportError("Expected the end of the range.", &.{});
                     };
                     left = try self.ast.newNodeErase(.range, .{
                         .start = left,
@@ -5542,11 +5542,11 @@ pub const Parser = struct {
                     if (self.peek().tag() == .vert_bar) {
                         self.advance();
                         const capture = (try self.parseExpr(.{})) orelse {
-                            return self.reportError("Expected error variable.", &.{});
+                            return self.reportError("Expected a variable for the error.", &.{});
                         };
 
                         if (self.peek().tag() != .vert_bar) {
-                            return self.reportError("Expected vertical bar.", &.{});
+                            return self.reportError("Expected `|`.", &.{});
                         }
                         self.advance();
 
@@ -5575,7 +5575,7 @@ pub const Parser = struct {
                         });
                     } else {
                         const default = (try self.parseExpr(.{})) orelse {
-                            return self.reportError("Expected default expression.", &.{});
+                            return self.reportError("Expected a default value.", &.{});
                         };
                         left = try self.ast.newNodeErase(.unwrap_res_or, .{
                             .res = left,
@@ -5601,7 +5601,7 @@ pub const Parser = struct {
                         });
                     } else {
                         const default = (try self.parseExpr(.{})) orelse {
-                            return self.reportError("Expected default expression.", &.{});
+                            return self.reportError("Expected a default value.", &.{});
                         };
                         left = try self.ast.newNodeErase(.unwrap_or, .{
                             .opt = left,
@@ -5625,14 +5625,14 @@ pub const Parser = struct {
 
     fn parseConstDecl(self: *Parser, start: u32, config: TheDeclConfig) !*ast.Node {
         if (!config.allow_static) {
-            return self.reportError("Static variable declarations are not allowed here.", &.{});
+            return self.reportError("This declaration is not allowed here.", &.{});
         }
 
         self.advance();
 
         // Var name.
         var name = (try self.parseOptNameOrParent()) orelse {
-            return self.reportError("Expected constant name.", &.{});
+            return self.reportError("Expected a name for the constant.", &.{});
         };
 
         var parent: ?*ast.Node = null;
@@ -5640,7 +5640,7 @@ pub const Parser = struct {
             self.advance();
             parent = name;
             name = (try self.parseOptName()) orelse {
-                return self.reportError("Expected constant name.", &.{});
+                return self.reportError("Expected a name for the constant.", &.{});
             };
         } else if (name.type() == .generic_expand) {
             return self.reportErrorAtSrc("Expected `::` and a name after the parent type.", &.{}, name.pos());
@@ -5655,7 +5655,7 @@ pub const Parser = struct {
             }
 
             if (self.peek().tag() != .equal) {
-                return self.reportError("Expected `=` after constant name.", &.{});
+                return self.reportError("Expected `=` after the name of the constant.", &.{});
             }
             self.advance();
 
@@ -5682,7 +5682,7 @@ pub const Parser = struct {
         self.advance();
 
         const name = try self.parseOptName() orelse {
-            return self.reportError("Expected variable name.", &.{});
+            return self.reportError("Expected a variable name.", &.{});
         };
 
         const var_t = try self.parseOptTypeSpec() orelse {
@@ -5695,11 +5695,11 @@ pub const Parser = struct {
                 while (line_end < src.len and src[line_end] != '\n') : (line_end += 1) {}
                 var value = std.mem.trim(u8, src[eq_src+1..line_end], " \t\r");
                 if (value.len == 0 or value.len > 40) value = "value";
-                return self.reportError("Expected variable type. Write `{} := {}` to infer the type, or `var {} T = {}`.", &.{
+                return self.reportError("Expected a type for the variable. Write `{} := {}` to infer the type, or `var {} T = {}`.", &.{
                     v(name_src), v(value), v(name_src), v(value),
                 });
             }
-            return self.reportError("Expected variable type.", &.{});
+            return self.reportError("Expected a type for the variable.", &.{});
         };
 
         if (self.peek().tag() != .equal) {
@@ -5709,7 +5709,7 @@ pub const Parser = struct {
 
         // Right can be an expr or stmt.
         var right = (try self.parseExpr(.{ .first_expr = true })) orelse {
-            return self.reportError("Expected right expression for assignment statement.", &.{});
+            return self.reportError("Expected a value to assign.", &.{});
         };
 
         if (self.peek().tag() == .colon) {
@@ -5752,7 +5752,7 @@ pub const Parser = struct {
         for (lefts.items) |left| {
             if (decl) {
                 if (left.type() != .ident) {
-                    return self.reportErrorAtSrc("Expected identifier for variable declaration.", &.{}, left.pos());
+                    return self.reportErrorAtSrc("Expected a variable name in the declaration.", &.{}, left.pos());
                 }
             } else switch (left.type()) {
                 .accessExpr, .deref, .index_expr, .ident => {},
@@ -5765,7 +5765,7 @@ pub const Parser = struct {
         defer rights.deinit(self.alloc);
         while (true) {
             const right = (try self.parseExpr(.{})) orelse {
-                return self.reportError("Expected right expression for assignment statement.", &.{});
+                return self.reportError("Expected a value to assign.", &.{});
             };
             try rights.append(self.alloc, right);
             if (self.peek().tag() != .comma) break;
@@ -5803,7 +5803,7 @@ pub const Parser = struct {
 
         // Right can be an expr or stmt.
         var right = (try self.parseExpr(.{ .first_expr = true })) orelse {
-            return self.reportError("Expected right expression for assignment statement.", &.{});
+            return self.reportError("Expected a value to assign.", &.{});
         };
 
         if (self.peek().tag() == .colon) {
@@ -5835,7 +5835,7 @@ pub const Parser = struct {
         self.advance();
 
         var name = (try self.parseOptNameOrParent()) orelse {
-            return self.reportError("Expected global name.", &.{});
+            return self.reportError("Expected a name for the global.", &.{});
         };
 
         var parent: ?*ast.Node = null;
@@ -5843,14 +5843,14 @@ pub const Parser = struct {
             self.advance();
             parent = name;
             name = (try self.parseOptName()) orelse {
-                return self.reportError("Expected global name.", &.{});
+                return self.reportError("Expected a name for the global.", &.{});
             };
         } else if (name.type() == .generic_expand) {
             return self.reportErrorAtSrc("Expected `::` and a name after the parent type.", &.{}, name.pos());
         }
 
         const var_t = (try self.parseOptTypeSpec()) orelse {
-            return self.reportError("Expected global type.", &.{});
+            return self.reportError("Expected a type for the global.", &.{});
         };
         return self.parseGlobalDecl2(start, parent, name, var_t, config);
     }
@@ -5870,7 +5870,7 @@ pub const Parser = struct {
 
     fn parseGlobalDecl2(self: *cy.Parser, start: u32, parent: ?*ast.Node, name: *ast.Node, type_spec: *ast.Node, config: TheDeclConfig) !*ast.Node {
         if (!config.allow_static) {
-            return self.reportError("Static variable declarations are not allowed here.", &.{});
+            return self.reportError("This declaration is not allowed here.", &.{});
         }
 
         var right: ?*ast.Node = null;
@@ -5881,7 +5881,7 @@ pub const Parser = struct {
             }
 
             if (self.peek().tag() != .equal) {
-                return self.reportError("Expected `=` after variable name.", &.{});
+                return self.reportError("Expected `=` after the variable name.", &.{});
             }
             self.advance();
 
@@ -5989,7 +5989,7 @@ pub const Parser = struct {
                 switch (expr.type()) {
                     .ident => {},
                     else => {
-                        return self.reportErrorAtSrc("Expected identifier for variable declaration.", &.{}, expr.pos());
+                        return self.reportErrorAtSrc("Expected a variable name in the declaration.", &.{}, expr.pos());
                     },
                 }
                 return self.parseVarDeclInfer(start, expr);
@@ -6055,13 +6055,13 @@ pub const Parser = struct {
                 return self.reportErrorAtSrc("Cannot assign through `?.`: there is no place to assign when the option is `none`. Unwrap it with `.?` (`opt.?.x = 1`), which panics on `none`.", &.{}, expr.pos());
             },
             else => {
-                return self.reportError("Unsupported assignment left expression: {}", &.{v(expr.type())});
+                return self.reportError("Cannot assign to this expression: {}.", &.{v(expr.type())});
             },
         }
 
         // Right can be an expr or stmt.
         var right = (try self.parseExpr(.{ .first_expr = true })) orelse {
-            return self.reportError("Expected right expression for assignment statement.", &.{});
+            return self.reportError("Expected a value to assign.", &.{});
         };
 
         if (allow_block and self.peek().tag() == .colon) {

@@ -18,7 +18,7 @@ fn each(c bool):
 each(true)
 
 --cytest: panic
---panic: Cannot change `G.xs` while a call or a loop up the stack borrows `G`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `G.xs` while a call or a loop up the stack borrows `G`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():15:9 each:

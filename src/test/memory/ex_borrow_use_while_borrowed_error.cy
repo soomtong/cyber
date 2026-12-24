@@ -16,7 +16,7 @@ f := Foo{xs={1, 2, 3}}
 foo(&&f)
 
 --cytest: error
---CompileError: Expected exclusive access. There is another active borrow to `r`.
+--CompileError: This needs exclusive access to `r`, but another borrow of it is alive.
 --
 --@MainPath():12:5:
 --    r.grow()

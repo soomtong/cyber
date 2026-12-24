@@ -8,7 +8,7 @@ fn pick(x int, f fn(int) -> int) -> str:
 print(pick(1, |x| if (x > 0) 'aa' else 2.5))
 
 --cytest: error
---CompileError: Expected type `str`, got `float`.
+--CompileError: Expected type `str`, found `float`.
 --
 --@MainPath():8:40:
 --print(pick(1, |x| if (x > 0) 'aa' else 2.5))

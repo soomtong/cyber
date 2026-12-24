@@ -8,7 +8,7 @@ begin:
 print(r.*)
 
 --cytest: error
---CompileError: `r` can not outlive `z`.
+--CompileError: `r` cannot outlive `z`.
 --
 --@MainPath():5:9:
 --    r = switch x:

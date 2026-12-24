@@ -5,7 +5,7 @@ f := fn() -> int => b.* + 2
 var g Func[fn() -> int] = f
 
 --cytest: error
---CompileError: Expected type `Func[fn() -> int]`, got `OpaqueFunc[fn() -> int]`. An `OpaqueFunc` can hold a pinned closure, which `Func[fn() -> int]` can not hold. Pass it to a `&OpaqueFunc[fn() -> int]` parameter.
+--CompileError: Expected type `Func[fn() -> int]`, found `OpaqueFunc[fn() -> int]`. An `OpaqueFunc` can hold a pinned closure, which `Func[fn() -> int]` cannot hold. Pass it to a `&OpaqueFunc[fn() -> int]` parameter.
 --
 --@MainPath():5:27:
 --var g Func[fn() -> int] = f

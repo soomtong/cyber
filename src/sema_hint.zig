@@ -90,7 +90,7 @@ pub fn suggestMember(c: *cy.Chunk, rec_t: *cy.Type, name: []const u8, node: *ast
             if (!elem_t.is_copyable()) {
                 const elem_name = try c.sema.allocTypeName(elem_t);
                 defer c.alloc.free(elem_name);
-                return std.fmt.bufPrint(&suggest_buf, " `pop` would copy the element out, and `{s}` can not be copied. Borrow an element with `&xs[i]` or `for xs |&e|:`, and remove it with `remove(i)`.", .{elem_name}) catch "";
+                return std.fmt.bufPrint(&suggest_buf, " `pop` would copy the element out, and `{s}` cannot be copied. Borrow an element with `&xs[i]` or `for xs |&e|:`, and remove it with `remove(i)`.", .{elem_name}) catch "";
             }
         }
         // A list type without `pop`. `Map.remove` takes a key, so a type without `last` gets no hint.
@@ -424,7 +424,7 @@ pub fn checkPrintCall(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, func: *cy.Func, n
         if (arg_t.kind() != .result) return;
         const type_name = try c.sema.allocTypeName(arg_t);
         defer c.alloc.free(type_name);
-        return c.reportErrorFmt("Can not print `{}`. Unwrap it with `!` first, or handle the error with `!else` or `try`.", &.{v(type_name)}, node);
+        return c.reportErrorFmt("Cannot print `{}`. Unwrap it with `!` first, or handle the error with `!else` or `try`.", &.{v(type_name)}, node);
     }
 }
 
@@ -438,7 +438,7 @@ pub fn checkScopeStartCall(c: *cy.Chunk, func: *cy.Func, node: *ast.Node) !void 
         if (!field.type.info.borrow_only) continue;
         const type_name = try c.sema.allocTypeName(field.type);
         defer c.alloc.free(type_name);
-        return c.reportErrorFmt("Cannot borrow a stack value across fibers. The parameter type is `{}`. Only `s.start(func, {...})` on the name of a `scope |s|:` block takes a borrow. Use `^T`.", &.{v(type_name)}, node);
+        return c.reportErrorFmt("Cannot borrow a stack value across fibers. The parameter type is `{}`. Only `s.start(func, {...})` on the name of a `scope |s|:` block takes a borrow. Use `^T` otherwise.", &.{v(type_name)}, node);
     }
 }
 
@@ -513,11 +513,11 @@ fn funcValueHint2(c: *cy.Chunk, exp_t: ?*cy.Type, spec_src: ?[]const u8, act_t: 
     if (act.opaque_) {
         if (capture) |name| {
             why = if (c.last_closure_pin_func)
-                try std.fmt.allocPrint(alloc, "The lambda captures the `OpaqueFunc` `{s}`, so it is a pinned closure too, which `{s}` can not hold.", .{name, exp_name})
+                try std.fmt.allocPrint(alloc, "The lambda captures the `OpaqueFunc` `{s}`, so it is a pinned closure too, which `{s}` cannot hold.", .{name, exp_name})
             else
-                try std.fmt.allocPrint(alloc, "The lambda captures the borrow `{s}`, so it is a pinned closure, which `{s}` can not hold.", .{name, exp_name});
+                try std.fmt.allocPrint(alloc, "The lambda captures the borrow `{s}`, so it is a pinned closure, which `{s}` cannot hold.", .{name, exp_name});
         } else {
-            why = try std.fmt.allocPrint(alloc, "An `OpaqueFunc` can hold a pinned closure, which `{s}` can not hold.", .{exp_name});
+            why = try std.fmt.allocPrint(alloc, "An `OpaqueFunc` can hold a pinned closure, which `{s}` cannot hold.", .{exp_name});
         }
         fix = switch (target) {
             .param => try std.fmt.allocPrint(alloc, "Declare the parameter as `&OpaqueFunc[{s}]`.", .{fn_src}),
@@ -528,9 +528,9 @@ fn funcValueHint2(c: *cy.Chunk, exp_t: ?*cy.Type, spec_src: ?[]const u8, act_t: 
         };
     } else {
         why = if (capture) |name|
-            try std.fmt.allocPrint(alloc, "The lambda captures `{s}`, so it is a closure, which `{s}` can not hold.", .{name, exp_name})
+            try std.fmt.allocPrint(alloc, "The lambda captures `{s}`, so it is a closure, which `{s}` cannot hold.", .{name, exp_name})
         else
-            try std.fmt.allocPrint(alloc, "A `Func` can hold a closure, which `{s}` can not hold.", .{exp_name});
+            try std.fmt.allocPrint(alloc, "A `Func` can hold a closure, which `{s}` cannot hold.", .{exp_name});
         fix = switch (target) {
             .param => if (spec_src != null)
                 try std.fmt.allocPrint(alloc, "Declare the parameter as `&OpaqueFunc[{s}]`.", .{fn_src})

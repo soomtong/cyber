@@ -935,7 +935,7 @@ fn file_info(path str) -> Error!FileInfo:
         return windows.pathInfo(path, true)
 
     #else:
-        panic('file_info not supported on this platform')
+        panic('`file_info` is not supported on this platform.')
 
 #[cond=meta.system() != .windows]
 fn file_info(stat Ptr[lc.Stat]) -> FileInfo:
@@ -943,7 +943,7 @@ fn file_info(stat Ptr[lc.Stat]) -> FileInfo:
     #if meta.system() == .macos:
         res = macos.fromStat(stat)
     #else:
-        panic('file_info not supported on this platform')
+        panic('`file_info` is not supported on this platform.')
     return res
 
 --| Frees the memory located at `ptr`.
@@ -1042,7 +1042,7 @@ fn get_env_all() -> ^Map[str, str]:
     #if meta.system() == .windows:
         return windows.getEnvAllWindows()
     #else:
-        panic('get_env_all not yet implemented on this platform')
+        panic('`get_env_all` is not supported on this platform.')
 
 --| Allocates `size` bytes of memory and returns a pointer.
 fn malloc(size int) -> Error!Ptr[void]:
@@ -1448,7 +1448,7 @@ fn num_cpus() -> int:
         kernel32.GetSystemInfo(&info)
         return as[int] info.dwNumberOfProcessors
     #else:
-        panic('num_cpus not supported on this platform')
+        panic('`num_cpus` is not supported on this platform.')
 
 fn open_dir(path str) -> Error!Dir:
     return open_dir(path, true)
@@ -1496,7 +1496,7 @@ fn nano_time() -> Error!int:
         unix_intervals := intervals - 116444736000000000
         return unix_intervals * 100  -- Convert to nanoseconds
     #else:
-        panic('nano_time not supported on this platform')
+        panic('`nano_time` is not supported on this platform.')
 
 --| High resolution timestamp. Returns a relative up-time in nanoseconds.
 fn now() -> Error!int:
@@ -1527,7 +1527,7 @@ fn now() -> Error!int:
         return secs * ns_per_s + (remainder * ns_per_s) / freq.QuadPart
 
     #else:
-        panic('now not supported on this platform')
+        panic('`now` is not supported on this platform.')
 
 
 fn open_file(path str) -> Error!File:
@@ -1772,7 +1772,7 @@ fn link_info(path str) -> Error!FileInfo:
             return last_error()
         return file_info(&cstat)
     #else:
-        panic('link_info not supported on this platform')
+        panic('`link_info` is not supported on this platform.')
 
 --| The target of the symbolic link at `path`, as it was written: a relative target is relative to the directory of
 --| the link. A path that is not a link is `error.InvalidArgument`. On Windows a junction gives its target too.
@@ -1885,7 +1885,7 @@ fn rename_new(src_path str, dst_path str) -> Error!void:
         if lc.linux.renameat2(lc.AT_FDCWD, csrc.ptr, lc.AT_FDCWD, cdst.ptr, lc.linux.RENAME_NOREPLACE) != 0:
             return last_error()
     #else:
-        panic('rename_new not supported on this platform')
+        panic('`rename_new` is not supported on this platform.')
 
 --| Returns the current executable's path.
 fn resolve_exe_path() -> Error!str:
@@ -1899,7 +1899,7 @@ fn resolve_exe_path() -> Error!str:
         path := c.from_strz(*buf[0])
         return resolve_path(path)
     #else:
-        panic('unsupported')
+        panic('`resolve_exe_path` is not supported on this platform.')
 
 --| Returns the absolute path of the given path.
 fn resolve_path(path str) -> Error!str:
@@ -1937,7 +1937,7 @@ fn resolve_path(path str) -> Error!str:
                 return last_error()
             return str(buf[0..len])
         #else:
-            panic('resolve_path not supported on this platform')
+            panic('`resolve_path` is not supported on this platform.')
 
 --| Sets an environment variable by key.
 fn set_env(key str, val str) -> Error!void:
@@ -2096,7 +2096,7 @@ fn (&File) @send(dst Thread) -> File:
     if self.std != 0 or self.closed:
         return File{fd=self.fd, closed=self.closed, std=self.std}
     fd := dup_handle(self.fd) !else |err|:
-        panic('Cannot send the file to another thread: %{err}')
+        panic('Cannot send the file to another thread: %{err}.')
     return File{fd=fd, guard=_fd_guard_for(dst, as[int] fd)}
 
 -- A new handle to the open file of `fd`, which programs that this one starts do not get.
@@ -2116,7 +2116,7 @@ fn (&File) @send(dst Thread) -> File:
             return last_error()
         return res
     #else:
-        panic('File.@send not supported on this platform')
+        panic('`File.@send` is not supported on this platform.')
 
 --| Whether `close` was called.
 fn (&File) is_closed() -> bool:
@@ -2135,10 +2135,10 @@ fn (&File) close() -> void:
 
     #if meta.system() == .windows:
         if kernel32.CloseHandle(self.fd) == windows.FALSE:
-            panic("Unexpected. %{windows.fromWin32Error()}")
+            panic("Unexpected system error: %{windows.fromWin32Error()}.")
     #else:
         if lc.close(self.fd) != 0:
-            panic("Unexpected. %{last_error()}")
+            panic("Unexpected system error: %{last_error()}.")
 
     self.closed = true
 
@@ -2163,7 +2163,7 @@ fn (&File) info() -> Error!FileInfo:
             return windows.fromWin32Error()
         return windows.fileInfoFromHandle(&info)
     #else:
-        panic('File.info not supported on this platform')
+        panic('`File.info` is not supported on this platform.')
 
 --| Returns number of bytes read. If 0 is returned, then the file has reached the end. Implements `io.Reader`
 --| (`io.Reader.read` returns an open `!int`, and `os.Error!int` stands for it).
@@ -2385,7 +2385,7 @@ fn (&Dir) close():
     #else:
         res := lc.close(self.fd)
         if res != 0:
-            panic("Unexpected. %{last_error()}")
+            panic("Unexpected system error: %{last_error()}.")
 
     self.closed = true
 
@@ -2402,7 +2402,7 @@ fn (&Dir) info() -> Error!FileInfo:
         -- Use path to get directory info
         return file_info(self.path)
     #else:
-        panic('Dir.info not supported on this platform')
+        panic('`Dir.info` is not supported on this platform.')
 
 --| Returns a new iterator over the directory entries.
 fn (&Dir) iterator() -> DirIterator:
@@ -2419,7 +2419,7 @@ fn (&Dir) iterator() -> DirIterator:
         -- Note: We don't store dir_path to avoid string reference counting issues
         new = {impl = windows.DirIteratorImpl{find_data=undef}}
     #else:
-        panic('DirIterator not supported on this platform')
+        panic('`DirIterator` is not supported on this platform.')
     return new
 
 --| Returns a depth-first walker over the entries of the directory and of its subdirectories:
@@ -2542,7 +2542,7 @@ fn (&DirIterator) next(dir &Dir) -> Error!?DirEntry:
 type DirIteratorStub
 
 fn (&DirIteratorStub) next(dir &Dir) -> Error!?DirEntry:
-    panic('unsupported')
+    panic('`DirIterator` is not supported on this platform.')
 
 type DirIteratorImpl = switch meta.system():
     case .macos => macos.DirIteratorImpl

@@ -3,7 +3,7 @@ type Tree:
     kids []Tree
 
 --cytest: error
---CompileError: A slice `[]Tree` copies its elements, so the element type `Tree` can not be `NoCopy`. Use `Array[Tree]`, which moves them.
+--CompileError: A slice `[]Tree` copies its elements, so the element type `Tree` cannot be `NoCopy`. Use `Array[Tree]`, which moves them.
 --
 --@MainPath():3:10:
 --    kids []Tree

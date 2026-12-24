@@ -18,7 +18,7 @@ h := ^H3{xs={'a'.repeat(30)}}
 viadyn(h, h)
 
 --cytest: error
---CompileError: A method of the trait object `d` returns a borrow, which a local or a call that can change the object can not keep: the object behind the reference can not be checked while the borrow lives. Read the value in the same expression (`print(d.fst().*)`), or call the method on the concrete type.
+--CompileError: A method of the trait object `d` returns a borrow. The borrow cannot be kept by a local, or by a call that can change the object, because the object behind the reference cannot be checked while the borrow lives. Read the value in the same expression (`print(d.fst().*)`), or call the method on the concrete type.
 --
 --@MainPath():13:16:
 --    o := ?&str(d.fst())

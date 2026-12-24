@@ -511,7 +511,12 @@ pub fn prepPanicZError(t: *cy.Thread, err: anyerror, optTrace: ?*std.lang.StackT
             std.debug.dumpErrorReturnTrace(trace);
         }
     }
-    return t.ret_panic(@errorName(err));
+    // The same text as the panics of the `.cy` functions for these errors.
+    return t.ret_panic(switch (err) {
+        error.OutOfBounds => "Out of bounds.",
+        error.InvalidArgument => "Invalid argument.",
+        else => @errorName(err),
+    });
 }
 
 fn createFuncSymType(vm: ?*C.VM, c_mod: ?*C.Sym, decl: ?*C.Node) callconv(.c) ?*C.Type {
@@ -632,7 +637,7 @@ fn create_dyn_type(vm: ?*C.VM, c_mod: ?*C.Sym, decl: ?*C.Node) callconv(.c) ?*C.
     const instance = ctx.data.sym.instance().?;
     const child_t = instance.getParamValue("T").?.asPtr(*cy.Type);
     if (child_t.kind() != .generic_trait) {
-        c.reportError("Expected generic trait type.", node) catch {};
+        c.reportError("Expected a generic trait type.", node) catch {};
         return null;
     }
 
@@ -668,7 +673,7 @@ fn createExBorrowType(vm: ?*C.VM, c_mod: ?*C.Sym, decl: ?*C.Node) callconv(.c) ?
         const node: *ast.Node = @ptrCast(@alignCast(decl));
         const name = c.sema.allocTypeName(child_t) catch |err| return cy.compiler.failCreateType(c, err);
         defer c.alloc.free(name);
-        c.reportErrorFmt("The trait `{}` is not the type of a value. It can not be borrowed with `&&`. Use a borrow `&Dyn[{}]`.", &.{v(name), v(name)}, node) catch {};
+        c.reportErrorFmt("The trait `{}` is not the type of a value. It cannot be borrowed with `&&`. Use a borrow `&Dyn[{}]`.", &.{v(name), v(name)}, node) catch {};
         return null;
     }
 
@@ -998,7 +1003,7 @@ pub fn bitTrunc(c: *cy.Chunk, ctx: *cy.BuiltinContext, res: *sema.ExprResult) !v
     } else if (src.type.kind() == .raw) {
         src_bits = src.type.cast(.raw).bits;
     } else {
-        return c.reportError("Expected `Int` or `Raw` source type.", ctx.node);
+        return c.reportError("Expected an `Int` or `Raw` source type.", ctx.node);
     }
     var target_bits: u32 = undefined;
     if (target_t.kind() == .int) {
@@ -1006,7 +1011,7 @@ pub fn bitTrunc(c: *cy.Chunk, ctx: *cy.BuiltinContext, res: *sema.ExprResult) !v
     } else if (target_t.kind() == .raw) {
         target_bits = target_t.cast(.raw).bits;
     } else {
-        return c.reportError("Expected `Int` or `Raw` target type.", ctx.node);
+        return c.reportError("Expected an `Int` or `Raw` target type.", ctx.node);
     }
     const expr = try c.ir.newExpr(.trunc, target_t, ctx.node, .{
         .expr = src.ir,
@@ -1019,7 +1024,7 @@ pub fn bitTrunc(c: *cy.Chunk, ctx: *cy.BuiltinContext, res: *sema.ExprResult) !v
 pub fn zext(c: *cy.Chunk, ctx: *cy.BuiltinContext, res: *sema.ExprResult) !void {
     const target_t = try cte.evalType(c, ctx.args[0]);
     if (target_t.kind() != .int and target_t.kind() != .raw) {
-        return c.reportError("Expected `Int` or `Raw` target type.", ctx.node);
+        return c.reportError("Expected an `Int` or `Raw` target type.", ctx.node);
     }
 
     const src = try c.semaExpr(ctx.args[1], .{});
@@ -1029,7 +1034,7 @@ pub fn zext(c: *cy.Chunk, ctx: *cy.BuiltinContext, res: *sema.ExprResult) !void 
     } else if (src.type.kind() == .raw) {
         src_bits = src.type.cast(.raw).bits;
     } else {
-        return c.reportError("Expected `Int` or `Raw` source type.", ctx.node);
+        return c.reportError("Expected an `Int` or `Raw` source type.", ctx.node);
     }
     const expr = try c.ir.newExpr(.zext, target_t, ctx.node, .{
         .expr = src.ir,
@@ -1041,7 +1046,7 @@ pub fn zext(c: *cy.Chunk, ctx: *cy.BuiltinContext, res: *sema.ExprResult) !void 
 pub fn sext(c: *cy.Chunk, ctx: *cy.BuiltinContext, res: *sema.ExprResult) !void {
     const target_t = try cte.evalType(c, ctx.args[0]);
     if (target_t.kind() != .int and target_t.kind() != .raw) {
-        return c.reportError("Expected `Int` or `Raw` target type.", ctx.node);
+        return c.reportError("Expected an `Int` or `Raw` target type.", ctx.node);
     }
 
     const src = try sema_expr.semaExpr(c, ctx.args[1], .{});
@@ -1051,7 +1056,7 @@ pub fn sext(c: *cy.Chunk, ctx: *cy.BuiltinContext, res: *sema.ExprResult) !void 
     } else if (src.type.kind() == .raw) {
         src_bits = src.type.cast(.raw).bits;
     } else {
-        return c.reportError("Expected `Int` or `Raw` source type.", ctx.node);
+        return c.reportError("Expected an `Int` or `Raw` source type.", ctx.node);
     }
     const expr = try c.ir.newExpr(.sext, target_t, ctx.node, .{
         .expr = src.ir,
@@ -1064,7 +1069,7 @@ pub fn sext(c: *cy.Chunk, ctx: *cy.BuiltinContext, res: *sema.ExprResult) !void 
 pub fn intToFloat_eval(c: *cy.Chunk, ctx: *cy.BuiltinContext) !cy.TypeValue {
     const target_t = try cte.evalType(c, ctx.args[0]);
     if (target_t.kind() != .float) {
-        return c.reportError("Expected float type.", ctx.node);
+        return c.reportError("Expected a float type.", ctx.node);
     }
     const int = try cte.evalCheck(c, ctx.args[1], c.sema.i64_t);
     const i: f64 = @floatFromInt(int.value.asInt());
@@ -1086,7 +1091,7 @@ fn evalFloatToInt(c: *cy.Chunk, f: f64, node: *ast.Node) !i64 {
 pub fn floatToInt_eval(c: *cy.Chunk, ctx: *cy.BuiltinContext) !cy.TypeValue {
     const float_t = try cte.evalType(c, ctx.args[0]);
     if (float_t.kind() != .float) {
-        return c.reportError("Expected float type.", ctx.node);
+        return c.reportError("Expected a float type.", ctx.node);
     }
     const float = try cte.evalCheck(c, ctx.args[1], float_t);
     const f: f64 = if (float_t.id() == bt.F32) float.value.asF32() else float.value.asF64();
@@ -1096,7 +1101,7 @@ pub fn floatToInt_eval(c: *cy.Chunk, ctx: *cy.BuiltinContext) !cy.TypeValue {
 pub fn intToFloat(c: *cy.Chunk, ctx: *cy.BuiltinContext, res: *sema.ExprResult) !void {
     const target_t = try cte.evalType(c, ctx.args[0]);
     if (target_t.kind() != .float) {
-        return c.reportError("Expected float type.", ctx.node);
+        return c.reportError("Expected a float type.", ctx.node);
     }
     const int_n = ctx.args[1];
     const int = try c.semaExprCstr(int_n, c.sema.i64_t);
@@ -1106,7 +1111,7 @@ pub fn intToFloat(c: *cy.Chunk, ctx: *cy.BuiltinContext, res: *sema.ExprResult) 
 pub fn floatToInt(c: *cy.Chunk, ctx: *cy.BuiltinContext, res: *sema.ExprResult) !void {
     const float_t = try cte.evalType(c, ctx.args[0]);
     if (float_t.kind() != .float) {
-        return c.reportError("Expected float type.", ctx.node);
+        return c.reportError("Expected a float type.", ctx.node);
     }
     const float_n = ctx.args[1];
     const float = try c.semaExprCstr(float_n, float_t);
@@ -1120,7 +1125,7 @@ pub fn consume(c: *cy.Chunk, ctx: *cy.BuiltinContext, res: *sema.ExprResult) !vo
     const expr_n = ctx.args[0];
     const expr = try c.semaExpr(expr_n, .{});
     if (expr.resType != .value_local) {
-        return c.reportError("Expected local.", expr_n);
+        return c.reportError("Expected a local variable.", expr_n);
     }
     const local = expr.data.value_local;
     c.varStack.items[local].type = .dead;
@@ -1132,7 +1137,7 @@ pub fn cmp(c: *cy.Chunk, ctx: *cy.BuiltinContext, res: *sema.ExprResult) !void {
     const a = try c.semaExpr(a_n, .{});
 
     if (a.type.kind() != .int) {
-        return c.reportErrorFmt("Expected comparable primitive type. Found `{}`.", &.{v(a.type.kind())}, a_n);
+        return c.reportErrorFmt("Expected a primitive type that can be compared, found `{}`.", &.{v(a.type.kind())}, a_n);
     }
 
     const b_n = ctx.args[0];
@@ -1168,7 +1173,7 @@ pub fn Int_init(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
                 bt.I64 => {
                     const i = ctx.args[0].asInt();
                     if (i < std.math.minInt(i16) or i > std.math.maxInt(i16)) {
-                        return c.reportErrorFmt("`i16` cannot represent: {}", &.{v(i)}, ctx.node);
+                        return c.reportErrorFmt("`i16` cannot represent {}.", &.{v(i)}, ctx.node);
                     }
                     return cy.TypeValue.init(c.sema.i16_t, Value.initInt16(@intCast(i)));
                 },
@@ -1182,7 +1187,7 @@ pub fn Int_init(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
                 bt.I64 => {
                     const i = ctx.args[0].asInt();
                     if (i < std.math.minInt(i32) or i > std.math.maxInt(i32)) {
-                        return c.reportErrorFmt("`i32` cannot represent: {}", &.{v(i)}, ctx.node);
+                        return c.reportErrorFmt("`i32` cannot represent {}.", &.{v(i)}, ctx.node);
                     }
                     return cy.TypeValue.init(c.sema.i32_t, Value.initInt32(@intCast(i)));
                 },
@@ -1403,7 +1408,7 @@ pub fn str_initRune(t: *cy.Thread) anyerror!C.Ret {
     const num = t.param(i64);
     // A negative number, a number beyond 0x10FFFF and a surrogate are no Unicode scalar values.
     if (num < 0 or num > 0x10FFFF or !std.unicode.utf8ValidCodepoint(@intCast(num))) {
-        return t.ret_panic_fmt("Invalid rune: {}", &.{cy.fmt.v(num)});
+        return t.ret_panic_fmt("Invalid rune {}.", &.{cy.fmt.v(num)});
     }
     var buf: [4]u8 = undefined;
     const len = try std.unicode.utf8Encode(@intCast(num), &buf);
@@ -1540,14 +1545,14 @@ pub fn borrow_check(t: *cy.Thread) anyerror!C.Ret {
         if (m.entry and !mapScans(t)) continue;
         if (m.local) {
             if (std.mem.eql(u8, what, m.what)) {
-                return t.ret_panic_fmt("Cannot change `{}` while a local borrows it: the borrow would point to freed memory. Change it after the last use of that local.", &.{v(what)});
+                return t.ret_panic_fmt("Cannot change `{}` while a local borrows it, because the borrow would point to freed memory. Change it after the last use of that local.", &.{v(what)});
             }
-            return t.ret_panic_fmt("Cannot change `{}` while a local borrows `{}`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.", &.{v(what), v(m.what)});
+            return t.ret_panic_fmt("Cannot change `{}` while a local borrows `{}`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.", &.{v(what), v(m.what)});
         }
         if (std.mem.eql(u8, what, m.what)) {
-            return t.ret_panic_fmt("Cannot change `{}` while a call or a loop up the stack borrows it: the borrow would point to freed memory. Change it after that call or loop ends.", &.{v(what)});
+            return t.ret_panic_fmt("Cannot change `{}` while a call or a loop up the stack borrows it, because the borrow would point to freed memory. Change it after that call or loop ends.", &.{v(what)});
         }
-        return t.ret_panic_fmt("Cannot change `{}` while a call or a loop up the stack borrows `{}`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.", &.{v(what), v(m.what)});
+        return t.ret_panic_fmt("Cannot change `{}` while a call or a loop up the stack borrows `{}`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.", &.{v(what), v(m.what)});
     }
     return C.RetOk;
 }
@@ -1671,7 +1676,7 @@ fn EvalStr_init(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
         else => {
             const name = try c.sema.allocTypeName(type_);
             defer c.alloc.free(name);
-            return c.reportErrorFmt("Unsupported conversion from `{}` to `EvalStr`.", &.{v(name)}, ctx.node);
+            return c.reportErrorFmt("Cannot convert `{}` to `EvalStr`.", &.{v(name)}, ctx.node);
         },
     }
 }
@@ -1726,7 +1731,7 @@ fn EvalBuffer_index_addr(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue 
 fn compute_int_min(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     const type_ = ctx.func.instance.?.params[0].asPtr(*cy.Type);
     if (type_.kind() != .int) {
-        return c.reportErrorFmt("Expected integer type, found `{}`.", &.{v(type_.name())}, ctx.node);
+        return c.reportErrorFmt("Expected an integer type, found `{}`.", &.{v(type_.name())}, ctx.node);
     }
     switch (type_.id()) {
         bt.I64 => {
@@ -1754,7 +1759,7 @@ fn compute_int_min(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
 fn compute_int_max(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     const type_ = ctx.func.instance.?.params[0].asPtr(*cy.Type);
     if (type_.kind() != .int) {
-        return c.reportErrorFmt("Expected integer type, found `{}`.", &.{v(type_.name())}, ctx.node);
+        return c.reportErrorFmt("Expected an integer type, found `{}`.", &.{v(type_.name())}, ctx.node);
     }
     switch (type_.id()) {
         bt.I64 => {
@@ -1796,7 +1801,7 @@ pub fn call(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResult) !void 
     // A tuple in a local is taken by value: its `NoCopy` fields move into the call (`@thread_entry`).
     const tuple_t = if (args.type.kind() == .borrow) args.type.cast(.borrow).child_t else args.type;
     if (!tuple_t.isInstanceOf(c.sema.fn_tuple_tmpl)) {
-        return c.reportError("Expected FnTuple.", ctx.args[1]);
+        return c.reportError("Expected an `FnTuple`.", ctx.args[1]);
     }
     const sig = func_ptr.type.cast(.func_ptr).sig;
     if (sig.extern_) {
@@ -1805,7 +1810,7 @@ pub fn call(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResult) !void 
         func_ptr.type.cast(.func_ptr).extern_is_called = true;
     }
     if (tuple_t.cast(.struct_t).base.sym().instance.?.params[0].asPtr(*cy.FuncSig) != sig) {
-        return c.reportError("Function signature mismatch.", ctx.args[1]);
+        return c.reportError("The arguments do not match the signature of the function.", ctx.args[1]);
     }
     args = try sema_move.semaEnsureAddressable(c, args, ctx.args[1]);
 
@@ -2003,7 +2008,7 @@ pub fn await_any(t: *cy.Thread) anyerror!C.Ret {
     const base = t.param(?[*]const *cy.heap.FutureValue);
     const len: usize = @intCast(t.param(i64));
     if (len == 0) {
-        return t.ret_panic("No futures to wait for.");
+        return t.ret_panic("There are no futures to wait for.");
     }
     var futures = base.?[0..len];
     if (t.c.cur_fiber) |fiber| {
@@ -2373,7 +2378,7 @@ fn scope_ptr_to_borrow(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprRes
     const param_name = scope_param.value.as_eval_str();
 
     const res = c.proc().var_cache_entries.get(param_name) orelse {
-        return c.reportErrorFmt("Expected param `{}`.", &.{v(param_name)}, ctx.node);
+        return c.reportErrorFmt("Expected the parameter `{}`.", &.{v(param_name)}, ctx.node);
     };
     const ptr = try c.sema_expr_cstr_template(ctx.args[1], c.sema.ptr_tmpl);
     const borrow_t = try sema.getBorrowType(c, ptr.type.cast(.pointer).child_t);
@@ -2398,7 +2403,7 @@ fn scope_ptr_to_ex_borrow(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.Expr
     const param_name = scope_param.value.as_eval_str();
 
     const res = c.proc().var_cache_entries.get(param_name) orelse {
-        return c.reportErrorFmt("Expected param `{}`.", &.{v(param_name)}, ctx.node);
+        return c.reportErrorFmt("Expected the parameter `{}`.", &.{v(param_name)}, ctx.node);
     };
     const ptr = try c.sema_expr_cstr_template(ctx.args[1], c.sema.ptr_tmpl);
     const ex_borrow_t = try sema.get_ex_borrow_type(c, ptr.type.cast(.pointer).child_t);
@@ -2656,7 +2661,7 @@ pub fn fiber_deinit(t: *cy.Thread) !C.Ret {
     const fiber = t.param(*vmc.Fiber);
     if (fiber.state != vmc.FIBER_DONE) {
         // Its frames hold values that only the fiber itself can release.
-        return t.ret_panic("Fiber is still in progress.");
+        return t.ret_panic("The fiber is still in progress.");
     }
     t.freeFiber(fiber);
     return C.RetOk;
@@ -3383,12 +3388,12 @@ fn floatFmtConfig(t: *cy.Thread, comptime F: type) anyerror!C.Ret {
             return t.ret_panic("Give `places` or `digits`, not both.");
         }
         if (n < 1 or n > max_float_digits) {
-            return t.ret_panic_fmt("Invalid digits: {}, expected 1 to {}", &.{ cy.fmt.v(n), cy.fmt.v(max_float_digits) });
+            return t.ret_panic_fmt("Invalid digits {}. Expected 1 to {}.", &.{ cy.fmt.v(n), cy.fmt.v(max_float_digits) });
         }
         digits = renderSignificant(&buf, val, @intCast(n));
     } else if (config.places.from()) |places| {
         if (places < 0 or places > max_float_places) {
-            return t.ret_panic_fmt("Invalid places: {}, expected 0 to {}", &.{ cy.fmt.v(places), cy.fmt.v(max_float_places) });
+            return t.ret_panic_fmt("Invalid places {}. Expected 0 to {}.", &.{ cy.fmt.v(places), cy.fmt.v(max_float_places) });
         }
         // Zig rounds the shortest digits half away from zero, so `2.675` gives `2.68`, as it reads.
         digits = std.fmt.float.render(&buf, val, .{ .mode = .decimal, .precision = @intCast(places) }) catch unreachable;
@@ -3460,17 +3465,17 @@ fn raw_fmt(t: *cy.Thread) anyerror!C.Ret {
 fn checkFormatConfig(t: *cy.Thread, config: cy.heap.NumberFormatConfig) ?C.Ret {
     if (config.width.from()) |width| {
         if (!validFormatWidth(width)) {
-            return t.ret_panic_fmt("Invalid width: {}", &.{cy.fmt.v(width)});
+            return t.ret_panic_fmt("Invalid width {}.", &.{cy.fmt.v(width)});
         }
     }
     if (config.pad.from()) |pad| {
         if (!validFormatPad(pad)) {
-            return t.ret_panic_fmt("Invalid pad: {}, expected an ASCII rune", &.{cy.fmt.v(pad)});
+            return t.ret_panic_fmt("Invalid pad {}. Expected an ASCII rune.", &.{cy.fmt.v(pad)});
         }
     }
     if (config.sep.from()) |sep| {
         if (!validFormatPad(sep)) {
-            return t.ret_panic_fmt("Invalid sep: {}, expected an ASCII rune", &.{cy.fmt.v(sep)});
+            return t.ret_panic_fmt("Invalid sep {}. Expected an ASCII rune.", &.{cy.fmt.v(sep)});
         }
     }
     return null;

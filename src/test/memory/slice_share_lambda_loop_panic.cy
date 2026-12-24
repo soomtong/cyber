@@ -13,7 +13,7 @@ fn f():
 f()
 
 --cytest: panic
---panic: Cannot change `v[0]` while a local borrows `ys[0][0]`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.
+--panic: Cannot change `v[0]` while a local borrows `ys[0][0]`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
 --@MainPath():9:13 lambda:

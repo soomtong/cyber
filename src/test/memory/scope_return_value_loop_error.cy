@@ -7,7 +7,7 @@ fn f(scope xs []int) -> scope &int:
 print(f({1, 2}).*)
 
 --cytest: error
---CompileError: Can not return a borrow through `x`: it can point to a place in `xs`, which is passed by value and ends with the call, or behind another reference. Take a borrow as the `scope` parameter (`scope xs &T`), or return a value.
+--CompileError: Cannot return a borrow through `x`. It can point to a place in `xs`, which is passed by value and ends with the call, or to a place behind another reference. Take a borrow as the `scope` parameter (`scope xs &T`), or return a value.
 --
 --@MainPath():4:9:
 --        return x

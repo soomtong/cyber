@@ -20,7 +20,7 @@ fn run():
 run()
 
 --cytest: error
---CompileError: `o` can not outlive `z`.
+--CompileError: `o` cannot outlive `z`.
 --
 --@MainPath():17:15:
 --        o.set(&z)

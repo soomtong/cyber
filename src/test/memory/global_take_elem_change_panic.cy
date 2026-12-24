@@ -19,11 +19,11 @@ armed = true
 g.?.t[1].clear()
 
 --cytest: panic
---panic: Cannot change `g.?.t[1]` while a call up the stack borrows it: the change would be lost. Change it after that call ends.
+--panic: Cannot change `g.?.t[1]` while a call up the stack borrows it, because the change would be lost. Change it after that call ends.
 --
 --[trace]
 --core:7679:9 @taken_check:
---        panic("Cannot change `%{what}` while a call up the stack borrows it: the change would be lost. Change it after that call ends.")
+--        panic("Cannot change `%{what}` while a call up the stack borrows it, because the change would be lost. Change it after that call ends.")
 --        ^
 --@MainPath():19:1 main:
 --g.?.t[1].clear()

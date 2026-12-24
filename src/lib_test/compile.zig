@@ -342,8 +342,8 @@ test "Jumps past the one-slot offset are compile errors, not panics or runtime c
     defer lw.deinit();
     const w = &lw.writer;
 
-    const jump_msg = "Function body too large. A jump can span at most 32767 bytecode slots.";
-    const cond_jump_msg = "Function body too large. A jump can span at most 65535 bytecode slots.";
+    const jump_msg = "The function body is too large. A jump can span at most 32767 bytecode slots.";
+    const cond_jump_msg = "The function body is too large. A jump can span at most 65535 bytecode slots.";
 
     // Loop body: the backward `jump` of `continue` at the end of the body.
     {
@@ -399,7 +399,7 @@ test "String literals past 65535 bytes are compile errors, not truncated." {
     var lw = std.Io.Writer.Allocating.init(zt.alloc);
     defer lw.deinit();
     const w = &lw.writer;
-    const msg = "String literal too long. A string literal can have at most 65535 bytes.";
+    const msg = "The string literal is too long. A string literal can have at most 65535 bytes.";
 
     {
         const vm = C.vm_init();
@@ -820,7 +820,7 @@ test "cl_vm_compile_error returns the location of a compile error." {
     try zt.eq(C.ErrorCompile, C.vm_eval(vm, "a := 1\nb := a +\n", &res));
     try zt.expect(C.vm_compile_error(vm, &err));
     try zt.eq(C.ReportParseError, err.kind);
-    try zt.eqStr("Expected right operand.", C.from_bytes(err.msg));
+    try zt.eqStr("Expected an operand on the right.", C.from_bytes(err.msg));
     try zt.expect(err.has_loc);
     try zt.eq(@as(u32, 2), err.line);
     try zt.eq(@as(u32, 0), err.col);
@@ -919,7 +919,7 @@ test "Compile reports give the range and the notes of a compile error." {
     const dup_src = "type A:\n  a int\n\ntype A:\n  b int\n";
     try zt.eq(C.ErrorCompile, C.vm_eval(vm, dup_src, &res));
     try zt.expect(C.vm_compile_report(vm, 0, &rep));
-    try zt.eqStr("`A` has already been declared as a `type`", C.from_bytes(rep.msg));
+    try zt.eqStr("`A` has already been declared as a `type`.", C.from_bytes(rep.msg));
     try zt.eq(@as(u32, 3), rep.line);
     try zt.eq(@as(u32, 0), rep.col);
     try zt.eq(@as(u32, 4), rep.end_line);
@@ -942,7 +942,7 @@ test "Compile reports give the range and the notes of a compile error." {
     const tmpl_src = "type Foo[T Any]:\n  a T.nope\n\nfn main():\n  f := Foo[int]{a = 1}\n";
     try zt.eq(C.ErrorCompile, C.vm_eval(vm, tmpl_src, &res));
     try zt.expect(C.vm_compile_report(vm, 0, &rep));
-    try zt.eqStr("Can not find the symbol `nope` in `int`.", C.from_bytes(rep.msg));
+    try zt.eqStr("Cannot find the symbol `nope` in `int`.", C.from_bytes(rep.msg));
     try zt.eq(@as(u32, 1), rep.line);
     try zt.eqStr("nope", tmpl_src[rep.pos..rep.end_pos]);
     try zt.expect(C.vm_compile_report_note(vm, 0, 0, &rep));
@@ -1038,7 +1038,7 @@ test "A compile-time call with a string argument does not end the host." {
         \\#a := f('abc')
     , &res));
     try zt.expect(C.vm_compile_error(vm, &err));
-    try zt.eqStr("Could not find the symbol `nope`.", C.from_bytes(err.msg));
+    try zt.eqStr("Cannot find the symbol `nope`.", C.from_bytes(err.msg));
 }
 
 const ExpectedReport = struct { line: u32, msg: []const u8 };
@@ -1236,12 +1236,12 @@ test "With error recovery every declaration reports its error." {
     ;
     try zt.eq(C.ErrorCompile, C.vm_eval(vm, src, &res));
     try expectReports(vm, &.{
-        .{ .line = 7, .msg = "Could not find the symbol `Nope3`." },
-        .{ .line = 9, .msg = "Could not find the symbol `Nope4`." },
-        .{ .line = 10, .msg = "Could not find the symbol `Nope5`." },
-        .{ .line = 11, .msg = "Could not find the symbol `Nope6`." },
-        .{ .line = 0, .msg = "Could not find the symbol `Nope1`." },
-        .{ .line = 3, .msg = "Could not find the symbol `Nope2`." },
+        .{ .line = 7, .msg = "Cannot find the symbol `Nope3`." },
+        .{ .line = 9, .msg = "Cannot find the symbol `Nope4`." },
+        .{ .line = 10, .msg = "Cannot find the symbol `Nope5`." },
+        .{ .line = 11, .msg = "Cannot find the symbol `Nope6`." },
+        .{ .line = 0, .msg = "Cannot find the symbol `Nope1`." },
+        .{ .line = 3, .msg = "Cannot find the symbol `Nope2`." },
     });
 
     // Without recovery the first one ends the compile.
@@ -1259,20 +1259,20 @@ test "With error recovery every declaration reports its error." {
     }, [_]u32{ 1, 3 }) |cascade_src, line| {
         C.vm_reset(vm);
         try zt.eq(C.ErrorCompile, C.vm_eval(vm, cascade_src, &res));
-        try expectReports(vm, &.{.{ .line = line, .msg = "Could not find the symbol `Nope`." }});
+        try expectReports(vm, &.{.{ .line = line, .msg = "Cannot find the symbol `Nope`." }});
     }
 
     // A choice with a duplicate case: its tag enum has the same cases and is not reported again.
     C.vm_reset(vm);
     try zt.eq(C.ErrorCompile, C.vm_eval(vm, "type Shape enum:\n    case circle float\n    case circle int", &res));
-    try expectReports(vm, &.{.{ .line = 2, .msg = "`circle` has already been declared as a `choice_case`" }});
+    try expectReports(vm, &.{.{ .line = 2, .msg = "`circle` has already been declared as a `choice_case`." }});
 
     // A true cycle is reported once.
     C.vm_reset(vm);
     try zt.eq(C.ErrorCompile, C.vm_eval(vm, "type A:\n    b B\ntype B:\n    a A\nfn bad() -> Nope:\n    return 1", &res));
     try expectReports(vm, &.{
-        .{ .line = 3, .msg = "Structs can not contain a circular dependency." },
-        .{ .line = 4, .msg = "Could not find the symbol `Nope`." },
+        .{ .line = 3, .msg = "A struct cannot contain itself, directly or through its fields." },
+        .{ .line = 4, .msg = "Cannot find the symbol `Nope`." },
     });
 
     // A trait method and a method of a type.
@@ -1288,8 +1288,8 @@ test "With error recovery every declaration reports its error." {
         \\    return 1
     , &res));
     try expectReports(vm, &.{
-        .{ .line = 1, .msg = "Could not find the symbol `Nope1`." },
-        .{ .line = 6, .msg = "Could not find the symbol `Nope2`." },
+        .{ .line = 1, .msg = "Cannot find the symbol `Nope1`." },
+        .{ .line = 6, .msg = "Cannot find the symbol `Nope2`." },
     });
 
     // An error in a top level compile-time statement still ends the compile.
@@ -1345,9 +1345,9 @@ test "With error recovery a body that failed leaves no borrow loan to the next p
     , &res));
     try zt.eq(@as(usize, 2), C.vm_compile_report_count(vm));
     try zt.expect(C.vm_compile_report(vm, 0, &rep));
-    try zt.eqStr("Expected to return a borrow from the same scope as `p`.", C.from_bytes(rep.msg));
+    try zt.eqStr("The returned borrow must point to what the `scope` parameter `p` borrows.", C.from_bytes(rep.msg));
     try zt.expect(C.vm_compile_report(vm, 1, &rep));
-    try zt.eqStr("Expected to return a borrow from the same scope as `p`.", C.from_bytes(rep.msg));
+    try zt.eqStr("The returned borrow must point to what the `scope` parameter `p` borrows.", C.from_bytes(rep.msg));
 
     // The same VM checks a source without errors afterwards.
     C.vm_reset(vm);
@@ -1374,7 +1374,7 @@ test "With error recovery the methods of a type that failed to resolve are not c
     , &res));
     try zt.eq(@as(usize, 2), C.vm_compile_report_count(vm));
     try zt.expect(C.vm_compile_report(vm, 0, &rep));
-    try zt.eqStr("A slice `[]Array[int]` copies its elements, so the element type `Array[int]` can not be `NoCopy`. Use `Array[Array[int]]`, which moves them.", C.from_bytes(rep.msg));
+    try zt.eqStr("A slice `[]Array[int]` copies its elements, so the element type `Array[int]` cannot be `NoCopy`. Use `Array[Array[int]]`, which moves them.", C.from_bytes(rep.msg));
     try zt.expect(C.vm_compile_report(vm, 1, &rep));
     try zt.eqStr("Undeclared variable `nope`.", C.from_bytes(rep.msg));
 
@@ -1416,9 +1416,9 @@ test "With error recovery the traits of a struct that failed to resolve are not 
     , &res));
     try zt.eq(@as(usize, 2), C.vm_compile_report_count(vm));
     try zt.expect(C.vm_compile_report(vm, 0, &rep));
-    try zt.eqStr("Could not find the symbol `Nope`.", C.from_bytes(rep.msg));
+    try zt.eqStr("Cannot find the symbol `Nope`.", C.from_bytes(rep.msg));
     try zt.expect(C.vm_compile_report(vm, 1, &rep));
-    try zt.eqStr("Could not find the symbol `nope`.", C.from_bytes(rep.msg));
+    try zt.eqStr("Cannot find the symbol `nope`.", C.from_bytes(rep.msg));
 
     C.vm_reset(vm);
     try zt.eq(C.Success, C.vm_eval(vm, "fn main() -> int:\n    return 7", &res));
@@ -1450,11 +1450,11 @@ test "With error recovery a template that failed to expand is reported once." {
     , &res));
     try zt.eq(@as(usize, 2), C.vm_compile_report_count(vm));
     try zt.expect(C.vm_compile_report(vm, 0, &rep));
-    try zt.eqStr("Can not find the symbol `nope` in `int`.", C.from_bytes(rep.msg));
+    try zt.eqStr("Cannot find the symbol `nope` in `int`.", C.from_bytes(rep.msg));
     try zt.expect(C.vm_compile_report_note(vm, 0, 0, &rep));
     try zt.eq(@as(u32, 4), rep.line);
     try zt.expect(C.vm_compile_report(vm, 1, &rep));
-    try zt.eqStr("Can not find the symbol `nope` in `str`.", C.from_bytes(rep.msg));
+    try zt.eqStr("Cannot find the symbol `nope` in `str`.", C.from_bytes(rep.msg));
     try zt.expect(C.vm_compile_report_note(vm, 1, 0, &rep));
     try zt.eq(@as(u32, 10), rep.line);
 
@@ -1489,7 +1489,7 @@ test "With error recovery a template that failed to expand is reported once." {
     , &res));
     try zt.eq(@as(usize, 1), C.vm_compile_report_count(vm));
     try zt.expect(C.vm_compile_report(vm, 0, &rep));
-    try zt.eqStr("Expected a value type for the parameter. `Shape` is a trait.", C.from_bytes(rep.msg));
+    try zt.eqStr("Expected the type of a value for the parameter. `Shape` is a trait.", C.from_bytes(rep.msg));
 }
 
 test "cl_vm_symbol_at describes the names of the main source." {
@@ -2265,7 +2265,7 @@ test "A method of a template instance whose signature fails is not found half bu
         try zt.eq(@as(usize, 2), C.vm_compile_report_count(vm));
         for (0..2) |i| {
             try zt.expect(C.vm_compile_report(vm, i, &rep));
-            try zt.eqStr("Can not find the symbol `nope` in `int`.", C.from_bytes(rep.msg));
+            try zt.eqStr("Cannot find the symbol `nope` in `int`.", C.from_bytes(rep.msg));
         }
     }
     {
@@ -2280,7 +2280,7 @@ test "A method of a template instance whose signature fails is not found half bu
             try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "main", "x := w.bad()", config, &res));
             var err: C.CompileError = undefined;
             try zt.expect(C.vm_compile_error(vm, &err));
-            try zt.eqStr("Can not find the symbol `nope` in `int`.", C.from_bytes(err.msg));
+            try zt.eqStr("Cannot find the symbol `nope` in `int`.", C.from_bytes(err.msg));
         }
         try zt.eq(C.Success, C.vm_evalx(vm, "main", "y := w.v", config, &res));
     }
@@ -2329,14 +2329,14 @@ test "Source that stops in the middle is a compile error, not a crash." {
     C.vm_reset(vm);
     try zt.eq(C.ErrorCompile, C.vm_validate(vm, "fn h() -> int:\n    return 4\nconst z = h\n"));
     try zt.expect(C.vm_compile_error(vm, &err));
-    try zt.expect(std.mem.startsWith(u8, C.from_bytes(err.msg), "Unsupported expansion of compile-time value"));
+    try zt.expect(std.mem.startsWith(u8, C.from_bytes(err.msg), "A compile-time value of the type "));
 
     // A lambda that returns a borrow has no signature while its return type is inferred. The check of the
-    // returned borrow read it. A lambda can not return a borrow, so it is a compile error once the type is known.
+    // returned borrow read it. A lambda cannot return a borrow, so it is a compile error once the type is known.
     C.vm_reset(vm);
     try zt.eq(C.ErrorCompile, C.vm_validate(vm, "local_a := 123\nborrow_a := &local_a\nstack_fn := fn() => borrow_a\n"));
     try zt.expect(C.vm_compile_error(vm, &err));
-    try zt.expect(std.mem.startsWith(u8, C.from_bytes(err.msg), "A lambda can not return a borrow"));
+    try zt.expect(std.mem.startsWith(u8, C.from_bytes(err.msg), "A lambda cannot return a borrow"));
 }
 
 test "Error summaries are empty when there is no error." {

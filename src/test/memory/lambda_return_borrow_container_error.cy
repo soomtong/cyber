@@ -9,7 +9,7 @@ v := 1
 print(f(&v).r.*)
 
 --cytest: error
---CompileError: A lambda can not return a borrow container (`Holder`). Declare a named function with a `scope` parameter and a `scope` return type.
+--CompileError: A lambda cannot return a borrow container (`Holder`). Declare a named function with a `scope` parameter and a `scope` return type.
 --
 --@MainPath():5:20:
 --f := fn(p &int) -> Holder:

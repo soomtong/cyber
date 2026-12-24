@@ -18,7 +18,7 @@ fn f():
 f()
 
 --cytest: panic
---panic: Cannot change `p[0]` while a call or a loop up the stack borrows `p[0].tags[0]`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `p[0]` while a call or a loop up the stack borrows `p[0].tags[0]`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():11:5 tk:

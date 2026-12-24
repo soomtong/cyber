@@ -9,7 +9,7 @@ dyn.*.start(bad, {dyn})
 dyn.*.join()!
 
 --cytest: panic
---panic: Cannot change `s.*` while a call or a loop up the stack borrows `dyn.*`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `s.*` while a call or a loop up the stack borrows `dyn.*`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():5:5 bad:

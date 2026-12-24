@@ -2,11 +2,11 @@ use random
 print(random.int(5..5))
 
 --cytest: panic
---panic: Empty range: 5..5.
+--panic: The range 5..5 is empty.
 --
 --[trace]
 --random:42:9 check_range:
---        panic('Empty range: %{r.start}..%{r.end}.')
+--        panic('The range %{r.start}..%{r.end} is empty.')
 --        ^
 --random:63:5 int:
 --    check_range(r)

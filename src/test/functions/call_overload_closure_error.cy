@@ -8,7 +8,7 @@ k := ^1
 print(m(1, |x| x + k.*))
 
 --cytest: error
---CompileError: Expected argument `fn(int) -> int`, found `Func[fn(int) -> int]`, when calling `fn m(int, fn(int) -> int) -> int`. The lambda captures `k`, so it is a closure, which `fn(int) -> int` can not hold. Declare the parameter as `Func[fn(int) -> int]`, or `&OpaqueFunc[fn(int) -> int]` if the function only calls it.
+--CompileError: Expected argument `fn(int) -> int`, found `Func[fn(int) -> int]`, when calling `fn m(int, fn(int) -> int) -> int`. The lambda captures `k`, so it is a closure, which `fn(int) -> int` cannot hold. Declare the parameter as `Func[fn(int) -> int]`, or `&OpaqueFunc[fn(int) -> int]` if the function only calls it.
 --
 --@MainPath():8:12:
 --print(m(1, |x| x + k.*))

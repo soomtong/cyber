@@ -95,7 +95,7 @@ pub fn reportNotInSet(c: *cy.Chunk, set_t: *cy.Type, name: []const u8, what: []c
 
 /// Reports `.name` where an open `error` is expected: any name fits, so a typo would not be caught.
 pub fn reportOpenDotName(c: *cy.Chunk, name: []const u8, node: *ast.Node) anyerror {
-    return c.reportErrorFmt("Can not infer `.{}` from an open `error`: it can hold any name. Write `error.{}`, or declare an error set.", &.{v(name), v(name)}, node);
+    return c.reportErrorFmt("Cannot infer `.{}` from an open `error`, which can hold any name. Write `error.{}`, or declare an error set.", &.{v(name), v(name)}, node);
 }
 
 /// The constant `error.<name>` of the error set type `set_t`. Reports when the name is not in the set.
@@ -186,15 +186,15 @@ pub fn reportErrTypeMismatch(c: *cy.Chunk, from: *cy.Type, to: *cy.Type, expr_t:
         if (!isEditableSet(c, to)) {
             const union_name = try allocUnionName(c, to, from, node);
             defer c.alloc.free(union_name);
-            return c.reportErrorFmt("Expected `{}`, got `{}`. The error set `{}` does not have {}. Use a union that has them, such as `{}`, or map them to names of `{}` with `!else |err|` or `switch`.", &.{
+            return c.reportErrorFmt("Expected `{}`, found `{}`. The error set `{}` does not have {}. Use a union that has them, such as `{}`, or map them to names of `{}` with `!else |err|` or `switch`.", &.{
                 v(target_name), v(expr_name), v(to_name), v(missing), v(union_name), v(to_name),
             }, node);
         }
-        return c.reportErrorFmt("Expected `{}`, got `{}`. The error set `{}` does not have {}. Add {} to `{}`, or handle the error before with `!else`, `try` or `switch`.", &.{
+        return c.reportErrorFmt("Expected `{}`, found `{}`. The error set `{}` does not have {}. Add {} to `{}`, or handle the error before with `!else`, `try` or `switch`.", &.{
             v(target_name), v(expr_name), v(to_name), v(missing), v(if (count == 1) "it" else "them"), v(to_name),
         }, node);
     }
-    return c.reportErrorFmt("Expected `{}`, got `{}`. An open `error` can hold any name and `{}` has only some. Pick a name of `{}` with `switch` on the error, or use an open `!T`.", &.{
+    return c.reportErrorFmt("Expected `{}`, found `{}`. An open `error` can hold any name and `{}` has only some. Pick a name of `{}` with `switch` on the error, or use an open `!T`.", &.{
         v(target_name), v(expr_name), v(to_name), v(to_name),
     }, node);
 }
@@ -224,7 +224,7 @@ fn reportErrorPayload(c: *cy.Chunk, expr_t: *cy.Type, target_t: *cy.Type, node: 
     defer c.alloc.free(target_name);
     const err_name = try c.sema.allocTypeName(target_t.cast(.result).err_t);
     defer c.alloc.free(err_name);
-    return c.reportErrorFmt("Expected `{}`, got `{}`. An error value is always the error case of a result, and `{}` does not have its names. A result can not hold an error value as its payload: return a struct that holds it.", &.{
+    return c.reportErrorFmt("Expected `{}`, found `{}`. An error value is always the error case of a result, and `{}` does not have its names. A result cannot hold an error value as its payload: return a struct that holds it.", &.{
         v(target_name), v(expr_name), v(err_name),
     }, node);
 }
@@ -363,15 +363,15 @@ pub fn checkPropagate(c: *cy.Chunk, err_t: *cy.Type, ret_t: *cy.Type, node: *ast
             const wide_t = try sema.getErrorResultType(c, ret_t.cast(.result).child_t, union_t);
             const wide_name = try c.sema.allocTypeName(wide_t);
             defer c.alloc.free(wide_name);
-            return c.reportErrorFmt("`!` would return {} from a function that returns `{}`, and the error set `{}` does not have {}. Declare the function with a union that has {}, such as `{}`, or map {} to names of `{}` with `!else |err|`.", &.{
+            return c.reportErrorFmt("`!` would return {} from a function that returns `{}`, but the error set `{}` does not have {}. Declare the function with a union that has {}, such as `{}`, or map {} to names of `{}` with `!else |err|`.", &.{
                 v(missing), v(ret_name), v(fn_err_name), v(it), v(it), v(wide_name), v(it), v(fn_err_name),
             }, node);
         }
-        return c.reportErrorFmt("`!` would return {} from a function that returns `{}`, and the error set `{}` does not have {}. Add {} to `{}`, or handle the error here with `!else` or `try`.", &.{
+        return c.reportErrorFmt("`!` would return {} from a function that returns `{}`, but the error set `{}` does not have {}. Add {} to `{}`, or handle the error here with `!else` or `try`.", &.{
             v(missing), v(ret_name), v(fn_err_name), v(it), v(it), v(fn_err_name),
         }, node);
     }
-    return c.reportErrorFmt("`!` would return any `error` from a function that returns `{}`, and only the names of `{}` can leave it. The call returns an open `!T`. Handle the error here with `!else` or `try`, or give the function an open `!T` return type.", &.{
+    return c.reportErrorFmt("`!` would return any `error` from a function that returns `{}`, but only the names of `{}` can leave it. The call returns an open `!T`. Handle the error here with `!else` or `try`, or give the function an open `!T` return type.", &.{
         v(ret_name), v(fn_err_name),
     }, node);
 }

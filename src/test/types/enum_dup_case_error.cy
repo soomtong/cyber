@@ -3,7 +3,7 @@ type Color enum:
     case red
 
 --cytest: error
---CompileError: `red` has already been declared as a `enum_case`
+--CompileError: `red` has already been declared as a `enum_case`.
 --
 --@MainPath():3:10:
 --    case red

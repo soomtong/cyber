@@ -656,7 +656,7 @@ fn reportCopyPersistedLocal(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node
     if (expr.ir.code != .local) {
         return c.reportErrorFmt("Cannot copy `{}`, a `NoCopy` type. A member of the top level variable `{}` of the REPL does not move: later inputs read `{}`. Borrow it, or move the whole variable with `move {}`.", &.{v(type_name), v(name), v(name), v(name)}, node);
     }
-    return c.reportErrorFmt("Cannot copy `{}`, a `NoCopy` type. The top level variable `{}` of the REPL does not move without `move`: later inputs read it. Write `move {}` to give it away (later inputs can not use `{}` then), or borrow it.", &.{v(type_name), v(name), v(name), v(name)}, node);
+    return c.reportErrorFmt("Cannot copy `{}`, a `NoCopy` type. The top level variable `{}` of the REPL does not move without `move`: later inputs read it. Write `move {}` to give it away (later inputs cannot use `{}` then), or borrow it.", &.{v(type_name), v(name), v(name), v(name)}, node);
 }
 
 /// REPL (`persist_main`), at the end of the main block: a top level local that was moved (`ys := move xs`, also from a
@@ -719,7 +719,7 @@ fn reportMoveAcross(c: *cy.Chunk, id: sema.LocalId, node: *ast.Node) anyerror {
     if (b.move_branch == .else_cond) {
         return c.reportErrorFmt("Cannot move `{}` in the condition of an `else` branch: the condition is evaluated conditionally. Move it inside the branch, or borrow it with `&{}`.", &.{v(name), v(name)}, node);
     }
-    return c.reportErrorFmt("Cannot move `{}` here: it is declared outside this block. A branch of an `if` or `switch`, a `begin:` block, a `try` statement, a `scope` block and a loop body can move an outer variable, this block can not. Borrow it with `&{}`.", &.{v(name), v(name)}, node);
+    return c.reportErrorFmt("Cannot move `{}` here: it is declared outside this block. A branch of an `if` or `switch`, a `begin:` block, a `try` statement, a `scope` block and a loop body can move an outer variable, this block cannot. Borrow it with `&{}`.", &.{v(name), v(name)}, node);
 }
 
 /// Whether the local `id` of an outer block can be moved from the current block: every block up to the one of the
@@ -805,7 +805,7 @@ pub fn semaMove(c: *cy.Chunk, res_: sema.ExprResult, child: *ast.Node) !sema.Exp
     // The first condition of an `if` statement moves like a statement of the block of the `if` statement (`moveBlock`).
     const outer_local = c.temp_access_path.var_id < c.block().varStart;
     if (outer_local and field_access) {
-        return c.reportError("Can only move a member of a variable declared in the same block.", child);
+        return c.reportError("Only a member of a variable that is declared in the same block can be moved.", child);
     }
     // An assignment to the local that is being checked gives it a value again: no branch or loop sees the move.
     const into_assign = !field_access and sema_assign.movesIntoAssign(c, c.temp_access_path.var_id);
@@ -820,7 +820,7 @@ pub fn semaMove(c: *cy.Chunk, res_: sema.ExprResult, child: *ast.Node) !sema.Exp
     }
     if (res.type.isManaged() and (local.active_borrows > 0 or local.active_ex_borrows > 0)) {
         // The new owner can free what the borrow points to.
-        return c.reportErrorFmt("Cannot move `{}`. There is an active borrow to it.", &.{v(local.name())}, child);
+        return c.reportErrorFmt("Cannot move `{}` while a borrow of it is alive.", &.{v(local.name())}, child);
     }
     if (res.type.isManaged() and c.call_arg_borrows.items.len > 0) {
         const moved_field = if (field_access) cy.sema_borrow.borrowField(c, res) else sema.borrow_field_whole;
@@ -1247,7 +1247,7 @@ pub fn finishGlobalTake(c: *cy.Chunk, args: []const *ir.Expr, nodes: []const *as
     for (args, nodes) |arg, arg_n| {
         if (argReadsNoGlobal(arg)) continue;
         if (mentionsPlace(c.nodeString(arg_n), path)) {
-            return c.reportErrorFmt("The method takes `{}` out while it runs, so this argument can not read `{}`. Read it into a local first.", &.{v(c.nodeString(node)), v(path)}, arg_n);
+            return c.reportErrorFmt("The method takes `{}` out while it runs, so this argument cannot read `{}`. Read it into a local first.", &.{v(c.nodeString(node)), v(path)}, arg_n);
         }
     }
 }
@@ -1304,7 +1304,7 @@ pub fn checkGlobalTakeResArgs(c: *cy.Chunk, rec: *ir.Expr, args: []const *ir.Exp
     if (!cy.sema_borrow.borrowsIntoGlobalBuffer(c, cur)) return;
     for (args, nodes[1..]) |arg, arg_n| {
         if (!mayRunScript(c, arg)) continue;
-        return c.reportErrorFmt("`{}` borrows into a list or a map that a global holds, and this argument can run code that changes the global and moves what the borrow points to. Read the argument into a local first.", &.{v(c.nodeString(nodes[0]))}, arg_n);
+        return c.reportErrorFmt("`{}` borrows into a list or a map that a global holds, but this argument can run code that changes the global and moves what the borrow points to. Read the argument into a local first.", &.{v(c.nodeString(nodes[0]))}, arg_n);
     }
 }
 
@@ -1319,7 +1319,7 @@ fn takeAddr(c: *cy.Chunk, take: GlobalTake, node: *ast.Node) !*ir.Expr {
 pub fn restoreGlobal(c: *cy.Chunk, take: GlobalTake, res: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
     if (!take.done) {
         // The hidden local would hold the empty value, and the call would change that.
-        return c.reportError("Unsupported: this call can not change a global in place. Change a local and assign it to the global.", node);
+        return c.reportError("This call cannot change a global in place. Change a local and assign it to the global.", node);
     }
     var out: sema.ExprResult = undefined;
     if (res.resType == .ct_value) {

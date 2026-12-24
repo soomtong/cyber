@@ -120,7 +120,7 @@ const LitEval = struct {
     }
 
     fn overflow(self: *const LitEval, node: *ast.Node) anyerror {
-        return self.c.reportError("Integer literal does not fit the target type.", node);
+        return self.c.reportError("The integer literal does not fit the target type.", node);
     }
 
     fn value(self: *const LitEval, node: *ast.Node, depth: usize) anyerror!?i128 {
@@ -352,7 +352,7 @@ pub fn reportEscapeError(c: *cy.Chunk, lit: []const u8, node: *ast.Node) anyerro
         if (seq.len == 0) break;
         if (seq[0] == 'u') {
             const end = (std.mem.indexOfScalar(u8, seq[0..@min(seq.len, 12)], '}') orelse @min(seq.len, 2) - 1) + 1;
-            return c.reportErrorFmt("Invalid escape sequence `\\{}`. `\\u` takes 1 to 6 hex digits of a rune in braces: `{}`, `{}`. A surrogate and a number beyond 10FFFF are no runes.", &.{v(seq[0..end]), v(@as([]const u8, "\\u{E9}")), v(@as([]const u8, "\\u{1F600}"))}, node);
+            return c.reportErrorFmt("Invalid escape sequence `\\{}`. `\\u` takes 1 to 6 hex digits of a rune in braces: `{}`, `{}`. A surrogate or a number above 10FFFF is not a rune.", &.{v(seq[0..end]), v(@as([]const u8, "\\u{E9}")), v(@as([]const u8, "\\u{1F600}"))}, node);
         }
         if (seq[0] == 'x') {
             const end = @min(seq.len, 3);
@@ -362,7 +362,7 @@ pub fn reportEscapeError(c: *cy.Chunk, lit: []const u8, node: *ast.Node) anyerro
         const end = @min(seq.len, len);
         return c.reportErrorFmt("Invalid escape sequence `\\{}`. A backslash in a string is followed by one of: n t r 0 a b e \\ ' \" ` xHH u{H}. Write `\\\\{}` for a backslash.", &.{v(seq[0..end]), v(seq[0..end])}, node);
     }
-    return c.reportErrorFmt("Invalid escape sequence. A string can not end with a single backslash. Write `\\\\` for a backslash.", &.{}, node);
+    return c.reportErrorFmt("A string cannot end with a single backslash. Write `\\\\` for a backslash.", &.{}, node);
 }
 
 pub fn unescapeSeq(seq: []const u8) error{InvalidEscapeSeq}!CharAdvance {
@@ -465,7 +465,7 @@ pub fn semaTryStringLitCodepoint(c: *cy.Chunk, lit: []const u8, bits: u32, node:
 
 pub fn semaStringLitCodepoint(c: *cy.Chunk, lit: []const u8, node: *ast.Node) !u64 {
     if (lit.len == 0) {
-        return c.reportErrorFmt("Invalid UTF-8 Rune.", &.{}, node);
+        return c.reportErrorFmt("Expected one valid UTF-8 rune.", &.{}, node);
     }
     var val: u64 = undefined;
     if (lit[0] == '\\') {
@@ -478,13 +478,13 @@ pub fn semaStringLitCodepoint(c: *cy.Chunk, lit: []const u8, node: *ast.Node) !u
         }
     } else {
         const len = std.unicode.utf8ByteSequenceLength(lit[0]) catch {
-            return c.reportErrorFmt("Invalid UTF-8 Rune.", &.{}, node);
+            return c.reportErrorFmt("Expected one valid UTF-8 rune.", &.{}, node);
         };
         if (lit.len != len) {
-            return c.reportErrorFmt("Invalid UTF-8 Rune.", &.{}, node);
+            return c.reportErrorFmt("Expected one valid UTF-8 rune.", &.{}, node);
         }
         val = stdx.utf8Decode(lit[0..0+len]) catch {
-            return c.reportErrorFmt("Invalid UTF-8 Rune.", &.{}, node);
+            return c.reportErrorFmt("Expected one valid UTF-8 rune.", &.{}, node);
         };
     }
     return val;
@@ -840,7 +840,7 @@ pub fn semaCZero(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !sema.ExprResul
                     if (!struct_t.cstruct) {
                         const name = try c.sema.allocTypeName(type_);
                         defer c.alloc.free(name);
-                        return c.reportErrorFmt("Unsupported zero initializer for `{}`. Can only zero initialize a `cstruct` type.", &.{v(name)}, node);
+                        return c.reportErrorFmt("Cannot initialize `{}` with zeros.", &.{v(name)}, node);
                     }
                     const ir_args = try c.ir.allocArray(*ir.Expr, struct_t.fields_len);
                     for (struct_t.fields(), 0..) |field, i| {
@@ -863,7 +863,7 @@ pub fn semaCZero(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !sema.ExprResul
                     if (!array_t.elem_t.isCZeroEligible()) {
                         const name = try c.sema.allocTypeName(array_t.elem_t);
                         defer c.alloc.free(name);
-                        return c.reportErrorFmt("Unsupported zero initializer for `{}`. Can only zero initialize a `cstruct` type.", &.{v(name)}, node);
+                        return c.reportErrorFmt("Cannot initialize `{}` with zeros.", &.{v(name)}, node);
                     }
                     const expr = try c.ir.newExpr(.init_zero, type_, node, .{ .size = array_t.size });
                     return sema.ExprResult.initOwned(expr);
@@ -884,7 +884,7 @@ pub fn semaCZero(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !sema.ExprResul
             }
             const name = try c.sema.allocTypeName(type_);
             defer c.alloc.free(name);
-            return c.reportErrorFmt("Unsupported zero initializer for `{}`.", &.{v(name)}, node);
+            return c.reportErrorFmt("Cannot initialize `{}` with zeros.", &.{v(name)}, node);
         },
     }
 }
@@ -897,7 +897,7 @@ pub fn reportExpectedType(c: *cy.Chunk, exp_t: *cy.Type, act_t: *cy.Type, node: 
     defer c.alloc.free(act_name);
     var hint = try sema_hint.resultTypeHint(c, exp_t, act_t, node);
     if (hint.len == 0) hint = try sema_hint.funcValueHint(c, exp_t, act_t, node, .value);
-    return c.reportErrorFmt("Expected type `{}`, got `{}`.{}", &.{v(exp_name), v(act_name), v(hint)}, node);
+    return c.reportErrorFmt("Expected type `{}`, found `{}`.{}", &.{v(exp_name), v(act_name), v(hint)}, node);
 }
 
 pub fn semaInferSignedLit(c: *cy.Chunk, literal: []const u8, target_t: *cy.Type, base: u8, node: *ast.Node) !?sema.ExprResult {
@@ -1003,7 +1003,7 @@ pub fn semaParseFloat(c: *cy.Chunk, comptime T: type, literal: []const u8, node:
             //     return c.reportError("Parsing decimal literal overflows integer type.", node);
             // },
             error.InvalidCharacter => {
-                return c.reportError("Parsed invalid character.", node);
+                return c.reportError("The number has an invalid character.", node);
             },
         }
         return err;
@@ -1014,10 +1014,10 @@ pub fn semaParseInt(c: *cy.Chunk, comptime T: type, literal: []const u8, base: u
     return std.fmt.parseInt(T, literal, base) catch |err| {
         switch (err) {
             error.Overflow => {
-                return c.reportError("Integer literal does not fit the target type.", node);
+                return c.reportError("The integer literal does not fit the target type.", node);
             },
             error.InvalidCharacter => {
-                return c.reportError("Parsed invalid character.", node);
+                return c.reportError("The number has an invalid character.", node);
             },
         }
         return err;

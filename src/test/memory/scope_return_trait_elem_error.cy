@@ -93,7 +93,7 @@ h := mk('a')
 ff(^BX{d=h, ds={h}}, h)
 
 --cytest: error
---CompileError: Expected parent lifetime local.
+--CompileError: Cannot tell which value the returned borrow points into.
 --
 --@MainPath():87:5:
 --    return &self.d.items()[0]

@@ -23,7 +23,7 @@ fn pick(c bool):
 pick(true)
 
 --cytest: panic
---panic: Cannot change `G.xs` while a local borrows `G`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.
+--panic: Cannot change `G.xs` while a local borrows `G`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
 --@MainPath():11:5 take:

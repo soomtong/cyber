@@ -14,7 +14,7 @@ o.set()
 print(o.v.a.*)
 
 --cytest: error
---CompileError: The value behind `self` can not outlive `z`.
+--CompileError: The value behind `self` cannot outlive `z`.
 --
 --@MainPath():9:14:
 --    self.v = View{a=&z}

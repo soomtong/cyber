@@ -290,7 +290,7 @@ test "Compile errors are published as diagnostics." {
     try s.change(main_uri, 4, "a := 1\nb := a +\n");
     out = try s.flush();
     diags = items(out[0], &.{ "params", "diagnostics" });
-    try t.expectEqualStrings("Expected right operand.", str(diags[0], &.{"message"}));
+    try t.expectEqualStrings("Expected an operand on the right.", str(diags[0], &.{"message"}));
     try expectRange(get(diags[0], &.{"range"}).?, 2, 0, 2, 0);
 
     try s.change(main_uri, 5, "use os\na := os.args().len()\nprint(a)\n");
@@ -895,7 +895,7 @@ test "References, highlights and the rename of a local." {
     reply = try s.requestAt("textDocument/prepareRename", main_uri, 5, 1);
     try t.expectEqual(@as(i64, -32803), int(reply, &.{ "error", "code" }));
     reply = try s.requestWith("textDocument/rename", main_uri, 5, 1, ",\"newName\":\"show\"");
-    try t.expectEqualStrings("`print` is declared in the standard module `core`, which can not be changed.", str(reply, &.{ "error", "message" }));
+    try t.expectEqualStrings("`print` is declared in the standard module `core`, which cannot be changed.", str(reply, &.{ "error", "message" }));
     // A literal has nothing to rename.
     reply = try s.requestAt("textDocument/prepareRename", main_uri, 5, 10);
     try t.expect(get(reply, &.{"result"}).? == .null);
@@ -1957,7 +1957,7 @@ test "A module is read from the editor when it is open, otherwise from the disk.
     for (out) |msg| {
         if (!std.mem.eql(u8, str(msg, &.{ "params", "uri" }), a_uri)) continue;
         diags = items(msg, &.{ "params", "diagnostics" });
-        try t.expect(std.mem.startsWith(u8, str(diags[0], &.{"message"}), "Import path does not exist:"));
+        try t.expect(std.mem.endsWith(u8, str(diags[0], &.{"message"}), "does not exist."));
         // The range is the path of the `use`.
         try expectRange(get(diags[0], &.{"range"}).?, 0, 6, 0, 20);
     }

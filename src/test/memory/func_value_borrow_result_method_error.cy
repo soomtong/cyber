@@ -9,7 +9,7 @@ g := E.its
 print(g(d)[0])
 
 --cytest: error
---CompileError: A call of a function value can not return a borrow container: the result is not tied to an argument. Call the function by its name.
+--CompileError: A call of a function value cannot return a borrow container, because the result is not tied to an argument. Call the function by its name.
 --
 --@MainPath():9:7:
 --print(g(d)[0])

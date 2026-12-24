@@ -11,7 +11,7 @@ for 0..2 |i|:
 print(t.*)
 
 --cytest: error
---CompileError: `t` gets a borrow of `s2` in this loop that it did not hold when the loop began, and the loop names `s2` elsewhere: the next iteration could change `s2` before the checker sees the borrow. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.
+--CompileError: `t` gets a borrow of `s2` in this loop that it did not hold when the loop began, and the loop names `s2` elsewhere. The next iteration could change `s2` before the checker sees the borrow. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.
 --
 --@MainPath():10:13:
 --        t = &s2[0]

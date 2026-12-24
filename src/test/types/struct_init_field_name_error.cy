@@ -4,7 +4,7 @@ type A struct:
 a := A{1 = 2}
 
 --cytest: error
---CompileError: Expected field name.
+--CompileError: Expected a field name.
 --
 --@MainPath():4:8:
 --a := A{1 = 2}

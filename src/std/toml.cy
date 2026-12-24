@@ -511,7 +511,7 @@ fn (&&Parser) comment() -> ParseError!void:
         if c == '\n' or (c == '\r' and self.peek_at(1) == '\n'):
             return
         if is_control(c):
-            return self.fail('A comment can not contain %{describe(c)}.')
+            return self.fail('A comment cannot contain %{describe(c)}.')
         self.pos += 1
 
 --| Skips white space, comments and line breaks, as arrays and inline tables allow.
@@ -635,7 +635,7 @@ fn (&&Parser) header() -> ParseError!int:
         if self.find(t, keys[i]) |idx|:
             kind := self.nodes[idx].kind
             if self.nodes[idx].frozen:
-                return self.fail_at(start, '`%{join_keys(keys[0..i+1])}` is %{self.what(idx)}, which can not be extended.')
+                return self.fail_at(start, '`%{join_keys(keys[0..i+1])}` is %{self.what(idx)}, which cannot be extended.')
             if kind == KTable:
                 t = idx
             else kind == KArrayOfTables:
@@ -684,9 +684,9 @@ fn (&&Parser) keyval(t int, inline bool) -> ParseError!void:
     for 0..keys.len() - 1 |i|:
         if self.find(cur, keys[i]) |idx|:
             if self.nodes[idx].kind != KTable or self.nodes[idx].frozen:
-                return self.fail_at(start, '`%{prefix}%{join_keys(keys[0..i+1])}` is %{self.what(idx)}, which a dotted key can not extend.')
+                return self.fail_at(start, '`%{prefix}%{join_keys(keys[0..i+1])}` is %{self.what(idx)}, which a dotted key cannot extend.')
             if self.nodes[idx].explicit:
-                return self.fail_at(start, '`%{prefix}%{join_keys(keys[0..i+1])}` is %{self.what(idx)}: a dotted key can not add to it here.')
+                return self.fail_at(start, '`%{prefix}%{join_keys(keys[0..i+1])}` is %{self.what(idx)}: a dotted key cannot add to it here.')
             -- A table that a header made on the way to another (`a.b` of `[a.b.c]`) is defined here too: no header
             -- can define it after this section.
             if !inline:
@@ -720,11 +720,11 @@ fn (&&Parser) simple_key() -> ParseError!str:
     c := self.peek()
     if c == '"':
         if self.peek_at(1) == '"' and self.peek_at(2) == '"':
-            return self.fail('A key can not be a multi-line string.')
+            return self.fail('A key cannot be a multi-line string.')
         return self.basic_string()
     if c == '\'':
         if self.peek_at(1) == '\'' and self.peek_at(2) == '\'':
-            return self.fail('A key can not be a multi-line string.')
+            return self.fail('A key cannot be a multi-line string.')
         return self.literal_string()
     start := self.pos
     while self.pos < self.src.len() and is_bare(self.src[self.pos]):
@@ -842,7 +842,7 @@ fn (&&Parser) basic_string() -> ParseError!str:
         if c == '\n' or c == '\r':
             return self.fail('Expected `"` to end the string on its line.')
         if is_control(c):
-            return self.fail('A string can not contain %{describe(c)}, escape it.')
+            return self.fail('A string cannot contain %{describe(c)}, escape it.')
         buf.append(c)
         self.pos += 1
     return self.fail('Expected `"` to end the string, found the end of input.')
@@ -859,7 +859,7 @@ fn (&&Parser) literal_string() -> ParseError!str:
         if c == '\n' or c == '\r':
             return self.fail('Expected `\'` to end the string on its line.')
         if is_control(c):
-            return self.fail('A literal string can not contain %{describe(c)}.')
+            return self.fail('A literal string cannot contain %{describe(c)}.')
         self.pos += 1
     return self.fail('Expected `\'` to end the string, found the end of input.')
 
@@ -909,7 +909,7 @@ fn (&&Parser) ml_basic_string() -> ParseError!str:
             buf.append(byte('\n'))
             continue
         if is_control(c):
-            return self.fail('A string can not contain %{describe(c)}, escape it.')
+            return self.fail('A string cannot contain %{describe(c)}, escape it.')
         buf.append(c)
         self.pos += 1
     return self.fail('Expected `"""` to end the string, found the end of input.')
@@ -928,7 +928,7 @@ fn (&&Parser) ml_literal_string() -> ParseError!str:
             buf.append(byte('\n'))
             continue
         if is_control(c):
-            return self.fail('A literal string can not contain %{describe(c)}.')
+            return self.fail('A literal string cannot contain %{describe(c)}.')
         buf.append(c)
         self.pos += 1
     return self.fail('Expected `\'\'\'` to end the string, found the end of input.')

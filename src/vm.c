@@ -357,7 +357,7 @@ static inline void panicOutOfBounds(ZThread* t) {
 }
 
 static inline void panicExpectedInteger(ZThread* t) {
-    panicStaticMsg(t, "Expected integer operand.");
+    panicStaticMsg(t, "Expected an integer operand.");
 }
 
 static Value buildGenCallInfo(bool cont, u8 call_inst_off, u8 stack_size) {
@@ -1502,11 +1502,11 @@ beginSwitch:
         u16 base = pc[2];
         Generator* gen = (Generator*)stack[pc[3]];
         if (gen->running) {
-            panicStaticMsg(t, "Generator is already running.");
+            panicStaticMsg(t, "The generator is already running.");
             RETURN(RES_PANIC);
         }
         if (gen->done) {
-            panicStaticMsg(t, "Generator is already done.");
+            panicStaticMsg(t, "The generator is already done.");
             RETURN(RES_PANIC);
         }
 
@@ -1534,7 +1534,7 @@ beginSwitch:
         u16 base = pc[2];
         Generator* gen = (Generator*)stack[pc[3]];
         if (gen->running) {
-            panicStaticMsg(t, "Generator is already running.");
+            panicStaticMsg(t, "The generator is already running.");
             RETURN(RES_PANIC);
         }
         if (gen->done) {
@@ -1574,7 +1574,7 @@ beginSwitch:
             NEXT();
         }
         if (f->state == FIBER_RUNNING) {
-            panicStaticMsg(t, "Fiber is already running.");
+            panicStaticMsg(t, "The fiber is already running.");
             RETURN(RES_PANIC);
         }
         f->prev_stack_ptr = t->c.stack_ptr;
@@ -1708,7 +1708,7 @@ beginSwitch:
             pc += 5;
             NEXT();
         } else {
-            panicStaticMsg(t, "Failed to downcast.");
+            panicStaticMsg(t, "Failed to downcast the value.");
             RETURN(RES_PANIC);
         }
     }
@@ -1721,7 +1721,7 @@ beginSwitch:
             pc += 4;
             NEXT();
         } else {
-            panicStaticMsg(t, "Failed to downcast.");
+            panicStaticMsg(t, "Failed to downcast the value.");
             RETURN(RES_PANIC);
         }
     }

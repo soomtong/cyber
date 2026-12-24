@@ -11,7 +11,7 @@ fn pick(scope hr &^H) -> scope &str:
     return o.?
 
 --cytest: error
---CompileError: Can not return a borrow of a place behind `o`. A `scope` function returns borrows of places in `hr` or behind the reference that `hr` is or points to: the caller checks only those. Return the reference (`^T`) instead.
+--CompileError: Cannot return a borrow of a place behind `o`. A `scope` function can only return borrows of places in `hr` or behind the reference that `hr` is or points to, because the caller checks only those. Return the reference (`^T`) instead.
 --
 --@MainPath():11:5:
 --    return o.?

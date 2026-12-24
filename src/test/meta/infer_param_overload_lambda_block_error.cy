@@ -12,7 +12,7 @@ r := pick(1, |x|):
 print(r)
 
 --cytest: error
---CompileError: Expected type `str`, got `float`.
+--CompileError: Expected type `str`, found `float`.
 --
 --@MainPath():11:12:
 --    return 2.5

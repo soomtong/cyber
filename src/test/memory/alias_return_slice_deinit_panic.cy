@@ -15,7 +15,7 @@ gr = h.rows
 print(pick(h).*)
 
 --cytest: panic
---panic: Cannot change `gr[0]` while a local borrows `h.rows[0][1]`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.
+--panic: Cannot change `gr[0]` while a local borrows `h.rows[0][1]`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
 --@MainPath():8:21 Z.@deinit:

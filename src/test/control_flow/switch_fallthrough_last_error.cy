@@ -14,7 +14,7 @@ fn f(c C) -> int:
 print(f(.one))
 
 --cytest: error
---CompileError: A case without a body needs a `case` after it to fall through to.
+--CompileError: A `case` without a body falls through to the next one, but no `case` follows it.
 --
 --@MainPath():12:9:
 --        case .three

@@ -16,7 +16,7 @@ fn f():
 f()
 
 --cytest: panic
---panic: Cannot change `ys[0]` while a local borrows `xs[0].tags[0]`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.
+--panic: Cannot change `ys[0]` while a local borrows `xs[0].tags[0]`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
 --@MainPath():13:5 f:

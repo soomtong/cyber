@@ -9,7 +9,7 @@ check(1)!
 check(0)!
 
 --cytest: panic
---panic: Unwrapped error `error.NotFound`.
+--panic: Unwrapped the error `error.NotFound`.
 --
 --[trace]
 --@MainPath():9:1 main:

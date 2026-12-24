@@ -22,7 +22,7 @@ c := true
 print(usem((if (c) W{p=&m.*} else W{p=&m.*}).p))
 
 --cytest: error
---CompileError: An argument borrows `m.*` behind a reference through the value of an `if` or `switch` expression, `?else` or `!else`, which this call can not check while it runs. Keep the value in a local first (`w := ...`), then pass it.
+--CompileError: An argument borrows `m.*` behind a reference through an `if` or `switch` expression, `?else` or `!else`. The call cannot check such a borrow while it runs. Keep the value in a local first (`w := ...`), then pass it.
 --
 --@MainPath():22:13:
 --print(usem((if (c) W{p=&m.*} else W{p=&m.*}).p))

@@ -6,7 +6,7 @@ b := &a
 print(m(1, |x| x + b.*))
 
 --cytest: error
---CompileError: Expected type `Func[fn(int) -> int]`. Found `OpaqueFunc[fn(int) -> int]`. The lambda captures the borrow `b`, so it is a pinned closure, which `Func[fn(int) -> int]` can not hold. Declare the parameter as `&OpaqueFunc[fn(T) -> %U]`.
+--CompileError: Expected type `Func[fn(int) -> int]`, found `OpaqueFunc[fn(int) -> int]`. The lambda captures the borrow `b`, so it is a pinned closure, which `Func[fn(int) -> int]` cannot hold. Declare the parameter as `&OpaqueFunc[fn(T) -> %U]`.
 --
 --@MainPath():6:12:
 --print(m(1, |x| x + b.*))

@@ -7,7 +7,7 @@ fn pf(x %T, f InFn[%N, T]) -> T:
 print(pf(4, |a| a[0]))
 
 --cytest: error
---CompileError: Can not infer the template parameter `N` from the lambda for `f`. The type of the lambda parameter `a` must be known from the arguments before the lambda. Declare the types of the lambda (`fn(x T) -> U: ...`), or declare `%N type` as its own parameter and pass the type in the call.
+--CompileError: Cannot infer the template parameter `N` from the lambda for `f`. The arguments before the lambda must give the type of the lambda parameter `a`. Declare the types of the lambda (`fn(x T) -> U: ...`), or declare `%N type` as its own parameter and pass the type in the call.
 --
 --@MainPath():7:13:
 --print(pf(4, |a| a[0]))

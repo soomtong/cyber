@@ -25,7 +25,7 @@ h := new()
 f(h, true)
 
 --cytest: error
---CompileError: `h.xs[idx(mk())]` borrows a place behind a reference, and a temporary `^T` of this statement is released before the local that keeps the borrow is checked: its `@deinit` could change the place. Keep the temporary in a local first, or compute what needs it in a statement before this one.
+--CompileError: `h.xs[idx(mk())]` borrows a place behind a reference, but a temporary `^T` of this statement is released before the local that keeps the borrow is checked, and its `@deinit` could change the place. Keep the temporary in a local first, or compute what needs it in a statement before this one.
 --
 --@MainPath():22:17:
 --    r := if (c) &h.xs[idx(mk())] else &h.xs[0]

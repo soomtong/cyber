@@ -10,7 +10,7 @@ fn (&&P) inc():
 C.inc()
 
 --cytest: error
---CompileError: Cannot exclusively borrow the constant `C`. It is copied at each use; declare it with `global` to change it.
+--CompileError: Cannot exclusively borrow the constant `C`, which is copied at each use. Declare it with `global` to change it.
 --
 --@MainPath():10:1:
 --C.inc()

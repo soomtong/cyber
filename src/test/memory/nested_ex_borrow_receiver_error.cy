@@ -12,7 +12,7 @@ v := V{n=1}
 print(v.add(reset(&&v)))
 
 --cytest: error
---CompileError: Cannot borrow `v` exclusively while the receiver `v` is still borrowed in this expression: it would see the change. Assign the inner call to a local first.
+--CompileError: Cannot borrow `v` exclusively while the receiver `v` is still borrowed in this expression, because that borrow would see the change. Assign the inner call to a local first.
 --
 --@MainPath():12:19:
 --print(v.add(reset(&&v)))

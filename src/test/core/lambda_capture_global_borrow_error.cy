@@ -26,7 +26,7 @@ fn pick():
 pick()
 
 --cytest: error
---CompileError: A lambda can not capture `gg`, which borrows a place that a global or a reference holds: the place is checked only until the last use of `gg`, and the lambda can run after it. Borrow the place inside the lambda.
+--CompileError: A lambda cannot capture `gg`, which borrows a place that a global or a reference holds. The place is checked only until the last use of `gg`, but the lambda can run after it. Borrow the place inside the lambda.
 --
 --@MainPath():23:15:
 --        take(&gg.xs[0])

@@ -35,7 +35,7 @@ h := mk('q')
 f(h, h, h)
 
 --cytest: panic
---panic: Cannot change `h.xs` while a local borrows `e`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.
+--panic: Cannot change `h.xs` while a local borrows `e`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
 --@MainPath():32:5 f:

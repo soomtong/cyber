@@ -7,7 +7,7 @@ fn h() -> int:
 print(h())
 
 --cytest: error
---CompileError: A compile-time variable can not be assigned. Declare another one: `#b := ...`.
+--CompileError: A compile-time variable cannot be assigned. Declare another one: `#b := ...`.
 --
 --@MainPath():4:5:
 --    #a, b = b, a

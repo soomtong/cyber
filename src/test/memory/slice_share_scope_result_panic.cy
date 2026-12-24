@@ -18,7 +18,7 @@ fn f(rs [][]int) -> !void:
 f(new())!
 
 --cytest: panic
---panic: Cannot change `gr[0]` while a local borrows `rs`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.
+--panic: Cannot change `gr[0]` while a local borrows `rs`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
 --@MainPath():15:5 f:

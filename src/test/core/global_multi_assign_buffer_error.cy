@@ -18,7 +18,7 @@ fn f():
 f()
 
 --cytest: error
---CompileError: `&G.xs[0]` borrows into a list or a map that a global holds, and a call can change the global and move what the borrow points to. Use the borrow in the statement that takes it (`G[k] += v`, `G.get_or_put(k, v).* += 1`), or copy the value.
+--CompileError: `&G.xs[0]` borrows into a list or a map that a global holds, but a call can change the global and move what the borrow points to. Use the borrow in the statement that takes it (`G[k] += v`, `G.get_or_put(k, v).* += 1`), or copy the value.
 --
 --@MainPath():13:13:
 --    r, n := &G.xs[0], 1

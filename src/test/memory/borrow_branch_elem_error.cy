@@ -10,7 +10,7 @@ a << 4
 print(rs[0].*)
 
 --cytest: error
---CompileError: Expected exclusive access. There is another active borrow to `a`.
+--CompileError: This needs exclusive access to `a`, but another borrow of it is alive.
 --
 --@MainPath():9:1:
 --a << 4

@@ -13,7 +13,7 @@ fn f():
 f()
 
 --cytest: error
---CompileError: `prev` gets a borrow of `d` in this loop that it did not hold when the loop began, and the loop uses `prev` again: the next iteration would use that borrow before the checker sees it. Declare `prev` in the loop, or keep an index or a reference (`^T`) instead.
+--CompileError: `prev` gets a borrow of `d` in this loop that it did not hold when the loop began, and the loop uses `prev` again. The next iteration would use that borrow before the checker sees it. Declare `prev` in the loop, or keep an index or a reference (`^T`) instead.
 --
 --@MainPath():11:16:
 --        prev = if (x.len() > 100) x else &d[0]

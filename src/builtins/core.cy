@@ -28,10 +28,10 @@ fn alloc(%T type, n int) -> PtrSpan[T]:
             length = 0,
         }
     if n < 0:
-        panic('Invalid allocation length: %{n}')
+        panic('Invalid allocation length %{n}.')
     size := type.size(T)
     if size != 0 and n > 0x7fffffffffffffff / size:
-        panic('Invalid allocation length: %{n}')
+        panic('Invalid allocation length %{n}.')
     ptr := alloc_(size * n)
     return (as[Ptr[T]] ptr)[0..n]
 
@@ -213,7 +213,7 @@ fn eprints(x %T):
 #[bind] fn panic(msg str) -> never
 
 -fn panic_oob(x int) -> never:
-    panic('Out of bounds index: %{x}')
+    panic('The index %{x} is out of bounds.')
 
 --| Logs a value to the host. Thread-safe.
 #[view]
@@ -435,7 +435,7 @@ fn to_print_string(x %T) -> str:
 #[bind] fn @compute_int_min(%T type) -> T
 
 fn panic_unwrap_error(err error) -> never:
-    panic('Unwrapped error `%{err}`.')
+    panic('Unwrapped the error `%{err}`.')
 
 --|
 --| Types.
@@ -548,25 +548,25 @@ fn Raw[] :: @init(x %T) -> Self:
         return if (x) 1 else 0
     #else is_newtype_of(T, Self):
         #if is_private_newtype(T):
-            #why := 'Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`: its field is private. '
+            #why := 'Cannot convert `' + type.name(T) + '` to `' + type.name(Self) + '`: its field is private. '
             meta.error(why + 'Read it with `.0` in the module that declares it.')
         return meta.access(x, '0')
     #else is_newtype(T):
-        #why := 'Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`: the newtype wraps another type. '
+        #why := 'Cannot convert `' + type.name(T) + '` to `' + type.name(Self) + '`: the newtype wraps another type. '
         meta.error(why + 'Convert its field, `x.0`.')
     #else T == float:
         -- A raw integer is unsigned. `@floatToInt` gives an `int`, so the upper half of `r64` is converted
         -- below 2^63 and moved back up.
         #if Bits == 64:
             if !(x >= 0.0) or x >= 18446744073709551616.0:
-                panic('Lossy conversion to `%{type.name(Self)}`.')
+                panic('The conversion to `%{type.name(Self)}` would lose data.')
             if x >= 9223372036854775808.0:
                 upper := @floatToInt(float, x - 9223372036854775808.0)
                 return @bitCast(Self, upper) || (Self(1) << 63)
             return @bitCast(Self, @floatToInt(float, x))
         #else:
             if !(x >= 0.0) or x >= float(1 << Bits):
-                panic('Lossy conversion to `%{type.name(Self)}`.')
+                panic('The conversion to `%{type.name(Self)}` would lose data.')
             return @bitTrunc(Self, @floatToInt(float, x))
     #else T == f32:
         return Self(f32_to_f64(x))
@@ -579,7 +579,7 @@ fn Raw[] :: @init(x %T) -> Self:
                     if (x >> Bits) == 0:
                         return @bitTrunc(Self, x)
                     else:
-                        panic('Lossy conversion to `%{type.name(Self)}`.')
+                        panic('The conversion to `%{type.name(Self)}` would lose data.')
                 #else:
                     return @zext(Self, x)
             #case .raw |raw_t|:
@@ -588,11 +588,11 @@ fn Raw[] :: @init(x %T) -> Self:
                     if (x >> Bits) == 0:
                         return @bitTrunc(Self, x)
                     else:
-                        panic('Lossy conversion to `%{type.name(Self)}`.')
+                        panic('The conversion to `%{type.name(Self)}` would lose data.')
                 #else:
                     return @zext(Self, x)
             #else:
-                meta.error('Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
+                meta.error('Cannot convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
 
 fn Raw[] :: decode(data &[Bits/8]byte) -> Self:
     return Self.decode(data, .little)
@@ -741,11 +741,11 @@ fn Int[] :: @init(x %T) -> Self:
         return Self.parse(x) !else 0
     #else is_newtype_of(T, Self):
         #if is_private_newtype(T):
-            #why := 'Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`: its field is private. '
+            #why := 'Cannot convert `' + type.name(T) + '` to `' + type.name(Self) + '`: its field is private. '
             meta.error(why + 'Read it with `.0` in the module that declares it.')
         return meta.access(x, '0')
     #else is_newtype(T):
-        #why := 'Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`: the newtype wraps another type. '
+        #why := 'Cannot convert `' + type.name(T) + '` to `' + type.name(Self) + '`: the newtype wraps another type. '
         meta.error(why + 'Convert its field, `x.0`.')
     #else T == bool:
         return if (x) 1 else 0
@@ -762,14 +762,14 @@ fn Int[] :: @init(x %T) -> Self:
                     return @sext(Self, x)
                 #else int_t.bits > Bits:
                     if x > Self.max or x < Self.min:
-                        panic('Lossy conversion from `%{x}` to `%{type.name(Self)}`')
+                        panic('The conversion from `%{x}` to `%{type.name(Self)}` would lose data.')
                     return @bitTrunc(Self, x)
                 #else:
                     return x
             #case .enum:
                 return Self(@enumToInt(x))
             #else:
-                meta.error('Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
+                meta.error('Cannot convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
 
 fn Int[] :: unsigned(x %T) -> Self:
     #if T == bool:
@@ -790,11 +790,11 @@ fn Int[] :: unsigned(x %T) -> Self:
                     if (x >> Bits) == 0:
                         return @bitTrunc(Self, x)
                     else:
-                        panic('Lossy conversion to `%{type.name(Self)}`.')
+                        panic('The conversion to `%{type.name(Self)}` would lose data.')
                 #else:
                     return @zext(Self, x)
             #else:
-                meta.error('Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
+                meta.error('Cannot convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
 
 --| The errors of `int.parse`: a byte that is not a digit of the base (or an empty string), and a number that does
 --| not fit the integer type.
@@ -1063,11 +1063,11 @@ fn Float[] :: @init(x %T) -> Self:
         return if (x) 1 else 0
     #else is_newtype_of(T, Self):
         #if is_private_newtype(T):
-            #why := 'Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`: its field is private. '
+            #why := 'Cannot convert `' + type.name(T) + '` to `' + type.name(Self) + '`: its field is private. '
             meta.error(why + 'Read it with `.0` in the module that declares it.')
         return meta.access(x, '0')
     #else is_newtype(T):
-        #why := 'Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`: the newtype wraps another type. '
+        #why := 'Cannot convert `' + type.name(T) + '` to `' + type.name(Self) + '`: the newtype wraps another type. '
         meta.error(why + 'Convert its field, `x.0`.')
     #else T == f32:
         return f32_to_f64(x)
@@ -1079,7 +1079,7 @@ fn Float[] :: @init(x %T) -> Self:
         #else:
             return atof32(x)
     #else:
-        meta.error('Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
+        meta.error('Cannot convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
 
 --| Reads a decimal number such as `'1.5'`, `'-2'`, `'1e3'`, `'inf'` or `'nan'`. Unlike `float(s)`, which gives 0 for a
 --| string that is not a number, returns `error.InvalidCharacter`. Spaces around the number are not allowed.
@@ -1173,7 +1173,7 @@ fn (&Object) downcast(%Ref type) -> Ref:
         @retain(self.inner)
         return as self.inner
     else:
-        panic('Downcast expected `%{type.name(Ref)}` typeid=%{type.id(exp_t)}, found typeid=%{self.type()}.')
+        panic('Expected `%{type.name(Ref)}` (type id %{type.id(exp_t)}) for the downcast, found type id %{self.type()}.')
     
 #[bind] fn (&Object) type() -> int
 
@@ -1308,11 +1308,11 @@ fn (&Ex[]) ex_borrow() -> RtExBorrow[T]:
     -- TODO: Check for trait instead.
     #if meta.has_decl(T, '$acquire_ex_borrow'):
         if !self.inner.@acquire_borrow():
-            panic('Cannot acquire exclusive borrow.')
+            panic('Cannot take an exclusive borrow.')
         return @unsafeCast(&&T, &self.inner)
     #else:
         if self.inner.ex_borrow:
-            panic('Cannot acquire exclusive borrow.')
+            panic('Cannot take an exclusive borrow.')
         self.inner.ex_borrow = true
         return @unsafeCast(&&T, &inner.child)
 
@@ -1320,7 +1320,7 @@ fn (&Ex[]) borrow() -> RtBorrow[T]:
     #if meta.has_decl(T, '$acquire_ex_borrow'):
         switch self.inner.@acquire_borrow():
             case symbol.ex_borrowed:
-                panic('Cannot acquire borrow.')
+                panic('Cannot take a borrow.')
             case symbol.borrowed:
                 return {
                     ptr = &self.inner,
@@ -1333,7 +1333,7 @@ fn (&Ex[]) borrow() -> RtBorrow[T]:
                 }
     #else:
         if self.inner.ex_borrow:
-            panic('Cannot acquire borrow.')
+            panic('Cannot take a borrow.')
         if self.inner.borrow:
             return {
                 ptr = &self.inner.child,
@@ -1467,7 +1467,7 @@ fn (scope &Buffer[]) @index_addr(idx int) -> scope &T:
 
 fn (&&Buffer[]) `<<`(elem T):
     if self.length == self.cap():
-        panic('No more buffer space.')
+        panic('The buffer is full.')
     @ptr_init(self.base + self.length, elem)
     self.length += 1
 
@@ -1494,7 +1494,7 @@ fn (scope &Buffer[]) @slice(start int, end int) -> scope [&]T:
     if end.ugt(self.length):
         panic_oob(end)
     if end < start:
-        panic('InvalidArgument')
+        panic('Invalid argument.')
     return {
         base   = @scope_ptr_to_borrow('self', self.base + start),
         length = end - start,
@@ -1620,7 +1620,7 @@ fn Slice[] :: @init_sequence(init [&]T) -> Self:
 fn new_slice_buffer(%T type, cap int) -> ^RawBuffer[byte]:
     size := type.size(T)
     if cap < 0 or (size != 0 and cap > (0x7fffffffffffffff - 16) / size):
-        panic('Invalid allocation length: %{cap}')
+        panic('Invalid allocation length %{cap}.')
     nbytes := 8 + size * cap
     -- `length` comes with the allocation, as in `RawBuffer.@init`.
     ptr := @new_buffer_undef(type.id(RawBuffer[byte]), 8 + nbytes, nbytes)
@@ -1756,7 +1756,7 @@ fn (&Slice[]) @slice(start int, end int) -> []T:
     if end.ugt(self._len):
         panic_oob(end)
     if end < start:
-        panic('InvalidArgument')
+        panic('Invalid argument.')
     if self.header >> 63 != 0:
         -- sub-slice, preserve parent slice length in `header`.
         return {
@@ -2312,7 +2312,7 @@ fn (scope Span[]) @slice(start int, end int) -> scope [&]T:
     if end.ugt(self.length):
         panic_oob(end)
     if end < start:
-        panic('InvalidArgument')
+        panic('Invalid argument.')
     return {
         base   = as ((as[Ptr[T]] self.base) + start),
         length = end - start,
@@ -2330,7 +2330,7 @@ fn (scope Span[]) const_span() -> scope [&const]T:
 
 fn (scope Span[]) vec(idx int, %size int) -> scope &[size]T:
     if idx.ugt(self.length) or size > self.length - idx:
-        panic('OutOfBounds')
+        panic('Out of bounds.')
     ptr := (as[Ptr[T]] self.base) + idx
     return @scope_ptr_to_borrow('self', as[Ptr[[size]T]] ptr)
 
@@ -2559,19 +2559,19 @@ fn (&Span[]) min_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T:
 --| An element can not be copied out of the span when its type can not be copied (`Array`).
 #[cond=!type.is_copyable(T)]
 fn (&Span[]) max() -> ?T:
-    meta.error('`max` returns a copy of an element, and the element type `' + type.name(T) + '` can not be copied.')
+    meta.error('`max` returns a copy of an element, and the element type `' + type.name(T) + '` cannot be copied.')
 
 #[cond=!type.is_copyable(T)]
 fn (&Span[]) min() -> ?T:
-    meta.error('`min` returns a copy of an element, and the element type `' + type.name(T) + '` can not be copied.')
+    meta.error('`min` returns a copy of an element, and the element type `' + type.name(T) + '` cannot be copied.')
 
 #[cond=!type.is_copyable(T)]
 fn (&Span[]) max_by_key(key &OpaqueFunc[fn(&T) -> %K]) -> ?T:
-    meta.error('`max_by_key` returns a copy of an element, and the element type `' + type.name(T) + '` can not be copied.')
+    meta.error('`max_by_key` returns a copy of an element, and the element type `' + type.name(T) + '` cannot be copied.')
 
 #[cond=!type.is_copyable(T)]
 fn (&Span[]) min_by_key(key &OpaqueFunc[fn(&T) -> %K]) -> ?T:
-    meta.error('`min_by_key` returns a copy of an element, and the element type `' + type.name(T) + '` can not be copied.')
+    meta.error('`min_by_key` returns a copy of an element, and the element type `' + type.name(T) + '` cannot be copied.')
 
 -- The indices `0..n` in the order that sorts them by `less`, stable: a merge sort. Runs of 16 are sorted by
 -- insertion, then pairs of runs are merged into runs twice as long.
@@ -2890,7 +2890,7 @@ fn (scope &Array[]) @slice(start int, end int) -> scope [&]T:
     if end.ugt(self.length):
         panic_oob(end)
     if end < start:
-        panic('InvalidArgument')
+        panic('Invalid argument.')
     return {
         base   = as (self.buf + start),
         length = end - start,
@@ -3499,7 +3499,7 @@ fn (&StaticMap[]) set(key K, val V):
 
     -- No slot found.
     if final_slot == self.cap:
-        panic('NoSpace')
+        panic('The map is full.')
 
     self.vals[final_slot] = val
 
@@ -3532,7 +3532,7 @@ fn (&StaticMap[]) @index(key K) -> Ptr[V]:
     if @get(key) |val|:
         return val
     else:
-        panic('MissingKey')
+        panic('The map does not have this key.')
 
 -- fn (&StaticMap[]) @deinit(mem Memory) void:
 --     free(self.vacs[0..self.cap])
@@ -3645,7 +3645,7 @@ fn (&Set[]) contains(x T) -> bool:
 --| Removes `x`, which must be in the set: a missing one panics. `try_remove` returns whether it was there.
 fn (&&Set[]) remove(x T):
     if !self.map.try_remove(x):
-        panic('Missing value %{x}')
+        panic('The set does not have the value %{x}.')
 
 --| Removes `x` and returns whether it was in the set.
 fn (&&Set[]) try_remove(x T) -> bool:
@@ -3777,7 +3777,7 @@ fn HashMap[] :: @init_record(pairs [&]Pair[K, V]) -> Self:
 fn (&HashMap[]) @index(key K) -> V:
     slot := self.find_slot(key)
     if slot == -1:
-        panic('MissingKey')
+        panic('The map does not have this key.')
     return self.vals[slot]
 
 fn (scope &HashMap[]) @index_addr(key K) -> scope &V:
@@ -3785,7 +3785,7 @@ fn (scope &HashMap[]) @index_addr(key K) -> scope &V:
         _scan := @mark_map_scan()
     slot := self.find_slot(key)
     if slot == -1:
-        panic('MissingKey')
+        panic('The map does not have this key.')
     #if type.drops_script(K):
         -- Its `@deinit` can change the map: it runs before `_scan` ends.
         _key := move key
@@ -3973,7 +3973,7 @@ fn (&&HashMap[]) try_remove(key K) -> bool:
 --| Removes the element with the given key `key` or panic.
 fn (&&HashMap[]) remove(key K):
     if !self.try_remove(key):
-        panic('Missing key %{key}')
+        panic('The map does not have the key %{key}.')
 
 --| Perform rehashing.
 fn (&&HashMap[]) resize(new_cap int):
@@ -4501,7 +4501,7 @@ fn @enumToInt(val %T) -> int:
 
 fn @intToEnum(%T type, val int) -> T:
     return @intToEnumResult(T, val) !else:
-        panic('Cannot convert `%{val}` to the enum `%{type.name(T)}`')
+        panic('Cannot convert `%{val}` to the enum `%{type.name(T)}`.')
 
 fn @intToEnumResult(%T type, val int) -> EnumValueError!T:
     switch val:
@@ -4798,7 +4798,7 @@ fn AutoHash[K Any](key K) -> int:
             #case .ref:
                 return splitmix64_hash(@ref_addr(key))
             #else:
-                #why := '`' + type.name(K) + '` can not be a `Map` key. '
+                #why := '`' + type.name(K) + '` cannot be a `Map` key. '
                 #keys := 'A key is a `str`, a number, a `bool`, a `symbol`, an `error`, an enum, a reference or a struct of those. '
                 #fix := 'Consider `HashMap` with your own hash function.'
                 meta.error(why + keys + fix)
@@ -5120,11 +5120,11 @@ fn str :: @init(x %T) -> str:
         return if (x) 'true' else 'false'
     #else is_newtype_of(T, str):
         #if is_private_newtype(T):
-            #why := 'Can not convert `' + type.name(T) + '` to `' + 'str' + '`: its field is private. '
+            #why := 'Cannot convert `' + type.name(T) + '` to `' + 'str' + '`: its field is private. '
             meta.error(why + 'Read it with `.0` in the module that declares it.')
         return meta.access(x, '0')
     #else is_newtype(T):
-        #why := 'Can not convert `' + type.name(T) + '` to `' + 'str' + '`: the newtype wraps another type. '
+        #why := 'Cannot convert `' + type.name(T) + '` to `' + 'str' + '`: the newtype wraps another type. '
         meta.error(why + 'Convert its field, `x.0`.')
     #else T == byte:
         -- The rune with the byte's value, as Go's `string(rune(b))` and Rust's `char::from(u8)`:
@@ -5172,9 +5172,9 @@ fn str :: @init(x %T) -> str:
             -- `str(a)` of an `Array[byte]` that `#[view]` borrowed.
             return str(x.*[..])
         #else T == never:
-            meta.error('Can not convert `never` to `str`.')
+            meta.error('Cannot convert `never` to `str`.')
         #else:
-            meta.error('Can not convert `' + type.name(T) + '` to `str`. Interpolate it in a string for the text that `print` shows, or declare the type `with Display` and give it a `text()` method.')
+            meta.error('Cannot convert `' + type.name(T) + '` to `str`. Interpolate it in a string for the text that `print` shows, or declare the type `with Display` and give it a `text()` method.')
 
 -- Whether `T` is a reference, a borrow or a `Dyn` of a `Display` type, which `str(x)` gives the text of.
 -fn str_through_display(%T type) -> bool:
@@ -5337,7 +5337,7 @@ fn (&str) @slice(start int, end int) -> str:
     if end > length:
         panic_oob(end)
     if end < start:
-        panic('InvalidArgument')
+        panic('Invalid argument.')
 
     new_len := end - start
     if self.has_ascii_flag():
@@ -5365,7 +5365,7 @@ fn (scope &str) span() -> scope [&const]byte:
 #[bind]
 fn (&str) rune_at(idx int) -> r32:
     if (as[r64] idx) >= (as[r64] self.len()):
-        panic('OutOfBounds')
+        panic('Out of bounds.')
     if self.has_ascii_flag():
         return self.ptr[idx]
     else:
@@ -5627,14 +5627,14 @@ fn (&str) fmt(placeholder str, args %T) -> str:
             #field := struct_t.fields[i]
 
             found_idx := self[cur..].index(placeholder) ?else:
-                panic('Not enough placeholders. %{i}')
+                panic('There are not enough placeholders for the arguments, found %{i}.')
 
             res += self[cur..cur+found_idx] + to_print_string(meta.access(args, #{field.name}))
             cur += found_idx + placeholder.len()
 
     if cur < self.len():
         if self[cur..].index(placeholder) != none:
-            panic('Not enough arguments.')
+            panic('There are not enough arguments.')
         res += self[cur..]
 
     return res
@@ -5775,7 +5775,7 @@ fn (&str) seek_pos(n int) -> int:
 
     if rune_i == n:
         return i
-    panic('OutOfBounds')
+    panic('Out of bounds.')
 
 --| Returns the runes of the string in order, decoded from UTF-8. A byte that does not start a valid sequence
 --| (a stray continuation byte, a cut or overlong sequence, a surrogate) gives the replacement rune 0xFFFD and the
@@ -6138,7 +6138,7 @@ fn (&PartialVector[]) `<<`(x T):
 fn (&PartialVector[]) append(x T):
     _len := self.len()
     if _len == N:
-        panic('`%{type.name(Self)}` already has the max number of elements `%{self.len()}`.')
+        panic('`%{type.name(Self)}` is full with `%{self.len()}` elements.')
     addr := @unsafeCast(int, self)
     #switch type.info(T):
         #case .ref:
@@ -6194,7 +6194,7 @@ fn (scope &Vector[]) @slice(start int, end int) -> scope [&]T:
     if end.ugt(N):
         panic_oob(end)
     if end.ult(start):
-        panic('InvalidArgument')
+        panic('Invalid argument.')
     -- Not `*self[start]`, which is out of bounds for the empty slice at the end (`v[N..N]`).
     return {
         base   = as ((as[Ptr[T]] self) + start),
@@ -6346,7 +6346,7 @@ fn Ptr[] :: @init(x %T) -> Self:
                     return @bitCast(Self, @zext(Raw[type.size(Self) * 8], x))
                 #else type.size(T) > type.size(Self):
                     if x > Raw[type.size(Self)*8].ones:
-                        panic('Lossy conversion from `%{x}` to `%{type.name(Self)}`')
+                        panic('The conversion from `%{x}` to `%{type.name(Self)}` would lose data.')
                     return @bitCast(Self, @bitTrunc(Raw[type.size(Self)*8], x))
                 #else:
                     return @bitCast(Self, x)
@@ -6355,7 +6355,7 @@ fn Ptr[] :: @init(x %T) -> Self:
                     return @bitCast(Self, @zext(Raw[type.size(Self) * 8], x))
                 #else type.size(T) > type.size(Self):
                     if Raw[info.bits](x) > Raw[type.size(Self)*8].ones:
-                        panic('Lossy conversion from `%{x}` to `%{type.name(Self)}`')
+                        panic('The conversion from `%{x}` to `%{type.name(Self)}` would lose data.')
                     return @bitCast(Self, @bitTrunc(Raw[type.size(Self)*8], x))
                 #else:
                     return @bitCast(Self, x)
@@ -6400,7 +6400,7 @@ type Range:
 
 --| The range within a length `n`, for an index operator that takes a `Range` (`m[0..2, j]`). An end of `int.max`,
 --| from a range index without an end (`m[1.., j]`, `m[.., j]`), becomes `n`. A start or an end past `n` panics with
---| 'Out of bounds index: ...', and an end before the start panics with 'InvalidArgument', as a slice does.
+--| 'The index ... is out of bounds.', and an end before the start panics with 'Invalid argument.', as a slice does.
 --| ```cy
 --| r := (2..int.max).within(5)
 --| print(r.end)    --> 5
@@ -6414,7 +6414,7 @@ fn (Range) within(n int) -> Range:
     if end.ugt(n):
         panic_oob(end)
     if end < self.start:
-        panic('InvalidArgument')
+        panic('Invalid argument.')
     return {start=self.start, end=end}
 
 --| Returns every `k`th value of the range: `start`, `start + k`, `start + 2*k` and so on while below `end`.
@@ -6623,7 +6623,7 @@ fn FutureResolver :: new(%T type) -> FutureResolver[T]:
 
 fn (&FutureResolver[]) complete(val T):
     if self.future_.inner.completed:
-        panic('Future is already completed.')
+        panic('The future is already completed.')
 
     self.future_.inner.completed = true
     self.future_.inner.data = val
@@ -6661,7 +6661,7 @@ fn (&PtrSpan[]) @slice(start int, end int) -> PtrSpan[T]:
     if end.ugt(self.length):
         panic_oob(end)
     if start.ugt(end):
-        panic('InvalidArgument')
+        panic('Invalid argument.')
 
     return self.ptr[start..end]
 
@@ -6720,7 +6720,7 @@ fn (&PtrSpan[]) starts_with(target PtrSpan[T]) -> bool:
 
 fn (&PtrSpan[]) init(o Self):
     if o.length != self.length:
-        panic('InvalidLen')
+        panic('The lengths differ.')
 
     #if type.managed(T):
         for 0..self.length |i|:
@@ -6734,7 +6734,7 @@ fn (&PtrSpan[]) init(val T):
 
 fn (&PtrSpan[]) set(o Self):
     if o.length != self.length:
-        panic('InvalidLen')
+        panic('The lengths differ.')
     #if type.managed(T):
         for 0..self.length |i|:
             self[i] = o[i]
@@ -6750,7 +6750,7 @@ fn (&PtrSpan[]) set(val T):
 
 fn (&PtrSpan[]) set_backwards(o Self):
     if o.length != self.length:
-        panic('InvalidLen')
+        panic('The lengths differ.')
     for self.length-1..>=0 |i|:
         self.ptr[i] = o[i]
 
@@ -6906,7 +6906,7 @@ fn (&Fiber) cancel() -> bool:
         if !@fiber_unwind(state):
             -- A site without a cancel pad. No script is known to get here: every site that a fiber can stop
             -- at has a pad (`concurrency/fiber_cancel_deinit_suspend.cy` goes through them).
-            panic('A fiber that was cancelled stopped where it can not be cancelled.')
+            panic('A fiber that was cancelled stopped where it cannot be cancelled.')
     return true
 
 --| Runs the fiber until it suspends or its function returns.
@@ -6963,7 +6963,7 @@ fn Fiber :: wait_ready() -> bool:
 --| `fiber func(args)` is this call. The arguments are evaluated now, the call happens at the first `resume`.
 fn @new_fiber(func funcptr_t[%Sig], args FnTuple[Sig]) -> Fiber:
     #if Sig.ret() != void:
-        meta.error('A fiber entry function must return `void`.')
+        meta.error('The entry function of a fiber must return `void`.')
     args_size := type.size(FnTuple[Sig])
     return Fiber{state=@start_fiber(@fiber_entry[Sig], func, args_size, move args)}
 
@@ -7676,4 +7676,4 @@ fn @fiber_sleep(ns int):
 -- that moves back would replace.
 -fn @taken_check(n int, what str):
     if n != 0:
-        panic("Cannot change `%{what}` while a call up the stack borrows it: the change would be lost. Change it after that call ends.")
+        panic("Cannot change `%{what}` while a call up the stack borrows it, because the change would be lost. Change it after that call ends.")

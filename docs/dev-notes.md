@@ -149,8 +149,8 @@
   `alloc.resize`가 제자리로 끝나 안 일어날 때가 많아 wasm 단계가 더 잘 잡는다. `@intFromPtr`는 `usize`라 `u64`에 넣을 때
   `@as(u64, ...)`. 스크립트 하나를 wasm에서: `zig build cli -Dtarget=wasm32-wasi -Doptimize=ReleaseSafe -p <dir>` 뒤 스크립트가
   있는 곳에서 `wasmtime run --dir=.::/ --dir=<repo>/zig-out/bin::/zig-out/bin <dir>/bin/cyber.wasm x.cy`.
-- core `.cy`에서 포인터를 정수 주소로 바꿀 때는 `@unsafeCast(int, p)`. `@bitCast(int, p)`는 wasm32에서 'Expected source type size
-  `4` to match the target type size `8`.' 컴파일 오류다(native 시험은 통과해 verify 9단계에서야 드러남). 주소 계산의 `+ 8`처럼
+- core `.cy`에서 포인터를 정수 주소로 바꿀 때는 `@unsafeCast(int, p)`. `@bitCast(int, p)`는 wasm32에서 'Expected a value
+  of the same size as the target type: the value has 4 bytes, the target 8.' 컴파일 오류다(native 시험은 통과해 verify 9단계에서야 드러남). 주소 계산의 `+ 8`처럼
   `int` 필드 뒤 오프셋은 wasm에서도 8이다.
 - `Heap` · `Pool` 등 C 미러 구조체(`vm.h`)가 있는 타입에 필드를 더하면 오프셋 검사에 걸린다. 끝(`c` 뒤)에 두거나 전역으로 뺀다.
   VM 필드를 더하면 `ZVM padding` 빌드 실패(`VM.data`를 쓴다).

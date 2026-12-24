@@ -1,7 +1,7 @@
 #[bind] var a
 
 --cytest: error
---ParseError: Expected declaration statement.
+--ParseError: Expected a declaration.
 --
 --@MainPath():1:9:
 --#[bind] var a

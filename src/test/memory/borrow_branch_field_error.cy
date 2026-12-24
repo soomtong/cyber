@@ -11,7 +11,7 @@ a << 4
 print(h.r.*)
 
 --cytest: error
---CompileError: Expected exclusive access. There is another active borrow to `a`.
+--CompileError: This needs exclusive access to `a`, but another borrow of it is alive.
 --
 --@MainPath():10:1:
 --a << 4

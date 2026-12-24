@@ -2376,7 +2376,7 @@ const Gen = struct {
 /// A resume offset of `ret_gen` or `ret_y`, which the VM reads as an unsigned operand.
 fn checkResumeOffset(c: *Chunk, offset: usize, node: *ast.Node) !u16 {
     if (offset > std.math.maxInt(u16)) {
-        return c.reportErrorFmt("Function body too large. The deinit code of a `yield` can span at most 65535 bytecode slots. Move part of the body into another function.", &.{}, node);
+        return c.reportErrorFmt("The function body is too large. The deinit code of a `yield` can span at most 65535 bytecode slots. Move part of the body into another function.", &.{}, node);
     }
     return @intCast(offset);
 }

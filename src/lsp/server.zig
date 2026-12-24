@@ -1540,7 +1540,7 @@ pub const Server = struct {
             return try std.fmt.allocPrint(arena, "`{s}` names a module. Rename it in its `use` and where it is used by hand.", .{name_});
         }
         if (!(std.mem.eql(u8, def_path, doc.path) or std.Io.Dir.path.isAbsolute(def_path) or self.docByPath(def_path) != null)) {
-            return try std.fmt.allocPrint(arena, "`{s}` is declared in the standard module `{s}`, which can not be changed.", .{ name_, def_path });
+            return try std.fmt.allocPrint(arena, "`{s}` is declared in the standard module `{s}`, which cannot be changed.", .{ name_, def_path });
         }
         // An alias (`use tw = lib.twice`, `type Alias = Foo`) is another name for a declaration: a use of it is
         // recorded as a use of that declaration, so the uses of the alias are not told apart from the others.

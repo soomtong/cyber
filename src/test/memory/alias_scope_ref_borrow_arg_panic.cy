@@ -15,7 +15,7 @@ h := ^H{xs={'a'.repeat(30)}}
 print(len_after(&h, h))
 
 --cytest: panic
---panic: Cannot change `h2.xs` while a local borrows `hr`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.
+--panic: Cannot change `h2.xs` while a local borrows `hr`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
 --@MainPath():11:5 len_after:

@@ -25,7 +25,7 @@ pub fn resolve_type_const2(c: *cy.Chunk, sym: *cy.sym.TypeConst, node: *ast.Node
     }
     if (sym.resolving) {
         // The type is what the body returns, so the body can not refer to it.
-        return c.reportErrorFmt("The type `{}` can not be used before its `const` body returns it.", &.{v(sym.head.name())}, node);
+        return c.reportErrorFmt("The type `{}` cannot be used before its `const` body returns it.", &.{v(sym.head.name())}, node);
     }
     sym.resolving = true;
     defer sym.resolving = false;
@@ -69,7 +69,7 @@ fn move_type_const_members(c: *cy.Chunk, sym: *cy.sym.TypeConst, res_t: *cy.Type
         const first = iter.next().?.*;
         const type_n = try c.sema.allocTypeName(res_t);
         defer c.alloc.free(type_n);
-        return c.reportErrorFmt("`{}` can not be declared for `{}`: the `const` body returns the existing type `{}`. Declare it for `{}`.", &.{
+        return c.reportErrorFmt("`{}` cannot be declared for `{}`: the `const` body returns the existing type `{}`. Declare it for `{}`.", &.{
             v(first.name()), v(sym.head.name()), v(type_n), v(type_n)}, first.declNodeOrNull() orelse @ptrCast(sym.decl));
     }
     const dst_sym: *cy.Sym = @ptrCast(res_t.sym());
@@ -106,7 +106,7 @@ pub fn resolve_custom_type(c: *cy.Chunk, decl: *ast.CustomTypeDecl, opt_variant:
         name = try attr.getString();
     }
     if (!has_host_attr) {
-        return c.reportErrorFmt("Custom type requires a `@host` attribute.", &.{}, @ptrCast(decl));
+        return c.reportErrorFmt("A custom type needs a `#[bind]` attribute.", &.{}, @ptrCast(decl));
     }
 
     var src_c = c;
@@ -131,7 +131,7 @@ pub fn resolve_custom_type(c: *cy.Chunk, decl: *ast.CustomTypeDecl, opt_variant:
 
     log.tracev("Invoke type loader for: {s}", .{bind_name});
     const binding = src_c.host_types.get(bind_name) orelse {
-        return c.reportErrorFmt("Failed to load custom type `{}`.", &.{v(bind_name)}, @ptrCast(decl));
+        return c.reportErrorFmt("Failed to load the custom type `{}`. The host does not provide it.", &.{v(bind_name)}, @ptrCast(decl));
     };
     const new_t = try resolveCustomTypeResult(c, decl, binding);
     type_sym.type = new_t;
@@ -302,7 +302,7 @@ pub fn ensure_resolved_type(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) anye
         .struct_t => {
             const struct_t = type_.cast(.struct_t);
             if (struct_t.resolving_struct) {
-                return c.reportError("Structs can not contain a circular dependency.", node);
+                return c.reportError("A struct cannot contain itself, directly or through its fields.", node);
             }
             try resolveStructType(c, struct_t, node);
         },
@@ -354,7 +354,7 @@ pub fn resolveCustomTypeAlias(c: *cy.Chunk, sym: *cy.sym.TypeAlias) anyerror!voi
         name = try attr.getString();
     }
     if (!has_host_attr) {
-        return c.reportErrorFmt("Custom type alias requires a `@host` attribute.", &.{}, @ptrCast(decl));
+        return c.reportErrorFmt("A custom type alias needs a `#[bind]` attribute.", &.{}, @ptrCast(decl));
     }
 
     const bind_name = name orelse b: {
@@ -367,11 +367,11 @@ pub fn resolveCustomTypeAlias(c: *cy.Chunk, sym: *cy.sym.TypeAlias) anyerror!voi
     const src_id = @as(*ast.Node, @ptrCast(sym.decl)).src();
     const src_chunk = c.compiler.chunks.items[src_id];
     const binding = src_chunk.host_types.get(bind_name) orelse {
-        return c.reportErrorFmt("Failed to load host type `{}`.", &.{v(bind_name)}, @ptrCast(decl));
+        return c.reportErrorFmt("Failed to load the host type `{}`. The host does not provide it.", &.{v(bind_name)}, @ptrCast(decl));
     };
 
     if (binding.type != C.BindTypeAlias) {
-        return c.reportErrorFmt("Expected type alias binding when loading `{}`.", &.{v(bind_name)}, @ptrCast(decl));
+        return c.reportErrorFmt("Expected the host to bind `{}` as a type alias.", &.{v(bind_name)}, @ptrCast(decl));
     }
     const res = binding.data.alias.resolve_fn.?(@ptrCast(c.vm), sym.head.toC()) orelse {
         return error.CompileError;
@@ -438,7 +438,7 @@ pub fn resolve_enum_type(c: *cy.Chunk, enum_t: *cy.types.Enum, node: *ast.Node) 
             for (decl.impls.slice()) |impl| {
                 const trait_t = try cte.eval_type2(c, false, impl.trait);
                 if (trait_t.id() == bt.NoCopy) {
-                    return c.reportError("An enum without payloads can not implement `NoCopy`: each use of a case copies it.", @ptrCast(impl.trait));
+                    return c.reportError("An enum without payloads cannot implement `NoCopy`: each use of a case copies it.", @ptrCast(impl.trait));
                 }
             }
         }
@@ -708,7 +708,7 @@ const PreTypeInfo = struct {
 pub fn load_type(c: *cy.Chunk, src_chunk: *cy.Chunk, bind_name: []const u8, node: ?*ast.Node) !cy.TypeId {
     log.tracev("Invoke type loader for: {s}", .{bind_name});
     const binding = src_chunk.host_types.get(bind_name) orelse {
-        return c.reportErrorFmt("Failed to load @host type `{}`.", &.{v(bind_name)}, node);
+        return c.reportErrorFmt("Failed to load the host type `{}`. The host does not provide it.", &.{v(bind_name)}, node);
     };
 
     if (binding.type != C.BindTypeDecl) {
@@ -900,7 +900,7 @@ pub fn reifyStructType(c: *cy.Chunk, struct_t: *cy.types.Struct, user_fields: []
         if (!field_t.has_size()) {
             const name = try c.sema.allocTypeName(field_t);
             defer c.alloc.free(name);
-            return c.reportErrorFmt("The type `{}` has no size. It can not be the type of a field.", &.{cy.fmt.v(name)}, node);
+            return c.reportErrorFmt("The type `{}` has no size. It cannot be the type of a field.", &.{cy.fmt.v(name)}, node);
         }
         const member_alignment = field_t.alignment();
         if (member_alignment > alignment) {
@@ -1022,11 +1022,11 @@ pub fn requireFuncTypeArg(c: *cy.Chunk, inst: *cy.Instance, fallback: *ast.Node)
     const name = inst.data.sym.template.head.name();
     if (arg_t.id() == bt.Infer) {
         // `f Func[%F]` with a lambda, which has no type before the parameter gives it one.
-        return c.reportErrorFmt("`{}` takes a function type, and it can not be inferred as a whole here. Write its form, such as `{}[fn(%A) -> %B]`.", &.{v(name), v(name)}, inst.siteIn(c.compiler) orelse fallback);
+        return c.reportErrorFmt("`{}` takes a function type, and it cannot be inferred as a whole here. Write its form, such as `{}[fn(%A) -> %B]`.", &.{v(name), v(name)}, inst.siteIn(c.compiler) orelse fallback);
     }
     const arg_name = try c.sema.allocTypeName(arg_t);
     defer c.alloc.free(arg_name);
-    return c.reportErrorFmt("`{}` takes a function type, such as `{}[fn() -> int]`. Found `{}`.", &.{v(name), v(name), v(arg_name)}, inst.siteIn(c.compiler) orelse fallback);
+    return c.reportErrorFmt("`{}` takes a function type, such as `{}[fn() -> int]`, but found `{}`.", &.{v(name), v(name), v(arg_name)}, inst.siteIn(c.compiler) orelse fallback);
 }
 
 /// Explicit `decl` node for distinct type declarations. Must belong to `c`.
@@ -1050,7 +1050,7 @@ fn reportNoCopyInSlice(c: *cy.Chunk, inst_t: *cy.Type, arg_t: *cy.Type, fallback
     defer c.alloc.free(name);
     const arg_name = try c.sema.allocTypeName(arg_t);
     defer c.alloc.free(arg_name);
-    return c.reportErrorFmt("A slice `{}` copies its elements, so the element type `{}` can not be `NoCopy`. Use `Array[{}]`, which moves them.", &.{cy.fmt.v(name), cy.fmt.v(arg_name), cy.fmt.v(arg_name)}, at);
+    return c.reportErrorFmt("A slice `{}` copies its elements, so the element type `{}` cannot be `NoCopy`. Use `Array[{}]`, which moves them.", &.{cy.fmt.v(name), cy.fmt.v(arg_name), cy.fmt.v(arg_name)}, at);
 }
 
 pub fn resolveStructFields(c: *cy.Chunk, struct_t: *cy.types.Struct, decl: *ast.StructDecl) !void {
@@ -1095,7 +1095,7 @@ pub fn resolveStructFields(c: *cy.Chunk, struct_t: *cy.types.Struct, decl: *ast.
             if (field_group_t == null or i > field_group_end) {
                 // Attempt to find group type.
                 field_group_end = indexOfTypedField(decl.fields.slice(), i + 1) orelse {
-                    return c.reportError("Expected field type.", @ptrCast(field));
+                    return c.reportError("Expected a field type.", @ptrCast(field));
                 };
                 const type_field = decl.fields.ptr[field_group_end];
                 field_group_t = try cte.eval_type2(c, true, type_field.typeSpec.?);
@@ -1129,7 +1129,7 @@ pub fn resolveStructFields(c: *cy.Chunk, struct_t: *cy.types.Struct, decl: *ast.
         if (!field_t.has_size()) {
             const name = try c.sema.allocTypeName(field_t);
             defer c.alloc.free(name);
-            return c.reportErrorFmt("The type `{}` has no size. It can not be the type of a field.", &.{cy.fmt.v(name)}, @ptrCast(decl));
+            return c.reportErrorFmt("The type `{}` has no size. It cannot be the type of a field.", &.{cy.fmt.v(name)}, @ptrCast(decl));
         }
         const member_alignment = field_t.alignment();
         if (member_alignment > alignment) {
@@ -1140,7 +1140,7 @@ pub fn resolveStructFields(c: *cy.Chunk, struct_t: *cy.types.Struct, decl: *ast.
         if (field.embedded) {
             if (field_t.kind() != .struct_t) {
                 return c.reportErrorFmt(
-                    "Embedded field must be a struct type, got {}",
+                    "An embedded field must be of a struct type, found {}.",
                     &.{v(@tagName(field_t.kind()))},
                     @ptrCast(field)
                 );
@@ -1272,7 +1272,7 @@ fn resolve_type_info(c: *cy.Chunk, sym: *cy.sym.TypeSym, info: *cy.types.TypeInf
 
     if (info.no_copy) {
         if (has_user_copy) {
-            return c.reportError("Cannot override `@copy` if type implements `NoCopy`.", node);
+            return c.reportError("Cannot override `@copy` for a type that implements `NoCopy`.", node);
         }
     } else {
         if (has_no_copy_child) {
@@ -1301,7 +1301,7 @@ pub fn resolve_type_impls(c: *cy.Chunk, type_: *cy.Type, impl_decls: []*ast.Impl
         n += 1;
         const trait_t = try cte.eval_type2(c, false, impl.trait);
         if (trait_t.kind() != .generic_trait) {
-            return c.reportErrorFmt("Expected `{}` to be trait type. Found {}.", &.{v(trait_t.name()), v(trait_t.kind())}, @ptrCast(impl.trait));
+            return c.reportErrorFmt("Expected `{}` to be a trait, found {}.", &.{v(trait_t.name()), v(trait_t.kind())}, @ptrCast(impl.trait));
         }
         if (trait_t.id() == bt.NoCopy) {
             no_copy = true;
@@ -1364,7 +1364,7 @@ fn resolveOpsImpl(c: *cy.Chunk, type_: *cy.Type, impl: *ast.ImplDecl) !bool {
     if (sym != c.sema.ops_sym) return false;
 
     if (impl.trait.type() != .index_expr or impl.trait.cast(.index_expr).args.len == 0) {
-        return c.reportError("Expected the operators: `with Ops[`+`, `<`]`.", impl.trait);
+        return c.reportError("Expected operators: `with Ops[`+`, `<`]`.", impl.trait);
     }
     if (type_.kind() != .struct_t) {
         return c.reportError("`with Ops` is for a newtype, a tuple with one field: `type Meters(float)`.", impl.trait);
@@ -1456,7 +1456,7 @@ fn reserveDefaultMethods(c: *cy.Chunk, type_: *cy.Type, trait_t: *cy.types.Gener
         if (decl.stmts.len == 0) continue;
         // A method with a template parameter was resolved as a function template. It has no signature to copy.
         if (member.func.type != .trait) {
-            return c.reportError("A default method of a trait can not have a template parameter.", @ptrCast(decl));
+            return c.reportError("A default method of a trait cannot have a template parameter.", @ptrCast(decl));
         }
         const name = member.func.name();
         const trait_sig = member.func.sig;
@@ -1546,7 +1546,7 @@ pub fn resolveFuncType(c: *cy.Chunk, func_type: *ast.FuncType) !*cy.FuncSig {
     if (ret_t.info.borrow_only) {
         // A call of a function value does not tie its result to an argument (`module.resolveUserLambda`).
         const what: []const u8 = if (ret_t.kind() == .borrow) "a borrow" else "a borrow container";
-        return c.reportErrorFmt("A function type can not return {}. Only a named function with a `scope` parameter and a `scope` return type can.", &.{v(what)}, func_type.ret orelse @ptrCast(func_type));
+        return c.reportErrorFmt("A function type cannot return {}. Only a named function with a `scope` parameter and a `scope` return type can.", &.{v(what)}, func_type.ret orelse @ptrCast(func_type));
     }
     try sema_local.checkParamLimit(c, c.func_param_stack.items.len - start, @ptrCast(func_type));
     return c.sema.ensureFuncSig2(@ptrCast(c.func_param_stack.items[start..]), ret_t, func_type.extern_ != null, null);
@@ -1561,7 +1561,7 @@ pub fn requireSize(c: *cy.Chunk, type_: *cy.Type, what: []const u8, node: *ast.N
     if (type_.has_size()) return;
     const name = try c.sema.allocTypeName(type_);
     defer c.alloc.free(name);
-    return c.reportErrorFmt("The type `{}` has no size. It can not be {}.", &.{v(name), v(what)}, node);
+    return c.reportErrorFmt("The type `{}` has no size. It cannot be {}.", &.{v(name), v(what)}, node);
 }
 
 /// `what` of `requireValueType` for a parameter.
@@ -1577,11 +1577,11 @@ pub fn requireValueType(c: *cy.Chunk, type_: *cy.Type, what: []const u8, node: *
     const name = try c.sema.allocTypeName(type_);
     defer c.alloc.free(name);
     switch (type_.kind()) {
-        .dyn_trait => return c.reportErrorFmt("The type `{}` has no size. It can not be {}. Use a reference `^{}` or a borrow `&{}`.", &.{v(name), v(what), v(name), v(name)}, node),
-        .generic_trait => return c.reportErrorFmt("The trait `{}` is not the type of a value. It can not be {}. Use a reference `^Dyn[{}]` or a borrow `&Dyn[{}]`.", &.{v(name), v(what), v(name), v(name)}, node),
+        .dyn_trait => return c.reportErrorFmt("The type `{}` has no size. It cannot be {}. Use a reference `^{}` or a borrow `&{}`.", &.{v(name), v(what), v(name), v(name)}, node),
+        .generic_trait => return c.reportErrorFmt("The trait `{}` is not the type of a value. It cannot be {}. Use a reference `^Dyn[{}]` or a borrow `&Dyn[{}]`.", &.{v(name), v(what), v(name), v(name)}, node),
         else => {
             const hint: []const u8 = if (std.mem.eql(u8, what, param_type_what)) " A function parameter of any type is written `x %T`." else "";
-            return c.reportErrorFmt("`Any` is not the type of a value. It can not be {}. It only constrains a template parameter, such as `[T Any]`.{}", &.{v(what), v(hint)}, node);
+            return c.reportErrorFmt("`Any` is not the type of a value. It cannot be {}. It only constrains a template parameter, such as `[T Any]`.{}", &.{v(what), v(hint)}, node);
         },
     }
 }
@@ -1622,9 +1622,9 @@ fn requireHeldTypes(c: *cy.Chunk, inst: *cy.Instance, fallback: *ast.Node) !void
         defer c.alloc.free(arg_name);
         // Not `requireValueType`, which also suggests a borrow: these types do not hold one.
         switch (arg_t.kind()) {
-            .dyn_trait => return c.reportErrorFmt("The type `{}` has no size. It can not be held by `{}`. Use a reference `^{}`.", &.{v(arg_name), v(name), v(arg_name)}, node),
-            .generic_trait => return c.reportErrorFmt("The trait `{}` is not the type of a value. It can not be held by `{}`. Use a reference `^Dyn[{}]`.", &.{v(arg_name), v(name), v(arg_name)}, node),
-            else => return c.reportErrorFmt("`Any` is not the type of a value. It can not be held by `{}`. It only constrains a template parameter, such as `[T Any]`.", &.{v(name)}, node),
+            .dyn_trait => return c.reportErrorFmt("The type `{}` has no size. It cannot be held by `{}`. Use a reference `^{}`.", &.{v(arg_name), v(name), v(arg_name)}, node),
+            .generic_trait => return c.reportErrorFmt("The trait `{}` is not the type of a value. It cannot be held by `{}`. Use a reference `^Dyn[{}]`.", &.{v(arg_name), v(name), v(arg_name)}, node),
+            else => return c.reportErrorFmt("`Any` is not the type of a value. It cannot be held by `{}`. It only constrains a template parameter, such as `[T Any]`.", &.{v(name)}, node),
         }
     }
 }
@@ -1641,9 +1641,9 @@ fn checkValueSize(c: *cy.Chunk, type_: *cy.Type, size: usize, node: *ast.Node) !
     const name = try c.sema.allocTypeName(type_);
     defer c.alloc.free(name);
     if (size == std.math.maxInt(usize)) {
-        return c.reportErrorFmt("The type `{}` is too large. A value can be at most 65535 bytes. Keep large data in a slice (`[]T`).", &.{v(name)}, node);
+        return c.reportErrorFmt("The type `{}` is too large. A value can have at most 65535 bytes. Keep large data in a slice (`[]T`).", &.{v(name)}, node);
     }
-    return c.reportErrorFmt("The type `{}` is too large: {} bytes. A value can be at most 65535 bytes. Keep large data in a slice (`[]T`).", &.{v(name), v(size)}, node);
+    return c.reportErrorFmt("The type `{}` is too large: it has {} bytes, and a value can have at most 65535. Keep large data in a slice (`[]T`).", &.{v(name), v(size)}, node);
 }
 
 pub fn resolvePartialVectorType(c: *cy.Chunk, array_t: *cy.types.PartialVector, decl: *ast.Node) !void {
@@ -1777,7 +1777,7 @@ pub fn resolveOptionType(c: *cy.Chunk, option_t: *cy.types.Option, decl: *ast.No
         if (!option_t.child_t.has_size()) {
             const name = try c.sema.allocTypeName(option_t.child_t);
             defer c.alloc.free(name);
-            return c.reportErrorFmt("The type `{}` has no size. It can not be the child of an option.", &.{cy.fmt.v(name)}, decl);
+            return c.reportErrorFmt("The type `{}` has no size, so an option cannot hold it.", &.{cy.fmt.v(name)}, decl);
         }
         size += option_t.child_t.size();
 
@@ -1958,7 +1958,7 @@ pub fn resolveAnyParamType(c: *cy.Chunk, param_idx: usize, resolve_new_type: boo
                 // a trait (`Map[SomeTrait, int]`).
                 const name = try c.sema.allocTypeName(res);
                 defer c.alloc.free(name);
-                return c.reportErrorFmt("Expected a value type for the parameter. `{}` is a trait.", &.{cy.fmt.v(name)}, node);
+                return c.reportErrorFmt("Expected the type of a value for the parameter. `{}` is a trait.", &.{cy.fmt.v(name)}, node);
             };
             return param.value.asPtr(*cy.Type);
         }
@@ -2013,7 +2013,7 @@ pub fn checkSigType(c: *cy.Chunk, type_: *cy.Type, ret: bool, node: *ast.Node) !
     const name = try c.sema.allocTypeName(type_);
     defer c.alloc.free(name);
     const what = if (ret) "returned" else "passed";
-    return c.reportErrorFmt("The type `{}` is a compile-time function symbol and can not be {} at run time. Take it as a `const` template parameter, `type W[const F fnsym(int) -> int]`, or use a function type `fn(int) -> int`.", &.{cy.fmt.v(name), cy.fmt.v(what)}, node);
+    return c.reportErrorFmt("The type `{}` is a function symbol that exists only at compile time. It cannot be {} at run time. Take it as a `const` template parameter, `type W[const F fnsym(int) -> int]`, or use a function type `fn(int) -> int`.", &.{cy.fmt.v(name), cy.fmt.v(what)}, node);
 }
 
 fn resolveCopiedType(c: *cy.Chunk, sym: *cy.sym.TypeSym, src_t: *cy.Type, node: *ast.Node) !void {
@@ -2058,7 +2058,7 @@ pub fn checkDynReceivers(c: *cy.Chunk, impl_t: *cy.Type, trait: *cy.types.Generi
         const trait_name = try c.sema.allocTypeName(&trait.base);
         defer c.alloc.free(trait_name);
         const sink: []const u8 = if (receiver.sink) "sink " else "";
-        return c.reportErrorFmt("`{}` can not be used as `Dyn[{}]`. The method `{}` takes the receiver as `{}{}`, but a call through `Dyn` passes a shared borrow `&{}`. Declare the method as `fn (&{}) {}(...)`.", &.{
+        return c.reportErrorFmt("`{}` cannot be used as `Dyn[{}]`. The method `{}` takes the receiver as `{}{}`, but a call through `Dyn` passes a shared borrow `&{}`. Declare the method as `fn (&{}) {}(...)`.", &.{
             v(type_name), v(trait_name), v(func.name()), v(sink), v(receiver_name), v(type_name), v(type_name), v(func.name()),
         }, node);
     }
@@ -2096,7 +2096,7 @@ pub fn implements(c: *cy.Chunk, impl_t: *cy.Type, trait: *cy.types.GenericTrait,
             if (trait.predicate) |predicate| {
                 const ct_res = try cte.evalCall(c, predicate, &.{cy.Value.initPtr(impl_t)}, node);
                 if (ct_res.resType != .ct_value) {
-                    return c.reportErrorFmt("Expected compile-time value.", &.{}, node);
+                    return c.reportErrorFmt("Expected a compile-time value.", &.{}, node);
                 }
                 if (ct_res.data.ct_value.value.asBool()) {
                     res = true;
@@ -2117,6 +2117,6 @@ pub fn ensure_eval_eligible_type(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node)
     if (!type_.isConstExpandable()) {
         const name = try c.sema.allocTypeName(type_);
         defer c.alloc.free(name);
-        return c.reportErrorFmt("Expected eval eligible type, found `{}`.", &.{v(name)}, node);
+        return c.reportErrorFmt("Expected a type whose values can be made at compile time, found `{}`.", &.{v(name)}, node);
     }
 }

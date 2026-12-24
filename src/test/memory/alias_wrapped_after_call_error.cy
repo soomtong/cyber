@@ -23,7 +23,7 @@ h := GH
 print(two(W2{k=swap(), p=&h.m.*}))
 
 --cytest: error
---CompileError: `h.m.*` borrows a place behind a reference inside a value argument, after a call in that value that could change the reference. Keep the reference in a local first (`n := ...`), then borrow through it.
+--CompileError: `h.m.*` borrows a place behind a reference, but an earlier call in the same argument could change that reference. Keep the reference in a local first (`n := ...`), then borrow through it.
 --
 --@MainPath():23:26:
 --print(two(W2{k=swap(), p=&h.m.*}))

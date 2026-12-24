@@ -352,7 +352,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
         // A borrow into a list or a map that a global holds, read out of a hidden local (`take(if (c) &G.xs[0] else
         // ...)`, `take(G.get_or_put(k, v))`): no mark names the global, and the callee could change it (N-47).
         if (script_ and arg.type.info.borrow_only and cy.sema_borrow.borrowsIntoGlobalBufferByLocal(c, arg)) {
-            return c.reportErrorFmt("`{}` borrows into a list or a map that a global holds through the value of an `if` or `switch` expression, `?else` or a call such as `G.get_or_put(k, v)`, and this call can change the global and move what the borrow points to. Pass the place itself (`&G.xs[0]`, `&G[k]`), or copy the value.", &.{v(c.nodeString(node))}, node);
+            return c.reportErrorFmt("`{}` takes a borrow into a list or a map of a global from an `if` or `switch` expression, `?else` or a call such as `G.get_or_put(k, v)`. The function that it is passed to can change the global and move what the borrow points to. Pass the place itself (`&G.xs[0]`, `&G[k]`), or copy the value.", &.{v(c.nodeString(node))}, node);
         }
         const ex = if (dyn) false else switch (params[i].get_type().kind()) {
             .borrow => false,
@@ -1032,13 +1032,13 @@ fn pathHolds(place: *ir.Expr) bool {
 }
 
 fn reportWrappedAfterCall(c: *cy.Chunk, node: *ast.Node) anyerror {
-    return c.reportErrorFmt("`{}` borrows a place behind a reference inside a value argument, after a call in that value that could change the reference. Keep the reference in a local first (`n := ...`), then borrow through it.", &.{v(placeText(c, node))}, node);
+    return c.reportErrorFmt("`{}` borrows a place behind a reference, but an earlier call in the same argument could change that reference. Keep the reference in a local first (`n := ...`), then borrow through it.", &.{v(placeText(c, node))}, node);
 }
 
 /// A field of a value that is kept in a hidden local (`usew(V{w=W{p=&h.m.*}, s='x'}.w)`) borrows a place whose last
 /// reference the marks would read again after the statements that come before the call (N-19).
 fn reportWrappedInLocal(c: *cy.Chunk, node: *ast.Node) anyerror {
-    return c.reportErrorFmt("`{}` borrows a place behind a reference inside a value whose field is passed, and the call can not check it while it runs. Keep the reference in a local first (`n := ...`), then borrow through it.", &.{v(placeText(c, node))}, node);
+    return c.reportErrorFmt("`{}` borrows a place behind a reference inside a value of which only a field is passed, so the call cannot check the borrow while it runs. Keep the reference in a local first (`n := ...`), then borrow through it.", &.{v(placeText(c, node))}, node);
 }
 
 /// Rejects an argument that is the value of an `if` or `switch` expression or of `?else` whose branches borrow places
@@ -1051,7 +1051,7 @@ fn checkBranchArg(c: *cy.Chunk, arg: *ir.Expr) !void {
     for (c.alias_created.items) |e| {
         if (e.proc != depth or e.slice or !e.branch_result or e.expr.code != .local) continue;
         if (e.expr.cast(.local).id != id) continue;
-        return c.reportErrorFmt("An argument borrows `{}` behind a reference through the value of an `if` or `switch` expression, `?else` or `!else`, which this call can not check while it runs. Keep the value in a local first (`w := ...`), then pass it.", &.{v(placeText(c, e.placeNode()))}, arg.node);
+        return c.reportErrorFmt("An argument borrows `{}` behind a reference through an `if` or `switch` expression, `?else` or `!else`. The call cannot check such a borrow while it runs. Keep the value in a local first (`w := ...`), then pass it.", &.{v(placeText(c, e.placeNode()))}, arg.node);
     }
 }
 
@@ -1276,7 +1276,7 @@ fn clearUnmarkedLater(c: *cy.Chunk, arg: *ir.Expr) !void {
 }
 
 fn reportUnmarkedLater(c: *cy.Chunk, node: *ast.Node) anyerror {
-    return c.reportErrorFmt("A value borrows `{}` behind a reference, and a later index or argument could change the place before the borrow is used. Compute that index or argument in a statement before this one.", &.{v(placeText(c, node))}, node);
+    return c.reportErrorFmt("A value borrows `{}` behind a reference, but a later index or argument could change the place before the borrow is used. Compute that index or argument in a statement before this one.", &.{v(placeText(c, node))}, node);
 }
 
 /// Whether `expr` reads the same value again: fields, dereferences and unwraps of a local or a global, and elements
@@ -1317,12 +1317,12 @@ pub fn builtinIndex(c: *cy.Chunk, func: *cy.Func) bool {
 fn reportUnheldRef(c: *cy.Chunk, rec: ScopeReceiver) anyerror {
     const node = rec.node;
     if (rec.trait_arg) {
-        return c.reportErrorFmt("A `scope` call borrows the object of `{}`, which it takes as a trait object, and a local or a call that can change the object can not keep the borrow it returns. Read the value in the same expression, or take the concrete type.", &.{v(placeText(c, node))}, node);
+        return c.reportErrorFmt("A `scope` call borrows the object of `{}`, which it takes as a trait object. The borrow that it returns cannot be kept by a local, or by a call that can change the object. Read the value in the same expression, or take the concrete type.", &.{v(placeText(c, node))}, node);
     }
     if (rec.trait) {
-        return c.reportErrorFmt("A method of the trait object `{}` returns a borrow, which a local or a call that can change the object can not keep: the object behind the reference can not be checked while the borrow lives. Read the value in the same expression (`print(d.fst().*)`), or call the method on the concrete type.", &.{v(placeText(c, node))}, node);
+        return c.reportErrorFmt("A method of the trait object `{}` returns a borrow. The borrow cannot be kept by a local, or by a call that can change the object, because the object behind the reference cannot be checked while the borrow lives. Read the value in the same expression (`print(d.fst().*)`), or call the method on the concrete type.", &.{v(placeText(c, node))}, node);
     }
-    return c.reportErrorFmt("A `scope` call borrows the target of the reference `{}`, which is read with a call, and the borrow it returns is kept past the call. Keep the reference in a local first (`n := ...`), then pass it.", &.{v(placeText(c, node))}, node);
+    return c.reportErrorFmt("A `scope` call borrows the target of the reference `{}`, which is read with a call, and the returned borrow is kept after the call. Keep the reference in a local first (`n := ...`), then pass it.", &.{v(placeText(c, node))}, node);
 }
 
 /// The argument array of a call, the key of its marks.
@@ -1757,7 +1757,7 @@ pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize, global
         if (e.later) if (e.later_deinit) |type_| {
             const type_name = try c.sema.allocTypeName(type_);
             defer c.alloc.free(type_name);
-            return c.reportErrorFmt("`{}` borrows a place behind a reference, and a temporary `{}` of the branch is released before the loop starts: its `@deinit` could change the place. Keep the temporary in a local first.", &.{v(placeText(c, e.placeNode())), v(type_name)}, e.placeNode());
+            return c.reportErrorFmt("`{}` borrows a place behind a reference, but a temporary `{}` of the branch is released before the loop starts, and its `@deinit` could change the place. Keep the temporary in a local first.", &.{v(placeText(c, e.placeNode())), v(type_name)}, e.placeNode());
         };
         if (e.call_only) continue;
         try collectPlaces(c, e.expr, &places);
@@ -1898,7 +1898,7 @@ fn noteCallOfCreated(c: *cy.Chunk, callee: ?*cy.Func, scope_param: u8, args: []c
     for (args, 0..) |arg, i| {
         if (i < skip.len and skip[i]) continue;
         if (laterIn(c, arg, true, false)) |node| {
-            return c.reportErrorFmt("An argument borrows `{}` behind a reference, and a later argument of this call could change the place before this call gets the borrow. Compute that argument in a statement before this one.", &.{v(placeText(c, node))}, node);
+            return c.reportErrorFmt("An argument borrows `{}` behind a reference, but a later argument of this call could change the place before the call gets the borrow. Compute that argument in a statement before this one.", &.{v(placeText(c, node))}, node);
         }
     }
     try checkArgsUnmarkedLater(c, args, skip);
@@ -2699,19 +2699,19 @@ fn checkNoLaterCall(c: *cy.Chunk, place: BorrowedPlace, proc: usize) !void {
             if (deinit) |type_| {
                 const type_name = try c.sema.allocTypeName(type_);
                 defer c.alloc.free(type_name);
-                return c.reportErrorFmt("`{}` borrows into the elements of a list, which copies of the list share, and a temporary `{}` of this statement is released before the borrow is checked: its `@deinit` could replace the element. Keep the temporary in a local first, or compute what needs it in a statement before this one.", &.{v(placeText(c, place.node)), v(type_name)}, place.node);
+                return c.reportErrorFmt("`{}` borrows into the elements of a list, which copies of the list share. A temporary `{}` of this statement is released before the borrow is checked, and its `@deinit` could replace the element. Keep the temporary in a local first, or compute what needs it in a statement before this one.", &.{v(placeText(c, place.node)), v(type_name)}, place.node);
             }
-            return c.reportErrorFmt("`{}` borrows into the elements of a list, which copies of the list share, and a later call or change of this statement could replace the element before the borrow is checked. Take the borrow in a statement of its own, or after that call.", &.{v(placeText(c, place.node))}, place.node);
+            return c.reportErrorFmt("`{}` borrows into the elements of a list, which copies of the list share. A later call or change in this statement could replace the element before the borrow is checked. Take the borrow in a statement of its own, or after that call.", &.{v(placeText(c, place.node))}, place.node);
         }
         if (c.alias_return != .none) {
-            return c.reportErrorFmt("`{}` borrows a place behind a reference, and a later call, change or release of a temporary in this `return` could change the place before the caller gets the borrow. Compute what needs it in a statement before the `return`.", &.{v(placeText(c, place.node))}, place.node);
+            return c.reportErrorFmt("`{}` borrows a place behind a reference, but a later call, change or release of a temporary in this `return` could change the place before the caller gets the borrow. Compute what needs it in a statement before the `return`.", &.{v(placeText(c, place.node))}, place.node);
         }
         if (deinit) |type_| {
             const type_name = try c.sema.allocTypeName(type_);
             defer c.alloc.free(type_name);
-            return c.reportErrorFmt("`{}` borrows a place behind a reference, and a temporary `{}` of this statement is released before the local that keeps the borrow is checked: its `@deinit` could change the place. Keep the temporary in a local first, or compute what needs it in a statement before this one.", &.{v(placeText(c, place.node)), v(type_name)}, place.node);
+            return c.reportErrorFmt("`{}` borrows a place behind a reference, but a temporary `{}` of this statement is released before the local that keeps the borrow is checked, and its `@deinit` could change the place. Keep the temporary in a local first, or compute what needs it in a statement before this one.", &.{v(placeText(c, place.node)), v(type_name)}, place.node);
         }
-        return c.reportErrorFmt("`{}` borrows a place behind a reference, and a later call or change of this statement could change the place before the local that keeps the borrow is checked. Take the borrow in a statement of its own, or after that call.", &.{v(placeText(c, place.node))}, place.node);
+        return c.reportErrorFmt("`{}` borrows a place behind a reference, but a later call or change in this statement could change the place before the local that keeps the borrow is checked. Take the borrow in a statement of its own, or after that call.", &.{v(placeText(c, place.node))}, place.node);
     }
 }
 
@@ -3135,9 +3135,9 @@ fn checkHoldOutlives(c: *cy.Chunk, p: AliasPending, made: []const sema.LocalId) 
         if (blockOf(c, h.first) > target_block) {
             const name = c.varStack.items[p.target].name();
             if (h.loop) {
-                return c.reportErrorFmt("`{}` would keep a borrow of a loop capture past the loop, which checks the place behind a reference only while the loop runs. Borrow the place before the loop and iterate that (`l := &p.*`, then `for l |&x|:`), or keep a copy of the value.", &.{v(name)}, p.init.node);
+                return c.reportErrorFmt("`{}` would keep a borrow of a loop capture after the loop ends, but the place behind a reference is checked only while the loop runs. Borrow the place before the loop and iterate that (`l := &p.*`, then `for l |&x|:`), or keep a copy of the value.", &.{v(name)}, p.init.node);
             }
-            return c.reportErrorFmt("`{}` would keep a borrow of a place behind a reference past this block, which checks the place only while the block runs. Declare a new local in this block for the borrow, or keep a reference (`^T`) instead of a borrow.", &.{v(name)}, p.init.node);
+            return c.reportErrorFmt("`{}` would keep a borrow of a place behind a reference after this block ends, but the place is checked only while the block runs. Declare a new local in this block for the borrow, or keep a reference (`^T`) instead of a borrow.", &.{v(name)}, p.init.node);
         }
         try c.alias_holders.append(c.alloc, h);
     }
@@ -3520,7 +3520,7 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
             cur = slice;
             if (!slicePath(c, slice, null)) continue;
             if (!slicePath(c, slice, writes)) {
-                return c.reportErrorFmt("`{}` keeps a borrow into the elements of a list at an index that the same statement changes, and the list can not be checked after it. Change the index in another statement.", &.{v(placeText(c, place.node))}, place.node);
+                return c.reportErrorFmt("`{}` keeps a borrow into the elements of a list at an index that the same statement changes, so the list cannot be checked after it. Change the index in another statement.", &.{v(placeText(c, place.node))}, place.node);
             }
             if (!liveSlicePath(c, slice)) continue;
             if (loopMarksSlice(c, slice, p.target)) continue;
@@ -3661,9 +3661,9 @@ pub fn checkReturnHops(c: *cy.Chunk, expr: sema.ExprResult, pending_start: usize
     refText(c, &w, ref) catch {};
     const param_t = c.varStack.items[param].decl_t;
     if (!isBorrowType(param_t) and !isRef(param_t)) {
-        return c.reportErrorFmt("Can not return a borrow through `{}`: it can point to a place in `{}`, which is passed by value and ends with the call, or behind another reference. Take a borrow as the `scope` parameter (`scope {} &T`), or return a value.", &.{v(w.buffered()), v(param_name), v(param_name)}, node);
+        return c.reportErrorFmt("Cannot return a borrow through `{}`. It can point to a place in `{}`, which is passed by value and ends with the call, or to a place behind another reference. Take a borrow as the `scope` parameter (`scope {} &T`), or return a value.", &.{v(w.buffered()), v(param_name), v(param_name)}, node);
     }
-    return c.reportErrorFmt("Can not return a borrow of a place behind `{}`. A `scope` function returns borrows of places in `{}` or behind the reference that `{}` is or points to: the caller checks only those. Return the reference (`^T`) instead.", &.{v(w.buffered()), v(param_name), v(param_name)}, node);
+    return c.reportErrorFmt("Cannot return a borrow of a place behind `{}`. A `scope` function can only return borrows of places in `{}` or behind the reference that `{}` is or points to, because the caller checks only those. Return the reference (`^T`) instead.", &.{v(w.buffered()), v(param_name), v(param_name)}, node);
 }
 
 /// In a `scope` function, the first reference other than the `scope` parameter that the borrows of the value `expr`
@@ -3695,7 +3695,7 @@ pub fn checkLoopDeep(c: *cy.Chunk, id: sema.LocalId, was_deep: bool, node: *ast.
     const loop = c.loopBlock(c.proc().block_start) orelse return;
     if (id >= c.semaBlocks.items[loop].varStart) return;
     const name = c.varStack.items[id].name();
-    return c.reportErrorFmt("`{}` would keep a borrow of a place behind a reference other than the `scope` parameter into the next iteration of this loop, which a `scope` function can not follow. Declare `{}` in the loop, or keep a reference (`^T`) instead.", &.{v(name), v(name)}, node);
+    return c.reportErrorFmt("`{}` would carry a borrow of a place behind a reference other than the `scope` parameter into the next iteration of this loop, where a `scope` function cannot follow it. Declare `{}` in the loop, or keep a reference (`^T`) instead.", &.{v(name), v(name)}, node);
 }
 
 /// The read of the local `id` inside the path `expr` (`pp` of `pp.*`).

@@ -37,9 +37,9 @@ test.eq(no_value('=='), run(&vm, "fn g() -> !int:\n    return 1\n_ = g() == pani
 
 -- Conversions.
 for {'float', 'f32', 'int', 'i32', 'byte', 'r64', 'bool', 'str'} |name|:
-    test.eq('CompileError: Can not convert `never` to `%{name}`.', run(&vm, "_ = %{name}(panic('x'))"))
+    test.eq('CompileError: Cannot convert `never` to `%{name}`.', run(&vm, "_ = %{name}(panic('x'))"))
 
-test.eq('CompileError: `undef` can not have the type `never`, which has no value.', run(&vm, 'var x never = undef'))
+test.eq('CompileError: `undef` cannot have the type `never`, which has no value.', run(&vm, 'var x never = undef'))
 
 -- A `cunion` in a struct has no `==`.
 test.eq('CompileError: `U` has no `==` operator.', run(&vm, """

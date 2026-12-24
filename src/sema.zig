@@ -905,7 +905,7 @@ pub fn sema_program(c: *cy.Chunk, opt_main_func: ?*cy.Func) !*ir.Stmt {
                 .funcDecl,
                 .ct_stmt => {},
                 else => {
-                    return c.reportError("Body statement is not allowed when main function is declared.", stmt);
+                    return c.reportError("A program with a `main` function cannot have statements or local variables at the top level. Move this into `main`.", stmt);
                 },
             }
         }

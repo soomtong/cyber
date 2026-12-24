@@ -9,7 +9,7 @@ type S const:
 var x S = 1
 
 --cytest: error
---CompileError: The type `S` can not be used before its `const` body returns it.
+--CompileError: The type `S` cannot be used before its `const` body returns it.
 --
 --@MainPath():6:23:
 --    info := type.info(S)

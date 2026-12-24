@@ -10,7 +10,7 @@ h.next = none
 print(g.*)
 
 --cytest: error
---CompileError: Expected exclusive access. There is another active borrow to `h`.
+--CompileError: This needs exclusive access to `h`, but another borrow of it is alive.
 --
 --@MainPath():9:1:
 --h.next = none

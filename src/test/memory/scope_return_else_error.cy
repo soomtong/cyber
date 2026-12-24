@@ -10,7 +10,7 @@ a := []int{1, 2}
 print(g(&a, 2).*)
 
 --cytest: error
---CompileError: Expected to return a borrow from the same scope as `p`.
+--CompileError: The returned borrow must point to what the `scope` parameter `p` borrows.
 --
 --@MainPath():7:5:
 --    return o ?else &y

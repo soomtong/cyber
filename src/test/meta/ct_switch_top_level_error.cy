@@ -5,7 +5,7 @@
         print('other')
 
 --cytest: error
---CompileError: Only compile-time statements are allowed in this context.
+--CompileError: Only compile-time statements are allowed here.
 --
 --@MainPath():3:9:
 --        print('one')

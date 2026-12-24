@@ -10,7 +10,7 @@ for 0..100 |i|:
 print(w.p.*)
 
 --cytest: panic
---panic: Cannot change `b.*` while a local borrows `a.*[0]`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.
+--panic: Cannot change `b.*` while a local borrows `a.*[0]`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
 --@MainPath():9:5 main:

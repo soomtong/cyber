@@ -1,7 +1,7 @@
 r := ..3
 
 --cytest: error
---CompileError: Expected range start. A range without a start is only allowed as a slice index.
+--CompileError: Expected a start for the range. Only the range of a slice index can leave it out.
 --
 --@MainPath():1:6:
 --r := ..3

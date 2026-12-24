@@ -65,7 +65,7 @@ fn (&Scanner[]) next(next_fn ScannerNextFn) -> !?[]byte:
 fn (&Scanner[]) next(next_fn ScannerNextFn, limit int) -> !?[]byte:
     if limit == 0:
         -- Each piece would be empty, and the input would not move on.
-        panic('Expected a `limit` of 1 or more, or -1 for none: 0')
+        panic('Expected a `limit` of 1 or more, or -1 for none, found 0.')
     if self.err |err|:
         self.err = none
         return err

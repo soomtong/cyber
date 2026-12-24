@@ -30,9 +30,9 @@ fn param(type_s str) -> str:
 fn field(type_s str) -> str:
     return run('type Q:\n    m %{type_s}\n')
 
-any_s := 'CompileError: `Any` is not the type of a value. It can not be %. It only constrains a template parameter, such as `[T Any]`.'
-trait_s := 'CompileError: The trait `Shape` is not the type of a value. It can not be %. Use a reference `^Dyn[Shape]`'
-dyn_s := 'CompileError: The type `Dyn[Shape]` has no size. It can not be held by `%`. Use a reference `^Dyn[Shape]`.'
+any_s := 'CompileError: `Any` is not the type of a value. It cannot be %. It only constrains a template parameter, such as `[T Any]`.'
+trait_s := 'CompileError: The trait `Shape` is not the type of a value. It cannot be %. Use a reference `^Dyn[Shape]`'
+dyn_s := 'CompileError: The type `Dyn[Shape]` has no size. It cannot be held by `%`. Use a reference `^Dyn[Shape]`.'
 
 -- Containers.
 for {'[]%', '[&]%', 'Array[%]', 'Map[str, %]', 'Set[%]', 'Heap[%]', 'Future[%]', 'Buffer[%]'} |form|:
@@ -66,14 +66,14 @@ test.eq(any_s.replace('%', 'the target of a borrow'), param('&&Any'))
 for {'&Self', '^Self'} |name|:
     got := run('type Less trait:\n    fn less(o %{name}) -> bool\n')
     test.eq(true, got.starts_with('CompileError: The trait `Less` is not the type of a value.'))
-test.eq('CompileError: The trait `Many` is not the type of a value. It can not be held by `[]Many`. Use a reference `^Dyn[Many]`.', run('type Many trait:\n    fn all() -> []Self\n'))
+test.eq('CompileError: The trait `Many` is not the type of a value. It cannot be held by `[]Many`. Use a reference `^Dyn[Many]`.', run('type Many trait:\n    fn all() -> []Self\n'))
 
 -- A session reports the same input the same way each time, and goes on with the next one.
 vm := cy.VM()
 _ = vm.eval('eval', 'type Plain trait:\n    fn n() -> int\na := 1', {persist_main=true})
 for {'fn g(x []Plain) -> int:\n    return 3', 'fn g(x []Plain) -> int:\n    return 3', 'fn Plain :: mk(x []Plain) -> int:\n    return 3'} |src|:
     test.eq(cy.ErrorCompile, vm.eval('eval', src, {persist_main=true}).code)
-    test.eq(true, vm.compile_error_summary().starts_with('CompileError: The trait `Plain` is not the type of a value. It can not be held by `[]Plain`.'))
+    test.eq(true, vm.compile_error_summary().starts_with('CompileError: The trait `Plain` is not the type of a value. It cannot be held by `[]Plain`.'))
     test.eq(cy.Success, vm.eval('eval', 'a + 1', {persist_main=true}).code)
 
 --cytest: pass

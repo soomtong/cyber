@@ -13,7 +13,7 @@ fn f():
 f()
 
 --cytest: error
---CompileError: Cannot assign to local `r` with a value that has a shorter lifetime.
+--CompileError: Cannot assign to local `r` a value that has a shorter lifetime.
 --
 --@MainPath():9:13:
 --    r, n := &mkh().xs[0], 1

@@ -416,7 +416,7 @@ pub fn matchFuncRt(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument,
         .reserved => {
             const name = try c.sema.newFuncName(c.alloc, func, .{});
             defer c.alloc.free(name);
-            return c.reportErrorFmt("Cannot invoke the reserved function `{}`.", &.{v(name)}, node);
+            return c.reportErrorFmt("The function `{}` is reserved and cannot be called.", &.{v(name)}, node);
         },
         .generic => {
             const args = try c.ir.allocArray(*ir.Expr, pre_args.len + end_args.len);
@@ -936,7 +936,7 @@ const ArgBorrows = struct {
                     if (j == i) continue;
                     if (argBorrowsOwner(c, self.owners[j], self.pending_start[j], self.pending_end[j], o)) {
                         const name = c.varStack.items[o].name();
-                        return c.reportErrorFmt("Cannot pass an exclusive borrow of `{}` with another argument that borrows `{}`.", &.{v(name), v(name)}, self.nodes[i]);
+                        return c.reportErrorFmt("Cannot pass an exclusive borrow of `{}` together with another argument that borrows `{}`.", &.{v(name), v(name)}, self.nodes[i]);
                     }
                 }
             }
@@ -1762,13 +1762,13 @@ pub fn matchFuncCt(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument, end
         .reserved => {
             const name = try c.sema.newFuncName(c.alloc, func, .{});
             defer c.alloc.free(name);
-            return c.reportErrorFmt("Cannot invoke the reserved function `{}`.", &.{v(name)}, node);
+            return c.reportErrorFmt("The function `{}` is reserved and cannot be called.", &.{v(name)}, node);
         },
         .host_builtin => {
             const ptr = func.data.host_builtin.eval orelse {
                 const name = try c.sema.newFuncName(c.alloc, func, .{});
                 defer c.alloc.free(name);
-                return c.reportErrorFmt("Unsupported const eval of `{}`.", &.{v(func.name())}, node);
+                return c.reportErrorFmt("Cannot evaluate `{}` as a constant.", &.{v(func.name())}, node);
             };
             std.debug.assert(pre_args.len == 0);
             if (end_args.len != func.sig.params_len) {
@@ -1806,7 +1806,7 @@ pub fn matchFuncCt(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument, end
             }
             const ct_res = try cte.evalCall(c, func, ct_args, node);
             if (cstr.req_value and ct_res.resType != .ct_value) {
-                return c.reportErrorFmt("Expected compile-time value.", &.{}, node);
+                return c.reportErrorFmt("Expected a compile-time value.", &.{}, node);
             }
             return .{
                 .func = func,
@@ -1855,7 +1855,7 @@ fn matchOverloadedFuncCt(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argumen
         defer c.ct_exact_pass = saved_exact;
         const ct_res = try cte.evalCall(c, func, c.valueStack.items[res.arg_start..], node);
         if (req_value and ct_res.resType != .ct_value) {
-            return c.reportErrorFmt("Expected compile-time value.", &.{}, node);
+            return c.reportErrorFmt("Expected a compile-time value.", &.{}, node);
         }
         return .{
             .func = func,
@@ -2131,7 +2131,7 @@ fn resolveRtArg(c: *cy.Chunk, arg: Argument, node: *ast.Node, opt_target: ?sema.
                         if (target_t.info.no_copy) {
                             const name = try c.sema.allocTypeName(target_t);
                             defer c.alloc.free(name);
-                            return c.reportErrorFmt("The method takes the receiver `{}` by value, and it can not be copied out of the borrow. Declare the receiver as `&{}`.", &.{v(name), v(name)}, node);
+                            return c.reportErrorFmt("The method takes the receiver `{}` by value, and it cannot be copied out of the borrow. Declare the receiver as `&{}`.", &.{v(name), v(name)}, node);
                         }
                         const rec = try sema_move.semaManage(c, arg.data.receiver, node);
                         return sema_expr.semaDeref(c, rec, node);
@@ -2226,9 +2226,9 @@ fn reportCanNotInfer(c: *cy.Chunk, template: *cy.sym.FuncTemplate, ctx: *sema_re
     const param_name = template.func_params[idx].name_type.as_name();
     if (firstInferParam(paramTypeSpec(template, idx), ctx)) |infer_n| {
         const name = infer_n.cast(.infer_param).name.as_name();
-        return c.reportErrorFmt("Can not infer the template parameter `{}` from the argument for `{}`. Declare it as its own parameter (`%{} type`) and pass the type in the call.", &.{v(name), v(param_name), v(name)}, arg_n);
+        return c.reportErrorFmt("Cannot infer the template parameter `{}` from the argument for `{}`. Declare it as its own parameter (`%{} type`) and pass the type in the call.", &.{v(name), v(param_name), v(name)}, arg_n);
     }
-    return c.reportErrorFmt("Can not infer a template parameter from the argument for `{}`. Declare it as its own parameter (`%T type`) and pass the type in the call.", &.{v(param_name)}, arg_n);
+    return c.reportErrorFmt("Cannot infer a template parameter from the argument for `{}`. Declare it as its own parameter (`%T type`) and pass the type in the call.", &.{v(param_name)}, arg_n);
 }
 
 /// The signature of a function type: `fn(T) -> U`, `Func[fn(T) -> U]`, `&OpaqueFunc[fn(T) -> U]`.
@@ -2296,12 +2296,12 @@ fn resolveInferLambdaArg(c: *cy.Chunk, arg: Argument, template: *cy.sym.FuncTemp
         return error.InferMismatch;
     }
     if (nparams != sig.params().len) {
-        return c.reportErrorFmt("Expected a lambda with `{}` parameter(s) for `{}`. Found `{}`.", &.{v(sig.params().len), v(param_name), v(nparams)}, arg.node);
+        return c.reportErrorFmt("Expected a lambda with `{}` parameter(s) for `{}`, found `{}`.", &.{v(sig.params().len), v(param_name), v(nparams)}, arg.node);
     }
     for (sig.params(), 0..) |param, i| {
         if (cy.template.usesInferPlaceholder(param.get_type())) {
             const lambda_param = lambda_params[i].name_type.as_name();
-            return c.reportErrorFmt("Can not infer the template parameter `{}` from the lambda for `{}`. The type of the lambda parameter `{}` must be known from the arguments before the lambda. Declare the types of the lambda (`fn(x T) -> U: ...`), or declare `%{} type` as its own parameter and pass the type in the call.", &.{v(name), v(param_name), v(lambda_param), v(name)}, arg.node);
+            return c.reportErrorFmt("Cannot infer the template parameter `{}` from the lambda for `{}`. The arguments before the lambda must give the type of the lambda parameter `{}`. Declare the types of the lambda (`fn(x T) -> U: ...`), or declare `%{} type` as its own parameter and pass the type in the call.", &.{v(name), v(param_name), v(lambda_param), v(name)}, arg.node);
         }
     }
     // Among overloads, a lambda must have the form of the parameter itself, like a function: a lambda that returns
@@ -2311,7 +2311,7 @@ fn resolveInferLambdaArg(c: *cy.Chunk, arg: Argument, template: *cy.sym.FuncTemp
         if (lambda_n.type() == .lambda_cont) {
             // The block of the statement (`retry(p, |_|):`). Its statements clear `cur_cont_expr`.
             const cont_expr = c.cur_cont_expr orelse {
-                return c.reportError("Expected lambda body.", lambda_n);
+                return c.reportError("Expected a body for the lambda.", lambda_n);
             };
             defer c.cur_cont_expr = cont_expr;
             return try sema_expr.semaLambdaMultiInferRet(c, lambda_n, cont_expr.stmts, sig.params(), form, soft);
@@ -2667,7 +2667,7 @@ fn matchTemplateArg(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, template
                     defer c.alloc.free(exp_name);
                     const act_name = try c.sema.allocTypeName(res.type);
                     defer c.alloc.free(act_name);
-                    return c.reportErrorFmt("Expected type `{}`. Found `{}`.{}", &.{v(exp_name), v(act_name), v(hint)}, arg.node);
+                    return c.reportErrorFmt("Expected type `{}`, found `{}`.{}", &.{v(exp_name), v(act_name), v(hint)}, arg.node);
                 }
             }
             // A parameter that infers template parameters (`f Func[fn(T) -> %U]`) is named as it is written.
@@ -2680,7 +2680,7 @@ fn matchTemplateArg(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, template
                 defer c.alloc.free(exp_name);
                 const act_name = try c.sema.allocTypeName(res.type);
                 defer c.alloc.free(act_name);
-                return c.reportErrorFmt("Expected type `{}`. Found `{}`.{}", &.{v(exp_name), v(act_name), v(closure_hint)}, arg.node);
+                return c.reportErrorFmt("Expected type `{}`, found `{}`.{}", &.{v(exp_name), v(act_name), v(closure_hint)}, arg.node);
             }
             return sema_expr.reportIncompatType(c, target.?.get_type(), res.type, arg.node);
         }
@@ -2722,7 +2722,7 @@ fn matchPreArgCt(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, req_value: 
     var ct_value: cy.TypeValue = undefined;
     if (arg.type == .receiver) {
         if (arg.data.receiver.resType != .ct_value) {
-            return c.reportErrorFmt("Expected eval value.", &.{}, arg.node);
+            return c.reportErrorFmt("Expected a compile-time value.", &.{}, arg.node);
         }
         const rec = arg.data.receiver.data.ct_value;
 
@@ -2744,7 +2744,7 @@ fn matchPreArgCt(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, req_value: 
                     // Find some way to have a stable primitive argument.
                     const type_name = try c.sema.allocTypeName(param_t);
                     defer c.alloc.free(type_name);
-                    return c.reportErrorFmt("Inline eval: A `{}` receiver is not supported at compile time. A struct, a vector or a choice can be borrowed.", &.{v(type_name)}, arg.node);
+                    return c.reportErrorFmt("A `{}` receiver is not supported at compile time. A struct, a vector or a choice can be borrowed there.", &.{v(type_name)}, arg.node);
                 }
             }
 
@@ -2783,7 +2783,7 @@ fn matchPreArgCt(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, req_value: 
         return cy.TypeValue.init(rec.type, undefined);
     } else if (arg.type == .pre_resolved) {
         if (arg.data.pre_resolved.resType != .ct_value) {
-            return c.reportErrorFmt("Expected eval value.", &.{}, arg.node);
+            return c.reportErrorFmt("Expected a compile-time value.", &.{}, arg.node);
         }
         if (arg.data.pre_resolved.type.id() != param_t.id()) {
             out_match.* = false;
@@ -3059,7 +3059,7 @@ fn reportCallFuncMismatch3(c: *cy.Chunk, pre_args: []const Argument, end_args: [
     if (match_err.arg_t.id() == bt.Never and std.mem.eql(u8, func_name, "@init")) {
         const ret_name = try c.sema.allocTypeName(sig.ret);
         defer c.alloc.free(ret_name);
-        return c.reportErrorFmt("Can not convert `never` to `{}`.", &.{v(ret_name)}, err_node);
+        return c.reportErrorFmt("Cannot convert `never` to `{}`.", &.{v(ret_name)}, err_node);
     }
     if (arg_idx > 0) {
         // `a[i]` and `a[i..j]` call `@index` and `@slice`. Name what the script wrote, not the hook.
@@ -3085,7 +3085,7 @@ fn reportCallFuncMismatch3(c: *cy.Chunk, pre_args: []const Argument, end_args: [
                 .result => " Unwrap it with `!` first, or handle the error with `!else` or `try`.",
                 else => "",
             };
-            return c.reportErrorFmt("An element of `{}` must be `{}`, got `{}`.{}", &.{v(rec_name), v(paramt_name), v(argt_name), v(hint)}, err_node);
+            return c.reportErrorFmt("An element of `{}` must be `{}`, found `{}`.{}", &.{v(rec_name), v(paramt_name), v(argt_name), v(hint)}, err_node);
         }
         if (what) |what_| {
             const hint: []const u8 = switch (match_err.arg_t.kind()) {
@@ -3093,7 +3093,7 @@ fn reportCallFuncMismatch3(c: *cy.Chunk, pre_args: []const Argument, end_args: [
                 .result => " Unwrap it with `!` first, or handle the error with `!else` or `try`.",
                 else => "",
             };
-            return c.reportErrorFmt("{} must be `{}`, got `{}`.{}", &.{v(what_), v(paramt_name), v(argt_name), v(hint)}, err_node);
+            return c.reportErrorFmt("{} must be `{}`, found `{}`.{}", &.{v(what_), v(paramt_name), v(argt_name), v(hint)}, err_node);
         }
     }
     if (arg_idx == 1 and pre_args.len > 0 and sig.params_len == 2) {
@@ -3125,9 +3125,9 @@ fn reportCallFuncMismatch3(c: *cy.Chunk, pre_args: []const Argument, end_args: [
                 }
             }
             if (verb == .compare) {
-                return c.reportErrorFmt("Can not compare `{}` with `{}`.{}", &.{v(left_name), v(argt_name), v(hint)}, err_node);
+                return c.reportErrorFmt("Cannot compare `{}` with `{}`.{}", &.{v(left_name), v(argt_name), v(hint)}, err_node);
             }
-            return c.reportErrorFmt("Can not apply `{}` to `{}` and `{}`.{}", &.{v(func_name), v(left_name), v(argt_name), v(hint)}, err_node);
+            return c.reportErrorFmt("Cannot apply `{}` to `{}` and `{}`.{}", &.{v(func_name), v(left_name), v(argt_name), v(hint)}, err_node);
         }
     }
     // A text and bytes pair (`os.write_file` and `os.write_file_bytes`): name the other function.
@@ -3183,12 +3183,12 @@ fn expectTypeFromTemplate(c: *cy.Chunk, type_: *cy.Type, exp: *cy.sym.Template, 
         if (soft) return error.InferMismatch;
         const name = try c.sema.allocTypeName(type_);
         defer c.alloc.free(name);
-        return c.reportErrorFmt("Expected `{}` to be an expanded type.", &.{v(name)}, node);
+        return c.reportErrorFmt("Expected `{}` to be an instance of a template.", &.{v(name)}, node);
     };
 
     if (variant.type != .sym or variant.data.sym.template != exp) {
         if (soft) return error.InferMismatch;
-        return c.reportErrorFmt("Expected template `{}`. Found `{}`.", &.{v(exp.head.name()), v(variant.data.sym.template.head.name())}, node);
+        return c.reportErrorFmt("Expected the template `{}`, found `{}`.", &.{v(exp.head.name()), v(variant.data.sym.template.head.name())}, node);
     }
     return variant;
 }
@@ -3226,7 +3226,7 @@ fn evalInferSym(c: *cy.Chunk, template_ctx: *sema_resolve.ResolveContext, alias:
 fn expectTypeArg(c: *cy.Chunk, arg: cy.TypeValue, soft: bool, node: *ast.Node) !*cy.Type {
     if (arg.type.id() != bt.Type) {
         if (soft) return error.InferMismatch;
-        return c.reportErrorFmt("Expected type.", &.{}, node);
+        return c.reportErrorFmt("Expected a type.", &.{}, node);
     }
     return arg.value.asPtr(*cy.Type);
 }
@@ -3370,9 +3370,9 @@ fn inferCtArgs(c: *cy.Chunk, arg: cy.TypeValue, template: *cy.sym.FuncTemplate, 
                     // In an alias (`f MapFn[T, %U]`) the function type is written in the names of the alias: name the parameter.
                     const spec_src = if (alias != null and c.infer_param_spec != null) c.nodeString(c.infer_param_spec.?) else c.nodeString(template_n);
                     const hint = try sema_hint.funcTemplateArgHint(c, spec_src, arg_t, node);
-                    return c.reportErrorFmt("Expected a function for `{}`. Found `{}`.{}", &.{v(c.nodeString(template_n)), v(name), v(hint)}, node);
+                    return c.reportErrorFmt("Expected a function for `{}`, found `{}`.{}", &.{v(c.nodeString(template_n)), v(name), v(hint)}, node);
                 }
-                return c.reportErrorFmt("Expected a function for `{}`. Found `{}`.", &.{v(c.nodeString(template_n)), v(name)}, node);
+                return c.reportErrorFmt("Expected a function for `{}`, found `{}`.", &.{v(c.nodeString(template_n)), v(name)}, node);
             }
             const sig = arg_t.cast(.func_ptr).sig;
             const params = sig.params();
@@ -3380,7 +3380,7 @@ fn inferCtArgs(c: *cy.Chunk, arg: cy.TypeValue, template: *cy.sym.FuncTemplate, 
                 if (soft) return error.InferMismatch;
                 const name = try c.sema.allocTypeName(arg_t);
                 defer c.alloc.free(name);
-                return c.reportErrorFmt("Expected a function with `{}` parameter(s) for `{}`. Found `{}`.", &.{v(func_type.params.len), v(c.nodeString(template_n)), v(name)}, node);
+                return c.reportErrorFmt("Expected a function with `{}` parameter(s) for `{}`, found `{}`.", &.{v(func_type.params.len), v(c.nodeString(template_n)), v(name)}, node);
             }
             for (func_type.params.slice(), 0..) |param, i| {
                 const param_arg = cy.TypeValue.init(c.sema.type_t, Value.initPtr(params[i].get_type()));
@@ -3396,14 +3396,14 @@ fn inferCtArgs(c: *cy.Chunk, arg: cy.TypeValue, template: *cy.sym.FuncTemplate, 
             const index_expr = template_n.cast(.index_expr);
             const template_t = try evalInferSym(c, template_ctx, alias, index_expr.left);
             if (template_t.type != .template) {
-                return c.reportErrorFmt("Expected template. Found `{}`.", &.{v(template_t.type)}, index_expr.left);
+                return c.reportErrorFmt("Expected a template, found `{}`.", &.{v(template_t.type)}, index_expr.left);
             }
             const exp_template = template_t.cast(.template);
 
             if (exp_template.kind == .type_alias and exp_template.decl.child_decl.type() == .type_alias_decl) {
                 // `MapFn[T, %U]`. An alias has no type of its own: match the target with the alias arguments.
                 if (exp_template.decl.params.len != index_expr.args.len) {
-                    return c.reportErrorFmt("Expected `{}` args. Found `{}`.", &.{v(exp_template.decl.params.len), v(index_expr.args.len)}, template_n);
+                    return c.reportErrorFmt("Expected `{}` arguments, found `{}`.", &.{v(exp_template.decl.params.len), v(index_expr.args.len)}, template_n);
                 }
                 const alias_args = AliasArgs{
                     .template = exp_template,
@@ -3429,14 +3429,14 @@ fn inferCtArgs(c: *cy.Chunk, arg: cy.TypeValue, template: *cy.sym.FuncTemplate, 
                     if (soft) return error.InferMismatch;
                     const name = try c.sema.allocTypeName(arg_t);
                     defer c.alloc.free(name);
-                    return c.reportErrorFmt("Expected `{}` to be an expanded type.", &.{v(name)}, node);
+                    return c.reportErrorFmt("Expected `{}` to be an instance of a template.", &.{v(name)}, node);
                 };
 
                 if (variant.type != .sym) {
                     if (soft) return error.InferMismatch;
                     const name = try c.sema.allocTypeName(arg_t);
                     defer c.alloc.free(name);
-                    return c.reportErrorFmt("Expected template `{}`. Found `{}`.", &.{v(template_t.name()), v(name)}, node);
+                    return c.reportErrorFmt("Expected the template `{}`, found `{}`.", &.{v(template_t.name()), v(name)}, node);
                 }
                 if (variant.data.sym.template != exp_template) {
                     const is_func = exp_template == c.sema.func_tmpl or exp_template == c.sema.opaque_func_tmpl;
@@ -3445,10 +3445,10 @@ fn inferCtArgs(c: *cy.Chunk, arg: cy.TypeValue, template: *cy.sym.FuncTemplate, 
                         return inferCtArgs(c, variant.getParamAt(0), template, template_ctx, index_expr.args.ptr[0], alias, soft, node);
                     }
                     if (soft) return error.InferMismatch;
-                    return c.reportErrorFmt("Expected template `{}`. Found `{}`.", &.{v(template_t.name()), v(variant.data.sym.template.head.name())}, node);
+                    return c.reportErrorFmt("Expected the template `{}`, found `{}`.", &.{v(template_t.name()), v(variant.data.sym.template.head.name())}, node);
                 }
                 if (variant.params.len != index_expr.args.len) {
-                    return c.reportErrorFmt("Expected `{}` args. Found `{}`.", &.{v(variant.params.len), v(index_expr.args.len)}, template_n);
+                    return c.reportErrorFmt("Expected `{}` arguments, found `{}`.", &.{v(variant.params.len), v(index_expr.args.len)}, template_n);
                 }
                 for (0..variant.params.len) |i| {
                     try inferCtArgs(c, variant.getParamAt(i), template, template_ctx, index_expr.args.ptr[i], alias, soft, node);

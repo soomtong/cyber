@@ -25,7 +25,7 @@ h := mk('a')
 each([]^Dyn[Fst]{h}, 0, h)
 
 --cytest: panic
---panic: Cannot change `h2.xs` while a call or a loop up the stack borrows `ds[i]`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `h2.xs` while a call or a loop up the stack borrows `ds[i]`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():21:9 each:

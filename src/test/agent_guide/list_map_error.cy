@@ -3,7 +3,7 @@ xs := {1, 2}
 ys := xs.map(|x| x * 2)
 
 --cytest: error
---CompileError: Can not find the symbol `map` in `[]int`. Did you mean `max`?
+--CompileError: Cannot find the symbol `map` in `[]int`. Did you mean `max`?
 --
 --@MainPath():3:10:
 --ys := xs.map(|x| x * 2)

@@ -69,7 +69,7 @@ pub fn main(init: std.process.Init.Minimal) !u8 {
 
     while (!server.exit) {
         const event = reader.next(if (server.hasPending()) debounce_ms else null) catch |err| {
-            std.debug.print("{s}: can not read the next message: {s}\n", .{ lsp.name, @errorName(err) });
+            std.debug.print("{s}: cannot read the next message: {s}\n", .{ lsp.name, @errorName(err) });
             return 1;
         };
         switch (event) {
@@ -80,7 +80,7 @@ pub fn main(init: std.process.Init.Minimal) !u8 {
         // A failed write (the client closed the stream) ends the server. `sendAll` frees every reply either way,
         // so `server.deinit` does not free one of them again.
         transport.sendAll(alloc, &server.out, transport.Stdout{}) catch |err| {
-            std.debug.print("{s}: can not write a message: {s}\n", .{ lsp.name, @errorName(err) });
+            std.debug.print("{s}: cannot write a message: {s}\n", .{ lsp.name, @errorName(err) });
             break;
         };
     }

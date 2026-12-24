@@ -804,7 +804,7 @@
       "aliases": {}},
     {"module": "core", "name": "Range", "syntax": "Range", "kind": "struct",
       "methods": [
-        {"name": "within", "recv": "Range", "sig": "within(n int) -> Range", "doc": "The range within a length `n`, for an index operator that takes a `Range` (`m[0..2, j]`). An end of `int.max`, from a range index without an end (`m[1.., j]`, `m[.., j]`), becomes `n`. A start or an end past `n` panics with 'Out of bounds index: ...', and an end before the start panics with 'InvalidArgument', as a slice does. ```cy r := (2..int.max).within(5) print(r.end)    --> 5 ```"},
+        {"name": "within", "recv": "Range", "sig": "within(n int) -> Range", "doc": "The range within a length `n`, for an index operator that takes a `Range` (`m[0..2, j]`). An end of `int.max`, from a range index without an end (`m[1.., j]`, `m[.., j]`), becomes `n`. A start or an end past `n` panics with 'The index ... is out of bounds.', and an end before the start panics with 'Invalid argument.', as a slice does. ```cy r := (2..int.max).within(5) print(r.end)    --> 5 ```"},
         {"name": "step_by", "recv": "Range", "sig": "step_by(k int) -> RangeStep", "doc": "Returns every `k`th value of the range: `start`, `start + k`, `start + 2*k` and so on while below `end`. `k` below 1 panics. In a `for` header, `(a..b).step_by(k)` also takes `..=`, `..>` and `..>=`, and a constant `k` below 1 is a compile error there. ```cy for (0..10).step_by(3) |i|: print(i)    --> 0, 3, 6, 9 ```"}
       ],
       "funcs": [],
@@ -2733,7 +2733,7 @@
     {"module": "path", "name": "trim_slashes", "sig": "trim_slashes(p str) -> str"},
     {"module": "path", "name": "relative", "sig": "relative(base str, target str) -> ?str", "doc": "The path that leads from the directory `base` to `target`, by reading the strings only: `relative('a/b', 'a/c/d')` is `'../c/d'`, and the same place is `'.'`. Go's `filepath.Rel`, Node's `path.relative`. `none` when one path is absolute and the other is not, or when `base` climbs out with `..` past where `target` starts, so that no path of names leads back. On Windows `\\` is a `/` first, as in `glob`, `C:/` and `//server/share` are roots, and paths with two roots give `none`."},
     {"module": "random", "name": "next", "sig": "next() -> r64", "doc": "Returns the next 64 random bits."},
-    {"module": "random", "name": "int", "sig": "int(r Range) -> int", "doc": "Returns an integer of the range: `int(0..n)` is one of `0` to `n - 1`, `int(1..=6)` one of `1` to `6`. Every value is equally likely. An empty range panics with 'Empty range: 5..5.'."},
+    {"module": "random", "name": "int", "sig": "int(r Range) -> int", "doc": "Returns an integer of the range: `int(0..n)` is one of `0` to `n - 1`, `int(1..=6)` one of `1` to `6`. Every value is equally likely. An empty range panics with 'The range 5..5 is empty.'."},
     {"module": "random", "name": "float", "sig": "float() -> float", "doc": "Returns a float from `0.0` up to, but not including, `1.0`, in steps of 2^-53."},
     {"module": "random", "name": "uniform", "sig": "uniform(lo float, hi float) -> float", "doc": "Returns a float from `lo` up to, but not including, `hi`, or `lo` when the two are equal. Bounds that are not finite or `lo > hi` panic."},
     {"module": "random", "name": "chance", "sig": "chance(p float) -> bool", "doc": "Returns `true` with the probability `p`: `chance(0.25)` is `true` one time in four. `p` outside `0.0` to `1.0` panics."},

@@ -9,7 +9,7 @@ begin:
 print(r.r.*)
 
 --cytest: error
---CompileError: `r` can not outlive `y`.
+--CompileError: `r` cannot outlive `y`.
 --
 --@MainPath():8:9:
 --    r = R{r=&y}

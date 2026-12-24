@@ -247,7 +247,7 @@ pub fn loader(vm_: ?*C.VM, mod_: ?*C.Sym, spec_: C.Bytes, res: [*c]C.LoaderResul
             if (e == error.HandledError) {
                 return false;
             } else {
-                const msg = app.alloc.print("Can not load `{s}`. {}", .{ spec, e }) catch return false;
+                const msg = app.alloc.print("Cannot load `{s}`: {}.", .{ spec, e }) catch return false;
                 defer app.alloc.free(msg);
                 C.reportApiError(@ptrCast(vm), C.to_bytes(msg));
                 return false;
@@ -255,7 +255,7 @@ pub fn loader(vm_: ?*C.VM, mod_: ?*C.Sym, spec_: C.Bytes, res: [*c]C.LoaderResul
         };
     } else {
         src = std.Io.Dir.cwd().readFileAlloc(stdx.io(), spec, src_alloc, .limited(1e9)) catch |e| {
-            const msg = app.alloc.print("Can not load `{s}`. {}", .{ spec, e }) catch return false;
+            const msg = app.alloc.print("Cannot load `{s}`: {}.", .{ spec, e }) catch return false;
             defer app.alloc.free(msg);
             C.reportApiError(@ptrCast(vm), C.to_bytes(msg));
             return false;
@@ -353,7 +353,7 @@ fn resolver(vm_: ?*C.VM, params: C.ResolverParams, res_uri_len: ?*usize) callcon
         if (e == error.HandledError) {
             return false;
         } else {
-            const msg = app.alloc.print("Resolve module `{s}`, error: `{}`", .{ uri, e }) catch return false;
+            const msg = app.alloc.print("Failed to resolve the module `{s}`: `{}`.", .{ uri, e }) catch return false;
             defer app.alloc.free(msg);
             C.reportApiError(@ptrCast(vm), C.to_bytes(msg));
             return false;
@@ -405,7 +405,7 @@ fn zResolve(vm: *C.VM, alloc: std.mem.Allocator, chunkId: u32, buf: []u8, cur_ur
     // Get canonical path.
     const absPath = realpath(std.Io.Dir.cwd(), path, buf) catch |e| {
         if (e == error.FileNotFound) {
-            const msg = try alloc.print("Import path does not exist: `{s}`", .{path});
+            const msg = try alloc.print("The path `{s}` does not exist.", .{path});
             if (builtin.target.os.tag == .windows) {
                 _ = std.mem.replaceScalar(u8, msg, '/', '\\');
             }
@@ -504,7 +504,7 @@ fn loadUrl(vm: *C.VM, alloc: std.mem.Allocator, url: []const u8) ![]const u8 {
     const uri = try std.Uri.parse(url);
     const res = client.fetch(alloc, .GET, uri, .{}) catch |e| {
         if (e == error.UnknownHostName) {
-            const msg = try alloc.print("Can not connect to `{s}`.", .{uri.host.?.percent_encoded});
+            const msg = try alloc.print("Cannot connect to `{s}`.", .{uri.host.?.percent_encoded});
             defer alloc.free(msg);
             C.reportApiError(@ptrCast(vm), C.to_bytes(msg));
             return error.HandledError;
@@ -516,7 +516,7 @@ fn loadUrl(vm: *C.VM, alloc: std.mem.Allocator, url: []const u8) ![]const u8 {
 
     if (res.status != .ok) {
         // Stop immediately.
-        const e = try alloc.print("Can not load `{s}`. Response code: {}", .{ url, res.status });
+        const e = try alloc.print("Cannot load `{s}`. The response code is {}.", .{ url, res.status });
         defer alloc.free(e);
         C.reportApiError(@ptrCast(vm), C.to_bytes(e));
         return error.HandledError;

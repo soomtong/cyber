@@ -17,7 +17,7 @@ fn f():
 f()
 
 --cytest: error
---CompileError: Cannot borrow `d` exclusively in a call that also borrows `d.its()`: the call can grow or clear it and move what the borrow points to. Read `d.its()` into a local first.
+--CompileError: Cannot borrow `d` exclusively in a call that also borrows `d.its()`. The call can grow or clear it and move what the borrow points to. Read `d.its()` into a local first.
 --
 --@MainPath():16:22:
 --    for d.its()[swap(&&d)..] |x|: print(x)

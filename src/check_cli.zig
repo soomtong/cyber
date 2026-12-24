@@ -21,7 +21,7 @@ pub const usage =
     \\is printed when every file compiles. Reading stdin is not supported:
     \\pass `/dev/stdin`.
     \\
-    \\Exits with 1 if a file does not compile or can not be read, or if a
+    \\Exits with 1 if a file does not compile or cannot be read, or if a
     \\directory has no `.cy` file, and with 2 for a wrong argument.
     \\
     \\Options:
@@ -195,7 +195,7 @@ test "check: a compile error is reported with the path and the line." {
     defer C.setSilent(false);
     const report = (try checkFile(t.allocator, "src/test/assets/check/bad/bad.cy", false)).?;
     defer t.allocator.free(report);
-    try t.expect(std.mem.indexOf(u8, report, "Variable `x` is already declared in the block.") != null);
+    try t.expect(std.mem.indexOf(u8, report, "The variable `x` is already declared in the block.") != null);
     try t.expect(std.mem.indexOf(u8, report, "bad.cy:3:1:") != null);
 }
 

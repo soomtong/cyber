@@ -6,7 +6,7 @@ type S:
 o := S{}
 
 --cytest: error
---CompileError: Initialization requires the field `a`.
+--CompileError: The field `a` has no default value and must be initialized.
 --
 --@MainPath():6:7:
 --o := S{}

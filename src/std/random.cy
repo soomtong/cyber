@@ -39,7 +39,7 @@ use math
 
 -fn check_range(r Range):
     if r.end <= r.start:
-        panic('Empty range: %{r.start}..%{r.end}.')
+        panic('The range %{r.start}..%{r.end} is empty.')
 
 -fn check_uniform(lo float, hi float):
     if !math.is_finite(lo) or !math.is_finite(hi) or lo > hi:
@@ -58,7 +58,7 @@ fn next() -> r64:
     return t_next_()
 
 --| Returns an integer of the range: `int(0..n)` is one of `0` to `n - 1`, `int(1..=6)` one of `1` to `6`. Every value
---| is equally likely. An empty range panics with 'Empty range: 5..5.'.
+--| is equally likely. An empty range panics with 'The range 5..5 is empty.'.
 fn int(r Range) -> int:
     check_range(r)
     return t_range_(r.start, r.end)

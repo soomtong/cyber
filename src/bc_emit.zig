@@ -492,7 +492,7 @@ pub const max_str_literal_len: usize = std.math.maxInt(u16);
 
 pub fn pushConstString(c: *Chunk, str: []const u8, dst: Reg, node: *ast.Node) !void {
     if (str.len > max_str_literal_len) {
-        return c.reportErrorFmt("String literal too long. A string literal can have at most {} bytes. Split it and join the parts at runtime.", &.{v(max_str_literal_len)}, node);
+        return c.reportErrorFmt("The string literal is too long. A string literal can have at most {} bytes. Split it and join the parts at run time.", &.{v(max_str_literal_len)}, node);
     }
     const res = try c.buf.getOrPushConstString(str);
     const ptr_len = (@as(u64, @intFromPtr(res.slice.ptr)) & 0xffffffffffff) | (@as(u64, res.slice.len) << 48);
@@ -578,7 +578,7 @@ pub fn pushCmp(c: *Chunk, val_t: *cy.Type, dst: Reg, left: Reg, right: Reg, node
                     try c.pushCode(.cmp, &.{dst, left, right}, node);
                 },
                 else => {
-                    return c.reportErrorFmt("Unsupported comparison: {}", &.{v(val_t.name())}, node);
+                    return c.reportErrorFmt("This comparison is not supported: {}.", &.{v(val_t.name())}, node);
                 }
             }
         }

@@ -1,7 +1,7 @@
 _ = 1.5.fmt({places=-1})
 
 --cytest: panic
---panic: Invalid places: -1, expected 0 to 100
+--panic: Invalid places -1. Expected 0 to 100.
 --
 --[trace]
 --core:1136:16 Float.fmt:

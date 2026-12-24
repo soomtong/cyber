@@ -2,11 +2,11 @@ r := r32(0x100)
 _ = byte(r)
 
 --cytest: panic
---panic: Lossy conversion to `byte`.
+--panic: The conversion to `byte` would lose data.
 --
 --[trace]
 --core:591:25 Raw.@init:
---                        panic('Lossy conversion to `%{type.name(Self)}`.')
+--                        panic('The conversion to `%{type.name(Self)}` would lose data.')
 --                        ^
 --@MainPath():2:5 main:
 --_ = byte(r)

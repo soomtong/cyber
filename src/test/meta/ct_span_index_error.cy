@@ -4,7 +4,7 @@ fn at(xs [&]int, i int) -> int:
 const A = at({1, 2}, 2)
 
 --cytest: error
---CompileError: Index out of bounds. Index `2` is not in range `0..2`.
+--CompileError: The index `2` is out of bounds. It must be in the range `0..2`.
 --
 --@MainPath():2:15:
 --    return xs[i]

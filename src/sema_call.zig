@@ -184,7 +184,7 @@ pub fn semaOpAssignMethodOn(c: *cy.Chunk, node: *ast.Node, need_place: bool) !bo
         defer c.alloc.free(ret_name);
         const rec_name = try c.sema.allocTypeName(left.type);
         defer c.alloc.free(rec_name);
-        return c.reportErrorFmt("The `{}` method of `{}` returns `{}`, and an `x {} y` statement can not use or drop the value. Declare the method without a return type.", &.{v(name), v(rec_name), v(ret_name), v(name)}, node);
+        return c.reportErrorFmt("The `{}` method of `{}` returns `{}`, but an `x {} y` statement cannot use or drop the value. Declare the method without a return type.", &.{v(name), v(rec_name), v(ret_name), v(name)}, node);
     }
     try sema_stmt.semaExprStmtEnd(c, res, var_start, node);
     return true;
@@ -192,7 +192,7 @@ pub fn semaOpAssignMethodOn(c: *cy.Chunk, node: *ast.Node, need_place: bool) !bo
 
 pub fn requireFuncSym(c: *cy.Chunk, sym: *Sym, node: *ast.Node) !*cy.sym.FuncSym {
     if (sym.type != .func) {
-        return c.reportErrorFmt("Expected `{}` to be a function symbol.", &.{v(sym.name())}, node);
+        return c.reportErrorFmt("Expected `{}` to be a function.", &.{v(sym.name())}, node);
     }
     return sym.cast(.func);
 }
@@ -224,7 +224,7 @@ pub fn callSym(c: *cy.Chunk, sym: *Sym, sym_node: *ast.Node, args: []*ast.Node, 
             return c.reportErrorFmt("`{}` is a function template, so a call does not infer its template parameters. Give them, `{}[int](...)`, or declare them in the parameter types with `%`, `fn {}(x %T)`.", &.{v(name), v(name), v(name)}, sym_node);
         },
         .variant_func => {
-            return c.reportErrorFmt("`{}` was declared as a template instance function. Expand the template first.", &.{v(sym.name())}, sym_node);
+            return c.reportErrorFmt("The function `{}` belongs to the instances of a template. Expand the template first.", &.{v(sym.name())}, sym_node);
         },
         .type_const => {
             // `Al(3)` for `type Al const: return Foo` is `Foo(3)`.
@@ -239,10 +239,10 @@ pub fn callSym(c: *cy.Chunk, sym: *Sym, sym_node: *ast.Node, args: []*ast.Node, 
         .union_case => {
             const case = sym.cast(.union_case);
             if (case.payload_t == c.sema.void_t) {
-                return c.reportErrorFmt("Can not initialize cunion member without a payload type.", &.{}, sym_node);
+                return c.reportErrorFmt("This `cunion` case has no payload. Write it without `(...)`.", &.{}, sym_node);
             }
             if (args.len != 1) {
-                return c.reportErrorFmt("Expected only one payload argument for choice initializer. Found `{}`.", &.{v(args.len)}, sym_node);
+                return c.reportErrorFmt("A case with a payload takes one argument, found {}.", &.{v(args.len)}, sym_node);
             }
             var payload = try c.semaExprCstr(args[0], case.payload_t);
             payload = try sema_move.semaOwn(c, payload, args[0]);
@@ -251,10 +251,10 @@ pub fn callSym(c: *cy.Chunk, sym: *Sym, sym_node: *ast.Node, args: []*ast.Node, 
         .choice_case => {
             const case = sym.cast(.choice_case);
             if (case.payload_t == c.sema.void_t) {
-                return c.reportErrorFmt("Can not initialize choice member without a payload type.", &.{}, sym_node);
+                return c.reportErrorFmt("This choice case has no payload. Write it without `(...)`.", &.{}, sym_node);
             }
             if (args.len != 1) {
-                return c.reportErrorFmt("Expected only one payload argument for choice initializer. Found `{}`.", &.{v(args.len)}, sym_node);
+                return c.reportErrorFmt("A case with a payload takes one argument, found {}.", &.{v(args.len)}, sym_node);
             }
             var payload = try c.semaExprCstr(args[0], case.payload_t);
             payload = try sema_move.semaOwn(c, payload, args[0]);
@@ -269,7 +269,7 @@ pub fn callSym(c: *cy.Chunk, sym: *Sym, sym_node: *ast.Node, args: []*ast.Node, 
         else => {},
     }
     // try pushCallArgs(c, node.data.callExpr.argHead, numArgs, true);
-    return c.reportErrorFmt("Unsupported call from symbol: `{}`", &.{v(sym.type)}, sym_node);
+    return c.reportErrorFmt("A symbol of this kind cannot be called: `{}`.", &.{v(sym.type)}, sym_node);
 }
 
 pub fn sema_func_sym(c: *cy.Chunk, func: *cy.Func, prefer_ct_sym: bool, opt_target: ?*cy.Type, node: *ast.Node) !sema.ExprResult {
@@ -280,7 +280,7 @@ pub fn sema_func_sym(c: *cy.Chunk, func: *cy.Func, prefer_ct_sym: bool, opt_targ
     switch (func.type) {
         .generic, .host_const_eval, .host_builtin, .reserved, .trait, .vm_extern_variant => {
             // These have no runtime function to point to.
-            return c.reportErrorFmt("The function `{}` can not be used as a value.", &.{v(func.name())}, node);
+            return c.reportErrorFmt("The function `{}` cannot be used as a value.", &.{v(func.name())}, node);
         },
         else => {},
     }
@@ -1033,7 +1033,7 @@ pub fn semaCallValue(c: *cy.Chunk, callee_: sema.ExprResult, callee_n: *ast.Node
     } else if (callee.type.kind() == .func) {
         return c.semaCallUnion(callee, callee_n, callee.type.cast(.func).sig, args, node);
     } else {
-        return c.reportErrorFmt("Expected callee, found {}.", &.{v(callee.type.kind())}, node);
+        return c.reportErrorFmt("Expected something to call, found {}.", &.{v(callee.type.kind())}, node);
     }
 }
 
@@ -1046,7 +1046,7 @@ fn checkFuncValueRet(c: *cy.Chunk, sig: *sema.FuncSig, node: *ast.Node) !void {
         .borrow, .ex_borrow, .borrow_trait => "a borrow",
         else => "a borrow container",
     };
-    return c.reportErrorFmt("A call of a function value can not return {}: the result is not tied to an argument. Call the function by its name.", &.{v(what)}, node);
+    return c.reportErrorFmt("A call of a function value cannot return {}, because the result is not tied to an argument. Call the function by its name.", &.{v(what)}, node);
 }
 
 pub fn semaCallPtr(c: *cy.Chunk, func_: sema.ExprResult, sig: *sema.FuncSig, args: []*ast.Node, node: *ast.Node) !sema.ExprResult {
@@ -1366,10 +1366,10 @@ pub fn semaFiberExpr(c: *cy.Chunk, node: *ast.Node) !sema.ExprResult {
     // A path (`T.method`, `mod.func`) is checked too: a `&T` receiver is a borrow like any parameter.
     if (try entrySig(c, call, "fiber")) |sig| {
         if (sig.ret.kind() == .pointer and sig.ret.cast(.pointer).child_t.isInstanceOf(c.sema.generator_tmpl)) {
-            return c.reportError("A generator cannot be a fiber entry.", node);
+            return c.reportError("A generator cannot be the entry of a fiber.", node);
         }
         if (sig.ret.id() != bt.Void) {
-            return c.reportError("A fiber entry function must return `void`.", node);
+            return c.reportError("The entry function of a fiber must return `void`.", node);
         }
         for (sig.params()) |param| {
             const param_t = param.get_type();
@@ -1417,7 +1417,7 @@ fn pickEntryOverload(c: *cy.Chunk, call: *ast.CallExpr, keyword: []const u8) !?E
     };
     if (count > 1) {
         // The arguments are not analyzed before the function is chosen, so their types can not tell.
-        return c.reportErrorFmt("`{} {}(..)` can not choose between the overloads of `{}` that take {} argument{}. Spawn a function that is not overloaded, which calls it.", &.{ v(keyword), v(func_sym.head.name()), v(func_sym.head.name()), v(call.args.len), v(plural) }, call.callee);
+        return c.reportErrorFmt("`{} {}(..)` cannot choose between the overloads of `{}` that take {} argument{}. Spawn a function that is not overloaded, which calls it.", &.{ v(keyword), v(func_sym.head.name()), v(func_sym.head.name()), v(call.args.len), v(plural) }, call.callee);
     }
     const tree = &c.parser.ast;
     const zero = "0";
@@ -1455,14 +1455,14 @@ fn entrySig(c: *cy.Chunk, call: *ast.CallExpr, keyword: []const u8) !?*cy.FuncSi
     const callee_res = try c.semaExpr(call.callee, .{});
     if (std.mem.eql(u8, keyword, "spawn") and callee_res.type.kind() == .func) {
         // A `Func` or an `OpaqueFunc`: a closure holds values of this thread.
-        return c.reportErrorFmt("A closure can not be the entry of `spawn`: what it captures stays with this thread. Pass the values as arguments of a function instead.", &.{}, call.callee);
+        return c.reportErrorFmt("A closure cannot be the entry of `spawn`, because what it captures stays with this thread. Pass the values as arguments of a function instead.", &.{}, call.callee);
     }
     if (callee_res.ir.code == .func_ptr) {
         const func = callee_res.ir.cast(.func_ptr).func;
         if (func.type == .extern_ and func.data.extern_.has_impl) {
             // The entry would be called through the C function made for C callers: its body would run inside a host
             // call, where the stack can not grow, `suspend` is refused and a panic can not unwind.
-            return c.reportErrorFmt("An extern function with a body can not be the entry of `{}`. Call it from a function instead: `{} run(...)` with `fn run(...)` that calls `{}`.", &.{v(keyword), v(keyword), v(func.name())}, call.callee);
+            return c.reportErrorFmt("An extern function with a body cannot be the entry of `{}`. Call it from a function instead: `{} run(...)` with `fn run(...)` that calls `{}`.", &.{v(keyword), v(keyword), v(func.name())}, call.callee);
         }
     }
     return switch (callee_res.type.kind()) {
@@ -1481,7 +1481,7 @@ fn checkEntryMethodCall(c: *cy.Chunk, call: *ast.CallExpr, keyword: []const u8, 
     if (left.resType == .sym) return;
     if (try c.accessResolvedSym(left.type, access.right.as_name(), access.right)) |sym| {
         if (sym.type == .func) {
-            return c.reportErrorFmt("A {} entry cannot be a method call on a value. Pass the receiver as the first argument: `{} T.{}(obj)`.", &.{ v(entry), v(keyword), v(sym.name()) }, node);
+            return c.reportErrorFmt("The entry of a {} cannot be a method call on a value. Pass the receiver as the first argument: `{} T.{}(obj)`.", &.{ v(entry), v(keyword), v(sym.name()) }, node);
         }
     }
 }
@@ -1540,7 +1540,7 @@ fn semaEntryCall(c: *cy.Chunk, name: []const u8, call: *ast.CallExpr, node: *ast
 pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.ExprResult {
     const call = node.cast(.callExpr);
     if (call.hasNamedArg) {
-        return c.reportErrorFmt("Unsupported named args.", &.{}, node);
+        return c.reportErrorFmt("A call cannot have named arguments.", &.{}, node);
     }
 
     if (call.callee.type() == .accessExpr) {
@@ -1552,7 +1552,7 @@ pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.
             const leftSym = leftRes.data.sym;
 
             if (leftSym.type == .func) {
-                return c.reportErrorFmt("Can not access function symbol `{}`.", &.{v(leftSym.name())}, callee.right);
+                return c.reportErrorFmt("The function `{}` has no members.", &.{v(leftSym.name())}, callee.right);
             }
 
             if (leftSym.isValue()) {
@@ -1567,7 +1567,7 @@ pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.
                     const type_name = try c.sema.allocTypeName(leftRes.type);
                     defer c.alloc.free(type_name);
                     const hint = try sema_hint.suggestMember(c, leftRes.type, right_name, callee.right);
-                    return c.reportErrorFix("Can not find the symbol `{}` in `{}`.{}", &.{v(right_name), v(type_name), v(hint)}, callee.right, sema_hint.suggestedFix(c, right_name, callee.right));
+                    return c.reportErrorFix("Cannot find the symbol `{}` in `{}`.{}", &.{v(right_name), v(type_name), v(hint)}, callee.right, sema_hint.suggestedFix(c, right_name, callee.right));
                 };
 
                 if (rightSym.type == .func) {
@@ -1582,7 +1582,7 @@ pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.
                     const callee_v = try sema_access.semaField(c, recv, callee.left, field.idx, field.type, callee.right);
                     return c.semaCallValue(callee_v, call.callee, call.args.slice(), callee.right);
                 } else {
-                    return c.reportErrorFmt("Can not call symbol `{}`.", &.{v(rightSym.type)}, callee.right);
+                    return c.reportErrorFmt("Cannot call symbol `{}`.", &.{v(rightSym.type)}, callee.right);
                 }
             } else {
                 // Look for sym under left module.
@@ -1611,7 +1611,7 @@ pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.
                 const type_name = try c.sema.allocTypeName(leftRes.type);
                 defer c.alloc.free(type_name);
                 const hint = try sema_hint.suggestMember(c, leftRes.type, right_name, callee.right);
-                return c.reportErrorFix("Can not find the symbol `{}` in `{}`.{}", &.{v(right_name), v(type_name), v(hint)}, callee.right, sema_hint.suggestedFix(c, right_name, callee.right));
+                return c.reportErrorFix("Cannot find the symbol `{}` in `{}`.{}", &.{v(right_name), v(type_name), v(hint)}, callee.right, sema_hint.suggestedFix(c, right_name, callee.right));
             };
 
             if (rightSym.type == .func) {
@@ -1632,7 +1632,7 @@ pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.
                 // if (template.callable) {
                 //     return c.semaCallGenericFuncRec(template, callee.left, leftRes, call.args, node);
                 // } else {
-                    return c.reportErrorFmt("Function template must be expanded first.", &.{v(right_name)}, callee.left);
+                    return c.reportErrorFmt("Expand the function template first.", &.{v(right_name)}, callee.left);
                 // }
             } else if (rightSym.type == .field) {
                 // Call field value. The receiver is already evaluated: analyzing `call.callee` again would run
@@ -1648,7 +1648,7 @@ pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.
         }
     } else if (call.callee.type() == .dot) {
         const target_t = opt_target orelse {
-            return c.reportError("Cannot infer `@init` function.", node);
+            return c.reportError("Cannot tell the type to initialize. Write the type.", node);
         };
         const sym = try c.getResolvedSymOrFail(&target_t.sym().head, "@init", node);
         const init_sym = try requireFuncSym(c, sym, node);

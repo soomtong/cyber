@@ -4,7 +4,7 @@ if true:
        return 123
 
 --cytest: error
---ParseError: Expected tabs for indentation.
+--ParseError: Expected tabs for the indentation.
 --
 --@MainPath():4:8:
 --       return 123

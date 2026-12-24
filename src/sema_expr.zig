@@ -36,7 +36,7 @@ fn semaLogicOperand(c: *cy.Chunk, node: *ast.Node) !sema.ExprResult {
     if (res.type.kind() == .option) {
         const type_name = try c.sema.allocTypeName(res.type);
         defer c.alloc.free(type_name);
-        return c.reportErrorFmt("Expected type `bool`, got `{}`. An operand of `and` and `or` is not unwrapped: `|v|` applies to the whole condition of the `if`. Unwrap the option in an `if` of its own inside this one: `if x |v|:`, or compare it with `none`.", &.{v(type_name)}, node);
+        return c.reportErrorFmt("Expected type `bool`, found `{}`. `|v|` unwraps the whole condition of the `if`, not an operand of `and` or `or`. Unwrap the option in an `if` of its own inside this one: `if x |v|:`, or compare it with `none`.", &.{v(type_name)}, node);
     }
     return sema_lit.reportExpectedType(c, c.sema.bool_t, res.type, node);
 }
@@ -212,10 +212,10 @@ pub fn reportOverloadedFuncValue(c: *cy.Chunk, func: *cy.sym.FuncSym, opt_target
     if (targetFuncSig(opt_target)) |target_sig| {
         const sig_str = c.sema.allocFuncSigStr(target_sig, true, c) catch |err| return err;
         defer c.alloc.free(sig_str);
-        return c.reportErrorFmt("`{}` names {} overloaded functions, and not exactly one of them has the signature `fn{}`.", &.{
+        return c.reportErrorFmt("`{}` names {} overloaded functions, but not exactly one of them has the signature `fn{}`.", &.{
             v(path), v(func.numFuncs), v(sig_str)}, node);
     }
-    return c.reportErrorFmt("`{}` names {} overloaded functions and can not be used as a value without a function type. Write the type to pick one: `var f fn(int) -> int = {}`.", &.{
+    return c.reportErrorFmt("`{}` names {} overloaded functions, so it cannot be used as a value without a function type. Write the type to pick one: `var f fn(int) -> int = {}`.", &.{
         v(path), v(func.numFuncs), v(path)}, node);
 }
 
@@ -273,7 +273,7 @@ pub fn symbol2(c: *cy.Chunk, sym: *Sym, prefer_ct_sym: bool, opt_target: ?*cy.Ty
         .extern_var => {
             if (c.cur_sema_proc.global_init) {
                 // Extern globals are bound after the global initializers run (`@initBindLib`).
-                return c.reportError("Cannot reference an extern global in a global initializer.", node);
+                return c.reportError("A global initializer cannot use an extern global.", node);
             }
             const extern_var = sym.cast(.extern_var);
             const expr = try c.ir.newExpr(.global, extern_var.type, node, .{ .sym = sym });
@@ -305,7 +305,7 @@ pub fn symbol2(c: *cy.Chunk, sym: *Sym, prefer_ct_sym: bool, opt_target: ?*cy.Ty
                 const sym_t = sym.getStaticType().?;
                 return sema.ExprResult.initCustom(undefined, .sym, sym_t, .{ .sym = sym });
             }
-            return c.reportError("Compile-time symbol cannot be used here. Consider expanding with `#{expr}` or using it in a compile-time context.", node);
+            return c.reportError("A compile-time symbol cannot be used here. Expand it with `#{expr}`, or use it in a compile-time context.", node);
         },
         .union_case => {
             const case = sym.cast(.union_case);
@@ -313,7 +313,7 @@ pub fn symbol2(c: *cy.Chunk, sym: *Sym, prefer_ct_sym: bool, opt_target: ?*cy.Ty
                 if (prefer_ct_sym) {
                     return sema.ExprResult.initCustom(undefined, .sym, c.sema.void_t, .{ .sym = sym });
                 }
-                return c.reportError("Must initialize cunion case with payload.", node);
+                return c.reportError("This `cunion` case has a payload. Initialize it with one.", node);
             }
             return sema_init.semaInitCunionNoPayload(c, case.type, case.idx, node);
         },
@@ -323,7 +323,7 @@ pub fn symbol2(c: *cy.Chunk, sym: *Sym, prefer_ct_sym: bool, opt_target: ?*cy.Ty
                 if (prefer_ct_sym) {
                     return sema.ExprResult.initCustom(undefined, .sym, c.sema.void_t, .{ .sym = sym });
                 }
-                return c.reportError("Must initialize choice case with payload.", node);
+                return c.reportError("This choice case has a payload. Initialize it with one.", node);
             }
             return sema_init.semaInitChoiceNoPayload(c, case, node);
         },
@@ -359,14 +359,14 @@ pub fn symbol2(c: *cy.Chunk, sym: *Sym, prefer_ct_sym: bool, opt_target: ?*cy.Ty
             return symbol(c, @ptrCast(alias.sym), prefer_ct_sym, node);
         },
         .field => {
-            return c.reportErrorFmt("Cannot access field symbol.", &.{}, node);
+            return c.reportErrorFmt("A field cannot be used without a value that has it.", &.{}, node);
         },
         else => {
             return c.reportErrorFmt("Unsupported: {}", &.{v(sym.type)}, node);
         }
     }
 
-    return c.reportErrorFmt("Can't use symbol `{}` as a runtime value.", &.{v(sym.name())}, node);
+    return c.reportErrorFmt("The symbol `{}` cannot be used as a value at run time.", &.{v(sym.name())}, node);
 }
 
 /// Reads the result of an expression out of its hidden local and kills the local. A branch that leaves early does not
@@ -533,7 +533,7 @@ pub fn semaStringTemplate(c: *cy.Chunk, template: *ast.StringTemplate) !sema.Exp
         if (res.type.kind() == .result and !sema_hint.inGenericCode(c)) {
             const type_name = try c.sema.allocTypeName(res.type);
             defer c.alloc.free(type_name);
-            return c.reportErrorFmt("Can not print `{}`. Unwrap it with `!` first, or handle the error with `!else` or `try`.", &.{v(type_name)}, expr.child);
+            return c.reportErrorFmt("Cannot print `{}`. Unwrap it with `!` first, or handle the error with `!else` or `try`.", &.{v(type_name)}, expr.child);
         }
 
         // `'%{m}'` reads a `Map` through a borrow, as `print(m)` does: the value stays where it is.
@@ -562,7 +562,7 @@ pub fn reportIncompatType(c: *cy.Chunk, exp_t: *cy.Type, act_t: *cy.Type, node: 
     defer c.alloc.free(exp_name);
     const act_name = try c.sema.allocTypeName(act_t);
     defer c.alloc.free(act_name);
-    return c.reportErrorFmt("Expected type `{}`. Found `{}`.", &.{v(exp_name), v(act_name)}, node);
+    return c.reportErrorFmt("Expected type `{}`, found `{}`.", &.{v(exp_name), v(act_name)}, node);
 }
 
 fn checkTypeCstr(c: *cy.Chunk, ctype: cy.TypeId, cstr_t: TypeId, node: *ast.Node) !void {
@@ -578,7 +578,7 @@ fn checkTypeCstr2(c: *cy.Chunk, ctype: cy.TypeId, cstr_t: TypeId, reportCstrType
             defer c.alloc.free(cstrName);
             const typeName = try c.sema.allocTypeName(ctype);
             defer c.alloc.free(typeName);
-            return c.reportErrorFmt("Expected type `{}`, got `{}`.", &.{v(cstrName), v(typeName)}, node);
+            return c.reportErrorFmt("Expected type `{}`, found `{}`.", &.{v(cstrName), v(typeName)}, node);
         }
     }
 }
@@ -625,7 +625,7 @@ pub fn semaBitcast(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, node
         }
     }
     if (target_t.size() != expr.type.size()) {
-        return c.reportErrorFmt("Expected source type size `{}` to match the target type size `{}`.", &.{v(expr.type.size()), v(target_t.size())}, node);
+        return c.reportErrorFmt("Expected a value of the same size as the target type: the value has {} bytes, the target {}.", &.{v(expr.type.size()), v(target_t.size())}, node);
     }
     return sema_bitcast_nocheck(c, expr, target_t, node);
 }
@@ -664,9 +664,9 @@ pub fn reportNoCopy(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) anyerror {
 
     const no_copy = c.sema.types.items[bt.NoCopy].cast(.generic_trait);
     if (try sema_type.implements(c, type_, no_copy, node)) {
-        return c.reportErrorFmt("Cannot copy `{}`, type implements `NoCopy`.", &.{v(name)}, node);
+        return c.reportErrorFmt("Cannot copy `{}`: the type implements `NoCopy`.", &.{v(name)}, node);
     } else {
-        return c.reportErrorFmt("Cannot copy `{}`, type member implements `NoCopy`.", &.{v(name)}, node);
+        return c.reportErrorFmt("Cannot copy `{}`: a member of the type implements `NoCopy`.", &.{v(name)}, node);
     }
 }
 
@@ -783,7 +783,7 @@ pub fn semaExprSkipSym(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !sema.Exp
                     },
                 }
             } else if (left.resType == .func) {
-                return c.reportError("Expected overloaded function.", node);
+                return c.reportError("Expected an overloaded function.", node);
             }
             return sema_access.semaIndexExpr(c, index_expr.left, left, cstr, node);
         },
@@ -1038,7 +1038,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                 if (cstr.return_infer_error) {
                     return sema.ExprResult.initInferError(error.NoneTarget);
                 }
-                return c.reportErrorFmt("Could not determine optional type for `none`.", &.{}, node);
+                return c.reportErrorFmt("Cannot tell the type of `none` here. Write the option type.", &.{}, node);
             };
             if (cstr.return_infer_error and !noneFits(target_t)) {
                 // The argument of an overload whose parameter is not a `?T`: the call tries the next one.
@@ -1125,7 +1125,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                         if (cstr.return_infer_error) {
                             return sema.ExprResult.initInferError(error.DotLitTarget);
                         }
-                        return c.reportErrorFmt("Could not infer `{}` enum case from `{}`.", &.{v(target_t.name()), v(name)}, node);
+                        return c.reportErrorFmt("The enum `{}` has no case `{}`.", &.{v(target_t.name()), v(name)}, node);
                     };
                     return c.semaConst(@intCast(case.val), target_t, node);
                 }
@@ -1138,7 +1138,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                 // The argument of an overload whose parameter type has no such member: the call tries the next one.
                 return sema.ExprResult.initInferError(error.DotLitTarget);
             }
-            return c.reportErrorFmt("Can not infer symbol from `.{}`.", &.{v(name)}, node);
+            return c.reportErrorFmt("Cannot resolve `.{}` here. The expected type is unknown, or it has no such member.", &.{v(name)}, node);
         },
         .at_lit => {
             const at_name = node.cast(.at_lit).value.slice();
@@ -1155,12 +1155,12 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
         .undef_lit => {
             if (cstr.target_t) |target_t| {
                 if (target_t.id() == bt.Never) {
-                    return c.reportError("`undef` can not have the type `never`, which has no value.", node);
+                    return c.reportError("`undef` cannot have the type `never`, which has no value.", node);
                 }
                 const loc = try c.ir.newExpr(.undef, target_t, node, .{});
                 return sema.ExprResult.initOwned(loc);
             } else {
-                return c.reportErrorFmt("Can not infer `undef` literal.", &.{}, node);
+                return c.reportErrorFmt("Cannot tell the type of `undef` here. Write the type.", &.{}, node);
             }
         },
         .trueLit => {
@@ -1408,7 +1408,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                 target_t = try cte.eval_type2(c, true, target);
             } else {
                 target_t = cstr.target_t orelse {
-                    return c.reportError("Expected target type for auto cast.", node);
+                    return c.reportError("Cannot tell the target type of `as`. Write it: `as[T] x`.", node);
                 };
                 if (target_t.kind() == .option) {
                     target_t = target_t.cast(.option).child_t;
@@ -1700,38 +1700,38 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             const sym = try cy.template.expand_template_ast(c, c.sema.partial_vector_tmpl, &.{ vector_t.child, vector_t.n }, node);
             const type_ = sym.getStaticType().?;
             _ = type_;
-            return c.reportError("Compile-time type cannot be used here. Consider using the `MetaType` initializer.", node);
+            return c.reportError("A compile-time type cannot be used here. Use the `MetaType` initializer.", node);
         },
         .vector_type => {
             const vector_t = node.cast(.vector_type);
             const sym = try cy.template.expand_template_ast(c, c.sema.vector_tmpl, &.{ vector_t.child, vector_t.n }, node);
             const type_ = sym.getStaticType().?;
             _ = type_;
-            return c.reportError("Compile-time type cannot be used here. Consider using the `MetaType` initializer.", node);
+            return c.reportError("A compile-time type cannot be used here. Use the `MetaType` initializer.", node);
         },
         .slice_type => { 
             const slice_type = node.cast(.slice_type);
             const sym = try cy.template.expand_template_ast(c, c.sema.slice_tmpl, &.{slice_type.child}, node);
             const type_ = sym.getStaticType().?;
             _ = type_;
-            return c.reportError("Compile-time type cannot be used here. Consider using the `MetaType` initializer.", node);
+            return c.reportError("A compile-time type cannot be used here. Use the `MetaType` initializer.", node);
         },
         .option_type => { 
             const sym = try cy.template.expand_template_ast(c, c.sema.option_tmpl, &.{node.cast(.option_type).child}, node);
             const type_ = sym.getStaticType().?;
             _ = type_;
-            return c.reportError("Compile-time type cannot be used here. Consider using the `MetaType` initializer.", node);
+            return c.reportError("A compile-time type cannot be used here. Use the `MetaType` initializer.", node);
         },
         .fn_type => {
             const func_type = node.cast(.fn_type);
             const sig = try sema_type.resolveFuncType(c, func_type);
             const type_ = try sema.getFuncPtrType(c, sig);
             _ = type_;
-            return c.reportError("Compile-time type cannot be used here. Consider using the `MetaType` initializer.", node);
+            return c.reportError("A compile-time type cannot be used here. Use the `MetaType` initializer.", node);
         },
         .fnsym_type => {
             // Parsed anywhere since N-27; a value position names a compile-time type.
-            return c.reportError("Compile-time type cannot be used here. Consider using the `MetaType` initializer.", node);
+            return c.reportError("A compile-time type cannot be used here. Use the `MetaType` initializer.", node);
         },
         .accessExpr => {
             return sema_access.semaAccessExpr(c, node.cast(.accessExpr), false, cstr.target_t);
@@ -1745,7 +1745,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                 const choice_t = choice.type.cast(.choice);
                 const name = unwrap.right.as_name();
                 const case = choice_t.getCase(name) orelse {
-                    return c.reportErrorFmt("Choice case `{}` does not exist.", &.{v(name)}, unwrap.right);
+                    return c.reportErrorFmt("The choice has no case `{}`.", &.{v(name)}, unwrap.right);
                 };
 
                 const choice_ptr_t = try sema.getPtrType(c, choice.type);
@@ -1767,7 +1767,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                     const choice_t = pointer.child_t.cast(.choice);
                     const name = unwrap.right.as_name();
                     const case = choice_t.getCase(name) orelse {
-                        return c.reportErrorFmt("Choice case `{}` does not exist.", &.{v(name)}, unwrap.right);
+                        return c.reportErrorFmt("The choice has no case `{}`.", &.{v(name)}, unwrap.right);
                     };
                     const ptr_t = try sema.getPtrType(c, case.payload_t);
 
@@ -1781,7 +1781,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                     return semaDeref(c, ptr, node);
                 }
             }
-            return c.reportErrorFmt("Expected choice type. Found `{}`.", &.{v(choice.type.name())}, unwrap.left);
+            return c.reportErrorFmt("Expected a choice type, found `{}`.", &.{v(choice.type.name())}, unwrap.left);
         },
         .unwrap => {
             const unwrap = node.cast(.unwrap);
@@ -2019,10 +2019,10 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             if (isRangeIndex(c, node)) return semaRangeIndex(c, range, node);
             // `a..`, `..b` and `..` are only slice bounds.
             const end = range.end orelse {
-                return c.reportError("Expected range end. A range without an end is only allowed as a slice index.", node);
+                return c.reportError("Expected an end for the range. Only the range of a slice index can leave it out.", node);
             };
             const start = range.start orelse {
-                return c.reportError("Expected range start. A range without a start is only allowed as a slice index.", node);
+                return c.reportError("Expected a start for the range. Only the range of a slice index can leave it out.", node);
             };
 
             if (!range.inc) {
@@ -2085,7 +2085,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             } else {
                 const name = try c.sema.allocTypeName(left.type);
                 defer c.alloc.free(name);
-                return c.reportErrorFmt("Expected reference type, found `{}`.", &.{v(name)}, node);
+                return c.reportErrorFmt("Expected a reference type, found `{}`.", &.{v(name)}, node);
             }
             return semaDeref(c, left, node);
         },
@@ -2208,7 +2208,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
         .lambda_cont => {
             const lambda = node.cast(.lambda_cont);
             const cont_expr = c.cur_cont_expr orelse {
-                return c.reportError("Expected lambda body.", node);
+                return c.reportError("Expected a body for the lambda.", node);
             };
             // The statements of the block clear `cur_cont_expr`. The lambda is checked again when the call tries
             // another overload.
@@ -2296,7 +2296,7 @@ pub fn semaExprOrOpAssignBinExpr(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr,
                     defer c.alloc.free(name);
                     const op = try c.sema.allocTypeName(res.type);
                     defer c.alloc.free(op);
-                    return c.reportErrorFmt("Expected type `{}`, got `{}`. To change the value that `{}` points to, write `{}.* {}= ...`.", &.{
+                    return c.reportErrorFmt("Expected type `{}`, found `{}`. To change the value that `{}` points to, write `{}.* {}= ...`.", &.{
                         v(name), v(op), v(c.nodeString(stmt.left)), v(c.nodeString(stmt.left)), v(stmt.op.name()),
                     }, node);
                 }
@@ -2333,7 +2333,7 @@ fn semaOptChain(c: *cy.Chunk, chain: *ast.OptChain, node: *ast.Node) !sema.ExprR
             return c.reportErrorFmt("Expected an option before `?.`, found `{}`. Unwrap a result with `!` (`f()!.x`), or give it a default with `!else`.", &.{v(type_name)}, chain.opt);
         }
         if (opt.type.id() != bt.Never) {
-            return c.reportErrorFmt("Expected an option before `?.`, found `{}`. The value can not be `none`: use `.`.", &.{v(type_name)}, chain.opt);
+            return c.reportErrorFmt("Expected an option before `?.`, found `{}`. The value is never `none`, so use `.`.", &.{v(type_name)}, chain.opt);
         }
     }
 
@@ -2385,7 +2385,7 @@ fn semaOptChain(c: *cy.Chunk, chain: *ast.OptChain, node: *ast.Node) !sema.ExprR
                 if (body.type.info.borrow_only) {
                     if (sema_borrow.borrowOwner(c, body)) |body_owner| {
                         if (body_owner >= chain_var_start) {
-                            return c.reportError("The result of `?.` can not borrow from a temporary option. Keep the option in a local first (`o := f()`, then `o?.x`).", node);
+                            return c.reportError("The result of `?.` cannot borrow from a temporary option. Keep the option in a local first (`o := f()`, then `o?.x`).", node);
                         }
                     }
                 }
@@ -2512,7 +2512,7 @@ pub fn semaIsNone(c: *cy.Chunk, rec: sema.ExprResult, node: *ast.Node) !sema.Exp
             }
         }
     }
-    return c.reportError("Expected `Option` type.", node);
+    return c.reportError("Expected an `Option` type.", node);
 }
 
 pub fn semaIsZero(c: *cy.Chunk, child: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
@@ -2557,7 +2557,7 @@ pub fn semaNone(c: *cy.Chunk, prefer_t: *cy.Type, node: *ast.Node) !sema.ExprRes
             return sema_lit.semaConst(c, 0, prefer_t, node);
         }
     }
-    return c.reportErrorFmt("Expected `?T` to infer `none` value, found `{}`.", &.{v(prefer_t.name())}, node);
+    return c.reportErrorFmt("`none` needs a `?T` type here, found `{}`.", &.{v(prefer_t.name())}, node);
 }
 
 pub fn semaRefOrType(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !sema.ExprResult {
@@ -2570,10 +2570,10 @@ pub fn semaRefOrType(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !sema.ExprR
     }
     const child = try c.semaExprSkipSym(ref.child, child_cstr);
     if (child.resType == .sym) {
-        return c.reportError("Compile-time type cannot be used here. Consider expanding with `#{expr}` or using it in a compile-time context.", node);
+        return c.reportError("A compile-time type cannot be used here. Expand it with `#{expr}`, or use it in a compile-time context.", node);
     }
     if (child.resType == .func) {
-        return c.reportError("A function symbol can not be lifted. Assign it to a variable first.", ref.child);
+        return c.reportError("A function symbol cannot be lifted. Assign it to a variable first.", ref.child);
     }
     return sema_move.semaLift(c, child, node);
 }
@@ -2604,7 +2604,7 @@ pub fn sema_ex_borrow_or_type(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !s
     }
     if (child.resType == .sym) {
         if (!cstr.allow_ct_sym) {
-            return c.reportError("Expected value expression. Found a compile-time symbol.", borrow.child);
+            return c.reportError("Expected a value, found a compile-time symbol.", borrow.child);
         } 
         const borrow_t = try sema.getBorrowType(c, child.data.sym.getStaticType().?);
         return sema.ExprResult.initCustom(undefined, .sym, c.sema.type_t, .{ .sym = &borrow_t.sym().head });
@@ -2651,7 +2651,7 @@ pub fn semaBorrowOrType(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !sema.Ex
     }
     if (child.resType == .sym) {
         if (!cstr.allow_ct_sym) {
-            return c.reportError("Expected value expression. Found a compile-time symbol.", borrow.child);
+            return c.reportError("Expected a value, found a compile-time symbol.", borrow.child);
         } 
         const borrow_t = try sema.getBorrowType(c, child.data.sym.getStaticType().?);
         return sema.ExprResult.initCustom(undefined, .sym, c.sema.type_t, .{ .sym = &borrow_t.sym().head });
@@ -2718,10 +2718,10 @@ pub fn semaPtrOrType(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !sema.ExprR
     };
     c.ptr_of_root = saved_root;
     if (child.resType == .sym) {
-        return c.reportErrorFmt("Unsupported.", &.{}, ptr.child);
+        return c.reportErrorFmt("This is not supported.", &.{}, ptr.child);
     }
     if (child.resType == .func) {
-        return c.reportError("Can not take the address of a function symbol. Assign it to a variable first.", ptr.child);
+        return c.reportError("Cannot take the address of a function symbol. Assign it to a variable first.", ptr.child);
     }
     // if (!child.addressable) {
     //     return c.reportErrorFmt("Cannot take the address of a temporary value.", &.{}, node.child);
@@ -2756,7 +2756,7 @@ pub fn semaUnExpr(c: *cy.Chunk, unary: *ast.Unary, expr: sema.Cstr) !sema.ExprRe
                         var val: u64 = try std.fmt.parseInt(u64, literal, 10);
                         const abs_min = 1 << 31;
                         if (val > abs_min) {
-                            return c.reportError("Number literal is out of bounds.", @ptrCast(unary.child));
+                            return c.reportError("The number literal is out of range.", @ptrCast(unary.child));
                         }
                         if (val > 0) {
                             val = (abs_min - val) | abs_min;
@@ -2766,7 +2766,7 @@ pub fn semaUnExpr(c: *cy.Chunk, unary: *ast.Unary, expr: sema.Cstr) !sema.ExprRe
                         var val: u64 = try std.fmt.parseInt(u64, literal, 10);
                         const abs_min = 1 << 15;
                         if (val > abs_min) {
-                            return c.reportError("Number literal is out of bounds.", @ptrCast(unary.child));
+                            return c.reportError("The number literal is out of range.", @ptrCast(unary.child));
                         }
                         if (val > 0) {
                             val = (abs_min - val) | abs_min;
@@ -2776,7 +2776,7 @@ pub fn semaUnExpr(c: *cy.Chunk, unary: *ast.Unary, expr: sema.Cstr) !sema.ExprRe
                         var val: u64 = try std.fmt.parseInt(u64, literal, 10);
                         const abs_min = 1 << 7;
                         if (val > abs_min) {
-                            return c.reportError("Number literal is out of bounds.", @ptrCast(unary.child));
+                            return c.reportError("The number literal is out of range.", @ptrCast(unary.child));
                         }
                         if (val > 0) {
                             val = (abs_min - val) | abs_min;
@@ -2787,7 +2787,7 @@ pub fn semaUnExpr(c: *cy.Chunk, unary: *ast.Unary, expr: sema.Cstr) !sema.ExprRe
                 var val: i64 = @bitCast(try sema_lit.semaParseInt(c, u64, literal, 10, @ptrCast(unary.child)));
                 if (val != std.math.minInt(i64)) {
                     if (val < 0) {
-                        return c.reportError("Integer literal does not fit the target type.", @ptrCast(unary.child));
+                        return c.reportError("The integer literal does not fit the target type.", @ptrCast(unary.child));
                     } else {
                         val = -val;
                     }
@@ -2874,7 +2874,7 @@ pub fn semaUnExpr(c: *cy.Chunk, unary: *ast.Unary, expr: sema.Cstr) !sema.ExprRe
                         " Unwrap the result with `!` first, or handle the error with `!else` or `try`.",
                     else => "",
                 };
-                return c.reportErrorFmt("`not` takes a `bool`. Found `{}`.{}", &.{v(type_name), v(hint)}, node);
+                return c.reportErrorFmt("`not` takes a `bool`, found `{}`.{}", &.{v(type_name), v(hint)}, node);
             };
             const func_sym = try sema_call.requireFuncSym(c, sym, node);
             return c.semaCallFuncSymRec(func_sym, unary.child, child, &.{}, false, node);
@@ -2915,7 +2915,7 @@ pub fn semaUnExpr(c: *cy.Chunk, unary: *ast.Unary, expr: sema.Cstr) !sema.ExprRe
             const func_sym = try sema_call.requireFuncSym(c, sym, node);
             return c.semaCallFuncSymRec(func_sym, unary.child, child, &.{}, false, node);
         },
-        else => return c.reportErrorFmt("Unsupported unary op: {}", &.{v(unary.op)}, node),
+        else => return c.reportErrorFmt("This unary operator is not supported: {}.", &.{v(unary.op)}, node),
     }
 }
 
@@ -2946,7 +2946,7 @@ fn checkRefUnaryOperand(c: *cy.Chunk, child_t: *cy.Type, unary: *ast.Unary, node
     const child_s = c.nodeString(unary.child);
     const op_s: []const u8 = if (unary.op == .lnot) "not" else unary.op.name();
     const sep: []const u8 = if (unary.op == .lnot) " " else "";
-    return c.reportErrorFmt("Can not use `{}` on `{}`. Dereference it first: `{}{}{}.*`.", &.{
+    return c.reportErrorFmt("Cannot use `{}` on `{}`. Dereference it first: `{}{}{}.*`.", &.{
         v(op_s), v(name), v(op_s), v(sep), v(child_s),
     }, node);
 }
@@ -3295,11 +3295,11 @@ fn checkRefOperand(c: *cy.Chunk, left_t: *cy.Type, op: cy.BinaryExprOp, left_n: 
     defer c.alloc.free(name);
     const left_s = c.nodeString(left_n);
     if (node.type() == .op_assign_stmt) {
-        return c.reportErrorFmt("Can not use `{}` on `{}`. To change the value that `{}` points to, write `{}.* {}= ...`.", &.{
+        return c.reportErrorFmt("Cannot use `{}` on `{}`. To change the value that `{}` points to, write `{}.* {}= ...`.", &.{
             v(op.name()), v(name), v(left_s), v(left_s), v(op.name()),
         }, node);
     }
-    return c.reportErrorFmt("Can not use `{}` on `{}`. Dereference it first: `{}.* {} ...`.", &.{
+    return c.reportErrorFmt("Cannot use `{}` on `{}`. Dereference it first: `{}.* {} ...`.", &.{
         v(op.name()), v(name), v(left_s), v(op.name()),
     }, node);
 }
@@ -3389,7 +3389,7 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
         .equal_equal => {
             return semaEq(c, left_n, right_n, node, null);
         },
-        else => return c.reportErrorFmt("Unsupported binary op: {}", &.{v(op)}, node),
+        else => return c.reportErrorFmt("This binary operator is not supported: {}.", &.{v(op)}, node),
     }
 }
 
@@ -3553,11 +3553,11 @@ fn semaArithOp(c: *cy.Chunk, left_: sema.ExprResult, left_n: *ast.Node, op: cy.B
             }
             if (left_bits < right_bits) {
                 left = (try sema_lit.semaFitTarget(c, left, right.type, left_n)) orelse {
-                    return c.reportError("Could not widen left integer type.", left_n);
+                    return c.reportError("Cannot widen the integer on the left.", left_n);
                 };
             } else {
                 right = (try sema_lit.semaFitTarget(c, right, left.type, right_n)) orelse {
-                    return c.reportError("Could not widen right integer type.", right_n);
+                    return c.reportError("Cannot widen the integer on the right.", right_n);
                 };
             }
         }
@@ -3612,7 +3612,7 @@ fn isRangeIndex(c: *cy.Chunk, node: *ast.Node) bool {
 /// `int.max`, so `m[.., j]` passes `0..int.max`. `Range.within(n)` puts the end at the length that the type knows.
 fn semaRangeIndex(c: *cy.Chunk, range: *ast.Range, node: *ast.Node) !sema.ExprResult {
     if (!range.inc) {
-        return c.reportError("A decreasing range can not be an index.", node);
+        return c.reportError("A decreasing range cannot be an index.", node);
     }
     var b: sema_init.InitBuilder = .{ .c = c };
     try b.begin(c.sema.range_t, 2, node);
@@ -4076,7 +4076,7 @@ fn semaRightOperand(c: *cy.Chunk, left: *sema.ExprResult, left_n: *ast.Node, rig
 /// Assumes first arg contains the the args count.
 pub fn semaPartialVector(c: *cy.Chunk, arr_t: *cy.Type, args: []*ir.Expr, node: *ast.Node) !sema.ExprResult {
     if (args.len > 255) {
-        return c.reportError("Max limit reached.", node);
+        return c.reportError("The vector has too many elements.", node);
     }
     const loc = try c.ir.newExpr(.init, arr_t, node, .{
         .nargs = @intCast(args.len), .args = args.ptr,
@@ -4086,7 +4086,7 @@ pub fn semaPartialVector(c: *cy.Chunk, arr_t: *cy.Type, args: []*ir.Expr, node: 
 
 pub fn semaVector(c: *cy.Chunk, arr_t: *cy.Type, args: []*ir.Expr, node: *ast.Node) !sema.ExprResult {
     if (args.len > 255) {
-        return c.reportError("Max limit reached.", node);
+        return c.reportError("The vector has too many elements.", node);
     }
     const loc = try c.ir.newExpr(.init, arr_t, node, .{
         .nargs = @intCast(args.len), .args = args.ptr,
@@ -4313,7 +4313,7 @@ pub fn semaLambdaMultiInferRet(c: *cy.Chunk, node: *ast.Node, stmts: []const *as
                     try sema_local.dropLambdaProc(c, outer_mark);
                     return sema.ExprResult.initInferError(error.LambdaResult);
                 }
-                return c.reportError("Can not infer the result type of the lambda: its `return` values (`none`, `{...}`, `.name`) need a target type. Declare the types of the lambda (`fn(x T) -> U:`).", node);
+                return c.reportError("Cannot infer the result type of the lambda. Its `return` values (`none`, `{...}`, `.name`) need a target type. Declare the types of the lambda (`fn(x T) -> U:`).", node);
             }
             break :b c.sema.void_t;
         };
@@ -4363,7 +4363,7 @@ fn inferLambdaSig(c: *cy.Chunk, sig_t: ast.FuncSigType, ast_params: []const *ast
         const name = try c.sema.allocTypeName(cstr.target_t.?);
         defer c.alloc.free(name);
         const hint: []const u8 = if (sig.params().len == 0) " A lambda without parameters is written `|_| expr`." else "";
-        return c.reportErrorFmt("Expected a lambda with `{}` parameter(s) for `{}`. Found `{}`.{}", &.{v(sig.params().len), v(name), v(nparams), v(hint)}, node);
+        return c.reportErrorFmt("Expected a lambda with `{}` parameter(s) for `{}`, found `{}`.{}", &.{v(sig.params().len), v(name), v(nparams), v(hint)}, node);
     }
     return sig;
 }
@@ -4507,7 +4507,7 @@ pub fn checkIntrinsicUse(c: *cy.Chunk, node: *ast.Node) !void {
     if (isBuiltinModuleNode(c, node)) return;
     if (c.internal_callee == node) return;
     const name = node.cast(.at_lit).value.slice();
-    return c.reportErrorFmt("`{}` is internal to the builtin modules and can not be used in a script.", &.{v(name)}, node);
+    return c.reportErrorFmt("`{}` is internal to the builtin modules and cannot be used in a script.", &.{v(name)}, node);
 }
 
 /// The `@` functions that a script can declare. The compiler calls them by name.
@@ -4557,7 +4557,7 @@ fn checkElseDefaultPrec(c: *cy.Chunk, op: []const u8, default_n: *ast.Node, payl
         .or_op => "or",
         else => bin.op.name(),
     };
-    return c.reportErrorFmt("Expected type `{}`, got `bool`. `{}` binds weaker than `{}`, so this is the default value. Put the unwrap in parentheses: `(x {} default) {} y`.", &.{
+    return c.reportErrorFmt("Expected type `{}`, found `bool`. `{}` binds weaker than `{}`, so this is the default value. Put the unwrap in parentheses: `(x {} default) {} y`.", &.{
         v(name), v(op), v(op_name), v(op), v(op_name),
     }, default_n);
 }
@@ -4601,7 +4601,7 @@ fn semaExprTemplate(c: *cy.Chunk, node: *ast.Node, template: *cy.sym.Template, e
                 hint = std.fmt.bufPrint(&sema_hint.suggest_buf, " This value is `{s}`, not an option. Remove the `?else` block.", .{type_name}) catch "";
             }
         }
-        return c.reportErrorFmt("Expected type instance of `{}`, found `{}`.{}", &.{v(template.head.name()), v(type_name), v(hint)}, node);
+        return c.reportErrorFmt("Expected an instance of the template `{}`, found `{}`.{}", &.{v(template.head.name()), v(type_name), v(hint)}, node);
     }
     return res;
 }
@@ -4640,7 +4640,7 @@ pub fn semaUnwrapResElse(c: *cy.Chunk, res_init: sema.ExprResult, res_n: *ast.No
             if (capture.type() == .ident) {
                 err_name = capture.cast(.ident).name.slice();
             } else {
-                return c.reportErrorFmt("Unsupported error variable: {}", &.{v(capture.type())}, capture);
+                return c.reportErrorFmt("The error variable must be a name, found {}.", &.{v(capture.type())}, capture);
             }
 
             var capture_init = try sema_access.semaUnwrapResultErrorNoCheck(c, res, capture);

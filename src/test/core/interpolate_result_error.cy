@@ -3,7 +3,7 @@ fn count() -> !int:
 s := 'n=%{count()}'
 
 --cytest: error
---CompileError: Can not print `!int`. Unwrap it with `!` first, or handle the error with `!else` or `try`.
+--CompileError: Cannot print `!int`. Unwrap it with `!` first, or handle the error with `!else` or `try`.
 --
 --@MainPath():3:11:
 --s := 'n=%{count()}'

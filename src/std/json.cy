@@ -1164,7 +1164,7 @@ fn (&&Parser) string() -> ParseError!str:
         if c == '\\':
             break
         if c < 0x20:
-            return self.fail('A string can not contain %{describe(c)}, escape it.')
+            return self.fail('A string cannot contain %{describe(c)}, escape it.')
         self.pos += 1
     var buf []byte = {}
     buf.append(src[start..self.pos].span())
@@ -1174,7 +1174,7 @@ fn (&&Parser) string() -> ParseError!str:
             self.pos += 1
             return str(buf)
         if c < 0x20:
-            return self.fail('A string can not contain %{describe(c)}, escape it.')
+            return self.fail('A string cannot contain %{describe(c)}, escape it.')
         if c != '\\':
             buf.append(c)
             self.pos += 1
@@ -1231,7 +1231,7 @@ fn (&&Parser) number() -> ParseError!Value:
         return self.fail('Expected a digit, found %{self.found()}.')
     if nd > 1 and self.src[int_start] == '0':
         self.pos = int_start
-        return self.fail('A number can not have a leading zero.')
+        return self.fail('A number cannot have a leading zero.')
     is_int := true
     if self.peek() == '.':
         self.pos += 1

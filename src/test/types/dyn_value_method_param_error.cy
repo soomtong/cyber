@@ -12,7 +12,7 @@ fn (&Sq) less(s Dyn[Shape]) -> bool:
     return true
 
 --cytest: error
---CompileError: The type `Dyn[Shape]` has no size. It can not be the type of a parameter. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.
+--CompileError: The type `Dyn[Shape]` has no size. It cannot be the type of a parameter. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.
 --
 --@MainPath():11:17:
 --fn (&Sq) less(s Dyn[Shape]) -> bool:

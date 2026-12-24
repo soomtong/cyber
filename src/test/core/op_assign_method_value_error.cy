@@ -11,7 +11,7 @@ a += 2
 print(a.n)
 
 --cytest: error
---CompileError: The `+=` method of `Acc` returns `int`, and an `x += y` statement can not use or drop the value. Declare the method without a return type.
+--CompileError: The `+=` method of `Acc` returns `int`, but an `x += y` statement cannot use or drop the value. Declare the method without a return type.
 --
 --@MainPath():10:1:
 --a += 2

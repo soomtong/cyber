@@ -1522,7 +1522,7 @@ fn (&Date) format(fmt str) -> FormatError!str:
     if p.yday > 0:
         -- `%j`: turn the day of the year into a month and a day.
         if p.has_md:
-            self.fail(0, '`%j` gives the month and the day: the format can not also have `%m`, `%d`, `%e` or `%b`.')
+            self.fail(0, '`%j` gives the month and the day: the format cannot also have `%m`, `%d`, `%e` or `%b`.')
             return error.Format
         if p.year < 1 or p.year > 9999:
             self.fail(0, 'A year is 1 to 9999, found ' + str(p.year) + '.')
@@ -1547,10 +1547,10 @@ fn (&Date) format(fmt str) -> FormatError!str:
 -- Turns a week of the year and a day of the week into a month and a day.
 -fn (&&Scan) week_date(p &&Parts) -> (ParseError || FormatError)!void:
     if p.has_md or p.yday > 0:
-        self.fail(0, 'A week of the year gives the month and the day: the format can not also have `%m`, `%d`, `%e`, `%b` or `%j`.')
+        self.fail(0, 'A week of the year gives the month and the day: the format cannot also have `%m`, `%d`, `%e`, `%b` or `%j`.')
         return error.Format
     if p.has_unix:
-        self.fail(0, '`%s` gives the date: the format can not also have a week of the year.')
+        self.fail(0, '`%s` gives the date: the format cannot also have a week of the year.')
         return error.Format
     if p.wday < 0:
         self.fail(0, 'A week of the year needs a day of the week: add `%a`, `%A`, `%u` or `%w`.')
@@ -1561,7 +1561,7 @@ fn (&Date) format(fmt str) -> FormatError!str:
             self.fail(0, 'An ISO week date needs both `%G` and `%V`.')
             return error.Format
         if p.has_year:
-            self.fail(0, '`%G` is the year of an ISO week: the format can not also have `%Y` or `%y`.')
+            self.fail(0, '`%G` is the year of an ISO week: the format cannot also have `%Y` or `%y`.')
             return error.Format
         if p.iso_year < 1 or p.iso_year > 9999:
             self.fail(0, 'A year is 1 to 9999, found ' + str(p.iso_year) + '.')
@@ -2302,7 +2302,7 @@ fn parse_zoned(s str, diag &&Diag) -> ZonedParseError!DateTime:
         self.pos += 1
         if tag.index('=') != none:
             if critical:
-                self.fail(open, 'The tag `' + tag + '` is marked as required with `!`, and it is not known here.')
+                self.fail(open, 'The tag `' + tag + '` is marked as required with `!`, but it is not known here.')
                 return error.Syntax
             continue
         if name.len() > 0 or tag.len() == 0:
@@ -2337,7 +2337,7 @@ fn parse_zoned(s str, diag &&Diag) -> ZonedParseError!DateTime:
         if err == error.NotFound:
             self.fail(name_pos, 'The system has no time zone `' + name + '`.')
         else:
-            self.fail(name_pos, 'The data of the time zone `' + name + '` can not be read.')
+            self.fail(name_pos, 'The data of the time zone `' + name + '` cannot be read.')
         return err
     dt := self.finish(&p, 0)!
     if !p.has_off:

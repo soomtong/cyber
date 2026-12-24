@@ -201,8 +201,8 @@ Go는 1.3(2014-06)에서 goroutine 스택을 segmented 모델에서 contiguous �
 가리키는 포인터를 모두 찾아 고쳐야 한다. Go는 컴파일러가 만든 stack map으로 이것을 한다.
 
 Cyber도 같은 길이다. 성장형 연속 스택을 1.5배로 키우고, 바이트코드 생성기가 호출 지점마다 남긴 포인터
-레이아웃(`ptr_table`)으로 포인터를 고친다. 스택을 옮긴 뒤 포인터나 값이 잘못되던 결함 F-10 · F-156 ~ F-159가 그 표의
-누락이었다(4.7절).
+레이아웃(`ptr_table`)으로 포인터를 고친다. 스택을 옮긴 뒤 포인터나 값이 잘못되던 결함 F-10 · F-156 ~ F-159는 그 표에
+빠지거나 틀린 것이 있거나, 표로 포인터를 고치는 코드가 틀린 경우였다(4.7절).
 
 ### 3.6 panic: unwind도 abort도 아닌 sweep
 
@@ -241,9 +241,10 @@ cl_vm_eval (lib.zig)            CLI도 같은 길: main.zig → cl_vm_eval_path
 거쳐 'OutOfMemory' panic이 된다(`docs/decisions/project_memory_limit.md` 결정 2). [판독]
 
 핵심 구조는 0.4.2와 같다. `execBytecode`는 프로그램이 끝나거나 Zig가 처리할 일이 생길 때까지 도는 함수다. 드문 일(스택
-확장, panic, 중단, 대기)이 생기면 `RETURN(code)`로 루프를 떠나고, `exec_auto`가 처리한 뒤 같은 `pc`/`fp`로 다시
-들어간다. `exec_auto`의 주석이 이유를 적는다: "To reduce the amount of code inlined in the hot loop, handle
-StackOverflow at the top and resume execution."(`src/thread.zig:957`)
+확장, panic, 중단, 대기)이 생기면 `RETURN(code)`로 루프를 떠나 `exec_auto`로 돌아온다. `exec_auto`가 처리한 뒤 같은
+`pc`/`fp`로 다시 들어가는 것은 스택 확장뿐이다. panic과 중단은 unwind한 뒤 오류로 끝난다. 대기는 `error.Await`로 나가고,
+호스트가 resume할 때 이어진다. `exec_auto`의 주석이 이유를 적는다: "To reduce the amount of code inlined in the hot
+loop, handle StackOverflow at the top and resume execution."(`src/thread.zig:957`)
 
 ### 4.2 Zig와 C의 경계: padding과 comptime 검사
 
@@ -533,7 +534,7 @@ MIR 코드 생성기의 `widthBin`과 `.idiv` 분기다(`src/mir_bc.zig:1950` ~ 
 는 셈이다.
 
 그래도 본문 시간은 0.4.3 → 0.5.10에서 그대로다(`project_startup_compile_cost.md`의 본문 시간 표: fib 19.3 → 20.4 ms, for
-27.0 → 27.8 ms, M1 Max). dispatch와 메모리 접근이 지배적인 인터프리터에서 검사 비용이 상대적으로 작다는 3.3절의 논거가
+27.0 → 27.8 ms, M1 Max). dispatch와 메모리 접근이 지배적인 인터프리터에서 검사 비용이 상대적으로 작다는 2.2절의 논거가
 측정으로 뒷받침되는 셈이다. 다만 fib의 0.4.3 → 0.5.0 사이 +1.2 ms(약 6%)가 검사 명령 때문인지는 가르지 않았다. [문서]
 
 컴파일 타임 평가(`cte`)도 같은 결과를 낸다. 넘치는 상수 식은 'Integer overflow.' 컴파일 오류이고(실험 E4), 폭 이상의
@@ -650,8 +651,9 @@ pub fn growStackAuto(self: *Thread, handle_panic: bool) !void {
 변수"(may-live 집합)와 인자로 만든다. 만든 레이아웃은 `push_site_ptr_layout`(`src/bc_emit.zig:1399`)이 `ptr_table`에
 적는다.
 
-0.4.2 이후 0.5.10까지 이 표의 결함이 다섯 번 드러났고, 0.5.12 ~ 0.5.13에 넷이 더 드러났다. [문서:
-`project_stack_ptr_patch.md`, `docs/releases/0.4.13.md` · `0.5.12.md` · `0.5.13.md`]
+0.4.2 이후 0.5.10까지 이 보정의 결함이 다섯 번 드러났고, 0.5.12 ~ 0.5.13에 넷이 더 드러났다. 그 넷 가운데 N-77은
+`ptr_table`의 결함이 아니다. VM 루프와 프레임 걷기가 옛 스택을 쥐고 있던 경우다. [문서: `project_stack_ptr_patch.md`,
+`docs/releases/0.4.13.md` · `0.5.12.md` · `0.5.13.md`]
 
 | 발견 | 결함 | 수정 |
 |---|---|---|
@@ -855,7 +857,7 @@ panic이 아닌데 같은 sweep으로 끝나는 길이 하나 더 있다. 프로
   `DONE << self.id`를 하는 프로그램이다. 0.5.13에서는 `end`를 찍은 뒤 틀린 진단 'Reference cycle: 1 heap object is still
   alive after the program ended: `RawBuffer` x1. ...'로 끝난다(종료 1, Linux musl도 같음). `f3dd45bc` 빌드는 선언
   역순으로 소멸해 `end`만 찍고 종료 0이다. 순서가 반대라서 소멸한 전역 변수를 쓰게 되는 프로그램은 그 빌드가 'Cannot use
-  the global `done`: it is deinitialized already. ...' panic으로 막는다(`vm.zCheckGlobal`, 0.5.13에는 없는 검사).
+  the global `done`, which is already deinitialized. ...' panic으로 막는다(`vm.zCheckGlobal`, 0.5.13에는 없는 검사).
 
 #### 예제로 보기: 소멸자가 도는 끝과 돌지 않는 끝
 
@@ -1020,7 +1022,8 @@ main 스택             Fiber.resume → drive → main            FIBER_RESUME 
   가리키게 바꾸고 fuel도 채운다(`src/worker.zig:361`).
 
   `cl_vm_interrupt`(`src/lib.zig:465`)는 `@atomicStore(..., 1, .release)`를 한 번 하고 `notifyProgressFromSignal()`로
-  잠든 대기자를 깨운다. 값 2는 "main이 panic으로 멈추는 중"이라는 뜻이고 spawn 스레드를 세우는 데 쓴다.
+  잠든 대기자를 깨운다. 값 2는 "main 스레드가 멈추는 중(panic, fuel 소진)이고 spawn 스레드가 끝나기를 기다린다"는
+  뜻이고(`src/vm.h:827`), spawn 스레드를 세우는 데 쓴다.
 - `fuel`은 스레드별 `i64`이고 eval 시작마다 `fuel_limit > 0 ? fuel_limit : INT64_MAX`로 채운다(`resetFuel`,
   `src/thread.zig:954`). 무제한도 같은 감소 분기를 지나므로 분기 수가 늘지 않는다. `--fuel < 0`이므로 fuel N은 검사점
   N개를 통과시키고 N+1번째에서 멈춘다(F-42, 0.4.4에서 이 의미로 문서 확정).
@@ -1426,9 +1429,9 @@ ms, fib 26.7 ms였다.
 비교를 위해 같은 기계에서 다른 구현의 fib(30) 본문 시간도 이번에 다시 쟀다(15회 중앙값). Lua 5.5.1은 48.5 ms, LuaJIT
 인터프리터(`-joff`)는 35.4 ms, LuaJIT(JIT)는 5.8 ms, CPython 3.15.3은 74.1 ms다.
 
-Cyber의 21.2 ~ 21.4 ms는 인터프리터들보다 빠르지만 공정한 비교는 아니다. Cyber의 인라이너는 재귀를 한 단계 펼쳐 실제
-`call` 수를 절반 가까이로 줄인다(4.5절의 덤프). 또 정적 타입이라 덧셈 명령에 태그 검사가 없다. 동적 언어 VM과의 차이는
-dispatch 구조보다 이 두 요인에서 온다고 보는 것이 맞다. 다만 분리해 재지는 않았다.
+Cyber의 21.4 ms는 인터프리터들보다 빠르지만 공정한 비교는 아니다. Cyber의 인라이너는 재귀를 한 단계 펼쳐 실제 `call`
+수를 절반 가까이로 줄인다(4.5절의 덤프). 또 정적 타입이라 덧셈 명령에 태그 검사가 없다. 동적 언어 VM과의 차이는 dispatch
+구조보다 이 두 요인에서 온다고 보는 것이 맞다. 다만 분리해 재지는 않았다.
 
 플랫폼에 따른 차이는 두 가지다.
 
@@ -1942,8 +1945,8 @@ rc=0
 - 한도에 걸린 eval 뒤에도 같은 VM이 계속 돈다.
 
 이 장의 0.4.2 판에서는 `os.cmd`의 중단도 넣으려 했으나, 이 호스트의 기본 모듈 로더에 `os`가 없어 뺐다. 0.5.13에서도
-`use os`는 'CompileError: Failed to load module: os'다(실행 확인). 이 실험에 없는 두 경로는 저장소의 테스트가 덮는다.
-[판독]
+`use os`는 'CompileError: Failed to load the module `os`.'다(실행 확인). 이 실험에 없는 두 경로는 저장소의 테스트가
+덮는다. [판독]
 
 - `os.cmd`의 중단: `src/cli.zig:646`의 "cl_vm_interrupt stops a running os.cmd and its programs."
 - 0.5.13의 C 콜백 안 멈춤: `src/cli.zig:808`의 "A stop in a C callback returns zeroes to C and stops the eval when the C
@@ -1993,7 +1996,7 @@ FFI 없는 빌드에서 panic하는 결함(D-3) 때문이었다. 그 결함은 0
 | 0.5.13 `e76d3d18` | 시작 전 fiber의 뿌리 프레임(base 없음)에서 스택을 키울 때의 crash(N-100) | 시험 `concurrency/fiber_entry_stack_grow.cy` |
 | 0.5.13 `391697a3` | C 콜백 안에서 스택 성장, panic, 멈춤이 안전해짐: `CALL_HOST`의 `stack` 재계산과 호출 뒤 멈춤 검사, 걷기가 호스트 프레임을 지남(N-77 · N-108) | `docs/releases/0.5.13.md` |
 | 0.5.13 `76942dd2` | spawn 스레드의 panic이 그 스레드가 등록한 호스트 정리를 부름(`runThreadCleanups`, N-59) | 4.8절 |
-| 0.5.13 뒤 `79662d1f`, `f3dd45bc` | 전역 변수를 선언 역순으로 소멸하고, 소멸한 전역 변수를 쓰면 panic(N-134), 순환 panic이 힙을 쓸기 전에 spawn 스레드를 멈춤(N-124). 0.5.13에서는 둘 다 열려 있다 | 4.8절, `docs/releases/unreleased.md` |
+| 0.5.13 뒤 `79662d1f`, `f3dd45bc` | 전역 변수를 선언 역순으로 소멸하고, 소멸한 전역 변수를 쓰면 panic(N-134), 순환 panic이 힙을 쓸기 전에 spawn 스레드를 멈춤(N-124). 0.5.13에서는 둘 다 열려 있다 | 4.8절, `docs/releases/0.5.14.md` |
 
 방향은 일관된다. 0.4.x 전반은 "호스트를 죽이는 경로"(F-03, F-11, F-40, F-41, F-220)와 "조용히 틀린 값"(F-10, F-82,
 F-160)을 닫았다. 0.4.x 후반 ~ 0.5.x는 그 위에 의미를 정했다(overflow, float 변환, 오류 집합 검사, 시프트 횟수).
@@ -2073,10 +2076,10 @@ VM 구조 자체(dispatch, 프레임, `RETURN(code)` 탈출)는 0.4.2와 같다.
    있으므로 128 MiB 예약은 64비트에서 싸다. wasm32에는 쓸 수 없다.
 6. 메모리 한도의 정확도. `fits`와 할당이 원자적이지 않고, 컴파일 단계와 호스트 함수의 할당은 막지 않는다. 한도는 "넘으면
    panic"이 아니라 "다음 성장에서 panic"이므로 상한이 엄격하지 않다. 측정한 초과는 여유의 절반 이하다(결정 문서).
-7. 아키텍처별 의미 차이를 남기지 않는 방법. F-160(AVX2 asm), F-220(`idiv`), F-222(`cvttsd2si`류), 1번의 시프트는 모두
-   "한 아키텍처에서만 드러나는 결함"이었고 지금은 모두 닫혔다. 6절의 실험은 aarch64에서 돌렸고, E1 · E3의 프로그램과
-   E2의 `int.min / -1`은 배포 Linux x86_64 바이너리로도 같은 출력을 확인했다 [실행]. x86_64 CI에서 behavior 테스트가
-   도는 것이 현재의 방어선이다.
+7. 아키텍처별 의미 차이를 남기지 않는 방법. F-160(AVX2 asm), F-220(`idiv`), F-222(`cvttsd2si`류)는 모두 "한
+   아키텍처에서만 드러나는 결함"이었고 지금은 모두 닫혔다. 1번의 시프트도 C의 UB에 기댔지만, 고치기 전의 값은 aarch64와
+   x86_64에서 같았다. 6절의 실험은 aarch64에서 돌렸고, E1 · E3의 프로그램과 E2의 `int.min / -1`은 배포 Linux x86_64
+   바이너리로도 같은 출력을 확인했다 [실행]. x86_64 CI에서 behavior 테스트가 도는 것이 현재의 방어선이다.
 8. 죽은 코드. `vm.h`의 NaN-boxing 매크로, `value.zig`의 없는 메서드를 부르는 함수들, `runtime.zig`의 `prepThrowError`,
    `SAVE_STATE` · `RESTORE_STATE`는 0.5.11이 지웠다(D-2 닫힘). 남은 것은 컴파일되지 않는 `switch` 경로 하나다(D-4, S-1).
    Zig의 lazy analysis 덕에 "컴파일된다"가 "옳다"를 뜻하지 않는다는 교훈은 그대로다. C 쪽 `#else` 분기도 같은 처지여서,
@@ -2113,8 +2116,8 @@ VM 구조 자체(dispatch, 프레임, `RETURN(code)` 탈출)는 0.4.2와 같다.
 
 잃는 것은 슬롯의 의미다. 런타임은 슬롯에 무엇이 들었는지 모른다.
 
-- 스택 이동은 `ptr_table`(`push_site_ptr_layout`)에, panic 정리는 힙 페이지 순회에 기댄다. 표의 누락이 곧 메모리
-  오류다(F-10, F-156 ~ F-159, 0.5.12 ~ 0.5.13의 N-77 · N-86 · N-89 · N-95).
+- 스택 이동은 `ptr_table`(`push_site_ptr_layout`)에, panic 정리는 힙 페이지 순회에 기댄다. 표의 누락이나 오류가 곧
+  메모리 오류다(F-10, F-156 ~ F-159, 0.5.12의 N-86 · N-89 · N-95).
 - 좁은 정수의 위쪽 비트가 미정이라는 규약이 생기고, 그것을 어긴 명령이 조용히 틀린다(F-82).
 - 디버깅 도구도 값을 스스로 출력할 수 없다. 덤프는 타입 정보를 따로 읽어야 한다.
 
@@ -2242,7 +2245,7 @@ Go는 GC가 쓰는 stack map(각 safepoint에서 어느 슬롯이 포인터인�
   `project_string_index_simd.md`, `project_startup_compile_cost.md`, `project_os_cmd.md`, `project_schedule.md`,
   `project_direction.md`, `project_mid_ir.md`, `project_spawn_globals.md`, `project_program_deinit_order.md`.
 - 릴리스: `docs/releases/0.4.4.md`, `0.4.5.md`, `0.4.13.md`, `0.4.14.md`, `0.4.21.md`, `0.5.0.md`, `0.5.10.md`,
-  `0.5.11.md`, `0.5.12.md`, `0.5.13.md`, `unreleased.md`(N-124 · N-134).
+  `0.5.11.md`, `0.5.12.md`, `0.5.13.md`, `0.5.14.md`(N-124 · N-134).
 - 발견 표: [10-findings-register.md](10-findings-register.md)(F-03, F-05, F-09, F-10, F-11, F-31, F-40 ~ F-42, F-61 ~
   F-63, F-82, F-156 ~ F-160, F-208, F-219, F-220, F-222. O-22, S-1 ~ S-3, 6절의 N-2 · N-59 · N-77 · N-86 · N-89 · N-95 ·
   N-100 · N-108 · N-124 · N-134 · N-139).

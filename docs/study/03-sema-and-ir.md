@@ -315,7 +315,7 @@ compileInner                                                    compiler.zig:985
 - 분기 안에서 move한 변수는 합류점에서 죽은 것으로 둔다. 런타임 drop flag는 없다.
 - borrow의 끝은 소스 텍스트 스캔(`lastNamingStmt`)이라는 "미리 보기"로 근사한다.
 
-6.12절의 `forward_move.cy`가 그 모습이다.
+6.11절의 `forward_move.cy`가 그 모습이다.
 
 둘째, 결정은 처음 만난 자리에서 내려야 한다. 정수 리터럴의 폭, `none`의 Option 타입, 템플릿 인자, lambda 매개변수 타입이
 모두 그 시점의 기대 타입이나 앞서 확정된 인자로 정해진다. 뒤에서 알게 된 정보로 앞의 결정을 고치지 않는다. 그래서 인자는
@@ -341,8 +341,9 @@ sema의 실제 모양이다. 식 분석 경로에서 찾은 자리는 여섯이�
 - 템플릿 후보의 lambda 인자가 매개변수 모양에 맞지 않을 때(`matchTemplateArg`의 `lambda_mark`,
   `src/sema_func.zig:2568`).
 
-식 분석 밖에도 같은 꼴이 있다. `resolveCarriedTypes`(`src/compiler.zig:2746`)와 그 뒤의 carried 본문 검사는 세션의 앞선
-컴파일이 남긴 타입 · 본문을 다시 풀어 보고, 실패하면 리포트와 스택을 되돌린다. `dropFailedExpansions`(`:2797`, 0.5.13,
+식 분석 밖에도 같은 꼴이 있다. `resolveCarriedTypes`(`src/compiler.zig:2746`)는 세션의 앞선 컴파일이 남긴 타입을 다시
+풀어 보고, 실패하면 리포트를 지우고 그 타입을 버린다. 그 뒤의 `semaCarriedFuncs`(`:2849`)는 남은 본문을 다시 검사한다.
+템플릿 인스턴스의 본문이 실패하면 리포트를 지우고 스택도 `StackMark`로 되돌린다. `dropFailedExpansions`(`:2797`, 0.5.13,
 N-131)는 실패한 템플릿 확장을 다음 입력으로 넘기지 않는다. 다만 이것들은 투기가 아니라 실패한 컴파일의 뒷정리다.
 
 되돌리기는 sema의 모든 부작용을 덮지 않는다. 코드 판독으로 하나를 확인했다. IR 생성자
@@ -438,7 +439,7 @@ bidirectional이라고 부를 수 있는가. 판정 근거는 세 가지다.
   것과 같은 모양이다.
   - `none`은 `target_t`가 없으면 'Cannot tell the type of `none` here. Write the option
     type.'이다(`src/sema_expr.zig:1031`).
-  - 결과 타입을 추론하는 lambda가 `none` · `{...}` · `.name`만 돌려주면 'Can not infer the result type of the lambda:
+  - 결과 타입을 추론하는 lambda가 `none` · `{...}` · `.name`만 돌려주면 'Cannot infer the result type of the lambda.
     ...'이다(`:4225`).
   - 추론 lambda(`|x| ...`)는 기대 타입이 함수 타입이 아니면 매개변수 타입을 얻지 못한다(`inferLambdaSig` `:4249`,
     `isLambdaTarget` `:4281`).
@@ -580,10 +581,11 @@ exit=0
 
 `semaBinExpr`는 왼쪽이 정수 리터럴이면 오른쪽을 `semaExprHint(right_n, expr.target_t)`로 먼저
 분석한다(`src/sema_expr.zig:3333`). 아니면 `semaArithLeft`가 같은 힌트를 가장 왼쪽 피연산자에 넘긴다(`:3401`). 이때
-오른쪽 피연산자의 기대 타입은 바깥의 것이 아니라 왼쪽의 타입이다. 그 결과 `+`의 두 항을 바꾸면 값이 달라진다.
+오른쪽 피연산자의 기대 타입은 바깥의 것이 아니라 왼쪽의 타입이다. 그 결과 `+`의 두 항을 바꾸면 값이 달라진다(N-151,
+0.5.14 뒤 고침: 리터럴만의 식에만 힌트가 닿는다).
 
 `var d i8 = 3 * 4`처럼 폭을 정하는 데는 이 힌트가 필요하다. 없으면 `3 * 4`가 `int`가 되어 `i8`에 들어가지 않는다. 지역
-변수 `n int`를 쓴 `n + 100`은 'Expected type `i8`, got `int`.'다(실행 확인). 정수 폭에서는 힌트가 없었다면 컴파일
+변수 `n int`를 쓴 `n + 100`은 'Expected type `i8`, found `int`.'다(실행 확인). 정수 폭에서는 힌트가 없었다면 컴파일
 오류였을 식을 받아 줄 뿐이지만, `float`에서는 나눗셈의 뜻이 바뀐다.
 
 Go의 untyped constant는 이 자리를 다르게 푼다. `7 / 2`는 문맥과 상관없이 정수 상수 나눗셈 3이고, 그 상수가 나중에
@@ -677,7 +679,7 @@ matchFuncSymAll (:1147)
        컴파일 타임 호출(req_value)에도 정확 일치 패스가 있다(:1190-1205, 0.5.11)
   2. 변환 일치 패스, span 없이 → span 허용    :1212-1262
        선언 순서대로 처음 맞는 후보. 단 두 가지가 순서보다 앞선다:
-       - 한 글자 문자열 리터럴을 rune으로 받을 후보는 각 패스에서 뒤로 미룬다(literalRound, N-32). 정수 리터럴 식을 float로 받을 후보도 같다(N-150)
+       - 한 글자 문자열 리터럴을 rune으로 받을 후보는 각 패스에서 뒤로 미룬다(rune_rounds :1211, N-32). 정수 리터럴 식을 float로 받을 후보는 미루지 않는다(N-150, 0.5.14 뒤 고침)
        - 더 좁은 꼴의 템플릿 후보(`?%T`는 `%T`보다, `Future[%E!%T]`는 `Future[%T]`보다)를 먼저 맞춘다
          (tryNarrower :1287)
        컴파일 타임 호출(req_value)은 matchOverloadedFuncCt.
@@ -693,13 +695,15 @@ matchFuncSymAll (:1147)
 
 예외는 검사가 건너뛰는 인자다. 0.5.10에서는 인자가 호출식 · lambda · 블록이면 건너뛰었다. 그래서 `h(get())`이 `?int` ·
 `!int` 두 후보 가운데 먼저 선언한 쪽으로 갔다(10장 O-23). 0.5.11(`2aa23e90`)이 호출식을 닫았다. 호출식은 리터럴과 달리
-타입이 매개변수에 따라 달라지지 않으므로, 기대 타입 없이 한 번만 분석하고(`Argument.probe_resolved`) 후보마다 그 결과가
-맞는지만 본다. 6.2절 `overload_hole.cy` · `overload_hole2.cy`가 이제 둘 다 'The call is ambiguous'인 것을 실행으로
-확인한다.
+대개 타입이 매개변수에 따라 달라지지 않으므로, 기대 타입 없이 한 번만 분석하고(`Argument.probe_resolved`) 후보마다 그
+결과가 맞는지만 본다. 6.2절 `overload_hole.cy` · `overload_hole2.cy`가 이제 둘 다 'The call is ambiguous'인 것을
+실행으로 확인한다.
 
-남은 예외는 lambda · 블록 인자와 "그 밖의 식"이다. `h(get() + 1)`이나 `h(if (c) get() else 4)`처럼 호출식이 아닌 합성
-식은 여전히 검사를 건너뛰고 2단계의 선언 순서가 의미를 정한다(6.2절 `overload_hole3.cy`, 실행 확인). 결정 문서가 "람다 ·
-블록과 그 밖의 식(`a + b`, `x!`)은 전처럼 건너뛴다"로 적어 둔 범위다(`project_overload_exact_match.md` "호출식 인자").
+남은 예외는 lambda · 블록 인자, "그 밖의 식", 기대 타입 없이는 분석에 실패하는 호출식이다. 마지막 것은 기대 타입에서
+추론하는 템플릿 호출이 그 예이고, `checkAmbiguousCallArgs`가 리포트를 지우고 검사를 건너뛴다. `h(get() + 1)`이나
+`h(if (c) get() else 4)`처럼 호출식이 아닌 합성 식은 여전히 검사를 건너뛰고 2단계의 선언 순서가 의미를 정한다(6.2절
+`overload_hole3.cy`, 실행 확인). 결정 문서가 "람다 · 블록과 그 밖의 식(`a + b`, `x!`)은 전처럼 건너뛴다"로 적어 둔
+범위다(`project_overload_exact_match.md` "호출식 인자").
 
 (2) "더 구체적"의 정의가 작다. `moreSpecificSig`는 매개변수마다 같거나 `T`가 `?T` · `!T`의 자식일 때만 참이다. C++의
 승격 > 변환 순위도, Julia의 타입 격자 위 subtype 관계도 없다. 대신 `interchangeableSigs`가 "설계상 모호하지 않은 쌍"을
@@ -858,7 +862,8 @@ exit=0
 맨 리터럴에는 이 문제가 없다. `literal_fits_exact`(`src/sema_func.zig:2891`)가 정수 리터럴의 정확 일치를 정수 매개변수로
 제한하기 때문이다. 그 검사는 인자 노드가 리터럴 자신일 때만 걸리고, 리터럴로 이뤄진 식은 보지 않는다. 6.2의
 `overload_hole3.cy`가 보인 순서 의존은 감싸는 타입만 바꾸지만, 여기서는 계산 결과가 바뀐다. 가장 왼쪽 피연산자가
-변수면(`n / 2`) 타입이 힌트에 흔들리지 않아 다시 순서와 무관해진다. 0.5.10에서도 출력이 같다.
+변수면(`n / 2`) 타입이 힌트에 흔들리지 않아 다시 순서와 무관해진다. 0.5.10에서도 출력이 같다. 0.5.14 뒤에는 정수 리터럴
+식도 정수 후보를 먼저 고르도록 고쳤다(N-150).
 
 ### 4.5 템플릿 인자 추론과 lambda 결과 타입 추론
 
@@ -887,7 +892,7 @@ lambda 인자는 `resolveInferLambdaArg`(`:2240`)가 따로 다룬다. 매개변
 함수 타입(`f fn(T) -> %U`)이고 인자가 타입을 적지 않은 lambda면 다음 순서로 처리한다.
 
 1. 함수 타입을 지금까지 묶인 매개변수로 평가한 힌트(`evalParamTypeHint`)에서 시그니처를 얻는다. lambda 매개변수 자리에
-   아직 묶이지 않은 infer 매개변수가 남아 있으면 'Can not infer the template parameter `T` from the lambda for `f`. ...'
+   아직 묶이지 않은 infer 매개변수가 남아 있으면 'Cannot infer the template parameter `T` from the lambda for `f`. ...'
    오류다(`:2288`). 6.3절의 `lambda_order.cy`가 그 예다.
 2. 결과 타입의 모양을 매개변수 타입 식에서 읽는다(`inferRetForm` `:2310`). `!%U`면 `.result`, `?%U`면 `.option`, 그 밖은
    `.plain`이다. overload 후보 사이에서는 늘 `.plain`이다. 이때는 lambda가 매개변수의 모양 그대로여야 후보가 맞는다.
@@ -900,8 +905,8 @@ lambda 인자는 `resolveInferLambdaArg`(`:2240`)가 따로 다룬다. 매개변
 - 첫 번째 검사는 시그니처 없이 돈다(`Proc.infer_ret_block`). 각 `return` 값을 기대 타입 없이 분석해 타입을 적는다. 첫
   값의 타입이 결과 타입 `U`다. `T` 뒤에 자식 타입이 같은 `!T`가 오면 `!T`로 올린다.
 - `return none`은 값 없이 표시만 한다(`infer_ret_none`). 다른 값이 있으면 결과 타입은 `?U`이고, 없으면 오류다.
-- `{...}`와 `.name`은 타입이 없으므로 표시만 한다(`infer_ret_untyped`). 다른 값이 없으면 위의 'Can not infer the result
-  type of the lambda' 오류다.
+- `{...}`와 `.name`은 타입이 없으므로 표시만 한다(`infer_ret_untyped`). 다른 값이 없으면 위의 'Cannot infer the result
+  type of the lambda. ...' 오류다.
 - `return error.X`나 밖으로 나가는 `!`는 `infer_ret_bang`으로 표시한다. `U`가 이미 `!T`나 `error`가 아니면 결과 타입은
   `!U`다.
 - `never` 값(`return panic(...)`)은 세지 않는다. 값 없는 `return`만 있으면 `void`다.
@@ -927,8 +932,9 @@ block binds the result type from its `return` values")이 그 귀결을 적는�
 2. 왼쪽이 `int`나 `raw`면 왼쪽 타입을 목표로 오른쪽을 분석한다. 오른쪽이 float이면 왼쪽을 float로 올린다(0.4.20의 대칭
    변환, `project_number_operands.md`). 폭이 다르면 넓은 쪽으로 맞춘다. 결과 노드는 `add` · `imul` 등 전용 노드이고, 둘
    다 상수면 `fold_const_int`(`:2991`)가 접는다.
-3. 왼쪽이 `float`면 오른쪽이 다른 수 타입일 때 넓힌다. 오른쪽이 수가 아니면 'Expected `float`, found `str`.' 오류다(실행
-   확인). 이 검사가 없던 때(F-196 전)에는 오른쪽의 비트를 float로 읽었다.
+3. 왼쪽이 `float`면 오른쪽이 다른 수 타입일 때 넓힌다. 오른쪽이 수가 아니면 1번과 마찬가지로 모듈 수준 연산자 함수를
+   먼저 찾고(`semaArithOp` → `semaFreeOp`), 없으면 'Expected `float`, found `str`.' 오류다(실행 확인). 이 검사가 없던
+   때(F-196 전)에는 오른쪽의 비트를 float로 읽었다.
 4. 사용자 타입의 연산은 newtype 필드 연산(`fieldOpOf` `:3681`), 왼쪽 타입의 연산자 메서드(`opMethodSym` `:3755`), 모듈
    수준 연산자 함수(`freeOpSym` `:3836`)를 차례로 찾는다. 연산자 메서드의 이름은 연산자 문자열 그대로다. 모듈 수준
    함수는 피연산자 타입을 선언한 모듈에서만 찾는다(0.4.21, `project_operator_lookup.md`).
@@ -1022,7 +1028,7 @@ borrow 타입은 등록하지 않는다. 그래서 끌어올림이 없는 식의
 하나다. 결과는 6.5절 `eval_order.cy`에서 볼 수 있다.
 
 SSA나 A-normal form은 모든 중간값에 이름을 붙인다. 0.4.8의 방식은 필요한 만큼만 늦게 이름을 붙인다. 대가는 경계 조건이
-많다는 것이다. 0.5.10의 결정 문서는 "한계"로 넷을 열거했다.
+많다는 것이다. 0.5.10의 결정 문서에서 넷을 볼 수 있다. 앞의 둘은 "한계" 절에, 뒤의 둘은 "구현" 절에 있다.
 
 - 인덱스식과 대입의 좌우 사이는 등록하지 않는다.
 - 자리 식 `x + bump(&x).get()`의 `x`는 나중에 읽힌다.
@@ -1239,13 +1245,13 @@ exit=0
 
 cte가 지원하는 문장은 `evalStmt`(`src/cte.zig:673-760`)의 `switch`에 있는 것이 전부다. 대입과 복합 대입, `var` 선언,
 지역 `const`, 다중 대입, `for` 범위, `switch`, `if`, `return`, 식 문장, 컴파일 타임 문장, `pass`다. `while`과 이터레이터
-`for`는 없다('Inline eval: Unsupported whileCondStmt.'). 식에서는 문자열 보간(`stringt`)과 lambda(`lambda_expr`)가
-'Unsupported compile-time expression' 오류다(6.7절에서 실행 확인).
+`for`는 없다('Inline eval: Unsupported whileCondStmt.'). 식에서는 문자열 보간(`stringt`)과 lambda(`lambda_expr`)가 'This
+compile-time expression is not supported: ...' 오류다(6.7절에서 실행 확인).
 
 깊이 한도는 두 가지다(`src/sema_resolve.zig:541-548`, `pushInlineEvalFuncContext` `:594`, F-268). 하나는 호출 깊이
 100(`MaxInlineEvalCalls`)이다. 다른 하나는 스택 한도(`MaxInlineEvalStack`)로, 맨 바깥 호출부터 컴파일러 자신의 스택을 4
-MiB 넘게 쓰면 멈춘다. 스택 사용량은 `@frameAddress()` 차이로 잰다. 둘 다 'Inline eval: The calls are nested too deep.
-...' 오류를 낸다.
+MiB 넘게 쓰면 멈춘다. 스택 사용량은 `@frameAddress()` 차이로 잰다. 둘 다 'The calls at compile time are nested too
+deeply. ...' 오류를 낸다.
 
 0.5.9 전에는 템플릿 확장의 깊이 제한(20, 지금 `:535`)을 같이 썼다. 그래서 `const F = fib(25)`조차 'Maximum resolve depth
 reached.'였고, 한도 안에서도 컴파일러가 세그폴트로 죽을 수 있었다.
@@ -1361,7 +1367,7 @@ const H = half(7)
 ```
 
 ```
-CompileError: Expected type `float`. Found `int`.
+CompileError: Expected type `float`, found `int`.
 
 x03_cte_conv.cy:3:12:
     return n / 2
@@ -1375,7 +1381,8 @@ exit=1
 `return float(n / 2)`로 적으면 두 쪽 모두 `3.0`이다(실행 확인). 런타임 sema는 `semaFitTarget`으로 `int`를 `float`로
 바꾼다. cte의 대응 함수 `evalFitTarget`(`src/cte.zig:1632`)에는 옵션 감싸기와 `EvalStr` · `EvalInt` 변환만 있고 수 타입
 변환이 없다. 0.4.20이 맞춘 것은 이항 연산의 피연산자(`evalFitNumbers`)이고, `return` · `var` · 인자 자리는 그 범위
-밖이다. 언어를 두 번 구현하면 변환표도 두 벌이 된다는 것을 보여 주는 실례다. 여기서는 오류라서 드러난다.
+밖이다. 언어를 두 번 구현하면 변환표도 두 벌이 된다는 것을 보여 주는 실례다. 여기서는 오류라서 드러난다. 0.5.14 뒤에
+cte도 이 변환을 하도록 고쳤다(N-152).
 
 리터럴 이항식의 힌트(4.3)도 cte에는 없다. 이쪽은 오류 없이 결과가 갈린다.
 
@@ -1398,7 +1405,7 @@ exit=0
 런타임은 첫 후보의 매개변수 타입 `float`를 힌트로 받아 `7 / 2`를 `float` 식으로 만든다. cte는 `7 / 2`를 힌트 없이
 `int`로 계산한 뒤 후보와 견주어 `int`를 고른다. 같은 식이 `const` 안과 밖에서 다른 함수를 부르는 것이다. 이런 차이는
 결정 문서가 처방한 차등 시험(같은 함수를 두 쪽에서 실행해 비교)을 overload와 리터럴의 조합까지 넓혀야 잡힌다. 뜻을
-적으면(`g(7.0 / 2)`) 두 쪽이 모두 `float`다(실행 확인).
+적으면(`g(7.0 / 2)`) 두 쪽이 모두 `float`다(실행 확인). 이 차이도 N-152로 0.5.14 뒤에 고쳤다.
 
 #### 예제로 보기: `#if`는 갈래를 검사에서 뺀다
 
@@ -1438,7 +1445,7 @@ value of int
 exit=0
 ```
 
-이 파일 끝에 `print(show_rt[int](&i))` 한 줄을 더하면 `show_rt`의 `x.text()`에서 'Can not find the symbol `text` in
+이 파일 끝에 `print(show_rt[int](&i))` 한 줄을 더하면 `show_rt`의 `x.text()`에서 'Cannot find the symbol `text` in
 `&int`.' + 'While specializing `show_rt[int]` here:'가 난다(실행 확인). `show[int]`는 같은 줄을 갖고도 통과했다.
 
 `if`의 조건도 컴파일 타임에 `false`로 정해지는 값이지만, 분기를 지울지는 sema 뒤의 문제다. sema는 두 분기의 타입을 모두
@@ -1450,7 +1457,7 @@ exit=0
 
 ### 4.9 전역 초기화 순서
 
-전역 변수는 프로그램 시작 때 초기화된다. 0.4.10의 F-88 전에는 초기화식이 부른 함수의 본문을 보지 않았다. 그래서 아직
+전역 변수는 프로그램 시작 때 초기화된다. 0.4.5의 F-88 전에는 초기화식이 부른 함수의 본문을 보지 않았다. 그래서 아직
 초기화되지 않은 전역 변수를 읽는 프로그램이 정의되지 않은 메모리를 읽었다. 정수는 쓰레기 값이 나왔고 관리형은 세그폴트가
 났다. 검토한 방법은 정적 검사, 전역 변수마다 두는 런타임 플래그, 초기화식의 사용자 함수 호출 금지였고, 이 셋 가운데 정적
 검사를 골랐다(`docs/decisions/project_global_init_order.md`). `global_init.zig`는 0.5.10과 줄 번호까지 같다.
@@ -1638,8 +1645,8 @@ CLI는 기본으로 첫 오류에서 멈춘다. `c.reportError`가 리포트를 
 검사는 본문당 최대 10번이다.
 
 문장을 건너뛰면 그 문장 때문에 딸려 나올 오류를 막아야 한다. 건너뛴 `x := ...`는 그 블록을 끝낸다. 나머지는 `x`가
-선언되지 않았다는 오류만 낼 것이기 때문이다. 문장을 건너뛴 블록은 끝에 닿지 않는 것으로 본다. 건너뛴 `return` 때문에
-'Missing return statement.'가 나지 않게 하려는 것이다.
+선언되지 않았다는 오류만 낼 것이기 때문이다. 문장을 건너뛴 블록은 끝에 닿지 않는 것으로 본다. 건너뛴 `return` 때문에 'A
+path through this function ends without a `return`. ...'가 나지 않게 하려는 것이다.
 
 이 방식은 Roslyn이나 rust-analyzer처럼 오류 노드를 품고 한 번에 계속 검사하는 것이 아니라 "실패한 문장을 빼고 처음부터
 다시" 검사하는 것이다. sema 상태(move 표시, borrow 계수)를 문장 중간에서 되살릴 수 없으므로, 본문 단위의 되돌리기를 문장
@@ -1872,8 +1879,8 @@ print(h(get()))     -- 0.5.10: 호출식 인자는 모호성 검사를 건너뛰
 ```
 
 이제 변수 이름을 인자로 쓴 호출(`n := get(); h(n)`, `overload_named.cy`)과 같은 오류가 난다. 제안이 `!int(x)`가 아니라
-`as[!int] get()`인 것은 `!int(x)`가 `not int(x)`로 읽히기 때문이다. O-23은 0.5.11에서 닫혔다. 닫히지 않은 범위는
-호출식이 아닌 합성 식이다.
+`as[!int] get()`인 것은 `!int(x)`가 `not int(x)`로 읽히기 때문이다. O-23은 0.5.11에서 호출식 인자만 닫혔다(10장의 판정은
+"부분"). 닫히지 않은 범위는 호출식이 아닌 합성 식, lambda · 블록 인자, 기대 타입 없이는 분석되지 않는 호출식이다.
 
 ```cy
 -- overload_hole3.cy (get과 두 h는 위와 같다. overload_hole4.cy는 두 h의 선언 순서만 바꿈)
@@ -1971,7 +1978,7 @@ print(rmap(|x| x + 1, []int{1, 2}))
 ```
 
 ```
-CompileError: Can not infer the template parameter `T` from the lambda for `f`. The type of the lambda parameter `x` must be known from the arguments before the lambda. Declare the types of the lambda (`fn(x T) -> U: ...`), or declare `%T type` as its own parameter and pass the type in the call.
+CompileError: Cannot infer the template parameter `T` from the lambda for `f`. The arguments before the lambda must give the type of the lambda parameter `x`. Declare the types of the lambda (`fn(x T) -> U: ...`), or declare `%T type` as its own parameter and pass the type in the call.
 
 lambda_order.cy:8:12:
 print(rmap(|x| x + 1, []int{1, 2}))
@@ -2554,9 +2561,8 @@ Cyber는 합류점에서 변수를 죽은 것으로 두고, move하지 않은 �
 
 | 릴리스 | 변경 | 근거 |
 |---|---|---|
-| 0.4.3 ~ 0.4.5 | 지역 변수 257개 등 u8 한계가 호스트 panic이 아니라 컴파일 오류(F-08, `04096230`). cte 복합 대입(F-20, `02f39e67`). overload 정확 일치 우선(F-21, `cf4aa84a`). `try:` / `else \|err\|:`(F-32, `e2998e91`, IR `tryStmt` 삭제) | `project_compiler_limits.md`, `project_cte_op_assign.md`, `project_overload_exact_match.md`, `project_try_block.md` |
+| 0.4.3 ~ 0.4.5 | 지역 변수 257개 등 u8 한계가 호스트 panic이 아니라 컴파일 오류(F-08, `04096230`). cte 복합 대입(F-20, `02f39e67`). overload 정확 일치 우선(F-21, `cf4aa84a`). `try:` / `else \|err\|:`(F-32, `e2998e91`, IR `tryStmt` 삭제). 전역 초기화 순서와 초기화식의 도달 검사(F-88, `426a42a7`, 0.4.5) | `project_compiler_limits.md`, `project_cte_op_assign.md`, `project_overload_exact_match.md`, `project_try_block.md`, `project_global_init_order.md` |
 | 0.4.8 | 피연산자 left-to-right 평가 보장(F-98) | `project_eval_order.md` |
-| 0.4.10 | 전역 초기화 순서와 초기화식의 도달 검사(F-88) | `project_global_init_order.md` |
 | 0.4.17 | `sema.zig` 15,418줄을 주제별 13개 파일로 분할(동작 변화 없음). 암시적 move, 분기 안 move, 버퍼 재사용 | `project_sema_split.md`, `project_last_use.md` |
 | 0.4.19 | overload에서 맞지 않는 후보(추론 lambda 본문, `none` · `.red`, 템플릿 불일치)를 건너뜀(`soft_fits`, `soft_ret_fits`) | `docs/releases/0.4.19.md` |
 | 0.4.20 | 수 피연산자의 대칭 변환, 컴파일 타임 수 연산을 런타임과 일치(F-196 · F-197 · F-201 · F-206 · F-207) | `project_number_operands.md` |
@@ -2575,7 +2581,7 @@ Cyber는 합류점에서 변수를 죽은 것으로 두고, move하지 않은 �
 - 지역 변수 257개에서 컴파일러 panic: 고침(`04096230`). IR의 지역 변수 번호는 여전히 u8(`LocalVarS.id`,
   `src/sema.zig:47`)이고 한계를 sema가 센다.
 - overload 선언 순서 의존: 정확 일치 우선과 모호성 오류로 대부분 닫힘. 호출식 인자는 0.5.11에서 닫혔고, 이항식 · `if` 식
-  같은 합성 식 인자는 아직 순서에 의존한다(6.2절).
+  같은 합성 식, lambda · 블록 인자, 기대 타입 없이는 분석되지 않는 호출식은 아직 순서에 의존한다(6.2절).
 - overload 롤백 미완(`TODO: Also remove ...`): 그대로(`undoProbe`, `src/sema_func.zig:1686`). 실제 오동작 사례는 여전히
   찾지 못했다.
 - `try ... else err:` 거부: 구현됨(F-32).
@@ -2595,20 +2601,21 @@ Cyber는 합류점에서 변수를 죽은 것으로 두고, move하지 않은 �
    구조적으로 얻는다. Cyber에서 cte는 sema 도중에 불리고(템플릿 인자, 타입 식, `case` 조건), 그 시점에는 해당 함수의
    바이트코드가 없다. 길은 둘이다. (a) 컴파일 타임에 부를 함수를 먼저 sema하고 bc_gen해 VM으로 실행한다. 이 길은 함수
    단위의 재귀적 컴파일이 필요하고 lazy bodies의 reached 모델과 엮인다. (b) cte를 유지하되 차등 테스트를 체계화한다.
-   지금의 `ct_op_assign.cy` 방식을 문법 생성기로 넓히는 것이다. 6.7절의 30배 속도 차는 (a)로 얻을 이득이기도 하다.
+   지금의 `ct_op_assign.cy` 방식을 문법 생성기로 넓히는 것이다. 4.8절의 30배 속도 차는 (a)로 얻을 이득이기도 하다.
 2. 평가 예산(0.5.11에서 닫힘). 0.5.10까지 cte에는 단계 예산이 없었다(O-20). 지금은 컴파일 하나에 반복과 호출
    1,000,000번, 템플릿 인스턴스 50,000개, cte 메모리 한도가 있다(4.8절, 6.7절 `cte_budget.cy`). 남은 질문은 셋이다.
    첫째, 한도가 컴파일 하나에 고정이고 호스트가 줄이거나 늘릴 수 없다. 런타임의 fuel처럼 호스트가 정하는 값이 아니다.
    둘째, 내장 함수 하나가 오래 걸리는 것은 세지 않는다. 셋째, `cl_vm_interrupt`가 컴파일 중에도 듣는지는 이 장에서
    여전히 확인하지 못했다.
 3. 단일 전진 통과의 분석 상한. IR 위 liveness가 있으면 받아들일 수 있는 프로그램이 있다. 반복문 안의 borrow가 다음
-   반복에서 쓰이지 않는 경우, 조건부 사용 뒤의 borrow, 텍스트 스캔이 이름 언급(주석 · 문자열 안)을 과대 계산하는 경우다.
-   마지막 것은 `project_borrow_model.md` "비어휘적 수명"이 안전한 쪽이라고 적은 근사다. 0.5.12의 MIR은 CFG와 지역 변수의
-   lifetime을 이미 계산하므로 그 위에 검사를 얹을 재료는 생겼다. 그러나 MIR은 sema 뒤에, 그것도 닿은 함수에만
-   만들어진다. sema가 borrow 계수를 보며 내리는 결정(버퍼 재사용, 암시적 move)은 그보다 앞선다. 계획 3단계는 MIR 위의
-   데이터 흐름으로 move와 drop을 정리하는데, 검사까지 옮길지는 정해지지 않았다(`docs/specs/2026-12-14-mid-ir-plan.md` 4
-   · 7절). 역으로 지금 구조에서 IR 분석 없이 더 밀 수 있는 한계가 어디인지도 열려 있다. 블록 단위의 요약을 sema가 거꾸로
-   전파하는 것이 한 예다.
+   반복에서 쓰이지 않는 경우, 조건부 사용 뒤의 borrow, 텍스트 스캔이 이름 언급을 과대 계산하는 경우다. 마지막 것은
+   `project_borrow_model.md` "비어휘적 수명"이 안전한 쪽이라고 적은 근사다. 0.5.11부터 주석과 문자열의 글자 부분은 빼고
+   센다(`sema_borrow.codeText`, 10장 S-5). 철자가 같은 리터럴 필드 이름(`P{elem=5}`)은 여전히 언급으로 센다. 0.5.12의
+   MIR은 CFG와 지역 변수의 lifetime을 이미 계산하므로 그 위에 검사를 얹을 재료는 생겼다. 그러나 MIR은 sema 뒤에, 그것도
+   닿은 함수에만 만들어진다. sema가 borrow 계수를 보며 내리는 결정(버퍼 재사용, 암시적 move)은 그보다 앞선다. 계획
+   3단계는 MIR 위의 데이터 흐름으로 move와 drop을 정리하는데, 검사까지 옮길지는 정해지지
+   않았다(`docs/specs/2026-12-14-mid-ir-plan.md` 4 · 7절). 역으로 지금 구조에서 IR 분석 없이 더 밀 수 있는 한계가
+   어디인지도 열려 있다. 블록 단위의 요약을 sema가 거꾸로 전파하는 것이 한 예다.
 4. 투기적 분석의 되돌리기 완전성. `tryRtOverload`와 `undoProbe`가 되돌리는 것은 지역 변수, 문장 꼬리, move, borrow 대출,
    전역 변수 꺼내기, 런타임 exclusivity 기록, cte 단계 수다. 되돌리지 않는 것은 arena의 식 노드,
    `FuncInfo.reached`(S-9), 참조 기록(`record_refs`, LSP), 템플릿 인스턴스 캐시, 평가 순서 대기열의 일부(`seqValidate`가
@@ -2665,7 +2672,7 @@ A: 인자 순서가 결과를 바꾸는 것으로 드러난다. `%T`는 선언 �
 is already declared. ...'다. 뒤의 `T` 인자는 묶인 타입으로의 변환 검사를 받는다. 그래서 `fn pair(a %T, b T)`에서
 `pair(1.5, 2)`는 통과하고 `pair(2, 1.5)`는 'Expected type `int`, found `float`.'다(4.5절). 별칭이 펼쳐져 같은 `%T`가 두
 번 나올 때도 첫 출현이 이긴다(`inferCtArgs`의 `hasCtParam` 분기, `src/sema_func.zig:3216`). lambda처럼 타입을 스스로
-내지 못하는 인자는 타입을 묶는 인자 뒤에 와야 한다('Can not infer the template parameter `T` from the lambda ...').
+내지 못하는 인자는 타입을 묶는 인자 뒤에 와야 한다('Cannot infer the template parameter `T` from the lambda ...').
 
 HM이라면 두 출현을 같은 변수로 놓고 모든 제약을 모은 뒤 풀어 순서와 무관했을 것이다. 대신 Cyber는 암시적 변환과
 overload를 같은 틀 안에 둘 수 있다.
@@ -2686,9 +2693,9 @@ A: 모호성 검사는 모든 후보를 probe로 맞춰 보고 되돌린다. 호
 템플릿 인스턴스를 만들거나 문장을 끌어올리는 등 되돌리기 어려운 흔적을 남길 수 있어 probe하지 않았다(`isProbeSafeArg`).
 그래서 `h(get())`이 선언 순서에 따라 `option`과 `result`로 갈렸다.
 
-0.5.11은 호출식의 타입이 매개변수에 따라 달라지지 않는다는 점을 썼다. 기대 타입 없이 한 번만 분석하고 후보마다 그 결과가
-맞는지만 본다(`checkAmbiguousCallArgs`). 여전히 건너뛰는 것은 lambda · 블록과, 이항식 · `if` 식 같은 합성 식이다.
-6.2절의 `h(get() + 1)`은 지금도 선언 순서를 따른다.
+0.5.11은 호출식의 타입이 대개 매개변수에 따라 달라지지 않는다는 점을 썼다. 기대 타입 없이 한 번만 분석하고 후보마다 그
+결과가 맞는지만 본다(`checkAmbiguousCallArgs`). 여전히 건너뛰는 것은 lambda · 블록, 이항식 · `if` 식 같은 합성 식, 기대
+타입 없이는 분석되지 않는 호출식이다. 6.2절의 `h(get() + 1)`은 지금도 선언 순서를 따른다.
 
 ### Q5. lazy function bodies가 사용자 코드에는 적용되지 않는 이유는? Zig와 무엇이 다른가?
 
@@ -2700,8 +2707,9 @@ A: 사용자에게 보이는 의미를 바꾸지 않기 위해서다. Zig는 참
 
 ### Q6. lazy bodies의 "닿음" 판정을 IR 생성자(`ir.Buffer.newExpr`)에 둔 것의 장단점은?
 
-A: 장점은 완전성의 논거가 단순해진다는 것이다. 함수를 가리키는 IR은 모두 그 생성자를 지나므로, "IR이 이름을 대는 참조"는
-하나도 빠지지 않는다. 남는 것은 IR 밖의 참조(vtable, 이름으로 찾는 hook, 인스턴스)뿐이고 코드가 그것을 열거해 처리한다.
+A: 장점은 완전성의 논거가 단순해진다는 것이다. 함수를 가리키는 IR은 모두 `newExpr`를 지나거나, `.release`의 소멸자
+함수라면 `newStmt`를 지나므로(4.10절), "IR이 이름을 대는 참조"는 하나도 빠지지 않는다. 남는 것은 IR 밖의 참조(vtable,
+이름으로 찾는 hook, 인스턴스)뿐이고 코드가 그것을 열거해 처리한다.
 
 단점은 투기적 분석과의 상호작용이다. 버려진 overload 후보나 lambda 첫 검사가 만든 IR도 reached를 켜서, 실제로 쓰이지
 않는 본문이 컴파일된다. 건전성 쪽(과대 근사)이라 허용되는 오차다.
@@ -2711,20 +2719,21 @@ A: 장점은 완전성의 논거가 단순해진다는 것이다. 함수를 가�
 A: 구조가 아니라 규칙과 테스트로 보장한다. 0.4.20의 규칙은 "런타임과 같은 값, 런타임이 panic하는 자리는 같은 문구의
 컴파일 오류"다. 회귀 테스트는 같은 함수를 런타임과 `const`로 실행해 비교한다(`meta/ct_op_assign.cy`).
 
-한계는 언어가 두 번 구현되어 있다는 사실 그 자체다. 새 문장이나 연산이 sema에 들어올 때 cte가 따라가지 않으면
-'Unsupported' 오류가 나거나 다른 값이 나온다. 앞쪽은 덜 나쁘고, F-20 · F-197 같은 뒤쪽은 나쁘다. 지금도 `while`, 문자열
-보간, lambda가 cte에 없다(6.7절). 0.5.11의 시프트 수정(O-22)은 두 엔진을 한 커밋 묶음에서 같이 고쳐야 했던 예다. 자원
-한도도 VM의 fuel과 따로 cte의 단계 한도를 한 번 더 구현해야 했다.
+한계는 언어가 두 번 구현되어 있다는 사실 그 자체다. 새 문장이나 연산이 sema에 들어올 때 cte가 따라가지 않으면 지원하지
+않는다는 오류가 나거나 다른 값이 나온다. 앞쪽은 덜 나쁘고, F-20 · F-197 같은 뒤쪽은 나쁘다. 지금도 `while`, 문자열 보간,
+lambda가 cte에 없다(6.7절). 0.5.11의 시프트 수정(O-22)은 두 엔진을 한 커밋 묶음에서 같이 고쳐야 했던 예다. 자원 한도도
+VM의 fuel과 따로 cte의 단계 한도를 한 번 더 구현해야 했다.
 
 ### Q8. 트리형 IR에서 left-to-right 평가를 보장하는 비용은 어디서 드는가?
 
-A: 식을 분석하다 문장이 끌어올려질 때만 든다. 그때 `seqFlush`가 대기 중인 앞 피연산자를 숨은 지역 변수 `_seq`에 먼저
-계산한다. 상수, 지역 변수 읽기, borrow, 자리 식은 등록하지 않으므로 대부분의 식은 IR이 그대로다. 비용은 지역 변수 하나와
-레지스터 하나(04장)다.
+A: 식을 분석하다 문장이 끌어올려지거나, 뒤 피연산자의 호출이 앞에서 읽을 자리를 바꿀 수 있을 때만 든다. 그때
+`seqFlush`나 `seqSettle`이 대기 중인 앞 피연산자를 숨은 지역 변수 `_seq`에 먼저 계산한다. 상수와 borrow는 등록하지
+않는다. 지역 변수 읽기와 자리 식은 뒤의 호출이 그 자리를 바꿀 수 있을 때만 먼저 계산한다(0.5.11, N-38). 그래서 대부분의
+식은 IR이 그대로다. 비용은 지역 변수 하나와 레지스터 하나(04장)다.
 
 진짜 비용은 구현 복잡도다. 경계 조건(오버로드 실패 뒤 `_seq` 복구, lambda 인자 앞의 방출, 지역 예약 경로의 제외)을 sema
 곳곳에서 지켜야 한다. 0.5.11 ~ 0.5.13은 그 경계 넷(자리 피연산자, 수신자 borrow, callee, 대입의 받는 자리)을 하나씩
-메웠고, 그 가운데 둘은 use-after-free였다(4.7절의 표).
+메웠고, 그 가운데 적어도 둘은 use-after-free였다(4.7절의 표).
 
 ### Q9. 전역 초기화 검사가 "도달 가능성"으로 판정하는 것이 왜 정적 검사로서 적절하고, 어디서 과하게 거부하는가?
 
@@ -2737,14 +2746,15 @@ A: 런타임 플래그는 모든 전역 변수 접근에 비용을 붙이고, �
 
 ### Q10. 단일 통과 구조를 유지하면서 non-lexical borrow 종료의 정밀도를 올리려면 무엇을 바꿔야 하는가?
 
-A: 지금은 borrow의 끝을 소스 텍스트의 마지막 이름 언급 문장으로 근사한다(`lastNamingStmt`). 정밀도를 올리는 길은 둘이다.
+A: 지금은 borrow의 끝을 소스 텍스트의 마지막 이름 언급 문장으로 근사한다(`lastNamingStmt`). 주석과 문자열의 글자 부분은
+0.5.11부터 빼고 본다. 정밀도를 올리는 길은 둘이다.
 
 (1) IR을 만든 뒤 그 위에서 liveness를 계산하는 두 번째 통과를 들인다(Rust의 길). 그러면 borrow checking이 IR 생성과
 분리되어야 한다. 지금 sema가 borrow 계수를 보며 내리는 결정(예: 버퍼 재사용, 암시적 move)도 그 결과를 기다려야 한다.
 
 (2) sema 안에서 블록 단위의 "이 블록 안에서 이름이 쓰이는가" 요약을 AST에서 미리 계산한다. 텍스트 스캔을 AST 스캔으로
-바꾸는 것만으로도 주석 · 문자열 안의 언급을 빼는 정밀도는 얻는다. 그러나 반복문의 다음 반복 같은 제어 흐름 정보는 여전히
-없다.
+바꾸면 리터럴 필드 이름처럼 철자만 같은 언급을 빼는 정밀도를 얻는다. 그러나 반복문의 다음 반복 같은 제어 흐름 정보는
+여전히 없다.
 
 ## 10. 참고
 

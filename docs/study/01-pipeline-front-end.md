@@ -30,9 +30,10 @@ tags:
 `Tokenizer`는 소스 전체를 한 번에 8바이트 토큰의 배열로 자른다. 들여쓰기는 INDENT/DEDENT로 바꾸지 않고, 줄 머리의 공백
 수를 담은 `indent` 토큰 하나로 남긴다. 손으로 쓴 recursive descent parser가 그 배열 위에서 블록 경계, 줄 잇기, 연산자
 우선순위(precedence climbing)를 모두 판단해 청크마다 arena AST를 만든다. `Compiler.compileInner`는 core를 먼저, 사용자
-청크를 그다음에 parse하고 심볼을 예약하고 시그니처를 해석한다. 이어 main을 먼저 sema해 템플릿을 펼친 뒤, 도달한 본문만
-트리 IR → MIR → bytecode로 낸다. MIR은 0.5.12부터 거치며, 트리 IR에서 바로 bytecode를 내던 `bc_gen.zig`는 없다.
-`cyber fmt`, `cyber-lsp`, `cy.parse`도 같은 parser를 쓰고, 편집기 하이라이트용 tree-sitter 문법만 별도로 유지한다.
+청크를 그다음에 parse하고 심볼을 예약하고 시그니처를 해석한다. 이어 main을 먼저 sema해 템플릿을 펼친 뒤, 본문을 트리 IR
+→ MIR → bytecode로 낸다. 사용자 청크는 모든 본문이 대상이고, core와 표준 모듈은 도달한 본문만이다. MIR은 0.5.12부터
+거치며, 트리 IR에서 바로 bytecode를 내던 `bc_gen.zig`는 없다. `cyber fmt`, `cyber-lsp`, `cy.parse`도 같은 parser를 쓰고,
+편집기 하이라이트용 tree-sitter 문법만 별도로 유지한다.
 
 ## 2. 이 장이 다루는 설계 문제
 
@@ -43,7 +44,7 @@ tags:
 1. 블록 구조: 들여쓰기를 문법에 넣을 때 그 정보를 lexer가 해석하는가(Python), lexer와 parser가 함께 해석하는가(Haskell),
    parser가 해석하는가(Cyber).
 2. 문장 경계와 줄 잇기: 줄 끝이 문장을 끝내는 언어에서 "다음 줄이 앞 식을 잇는다"를 어떤 조건으로 판정하는가. 판정이
-   lexer에 있으면(Go, JS) 규칙은 단순하지만 표현이 제한되고, parser에 있으면(Cyber) 표현은 넓지만 도구(tree-sitter)가
+   lexer에 있으면(Go) 규칙은 단순하지만 표현이 제한되고, parser에 있으면(JS, Cyber) 표현은 넓지만 도구(tree-sitter)가
    같은 규칙을 흉내 내기 어려워진다.
 3. 연산자 우선순위: 표 자체(비트 연산을 비교 위에 두는가 아래에 두는가)와 그 표를 해석하는 알고리즘(precedence climbing,
    Pratt). Cyber는 0.4.2 이후 표를 세 번(0.4.11 `not`, 0.5.3 시프트, 0.5.7 비트 연산) 고쳤고, 알고리즘 버그를 두
@@ -106,8 +107,9 @@ Go(언어 명세 "Semicolons")의 규칙은 lexer 쪽에 있다. 입력을 토�
 
 Cyber는 0.5.10에서 "문장보다 깊게 들여 쓴 줄이 `.name` · `.?` · `.*` · `.!name` · `?.name`으로 시작하면 잇는다"를
 골랐다(`docs/decisions/project_chain_continuation.md`). 근거는 블록이 `:` 뒤에서만 열린다는 사실이다. `:` 없이 더 깊게
-들여 쓴 줄은 원래 'Unexpected indentation.' 오류였으므로, 깊이 조건 하나로 이어쓰기를 가려도 기존의 정상 프로그램과
-충돌하지 않는다. 연산자로 시작하는 줄(`a\n    + b`)을 잇는 안은 버렸다. `-` · `*` · `&`가 단항으로도 읽히기 때문이다.
+들여 쓴 줄은 원래 'Unexpected indentation.' 오류였으므로, 깊이 조건 하나로 이어쓰기를 가려도 기존의 정상 프로그램과 거의
+충돌하지 않는다. 예외는 호출 인자에서 줄 끝을 구분자로 쓴 꼴 하나다(4.4절). 연산자로 시작하는 줄(`a\n    + b`)을 잇는
+안은 버렸다. `-` · `*` · `&`가 단항으로도 읽히기 때문이다.
 
 ### 3.3 식 parsing: recursive descent, Pratt, precedence climbing
 
@@ -252,7 +254,7 @@ AST는 줄의 역할과 연산자 위치를 판단하는 데만 쓴다. 그런 �
 | 1 | 998 | `reserveCoreTypes`(첫 컴파일만) | Zig 쪽 `bt.*` 상수와 타입 ID 순서를 맞춘다 |
 | 2 | 1001 | TODO 주석 "타입 · 시그니처 패스와 본문 패스를 나눌 것" | 0.4.2에서도 있던 주석. 본문은 0.5.10에서 lazy body로 분리됐지만 주석은 그대로다 |
 | 3 | 1017-1019, 1031 | main 청크와 core 청크를 `ensureModule`로 만든다(아직 parse 안 함) | 청크가 parse보다 먼저 존재해 순환 `use`가 가능하다 |
-| 4 | 1037 | `persist_main`이면 이전 main의 해석된 최상위 심볼을 별칭으로 다시 연결 | REPL · 세션. 실패한 eval의 심볼은 넘기지 않는다(F-05) |
+| 4 | 1037 | `persist_main`이면 이전 main의 해석된 최상위 심볼을 별칭으로 다시 연결 | REPL · 세션. 실패한 eval의 심볼은 넘기지 않는다(F-04) |
 | 5 | 1090 | core를 먼저 `loadBuiltinChunk` + `resolveChunkSyms` | sema가 `Option` · `str` 등 core 심볼을 캐시해 쓴다 |
 | 6 | 1095-1096 | `resolveCarriedTypes` · `semaCarriedFuncs` | 세션에서 실패한 컴파일이 남긴 인스턴스 정리(0.5.10 "고침"의 'Func already completed') |
 | 7 | 1101-1110 | 청크 목록을 돌며 `loadChunk`(parse + 예약) → `resolveChunkSyms`, 끝에 `expandLateVariants` | 루프 중에 `use`가 청크를 늘린다 |
@@ -319,7 +321,7 @@ os.cy는 4.8바이트에 토큰 하나라서 3으로 나누면 거의 재할당�
 `TokenizeState`(`src/tokenizer.zig:214`)는 상태기계다. 상태는 `whitespace` · `token` · `stringt_part` · `stringt_expr` ·
 `end` 다섯이고, `open_braces: u8`을 함께 둔다. `%{` 안에서는 일반 토큰을 내되 `{`마다 `open_braces`를 올린다(340). 이
 값이 0일 때 `}`를 만나면 템플릿 부분으로 돌아간다(348). 보간 안의 보간은 0.4.11부터 전용 오류로 거절한다('An
-interpolated string can not ...', `docs/releases/0.4.11.md`).
+interpolated string cannot ...', `docs/releases/0.4.11.md`).
 
 #### 예제로 보기: 토큰 열
 
@@ -379,7 +381,7 @@ print('%{a } %{xs[0]}')
 ```
 
 ```
-ParseError: Expected right brace.
+ParseError: Expected `}`.
 
 x01_interp_space.cy:5:18:
 print('%{a } %{xs[0]}')
@@ -400,9 +402,9 @@ exit=1
 
 보통의 코드에서는 토큰을 낸 뒤 `.{ .stateT = .token }`으로 새 상태를 만들어 비트가 저절로 꺼진다. 보간에서만
 `open_braces`를 보존하려고 상태를 통째로 복사하는데, 유효한 기간이 다른 이 비트가 거기에 함께 실려 나간다.
-`'%{f( {xs[0]})}'`도 안쪽 `{` 때문에 같은 경로로 'Expected closing brace.'가 된다(실행 확인). 고친 꼴은 `}` 앞의 공백을
-지우는 것이다. 토큰 하나 동안만 유효한 사실과 문자열 하나 동안 유효한 사실을 같은 struct에 두었을 때 생기는 종류의
-결함이다.
+`'%{f( {xs[0]})}'`도 안쪽 `{` 때문에 같은 경로로 'Expected `}`.'가 된다(실행 확인). 고친 꼴은 `}` 앞의 공백을 지우는
+것이다. 토큰 하나 동안만 유효한 사실과 문자열 하나 동안 유효한 사실을 같은 struct에 두었을 때 생기는 종류의 결함이다.
+0.5.14 뒤 고쳤다(N-156).
 
 #### 숫자
 
@@ -412,7 +414,7 @@ exit=1
 
 - `1_`: `1`과 `_` 두 토큰이 되어 parser 단계의 오류가 된다.
 - `0x_ff`: `0x` 뒤의 `_ff`가 따로 식별자 토큰이 되어 parser 단계의 오류가 된다.
-- `1e_5`: 이것만 tokenizer 오류('Expected number.')다.
+- `1e_5`: 이것만 tokenizer 오류('Expected a number.')다.
 
 세 문구 모두 구분자 규칙을 말하지 않는다.
 
@@ -728,9 +730,10 @@ exit=0
 | `return s`(`else` 본문) 뒤 | 12 | 8 | 14 | `.trim` | 14 > max(12, 8), 잇는다 |
 | `'b'}` 뒤 | 0 | 0 | 4 | `.join` | 4 > 0, 잇는다 |
 
-첫 두 행이 `case_indent`가 있어야 하는 이유다. 한 줄 `case`의 본문은 블록을 열지 않으므로 `cur_indent`는 함수 본문의 4에
-머문다. 그 값만 보면 `case`와 같은 깊이(8)의 `.len()` 줄도 `8 > 4`로 이어진다. 그러면 6.4절의 `e05_chain_switch.cy`가
-컴파일되며 읽는 사람이 보는 구조와 어긋난다.
+`case_indent`가 있어야 하는 이유는 첫 두 행의 `cur_indent`에서 보인다. 한 줄 `case`의 본문은 블록을 열지 않으므로
+`cur_indent`는 함수 본문의 4에 머문다. 두 행의 줄은 12칸이라 `case_indent` 없이도 이어진다. 그러나 `cur_indent`만 보면
+`case`와 같은 깊이(8)의 `.len()` 줄도 `8 > 4`로 이어진다. 그러면 6.4절의 `e05_chain_switch.cy`가 컴파일되며 읽는 사람이
+보는 구조와 어긋난다.
 
 비교 대상은 언제나 문장이 시작한 깊이이고 체인의 앞 줄이 아니다. 그래서 둘째 체인 줄을 첫째보다 얕게 들여 써도 문장보다
 깊기만 하면 이어진다(실행 확인).
@@ -1038,7 +1041,7 @@ exit=0
 
 - symbol 리터럴은 0.4.7에 `@usd`에서 `symbol.usd`로 바뀌었다. 이것은 lexer · parser의 리터럴이 아니다. parser에게
   `symbol.usd`는 보통의 `accessExpr`이고, sema가 왼쪽이 `symbol` 타입 심볼이면 리터럴로
-  바꾼다(`src/sema_access.zig:758`, `error.Name`과 같은 경로). 옛 `@usd`는 tokenizer가 여전히 `at_ident`로 읽고 sema가
+  바꾼다(`src/sema_access.zig:757`, `error.Name`과 같은 경로). 옛 `@usd`는 tokenizer가 여전히 `at_ident`로 읽고 sema가
   고치는 법을 말한다('Undeclared `@usd`. A symbol literal is written `symbol.usd`.', `src/sema_lit.zig:880`). 문법을
   늘리지 않고 이름 해석으로 리터럴 꼴을 얻은 선택이다. 대가로 `symbol`이라는 이름의 지역 변수가 타입을
   가린다(`docs/releases/0.4.7.md`).
@@ -1193,10 +1196,10 @@ exit=1
 `publishDiagnostics`를 받았다.
 
 ```text
-3:12 Expected right operand.
-6:12 Expected end of line or file. Got dec.
-10:3 Expected closing parenthesis.
-11:9 Expected closing parenthesis.
+3:12 Expected an operand on the right.
+6:12 Expected the end of the line or file, found dec.
+10:3 Expected `)`.
+11:9 Expected `)`.
 ```
 
 오류마다 `resumePos`가 받은 값과 고른 줄은 다음과 같다(복구 모드를 켠 추적).
@@ -1216,8 +1219,9 @@ exit=1
 0이라 함수의 나머지 줄이 모두 "더 깊은 줄"이 된다.
 
 문장 뒤에 토큰이 남는 부류의 오류에서는 동기화 단위가 문장이 아니라 최상위 선언인 셈이다. 문장 하나를 읽은 직후에 줄
-끝을 요구했다면 실패가 그 문장의 것이 되어 7행부터 이을 수 있다. 0.5.14 뒤에 그렇게 고쳤다(N-157,
-`parseBodyStatements`의 `body_ends`).
+끝을 요구했다면 실패가 그 문장의 것이 되어 7행부터 이을 수 있다. 0.5.14 뒤에 다른 방법으로 고쳤다(N-157,
+`parseBodyStatements`의 `body_ends`). 남은 토큰을 바깥의 어느 구문도 받지 않으면 최상위 문장을 다시 읽으며 그 본문에서
+오류를 보고하고 다음 줄부터 잇는다. lambda 인자의 본문에서는 아직 나머지 줄을 건너뛴다.
 
 10행의 오류는 9행의 닫히지 않은 괄호에서 왔다. 괄호 안이라 다음 줄의 `w`를 인자로 읽다가 `:=`에서 멈춘 것이다. 선언
 `w := 3`은 트리에 없고, 11행의 `w`는 선언되지 않은 이름이 된다. sema를 돌렸다면 사용자가 만들지 않은 'Undeclared' 오류가
@@ -1314,8 +1318,8 @@ completion을 위해 parser에 불완전한 식 노드를 넣지는 않는다. �
 `exts/tree-sitter/grammar.js`(1010줄)와 외부 scanner `src/scanner.c`(161줄)는 컴파일러와 별개인 두 번째
 문법이다(`docs/decisions/project_tree_sitter.md`). 두 구현은 블록 모델이 다르다. scanner는 Python처럼 indent 너비
 스택(`Array(uint16_t)`)을 두고 NEWLINE · INDENT · DEDENT를 내며, 괄호 안의 줄 끝은 공백으로 본다. 컴파일러 parser에는
-스택도 DEDENT도 없고, 호출 인자 안의 줄 끝을 인자 구분자로 쓴다. `project_tree_sitter.md`는 "컴파일러 파서와 다른
-점"으로 이 차이를 적어 두었다.
+스택도 DEDENT도 없고, 호출 인자 안의 줄 끝을 인자 구분자로 쓴다. `project_tree_sitter.md`의 "컴파일러 파서와 다른 점"은
+이 가운데 인자 구분의 차이만 적었고 블록 모델의 차이는 적지 않았다.
 
 우선순위 표는 `PREC` 상수로 손으로 맞춘다("mirrors `getBinOpPrecedence`", grammar.js 13행). 체인 잇기도 따로 구현했다.
 scanner가 같은 조건의 줄에서 NEWLINE · INDENT를 내지 않는 식이다. 0.5.7은 이 문법을 검사에도 썼다. 저장소 `.cy` 1242개를
@@ -1798,9 +1802,10 @@ fn g() -> int:
 10:8 Expected `]`.
 ```
 
-CLI는 첫 줄만 낸다('ParseError: Expected colon after if condition.', 2:10). 새 parser 오류도 서버에 같은 문구로 나온다.
+CLI는 첫 줄만 낸다('ParseError: Expected `:`.', 2:10). 새 parser 오류도 서버에 같은 문구로 나온다.
 `e19b_ex_capture_call.cy`는 `3:5 \`|&&x|\` changes the elements of a variable or of a field ...`이고, `e02b_tabs.cy`는
-`3:2 Expected spaces for indentation.`이다. 언어 서버 실험은 macOS에서만 했다.
+`3:2 Expected spaces for the indentation.`이다. 이 절의 언어 서버 실험은 macOS에서만 했다(4.8절의 예제는 Linux에서
+돌렸다).
 
 ### 6.10 24비트 위치와 16 MiB 상한 (O-17, 0.5.11에서 고침)
 
@@ -1838,9 +1843,8 @@ $EX/e17_big.cy:13108:79:
 13108번째 줄 79열이었다. 조용히 틀린 위치를 내던 것이 이제 크기 오류가 됐다.
 
 경계도 확인했다. 같은 꼴로 정확히 16,777,215바이트(`MaxSrcLen`)인 파일은 받아들여 맞는 위치를 낸다. 오류는 'ParseError:
-Expected right expression for assignment statement.'(209717:6)이고, 캐럿이 `x := )`의 `)`를 가리킨다. 한 바이트 더 긴
-16,777,216바이트 파일에서는 위의 TokenError가 난다. `cyber fmt --check`도 16,777,215바이트 파일을 받아 같은
-위치(`209717:6`)를 보고한다.
+Expected a value to assign.'(209717:6)이고, 캐럿이 `x := )`의 `)`를 가리킨다. 한 바이트 더 긴 16,777,216바이트
+파일에서는 위의 TokenError가 난다. `cyber fmt --check`도 16,777,215바이트 파일을 받아 같은 위치(`209717:6`)를 보고한다.
 
 O-17은 0.5.13에서 닫혀 있다(실행 확인). 회귀 시험은 `src/tokenizer.zig:1291` 근처의 단위 시험이고, `MaxSrcLen + 1`
 바이트 소스를 넣는다.
@@ -2082,7 +2086,7 @@ for mk() |&&x|:
 | 릴리스 | 변화 | 근거 |
 |---|---|---|
 | 0.4.3 | 현재 문법의 tree-sitter 문법 추가 | `docs/releases/0.4.3.md`, `project_tree_sitter.md` |
-| 0.4.5 | 메서드 receiver 오류가 parser panic 대신 'Expected parameter name.' | `0.4.5.md` |
+| 0.4.5 | 메서드 receiver 오류가 parser panic 대신 'Expected a parameter name.' | `0.4.5.md` |
 | 0.4.6 | `cyber fmt` 구현(F-33), 숫자 구분자 `_`, `parseRightExpr2` 안쪽 루프의 우선순위 버그, `op_pos`, 연산자 토큰의 끝 위치가 한 글자 짧던 것, 소스 끝 연산자에서 범위 밖 읽기, `1e_5` · `0o7_8`, dot literal 공백 금지 | `0.4.6.md`, `project_fmt.md` |
 | 0.4.7 | symbol 리터럴 `symbol.usd`, `@` 이름은 hook 전용 | `0.4.7.md` |
 | 0.4.8 | `cy.parse`가 구문 오류에서 panic 대신 `root = none` | `0.4.8.md` |
@@ -2103,18 +2107,20 @@ for mk() |&&x|:
 | 0.5.12 | 프런트엔드 변화 없음. 뒤 단계가 트리 IR → MIR → bytecode로 바뀜(`mir_lower.zig` · `mir_bc.zig`). 몸체 없는 마지막 `case`는 컴파일 오류 | `0.5.12.md`, `project_mid_ir.md` |
 | 0.5.13 | `for xs \|&&x\|`(parser가 색인 반복으로 풀어 씀, N-123), `spawn`을 메서드 이름과 `.` 뒤 이름으로 허용(`s.spawn`), 사용자 타입의 다중 인덱스에 범위(`g[0..2, 1]`, `g[.., 1]`), 사용자 `` `!=` `` 메서드, 트리 코드 생성 경로 삭제(`bc_gen.zig` → `codegen.zig` + `bc_emit.zig`) | `0.5.13.md`, `project_scope_spawn.md`, `project_mid_ir.md` |
 
-우선순위 표가 세 번 바뀐 계기는 셋 다 같다. 모델이나 예제가 쓴 코드가 조용히 다른 값을 냈다.
+우선순위 표가 세 번 바뀐 계기는 셋 다 같다. 모델이나 예제가 쓴 코드가 쓴 사람의 뜻과 다르게 묶였다.
 
 - `not`: tars-agent 스파이크에서 qwen 과제가 실패했다(F-123).
-- 시프트: `a << seed % 1000`이 `Array`에 더하기 대신 `%`를 `void`에 걸었다(0.5.3).
+- 시프트: `a << seed % 1000`이 `Array`에 더하기 대신 `%`를 `void`에 걸어 컴파일 오류가 났다(0.5.3).
 - 비트 연산: 0.5.3이 남긴 `flags && 1 << bit` 함정을 닫았다(0.5.7).
 
 셋 다 오류 없이 값이 바뀌는 깨지는 변경이었고, 1.0 전에는 경고 단계 없이 바꾼다는 프로젝트 원칙을 따랐다. 0.5.7은
 tree-sitter 문법을 차분 도구로 썼다. 저장소 `.cy` 1242개 가운데 뜻이 바뀐 파일은 `core/op_precedence.cy` 하나였다.
 
-0.5.11 ~ 0.5.13의 프런트엔드 변화는 성격이 다르다. 문법을 넓힌 것은 `[&const]T`와 `|&&x|` 둘이다. 나머지는 이미 찾아 둔
-한계를 "조용히 틀림 · 호스트 abort"에서 "문구 있는 오류"로 바꾼 것이다. 앞 판의 등록부가 찾은 것은 24비트 위치의
-넘침(O-17)과 거꾸로 된 탭 · 공백 문구(O-18)이고, 리뷰가 찾은 것은 깊은 중첩(N-21)과 타입 자리의 `fnsym(...)`(N-27)이다.
+0.5.11 ~ 0.5.13의 프런트엔드 변화는 성격이 다르다. 새 표기는 `[&const]T`와 `|&&x|` 둘이다. 있던 표기를 받는 자리도 조금
+넓혔다. 값을 주지 않고 떠나는 `case 0 => continue`, 타입 자리의 `fnsym(...)`, `s.spawn`, 다중 인덱스의
+범위(`g[0..2, 1]`. parser는 그대로이고 sema가 받는다)다. 나머지는 이미 찾아 둔 한계를 "조용히 틀림 · 호스트 abort"에서
+"문구 있는 오류"로 바꾼 것이다. 앞 판의 등록부가 찾은 것은 24비트 위치의 넘침(O-17)과 거꾸로 된 탭 · 공백
+문구(O-18)이고, 리뷰가 찾은 것은 깊은 중첩(N-21)과 매개변수 · 반환 타입에 쓴 `fnsym(...)`의 컴파일러 panic(N-27)이다.
 
 `|&&x|`는 새 AST 노드 없이 parser가 풀어 쓰는 첫 구문이다(4.7절). 이렇게 설계한 근거는, borrow 검사기가 이미 아는
 꼴(`x := &&xs[i]`)로 내리면 검사 규칙을 새로 쓰지 않아도 된다는 것이다. 10장 계통 A의 "표면 문법마다 규칙을 따로 쓴다"는
@@ -2170,9 +2176,9 @@ tree-sitter 문법을 차분 도구로 썼다. 저장소 `.cy` 1242개 가운데
    남은 것은 열의 단위다. 열 번호는 바이트, 캐럿은 코드포인트(0.5.11)이고, 표시 폭은 고려하지 않는다(6.11절). 진단
    문자열의 소비자가 사람 · LLM · 편집기 셋이라는 점에서 기준을 정해야 한다.
 5. 깊이 같은 `.name` 줄의 진단(진단 묶음 S-10에서 이 장에 드는 것, 0.5.13에서도 열림). 같은 깊이의 체인 줄은 parser가 새
-   문장으로 받아들이고 sema가 'Can not infer symbol'을 낸다(6.4절, 실행 확인). 삼항 `c ? a : b`에 'Expected `else`.'만
-   나오는 것도 같은 부류다(6.15절). parser는 "같은 깊이의 문장이 dot literal 호출로 시작하고 앞 문장이 식으로 끝났다"를
-   보고 체인 규칙을 안내할 수 있다. 오류 문구가 고치는 법을 말한다는 원칙에 비춰 빈 곳이다.
+   문장으로 받아들이고 sema가 'Cannot resolve `.to_upper` here. ...'를 낸다(6.4절, 실행 확인). 삼항 `c ? a : b`에
+   'Expected `else`.'만 나오는 것도 같은 부류다(6.15절). parser는 "같은 깊이의 문장이 dot literal 호출로 시작하고 앞
+   문장이 식으로 끝났다"를 보고 체인 규칙을 안내할 수 있다. 오류 문구가 고치는 법을 말한다는 원칙에 비춰 빈 곳이다.
 6. 복구 AST의 sema 불변식. 구문 오류가 있으면 sema를 아예 돌리지 않으므로 지금은 문제가 되지 않는다. 장래에 구문 오류가
    있는 문서에서도 타입 기반 completion을 하려면 부분 AST를 sema에 넘겨야 한다. 그때는 템플릿 인스턴스
    캐시(`src/template.zig`의 `Instance.failed`) 같은 전역 상태가 오염되지 않는다는 불변식을 정의해야 한다.

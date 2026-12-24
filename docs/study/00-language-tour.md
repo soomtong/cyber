@@ -134,8 +134,9 @@ cyber version            버전(--version도 같다)
 ```
 
 0.5.10에서 시작 비용 모델이 바뀌었다. core와 표준 모듈의 함수 본문은 프로그램이 닿을 때만 검사하고 생성한다. 호출, 함수
-값, trait 구현, 소멸자가 닿는 경우다(`src/compiler.zig:1485` `semaReachedFuncs`, `:1462` 이하의 판정, `src/chunk.zig:58`
-`lazy_bodies`). `use os` + `print(1)`이 컴파일하던 함수가 696개에서 168개로 줄었고, M1 Max에서 17.8 ms가 9.8 ms가
+값, trait 구현이 닿는 경우다. 이름이 `@`로 시작하는 hook(`@init`, `@deinit` 등)과 템플릿 인스턴스의 본문은 닿는지 묻지
+않고 검사한다(`src/compiler.zig:1485` `semaReachedFuncs`, `:1462` 이하의 판정, `src/chunk.zig:58` `lazy_bodies`).
+`use os` + `print(1)`이 컴파일하던 함수가 696개에서 168개로 줄었고, M1 Max에서 17.8 ms가 9.8 ms가
 됐다(`docs/releases/0.5.10.md` "성능").
 
 그 뒤의 기록은 둘이다. 0.5.11은 extern 바인딩을 늦춰 9.6 ms → 8.6 ms가 됐고(`docs/releases/0.5.11.md`), 0.5.12는 MIR
@@ -245,7 +246,7 @@ exit=0
 ```
 
 `eval b`가 없으므로 `or`는 short-circuit이다. `&&`와 `||`는 정수를 받는 비트 연산이라 `6 && 3`이 `2`, `6 || 3`이
-`7`이다. C 계열에서 온 독자가 `if a && b`라고 써도 조용히 다른 뜻이 되지는 않는다. 피연산자가 `bool`이라 'Can not find
+`7`이다. C 계열에서 온 독자가 `if a && b`라고 써도 조용히 다른 뜻이 되지는 않는다. 피연산자가 `bool`이라 'Cannot find
 the symbol `&&` for `bool`.'로 걸린다(실행 확인). `a, b = b, a + b`의 결과 `2 3`은 오른쪽을 모두 읽은 뒤 쓴다는 규칙의
 확인이다. 차례로 대입했다면 `2 4`다.
 
@@ -602,8 +603,8 @@ borrow가 끝나는 지점이 이 언어의 특징이다. 지역 변수에 담�
 `countNames`).
 
 0.5.10은 주석과 문자열 리터럴 속 이름까지 세었다. `xs.append(4)    -- e is dead here`에서는 주석 하나가 borrow `e`를
-늘려 그 줄이 거부됐다(10장 S-5). 0.5.11이 이것을 고쳤다(`332715c5`, N-51). 이름이 걸린 문장은 주석과 문자열의 리터럴
-부분을 지운 사본(`sema_borrow.codeText`)으로 한 번 더 본다. 매뉴얼의 지금 문구는 "also in a nested block, a lambda or an
+늘려 그 줄이 거부됐다(10장 S-5). 0.5.11이 이것을 고쳤다(`332715c5`). 이름이 걸린 문장은 주석과 문자열의 리터럴 부분을
+지운 사본(`sema_borrow.codeText`)으로 한 번 더 본다. 매뉴얼의 지금 문구는 "also in a nested block, a lambda or an
 interpolation (`'%{r}'`), but not in a comment, in the literal part of a string or after a
 `.`"(`docs/docs.md:5169`)이다. 아래 프로그램은 0.5.10에서 컴파일 오류였고 0.5.13에서는 통과한다(실행 확인, 0.5.10
 바이너리로도 다시 돌려 오류를 확인).
@@ -707,13 +708,13 @@ panic: Cannot change `b.*` while a local borrows `a.*[0]`, which shares its memo
 0.5.13은 `^T` 없이 생기는 별칭 하나에도 같은 표를 쓴다. `[]T`의 사본, 범위, 인자는 원소 버퍼를 나눠 가진다(4.3절).
 그래서 관리형 원소의 borrow를 지역 변수에 담은 채 다른 이름으로 그 원소를 바꾸면 panic이다(N-56 · N-61).
 `xs := [][]str{{'a', 'b'}, {'c'}}`, `t := &xs[0][0]`, `v := xs[0..1]` 뒤에 `v[0] = {'z'}`를 쓰면 'Cannot change `v[0]`
-while a local borrows `xs[0][0]`, which shares its memory: ...'가 난다(실행 확인, `18_slice_alias.cy`). 검사 단위는 원소
-하나가 아니라 slice가 보는 원소 전체다. 남은 구멍은 `docs/docs.md` Slices 절 끝과 10장 N-56 행에 있다.
+while a local borrows `xs[0][0]`, which shares its memory, because ...'가 난다(실행 확인, `18_slice_alias.cy`). 검사
+단위는 원소 하나가 아니라 slice가 보는 원소 전체다. 남은 구멍은 `docs/docs.md` Slices 절 끝과 10장 N-56 행에 있다.
 
-대입의 평가 순서도 이 계열의 수정으로 정해졌다. 0.5.13의 대입은 인덱스와 키, 우변, 받는 자리 순서로 계산한다(N-57 ·
-N-79). `xs[i()].s = f()`는 `i`를 `f`보다 먼저 부른다. 실행하면 `18_assign_order.cy`가 `index`, `value` 순으로
-찍는다(실행 확인). 0.5.10 바이너리는 `value`, `index`, `index`를 찍어 `i`를 두 번 불렀다. 0.5.13에서는 우변이 받는 쪽
-객체를 바꿔도 새 객체의 자리에 쓴다.
+대입의 평가 순서도 이 계열의 수정으로 정해졌다. 0.5.13의 대입은 인덱스와 키, 우변, 받는 자리 순서로 계산한다(N-79).
+`xs[i()].s = f()`는 `i`를 `f`보다 먼저 부른다. 실행하면 `18_assign_order.cy`가 `index`, `value` 순으로 찍는다(실행
+확인). 0.5.10 바이너리는 `value`, `index`, `index`를 찍어 `i`를 두 번 불렀다. 0.5.13에서는 우변이 받는 쪽 객체를 바꿔도
+새 객체의 자리에 쓴다.
 
 이항 연산의 왼쪽 피연산자인 변수나 필드는 뒤 호출보다 먼저 읽는다(0.5.11, N-38). `n`이 10일 때 `n + bump(&&n)`은
 `21`이다(4.16절의 `17_inplace.cy`).
@@ -960,7 +961,7 @@ try: error.NotFound
 |---|---|
 | `err == error.NotFoud` (err는 `FsError`) | '`error.NotFoud` is not in the error set `FsError`, so the comparison is always false. Did you mean `error.NotFound`? Its names are `Denied` and `NotFound`.' |
 | `switch e:`에 `.NotFound`만 | 'The `switch` on the error set `FsError` does not handle `error.Denied`. Add a `case` for each, or an `else`.' |
-| `FsError!str` 함수에서 열린 `!str`을 `!`로 전파 | '`!` would return any `error` from a function that returns `FsError!str`, and only the names of `FsError` can leave it. ...' |
+| `FsError!str` 함수에서 열린 `!str`을 `!`로 전파 | '`!` would return any `error` from a function that returns `FsError!str`, but only the names of `FsError` can leave it. ...' |
 | `attempt(read, |e| e == .Missing ...)` | '`.Missing` is not in the error set `FsError`. Its name is `NotFound`.' |
 
 마지막 줄이 `%E`의 요점이다. `attempt`가 `!T`로 넓혔다면 `on_err`의 `e`는 열린 `error`이고, 오타는 항상 거짓인 비교가
@@ -1056,7 +1057,7 @@ exit=1
 
 `E`는 첫 인자의 반환 타입 `FsError!str`에서 묶이고, 뒤 매개변수 `fn(E) -> bool`이 inferred lambda에 `e`의 타입을 준다.
 4.9절의 "왼쪽에서 오른쪽으로 묶는다"는 규칙이 오류 집합에도 그대로 쓰인 것이다. 그래서 콜백 매개변수를 `op`보다 앞으로
-옮기면 'Can not infer the template parameter `E` from the lambda for `on_missing`. ...'으로 거부된다(실행 확인).
+옮기면 'Cannot infer the template parameter `E` from the lambda for `on_missing`. ...'으로 거부된다(실행 확인).
 
 #### 예제로 보기: `try` 블록은 분기다
 
@@ -1318,7 +1319,7 @@ memoize한다(monomorphization). 인자는 왼쪽에서 오른쪽으로 맞추�
 정보만으로 type argument를 정하기 때문이다. HM식 전역 unification은 없다. 다만 Cyber의 규칙은 인자 순서에 의존하는
 greedy 결속이다. 앞 인자가 묶은 것이 뒤 인자의 기대 타입이 된다는 점은 Scala 2와 닮았다. Scala 2는 parameter list 단위로
 type parameter를 확정하고, 그래서 `foldLeft(z)(op)`가 curry되어 있다. Cyber는 그 단위가 인자 하나다. 그래서 lambda의
-매개변수 타입에 필요한 파라미터를 앞 인자가 정하지 않으면 'Can not infer the template parameter `T` from the lambda for
+매개변수 타입에 필요한 파라미터를 앞 인자가 정하지 않으면 'Cannot infer the template parameter `T` from the lambda for
 `f`. ...' 오류가 난다.
 
 trait 제약(`fn info[T Shape](x T)`)은 있지만 사용 쪽에서만 검사한다. 본문이 제약 밖 메서드를 불러도 인스턴스화한 타입에
@@ -1368,7 +1369,7 @@ print(apply(|v| v + 1, 2))
 ```
 
 ```
-CompileError: Can not infer the template parameter `T` from the lambda for `f`. The type of the lambda parameter `v` must be known from the arguments before the lambda. Declare the types of the lambda (`fn(x T) -> U: ...`), or declare `%T type` as its own parameter and pass the type in the call.
+CompileError: Cannot infer the template parameter `T` from the lambda for `f`. The arguments before the lambda must give the type of the lambda parameter `v`. Declare the types of the lambda (`fn(x T) -> U: ...`), or declare `%T type` as its own parameter and pass the type in the call.
 
 x00_infer_order.cy:4:13:
 print(apply(|v| v + 1, 2))
@@ -1468,7 +1469,7 @@ true
 ```
 
 `count := 0`을 캡처한 lambda에서 `count += 1`을 하면 'Cannot assign to `count` in the lambda. The lambda keeps a copy of
-it from when it was created; declare it with `^T` to share it with the lambda.' 오류가 난다(실행 확인).
+it from when it was created. Declare it with `^T` to share it with the lambda.' 오류가 난다(실행 확인).
 
 다른 언어와는 캡처 방식이 다르다(`docs/decisions/project_closure_copy_capture.md` "비교"). Python과 Go 1.22 이전은 참조
 캡처라서, 반복 안의 lambda가 마지막 값을 보는 late binding 문제가 있었다. Go 1.22는 `for` 변수를 반복마다 새로 만들어 이
@@ -1479,7 +1480,7 @@ it from when it was created; declare it with `^T` to share it with the lambda.' 
 
 블록 lambda의 결과 추론은 "첫 `return`이 정한다"는 단순한 규칙이라 join(최소 상위 타입)을 계산하지 않는다. 그래서
 `return parse(s)`가 먼저 나오면 뒤에 오는 다른 집합의 `!`가 맞지 않는다. `return 1` 뒤의 `return 1.5`는 'Expected type
-`int`, got `float`.' 오류다(실행 확인, `08_lambda_join.cy`).
+`int`, found `float`.' 오류다(실행 확인, `08_lambda_join.cy`).
 
 클로저를 함수 포인터 타입 `fn(int) -> int` 자리에 넘기면 오류가 난다. 이 오류는 0.5.13부터 캡처한 지역 변수의 이름과 쓸
 타입(`Func[...]`, `&OpaqueFunc[...]`)을 말한다(`src/sema_hint.zig` `funcValueHint`, 코드 판독). 자세한 내용은 03장과
@@ -1700,8 +1701,8 @@ the body of `for`.' 오류가 난다(실행 확인).
 stackless라서 다음 제약이 있다(`docs/docs.md` "Generator rules.").
 
 - `yield`는 generator 함수 자신의 본문에만 쓸 수 있다.
-- 매개변수로 borrow(`&T`, `[&]T`, `?&T`)를 받을 수 없다. 받으면 'A `generator fn` can not take the borrow type `&int` as
-  a parameter.' 오류다.
+- 매개변수로 borrow(`&T`, `[&]T`, `?&T`)를 받을 수 없다. 받으면 'A `generator fn` cannot take the borrow type `&int` as
+  a parameter. ...' 오류다.
 - 지역 변수를 빌린 borrow를 `yield` 너머로 들고 갈 수 없다. 들고 가면 '`x` is borrowed across a `yield`.' 오류다. 문구에
   나오는 이름은 borrow를 든 지역 변수가 아니라 빌린 owner다.
 
@@ -1823,8 +1824,11 @@ thread도 런타임이 스케줄한다. Cyber에서 병렬성은 별도의 `spaw
 stackful + 협력 모델에 Trio식 nursery를 얹은 셈이다.
 
 `scope` 블록의 fiber는 `^T` 없이 블록의 지역 변수를 빌릴 수 있다(`&x`). fiber가 같은 스레드의 값을 보고, 블록이 합류를
-보장하기 때문이다. 블록 이름이 아닌 `Scope` 값의 `start`나 `fiber f(&a)`는 'Cannot borrow a stack value across fibers.
-The parameter type is `&int`. Use `^T`.'로 거부된다(`fiber f(&a)`는 실행 확인, `src/sema_call.zig:1276`).
+보장하기 때문이다. `fiber f(&a)`는 'Cannot borrow a stack value across fibers. The parameter type is `&int`. Use
+`^T`.'로 거부된다(실행 확인, `src/sema_call.zig:1276`). 블록 이름이 아닌 `Scope` 값의 `start`는 'Cannot borrow a stack
+value across fibers. The parameter type is `&int`. Only `s.start(func, {...})` on the name of a `scope |s|:` block takes
+a borrow. Use `^T` otherwise.'로 거부된다(`src/sema_hint.zig:440`, 시험
+`src/test/concurrency/scope_start_borrow_error.cy`).
 
 취소는 예외가 아니라 함수마다 생성한 cancel pad로 가는 강제 unwind다. sema가 호출 자리마다 pad를
 만든다(`src/sema_call.zig:884` `semaCancelPad`). MIR 단계는 그 pad를 찾아 내리고(`src/mir_lower.zig:1841`
@@ -1897,7 +1901,7 @@ Swift의 `withTaskGroup`이나 Rust `std::thread::scope`와 같은 자리에 있
 use-after-free였고, 두 스레드가 함께 쓰면 data race였다(10장 O-1 · O-2).
 
 예를 들어 `global names []str`에 `names << 'w'`를 하는 함수를 `spawn`하고 `await`하면 'Spawned thread panicked: A
-spawned thread cannot use the global `names`: a global that holds heap values belongs to the main thread. Pass the value
+spawned thread cannot use the global `names`. A global that holds heap values belongs to the main thread. Pass the value
 as an argument of `spawn`, and send the result back through the future.' panic이 난다(실행 확인, `18_spawn_global.cy`,
 문구는 `src/vm.zig:1589`). 0.5.10 바이너리는 같은 프로그램에 원인과 무관한 'Reference cycle: 1 heap object is still
 alive after the thread ended: `RawBuffer` x1. ...' panic을 냈다(실행 확인).
@@ -2098,16 +2102,15 @@ none
 - `for xs |&&x|`(0.5.13, N-123). `for 0..xs.len() |i|:`에 `x := &&xs[i]`를 붙인 것과 같고, parser가 색인 반복으로 푼다.
   그래서 반복 대상은 변수나 그 필드 경로여야 한다. 원소는 본문 끝까지 빌려 있어 본문이 리스트를 바꿀 수 없다. 이것은
   Rust의 `for x in &mut xs`와 같은 자리에 있다. 함께 들어온 깨지는 변경은 조용한 오답 하나를 닫았다. 복사 캡처의 필드
-  대입 `for dirs |d|: d.n += 1`은 전에는 복사본만 바꾸고 지나갔는데, 이제 '`d` is a copy of the element, and this
-  changes only the copy. Write `|&&d|` to change the elements in place, or assign the copy to a new variable.'
-  오류다(실행 확인, `src/sema_assign.zig:209`). Go의 `for _, d := range dirs { d.n++ }`가 복사본만 바꾸는 오랜 함정을
-  오류로 만든 것이다.
+  대입 `for dirs |d|: d.n += 1`은 전에는 복사본만 바꾸고 지나갔는데, 이제 '`d` is a copy of the element, so this changes
+  only the copy. Write `|&&d|` to change the elements in place, or assign the copy to a new variable.' 오류다(실행 확인,
+  `src/sema_assign.zig:209`). Go의 `for _, d := range dirs { d.n++ }`가 복사본만 바꾸는 오랜 함정을 오류로 만든 것이다.
 - `[&const]T`(0.5.11, N-3, `docs/decisions/project_const_span.md`). `str.span()`은 이제 `[&const]byte`를 준다.
   0.5.10에서는 쓰기 가능한 `[&]byte`를 주었다. 그래서 `fn w(d [&]byte): d[0] = 'J'`에 넘기면 문자열 리터럴이
   바뀌었다(0.5.10 바이너리로 실행 확인: 그 뒤의 `print('hello')`가 `Jello`). 지금은 'Expected argument `[&]byte`, found
   `[&const]byte`, when calling `fn w([&]byte) -> void`.' 오류다(실행 확인). `&T`가 관리되지 않는 필드에 쓸 수 있다는
   4.4절의 규칙에 "불변 데이터를 가리키는 span"이라는 예외 타입이 하나 생긴 셈이다.
-- 평가 순서(0.5.11 N-38, 0.5.13 N-57 · N-79, `docs/decisions/project_eval_order.md`). `n + bump(&&n)`이 `21`인 것은 왼쪽
+- 평가 순서(0.5.11 N-38, 0.5.13 N-79, `docs/decisions/project_eval_order.md`). `n + bump(&&n)`이 `21`인 것은 왼쪽
   `n`(10)을 먼저 읽고 `bump`의 결과(11)를 더하기 때문이다.
 - `undef`(0.5.13, N-120). 정리가 필요한 타입을 `var s str = undef`로 선언하면 첫 대입 전까지 값이 없다. 그 전에 읽으면
   '`s` has no value yet: it was declared with `undef` at 1:13. Assign it a value first.' 오류다(실행 확인). 첫 대입은
@@ -2182,7 +2185,7 @@ macOS 출력과 비교했다. 진단 문구, panic 문구, 종료 코드(정상 
 | `arr := {1, 2, 3}`가 'TODO: infer tuple type' | `{1, 2, 3}`을 출력. 첫 원소의 타입을 따른다 | (agent-guide의 현재 규칙) |
 | `int(fruit)`(enum)가 컴파일 오류 | `int(Fruit.banana)`가 `1` | |
 | `add[float](1, 2)`가 `3` | `3.0` | |
-| `.?`의 panic이 'Option is empty.'가 아니다 | panic 문구는 그대로 'Expected active choice tag `1`, found `0`.'이고, 매뉴얼을 그 문구로 고쳤다 | 0.5.11(문서 쪽을 맞춤, 8절 3) |
+| `.?`의 panic이 'Option is empty.'가 아니다 | panic 문구는 그대로 'Expected a value with the choice tag `1`, found `0`.'이고, 매뉴얼을 그 문구로 고쳤다 | 0.5.11(문서 쪽을 맞춤, 8절 3) |
 | F-70 `[]T.index`가 끝나지 않음 | `1` | 2026-11-06 `dfaab96a` |
 | F-71 `int.parse('-5')`가 오류 | `-5` | 2026-11-06 `dfaab96a` |
 | F-72 `Map.keys()`가 컴파일 오류 | `{'a'}` | 2026-11-06 `dfaab96a` |
@@ -2213,7 +2216,7 @@ macOS 출력과 비교했다. 진단 문구, panic 문구, 종료 코드(정상 
 | 0.5.8 | `m[k]`가 place, `else opt |x|:`, 전역 변수 · `^T` 뒤의 런타임 배타성, `Heap` | 예제의 마찰, 정적으로 못 닫는 별칭 |
 | 0.5.9 | `net`, `http`, `Set`, `^T` 순환 탐지 | Files · Networking 예제, F-43 |
 | 0.5.10 | 블록 lambda 결과 추론, `%E!%T`, `retry`, fiber `sleep`, scope 시한, `.name` 줄 잇기, lazy bodies | `retry` 모듈이 드러낸 마찰, 시작 비용 회귀 |
-| 0.5.11 | `[&const]T`와 `str.span()`의 타입, 지역 변수에 담은 borrow의 런타임 검사, `scope` 반환 borrow의 여러 거부 규칙, spawn 스레드의 전역 변수 접근 panic, `[N]T{...}` 원소 수 검사, 시프트 횟수, 왼쪽 피연산자 먼저 읽기, 주석 속 이름을 세지 않는 borrow 끝, 컴파일러 자원 한도를 오류로, 새 모듈 9개, fiber 안의 소켓 대기 | 이 자료의 0.5.10 판이 찾은 구멍(10장 O-1 ~ O-3, O-14 ~ O-23, N-1 ~ N-58)을 닫음. Text · Data · Networking 예제 |
+| 0.5.11 | `[&const]T`와 `str.span()`의 타입, 지역 변수에 담은 borrow의 런타임 검사, `scope` 반환 borrow의 여러 거부 규칙, spawn 스레드의 전역 변수 접근 panic, `[N]T{...}` 원소 수 검사, 시프트 횟수, 왼쪽 피연산자 먼저 읽기, 주석 속 이름을 세지 않는 borrow 끝, 컴파일러 자원 한도를 오류로, 새 모듈 9개, fiber 안의 소켓 대기 | 이 자료의 0.5.10 판이 찾은 구멍(10장 O-1 ~ O-3, O-14 ~ O-22. N-1은 O-3, N-2는 O-2와 같은 항목)과 그 뒤에 찾은 N-3 ~ N-58의 대부분을 닫음. O-23 · N-43은 일부만 닫았고, N-56(대부분)과 N-57은 0.5.13이 닫음. Text · Data · Networking 예제 |
 | 0.5.12 | 표면 변화는 작다: 값을 돌려주는 호출의 필드 대입(`f().x += 1`)은 오류, 관리 타입 대입은 새 값을 쓴 뒤 옛 값을 소멸, `return v`로 끝낸 generator | 바이트코드를 MIR을 거쳐 만들기 시작(04장). 그 과정에서 드러난 기존 결함 N-64 ~ N-100 |
 | 0.5.13 | `s.spawn`, `for xs \|&&x\|`과 복사 캡처 필드 대입 오류, 값 자리의 `Dyn` · `Any` · trait 오류, 대입의 평가 순서(키 → 우변 → 자리), slice 사본의 원소 borrow 런타임 검사, `undef` 변수의 "값 없음" 상태, `` `!=` `` 메서드, 범위를 섞은 사용자 타입 인덱스, `checked_div` · `checked_rem`, 클로저 타입 오류의 안내 | `examples/tree_size.cy`(재귀 디렉터리 크기), 배열 모듈 준비, borrow 마감(N-56 · N-57 · N-61 · N-79). 옛 코드 생성 경로 삭제 |
 
@@ -2381,7 +2384,7 @@ structured concurrency의 "자식은 부모 블록보다 오래 살지 않는다
   `project_branded_types.md`, `project_chain_continuation.md`, `project_startup_compile_cost.md`, `project_schedule.md`,
   `project_const_span.md`, `project_eval_order.md`, `project_mid_ir.md`, `project_scope_spawn.md`
 - [10-findings-register.md](10-findings-register.md): F-32, F-43, F-70 ~ F-74, O-1 ~ O-3, O-16, O-22, S-5, N-1, N-3,
-  N-38, N-51, N-56, N-57, N-61, N-79, N-101, N-102, N-110, N-120, N-123, N-132
+  N-38, N-56, N-57, N-61, N-79, N-101, N-102, N-110, N-120, N-123, N-132
 
 외부(이 장에서 이름만 든 것이다. 정의와 상세 서지는 각 장에 있다):
 - P. J. Landin, "The Next 700 Programming Languages", CACM 9(3), 1966, pp. 157-166.

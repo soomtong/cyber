@@ -468,8 +468,9 @@ exit=0
 값은 이어지는데 주소는 이어지지 않는다. 주소를 정하는 것은 generator가 아니라 `next()`를 부른 프레임의 `base`이고, 같은
 깊이에서 부르면 우연히 같아진다. C#이나 Rust의 상태 기계라면 세 주소가 모두 같은 필드 하나의 주소다.
 
-다음 절의 borrow 금지는 '2nd == 1st false' 한 줄에서 나온다. 우연히 같은 주소가 나오는 경우는 흔하다. 보통의 `for`
-루프가 그렇다. 그래서 검사 없이 두면 시험을 통과하다가 호출 깊이가 달라진 날 깨지는 결함이 된다.
+뒤의 "`yield`를 건너는 borrow와 borrow 매개변수" 절에서 볼 borrow 금지는 '2nd == 1st false' 한 줄에서 나온다. 우연히
+같은 주소가 나오는 경우는 흔하다. 보통의 `for` 루프가 그렇다. 그래서 검사 없이 두면 시험을 통과하다가 호출 깊이가 달라진
+날 깨지는 결함이 된다.
 
 #### 예제로 보기: 중간에 버린 generator의 정리
 
@@ -553,7 +554,7 @@ generator is already done.' panic이다. `end()`로 끝낸 것은 첫 `next()`�
 
 프레임이 재개마다 옮겨지므로 두 가지가 금지된다(`project_generator_borrow_params.md`).
 
-- borrow 매개변수: generator는 호출보다 오래 산다. 그래서 `resolveGeneratorSig`가 'A `generator fn` can not take the
+- borrow 매개변수: generator는 호출보다 오래 산다. 그래서 `resolveGeneratorSig`가 'A `generator fn` cannot take the
   borrow type `&int` as a parameter. ...'로 막는다(0.4.4, `a7418c29`, F-14).
 - `yield`를 건너는 지역 변수의 borrow: `checkNoBorrowAcrossYield`(`src/sema_stmt.zig:59`)가 `yield` 문장에서 활성
   borrow가 남은 지역 변수를 찾아 '`x` is borrowed across a `yield`. A generator moves its variables while it waits,
@@ -807,7 +808,7 @@ N개가 각자 한 번씩 스택을 키우면 N²이다. 0.5.13에서는 fiber �
 
 `Future[T]`는 `^FutureValue[T]` 하나를 담은 구조체다(`core.cy:6469`). `FutureValue`는 `shared_state`, `completed`,
 `tag`, `data ?T`를 담는다(`core.cy:6503`). `shared_state`는 spawn 스레드의 동기 상태이고, 없으면 null이다. `tag`는
-호스트가 붙인다.
+호스트가 붙인다. 맨 앞에는 upstream의 continuation 큐에서 온 `cont_head` · `cont_tail`도 남아 있다(4.7).
 
 `await()`(`core.cy:6475`)는 컴파일 시간 builtin `@await_`로 VM 명령 `AWAIT` 하나를 낸다. 0.5.11부터 복사할 수 없는
 결과(`NoCopy`, `Map`이나 그것을 가진 레코드)는 `await`가 옮겨 꺼낸다. 이때 같은 future의 두 번째 `await`는 'The result
@@ -1087,18 +1088,20 @@ asyncio `TaskGroup`이라면 본문의 `await`가 이벤트 루프로 돌아가�
 `semaScopeStart`(`sema_stmt.zig:2385`)가 리터럴의 borrow 원소마다 값을 소유한 지역 변수를 찾아 세 가지를 본다.
 
 1. 임시 값의 borrow면 오류다.
-2. 소유한 지역 변수가 `scope` 블록의 이름보다 뒤에 선언됐으면 오류다: 'A fiber of the `scope` block can not borrow
-   `inner`: it is declared inside the block and is gone before the fibers are done. Declare it before the block.'
+2. 소유한 지역 변수가 `scope` 블록의 이름보다 뒤에 선언됐으면 오류다: 'A fiber of the `scope` block cannot borrow
+   `inner`, which is declared inside the block and is gone before the fibers are done. Declare it before the block.'
 3. 그 밖에는 `checkSharedBorrow` · `checkExclusiveBorrow`를 거쳐 소유한 지역 변수의 활성 borrow 수를 올리고, 블록이 끝날
    때 내린다. 그동안 본문은 그 값을 resize하거나 옮기지 못하고, `&&a`는 fiber 하나에만 줄 수 있다.
 
 "블록보다 먼저 선언"이 기준인 이유는 소멸 순서다. 본문의 지역 변수는 본문이 끝날 때 해제되고 합류는 그 뒤다. `s`보다
 먼저 선언된 지역 변수는 어느 출구에서든 `s`보다 늦게 해제된다. 그러므로 soundness 논증은 "`s`가 소멸하기 전에 모든
-fiber가 끝난다"로 줄어든다. 이 명제가 성립하는 경로는 셋이다.
+fiber가 끝난다"로 줄어든다. 이 명제가 성립하는 경로는 넷이다.
 
 - 정상 끝: `@scope_join`이 합류시킨다.
 - 조기 출구: `s.join()!`이 합류시킨다.
-- 그 밖의 모든 경로(오류 전파 포함): `Scope.@deinit`(`core.cy:6995`)이 `run()`을 부른다.
+- 본문의 `!` 실패: `@scope_abort`가 남은 fiber를 취소하고 `run()`으로 끝까지 돌린다.
+- 그 밖의 모든 경로: `Scope.@deinit`(`core.cy:6995`)이 맡는다. scope를 쥔 fiber가 취소된 것이면 `abort()`를, 아니면
+  `run()`을 부른다. `abort()`도 안에서 `run()`을 부른다.
 
 Rust leakpocalypse의 구멍은 guard를 `Rc` 순환이나 `mem::forget`으로 누수시켜 소멸자를 건너뛰는 것이었다. 여기서는 규칙
 하나가 이 구멍을 막는다. 블록의 `Scope`는 `NoCopy`이고 `move`할 수 없어, 힙 객체나 다른 owner로 옮겨 누수시킬 길이
@@ -1142,8 +1145,9 @@ while:
 
 `members()`는 끝나지 않은 fiber 수와 scope가 끝을 보지 못한 스레드 수의 합이다(`core.cy:7064`). fiber 진입은
 `@scope_entry[Sig]`(`core.cy:7228`)다. 반환 타입이 `!void`이면 `try`로 받아 `ScopeState.err`에 첫 오류만 둔다. 실패한
-fiber가 있으면 같은 바퀴의 뒤쪽 형제도 그 바퀴 안에서 취소된다. 조기 출구 뒤 fiber의 오류가 panic이 되던 F-110을 고친
-뒤에 확정한 규칙 4다.
+fiber가 있으면 위 루프의 다음 바퀴가 `err`를 보고 나머지를 모두 취소하므로, 준비 큐에서 그 뒤에 서 있던 형제는 돌지
+않는다. 조기 출구 뒤 fiber의 오류가 panic이 되던 F-110을 고친 뒤에 확정한 규칙 4다(결정 문서는 준비 큐를 한 번 도는 것을
+라운드라고 부르고, 이 규칙을 "같은 라운드의 뒤쪽 형제도 바로 취소한다"로 적는다).
 
 #### 예제로 보기: 한 fiber가 실패했을 때의 취소 순서
 
@@ -1229,7 +1233,8 @@ resume한다. 그러면 프레임들이 위에서부터 자기 패드를 실행�
    `Chunk.cancel_pads`(IR 노드 → 패드)에 적는다.
    - 멈출 수 있는 지점은 호출(`.call` · `.call_ptr` · `.call_union` · `.call_trait` · `@call`), `suspend`, `await`,
      스크립트 `@deinit`을 부를 수 있는 소멸이다.
-   - 블록의 내용은 `return`과 같은 `semaDestructBlock2(procBlock)` + `.ret`이라 사용자 `@deinit`이 불린다.
+   - 블록의 내용은 `return`처럼 살아 있는 지역 변수를 소멸하는 `semaDestructBlock3(c, b, var_end)` + `.ret`이라 사용자
+     `@deinit`이 불린다. 블록 끝의 소멸 도중인 지점이면 `var_end`가 이미 소멸하는 지역 변수를 뺀다.
    - 살아 있는 지역 변수의 해시가 같은 연속 지점은 블록을 공유한다.
    - 블록을 만들기 직전에 `semaCancelHoist`(`sema_call.zig:867`)가 식 중간의 소유 값을 지역 변수로 올린다.
      `foo(a(), b())`가 `b()` 안에서 멈출 때 `a()`의 결과가 그런 값이다.
@@ -1282,9 +1287,9 @@ generator 본문도 패드를 받는다. generator proc의 패드는 `.ret` 대�
 - 한 번도 resume하지 않은 fiber는 `@fiber_cancel`이 `cancelled` 플래그를 켜고 한 번 resume한다.
   `@fiber_entry`(`core.cy:6949`)가 `@fiber_cancelled()`를 보고 호출 없이 반환하면 진입 프레임의 매개변수(인자)가
   해제된다. `Sig`를 아는 해제 함수를 따로 둘 필요가 없는 대신 fiber를 시작할 때마다 호스트 함수 호출이 한 번 든다.
-- 취소할 수 없는 fiber(실행 중이거나 패드 없는 지점에 있는 fiber)를 소멸하면 'Fiber is still in progress.' panic이다. 'A
-  fiber that was cancelled stopped where it can not be cancelled.'은 불변식을 지키는 panic이고, 스크립트로 닿는 경로는
-  알려지지 않았다.
+- 취소할 수 없는 fiber(실행 중이거나 패드 없는 지점에 있는 fiber)를 소멸하면 'The fiber is still in progress.'
+  panic이다. 'A fiber that was cancelled stopped where it cannot be cancelled.'은 불변식을 지키는 panic이고, 스크립트로
+  닿는 경로는 알려지지 않았다.
 
 #### 예제로 보기: 멈춘 자리마다 다른 패드
 
@@ -1442,7 +1447,7 @@ panic은 이 경로를 타지 않는다. 05장에서 본 대로 스레드의 힙
 | panic | 없음(힙 sweep) | 돌지 않는다 | eval 종료, VM 재사용 가능 |
 | `cl_vm_abandon` · interrupt | 없음(`exitFibers` 후 sweep) | 돌지 않는다 | eval 종료 |
 
-이 비대칭이 borrow soundness에 주는 의미는 8장의 질문 1이다.
+이 비대칭이 borrow soundness에 주는 의미는 8절 1번이 다룬다.
 
 ### 4.7 스케줄링: pull에서 push로
 
@@ -1679,8 +1684,9 @@ eval ──► 루트가 호스트 Future를 기다림 ──► CL_AWAIT로 반
 `cl_vm_resume`(`src/lib.zig:341`)은 `prepEval`을 부르지 않는다. `prepEval`은 fiber와 연료를 초기화하기 때문이다. 멈춘
 동안 들어온 interrupt 요청은 지운다. 완료하지 않고 resume하면 다시 `CL_AWAIT`다.
 
-`cl_vm_next_timer`(`lib.zig:453`)는 깨울 수 있는 timer만 센다(`nextWakeNs`, `fiber_wait.zig:427`). fiber가 기다리는
-Future의 timer와, fiber가 남은 scope의 시한이 그것이다. 이 규칙은 변수에만 쥔 `time.after(1h)`가 아무도 완료하지 않는
+`cl_vm_next_timer`(`lib.zig:453`)는 대기를 깨울 수 있는 것만 센다(`nextWakeNs`, `fiber_wait.zig:427`). fiber가 기다리는
+Future의 timer, fiber가 남은 scope의 시한, fiber가 기다리는 소켓이 그것이다. 루트의 `Future.wait_any`가 timer를 기다리는
+동안만 예외로, 스레드의 모든 timer를 센다(`nextTimerNs`). 이 규칙은 변수에만 쥔 `time.after(1h)`가 아무도 완료하지 않는
 대기를 한 시간 붙잡던 문제를 막는다. fiber가 소켓을 기다리고 있으면 값은 100 ms 이하다. 소켓은 언제든 준비될 수 있기
 때문이다. 루트의 plain `await`에서 멈춘 eval에는 -1이다. 그 대기는 fiber를 돌리지 않으므로 timer가 깨울 수 없다. 기다릴
 것이 timer뿐인 eval은 `CL_AWAIT`로 나오지 않고 VM 안에서 잔다.
@@ -1713,8 +1719,8 @@ completes.'(`canSuspendEval`, `src/vm.zig:1291`, 실험 6.10)와 'Cannot await a
 - 메서드. `spawn T.m(obj)`로 쓴다.
 - 몸체 없는 `#[extern]` C 함수. 0.5.13부터 된다. 몸체 있는 extern은 컴파일 오류다(N-113).
 
-클로저는 진입이 될 수 없고 'A closure can not be the entry of `spawn`: what it captures stays with this thread. ...'
-오류다(0.5.0).
+클로저는 진입이 될 수 없고 'A closure cannot be the entry of `spawn`, because what it captures stays with this thread.
+...' 오류다(0.5.0).
 
 힙의 격리는 다음 규칙으로 이루어진다.
 
@@ -1764,7 +1770,7 @@ completes.'(`canSuspendEval`, `src/vm.zig:1291`, 실험 6.10)와 'Cannot await a
     main과 같은 전역 컨테이너를 동시에 쓰면 data race였다(O-2).
   - 지금은 힙 값을 담은 전역 변수(`Type.isManaged()`)의 주소를 `const_64` 대신 `global_addr` 명령으로
     얻는다(`bc_emit.pushGlobalAddr`, `src/bc_emit.zig:426`). 그 명령은 스레드 id가 0(main)이 아니면
-    panic한다(`GLOBAL_ADDR`, `src/vm.c:2029`). 문구는 'A spawned thread cannot use the global `names`: a global that
+    panic한다(`GLOBAL_ADDR`, `src/vm.c:2029`). 문구는 'A spawned thread cannot use the global `names`. A global that
     holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back
     through the future.'다.
   - 읽기도 쓰기도 같다. 값 복사가 refcount를 잠금 없이 바꾸므로 읽기만으로도 경쟁이다.
@@ -1934,7 +1940,7 @@ fiber가 `op` 안에 있든 재시도 사이의 잠에 있든 `retry.run`의 프
 ### 4.11 `s.spawn`: `scope`에 묶인 스레드와 협력 취소 (0.5.13)
 
 `s.spawn(func, {args}) -> Future[T]`(`core.cy:7027`, `project_scope_spawn.md`)는 스레드를 `scope` 블록에 묶는다.
-0.5.10까지 `scope` 블록은 fiber만 묶었다. 스레드를 블록에 넣으려면 스레드를 기다리는 fiber를 하나
+0.5.12까지 `scope` 블록은 fiber만 묶었다. 스레드를 블록에 넣으려면 스레드를 기다리는 fiber를 하나
 감쌌는데(`out.* = spawn fib(n).await()`를 하는 함수를 `s.start`), 이 방법은 구조가 새어 나갔다. 감싼 fiber가 오류나
 시한으로 취소되면 cancel pad가 `Future`를 버리고(상태 6) 스레드는 블록 밖에서 끝까지 돌았다. `s.spawn`이 이것을 닫는다.
 
@@ -1966,8 +1972,8 @@ fiber가 `op` 안에 있든 재시도 사이의 잠에 있든 `retry.run`의 프
 - borrow 인자는 받지 않는다. Rust가 borrow checker의 `'scope` lifetime과 `Sync`로 허용한 것을 Cyber는 복사로 대신했다.
   오류는 그냥 `spawn`의 'Cannot borrow a value across threads. The parameter type is `&int`. Take the value
   instead.'다(`sema_call.checkThreadParam`, `src/sema_call.zig:1402`. 실험 6.14). `s.start`가 scope borrow를 허용하는
-  것은 "fiber가 멈춰 있는 동안만 부모 스택을 읽는다"는 전제(4.3의 스택 패치 논증) 위에 서 있는데, 스레드에서는 이 전제가
-  성립하지 않는다.
+  것은 "빌려준 스택이 실행 중일 때 빌린 fiber는 멈춰 있다"는 전제(4.3의 스택 패치 논증) 위에 서 있다. 그래서 스택이
+  옮겨질 때 fiber가 쥔 포인터를 고칠 수 있다. 스레드에서는 이 전제가 성립하지 않는다.
   - 스레드는 본문과 병렬로 돈다.
   - 부모 스택은 자라며 옮겨지고, 돌고 있는 스레드의 포인터는 고칠 수 없다.
   - 관리 값은 읽기만 해도 원자적이지 않은 refcount를 건드린다.
@@ -2054,9 +2060,10 @@ worker 수라는 자원으로 중재되는 자리다.
 - 자는 자리(`waitTimer`, `waitProgress`)에서는 sleep이나 futex 대신 `poll`(Windows는 `WSAPoll`)을 한다(`pollFds`,
   `fiber_wait.zig:219`). 돌 fiber가 있는 스레드는 `fireTimers`에서 1 ms마다 `poll(0)`으로 본다(`fd_look_ns`,
   `fiber_wait.zig:77`). 계산하는 fiber가 소켓 fiber를 굶기지 않게 하려는 것이다.
-- spawn 스레드가 끝나면 `poll`을 바로 깨운다. POSIX는 스레드마다 wake pipe를 두고 `notifyProgress`가 거기에
-  쓴다(`wakePollers`, `fiber_wait.zig:163`). Windows는 pipe를 `WSAPoll`할 수 없어 spawn을 기다리는 동안 poll을 1 ms로
-  끊는다.
+- fiber가 spawn 스레드의 future를 기다리고 있으면(`shared_waits`), 그 스레드가 끝날 때 `poll`을 바로 깨운다. POSIX는
+  스레드마다 wake pipe를 두고 `notifyProgress`가 거기에 쓴다(`wakePollers`, `fiber_wait.zig:163`). Windows는 pipe를
+  `WSAPoll`할 수 없어 그동안 poll을 1 ms로 끊는다. 그런 future가 없으면 pipe를 달지 않는다. 4.11의 마지막 한계가 여기서
+  나온다.
 - 한 fiber가 소켓을 닫으면 그 소켓을 기다리던 fiber는 오류로 깬다(`@fd_wake`, `wakeFd` `fiber_wait.zig:140`).
 - 호스트 쪽 짝이 4.8의 `cl_vm_wait`다.
 
@@ -2486,7 +2493,7 @@ fn f() -> !void:
 ```
 
 ```text
-CompileError: A fiber of the `scope` block can not borrow `inner`: it is declared inside the block and is gone before the fibers are done. Declare it before the block.
+CompileError: A fiber of the `scope` block cannot borrow `inner`, which is declared inside the block and is gone before the fibers are done. Declare it before the block.
 
 <ex>/s3_scope_inner_borrow.cy:8:23:
         s.start(add, {&inner, 1})
@@ -3246,8 +3253,8 @@ CompileError: Cannot borrow a value across threads. The parameter type is `&int`
             ^~~~~~~~~~~~~~~~~~~~~~~~~
 ```
 
-같은 꼴의 `s.start(add, {&total, 1})`은 통과한다(6.5). 두 메서드의 차이는 4.11의 "fiber는 멈춰 있을 때만 읽는다"는
-전제에서 온다.
+같은 꼴의 `s.start(add, {&total, 1})`은 통과한다(6.5). 두 메서드의 차이는 4.11의 전제에서 온다. 부모 스택이 옮겨질 때
+빌린 fiber는 멈춰 있어 포인터를 고칠 수 있지만, 스레드는 돌고 있을 수 있어 고칠 수 없다.
 
 (5)는 한계와 조상 취소 체인을 본다.
 
@@ -3397,8 +3404,9 @@ main이 리스트를 다시 할당하는 동안 다른 스레드가 그 버퍼�
 | 0.5.13 Debug | 'programmer bug caused syscall error: CHILD' |
 | `f3dd45bc` ReleaseSafe, 두 번 | 'panic: Reference cycle: 2 heap objects are still alive after the program ended: `Node` x2...', 종료 1 |
 
-N-124는 0.5.13에서 열려 있고 그 뒤 닫혔다. 깨끗한 panic 보고로 끝나야 할 것이 호스트 abort가 되는 결함이다. 스크립트의
-메모리가 깨지는 것은 아니다.
+N-124는 0.5.13에서 열려 있고 그 뒤 닫혔다. 종료 경로의 use-after-free다. 순환 panic의 자원 정리가, 아직 도는 spawn
+스레드가 `wait`에서 쓰고 있는 `Process`의 자원을 해제한다. 그래서 깨끗한 panic 보고로 끝나야 할 것이 호스트 abort가
+된다.
 
 ### 6.16 fiber 안의 소켓 (0.5.11)
 
@@ -3526,6 +3534,9 @@ timer를 fiber 밖에서 만들어 넘기면(`s.start(wait, {time.after(d)})`) 2
 시작이 느려도 결과는 맞고 메모리 안전에는 문제가 없다. 이것은 성능 병리이고, 연결이나 작업마다 fiber를 두는
 프로그램(4.12의 서버 꼴)에서 fiber 수천 개부터 드러난다.
 
+0.5.14 뒤 고쳤다. 다른 fiber를 시작한 적이 없는 스택이 옮겨질 때는 멈춘 fiber를 걷지 않는다. 그래서 4000개가 53 ms다.
+다른 fiber를 시작한 스택이 옮겨지면 여전히 전부 걷는다(10장 N-144).
+
 ## 7. 0.4.2 → 0.5.13: 무엇이 왜 바뀌었나
 
 0.4.2의 코루틴은 `#[generator]` 하나였고, 본문의 지역 변수를 보존하지 못했다(F-01). `src/fiber.zig`와 `vm.h`의 `Fiber`는
@@ -3552,7 +3563,7 @@ timer를 fiber 밖에서 만들어 넘기면(`s.start(wait, {time.after(d)})`) 2
 | 0.5.7 | `scope` 블록의 오류 = fiber 오류 집합의 합, `Scope.start`가 `E!void` 받음 | 0.5.7 노트 |
 | 0.5.9 | spawn이 slice · 레코드를 주고받음, blocking worker가 CPU 몫에서 빠짐(+256), `spawn f(move x)` | 0.5.9 노트 |
 | 0.5.10 | 스레드별 timer heap, fiber 안 `time.sleep`이 그 fiber만 멈춤, `time.after`, `Scope.timeout` · `cancel_after`, `cl_vm_next_timer`, `retry` 모듈과 `%E!%T` | `project_schedule.md` |
-| 0.5.11 | fiber 안 `net` 대기가 그 fiber만 멈춤(스레드별 `poll`, wake pipe, `cl_vm_wait`), `http` · `os.cmd` · 이름 찾기를 fiber에서 worker로 넘김, `#[runs_script]`와 fiber를 멈추는 내장 호출의 런타임 borrow 기록, `net`의 대기를 100 ms로 끊어 프로그램 끝 · interrupt를 봄, 힙 값을 담은 전역 변수를 spawn 스레드가 쓰면 panic(O-1 · O-2), `time.await_timeout` · `Future.await_all`, `Future.await`가 `NoCopy` 결과를 옮김, `Map` 보내기, `Scope` 메서드가 `&Scope`, `Duration`이 core 타입, `[N]T{...}` 원소 수 오류(O-16) | `project_io_blocking_model.md`, `project_net_stop_waits.md`, `project_spawn_globals.md`, `project_future_timeout.md` |
+| 0.5.11 | fiber 안 `net` 대기가 그 fiber만 멈춤(스레드별 `poll`, wake pipe, `cl_vm_wait`), `http` · `os.cmd` · 이름 찾기를 fiber에서 worker로 넘김, `#[runs_script]`와 fiber를 멈추는 내장 호출의 런타임 borrow 기록, `net`의 대기를 100 ms로 끊어 프로그램 끝 · interrupt를 봄, 힙 값을 담은 전역 변수를 spawn 스레드가 쓰거나 읽으면 panic(O-1 · O-2), `time.await_timeout` · `Future.await_all`, `Future.await`가 `NoCopy` 결과를 옮김, `Map` 보내기, `Scope` 메서드가 `&Scope`, `Duration`이 core 타입, `[N]T{...}` 원소 수 오류(O-16) | `project_io_blocking_model.md`, `project_net_stop_waits.md`, `project_spawn_globals.md`, `project_future_timeout.md` |
 | 0.5.12 | 코드 생성이 트리 IR → MIR → 바이트코드(cancel pad가 MIR 블록, `bc_gen.zig` 삭제), 취소 경로의 이중 해제 · 누수 · 스택 이동 결함 수정(N-64 ~ N-100 가운데), generator의 `return v`와 넓은 `?T` 반환 칸(N-97) | 0.5.12 노트, 04장 |
 | 0.5.13 | `scope` 블록의 `s.spawn`(엄격 합류, 협력 취소, 조상 취소 체인 N-122), 취소된 스레드의 상태 7, C 콜백 안의 `suspend` · `await`가 panic으로 닿음(N-77 · N-108), spawn 스레드 panic의 호스트 자원 정리(`cl_thread_add_cleanup`, N-59), 큰 프레임의 fiber 진입(N-100)과 큰 spawn 인자(N-114), extern 진입의 `spawn`(N-106 · N-107 · N-113), `Func` 매개변수 generator의 이중 해제(N-111) | `project_scope_spawn.md`, 0.5.13 노트 |
 
@@ -3608,11 +3619,12 @@ timer를 fiber 밖에서 만들어 넘기면(`s.start(wait, {time.after(d)})`) 2
    · ReleaseSafe와 `f3dd45bc` Debug에서 돌렸고, 재현되지 않았다(2를 찍고 누수 없이 끝난다). 0.5.13의 대입 순서(키 → 우변
    → 자리, N-79)로 키 호출이 우변보다 먼저 돌아 새지 않게 된 것이다. 10장의 재판정은 우변 뒤에 도는 자리 호출(`scope`
    함수가 돌려준 자리 `pick(&&a).* = mk(3)`, 사용자 `@index_addr`)에서 누수를
-   재현했다(`repro/n71_scope_place_call_cancel.cy`, Debug 빌드). N-71은 그 꼴로 열려 있다.
+   재현했다(`repro/n71_scope_place_call_cancel.cy`, 0.5.13 Debug · ReleaseSafe와 `f3dd45bc` Debug에서 같다). N-71은 그
+   꼴로 열려 있다.
 
    N-143은 이 재검증의 다른 조각이 찾았다. 멈춘 fiber를 cancel할 때 pad가 돌린 `@deinit`이 panic하면 ReleaseSafe에서
    'unexpected 4'가 난다. 같은 VM의 다음 panic은 'Panic during unwinding. TODO: Abort.'로 abort한다. 기록을 인용한
-   것이고 이 장에서 돌리지 않았다.
+   것이고 이 장에서 돌리지 않았다. 0.5.13 뒤 고쳤다(10장 N-143).
 4. 취소의 범위. fiber는 멈춘 자리에서만 취소된다. 0.5.10 판이 든 두 길 가운데 (b) I/O 리액터는 소켓에 한해
    들어왔고(4.12), 스레드는 `s.spawn`으로 취소 범위에 들어왔다(4.11). 남은 것은 다음과 같다.
 
@@ -3653,9 +3665,10 @@ timer를 fiber 밖에서 만들어 넘기면(`s.start(wait, {time.after(d)})`) 2
 10. `CL_YIELD`의 부재와 루트 `suspend` no-op. 어느 언어의 선례와도 다른 선택이다(Lua 오류, Squirrel 호스트 양보, Ruby ·
     Python · Kotlin 오류). 스크립트를 모델이 쓴다는 관점(설계 원칙 6)에서 조용한 no-op이 실수를 숨기는지, 오류가
     나은지는 측정할 수 있는 질문이다.
-11. fiber 스택 성장의 O(멈춘 fiber 수)(N-144, 이 판에서 찾음. 실험 6.18). scope borrow를 지키는 스택 패치가 모든 멈춘
-    fiber를 걷는다. fiber 2000개가 각자 `time.sleep`하면 0.5.10의 52 ms가 약 0.9 s가 된다. 고치는 길로는 옮겨진 범위를
-    빌릴 수 있는 fiber(scope borrow를 받은 것)만 걷는 것과 첫 스택을 키우는 것이 있다. 4.12의 "연결마다 fiber" 서버가 설
+11. fiber 스택 성장의 O(멈춘 fiber 수)(N-144, 이 판에서 찾음, 0.5.14 뒤 고침. 실험 6.18). scope borrow를 지키는 스택
+    패치가 모든 멈춘 fiber를 걷는다. fiber 2000개가 각자 `time.sleep`하면 0.5.10의 52 ms가 약 0.9 s가 된다. 고치는
+    길로는 옮겨진 범위를 빌릴 수 있는 fiber(scope borrow를 받은 것)만 걷는 것과 첫 스택을 키우는 것이 있다. 0.5.14 뒤의
+    수정은 앞의 길에 가깝고, 다른 fiber를 시작한 스택이 옮겨질 때의 비용은 남아 있다. 4.12의 "연결마다 fiber" 서버가 설
     자리라 c10k 과제의 전제다.
 12. spawn 스레드와 프로그램 끝 · 자원 소유(10장 6절).
 
@@ -3734,7 +3747,7 @@ fiber 하나짜리 scope를 만들어야 하고, 결과를 borrow로 받아야 �
 
 비용은 셋이다.
 
-- 취소 중에 할 일(정리 중 비동기 작업)을 표현할 수 없다(8장 2번).
+- 취소 중에 할 일(정리 중 비동기 작업)을 표현할 수 없다(8절 2번).
 - 취소가 일어났는지를 함수 안에서 알 방법이 없어 로그나 계측도 `@deinit`에서만 할 수 있다.
 - 패드를 만드는 컴파일 비용과 표 크기가 모든 호출 지점에 든다(실행 경로 비용은 0).
 
@@ -3758,10 +3771,11 @@ panic을 복구 대상이 아닌 오류로 두는 05장의 정의와 일관된�
 N바퀴 × N번을 묻게 된다. 준비 큐는 push 방식이다. 완료하는 쪽이 대기 표(키: `FutureValue*`)에서 대기자를 찾아 큐에
 넣으므로, 바퀴 비용이 깨어난 수에 비례한다.
 
-동기화 문제는 완료하는 쪽이 세 종류라는 데서 온다. 같은 스레드의 `FutureResolver` · `cl_future_complete` · timer는 표를
-직접 고칠 수 있다. 하지만 힙과 표는 잠금 없이 스레드가 소유하므로, spawn 스레드의 worker는 주인 스레드의 표를 고칠 수
-없다. 그래서 spawn Future는 `shared_waits`에 따로 두고, 주인이 worker pool의 progress epoch가 바뀌었을 때만
-`pollShared`로 확인한다. futex의 "값을 읽고, 확인하고, 그 값이 그대로일 때만 잔다"는 패턴이다.
+동기화 문제는 완료하는 쪽이 같은 스레드일 수도 있고 다른 스레드일 수도 있다는 데서 온다. 같은 스레드의 `FutureResolver`
+· `cl_future_complete` · timer(0.5.10) · 준비된 소켓(0.5.11)은 표를 직접 고칠 수 있다. 하지만 힙과 표는 잠금 없이
+스레드가 소유하므로, spawn 스레드의 worker는 주인 스레드의 표를 고칠 수 없다. 그래서 spawn Future는 `shared_waits`에
+따로 두고, 주인이 worker pool의 progress epoch가 바뀌었을 때만 `pollShared`로 확인한다. futex의 "값을 읽고, 확인하고, 그
+값이 그대로일 때만 잔다"는 패턴이다.
 
 ### Q8. 임베딩 호스트가 `CL_AWAIT`를 받았다. 무엇을 확인하고 언제 `cl_vm_resume`해야 하는가. `cl_vm_next_timer`가 -1인 경우와 0 이상인 경우를 나눠라.
 
@@ -3890,6 +3904,6 @@ Shrira의 논문, Sivaramakrishnan 외의 논문은 권 · 호를 원문으로 �
   'CompileError: `[4]int` takes 4 elements, found 0. Write `[N]T(v)` for `N` copies of `v`, or `[_]T{...}` to count the
   elements.' 꼴의 오류다(수는 경우마다 다르다).
 - (0.5.13 판) 자는 fiber N개의 시작에 N²의 시간이 든다(N-144, 실험 6.18). 0.5.10 대비 성능 회귀이고 결과와 메모리
-  안전에는 영향이 없다.
+  안전에는 영향이 없다. 0.5.14 뒤 고쳤다.
 - (0.5.13 판) 자리 호출 안의 취소(N-71)는 인덱스 꼴 재현과 필드 변형이 0.5.13에서 누수를 내지 않는다. `scope` 함수 ·
   사용자 `@index_addr` 자리 호출 꼴은 샌다(8절 3, 10장 6절 N-71 행).

@@ -18,7 +18,7 @@ tags:
 
 - 같은 약어가 모듈마다 다른 타입을 가리키는 경우가 있다. 대표가 `Cstr`다(1절).
 - 약어 하나를 찾을 때는 `rg -n "pub const <이름>\b|fn <이름>\b" src`로 정의부터 본다. 정의 위 `///` · `//!` 주석이 가장
-  정확한 설명이다. 단 `src/ir.zig` 머리 주석처럼 낡은 주석도 있다(아래 IR).
+  정확한 설명이다. 단 낡은 주석도 있다. 0.5.10의 `src/ir.zig` 머리 주석이 그랬고 지금은 고쳐졌다(아래 IR).
 - 0.4.17에 `sema.zig`(15,418줄)를 주제별 `sema_*.zig` 17개로 나눴다(`docs/decisions/project_sema_split.md`). 0.5.13의
   `sema.zig`는 1,778줄이고, `sema*.zig` 18개의 합은 32,401줄이다. 다른 파일의 선언은 재수출 별칭 없이 `sema_x.name`으로
   부른다. 그래서 이름 앞의 파일 접두가 곧 위치다.
@@ -318,7 +318,7 @@ const cstr = sema.Cstr.initRequire(int_t);   // target_t = int, reqTypeCstr = tr
 | `FIBER_RESUME` / `SUSPEND` / `FIBER_END` | stackful fiber 전환(0.4.7). 스택 자체를 바꾼다 |
 | `AWAIT` | `Future.await()`. Zig `zAwait`(`src/vm.zig:1356`)로 넘긴다 |
 | `CHK_ERR_SET` | check error set(0.5.7). `#[bind]` 함수의 반환 오류가 선언한 집합 안인지 확인한다(`zCheckErrSet`, `src/vm.zig:1595`). 0.5.11부터 함수 값 · trait를 거친 호출 뒤에도 붙는다(`bc_emit.push_chk_err_set_dyn_reg`, `src/mir_bc.zig:2242`, 10장 O-15) |
-| `GLOBAL_ADDR` | 힙 값을 담은 전역 변수의 주소 얻기(0.5.11). spawn 스레드에서 실행되면 'A spawned thread cannot use the global `g`: ...' panic을 낸다(`zPanicGlobalOffMain`, `src/vm.zig:1586`, `project_spawn_globals.md`) |
+| `GLOBAL_ADDR` | 힙 값을 담은 전역 변수의 주소 얻기(0.5.11). spawn 스레드에서 실행되면 'A spawned thread cannot use the global `g`. ...' panic을 낸다(`zPanicGlobalOffMain`, `src/vm.zig:1586`, `project_spawn_globals.md`) |
 | `AddOvf` · `SubOvf` · `MulOvf` · `AddI16Ovf` · `NegOvf` | 부호 있는 정수 overflow 검사(0.5.0). 넘치면 'Integer overflow.' panic. 옛 명령과 달리 CamelCase로 이름 붙었다 |
 | `AddI16` · `AddMulI16` · `And64` | 손으로 고른 superinstruction(즉치 덧셈, `a + i*k`, 마스크 and) |
 | `Trait` | `Dyn` 값 만들기(vtable 인덱스 + 데이터 포인터, `src/vm.c:1343`) |

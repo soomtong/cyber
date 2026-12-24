@@ -27,10 +27,10 @@ tags:
 > 분석과 IR](03-sema-and-ir.md).
 > 실험: "예제로 보기"의 예제는 배포된 0.5.13 Linux x86_64(glibc) 바이너리로 실행했다. 출력 마지막 줄의 `exit=`는 종료
 > 코드다. 6절의 예제는 모두 `adade453`에서 ReleaseSafe로 빌드한 macOS aarch64 바이너리로 다시 실행했다(`--version`은
-> `Cyber 0.5.13-DEV build-0-local`). Linux aarch64(musl 정적) 바이너리로는 6.1 · 6.2 · 6.3 · 6.11 · 6.13의 여섯 예제만
-> 다시 돌렸다(6절 머리). "0.5.10에서는 이랬다"는 비교는 `c2e4dbd0`의 ReleaseSafe 바이너리로 확인한 것만 적었다. 출력 속
-> 경로는 파일 이름만 남겼다. 회귀 시험을 근거로 든 곳은 `adade453`의 behavior 시험 1739개와 lib 시험 214개가 모두 통과한
-> 것을 확인하고 적었다.
+> `Cyber 0.5.13-DEV build-0-local`). Linux aarch64(musl 정적) 바이너리로는 6.1 · 6.2 · 6.3 · 6.11 · 6.13의 여섯 예제와
+> 6.6의 덤프만 다시 돌렸다(6절 머리). "0.5.10에서는 이랬다"는 비교는 `c2e4dbd0`의 ReleaseSafe 바이너리로 확인한 것만
+> 적었다. 출력 속 경로는 파일 이름만 남겼다. 회귀 시험을 근거로 든 곳은 `adade453`의 behavior 시험 1739개와 lib 시험
+> 214개가 모두 통과한 것을 확인하고 적었다.
 
 ## 1. 한줄 요약
 
@@ -375,9 +375,9 @@ managed와 no_copy는 자식에서 부모로 전염된다. Option과 Result는 �
 바이트(패딩)는 0.5.11부터 값을 만들 때 0으로 채운다(6.11, O-21).
 
 0.5.11부터 값 타입 하나의 크기는 65535바이트까지다(`max_value_size`, `src/sema_type.zig:1557`). 크기와 바이트 오프셋을
-담는 바이트코드 피연산자가 16비트라서다(N-24). `[8192]int`(65536바이트)는 'The type `[8192]int` is too large: 65536
-bytes. A value can be at most 65535 bytes. Keep large data in a slice (`[]T`).' 컴파일 오류다(실행 확인). 0.5.10은 같은
-타입을 받아 `type.size`가 65536을 찍었다(`rs10` 실행 확인).
+담는 바이트코드 피연산자가 16비트라서다(N-24). `[8192]int`(65536바이트)는 'The type `[8192]int` is too large: it has
+65536 bytes, and a value can have at most 65535. Keep large data in a slice (`[]T`).' 컴파일 오류다(실행 확인). 0.5.10은
+같은 타입을 받아 `type.size`가 65536을 찍었다(`rs10` 실행 확인).
 
 6.2에서 잰 크기는 다음과 같다(0.5.13 실행 확인, 0.5.10과 같은 값).
 
@@ -591,8 +591,8 @@ error set은 새 kind가 아니라 64비트 `.raw` 타입이고, `Raw.err_set: ?
 - `switch` 완전성: 닫힌 집합의 `switch`는 모든 이름을 다루면 `else`가 필요 없고, 빠뜨리면 오류가 빠진 이름을
   나열한다(`sema_switch.zig`). 0.5.7부터 enum · choice도 같은 문구로 빠진 case를 나열하고 `case .X:` + `panic('TODO')`
   fix를 싣는다.
-- 점 리터럴(0.5.7): 대상이 닫힌 집합이면 `.X`가 `error.X`다. 열린 `error`에서는 추론하지 않는다('Can not infer `.X` from
-  an open `error` ...'). 어떤 이름이든 받는 자리에서 추론하면 오타를 잡지 못하기 때문이다.
+- 점 리터럴(0.5.7): 대상이 닫힌 집합이면 `.X`가 `error.X`다. 열린 `error`에서는 추론하지 않는다('Cannot infer `.X` from
+  an open `error`, which can hold any name. ...'). 어떤 이름이든 받는 자리에서 추론하면 오타를 잡지 못하기 때문이다.
 - `!else |err|`의 `err`는 결과의 집합 타입이다. `try ... else |err|`의 `err`는 본문에 있는 `!`들의 집합을 모두 합친
   타입이다(`joinErrTypes`, `:394`). 하나라도 열려 있으면 `error`다.
 
@@ -824,8 +824,9 @@ exit=1
 - 값을 거친 호출: 'A native function called through a function value or a trait returned `error.Foo`, which is not in
   `mod.Error`.'
 
-성공 경로의 비용은 dispatch 하나와 태그 비교 하나다. 값을 거친 호출은 피호출자가 스크립트 함수여도 반환이 닫힌 집합이면
-같은 명령을 지난다. 스크립트 함수는 집합을 어길 수 없으므로 이때의 검사는 언제나 통과한다.
+`-> E!T`이면 성공 경로의 비용은 dispatch 하나와 태그 비교 하나다. `-> E`는 값이 언제나 오류 이름이므로 부를 때마다
+`zCheckErrSet`까지 부른다. 값을 거친 호출은 피호출자가 스크립트 함수여도 반환이 닫힌 집합이면 같은 명령을 지난다.
+스크립트 함수는 집합을 어길 수 없으므로 이때의 검사는 언제나 통과한다.
 
 0.5.10에서는 직접 호출만 검사했다. 같은 호스트 함수를 `f := host.check`로 부르면 집합 밖 이름이 통과했고, 그 값이 `else`
 없는 `switch`에 닿으면 호스트 프로세스가 abort했다(10장 O-15). 이 구멍은 0.5.11에서 닫혔다. 이 장은 호스트 프로그램을
@@ -971,7 +972,7 @@ choice(0.5.0, `project_enum_traits.md`)에서 받는다. 실제 구현 검사는
 메서드는 trait를 구현하지 못한다. 값 · `^T` · `sink T` 수신자는 template 제약으로는 구현이지만 `Dyn`으로 쓸 수
 없다(`checkDynReceivers`, `src/sema_type.zig:2047`; 6.7 `dyn_receiver.cy`). Rust에는 dispatch되는 메서드가 타입
 파라미터를 가질 수 없다는 조항도 있다. 여기에 대응하는 것은 default method에 template 파라미터를 둘 수 없다는
-규칙이다('A default method of a trait can not have a template parameter.').
+규칙이다('A default method of a trait cannot have a template parameter.').
 
 default method(0.4.19)는 `reserveDefaultMethods`(`src/sema_type.zig:1444`)가 만든다. 구현 타입마다 수신자가 `&T`인
 메서드를 만들어 trait 메서드 본문을 붙인다. 본문 안 `self`의 타입은 `&Dyn[Trait]`다. 그래서 다른 trait 메서드 호출은
@@ -1007,11 +1008,11 @@ pointer가 되는 크기 없는 타입이며, `Any`는 템플릿 파라미터의
 | `requirePointee`(`:1591`) | `^T` · `&T` · `Ptr[T]`의 대상 | 'The trait `Shape` is not the type of a value. It cannot be the target of a reference. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.' |
 | `requireHeldTypes`(`:1609`) | core 컨테이너 템플릿(`Slice` · `Map` · `Set` · `Future` 등)의 타입 인자 | 'The trait `Shape` is not the type of a value. It cannot be held by `[]Shape`. Use a reference `^Dyn[Shape]`.', '`Any` is not the type of a value. It cannot be held by `[]Any`. ...' |
 
-필드 · 옵션 · 벡터 원소 · case payload는 0.5.11의 `requireSize`(`:1560`)가 'The type `Dyn[Shape]` has no size. It can
-not be the type of a field.' 꼴로 막는다. `requireHeldTypes`가 따로 있는 이유는 레이아웃만 보아서는 드러나지 않기
-때문이다. `Slice[T]`에는 `Ptr[T]`만 있고 `Map`은 메서드 안에서만 값을 읽는다(함수 주석). 그래서 0.5.10의 `[]Shape{}`는
-core 본문 안의 'The type `Shape` has no size.' + "While specializing `new_slice_buffer[Shape]`"로 떨어졌고(`rs10` 실행
-확인), 부르지 않는 함수의 시그니처에서는 통과했다.
+필드 · 옵션 · 벡터 원소 · case payload는 0.5.11의 `requireSize`(`:1560`)가 'The type `Dyn[Shape]` has no size. It cannot
+be the type of a field.' 꼴로 막는다. `requireHeldTypes`가 따로 있는 이유는 레이아웃만 보아서는 드러나지 않기 때문이다.
+`Slice[T]`에는 `Ptr[T]`만 있고 `Map`은 메서드 안에서만 값을 읽는다(함수 주석). 그래서 0.5.10의 `[]Shape{}`는 core 본문
+안의 'The type `Shape` has no size.' + "While specializing `new_slice_buffer[Shape]`"로 떨어졌고(`rs10` 실행 확인),
+부르지 않는 함수의 시그니처에서는 통과했다.
 
 예외는 하나다. trait를 이름 있는 함수의 파라미터 타입으로 쓰면(`fn less(a Shape, b Shape)`) 전처럼 함수가 generic이
 된다. `requireValueType`의 주석이 이 예외를 명시한다. core의 `meta` 함수가 선언하는 `-> Any`도 builtin chunk에 한해
@@ -1277,7 +1278,7 @@ exit=0
 
 `type X const:`의 본문은 컴파일 타임에 실행되어 타입 값을 돌려준다. Zig의 `fn (comptime T) type`과 같은 자리다.
 0.4.2에서는 결과 타입의 심볼 이름을 덮어써 `IntBox`가 `Pick[int]`로 개명되는 버그가 있었다(2026-11-04 `ab8163bc`).
-0.5.10의 결정(`project_type_const_members.md`, F-272)은 두 가지를 정했다. 조회는 alias처럼 결과 타입을 따른다. 메서드
+0.5.9의 결정(`project_type_const_members.md`, F-272)은 두 가지를 정했다. 조회는 alias처럼 결과 타입을 따른다. 메서드
 선언은 본문이 새로 만든 타입(`meta.new_struct`)에만 허용한다. 6.11에서 `Pick[int]`와 `IntBox`는 둘 다 `IntBox`로 나오고,
 `Pick[int]{v=5}` 초기화도 된다.
 
@@ -1304,9 +1305,10 @@ does not implement `Shape`, which the parameter requires.'로 거부된다(nomin
 
 즉 같은 언어 안에 두 방식이 공존한다. 하나는 "선언한 trait로만 만족하는 nominal 제약"이고, 다른 하나는 "본문이 쓰는
 이름으로 만족하는 structural duck typing"이다. C++로 옮기면 앞은 `requires`가 붙은 template이고 뒤는 제약 없는
-template이다. 어느 쪽도 본문을 정의 시점에 검사하지 않는다는 점까지 C++20과 같다. 다른 점은 만족을 판정하는 방법이다.
-C++20 concept은 식의 유효성으로 판정하는 structural 술어이고, Cyber의 trait 제약은 `with` 선언을 요구한다. 술어를
-실행하는 것은 `@predicate` trait뿐이다.
+template이다. 어느 쪽도 본문이 제약이 보장한 연산만 쓰는지 정의 시점에 검사하지 않는다는 점까지 C++20과 같다. 다른 점은
+둘이다. 첫째는 의존하지 않는 이름이다. C++는 그것을 정의 시점에 검사하고, Cyber는 그것도 인스턴스를 만들 때까지 미룬다.
+둘째는 만족을 판정하는 방법이다. C++20 concept은 식의 유효성으로 판정하는 structural 술어이고, Cyber의 trait 제약은
+`with` 선언을 요구한다. 술어를 실행하는 것은 `@predicate` trait뿐이다.
 
 ### 4.11 함수 타입: `fn(...)`, `Func`, `OpaqueFunc`
 
@@ -1323,8 +1325,8 @@ C++20 concept은 식의 유효성으로 판정하는 structural 술어이고, Cy
 pinned closure까지 받는다. pinned closure는 borrow를 캡처해 호출 동안만 사는 클로저다.
 
 캡처가 있는 lambda의 타입은 처음부터 `Func`이고, 암시 변환은 함수 포인터 → `Func` 방향만 있다. 그래서 6.12의
-`var p fn(int) -> int = |x| x + k`는 'Expected type `fn(int) -> int`, got `Func[fn(int) -> int]`. The lambda captures
-`k`, so it is a closure, which `fn(int) -> int` can not hold. Use the type `Func[fn(int) -> int]` to hold it.' 오류다.
+`var p fn(int) -> int = |x| x + k`는 'Expected type `fn(int) -> int`, found `Func[fn(int) -> int]`. The lambda captures
+`k`, so it is a closure, which `fn(int) -> int` cannot hold. Use the type `Func[fn(int) -> int]` to hold it.' 오류다.
 둘째 문장부터는 0.5.13이 더한 힌트이고(`sema_hint.funcValueHint`, `src/sema_hint.zig:453`), 0.5.10은 첫 문장만 냈다(두
 바이너리로 실행 확인).
 
@@ -1333,7 +1335,7 @@ lambda는 0.5.12까지 pinned closure(`OpaqueFunc`)가 되어 함수 밖으로 �
 잡아 `Func`가 된다(N-110, 릴리스 노트 인용. 캡처 규칙은 06장).
 
 `Generator[int]`나 `Func[int]`처럼 함수 타입이 아닌 인자를 주면 0.5.13에서 '`Func` takes a function type, such as
-`Func[fn() -> int]`. Found `int`.' 컴파일 오류다(N-129, 실행 확인).
+`Func[fn() -> int]`, but found `int`.' 컴파일 오류다(N-129, 실행 확인).
 
 `&OpaqueFunc`는 borrow이므로 lambda가 호출 동안만 살면 된다(`apply(|x| x * k, 2)`는 198). 0.5.10부터는 이름 있는 함수든
 캡처 없는 lambda든 서명이 다른 것을 `&OpaqueFunc[F]`에 넘기면 컴파일 오류다. 전에는 컴파일되고 실행 중에 'Expected
@@ -1484,9 +1486,9 @@ distinct라 수로 변환되지 않는다(F-201). 피연산자를 맞추는 규�
 출력과 글자 단위로 같았다. 달라진 곳은 6.6의 덤프 주소, 6.11의 표, 6.12의 오류 문구, 새로 더한 6.14다.
 
 Linux aarch64(musl 정적, alpine 컨테이너)로는 예제 여섯 개와 6.6의 덤프만 다시 돌렸다. 여섯 개는 `order_cycle.cy`,
-`layout.cy`, `repr.cy`, `old_padding.cy`, `old_unwrap2.cy`, `numeric.cy`다. 결과는 경로 접두(`/w/`)와 stdout · stderr가
-섞이는 순서 말고는 macOS와 같았다. 나머지 예제의 Linux 출력은 0.5.13에서 다시 확인하지 않았다. x86_64는 이번에 돌리지
-않았다.
+`layout.cy`, `repr.cy`, `old_padding.cy`, `old_unwrap2.cy`, `numeric.cy`다. 여섯 예제의 결과는 경로 접두(`/w/`)와 stdout
+· stderr가 섞이는 순서 말고는 macOS와 같았다. 덤프는 경로와 포인터 값이 달랐다(6.6). 나머지 예제의 Linux 출력은
+0.5.13에서 다시 확인하지 않았다. x86_64는 이번에 돌리지 않았다.
 
 ### 6.1 선언 순서와 순환
 
@@ -1666,7 +1668,7 @@ CompileError: Expected type `fn(A) -> int`, found `fn(AB) -> int`.
 마지막 예는 파라미터가 invariant임을 실행으로 확인한 것이다. sound한 contravariance였다면 통과했을 코드다.
 
 `fn main()` 안에서 `f('x')!`를 쓰면 'Expected a `!T` or `error` return type for `!`. The function `main` returns `void`,
-so `!` can not pass the error on. Declare it `-> !void`, or handle the error here with `!else` or `try`.' 오류다. `!`가
+so `!` cannot pass the error on. Declare it `-> !void`, or handle the error here with `!else` or `try`.' 오류다. `!`가
 panic으로 동작하는 곳은 최상위 main 블록(함수 없이 쓴 스크립트)뿐이다('panic: Unwrapped error `error.Empty`.',
 `errset_top_bang.cy`).
 
@@ -1718,8 +1720,8 @@ gave up
 
 lambda에 오타를 내 `|e| e == .TimedOut`으로 쓰면 'CompileError: `.TimedOut` is not in the error set `NetError`. Did you
 mean `.Timeout`? Its names are `Refused` and `Timeout`.'가 나온다. `E`가 앞 인자에서 묶였기 때문에 lambda 파라미터의
-타입이 `NetError`가 되고 점 리터럴이 검사된다. `retry_open`으로는 같은 오타가 잡히지 않는다(열린 `error`에서는 점
-리터럴이 추론되지 않는다).
+타입이 `NetError`가 되고 점 리터럴이 검사된다. `retry_open`의 결과에서는 이런 오타가 잡히지 않는다. 집합이 열린
+`error`로 넓어져서, 호출자가 `err == error.TimedOut`이라고 비교해도 오류가 아니다.
 
 ### 6.6 newtype
 
@@ -1872,7 +1874,7 @@ fn total(xs []%T) -> float:
 CompileError: `Blob` does not implement `Shape`, which the parameter requires.
 
 -- duck_fail.cy: fn total(xs []%T), total({1, 2})
-CompileError: Can not find the symbol `area` in `&int`.
+CompileError: Cannot find the symbol `area` in `&int`.
 
 duck_fail.cy:4:16:
         s += x.area()
@@ -1901,7 +1903,7 @@ CompileError: The type `Dyn[Shape]` has no size. It cannot be the type of a para
 CompileError: `Any` is not the type of a value. It cannot be the type of a parameter. It only constrains a template parameter, such as `[T Any]`. A function parameter of any type is written `x %T`.
 
 -- valtype7.cy: var a Any = 1
-CompileError: `Any` is not the type of a value. It can not be the type of a variable. It only constrains a template parameter, such as `[T Any]`.
+CompileError: `Any` is not the type of a value. It cannot be the type of a variable. It only constrains a template parameter, such as `[T Any]`.
 
 -- valtype2.cy: xs := []Shape{}
 CompileError: The trait `Shape` is not the type of a value. It cannot be held by `[]Shape`. Use a reference `^Dyn[Shape]`.
@@ -2100,7 +2102,7 @@ does not infer its template parameters. Give them, `add[int](...)`, or declare t
 | `?int + 1`의 문구에 힌트 없음 | 'Cannot find the symbol `+` for `?int`. Unwrap it with `.?` first, or give a default with `?else`.' | 실행(`old_optplus.cy`) | 개선됨 |
 | docs.md 표의 `^T -> Object`, Type embedding "Planned" | `var o Object = ^5`는 여전히 'Expected type `Object`, found `^int`.' | 실행(`old_objassign.cy`). docs.md 쪽은 다시 읽지 않음 | 문서가 코드에 맞춰짐(0.5.10 판의 확인, 기록 인용) |
 | struct 패딩 미초기화(10장 O-21) | `Mixed{a=1, b=2, c=3}`의 셋째 워드: 스택 값과 힙 값(`^Mixed{...}`) 모두 `p[2] == 3`이 `true`. 같은 파일이 0.5.10 바이너리에서는 둘 다 `false` | 실행(`old_padding.cy`, macOS · Linux. `rs10`과 비교). 회귀 시험 `types/struct_padding_zeroed.cy` | 닫힘. 0.5.11(2026-12-12, 빈칸을 0으로) |
-| `.?` 실패 문구 | 'Expected active choice tag `1`, found `0`.'(태그 있는 `?int`, zero_union `?^P` 둘 다) | 실행(`old_unwrap.cy`, `old_unwrap2.cy`) | 그대로 |
+| `.?` 실패 문구 | 'Expected a value with the choice tag `1`, found `0`.'(태그 있는 `?int`, zero_union `?^P` 둘 다) | 실행(`old_unwrap.cy`, `old_unwrap2.cy`) | 그대로 |
 | `AsSpan[%T]`에서 `T`를 추론하지 못함(10장 O-5, F-225) | 'Expected the template `AsSpan`, found `Slice`.' | 실행(`f225_asspan.cy`) | 열림 |
 
 패딩이 초기화되지 않던 문제(O-21)의 재현은 앞 판보다 엄격하게 했다. 값을 만들기 전에 같은 스택 자리를 `-1`로 채우는
@@ -2220,8 +2222,8 @@ numeric.cy: main
 Linux 출력은 경로가 `/w/numeric.cy`인 것 말고 같다. docker가 stdout과 stderr를 합치므로 두 스트림의 순서는 실행마다
 달라질 수 있다. 이번에는 `order_cycle.cy`에서 panic 줄이 stdout 두 줄보다 먼저 나왔다.
 
-`small < 300`처럼 i8 비교에 범위 밖 정수 리터럴을 쓰면 'Integer literal does not fit the target type.' 오류다. 리터럴은
-왼쪽 타입으로 맞춰진다. `var n int = i * f`는 'Expected type `int`, got `float`.' 오류다.
+`small < 300`처럼 i8 비교에 범위 밖 정수 리터럴을 쓰면 'The integer literal does not fit the target type.' 오류다.
+리터럴은 왼쪽 타입으로 맞춰진다. `var n int = i * f`는 'Expected type `int`, found `float`.' 오류다.
 
 ### 6.14 0.5.11 ~ 0.5.13의 타입 쪽 변경
 
@@ -2291,7 +2293,8 @@ type, such as `Func[fn() -> int]`, but found `int`.'이다(`n129.cy`, `n129b.cy`
 | 0.5.4 | newtype(`type UserId(int)`, `.0`, `int(u)`, `with Ops[...]`), struct · tuple `Map` 키(`AutoHash`), private 필드 위치 초기화 구멍(F-237) | `0.5.4.md`, `project_branded_types.md` |
 | 0.5.5 | typed error set(`type E error:`, `E!T`, `||`, 전파 · 비교 · `switch` 검사), `Result[T, E]` 두 파라미터, `CHK_ERR_SET` | `0.5.5.md`, `project_error_sets.md` |
 | 0.5.7 | 점 리터럴, 반환 covariance, 식 lambda가 본문의 닫힌 집합을 유지, enum · choice의 빠진 case 나열과 fix, `else` 힌트 | `0.5.7.md` |
-| 0.5.10 | `%E!%T`, 블록 lambda의 결과 타입 추론, `&OpaqueFunc` 서명 검사, `type X const:` 멤버 규칙(F-272), core · 표준 모듈 lazy body | `0.5.10.md`, `project_type_const_members.md`, `project_startup_compile_cost.md` |
+| 0.5.9 | `type X const:` 멤버 규칙(F-272) | `0.5.9.md`, `project_type_const_members.md` |
+| 0.5.10 | `%E!%T`, 블록 lambda의 결과 타입 추론, `&OpaqueFunc` 서명 검사, core · 표준 모듈 lazy body | `0.5.10.md`, `project_startup_compile_cost.md` |
 | 0.5.11 | 읽기 전용 span `[&const]T`(N-3), 함수 값 · 함수 union · trait를 거친 `#[bind]` 호출의 `CHK_ERR_SET`(O-15), 값의 패딩 바이트를 0으로(O-21), 값 타입 크기 한도 65535바이트(N-24), 크기 없는 타입(`fnsym`, trait)의 필드 · 벡터 원소 · payload를 컴파일 오류로(N-27), 타입 자리의 함수 이름은 언제나 오류(N-25), 오버로드된 함수를 함수 타입 자리에서 서명으로 고르기(N-26), choice 값의 상수(N-34) | `0.5.11.md`, `project_const_span.md`, `project_error_sets.md` |
 | 0.5.12 | 타입 쪽 변경 없음(코드 생성이 MIR 경유로 바뀐 릴리스. 04장) | `0.5.12.md` |
 | 0.5.13 | `Dyn[T]` · `Any` · trait를 값 자리와 core 컨테이너 타입 인자에 쓰면 선언에서 오류(N-101 · N-102 · N-132), `never` 피연산자 · 변환의 문구와 `if`의 `never` 분기(N-103), 함수 타입이 아닌 `Generator[int]` · `Func[int]`(N-129), 이름이 아닌 타입의 수신자 문구와 `fn (Ptr[Node])` 수신자(N-130), 클로저가 `fn(...)` · `Func` 자리에 맞지 않을 때 캡처와 쓸 타입을 짚는 힌트, `Func` 캡처는 참조를 잡아 `Func`로 남음(N-110), `bool`을 돌려주는 `` `!=` `` 메서드 선언은 오류 | `0.5.13.md` |

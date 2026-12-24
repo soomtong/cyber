@@ -215,7 +215,7 @@ lazy bodies가 벌어 둔 시작 비용의 일부를 본문 실행 속도와 장
 
 | | Perceus (Koka) | Cyber 0.4.17 ~ 0.5.13 |
 | --- | --- | --- |
-| ownership 전달의 판정 | 컴파일러가 모든 변수에 대해 `dup` · `drop` 위치를 유도한다(precise RC). 인자는 owned로 넘어가고 callee가 소비한다 | `Slice`의 `appended` · `inserted` · `removed` · `+` 호출 하나에서, 수신자 이름이 지금 문장의 텍스트에 한 번만 나오고 블록의 뒤 문장 텍스트가 그 이름을 말하지 않으면 `_reuse := move xs`로 바꾼다 |
+| ownership 전달의 판정 | 컴파일러가 모든 변수에 대해 `dup` · `drop` 위치를 유도한다(precise RC). 인자는 owned로 넘어가고 callee가 소비한다 | `Slice`의 `appended` · `inserted` · `removed` · `+` 호출 하나에서 수신자 이름을 텍스트로 세고, 조건이 맞으면 `_reuse := move xs`로 바꾼다. 결과를 수신자에 다시 대입하는 꼴(`xs = xs.appended(v)`)은 이름이 지금 문장에 정확히 두 번 나오고 우변에 그 지역 변수가 아직 살아 있는 자리로 건너뛰는 길이 없어야 한다(`canLeaveAssign`이 `break` · `continue`와 바깥 `try` · `scope`로 가는 `!`를 막는다. 함수를 떠나는 `return`과 `!`는 괜찮다). 뒤 문장은 보지 않는다. 그 밖의 꼴은 수신자가 이 블록의 지역 변수이고, 이름이 지금 문장에 한 번만 나오고, 블록의 뒤 문장이 그 이름을 말하지 않아야 한다 |
 | 마지막 사용의 정의 | 제어 흐름이 명시적인 core에 대한 syntax-directed 규칙(λ1의 owned 환경 Γ와 borrowed 환경 Δ). "마지막 사용"은 따로 찾는 대상이 아니라 `dup`이 필요 없는 사용이다 | 소스 텍스트의 단어 출현(`countNames`, `src/sema_stmt.zig:204`). 재사용 판정의 "뒤 문장이 이름을 말하는가"는 `lastNamingStmt`라 0.5.11부터 주석 · 문자열 글자 속의 이름을 빼고, 지금 문장 안의 출현 수는 날 텍스트로 센다 |
 | 유일성 판정 | 런타임 `is-unique`(RC == 1) | 런타임 버퍼 유일성(제자리 메서드는 버퍼가 유일하지 않으면 먼저 복사) |
 | 적용 범위 | `match`로 해체된 cell과 같은 분기의 같은 크기 생성자 할당 쌍 전부 | `Slice` 메서드 넷(`appended` · `inserted` · `removed` · `+`)의 지역 변수 수신자, `xs = xs.appended(v)` 꼴, 멤버 꼴 `s.xs = s.xs.appended(v)` |
@@ -321,10 +321,10 @@ Cyber 안의 마찰을 먼저 드러냈고, 다른 언어는 그 뒤에 설계 �
 
 #### 설계 공간
 
-결정 문서가 비교한 여섯 언어를 축으로 다시 쓰면 아래 표와 같다. 이 장에서 SE-0413, KEEP-0441 · 0462, effect.ts의
-`catchTag` 문서를 다시 확인했다(2026-12-06). Roc 열은 결정 문서의 조사(Zulip 토론)를 그대로 옮긴 것이고 1차 문서로
-확인하지 못했다. 지금 Roc tutorial(Roc 0.1.0 대상)은 오류를 `Try(ok, err)`의 `Err` 태그로 설명하지만, open tag union이
-합쳐지는 것은 다루지 않는다.
+결정 문서가 비교한 여섯 언어에서 Rust를 뺀 다섯과 Cyber를 축으로 다시 쓰면 아래 표와 같다. 이 장에서 SE-0413, KEEP-0441
+· 0462, effect.ts의 `catchTag` 문서를 다시 확인했다(2026-12-06). Roc 열은 결정 문서의 조사(Zulip 토론)를 그대로 옮긴
+것이고 1차 문서로 확인하지 못했다. 지금 Roc tutorial(Roc 0.1.0 대상)은 오류를 `Try(ok, err)`의 `Err` 태그로 설명하지만,
+open tag union이 합쳐지는 것은 다루지 않는다.
 
 | 축 | Zig | Swift SE-0413 | Kotlin rich errors(KEEP-0441 · 0462) | Roc | effect.ts | Cyber 0.5.13 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -337,7 +337,7 @@ Cyber 안의 마찰을 먼저 드러냈고, 다른 언어는 그 뒤에 설계 �
 
 Kotlin rich errors의 상태는 2026-12-06에 다시 확인했다. KEEP-0441 "Rich Errors, aka Error Union Types: Motivation and
 Rationale"(M. Zarečenskij · R. Venediktov)은 "Design review", KEEP-0462 "Rich Errors, aka Error Union Types"는 "Public
-discussion"이다. Kotlin 2.4.0과 2.5.0-RC2(2026-11-25)의 what's new에 rich errors는 없다.
+discussion"이다. Kotlin 2.4.0, 2.4.20, 2.5.0-RC2(2026-11-25)의 what's new에 rich errors는 없다.
 
 두 문서 사이에 설계가 움직였다는 점도 적어 둔다. 0441은 `Error`를 `Any`와 나란한 별도 계층으로 두고 `?.`을 오류에
 넓혔다. 0462는 `Error`를 `Any`의 subtype으로 두고 nullability 연산자를 넓히지 않으며, error-safe call `|.`을 새로 둔다.
@@ -523,7 +523,7 @@ Cyber 쪽의 특징은 셋이다.
 포화(NaN은 0)를 따르지 않고, NaN이나 범위 밖이면 panic한다. "포화가 필요하면 범위를 먼저 검사한다." 이것이 9절의 원칙
 B("조용히 틀린 값보다 panic")가 가장 선명하게 드러난 자리다.
 
-#### 예제로 보기: 같은 네 식을 여덟 실행 환경에서
+#### 예제로 보기: 같은 네 식을 아홉 실행 환경에서
 
 정책의 차이는 같은 입력을 넣어 보면 드러난다. 컴파일러가 상수로 접지 않도록 정적 언어에서는 피연산자를 명령줄 인자로
 넘겼다. 64비트 정수 기준이고, Linux x86_64에서 모두 실행한 결과다(gcc 13.3 `-O2`, rustc 1.97.0, go 1.27.5, Python 3.13,
@@ -777,8 +777,8 @@ is indented deeper than the statement it continues.'다(7.5절, 실행 확인). 
 | `^T` 순환은 끝에서 panic | 0.5.9 | PHP 5.3의 cycle collector(Bacon & Rajan 2001의 trial deletion), CPython `gc`(컨테이너 객체의 내부 참조를 빼 보는 같은 계열의 방식. Bacon & Rajan에서 온 것인지는 확인하지 못함), Nimony `.acyclic` | 런타임 수거기는 결정적 deinit과 맞지 않아 기각했다. 끝에 힙 객체 수를 한 번 센다 |
 | 겹쳐 싣기 모호성은 오류 | 0.4.21, 확대 0.5.11 | Julia `MethodError ... ambiguous` | 선언 순서가 뜻을 정하지 않는다 |
 | 읽기 전용 span `[&const]T` | 0.5.11 | Rust `&[u8]` 대 `&mut [u8]`, Zig `[]const u8` 대 `[]u8`, C++ `span<const T>` | `str.span()`이 쓰기 가능한 `[&]byte`를 줘서 리터럴을 바꿀 수 있던 구멍(N-3)을 타입으로 닫았다. `&T`를 읽기 전용으로 바꾸는 안(A안)과 일반 `&const T`(B안)는 기각 · 보류다. Cyber의 `&T`는 "해제를 막는 borrow"이지 "읽기 전용"이 아니다(`project_borrow_mutability.md`). 필요한 자리 하나에만 표시를 더했다(원칙 4). 실행 확인 7.9절 |
-| 피연산자 · 대입의 평가 순서를 왼쪽부터로 | 0.4.8 ~ 0.5.13 | Java · C#은 왼쪽부터로 정의, C · C++은 대부분 미지정(일반 지식) | sema가 끌어올린 문장 때문에 순서가 뒤집히던 것(F-98)을 규칙으로 정했다. 0.5.11은 왼쪽 피연산자인 변수 · 필드를 뒤 호출보다 먼저 읽게 했다(N-38: `n + bump(&&n)`이 22에서 12로). 0.5.12 · 0.5.13은 대입의 순서를 "키 → 우변 → 자리"로 정했다(N-57 · N-64 · N-79, `sema_assign.StorePlace`). 순서가 틀리면 값만 틀리는 것이 아니라 해제된 메모리에 쓰는 경로가 있었으므로 원칙 B의 자리다. 열린 것은 넷이다(등록부 6절). `str` 전역 변수 `+`의 왼쪽을 오른쪽 호출 뒤에 읽는다(N-80). void 인자를 뒤 인자보다 늦게 실행한다(N-81). 제자리 호출의 인자가 borrow를 돌려주는 호출이고 그 안에서 받는 쪽 참조를 바꾸면 값이 옛 객체로 간다(N-136). 전역 변수의 필드에 부른 제자리 메서드가 멈춘 채 fiber가 취소되면 그 필드가 빈 값으로 남는다(N-137) |
-| `Dyn[T]` · `Any` · trait을 값 자리에 쓰면 오류 | 0.5.13 | Rust의 `dyn Trait`는 unsized라 값 자리에 못 오고 `Box<dyn Trait>` · `&dyn Trait`로만 쓴다. Go의 interface 값은 반대로 암시 boxing(일반 지식) | 크기 없는 타입이 값 자리에 오면 컴파일러 내부 오류나 틀린 코드가 됐다(N-101 · N-102 · N-132). 이것을 선언 자리의 오류로 옮겼다(`sema_type.requireValueType`, `src/sema_type.zig:1573`). 암시 boxing(Go)은 숨은 할당이라 원칙 A와 맞지 않아 고르지 않았다. `^Dyn[Shape]`로 적게 한다(원칙 D). 실행 확인 7.9절 |
+| 피연산자 · 대입의 평가 순서를 왼쪽부터로 | 0.4.8 ~ 0.5.13 | Java · C#은 왼쪽부터로 정의, C · C++은 대부분 미지정(일반 지식) | sema가 끌어올린 문장 때문에 순서가 뒤집히던 것(F-98)을 규칙으로 정했다. 0.5.11은 왼쪽 피연산자인 변수 · 필드를 뒤 호출보다 먼저 읽게 했다(N-38: `n + bump(&&n)`이 22에서 12로). 0.5.12 · 0.5.13은 대입의 순서를 "키 → 우변 → 자리"로 정했다(N-64 · N-79, `sema_assign.StorePlace`). 순서가 틀리면 값만 틀리는 것이 아니라 해제된 메모리에 쓰는 경로가 있었으므로 원칙 B의 자리다. 열린 것은 넷이다(등록부 6절. N-133은 0.5.13 뒤 고침). `str` 전역 변수 `+`의 왼쪽을 오른쪽 호출 뒤에 읽는다(N-80). void 인자를 뒤 인자보다 늦게 실행한다(N-81). 제자리 호출의 인자가 borrow를 돌려주는 호출이고 그 안에서 받는 쪽 참조를 바꾸면 값이 옛 객체로 간다(N-136). 전역 변수의 필드에 부른 제자리 메서드가 멈춘 채 fiber가 취소되면 그 필드가 빈 값으로 남는다(N-137) |
+| `Dyn[T]` · `Any` · trait을 값 자리에 쓰면 오류 | 0.5.13 | Rust의 `dyn Trait`는 unsized라 값 자리에 못 오고 `Box<dyn Trait>` · `&dyn Trait`로만 쓴다. Go의 interface 값은 반대로 암시 boxing(일반 지식) | 크기 없는 타입을 값 자리에 쓰면 컴파일러가 panic하거나(N-101 · N-102), 선언은 통과하고 값을 만들 때에야 오류가 났다(N-132). 이것을 선언 자리의 오류로 옮겼다(`sema_type.requireValueType`, `src/sema_type.zig:1573`). 암시 boxing(Go)은 숨은 할당이라 원칙 A와 맞지 않아 고르지 않았다. `^Dyn[Shape]`로 적게 한다(원칙 D). 실행 확인 7.9절 |
 | 컴파일러 자원 한도를 오류로 | 0.4.4 ~ 0.5.13 | Rust `recursion_limit` · const eval의 `long_running_const_eval` lint, C++ 컴파일러의 `-ftemplate-depth` · `-fconstexpr-steps`, Zig `@setEvalBranchQuota`(일반 지식, 이번에 원문을 열지 않음) | 식 중첩 256단, 소스 16 MiB, 값 타입 65535바이트, 프레임 65535 슬롯, 컴파일 타임 평가 100만 단계 · 256 MiB, 템플릿 인스턴스 5만 개. 폭을 넓히지 않고 세어서 `CompileError`로 한다(`project_compiler_limits.md`). 신뢰하지 않는 스크립트가 호스트를 죽이거나 붙잡는 경로를 막는 임베딩 용도의 결정이다. 한도를 사용자가 올리는 장치(Zig의 quota)는 없다. 0.5.13은 반대로 큰 리터럴(65535바이트 넘는 리스트 · 맵)과 긴 산술 체인의 한도를 풀었다(N-127 · N-128). 정상 프로그램이 닿는 한도는 풀고 병리적 입력만 막는다. 실행 확인 7.9절 |
 | spawn 스레드의 관리 타입 전역 접근은 panic | 0.5.11 | Rust는 `static mut`를 `unsafe`로, 공유는 `Sync`로 정적으로 막는다. Swift 6은 전역 변수를 actor 격리 · `Sendable`로 정적으로 막는다(일반 지식) | 호출 그래프를 따라가는 정적 검사는 함수 값 · trait 호출 너머를 보지 못해 기각했다. 대신 관리 타입 전역 변수의 주소를 얻는 명령(`global_addr`)에 스레드 id 비교 하나를 뒀다(`project_spawn_globals.md`). 원칙 2의 다섯째 예외. 실행 확인 7.9절 |
 | 클로저가 `fn(...)` 자리에 맞지 않을 때의 진단 | 0.5.13 | Rust의 `fn` 포인터 대 `Fn` trait(캡처 있는 클로저는 `fn`으로 강제 변환되지 않음, 일반 지식) | `Func[F]`를 `Closure[F]`로 바꾸는 안은 버렸다. `Func[F]`는 클로저 전용이 아니라 함수 · 람다 · 클로저를 담는 union이라(`fn` ⊂ `Func` ⊂ `OpaqueFunc`) 이름이 사실과 달라진다. 대신 캡처한 지역 변수의 이름과 쓸 타입을 오류에 붙였다(`sema_hint.funcValueHint`, `src/sema_hint.zig:453`). 이름을 바꾸지 않고 진단을 고친 원칙 5의 사례다. 결정 문서는 없고 `HANDOFF.md`의 기록뿐이다. 실행 확인 7.9절 |
@@ -811,7 +811,7 @@ is indented deeper than the statement it continues.'다(7.5절, 실행 확인). 
   - `src/mir_coalesce.zig`: 역방향 값 활성 분석을 고정점까지 돌려 간섭을 구하고 복사를 합친다.
   - `src/mir_bc.zig`: MIR을 바이트코드로 내린다. 레지스터는 저장소 수명으로 배정한다.
   - `src/bc_emit.zig`: 공용 방출기다.
-- 남은 것은 borrow, move, 별칭 검사 전부다. 'was moved at' · 'Expected exclusive access' 문구를 내는 파일은
+- 남은 것은 borrow, move, 별칭 검사 전부다. 'was moved at' · 'This needs exclusive access to' 문구를 내는 파일은
   `sema_assign.zig` · `sema_borrow.zig` · `sema_expr.zig`뿐이고, `mir_*.zig`가 내는 진단은 프레임 한도와 내부
   오류뿐이다. 4.2.2의 텍스트 판정(`lastNamingStmt` · `countNames`), 분기 move의 `joinBranchMoves`, 버퍼 재사용의
   `reuseSliceBuffer`도 sema에 그대로 있다. `src/mir.zig`의 머리 주석은 "the borrow checks that move here are about
@@ -842,10 +842,10 @@ is indented deeper than the statement it continues.'다(7.5절, 실행 확인). 
 - 원칙 C(예제가 언어를 고친다)의 예외다. 이 결정은 예제의 마찰이 아니라 등록부의 통계(N-1 ~ N-61 가운데 30건이 건전성
   구멍 · use-after-free)와 sema 파일의 줄 수 증가에서 나왔다. 9.1의 J(결정 문서가 먼저)와 등록부가 설계에 되먹임을 준
   사례다.
-- 부수 효과로, MIR을 붙이면서 트리 경로에도 있던 결함이 드러났다(N-64 ~ N-100, `docs/releases/0.5.12.md`). 스택 이동 뒤
-  옛 스택 읽기, cancel 때의 이중 해제와 누수, 자리 계산이 두 번 도는 대입이 그런 결함이다. 같은 의미를 두 경로로 구현해
-  프레임을 비교한 것이 차분 시험(differential testing) 노릇을 했다. 트리 경로를 지운 뒤에는 이렇게 결함을 찾는 길도
-  사라졌다.
+- 부수 효과로, MIR을 붙이면서 기존 결함이 드러났다(N-64 ~ N-100, `docs/releases/0.5.12.md`). 대부분 트리 경로에도 있던
+  것이다. 스택 이동 뒤 옛 스택 읽기, cancel 때의 이중 해제와 누수, 자리 계산이 두 번 도는 대입이 그런 결함이다. 같은
+  의미를 두 경로로 구현해 프레임을 비교한 것이 차분 시험(differential testing) 노릇을 했다. 트리 경로를 지운 뒤에는
+  이렇게 결함을 찾는 길도 사라졌다.
 
 ## 6. 소스 읽기 지도
 
@@ -1101,7 +1101,7 @@ rc=0
 CompileError: Expected argument `UserId`, found `OrderId`, when calling `fn find(UserId) -> int`.
 
 -- newtype_ops.cy: print(a * a) where a Meters
-CompileError: Can not find the symbol `*` for `Meters`.
+CompileError: Cannot find the symbol `*` for `Meters`.
 ```
 
 ### 7.4 integer overflow와 연산자 우선순위
@@ -1287,8 +1287,8 @@ CompileError: Expected exclusive access. There is another active borrow to `a`.
 nll_text.cy:4:1:
 a << 4
 ^
--- nll_field.cy (0.5.13, 0.5.10도 같음)
-CompileError: Expected exclusive access. There is another active borrow to `a`.
+-- nll_field.cy (0.5.13. 0.5.10도 같은 자리의 같은 오류이고 문구만 위의 옛 꼴이다)
+CompileError: This needs exclusive access to `a`, but another borrow of it is alive.
 
 nll_field.cy:6:1:
 a << 4
@@ -1357,7 +1357,7 @@ rc=1
 출력은 `defined, not called`이고 rc=0이다. 이 함수를 부르는 `generic_body_call.cy`는 컴파일 오류다.
 
 ```
-CompileError: Can not find the symbol `perimeter` in `Circle`.
+CompileError: Cannot find the symbol `perimeter` in `Circle`.
 
 generic_body_call.cy:12:19:
     return 'p=%{s.perimeter()}'
@@ -1500,8 +1500,9 @@ panic: Spawned thread panicked: A spawned thread cannot use the global `g`. A gl
 CompileError: Expected argument `fn(int) -> int`, found `Func[fn(int) -> int]`, when calling `fn apply(fn(int) -> int, int) -> int`. The lambda captures `k`, so it is a closure, which `fn(int) -> int` cannot hold. Declare the parameter as `Func[fn(int) -> int]`, or `&OpaqueFunc[fn(int) -> int]` if the function only calls it.
 ```
 
-`limits.cy`는 0.53초 만에 오류로 끝난다. 0.5.10까지는 컴파일 타임 평가에 예산이 없었다(등록부 O-20). 모든 문구가 "무엇이
-· 어느 이름이 · 어떻게 고치나"의 꼴을 지킨다(원칙 5). `dyn_value2.cy`의 문구만 고칠 길(`^Dyn[Shape]`)을 말하지 않는다.
+`limits.cy`는 0.53초 만에 오류로 끝난다. 0.5.10까지는 컴파일 타임 평가에 예산이 없었다(등록부 O-20). 문구는 대부분
+"무엇이 · 어느 이름이 · 어떻게 고치나"의 꼴을 지킨다(원칙 5). 고칠 길을 말하지 않는 것은 둘이다. `dyn_value2.cy`의
+문구에는 `^Dyn[Shape]`로 적으라는 말이 없고, `const_span.cy`의 문구는 두 타입이 다르다는 데서 끝난다.
 
 ## 8. 0.4.2 → 0.5.13: 이 장의 주제에서 무엇이 왜 바뀌었나
 
@@ -1569,10 +1570,13 @@ CompileError: Expected argument `fn(int) -> int`, found `Func[fn(int) -> int]`, 
 - G. 1.0 전에는 깨는 변경을 허용하고, 경고 단계 없이 오류로 만든다(공식 7). 시프트 · 비트 연산 우선순위, 모호한
   오버로드, 순환 panic, `f(.red\n .green)`이 사례다. 깨는 범위는 저장소 전체 파싱이나 테스트 수로 잰다. 0.5.11은 이
   원칙을 가장 많이 쓴 릴리스다. 호환성 절의 "동작이 바뀌는 것"이 열일곱 항목이고 릴리스 노트가 스스로 "깨지는 변경이
-  많다"고 적는다. 대부분 0.5.10이 받던 use-after-free 꼴을 오류로 바꾼 것이다.
-- H. 진단은 고칠 길을 말하고, 모델도 독자다(공식 5, 6). 7절의 오류 문구는 모두 "무엇이 · 어느 이름이 · 어떻게 고치나"를
-  한 문장에 담는다. 표기가 늘어 토큰이 느는 설계(Kotlin의 `error class` 데이터, Go식 전부 열기 대신 `Ops` 목록)는 검사
-  이득으로 정당화한다.
+  많다"고 적는다. 그 가운데 여섯이 메모리 안전에 관한 것이다. borrow 검사 확대, 루프 앞 지역 변수(N-46), `[&const]byte`,
+  span 리터럴(N-8), spawn 스레드의 전역 변수(N-2), `cunion` payload의 borrow다. 나머지는 연산과 오버로드의 뜻, 컴파일러
+  한도, 표준 모듈의 API 같은 것이다.
+- H. 진단은 고칠 길을 말하고, 모델도 독자다(공식 5, 6). 7절의 오류 문구는 대부분 "무엇이 · 어느 이름이 · 어떻게
+  고치나"를 한 문구에 담는다. 고칠 길이 빠진 것도 있다. 예를 들어 `dyn_value2.cy`와 `const_span.cy`(7.9절),
+  `nll_field.cy`(7.6절, 9.2절 3)의 문구가 그렇다. 표기가 늘어 토큰이 느는 설계(Kotlin의 `error class` 데이터, Go식 전부
+  열기 대신 `Ops` 목록)는 검사 이득으로 정당화한다.
 - I. 실행 파일 하나, 백엔드 하나, 시작 비용은 일급 지표(공식 목록에 없음). `project_direction.md`의 "용도" · "백엔드"와
   `project_startup_compile_cost.md`에서 귀납했다. 앞 문서에는 2026-12-08에 세 번째 용도인 백엔드 서버가, 2026-12-14에
   JIT 관문과 MIR 방향이 더해졌다. 서버 기능에는 `std` 모듈로 넣어 core · VM에 비용을 얹지 않는다는 단서가 붙었다. JIT ·
@@ -1987,8 +1991,10 @@ exit=0
    코드가 그 비용을 낼지 고르게 하고, 표준 모듈에만 닫힌 집합을 강제했다.
 3. F와 예측 가능성: 근사는 보수적이라 건전하지만, 사람이 읽는 뜻과 다르게 동작한다. 0.5.10까지는 문자열 속 단어가
    borrow를 늘렸다. 0.5.11이 주석과 문자열을 뺀 뒤에도 구조체 리터럴의 필드 이름은 borrow를 늘린다(7.6절). 원칙 H(진단이
-   고칠 길을 말함)가 이 간극을 메워야 하는데, 'Expected exclusive access.' 문구는 그 이유(텍스트에 이름이 있다)를 말하지
-   않는다. 0.5.11의 고침은 근사를 바꾼 것이 아니라 텍스트를 한 번 더 걸러 낸 것이다. 그래서 같은 종류의 간극이 다음 표면
+   고칠 길을 말함)가 이 간극을 메워야 하는데, 오류 문구는 borrow가 왜 아직 살아 있는지(뒤 텍스트에 이름이 있다)를 말하지
+   않는다. 0.5.13의 문구는 'Expected exclusive access. There is another active borrow to `a`.'였다. 0.5.13 뒤에 다시 쓴
+   'This needs exclusive access to `a`, but another borrow of it is alive.'도 다른 borrow가 살아 있다는 데서 그친다.
+   0.5.11의 고침은 근사를 바꾼 것이 아니라 텍스트를 한 번 더 걸러 낸 것이다. 그래서 같은 종류의 간극이 다음 표면
    문법에서 다시 생길 수 있다.
 4. C와 G: 예제 주도의 깨는 변경. 예제가 하나씩 마찰을 드러내므로 깨는 변경도 하나씩 온다. 우선순위를 두 번에 나눠 바꾼
    일(5.4절)은 그 중간 상태가 새 함정을 만든 사례다. 원칙 C가 "작게"를 요구하고 원칙 G가 "깨도 된다"를 허용할 때, 깨는
@@ -2035,9 +2041,9 @@ exit=0
 - 스레드용 구조적 병렬(1.4 D). 블록 합류와 취소는 0.5.13의 `s.spawn`으로 생겼다. 남은 것은 borrow다. `Sendable`이 `&T`를
   막는 구조에서 겹치지 않는 slice 조각의 exclusive borrow(`&&T`)를 어떻게 안전하게 넘길 것인가(Rust `thread::scope` +
   `chunks_mut`의 자리). 스레드가 격리 힙을 쓰므로 지금은 조각을 복사해 보내고 결과를 복사해 받는다.
-- 열린 평가 순서 항목(등록부 6절). "왼쪽부터"를 규칙으로 정한 뒤에도 네 곳에 어긋남이 남아 있다. `str` 전역 변수의
-  `+`(N-80), `void` 인자(N-81), borrow를 돌려주는 인자(N-136), 취소된 제자리 메서드(N-137)다. 규칙을 sema의 끌어올리기
-  자리마다 지키는 방식의 한계다.
+- 열린 평가 순서 항목(등록부 6절). "왼쪽부터"를 규칙으로 정한 뒤에도 네 곳에 어긋남이 남아 있다(N-133은 0.5.13 뒤 고침).
+  `str` 전역 변수의 `+`(N-80), `void` 인자(N-81), borrow를 돌려주는 인자(N-136), 취소된 제자리 메서드(N-137)다. 규칙을
+  sema의 끌어올리기 자리마다 지키는 방식의 한계다.
 - 개발 방식의 효과. 단일 결정자, AI 리뷰, 예제 주도가 언어 일관성에 주는 효과는 측정되지 않았다. 0.5.0 ~ 0.5.13 열네
   릴리스(2026-11-29 ~ 12-22)의 호환성 절 길이와 깨는 변경 수가 그 자료다. 0.5.11(2026-12-14)의 호환성 절은 0.5.0(정수
   넘침 · 값 캡처) 다음으로 길다.

@@ -191,9 +191,9 @@ AST에서 나온 타입 붙은 트리와 기계 수준 코드 사이에 CFG 꼴�
 인프라)은 동기가 다르다는 이유로 기각했다.
 
 Cyber의 MIR이 Rust MIR에서 가져온 것은 꼴이다. 기본 블록과 terminator, 중첩 식이 없는 문장, place(지역 변수 + 필드 ·
-원소 · deref 경로), `copy` · `move` 피연산자, `storage_live` · `storage_dead`가 그렇다. 가져오지 않은 것은 SSA(Rust
-MIR도 SSA가 아니다), 타입 검사기의 region 추론, 그리고 0.5.13 시점에는 MIR 위의 검사 자체다. 이름이 같은 V. Makarov의
-MIR 프로젝트(경량 JIT용 IR)와는 관계가 없다.
+원소 · deref 경로), `copy` · `move` 피연산자, `storage_live` · `storage_dead`가 그렇다. SSA가 아닌 것도 Rust MIR과 같다.
+가져오지 않은 것은 타입 검사기의 region 추론과, 0.5.13 시점에는 MIR 위의 검사 자체다. 이름이 같은 V. Makarov의 MIR
+프로젝트(경량 JIT용 IR)와는 관계가 없다.
 
 이 절의 서지는 결정 문서의 인용을 옮긴 것이고, 이번 판에서 원문 대조 절차를 다시 거치지 않았다.
 
@@ -387,6 +387,7 @@ exit=0
 ...
 0:138 .const_16s: %1 = 3                      # two(set(..), x): set이 먼저 x를 3으로
 0:141 .mov: %3 = %1                           # set의 결과(a)
+0:144 .const_16s: %5 = 100
 0:147 .mul_ovf: %4 = %3 * %5 i64
 0:152 .add_ovf: %2 = %4 + %1 i64              # x는 마지막 인자라 복사 없이 읽힌다
 ```
@@ -410,7 +411,7 @@ const chk_stk_pc = c.buf.ops.items.len;
 try c.buf.func_table.append(c.alloc, chk_stk_pc);
 try c.pushFCode(.chk_stk, &.{ 0, 0 }, node);        // 반환 슬롯 수, 프레임 크기: 나중에 채운다
 try push_site_ptr_layout(c, chk_stk_pc);            // 매개변수의 포인터 레이아웃
-// ... mir_bc.Gen.genBody: 본문 블록들, 그 뒤에 side code(cancel pad, 제너레이터의 deinit 코드) ...
+// ... mir_bc.Gen.genBody: 본문 블록들(generator의 deinit 코드 포함), 그 뒤에 side code(cancel pad) ...
 c.buf.ops.items[start.chk_stk_pc + 1].val = c.cur_proc.ret_size;
 c.buf.ops.items[start.chk_stk_pc + 2].val = c.getMaxUsedRegisters();
 if (c.cur_proc.ret_gen_pc) |ret_gen_pc| {            // 제너레이터 힙 프레임 크기도 같은 값으로
@@ -424,9 +425,10 @@ if (c.cur_proc.ret_gen_pc) |ret_gen_pc| {            // 제너레이터 힙 프�
 - 블록의 순서는 `mir.layout`(`src/mir.zig:659`)이 정한다. 정상 간선 위의 reverse postorder이고, 블록의 첫 후속은
   가능하면 그 블록 바로 뒤에 온다. 그래서 `if`는 본문으로 떨어지고(fall through) 루프의 back edge가 뒤로 가는 `jump`
   하나가 된다.
-- cancel pad와 generator의 deinit 코드는 "side code"로 본문 뒤에, 그 지점이 나온 순서로 놓인다. 그래서 함수의 "끝"은
-  마지막 `ret`이 아니라 마지막 패드이고, `cancel_table`은 pc 순으로 정렬된 채 채워진다(4.9절). 예외는 generator의 deinit
-  코드다. VM이 `ret_gen` · `ret_y` 바로 다음 명령에서 그것을 찾으므로 지점 바로 뒤에 놓는다(`genResume`,
+- cancel pad는 "side code"로 본문 뒤에, 그 지점이 나온 순서로 놓인다. 그래서 함수의 "끝"은 마지막 `ret`이 아니라 마지막
+  패드이고, `cancel_table`은 pc 순으로 정렬된 채 채워진다(4.9절).
+- generator의 deinit 코드는 side code가 아니라 정상 후속이다(`Terminator.numNormal`, `src/mir.zig:347`). VM이 `ret_gen`
+  · `ret_y` 바로 다음 명령에서 그것을 찾으므로, 첫 후속으로 두어 지점 바로 뒤에 놓이게 한다(`genResume`,
   `src/mir_bc.zig:2140`).
 
 main은 다르다(`genMainBlock`, `src/mir_bc.zig:96`). 헤더도 `chk_stk`도 패드도 없다.
@@ -685,13 +687,14 @@ exit=0
 
 #### 주소 전달(`mir_opt.forwardAddrs`)
 
-MIR을 고쳐 쓰는 패스는 이것 하나다(`src/mir_opt.zig:53`). 지역 변수 `p`가 평생 한 지역 변수 `x`의 주소만
+MIR을 고쳐 쓰는 패스는 이것 하나다(`src/mir_opt.zig:52`). 지역 변수 `p`가 평생 한 지역 변수 `x`의 주소만
 담으면(`p = &x`, 그 복사나 `bitcast`) `p.*.f`를 자리 `x.f`로 바꾼다. 그러면 생성기가 포인터를 거쳐 읽는 대신 `x`의
 레지스터 필드를 직접 읽는다. 읽기가 모두 그렇게 바뀐 `p`는 쓰기까지 사라진다. 인라인된 `&x` 인자가 흔한 경우다(6.8절의
 `sum(&q)`).
 
 이 패스는 0.5.10의 `bc_param_pinned`가 하던 일을 일반화한 것이다. `bc_param_pinned`는 인라인 매개변수를 호출자 지역
-변수의 레지스터에 직접 묶었다. 본문에 `Rvalue.borrow`가 하나도 없으면(`Body.local_addrs`) 패스 자체를 건너뛴다.
+변수의 레지스터에 직접 묶었다. 지역 변수 전체의 주소를 잡는 `Rvalue.borrow`(`&x`)가 본문에 하나도
+없으면(`Body.local_addrs`가 거짓) 패스 자체를 건너뛴다. 필드의 주소(`&x.f`)만 잡는 본문도 건너뛴다.
 
 #### 프레임 한도와 정책 넷
 
@@ -732,7 +735,8 @@ Hieb · Butler의 기법, 3절과 10절). 목적지 제약 `Cstr`를 위에서 �
 소비 지점에서 확장한다.
 
 - 비교(`genCompare`, `:2001`)
-- 나눗셈, 나머지, 논리 시프트(`widthBin`, `:1981`)
+- 부호 없는 나눗셈, 나머지, 논리 시프트(`widthBin`, `:1981`)
+- 부호 있는 나눗셈(`genBinop`의 `.idiv` 분기, `:1955`)
 - 산술 시프트(`asr`의 `bits` 피연산자)
 - 0.5.0부터는 overflow 검사 명령 자신(`bits` 피연산자로 `sextBits` 후 검사, 4.6절)
 
@@ -952,8 +956,8 @@ callinfo는 `retFlag | (call_inst_off << 1) | (stack_size << 8)`이다(`VALUE_CA
 
 | 명령 | 길이 | 대상이 정해지는 때 | 쓰임 | MIR `Callee` |
 |---|---|---|---|---|
-| `call base, u48` | 5 | 컴파일 때(재배치) | 사용자 함수 | `func` |
-| `call_host base, u48` | 5 | 컴파일 때(호스트 함수 포인터) 또는 런타임 재배치(extern) | `#[bind]` 호스트 함수, extern, extern 함수 포인터 | `func`, `extern_ptr` |
+| `call base, u48` | 5 | 컴파일 때(재배치) | 사용자 함수, 몸체가 있는 `#[extern]` 함수 | `func` |
+| `call_host base, u48` | 5 | 컴파일 때(호스트 함수 포인터) 또는 런타임 재배치(extern) | `#[bind]` 호스트 함수, 몸체가 없는 extern 함수, extern 함수 포인터 | `func`, `extern_ptr` |
 | `call_ptr base` | 2 | 실행 때. callee 슬롯(`base+3`)이 주소, 최상위 비트가 1이면 호스트 | `fn` 포인터 값 | `ptr` |
 | `call_union base` | 2 | 실행 때. callee 슬롯이 힙 `Func` 객체 | `Func[Fn]`, 클로저 | `func_union` |
 | `call_trait base, idx` | 3 | 실행 때. callee 슬롯이 vtable id, 인자 0이 구현체 | `Dyn[Trait]` 메서드 | `trait` |
@@ -967,9 +971,9 @@ callinfo는 `retFlag | (call_inst_off << 1) | (stack_size << 8)`이다(`VALUE_CA
 구현하는 자리다.
 
 0.5.7부터 `call_host` 뒤에 `chk_err_set`(6유닛)이 붙을 수 있다(`push_chk_err_set`, `src/bc_emit.zig:507`). 닫힌 error
-set을 돌려주는 `#[bind]` 함수에서는 호스트가 집합 밖 이름을 낼 수 있다. 그래서 결과의 tag가 오류일 때만
-`zCheckErrSet`으로 이름을 확인하고, 집합 밖이면 panic한다(`src/vm.c:2014`). 02장의 원칙은 error set이 Zig처럼 정적
-정보뿐이라는 것이고, 신뢰 경계인 FFI에만 런타임 검사를 두었다.
+set을 돌려주는 `#[bind]` 함수에서는 호스트가 집합 밖 이름을 낼 수 있다. 그래서 `zCheckErrSet`으로 이름을 확인하고, 집합
+밖이면 panic한다(`src/vm.c:2014`). 반환 타입이 `E!T`면 결과의 tag가 오류일 때만 확인하고, `E`면 늘 확인한다. 02장의
+원칙은 error set이 Zig처럼 정적 정보뿐이라는 것이고, 신뢰 경계인 FFI에만 런타임 검사를 두었다.
 
 0.5.10에서는 이 검사가 직접 호출에만 붙어, 같은 호스트 함수를 함수 값으로 부르면 집합 밖 이름이 통과했다(등록부 O-15).
 0.5.11부터는 함수 값, 함수 union, trait 호출 뒤에도 붙는다(`push_chk_err_set_dyn_reg`, `:518`). 이때 켜지는 피연산자의
@@ -1041,30 +1045,31 @@ MIR에서 점프는 블록 사이의 간선이고, 명령은 배치가 정한 �
 - 이미 놓인 블록으로 가는 간선은 뒤로 가는 `jump`다(`Chunk.pushJumpBackTo`, `src/chunk.zig:796`). CHECKPOINT가 달리므로
   디버그 심볼을 갖는다. 아직 놓이지 않은 블록으로 가는 점프는 `Fixup`(`src/mir_bc.zig:356`)으로 적어 두고, 본문을 다 낸
   뒤 `genBody`가 한꺼번에 채운다.
-- 채울 때 모든 거리가 `checkJump`(`src/chunk.zig:769`)를 거친다. 한도를 넘으면 'Function body too large. A jump can span
-  at most 32767 bytecode slots. Move part of the body into another function.' 컴파일 오류를 낸다(0.4.4 `8560b025`,
-  F-09). 전에는 Zig의 `@intCast`가 panic하거나, 32768 ~ 65535 슬롯을 앞으로 가는 `jump`를 VM이 음수로 읽어 세그폴트가
-  났다. 조건 점프의 한도는 65535다(`max_cond_jump`, `:767`). generator의 `ret_gen` · `ret_y`에 드는 재개 오프셋도 같은
-  방식으로 채우고 검사한다(`checkResumeOffset`, `src/mir_bc.zig:2377`).
+- 채울 때 모든 거리가 `checkJump`(`src/chunk.zig:769`)를 거친다. 한도를 넘으면 'The function body is too large. A jump
+  can span at most 32767 bytecode slots. Move part of the body into another function.' 컴파일 오류를 낸다(0.4.4
+  `8560b025`, F-09). 전에는 Zig의 `@intCast`가 panic하거나, 32768 ~ 65535 슬롯을 앞으로 가는 `jump`를 VM이 음수로 읽어
+  세그폴트가 났다. 조건 점프의 한도는 65535다(`max_cond_jump`, `:767`). generator의 `ret_gen` · `ret_y`에 드는 재개
+  오프셋도 같은 방식으로 채우고 검사한다(`checkResumeOffset`, `src/mir_bc.zig:2377`).
 
 `break` · `continue`는 낮추기에서 이미 간선이 됐다(대상 블록은 `Scope.brk` · `cont`). 그래서 0.5.10의 `blockJumpStack`과
 블록 끝 패치는 사라졌다.
 
 `call`의 대상 주소는 상호 재귀나 다른 청크의 함수 때문에 생성 시점에 모른다. `emit.pushCall`(`src/bc_emit.zig:1361`)이
 `Relocation{.func, pc, func}`을 남기고 u48을 0으로 두면, 모든 청크를 생성한 뒤 `finishAll`이 `static_pc`를 써 넣는다.
-extern 함수와 extern 함수 포인터 디스패처는 `rt_relocations`로 런타임에 채운다.
+몸체가 없는 extern 함수와 extern 함수 포인터 디스패처는 `rt_relocations`로 런타임에 채운다. 몸체가 있는 `#[extern]`
+함수를 직접 부르면 사용자 함수처럼 `call`과 보통의 재배치를 쓴다(N-104).
 
 전역 변수의 주소도 재배치 대상이다. 0.5.11부터 관리 타입(힙 값을 담는 타입) 전역 변수의 주소는 `const_64`가 아니라
 `global_addr`(9유닛) 명령으로 얻는다(`pushGlobalAddr`, `:426`). 그 전역 변수는 main 스레드의 것이라, 이 명령이 spawn
 스레드에서 실행되면 panic한다(`src/vm.c:2029`, `project_spawn_globals.md`). spawn 스레드와 전역 변수에 관한 등록부의 두
 항목(O-1 · O-2)을 닫은 장치다(07장).
 
-정수 상수는 명령 안의 즉치이고 상수 풀이 없다. 쓰이지 않던 풀은 0.4.3 `7a7ee183`에서 지웠다(F-61).
+정수 상수는 명령 안의 즉치이고 상수 풀이 없다. 쓰이지 않던 풀은 0.4.4 `7a7ee183`에서 지웠다(F-61).
 
 문자열 리터럴은 `getOrPushConstString`(`src/bytecode.zig:129`)이 내용으로 중복을 없앤 0 종료 복사본을 만든다.
 `pushConstString`(`src/bc_emit.zig:493`)은 그 포인터의 하위 48비트와 길이 16비트를 u64 하나에 합쳐 `const_str`에 넣는다.
 VM은 `buf = NULL`인 정적 `String`을 만든다. 소유 버퍼가 없어 해제할 것도 없다. 길이가 16비트이므로 0.4.4(`10f8290b`,
-F-24)부터 65535바이트를 넘는 리터럴은 'String literal too long. ...' 컴파일 오류다(6.11절).
+F-24)부터 65535바이트를 넘는 리터럴은 'The string literal is too long. ...' 컴파일 오류다(6.11절).
 
 ### 4.8 ownership 해제의 삽입 결과
 
@@ -1262,12 +1267,17 @@ code에서는 둘 다 표시될 수 있다. side code는 그 값을 읽지 않�
 붙으므로 그런 경우는 "설정하지 않은 포인터 필드"나 "조건이 넘쳐 빠진 태그 검사" 정도다(코드 판독, 재현하지 않음).
 
 이 장치에서는 빠뜨린 자리가 여러 번 나왔다. 0.4.4(`c94f1569`, F-10)에서는 main 프레임과 `call_ptr` · `call_union` ·
-`call_trait` 지점이 빠져 있던 것을 고쳤다. 0.4.13(F-156 ~ F-159)에서는 wasm32의 4바이트 포인터, 레지스터의 절반마다 다른
-case, 패드 시작의 레이아웃을 채웠다(`project_stack_ptr_patch.md`).
+`call_trait` 지점이 빠져 있던 것을 고쳤다. 0.4.13(F-156 ~ F-159)에서는 wasm32의 4바이트 포인터, choice의 뒤 case에 든
+벡터 payload의 둘째 원소부터, 패드 시작의 레이아웃, 레지스터의 절반마다 다른 case를
+채웠다(`project_stack_ptr_patch.md`).
 
-MIR 이주 중에도 같은 계통의 결함이 나왔다. 아래 셋은 모두 0.5.12 ~ 0.5.13에 닫혔다(등록부 6절).
+MIR 이주 중에도 스택 주소와 프레임 배치의 결함이 나왔다. MIR이 만든 결함은 아니다. 아래 여섯은 트리 경로에도 똑같이
+있었고, 모두 0.5.12 ~ 0.5.13에 닫혔다(등록부 6절).
 
-- generator를 돌려주는 일반 함수의 반환 슬롯 크기(N-97)
+- 스택 값을 빌린 trait 객체의 수신자(N-86)
+- `cunion`의 case에 든 스택 주소(N-89)
+- `[..N]T`의 원소에 든 borrow(N-95)
+- generator를 돌려주는 일반 함수의 반환 슬롯 크기(N-97. 스택 이동이 아니라 호출 규약의 결함이다)
 - 시작 전 fiber의 뿌리 프레임(N-100)
 - extern 콜백 안에서 스택이 자랄 때 호스트 호출 뒤의 `stack` · fp(N-77)
 
@@ -1291,6 +1301,8 @@ MIR 이주 중에도 같은 계통의 결함이 나왔다. 아래 셋은 모두 
   - 중첩 깊이는 3까지, 바깥 인라인 하나 아래의 누적은 160노드까지다.
   - 같은 함수에 다시 들어가지 않는다. 그래서 재귀는 한 단계만 펼친다.
   - cancel 사슬이 섞이지 않는다(`inlineKeepsCancel`, `:1572`). 프레임의 모든 부분이 소멸 루틴이거나 모두 아니어야 한다.
+    예외는 둘이다. 소멸 루틴 안에는 builtin 청크의 함수와 선언(`decl`)이 없는 함수도 펼친다. 그 밖의 본문에는 스크립트
+    코드를 돌리지 않는 소멸 루틴도 펼친다.
 
 `lowerInline`은 인자를 호출처럼 왼쪽부터 평가해 매개변수마다 새 MIR 지역 변수(`user`)에 넣는다. callee의 `set_ret`은
 임시에 쓰게 하고, `ret`은 본문 뒤 블록으로 가는 `goto`로 바꾼다. 본문의 문장은 새 inline site 번호를 달고 나온다.
@@ -1327,8 +1339,9 @@ MIR에서는 한 site의 블록들이 배치에서 흩어질 수 있다. 패드�
 `examples/port_scanner.cy`는 24,894에서 28,480(+14%)으로 는다. 결정 문서가 적은 0.4.3의 수치보다 작다. 그때는 호출 지점
 규칙 없이 +133%, 규칙 A · B · C로 +27%였다(`project_bc_inline.md`).
 
-0.5.10 대 0.5.13의 본문 속도는 이 세 벤치에서 ±3% 안이다. MIR 결정 문서는 트리 경로 대비 본문 시간을 "for −9%, heap
-−10%"로 적는다(`project_mid_ir.md` "기본 전환"). 이것은 시작 비용을 뺀 본문만의 값이라 이 표와 직접 비교되지 않는다.
+0.5.10 대 0.5.13의 명령어 수는 이 세 벤치에서 ±3% 안이다. 벽시계 시간은 `for`가 약 −6%, `heap`이 약 −4%, `fib`이 약
++3%다. 둘 다 프로세스 전체의 값이다. MIR 결정 문서는 트리 경로 대비 본문 시간을 "for −9%, heap −10%"로
+적는다(`project_mid_ir.md` "기본 전환"). 이것은 시작 비용을 뺀 본문만의 값이라 이 표와 직접 비교되지 않는다.
 
 #### 예제로 보기: 같은 함수가 지점에 따라 호출로도, 본문으로도 남는다
 
@@ -1487,8 +1500,9 @@ generator의 힙 프레임 크기는 `ret_gen`의 피연산자이고, 본문을 
 이 백엔드의 설계 원리는 정상 경로의 비용과 이 표들의 관계에 있다. 표는 모두 pc로 찾고, 호출 명령의 pc가 공통 키이며,
 정상 실행은 표를 읽지 않는다. 호출 명령의 pc를 복원할 수 있는 것은 callinfo의 `call_inst_off` 덕분이다.
 
-프레임 한도 때문에 한 함수를 다른 정책으로 다시 낼 때는 이 표들을 모두 함께 되돌려야 한다.
-`Snapshot`(`src/mir_bc.zig:134`)이 되돌리는 필드 열셋의 목록이 곧 "함수 하나의 생성이 건드리는 상태"의 목록이다.
+프레임 한도 때문에 한 함수를 다른 정책으로 다시 낼 때는 이 표들을 함께 되돌려야 한다. `Snapshot`(`src/mir_bc.zig:134`)이
+되돌리는 필드 열셋의 목록이 곧 "함수 하나의 생성이 건드리는 상태"의 목록이다. 다만 `markers`와 `ptr_layouts`는 되돌리지
+않는다. 다음 시도가 같은 값으로 다시 쓰거나 찾아 쓰기만 하기 때문이다(`Snapshot` 주석).
 
 ## 5. 소스 읽기 지도
 
@@ -1507,7 +1521,7 @@ generator의 힙 프레임 크기는 `ret_gen`의 피연산자이고, 본문을 
    `:608` `lowerLoop`, `:727` `lowerInto`(식을 자리에 낮춘다), `:893` `lowerOperand`, `:961` `lowerRvalue`, `:1915`
    `lowerArgs`, `:1952` `lowerPlace`.
 6. 배정: `src/mir_bc.zig:650` `assignRegs`(may-live `:697`, 합치기 `:840`, linear scan `:895`), `:1065`
-   `wantFrameSlots`, `src/mir_coalesce.zig`의 머리 주석과 `:512` `coalesce`, `src/mir_opt.zig:53` `forwardAddrs`. 프레임
+   `wantFrameSlots`, `src/mir_coalesce.zig`의 머리 주석과 `:512` `coalesce`, `src/mir_opt.zig:52` `forwardAddrs`. 프레임
    앞부분은 `src/bc_emit.zig:687` `reserveFuncSlots`.
 7. 방출: `src/mir_bc.zig:566` `genBody`, `:1397` `locate`, `:1631` `genAssign`, `:1899` `genBinop`, `:2001`
    `genCompare`, `:2053` `genTerm`. 인코딩은 `src/bc_emit.zig`(`:1025` `push_mov`, `:1330` `genConstInt`, `:590`
@@ -1611,8 +1625,8 @@ print(bump(n))
 - 0.5.10의 같은 자리(`print(n + m)`)는
   `mov %4 = %3; mov %12 = %4; mov %20 = %12; const_64 %21 = 2; call_host %13 = int_fmt; mov_3 %9 = %13; call_host prints_`였다.
   인라인 단계마다 매개변수 임시로 복사했고, `int_fmt`의 3슬롯 결과를 다음 호출의 인자 자리로 옮겼다. 0.5.13은 `mov`
-  하나와 호출 둘이다. 앞의 셋은 합치기가(4.3절), `mov_3`은 호출 슬롯 배치가(4.5절) 없앴다. 포맷 상수 `2`를 싣는 명령도
-  6유닛 `const_64`에서 3유닛 `const_16`으로 바뀌었다.
+  하나와 호출 둘이다. 앞의 셋 가운데 둘은 합치기가(4.3절), `mov_3`은 호출 슬롯 배치가(4.5절) 없앴다. 포맷 상수 `2`를
+  싣는 명령도 6유닛 `const_64`에서 3유닛 `const_16`으로 바뀌었다.
 - 청크 0에서 core 앞까지를 세면, 이 예제에서 `mov` 계열 명령 수는 18개에서 6개로, 코드 길이는 422유닛에서 330유닛으로
   줄었다. 6.2절 예제에서는 14 → 6, 438 → 361이다. 다만 두 버전의 `@program_init` 주변 코드가 달라 유닛 수에는 MIR과
   무관한 몫이 섞여 있다.
@@ -1939,8 +1953,9 @@ print(heap(8))
   `call`이다(4.9절). 패드의 호출 프레임을 본문의 살아 있는 지역 변수 위(`%22` 이후)에 놓기 때문이다.
 - 0.5.10에서 같은 함수는 본문 121유닛에 패드 93유닛이었고 프레임은 38이었다. 0.5.13에서는 본문 109유닛에 패드
   120유닛이고 프레임은 35다. 정상 경로는 짧아지고 패드는 길어졌다.
-- `new` 뒤의 `mov %6 = %7`은 합쳐지지 않은 복사다. box를 scratch에서 끝까지 초기화한 뒤 지역 변수로 옮긴다.
-  `forwardLen`은 임시에서 임시로의 전달만 본다. 코드 생성의 상수 배 비효율 가운데 아직 남은 몫이다(S-12, 8절 6).
+- `new` 뒤의 `mov %6 = %7`은 합쳐지지 않은 복사다. MIR에서는 `_2 = box init Res {copy _1}` 한 문장이고, 생성기가 box를
+  scratch에서 끝까지 초기화한 뒤 지역 변수로 옮긴다(`genInitBox`, `src/mir_bc.zig:1785`). MIR의 복사가 아니므로 합치기와
+  `forwardLen`(4.3절)의 대상이 아니다. 코드 생성의 상수 배 비효율 가운데 아직 남은 몫이다(S-12, 8절 6).
 - `@destruct[Res]`의 덤프에는 `call_host @borrow_push`, `call Res.@deinit`, `call_host @borrow_pop`이 순서대로 있다(실행
   확인. 4.8절).
 
@@ -2018,9 +2033,9 @@ print(via_trait(&d, &x))
 읽을 것.
 
 - `rec(20000)`은 스택을 여러 번 키운다. 그때마다 main의 `p`(`&x`)와 각 `via_*` 프레임의 매개변수 `p`가 보정돼야 한다.
-  간접 호출 세 종류의 지점에 포인터 레이아웃이 없던 결함이 F-10이다. 값이 `42`와 `20043`으로 맞게 나오는 것이 보정이 된
-  증거다. 같은 프로그램이 `src/test/functions/stack_grow_ptr_patch.cy`로 등록돼 있다(회귀 시험 확인: `adade453`의
-  behavior 테스트 전체가 통과한다).
+  main 프레임이 보정되지 않고 간접 호출 세 종류의 지점에 포인터 레이아웃이 없던 결함이 F-10이다. 값이 `42`와 `20043`으로
+  맞게 나오는 것이 보정이 된 증거다. 같은 프로그램이 `src/test/functions/stack_grow_ptr_patch.cy`로 등록돼 있다(회귀
+  시험 확인: `adade453`의 behavior 테스트 전체가 통과한다).
 - `rec`의 `while k < 1`은 인라인을 막으려는 장치다. 루프가 있으면 노드 수가 16을 넘는다.
 - 덤프의 `?..%9`는 덤프 쪽이 반환 슬롯의 시작을 모른다는 표시다. 동적 호출 명령에는 반환 크기 피연산자가 없다.
 
@@ -2280,7 +2295,8 @@ print(f.status())
   `memsetz`는 0.5.10 덤프에 없던 줄이다. 그때는 tag만 썼다.
 - `ret_y`의 `resume_off`는 다음 `next()`가 재개할 명령까지의 거리이고, 블록 배치가 끝난 뒤
   채워진다(`checkResumeOffset`).
-- 패드의 `jump`는 인라인이 만든 패드 사슬이다(4.9절). 0.5.10에는 이 꼴이 없었고, 패드마다 바깥 정리를 되풀이했다.
+- 패드의 `jump`는 인라인된 본문의 패드에서 호출 자리의 패드로 넘어가는 점프다(4.9절). 0.5.10에는 이 꼴이 없었고,
+  패드마다 바깥 정리를 되풀이했다.
 - fiber 쪽 명령은 `fiber_resume`과 `suspend_op`, `fiber_end`다. `steps`는 평범한 함수이고 `fiber steps('a')`가 그것을
   fiber의 뿌리 프레임으로 올린다(07장).
 
@@ -2289,8 +2305,8 @@ print(f.status())
 | 프로그램 | 0.5.13(실행 확인) | 0.5.10 |
 |---|---|---|
 | 지역 257개(`e12_locals.cy`) | 'CompileError: Too many local variables. A function can have at most 256 locals, including hidden temporaries.' 위치 258:5 | 같다 |
-| 65,536바이트 문자열 리터럴(`e12_str.cy`) | 'CompileError: String literal too long. A string literal can have at most 65535 bytes. Split it and join the parts at runtime.' 위치를 한 번 찍는다 | 같은 문구, 위치를 두 번 찍었다 |
-| 본문이 32767유닛을 넘는 `while`(`e11_big.cy`, 9,005줄) | 'CompileError: Function body too large. A jump can span at most 32767 bytecode slots. Move part of the body into another function.' 위치 3:5(`while`) 한 번 | 같은 문구, 위치를 두 번(함수 머리 1:1과 `while`) |
+| 65,536바이트 문자열 리터럴(`e12_str.cy`) | 'CompileError: The string literal is too long. A string literal can have at most 65535 bytes. Split it and join the parts at run time.' 위치를 한 번 찍는다 | 같은 문구, 위치를 두 번 찍었다 |
+| 본문이 32767유닛을 넘는 `while`(`e11_big.cy`, 9,005줄) | 'CompileError: The function body is too large. A jump can span at most 32767 bytecode slots. Move part of the body into another function.' 위치 3:5(`while`) 한 번 | 같은 문구, 위치를 두 번(함수 머리 1:1과 `while`) |
 | 본문이 45,000유닛인 `if`(`e11_bigif.cy`) | 컴파일되고 `26995`를 찍는다. 앞으로 가는 조건 점프는 65535유닛까지다 | 같다 |
 | `[8000]int` 지역 아홉 개(`e12_frame.cy`) | 'CompileError: The function's locals and temporaries are too large. A function frame can hold at most 65535 slots of 8 bytes. Keep large data in a slice (`[]T`).' 위치 10:5(`a8`) | Zig 'panic: integer overflow'로 호스트가 죽는다(종료 코드 134) |
 
@@ -2343,8 +2359,8 @@ print(h(7, 3, 2.5, i32(70000)))
 피연산자가 있는데 case가 없는 명령은 0.5.10과 같은 21개다: `const_32`, `mov_n`, `fmod`, `fmod32`, `mod`, `imod`, `pow`,
 `not`, `f2i`, `f32_2i`, `i2f`, `i2f32`, `u2f`, `u2f32`, `fabs`, `f32abs`, `fn_vm`, `fn_host`, `extern_func`, `gen_end`,
 `retain_nz`(목록은 코드 판독으로 만들었고, 위 덤프의 넷은 실행 확인). 새로 든 `global_addr`에는 case가 있다. 이 결함은
-등록부에 S-11로 그대로 열려 있다. 위 덤프에서 `m`과 `n`이 어느 레지스터에 놓였는지는 뒤의 `add_ovf %13 = %9 + %10`에서
-거꾸로 읽어야 한다.
+등록부에 S-11로 그대로 열려 있다. 등록부의 29개는 `ret_0` · `end` · `trap`처럼 찍을 피연산자가 없는 여덟을 더해 센 수다.
+위 덤프에서 `m`과 `n`이 어느 레지스터에 놓였는지는 뒤의 `add_ovf %13 = %9 + %10`에서 거꾸로 읽어야 한다.
 
 ## 7. 0.4.2 → 0.5.13: 무엇이 왜 바뀌었나
 
@@ -2352,13 +2368,13 @@ print(h(7, 3, 2.5, i32(70000)))
 
 | 릴리스 | 변경 | 근거 |
 |---|---|---|
-| 0.4.3 | 인라인 1 ~ 5단계(leaf → 본문 안 호출 → 중첩 깊이 3 · `#[inline]` → 루프 → 호출 지점 규칙), 레지스터 안 레코드 필드, `&지역` 인자 묶기, `fresh` 목적지, `and_64`, `jump_t` 수정, `enter_jit` · JIT · 상수 풀 삭제, `mainStackSize` 수정 | `project_bc_inline.md`, `project_bc_register_fields.md`, `docs/releases/0.4.3.md`, F-61 |
-| 0.4.4 | 컴파일러 한계(지역 변수 256, 매개변수 255, 필드 255, 점프 거리, 문자열 길이)를 Zig panic · 오동작에서 컴파일 오류로. 스택 이동 보정이 main 프레임 · 간접 호출을 빠뜨리던 결함을 고침 | `project_compiler_limits.md`(F-08 · F-09 · F-24), `project_stack_ptr_patch.md`(F-10) |
+| 0.4.3 | 인라인 1 ~ 5단계(leaf → 본문 안 호출 → 중첩 깊이 3 · `#[inline]` → 루프 → 호출 지점 규칙), 레지스터 안 레코드 필드, `&지역` 인자 묶기, `fresh` 목적지, `and_64`, `jump_t` 수정, `enter_jit` · JIT 삭제, `mainStackSize` 수정 | `project_bc_inline.md`, `project_bc_register_fields.md`, `docs/releases/0.4.3.md`, F-61 |
+| 0.4.4 | 컴파일러 한계(지역 변수 256, 매개변수 255, 필드 255, 점프 거리, 문자열 길이)를 Zig panic · 오동작에서 컴파일 오류로. 스택 이동 보정이 main 프레임 · 간접 호출을 빠뜨리던 결함을 고침. 쓰이지 않던 상수 풀 삭제 | `project_compiler_limits.md`(F-08 · F-09 · F-24), `project_stack_ptr_patch.md`(F-10), F-61 |
 | 0.4.5 | `asr` 명령 | F-83 |
 | 0.4.7 | stackful fiber 명령 셋 | `project_coroutines.md` "Fiber 구현" |
 | 0.4.8 | 피연산자 평가 순서 left-to-right | `project_eval_order.md`(F-98) |
 | 0.4.9 | cancel pad와 `cancel_table`, `u2f` · `u2f32` | `project_coroutines.md` "취소 구현", `docs/releases/0.4.9.md` |
-| 0.4.13 | 스택 이동 보정의 wasm32 · 절반 case · 패드 레이아웃(F-156 ~ F-159) | `project_stack_ptr_patch.md` |
+| 0.4.13 | 스택 이동 보정의 wasm32 · 벡터 payload · 패드 레이아웃 · 절반 case(F-156 ~ F-159) | `project_stack_ptr_patch.md` |
 | 0.4.19 | C 백엔드(`-tcc` · `-cc`, `src/aot.c`, `cgen.zig`의 프로그램 생성 쪽) 삭제 | `docs/releases/0.4.19.md`, `project_direction.md` "백엔드"(F-195) |
 | 0.5.0 | 부호 있는 정수 overflow 검사 명령 다섯, `idiv`의 폭, 다중 대입 | `project_int_overflow.md`(F-219 · F-220), `project_multi_assign.md` |
 | 0.5.7 | `chk_err_set` | `project_error_sets.md` |
@@ -2391,7 +2407,7 @@ C 백엔드는 IR에서 C를 만들어 TinyCC나 시스템 C 컴파일러로 넘
 | 7.2 지역 257개, 점프 16비트, 문자열 16비트 길이가 Zig panic · 세그폴트 · 잘림(F-08 · F-09 · F-24) | 0.4.4에서 모두 컴파일 오류. 6.11절(지역 변수 · 문자열 · 점프, 실행 확인). 0.5.11이 프레임 크기 한도를 더했다(N-24) |
 | 7.3 `mainStackSize`가 `0xAAAA` | 0.4.3 `07e66fad`에서 고침. 지금 자리는 `mir_bc.genMainBlock`(`src/mir_bc.zig:96`) |
 | 7.4 `write_inst`의 어긋남(F-62) | 위치 어긋남은 0.4.3에서 고쳤다. case 자체가 없는 명령 21개는 0.5.13에서도 피연산자를 찍지 않는다(6.12절, S-11 열림) |
-| 7.4 `ByteCodeBuffer.clear()`, 상수 풀, `selectForDstInst` 등 죽은 코드(F-61) | 0.4.3에서 삭제 |
+| 7.4 `ByteCodeBuffer.clear()`, 상수 풀, `selectForDstInst` 등 죽은 코드(F-61) | `clear()`는 0.4.3(`bc169c5b`), 상수 풀과 `selectForDstInst`는 0.4.4(`7a7ee183`)에서 삭제 |
 | 7.4 `inline_max_reg_end`의 "Registers are u8 indexed by the VM" 주석 | 0.5.11에서 고쳐 썼다. 지금 주석은 "It is a choice, not the register width: `Reg` and the `chk_stk` frame size are u16"이다(`src/inline_policy.zig:37-39`) |
 | 2.8 "목적지가 임시" 힌트 비트는 JIT만 읽는다 | 0.5.11에서 비트와 `pushCode2` · `pushFCode2`를 지웠다(코드 판독) |
 | 2.10 인라인은 한 단계 | 0.4.3에서 중첩 깊이 3. 0.5.12부터 낮추기 단계가 한다(4.11절) |
@@ -2438,9 +2454,9 @@ C 백엔드는 IR에서 C를 만들어 TinyCC나 시스템 C 컴파일러로 넘
    빌드에서 생성된 각 함수를 검사하는 패스는 여전히 싸고 효과가 크다(제안). `getInstLenAt`으로 함수를 걸으며 opcode
    경계와 점프 목적지가 명령 시작인지, 레지스터 번호가 프레임 크기 안인지 확인하는 패스다.
 2. pointer layout의 완전성. 레이아웃이 빠진 지점에서 스택이 옮겨지면 dangling borrow가 된다. 이 결함은 F-10, F-156 ~
-   F-159, 그리고 MIR 이주 중의 N-77 · N-97 · N-100으로 거듭 드러났다. 0.5.10 판이 의심 지점으로 남겨 둔 extern 함수
-   포인터 호출은 닫혔다. `genCall`이 그 지점에도 레이아웃을 남기고(코드 판독), 콜백 안에서 스택이 자라는 경우는 N-77로
-   고쳐졌다(등록부).
+   F-159, 그리고 MIR 이주 중에 찾은 N-86 · N-89 · N-95로 거듭 드러났다. 레이아웃은 맞지만 스택을 옮기는 코드가 틀린 것도
+   있었다(N-77 · N-100). 0.5.10 판이 의심 지점으로 남겨 둔 extern 함수 포인터 호출은 닫혔다. `genCall`이 그 지점에도
+   레이아웃을 남기고(코드 판독), 콜백 안에서 스택이 자라는 경우는 N-77로 고쳐졌다(등록부).
 
    검증 수단은 여전히 "20000단계 재귀가 우연히 재할당을 일으키는 것"에 기댄다. 스택이 자랄 때마다 강제로 옮기는 테스트
    모드는 코드에서 찾지 못했다(코드 판독: `thread.zig` · `build.zig`에 그런 설정이 없다). Go runtime은 이 부류의 버그를
@@ -2473,7 +2489,8 @@ C 백엔드는 IR에서 C를 만들어 TinyCC나 시스템 C 컴파일러로 넘
 
    6.10절 예제에서는 청크 0의 `mov` 계열이 97개에서 114개로 오히려 늘었다. 패드 때문이다.
 7. superinstruction의 선택. 지금은 측정을 보고 손으로 골랐다(`add_i16`, `add_mul_i16`, `and_64`). 다음이 후보다.
-   - 뺄셈 즉치. `x - k`를 `add_i16_ovf -k`로 바꾼다. overflow 조건이 같지 않은 `k = -32768`만 빼면 된다.
+   - 뺄셈 즉치. `x - k`를 `add_i16_ovf -k`로 바꾼다. overflow 조건은 같다. `-k`가 i16 즉치에 들어가지 않는
+     `k = -32768`만 빼면 된다.
    - 음수 즉치 상수(`const_16s`의 부호 있는 범위).
    - 비교 + 조건 점프 융합. MIR에서는 `switch_`의 판별식이 바로 앞 `compare`의 임시인 꼴을 패턴으로 잡기 쉽다.
 
@@ -2484,9 +2501,10 @@ C 백엔드는 IR에서 C를 만들어 TinyCC나 시스템 C 컴파일러로 넘
    덤프(`CYBER_MIR_DUMP`)는 Trace 빌드에서만, 함수 이름 하나로만 켤 수 있다. 릴리스 바이너리의 `cyber compile`에는 MIR을
    찍는 옵션이 없다.
 9. 코드 크기. cancel pad가 호출 지점마다 붙는다. 0.5.10 판이 제안한 "패드의 꼬리 공유"는 반쯤 이루어졌다. 같은 정리를
-   하는 지점은 블록 하나를 함께 쓰고(6.1절 `print[int]`), 인라인된 본문의 패드는 바깥 패드로 `jump`한다(6.10절). 그러나
-   한 함수 안에서 긴 패드의 꼬리가 짧은 패드와 같은 경우는 여전히 각자 되풀이한다. 6.5절 `work`의 패드들이 그 예로, 모두
-   `r`의 소멸로 끝난다. 패드 하나의 크기는 커졌다(4.9절). 인라인이 남기는 증가분은 +13 ~ +14%다(4.11절).
+   하는 지점은 블록 하나를 함께 쓰고(4.9절 `print[int]`), 인라인된 본문의 패드는 바깥 패드로 `jump`한다(6.10절). 그러나
+   한 함수 안에서 긴 패드의 꼬리가 짧은 패드와 같은 경우는 여전히 각자 되풀이한다. 6.5절 `work`의 패드들이 그 예로, 빈
+   마지막 패드를 빼면 모두 `r`의 소멸로 끝난다. 패드 하나의 크기는 커졌다(4.9절). 인라인이 남기는 증가분은 +13 ~
+   +14%다(4.11절).
 10. MIR의 절반. 결정의 동기였던 검사의 이주(move · 초기화 · borrow · drop)는 시작되지 않았다. 지금의 MIR은 sema가 이미
     정한 해제 위치와 패드를 옮겨 적을 뿐이고, sema의 흐름 분석이 틀리면 MIR도 그대로 틀린다. 컴파일 시간의 비용(7.4절)은
     이미 냈다. 그 대가로 받기로 한 것 가운데 받은 것은 코드 생성 쪽뿐이다. `bc_emit.zig`의 트리 시절 잔재(`GenValue`,
@@ -2562,8 +2580,8 @@ A: borrow가 스택 주소인 한, 스택을 옮기면 모든 borrow를 찾아 �
 크기를 미리 정해 fiber 수만큼 메모리를 예약해야 하고, 넘치면 guard page에 의존한다.
 
 Cyber는 fiber 스택을 512바이트에서 시작해 키우는 쪽을 골라 fiber를 싸게 만들었다(`src/thread.zig:41`). 그 대가가 F-10 ·
-F-156 ~ F-159 · N-77 · N-97 · N-100 계열의 결함이다. 대안으로 borrow를 (스택 id, 오프셋)으로 표현하면 스택 이동에
-강하지만 모든 역참조가 비싸진다.
+F-156 ~ F-159 · N-77 · N-86 · N-89 · N-95 · N-100 계열의 결함이다. 대안으로 borrow를 (스택 id, 오프셋)으로 표현하면 스택
+이동에 강하지만 모든 역참조가 비싸진다.
 
 ### Q7. `a, b = b, a + b`가 0.5.10에서 명령 넷, 0.5.13에서 셋인 이유를 설명하라. 둘로는 줄일 수 없는가?
 

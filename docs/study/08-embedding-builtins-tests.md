@@ -25,6 +25,7 @@ tags:
 > 라이브러리(`zig build lib -Doptimize=ReleaseSafe`). 둘 다 `adade453`에서 빌드했고 C 호스트는 `zig cc`로 링크했다.
 > CLI 실험(E1 ~ E3, E7의 CLI 쪽, E9)은 Linux aarch64(musl, 정적, docker `alpine`) CLI로도 다시 돌렸다. C 호스트 실험(E4
 > ~ E8)의 Linux 실행은 0.5.10 판의 기록이고 0.5.13에서 다시 돌리지 않았다.
+> `예제로 보기`의 예제는 배포된 0.5.13 Linux x86_64(glibc) 바이너리와 `adade453`의 `libcyber.a`로 돌렸다.
 > 본문에서 "실행 확인"은 0.5.13 바이너리로 돌린 것, "회귀 시험 확인"은 시험이 `adade453`에 있고 그 커밋의
 > `zig build behavior-test` · `lib-test`가 통과한 것, "코드 판독"은 소스만 읽은 것이다.
 > 선행: [05 VM 런타임](05-vm-runtime.md)(checkpoint · fuel), [06 ownership · borrow](06-memory-ownership.md)(인자 소유
@@ -106,11 +107,11 @@ FFI. 외부 함수를 부르는 방식은 둘이다. 하나는 libffi처럼 런�
 모아 C 소스를 만들고 메모리에서 컴파일해 묶는다(`src/cgen.zig`의 FFI 쪽, `src/builtins/c.zig`). 0.4.19에 C
 백엔드(`-tcc`, `-cc`)를 지울 때 이 부분만 남겼다(`docs/releases/0.4.19.md` "C 백엔드를 삭제했다").
 
-0.5.11은 여기에 첫째 방식의 변형을 더했다. 흔한 서명(정수 · `bool` · 포인터 · `float` 인자 8개까지)은 실행 파일에 미리
-들어 있는 고정 trampoline 풀로 부른다(`src/builtins/ffi_tramp.zig`). 풀의 슬롯마다 C 함수 주소와 인자 넓히기 규칙을
-적는다. 그 밖의 서명(구조체 값, `f32`, 가변 인자, C가 부르는 본문 있는 extern)만 TinyCC로
-간다(`src/builtins/c.zig:293-333`). 표준 모듈이 쓰는 서명은 모두 trampoline이라 보통의 스크립트는 TinyCC를 띄우지
-않는다(`docs/releases/0.5.11.md` "extern 바인딩의 시작 비용").
+0.5.11은 여기에 첫째 방식의 변형을 더했다. 흔한 서명(정수 · `bool` · 포인터 · `float` 인자 8개까지, `float`이 끼면
+3개까지)은 실행 파일에 미리 들어 있는 고정 trampoline 풀로 부른다(`src/builtins/ffi_tramp.zig`). 풀의 슬롯마다 C 함수
+주소와 인자 넓히기 규칙을 적는다. 그 밖의 서명(구조체 값, `f32`, 가변 인자, C가 부르는 본문 있는 extern, extern 함수
+포인터)만 TinyCC로 간다(`src/builtins/c.zig:293-333`). 표준 모듈이 쓰는 서명은 모두 trampoline이라 보통의 스크립트는
+TinyCC를 띄우지 않는다(`docs/releases/0.5.11.md` "extern 바인딩의 시작 비용").
 
 표준 라이브러리 알고리즘. `regex`는 Thompson의 NFA 시뮬레이션("Regular Expression Search Algorithm", CACM 11(6), 1968)을
 캡처 슬롯과 스레드 우선순위로 확장한 Pike VM이다. 이 이름은 Cox가 "Regular Expression Matching: the Virtual Machine
@@ -138,7 +139,7 @@ rustc")는 오류 문구가 무엇이 틀렸는지만이 아니라 어떻게 고
 0.4.12에서 같은 정책을 들였다. 4.5절의 deny 문구가 대안을 말하는 것이 그 예다. 다만 문구의 독자가 사람만이 아니라
 LLM이라는 점이 다르다(09장).
 
-네 계보에서 Cyber가 고른 자리를 2절의 경계에 맞춰 놓으면 이렇다. 4절은 이 순서로 구현을 따라간다.
+이 계보들에서 Cyber가 고른 자리를 2절의 경계에 맞춰 놓으면 이렇다. 4절은 이 순서로 구현을 따라간다.
 
 - 값의 경계에서는 Lua의 가상 스택과 동적 태그를 버리고 선언이 정한 슬롯 배치를 골랐다. 얻은 것은 변환 없는 경계이고 잃은
   것은 경계의 타입 검사다(4.3절).
@@ -231,9 +232,13 @@ VM을 만드는 함수는 셋이다.
 |---|---|---|---|
 | 뒤 eval의 컴파일 오류 | 유지 | 유지 | `cyber.h:441-446` `cl_vm_reset_pending` 주석, 0.4.11 F-131 |
 | panic · interrupt · `cl_vm_abandon` | 버림 | 유지 | `docs/docs.md` "Session reset." |
-| VM의 첫 컴파일 실패, 컴파일러 안의 할당 실패 | 버림 | 버림(reset 대기) | `cl_vm_reset_pending`이 true |
+| VM의 첫 컴파일(reset 뒤의 첫 컴파일 포함) 실패, 컴파일러 안의 할당 실패, main 지역 변수를 다음 eval로 옮기다 난 할당 실패 | 버림 | 버림(reset 대기) | `cl_vm_reset_pending`이 true |
 | `cl_vm_compile` | 버림 | 버림(먼저 reset) | `cyber.h` `cl_vm_compile` 주석 |
 | `cl_vm_validate` | 보임, 남기지 않음 | 보임, 남기지 않음 | `project_vm_validate.md`(0.4.4, F-05) |
+
+힙 값을 담은 전역 변수는 이 표에 들지 않는다. 0.5.13은 `persist_main`에서도 eval이 끝날 때마다 전역 변수를 소멸하므로,
+다음 eval이 그 값을 쓰면 use-after-free다(10장 N-134, 0.5.13 뒤 고침). 고친 뒤에는 세션이 끝날 때까지 살고, panic은 지역
+변수처럼 그 값을 버린다.
 
 `cl_vm_reset_pending`(0.4.11)은 "지금 세션이 날아갔는가"를 호스트가 물을 수 있게 한 것이다. 이것이 없으면 호스트는
 LLM에게 "앞 턴의 변수가 사라졌다"고 알릴 수 없었다.
@@ -248,7 +253,7 @@ panic이 지역 변수를 버리는 것은 설계 결정이다. panic은 힙을 
 
 #### 예제로 보기: 최소 호스트와 세션 규칙
 
-위 표의 세 행(뒤 eval의 컴파일 오류, panic, 결과 값)을 파일 하나로 확인한다. 이 장의 C 예제는 모두 완결된 파일이고 다음
+위 표의 두 행(뒤 eval의 컴파일 오류, panic)과 결과 값을 파일 하나로 확인한다. 이 장의 C 예제는 모두 완결된 파일이고 다음
 명령으로 만든다. `<lib>`는 `zig build lib -Doptimize=ReleaseSafe --prefix <lib>`의 산출물이다.
 
 ```sh
@@ -725,9 +730,9 @@ resolver가 거부한 `use`의 컴파일 오류에는 위치가 없다(`has_loc 
 `core`도 노드 없이 `resolveModuleUriFrom`(`src/compiler.zig:2547`)을 부른다. 그래서 LSP와 LLM 피드백이 줄을 가리키지
 못한다(10장 S-10의 이 장 몫, 0.5.13에서도 열림).
 
-CLI에서 없는 모듈을 이름으로 가져오는 경우(`use nosuch`)도 뿌리가 같다. 'Import path does not exist: ...' 뒤에 줄 없이
-`in <파일>`만 나온다(`nomod.cy`, 실행 확인). 라이브러리 기본 loader의 'Failed to load the module `nosuch`.'에는 위치가
-있다(`eval:2:1`).
+CLI에서 없는 모듈을 이름으로 가져오는 경우(`use nosuch`)도 뿌리가 같다. 'The path `.../nosuch` does not exist.' 뒤에 줄
+없이 `in <파일>`만 나온다(`nomod.cy`, 실행 확인). 라이브러리 기본 loader의 'Failed to load the module `nosuch`.'에는
+위치가 있다(`eval:2:1`).
 
 ### 4.5 권한: 세 개의 deny와 허용 표
 
@@ -781,7 +786,8 @@ FFI."(`:10089`)의 목록은 `random`까지 14개에서 멈췄다. 여기에는 
     호스트는 파일 시스템에서도 떼어 놓는다"는 판단이다.
   - deny와 무관하게 경로는 main 소스 디렉터리 아래여야 한다. 절대 경로, 위로 나가는 `..`(`pathStaysInside`), 밖을
     가리키는 심볼릭 링크(실제 경로 비교)는 '`meta.load` reads files under the directory of the main source. `/etc/hosts`
-    leaves it. ...' 오류다. main uri가 절대 경로가 아니면(`main`, `scripts/turn.cy`) 'Cannot determine root path.'다.
+    leaves it. ...' 오류다. main uri가 절대 경로가 아니면(`main`, `scripts/turn.cy`) 'Cannot tell the directory of the
+    main source.'다.
 
   6절 실험 E7이 이 분기 전부를 실행으로 보인다. 허용 표를 쓰는 호스트라면 여전히 `meta`를 표에서 빼는 것이 가장
   단순하다. docs.md "Allowing modules."도 그렇게 권한다.
@@ -933,8 +939,7 @@ sweep한다(05장 3.6절).
 
 가까운 선례는 Erlang process의 종료다. process가 죽으면 그 heap은 객체별 정리 없이 한 번에 버려지고, 바깥 자원(port)은
 process에 묶인 소유 관계로 닫힌다. Cyber에는 그 묶음이 없어서 호스트 자원(열린 파일, 자식 프로세스)이 샜고,
-`cl_vm_add_cleanup`의 표가 그 역할을 한다. 0.4.21은 `os.File`, 디렉터리, `os.cmd` 프로세스에 이 정리를 붙였다(F-209 ·
-F-210).
+`cl_vm_add_cleanup`의 표가 그 역할을 한다. 0.4.21은 `os.File`, 디렉터리, `os.cmd` 프로세스에 이 정리를 붙였다(F-210).
 
 `cl_vm_add_cleanup`의 표는 VM에 하나라 main 스레드의 sweep에서만 돌았다. spawn 스레드가 panic하면 그 스레드가 연 자원은
 VM이 끝날 때까지 남았다. 0.5.13의 `cl_thread_add_cleanup(t, fn, ctx)`은 등록에 스레드를 적어 그 스레드의 panic에서도
@@ -1084,9 +1089,10 @@ interrupt를 본다. 호스트 future와 timer를 함께 기다리면 `CL_AWAIT`
 pending 목록에 없으므로, 호스트가 `cl_vm_next_timer`까지 그냥 자면 소켓이 준비돼도 그 시각까지 깨어나지 못한다.
 
 그래서 `cl_vm_wait(vm, ns)`가 생겼다(`cyber.h:560-565`, `src/fiber_wait.zig:486`). 자기 future가 없는 호스트가 sleep
-대신 부르는 함수다. 소켓이 준비되거나 spawn이 끝날 때 바로 돌아오고, 소켓이 없으면 `ns`만큼 잔다. 소켓을 기다리는
-fiber가 있는 동안 `cl_vm_next_timer`는 100 ms 이하를 돌려준다(`src/fiber_wait.zig:80`). 그래서 자체 이벤트 루프를 가진
-호스트는 그 간격으로 resume하면 된다. CLI의 `resumeAtTimers`는 `cl_vm_wait`를 쓰고, 테스트 하네스는 여전히 sleep한다.
+대신 부르는 함수다. 소켓이 준비되거나 spawn이 끝날 때 바로 돌아오고, 그런 일이 없으면 길어야 `ns`만큼 잔다. 소켓을
+기다리는 fiber가 있는 동안 `cl_vm_next_timer`는 100 ms 이하를 돌려준다(`src/fiber_wait.zig:80`). 그래서 자체 이벤트
+루프를 가진 호스트는 그 간격으로 resume하면 된다. CLI의 `resumeAtTimers`는 `cl_vm_wait`를 쓰고, 테스트 하네스는 여전히
+sleep한다.
 
 이것은 Lua의 `lua_yield`를 C 경계 밖으로 꺼내는 방식과 같은 방향이지만 단위가 다르다. Lua는 코루틴 하나를 yield하고,
 Cyber는 eval 전체(root 문맥과 그 아래 fiber들)를 멈춘다. 그래서 호스트에는 "이벤트 루프를 돌리는 쪽이 누구인가"라는
@@ -1144,8 +1150,8 @@ peg, time, random, path, json_toon, stdin과 0.5.11의 encoding, hash, url, glob
 있다. 예를 둘 든다.
 
 - `regex`는 Rust `regex` 1.13의 문법과 의미를 기준으로 한다. 받는 패턴은 ripgrep과 같은 뜻이고, 받지 않는 것은 컴파일
-  오류다. 엔진으로는 순수 PikeVM을 골랐다. Nim이 PCRE 래퍼에서 lifetime 문제를 겪었고, Nimony의 longest-match DFA는 Perl
-  계열 의미와 갈라진다는 점이 근거다(`project_std_regex.md` "비교 검토").
+  오류다. 엔진으로는 순수 PikeVM을 골랐다. Nim의 `std/re` · `std/nre`는 감싼 PCRE1의 지원이 끝나 deprecated가 됐고,
+  Nimony의 longest-match DFA는 Perl 계열 의미와 갈라진다는 점이 근거다(`project_std_regex.md` "비교 검토").
 - `peg`는 LPeg `re` 표기를 기준으로 한다. Janet의 데이터 표기는 "keyword와 이종 tuple 리터럴이 없는 언어에서는 생성자
   호출의 중첩이 된다"는 이유로 버렸다(`project_std_peg.md` 결정 1).
 
@@ -1401,7 +1407,7 @@ LSP의 특징은 별도 분석기가 아니라 같은 컴파일러를 매 편집
 
 | 스텝 | 대상 | 규모(adade453, `rg` 집계와 실행 로그) | 누수 검사 |
 |---|---|---|---|
-| `behavior-test` | `src/behavior_test.zig`의 `Tests.`(`.cy` 케이스) · `Compile.` · `FFI.` 등 Zig 테스트 5개 | `Tests.`의 등록 케이스 1,739개(0.5.10은 1,250개), `--cytest:` 지시 `error` 981 · `pass` 575 · `panic` 186 | 케이스마다 `SafeAllocator`, 객체 수 0, trace 빌드는 refcount 합 0. 러너는 `src/test_runner.zig` |
+| `behavior-test` | `src/behavior_test.zig`의 `Tests.`(`.cy` 케이스) · `Compile.` · `FFI.` 등 Zig 테스트 5개 | `Tests.`가 도는 케이스 1,739개(0.5.10은 1,250개). 기대는 `error` 979 · `pass` 574 · `panic` 186 | 케이스마다 `SafeAllocator`, 객체 수 0, trace 빌드는 refcount 합 0. 러너는 `src/test_runner.zig` |
 | `lib-test` | `src/lib_test/*.zig`와 lib 모듈에 딸린 단위 테스트 | 214개. 그 가운데 `lib_test/` 170개(compile 40, session 29, api 22, await 21, limits 20, format 19, runtime 10, alloc_fail 6, mir 3), 나머지 44개는 `tokenizer` · `string` · `value` · `std.peg` 등 소스 파일 안의 테스트 | `src/unit_test_runner.zig`(0.5.11): 테스트마다 testing allocator, 누수 · 로그 오류는 실패 |
 | `lib-standalone-test` | `examples/libcyber/{main,bind_module,host_tool,host_await}.c`를 C로 컴파일 · 실행 | 4개 | 예제가 직접 단언 |
 | `cli-test` | `src/cli.zig`의 테스트 | 5개("Every body of the standard modules compiles.", 0.5.13의 "A stop in a C callback returns zeroes to C ..." 포함) | `unit_test_runner.zig` |
@@ -1413,7 +1419,8 @@ behavior는 네 shard가 'Tests passed: 435/435' · '435/435' · '435/435' · '4
 0이다. lib-test는 'All 214 tests passed.'다. 통과해도 Zig 0.17.1이 `failed command: ...` 줄을 찍으므로, 판정은 종료
 코드와 통과 수를 적은 이 줄들로 한다.
 
-나머지 네 스텝과 다른 빌드 모드는 이 판에서 돌리지 않았다. 0.5.13 릴리스 때의 16단계 검증 rc=0은 릴리스 뒤 커밋이
+나머지 네 스텝과 다른 빌드 모드는 이 장에서 돌리지 않았다. `cli-test`(20개)와 `lsp-test`(69개)는 10장의 재판정이
+`adade453`에서 돌려 모두 통과했다. 0.5.13 릴리스 때의 16단계 검증 rc=0은 릴리스 뒤 커밋이
 `docs/decisions/project_fork_release_ci.md` 끝에 적은 기록이다(기록 인용).
 
 behavior 케이스는 파일 하나가 하나의 golden 테스트다. 기대는 파일 끝의 지시가 정한다(`src/behavior_test.zig:2219-2310`의
@@ -1426,16 +1433,19 @@ behavior 케이스는 파일 하나가 하나의 golden 테스트다. 기대는 
 기대 텍스트의 `@MainPath()`는 해석된 경로로 바뀐다.
 
 케이스 목록은 파일 시스템을 훑어 만들지 않고 `run.case("...")`로 손수 적는다(`Runner`, `:33-51`. `Tests.`는 `:1916`).
-자동 발견이 없는데 등록 누락을 잡는 검사도 없고, 0.5.13에서 그 빈칸이 실제로 드러났다. `src/test` 아래 `--cytest:`가 든
-파일 1,744개를 목록과 `comm`으로 대조하면 일곱이 `run.case` 목록에 없다.
+케이스 1,739개는 `run.case` 1,737줄과, 작업 디렉터리를 바꿔 같은 파일을 다시 도는 `run.case2` 2줄을 더한 수다. 자동
+발견이 없는데 등록 누락을 잡는 검사도 없고, 0.5.13에서 그 빈칸이 실제로 드러났다. `src/test` 아래 `--cytest:`가 든 파일
+1,743개를 목록과 `comm`으로 대조하면 여덟이 `run.case` 목록에 없다.
 
 - 넷은 `FFI.` 테스트가 따로 부르는 `ffi/*.cy`다(`:2096-2101`).
+- 하나는 주석으로 꺼 둔 `control_flow/unreachable_error.cy`다(`:1826`).
 - 나머지 셋 `functions/inline_arg_order.cy` · `functions/inline_ptr_args_stack_move.cy` ·
   `memory/coalesce_ptr_stack_move.cy`는 어디에도 등록돼 있지 않아 돌지 않는다. 셋 다 MIR 작업(0.5.12 ~ 0.5.13)에서 생긴
-  회귀 시험이고, 0.5.13 Debug CLI로 직접 돌리면 통과한다(실행 확인). HEAD(`f3dd45bc`)에서도 미등록이다(10장 N-147).
+  회귀 시험이고, 0.5.13 Debug CLI로 직접 돌리면 통과한다(실행 확인). `f3dd45bc`에서도 미등록이고, 0.5.13 뒤에
+  등록했다(10장 N-147).
 
 0.5.10 판은 "1,249개 파일이 모두 목록에 있다"고 확인했다. 그 뒤에 셋이 빠졌다는 것은 이 불변식이 사람 손에만 달려
-있었다는 뜻이다. 주석으로 꺼 둔 케이스도 하나 있다(`:1826` `control_flow/unreachable_error.cy`).
+있었다는 뜻이다.
 
 케이스는 `-Dtest-shards`(기본 4)개 프로세스가 나누어 돌리고(`testShard`, `:64-77`), `-Dtest-filter`가 경로 부분 문자열로
 거른다(`CYBER_TEST_FILTER`, `:78-93`). 맞는 케이스가 없는 필터는 0개를 돌리고 통과한다.
@@ -1839,7 +1849,7 @@ print(a[3])
 [recovery] CompileError kind=2 has_loc=1 line=0 col=6 len=1
   msg: Expected type `str`, found `int`.
   report 1: 1:6 Undeclared variable `undefined_name`.
-  report 2: 2:6 Can not find the symbol `+` for `bool`.
+  report 2: 2:6 Cannot find the symbol `+` for `bool`.
 validate(x)=2 after the panic
 CompileError: Undeclared variable `x`.
 
@@ -1850,7 +1860,7 @@ y := x
 
 읽을 점.
 
-- 거부 여섯 개 뒤에도 `x`(40)와 `use math`가 살아 있다(`[session]`). 0.4.2에서는 컴파일 오류가 세션을 지웠는데(F-04 ·
+- 거부 여덟 개 뒤에도 `x`(40)와 `use math`가 살아 있다(`[session]`). 0.4.2에서는 컴파일 오류가 세션을 지웠는데(F-04 ·
   F-131), 그 문제가 고쳐졌다.
 - panic 뒤에는 선언(`use math`)은 남고 지역 변수 `x`는 사라진다(`validate(x)`가 0에서 2로 바뀐다). 4.2절의 표를 실행으로
   확인한 것이다.
@@ -2154,7 +2164,7 @@ print(b.data.len())
 | 0.4.13 · 0.4.14 | 허용 표는 resolver로, 컴파일러 내부 조회는 resolver를 부르지 않음, 거부 문구에 모듈 이름, `docs/api.json`을 패키지에 | loader로는 허용 표를 만들 수 없다(`project_embedding_module_allowlist.md`) |
 | 0.4.15 · 0.4.16 | `cl_vm_symbol_hints`, 구문 · 선언 오류도 여러 개 | LSP |
 | 0.4.19 | C 백엔드 삭제, `CLBackend`에서 `CL_TCC` · `CL_CC`, `CLEvalConfig.spawn_exe` 삭제(깨지는 변경) | 어떤 스크립트도 컴파일하지 못하던 백엔드(F-195) |
-| 0.4.21 | `cl_thread_interrupted`, `cl_vm_add_cleanup`, interrupt가 `os.cmd` · 빈 `while:`에 닿음(F-208 ~ F-210) | panic sweep에서 호스트 자원이 샜다 |
+| 0.4.21 | `cl_thread_interrupted`, `cl_vm_add_cleanup`(F-210), interrupt가 `os.cmd` · 빈 `while:`에 닿음(F-208) | panic sweep에서 호스트 자원이 샜다 |
 | 0.4.23 | `deny_ffi`, 할당 실패에 `NULL` · 빈 값 + `panic: OutOfMemory` | 허용 표 + `deny_raw_ptrs`로 남던 구멍이 `#[extern]`(`project_deny_ffi.md`) |
 | 0.5.1 | `random`과 `cl_mod_bind_random` | |
 | 0.5.7 | `#[bind]`의 오류 집합 경계 검사(`CHK_ERR_SET`), `CLReport.fix_title`, `CL_HINT_SWITCH_ELSE` | typed error set이 호스트 경계에서 거짓말을 할 수 있다 |
@@ -2180,8 +2190,8 @@ print(b.data.len())
 | 안전 모드 없음 | `deny_*` 셋과 resolver 허용 표. 프로세스 격리는 여전히 없음 |
 | `meta.load`는 호출 불가 | 0.5.10에서는 호출됐고 deny 셋을 지나 파일을 읽었다(O-14). 0.5.11부터 main 소스 디렉터리 안의 파일만 읽고 `deny_ffi`가 막는다. E7 |
 | behavior 테스트 수작업 목록 | 그대로. 0.5.13은 `src/test`의 `.cy` 1,770개 가운데 케이스 파일 셋이 등록되지 않았다(4.11절, N-147) |
-| `sema_type.zig`의 'Custom type requires a @host attribute.' 문구, `capi.zig`의 `clGetType` 등 낡은 참조, `docs/build.md`의 `test-trace` | `rg`로 찾을 수 없음(정리됨) |
-| `bind_module.c`의 `inject_module.c` 참조 | 남아 있음(`examples/libcyber/bind_module.c:7`) |
+| `sema_type.zig`의 'Custom type requires a @host attribute.' 문구, `capi.zig`의 `clGetType` 등 낡은 참조, `docs/build.md`의 `test-trace` | 문구는 0.5.13의 `src/sema_type.zig:109`에 `@host`를 백틱으로 감싼 꼴로 남아 있었고, 0.5.13 뒤 'A custom type needs a `#[bind]` attribute.'로 고쳤다. 나머지 둘은 `rg`로 찾을 수 없음(정리됨) |
+| `bind_module.c`의 `inject_module.c` 참조 | 0.5.11에서 고침 |
 
 ## 8. 열린 문제 · 건전성 구멍 · 미완 지점
 
@@ -2197,8 +2207,9 @@ print(b.data.len())
    0.5.11이 `meta.load`를 `deny_ffi`에 묶은 것은 flag의 뜻을 넓혀 구멍을 막은 것이다. "FFI 금지"가 "컴파일 타임 파일
    읽기 금지"도 뜻하게 됐고, 이것은 flag와 효과가 1:1이 아니라는 신호다.
 2. 신뢰 판정의 이원화. `is_std_module_uri`(이름)와 `is_builtin`(bind 함수의 표시)이 서로 다른 집합이다. 0.5.13에서는
-   `retry` · `url` · `glob`이 앞쪽에만 든다(10장 S-6, 4.5절). 결정 문서들은 둘을 하나로 합치고, 이름이 아니라 loader
-   결과의 신뢰 flag로 정하는 안을 이미 적었다(`project_deny_raw_ptrs.md`, `project_deny_ffi.md` "남은 것").
+   `retry` · `url` · `glob`이 앞쪽에만 든다(10장 S-6, 4.5절). 두 결정 문서의 "남은 것"은 호스트가 자기 loader로 주는
+   모듈을 면제하려면 loader 결과에 flag를 더해야 한다고 적었다(`project_deny_raw_ptrs.md`, `project_deny_ffi.md`). 두
+   판정을 그런 flag 하나로 합칠 수 있는지는 열려 있다.
 3. FFI 경계의 동적 검사 범위. 0.5.10까지 `CHK_ERR_SET`은 직접 호출에만 있었고, 함수 값 경로로 온 집합 밖 이름은 호스트를
    abort시켰다(O-15). 0.5.11은 반환이 닫힌 오류 집합인 모든 간접 호출 뒤에 검사를 붙여 이것을 닫았다(4.3절, E6). 비용은
    명령 하나다. 피호출자가 host 함수인지 모른 채 내는 명령이라서, Cyber 함수를 값으로 부를 때도 같은 명령이 돈다.
@@ -2224,14 +2235,14 @@ print(b.data.len())
 8. ABI 진화. `CLEvalConfig`에 필드가 붙을 때마다 호스트 재컴파일이 필요하다. 1.0 뒤에는 크기 필드나 setter
    함수(`cl_vm_set_deny_ffi`) 같은 확장 가능한 형태가 필요하다. `CLBackend`에 남은 `CL_JIT` · `CL_LLVM`은 구현이 없다.
 9. `use` 거부 오류의 위치. resolver가 거부한 `use`는 0.5.13에서도 `has_loc=0`이다(E4, 10장 S-10의 이 장 몫). 그래서 LLM
-   피드백과 LSP 진단에 줄이 없다. CLI에서 없는 모듈을 가져올 때(`use nosuch`)도 'Import path does not exist: ...'에 파일
-   이름만 붙고 줄이 없다(실행 확인).
+   피드백과 LSP 진단에 줄이 없다. CLI에서 없는 모듈을 가져올 때(`use nosuch`)도 'The path `.../nosuch` does not
+   exist.'에 파일 이름만 붙고 줄이 없다(실행 확인).
 10. 로더가 둘이다. CLI의 loader와 라이브러리 기본 loader(`default_loader`)가 따로 있어서 같은 `use`가 한쪽에서만 풀린다.
     0.5.13에서 `use glob` · `use hash` · `use term`은 CLI에서는 되고, 라이브러리 기본 loader에서는 'Failed to load the
     module `os`.'로 실패한다(4.4절, 10장 N-145). 표준 모듈이 다른 표준 모듈을 `use`할 때 그 의존이 라이브러리에서도
     실리는지를 지키는 시험이 없다. 모듈 표 하나에 "CLI 전용"을 표시하고 두 loader가 그 표를 읽게 하면 닫힌다.
 11. 등록을 사람이 한다. behavior 시험의 목록은 사람이 적는데, 0.5.13의 목록에는 케이스 파일 셋이 빠져 있다(4.11절, 10장
-    N-147). 디렉터리를 훑어 `--cytest:` 파일이 모두 등록됐는지 보는 단위 시험 하나로 막을 수 있다.
+    N-147, 0.5.13 뒤 등록). 디렉터리를 훑어 `--cytest:` 파일이 모두 등록됐는지 보는 단위 시험 하나로 막을 수 있다.
 
 ## 9. 이해도 확인 Q&A
 

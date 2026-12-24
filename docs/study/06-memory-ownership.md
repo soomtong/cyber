@@ -31,7 +31,7 @@ tags:
 - "실행 확인"은 adade453에서 빌드한 macOS aarch64 ReleaseSafe 바이너리(`--version`은 `Cyber 0.5.13-DEV build-0-local`)로
   돌려 본 것이다. 누수나 이중 해제를 검사해야 하는 곳은 같은 커밋의 Debug 빌드로도 돌렸다.
 - "0.5.10에서는"이라 적은 비교는 c2e4dbd0의 ReleaseSafe 빌드로 확인했다.
-- "0.5.13 뒤 고침"은 f3dd45bc 빌드로 확인했다.
+- "0.5.13 뒤 고침"은 f3dd45bc 빌드로 확인했다. N-142의 고침은 그 뒤 커밋(`c27c6a50`)이라 그 빌드에 없다.
 - "코드 판독"은 소스만 읽고 실행하지 않은 것이다.
 - 저장소의 결정 문서에서 옮긴 것은 경로를 붙인다.
 
@@ -65,10 +65,10 @@ borrow는 region 변수 없이 지역 변수 단위의 계수(공유 · 배타)�
 
 이 근사들이 새는 자리는 8절에 반례와 함께 적는다. 옛 판이 첫째로 꼽은 구멍은 `^T` 뒤 원소의 borrow를 지역 변수에 담아 둔
 채 다른 별칭으로 교체하는 꼴이었다. 이 구멍은 0.5.11에서 panic으로 닫혔다(6.9). 0.5.13에 남은 것 가운데 다음 셋은
-실행으로 확인했다. 셋 다 해제된 메모리에 닿아 호스트 프로세스가 죽는다(6.12).
+실행으로 확인했다. 셋 다 해제된 메모리에 닿아 호스트 프로세스가 죽는다(앞의 둘은 6.12, 셋째는 8.1의 4).
 
 - 호출이 돌려준 slice를 거친 원소 쓰기(등록부 N-56의 남은 꼴)
-- `m[k]` 자리를 찾으며 부르는 키의 `hash`가 그 맵을 바꾸는 경우(N-142)
+- `m[k]` 자리를 찾으며 부르는 키의 `hash`가 그 맵을 바꾸는 경우(N-142, 0.5.13 뒤 고침)
 - trait 메서드가 돌려준 span의 순회(N-43의 남은 꼴, 0.5.14 뒤 고침)
 
 ## 2. 이 장이 다루는 설계 문제
@@ -184,9 +184,9 @@ favor of #320'으로 닫았다).
 drop check(RFC 769 "Sound generic drop", 뒤에 RFC 1238)는 borrow가 소멸자보다 오래 살아야 한다는 규칙이다. 소멸자가
 borrow를 읽을 수 있기 때문이다.
 
-Cyber는 Rust가 버린 static drop 쪽을 골랐다. move하지 않은 분기의 끝에 소멸을 넣고, 합류 뒤에는 변수를 무조건
-죽인다(4.2.3, 6.1). drop check의 관찰은 "소멸자가 있는 borrow 지역 변수는 non-lexical 종료에서 뺀다"는 규칙으로
-들어왔다(4.4).
+Cyber는 Rust가 버린 static drop 쪽을 골랐다. 합류에 닿는 분기가 하나라도 변수를 move한 채 끝나면, move하지 않은 분기의
+끝에 소멸을 넣고 합류 뒤에는 그 변수를 죽인다(4.2.3, 6.1). drop check의 관찰은 "소멸자가 있는 borrow 지역 변수는
+non-lexical 종료에서 뺀다"는 규칙으로 들어왔다(4.4).
 
 ### 3.6 second-class reference와 lifetime 표기의 축소판
 
@@ -265,7 +265,7 @@ Cyber 0.5.0은 값 복사를 기본으로 골랐다(4.6).
 
 | 질문 | 고른 것 | 버린 것 | 치른 값 | 절 |
 |---|---|---|---|---|
-| 1 소유 · move | affine 값, 파괴적 move, 첫 값 전달이 move, static drop | linear 제약, IR liveness 기반 last-use, drop flag | 소멸 시점이 분기 끝으로 당겨짐, 합류 뒤 변수 사용 불가 | 4.2 |
+| 1 소유 · move | affine 값, 파괴적 move, 첫 값 전달이 move, static drop | linear 제약, IR liveness 기반 last-use, drop flag | 소멸 시점이 분기 끝으로 당겨짐, 합류에 닿는 분기가 하나라도 move한 채 끝나면 합류 뒤 변수 사용 불가 | 4.2 |
 | 2 borrow lifetime | 지역 변수 단위 계수 + 블록 깊이, 문장 단위 텍스트 판정, `scope` 하나 | region 변수와 추론(NLL · Polonius), lifetime 매개변수, higher-ranked 함수 타입 | 조건부 사용 · 리터럴 필드 이름의 오탐(주석 · 문자열 속 이름은 0.5.11에 없앰), 반복문의 거부 규칙, 두 주인 중 하나를 돌려주는 시그니처 불가 | 4.3 ~ 4.5 |
 | 3 별칭과 쓰기 | 관리형 값의 교체에만 배타 접근 요구(R6, 규칙 8) | Rust의 `&T` 불변 보장 | `noalias`류 최적화와 "borrow한 동안 불변" 추론 | 4.3.4 |
 | 4 추적 못 하는 별칭 | Swift SE-0176식 런타임 표. 호출 인자 · `for` · 지역 변수에 담은 borrow(0.5.11) · slice 원소 borrow(0.5.13)를 기록 | 정적 금지, `RefCell`식 타입, 모든 접근 기록 | 다시 읽을 수 없는 경로(호출 결과, 계산 키) 아래의 use-after-free, 안전 쪽 panic(원소 하나의 borrow가 slice 전체를 막음) | 4.9 |
@@ -363,7 +363,9 @@ pub fn semaOwn(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) !sema.ExprR
 - IR이 지역 변수 읽기이거나, 지역 변수에서 시작하는 필드 사슬이다.
 - 사슬 중간에 `@deinit`을 가진 struct가 없다.
 - 숨은 지역 변수 · 참조 매개변수 · borrow 타입이 아니다.
-- 바깥 블록의 지역 변수면 `canMoveAcross`가 허락한다.
+- 바깥 블록의 지역 변수면 필드 사슬이 아니라 변수 전체를 읽은 것이다. 그리고 `canMoveAcross`가 허락하거나, 그 변수에
+  대입하는 문장의 오른쪽이다(`movesIntoAssign`, 4.2.4).
+- 지역 변수 전체를 읽은 것이면 그 변수가 부분 move된 상태가 아니다.
 
 여기서 핵심은 "이것이 마지막 사용인지"를 묻지 않는다는 점이다(`project_last_use.md` 결정: "뒤에서 다시 쓰면 오류이므로
 마지막 사용인지를 미리 알 필요가 없다"). 첫 값 전달이 move다. 뒤에서 다시 쓰면 그때
@@ -413,8 +415,8 @@ fn canMoveAcross(c: *cy.Chunk, id: sema.LocalId) bool {
 분기에서 한 move는 `Chunk.branch_moves`에 쌓인다. 분기가 끝나면(`endIfBranch`, `src/sema_stmt.zig:2749`) 그 분기가
 move한 지역 변수를 다시 살려, 다음 분기를 그 변수가 살아 있는 상태로 검사한다. 합류(`joinBranchMoves`, `:2766`)에서는
 "끝에 닿으면서 그 지역 변수를 move하지 않은 분기의 끝"에 소멸을 넣는다(`destructBranchEnd` `:2818`, `spliceBranchEnd`
-`:2847`). `else`가 없으면 마지막 분기 끝에 `break`를 더해 암시적 `else` 자리를 만들고 거기에 소멸을 넣는다. 합류 뒤 지역
-변수는 `.dead`다. 런타임 flag는 하나도 없다.
+`:2847`). `else`가 없으면 마지막 분기 끝에 `break`를 더해 암시적 `else` 자리를 만들고 거기에 소멸을 넣는다. 합류 뒤 그
+지역 변수는 `.dead`다. 런타임 flag는 하나도 없다.
 
 그래서 Rust와 의미가 달라진다. 6.1의 `run(false)`에서 `a`의 소멸은 함수 끝이 아니라 `if` 문 직후(`join` 출력 전)에 돈다.
 Rust라면 `a`의 drop flag가 "초기화됨"이라 함수 끝에서, `b`보다 늦게(선언 역순) drop된다. Cyber는 소멸 시점을 앞당기는
@@ -490,7 +492,7 @@ exit=0
 
 분기 끝에서 `a`의 상태와 `joinBranchMoves`가 한 일은 다음과 같다.
 
-| 갈래 | 분기 끝의 `a` | 합류에 닿는가 | 넣은 소멸 |
+| 분기 | 분기 끝의 `a` | 합류에 닿는가 | 넣은 소멸 |
 |---|---|---|---|
 | `case 0` | 죽음(`take`가 소유) | 예 | 없음 |
 | `case 1` | 살아 있음 | 예 | 분기 끝(`deinit 1`) |
@@ -810,7 +812,7 @@ exit=0
 줄).
 
 계수는 주인인 지역 변수 하나에 붙는다. 다만 규칙 7 · 8의 검사는 계수가 0이 아닐 때 어느 borrow가 정말 겹치는지를 한 번
-더 거른다(`checkExclusiveBorrowOfField`, `src/sema_borrow.zig:1414`). 거르는 단위는 필드까지이고 원소는 아니다.
+더 거른다(`checkExclusiveBorrowOfField`, `src/sema_borrow.zig:1415`). 거르는 단위는 필드까지이고 원소는 아니다.
 
 | 파일 | 꼴 | 결과 |
 |---|---|---|
@@ -920,9 +922,10 @@ Rust NLL과의 차이를 메커니즘으로 적는다.
 - 클로저 캡처는 pinned closure가 소멸자를 가져 제외된다.
 
 텍스트 판정은 이름 공간이 아니라 문자열을 보므로 언제나 borrow가 길어지는 쪽(보수적)이다. 맞는 프로그램을 거절할 수는
-있어도, 사용을 놓친 경우는 안전망이 잡는다. `codeText`는 이 논증에 조건을 하나 더한다. 주석 · 문자열로 판정해 지운
-부분에 실제 코드가 없어야 한다. 그 판정이 토크나이저와 어긋나면(따옴표 · 보간 중괄호의 짝을 잘못 세면) 사용을 놓칠 수
-있고, 그때도 `borrow_ended` 안전망이 컴파일을 멈춘다.
+있어도, 이름으로 읽는 사용을 놓친 경우는 안전망이 잡는다. 이름을 거치지 않는 길을 빠뜨린 경우(F-216)는 안전망이 잡지
+못한다(9절 Q3). `codeText`는 이 논증에 조건을 하나 더한다. 주석 · 문자열로 판정해 지운 부분에 실제 코드가 없어야 한다.
+그 판정이 토크나이저와 어긋나면(따옴표 · 보간 중괄호의 짝을 잘못 세면) 사용을 놓칠 수 있고, 그때도 `borrow_ended`
+안전망이 컴파일을 멈춘다.
 
 #### 예제로 보기: 같은 갈래 코드를 두 checker에 넣기
 
@@ -964,8 +967,8 @@ exit=0
 ```
 
 반복문에서는 두 checker가 다시 같은 답을 낸다. `x06_nll_loop.cy`는 `r := &a[0]` 뒤 `for 0..2 |i|:` 안에서 `i == 0`이면
-`r`을 읽고 `i == 1`이면 `a.append(3)`을 한다. 실제 실행은 안전하지만 둘 다 거절한다. Cyber의 오류는 'Expected exclusive
-access. There is another active borrow to `a`.'이고 rustc의 오류는 E0502다.
+`r`을 읽고 `i == 1`이면 `a.append(3)`을 한다. 실제 실행은 안전하지만 둘 다 거절한다. Cyber의 오류는 'This needs
+exclusive access to `a`, but another borrow of it is alive.'이고 rustc의 오류는 E0502다.
 
 거절의 이유는 다르다. rustc는 back-edge를 따라 "다음 반복이 `r`을 읽을 수 있다"를 계산했고, Cyber는 반복문이 한
 문장이라서 거절했다. 진단의 차이도 여기서 나온다. rustc는 borrow를 만든 곳과 살려 둔 사용을 둘 다 가리키는데, 그 두 점은
@@ -977,7 +980,7 @@ liveness 계산이 이미 갖고 있는 값이다. Cyber도 `BorrowEnds.last`에
 lifetime 매개변수가 없으므로, 함수가 borrow를 돌려주려면 반환 타입과 매개변수 하나에 `scope`를 붙인다. "반환된 borrow는
 그 인자와 같은 주인을 갖는다"고 적는 것이다. `scope`가 없으면 'Returning a borrow requires a `scope`
 modifier.'(`src/sema_resolve.zig:1512`)로 거절된다. 돌려주는 borrow가 지역 변수를 가리키면 'The returned borrow must
-point to what the `scope` parameter `xs` borrows.'로 거절된다(6.5).
+point to what the `scope` parameter `xs` borrows.'로 거절된다(6.4).
 
 호출 자리에서는 `matchFuncSig`가 `scope` 인자의 주인을 결과의 `parent_local`로 이어 준다. 0.5.8에서 제너릭
 경로(`matchGenericFuncRt`, `src/sema_func.zig:218`)도 같은 일을 하게 고쳤다. 그 전에는 `keep(mk().span())`이 컴파일되고
@@ -993,7 +996,7 @@ segfault했다(`project_span_arg.md` 리뷰 4).
 
 Rust로 옮기면 `fn first<'a>(xs: &'a [i32]) -> &'a i32`처럼 `'a`가 하나뿐인 경우만 적을 수 있는 셈이다. 두 인자에서 꺼낸
 borrow 중 하나를 돌려주는 `longest<'a>(x: &'a str, y: &'a str)`나, 구조체에 borrow를 넣는
-`fn set<'a>(&mut self: Outer<'a>, p: &'a i32)`는 다르게 다룬다.
+`fn set<'a>(o: &mut Outer<'a>, p: &'a i32)`는 다르게 다룬다.
 
 뒤의 것은 "매개변수 저장 규칙"(0.4.23)이 푼다. 매개변수 뒤의 값(`&&H` 등)에는 그 함수의 `scope` 매개변수가 borrow한 것만
 넣을 수 있다. 부르는 쪽은 `scope` 인자를 다른 borrow 컨테이너 인자에 "넣은 것처럼" 검사한다(`ArgBorrows.lendScopeArg`,
@@ -1093,7 +1096,7 @@ generator의 프레임은 `yield`에서 힙에 저장되었다가, 소비자가 
 - 복사는 람다 식이 평가되는 순간 한 번이다. 반복 안의 람다는 반복마다 자기 값을 갖는다. Python의 late binding이나 Go
   1.22 전 `for` 변수의 문제가 없다(6.6).
 - 람다 안에서 복사한 지역 변수에 대입하면 오류다('Cannot assign to `count` in the lambda. The lambda keeps a copy of it
-  from when it was created; declare it with `^T` to share it with the lambda.', `checkConstPart`,
+  from when it was created. Declare it with `^T` to share it with the lambda.', `checkConstPart`,
   `src/sema_assign.zig:920`). 바깥이 바뀐다고 오해할 대입을 막는 것이 목적이다. C++ `[=]`의 `mutable` 없는 경우, Java의
   effectively final과 같은 자리다.
 - `NoCopy` 지역 변수는 복사할 수 없어 오류다('... `m` of the type `Map[str, int]` cannot be copied (`NoCopy`). Declare
@@ -1232,12 +1235,14 @@ Rust에서 같은 모양의 클로저(`let look = || b["a"]`)는 drop할 것이 
 정적으로 한다. `reuseSliceBuffer`(`src/sema_call.zig:367`)는 다음 조건이 모두 맞으면 호출을
 `_reuse := move xs; _reuse.append(v); _reuse.own_buffer(); move _reuse`로 바꾼다.
 
-- 수신자가 이 블록의 지역 변수 이름 하나다.
-- 문장 텍스트에 그 이름이 한 번만 나온다. 대입 꼴이면 두 번이다.
-- 블록의 뒤 문장이 그 이름을 말하지 않는다.
+- 수신자가 지역 변수 이름 하나다.
+- 그 변수에 다시 대입하는 꼴(`xs = xs.appended(v)`)이면 문장 텍스트에 그 이름이 두 번만 나온다. 지역 변수는 바깥 블록의
+  것이어도 되고, 뒤 문장이 그 이름을 말해도 된다.
+- 그 밖의 꼴(`ys := xs.removed(0)`)이면 이 블록의 지역 변수이고, 문장 텍스트에 그 이름이 한 번만 나오며, 블록의 뒤
+  문장이 그 이름을 말하지 않는다.
 
-"마지막 사용"은 4.4와 같은 텍스트 조사다. 인자가 문장을 떠날 수 있으면(`break`, `continue`, `try` 밖의 `!`) 복사로
-물러난다(`canLeaveAssign`, `:522`).
+"마지막 사용"은 4.4와 같은 텍스트 조사다. 대입 꼴은 인자가 문장을 떠날 수 있으면 복사로 물러난다(`canLeaveAssign`,
+`:522`). `break`와 `continue`가 그렇고, 지역 변수가 `try`나 `scope` 본문 밖에 선언됐을 때 그 본문 안의 `!`가 그렇다.
 
 멤버 꼴(`s.xs = s.xs.appended(v)`)은 `reuseMemberSliceBuffer`(`:441`)가 맡는다. 다중
 대입(`xs, n = xs.appended(v), n + 1`)은 0.5.6에서 들어갔다. 전에는 다중 대입이 매번 복사해서 Release 3만 번에 340.7 ms가
@@ -1364,7 +1369,8 @@ slice 표시는 상수나 지역 변수인 인덱스와 문자열 리터럴 키�
 덮인다. 옛 판 8.1이 고치는 방향 (a)로 적은 것("표의 줄을 borrow 지역의 non-lexical 종료와 같은 시점에 지운다")이 이
 구현이다. 방향 (b)인 정적 거절은 너무 많은 코드를 막아서 버렸다(사용자 결정 2026-12-09).
 
-표시가 그 borrow보다 먼저 끝나는 꼴은 컴파일 오류로 막는다.
+표시가 그 borrow보다 먼저 끝나는 꼴은 컴파일 오류로 막는다. slice 버퍼의 표시는 예외다. 안쪽 블록에서 바깥 지역 변수에
+담은 원소 borrow는 막지 않고, 표시만 블록과 함께 끝난다(8.1의 1).
 
 - 바깥 블록의 지역 변수가 안쪽 블록에서 그런 borrow를 받는 것(`if c: r = &a.*[1]`, `checkHoldOutlives`, `:2320`)
 - `^T` 뒤 리스트를 도는 `for p.* |&x|`의 캡처를 반복문 앞의 지역 변수에 담는 것(`noteLoopCapture`, `:1140`, 0.5.13,
@@ -1392,17 +1398,18 @@ slice 버퍼의 표시(0.5.13)는 다른 종류의 별칭을 다룬다. `[]T`의
 - 스크립트 코드를 부르지 않는 builtin 호출(`h.xs.len()`)은 적지 않는다. 그런 builtin의 `&&` 수신자(`h.xs.append(v)`)는
   호출 시점의 쓰기 검사 하나로 처리한다. "스크립트를 부르지 않는다"는 `callMayRunScript`(`:1112`)가 판정한다. 다음
   조건을 모두 갖춘 builtin이 그렇다.
-  - 템플릿 인스턴스가 아니다.
+  - 템플릿 함수의 인스턴스가 아니다.
   - 함수 값이나 trait 인자가 없다.
-  - `#[runs_script]`류 표시(`sema_call.funcRunsScript` · `instanceRunsScript`)가 없다.
+  - `#[runs_script]` 속성이 없다(`sema_call.funcRunsScript`).
+  - 프로그램의 코드를 부를 수 있는 타입 인자를 받은 템플릿 타입의 메서드가 아니다(`sema_call.instanceRunsScript`).
 - 0.5.11은 타입 인자의 훅을 부를 수 있는 템플릿 타입 메서드를 "스크립트를 부르지 않는" 쪽에서 뺐다(N-5,
   `typeRunsScript`, `src/sema_call.zig:661`). `List[T].sort`가 그 예다. 훅은 연산자, `@deinit` · `@copy` 같은 `@` 함수,
-  `text`, `hash`다. 옛 판 8.1의 2가 열어 둔 가정이 이것으로 닫혔다(6.12에서 `@deinit` · `<` · `hash` 셋을 실행 확인).
+  `text`, `hash`다. 옛 판 8.1의 2가 열어 둔 가정이 이것으로 닫혔다(6.11에서 `@deinit` · `<` · `hash` 셋을 실행 확인).
   borrow를 돌려주는 메서드(`@index_addr`, `span`)만 일부러 예외로 남겼다(8.1의 3).
 - 겹치면 panic이다. 호출 · 반복문의 표시와 겹치면 문구는 'Cannot change `g.xs` while a call or a loop up the stack
   borrows `h.xs`, which shares its memory, because the borrow would point to freed memory. Change it after that call or
   loop ends.'다. 지역 변수의 표시와 겹치면 'Cannot change `h2.xs` while a local borrows `h.xs[0]`, which shares its
-  memory: ... Change it after the last use of that local.'다(6.9).
+  memory, because the borrow would point to freed memory. Change it after the last use of that local.'다(6.9).
 
 #### 4.9.4 spawn 스레드와 전역
 
@@ -1410,9 +1417,9 @@ slice 버퍼의 표시(0.5.13)는 다른 종류의 별칭을 다룬다. `[]T`의
 힙과 함께 해제돼 dangling이 됐다(F-273, 등록부 O-1). main과 같은 전역 컨테이너를 동시에 쓰는 data race도 있었다(O-2).
 
 0.5.11은 이것을 정적 검사가 아니라 명령 하나로 닫았다. 관리 타입 전역 변수의 주소를 얻는 명령을 `const_64`에서
-`global_addr`로 바꿨다. 이 명령은 스레드 id를 비교하고, spawn 스레드면 'A spawned thread cannot use the global `names`:
-a global that holds heap values belongs to the main thread. ...'로 panic한다(`zPanicGlobalOffMain`, `src/vm.zig:1586`,
-`project_spawn_globals.md`, 6.12). 힙 값이 없는 전역 변수(`int`, 숫자 구조체)는 전처럼 잠금 없이 함께 쓴다. `Ptr[T]`는
+`global_addr`로 바꿨다. 이 명령은 스레드 id를 비교하고, spawn 스레드면 'A spawned thread cannot use the global `names`.
+A global that holds heap values belongs to the main thread. ...'로 panic한다(`zPanicGlobalOffMain`, `src/vm.zig:1586`,
+`project_spawn_globals.md`, 6.11). 힙 값이 없는 전역 변수(`int`, 숫자 구조체)는 전처럼 잠금 없이 함께 쓴다. `Ptr[T]`는
 검사 밖이다. 자세한 것은 [07](07-coroutines-concurrency.md)에 있다.
 
 #### 4.9.5 비용과 Swift와의 차이
@@ -1648,17 +1655,17 @@ collector가 아니다.
 spawn 스레드의 순환은 `await`한 쪽이 'Spawned thread panicked: Reference cycle: ...'로 받는다. 순환에 낀 객체는
 `@deinit` 없이 sweep된다(6.10 `11_cycle_panic`).
 
-"끝에 남은 객체 = 순환"이라는 등식은 "끝에서 모든 root가 올바로 풀렸다"에 기댄다. 0.5.13에는 그 전제가 깨지는 경로가 둘
-있었고, 둘 다 순환이 아닌 것을 'Reference cycle'로 보고했다.
-
-1. 전역 변수를 선언 순서로 소멸한다. 그래서 뒤에 선언한 전역 변수의 `@deinit`이 앞 전역 변수에 쓰면 이미 소멸한 리스트에
-   넣게 되고, 남은 버퍼가 순환으로 세어진다(6.12 `27_global_deinit_order`, N-134). 0.5.13 뒤에 고쳤다. 이제 선언의
-   역순으로 소멸하고, 소멸한 전역 변수를 쓰면 panic한다.
-2. 순환 panic이 spawn 스레드가 도는 중에 힙을 sweep한다(N-124). 0.5.13 뒤에 스레드를 멈춘 뒤 정리하도록
-   고쳤다(`f3dd45bc`).
+"끝에 남은 객체 = 순환"이라는 등식은 "끝에서 모든 root가 올바로 풀렸다"에 기댄다. 0.5.13에는 그 전제가 깨져 순환이 아닌
+것을 'Reference cycle'로 보고하는 경로가 하나 있었다. 전역 변수를 선언 순서로 소멸한다. 그래서 뒤에 선언한 전역 변수의
+`@deinit`이 앞 전역 변수에 쓰면 이미 소멸한 리스트에 넣게 되고, 남은 버퍼가 순환으로 세어진다(6.12
+`27_global_deinit_order`, N-134). 0.5.13 뒤에 고쳤다. 이제 선언의 역순으로 소멸하고, 소멸한 전역 변수를 쓰면 panic한다.
 
 0.5.13이 고친 것 가운데도 같은 부류가 있다. `^`로 올린 `Func`가 풀리지 않아 'Reference cycle: ... `Func` x1.'이 나던
 것이다(N-109).
+
+판정이 맞아도 그 뒤의 정리가 틀릴 수 있었다. 0.5.13의 순환 panic은 spawn 스레드를 멈추지 않은 채 힙을 sweep한다. 그래서
+스레드가 도는 중에 진짜 순환을 찾으면 호스트가 'reached unreachable code'로 abort했다(N-124, 종료 134, 등록부 기록).
+0.5.13 뒤에 스레드를 멈춘 뒤 정리하도록 고쳤다(`f3dd45bc`).
 
 비교하면, Swift ARC와 Rust `Rc`는 `weak`으로 순환을 끊게 하고 수거하지 않으며 누수는 조용하다. CPython과 Nim ORC는
 수거한다. Cyber는 수거도 weak도 없이 "끝에서 크게 실패"한다. 1.0 전에는 구멍을 경고 없이 오류로 만든다는 프로젝트 방침과
@@ -1774,11 +1781,11 @@ reference를 두지 않은 결정(`project_planned_features.md`)이 이 비용�
 ## 6. 실험
 
 모든 예제는 `scratchpad/ex/06/`에 있고, 0.5.13(adade453)의 macOS aarch64 ReleaseSafe 바이너리로 돌렸다(실행 확인). 출력
-끝의 `exit=`는 종료 코드다. 같은 커밋의 Linux aarch64 musl 정적 바이너리로도 전부 돌려 비교했다. 다른 것은 셋뿐이고 각
+끝의 `exit=`는 종료 코드다. 같은 커밋의 Linux aarch64 musl 정적 바이너리로도 전부 돌려 비교했다. 다른 것은 넷뿐이고 각
 예제에 적었다.
 
 - `14_reuse.cy`: musl 빌드는 FFI가 꺼져 `os.now()`가 panic한다.
-- `22_slice_share_hole.cy`: 종료 코드가 다르다(134 대 139).
+- `22_slice_share_hole.cy`, `36_hash_index_addr.cy`: 종료 코드가 다르다(134 대 139).
 - `11_cycle_panic.cy`: stdout과 stderr가 섞이는 순서가 다르다.
 
 "0.5.10에서는"은 c2e4dbd0 ReleaseSafe 빌드로, "0.5.13 뒤"는 f3dd45bc 빌드로 같은 파일을 돌린 결과다.
@@ -1878,7 +1885,7 @@ print(q.len())
 ```
 
 ```
-CompileError: `t` gets a borrow of `s2` in this loop that it did not hold when the loop began, and the loop uses `t` again: the next iteration would use that borrow before the checker sees it. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.
+CompileError: `t` gets a borrow of `s2` in this loop that it did not hold when the loop began, and the loop uses `t` again. The next iteration would use that borrow before the checker sees it. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.
 
 02_loop_gain_err.cy:7:9:
     t = &s2[0]
@@ -2118,7 +2125,7 @@ exit=0
 ```
 
 `over`는 만들 때의 `limit`(10)을 본다. `|n| n > limit` 꼴의 짧은 람다는 대상 타입이 없으면 'Cannot infer the function
-type. Consider using an explicit `fn` declaration.'이다. 그래서 `fn(n int) =>`로 썼다.
+type. Declare the function with `fn`.'이다. 그래서 `fn(n int) =>`로 썼다.
 
 다음 세 꼴의 오류 문구는 4.6에 적었다.
 
@@ -2277,7 +2284,7 @@ print(r.len())
          Cannot print stack trace: stack tracing is disabled
          exit=134
 
-0.5.13:  panic: Cannot change `h2.xs` while a local borrows `h.xs[0]`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.
+0.5.13:  panic: Cannot change `h2.xs` while a local borrows `h.xs[0]`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 
          17_alias_direct.cy:7:1 main:
          h2.xs = {'zz'}
@@ -2305,7 +2312,7 @@ print(r.len())
 | `17_alias_call_panic.cy` | borrow가 호출 인자인 동안 callee가 `h.xs = {'zz'}` | panic 'Cannot change `h.xs` while a call or a loop up the stack borrows `h.xs[0]`, ...'(0.5.10과 같음) |
 | `17_alias_place_ok.cy` | 자리 자체의 borrow `r := &h.xs` 뒤 `h2.xs = {'zz'}`, `r.*[0]` | panic 'Cannot change `h2.xs` while a local borrows `h.xs`, ...'. 0.5.10에서는 통과해 새 값 `zz`를 읽었다. 자리 borrow는 교체되어도 매달리지 않으므로 이것은 안전 쪽 오탐이다(표시는 버퍼 안과 자리를 가리지 않는다) |
 | `17_alias_after_last_use.cy` | `print(r.len())`을 `h2.xs = ...` 앞으로 옮김 | `30`, `zz`(마지막 사용 뒤라 표시가 지워짐) |
-| `17_alias_outer_err.cy` | 안쪽 블록에서 바깥 지역 변수에 `r = &h.xs[1]` | 컴파일 오류 '`r` would keep a borrow of a place behind a reference past this block, which checks the place only while the block runs. ...' |
+| `17_alias_outer_err.cy` | 안쪽 블록에서 바깥 지역 변수에 `r = &h.xs[1]` | 컴파일 오류 '`r` would keep a borrow of a place behind a reference after this block ends, but the place is checked only while the block runs. ...' |
 | `30_global_local_borrow.cy` | 전역 변수 자리의 borrow `gg := &G` 뒤 함수가 `G.xs = {}` | panic 'Cannot change `G.xs` while a local borrows `G`, ...'(N-51) |
 | `30_global_buffer_err.cy` | 전역 리스트 원소 `r := &G[0]` | 컴파일 오류 '`&G[0]` borrows into a list or a map that a global holds, ...'(F-261, 0.5.8부터) |
 
@@ -2323,7 +2330,7 @@ print(prev.?.len())
 ```
 
 ```
-CompileError: `prev` would keep a borrow of a loop capture past the loop, which checks the place behind a reference only while the loop runs. Borrow the place before the loop and iterate that (`l := &p.*`, then `for l |&x|:`), or keep a copy of the value.
+CompileError: `prev` would keep a borrow of a loop capture after the loop ends, but the place behind a reference is checked only while the loop runs. Borrow the place before the loop and iterate that (`l := &p.*`, then `for l |&x|:`), or keep a copy of the value.
 
 23_loop_capture_err.cy:5:12:
     prev = x
@@ -2331,8 +2338,8 @@ CompileError: `prev` would keep a borrow of a loop capture past the loop, which 
 exit=1
 ```
 
-문구가 권하는 대로 `l := &p.*`로 먼저 빌려 `for l.* |&x|:`로 돌면(`23_loop_prebind.cy`) 표시가 `l`의 마지막 사용까지
-간다. 그래서 `print(prev.?.len())` 뒤의 `q.* = {}`가 된다(출력 `1`, `0`).
+문구가 권하는 대로 `l := &p.*`로 먼저 빌리고 그것을 돌면(`23_loop_prebind.cy`. `for l |&x|:`와 `for l.* |&x|:`가 같다)
+표시가 `l`의 마지막 사용까지 간다. 그래서 `print(prev.?.len())` 뒤의 `q.* = {}`가 된다(출력 `1`, `0`).
 
 다음은 버퍼를 나눠 가진 slice다(0.5.13, N-61). `^`도 전역 변수도 없는 직선 코드다.
 
@@ -2348,7 +2355,7 @@ print(t.len())
 ```
 0.5.10:  thread 74795404 panic: integer does not fit in destination type      (호스트 abort, exit=134)
 
-0.5.13:  panic: Cannot change `v[0]` while a local borrows `xs[0][0]`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.
+0.5.13:  panic: Cannot change `v[0]` while a local borrows `xs[0][0]`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 
          22_slice_share.cy:4:1 main:
          v[0] = {'zz'}
@@ -2408,13 +2415,13 @@ Linux(musl, 컨테이너)에서는 `end of main`이 panic 문구 뒤에 나온�
 
 | 파일 | 확인한 것 | 결과 |
 |---|---|---|
-| `16_borrow_count_255.cy` | 한 주인을 borrow하는 지역 변수 255개 + `append` | 'Expected exclusive access. ...'(계수 정상) |
+| `16_borrow_count_255.cy` | 한 주인을 borrow하는 지역 변수 255개 + `append` | 'This needs exclusive access to ...'(계수 정상) |
 | `16_borrow_count_overflow.cy` | 256개 | 'Too many local variables. A function can have at most 256 locals, including hidden temporaries.'(u8 계수는 넘칠 수 없음) |
 | `18_global_ex_err.cy` | `str` 필드를 가진 전역 struct의 `&&` 메서드 | 'Cannot exclusively borrow the global `G`. A function could reach it by its name while it holds the borrow, and an assignment to it frees the memory that `H` owns. Copy it into a local and assign it back: `g := G`, change `g`, `G = g`.' |
 | `18_global_ex_ok.cy` | 수만 가진 전역 struct의 `&&` 메서드(0.5.6) | `2` |
 | `19_print_view.cy` | `print(m)`, 보간이 `NoCopy` 맵을 move하지 않음(`#[view]`) | `{'a': 1}`, `m={'a': 1}`, `2` |
 | `12_old10_copy_nocopy.cy` | `NoCopy` 멤버(`Array`)가 있는 struct에 `@copy` | `2`(옛 7.1의 10번은 지금 됨) |
-| `12_old11_longlit.cy` | 70000바이트 문자열 리터럴 | 'String literal too long. A string literal can have at most 65535 bytes. ...'(옛 11번은 잘림 대신 오류) |
+| `12_old11_longlit.cy` | 70000바이트 문자열 리터럴 | 'The string literal is too long. A string literal can have at most 65535 bytes. ...'(옛 11번은 잘림 대신 오류) |
 | `12_old12_sizedown.cy` | 버퍼를 나눈 `b`의 `size_down(0)` 뒤 `a` 읽기 | `2`, `40`(옛 12번, 0.4.15 API 분리로 없어짐) |
 | `25_undef_local.cy` | `var a []int = undef; a = {1, 2}; print(a.len())` | `2`(0.5.13, N-120: 첫 대입이 옛 값을 해제하지 않음) |
 | `25_undef_read_err.cy` | `var a []int = undef; print(a.len())` | '`a` has no value yet: it was declared with `undef` at 1:15. Assign it a value first.' |
@@ -2422,12 +2429,12 @@ Linux(musl, 컨테이너)에서는 `end of main`이 panic 문구 뒤에 나온�
 | `34_deinit_runs_script.cy` | `^H` 뒤 `h.xs.remove(0)`가 부르는 원소 `@deinit`이 전역 변수 별칭으로 `g.xs = {}` | panic 'Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, ...'(스택: `E.@deinit` ← `@destruct[E]` ← `Slice.remove`) |
 | `34_sort_runs_script.cy` | `h.xs.sort()`가 부르는 원소의 `<`가 `g.xs = {}` | 같은 panic(N-5) |
 | `36_hash_runs_script.cy` | `h.m.contains(k)`가 부르는 키의 `hash`가 `g.?.m = {}` | 같은 panic('Cannot change `g.?.m` while ... borrows `h.m`, ...') |
-| `35_spawn_global.cy` | spawn 스레드가 전역 `[]str`에 `<<` | `await`가 'Spawned thread panicked: A spawned thread cannot use the global `names`: a global that holds heap values belongs to the main thread. ...'(0.5.11, 등록부 O-1 · O-2) |
+| `35_spawn_global.cy` | spawn 스레드가 전역 `[]str`에 `<<` | `await`가 'Spawned thread panicked: A spawned thread cannot use the global `names`. A global that holds heap values belongs to the main thread. ...'(0.5.11, 등록부 O-1 · O-2) |
 | `28_scope_cond_fp.cy` | `if first(&g.xs).* == 1: g.xs = {9}`(조건식 안의 `scope` 호출) | `{9}`. 0.5.10에서는 panic 'Cannot change `g.xs` while a call or a loop up the stack borrows it: ...'였다(등록부 O-4, 0.5.11에 닫힘: 조건의 임시는 조건이 끝날 때 정리) |
 
 ### 6.12 0.5.13에 남은 것
 
-8.1에 적은 구멍과 오탐 가운데 이 장에서 실행으로 확인한 것이다. 모두 `unsafe` 없는 스크립트다.
+8.1에 적은 구멍과 8.2에 적은 오탐 가운데 이 장에서 실행으로 확인한 것이다. 모두 `unsafe` 없는 스크립트다.
 
 첫째는 호출이 돌려준 slice를 거친 원소 쓰기다(N-56의 남은 꼴, `project_alias_exclusivity.md` "남은 것"). 6.9
 `22_slice_share.cy`의 `v := xs[0..1]; v[0] = ...`를 함수 결과로 바꾼 것이다.
@@ -2498,7 +2505,9 @@ Debug 빌드도 segfault이고(`src/vm.c:1115`), Linux musl은 종료 139다. 0.
 표시가 없는 것은 일부러 둔 예외다. borrow를 돌려주는 메서드(`@index_addr`, `span`)는 "접근"이라 표시하지 않기로
 했다(`instanceRunsScript`, `src/sema_call.zig:633`). 표시하면 문장 끝까지 남아 `G[0].name = v` 같은 흔한 대입을 막는다.
 매뉴얼은 "the `hash` or `==` that `M[k]` calls must not change `M`"이라고 계약으로 적었지만(`docs/docs.md` "Changing a
-borrowed place through another name"), 어기면 panic이 아니라 use-after-free다. 등록부에는 번호가 없었다.
+borrowed place through another name"), 어기면 panic이 아니라 use-after-free다. 등록부에는 번호가 없어서 이 장의 재검증이
+N-142로 올렸다. 0.5.13 뒤에 자리를 찾는 동안만 유효한 표시(`sema_alias.markMapEntry`)를 두어 고쳤고, 이제 이 예제도
+`contains`처럼 panic한다.
 
 그 밖에 실행으로 확인한 것은 다음과 같다.
 
@@ -2541,7 +2550,7 @@ borrow 재대입에는 lifetime 검사가 없었다. 매뉴얼은 NLL을 약속�
 | 0.5.11(2026-12-14) | "빌림 마감"(2026-12-07 ~ 12-13, N-1 ~ N-56). 지역 변수에 담은 borrow의 런타임 표시를 마지막 사용까지(N-1 = 옛 O-3), `scope` 함수 결과 · 참조 옵션 payload · 값 인자에 감싼 borrow · 분기 값의 표시(N-11 ~ N-20, N-43), `scope` 함수가 다른 `^` 너머를 돌려주는 것 금지(`borrow_deep`, N-42), 반복문 back-edge의 거부 규칙(N-46), 전역 자리 borrow의 표시와 전역 버퍼 borrow 금지의 확장(N-47 ~ N-53), 타입 인자의 훅을 부르는 builtin 메서드의 표시(N-5), `.span()` 결과의 기록(N-6), 읽기 전용 span `[&const]T`(N-3), spawn 스레드의 관리 타입 전역 변수 접근 panic(`global_addr`, F-273 · N-2 = 옛 O-1 · O-2), 조건식 안 `scope` 호출의 오탐 제거(옛 O-4), 마지막 사용 판정에서 주석 · 문자열 제외(S-5 일부) | `project_alias_exclusivity.md`의 2026-12-09 ~ 12-13 절, `project_borrow_model.md` N-46 절, `project_const_span.md`, `project_spawn_globals.md`, `docs/releases/0.5.11.md` |
 | 0.5.12(2026-12-19) | 코드 생성이 트리 IR → MIR → 바이트코드로(ownership 검사는 그대로 sema). 람다가 잡은 `^T` · borrow 지역 변수에 대입하거나 그 변수를 빌리는 것을 sema 오류로(N-85) | `project_mid_ir.md`, `docs/releases/0.5.12.md` |
 | 0.5.13(2026-12-22) | slice 버퍼의 런타임 표시(N-61, N-56 대부분), 대입의 평가 순서 "키 → 우변 → 자리"(N-79 · N-64 · N-73), `^T` 뒤 리스트의 반복문 캡처를 반복문 뒤까지 담기 금지(N-57), `for xs \|&&x\|`와 복사 캡처 필드 대입 오류(N-123), `var x T = undef`의 관리 타입 지역 변수(N-120), `Func` 캡처가 참조를 잡음(N-110), `^`로 올린 `Func`의 해제(N-109), `Func` 매개변수를 받는 generator의 이중 해제(N-111), `Dyn[T]` · `Any` · trait을 값 자리에 쓰면 컴파일 오류(N-101 · N-102 · N-132). 트리 코드 생성 경로 삭제(2026-12-20) | `project_alias_exclusivity.md` 끝의 두 절, `project_eval_order.md`, `docs/releases/0.5.13.md` |
-| 0.5.13 뒤(미릴리스) | 제자리 호출이 인자 뒤에 자리를 찾음(N-133), 전역 변수를 선언 역순으로 소멸하고 소멸한 전역 변수를 쓰면 panic(N-134), 프로그램 끝의 순환 panic이 spawn 스레드를 멈춘 뒤 정리(N-124) | `docs/releases/unreleased.md`, 커밋 `79662d1f` · `f3dd45bc` |
+| 0.5.13 뒤(0.5.14) | 제자리 호출이 인자 뒤에 자리를 찾음(N-133), 전역 변수를 선언 역순으로 소멸하고 소멸한 전역 변수를 쓰면 panic(N-134), 프로그램 끝의 순환 panic이 spawn 스레드를 멈춘 뒤 정리(N-124) | `docs/releases/0.5.14.md`, 커밋 `79662d1f` · `f3dd45bc` |
 
 0.5.10 뒤의 흐름은 한 문장으로 줄일 수 있다. 옛 판이 8.1의 1로 적은 틈 하나를 메우는 일이 2주 동안 N 번호 60여 개가
 됐다. 정적 계수는 지역 변수 단위이고 런타임 표는 호출 · 반복문 동안만 적힌다는 틈이다. 번호가 이렇게 늘어난 것은 표시
@@ -2591,12 +2600,14 @@ borrow 재대입에는 lifetime 검사가 없었다. 매뉴얼은 NLL을 약속�
    - `scope` 함수가 인자 아래에서 돌려준 borrow(`first(&rows)`가 `&rows[0][0]`을 돌려준다).
    - 안쪽 블록에서 바깥 지역 변수에 담은 borrow. 표시가 블록과 함께 끝난다.
    - `&` 인자로 넘긴 원소를 callee가 다른 사본을 거쳐 바꾸는 것.
+   - 원소를 `&&`로 받은 callee가 그 안을 빌린 채 다른 사본을 거쳐 쓰는 것.
 
    첫 꼴(`id(xs)[0] = v`)만 돌렸고 나머지는 기록 인용이다. 등록부의 재현 `docs/study/repro/n56_call_slice_write.cy`도
    segfault다(종료 134). 뿌리는 `[]T` 사본이 버퍼를 공유한다는 값 의미의 결정(`project_slice_append_aliasing.md` 결정
    4)이고, 1.0 전 설계 항목으로 남아 있다.
-2. `m[k]` 자리 접근이 부르는 키의 `hash` · `==`가 그 맵을 바꾸는 경우(N-142, 6.12 `36_hash_index_addr.cy`, 실행 확인:
-   segfault). 매뉴얼이 계약으로 적어 둔 한계지만 어기면 use-after-free다. `==` 쪽은 돌리지 않았다.
+2. `m[k]` 자리 접근이 부르는 키의 `hash` · `==`가 그 맵을 바꾸는 경우(N-142, 0.5.13 뒤 고침, 6.12
+   `36_hash_index_addr.cy`, 실행 확인: segfault). 매뉴얼이 계약으로 적어 둔 한계지만 어기면 use-after-free다. `==` 쪽은
+   돌리지 않았다.
 3. borrow를 돌려주는 builtin 메서드(`@index_addr`, `span`) 일반. 2의 뿌리다. 이런 메서드는 호출 동안 표시하지 않는다.
    그래서 그 본문이 부르는 프로그램 코드가 수신자를 바꿀 수 있는 다른 경로가 있으면 같은 구멍이다(코드 판독,
    `src/sema_call.zig:633`).
@@ -2638,9 +2649,9 @@ borrow 재대입에는 lifetime 검사가 없었다. 매뉴얼은 NLL을 약속�
   - 자리 자체의 borrow도 버퍼의 borrow처럼 막는다(`17_alias_place_ok`).
   - 읽기만 하는 `cfg := &Config`가 사는 동안 `Config`의 필드를 바꾸면 panic이다(마감 판정).
   - 사용자 `@index_addr`가 돌려준 자리의 제자리 호출은 늘 panic이다(N-138, 6.12 `31_index_addr_fp`).
-- 표시가 먼저 끝나는 꼴은 컴파일 오류다. 안쪽 블록에서 바깥 지역 변수에 `^` 뒤의 borrow를 담는 것(`17_alias_outer_err`),
-  반복문 캡처를 반복문 뒤까지 담는 것(`23_loop_capture_err`), `^Node` 커서 반복문(`cur = &cur.next.?.*`)이 막힌다.
-  마지막 것은 `var cur ^Node`로 쓴다.
+- 표시가 먼저 끝나는 꼴은 컴파일 오류다(slice 버퍼의 표시는 빼고, 8.1의 1). 안쪽 블록에서 바깥 지역 변수에 `^` 뒤의
+  borrow를 담는 것(`17_alias_outer_err`), 반복문 캡처를 반복문 뒤까지 담는 것(`23_loop_capture_err`), `^Node` 커서
+  반복문(`cur = &cur.next.?.*`)이 막힌다. 마지막 것은 `var cur ^Node`로 쓴다.
 - 같은 배열의 다른 원소(`e := &xs[0]` 뒤 `xs[1] = v`), 컨테이너에 복사한 borrow, 순회 중 `&&self` 메서드 호출은 알고 둔
   오탐이다(Rust와 같다).
 - 함수 경계의 관계를 적는 수단은 `scope` 하나다. 두 인자 중 하나를 돌려주는 함수나 lifetime이 둘 이상인 구조체는 쓸 수
@@ -2684,8 +2695,9 @@ A: `semaOwn`은 "이 사용이 마지막인가"를 묻지 않는다. `NoCopy` �
 직선 코드에서는 두 방식이 받아들이는 프로그램이 같다. `NoCopy` 값은 copy로 떨어질 수 없기 때문이다. 차이는 오류를 어디서
 내느냐(move 자리 vs 재사용 자리)다.
 
-분기와 반복에서는 같지 않다. Nim은 CFG 위에서 판정한다. Cyber는 고정점 없는 한 번 통과라 합류 뒤 변수를 무조건 죽이고,
-반복 본문의 move를 `break` · `return` · 재대입으로 끝나는 길에만 허락한다.
+분기와 반복에서는 같지 않다. Nim은 CFG 위에서 판정한다. Cyber는 고정점 없는 한 번 통과라, 합류에 닿는 분기가 하나라도
+변수를 move한 채 끝나면 합류 뒤 그 변수를 죽이고, 반복 본문의 move를 `break` · `return` · 재대입으로 끝나는 길에만
+허락한다.
 
 복사 가능한 값은 Cyber에서 항상 복사된다. 그래서 Nim처럼 마지막 읽기를 move로 바꿔 복사를 줄이는 최적화는 없다. 그
 역할은 `Slice` 버퍼 재사용(4.8)이 특정 메서드에 한해 텍스트 조사로 한다.
@@ -2694,7 +2706,8 @@ A: `semaOwn`은 "이 사용이 마지막인가"를 묻지 않는다. `NoCopy` �
 
 A: 대가는 소멸 시점이 블록 끝에서 분기 끝으로 당겨지는 것이다(6.1의 `run(false)`). move하지 않은 분기 끝에 소멸을 넣고
 합류 뒤 변수를 죽이기 때문이다(`joinBranchMoves`). `@deinit`에 관찰 가능한 효과가 있으면 의미가 바뀐다. 합류 뒤에 그
-변수를 쓰는 코드는 모든 경로에서 살아 있어도 거절된다.
+변수를 쓰는 코드는 실제로 지나는 경로에서 살아 있어도 거절된다. 합류에 닿는 모든 분기의 끝에서 살아 있을 때만
+받는다(4.2.3의 `refill`).
 
 Rust는 RFC 210의 static drop semantics를 "앞당긴 drop 위치가 직관적이지 않다"는 이유로 철회하고 RFC 320의 dynamic drop +
 프레임 flag로 갔다. Cyber는 반대로 갔다. 그 결과 런타임에는 flag도 분기도 없다. 대신 sema가 분기마다 상태를 되돌리고
@@ -2853,7 +2866,7 @@ A: 구문을 기준으로 보면 일관적이고, 의미를 기준으로 보면 
   `project_print_view.md`, `project_direction.md`.
 - 이력: `docs/history/ownership_memory.md`.
 - 릴리스: `docs/releases/0.4.4.md`, `0.4.15.md` ~ `0.4.18.md`, `0.4.23.md`, `0.5.0.md`, `0.5.6.md` ~ `0.5.9.md`,
-  `0.5.11.md` ~ `0.5.13.md`, `unreleased.md`(N-124 · N-133 · N-134).
+  `0.5.11.md` ~ `0.5.13.md`, `0.5.14.md`(N-124 · N-133 · N-134).
 - 매뉴얼: `docs/docs.md`의 "Moving", "Borrows", "Exclusive borrows", "Changing a borrowed place through another name",
   "Cycle detection", "Closures".
 - 테스트: `src/test/memory/`(488개. borrow_* · move_* · partial_move_* · span_* · slice_reuse_* · ref_cycle_panic,

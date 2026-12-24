@@ -73,8 +73,9 @@ ownership · borrow · 메모리](#6-ownership--borrow--메모리) · [7 코루�
 - 정의: 줄 끝이 문장을 끝내는 언어에서 다음 줄이 앞 식을 잇는지 판정하는 규칙.
 - Cyber: 0.5.10이 "더 깊게 들여 쓴 줄이 `.name` 류로 시작하면 잇는다"는 규칙을
   넣었다(`docs/decisions/project_chain_continuation.md`). `:` 없이 더 깊게 들여 쓴 줄은 원래 'Unexpected indentation.'
-  오류였으므로, 이 규칙은 기존의 정상 프로그램과 충돌하지 않는다. 연산자로 시작하는 줄을 잇는 안은 버렸다. `-` · `*` ·
-  `&`가 단항으로도 읽히기 때문이다.
+  오류였으므로, 이 규칙은 기존의 정상 프로그램과 거의 충돌하지 않는다. 뜻이 바뀐 것은 호출 인자에서 줄 끝을 구분자로 쓴
+  `f(.red\n    .green)`뿐이고, 이제 `f(.red.green)`이다. 연산자로 시작하는 줄을 잇는 안은 버렸다. `-` · `*` · `&`가
+  단항으로도 읽히기 때문이다.
 - 처음 설명: [01 3.2](01-pipeline-front-end.md), 실험 [01 6.4](01-pipeline-front-end.md)
 
 ### recursive descent
@@ -321,7 +322,7 @@ ownership · borrow · 메모리](#6-ownership--borrow--메모리) · [7 코루�
 - Cyber: 수신자 규칙 하나로 줄였다. trait 메서드는 언제나 shared borrow로 호출되므로 `&&T` 메서드는 trait를 구현하지
   못한다. 수신자가 값, `^T`, `sink T`인 메서드는 template 제약으로는 구현이지만 `Dyn`으로는 쓸 수
   없다(`checkDynReceivers`, `src/sema_type.zig:2047`). 이때 오류 문구가 `fn (&T)`로 선언하라고 안내한다. dispatch되는
-  메서드에 타입 파라미터를 금지하는 규칙에 대응하는 것은 'A default method of a trait can not have a template
+  메서드에 타입 파라미터를 금지하는 규칙에 대응하는 것은 'A default method of a trait cannot have a template
   parameter.'다.
 - 처음 설명: [02 4.8](02-symbols-and-types.md)
 
@@ -947,8 +948,9 @@ ownership · borrow · 메모리](#6-ownership--borrow--메모리) · [7 코루�
 - 계보: Rust RFC 210 "Static drop semantics". 앞당겨 넣는 소멸의 위치가 직관적이지 않다는 이유로 철회됐다(PR #210,
   2014-09-24, 'withdrawing in favor of #320').
 - 정의: 분기가 합류하는 곳에서 컴파일러가 소멸을 앞당겨 넣어 런타임 flag를 없애는 방식.
-- Cyber: Rust가 버린 이 방식을 골랐다. move하지 않은 분기의 끝에 소멸을 넣고, 합류 뒤에는 변수를 무조건 죽인다. 그
-  대가로 소멸 시점이 분기 끝으로 당겨지고, 합류 뒤에는 그 변수를 쓸 수 없다.
+- Cyber: Rust가 버린 이 방식을 골랐다. move하지 않은 분기의 끝에 소멸을 넣고, 합류에 닿는 분기가 하나라도 변수가 죽은 채
+  끝나면 합류 뒤에는 그 변수를 죽은 것으로 본다. 그 대가로 소멸 시점이 분기 끝으로 당겨지고, 합류 뒤에는 그 변수를 쓸 수
+  없다. move한 분기가 끝나기 전에 변수를 다시 채우면 합류 뒤에도 쓸 수 있다.
 - 처음 설명: [06 3.5 · 4.2](06-memory-ownership.md)
 
 ### drop check
@@ -997,9 +999,9 @@ ownership · borrow · 메모리](#6-ownership--borrow--메모리) · [7 코루�
   지역 변수의 마지막 사용까지 두도록 넓혔다(`project_alias_exclusivity.md` "지역에 담은 빌림"). 0.5.11 ~ 0.5.13에는
   `scope` 결과, 값 인자에 감싼 borrow, 루프 캡처, 버퍼를 나눠 가진 slice의 원소까지 덮었다(같은 문서의 뒤 절들). 겹치면
   panic이다. 지역 변수가 빌린 경우의 문구는 'Cannot change `b.*` while a local borrows `a.*[0]`, which shares its
-  memory: the borrow would point to freed memory. Change it after the last use of that local.'다(O-3 꼴, 실행 확인).
-  호출이나 반복이 빌린 경우는 'Cannot change `h.xs` while a call or a loop up the stack borrows `h.xs[0]`, which shares
-  its memory: ...'다. 남은 구멍은 결정 문서 끝 절 '남은 것'과 06장 8절에 있다.
+  memory, because the borrow would point to freed memory. Change it after the last use of that local.'다(O-3 꼴, 실행
+  확인). 호출이나 반복이 빌린 경우는 'Cannot change `h.xs` while a call or a loop up the stack borrows `h.xs[0]`, which
+  shares its memory, because ...'다. 남은 구멍은 결정 문서 끝 절 '남은 것'과 06장 8절에 있다.
 - 처음 설명: [06 3.7 · 4.9](06-memory-ownership.md)
 
 ### escape analysis
@@ -1222,8 +1224,8 @@ ownership · borrow · 메모리](#6-ownership--borrow--메모리) · [7 코루�
 - Cyber: forced unwind 쪽이다. 취소는 타입에 나타나지 않는다(`await`가 `!T`가 되지 않는다). 사용자 코드는 취소를 잡을 수
   없고, cancel pad를 통해 `@deinit`만 돈다. 그래서 "취소 예외를 잡아 재시도"하는 실수가 `retry`에서 구조적으로
   불가능하다. 취소 중 `@deinit`이 다시 멈추면 그 `@deinit`도 그 자리에서 끝난다(0.4.13). 정리하는 동안 취소를 막는
-  shield는 표현하지 못한다. fiber는 멈춘 자리에서만 취소된다. 그래서 계산만 하는 fiber, 블로킹 I/O, spawn 스레드는
-  시한에 끊기지 않는다.
+  shield는 표현하지 못한다. fiber는 멈춘 자리에서만 취소된다. 그래서 계산만 하는 fiber, 블로킹 I/O, 그냥 `spawn`한
+  스레드는 시한에 끊기지 않는다. `scope` 블록의 `s.spawn` 스레드는 fiber처럼 기다리는 자리에서 취소된다(0.5.13).
 - 처음 설명: [07 3.6 · 4.6](07-coroutines-concurrency.md)
 
 ### futex / 대기 표 / 준비 큐 (ready queue)
@@ -1250,7 +1252,7 @@ ownership · borrow · 메모리](#6-ownership--borrow--메모리) · [7 코루�
 - Cyber: `spawn f(args)`이고 결과는 `Future[T]`다. 스레드마다 힙과 스택이 따로이고, 인자와 결과는 `@send`로 복사한다.
   0.5.9부터 `spawn f(move x)`로 `@send`가 있는 `NoCopy` 값을 move할 수 있다. 결과를 해제할 책임은 상태 하나의
   `cmpxchg`로 정한다(`project_spawn_result_ownership.md`). 전역 변수는 VM에 하나라서 0.5.10까지 이 격리를 깼다(10장 O-1
-  · O-2). 0.5.11부터 spawn 스레드가 힙 값을 담은 전역 변수를 쓰면 'A spawned thread cannot use the global `g`: a global
+  · O-2). 0.5.11부터 spawn 스레드가 힙 값을 담은 전역 변수를 쓰면 'A spawned thread cannot use the global `g`. A global
   that holds heap values belongs to the main thread. ...' panic이다(`GLOBAL_ADDR` 명령, `project_spawn_globals.md`, 실행
   확인). `Map[K, V]`도 보낼 수 있게 됐다(0.5.11).
 - 처음 설명: [07 3.8 · 4.9](07-coroutines-concurrency.md)
@@ -1311,10 +1313,10 @@ ownership · borrow · 메모리](#6-ownership--borrow--메모리) · [7 코루�
 - 계보: Cyber 고유.
 - 정의: 신뢰하지 않는 스크립트에서 raw pointer 값, `spawn`, `#[extern]` FFI를 컴파일 타임에 거부하는 eval 설정.
 - Cyber: `deny_raw_ptrs`는 위험한 연산을 하나씩 막지 않는다. "raw pointer 값 자체가 사용자 chunk에서 생길 수 없게" 하는
-  타입 수준 금지다. 판정은 노드의 chunk로 하고, core 제네릭 본문은 면제한다. 놓치는 경로는 cte, uri 이름으로 판정하는
-  면제(10장 S-6), raw pointer 없이 닿는 다른 효과다. 다른 효과의 대표였던 `meta.load`는 0.5.11에서 경로를 메인 소스 폴더
-  아래로 묶고 `deny_ffi` 호스트에서 막았다(10장 O-14, `project_meta_load_root.md`. 기록 인용). 셋 모두 구문을 막는
-  열거라는 점이 10장 계통 N이다. 오류 문구는 대안을 말한다.
+  타입 수준 금지다. 판정은 노드의 chunk로 하고, core 제네릭 본문은 면제한다. 놓치던 경로는 cte, uri 이름으로 판정하는
+  면제(10장 S-6), raw pointer 없이 닿는 다른 효과다. cte는 0.5.11이 막았다(10장 N-41). 다른 효과의 대표였던
+  `meta.load`는 0.5.11에서 경로를 메인 소스 폴더 아래로 묶고 `deny_ffi` 호스트에서 막았다(10장 O-14,
+  `project_meta_load_root.md`. 기록 인용). 셋 모두 구문을 막는 열거라는 점이 10장 계통 N이다. 오류 문구는 대안을 말한다.
 - 처음 설명: [08 4.5](08-embedding-builtins-tests.md), 에이전트 쪽은 [09 3.3](09-agent-loop-and-roadmap.md)
 
 ### FFI (foreign function interface)
@@ -1348,7 +1350,7 @@ ownership · borrow · 메모리](#6-ownership--borrow--메모리) · [7 코루�
 - 정의: golden test는 기대 출력을 파일로 고정해 비교한다. differential testing은 같은 명세의 구현 여럿을 같은 입력에
   돌려 차이를 버그 후보로 본다. fuzzing은 무작위 입력으로 프로그램을 죽이는 시험이다.
 - Cyber: golden 테스트가 주력이다. `.cy` 파일 끝 주석 `--cytest: pass|error|panic`이 기대값이다. 모든 케이스에 "끝났을
-  때 살아 있는 객체 0, 새는 블록 0" 불변식을 건다. `src/behavior_test.zig`에 등록된 behavior 케이스는 1,742개,
+  때 살아 있는 객체 0, 새는 블록 0" 불변식을 건다. `src/behavior_test.zig`에 등록된 behavior 케이스는 1,739개,
   `src/test/` 아래 `.cy`는 1,770개다. `adade453`에서 `zig build behavior-test`는 네 shard 모두 `Tests passed: n/n`이다.
   보조로 할당 실패 퍼즈와 `regex` · `peg` · `time`의 differential fuzz(`src/tools/*_fuzz_*`)가 있다. borrow checker를
   겨냥한 생성적 테스트는 없다(08장 8절 7).
@@ -1394,7 +1396,7 @@ ownership · borrow · 메모리](#6-ownership--borrow--메모리) · [7 코루�
 ### `persist_main` (세션)
 - 계보: Cyber 고유(REPL과 에이전트 세션용 eval 설정).
 - 정의: main의 선언과 지역 변수를 다음 eval로 넘기는 설정.
-- Cyber: `CLEvalConfig.persist_main`이다. 실패한 eval의 심볼은 넘기지 않는다(F-05). 이 모드에서는 종료할 때 순환을
+- Cyber: `CLEvalConfig.persist_main`이다. 실패한 eval의 심볼은 넘기지 않는다(F-04). 이 모드에서는 종료할 때 순환을
   검사하지 않고, 세션 메모리가 eval마다 선형으로 는다(09장 8.3).
 - 처음 설명: [09 3.2](09-agent-loop-and-roadmap.md)
 

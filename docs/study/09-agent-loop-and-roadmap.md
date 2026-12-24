@@ -72,10 +72,10 @@ Cyber는 CodeAct 루프, 곧 모델이 도구 호출 목록 대신 코드를 쓰
 | 시스템 프롬프트 | 도구 스키마 | 스키마 + 언어 안내(모델이 모르는 언어면 크다) |
 | 필요한 런타임 | 없음 | 작고, 빨리 뜨고, 끊을 수 있고, 다시 쓸 수 있는 인터프리터 |
 
-마지막 행의 비용은 tars-agent의 측정이 숫자로 보여 준다(문서 근거, `docs/spikes/2026-11-14-m0-spikes-review.md` 5절).
-시스템 프롬프트는 direct 모드에서 331바이트이고, CodeAct 모드에서는 Cyber 안내를 포함해 20,897 ~ 21,606바이트다(회차마다
-안내가 바뀜). 첫 요청 입력은 6,500토큰 안팎이다. 이 가운데 제공자의 prompt cache가 덮는 몫은 회차에 따라 DeepSeek에서 95
-~ 97%, OpenRouter의 Qwen에서 45 ~ 48%였다. 즉 CodeAct의 고정비는 캐시 정책에 크게 의존한다.
+시스템 프롬프트 행의 비용은 tars-agent의 측정이 숫자로 보여 준다(문서 근거, `docs/spikes/2026-11-14-m0-spikes-review.md`
+5절). 시스템 프롬프트는 direct 모드에서 331바이트이고, CodeAct 모드에서는 Cyber 안내를 포함해 20,897 ~
+21,606바이트다(회차마다 안내가 바뀜). 첫 요청 입력은 6,500토큰 안팎이다. 이 가운데 제공자의 prompt cache가 덮는 몫은
+회차에 따라 DeepSeek에서 95 ~ 97%, OpenRouter의 Qwen에서 45 ~ 48%였다. 즉 CodeAct의 고정비는 캐시 정책에 크게 의존한다.
 
 #### 예제로 보기: 한 스텝에 드는 일
 
@@ -374,10 +374,11 @@ VM인 Cyber에는 전역 dict가 없으므로 다른 길을 썼다(코드 판독
   상수를 역참조하는 지역 변수 선언을 만든다. 이 옮김은 비트 단위 move이고 `@copy`는 없다. 이월된 심볼은 decl 없는 use
   alias이고, 같은 이름을 다시 선언하면 새 선언이 이긴다.
 - borrow 타입(`&T`, `[&]T`, borrow 필드가 있는 struct)의 최상위 지역 변수는 이월할 수 없다. 값이 새 슬롯으로 옮겨지면
-  borrow가 옛 슬롯을 가리키기 때문이다. 그래서 선언 자체가 컴파일 오류다: 'Cannot persist local `c` of borrow type ...
-  across evals. Declare it inside a block or use an owned type.'(`src/sema_local.zig:420`). 즉 세션 모드에서는
-  lifetime이 "이번 eval"로 잘린다. Rust의 borrow checker라면 region이 함수 경계를 넘지 못하는 것과 같은 효과다. Cyber는
-  이 효과를 "최상위 borrow 선언 금지"라는 문법 수준 규칙으로 얻는다.
+  borrow가 옛 슬롯을 가리키기 때문이다. 그래서 선언 자체가 컴파일 오류다: 'A top level variable of the REPL cannot keep
+  a borrow for later inputs: `c` has the borrow type ... Declare it inside a block, or use an owned
+  type.'(`src/sema_local.zig:420`). 즉 세션 모드에서는 lifetime이 "이번 eval"로 잘린다. Rust의 borrow checker라면
+  region이 함수 경계를 넘지 못하는 것과 같은 효과다. Cyber는 이 효과를 "최상위 borrow 선언 금지"라는 문법 수준 규칙으로
+  얻는다.
 - panic · interrupt · abandon이면 unwind가 main 프레임을 해제하고 `freeHeapPages`(`src/thread.zig:312`)가 힙을 비운다.
   그래서 `dropMainLocalSaves`(`src/vm.zig:642`)는 기록만 지운다. 함수 · 타입 · `use`는 남는다.
 - 실패한 컴파일의 선언은 넘어가지 않는다. 실패한 컴파일이 반쯤 펼친 템플릿 인스턴스도 다음 입력을 실패시키지
@@ -505,7 +506,7 @@ tars-agent의 결정 하나가 이 층 구조의 철학을 잘 보여 준다. AD
 `os.exec`에는 능력의 시간 상한 · 출력 상한 · 취소가 없기 때문이다. 다만 모델은 Cyber 안내에서 `os.read_file`을 배운다.
 그래서 방향 D(`os`의 함수를 호스트 콜백으로 받는 임베딩 옵션)가 열린 요청으로 남아 있다.
 
-### 3.4 자원 한도: 체크포인트 하나에 모인 네 가지
+### 3.4 자원 한도: 체크포인트에서 보는 둘, 커지는 지점에서 보는 둘
 
 fuel과 interrupt는 같은 체크포인트에서 검사한다(코드 판독, `src/vm.c:391-398`. 매크로 본문은 `393-398`).
 
@@ -841,18 +842,21 @@ Unwrap it with `!` first ...'(20건)였다. 이 문구는 고칠 꼴을 말하�
 
 #### 3.6.2 구현: 별칭 표, 대소문자 변환, 편집 거리
 
-멤버 제안은 세 단계다(코드 판독, `src/sema_hint.zig:12` `member_aliases`, `:64` `suggestMember`, `:296` `closestSym`,
+멤버 제안은 네 단계다(코드 판독, `src/sema_hint.zig:12` `member_aliases`, `:64` `suggestMember`, `:296` `closestSym`,
 `:373` `editDistance`).
 
 1. 결과 · 옵션 풀기: `!T`나 `?T`에 `T`의 멤버를 부르면 이름 제안 대신 "`!`로 먼저 풀라"를 말한다.
-2. 다른 언어 이름의 명시적 별칭 표: `startsWith` · `startswith` · `hasPrefix` → `starts_with`, `find` · `indexOf` →
+2. 이름마다 따로 쓴 안내: 문자열의 `join`은 리스트의 메서드라고 말하고, `pop`이 없는 리스트에는 `last()`와
+   `remove(i)`를, 맵의 `items`에는 `for m |e|:`를 권한다.
+3. 다른 언어 이름의 명시적 별칭 표: `startsWith` · `startswith` · `hasPrefix` → `starts_with`, `find` · `indexOf` →
    `index`, `strip` → `trim`, `basename` → `base`, `push` · `add` → `append` 등이다. Python · JS · Go · Swift의 이름이
    섞여 있다. "모델의 사전 지식을 오류 문구로 번역한다"는 장치다.
-3. camelCase를 snake_case로 바꿔 보고, 그다음 편집 거리로 가장 가까운 멤버를 찾는다.
+4. `to_upper`처럼 앞에 붙은 `to_`를 떼어 보고, camelCase를 snake_case로 바꿔 보고, 그다음 편집 거리로 가장 가까운 멤버를
+   찾는다.
 
-제안은 구조화된 데이터로도 나간다. 0.4.16의 `CLReport`에 `has_fix` · `fix_pos` · `fix_end_pos` · `fix_text` ·
-`fix_title`이 있다(`cyber.h:728-738`). LSP quick fix와 같은 정보다. 호스트는 모델에게 문구 대신 "이 바이트 범위를 이
-글자로 바꿔라"를 줄 수 있고, 하네스가 자동으로 적용할 수도 있다(아직 그렇게 쓰는 호스트는 없다).
+제안은 구조화된 데이터로도 나간다. 0.4.16이 `CLReport`에 `has_fix` · `fix_pos` · `fix_end_pos` · `fix_text`를 더했고,
+0.5.7이 `fix_title`을 더했다(`cyber.h:729-738`). LSP quick fix와 같은 정보다. 호스트는 모델에게 문구 대신 "이 바이트
+범위를 이 글자로 바꿔라"를 줄 수 있고, 하네스가 자동으로 적용할 수도 있다(아직 그렇게 쓰는 호스트는 없다).
 `cl_vm_set_error_recovery`(0.4.10)를 켜면 본문마다 오류를 모아 `cl_vm_compile_report`로 준다. 이 장의 실험 t17이 세
 오류와 그중 하나의 `fix[34..44]='starts_with'`를 보인다.
 
@@ -1019,8 +1023,8 @@ cases'처럼 제목이 있으면 다른 편집이다. 뒤쪽의 본문은 `panic
   원칙 6의 대표 사례다.
 - id 혼동: newtype `UserId`/`OrderId`를 섞으면 'Expected argument `UserId`, found `OrderId`, ...'가 나온다(0.5.4).
   런타임 비용은 없다(값 타입).
-- 풀지 않은 결과: `print(read('a.txt'))`는 'Can not print `!str`. Unwrap it with `!` first, ...'로 거절된다.
-  Python이라면 예외 객체가 아니라 값이 출력되거나 나중에 터진다.
+- 풀지 않은 결과: `print(read('a.txt'))`는 'Cannot print `!str`. Unwrap it with `!` first, ...'로 거절된다. Python이라면
+  예외 객체가 아니라 값이 출력되거나 나중에 터진다.
 
 비용은 측정된 것이 있다(문서 근거, tars-agent 5절 ~ 5.5절, 과제 셋 · 회차 다섯까지의 작은 표본).
 
@@ -1270,7 +1274,7 @@ exit=0
 - 늘린 쪽(0.5.12부터): 바이트코드를 중간 IR(MIR)을 거쳐 만든다. 핫 루프는 빨라졌지만(벤치 for −9%, heap −10%) 컴파일이
   느려져서 `use os` + `print(1)`의 시작이 약 +9%(0.8 ms)다.
 
-위 표에서 0.5.13은 0.5.10보다 한 쌍당 15 ~ 20 µs, CLI 시작이 약 1 ms 느리다. 늘린 쪽의 방향과 맞는 결과다. 에이전트
+위 표에서 0.5.13은 0.5.10보다 한 쌍당 15 ~ 23 µs, CLI 시작이 약 1 ms 느리다. 늘린 쪽의 방향과 맞는 결과다. 에이전트
 루프는 턴마다 짧은 스크립트를 컴파일해 한 번 실행하므로 "컴파일은 길게, 실행은 짧게"의 반대쪽 부하다. 그래서 MIR의
 이득(실행)보다 비용(컴파일)을 먼저 본다. 다만 한 턴의 40 ~ 50 µs는 모델 왕복(초 단위)에 견주면 여전히 보이지 않는
 크기다.
@@ -1450,7 +1454,8 @@ live objects after reset: 0
 
 `compile_error` 줄의 `has_loc=0`은 `CLCompileError.has_loc`이 false인 경우만 찍었다.
 
-0.5.10 판의 출력과 달라진 곳은 넷이다.
+0.5.10 판의 출력과 달라진 곳은 넷이다. 그때 두 버전이 낸 출력끼리 견준 것이고, 오류 문구는 같았다. 위 블록의 문구는
+0.5.13 뒤에 다시 쓴 새 문구로 바꿔 적은 것이다.
 
 1. 머리말 뒤 메모리가 3,086 KiB다. 이 판의 머리말이 `use fs` · `use time`과 함수 하나를 담기 때문이다. `x := 1`만 한
    VM은 2,157 ~ 2,167 KiB로 0.5.10 판의 2,161 KiB와 같다(5.1.3절).
@@ -1599,23 +1604,26 @@ Cannot print stack trace: stack tracing is disabled
 셋째 eval에는 닿지 못한다. deny 셋으로는 막히지 않는다. `fiber` · `@deinit` · `panic`은 모두 세션 스크립트가 쓸 수 있기
 때문이다.
 
-에이전트 호스트가 지금 쓸 수 있는 방어는 "`CL_ERROR_UNKNOWN`을 받으면 그 VM을 다시 쓰지 않고 새로 만든다"이다.
+이 결함은 0.5.13 뒤 `c27c6a50`이 고쳤다(0.5.14). 이제 panic의 문구와 trace가 나오고 VM을 이어 쓸 수 있다.
+
+0.5.13을 쓰는 에이전트 호스트의 방어는 "`CL_ERROR_UNKNOWN`을 받으면 그 VM을 다시 쓰지 않고 새로 만든다"이다.
 tars-agent의 세션당 프로세스 하나(ADR 0004)는 이런 경로의 피해를 세션 하나로 묶는다.
 
 ### 5.2 옛 "규칙 5"류 실험의 재실행
 
 옛 09장 2.5절의 "안전 부분집합" 규칙 13개 중 다수는 런타임 결함 때문에 생긴 임시 규칙이었다. 당시 재현 스크립트를 같은
-모양으로 다시 만들어 0.5.13에서 돌렸다(CLI, macOS, 실행 확인). 출력의 경로 접두사는 줄였다.
+모양으로 다시 만들어 0.5.13에서 돌렸다(CLI, macOS, 실행 확인). 출력의 경로 접두사는 줄였다. `r2`와 `r6`의 문구는 0.5.13
+뒤에 다시 쓴 새 문구로 바꿔 적었다.
 
 | 스크립트 | 0.4.2(옛 장의 기록) | 0.5.13 macOS | 고친 릴리스 |
 |---|---|---|---|
 | `r1_loc256.cy` 지역 256개 | `0` | `0`(rc=0) | |
 | `r1_loc257.cy` 지역 257개 | 'integer does not fit in destination type' 컴파일러 panic(F-08) | 'CompileError: Too many local variables. A function can have at most 256 locals, including hidden temporaries.' rc=1 | 0.4.4 `04096230` |
-| `r2_lit70000.cy` 70,000바이트 리터럴 | `4464`(조용한 오답, F-24) | 'CompileError: String literal too long. A string literal can have at most 65535 bytes. Split it and join the parts at runtime.' rc=1 | 0.4.4 `10f8290b` |
+| `r2_lit70000.cy` 70,000바이트 리터럴 | `4464`(조용한 오답, F-24) | 'CompileError: The string literal is too long. A string literal can have at most 65535 bytes. Split it and join the parts at run time.' rc=1 | 0.4.4 `10f8290b` |
 | `r3_cte.cy` `const`의 `+=` | `15`, `5`(조용한 오답, F-20) | `15`, `15` | 0.4.4 `02f39e67` |
 | `r4_overload.cy` `show(float)` 뒤 `show(int)` | `float`(F-21) | `int` | 0.4.4 `cf4aa84a` |
 | `r5_rawptr.cy` `as[Ptr[int]] 8` 역참조(CLI, deny 없음) | 'Segmentation fault at address 0x8' | 같다(rc=134). 아래 | 임베딩은 0.4.4 `deny_raw_ptrs`(5.1 t8) |
-| `r6_bigbody.cy` 12,000줄 `while` 본문 | 런타임 크래시(F-09) | 'CompileError: Function body too large. A jump can span at most 32767 bytecode slots. Move part of the body into another function.' rc=1 | 0.4.4 |
+| `r6_bigbody.cy` 12,000줄 `while` 본문 | 런타임 크래시(F-09) | 'CompileError: The function body is too large. A jump can span at most 32767 bytecode slots. Move part of the body into another function.' rc=1 | 0.4.4 |
 
 `r5_rawptr.cy`의 0.5.13 출력(macOS, rc=134):
 
@@ -1638,9 +1646,10 @@ CLI에는 `deny_raw_ptrs`를 켤 길이 없으므로 이 segfault는 의도된 �
 `r2_lit70000.cy`도 위치가 하나다. 리스트, 맵, `Set` 리터럴의 65535바이트 한도는 0.5.13에서 없어졌지만(N-127, 큰 리터럴은
 힙 `[]T`로) 문자열 리터럴 하나의 한도는 그대로다.
 
-결론: 옛 규칙 3 ~ 8과 11 ~ 13("언젠가 런타임이 고치면 풀릴 임시 규칙")은 모두 풀렸다. 한계는 사라진 것이 아니라 "조용한
-오답이나 호스트 crash"에서 "고치는 법을 말하는 컴파일 오류"로 바뀌었다. 이것이 0.4.x의 전형적인 수정 방식이다(설계 원칙
-7: 구멍은 경고 단계 없이 바로 오류).
+결론: 옛 규칙 3 ~ 8과 11 ~ 13("언젠가 런타임이 고치면 풀릴 임시 규칙") 가운데 스크립트가 스스로 지켜야 하는 것은 남지
+않았다. 규칙 4와 8은 풀린 것이 아니라 호스트의 `deny_*`와 resolver가 강제한다. 나머지에서 한계는 사라진 것이 아니라
+"조용한 오답이나 호스트 crash"에서 "고치는 법을 말하는 컴파일 오류"로 바뀌었다. 이것이 0.4.x의 전형적인 수정
+방식이다(설계 원칙 7: 구멍은 경고 단계 없이 바로 오류).
 
 | 옛 규칙 | 0.5.13 상태 |
 |---|---|
@@ -1661,17 +1670,18 @@ CLI에는 `deny_raw_ptrs`를 켤 길이 없으므로 이 segfault는 의도된 �
 ### 5.3 모델의 흔한 실수와 진단(실행 확인)
 
 tars-agent 회차에서 되풀이된 실수와 이 장이 더한 몇 가지를 0.5.13 CLI로 다시 돌렸다(macOS, 파일 20개). 표에는 진단의 첫
-줄만 싣는다. 스무 개의 첫 줄이 모두 0.5.10 판과 글자까지 같다. `m11`은 error set 선언(`type FsError error:`와 `case`
-줄)을, `m12`는 newtype(`type UserId(int)`)을 쓴다.
+줄만 싣는다. 그때 0.5.13이 낸 첫 줄은 스무 개 모두 0.5.10의 출력과 글자까지 같았다. 표의 문구는 그 뒤에 다시 쓴 새
+문구로 바꿔 적었고, 그래서 `m04` · `m06` · `m14` · `m17` · `m18` · `m20`은 그때의 출력과 다르다. `m11`은 error set
+선언(`type FsError error:`와 `case` 줄)을, `m12`는 newtype(`type UserId(int)`)을 쓴다.
 
-| 파일 | 모델이 쓴 꼴 | 0.5.13 진단 첫 줄 | 고칠 꼴을 말하는가 |
+| 파일 | 모델이 쓴 꼴 | 진단 첫 줄(새 문구) | 고칠 꼴을 말하는가 |
 |---|---|---|---|
 | `m01` | `for x in xs:` | 'ParseError: Expected `:` or `|x|:`. A `for` loop is written `for xs |x|:` or `for 0..n |i|:`, not `for x in xs:`.' | 예 |
 | `m02` | `elif n == 3:` | 'ParseError: `elif` is not a keyword. Write `else cond:`, not `elif cond:`.' | 예 |
 | `m03` | `# count lines` | 'ParseError: A comment starts with `--`, not `#`.' | 예 |
-| `m04` | `print(read('a.txt'))`, `read`는 `!str` | 'CompileError: Can not print `!str`. Unwrap it with `!` first, or handle the error with `!else` or `try`.' | 예 |
+| `m04` | `print(read('a.txt'))`, `read`는 `!str` | 'CompileError: Cannot print `!str`. Unwrap it with `!` first, or handle the error with `!else` or `try`.' | 예 |
 | `m05` | `s.length` | 'CompileError: Field `length` does not exist in `str`. Did you mean the method `len()`?' | 예 |
-| `m06` | `s.startsWith('he')` | 'CompileError: Can not find the symbol `startsWith` in `str`. Did you mean `starts_with`?' | 예 |
+| `m06` | `s.startsWith('he')` | 'CompileError: Cannot find the symbol `startsWith` in `str`. Did you mean `starts_with`?' | 예 |
 | `m07` | 루프 안 `total = i`(선언 없음) | 'CompileError: Undeclared variable `total`. To declare a new variable, write `total := ...`.' | 예 |
 | `m08` | `s[:3]` | 'ParseError: A slice is written `s[..3]`, `s[2..]` or `s[1..3]`, not `s[:3]`.' | 예 |
 | `m09` | `n > 2 ? 1 : 0` | 'ParseError: Expected `else`.' | 아니오 |
@@ -1679,13 +1689,13 @@ tars-agent 회차에서 되풀이된 실수와 이 장이 더한 몇 가지를 0
 | `m11` | `err == error.NotFoud` | '... is not in the error set `FsError`, so the comparison is always false. Did you mean `error.NotFound`? Its names are `NotFound` and `PermissionDenied`.' | 예 |
 | `m12` | `find(OrderId{42})` | 'CompileError: Expected argument `UserId`, found `OrderId`, when calling `fn find(UserId) -> str`.' | 타입은 말한다 |
 | `m13` | `_ = xs.remove(0)` | 'CompileError: `remove` changes `xs` in place and returns nothing. Write `xs.remove(0)` as a statement, or `xs.removed(0)` for a new list that leaves `xs` as it was.' | 예(0.4.12에서는 VM 세그폴트였다) |
-| `m14` | `let x = 1` | 'ParseError: Cyber has no `let`. Declare with `x := 1`, or `var x int = 1` for a type.' | 예 |
+| `m14` | `let x = 1` | 'ParseError: Cyber has no `let`. Declare a variable with `x := 1`, or `var x int = 1` for a type.' | 예 |
 | `m15` | `xs := [1, 2, 3]` | 'ParseError: A list literal uses braces: `{a, b}` or `[]T{a, b}`.' | 예 |
 | `m16` | `q: int = 0` | 'ParseError: To declare a typed variable, write `var q int = 0` or `q := int(0)`.' | 예 |
-| `m17` | `int` 함수 안의 `int.parse('12')!` | 'CompileError: Expected a `!T` or `error` return type for `!`. The function `f` returns `int`, so `!` can not pass the error on. Declare it `-> !int`, or handle the error here with `!else` or `try`.' | 예 |
-| `m18` | `fn pair() -> (int, int):` | 'ParseError: A return type can not list several types. Declare a tuple type and return that: `type Pair(a int, b int)`, `fn f() -> Pair:`, `return {1, 2}`.' | 예 |
+| `m17` | `int` 함수 안의 `int.parse('12')!` | 'CompileError: Expected a `!T` or `error` return type for `!`. The function `f` returns `int`, so `!` cannot pass the error on. Declare it `-> !int`, or handle the error here with `!else` or `try`.' | 예 |
+| `m18` | `fn pair() -> (int, int):` | 'ParseError: A return type cannot list several types. Declare a tuple type and return that: `type Pair(a int, b int)`, `fn f() -> Pair:`, `return {1, 2}`.' | 예 |
 | `m19` | `total := 1` 뒤 `print(totl)` | 'CompileError: Undeclared variable `totl`.' | 아니오(제안 없음) |
-| `m20` | `path.basename(...)` | 'CompileError: Can not find the symbol `basename` in `path`. Did you mean `base`?' | 예 |
+| `m20` | `path.basename(...)` | 'CompileError: Cannot find the symbol `basename` in `path`. Did you mean `base`?' | 예 |
 
 20개 중 18개가 고칠 꼴을 말한다. 말하지 않는 둘(삼항, 지역 변수 이름의 오타)은 3.6.3절의 빈 곳이다. 진단의 구문 구조도
 일관된다. 첫 문장은 무엇이 틀렸는지 말하고, 둘째 문장은 Cyber의 꼴을 말하며, 흔히 "not <다른 언어의 꼴>"로 끝난다.
@@ -1755,7 +1765,8 @@ exit=0
 `counts.get(w) ?else (0 + 1)`로 묶인다. 키가 없으면 1이 되고, 있으면 옛 값 그대로다. 두 분기의 타입이 모두 `int`라
 검사할 것이 없다. Python에서 `d.get(w, 0) + 1`을 옮기면 자연스럽게 나오는 꼴이고, 이 네 초안 가운데 유일하게 출력을
 읽어야만 알 수 있는 실수다. 진단을 충실히 따른 결과라는 점도 눈여겨볼 만하다. 컴파일러는 이 오류가 `+`의 왼쪽에서 났음을
-알므로 "`(x ?else 0) + 1`처럼 괄호로 묶는다"까지 말할 여지가 있다.
+알므로 "`(x ?else 0) + 1`처럼 괄호로 묶는다"까지 말할 여지가 있었다. 0.5.15가 제안을 '... or give a default in
+parentheses: `(x ?else y)`.'로 바꿨다. 둘째 초안의 출력에 보인 제안은 그 전의 것이다.
 
 ```cy
 -- x09_draft4.cy
@@ -1769,7 +1780,7 @@ print(names[..2])
 ```
 
 ```
-CompileError: A lambda captures a copy of a local, but `counts` of the type `Map[str, int]` can not be copied (`NoCopy`). Declare it with `^T`, or borrow it before the lambda (`b := &counts`) and use `b` in the lambda.
+CompileError: A lambda captures a copy of a local, but `counts` of the type `Map[str, int]` cannot be copied (`NoCopy`). Declare it with `^T`, or borrow it before the lambda (`b := &counts`) and use `b` in the lambda.
 
 x09_draft4.cy:7:19:
 names.sort(|a, b| counts[a] > counts[b])
@@ -1807,7 +1818,7 @@ exit=0
 | 초안 | 막은 단계 | 문구가 고칠 꼴을 말했나 |
 |---|---|---|
 | 1 `for w in ...` | parser | 예 |
-| 2 `?int + 1` | sema | 예. 그러나 그대로 따르면 초안 3이 된다 |
+| 2 `?int + 1` | sema | 예. 그러나 그대로 따르면 초안 3이 된다(0.5.15가 제안을 고침) |
 | 3 `?else 0 + 1` | 없음 | 해당 없음 |
 | 4 `Map` 캡처 | sema | 예 |
 
@@ -1889,6 +1900,9 @@ exit=0
 | 세션 증가 x1000 | +11,220 / +11,179 KiB | +10,895 / +10,912 KiB | eval당 약 0.3 KiB 늘었다 |
 | 세션 전역(5.1.4절) | 호스트 segfault | 돌리지 않았다. 0.5.10 CLI REPL은 이번에 돌려 같은 segfault를 봤다 | 0.5.13 뒤 고침 |
 
+첫 행의 비교는 그때 두 버전이 실제로 낸 출력끼리 한 것이다. 5.2절과 5.3절의 표에 적은 문구는 그 뒤에 새 문구로 바꾼
+것이라 두 버전의 출력과 다를 수 있다. 둘째 행도 그때의 출력 줄끼리 견준 것이다.
+
 Linux는 `r5_rawptr.cy`만 다시 돌렸다(종료 139). 0.5.10 판은 CLI 예제 28개와 C 호스트가 Linux(alpine, musl)에서 같은
 출력이었다고 적었다. 이 판에서는 그것을 다시 확인하지 않았다. hyperfine과 호스트 시간 측정은 다른 작업이 돌던 부하(load
 average 20 ~ 100) 아래서 했으므로 절대값보다 자릿수만 본다.
@@ -1915,7 +1929,7 @@ average 20 ~ 100) 아래서 했으므로 절대값보다 자릿수만 본다.
 | 0.5.11 | 기본 로더의 새 표준 모듈 아홉(`encoding` `hash` `url` `glob` `term` `toml` `csv` `binary` `compress`), `cl_vm_wait` · `cl_mod_std`, fiber 안의 소켓 · `http` · 명령 대기가 fiber만 멈춤, 컴파일러 한계와 컴파일 타임 평가 예산을 넘으면 오류(O-17 · O-19 · O-20), `meta.load`의 범위 제한과 `deny_ffi`(O-14), 함수 값으로 부른 `#[bind]`의 error set 검사(O-15), spawn 스레드가 힙 값 전역 변수에 닿으면 panic(O-1 · O-2), extern 바인딩의 지연과 트램펄린 | 0.5.10 판의 이 자료(10장)가 찾은 호스트 안전 항목을 닫는다. 모듈 허용 표를 쓰는 호스트는 새 이름을 표에 더해야 한다. validate가 끝나는 시간에 상한이 생겼다 |
 | 0.5.12 | 바이트코드를 MIR(중간 IR)을 거쳐 생성 | 핫 루프 속도. `cyber.h`는 그대로이고 컴파일이 조금 느려졌다(3.8절). 04장 |
 | 0.5.13 | `s.spawn`(scope 스레드), `cl_thread_add_cleanup`, 세션에서 실패한 템플릿 확장의 뒤처리(N-131), `Dyn[T]` · `Any` · trait을 값 자리에 쓰면 선언에서 오류(N-101 · N-102 · N-132), 클로저 타입 오류의 힌트, borrow 검사의 남은 구멍을 닫음, 트리 코드 생성 경로 삭제(`-Dmir` 없음) | 세션이 한 번의 실패한 입력 뒤에도 이어진다. 컴파일러 panic이던 선언을 문구 있는 오류로(설계 원칙 5 · 7) |
-| 0.5.13 뒤(`79662d1f` · `f3dd45bc`, 릴리스 전) | 세션의 힙 값 전역 변수가 세션 끝까지 삶, 전역 변수의 역순 소멸(N-134), 순환 panic 전에 spawn 스레드를 멈춤(N-124) | 5.1.4절. 0.5.13에서는 열려 있다 |
+| 0.5.13 뒤(`79662d1f` · `f3dd45bc`, 0.5.14에 실림) | 세션의 힙 값 전역 변수가 세션 끝까지 삶, 전역 변수의 역순 소멸(N-134), 순환 panic 전에 spawn 스레드를 멈춤(N-124) | 5.1.4절. 0.5.13에서는 열려 있다 |
 
 옛 09장의 판단 셋을 다시 본다.
 
@@ -1950,7 +1964,7 @@ average 20 ~ 100) 아래서 했으므로 절대값보다 자릿수만 본다.
 | 0.5.10 판의 항목 | 0.5.13 상태 |
 |---|---|
 | 시작 비용 후보 `initBindLib`의 TinyCC(실행마다 약 1.1 ms) | 0.5.11에서 끝남. 표준 모듈의 extern은 처음 부를 때 묶고 흔한 서명은 내장 트램펄린으로 부른다 |
-| 진단: 'Function body too large.' 류의 둘째 위치 | 0.5.13에서 위치가 하나(5.2절, 실행 확인) |
+| 진단: 'The function body is too large.' 류의 둘째 위치 | 0.5.13에서 위치가 하나(5.2절, 실행 확인) |
 | 10장의 호스트 안전 항목(`meta.load`, 함수 값 `#[bind]`의 error set, spawn과 전역, cte 예산) | 0.5.11에서 닫힘(6절) |
 | 코드 생성의 상수 배 비효율(04장) | 0.5.12의 MIR이 레지스터를 lifetime에 따라 배정하고 복사를 합친다. 트리 경로는 0.5.13에서 삭제 |
 | 스레드를 구조화하는 수단 | 0.5.13의 `s.spawn`. 세션은 `deny_spawn`이라 직접 쓰지는 않는다 |
@@ -1992,7 +2006,7 @@ average 20 ~ 100) 아래서 했으므로 절대값보다 자릿수만 본다.
 | 항목 | 출처 | 메모 |
 |---|---|---|
 | 삼항 · 지역 이름 오타 | 이 장의 5.3절 | 고칠 꼴이 없는 둘. 0.5.13에서도 그대로 |
-| 'Expected exclusive access. There is another active borrow to `self`.' | tars-agent TODO 39행 | 고치는 법을 말하지 않는다. 다음 회차에 나오면 요청 |
+| 'This needs exclusive access to `self`, but another borrow of it is alive.' | tars-agent TODO 39행 | 고치는 법을 말하지 않는다. 다음 회차에 나오면 요청 |
 | `main`이 돌려준 오류의 trace 위치 | 등록부 O-12, `HANDOFF.md` 사용자 결정 대기 | `fn main() -> !void` 안의 `!`가 실패하면 trace가 그 줄이 아니라 `main` 선언 줄(`5:1`)을 가리킨다(실행 확인, 8.7절) |
 | 오류 모아 받기 · 힌트를 모델에게 넘길지 | tars-agent spec 02 열린 것 1 | 켠 회차와 끈 회차를 같은 과제로 비교해 정하기로 함 |
 
@@ -2079,9 +2093,9 @@ Cyber는 호스트 정책으로 일부만 얻는다.
 | 항목 | 0.5.13 | 확인 |
 |---|---|---|
 | CLI에서 raw pointer 역참조의 세그폴트 처리 뒤 'panic: integer does not fit in destination type'이 이어진다. 처리기 안의 2차 panic으로 보인다(등록부 S-3) | 열림. macOS rc=134, Linux musl rc=139 | 실행 확인(5.2절). 원인은 확인하지 않았다 |
-| 코드 생성 단계 오류('Function body too large.')가 라벨 없는 둘째 위치(`1:1`)를 찍는다(S-10의 한 항목) | 닫힘. 위치가 하나다. 고친 커밋은 찾지 않았다 | 실행 확인(0.5.10 바이너리는 둘째 위치가 나옴) |
+| 코드 생성 단계 오류('The function body is too large.')가 라벨 없는 둘째 위치(`1:1`)를 찍는다(S-10의 한 항목) | 닫힘. 위치가 하나다. 고친 커밋은 찾지 않았다 | 실행 확인(0.5.10 바이너리는 둘째 위치가 나옴) |
 | 지역 이름 오타에 제안 없음, 삼항에 'Expected `else`.'만(S-10) | 열림 | 실행 확인(`m19` · `m09`) |
-| resolver 거부 · 없는 모듈 오류에 위치가 없다(S-10) | 열림. `CLCompileError.has_loc`이 false(t7), CLI의 `use nosuch`는 'Import path does not exist: ...' 뒤 `in <파일>`뿐 | 실행 확인 |
+| resolver 거부 · 없는 모듈 오류에 위치가 없다(S-10) | 열림. `CLCompileError.has_loc`이 false(t7), CLI의 `use nosuch`는 'The path `...` does not exist.' 뒤 `in <파일>`뿐 | 실행 확인 |
 | 문장과 같은 깊이의 `.name` 줄에 'Cannot resolve `.upper` here. The expected type is unknown, or it has no such member.'만 나온다. `print(type.of(x))`는 'A compile-time value of the type `type` cannot be expanded here.'(S-10) | 열림 | 실행 확인(`s10_chain.cy` · `s10_typeof.cy`) |
 | `main`이 돌려준 오류의 trace가 `main` 선언 줄을 가리킨다(O-12). `fn main() -> !void` 안의 `load('')!`가 실패하면 `5:1 main`, 같은 식을 최상위에 쓰면 `4:6` | 열림 | 실행 확인(`o12.cy` · `o12b.cy`) |
 | `persist_main` 세션이 eval마다 약 11.2 KiB씩 는다(S-7) | 열림(0.5.10 판 10.6 ~ 10.9 KiB) | 실행 확인(5.1.3절) |
@@ -2089,7 +2103,7 @@ Cyber는 호스트 정책으로 일부만 얻는다.
 | 불러온 모듈의 힙 값 전역(N-135) | 0.5.13에서는 해제된 메모리 읽기(세션은 둘째 eval, 세션 아닌 VM도 둘째 eval). f3dd45bc에서는 panic 뒤 'Cannot use the global `names`: an earlier panic freed its value. ...' | 실행 확인(5.1.4절) |
 | 멈춤 중 호스트의 중단 요청 유실(N-139) | 열림. `VM.stopSpawnedThreads`(`src/vm.zig:611-618`)가 interrupt 플래그를 2로 바꿨다가 값을 보지 않고 0으로 되돌린다. 그 사이의 `cl_vm_interrupt`가 지워진다 | 코드 판독. 경쟁이라 재현을 만들지 못했다 |
 | 세션에서 실패한 템플릿 확장이 다음 입력을 실패시킴(N-131) | 닫힘 | 실행 확인(t18), 회귀 시험 확인(`src/test/modules/cy_session_failed_template.cy`, `behavior_test.zig:1101`에 등록) |
-| unwind 중의 panic(N-143) | 열림 | 실행 확인(5.1.5절) |
+| unwind 중의 panic(N-143) | 열림, 0.5.13 뒤 고침(`c27c6a50`) | 실행 확인(5.1.5절) |
 | 라이브러리 기본 로더의 `hash` · `glob` · `term`이 `use os`에서 실패(N-145) | 열림 | 실행 확인(`host/modprobe.c`) |
 
 문서 불일치. 0.5.10 판은 `project_embedding_agent_loop.md`와 `project_tars_agent_runtime_review.md`가 기본 로더의 모듈을
@@ -2232,7 +2246,7 @@ A: tars-agent ADR 0006의 판정(첫 시도 validate 통과율, direct 대비 �
   `project_program_deinit_order.md`, `project_optional_chaining.md`, `project_backend_server.md`
 - `docs/specs/2026-11-03-generator-and-fiber-coexistence.md`(로드맵 단계 1 = `CL_AWAIT`)
 - `docs/releases/0.4.4.md` · `0.4.5.md` · `0.4.8.md` · `0.4.11.md` ~ `0.4.18.md` · `0.4.21.md` · `0.4.23.md` ·
-  `0.5.10.md` ~ `0.5.13.md`, `unreleased.md`(0.5.13 뒤의 N-124 · N-133 · N-134)
+  `0.5.10.md` ~ `0.5.13.md`, `0.5.14.md`(0.5.13 뒤의 N-124 · N-133 · N-134)
 - `docs/agent-guide.md`, `HANDOFF.md`, `docs/study/10-findings-register.md`(F-01 ~ F-09, F-20 ~ F-24, F-40 ~ F-42, F-54,
   O-10 · O-12 · O-14 · O-15 · O-20, S-3 · S-7 · S-10, N-131 · N-134 · N-135 · N-139 · N-143 · N-145),
   `docs/study/repro/`

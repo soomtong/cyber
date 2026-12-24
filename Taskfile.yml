@@ -278,13 +278,30 @@ tasks:
       - mv docs/docs.html {{.DOCS_OUT}}/docs.html
       - mv docs/api.html {{.DOCS_OUT}}/api.html
       - mv docs/api-site.json {{.DOCS_OUT}}/api.json
-      - ln -sf docs.html {{.DOCS_OUT}}/index.html
-      # The playground, when its wasm was fetched (task playground:wasm).
+      - rm -f {{.DOCS_OUT}}/index.html
+      - cp docs/home.html {{.DOCS_OUT}}/index.html
+      # The playground and the tour, when the wasm was built or fetched (task playground:build, playground:wasm).
       - |
         if [ -f examples/web-playground/cyber.wasm ]; then
           mkdir -p {{.DOCS_OUT}}/play
-          cp examples/web-playground/index.html examples/web-playground/style.css examples/web-playground/*.js examples/web-playground/*.wasm {{.DOCS_OUT}}/play/
+          cp examples/web-playground/*.html examples/web-playground/*.css examples/web-playground/*.js examples/web-playground/tour.md examples/web-playground/*.wasm {{.DOCS_OUT}}/play/
         fi
+
+  docs:check:
+    desc: 'Check the `cy` code blocks of docs/docs.md with `cyber check` against docs/examples-baseline.tsv (src/tools/check_doc_examples.py). `-- --update` rewrites the baseline, `-- --list` prints the failing blocks.'
+    preconditions:
+      - sh: test -x {{.BIN}}
+        msg: '{{.BIN}} is missing; run `task build`.'
+    cmds:
+      - python3 src/tools/check_doc_examples.py {{.CLI_ARGS}}
+
+  tour:check:
+    desc: 'Run the lessons of the tour (examples/web-playground/tour.md) on the WebAssembly build. Needs examples/web-playground/cyber.wasm and node.'
+    preconditions:
+      - sh: test -f examples/web-playground/cyber.wasm
+        msg: 'examples/web-playground/cyber.wasm is missing; run `task playground:build`.'
+    cmds:
+      - node examples/web-playground/check-tour.mjs
 
   docs:serve:
     desc: 'Serve docs/public on http://localhost:8000.'

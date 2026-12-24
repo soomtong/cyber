@@ -32,6 +32,27 @@ body {
     color: var(--accent);
     font-weight: 600;
 }
+.bar a.title {
+    text-decoration: none;
+}
+.bar nav.site {
+    display: flex;
+    gap: 2px;
+}
+.bar nav.site a {
+    color: var(--text);
+    font-size: 14px;
+    padding: 4px 9px;
+    border-radius: 6px;
+    text-decoration: none;
+}
+.bar nav.site a:hover {
+    background-color: #1f1e1b;
+}
+.bar nav.site a.current {
+    color: var(--accent);
+    background-color: #161614;
+}
 .bar .spacer {
     flex: 1;
 }

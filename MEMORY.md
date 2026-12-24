@@ -106,3 +106,4 @@
 - [`str.lower` · `upper` 유니코드](docs/decisions/project_unicode_case.md) — Python · Rust식 전체 매핑과 Final_Sigma, UCD 18.0.0 표, Python 차분
 - [`os.Dir.walk`](docs/decisions/project_os_walk.md) — Zig식 깊이 우선 `Walker`, 정렬 없음, 링크 따라가지 않음
 - [컬렉션 식 기각](docs/decisions/project_collection_expr.md) — comprehension · `map` · `filter` 대신 `for`, 옛 study 11장 3.7에서 옮김
+- 문서 사이트: 첫 화면 · 매뉴얼 · API · playground · tour. 매뉴얼 예제는 기준선 검사(`task docs:check`), tour 수업은 wasm 검사(`task tour:check`). tour 예제는 도메인 모델링 · 함수형 방식(`docs/decisions/project_docs_site.md`)

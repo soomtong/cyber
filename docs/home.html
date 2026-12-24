@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cyber</title>
+    <meta name="description" content="Cyber is a statically typed scripting language on a bytecode VM, for the jobs you would give to Python, Perl or a shell script.">
+    <script>
+    // The manual used to be the front page. An old link with an anchor of the manual goes there.
+    (function () {
+        var hash = location.hash;
+        if (hash.length > 1 && ['#install', '#start', '#why'].indexOf(hash) < 0) location.replace('docs.html' + hash);
+        var t;
+        try { t = localStorage.getItem('cyber-theme'); } catch (e) {}
+        if (t !== 'light' && t !== 'dark') t = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        document.documentElement.dataset.theme = t;
+    })();
+    </script>
+    <style>
+    :root {
+        color-scheme: dark;
+        --bg: #0e0e0d; --bg-raised: #161614; --bg-code: #181816; --bg-hover: #1f1e1b; --border: #2b2926;
+        --text: #e6e2da; --text-muted: #9c968c; --heading: #ffffff;
+        --accent: #ffa430; --accent-soft: #ffc57b; --accent-text: #1a1206; --link: #ffb454;
+        --tok-keyword: #ff8f7d; --tok-string: #9bd68c; --tok-number: #8fc7ff; --tok-comment: #7f7a72; --tok-type: #ffc57b;
+        --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", sans-serif;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    }
+    :root[data-theme="light"] {
+        color-scheme: light;
+        --bg: #fbfaf7; --bg-raised: #f3f1eb; --bg-code: #f4f2ec; --bg-hover: #ebe8e0; --border: #dfdbd2;
+        --text: #27241f; --text-muted: #6d675e; --heading: #14120f;
+        --accent: #b65a00; --accent-soft: #8f4700; --accent-text: #ffffff; --link: #a65200;
+        --tok-keyword: #b53a26; --tok-string: #2c7a1f; --tok-number: #1f5fb0; --tok-comment: #8b857b; --tok-type: #8f4700;
+    }
+    * { box-sizing: border-box; }
+    body {
+        margin: 0;
+        background-color: var(--bg);
+        color: var(--text);
+        font-family: var(--sans);
+        font-size: 1.03rem;
+        line-height: 1.65;
+    }
+    a { color: var(--link); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    .topbar {
+        display: flex; align-items: center; gap: 1rem;
+        height: 3.25rem; padding: 0 1.25rem;
+        border-bottom: 1px solid var(--border);
+    }
+    .topbar .brand { color: var(--accent); font-weight: 700; font-size: 1.1rem; }
+    .topbar nav { display: flex; gap: 0.25rem; margin-left: 0.5rem; overflow-x: auto; }
+    .topbar nav a { color: var(--text); font-size: 0.93rem; padding: 0.3rem 0.65rem; border-radius: 6px; white-space: nowrap; }
+    .topbar nav a:hover { background-color: var(--bg-hover); text-decoration: none; }
+    .spacer { flex: 1; }
+    .icon-button {
+        width: 2.1rem; height: 2.1rem; padding: 0;
+        border: 1px solid var(--border); border-radius: 6px;
+        background: transparent; color: var(--text-muted); font-size: 1rem; cursor: pointer;
+    }
+    .icon-button:hover { color: var(--accent); border-color: var(--accent); }
+
+    .wrap { max-width: 68rem; margin: 0 auto; padding: 0 1.5rem; }
+    .hero {
+        display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 3rem; align-items: center;
+        padding-top: 4.5rem; padding-bottom: 4rem;
+    }
+    .hero h1 {
+        margin: 0 0 1rem; color: var(--heading);
+        font-size: clamp(2.2rem, 4.5vw, 3.3rem); line-height: 1.1; letter-spacing: -0.025em;
+    }
+    .hero h1 span { color: var(--accent); }
+    .hero p { margin: 0 0 1.8rem; max-width: 33rem; color: var(--text-muted); font-size: 1.15rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: 0.7rem; }
+    .action {
+        display: inline-block; padding: 0.6rem 1.15rem;
+        border: 1px solid var(--border); border-radius: 8px;
+        color: var(--text); font-weight: 600; font-size: 0.97rem;
+    }
+    .action:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+    .action.primary { border-color: var(--accent); background-color: var(--accent); color: var(--accent-text); }
+    .action.primary:hover { color: var(--accent-text); filter: brightness(1.08); }
+
+    pre {
+        margin: 0; padding: 1.1rem 1.25rem;
+        border: 1px solid var(--border); border-radius: 10px;
+        background-color: var(--bg-code);
+        font-family: var(--mono); font-size: 0.86rem; line-height: 1.6;
+        overflow-x: auto;
+    }
+    pre .k { color: var(--tok-keyword); }
+    pre .s { color: var(--tok-string); }
+    pre .n { color: var(--tok-number); }
+    pre .c { color: var(--tok-comment); }
+    pre .t { color: var(--tok-type); }
+    code { font-family: var(--mono); font-size: 0.9em; color: var(--accent-soft); }
+
+    section { padding: 3rem 0; border-top: 1px solid var(--border); }
+    h2 { margin: 0 0 0.4rem; color: var(--heading); font-size: 1.55rem; letter-spacing: -0.01em; }
+    .lead { margin: 0 0 1.8rem; max-width: 44rem; color: var(--text-muted); }
+
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+    .card {
+        display: block; padding: 1.1rem 1.2rem;
+        border: 1px solid var(--border); border-radius: 10px;
+        background-color: var(--bg-raised); color: var(--text);
+    }
+    a.card:hover { border-color: var(--accent); text-decoration: none; }
+    .card h3 { margin: 0 0 0.35rem; color: var(--heading); font-size: 1.03rem; }
+    a.card h3 { color: var(--accent); }
+    .card p { margin: 0; color: var(--text-muted); font-size: 0.93rem; line-height: 1.55; }
+
+    .install { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem; }
+    .install h3 { margin: 0 0 0.5rem; color: var(--heading); font-size: 1rem; }
+    .install p { margin: 0.6rem 0 0; color: var(--text-muted); font-size: 0.93rem; }
+
+    footer { padding: 2rem 0 3rem; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 0.88rem; }
+    footer a { margin-right: 1.2rem; }
+
+    @media (max-width: 860px) {
+        .hero { grid-template-columns: minmax(0, 1fr); gap: 2rem; padding-top: 2.5rem; padding-bottom: 2.5rem; }
+        .grid, .install { grid-template-columns: minmax(0, 1fr); }
+        .topbar { gap: 0.5rem; padding: 0 0.75rem; }
+        .topbar nav a { padding: 0.3rem 0.45rem; }
+    }
+    </style>
+</head>
+<body>
+<header class="topbar">
+    <a class="brand" href="index.html">Cyber</a>
+    <nav aria-label="Site">
+        <a href="docs.html">Manual</a>
+        <a href="play/tour.html">Tour</a>
+        <a href="play/">Playground</a>
+        <a href="api.html">API</a>
+        <a href="https://github.com/soomtong/cyber" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+    <span class="spacer"></span>
+    <button id="theme-button" class="icon-button" type="button" aria-label="Switch between the dark and the light theme" title="Theme">&#9680;</button>
+</header>
+
+<main>
+    <div class="wrap hero" id="start">
+        <div>
+            <h1>Scripts that are <span>checked before they run</span>.</h1>
+            <p>Cyber is a statically typed scripting language on a small bytecode VM. It is made for the jobs you would give to Python, Perl or a shell script, and it can be embedded in another program.</p>
+            <div class="actions">
+                <a class="action primary" href="play/tour.html">Take the tour</a>
+                <a class="action" href="play/">Open the playground</a>
+                <a class="action" href="docs.html">Read the manual</a>
+            </div>
+        </div>
+<pre><span class="k">use</span> os
+
+<span class="k">type</span> Entry:
+    name  <span class="t">str</span>
+    lines <span class="t">int</span>
+
+<span class="c">-- A function that can fail returns `!T`.</span>
+<span class="k">fn</span> count(path <span class="t">str</span>) -> !Entry:
+    text := os.read_file(path)!
+    <span class="k">return</span> Entry{name=path, lines=text.lines().len()}
+
+entries := []Entry{}
+<span class="k">for</span> os.args()[<span class="n">1</span>..] |path|:
+    entries += count(path) !<span class="k">else</span> |err|:
+        eprint(<span class="s">'%{path}: %{err}'</span>)
+        <span class="k">continue</span>
+
+entries.sort(|a, b| a.lines > b.lines)
+<span class="k">for</span> entries |e|:
+    print(<span class="s">'%{e.lines.fmt().pad_left(6)} %{e.name}'</span>)</pre>
+    </div>
+
+    <section id="why">
+        <div class="wrap">
+            <h2>What it is like</h2>
+            <p class="lead">Cyber reads like Python. The differences are the things that make a script fail at 3 a.m.: a typo in a name, a value that is missing, an error that nobody looked at.</p>
+            <div class="grid">
+                <div class="card">
+                    <h3>Static types, little ceremony</h3>
+                    <p><code>x := 1</code> declares a variable and infers its type. A type error is reported with its line before the first statement runs.</p>
+                </div>
+                <div class="card">
+                    <h3>Errors are values</h3>
+                    <p>A function that can fail returns <code>!T</code>. The caller passes the error on with <code>!</code>, gives a default with <code>!else</code>, or handles it. It cannot be ignored.</p>
+                </div>
+                <div class="card">
+                    <h3>Nothing is silently missing</h3>
+                    <p>Only a <code>?T</code> can be <code>none</code>. An index out of range and an integer overflow stop the program where they happen.</p>
+                </div>
+                <div class="card">
+                    <h3>No garbage collector</h3>
+                    <p>Values have owners, borrows are checked at compile time, and shared values are reference counted. A file closes when its owner is gone.</p>
+                </div>
+                <div class="card">
+                    <h3>Made for scripting</h3>
+                    <p>The standard modules cover files, processes, JSON, CSV, TOML, regular expressions, time zones, HTTP, hashing and more. One executable, no packages to install.</p>
+                </div>
+                <div class="card">
+                    <h3>Concurrency without colors</h3>
+                    <p>Threads compute in parallel, fibers wait for I/O, and a <code>scope</code> block waits for what it started. A call that waits is written like any other call.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section>
+        <div class="wrap">
+            <h2>Learn</h2>
+            <p class="lead">Start with the tour if you are new. Everything runs in the browser, on the same compiler and VM as the <code>cyber</code> command.</p>
+            <div class="grid">
+                <a class="card" href="play/tour.html">
+                    <h3>Tour</h3>
+                    <p>Short lessons with a task each, from variables to borrows and generators. Each one explains why the language works that way.</p>
+                </a>
+                <a class="card" href="play/">
+                    <h3>Playground</h3>
+                    <p>An editor with examples, completion, diagnostics and a link to share a program.</p>
+                </a>
+                <a class="card" href="docs.html">
+                    <h3>Manual</h3>
+                    <p>The reference for the whole language, with search. Also in the terminal: <code>cyber doc &lt;topic&gt;</code>.</p>
+                </a>
+                <a class="card" href="api.html">
+                    <h3>API reference</h3>
+                    <p>Every function, type and constant of the builtin and standard modules.</p>
+                </a>
+                <a class="card" href="https://github.com/soomtong/cyber/tree/master/examples" target="_blank" rel="noopener">
+                    <h3>Examples</h3>
+                    <p>Complete scripts: converting tables, log statistics, HTTP clients, command-line tools.</p>
+                </a>
+                <a class="card" href="https://github.com/soomtong/cyber/tree/master/docs/releases" target="_blank" rel="noopener">
+                    <h3>Release notes</h3>
+                    <p>What changed in each version. The language still changes before 1.0.</p>
+                </a>
+            </div>
+        </div>
+    </section>
+
+    <section id="install">
+        <div class="wrap">
+            <h2>Install</h2>
+            <p class="lead">The <code>cyber</code> executable is self-contained. It runs on Linux, macOS and Windows.</p>
+            <div class="install">
+                <div>
+                    <h3>Linux and macOS</h3>
+<pre>curl -fsSL https://raw.githubusercontent.com/soomtong/cyber/master/install.sh | bash</pre>
+                    <p>Or download a build for your platform, Windows included, from the <a href="https://github.com/soomtong/cyber/releases">releases</a>.</p>
+                </div>
+                <div>
+                    <h3>Then</h3>
+<pre>cyber hello.cy        <span class="c"># compile and run</span>
+cyber check src/      <span class="c"># compile only, print the errors</span>
+cyber fmt src/        <span class="c"># format in place</span>
+cyber doc strings     <span class="c"># a section of the manual</span>
+cyber                 <span class="c"># the REPL</span></pre>
+                </div>
+            </div>
+        </div>
+    </section>
+</main>
+
+<footer>
+    <div class="wrap">
+        <a href="https://github.com/soomtong/cyber">GitHub</a>
+        <a href="https://github.com/soomtong/cyber/releases">Releases</a>
+        <a href="https://github.com/soomtong/cyber/blob/master/docs/build.md">Building</a>
+        <a href="https://github.com/soomtong/cyber/blob/master/docs/contributing.md">Contributing</a>
+        <span>A fork of <a href="https://github.com/fubark/cyber">fubark/cyber</a>.</span>
+    </div>
+</footer>
+
+<script>
+document.getElementById('theme-button').onclick = function () {
+    var next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('cyber-theme', next); } catch (e) {}
+};
+</script>
+</body>
+</html>

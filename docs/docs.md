@@ -11250,9 +11250,9 @@ You can ask about a name in a declaration of the main source in the same way as 
 
 To find the uses of a symbol in the other sources of a project, compile each of them as the main source. Then call `cl_vm_symbol_refs_to(vm, def_uri, def_pos, &ranges)` with the declaration that `cl_vm_symbol_at` reported.
 
-For completion, two functions list items. Each `CLItem` has a `name`, a one line `detail` and a `kind`:
+For completion, two functions list items. Each `CLItem` has a `name`, a one line `detail`, a `kind` and an `origin`. The origin tells a local, a name of the main source, a name of another module and a builtin apart, so that a host can put the likely names first:
 
-* `cl_vm_members_at(vm, pos, &items)` lists the members of the expression that ends at `pos`: the fields and methods of its type, or what a module or a type declares.
+* `cl_vm_members_at(vm, pos, &items)` lists the members of the expression that ends at `pos`: the fields and methods of its type, or what a module or a type declares. A function without a receiver (`fn str::from_utf8()`) is listed for the type and not for a value of it.
 * `cl_vm_names_at(vm, pos, &items)` lists the names that can be used at `pos`: the locals and parameters of the function around it, what the main source declares and uses, and the builtins.
 
 Source that is being typed usually does not parse. A host therefore compiles a copy without the unfinished part (`v.` as `v`) and asks at the end of the receiver.

@@ -1824,8 +1824,11 @@ test "cl_vm_members_at and cl_vm_names_at list what can be written at a place." 
     try zt.eq(C.ItemField, S.find(items, len, "x").?.kind);
     try zt.eqStr("fn (&Vec2) sum() -> float", C.from_bytes(S.find(items, len, "sum").?.detail));
     try zt.eq(C.ItemMethod, S.find(items, len, "sum").?.kind);
+    try zt.eq(C.OriginMain, S.find(items, len, "sum").?.origin);
     try zt.expect(S.find(items, len, "secret") != null);
     try zt.expect(S.find(items, len, "y") != null);
+    // A function without a receiver is called on the type, not on a value.
+    try zt.expect(S.find(items, len, "zero") == null);
     // Sorted by name.
     for (1..len) |i| {
         try zt.expect(std.mem.order(u8, C.from_bytes(items[i - 1].name), C.from_bytes(items[i].name)) == .lt);
@@ -1839,6 +1842,8 @@ test "cl_vm_members_at and cl_vm_names_at list what can be written at a place." 
     // A builtin type has methods and no hooks or operators in the list.
     len = C.vm_members_at(vm, S.after(src, "print(s", 0), &items);
     try zt.eqStr("fn (&str) len() -> int", C.from_bytes(S.find(items, len, "len").?.detail));
+    try zt.eq(C.OriginBuiltin, S.find(items, len, "len").?.origin);
+    try zt.expect(S.find(items, len, "from_utf8") == null);
     for (items[0..len]) |item| {
         const name = C.from_bytes(item.name);
         try zt.expect(std.ascii.isAlphabetic(name[0]) or name[0] == '_');
@@ -1848,6 +1853,7 @@ test "cl_vm_members_at and cl_vm_names_at list what can be written at a place." 
     len = C.vm_members_at(vm, S.after(src, "print(math", 0), &items);
     try zt.eqStr("fn sqrt(a float) -> float", C.from_bytes(S.find(items, len, "sqrt").?.detail));
     try zt.expect(S.find(items, len, "pi") != null);
+    try zt.eq(C.OriginModule, S.find(items, len, "pi").?.origin);
     len = C.vm_members_at(vm, S.after(src, ":= Color", 0), &items);
     try zt.eq(C.ItemCase, S.find(items, len, "red").?.kind);
     try zt.eqStr("case Color.green", C.from_bytes(S.find(items, len, "green").?.detail));
@@ -1874,6 +1880,10 @@ test "cl_vm_members_at and cl_vm_names_at list what can be written at a place." 
     try zt.eq(C.ItemModule, S.find(items, len, "math").?.kind);
     try zt.eqStr("fn print(x %T)", C.from_bytes(S.find(items, len, "print").?.detail));
     try zt.expect(S.find(items, len, "int") != null);
+    try zt.eq(C.OriginLocal, S.find(items, len, "first").?.origin);
+    try zt.eq(C.OriginMain, S.find(items, len, "add").?.origin);
+    try zt.eq(C.OriginMain, S.find(items, len, "math").?.origin);
+    try zt.eq(C.OriginBuiltin, S.find(items, len, "print").?.origin);
     try zt.expect(S.find(items, len, "v") == null);
     try zt.expect(S.find(items, len, "s") == null);
     len = C.vm_names_at(vm, S.after(src, "total := first", 0), &items);

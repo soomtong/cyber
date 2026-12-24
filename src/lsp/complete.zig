@@ -8,9 +8,10 @@
 //!   1. The rest of the line after the cursor is dropped and the brackets opened on the line are closed.
 //!   2. The line is replaced by the receiver (or the placeholder) alone.
 //!
-//! This is text surgery, not parsing. A completion does not recognize a cursor inside a string or a comment. Patches 1
-//! and 2 drop the `:` of a line that opens a block, so the copy does not parse when the block already has a body.
-//! Signature help finds its call with the tokenizer (`enclosingCall`).
+//! This is text surgery, not parsing. Patches 1 and 2 drop the `:` of a line that opens a block, so the copy does not
+//! parse when the block already has a body.
+//! Signature help finds its call with the tokenizer (`enclosingCall`), and so does a completion the kind of name that its
+//! place takes (`placeOf`).
 //! See docs/specs/2026-11-12-lsp-design.md.
 
 const std = @import("std");
@@ -50,6 +51,12 @@ fn wordEnd(text: []const u8, offset: usize) usize {
     var i = offset;
     while (i < text.len and isIdent(text[i])) i += 1;
     return i;
+}
+
+/// The part of the word at `offset` that is before it.
+pub fn typedAt(text: []const u8, offset_: usize) []const u8 {
+    const offset = @min(offset_, text.len);
+    return text[wordStart(text, offset)..offset];
 }
 
 fn lineStart(text: []const u8, offset: usize) usize {
@@ -222,7 +229,7 @@ pub fn patchCompletion(alloc: std.mem.Allocator, text: []const u8, offset_: usiz
     const offset = @min(offset_, text.len);
     const start = wordStart(text, offset);
     const end = wordEnd(text, offset);
-    const kind: Kind = if (start > 0 and text[start - 1] == '.') .member else .scope;
+    const kind: Kind = if (afterDot(text, start)) .member else .scope;
     // A number is not a name: `1.` and `12|` complete nothing.
     if (kind == .scope and start < offset and std.ascii.isDigit(text[start])) return null;
     if (kind == .member) {
@@ -292,6 +299,138 @@ pub fn patchCompletion(alloc: std.mem.Allocator, text: []const u8, offset_: usiz
     return .{ .kind = kind, .text = try out.toOwnedSlice(alloc), .pos = pos };
 }
 
+/// What a name at the cursor would be. It decides the order of a completion list (`rank.zig`), and what is in the list
+/// only where it is certain: `none` and `use_`.
+pub const Place = enum {
+    /// In a comment or a string: nothing is completed.
+    none,
+    /// After `use`: the name of a module.
+    use_,
+    /// After `expr.`.
+    member,
+    /// `x in|`, `-> in|`, `[]in|`, `Map[st|`.
+    type,
+    /// The first word of a statement.
+    stmt,
+    /// Anywhere else: an operand, an argument.
+    value,
+};
+
+/// Whether a name that starts at `start` is a member: the `.` before it is not the end of a range (`0..n`).
+fn afterDot(text: []const u8, start: usize) bool {
+    return start > 0 and text[start - 1] == '.' and !(start > 1 and text[start - 2] == '.');
+}
+
+/// Whether the text between the last token and `start` begins a comment.
+fn commentAfter(text: []const u8, last: cy.tokenizer.Token, start: usize) bool {
+    // The `end` of an indent token is a width. No comment is before it on its line.
+    const last_end = if (last.tag() == .indent) 0 else last.data.end;
+    if (last_end >= start) return false;
+    return std.mem.find(u8, text[@max(last_end, lineStart(text, start))..start], "--") != null;
+}
+
+/// The place of the word at `offset`, from the tokens before it. A wrong guess between `type`, `stmt` and `value` only
+/// makes the order of the list worse.
+pub fn placeOf(alloc: std.mem.Allocator, text: []const u8, offset_: usize) !Place {
+    const start = wordStart(text, @min(offset_, text.len));
+    var tokenizer = cy.Tokenizer.init(alloc, text[0..start]);
+    defer tokenizer.deinit();
+    tokenizer.ignoreErrors = true;
+    tokenizer.tokenize() catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        // See `enclosingCall`.
+        else => {
+            if (inComment(text, start)) return .none;
+            return if (afterDot(text, start)) .member else .value;
+        },
+    };
+    const tokens = tokenizer.tokens.items;
+    if (tokens.len == 0) return if (inComment(text, start)) .none else .stmt;
+    const last = tokens[tokens.len - 1];
+    if (commentAfter(text, last, start)) return .none;
+    // A string that is still open is one error token up to the cursor.
+    if (last.tag() == .err and last.data.end == start) return .none;
+    if (afterDot(text, start)) return .member;
+    return placeAfter(text, tokens, start);
+}
+
+/// The place of a name that starts at `start_`, right after `tokens_`.
+fn placeAfter(text: []const u8, tokens_: []const cy.tokenizer.Token, start_: usize) Place {
+    // `&T`, `!T` and the borrow `&x`, `!x`: what is before the sigils tells.
+    var tokens = tokens_;
+    var start = start_;
+    while (tokens.len > 0) {
+        const sigil = tokens[tokens.len - 1];
+        if ((sigil.tag() != .ampersand and sigil.tag() != .bang) or sigil.data.end != start) break;
+        tokens = tokens[0 .. tokens.len - 1];
+        start = sigil.pos();
+    }
+    const place = placeAfterToken(text, tokens, start);
+    return if (start != start_ and place != .type) .value else place;
+}
+
+fn placeAfterToken(text: []const u8, tokens: []const cy.tokenizer.Token, start: usize) Place {
+    if (tokens.len == 0) return .stmt;
+    const before = tokens[0 .. tokens.len - 1];
+    const last = tokens[tokens.len - 1];
+    const tight = last.data.end == start;
+    switch (last.tag()) {
+        // `use math`, but `base use Base` embeds a type and `type Title(use str)` wraps one.
+        .use_k => return if (before.len == 0) .use_ else switch (before[before.len - 1].tag()) {
+            .new_line, .indent, .minus => .use_,
+            else => .type,
+        },
+        .fn_k, .minus_right_angle, .caret => return .type,
+        // `x T`, `const x T`, `fn foo(x T`. A keyword is a token of its own.
+        .ident, .void_k => return .type,
+        // `[]T`, `[4]T`.
+        .right_bracket => return if (tight) .type else .value,
+        .question => return if (tight) .type else .value,
+        // `x %T`, but `a % b`.
+        .percent => return if (tight and !(before.len > 0 and before[before.len - 1].data.end == last.pos())) .type else .value,
+        .new_line, .indent => return if (openBracket(tokens) == null) .stmt else .value,
+        .colon => return if (openBracket(tokens) == null) .stmt else .value,
+        .left_paren, .left_bracket, .comma => {
+            const open = if (last.tag() == .comma) openBracket(before) orelse return .value else before.len;
+            return if (takesTypes(text, tokens, open)) .type else .value;
+        },
+        else => return .value,
+    }
+}
+
+/// The index of the innermost bracket that `tokens` leave open. Null if there is none.
+fn openBracket(tokens: []const cy.tokenizer.Token) ?usize {
+    var depth: usize = 0;
+    var i = tokens.len;
+    while (i > 0) {
+        i -= 1;
+        switch (tokens[i].tag()) {
+            .right_paren, .right_bracket, .right_brace => depth += 1,
+            .left_paren, .left_bracket, .space_left_bracket, .left_brace, .stringt_expr => {
+                if (depth == 0) return i;
+                depth -= 1;
+            },
+            // A declaration starts at the first column, outside of any bracket: one that is open there was not closed
+            // where it should have been.
+            .fn_k, .type_k => if (i > 0 and tokens[i - 1].tag() == .new_line) return null,
+            else => {},
+        }
+    }
+    return null;
+}
+
+/// Whether the items in the bracket at `open` are types: `fn(int, str)`, the receiver `fn (&T)`, `Map[str, int]`.
+fn takesTypes(text: []const u8, tokens: []const cy.tokenizer.Token, open: usize) bool {
+    if (open == 0) return false;
+    const callee = tokens[open - 1];
+    return switch (tokens[open].tag()) {
+        .left_paren => callee.tag() == .fn_k,
+        // Templates have an upper case name by convention.
+        .left_bracket => callee.tag() == .ident and callee.data.end == tokens[open].pos() and std.ascii.isUpper(text[callee.pos()]),
+        else => false,
+    };
+}
+
 pub const Call = struct {
     /// The end of the name that is called: the offset of its `(`.
     callee_end: usize,
@@ -317,11 +456,7 @@ pub fn enclosingCall(alloc: std.mem.Allocator, text: []const u8, offset_: usize)
     const tokens = tokenizer.tokens.items;
     // Everything but spaces and comments is in a token. A string still open at the cursor is one token, whatever it
     // holds.
-    const last_end = if (tokens.len > 0) tokens[tokens.len - 1].data.end else 0;
-    if (last_end < offset) {
-        const rest = text[@max(last_end, lineStart(text, offset))..offset];
-        if (std.mem.find(u8, rest, "--") != null) return null;
-    }
+    if (tokens.len == 0 or commentAfter(text, tokens[tokens.len - 1], offset)) return null;
     var depth: usize = 0;
     var commas: u32 = 0;
     var i = tokens.len;
@@ -503,6 +638,106 @@ fn expectPatch(text: []const u8, attempt: usize, kind: Kind, expected: []const u
     try t.expectEqualStrings(expected, marked);
 }
 
+test "The place of a completion is told from the tokens before it." {
+    const t = std.testing;
+    const cases = [_]struct { Place, []const u8 }{
+        // The first word of a statement, also of one after a `:` or a closed bracket.
+        .{ .stmt, "" },
+        .{ .stmt, "pr" },
+        .{ .stmt, "x := 1\n" },
+        .{ .stmt, "fn f():\n    re" },
+        .{ .stmt, "if a: pr" },
+        .{ .stmt, "f(1,\n    2)\npr" },
+        // A bracket left open in the declaration before.
+        .{ .stmt, "x := f(1\n\nfn g():\n    pr" },
+        // An operand.
+        .{ .value, "x := a" },
+        .{ .value, "print(a" },
+        .{ .value, "print(1, a" },
+        .{ .value, "print(1,\n    a" },
+        .{ .value, "x := 1 + a" },
+        .{ .value, "x := a % b" },
+        .{ .value, "x := ys[i" },
+        .{ .value, "print(&a" },
+        .{ .value, "if !a" },
+        .{ .value, "return a" },
+        .{ .value, "xs := [a, b" },
+        .{ .value, "print('%{a" },
+        .{ .value, "print('%{a}', b" },
+        .{ .value, "print('a -- b', c" },
+        .{ .value, "print(x) -- say 'it\ny := a" },
+        // A type.
+        .{ .type, "fn foo(s s" },
+        .{ .type, "fn foo(s int, t s" },
+        .{ .type, "fn foo() -> i" },
+        .{ .type, "fn foo() -> !i" },
+        .{ .type, "fn foo() -> ?&i" },
+        .{ .type, "fn (V" },
+        .{ .type, "fn (&V" },
+        .{ .type, "fn V" },
+        .{ .type, "type P:\n    x i" },
+        .{ .type, "x ?i" },
+        .{ .type, "x ^P" },
+        .{ .type, "x &P" },
+        .{ .type, "x []i" },
+        .{ .type, "x := []i" },
+        .{ .type, "x [4]i" },
+        .{ .type, "x Map[s" },
+        .{ .type, "x Map[str, i" },
+        .{ .type, "x fn(i" },
+        .{ .type, "x fn(int, &i" },
+        .{ .type, "fn f(x %T" },
+        .{ .type, "const limit i" },
+        // After a `.`, also on the next line.
+        .{ .member, "x := v." },
+        .{ .member, "x := v.le" },
+        .{ .member, "x := v\n    .le" },
+        .{ .member, "print('%{v.le" },
+        .{ .member, "'a'.le" },
+        // The name of a module.
+        .{ .use_, "use " },
+        .{ .use_, "x := 1\nuse ma" },
+        .{ .use_, "-use ma" },
+        // An embedded type and a newtype.
+        .{ .type, "type B:\n    a use A" },
+        .{ .type, "type Title(use s" },
+        // A range, and a `.` that does not touch the name.
+        .{ .value, "for 0..n" },
+        .{ .value, "x := v. l" },
+        // A comment and a string that is still open.
+        .{ .none, "-- a" },
+        .{ .none, "-- a.b" },
+        .{ .none, "x := 1 -- a" },
+        .{ .none, "fn f():\n    -- a" },
+        .{ .none, "fn f():\n\t-- a" },
+        .{ .none, "fn f():\n\tx := 1\n\t-- x.a" },
+        .{ .none, "print('a" },
+        .{ .none, "print('a.b" },
+        .{ .none, "print(\"a b" },
+        .{ .none, "print(`a b" },
+        .{ .none, "x := '''a\nb" },
+        .{ .none, "print('%{x} b" },
+        .{ .none, "use 'fi" },
+        // The tokenizer stops at the number. The bytes tell what they can.
+        .{ .none, "x := 0b2\n-- a" },
+        .{ .member, "x := 0b2\ny := v.a" },
+        .{ .value, "x := 0b2\ny := a" },
+    };
+    for (cases) |case| {
+        errdefer std.debug.print("at the end of: {s}\n", .{case[1]});
+        const got = try placeOf(t.allocator, case[1], case[1].len);
+        try t.expectEqual(case[0], got);
+        // What follows the cursor does not count.
+        const more = try std.mem.concat(t.allocator, u8, &.{ case[1], "n := 1\n" });
+        defer t.allocator.free(more);
+        try t.expectEqual(case[0], try placeOf(t.allocator, more, case[1].len));
+    }
+    // A run of sigils takes no stack.
+    const sigils = try std.mem.concat(t.allocator, u8, &.{ "x := ", &@as([100000]u8, @splat('!')), "a" });
+    defer t.allocator.free(sigils);
+    try t.expectEqual(.value, try placeOf(t.allocator, sigils, sigils.len));
+}
+
 test "A completion is asked on source that is patched around the cursor." {
     const t = std.testing;
     const p = placeholder;
@@ -571,6 +806,7 @@ test "The call around the cursor and the parameters of a signature." {
     try t.expectEqual(@as(u32, 1), call.arg);
     // A cursor in a comment is in no call. `--` in a string that is still open is not a comment.
     try t.expectEqual(@as(?Call, null), try enclosingCall(alloc, "-- add(1, ", 10));
+    try t.expectEqual(@as(?Call, null), try enclosingCall(alloc, "add(1,\n\t-- 2, ", 14));
 
     // The `%{` of a string opens what its `}` closes, a `--` in a string that ended is no comment, and a keyword can
     // be the name of a function.

@@ -718,6 +718,12 @@ fn toItems(vm: *cy.VM, items: []const cy.refs.Item, out: *[*c]const C.Item) usiz
                 .other => C.ItemOther,
                 .method => C.ItemMethod,
             },
+            .origin = switch (item.origin) {
+                .local => C.OriginLocal,
+                .main => C.OriginMain,
+                .module => C.OriginModule,
+                .builtin => C.OriginBuiltin,
+            },
         };
     }
     out.* = res.ptr;

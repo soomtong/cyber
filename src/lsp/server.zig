@@ -12,6 +12,7 @@ const cli = @import("../cli.zig");
 const position = @import("position.zig");
 const symbols = @import("symbols.zig");
 const complete = @import("complete.zig");
+const rank = @import("rank.zig");
 const workspace = @import("workspace.zig");
 const assist = @import("assist.zig");
 
@@ -1135,14 +1136,17 @@ pub const Server = struct {
     }
 
     /// Replies with the members of the receiver or the names in scope, as the compiler lists them. The source around
-    /// the cursor is patched until it parses (`complete.zig`). The client filters the list by what is typed.
+    /// the cursor is patched until it parses (`complete.zig`). The client filters the list by what is typed and orders it
+    /// by `sortText` (`rank.zig`).
     fn onCompletion(self: *Server, arena: std.mem.Allocator, id: ?Value, params: Value) !void {
         const doc = try self.docOf(params);
         const offset = try self.offsetOf(doc, params);
+        const place = try complete.placeOf(arena, doc.text, offset);
 
         var items: []const c.Item = &.{};
+        if (place == .use_) items = &std_module_items;
         var attempt: usize = 0;
-        while (attempt < complete.num_attempts) : (attempt += 1) {
+        while (place != .none and place != .use_ and attempt < complete.num_attempts) : (attempt += 1) {
             const patch = (try complete.patchCompletion(arena, doc.text, offset, attempt)) orelse continue;
             if (!self.compilePatched(doc, patch.text)) continue;
             var ptr: [*c]const c.Item = null;
@@ -1154,6 +1158,7 @@ pub const Server = struct {
             items = ptr[0..len];
             break;
         }
+        const typed = complete.typedAt(doc.text, offset);
 
         var b: Builder = undefined;
         b.init(self.alloc);
@@ -1174,6 +1179,9 @@ pub const Server = struct {
             try jw.write(completionKind(item));
             try jw.objectField("detail");
             try jw.write(c.from_bytes(item.detail));
+            try jw.objectField("sortText");
+            // The client compares the texts, so every rank has the same number of digits.
+            try jw.print("\"{x:0>8}\"", .{rank.rank(place, item, typed)});
             try jw.endObject();
         }
         try jw.endArray();
@@ -1181,6 +1189,20 @@ pub const Server = struct {
         try jw.endObject();
         try self.send(&b);
     }
+
+    /// What can follow `use`.
+    const std_module_items = b: {
+        var items: [cli.std_mod_names.len]c.Item = undefined;
+        for (cli.std_mod_names, 0..) |mod, i| {
+            items[i] = .{
+                .name = c.to_bytes(mod),
+                .detail = c.to_bytes("module " ++ mod),
+                .kind = c.ItemModule,
+                .origin = c.OriginModule,
+            };
+        }
+        break :b items;
+    };
 
     /// `CompletionItemKind` of the protocol.
     fn completionKind(item: c.Item) u8 {

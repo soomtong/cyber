@@ -681,7 +681,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.16-dev 810-f42afd5</span>
+    <span class="version">v0.5.16-dev 819-338d318</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -929,7 +929,7 @@ fn words(text str) -&gt; int:
 
 a := 123   -- This is a comment on the same line as a statement.
 </code></pre>
-<p><code>#</code> does not start a comment. A <code>#</code> followed by a space or the end of the line is a parse error that says to use <code>--</code>.</p>
+<p><code>#</code>, <code>//</code> and <code>/*</code> do not start a comment. A <code>#</code> followed by a space or the end of the line is a parse error that says to use <code>--</code>, and so are <code>//</code> and <code>/*</code> outside of a string.</p>
 <h2 id="blocks"><a class="anchor" href="#blocks" aria-hidden="true" tabindex="-1">#</a>Blocks</h2>
 <p>Some statements can start a new block with a colon.
 The first statement in a new block must be indented further.
@@ -1270,7 +1270,7 @@ print((1250 * 7 + 50) / 100)  --&gt; 88   (87.5 rounded to the nearest)
 <li>The comparison recurses for composite types.</li>
 <li>For the <code>str</code> type, the underlying bytes are compared for equality.</li>
 <li>Slices (<code>[]T</code>), spans (<code>[&amp;]T</code>), <code>Array</code> and fixed-size arrays (<code>[N]T</code>) compare their elements. They are equal when they have the same length and each pair of elements is <code>==</code>, whether or not they share a buffer.</li>
-<li>For reference types, the comparison checks that the two references point to the same value.</li>
+<li>For reference types, the comparison checks that the two references point to the same value. To compare the values, write <code>a.* == b.*</code>.</li>
 <li>A type that declares a <code>==</code> method (see <a href="#operator-methods" title="">Operator methods</a>) compares with it, even as a field, an element or a payload.</li>
 </ul>
 <p><code>a != b</code> is <code>!(a == b)</code>.</p>
@@ -10033,9 +10033,9 @@ if (cl_vm_symbol_at(vm, pos, &amp;info)) {
 <p><code>cl_vm_symbol_refs(vm, pos, &amp;ranges)</code> finds the places in the main source that name the same thing as the name at <code>pos</code>. It returns their number and sets <code>ranges</code> to them. The places are the uses and, if the thing is declared in the main source, the name in the declaration. Uses in other modules are not found.</p>
 <p>You can ask about a name in a declaration of the main source in the same way as about a use of it.</p>
 <p>To find the uses of a symbol in the other sources of a project, compile each of them as the main source. Then call <code>cl_vm_symbol_refs_to(vm, def_uri, def_pos, &amp;ranges)</code> with the declaration that <code>cl_vm_symbol_at</code> reported.</p>
-<p>For completion, two functions list items. Each <code>CLItem</code> has a <code>name</code>, a one line <code>detail</code> and a <code>kind</code>:</p>
+<p>For completion, two functions list items. Each <code>CLItem</code> has a <code>name</code>, a one line <code>detail</code>, a <code>kind</code> and an <code>origin</code>. The origin tells a local, a name of the main source, a name of another module and a builtin apart, so that a host can put the likely names first:</p>
 <ul>
-<li><code>cl_vm_members_at(vm, pos, &amp;items)</code> lists the members of the expression that ends at <code>pos</code>: the fields and methods of its type, or what a module or a type declares.</li>
+<li><code>cl_vm_members_at(vm, pos, &amp;items)</code> lists the members of the expression that ends at <code>pos</code>: the fields and methods of its type, or what a module or a type declares. For a value, a function of its type is listed if it has a receiver or its first parameter takes the value (<code>fn P::twice(p P)</code>, called as <code>p.twice()</code>). <code>str::from_utf8(slice []byte)</code> is listed for the type only.</li>
 <li><code>cl_vm_names_at(vm, pos, &amp;items)</code> lists the names that can be used at <code>pos</code>: the locals and parameters of the function around it, what the main source declares and uses, and the builtins.</li>
 </ul>
 <p>Source that is being typed usually does not parse. A host therefore compiles a copy without the unfinished part (<code>v.</code> as <code>v</code>) and asks at the end of the receiver.</p>
@@ -10358,6 +10358,20 @@ belongs to the script: <code>cyber main.cy --version</code> runs <code>main.cy</
 <pre><code class="language-bash">&gt; a := 'a is now a string'
 &gt; a
 `str` 'a is now a string'
+</code></pre>
+<p>A type or a function can be declared again too. What earlier inputs made keeps the earlier declaration: a variable keeps the old type, and a function goes on calling the old function and taking the old type. Where the two types meet, the error says which one is the earlier:</p>
+<pre><code class="language-bash">&gt; type P:
+    | x int
+    |
+&gt; fn sum(p P) -&gt; int:
+    | return p.x
+    |
+&gt; type P:
+    | x int
+    | y int
+    |
+&gt; sum(P{x=1, y=2})
+CompileError: Expected argument `P`, found `P`, when calling `fn sum(P) -&gt; int`. The expected `P` is from an earlier input. `P` was declared again since. Declare or make again what has the earlier one.
 </code></pre>
 <p>Top level variables are carried over to the next input by moving their values. A top level variable cannot have a borrow type such as <code>&amp;T</code> or <code>[&amp;]T</code>, because the borrow would keep pointing at the old location. Use an owned type, or declare the borrow inside a block:</p>
 <pre><code class="language-bash">&gt; sp := [&amp;]int{1, 2}

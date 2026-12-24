@@ -218,13 +218,13 @@ Expressions and statements can nest at most 256 levels. Deeper code is the error
 * The links of a chain of arithmetic or bitwise operators such as `a + b + c` are not levels. Such a chain can have about 990 operands, the limit of the parser.
 * A chain whose operators call functions (`str` `+`, an operator method) also keeps a hidden temporary for each operator. It stops at the locals limit, about 250 operands.
 
-A struct can have at most 255 fields, and a choice at most 256 cases. A value type (a struct, a vector `[N]T`, an option, a result or a choice) can be at most 65535 bytes: `[8191]int` and `[65535]byte` are the largest vectors. A larger type is the error 'The type `X` is too large: N bytes. ...'.
+A struct can have at most 255 fields, and a choice at most 256 cases. A value type (a struct, a vector `[N]T`, an option, a result or a choice) can be at most 65535 bytes: `[8191]int` and `[65535]byte` are the largest vectors. A larger type is the error 'The type `X` is too large: it has N bytes, and a value can have at most 65535. ...'.
 
 A list, map or set literal has no such size limit. Elements past 65535 bytes go into a list on the heap, so a script can carry a table of 100000 constant entries. Elements that call functions compile more slowly, and a large literal in the body of a loop can pass the branch limit above.
 
 Two kinds of literal keep the 65535-byte limit:
-* A span literal kept in a local (`sp := [&]int{...}`), whose elements live in the function frame. The error is 'A span literal kept in a local holds its elements in the function frame ...'.
-* A literal of elements that cannot be copied (`Array[Array[int]]{...}`). The error is 'The literal has N elements of `T`. A literal of elements that can not be copied holds them in the function frame ...'.
+* A span literal kept in a local (`sp := [&]int{...}`), whose elements live in the function frame. The error is 'A span literal that a local keeps holds its elements in the function frame, ...'.
+* A literal of elements that cannot be copied (`Array[Array[int]]{...}`). The error is 'The literal has N elements of `T`. Elements that cannot be copied are held in the function frame, ...'.
 
 ### `var` declaration.
 When a local variable is declared with `var`, a type specifier is required. `var a = 123` is an error that points to `a := 123`: 'Expected a type for the variable. Write `a := 123` to infer the type, or `var a T = 123`.'
@@ -401,7 +401,7 @@ Fields[0].rename('x')  --> error: Cannot exclusively borrow a part of the consta
 A slice cannot be a constant. Its copies share one buffer until it grows, so a change through one copy would show in the others. The error suggests the fixed array of the same length, and the language server offers that edit. Use `global` for a list that changes:
 ```cy
 const names = []str{'a', 'b'}
---> error: A slice cannot be a constant: its copies share one buffer. Use a fixed array `[2]str`, ...
+--> error: A slice cannot be a constant, because its copies share one buffer. Use a fixed array `[2]str`, ...
 ```
 
 A constant can also be declared in a function body or a block. It is visible from its declaration to the end of its block, like a local variable, so a table that only one function reads stays next to that function:
@@ -574,7 +574,7 @@ print((1250 * 7 + 50) / 100)  --> 88   (87.5 rounded to the nearest)
 The following comparison operators are supported and evaluate to a [Boolean](#booleans) value.
 
 The `==` equals operator returns true if the two values are equal. How the values compare depends on their type:
-* Primitive values compare with their underlying bytes.
+* Integers, booleans and other primitive values compare with their underlying bytes. A `float` compares as a number: `0.0 == -0.0` is `true`, and NaN is not equal to itself.
 * The comparison recurses for composite types.
 * For the `str` type, the underlying bytes are compared for equality.
 * Slices (`[]T`), spans (`[&]T`), `Array` and fixed-size arrays (`[N]T`) compare their elements. They are equal when they have the same length and each pair of elements is `==`, whether or not they share a buffer.
@@ -585,7 +585,6 @@ The `==` equals operator returns true if the two values are equal. How the value
 ```cy
 1 == 1          --> true
 1 == 2          --> false
-1 == true       --> false
 
 a := 'abc'
 a == 'abc'      --> true
@@ -800,12 +799,12 @@ f := -1.0
 print(r64(f))                     --> panic: The conversion to `r64` would lose data.
 ```
 
-String literals evaluate as their UTF-8 codepoint if the target integer type is big enough:
+A string literal of one character evaluates as its Unicode code point if the target integer type is big enough:
 ```cy
 -- Success.
 var a int = '🐶'
 
--- error: Expected `byte`, found `str`.
+-- error: Expected type `byte`, found `str`.
 var b byte = '🐶'
 
 -- Success.
@@ -930,7 +929,7 @@ Strings and other values can be converted to a `float` by using the type as a fu
 a := '12.3'
 b := float(a) 
 ```
-`float(s)` also gives 0 for a string that is not a number. `float.parse` (and `f32.parse`) returns `!float` and gives
+`float(s)` also gives 0 for a string that is not a number. `float.parse` returns `!float` (`f32.parse` returns `!f32`) and gives
 `error.InvalidCharacter` instead. It reads `'1.5'`, `'-2'`, `'1e3'`, `'inf'` and `'nan'`, and does not allow spaces around the number:
 ```cy
 x := float.parse('1.5') !else 0.0
@@ -954,7 +953,7 @@ print(3)                --> 3
 
 Float types can perform [arithmetic](#arithmetic-operators) and [comparison](#comparison-operators) operations.
 
-A comparison with NaN is `false`. To turn NaN away as well, write a check as the range that a value must be in, and negate it as a whole. The check `x <= 0 or x > max` would let NaN through:
+A comparison with NaN is `false`, except `!=`, which is `true`. To turn NaN away as well, write a check as the range that a value must be in, and negate it as a whole. The check `x <= 0 or x > max` would let NaN through:
 ```cy
 x := float.parse(text.trim()) !else return none
 if !(x > 0 and x <= max):
@@ -995,7 +994,7 @@ s := `abc🦊xyz🐶`
 
 A raw string takes its characters as they are, so the backtick character cannot be escaped:
 ```cy
--- ParseError.
+-- TokenError.
 s := `abc`xyz`
 ```
 
@@ -1223,7 +1222,7 @@ print(text[..start].count('\n') + 1) --> 2
 ```
 
 ### Splitting and trimming.
-`split(sep)` cuts a string at each `sep` into a slice. `trim()` takes the white space off both ends, and `trim_left(chars)` and `trim_right(chars)` take off the given runes. Together they read the fields of a line of input:
+`split(sep)` cuts a string at each `sep` into a slice. `trim()` takes the white space off both ends, and `trim_left` and `trim_right` with a list of characters (`trim_left({'-', ' '})`) take those off one end. Together they read the fields of a line of input:
 ```cy
 parts := '7:30:05'.split(':')
 print(parts)                  --> {'7', '30', '05'}
@@ -1326,7 +1325,7 @@ name := 'Rex'
 points := 123
 title := 'Scoreboard: %{name} %{points}'
 ```
-String templates cannot contain nested string templates: `'%{'L%{n}'.len()}'` is an error. Assign the inner template to a variable first. The expression inside `%{}` is code, so it cannot contain a backslash escape such as `\"`. Write a string there with the other quote: `"%{f('b')}"`.
+String templates cannot contain nested string templates: `'%{'L%{n}'.len()}'` is an error. Assign the inner template to a variable first. The expression inside `%{}` is code, so it cannot contain a backslash escape such as `\"` outside of a string. Write a string there with the other quote: `"%{f('b')}"`.
 
 `to_print_string` renders a struct as a record literal with its type name, a choice as its case with the payload, and a slice or vector as its elements. A string nested in one of those keeps its quotes:
 ```cy
@@ -1701,7 +1700,7 @@ elems << Stateful()
 elems << Stateful()
 
 elems[3] = Stateful()
---> panic: Out of bounds.
+--> panic: The index 3 is out of bounds.
 ```
 
 A partial vector has no `==`: `a == b` is the compile error '`[..4]Stateful` has no `==` operator.' Compare the elements one by one.
@@ -1980,7 +1979,7 @@ while a variable keeps a borrow into the elements of a slice whose elements are 
 xs := [][]str{{'a', 'b'}, {'c'}}
 t := &xs[0][0]
 v := xs[0..1]
-v[0] = {'z'}   --> panic: Cannot change `v[0]` while a local borrows `xs[0][0]`, which shares its memory: ...
+v[0] = {'z'}   --> panic: Cannot change `v[0]` while a local borrows `xs[0][0]`, which shares its memory, ...
 ```
 The check is by the elements that a slice sees, not by the one element. Writing another element of the copy panics too,
 just as writing another element through the same name is a compile error. A `&&` call panics even when the method
@@ -2030,7 +2029,8 @@ print(xs)         --> {3, 1, 2}
 ```
 
 A slice that holds its buffer alone resizes in place without copying. A loop of `append` or `+=` takes amortized constant
-time per element, while a loop of `xs = xs + v` copies the slice every time.
+time per element, and so does `xs = xs + v` when `xs` is a local. For a global or through a `&&[]T`, `xs = xs + v`
+copies the slice every time.
 
 `ensure_cap(n)` makes room for `n` elements in all (not `n` more), so appends up to that length do not move the elements
 again. The length and the elements stay as they were. A slice that shares its buffer gets its own copy, as the first
@@ -2071,7 +2071,7 @@ print(log.pop().?)      --> !
   (`g += f()!` when `f` returns an error) leaves the global as it was.
 - The place is found after the arguments, like the place of an assignment. When `next` in `R.xs.append(next())`,
   `R.xs << next()` or `R.m[k] = next()` assigns the global `R ^T`, the value goes to the new object.
-- An argument that borrows the same global cannot be evaluated first: `g.append(g)` is the compile error 'The method
+- An argument that borrows the same global cannot be evaluated first: `g.append(g.span())` is the compile error 'The method
   takes `g` out while it runs, so this argument cannot read `g`. Read it into a local first.' Another field of the same
   global is fine: `st.xs.append(st.ys)`.
 - Code that runs inside the method and reads the global by its name sees the empty list. The methods of `Slice` and
@@ -2159,7 +2159,7 @@ What a span can do follows from it being a view:
 | Use for | storing data | lending elements to a function |
 
 ### Passing a slice to a function.
-A function takes a slice in one of four forms. Pick the one that says what the function does with it:
+A function takes a slice in one of five forms. Pick the one that says what the function does with it:
 
 | Parameter | Call | The function can |
 | --- | --- | --- |
@@ -2660,7 +2660,7 @@ A field is assigned in a place: a variable, a field or an element of one, or a v
 Through a reference the write stays, so `get_ref().x = 1` is valid for a `^Vec2` or a `&&Vec2` result.
 
 ### Default field values.
-Struct initialization requires all fields to be specified, unless a default value was declared. Default field values must be **const expressions**:
+Struct initialization requires all fields to be specified, unless a default value was declared. A default field value is an expression that is evaluated for each initializer that leaves the field out:
 ```cy
 type Vec2:
     x float = 0
@@ -2950,7 +2950,7 @@ c.add(2)
 print(first.*)
 ```
 
-A method that implements a [trait](#traits) method takes `&T`. A `&&T` method does not implement a trait method. See [Receivers of trait methods](#receivers-of-trait-methods).
+A method that implements a [trait](#traits) method takes `&T`. A receiver by value, as `^T` or as `sink T` works only for a template constraint. A `&&T` method does not implement a trait method. See [Receivers of trait methods](#receivers-of-trait-methods).
 
 ### Operator methods.
 Most operators are implemented as type methods.
@@ -3258,7 +3258,7 @@ print(u)                 --> UserId{42}
 print(find(u))           --> user 42
 find(OrderId{42})        --> error: Expected argument `UserId`, found `OrderId`, ...
 ```
-`int(u)`, `float(m)`, `str(n)` and the other number conversions give back the field of a newtype that wraps that type. Converting a newtype of another type is a compile error: `float(u)` is 'Cannot convert `UserId` to `float`: the newtype wraps another type. Convert its field, `x.0`.' Only the unnamed field converts. The field of `type Secs(n float)` is read as `s.n`.
+`int(u)`, `float(m)`, `str(n)` and the conversions of the other number types give back the field of a newtype that wraps that type. Converting a newtype of another type is a compile error: `float(u)` is 'Cannot convert `UserId` to `float`: the newtype wraps another type. Convert its field, `x.0`.' Only the unnamed field converts. The field of `type Secs(n float)` is read as `s.n`.
 
 To let other modules make the value only through a function that checks it, declare the field private and give the type's module that function. Other modules cannot read `.0` or convert the value either, so the module gives a method for that:
 ```cy
@@ -3298,7 +3298,7 @@ a + 2                    --> error: Expected type `Meters`, found `int`.
 
 The operators work like declared methods. A `<` listed in `Ops` sorts the newtype with `sort()` and finds it with `max()`. The operators also work through a borrow: `ra < rb` and `ra + b` for `ra &Meters`, and `m < b` in `for xs |&m|`.
 
-`with Ops` is for a type with one field of a number type, named or not. For another field type, declare the operator as a [method](#operator-overloading). These are compile errors:
+`with Ops` is for a type with one field of a number type, named or not. For another field type, declare the operator as a [method](#operator-methods). These are compile errors:
 - An operator that `Ops` does not take.
 - An operator that the type also declares as a method.
 - `==`, since a newtype compares already.
@@ -3705,7 +3705,7 @@ The compiler does not check a borrow that points into a value behind a `^T`. Do 
 
 When a type has both a `&T` and a `&&T` method with the signature of the trait method, the `&T` method implements the trait.
 
-A method that takes the receiver by value, as `^T` or as `sink T` implements the trait for a template constraint (`fn size_of[T Sized](x T)`). However, the type cannot be used as a `Dyn` value and does not get the default methods of the trait: '`Unit` cannot be used as `Dyn[Sized]`. The method `size` takes the receiver as `Unit`, but a call through `Dyn` passes a shared borrow `&Unit`. Declare the method as `fn (&Unit) size(...)`.'
+A method that takes the receiver by value, as `^T` or as `sink T` implements the trait for a template constraint (`fn size_of[T Sized](x T)`). However, the type cannot be used as a `Dyn` value: '`Unit` cannot be used as `Dyn[Sized]`. The method `size` takes the receiver as `Unit`, but a call through `Dyn` passes a shared borrow `&Unit`. Declare the method as `fn (&Unit) size(...)`.' For the same reason, such a type cannot take over a default method of the trait. It has to declare that method itself.
 
 ### Dynamic dispatch.
 A trait is a generic type, so it needs to be wrapped in a `Dyn` container to become a dynamic dispatch value. Implementing types become assignable to a `Dyn` reference type:
@@ -4301,7 +4301,7 @@ switch val:
 ```
 An `else` case is the fallback. It is branched to when no other case matches.
 
-A switch statement requires an `else` case unless the type is [`exhaustive`](#enum-switch): an enum, a choice or an [error set](#error-set-type). A `switch` on one of those that misses cases and has no `else` is a compile error that lists them: 'The `switch` on `Fruit` does not handle `.kiwi` and `.pear`.' For the missing cases, `cyber-lsp` offers a quick fix. It adds a `case` for each after the last case, with a body that panics with 'TODO'.
+A switch statement requires an `else` case unless the type is [`exhaustive`](#enum-switch): an enum, a choice or an [error set](#error-set-type). A `switch` on one of those that misses cases and has no `else` is a compile error that lists them: 'The `switch` on `Fruit` does not handle `.kiwi` and `.pear`. Add a `case` for each, or an `else`.' For the missing cases, `cyber-lsp` offers a quick fix. It adds a `case` for each after the last case, with a body that panics with 'TODO'.
 
 ### `case` range.
 Case ranges can be declared for integer types. Unlike other range clauses, a case range's last value is inclusive:
@@ -4333,7 +4333,7 @@ switch val:
 A case without a body needs a `case` after it. As the last case, or before `else`, it is the compile error 'A `case` without a body falls through to the next one, but no `case` follows it.' Fold it into the case that it means, or drop it.
 
 ### `switch` expression.
-The result of a `switch` statement can be assigned to a variable. Each case must return an expression:
+The result of a `switch` statement can be assigned to a variable. Each case gives a value, or leaves the statement:
 ```cy
 shu := switch pepper:
     case 'bell'     => 0
@@ -4500,11 +4500,11 @@ fn twice(s str) -> str:
 var f fn(int) -> int = twice
 print(f(4))          --> 8
 ```
-`g := twice` reports '`twice` names 2 overloaded functions and cannot be used as a value without a function type. ...'.
+`g := twice` reports '`twice` names 2 overloaded functions, so it cannot be used as a value without a function type. ...'.
 
 An `fnsym` template argument picks the same way: with `type W[const F fnsym(int) -> int]`, `W[twice]` takes `fn twice(n int) -> int`.
 
-A function name is already a value, so pass the name itself to a function type parameter. Borrowing it is a compile error. `&twice` and `&one` report 'Cannot borrow the function `one`. A function is already a value: `f := one`.', and `&&one` reports 'Cannot exclusively borrow the function `one`. ...'.
+A function name is already a value, so pass the name itself to a function type parameter. Borrowing it is a compile error. `&twice` reports 'Cannot borrow the function `twice`. A function is already a value: `f := twice`.', and `&&twice` reports 'Cannot exclusively borrow the function `twice`. ...'.
 
 Some arguments take their type from the parameter. Such an argument does not match an overload when it cannot be made for the parameter, and the call goes on to the next overload:
 * `none` for a parameter that is not a `?T`.
@@ -4540,23 +4540,23 @@ An overload that would take the literal as a rune is tried after the others, inc
 
 A compile-time call (`const x = f('a')`) picks the same way among overloads with concrete parameters. An argument that must be wrapped in an option is not an exact match at compile time either. In a `const`, `f('x')` and `k(3)` take `fn f(a str)` and `fn k(a int)` over `fn f(a ?str)` and `fn k(a ?int)`, as at runtime. A constant (`const S = 'abc'`, `const T str = 'x'`) goes to the overload that its literal goes to.
 
-The first declared overload still decides in these cases:
+The first declared overload that takes the arguments still decides in these cases:
 * The literal is in parentheses (`f(('a'))`).
-* One of the overloads is a template (`fn f(a %T)`) or a compile-time one (`fn f(a type)`).
+* One of the overloads is a template (`fn f(a %T)`) or a compile-time one (`fn f(a type)`), and no overload takes the literal exactly.
 * The choice is between two options (`fn f(a ??str)` and `fn f(a ?str)` in a `const`).
 
 An argument that is a call has a type of its own, and is checked by that type. With `fn get() -> int`, `tag2(get())` to `fn tag2(x ?int)` and `fn tag2(x !int)` is ambiguous in either declaration order ('... Write `tag2(?int(get()))` or `tag2(as[!int] get())`.'). A `fn tag2(x int)` beside `?int` takes it exactly.
 
 A call whose type comes from the parameter (`.circle(2.0)`) and an argument that is a lambda, a block or another expression are not checked. The first overload in the declaration order that takes them is used.
 
-When no overload takes the arguments, the call reports the error of the overload that got the furthest through the arguments. If several got as far, it is the error of the first declared one among those. For a literal, that is the error of that overload alone, such as '`none` needs a `?T` type here, found `Int`.' A closure that is passed to overloads that only take a function pointer reports 'Expected argument `fn(int) -> int`, found `Func[fn(int) -> int]`, when calling `fn m(int, fn(int) -> int) -> int`. A closure is passed to a `Func[fn(...)]` or a `&OpaqueFunc[fn(...)]` parameter.'
+When no overload takes the arguments, the call reports the error of the overload that got the furthest through the arguments. If several got as far, it is the error of the first declared one among those. For a literal, that is the error of that overload alone, such as '`none` needs a `?T` type here, found `Int`.' A closure that is passed to overloads that only take a function pointer reports 'Expected argument `fn(int) -> int`, found `Func[fn(int) -> int]`, when calling `fn m(int, fn(int) -> int) -> int`. The lambda captures `k`, so it is a closure, which `fn(int) -> int` cannot hold. ...'
 
 Overloads must differ in their parameter types. Declaring two functions with the same parameters and only a different return type is a compile error.
 
 ## Parameter groups.
 When multiple parameters share the same type they can be declared together in a sequence:
 ```cy
-fn sum(a, b, c int) -> int
+fn sum(a, b, c int) -> int:
     return a + b + c
 ```
 
@@ -5087,7 +5087,7 @@ print(opt(1, some))           --> option
 print(opt(1, |x| x / 2))      --> float
 ```
 
-When no overload takes the arguments, the call reports the error of the overload that came closest, as if it were the only one. Examples are 'Expected type `str`, found `int`.' at the branch or `return` of a lambda, 'Expected the template `Option`, found `Float`.' for `opt(1, |x| 1.5)` without the second overload, and 'Expected type `str`, found `bool`.' Any other error in an argument, like an undeclared name in the body of a lambda, is reported right away.
+When no overload takes the arguments, the call reports the error of the overload that came closest, as if it were the only one. Examples are 'Expected type `str`, found `int`.' at the branch or `return` of a lambda, 'Expected type `fn(int) -> ?float`, found `fn(int) -> float`.' for a named function that returns `float` where only the first `opt` is declared, and 'Expected type `str`, found `bool`.' Any other error in an argument, like an undeclared name in the body of a lambda, is reported right away.
 
 Two overloads that infer template parameters can differ in nothing but the form of a parameter type: `fn f(x ?%T)`, `fn f(x []%T)` and `fn f(x %T)` are three overloads, and so are `f fn(T) -> ?%U` and `f fn(T) -> []%U`. Overloads whose parameter types are written the same way, apart from the names of the infer parameters (`fn f(x []%T)` and `fn f(y []%U)`), report '`f` has already been declared with the same function signature.'
 
@@ -5533,7 +5533,7 @@ b := move f.b
 f.b = 'xyz'             -- Ok. `f.b` is alive again.
 h := move f             -- Ok. `f` is whole again.
 ```
-As with reassigning the whole value, a member can only be revived in the block that declared the variable. This way the state at the end of the block is known without runtime flags:
+A member can only be revived in the block that declared the variable. This way the state at the end of the block is known without runtime flags:
 ```cy
 f := Foo{a=123, b='abc'}
 b := move f.b
@@ -5677,7 +5677,7 @@ elem.* = 300
 print(a)
 --> {1, 2, 300}
 ```
-The element that `elem` points to can be mutated because `Array` guarantees that its address remains stable.
+The element that `elem` points to can be mutated because its address stays the same while `elem` is alive: the array cannot be resized until then.
 
 ### Exclusive borrows.
 Like a borrow, an exclusive borrow grants **mutability** to a value.
@@ -5912,7 +5912,7 @@ f.mutate()
 ```
 
 ### `scope` parameter.
-A function can only return a borrow if the scope of the borrow is bound to a borrow parameter. The `scope` modifier makes this possible:
+A function can only return a borrow if the scope of the borrow is bound to a parameter that is a borrow, or that holds a borrow or a reference. The `scope` modifier makes this possible:
 ```cy
 fn (scope &FooArray) @index_addr(idx int) -> scope &Foo:
     return &self.inner[idx]
@@ -5925,7 +5925,7 @@ Every branch of the returned value (`if`, `switch`, `?else`, `!else`) must borro
 
 Some calls do not mark the place that the result borrows while the rest of the expression is computed. These are the calls of a `scope` function that takes a reference by value (`scope h ^H`, `scope t ^Dyn[T]`) or a borrow of one (`scope hr &^H`), and `xs.span()` of a list. An index or argument that runs script code after such a call could change the place. So it is a compile error, even when that code changes something else. Compute the index or argument in a statement before. A method (`h.items()[f()]`) marks its receiver, so it is not affected:
 ```cy
-print(items(h)[f()])   -- Error: 'A value borrows `h` behind a reference, and a later index or argument could change ...'
+print(items(h)[f()])   -- Error: 'A value borrows `h` behind a reference, but a later index or argument could change ...'
 i := f()
 print(items(h)[i])
 ```
@@ -5943,7 +5943,7 @@ fn first(scope hr &^H) -> scope &int:
 
 fn first_of(scope w &W) -> scope &int:
     return &w.h.xs[0]
-    --> error: Can not return a borrow of a place behind `w.h`. ...
+    --> error: Cannot return a borrow of a place behind `w.h`. ...
 ```
 Return the reference (`^H`) instead, and borrow from it at the caller.
 
@@ -5973,11 +5973,11 @@ A reference that a call returns (`first(href(&w))`) cannot be read again to chec
 
 When a method of a trait object returns a borrow (`d.fst()` of `d ^Dyn[Fst]`), the result borrows the object behind the reference. The type and size of that object are not known, so it cannot be checked. You can use the result in the same expression (`print(d.fst().*)`), but it cannot be kept by a local, or by a call that can change the object: 'A method of the trait object `d` returns a borrow. The borrow cannot be kept by a local, or by a call that can change the object, because the object behind the reference cannot be checked while the borrow lives. Read the value in the same expression (`print(d.fst().*)`), or call the method on the concrete type.' The same holds for an element of a span that such a method returns (`r := &d.items()[0]`) and for the result converted to an option (`?&str(d.fst())`).
 
-A loop over such a span (`for d.items() |x|:`, `for ds[i].items()[1..] |x|:`) is checked while it runs, like a loop over the span of a concrete type. A change of the object in the body through another reference is the panic 'Cannot change `h.xs` while a call or a loop up the stack borrows `d`, which shares its memory: ...'. The loop holds the object, so the body can give `d` a new one.
+A loop over such a span (`for d.items() |x|:`, `for ds[i].items()[1..] |x|:`) is checked while it runs, like a loop over the span of a concrete type. A change of the object in the body through another reference is the panic 'Cannot change `h.xs` while a call or a loop up the stack borrows `d`, which shares its memory, ...'. The loop holds the object, so the body can give `d` a new one.
 
 Every method called on a `^Dyn[T]` marks the object like this while it runs. When the method returns a borrow, the mark stays to the end of the statement (`d.items()[change(h)]`). An argument that changes the object (`d.put(grow(h))`) runs before the object is marked.
 
-A `scope` function cannot return a borrow of the object of a `^Dyn[T]` field or local (`return self.d.items()`), as with a `^T`. The borrow that a `scope` function returns for a `^Dyn[T]` argument (`go(d)`) cannot be kept either: 'A `scope` call borrows the object of `d`, which it takes as a trait object, ...'.
+A `scope` function cannot return a borrow of the object of a `^Dyn[T]` field or local (`return self.d.items()`), as with a `^T`. The borrow that a `scope` function returns for a `^Dyn[T]` argument (`go(d)`) cannot be kept either: 'A `scope` call borrows the object of `d`, which it takes as a trait object. ...'.
 
 On a concrete type, the element (`r := &h.items()[0]`) or the option keeps `h` borrowed like the result itself. So do these borrows:
 * a place read through the result (`r := &h.fst().*`, `r := &h.efst().name`)
@@ -6095,7 +6095,7 @@ type Conn:
 fn (&Conn) @deinit():
     closed << self.name     -- `closed` is still alive.
 ```
-If `closed` is declared after `conn`, it is gone by then, and the `@deinit` panics: 'Cannot use the global `closed`: it is deinitialized already. ... Declare `closed` before the global whose `@deinit` uses it.'
+If `closed` is declared after `conn`, it is gone by then, and the `@deinit` panics: 'Cannot use the global `closed`, which is already deinitialized. ... Declare `closed` before the global whose `@deinit` uses it.'
 
 The check is for globals that hold heap values (`str`, `[]T`, `^T`, a struct with one). An `int` global can be used to the end.
 
@@ -6167,8 +6167,6 @@ A borrow inside an argument is recorded as well:
   - Through a method receiver: `W{p=&h.*}.walk()`.
   - Through a borrow that the literal holds: `take(&W{p=&h.*}.p.xs)` and `take(VS{sp=h.xs.span()}.sp[..])`.
 
-`&g.xs.span()[0]` is not recorded.
-
 The argument of a `scope` parameter also records the references whose target it borrows. `r := first(&h.m.*)` records
 `h.m` while `first` runs, so a `first` that assigns `G.m` (the same field) panics. Otherwise the borrow that `first`
 returns would point into the old target, which is freed when the statement ends.
@@ -6224,13 +6222,12 @@ too. A call that returns a borrow (`hh.items()`) keeps its record until the stat
 `while` statement ends before the body, so `while hh.items().len() < 4: h2.xs = h2.xs + {'w'}` works.
 
 Some code is not checked or not recorded:
-- Code that goes through locals only is not checked, nor is a copy of a list that shares its buffer (see Slice).
 - A builtin method that runs no code of the program (`h.xs.len()`) is not recorded.
 - A method of a builtin generic type is recorded when its type argument is a type of the program with a hook that
   the method can call. A hook is an operator such as `<` or `==`, an `@` function such as `@deinit`, or a method named
   `text` or `hash`. A hook of a field of the type counts too. For example, `G[0].sort()` on a `[][]K` is recorded,
   because it calls the `<` of `K`, which could change `G`. With builtin type arguments (`[]int`, `Map[str, int]`) or a
-  type without such hooks, the method is not recorded.
+  type without such hooks, the method is recorded only when it gets a function of the program (`G[0].sort(cmp)`).
 - A method that returns a borrow of its receiver (`G[0]`, `M[k]`, `.span()`) is an access and is not recorded.
 - `M[k]` and `M.get_or_put(k, v)` are recorded only while the map looks for the entry. A `hash` or `==` of the key that
   changes `M` panics, and the rest of the statement can change `M` (`M[k].xs.append(grow())`). A `hash` that suspends
@@ -6282,8 +6279,8 @@ These rules apply to borrows that a local or a statement keeps:
     `for l |&x|:`), or keep a copy of the value.' With `l := &p.*` and `for l |&x|:` the record lasts until the last use
     of `best`.
 
-    A lambda cannot capture such an `x` either ('A lambda can not capture `x`, which borrows a place that a global or a
-    reference holds: ...').
+    A lambda cannot capture such an `x` either ('A lambda cannot capture `x`, which borrows a place that a global or a
+    reference holds. ...').
   - The path to the place is read again after the statement. So it can have fields, `.*` and `.?`, but not an index or a
     call before the last reference. `r := &hs[0].xs[0]` is the compile error '`hs[0].xs[0]` borrows a place behind a
     reference that is read with a call or an index, and a local keeps the borrow. Keep the reference in a local first
@@ -6319,8 +6316,8 @@ These rules apply to borrows that a local or a statement keeps:
     capture the same way.
   - Inside a lambda, a borrow through a reference that the lambda captured (`r := &acc.xs[0]` of a captured `acc ^H`) is
     recorded until the last use of the locals that hold it. A lambda cannot capture a local that holds such a borrow.
-- A call that returns a borrow (a `scope` function) keeps its record until the statement ends, so
-  `if first(&g.xs).* == 1: g.xs = {}` panics. Read the value into a local first (`v := first(&g.xs).*`).
+- A call that returns a borrow (a `scope` function) keeps its record until the statement ends. Read the value into a
+  local first (`v := first(&g.xs).*`) when the rest of the statement changes the place.
 
 To change the value anyway, read what the loop needs into a local first (`xs := h.xs` copies it), or change it after the
 loop ends.
@@ -6695,7 +6692,7 @@ An `!else` block that captures the error is a guard: it handles the failure and 
 ```cy
 fn load(path str) -> !Config:
     data := os.read_file(path) !else |err|:
-        eprint('Can not read %{path}: %{err}')
+        eprint('Cannot read %{path}: %{err}')
         return err
 
     return parse(data)
@@ -6833,7 +6830,7 @@ Cyber has three units of concurrency. They differ in what they share and in who 
 | [Fiber](#fibers) | Interleaved on the thread that resumes it. | The heap of its thread. | At `suspend` and at `await`. | None. It writes to shared state. |
 | [Generator](#generators) | Inside the call to `next`. | The heap of its thread. | At `yield`. | The yielded values. |
 
-A [`Future`](#futures) is the result of work that is not done yet, and `await` is the one way to wait for it. What `await` does depends on where it is called: in the main block and in a spawned thread it blocks, and inside a fiber it suspends only that fiber.
+A [`Future`](#futures) is the result of work that is not done yet, and `await` waits for it. What `await` does depends on where it is called: in the main block and in a spawned thread it blocks, and inside a fiber it suspends only that fiber.
 
 Threads do the CPU bound work and fibers keep several waits in progress on one thread. A [`scope` block](#scope-block) starts a group of fibers and threads and ends when all of them are done:
 ```cy
@@ -6976,8 +6973,7 @@ The method can send its fields with their own `@send` (`self.name.@send(dst)`).
 A resource that the method makes is counted to the thread that runs the method, which is the sending thread. A panic of that thread releases the resource, even though the other thread holds it. So a file that the method opens goes on with its own `@send` (`f.@send(dst)`), which counts it to `dst`. An `os.trap` has no such method. When a value makes a trap as it is sent, send it from a thread that does not panic afterwards.
 
 These types are not `Sendable` yet: *Planned Feature*
-* `Array[T]` if `T`  is `Sendable`
-* `Map[K, V]` and `Set[T]` if `K`, `V` and `T` are `Sendable`
+* `Array[T]` if `T` is `Sendable`
 * `[N]T` and `[..N]T` with references, if `T` is `Sendable`
 * Choice types with references, if all member payload types are `Sendable`.
 * `^T` if `T` is `Sendable`.
@@ -6987,7 +6983,7 @@ Types that don't implement `Sendable` include:
 * Function unions. (Closures are not `Sendable`)
 
 ### Worker threads.
-Spawned threads run on a pool of operating system threads, the workers, that belongs to the VM. A worker is started when a thread is spawned and no worker is idle, up to one less than the number of CPU cores. A spawned thread that no worker picks up stays queued. When a thread waits in `await` for a thread that is still queued, it runs that one itself and leaves the others to the workers.
+Spawned threads run on a pool of operating system threads, the workers, that belongs to the VM. A worker is started when a thread is spawned and no worker is idle, up to one less than the number of CPU cores, and at least 2. A spawned thread that no worker picks up stays queued. When a thread waits in `await` for a thread that is still queued, it runs that one itself and leaves the others to the workers.
 
 A worker that waits without the CPU does not count against the CPUs. This covers a wait in a socket of `net`, an `http` request or `time.sleep`, and a wait for another thread (`await`, `Future.wait_any`, a `scope`). While threads are queued, another worker starts, up to 256 more than the CPUs. Go starts a thread for a goroutine in a system call in the same way. So 64 threads that each wait on the network take about as long as one.
 
@@ -7646,7 +7642,7 @@ print(log.len())       --> 1
 A `Scope` value that is destructed joins its fibers and threads first, and an error that is left then panics. A fiber that calls `join` on the scope that is running it panics: `The scope is already running its fibers.`
 
 ## Cancellation.
-Cancellation ends a fiber at the point where it is suspended. This is how a [scope](#scope-errors) ends the fibers that are left after a failure. A fiber that is dropped before it is done is cancelled too. Threads and generators are not cancelled: a thread runs to its end, and a generator is [ended](#ending-a-generator).
+Cancellation ends a fiber at the point where it is suspended. This is how a [scope](#scope-errors) ends the fibers that are left after a failure. A fiber that is dropped before it is done is cancelled too. A thread of a plain `spawn` is not cancelled: it runs to its end. A thread of a `scope` is cancelled where it waits (see [Threads in a scope](#threads-in-a-scope)). A generator is not cancelled but [ended](#ending-a-generator).
 
 ### `cancel`.
 `cancel` ends a fiber that is not done, and the rest of its function does not run. Every call that the fiber is in returns at once, from the innermost one out, and the values that the calls own are destructed as at a `return`. No code of the fiber runs after the point where it was suspended, except the `@deinit` of those values:
@@ -7704,7 +7700,7 @@ start()                 -- The cancel ends that `@deinit` and releases `a`, whos
 ```
 Code after a `suspend` or an `await` in a `@deinit` does not run when the fiber is cancelled. Cleanup that must happen belongs before that point.
 
-A fiber that cannot be cancelled panics with `Fiber is still in progress.` when it is destructed.
+A fiber that cannot be cancelled panics with 'The fiber is still in progress.' when it is destructed.
 
 ## Generators.
 Generators are stackless coroutines that are intended to yield values incrementally. A function declared with `generator fn` returns a `Generator[Fn]` when invoked. The return type in the signature is the type of the yielded values:
@@ -7906,7 +7902,7 @@ These are not planned. Use the way that is given:
 
 * [`meta` module](#meta-module)
 * [Reflection.](#reflection)
-* [`#bind` hooks.](#bind-hooks)
+* [`#[bind]` hooks.](#bind-hooks)
 * [Templates.](#templates)
 * [Generic types.](#generic-types)
 * [Compile-time types.](#compile-time-types)
@@ -7978,7 +7974,7 @@ A span literal for a `[&]T` or `[&const]T` parameter (`sum({1, 2, 3})`) borrows 
 
 A `Ptr[T]` is not dereferenced at compile time (`p.*`, `p.* = v`), because its memory is the compiler's. A pointer made from an integer (`as[Ptr[int]] 4096`) or with pointer arithmetic would read or write anywhere in that memory. A dereference is therefore the compile error 'Cannot dereference `Ptr[int]` at compile time.', even as the receiver of a `&self` or `&&self` method. The `Ptr` that a compile-time builtin returns for an element, as `type.info(S)` does for the fields of `S`, can be read.
 
-Operations that the evaluator does not support yet are reported as `Unsupported inline eval`.
+Operations that the evaluator does not support yet are compile errors. Most of them contain `Unsupported`, such as 'Inline eval: Unsupported ...' for a statement and 'Unsupported inline eval: ...' for an operator.
 
 ### Inline type creation.
 Inline evaluation can create types. Currently, only structs can be created, with `meta.new_struct`:
@@ -8033,7 +8029,7 @@ print(Flags.all_off().enabled().len()) --> 0
 ```
 Adding `'trace'` to `FlagNames` adds the field and its place in `enabled()`.
 
-The methods move to the created type when the body has run. The body completes the type before that, so `@deinit`, `@copy`, `@clone` and `@send` cannot be declared for it yet ('`@deinit` cannot be declared for `Gen`: a type that a `const` body creates cannot have `@deinit`, `@copy`, `@clone` or `@send` yet.'). A method cannot be declared yet for a `type X[T] const:` template ('`m` can not be declared for `X`: a method can not be declared for a `type X[...] const:` template yet.').
+The methods move to the created type when the body has run. The body completes the type before that, so `@deinit`, `@copy`, `@clone` and `@send` cannot be declared for it yet ('`@deinit` cannot be declared for `Gen`: a type that a `const` body creates cannot have `@deinit`, `@copy`, `@clone` or `@send` yet.'). A method cannot be declared yet for a `type X[T] const:` template ('`m` cannot be declared for `X`: a method cannot be declared for a `type X[...] const:` template yet.').
 
 The type is what the body returns, so the body cannot name the type that it creates. Using `type.info(S)` or a field of type `?^S` inside `type S const:` is the compile error 'The type `S` cannot be used before its `const` body returns it.' Declare a struct that refers to itself with `type S:`.
 
@@ -8071,7 +8067,7 @@ The `#switch` statement evaluates at compile-time and inserts the child statemen
         print('unsupported')
 ```
 
-At the top level of a file, the case blocks of `#switch` and the body of `#for` can hold declarations and compile-time statements only. A statement that runs is a compile error there:
+At the top level of a file, the case blocks of `#switch` and the body of `#for` can hold compile-time statements only. A statement that runs is a compile error there:
 ```cy
 #switch meta.system():
     #case .macos:
@@ -8114,7 +8110,7 @@ The `meta` module provides the conditions:
 * `meta.is_vm_target()` tells whether the program is compiled for the VM. It is always `true`: the bytecode VM is the only backend.
 * `meta.build_mode()` returns the build mode of the compiler, and `meta.build_flag(name)` and `meta.build_option(name)` read the options of the build.
 
-At the top level of a file, an `#if` can only hold compile-time statements such as `#c.bind_lib(...)` or a compile-time variable. A statement that runs is a compile error: `Only compile-time statements are allowed in this context.` A declaration (`fn`, `type`, `use`) cannot be placed in an `#if`. Declare one function and select inside its body, as in the example above.
+At the top level of a file, an `#if` can only hold compile-time statements such as `#c.bind_lib(...)` or a compile-time variable. A statement that runs is a compile error: 'Only compile-time statements are allowed here.' A declaration (`fn`, `type`, `use`) cannot be placed in an `#if`. Declare one function and select inside its body, as in the example above.
 
 ## Runtime execution.
 The `cy` module provides an API to [libcyber](#libcyber).
@@ -8131,7 +8127,7 @@ print(res)
 --> 3
 ```
 
-Isolated means that the new VM prints where this VM prints and has none of its other settings. It imports the modules of the library (`core`, `meta`, `math`, `cy`, `c`, `io`, `test`, `time`, `json`, `peg`, `regex`, `toon`, `path`). It imports nothing that the host's loader adds: not `os`, not a file. `cy.VM()` creates such a VM for more than one eval, and `cy.repl(read_line)` runs a REPL session in one.
+Isolated means that the new VM prints where this VM prints and has none of its other settings. It imports the modules of the library (`core`, `meta`, `math`, `cy`, `c`, `io`, `test`, `time`, `json`, `peg`, `regex`, `toon`, `path`, `random`, `retry`, `encoding`, `url`, `csv`, `toml`, `binary`, `compress`). It imports nothing that the host's loader adds: not `os`, not a file. `hash`, `glob` and `term` use `os`, so it cannot import them either. `cy.VM()` creates such a VM for more than one eval, and `cy.repl(read_line)` runs a REPL session in one.
 
 Whoever makes a VM decides what it can import. The CLI has `cli.new_vm()`, a VM that imports what a script run by `cyber` imports. `cy.REPL.new(vm)` runs a REPL session in a VM that the caller made:
 ```cy
@@ -8225,7 +8221,7 @@ A trait is considered a generic type. It constrains a type to those that impleme
 type Shape trait:
     fn area() -> float
 
-fn less(a Shape, b Shape):
+fn less(a Shape, b Shape) -> bool:
     return a.area() < b.area()
 ```
 When a function parameter contains a trait type, the function becomes generic. The function is then specialized by the call site arguments.
@@ -8299,7 +8295,7 @@ fn add(a int, b int) -> int:
 | `#[unsafe]` | function | The function is exempt from checks on borrow containers. Reserved for the builtin modules. |
 | `#[consteval]` | function | The function is only evaluated at compile-time. Reserved for the builtin modules. |
 | `#[reserve]` | function | Reserves the name for a declaration that the compiler provides. Reserved for the builtin modules. |
-| `#[view]` | function | A variable or field that can not be copied is borrowed, not moved, when it is the argument of an inferred parameter (`x %T`). See [Moving](#moving). |
+| `#[view]` | function | A variable or field that cannot be copied is borrowed, not moved, when it is the argument of an inferred parameter (`x %T`). See [Moving](#moving). |
 | `#[cond=expr]` | function, global, `use` | The declaration exists only when the compile-time condition is `true`. |
 | `#[call]` | | Reserved. |
 
@@ -8386,7 +8382,7 @@ print('ok')
 
 -- foo.cy
 print('not ok')         
--- error: Top-level statement not allowed.
+-- error: A module that is imported cannot have statements at the top level.
 ```
 
 ## Main function.
@@ -8533,7 +8529,7 @@ if out.is_terminal():
 ```
 
 ### Running programs.
-`os.cmd` makes a command: a program and its arguments. A `Cmd` is a value. Its methods return a new command, and nothing starts until `run`, `read` or `run_status` is called:
+`os.cmd` makes a command: a program and its arguments. A `Cmd` is a value. Its methods return a new command, and nothing starts until a method such as `run`, `read`, `run_status` or `start` is called:
 ```cy
 use os
 
@@ -8646,12 +8642,12 @@ On Windows, a file that is added to (`stdout_append`, `stderr_append`) or that t
 pid := os.cmd({'python3', '-m', 'http.server', '8000'}).stdout_file('out.log').stderr_file('err.log').detach()!
 ```
 
-The older `os.exec(args)` runs one program and returns its `ExecResult`, like `os.cmd(args).run_status()`. It panics when the program cannot be started.
+The older `os.exec(args)` runs one program and returns its `ExecResult`, like `os.cmd(args).run_status()`. It panics when the program cannot be started or run to its end, as when its output is too big.
 
 ### Terminal colors.
 The `term` module styles text for a terminal. It has `term.red(text)`, `green`, `yellow`, `blue`, `gray`, `bold` and `dim`, and `term.style(text, {fg=.cyan, bg=.black, bold=true, dim=false, italic=false, underline=false})` for the rest. A style is written only when the output goes to a terminal that shows it. `cyber app.cy > out.txt` and a pipe therefore get plain text, as with Node's `util.styleText`.
 
-Environment variables can change this. `NO_COLOR` (set and not empty) turns colors off, and `FORCE_COLOR` (set, not empty and not `0`) turns them on (no-color.org). `TERM=dumb` turns them off.
+Environment variables can change this. `NO_COLOR` (set and not empty) turns colors off, and `FORCE_COLOR` (set, not empty and not `0`) turns them on (no-color.org). `TERM=dumb` turns them off. `NO_COLOR` is looked at first, then `FORCE_COLOR`, then `TERM`.
 
 For text that goes to `eprint`, ask about stderr:
 ```cy
@@ -8667,7 +8663,7 @@ Three more functions work with the codes:
 - `term.strip(text)` removes escape codes (CSI and OSC sequences), for the length of what a line shows.
 - `term.color_enabled(.stdout)` tells whether `style` writes the codes.
 
-`term.size()` returns the `columns` and `rows` of the terminal, or `none` when there is none. The terminal is that of stdout, or of stderr when stdout is not one. `term.width()` returns the columns, or 80. `COLUMNS` and `LINES` come first, as in Python's `shutil.get_terminal_size`:
+`term.size()` returns the `columns` and `rows` of the terminal, or `none` when there is none. The terminal is that of stdout, or of stderr when stdout is not one. `term.width()` returns the columns, or 80. `COLUMNS` and `LINES` come first, as in Python's `shutil.get_terminal_size`. Without a terminal, `size()` needs both of them and `width()` needs only `COLUMNS`:
 ```cy
 print('-'.repeat(term.width()))
 ```
@@ -8832,7 +8828,7 @@ os.remove_dir_all(work)!
 
 To list the files whose paths fit a pattern such as `src/**/*.cy`, see [Globs](#globs).
 
-`os.hostname()` returns the name of the computer. `os.home_dir()` returns the home directory of the user (`HOME`, and `USERPROFILE` on Windows), or `none` when it is not set, like Go's `os.UserHomeDir`.
+`os.hostname()` returns the name of the computer. `os.home_dir()` returns the home directory of the user (`HOME`, and `USERPROFILE` on Windows), or `none` when it is not set, like Go's `os.UserHomeDir`. Outside Windows, a `HOME` that is not an absolute path also gives `none`.
 
 `os.cache_dir()` returns the directory for data that a program keeps between runs and that can be made again, such as downloads. The directory depends on the system, as with Go's `os.UserCacheDir`:
 - On macOS it is `~/Library/Caches`.
@@ -8930,7 +8926,7 @@ print(os.read_file('notes.bak')!)           --> v2
 print(os.file_exists('notes.txt'))          --> false
 ```
 
-`os.rename_new(src, dst)` renames like `rename` but never replaces. When something is at `dst`, it returns `error.AlreadyExists` and changes nothing. The check and the rename are one step, so no other process can put a file there in between. A name that the file system takes for the same counts as there, such as `Notes.txt` for `notes.txt` on a macOS volume that ignores case. Asking `os.file_exists(dst)` first cannot tell that, and leaves a gap:
+`os.rename_new(src, dst)` renames like `rename` but never replaces. When something is at `dst`, it returns `error.AlreadyExists` and changes nothing. The check and the rename are one step, so no other process can put a file there in between. A name that the file system takes for the same counts as there, such as `Notes.txt` for `notes.txt` on a macOS volume that ignores case. Asking `os.file_exists(dst)` first leaves a gap between the check and the rename:
 ```cy
 fn keep(name str) -> !void:
     os.rename_new('draft.txt', name) !else |err|:
@@ -9110,7 +9106,7 @@ buf := []byte(65535, 0)
 d := sock.recv_from(buf.span())!
 print('%{d.size} bytes from %{d.host}:%{d.port}')
 ```
-A datagram longer than `buf` is cut to it, and 65535 bytes hold any. One over 65507 bytes cannot be sent (`error.InvalidArgument`).
+A datagram longer than `buf` is cut to it, and 65535 bytes hold any. Over IPv4 one of more than 65507 bytes cannot be sent (`error.InvalidArgument`).
 
 `send_to` uses the first address of a name that has the version of the socket (IPv4 or IPv6). An IPv6 socket sends to an IPv4 address as `::ffff:a.b.c.d`. An IPv4 socket has no way to an IPv6 address (`error.HostNotFound`). Broadcast to `255.255.255.255` is allowed.
 
@@ -9181,7 +9177,7 @@ A URL with a space or a control character is `error.InvalidUrl`. An IPv6 address
 
 `timeout` limits the whole request, from connecting to the end of the body. A body in gzip, deflate or zstd is unpacked.
 
-Redirects to `http` and `https` URLs are followed up to `redirects` (10 by default). With `redirects=0` the 3xx comes back as it is, and so does the redirect of a request with a body. A 303, and a 301 or 302 after a `POST`, go on with `GET`. The other methods are sent again as they are.
+Redirects to `http` and `https` URLs are followed up to `redirects` (10 by default). With `redirects=0` the 3xx comes back as it is, and so does the redirect of a request with a body. A 303 (except for a `HEAD`), and a 301 or 302 after a `POST`, go on with `GET`. The other methods are sent again as they are.
 
 `Authorization`, `Proxy-Authorization` and `Cookie` go only to the scheme, host and port of the URL. After a redirect elsewhere they are left out, even after one from `http` to `https` on the same host. A `Host` header that you set is sent only to the server of the URL.
 
@@ -9262,7 +9258,7 @@ A request goes through the HTTP proxy of the environment, as with curl, Python's
 
 `HTTP_PROXY` in capitals is not read, as in curl, because a CGI program finds the `Proxy` header of its request there. On Windows the names of the environment have no case, so `HTTP_PROXY` is `http_proxy`.
 
-`no_proxy` (or `NO_PROXY`) lists the hosts to reach directly, split by commas. An entry is one of these, and any of them can have a `:port`:
+`no_proxy` (or `NO_PROXY`) lists the hosts to reach directly, split by commas. An entry is one of these, and any of them but `*` can have a `:port`:
 - `*` for all hosts.
 - A domain, for itself and the names under it (`corp.example` and `.corp.example` both take `git.corp.example`).
 - An IPv4 address or block (`10.0.0.0/8`).
@@ -9516,7 +9512,7 @@ print(check('[1,'))         --> not JSON
 - `error.Unicode` for text that is not UTF-8.
 - `error.Range` when `indent` in `toon.DecodeOptions` is below 1.
 
-An unquoted token that matches the JSON number grammar is a number, and others are strings (`05` stays `"05"`). Numbers decode as `json.parse` reads them, and `toon.DecodeOptions{exact=true}` keeps them as text like `json.ParseOptions`. A `number` encodes in the canonical form of `json.fmt_number`.
+An unquoted token that matches the JSON number grammar is a number. `true`, `false` and `null` have their JSON meaning, and others are strings (`05` stays `"05"`). Numbers decode as `json.parse` reads them, and `toon.DecodeOptions{exact=true}` keeps them as text like `json.ParseOptions`. A `number` encodes in the canonical form of `json.fmt_number`.
 
 `toon.from_json(src)` and `toon.to_json(src)` convert text directly. `toon.from_json` and `toon.to_json` return `toon.Error` too, so the names match those of `json.parse`.
 
@@ -10006,7 +10002,7 @@ In a class, a `%` name goes on to the last letter, as in `re`: write `[_%w]`, no
 
 A grammar backtracks, so the time of a match has no bound as it has for `regex`. A grammar can take time that grows fast with the length of the input.
 
-A match keeps a stack of open rule calls and choices. For input that nests very deep, the stack can grow over `peg.MaxStack` (100000) entries, and `parse` then returns `error.TooDeep`. For a match with more than `peg.MaxCaptures` (1000000) captures, `parse` returns `error.TooBig`. The functions that return an option panic in these cases. A call at the end of the last choice of a rule takes no stack: `tail <- !. / . tail` runs over any length of input.
+A match keeps a stack of open rule calls and choices. For input that nests very deep, the stack can grow over `peg.MaxStack` (100000) entries, and `parse` then returns `error.TooDeep`. For a match with more than `peg.MaxCaptures` (1000000) captures, `parse` returns `error.TooBig`. The other functions, such as `find_all`, panic in these cases. A call at the end of the last choice of a rule takes no stack: `tail <- !. / . tail` runs over any length of input.
 
 A grammar over `peg.MaxInsts` (65536) instructions is `error.TooBig` (`p^100` takes 100 times the instructions of `p`). Patterns nest at most `peg.MaxDepth` (250) deep. A compiled `Peg` does not change, so compile a grammar once and use it for every match.
 
@@ -10028,7 +10024,7 @@ else |err|:
 ```
 
 ### Paths.
-The `path` module reads and builds path strings with `/` as the separator. It does not look at the file system, so an embedding host that refuses `os` can still allow it. It works like Go's `path` package: a Windows path with `\` is not split.
+The `path` module reads and builds path strings with `/` as the separator. It does not look at the file system, so an embedding host that refuses `os` can still allow it. It works like Go's `path` package: a Windows path with `\` is not split, except by `relative` on Windows.
 ```cy
 use path
 
@@ -10105,7 +10101,7 @@ print(Compass[int(math.round(deg / 45)) % 8])
 ```
 
 ### Dates and times.
-The `time` module has four types:
+The `time` module has four types for points and lengths of time:
 * A `Time` is an instant.
 * A `DateTime` is an instant seen at a UTC offset or in a time zone.
 * A `Date` is a calendar day.
@@ -10236,7 +10232,7 @@ print(time.parse_format('Nov  5 10:22:01', '%b %e %T')!.format())
 | Output only | `%Z` |
 
 Names are in English. A `Date` formats with the date and week specifiers only. Parsing follows these rules:
-* A number takes one or two digits. `%Y` takes four, `%j` up to three, and every `%f` one or more.
+* A number takes one or two digits. `%Y` and `%G` take four, `%y` two, `%u` and `%w` one, `%j` up to three, `%s` up to 12, and every `%f` one or more.
 * `%j` cannot be used with `%m`, `%d`, `%e` or `%b`.
 * A space in the format takes one or more spaces.
 * A name can be short or full, in any case.
@@ -10250,7 +10246,7 @@ print(time.parse_format('2026-W53-4', '%G-W%V-%u')!.format())
 --> 2026-12-31T00:00:00Z
 ```
 
-The parse functions return `error.Syntax` when the text has another shape, `error.Range` when a field is out of range, and `error.Format` when the format is wrong. Each takes a `time.Diag` as its last argument to see why:
+The parse functions return `error.Syntax` when the text has another shape, `error.Range` when a field is out of range, and `error.Format` when the format is wrong. Each but `time.parse_offset` takes a `time.Diag` as its last argument to see why:
 ```cy
 var diag time.Diag = {}
 try:
@@ -10386,7 +10382,7 @@ random.shuffle(&&names)       -- in place
 An empty range panics with 'The range 5..5 is empty.'. These arguments panic too:
 * bounds of `uniform` that are not finite or in the wrong order
 * a probability outside `0.0` to `1.0`
-* a negative standard deviation
+* a standard deviation that is negative, or a mean or standard deviation that is not finite
 
 `random.seed(n)` seeds the generator of the current thread, so that the values after it are the same in every run. Each thread has its own generator: a spawned thread is seeded from the system, and a seed of another thread does not make it repeat.
 
@@ -10437,7 +10433,7 @@ A policy is a value. These functions make one:
 | --- | --- | --- |
 | `spaced(d)` | `d`, from the end of the last try. | Effect `Schedule.spaced` |
 | `exponential(base)` | `base`, then twice the last wait: `base * 2^(n-1)`. | Rust `backoff`, Python `tenacity` `wait_exponential` |
-| `exponential(base, factor)` | `base * factor^(n-1)`. A `factor` below `1.0` panics. | |
+| `exponential(base, factor)` | `base * factor^(n-1)`. A `factor` that is below `1.0` or not finite panics. | |
 | `fixed(d)` | Until the next multiple of `d` from the first try: tries start every `d`. A try that takes longer than `d` is followed by the next one at once, the starts it missed are skipped, and the try after that is on the beat again. `d` must be more than 0. | Effect `Schedule.fixed`, Go `time.Ticker` |
 
 These return a copy with a limit or a change, and can be chained in any order:
@@ -10453,7 +10449,7 @@ Without `times` or `up_to` a policy does not give up. `spaced(time.nanos(0))` wi
 
 A negative duration panics with 'Expected a wait of 0 or more, found -1s.' The other limits panic for a value out of their range too.
 
-The result keeps the [error set](#error-sets) of the function. `retry.run(policy, |_| http.get(url))` is an `http.Error!http.Response`, and a function with a closed set can return it with `!`. The parameter is `op fn() -> %E!%T`. `E` is the set of the function, or `error` for an open `!T`.
+The result keeps the [error set](#error-set-type) of the function. `retry.run(policy, |_| http.get(url))` is an `http.Error!http.Response`, and a function with a closed set can return it with `!`. The parameter is `op &OpaqueFunc[fn() -> %E!%T]`. `E` is the set of the function, or `error` for an open `!T`.
 
 The function is the second argument, so you can write a lambda with a block after the call. The lambda keeps copies of the locals that it uses ([closures](#closures)), so share a counter with `^T`. The result type of the lambda comes from its `return` values. A first `return error.X`, or a `!` that leaves the lambda, makes it an open `!T`:
 ```cy
@@ -10629,7 +10625,7 @@ A `persist_main` session (the REPL) counts as one module, whatever uri each eval
 ```cy
 use eng 'lib/engine.cy'
 
-use Vec2 -> eng.Vector2
+use Vec2 = eng.Vector2
 ```
 
 # FFI.
@@ -10709,7 +10705,7 @@ value := 123
 ptr := *value
 ptr.* = 1000
 
-print(value.x)
+print(value)
 --> 1000
 ```
 
@@ -10783,6 +10779,7 @@ A pointer span contains a pointer and a length. Its type is written `PtrSpan[T]`
 Read and write to the nth element with the index operator: 
 ```cy
 span := alloc(int, 10)
+span[0] = 1
 print(span[0])
 --> 1
 
@@ -10793,8 +10790,8 @@ print(span[1])
 
 A `PtrSpan` has bounds checking when runtime safety is enabled:
 ```cy
-print(s[100])
---> panic: Out of bounds.
+print(span[100])
+--> panic: The index 100 is out of bounds.
 ```
 
 A `PtrSpan` can be sliced:
@@ -10914,12 +10911,12 @@ An example can be found in [ffi.cy](https://github.com/fubark/cyber/blob/master/
 
 `#extern` bindings are resolved from a dynamic library upon program startup. An extern function is called through glue that is built into Cyber when its signature meets these conditions:
 * The parameters are integers, `bool`, pointers or `float`.
-* There are at most 8 parameters, or at most 3 when one is a `float`.
+* There are at most 8 parameters, or at most 3 when one of them or the result is a `float`.
 * The function returns one of these types or nothing.
 
 Any other signature is compiled at startup with `libtcc`. Examples are a struct by value, `f32`, a variadic function, and a function with a body that C calls.
 
-The extern functions of the standard modules (`os`, `math`, ...) are bound when the program first calls them, so a program does not pay for the ones that it never calls. The extern functions of a script are all bound at startup, and a symbol that the library does not have fails the program before it runs.
+The extern functions of the standard modules (`os`, `math`, ...) are bound at startup only when the program can reach a call of them, so a program does not pay for the ones that it never uses. The extern functions of a script are all bound at startup, and a symbol that the library does not have fails the program before it runs.
 
 `c.bind_lib` tells the compiler where to look for the dynamic library. The extern declarations in the same module are then resolved at runtime:
 ```cy
@@ -11010,12 +11007,16 @@ An `extern` global is bound once, to one address. A thread-local C variable such
 * [Eval script.](#eval-script)
   * [Eval return.](#eval-return)
   * [Compile errors.](#compile-errors)
+  * [Asking what a name is.](#asking-what-a-name-is)
   * [Checking a script without running it.](#checking-a-script-without-running-it)
   * [Limiting an eval.](#limiting-an-eval)
 * [Module loader.](#module-loader)
   * [Checking bodies on use.](#checking-bodies-on-use)
+  * [Allowing modules.](#allowing-modules)
   * [Denying raw pointers.](#denying-raw-pointers)
+  * [Denying threads.](#denying-threads)
   * [Denying C FFI.](#denying-c-ffi)
+  * [Session reset.](#session-reset)
   * [Allocation failure.](#allocation-failure)
 </td><td valign="top">
 
@@ -11120,7 +11121,7 @@ if (code == CL_SUCCESS) {
 ```
 
 ### Compile errors.
-When the result code is `CL_ERROR_COMPILE`, `cl_vm_compile_error_summary` returns the message, the source line and a marker under the reported range. The compiler stops at its first error, so there is one error per compile. The text has no terminal escape codes. A host that prints to a terminal can color the marker with `cl_vm_set_error_color(vm, true)`.
+When the result code is `CL_ERROR_COMPILE`, `cl_vm_compile_error_summary` returns the message, the source line and a marker under the reported range. By default the compiler stops at its first error, so there is one error per compile. The text has no terminal escape codes. A host that prints to a terminal can color the marker with `cl_vm_set_error_color(vm, true)`.
 
 `cl_vm_compile_error` returns the same error as data, so that a host does not parse the summary:
 ```c
@@ -11229,6 +11230,7 @@ Source that is being typed usually does not parse. A host therefore compiles a c
 * `CL_HINT_LOCAL_TYPE`: the type inferred for each `x := expr`.
 * `CL_HINT_SCOPE_EXIT`: each `return`, `break` and `continue` that waits for the fibers of a `scope` block before it leaves the block.
 * `CL_HINT_PARAM_NAME`: the name of the parameter at each argument of a call to a function with two or more parameters. The name comes from the overload that the call picked. An argument that is a name ending in the name of the parameter gets no hint.
+* `CL_HINT_PATTERN_LITERAL`: each string literal that is the pattern of `regex.compile` or the grammar of `peg.compile`, for an editor that compiles it ahead of the run.
 * `CL_HINT_SWITCH_ELSE`: the `else` of each `switch` on a value of an error set that takes three names of the set or fewer, with those names.
 * `CL_HINT_UNUSED_LOCAL` and `CL_HINT_UNUSED_USE`: the locals and `use`s that are never used, only after a compile without errors. A name that starts with `_` is not called unused. Neither is a name that is also written where the compiler did not look (a branch of `#if` that was not taken).
 
@@ -11275,7 +11277,7 @@ Set a module loader with `cl_vm_set_loader`.
 The loader describes how a module is loaded when a `use` import statement triggers it:
 ```c
 bool loader(CLVM* vm, CLSym* mod, CLBytes uri, CLLoaderResult* res) {
-    if (strncmp("my_mod", uri.ptr, uri.len) == 0) {
+    if (uri.len == 6 && strncmp("my_mod", uri.ptr, 6) == 0) {
         const char* src = (
             "#[bind] fn add(a, b float) -> float\n"
             "#[bind] global my_global float\n"
@@ -11332,7 +11334,7 @@ bool resolver(CLVM* vm, CLResolverParams params, size_t* res_uri_len) {
 ```
 The script's implicit import of `core` also reaches the resolver, with `curUri` `main` and `uri` `core`. An allow list must therefore contain `core`, or every eval fails. Before returning false, the resolver can give its own message with `clReportApiError`.
 
-The compiler's own lookups of the builtin modules it needs (`c` for a module with `#[extern]` functions such as `math`, `meta`) do not call the resolver, so it sees only the `use` declarations of the sources.
+The compiler's own lookups of the builtin modules it needs (`c` for a module with `#[extern]` functions such as `math`, `meta`) do not call the resolver, so besides `core` it sees only the `use` declarations of the sources.
 
 Modules to keep from an untrusted script include:
 
@@ -11344,7 +11346,7 @@ Modules to keep from an untrusted script include:
 ### Denying raw pointers.
 A host that runs untrusted scripts can set `deny_raw_ptrs` in `CLEvalConfig` or `CLCompileConfig`. Any expression of a raw pointer type is then a compile error in every chunk that is not a standard module. The raw pointer types are `Ptr[T]`, `PtrSpan[T]` and an option of them. The error covers `as[Ptr[int]] 8`, `Ptr[int](8)`, `as[Ptr[int]] &x`, `alloc(int)` and `PtrSpan[int]{length=4}`, so a script cannot read or write an arbitrary address.
 
-The standard modules are `core`, `meta`, `math`, `cy`, `c`, `io`, `test`, `time`, `json`, `peg`, `regex`, `toon`, `path`, `random` and `retry`.
+The standard modules are `core`, `meta`, `math`, `cy`, `c`, `io`, `test`, `time`, `json`, `peg`, `regex`, `toon`, `path`, `random`, `retry`, `encoding`, `hash`, `url`, `term`, `glob`, `csv`, `binary`, `compress` and `toml`.
 
 The same check applies to the bodies that a `const` or `#{}` evaluates at compile time. Slices, spans, maps, strings and borrows keep working. The core library uses raw pointers for them internally.
 
@@ -11356,7 +11358,7 @@ cl_vm_evalx(vm, CL_BYTES("turn"), src, cfg, &res);
 ```
 
 ### Denying threads.
-`spawn` runs a function on another thread, and a host function that this function calls runs on that thread too. A host whose functions only work on the thread of the eval sets `deny_spawn` in `CLEvalConfig` or `CLCompileConfig`. A `spawn` in a chunk that is not a standard module is then a compile error. Fibers and `scope` blocks stay available, because they run on the thread of the eval.
+`spawn` runs a function on another thread, and a host function that this function calls runs on that thread too. A host whose functions only work on the thread of the eval sets `deny_spawn` in `CLEvalConfig` or `CLCompileConfig`. A `spawn` in a chunk that is not a [builtin module](#denying-c-ffi) is then a compile error. Fibers and `scope` blocks stay available, because they run on the thread of the eval.
 ```c
 CLEvalConfig cfg = clDefaultEvalConfig();
 cfg.deny_spawn = true;
@@ -11365,7 +11367,7 @@ cfg.deny_spawn = true;
 ### Denying C FFI.
 A module allowlist does not keep a script from C. `math` imports `c`, so a script that may only `use math` can still declare `#[extern] fn getpid() -> i32` and call any symbol of the host process.
 
-A host that runs untrusted scripts sets `deny_ffi` in `CLEvalConfig` or `CLCompileConfig`. The default is false. The CLI does not set it. With `deny_ffi`, the following are compile errors in every chunk that is not a builtin module (`core`, `meta`, `math`, `cy`, `c`, `io`, `test`, `time`, `json`, `peg`, `regex`, `toon`, `path`, `random`):
+A host that runs untrusted scripts sets `deny_ffi` in `CLEvalConfig` or `CLCompileConfig`. The default is false. The CLI does not set it. With `deny_ffi`, the following are compile errors in every chunk that is not a builtin module (`core`, `meta`, `math`, `cy`, `c`, `io`, `test`, `time`, `json`, `peg`, `regex`, `toon`, `path`, `random`, `encoding`, `hash`, `term`, `csv`, `binary`, `compress`, `toml`):
 
 * `#[extern]` on a function, a global or a function type (`#[extern] fn() -> i32`): '`#[extern]` is not allowed. The host disabled C FFI for this script (`deny_ffi`).' A `none` of an extern function type is a call to the null address.
 * `use c`, under any alias: 'The module `c` is not allowed. The host disabled C FFI for this script (`deny_ffi`).' Its `#c.bind_lib` loads a library. Its `#c.include` and `#c.flag` add to the C compile of every extern function, including those of `math`.
@@ -11373,7 +11375,7 @@ A host that runs untrusted scripts sets `deny_ffi` in `CLEvalConfig` or `CLCompi
 
 Creating a `cy.VM` (`cy.eval`, `cy.VM()`) panics with '`cy.VM` is not allowed. The host disabled C FFI for this script (`deny_ffi`).' The reason is that the new VM has the default loader and none of the host's options.
 
-The builtin modules keep their own extern functions, so `math.acos` still works. A module that the host's loader provides as Cyber source is not a builtin module and cannot declare extern functions either.
+The builtin modules keep their own extern functions, so `math.acos` still works. A module that the host's loader provides as Cyber source is not a builtin module and cannot declare extern functions either, unless the loader marks it as a part of the standard library with `cl_mod_std`.
 
 A host that runs untrusted scripts sets all three options together with its resolver:
 ```c
@@ -11438,7 +11440,7 @@ CLRet add(CLThread* t) {
     double* ret = cl_thread_ret(t, sizeof(double));
     double a = cl_thread_float(t);
     double b = cl_thread_float(t);
-    *ret = a * b;
+    *ret = a + b;
     return CL_RET_OK;
 }
 ```

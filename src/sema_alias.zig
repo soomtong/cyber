@@ -374,15 +374,18 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
     // (`C(5)` of its `@init`) is a function like another.
     const hook = if (callee) |f| std.mem.startsWith(u8, f.name(), "@") and !definedByProgram(c, f) else false;
     if (c.alias_created.items.len > 0) {
-        // Looking for an entry of a map runs the `hash` and `==` of its key (`m[K{..}]`), and the `==` of an option or a
-        // struct (`@eq`) that of its parts: they can change a place that the statement borrowed before.
+        // Looking for an entry of a map runs the `hash` and `==` of its key (`m[K{..}]`), the `==` of an option or a struct
+        // (`@eq`) that of its parts, `str(x)` the `text` of a `Display`, `Set[K]{..}` the `hash` of `K`: they can change a
+        // place that the statement borrowed before. An access (`xs[0]`) runs none but that of the map.
         const entry = if (callee) |f| cy.sema_call.mapEntryRunsScript(f) else false;
         if (!hook) {
             try noteCallOfCreated(c, callee, scope_param, args, skip, script_ or entry);
         } else if (!std.mem.eql(u8, callee.?.name(), "@destruct")) {
             try checkArgsUnmarkedLater(c, args, skip);
-            const eq = std.mem.eql(u8, callee.?.name(), "@eq") and !cy.sema_call.builtinInstanceRunsNone(c, callee.?);
-            if (entry or eq) try noteScriptCall(c, args, skip);
+            // A copy of a reference, which most are, runs none. The `@copy` of the program is not told apart here.
+            const quiet = callee.?.sig.scope_param_idx != cy.NullU8 or std.mem.eql(u8, callee.?.name(), "@copy") or
+                cy.sema_call.builtinInstanceRunsNone(c, callee.?);
+            if (entry or !quiet) try noteScriptCall(c, args, skip);
         }
     }
     // `markTraitReceiver` holds the receiver of a trait method, not another `scope` argument (`s.sel(d)`).

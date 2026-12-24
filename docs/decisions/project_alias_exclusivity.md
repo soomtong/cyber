@@ -847,8 +847,9 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
 - 두 번 읽을 수 없는 경로는 컴파일 오류다(`readsTwice`): 프로그램의 호출, 계산한 인덱스, 값을 소유하는 키(`@index_addr`가 키를 값으로
   받아 첫 읽기가 놓는다), `hash` · `==`를 정의한 키의 맵.
 - 두 읽기 사이에 참조를 바꾸는 코드는 `later` 검사가 막는다. 이 검사에서 빠져 있던 것을 채웠다: 프로그램이 정의한 `@init` · `@index` · `@index_addr`
-  (`definedByProgram`), `hash` · `==`를 정의한 키의 맵 조회와 옵션 · choice · 구조체의 `==`(`@eq`)가 부르는 프로그램의 `==`
-  (`noteScriptCall`), 값 옵션의 payload(`refAnchored`).
-- 다른 내장 `@` 함수까지 넓히면 `@copy`가 걸려 `k := d.sel(e.its())` 같은 맞는 코드가 거부된다. 그래서 `@eq`만 본다.
+  (`definedByProgram`), `hash` · `==`를 정의한 키의 맵 조회와 타입 인자가 프로그램의 코드를 부를 수 있는 내장 `@` 함수
+  (옵션 · 구조체의 `==`인 `@eq`, `Display`의 `str(x)`, `Set[K]{...}`, `noteScriptCall`), 값 옵션의 payload(`refAnchored`).
+- 내장 `@copy`는 뺀다. 대부분 참조 복사인데 넣으면 `k := d.sel(e.its())` 같은 맞는 코드가 거부된다. 이름으로 `@eq`만 보던 첫 판은
+  `str(x)`와 `p, n := &h.xs[0], Set[K]{...}`를 놓쳤다.
 - 남은 것: 암시적 복사가 부르는 프로그램의 `@copy`(`two(&h.xs.span()[0], if (W{c=c, n=5}.n > 3) 1 else 2)`)는 아직 `later`로 치지 않는다.
   `&^N` 인자로 빌려 주는 맵 값(`one(via(&g.m[s]))`)은 키를 두 번 놓는다(`scopeReceiver`의 `target`). 둘 다 이 변경 전부터 있었다.

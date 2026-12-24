@@ -1529,7 +1529,7 @@ v = opt.?
 The `?else` operator returns the unwrapped value, or a default value when the optional is `none`:
 ```cy
 var opt ?int = none
-var v = opt ?else 123
+v := opt ?else 123
 print(v)     --> 123
 ```
 
@@ -2796,27 +2796,31 @@ v := Vec2(1, 2)
 ### `@init_sequence`.
 `@init_sequence` overrides the sequence literal `T{_, _, ...}`, which can contain a varying number of elements:
 ```cy
-type MyArray
+use meta
 
-fn MyArray::@init_sequence(init [&]int):
-    print(init.len())
-    return meta.init_type(MyArray, {})
+type MyArray:
+    count int
+
+fn MyArray::@init_sequence(init [&]int) -> Self:
+    return meta.init_type(MyArray, {count=init.len()})
 
 arr := MyArray{1, 2, 3}
---> 3
+print(arr.count)    --> 3
 ```
 
 ### `@init_record`.
 `@init_record` overrides the record literal `T{_=_, _=_, ...}`, which can contain a varying number of record pairs:
 ```cy
-type MyMap
+use meta
+
+type MyMap:
+    count int
 
 fn MyMap::@init_record(init [&]Pair[str, int]) -> Self:
-    print(init.len())
-    return meta.init_type(MyMap, {})
+    return meta.init_type(MyMap, {count=init.len()})
 
 map := MyMap{a=123, b=234, c=345}
---> 3
+print(map.count)    --> 3
 ```
 
 ## Methods.
@@ -2835,7 +2839,7 @@ fn (&Node) inc(n int):
 fn (&Node) inc_one():
     self.value += 1
 
-var n = Node{value=123, next=none}
+n := Node{value=123, next=none}
 n.inc(321)    --> 445
 ```
 
@@ -3164,7 +3168,7 @@ The `@get` method overrides field accesses for undeclared fields:
 ```cy
 type Foo
 
-fn (&Foo) @get(%name EvalStr):
+fn (&Foo) @get(%name EvalStr) -> int:
     return name.len()
 
 f := Foo{}
@@ -4022,7 +4026,7 @@ An `if` expression evaluates to a value depending on the condition.
 Unlike the `if` statement, the `if` expression cannot contain `else` conditions:
 ```cy
 x := 123
-b := if (x) 1 else 0
+b := if (x > 100) 1 else 0
 ```
 It fits where a statement does not, such as inside a string template:
 ```cy
@@ -8711,7 +8715,7 @@ for paths |path|:
 ```
 `trap.wait(timeout)` sleeps up to `timeout` (a `Duration`, made with `use time`) but wakes for a signal. A loop that works now and then therefore stops at once:
 ```cy
-for:
+while:
     check_site()
     if trap.wait(time.minutes(1)) != none:
         break
@@ -8993,7 +8997,7 @@ print(h.final() == Wyhash.hash(0, 'abc'.span()))   --> true
 use os
 
 w := os.watch('src')!
-for:
+while:
     for w.wait()! |c|:
         print('%{c.kind} %{c.path}')
     os.cmd({'make'}).run() !else |err|:
@@ -10575,7 +10579,7 @@ A symbol of an imported module is bound to a local name with an alias. `use os.r
 use os
 use read_file = os.read_file
 
-print(read_file('bar.cy'))
+print(read_file('bar.cy')!)
 ```
 
 ### Import all.
@@ -10980,6 +10984,8 @@ An `extern` function is bound by the `c` module, so the `c` module must be loade
 
 An `extern` function with a body is a Cyber function that C can call. Its C entry is made at startup, and passing the function to a C function as a callback hands over that entry. A call from Cyber runs the body directly in the VM:
 ```cy
+use c
+
 type Callback = #[extern] fn(a int, b int) -> int
 
 -- A C function of the library: `int apply(int a, int b, int (*cb)(int, int))`.
@@ -11009,6 +11015,8 @@ A body that C calls runs under the C frames of the call, which the VM cannot unw
 ### `extern` globals.
 An `extern` global is registered for runtime binding. It is declared with the type of the C variable, and the script reads and writes the variable of the library:
 ```cy
+use c
+
 #[extern] global count i32
 #[extern] fn bump() -> i32
 

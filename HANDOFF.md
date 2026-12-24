@@ -2,7 +2,7 @@
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절들이 2026-12-21에
 옮긴 MIR · `s.spawn` · 열린 결함 정리 · Networking 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`,
-결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-189, 머리에 열린 항목 현황).
+결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-200, 머리에 열린 항목 현황).
 
 ## 목표
 
@@ -89,9 +89,13 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
   - 그다음 N-174, N-175, N-56 · N-54의 남은 꼴
   - 닫을 때: `src/test/memory`에 시험(`behavior_test.zig`에 등록), 등록부의 표와 행, `docs/releases/unreleased.md`. 셋은 아직
     `docs/docs.md`에 한계로 적지 않았다
+- [ ] 문서와 주석을 다듬다가 찾은 버그(2026-12-24, 코드는 손대지 않음). 원인과 재현은 등록부 6절의 각 행
+  - 먼저 볼 것: N-190(`scope` 인자가 첫째가 아닌 호출의 공유 빌림으로 쓰기, 해제된 메모리 읽기), N-191(기본 resolver의 스택 넘침, C
+    호스트), N-189(`%S str` · `%F float` · `%N ?int`의 컴파일러 중단), N-192(`math.mul32` · `clz32`의 프로세스 중단)
+  - 그다음 N-193 ~ N-200. N-195(Linux `os.num_cpus`)와 N-196(Windows `os.get_env`)은 그 플랫폼에서 확인한다
 - [ ] N-186: `%T type` · `%N int` 오버로드에 실행 시간 값을 넘기면 다음 오버로드로 가지 않는다(`sema_func.evalCtArg`)
 - [ ] N-187: `src/tokenizer.cy`에 N-156의 고침(보간 중괄호 뒤 `after_whitespace` 지우기)을 옮긴다
-- [ ] N-188: 템플릿 안에서 타입 매개변수를 오버로드된 템플릿에 넘기는 호출. N-189: `%S str` · `%F float` · `%N ?int`의 컴파일러 중단
+- [ ] N-188: 템플릿 안에서 타입 매개변수를 오버로드된 템플릿에 넘기는 호출
 - [ ] 람다가 잡은 참조의 `m[k]`: `&&` 메서드가 'Expected parent local.', panic 문구의 자리 이름이 `n.inner.c.inner`로 틀림
 - [ ] 새 `.cy` 시험을 `behavior_test.zig`에 등록하지 않으면 조용히 빠진다(N-147). 목록에 없는 파일을 잡는 검사를 둔다
 - [ ] Data 예제의 다음 후보를 정한다(`table_convert` · `log_stats` · `table_join`은 끝)
@@ -121,6 +125,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
   `project_std_ndarray_survey.md`). 용도 · 차원 · BLAS · 모듈 이름과 `Range` step은 사용자가 0.6 이후로 미뤘다. `random`의
   가중치 선택 · 비복원 추출도 그때
 - [ ] tars-agent: 능력 결과를 닫힌 error set으로 할지(그쪽 `docs/TODO.md` 60행)
+- [ ] `toml.decode(F, 'x = 1e400')`의 `float` 필드가 `inf`가 된다. `json`과 `csv`는 같은 수에 오류를 낸다. Python의 `tomllib`은
+  `inf`다. 오류로 바꿀지 정한다
 - [ ] effect 시스템 R 채널: 지금은 서비스 trait + `Env` struct 관용구(A안). 암시적 context 파라미터(B안)는 설계 문서 없음
 
 ## 다음 에이전트에게

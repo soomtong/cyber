@@ -787,6 +787,17 @@ Linux 칸(발견 당시 증상)을 옮긴 것이고 다시 돌린 것이 아니�
 | N-187(2026-12-24, N-183 확인 중) | (0.5.15 뒤 등록, 열림, 전부터 있음) N-156의 고침이 `src/tokenizer.cy`에는 없다. `'%{a } %{xs[0]}'`의 `[`가 `left_bracket`이 아니라 `space_left_bracket` 토큰이 된다. 컴파일러(`src/tokenizer.zig`)는 괜찮다 | 조용한 오답(예제 코드) | `tokenizeOne`의 `{` · `}` 갈래가 보간 중에 `after_whitespace`를 지우지 않는다 | 열림 | 실행 확인(`tokenNames`로 토큰 이름을 찍음) |
 | N-188(2026-12-24, N-182 리뷰) | (0.5.15 뒤 등록, 열림, 전부터 있음) 템플릿 함수 안에서 타입 매개변수를 오버로드된 템플릿에 넘기면(`fn wrap(%T type)`의 `g(T, 1)`, `g`는 `%T type` 판과 `a str, b ?int` 판) 첫 판이 맞는데도 'A compile-time value of the type `type` cannot be expanded here.'다. `%T type` 판 하나만 있으면 되고, `%N int`의 `n(N, 1)`도 된다 | 맞는 프로그램 거부 | 확인하지 않음. `a str` 판이 `T`를 실행 시간 인자로 평가하다 `ct_inline.zig`에서 보고하는 것으로 추정 | 열림 | 실행 확인(`repro/n188_overload_type_param_arg.cy`) |
 | N-189(2026-12-24, N-182 리뷰) | (0.5.15 뒤 등록, 열림, 전부터 있음) 함수의 템플릿 매개변수가 `%S str`, `%F float`, `%N ?int`이면 부를 때 컴파일러가 'Unsupported value hash: .struct_t 23'으로 중단된다(`h('ab', 1)`) | 호스트 abort | `src/template.zig:213`의 해시가 이 타입의 값을 모른다. 선언에서 거부하거나 해시를 더해야 한다 | 열림 | 실행 확인(`repro/n189_template_param_hash.cy`) |
+| N-190(2026-12-24, 소스 주석 검토) | (0.5.15 뒤 등록, 열림, 전부터 있음) 호출이 돌려준 공유 빌림으로 쓰는 것을, `scope` 매개변수가 첫째가 아니면 막지 않는다. `fn pick2(n int, scope h &H) -> scope &H`일 때 `pick2(1, h).xs = {...}`와 `pick2(1, h).xs.append(...)`가 컴파일되고, 앞에서 만든 `s := &h.xs[0]`이 해제된 메모리를 읽는다. 순서가 반대인 `pick1(h, 1).xs = {...}`는 'Cannot replace a managed value through a shared borrow. ...'로 막힌다 | 건전성 구멍 | `sema_borrow.placeThroughShared`가 호출의 `args[0]`만 따라간다. 같은 파일의 `borrowsIntoUnmarkedBranch` · `storesManagedGlobal`도 `args[0]`만 본다(이 둘은 시험하지 않음) | 열림('빌림의 열린 구멍' 절) | 실행 확인(`repro/n190_shared_borrow_call_arg.cy`: macOS Debug 'Retaining untracked heap object', 134) |
+| N-191(2026-12-24, 소스 주석 검토) | (0.5.15 뒤 등록, 열림, 전부터 있음) 자체 resolver가 없는 C 호스트에서 `use x '<5000자>'`를 만나면 스택이 넘쳐 프로세스가 죽는다. 4,000자까지는 보통의 컴파일 오류이고 4,097자부터 버퍼 밖에 쓴다. `cyber` 명령은 길이를 보는 자체 resolver를 써서 해당하지 않는다 | 메모리 손상(호스트 abort) | `compiler.zig` `default_resolver`가 `params.uri`를 4,096바이트 스택 버퍼에 `@memcpy`하면서 `params.bufLen`을 보지 않는다. 부르는 쪽도 호스트의 resolver가 준 길이로 `buf[0..res_uri_len]`을 자르면서 버퍼 크기와 비교하지 않는다(코드 판독). 고치면 `cyber.h`의 `cl_default_resolver` 주석에서 'does not check `params.bufLen`'을 지운다 | 열림 | 실행 확인(`repro/n191_default_resolver_overflow_host.c`: macOS Debug, 4,097자와 5,000자는 'index out of bounds: index 5000, len 4096' 꼴의 panic 134, 20,000자는 139) |
+| N-192(2026-12-24, 소스 주석 검토) | (0.5.15 뒤 등록, 열림, 전부터 있음) `math.mul32`와 `math.clz32`가 `i32` 범위 밖의 값에서 Zig panic 'integer part of floating point value out of bounds'로 프로세스를 끝낸다(`math.mul32(4294967295.0, 5.0)`, `math.clz32(4294967295.0)`) | 호스트 abort | `src/std/math.zig`의 `@as(i32, @intFromFloat(...))`. JavaScript의 `Math.imul` · `Math.clz32`를 따르는 함수이니 ToInt32처럼 2^32로 나눈 나머지를 쓰고 NaN과 무한대는 0으로 한다. 다른 호스트 함수의 같은 변환도 확인한다 | 열림 | 실행 확인(`repro/n192_math_i32_cast.cy`, 134) |
+| N-193(2026-12-24, 소스 주석 검토) | (0.5.15 뒤 등록, 열림, 전부터 있음) `Array.ensure_unused_cap(unused)`가 `unused`개의 자리를 만들지 않는다. `Array[int]{1}`에 `ensure_unused_cap(100)`을 부르면 `cap()`이 20이다. 그 뒤의 `append`는 스스로 늘리므로 결과는 맞고, 미리 늘리는 효과만 없다 | 성능(API · 문서 불일치) | `core.cy`가 `self.ensure_cap(cap + 1)`을 부른다. `self.length + unused`여야 한다. 음수 인자와 넘침도 확인한다 | 열림 | 실행 확인 |
+| N-194(2026-12-24, 소스 주석 검토) | (0.5.15 뒤 등록, 열림, 전부터 있음) `time.parse_duration('1000000000000000000ns')`(10^9초)가 범위 안인데 `error.Range`다. `999999999999999999ns`는 읽는다 | 조용한 오답(맞는 입력 거부) | `time.cy` `Scan.duration`이 정수부를 18자리까지만 받는다. 19자리가 범위에 드는 단위는 `ns`뿐이다 | 열림 | 실행 확인 |
+| N-195(2026-12-24, 소스 주석 검토) | (0.5.15 뒤 등록, 열림, 전부터 있음) Linux에서 `os.num_cpus()`가 늘 'TODO: pop_count' panic이다 | 미구현 | `os.cy`의 Linux 갈래가 affinity 비트를 세지 않는다. 비트를 세거나 `vm.zig`처럼 `std.Thread.getCpuCount`를 쓰는 호스트 함수로 바꾼다 | 열림 | 코드 판독 |
+| N-196(2026-12-24, 소스 주석 검토) | (0.5.15 뒤 등록, 열림, 전부터 있음) Windows의 `os.get_env`가 ASCII가 아닌 이름과 값을 틀리게 다룬다 | 조용한 오답 | `os.windows.cy` `getEnvWindows`가 이름의 UTF-8 바이트를 하나씩 UTF-16 단위로 넓히고, 값은 단위마다 아래 바이트만 남긴다. `getEnvAllWindows`처럼 `utf8ToUtf16Le` · `utf16LeToUtf8`을 쓴다 | 열림 | 코드 판독 |
+| N-197(2026-12-24, `::` 표기 검토) | (0.5.15 뒤 등록, 열림, 전부터 있음) 타입 아래에 선언한 별칭에 타입 매개변수가 있으면 쓸 수 없다. `type P::Two[K Any] = [2]K` 뒤 `P.Two[int]{1, 2}`는 'Cannot find the symbol `Two` in `P`.'다. core의 `StaticMap.Auto[...]`도 같다. 매개변수가 없는 `type M::Auto = M[int]`는 된다 | 맞는 프로그램 거부 | 확인하지 않음 | 열림 | 실행 확인(`repro/n197_template_alias_member.cy`) |
+| N-198(2026-12-24, 전체 검증) | (0.5.15 뒤 등록, 열림, 전부터 있음) 시험 `concurrency/fiber_sleep.cy`가 부하가 큰 컴퓨터에서 가끔 실패한다(80행, 기대 '5 10 20', 실제 '5 20 10'). 검증 두 갈래를 함께 돌린 날 두 번 나왔고, 단독으로는 매번 통과했다 | 시험 체계 | 20 ms와 5 ms fiber를 먼저 띄우고 10 ms fiber를 띄운다. 그 사이가 10 ms 넘게 벌어지면 순서가 바뀐다(추정). 시간 간격을 넓힌다 | 열림 | 실행 확인(로그) |
+| N-199(2026-12-24, 소스 주석 검토) | (0.5.15 뒤 등록, 열림, 전부터 있음) C API `cl_vm_freez`가 끝의 0을 뺀 `strlen` 바이트만 해제한다. 0까지 넣어 할당한 블록이면 `cl_vm_memory_used`에 1바이트가 남고 호스트의 `free`가 틀린 크기를 받는다. 저장소 안에서 부르는 곳은 없다 | API · 문서 불일치 | `lib.zig` `cl_vm_freez`가 `std.mem.sliceTo(str, 0)`을 해제한다. 어떤 문자열을 넘기는 함수인지부터 정한다 | 열림 | 코드 판독 |
+| N-200(2026-12-24, 소스 주석 검토) | (0.5.15 뒤 등록, 열림, 전부터 있음) 죽은 코드: `ir.Field.member_cont`(`sema_assign.zig`가 쓰기만 함), `TryCtx.track_moves`의 거짓 갈래(만드는 곳 둘이 모두 참), `parser.zig` `parseOptTypeSpec2`의 `.at` 갈래 | 죽은 코드 | - | 열림 | 코드 판독 |
 
 표의 번호 없는 세 행(06장 `17_alias_direct`, F-273 확장, O-14)은 0.5.10 판이 O 항목의 재현으로 실은 것이고, 셋 다 0.5.13에서 닫혀 있다. 0.5.10
 판이 이 표 끝에 붙였던 O-15 ~ O-23의 두 플랫폼 요약 행은 뺐다. 그 항목들의 0.5.13 판정과 출력은 5절(O-23)과 9절 끝(닫힌 O 항목)에 있다.
@@ -805,7 +816,7 @@ macOS는 2차 panic 뒤 SIGABRT 134이고 Linux musl 정적 빌드는 139인 것
 
 ### 빌림의 열린 구멍 (2026-12-24)
 
-결정 문서와 이 등록부에 흩어져 있던 것을 모았다. 87c46964의 macOS Debug 빌드로 모두 다시 돌렸다. N-181은 누수이고 나머지는 해제된
+결정 문서와 이 등록부에 흩어져 있던 것을 모았다. 87c46964의 macOS Debug 빌드로 모두 다시 돌렸다(N-190은 4a43512c). N-181은 누수이고 나머지는 해제된
 메모리를 읽는다. 구멍을 닫거나 새로 찾으면 이 표와 해당 행을 고친다. 재현 파일은 `docs/study/repro/`에 있다.
 
 | 항목 | 꼴 | 재현 |
@@ -813,6 +824,7 @@ macOS는 2차 panic 뒤 SIGABRT 134이고 Linux musl 정적 빌드는 139인 것
 | N-179 | 계산한 인덱스로 `^T` 원소를 빌려 준 `scope` 호출: `swap(&es[i - 1])` | `n179_scope_computed_index.cy` |
 | N-180 | 지역에 담은 `scope` 호출 결과의 대상: `r := via(&j.n)` | `n180_scope_ref_target_local.cy` |
 | N-181 | `hash`를 정의하고 메모리를 소유하는 키의 제자리 연산: `G[k] += 1` | `n181_map_key_op_assign_leak.cy` |
+| N-190 | 호출이 돌려준 공유 빌림으로 쓰기: `pick2(1, h).xs = v` | `n190_shared_borrow_call_arg.cy` |
 | N-174 | 옵션 · choice · 벡터 · 맵 안의 관리형 슬라이스를 빌려 준 `scope` 호출 | `n174_scope_slice_in_option.cy` |
 | N-175 | 빌림을 담은 리터럴을 바로 `switch`하거나 도는 것 | `n175_switch_literal_borrow.cy` |
 | N-56 | 호출이 돌려준 슬라이스에 쓰기: `id(xs)[0] = v` | `n56_call_slice_write.cy` |

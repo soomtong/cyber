@@ -5,15 +5,16 @@
 
 ## 작업 방식
 
-- 순서: scratchpad에서 재현 → 수정 → Debug CLI로 확인(`zig build cli -p <scratchpad>/dbg`) → 회귀 테스트 → 문서 → 16단계
+- 순서: scratchpad에서 재현 → 수정 → Debug CLI로 확인(`zig build cli -p <scratchpad>/dbg`) → 회귀 테스트 → 문서 → 17단계
   검증(약 9분) → 커밋.
 - 검증은 `src/tools/verify.sh [로그 디렉터리]`(`task verify`)가 한다. 기본 로그는 `zig-out/verify/`에 남는다.
   - 14단계는 `docs/api.json`이 낡았는지, 15단계는 REPL에 줄을 파이프로 넣었을 때, 16단계는 스크립트에 stdin을 파이프로
-    넣었을 때를 검사한다.
+    넣었을 때를 검사한다. 17단계는 예제를 두 번 컴파일해 바이트코드가 같은지 본다. 여기서 갈리면 컴파일러가 포인터를
+    키로 쓰는 맵을 순회했는지부터 본다.
   - `run_in_background`로 돌리고, 완료 알림이 오면 `rc=`를 확인한 뒤 커밋한다. `tail`만 보고 판단하지 않는다.
   - 도는 동안 `src/`를 고치지 않는다. 고쳤으면 죽이고 다시 돌린다. 다른 작업을 이어 가려면 git worktree에서 돌리고,
     끝나면 `git worktree remove`로 지운다.
-  - 13 ~ 16단계는 ReleaseSafe CLI를 쓰고, 끝에 Debug CLI를 다시 빌드한다. 전에는 ReleaseSafe가 남아서 그 뒤의 누수
+  - 13 ~ 17단계는 ReleaseSafe CLI를 쓰고, 끝에 Debug CLI를 다시 빌드한다. 전에는 ReleaseSafe가 남아서 그 뒤의 누수
     확인이 'unreleased refcount'를 찍지 않아 아무것도 보지 못했다(2026-12-04). 누수를 확인하기 전에
     `stat -f %z zig-out/bin/cyber`가 약 20MB(Debug)인지 본다. ReleaseSafe는 약 5MB다.
   - 옛 기록의 "14단계", "15단계", "17단계 검증"은 그때의 단계 수다. 17단계였던 `-Dmir=false` 트리 생성기 시험은
@@ -61,7 +62,7 @@
 1. 버전을 세 곳에서 올린다: `build.zig`, `build.zig.zon`, `install.sh`.
 2. `unreleased.md`를 `docs/releases/<v>.md`로 옮기고 요약 절과 호환성 절을 새로 쓴다. `unreleased.md`에는 머리말만
    남긴다.
-3. 16단계 검증이 rc=0이면 master를 push하고, 그 Latest Build가 끝난 뒤 annotated 태그를 push한다. 둘을 같이 올리면
+3. 17단계 검증이 rc=0이면 master를 push하고, 그 Latest Build가 끝난 뒤 annotated 태그를 push한다. 둘을 같이 올리면
    `concurrency: latest` 때문에 한쪽이 취소된다. 로컬 verify는 wasm3, wasi CLI 빌드, msvc `-Dffi=false`, Linux 스레드를
    덮지 않는다. 그래서 릴리스 커밋 전에 master를 push해 CI를 한 바퀴 통과시키면 태그를 옮길 일이 준다(0.5.9).
 4. `gh run list`로 릴리스 run을 확인하고 `gh release edit <v> --notes-file docs/releases/<v>.md --latest`를 돌린다.
@@ -106,6 +107,9 @@
     이름을 쓰면 prelude에 더한다.
   - `` `A` is `B` ``처럼 ` is ` · ` are ` 앞에 있는 span은 쓰지 말라는 코드로 보고 건너뛴다.
   - `` `code` is a compile error ``라고 쓴 span은 컴파일이 실패해야 한다.
+- `src/lsp/rank_uses.zig`(완성 순서의 사용 횟수 표)는 `src/tools/lsp_rank.py gen`이 예제에서 만든다. 낡아도 순서만 조금
+  나빠지므로 검사하는 시험은 없다. 자주 쓰일 이름을 core나 std에 더하고 예제에 썼으면 다시 만든다. 순서를 정하는 코드를
+  바꾸면 `lsp_rank.py measure`로 앞뒤를 잰다(ReleaseSafe 서버로 약 10초).
 - 안내의 "Modules" 절은 `doc: the guide names every module, ...`가 검사한다. `docs/api.json`의 모듈이 모두 나오는지,
   목록 머리의 이름이 `use name`으로 컴파일되는지 본다. 모듈마다 `- `name`: ...`로 시작하는 항목이 있어야 한다. 새 표준
   모듈을 더하면 안내에 한 줄을 쓴다.

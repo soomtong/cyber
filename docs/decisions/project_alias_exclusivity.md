@@ -836,3 +836,20 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
 - 남은 것: 옵션 · choice · 벡터 · 맵 안의 관리형 슬라이스를 빌려 준 `scope` 호출(N-174), 빌림을 담은 리터럴을 바로 `switch`하거나 도는 것(N-175).
 - 남은 것: 원소를 `&` 인자로 직접 넘기는 동안(`go(&rs[0][1])`, `add(pick(&rs), chg())`)은 표시하지 않는다(위 절의 한계와 같다).
 - 테스트 `memory/alias_switch_capture_*`, `memory/slice_share_scope_*`, `memory/slice_share_later_call_*`, `memory/scope_return_value_*`.
+
+## 숨은 지역에 담긴 span의 원소 (2026-12-24)
+
+`one(&g.xs.span()[0])`은 span을 `_temp`에 먼저 담고, 호출을 표시할 때 그 초기값 안의 `g.xs`를 찾는다. 전에는 `holdPointer`가 초기값의
+`g`를 나중에 선언되는 `_ref`로 바꿔 코드 생성이 실패했다('the code generator does not cover `address_of`'). 지역 `h`는 옮길 포인터가
+없어 문제가 없었다.
+
+- 이미 선언된 숨은 지역의 초기값에 있는 자리(`BorrowedPlace.declared`)는 바꾸지 않고, 경로를 복제해 참조를 한 번 더 읽는다(`anchorOf2`).
+- 두 번 읽을 수 없는 경로는 컴파일 오류다(`readsTwice`): 프로그램의 호출, 계산한 인덱스, 값을 소유하는 키(`@index_addr`가 키를 값으로
+  받아 첫 읽기가 놓는다), `hash` · `==`를 정의한 키의 맵.
+- 두 읽기 사이에 참조를 바꾸는 코드는 `later` 검사가 막는다. 이 검사에서 빠져 있던 것을 채웠다: 프로그램이 정의한 `@init` · `@index` · `@index_addr`
+  (`definedByProgram`), `hash` · `==`를 정의한 키의 맵 조회와 타입 인자가 프로그램의 코드를 부를 수 있는 내장 `@` 함수
+  (옵션 · 구조체의 `==`인 `@eq`, `Display`의 `str(x)`, `Set[K]{...}`, `noteScriptCall`), 값 옵션의 payload(`refAnchored`).
+- 암시적 복사(`@copy`)는 타입 인자가 아니라 복사가 닿는 값에 프로그램의 `@copy`가 있는지로 본다(`copyRunsProgram`): 필드, 옵션 ·
+  choice · result의 payload, `[N]T`의 원소. 타입 인자로 보면 참조만 복사하는 `k := d.sel(e.its())` 같은 맞는 코드가 거부된다.
+- 남은 것: `&^N` 인자로 빌려 주는 맵 값(`one(via(&g.m[s]))`)은 키를 두 번 놓는다(`scopeReceiver`의 `target`).
+  이 변경 전부터 있었다.

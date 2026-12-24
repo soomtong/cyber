@@ -6,7 +6,7 @@
   정리 · Networking과 2026-12-24에 옮긴 0.5.15 항목)
 - 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정: `docs/dev-notes.md`
 - 결정: `docs/decisions/INDEX.md`
-- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-200, 머리에 열린 항목 현황)
+- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-206, 머리에 열린 항목 현황)
 
 ## 목표
 
@@ -27,6 +27,8 @@ Cyber fork를 Python · Perl · Shell을 대신하는 스크립트 CLI로 다듬
 - tars-agent는 0.5.15로 올려 push했다(`90d0e5a`, 안내 · 스파이크 · 명세, s1 56개 통과). cyber.nvim은 `min_lsp_version`을
   0.5.15로 올려 push했다(`daa1db9`, 2026-12-24). 그 뒤 `::`를 붙여 쓰는 표기에 맞춘 커밋(`1877963`)이 로컬에 있다.
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
+  - URL 캐시(2026-12-24, N-201 ~ N-206): `~/.cyber/url`에 SHA-256 이름으로 두고 읽을 때 내용을 대조한다. loopback이 아닌
+    `http://` import는 컴파일 오류다. 결정과 남은 단계는 `project_flix_seven_questions.md`에 있다.
   - 문서 · 소스 주석 · 오류 문구 다듬기(2026-12-24): 기준은 `docs/writing-guide.md`다. 찾은 버그는 등록부에
     적었고(N-179 ~ N-200) N-182 ~ N-185만 고쳤다.
   - 로컬 VM 시험(2026-12-22 ~ 23, PR #15 merge): `task vm:test OS=ubuntu|fedora|windows`가 VMPal 골든 VM의 복제본에서 CI

@@ -57,6 +57,35 @@
   other than in `s.start(...)`, `s.spawn(...)`, `s.active()`, `s.timeout(...)` and `s.cancel_after(...)`, ... Use `s`
   only in these calls, ...'. 전에는 `timeout`과 `cancel_after`가 빠져 있었다.
 
+## URL import와 캐시
+
+URL로 받은 것을 두는 캐시를 다시 만들었다. `use m 'https://...'`, `#c.bind_lib('https://...')`, `os.cache_url`이 함께
+쓴다. 규칙은 매뉴얼의 "Import URL."에 있다.
+
+- 보안: URL에 `..`이 든 import가 캐시 디렉터리 밖에 파일을 쓸 수 있던 결함을 고쳤다. 실행뿐 아니라 `cyber check`와
+  `cyber-lsp`에서 파일을 열 때도 일어났다. 이제 파일 이름은 SHA-256이고 URL에서는 짧은 확장자만 쓴다. 0.5.15까지의 모든
+  판이 해당하므로 업그레이드한다.
+- 보안: `http://`로 받은 내용을 같은 주소의 `https://` import가 그대로 쓰던 결함을 고쳤다. 이제 URL이 한 글자라도 다르면
+  따로 받는다.
+- 깨지는 변경: 이 컴퓨터(`localhost`, `127.0.0.0/8`)가 아닌 곳의 `http://` import는 컴파일 오류다: 'Cannot import
+  `http://...` over `http`, which does not protect the source from changes. Use `https`.' `https`에서 `http`로, 또는 이
+  컴퓨터에서 다른 곳의 `http`로 가는 redirect도 오류다(`error.RedirectToPlainHttp`). `os.cache_url`은 `http://`를 계속
+  받는다.
+- 캐시의 내용이 받은 때와 다르면 멈춘다: 'The cached copy of `...` is damaged. Run the script with `cyber -r` to
+  download it again.' 전에는 바뀌거나 잘린 파일을 그대로 컴파일했다. 이 검사는 손상을 찾을 뿐 서명이 아니다.
+- 연결이 끊겨 `Content-Length`보다 짧게 온 응답은 오류다(`error.IncompleteResponse`). 전에는 잘린 내용을 캐시에 넣었다.
+  길이를 알리지 않고 연결을 닫아 끝내는 서버의 응답은 잘렸는지 알 수 없다.
+- 204나 304처럼 본문이 없는 응답에서 멈추지 않고 바로 오류로 끝난다.
+- 캐시의 자리가 `~/.cyber/url`로 바뀌었다. 옛 캐시(`~/.cyber/entries`와 `~/.cyber/<host>`)는 읽지 않으므로 한 번 다시
+  받는다. 지워도 된다.
+- 호스트를 찾지 못했을 때의 문구: 'Cannot connect to `host`.' → 'Cannot load `url`. The host was not found.'
+- 캐시의 파일은 소유자만 읽을 수 있다(0600). URL에 암호가 들 수 있기 때문이다.
+- 받지 못한 `#c.bind_lib('https://...')`와 host가 없는 URL(`https:///x`)이 프로세스를 중단하지 않고 오류로 끝난다.
+- `os.cache_url`의 panic이 URL과 까닭을 말한다: 'Cannot load `...`. The response code is .not_found.' 전에는
+  'UnknownError'였다.
+- GitHub 주소를 `raw.githubusercontent.com`으로 바꾸는 규칙은 `github.com`과 `www.github.com`에만 적용한다. 전에는
+  `notgithub.com`처럼 `github.com`으로 끝나는 모든 host에 적용했다. 바꾼 주소는 `-v`를 줄 때만 출력한다.
+
 ## 도구
 
 - `cyber fmt`가 `::` 양쪽의 공백을 없앤다. `fn Email :: parse(s str)`와 `fn Email ::parse(s str)`는

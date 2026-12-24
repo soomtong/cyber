@@ -1,236 +1,407 @@
+//! The download cache for the modules, libraries and files that a script names by URL.
+//!
+//! It is the directory `~/.cyber/url` with two kinds of files:
+//! - `<sha256 of the URL>.url.json` describes what the URL returned (`Meta`).
+//! - `<sha256 of the content>.<ext>` is that content. `ext` has no dot, so it never names the other kind.
+//!
+//! No text of a URL gets into a path except an extension of letters and digits. So a URL cannot name a file outside
+//! of the directory, and URLs that differ in any byte, such as `http://` and `https://`, never share an entry.
+//!
+//! The content is written before the `Meta` that names it, and each file is moved into place when it is complete.
+//! A process that stops in between, or that runs at the same time, leaves an entry that is whole or absent.
+//!
+//! The files are only readable by their owner, since a URL can hold a password.
+//!
+//! The hash finds content that was damaged after the download. It is not a signature: who can write to the directory can change both.
+
 const std = @import("std");
 const builtin = @import("builtin");
 const stdx = @import("stdx");
 const t = stdx.testing;
 const platform = @import("platform.zig");
-const cy = @import("cyber.zig");
-const log = cy.log.scoped(.cache);
+const http = @import("http.zig");
+const Dir = std.Io.Dir;
+const Sha256 = std.crypto.hash.sha2.Sha256;
 
-/// Loaded on demand.
-/// Once loaded, common sub directories are assumed to exist.
-var CyberPath: []const u8 = "";
+const Hex = [Sha256.digest_length * 2]u8;
 
-const CyberDir = ".cyber";
-const EntriesDir = "entries";
+/// The content of `<sha256 of the URL>.url.json`.
+const Meta = struct {
+    url: []const u8,
+    /// The hash of the content. It is also the name of the file.
+    sha256: []const u8,
+    size: u64,
+    /// Unix time in seconds.
+    fetched: i64,
+};
 
-fn getCyberPath(alloc: std.mem.Allocator) ![]const u8 {
-    const S = struct {
-        var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    };
-    if (CyberPath.len == 0) {
-        const homePath = (try platform.getPath(alloc, .home)) orelse return error.MissingHomeDir;
-        defer alloc.free(homePath);
-        @memmove(S.buf[0..homePath.len], homePath);
-        S.buf[homePath.len] = std.Io.Dir.path.sep;
-        @memmove(S.buf[homePath.len+1..homePath.len+1+CyberDir.len], CyberDir);
-        CyberPath = S.buf[0..homePath.len+1+CyberDir.len];
+pub const File = struct {
+    path: []const u8,
+    body: []const u8,
+    /// Whether the content came from the cache and not from the network.
+    cached: bool,
 
-        // Also ensure sub directories exist.
-        const io = stdx.io();
-        var dir = try std.Io.Dir.cwd().openDir(io, homePath, .{});
-        defer dir.close(io);
-        var cyberDir = try dir.createDirPathOpen(io, CyberDir, .{});
-        defer cyberDir.close(io);
-        try cyberDir.createDirPath(io, EntriesDir);
+    pub fn deinit(self: File, alloc: std.mem.Allocator) void {
+        alloc.free(self.path);
+        alloc.free(self.body);
     }
-    return CyberPath;
+};
+
+pub const Options = struct {
+    /// The directory of the cache. Null is `~/.cyber/url`.
+    dir: ?[]const u8 = null,
+    /// Downloads the URL even if it is in the cache.
+    reload: bool = false,
+};
+
+/// Details of an error of `fetch`, for `errorMessage`.
+pub const Diag = struct {
+    /// Set with `error.BadStatus`.
+    status: std.http.Status = .ok,
+};
+
+/// Returns the content of `url` from the cache, or downloads it and adds it to the cache.
+/// The errors include `error.BadStatus` for a response other than 200 and `error.DamagedCache` for an entry whose
+/// content does not have the hash that was recorded. `errorMessage` describes every error.
+pub fn fetch(alloc: std.mem.Allocator, client: http.HttpClient, url: []const u8, opts: Options, diag: *Diag) !File {
+    const uri = try std.Uri.parse(url);
+    if (!isHttp(uri)) return error.UnsupportedUriScheme;
+    if (!hasHost(uri)) return error.UriMissingHost;
+
+    const dir = if (opts.dir) |dir| try alloc.dupe(u8, dir) else try defaultDir(alloc);
+    defer alloc.free(dir);
+
+    if (!opts.reload) {
+        if (try read(alloc, dir, url)) |file| return file;
+    }
+
+    const res = try client.fetch(alloc, .GET, uri, .{});
+    errdefer alloc.free(res.body);
+    if (res.status != .ok) {
+        diag.status = res.status;
+        return error.BadStatus;
+    }
+    return .{ .path = try write(alloc, dir, url, res.body), .body = res.body, .cached = false };
 }
 
-fn toCacheSpec(spec: []const u8) ![]const u8 {
-    // Remove scheme part.
-    if (std.mem.startsWith(u8, spec, "http://")) {
-        return spec[7..];
-    } else if (std.mem.startsWith(u8, spec, "https://")) {
-        return spec[8..];
-    } else {
-        return error.UnsupportedScheme;
+/// Describes an error of `fetch`. The caller owns the result.
+pub fn errorMessage(alloc: std.mem.Allocator, url: []const u8, err: anyerror, diag: Diag) ![]const u8 {
+    switch (err) {
+        error.UnknownHostName => {
+            // It can also be the host of a redirect.
+            return alloc.print("Cannot load `{s}`. The host was not found.", .{url});
+        },
+        error.BadStatus => {
+            return alloc.print("Cannot load `{s}`. The response code is {}.", .{ url, diag.status });
+        },
+        error.DamagedCache => {
+            return alloc.print("The cached copy of `{s}` is damaged. Run the script with `cyber -r` to download it again.", .{url});
+        },
+        error.UriMissingHost => return alloc.print("The URL `{s}` has no host.", .{url}),
+        error.MissingHomeDir => {
+            return alloc.print("Cannot load `{s}`. There is no home directory for the cache.", .{url});
+        },
+        else => return alloc.print("Cannot load `{s}`: {}.", .{ url, err }),
     }
 }
 
-pub fn saveNewSpecFile(alloc: std.mem.Allocator, specGroup: SpecHashGroup, spec: []const u8, contents: []const u8) !SpecEntry {
-    const cacheSpec = try toCacheSpec(spec);
-    const cyberPath = try getCyberPath(alloc);
+pub fn hasHost(uri: std.Uri) bool {
+    const host = uri.host orelse return false;
+    return !host.isEmpty();
+}
 
+fn isHttp(uri: std.Uri) bool {
+    return std.ascii.eqlIgnoreCase(uri.scheme, "http") or std.ascii.eqlIgnoreCase(uri.scheme, "https");
+}
+
+fn defaultDir(alloc: std.mem.Allocator) ![]const u8 {
+    const home = (try platform.getPath(alloc, .home)) orelse return error.MissingHomeDir;
+    defer alloc.free(home);
+    return Dir.path.join(alloc, &.{ home, ".cyber", "url" });
+}
+
+/// Returns null if `url` is not in the cache.
+fn read(alloc: std.mem.Allocator, dir: []const u8, url: []const u8) !?File {
     const io = stdx.io();
-    const now: u64 = @intCast(std.Io.Timestamp.now(io, .real).toSeconds());
-
-    const filePath = try std.Io.Dir.path.join(alloc, &.{cyberPath, cacheSpec});
-    defer alloc.free(filePath);
-
-    // Ensure path exists.
-    try std.Io.Dir.cwd().createDirPath(io, std.Io.Dir.path.dirname(filePath).?);
-
-    const file = try std.Io.Dir.cwd().createFile(io, filePath, .{ .truncate = true, .exclusive = false });
-    defer file.close(io);
-    try file.writeStreamingAll(io, contents);
-
-    const new = SpecEntry{
-        .spec = try alloc.dupe(u8, cacheSpec),
-        .cacheDate = now,
+    const meta_path = try metaPath(alloc, dir, url);
+    defer alloc.free(meta_path);
+    const src = Dir.cwd().readFileAlloc(io, meta_path, alloc, .limited(http.max_body_size)) catch |err| switch (err) {
+        error.FileNotFound => return null,
+        else => return err,
     };
+    defer alloc.free(src);
 
-    const path = try std.Io.Dir.path.join(alloc, &.{cyberPath, EntriesDir, &specGroup.hash});
-    defer alloc.free(path);
-
-    // Save spec entries.
-    const entryFile = std.Io.Dir.cwd().createFile(io, path, .{ .truncate = true, .exclusive = false }) catch |err| {
-        if (err == error.FileNotFound) {
-            return error.ExpectedSpecFile;
-        } else {
-            return err;
-        }
+    const parsed = std.json.parseFromSlice(Meta, alloc, src, .{ .ignore_unknown_fields = true }) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.DamagedCache,
     };
-    defer entryFile.close(io);
-    for (specGroup.entries) |e| {
-        if (e.removed) {
-            continue;
-        }
-        try writeSpecEntry(entryFile, e);
+    defer parsed.deinit();
+    const meta = parsed.value;
+    // The hash becomes a file name.
+    if (!isHex(meta.sha256) or !std.mem.eql(u8, meta.url, url)) return error.DamagedCache;
+
+    const path = try contentPath(alloc, dir, meta.sha256, url);
+    errdefer alloc.free(path);
+    const body = Dir.cwd().readFileAlloc(io, path, alloc, .limited(http.max_body_size)) catch |err| switch (err) {
+        error.FileNotFound => {
+            alloc.free(path);
+            return null;
+        },
+        else => return err,
+    };
+    errdefer alloc.free(body);
+    if (!std.mem.eql(u8, &hash(body), meta.sha256)) return error.DamagedCache;
+    return .{ .path = path, .body = body, .cached = true };
+}
+
+/// Adds `body` as the content of `url` and returns the path of the content.
+fn write(alloc: std.mem.Allocator, dir: []const u8, url: []const u8, body: []const u8) ![]const u8 {
+    const io = stdx.io();
+    try Dir.cwd().createDirPath(io, dir);
+
+    const sha256 = hash(body);
+    const path = try contentPath(alloc, dir, &sha256, url);
+    errdefer alloc.free(path);
+    // A file with this content stays: Windows does not replace a library that is loaded.
+    if (!try hasContent(alloc, path, &sha256)) {
+        writeFile(path, body) catch |err| {
+            // Another process can have written and loaded it since.
+            if (!try hasContent(alloc, path, &sha256)) return err;
+        };
     }
-    try writeSpecEntry(entryFile, new);
-    return new;
+
+    const meta = try std.json.Stringify.valueAlloc(alloc, Meta{
+        .url = url,
+        .sha256 = &sha256,
+        .size = body.len,
+        .fetched = std.Io.Timestamp.now(io, .real).toSeconds(),
+    }, .{});
+    defer alloc.free(meta);
+    const meta_path = try metaPath(alloc, dir, url);
+    defer alloc.free(meta_path);
+    try writeFile(meta_path, meta);
+    return path;
 }
 
-/// Example spec entry:
-/// @lib.com/mylib.cy
-/// cacheDate=1679911482
-fn writeSpecEntry(file: std.Io.File, entry: SpecEntry) !void {
-    var w = file.writer(stdx.io(), &.{});
-    try w.interface.print("@{s}\n", .{entry.spec});
-    try w.interface.print("cacheDate={}\n", .{entry.cacheDate});
-}
-
-/// Given absolute specifier, return the cached spec entries.
-/// If the file does not exist, an empty slice is returned.
-pub fn getSpecHashGroup(alloc: std.mem.Allocator, spec: []const u8) !SpecHashGroup {
-    const cacheSpec = try toCacheSpec(spec);
-    const hash = computeSpecHashStr(cacheSpec);
-    const cyberPath = try getCyberPath(alloc);
-    const path = try std.Io.Dir.path.join(alloc, &.{cyberPath, EntriesDir, &hash});
-    defer alloc.free(path);
-    const entries = readEntryFile(alloc, path) catch |err| {
-        switch (err) {
-            error.FileNotFound => {
-                return SpecHashGroup{
-                    .hash = hash,
-                    .entries = &.{},
-                };
-            },
-            else => {
-                return err;
-            }
-        }
+fn hasContent(alloc: std.mem.Allocator, path: []const u8, sha256: *const Hex) !bool {
+    const body = Dir.cwd().readFileAlloc(stdx.io(), path, alloc, .limited(http.max_body_size)) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return false,
     };
-    return SpecHashGroup{
-        .hash = hash,
-        .entries = entries,
-    };
+    defer alloc.free(body);
+    return std.mem.eql(u8, &hash(body), sha256);
 }
 
-fn readEntryFile(alloc: std.mem.Allocator, path: []const u8) ![]SpecEntry {
-    const content = try std.Io.Dir.cwd().readFileAlloc(stdx.io(), path, alloc, .limited(1e9));
-    defer alloc.free(content);
+const permissions: std.Io.File.Permissions = switch (builtin.os.tag) {
+    .windows, .wasi => .default_file,
+    else => .fromMode(0o600),
+};
 
-    var entries: std.ArrayList(SpecEntry) = .empty;
-    defer entries.deinit(alloc);
+/// Writes a temporary file next to `path` and moves it there.
+fn writeFile(path: []const u8, bytes: []const u8) !void {
+    const io = stdx.io();
+    var file = try Dir.cwd().createFileAtomic(io, path, .{ .replace = true, .permissions = permissions });
+    defer file.deinit(io);
+    try file.file.writeStreamingAll(io, bytes);
+    try file.replace(io);
+}
 
-    var iter = std.mem.tokenizeAny(u8, content, "\r\n");
-    while (iter.next()) |line| {
-        if (line.len > 0 and line[0] == '@') {
-            const spec = try alloc.dupe(u8, line[1..]);
-            const bodyLine = iter.next() orelse return error.InvalidEntryFile;
-            var bodyIter = std.mem.splitScalar(u8, bodyLine, ',');
-            var entry = SpecEntry{
-                .spec = spec,
-                .cacheDate = 0,
-            };
-            while (bodyIter.next()) |field| {
-                const idx = std.mem.findScalar(u8, field, '=') orelse return error.InvalidEntryFile;
-                if (std.mem.eql(u8, field[0..idx], "cacheDate")) {
-                    if (entry.cacheDate > 0) {
-                        return error.InvalidEntryFile;
-                    }
-                    entry.cacheDate = try std.fmt.parseInt(u64, field[idx+1..], 10);
-                }
-            }
-            if (entry.cacheDate == 0) {
-                return error.InvalidEntryFile;
-            }
-            try entries.append(alloc, entry);
-        }
+fn metaPath(alloc: std.mem.Allocator, dir: []const u8, url: []const u8) ![]const u8 {
+    return alloc.print("{s}{c}{s}.url.json", .{ dir, Dir.path.sep, &hash(url) });
+}
+
+fn contentPath(alloc: std.mem.Allocator, dir: []const u8, sha256: []const u8, url: []const u8) ![]const u8 {
+    return alloc.print("{s}{c}{s}{s}", .{ dir, Dir.path.sep, sha256, extension(url) });
+}
+
+/// Returns the extension of the path of `url` with its dot, or "" if it is not 1 to 8 letters and digits.
+/// It is kept because the loader of Windows looks at it, and a script can too.
+fn extension(url: []const u8) []const u8 {
+    const uri = std.Uri.parse(url) catch return "";
+    const path = uri.path.percent_encoded;
+    const name = path[if (std.mem.lastIndexOfScalar(u8, path, '/')) |i| i + 1 else 0..];
+    const dot = std.mem.lastIndexOfScalar(u8, name, '.') orelse return "";
+    const ext = name[dot + 1 ..];
+    if (ext.len == 0 or ext.len > 8) return "";
+    for (ext) |ch| {
+        if (!std.ascii.isAlphanumeric(ch)) return "";
     }
-    return entries.toOwnedSlice(alloc);
+    return name[dot..];
 }
 
-pub fn allocSpecFilePath(alloc: std.mem.Allocator, entry: SpecEntry) ![]const u8 {
-    const cyberPath = try getCyberPath(alloc);
-    return try std.Io.Dir.path.join(alloc, &.{cyberPath, entry.spec});
+fn hash(bytes: []const u8) Hex {
+    var digest: [Sha256.digest_length]u8 = undefined;
+    Sha256.hash(bytes, &digest, .{});
+    return std.fmt.bytesToHex(digest, .lower);
 }
 
-pub fn allocSpecFileContents(alloc: std.mem.Allocator, entry: SpecEntry) ![]const u8 {
-    const cyberPath = try getCyberPath(alloc);
-    const path = try std.Io.Dir.path.join(alloc, &.{cyberPath, entry.spec});
-    defer alloc.free(path);
-    return std.Io.Dir.cwd().readFileAlloc(stdx.io(), path, alloc, .limited(1e9));
+fn isHex(str: []const u8) bool {
+    if (str.len != @sizeOf(Hex)) return false;
+    for (str) |ch| {
+        if (!std.ascii.isDigit(ch) and !(ch >= 'a' and ch <= 'f')) return false;
+    }
+    return true;
 }
 
-fn computeSpecHashStr(spec: []const u8) [16]u8 {
-    var res: [16]u8 = undefined;
-    const hash = std.hash.Wyhash.hash(0, spec);
-    _ = std.fmt.printInt(&res, hash, 16, .lower, .{ .width = 16, .fill = '0'});
-    return res;
-}
+const TestCache = struct {
+    tmp: std.testing.TmpDir,
+    dir: []const u8,
+    client: http.MockHttpClient,
 
-test "computeSpecHashStr" {
-    // Formats 0 to entire width.
-    var res: [16]u8 = undefined;
-    _ = std.fmt.printInt(&res, 0, 16, .lower, .{ .width = 16, .fill = '0' });
-    try std.testing.expectEqualStrings(&res, "0000000000000000");
-}
+    fn init(self: *TestCache) !void {
+        // Wasi has no `realPathFileAlloc`.
+        if (builtin.os.tag == .wasi) return error.SkipZigTest;
+        self.tmp = std.testing.tmpDir(.{ .iterate = true });
+        const root = try self.tmp.dir.realPathFileAlloc(stdx.io(), ".", t.alloc);
+        defer t.alloc.free(root);
+        self.dir = try Dir.path.join(t.alloc, &.{ root, "home", "url" });
+        self.client = .init(t.alloc);
+    }
 
-const SpecEntry = struct {
-    /// Specifier name. Does not include the scheme.
-    spec: []const u8,
+    fn deinit(self: *TestCache) void {
+        t.alloc.free(self.dir);
+        self.tmp.cleanup();
+    }
 
-    /// Unix timestamp (seconds) of when the file was cached.
-    cacheDate: u64,
+    fn get(self: *TestCache, url: []const u8, reload: bool) !File {
+        var diag: Diag = .{};
+        return fetch(t.alloc, self.client.iface(), url, .{ .dir = self.dir, .reload = reload }, &diag);
+    }
 
-    /// Whether the next save should skip this entry.
-    removed: bool = false,
+    fn expect(self: *TestCache, url: []const u8, body: []const u8, cached: bool) !void {
+        const file = try self.get(url, false);
+        defer file.deinit(t.alloc);
+        try t.eqStr(file.body, body);
+        try t.eq(cached, file.cached);
+    }
 
-    pub fn deinit(self: *const SpecEntry, alloc: std.mem.Allocator) void {
-        alloc.free(self.spec);
+    fn overwrite(self: *TestCache, path: []const u8, bytes: []const u8) !void {
+        _ = self;
+        try Dir.cwd().writeFile(stdx.io(), .{ .sub_path = path, .data = bytes });
     }
 };
 
-const SpecHashGroup = struct {
-    hash: [16]u8,
-    entries: []SpecEntry,
+test "cache: a URL cannot name a path outside of the cache." {
+    var c: TestCache = undefined;
+    try c.init();
+    defer c.deinit();
 
-    pub fn deinit(self: *const SpecHashGroup, alloc: std.mem.Allocator) void {
-        for (self.entries) |e| {
-            e.deinit(alloc);
-        }
-        alloc.free(self.entries);
+    const urls = [_][]const u8{
+        "http://a.example/../../../escaped.cy",
+        "http://a.example/%2e%2e/%2e%2e/escaped.cy",
+        "http://a.example/..\\..\\escaped.cy",
+        "http://a.example/x.cy?a=/../../../escaped.cy",
+        "http://a.example/x.cy#/../../../escaped.cy",
+        "http://a.example/x./../..",
+        "http://entries/a:b*c?d.cy",
+    };
+    for (urls) |url| {
+        const file = try c.get(url, false);
+        defer file.deinit(t.alloc);
+        try t.eqStr(Dir.path.dirname(file.path).?, c.dir);
+        try c.expect(url, c.client.retBody, true);
+    }
+    // The cache directory is the only thing that was made.
+    var iter = c.tmp.dir.iterate();
+    try t.eqStr((try iter.next(stdx.io())).?.name, "home");
+    try t.eq(true, (try iter.next(stdx.io())) == null);
+}
+
+test "cache: URLs that differ do not share an entry." {
+    var c: TestCache = undefined;
+    try c.init();
+    defer c.deinit();
+
+    c.client.retBody = "plain";
+    try c.expect("http://a.example/x.cy", "plain", false);
+    c.client.retBody = "secure";
+    try c.expect("https://a.example/x.cy", "secure", false);
+    try c.expect("http://a.example/x.cy", "plain", true);
+    c.client.retBody = "query";
+    try c.expect("https://a.example/x.cy?v=2", "query", false);
+    try c.expect("https://a.example/x.cy", "secure", true);
+}
+
+test "cache: content never replaces the description of a URL." {
+    var c: TestCache = undefined;
+    try c.init();
+    defer c.deinit();
+
+    // The hash of the body is the hash of a URL, and the extension is that of a description.
+    const victim = "https://a.example/x.cy";
+    const self = "https://a.example/echo.json";
+    try c.expect(victim, "Hello.", false);
+    c.client.retBody = victim;
+    try c.expect("https://b.example/x.json", victim, false);
+    try c.expect(victim, "Hello.", true);
+    c.client.retBody = self;
+    try c.expect(self, self, false);
+    try c.expect(self, self, true);
+}
+
+test "cache: a damaged entry is an error until it is downloaded again." {
+    var c: TestCache = undefined;
+    try c.init();
+    defer c.deinit();
+    const url = "https://a.example/x.cy";
+
+    const file = try c.get(url, false);
+    defer file.deinit(t.alloc);
+    try c.overwrite(file.path, "Hel");
+    try t.expect_error(error.DamagedCache, c.get(url, false));
+
+    (try c.get(url, true)).deinit(t.alloc);
+    try c.expect(url, "Hello.", true);
+
+    // A description that was changed. The hash in it is a file name, so it cannot be a path.
+    const meta_path = try metaPath(t.alloc, c.dir, url);
+    defer t.alloc.free(meta_path);
+    const metas = [_][]const u8{
+        "{",
+        \\{"url":"https://a.example/x.cy","sha256":"../../../../etc/passwd","size":1,"fetched":1}
+        ,
+        \\{"url":"https://b.example/x.cy","sha256":"2d8bd7d9bb5f85ba643f0110d50cb506a1fe439e769a22503193ea6046bb87f7","size":6,"fetched":1}
+        ,
+    };
+    for (metas) |meta| {
+        try c.overwrite(meta_path, meta);
+        try t.expect_error(error.DamagedCache, c.get(url, false));
     }
 
-    pub fn markEntryBySpecForRemoval(self: *const SpecHashGroup, spec: []const u8) !void {
-        const cacheSpec = try toCacheSpec(spec);
-        for (self.entries) |*e| {
-            if (std.mem.eql(u8, e.spec, cacheSpec)) {
-                e.removed = true;
-                break;
-            }
-        }
-    }
+    // Without one of its files the entry is absent.
+    (try c.get(url, true)).deinit(t.alloc);
+    try Dir.cwd().deleteFile(stdx.io(), file.path);
+    try c.expect(url, "Hello.", false);
+    try Dir.cwd().deleteFile(stdx.io(), meta_path);
+    try c.expect(url, "Hello.", false);
+}
 
-    pub fn findEntryBySpec(self: *const SpecHashGroup, spec: []const u8) !?SpecEntry {
-        const cacheSpec = try toCacheSpec(spec);
-        for (self.entries) |e| {
-            if (std.mem.eql(u8, e.spec, cacheSpec)) {
-                return e;
-            }
-        }
-        return null;
-    }
-};
+test "cache: a failed download adds nothing." {
+    var c: TestCache = undefined;
+    try c.init();
+    defer c.deinit();
+    const url = "https://a.example/x.cy";
+
+    c.client.retStatusCode = .not_found;
+    var diag: Diag = .{};
+    try t.expect_error(error.BadStatus, fetch(t.alloc, c.client.iface(), url, .{ .dir = c.dir }, &diag));
+    const msg = try errorMessage(t.alloc, url, error.BadStatus, diag);
+    defer t.alloc.free(msg);
+    try t.eqStr(msg, "Cannot load `https://a.example/x.cy`. The response code is .not_found.");
+
+    c.client.retStatusCode = null;
+    try c.expect(url, "Hello.", false);
+
+    try t.expect_error(error.UriMissingHost, c.get("https:///x.cy", false));
+    try t.expect_error(error.UnsupportedUriScheme, c.get("file:///etc/passwd", false));
+}
+
+test "cache: the extension of a URL." {
+    try t.eqStr(extension("https://a.example/lib/x.dll?v=1.2"), ".dll");
+    try t.eqStr(extension("https://a.example/x.tar.gz"), ".gz");
+    try t.eqStr(extension("https://a.example/v1.2/x"), "");
+    try t.eqStr(extension("https://a.example"), "");
+    try t.eqStr(extension("https://a.example/x."), "");
+    try t.eqStr(extension("https://a.example/x.c%2fd"), "");
+    try t.eqStr(extension("https://a.example/x.abcdefghi"), "");
+}

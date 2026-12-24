@@ -10558,10 +10558,16 @@ print(b.myVar)
 Source files can be imported from the Internet:
 ```cy
 -- Importing a module from a CDN.
-use rl 'https://mycdn.com/raylib'
+use rl 'https://mycdn.com/raylib.cy'
 ```
 
-When you import a URL without a file name, Cyber's CLI looks for a `mod.cy` from the path instead.
+When the URL is a GitHub repository (`https://github.com/<owner>/<repo>`), the CLI imports `mod.cy` from the root of its `master` branch.
+
+The URL must start with `https://`. Anyone on the network path can change what `http://` returns, so it is only allowed for this computer: `localhost` and `127.0.0.0/8`. Any other host is a compile error: 'Cannot import `http://...` over `http`, which does not protect the source from changes. Use `https`.' A redirect that leaves `https`, or that goes from this computer to `http://` on another host, is also an error.
+
+The CLI downloads a URL once and keeps the content in `~/.cyber/url`. Later runs use that copy, even if the server has a newer one. `cyber -r main.cy` downloads every URL of the script again. The libraries of `#c.bind_lib('https://...')` and the files of `os.cache_url` are in the same cache. Two URLs share a copy only if they are the same text.
+
+The cache records the SHA-256 of the content and compares it on every use. When they differ, the import stops with 'The cached copy of `https://...` is damaged. Run the script with `cyber -r` to download it again.' This finds a damaged file. It does not prove who wrote the module: whoever can write to `~/.cyber` can change both the content and the hash, and the first download trusts the server. A download that is cut is an error if the server sent the length of the content. If the server only closes the connection at the end, the CLI cannot tell.
 
 ### Import a symbol.
 A symbol of an imported module is bound to a local name with an alias. `use os.read_file` is a compile error, since `use` takes a module name:

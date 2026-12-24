@@ -9,8 +9,6 @@ const cli = @import("../cli.zig");
 const zErrFunc = cli.zErrFunc;
 const Symbol = bindings.Symbol;
 // const ffi = @import("os_ffi.zig");
-const http = @import("../http.zig");
-const cache = @import("../cache.zig");
 const os_watch = @import("os_watch.zig");
 const is_wasm = builtin.target.cpu.arch.isWasm();
 
@@ -118,38 +116,17 @@ fn cacheUrl(t: *C.Thread) anyerror!C.Ret {
     var url_s = C.thread_str(t);
     defer C.str_deinit(t, &url_s);
     const url = C.str_bytes(url_s);
-    const path = try allocCacheUrl(vm, url);
-    defer alloc.free(path);
-    ret.* = C.str_init(t, path);
+    const app: *cli.App = @ptrCast(@alignCast(C.vm_user_data(vm)));
+    const file = switch (try cli.fetchUrl(app, alloc, url)) {
+        .file => |file| file,
+        .err => |msg| {
+            defer alloc.free(msg);
+            return C.thread_ret_panic(t, msg);
+        },
+    };
+    defer file.deinit(alloc);
+    ret.* = C.str_init(t, file.path);
     return C.RetOk;
-}
-
-pub fn allocCacheUrl(vm: *C.VM, url: []const u8) ![]const u8 {
-    const alloc = C.vm_allocator(vm);
-
-    const specGroup = try cache.getSpecHashGroup(alloc, url);
-    defer specGroup.deinit(alloc);
-
-    const a: *cli.App = @ptrCast(@alignCast(C.vm_user_data(vm)));
-    if (a.config.reload) {
-        try specGroup.markEntryBySpecForRemoval(url);
-    } else {
-        // First check local cache.
-        if (try specGroup.findEntryBySpec(url)) |entry| {
-            return cache.allocSpecFilePath(alloc, entry);
-        }
-    }
-
-    const resp = try http.get(alloc, a.httpClient, url);
-    defer alloc.free(resp.body);
-    if (resp.status != .ok) {
-        cli.tracev("cache_url response status: {}", .{resp.status});
-        return error.UnknownError;
-    } else {
-        const entry = try cache.saveNewSpecFile(alloc, specGroup, url, resp.body);
-        defer entry.deinit(alloc);
-        return cache.allocSpecFilePath(alloc, entry);
-    }
 }
 
 /// Whether a child that is given no environment gets the environment of this process as it is now.

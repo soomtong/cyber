@@ -1160,8 +1160,8 @@ peg, time, random, path, json_toon, stdin과 0.5.11의 encoding, hash, url, glob
 
 내장과 시작 비용. 모든 실행은 core와 쓰는 표준 모듈을 소스에서 다시 컴파일한다. 0.4.7부터 CLI도 표준 모듈 소스를 실행
 파일에 내장하므로 디스크의 `src/builtins/core.cy`를 읽지 않는다. 그러나 컴파일 결과는 저장하지 않는다. `src/cache.zig`는
-컴파일 결과 캐시가 아니라, URL로 가져온 모듈 소스를 `~/.cyber/entries`에 저장하는 다운로드 캐시다(`src/cli.zig:466-526`,
-`src/std/os.zig:110-135`). 바이트코드 · IR 직렬화는 없다.
+컴파일 결과 캐시가 아니라, URL로 받은 것을 `~/.cyber/url`에 저장하는 다운로드 캐시다(`src/cli.zig`의 `fetchUrl`).
+바이트코드 · IR 직렬화는 없다.
 
 0.5.10의 `project_startup_compile_cost.md`는 매번 다시 컴파일하는 이 비용이 0.4.3 → 0.5.9 사이에 늘었음을 측정했다.
 `print(1)`은 6.7 → 10.0 ms, `use os` + `print(1)`은 9.2 → 17.8 ms가 됐다. 늘어난 비용의 대부분은 쓰지 않는 함수 본문의

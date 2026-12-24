@@ -34,6 +34,8 @@ pub fn bind(_: ?*C.VM, mod: ?*C.Sym) callconv(.c) C.Bytes {
 const Config = struct {
     /// Whether url imports and cached assets should be reloaded.
     reload: bool = false,
+    /// The directory of the URL cache. Null is the default of `cache.zig`.
+    url_cache_dir: ?[]const u8 = null,
 };
 
 /// A standard module of the CLI. The source is embedded in the executable, so the CLI does not read `src/` from disk.
@@ -244,16 +246,18 @@ pub fn loader(vm_: ?*C.VM, mod_: ?*C.Sym, spec_: C.Bytes, res: [*c]C.LoaderResul
     const src_alloc = C.vm_allocator(vm);
     var src: []const u8 = undefined;
     if (std.mem.startsWith(u8, spec, "http://") or std.mem.startsWith(u8, spec, "https://")) {
-        src = loadUrl(vm, src_alloc, spec) catch |e| {
-            if (e == error.HandledError) {
-                return false;
-            } else {
-                const msg = app.alloc.print("Cannot load `{s}`: {}.", .{ spec, e }) catch return false;
-                defer app.alloc.free(msg);
+        const res_ = fetchUrl(app, src_alloc, spec) catch return false;
+        switch (res_) {
+            .file => |file| {
+                src_alloc.free(file.path);
+                src = file.body;
+            },
+            .err => |msg| {
+                defer src_alloc.free(msg);
                 C.reportApiError(@ptrCast(vm), C.to_bytes(msg));
                 return false;
-            }
-        };
+            },
+        }
     } else {
         src = std.Io.Dir.cwd().readFileAlloc(stdx.io(), spec, src_alloc, .limited(1e9)) catch |e| {
             const msg = app.alloc.print("Cannot load `{s}`: {}.", .{ spec, e }) catch return false;
@@ -304,9 +308,22 @@ fn child_resolver(vm: ?*C.VM, params: C.ResolverParams, res_uri_len: ?*usize) ca
 
 fn dl_resolver(vm: ?*C.VM, uri: C.Bytes, out: [*c]C.Bytes) callconv(.c) bool {
     if (std.mem.startsWith(u8, C.from_bytes(uri), "https://")) {
-        const final_path = os_mod.allocCacheUrl(vm.?, C.from_bytes(uri)) catch @panic("error");
-        out[0] = C.to_bytes(final_path);
-        return true;
+        // `C.vm_freeb` frees the path, so it comes from the allocator of the VM.
+        const alloc = C.vm_allocator(vm.?);
+        const app: *App = @ptrCast(@alignCast(C.vm_user_data(vm.?)));
+        const res = fetchUrl(app, alloc, C.from_bytes(uri)) catch return false;
+        switch (res) {
+            .file => |file| {
+                alloc.free(file.body);
+                out[0] = C.to_bytes(file.path);
+                return true;
+            },
+            .err => |msg| {
+                defer alloc.free(msg);
+                std.debug.print("{s}\n", .{msg});
+                return false;
+            },
+        }
     }
     const final_uri = C.vm_allocb(vm.?, uri.len);
     @memcpy(final_uri, C.from_bytes(uri));
@@ -369,15 +386,28 @@ fn zResolve(vm: *C.VM, alloc: std.mem.Allocator, chunkId: u32, buf: []u8, cur_ur
     _ = chunkId;
     if (std.mem.startsWith(u8, spec, "http://") or std.mem.startsWith(u8, spec, "https://")) {
         const uri = try std.Uri.parse(spec);
-        if (std.mem.endsWith(u8, uri.host.?.percent_encoded, "github.com")) {
-            if (std.mem.count(u8, uri.path.percent_encoded, "/") == 2 and uri.path.percent_encoded[uri.path.percent_encoded.len - 1] != '/') {
+        if (!cache.hasHost(uri)) {
+            const msg = try alloc.print("The URL `{s}` has no host.", .{spec});
+            defer alloc.free(msg);
+            C.reportApiError(@ptrCast(vm), C.to_bytes(msg));
+            return error.HandledError;
+        }
+        const host = uri.host.?.percent_encoded;
+        if (std.ascii.eqlIgnoreCase(uri.scheme, "http") and !http.isLoopback(host)) {
+            const msg = try alloc.print(
+                "Cannot import `{s}` over `http`, which does not protect the source from changes. Use `https`.",
+                .{spec},
+            );
+            defer alloc.free(msg);
+            C.reportApiError(@ptrCast(vm), C.to_bytes(msg));
+            return error.HandledError;
+        }
+        if (std.mem.eql(u8, host, "github.com") or std.mem.eql(u8, host, "www.github.com")) {
+            const path = uri.path.percent_encoded;
+            if (std.mem.count(u8, path, "/") == 2 and path[path.len - 1] != '/') {
                 var w: std.Io.Writer = .fixed(buf);
-
-                try w.writeAll(uri.scheme);
-                try w.writeAll("://raw.githubusercontent.com");
-                try w.writeAll(uri.path.percent_encoded);
-                try w.writeAll("/master/mod.cy");
-                std.debug.print("{s}\n", .{w.buffered()});
+                try w.print("{s}://raw.githubusercontent.com{s}/master/mod.cy", .{ uri.scheme, path });
+                if (C.verbose()) std.debug.print("Importing `{s}` from `{s}`.\n", .{ spec, w.buffered() });
                 return w.buffered();
             }
         }
@@ -463,71 +493,28 @@ fn wasi_realpath(cwd: std.Io.Dir, path: []const u8, out: []u8) ![]u8 {
     return w.buffered();
 }
 
-fn loadUrl(vm: *C.VM, alloc: std.mem.Allocator, url: []const u8) ![]const u8 {
-    const specGroup = try cache.getSpecHashGroup(alloc, url);
-    defer specGroup.deinit(alloc);
+pub const FetchResult = union(enum) {
+    file: cache.File,
+    /// The error message. The caller frees it.
+    err: []const u8,
+};
 
-    const a: *App = @ptrCast(@alignCast(C.vm_user_data(vm)));
-
-    if (a.config.reload) {
-        // Remove cache entry.
-        try specGroup.markEntryBySpecForRemoval(url);
-    } else {
-        // First check local cache.
-        if (try specGroup.findEntryBySpec(url)) |entry| {
-            var found = true;
-            const src = cache.allocSpecFileContents(alloc, entry) catch |e| b: {
-                if (e == error.FileNotFound) {
-                    // Fallthrough.
-                    found = false;
-                    break :b "";
-                } else {
-                    return e;
-                }
-            };
-            if (found) {
-                if (C.verbose()) {
-                    const cachePath = try cache.allocSpecFilePath(alloc, entry);
-                    defer alloc.free(cachePath);
-                    std.debug.print("Using cached `{s}` at `{s}`.\n", .{ url, cachePath });
-                }
-                return src;
-            }
-        }
-    }
-
-    const client = a.httpClient;
-
-    if (C.verbose()) {
-        std.debug.print("Fetching `{s}`.\n", .{url});
-    }
-
-    const uri = try std.Uri.parse(url);
-    const res = client.fetch(alloc, .GET, uri, .{}) catch |e| {
-        if (e == error.UnknownHostName) {
-            const msg = try alloc.print("Cannot connect to `{s}`.", .{uri.host.?.percent_encoded});
-            defer alloc.free(msg);
-            C.reportApiError(@ptrCast(vm), C.to_bytes(msg));
-            return error.HandledError;
-        } else {
-            return e;
-        }
+/// Gets the content of a URL from the cache, or downloads it. Every use of a URL in the CLI goes through here:
+/// imports, `#c.bind_lib` and `os.cache_url`.
+pub fn fetchUrl(app: *App, alloc: std.mem.Allocator, url: []const u8) !FetchResult {
+    // `App.httpClient` is not set there.
+    if (is_wasm) return .{ .err = try alloc.print("Cannot load `{s}`. This platform has no network access.", .{url}) };
+    var diag: cache.Diag = .{};
+    const opts: cache.Options = .{ .dir = app.config.url_cache_dir, .reload = app.config.reload };
+    const file = cache.fetch(alloc, app.httpClient, url, opts, &diag) catch |err| {
+        if (err == error.OutOfMemory) return error.OutOfMemory;
+        return .{ .err = try cache.errorMessage(alloc, url, err, diag) };
     };
-    errdefer alloc.free(res.body);
-
-    if (res.status != .ok) {
-        // Stop immediately.
-        const e = try alloc.print("Cannot load `{s}`. The response code is {}.", .{ url, res.status });
-        defer alloc.free(e);
-        C.reportApiError(@ptrCast(vm), C.to_bytes(e));
-        return error.HandledError;
+    if (C.verbose()) {
+        const verb = if (file.cached) "Using cached" else "Fetched";
+        std.debug.print("{s} `{s}` at `{s}`.\n", .{ verb, url, file.path });
     }
-
-    // Cache to local.
-    const entry = try cache.saveNewSpecFile(alloc, specGroup, url, res.body);
-    entry.deinit(alloc);
-
-    return res.body;
+    return .{ .file = file };
 }
 
 pub const use_ln = builtin.target.os.tag != .windows and builtin.target.os.tag != .wasi;
@@ -946,68 +933,56 @@ fn eqStackFrame(act: C.StackFrame, exp: C.StackFrame) !void {
     try zt.eq(exp.line_pos, act.line_pos);
 }
 
-// test "Import http spec." {
-//     if (is_wasm) {
-//         return;
-//     }
+fn expectImportError(vm: *C.VM, url: []const u8, exp: []const u8) !void {
+    const src = try std.fmt.allocPrint(zt.alloc, "use a '{s}'\nb := a", .{url});
+    defer zt.alloc.free(src);
+    var res: C.EvalResult = undefined;
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "./src/test/main.cy", src, C.defaultEvalConfig(), &res));
+    const summary = C.vm_compile_error_summary(vm);
+    defer C.vm_freeb(vm, summary);
+    if (std.mem.indexOf(u8, summary, exp) == null) {
+        std.debug.print("expected: {s}\nfound: {s}\n", .{ exp, summary });
+        return error.UnexpectedMessage;
+    }
+}
 
-//     var run = try VMrunner.init();
-//     defer run.deinit();
+test "Import URL." {
+    if (is_wasm) return;
+    const vm = C.vm_initx(zt.alloc);
+    defer C.vm_deinit(vm);
+    try init_cli(vm, zt.alloc);
+    defer deinit_cli(vm);
 
-//     const vm = run.internal();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir = try tmp.dir.realPathFileAlloc(stdx.io(), ".", zt.alloc);
+    defer zt.alloc.free(dir);
 
-//     const basePath = try std.fs.realpathAlloc(t.alloc, ".");
-//     defer t.alloc.free(basePath);
+    // The real client is put back for `deinit_cli`.
+    const app: *App = @ptrCast(@alignCast(C.vm_user_data(vm)));
+    const std_client = app.httpClient;
+    defer app.httpClient = std_client;
+    var client = http.MockHttpClient.init(zt.alloc);
+    app.httpClient = client.iface();
+    app.config.url_cache_dir = dir;
 
-//     // Import error.UnknownHostName.
-//     var client: *http.MockHttpClient = @ptrCast(@alignCast(c.setNewMockHttp(@ptrCast(vm))));
-//     client.retReqError = .UnknownHostName;
-//     try run.eval(Config.initFileModules("./test/modules/import.cy").withSilent().withReload(),
-//         \\use a 'https://doesnotexist123.com/'
-//         \\b = a
-//     , struct { fn func(run_: *VMrunner, res: EvalResult) !void {
-//         try run_.expectErrorReport(res, c.ErrorCompile,
-//             \\CompileError: Can not connect to `doesnotexist123.com`.
-//             \\
-//             \\@AbsPath(test/modules/import.cy):1:7:
-//             \\use a 'https://doesnotexist123.com/'
-//             \\      ^
-//             \\
-//         );
-//     }}.func);
-//     vm.alloc.destroy(client);
+    client.retBody = "fn foo() -> int: return 7";
+    var res: C.EvalResult = undefined;
+    const src = "use a 'https://a.example/ok.cy'\nuse t 'test'\nt.eq(7, a.foo())";
+    try zt.eq(C.Success, C.vm_evalx(vm, "./src/test/main.cy", src, C.defaultEvalConfig(), &res));
 
-//     // Import NotFound response code.
-//     client = @ptrCast(@alignCast(c.setNewMockHttp(@ptrCast(vm))));
-//     client.retStatusCode = std.http.Status.not_found;
-//     try run.eval(Config.initFileModules("./test/modules/import.cy").withSilent().withReload(),
-//         \\use a 'https://exists.com/missing'
-//         \\b = a
-//     , struct { fn func(run_: *VMrunner, res: EvalResult) !void {
-//         try run_.expectErrorReport(res, c.ErrorCompile,
-//             \\CompileError: Can not load `https://exists.com/missing`. Response code: not_found
-//             \\
-//             \\@AbsPath(test/modules/import.cy):1:7:
-//             \\use a 'https://exists.com/missing'
-//             \\      ^
-//             \\
-//         );
-
-//     }}.func);
-//     vm.alloc.destroy(client);
-
-//     // Successful import.
-//     client = @ptrCast(@alignCast(c.setNewMockHttp(@ptrCast(vm))));
-//     client.retBody =
-//         \\var .foo = 123
-//         ;
-//     _ = try run.evalPass(Config.initFileModules("./test/modules/import.cy").withReload(),
-//         \\use a 'https://exists.com/a.cy'
-//         \\use t 'test'
-//         \\t.eq(a.foo, 123)
-//     );
-//     vm.alloc.destroy(client);
-// }
+    client.retReqError = .UnknownHostName;
+    try expectImportError(vm, "https://no-such-host.example/", "Cannot load `https://no-such-host.example/`. The host was not found.");
+    client.retReqError = null;
+    client.retStatusCode = .not_found;
+    try expectImportError(vm, "https://a.example/x.cy", "Cannot load `https://a.example/x.cy`. The response code is .not_found.");
+    try expectImportError(vm, "http://127.0.0.1/x.cy", "Cannot load `http://127.0.0.1/x.cy`. The response code is .not_found.");
+    try expectImportError(vm, "http://a.example/x.cy", "Cannot import `http://a.example/x.cy` over `http`");
+    try expectImportError(vm, "https:///x.cy", "The URL `https:///x.cy` has no host.");
+    // Only GitHub itself is mapped to the raw files.
+    try expectImportError(vm, "https://github.com/a/b", "Cannot load `https://raw.githubusercontent.com/a/b/master/mod.cy`.");
+    try expectImportError(vm, "https://notgithub.com/a/b", "Cannot load `https://notgithub.com/a/b`.");
+}
 
 pub fn tracev(comptime format: []const u8, args: anytype) void {
     if (build_config.trace and C.verbose()) {

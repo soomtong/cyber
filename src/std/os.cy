@@ -247,7 +247,8 @@ fn args() -> []str:
 #[bind] -fn _hostname() -> str
 
 --| Returns the path of a locally cached file of `url`.
---| If no such file exists locally, it's fetched from `url`.
+--| If no such file exists locally, it's fetched from `url`. It panics if the download fails or if the local copy is
+--| damaged. `cyber -r` downloads the file again.
 #[bind] fn cache_url(url str) -> str
 
 --| Copies the contents of the file at `src_path` to `dst_path`, which is created or replaced. The permissions and the

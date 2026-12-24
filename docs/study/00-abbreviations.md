@@ -199,7 +199,7 @@ const cstr = sema.Cstr.initRequire(int_t);   // target_t = int, reqTypeCstr = tr
 | `fiber_wait` | | `fiber_wait.zig` | fiber 대기 표, `Scope` 준비 큐(`ScopeQueue`), 스레드별 timer(`TimerQueue`)(07장) |
 | `global_init` | global initializer | `global_init.zig` | 전역 변수 초기화식의 도달 검사(F-88, 03장 4.9) |
 | `mem_account` | memory accounting | `mem_account.zig` | VM 할당 계수와 `cl_vm_set_memory_limit`(F-41) |
-| `cache` | | `cache.zig` | URL import · 자산 캐시(`os.cache_url`, CLI `-r`) |
+| `cache` | | `cache.zig` | URL로 받은 것의 캐시 `~/.cyber/url`(URL import · `#c.bind_lib` · `os.cache_url`, CLI `-r`) |
 | `win32` | | `win32.zig` | Cyber가 부르는 kernel32 함수(Zig 0.16이 std에서 뺀 것) |
 | `dce` | dead code elimination | (삭제) | `dce.zig`는 꺼진 죽은 코드라 `bc169c5b`(0.4.3)에서 지웠다. `fiber.zig` · `llvm_gen.zig`도 같은 커밋 |
 | `jit` / `aot` | just-in-time / ahead-of-time | (삭제) | `src/jit/`는 `b4145397`(0.4.3), `aot.c` · `aot.h`는 `54ce4f2e`(0.4.19). `cyber.h`의 `CL_JIT` · `CL_LLVM` 열거값만 구현 없이 남았다 |

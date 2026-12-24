@@ -64,6 +64,8 @@
         },
     });
 
+    setupVimToggle(editor, $('vim'), $('vim-mode'));
+
     // The language server marks errors while you type. Without `cyber-lsp.wasm` the tour still runs programs.
     const lsp = createLspClient(editor, {
         onStatus(ok) {

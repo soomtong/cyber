@@ -293,3 +293,39 @@ li.CodeMirror-hint-active {
     font-size: 13px;
     white-space: pre-wrap;
 }
+
+/* The optional Vim keymap: the toggle, the block cursor and the `:` command line. */
+.vim-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text-light, var(--text-muted));
+    font-size: 14px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.vim-toggle input {
+    accent-color: var(--accent);
+    margin: 0;
+}
+#vim-mode {
+    color: var(--accent);
+    font-size: 12px;
+}
+.cm-fat-cursor .CodeMirror-cursor {
+    width: auto;
+    border: none;
+    background-color: var(--accent);
+    opacity: 0.6;
+}
+.CodeMirror-dialog {
+    background-color: var(--bg);
+    border-top: 1px solid var(--border);
+    color: var(--text);
+    font-family: SFMono-Regular, Consolas, Liberation Mono, Menlo, monospace;
+    font-size: 13px;
+}
+.CodeMirror-dialog input {
+    color: var(--text);
+    font: inherit;
+}

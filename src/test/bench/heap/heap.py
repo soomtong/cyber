@@ -61,19 +61,26 @@ class Heap:
         return top
 
 
-def main() -> None:
-    start = time.perf_counter()
-
+def run() -> str:
     h = Heap()
     for i in range(1, 20000):
         h.insert(Node(i))
-
     total = 0
     for _ in range(1, 20000):
         total += h.pop().value
+    return str(total)
 
-    print(f"time: {(time.perf_counter() - start) * 1000}")
-    print(total)
+
+def main() -> None:
+    times = []
+    for _ in range(10):
+        start = time.perf_counter()
+        result = run()
+        times.append((time.perf_counter() - start) * 1000)
+
+    print(f"time: {times[0]}")
+    print(f"best: {min(times)}")
+    print(result)
 
 
 if __name__ == "__main__":

@@ -222,6 +222,12 @@ tasks:
     cmds:
       - '{{.BIN}} src/tools/bench.cy {{.CLI_ARGS}}'
 
+  bench:compare:
+    desc: 'Compare Cyber with Python, Lua, LuaJIT and Node on src/test/bench (about a minute, on a quiet machine). Usage: task bench:compare -- -only=json,map -runs=5'
+    deps: [{ task: 'build:release', vars: { CLI_ARGS: '' } }]
+    cmds:
+      - '{{.BIN}} src/tools/bench_compare.cy {{.CLI_ARGS}}'
+
   bench:hyperfine:
     desc: 'Wall clock a Cyber script with hyperfine. Usage: task bench:hyperfine -- examples/fibonacci.cy'
     deps: [{ task: 'build:release', vars: { CLI_ARGS: '' } }]

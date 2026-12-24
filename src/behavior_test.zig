@@ -2276,6 +2276,7 @@ test "Compile." {
 
     // tools.
     try compileCase("tools/bench.cy");
+    try compileCase("tools/bench_compare.cy");
     if (!is_wasm) {
         // TODO: Temporary skipping these tests because they involve ffi binding. However, compilation shouldn't involve any binding.
         try compileCase("tools/clang_bs.cy");
@@ -2287,11 +2288,25 @@ test "Compile." {
 
     // benchmarks.
     try compileCase("test/bench/alloc/alloc.cy");
+    try compileCase("test/bench/branch/collatz.cy");
+    try compileCase("test/bench/call/closure.cy");
     try compileCase("test/bench/fib/fib.cy");
     try compileCase("test/bench/fiber/fiber.cy");
+    try compileCase("test/bench/file/filter.cy");
+    try compileCase("test/bench/float/nbody.cy");
     try compileCase("test/bench/for/for.cy");
     try compileCase("test/bench/heap/heap.cy");
+    try compileCase("test/bench/json/roundtrip.cy");
+    try compileCase("test/bench/map/count.cy");
+    try compileCase("test/bench/regex/log.cy");
+    try compileCase("test/bench/sort/records.cy");
+    try compileCase("test/bench/string/append.cy");
+    try compileCase("test/bench/string/build.cy");
     try compileCase("test/bench/string/index.cy");
+    try compileCase("test/bench/string/index_rare.cy");
+    try compileCase("test/bench/struct/particles.cy");
+    try compileCase("test/bench/text/lines.cy");
+    try compileCase("test/bench/trait/shapes.cy");
 }
 
 /// The path filter of "Compile.", `null` for every path.

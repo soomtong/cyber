@@ -3,7 +3,8 @@
 -- Runs a command multiple times and relies on the process stdout for the clock time
 -- which should be in the format `time: {ms}`.
 -- This is useful for benching scripts where only the body of the script is measured.
--- Total wall time, and the difference from script time (load time) are also measured.
+-- Total wall time, and the difference from script time (load time) are also measured. A script that prints `best:`
+-- runs its body more than once, so its load time is unknown and is left out.
 -- Finally the command is passed into `/usr/bin/time` (`-l` on macOS, `-v` on Linux) to get the peak memory usage.
 --
 -- Usage: cyber src/tools/bench.cy <cyber> <script.cy>
@@ -18,11 +19,13 @@ cmd := os.args()[1..]
 
 total_times := []float{}
 times := []float{}
+repeats := false
 
 for 0..max_runs:
     start := os.now()!
 
     res := os.exec(cmd)
+    repeats = res.out.contains('best:')
     idx := res.out.index('time:') ?else
         panic('NoTimeOutput')
     out := res.out[idx + 'time:'.len()..]
@@ -49,7 +52,8 @@ mem := peak_memory(cmd)
 
 print('Total: %{totalTime}ms')
 print('Script: %{scriptTime}ms')
-print('Load: %{totalTime - scriptTime}ms')
+if !repeats:
+    print('Load: %{totalTime - scriptTime}ms')
 print('Peak Memory: %{mem / 1000000} MB')
 fn peak_memory(cmd []str) -> float:
     #if meta.system() == .linux:

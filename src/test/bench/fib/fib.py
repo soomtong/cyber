@@ -7,11 +7,20 @@ def fib(n: int) -> int:
     return fib(n - 1) + fib(n - 2)
 
 
+def run() -> str:
+    return str(fib(30))
+
+
 def main() -> None:
-    start = time.perf_counter()
-    res = fib(30)
-    print(f"time: {(time.perf_counter() - start) * 1000}")
-    print(res)
+    times = []
+    for _ in range(10):
+        start = time.perf_counter()
+        result = run()
+        times.append((time.perf_counter() - start) * 1000)
+
+    print(f"time: {times[0]}")
+    print(f"best: {min(times)}")
+    print(result)
 
 
 if __name__ == "__main__":

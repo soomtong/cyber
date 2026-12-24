@@ -65,17 +65,26 @@ class Heap {
     }
 }
 
-const start = performance.now()
-
-const h = new Heap()
-for (let i = 1; i < 20000; i++) {
-    h.insert(new Node(i))
+function run() {
+    const h = new Heap()
+    for (let i = 1; i < 20_000; i++) {
+        h.insert(new Node(i))
+    }
+    let sum = 0
+    for (let i = 1; i < 20_000; i++) {
+        sum += h.pop().value
+    }
+    return String(sum)
 }
 
-let sum = 0
-for (let i = 1; i < 20000; i++) {
-    sum += h.pop().value
+const times = []
+let result
+for (let round = 0; round < 10; round++) {
+    const start = performance.now()
+    result = run()
+    times.push(performance.now() - start)
 }
 
-console.log(`time: ${performance.now() - start}`)
-console.log(sum)
+console.log(`time: ${times[0]}`)
+console.log(`best: ${Math.min(...times)}`)
+console.log(result)

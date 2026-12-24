@@ -5,7 +5,19 @@ local function fib(n)
     return fib(n - 1) + fib(n - 2)
 end
 
-local start = clock()
-local res = fib(30)
-print(string.format("time: %f", (clock() - start) * 1000))
-print(res)
+local function run()
+    return tostring(fib(30))
+end
+
+local first, best, result
+for round = 1, 10 do
+    local start = clock()
+    result = run()
+    local ms = (clock() - start) * 1000
+    if round == 1 then first, best = ms, ms end
+    if ms < best then best = ms end
+end
+
+print(string.format("time: %f", first))
+print(string.format("best: %f", best))
+print(result)

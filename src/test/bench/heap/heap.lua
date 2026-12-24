@@ -66,17 +66,27 @@ function Heap:pop()
     return top
 end
 
-local start = clock()
-
-local h = Heap.new()
-for i = 1, 19999 do
-    h:insert({ value = i })
+local function run()
+    local h = Heap.new()
+    for i = 1, 19999 do
+        h:insert({ value = i })
+    end
+    local sum = 0
+    for _ = 1, 19999 do
+        sum = sum + h:pop().value
+    end
+    return string.format("%d", sum)
 end
 
-local sum = 0
-for _ = 1, 19999 do
-    sum = sum + h:pop().value
+local first, best, result
+for round = 1, 10 do
+    local start = clock()
+    result = run()
+    local ms = (clock() - start) * 1000
+    if round == 1 then first, best = ms, ms end
+    if ms < best then best = ms end
 end
 
-print(string.format("time: %f", (clock() - start) * 1000))
-print(sum)
+print(string.format("time: %f", first))
+print(string.format("best: %f", best))
+print(result)

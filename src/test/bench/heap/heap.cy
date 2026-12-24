@@ -1,7 +1,5 @@
 use os
 
-start := os.now()!
-
 type Node:
     value int
 
@@ -55,13 +53,28 @@ fn (&&Heap) pop() -> Node:
     self.sift_down(0)
     return top
 
-h := Heap()
-for 1..20000 |i|:
-    h.insert(Node{value=i})
+fn run() -> str:
+    h := Heap()
+    for 1..20000 |i|:
+        h.insert(Node{value=i})
+    sum := 0
+    for 1..20000:
+        sum += h.pop().value
+    return str(sum)
 
-sum := 0
-for 1..20000:
-    sum += h.pop().value
+var first float = 0
+var best float = 0
+result := ''
+for 0..10 |round|:
+    start := os.now()!
+    result = run()
+    ms := float(os.now()! - start) / 1000000
+    if round == 0:
+        first = ms
+        best = ms
+    if ms < best:
+        best = ms
 
-print('time: %{float(os.now()! - start) / 1000000}')
-print(sum)
+print('time: %{first}')
+print('best: %{best}')
+print(result)

@@ -2,6 +2,9 @@
 
 상태: 결정(사용자, 2026-12-04, "실행 시간 배타성 검사"). 구현됨(2026-12-04, `src/sema_alias.zig`).
 
+아래 절은 날짜순 기록이고, 각 절의 '남은 것'은 그날의 상태다. 지금 열린 구멍은 등록부 `docs/study/10-findings-register.md`의
+'빌림의 열린 구멍' 절에서 관리한다. 안전 쪽 오탐은 "마감 판정" 절에 있다.
+
 ## 구멍
 
 전역이나 참조(`^T`) 뒤의 자리를 빌려 넘기면, 부른 쪽 코드가 다른 이름(전역, 같은 객체를 가리키는 다른 `^`)으로 그 값을
@@ -48,7 +51,8 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
    대상은 숨은 지역이 붙잡아(retain) 그 `^`를 다른 값으로 바꿔도 객체가 살아 있다.
 3. 검사하는 자리(쓰기): 전역 안이거나 `^` 뒤의 관리형 값을 바꾸거나 옮기는 곳. 대입(`g = v`, `h.m = v`, `h.m[k] = v`),
    `&&` 수신자의 꺼내 두기(`g.append(v)`, `h.xs.append(v)`). 표가 비어 있으면 바로 지나간다. 겹치면 panic:
-   'Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, which shares its memory: ...'.
+   'Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, which shares its memory, because the borrow would point to
+   freed memory. ...'.
 4. 단위는 주소 범위다. `h.a`를 빌린 채 `h.b`를 바꾸는 것은 된다(Swift의 속성 단위와 같다).
 
 ## 버린 안
@@ -80,7 +84,7 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
 
 ## 남은 구멍
 
-- 빌림을 돌려주는 호출의 표시는 문장 끝까지 간다. `if first(&g.xs).* == 1: g.xs = {}`처럼 조건식에 있으면 본문의
+- (2026-12-13 고침, N-43 세션 1 절의 '조건 오탐') 빌림을 돌려주는 호출의 표시는 문장 끝까지 간다. `if first(&g.xs).* == 1: g.xs = {}`처럼 조건식에 있으면 본문의
   대입이 panic한다(안전한 쪽의 오탐, Fable 리뷰 2026-12-04). 값을 지역에 먼저 읽으면 된다.
 - (2026-12-09 아래 "지역에 담은 빌림"에서 고침) 지역에 담은 빌림(`r := &h.xs`)과 `scope` 함수가 돌려준 빌림은 그 문장
   동안만 적혔다(findings N-1).
@@ -172,7 +176,7 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   `scope` 매개변수를 복사한 빌림 지역(`hr2 := hr`, 표시 없음)은 매개변수처럼 본다. 따라갈 깊이(16)를 넘으면 오류.
   빌림 매개변수에 넘긴 `scope` 호출 결과(`take(first(&h), h)`)도 그 호출의 자리와 target을 표시한다. 남은 꼴은 findings
   N-16(callee 쪽 지역 필드 · 옵션 · 바인딩, 호출자 쪽 `&^H` 값 인자 · 중첩 호출 · 원소 · trait · `if` 식). 흐름을 보지 않아
-  `r := &hr.next.?.xs[0]` 뒤 `r = &hr.xs[0]; return r`도 거절된다.
+  `r := &hr.next.?.xs[0]` 뒤 `r = &hr.xs[0]; return r`도 거절된다(2026-12-13 N-42에서 고침).
 - `concurrency/fiber_await.cy`의 "wait_any 목록이 fiber가 멈춘 사이 사라져도 됨" 사례는 `box.span()`의 수신자가 이제
   표시되어 panic한다(명시 `box.*.span()`은 전부터 panic). `fiber_await_list_change_panic.cy`로 옮겼다.
 
@@ -252,7 +256,7 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
 - 테스트: `alias_scope_later_call_error` · `alias_scope_later_arg_error` · `alias_branch_later_arg_error` ·
   `alias_struct_later_arg_error` · `alias_local_outer_option_error` · `alias_local_outer_capture_error` ·
   `alias_local_outer_branch_error` · `alias_else_kept_later_error`, `alias_scope_ref_ok`에 되는 꼴(앞선 호출, 값 읽은 뒤
-  호출, 같은 블록 `?&T`, 갈래 격리). Fable 리뷰 재현 70개(`scratchpad/review/`)는 panic 없음.
+  호출, 같은 블록 `?&T`, 갈래 격리). Fable 리뷰 재현 70개는 panic 없음.
 
 ## 참조 옵션의 payload 빌림 (2026-12-09, findings N-13 · N-17)
 
@@ -289,13 +293,12 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   변환, `scope` 호출의 자리를 모으고, 호출 동안 표시한다(`call_marks`). 실행 코드를 부를 수 없는 호출이면 건너뛴다.
 - 표시는 마지막 `^`를 숨은 지역에 먼저 읽는다(`holdPointer`). 값 안에서 그보다 앞선 부분이 호출이면(`W2{k=swap(),
   p=&h.m.*}`) 읽는 순서가 바뀐다: 결과가 달라지거나(`&p`) 표시와 인자가 다른 객체를 본다(변환). 이 꼴은 컴파일 오류
-  '`h.m.*` borrows a place behind a reference inside a value argument, after a call in that value that could change the
-  reference. ...'. 지역 `^`(`&m.*`)는 숨은 지역이 필요 없어 괜찮다.
+  '`h.m.*` borrows a place behind a reference, but an earlier call in the same argument could change that reference. ...'. 지역 `^`(`&m.*`)는 숨은 지역이 필요 없어 괜찮다.
 - 변환의 `^`가 호출 결과면(`W{p=getg()}`) 그 `^`를 숨은 지역에 담고 인자가 그것을 읽는다(전에는 `plainPath`가 아니면
   조용히 버림).
 - 갈래 식 값을 인자로 넘기면(`usew(if (c) W{p=&m.*} else ...)`, `usem(if (c) &m.* else &m.*)`) 어느 갈래가 돌았는지 몰라
-  표시할 수 없다. 갈래가 `^` 너머 자리를 빌렸으면 컴파일 오류 'An argument borrows `m.*` behind a reference through the
-  value of an `if` or `switch` expression or `?else`, ...'. 지역에 먼저 담으면 지역 표시(`keptPlaces`)가 맡는다.
+  표시할 수 없다. 갈래가 `^` 너머 자리를 빌렸으면 컴파일 오류 'An argument borrows `m.*` behind a reference through an
+  `if` or `switch` expression, `?else` or `!else`. ...'. 지역에 먼저 담으면 지역 표시(`keptPlaces`)가 맡는다.
   버린 안: 모든 갈래의 자리를 호출 전에 다시 읽어 표시. 돌지 않은 갈래의 `.?` · 인덱스가 panic할 수 있다.
 - `collectPlaces`의 `bitcast`는 빌림 타입으로의 변환만 본다: `as[Ptr[M]] m`은 raw 포인터라 검사하지 않는다(리뷰 3).
 - Fable 리뷰 반영: 위 앞선 호출 · 호출 결과 변환 · 갈래 식 · raw 포인터, `script` 확인을 자리 모으기 앞으로. 남긴 것은
@@ -384,8 +387,8 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   `?else` 기본값, 빌림의 빌림, `?&T(x)` 변환, 다중 대입, 벡터 원소)을 다 따라가지 못한다. 근본 해법 후보는 빌림 검사기의
   loan · owner 전파(`borrow_loans`, `borrow_pending`, `borrow_via`)에 "다른 `^`를 지남" 비트를 얹어 `checkReturnOwners`가 보는
   것. 빌림 검사기가 이미 모든 흐름을 따라가므로 꼴을 하나씩 더할 필요가 없다. 사용자 결정 대기.
-- 남은 꼴(오탐, 안전 쪽): `ident(if (c) &h.xs[0] else first_of(&h))`, 조건 안 갈래 값의 `alias_branch_srcs` 과포함, 재대입한
-  깊은 지역(`y = &hr.xs[0]; return y`).
+- 남은 꼴(오탐, 안전 쪽): `ident(if (c) &h.xs[0] else first_of(&h))`, 조건 안 갈래 값의 `alias_branch_srcs` 과포함. 재대입한
+  깊은 지역(`y = &hr.xs[0]; return y`)은 2026-12-13 N-42에서 고쳤다.
 - 테스트: `scope_return_deep_field_error`, `scope_return_deep_option_error`, `scope_return_deep_for_error`,
   `alias_trait_scope_error`, `alias_res_else_later_arg_error`, `scope_return_ref`에 되는 꼴.
 
@@ -406,7 +409,7 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   `scope` 호출(`hh.elems()[0].tags.span()`, `scopeReceiver`가 `_temp`를 보지 않음), 값 타입 전역(`&G.items()[0]`). 같은
   `_temp`가 컴파일 타임 빌림 검사도 지나간다(findings N-45, `^T` 없이 `r := &xs.span()[0]; xs = {...}`).
 - 새로 거절: 인덱스에 호출이 있는 원소 빌림(`&hh.items()[hh.items().len() - 1]`)과 다중 선언은 기존 "later call" 규칙.
-- 기존 오탐(이번과 무관): `while hh.items().len() < 4: h2.xs = ...`는 조건의 `scope` 호출 표시가 본문 동안 남아 panic.
+- 기존 오탐(이번과 무관, 다음 절에서 고침): `while hh.items().len() < 4: h2.xs = ...`는 조건의 `scope` 호출 표시가 본문 동안 남아 panic.
 - 테스트: `alias_scope_span_elem(_panic)`, `alias_scope_option_conv_panic`, `alias_scope_option_elem_panic`,
   `alias_scope_option_struct_panic`, `alias_trait_span_elem_error`, `alias_trait_option_conv_error`.
 
@@ -464,7 +467,7 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   - N-51: `keptPlaces` · `holdPlace`의 앵커를 `keptAnchor`로. 메모리를 관리하는 전역 자리 자체(`gg := &G`, `xs := &G.xs`)도
     지역이 사는 동안 표시한다. 전역 자리의 빌림은 그 자체로는 매달리지 않지만 지역을 거친 원소 빌림이 버퍼를 가리킨다.
     전역을 대입하는 것만이 아니라 같은 전역의 필드를 대입해도 지역이 살아 있으면 panic(안전 쪽, 마지막 사용 뒤에는 된다).
-  - 남은 꼴: `take(&(if (c) ?[&]str(G.xs.span()) else none).?[0])`(옵션 갈래의 `.?`, 재현 `review_s2/k09`), 구조체 리터럴
+  - 남은 꼴: `take(&(if (c) ?[&]str(G.xs.span()) else none).?[0])`(옵션 갈래의 `.?`, 세션 3의 N-53에서 고침), 구조체 리터럴
     갈래의 필드 iterable `for (if (c) Wp{s=hh.items()} else ...).s`(`f15`). 오탐(안전 쪽): 갈래 안에서 길이만 읽은 안쪽 갈래도
     표시(`m05` · `m06`), `w := W{p=&loc[(if ...).len()]}`(`h14`), `get_or_put` 결과에 프로그램 메서드 호출(`d04`).
 - 테스트(리뷰 반영): `global_branch_span_elem_error`, `global_branch_place_arg_error`, `global_take_res_loop_error`,
@@ -479,7 +482,7 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   - 오탐: N-51로 마지막 사용 판정(`lastNamingStmt`)의 텍스트 일치가 실행 시간 panic을 좌우하게 됐다. 주석과 문자열의 글자 부분을
     빼고 센다(`codeText`).
   - `keptAnchor`가 `[N]T` 전역의 원소(`gg := &GV[0]`)도 받고 벡터를 앵커로 한다.
-  - 남은 것: N-52(리스트 원소 통째 대입의 쓰기 검사), N-53(전역 자리 빌림의 갈래 · 다중 선언 · 클로저 · out 매개변수 흐름).
+  - 남은 것(둘 다 아래 세션 3에서 고침): N-52(리스트 원소 통째 대입의 쓰기 검사), N-53(전역 자리 빌림의 갈래 · 다중 선언 · 클로저 · out 매개변수 흐름).
     오탐(안전 쪽): 읽기만 하는 `cfg := &Config`가 살아 있는 동안 `Config`의 필드를 바꾸면 panic.
 - 세션 3(N-52): 리스트 원소 통째 대입은 `@set_index` 호출로 낮춰져 쓰기 검사(`checkWrite`)를 거치지 않았다. 옛 원소가 메모리를
   관리하면 수신자 자리(`G.es`)로 `checkWrite`를 부른다. `@index_addr` 원소 자리(`G.es[0].tags = {}`)의 앵커도 컨테이너라 표시가
@@ -532,7 +535,7 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
     출처가 함수 밖이거나 매개변수면 같은 컴파일 오류(`global_out_param_reborrow_error`).
   - 남은 것: `getRef()[0] = E{...}`(N-54 행), N-57, N-58(다중 대입 재묶음의 컴파일러 panic, 2026-12-13 고침: `borrowOwner`가 주인 없는 `_multi`를 주인으로 치지 않는다), 조건 인자 안쪽 갈래의 오탐
     (`cnt(if (c) &G else &K)`), 블록 안 `o := &&w; o.p = &G` 오류 문구가 '... past this block'으로 나옴.
-- N-56(`[]T` 사본의 버퍼 공유)은 고치지 않았다. 사본이 버퍼를 나누는 것은 결정(`project_slice_append_aliasing.md` 결정 4)이고,
+- (2026-12-22 대부분 고침, '버퍼를 나눠 가진 슬라이스의 실행 시간 표시' 절) N-56(`[]T` 사본의 버퍼 공유)은 고치지 않았다. 사본이 버퍼를 나누는 것은 결정(`project_slice_append_aliasing.md` 결정 4)이고,
   이름 단위 검사로는 닿지 않는다. 고친다면 원소 쓰기 때 사본(쓰기 시 복사)이나 버퍼 단위 표시가 필요해 1.0 전 설계 항목으로 둔다.
 
 ## 마감 판정 (2026-12-13, 마감 계획 세션 3)
@@ -541,15 +544,15 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
 
 - 안전 쪽 오탐은 고치지 않는다. 모두 컴파일 오류나 panic으로 거절하는 쪽이라 건전성은 지키고, 고치려면 갈래별 흐름을 더
   정밀하게 따라야 해 꼴 대조가 늘어난다(N-42 때 멈춘 이유와 같다).
-  - `ident(if (c) &h.xs[0] else first_of(&h))`, 조건 안 갈래 값의 과포함, 재대입한 깊은 지역.
+  - `ident(if (c) &h.xs[0] else first_of(&h))`, 조건 안 갈래 값의 과포함.
   - 읽기만 하는 `cfg := &Config`가 사는 동안 `Config` 필드 변경이 panic(N-51의 표시는 읽기 · 쓰기를 가리지 않는다).
-  - 갈래 안에서 길이만 읽은 안쪽 갈래의 표시(`review_s2/m05`), `get_or_put` 결과에 프로그램 메서드 호출 오류(`review_s2/d04`).
+  - 갈래 안에서 길이만 읽은 안쪽 갈래의 표시, `get_or_put` 결과에 프로그램 메서드 호출 오류.
   - 다시 묶어 표시가 끝난 지역의 lambda 캡처 거부(N-53 리뷰 D), 전역 리스트 값 순회 중 원소 교체 panic(N-52 리뷰 R2).
 - `deepRef`의 꼴별 갈래는 남긴다. 식 자체 경로(`return &hr.next.?.xs[0]`)를 보는 데 쓰이고, 지역 흐름은 빌림 검사기의 깊은
   비트 전파(N-42 결정)가 맡는다. 새 꼴을 더하지 않는다.
 - (2026-12-23에 뒤집음, 끝 절 'trait 객체 span의 순회') N-43의 trait span 순회(`for d.items() |x|`)는 한계로 둔다. 표시하려면 `heap.Trait.impl` 객체 주소와 헤더 type id로 크기를
   찾는 VM 쪽 조회가 필요하다. 컴파일 오류로 막으면 흔한 유효 코드를 거부한다. `docs.md` trait 절에 적었다.
-- N-56(`[]T` 사본의 버퍼 공유)은 1.0 전 설계 항목으로 둔다(위 세션 3 절).
+- (2026-12-22에 뒤집음, 실행 시간 표시로 대부분 막음) N-56(`[]T` 사본의 버퍼 공유)은 1.0 전 설계 항목으로 둔다(위 세션 3 절).
 - 대입 뒤 `break`, 앞 원소 기억(`prev`)은 완화했다(`project_borrow_model.md` N-46 절).
 
 ## span 원소 빌림의 주인 (2026-12-13, findings N-45)
@@ -661,7 +664,7 @@ Fable이 19abbb92에서 새 구멍 일곱을 재현했다. 고친 것:
   여러 번 시작하면 루프당 약 25 ns.
 - 구멍: 호출이나 계산 키의 맵이 돌려준 슬라이스에 쓰기(`id(xs)[0] = v`, `m[key][0] = v`, 바깥 슬라이스가 없음), 문자열
   리터럴이 아닌 맵 키 아래의 슬라이스(`&m[key][0][0]`, 키가 문장의 숨은 사본 지역이라 다시 읽을 수 없음), `scope` 함수가 인자 아래에서 돌려준 빌림
-  (`first(&rows)`가 `&rows[0][0]`을 돌려줌, 호출자는 인자 자리만 안다), 상수 · 문자열 · 지역이 아닌 인덱스 아래의
+  (`first(&rows)`가 `&rows[0][0]`을 돌려줌, 2026-12-23 N-172에서 고침), 상수 · 문자열 · 지역이 아닌 인덱스 아래의
   슬라이스(`&xs[f()][0][0]`의 `xs[f()]`), 안쪽 블록에서 바깥 지역에 담은 빌림(표시가 블록과 함께 끝남, 정적 오류로 막으면 `if better: best = &xs[i]` 같은 흔한 코드가 막힌다), `&` 인자로 넘긴 원소를 callee가
   다른 사본으로 바꾸는 것, 원소를 `&&`로 받은 callee가 그 안을 빌린 채 다른 사본을 쓰는 것.
 - 테스트: `memory/slice_share`, `slice_share_range_panic`, `slice_share_copy_panic`, `slice_share_arg_panic`,
@@ -728,7 +731,7 @@ segfault임을 확인하고 한계 결정을 뒤집었다.
   `method_arg_error`, `alias_trait_scope_ref_error` · `ref_arg_error`.
 - 받아들인 제약: 갈래 앞의 자리 값이 숨은 지역을 하나씩 써서, 한 식에 수백 개면 지역 256개 한도에 먼저 닿는다. 겹친
   `k := d.sel(d.sel(e.items()))`는 안쪽 결과를 지역에 먼저 담으라는 오류다.
-- 남은 것(전부터, 구체 타입도 같음): `!`를 거친 빌림의 반환(N-161), `scope`로 받은 참조의 결과를 도는 루프와 뒤 피연산자(N-162),
+- 남은 것(전부터, 구체 타입도 같음. 모두 다음 절에서 고침): `!`를 거친 빌림의 반환(N-161), `scope`로 받은 참조의 결과를 도는 루프와 뒤 피연산자(N-162),
   `if` 식이 고른 빌림의 뒤 피연산자(N-164), 빌림 캡처를 거친 반환(N-165).
 - 비용(ReleaseSafe, arm64 macOS, 본문이 덧셈 하나인 메서드를 300만 번): trait 호출 26 → 74 ns, 표시가 있던 구체 호출은 41 ~ 47 ns.
   본문이 있는 메서드에서는 묻히므로 받아들인다. 줄이려면 `@dyn_size`와 `@borrow_push`를 host 함수 하나로 합친다.
@@ -860,10 +863,13 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
     있던 같은 누수(`G[p].append(f())`)가 없어졌다.
   - 원소의 주소를 지역에 한 번만 담는 방법(`holdScopeRef`가 계산한 인덱스에 쓰는 것)은 버렸다. 경로에서 컨테이너가 사라져, 맵 자체를
     바꾸는 것을 막는 표시와 전역 버퍼 검사가 맵을 찾지 못한다.
-- 남은 것(이 변경 전부터 있음):
-  - 계산한 인덱스로 빌려 주면(`via(&es[i - 1])`) `holdScopeRef`가 원소의 주소를 담아 컨테이너 `es`를 표시하지 않는다. 그 함수가
-    `es = {}`를 하면 해제된 메모리를 읽는다.
-  - `r := via(&j.n)`은 `j.n`만 표시하고 그 대상은 표시하지 않는다(`holdPending`이 같은 노드의 두 자리를 하나로 본다). 뒤의
-    `j.n.xs = {}`가 `r`이 가리키는 메모리를 해제한다.
-  - `h.hm[k] += 1`은 `hash`를 정의하고 메모리를 소유하는 키의 복사 하나를 해제하지 않는다('Memory leak: 1 heap object ...'). 맵이
-    참조 뒤나 전역에 있을 때만 그렇고, 지역 맵과 `str` 키는 괜찮다.
+- 남은 것(이 변경 전부터 있음, 재현은 `docs/study/repro/n179_*` ~ `n181_*`):
+  - N-179: 계산한 인덱스로 `^T` 원소를 빌려 주면(`swap(&es[i - 1])`) `holdScopeRef`가 원소의 주소를 담아 컨테이너 `es`를 표시하지
+    않는다. 그 함수가 `es = {}`를 하면 해제된 메모리를 읽는다. 결과를 도는 `for`도 같다. 빌림을 돌려주는 함수만 그렇고, `int`를
+    돌려주는 함수는 panic한다. 인덱스를 지역에 담으면(`j := i - 1`) panic하고, 원소를 담으면(`e := es[i - 1]`) 안전하다.
+  - N-180: `r := via(&j.n)`은 `j.n`만 표시하고 그 대상은 표시하지 않는다. `collectPlaces`가 둘을 같은 노드로 적고 `holdPending`이
+    노드만 비교해 하나로 본다. 뒤에 다른 이름으로 바꾸면(`j2 := j`, `j2.n.xs = {}`) `r`이 가리키는 메모리가 해제된다. 지역 `j`로
+    바꾸는 `j.n.xs = {}`는 컴파일 오류다. `n := j.n; r := via(&n)`은 대상을 표시한다.
+  - N-181: `h.hm[k] += 1`은 `hash`를 정의하고 메모리를 소유하는 키의 복사를 실행마다 하나씩 해제하지 않는다('Memory leak: 1 heap
+    object ...'). 값의 필드(`h.hm[k].n += 1`)도 같다. 맵이 참조 뒤나 전역에 있을 때만 그렇고, 지역 맵, `str` 키, 문자열 리터럴로 만든
+    키(`K{s='a1'}`)는 괜찮다. `h.hm[k] = h.hm[k] + 1`은 새지 않는다.

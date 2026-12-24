@@ -67,8 +67,12 @@
 4. `gh run list`로 릴리스 run을 확인하고 `gh release edit <v> --notes-file docs/releases/<v>.md --latest`를 돌린다.
    Latest가 됐는지는 `gh release list`로 본다.
 5. `install.sh <v>`로 scratchpad에 설치해 버전 문자열, `cyber-lsp initialize`, 예제 하나를 확인한다.
-6. 노트에 태그 커밋과 빌드 번호를 적어 커밋하고, `docs/decisions/project_fork_release_ci.md`에도 기록한다.
-7. 새 문법이나 서버 기능이 든 릴리스면 cyber.nvim에서 `lua/cyber/health.lua`의 `min_lsp_version`과 README `:checkhealth`
+6. `homebrew-tap` 저장소(`soomtong/homebrew-tap`)의 `Formula/cyber.rb`에서 url 셋의 버전과 sha256 셋을 바꿔 push한다.
+   sha256은 `gh release view <v> --json assets`의 `digest`에 있다. push 전에 tap 클론(`brew --repo soomtong/tap`)에서
+   `brew audit --formula` · `brew install` · `brew test`를 돌린다. 시험 뒤 `brew uninstall`은 `HOMEBREW_NO_AUTOREMOVE=1`로
+   한다. 이 변수가 없으면 관계없는 패키지도 지운다.
+7. 노트에 태그 커밋과 빌드 번호를 적어 커밋하고, `docs/decisions/project_fork_release_ci.md`에도 기록한다.
+8. 새 문법이나 서버 기능이 든 릴리스면 cyber.nvim에서 `lua/cyber/health.lua`의 `min_lsp_version`과 README `:checkhealth`
    줄의 버전을 올리고 `task test`를 돌린다.
 
 - 재태깅, macOS arm64 로컬 자산 업로드, 러너 미배정 대응은 `project_fork_release_ci.md`에 있다.

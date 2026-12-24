@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-24): 0.5.15 릴리스 뒤
+# HANDOFF (2026-12-24): 0.5.16 릴리스 뒤
 
 진행 중인 일과 다음 할 일만 적는다. 그 밖의 내용은 다음 문서에 있다.
 
@@ -16,8 +16,9 @@ Cyber fork를 Python · Perl · Shell을 대신하는 스크립트 CLI로 다듬
 ## 현재 브랜치
 
 `master`. 문서 사이트 개편(`docs-site-upgrade`)을 2026-12-24에 fast-forward로 병합해 push했고(`361578a7`), Gen Docs가
-배포했다. 0.5.16 릴리스 run이 도는 동안에는 master push가 Latest Build의 릴리스 run을 취소하므로(`concurrency: latest`)
-릴리스가 끝난 뒤에 push한다. 최근 릴리스는 0.5.15다(2026-12-24, 태그 `5df9bb7d`, `build-757-5df9bb7`, Latest). 기록은
+배포했다. 릴리스 run이 도는 동안에는 master push가 그 run을 취소하므로(`concurrency: latest`)
+릴리스가 끝난 뒤에 push한다. 최근 릴리스는 0.5.16이다(2026-12-24, 태그 `14595a39`, `build-800-14595a3`, Latest,
+Homebrew `soomtong/tap/cyber`). 기록은
 `project_fork_release_ci.md` 끝에 있다. 그 뒤 변경은 `docs/releases/unreleased.md`에 모은다. push는 지시가 있을 때만
 한다.
 

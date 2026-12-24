@@ -544,3 +544,14 @@ Latest Build 세 번을 견줬다(전 `44236296335`, 후 `44329139922` · `44522
   언어 서버 고침(rename 충돌 검사 등)이 있어 cyber.nvim `min_lsp_version`을 0.5.15로 올렸다.
   - 재시도는 성공하지 못한 job이 모두 `steps=0`(러너 없음)일 때만 `gh run rerun --failed`로 한다. 단계가 있는 실패는
     원인을 본다.
+- 0.5.16은 2026-12-24에 `14595a39`로 찍었다(`build-800-14595a3`, 에셋 15개). 순서는 다음과 같다.
+  1. 릴리스 커밋의 run 51546823637은 arm64 cli job만 러너 미배정으로 취소되고 나머지는 성공했다.
+  2. 로컬 16단계가 rc=0이었고 annotated 태그를 push했다.
+  3. 릴리스 run 51572101047은 arm64가 여덟째 시도에서 성공했다(약 2시간 45분). 4차 시도는 master push가 취소했다.
+  4. `gh release edit --latest` 뒤에 `install.sh 0.5.16`으로 설치해 버전, LSP `initialize`, 예제, `cyber check`,
+     `doc --skill`, `http://` import 거부를 확인했다.
+  5. Homebrew formula를 처음 냈다(`soomtong/homebrew-tap` `3944f21`, macOS arm64 · x64, Linux x64). macOS arm64에서만
+     설치를 확인했다.
+
+  - 위의 결정(미배정이면 로컬 자산)을 따르지 않고 재시도해 오래 걸렸다. 다음에는 첫 미배정에서 로컬 자산으로 낸다.
+  - 결론이 `cancelled`인 run은 다른 run에 밀린 것일 수 있다. 재시도하면 그 run을 취소하므로 먼저 `gh run list`를 본다.

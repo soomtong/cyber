@@ -1016,7 +1016,7 @@ print(spawn add('worker').await())
 1
 1
 {'main', 'worker'}
-panic: Spawned thread panicked: A spawned thread cannot use the global `NAMES`: a global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.
+panic: Spawned thread panicked: A spawned thread cannot use the global `NAMES`. A global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.
 
 core:6476:5 Future.await:
     @await_(as[&FutureValue[T]] self.inner)

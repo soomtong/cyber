@@ -63,7 +63,7 @@ API(모듈 함수 = 암묵 생성기, 같은 이름의 `Rng` 메서드):
 | --- | --- | --- |
 | `float() -> float` | [0, 1) | |
 | `uniform(lo float, hi float) -> float` | [lo, hi) | `lo > hi` 또는 유한하지 않으면 panic |
-| `int(r Range) -> int` | `int(0..n)`, `int(1..=6)` | 빈 범위 panic: 'Empty range: 5..5.' |
+| `int(r Range) -> int` | `int(0..n)`, `int(1..=6)` | 빈 범위 panic: 'The range 5..5 is empty.' |
 | `chance(p float) -> bool` | 확률 `p`로 `true` | `p`가 [0, 1] 밖이면 panic |
 | `choice(xs []T) -> ?T` | 원소 하나, 비면 `none` | |
 | `shuffle(xs &&[]T)` | 제자리 Fisher-Yates | |
@@ -96,8 +96,8 @@ API(모듈 함수 = 암묵 생성기, 같은 이름의 `Rng` 메서드):
 "agree all of 4. 가중치, 샘플 작업은 array(nd) 쪽 할 때 다시 검토. 보안 난수도 이번 작업에 포함. 같은 시드는 같은 수열. 기존 random
 함수는 이동 안내 오류 내기"
 
-1. `math.random()`은 지우고 이동 안내 오류를 낸다(권고와 다름). `sema_hint.zig`의 `moved_module_syms`에 한 줄: 'Can not find the
-   symbol `random` in `math`. Use `random.float` from `use random`.' 0.5.1의 호환성 절에 적는다.
+1. `math.random()`은 지우고 이동 안내 오류를 낸다(권고와 다름). `sema_hint.zig`의 `moved_module_syms`에 한 줄: 'Cannot
+   find the symbol `random` in `math`. Use `random.float` from `use random`.' 0.5.1의 호환성 절에 적는다.
 2. 같은 시드는 같은 수열: 매뉴얼의 약속.
 3. 보안 난수 `secure_bytes(n)` · `secure_int(r)` · `token_hex(n)`을 넣는다.
 4. 1차 API는 제안 표 그대로. 가중치 선택 · `sample`은 배열 모듈(`project_std_ndarray_todo.md`) 때 다시 본다.

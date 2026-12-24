@@ -14,7 +14,7 @@
    `T`에서 찾는다(점 리터럴과 같다). 반환 · 대입 · 선언 · 슬라이스 리터럴 · 인자에서 된다.
 2. 오버로드 해석 중 인자(`return_infer_error`)는 그 매개변수 타입에 이름이 없으면 추론 실패로 돌려 다음 후보를 본다(`.case`와 같다).
 3. 대상 타입에 이름이 없으면 '`Shape` has no case or function `square`.'.
-4. 대상 타입이 없으면 전과 같은 'Can not infer symbol from `.x`.'다.
+4. 대상 타입이 없으면 전과 같은 'Cannot resolve `.x` here. The expected type is unknown, or it has no such member.'다.
 
 Swift의 implicit member expression(`.circle(radius: 2)`)과 같은 규칙이다. Rust · Zig에는 payload 있는 줄임 꼴이 없다(Zig는
 `.{ .circle = 2 }`).

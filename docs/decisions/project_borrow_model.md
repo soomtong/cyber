@@ -30,15 +30,15 @@ sema의 빌림 검사는 세 조각이 서로 맞물리지 않았다.
    `active_ex_borrows`. `L`의 빌림이 끝날 때(마지막 사용 문장 뒤, 또는 블록을 벗어나 `popLocals2`에서 빠질 때) 같은 계수를
    내린다. 숨은 지역(`for` 루프의 `_iterable` 등)도 같다. 대입으로 부모가 바뀌면 옛 부모의 계수를 내리고 새 부모의 계수를 올린다.
 2. 배타 빌림을 만들 때(`&&x`, `&&self` 수신자) `P.active_borrows > 0`이거나 `P.active_ex_borrows > 0`이면 오류
-   'Expected exclusive access. There is another active borrow to `a`.'
+   'This needs exclusive access to `a`, but another borrow of it is alive.'
 3. 공유 빌림을 만들 때(`&x`, `&self` 수신자, 스코프 반환으로 파생된 빌림) `P.active_ex_borrows > 0`이면 오류
-   'Cannot borrow `a`. There is an active exclusive borrow to it.'
+   'Cannot borrow `a` while an exclusive borrow of it is alive.'
 4. 한 호출의 인자 안에서, 배타 빌림 인자의 부모 `P`가 다른 인자(빌림이든 값이든 부모가 `P`인 식)의 부모와 같으면 순서와 무관하게
-   오류 'Cannot pass an exclusive borrow of `a` with another argument that borrows `a`.' 호출 안에서는 두 인자가 동시에 살아 있기
+   오류 'Cannot pass an exclusive borrow of `a` together with another argument that borrows `a`.' 호출 안에서는 두 인자가 동시에 살아 있기
    때문이다. 관리형도 빌림도 포인터도 아닌 값 인자는 복사되어 빌리는 것이 없으므로 세지 않는다(아래 "R6 구현").
 5. 빌림 지역 `L`에 부모가 `P`인 빌림을 대입할 때 `P`의 블록 깊이가 `L`의 블록 깊이보다 깊으면 오류
-   '`ref` can not outlive `b`.' 선언(`localDecl`)은 같은 블록이라 항상 통과하고, 기존 `temp` 검사('Cannot assign to local `ref`
-   with a value that has a shorter lifetime.')는 그대로 둔다.
+   '`ref` cannot outlive `b`.' 선언(`localDecl`)은 같은 블록이라 항상 통과하고, 기존 `temp` 검사('Cannot assign to local
+   `ref` a value that has a shorter lifetime.')는 그대로 둔다.
 6. 스코프 반환이 아닌 함수 결과는 빌림이 아니다. 구조체 필드 · 컨테이너에 들어간 빌림(`Holder{p=&a}`, `o.v = View{a=&y}`)과
    클로저가 잡은 빌림은 그 값을 담은 지역(빌림 컨테이너, pinned closure)이 주인의 빌림으로 센다. 주인 하나는 `parent_local`,
    나머지는 대여(`Chunk.borrow_loans`, 아래 "남은 구멍 조사"의 R4)다.
@@ -378,14 +378,14 @@ sema의 빌림 검사는 세 조각이 서로 맞물리지 않았다.
   가리키지 않는다(`bindCaptureCopy`). `for xs |p|`의 `Vector` · `Span`의 `next`도 원소의 복사로 본다. 사용자 정의 `scope` `next`는
   원소 안을 가리킬 수 있어 그대로 지역에 묶는다.
 - 매개변수 저장 규칙: 매개변수 뒤의 값(`&T` · `&&T` · `^T` 매개변수)에는 그 함수의 `scope` 빌림 매개변수가 빌린 것만 넣을 수 있다.
-  다른 매개변수(값 매개변수 포함)의 빌림은 'The value behind `h` can not outlive `p`.'. 부르는 쪽은 `scope` 인자가 있으면 다른
+  다른 매개변수(값 매개변수 포함)의 빌림은 'The value behind `h` cannot outlive `p`.'. 부르는 쪽은 `scope` 인자가 있으면 다른
   빌림 인자 가운데 빌림 컨테이너 타입을 가리키는 것마다 그 `scope` 인자를 필드에 넣은 것처럼 검사하고 대여를 더한다
   (`ArgBorrows.lendScopeArg`, 제너릭 인스턴스도). 함수가 실제로 넣지 않아도 넣은 것으로 본다(안전한 쪽).
   - 고른 까닭: Rust의 수명 매개변수(`fn set<'a>(&mut self: Outer<'a>, p: &'a i32)`)를 새 문법 없이 `scope` 하나로 나타낸다.
     본문 요약(어느 매개변수를 어디에 넣는지)을 부르는 자리에 넘기는 안은 검사 순서(뒤에 오는 함수, 재귀)와 함수 값에서 알 수 없어
     버렸다. 저장소에서 깨진 것은 테스트 하나(`borrow_copy_out_place_ex_error.cy`의 `put`에 `scope`를 붙임)뿐이다.
   - `scope`가 값 매개변수(`scope h H`)면 받지 않는다. 복사가 호출과 함께 끝난다.
-- 역참조 대입의 오류 문구는 빌림의 뿌리 주인 이름을 쓴다(`pp := &r`, `r := &y` 뒤 `pp.* = &z`는 '`y` can not outlive `z`.').
+- 역참조 대입의 오류 문구는 빌림의 뿌리 주인 이름을 쓴다(`pp := &r`, `r := &y` 뒤 `pp.* = &z`는 '`y` cannot outlive `z`.').
   `r := &&o; r.v = ...`와 같은 식이다. 판정은 안전한 쪽이다(뿌리 주인은 `r`보다 오래 산다).
 - 알고 둔 오탐: 자리를 담은 지역(`borrow_places`)이 살아 있는 동안은 같은 블록의 다른 컨테이너도 비어휘적으로 끝나지 않는다. 어느
   지역을 가리키는지 기록하지 않기 때문이다. `hr := &h`로 읽은 `return hr.b`는 `h`가 자리를 담지 않아도 거절한다.

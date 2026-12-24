@@ -20,7 +20,7 @@
    default method, `type.implements`, 템플릿 제약, `^Dyn[T]` · `&Dyn[T]`가 struct와 같다.
 2. `with`는 케이스 앞에만 온다. 케이스 뒤면 'A `with` line comes before the cases of an enum.'(struct가 필드 앞에 두는 것과 같다).
 3. choice의 `Tag` enum은 케이스만 가지고 trait은 가지지 않는다(`type.implements(Shape.Tag, Display)`는 `false`).
-4. payload 없는 enum의 `with NoCopy`는 오류다: 'An enum without payloads can not implement `NoCopy`: each use of a case copies it.'.
+4. payload 없는 enum의 `with NoCopy`는 오류다: 'An enum without payloads cannot implement `NoCopy`: each use of a case copies it.'.
    케이스(`Side.heads`)는 상수라 쓸 때마다 복사되어 어떤 쓰임도 'Cannot copy'였다. choice는 payload가 자원일 수 있어 받는다.
 
 ## 구현

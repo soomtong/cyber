@@ -74,8 +74,8 @@
 - pinned closure의 소유: pinned closure는 캡처 값을 참조 없이 들고 해제하지 않는다. 그래서 복사와 빌림을 함께 캡처한 람다를
   위해 클로저 객체의 `numCaptured: u64`를 `numCaptured: u32` · `owned: u32`로 나눴다(`heap.zig`, `vm.h`). `owned`의 비트 `i`가
   선 값은 pinned closure가 풀릴 때 release한다(`heap_value.zig`, `core.zig` `freePinnedClosure`). 그래서 pinned closure가
-  넘겨받을 수 있는 복사는 앞 32개 캡처까지다(넘으면 컴파일 오류 'A lambda that captures a borrow can keep copies of the first
-  32 captured locals only.').
+  넘겨받을 수 있는 복사는 앞 32개 캡처까지다(넘으면 컴파일 오류 'A lambda that captures a borrow can keep copies only of
+  its first 32 captured locals.').
   `numCaptured`는 `align(8)`(C는 `_Alignas(8)`)로 둔다. 32비트(wasm32)에서 `pc`가 4바이트라 u32 둘로 나누면 캡처 값 배열이 8바이트
   정렬을 잃어 `zAllocClosure`가 'incorrect alignment' panic을 냈다(`verify.sh` 9단계에서 잡았다).
 

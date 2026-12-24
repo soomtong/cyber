@@ -33,7 +33,7 @@ Julia는 `+(x::Number, y::Number) = +(promote(x,y)...)`로 두 순서가 같은 
 - `f32 op float`와 `float op f32`는 같은 `float` 연산이다.
 - 비교에서는 폭이 다른 정수도 왼쪽이 넓혀진다(`i8 < int`). 산술은 전부터 큰 폭으로 맞췄다.
 - 새 변환은 없다. 표에 이미 있는 `Int[X]` → `Float[W]`, `Raw[X]` → `Float[W]`, `f32` → `f64`, 정수 넓히기를 왼쪽에도 쓸 뿐이다.
-- 결과는 정수로 되돌아가지 않는다. `i += f`, `var n int = i * f`는 'Expected type `int`, got `float`.' 오류다.
+- 결과는 정수로 되돌아가지 않는다. `i += f`, `var n int = i * f`는 'Expected type `int`, found `float`.' 오류다.
 - 두 정수의 나눗셈은 그대로 정수 나눗셈이다. `var h float = i / 2`는 3.0이다. 변환은 피연산자 한 쌍마다 정해지고 목표
   타입이 식 안으로 번지지 않는다. 숫자 리터럴만으로 된 식은 예외다(아래 "숫자 리터럴만의 식").
 - 비트 연산자(`&& || ~ << >>`)는 바뀌지 않았다. `i && f`는 전과 같은 'Expected `int`, found `float`.'다.
@@ -55,7 +55,7 @@ Julia는 `+(x::Number, y::Number) = +(promote(x,y)...)`로 두 순서가 같은 
    float로 읽혔다. `f + 'abc'`가 오류 없이 `2.5`, `f * true`가 비정규 수였다. 이제 'Expected `float`, found `str`.' 컴파일 오류다.
 2. F-196의 같은 원인: `f32 op float`. 오른쪽 `float`가 `f32`로 변환되지 않은 채 `f32` 명령이 돌았다.
    `var g f32 = 1.5`, `f := 2.5`에서 `g * f`가 `0.0`, `g + f`가 `1.5`, `g += f`가 아무 일도 하지 않았다. 이제 `g * f`는 `3.75`이고
-   `g += f`는 'Expected type `f32`, got `float`.' 오류다.
+   `g += f`는 'Expected type `f32`, found `float`.' 오류다.
 3. F-197: 컴파일 타임 평가에서 왼쪽이 float 리터럴이고 오른쪽이 정수 상수이면(`const r = 2.5 * k`) 정수의 비트를 float로
    읽어 비정규 수가 나왔다. 반대 순서 `k * 2.5`는 'Expected type `int`. Found `float`.' 오류였다. 이제 둘 다 `7.5`다.
 
@@ -70,7 +70,7 @@ Julia는 `+(x::Number, y::Number) = +(promote(x,y)...)`로 두 순서가 같은 
   - 산술, 왼쪽이 `float`: 오른쪽 타입이 다르면 오른쪽이 float일 때만 왼쪽을 넓히고, 아니면 `reportOperandType`
     ('Expected `{}`, found `{}`.'). 오른쪽이 `never`이면 전처럼 지나간다.
   - 비교: `semaComparedOperand`. 왼쪽이 수이면 오른쪽을 `reqTypeCstr = false`로 분석하고, 타입이 다르면 왼쪽을 오른쪽 타입으로
-    바꾼다. 안 되면 전과 같은 `sema_lit.reportExpectedType`('Expected type `int`, got `str`.'). 왼쪽이 수가 아니면 전과 같다.
+    바꾼다. 안 되면 전과 같은 `sema_lit.reportExpectedType`('Expected type `int`, found `str`.'). 왼쪽이 수가 아니면 전과 같다.
 - 평가 순서는 그대로다. 왼쪽은 오른쪽보다 먼저 분석 · 실행되고(`semaRightOperand`의 `seqPushRes`), 변환은 이미 계산된 왼쪽
   값을 감쌀 뿐이다. 테스트가 호출 순서 `LRLR`을 확인한다.
 - `src/cte.zig` `eval_bin_expr`: `evalFitNumbers`가 같은 순서(오른쪽 → 왼쪽 타입, 안 되면 왼쪽 → 오른쪽 타입)로 값을 바꾼다.
@@ -176,7 +176,7 @@ HANDOFF의 알려진 한계("컴파일 타임 평가기는 float 연산이 `*`�
 1. 대상 타입: 정수 리터럴만의 식은 정확한 정수로 계산한 뒤 대상 타입에 맞춘다. 대상은 선언 타입, 매개변수, 연산 상대의 타입이다.
    중간 값은 좁은 타입에서 감기지 않는다. `var b byte = 100 * 3 / 2`는 150이다.
 2. 좌우 대칭: 리터럴 식이 왼쪽에 있어도 오른쪽에 있을 때와 같다. `2 * 8 + b`는 `b + 2 * 8`처럼 `byte`다. 비교와 시프트도 같다.
-3. 범위 밖은 컴파일 오류 'Integer literal does not fit the target type.'이다. raw 타입의 음수도 그렇다(`b + -2`, `u < -1`, `r64(-1)`).
+3. 범위 밖은 컴파일 오류 'The integer literal does not fit the target type.'이다. raw 타입의 음수도 그렇다(`b + -2`, `u < -1`, `r64(-1)`).
    비트 연산은 대상 폭의 비트를 다룬다. `~`는 그 자리에서 대상 폭의 비트를 만들고(`b && ~(1 + 2)`, `byte` 자리의 `~15 / 16`은 15),
    부호 있는 타입에서 비트 연산(`>>` 제외)의 결과는 맨 16진 리터럴처럼 비트 패턴으로 받는다(`i32` 자리의 `0xff << 24`, `1 << 31`).
 4. 변수 · 상수가 섞인 식도 `const`가 런타임과 같은 타입과 값을 낸다. 런타임에 panic할 식은 `const`에서 컴파일 오류다.

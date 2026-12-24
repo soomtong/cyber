@@ -220,7 +220,7 @@ tags:
 ### existential type / trait object / fat pointer
 - 계보: Mitchell & Plotkin, "Abstract Types Have Existential Type", TOPLAS 1988. Rust `&dyn Trait`.
 - 정의: 구체 타입을 숨기고 인터페이스만 노출하는 값. 구현은 보통 인스턴스 포인터 + vtable 포인터의 두 워드(fat pointer).
-- Cyber: `^Dyn[T]`(힙) · `&Dyn[T]`(borrow)는 두 워드지만 순서와 내용이 다르다: 첫 워드가 VM의 vtable 표 인덱스, 둘째가 데이터 포인터다(`Trait` 명령 `src/vm.c:1343`, `zCallTrait` `src/vm.zig:1155`). `Dyn[T]` 자체는 크기가 없어 값 자리에 쓸 수 없다. 0.5.13부터 선언에서 컴파일 오류다: 'The type `Dyn[Shape]` has no size. It can not be the type of a parameter. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.'(`sema_type.requireValueType`, `src/sema_type.zig:1573`, 실행 확인. 10장 N-101 · N-102).
+- Cyber: `^Dyn[T]`(힙) · `&Dyn[T]`(borrow)는 두 워드지만 순서와 내용이 다르다: 첫 워드가 VM의 vtable 표 인덱스, 둘째가 데이터 포인터다(`Trait` 명령 `src/vm.c:1343`, `zCallTrait` `src/vm.zig:1155`). `Dyn[T]` 자체는 크기가 없어 값 자리에 쓸 수 없다. 0.5.13부터 선언에서 컴파일 오류다: 'The type `Dyn[Shape]` has no size. It cannot be the type of a parameter. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.'(`sema_type.requireValueType`, `src/sema_type.zig:1573`, 실행 확인. 10장 N-101 · N-102).
 - 처음 설명: [02 3.4](02-symbols-and-types.md)
 
 ### dyn compatibility (옛 이름 object safety)
@@ -562,7 +562,7 @@ tags:
 ### exclusive borrow `&&T`
 - 계보: Rust `&mut T`.
 - 정의: 살아 있는 동안 같은 owner의 다른 borrow가 없는 borrow.
-- Cyber: 크기를 바꾸는 연산(`append`, `clear`)의 수신자, 관리되는 값의 교체가 요구한다. 다른 borrow가 있으면 'Expected exclusive access. There is another active borrow to `a`.'. `&T`를 거쳐 `&&`를 만들면 'Cannot borrow exclusively through a shared borrow. Declare the borrow as `&&T`.'. 타입 정보 비트 `ex_borrow`는 "exclusive borrow이거나 그것을 품음"이다. 0.5.13부터 `for xs |&&x|:`가 원소를 exclusive borrow로 받아 제자리에서 고친다(parser가 색인 반복으로 푼다, N-123. `x.* *= 10`이 원본을 바꾼다, 실행 확인).
+- Cyber: 크기를 바꾸는 연산(`append`, `clear`)의 수신자, 관리되는 값의 교체가 요구한다. 다른 borrow가 있으면 'This needs exclusive access to `a`, but another borrow of it is alive.'. `&T`를 거쳐 `&&`를 만들면 'Cannot borrow exclusively through a shared borrow. Declare the borrow as `&&T`.'. 타입 정보 비트 `ex_borrow`는 "exclusive borrow이거나 그것을 품음"이다. 0.5.13부터 `for xs |&&x|:`가 원소를 exclusive borrow로 받아 제자리에서 고친다(parser가 색인 반복으로 푼다, N-123. `x.* *= 10`이 원본을 바꾼다, 실행 확인).
 - 장 표기: exclusive borrow(옛 표기: 배타 빌림).
 - 처음 설명: [06 4.3](06-memory-ownership.md), [00 4.4](00-language-tour.md)
 

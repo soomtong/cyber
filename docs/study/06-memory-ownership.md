@@ -548,8 +548,8 @@ exit=0
 ```
 
 Rust가 `Drop`을 구현한 struct의 필드 move를 E0509로 막고 `std::mem::take(&mut self.log)`를 쓰게 하는 것과 같은 자리다. 차이는 `out :=
-self.log`가 move가 아니라 복사(버퍼 참조 하나 증가)라는 점이다. 필드가 `Array`처럼 `NoCopy`면 이 꼴은 'Cannot copy `Array[int]`, type
-implements `NoCopy`.'로 막힌다(실행 확인). 그때는 `@deinit`이 필요한 부분을 따로 struct로 떼어, 바깥 struct가 부분 move될 수 있게 나눈다.
+self.log`가 move가 아니라 복사(버퍼 참조 하나 증가)라는 점이다. 필드가 `Array`처럼 `NoCopy`면 이 꼴은 'Cannot copy
+`Array[int]`: the type implements `NoCopy`.'로 막힌다(실행 확인). 그때는 `@deinit`이 필요한 부분을 따로 struct로 떼어, 바깥 struct가 부분 move될 수 있게 나눈다.
 
 ### 4.3 borrow: 지역 단위 계수 모델
 
@@ -616,10 +616,10 @@ implements `NoCopy`.'로 막힌다(실행 확인). 그때는 `@deinit`이 필요
 | # | 규칙 | 자리 | 오류 문구 |
 |---|---|---|---|
 | 1 | 지역 `L`의 값이 borrow면 `L.parent_local = P`, `P`의 계수 +1. `L`이 끝날 때 -1 | `bindBorrowLocal` `src/sema_borrow.zig:966`, `unbindBorrowLocal` `:1058` | - |
-| 2 | exclusive borrow 생성 시 `P`에 다른 borrow가 없어야 | `checkExclusiveBorrow` `:1470`, `sema_ex_borrow2` `:1758` | 'Expected exclusive access. There is another active borrow to `a`.' |
-| 3 | shared borrow 생성 시 `P`에 exclusive borrow가 없어야 | `checkSharedBorrow` `:1462`, `semaBorrow` `:2124` | 'Cannot borrow `a`. There is an active exclusive borrow to it.' |
-| 4 | 한 호출의 인자 안에서 exclusive borrow 인자의 주인이 다른 인자의 주인과 같으면 오류(순서 무관). 관리형도 borrow도 포인터도 아닌 값 인자는 빼고 셈 | `matchFuncSig` `src/sema_func.zig:589`, 문구 `:925` | 'Cannot pass an exclusive borrow of `a` with another argument that borrows `a`.' |
-| 5 | borrow 지역 재대입 시 새 주인의 블록이 더 깊으면 오류 | `checkBorrowOutlives` `src/sema_borrow.zig:1496` | '`ref` can not outlive `b`.' |
+| 2 | exclusive borrow 생성 시 `P`에 다른 borrow가 없어야 | `checkExclusiveBorrow` `:1470`, `sema_ex_borrow2` `:1758` | 'This needs exclusive access to `a`, but another borrow of it is alive.' |
+| 3 | shared borrow 생성 시 `P`에 exclusive borrow가 없어야 | `checkSharedBorrow` `:1462`, `semaBorrow` `:2124` | 'Cannot borrow `a` while an exclusive borrow of it is alive.' |
+| 4 | 한 호출의 인자 안에서 exclusive borrow 인자의 주인이 다른 인자의 주인과 같으면 오류(순서 무관). 관리형도 borrow도 포인터도 아닌 값 인자는 빼고 셈 | `matchFuncSig` `src/sema_func.zig:589`, 문구 `:925` | 'Cannot pass an exclusive borrow of `a` together with another argument that borrows `a`.' |
+| 5 | borrow 지역 재대입 시 새 주인의 블록이 더 깊으면 오류 | `checkBorrowOutlives` `src/sema_borrow.zig:1496` | '`ref` cannot outlive `b`.' |
 | 6 | `scope`가 아닌 함수 결과는 borrow가 아니다. 컨테이너 · 클로저에 든 borrow는 그 값을 담은 지역이 셈 | - | - |
 | 7 | 이미 `&&T`인 값을 `&&` 매개변수에 넘길 때, 그 값을 읽어 온 지역의 주인에 다른 borrow가 없어야(필드가 다르면 예외) | `checkExclusiveBorrowOfField` `:1415` | 규칙 2와 같음 |
 | 8 | 옛 값을 해제하는 대입(지역 · 필드 · 원소 · `p.* = v`)도 규칙 7로 검사. 관리형 값일 때만 | `checkWriteAccess` `:1480` | 같음 |
@@ -685,10 +685,10 @@ exit=0
 
 | 파일 | 꼴 | 결과 |
 |---|---|---|
-| `x06_count_copy_err.cy` | `r`의 마지막 사용 뒤, `r2`의 사용 앞에 `grow(&&d)` | 거절: 'Expected exclusive access. There is another active borrow to `d`.' |
+| `x06_count_copy_err.cy` | `r`의 마지막 사용 뒤, `r2`의 사용 앞에 `grow(&&d)` | 거절: 'This needs exclusive access to `d`, but another borrow of it is alive.' |
 | `x06_disjoint.cy` | 위의 `d`에서 `r := &d.body[0]` 뒤 `d.title = 'new'`, `print(r.*)` | 수락(`1`). `borrow_field`가 `body`라 `title`과 겹치지 않음 |
-| `x06_elem_disjoint.cy` | `xs := Array[str]{'a', 'b'}`, `r := &xs[0]` 뒤 `xs[1] = 'c'`, `print(r.*)` | 거절: 'Expected exclusive access. There is another active borrow to `xs`.' |
-| `x06_outlive_err.cy` | 규칙 5. `r := &a[0]` 뒤 안쪽 블록에서 `b := Array[int]{7, 8}`, `r = &b[0]` | 거절: '`r` can not outlive `b`.' |
+| `x06_elem_disjoint.cy` | `xs := Array[str]{'a', 'b'}`, `r := &xs[0]` 뒤 `xs[1] = 'c'`, `print(r.*)` | 거절: 'This needs exclusive access to `xs`, but another borrow of it is alive.' |
+| `x06_outlive_err.cy` | 규칙 5. `r := &a[0]` 뒤 안쪽 블록에서 `b := Array[int]{7, 8}`, `r = &b[0]` | 거절: '`r` cannot outlive `b`.' |
 | `x06_outlive_ok.cy` | 같은 프로그램에서 `b`의 선언을 `if` 앞으로 | 수락(`7`) |
 
 필드 번호는 컴파일 타임 상수라 비교할 수 있지만 원소 번호는 일반적으로 값이라 비교할 수 없다. `0`과 `1`처럼 리터럴인 경우만 특별히 받는 것은
@@ -824,8 +824,8 @@ exit=0
 ### 4.5 함수 경계: `scope` 하나
 
 lifetime 매개변수가 없으므로 함수가 borrow를 돌려주려면 반환 타입과 매개변수 하나에 `scope`를 붙여 "반환된 borrow는 그 인자와 같은 주인을 갖는다"고
-적는다. `scope`가 없으면 'Returning a borrow requires a `scope` modifier.'(`src/sema_resolve.zig:1512`), 지역을 가리키면 'Expected to return a
-borrow from the same scope as `xs`.'(6.5). 호출 자리에서는 `matchFuncSig`가 `scope` 인자의 주인을 결과의 `parent_local`로 이어 준다. 0.5.8에서
+적는다. `scope`가 없으면 'Returning a borrow requires a `scope` modifier.'(`src/sema_resolve.zig:1512`), 지역을 가리키면 'The
+returned borrow must point to what the `scope` parameter `xs` borrows.'(6.5). 호출 자리에서는 `matchFuncSig`가 `scope` 인자의 주인을 결과의 `parent_local`로 이어 준다. 0.5.8에서
 제너릭 경로(`matchGenericFuncRt`, `src/sema_func.zig:218`)도 같은 일을 하게 고쳤다. 그 전에는 `keep(mk().span())`이 컴파일되고 segfault했다(`project_span_arg.md` 리뷰 4).
 
 `scope` 함수의 본문 검사는 0.5.11에서 한 겹 깊어졌다. `scope` 매개변수 `h &H`에서 출발해도 다른 참조를 지나면(`&h.next.?.xs[0]`, `next ?^H`)
@@ -842,9 +842,9 @@ Rust로 옮기면 `fn first<'a>(xs: &'a [i32]) -> &'a i32`의 `'a`가 하나뿐�
 
 #### 예제로 보기: 두 인자 중 하나를 돌려주기
 
-`longest`를 적어 보면 `scope` 하나라는 제약이 두 단계로 막는다. 두 매개변수에 모두 붙이면 선언이 거절되고(`x06_longest_err.cy`: 'Expected only one
-parameter with the `scope` modifier.', `src/sema_resolve.zig:1492`), `x`에만 붙이면 `return y`가
-거절된다(`x06_longest_one_err.cy`: 'Expected to return a borrow from the same scope as `x`.'). 같은 일을 하는 두 꼴이다.
+`longest`를 적어 보면 `scope` 하나라는 제약이 두 단계로 막는다. 두 매개변수에 모두 붙이면 선언이 거절되고(`x06_longest_err.cy`: 'Only
+one parameter can have the `scope` modifier.', `src/sema_resolve.zig:1492`), `x`에만 붙이면 `return y`가
+거절된다(`x06_longest_one_err.cy`: 'The returned borrow must point to what the `scope` parameter `x` borrows.'). 같은 일을 하는 두 꼴이다.
 
 ```cy
 -- x06_longest_ok.cy
@@ -879,18 +879,18 @@ exit=0
 ```
 
 꼴 1이 되는 이유는 `if` 식의 결과 borrow가 주인을 둘 다 갖기 때문이다(`joinBranchOwner`, `src/sema_borrow.zig:346`). `r`이 살아 있는 동안
-`b << 9`를 하면 실제로 `&a[0]`이 골라졌어도 거절된다(`x06_join_owner_err.cy`: 'Expected exclusive access. There is another active borrow
-to `b`.'). Rust에서 `longest(&a, &b)`의 결과를 든 채 `b.push(9)`를 하면 나는 E0502와 같은 판정이다(rustc 1.97.0으로 확인). 즉 "주인이 둘인
+`b << 9`를 하면 실제로 `&a[0]`이 골라졌어도 거절된다(`x06_join_owner_err.cy`: 'This needs exclusive access to `b`, but
+another borrow of it is alive.'). Rust에서 `longest(&a, &b)`의 결과를 든 채 `b.push(9)`를 하면 나는 E0502와 같은 판정이다(rustc 1.97.0으로 확인). 즉 "주인이 둘인
 borrow"는 함수 안에서는 표현되고, 함수 경계를 넘을 때만 표현되지 않는다. 막힌 것은 checker의 상태가 아니라 시그니처의 어휘다. 꼴 2는 두 주인을
 struct 하나로 묶어 어휘에 맞춘 것이고, 대신 결과가 사는 동안 `both` 전체가 묶인다.
 
 #### 예제로 보기: `scope` 매개변수는 저장된 것으로 본다
 
 매개변수 저장 규칙의 과잉 근사는 `scope`를 필요 없이 붙였을 때 드러난다. borrow 필드 `p &int` 하나를 가진 `Slot`을 받아 `q`를 읽기만 하는 `fn peek(s
-&&Slot, scope q &int)`에, `s`보다 안쪽 블록의 지역 `y`를 넘기면 '`s` can not outlive `y`.'다(`x06_store_param.cy`). 부르는 쪽은
+&&Slot, scope q &int)`에, `s`보다 안쪽 블록의 지역 `y`를 넘기면 '`s` cannot outlive `y`.'다(`x06_store_param.cy`). 부르는 쪽은
 본문을 보지 않고 시그니처만으로 `s`가 `y`의 borrow를 얻었다고 보고, `y`가 `s`보다 먼저 죽으므로 규칙 5를 적용한다. `peek`에서 `scope`를 빼면 `2`, `1`을 찍고
-끝난다. 반대로 저장하는 `put`에서 `scope`를 빼면 이번에는 본문이 거절된다(`x06_store_noscope_err.cy`: 'The value behind `s` can not
-outlive `q`.', `src/sema_borrow.zig:1644`). 그래서 `scope`는 호출자와 본문 사이의 계약으로 양쪽에서 검사된다. 없으면 본문이 저장할 수 없고, 있으면
+끝난다. 반대로 저장하는 `put`에서 `scope`를 빼면 이번에는 본문이 거절된다(`x06_store_noscope_err.cy`: 'The value behind
+`s` cannot outlive `q`.', `src/sema_borrow.zig:1644`). 그래서 `scope`는 호출자와 본문 사이의 계약으로 양쪽에서 검사된다. 없으면 본문이 저장할 수 없고, 있으면
 호출자가 저장됐다고 가정한다. 거짓으로 붙이는 것은 안전하고 거짓으로 빼는 것은 컴파일되지 않는다.
 
 #### lambda와 함수 타입은 borrow를 반환할 수 없다(0.5.6)
@@ -899,8 +899,8 @@ outlive `q`.', `src/sema_borrow.zig:1644`). 그래서 `scope`는 호출자와 �
 가리켰다(F-239 ~ F-246 묶음). 함수 값 호출은 결과를 인자에 묶지 않고, 람다에는 본문을 검사할 `scope` 매개변수가 없다. 0.5.6은 이 경로를 아예
 닫았다(`resolveUserLambda`, `src/module.zig:369`; 함수 타입 `src/sema_type.zig:1549`).
 
-- 'A lambda can not return a borrow (`&int`). Declare a named function with a `scope` parameter and a `scope` return type.'
-- 'A function type can not return a borrow. Only a named function with a `scope` parameter and a `scope` return type can.'
+- 'A lambda cannot return a borrow (`&int`). Declare a named function with a `scope` parameter and a `scope` return type.'
+- 'A function type cannot return a borrow. Only a named function with a `scope` parameter and a `scope` return type can.'
 
 `scope`를 `FuncSig`의 키에 넣어 함수 타입이 그것을 잃지 않게 하는 길도 있었지만(실제로 `&&h` 인자 처리는 그 키를 쓴다), 함수 타입에 `scope`를
 허용하면 고차 함수의 시그니처가 lifetime 다형성을 요구한다. Rust의 `for<'a> Fn(&'a T) -> &'a U`(higher-ranked trait bound)에 해당하는 것을 들이지
@@ -923,7 +923,7 @@ generator의 프레임은 `yield`에서 힙에 저장되었다가 소비자가 `
 - 람다 안에서 복사한 지역에 대입하면 오류('Cannot assign to `count` in the lambda. The lambda keeps a copy of it from when it was created;
   declare it with `^T` to share it with the lambda.', `checkConstPart`, `src/sema_assign.zig:920`). C++ `[=]`의 `mutable` 없는 경우, Java
   effectively final과 같은 자리다. 바깥이 바뀐다고 오해할 대입을 막는 것이 목적이다.
-- `NoCopy` 지역은 복사할 수 없어 오류('... `m` of the type `Map[str, int]` can not be copied (`NoCopy`). Declare it with `^T`, or borrow it
+- `NoCopy` 지역은 복사할 수 없어 오류('... `m` of the type `Map[str, int]` cannot be copied (`NoCopy`). Declare it with `^T`, or borrow it
   before the lambda (`b := &m`) ...'). borrow를 자동으로 만드는 안(Rust 기본 캡처)은 버렸다. 같은 이름이 지역 타입에 따라 복사도 되고 borrow도
   되면 람다 타입(`Func` vs `OpaqueFunc`)과 lifetime이 보이지 않게 달라지기 때문이다.
 - 구현(코드 판독): `captureParentLocal`(`src/sema_local.zig:1128`)이 캡처 종류를 고르고, `popLambdaProc`(`:1569`)이 복사마다 `^copy(x)` IR을
@@ -995,14 +995,14 @@ exit=0
 `h`는 각자의 `xs` 사본을 갖고 호출 사이에 상태를 이어 가므로 `1 2 1`이다. 마지막 `look`은 `Func`가 아니라 `OpaqueFunc`다. borrow를 품은
 클로저는 `borrow_only` 값이라 4.3의 규칙이 그대로 적용되고, 결과가 둘 나온다.
 
-첫째, 함수 밖으로 나갈 수 없다. `Map` 지역의 borrow `b`를 잡은 람다를 `Func[fn() -> int]`로 돌려주면 'Expected type `Func[fn() -> int]`,
-got `OpaqueFunc[fn() -> int]`. The lambda captures the borrow `b`, so it is a pinned closure,
+첫째, 함수 밖으로 나갈 수 없다. `Map` 지역의 borrow `b`를 잡은 람다를 `Func[fn() -> int]`로 돌려주면 'Expected type
+`Func[fn() -> int]`, found `OpaqueFunc[fn() -> int]`. The lambda captures the borrow `b`, so it is a pinned closure,
 ...'다(`x06_capture_escape_err.cy`). 지역을 `m := ^Map[str, int]{a=7}`로 선언하고 `fn() => m['a']`를 돌려주면
 된다(`x06_capture_escape_ok.cy`, `7`). 소유를 지역에서 힙 객체로 옮긴 것이다.
 
 둘째, pinned closure는 소멸자가 있어 non-lexical 종료를 받지 못한다. 마지막 호출이 끝났어도 borrow는 블록 끝까지 산다. `b := &m`, `look := fn()
-=> b['a']`, `print(look())` 뒤의 `m['b'] = 8`은 `look`을 더 부르지 않아도 'Expected exclusive access. There is another
-active borrow to `m`.'이다(`x06_capture_hold_err.cy`). `endBorrowsAfter`가 `isManaged()`인 지역을 건너뛰기 때문이다(4.4의 표에서
+=> b['a']`, `print(look())` 뒤의 `m['b'] = 8`은 `look`을 더 부르지 않아도 'This needs exclusive access to `m`, but another
+borrow of it is alive.'이다(`x06_capture_hold_err.cy`). `endBorrowsAfter`가 `isManaged()`인 지역을 건너뛰기 때문이다(4.4의 표에서
 "소멸자 있는 지역"). 지역 수명을 줄이는 수단은 블록뿐이라, 앞의 세 문장을 `begin:` 블록에 넣으면 된다(`x06_capture_hold_ok.cy`). Rust에서 같은 모양의
 클로저(`let look = || b["a"]`)는 drop할 것이 없어 마지막 호출에서 borrow가 끝나고, 블록 없이 컴파일된다(실행 확인). 차이는 규칙이 아니라 표현에서 온다. Cyber의
 클로저는 캡처를 타입에 드러내지 않고 `OpaqueFunc[F]` 하나로 지우므로, 소멸이 필요한 캡처가 들었는지 타입으로 알 수 없다.
@@ -1178,8 +1178,9 @@ N-57), 같은 문장의 뒤쪽 호출 · 대입이 표시 전에 자리를 바�
   훅(연산자, `@deinit` · `@copy` 같은 `@` 함수, `text`, `hash`)을 부를 수 있는 템플릿 타입 메서드를 여기서 뺐다(N-5, `typeRunsScript`,
   `src/sema_call.zig:661`). 옛 판 8.1의 2가 열어 둔 가정이 이것으로 닫혔다(6.12에서 `@deinit` · `<` · `hash` 셋을 실행 확인). borrow를 돌려주는
   메서드(`@index_addr`, `span`)만 일부러 예외로 남겼다(8.1의 3).
-- 겹치면 panic이다. 호출 · 반복문의 표시와 겹치면 'Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, which shares its
-  memory: the borrow would point to freed memory. Change it after that call or loop ends.', 지역의 표시와 겹치면 'Cannot change `h2.xs`
+- 겹치면 panic이다. 호출 · 반복문의 표시와 겹치면 'Cannot change `g.xs` while a call or a loop up the stack borrows
+  `h.xs`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop
+  ends.', 지역의 표시와 겹치면 'Cannot change `h2.xs`
   while a local borrows `h.xs[0]`, which shares its memory: ... Change it after the last use of that local.'(6.9).
 
 #### 4.9.4 spawn 스레드와 전역
@@ -1236,7 +1237,7 @@ print(s.*)
 ```
 aa
 2 bb
-panic: Cannot change `h.xs` while a local borrows `h.xs[0]`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.
+panic: Cannot change `h.xs` while a local borrows `h.xs[0]`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 
 x06_excl_seq.cy:7:5 set:
     h.xs = {v}
@@ -1695,7 +1696,7 @@ print(a.len())
 exit=0
 ```
 
-`elem`을 `append` 뒤에 쓰면(`03_nll_err.cy`) 'Expected exclusive access. There is another active borrow to `a`.'(3:1). 여기까지는 Rust NLL과 같다.
+`elem`을 `append` 뒤에 쓰면(`03_nll_err.cy`) 'This needs exclusive access to `a`, but another borrow of it is alive.'(3:1). 여기까지는 Rust NLL과 같다.
 다른 점은 `append` 뒤에 `elem`이라는 글자가 다시 나오는 경우다.
 
 | 파일 | `append` 뒤에 둔 것 | Rust NLL | 0.5.10 | 0.5.13 |
@@ -1707,7 +1708,7 @@ exit=0
 | `03_nll_member.cy` | `p := P{elem=5}` (구조체 필드 이름) | 수락 | 거절 | 거절 |
 | `03_nll_branch.cy` | `if c: print(elem.*) else: a.append(4)` (한 `if` 문 안) | 수락 | 거절 | 거절 |
 
-거절은 모두 `a.append(4)` 줄의 'Expected exclusive access. There is another active borrow to `a`.'다. 0.5.10 열은 `03_nll_comment.cy`를 c2e4dbd0
+거절은 모두 `a.append(4)` 줄의 'This needs exclusive access to `a`, but another borrow of it is alive.'다. 0.5.10 열은 `03_nll_comment.cy`를 c2e4dbd0
 빌드로 다시 돌려 확인했고 나머지는 옛 판의 기록이다.
 
 옛 판을 쓰며 처음 만든 `03_nll_ok.cy`에는 `a.append(4)` 줄 끝에 주석이 있었고(위 `03_nll_ok_trailing.cy`), 그 주석 때문에 거절되었다. 주석이
@@ -1741,7 +1742,7 @@ grow(&&a, &a[0])
 ```
 
 ```
-CompileError: Cannot pass an exclusive borrow of `a` with another argument that borrows `a`.
+CompileError: Cannot pass an exclusive borrow of `a` together with another argument that borrows `a`.
 
 04_argconflict_err.cy:5:6:
 grow(&&a, &a[0])
@@ -1773,9 +1774,9 @@ print(a.len())
 exit=0
 ```
 
-`r`을 `append` 뒤에 쓰면(`05_scope_err.cy`) 결과가 `a`에 묶여 'Expected exclusive access. There is another active borrow to `a`.'(6:1).
-`scope`를 빼면(`05_noscope_err.cy`) 'Returning a borrow requires a `scope` modifier.', 지역을 돌려주면(`05_local_ret_err.cy`) 'Expected to
-return a borrow from the same scope as `xs`.'
+`r`을 `append` 뒤에 쓰면(`05_scope_err.cy`) 결과가 `a`에 묶여 'This needs exclusive access to `a`, but another borrow of it is alive.'(6:1).
+`scope`를 빼면(`05_noscope_err.cy`) 'Returning a borrow requires a `scope` modifier.', 지역을 돌려주면(`05_local_ret_err.cy`) 'The
+returned borrow must point to what the `scope` parameter `xs` borrows.'
 
 `&T`로 쓰기(`07_*`):
 
@@ -1803,10 +1804,10 @@ exit=1
 | 파일 | 내용 | 결과 |
 |---|---|---|
 | `08_buffer_borrow_err.cy` | `fn mk() -> []&int: x := 41; return {&x}` | '`[]&int` keeps values of the borrow type `&int` in a buffer, where a borrow is not checked. Use an owned type, `^T` or a vector `[N]T`.' |
-| `06_lambda_ret_err.cy` | `f := fn(p &int) -> &int: return p` | 'A lambda can not return a borrow (`&int`). Declare a named function with a `scope` parameter and a `scope` return type.' |
-| `06_functype_err.cy` | `fn apply(f fn(&int) -> &int, x &int) -> int` | 'A function type can not return a borrow. Only a named function with a `scope` parameter and a `scope` return type can.' |
+| `06_lambda_ret_err.cy` | `f := fn(p &int) -> &int: return p` | 'A lambda cannot return a borrow (`&int`). Declare a named function with a `scope` parameter and a `scope` return type.' |
+| `06_functype_err.cy` | `fn apply(f fn(&int) -> &int, x &int) -> int` | 'A function type cannot return a borrow. Only a named function with a `scope` parameter and a `scope` return type can.' |
 | `21_const_span.cy` | `fn w(d [&]byte): d[0] = 'J'`에 `w(s.span())`(`s := 'hello'`) | 'Expected argument `[&]byte`, found `[&const]byte`, when calling `fn w([&]byte) -> void`.'(0.5.10에서는 리터럴이 바뀌었다, N-3) |
-| `21_const_span_write_err.cy` | `fn w(d [&const]byte): d[0] = 'J'` | 'Can not write an element of `[&const]byte`, a read only span. Take `[&]T` to write the elements.' |
+| `21_const_span_write_err.cy` | `fn w(d [&const]byte): d[0] = 'J'` | 'Cannot write an element of `[&const]byte`, a read-only span. Take `[&]T` to write the elements.' |
 | `21_const_span_read.cy` | `fn sum(d [&const]byte) -> int`에 `sum(s.span())` | `532` |
 
 ### 6.6 클로저 캡처
@@ -1832,7 +1833,7 @@ true
 exit=0
 ```
 
-`over`는 만들 때의 `limit`(10)을 본다. `|n| n > limit` 꼴의 짧은 람다는 대상 타입이 없으면 'Can not infer function type. Consider using an
+`over`는 만들 때의 `limit`(10)을 본다. `|n| n > limit` 꼴의 짧은 람다는 대상 타입이 없으면 'Cannot infer the function type. Consider using an
 explicit `fn` declaration.'이어서 `fn(n int) =>`로 썼다. 람다 안의 대입(`09_capture_assign_err.cy`), 캡처한 `^T` 지역에 대입
 (`09_capture_ref_assign_err.cy`, 0.5.12), `Map` 캡처(`09_capture_nocopy_err.cy`)의 오류 문구는 4.6에 적었다. `NoCopy` 지역은 문구가 알려 주는
 대로 borrow를 먼저 만들어 잡는다(`29_nocopy_capture_borrow.cy`: `b := &counts` 뒤 `names.sort(|x, y| b[x] < b[y])`가 `{'b', 'c', 'a'}`).
@@ -1865,7 +1866,7 @@ print(counts['c'])
 exit=0
 ```
 
-`r := &m['a']; m.remove('a'); print(r.*)`(`13_map_borrow_err.cy`)는 'Expected exclusive access. There is another active borrow to `m`.'(4:1).
+`r := &m['a']; m.remove('a'); print(r.*)`(`13_map_borrow_err.cy`)는 'This needs exclusive access to `m`, but another borrow of it is alive.'(4:1).
 
 원소를 고치며 도는 캡처(0.5.13):
 
@@ -1887,8 +1888,8 @@ b!
 exit=0
 ```
 
-`|&&d|`를 `|d|`로 바꾸면(`24_copy_capture_err.cy`) '`d` is a copy of the element, and this changes only the copy. Write `|&&d|` to change the
-elements in place, or assign the copy to a new variable.'(6:5)다. 0.5.12까지는 복사본만 바꾸고 조용히 지나갔다(N-123).
+`|&&d|`를 `|d|`로 바꾸면(`24_copy_capture_err.cy`) '`d` is a copy of the element, so this changes only the copy. Write
+`|&&d|` to change the elements in place, or assign the copy to a new variable.'(6:5)다. 0.5.12까지는 복사본만 바꾸고 조용히 지나갔다(N-123).
 
 ### 6.8 버퍼 재사용
 
@@ -1946,7 +1947,7 @@ for h.xs |x|:
 ```
 
 ```
-panic: Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+panic: Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 
 10_exclusivity_panic.cy:7:5 bump:
     g.xs = {}
@@ -1989,7 +1990,7 @@ print(r.len())
 
 0.5.10의 것은 Cyber의 panic이 아니라 호스트(Zig 런타임)의 안전 검사가 해제된 문자열 헤더의 쓰레기 길이를 잡고 프로세스를 끝낸 것이다(c2e4dbd0
 빌드로 다시 돌려 확인). 원인은 두 검사의 틈이었다. 정적 계수는 `r`을 지역 `h`에 묶는다(`r.parent_local = h`). 그래서 같은 이름으로 쓰는
-`h.xs = {'zz'}`는 규칙 8에 걸려 'Expected exclusive access. There is another active borrow to `h`.'로 거절된다(`17_alias_same_name_err.cy`,
+`h.xs = {'zz'}`는 규칙 8에 걸려 'This needs exclusive access to `h`, but another borrow of it is alive.'로 거절된다(`17_alias_same_name_err.cy`,
 0.5.13에서도 같다). 그러나 계수의 단위는 지역이지 객체가 아니어서, 같은 객체를 가리키는 `h2`는 계수가 0인 다른 지역이다. `h2.xs = ...`에는
 `checkWrite`가 넣은 런타임 검사가 돌았지만 표는 `r := ...` 문장이 끝날 때 이미 비어 있었다. 0.5.11부터는 `r`이 `h`를 빌리는 동안 `h.xs`의
 표시가 표에 남는다(4.9.2). 0.5.13에서 다시 돌린 변형은 다음과 같다(모두 실행 확인, Linux musl도 같음).
@@ -2103,7 +2104,7 @@ Linux(musl, 컨테이너)에서는 `end of main`이 panic 문구 뒤에 나온�
 |---|---|---|
 | `16_borrow_count_255.cy` | 한 주인을 borrow하는 지역 255개 + `append` | 'Expected exclusive access. ...'(계수 정상) |
 | `16_borrow_count_overflow.cy` | 256개 | 'Too many local variables. A function can have at most 256 locals, including hidden temporaries.'(u8 계수는 넘칠 수 없음) |
-| `18_global_ex_err.cy` | `str` 필드를 가진 전역 struct의 `&&` 메서드 | 'Cannot exclusively borrow the global `G`: a function could reach it by its name while it holds the borrow, and an assignment to it frees the memory that `H` owns. Copy it into a local and assign it back: `g := G`, change `g`, `G = g`.' |
+| `18_global_ex_err.cy` | `str` 필드를 가진 전역 struct의 `&&` 메서드 | 'Cannot exclusively borrow the global `G`. A function could reach it by its name while it holds the borrow, and an assignment to it frees the memory that `H` owns. Copy it into a local and assign it back: `g := G`, change `g`, `G = g`.' |
 | `18_global_ex_ok.cy` | 수만 가진 전역 struct의 `&&` 메서드(0.5.6) | `2` |
 | `19_print_view.cy` | `print(m)`, 보간이 `NoCopy` 맵을 move하지 않음(`#[view]`) | `{'a': 1}`, `m={'a': 1}`, `2` |
 | `12_old10_copy_nocopy.cy` | `NoCopy` 멤버(`Array`)가 있는 struct에 `@copy` | `2`(옛 7.1의 10번은 지금 됨) |
@@ -2111,7 +2112,7 @@ Linux(musl, 컨테이너)에서는 `end of main`이 panic 문구 뒤에 나온�
 | `12_old12_sizedown.cy` | 버퍼를 나눈 `b`의 `size_down(0)` 뒤 `a` 읽기 | `2`, `40`(옛 12번, 0.4.15 API 분리로 없어짐) |
 | `25_undef_local.cy` | `var a []int = undef; a = {1, 2}; print(a.len())` | `2`(0.5.13, N-120: 첫 대입이 옛 값을 해제하지 않음) |
 | `25_undef_read_err.cy` | `var a []int = undef; print(a.len())` | '`a` has no value yet: it was declared with `undef` at 1:15. Assign it a value first.' |
-| `25_undef_outer_err.cy` | 함수 안 `var s str = undef` 뒤 `if c: s = 'yes' else: s = 'no'` | 'Cannot assign to `s` here: it has no value yet (`undef` at 2:17) and it is declared in an outer block, so a path could leave it without one. Assign it in the block that declares it.' 갈래 양쪽이 대입해도 거절한다(4.2.3의 합류 규칙과 같은 보수성) |
+| `25_undef_outer_err.cy` | 함수 안 `var s str = undef` 뒤 `if c: s = 'yes' else: s = 'no'` | 'Cannot assign to `s` here. It has no value yet (`undef` at 2:17) and is declared in an outer block, so a path could leave it without one. Assign it in the block that declares it.' 갈래 양쪽이 대입해도 거절한다(4.2.3의 합류 규칙과 같은 보수성) |
 | `34_deinit_runs_script.cy` | `^H` 뒤 `h.xs.remove(0)`가 부르는 원소 `@deinit`이 전역 별칭으로 `g.xs = {}` | panic 'Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, ...'(스택: `E.@deinit` ← `@destruct[E]` ← `Slice.remove`) |
 | `34_sort_runs_script.cy` | `h.xs.sort()`가 부르는 원소의 `<`가 `g.xs = {}` | 같은 panic(N-5) |
 | `36_hash_runs_script.cy` | `h.m.contains(k)`가 부르는 키의 `hash`가 `g.?.m = {}` | 같은 panic('Cannot change `g.?.m` while ... borrows `h.m`, ...') |

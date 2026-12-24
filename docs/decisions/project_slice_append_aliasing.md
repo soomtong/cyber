@@ -133,8 +133,8 @@ Beans"(IFL 2019) 및 Lean 발표 자료, Reinking 외 "Perceus"(PLDI 2021), Go B
   알아보고 검사하지 않는다(`argReadsNoGlobal`).
 - overload 후보가 맞지 않으면 그 시도의 지역과 문장이 버려진다(`sema_func.matchRtOverload`). 꺼낸 상태(`Chunk.global_take`)도
   같이 되돌려야 다음 후보가 다시 꺼낸다. 되돌리지 않아 `g.append(h)`(목록을 받는 overload)가 컴파일되지 않았다.
-- `finishGlobalTake`가 불리지 않는 호출 경로가 생기면 `restoreGlobal`이 'Unsupported: this call can not change a global in
-  place. Change a local and assign it to the global.'로 막는다(빈 값에 메서드가 돌고 진짜 값이 해제되는 것을 막는 안전망).
+- `finishGlobalTake`가 불리지 않는 호출 경로가 생기면 `restoreGlobal`이 'This call cannot change a global in place. Change
+  a local and assign it to the global.'로 막는다(빈 값에 메서드가 돌고 진짜 값이 해제되는 것을 막는 안전망).
 - 메서드 본문이 이름으로 전역을 읽으면 빈 목록을 본다. `Slice` · `Array`의 메서드는 읽지 않는다. 원소 타입의 `@deinit`이 그
   전역을 읽는 경우가 남은 경우다(매뉴얼 "Changing a global slice in place."에 적음). Rust의 `std::mem::take` 뒤 되돌리기와 같은
   꼴이다.
@@ -142,7 +142,7 @@ Beans"(IFL 2019) 및 Lean 발표 자료, Reinking 외 "Perceus"(PLDI 2021), Go B
   돌릴 수 있으면(`sema_alias.takenMayChange`) 자리를 공유로 표시해(`markTaken`) 바꾸는 순간 panic한다. 읽기는 전처럼 빈 값을 본다. `G[k]`처럼 다른
   값의 메모리에 있는 자리는 표시하면 `G` 전체가 묶이고 `G`를 바꾸는 것은 허용된 일이라, 호출 뒤 그 자리의 `len()` · `size()`가 0인지
   본다(`checkTakenEmpty`). 빈 값을 대입한 것(`G[k] = {}`)은 알아내지 못한다. 테스트 `memory/global_take_*`.
-- 빈 값이 없는 타입의 전역은 전처럼 'Cannot acquire exclusive borrow. Consider wrapping type in `Ex`.' 오류다.
+- 빈 값이 없는 타입의 전역은 전처럼 'Cannot take an exclusive borrow. Consider wrapping type in `Ex`.' 오류다.
   2026-12-01: 관리 값이 없는 타입(`int`, 숫자만 가진 struct)은 take 없이 `&&`로 빌려준다. 전역은 프로그램 끝까지 살고, 대입이
   해제할 것이 없어서 이름으로 닿아도 빌림이 매달리지 않는다(C와 같은 의미). 전역 안에 저장된 필드와 `[N]T` 원소까지이고, 포인터 ·
   빌림 · 참조 · 목록 버퍼를 거친 자리(`&&gs[0]`)는 아니다(`sema_borrow.globalPlaceRoot`). 관리 값을 가진 타입은 이유와

@@ -41,7 +41,7 @@ Fable 리뷰(2026-12-04) 반영:
   기존 검사가 보므로 바깥 호출 것만 본다(`Chunk.call_arg_borrows_call`). 수신자 자리는 인자 뒤에 찾으므로 빼다.
 - `==`의 왼쪽 자리(`semaEq`)와 struct 리터럴의 빌림 필드(`sema_init`)도 남은 피연산자를 분석하는 동안 든다.
 - `&Dyn[T]` 타입은 `borrow_only`이고, `&T`에서 바꿀 때 주인(`parent_local`)을 잇는다. 지역에 담아도 주인을 빌린다.
-- 남김: `fn f(x ??%T)`에 `5`는 'Expected type `??int`. Found `int`.'(한 겹만 감싼다, `?int(5)`는 된다).
+- 남김: `fn f(x ??%T)`에 `5`는 'Expected type `??int`, found `int`.'(한 겹만 감싼다, `?int(5)`는 된다).
 
 ## 2. `for`가 커서를 `&`로 넘겼다
 

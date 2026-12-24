@@ -90,10 +90,10 @@ B의 수요(메서드 본문을 고쳐 다시 넣기)는 타입을 다시 선언
 
 | 경우 | 문구 |
 | --- | --- |
-| `@deinit` · `@copy` · `@clone` · `@send` | 'Can not declare `@deinit` for `V` after the input that declares `V`. The code that the session compiled since then destroys, copies and sends a `V` without it. Declare the type again, together with `@deinit`.' |
-| 다른 모듈의 타입(`use` 별칭, 모듈) | 'Can not declare `twice` for `V`: `V` belongs to another module. A method or a member of a type is declared in the module that declares the type.' |
-| 타입이 아닌 부모(함수 · 전역 · 상수) | 'Can not declare `bar` for `foo`: `foo` is not a type. A method `fn (&T) name()` or a member `fn T :: name()` is declared for a type of this module.' |
-| 타입 별칭 | 전과 같다: 'Cannot declare from type alias.' |
+| `@deinit` · `@copy` · `@clone` · `@send` | 'Cannot declare `@deinit` for `V` after the input that declares `V`. The code that the session compiled since then destroys, copies and sends a `V` without it. Declare the type again, together with `@deinit`.' |
+| 다른 모듈의 타입(`use` 별칭, 모듈) | 'Cannot declare `twice` for `V`: `V` belongs to another module. A method or a member of a type is declared in the module that declares the type.' |
+| 타입이 아닌 부모(함수 · 전역 · 상수) | 'Cannot declare `bar` for `foo`: `foo` is not a type. A method `fn (&T) name()` or a member `fn T :: name()` is declared for a type of this module.' |
+| 타입 별칭 | 전과 같다: 'Cannot declare this for a type alias. Declare it for the type itself.' |
 
 네 `@` 메서드는 타입 해석이 읽거나(`@deinit` · `@copy`: `managed` · `copy_user`) core의 템플릿이 인스턴스마다 한 번 묻는다
 (`@clone` · `@send`: `meta.has_decl`). 앞서 컴파일된 코드는 그것 없이 값을 없애고 복사하고 보낸다. 뒤에 더하면 같은 타입의 값이

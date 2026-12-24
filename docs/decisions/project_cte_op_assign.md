@@ -16,9 +16,9 @@
 02f39e67.
 
 - `eval_assign_right(c, right, rec_op, target_t)`가 오른쪽 식을 평가하고 목적지 타입을 검사한다. 복합 대입이면 `eval_bin_expr(left, op, right)`
-  결과를 쓰고, 타입이 다르면 `fitAssignValue`가 `evalFitTarget`(EvalInt ↔ int 등)으로 맞추거나 'Expected type `T`. Found `U`.'
+  결과를 쓰고, 타입이 다르면 `fitAssignValue`가 `evalFitTarget`(EvalInt ↔ int 등)으로 맞추거나 'Expected type `T`, found `U`.'
   오류. 세 분기(`.ct_var` · `.deref` · 벡터 원소)가 모두 이 함수를 쓴다. 이전에는 `.deref` 분기가 타입 검사 없이 `eval`만 했다.
-- 벡터 원소의 주소 계산은 `ct_vector_elem_ptr`로 모으고 범위 밖이면 'Index out of bounds. Index `N` is not in range `0..M`.' 컴파일 오류.
+- 벡터 원소의 주소 계산은 `ct_vector_elem_ptr`로 모으고 범위 밖이면 'The index `N` is out of bounds. It must be in the range `0..M`.' 컴파일 오류.
   음수도 같은 오류(이전에는 `@intCast` panic).
 - `evalExprNoCheck`의 `.index_expr`에 컴파일 타임 벡터 원소 읽기를 넣었다(`copyValue3`로 복사). `v[1] += 40`의 왼쪽 읽기가 이 경로다.
 - 복합 대입의 연산은 일반 이항 식과 같은 `eval_bin_expr`를 거친다. 내장 수 타입의 연산(`project_number_operands.md` "컴파일 타임

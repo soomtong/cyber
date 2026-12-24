@@ -26,7 +26,7 @@ resolver 방식을 spec 05가 따로 적어 두었고, 쓸지는 본체 단계�
   `chunk_map`에서 이름으로 찾고, 없을 때만 전처럼 resolver). 전에는 `#[extern]` 함수가 있는 `math`를 쓰면 메인 스크립트의
   초기화에서 `get_chunk_by_uri("c")`가 불려 resolver에 `main->c`로 왔고, 스크립트의 `use c`와 구별되지 않았다.
 - bind 함수에서 chunk 포인터를 기억하는 안은 버렸다. 세션 reset과 실패한 컴파일이 chunk를 표에서 빼므로 포인터가 남는다.
-- 거부 문구는 'Failed to resolve module `c`.'. 호스트는 `clReportApiError`로 자기 문구를 줄 수 있다.
+- 거부 문구는 'Failed to resolve the module `c`.'. 호스트는 `clReportApiError`로 자기 문구를 줄 수 있다.
 - `CLEvalConfig`에 허용 표 필드는 만들지 않는다. resolver로 된다.
 
 ## 확인

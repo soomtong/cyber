@@ -382,12 +382,12 @@ turn(&vm, "xs := []int{5, 6}\nprint(top(xs))")
 
 ```
    [0] ok
-   [2] CompileError: Cannot persist local `first` of borrow type `&int` across evals. Declare it inside a block or use an owned type.
+   [2] CompileError: A top level variable of the REPL cannot keep a borrow for later inputs: `first` has the borrow type `&int`. Declare it inside a block, or use an owned type.
    [0] ok
 {9, 1, 2}
 9
    [0] ok
-   [3] panic: Out of bounds index: 3
+   [3] panic: The index 3 is out of bounds.
    [2] CompileError: Undeclared variable `xs`.
 6
    [0] ok
@@ -405,7 +405,7 @@ exit=0
 | 층 | 수단 | 막는 것 | 위치 · 도입 |
 |---|---|---|---|
 | 빌드 | `-Dffi=false`(libcyber 기본) | TinyCC 링크 자체, extern 호출은 panic 'Calling an extern function requires FFI, which this build disables (-Dffi=false).'(실행 확인) | `build.zig:173-178`의 `lib` 단계 |
-| 모듈 표 | 기본 로더가 아는 표준 모듈 스물넷: 0.5.10의 열다섯(`core` `meta` `math` `cy` `c` `io` `test` `time` `json` `peg` `regex` `toon` `path` `random` `retry`)에 0.5.11의 아홉(`encoding` `hash` `url` `term` `glob` `csv` `binary` `compress` `toml`). `os` · `libc` · `cli` · `net` · `http`는 CLI 전용(`src/cli.zig:75-79`) | 파일 · 프로세스 · 환경 · 네트워크. 0.5.11의 `hash` · `glob` · `term`은 안에서 `use os`를 하므로 `os`가 없는 라이브러리에서는 'Failed to load module: os'로 실패한다(실행 확인, `host/modprobe.c`) | `src/compiler.zig:2500-2525` `mods` |
+| 모듈 표 | 기본 로더가 아는 표준 모듈 스물넷: 0.5.10의 열다섯(`core` `meta` `math` `cy` `c` `io` `test` `time` `json` `peg` `regex` `toon` `path` `random` `retry`)에 0.5.11의 아홉(`encoding` `hash` `url` `term` `glob` `csv` `binary` `compress` `toml`). `os` · `libc` · `cli` · `net` · `http`는 CLI 전용(`src/cli.zig:75-79`) | 파일 · 프로세스 · 환경 · 네트워크. 0.5.11의 `hash` · `glob` · `term`은 안에서 `use os`를 하므로 `os`가 없는 라이브러리에서는 'Failed to load the module `os`.'로 실패한다(실행 확인, `host/modprobe.c`) | `src/compiler.zig:2500-2525` `mods` |
 | 호스트 resolver | `curUri == "main"`인 `use`만 허용 표와 맞춘다. 표준 모듈 안의 `use`는 기본 resolver로 | 스크립트의 `use c` · `use meta` · `use cy`(`math`는 허용) | `cl_vm_set_resolver`(`src/include/cyber.h:411`), 0.4.14, `project_embedding_module_allowlist.md` |
 | 컴파일 옵션 | `CLEvalConfig.deny_raw_ptrs` · `deny_spawn` · `deny_ffi` | raw pointer 타입의 식, `spawn`과 `s.spawn`, `#[extern]` · `use c` · 중첩 `cy.VM` · `meta.load`(0.5.11) | `cyber.h:285-308`. sema: `src/sema_expr.zig:945` · `974-998`(raw ptr), `src/sema_func.zig:995`(spawn), `src/sema_resolve.zig:259` · `775` · `998-1014`, `src/sema_type.zig:1522`(FFI). 0.4.4 · 0.4.11 · 0.4.23 |
 | builtin 전용 | intrinsic(`@memcpy`, `@bitCast` 등)과 `#[unsafe]` 등은 builtin 모듈만 | 런타임 내부 | `markBuiltinModule`(`src/builtins/core.zig:302`) |
@@ -425,7 +425,7 @@ allow-list는 있어도 어느 모듈이 요청했는지는 가르지 않는다)
 0.5.9에서 `net` · `http`가 생겼지만 CLI 전용이라 라이브러리 기본 로더에는 없고, 0.5.10의 `retry`와 0.5.11의 아홉 모듈은 기본 로더에
 실려 허용 표를 쓰는 호스트가 열지 정해야 한다(0.5.10 · 0.5.11 노트 "임베딩"). 이 가운데 `hash`(`hash.file`) · `glob`은 파일 시스템에,
 `term`은 환경 변수에 닿는 모듈인데, 셋 다 `os`를 가져오므로 `os`를 싣지 않은 라이브러리 기본 로더에서는 `use` 자체가
-'Failed to load module: os'로 실패한다(실행 확인, 등록부 N-145). 표면은 여전히 닫혀 있지만, 그 닫힘이 명시된 정책이 아니라 "`os`가 표에 없다"는
+'Failed to load the module `os`.'로 실패한다(실행 확인, 등록부 N-145). 표면은 여전히 닫혀 있지만, 그 닫힘이 명시된 정책이 아니라 "`os`가 표에 없다"는
 의존 관계에서 나온다. 호스트가 `os`를 자기 구현으로 공급하는 순간(3.3절 끝의 방향 D) 세 모듈이 함께 열린다. tars-agent는 허용
 목록이라 영향이 없고, 새 모듈 가운데 어느 것을 열지는 그쪽 `docs/TODO.md` 58행의 결정 대기다. 표면이 넓어지는 방향을 모듈 표의
 기본값(닫힘)과 호스트의 허용 표가 막고 있다.
@@ -860,18 +860,18 @@ int main(void) {
 ```
 == first error only
 pass 1: 1 error(s)
-  2:4 Expected type `bool`, got `int`.
+  2:4 Expected type `bool`, found `int`.
 == error recovery
 pass 1: 2 error(s)
-  2:4 Expected type `bool`, got `int`.
+  2:4 Expected type `bool`, found `int`.
   4:7 Undeclared variable `totl`.
 == error recovery, wrong names
 pass 1: 1 error(s)
-  2:14 Can not find the symbol `basename` in `path`. Did you mean `base`? [fix: base]
+  2:14 Cannot find the symbol `basename` in `path`. Did you mean `base`? [fix: base]
 pass 2: 1 error(s)
-  3:9 Can not find the symbol `endswith` in `str`. Did you mean `ends_with`? [fix: ends_with]
+  3:9 Cannot find the symbol `endswith` in `str`. Did you mean `ends_with`? [fix: ends_with]
 pass 3: 1 error(s)
-  4:16 Can not find the symbol `toLower` in `str`. Did you mean `lower`? [fix: lower]
+  4:16 Cannot find the symbol `toLower` in `str`. Did you mean `lower`? [fix: lower]
 pass 4: ok
 main.txt
 exit=0
@@ -1239,7 +1239,7 @@ memory_used after preamble: 3086 KiB
   CL_AWAIT pending=1 next_timer=-1
   cancel #1 /cancel/me -> cl_vm_abandon
   eval: CL_ERROR_INTERRUPT
-  summary: panic: Abandoned while awaiting a future.
+  summary: panic: The evaluation was abandoned while it awaited a future.
 [t6 after abandon: locals reset, functions kept]
   out: 2
   eval: CL_SUCCESS
@@ -1248,7 +1248,7 @@ memory_used after preamble: 3086 KiB
   compile_error kind=2 line=1 col=7 len=5 msg='Undeclared variable `total`.'
 [t7 module outside the allow table]
   validate: CL_ERROR_COMPILE
-  compile_error kind=2 has_loc=0 line=1 col=1 len=0 msg='Failed to resolve module `os`.'
+  compile_error kind=2 has_loc=0 line=1 col=1 len=0 msg='Failed to resolve the module `os`.'
 [t8 deny_raw_ptrs]
   validate: CL_ERROR_COMPILE
   compile_error kind=2 line=1 col=6 len=14 msg='Raw pointer type `Ptr[int]` is not allowed. The host disabled raw pointers for this script (`deny_raw_ptrs`).'
@@ -1281,15 +1281,15 @@ memory_used after preamble: 3086 KiB
   CL_AWAIT pending=1 next_timer=-1
   no host future and no timer -> cl_vm_abandon
   eval: CL_ERROR_INTERRUPT
-  summary: panic: Abandoned while awaiting a future.
+  summary: panic: The evaluation was abandoned while it awaited a future.
 [t17 error recovery and fixes]
   validate: CL_ERROR_COMPILE, reports=3
   #0 5:7 'Undeclared variable `s`.'
-  #1 2:14 'Can not find the symbol `startsWith` in `str`. Did you mean `starts_with`?' fix[34..44]='starts_with'
+  #1 2:14 'Cannot find the symbol `startsWith` in `str`. Did you mean `starts_with`?' fix[34..44]='starts_with'
   #2 4:12 'Undeclared variable `totl`.'
 [t18 a template that fails to expand, then valid input (N-131)]
   validate: CL_ERROR_COMPILE
-  compile_error kind=2 line=1 col=8 len=8 msg='`Any` is not the type of a value. It can not be held by `Set[Any]`. It only constrains a template parameter, such as `[T Any]`.'
+  compile_error kind=2 line=1 col=8 len=8 msg='`Any` is not the type of a value. It cannot be held by `Set[Any]`. It only constrains a template parameter, such as `[T Any]`.'
 [t18b]
   out: 2
   eval: CL_SUCCESS
@@ -1392,11 +1392,11 @@ eval의 `print(cap.first())`에서 같은 segfault다. f3dd45bc에서는 읽히�
   summary: panic: boom
 > print(cap.first())
   code=3
-  summary: panic: Cannot use the global `names`: an earlier panic freed its value. Declare it again, and the functions that use it.
+  summary: panic: Cannot use the global `names`: an earlier panic freed its value. Declare it again, together with the functions that use it.
 > use cap
 print(cap.first())
   code=3
-  summary: panic: Cannot use the global `names`: an earlier panic freed its value. Declare it again, and the functions that use it.
+  summary: panic: Cannot use the global `names`: an earlier panic freed its value. Declare it again, together with the functions that use it.
 ```
 
 세션이 아닌 VM(`persist_main` 없음)도 같은 자리가 열려 있다. 불러온 모듈의 힙 값 전역은 그 모듈을 올린 eval이 끝나면 소멸하고,
@@ -1555,7 +1555,7 @@ for text.split(' ') |w|:
 ```
 
 ```
-CompileError: Can not find the symbol `+` for `?int`. Unwrap it with `.?` first, or give a default with `?else`.
+CompileError: Cannot find the symbol `+` for `?int`. Unwrap it with `.?` first, or give a default with `?else`.
 
 x09_draft2.cy:5:17:
     counts[w] = counts.get(w) + 1
@@ -1874,7 +1874,7 @@ ADR 0024) 세션 기록만으로는 재현되지 않는다. Starlark가 언어 �
 | 코드 생성 단계 오류('Function body too large.')가 라벨 없는 둘째 위치(`1:1`)를 찍는다(S-10의 한 항목) | 닫힘. 위치가 하나다. 고친 커밋은 찾지 않았다 | 실행 확인(0.5.10 바이너리는 둘째 위치가 나옴) |
 | 지역 이름 오타에 제안 없음, 삼항에 'Expected `else`.'만(S-10) | 열림 | 실행 확인(`m19` · `m09`) |
 | resolver 거부 · 없는 모듈 오류에 위치가 없다(S-10) | 열림. `CLCompileError.has_loc`이 false(t7), CLI의 `use nosuch`는 'Import path does not exist: ...' 뒤 `in <파일>`뿐 | 실행 확인 |
-| 문장과 같은 깊이의 `.name` 줄에 'Can not infer symbol from `.upper`.'만 나온다. `print(type.of(x))`는 'Unsupported expansion of compile-time value of type: `type`.'(S-10) | 열림 | 실행 확인(`s10_chain.cy` · `s10_typeof.cy`) |
+| 문장과 같은 깊이의 `.name` 줄에 'Cannot resolve `.upper` here. The expected type is unknown, or it has no such member.'만 나온다. `print(type.of(x))`는 'A compile-time value of the type `type` cannot be expanded here.'(S-10) | 열림 | 실행 확인(`s10_chain.cy` · `s10_typeof.cy`) |
 | `main`이 돌려준 오류의 trace가 `main` 선언 줄을 가리킨다(O-12). `fn main() -> !void` 안의 `load('')!`가 실패하면 `5:1 main`, 같은 식을 최상위에 쓰면 `4:6` | 열림 | 실행 확인(`o12.cy` · `o12b.cy`) |
 | `persist_main` 세션이 eval마다 약 11.2 KiB씩 는다(S-7) | 열림(0.5.10 판 10.6 ~ 10.9 KiB) | 실행 확인(5.1.3절) |
 | 세션의 힙 값 전역이 둘째 eval에서 해제된 메모리를 읽는다(N-134의 세션 쪽) | 열림, 0.5.13 뒤 고침(`79662d1f`). 등록부 행의 증상 'Double free'는 리스트 원소가 힙 값이면 호스트 segfault다 | 실행 확인(5.1.4절, f3dd45bc 라이브러리와 비교) |

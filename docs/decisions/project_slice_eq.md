@@ -54,8 +54,8 @@
    `none`, Rust의 `Option`과 같이 panic 대신 option). 인덱스가 아니라 값을 돌려준다: 인덱스가 필요하면 `xs.index(xs.max().?)`가
    같은 원소를 가리키도록 같은 값 중 첫 원소를 돌려준다(`max`도 첫 원소, Python · Go 쪽. Rust의 `max`=마지막은 따르지 않는다).
    키는 원소마다 한 번 부른다. `<`가 없으면 'The key type `P` of `max_by_key` has no `<` operator.'(`sort_by_key`와 같은 문구).
-   복사할 수 없는 원소는 값을 돌려줄 수 없어 '`max_by_key` returns a copy of an element, and the element type `Array[int]` can
-   not be copied.'
+   복사할 수 없는 원소는 값을 돌려줄 수 없어 '`max_by_key` returns a copy of an element, and the element type `Array[int]`
+   cannot be copied.'
 7. 제너레이터 `collect()`: `Generator`와 `GeneratorTake`에 둔다(`gen().collect()`, `gen().take(n).collect()`). 이름은 Rust를
    따른다(`take`와 같은 동사 계열, Nim `toSeq`는 Cyber의 타입 이름과 맞지 않는다). 대상은 늘 슬라이스다. 끝나지 않는
    제너레이터는 돌아오지 않는다. 이미 끝난 제너레이터는 빈 슬라이스.

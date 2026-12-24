@@ -252,7 +252,7 @@ Nim처럼 `iterator`를 `proc`과 다른 선언 종류로 두는 길(`generator 
    `Fiber.@deinit`이 `@fiber_cancel`로 `vmc.Fiber.cancelled`를 켜고 한 번 resume하면 `@fiber_entry`가
    `@fiber_cancelled()`를 보고 호출 없이 반환한다. 인자는 진입 프레임의 매개변수라 그 반환에서 해제된다.
    `Sig`를 아는 해제 함수를 `Fiber`에 따로 둘 필요가 없다. 대가는 fiber 시작마다 호스트 함수 호출 한 번이다.
-   인자의 `@deinit`이 `suspend`하면 fiber가 끝나지 않아 'Fiber is still in progress.' panic이 된다.
+   인자의 `@deinit`이 `suspend`하면 fiber가 끝나지 않아 'The fiber is still in progress.' panic이 된다.
 4. 진입점은 함수 이름이다. `fiber obj.work()`는 수신자를 묶지 못한다. 메서드는 `fiber Job.work(job, 2)`로 쓴다
    (원래 되던 형태다). 값에 대한 메서드 호출 꼴은 2026-11-12부터 이 표기를 알려 주는 컴파일 오류다(수신자가
    식별자일 때만 본다. 그 밖의 수신자 식은 이전의 필드 오류 그대로). `obj.work()` 꼴을 받아들일지는 정하지 않았다.
@@ -452,7 +452,7 @@ panic 대신 취소. 목표는 0.5.
   반환 주소(`base[1]`)를 패드로 바꾼다. 패드가 없는 프레임(패드 안에서 부른 소멸자. 제너레이터 본문은 아래 "제너레이터 본문 프레임의 취소"에서 풀림)이 있으면 아무것도 바꾸지
   않고 false. `Fiber.cancel()`(core.cy)이 그 뒤 한 번 resume하면 패드들이 차례로 돌아 `FIBER_END`에 닿는다. 그 resume이
   `.done`이 아니면(소멸자가 suspend) panic.
-- `Fiber.@deinit`은 `cancel()`을 먼저 부른다. 취소 못 한 fiber는 이전처럼 'Fiber is still in progress.' panic.
+- `Fiber.@deinit`은 `cancel()`을 먼저 부른다. 취소 못 한 fiber는 이전처럼 'The fiber is still in progress.' panic.
 - `Scope.run`은 오류 뒤 남은 자식을 `cancel()`한다. 취소 못 한 자식은 끝까지 돌린다.
 
 `scope` 블록 구현(2026-11-12).
@@ -688,8 +688,8 @@ https://git.openjdk.org/loom/commit/ef84eca96d7ac8929b0dd5ba9d9d56f7722fd274
   `scope`의 형제. Debug(누수 보고 없음) · ReleaseSafe 통과. 테스트 `concurrency/fiber_cancel_deinit_suspend.cy`.
   `fiber_in_progress_panic.cy`(이 panic의 테스트)는 지웠고 매뉴얼 예제는 새 동작으로 바꿨다.
 - (2026-11-16 보완) 취소하지 못하는 fiber의 테스트를 다시 넣었다: `concurrency/fiber_in_progress_panic.cy`는 실행 중인 fiber가
-  자기 마지막 참조를 버리는 경우다('Fiber is still in progress.', 매뉴얼의 문장). 'A fiber that was cancelled stopped where it
-  can not be cancelled.'은 스크립트로 닿는 경로를 찾지 못해 테스트가 없다(패드 없는 지점에서 `@deinit`이 다시 멈춰야 한다).
+  자기 마지막 참조를 버리는 경우다('Fiber is still in progress.', 매뉴얼의 문장). 'A fiber that was cancelled stopped
+  where it cannot be cancelled.'은 스크립트로 닿는 경로를 찾지 못해 테스트가 없다(패드 없는 지점에서 `@deinit`이 다시 멈춰야 한다).
   찾아 본 경로(모두 정상 취소): 타입 템플릿의 `@deinit`에서 부른 함수 템플릿, 함수 포인터, 람다, trait 메서드, `@deinit`이 소비하는
   제너레이터의 본문, `Future.wait_any`, `Fiber.wait_ready`, `@deinit` 자신의 `scope` 블록. 패드 생성 중에 처음 인스턴스화되는
   템플릿의 지점에도 패드가 있다. 호스트 프레임 너머는 'Cannot suspend across a host call.'이 먼저 막는다. 이 panic은 패드 없는 지점이

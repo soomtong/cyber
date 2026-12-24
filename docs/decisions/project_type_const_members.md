@@ -22,8 +22,8 @@
 2. 메서드 선언: 본문이 만든 타입(`meta.new_struct`, `TypeConst.owns_type`)에만 허용한다. 선언 예약 때는 아직 본문을 돌리지
    않으므로 TypeConst의 모듈에 예약해 두고, 본문이 끝나면(`sema_type.move_type_const_members`) 생성 타입의 모듈로 옮긴다.
    이미 해석된 const에 나중에 선언하면(세션의 다음 eval) `ensureDeclNamePath`가 바로 생성 타입으로 보낸다.
-3. 기존 타입을 돌려주는 const에 선언하면 오류 '`m` can not be declared for `Path`: the `const` body returns the existing type
-   `UnixPath`. Declare it for `UnixPath`.'
+3. 기존 타입을 돌려주는 const에 선언하면 오류 '`m` cannot be declared for `Path`: the `const` body returns the existing
+   type `UnixPath`. Declare it for `UnixPath`.'
 4. `@deinit` · `@copy` · `@clone` · `@send`(`sema_resolve.late_decl_hooks`)는 생성 타입이라도 오류다. 본문의
    `meta.new_struct`가 타입 정보를 완성한 뒤에야 메서드가 옮겨져서, 훅이 조용히 무시되었다(Fable 리뷰). 훅을 받으려면 move 뒤에
    타입 정보를 다시 계산해야 한다.

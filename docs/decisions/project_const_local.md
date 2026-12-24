@@ -22,7 +22,7 @@ Rust · Nim처럼 블록 범위의 컴파일 시간 상수.
 
 - 선언부터 블록 끝까지 보인다. 그 블록의 람다도 본다. 템플릿 함수는 인스턴스마다 다시 본다.
 - 컴파일 시간 값이라 타입 식(`[N]int`)과 다음 상수가 읽는다. 지역 변수 · 매개변수는 못 읽는다: 'The constant `K` is
-  known at compile time, so it can not read the local `n`. Declare it with `K := ...`.'
+  known at compile time, so it cannot read the local `n`. Declare it with `K := ...`.'
 - 같은 이름의 최상위 상수는 그 블록에서만 가린다. 같은 블록의 두 번째 선언, 지역 변수와 같은 이름은 오류.
 - 타입에 속한 상수(`const Shape.Max = 3`)는 최상위에만.
 

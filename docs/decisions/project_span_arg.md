@@ -44,7 +44,7 @@ A안: 함수 인자 자리에서만, 매개변수가 `[&]T`이고 인자가 원�
 3. 선언 순서에 따라 오버로드 선택이 바뀌던 것과 모호성 오류: 1과 같은 수정으로 0.5.7의 선택과 같다.
 4. 제네릭 함수의 `scope` 반환이 인자의 수명을 잇지 않던 기존 구멍(`keep(mk())`가 컴파일되고 실행 중 해제된 메모리를
    읽음, 명시적 `keep(mk().span())`도 0.5.7에서 segfault): `matchGenericFuncRt`도 `scope` 인자의 부모 지역을 결과에
-   넘긴다. 이제 'Cannot assign to local `s` with a value that has a shorter lifetime.'
+   넘긴다. 이제 'Cannot assign to local `s` a value that has a shorter lifetime.'
 5. `f(if (c) ys else zs)`는 목표 타입이 갈래로 내려가 변환되지 않는다(아래 한계).
 
 ## 하지 않은 것
@@ -52,7 +52,7 @@ A안: 함수 인자 자리에서만, 매개변수가 `[&]T`이고 인자가 원�
 - 대입 자리의 암묵 변환(`var s [&]int = xs`): 수명이 문장을 넘으므로 빌림이 드러나야 한다.
 - `PtrSpan[T]` 매개변수로의 변환.
 - 표준 라이브러리 안의 `x.span()` 정리: 동작이 같아 그대로 둔다.
-- 한계: `f(if (c) ys else zs)`는 'Expected type `[&]str`, got `[]str`.'(갈래마다 `.span()`). 지역의 필드를 오버로드에
+- 한계: `f(if (c) ys else zs)`는 'Expected type `[&]str`, found `[]str`.'(갈래마다 `.span()`). 지역의 필드를 오버로드에
   넘기면 전처럼 값 후보가 옮겨 간다(`out.append(b.arr)` 뒤 `b.arr`은 죽음). `&&self`와 `self.arr`의 span을 한 호출에
   넘기면 필드를 가리지 않는 빌림 검사라 오류다(`.span()`도 같다).
 

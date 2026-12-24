@@ -32,11 +32,11 @@
 
 - 조건부 메서드: 원소를 복사하는 `Array` 메서드에 `#[cond=type.is_copyable(T)]`(F-91이 만든 수단). `append(span)` ·
   `append(arr)` · `<<`의 같은 둘 · `@init(n, val)` · `clone` · `contains` · `index` · `join` · `last` · `pop` · `size_up` ·
-  `set_last`. `NoCopy` 원소에서 부르면 'Can not find the symbol `last` in `Array[R]`.'가 사용자 줄을 가리킨다.
+  `set_last`. `NoCopy` 원소에서 부르면 'Cannot find the symbol `last` in `Array[R]`.'가 사용자 줄을 가리킨다.
   `join`은 원소마다 `str(x)`로 복사한다.
   `@index`(값 반환)와 `next`에는 붙이지 않았다. 그래야 `x := a[0]` · `for a |r|`의 오류가 'Cannot copy ...'로 남는다.
 - `pop`의 힌트(`sema_hint.suggestMember`): 원소가 복사 불가인 `Array`에서 `pop`을 찾지 못하면
-  '`pop` would copy the element out, and `R` can not be copied. Borrow an element with `&xs[i]` or `for xs |&e|:`, and
+  '`pop` would copy the element out, and `R` cannot be copied. Borrow an element with `&xs[i]` or `for xs |&e|:`, and
   remove it with `remove(i)`.'를 붙인다. 옛 힌트 'Use `last()` and `remove(i)`.'는 `Array.pop`이 없던 때의 것이고,
   지금은 `last`와 `remove`가 모두 있는 타입에만 붙는다(`Map.remove`는 키를 받으므로 `Map`에는 힌트가 없다).
 - `sort(less)` · `reverse`: `Span`의 구현(`Array` · `Slice`가 `self[0..]` · `span()`으로 넘긴다)이 `#if type.is_copyable(T)`로
@@ -62,8 +62,8 @@
   `Array.@init_sequence`는 `@memcpy`로 바이트를 가져온다(`ensure_cap`의 이동과 같은 방식).
   약속: 복사할 수 없는 원소의 `@init_sequence` · `@init_record`는 넘겨받은 원소를 가져간다. 복사하는 구현은 어차피 컴파일되지 않는다.
 - 빌림 순회: `for` 문의 each가 `&이름`이면 `next` 대신 `next_borrow(idx &int) -> scope ?&T`를 부르고 캡처는 `&T`다.
-  `Array` · `Slice`에 구현. 없는 타입은 '`Map[str, int]` can not be iterated by borrow. It has no `next_borrow` method.'
-  순회 중 배열은 빌린 상태라 `a << x`는 기존 검사('Expected exclusive access. There is another active borrow to `a`.')가 막는다.
+  `Array` · `Slice`에 구현. 없는 타입은 '`Map[str, int]` cannot be iterated by borrow. It has no `next_borrow` method.'
+  순회 중 배열은 빌린 상태라 `a << x`는 기존 검사('This needs exclusive access to `a`, but another borrow of it is alive.')가 막는다.
 
 ## 확인
 
@@ -82,8 +82,8 @@
 ## 남은 것
 
 - `NoCopy` 원소는 `Array`만 담는다.
-  - `Slice`는 원소를 복사하므로 타입 자체가 오류다: 'A slice `[]Array[int]` copies its elements, so the element type `Array[int]`
-    can not be `NoCopy`. Use `Array[Array[int]]`, which moves them.'(0.4.18, `memory/slice_nocopy_elem_error.cy`).
+  - `Slice`는 원소를 복사하므로 타입 자체가 오류다: 'A slice `[]Array[int]` copies its elements, so the element type
+    `Array[int]` cannot be `NoCopy`. Use `Array[Array[int]]`, which moves them.'(0.4.18, `memory/slice_nocopy_elem_error.cy`).
   - `Map`은 'Expected `R` to implement `Copyable`.'이다.
   - `ArrayStore[R]{}`는 컴파일되지만 `append`가 core의 `PtrSpan` 채우기(`@ptr_init(self.ptr + i, val)`)에서
     'Cannot move `val` here: it is declared outside the loop, ...'를 낸다.

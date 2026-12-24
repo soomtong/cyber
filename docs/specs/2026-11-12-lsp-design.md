@@ -693,7 +693,7 @@ main 소스의 식이 core의 템플릿을 쓰면(`[]int{1, 2}`, `s.len()`) 컴�
 - 실패한 문장(`sema.semaStmt`): 가장 안쪽에서 실패한 문장 가운데 본문의 것. 본문의 청크이고, 노드의 소스가 그 청크이고,
   resolve context 깊이가 본문 문장의 깊이(패스의 첫 `semaStmts`에서 정한다)와 같아야 한다. 본문이 펼친 템플릿이나 컴파일 타임
   호출의 문장은 더 깊어서 고르지 않고, 그것을 품은 본문 문장을 고른다. 실패를 안에서 처리하고 문장이 끝나면 기록을 지운다.
-- 건너뛴 문장: 블록의 `endReachable`을 끈다. 건너뛴 `return` 때문에 'Missing return statement.'가 나지 않고, `else` 블록 끝 검사도
+- 건너뛴 문장: 블록의 `endReachable`을 끈다. 건너뛴 `return` 때문에 'A path through this function ends without a `return`. Return a value on every path.'가 나지 않고, `else` 블록 끝 검사도
   나지 않는다(이 값은 오류를 줄이기만 한다). 코드는 만들지 않으므로(리포트가 있으면 codegen 전에 끝난다) 상관없다.
 - 연쇄 막기: 건너뛴 문장이 지역을 선언하면(`x := ...`, `var x T = ...`, `#x := ...`) 그 블록의 나머지도 건너뛴다. 뒤의 `x`가
   'Undeclared variable'로 줄줄이 나오지 않는다. `if` · `for` 같은 블록 문장은 자기 블록을 가지므로 통째로 건너뛰면 된다.
@@ -732,7 +732,7 @@ main 소스의 식이 core의 템플릿을 쓰면(`[]int{1, 2}`, `s.len()`) 컴�
 - choice가 실패하면 그 `Tag` enum도 표시한다(`resolve_choice_type`). 같은 case를 가진 `Tag`를 루프가 따로 해석하면 같은 중복을
   'already been declared as a `enum_case`'로 또 보고했다(아래 확인에서 찾음).
 - 표시는 루프가 아니라 해석기에서 한다. `A`의 필드를 해석하다 그 안에서 `B`가 실패하면 둘 다 표시된다. 그렇지 않으면 루프가 나중에
-  `B`에 와서 `resolving_struct`가 남은 `B`를 보고 'Structs can not contain a circular dependency.'를 거짓으로 낸다. 진짜 순환은
+  `B`에 와서 `resolving_struct`가 남은 `B`를 보고 'A struct cannot contain itself, directly or through its fields.'를 거짓으로 낸다. 진짜 순환은
   한 번 보고된다.
 - 실패한 선언을 쓰는 선언은 따로 보고하지 않고 함께 표시된다. 그 선언의 다른 오류는 앞의 것을 고친 뒤에 보인다. 이름은 예약되어
   있으므로 'Undeclared' 연쇄는 없다.
@@ -758,8 +758,8 @@ main 소스의 식이 core의 템플릿을 쓰면(`[]int{1, 2}`, `s.len()`) 컴�
 
 둘째 단계 검토(2026-11-20): 하지 않는다.
 
-- 템플릿 머리: sema가 내는 오류('Expected parameter type.', 'Expected name, found ...')는 파서가 먼저 막는다(`fn id[T](x T)`는
-  'Expected type specifier.' 구문 오류). 소스로 닿는 경우를 찾지 못해 복구할 이득이 없다.
+- 템플릿 머리: sema가 내는 오류('Expected a type for the parameter.', 'Expected a name for the template parameter, found ...')는 파서가 먼저 막는다(`fn id[T](x T)`는
+  'Expected a type.' 구문 오류). 소스로 닿는 경우를 찾지 못해 복구할 이득이 없다.
 - `use`: 흔한 오류는 없는 모듈('Import path does not exist')인데, 선언을 예약하는 단계(`loadChunk` → `declareUseImport`)에서 난다.
   건너뛰면 별칭이 없어 그 모듈을 쓰는 선언마다 'Could not find the symbol'이 연쇄로 난다. 막으려면 실패로 표시한 가짜 별칭을
   예약해야 하는데, `alias.sym`을 해석 없이 읽는 경로가 있으면 서버가 죽는다. 이득(모듈 경로를 고치는 동안 다른 선언의 오류를

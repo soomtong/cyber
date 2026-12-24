@@ -20,7 +20,7 @@
 ## 결정
 
 1. `generator fn`의 매개변수는 `borrow_only` 타입이면 컴파일 오류다. 수신자(`&self`)도 매개변수라 같다.
-   'A `generator fn` can not take the borrow type `&int` as a parameter. The generator outlives the call, so pass an owned
+   'A `generator fn` cannot take the borrow type `&int` as a parameter. The generator outlives the call, so pass an owned
    value or a `^T` pointer instead.' 검사는 시그니처를 만드는 곳(`sema_resolve.resolveGeneratorSig`)에서 하므로 호출되지 않은
    선언도 잡는다. 본문의 지역을 가리키는 빌림은 4번이 막는다.
    `^T` · 값 타입(`int` · `str` · `^ArrayStore[int]` 등)은 그대로다. 기존 테스트 `concurrency/generator.cy`는 모두 `^T` 또는 값이다.
@@ -33,8 +33,8 @@
 4. 제너레이터의 지역을 빌린 것은 `yield`를 건너 살 수 없다. 프레임은 `yield`에서 힙에 저장되고 소비자가 `next()`를 부르는 자리,
    곧 스택의 다른 위치로 복원되므로, 지역을 가리키는 빌림은 옛 자리를 가리킨다(`p := &x; yield p.*; x = 100; yield p.*`를 더
    깊은 스택에서 재개하면 쓰레기 값). `yield` 문장에서 빌림이 남은 지역이 있으면 오류
-   '`x` is borrowed across a `yield`. A generator moves its variables while it waits, so a borrow of one can not be used after
-   `yield`. Borrow it again after the `yield`, or keep the value in a `^T`.'
+   '`x` is borrowed across a `yield`. A generator moves its variables while it waits, so a borrow of one cannot be used
+   after `yield`. Borrow it again after the `yield`, or keep the value in a `^T`.'
    - 그 `yield` 문장이 빌림 지역의 이름이 나오는 마지막 문장이면(`yield p.*`가 끝) 된다. 비어휘적 수명으로 그 문장 뒤에 끝나고,
      값은 기다리기 전에 읽힌다.
    - `^T` 지역을 거친 빌림(`acc := ^Acc{..}; r := &acc.sum`)은 된다. 가리키는 곳이 힙이라 프레임과 함께 옮겨지지 않는다.

@@ -45,7 +45,7 @@
    give it a default with `!else`.' 몸이 `!U`를 돌려주면 결과는 `?!U`다(따로 합치지 않는다).
 8. 이동: 몸은 조건부로 실행되므로 `?else`의 기본값처럼 바깥 변수를 옮길 수 없다('Cannot move `xs` inside a `?.` chain: a part of
    the expression is evaluated conditionally. ...'). 새 option의 payload는 체인이 가지므로 `self`를 값으로 받는 메서드에 옮겨진다
-   (`mk()?.eat()`). 변수의 `NoCopy` payload를 값으로 받는 메서드는 'Cannot copy `R`, type implements `NoCopy`.'다.
+   (`mk()?.eat()`). 변수의 `NoCopy` payload를 값으로 받는 메서드는 'Cannot copy `R`: the type implements `NoCopy`.'다.
 9. 하지 않은 것(사용자 확인 2026-12-03): `opt?[i]` 색인(C# · JS)은 넣지 않았다. 필요가 드러나면 같은 방식(`?` 다음에 붙은 `[`)으로 더할 수 있다.
 
 ## 구현

@@ -27,7 +27,7 @@ karan Text 범주(회문, 낱말 세기, 문자열 뒤집기)의 초안에서 �
    `#[cond=Bits == 32]`라 `byte`에는 없다(`byte`는 `str.is_ascii_*`).
 2. `r.upper()` · `r.lower()`는 룬 하나를 룬 하나로(UnicodeData의 단순 매핑, Go `unicode.ToUpper`). `ß`는 그대로다.
    문자열 전체 매핑(`ß` → `SS`, 끝 시그마)은 `str.upper` · `lower`.
-3. `str(runes)`: `[]r32` · `[&]r32`를 UTF-8로. 룬이 아닌 값(서로게이트, `0x10FFFF` 너머)은 'Invalid rune: N' panic.
+3. `str(runes)`: `[]r32` · `[&]r32`를 UTF-8로. 룬이 아닌 값(서로게이트, `0x10FFFF` 너머)은 'Invalid rune N.' panic.
 4. 인자 없는 `s.split()`: White_Space의 연속에서 나누고 빈 문자열을 버린다(Python `s.split()`, Go `strings.Fields`).
    공백뿐이면 빈 슬라이스. ASCII 바이트는 바로 판정하고 그 밖은 `is_space`.
 

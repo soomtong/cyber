@@ -326,7 +326,7 @@ GeneratorStatus.done
 --
 GeneratorStatus.done
 --
-panic: Generator is already done.
+panic: The generator is already done.
 
 core:6783:12 Generator.next:
     return @gen_next(self.*)
@@ -339,7 +339,7 @@ exit=1
 
 `for`를 떠나면 임시 `^Generator`가 해제되고 `Generator.@deinit`(`core.cy:6768`)이 `end()`를 부른다. `GEN_END`(`src/vm.c:1532`)는 `GEN_NEXT`와 같은 방식으로 프레임을 스택에 되부은 뒤 `resume_pc`가 아니라 `deinit_pc`로 뛴다. `deinit_pc`는 `RET_Y`가 `yield`마다 적어 두는 정리 블록이다. 그래서 그 `yield`에서 살아 있던 `row0`과 `conn`만 안쪽부터 소멸하고 'after yield 0'은 찍히지 않는다. 한 번도 재개하지 않은 `h`에는 `conn`이 아직 없으므로 닫을 것도 없다.
 
-Python 제너레이터의 `close()`는 멈춘 `yield` 자리에 `GeneratorExit`를 던지고 `finally`가 정리를 맡는다. 본문이 그 예외를 잡고 다시 `yield`할 수 있어 'RuntimeError: generator ignored GeneratorExit'라는 실행 시간 규칙이 따로 필요하다. Cyber의 정리 블록은 사용자 코드가 가로챌 수 없는 별도 경로라 그 규칙이 없다. 끝난 뒤의 `next()`도 다르다. Python은 `StopIteration`을 몇 번이고 다시 내지만 Cyber는 `none`을 한 번 준 뒤에는 'Generator is already done.' panic이다(`end()`로 끝낸 것은 첫 `next()`부터 panic). `for`와 `collect`는 `none`을 보거나 `status()`를 확인하므로 닿지 않고, `next()`를 직접 부르는 코드만 `status()`를 봐야 한다.
+Python 제너레이터의 `close()`는 멈춘 `yield` 자리에 `GeneratorExit`를 던지고 `finally`가 정리를 맡는다. 본문이 그 예외를 잡고 다시 `yield`할 수 있어 'RuntimeError: generator ignored GeneratorExit'라는 실행 시간 규칙이 따로 필요하다. Cyber의 정리 블록은 사용자 코드가 가로챌 수 없는 별도 경로라 그 규칙이 없다. 끝난 뒤의 `next()`도 다르다. Python은 `StopIteration`을 몇 번이고 다시 내지만 Cyber는 `none`을 한 번 준 뒤에는 'The generator is already done.' panic이다(`end()`로 끝낸 것은 첫 `next()`부터 panic). `for`와 `collect`는 `none`을 보거나 `status()`를 확인하므로 닿지 않고, `next()`를 직접 부르는 코드만 `status()`를 봐야 한다.
 
 #### `yield`를 건너는 borrow와 borrow 매개변수
 
@@ -666,7 +666,7 @@ scope |s|:
 ```
 thread result in the body: 42
 active=1, body waits for the fiber
-panic: Abandoned while awaiting a future.
+panic: The evaluation was abandoned while it awaited a future.
 
 core:6476:5 Future.await:
     @await_(as[&FutureValue[T]] self.inner)
@@ -1145,7 +1145,7 @@ eval ──► 루트가 호스트 Future를 기다림 ──► CL_AWAIT로 반
 
 `cl_vm_resume`(`src/lib.zig:341`)은 `prepEval`을 부르지 않는다(fiber와 연료를 초기화하므로). 멈춘 동안 들어온 interrupt 요청은 지운다. 완료하지 않고 resume하면 다시 `CL_AWAIT`다. `cl_vm_next_timer`(`lib.zig:453`)는 깨울 수 있는 timer만 센다(`nextWakeNs`, `fiber_wait.zig:427`): fiber가 기다리는 Future의 timer와 fiber가 남은 scope의 시한. fiber가 소켓을 기다리고 있으면 100 ms 이하다(소켓은 언제든 준비될 수 있다). 변수에만 쥔 `time.after(1h)`가 아무도 완료하지 않는 대기를 한 시간 붙잡던 문제를 막은 규칙이다. 루트의 plain `await`에서 멈춘 eval에는 -1이다(그 대기는 fiber를 돌리지 않으므로 timer가 깨울 수 없다). 기다릴 것이 timer뿐인 eval은 `CL_AWAIT`로 나오지 않고 VM 안에서 잔다.
 
-CLI도 이 프로토콜의 호스트다. `main.resumeAtTimers`(`src/main.zig:316`)는 `CL_AWAIT`인 동안 `cl_vm_next_timer`가 0 이상이면 그만큼 기다리고 resume하고, -1이면 'Abandoned while awaiting a future.'로 끝낸다. 기다림은 0.5.11부터 sleep이 아니라 `cl_vm_wait(vm, ns)`(`lib.zig:461`, `fiber_wait.hostWait` `fiber_wait.zig:486`)다. 스스로 완료할 future가 없는 호스트가 부르는 함수로, fiber의 소켓이 준비되거나 spawn 스레드가 진행하면 시간 전에 돌아온다. 실험 6.8의 첫 블록은 아무도 완료하지 않는 Future를 기다리는 fiber가 시한으로 `error.TimedOut`을 내는 경로이고, 이것이 CLI에서 `CL_AWAIT` → `cl_vm_next_timer` → `cl_vm_resume` 루프를 실제로 돈 결과다. C 호스트(`examples/libcyber/host_await.c`)는 이 판에서 `adade453`의 `libcyber.a`에 링크해 돌렸다(실행 확인, macOS: 승인 · 거부 · 재개 시나리오가 끝까지 돌고 'Live objects: 0'으로 끝난다).
+CLI도 이 프로토콜의 호스트다. `main.resumeAtTimers`(`src/main.zig:316`)는 `CL_AWAIT`인 동안 `cl_vm_next_timer`가 0 이상이면 그만큼 기다리고 resume하고, -1이면 'The evaluation was abandoned while it awaited a future.'로 끝낸다. 기다림은 0.5.11부터 sleep이 아니라 `cl_vm_wait(vm, ns)`(`lib.zig:461`, `fiber_wait.hostWait` `fiber_wait.zig:486`)다. 스스로 완료할 future가 없는 호스트가 부르는 함수로, fiber의 소켓이 준비되거나 spawn 스레드가 진행하면 시간 전에 돌아온다. 실험 6.8의 첫 블록은 아무도 완료하지 않는 Future를 기다리는 fiber가 시한으로 `error.TimedOut`을 내는 경로이고, 이것이 CLI에서 `CL_AWAIT` → `cl_vm_next_timer` → `cl_vm_resume` 루프를 실제로 돈 결과다. C 호스트(`examples/libcyber/host_await.c`)는 이 판에서 `adade453`의 `libcyber.a`에 링크해 돌렸다(실행 확인, macOS: 승인 · 거부 · 재개 시나리오가 끝까지 돌고 'Live objects: 0'으로 끝난다).
 
 spawn한 스레드나 호스트 함수 안(`host_depth != 0`)처럼 eval이 VM을 떠날 수 없는 곳에서 호스트만 완료할 수 있는 Future를 기다리면 panic이다: 'Cannot wait in a spawned thread for a future that the host or another context completes.'(`canSuspendEval`, `src/vm.zig:1291`, 실험 6.10), 'Cannot await across a host call.'. 다만 timer가 있으면 잔다(`sleepsForTimers`, `fiber_wait.zig:416`): 자던 fiber가 그 Future를 완료할 수 있기 때문이다.
 
@@ -1471,7 +1471,7 @@ generator fn g() -> int:
 ```
 
 ```text
-CompileError: `x` is borrowed across a `yield`. A generator moves its variables while it waits, so a borrow of one can not be used after `yield`. Borrow it again after the `yield`, or keep the value in a `^T`.
+CompileError: `x` is borrowed across a `yield`. A generator moves its variables while it waits, so a borrow of one cannot be used after `yield`. Borrow it again after the `yield`, or keep the value in a `^T`.
 
 <ex>/g2_borrow_yield.cy:5:5:
     yield p.*
@@ -1486,7 +1486,7 @@ generator fn watch(p &int) -> int:
 ```
 
 ```text
-CompileError: A `generator fn` can not take the borrow type `&int` as a parameter. The generator outlives the call, so pass an owned value or a `^T` pointer instead.
+CompileError: A `generator fn` cannot take the borrow type `&int` as a parameter. The generator outlives the call, so pass an owned value or a `^T` pointer instead.
 
 <ex>/g3_borrow_param.cy:2:20:
 generator fn watch(p &int) -> int:
@@ -1629,7 +1629,7 @@ print(f.await())
 
 ```text
 before
-panic: Abandoned while awaiting a future.
+panic: The evaluation was abandoned while it awaited a future.
 
 core:6476:5 Future.await:
     @await_(as[&FutureValue[T]] self.inner)
@@ -1905,7 +1905,7 @@ scope |s|:
 
 ```text
 error.TimedOut after ~>= 50 ms
-panic: Abandoned while awaiting a future.
+panic: The evaluation was abandoned while it awaited a future.
 
 core:7173:17 Scope.run:
             if !@scope_wait(self.queue):
@@ -2531,7 +2531,7 @@ print(spawn write().await())
 1
 1
 {'a'}
-panic: Spawned thread panicked: A spawned thread cannot use the global `names`: a global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.
+panic: Spawned thread panicked: A spawned thread cannot use the global `names`. A global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.
 
 core:6476:5 Future.await:
     @await_(as[&FutureValue[T]] self.inner)
@@ -2562,7 +2562,7 @@ print(f.await())
 
 ```text
 1001
-panic: Spawned thread panicked: A spawned thread cannot use the global `names`: a global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.
+panic: Spawned thread panicked: A spawned thread cannot use the global `names`. A global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.
 
 core:6476:5 Future.await:
     @await_(as[&FutureValue[T]] self.inner)

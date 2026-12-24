@@ -217,7 +217,7 @@ C 쪽에서 볼 것은 셋이다. `CLCompileError`의 `line` · `col`은 0부터
    → chunk.host_funcs["check"]                 │ sema: resolveHostBindFunc (src/sema_resolve.zig:908)
                                                │   이름 = #[bind='..'] 문자열 또는 writeFuncName의 한정 이름
                                                │   host_funcs에 없으면 fallback_bind_func, 그것도 없으면
-                                               │   'Host func `check` failed to load.'
+                                               │   'Failed to load the host function `check`. The host does not provide it.'
                                                ▼
                                             func.type = .hostFunc
                                                │ mir_bc.genCall (src/mir_bc.zig:2179) → bc_emit.pushCall (src/bc_emit.zig:1361-1370)
@@ -242,7 +242,7 @@ pub fn resolveHostBindFunc(c: *cy.Chunk, func: *cy.Func, host_attr: *ast.Attribu
     ...
     return src_c.host_funcs.get(bind_name) orelse {
         return src_c.fallback_bind_func orelse {
-            return c.reportErrorFmt("Host func `{}` failed to load.", &.{v(bind_name)}, @ptrCast(func.decl));
+            return c.reportErrorFmt("Failed to load the host function `{}`. The host does not provide it.", &.{v(bind_name)}, @ptrCast(func.decl));
         };
     };
 }
@@ -416,7 +416,7 @@ eval:2:18:
 print(host.total('abc'))
                  ^~~~~
 -- live objects: 0
-CompileError: Host func `total` failed to load.
+CompileError: Failed to load the host function `total`. The host does not provide it.
 
 eval:1:1:
 #[bind] fn total(xs [&]int) -> int
@@ -435,7 +435,7 @@ exit=0
 - `mean`은 `#[bind]` 선언과 같은 모듈 소스에 쓴 보통 Cyber 함수다. 호스트는 C로 최소한만 묶고 나머지를 Cyber로 얹을 수 있다.
 - `wrong(1.0)`의 `4607182418800017408`은 `0x3FF0000000000000`, 곧 `1.0`의 IEEE 754 비트다. 선언은 `float`인데 C가 `cl_thread_int`로 읽었고 어느 쪽도 불평하지 않는다. Lua라면 `lua_tointeger`가 태그를 보고 1로 변환한다.
 - 반대 방향의 검사는 있다. 스크립트가 `host.total('abc')`를 쓰면 `#[bind]` 선언에 대한 보통 타입 검사가 컴파일 오류를 낸다. 경계에서 검사되는 것은 스크립트와 선언의 일치이고, 선언과 C의 일치가 아니다.
-- main에 쓴 `#[bind] fn total`은 'Host func `total` failed to load.'다. 같은 이름의 C 함수가 등록돼 있어도 `host` chunk의 표에 있을 뿐이고 main chunk의 표는 비어 있다(위 "호스트 함수 표는 선언된 chunk의 것이다").
+- main에 쓴 `#[bind] fn total`은 'Failed to load the host function `total`. The host does not provide it.'다. 같은 이름의 C 함수가 등록돼 있어도 `host` chunk의 표에 있을 뿐이고 main chunk의 표는 비어 있다(위 "호스트 함수 표는 선언된 chunk의 것이다").
 - `size_leak`은 값 `6`을 제대로 돌려준 뒤 eval이 panic으로 끝난다. 문구는 `^T` 순환을 말하지만 원인은 C 쪽의 빠진 `cl_str_deinit`이다. `checkCycles`(`src/vm.zig:709`)는 "프로그램이 끝났는데 객체가 남았다"만 알고, 순환과 호스트의 누수를 구별하지 못한다. 0.5.14 뒤에는 `StrBuffer`처럼 참조를 담지 않는 객체만 남으면 'Memory leak: ...'으로 말한다(N-154). 그 검사는 `persist_main`이나 `single_run`에서는 돌지 않으므로(같은 함수의 첫 줄, 코드 판독) 세션 호스트의 같은 실수는 조용히 쌓인다. 호스트 함수의 시험을 `persist_main` 없는 VM에서 한 번 돌리는 것이 이 누수를 찾는 값싼 방법이다.
 
 ### 4.4 모듈 로더와 허용 표
@@ -466,13 +466,13 @@ pub fn default_loader(vm_: ?*C.VM, mod_: ?*C.Sym, spec: C.Bytes, res: [*c]C.Load
 
 CLI는 여기에 `libc`, `os`, `net`, `http`, `cli`와 플랫폼 모듈(`os.macos.cy` · `libc.macos.cy`, `os.linux.cy` · `libc.linux.cy`, `os.windows.cy` · `windows/*.cy`)을 더한다(`src/cli.zig:50-100`). 즉 파일 · 프로세스 · 네트워크는 라이브러리 기본 loader에 없다. 라이브러리 호스트가 이것을 주려면 자기 loader로 `os`를 싣고 그 결과를 스스로 책임진다. CLI의 `os`는 bind 함수에서 `cl_mod_std`(0.5.11, `src/std/os.zig:59`)를 불러 자신을 표준 라이브러리로 표시한다. 그래야 `os.cy`가 core의 내부 함수(`@in_fiber`, `@await_fd`)를 부를 수 있다. 호스트가 싣는 모듈에도 열려 있는 함수지만, 그 모듈은 core처럼 신뢰된다(`deny_spawn` · `deny_ffi` 검사 면제, 호출이 스크립트 코드를 돌리지 않는다고 가정, `cyber.h:1096-1101`).
 
-기본 loader의 표와 실제로 실리는 모듈은 0.5.13에서 어긋나 있다. 새 모듈 가운데 `glob` · `hash` · `term`은 소스 첫머리에서 `use os`를 하는데(`src/std/glob.cy:2`, `hash.cy:2`, `term.cy:1`) 기본 loader에는 `os`가 없다. 그래서 라이브러리 호스트에서 `use hash`는 'Failed to load module: os'로 실패하고, 오류 위치는 스크립트의 `use hash` 줄이 아니라 모듈 안(`hash:2:1`)이다(10장 N-145, `lib_plain.c`로 실행 확인. `use glob` · `use term`도 같다). `encoding` · `url` · `csv` · `binary` · `compress` · `toml` · `retry`는 실린다(실행 확인). 헤더는 `cl_mod_bind_glob` · `cl_mod_bind_hash` · `cl_mod_bind_term`을 다른 모듈과 나란히 선언하고 0.5.11 릴리스 노트는 "라이브러리 기본 로더가 새 모듈을 싣는다"고 적어, 이 셋이 CLI 전용이라는 표시는 어디에도 없다. lib 시험에도 이 셋을 가져오는 케이스가 없다.
+기본 loader의 표와 실제로 실리는 모듈은 0.5.13에서 어긋나 있다. 새 모듈 가운데 `glob` · `hash` · `term`은 소스 첫머리에서 `use os`를 하는데(`src/std/glob.cy:2`, `hash.cy:2`, `term.cy:1`) 기본 loader에는 `os`가 없다. 그래서 라이브러리 호스트에서 `use hash`는 'Failed to load the module `os`.'로 실패하고, 오류 위치는 스크립트의 `use hash` 줄이 아니라 모듈 안(`hash:2:1`)이다(10장 N-145, `lib_plain.c`로 실행 확인. `use glob` · `use term`도 같다). `encoding` · `url` · `csv` · `binary` · `compress` · `toml` · `retry`는 실린다(실행 확인). 헤더는 `cl_mod_bind_glob` · `cl_mod_bind_hash` · `cl_mod_bind_term`을 다른 모듈과 나란히 선언하고 0.5.11 릴리스 노트는 "라이브러리 기본 로더가 새 모듈을 싣는다"고 적어, 이 셋이 CLI 전용이라는 표시는 어디에도 없다. lib 시험에도 이 셋을 가져오는 케이스가 없다.
 
 허용 표를 loader가 아니라 resolver로 만드는 이유는 `docs/decisions/project_embedding_module_allowlist.md`(0.4.13 · 0.4.14)가 적었다. loader는 모듈당 한 번, 이름만 받으므로 "누가 가져오는가"를 모른다. `core`가 `use meta`를 하므로 `meta`는 스크립트보다 먼저 올라오고, `math`가 `use c`를 하므로 이름으로 `c`를 막으면 `use math`가 깨진다. resolver는 `curUri`를 받으므로 "`curUri`가 `main`인 `use`만 표와 맞춘다"가 가능하다. 0.4.14는 컴파일러 자신의 내부 조회(`@initBindLib`의 `c`, `meta`)가 resolver를 부르지 않게 바꿔 이 규칙을 깨끗하게 만들었다.
 
 한 가지 주의가 남는다. main chunk의 암묵적 `core` 가져오기는 resolver를 `curUri = main`으로 부른다(`src/compiler.zig:1030`, `resolveModuleUriFrom(mainChunk, &buf, "core", null)`). 그래서 허용 표에 `core`가 없으면 모든 eval이 'Module `core` is not on the allowlist ...'로 실패하고, VM의 첫 컴파일 실패이므로 reset 대기가 된다(6절 실험 E4의 `nocore` 실행, 실행 확인). lib 테스트(`src/lib_test/session.zig:960`)는 `core`를 허용한다. 0.5.10의 `docs/docs.md` "Allowing modules."는 이것을 말하지 않았는데(10장 S-8), 0.5.13의 같은 절은 "The script's implicit import of `core` also reaches the resolver, with `curUri` `main` and `uri` `core`: an allow list must contain `core`, or every eval fails."라고 적는다(`docs/docs.md:10071`). 동작은 그대로이고 문서가 따라온 것이다.
 
-resolver가 거부한 `use`의 컴파일 오류에는 위치가 없다(`has_loc = 0`, 실행 확인). `use`를 해석하는 `src/sema_resolve.zig:258`이 오류 위치로 `node.spec`(문자열 지정자 노드)을 넘기는데, `use os`처럼 이름 하나로 쓴 꼴에서는 그것이 null이다. 문자열 지정자 꼴(`use os 'os'`)은 위치가 붙는다(E4의 `[use os str]`, `has_loc=1 line=0 col=7 len=4`, 실행 확인). `src/chunk.zig:751`의 `get_chunk_by_uri`와 `src/compiler.zig:1030`의 암묵적 `core`도 노드 없이 `resolveModuleUriFrom`(`src/compiler.zig:2547`)을 부른다. LSP와 LLM 피드백이 줄을 가리키지 못한다(10장 S-10의 이 장 몫, 0.5.13에서도 열림). CLI에서 없는 모듈을 이름으로 가져오면(`use nosuch`) 'Import path does not exist: ...' 뒤에 줄 없이 `in <파일>`만 나오는 것도 같은 뿌리다(`nomod.cy`, 실행 확인). 라이브러리 기본 loader의 'Failed to load module: nosuch'에는 위치가 있다(`eval:2:1`).
+resolver가 거부한 `use`의 컴파일 오류에는 위치가 없다(`has_loc = 0`, 실행 확인). `use`를 해석하는 `src/sema_resolve.zig:258`이 오류 위치로 `node.spec`(문자열 지정자 노드)을 넘기는데, `use os`처럼 이름 하나로 쓴 꼴에서는 그것이 null이다. 문자열 지정자 꼴(`use os 'os'`)은 위치가 붙는다(E4의 `[use os str]`, `has_loc=1 line=0 col=7 len=4`, 실행 확인). `src/chunk.zig:751`의 `get_chunk_by_uri`와 `src/compiler.zig:1030`의 암묵적 `core`도 노드 없이 `resolveModuleUriFrom`(`src/compiler.zig:2547`)을 부른다. LSP와 LLM 피드백이 줄을 가리키지 못한다(10장 S-10의 이 장 몫, 0.5.13에서도 열림). CLI에서 없는 모듈을 이름으로 가져오면(`use nosuch`) 'Import path does not exist: ...' 뒤에 줄 없이 `in <파일>`만 나오는 것도 같은 뿌리다(`nomod.cy`, 실행 확인). 라이브러리 기본 loader의 'Failed to load the module `nosuch`.'에는 위치가 있다(`eval:2:1`).
 
 ### 4.5 권한: 세 개의 deny와 허용 표
 
@@ -876,7 +876,7 @@ print(Box[int]{v=2}.v)
 ```
 
 ```
-CompileError: Expected type `int`, got `str`.
+CompileError: Expected type `int`, found `str`.
 
 x08_unused_body.cy:9:12:
     return 'not an int'
@@ -1010,7 +1010,7 @@ print(xs.len())
 --      ^~
 """
 print(check('move_error', moved))
-print(check('index_panic', "xs := []int{1}\nprint(xs[1])\n--cytest: panic\n--panic: Out of bounds index: 1\n"))
+print(check('index_panic', "xs := []int{1}\nprint(xs[1])\n--cytest: panic\n--panic: The index 1 is out of bounds.\n"))
 -- The compiler changed its words, or the line moved: the case fails with the new text.
 print(check('move_error, one line lower', '-- a comment\n' + moved))
 ```
@@ -1229,10 +1229,10 @@ bool resolver(CLVM* vm, CLResolverParams p, size_t* out_len) {
 [session] Success
 validate(x)=0 before the panic
 [panic] PanicError
-  panic: Out of bounds index: 3
+  panic: The index 3 is out of bounds.
 
 core:216:5 panic_oob:
-    panic('Out of bounds index: %{x}')
+    panic('The index %{x} is out of bounds.')
     ^
 core:1692:9 Slice.@index_addr:
         panic_oob(idx)
@@ -1243,7 +1243,7 @@ print(a[3])
   out: true
 [after panic] Success
 [recovery] CompileError kind=2 has_loc=1 line=0 col=6 len=1
-  msg: Expected type `str`, got `int`.
+  msg: Expected type `str`, found `int`.
   report 1: 1:6 Undeclared variable `undefined_name`.
   report 2: 2:6 Can not find the symbol `+` for `bool`.
 validate(x)=2 after the panic
@@ -1310,7 +1310,7 @@ CLRet wait_long(CLThread* t) {      // 최대 5초 막히되 중단 flag를 본�
   open handles: 0
   cleanup: handle closed by the VM
 [cleanup on panic] PanicError
-  panic: Out of bounds index: 2
+  panic: The index 2 is out of bounds.
   open handles: 0
 [fuel] InterruptError
 [interrupt in a host call] InterruptError
@@ -1407,14 +1407,14 @@ const s = meta.load('/etc/hosts')
 | main uri | deny 셋 | 경로 | 결과 |
 |---|---|---|---|
 | `main` | 켬 | `/etc/hosts` | '`meta.load` is not allowed. The host disabled C FFI for this script (`deny_ffi`), which also keeps it from reading files at compile time. Pass the file's contents to the script instead.' |
-| `main` | 끔 | `/etc/hosts` | 'Cannot determine root path.' |
+| `main` | 끔 | `/etc/hosts` | 'Cannot tell the directory of the main source.' |
 | `/tmp/turn.cy` | 켬 | `/etc/hosts` | '`meta.load` is not allowed. ...' (0.5.10에서 파일이 읽히던 조합) |
 | `/tmp/turn.cy` | 끔 | `/etc/hosts` | '`meta.load` reads files under the directory of the main source. `/etc/hosts` leaves it. ...' |
 | `$EX/turn.cy` | 끔 | `data.txt` | `out: true`, Success |
 | `$EX/turn.cy` | 켬 | `data.txt` | '`meta.load` is not allowed. ...' |
 | `$EX/turn.cy` | 끔 | `../../CONVENTIONS.md`(실제로 있는 파일) | '... `../../CONVENTIONS.md` leaves it. ...' |
 | `$EX/turn.cy` | 끔 | `link.txt`(`/etc/hosts`를 가리키는 심볼릭 링크) | '... `link.txt` leaves it. ...' |
-| `scripts/turn.cy` | 끔 | `data.txt` | 'Cannot determine root path.' |
+| `scripts/turn.cy` | 끔 | `data.txt` | 'Cannot tell the directory of the main source.' |
 
 0.5.10의 기록: CLI는 `true`를 찍었고, 세 deny를 모두 켠 라이브러리 호스트에서 uri `/tmp/turn.cy`로 eval하면 `/etc/hosts`가 읽혔다(macOS · Linux). 컴파일 타임 파일 읽기가 세 deny 어느 것의 대상도 아니던 것이 10장 O-14다. 0.5.13에서는 deny를 켠 호스트에서 어떤 uri로도 읽히지 않고, deny가 없어도 main 소스 디렉터리 밖은 읽히지 않는다(실행 확인).
 
@@ -1449,16 +1449,16 @@ const s = meta.load('/etc/hosts')
   -> Success
 eager module:
   -> CompileError
-  CompileError: Expected type `int`, got `str`.
+  CompileError: Expected type `int`, found `str`.
 lazy module:
   out: 1
   -> Success
 lazy module, broken() reached:
   -> CompileError
-  CompileError: Expected type `int`, got `str`.
+  CompileError: Expected type `int`, found `str`.
 lazy module, error recovery on (LSP mode):
   -> CompileError
-  CompileError: Expected type `int`, got `str`.
+  CompileError: Expected type `int`, found `str`.
 ```
 
 첫 `CL_AWAIT`에서 timer는 pending 목록에 없고(VM이 완료한다) `cl_vm_next_timer`만 그것을 알린다. 호스트가 future를 완료하지 않고 timer까지 잔 뒤 resume하면 자는 fiber가 먼저 끝난다(`slept`가 먼저. 새로 쓴 호스트는 print 콜백이 바로 찍어서 `slept`가 둘째 `CL_AWAIT` 줄 앞에 나온다. 순서의 뜻은 0.5.10 판과 같다). 뒷부분은 4.9절의 의미론적 대가다. 같은 모듈 소스가 eager로는 컴파일 오류, lazy로는 성공이고, 닿거나 오류 복구 모드면 다시 오류다.
@@ -1556,7 +1556,7 @@ print(b.data.len())
 7. 생성적 테스트. 지금의 불변식(객체 0, refcount 0, 누수 블록 0)은 사람이 쓴 1,739개 케이스에 걸린다. borrow checking의 건전성을 겨냥하려면 Csmith처럼 무작위 프로그램을 만들고 ASan 빌드 VM으로 돌리는 생성기가 필요하다. 문법이 들여쓰기 기반이고 타입 규칙이 커서 "검사를 통과하는 무작위 프로그램"을 만드는 것 자체가 과제다.
 8. ABI 진화. `CLEvalConfig`에 필드가 붙을 때마다 호스트 재컴파일이 필요하다. 1.0 뒤에는 크기 필드나 setter 함수(`cl_vm_set_deny_ffi`) 같은 확장 가능한 형태가 필요하다. `CLBackend`에 남은 `CL_JIT` · `CL_LLVM`은 구현이 없다.
 9. `use` 거부 오류의 위치. resolver가 거부한 `use`가 0.5.13에서도 `has_loc=0`이다(E4, 10장 S-10의 이 장 몫). LLM 피드백과 LSP 진단에 줄이 없다. CLI의 없는 모듈(`use nosuch`)도 'Import path does not exist: ...'에 파일 이름만 붙고 줄이 없다(실행 확인).
-10. 로더가 둘이다. CLI의 loader와 라이브러리 기본 loader(`default_loader`)가 따로 있어 같은 `use`가 한쪽에서만 풀린다. 0.5.13에서 `use glob` · `use hash` · `use term`은 CLI에서는 되고 라이브러리 기본 loader에서는 'Failed to load module: os'로 실패한다(4.4절, 10장 N-145). 표준 모듈이 다른 표준 모듈을 `use`할 때 그 의존이 라이브러리에서 실리는지를 지키는 시험이 없다. 모듈 표 하나에서 "CLI 전용"을 표시하고 두 loader가 그 표를 읽게 하면 닫힌다.
+10. 로더가 둘이다. CLI의 loader와 라이브러리 기본 loader(`default_loader`)가 따로 있어 같은 `use`가 한쪽에서만 풀린다. 0.5.13에서 `use glob` · `use hash` · `use term`은 CLI에서는 되고 라이브러리 기본 loader에서는 'Failed to load the module `os`.'로 실패한다(4.4절, 10장 N-145). 표준 모듈이 다른 표준 모듈을 `use`할 때 그 의존이 라이브러리에서 실리는지를 지키는 시험이 없다. 모듈 표 하나에서 "CLI 전용"을 표시하고 두 loader가 그 표를 읽게 하면 닫힌다.
 11. 등록을 사람이 한다. behavior 시험의 수작업 목록은 0.5.13에서 케이스 파일 셋을 빠뜨렸다(4.11절, 10장 N-147). 디렉터리를 훑어 `--cytest:` 파일이 모두 등록됐는지 보는 단위 시험 하나로 막을 수 있다.
 
 ## 9. 이해도 확인 Q&A

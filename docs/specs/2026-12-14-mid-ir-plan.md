@@ -769,7 +769,7 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
   함수 값으로 부른 제너레이터).
 - Fable 리뷰: MIR만의 동작 버그 없음(중첩 루프 · `switch` 안 `yield`, 넓은 `?T`, 모든 멈춤 자리의 drop, 실행 중 · 멈춤 중 fiber
   cancel, 스택 성장, 인라인 켠 빌드). 반영: 위 deinit 배치 회귀. 두 경로 공통 N-94(함수 값으로 부른 제너레이터의 프레임이 호출자
-  지역을 덮음)를 고침(`emit.callRetSlotType`). 값으로 끝난 제너레이터를 `for`로 돌리면 다음 `next`가 'Generator is already done.'으로
+  지역을 덮음)를 고침(`emit.callRetSlotType`). 값으로 끝난 제너레이터를 `for`로 돌리면 다음 `next`가 'The generator is already done.'으로
   panic하는 것은 언어 결정이라 남김.
 
 열여덟 번째 조각(2026-12-17): `await` · `suspend` · `fiber_resume`
@@ -1087,7 +1087,7 @@ wasm32 덮기(2026-12-18)
   - B1 `never` 식: 값 자리의 `panic()`(필드 쓰기, 리터럴 필드, `^`, range 경계, `if` · `while` 조건, `never` 파라미터, 보간)은 호출을
     내리고 뒤 코드에는 0 값을 준다(`isNeverCall` · `lowerNeverAs` · `lowerUntilNever`). 시험 `functions/call_never_operands.cy`.
   - B2 · B3 크기 0 값: 크기 0 전역 읽기, `^e`, 캡처, 크기 0 `cunion`(`isVoid`). 시험 `functions/call_empty_reads.cy`.
-  - B4 몸체 없는 마지막 case, `else` 앞 몸체 없는 case: sema 오류 'A case without a body needs a `case` after it to fall through to.'
+  - B4 몸체 없는 마지막 case, `else` 앞 몸체 없는 case: sema 오류 'A `case` without a body falls through to the next one, but no `case` follows it.'
     (트리는 컴파일러 panic이었다).
   - B5 `cunion` · `[..N]T`의 `==`: sema 오류 '`U` has no `==` operator.'(트리는 코드 생성에서 'Unsupported comparison').
   - 리뷰(Fable): 재시도 루프는 결함 없음(모든 함수를 강제로 되돌려 다시 생성한 빌드로 전체 시험 통과). M4b 결함 하나:

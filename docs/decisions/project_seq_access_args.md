@@ -38,7 +38,7 @@
 ## 남은 것
 
 - (리뷰) 내장 `name()`은 trait 요구(`fn name() -> str`)를 채우지 못하고, payload 있는 enum(choice)에는 없다. 제너릭의
-  `T.name(e)`는 `T.from_name(s)`처럼 'Unsupported expansion of compile-time value of type: `type`.'(기존 `EnumFns` 조회 한계,
+  `T.name(e)`는 `T.from_name(s)`처럼 'A compile-time value of the type `type` cannot be expanded here.'(기존 `EnumFns` 조회 한계,
   `e.name()`은 된다). enum이 선언한 `name`은 시그니처와 상관없이 내장 것을 가린다.
 - (리뷰) 모르는 옵션에서 스크립트가 자기 Usage를 찍을 기회가 없다. 종료 코드 2 경로는 behavior 시험으로 보지 못한다
   (프로세스를 끝낸다).

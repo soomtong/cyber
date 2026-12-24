@@ -221,7 +221,7 @@ fn checkExprCstr(c: *cy.Chunk, res: sema.ExprResult, cstr: sema.Cstr, node: *ast
 
 bidirectional이라고 부를 수 있는가. 판정 근거는 세 가지다.
 
-- check 모드에서만 타입이 정해지는 형태가 실제로 있다. `none`은 `target_t`가 없으면 'Could not determine optional type for `none`.'(`src/sema_expr.zig:1031`), 결과 타입을 추론하는 lambda가 `none` · `{...}` · `.name`만 돌려주면 'Can not infer the result type of the lambda: ...'(`:4225`), 추론 lambda(`|x| ...`)는 기대 타입이 함수 타입이 아니면 매개변수 타입을 얻지 못한다(`inferLambdaSig` `:4249`, `isLambdaTarget` `:4281`). 정수 리터럴은 기대 타입의 폭으로 만들어진다(`semaInferSignedLit` `src/sema_lit.zig:731`). 이것은 bidirectional 체계에서 도입 형태를 check 모드로 다루는 것과 같은 모양이다.
+- check 모드에서만 타입이 정해지는 형태가 실제로 있다. `none`은 `target_t`가 없으면 'Cannot tell the type of `none` here. Write the option type.'(`src/sema_expr.zig:1031`), 결과 타입을 추론하는 lambda가 `none` · `{...}` · `.name`만 돌려주면 'Can not infer the result type of the lambda: ...'(`:4225`), 추론 lambda(`|x| ...`)는 기대 타입이 함수 타입이 아니면 매개변수 타입을 얻지 못한다(`inferLambdaSig` `:4249`, `isLambdaTarget` `:4281`). 정수 리터럴은 기대 타입의 폭으로 만들어진다(`semaInferSignedLit` `src/sema_lit.zig:731`). 이것은 bidirectional 체계에서 도입 형태를 check 모드로 다루는 것과 같은 모양이다.
 - 그러나 모드가 값으로 존재하지 않는다. `target_t == null`이 synthesize, 그 밖이 세 강도의 check인데, 대부분의 형태는 기대 타입을 무시하고 합성한 뒤 `checkExprCstr`에서 비교 · 변환한다. 이것은 bidirectional 체계의 subsumption 규칙(합성한 타입이 기대 타입의 subtype이면 통과) 하나에 거의 모든 일을 맡긴 꼴이다.
 - 기대 타입이 형태 안으로 전파되는 범위가 좁다. if · switch 식은 갈래로 내려보내고(`soft_fits`, `join_hint`), 호출은 매개변수 타입을 인자로 내려보낸다. 그러나 이항 산술은 결과의 기대 타입을 힌트로만, 그것도 가장 왼쪽 피연산자(왼쪽이 정수 리터럴이면 오른쪽)에만 넘긴다. 변수와 호출은 힌트를 무시하므로 `var h float = i / 2`는 정수 나눗셈 3의 `float` 변환(3.0)이다(`project_number_operands.md` "따라오는 결과"). 숫자 리터럴은 힌트를 따르므로 `var h float = 7 / 2`는 3.5다(아래 예제). 결정 문서의 "목표 타입이 식 안으로 번지지 않는다"는 리터럴에는 맞지 않는다.
 
@@ -289,7 +289,7 @@ fn main():
 exit=0
 ```
 
-첫 `if` 식에서 `var x float`를 `x :=`로 바꾸면 'Expected type `int`, got `float`.'다(실행 확인). 기대 타입이 있으면 두 갈래가 각각 그 타입으로 분석된다. 없으면 첫 갈래의 합성 타입이 둘째 갈래의 기대 타입이 되고, `float`를 `int`로 바꾸는 암시적 변환은 없으므로 오류다. `else none`만은 예외로, `noneDefaultOption`(`src/sema_expr.zig:4441`)이 첫 갈래를 미리 `?int`로 감싼다. 앞을 보고 감싸는 이 규칙은 한 방향뿐이라, `if (c) none else 1`은 첫 갈래에서 'Could not determine optional type for `none`.'이다(실행 확인).
+첫 `if` 식에서 `var x float`를 `x :=`로 바꾸면 'Expected type `int`, found `float`.'다(실행 확인). 기대 타입이 있으면 두 갈래가 각각 그 타입으로 분석된다. 없으면 첫 갈래의 합성 타입이 둘째 갈래의 기대 타입이 되고, `float`를 `int`로 바꾸는 암시적 변환은 없으므로 오류다. `else none`만은 예외로, `noneDefaultOption`(`src/sema_expr.zig:4441`)이 첫 갈래를 미리 `?int`로 감싼다. 앞을 보고 감싸는 이 규칙은 한 방향뿐이라, `if (c) none else 1`은 첫 갈래에서 'Cannot tell the type of `none` here. Write the option type.'이다(실행 확인).
 
 #### 예제로 보기: 산술 안으로 들어가는 힌트
 
@@ -552,7 +552,7 @@ exit=0
 
 ### 4.5 템플릿 인자 추론과 lambda 결과 타입 추론
 
-템플릿 함수 후보는 `matchGenericFuncRt`(`src/sema_func.zig:218`)가 인자를 왼쪽부터 `matchTemplateArg`(`:2522`)에 넘기며 `%T` 같은 infer 매개변수를 묶는다. 묶는 함수 `inferCtArgs`(`:3212`)는 매개변수 타입 식의 모양(`[]%T`, `?%T`, `Map[%K, %V]`, `fn(T) -> %U`, `E!%T`)을 인자 타입에 맞춰 내려가다 `infer_param`을 만나면 값을 넣는다. `%T`는 타입 변수의 사용이 아니라 선언이다. 한 시그니처에 한 번만 쓸 수 있고(`fn both(a %T, b %T)`는 'The template parameter `T` is already declared. Write `T` without `%` to use it.', 실행 확인), 뒤의 `T`는 이미 묶인 값을 읽는 보통의 타입 식이다. 그래서 묶는 자리는 변수마다 하나이고, 나머지 인자는 묶인 타입을 기대 타입으로 한 변환 검사를 받는다. `inferCtArgs`가 이미 묶인 이름을 만나 아무것도 하지 않는 분기(`:3216-3219`)는 타입 별칭이 펼쳐지며 같은 `%T`가 두 번 나오는 경우(`f Bin[%T]`, `type Bin[A Any] = fn(A, A) -> A`)를 위한 것이고, 여기서도 첫 출현이 이긴다. 실행으로 보면(`pair1.cy` · `pair2.cy`, 두 플랫폼 같음) `fn pair(a %T, b T) -> T`에 `pair(1.5, 2)`는 `T = float`로 묶고 `2`를 변환해 `2.0`을 돌려주지만, `pair(2, 1.5)`는 `T = int`로 묶은 뒤 'Expected type `int`. Found `float`.'다. HM의 unification이라면 두 호출은 대칭이고, Pierce–Turner의 constraint solver라면 두 인자의 제약을 함께 본다. Cyber의 것은 인자 타입(ground type)에 대한 패턴의 단방향 matching이며, 인자 순서가 정보의 흐름이다. 모든 인자가 끝나면 `genFunc`(`:346`)이 인스턴스(`map[int, str]` 같은 `*Func`)를 얻고, 그 본문은 `semaChunkFuncs` 루프가 나중에 검사한다.
+템플릿 함수 후보는 `matchGenericFuncRt`(`src/sema_func.zig:218`)가 인자를 왼쪽부터 `matchTemplateArg`(`:2522`)에 넘기며 `%T` 같은 infer 매개변수를 묶는다. 묶는 함수 `inferCtArgs`(`:3212`)는 매개변수 타입 식의 모양(`[]%T`, `?%T`, `Map[%K, %V]`, `fn(T) -> %U`, `E!%T`)을 인자 타입에 맞춰 내려가다 `infer_param`을 만나면 값을 넣는다. `%T`는 타입 변수의 사용이 아니라 선언이다. 한 시그니처에 한 번만 쓸 수 있고(`fn both(a %T, b %T)`는 'The template parameter `T` is already declared. Write `T` without `%` to use it.', 실행 확인), 뒤의 `T`는 이미 묶인 값을 읽는 보통의 타입 식이다. 그래서 묶는 자리는 변수마다 하나이고, 나머지 인자는 묶인 타입을 기대 타입으로 한 변환 검사를 받는다. `inferCtArgs`가 이미 묶인 이름을 만나 아무것도 하지 않는 분기(`:3216-3219`)는 타입 별칭이 펼쳐지며 같은 `%T`가 두 번 나오는 경우(`f Bin[%T]`, `type Bin[A Any] = fn(A, A) -> A`)를 위한 것이고, 여기서도 첫 출현이 이긴다. 실행으로 보면(`pair1.cy` · `pair2.cy`, 두 플랫폼 같음) `fn pair(a %T, b T) -> T`에 `pair(1.5, 2)`는 `T = float`로 묶고 `2`를 변환해 `2.0`을 돌려주지만, `pair(2, 1.5)`는 `T = int`로 묶은 뒤 'Expected type `int`, found `float`.'다. HM의 unification이라면 두 호출은 대칭이고, Pierce–Turner의 constraint solver라면 두 인자의 제약을 함께 본다. Cyber의 것은 인자 타입(ground type)에 대한 패턴의 단방향 matching이며, 인자 순서가 정보의 흐름이다. 모든 인자가 끝나면 `genFunc`(`:346`)이 인스턴스(`map[int, str]` 같은 `*Func`)를 얻고, 그 본문은 `semaChunkFuncs` 루프가 나중에 검사한다.
 
 lambda 인자는 `resolveInferLambdaArg`(`:2240`)가 따로 다룬다. 매개변수가 아직 묶지 않은 infer 매개변수를 품은 함수 타입(`f fn(T) -> %U`)이고 인자가 타입을 적지 않은 lambda면:
 
@@ -567,7 +567,7 @@ lambda 인자는 `resolveInferLambdaArg`(`:2240`)가 따로 다룬다. 매개변
 - `{...}` · `.name`은 타입이 없으므로 표시만(`infer_ret_untyped`). 다른 값이 없으면 위의 'Can not infer the result type of the lambda' 오류.
 - `return error.X`나 밖으로 나가는 `!`는 `infer_ret_bang`. `U`가 이미 `!T` · `error`가 아니면 `!U`.
 - `never` 값(`return panic(...)`)은 세지 않는다. 값 없는 `return`만 있으면 `void`.
-- 결과 타입을 정한 뒤 첫 검사의 proc과 안쪽 lambda를 버리고(`dropLambdaProc`), 그 시그니처로 본문을 다시 검사한다. 두 번째 검사에서 다른 `return` 값은 `U`에 맞아야 하고, 끝에 닿을 수 있는 블록은 'Missing return statement.'다. 두 번째 검사가 새 `!`를 만나면(`return` 값 안의 `!`) `!U`로 한 번 더 돈다. 같은 문맥에서 이미 결과 타입을 정한 lambda는 `infer_ret_memo`에서 그 타입을 받아 첫 검사를 건너뛴다(0.5.11, 4.2절).
+- 결과 타입을 정한 뒤 첫 검사의 proc과 안쪽 lambda를 버리고(`dropLambdaProc`), 그 시그니처로 본문을 다시 검사한다. 두 번째 검사에서 다른 `return` 값은 `U`에 맞아야 하고, 끝에 닿을 수 있는 블록은 'A path through this function ends without a `return`. Return a value on every path.'다. 두 번째 검사가 새 `!`를 만나면(`return` 값 안의 `!`) `!U`로 한 번 더 돈다. 같은 문맥에서 이미 결과 타입을 정한 lambda는 `infer_ret_memo`에서 그 타입을 받아 첫 검사를 건너뛴다(0.5.11, 4.2절).
 
 이것은 Rust 클로저와 C++14 `auto` 반환 추론과 같은 자리다. 차이는 "첫 `return`이 정한다"는 비대칭 규칙이다. C++14는 모든 `return`의 추론 타입이 같아야 하고(다르면 오류), Rust는 반환 표현식들을 unification으로 합친다. Cyber는 첫 값이 정하고 나머지는 변환 검사를 받는다. 매뉴얼(`docs/docs.md` "An inferred lambda with a block binds the result type from its `return` values")이 그 귀결을 적는다: `return parse(s)`가 `ParseError!int`를 먼저 돌려주면 뒤의 다른 error set의 `!`는 맞지 않는다.
 
@@ -761,7 +761,7 @@ fn main():
 ```
 
 ```
-CompileError: Cannot borrow `v` exclusively while the receiver `v` is still borrowed in this expression: it would see the change. Assign the inner call to a local first.
+CompileError: Cannot borrow `v` exclusively while the receiver `v` is still borrowed in this expression, because that borrow would see the change. Assign the inner call to a local first.
 
 x03_recv_borrow.cy:14:22:
     print(v.add(bump(&&v)))
@@ -1374,7 +1374,7 @@ print(rmap(|x| x + 1, []int{1, 2}))
 타입 없는 값만 돌려주는 블록(`lambda_untyped.cy`, `map`은 위와 같고 본문은 `return none`뿐):
 
 ```
-CompileError: Can not infer the result type of the lambda: its `return` values (`none`, `{...}`, `.name`) need a target type. Declare the types of the lambda (`fn(x T) -> U:`).
+CompileError: Cannot infer the result type of the lambda. Its `return` values (`none`, `{...}`, `.name`) need a target type. Declare the types of the lambda (`fn(x T) -> U:`).
 
 lambda_untyped.cy:8:24:
 xs := map([]int{1, 2}, |x|):
@@ -1652,7 +1652,7 @@ const S = sum_to(10)     -- cte의 문장 표에 while이 없다
 
 ```
 -- cte_unsupported.cy: fn label(n int) -> str: return 'n=%{n}' 를 const L = label(3)으로
-CompileError: Unsupported compile-time expression: `stringt`
+CompileError: This compile-time expression is not supported: `stringt`.
 
 cte_unsupported.cy:2:12:
     return 'n=%{n}'
@@ -1662,7 +1662,7 @@ const L = label(3)
           ^~~~~~~~
 
 -- cte_lambda.cy: 본문의 f := fn(x int) => x * 2 를 const T = twice(3)으로
-CompileError: Unsupported compile-time expression: `lambda_expr`
+CompileError: This compile-time expression is not supported: `lambda_expr`.
 
 cte_lambda.cy:2:20:
     f := fn(x int) => x * 2
@@ -1701,7 +1701,7 @@ print(D)
 ```
 
 ```
-CompileError: Inline eval: The calls are nested too deep. The limit is 100 calls, and fewer when the bodies are large.
+CompileError: The calls at compile time are nested too deeply. The limit is 100 calls, and fewer when the bodies are large.
 
 cte_depth.cy:9:12:
     return down(n - 1) + 1
@@ -1838,7 +1838,7 @@ print(1)
 ```
 
 ```
-CompileError: Expected type `int`, got `str`.
+CompileError: Expected type `int`, found `str`.
 
 unused_body.cy:3:12:
     return 'not an int'
@@ -1859,7 +1859,7 @@ print(lib.add(1, 2))
 ```
 
 ```
-CompileError: Expected type `int`, got `str`.
+CompileError: Expected type `int`, found `str`.
 
 mods/lib.cy:2:12:
     return 'oops'
@@ -1959,7 +1959,7 @@ A: 기대 타입을 내려보내는 통로(`Cstr.target_t`)와 check 모드에�
 
 ### Q2. 템플릿 인자 추론이 unification이 아니라는 것은 프로그램에서 어떻게 드러나는가?
 
-A: `%T`는 선언 자리 하나에서만 묶이고(두 번 쓰면 'The template parameter `T` is already declared. ...'), 뒤의 `T` 인자는 묶인 타입으로의 변환 검사를 받는다. `fn pair(a %T, b T)`에서 `pair(1.5, 2)`는 통과하고 `pair(2, 1.5)`는 'Expected type `int`. Found `float`.'다(4.5절). 별칭이 펼쳐져 같은 `%T`가 두 번 나올 때도 첫 출현이 이긴다(`inferCtArgs`의 `hasCtParam` 분기, `src/sema_func.zig:3216`). 따라서 인자 순서가 결과를 바꾸고, lambda처럼 타입을 스스로 내지 못하는 인자는 타입을 묶는 인자 뒤에 와야 한다('Can not infer the template parameter `T` from the lambda ...'). HM이라면 두 출현을 같은 변수로 놓고 모든 제약을 모은 뒤 풀어 순서와 무관했을 것이다. 대신 Cyber는 암시적 변환과 overload를 같은 틀 안에 둘 수 있다.
+A: `%T`는 선언 자리 하나에서만 묶이고(두 번 쓰면 'The template parameter `T` is already declared. ...'), 뒤의 `T` 인자는 묶인 타입으로의 변환 검사를 받는다. `fn pair(a %T, b T)`에서 `pair(1.5, 2)`는 통과하고 `pair(2, 1.5)`는 'Expected type `int`, found `float`.'다(4.5절). 별칭이 펼쳐져 같은 `%T`가 두 번 나올 때도 첫 출현이 이긴다(`inferCtArgs`의 `hasCtParam` 분기, `src/sema_func.zig:3216`). 따라서 인자 순서가 결과를 바꾸고, lambda처럼 타입을 스스로 내지 못하는 인자는 타입을 묶는 인자 뒤에 와야 한다('Can not infer the template parameter `T` from the lambda ...'). HM이라면 두 출현을 같은 변수로 놓고 모든 제약을 모은 뒤 풀어 순서와 무관했을 것이다. 대신 Cyber는 암시적 변환과 overload를 같은 틀 안에 둘 수 있다.
 
 ### Q3. 단일 전진 통과인데 lambda 본문을 두 번 검사하는 이유와 그 대가는?
 

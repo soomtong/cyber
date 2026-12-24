@@ -30,7 +30,7 @@ Classes 예제가 명령(`list`, `insert` ...), 도형 종류, 성별, 로그 �
 
 ## 한계 · 남은 것
 
-- case 이름이 `from_name`이나 `cases`이면 `E.from_name(...)`이 'Unsupported call from symbol: `enum_case`'다(문구가 원인을
+- case 이름이 `from_name`이나 `cases`이면 `E.from_name(...)`이 'A symbol of this kind cannot be called: `enum_case`.'다(문구가 원인을
   말하지 않는다).
 - 사용자 `fn E :: from_name(n int)`이 있으면 한 글자 리터럴 `E.from_name('x')`가 rune으로 추론되어 그 함수가 불린다.
 - (2026-12-13 `e.name()`, `project_seq_access_args.md`) 이름 → case는 생겼지만 case → 이름은 `meta.enum_name(c)`뿐이다(`str(e)`는 `Kind.circle`).

@@ -109,8 +109,8 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   정적 계수가 덮는다. 아니면 블록 끝의 지역 정리가 지운다.
 - 바깥 블록의 지역이 안쪽 블록에서 그런 빌림을 받으면(`if c: r = &a.*[1]`, `out = r`, `w.p = &a.*[0]`) 표시가 먼저 끝나므로
   컴파일 오류(`checkHoldOutlives`). 경로를 다시 읽을 수 없으면(`&hs[0].xs[0]`) 컴파일 오류.
-- 문구: 'Cannot change `b.*` while a local borrows `a.*[0]`, which shares its memory: the borrow would point to freed
-  memory. Change it after the last use of that local.' 배타 빌림 겹침은 'Cannot borrow `x` exclusively while a local
+- 문구: 'Cannot change `b.*` while a local borrows `a.*[0]`, which shares its memory, because the borrow would point
+  to freed memory. Change it after the last use of that local.' 배타 빌림 겹침은 'Cannot borrow `x` exclusively while a local
   borrows ...'.
 - 함께 고친 정적 구멍: zero union 옵션(`?^H`)의 `.?`(`semaUnwrapOption`)이 결과에 주인을 적지 않아 `g := &h.next.?.xs[0]`
   뒤 `h.next = none`이 통과했다. 다른 갈래처럼 `parent_local`을 잇는다.
@@ -167,7 +167,7 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   돌려주고 호출자에서 빌린다.
 - `if` · `switch` 식 · `?else`가 문장의 지역(`_temp`)에서 주는 빌림은 그 문장이 쓴 `^` 뒤 자리의 빌림(`alias_created`,
   `deepCreated`)을 모두 본다. 갈래 안의 `scope` 호출 결과(`if c: hr.next.?.first() else ...`)는 보지 못한다(남은 구멍).
-- 기존 동작: `return hr.*`(`-> scope &H`)는 'Expected parent lifetime local.' 오류.
+- 기존 동작: `return hr.*`(`-> scope &H`)는 'Cannot tell which value the returned borrow points into.' 오류.
 - Fable 리뷰(2026-12-09) 반영: 구조체에 담은 `^T` 복사(`It{w=self, cur=self.h}`)는 빌림이 아니다(`deepRef`의 `lent`).
   `scope` 매개변수를 복사한 빌림 지역(`hr2 := hr`, 표시 없음)은 매개변수처럼 본다. 따라갈 깊이(16)를 넘으면 오류.
   빌림 매개변수에 넘긴 `scope` 호출 결과(`take(first(&h), h)`)도 그 호출의 자리와 target을 표시한다. 남은 꼴은 findings
@@ -564,7 +564,7 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   지역이 아니라 span이 빌린 메모리에 있다. 첫 판은 span 지역을 주인으로 두어 안쪽 블록의 `row := rows[i].span()`에서
   `best = &row[j]`가 '`best` can not outlive `row`.'로 거절됐다(Fable 리뷰).
 - 리뷰: 남은 구멍 · crash · 누수 없음. 함께 닫힌 꼴: `&sp[1..][0]`, `B{r=&sp[0]}`, `if` 식 갈래, `for vv |s|: keep = &s[0]`,
-  `if o |s|:` 캡처. 그대로인 거절: `fn fill(out &&B, scope s [&]str): out.r = &s[0]`('The value behind `out` can not
+  `if o |s|:` 캡처. 그대로인 거절: `fn fill(out &&B, scope s [&]str): out.r = &s[0]`('The value behind `out` cannot
   outlive `s`.', `out.sp = s`와 같은 기존 규칙). `[&const]T`는 `@index_addr`가 없어 `&cs[0]`부터 거절된다.
 - 테스트: `borrow_span_elem_error`, `borrow_span_call_elem_error`, `borrow_span_elem`.
 

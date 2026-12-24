@@ -21,7 +21,7 @@ core `sort_order`는 `start := 0` · `while start < n:` · 끝의 `start = end`,
 
 1. 문법은 Rust를 따른다: `for (0..n).step_by(k) |i|:`. `Range`의 메서드라 새 키워드나 연산자가 없고, 범위 쪽 문법
    (`..` · `..=` · `..>` · `..>=`)은 그대로 쓴다. 괄호는 필요하다. `for 0..n.step_by(k)`는 `0..(n.step_by(k))`로 읽히므로
-   파서가 'Write `(a..b).step_by(k)`: the range goes in parentheses.'로 알린다.
+   파서가 'The range goes in parentheses: write `(a..b).step_by(k)`.'로 알린다.
 2. `k`는 1 이상이다. 방향은 Nim처럼 범위가 정한다: `(10..>0).step_by(3)`은 10, 7, 4, 1. Python의 음수 걸음은 받지 않는다.
    방향을 두 곳(범위와 부호)에서 말하면 서로 어긋날 수 있고(`(0..10).step_by(-1)`은 빈 반복인가 오류인가), Cyber에는 이미
    내려가는 범위 문법이 있다.

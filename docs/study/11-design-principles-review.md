@@ -204,7 +204,7 @@ sema에서 끝난다(5.8절). 그래서 `lastNamingStmt`(`src/sema_stmt.zig:169`
   0.5.11이 이 가운데 주석과 문자열의 글자 부분을 뺐다(`sema_borrow.codeText`, `src/sema_borrow.zig:573`. 보간 `%{x}` 안은 코드라 센다).
   계기는 N-51로 이 판정이 런타임 panic까지 좌우하게 된 일이다(`project_alias_exclusivity.md`). 0.5.13에서 `nll_text.cy`는 통과한다
   (실행 확인). 남은 간극은 구조체 리터럴의 필드 이름이다. `P{elem=...}`의 `elem`은 여전히 지역 `elem`의 언급으로 세어져
-  'Expected exclusive access. There is another active borrow to `a`.'가 된다(`nll_field.cy`, 실행 확인. `project_borrow_model.md`가 적은
+  'This needs exclusive access to `a`, but another borrow of it is alive.'가 된다(`nll_field.cy`, 실행 확인. `project_borrow_model.md`가 적은
   동작이고 안전 쪽이다). 루프 back-edge 검사의 이름 세기(`isLiteralFieldName`, `src/sema_borrow.zig:700`)는 필드 이름을 빼는데
   `lastNamingStmt`는 빼지 않아, 같은 "이름 세기"가 두 자리에서 다른 규칙을 쓴다. 텍스트 근사를 자리마다 손으로 다듬은 결과다.
 - 비용: 문장마다 뒤 문장 텍스트를 훑으므로 블록 길이에 대해 최악 O(n²) 문자 검색이다. 측정값은 결정 문서에 없다.
@@ -319,8 +319,8 @@ error-safe call `|.`을 새로 둔다. 표의 Kotlin 열은 0462 기준이다.
 
 집합 셋 가운데 하나(`NotFound`)를 처리하고 나머지 둘만 돌려주는 함수를 적어 본다. effect.ts의 `catchTag`가 타입으로 하는 일이다. 먼저 떠오르는 꼴은 `!else
 |err|:` 안에서 `if err == .NotFound: return default` 뒤에 `return err`를 두는 것이지만 거절된다(`x11_set_narrow_err.cy`):
-'Expected `ReadError!int`, got `LoadError`. The error set `ReadError` does not have `error.NotFound`. Add it
-to `ReadError`, or handle the error before with `!else`, `try` or `switch`.' 비교 뒤에도 `err`의 타입은 `LoadError`
+'Expected `ReadError!int`, found `LoadError`. The error set `ReadError` does not have `error.NotFound`. Add it to
+`ReadError`, or handle the error before with `!else`, `try` or `switch`.' 비교 뒤에도 `err`의 타입은 `LoadError`
 그대로다. 받아들여지는 것은 이름을 하나씩 다시 적는 꼴이다.
 
 ```cy
@@ -842,7 +842,7 @@ print(h()!)
 ```
 
 ```
-CompileError: `!` would return any `error` from a function that returns `FsError!int`, and only the names of `FsError` can leave it. The call returns an open `!T`. Handle the error here with `!else` or `try`, or give the function an open `!T` return type.
+CompileError: `!` would return any `error` from a function that returns `FsError!int`, but only the names of `FsError` can leave it. The call returns an open `!T`. Handle the error here with `!else` or `try`, or give the function an open `!T` return type.
 
 error_set_prop.cy:8:12:
     return g()!
@@ -898,8 +898,8 @@ rc=1
 ```
 
 시험 중 알게 된 것 둘(0.5.13에서도 같다, 실행 확인): 람다의 `|_|`는 매개변수 0개로 세어져 `fn(Fail) -> bool` 자리에 맞지 않는다
-('Expected a lambda with `1` parameter(s) for `fn(Fail) -> bool`. Found `0`.'). `|_|`는 매뉴얼이 적은 "매개변수 없는 람다"의 표기다. 그리고
-`while true:` 본문 안에서만 `return`하는 함수는 'Missing return statement.'다. 조건 없는 `while:`로 쓰면 통과한다. 둘 다 결함이 아니라
+('Expected a lambda with `1` parameter(s) for `fn(Fail) -> bool`, found `0`.'). `|_|`는 매뉴얼이 적은 "매개변수 없는 람다"의 표기다. 그리고
+`while true:` 본문 안에서만 `return`하는 함수는 'A path through this function ends without a `return`. Return a value on every path.'다. 조건 없는 `while:`로 쓰면 통과한다. 둘 다 결함이 아니라
 표기 규칙이다.
 
 ### 7.3 newtype
@@ -1040,7 +1040,7 @@ chain_shallow.cy:4:3:
 rc=1
 ```
 
-문장과 같은 깊이의 `.len()` 줄은 새 문장으로 읽혀 'Can not infer symbol from `.len`.'이 된다(실행 확인).
+문장과 같은 깊이의 `.len()` 줄은 새 문장으로 읽혀 'Cannot resolve `.len` here. The expected type is unknown, or it has no such member.'이 된다(실행 확인).
 
 ### 7.6 last-use의 세 소비자
 
@@ -1164,7 +1164,7 @@ for h.xs |x|:
 ```
 
 ```
-panic: Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+panic: Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 
 alias.cy:7:5 bump:
     g.xs = {}
@@ -1311,10 +1311,10 @@ rc=1
 
 ```
 -- dyn_value.cy: xs := []Any{}
-CompileError: `Any` is not the type of a value. It can not be held by `[]Any`. It only constrains a template parameter, such as `[T Any]`.
+CompileError: `Any` is not the type of a value. It cannot be held by `[]Any`. It only constrains a template parameter, such as `[T Any]`.
 
 -- dyn_value2.cy: type Box: / s Dyn[Shape]
-CompileError: The type `Dyn[Shape]` has no size. It can not be the type of a field.
+CompileError: The type `Dyn[Shape]` has no size. It cannot be the type of a field.
 
 -- const_span.cy: fn w(d [&]byte): d[0] = 'J' ... w('hello'.span()) 꼴(지역 s에 담아 호출)
 CompileError: Expected argument `[&]byte`, found `[&const]byte`, when calling `fn w([&]byte) -> void`.
@@ -1332,10 +1332,10 @@ CompileError: `[2]int` takes 2 elements, found 3. Write `[N]T(v)` for `N` copies
 0
 
 -- spawn_global.cy: global g []str = {}; fn work() -> int: g = {'x', 'y'}; return 1  /  print(spawn work().await())
-panic: Spawned thread panicked: A spawned thread cannot use the global `g`: a global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.
+panic: Spawned thread panicked: A spawned thread cannot use the global `g`. A global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.
 
 -- closure_hint.cy: fn apply(f fn(int) -> int, x int) -> int ... k := 3; print(apply(|x| x + k, 1))
-CompileError: Expected argument `fn(int) -> int`, found `Func[fn(int) -> int]`, when calling `fn apply(fn(int) -> int, int) -> int`. The lambda captures `k`, so it is a closure, which `fn(int) -> int` can not hold. Declare the parameter as `Func[fn(int) -> int]`, or `&OpaqueFunc[fn(int) -> int]` if the function only calls it.
+CompileError: Expected argument `fn(int) -> int`, found `Func[fn(int) -> int]`, when calling `fn apply(fn(int) -> int, int) -> int`. The lambda captures `k`, so it is a closure, which `fn(int) -> int` cannot hold. Declare the parameter as `Func[fn(int) -> int]`, or `&OpaqueFunc[fn(int) -> int]` if the function only calls it.
 ```
 
 `limits.cy`는 0.53초 만에 오류로 끝난다(0.5.10까지는 컴파일 타임 평가에 예산이 없었다, 등록부 O-20). 모든 문구가 "무엇이 · 어느 이름이 ·
@@ -1478,7 +1478,7 @@ print(tasks[0].done)
 ```
 
 ```
-CompileError: `t` is a copy of the element, and this changes only the copy. Write `|&&t|` to change the elements in place, or assign the copy to a new variable.
+CompileError: `t` is a copy of the element, so this changes only the copy. Write `|&&t|` to change the elements in place, or assign the copy to a new variable.
 
 x11_c_copy_capture.cy:8:5:
     t.done = true
@@ -1554,7 +1554,7 @@ print(Won{1005} + 500)
 ```
 
 ```
-CompileError: Expected type `Won`, got `int`.
+CompileError: Expected type `Won`, found `int`.
 
 x11_d_ops_err.cy:5:19:
 print(Won{1005} + 500)
@@ -1615,7 +1615,7 @@ exit=0
 
 부정은 `not`이 맡으므로 `!`에 셋째 뜻은 없다. 두 뜻이 "같은 계열"이라는 원칙의 조건도 표에서 확인된다. 비트 OR은 비트 집합의 합집합이고 error set의 합은 이름 집합의
 합집합이다. 걱정할 만한 오해는 `||`를 논리 OR로 읽는 C 계열의 습관인데, 조건 자리에서는 조용히 틀리지 않는다. `if a || b:`는 `a`, `b`가 `int`면 'Expected
-type `bool`, got `int`.', `bool`이면 'Can not find the symbol `||` for `bool`.'이다(실행 확인). 정수를 조건으로 받지 않는 규칙이 기호
+type `bool`, found `int`.', `bool`이면 'Cannot find the symbol `||` for `bool`.'이다(실행 확인). 정수를 조건으로 받지 않는 규칙이 기호
 재사용의 위험을 막아 준다.
 
 #### 예제로 보기: 원칙 F, 이름을 바꾸면 통과한다
@@ -1636,7 +1636,7 @@ print(p.last)
 ```
 
 ```
-CompileError: Expected exclusive access. There is another active borrow to `a`.
+CompileError: This needs exclusive access to `a`, but another borrow of it is alive.
 
 x11_f_name.cy:8:1:
 a << 3
@@ -1683,7 +1683,7 @@ print(apply(|x| x + k, 1))
 ```
 
 ```
-CompileError: Expected argument `fn(int) -> int`, found `Func[fn(int) -> int]`, when calling `fn apply(fn(int) -> int, int) -> int`. The lambda captures `k`, so it is a closure, which `fn(int) -> int` can not hold. Declare the parameter as `Func[fn(int) -> int]`, or `&OpaqueFunc[fn(int) -> int]` if the function only calls it.
+CompileError: Expected argument `fn(int) -> int`, found `Func[fn(int) -> int]`, when calling `fn apply(fn(int) -> int, int) -> int`. The lambda captures `k`, so it is a closure, which `fn(int) -> int` cannot hold. Declare the parameter as `Func[fn(int) -> int]`, or `&OpaqueFunc[fn(int) -> int]` if the function only calls it.
 
 x11_h_step1.cy:6:13:
 print(apply(|x| x + k, 1))
@@ -1710,8 +1710,8 @@ exit=0
 문구는 원인이 된 지역(`k`), 규칙(그 타입은 클로저를 담지 못함), 고칠 표기 둘과 고르는 기준('if the function only calls it')을 담고, 0.5.10의 문구('A
 closure is passed to a `Func[fn(...)]` or a `&OpaqueFunc[fn(...)]` parameter.')에는 원인과 기준이 없었다(실행 확인).
 
-같은 시험에서 떨어지는 예도 있다. 필드 타입을 `Dyn[Shape]`로 적은 `x11_h_dyn_err.cy`는 'The type `Dyn[Shape]` has no size. It can not
-be the type of a field.'에서 끝나 다음에 무엇을 적을지 말하지 않는다. 답은 `^Dyn[Shape]`와 `^Sq{3}`이다.
+같은 시험에서 떨어지는 예도 있다. 필드 타입을 `Dyn[Shape]`로 적은 `x11_h_dyn_err.cy`는 'The type `Dyn[Shape]` has no size.
+It cannot be the type of a field.'에서 끝나 다음에 무엇을 적을지 말하지 않는다. 답은 `^Dyn[Shape]`와 `^Sq{3}`이다.
 
 ```cy
 -- x11_h_dyn_ok.cy
@@ -1759,7 +1759,7 @@ exit=0
 읽는다. 0.5.10과 0.5.13의 차이는 릴리스 셋의 변화가 섞인 것이라 MIR의 몫만은 아니다(9.2절 7의 약 9%와 견주면 더 크다). `use os` 한 줄의 차이가 4.1.1의 lazy
 function bodies가 줄이려는 몫이다. `needsBody`의 주석 (`src/compiler.zig:1462`)은 이 두 줄짜리 프로그램에서 본문 696개를 검사했고 실제로 닿는 것은 약
 120개였다고 적는다. 원칙 I가 사용자 코드에는 적용되지 않는다는 것도 짚어 둔다. 사용자 함수의 본문은 부르지 않아도 모두 검사한다(`fn f() -> int: return true`를 선언만
-해도 'Expected type `int`, got `bool`.', 실행 확인). 시작 비용과 이른 오류가 부딪칠 때 표준 라이브러리는 앞을, 사용자 코드는 뒤를 골랐다.
+해도 'Expected type `int`, found `bool`.', 실행 확인). 시작 비용과 이른 오류가 부딪칠 때 표준 라이브러리는 앞을, 사용자 코드는 뒤를 골랐다.
 
 ### 9.2 원칙끼리의 긴장
 

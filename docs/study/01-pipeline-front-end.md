@@ -188,7 +188,7 @@ pub const Token = extern struct {        // src/tokenizer.zig:174
 
 #### 들여쓰기: `indent` 토큰 하나, DEDENT 없음
 
-줄 머리에서 `tokenizeIndentOne`(645)이 연속된 공백 또는 탭을 세어 `indent` 토큰 하나를 만든다. 탭이면 개수에 `0x80000000`을 OR해 종류를 같은 u32에 싣는다(`pushIndentToken`, 1187). 들여쓰기 0인 줄은 `indent` 토큰이 없다. 공백 뒤 탭처럼 섞이면 `indent` 토큰이 둘 연속으로 나오고, parser가 이를 'Can not mix tabs and spaces for indentation.'으로 거절한다(`src/parser.zig:274`).
+줄 머리에서 `tokenizeIndentOne`(645)이 연속된 공백 또는 탭을 세어 `indent` 토큰 하나를 만든다. 탭이면 개수에 `0x80000000`을 OR해 종류를 같은 u32에 싣는다(`pushIndentToken`, 1187). 들여쓰기 0인 줄은 `indent` 토큰이 없다. 공백 뒤 탭처럼 섞이면 `indent` 토큰이 둘 연속으로 나오고, parser가 이를 'Cannot mix tabs and spaces in the indentation.'으로 거절한다(`src/parser.zig:274`).
 
 #### 문자열 보간
 
@@ -278,7 +278,7 @@ exit=1
 
 parser 쪽 규칙은 세 함수가 나눠 갖는다(코드 판독).
 
-- `parseFirstChildIndent`(`src/parser.zig:498`): `:` 뒤 줄바꿈 다음의 첫 줄 indent가 부모보다 깊어야 블록이 열린다. 아니면 'Block requires an indented child statement. Use the `pass` statement as a placeholder.'
+- `parseFirstChildIndent`(`src/parser.zig:498`): `:` 뒤 줄바꿈 다음의 첫 줄 indent가 부모보다 깊어야 블록이 열린다. 아니면 'Expected an indented statement in the block. Write `pass` for an empty block.'
 - `parseBodyStatements`(384): 첫 문장의 indent가 그 블록의 `reqIndent`가 되고, `cur_indent`를 그 값으로 바꾼 채 문장을 읽는다. 끝나면 `defer`로 되돌린다. 0.5.6부터 `list_depth`(괄호 · 리터럴 중첩 수)도 0으로 되돌린다(389-391): 들여쓴 본문의 문장은 바깥 괄호에 묶이지 않는다.
 - `consumeNextLineIndent`(259): 다음 줄 indent가 `reqIndent`와 같으면 같은 블록의 다음 문장(true), 같은 종류인데 다르면 블록 끝(false). 더 깊은 줄은 호출자가 'Unexpected indentation.'으로 거절한다.
 
@@ -384,7 +384,7 @@ fn chainContinuation(self: *Parser) ?u32 {
 
 조건 (a)의 `case_indent`는 리뷰에서 들어왔다. `parseSwitch`는 `cur_indent`를 case 깊이로 옮기지 않는데, 옮기면 `parseElseStmt` · `parseForElse`의 깊이 비교가 case 깊이의 `else:`를 자기 것으로 볼 수 있어서 별도 필드를 두었다(`project_chain_continuation.md` "리뷰에서 고친 것"). 이 결정 하나가 parser 상태를 하나 늘렸다는 점이 parser 주도 layout의 비용을 잘 보여 준다.
 
-같은 깊이의 `.name` 줄은 체인이 아니라 새 문장이다. 새 문장 `.to_upper()`는 dot literal 호출로 parse되고, 오류는 sema에서 'Can not infer symbol from `.to_upper`.'로 난다(6.4절). 덜 들여 쓴 줄만 parser가 체인 규칙을 설명하는 문구를 낸다(`consumeRootEnd`, 423: 'Unexpected indentation. A line that continues a chain with `.name` is indented deeper than the statement it continues.').
+같은 깊이의 `.name` 줄은 체인이 아니라 새 문장이다. 새 문장 `.to_upper()`는 dot literal 호출로 parse되고, 오류는 sema에서 'Cannot resolve `.to_upper` here. The expected type is unknown, or it has no such member.'로 난다(6.4절). 덜 들여 쓴 줄만 parser가 체인 규칙을 설명하는 문구를 낸다(`consumeRootEnd`, 423: 'Unexpected indentation. A line that continues a chain with `.name` is indented deeper than the statement it continues.').
 
 깨진 것은 하나다: 호출 인자에서 줄 끝을 인자 구분으로 쓴 `f(.red\n    .green)`이 이제 `f(.red.green)`이다. 저장소의 `.cy`에서 `.`으로 시작하는 줄은 0개였다(결정 문서 4번).
 
@@ -464,7 +464,7 @@ print(xs)
 ```
 
 ```
-ParseError: Expected closing brace.
+ParseError: Expected `}`.
 
 x01_newline_list.cy:4:5:
     6
@@ -570,7 +570,7 @@ if (getBinOpPrecedence(rightOp) > op_prec) {          // 오른쪽으로 파고�
 
 `?else` · `!else`는 표에 없다. `parseExprWithLeft`가 따로 처리하고 오른쪽이 식의 나머지를 모두 가진다(`docs/docs.md` 연산자 표). 0.5.5부터 `A || B!T`는 `A || (B!T)`로 읽힐 모호함 때문에 parser가 거절한다(5276).
 
-복합 대입은 토큰이 아니다. tokenizer에 `+=`가 없고, `parseExprWithLeft`가 `+ - * / ~ || && << >>` 뒤에 `=`가 오면 멈추며(5267), 문장 parser가 두 토큰을 `op_assign_stmt`로 묶는다(5907). 그래서 `a + = 2`가 `a += 2`와 같고, `%` · `**`는 그 목록에 없어 `a %= 3`, `a **= 2`가 'Expected right operand.'다(6.8절, 0.4.2 이후 그대로).
+복합 대입은 토큰이 아니다. tokenizer에 `+=`가 없고, `parseExprWithLeft`가 `+ - * / ~ || && << >>` 뒤에 `=`가 오면 멈추며(5267), 문장 parser가 두 토큰을 `op_assign_stmt`로 묶는다(5907). 그래서 `a + = 2`가 `a += 2`와 같고, `%` · `**`는 그 목록에 없어 `a %= 3`, `a **= 2`가 'Expected an operand on the right.'다(6.8절, 0.4.2 이후 그대로).
 
 #### 예제로 보기: precedence climbing의 재귀 추적
 
@@ -778,7 +778,7 @@ exit=0
 세 층(이 절 첫머리의 1 ~ 3)이 그대로 보인다.
 
 - 단항 `-`와 `!`는 층 2(`parseTightTermLeft`)에서 항의 일부로 끝나므로 모든 이항 연산자보다 강하다. `-a ** b`가 `(-a) ** b`인 이유이고, 수학 표기대로 쓰려면 둘째 식처럼 묶어야 한다.
-- `not`은 층 1에서 항을 읽은 뒤 `parseRightExpr2(.and_op, term)`를 부른다. `and`보다 강한 `==`는 흡수하고 `and`는 남긴다. `!a == b`와 `not a == b`의 트리가 다른 것은 두 이름이 다른 층에 있기 때문이다. 타입이 `bool`이면 둘 다 컴파일되고, `!a == b`와 `not a == b`는 둘 다 `a != b`라서 값은 우연히 같다. 수에서는 갈린다. `not 1 < 2`는 `false`로 컴파일되고, `!1 == 2`는 `!1`이 먼저 묶여 '`not` takes a `bool`. Found `int`.'다(실행 확인).
+- `not`은 층 1에서 항을 읽은 뒤 `parseRightExpr2(.and_op, term)`를 부른다. `and`보다 강한 `==`는 흡수하고 `and`는 남긴다. `!a == b`와 `not a == b`의 트리가 다른 것은 두 이름이 다른 층에 있기 때문이다. 타입이 `bool`이면 둘 다 컴파일되고, `!a == b`와 `not a == b`는 둘 다 `a != b`라서 값은 우연히 같다. 수에서는 갈린다. `not 1 < 2`는 `false`로 컴파일되고, `!1 == 2`는 `!1`이 먼저 묶여 '`not` takes a `bool`, found `int`.'다(실행 확인).
 - `(b) * c`에서 묶음은 층 1이 항으로 끝낸다. F-154가 이 자리였다.
 - 비교는 연쇄하지 않는다. `a == b == c`는 `(a == b) == c`이고, Python의 `a == b and b == c`가 아니다.
 - 범위는 가장 약해서 `0..n + 1`이 `0..(n + 1)`이다.
@@ -788,7 +788,7 @@ exit=0
 
 - symbol 리터럴은 0.4.7에 `@usd`에서 `symbol.usd`로 바뀌었다. 이것은 lexer · parser의 리터럴이 아니다. parser에게 `symbol.usd`는 보통의 `accessExpr`이고, sema가 왼쪽이 `symbol` 타입 심볼이면 리터럴로 바꾼다(`src/sema_access.zig:758`, `error.Name`과 같은 경로). 옛 `@usd`는 tokenizer가 여전히 `at_ident`로 읽고 sema가 고치는 법을 말한다('Undeclared `@usd`. A symbol literal is written `symbol.usd`.', `src/sema_lit.zig:880`). 문법을 늘리지 않고 이름 해석으로 리터럴 꼴을 얻은 선택이다. 대가는 `symbol`이라는 이름의 지역 변수가 타입을 가린다는 점이다(`docs/releases/0.4.7.md`).
 - dot literal(`.red`)은 `.`과 이름이 붙어 있어야 한다(0.4.6). parser가 `.`부터 이름 끝까지를 원문으로 잡아 공백이 값에 들어갔기 때문이다. 지금 문구는 'Expected the name right after `.`.'(4638).
-- 키워드 처리는 여전히 고르지 않다. `struct := 1`, `void := 1`은 통과하고 `scope := 1`은 'Unknown token: scope_k', `spawn := 1`은 'Expected a function call after `spawn`.'이다(6.7절). `parseTightTermLeft`가 `struct_k` · `void_k`를 식 자리에서 이름처럼 받기 때문이다(코드 판독). 0.4.2의 F-78이 지적한 그대로 남아 있다(O-6). 다만 0.5.11이 매뉴얼 쪽을 맞췄다. `docs/docs.md` "Keywords."는 이제 예약어 35개를 tokenizer와 맞춰 나열하고, `struct` · `void` · `self` · `Self`는 문맥 키워드, `error`는 이름으로 쓸 수 있는 리터럴로 적는다. 그래서 `struct := 1`이 통과하는 것은 이제 문서화된 동작이다. 반대 방향의 예외는 0.5.13에 하나 생겼다. `spawn`은 키워드지만 메서드 이름과 `.` 뒤 이름으로는 쓸 수 있다(`fn (&T) spawn(...)`, `s.spawn(...)`, `src/parser.zig:981-984`, 6.15절). `Scope.spawn` 때문이다.
+- 키워드 처리는 여전히 고르지 않다. `struct := 1`, `void := 1`은 통과하고 `scope := 1`은 'Unknown token: scope_k.', `spawn := 1`은 'Expected a function call after `spawn`.'이다(6.7절). `parseTightTermLeft`가 `struct_k` · `void_k`를 식 자리에서 이름처럼 받기 때문이다(코드 판독). 0.4.2의 F-78이 지적한 그대로 남아 있다(O-6). 다만 0.5.11이 매뉴얼 쪽을 맞췄다. `docs/docs.md` "Keywords."는 이제 예약어 35개를 tokenizer와 맞춰 나열하고, `struct` · `void` · `self` · `Self`는 문맥 키워드, `error`는 이름으로 쓸 수 있는 리터럴로 적는다. 그래서 `struct := 1`이 통과하는 것은 이제 문서화된 동작이다. 반대 방향의 예외는 0.5.13에 하나 생겼다. `spawn`은 키워드지만 메서드 이름과 `.` 뒤 이름으로는 쓸 수 있다(`fn (&T) spawn(...)`, `s.spawn(...)`, `src/parser.zig:981-984`, 6.15절). `Scope.spawn` 때문이다.
 
 #### 예제로 보기: `symbol`을 가리는 지역
 
@@ -843,7 +843,7 @@ parser의 모든 오류는 `reportErrorAtSrc`(`src/parser.zig:3668`)를 지난�
 - 구문 오류가 하나라도 있으면 sema를 돌리지 않는다. 부분 트리로 검사하면 빠진 선언 때문에 가짜 'Undeclared'가 난다.
 - 토큰 오류는 tokenizer가 멈추므로 여전히 하나다.
 
-한계는 식이 줄을 넘을 수 있다는 문법 자체에서 온다. `return 1 +` 뒤의 빈 줄과 `fn g() -> int:`는 연산자 뒤 줄 잇기로 `1 + fn g...`이 되고, 오류는 `fn` 뒤에서 'Expected open parenthesis.'로 난다(6.9절). 같은 구조의 함정이 Python에는 없다(Python lexer는 괄호 밖의 줄 끝을 항상 NEWLINE으로 낸다).
+한계는 식이 줄을 넘을 수 있다는 문법 자체에서 온다. `return 1 +` 뒤의 빈 줄과 `fn g() -> int:`는 연산자 뒤 줄 잇기로 `1 + fn g...`이 되고, 오류는 `fn` 뒤에서 'Expected `(`.'로 난다(6.9절). 같은 구조의 함정이 Python에는 없다(Python lexer는 괄호 밖의 줄 끝을 항상 NEWLINE으로 낸다).
 
 복구 모드는 CLI에서 켤 수 없다. `cl_vm_set_error_recovery`(`src/lib.zig:731`)를 부르는 호스트와 `cyber-lsp`만 쓴다.
 
@@ -868,7 +868,7 @@ print(w w)
 ```
 
 ```
-ParseError: Expected right operand.
+ParseError: Expected an operand on the right.
 
 x01_recover.cy:3:12:
     if x > :
@@ -1079,7 +1079,7 @@ zero
 공백 4칸 블록 안에서 셋째 줄만 탭이다(`e02b_tabs.cy`: `fn f() -> int:` / 공백 4칸 `x := 1` / 탭 `return x` / `print(f())`).
 
 ```text
-ParseError: Expected spaces for indentation.
+ParseError: Expected spaces for the indentation.
 
 $EX/e02b_tabs.cy:3:2:
 	return x
@@ -1089,7 +1089,7 @@ $EX/e02b_tabs.cy:3:2:
 반대로 탭 블록 안의 공백 줄(`e02c_tabs_rev.cy`):
 
 ```text
-ParseError: Expected tabs for indentation.
+ParseError: Expected tabs for the indentation.
 
 $EX/e02c_tabs_rev.cy:3:5:
     return x
@@ -1173,7 +1173,7 @@ print(f())
 ```
 
 ```text
-CompileError: Can not infer symbol from `.to_upper`.
+CompileError: Cannot resolve `.to_upper` here. The expected type is unknown, or it has no such member.
 
 $EX/e05b_chain_stmt_depth.cy:3:5:
     .to_upper()
@@ -1196,7 +1196,7 @@ print(f(2))
 ```
 
 ```text
-ParseError: Expected case or else block.
+ParseError: Expected a `case` or an `else` block.
 
 $EX/e05_chain_switch.cy:6:9:
         .len()
@@ -1272,9 +1272,9 @@ usd
 
 | 파일 · 소스 | 첫 줄 | 위치 |
 |---|---|---|
-| `e09a`: `x := 1_` | 'ParseError: Expected end of line or file. Got underscore.' | 1:7 |
-| `e09b`: `x := 0x_ff` | 'ParseError: Expected end of line or file. Got ident.' | 1:8 |
-| `e09c`: `x := 1e_5` | 'TokenError: Expected number.' | 1:8 |
+| `e09a`: `x := 1_` | 'ParseError: Expected the end of the line or file, found underscore.' | 1:7 |
+| `e09b`: `x := 0x_ff` | 'ParseError: Expected the end of the line or file, found ident.' | 1:8 |
+| `e09c`: `x := 1e_5` | 'TokenError: Expected a number.' | 1:8 |
 | `e09d`: `print(@usd)` | 'CompileError: Undeclared `@usd`. A symbol literal is written `symbol.usd`.' | 1:7 |
 | `e09e`: `var x E = .  a` | 'ParseError: Expected the name right after `.`.' | 3:11 |
 
@@ -1285,7 +1285,7 @@ usd
 | 파일 · 소스 | 결과 |
 |---|---|
 | `e12`: `struct := 1` / `void := 2` / `print(struct + void)` | `3` |
-| `e12b`: `scope := 1` | 'ParseError: Unknown token: scope_k' (1:1) |
+| `e12b`: `scope := 1` | 'ParseError: Unknown token: scope_k.' (1:1) |
 | `e12c`: `spawn := 1` | 'ParseError: Expected a function call after `spawn`.' (1:1) |
 
 ### 6.8 우선순위와 결합
@@ -1355,7 +1355,7 @@ print(a)
 26
 ```
 
-`a %= 3`(`e13b`)은 'ParseError: Expected right operand.'(2:4), `a **= 2`(`e13c`)도 같은 문구(2:5)다.
+`a %= 3`(`e13b`)은 'ParseError: Expected an operand on the right.'(2:4), `a **= 2`(`e13c`)도 같은 문구(2:5)다.
 
 ### 6.9 오류 하나(CLI) 대 오류 전부(복구 모드)
 
@@ -1376,7 +1376,7 @@ z := 3
 CLI:
 
 ```text
-ParseError: Expected open parenthesis.
+ParseError: Expected `(`.
 
 $EX/e10_multi_error.cy:4:4:
 fn g() -> int:
@@ -1386,9 +1386,9 @@ fn g() -> int:
 같은 커밋(`adade453`)으로 빌드한 `cyber-lsp`(macOS, ReleaseSafe)에 `initialize` · `didOpen`을 보내고 첫 `publishDiagnostics`를 받았다(`ex/01/lsp_diag.py`, positionEncoding `utf-8`). 결과는 0.5.10 판과 같다.
 
 ```text
-4:4 Expected open parenthesis.
+4:4 Expected `(`.
 5:12 Expected `)`.
-9:3 Expected closing parenthesis.
+9:3 Expected `)`.
 ```
 
 첫 오류는 `return 1 +`가 빈 줄을 건너 `fn g() -> int:`를 오른쪽 피연산자로 삼아 생겼다(4.8절의 한계). 둘째는 `x := (2`, 셋째는 `print(f(`가 다음 줄의 `y`를 인자로 읽고 `:=`에서 멈춘 것이다.
@@ -1396,8 +1396,8 @@ fn g() -> int:
 줄이 서로를 삼키지 않는 꼴(`e10b_multi_error_clean.cy`: `if 1 2:`, `x := 1 )`, `h := [1`):
 
 ```text
-2:10 Expected colon after if condition.
-7:12 Expected end of line or file. Got right_paren.
+2:10 Expected `:`.
+7:12 Expected the end of the line or file, found right_paren.
 10:8 Expected `]`.
 ```
 
@@ -1448,7 +1448,7 @@ print("한글한글") 1+
 ```
 
 ```text
-ParseError: Expected end of line or file. Got dec.
+ParseError: Expected the end of the line or file, found dec.
 
 $EX/e14_column.cy:1:23:
 print("한글한글") 1+
@@ -1501,7 +1501,7 @@ case_ := .red
 print(xs.len())
 ```
 
-2칸 들여쓰기가 4칸이 되고, 체인 잇기 줄은 문장 기준 들여쓰기를 지킨다. `.red`는 어떤 enum에도 맞지 않지만 formatter는 sema를 돌리지 않으므로 그대로 둔다. 구문 오류가 있는 파일은 거절한다: `cyber fmt --stdout e10_multi_error.cy`는 '$EX/e10_multi_error.cy:4:4: error: Expected open parenthesis.', 종료 코드 1. 0.5.13의 `for ds   |&&d|:` / 2칸 `d+=10`(`e19c_fmt.cy`)도 `for ds |&&d|:` / 4칸 `d += 10`으로 나온다. parser가 이 루프를 색인 반복으로 풀어 쓰지만(4.7절) formatter는 토큰을 다시 내보내므로 원본 꼴이 남고, 검증은 양쪽을 같은 parser로 푼 트리끼리 비교하므로 통과한다.
+2칸 들여쓰기가 4칸이 되고, 체인 잇기 줄은 문장 기준 들여쓰기를 지킨다. `.red`는 어떤 enum에도 맞지 않지만 formatter는 sema를 돌리지 않으므로 그대로 둔다. 구문 오류가 있는 파일은 거절한다: `cyber fmt --stdout e10_multi_error.cy`는 '$EX/e10_multi_error.cy:4:4: error: Expected `(`.', 종료 코드 1. 0.5.13의 `for ds   |&&d|:` / 2칸 `d+=10`(`e19c_fmt.cy`)도 `for ds |&&d|:` / 4칸 `d += 10`으로 나온다. parser가 이 루프를 색인 반복으로 풀어 쓰지만(4.7절) formatter는 토큰을 다시 내보내므로 원본 꼴이 남고, 검증은 양쪽을 같은 parser로 푼 트리끼리 비교하므로 통과한다.
 
 ### 6.14 Cyber 코드에서 AST 보기: `cy.parse`
 

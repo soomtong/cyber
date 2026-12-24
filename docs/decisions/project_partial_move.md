@@ -37,11 +37,11 @@
    'Cannot move a member out of `Res`. The type has a custom `@deinit`.'). 부분 파괴가 `@deinit`과 양립하지 않기 때문이다(core 템플릿의 기존 규칙을 sema 오류로 앞당김).
 4. 옮기는 멤버의 상태 범위 전체를 false로 만든다. 범위는 접근 경로의 가장 바깥 필드 접근(choice 페이로드 언랩 뒤면 그 다음 필드)의 `fieldStateLen`이다.
    멤버 읽기는 `state_offset`을 누적하고 "범위 안에 살아 있는 상태가 하나라도 있으면" 통과한다. 그래서 중첩 멤버 하나를 옮긴 뒤 형제 멤버와 바깥 멤버는 읽을 수 있고,
-   통째로 옮긴 멤버의 하위 멤버는 'Member is no longer alive.'다.
+   통째로 옮긴 멤버의 하위 멤버는 'This member was moved and is no longer alive.'다.
 5. 부분 이동된 값은 통째로 쓸 수 없다. 범위에 죽은 상태가 하나라도 있으면 복사(`sema_copy`) · 빌림(`semaBorrow` · `sema_ex_borrow2`)이
    'Cannot copy|borrow a partially moved value.', 통째 `move`는 'Cannot move a partially moved value.'다. 멤버 접근과 재대입(기존 규칙, 같은 블록에서만)은 그대로다.
 6. 옮겨 나간 멤버에 대입하면 그 멤버가 되살아난다(2026-11-09, F-79). 옛 값은 파괴하지 않고 상태 칸을 true로 돌리며, 모든 칸이 살아나면 변수는 다시 온전하다.
-   변수가 선언된 블록 안에서만 된다('Can only assign to a moved member of a variable declared in the same block.'). 아래 설계 메모.
+   변수가 선언된 블록 안에서만 된다('A moved member can only be assigned in the block that declares its variable.'). 아래 설계 메모.
 7. 빌림 · 포인터를 거친 멤버는 옮길 수 없다. `r := &f; move r.b`, `fn take(f &&Foo): return move f.b`는
    'Cannot move a member from a borrow. Move it from the variable that owns the value.', raw 포인터를 거치면
    'Cannot move a member from a pointer.'다. 빌림 · 포인터 뒤의 값은 그 지역이 소유하지 않으므로 멤버가 그 자리에 남는다.
@@ -97,7 +97,7 @@ Rust는 한 단계 더 허용한다. 옮겨 나간 필드에 `a.name = ...`로 �
 - 죽은 칸이 하나라도 있으면 옛 값을 파괴하지 않고 `set_field`만 내보낸 뒤 그 칸들을 true로 돌린다. 멤버의 일부 칸만 살아 있으면(`s := move o.inner.s; o.inner = Inner{..}`) 새 함수
   `sema_call_partial_destruct_member`가 그 멤버의 주소에 `@partial_destruct(Inner, layout)`을 불러 산 멤버(`t`)만 파괴한다. 옮겨 나간 멤버는 새 소유자의 것이다.
 - 되살린 뒤 변수의 모든 칸이 true면 `var_active_struct_fields`에서 빼고 `has_inactive_struct_fields = false`. 변수는 다시 온전하므로 통째 복사 · 빌림 · 이동이 된다.
-- 변수가 선언된 블록 안에서만 되살릴 수 있다('Can only assign to a moved member of a variable declared in the same block.'). 통째 재대입과 같은 규칙이고 이유도 같다. `if` 안에서 되살리면
+- 변수가 선언된 블록 안에서만 되살릴 수 있다('A moved member can only be assigned in the block that declares its variable.'). 통째 재대입과 같은 규칙이고 이유도 같다. `if` 안에서 되살리면
   블록 끝의 상태가 분기에 따라 달라져 런타임 drop flag가 필요해진다. move 자체가 선언 블록에서만 되므로 "선언 블록 = move 블록 = 되살리기 블록"이다.
 - 산 멤버에 대입하는 것은 이전과 같다(옛 값 파괴 뒤 저장). 죽은 멤버의 하위 멤버에 대입(`inner := move o.inner; o.inner.s = 'x'`)은 수신자 `o.inner` 평가에서 'Member is no longer alive.'다.
   죽은 멤버를 읽는 복합 대입(`p.a += x`)도 읽기 쪽에서 같은 오류다.

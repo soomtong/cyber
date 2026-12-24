@@ -118,7 +118,7 @@ fn new_vm() -> cy.VM:
 - `App`은 자식에게 읽기 전용이다. `config.reload`는 공유되므로 `cyber -r`의 REPL에서 URL import가 다시 받아진다. http client도
   공유한다(부모는 자식의 eval 동안 멈춰 있다).
 - `mod_uris`에 `eval` 같은 이름을 넣지 않았다. 부모의 resolver까지 바뀌기 때문이다. 대신 `child_resolver`가 main 청크의 uri를
-  파일로 보지 않는다. `resolver`에 그대로 넘기면 `realpath('eval')`이 실패해 모든 입력이 'Import path does not exist: `eval`'이 된다.
+  파일로 보지 않는다. `resolver`에 그대로 넘기면 `realpath('eval')`이 실패해 모든 입력이 'The import path `eval` does not exist.'이 된다.
 - 모듈 소스의 allocator: `loader`가 파일 · URL 소스를 `App.alloc`으로 읽었는데, VM은 `manage_src` 소스를 자기 allocator로 푼다.
   CLI의 VM에서는 둘이 같지만 자식 VM(`C.vm_init()`의 기본 allocator)에서는 다르다. `loader`가 `C.vm_allocator(vm)`으로 읽게 했다.
   고치기 전에는 세션의 `use a 'a.cy'` 뒤 'free(): invalid pointer'였다.

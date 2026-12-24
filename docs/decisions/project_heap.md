@@ -44,6 +44,6 @@ karan Graph 예제(`examples/shortest_path.cy`의 Dijkstra, `examples/spanning_t
 
 ## 알게 된 것
 
-- `sink`는 매개변수 수식어(`sink T`)라 메서드 이름으로 쓸 수 없다('ParseError: Expected ident.').
+- `sink`는 매개변수 수식어(`sink T`)라 메서드 이름으로 쓸 수 없다('ParseError: Expected a name.').
 - 검사를 따로 함수(`Self.check()`)로 두면 그 함수가 특수화되기 전에 본문의 다른 오류가 먼저 나온다. 진입 메서드 맨 앞에 `#if`로
   둔다.

@@ -20,7 +20,7 @@
 2. 지연 평가: 결과를 돌 때만 제너레이터를 재개한다. 끝없는 제너레이터에도 쓴다.
 3. 결과는 제너레이터를 공유한다(Python `islice` 쪽). 변수에 담긴 제너레이터는 꺼낸 값 뒤에서 이어 간다(Rust의 `by_ref()`가
    따로 필요 없다). 결과만 들고 있던 제너레이터는 결과가 사라질 때 끝난다(`Generator.@deinit`).
-4. 원본이 먼저 끝나면 그보다 적게 내고, 마지막 값 뒤의 `next`는 계속 `none`이다(원본의 'Generator is already done.' panic을 내지
+4. 원본이 먼저 끝나면 그보다 적게 내고, 마지막 값 뒤의 `next`는 계속 `none`이다(원본의 'The generator is already done.' panic을 내지
    않는다).
 5. 음수 `n`은 panic 'Expected a count of 0 or more, found -1.'(Python과 같이 오류, 조용히 0개로 보지 않는다).
 6. `GeneratorTake`는 `NoCopy`가 아니다. 복사본은 같은 제너레이터를 공유하고 남은 개수는 따로 센다.

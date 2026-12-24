@@ -23,7 +23,7 @@ deny 셋은 구문을 하나씩 막을 뿐이라 컴파일 타임 I/O라는 효�
 2. `deny_ffi`를 켜면 스크립트 chunk의 호출은 컴파일 오류 '`meta.load` is not allowed. The host disabled C FFI for this script
    (`deny_ffi`), ...'. `deny_ffi`는 이미 "호스트 프로세스의 권한에 닿는 길"(extern, `use c`, `cy.VM`)을 막는 설정이라 새 설정을
    만들지 않았다. 내장 모듈의 호출은 막지 않는다(지금 쓰는 곳은 없다).
-3. 없는 파일 등 읽기 실패는 Zig 오류 trace 대신 '`meta.load` can not read `x`: FileNotFound.' 컴파일 오류다.
+3. 없는 파일 등 읽기 실패는 Zig 오류 trace 대신 '`meta.load` cannot read `x`: FileNotFound.' 컴파일 오류다.
 4. 기준은 가져온 모듈 안에서도 메인 소스 폴더다. uri가 절대 경로가 아니면(라이브러리 호스트의 `scripts/turn.cy`, URL, `main`)
    'Cannot determine root path.'다. 전에는 `openDirAbsolute`의 단언이 Debug · ReleaseSafe 호스트를 멈췄다.
 

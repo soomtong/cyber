@@ -100,7 +100,7 @@ fn never_called() -> int:
 ```
 
 ```
-CompileError: Can not apply `+` to `str` and `int`. To join them, write `'xy%{1}'`.
+CompileError: Cannot apply `+` to `str` and `int`. To join them, write `'xy%{1}'`.
 
 x00_check_first.cy:4:19:
     return 'xy' + 1
@@ -110,7 +110,7 @@ exit=1
 
 `first`가 찍히지 않았다. 같은 모양의 Python 프로그램은 `first`를 찍고, `never_called`를 부르지 않으므로 끝까지 정상 종료한다. Perl과 셸도 이런 타입 오류를 실행 전에 말하지 않는다. 사용자 청크는 lazy body 대상이 아니라서(위 문단) 도달 여부와 무관하게 `performChunkSema`가 본문을 본다. 스크립트에서 이 차이가 큰 곳은 부작용의 원자성이다. 파일을 지우는 첫 문장 뒤의 오타가 "반쯤 실행된 스크립트"를 만들지 않는다. 다만 막는 것은 컴파일 오류뿐이고, panic과 처리하지 않은 `error`는 앞 문장의 부작용이 남은 뒤에 난다.
 
-`fn main()`과 최상위 문장을 섞는 것도 같은 단계에서 거부된다. `fn main(): ...` 아래에 `print('top')`을 두면 'Body statement is not allowed when main function is declared.'다(`src/sema.zig:909`, 실행 확인). 두 진입점의 실행 순서를 규칙으로 정하는 대신 하나만 허용한 것이다.
+`fn main()`과 최상위 문장을 섞는 것도 같은 단계에서 거부된다. `fn main(): ...` 아래에 `print('top')`을 두면 'A program with a `main` function cannot have statements or local variables at the top level. Move this into `main`.'다(`src/sema.zig:909`, 실행 확인). 두 진입점의 실행 순서를 규칙으로 정하는 대신 하나만 허용한 것이다.
 
 ### 4.2 문법 표면
 
@@ -181,7 +181,7 @@ if xs:
 ```
 
 ```
-CompileError: Expected type `bool`, got `[]int`.
+CompileError: Expected type `bool`, found `[]int`.
 
 x00_truthy.cy:3:4:
 if xs:
@@ -434,7 +434,7 @@ print(r.*)
 ```
 
 ```
-CompileError: Expected exclusive access. There is another active borrow to `a`.
+CompileError: This needs exclusive access to `a`, but another borrow of it is alive.
 
 x00_scope_hold.cy:8:1:
 a.append('two')
@@ -442,7 +442,7 @@ a.append('two')
 exit=1
 ```
 
-호출자가 보는 것은 시그니처뿐이다. `first`의 본문을 다시 분석하지 않고도 "결과는 첫 인자의 owner에 대한 borrow"로 계수를 올린다. 정의 쪽은 그 약속을 지키는지만 검사한다. 본문이 `return &b[0]`이면 'Expected to return a borrow from the same scope as `a`.'다(`src/sema_borrow.zig:178`, 실행 확인).
+호출자가 보는 것은 시그니처뿐이다. `first`의 본문을 다시 분석하지 않고도 "결과는 첫 인자의 owner에 대한 borrow"로 계수를 올린다. 정의 쪽은 그 약속을 지키는지만 검사한다. 본문이 `return &b[0]`이면 'The returned borrow must point to what the `scope` parameter `a` borrows.'다(`src/sema_borrow.zig:178`, 실행 확인).
 
 둘 가운데 긴 쪽을 돌려주는 함수, 곧 Rust lifetime 설명의 표준 예제인 `longest<'a>(x: &'a str, y: &'a str) -> &'a str`는 쓸 수 없다.
 
@@ -454,7 +454,7 @@ fn longer(scope a &[]str, scope b &[]str) -> scope &str:
 ```
 
 ```
-CompileError: Expected only one parameter with the `scope` modifier.
+CompileError: Only one parameter can have the `scope` modifier.
 
 x00_scope_two.cy:2:33:
 fn longer(scope a &[]str, scope b &[]str) -> scope &str:
@@ -491,7 +491,7 @@ print(f(xs.len()))
 ```
 
 ```text
-CompileError: Expected exclusive access. There is another active borrow to `xs`.
+CompileError: This needs exclusive access to `xs`, but another borrow of it is alive.
 
 03_lastuse_shadow.cy:4:1:
 xs.append(4)
@@ -518,7 +518,7 @@ for h.xs |x|:
 ```
 
 ```text
-panic: Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+panic: Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 
 15_exclusivity.cy:7:5 reset:
     g.xs = {}
@@ -540,7 +540,7 @@ print(r.*)
 ```
 
 ```text
-panic: Cannot change `b.*` while a local borrows `a.*[0]`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.
+panic: Cannot change `b.*` while a local borrows `a.*[0]`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 
 18_local_borrow.cy:5:5 main:
     b.* << i
@@ -930,7 +930,7 @@ Meters{4.5}
 true
 ```
 
-`find(OrderId{42})`는 'Expected argument `UserId`, found `OrderId`, when calling `fn find(UserId) -> str`.', `Meters`끼리의 `*`는 'Can not find the symbol `*` for `Meters`.'다(실행 확인).
+`find(OrderId{42})`는 'Expected argument `UserId`, found `OrderId`, when calling `fn find(UserId) -> str`.', `Meters`끼리의 `*`는 'Cannot find the symbol `*` for `Meters`.'다(실행 확인).
 
 비교. Haskell `newtype`도 표현이 같고 검사에서만 구분되지만, `GeneralizedNewtypeDeriving`으로 type class 인스턴스를 통째로 가져올 수 있다. Cyber의 `with Ops`는 연산자 단위로 고른다는 점에서 F#의 units of measure보다 약하고(단위 대수가 없다: `Meters * Meters`가 `Meters²`가 되지 않는다) Rust newtype + 수동 `impl Add`보다 짧다. Modula-3 `BRANDED`는 참조 타입에만 붙는 표지이고, TypeScript의 branded type은 교차 타입으로 흉내 낸 관용구다. Cyber는 값 타입에 붙인다. private 필드(`type Email(-str)`)와 모듈의 검사 함수로 smart constructor 패턴을 만든다. 02장.
 
@@ -993,9 +993,9 @@ Rust의 default method 본문도 구현 타입의 필드를 보지 못한다. �
 
 | 코드 | 오류 |
 |---|---|
-| `fn f(s Dyn[Shape]) -> float:` | 'The type `Dyn[Shape]` has no size. It can not be the type of a parameter. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.' |
-| `var xs []Shape = {}` | 'The trait `Shape` is not the type of a value. It can not be held by `[]Shape`. Use a reference `^Dyn[Shape]`.' |
-| `fn f(x Any):` | '`Any` is not the type of a value. It can not be the type of a parameter. It only constrains a template parameter, such as `[T Any]`. A function parameter of any type is written `x %T`.' |
+| `fn f(s Dyn[Shape]) -> float:` | 'The type `Dyn[Shape]` has no size. It cannot be the type of a parameter. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.' |
+| `var xs []Shape = {}` | 'The trait `Shape` is not the type of a value. It cannot be held by `[]Shape`. Use a reference `^Dyn[Shape]`.' |
+| `fn f(x Any):` | '`Any` is not the type of a value. It cannot be the type of a parameter. It only constrains a template parameter, such as `[T Any]`. A function parameter of any type is written `x %T`.' |
 
 trait 이름을 이름 있는 함수의 파라미터 타입으로 쓰는 것(`fn less(a Shape, b Shape)`)은 전처럼 generic 함수다(`docs/releases/0.5.13.md` "타입", 기록 인용).
 
@@ -1090,7 +1090,7 @@ print(info[Circle](Circle{r=1}))
 4.0
 ```
 
-`info[int](1)`은 '`int` does not implement `Shape`, which the parameter requires.'(`src/cte.zig:1759`), 제약 없는 `total[int]`은 본문에서 'Can not find the symbol `area` in `int`.'와 함께 'While specializing `total[int]` here:'로 호출 자리를 짚는다(둘 다 실행 확인). C++20 concepts와 같은 모델이다: 제약은 호출 쪽 술어이고 템플릿 정의는 검사하지 않는다. Rust trait bound나 Haskell type class처럼 "본문이 bound만으로 타입 검사된다"(parametricity의 근거)는 성질이 없으므로, 제약은 문서와 오류 문구의 도구이지 추상화 경계가 아니다. 02장, 03장.
+`info[int](1)`은 '`int` does not implement `Shape`, which the parameter requires.'(`src/cte.zig:1759`), 제약 없는 `total[int]`은 본문에서 'Cannot find the symbol `area` in `int`.'와 함께 'While specializing `total[int]` here:'로 호출 자리를 짚는다(둘 다 실행 확인). C++20 concepts와 같은 모델이다: 제약은 호출 쪽 술어이고 템플릿 정의는 검사하지 않는다. Rust trait bound나 Haskell type class처럼 "본문이 bound만으로 타입 검사된다"(parametricity의 근거)는 성질이 없으므로, 제약은 문서와 오류 문구의 도구이지 추상화 경계가 아니다. 02장, 03장.
 
 #### 예제로 보기: 매개변수 순서가 추론을 정한다
 
@@ -1132,7 +1132,7 @@ n2
 exit=0
 ```
 
-`apply(2, |v| 'n%{v}')`에서 `T`는 첫 인자가 `int`로 묶고, 그 덕에 `v`의 타입이 정해져 본문을 검사할 수 있고, 본문의 타입 `str`이 `U`를 묶는다. `twice(1.5, 2)`의 `2`는 이미 `float`로 정해진 `T`를 목표 타입으로 받아 `2.0`이 된다. 인자를 뒤집은 `twice(2, 1.5)`는 첫 인자가 `T`를 `int`로 굳히므로 'Expected type `int`. Found `float`.'다(실행 확인). 두 인자의 공통 타입을 찾는 언어라면 두 호출이 같은 결과를 낸다. Cyber는 한 번 묶은 변수를 다시 열지 않으므로 추론이 인자 수에 선형이고 오류 위치가 언제나 인자 하나를 가리키지만, 대칭인 연산이 비대칭이 된다. 고차 함수를 새로 설계한다면 lambda의 매개변수 타입을 정하는 인자를 언제나 lambda보다 앞에 두어야 한다.
+`apply(2, |v| 'n%{v}')`에서 `T`는 첫 인자가 `int`로 묶고, 그 덕에 `v`의 타입이 정해져 본문을 검사할 수 있고, 본문의 타입 `str`이 `U`를 묶는다. `twice(1.5, 2)`의 `2`는 이미 `float`로 정해진 `T`를 목표 타입으로 받아 `2.0`이 된다. 인자를 뒤집은 `twice(2, 1.5)`는 첫 인자가 `T`를 `int`로 굳히므로 'Expected type `int`, found `float`.'다(실행 확인). 두 인자의 공통 타입을 찾는 언어라면 두 호출이 같은 결과를 낸다. Cyber는 한 번 묶은 변수를 다시 열지 않으므로 추론이 인자 수에 선형이고 오류 위치가 언제나 인자 하나를 가리키지만, 대칭인 연산이 비대칭이 된다. 고차 함수를 새로 설계한다면 lambda의 매개변수 타입을 정하는 인자를 언제나 lambda보다 앞에 두어야 한다.
 
 ### 4.10 lambda: copy capture와 블록 결과 추론
 

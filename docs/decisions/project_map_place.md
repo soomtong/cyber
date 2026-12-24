@@ -23,14 +23,14 @@
 
 1. `m[k]`가 바꾸는 자리에 오면(메서드 호출의 수신자, 필드 대입, `+=` 같은 복합 대입) 맵 안의 값을 바꾼다. Map · HashMap에
    `@index_addr(key) -> scope &V`를 두어 `sema_access.semaIndexExpr`가 이미 쓰던 `@index_addr` 우선 경로를 탄다. 읽기
-   (`v := m[k]`, 인자)는 전처럼 복사다. 없는 키는 전처럼 `panic: MissingKey`.
+   (`v := m[k]`, 인자)는 전처럼 복사다. 없는 키는 전처럼 `panic: The map does not have this key.`.
 2. `m[k] += x`도 맵 안의 값에 바로 더한다(키를 한 번 찾는다). `@set_index`로 다시 넣지 않는다.
 3. `get_or_put(key, val) -> scope &&V`: 키가 없으면 `val`을 넣고, 맵 안의 값을 빌려 준다. Python `setdefault`, Rust
    `entry().or_insert()`, Zig `getOrPutValue`와 같다. 이름은 Zig를 따랐다. `counts.get_or_put(w, 0).* += 1`,
    `index.get_or_put(word, {}).append(p)`.
 4. 맵을 바꾸는 메서드(`@set_index` · `set` · `remove` · `try_remove` · `clear`와 내부 `grow` · `resize`)는 수신자를 `&&`로 받는다.
    전에는 `&`라 `r := &m['a']` 뒤 `m.remove('a')`가 컴파일되어 `r`이 해제된 값을 가리킬 수 있었다. 이제 빌림 검사가
-   'Expected exclusive access. There is another active borrow to `m`.'으로 막는다(`get_or_put`의 결과도 같다).
+   'This needs exclusive access to `m`, but another borrow of it is alive.'으로 막는다(`get_or_put`의 결과도 같다).
 5. 따라서 `^Map`을 바꿀 때는 `^Array`처럼 `.*`를 쓴다(`m.*[k] = v`). `&Map` 매개변수로 받은 맵은 키를 넣거나 빼거나 관리되는
    값을 바꿀 수 없고 `&&Map`으로 받는다. 관리되지 않는 값을 제자리에서 바꾸는 것(`m['a'] += 2`, `int` 값)은 `&Array`의
    `a[0] = 5`처럼 공유 빌림으로도 된다: 맵의 모양이 그대로라 다른 빌림이 가리키는 곳이 사라지지 않는다(리뷰에서 확인, 2026-12-03).
@@ -39,12 +39,12 @@
    (`sema_move.takeGlobal`). `G[k] += v`는 1번의 자리 경로라 꺼내지 않는다. `G[k].append(v)`처럼 원소 자리를 꺼낼 때는
    키를 먼저 숨은 지역에 계산해 두고, 자리는 인자를 계산한 뒤와 되돌릴 때 다시 찾는다(8번).
 7. `for maps |m|:`처럼 `NoCopy` 원소를 복사하는 순회의 오류를 빌려 쓰라는 안내로 바꿨다:
-   '`Map[int, int]` can not be copied into `m` (`NoCopy`). Borrow each element instead: write `&m` in the capture.'
+   '`Map[int, int]` cannot be copied into `m` (`NoCopy`). Borrow each element instead: write `&m` in the capture.'
 
 8. 평가 순서(코드 리뷰, 2026-12-03): 키는 소스 순서대로 인자보다 먼저 계산하고, 자리(맵 · 리스트의 버퍼 안 주소)는 인자와
    `+=`의 오른쪽을 계산한 뒤에 찾는다. 인자나 오른쪽이 맵에 넣어 버퍼가 옮겨지면 전에 찾은 자리는 해제된 메모리였다
    (`m['a'] += ins(&&m)`가 1, 전역 `G['a'].append(grow())`가 panic). Python `d[k] += f()`와 같은 결과(읽고, `f`, 다시 찾아
-   쓴다)다. 인자가 키를 지우면 자리를 찾을 때 `panic: MissingKey`, 리스트를 비우면 범위 밖 panic. `Array` · 슬라이스도 같다.
+   쓴다)다. 인자가 키를 지우면 자리를 찾을 때 `panic: The map does not have this key.`, 리스트를 비우면 범위 밖 panic. `Array` · 슬라이스도 같다.
 9. 전역 리스트 · 맵의 버퍼 안을 빌린 것은 지역에 둘 수 없다(`r := &G[k]`, `r := G.get_or_put(k, v)`). 어느 호출이든 이름으로
    전역에 닿아 버퍼를 옮길 수 있고, 지역 빌림 검사는 전역을 따라가지 않는다. 전에는 쓰레기 값을 읽거나 컴파일러가 죽었다.
    '`G.get_or_put('a', 0)` borrows into a list or a map that a global holds, and a call can change the global and move what

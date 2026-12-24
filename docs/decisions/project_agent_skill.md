@@ -163,9 +163,9 @@ finish gate에 "실행하지 않고 컴파일만"이 필요하다. `cyber check 
 
 - 오류 예제를 안내 본문에 넣으면 `--for-agents` 토큰이 늘어난다. 그래서 behavior 케이스로 뺐다. 기존 실행기는 정확히 `~~~cy` 줄만
   인식하므로 새 펜스는 만들지 않는다.
-- 문구 대조는 앞부분 일치다. 안내의 문구에는 자리표시 `...`('Expected end of line or file. Got ...')와 뒤의 수식어
+- 문구 대조는 앞부분 일치다. 안내의 문구에는 자리표시 `...`('Expected the end of the line or file, found ...')와 뒤의 수식어
   ("in a function declaration", "(also `sum`, ...)")가 섞여 있다. 따옴표 안의 `...` 앞까지만 비교한다.
-- 런타임 panic('Out of bounds index: -1', `MissingKey`)은 실행 경로가 달라 `--cytest: panic` 케이스로 따로 둔다.
+- 런타임 panic('The index -1 is out of bounds.', `MissingKey`)은 실행 경로가 달라 `--cytest: panic` 케이스로 따로 둔다.
 - 메서드 대조를 `api.json`과 정규식으로 하지 않는 이유: 변수 관례(`s` · `xs` · `m`)를 타입 이름으로 옮기는 표가 필요하고,
   "Python name to Cyber name"의 왼쪽은 Python 이름이며, `int`는 `api.json`에 타입 항목이 없다. 컴파일해 보는 쪽이 정확하다.
 - 모듈 한 줄 요약은 `api.json`에 모듈 설명이 없어 생성할 수 없다. 손 목록을 두고 이름만 대조한다.

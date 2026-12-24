@@ -31,7 +31,7 @@
 ## 함께 고친 것
 
 - `byte(r)`: `Raw[] :: @init`이 다른 raw 폭을 받지 않았다('Unsupported: r32'). 넓히면 zero-extend, 좁히면 맞을 때만(아니면
-  'Lossy conversion to `byte`.' panic, 정수에서 오는 경우와 같다).
+  'The conversion to `byte` would lose data.' panic, 정수에서 오는 경우와 같다).
 - core.cy의 `utf8_decode`가 `byte`인 채로 시프트해 3 · 4바이트 rune이 틀렸다(`🐶`이 0xFFFD로 나옴). 각 바이트를 `r32`로 넓힌 뒤 시프트한다.
   VM의 `rune_at` · `index_rune` · `index_any_rune`은 `#[bind]`라 네이티브가 돌아 드러나지 않았다.
 

@@ -140,7 +140,7 @@ Future를 "대기의 공통 인터페이스"로 정하면 두 모델과 Thread�
 | --- | --- | --- |
 | fiber 안에서 `gen.next()` | 허용. generator 프레임은 소비자 스택, 즉 fiber 스택 위에 복사된다 | generator 지역 보존 버그(학습 문서 2.4)는 2026-11-04에 `RET_Y`가 프레임을 힙에 되저장하도록 고쳤다 |
 | generator 본문에서 `suspend` 또는 `await()` | 허용. fiber 전체가 멈추고 generator는 `running`으로 남는다 | 프레임이 fiber 스택에 있는 채로 멈추므로 안전하다. `yield`는 값, `suspend`는 양보라 두 키워드가 구별된다 |
-| 멈춘(`running`) generator를 다른 fiber가 `next()` | panic: "Generator is already running." | 재진입 검사가 필요하다(Python의 `ValueError: generator already executing`와 같음) |
+| 멈춘(`running`) generator를 다른 fiber가 `next()` | panic: "The generator is already running." | 재진입 검사가 필요하다(Python의 `ValueError: generator already executing`와 같음) |
 | `generator` 함수를 `fiber g()`의 진입점으로 | 컴파일 에러 | 역할 규칙 위반 |
 | `suspend 1` | 파스 에러 | 값은 generator의 `yield`만 싣는다 |
 | generator 밖의 `yield` | 컴파일 에러 | `yield`는 generator 본문에서만 |
@@ -323,10 +323,10 @@ gen := ^lines('big.txt')                -- fiber: 블록은 ^T만 캡처한다
 a := fiber:
     gen.next()                          -- await에서 a가 멈춘다. gen.status() == .running
 b := fiber:
-    gen.next()                          -- panic: Generator is already running.
+    gen.next()                          -- panic: The generator is already running.
 
 -- 역할 위반: 컴파일 · 파스 에러.
-f := fiber countdown(3)                 -- CompileError: A generator cannot be a fiber entry.
+f := fiber countdown(3)                 -- CompileError: A generator cannot be the entry of a fiber.
 suspend 1                               -- ParseError: `suspend` takes no value. Use `yield` in a generator.
 fn h() -> int:
     yield 1                             -- CompileError: `yield` is only allowed in a generator.

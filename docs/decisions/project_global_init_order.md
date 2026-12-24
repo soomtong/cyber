@@ -82,7 +82,7 @@ CompileError: The initializer of `a` can reach `foo`, which accesses `a` before 
 - 호스트 함수가 인자로 받지 않은 스크립트 함수를 부르는 경우(객체 필드에 든 함수 값, 호스트가 따로 쥔 콜백)는 보지 않는다.
 - `spawn`한 스레드가 초기화 중에 전역을 건드리는 경우는 보지 않는다.
 - 호스트 전역(`hostVar`)과 `extern` 전역은 대상이 아니다(호스트 · 링커가 초기화).
-- `#[extern]` 전역은 초기화식에서 이름으로 쓸 수 없다('Cannot reference an extern global in a global initializer.'). extern 심볼은
+- `#[extern]` 전역은 초기화식에서 이름으로 쓸 수 없다('A global initializer cannot use an extern global.'). extern 심볼은
   모든 `@init` 뒤의 `@initBindLib`에서 묶인다. 초기화식이 부른 함수가 extern 전역 · extern 함수를 쓰는 경우는 검사하지 않는다.
 - 순환 import에서 양쪽 초기화식이 서로의 전역에 닿으면 한쪽은 반드시 오류다.
 

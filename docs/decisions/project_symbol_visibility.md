@@ -31,7 +31,7 @@
   `Undeclared variable`이다(이전에는 core 내부 함수가 그대로 불렸다).
 - 오버로드는 가시성이 같아야 한다. `fn f(a int)` 뒤 `-fn f(a float)`는 컴파일 오류 'Overloads of `f` must have the same visibility.'.
   템플릿 인스턴스의 `variant_func` 오버로드도 같은 규칙이다.
-- 오류 메시지: 'Can not access the private symbol `secret` in `a`. A symbol declared with `-` is only visible to the module that declares it.'
+- 오류 메시지: 'Cannot access the private symbol `secret` in `a`. A symbol declared with `-` is only visible to the module that declares it.'
   필드는 'Can not access the private field `b` in `Info`. ...'. `in` 뒤는 심볼의 부모(모듈 별칭 이름 또는 타입 이름)다.
 - 메타프로그래밍(`type.info(T).fields`, `#[bind]` 호스트 바인딩, 컴파일러가 이름으로 찾는 `@init` · `@deinit` 등 `@` 메서드)은 검사하지
   않는다. 매뉴얼의 "metaprogramming can get around this constraint"를 유지한다. 컴파일러가 만드는 `@program_init` · `@init` · `@deinit`

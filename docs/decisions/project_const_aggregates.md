@@ -27,8 +27,8 @@
    리터럴 IR이다(`ct_inline.value`의 `bt.Str`). 구조체 · 배열의 펼침은 원래 필드 · 원소마다 되돌아 부른다.
 3. 상수의 원소 · 필드에 대입은 오류다(`sema_assign.checkConstPart`). 전에는 펼친 임시 값만 바꿔 조용히 아무 일도 하지 않았다
    (`int` 배열에도 있던 결함). 왼쪽을 `[i]` · `.f`로 따라가 뿌리 이름이 상수면 오류.
-4. 슬라이스 `const`는 전용 문구와 fix: 'A slice cannot be a constant: its copies share one buffer. Use a fixed array `[2]str`, or
-   `global` for a value that changes.' fix는 `[]`를 `[N]`으로 바꾼다(N은 리터럴의 원소 수). 리터럴이 아니면 `[N]`으로 적고 fix는
+4. 슬라이스 `const`는 전용 문구와 fix: 'A slice cannot be a constant, because its copies share one buffer. Use a fixed
+   array `[2]str`, or `global` for a value that changes.' fix는 `[]`를 `[N]`으로 바꾼다(N은 리터럴의 원소 수). 리터럴이 아니면 `[N]`으로 적고 fix는
    없다. 1.0 전이라 경고 단계 없이 오류다(전에도 오류였고 문구만 바뀐다).
 5. 상수나 그 일부를 `&&`로 빌리는 것(`&&` 수신자 메서드 호출 `C.inc()`, `&&C` 인자)도 대입과 같은 임시 값 문제라 오류다
    (`sema_borrow.checkExBorrowConst`): 'Cannot exclusively borrow the constant `C`. It is copied at each use; declare it with
@@ -38,4 +38,4 @@
 ## 하지 않은 것
 
 - 읽기 전용 슬라이스 타입과 정적 데이터: 쓰는 곳이 생기면 본다.
-- `const E = .a`(열거 점 리터럴)는 'Unsupported compile-time expression: `dot_lit`'로 막혀 있다. 이번 범위 밖.
+- `const E = .a`(열거 점 리터럴)는 'This compile-time expression is not supported: `dot_lit`.'로 막혀 있다. 이번 범위 밖.

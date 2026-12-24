@@ -21,6 +21,7 @@ const mir_lower = @import("mir_lower.zig");
 const mir_coalesce = @import("mir_coalesce.zig");
 const mir_opt = @import("mir_opt.zig");
 const mir_flow = @import("mir_flow.zig");
+const mir_load = @import("mir_load.zig");
 const mir_prop = @import("mir_prop.zig");
 const inline_policy = @import("inline_policy.zig");
 const log = cy.log.scoped(.mir_bc);
@@ -70,7 +71,14 @@ fn optimize(alloc: std.mem.Allocator, body: *mir.Body, cache: *Cache) !void {
     try mir_opt.forwardAddrs(alloc, body, &cache.opt);
     try mir_prop.scalarize(alloc, body, &cache.prop);
     if (try mir_flow.simplify(alloc, body, cache.prop.addressed.items, &cache.flow)) try body.buildSuccs();
-    if (try mir_prop.propagate(alloc, body, &cache.prop)) {
+    var decided = try mir_prop.propagate(alloc, body, &cache.prop);
+    if (try mir_load.reuseLoads(alloc, body, cache.prop.addressed.items, &cache.load)) {
+        // The new locals hold no address, and no address of them is taken.
+        try cache.prop.addressed.appendNTimes(alloc, false, body.locals.items.len - cache.prop.addressed.items.len);
+        // What was read twice is now one local, so more tests are known.
+        if (try mir_prop.propagate(alloc, body, &cache.prop)) decided = true;
+    }
+    if (decided) {
         // A test that the facts decide.
         if (try mir_flow.simplify(alloc, body, cache.prop.addressed.items, &cache.flow)) try body.buildSuccs();
     }
@@ -253,6 +261,7 @@ pub const Cache = struct {
     opt: mir_opt.Lists = .{},
     flow: mir_flow.Lists = .{},
     prop: mir_prop.Lists = .{},
+    load: mir_load.Lists = .{},
     eligible: std.ArrayList(bool) = .empty,
     group: std.ArrayList(LocalId) = .empty,
     lead: std.ArrayList(LocalId) = .empty,
@@ -275,6 +284,7 @@ pub const Cache = struct {
         self.opt.deinit(alloc);
         self.flow.deinit(alloc);
         self.prop.deinit(alloc);
+        self.load.deinit(alloc);
         self.eligible.deinit(alloc);
         self.group.deinit(alloc);
         self.lead.deinit(alloc);

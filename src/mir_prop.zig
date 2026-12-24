@@ -44,6 +44,9 @@ const Fact = struct {
     src_off: u32 = 0,
     /// The source has another type of the same size: only what it points at is read through it.
     cast: bool = false,
+    /// `dst` holds the address of `src`, a place behind the pointer in `src_local`: only what `dst` points at is read
+    /// through it.
+    addr: bool = false,
 };
 
 /// `left < right` holds here, as signed or as unsigned 64-bit integers.
@@ -602,7 +605,9 @@ const Prop = struct {
 
     fn term(self: *Prop, t: *mir.Terminator) !void {
         switch (t.kind) {
-            .goto, .return_, .return_gen, .yield_end, .cancel_return, .unreachable_, .panic => {},
+            .goto, .return_, .yield_end, .cancel_return, .unreachable_, .panic => {},
+            // The consumer runs before the generator goes on.
+            .return_gen => self.killAddressed(),
             .switch_ => |*s| {
                 // The test ends the life of its operand, but the edges still tell what it was (`edgeTo`).
                 const last = self.last;
@@ -638,9 +643,13 @@ const Prop = struct {
     fn operand(self: *Prop, op: *mir.Operand) !void {
         switch (op.*) {
             .constant => return,
-            .copy, .move => |p| if (try self.sourceOf(p)) |src| {
-                op.* = src;
-                return;
+            .copy, .move => |*p| {
+                if (try self.sourceOf(p.*)) |src| {
+                    op.* = src;
+                    if (op.* == .copy and mir_opt.hasDeref(op.copy)) try self.addrSource(&op.copy);
+                    return;
+                }
+                if (mir_opt.hasDeref(p.*)) try self.addrSource(p);
             },
         }
         // A moved local is not read again (`mir_bc.forwardLen` leaves it unwritten), so nothing may read it from here.
@@ -667,7 +676,7 @@ const Prop = struct {
         const x = copyOf(op) orelse return null;
         if (!self.knows(x)) return null;
         for (self.l.facts.items) |*f| {
-            if (f.dst == x and f.cast and f.off == 0 and f.type == self.body.locals.items[x].type) return f.src;
+            if (f.dst == x and f.cast and !f.addr and f.off == 0 and f.type == self.body.locals.items[x].type) return f.src;
         }
         return null;
     }
@@ -676,6 +685,22 @@ const Prop = struct {
     fn pointer(self: *Prop, p: *mir.Place) !void {
         if (!mir_opt.hasDeref(p.*)) return;
         if (try self.sourceOf(p.*)) |src| p.* = src.copy;
+        try self.addrSource(p);
+    }
+
+    /// Goes from the start of the object in place of the address of a part of it: `p.*.len` after `p = &h.*.nodes` is
+    /// `h.*.nodes.len`. The reads of one place then look the same, and no address is made for them.
+    fn addrSource(self: *Prop, p: *mir.Place) !void {
+        if (p.proj[0] != .deref or !self.knows(p.local)) return;
+        for (self.l.facts.items) |*f| {
+            if (f.dst != p.local or !f.addr) continue;
+            const src = f.src.copy;
+            const proj = try self.body.allocator().alloc(mir.Proj, src.proj.len + p.proj.len - 1);
+            @memcpy(proj[0..src.proj.len], src.proj);
+            @memcpy(proj[src.proj.len..], p.proj[1..]);
+            p.* = .{ .local = src.local, .proj = proj };
+            return;
+        }
     }
 
     /// The operand that holds what `p` holds, when a fact tells.
@@ -687,7 +712,7 @@ const Prop = struct {
         if (rest.len != 0 and rest[0] != .deref) return null;
         const range = self.rangeOf(.{ .local = p.local, .proj = p.proj[0..n] }) orelse return null;
         for (self.l.facts.items) |*f| {
-            if (f.dst != p.local or range.off < f.off or range.off + range.size > f.off + f.size) continue;
+            if (f.dst != p.local or f.addr or range.off < f.off or range.off + range.size > f.off + f.size) continue;
             const same = range.off == f.off and range.type == f.type;
             if (f.src == .constant) {
                 if (same and rest.len == 0) return f.src;
@@ -939,6 +964,7 @@ const Prop = struct {
 
     /// Adds the fact of an assignment. A move gives none, since its source is not read again.
     fn learn(self: *Prop, dst: mir.Place, rv: mir.Rvalue) !void {
+        if (rv == .borrow) return self.learnAddr(dst, rv.borrow.place);
         const op, const cast = switch (rv) {
             .use => |op| .{ op, false },
             .cast => |c| if (c.op == .bitcast) .{ c.operand, true } else return,
@@ -963,10 +989,26 @@ const Prop = struct {
                 fact.src_off = src.off;
             },
         }
+        try self.addFact(&fact);
+    }
+
+    /// Adds the fact of `dst = &src` where `src` is a part of what a pointer in a local points at.
+    fn learnAddr(self: *Prop, dst: mir.Place, src: mir.Place) !void {
+        if (dst.proj.len != 0 or dst.local == src.local or src.proj.len == 0 or src.proj[0] != .deref) return;
+        for (src.proj[1..]) |proj| {
+            if (proj != .field) return;
+        }
+        const t = self.body.locals.items[dst.local].type;
+        const child = t.getRefLikeChild() orelse return;
+        if (t.size() != 8 or self.body.placeType(src).? != child) return;
+        try self.addFact(&.{ .dst = dst.local, .off = 0, .size = 8, .type = t, .src = .{ .copy = src }, .src_local = src.local, .addr = true });
+    }
+
+    fn addFact(self: *Prop, fact: *const Fact) !void {
         const facts = &self.l.facts;
         if (facts.items.len == max_facts) _ = facts.orderedRemove(0);
-        try facts.append(self.alloc, fact);
-        self.know(&fact);
+        try facts.append(self.alloc, fact.*);
+        self.know(fact);
     }
 };
 

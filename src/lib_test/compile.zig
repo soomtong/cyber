@@ -1827,7 +1827,7 @@ test "cl_vm_members_at and cl_vm_names_at list what can be written at a place." 
     try zt.eq(C.OriginMain, S.find(items, len, "sum").?.origin);
     try zt.expect(S.find(items, len, "secret") != null);
     try zt.expect(S.find(items, len, "y") != null);
-    // A function without a receiver is called on the type, not on a value.
+    // A function that does not take the value first is called on the type, not on a value.
     try zt.expect(S.find(items, len, "zero") == null);
     // Sorted by name.
     for (1..len) |i| {
@@ -2459,6 +2459,112 @@ fn expect_deny_ffi_error(vm: *C.VM, config: C.EvalConfig, src: []const u8, msg: 
         std.debug.print("expected `{s}`, got:\n{s}\n", .{ msg, summary });
         return error.TestUnexpectedResult;
     }
+}
+
+test "cl_vm_members_at lists the functions of a type that take a value of it first." {
+    const vm = C.vm_init();
+    defer C.vm_deinit(vm);
+    C.vm_set_symbol_info(vm, true);
+
+    const src =
+        \\type P:
+        \\    x int
+        \\
+        \\fn P::by_value(p P) -> int:
+        \\    return p.x
+        \\fn P::by_borrow(p &P, n int) -> int:
+        \\    return n
+        \\fn P::by_ex_borrow(p &&P) -> int:
+        \\    return p.x
+        \\fn P::by_owner(p ^P) -> int:
+        \\    return p.x
+        \\fn P::by_self(p Self) -> int:
+        \\    return p.x
+        \\fn P::by_any(p %T) -> int:
+        \\    return 1
+        \\fn P::overloaded(n int) -> int:
+        \\    return n
+        \\fn P::overloaded(p P, n int) -> int:
+        \\    return n
+        \\fn P::shared(a, b P) -> int:
+        \\    return 1
+        \\fn P::templ[T Any](a P, b T) -> int:
+        \\    return 1
+        \\fn P::none() -> int:
+        \\    return 1
+        \\fn P::of_int(n int) -> int:
+        \\    return n
+        \\fn P::of_option(p ?P) -> int:
+        \\    return 1
+        \\
+        \\type Box[T Any]:
+        \\    v T
+        \\
+        \\fn Box[]::by_value(b Box[T]) -> int:
+        \\    return 1
+        \\fn Box[]::by_borrow(b &Self) -> int:
+        \\    return 1
+        \\fn Box[]::shared(a, b Box[T]) -> int:
+        \\    return 1
+        \\fn Box[]::by_owner(b ^Self) -> int:
+        \\    return 1
+        \\fn Box[]::of_str(s str) -> int:
+        \\    return 1
+        \\
+        \\type Outer:
+        \\    p use P
+        \\
+        \\p := P{x=1}
+        \\b := Box[int]{v=1}
+        \\o := Outer{p=P{x=1}}
+        \\print(p.by_value())
+        \\print(b.by_value())
+        \\print(o.by_value())
+        \\own := ^P{x=1}
+        \\print(own.by_owner())
+    ;
+    const S = struct {
+        fn expect(vm_: *C.VM, pos: usize, comptime listed: []const []const u8, comptime not_listed: []const []const u8) !void {
+            var items: [*c]const C.Item = null;
+            const len = C.vm_members_at(vm_, @intCast(pos), &items);
+            for (listed) |name| {
+                if (!has(items[0..len], name)) {
+                    std.debug.print("{s} is not listed\n", .{name});
+                    return error.NotListed;
+                }
+            }
+            for (not_listed) |name| {
+                if (has(items[0..len], name)) {
+                    std.debug.print("{s} is listed\n", .{name});
+                    return error.Listed;
+                }
+            }
+        }
+        fn has(items: []const C.Item, name: []const u8) bool {
+            for (items) |item| {
+                if (std.mem.eql(u8, C.from_bytes(item.name), name)) return true;
+            }
+            return false;
+        }
+        fn after(comptime needle: []const u8) usize {
+            return std.mem.find(u8, src, needle).? + needle.len;
+        }
+    };
+    var config = C.defaultCompileConfig();
+    config.skip_codegen = true;
+    try zt.eq(C.Success, C.vm_compile(vm, "main", src, config));
+
+    const takers = [_][]const u8{ "x", "by_value", "by_borrow", "by_ex_borrow", "by_self", "by_any", "overloaded", "shared" };
+    const others = [_][]const u8{ "by_owner", "templ", "none", "of_int", "of_option" };
+    try S.expect(vm, S.after("print(p"), &takers, &others);
+    // Through an embedded field.
+    try S.expect(vm, S.after("print(o"), &takers, &others);
+    // `^P` does not become `P` or `&&P`.
+    try S.expect(vm, S.after("print(own"), &.{ "x", "by_owner", "by_borrow", "by_any" }, &.{ "by_value", "by_ex_borrow", "by_self", "shared", "none" });
+    // Not expanded for `Box[int]`: how the parameter is written tells.
+    try S.expect(vm, S.after("print(b"), &.{ "v", "by_value", "by_borrow", "shared" }, &.{ "by_owner", "of_str" });
+    // The type has them all.
+    try S.expect(vm, S.after("p := P"), &(takers[1..].* ++ others), &.{});
 }
 
 test "deny_ffi rejects C FFI in script chunks." {

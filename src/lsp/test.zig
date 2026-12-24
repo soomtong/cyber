@@ -1087,6 +1087,13 @@ test "Completion orders the names by what the place takes." {
     list = try S.complete(&s, 6, "x := str.f");
     try t.expect(findItem(list, "from_utf8") != null);
 
+    // Where a type is taken, the types of a module are before its functions.
+    list = try S.complete(&s, 14, "use time\nfn wait(d time.D");
+    try S.expectOrder(list, &.{ "Duration", "date" });
+    // The type of a receiver.
+    list = try S.complete(&s, 15, "fn (sink S");
+    try S.expectOrder(list, &.{ "Shade", "print" });
+
     // A case of a C union is read from the value.
     list = try S.complete(&s, 7, "type U cunion:\n    case whole int\n    case part float\n\nu := U.whole(1)\nx := u.p");
     try t.expect(findItem(list, "part") != null);

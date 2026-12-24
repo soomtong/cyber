@@ -308,6 +308,8 @@ pub const Place = enum {
     use_,
     /// After `expr.`.
     member,
+    /// After `module.` where a type is taken: `d time.Du|`.
+    type_member,
     /// `x in|`, `-> in|`, `[]in|`, `Map[st|`.
     type,
     /// The first word of a statement.
@@ -350,8 +352,16 @@ pub fn placeOf(alloc: std.mem.Allocator, text: []const u8, offset_: usize) !Plac
     if (commentAfter(text, last, start)) return .none;
     // A string that is still open is one error token up to the cursor.
     if (last.tag() == .err and last.data.end == start) return .none;
-    if (afterDot(text, start)) return .member;
+    if (afterDot(text, start)) return if (pathIsType(text, tokens)) .type_member else .member;
     return placeAfter(text, tokens, start);
+}
+
+/// Whether the path that `tokens` end with (`time.`, `a.b.`) is where a type is taken.
+fn pathIsType(text: []const u8, tokens: []const cy.tokenizer.Token) bool {
+    var n = tokens.len;
+    while (n >= 2 and tokens[n - 1].tag() == .dot and tokens[n - 2].tag() == .ident) n -= 2;
+    if (n == tokens.len) return false;
+    return placeAfter(text, tokens[0..n], tokens[n].pos()) == .type;
 }
 
 /// The place of a name that starts at `start_`, right after `tokens_`.
@@ -381,6 +391,8 @@ fn placeAfterToken(text: []const u8, tokens: []const cy.tokenizer.Token, start: 
             else => .type,
         },
         .fn_k, .minus_right_angle, .caret => return .type,
+        // `fn (sink T)`, `fn (scope &T)`, `-> scope &T`. Before a parameter (`sink x T`) a new name follows.
+        .sink_k, .scope_k => return .type,
         // `x T`, `const x T`, `fn foo(x T`. A keyword is a token of its own.
         .ident, .void_k => return .type,
         // `[]T`, `[4]T`.
@@ -688,6 +700,24 @@ test "The place of a completion is told from the tokens before it." {
         .{ .type, "x fn(int, &i" },
         .{ .type, "fn f(x %T" },
         .{ .type, "const limit i" },
+        .{ .type, "fn (sink V" },
+        .{ .type, "fn (scope &V" },
+        .{ .type, "fn f(sink x V" },
+        .{ .type, "fn f() -> scope &i" },
+        .{ .type, "x fn(sink V" },
+        // A type of a module.
+        .{ .type_member, "fn f(d time." },
+        .{ .type_member, "fn f(d time.Du" },
+        .{ .type_member, "fn f(d &time.Du" },
+        .{ .type_member, "fn f() -> !os.Fi" },
+        .{ .type_member, "type P:\n    d ?time.Du" },
+        .{ .type_member, "x := []time.Du" },
+        .{ .type_member, "x Map[str, time.Du" },
+        .{ .member, "f(time.no" },
+        .{ .member, "x := a.b.c" },
+        .{ .member, "x := &a.b" },
+        .{ .member, "return v.le" },
+        .{ .member, "x := f(a).b" },
         // After a `.`, also on the next line.
         .{ .member, "x := v." },
         .{ .member, "x := v.le" },

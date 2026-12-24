@@ -18,7 +18,7 @@ const member_uses = std.StaticStringMap(u16).initComptime(uses.members);
 /// The rank of `item` at `place`. `typed` is the part of the name before the cursor.
 pub fn rank(place: Place, item: c.Item, typed: []const u8) u32 {
     const name = c.from_bytes(item.name);
-    const count = (if (place == .member) member_uses.get(name) else name_uses.get(name)) orelse 0;
+    const count = (if (place == .member or place == .type_member) member_uses.get(name) else name_uses.get(name)) orelse 0;
     // Most uses of a module are calls (`time.now()`), which say nothing about its types.
     const counts = place != .type or item.kind != c.ItemModule;
     const weight = @max(floorOf(item), if (counts) count else 0);
@@ -40,7 +40,7 @@ fn floorOf(item: c.Item) u16 {
 /// What the place takes, before the weight. Lower comes first.
 fn tierOf(place: Place, item: c.Item) u8 {
     switch (place) {
-        .type => return switch (item.kind) {
+        .type, .type_member => return switch (item.kind) {
             // `x File`, `x os.File`
             c.ItemType, c.ItemModule => 0,
             else => 1,
@@ -87,6 +87,11 @@ test "The rank of a name depends on the place." {
     try t.expect(rank(.stmt, func, "p") < rank(.stmt, upper, "p"));
     try t.expect(rank(.stmt, upper, "P") < rank(.stmt, func, "P"));
     try t.expectEqual(rank(.stmt, func, ""), rank(.stmt, upper, ""));
+    // A member of a module, where a type is taken.
+    const now = testItem("now", c.ItemFunction, c.OriginModule);
+    const duration = testItem("Duration", c.ItemType, c.OriginModule);
+    try t.expect(rank(.type_member, duration, "") < rank(.type_member, now, ""));
+    try t.expect(rank(.member, now, "") < rank(.member, duration, ""));
     // A member.
     const len = testItem("len", c.ItemMethod, c.OriginBuiltin);
     const last = testItem("lossy", c.ItemMethod, c.OriginBuiltin);

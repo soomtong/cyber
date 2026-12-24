@@ -895,8 +895,8 @@ typedef struct CLItem {
 
 /// Lists the members of the expression that ends at byte offset `pos` of the main source: the fields and
 /// methods of its type and the cases of a C union (through `&T` and `^T`), or what a module or a type declares when the expression names
-/// one (`math`, `Color`). The functions of a type that have no receiver are listed for the type and not for a value
-/// of it. Returns the number of items and sets `out` to them, sorted by name. Returns 0 and sets `out` to NULL if no
+/// one (`math`, `Color`). For a value, a function of its type is listed if it has a receiver or its
+/// first parameter takes the value (`fn P::twice(p P)`). Returns the number of items and sets `out` to them, sorted by name. Returns 0 and sets `out` to NULL if no
 /// expression ends at `pos`.
 /// To complete `v.` the host compiles the source without the `.` and asks at the end of `v`.
 /// Needs `cl_vm_set_symbol_info`. Private members of other modules, hooks and operators are left out.

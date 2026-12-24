@@ -22,12 +22,11 @@ skip_api := args.contains('skip-api')
 import_style := args.get('import-style') != none
 
 curDir := path.dir(meta.mod_uri())
-hljs_css := os.read_file('%{curDir}/github-dark.min.css')!
-simple_css = os.read_file('%{curDir}/simple.css')!
 user_css = '<link rel="stylesheet" href="./style.css">'
 if !import_style:
     css := os.read_file('%{curDir}/style.css')!
     user_css = '<style>%{css}</style>'
+site_js = os.read_file('%{curDir}/site.js')!
 
 if !skip_api:
     gen_api_docs(version)!
@@ -49,37 +48,47 @@ if res != 0:
     eprint('parse error: %{res}')
     os.exit(1)
 
-tocLinksHtml := []str{}
-for tocLinks |link|:
-    tocLinksHtml = tocLinksHtml + '<li><a href="%{link.href}">%{link.text}</a></li>'
+-- The contents: each chapter (level 1) with its sections (level 2).
+toc_parts := []str{}
+chapter_open := false
+for navItems |item|:
+    if item.level == 1:
+        if chapter_open:
+            toc_parts += '</ul></li>'
+        toc_parts += '<li><a href="#%{item.id}">%{item.html}</a><ul>'
+        chapter_open = true
+    else chapter_open:
+        toc_parts += '<li><a href="#%{item.id}">%{item.html}</a></li>'
+if chapter_open:
+    toc_parts += '</ul></li>'
 
 hljsJS := os.read_file('%{curDir}/highlight.min.js')!
 
-toc_links := tocLinksHtml.join('\n')
-html := """<html lang="en">
+toc_links := toc_parts.join('\n')
+html := """<!DOCTYPE html>
+<html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Cyber Docs</title>
-    <style>%{simple_css}</style>
-    <style>%{hljs_css}</style>
+    <title>Cyber Manual</title>
+    <meta name="description" content="The reference manual of Cyber, a statically typed scripting language on a bytecode VM.">
+    %{theme_script}
     %{user_css}
 </head>
-<body id="table-of-contents">
-<header>
-    <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">%{version}</div>
-    <ul>
-        <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
-        <li><a href="api.html">API Docs</a></li>
-        <li><a href="play/" target="_blank" rel="noopener">Playground</a></li>
-        <li><a href="https://github.com/soomtong/cyber/edit/master/docs/docs.md" target="_blank" rel="noopener">Edit Page</a></li>
-    </ul>
-    <div class="sub-title">Table of Contents</div>
-    <ul>
+<body data-playground="play/">
+%{topbar('manual', version)}
+<aside class="sidebar">
+    <div class="search">
+        <input id="search-input" type="search" placeholder="Search the manual" autocomplete="off" spellcheck="false" aria-label="Search the manual">
+        <kbd>/</kbd>
+    </div>
+    <div id="search-results" class="search-results"></div>
+    <nav class="toc" aria-label="Contents">
+        <ul>
         %{toc_links}
-    </ul>
-</header>
+        </ul>
+    </nav>
+</aside>
 <main>
     %{out}
 </main>
@@ -89,13 +98,15 @@ hljs.registerLanguage('cy', function() {
     return {
     keywords: {
         keyword: [
-            'fn', 'mod', 'for', 'fiber', 'suspend', 'yield', 'generator', 'use', 'await', 'global', 'const', 'scope', 'sink',
-            'return', 'if', 'else', 'as', 'while', 'var', 'let', 'struct', 'cstruct', 'with',
-            'break', 'continue', 'switch', 'pass', 'or', 'and', 'not', 'is', 'error', 'throws', 'move',
-            'true', 'false', 'none', 'throw', 'try', 'catch', 'recover', 'enum', 'type', 'case', 'trait'
+            'fn', 'for', 'fiber', 'suspend', 'yield', 'generator', 'use', 'await', 'global', 'const', 'scope', 'sink',
+            'return', 'if', 'else', 'as', 'while', 'var', 'struct', 'cstruct', 'cunion', 'with', 'spawn', 'begin',
+            'break', 'continue', 'switch', 'pass', 'or', 'and', 'not', 'error', 'move', 'panic',
+            'try', 'enum', 'type', 'case', 'trait'
         ],
+        literal: ['true', 'false', 'none', 'self'],
         type: [
-            'r8', 'byte', 'r16', 'r32', 'r64', 'i8', 'i16', 'i32', 'i64', 'f32', 'f64', 'float', 'str', 'Array', 'bool', 'int', 'Map', 'symbol'
+            'r8', 'byte', 'r16', 'r32', 'r64', 'i8', 'i16', 'i32', 'i64', 'f32', 'f64', 'float', 'str', 'Array', 'bool', 'int',
+            'Map', 'Set', 'symbol', 'void', 'Self', 'Option', 'Result', 'Future', 'Ptr', 'Dyn', 'Func', 'Any'
         ],
     },
     contains: [
@@ -131,6 +142,10 @@ hljs.registerLanguage('cy', function() {
             scope: 'symbol',
             begin: '.', end: /\\w(?=[^\\w])/
         },*/
+        {
+            scope: 'output',
+            begin: '\\-\\->', end: '$'
+        },
         hljs.COMMENT(
         '\\-\\-', // begin
         '\\n', // end
@@ -143,13 +158,37 @@ hljs.registerLanguage('cy', function() {
     ]
     };
 })
+hljs.configure({ ignoreUnescapedHTML: true });
 hljs.highlightAll();
 </script>
+<script>%{site_js}</script>
 </body>
 </html>"""
 -- print out
-print('Done.')
 os.write_file('%{curDir}/docs.html', html)!
+print('Done.')
+
+-- Sets the theme before the first paint: the stored choice, or else the system setting.
+const theme_script = "<script>(function(){var t;try{t=localStorage.getItem('cyber-theme')}catch(e){}if(t!=='light'&&t!=='dark'){t=window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'}document.documentElement.dataset.theme=t})()</script>"
+
+--| The bar at the top of each page. `current` is the page that is marked: `manual` or `api`.
+fn topbar(current str, version str) -> str:
+    manual_c := if (current == 'manual') ' class="current"' else ''
+    api_c := if (current == 'api') ' class="current"' else ''
+    return """<header class="topbar">
+    <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
+    <a class="brand" href="index.html">Cyber</a>
+    <span class="version">%{version}</span>
+    <nav aria-label="Site">
+        <a href="docs.html"%{manual_c}>Manual</a>
+        <a href="play/tour.html">Tour</a>
+        <a href="play/">Playground</a>
+        <a href="api.html"%{api_c}>API</a>
+        <a href="https://github.com/soomtong/cyber" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+    <span class="spacer"></span>
+    <button id="theme-button" class="icon-button" type="button" aria-label="Switch between the dark and the light theme" title="Theme">&#9680;</button>
+</header>"""
 
 global out str = ''
 global htmlContent str = ''
@@ -157,12 +196,10 @@ global textContent str = ''
 global state State = .main
 global parsing_toc bool = false
 global tocLinks []Link = {}
+global navItems []NavItem = {}
 global bufContent bool = false
-global lastTopicId str = ''
-global lastHLevel int = 1
-global simple_css str = ''
 global user_css str = ''
-global hljs_css str = ''
+global site_js str = ''
 
 -- Maps id names to the next unique count from 1.
 -- Mimics Githubs duplicate header id generation.
@@ -177,6 +214,24 @@ type Link:
     href  str
     title str
     text  str
+
+--| A heading of the manual for the contents in the sidebar.
+type NavItem:
+    level int
+    id    str
+    html  str
+
+--| Escapes text for HTML. md4c passes the text of the document as it is written.
+fn escape_html(s str) -> str:
+    if !s.contains('&') and !s.contains('<') and !s.contains('>'):
+        return s
+    return s.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+
+--| A title without the period that ends the headings of `docs.md`.
+fn heading_title(html str) -> str:
+    if html.ends_with('.'):
+        return html[..html.len() - 1]
+    return html
 
 fn resetState():
     state = State.main
@@ -305,12 +360,11 @@ fn leaveBlock(block_t md.BLOCKTYPE, detail_p Ptr[void], userdata Ptr[void]) -> i
             if id == 'table-of-contents':
                 parsing_toc = true
             else:
-                if lastHLevel > 1:
-                    out += '<a href="#%{lastTopicId}">^topic</a>\n'
-                if detail.level == 1:
-                    lastTopicId = id
-                lastHLevel = detail.level
-                out += '<h%{detail.level.fmt(.dec)} id="%{id}">%{htmlContent} <a href="#%{id}">#</a></h%{detail.level.fmt(.dec)}>\n'
+                title := heading_title(htmlContent)
+                level := int(detail.level)
+                if level <= 2:
+                    navItems += {level=level, id=id, html=title}
+                out += '<h%{level} id="%{id}"><a class="anchor" href="#%{id}" aria-hidden="true" tabindex="-1">#</a>%{title}</h%{level}>\n'
 
             resetState()
             return 0
@@ -398,11 +452,13 @@ fn leaveSpan(span_t md.SPANTYPE, detail Ptr[void], userdata Ptr[void]) -> i32:
 #[extern]
 fn text(text_t md.SPANTYPE, ptr Ptr[byte], len r32, userdata Ptr[void]) -> i32:
     s := str(ptr[0..len])
+    -- An entity (`&amp;`) and inline HTML are already HTML. Everything else is text.
+    h := if (text_t == md.TEXT_ENTITY or text_t == md.TEXT_HTML) s else escape_html(s)
     if bufContent:
         textContent += s
-        htmlContent += s
+        htmlContent += h
     else:
-        out += s
+        out += h
     return 0
 
 fn get_attr_text(attr md.ATTRIBUTE) -> str:
@@ -442,7 +498,8 @@ fn gen_func_decl(parse_res &cy.ParseResult, id str, decl cy.FuncDecl, tparams_s 
         self := decl.params[0].!func_param
         self_scope_s := if (self.scope_param) '<span class="keyword">scope</span> ' else ''
         self_t := '%{self_scope_s}%{parse_res.node_text(self.type.?)}'
-        return '<blockquote><code><span class="keyword">fn</span> (<span class="type">%{self_t}</span>) <span class="decl">%{name}</span>%{tparams_s}(%{params_s}) %{ret_s}</code><br />%{docs}</blockquote>'
+        id_s := if (id.len() > 0) ' id="%{id}"' else ''
+        return '<blockquote%{id_s}><code><span class="keyword">fn</span> (<span class="type">%{self_t}</span>) <span class="decl">%{name}</span>%{tparams_s}(%{params_s}) %{ret_s}</code><br />%{docs}</blockquote>'
     else:
         parent_s := ''
         if decl.parent |parent|:
@@ -767,14 +824,13 @@ fn gen_api_docs(version str) -> !void:
     nav += gen_mods_nav('std modules', std_mods)
     content += gen_mods_content(cur_dir, std_mods)!
 
-    head := '<style>%{simple_css}</style>'
-    head += '<style>%{hljs_css}</style>'
-    head += user_css
+    head := theme_script + user_css
 
     html := template.replace('<!--NAV-->', nav)
     html = html.replace('<!--HEAD-->', head)
     html = html.replace('<!--CONTENT-->', content)
-    html = html.replace('<!--VERSION-->', version)
+    html = html.replace('<!--TOPBAR-->', topbar('api', version))
+    html = html.replace('<!--SCRIPT-->', '<script>%{site_js}</script>')
 
     os.write_file('%{cur_dir}/api.html', html)!
 

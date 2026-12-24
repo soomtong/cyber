@@ -1,0 +1,287 @@
+# The blocks of docs/docs.md that do not compile, with the first line of the error.
+# Written by `python3 src/tools/check_doc_examples.py --update`. See that file.
+statements#2	CompileError: Undeclared variable `add`.
+statements#3	CompileError: Undeclared variable `health`.
+blocks#3	ParseError: Unexpected indentation.
+local-variables#2	CompileError: Undeclared variable `a`. To declare a new variable, write `a := ...`.
+local-variables#3	CompileError: Undeclared variable `pt`.
+var-declaration#1	CompileError: Expected type `float`, found `str`.
+var-declaration#2	CompileError: Undeclared variable `color`.
+var-declaration#3	CompileError: Undeclared variable `verbose`.
+global-variables#3	CompileError: The initializer of `b` accesses the global `a`. `a` is initialized after `b`.
+global-variables#4	CompileError: Undeclared variable `load_a`.
+global-variables#5	CompileError: The initializer of `a` can reach `load_a`, which accesses the global `b`. `b` is initialized after `a`.
+global-variables#6	CompileError: The initializer of `a` accesses the global `b`. `b` is initialized after `a`.
+constants#3	CompileError: Cannot assign to a part of the constant `Fields`, which is copied at each use. Declare it with `global` to change it.
+constants#5	CompileError: Undeclared variable `host`.
+constants#6	CompileError: Undeclared variable `Fields`.
+constants#7	CompileError: A slice cannot be a constant, because its copies share one buffer. Use a fixed array `[2]str`, or `global` for a value that changes.
+constants#8	CompileError: Undeclared variable `Words`.
+constants#10	CompileError: A path through this function ends without a `return`. Return a value on every path.
+arithmetic-operators#1	CompileError: A value of the type `int` is not used. Write `_ = 1 + 2` to drop it.
+arithmetic-operators#3	CompileError: Undeclared variable `i`.
+arithmetic-operators#4	CompileError: A value of the type `byte` is not used. Write `_ = n + 2 * 8` to drop it.
+comparison-operators#1	CompileError: A value of the type `bool` is not used. Write `_ = 1 == 1` to drop it.
+comparison-operators#2	CompileError: A value of the type `bool` is not used. Write `_ = 1 != 1` to drop it.
+comparison-operators#3	CompileError: Undeclared variable `a`.
+logic-operators#1	CompileError: A value of the type `bool` is not used. Write `_ = not false` to drop it.
+logic-operators#2	CompileError: Undeclared variable `a`.
+bitwise-operators#1	CompileError: Undeclared variable `a`.
+integers#6	CompileError: Expected type `byte`, found `str`.
+integer-overflow#1	CompileError: Integer overflow.
+floats#6	CompileError: Undeclared variable `text`.
+raw-string-literal#2	TokenError: Expected a raw string on a single line.
+splitting-and-trimming#3	CompileError: Undeclared variable `text`.
+string-comparison#1	CompileError: A value of the type `bool` is not used. Write `_ = 'a' < 'b'` to drop it.
+case-conversion#1	CompileError: A value of the type `str` is not used. Write `_ = 'NAÏVE Café'.lower()` to drop it.
+case-conversion#2	CompileError: A value of the type `bool` is not used. Write `_ = same_word('Café', 'CAFÉ')` to drop it.
+lines-and-padding#1	CompileError: A value of the type `[]str` is not used. Write `_ = 'a\r\nb\n\nc\n'.lines()` to drop it.
+lines-and-padding#2	CompileError: A value of the type `str` is not used. Write `_ = 'ab'.pad_left(4)` to drop it.
+string-interpolation#4	CompileError: Undeclared variable `Point`.
+string-interpolation#5	CompileError: Cannot find the symbol `Point`.
+string-formatting#2	CompileError: Undeclared variable `cond`.
+references#2	CompileError: Undeclared variable `ref`.
+references#3	CompileError: Undeclared variable `Vec2`.
+optionals#1	CompileError: A compile-time symbol cannot be used here. Expand it with `#{expr}`, or use it in a compile-time context.
+unwrap-or-default#2	CompileError: Undeclared variable `opt`.
+unwrap-or-default#3	CompileError: Undeclared variable `opt`.
+unwrap-or-default#4	CompileError: Undeclared variable `seen`.
+optional-chaining#2	CompileError: Undeclared variable `root`.
+if-unwrap#4	CompileError: Undeclared variable `ok`.
+while-unwrap#1	CompileError: Undeclared variable `dir`.
+vectors#4	CompileError: `[4]int` takes 4 elements, found 1. Write `[N]T(v)` for `N` copies of `v`, or `[_]T{...}` to count the elements.
+vectors#5	CompileError: Undeclared variable `a`.
+partial-vectors#1	CompileError: Cannot find the symbol `Stateful`.
+partial-vectors#2	CompileError: Undeclared variable `elems`.
+slices#4	CompileError: A slice `[]Array[int]` copies its elements, so the element type `Array[int]` cannot be `NoCopy`. Use `Array[Array[int]]`, which moves them.
+slices#5	CompileError: Undeclared variable `arr`.
+slices#6	CompileError: Undeclared variable `digit_square_sum`.
+slice-operations#8	CompileError: Undeclared variable `left`.
+spans#2	CompileError: Undeclared variable `nums`.
+passing-a-slice-to-a-function#2	CompileError: Cannot write an element of `[&const]int`, a read-only span. Take `[&]T` to write the elements.
+passing-a-slice-to-a-function#3	CompileError: Cannot replace a managed value through a span `[&]T`, which is a shared borrow of its elements. Take the slice as `&&[]T`.
+changing-a-value-in-place#3	CompileError: This needs exclusive access to `m`, but another borrow of it is alive.
+changing-a-value-in-place#6	CompileError: `&G[k]` borrows into a list or a map that a global holds, but a call can change the global and move what the borrow points to. Use the borrow in the statement that takes it (`G[k] += v`, `G.get_or_put(k, v).* += 1`), or copy the value.
+type-casts#3	CompileError: Undeclared variable `small`. To declare a new variable, write `small := ...`.
+structs#1	CompileError: `Vec2` has already been declared as a `type`.
+initialize-struct#1	CompileError: Undeclared variable `Vec2`.
+initialize-struct#2	CompileError: Cannot find the symbol `Vec2`.
+initialize-struct#3	CompileError: Undeclared variable `Vec2`.
+initialize-struct#4	CompileError: Undeclared variable `Vec2`.
+circular-references#2	CompileError: A struct cannot contain itself, directly or through its fields.
+type-embedding#2	CompileError: Cannot find the symbol `Base`.
+type-embedding#3	CompileError: Undeclared symbol `Base`.
+type-embedding#4	CompileError: Cannot find the symbol `b` in `c`.
+methods#2	CompileError: The path `m.cy` does not exist.
+methods#3	CompileError: Undeclared symbol `Node`.
+methods#4	ParseError: Expected an indented statement in the block. Write `pass` for an empty block.
+choosing-a-receiver#2	CompileError: Undeclared symbol `Counter`.
+choosing-a-receiver#3	CompileError: Undeclared variable `Counter`.
+operator-methods#2	CompileError: Cannot find the symbol `Vec2`.
+special-methods#1	CompileError: Undeclared symbol `Foo`.
+special-methods#2	CompileError: `@bitCast` is internal to the builtin modules and cannot be used in a script.
+tuples#4	CompileError: Undeclared variable `Vec2`.
+tuples#5	CompileError: Cannot find the symbol `Vec2`.
+tuples#6	CompileError: Undeclared variable `Vec2`.
+newtypes#1	CompileError: Expected argument `UserId`, found `OrderId`, when calling `fn find(UserId) -> str`.
+newtypes#3	CompileError: The path `./ids.cy` does not exist.
+newtypes#4	CompileError: Cannot find the symbol `*` for `Meters`.
+enums#2	CompileError: Undeclared variable `Fruit`.
+enums#4	CompileError: Cannot find the symbol `Base`.
+enums#5	CompileError: Cannot find the symbol `Base`.
+enums#6	CompileError: Undeclared variable `words`.
+enums#7	CompileError: Undeclared variable `lend`.
+enums#8	CompileError: Undeclared variable `Base`.
+enum-switch#1	CompileError: Cannot find the symbol `CompareFn`.
+initialize-choice#1	CompileError: Undeclared variable `Rectangle`.
+initialize-choice#2	CompileError: Undeclared variable `s`. To declare a new variable, write `s := ...`.
+initialize-choice#3	CompileError: Cannot find the symbol `Shape`.
+choice-switch#1	CompileError: Undeclared variable `s`.
+choice-switch#3	CompileError: Only a case of a choice can capture a payload.
+compare-choices#1	CompileError: Undeclared variable `Shape`.
+unwrap-choice#1	CompileError: Undeclared variable `Shape`.
+traits#2	CompileError: Cannot find the symbol `Shape`.
+receivers-of-trait-methods#1	CompileError: `Box` does not implement `fn push(Grow, int) -> void` from `Grow`. The method `push` takes an exclusive borrow `&&Box`, but a trait method takes a shared borrow `&Box`. Keep what `push` changes behind a reference `^T`, or call `push` on `Box` without the trait.
+receivers-of-trait-methods#2	CompileError: Cannot find the symbol `Grow`.
+dynamic-dispatch#1	CompileError: Cannot find the symbol `Shape`.
+dynamic-dispatch#2	CompileError: Cannot find the symbol `Shape`.
+dynamic-dispatch#3	CompileError: Cannot find the symbol `Shape`.
+default-methods#2	CompileError: Cannot find the symbol `Shape`.
+type-templates#2	CompileError: Undeclared variable `MyContainer`.
+const-template-parameter#4	CompileError: Undeclared variable `open`.
+template-specialization#1	CompileError: Cannot find the symbol `IntContainer`.
+if-expression#3	CompileError: Undeclared variable `args`.
+if-expression#4	CompileError: Undeclared variable `args`.
+and-expression#1	CompileError: A value of the type `bool` is not used. Write `_ = true and true` to drop it.
+and-expression#2	CompileError: Undeclared variable `args`.
+or-expression#1	CompileError: A value of the type `bool` is not used. Write `_ = true or true` to drop it.
+for-range#1	CompileError: Undeclared variable `performAction`.
+for-each#1	CompileError: Undeclared variable `list`.
+for-each#6	CompileError: Undeclared variable `nums`.
+switch-expression#1	CompileError: Undeclared variable `pepper`.
+switch-expression#2	CompileError: Undeclared variable `lines`.
+function-declaration#2	CompileError: Undeclared variable `a`.
+function-declaration#3	CompileError: Expected a return value of type `int`. A `return` without a value is for a function that returns `void` or `!void`.
+function-overloading#4	CompileError: The call is ambiguous: both `fn tag(?str) -> str` and `fn tag(?int) -> str` match, and neither is more specific. Write `tag(?str(none))` or `tag(?int(none))`.
+inferred-lambdas#1	CompileError: Undeclared variable `do`.
+inferred-lambdas#2	CompileError: Undeclared variable `queue_task`.
+closures#4	CompileError: Cannot assign to `count` in the lambda. The lambda keeps a copy of it from when it was created. Declare it with `^T` to share it with the lambda.
+closures#6	CompileError: Cannot assign to `count` in the lambda. The lambda keeps its own copy of the reference `count`, so the assignment would not change the local outside. Change the value that both share instead: `count.* = v`.
+closures#7	CompileError: A lambda captures a copy of a local, but `counts` of the type `Map[str, int]` cannot be copied (`NoCopy`). Declare it with `^T`, or borrow it before the lambda (`b := &counts`) and use `b` in the lambda.
+closures#10	CompileError: Returning a borrow container requires a `scope` modifier.
+function-pointer-types#5	CompileError: Expected type `fn(int) -> int`, found `Func[fn(int) -> int]`. The lambda captures `n`, so it is a closure, which `fn(int) -> int` cannot hold. Use the type `Func[fn(int) -> int]` to hold it.
+function-pointer-types#6	ParseError: Expected a method name.
+function-union-types#1	CompileError: A value of the type `int` is not used. Write `_ = func(10, 20)` to drop it.
+function-calls#1	CompileError: Undeclared variable `dist`.
+function-calls#2	ParseError: Expected `)`.
+function-templates#2	CompileError: Undeclared variable `add`.
+function-templates#3	CompileError: Undeclared variable `add`.
+generic-functions#2	CompileError: Undeclared variable `add`.
+infer-parameter#4	CompileError: Cannot find the symbol `Node`.
+infer-parameter#7	CompileError: Cannot infer the template parameter `T` from the lambda for `f`. The arguments before the lambda must give the type of the lambda parameter `x`. Declare the types of the lambda (`fn(x T) -> U: ...`), or declare `%T type` as its own parameter and pass the type in the call.
+infer-parameter#8	CompileError: Undeclared variable `map`.
+value-ownership#4	CompileError: Undeclared variable `Foo`.
+copy-semantics#2	CompileError: A compile-time type cannot be used here. Use the `MetaType` initializer.
+copy-semantics#5	CompileError: `f` was moved at 8:6. Borrow it with `&f` or clone it to use it here.
+copy-semantics#6	CompileError: Cannot find the symbol `Foo`.
+moving#1	CompileError: `a` was moved at 2:11. Borrow it with `&a` or clone it to use it here.
+moving#2	CompileError: Undeclared variable `compute_sum`.
+moving#4	CompileError: Undeclared variable `m`.
+moving#5	CompileError: Undeclared variable `two`.
+moving#6	CompileError: Undeclared variable `open_log`.
+moving#7	CompileError: Undeclared variable `items`.
+moving#8	CompileError: Undeclared variable `names`.
+moving#9	CompileError: Undeclared variable `read_into`.
+moving#10	CompileError: Undeclared variable `step`.
+moving#13	CompileError: Cannot move a member out of `Res`. The type has a custom `@deinit`.
+moving#14	CompileError: Undeclared variable `Foo`.
+moving#15	CompileError: Cannot find the symbol `Foo`.
+moving#16	CompileError: Undeclared variable `Foo`.
+moving#17	CompileError: Undeclared variable `Foo`.
+borrows#2	CompileError: `ref` cannot outlive `b`.
+borrows#3	CompileError: `t` gets a borrow of `s2` in this loop that it did not hold when the loop began, and the loop uses `t` again. The next iteration would use that borrow before the checker sees it. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.
+borrows#5	CompileError: Cannot borrow `f` while an exclusive borrow of it is alive.
+exclusive-borrows#1	CompileError: Undeclared variable `a`.
+exclusive-borrows#2	CompileError: This needs exclusive access to `a`, but another borrow of it is alive.
+exclusive-borrows#3	CompileError: This needs exclusive access to `xs`, but another borrow of it is alive.
+exclusive-borrows#4	CompileError: Cannot borrow `v` exclusively while the receiver `v` is still borrowed in this expression, because that borrow would see the change. Assign the inner call to a local first.
+exclusive-borrows#5	CompileError: Cannot borrow `a` while an exclusive borrow of it is alive.
+exclusive-borrows#6	CompileError: This needs exclusive access to `self`, but another borrow of it is alive.
+exclusive-borrows#8	CompileError: Undeclared variable `Foo`.
+exclusive-borrows#9	CompileError: Cannot find the symbol `Foo`.
+exclusive-borrows#10	CompileError: Cannot borrow exclusively through a shared borrow. Declare the borrow as `&&T`.
+exclusive-borrows#11	CompileError: Undeclared variable `g`.
+self-borrow#2	CompileError: Undeclared variable `Foo`.
+scope-parameter#1	CompileError: Undeclared symbol `FooArray`.
+scope-parameter#2	CompileError: Undeclared variable `items`.
+scope-parameter#3	CompileError: Cannot return a borrow of a place behind `w.h`. A `scope` function can only return borrows of places in `w` or behind the reference that `w` is or points to, because the caller checks only those. Return the reference (`^T`) instead.
+scope-parameter#4	CompileError: Undeclared symbol `FooArray`.
+scope-parameter#5	CompileError: `r` cannot outlive `y`.
+sink-parameter#1	CompileError: Undeclared symbol `Array`.
+deinitializers#1	CompileError: Undeclared variable `C`.
+deinitializers#2	CompileError: Cannot find the symbol `Log`.
+changing-a-borrowed-place-through-another-name#2	CompileError: Undeclared variable `h`.
+changing-a-borrowed-place-through-another-name#3	CompileError: `best` would keep a borrow of a loop capture after the loop ends, but the place behind a reference is checked only while the loop runs. Borrow the place before the loop and iterate that (`l := &p.*`, then `for l |&x|:`), or keep a copy of the value.
+error-literal#2	CompileError: Undeclared variable `err`.
+error-set-type#2	CompileError: Cannot find the symbol `FsError`.
+error-set-type#3	CompileError: Cannot find the symbol `LoadError`.
+error-set-type#4	CompileError: Cannot find the symbol `FsError`.
+error-set-type#5	CompileError: Undeclared variable `read`.
+error-set-type#6	CompileError: Cannot find the symbol `FsError`.
+results#1	CompileError: Cannot find the symbol `FsError`.
+results#3	CompileError: Undeclared variable `fib`.
+variance-of-error-sets#1	CompileError: Expected type `fn(str) -> FsError!str`, found `fn(str) -> !str`.
+variance-of-error-sets#2	CompileError: Cannot find the symbol `FsError`.
+unwrap-or-rethrow#3	CompileError: Cannot find the symbol `LoadError`.
+unwrap-or-default#5	CompileError: Undeclared variable `do_something`.
+unwrap-or-default#7	CompileError: Undeclared variable `do_something`.
+unwrap-or-default#8	CompileError: Undeclared variable `do_something`.
+unwrap-or-default#9	CompileError: Undeclared variable `s`.
+unwrap-or-default#10	CompileError: Undeclared variable `paths`.
+unwrap-or-guard#1	CompileError: Cannot find the symbol `Config`.
+unwrap-block#1	CompileError: Undeclared variable `do_something`.
+unwrap-block#2	CompileError: Undeclared variable `parse`.
+stack-traces#1	CompileError: Undeclared variable `stack_trace`.
+futures#1	CompileError: Undeclared variable `fib`.
+future-await#3	CompileError: Undeclared variable `fib`.
+waiting-for-the-first-future#1	CompileError: Undeclared variable `tool_async`.
+waiting-for-all-futures#1	CompileError: Undeclared variable `count`.
+waiting-with-a-time-limit#1	CompileError: Undeclared variable `checksum`.
+waiting-with-a-time-limit#2	CompileError: The symbol `url` cannot be used as a value at run time.
+fiber-entry-rules#1	ParseError: `suspend` takes no value. Use `yield` in a generator.
+fiber-entry-rules#2	CompileError: The entry of a fiber cannot be a method call on a value. Pass the receiver as the first argument: `fiber T.work(obj)`.
+waiting-for-fibers#1	CompileError: Undeclared variable `compute`.
+scope-block#1	CompileError: Undeclared variable `compute`.
+scope-errors#2	CompileError: A `scope` block needs a function that returns `!T` or `error`, or an enclosing `try` block. An error of its fibers leaves the block like a failing `!`.
+threads-in-a-scope#3	CompileError: Undeclared variable `bytes_under`.
+threads-in-a-scope#4	CompileError: Undeclared symbol `Log`.
+generator-rules#1	CompileError: A `generator fn` cannot take the borrow type `&int` as a parameter. The generator outlives the call, so pass an owned value or a `^T` pointer instead.
+generator-rules#2	CompileError: `x` is borrowed across a `yield`. A generator moves its variables while it waits, so a borrow of one cannot be used after `yield`. Borrow it again after the `yield`, or keep the value in a `^T`.
+resuming-a-generator#1	CompileError: Undeclared variable `gen`.
+resuming-a-generator#2	CompileError: Undeclared variable `iterate`.
+resuming-a-generator#3	CompileError: Undeclared variable `iterate`.
+taking-the-first-values#2	CompileError: Undeclared variable `naturals`.
+collecting-the-values#1	CompileError: Undeclared variable `naturals`.
+ending-a-generator#1	CompileError: Undeclared variable `iterate`.
+inline-evaluation#2	CompileError: Cannot find the symbol `fib`.
+for-inline#1	CompileError: Cannot find the symbol `Foo`.
+switch-inline#1	CompileError: Cannot find the symbol `T`.
+switch-inline#2	CompileError: Only compile-time statements are allowed here.
+switch-for-inline#1	CompileError: Undeclared variable `value`.
+compile-time-variables#1	CompileError: Cannot find the symbol `Foo`.
+meta-module#1	CompileError: `meta.load` cannot read `banner.txt`: FileNotFound.
+reflection#1	CompileError: Cannot find the symbol `Foo`.
+reflection#3	CompileError: Undeclared variable `MetaType`.
+generic-types#3	ParseError: Expected an indented statement in the block. Write `pass` for an empty block.
+generic-types#4	ParseError: Expected an indented statement in the block. Write `pass` for an empty block.
+generic-types#5	CompileError: Cannot find the symbol `MyContainer`.
+main-function#3	CompileError: Undeclared variable `parse_cost`.
+reading-input#3	CompileError: Undeclared variable `parse_word`.
+reading-input#4	CompileError: Undeclared variable `all_ok`. To declare a new variable, write `all_ok := ...`.
+reading-input#5	CompileError: Undeclared variable `reverse`.
+reading-input#6	CompileError: Undeclared variable `left`.
+running-programs#1	CompileError: Undeclared variable `dir`.
+signals#1	CompileError: Undeclared variable `paths`.
+signals#2	CompileError: Undeclared variable `check_site`.
+files-and-directories#3	CompileError: Undeclared variable `walker`.
+files-and-directories#6	CompileError: Undeclared variable `dir`.
+tcp-connections#3	CompileError: Undeclared variable `ask`.
+tcp-connections#4	CompileError: Cannot find the symbol `Probe`.
+unix-sockets-and-udp#2	CompileError: Undeclared variable `query`.
+http-requests#3	CompileError: Undeclared variable `urls`.
+http-requests#4	CompileError: Undeclared variable `urls`.
+base64-and-hex#2	CompileError: Undeclared variable `jwt`.
+hashes#2	CompileError: Undeclared variable `dir`.
+parsing-expression-grammars#4	CompileError: Undeclared variable `p`.
+paths#1	CompileError: A value of the type `str` is not used. Write `_ = path.base(p)` to drop it.
+globs#1	CompileError: Undeclared variable `lines`.
+math#2	CompileError: Undeclared variable `points`.
+math#3	CompileError: Undeclared variable `dlat`.
+dates-and-times#3	CompileError: Undeclared variable `work`.
+dates-and-times#12	CompileError: Undeclared variable `ny`.
+dates-and-times#13	CompileError: Undeclared variable `ny`.
+dates-and-times#16	CompileError: Undeclared variable `ny`.
+random-numbers#1	CompileError: A value of the type `int` is not used. Write `_ = random.int(1..=6)` to drop it.
+random-numbers#3	CompileError: A value of the type `[]byte` is not used. Write `_ = random.secure_bytes(32)` to drop it.
+retrying-and-repeating#1	CompileError: The symbol `url` cannot be used as a value at run time.
+retrying-and-repeating#2	CompileError: The symbol `url` cannot be used as a value at run time.
+retrying-and-repeating#3	CompileError: Undeclared variable `policy`.
+retrying-and-repeating#4	CompileError: Undeclared variable `urls`.
+retrying-and-repeating#5	CompileError: Undeclared variable `policy`.
+retrying-and-repeating#6	CompileError: Undeclared variable `urls`.
+import-file#1	CompileError: The path `bar.cy` does not exist.
+import-url#1	skipped: imports a URL
+circular-imports#1	CompileError: The path `foo.cy` does not exist.
+destructure-import#1	ParseError: Expected a name or `*` after `use`.
+symbol-alias#1	CompileError: The path `lib/engine.cy` does not exist.
+pointer-indexing#2	CompileError: Undeclared variable `arr`.
+pointer-arithmetic#2	CompileError: Cannot find the symbol `Inst`.
+pointer-spans#2	CompileError: Undeclared variable `span`.
+pointer-spans#3	CompileError: Undeclared variable `span`.
+c-unions#1	CompileError: Cannot find the symbol `Foo`.
+c-unions#2	CompileError: Undeclared variable `Data`.
+c-unions#3	CompileError: Undeclared variable `cdata`.
+extern-functions#1	CompileError: Cannot find the symbol `c_char`.
+extern-functions#2	CompileError: Cannot find the symbol `c_char`.
+suspending-an-eval#1	CompileError: Failed to load the host function `write_async`. The host does not provide it.
+format-source#1	CompileError: `math` has already been declared as a `use_alias`.

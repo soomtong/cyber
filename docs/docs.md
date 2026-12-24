@@ -34,6 +34,8 @@ The areas of focus for the language include:
 
 These docs provide a reference manual for the language. It can be read in order or browsed from the navigation. Features that are marked `Planned` have not been completed at the time of writing.
 
+> _Background._ Cyber began as a dynamically typed language with reference counting, fibers and exceptions (0.3). The 0.4 line turned it into a statically typed language with ownership, borrows, results, generators and threads. This fork continues from there with one purpose: a command that runs scripts directly, for the work that Python, Perl and shell scripts do, and a VM that a host can embed. A program is compiled to bytecode and interpreted. There is no native backend today, because quick startup, a small runtime and scripts that a host can stop come first.
+
 ## Hello World.
 Here is a simple example that offers a sneak peek into the language:
 ```cy
@@ -167,6 +169,8 @@ fn foo():
 
 ## Variables.
 Variables allow values to be stored as named locations in memory.
+
+> _Background._ Types are inferred locally: a variable takes the type of its initializer, and a function signature is always written out. Inference does not run across functions as it does in ML or Haskell, because implicit conversions, overloads and the width of a number literal need the expected type at the place where they are used. Only a declaration introduces a name, so a misspelled name in an assignment is a compile error and not a new variable.
 
 ### Local variables.
 `:=` declares a variable with the type inferred from the initializer.
@@ -849,6 +853,8 @@ print(n + 1)           --> panic: Integer overflow.
 print(i8(100) + i8(28)) --> panic: Integer overflow.
 const k = int.max + 1  -- error: Integer overflow.
 ```
+
+> _Background._ Before 0.5.0 a signed integer wrapped around silently. An overflow now stops the program where it happens, in every build mode. Swift and Nim make the same choice, as do Zig in its safe modes and Rust in debug builds. Wrapping is a method (`wrapping_add`) and not an operator such as `+%`, because it is rarely wanted.
 Converting a float to an integer with `int(x)` cuts off the fraction (`int(-2.9)` is `-2`). NaN or a float outside of the range of `int` panics with 'The float is NaN or out of the range of `int`.' instead of giving some value. In a constant it is a compile error. `float(n)` and `int(x)` also work in a constant: `const max = float(MaxYears)`.
 
 When a result may not fit, use `checked_add`, `checked_sub` and `checked_mul`, which return `none` instead of panicking. `checked_div` and `checked_rem` return `none` where `/` and `%` panic. Both do so for a zero divisor, and `checked_div` does so for `int.min / -1` too. `int.min.checked_rem(-1)` is `0`, like `%`. To tell a zero divisor from an overflow, check the divisor first:
@@ -1470,6 +1476,8 @@ An `Option` is a value type that provides **null safety** by forcing the inner v
 
 An option either holds `none` or wraps a `some` value.
 
+> _Background._ In Cyber 0.3 `none` was a value that any variable could hold. Option types arrived in 2024 and the bare `none` value was removed soon after. Now only a `?T` can be empty, so the compiler knows every place where a value may be missing. The unwrapping form `if opt |v|:` follows Zig.
+
 A type prefixed with `?` is the idiomatic way to declare an option type. The following `str` optional types are equivalent:
 ```cy
 Option[str]
@@ -1529,7 +1537,7 @@ v = opt.?
 The `?else` operator returns the unwrapped value, or a default value when the optional is `none`:
 ```cy
 var opt ?int = none
-var v = opt ?else 123
+v := opt ?else 123
 print(v)     --> 123
 ```
 
@@ -2796,27 +2804,31 @@ v := Vec2(1, 2)
 ### `@init_sequence`.
 `@init_sequence` overrides the sequence literal `T{_, _, ...}`, which can contain a varying number of elements:
 ```cy
-type MyArray
+use meta
 
-fn MyArray::@init_sequence(init [&]int):
-    print(init.len())
-    return meta.init_type(MyArray, {})
+type MyArray:
+    count int
+
+fn MyArray::@init_sequence(init [&]int) -> Self:
+    return meta.init_type(MyArray, {count=init.len()})
 
 arr := MyArray{1, 2, 3}
---> 3
+print(arr.count)    --> 3
 ```
 
 ### `@init_record`.
 `@init_record` overrides the record literal `T{_=_, _=_, ...}`, which can contain a varying number of record pairs:
 ```cy
-type MyMap
+use meta
+
+type MyMap:
+    count int
 
 fn MyMap::@init_record(init [&]Pair[str, int]) -> Self:
-    print(init.len())
-    return meta.init_type(MyMap, {})
+    return meta.init_type(MyMap, {count=init.len()})
 
 map := MyMap{a=123, b=234, c=345}
---> 3
+print(map.count)    --> 3
 ```
 
 ## Methods.
@@ -2835,7 +2847,7 @@ fn (&Node) inc(n int):
 fn (&Node) inc_one():
     self.value += 1
 
-var n = Node{value=123, next=none}
+n := Node{value=123, next=none}
 n.inc(321)    --> 445
 ```
 
@@ -3164,7 +3176,7 @@ The `@get` method overrides field accesses for undeclared fields:
 ```cy
 type Foo
 
-fn (&Foo) @get(%name EvalStr):
+fn (&Foo) @get(%name EvalStr) -> int:
     return name.len()
 
 f := Foo{}
@@ -3669,6 +3681,8 @@ It is a compile error when a type is declared to implement a trait but does not 
 
 A trait method without a body is a required method. A trait method with a body is a [default method](#default-methods).
 
+> _Background._ A trait is nominal: a type implements it only when it says so with `with`. Go interfaces work the other way, where any type with the right methods fits. With the nominal rule, a method that happens to have the name of a trait method never changes what a type does, for example how it prints.
+
 ### Receivers of trait methods.
 A trait method is declared without a receiver. It is called through a shared view of the value (`^Dyn[Shape]`, `&Dyn[Shape]`, `self` of a default method), and other borrows of the value can be in use at that time. So the method that implements it takes a shared borrow `&T`.
 
@@ -4022,7 +4036,7 @@ An `if` expression evaluates to a value depending on the condition.
 Unlike the `if` statement, the `if` expression cannot contain `else` conditions:
 ```cy
 x := 123
-b := if (x) 1 else 0
+b := if (x > 100) 1 else 0
 ```
 It fits where a statement does not, such as inside a string template:
 ```cy
@@ -4624,6 +4638,8 @@ limit = 100
 print(over(50))     --> true
 ```
 
+> _Background._ Capture by copy keeps the value from the moment the lambda was created, like a `[=]` capture in C++ or a `move` closure in Rust. It avoids the late binding of Python, where the closures made in a loop all see the last value of the loop variable. Assigning to a captured copy is an error, so that nobody expects the outer variable to change.
+
 Each lambda that is created in a loop keeps the value of its own round:
 ```cy
 var fs []Func[fn() -> int] = {}
@@ -5148,6 +5164,8 @@ An infer parameter is declared in a parameter type only. `fn f(x int) -> %U` rep
 
 Cyber provides memory safety by default through structured memory semantics.
 Manual memory is also supported. An embedding host can reject raw pointers in scripts with the `deny_raw_ptrs` compile option.
+
+> _Background._ The model combines two ideas. Ownership and borrows that are checked at compile time, as in Rust, cover a value with one owner. Reference counting, as in Swift, covers a value that is shared with `^T`. There is no garbage collector, so a value is deinitialized at a known place. The borrow rules are looser than those of Rust and there are no lifetime parameters: a `scope` function declares that its result borrows from its parameters. The aim is that a script is safe without spelling out ownership. `move`, `&&T` and `NoCopy` are for the cases that need them.
 
 ## Structured memory.
 Cyber supports value ownership, borrowing, and deinitializers.
@@ -5685,6 +5703,8 @@ Like a borrow, an exclusive borrow grants **mutability** to a value.
 Only a **single** exclusive borrow can be alive, and only as long as no other borrows are alive.
 Exclusivity can be a useful constraint when an indirect buffer or value is invalidated.
 Since no other borrows can be alive at the same time, no borrows can become invalidated. Exclusivity also enables no-alias optimizations.
+
+> _Background._ The line between `&T` and `&&T` is not reading against writing. It is whether a change can invalidate another borrow. A shared borrow can write a number or another unmanaged value in place, which lets a loop count in a struct that it is reading. Replacing a managed value or growing a buffer can move memory, and needs `&&T`. Rust ties every write to exclusivity. The cost of the looser rule is that `&T` does not promise that a callee leaves the value unchanged.
 
 The `&&` prefix operator exclusively borrows a value.
 An exclusive borrow type is written `&&T`, where `T` is the type that the borrow points to.
@@ -6382,6 +6402,8 @@ An eval is not checked in these cases:
 
 Such a host can count what is left with `cl_thread_check_memory` after it released its references.
 
+> _Background._ A collector that traces the heap was considered and rejected: it would release values at a time that the program does not decide, which conflicts with deinitializers. What remains is a report. An object that is still on the heap when the program ends can only be kept by a cycle.
+
 ## Manual memory.
 Memory can be managed by hand with pointers. This memory is not tracked: the compiler and the runtime do not check its lifetime or its bounds.
 
@@ -6426,6 +6448,8 @@ An embedding host can reject raw pointers in scripts with the `deny_raw_ptrs` co
 </tr></table>
 
 [^top](#table-of-contents)
+
+> _Background._ Cyber 0.3 had `throw` and `try`/`catch`. Errors are now values, as in Zig: every place where control can leave a function is marked with `!` in the source, so a value is deinitialized where the code shows it. A `try` block is a compile-time rewrite of the `!` that are written in its body, close to `do`/`catch` in Swift. It does not catch what fails deeper in a call. Error sets (`E!T`) came with 0.5.5, after a misspelled `error.NotFoud` compiled into a branch that never ran.
 
 ## Errors.
 An `error` is a copyable value that should be handled at the call site or bubbled up.
@@ -6876,10 +6900,12 @@ fn main() -> !void:
     -- Every thread of the block ended here.
 ```
 
+> _Background._ Cyber 0.3 used one fiber with its own stack for everything. The roles are now split: a generator produces values, a fiber waits, and a thread runs in parallel. Threads have separate heaps and values are copied between them, the model of Erlang processes and JavaScript workers, so two threads never race on a managed value. There is no `async` marking: `await` means "pause the current context until this is done" wherever it is written. A `scope` block waits for what it started on every way out, as in Trio, Swift and Kotlin.
+
 ## Threads.
 Threads are light-weight virtual threads that have their own execution context and heap memory. The program can spawn many threads, but only some of them can run in parallel, depending on the operating system and the number of CPU cores.
 
-Threads are isolated from one another and can communicate by message passing or by sharing memory safely.
+Threads are isolated from one another. Values are sent to a thread as the arguments of `spawn` and come back as the result of its future. Only a global without heap values is shared, see [Globals and threads](#globals-and-threads).
 
 ### Spawn threads.
 `spawn` followed by a function call creates and starts a new thread. The arguments are evaluated and sent now, and the function is called on the new thread:
@@ -8235,6 +8261,8 @@ Only a return type that is the set itself or a result with it (`E`, `E!T`) is ch
 Templates generate varying types and functions with template parameters.
 See [Custom types / Type templates](#type-templates) and [Functions / Function templates](#function-templates).
 
+> _Background._ A template is expanded into a separate copy of the code for each set of arguments, and its body is checked when it is expanded, as in C++ and Zig. Rust and Swift check a generic body once against its constraints. The cost is that an error in a template that is never expanded goes unnoticed.
+
 ## Generic types.
 Generic types are type constraints for parametric polymorphism. A generic type is not a concrete type itself, but a placeholder that constrains an input type. Generic types constrain template parameters (`[T Any]`, `[T Shape]`), and a trait can also be the type of a function parameter.
 
@@ -8711,7 +8739,7 @@ for paths |path|:
 ```
 `trap.wait(timeout)` sleeps up to `timeout` (a `Duration`, made with `use time`) but wakes for a signal. A loop that works now and then therefore stops at once:
 ```cy
-for:
+while:
     check_site()
     if trap.wait(time.minutes(1)) != none:
         break
@@ -8993,7 +9021,7 @@ print(h.final() == Wyhash.hash(0, 'abc'.span()))   --> true
 use os
 
 w := os.watch('src')!
-for:
+while:
     for w.wait()! |c|:
         print('%{c.kind} %{c.path}')
     os.cmd({'make'}).run() !else |err|:
@@ -10575,7 +10603,7 @@ A symbol of an imported module is bound to a local name with an alias. `use os.r
 use os
 use read_file = os.read_file
 
-print(read_file('bar.cy'))
+print(read_file('bar.cy')!)
 ```
 
 ### Import all.
@@ -10980,6 +11008,8 @@ An `extern` function is bound by the `c` module, so the `c` module must be loade
 
 An `extern` function with a body is a Cyber function that C can call. Its C entry is made at startup, and passing the function to a C function as a callback hands over that entry. A call from Cyber runs the body directly in the VM:
 ```cy
+use c
+
 type Callback = #[extern] fn(a int, b int) -> int
 
 -- A C function of the library: `int apply(int a, int b, int (*cb)(int, int))`.
@@ -11009,6 +11039,8 @@ A body that C calls runs under the C frames of the call, which the VM cannot unw
 ### `extern` globals.
 An `extern` global is registered for runtime binding. It is declared with the type of the C variable, and the script reads and writes the variable of the library:
 ```cy
+use c
+
 #[extern] global count i32
 #[extern] fn bump() -> i32
 

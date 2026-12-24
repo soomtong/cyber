@@ -7,7 +7,7 @@ fn f(x Generator[int]):
 --@MainPath():1:8:
 --fn f(x Generator[int]):
 --       ^~~~~~~~~~~~~~
---core:6823:1:
+--core:6824:1:
 --type Generator[FnPtr Any]:
 --^~~~~~~~~~~~~~~~~~~~~~~~~~
 --

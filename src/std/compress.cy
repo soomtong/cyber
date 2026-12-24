@@ -53,8 +53,8 @@ fn gunzip(data [&const]byte) -> Error![]byte:
 fn pack(format Format, data [&const]byte) -> []byte:
     return pack(format, data, 6)
 
---| Returns `data` packed in `format` at `level`, from 1 (fastest) to 9 (smallest). Panics for zstd and xz, which can
---| only be unpacked.
+--| Returns `data` packed in `format` at `level`, from 1 (fastest) to 9 (smallest). Panics for another level, and for
+--| zstd and xz, which can only be unpacked.
 fn pack(format Format, data [&const]byte, level int) -> []byte:
     if format == .zstd or format == .xz:
         name := if (format == .zstd) 'zstd' else 'xz'
@@ -67,7 +67,7 @@ fn pack(format Format, data [&const]byte, level int) -> []byte:
 fn unpack(format Format, data [&const]byte) -> Error![]byte:
     return unpack(format, data, DefaultLimit)
 
---| Returns `data` unpacked from `format`. Fails with `error.TooBig` past `limit` bytes.
+--| Returns `data` unpacked from `format`. Fails with `error.TooBig` past `limit` bytes. Panics for a negative `limit`.
 fn unpack(format Format, data [&const]byte, limit int) -> Error![]byte:
     if limit < 0:
         panic('The limit of `compress.unpack` is 0 or more, not %{limit}.')

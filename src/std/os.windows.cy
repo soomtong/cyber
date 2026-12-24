@@ -71,7 +71,7 @@ fn from_win32_error(code int) -> os.Error:
 
 -- Convert UTF-8 string to UTF-16LE for Windows APIs
 -- Full Unicode implementation with surrogate pair support
--- Follows Unicode Standard and Windows WTF-16LE conventions
+-- A surrogate in the UTF-8 text is `error.InvalidArgument`, even one of a pair.
 -- 
 -- UTF-8 Encoding Rules:
 -- 1-byte: 0xxxxxxx (ASCII, U+0000 to U+007F)
@@ -90,8 +90,7 @@ fn utf8ToUtf16Le(utf8 str) -> os.Error![]WCHAR:
         return []WCHAR{0}
     
     -- Estimate buffer size (worst case: all ASCII = same length, +1 for null)
-    -- For non-ASCII, we may need less space (multi-byte UTF-8 → single UTF-16)
-    -- or more space (characters outside BMP need surrogate pairs)
+    -- Non-ASCII text needs less space: 2 or 3 bytes of UTF-8 become 1 unit, and 4 bytes become 2 (a surrogate pair).
     estimated_size := utf8_len + 1
     buf := []WCHAR(estimated_size, 0)
     
@@ -221,7 +220,7 @@ fn utf8ToUtf16Le(utf8 str) -> os.Error![]WCHAR:
 
 -- Convert UTF-16LE string to UTF-8
 -- Full Unicode implementation with surrogate pair support
--- Follows Unicode Standard and Windows WTF-16LE conventions
+-- An unpaired surrogate is `error.InvalidArgument`, unlike in the WTF-16LE of Windows.
 --
 -- UTF-16LE Decoding Rules:
 -- BMP characters (U+0000 to U+D7FF, U+E000 to U+FFFF): Single 16-bit unit
@@ -364,7 +363,7 @@ fn create_file(path str, truncate bool) -> os.Error!os.File:
             return error.IsADirectory
     return from_win32_error(int(code))
 
--- Open existing file for reading
+-- Opens a file in `mode`. The file must exist, but `.append` creates it when it does not.
 fn open_file(path str, mode os.OpenMode) -> os.Error!os.File:
     path16 := utf8ToUtf16Le(path)!
     access := switch mode:
@@ -819,9 +818,8 @@ fn readLink(path str) -> os.Error!str:
     return utf16LeToUtf8(units)
 
 --| Makes `path` a symbolic link to `target`. `target_is_dir` tells whether the target is a directory, because Windows
---| needs to know that when the link is made. For a relative target, the caller checks this from the
---| directory of the link.
---| Each `/` in the target becomes a `\`, because Windows cannot follow the link otherwise.
+--| needs to know that when the link is made. For a relative target, the caller checks this from the directory of the
+--| link. Each `/` in the target becomes a `\`, because Windows cannot follow the link otherwise.
 fn symlink(target str, path str, target_is_dir bool) -> os.Error!void:
     target16 := utf8ToUtf16Le(target.replace('/', '\\'))!
     path16 := utf8ToUtf16Le(path)!

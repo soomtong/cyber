@@ -31,10 +31,10 @@ h.m.get_or_put(k(1), V{n=2}).n += 5
 --core:4655:9 @destruct[V]:
 --        val.@deinit()
 --        ^
---core:3820:5 HashMap.get_or_put:
+--core:3821:5 HashMap.get_or_put:
 --    if slot == -1:
 --    ^
---core:3590:16 Map.get_or_put:
+--core:3591:16 Map.get_or_put:
 --        return self.base.get_or_put(key, move val)
 --               ^
 --@MainPath():22:1 main:

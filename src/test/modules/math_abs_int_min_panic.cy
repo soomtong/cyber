@@ -6,7 +6,7 @@ _ = math.abs(int.min)
 --panic: Integer overflow.
 --
 --[trace]
---math:141:35 abs[int]:
+--math:139:35 abs[int]:
 --                return if (x < 0) -x else x
 --                                  ^
 --@MainPath():3:5 main:

@@ -29,13 +29,13 @@ g.?.c.get_or_put(K{id=1}, {}).append('b'.repeat(40))
 --core:4803:28 AutoHash[K]:
 --                    return key.hash()
 --                           ^
---core:3914:13 HashMap.find_slot:
+--core:3915:13 HashMap.find_slot:
 --    hash := HASH(key)
 --            ^
---core:3819:13 HashMap.get_or_put:
+--core:3820:13 HashMap.get_or_put:
 --    slot := self.find_slot(key)
 --            ^
---core:3592:16 Map.get_or_put:
+--core:3593:16 Map.get_or_put:
 --        return self.base.get_or_put(key, val)
 --               ^
 --@MainPath():20:1 main:

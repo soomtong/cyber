@@ -40,7 +40,6 @@ fn enum_name(enum_value %T) -> str:
 
 #[bind] fn enum_values(%T type) -> EvalBuffer[T]
 
---| Raise compile-time error.
 --| Ends the lifetime of a local without running its destructor. For a `sink` method that takes over
 --| the fields of `self`.
 #[bind] fn consume(a Code)
@@ -49,6 +48,7 @@ fn enum_name(enum_value %T) -> str:
 fn enum_from_int(%T type, val int) -> EnumValueError!T:
     return @intToEnumResult(T, val)
 
+--| Raises a compile error with the message `msg`.
 #[bind] fn error(msg EvalStr) -> never
 
 --| Equivalent to the compile-time expression `#{}`.
@@ -77,8 +77,8 @@ fn get_closure_data(func Ptr[void]) -> ?Ptr[ClosureData]:
 
 #[bind] fn init_choice(%T type, Tag T.Tag, payload Code) -> T
 
---| Equivalent to the default T{} initializer.
---| When `$initRecord` is overloaded, this can be used to emit the default initializer.
+--| Equivalent to the default `T{}` initializer, even when `T` declares `@init_record`. Use it in `@init_sequence` and
+--| `@init_record` to make the value.
 #[bind] fn init_type(%T type, init Code) -> T
 
 #[bind] fn is_inline_eval() -> bool
@@ -300,7 +300,7 @@ fn type :: offset(T type, s str) -> int:
 fn type :: struct_state_len(T type) -> int
 
 --| Returns whether the type is managed.
---| Managed types either have a builtin destructor or a custom `T.$deinit`.
+--| Managed types either have a builtin destructor or a `@deinit` method.
 #[bind]
 fn type :: managed(T type) -> bool
 

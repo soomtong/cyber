@@ -1803,16 +1803,16 @@ A range outside a slice index or a `for` loop is a `Range{start, end}` value wit
 
 `r.within(n)` gives the range within a length `n`: an end of `int.max` becomes `n`, and a start or an end past `n` panics. `r.step_by(k)` iterates every `k`th value of a `Range` (see [`for` range](#for-range)).
 
-Any operation that resizes a sub-slice, such as `append`, `insert` or `remove`, clones the underlying buffer. The sub-slice then no longer points to the same elements as the original slice:
+An operation that grows a sub-slice, such as `append` or `insert`, clones the underlying buffer, and so does `remove` for any element but the last. The sub-slice then no longer points to the same elements as the original slice. `size_down`, `pop` and `clear` only make the sub-slice shorter, so they do not clone it:
 ```cy
 arr := []int{1, 2, 3}
 slice := arr[0..1]
 slice[0] = 100
-print('%{arr[0]} %{slice[0]')   --> 100 100
+print('%{arr[0]} %{slice[0]}')   --> 100 100
 
 slice += 4
 slice[0] = 101
-print('%{arr[0]} %{slice[0]')   --> 100 101
+print('%{arr[0]} %{slice[0]}')   --> 100 101
 ```
 
 A method that changes the elements of a sub-slice in place changes them in the original slice. Sorting a sub-slice sorts that part of the original:
@@ -9110,7 +9110,7 @@ A datagram longer than `buf` is cut to it, and 65535 bytes hold any. Over IPv4 o
 
 `send_to` uses the first address of a name that has the version of the socket (IPv4 or IPv6). An IPv6 socket sends to an IPv4 address as `::ffff:a.b.c.d`. An IPv4 socket has no way to an IPv6 address (`error.HostNotFound`). Broadcast to `255.255.255.255` is allowed.
 
-A name in `udp_bind` binds its first address only. `'localhost'` is often `::1`, which a datagram to `127.0.0.1` does not reach, so bind `'127.0.0.1'`.
+A name in `udp_bind` binds only the first of its addresses that can be bound. `'localhost'` is often `::1`, which a datagram to `127.0.0.1` does not reach, so bind `'127.0.0.1'`.
 
 ### IP addresses.
 `net.parse_ip(text)` reads an IPv4 address (`192.0.2.1`) or an IPv6 address (`2001:db8::1`, `::ffff:192.0.2.1`) into a `net.IpAddr`, as Go's `netip.ParseAddr` and Python's `ipaddress.ip_address`. A part with a leading zero (`01.2.3.4`), a zone (`fe80::1%eth0`) and anything else are `error.InvalidArgument`. `text()` and `str(ip)` write the address back in the short form of RFC 5952: lower case, with the longest run of zero groups as `::`.
@@ -10058,7 +10058,7 @@ glob.match('*', '.env')                             --> false
 - `*` is any run of characters but `/`, and `?` one character but `/`.
 - `[a-z]` is one character of a set, and `[!a-z]` or `[^a-z]` is one that is not in it. A `]` right after the `[` is in the set. There is no `\` inside the brackets.
 - `{cy,zig}` is one of the choices, and a choice can hold the other forms. Braces without a comma (`{a}`) and a `[` or `{` without its end are plain text. `glob.expand_braces(pattern)` writes the choices out.
-- `**` as a whole part is any number of directories, including none. At the end (`logs/**`) it gives everything below, including files.
+- `**` as a whole part is any number of directories, including none. At the end (`logs/**`) it gives everything below, including files, and `logs` itself.
 - `\` makes the next character plain: `\*` is a `*`. On Windows `\` is a `/` instead, as in Python. `[*]` is a plain `*` and `[{]` a plain `{` on every system. `glob.match_name`, which reads one name, keeps `\` as an escape on Windows too.
 - `/` separates the parts of a pattern, on Windows too, and the paths that `glob.glob` gives there have `/`. `C:/` is a root on Windows. `C:` without a `/` and UNC paths (`//server/share`) are not roots.
 - A wildcard does not match a `.` at the start of a name, so `*` leaves out hidden files as `ls` and bash do. Write the `.` to match them (`.*`, `**/.env`).
@@ -10441,7 +10441,7 @@ These return a copy with a limit or a change, and can be chained in any order:
 * `times(n)`: at most `n` retries after the first try. `times(0)` does not retry.
 * `up_to(d)`: no retry that would start later than `d` after the first try. It does not stop a try that is running, so bound each try with a timeout of its own (`http.get(url, {timeout=...})`).
 * `cap(d)`: no wait longer than `d` before jitter.
-* `jitter(f)`: each wait is made shorter or longer at random by up to the fraction `f` (`0.0` to `1.0`), so that clients that failed together do not retry together. The random numbers come from the generator of the thread (`random.seed`).
+* `jitter(f)`: each wait is made shorter or longer at random by up to the fraction `f` (`0.0` to `1.0`), so that clients that failed together do not retry together. For `fixed`, `f` is a fraction of the period. The random numbers come from the generator of the thread (`random.seed`).
 
 Without `times` or `up_to` a policy does not give up. `spaced(time.nanos(0))` without them tries again at once for as long as the function fails.
 
@@ -11752,7 +11752,7 @@ fn largest(a %T, b T) -> T
 > .which xs.sort()
 fn (&Slice[]) sort()
   one of 2 overloads
-  at core:2120:1
+  at core:2121:1
   Sorts in ascending order with `<`. The element type needs a `<` operator.
 > .which xs
 xs []int

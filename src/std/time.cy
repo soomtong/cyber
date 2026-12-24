@@ -491,7 +491,7 @@ fn _await_socket(fd int, events int, end ?Duration) -> TimeoutError!void:
 fn _socket_closed(fd int):
     @fd_wake(fd)
 
--- `d` in nanoseconds, the largest `int` for a longer one.
+-- `d` in nanoseconds: 0 for a negative one, and `MaxNs` for one that is too long.
 -fn sat_ns(d Duration) -> int:
     if d._sec() < 0:
         return 0
@@ -1666,7 +1666,7 @@ fn parse_duration(s str, diag &&Diag) -> ParseError!Duration:
     sec, nsec := 0, 0
     while !self.at_end():
         start := self.pos
-        -- The whole part. Past 18 digits no unit is in range.
+        -- The whole part, up to 18 digits. Only `ns` could be in range with more.
         whole := 0
         while !self.at_end() and str.is_ascii_digit(self.peek()):
             if whole >= 100000000000000000:
@@ -1675,7 +1675,7 @@ fn parse_duration(s str, diag &&Diag) -> ParseError!Duration:
             whole = whole * 10 + int(self.peek() - '0')
             self.pos += 1
         has_digits := self.pos > start
-        -- The fraction, kept as `frac / scale` of the unit once the unit is known.
+        -- The fraction. Only its place is kept here, and its digits are read again once the unit is known.
         frac_start := self.pos
         if !self.at_end() and self.peek() == '.':
             self.pos += 1
@@ -1769,7 +1769,8 @@ fn parse(s str, offset int, diag &&Diag) -> ParseError!DateTime:
 
 --| Parses `s` by a `strptime` format, such as `%d/%b/%Y:%H:%M:%S %z`. The specifiers are those of
 --| `DateTime.format` without `%Z`:
---| - A number takes one or two digits. `%Y` takes four, and `%f` one to nine.
+--| - A number takes one or two digits. `%y` takes two, `%Y` and `%G` four, `%j` one to three, `%u` and `%w` one, and
+--|   `%s` up to 12. `%f` takes one or more, and the digits after the ninth are dropped.
 --| - A space in the format takes one or more.
 --| - `%b` and `%a` take the short or the full name in any case.
 --| - `%z` takes `Z`, `+0900`, `+09:00` or `+09`.
@@ -2280,7 +2281,7 @@ fn (&DateTime) format_zoned() -> str:
 --| When the clock was set back, the offset says which of two readings it is. With `Z` in the place of the offset, or
 --| without an offset, the zone gives the offset.
 --| A text without brackets is read as `time.parse` reads it, and `[+09:00]` is a fixed offset. Other tags in brackets
---| such as `[u-ca=gregory]` are skipped.
+--| such as `[u-ca=gregory]` are skipped, but one marked as critical (`[!u-ca=gregory]`) is `error.Syntax`.
 --| `error.NotFound` when the system does not have the zone. `error.Conflict` when the offset in the text is not the
 --| offset of the zone at that time, because the rules of the zone changed after the text was written.
 fn parse_zoned(s str) -> ZonedParseError!DateTime:

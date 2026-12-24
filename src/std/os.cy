@@ -33,9 +33,8 @@ use win32 'windows/windows.cy'
 --| ```cy
 --| use os
 --| 
---| env := os.get_env_all()
---| for env |e|:
---|     print('%{e.key} -> %{e.value}')
+--| if os.get_env('HOME') |home|:
+--|     print(home)
 --| ```
 
 type c_int = c.c_int
@@ -124,7 +123,7 @@ fn stdout() -> File:
 --| Reads the next line of stdin and returns it without its line break (`\n` or `\r\n`). The last line may have none.
 --| Returns `none` at the end of the input. The input ends when a pipe or a file runs out, or after Ctrl-D (Ctrl-Z and
 --| Enter on Windows) at a terminal.
---| The host can stop the VM while the call waits (`cl_vm_interrupt`).
+--| On Linux and macOS the host can stop the VM while the call waits (`cl_vm_interrupt`).
 #[runs_script]
 fn read_line() -> Error!?str:
     raw := stdin_op(0, 0)
@@ -170,7 +169,7 @@ fn read_stdin() -> Error!str:
 --| Returns the lines of stdin, for `for`. An error ends the loop and runs its `else |err|:` block:
 --| ```cy
 --| for os.stdin_lines() |line|:
---|     print(line.to_upper())
+--|     print(line.upper())
 --| else |err|:
 --|     eprint(err)
 --| ```
@@ -192,7 +191,7 @@ fn (&StdinLines) next(count &int) -> Error!?str:
     count.* += 1
     return line
 
--- `op` is a `StdinOp` of `os.zig`. Like `Cmd.launch`, it calls again when the host function returns
+-- `op` is a `StdinOp` of `os.zig`. Like `cmd_run`, it calls again when the host function returns
 -- `CmdFail.interrupted` (11), so that the checkpoint of the loop stops the VM.
 -- In a fiber on POSIX only the fiber waits for input. The host function does not wait (`op` + 16) and returns
 -- `CmdFail.would_block` (13), and the fiber waits until stdin can be read. Nothing is taken from stdin during that
@@ -230,7 +229,7 @@ const ns_per_us = 1000
 const ns_per_ms = 1000 * ns_per_us
 const ns_per_s = 1000 * ns_per_ms
 
---| Attempts to access a file at the given `path` with `mode`.
+--| Attempts to access a file at the given `path` with `mode`. On Windows it only checks that the path exists.
 fn access_file(path str, mode AccessMode) -> Error!void:
     #if meta.system() == .windows:
         return windows.access_file(path)
@@ -488,8 +487,8 @@ type ExecResult:
 
 --| A command: a program with its arguments, or several programs that are joined by pipes, and where and how they run.
 --| Each program is a stage of the command.
---| A `Cmd` is a value. Nothing starts until a method such as `run`, `read` or `run_status` is called, and a command
---| can be run again.
+--| A `Cmd` is a value. Nothing starts until a method such as `run`, `read`, `run_status`, `start` or `detach` is
+--| called, and a command can be run again.
 --| There is no shell. An argument reaches the program as it is, with its spaces, quotes and `$`, so text from outside
 --| cannot turn into more arguments or another command. A pipe, a working directory, an environment variable, a file
 --| for a stream and a time limit are set with methods instead of shell syntax.
@@ -878,7 +877,7 @@ fn (&Process) kill():
 -fn (&Process) op(op int) -> CmdRaw:
     return proc_op(self.id, op)
 
--- As `launch` does, the loop lets the VM stop when the host function returns `CmdFail.interrupted`.
+-- As in `cmd_run`, the loop lets the VM stop when the host function returns `CmdFail.interrupted`.
 -fn proc_op(id int, op int) -> CmdRaw:
     while:
         raw := _proc_op(id, op)
@@ -922,7 +921,7 @@ fn (&Process) kill():
         case 7: return error.TooManyOpenFiles
         case 8: return error.OutOfMemory
         case 10: return error.TimedOut
-        -- 11 never comes here: the loops of `launch` and `proc_op` stop at their checkpoint.
+        -- 11 never comes here: the loops of `cmd_run` and `proc_op` stop at their checkpoint.
         case 12: return error.Interrupted
         else: return error.Unknown
 
@@ -1061,7 +1060,7 @@ fn get_env(key str) -> ?str:
             return none
         return c.from_strz(cval)
 
---| Returns all environment variables as a map.
+--| Returns all environment variables as a map. It works only on Windows and panics on the other platforms.
 fn get_env_all() -> ^Map[str, str]:
     #if meta.system() == .windows:
         return windows.getEnvAllWindows()
@@ -1267,7 +1266,8 @@ type ChangeKind enum:
     --| Its content or its attributes changed. A file that was removed and made again in one batch is `modified`. An
     --| editor that saves by renaming a new file over the old one gives `created`, so take both kinds for a save.
     case modified
-    --| It was removed, or moved away. A path that was made and removed in one batch is left out.
+    --| It was removed, or moved away. A path that was made and removed in one batch is left out, but
+    --| on macOS it can come as `removed`.
     case removed
     --| The system lost changes because too many came at once. `path` is the watched path: look at it again.
     case rescan
@@ -1795,7 +1795,6 @@ fn remove_dir_all(path str) -> Error!void:
             return remove_dir(path)
     return remove_file(path)
 
--- The kind of the file at `path`, without following a link there.
 --| Returns the info of the file at `path` without following a link. For a symbolic link it is the info of the link
 --| itself, whose `kind` is `.sym_link` (POSIX `lstat`). For another file it is what `file_info` returns. On Windows a
 --| junction and any other reparse point is `.sym_link` too.
@@ -1930,7 +1929,7 @@ fn rename_new(src_path str, dst_path str) -> Error!void:
     #else:
         panic('`rename_new` is not supported on this platform.')
 
---| Returns the current executable's path.
+--| Returns the current executable's path. It panics on platforms other than macOS and Windows.
 fn resolve_exe_path() -> Error!str:
     #if meta.system() == .windows:
         return windows.getExePathWindows()
@@ -2261,8 +2260,8 @@ fn (&File) read_all() -> Error![]byte:
             break
     return res
 
---| Reads until the buffer `to` is full or the file ends, and returns the number of bytes read. A number less than
---| `to.len()` means that the end of the file was reached.
+--| Reads until the buffer `as_buf` is full or the file ends, and returns the number of bytes read. A number less than
+--| the length of the buffer means that the end of the file was reached.
 #[runs_script]
 fn (&File) read_fill(as_buf AsSpan[byte]) -> Error!int:
     buf := as_buf.span()
@@ -2303,7 +2302,7 @@ fn (&File) is_terminal() -> bool:
     #else:
         return _is_terminal(int(self.fd))
 
---| Seeks the read/write position by `pos` bytes from the current position.
+--| Seeks the read/write position by `n` bytes from the current position.
 fn (&File) seek(n int) -> Error!void:
     #if meta.system() == .windows:
         windows.seek_file(self.fd, n, windows.core.FILE_CURRENT)!
@@ -2312,7 +2311,8 @@ fn (&File) seek(n int) -> Error!void:
         if res == -1:
             return last_error()
 
---| Seeks the read/write position by `pos` bytes from the end. Positive `pos` is invalid.
+--| Seeks the read/write position by `n` bytes from the end. On Windows a positive `n` is `error.InvalidArgument`. On
+--| the other platforms it moves past the end, and a write there fills the gap with zero bytes.
 fn (&File) seek_from_end(n int) -> Error!void:
     #if meta.system() == .windows:
         windows.seek_file_from_end(self.fd, n)!
@@ -2321,7 +2321,7 @@ fn (&File) seek_from_end(n int) -> Error!void:
         if res == -1:
             return last_error()
 
---| Seeks the read/write position to `pos` bytes from the start. Negative `pos` is invalid.
+--| Seeks the read/write position to `n` bytes from the start. Negative `n` is invalid.
 fn (&File) seek_from_start(n int) -> Error!void:
     #if meta.system() == .windows:
         windows.seek_file_from_start(self.fd, n)!

@@ -21,10 +21,11 @@ use win32 'windows/windows.cy'
 --|
 --| ```cy
 --| use net
+--| use time
 --|
 --| conn := net.connect('whois.iana.org', 43, {timeout=time.seconds(5)})!
 --| conn.write('example.com\r\n')!
---| print(str(conn.read_all()!)!)
+--| print(str(conn.read_all()!))
 --| ```
 --|
 --| The errors are those of `os.Error`:
@@ -90,7 +91,7 @@ fn connect(host str, port int, opts ConnectOptions) -> os.Error!Conn:
     return last
 
 --| Returns the IPv4 and IPv6 addresses of `host` as text: `'93.184.215.14'`,
---| `'2606:2800:21f:cb07:6820:80da:af6b:8b2c'`. When `host` is an address, it is returned as it is.
+--| `'2606:2800:21f:cb07:6820:80da:af6b:8b2c'`. When `host` is an address, it is returned in its shortest form.
 fn resolve(host str) -> os.Error![]str:
     return resolve(host, {})
 
@@ -268,9 +269,9 @@ type Datagram:
 
 --| Returns a UDP socket bound to `port` of `host`. Use `'127.0.0.1'` for this computer alone, and `'0.0.0.0'` or `'::'`
 --| for every network. Port 0 picks a free port, which `port()` tells. A socket that only sends and reads the answers is
---| `udp_bind('0.0.0.0', 0)`.
---| A name binds its first address only. `udp_bind('localhost', 0)` is often `::1`, which a datagram to `127.0.0.1` does
---| not reach. Broadcast is allowed. It is like Rust's `UdpSocket::bind` and Go's `net.ListenPacket`.
+--| `udp_bind('0.0.0.0', 0)`. A name binds only the first of its addresses that can be bound. `udp_bind('localhost', 0)`
+--| is often `::1`, which a datagram to `127.0.0.1` does not reach. Broadcast is allowed. It is like Rust's
+--| `UdpSocket::bind` and Go's `net.ListenPacket`.
 fn udp_bind(host str, port int) -> os.Error!UdpSocket:
     check_port(port)!
     addrs := lookup(host, port, true, true)!
@@ -1114,7 +1115,8 @@ const AF_INET = 2
     #else:
         return error.Unsupported
 
--- A stream socket that does not raise `SIGPIPE`, and that a program started by this one does not inherit.
+-- A stream socket that a program started by this one does not inherit. On macOS it does not raise `SIGPIPE`; on Linux
+-- `sock_send` sees to that.
 #[cond=meta.system() == .macos or meta.system() == .linux]
 -fn new_socket(family int) -> os.Error!lc.c_int:
     return new_socket(family, lc.SOCK_STREAM)

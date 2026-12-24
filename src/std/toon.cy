@@ -61,6 +61,8 @@ type DecodeOptions:
     --| - tab indentation
     --| - blank lines inside arrays
     --| - a first line of a nested scope that is indented deeper than expected
+    --| - an indentation that is not a multiple of `indent`
+    --| - duplicate names in the field list of a table
     strict bool = true
     --| Keeps every number with a fraction or an exponent as `json.Value.number`, like `exact` in `json.ParseOptions`.
     exact  bool = false

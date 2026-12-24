@@ -1146,7 +1146,8 @@ fn (&&Parser) number() -> ParseError!Value:
         return none
     return Value.int(n)
 
---| Whether `s` is digits with single underscores between them.
+--| Whether `s` is not empty and every `_` in it is single and between two other characters. The caller checks the
+--| digits.
 -fn underscores_ok(s str) -> bool:
     if s.len() == 0 or s[0] == '_' or s[s.len() - 1] == '_':
         return false

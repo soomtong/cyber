@@ -94,7 +94,8 @@ fn (&Policy) cap(d time.Duration) -> Policy:
     return p
 
 --| Returns a copy that makes each wait shorter or longer at random by up to the fraction `f`, `0.0` to `1.0`.
---| `jitter(0.2)` waits 80% to 120% of the wait. Clients that fail together then do not retry together.
+--| `jitter(0.2)` waits 80% to 120% of the wait. For `fixed`, `f` is a fraction of the period. Clients that fail
+--| together then do not retry together.
 --| The random numbers come from the thread's generator (`random.seed`).
 fn (&Policy) jitter(f float) -> Policy:
     if !(f >= 0.0 and f <= 1.0):

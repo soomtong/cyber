@@ -14,8 +14,7 @@ fn assert(pred bool):
     if !pred:
         panic('Expected `true`, found `false`.')
 
---| Returns whether two values are equal.
---| Panics with `error.AssertError` if types or values do not match up.
+--| Panics if the two values are not equal.
 fn eq(exp %T, act T):
     if exp != act:
         panic('Expected `%{exp}`, found `%{act}`.')
@@ -28,8 +27,7 @@ fn eq_type(exp type, act type):
 fn eq_slice(exp []%T, act []T):
     eq_span(exp.span(), act.span())
 
---| Returns `true` if two spans have the same size and the elements are equal
---| as if `eq` was called on those corresponding elements.
+--| Panics unless the two spans have the same length and equal elements.
 fn eq_span(exp [&const]%T, act [&const]T):
     if exp.len() != act.len():
         fail('The lengths differ: expected %{exp.len()}, found %{act.len()}.')
@@ -37,7 +35,7 @@ fn eq_span(exp [&const]%T, act [&const]T):
         if elem != act[i]:
             fail('Expected %{elem}, found %{act[i]}.\nAt element %{i}.')
 
---| Returns `true` if two numbers are near each other within epsilon 1e-5.
+--| Panics if the two numbers differ by 1e-5 or more.
 fn eq_near(exp float, act float):
     eq_near(exp, act, 1e-5)
 

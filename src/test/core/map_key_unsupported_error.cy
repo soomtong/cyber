@@ -14,7 +14,7 @@ m := Map[F, int]{}
 --                        h = splitmix64_hash(h ~ AutoHash[field.type](meta.access(key, field.name)))
 --                                                ^~~~~~~~~~~~~~~~~~~~
 --While specializing `AutoHash[F]` here:
---core:3566:24:
+--core:3567:24:
 --    base HashMap[K, V, AutoHash[K], AutoEq[K]]
 --                       ^~~~~~~~~~~
 --While specializing `Map[F, int]` here:

@@ -32,7 +32,8 @@ type Error error:
 
 --| A URL or a reference to one, in its parts: `scheme://user:password@host:port/path?query#fragment`.
 --| Each part but `scheme` and `port` is as the text has it, percent-encoded. A part that is not there is `none`, or
---| `''` for `scheme` and `path`. So `text()` gives the same text back: `http://h/?` keeps its empty query.
+--| `''` for `scheme` and `path`. So `text()` gives the same text back, except for `scheme` and `port`:
+--| `http://h/?` keeps its empty query.
 --| A struct literal makes a `Url`, and `print` or `text()` writes it:
 --| ```cy
 --| u := url.Url{scheme='https', host='example.com', path='/search', query='q=x'}
@@ -153,7 +154,9 @@ fn parse(text str) -> Error!Url:
             return error.InvalidPort
         u.port = port
 
---| The URL as text, the same as the text that `parse` read.
+--| The URL as text. The text that `parse` read comes back, with the scheme in lower case, the port in its shortest form
+--| and without the `:` of an empty port. `HTTP://h:080/a` gives `http://h:80/a`, and `http://h:/a` gives
+--| `http://h/a`.
 fn (&Url) text() -> str:
     res := ''
     if self.scheme.len() > 0:

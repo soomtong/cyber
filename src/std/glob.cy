@@ -32,9 +32,9 @@ use os
 --| Returns the paths of the files and directories that fit `pattern`, sorted. A relative pattern reads from the
 --| current directory and gives relative paths. A pattern that ends with `/` gives directories only, with the `/`.
 --|
---| `**` at the end gives everything below, including files. `**` does not go into hidden directories. It does not
---| follow links to directories either, so it does not loop. Bash and Node's `fs.glob` do the same, but Python follows
---| them.
+--| `**` at the end gives everything below, including files, and the directory before it: `src/**` gives `src` too. `**`
+--| does not go into hidden directories. It does not follow links to directories either, so it does not loop. Bash and
+--| Node's `fs.glob` do the same, but Python follows them.
 --|
 --| A directory that cannot be read is skipped. A pattern that fits nothing gives `{}`, not an error.
 fn glob(pattern str) -> []str:

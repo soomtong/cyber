@@ -45,7 +45,7 @@ const MaxCaptures = 1000000
 --| The errors of `peg.compile`.
 --| - `Syntax`: the grammar is malformed, is not valid UTF-8, calls a rule that is not defined, is left recursive or
 --|   repeats something that can match nothing.
---| - `TooBig`: the grammar is over `MaxInsts`.
+--| - `TooBig`: the grammar is over `MaxInsts`, or it repeats too many times.
 type Error error:
     case Syntax
     case TooBig
@@ -175,7 +175,7 @@ const NBackref = 11  -- a: name
 
 --| Compiles a grammar. Returns `error.Syntax` for a grammar that is malformed, calls a rule that is not defined,
 --| is left recursive or repeats something that can match nothing. Returns `error.TooBig` for a grammar that is over
---| `MaxInsts`.
+--| `MaxInsts` or repeats too many times.
 fn compile(grammar str) -> Error!Peg:
     var diag Diag = {}
     return compile(grammar, &&diag)

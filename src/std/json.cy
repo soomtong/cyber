@@ -76,6 +76,7 @@ type ParseOptions:
     exact bool = false
 
 --| Where and why parsing or a conversion failed. `line` and `col` start at 1, and `col` counts bytes.
+--| Both are 0 for `error.Unicode`, and when a value did not convert.
 --| `to` and `decode` set `path` to the place of the value that did not convert, such as `$.users[1].id`.
 type Diag:
     msg  str = ''
@@ -852,7 +853,7 @@ fn fmt_float(x float) -> str:
 --|   `1e2` is `100` and `-0` is `0`.
 --| - Other values become `d.ddde+N`.
 --|
---| When the exponent does not fit `int`, the text stays as it is.
+--| When the exponent is out of the range of ±1000000000000, the text stays as it is.
 fn fmt_number(text str) -> str:
     n := text.len()
     neg := n > 0 and text[0] == '-'

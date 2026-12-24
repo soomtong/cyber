@@ -50,8 +50,8 @@ type Options:
     quote   byte = '"'
     --| A line that starts with this byte is skipped, as with Go's `Comment`.
     comment ?byte = none
-    --| When reading, drops the spaces and tabs around a field that is not quoted. When writing, quotes a field that
-    --| starts or ends with a space or a tab, so that it reads back whole.
+    --| When reading, drops the spaces and tabs around a field, but keeps those inside quotes. When writing, quotes a
+    --| field that starts or ends with a space or a tab, so that it reads back whole.
     trim    bool = false
     --| When writing, ends lines with `\r\n` instead of `\n`, as RFC 4180 and Python's `csv` do.
     crlf    bool = false
@@ -330,7 +330,7 @@ fn decode(%T type, text str, opts Options, diag &&Diag) -> Error![]T:
                 return mismatch(diag, s, #{type.name(T)})
     #else T == float:
         x := float.parse(s.trim({' ', '\t'})) !else return mismatch(diag, s, 'float')
-        -- A finite number too large for the type is not read as `inf`. `toml` and `json` do not do so either.
+        -- A finite number too large for the type is not read as `inf`. `json` does not do so either.
         if (x > float_max or x < -float_max) and !s.lower().contains('inf'):
             return mismatch(diag, s, 'float')
         return x

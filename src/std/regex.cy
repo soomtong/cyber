@@ -35,7 +35,7 @@ const MaxDepth = 250
 
 --| The errors of `regex.compile`. A search does not fail.
 --| - `Syntax`: the pattern is malformed, is not valid UTF-8 or uses a feature that is not supported.
---| - `TooBig`: the pattern is over `MaxInsts` or `MaxSlotTable`.
+--| - `TooBig`: the pattern is over `MaxInsts` or `MaxSlotTable`, or it repeats too many times.
 type Error error:
     case Syntax
     case TooBig
@@ -158,8 +158,9 @@ const NGroup = 8     -- a: child, b: group number
 #[bind]
 fn unicode_version() -> str
 
---| Compiles a pattern. Returns `error.Syntax` for a pattern that is malformed or uses a feature that is not supported,
---| and `error.TooBig` for one that is over `MaxInsts` or `MaxSlotTable`.
+--| Compiles a pattern. Returns an error in these cases:
+--| - `error.Syntax` for a pattern that is malformed, is not valid UTF-8 or uses a feature that is not supported.
+--| - `error.TooBig` for a pattern that is over `MaxInsts` or `MaxSlotTable`, or that repeats too many times.
 fn compile(pattern str) -> Error!Regex:
     var diag Diag = {}
     return compile(pattern, &&diag)

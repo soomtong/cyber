@@ -107,9 +107,7 @@ const maxSafeInt = 9007199254740991.0
 --| The minimum integer value that can be safely represented as a float. -(2^53-1) or -9007199254740991.
 const minSafeInt = -9007199254740991.0
 
---| Not a number. Note that nan == nan.
---| However, if a nan came from an arithmetic operation, the comparison is undefined.
---| Use `is_nan` instead.
+--| Not a number. `nan == nan` is `false`, so test a value with `is_nan`.
 const nan = as[float] 0x7ff8000000000000
 
 --| Negative infinity.
@@ -220,7 +218,7 @@ fn cbrt(a float) -> float:
     var B1 r32 = 715094163
     var B2 r32 = 696219795
 
-    -- |1 / cbrt(x) - p(x)| < 2^(23.5)
+    -- |1 / cbrt(x) - p(x)| < 2^(-23.5)
     P0 := 1.87595182427177009643
     P1 := -1.88497979543377169875
     P2 := 1.621429720105354466140

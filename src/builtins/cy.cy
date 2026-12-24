@@ -1246,7 +1246,7 @@ fn destroy_parser(parser Ptr[void]):
     panic('Unsupported')
 
 --| Starts an isolated REPL session.
---| The callback `read_line(prefix string) string` is responsible for obtaining the input.
+--| The callback `read_line(prefix str) -> Future[str]` takes the prompt and returns the next line of the input.
 --| The session runs in a new `VM()`. It can import the modules of the library, but nothing that the host added.
 --| A host that wants its own modules in the session makes the VM itself and uses `REPL.new(vm)`.
 #[runs_script]

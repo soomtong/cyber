@@ -60,7 +60,7 @@ type Options:
     --| - `all_proxy` (or `ALL_PROXY`) for both.
     --|
     --| `no_proxy` (or `NO_PROXY`) lists the hosts to reach without the proxy of the environment, split by commas. An
-    --| entry is one of these, and any of them can have a `:port`:
+    --| entry is one of these, and any of them but `*` can have a `:port`:
     --| - `*` for all hosts.
     --| - A domain, for itself and the names under it (`example.com` or `.example.com`).
     --| - An IPv4 address or block (`10.0.0.0/8`).

@@ -107,9 +107,10 @@ fn seed(n int):
 fn seed_os():
     t_seed_os_()
 
---| A random number generator with a state of its own. `Rng(n)` gives the same values for the same `n`, and `Rng()`
---| is seeded from the system. An `Rng` cannot be copied, so two parts of a program do not draw the same values by
---| accident. Its methods are the functions of the module.
+--| A random number generator with a state of its own. `Rng(n)` gives the same values for the same `n`, and `Rng()` is
+--| seeded from the system. An `Rng` cannot be copied, so two parts of a program do not draw the same values by
+--| accident. Its methods are the functions of the module except `seed_os` and those that use the secure source of the
+--| system (`secure_bytes`, `secure_int`, `uuid4`, `token_hex`).
 type Rng:
     with NoCopy
     -state [4]int

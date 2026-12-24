@@ -601,7 +601,7 @@ fn Raw[] :: @init(x %T) -> Self:
 fn Raw[] :: decode(data &[Bits/8]byte) -> Self:
     return Self.decode(data, .little)
 
---| Returns the integer value starting from the pointer with the given endian.
+--| Returns the integer value of the bytes of `data`, read with the given endian.
 fn Raw[] :: decode(data &[Bits/8]byte, endian Endian) -> Self:
     switch endian:
         case .little:
@@ -1550,8 +1550,9 @@ fn (&&Buffer[]) size_down(new_len int):
 
 --| A dynamically sized data structure that contains a sequence of elements.
 --| Two copies initially point to the same element buffer, and both can read and write the elements.
---| However, any resize operation on a slice that is shared results in a clone of the underlying buffer.
---| Any resize operation on a sub-slice clones the underlying buffer, whether or not the buffer is shared.
+--| An operation that grows a slice, such as `append` or `insert`, clones the underlying buffer when it is shared. On a
+--| sub-slice it always clones the buffer. `remove` does the same, unless it removes the last element. An
+--| operation that only makes the slice shorter, such as `size_down`, `pop` or `clear`, does not clone it.
 type Slice[T Any]:
     with AsSpan[T]
 
@@ -1969,7 +1970,7 @@ fn (&&Slice[]) ensure_cap(new_cap int):
 --     if cap - self._len < unused:
 --         self.ensure_cap(cap + 1)
 
---| Returns the first index of `needle` in the array or `none` if not found.
+--| Returns the first index of `needle` in the slice or `none` if not found.
 fn (&Slice[]) index(needle T) -> ?int:
     return self.span().index(needle)
 
@@ -2012,11 +2013,11 @@ fn (&Slice[]) inserted(idx int, val T) -> Self:
     res.insert(idx, val)
     return res
 
---| Returns a new iterator over the slice elements.
+--| Returns the start state for a `for` loop over the elements.
 fn (&Slice[]) iterator() -> int:
     return 0
 
---| Returns a new string that joins the elements with `separator`.
+--| Returns a new string that joins the elements with `sep` between them.
 fn (&Slice[]) join(sep str) -> str:
     return self.span().join(sep)
 
@@ -2121,7 +2122,7 @@ fn (&Slice[]) set_last(val T) -> void:
 fn (&Slice[]) sort():
     self.span().sort(|a, b| a < b)
 
---| Sorts the array with the given `less` function.
+--| Sorts the slice with the given `less` function.
 --| The function should return `true` if element `a` should be ordered before `b`, and `false` otherwise.
 fn (&Slice[]) sort(less &OpaqueFunc[LessFn[T]]):
     return self.span().sort(less)
@@ -2275,7 +2276,7 @@ fn (&ConstSpan[]) get(idx int) -> ?T:
 fn (&ConstSpan[]) count(pred &OpaqueFunc[fn(T) -> bool]) -> int:
     return self.view().count(pred)
 
---| Returns a new string that joins the elements with `separator`. Each element is written as `str(x)` gives it.
+--| Returns a new string that joins the elements with `sep` between them. Each element is written as `str(x)` gives it.
 fn (&ConstSpan[]) join(sep str) -> str:
     return self.view().join(sep)
 
@@ -2376,7 +2377,7 @@ fn (&Span[]) to_slice() -> []T:
 fn (&Span[]) contains(needle T) -> bool:
     return self.index(needle) != none
 
---| Returns a new string that joins the elements with `separator`. Each element is written as `str(x)` gives it.
+--| Returns a new string that joins the elements with `sep` between them. Each element is written as `str(x)` gives it.
 fn (&Span[]) join(sep str) -> str:
     if self.length == 0:
         return ''
@@ -3099,11 +3100,11 @@ fn (&&Array[]) insert(idx int, val T):
             @ptr_init(self.buf + idx, move val)
     self.length += 1
 
---| Returns a new iterator over the slice elements.
+--| Returns the start state for a `for` loop over the elements.
 fn (&Array[]) iterator() -> int:
     return 0
 
---| Returns a new string that joins the elements with `separator`.
+--| Returns a new string that joins the elements with `sep` between them.
 #[cond=type.is_copyable(T)]
 fn (&Array[]) join(sep str) -> str:
     if self.length == 0:
@@ -3195,7 +3196,7 @@ fn (&&Array[]) size_up(new_len int, init T):
 
     self.ensure_cap(new_len)
 
-    -- Initialize new slots with zero value.
+    -- Fill the new slots with `init`.
     self.buf[self.length..new_len].init(init)
     self.length = new_len
 
@@ -3937,7 +3938,7 @@ fn (&HashMap[]) find_slot(key K) -> int:
             if EQ(self._keys[slot], key):
                 return slot
 
---| Iterates over the map elements.
+--| Returns the start state for a `for` loop over the entries.
 fn (&HashMap[]) iterator() -> int:
     return 0
 
@@ -4386,7 +4387,7 @@ fn @send_bytes(%T type, src Ptr[T]) -> T:
 --| - a value without references
 --| - a struct with a `@send` method
 --| - a slice of values that can be sent
---| - a struct whose fields can all be sent (and that is copyable and has no `@deinit`)
+--| - a struct whose fields can all be sent, when it is not declared `NoCopy` and has no `@deinit`
 --| - an option or a result whose payload can be sent
 #[consteval]
 fn @sendable(T type) -> bool:
@@ -4539,8 +4540,7 @@ fn @intToEnumResult(%T type, val int) -> EnumValueError!T:
             return error.InvalidArgument
 
 --| Returns the function that releases and destroys `obj`, by its runtime type.
---| Returns `none` if the function is a no-op.
---| Panics if the function could not be found.
+--| Panics if the type has none.
 #[bind] fn @getDeinitObject(obj Ptr[void]) -> ?DeinitFn
 
 --| Returns `@destruct` for the given type.
@@ -5596,7 +5596,7 @@ fn (&str) index_rune(needle int) -> ?int:
         i += rune_len
     return none
 
---| Returns the first index of `byte` in the array or `none` if not found.
+--| Returns the first index of the byte `b` in the string, or `none` if not found.
 #[bind='str.index_byte']
 fn (&str) index(b byte) -> ?int:
     for 0..self.len() |i|:
@@ -5680,12 +5680,12 @@ fn (&str) fmt_bytes(format NumberFormat) -> str:
 fn (&str) has_ascii_flag() -> bool:
     return (self.header && (1 << 63)) != 0
 
---| Returns a new string with `str` inserted at byte index `idx`.
+--| Returns a new string with `s` inserted at byte index `idx`.
 #[bind]
 fn (&str) insert(idx int, s str) -> str:
     return self[0..idx] + s + self[idx..]
 
---| Returns a new array with `byte` inserted at index `idx`.
+--| Returns a new string with the byte `b` inserted at index `idx`.
 #[bind='str.insert_byte']
 fn (&str) insert(idx int, b byte) -> str:
     len := self.len()
@@ -6275,7 +6275,7 @@ fn (&Vector[]) `**`(%M int) -> Vector[T, N * M]:
 -- --| Returns a new array with `arr` inserted at index `idx`.
 -- #[bind] fn Vector[].insert(self, idx int, arr Vector) Vector
 
---| Returns a new iterator over the array.
+--| Returns the start state for a `for` loop over the elements.
 fn (&Vector[]) iterator() -> int:
     return 0
 
@@ -6615,9 +6615,10 @@ const NullId = (1 << 32) - 1
 fn @await_any(futures Ptr[void], len int) -> int
 
 --| Waits until one of `futures` is done and returns its index. When several are done, it returns the index of the first
---| of them in the list. An `await` of the future at that index does not wait.
---| Futures of spawned threads are waited for as `await` does. When none of the futures belongs to a spawned thread, the
---| host completes one of them (see `cl_vm_pending_futures`).
+--| of them in the list. An `await` of the future at that index does not wait. Futures of spawned threads are waited for
+--| as `await` does. Timers (`time.after`) and socket waits are waited for here too. When the list has no future of a
+--| spawned thread, but has one that is neither a timer nor a socket wait, the host is asked to complete it (see
+--| `cl_vm_pending_futures`).
 #[runs_script]
 fn Future :: wait_any(futures [&]Future[%T]) -> int:
     while:
@@ -7052,7 +7053,8 @@ type ScopeState:
     taken   bool
     -- `run` is in its loop.
     running bool
-    -- `timeout` or `cancel_after` set a deadline that is not over (`fiber_wait.ScopeQueue.deadline_mode`).
+    -- `timeout` or `cancel_after` set a deadline that is not over (`fiber_wait.ScopeQueue.deadline_mode`). Also set
+    -- in a scope inside a thread of `Scope.spawn`, because a scope above can cancel that thread.
     deadline bool
 
 --| Returns a scope without fibers.
@@ -7169,7 +7171,7 @@ fn (&Scope) cancel_after(d Duration):
 
 -fn (&Scope) set_deadline(d Duration, mode int):
     secs := d.secs()
-    -- Saturated: past 292 years the deadline is never due.
+    -- Saturated: past about 285 years the deadline is never due.
     ns := if (secs < 0) 0 else if (secs >= 9_000_000_000) 9_000_000_000_000_000_000 else secs * 1_000_000_000 + d.subsec_nanos()
     @scope_set_deadline(self.queue, ns, mode)
     self.state.deadline = true
@@ -7217,8 +7219,8 @@ fn @scope_join(s &&Scope) -> !void:
             if self.state.err == none:
                 self.state.err = err
         if !cancelled and self.state.err != none:
-            -- After an error the others end where they are. One that cannot be cancelled runs on, and a thread runs to
-            -- its end.
+            -- After an error the others end where they are. One that cannot be cancelled runs on, and a thread stops
+            -- where it waits.
             cancelled = true
             self.cancel_all()
         else cancelled:

@@ -35,13 +35,13 @@ _ = f.cancel()
 --@MainPath():16:5 run:
 --    inner()
 --    ^
---core:7022:5 @fiber_entry[<FuncSig>]:
+--core:7023:5 @fiber_entry[<FuncSig>]:
 --    @call(func, &args)
 --    ^
---core:6948:33 fiber_cancel:
+--core:6949:33 fiber_cancel:
 --    while @bitCast(FiberStatus, @fiber_resume(state)) != .done:
 --                                ^
---core:6938:12 Fiber.cancel:
+--core:6939:12 Fiber.cancel:
 --    return fiber_cancel(self.state)
 --           ^
 --@MainPath():20:5 main:

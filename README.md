@@ -9,7 +9,7 @@ Cyber is a fast, efficient, and concurrent scripting language. You can embed it 
 - [Playground](https://cyberscript.dev/play.html)
 - [Documentation](https://soomtong.github.io/cyber)
 - [Downloads](https://github.com/soomtong/cyber/releases)
-- [Performance](https://cyberscript.dev/performance.html)
+- [Performance](https://github.com/soomtong/cyber/blob/master/docs/performance.md)
 - [Building](https://github.com/soomtong/cyber/blob/master/docs/build.md)
 - [Contributing](https://github.com/soomtong/cyber/blob/master/docs/contributing.md)
 

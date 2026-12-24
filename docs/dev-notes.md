@@ -84,6 +84,8 @@
     `zig-pkg/<zon의 hash 이름>/`에 푼다.
   - `wasmtime run --dir=.::/ x.wasm`과 같은 일을 하는 Python `wasmtime`(`WasiConfig` · `preopen_dir`) 스크립트를 PATH에
     두면 `verify.sh` 9 ~ 12단계가 돈다.
+- `src/http.zig`처럼 cli 모듈에 든 Zig 단위 시험은 behavior · trace 러너로도 돈다. 이 러너는 `error.SkipZigTest`를 실패로
+  센다. wasm에서 건너뛸 시험은 `return`으로 끝낸다(2026-12-24).
 - behavior 테스트는 `src/behavior_test.zig`에 `run.case`로 등록해야 돌고, 파일 끝에 `--cytest: pass` 꼬리가 있어야 한다.
   새 파일을 만들기 전에 같은 이름이 있는지 본다. 덮어쓴 적이 있다. 러너에 파일 필터가 없어 파일 하나는 Debug CLI로
   돌린다. Debug CLI는 끝에 누수도 보고한다.

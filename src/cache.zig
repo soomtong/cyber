@@ -244,13 +244,15 @@ fn isHex(str: []const u8) bool {
 }
 
 const TestCache = struct {
+    /// Wasi has no `realPathFileAlloc`. A test returns early there: the runner of the behavior tests counts
+    /// `error.SkipZigTest` as a failure.
+    const supported = builtin.os.tag != .wasi;
+
     tmp: std.testing.TmpDir,
     dir: []const u8,
     client: http.MockHttpClient,
 
     fn init(self: *TestCache) !void {
-        // Wasi has no `realPathFileAlloc`.
-        if (builtin.os.tag == .wasi) return error.SkipZigTest;
         self.tmp = std.testing.tmpDir(.{ .iterate = true });
         const root = try self.tmp.dir.realPathFileAlloc(stdx.io(), ".", t.alloc);
         defer t.alloc.free(root);
@@ -282,6 +284,7 @@ const TestCache = struct {
 };
 
 test "cache: a URL cannot name a path outside of the cache." {
+    if (!TestCache.supported) return;
     var c: TestCache = undefined;
     try c.init();
     defer c.deinit();
@@ -308,6 +311,7 @@ test "cache: a URL cannot name a path outside of the cache." {
 }
 
 test "cache: URLs that differ do not share an entry." {
+    if (!TestCache.supported) return;
     var c: TestCache = undefined;
     try c.init();
     defer c.deinit();
@@ -323,6 +327,7 @@ test "cache: URLs that differ do not share an entry." {
 }
 
 test "cache: content never replaces the description of a URL." {
+    if (!TestCache.supported) return;
     var c: TestCache = undefined;
     try c.init();
     defer c.deinit();
@@ -340,6 +345,7 @@ test "cache: content never replaces the description of a URL." {
 }
 
 test "cache: a damaged entry is an error until it is downloaded again." {
+    if (!TestCache.supported) return;
     var c: TestCache = undefined;
     try c.init();
     defer c.deinit();
@@ -377,6 +383,7 @@ test "cache: a damaged entry is an error until it is downloaded again." {
 }
 
 test "cache: a failed download adds nothing." {
+    if (!TestCache.supported) return;
     var c: TestCache = undefined;
     try c.init();
     defer c.deinit();

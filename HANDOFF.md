@@ -2,7 +2,7 @@
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절들이 2026-12-21에
 옮긴 MIR · `s.spawn` · 열린 결함 정리 · Networking 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`,
-결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-181, 머리에 열린 항목 현황).
+결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-189, 머리에 열린 항목 현황).
 
 ## 목표
 
@@ -89,6 +89,9 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
   - 그다음 N-174, N-175, N-56 · N-54의 남은 꼴
   - 닫을 때: `src/test/memory`에 시험(`behavior_test.zig`에 등록), 등록부의 표와 행, `docs/releases/unreleased.md`. 셋은 아직
     `docs/docs.md`에 한계로 적지 않았다
+- [ ] N-186: `%T type` · `%N int` 오버로드에 실행 시간 값을 넘기면 다음 오버로드로 가지 않는다(`sema_func.evalCtArg`)
+- [ ] N-187: `src/tokenizer.cy`에 N-156의 고침(보간 중괄호 뒤 `after_whitespace` 지우기)을 옮긴다
+- [ ] N-188: 템플릿 안에서 타입 매개변수를 오버로드된 템플릿에 넘기는 호출. N-189: `%S str` · `%F float` · `%N ?int`의 컴파일러 중단
 - [ ] 람다가 잡은 참조의 `m[k]`: `&&` 메서드가 'Expected parent local.', panic 문구의 자리 이름이 `n.inner.c.inner`로 틀림
 - [ ] 새 `.cy` 시험을 `behavior_test.zig`에 등록하지 않으면 조용히 빠진다(N-147). 목록에 없는 파일을 잡는 검사를 둔다
 - [ ] Data 예제의 다음 후보를 정한다(`table_convert` · `log_stats` · `table_join`은 끝)

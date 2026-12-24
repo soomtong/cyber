@@ -5072,6 +5072,7 @@ An overload that infers template parameters also does not match, and the call go
 * An argument does not have the type of its parameter (`2` for `y str`).
 * The type of an argument does not have the form that the parameter declares. Examples are a function or a lambda that returns `float` for `f fn(T) -> ?%U` (the same goes for `!%U`, `[]%U` and `Map[%K, int]`), and a closure for `f fn(T) -> %U`.
 * The lambda has another number of parameters than the function type.
+* The argument of a template parameter is a compile-time value of another type (`'ab'` for `%T type` or `%N int`). An argument that cannot be evaluated at compile time, like a local, a lambda or a `{...}` literal, is an error there and does not go on to the next overload.
 
 ```cy
 fn opt(x %T, f fn(T) -> ?%U) -> str:
@@ -7482,7 +7483,7 @@ fn run() -> A!void:
     scope |s|:
         s.start(work, {})
 ```
-When the body uses the name in another way than `s.start(...)`, `s.active()`, `s.timeout(d)` and `s.cancel_after(d)`, the error is any `error`, because other code could start any fiber. Examples of such a use are passing `&s` or `&&s` to a function and calling `s.join()`.
+When the body uses the name in another way than `s.start(...)`, `s.spawn(...)`, `s.active()`, `s.timeout(d)` and `s.cancel_after(d)`, the error is any `error`, because other code could start any fiber. Examples of such a use are passing `&s` or `&&s` to a function and calling `s.join()`.
 
 ### Scope borrows.
 Because the fibers are done when the block is left, `start` on the name of the block takes borrows. A fiber can read and write a value of the function that holds the block without a `^T` reference:

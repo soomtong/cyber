@@ -43,3 +43,9 @@
   'Expected .add, found .imod.'로 멈추던 문제를 고쳤다.
 - 값 옵션의 payload에서 빌린 원소 뒤에 그 옵션을 바꿀 수 있는 인자가 오면 컴파일 오류다(`two(&h.o.?.xs.span()[0], change())`). 전에는
   해제된 메모리를 읽었다.
+- 템플릿 매개변수(`%T type`, `%N int`)가 있는 오버로드가 인자를 받을 수 없을 때 다음 오버로드로 간다. `fn g(%T type, x T)`와
+  `fn g(a str, b ?int)`에서 `g('ab', 3)`이 둘째를 부른다. 전에는 'Expected type `type`, found `EvalStr`.'로 끝났다. 지역,
+  람다, `{...}` 리터럴처럼 컴파일 타임에 평가할 수 없는 인자는 아직 오류다(`g(s, 3)`은 'Cannot find the symbol `s`.').
+- `scope` 블록 이름을 다른 방식으로 쓸 때의 오류 문구가 허용되는 호출을 모두 든다: 'the block uses `s` other than in `s.start(...)`,
+  `s.spawn(...)`, `s.active()`, `s.timeout(...)` and `s.cancel_after(...)`, ... Use `s` only in these calls, ...'. 전에는 `timeout`과
+  `cancel_after`가 빠져 있었다.

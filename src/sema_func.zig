@@ -2558,8 +2558,6 @@ fn hasViewAttr(template: *cy.sym.FuncTemplate) bool {
 /// have the result type of the parameter, a literal that cannot be made for the parameter, and an argument
 /// whose type does not have the form that the infer parameters are bound from (`inferCtArgs`).
 /// An error inside the argument is reported, and so is an error of the declaration.
-/// The argument of a template parameter (`%T type`) is always checked: one of another type is reported even with
-/// `overloaded`.
 fn matchTemplateArg(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, template: *cy.sym.FuncTemplate,
     template_ctx: *sema_resolve.ResolveContext, param_idx: usize, overloaded: bool, comptime sema_func: bool) !Argument {
 
@@ -2579,11 +2577,14 @@ fn matchTemplateArg(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, template
         if (arg.type == .pre_resolved and arg.data.pre_resolved.resType == .ct_value) {
             ct_value = arg.data.pre_resolved.data.ct_value;
             if (ct_value.type.id() != tparam_t.id()) {
+                if (overloaded) {
+                    return incompatArg(arg);
+                }
                 return sema_expr.reportIncompatType(c, tparam_t, ct_value.type, arg.node);
             }
             ct_value = try c.heap.copy_value(ct_value);
         } else {
-            ct_value = try cte.evalCheck(c, arg.node, tparam_t);
+            ct_value = (try evalCtArg(c, arg.node, tparam_t, overloaded)) orelse return incompatArg(arg);
         }
         var new_arg = arg;
         new_arg.resolve_t = .template;

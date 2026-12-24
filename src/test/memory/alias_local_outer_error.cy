@@ -9,7 +9,7 @@ for 0..100 |i|:
 print(r.*)
 
 --cytest: error
---CompileError: `r` would keep a borrow of a place behind a reference past this block, which checks the place only while the block runs. Declare a new local in this block for the borrow, or keep a reference (`^T`) instead of a borrow.
+--CompileError: `r` would keep a borrow of a place behind a reference after this block ends, but the place is checked only while the block runs. Declare a new local in this block for the borrow, or keep a reference (`^T`) instead of a borrow.
 --
 --@MainPath():6:9:
 --    r = &a.*[1]

@@ -3,7 +3,7 @@ fn foo() -> foo:
     return 1
 
 --cytest: error
---CompileError: Can not derive type from `foo`. Found `func`.
+--CompileError: Expected a type, but `foo` is a `func`.
 --
 --@MainPath():2:13:
 --fn foo() -> foo:

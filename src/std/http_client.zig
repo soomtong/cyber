@@ -5,9 +5,12 @@
 //! TLS support may be disabled via `std.options.http_disable_tls`.
 //!
 //! Cyber: a copy of `std/http/Client.zig` of Zig 0.17.1 for the proxy of a request (`RequestOptions.proxy`), which
-//! the original can not do right: its tunnel for `https` makes the TLS with the proxy and not with the server, sends
-//! no `Proxy-Authorization` with `CONNECT`, and its proxy is one for the whole client. The changes are marked
-//! `Cyber:`. See `docs/decisions/project_http_proxy.md`.
+//! the original cannot do right:
+//! - Its tunnel for `https` makes the TLS with the proxy and not with the server.
+//! - It sends no `Proxy-Authorization` with `CONNECT`.
+//! - Its proxy is one for the whole client.
+//!
+//! The changes are marked `Cyber:`. See `docs/decisions/project_http_proxy.md`.
 //! The original is Copyright (c) Zig contributors, under the MIT license (`LICENSE` of ziglang/zig).
 //!
 const Client = @This();
@@ -832,7 +835,7 @@ pub const Request = struct {
     /// Externally-owned; must outlive the Request.
     privileged_headers: []const http.Header,
 
-    /// Cyber: the `Proxy-Authorization` of a request that goes to a proxy as it is (`http`).
+    /// Cyber: the `Proxy-Authorization` of a request that goes to a proxy without a tunnel (`http`).
     proxy_authorization: ?[]const u8 = null,
 
     pub const default_accept_encoding: [@typeInfo(http.ContentEncoding).@"enum".field_names.len]bool = b: {
@@ -960,8 +963,8 @@ pub const Request = struct {
             .chunked => .{
                 .http_protocol_output = http_protocol_output,
                 .state = .init_chunked,
-                // Cyber: `std.http.BodyWriter` knows only the `Request` of `std`. Without it `payload_pending` stays
-                // set and the connection is not kept, which a request of `http.zig` never asks for.
+                // Cyber: `std.http.BodyWriter` knows only the `Request` of `std`. Without a request, `payload_pending`
+                // stays set and the connection is not kept. `http.zig` never asks to keep a connection.
                 .client_request = null,
                 .writer = .{
                     .buffer = buffer,
@@ -974,8 +977,8 @@ pub const Request = struct {
             .content_length => |len| .{
                 .http_protocol_output = http_protocol_output,
                 .state = .{ .content_length = len },
-                // Cyber: `std.http.BodyWriter` knows only the `Request` of `std`. Without it `payload_pending` stays
-                // set and the connection is not kept, which a request of `http.zig` never asks for.
+                // Cyber: `std.http.BodyWriter` knows only the `Request` of `std`. Without a request, `payload_pending`
+                // stays set and the connection is not kept. `http.zig` never asks to keep a connection.
                 .client_request = null,
                 .writer = .{
                     .buffer = buffer,
@@ -988,8 +991,8 @@ pub const Request = struct {
             .none => .{
                 .http_protocol_output = http_protocol_output,
                 .state = .none,
-                // Cyber: `std.http.BodyWriter` knows only the `Request` of `std`. Without it `payload_pending` stays
-                // set and the connection is not kept, which a request of `http.zig` never asks for.
+                // Cyber: `std.http.BodyWriter` knows only the `Request` of `std`. Without a request, `payload_pending`
+                // stays set and the connection is not kept. `http.zig` never asks to keep a connection.
                 .client_request = null,
                 .writer = .{
                     .buffer = buffer,
@@ -1503,19 +1506,21 @@ pub fn connectTcpOptions(client: *Client, options: ConnectTcpOptions) ConnectTcp
     }
 }
 
-/// Cyber: `HostName.connect` tries the addresses in tasks and cancels them once one connects. A cancel signal that
-/// reaches a thread after its task ended can interrupt the `connect` of the next task there. Zig's `posixConnect`
-/// then calls `connect` again, which fails with `EISCONN` and aborts a Debug build ('programmer bug caused syscall
-/// error: ISCONN', findings N-4). On POSIX the addresses are tried in turn here, and a connect that is interrupted or
-/// in progress is finished by waiting for the socket to be writable and reading `SO_ERROR`.
+/// Cyber: connects to `host`, on POSIX without `HostName.connect`. That function tries the addresses in tasks and
+/// cancels them once one connects. A cancel signal that reaches a thread after its task ended can interrupt the
+/// `connect` of the next task there. Zig's `posixConnect` then calls `connect` again, which fails with `EISCONN` and
+/// aborts a Debug build ('programmer bug caused syscall error: ISCONN', findings N-4).
+///
+/// On POSIX the addresses are tried in turn here. A connect that is interrupted or in progress is finished by waiting
+/// for the socket to be writable and reading `SO_ERROR`.
 fn connectHost(io: Io, host: HostName, port: u16) HostName.ConnectError!Io.net.Stream {
     if (builtin.os.tag == .windows or builtin.os.tag == .wasi) return host.connect(io, port, .{ .mode = .stream });
     if (Io.net.IpAddress.parse(host.bytes, port)) |addr| {
         return connectIp(io, addr, null);
     } else |_| {}
 
-    // All the addresses first: an attempt that is not the last one gives up after `attempt_ms`, so that an address
-    // that does not answer (an IPv6 route that drops packets) does not hold back the next one.
+    // All the addresses are looked up first. An attempt that is not the last one gives up after `attempt_ms`, so that
+    // an address that does not answer (an IPv6 route that drops packets) does not hold back the next one.
     var canonical_name_buffer: [HostName.max_len]u8 = undefined;
     var lookup_buffer: [32]HostName.LookupResult = undefined;
     var lookup_queue: Io.Queue(HostName.LookupResult) = .init(&lookup_buffer);
@@ -1854,8 +1859,8 @@ pub const RequestOptions = struct {
     /// Externally-owned; must outlive the Request.
     privileged_headers: []const http.Header = &.{},
 
-    /// Cyber: the HTTP proxy to send the request through: as it is for `http`, in a `CONNECT` tunnel for `https`.
-    /// Not used with `connection`.
+    /// Cyber: the HTTP proxy to send the request through. An `http` request goes to it without a tunnel, an `https`
+    /// request in a `CONNECT` tunnel. Not used with `connection`.
     proxy: ?RequestProxy = null,
 };
 
@@ -2013,7 +2018,7 @@ pub fn connectTunnel(client: *Client, proxy: RequestProxy, host: HostName, port:
         const head = Response.Head.parse(r.buffered()[0..seen]) catch return error.HttpHeadersInvalid;
         // A refusal may have a page after its head.
         if (head.status.class() != .success) return error.ProxyTunnelRefused;
-        // The server of the tunnel speaks after the TLS hello: a byte past the head is not the proxy's to send.
+        // The server of the tunnel speaks only after the TLS hello, so the proxy must not send a byte past its head.
         if (r.bufferedLen() != seen) return error.HttpHeadersInvalid;
     }
     if (disable_tls) return error.TlsInitializationFailed;

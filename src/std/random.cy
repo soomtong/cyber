@@ -1,8 +1,8 @@
 use math
 
 --| Pseudo-random numbers and secure random bytes.
---| The functions use a generator of the current thread, seeded from the system on first use, so each run differs
---| and a spawned thread does not share the generator of another thread. `seed(n)` makes the thread's sequence
+--| The functions use a generator of the current thread. It is seeded from the system on first use, so each run
+--| differs. A spawned thread does not share the generator of another thread. `seed(n)` makes the thread's sequence
 --| repeat, and `Rng(n)` is a generator of its own:
 --| ```cy
 --| use random
@@ -17,8 +17,8 @@ use math
 --| rng.int(0..100)                   --> 81, in every run
 --| ```
 --| The generator is Xoshiro256++, seeded through SplitMix64. The same seed gives the same values in every version
---| and on every system: a change to the stream of a seed is a breaking change of a release. It is not secure:
---| use `secure_bytes`, `secure_int` and `token_hex` for keys, tokens and passwords.
+--| and on every system. A release that changes the values of a seed makes a breaking change.
+--| The generator is not secure. Use `secure_bytes`, `secure_int` and `token_hex` for keys, tokens and passwords.
 
 -- The thread's generator (`t_*`) and the generator of an `Rng` (state as the first parameter). See `random.zig`.
 #[bind] -fn t_next_() -> r64
@@ -39,7 +39,7 @@ use math
 
 -fn check_range(r Range):
     if r.end <= r.start:
-        panic('Empty range: %{r.start}..%{r.end}.')
+        panic('The range %{r.start}..%{r.end} is empty.')
 
 -fn check_uniform(lo float, hi float):
     if !math.is_finite(lo) or !math.is_finite(hi) or lo > hi:
@@ -57,8 +57,8 @@ use math
 fn next() -> r64:
     return t_next_()
 
---| Returns an integer of the range: `int(0..n)` is one of `0` to `n - 1`, `int(1..=6)` one of `1` to `6`. Every value
---| is equally likely. An empty range panics with 'Empty range: 5..5.'.
+--| Returns an integer of the range, every value equally likely. `int(0..n)` is one of `0` to `n - 1`, and `int(1..=6)`
+--| is one of `1` to `6`. An empty range panics with 'The range 5..5 is empty.'.
 fn int(r Range) -> int:
     check_range(r)
     return t_range_(r.start, r.end)
@@ -107,9 +107,10 @@ fn seed(n int):
 fn seed_os():
     t_seed_os_()
 
---| A generator of its own. `Rng(n)` gives the same values for the same `n`, and `Rng()` is seeded from the system.
---| It can not be copied, so two parts of a program do not draw the same values by accident. Its methods are the
---| functions of the module.
+--| A random number generator with a state of its own. `Rng(n)` gives the same values for the same `n`, and `Rng()` is
+--| seeded from the system. An `Rng` cannot be copied, so two parts of a program do not draw the same values by
+--| accident. Its methods are the functions of the module except `seed_os` and those that use the secure source of the
+--| system (`secure_bytes`, `secure_int`, `uuid4`, `token_hex`).
 type Rng:
     with NoCopy
     -state [4]int
@@ -170,8 +171,8 @@ fn (&&Rng) shuffle(xs &&[]%T):
 fn (&&Rng) seed(n int):
     seed_(self.state[..], n)
 
---| Returns `n` bytes from the secure source of the system, which does not keep a generator in the process. For
---| keys and tokens. Panics when the system has no secure source.
+--| Returns `n` secure random bytes, for keys and tokens. They come from the secure source of the system, which does
+--| not keep a generator in the process. Panics when the system has no secure source.
 fn secure_bytes(n int) -> []byte:
     if n < 0:
         panic('Expected a count of 0 or more, found %{n}.')
@@ -180,8 +181,8 @@ fn secure_bytes(n int) -> []byte:
         panic('The system has no secure random source.')
     return buf
 
---| Returns an integer of the range from the secure source, every value equally likely: for a password, a code or
---| a choice that must not be guessed. An empty range panics.
+--| Returns an integer of the range from the secure source, every value equally likely. Use it for a password, a code
+--| or a choice that must not be guessed. An empty range panics.
 fn secure_int(r Range) -> int:
     check_range(r)
     n := as[r64] r.end.wrapping_sub(r.start)
@@ -199,8 +200,9 @@ fn secure_int(r Range) -> int:
         v = (v << 8) || r64(bytes[i])
     return v
 
---| A random UUID of version 4 (RFC 9562) from the secure source, in its usual form of 36 lower-case characters:
---| `'1b4e28ba-2fa1-41d2-883f-0016d3cca427'`. Python's `uuid.uuid4()`, JavaScript's `crypto.randomUUID()`.
+--| Returns a random UUID of version 4 (RFC 9562) from the secure source, in its usual form of 36 lower-case
+--| characters: `'1b4e28ba-2fa1-41d2-883f-0016d3cca427'`. It is like Python's `uuid.uuid4()` and JavaScript's
+--| `crypto.randomUUID()`.
 fn uuid4() -> str:
     bytes := secure_bytes(16)
     bytes[6] = (bytes[6] && 0x0f) || 0x40

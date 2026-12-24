@@ -25,7 +25,7 @@ h := mk('q')
 f(BX{d=h, h=h}, h, h)
 
 --cytest: error
---CompileError: Can not return a borrow of a place behind `self.d`. A `scope` function returns borrows of places in `self` or behind the reference that `self` is or points to: the caller checks only those. Return the reference (`^T`) instead.
+--CompileError: Cannot return a borrow of a place behind `self.d`. A `scope` function can only return borrows of places in `self` or behind the reference that `self` is or points to, because the caller checks only those. Return the reference (`^T`) instead.
 --
 --@MainPath():19:37:
 --fn (scope &BX) m() -> scope [&]str: return go(self.d)

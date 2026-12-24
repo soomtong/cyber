@@ -144,7 +144,7 @@ const SO_RCVTIMEO = c_int(0x1006)
 const SO_SNDTIMEO = c_int(0x1005)
 -- A write to a closed connection fails with `EPIPE` in place of the signal.
 const SO_NOSIGPIPE = c_int(0x1022)
--- A flag of `recv` and `send`: `EAGAIN` in place of a wait.
+-- A flag of `recv` and `send`: they fail with `EAGAIN` instead of waiting.
 const MSG_DONTWAIT = c_int(0x80)
 const F_DUPFD_CLOEXEC = c_int(67)
 const EAI_AGAIN = c_int(2)

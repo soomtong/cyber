@@ -79,7 +79,7 @@ const UserVM = struct {
 
 pub fn UserVM_init(t: *cy.Thread) anyerror!C.Ret {
     if (t.c.vm.config.deny_ffi) {
-        // The new VM has the default loader and none of the host's options: its script could use `c`, declare
+        // The new VM would have the default loader and none of the host's options. Its script could use `c`, declare
         // extern functions and load modules that the host's resolver refuses.
         return t.ret_panic("`cy.VM` is not allowed. The host disabled C FFI for this script (`deny_ffi`).");
     }
@@ -90,7 +90,8 @@ pub fn UserVM_init(t: *cy.Thread) anyerror!C.Ret {
     C.vm_set_printer(new, C.vm_printer(@ptrCast(t.c.vm)));
     C.vm_set_eprinter(new, C.vm_eprinter(@ptrCast(t.c.vm)));
     C.vm_set_logger(new, C.vm_logger(@ptrCast(t.c.vm)));
-    // Its compile error summaries go to the same place (the REPL prints them with `eprint`).
+    // The compile error summaries of the new VM go to the same place as the parent's (the REPL prints them with
+    // `eprint`), so they use the same color setting.
     C.vm_set_error_color(new, t.c.vm.compiler.report_color);
 
     const ret = t.ret(UserVM);
@@ -200,7 +201,7 @@ pub fn UserVM_eval(t: *cy.Thread) !C.Ret {
     const zvm: *C.VM = @ptrCast(uvm.vm);
     var code = C.vm_evalx(zvm, uri, src, config_c, &res);
     if (code == C.Await) {
-        // The script API has no resume. The awaited future can not complete, so the eval ends like a panic.
+        // The script API has no resume. The awaited future cannot complete, so the eval ends like a panic.
         C.vm_abandon(zvm);
         code = C.ErrorPanic;
     }
@@ -286,7 +287,8 @@ pub fn _parser_comments(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// `Parser.ctx` during `cy.parse`. The tokenizer report function only gets the context.
+/// The value of `Parser.ctx` during `cy.parse`. It holds the parser too, because the tokenizer's report function only
+/// gets the context.
 const ParseCtx = struct {
     t: *cy.Thread,
     parser: *cy.Parser,

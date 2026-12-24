@@ -1,8 +1,8 @@
--- Finds files with the same contents under the given directories, like `fdupes`. Files of one size are the only ones
--- that can be the same, so it groups by size first and reads only the files that share a size. It hashes those in
--- pieces, without holding a whole file, and compares the bytes of the files whose hashes agree, so that a collision of
--- the 64-bit hash can not join two different files. The groups come out with the most wasted space first. A file that
--- can not be read is reported and left out, and the exit code is then 1.
+-- Finds files with the same contents under the given directories, like `fdupes`. Only files of one size can be the
+-- same, so it groups by size first and reads only the files that share a size. It hashes those in pieces, without
+-- holding a whole file in memory. Then it compares the bytes of the files whose hashes agree, so that a collision of
+-- the 64-bit hash cannot join two different files. The groups come out with the most wasted space first. A file that
+-- cannot be read is reported and left out, and the exit code is then 1.
 --   cyber examples/dup_finder.cy ~/Downloads ~/Desktop
 --   cyber examples/dup_finder.cy -min=1048576 photos
 --   cyber examples/dup_finder.cy
@@ -46,8 +46,8 @@ fn (&&Finder) failed(what str, err error):
     eprint('Could not read %{what}: %{err}')
     self.errors += 1
 
--- The files of each size in bytes, under `roots`. Links are not followed, and a file with more than one name (a hard
--- link) counts once, under the first: its copies take no space.
+-- The files under `roots`, grouped by their size in bytes. Links are not followed. A file with more than one name (a
+-- hard link) counts once, under the first name that is found: its other names take no space.
 fn (&&Finder) by_size(roots &[]str) -> Map[int, []str]:
     sizes := Map[int, []str]{}
     for roots |root|:
@@ -63,13 +63,14 @@ fn (&&Finder) by_size(roots &[]str) -> Map[int, []str]:
             if e.kind != .file and e.kind != .unknown:
                 continue
             p := root.trim_right('/') + '/' + e.path
-            -- `link_info` does not follow a link, which a file system that does not tell the kind (`.unknown`) can hide.
+            -- `link_info` does not follow a link. An entry can still be a link here, when the file system does not tell
+            -- the kind (`.unknown`).
             info := os.link_info(p) !else |err|:
                 self.failed('`%{p}`', err)
                 continue
             if info.kind != .file or info.size == 0 or info.size < self.min:
                 continue
-            -- Windows gives no inode for a file it can not open, and then hard links count as copies.
+            -- Windows gives no inode for a file it cannot open, and then hard links count as copies.
             if info.inode != 0:
                 id := FileId{info.device, info.inode}
                 if self.seen.contains(id):
@@ -78,7 +79,7 @@ fn (&&Finder) by_size(roots &[]str) -> Map[int, []str]:
             sizes.get_or_put(info.size, {}).append(p)
     return sizes
 
--- The groups of files with the same contents among `paths`, which have one size.
+-- The groups of files with the same contents among `paths`, which are files of one size.
 fn (&&Finder) same_contents(paths &[]str) -> [][]str:
     by_hash := Map[int, []str]{}
     for paths |p|:

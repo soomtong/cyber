@@ -200,8 +200,9 @@ fn print(_: ?*C.Thread, str: C.Bytes) callconv(.c) void {
     };
 }
 
-/// The reader of stdout went away (`cyber app.cy | head -1`). The program ends as it would by `SIGPIPE`, which
-/// `std.Io.Threaded.init` (the `http` module) turns into an error: quietly, with status 141 for the shell.
+/// Ends the program because the reader of stdout went away (`cyber app.cy | head -1`). It ends as it would by
+/// `SIGPIPE`: quietly, with status 141 for the shell. The signal does not do this by itself once
+/// `std.Io.Threaded.init` (the `http` module) turned it into an error.
 fn stdoutClosed() noreturn {
     // wasi has no signals.
     if (builtin.os.tag != .windows and builtin.os.tag != .wasi) {
@@ -247,7 +248,7 @@ pub fn loader(vm_: ?*C.VM, mod_: ?*C.Sym, spec_: C.Bytes, res: [*c]C.LoaderResul
             if (e == error.HandledError) {
                 return false;
             } else {
-                const msg = app.alloc.print("Can not load `{s}`. {}", .{ spec, e }) catch return false;
+                const msg = app.alloc.print("Cannot load `{s}`: {}.", .{ spec, e }) catch return false;
                 defer app.alloc.free(msg);
                 C.reportApiError(@ptrCast(vm), C.to_bytes(msg));
                 return false;
@@ -255,7 +256,7 @@ pub fn loader(vm_: ?*C.VM, mod_: ?*C.Sym, spec_: C.Bytes, res: [*c]C.LoaderResul
         };
     } else {
         src = std.Io.Dir.cwd().readFileAlloc(stdx.io(), spec, src_alloc, .limited(1e9)) catch |e| {
-            const msg = app.alloc.print("Can not load `{s}`. {}", .{ spec, e }) catch return false;
+            const msg = app.alloc.print("Cannot load `{s}`: {}.", .{ spec, e }) catch return false;
             defer app.alloc.free(msg);
             C.reportApiError(@ptrCast(vm), C.to_bytes(msg));
             return false;
@@ -269,13 +270,13 @@ pub fn loader(vm_: ?*C.VM, mod_: ?*C.Sym, spec_: C.Bytes, res: [*c]C.LoaderResul
     return true;
 }
 
-/// `cli.new_vm()`: gives a VM that a script made with `cy.VM()` what `init_cli` gives the main VM, so that it
-/// imports the same modules. `cy.VM()` itself stays isolated (the manual states that for `cy.eval`), and a
+/// Implements `cli.new_vm()`: gives a VM that a script made with `cy.VM()` what `init_cli` gives the main VM, so that
+/// the new VM imports the same modules. `cy.VM()` itself stays isolated (the manual states that for `cy.eval`), and a
 /// host that does not load the `cli` module does not have this function.
 ///
-/// The child shares the `App` of the VM that calls this and does not own it: `deinit_cli` on the main VM frees
-/// it. A VM does not read its user data when it is destroyed, so the child may outlive the `App` as long as
-/// nothing is evaluated in it by then. The child only reads the `App` (`config.reload`, the http client,
+/// The child shares the `App` of the VM that calls this and does not own it: `deinit_cli` on the main VM frees the
+/// `App`. A VM does not read its user data when it is destroyed, so the child may outlive the `App` as long as
+/// nothing is evaluated in the child by then. The child only reads the `App` (`config.reload`, the http client,
 /// `mod_uris`). The printers are those that `cy.VM()` copied from the parent.
 fn useCliModules(t: *C.Thread) anyerror!C.Ret {
     _ = C.thread_ret(t, void);
@@ -353,7 +354,7 @@ fn resolver(vm_: ?*C.VM, params: C.ResolverParams, res_uri_len: ?*usize) callcon
         if (e == error.HandledError) {
             return false;
         } else {
-            const msg = app.alloc.print("Resolve module `{s}`, error: `{}`", .{ uri, e }) catch return false;
+            const msg = app.alloc.print("Failed to resolve the module `{s}`: `{}`.", .{ uri, e }) catch return false;
             defer app.alloc.free(msg);
             C.reportApiError(@ptrCast(vm), C.to_bytes(msg));
             return false;
@@ -405,7 +406,7 @@ fn zResolve(vm: *C.VM, alloc: std.mem.Allocator, chunkId: u32, buf: []u8, cur_ur
     // Get canonical path.
     const absPath = realpath(std.Io.Dir.cwd(), path, buf) catch |e| {
         if (e == error.FileNotFound) {
-            const msg = try alloc.print("Import path does not exist: `{s}`", .{path});
+            const msg = try alloc.print("The path `{s}` does not exist.", .{path});
             if (builtin.target.os.tag == .windows) {
                 _ = std.mem.replaceScalar(u8, msg, '/', '\\');
             }
@@ -504,7 +505,7 @@ fn loadUrl(vm: *C.VM, alloc: std.mem.Allocator, url: []const u8) ![]const u8 {
     const uri = try std.Uri.parse(url);
     const res = client.fetch(alloc, .GET, uri, .{}) catch |e| {
         if (e == error.UnknownHostName) {
-            const msg = try alloc.print("Can not connect to `{s}`.", .{uri.host.?.percent_encoded});
+            const msg = try alloc.print("Cannot connect to `{s}`.", .{uri.host.?.percent_encoded});
             defer alloc.free(msg);
             C.reportApiError(@ptrCast(vm), C.to_bytes(msg));
             return error.HandledError;
@@ -516,7 +517,7 @@ fn loadUrl(vm: *C.VM, alloc: std.mem.Allocator, url: []const u8) ![]const u8 {
 
     if (res.status != .ok) {
         // Stop immediately.
-        const e = try alloc.print("Can not load `{s}`. Response code: {}", .{ url, res.status });
+        const e = try alloc.print("Cannot load `{s}`. The response code is {}.", .{ url, res.status });
         defer alloc.free(e);
         C.reportApiError(@ptrCast(vm), C.to_bytes(e));
         return error.HandledError;
@@ -654,16 +655,16 @@ test "cl_vm_interrupt stops a running os.cmd and its programs." {
 
     const S = struct {
         var done = std.atomic.Value(bool).init(false);
-        // A request that comes while the eval compiles is cleared when it starts to run, so it is made again
-        // until the eval ends.
+        // A request that comes while the eval compiles is cleared when the eval starts to run, so the request is
+        // repeated until the eval ends.
         fn interrupter(vm_: *C.VM) void {
             while (!done.load(.acquire)) {
                 std.Io.sleep(stdx.io(), .fromMilliseconds(100), .awake) catch {};
                 C.vm_interrupt(vm_);
             }
         }
-        // Waits until the script wrote the pid to `path`: an interrupt before that would stop `os.write_file`
-        // part way, when a loaded machine runs the eval slowly.
+        // Waits until the script wrote the pid to `path`. When a loaded machine runs the eval slowly, an interrupt
+        // before that would stop `os.write_file` part way.
         fn interrupterAfterFile(vm_: *C.VM, path: []const u8) void {
             while (!done.load(.acquire)) {
                 std.Io.sleep(stdx.io(), .fromMilliseconds(50), .awake) catch {};
@@ -693,8 +694,8 @@ test "cl_vm_interrupt stops a running os.cmd and its programs." {
     try zt.eq(C.ErrorInterrupt, code);
     try zt.eq(true, start.untilNow(stdx.io()).raw.toMilliseconds() < 10000);
 
-    // A `Process` that is read from when the interrupt comes. Its program is stopped and reaped: the cleanup of the
-    // swept value does it.
+    // The interrupt comes while the script reads from a `Process`. The cleanup of the swept value stops and reaps the
+    // program.
     // This test also runs in the shards of the behavior test, at the same time: the file is named by the process.
     const pid_path = try std.fmt.allocPrint(zt.alloc, "src/test/assets/proc_pid_{}.txt", .{std.c.getpid()});
     defer zt.alloc.free(pid_path);
@@ -815,7 +816,7 @@ test "A stop in a C callback returns zeroes to C and stops the eval when the C c
     C.setSilent(true);
     defer C.setSilent(false);
 
-    // The stop can not unwind through the C frame of `test_callback`. The callback returns 0 to C, and the stop
+    // The stop cannot unwind through the C frame of `test_callback`. The callback returns 0 to C, and the stop
     // stays requested: the VM below stops when the C function returns, before it uses the result.
     const lib = if (builtin.os.tag == .macos) "src/test/ffi/test_lib.dylib" else "src/test/ffi/test_lib.so";
     const src = try std.fmt.allocPrint(zt.alloc,

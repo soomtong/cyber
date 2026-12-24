@@ -18,7 +18,7 @@ fn f(rs [][]int):
 f(new())
 
 --cytest: panic
---panic: Cannot change `gr[0]` while a call or a loop up the stack borrows `rs`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `gr[0]` while a call or a loop up the stack borrows `rs`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():15:9 f:

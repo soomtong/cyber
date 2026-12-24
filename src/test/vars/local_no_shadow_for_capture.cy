@@ -11,7 +11,7 @@ foo := fn():
 foo()
 
 --cytest: error
---CompileError: Variable `a` is a captured variable in the function.
+--CompileError: The function already captures a variable named `a`.
 --
 --@MainPath():9:5:
 --    a := 3

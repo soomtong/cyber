@@ -4,7 +4,7 @@ fn foo() -> int:
     return 123
 
 --cytest: error
---CompileError: Expected assignment to a variable or placeholder for `int`. Write `_ = foo()` to drop the value.
+--CompileError: A value of the type `int` is not used. Write `_ = foo()` to drop it.
 --
 --@MainPath():1:1:
 --foo()

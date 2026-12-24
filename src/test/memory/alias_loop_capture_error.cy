@@ -9,7 +9,7 @@ q.* = {}
 print(prev.?.*)
 
 --cytest: error
---CompileError: `prev` would keep a borrow of a loop capture past the loop, which checks the place behind a reference only while the loop runs. Borrow the place before the loop and iterate that (`l := &p.*`, then `for l |&x|:`), or keep a copy of the value.
+--CompileError: `prev` would keep a borrow of a loop capture after the loop ends, but the place behind a reference is checked only while the loop runs. Borrow the place before the loop and iterate that (`l := &p.*`, then `for l |&x|:`), or keep a copy of the value.
 --
 --@MainPath():7:12:
 --    prev = x

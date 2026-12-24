@@ -290,7 +290,7 @@ test "Compile errors are published as diagnostics." {
     try s.change(main_uri, 4, "a := 1\nb := a +\n");
     out = try s.flush();
     diags = items(out[0], &.{ "params", "diagnostics" });
-    try t.expectEqualStrings("Expected right operand.", str(diags[0], &.{"message"}));
+    try t.expectEqualStrings("Expected an operand on the right.", str(diags[0], &.{"message"}));
     try expectRange(get(diags[0], &.{"range"}).?, 2, 0, 2, 0);
 
     try s.change(main_uri, 5, "use os\na := os.args().len()\nprint(a)\n");
@@ -690,7 +690,7 @@ test "The outline and the folding ranges of a document." {
     try t.expectEqual(@as(i64, 7), int(folds[2], &.{"startLine"}));
     try t.expectEqual(@as(i64, 8), int(folds[2], &.{"endLine"}));
 
-    // A document that does not parse has no outline. Folding does not need the parser.
+    // A declaration that does not parse is left out of the outline. Folding does not need the parser.
     try s.change(main_uri, 2, "fn add(a int:\n    return a\n");
     reply = try s.request("textDocument/documentSymbol", main_uri);
     try t.expectEqual(@as(usize, 0), items(reply, &.{"result"}).len);
@@ -895,7 +895,7 @@ test "References, highlights and the rename of a local." {
     reply = try s.requestAt("textDocument/prepareRename", main_uri, 5, 1);
     try t.expectEqual(@as(i64, -32803), int(reply, &.{ "error", "code" }));
     reply = try s.requestWith("textDocument/rename", main_uri, 5, 1, ",\"newName\":\"show\"");
-    try t.expectEqualStrings("`print` is declared in the standard module `core`, which can not be changed.", str(reply, &.{ "error", "message" }));
+    try t.expectEqualStrings("`print` is declared in the standard module `core`, which cannot be changed.", str(reply, &.{ "error", "message" }));
     // A literal has nothing to rename.
     reply = try s.requestAt("textDocument/prepareRename", main_uri, 5, 10);
     try t.expect(get(reply, &.{"result"}).? == .null);
@@ -1148,7 +1148,7 @@ test "Signature help shows the function that is being called." {
     try t.expectEqualStrings("times int", str(sig_params[1], &.{"label"}));
     try t.expectEqual(@as(i64, 1), int(reply, &.{ "result", "activeParameter" }));
 
-    // Brackets and commas in the strings before the cursor, whose call has to be closed to compile.
+    // The strings before the cursor hold brackets and commas, and the call has to be closed to compile.
     reply = try S.help(&s, 5, "n := add('a, b', ')', ");
     try t.expectEqual(@as(i64, 2), int(reply, &.{ "result", "activeParameter" }));
     reply = try S.help(&s, 5, "n := add('%{v.x}', ");
@@ -1170,7 +1170,7 @@ test "Workspace symbols and references across the sources of the workspace." {
     defer tmp.cleanup();
     try tmp.dir.writeFile(t.io, .{ .sub_path = "lib.cy", .data = "type Point:\n    x int\n\nfn twice(a int) -> int:\n    return a * 2\n\nfn unused() -> int:\n    return twice(1)\n" });
     try tmp.dir.writeFile(t.io, .{ .sub_path = "other.cy", .data = "use lib './lib.cy'\n\nfn twice_more(a int) -> int:\n    return lib.twice(lib.twice(a))\n" });
-    // Has the word but another function of that name, and a source that does not compile.
+    // A source that has the word but declares another function of that name, and a source that does not compile.
     try tmp.dir.writeFile(t.io, .{ .sub_path = "own.cy", .data = "fn twice(a int) -> int:\n    return a + a\nprint(twice(2))\n" });
     try tmp.dir.writeFile(t.io, .{ .sub_path = "broken.cy", .data = "fn twice(a int -> int:\n" });
     // A module that declares a function and does not use it itself.
@@ -1378,11 +1378,11 @@ test "Rename of a declaration across the sources of the workspace." {
     try t.expectEqual(@as(usize, 2), get(reply, &.{ "result", "changes" }).?.object.count());
     try tmp.dir.deleteFile(t.io, "ops.cy");
 
-    // The new name of another function in the module of the declaration: `lib.cy` would declare `quad` twice.
+    // The new name is that of another function in the module of the declaration: `lib.cy` would declare `quad` twice.
     reply = try s.requestWith("textDocument/rename", a_uri, 1, 11, ",\"newName\":\"quad\"");
     try t.expectEqualStrings("Renaming `twice` to `quad` would change what a name refers to at lib.cy:1. Choose another name.", str(reply, &.{ "error", "message" }));
 
-    // A keyword can not be a name.
+    // A keyword cannot be a name.
     reply = try s.requestWith("textDocument/rename", a_uri, 1, 11, ",\"newName\":\"return\"");
     try t.expectEqualStrings("`return` is a keyword.", str(reply, &.{ "error", "message" }));
 
@@ -1419,17 +1419,17 @@ test "A rename that would change what a name refers to is refused." {
         \\
     );
 
-    // `total` as `a` would meet the parameter `a`: `return a + a` would no longer add `total`.
+    // `total` renamed to `a` would meet the parameter `a`: `return a + a` would no longer add `total`.
     var reply = try s.requestWith("textDocument/rename", main_uri, 2, 12, ",\"newName\":\"a\"");
     try t.expectEqual(@as(i64, -32803), int(reply, &.{ "error", "code" }));
     try t.expectEqualStrings("Renaming `total` to `a` would change what a name refers to at main.cy:2. Choose another name.", str(reply, &.{ "error", "message" }));
-    // The parameter `a` as `b`: the two parameters would be one name.
+    // The parameter `a` renamed to `b`: the two parameters would have one name.
     reply = try s.requestWith("textDocument/rename", main_uri, 0, 7, ",\"newName\":\"b\"");
     try t.expect(get(reply, &.{"error"}) != null);
-    // A local of the main block as the name of another local: the uses of `y` would refer to the renamed `x`.
+    // A local of the main block renamed to the name of another local: the uses of `y` would refer to the renamed `x`.
     reply = try s.requestWith("textDocument/rename", main_uri, 7, 0, ",\"newName\":\"y\"");
     try t.expect(get(reply, &.{"error"}) != null);
-    // A function as the name of another function with the same parameters.
+    // A function renamed to the name of another function with the same parameters.
     reply = try s.requestWith("textDocument/rename", main_uri, 9, 7, ",\"newName\":\"sub\"");
     try t.expectEqualStrings("Renaming `add` to `sub` would change what a name refers to at main.cy:1. Choose another name.", str(reply, &.{ "error", "message" }));
 
@@ -1693,7 +1693,7 @@ test "Semantic tokens name what the compiler resolved." {
     try t.expect(tokenAt(tokens, 0, 0) == null);
     try t.expect(tokenAt(tokens, 10, 14) == null);
 
-    // A name after the first error of its body was not reached and has no token. What came before has.
+    // A name after the first error of its body was not reached and has no token. The names before it have one.
     try s.change(main_uri, 2, "a := 1\nb := a + nope\nc := a\n");
     reply = try s.request("textDocument/semanticTokens/full", main_uri);
     tokens = try decodeTokens(arena, reply);
@@ -1740,7 +1740,7 @@ test "Messages that are not well formed do not crash the server or get a stray r
     );
     try t.expectEqual(@as(usize, 0), out.len);
 
-    // A document can not take the place of a standard module by calling itself `core`.
+    // A document cannot take the place of a standard module by calling itself `core`.
     try s.open("core", 1, "x := nope\n");
     out = try s.flush();
     try t.expectEqual(@as(usize, 1), out.len);
@@ -1754,7 +1754,7 @@ test "Messages that are not well formed do not crash the server or get a stray r
         }
     }
 
-    // Two uris for one path are one document: the later one takes the place, and the earlier one is cleared.
+    // Two uris for one path are one document: the later one replaces the earlier one, whose diagnostics are cleared.
     const other_uri = "file:///cyber-lsp-test/main%2Ecy";
     out = try s.openReplacing(other_uri, 1, "print(nope)\n");
     try t.expectEqual(@as(usize, 1), out.len);
@@ -1957,7 +1957,7 @@ test "A module is read from the editor when it is open, otherwise from the disk.
     for (out) |msg| {
         if (!std.mem.eql(u8, str(msg, &.{ "params", "uri" }), a_uri)) continue;
         diags = items(msg, &.{ "params", "diagnostics" });
-        try t.expect(std.mem.startsWith(u8, str(diags[0], &.{"message"}), "Import path does not exist:"));
+        try t.expect(std.mem.endsWith(u8, str(diags[0], &.{"message"}), "does not exist."));
         // The range is the path of the `use`.
         try expectRange(get(diags[0], &.{"range"}).?, 0, 6, 0, 20);
     }
@@ -1999,8 +1999,8 @@ test "Opening or closing a module with an error keeps its diagnostics." {
     try t.expectEqual(@as(?usize, 1), lastDiagCount(out, main_doc));
     try t.expectEqual(@as(?usize, 1), lastDiagCount(out, mod_doc));
 
-    // Opened, the module gets it from its own check. The check of the document that comes after must not
-    // clear it. The order of the checks in one flush is the order of a hash map, so here they go one by one.
+    // Once it is open, the module gets the error from its own check. The check of the document that comes after must
+    // not clear it. The order of the checks in one flush is the order of a hash map, so here they go one by one.
     try s.open(mod_doc, 1, mod_text);
     s.server.docs.get(main_doc).?.dirty = false;
     out = try s.flush();
@@ -2011,7 +2011,7 @@ test "Opening or closing a module with an error keeps its diagnostics." {
     try t.expectEqual(@as(?usize, 1), lastDiagCount(out, main_doc));
     try t.expectEqual(@as(?usize, null), lastDiagCount(out, mod_doc));
 
-    // Closed, the module is cleared, and the next check of the document gives the error back.
+    // Closing the module clears its diagnostics, and the next check of the document gives the error back.
     out = try s.send(try std.fmt.allocPrint(arena, close_fmt, .{mod_doc}));
     try t.expectEqual(@as(?usize, 0), lastDiagCount(out, mod_doc));
     out = try s.flush();
@@ -2230,7 +2230,7 @@ test "Inlay hints name the parameters at the arguments of a call." {
     const hints = hints_list.items;
     // `fiber worker(1, 2)` calls `@new_fiber`, whose parameters are not written. `area(x, x)` in the template calls
     // a different overload in each instance.
-    // `height` says its parameter already. The float overload has names of its own.
+    // The argument `height` says its parameter already. The float overload has names of its own.
     try t.expectEqual(@as(usize, 15), hints.len);
     try t.expectEqualStrings("width:", str(hints[0], &.{"label"}));
     try t.expectEqual(@as(i64, 2), int(hints[0], &.{"kind"}));
@@ -2240,9 +2240,10 @@ test "Inlay hints name the parameters at the arguments of a call." {
     try t.expectEqualStrings("radius:", str(hints[1], &.{"label"}));
     try t.expectEqualStrings("turns:", str(hints[2], &.{"label"}));
     try t.expectEqual(@as(i64, 16), int(hints[2], &.{ "position", "character" }));
-    // A new-list method of a slice at the last use of its receiver is checked as the in-place method and a call of
-    // `own_buffer` (the reuse of the buffer): the hints are the ones of the method that is written. In order: not
-    // the last use, `xs = xs.inserted(..)`, the last use, a member in a method, not reused, a member of a local.
+    // A method of a slice that returns a new list reuses the buffer at the last use of its receiver: it is checked as
+    // the in-place method and a call of `own_buffer`. The hints are still the ones of the method that is written. In
+    // order: not the last use, `xs = xs.inserted(..)`, the last use, a member in a method, not reused, a member of a
+    // local.
     const slice_hints = [_][2]i64{ .{ 22, 22 }, .{ 23, 21 }, .{ 24, 22 }, .{ 31, 31 }, .{ 32, 27 }, .{ 36, 25 } };
     for (slice_hints, 0..) |pos, i| {
         const idx = hints[3 + i * 2];

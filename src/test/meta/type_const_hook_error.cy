@@ -8,7 +8,7 @@ fn (&Gen) @deinit():
     print('deinit')
 
 --cytest: error
---CompileError: `@deinit` can not be declared for `Gen`: a type that a `const` body creates can not have `@deinit`, `@copy`, `@clone` or `@send` yet.
+--CompileError: `@deinit` cannot be declared for `Gen`: a type that a `const` body creates cannot have `@deinit`, `@copy`, `@clone` or `@send` yet.
 --
 --@MainPath():7:6:
 --fn (&Gen) @deinit():

@@ -25,7 +25,7 @@ fn f(h ^H, c bool):
 f(new(), true)
 
 --cytest: error
---CompileError: `h` borrows a place behind a reference, and a temporary `^T` of the branch is released before the loop starts: its `@deinit` could change the place. Keep the temporary in a local first.
+--CompileError: `h` borrows a place behind a reference, but a temporary `^T` of the branch is released before the loop starts, and its `@deinit` could change the place. Keep the temporary in a local first.
 --
 --@MainPath():23:17:
 --    for (if (c) h.sp(mk()) else h.sp(mk())) |x|:

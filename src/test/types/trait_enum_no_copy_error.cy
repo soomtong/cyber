@@ -3,7 +3,7 @@ type Side enum:
     case heads
 
 --cytest: error
---CompileError: An enum without payloads can not implement `NoCopy`: each use of a case copies it.
+--CompileError: An enum without payloads cannot implement `NoCopy`: each use of a case copies it.
 --
 --@MainPath():2:10:
 --    with NoCopy

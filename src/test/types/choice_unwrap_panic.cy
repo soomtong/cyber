@@ -8,7 +8,7 @@ c := Choice.a(123)
 _ = c.!b
 
 --cytest: panic
---panic: Expected active choice tag `1`, found `0`.
+--panic: Expected a value with the choice tag `1`, found `0`.
 --
 --[trace]
 --@MainPath():8:5 main:

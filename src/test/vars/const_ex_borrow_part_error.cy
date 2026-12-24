@@ -12,7 +12,7 @@ fn (&&P) inc():
 D.p.inc()
 
 --cytest: error
---CompileError: Cannot exclusively borrow a part of the constant `D`. It is copied at each use; declare it with `global` to change it.
+--CompileError: Cannot exclusively borrow a part of the constant `D`, which is copied at each use. Declare it with `global` to change it.
 --
 --@MainPath():12:1:
 --D.p.inc()

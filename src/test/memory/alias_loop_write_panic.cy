@@ -12,7 +12,7 @@ for h.xs |x|:
     print(x)
 
 --cytest: panic
---panic: Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():7:5 reset:

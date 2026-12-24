@@ -3,7 +3,7 @@ use math
 
 --| TOON (Token-Oriented Object Notation, spec v4.4) encoder and decoder.
 --| TOON encodes the JSON data model (`json.Value`) with indentation, declared array lengths
---| and one header for arrays of uniform objects, which takes fewer tokens than JSON in a prompt.
+--| and one header for arrays of uniform objects. In a prompt it takes fewer tokens than JSON.
 --| Spec: https://github.com/toon-format/spec
 --| Sample usage:
 --| ```cy
@@ -18,8 +18,11 @@ use math
 --| back := toon.decode('tags[2]: a,b')!
 --| print(json.stringify(back))     --> {"tags":["a","b"]}
 --| ```
---| Numbers decode as `json.parse` reads them: an integer token that fits `int` to `json.Value.int`, another integer and
---| a number beyond the `float` range to `json.Value.number` (its text, without loss), others to `json.Value.float`.
+--| Numbers decode as `json.parse` reads them:
+--| - An integer token that fits `int` becomes `json.Value.int`.
+--| - Another integer, or a number beyond the `float` range, becomes `json.Value.number`: its text, without loss.
+--| - Any other number becomes `json.Value.float`.
+--|
 --| The reference implementation decodes a number beyond the `float` range to a string instead.
 
 --| The errors of `encode`.
@@ -52,10 +55,16 @@ type EncodeOptions:
 type DecodeOptions:
     --| Spaces per indentation level, at least 1.
     indent int = 2
-    --| When `false`, the decoder accepts count mismatches, duplicate keys (the last wins), tab indentation,
-    --| blank lines inside arrays and deeper first lines of a nested scope, as the spec's non-strict mode.
+    --| Rejects input that the spec's non-strict mode accepts. When `false`, the decoder accepts:
+    --| - count mismatches
+    --| - duplicate keys: the last one wins
+    --| - tab indentation
+    --| - blank lines inside arrays
+    --| - a first line of a nested scope that is indented deeper than expected
+    --| - an indentation that is not a multiple of `indent`
+    --| - duplicate names in the field list of a table
     strict bool = true
-    --| Keeps every number with a fraction or an exponent as `json.Value.number`, as `json.ParseOptions`.
+    --| Keeps every number with a fraction or an exponent as `json.Value.number`, like `exact` in `json.ParseOptions`.
     exact  bool = false
 
 --| Encodes a value as TOON text. Returns `error.Unicode` when a string or key is not valid UTF-8
@@ -623,7 +632,7 @@ fn (&&Decoder) skip_blanks() -> Error!void:
     if self.pos > start and self.strict and self.spans.len() > 0 and self.pos < self.lines.len():
         if self.lines[self.pos].depth >= self.spans[0]:
             blank := self.lines[start]
-            return self.fail(blank, 'A blank line can not appear inside an array or a keyed table.')
+            return self.fail(blank, 'A blank line cannot appear inside an array or a keyed table.')
 
 fn (&&Decoder) root() -> Error!json.Value:
     self.skip_blanks()!
@@ -631,7 +640,7 @@ fn (&&Decoder) root() -> Error!json.Value:
         return json.Value.object({})
     l := self.lines[self.pos]
     if l.depth > 0:
-        return self.fail(l, 'The first line can not be indented.')
+        return self.fail(l, 'The first line cannot be indented.')
     if l.text == '[]':
         self.pos += 1
         self.expect_end()!
@@ -766,7 +775,7 @@ fn (&&Decoder) quoted_token(l Line, t str) -> Error!str:
                     cp = cp * 16 + d
                 i += 4
                 if cp >= 0xd800 and cp <= 0xdfff:
-                    return self.fail(l, 'A `\\u` escape can not encode a surrogate (`\\u%{cp.fmt(.hex)}`).')
+                    return self.fail(l, 'A `\\u` escape cannot encode a surrogate (`\\u%{cp.fmt(.hex)}`).')
                 buf.append(str.init_rune(cp).span())
             else:
                 return self.fail(l, 'Unknown escape `\\%{str.init_rune(int(e))}`.')
@@ -848,7 +857,7 @@ fn (&&Decoder) header(l Line, text str) -> Error!Header:
     if b > 0:
         last := text[b - 1]
         if last == ' ' or last == '\t':
-            return self.fail(l, 'An array header can not have whitespace before `[`.')
+            return self.fail(l, 'An array header cannot have whitespace before `[`.')
         key_text := text[0..b]
         if key_text[0] == '"':
             key = self.quoted_token(l, key_text)!
@@ -892,7 +901,7 @@ fn (&&Decoder) header(l Line, text str) -> Error!Header:
         return self.fail(l, 'A keyed table header needs a field list: `key[N:]{a,b}:`.')
     rest := trim_spaces(text[i..])
     if has_fields and rest.len() > 0:
-        return self.fail(l, 'A table header can not have values after its colon.')
+        return self.fail(l, 'A table header cannot have values after its colon.')
     return Header{key=key, n=count, keyed=keyed, delim=delim, has_fields=has_fields, fields=fields, rest=rest}
 
 --| Parses `{a,b{c}}` at `i.*`.
@@ -902,7 +911,7 @@ fn (&&Decoder) field_list(l Line, text str, i &int, delim byte) -> Error![]Col:
     i.* += 1
     while:
         start := i.*
-        -- A quote opens a span, also in the middle of a name, so `{` `}` and delimiters in it do not count.
+        -- A quote opens a span, even in the middle of a name. `{`, `}` and delimiters inside the span do not count.
         while i.* < n:
             c := text[i.*]
             if c == '"':
@@ -922,7 +931,7 @@ fn (&&Decoder) field_list(l Line, text str, i &int, delim byte) -> Error![]Col:
             return self.fail(l, 'Expected `}` to close the field list.')
         raw := text[start..i.*]
         if text[i.*] == '{' and raw.len() > 0 and raw[raw.len() - 1] == ' ':
-            return self.fail(l, 'A field name can not have whitespace before `{`.')
+            return self.fail(l, 'A field name cannot have whitespace before `{`.')
         name_tok := trim_spaces(raw)
         if name_tok.len() == 0:
             return self.fail(l, 'Expected a field name in the field list.')
@@ -1082,7 +1091,8 @@ fn (&&Decoder) list_item(l Line, depth int) -> Error!json.Value:
             self.pos += 1
             return self.header_value(h, l, depth + 1)
     if s.colon >= 0:
-        -- An object: the first field is on the hyphen line, its scope at `depth + 2`, other fields at `depth + 1`.
+        -- An object. The first field is on the hyphen line and its nested scope is at `depth + 2`. The other fields
+        -- are at `depth + 1`.
         var obj json.Object = {}
         self.field(&&obj, l, rest, depth + 2)!
         self.fields(&&obj, depth + 1, depth + 1)!

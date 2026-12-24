@@ -106,7 +106,7 @@ fn ask(prompt str, parse Func[fn(str) -> ?%T]) -> !?T:
             return none
     return none
 
--- `x` in `from` as a value in `to`, or `none` after saying why it can not be.
+-- The value `x` in the unit `from`, converted to the unit `to`, or `none` after saying why that cannot be done.
 fn convert(x float, from Unit, to Unit) -> ?float:
     if from.kind != to.kind:
         eprint('Can not convert %{from.kind.name()} (%{from.symbol}) to %{to.kind.name()} (%{to.symbol}).')

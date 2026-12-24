@@ -224,7 +224,7 @@ export fn cl_thread_ptr(t: *cy.Thread) *anyopaque {
     return t.param(*anyopaque);
 }
 
-/// What a value-creating function returns when it can not allocate: an empty or null value that the host
+/// What a value-creating function returns when it cannot allocate: an empty or null value that the host
 /// function does not use further. The host call then ends with `panic: OutOfMemory` (`Thread.hostCallResult`).
 var empty_slice_elems: u64 = 0;
 const empty_slice: cy.heap.Slice = .{ .buf = null, .ptr = &empty_slice_elems, .len = 0, .header = 0 };
@@ -303,7 +303,8 @@ export fn cl_vm_reset_pending(vm: *cy.VM) bool {
     return vm.compiler.first_compile_failed or vm.compiler.alloc_failed;
 }
 
-/// Maps an error of an eval to its result code. `anytype` keeps the switch on the error set of the caller (`anyerror` today).
+/// Maps an error of an eval to its result code. `anytype` keeps the switch on the error set of the caller
+/// (`anyerror` today).
 fn evalResultCode(err: anytype) C.ResultCode {
     return switch (err) {
         error.CompileError => C.ErrorCompile,
@@ -318,7 +319,8 @@ fn evalResultCode(err: anytype) C.ResultCode {
     };
 }
 
-/// Maps an error of a compile or a validate to its result code. `err` is `anytype` for the same reason.
+/// Maps an error of a compile or a validate to its result code. `err` is `anytype` for the same reason as in
+/// `evalResultCode`.
 fn compileResultCode(err: anytype) C.ResultCode {
     return switch (err) {
         error.CompileError => C.ErrorCompile,
@@ -393,7 +395,8 @@ export fn cl_future_new(t: *cy.Thread, future_t: *cy.Type, tag: u64) ?*cy.heap.F
     return future;
 }
 
-/// Where the `T` of a pending host future is written, or null if the future can not be completed by the host.
+/// Where the `T` of a pending host future is written. `futureSlot` returns null if the host cannot complete the
+/// future.
 const FutureSlot = struct {
     type: *cy.Type,
     ptr: [*]u8,
@@ -457,7 +460,7 @@ export fn cl_future_complete_error(vm: *cy.VM, future: *cy.heap.FutureValue, err
 export fn cl_vm_next_timer(vm: *cy.VM) i64 {
     // A plain `await` of the root context runs no fiber while it waits: no timer can complete its future.
     if (vm.isSuspended() and vm.compiler.await_any.len == 0) return -1;
-    // The timers of a `Future.wait_any` of the root context are not awaited by a fiber: any timer can be one.
+    // No fiber awaits the timers in a `Future.wait_any` of the root context, so any timer can be one of them.
     if (vm.compiler.await_timer) return cy.fiber_wait.nextTimerNs(vm.main_thread) orelse -1;
     return cy.fiber_wait.nextWakeNs(vm.main_thread) orelse -1;
 }
@@ -480,8 +483,8 @@ export fn cl_vm_set_memory_limit(vm: *cy.VM, bytes: i64) void {
     vm.memAccount().limit.store(if (bytes <= 0) 0 else clampPositive(usize, bytes), .monotonic);
 }
 
-/// A positive `i64` of the C API as `Int`. A value that does not fit (`usize` of a 32-bit target) is the largest
-/// `Int`: a limit that high is no limit there.
+/// Converts a positive `i64` of the C API to `Int`. A value that does not fit (`usize` of a 32-bit target) becomes the
+/// largest `Int`: a limit that high is no limit there.
 fn clampPositive(comptime Int: type, value: i64) Int {
     return @intCast(@min(value, std.math.maxInt(Int)));
 }
@@ -593,7 +596,8 @@ export fn cl_vm_compile_error_summary(vm: *cy.VM) C.Bytes {
         // Asking without an error is not a reason to end the host process.
         return C.NullStr;
     }
-    // Out of memory for the text: the null string, like no error. `cl_vm_compile_error` still has the message.
+    // Without memory for the text the result is the null string, as if there were no error. `cl_vm_compile_error`
+    // still has the message.
     const str = cy.debug.allocReportSummary(vm.compiler, vm.compiler.reports.items[0]) catch return C.NullStr;
     return C.to_bytes(str);
 }

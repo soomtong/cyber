@@ -11,7 +11,7 @@ fn name(x float) -> str:
 print(rmap(name, []int{1, 2}))
 
 --cytest: error
---CompileError: Expected type `[]float`. Found `[]int`.
+--CompileError: Expected type `[]float`, found `[]int`.
 --
 --@MainPath():11:18:
 --print(rmap(name, []int{1, 2}))

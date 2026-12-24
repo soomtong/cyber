@@ -16,7 +16,7 @@ h.r.grow()
 print(s.*)
 
 --cytest: error
---CompileError: Expected exclusive access. There is another active borrow to `f`.
+--CompileError: This needs exclusive access to `f`, but another borrow of it is alive.
 --
 --@MainPath():15:1:
 --h.r.grow()

@@ -30,7 +30,7 @@ pub fn semaIndexExpr2(c: *cy.Chunk, left: sema.ExprResult, left_n: *ast.Node, ar
     return c.semaCallFuncSymRec2(func_sym, &args, node);
 }
 
-/// The end of `a..=b` as an exclusive end: `b + 1`.
+/// The end of `a..=b` as an exclusive end, which is `b + 1`.
 pub fn semaRangeEndPlusOne(c: *cy.Chunk, end: *ast.Node) !sema.ExprResult {
     const end_res = try c.semaExprCstr(end, c.sema.i64_t);
     const one = try c.semaConst(1, c.sema.i64_t, end);
@@ -48,7 +48,7 @@ fn semaSliceExpr(c: *cy.Chunk, left: *ast.Node, left_res: sema.ExprResult, range
     const sym = try c.accessResolvedSymOrFail(left_res.type, "@slice", node);
     const func_sym = try sema_call.requireFuncSym(c, sym, node);
     if (!range.inc) {
-        return c.reportError("A decreasing range can not be a slice index.", @ptrCast(range));
+        return c.reportError("A decreasing range cannot be a slice index.", @ptrCast(range));
     }
     if (range.end_inclusive) {
         // `a[i..=j]` is `a[i..j+1]`. The receiver and the start are evaluated before the end.
@@ -150,9 +150,9 @@ pub fn hasRangeIndexes(index_expr: *ast.IndexExpr) bool {
     return false;
 }
 
-/// A range among several indexes is a `Range` value for the index operator of a user type (`m[0..2, j]`). A slice,
-/// an array, a span, a string or a pointer takes a range only alone: `a[1..3]`. Another type of the core module
-/// (`Map`, an option) gets the error of its own index operator.
+/// Reports a range among several indexes (`m[0..2, j]`) for a type of the core module that takes a range only alone
+/// (`a[1..3]`): a slice, an array, a span, a string or a pointer. For a user type, such a range is a `Range` value for
+/// its index operator. Another type of the core module (`Map`, an option) gets the error of its own index operator.
 pub fn checkRangeIndexes(c: *cy.Chunk, index_expr: *ast.IndexExpr, rec_t: *cy.Type, node: *ast.Node) !void {
     if (!hasRangeIndexes(index_expr)) return;
     var t = rec_t;
@@ -188,8 +188,9 @@ pub fn indexCallArgs(buf: *[MaxIndexArgs + 2]sema_func.Argument, rec_n: *ast.Nod
     return buf[0..n];
 }
 
-/// Reports `xs[0, 1]` for a type whose index operator takes another number of indexes, before the call would
-/// report its arguments. `extra` is 1 for the value of `@set_index`. A template overload is not counted.
+/// Reports `xs[0, 1]` for a type whose index operator takes another number of indexes. This check runs before the call,
+/// which would report its arguments. `extra` is 1 for the value of `@set_index`. Nothing is reported when one of the
+/// overloads is a template.
 pub fn checkIndexArity(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, rec_t: *cy.Type, nidx: usize, extra: usize, node: *ast.Node) !void {
     var counts: [MaxIndexArgs + 1]bool = @splat(false);
     var next: ?*cy.Func = func_sym.first;
@@ -262,10 +263,10 @@ pub fn semaIndexExpr(c: *cy.Chunk, left: *ast.Node, left_res: sema.ExprResult, c
             if (res.type.isPointer() and res.resType == .value and res.data.value.parent_local == null and
                 sema.isSpanLike(c, leftT))
             {
-                // `Span.@index_addr` returns a raw pointer into what the span borrows: a borrow of the element
-                // borrows from the span's owner (N-45, `r := &sp[0]` of `sp := xs.span()`). A span local that
-                // borrows is skipped: the element is not in it, and a borrow of it can outlive it (`best = &row[j]`
-                // of `row := rows[i].span()` in a loop).
+                // `Span.@index_addr` returns a raw pointer into what the span borrows. A borrow of the element then
+                // borrows from the span's owner (N-45, `r := &sp[0]` of `sp := xs.span()`). A span local that itself
+                // borrows is skipped: the element is not in that local, and a borrow of the element can outlive the
+                // local (`best = &row[j]` of `row := rows[i].span()` in a loop).
                 var parent = left_res.recParentLocal();
                 while (parent) |id| {
                     const local = c.varStack.items[id];
@@ -287,11 +288,11 @@ pub fn semaIndexExpr(c: *cy.Chunk, left: *ast.Node, left_res: sema.ExprResult, c
             res = try semaField(c, res, node, 1, ptr_t, node);
             return sema_expr.semaDeref(c, res, node);
         } else {
-            return c.reportErrorFmt("Expected `Ptr`, `Borrow`, or `RefChild` return type for `@index_addr`.", &.{}, node);
+            return c.reportErrorFmt("Expected `@index_addr` to return a `Ptr`, `Borrow` or `RefChild` type.", &.{}, node);
         }
     } else {
         if (cstr.use_as_borrow) {
-            return c.reportErrorFmt("Cannot borrow. Missing `@index_addr`.", &.{}, node);
+            return c.reportErrorFmt("Cannot borrow the element: its container has no `@index_addr` method.", &.{}, node);
         }
     }
 
@@ -305,7 +306,7 @@ pub fn semaIndexExpr(c: *cy.Chunk, left: *ast.Node, left_res: sema.ExprResult, c
 pub fn semaUnwrapResultNoCheck(c: *cy.Chunk, rec: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
     const base_t = rec.type.getBaseType();
     if (base_t.kind() != .result) {
-        return c.reportErrorFmt("Expected result type.", &.{}, node);
+        return c.reportErrorFmt("Expected a result type.", &.{}, node);
     }
     const payload_t = base_t.cast(.result).child_t;
 
@@ -327,7 +328,7 @@ pub fn semaUnwrapResultNoCheck(c: *cy.Chunk, rec: sema.ExprResult, node: *ast.No
 pub fn semaUnwrapResultErrorNoCheck(c: *cy.Chunk, rec: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
     const base_t = rec.type.getBaseType();
     if (base_t.kind() != .result) {
-        return c.reportErrorFmt("Expected result type.", &.{}, node);
+        return c.reportErrorFmt("Expected a result type.", &.{}, node);
     }
     const err_t = base_t.cast(.result).err_t;
     const final_rec = try sema_move.semaManage(c, rec, node);
@@ -347,7 +348,7 @@ pub fn semaUnwrapResultErrorNoCheck(c: *cy.Chunk, rec: sema.ExprResult, node: *a
 
 pub fn semaUnwrapOptionNoCheck(c: *cy.Chunk, rec: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
     if (rec.type.kind() != .option) {
-        return c.reportErrorFmt("Expected option type.", &.{}, node);
+        return c.reportErrorFmt("Expected an option type.", &.{}, node);
     }
 
     const option_t = rec.type.cast(.option);
@@ -384,10 +385,10 @@ fn semaAccessChoicePayload(c: *cy.Chunk, rec: sema.ExprResult, name: []const u8,
     return res;
 }
 
-/// `check_visible` is false for `meta.access`: metaprogramming reads the fields that `type.info` lists,
-/// private ones included (docs/decisions/project_symbol_visibility.md).
+/// Accesses the member `name` of the value `rec_`. `check_visible` is false for `meta.access`: metaprogramming reads
+/// the fields that `type.info` lists, private ones included (docs/decisions/project_symbol_visibility.md).
 fn semaAccessFieldName(c: *cy.Chunk, rec_n: *ast.Node, rec_: sema.ExprResult, name: []const u8, field: *ast.Node, check_visible: bool) !sema.ExprResult {
-    // The member is looked up in the base type through every reference, and the code generator takes one.
+    // The member is looked up in the base type through every reference, but the code generator takes one reference.
     var rec = try sema_expr.derefToOneRef(c, rec_, rec_n);
     var type_ = rec.type;
 
@@ -409,7 +410,7 @@ fn semaAccessFieldName(c: *cy.Chunk, rec_n: *ast.Node, rec_: sema.ExprResult, na
         };
 
         if (sym.type != .union_case) {
-            return c.reportErrorFmt("`{}` is not a union case.", &.{v(name)}, field);
+            return c.reportErrorFmt("`{}` is not a case of the `cunion`.", &.{v(name)}, field);
         }
         const case = sym.cast(.union_case);
 
@@ -429,8 +430,8 @@ fn semaAccessFieldName(c: *cy.Chunk, rec_n: *ast.Node, rec_: sema.ExprResult, na
 
         const parent_local = final_rec.recParentLocal();
         var res = sema.ExprResult.initField(loc, parent_local);
-        // A case of a value that is not a place (`mku().v[1]`, a call result) is not a place either: a use that
-        // needs its address keeps it in a local first, as for a field of a struct (`semaField`, N-88).
+        // A case of a value that is not a place (`mku().v[1]`, a call result) is not a place either. A use that needs
+        // its address keeps the case in a local first, as for a field of a struct (`semaField`, N-88).
         res.addressable = final_rec.addressable;
         return res;
     }
@@ -484,7 +485,7 @@ fn semaAccessFieldName(c: *cy.Chunk, rec_n: *ast.Node, rec_: sema.ExprResult, na
             if (type_.kind() == .borrow_trait and c.semaProcs.items.len > 0) {
                 if (c.proc().func) |func| {
                     if (func.default_trait != null) {
-                        return c.reportErrorFmt("Field `{}` does not exist in `{}`. A default method of a trait can not access the fields of the implementing type, only the methods of the trait.", &.{v(name), v(type_name)}, field);
+                        return c.reportErrorFmt("Field `{}` does not exist in `{}`. A default method of a trait cannot access the fields of the implementing type, only the methods of the trait.", &.{v(name), v(type_name)}, field);
                     }
                 }
             }
@@ -525,7 +526,8 @@ fn semaAccessFieldName(c: *cy.Chunk, rec_n: *ast.Node, rec_: sema.ExprResult, na
     return semaField(c, rec, rec_n, field_sym.idx, field_sym.type, field);
 }
 
-/// `name` is a member of the type but not a field. A method of the same name is suggested with a call: `s.len()`.
+/// Reports that `name` is a member of the type but not a field. For a method of that name, the report suggests a call:
+/// `s.len()`.
 pub fn reportNotField(c: *cy.Chunk, type_name: []const u8, name: []const u8, sym: *cy.Sym, node: *ast.Node) error{CompileError, OutOfMemory, FormatError, WriteFailed} {
     if (sym.type == .func) {
         sema_hint.setSuggestNew("{s}()", .{name});
@@ -534,8 +536,8 @@ pub fn reportNotField(c: *cy.Chunk, type_name: []const u8, name: []const u8, sym
     return c.reportErrorFmt("Type `{}` does not have a field named `{}`.", &.{v(type_name), v(name)}, node);
 }
 
-/// The accessed member is alive when any of its states is active.
-/// A nested struct member stays accessible while only some of its own members were moved out.
+/// Reports an access to a member that was moved. The member is alive when any of its states is active, so a nested
+/// struct member stays accessible while only some of its own members were moved out.
 fn check_struct_access_path(c: *cy.Chunk, node: *ast.Node) !void {
     const fields = c.proc().var_active_struct_fields.get(c.temp_access_path.var_id).?;
     const start = c.temp_access_path.struct_field_offset;
@@ -543,11 +545,11 @@ fn check_struct_access_path(c: *cy.Chunk, node: *ast.Node) !void {
     if (states.len == 0 or std.mem.findScalar(bool, states, true) != null) {
         return;
     } else {
-        return c.reportError("Member is no longer alive.", node);
+        return c.reportError("This member was moved and is no longer alive.", node);
     }
 }
 
-/// A partially moved value can not be used as a whole (copied, borrowed, moved): the moved members are dead.
+/// Reports a use of a partially moved value as a whole (copied, borrowed, moved), because the moved members are dead.
 /// `expr` carries the access path from `semaLocal` / `semaField` when its root local has inactive members.
 pub fn checkPartialMoveWhole(c: *cy.Chunk, expr: sema.ExprResult, action: []const u8, node: *ast.Node) !void {
     if (!expr.check_struct_field_access) {
@@ -577,7 +579,7 @@ pub fn ensure_partial_struct_layout(c: *cy.Chunk, fields: []bool) !*sema.Partial
 /// Backtrack from ExprResult to build temp access path.
 pub fn build_move_access_path(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !bool {
     const var_id = res.recParentLocal() orelse {
-        return c.reportError("Can only move a local or local member.", node);
+        return c.reportError("Only a local variable or a member of one can be moved.", node);
     };
     c.temp_access_path.var_id = var_id;
     c.temp_access_path.struct_field_offset = 0;
@@ -602,7 +604,7 @@ pub fn build_move_access_path(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Nod
                 if (expr.type.isObjectLike()) {
                     return c.reportError("Cannot move a member from a shared reference.", node);
                 }
-                // The value behind a borrow or a pointer is not owned by the local: its members stay where they are.
+                // The local does not own the value behind a borrow or a pointer, so its members stay where they are.
                 switch (expr.type.kind()) {
                     .borrow, .ex_borrow => return c.reportError("Cannot move a member from a borrow. Move it from the variable that owns the value.", node),
                     .pointer => return c.reportError("Cannot move a member from a pointer.", node),
@@ -632,7 +634,7 @@ pub fn build_move_access_path(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Nod
                 expr = expr.cast(.address_of).expr;
             },
             else => {
-                return c.reportError("Can only move a local or local member.", node);
+                return c.reportError("Only a local variable or a member of one can be moved.", node);
             },
         }
         root = false;
@@ -644,7 +646,7 @@ pub fn semaField(c: *cy.Chunk, rec: sema.ExprResult, rec_n: *ast.Node, idx: usiz
     if (!rec.addressable) {
         final_rec = try sema_move.semaManage(c, rec, rec_n);
         // A borrow field of a struct literal (`W{p=&m.*}.p`): the literal is kept for the statement, so that a local
-        // can not keep what is read through the borrow (N-19).
+        // cannot keep what is read through the borrow (N-19).
         if (field_t.isRefLike() and final_rec.ir.code == .init) {
             final_rec = try sema_move.semaEnsureAddressable(c, final_rec, rec_n);
         }
@@ -658,9 +660,9 @@ pub fn semaField(c: *cy.Chunk, rec: sema.ExprResult, rec_n: *ast.Node, idx: usiz
     const parent_local = final_rec.recParentLocal();
     var res = sema.ExprResult.initField(expr, parent_local);
 
-    // final_rec is ensured to be addressable. A field behind a reference or a borrow lives where it points, even when
-    // the borrow itself is a temporary value (`W{p=&m.*}.p.xs`, N-19): copying it into a hidden local would release
-    // it.
+    // final_rec is ensured to be addressable. A field behind a reference or a borrow lives where the reference or the
+    // borrow points, even when the borrow itself is a temporary value (`W{p=&m.*}.p.xs`, N-19). Copying the field into
+    // a hidden local would release it.
     res.addressable = final_rec.addressable or rec.type.isRefLike();
     if (rec.check_struct_field_access and rec.type.kind() == .struct_t) {
         step_member_access_path(c, rec.type, idx, field_t);
@@ -670,10 +672,11 @@ pub fn semaField(c: *cy.Chunk, rec: sema.ExprResult, rec_n: *ast.Node, idx: usiz
     return res;
 }
 
-/// Advance `c.temp_access_path` from a struct `rec_t` to its member `idx` of type `field_t`.
-/// A struct with a custom `@deinit` occupies a single state (`sema_type.fieldStateLen`) and is moved as a whole,
-/// so its members share that state and the path stays on it. Stepping into them with `fieldStateLen(field_t)`
-/// would read the states of the following members (or past the end of the state vector) (F-80).
+/// Advances `c.temp_access_path` from a struct `rec_t` to its member `idx` of type `field_t`.
+///
+/// A struct with a custom `@deinit` occupies a single state (`sema_type.fieldStateLen`) and is moved as a whole. Its
+/// members share that state, so the path stays on it. A step into a member with `fieldStateLen(field_t)` would read the
+/// states of the following members, or past the end of the state vector (F-80).
 pub fn step_member_access_path(c: *cy.Chunk, rec_t: *cy.Type, idx: usize, field_t: *cy.Type) void {
     if (rec_t.sym().has_decl("@deinit")) {
         return;
@@ -729,8 +732,8 @@ pub fn semaAccessExpr2(c: *cy.Chunk, left_n: *ast.Node, right_name: []const u8, 
     return semaAccessExpr3(c, left_n, right_name, right_n, prefer_ct_sym, target_t, true);
 }
 
-/// `meta.access(rec, name)`. A field of a value is read whatever its visibility. A member of a module or a type
-/// is still looked up like `rec.name`.
+/// Analyzes `meta.access(rec, name)`. A field of a value is read whatever its visibility. A member of a module or a
+/// type is still looked up like `rec.name`.
 pub fn semaMetaAccess(c: *cy.Chunk, left_n: *ast.Node, right_name: []const u8, right_n: *ast.Node) !sema.ExprResult {
     return semaAccessExpr3(c, left_n, right_name, right_n, false, null, false);
 }

@@ -28,7 +28,7 @@ fn pick(c bool):
 pick(true)
 
 --cytest: error
---CompileError: `&(if (c) &G.xs else &G.xs)[0]` borrows into a list or a map that a global holds through the value of an `if` or `switch` expression, `?else` or a call such as `G.get_or_put(k, v)`, and this call can change the global and move what the borrow points to. Pass the place itself (`&G.xs[0]`, `&G[k]`), or copy the value.
+--CompileError: `&(if (c) &G.xs else &G.xs)[0]` takes a borrow into a list or a map of a global from an `if` or `switch` expression, `?else` or a call such as `G.get_or_put(k, v)`. The function that it is passed to can change the global and move what the borrow points to. Pass the place itself (`&G.xs[0]`, `&G[k]`), or copy the value.
 --
 --@MainPath():26:10:
 --    take(&(if (c) &G.xs else &G.xs)[0])

@@ -12,7 +12,7 @@ for 0..2 |i|:
     t = &p.b[0]
 
 --cytest: error
---CompileError: `t` gets a borrow of `p` in this loop that it did not hold when the loop began, and the loop uses `t` again: the next iteration would use that borrow before the checker sees it. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.
+--CompileError: `t` gets a borrow of `p` in this loop that it did not hold when the loop began, and the loop uses `t` again. The next iteration would use that borrow before the checker sees it. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.
 --
 --@MainPath():12:9:
 --    t = &p.b[0]

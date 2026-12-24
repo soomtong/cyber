@@ -33,7 +33,7 @@ type ParseError error:
 type ConvertError error:
     --| A value of another kind, or a name that is not a case of the enum or choice.
     case Type
-    --| A struct field without a default value or an optional type is missing.
+    --| A required struct field is missing: one that has no default value and is not an optional.
     case MissingField
     --| A number does not fit the target type.
     case Overflow
@@ -46,10 +46,10 @@ type Error error:
     case MissingField
     case Overflow
 
---| A JSON value.
---| A number without a fraction or an exponent that fits `int` is parsed as `int`, another integer as `number`.
---| A number with a fraction or an exponent is `float`, or `number` when it is beyond the `float` range
---| or the parse asks for `ParseOptions{exact=true}`.
+--| A JSON value. `parse` picks the case of a number:
+--| - A number without a fraction or an exponent is an `int` when it fits, and a `number` otherwise.
+--| - A number with a fraction or an exponent is a `float`. It is a `number` when it is beyond the `float` range or
+--|   the parse asks for `ParseOptions{exact=true}`.
 type Value enum:
     case null
     case bool   bool
@@ -75,8 +75,9 @@ type ParseOptions:
     --| Keeps every number with a fraction or an exponent as `Value.number` instead of `float`.
     exact bool = false
 
---| Where and why parsing or a conversion failed. `line` and `col` start at 1, `col` counts bytes.
---| `path` is set by `to` and `decode`: the place of the value that did not convert, such as `$.users[1].id`.
+--| Where and why parsing or a conversion failed. `line` and `col` start at 1, and `col` counts bytes.
+--| Both are 0 for `error.Unicode`, and when a value did not convert.
+--| `to` and `decode` set `path` to the place of the value that did not convert, such as `$.users[1].id`.
 type Diag:
     msg  str = ''
     line int = 0
@@ -216,7 +217,8 @@ fn (&Value) as_float() -> ?float:
         else:
             return none
 
---| Returns the text of a number in the form of `fmt_number`: `int`, finite `float` and `number`.
+--| Returns the text of a number in the form of `fmt_number`. The value is an `int`, a finite `float` or a `number`.
+--| Any other value gives `none`.
 fn (&Value) number_text() -> ?str:
     switch self.*:
         case .int |i|:
@@ -263,9 +265,11 @@ fn (&Value) kind() -> str:
         case .array: return 'array'
         case .object: return 'object'
 
---| Returns whether two values are equal in the JSON model: numbers compare by value (`1 == 1.0`),
---| objects by their key sets and values regardless of key order, arrays element by element.
---| When one side is a `number`, both compare by `number_text` (`1e2` equals `100`).
+--| Returns whether two values are equal in the JSON model.
+--| - Numbers compare by value (`1 == 1.0`). When one side is a `number`, both compare by `number_text` (`1e2` equals
+--|   `100`).
+--| - Objects compare by their key sets and values, regardless of key order.
+--| - Arrays compare element by element.
 fn (&Value) eq(other Value) -> bool:
     if self.is_number_text() or other.is_number_text():
         a := self.number_text() ?else:
@@ -377,11 +381,16 @@ fn stringify(v Value, indent int) -> str:
 fn encode(x %T) -> str:
     return stringify(from(x))
 
---| Converts a Cyber value to a `Value`:
---| `bool`, integers, floats, `str`, `Value`, `Object`, slices, `Array`, `Map` with `str` keys (sorted by key),
---| structs (fields in declaration order), optionals (`none` becomes `null`), enums (the case name)
---| and choices (`"case"` without a payload, `{"case": payload}` with one).
---| Pass a borrow for a value that can not be copied, such as a `Map`: `json.from(&map)`.
+--| Converts a Cyber value to a `Value`. These types convert:
+--| - `bool`, integers, floats, `str`, `Value` and `Object`
+--| - slices and `Array`
+--| - `Map` with `str` keys, sorted by key
+--| - structs, with the fields in declaration order
+--| - optionals: `none` becomes `null`
+--| - enums, as the case name
+--| - choices, as `"case"` without a payload and `{"case": payload}` with one
+--|
+--| Pass a borrow for a value that cannot be copied, such as a `Map`: `json.from(&map)`.
 fn from(x %T) -> Value:
     #switch type.info(T):
         #case .borrow:
@@ -420,7 +429,7 @@ fn from(x %T) -> Value:
             #case .int:
                 return Value.int(int(x.*))
             #case .raw:
-                -- `r64` from 2^63 does not fit `int`, so it is kept as number text.
+                -- An `r64` of 2^63 or more does not fit `int`, so it is kept as number text.
                 if int(x.*) < 0:
                     return Value.number(r64(x.*).fmt(.dec))
                 return Value.int(int(x.*))
@@ -461,13 +470,23 @@ fn decode(%T type, src str, diag &&Diag) -> Error!T:
     v := parse(src, diag)!
     return to(T, v, diag)
 
---| Converts a `Value` to `T`, the reverse of `from`:
---| `bool`, integers (`error.Overflow` out of range, a float only when it is a whole number), floats (an `int` converts),
---| `str` (a number converts to its text, so a large ID reads whole), `Value`, `Object`, slices, `Map` with `str` keys, structs, optionals (`null` is `none`),
---| enums (the case name) and choices (`"case"` or `{"case": payload}`).
---| A struct field must be present unless it has a default value, which a missing member takes, or is an optional,
---| which is `none` when missing. Members that are not fields are ignored.
---| Returns `error.Type` for a value of another kind or an unknown case name and `error.MissingField` for a missing field.
+--| Converts a `Value` to `T`, the reverse of `from`. `T` can be one of these types:
+--| - `bool`
+--| - an integer: a float converts only when it is a whole number, and a number out of range is `error.Overflow`
+--| - a float: an `int` converts too
+--| - `str`: a number converts to its text, so a large ID reads whole
+--| - `Value` or `Object`
+--| - a slice, or a `Map` with `str` keys
+--| - a struct
+--| - an optional: `null` is `none`
+--| - an enum, from the case name
+--| - a choice, from `"case"` or `{"case": payload}`
+--|
+--| A struct field must be present unless it has a default value or is an optional. A missing member takes the default
+--| value of the field, or `none` for an optional without one. Members that are not fields are ignored.
+--|
+--| Returns `error.Type` for a value of another kind or an unknown case name, and `error.MissingField` for a missing
+--| field.
 fn to(%T type, v Value) -> ConvertError!T:
     var diag Diag = {}
     return to(T, v, &&diag)
@@ -505,7 +524,8 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
         case .int |i|:
             return i
         case .number |s|:
-            -- `fmt_number` writes an exponent only below 1e-6, which has a fraction, or from 1e21, which is beyond `int`.
+            -- `fmt_number` writes an exponent in two cases only: below 1e-6, where the number has a fraction, and from
+            -- 1e21, where it is beyond `int`.
             t := fmt_number(s)
             is_small := t.contains('e-') or t.contains('E-')
             has_exp := t.contains('e') or t.contains('E')
@@ -531,7 +551,7 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
         else:
             return mismatch(diag, 'an integer', v)
 
---| Returns an `r64` from 2^63, which `to_whole` cannot return as an `int`. Other values give `none`.
+--| Returns an `r64` of 2^63 or more, which `to_whole` cannot return as an `int`. Other values give `none`.
 -fn to_big_r64(v &Value, diag &&Diag) -> ConvertError!?r64:
     switch v.*:
         case .number |s|:
@@ -796,7 +816,7 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
     return '[' + str(buf) + ']'
 
 --| Formats a finite float in the shortest form that reads back as the same value.
---| `1e-6 <= |x| < 1e21` and 0 use plain decimals without a trailing `.0` (`1.5`, `100`, `-0` becomes `0`).
+--| Values with `1e-6 <= |x| < 1e21` and 0 use plain decimals without a trailing `.0` (`1.5`, `100`). `-0` becomes `0`.
 --| Other values use an exponent (`1e-7`, `1.5e+300`). NaN and infinities are not formatted, see `stringify`.
 fn fmt_float(x float) -> str:
     if x == 0:
@@ -828,9 +848,12 @@ fn fmt_float(x float) -> str:
     out += if (exp < 0) 'e-%{-exp}' else 'e+%{exp}'
     return out
 
---| Rewrites a token of the JSON number grammar in the form of `fmt_float`, with all of its digits:
---| plain decimals for `1e-6 <= |x| < 1e21` and 0, without leading or trailing zeros (`1.50` is `1.5`, `1e2` is `100`, `-0` is `0`),
---| and `d.ddde+N` outside. An exponent that does not fit `int` keeps the text as it is.
+--| Rewrites a token of the JSON number grammar in the form of `fmt_float`, with all of its digits.
+--| - Values with `1e-6 <= |x| < 1e21` and 0 become plain decimals without leading or trailing zeros: `1.50` is `1.5`,
+--|   `1e2` is `100` and `-0` is `0`.
+--| - Other values become `d.ddde+N`.
+--|
+--| When the exponent is out of the range of ±1000000000000, the text stays as it is.
 fn fmt_number(text str) -> str:
     n := text.len()
     neg := n > 0 and text[0] == '-'
@@ -875,7 +898,7 @@ fn fmt_number(text str) -> str:
     out += if (e < 0) 'e-%{-e}' else 'e+%{e}'
     return out
 
---| Parses a token that matches the JSON number grammar as `parse` does. Returns `none` for another token.
+--| Parses a token of the JSON number grammar, as `parse` does. Returns `none` for any other token.
 fn parse_number(text str) -> ?Value:
     return parse_number(text, false)
 
@@ -1164,7 +1187,7 @@ fn (&&Parser) string() -> ParseError!str:
         if c == '\\':
             break
         if c < 0x20:
-            return self.fail('A string can not contain %{describe(c)}, escape it.')
+            return self.fail('A string cannot contain %{describe(c)}, escape it.')
         self.pos += 1
     var buf []byte = {}
     buf.append(src[start..self.pos].span())
@@ -1174,7 +1197,7 @@ fn (&&Parser) string() -> ParseError!str:
             self.pos += 1
             return str(buf)
         if c < 0x20:
-            return self.fail('A string can not contain %{describe(c)}, escape it.')
+            return self.fail('A string cannot contain %{describe(c)}, escape it.')
         if c != '\\':
             buf.append(c)
             self.pos += 1
@@ -1231,7 +1254,7 @@ fn (&&Parser) number() -> ParseError!Value:
         return self.fail('Expected a digit, found %{self.found()}.')
     if nd > 1 and self.src[int_start] == '0':
         self.pos = int_start
-        return self.fail('A number can not have a leading zero.')
+        return self.fail('A number cannot have a leading zero.')
     is_int := true
     if self.peek() == '.':
         self.pos += 1

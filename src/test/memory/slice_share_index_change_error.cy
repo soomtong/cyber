@@ -9,7 +9,7 @@ fn f():
 f()
 
 --cytest: error
---CompileError: `rows[i][0][0]` keeps a borrow into the elements of a list at an index that the same statement changes, and the list can not be checked after it. Change the index in another statement.
+--CompileError: `rows[i][0][0]` keeps a borrow into the elements of a list at an index that the same statement changes, so the list cannot be checked after it. Change the index in another statement.
 --
 --@MainPath():6:12:
 --    t, i = &rows[i][0][0], 1

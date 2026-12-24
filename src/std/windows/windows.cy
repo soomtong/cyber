@@ -134,7 +134,7 @@ const ERROR_NO_MORE_FILES = DWORD(18)
 
 --| Special handle value indicating invalid handle.
 --| In Windows this is (HANDLE)-1, which is 0xFFFFFFFFFFFFFFFF on 64-bit.
---| Note: We use none (null pointer) in the code instead of this constant.
+--| `CreateFileW` and `FindFirstFileW` return it when they fail.
 const INVALID_HANDLE_VALUE HANDLE = as r64.ones
 
 -- Standard handles

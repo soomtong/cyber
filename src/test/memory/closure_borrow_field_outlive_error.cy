@@ -13,7 +13,7 @@ begin:
 print(h.cb())
 
 --cytest: error
---CompileError: `h` can not outlive `z`.
+--CompileError: `h` cannot outlive `z`.
 --
 --@MainPath():12:17:
 --    h.cb = fn() -> int => bz.* + 1

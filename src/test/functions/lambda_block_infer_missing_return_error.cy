@@ -9,7 +9,7 @@ a := run(|_|):
 print(a)
 
 --cytest: error
---CompileError: Missing return statement.
+--CompileError: A path through this function ends without a `return`. Return a value on every path.
 --
 --@MainPath():6:10:
 --a := run(|_|):

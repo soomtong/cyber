@@ -104,7 +104,8 @@ fn (Sex) pick(male str, female str) -> str:
 fn lineal(n int, word str) -> str:
     return if (n == 1) word else great(n - 2, 'grand' + word)
 
--- What `a` is to `b`, by sex of `a`: `up` generations from `a` and `down` from `b` meet at a common ancestor.
+-- What `a` is to `b`, where `sex` is that of `a`. Their common ancestor is `up` generations above `a` and `down`
+-- generations above `b`.
 fn relation(sex Sex, up int, down int) -> str:
     if up == 0:
         return lineal(down, sex.pick('father', 'mother'))

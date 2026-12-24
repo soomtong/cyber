@@ -6,8 +6,8 @@
 # - Needs wasmtime for steps 9 to 12.
 # - Do not run it together with benchmarks or another test run, and do not edit src/ while it runs:
 #   a later step would compile the edited source.
-# - Steps 13 to 16 use a ReleaseSafe zig-out/bin/cyber. At the end it is built again as Debug, which reports
-#   leaks ('unreleased refcount'), so a leak check after verify does not run on a build that reports none.
+# - Steps 13 to 16 use a ReleaseSafe zig-out/bin/cyber, which does not report leaks ('unreleased refcount'). At the
+#   end the script builds it again as Debug, which does, so that a leak check after verify can find them.
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root" || exit 1
 L=${1:-zig-out/verify}
@@ -44,8 +44,9 @@ api_fresh() {
   cmp -s "$L/api.json" docs/api.json || { echo "docs/api.json is out of date: run zig-out/bin/cyber docs/gen-api-json.cy"; diff docs/api.json "$L/api.json" | head -20; return 1; }
 }
 run 14-api-json          api_fresh
-# The REPL reads lines from a pipe, and its session imports the modules of the CLI (F-200). `os` after `math`
-# binds extern functions in a second eval of the session (F-203). The first line of the output has the version.
+# Checks that the REPL reads lines from a pipe and that its session imports the modules of the CLI (F-200). `os` after
+# `math` binds extern functions in a second eval of the session (F-203). The first line of the output has the version
+# and is not compared.
 repl_stdin() {
   out=$(printf 'use math\nmath.sqrt(4.0)\nuse os\nos.cwd()!.len() > 0\nuse cli\nuse libc\n.exit\n' | zig-out/bin/cyber 2>&1) || return 1
   exp=$(printf 'Commands: .exit, .help\n`float` 2.0\n`bool` true')

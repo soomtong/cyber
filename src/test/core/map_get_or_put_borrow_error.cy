@@ -4,7 +4,7 @@ m['b'] = 1
 n.* += 1
 
 --cytest: error
---CompileError: Expected exclusive access. There is another active borrow to `m`.
+--CompileError: This needs exclusive access to `m`, but another borrow of it is alive.
 --
 --@MainPath():3:1:
 --m['b'] = 1

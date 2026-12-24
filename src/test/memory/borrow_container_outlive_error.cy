@@ -23,7 +23,7 @@ begin:
 p.push(5)
 
 --cytest: error
---CompileError: `p` can not outlive `h`.
+--CompileError: `p` cannot outlive `h`.
 --
 --@MainPath():22:9:
 --    p = &&h

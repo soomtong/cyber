@@ -2,7 +2,7 @@ a := Array[int]{1, 2, 3}
 a.remove(3)
 
 --cytest: panic
---panic: Out of bounds index: 3
+--panic: The index 3 is out of bounds.
 --
 --[trace]
 --@MainPath():2:1 main:

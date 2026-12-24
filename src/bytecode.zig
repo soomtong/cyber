@@ -50,9 +50,9 @@ pub const ByteCodeBuffer = struct {
     /// Ordered pc to each func's `CHK_STK` inst. Used to recover return reg size during unwind.
     func_table: std.ArrayList(usize),
 
-    /// Maps pc to a bitset with active pointer locals.
+    /// Maps the pc of a site to the pointer layout of its frame, an index in `ptr_layouts`. Ordered by `pc`.
     ptr_table: std.ArrayList(PcPtrLayout),
-    /// Ordered by `pc`. Where a frame at a call, a `suspend` or an `await` goes on when its fiber is cancelled.
+    /// Where a frame at a call, a `suspend` or an `await` goes on when its fiber is cancelled. Ordered by `pc`.
     cancel_table: std.ArrayList(PcCancelPad),
 
     ptr_layouts: std.ArrayList([]PtrSlot),
@@ -879,8 +879,8 @@ pub const InlineSite = struct {
 
 pub const PcCancelPad = extern struct {
     pc: u32,
-    /// The pc of the pad: it destructs the frame's locals and returns. `keep`: the frame has no pad and keeps
-    /// running (a destruction routine, `sema_call.CancelPad.keep`).
+    /// The pc of the pad, which destructs the frame's locals and returns. `keep` means that the frame has no pad and
+    /// keeps running (a destruction routine, `sema_call.CancelPad.keep`).
     pad: u32,
 
     pub const keep: u32 = std.math.maxInt(u32);
@@ -1110,10 +1110,12 @@ pub const OpCode = enum(u8) {
 
     // appendList = vmc.CodeAppendList,
 
-    /// First operand points the first elem and also the dst local. Second operand contains the number of elements.
+    // First operand points the first elem and also the dst local.
+    // Second operand contains the number of elements.
     // list = vmc.CodeList,
-    /// First operand points the first entry value and also the dst local. Second operand contains the number of elements.
-    /// Const key indexes follow the size operand.
+    // First operand points the first entry value and also the dst local.
+    // Second operand contains the number of elements.
+    // Const key indexes follow the size operand.
     // map = vmc.CodeMap,
     // sliceList = vmc.CodeSliceList,
     jump_f = vmc.CodeJUMP_F,
@@ -1252,7 +1254,7 @@ pub const OpCode = enum(u8) {
     fn_host = vmc.CodeFN_HOST,
     fn_union = vmc.CodeFN_UNION,
     extern_func = vmc.CodeExternFunc,
-    /// After a call of a `#[bind]` function that returns an error set: panics when the error is not in the set.
+    /// Follows a call of a `#[bind]` function that returns an error set. Panics when the error is not in the set.
     /// [ret reg] [0: `E`, 1: `E!T`, | 2: through a value, the operand is the return type] [*cy.Func or *cy.Type u48]
     chk_err_set = vmc.CodeCHK_ERR_SET,
     /// `const_64` for the address of a global that holds heap values: panics in a spawned thread.

@@ -20,19 +20,19 @@ armed = 5
 h.m[K{id=1}].append('b'.repeat(40))
 
 --cytest: panic
---panic: Cannot change `g.?.m` while a call or a loop up the stack borrows `h.m`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `g.?.m` while a call or a loop up the stack borrows `h.m`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():15:9 K.@deinit:
 --        g.?.m = {}
 --        ^
---core:4627:9 @destruct[K]:
+--core:4655:9 @destruct[K]:
 --        val.@deinit()
 --        ^
---core:3783:1 HashMap.@index_addr:
+--core:3805:1 HashMap.@index_addr:
 --fn (scope &HashMap[]) @index_addr(key K) -> scope &V:
 --^
---core:3557:16 Map.@index_addr:
+--core:3579:16 Map.@index_addr:
 --        return self.base.@index_addr(move key)
 --               ^
 --@MainPath():20:1 main:

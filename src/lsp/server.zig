@@ -70,7 +70,8 @@ const Diagnostic = struct {
     notes: []const Note = &.{},
     /// 1 error, 2 warning, 3 information, 4 hint. Compile errors are errors, the rest come from compiler hints.
     severity: u8 = 1,
-    /// A diagnostic of the server (`assist.code_*`), so a code action knows what it is. Empty for compile errors.
+    /// The code of a diagnostic of the server (`assist.code_*`), which tells a code action what it is. Empty for
+    /// compile errors.
     code: []const u8 = "",
     /// Tagged `Unnecessary`: the client fades the range.
     unnecessary: bool = false,
@@ -111,7 +112,8 @@ pub const Server = struct {
     files_arena: ?std.heap.ArenaAllocator = null,
     files_listed: bool = false,
 
-    /// The document that the VM compiled last, while no document changed since. Its symbol info can be asked.
+    /// The document that the VM compiled last, which the VM can be asked about. Null when a document changed since or
+    /// the VM compiled another text.
     compiled: ?*Document = null,
     /// The result of that compile.
     compiled_code: c.ResultCode = c.Success,
@@ -126,7 +128,7 @@ pub const Server = struct {
     /// size. Dropped at the start of each message and each check, when a text can have been freed.
     lines: ?position.LineIndex = null,
 
-    /// Bodies of the messages to send, in order. Owned by the server until `takeOutput`.
+    /// Bodies of the messages to send, in order. The server owns them. `transport.sendAll` sends and frees them.
     out: std.ArrayList([]u8) = .empty,
 
     encoding: Encoding = .utf16,
@@ -208,8 +210,9 @@ pub const Server = struct {
         self.pattern_cache.clearRetainingCapacity();
     }
 
-    /// Compiles the pattern literal `lit` (with its quotes) with `module.compile` in a VM of its own, as the run
-    /// would. Null when it compiles, or when the check itself failed.
+    /// Where and why the pattern literal `lit` (with its quotes) does not compile. It is compiled with
+    /// `module.compile` in a VM of its own, as the run would do. Null when it compiles, or when the check itself
+    /// failed.
     fn checkPattern(self: *Server, module: []const u8, lit: []const u8) !?PatternError {
         const key = try std.mem.concat(self.alloc, u8, &.{ module, "\x00", lit });
         if (self.pattern_cache.get(key)) |res| {
@@ -237,7 +240,7 @@ pub const Server = struct {
             self.pattern_vm = vm;
             break :b vm;
         };
-        // Each eval would keep its main chunk. The VM starts over for each pattern.
+        // The VM starts over for each pattern. Without the reset it would keep the main chunk of each eval.
         c.vm_reset(vm);
         const src = try std.fmt.allocPrint(self.alloc,
             \\use m '{s}'
@@ -569,7 +572,7 @@ pub const Server = struct {
         const path = try documentPath(self.alloc, uri);
         errdefer self.alloc.free(path);
         // Two uris can name one file (`a%2Ecy` and `a.cy`, or a path through a symbolic link). The compiler
-        // knows a source by its path, so there is one document per path: the new one takes the place.
+        // knows a source by its path, so there is one document per path: the new one replaces the other.
         if (self.docByPath(path)) |other| {
             try self.closeDocument(other);
         }
@@ -694,8 +697,8 @@ pub const Server = struct {
                     const group = try groupOf(arena, &groups, uri);
                     try group.diags.append(arena, .{ .range = range, .msg = msg, .notes = notes.items });
                 }
-                // The document gets a diagnostic that points to it: at the place in the document that led there
-                // (the outermost call that expanded a template), or at its start.
+                // The document gets a diagnostic that points to the error. It is at the place in the document that led
+                // there (the outermost call that expanded a template), or at the start of the document.
                 var at = Range.zero;
                 for (notes.items) |n| {
                     if (std.mem.eql(u8, n.uri, doc.uri)) at = n.range;
@@ -753,9 +756,12 @@ pub const Server = struct {
         }
     }
 
-    /// The hints of the compiler for the checked document that are worth a diagnostic: statements that wait for
-    /// the fibers of a `scope` block (information), names that are never used (warning, faded), and the `else` of
-    /// a `switch` on an error set that takes names of the set (hint, with the edit that names them).
+    /// Appends a diagnostic for each hint of the compiler for the checked document that is worth one:
+    /// - statements that wait for the fibers of a `scope` block (information)
+    /// - names that are never used (warning, faded)
+    /// - a pattern literal of `regex.compile` or `peg.compile` that does not compile (error)
+    /// - the `else` of a `switch` on an error set that takes names of the set (hint, with the edit that names
+    ///   them)
     fn hintDiagnostics(self: *Server, arena: std.mem.Allocator, doc: *Document, diags: *std.ArrayList(Diagnostic)) !void {
         var ptr: [*c]const c.Hint = null;
         const count = c.vm_symbol_hints(self.vm, &ptr);
@@ -914,9 +920,10 @@ pub const Server = struct {
         try self.send(&b);
     }
 
-    /// Inlay hints: the type of `x := expr` after the name, unless the initializer already names it,
-    /// `waits for fibers` after a statement that waits for the fibers of a `scope` block before it leaves, and
-    /// the parameter names before the arguments of a call.
+    /// Replies with the inlay hints:
+    /// - the type of `x := expr` after the name, unless the initializer already names it
+    /// - `waits for fibers` after a statement that waits for the fibers of a `scope` block before it leaves
+    /// - the parameter names before the arguments of a call
     fn onInlayHint(self: *Server, id: ?Value, params: Value) !void {
         const doc = try self.docOf(params);
         var start: usize = 0;
@@ -1002,7 +1009,7 @@ pub const Server = struct {
         }, self.encoding);
     }
 
-    /// Compiles `text` as the source `path` without running it. What the VM holds is then not a document.
+    /// Compiles `text` as the source `path` without running it. The VM then no longer holds the compile of a document.
     fn compileText(self: *Server, path: []const u8, text: []const u8) c.ResultCode {
         var config = c.defaultCompileConfig();
         config.skip_codegen = true;
@@ -1018,8 +1025,9 @@ pub const Server = struct {
         return code;
     }
 
-    /// What is at a position of a document, from the compiler. The VM holds one compile: if it is not the one
-    /// of this document, the document is compiled again first.
+    /// Writes to `out` what the compiler knows about the position in `params`, and returns the document. Null if there
+    /// is nothing at the position. The VM holds one compile: if it is not the one of this document, the document is
+    /// compiled again first.
     fn symbolAt(self: *Server, params: Value, out: *c.SymbolInfo) !?*Document {
         const doc = try self.docOf(params);
         const offset = try self.offsetOf(doc, params);
@@ -1030,7 +1038,7 @@ pub const Server = struct {
         return doc;
     }
 
-    /// The text of a source that the compiler names `path`, to convert offsets in it. Null if it can not be read.
+    /// The text of a source that the compiler names `path`, to convert offsets in it. Null if it cannot be read.
     fn sourceOf(self: *Server, arena: std.mem.Allocator, doc: *Document, path: []const u8) ?[]const u8 {
         if (path.len == 0 or std.mem.eql(u8, path, doc.path)) return doc.text;
         if (self.docByPath(path)) |other| return other.text;
@@ -1126,8 +1134,8 @@ pub const Server = struct {
         return rep.kind == c.ReportCompileError;
     }
 
-    /// The source around the cursor is patched until it parses (`complete.zig`), and the compiler lists the
-    /// members of the receiver or the names in scope. The client filters the list by what is typed.
+    /// Replies with the members of the receiver or the names in scope, as the compiler lists them. The source around
+    /// the cursor is patched until it parses (`complete.zig`). The client filters the list by what is typed.
     fn onCompletion(self: *Server, arena: std.mem.Allocator, id: ?Value, params: Value) !void {
         const doc = try self.docOf(params);
         const offset = try self.offsetOf(doc, params);
@@ -1304,7 +1312,7 @@ pub const Server = struct {
             if (self.docByPath(path) != null) continue;
             try out.append(arena, .{ .path = path, .uri = "", .text = "" });
         }
-        // The open documents in a fixed order too: the map has none.
+        // The open documents get a fixed order too: the map has none.
         std.mem.sort(Source, out.items[0..num_open], {}, struct {
             fn lessThan(_: void, x: Source, y: Source) bool {
                 return std.mem.order(u8, x.path, y.path) == .lt;
@@ -1313,7 +1321,7 @@ pub const Server = struct {
         return out.items;
     }
 
-    /// Reads a source that `sources` listed by path. False if it can not be read.
+    /// Reads a source that `sources` listed by path. False if it cannot be read.
     fn load(arena: std.mem.Allocator, src: *Source) !bool {
         if (src.uri.len > 0) return true;
         src.text = workspace.readFile(arena, src.path) orelse return false;
@@ -1369,7 +1377,8 @@ pub const Server = struct {
         try self.send(&b);
     }
 
-    /// With `skip_decl_at`, the first range at or after that offset is left out: the name in the declaration.
+    /// Writes a location for each range. With `skip_decl_at`, the first range at or after that offset is left out,
+    /// because it is the name in the declaration.
     fn writeLocations(self: *Server, jw: *std.json.Stringify, uri: []const u8, text: []const u8, ranges: []const c.Range, skip_decl_at: ?u32) !void {
         var skipped = skip_decl_at == null;
         for (ranges) |range| {
@@ -1445,8 +1454,9 @@ pub const Server = struct {
         }
     }
 
-    /// The names that the compiler resolved, by what they are. A name that the compiler did not reach (after
-    /// the first error of its body) has no token and keeps the color of the grammar.
+    /// Replies with a token for each name that the compiler resolved. The type of the token is what the name refers to.
+    /// A name that the compiler did not reach (after the first error of its body) has no token and keeps the color of
+    /// the grammar.
     fn onSemanticTokens(self: *Server, arena: std.mem.Allocator, id: ?Value, params: Value) !void {
         const doc = try self.docOf(params);
         if (self.compiled != doc) {
@@ -1528,8 +1538,8 @@ pub const Server = struct {
         return info.kind == c.SymbolLocal and info.has_def;
     }
 
-    /// Why a declaration can not be renamed across the workspace, or null if it can be tried. The uses are
-    /// only checked by `onRename`: they need a compile of every source that has the name.
+    /// Why a declaration cannot be renamed across the workspace, or null if a rename can be tried. Only `onRename`
+    /// checks the uses, because that needs a compile of every source that has the name.
     fn declRenameRefusal(self: *Server, arena: std.mem.Allocator, doc: *Document, info: c.SymbolInfo) !?[]const u8 {
         if (info.kind != c.SymbolDecl or !info.has_def) {
             return "Only a local, a parameter or a declaration of the workspace can be renamed.";
@@ -1540,9 +1550,9 @@ pub const Server = struct {
             return try std.fmt.allocPrint(arena, "`{s}` names a module. Rename it in its `use` and where it is used by hand.", .{name_});
         }
         if (!(std.mem.eql(u8, def_path, doc.path) or std.Io.Dir.path.isAbsolute(def_path) or self.docByPath(def_path) != null)) {
-            return try std.fmt.allocPrint(arena, "`{s}` is declared in the standard module `{s}`, which can not be changed.", .{ name_, def_path });
+            return try std.fmt.allocPrint(arena, "`{s}` is declared in the standard module `{s}`, which cannot be changed.", .{ name_, def_path });
         }
-        // An alias (`use tw = lib.twice`, `type Alias = Foo`) is another name for a declaration: a use of it is
+        // An alias (`use tw = lib.twice`, `type Alias = Foo`) is another name for a declaration. A use of the alias is
         // recorded as a use of that declaration, so the uses of the alias are not told apart from the others.
         const def_src = (try self.sourceByPath(arena, def_path)) orelse return null;
         if (info.def_pos > info.def_end_pos or info.def_end_pos > def_src.text.len) return null;
@@ -1563,7 +1573,7 @@ pub const Server = struct {
         const doc = (try self.symbolAt(params, &info)) orelse return self.replyNull(id);
         if (!isLocal(info)) {
             if (try self.declRenameRefusal(arena, doc, info)) |msg| {
-                // A name that is not a local or a declaration (a literal, an expression) has nothing to say.
+                // There is nothing to say about what is neither a local nor a declaration (a literal, an expression).
                 if (info.kind != c.SymbolDecl) return self.replyNull(id);
                 return self.replyError(id, ErrorCode.request_failed, msg);
             }
@@ -1653,11 +1663,12 @@ pub const Server = struct {
         try self.send(&b);
     }
 
-    /// The places of a declaration in every source of the workspace that has its name, like `onReferences`.
-    /// Returns why it can not be renamed instead when a source could hold a use that is not known: a source
-    /// with a compile error (nothing after the error is resolved), or the name as an identifier where the
-    /// compiler did not resolve it (a branch of `#if` that was not taken, a template without an instance).
-    /// The sources outside the workspace are not seen.
+    /// Appends to `out` the places of a declaration in every source of the workspace that has its name, like
+    /// `onReferences`. The sources outside the workspace are not seen. Returns null, or why the declaration cannot be
+    /// renamed. It cannot when a source could hold a use that is not known:
+    /// - The source has a compile error. Nothing after the error is resolved.
+    /// - The source has the name as an identifier where the compiler did not resolve it (a branch of `#if` that was
+    ///   not taken, a template without an instance).
     fn renameEverywhere(self: *Server, arena: std.mem.Allocator, doc: *Document, info: c.SymbolInfo, new_name: []const u8, out: *std.ArrayList(RenameEdits)) !?[]const u8 {
         // What the VM owns is copied: it compiles other sources below.
         const def_path = try arena.dupe(u8, c.from_bytes(info.def_uri));
@@ -1700,7 +1711,7 @@ pub const Server = struct {
             const declares = std.mem.eql(u8, src.path, def_path);
             // The name of the declaration is the first identifier in it.
             var decl_name_at: ?u32 = null;
-            // Every identifier with the name is one of the ranges or resolved to something else.
+            // Every identifier with the name has to be one of the ranges or resolve to something else.
             for (idents) |at| {
                 if (declares and decl_name_at == null and at >= def_pos and at < def_end) decl_name_at = at;
                 const in_ranges = for (ranges.items[0..found]) |range| {
@@ -1723,8 +1734,8 @@ pub const Server = struct {
             }
             sortRanges(ranges.items);
             // In the source of the declaration the new name must not meet another declaration (a function of the
-            // same name, a name that is used after it). The sources that only use it are not checked this way: in
-            // them the old name stays in the module until the whole edit is applied.
+            // same name, a name that is used after it). The sources that only use the declaration are not checked this
+            // way: for them the module keeps the old name until the whole edit is applied.
             if (declares and ranges.items.len > 0) {
                 const probe: RenameProbe = .{ .decl = .{ .path = def_path, .pos = def_pos } };
                 if (try self.renameChangesMeaning(arena, src.path, src.text, ranges.items, refs, name_, new_name, probe, .{ .code = c.Success, .reports = 0 })) |line| {
@@ -1752,12 +1763,15 @@ pub const Server = struct {
         reports: usize,
     };
 
-    /// A rename must leave every name referring to what it referred to before. `text` is compiled with `new_name`
-    /// at `edits` (sorted), and the compiler must find the uses `uses_before` again, moved by the edits, and no other:
-    /// a use that now refers to another declaration, or a name that now refers to the renamed one, makes a
-    /// difference. Returns the line (1-based, in the edited text) of the first difference, or null when there is
-    /// none. A compile with more reports than `compiled_before` is a difference too (a declaration of the new name
-    /// that is now twice in a scope), and so is a compile that ends another way: it is at the first edit.
+    /// Checks that a rename leaves every name referring to what it referred to before. Returns the line (1-based, in
+    /// the edited text) of the first difference, or null when there is none.
+    ///
+    /// `text` is compiled with `new_name` at `edits` (sorted). The compiler must find the uses `uses_before` again,
+    /// moved by the edits, and no other. A use that now refers to another declaration makes a difference, and so does
+    /// a name that now refers to the renamed one. Two more differences are reported at the first edit:
+    /// - a compile with more reports than `compiled_before` (a declaration of the new name that is now twice in a
+    ///   scope)
+    /// - a compile that ends another way
     fn renameChangesMeaning(
         self: *Server,
         arena: std.mem.Allocator,
@@ -1880,7 +1894,7 @@ pub const Server = struct {
         try self.writeRangeOf(jw, item.text, range);
         try jw.objectField("selectionRange");
         try self.writeRangeOf(jw, item.text, name_range);
-        // What the next requests need to find it again: they come with the item only.
+        // What the next requests need to find the function or the top level again: they come with the item only.
         try jw.objectField("data");
         try jw.beginObject();
         try jw.objectField("path");
@@ -2236,9 +2250,9 @@ pub const Server = struct {
         try self.send(&b);
     }
 
-    /// The whole document is formatted and only the lines of the range are changed: the formatter keeps the
-    /// lines, so a line of the output is the same line of the input. A range that ends at the start of a line
-    /// leaves that line out (a selection of whole lines).
+    /// Formats the whole document and replies with the edits of the lines in the range. The formatter never joins
+    /// or splits a line and only drops blank ones, so `assist.lineEdits` can match its output with the lines of the
+    /// document. A range that ends at the start of a line leaves that line out (a selection of whole lines).
     fn onRangeFormatting(self: *Server, arena: std.mem.Allocator, id: ?Value, params: Value) !void {
         const doc = try self.docOf(params);
         const range_v = getPath(params, &.{"range"}) orelse return error.InvalidParams;
@@ -2482,7 +2496,8 @@ fn renameClash(arena: std.mem.Allocator, old_name: []const u8, new_name: []const
     return std.fmt.allocPrint(arena, "Renaming `{s}` to `{s}` would change what a name refers to at {s}:{}. Choose another name.", .{ old_name, new_name, std.Io.Dir.path.basename(path), line });
 }
 
-/// Sources that one references request compiles at most. Each takes a few milliseconds.
+/// The number of sources that one request for references, incoming calls or a rename compiles at most. Each takes a few
+/// milliseconds. A rename that needs more is refused, the other two leave the rest out.
 const max_reference_compiles = 300;
 
 const max_workspace_symbols = 1000;
@@ -2625,11 +2640,12 @@ fn loader(vm: ?*c.VM, mod: ?*c.Sym, spec: c.Bytes, res: [*c]c.LoaderResult) call
 // [ URIs ]
 // -----------------------------------
 
-/// The name of a document for the compiler. A file is known by its canonical path, the way the compiler names
-/// a module that it resolves: a document reached through a symbolic link is then the same source as the file
-/// it links to. A file that does not exist yet keeps its path, with the directory made canonical if there is
-/// one. A uri that is not a file keeps its scheme, and a bare name gets one, so that no document is taken for
-/// a standard module (`core`).
+/// The name of a document for the compiler:
+/// - A file is known by its canonical path, the way the compiler names a module that it resolves. A document reached
+///   through a symbolic link is then the same source as the file it links to.
+/// - A file that does not exist yet keeps its path, with the directory made canonical if there is one.
+/// - A uri that is not a file keeps its scheme, and a bare name gets one, so that no document is taken for a standard
+///   module (`core`).
 pub fn documentPath(alloc: std.mem.Allocator, uri: []const u8) ![]u8 {
     const path = try uriToPath(alloc, uri);
     errdefer alloc.free(path);

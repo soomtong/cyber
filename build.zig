@@ -274,9 +274,6 @@ pub fn build(b: *std.Build) !void {
     b.step("version", "Get the short version.").dependOn(&addPrintStep(b, Version).step);
 }
 
-/// A run step that inherits stdio takes a global lock, so that no other step runs or compiles in the meantime.
-/// With a check its output is collected and shown when it fails, and the test executables run at the same time.
-/// The scripts that a test reads are not inputs of the step, so it always runs.
 /// The main thread's stack of the executables that compile scripts. Sema recurses into nested expressions and
 /// statements down to `sema.max_nest` levels, and in a Debug build a level of a call takes about 85 KiB (findings
 /// N-21). On Linux the start code raises the stack rlimit to this size. A wasm stack is in linear memory and keeps
@@ -288,6 +285,9 @@ fn setMainStack(step: *std.Build.Step.Compile) void {
     step.stack_size = main_stack_size;
 }
 
+/// Makes a test step run at the same time as other steps. A run step that inherits stdio takes a global lock, so that
+/// no other step runs or compiles in the meantime. With a check, the output is collected and shown when the step fails.
+/// The scripts that a test reads are not inputs of the step, so it always runs.
 fn runTestInParallel(run: *std.Build.Step.Run) void {
     run.expectExitCode(0);
     run.has_side_effects = true;
@@ -358,8 +358,8 @@ pub fn translateC(b: *std.Build, header: std.Build.LazyPath, rtarget_: std.Build
     });
 }
 
-/// Zig API to `cyber.h` for `capi.zig`. Replaces its `@cImport`, which Zig 0.17 removed.
-/// Translated once per build graph; the module has no per-config inputs.
+/// Returns the module with the Zig API to `cyber.h` for `capi.zig`. It replaces the `@cImport` there, which Zig 0.17
+/// removed. The header is translated once per build graph, because the module has no per-config inputs.
 fn create_cyber_c_mod(b: *std.Build) *std.Build.Module {
     if (cyber_c_mod) |mod| return mod;
     cyber_c_mod = translateC(b, b.path("src/include/cyber.h"), rtarget, optimize).mod;
@@ -367,7 +367,8 @@ fn create_cyber_c_mod(b: *std.Build) *std.Build.Module {
 }
 var cyber_c_mod: ?*std.Build.Module = null;
 
-/// Translated once per `trace` flag; the other macro inputs are build-wide.
+/// Returns the module translated from `vm.h`. The header is translated once per `trace` flag, because the other macro
+/// inputs are build-wide.
 pub fn create_vmc_mod(b: *std.Build, opts: Options) !*std.Build.Module {
     if (vmc_mods[@intFromBool(opts.trace)]) |mod| return mod;
     const mod = try create_vmc_mod_uncached(b, opts);
@@ -416,7 +417,7 @@ fn getDefaultOptions() Options {
         .optimize = optimize,
         .cyc = true,
         .static = true,
-        // A static musl binary can not dlopen itself (`ElfDynLib` only loads ET_DYN files), so `use c`
+        // A static musl binary cannot dlopen itself (`ElfDynLib` only loads ET_DYN files), so `use c`
         // bindings go through the no-FFI path there.
         .ffi = !target.cpu.arch.isWasm() and !target.abi.isMusl(),
         .cli = !target.cpu.arch.isWasm(),
@@ -534,9 +535,9 @@ fn testFilters(b: *std.Build) []const []const u8 {
     return b.dupeStrings(&.{filter});
 }
 
-/// A test is built when its name contains one of the filters. "Tests." of behavior_test.zig holds every `.cy` case
-/// and "Compile." every example, so both are always built, and they select their paths at run time with
-/// `CYBER_TEST_FILTER`.
+/// Returns the filters of the behavior test executable. A test is built when its name contains one of them. "Tests."
+/// of behavior_test.zig holds every `.cy` case and "Compile." every example, so both are always built. They select
+/// their paths at run time with `CYBER_TEST_FILTER`.
 fn behaviorTestFilters(b: *std.Build) []const []const u8 {
     const filter = testFilter orelse return &.{};
     return b.dupeStrings(&.{ filter, "test.Tests.", "test.Compile." });

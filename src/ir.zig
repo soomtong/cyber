@@ -27,9 +27,7 @@ pub const StmtCode = enum(u8) {
     /// Main block. Only one chunk has IR for the main block.
     mainBlock,
 
-    /// A [numParams]u8 array follows.
-    /// Each elem is a boolean indicating whether the respective param
-    /// will be written to at some point in the function.
+    /// A function with its parameters and its body (`FuncBlock`).
     funcBlock,
 
     declare_local,
@@ -375,8 +373,7 @@ pub const Cast = extern struct {
     isRtCast: bool,
 };
 
-/// Can have a chain of nested struct field indexes.
-/// The array of nested indexes are located after this struct.
+/// The field `idx` of the receiver `rec`. For a nested field (`a.b.c`), `rec` is a `Field` too.
 pub const Field = extern struct {
     base: Expr = undefined,
     /// Receiver.
@@ -426,8 +423,8 @@ pub const ForRangeStmt = extern struct {
     bodyHead: ?*Stmt,
 };
 
-/// An entry of `Buffer.borrow_roots`. `read`: the local, a borrow or a pointer, was only read. That can change what it
-/// points to, not the local.
+/// An entry of `Buffer.borrow_roots`. `read` is set when the local is a borrow or a pointer that was only read. Such a
+/// read can lead to a change of what the local points to, but not of the local.
 pub const BorrowRoot = struct {
     id: u8,
     read: bool = false,
@@ -457,7 +454,7 @@ pub fn rootLocal(expr: *Expr) ?u8 {
 pub const Local = extern struct {
     base: Expr = undefined,
     id: u8,
-    /// The read of `move x`: the local is dead from here on and the value is owned by the consumer
+    /// Whether this is the read of `move x`. If so, the local is dead from here on and the consumer owns the value
     /// (`sema_move.seqPush`).
     moved: bool = false,
 };
@@ -527,8 +524,8 @@ pub const DeclareLocal = extern struct {
     name_len: u16,
     decl_t: *cy.Type,
     id: u8,
-    /// A local that holds an operand's value until the operation reads it (`sema_move.seqFlush`, `_seq`): it is read
-    /// once, and nothing writes it in between.
+    /// Whether the local holds an operand's value until the operation reads it (`sema_move.seqFlush`, `_seq`). Such a
+    /// local is read once, and nothing writes it in between.
     seq: bool = false,
 
     // If null, only reserve the local.
@@ -830,13 +827,14 @@ pub const Buffer = struct {
     /// (`sema_assign.holdOperand`).
     call_count: u32 = 0,
 
-    /// The IR ids of the locals that an expression can change a place through, in order: the local at the root of
-    /// a place whose address was taken (`&x`, `&x.a`, `&p.*`, a `&self` receiver) and a local that holds a borrow or a
-    /// pointer, where it is read. Tells whether a later operand can change a place (`sema_move.seqMayChange`).
+    /// The locals (IR ids) that an expression can change a place through, in order. An entry is added for the local at
+    /// the root of a place whose address is taken (`&x`, `&x.a`, `&p.*`, a `&self` receiver) and for each read of a
+    /// local that holds a borrow or a pointer. Tells whether a later operand can change a place
+    /// (`sema_move.seqMayChange`).
     borrow_roots: std.ArrayListUnmanaged(BorrowRoot) = .empty,
 
     /// The IR ids of the locals that a statement assigns (`set_local`) or borrows exclusively (`&&i`), in order. A
-    /// path read again after the statement can not trust such a local as an index (`sema_alias.slicePath`).
+    /// path that is read again after the statement cannot trust such a local as an index (`sema_alias.slicePath`).
     local_writes: std.ArrayListUnmanaged(u8) = .empty,
 
     /// `Compiler.reached_funcs`, where a function goes when IR first refers to it (`FuncInfo.reached`).

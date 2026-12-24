@@ -1,14 +1,16 @@
 # JavaScript · Node/Bun · numpy 대비 빠진 API (검토)
 
-상태: 검토. 2026-12-07 사용자: "앞으로 할 일 중 javascript 와 nodejs(bunjs) 그리고 python numpy 의 기능을 지원하기 위해 어떤
-api 가 필요할지 검토해줘." 구현 전. 각 항목은 착수할 때 새 표준 모듈 규칙대로 Rust · Zig · Nim · Python을 비교한다.
+상태: 검토. 구현 전이다. 2026-12-07 사용자: "앞으로 할 일 중 javascript 와 nodejs(bunjs) 그리고 python numpy 의 기능을
+지원하기 위해 어떤 api 가 필요할지 검토해줘."
+
+각 항목은 착수할 때 새 표준 모듈 규칙대로 Rust · Zig · Nim · Python을 비교한다.
 
 ## 전제
 
-- 이 fork는 JS 런타임이 아니다(`project_direction.md`: Python · Perl · Shell을 대신하는 스크립트 CLI, 바이트코드 VM 하나).
-  "JS · Node · Bun 기능 지원"은 그 언어로 짜던 스크립트를 Cyber std로 옮길 수 있는 표면으로 읽었다. npm 호환, JS 실행,
-  `Proxy` · `Symbol` · `WeakMap`처럼 GC · 동적 객체 모델에 기댄 것은 범위 밖이다.
-- 기준은 2026-12-07 master(`27a90146`)의 `src/builtins/core.cy` · `src/std/*.cy`.
+- 이 fork는 JS 런타임이 아니다(`project_direction.md`: Python · Perl · Shell을 대신하는 스크립트 CLI, 바이트코드 VM
+  하나). 그래서 "JS · Node · Bun 기능 지원"은 그 언어로 짜던 스크립트를 Cyber std로 옮길 수 있게 하는 API로 읽었다. npm
+  호환과 JS 실행은 범위 밖이다. `Proxy` · `Symbol` · `WeakMap`처럼 GC와 동적 객체 모델에 기댄 것도 범위 밖이다.
+- 기준은 2026-12-07 master(`27a90146`)의 `src/builtins/core.cy` · `src/std/*.cy`다.
 
 ## 이미 있는 것 (대응표)
 
@@ -63,10 +65,10 @@ api 가 필요할지 검토해줘." 구현 전. 각 항목은 착수할 때 새 
 | `fetch` 스트리밍 · `FormData` · 쿠키 · 프록시 | 본문을 한 번에만, multipart · 쿠키 · `HTTPS_PROXY` 없음 | 큰 파일 다운로드용 `Response`를 `io.Reader`로, `body_file`. 프록시 환경 변수는 사내 스크립트에서 자주 걸린다 |
 | `dgram` · `net` Unix 소켓 · `tls.connect` | UDP, Unix domain socket, 공개 TLS 소켓 없음 | `net.udp_bind` · `send_to` · `recv_from`, `net.connect_unix`. TLS는 `http`의 것을 `net.Conn` 꼴로 |
 | `dns.resolveMx` · `resolveTxt` · `reverse` | `getaddrinfo`만 | 뒤로(직접 DNS 질의 구현 필요) |
-| `fs.watch` · `chokidar` | 없음 | `os.watch(path)` 생성기: Linux inotify · macOS kqueue/FSEvents · Windows `ReadDirectoryChangesW`. 중간 무게 |
+| `fs.watch` · `chokidar` | 없음 | `os.watch(path)` generator: Linux inotify · macOS kqueue/FSEvents · Windows `ReadDirectoryChangesW`. 중간 무게 |
 | `fs.glob` (Node 22) · `Bun.Glob` | 없음 | 새 모듈 `glob`: `glob.glob(pattern)` · `glob.match(pattern, name)`(2026-12-07 구현. `os`에 두면 `use os` 시작이 0.9 ms 늘어 따로 뺐다) |
 | `path.relative` · `resolve` · `parse` | 없음 | `path`에 `relative(from, to)` · `absolute` |
-| `process.on('SIGINT')` · `SIGTERM` | 신호 처리기 없음 | `os.on_signal(.interrupt) -> Future` 또는 `os.signals()` 생성기. 정리 후 끝내는 CLI에 필요 |
+| `process.on('SIGINT')` · `SIGTERM` | 신호 처리기 없음 | `os.on_signal(.interrupt) -> Future` 또는 `os.signals()` generator. 정리 후 끝내는 CLI에 필요 |
 | `os.hostname` · `homedir` · `totalmem` · `userInfo` · `process.memoryUsage` | `num_cpus`만 | `os.hostname` · `home_dir` · `user_name`. 작다 |
 | `util.styleText` · `chalk` · `process.stdout.columns` | 색 · 터미널 너비 없음 | `term` 모듈 또는 `os`에: `style(text, .red)`(`NO_COLOR` · `is_terminal` 존중), `terminal_size()` |
 | `Bun.$` 셸 템플릿 | `os.cmd`가 배열 인자 | 문자열 셸 파싱은 따옴표 함정이 많다. `os.cmd`로 충분한지 사용자 결정 |
@@ -79,14 +81,14 @@ api 가 필요할지 검토해줘." 구현 전. 각 항목은 착수할 때 새 
 
 ### 3. 언어 · 런타임 공통 기반
 
-- fiber와 소켓의 연동(이벤트 루프): 지금 `net` · `http`는 블로킹이라 fiber 안에서 스레드를 잡는다(HANDOFF 남은 한계). 동시 연결이 많은
-  서버 · 크롤러에 필요. `spawn`으로 버티다가 서버를 만들 때 판단한다.
-- 고차 함수의 람다 비용: `map(|x| x * 2)`가 루프만큼 빠른지 측정(인라인 여부).
-- 시간 제한 `await`, 취소 토큰.
+- fiber와 소켓의 연동(이벤트 루프): 지금 `net` · `http`는 블로킹이라 fiber 안에서 스레드를 잡는다(HANDOFF 남은 한계).
+  동시 연결이 많은 서버나 크롤러에는 연동이 필요하다. `spawn`으로 버티다가 서버를 만들 때 판단한다.
+- 고차 함수의 람다 비용: `map(|x| x * 2)`가 루프만큼 빠른지(인라인되는지) 재야 한다.
+- 시간 제한 `await`와 취소 토큰이 필요하다.
 
 ### 4. numpy
 
-`project_std_ndarray_todo.md`(측정 · 기반 · 빠진 언어 기능)에 이어, 필요한 API 표면:
+`project_std_ndarray_todo.md`가 측정, 기반, 빠진 언어 기능을 다룬다. 여기서는 그에 이어 필요한 API를 적는다.
 
 | 묶음 | numpy | 첫 범위 제안 |
 | --- | --- | --- |
@@ -108,41 +110,53 @@ api 가 필요할지 검토해줘." 구현 전. 각 항목은 착수할 때 새 
 
 ## map · filter (2026-12-07 사용자: "같은 모양으로 포팅할 필요는 없어 map, filter 같은 케이스 대응이 꼭 필요해?")
 
-꼭 필요하지 않다. 처음 초안은 이것을 1순위에 넣었는데, `project_collection_expr.md`의 기각 결정을 놓친 것이었다. 예제로 다시 쟀다.
+꼭 필요하지 않다. 처음 초안은 이것을 1순위에 넣었는데, `project_collection_expr.md`의 기각 결정을 놓친 것이었다. 예제로
+다시 쟀다.
 
-- `examples/*.cy` 67개에서 `var xs []T = {}` 뒤 `for`로 모으는 곳이 77곳. 본문이 `xs += f(x)` 한 줄인 순수 map 꼴이 24곳, `if` 하나로
-  거르는 filter 꼴이 4곳, 나머지 49곳은 `!else continue` · `?else continue` · `!`로 오류 올리기 · 앞 원소 고치기(`join_neighbors`) ·
-  여러 결과 · 조기 `return`이 섞여 고차 함수로 옮기면 오히려 길어진다.
-- 람다 안의 `!` · `continue` · `return`은 바깥 함수에 닿지 않는다. 스크립트의 변환은 대개 실패할 수 있는 파싱이라, map은 쉬운 4할만
-  줄이고 나머지는 루프로 남는다. 한 일을 두 방법으로 쓰게 된다.
-- 비용 이득은 없다(루프와 같거나 람다 호출만큼 느림), 문법 · 포매터 · LSP 부담은 없지만 core 표면과 제네릭 오류 문구가 는다.
-- 남길 만한 것은 이름만 있는 작은 질의다: 이미 있는 `contains` · `index` · `min_by_key` · `max_by_key` · `sort_by_key` 옆에
-  `count(pred)`(후보 목록, `project_enum_from_name.md`) 정도. 이것도 예제에서 다시 걸릴 때 본다.
+- `examples/*.cy` 67개에서 `var xs []T = {}` 뒤에 `for`로 모으는 곳이 77곳이다.
+  - 본문이 `xs += f(x)` 한 줄인 순수 map 꼴이 24곳이다.
+  - `if` 하나로 거르는 filter 꼴이 4곳이다.
+  - 나머지 49곳은 고차 함수로 옮기면 오히려 길어진다. `!else continue` · `?else continue`, `!`로 오류 올리기, 앞 원소
+    고치기(`join_neighbors`), 여러 결과, 조기 `return`이 섞여 있기 때문이다.
+- 람다 안의 `!` · `continue` · `return`은 바깥 함수에 닿지 않는다. 스크립트의 변환은 대개 실패할 수 있는 파싱이라, map은
+  쉬운 4할만 줄이고 나머지는 루프로 남는다. 한 일을 두 방법으로 쓰게 된다.
+- 비용에서 얻는 것이 없다. 루프와 같거나 람다 호출만큼 느리다. 문법 · 포매터 · LSP 부담은 없지만, core의 공개 API와
+  제네릭 오류 문구가 는다.
+- 남길 만한 것은 이름만 있는 작은 질의다. 이미 있는 `contains` · `index` · `min_by_key` · `max_by_key` · `sort_by_key`
+  옆에 `count(pred)`(후보 목록, `project_enum_from_name.md`)를 두는 정도다. 이것도 예제에서 다시 걸릴 때 본다.
 
 JS · Python 코드를 옮길 때 `xs.map(f)`는 세 줄 루프가 된다. 그것을 마찰로 보지 않는다.
 
 ## 우선순위 제안
 
-1. 작고 자주 쓰는 것(한 모듈 또는 core 메서드, 각 하루 안팎): `Set` 집합 연산 · `split_once` · `strip_prefix`,
-   `encoding`(base64 · hex), `hash`(SHA-2 · HMAC · MD5), `url`, `path.relative` · `glob`, `random.uuid4`, `os.hostname` · `home_dir`,
-   터미널 색 · 너비. 2026-12-07 모두 구현(모듈 이름은 사용자 결정: `encoding` · `hash` · `term`), 숫자 그룹 포매터는 이미 있었다.
-2. 스크립트 범위를 넓히는 것: `csv`, `compress`(gzip 풀기 · 묶기), `Future` 조합 · 시간 제한 `await`, 신호 처리기, `bytes`(바이너리
-   읽기 · 쓰기), `net` UDP · Unix 소켓, HTTP 응답 스트리밍 · 프록시. 2026-12-07 프록시를 빼고 모두 구현(`binary`, 신호는
-   `os.trap`, 스트리밍은 `http.download`로, 결정 `project_http_download.md`). 프록시는 3순위로.
-   2026-12-08 프록시를 구현(`project_http_proxy.md`). `os.watch`를 구현(`project_os_watch.md`).
-3. 큰 것(각각 설계 문서부터): `http.serve`, `os.watch`, `sqlite`, numpy 배열 모듈(0.6 후보, 언어 변경 포함), fiber와 소켓의 이벤트 루프,
-   TOML · YAML.
+1. 작고 자주 쓰는 것(한 모듈 또는 core 메서드, 각 하루 안팎): `Set` 집합 연산, `split_once` · `strip_prefix`,
+   `encoding`(base64 · hex), `hash`(SHA-2 · HMAC · MD5), `url`, `path.relative` · `glob`, `random.uuid4`, `os.hostname`
+   · `home_dir`, 터미널 색 · 너비.
+   - 2026-12-07에 모두 구현했다. 모듈 이름은 사용자가 정했다(`encoding` · `hash` · `term`). 숫자 그룹 포매터는 이미
+     있었다.
+2. 스크립트 범위를 넓히는 것: `csv`, `compress`(gzip 풀기 · 묶기), `Future` 조합과 시간 제한 `await`, 신호 처리기,
+   `bytes`(바이너리 읽기 · 쓰기), `net` UDP · Unix 소켓, HTTP 응답 스트리밍 · 프록시.
+   - 2026-12-07에 프록시를 빼고 모두 구현했다. 바이너리 모듈은 `binary`, 신호는 `os.trap`, 스트리밍은 `http.download`가
+     되었다(결정 `project_http_download.md`). 프록시는 3순위로 옮겼다.
+   - 2026-12-08에 프록시를 구현했다(`project_http_proxy.md`). `os.watch`도 구현했다(`project_os_watch.md`).
+3. 큰 것(각각 설계 문서부터): `http.serve`, `os.watch`, `sqlite`, numpy 배열 모듈(0.6 후보, 언어 변경 포함), fiber와
+   소켓의 이벤트 루프, TOML · YAML.
 
-예제 주도 규칙대로, 각 묶음은 마찰을 드러낼 예제와 함께 간다. 후보: 파일 체크섬 검증기(`hash`), 로그 감시(`os.watch` · 신호),
-CSV 요약 통계(`csv` · 배열), 작은 정적 파일 서버(`http.serve`), 링크 단축 DB(`sqlite` · `url`).
+예제 주도 규칙대로, 각 묶음은 마찰을 드러낼 예제와 함께 간다. 예제 후보는 다음과 같다.
+
+- 파일 체크섬 검증기(`hash`)
+- 로그 감시(`os.watch` · 신호)
+- CSV 요약 통계(`csv` · 배열)
+- 작은 정적 파일 서버(`http.serve`)
+- 링크 단축 DB(`sqlite` · `url`)
 
 ## 정할 것 (사용자)
 
-- 순서: 위 1 → 2 → 3인지, numpy를 0.6에 먼저 넣을지.
+- 순서: 위 1 → 2 → 3으로 갈지, numpy를 0.6에 먼저 넣을지.
 - `sqlite`를 C amalgamation으로 실을지(바이너리 크기 · 빌드 시간, 끌 수 있게).
 - `http.serve`를 이벤트 루프 없이 스레드로 먼저 낼지, 이벤트 루프를 먼저 설계할지.
-- 모듈 이름: `encoding` 대 `base64` · `hex`, `hash` 대 `crypto`, 터미널 색을 `term` 모듈로 둘지 `os`에 둘지.
-- `Bun.$` 같은 문자열 셸 명령을 둘지(지금은 배열 인자 `os.cmd`만).
+- 모듈 이름: `encoding`인지 `base64` · `hex`인지, `hash`인지 `crypto`인지, 터미널 색을 `term` 모듈로 둘지 `os`에 둘지.
+- `Bun.$` 같은 문자열 셸 명령을 둘지(지금은 배열 인자 `os.cmd`만 있다).
 - 패키지 매니저 · 레지스트리는 범위 밖으로 둘지.
-- numpy 쪽 질문은 `project_std_ndarray_todo.md`의 "정할 것"(용도, 차원, 외부 BLAS, 모듈 이름)에 더해: 비교 연산자가 배열을
-  돌려줄 수 있게 할지, 행렬곱 표기.
+- numpy 쪽은 `project_std_ndarray_todo.md`의 "정할 것"(용도, 차원, 외부 BLAS, 모듈 이름)에 더해 두 가지를 정한다. 비교
+  연산자가 배열을 돌려줄 수 있게 할지와 행렬곱의 표기다.

@@ -15,7 +15,7 @@ fn f(e E1) -> int:
             return 0
 
 --cytest: error
---CompileError: Expected type `E1`, got `E2`.
+--CompileError: Expected type `E1`, found `E2`.
 --
 --@MainPath():12:14:
 --        case E2.c:

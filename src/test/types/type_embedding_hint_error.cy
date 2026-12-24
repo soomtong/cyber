@@ -14,7 +14,7 @@ h := H{m=Mid{b=Base{a=1}}}
 print(h.twise())
 
 --cytest: error
---CompileError: Can not find the symbol `twise` in `H`. Did you mean `twice`?
+--CompileError: Cannot find the symbol `twise` in `H`. Did you mean `twice`?
 --
 --@MainPath():14:9:
 --print(h.twise())

@@ -9,7 +9,7 @@ h.xs = {7}
 print(s.*)
 
 --cytest: error
---CompileError: Cannot move `g`. There is an active borrow to it.
+--CompileError: Cannot move `g` while a borrow of it is alive.
 --
 --@MainPath():7:11:
 --h := move g

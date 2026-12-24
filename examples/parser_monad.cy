@@ -58,8 +58,8 @@ fn number_from(acc int) -> Parser[int]:
 fn number() -> Parser[int]:
     return satisfy(|b| str.is_ascii_digit(b)).bind(|d| number_from(int(d - '0')))
 
--- A lambda captures the locals of the function right above it only, so `a` of the outer `bind` can not reach the
--- innermost lambda. Each step is a named function from a value to the next parser instead.
+-- A lambda captures only the local variables of the function directly around it, so `a` of an outer `bind` cannot reach
+-- a lambda two levels further in. Instead, each step is a named function from a value to the next parser.
 fn add_rhs(a int) -> Parser[int]:
     return number().map(|b| a + b)
 

@@ -112,9 +112,10 @@ fn visit(compiler: *cy.Compiler, chunk: *cy.Chunk, visited: []bool, out: *std.Ar
     out.appendAssumeCapacity(chunk);
 }
 
-/// Besides the chunks of this compile, a chunk from an earlier compile runs `@init` if its code was
-/// generated but `@init` never ran: it was loaded by a `VM.validate`, or by evals since then that
-/// did not run either (F-05). `VM.eval` marks chunks after a program ran.
+/// Whether `chunk` runs its `@init` in this program. The chunks of this compile do. A chunk from an
+/// earlier compile does if its code was generated but its `@init` never ran. Such a chunk was loaded
+/// by a `VM.validate`, or by evals since then that did not run either (F-05). `VM.eval` marks chunks
+/// after a program ran.
 fn runsInit(compiler: *cy.Compiler, chunk: *cy.Chunk) bool {
     if (chunk.id >= compiler.chunk_start) {
         return true;
@@ -122,7 +123,8 @@ fn runsInit(compiler: *cy.Compiler, chunk: *cy.Chunk) bool {
     return chunk.rt_ready and !chunk.rt_inited;
 }
 
-/// A host function can call back a function value that it receives.
+/// Whether `func` has a parameter that takes a function value. A host function can call back a function
+/// value that it receives.
 fn takesFuncValue(func: *cy.Func) bool {
     for (func.sig.params()) |param| {
         switch (param.get_type().kind()) {

@@ -7,7 +7,7 @@ fn pick(scope hr &^H, c bool) -> scope &int:
     return if (c) &hr.next.?.xs[0] else &hr.xs[0]
 
 --cytest: error
---CompileError: Can not return a borrow of a place behind `hr.next.?`. A `scope` function returns borrows of places in `hr` or behind the reference that `hr` is or points to: the caller checks only those. Return the reference (`^T`) instead.
+--CompileError: Cannot return a borrow of a place behind `hr.next.?`. A `scope` function can only return borrows of places in `hr` or behind the reference that `hr` is or points to, because the caller checks only those. Return the reference (`^T`) instead.
 --
 --@MainPath():7:5:
 --    return if (c) &hr.next.?.xs[0] else &hr.xs[0]

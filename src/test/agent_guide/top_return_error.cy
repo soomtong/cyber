@@ -2,7 +2,7 @@
 return
 
 --cytest: error
---CompileError: Return statement is not allowed in the main block.
+--CompileError: The main block cannot return.
 --
 --@MainPath():2:1:
 --return

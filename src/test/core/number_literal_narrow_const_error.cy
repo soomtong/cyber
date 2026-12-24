@@ -3,7 +3,7 @@ const X = B + 100 * 3
 print(X)
 
 --cytest: error
---CompileError: Integer literal does not fit the target type.
+--CompileError: The integer literal does not fit the target type.
 --
 --@MainPath():2:15:
 --const X = B + 100 * 3

@@ -12,7 +12,7 @@ fn f(s Ptr[Dyn[Shape]]):
     t := s.*
 
 --cytest: error
---CompileError: The type `Dyn[Shape]` has no size. It can not be read as a value. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.
+--CompileError: The type `Dyn[Shape]` has no size. It cannot be read as a value. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.
 --
 --@MainPath():12:10:
 --    t := s.*

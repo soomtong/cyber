@@ -3,7 +3,7 @@ s := a[..]
 _ = s[-1..]
 
 --cytest: panic
---panic: Out of bounds index: -1
+--panic: The index -1 is out of bounds.
 --
 --[trace]
 --@MainPath():3:5 main:

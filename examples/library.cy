@@ -65,7 +65,7 @@ fn money(cents int) -> str:
 fn days(n int) -> str:
     return if (n == 1) '1 day' else '%{n} days'
 
--- The copies of `book` that are out.
+-- How many copies of `book` are out.
 fn (&Library) out(book str) -> int:
     n := 0
     for self.loans |l|:
@@ -73,7 +73,7 @@ fn (&Library) out(book str) -> int:
             n += 1
     return n
 
--- The books that `member` has.
+-- How many books `member` has.
 fn (&Library) held(member str) -> int:
     n := 0
     for self.loans |l|:

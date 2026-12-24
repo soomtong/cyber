@@ -3,11 +3,12 @@
 //! live in places (a local and a path of field, index and deref projections), and an operand reads a place by copy
 //! or by move. Ownership is explicit: `retain`, `drop` and the storage markers.
 //!
-//! The MIR is not in SSA form. A place maps to the register slots of a bytecode frame, and the borrow checks that
-//! move here are about places (`docs/decisions/project_mid_ir.md`). The plan, with the shape below as a draft, is
-//! `docs/specs/2026-12-14-mid-ir-plan.md`.
+//! The MIR is not in SSA form. A place maps to the register slots of a bytecode frame, and the borrow checks that move
+//! here are about places (`docs/decisions/project_mid_ir.md`). The plan is `docs/specs/2026-12-14-mid-ir-plan.md`,
+//! which has a draft of the shape below.
 //!
-//! Everything of a body lives in its arena and is freed with it.
+//! The places and the operand lists of a body live in its arena. The lists of locals, blocks and statements are kept
+//! for the next body (`Body.reset`).
 
 const std = @import("std");
 const cy = @import("cyber.zig");
@@ -41,7 +42,7 @@ pub const LocalKind = enum(u8) {
 };
 
 pub const LocalFlags = packed struct(u8) {
-    /// The value can not be copied (`NoCopy`): a read of it is a move.
+    /// The value cannot be copied (`NoCopy`): a read of it is a move.
     no_copy: bool = false,
     /// The value owns a resource that `drop` gives back.
     managed: bool = false,
@@ -94,9 +95,9 @@ pub const Place = struct {
 /// No inline site: the statement belongs to the body's own function.
 pub const no_inline: u32 = std.math.maxInt(u32);
 
-/// A call whose callee body was lowered in place of the call (`mir_lower.lowerInline`). The statements of the body
-/// name it by its index in `Body.inline_sites`. The generator gives it a frame of its own in the stack trace
-/// (`ByteCodeBuffer.inline_sites`, `docs/decisions/project_bc_inline.md`).
+/// A call whose callee body was lowered in place of the call (`mir_lower.lowerInline`). The statements that came from
+/// the callee name the site by its index in `Body.inline_sites`. The generator gives the site a frame of its own in the
+/// stack trace (`ByteCodeBuffer.inline_sites`, `docs/decisions/project_bc_inline.md`).
 pub const InlineSite = struct {
     func: *cy.Func,
     /// The call: a node of the caller's source, or of the enclosing callee's for a nested site.
@@ -171,7 +172,7 @@ pub const CastOp = enum(u8) {
     bitcast,
     /// A checked cast at run time.
     cast,
-    /// The payload of a `?T` whose none is zero (`?^T`, `?&T`): the same bits, and a panic for none
+    /// The payload of a `?T` whose none is zero (`?^T`, `?&T`). It has the bits of the option. For none it panics
     /// (`unwrap_nz`).
     unwrap_nz,
 };
@@ -197,23 +198,24 @@ pub const AggregateKind = enum(u8) {
 pub const Rvalue = union(enum) {
     use: Operand,
     binop: struct { op: BinOp, left: Operand, right: Operand },
-    /// `base + index * scale`, wrapping, with no overflow check: the address of an element (one
-    /// `add_mul_i16`). `type` is the result's: a pointer that `base` can be a reinterpretation of.
+    /// The address of an element: `base + index * scale`, wrapping, with no overflow check (one `add_mul_i16`). `type`
+    /// is the type of the result, a pointer. `base` can be that pointer under another type.
     offset: struct { base: Operand, index: Operand, scale: u16, type: *cy.Type },
     unop: struct { op: UnOp, operand: Operand },
     compare: struct { cond: ir.Condition, left: Operand, right: Operand },
     cast: struct { op: CastOp, operand: Operand, to: *cy.Type },
     borrow: struct { kind: BorrowKind, place: Place, type: *cy.Type },
-    /// `box`: the value is made in a new heap box, and the rvalue is the box, a `^T` of `type` (`lift` of an `init`).
+    /// A value made of its parts. With `box` the value is made in a new heap box, and the rvalue is that box, a `^T` of
+    /// `type` (`lift` of an `init`).
     aggregate: struct { kind: AggregateKind, type: *cy.Type, case: u32 = 0, operands: []const Operand = &.{}, box: ?*cy.Type = null },
-    /// A closure of a lambda. A `copy` capture is a local the closure retains; a `move` is a
-    /// new value it takes over (the `^T` copy of a local). A pinned closure retains nothing (`Heap.allocClosure`).
+    /// A closure of a lambda. A `copy` capture is a local that the closure retains. A `move` capture is a new value
+    /// that the closure takes over (the `^T` copy of a local). A pinned closure retains nothing (`Heap.allocClosure`).
     closure: struct { func: *cy.Func, captures: []const Operand, type: *cy.Type, pinned: bool },
     string: struct { str: []const u8, type: *cy.Type },
     func_ptr: struct { func: *cy.Func, type: *cy.Type },
     /// A function union (`func` of the tree IR): a function value boxed with its type.
     func_union: struct { operand: Operand, type: *cy.Type },
-    /// The address of a global. A global is read and written through it (`gen_global`, `gen_set_global`).
+    /// The address of a global. A global is read and written through it (`bc_emit.pushGlobalAddr`).
     global_addr: struct { sym: *cy.Sym, type: *cy.Type },
     /// Moves a value into a new heap box (`lift`).
     lift: struct { operand: Operand, type: *cy.Type },
@@ -221,8 +223,8 @@ pub const Rvalue = union(enum) {
     trait_obj: struct { operand: Operand, impl_t: *cy.Type, generic_t: *cy.types.GenericTrait, type: *cy.Type },
     /// A value with undefined content.
     undef: *cy.Type,
-    /// The address of the payload of the choice, option or result that `operand` points at, and a panic when its
-    /// tag is not `tag` (`unwrap_addr`).
+    /// The address of the payload of the choice, option or result that `operand` points at. It panics when the tag of
+    /// that value is not `tag` (`unwrap_addr`).
     unwrap_addr: struct { operand: Operand, tag: u8, type: *cy.Type },
 };
 
@@ -268,8 +270,8 @@ pub const Callee = union(enum) {
     func_union: Operand,
     /// An extern function pointer. Its dispatch function takes the pointer as the first argument.
     extern_ptr: Operand,
-    /// A method of a trait object, by its slot in the vtable. `recv` is the trait object (`{vtable, receiver}`)
-    /// and `ret` the method's return type, which the callee does not tell.
+    /// A method of a trait object, by its slot in the vtable. `recv` is the trait object (`{vtable, receiver}`). `ret`
+    /// is the method's return type, which the other two do not tell.
     trait: struct { recv: Operand, vtable_idx: u8, ret: *cy.Type },
     /// The next value of a generator (`gen_next`).
     gen_next: Operand,
@@ -286,7 +288,7 @@ pub const SuspendKind = enum(u8) {
 
 /// What happens to a frame when its fiber is cancelled at a call or a suspend (`sema_call.CancelPad`).
 pub const Cancel = union(enum) {
-    /// The site has no entry: a cancel there finds no pad.
+    /// The site has no entry in the cancel table: a cancel there finds no pad.
     none,
     /// The frame keeps running and finishes (`PcCancelPad.keep`): a destruction routine.
     keep,
@@ -304,9 +306,9 @@ pub const Terminator = struct {
         /// The first case that has the value of `discr` goes to its block. A `bool` is 0 or 1.
         switch_: struct { discr: Operand, cases: []const SwitchCase, otherwise: BlockId },
         return_,
-        /// The end of a generator's start: returns the generator (`ret_gen`). Its first `next` goes on at
-        /// `resume_`. `deinit` is the code that the generator's frame runs when it is destroyed before its end: laid
-        /// out right after the site, where the VM looks for it.
+        /// The end of a generator's start: returns the generator (`ret_gen`). Its first `next` goes on at `resume_`.
+        /// `deinit` is the code that the generator's frame runs when it is destroyed before its end. It is laid out
+        /// right after the site, where the VM looks for it.
         return_gen: struct { gen_t: *cy.Type, next_t: *cy.Type, resume_: BlockId, deinit: ?BlockId = null },
         /// The last `yield` of a generator (`ret_y` that marks it done): the frame goes back to the consumer, which
         /// reads the `?T` (of this type) in the return slot.
@@ -315,14 +317,14 @@ pub const Terminator = struct {
         cancel_return,
         /// `dest` is written on the edge to `next` only.
         call: struct { dest: ?Place, callee: Callee, args: []const Operand, next: BlockId, cancel: Cancel = .none },
-        /// Ends the counted pointer (`^T`, a function value) at the place: its reference count goes down by 1, and
-        /// the last one runs `deinit` on the object under this frame (`release` of the tree IR). A terminator like
-        /// a call: a destructor that runs script code can suspend the fiber, so the site can have a cancel pad.
-        /// `optional`: a `?^T` whose none is skipped.
+        /// Ends the counted pointer (`^T`, a function value) at the place (`release` of the tree IR). The reference
+        /// count goes down by 1, and the last release runs `deinit` on the object under this frame. A `drop` is a
+        /// terminator like a call: a destructor that runs script code can suspend the fiber, so the site can have a
+        /// cancel pad. `optional`: the place holds a `?^T`, and none is skipped.
         drop: struct { place: Place, optional: bool = false, deinit: *cy.Func, next: BlockId, cancel: Cancel = .none },
-        /// `yield` · `await` · `suspend`. For a `yield`, `ret_opt_t` is the `?T` the caller resumes with and
-        /// `deinit` is the code that runs when the generator is destroyed while suspended here. The last `yield`
-        /// is `yield_end`.
+        /// `yield` · `await` · `suspend`. For a `yield`, `ret_opt_t` is the `?T` that the caller resumes with, and
+        /// `deinit` is the code that runs when the generator is destroyed while it is suspended here. The last `yield`
+        /// is a `yield_end` instead.
         suspend_: struct {
             kind: SuspendKind,
             value: ?Operand = null,
@@ -331,7 +333,7 @@ pub const Terminator = struct {
             ret_opt_t: ?*cy.Type = null,
             deinit: ?BlockId = null,
         },
-        /// `trap`: the program can not get here.
+        /// `trap`: the program cannot get here.
         unreachable_,
         panic: []const u8,
     };
@@ -343,7 +345,8 @@ pub const Terminator = struct {
         return .{ .term = self };
     }
 
-    /// The number of normal successors: the ones `successors` gives before the cancel pad and the deinit code.
+    /// The number of normal successors: the ones `successors` gives before the cancel pad. The deinit code of a
+    /// generator's `ret_gen` or `yield` is one of them.
     pub fn numNormal(self: *const Terminator) usize {
         return switch (self.kind) {
             .goto => 1,
@@ -398,8 +401,8 @@ pub const SuccIter = struct {
 
 pub const Block = struct {
     stmts: std.ArrayList(Stmt) = .empty,
-    /// The storage markers, in order. They are kept apart from the statements, which a pass then walks without
-    /// stepping over them: most of a body is markers.
+    /// The storage markers, in order. Most of a body is markers, so they are kept apart from the statements: a pass
+    /// over the statements does not step over them.
     marks: std.ArrayList(Mark) = .empty,
     term: ?Terminator = null,
 };
@@ -440,8 +443,8 @@ pub const Body = struct {
     num_params: u32 = 0,
     /// A lambda body that runs in a closure: local `1 + num_params` is the closure (`LocalKind.closure`).
     has_closure: bool = false,
-    /// Some statement may take the address of a whole local (`Rvalue.borrow`): `mir_opt.forwardAddrs` has nothing
-    /// to do without one.
+    /// Whether some statement may take the address of a whole local (`Rvalue.borrow`). Without such a statement
+    /// `mir_opt.forwardAddrs` has nothing to do.
     local_addrs: bool = false,
     /// The emptied lists of the blocks before the last `reset`, for `addBlock`.
     spare: std.ArrayList(Spare) = .empty,
@@ -501,9 +504,9 @@ pub const Body = struct {
         return self.arena.allocator();
     }
 
-    /// Makes room for one more item of `list`, doubling it from `min`. An `ArrayList` grows by half from a capacity
-    /// of one for a large item, and each growth fills the new and the old memory in a safe build: the lowering adds
-    /// blocks, locals and statements one at a time.
+    /// Makes room for one more item of `list`. The capacity starts at `min` and doubles. The lowering adds blocks,
+    /// locals and statements one at a time, and an `ArrayList` would grow often: for a large item it starts at a
+    /// capacity of one and grows by half. In a safe build each growth fills the new and the old memory.
     fn reserveOne(self: *Body, comptime T: type, list: *std.ArrayList(T), comptime min: usize) !void {
         if (list.items.len < list.capacity) return;
         try list.ensureTotalCapacityPrecise(self.gpa, @max(min, list.capacity * 2));
@@ -518,7 +521,7 @@ pub const Body = struct {
         return id;
     }
 
-    /// The first local after the return value, the parameters and the closure: the locals that get registers of
+    /// The first local after the return value, the parameters and the closure. The locals from here on get registers of
     /// their own.
     pub fn firstFree(self: *const Body) LocalId {
         return 1 + self.num_params + @intFromBool(self.has_closure);
@@ -568,7 +571,7 @@ pub const Body = struct {
         return self.succ_list.items[self.succ_start.items[b]..self.succ_start.items[b + 1]];
     }
 
-    /// A storage marker of `local` at the end of the block so far.
+    /// Adds a storage marker of `local` at the end of the block so far.
     pub fn mark(self: *Body, block: BlockId, local: LocalId, live: bool) !void {
         const b = &self.blocks.items[block];
         std.debug.assert(b.term == null);
@@ -616,8 +619,8 @@ pub const Body = struct {
         };
     }
 
-    /// The type of the value an rvalue makes. A comparison and `is_zero` make a `bool`, which the body has no type
-    /// of: `null`.
+    /// The type of the value an rvalue makes. `null` for a comparison and `is_zero`: they make a `bool`, and the body
+    /// does not hold that type.
     pub fn rvalueType(self: *const Body, rv: Rvalue) ?*cy.Type {
         return switch (rv) {
             .use => |op| self.operandType(op),
@@ -641,8 +644,8 @@ pub const Body = struct {
     }
 };
 
-/// The blocks that the entry reaches, in reverse postorder over every edge: a block comes before its successors,
-/// except along a back edge. The order of the data flow passes.
+/// The blocks that the entry reaches, in reverse postorder over every edge: a block comes before its successors, except
+/// along a back edge. The data flow passes visit the blocks in this order.
 pub fn reversePostorder(body: *const Body, alloc: std.mem.Allocator) ![]BlockId {
     var scratch: OrderScratch = .{};
     defer scratch.deinit(alloc);
@@ -652,10 +655,11 @@ pub fn reversePostorder(body: *const Body, alloc: std.mem.Allocator) ![]BlockId 
     return res.toOwnedSlice(alloc);
 }
 
-/// The order the bytecode lays the blocks out in. Reverse postorder over the normal edges, with the first
-/// successor of a block right after it when it can be, so a loop's back edge is a backward `jump` and an `if` falls
-/// through into its body. The cancel pads and the deinit code of a generator come after the body, in the order
-/// their sites appear, as `gen_cancel_pads` places them: `cancel_table` is sorted by pc.
+/// The order in which the bytecode lays the blocks out: reverse postorder over the normal edges. The first successor of
+/// a block comes right after it when it can, so a loop's back edge is a backward `jump` and an `if` falls through into
+/// its body. The deinit code of a generator is the first successor of its site, so it comes right after the site. The
+/// cancel pads are the side code: they come after the body, in the order in which the walk over the blocks finds their
+/// sites. That can differ from the order of the sites in the code.
 pub fn layout(body: *const Body, alloc: std.mem.Allocator) ![]BlockId {
     var scratch: OrderScratch = .{};
     defer scratch.deinit(alloc);
@@ -665,8 +669,8 @@ pub fn layout(body: *const Body, alloc: std.mem.Allocator) ![]BlockId {
     return res.toOwnedSlice(alloc);
 }
 
-/// `layout` into `res`, with the lists of `scratch`, and the number of its blocks before the side code (the cancel
-/// pads and the deinit code).
+/// Writes the `layout` of the body into `res`, using the lists of `scratch`. `main_len` gets the number of blocks
+/// before the side code (the cancel pads).
 pub fn layoutSplit(body: *const Body, alloc: std.mem.Allocator, scratch: *OrderScratch, res: *std.ArrayList(BlockId),
     main_len: *usize) !void {
     return blockOrder(body, alloc, .layout, scratch, res, main_len);
@@ -691,7 +695,7 @@ pub const OrderScratch = struct {
     }
 };
 
-/// A block of the DFS of `blockOrder`: its successors wait in `succs` from `start`.
+/// A block on the stack of the DFS in `blockOrder`. Its successors wait in `succs` from `start`.
 const OrderFrame = struct { block: BlockId, start: usize };
 
 fn blockOrder(body: *const Body, alloc: std.mem.Allocator, mode: OrderMode, scratch: *OrderScratch,
@@ -713,8 +717,8 @@ fn blockOrder(body: *const Body, alloc: std.mem.Allocator, mode: OrderMode, scra
     const side = &scratch.side;
     side.items.len = 0;
 
-    // An iterative DFS. A frame's successors wait in `succs` from `start`, and the next one to visit is the last.
-    // So the first successor is visited and finished last, and comes right after its block in the reverse.
+    // An iterative DFS. A frame's successors wait in `succs` from `start` and are taken from the end. So the first
+    // successor is visited and finished last, and comes right after its block in the reversed order.
     const stack = &scratch.stack;
     stack.items.len = 0;
     const succs = &scratch.succs;
@@ -759,8 +763,7 @@ fn blockOrder(body: *const Body, alloc: std.mem.Allocator, mode: OrderMode, scra
     }
 }
 
-/// Pushes the successors of `block` to visit. In the layout mode the cancel pad and the deinit code
-/// go to `side` instead.
+/// Pushes the successors of `block` to visit. In the layout mode the cancel pad goes to `side` instead.
 fn pushSuccs(body: *const Body, block: BlockId, mode: OrderMode, succs: *std.ArrayList(BlockId),
     side: *std.ArrayList(BlockId), alloc: std.mem.Allocator) !void {
     const term = if (body.blocks.items[block].term) |*t| t else return;
@@ -1060,7 +1063,7 @@ pub const IssueKind = enum(u8) {
     unreachable_block,
     /// A local is used where its storage may not be live.
     use_before_live,
-    /// A storage marker after one that comes later, or past the terminator.
+    /// A storage marker follows one with a higher `at`, or lies past the terminator.
     bad_mark,
     /// Local 0 is not the return value, or a parameter is not right after it.
     bad_local_order,
@@ -1100,8 +1103,7 @@ pub fn applyMarks(marks: []const Mark, i: usize, si: usize, set: *std.DynamicBit
     return j;
 }
 
-/// Checks the invariants of a body that later passes rely on. Returns the first issue found, or `null`.
-/// A local that `stmt` uses and `set` does not hold, for the checks of the generator (`mir_bc`).
+/// Returns a local that `stmt` uses and `set` does not hold, or `null`. For the checks of the generator (`mir_bc`).
 pub fn stmtUseOutside(body: *const Body, stmt: Stmt, set: *const std.DynamicBitSetUnmanaged) ?LocalId {
     const v = Verifier{ .body = body };
     if (v.stmtUses(stmt, set)) |iss| return iss.local orelse 0;
@@ -1115,6 +1117,7 @@ pub fn termUseOutside(body: *const Body, term: Terminator, set: *const std.Dynam
     return null;
 }
 
+/// Checks the invariants of a body that later passes rely on. Returns the first issue found, or `null`.
 pub fn verify(body: *const Body, alloc: std.mem.Allocator) !?Issue {
     var v = Verifier{ .body = body };
     if (v.checkShape()) |issue| return issue;
@@ -1178,8 +1181,8 @@ const Verifier = struct {
         return null;
     }
 
-    /// A place that is written: a captured value can be written through, not over (`mir_bc.locate` reads it into
-    /// a scratch register).
+    /// Checks a place that is written. A write can go through a captured value to what it points at, but cannot replace
+    /// the captured value itself: `mir_bc.locate` reads it into a scratch register.
     fn checkDest(self: *const Verifier, p: Place) ?Issue {
         if (self.checkPlace(p)) |iss| return iss;
         if (p.proj.len > 0 and p.proj[0] == .captured) {
@@ -1310,10 +1313,10 @@ const Verifier = struct {
         }
     }
 
-    /// Reachability, then a forward must-analysis of live storage: a local other than the return value and the
-    /// parameters is used only where every path from the entry has a `storage_live` of it and no
-    /// `storage_dead` after that. At a join the sets of the predecessors meet, and a loop is iterated until
-    /// nothing changes.
+    /// Checks that the entry reaches every block, and then that every local is used only where its storage is live. A
+    /// local other than the return value and the parameters is live where every path from the entry has a
+    /// `storage_live` of it and no `storage_dead` after that. This is a forward must-analysis: at a join the sets of
+    /// the predecessors meet, and a loop is iterated until nothing changes.
     fn checkLive(self: *Verifier, alloc: std.mem.Allocator) !?Issue {
         const body = self.body;
         const nb = body.blocks.items.len;

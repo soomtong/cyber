@@ -8,7 +8,7 @@ fn outer(x %T) -> int:
 print(outer(3))
 
 --cytest: error
---CompileError: Can not find the symbol `size` in `int`.
+--CompileError: Cannot find the symbol `size` in `int`.
 --
 --@MainPath():3:14:
 --    return x.size()

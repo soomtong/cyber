@@ -201,8 +201,8 @@ pub fn stack_trace(t: *cy.Thread) anyerror!C.Ret {
     t.compact_trace.clearRetainingCapacity();
     try t.recordCurFrames();
 
-    // Drop the innermost frame, the host frame of this `stack_trace` call. The outermost frames (`main` and
-    // its callees) stay. Popping from the end used to drop those instead.
+    // Drop the innermost frame, the host frame of this `stack_trace` call. It is the first item. The last items are
+    // the outermost frames (`main` and its callees), which stay.
     if (t.compact_trace.items.len > 0 and t.compact_trace.items[0].pc == null) {
         _ = t.compact_trace.orderedRemove(0);
     }
@@ -292,7 +292,7 @@ pub fn access_choice_case(c: *cy.Chunk, ctx: *cy.BuiltinContext, res: *sema.Expr
     if (choice.type.kind() != .choice) {
         const name = try c.sema.allocTypeName(choice.type);
         defer c.alloc.free(name);
-        return c.reportErrorFmt("Expected choice type, found `{}`.", &.{v(name)}, ctx.node);
+        return c.reportErrorFmt("Expected a choice type, found `{}`.", &.{v(name)}, ctx.node);
     }
     const choice_t = choice.type.cast(.choice);
     const tag = try cte.evalCheck(c, ctx.args[1], choice_t.tag_t);
@@ -346,7 +346,7 @@ pub fn init_choice(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResult)
     if (choice_t.kind() != .choice) {
         const name = try c.sema.allocTypeName(choice_t);
         defer c.alloc.free(name);
-        return c.reportErrorFmt("Expected choice type, found `{}`.", &.{v(name)}, ctx.node);
+        return c.reportErrorFmt("Expected a choice type, found `{}`.", &.{v(name)}, ctx.node);
     }
 
     const tag_t = choice_t.cast(.choice).tag_t;
@@ -365,7 +365,7 @@ pub fn choice_tag_eval(c: *cy.Chunk, ctx: *cy.BuiltinContext) !cy.TypeValue {
     if (argv.type.kind() != .choice) {
         const name = try c.sema.allocTypeName(argv.type);
         defer c.alloc.free(name);
-        return c.reportErrorFmt("Expected choice type, found `{}`.", &.{v(name)}, ctx.node);
+        return c.reportErrorFmt("Expected a choice type, found `{}`.", &.{v(name)}, ctx.node);
     }
     const arg = argv.value.asPtr(*cy.heap.HeapObject);
     const tag_t = argv.type.cast(.choice).tag_t;
@@ -377,7 +377,7 @@ pub fn choice_tag(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResult) 
     if (rec.type.kind() != .choice) {
         const name = try c.sema.allocTypeName(rec.type);
         defer c.alloc.free(name);
-        return c.reportErrorFmt("Expected choice type, found `{}`.", &.{v(name)}, ctx.node);
+        return c.reportErrorFmt("Expected a choice type, found `{}`.", &.{v(name)}, ctx.node);
     }
     const tag_t = rec.type.cast(.choice).tag_t;
     const loc = try c.ir.newExpr(.field, tag_t, ctx.node, .{
@@ -406,7 +406,7 @@ pub fn is_none(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResult) !vo
 pub fn enum_int_values(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     const enum_t = ctx.func.instance.?.params[0].asPtr(*cy.Type);
     if (enum_t.kind() != .enum_t) {
-        return c.reportError("Expected enum type.", ctx.node);
+        return c.reportError("Expected an enum type.", ctx.node);
     }
     const cases = enum_t.cast(.enum_t).cases();
     const buffer_t = ctx.func.sig.ret;
@@ -421,7 +421,7 @@ pub fn enum_int_values(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
 pub fn enum_values(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     const enum_t = ctx.func.instance.?.params[0].asPtr(*cy.Type);
     if (enum_t.kind() != .enum_t) {
-        return c.reportError("Expected enum type.", ctx.node);
+        return c.reportError("Expected an enum type.", ctx.node);
     }
     const cases = enum_t.cast(.enum_t).cases();
     const buffer_t = ctx.func.sig.ret;
@@ -436,7 +436,7 @@ pub fn enum_values(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
 pub fn enum_case(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     const T = ctx.func.instance.?.params[0].asPtr(*cy.Type);
     if (T.kind() != .enum_t) {
-        return c.reportError("Expected enum type.", ctx.node);
+        return c.reportError("Expected an enum type.", ctx.node);
     }
     const enum_val = ctx.args[0].asInt();
 
@@ -449,7 +449,7 @@ pub fn enum_case(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
 }
 
 pub fn eval(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
-    // Not implemented. Aborted the host before.
+    // Not implemented. This used to abort the host.
     return c.reportError("`meta.eval` is not supported yet. Use the compile-time expression `#{}`.", ctx.node);
 }
 
@@ -462,8 +462,8 @@ pub fn error_(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
 pub fn log_(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     const val_t = ctx.func.instance.?.params[0].asPtr(*cy.Type);
     const val = ctx.args[0];
-    // A function that the host evaluates leaves its reference arguments to the call site (`matchGenericFuncCt`),
-    // an `EvalStr` among them. Releasing those here as well freed the string twice.
+    // The call site releases the reference arguments of a function that the host evaluates (`matchGenericFuncCt`),
+    // such as an `EvalStr`. Releasing them here too would free the string twice.
     defer if (!val_t.isObjectLike()) c.heap.destructValue2(val_t, val);
 
     var w = std.Io.Writer.Allocating.init(c.alloc);
@@ -479,7 +479,7 @@ pub fn init_type_eval(c: *cy.Chunk, ctx: *cy.BuiltinContext) !cy.TypeValue {
     const type_ = try cte.evalType(c, ctx.args[0]);
 
     if (node.type() != .init_lit) {
-        return c.reportErrorFmt("Expected init literal, found `{}`", &.{v(node.type())}, ctx.node);
+        return c.reportErrorFmt("Expected an initializer literal, found `{}`.", &.{v(node.type())}, ctx.node);
     }
 
     const init_n = node.cast(.init_lit);
@@ -500,7 +500,7 @@ pub fn init_type(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResult) !
     const type_ = try cte.evalType(c, ctx.args[0]);
 
     if (node.type() != .init_lit) {
-        return c.reportErrorFmt("Expected init literal, found `{}`", &.{v(node.type())}, ctx.node);
+        return c.reportErrorFmt("Expected an initializer literal, found `{}`.", &.{v(node.type())}, ctx.node);
     }
 
     const init_n = node.cast(.init_lit);
@@ -513,14 +513,14 @@ pub fn init_type(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResult) !
                     out.* = try c.semaTupleInit(type_, struct_t.fields(), init_n);
                     return;
                 } else {
-                    return c.reportError("Expected record initializer.", @ptrCast(init_n));
+                    return c.reportError("Expected an initializer with fields.", @ptrCast(init_n));
                 }
             }
             out.* = try c.semaInitStruct(struct_t, init_n);
             return;
         },
         .enum_t => {
-            return c.reportErrorFmt("Only enum members can be used as initializers.", &.{}, @ptrCast(init_n));
+            return c.reportErrorFmt("An enum value is one of its cases. An initializer cannot make one.", &.{}, @ptrCast(init_n));
         },
         // .hostobj => {
         //     if (type_sym.getMod().getSym("$initPairs") == null) {
@@ -580,24 +580,24 @@ pub fn load_(c: *cy.Chunk, cx: *cy.ConstEvalContext) !cy.TypeValue {
     const path = cx.args[0].asString();
     defer c.heap.release(cx.args[0]);
 
-    // The script reads at compile time with the host's authority. A host that keeps a script from C keeps it
-    // from the file system this way too. See `docs/decisions/project_meta_load_root.md`.
+    // The script reads at compile time with the host's authority. A host that denies C to a script with `deny_ffi`
+    // also denies it the file system here. See `docs/decisions/project_meta_load_root.md`.
     if (c.compiler.config.deny_ffi and !sema_expr.isBuiltinModuleNode(c, cx.node)) {
         return c.reportError("`meta.load` is not allowed. The host disabled C FFI for this script (`deny_ffi`), which also keeps it from reading files at compile time. Pass the file's contents to the script instead.", cx.node);
     }
     const root_path = std.Io.Dir.path.dirname(c.compiler.main_chunk.srcUri) orelse {
-        return c.reportError("Cannot determine root path.", cx.node);
+        return c.reportError("Cannot tell the directory of the main source.", cx.node);
     };
     if (std.Io.Dir.path.isAbsolute(path) or !pathStaysInside(path)) {
         return c.reportErrorFmt("`meta.load` reads files under the directory of the main source. `{}` leaves it. Copy the file next to the script, or pass its contents to the script.", &.{v(path)}, cx.node);
     }
     // A host can give a uri that is not a path (`scripts/turn.cy`, a URL). It has no directory to read from.
     if (!std.Io.Dir.path.isAbsolute(root_path)) {
-        return c.reportError("Cannot determine root path.", cx.node);
+        return c.reportError("Cannot tell the directory of the main source.", cx.node);
     }
     const io = stdx.io();
     var dir = std.Io.Dir.openDirAbsolute(io, root_path, .{}) catch |err| {
-        return c.reportErrorFmt("`meta.load` can not open the directory of the main source: {}.", &.{v(@errorName(err))}, cx.node);
+        return c.reportErrorFmt("`meta.load` cannot open the directory of the main source: {}.", &.{v(@errorName(err))}, cx.node);
     };
     defer dir.close(io);
 
@@ -605,10 +605,11 @@ pub fn load_(c: *cy.Chunk, cx: *cy.ConstEvalContext) !cy.TypeValue {
     if (dir.realPathFileAlloc(io, ".", c.alloc)) |root_real| {
         defer c.alloc.free(root_real);
         const file_real = dir.realPathFileAlloc(io, path, c.alloc) catch |err| {
-            return c.reportErrorFmt("`meta.load` can not read `{}`: {}.", &.{v(path), v(@errorName(err))}, cx.node);
+            return c.reportErrorFmt("`meta.load` cannot read `{}`: {}.", &.{v(path), v(@errorName(err))}, cx.node);
         };
         defer c.alloc.free(file_real);
-        // `/proj2/x` is not under `/proj`. A root that ends with a separator (`/`, `C:\\`) has it already.
+        // `/proj2/x` is not under `/proj`, so a separator must follow the root. A root such as `/` or `C:\\` already
+        // ends with one.
         const root_sep = root_real.len > 0 and std.Io.Dir.path.isSep(root_real[root_real.len - 1]);
         const inside = file_real.len > root_real.len and std.mem.startsWith(u8, file_real, root_real) and
             (root_sep or std.Io.Dir.path.isSep(file_real[root_real.len]));
@@ -616,15 +617,15 @@ pub fn load_(c: *cy.Chunk, cx: *cy.ConstEvalContext) !cy.TypeValue {
             return c.reportErrorFmt("`meta.load` reads files under the directory of the main source. `{}` leaves it. Copy the file next to the script, or pass its contents to the script.", &.{v(path)}, cx.node);
         }
     } else |err| {
-        // No real path on this platform (wasi): the path check above stands. Another failure would turn the check
-        // of symbolic links off, so it is an error.
+        // This platform has no real paths (wasi), so only the path check above applies. Any other failure is an error,
+        // because it would turn the check of symbolic links off.
         if (err != error.OperationUnsupported) {
-            return c.reportErrorFmt("`meta.load` can not open the directory of the main source: {}.", &.{v(@errorName(err))}, cx.node);
+            return c.reportErrorFmt("`meta.load` cannot open the directory of the main source: {}.", &.{v(@errorName(err))}, cx.node);
         }
     }
 
     const data = dir.readFileAlloc(io, path, c.alloc, .limited(1e9)) catch |err| {
-        return c.reportErrorFmt("`meta.load` can not read `{}`: {}.", &.{v(path), v(@errorName(err))}, cx.node);
+        return c.reportErrorFmt("`meta.load` cannot read `{}`: {}.", &.{v(path), v(@errorName(err))}, cx.node);
     };
     defer c.alloc.free(data);
 
@@ -632,7 +633,7 @@ pub fn load_(c: *cy.Chunk, cx: *cy.ConstEvalContext) !cy.TypeValue {
     return cy.TypeValue.init(c.sema.eval_str_t, str);
 }
 
-/// Whether the relative `path` stays inside its directory: a `..` never climbs above the start.
+/// Whether the relative `path` stays inside its directory, so that no `..` climbs above the start.
 fn pathStaysInside(path: []const u8) bool {
     var depth: usize = 0;
     var it = std.mem.tokenizeAny(u8, path, "/\\");
@@ -746,7 +747,7 @@ pub fn enum_name_eval(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     const value = ctx.args[0];
     const type_ = ctx.func.sig.params()[0].get_type();
     if (type_.kind() != .enum_t) {
-        return c.reportError("Expected enum type.", ctx.node);
+        return c.reportError("Expected an enum type.", ctx.node);
     }
     const case = type_.cast(.enum_t).getCaseByTag(@intCast(value.asUint()));
     return cy.TypeValue.init(ctx.func.sig.ret, try c.heap.init_eval_str(case.head.name()));
@@ -772,13 +773,14 @@ fn has_decl(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     defer c.heap.release(ctx.args[1]);
     const parent = try cy.cte.evalSym(c, parent_n);
     if (parent.type == .type_const) {
-        // The declarations are those of the type that the body returns: `S` in its own body is an error.
+        // The declarations are those of the type that the body returns, so the body is resolved first. Using `S` in its
+        // own body is an error.
         try cy.sema_type.resolve_type_const2(c, parent.cast(.type_const), parent_n);
     }
     const res = try c.getResolvedSym(parent, name, ctx.node);
     var has = res != null;
     if (!has) {
-        // An operator that a newtype takes from its field (`with Ops[`<`]`) is a declaration of the type too.
+        // An operator that a newtype takes from its field (`with Ops[`<`]`) also counts as a declaration of the type.
         if (parent.getStaticType()) |type_| {
             if (type_.kind() == .struct_t) {
                 for (0..@intFromEnum(cy.BinaryExprOp.dummy)) |i| {
@@ -869,14 +871,14 @@ pub fn type_fn_ret(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
         const ret = type_.cast(.func_sym).sig.ret;
         return cy.TypeValue.init(ctx.func.sig.ret, Value.initPtr(ret));
     } else {
-        return c.reportError("Expected funcptr type.", ctx.node);
+        return c.reportError("Expected a function pointer type.", ctx.node);
     }
 }
 
 pub fn type_struct_state_len(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     const type_ = ctx.args[0].asPtr(*cy.Type);
     if (type_.kind() != .struct_t) {
-        return c.reportError("Expected struct type.", ctx.node);
+        return c.reportError("Expected a struct type.", ctx.node);
     }
     const state_len = type_.cast(.struct_t).field_state_len;
     return cy.TypeValue.init(ctx.func.sig.ret, Value.initInt(@intCast(state_len)));
@@ -884,7 +886,7 @@ pub fn type_struct_state_len(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeVa
 
 pub fn type_name_rt(t: *cy.Thread) !C.Ret {
     if (!cy.Trace) {
-        return t.ret_panic("Requires `TRACE` mode.");
+        return t.ret_panic("This needs a build with `TRACE`.");
     }
 
     const ret = t.ret(cy.heap.Str);
@@ -924,8 +926,9 @@ pub fn type_of(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
         const res = try c.semaExpr(expr, .{});
         return cy.TypeValue.init(ctx.func.sig.ret, cy.Value.initPtr(res.type));
     }
-    // The expression is only looked at. Statements it lowers to (the hidden local of an `if` expression and its
-    // branches) go in a block behind `if false`, so they never run and its value is dropped where it ends.
+    // Only the type of the expression is needed, so the expression must not run. The statements it lowers to (such as
+    // the hidden local of an `if` expression and its branches) go in a block behind `if false`. The value is dropped at
+    // the end of that block.
     const block_id = try sema_local.pushBlock(c, expr);
     c.semaBlocks.items[block_id].type_of = true;
     const res = try c.semaExpr(expr, .{});
@@ -946,12 +949,12 @@ pub fn type_init(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     const name = ctx.args[0].asString();
     defer c.heap.release(ctx.args[0]);
     const res = try sema_local.lookupStaticIdent(c, name, ctx.node) orelse {
-        return c.reportErrorFmt("Could not find the symbol `{}`.", &.{v(name)}, ctx.node);
+        return c.reportErrorFmt("Cannot find the symbol `{}`.", &.{v(name)}, ctx.node);
     };
     switch (res) {
         .capture,
         .local => {
-            return c.reportErrorFmt("Expected type, found the local `{}`.", &.{v(name)}, ctx.node);
+            return c.reportErrorFmt("Expected a type, found the local `{}`.", &.{v(name)}, ctx.node);
         },
         .static => |sym| {
             // if (sym.type == .const_) {
@@ -963,7 +966,7 @@ pub fn type_init(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
             if (sym.type == .type) {
                 return cy.TypeValue.init(c.sema.type_t, cy.Value.initPtr(sym.cast(.type).type));
             } else {
-                return c.reportErrorFmt("Expected type, found `{}`.", &.{v(sym.type)}, ctx.node);
+                return c.reportErrorFmt("Expected a type, found `{}`.", &.{v(sym.type)}, ctx.node);
             }
         },
         .ct_var => |ct_var| {
@@ -983,11 +986,11 @@ const field_init = cy.heap.field_init;
 
 fn type_info2(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !cy.Value {
     const info_t = (try c.findResolvedType("meta.TypeInfo", node)).?;
-    // The cases and the info structs are declared when `TypeInfo` is resolved. A `type.info` call that is
-    // evaluated before anything else used the type (at the top level of a script) comes here first.
+    // Resolving `TypeInfo` declares its cases and the info structs. A `type.info` call at the top level of a script can
+    // be evaluated before anything else used `TypeInfo`, so it is resolved here.
     try sema_type.ensure_resolved_type(c, info_t, c.ast.null_node);
-    // The type itself, for the same reason: a struct read by a top-level `#info := type.info(T)` has no fields
-    // until it is resolved.
+    // Resolve the type itself for the same reason. A struct that a top-level `#info := type.info(T)` reads has no
+    // fields until it is resolved.
     try sema_type.ensure_resolved_type(c, type_, node);
     if (cy.types.errSetOf(type_) != null) {
         // A value of an error set is an `error`.
@@ -1257,13 +1260,13 @@ pub fn type_field(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     try sema_type.ensure_resolved_type(c, type_, ctx.node);
 
     if (type_.kind() != .struct_t) {
-        return c.reportError("Expected `struct` type.", ctx.node);
+        return c.reportError("Expected a `struct` type.", ctx.node);
     }
     const sym = type_.sym().getMod().getSym(name) orelse {
         return c.reportErrorFmt("No such field `{}`.", &.{v(name)}, ctx.node);
     };
     if (sym.type != .field) {
-        return c.reportError("Expected field.", ctx.node);
+        return c.reportError("Expected a field.", ctx.node);
     }
     const field = sym.cast(.field);
     const field_t = (try c.findResolvedType("meta.StructField", ctx.node)).?;
@@ -1310,7 +1313,7 @@ fn type_implements(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     const type_ = ctx.args[0].asPtr(*cy.Type);
     const trait_t = ctx.args[1].asPtr(*cy.Type);
     if (trait_t.kind() != .generic_trait) {
-        return c.reportError("Expected trait type.", ctx.node);
+        return c.reportError("Expected a trait type.", ctx.node);
     }
     const implements = try sema_type.implements(c, type_, trait_t.cast(.generic_trait), ctx.node);
     return cy.TypeValue.init(c.sema.bool_t, cy.Value.initBool(implements));
@@ -1333,7 +1336,7 @@ fn type_is_instance_of(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     const template_n = ctx.args[1].asPtr(*ast.Node);
     const sym = try cy.cte.evalSym(c, template_n);
     if (sym.type != .template) {
-        return c.reportError("Expected template symbol.", template_n);
+        return c.reportError("Expected a template.", template_n);
     }
     const template = sym.cast(.template);
     const is_instance = type_.isInstanceOf(template);
@@ -1343,7 +1346,7 @@ fn type_is_instance_of(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
 fn trace_retains(t: *cy.Thread) callconv(.c) C.Ret {
     const ret = t.ret(i64);
 
-    if (!cy.Trace) return t.ret_panic("Requires TRACE.");
+    if (!cy.Trace) return t.ret_panic("This needs a build with `TRACE`.");
 
     ret.* = t.heap.c.numRetains;
     return C.RetOk;
@@ -1352,7 +1355,7 @@ fn trace_retains(t: *cy.Thread) callconv(.c) C.Ret {
 fn trace_releases(t: *cy.Thread) callconv(.c) C.Ret {
     const ret = t.ret(i64);
 
-    if (!cy.Trace) return t.ret_panic("Requires TRACE.");
+    if (!cy.Trace) return t.ret_panic("This needs a build with `TRACE`.");
 
     ret.* = t.heap.c.numReleases;
     return C.RetOk;

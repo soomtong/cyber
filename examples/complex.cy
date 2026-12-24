@@ -112,7 +112,7 @@ fn parse_complex(text str) -> ?Complex:
             return none
     return Complex{re=re, im=im}
 
--- A result that is `none` (the inverse of 0) says why.
+-- The text of the result `c`, or the reason when it is `none` (the inverse of 0).
 fn or_none(c ?Complex) -> str:
     if c |v|:
         return str(v)

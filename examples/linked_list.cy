@@ -42,7 +42,8 @@ fn (&List[]) middle() -> ?T:
     head := self.head ?else return none
     return middle_node(head).value
 
--- A cursor that takes two steps for each step of another is at the end when the other is in the middle.
+-- The middle node. A cursor that takes two steps for each step of another is at the end when the other is in the
+-- middle.
 fn middle_node(head ^Node[%T]) -> ^Node[T]:
     slow := head
     fast := head

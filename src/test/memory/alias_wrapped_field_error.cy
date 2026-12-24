@@ -20,7 +20,7 @@ h := ^H{m=^M{xs={'a'}}}
 print(readw(V{w=W{p=&h.m.*}, s='x'}.w))
 
 --cytest: error
---CompileError: `h.m.*` borrows a place behind a reference inside a value whose field is passed, and the call can not check it while it runs. Keep the reference in a local first (`n := ...`), then borrow through it.
+--CompileError: `h.m.*` borrows a place behind a reference inside a value of which only a field is passed, so the call cannot check the borrow while it runs. Keep the reference in a local first (`n := ...`), then borrow through it.
 --
 --@MainPath():20:21:
 --print(readw(V{w=W{p=&h.m.*}, s='x'}.w))

@@ -20,7 +20,7 @@ t.eq(cy.Success, res.code)
 t.eq('`int` 123', vm.value_desc(res.val_t, res.value))
 
 -- A missing file is a compile error that names the path, and the session goes on. The resolver of the CLI reports
--- it ('Import path does not exist'), or its loader on wasi, where the resolver does not look at the file system.
+-- it ('The path ... does not exist.'), or its loader on wasi, where the resolver does not look at the file system.
 t.eq(cy.ErrorCompile, vm.eval('eval', "use nosuch 'nosuch.cy'", {persist_main=true}).code)
 t.assert(vm.compile_error_summary().starts_with('CompileError: '))
 t.assert(vm.compile_error_summary().contains('nosuch.cy`'))

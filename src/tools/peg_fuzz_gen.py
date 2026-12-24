@@ -11,12 +11,12 @@ LITS = ['a', 'b', 'ab', 'ba', 'x', '(', ')', ',', '=', '1', ' ', 'aa', '']
 CLASSES = ['[ab]', '[a-c]', '[^a]', '[%d]', '[_%a]', '[^,%s]', '[x1]', '[^()]', '[%l%d]', '[(),]']
 PERCENT = ['%d', '%a', '%s', '%w', '%x', '%l', '%u', '%p', '%D', '%S', '%A', '%W', '%nl']
 NAMES = ['n', 'm']
-# The last five are bytes that are not part of valid UTF-8 in any order: no byte here starts a sequence. LPeg counts
-# bytes and the module counts code points, and both count such a byte as one unit, so the answers still compare.
+# The last five bytes never form valid UTF-8, in any order, because no byte here starts a sequence. LPeg counts bytes
+# and the module counts code points, but both count such a byte as one unit, so the answers still compare.
 ALPHABET = b'aabbx(),=1 A_\x80\xbf\xc0\xf8\xff'
 
-# `caps` is what captures the expression may hold: 'all', 'none', or 'string' (inside a substitution capture,
-# where only string captures and named captures keep the comparison simple).
+# Returns a random expression. `caps` says which captures it may hold: 'all', 'none' or 'string'. 'string' is for the
+# inside of a substitution capture, where only string captures and named captures keep the comparison simple.
 def expr(depth, rules, caps):
     r = rnd.random()
     if depth > 4 or r < 0.22:
@@ -43,7 +43,7 @@ def expr(depth, rules, caps):
     if r < 0.905:
         return '{:' + rnd.choice(NAMES) + ': ' + expr(depth + 1, rules, 'none') + ' :}'
     if r < 0.92:
-        # A capture with the name of a capture inside it, then a back reference: it must see the outer one.
+        # A capture that holds a capture of the same name, then a back reference, which must see the outer capture.
         n = rnd.choice(NAMES)
         return ('{:' + n + ': ' + expr(depth + 1, rules, 'none') + ' {:' + n + ': ' + expr(depth + 1, rules, 'none')
                 + ' :} :} =' + n)
@@ -64,8 +64,8 @@ def grammar():
     if rnd.random() < 0.4:
         return expr(0, [], 'all'), ''
     rules = ['A', 'B', 'C', 'D'][:rnd.randint(1, 4)]
-    # A rule that is called from a substitution capture must follow its restriction, so rules hold no captures
-    # half of the time and string captures otherwise.
+    # A rule can be called from a substitution capture and must then follow the restriction on captures there.
+    # So the rules hold no captures half of the time and string captures otherwise.
     caps = rnd.choice(['none', 'string'])
     g = '\n'.join(r + ' <- ' + expr(1, rules, caps) for r in rules)
     return g, 'Z <- ' + ' / '.join(rules) + '\n' + g

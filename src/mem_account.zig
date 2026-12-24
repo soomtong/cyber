@@ -20,9 +20,9 @@ pub const MemAccount = struct {
     /// target (no 64-bit atomics on wasm32): read a difference of two counts with `-%`.
     allocated: std.atomic.Value(usize) = .init(0),
 
-    /// Allocations the host's allocator refused. A compile that fails while this moves leaves compiler state
-    /// that is not trusted again (`Compiler.alloc_failed`). A refused `resize` or `remap` is not counted, the
-    /// caller falls back to `alloc`.
+    /// The number of allocations that the host's allocator refused. When a compile fails and this count moved, the
+    /// compiler state is not trusted again (`Compiler.alloc_failed`). A refused `resize` or `remap` is not counted,
+    /// because the caller falls back to `alloc`.
     failed: std.atomic.Value(usize) = .init(0),
 
     pub fn allocator(self: *MemAccount) std.mem.Allocator {

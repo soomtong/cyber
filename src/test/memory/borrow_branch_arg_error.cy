@@ -9,7 +9,7 @@ k := 1
 print(f(if (k == 2) &y else &a[0], &&a))
 
 --cytest: error
---CompileError: Cannot pass an exclusive borrow of `a` with another argument that borrows `a`.
+--CompileError: Cannot pass an exclusive borrow of `a` together with another argument that borrows `a`.
 --
 --@MainPath():9:36:
 --print(f(if (k == 2) &y else &a[0], &&a))

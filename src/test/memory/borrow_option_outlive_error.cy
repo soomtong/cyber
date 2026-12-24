@@ -8,7 +8,7 @@ begin:
 print(o.?.a.*)
 
 --cytest: error
---CompileError: `o` can not outlive `y`.
+--CompileError: `o` cannot outlive `y`.
 --
 --@MainPath():7:9:
 --    o = View{a=&y}

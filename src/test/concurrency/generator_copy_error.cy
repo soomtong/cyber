@@ -3,7 +3,7 @@ generator fn gen() -> int:
 x := gen().*
 
 --cytest: error
---CompileError: Cannot copy `Generator[fn() -> int]`, type implements `NoCopy`.
+--CompileError: Cannot copy `Generator[fn() -> int]`: the type implements `NoCopy`.
 --
 --@MainPath():3:6:
 --x := gen().*

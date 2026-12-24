@@ -65,7 +65,7 @@ pub fn evalFuncBody(c: *cy.Chunk, stmts: []const *ast.Node, ret: *cy.Type, node:
     if (ret == c.sema.void_t) {
         return Value.Void;
     } else {
-        return c.reportErrorFmt("Inline eval: Expected return.", &.{}, node);
+        return c.reportErrorFmt("The body returned no value at compile time.", &.{}, node);
     }
 }
 
@@ -112,7 +112,7 @@ pub fn localDecl(c: *cy.Chunk, node: *ast.VarDecl) !void {
 pub fn localDecl2(c: *cy.Chunk, name: []const u8, val_t: *cy.Type, val: Value, node: *ast.Node) !void {
     const ctx = sema_resolve.getResolveContext(c);
     if (ctx.hasCtParam(name)) {
-        return c.reportErrorFmt("Redeclaration of compile-time variable `{}`.", &.{v(name)}, node);
+        return c.reportErrorFmt("The compile-time variable `{}` is already declared.", &.{v(name)}, node);
     }    
     try ctx.initCtVar2(c.alloc, name, val_t, val);
     try ctx.ct_locals.append(c.alloc, name);
@@ -130,7 +130,7 @@ pub fn switchStmt(c: *cy.Chunk, switch_stmt: *ast.SwitchBlock, req_ct_case: bool
             var case: *ast.CaseStmt = undefined;
             if (req_ct_case) {
                 if (ct_case.type() != .ct_stmt) {
-                    return c.reportErrorFmt("Expected compile-time `case` statement.", &.{}, ct_case);
+                    return c.reportErrorFmt("Expected a compile-time `case`.", &.{}, ct_case);
                 }
                 case = ct_case.cast(.ct_stmt).child.cast(.case_stmt);
             } else {
@@ -158,18 +158,18 @@ pub fn switchStmt(c: *cy.Chunk, switch_stmt: *ast.SwitchBlock, req_ct_case: bool
                     for (case.data.case.conds.slice()) |cond| {
                         if (cond.type() != .dot_lit) {
                             const targetTypeName = choice_t.base.name();
-                            return c.reportErrorFmt("Expected enum literal to match `{}`", &.{v(targetTypeName)}, @ptrCast(cond));
+                            return c.reportErrorFmt("Expected a case of `{}`, written as `.name`.", &.{v(targetTypeName)}, @ptrCast(cond));
                         }
                         const case_name = cond.cast(.dot_lit).as_dot_infer_name();
                         const choice_case = choice_t.getCase(case_name) orelse {
-                            return c.reportErrorFmt("Expected valid case.", &.{}, @ptrCast(cond));
+                            return c.reportErrorFmt("Expected a valid case.", &.{}, @ptrCast(cond));
                         };
                         if (tag == choice_case.val) {
                             const local_start = push_ct_block(c);
 
                             if (case.data.case.capture) |capture| {
                                 if (capture.type() != .ident) {
-                                    return c.reportErrorFmt("Expected variable identifier.", &.{}, @ptrCast(capture));
+                                    return c.reportErrorFmt("Expected a variable name.", &.{}, @ptrCast(capture));
                                 }
                                 const capturev = try c.heap.unwrapChoice(control.type, control.value, case_name);
                                 try localDecl2(c, capture.as_name(), choice_case.payload_t, capturev, capture);
@@ -191,10 +191,10 @@ pub fn switchStmt(c: *cy.Chunk, switch_stmt: *ast.SwitchBlock, req_ct_case: bool
                 if (ct_stmt.child.type() == .for_iter_stmt) {
                     const for_stmt = ct_stmt.child.cast(.for_iter_stmt);
                     if (for_stmt.stmts.len != 1) {
-                        return c.reportError("Expected 1 case statement.", case_n);
+                        return c.reportError("Expected one `case` statement.", case_n);
                     }
                     if (for_stmt.stmts.ptr[0].type() != .case_stmt) {
-                        return c.reportError("Expected 1 case statement.", case_n);
+                        return c.reportError("Expected one `case` statement.", case_n);
                     }
                     const for_case = for_stmt.stmts.ptr[0].cast(.case_stmt);
 
@@ -232,8 +232,8 @@ pub fn switchStmt(c: *cy.Chunk, switch_stmt: *ast.SwitchBlock, req_ct_case: bool
                         const value_t = next.type.cast(.option).child_t;
 
                         // NOTE: Only one variable before case block so avoid pushing another ct block.
-                        // The case is analyzed again with another value, as in a new ct block: what an overloaded call picked in
-                        // the last one is not kept (`sema_func.OverloadPickKey`).
+                        // The case is analyzed again with another value, as in a new ct block. What an overloaded
+                        // call picked in the last iteration is therefore not kept (`sema_func.OverloadPickKey`).
                         c.ct_block_gen +%= 1;
                         if (for_stmt.each) |each| {
                             const cx = sema_resolve.getResolveContext(c);
@@ -275,12 +275,12 @@ pub fn switchStmt(c: *cy.Chunk, switch_stmt: *ast.SwitchBlock, req_ct_case: bool
                             const enum_t = control.type.cast(.enum_t);
                             if (cond.type() != .dot_lit) {
                                 const targetTypeName = enum_t.base.name();
-                                return c.reportErrorFmt("Expected enum literal to match `{}`", &.{v(targetTypeName)}, @ptrCast(cond));
+                                return c.reportErrorFmt("Expected a case of `{}`, written as `.name`.", &.{v(targetTypeName)}, @ptrCast(cond));
                             }
 
                             const case_name = cond.cast(.dot_lit).as_dot_infer_name();
                             const enum_case = enum_t.getCase(case_name) orelse {
-                                return c.reportErrorFmt("Expected valid case.", &.{}, @ptrCast(cond));
+                                return c.reportErrorFmt("Expected a valid case.", &.{}, @ptrCast(cond));
                             };
                             exp = Value.initInt(@intCast(enum_case.val));
                         } else {
@@ -332,7 +332,7 @@ fn evalCase(c: *cy.Chunk, case: *ast.CaseStmt, captured_opt: ?cy.TypeValue, cb: 
 fn getCaseStmt(c: *cy.Chunk, stmt: *ast.Node, req_ct_case: bool) !*ast.CaseStmt { 
     if (req_ct_case) {
         if (stmt.type() != .ct_stmt) {
-            return c.reportErrorFmt("Expected compile-time `case` statement.", &.{}, stmt);
+            return c.reportErrorFmt("Expected a compile-time `case`.", &.{}, stmt);
         }
         return stmt.cast(.ct_stmt).child.cast(.case_stmt);
     } else {
@@ -348,7 +348,7 @@ fn getCaseStmt(c: *cy.Chunk, stmt: *ast.Node, req_ct_case: bool) !*ast.CaseStmt 
 pub fn forRangeStmt(c: *cy.Chunk, node: *ast.ForRangeStmt, cb: *const fn(*cy.Chunk, *ast.ForRangeStmt, ?*anyopaque) anyerror!bool, data: ?*anyopaque) !void {
     const start = try cte.evalTarget(c, node.start, c.sema.i64_t);
     if (start.type.kind() != .int) {
-        return c.reportErrorFmt("Expected integer.", &.{}, node.start);
+        return c.reportErrorFmt("Expected an integer.", &.{}, node.start);
     }
     const end = try cte.evalCheck(c, node.end, start.type);
     var step: i64 = 1;
@@ -480,7 +480,7 @@ fn fitAssignValue(c: *cy.Chunk, res: TypeValue, target_t: *cy.Type, node: *ast.N
     defer c.alloc.free(exp_name);
     const act_name = try c.sema.allocTypeName(res.type);
     defer c.alloc.free(act_name);
-    return c.reportErrorFmt("Expected type `{}`. Found `{}`.", &.{v(exp_name), v(act_name)}, node);
+    return c.reportErrorFmt("Expected type `{}`, found `{}`.", &.{v(exp_name), v(act_name)}, node);
 }
 
 /// Checks a compile-time vector index and returns the element address.
@@ -492,14 +492,15 @@ fn ct_vector_elem_ptr2(c: *cy.Chunk, elems: [*]u8, vector_t: *cy.types.Vector, i
     const idx_val = try evalCheck(c, idx_n, c.sema.i64_t);
     const idx = idx_val.value.asInt();
     if (idx < 0 or idx >= vector_t.n) {
-        return c.reportErrorFmt("Index out of bounds. Index `{}` is not in range `0..{}`.", &.{v(idx), v(vector_t.n)}, idx_n);
+        return c.reportErrorFmt("The index `{}` is out of bounds. It must be in the range `0..{}`.", &.{v(idx), v(vector_t.n)}, idx_n);
     }
     return elems + @as(usize, @intCast(idx))*vector_t.elem_t.size();
 }
 
-/// The bytes a reference value points to. The memory a compile-time `Ptr[T]` names is the compiler's, the host's
-/// memory, and a script makes one from an integer (`as[Ptr[T]] 4096`) or with pointer arithmetic, so it is read or
-/// written only when `trusted`: a compile-time host function made it (`EvalBuffer.@index_addr`, bounds checked) (N-41).
+/// The bytes that a reference value points to. A compile-time `Ptr[T]` points into the memory of the compiler, which is
+/// the host's memory, and a script can make one from an integer (`as[Ptr[T]] 4096`) or with pointer arithmetic. It is
+/// therefore read or written only when it is `trusted`: a compile-time host function made it
+/// (`EvalBuffer.@index_addr`, bounds checked) (N-41).
 fn ctRefBytes(c: *cy.Chunk, ref: TypeValue, trusted: bool, node: *ast.Node) ![*]u8 {
     if (ref.type.isPointer() and !trusted) {
         const name = try c.sema.allocTypeName(ref.type);
@@ -512,7 +513,8 @@ fn ctRefBytes(c: *cy.Chunk, ref: TypeValue, trusted: bool, node: *ast.Node) ![*]
     return ref.value.asBytes();
 }
 
-/// The element of a span at the index `idx_n`, as `Span.@index_addr` panics: 'Out of bounds.' at compile time.
+/// The address of the element of a span at the index `idx_n`. An index out of bounds is a compile error, where
+/// `Span.@index_addr` panics with 'Out of bounds.' at run time.
 fn ctSpanElemPtr(c: *cy.Chunk, span: TypeValue, idx_n: *ast.Node) ![*]u8 {
     const struct_t = span.type.cast(.struct_t);
     const elem_t = struct_t.fields()[0].type.getRefLikeChild().?;
@@ -524,10 +526,10 @@ fn ctSpanElemPtr(c: *cy.Chunk, span: TypeValue, idx_n: *ast.Node) ![*]u8 {
     const idx_val = try evalCheck(c, idx_n, c.sema.i64_t);
     const idx = idx_val.value.asInt();
     if (idx < 0 or idx >= len) {
-        return c.reportErrorFmt("Index out of bounds. Index `{}` is not in range `0..{}`.", &.{v(idx), v(len)}, idx_n);
+        return c.reportErrorFmt("The index `{}` is out of bounds. It must be in the range `0..{}`.", &.{v(idx), v(len)}, idx_n);
     }
-    // The fields of a span can be written (`{base=&n, length=100}`), so the elements are read only from a vector
-    // that the evaluation holds: the elements of a span literal (`initSpanLit`) or another temporary vector.
+    // A script can write the fields of a span (`{base=&n, length=100}`). The elements are therefore read only from a
+    // vector that the evaluation holds: the elements of a span literal (`initSpanLit`) or another temporary vector.
     const elem_size = elem_t.size();
     const byte_len = std.math.mul(usize, @as(usize, @intCast(len)), elem_size) catch std.math.maxInt(usize);
     if (!ctTempHolds(c, base, byte_len)) {
@@ -564,7 +566,7 @@ fn eval_assign(c: *cy.Chunk, left_n: *ast.Node, right_in: AssignRight, op_opt: ?
         .ident => {
             const name = left_n.as_name();
             const left = try sema_local.lookupStaticIdent(c, name, left_n) orelse {
-                return c.reportErrorFmt("Could not find the symbol `{}`.", &.{v(name)}, left_n);
+                return c.reportErrorFmt("Cannot find the symbol `{}`.", &.{v(name)}, left_n);
             };
             switch (left) {
                 .capture,
@@ -575,7 +577,7 @@ fn eval_assign(c: *cy.Chunk, left_n: *ast.Node, right_in: AssignRight, op_opt: ?
                     const var_t = ct_var.getType();
                     const right = try eval_assign_right(c, &rhs, rec_op, var_t);
                     // The right side can declare compile-time names (`x = switch c: case .a |v| => v`), which can
-                    // move the slots: look up the variable again.
+                    // move the slots, so the variable is looked up again.
                     const slot = sema_resolve.getResolveContext(c).ct_params.get(name).?;
                     if (var_t.is_cte_boxed() and slot.isVar()) {
                         // The new value takes the place of the old one, so a borrow of the local (`r := &p`) sees
@@ -599,7 +601,7 @@ fn eval_assign(c: *cy.Chunk, left_n: *ast.Node, right_in: AssignRight, op_opt: ?
             defer c.heap.destructValue(rec);
 
             const child_t = rec.type.getRefLikeChild() orelse {
-                return c.reportError("Expected reference type.", left_n);
+                return c.reportError("Expected a reference type.", left_n);
             };
             const dst = try ctRefBytes(c, rec, false, left_n);
             const right = try eval_assign_right(c, &rhs, rec_op, child_t);
@@ -639,9 +641,9 @@ fn eval_assign(c: *cy.Chunk, left_n: *ast.Node, right_in: AssignRight, op_opt: ?
     }
 }
 
-/// `a, b = b, a + b` and `a, b := 0, 1`, like `sema_assign.semaMultiStmt`: every right side that is not a literal is
-/// evaluated, from left to right, before the first store. A literal is evaluated at its store, so that it takes the
-/// type of its target.
+/// Evaluates `a, b = b, a + b` or `a, b := 0, 1`, like `sema_assign.semaMultiStmt`. Every right side that is not a
+/// literal is evaluated, from left to right, before the first store. A literal is evaluated at its store, so that it
+/// takes the type of its target.
 fn evalMultiStmt(c: *cy.Chunk, multi: *ast.MultiStmt) !void {
     const vals = try c.alloc.alloc(?TypeValue, multi.stmts.len);
     defer c.alloc.free(vals);
@@ -721,7 +723,7 @@ fn evalStmt(c: *cy.Chunk, ctx: EvalContext, stmt: *ast.Node) !EvalStmtResult {
                     if (block.type() == .elseif_block) {
                         const elseif_block = block.cast(.elseif_block);
                         if (elseif_block.unwrap) |unwrap| {
-                            return c.reportError("Unsupported: an `else` with a capture in a compile-time function.", unwrap);
+                            return c.reportError("An `else` with a capture is not supported in a compile-time function.", unwrap);
                         }
                         cond_res = try cte.evalCheck(c, elseif_block.cond, c.sema.bool_t);
                         if (cond_res.value.asBool()) {
@@ -769,8 +771,8 @@ pub fn eval(c: *cy.Chunk, node: *ast.Node) anyerror!TypeValue {
     return exprToValue(c, res, node);
 }
 
-/// The operand of a type operator that also takes values (`^T`, `!T`, `E!T`): evaluated like `eval`, but a
-/// function named like a builtin type names the type, as in other type positions (N-23).
+/// Evaluates the operand of a type operator that also takes values (`^T`, `!T`, `E!T`). It is evaluated like `eval`,
+/// but a function named like a builtin type names the type, as in other type positions (N-23).
 fn evalTypeOperand(c: *cy.Chunk, node: *ast.Node) anyerror!TypeValue {
     var res = try evalExpr(c, node, ExprCstr.initInfer());
     if (try builtinTypeOverFunc(c, res, node)) |type_| {
@@ -800,7 +802,7 @@ pub fn eval_check_template(c: *cy.Chunk, node: *ast.Node, template: *cy.sym.Temp
     if (!value.type.isInstanceOf(template)) {
         const type_name = try c.sema.allocTypeName(value.type);
         defer c.alloc.free(type_name);
-        return c.reportErrorFmt("Expected type instance of `{}`, found `{}`.", &.{v(template.head.name()), v(type_name)}, node);
+        return c.reportErrorFmt("Expected an instance of the template `{}`, found `{}`.", &.{v(template.head.name()), v(type_name)}, node);
     }
     return value;
 }
@@ -858,16 +860,16 @@ pub fn evalCompare(c: *cy.Chunk, type_: *cy.Type, a: Value, b: Value, node: *ast
     }
 }
 
-/// A call of a symbol at compile time. A choice case, `Shape.mid(7)`, is made here: `callSym` builds its
-/// runtime initializer.
+/// Calls a symbol at compile time. The value of a choice case, `Shape.mid(7)`, is made here, since `callSym` builds
+/// its runtime initializer.
 fn callSymCt(c: *cy.Chunk, sym: *cy.Sym, sym_node: *ast.Node, args: []*ast.Node, node: *ast.Node) !Expr {
     if (sym.type == .choice_case) {
         const case = sym.cast(.choice_case);
         if (case.payload_t == c.sema.void_t) {
-            return c.reportErrorFmt("Can not initialize choice member without a payload type.", &.{}, sym_node);
+            return c.reportErrorFmt("This choice case has no payload. Write it without `(...)`.", &.{}, sym_node);
         }
         if (args.len != 1) {
-            return c.reportErrorFmt("Expected only one payload argument for choice initializer. Found `{}`.", &.{v(args.len)}, sym_node);
+            return c.reportErrorFmt("A case with a payload takes one argument, found {}.", &.{v(args.len)}, sym_node);
         }
         try sema_local.referenceSym(c, sym, sym_node);
         const payload = try evalCheck(c, args[0], case.payload_t);
@@ -875,21 +877,21 @@ fn callSymCt(c: *cy.Chunk, sym: *cy.Sym, sym_node: *ast.Node, args: []*ast.Node,
         return Expr.initValue(TypeValue.init(case.type, value));
     }
     if (sym.type == .union_case) {
-        return c.reportErrorFmt("A `cunion` value can not be made at compile time.", &.{}, node);
+        return c.reportErrorFmt("A `cunion` value cannot be made at compile time.", &.{}, node);
     }
     if (sym.type == .userVar or sym.type == .hostVar) {
         // A call through a variable runs at run time: `const X = gf(1)` for `global gf fn(int) -> int`.
-        return c.reportErrorFmt("Expected compile-time value.", &.{}, node);
+        return c.reportErrorFmt("Expected a compile-time value.", &.{}, node);
     }
     const res = try sema_call.callSym(c, sym, sym_node, args, true, node);
     if (res.resType != .ct_value) {
-        return c.reportErrorFmt("Expected compile-time value.", &.{}, node);
+        return c.reportErrorFmt("Expected a compile-time value.", &.{}, node);
     }
     return Expr.initValue(res.data.ct_value);
 }
 
-/// The slot of a parameter of the function that is evaluated at compile time, when `node` names one that holds a
-/// value (not a type or a function symbol). Template and `#for` parameters are not given.
+/// The slot of the parameter that `node` names, of the function that is evaluated at compile time. Null when `node`
+/// names no parameter, or one that holds a type or a function symbol. Null for template and `#for` parameters too.
 fn funcParamSlot(c: *cy.Chunk, node: *ast.Node) ?*sema_resolve.CtParam {
     if (node.type() != .ident) return null;
     const ctx = sema_resolve.getResolveContext(c);
@@ -906,13 +908,14 @@ fn funcParamSlot(c: *cy.Chunk, node: *ast.Node) ?*sema_resolve.CtParam {
     return null;
 }
 
-/// The receiver of a method call when it is a field or an element of a compile-time local or parameter, directly or
-/// through a borrow (`self.p` in a `&&self` method): the value in place, borrowed. Only a boxed value (a struct, a
-/// vector, a choice) is a pointer to its bytes; null for any other receiver, which is evaluated as usual.
+/// Borrows in place the receiver of a method call that is a field or an element of a compile-time local or parameter,
+/// directly or through a borrow (`self.p` in a `&&self` method). This needs a boxed value (a struct, a vector, a
+/// choice), since only that is a pointer to its bytes. Returns null for any other receiver, which is evaluated as
+/// usual.
 fn evalRecvPlace(c: *cy.Chunk, node: *ast.Node) !?TypeValue {
     if (node.type() != .accessExpr and node.type() != .index_expr) return null;
-    // The shape is checked first, without evaluating an index: a receiver that is not a place is evaluated once, as
-    // usual (`a[c.inc()].x.fmt()` calls `inc` once).
+    // The shape is checked first, without evaluating an index, so that a receiver that is not a place is evaluated
+    // only once, as usual (`a[c.inc()].x.fmt()` calls `inc` once).
     if (try placeType(c, node) == null) return null;
     return evalPlace(c, node);
 }
@@ -989,9 +992,9 @@ fn evalPlace(c: *cy.Chunk, node: *ast.Node) !?TypeValue {
     }
 }
 
-/// A method that changes its receiver (`fn (&&T)`) on a constant or a part of one would change a copy, as at run
-/// time: 'Cannot exclusively borrow the constant `K`. ...'. A constant in a `const` initializer is not checked by the
-/// runtime analysis, so the evaluation checks it.
+/// Reports the call of a method that changes its receiver (`fn (&&T)`) on a constant or a part of one, as at run time:
+/// 'Cannot exclusively borrow the constant `K`. ...'. Such a method would change a copy. The runtime analysis does not
+/// check a constant in a `const` initializer, so the evaluation checks it.
 fn checkExBorrowConstRecv(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, rec_n: *ast.Node, node: *ast.Node) !void {
     var next: ?*cy.Func = func_sym.first;
     var ex = false;
@@ -1005,8 +1008,8 @@ fn checkExBorrowConstRecv(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, rec_n: *ast.N
     return checkExBorrowConst(c, rec_n);
 }
 
-/// An exclusive borrow of a constant or a part of one (`&&K`, `&&K.p`, or the receiver of a `&&self` method) would
-/// change a copy: 'Cannot exclusively borrow the constant `K`. ...'.
+/// Reports an exclusive borrow of a constant or a part of one (`&&K`, `&&K.p`, or the receiver of a `&&self` method),
+/// which would change a copy: 'Cannot exclusively borrow the constant `K`. ...'.
 fn checkExBorrowConst(c: *cy.Chunk, rec_n: *ast.Node) !void {
     // The names from the receiver down to its root, as `sema_borrow.checkExBorrowConst`: `m.K.p` of a module `m` is
     // `p`, `K`, `m`. A constant is not found behind an index.
@@ -1057,13 +1060,13 @@ fn checkExBorrowConst(c: *cy.Chunk, rec_n: *ast.Node) !void {
         whole = len == 0 and rec.type() == .accessExpr and rec.cast(.accessExpr).right == next_n;
     }
     const part = if (whole) "" else "a part of ";
-    return c.reportErrorFmt("Cannot exclusively borrow {}the constant `{}`. It is copied at each use; declare it with `global` to change it.", &.{v(part), v(name)}, rec_n);
+    return c.reportErrorFmt("Cannot exclusively borrow {}the constant `{}`, which is copied at each use. Declare it with `global` to change it.", &.{v(part), v(name)}, rec_n);
 }
 
-/// `&x` or `&&x` as a value: a borrow of a compile-time local or parameter, of a field or an element of one, or of a
-/// temporary that lives to the end of the statement (`id(&P{x=3})`). Null when the operand is a type: `&T` expands
-/// `Borrow[T]`. It is a value when the target is a borrow type, or when the operand is a local, a parameter, or a
-/// literal (N-40).
+/// Evaluates `&x` or `&&x` as a value: a borrow of a compile-time local or parameter, of a field or an element of one,
+/// or of a temporary that lives to the end of the statement (`id(&P{x=3})`). Returns null when the operand is a type,
+/// since `&T` expands `Borrow[T]`. The expression is a value when the target is a borrow type, or when the operand is a
+/// local, a parameter, or a literal (N-40).
 fn evalBorrowValue(c: *cy.Chunk, child_n: *ast.Node, ex: bool, opt_target: ?*cy.Type) !?Expr {
     const child = ungroupNode(child_n);
     var child_t: ?*cy.Type = null;
@@ -1088,8 +1091,8 @@ fn evalBorrowValue(c: *cy.Chunk, child_n: *ast.Node, ex: bool, opt_target: ?*cy.
     if (local_slot) |slot| {
         // A parameter is a variable once it is borrowed, as when it is assigned.
         if (!slot.isVar()) slot.* = sema_resolve.CtParam.initVar(.init(slot.getType(), slot.value));
-        // A text literal is an `EvalStr` in a compile-time local, and a `str` at run time: a borrow of the local
-        // makes it a `str` (`rds(&s)` or `r := &s` for `s := 'abc'`), so every borrow of it has one type.
+        // A text literal is an `EvalStr` in a compile-time local, and a `str` at run time. A borrow of the local
+        // makes it a `str` (`rds(&s)` or `r := &s` for `s := 'abc'`), so every borrow of the local has one type.
         if (slot.getType().id() == bt.EvalStr) {
             const str_t = c.sema.str_t;
             if (try evalFitTarget(c, .init(slot.getType(), slot.value), str_t, child)) |new| {
@@ -1189,10 +1192,10 @@ fn evalCallExpr(c: *cy.Chunk, call: *ast.CallExpr) !Expr {
             .sym => {
                 const sym = left.data.sym;
                 if (sym.type == .func) {
-                    return c.reportErrorFmt("Can not access function symbol `{}`.", &.{v(sym.name())}, callee.right);
+                    return c.reportErrorFmt("The function `{}` has no members.", &.{v(sym.name())}, callee.right);
                 }
                 if (sym.isValue()) {
-                    return c.reportErrorFmt("Unsupported.", &.{}, @ptrCast(call));
+                    return c.reportErrorFmt("This is not supported.", &.{}, @ptrCast(call));
                 }
 
                 // Look for sym under left module.
@@ -1249,7 +1252,7 @@ fn evalCallExpr(c: *cy.Chunk, call: *ast.CallExpr) !Expr {
         }
 
         const callee = try sema_local.lookupStaticIdent(c, name, node) orelse {
-            return c.reportErrorFmt("Could not find the symbol `{}`.", &.{v(name)}, node);
+            return c.reportErrorFmt("Cannot find the symbol `{}`.", &.{v(name)}, node);
         };
         switch (callee) {
             .capture,
@@ -1299,10 +1302,10 @@ fn evalCallExpr(c: *cy.Chunk, call: *ast.CallExpr) !Expr {
             .sym => {
                 const sym = callee.data.sym;
                 if (sym.type == .func) {
-                    return c.reportErrorFmt("Expected function `{}`.", &.{v(sym.name())}, call.callee);
+                    return c.reportErrorFmt("The function `{}` cannot be called this way at compile time.", &.{v(sym.name())}, call.callee);
                 }
                 if (sym.isValue()) {
-                    return c.reportErrorFmt("Unsupported.", &.{}, call.callee);
+                    return c.reportErrorFmt("This is not supported.", &.{}, call.callee);
                 }
                 return callSymCt(c, sym, call.callee, call.args.slice(), node);
             },
@@ -1384,7 +1387,7 @@ pub fn evalCall(c: *cy.Chunk, func: *cy.Func, args: []const Value, node: *ast.No
     // A host function without a compile-time body: `str.upper` runs only at run time.
     const name = try cy.sym.newFuncName(c.sema, c.alloc, func, .{ .from = c });
     defer c.alloc.free(name);
-    return c.reportErrorFmt("Inline eval: `{}` can not run at compile time.", &.{v(name)}, node);
+    return c.reportErrorFmt("`{}` cannot run at compile time.", &.{v(name)}, node);
 }
 
 pub const ExprCstr = struct {
@@ -1402,12 +1405,12 @@ pub const ExprCstr = struct {
     /// This only affects newly created types (instance types).
     resolve_new_type: bool = true,
 
-    /// A type that is built from the placeholder of an infer parameter (`Sema.infer_t`) is returned without
-    /// the check. The caller must look for it, see `template.resolveTemplateArgs`.
+    /// Whether a type that is built from the placeholder of an infer parameter (`Sema.infer_t`) is returned without
+    /// the check. The caller must look for the placeholder, see `template.resolveTemplateArgs`.
     pass_infer_placeholder: bool = false,
 
-    /// Whether `fit_target` includes the implicit casts between numbers. The right operand of an operator keeps its
-    /// type: which side converts depends on both (`evalFitNumbers`).
+    /// Whether `fit_target` includes the implicit casts between numbers. False for the right operand of an operator,
+    /// which keeps its type because the side that converts depends on both operands (`evalFitNumbers`).
     cast_number: bool = true,
 
     fn initTarget(type_: ?*cy.Type) ExprCstr {
@@ -1473,7 +1476,7 @@ pub fn exprToValue(c: *cy.Chunk, expr: Expr, node: *ast.Node) !TypeValue {
             const sym = expr.data.sym;
             switch (sym.type) {
                 .userVar => {
-                    return c.reportErrorFmt("Cannot reference runtime variable at compile-time.", &.{}, node);
+                    return c.reportErrorFmt("The value of a global variable is not known at compile time.", &.{}, node);
                 },
                 .func => {
                     const func_sym = sym.cast(.func);
@@ -1525,7 +1528,7 @@ pub fn exprToValue(c: *cy.Chunk, expr: Expr, node: *ast.Node) !TypeValue {
                     }
                 },
             }
-            return c.reportErrorFmt("Unsupported conversion to compile-time value: {}", &.{v(sym.type)}, node);
+            return c.reportErrorFmt("This cannot be converted to a compile-time value: {}.", &.{v(sym.type)}, node);
         },
     }
 }
@@ -1552,7 +1555,7 @@ fn deriveCtExprSym(c: *cy.Chunk, expr: Expr, node: *ast.Node) !*cy.Sym {
             }
             const type_n = try c.sema.allocTypeName(expr.data.value.type);
             defer c.alloc.free(type_n);
-            return c.reportErrorFmt("Can not derive symbol from compile-time value: {}", &.{v(type_n)}, node);
+            return c.reportErrorFmt("Cannot get a symbol from a compile-time value of the type `{}`.", &.{v(type_n)}, node);
         },
     }
 }
@@ -1603,16 +1606,16 @@ fn deriveCtExprType(c: *cy.Chunk, expr: Expr, node: *ast.Node) !*cy.Type {
     }
     return deriveCtExprType2(c, expr) catch |err| {
         if (err == error.TemplateSym) {
-            return c.reportErrorFmt("Expected a type symbol. `{}` is a type template and must be expanded to a type first.", &.{
+            return c.reportErrorFmt("Expected a type. `{}` is a type template and must be expanded to a type first.", &.{
                 v(expr.data.sym.name())}, node);
         } else if (err == error.BadSym) {
             const sym = expr.data.sym;
-            return c.reportErrorFmt("Can not derive type from `{}`. Found `{}`.", &.{
+            return c.reportErrorFmt("Expected a type, but `{}` is a `{}`.", &.{
                 v(sym.name()), v(sym.type)}, node);
         } else if (err == error.BadValue) {
             const type_n = try c.sema.allocTypeName(expr.data.value.type);
             defer c.alloc.free(type_n);
-            return c.reportErrorFmt("Can not derive type from compile-time value: {}", &.{v(type_n)}, node);
+            return c.reportErrorFmt("Cannot get a type from a compile-time value of the type `{}`.", &.{v(type_n)}, node);
         } else {
             return err;
         }
@@ -1674,18 +1677,19 @@ pub fn evalFitTarget(c: *cy.Chunk, tval: TypeValue, target_t: *cy.Type, node: *a
     return null;
 }
 
-/// `evalFitTarget`, and then the implicit casts between numbers, as at runtime (N-152). In the exact pass of an
-/// overloaded call, the argument itself is not converted. A constant that is expanded in runtime code
-/// (`ct_inline.value`) is not cast here: it keeps its type, for the overload and the operator that it is given to.
+/// Fits `tval` to `target_t` like `evalFitTarget`, and then tries the implicit casts between numbers, as at runtime
+/// (N-152). In the exact pass of an overloaded call, the argument itself is not converted. A constant that is expanded
+/// in runtime code (`ct_inline.value`) is not cast here. It keeps its type for the overload and the operator that it is
+/// given to.
 fn evalFitNumber(c: *cy.Chunk, tval: TypeValue, target_t: *cy.Type, node: *ast.Node) !?Value {
     if (try evalFitTarget(c, tval, target_t, node)) |new| return new;
     if (c.ct_exact_arg == node) return null;
     return evalNumberCast(tval, target_t, true);
 }
 
-/// A function named like a builtin type, such as `fn float()` of the `random` module, in a type position: the
-/// position names the builtin type (`fn float() -> float`, `[4]int`), since a function is never the type that a
-/// declaration means there.
+/// The builtin type that `node_` names when `expr` is a function of the same name in a type position, such as
+/// `fn float()` of the `random` module. The position names the builtin type (`fn float() -> float`, `[4]int`), since a
+/// function is never the type that a declaration means there.
 fn builtinTypeOverFunc(c: *cy.Chunk, expr: Expr, node_: *ast.Node) !?*cy.Type {
     var node = node_;
     // `(float)`: a group evaluates its child (N-25).
@@ -1799,16 +1803,16 @@ fn evalExpr2(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!Expr {
         defer c.alloc.free(exp_name);
         const act_name = try c.sema.allocTypeName(res_val.type);
         defer c.alloc.free(act_name);
-        return c.reportErrorFmt("Expected type `{}`. Found `{}`.", &.{v(exp_name), v(act_name)}, node);
+        return c.reportErrorFmt("Expected type `{}`, found `{}`.", &.{v(exp_name), v(act_name)}, node);
     }
     // The copy of a compile-time variable is not returned.
     if (res.kind == .ct_var) c.heap.destructValue(res_val);
     return res;
 }
 
-/// Reports at `node` the limit of compile-time memory (`Heap.reserve`) that ended an evaluation with `err`, the
-/// first time the error passes an expression: the innermost expression that was evaluated. Returns `err` for
-/// any other error.
+/// Reports at `node` the limit of compile-time memory (`Heap.reserve`) that ended an evaluation with `err`. This
+/// happens the first time the error passes an expression, so `node` is the innermost expression that was evaluated.
+/// Returns `err` for any other error.
 pub fn reportEvalMemory(c: *cy.Chunk, err: anyerror, node: ?*ast.Node) anyerror {
     if (err != error.OutOfMemory) return err;
     const limit = c.heap.eval_limit_hit;
@@ -1845,7 +1849,7 @@ fn scopeRecvOverload(fsym: *cy.sym.FuncSym) bool {
     return false;
 }
 
-/// Keeps a temporary value until the end of the statement (`Compiler.ct_temps`), or frees it now if it can not be kept.
+/// Keeps a temporary value until the end of the statement (`Compiler.ct_temps`), or frees it now if it cannot be kept.
 fn keepCtTemp(c: *cy.Chunk, tv: TypeValue) void {
     _ = keepCtTempSlot(c, tv) catch {};
 }
@@ -1916,10 +1920,10 @@ const Expr = struct {
 
 fn getStructField(c: *cy.Chunk, struct_t: *cy.types.Struct, name: []const u8, node: *ast.Node) !cy.types.Field {
     const field_sym = struct_t.base.sym().getMod().getSym(name) orelse {
-        return c.reportErrorFmt("Inline eval: No such field `{}`.", &.{v(name)}, node);
+        return c.reportErrorFmt("No such field `{}`.", &.{v(name)}, node);
     };
     if (field_sym.type != .field) {
-        return c.reportErrorFmt("Inline eval: `{}` is not a field.", &.{v(name)}, node);
+        return c.reportErrorFmt("`{}` is not a field.", &.{v(name)}, node);
     }
     return struct_t.fields()[field_sym.cast(.field).idx];
 }
@@ -1936,17 +1940,17 @@ pub fn evalInitStruct(c: *cy.Chunk, struct_t: *cy.types.Struct, init_lit: *ast.I
     try c.listDataStack.resize(c.alloc, c.listDataStack.items.len + struct_t.fields_len);
     defer c.listDataStack.items.len = fieldsDataStart;
 
-    // Initially set to NullId so missed mappings are known from a linear scan.
+    // Initially set to null so that a linear scan finds the fields without an initializer.
     const fieldNodes = c.listDataStack.items[fieldsDataStart..];
     @memset(fieldNodes, .{ .node = null });
 
     for (init_lit.args.slice()) |arg| {
         if (arg.type() != .keyValue) {
-            return c.reportError("Expected key value pair.", arg);
+            return c.reportError("Expected a key and a value.", arg);
         }
         const pair = arg.cast(.keyValue);
         const fieldName = pair.key.nameOrNull() orelse {
-            return c.reportError("Expected field name.", pair.key);
+            return c.reportError("Expected a field name.", pair.key);
         };
         const info = try sema_access.checkSymInitField(c, @ptrCast(sym), fieldName, pair.key);
         fieldNodes[info.idx] = .{ .node = pair.value };
@@ -1973,7 +1977,7 @@ pub fn evalInitStruct(c: *cy.Chunk, struct_t: *cy.types.Struct, init_lit: *ast.I
                 try c.valueStack.append(c.alloc, arg.value);
             } else {
                 if (!struct_t.cstruct) {
-                    return c.reportErrorFmt("Initialization requires the field `{}`.", &.{v(struct_t.fields_ptr[i].sym.head.name())}, node);
+                    return c.reportErrorFmt("The field `{}` has no default value and must be initialized.", &.{v(struct_t.fields_ptr[i].sym.head.name())}, node);
                 }
                 const arg = try evalCZero(c, fields[i].type, node);
                 try c.valueStack.append(c.alloc, arg);
@@ -2012,8 +2016,8 @@ pub fn initPartialVector(c: *cy.Chunk, vector_t: *cy.types.PartialVector, init_n
     return Expr.initValue2(&vector_t.base, Value.initPtr(arr));
 }
 
-/// A span literal (`first({4, 5})`) borrows a temporary vector of its elements that lives to the end of the
-/// statement, as at run time (N-40).
+/// Evaluates a span literal (`first({4, 5})`). The span borrows a temporary vector of its elements that lives to the
+/// end of the statement, as at run time (N-40).
 fn initSpanLit(c: *cy.Chunk, span_t: *cy.Type, init_n: *ast.InitLit) !Expr {
     const elem_t = span_t.cast(.struct_t).fields()[0].type.getRefLikeChild().?;
     const vec_t = try sema.getVectorType(c, elem_t, @intCast(init_n.args.len));
@@ -2068,7 +2072,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
                 target_t = try eval_type2(c, false, target);
             } else {
                 target_t = opt_target orelse {
-                    return c.reportError("Expected target type for auto cast.", node);
+                    return c.reportError("Cannot tell the target type of `as`. Write it: `as[T] x`.", node);
                 };
             }
 
@@ -2117,13 +2121,13 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
                     } else if (src_bits > target_t.size() * 8) {
                         const src = expr.value.as_raw_lit(src_bits);
                         if (src > cy.value.ones(target_t.size() * 8)) {
-                            return c.reportError("Loss of bits when casting integer to pointer.", node);
+                            return c.reportError("The integer does not fit the pointer.", node);
                         }
                         return Expr.initValue2(target_t, Value.initRaw(src));
                     }
                 }
             }
-            return c.reportError("Unsupported auto cast.", node);
+            return c.reportError("This `as` conversion is not supported.", node);
         },
         .if_expr => {
             const if_expr = node.cast(.if_expr);
@@ -2137,11 +2141,11 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
             }
         },
         .undef_lit => {
-            return c.reportErrorFmt("Undefined values are not allowed at compile-time.", &.{}, node);
+            return c.reportErrorFmt("An undefined value is not allowed at compile time.", &.{}, node);
         },
         .noneLit => {
             const target_t = opt_target orelse {
-                return c.reportErrorFmt("Could not determine optional type for `none`.", &.{}, node);
+                return c.reportErrorFmt("Cannot tell the type of `none` here. Write the option type.", &.{}, node);
             };
             if (target_t.kind() == .option) {
                 const option_t = target_t.cast(.option);
@@ -2156,7 +2160,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
             if (target_t.isPointer()) {
                 return Expr.initValue2(target_t, Value.initPtr(null));
             }
-            return c.reportErrorFmt("Cannot infer `none`. Expected `Option` target type.", &.{}, node);
+            return c.reportErrorFmt("Cannot tell the type of `none` here. Expected an `Option` target type.", &.{}, node);
         },
         .init_expr => {
             const init_expr = node.cast(.init_expr);
@@ -2349,7 +2353,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
                 if (target_t.kind() == .enum_t) {
                     try sema_type.ensure_resolved_type(c, target_t, node);
                     const case = target_t.cast(.enum_t).getCase(name) orelse {
-                        return c.reportErrorFmt("Could not infer `{}` enum case from `{}`.", &.{v(target_t.name()), v(name)}, node);
+                        return c.reportErrorFmt("The enum `{}` has no case `{}`.", &.{v(target_t.name()), v(name)}, node);
                     };
                     return Expr.initValue(.{
                         .type = target_t,
@@ -2447,7 +2451,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
 
             const ctx = sema_resolve.getResolveContext(c);
             if (ctx.infer_param == .ret) {
-                return c.reportErrorFmt("`%{}` can not be declared in a return type. Declare it in a parameter (`%{} type`) instead.", &.{v(name), v(name)}, node);
+                return c.reportErrorFmt("`%{}` cannot be declared in a return type. Declare it in a parameter (`%{} type`) instead.", &.{v(name), v(name)}, node);
             }
             if (ctx.infer_param == .bound) {
                 // Matching a call. The parameter is known once an argument bound it.
@@ -2463,12 +2467,12 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
             if (ctx.type == .func and ctx.data.func.instance != null) {
                 // Resolving variant func.
                 const res = try sema_local.lookupStaticIdent(c, name, node) orelse {
-                    return c.reportErrorFmt("Could not find the symbol `{}`.", &.{v(name)}, node);
+                    return c.reportErrorFmt("Cannot find the symbol `{}`.", &.{v(name)}, node);
                 };
                 switch (res) {
                     .capture,
                     .local => {
-                        return c.reportErrorFmt("Expected compile-time expression.", &.{}, node);
+                        return c.reportErrorFmt("Expected an expression that is known at compile time.", &.{}, node);
                     },
                     .static => |sym| {
                         return Expr.initSym(sym);
@@ -2497,7 +2501,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
             if (option.type.kind() != .option) {
                 const name = try c.sema.allocTypeName(option.type);
                 defer c.alloc.free(name);
-                return c.reportErrorFmt("Expected `Option` type, found `{}`.", &.{v(name)}, node);
+                return c.reportErrorFmt("Expected an `Option` type, found `{}`.", &.{v(name)}, node);
             }
 
             const option_t = option.type.cast(.option);
@@ -2518,7 +2522,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
             const choice_t = choice.type.cast(.choice);
             const name = unwrap.right.as_name();
             const case = choice_t.getCase(name) orelse {
-                return c.reportErrorFmt("Choice case `{}` does not exist.", &.{v(name)}, unwrap.right);
+                return c.reportErrorFmt("The choice has no case `{}`.", &.{v(name)}, unwrap.right);
             };
 
             const tag = choice.value.asPtr(*i64).*;
@@ -2527,7 +2531,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
                 return Expr.initValue2(case.payload_t, res);
             } else {
                 const act = choice_t.getCaseByTag(@intCast(tag));
-                return c.reportErrorFmt("Expected choice tag `{}`, found `{}`.", &.{v(name), v(act.head.name())}, unwrap.right);
+                return c.reportErrorFmt("Expected the choice to hold the case `{}`, found `{}`.", &.{v(name), v(act.head.name())}, unwrap.right);
             }
         },
         .switchExpr => {
@@ -2538,7 +2542,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
             var mut_ctx = EvalContextAndResult{ .ctx = eval_ctx, .res = .{ .ret = false, .ret_value = undefined } };
             try switchStmt(c, block, false, switchExprCaseInner, &mut_ctx, opt_target);
             if (!mut_ctx.res.ret) {
-                return c.reportError("Expected expression value.", node);
+                return c.reportError("Expected the `switch` expression to give a value.", node);
             }
             return Expr.initValue2(mut_ctx.ctx.ret, mut_ctx.res.ret_value);
         },
@@ -2549,7 +2553,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
             defer c.heap.destructValue(rec);
 
             const child_t = rec.type.getRefLikeChild() orelse {
-                return c.reportError("Expected reference type.", node);
+                return c.reportError("Expected a reference type.", node);
             };
             const res = try c.heap.copyValue3(child_t, try ctRefBytes(c, rec, false, node));
             return Expr.initValue2(child_t, res);
@@ -2595,13 +2599,13 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
                                     const elem_t = instance.params[0].asPtr(*cy.Type);
                                     const idxv = try evalTarget(c, index_expr.args.ptr[0], c.sema.i64_t);
                                     if (idxv.type.kind() != .int) {
-                                        return c.reportError("Expected integer.", index_expr.args.ptr[0]);
+                                        return c.reportError("Expected an integer.", index_expr.args.ptr[0]);
                                     }
                                     // Only a `^RawBuffer` that the evaluation made, not a `Ptr` (N-41).
                                     const buf: *cy.heap.RawBuffer = @ptrCast(@alignCast(try ctRefBytes(c, rec, false, index_expr.left)));
                                     const idx_i = idxv.value.asInt();
                                     if (idx_i < 0 or idx_i >= buf.len) {
-                                        return c.reportErrorFmt("Index out of bounds. Index `{}` is not in range `0..{}`.", &.{v(idx_i), v(buf.len)}, index_expr.args.ptr[0]);
+                                        return c.reportErrorFmt("The index `{}` is out of bounds. It must be in the range `0..{}`.", &.{v(idx_i), v(buf.len)}, index_expr.args.ptr[0]);
                                     }
                                     const src = buf.getElemPtr(@intCast(idx_i), elem_t.size());
 
@@ -2632,10 +2636,10 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
                             const res = try c.heap.copyValue3(child_t, try ctRefBytes(c, addr, trusted, node));
                             return Expr.initValue2(child_t, res);
                         } else {
-                            return c.reportErrorFmt("Expected `Ptr`, `Borrow` return type for `@index_addr`.", &.{}, node);
+                            return c.reportErrorFmt("Expected `@index_addr` to return a `Ptr` or `Borrow` type.", &.{}, node);
                         }
                     }
-                    return c.reportErrorFmt("Inline eval: Cannot index receiver.", &.{}, index_expr.args.ptr[0]);
+                    return c.reportErrorFmt("Cannot index this receiver at compile time.", &.{}, index_expr.args.ptr[0]);
                 },
                 .func => {
                     return c.reportErrorFmt("TODO func", &.{}, index_expr.left);
@@ -2651,7 +2655,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
                         const new = try cy.template.expandTemplateFuncForArgs(c, template, index_expr.args.slice(), node);
                         return Expr.initFunc(new);
                     } else {
-                        return c.reportErrorFmt("Unsupported expand expression.", &.{}, node);
+                        return c.reportErrorFmt("This expression cannot be expanded.", &.{}, node);
                     }
                 },
             }
@@ -2674,7 +2678,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
             defer c.heap.destructValue(child);
 
             if (child.type.id() != bt.Type) {
-                return c.reportErrorFmt("Expected child type. Cannot lift values during const evaluation.", &.{}, node);
+                return c.reportErrorFmt("Expected a type. A value cannot be lifted during const evaluation.", &.{}, node);
             }
             // Expanded with the evaluated child. Expanding from `ref.child` would evaluate it again, and every
             // level of `^^^T` would double the work (N-22).
@@ -2687,7 +2691,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
         },
         .unwrap_res => {
             // `Box[f()!]`: a value unwrapped where a type is expected. `Box[A!T]` and `Box[A!%T]` are result types.
-            return c.reportErrorFmt("`!` unwraps a result and can not be evaluated here. A result type is written `E!T`, `!T` or `E!%T` in a parameter type.", &.{}, node);
+            return c.reportErrorFmt("`!` unwraps a result and cannot be evaluated here. A result type is written `E!T`, `!T` or `E!%T` in a parameter type.", &.{}, node);
         },
         .error_union => {
             const eu = node.cast(.error_union);
@@ -2738,7 +2742,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
 
             // A name that is a keyword is written in backticks: `Action.`return``.
             if (access_expr.right.type() != .ident and access_expr.right.type() != .raw_string_lit) {
-                return c.reportErrorFmt("Expected identifier.", &.{}, access_expr.right);
+                return c.reportErrorFmt("Expected a name.", &.{}, access_expr.right);
             }
             const name = access_expr.right.declName();
             switch (parent.kind) {
@@ -2816,7 +2820,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
         },
         else => {},
     }
-    return c.reportErrorFmt("Unsupported compile-time expression: `{}`", &.{v(node.type())}, node);
+    return c.reportErrorFmt("This compile-time expression is not supported: `{}`.", &.{v(node.type())}, node);
 }
 
 /// The name of the local `const` whose value is evaluated, when `name` is a local of the function around it.
@@ -2832,9 +2836,9 @@ fn localConstReadsLocal(c: *cy.Chunk, name: []const u8) ?[]const u8 {
 fn eval_ident(c: *cy.Chunk, name: []const u8, node: *ast.Node) !Expr {
     const res = try sema_local.lookupStaticIdent(c, name, node) orelse {
         if (localConstReadsLocal(c, name)) |const_name| {
-            return c.reportErrorFmt("The constant `{}` is known at compile time, so it can not read the local `{}`. Declare it with `{} := ...`.", &.{v(const_name), v(name), v(const_name)}, node);
+            return c.reportErrorFmt("The constant `{}` is known at compile time, so it cannot read the local `{}`. Declare it with `{} := ...`.", &.{v(const_name), v(name), v(const_name)}, node);
         }
-        return c.reportErrorFmt("Could not find the symbol `{}`.", &.{v(name)}, node);
+        return c.reportErrorFmt("Cannot find the symbol `{}`.", &.{v(name)}, node);
     };
     switch (res) {
         .capture,
@@ -2989,13 +2993,13 @@ fn eval_un_expr(c: *cy.Chunk, opt_target: ?*cy.Type, unary: *ast.Unary) !Expr {
         },
         else => {},
     }
-    return c.reportErrorFmt("Unsupported compile-time expression: `{}`", &.{v(node.type())}, node);
+    return c.reportErrorFmt("This compile-time expression is not supported: `{}`.", &.{v(node.type())}, node);
 }
 
-/// The bytes of a compile-time `EvalStr` or `str`.
-/// A `str` at compile time has the methods of a string literal (`EvalStr`): `s.len()` and `s[i]` for a `str` parameter
-/// or a `&str` receiver, where `str.len` runs only at run time. A literal names a `str` method that it lacks as itself:
-/// `'ab'.upper()` goes on to `str.upper`, which reports that it can not run at compile time. Returns a new value that
+/// Converts the receiver `recv` between `str` and `EvalStr` for the method `name`. A `str` at compile time has the
+/// methods of a string literal (`EvalStr`): `s.len()` and `s[i]` work for a `str` parameter or a `&str` receiver,
+/// although `str.len` runs only at run time. A literal becomes a `str` for a method that `EvalStr` lacks:
+/// `'ab'.upper()` goes on to `str.upper`, which reports that it cannot run at compile time. Returns a new value that
 /// the caller destroys, or null to call on `recv` as it is.
 fn strRecvForCt(c: *cy.Chunk, recv: TypeValue, name: []const u8, node: *ast.Node) !?TypeValue {
     const is_str = recv.type.id() == bt.Str or
@@ -3012,6 +3016,7 @@ fn strRecvForCt(c: *cy.Chunk, recv: TypeValue, name: []const u8, node: *ast.Node
     return null;
 }
 
+/// The bytes of a compile-time `EvalStr` or `str`.
 fn ctStrBytes(val: TypeValue) []const u8 {
     if (val.type.id() == bt.EvalStr) return val.value.as_eval_str();
     return val.value.asPtr(*cy.heap.Str).slice();
@@ -3036,11 +3041,11 @@ fn eval_bin_expr2(c: *cy.Chunk, left: cy.TypeValue, left_n: *ast.Node, right: cy
     return callFuncSym(c, func_sym, &args, &.{}, node);
 }
 
-/// The compile-time form of the operators of the built-in number types. Both operands have the same type. The value
-/// is the one the instructions give at runtime: a `Raw` integer wraps at its width, `/` truncates, `>>` is a logical
-/// shift, a shift of 64 or more gives 0, and `**` of integers is `Int.**`. Where the runtime panics,
-/// on `/` and `%` of integers by zero and on a signed result that does not fit ('Integer overflow.'), this is a
-/// compile error. Returns null for any other type or operator.
+/// Evaluates an operator of the built-in number types. Both operands have the same type. The value is the one that the
+/// instructions give at runtime: a `Raw` integer wraps at its width, `/` truncates, `>>` is a logical shift, a shift of
+/// 64 or more gives 0, and `**` of integers is `Int.**`. Where the runtime panics, this is a compile error: `/` and `%`
+/// of integers by zero, and a signed result that does not fit ('Integer overflow.'). Returns null for any other type or
+/// operator.
 fn evalNumberOp(c: *cy.Chunk, left: TypeValue, right: TypeValue, op: cy.BinaryExprOp, node: *ast.Node) !?TypeValue {
     const l = left.value;
     const r = right.value;
@@ -3116,8 +3121,8 @@ fn evalIntOp(comptime T: type, c: *cy.Chunk, type_: *cy.Type, l: T, r: T, op: cy
     return TypeValue.init(type_, evalIntValue(type_, @as(U, @bitCast(res))));
 }
 
-/// `Int.**`: a negative exponent gives 0 except for a base of 1, and of -1 with an exponent of -1. Null when the
-/// result does not fit.
+/// The value of `Int.**`. A negative exponent gives 0 except for a base of 1, and of -1 with an exponent of -1. Null
+/// when the result does not fit.
 pub fn evalIntPow(comptime T: type, base: T, exp: T) ?T {
     if (exp < 0) {
         if (base == 1 and exp == -1) return 1;
@@ -3204,9 +3209,9 @@ fn evalIntParts(tval: TypeValue) ?EvalIntParts {
     };
 }
 
-/// The compile-time form of the implicit casts between numbers (`sema_lit.semaFitTarget`): an integer to a float,
-/// `f32` to `float`, and an integer to a wider one. A signed integer sign extends to `Int[W]`, and any integer zero
-/// extends to `Raw[W]`, or keeps its bits at the same width. Returns null for any other pair of types. With
+/// Casts a number to `target_t` where the runtime has an implicit cast (`sema_lit.semaFitTarget`): an integer to a
+/// float, `f32` to `float`, and an integer to a wider one. A signed integer sign extends to `Int[W]`, and any integer
+/// zero extends to `Raw[W]`, or keeps its bits at the same width. Returns null for any other pair of types. With
 /// `to_float` false, the casts to a float are left out.
 fn evalNumberCast(tval: TypeValue, target_t: *cy.Type, to_float: bool) ?Value {
     switch (target_t.id()) {
@@ -3255,11 +3260,11 @@ fn evalIntToFloat(comptime F: type, tval: TypeValue) ?F {
     };
 }
 
-/// Gives the operands of a number operator one type, like `sema_expr.semaBinExpr` does at runtime: the right
-/// operand converts to the type of the left one, and when it can not, the left one converts to the type of the right
-/// one. `n * 2.5` is `2.5 * n`, and `a * n` with `a i8` is `int`. A bitwise operator does not convert to a float, and
-/// a comparison does not convert a signed integer to a raw one (the zero extension turns -1 into a large number). A
-/// pair that no implicit cast joins is the type error of the right operand.
+/// Gives the operands of a number operator one type, like `sema_expr.semaBinExpr` does at runtime. The right operand
+/// converts to the type of the left one. When it cannot, the left one converts to the type of the right one. `n * 2.5`
+/// is `2.5 * n`, and `a * n` with `a i8` is `int`. A bitwise operator does not convert to a float, and a comparison
+/// does not convert a signed integer to a raw one (the zero extension turns -1 into a large number). When no implicit
+/// cast joins the pair, a type error is reported at the right operand.
 fn evalFitNumbers(c: *cy.Chunk, left: *TypeValue, right: *TypeValue, right_n: *ast.Node, op: cy.BinaryExprOp) !void {
     if (left.type.id() == right.type.id()) return;
     const to_float = switch (op) {
@@ -3285,7 +3290,7 @@ fn evalFitNumbers(c: *cy.Chunk, left: *TypeValue, right: *TypeValue, right_n: *a
     defer c.alloc.free(exp_name);
     const act_name = try c.sema.allocTypeName(right.type);
     defer c.alloc.free(act_name);
-    return c.reportErrorFmt("Expected type `{}`. Found `{}`.", &.{v(exp_name), v(act_name)}, right_n);
+    return c.reportErrorFmt("Expected type `{}`, found `{}`.", &.{v(exp_name), v(act_name)}, right_n);
 }
 
 /// An integer, a raw integer that is not a name (`symbol`, `error`), or a float.
@@ -3298,7 +3303,8 @@ fn isEvalNumberType(type_: *cy.Type) bool {
     };
 }
 
-/// The right operand of a number operator. Its type is a hint: `evalFitNumbers` checks the pair.
+/// Evaluates the right operand of a number operator. The type `left_t` of the left one is only a hint, since
+/// `evalFitNumbers` checks the pair.
 fn evalNumberRight(c: *cy.Chunk, left_t: *cy.Type, right_n: *ast.Node) !TypeValue {
     var right_cstr = ExprCstr.init_check(left_t);
     right_cstr.pass_infer_placeholder = true;
@@ -3307,9 +3313,9 @@ fn evalNumberRight(c: *cy.Chunk, left_t: *cy.Type, right_n: *ast.Node) !TypeValu
     return exprToValue(c, try evalExpr(c, right_n, right_cstr), right_n);
 }
 
-/// The operands of a comparison or a number operator, where a number literal expression takes the type of the other one, on
-/// either side (`7 / 2 + f`, `f + 7 / 2`), as `sema_expr.semaLeftToFloat` and `sema_expr.fitIntLitLeft` do. The one on the
-/// right had an integer type as its hint.
+/// Gives a number literal expression in a comparison or a number operator the type of the other operand, on either side
+/// (`7 / 2 + f`, `f + 7 / 2`), as `sema_expr.semaLeftToFloat` and `sema_expr.fitIntLitLeft` do. A literal on the right
+/// was evaluated with an integer type as its hint.
 fn evalFitLit(c: *cy.Chunk, left: *TypeValue, left_n: *ast.Node, right: *TypeValue, right_n: *ast.Node, op: cy.BinaryExprOp) !void {
     if (sema_lit.isLitTarget(right.type) and left.type.id() == bt.I64 and sema_lit.numberLit(left_n) == .int and
         sema_lit.numberLit(right_n) == null)
@@ -3397,7 +3403,7 @@ fn eval_bin_expr(c: *cy.Chunk, opt_target: ?*cy.Type, left_n: *ast.Node, op: ast
                 const union_t = try cy.sema_err.unionTypes(c, left.value.asPtr(*cy.Type), left_n, right_t, right_n);
                 return TypeValue.init(c.sema.type_t, Value.initPtr(union_t));
             }
-            // An operand that is the placeholder of an infer parameter: a value parameter of a type alias
+            // The operand is the placeholder of an infer parameter: a value parameter of a type alias
             // that is not known yet (`[N + 1]T`). The result is not known either.
             if (cy.template.isInferPlaceholder(left)) {
                 return TypeValue.init(c.sema.type_t, Value.initPtr(c.sema.infer_t));
@@ -3426,8 +3432,8 @@ fn eval_bin_expr(c: *cy.Chunk, opt_target: ?*cy.Type, left_n: *ast.Node, op: ast
                     const res = try c.heap.init_eval_str_concat(l, r, ascii);
                     return TypeValue.init(c.sema.eval_str_t, res);
                 }
-                // Two `str` values (`s + s` with a parameter `s str`): the runtime `str.+` is a host function that
-                // the evaluator can not call.
+                // Two `str` values (`s + s` with a parameter `s str`) are joined here. The runtime `str.+` is a host
+                // function that the evaluator cannot call.
                 if (r_id == bt.Str and left.type.id() == bt.Str) {
                     const l = ctStrBytes(left);
                     const r = ctStrBytes(right);
@@ -3467,14 +3473,14 @@ fn eval_bin_expr(c: *cy.Chunk, opt_target: ?*cy.Type, left_n: *ast.Node, op: ast
     }
 }
 
-/// A slice literal evaluated at compile time, as in `const names = []str{'a', 'b'}`. Its value would be expanded at
-/// each use, but copies of a slice share one buffer, so writes through one would show in the others. The fix turns
-/// the slice type into a fixed array of the same length.
+/// Reports a slice literal that is evaluated at compile time, as in `const names = []str{'a', 'b'}`. Its value would be
+/// expanded at each use, but copies of a slice share one buffer, so writes through one copy would show in the others.
+/// The fix turns the slice type into a fixed array of the same length.
 fn reportSliceConst(c: *cy.Chunk, init_expr: *ast.InitExpr) !void {
     return reportSliceConst2(c, init_expr.left.cast(.slice_type), init_expr.lit.args.len, @ptrCast(init_expr));
 }
 
-/// `const names []str = {'a', 'b'}`: the same error at the declared type.
+/// Reports the error of `reportSliceConst` at the declared type, for `const names []str = {'a', 'b'}`.
 pub fn reportSliceConstType(c: *cy.Chunk, slice_n: *ast.SliceType, right: *ast.Node) !void {
     if (right.type() != .init_lit) {
         return reportSliceConst2(c, slice_n, null, @ptrCast(slice_n));
@@ -3485,11 +3491,11 @@ pub fn reportSliceConstType(c: *cy.Chunk, slice_n: *ast.SliceType, right: *ast.N
 fn reportSliceConst2(c: *cy.Chunk, slice_n: *ast.SliceType, opt_len: ?usize, node: *ast.Node) !void {
     const elem = c.nodeString(slice_n.child);
     const n = opt_len orelse {
-        return c.reportErrorFmt("A slice cannot be a constant: its copies share one buffer. Use a fixed array `[N]{}`, or `global` for a value that changes.", &.{v(elem)}, node);
+        return c.reportErrorFmt("A slice cannot be a constant, because its copies share one buffer. Use a fixed array `[N]{}`, or `global` for a value that changes.", &.{v(elem)}, node);
     };
     const fix_text = try std.fmt.allocPrint(c.alloc, "[{}]", .{n});
     defer c.alloc.free(fix_text);
-    return c.reportErrorFix("A slice cannot be a constant: its copies share one buffer. Use a fixed array `[{}]{}`, or `global` for a value that changes.", &.{v(n), v(elem)}, node, .{
+    return c.reportErrorFix("A slice cannot be a constant, because its copies share one buffer. Use a fixed array `[{}]{}`, or `global` for a value that changes.", &.{v(n), v(elem)}, node, .{
         .pos = slice_n.pos,
         .end_pos = slice_n.child.pos(),
         .text = fix_text,
@@ -3630,7 +3636,7 @@ pub fn evalCZero(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !Value {
                     if (!struct_t.cstruct) {
                         const name = try c.sema.allocTypeName(type_);
                         defer c.alloc.free(name);
-                        return c.reportErrorFmt("Unsupported zero initializer for `{}`. Can only zero initialize a `cstruct` type.", &.{v(name)}, node);
+                        return c.reportErrorFmt("Cannot initialize `{}` with zeros.", &.{v(name)}, node);
                     }
 
                     const fields = struct_t.fields();
@@ -3682,7 +3688,7 @@ pub fn evalCZero(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !Value {
             }
             const name = try c.sema.allocTypeName(type_);
             defer c.alloc.free(name);
-            return c.reportErrorFmt("Unsupported zero initializer for `{}`.", &.{v(name)}, node);
+            return c.reportErrorFmt("Cannot initialize `{}` with zeros.", &.{v(name)}, node);
         },
     }
 }

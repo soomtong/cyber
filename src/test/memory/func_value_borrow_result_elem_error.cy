@@ -8,7 +8,7 @@ fs := {first}
 print(fs[0](&l).*)
 
 --cytest: error
---CompileError: A call of a function value can not return a borrow: the result is not tied to an argument. Call the function by its name.
+--CompileError: A call of a function value cannot return a borrow, because the result is not tied to an argument. Call the function by its name.
 --
 --@MainPath():8:7:
 --print(fs[0](&l).*)

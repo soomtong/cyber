@@ -5,7 +5,7 @@ fn hash[K Any](key K) -> int:
 x := hash[Shape]
 
 --cytest: error
---CompileError: Expected a value type for the parameter. `Shape` is a trait.
+--CompileError: Expected the type of a value for the parameter. `Shape` is a trait.
 --
 --@MainPath():3:20:
 --fn hash[K Any](key K) -> int:

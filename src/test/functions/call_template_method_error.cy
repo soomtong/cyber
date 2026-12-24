@@ -7,7 +7,7 @@ fn Foo[] :: bar(self):
 Foo.bar()
 
 --cytest: error
---CompileError: `bar` was declared as a template instance function. Expand the template first.
+--CompileError: The function `bar` belongs to the instances of a template. Expand the template first.
 --
 --@MainPath():7:5:
 --Foo.bar()

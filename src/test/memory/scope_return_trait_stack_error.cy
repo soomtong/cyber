@@ -16,7 +16,7 @@ h := mk('a')
 print(f(&h.*)[0])
 
 --cytest: error
---CompileError: Expected to return a borrow from the same scope as `o`.
+--CompileError: The returned borrow must point to what the `scope` parameter `o` borrows.
 --
 --@MainPath():14:5:
 --    return d.items()

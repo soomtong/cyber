@@ -19,7 +19,7 @@ if true:
 print(r.*)
 
 --cytest: error
---CompileError: `r` can not outlive `h`.
+--CompileError: `r` cannot outlive `h`.
 --
 --@MainPath():18:13:
 --        r = q

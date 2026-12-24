@@ -155,18 +155,17 @@ typedef struct CLResolverParams {
     /// The unresolved URI.
     CLBytes uri;
 
-    // Buffer to write a dynamic the result to.
+    // Buffer that the resolver writes the resolved URI to.
     char* buf;
     size_t bufLen;
 } CLResolverParams;
 
-// Given the current module's resolved URI and the "to be" imported module specifier,
-// set `params.resUri`, `params.resUriLen`, and return true.
-// If the result uri is dynamic, write to `params.buf` to build the uri and set `params.resUri` to `params.buf`.
-// If the result uri is a shared reference, `params.buf` does not need to be used.
-// Return false if the uri can not be resolved.
-// Most embedders do not need a resolver and can rely on the default resolver which
-// simply returns `params.spec` without any adjustments.
+// Resolves the module specifier `params.uri`, which the module `params.curUri` imports, to the URI of a module.
+// Write the resolved URI to `params.buf`, set `*res_uri_len` to its length in bytes, and return true. The buffer holds
+// `params.bufLen` bytes, and no null terminator is needed.
+// Return false if the URI cannot be resolved or does not fit in the buffer.
+// Most embedders do not need a resolver and can rely on the default resolver, which copies `params.uri` to
+// `params.buf` without any change.
 typedef bool (*CLResolverFn)(CLVM* vm, CLResolverParams params, size_t* res_uri_len);
 
 typedef bool (*CLDlResolverFn)(CLVM* vm, CLBytes uri, CLBytes* out);
@@ -176,7 +175,7 @@ typedef bool (*CLDlResolverFn)(CLVM* vm, CLBytes uri, CLBytes* out);
 typedef void (*CLModuleOnLoadFn)(CLVM* vm, CLSym* mod);
 
 // Callback invoked just before the module is destroyed.
-// This could be used to cleanup (eg. release) injected symbols from `CLPostLoadModuleFn`,
+// This could be used to cleanup (eg. release) injected symbols from `CLModuleOnLoadFn`.
 typedef void (*CLModuleOnDestroyFn)(CLVM* vm, CLSym* mod);
 
 typedef enum {
@@ -194,9 +193,11 @@ typedef enum {
 } CLBindFuncKind;
 
 typedef struct CLBindFunc {
-    // CLHostFn or CLCtFn
+    // The function that `kind` asks for: a `CLHostFn` for `CL_BIND_FUNC_VM`, a `CLConstEvalFn` for
+    // `CL_BIND_FUNC_CONST_EVAL`, a `CLBuiltinFn` for `CL_BIND_FUNC_BUILTIN`. Not used for `CL_BIND_FUNC_DECL`.
     const void* ptr;
-    // CLCtEvalFn
+    // Optional function that evaluates a call at compile time: a `CLBuiltinEvalFn` for `CL_BIND_FUNC_BUILTIN`, a
+    // `CLConstEvalFn` for `CL_BIND_FUNC_VM` and `CL_BIND_FUNC_DECL`. Not used for `CL_BIND_FUNC_CONST_EVAL`.
     const void* ptr2;
     CLBindFuncKind kind;
 } CLBindFunc;
@@ -256,8 +257,8 @@ typedef struct CLLoaderResult {
 } CLLoaderResult;
 
 // Given the resolved import specifier of the module, return the module source code.
-// After a failed compile the next `use` of a module that the failed compile loaded first calls it again for that
-// module. Return the same source for the same module.
+// Return the same source for the same module. The loader can be called again for a module: when the compile that was
+// the first to load it fails, the next `use` of the module calls the loader again.
 typedef bool (*CLModuleLoaderFn)(CLVM* vm, CLSym* mod, CLBytes resolved_uri, CLLoaderResult* res);
 
 // Handler for printing. The builtin `print` would invoke this.
@@ -298,7 +299,7 @@ typedef struct CLEvalConfig {
     bool persist_main;
 
     /// Reject raw pointers (`Ptr[T]`, `PtrSpan[T]`) in every chunk that is not a standard module.
-    /// An expression of such a type is a compile error, so an untrusted script can not build or dereference
+    /// An expression of such a type is a compile error, so an untrusted script cannot build or dereference
     /// an arbitrary address. The core library keeps using raw pointers internally. Default false.
     bool deny_raw_ptrs;
 
@@ -308,8 +309,8 @@ typedef struct CLEvalConfig {
 
     /// Reject C FFI in every chunk that is not a standard module: `#[extern]` on a function, a global or a
     /// function type, and `use c` (`#c.bind_lib`, `#c.include`, `#c.flag`) are compile errors. A script then
-    /// reaches native code only through host functions. Creating a `cy.VM` panics, since a nested VM does not
-    /// get the host's loader or these options. Default false.
+    /// reaches native code only through host functions. Creating a `cy.VM` also panics, because a nested VM would
+    /// not get the host's loader or these options. Default false.
     bool deny_ffi;
 } CLEvalConfig;
 
@@ -398,36 +399,37 @@ CLVM* cl_vm_initx(CLAllocator allocator);
 
 // Create a new VM that takes all of its memory from the functions of the host, including the `CLVM` object.
 // `cl_vm_deinit` returns every block.
-// To bound the memory of a script use `cl_vm_set_memory_limit` and not an `alloc` that returns NULL: a limit
-// ends the script alone, in an `OutOfMemory` panic. An `alloc` that returns NULL during an eval fails that eval
-// (see `cl_vm_eval`), and while the VM is created it makes `cl_vm_init_mem` return NULL, after every block
-// was returned.
+// To bound the memory of a script, use `cl_vm_set_memory_limit` and not an `alloc` that returns NULL. A limit only
+// ends the script, with an `OutOfMemory` panic. An `alloc` that returns NULL during an eval fails that eval (see
+// `cl_vm_eval`). If it returns NULL while the VM is created, every block is returned and `cl_vm_init_mem` returns
+// NULL.
 CLVM* cl_vm_init_mem(CLMemFuncs funcs);
 
 // Deinitializes the VM and frees all memory associated with it. Any operation on `vm` afterwards is undefined.
 void cl_vm_deinit(CLVM* vm);
 
-// The allocator the VM allocates with. It counts every byte for `cl_vm_memory_used` on top of the allocator
-// given to `cl_vm_initx`, so memory taken from it must be returned to it and not to the host's allocator.
-// It is freed by `cl_vm_deinit`.
+// Returns the allocator that the VM allocates with. It wraps the allocator given to `cl_vm_initx` and counts every
+// byte for `cl_vm_memory_used`, so memory taken from it must be returned to it and not to the host's allocator.
+// `cl_vm_deinit` frees it.
 CLAllocator cl_vm_allocator(CLVM* vm);
 CLThread* cl_vm_main_thread(CLVM* vm);
 
 CLResolverFn cl_vm_resolver(CLVM* vm);
 void cl_vm_set_resolver(CLVM* vm, CLResolverFn resolver);
-// The null string when the uri does not resolve or there is no memory. Must be freed with `cl_vm_freeb`.
+// Returns the resolved uri, which must be freed with `cl_vm_freeb`. Returns the null string when the uri does not
+// resolve or there is no memory.
 CLBytes cl_vm_resolve(CLVM* vm, CLBytes uri);
 
 // This is only relevant for binding dynamic libs.
 void cl_vm_set_dl_resolver(CLVM* vm, CLDlResolverFn resolver);
 
-// The default module resolver. It returns `spec`.
+// The default module resolver. It copies `params.uri` to `params.buf` and does not check `params.bufLen`.
 bool cl_default_resolver(CLVM* vm, CLResolverParams params, size_t* res_uri_len);
 
 CLModuleLoaderFn cl_vm_get_loader(CLVM* vm);
 void cl_vm_set_loader(CLVM* vm, CLModuleLoaderFn loader);
 
-// The default module loader. It knows how to load the `builtins` module.
+// The default module loader. It loads the modules that have a `cl_mod_bind_*` function, such as `core` and `math`.
 bool cl_default_loader(CLVM* vm, CLSym* mod, CLBytes resolved_uri, CLLoaderResult* res);
 
 CLPrintFn cl_vm_printer(CLVM* vm);
@@ -444,17 +446,19 @@ CLCompileConfig clDefaultCompileConfig(void);
 // finished: `cl_vm_reset_pending` is then true and the next `cl_vm_eval` or `cl_vm_validate` resets again.
 void cl_vm_reset(CLVM* vm);
 
-/// Whether the next `cl_vm_eval` or `cl_vm_validate` starts from a reset VM, like `cl_vm_reset`: persisted locals,
-/// declarations and `use` imports of earlier evals are then gone. True after the first compile of the VM (or the
-/// first since a reset) failed, and after an allocation failed in the compiler or while main locals were carried
-/// over. A compile error in a later eval keeps the session and leaves this false. Ask after an eval that did not
+/// Whether the next `cl_vm_eval` or `cl_vm_validate` starts from a reset VM, like after `cl_vm_reset`. The persisted
+/// locals, declarations and `use` imports of earlier evals are then gone. True in these cases:
+/// - The first compile of the VM, or the first since a reset, failed.
+/// - An allocation failed in the compiler or while main locals were carried over.
+/// A compile error in a later eval keeps the session and leaves this false. Call it after an eval that did not
 /// return `CL_SUCCESS` to know whether the session has to be set up again.
 bool cl_vm_reset_pending(CLVM* vm);
 
-// Evalutes the source code and returns the result code.
+// Evaluates the source code and returns the result code.
 // Subsequent evals will reuse the same compiler and runtime state.
-// On `CL_SUCCESS`, `res` holds the value that `fn main() -> T` returned, or with `persist_main` the value of
-// the script's last statement if that is a bare expression. `res->res_t` is `CL_TYPE_VOID` when there is no value.
+// On `CL_SUCCESS`, `res` holds the value that `fn main() -> T` returned. For a source without `main`, it holds the
+// value of the last statement if `persist_main` is on and that statement is a bare expression. `res->res_t` is
+// `CL_TYPE_VOID` when there is no value.
 // On any other result code `res` is not set.
 // When the allocator of the VM fails during an eval, the eval returns an error and the VM can be used again:
 // - In the compiler: `CL_ERROR_COMPILE`. The summary names `OutOfMemory` or `WriteFailed`, or it is empty without
@@ -465,19 +469,19 @@ bool cl_vm_reset_pending(CLVM* vm);
 // - In the bookkeeping after the run (the result, the persisted locals): `CL_ERROR_UNKNOWN`, with no summary.
 CLResultCode cl_vm_eval(CLVM* vm, CLBytes src, CLEvalResult* res);
 
-// The VM owns the value in `res`. It is released by the next eval, by `cl_vm_reset`, by `cl_vm_deinit` or by
-// `cl_vm_release_result`, and `res->res` is not valid after that.
+// Like `cl_vm_eval`, but accepts a `uri` and EvalConfig.
 //
-// Accepts a `uri` and EvalConfig.
+// The VM owns the value in `res`. The next eval, `cl_vm_reset`, `cl_vm_deinit` or `cl_vm_release_result` releases
+// it, and `res->res` is not valid after that.
 CLResultCode cl_vm_evalx(CLVM* vm, CLBytes uri, CLBytes src, CLEvalConfig config, CLEvalResult* res);
 
 // -----------------------------------
 // [ Suspended evals and host futures ]
 // -----------------------------------
 //
-// `Future[T].await()` on the main thread returns from the eval with `CL_AWAIT` when the future is not completed
-// and no spawned thread completes it. The eval is suspended: its stack, its locals and the fuel that is left
-// stay as they are. The host completes the future and calls `cl_vm_resume`, as often as the eval awaits:
+// `Future[T].await()` on the main thread makes the eval return `CL_AWAIT` when the future is not completed and no
+// spawned thread completes it. The eval is then suspended: its stack, its locals and the fuel that is left stay as
+// they are. The host completes the future and calls `cl_vm_resume`. It repeats this as often as the eval awaits:
 //
 //     CLResultCode r = cl_vm_evalx(vm, uri, src, config, &res);
 //     while (r == CL_AWAIT) {
@@ -487,19 +491,23 @@ CLResultCode cl_vm_evalx(CLVM* vm, CLBytes uri, CLBytes src, CLEvalConfig config
 //         r = cl_vm_resume(vm, &res);
 //     }
 //
-// The await can be at any call depth and in the body of a generator. It can not be inside a function that a
+// The await can be at any call depth and in the body of a generator. It cannot be inside a function that a
 // host function called (`panic: Cannot await across a host call.`) or in a spawned thread.
-// An await inside a fiber does not suspend the eval: it suspends the fiber, and the script goes on in the
-// context that resumed it. The eval is suspended when the root context waits: with an `await` of its own,
-// with `Future.wait_any`, or with `Fiber.wait_ready()`, which waits for the futures of all suspended fibers.
+//
+// An await inside a fiber suspends the fiber and not the eval: the script goes on in the context that resumed the
+// fiber. The eval is suspended when the root context (the code outside of any fiber) waits: with an `await` of its
+// own, with `Future.wait_any`, or with `Fiber.wait_ready()`, which waits for the futures of all suspended fibers.
+//
 // While an eval is suspended, `cl_vm_eval*`, `cl_vm_validate` and `cl_vm_compile*` return `CL_ERROR_SUSPENDED`.
 // `cl_vm_reset` and `cl_vm_deinit` abandon the suspended eval first.
-// All of these functions are called from the thread that runs the evals of the VM. A future is not completed
-// from another thread.
+//
+// Call all of these functions from the thread that runs the evals of the VM. Do not complete a future from another
+// thread.
 
-// Creates a pending future for a host function to return. `future_t` is a `Future[T]` type, from
-// `cl_find_type(vm, CL_BYTES("Future[int]"))` once a script has named that type (the declaration of the host
-// function does). Call it from a host function on the main thread, and write the result to the return slot:
+// Creates a pending future for a host function to return. `future_t` is a `Future[T]` type. Get it with
+// `cl_find_type(vm, CL_BYTES("Future[int]"))` once a script has named that type, as the declaration of the host
+// function does. Call `cl_future_new` from a host function on the main thread, and write the result to the return
+// slot:
 //
 //     CLValue* ret = cl_thread_ret(t, sizeof(CLValue));
 //     CLFuture* f = cl_future_new(t, future_t, request_id);
@@ -514,60 +522,68 @@ CLResultCode cl_vm_evalx(CLVM* vm, CLBytes uri, CLBytes src, CLEvalConfig config
 // return the same address. Futures that the host did not create have the tag 0, so give no request that tag.
 //
 // The host does not have to keep the pointer: `cl_vm_pending_future` and `cl_vm_pending_futures` hand out the
-// futures to complete, and those are alive. Only a host that completes a future the eval is not waiting for at
-// that moment keeps its pointer, and then it retains it: `cl_thread_retain(t, (CLValue)(uintptr_t)f)`.
-// It gives the reference back with `cl_thread_release` after it completed the future, or when the eval ends
-// with `CL_SUCCESS`. When the eval ends with `CL_ERROR_PANIC` or `CL_ERROR_INTERRUPT`, or is dropped with
+// futures to complete, and those are alive. Keep the pointer only to complete a future that the eval is not waiting
+// for at that moment, and then retain the future: `cl_thread_retain(t, (CLValue)(uintptr_t)f)`.
+// Give the reference back with `cl_thread_release` after completing the future, or when the eval ends with
+// `CL_SUCCESS`. When the eval ends with `CL_ERROR_PANIC` or `CL_ERROR_INTERRUPT`, or is dropped with
 // `cl_vm_abandon` or `cl_vm_reset`, the heap of the eval is freed together with every future in it, retained
-// or not: the host then forgets its pointers and does not release them.
+// or not. The host must then forget its pointers and not release them.
 CLFuture* cl_future_new(CLThread* t, CLType* future_t, uint64_t tag);
 
-// The tag that `cl_future_new` gave the future. 0 for a future that the host did not create (one of a spawned
-// thread, or of the script's own `FutureResolver`).
+// Returns the tag that `cl_future_new` gave the future. It is 0 for a future that the host did not create: the
+// future of a spawned thread or of the script's own `FutureResolver`.
 uint64_t cl_future_tag(CLFuture* future);
 
-// Completes a pending future with a value. `value` points to a `T`, which is copied (`sizeof` the type as host
-// functions return it: 8 bytes for an `int`, a `CLstr` for a `str`, a `CLSlice` for a `[]T`). The future takes
-// ownership of the value, as a return slot does: do not release it afterwards.
+// Completes a pending future with a value. `value` points to a `T`, which is copied. Its size is the
+// `sizeof` of the type as host functions return it: 8 bytes for an `int`, a `CLstr` for a `str`, a `CLSlice` for a
+// `[]T`. The future takes ownership of the value, as a return slot does: do not release it afterwards.
 // For a `Future[!U]`, `value` points to the `U`. `value` is not read when the type has no size (`void`).
 // Returns false and takes nothing if the future is already completed or was created by `spawn`.
 bool cl_future_complete(CLVM* vm, CLFuture* future, const void* value);
 
 // Completes a pending `Future[!U]` with an error value from `cl_error`.
-// Returns false if the future is already completed, was created by `spawn`, or is not a `Future[!U]`, and for a
-// `Future[E!U]` whose error set `E` does not have the name (a `switch` on `E` needs no `else`).
+// Returns false if the future is already completed, was created by `spawn`, or is not a `Future[!U]`. Also returns
+// false for a `Future[E!U]` whose error set `E` does not have the name of the error, because a `switch` on `E` needs
+// no `else`.
 bool cl_future_complete_error(CLVM* vm, CLFuture* future, int64_t err);
 
-// The future that the suspended eval waits for, or `NULL` when no eval is suspended. The pointer is borrowed:
-// it is valid until `cl_vm_resume` or `cl_vm_abandon`. `cl_future_tag` tells which request it belongs to.
-// A script can also wait for a future of its own (`FutureResolver`). The host does not know such a future. While
-// `cl_vm_next_timer` is 0 or more a fiber that sleeps can still complete it: the host resumes the eval at the
-// timer. Without timers nothing will, and the host abandons the eval.
+// Returns the future that the suspended eval waits for, or `NULL` when no eval is suspended. The pointer is borrowed:
+// it is valid until `cl_vm_resume` or `cl_vm_abandon`. `cl_future_tag` tells which request the future belongs to.
+// A script can also wait for a future of its own (`FutureResolver`), which the host does not know. While
+// `cl_vm_next_timer` returns 0 or more, a sleeping fiber can still complete such a future: resume the eval at the
+// timer. Without timers nothing completes it: abandon the eval.
 CLFuture* cl_vm_pending_future(CLVM* vm);
 
-// The futures that the suspended eval waits for: one for `await`, the whole list for `Future.wait_any`, in the
-// order of the list. For `Fiber.wait_ready` they are the futures that the suspended fibers await, in no
-// particular order: identify them by their tags. Writes at most `cap` of them to `out` (which can be `NULL`) and returns how many there are,
-// 0 when no eval is suspended. Completing any one of them lets `cl_vm_resume` continue. More than one can be
-// completed before the resume. The pointers are borrowed like the one of `cl_vm_pending_future`, which returns
-// the first of this list.
+// Writes the futures that the suspended eval waits for to `out`, at most `cap` of them, and returns how many there
+// are. Returns 0 when no eval is suspended. `out` can be `NULL`. The futures depend on what the script waits with:
+// - `await`: one future.
+// - `Future.wait_any`: the whole list, in the order of the list.
+// - `Fiber.wait_ready`: the futures that the suspended fibers await, in no particular order. Identify them by their
+//   tags.
+// Completing any one of them lets `cl_vm_resume` continue. More than one can be completed before the resume.
+// The pointers are borrowed like the one of `cl_vm_pending_future`, which returns the first of this list.
 size_t cl_vm_pending_futures(CLVM* vm, CLFuture** out, size_t cap);
 
-// Nanoseconds until the next timer that can wake the suspended eval is due, 0 when one is due already, or -1 when
-// there is none. A timer wakes the eval when a fiber awaits its future (`time.after`, `time.sleep` in a fiber) or
-// when it is the deadline of a scope with fibers; a timer future that a variable only holds does not, and a plain
-// `await` of the root context runs no fiber, so it gives -1. The VM completes the futures of timers itself, so
-// they are not among `cl_vm_pending_futures`, and an eval that waits only for timers sleeps in the VM instead of
-// returning `CL_AWAIT`. When it waits for other futures and for timers, the host resumes it by this time at the
-// latest, also when it completed none of its futures, so that the fibers that sleep go on. Call it for an eval
-// that returned `CL_AWAIT`.
+// Returns the nanoseconds until the next timer that can wake the suspended eval is due. Returns 0 when one is due
+// already and -1 when there is none. Call it for an eval that returned `CL_AWAIT`.
+//
+// A timer wakes the eval when a fiber awaits its future (`time.after`, `time.sleep` in a fiber) or when it is the
+// deadline of a scope with fibers. A timer future that is only held in a variable does not wake it. A plain `await`
+// of the root context runs no fiber while it waits, so the result is then -1.
+//
+// The VM completes the futures of timers itself, so they are not among `cl_vm_pending_futures`. An eval that waits
+// only for timers sleeps in the VM instead of returning `CL_AWAIT`. When an eval waits for other futures and for
+// timers, resume it by this time at the latest, even if the host completed none of its futures: the sleeping fibers
+// go on then.
 int64_t cl_vm_next_timer(CLVM* vm);
 
 // Waits up to `ns` nanoseconds for what the VM completes itself while the eval is suspended: the sockets that its
-// fibers wait for (`net` in a fiber) and the spawned threads that they await. A host that has nothing of its own
-// to wait for calls it instead of sleeping until `cl_vm_next_timer`, then resumes the eval; returns at once when
-// such a future is completed. Without sockets it sleeps `ns`. A host with its own event loop resumes the eval by
-// `cl_vm_next_timer`, which is at most 100 ms while fibers wait for sockets.
+// fibers wait for (`net` in a fiber) and the spawned threads that they await. Returns at once when such a future is
+// completed. Without sockets it sleeps for at most `ns`, and a spawned thread that makes progress ends the sleep early.
+// Only the library without threads (WebAssembly) always sleeps the whole `ns`.
+// A host that has nothing of its own to wait for calls this instead of sleeping until `cl_vm_next_timer`, and then
+// resumes the eval. A host with its own event loop resumes the eval by `cl_vm_next_timer`, which is at most 100 ms
+// while fibers wait for sockets.
 void cl_vm_wait(CLVM* vm, int64_t ns);
 
 // Continues the suspended eval. The result code and `res` follow the rules of `cl_vm_evalx`, including another
@@ -586,9 +602,9 @@ void cl_vm_abandon(CLVM* vm);
 // Asks the running eval to stop at its next checkpoint (a loop back edge or a call).
 // Safe to call from another thread. The eval returns `CL_ERROR_INTERRUPT` after unwinding like a panic,
 // and the VM can be used again. Each eval clears an earlier request when it starts.
-// A stop in a Cyber function that C called back (an `#[extern]` function with a body) can not unwind the C frames:
-// the callback returns zeroes to C, which runs on with them, and the eval stops when the C function returns. A panic
-// there ends the process with exit code 1 after printing its report.
+// When C called back a Cyber function (an `#[extern]` function with a body), a stop in that function cannot unwind
+// the C frames. The callback returns zeroes to C, which runs on with them, and the eval stops when the C function
+// returns. A panic in such a callback ends the process with exit code 1 after printing its report.
 void cl_vm_interrupt(CLVM* vm);
 
 // Limits each following eval to `fuel` checkpoints (loop back edges and calls). Zero or less removes the limit.
@@ -607,9 +623,9 @@ void cl_vm_set_stack_limit(CLVM* vm, int64_t bytes);
 // The limit is enforced where a script makes the heap or a stack grow: a new object, string or buffer that
 // does not fit panics with `OutOfMemory` and the eval returns `CL_ERROR_PANIC`. The panic frees the heap
 // and returns its pages and the grown stack, so the VM can be used again under the same limit.
-// Memory the compiler or a host function allocates on its own is counted but not refused. It is seen by the
-// next growth of the heap. A limit below what the VM already holds therefore still compiles a script and
-// runs it until its first allocation.
+// Memory that the compiler or a host function allocates on its own is counted but not refused. The next growth of
+// the heap takes it into account. With a limit below what the VM already holds, a script therefore still compiles
+// and runs until its first allocation.
 void cl_vm_set_memory_limit(CLVM* vm, int64_t bytes);
 
 // Bytes the VM currently holds through its allocator. Does not include the `CLVM` object itself.
@@ -624,17 +640,17 @@ CLResultCode cl_vm_compile(CLVM* vm, CLBytes uri, CLBytes src, CLCompileConfig c
 CLResultCode cl_vm_compile_path(CLVM* vm, CLBytes uri, CLCompileConfig config);
 
 // Checks the source for compile errors against the current session without running it or resetting the VM.
-// Persisted locals and declarations from earlier evals are visible to it, and nothing it declares is kept for
-// the next eval. A module the source loads first (`use math`) is initialized by the next eval that runs.
+// The source sees the persisted locals and declarations of earlier evals, and nothing it declares is kept for the
+// next eval. A module that this source is the first to load (`use math`) is initialized by the next eval that runs.
 // On `CL_ERROR_COMPILE` the report is available from `cl_vm_compile_error_summary`.
-// It checks with the options of the last eval (`persist_main`, `deny_raw_ptrs`, `deny_spawn`, `deny_ffi` of its `CLEvalConfig`).
-// Before the first eval of the VM they are all off, so eval a prelude with the session's config first: a
-// `spawn` passes the check on a new VM and is a compile error after an eval with `deny_spawn`.
+// The check uses the options of the last eval (`persist_main`, `deny_raw_ptrs`, `deny_spawn`, `deny_ffi` of its
+// `CLEvalConfig`). Before the first eval of the VM they are all off: a `spawn` passes the check on a new VM and is a
+// compile error after an eval with `deny_spawn`. Eval a prelude with the session's config first.
 CLResultCode cl_vm_validate(CLVM* vm, CLBytes src);
 
 /// Convenience function to return the last error summary.
 /// Returns `cl_vm_compile_error_summary` if the last result was a CL_ERROR_COMPILE,
-/// or `cl_thread_panic_summary` if the last result was a CL_ERROR_PANIC,
+/// or `cl_thread_panic_summary` if the last result was a CL_ERROR_PANIC or a CL_ERROR_INTERRUPT,
 /// or the null string.
 CLBytes cl_vm_error_summary(CLVM* vm);
 
@@ -668,7 +684,7 @@ CLFormatResult cl_vm_format(CLVM* vm, CLBytes src, CLBytes* out);
 /// Off by default. Survives `cl_vm_reset`.
 void cl_vm_set_error_color(CLVM* vm, bool enabled);
 
-/// Matches the title of the summary: `TokenError`, `ParseError` or `CompileError`.
+/// The kind of a report. The errors match the title of the summary: `TokenError`, `ParseError` or `CompileError`.
 typedef enum {
     CL_REPORT_TOKEN_ERROR = 0,
     CL_REPORT_PARSE_ERROR,
@@ -744,17 +760,20 @@ typedef struct CLReport {
     CLBytes fix_title;
 } CLReport;
 
-/// Whether the compiler goes on after a compile error to report more than one. Off by default.
-/// With it a body (the main block, a function, a method) that has an error is checked again without the statement
-/// that failed, so the errors of its other statements are reported too, and then the other bodies are checked.
-/// A statement that failed to declare a local (`x := ...`) ends its block, so the uses of the local after it are
-/// not reported as undeclared. A body is checked at most ten times. Every syntax error is reported, and a source
-/// with one is not checked further. A declaration (a signature, the fields of a type, the type of a global or a
-/// const, a type alias) that has an error is skipped and the next one is resolved; a declaration that refers to
-/// one that failed is not reported again. With an error in a declaration no body is checked. An error in a top
-/// level compile-time statement, a `use` or a template header still ends the compile at once.
+/// Sets whether the compiler goes on after a compile error to report more than one. Off by default. The setting is
+/// kept across `cl_vm_reset`. When it is on, what happens after an error depends on where the error is:
+/// - Syntax: the syntax errors are reported, up to 100. A source with one is not checked further. An error in a token,
+///   such as a string without its closing quote, is reported alone, because the source is not parsed then.
+/// - A declaration (a signature, the fields of a type, the type of a global or a const, a type alias): it is skipped
+///   and the next one is resolved. A declaration that refers to one that failed is not reported again. No body is
+///   checked.
+/// - A body (the main block, a function, a method): it is checked again without the statement that failed, so the
+///   errors of its other statements are reported too. Then the other bodies are checked. A body is checked at most
+///   ten times. A statement that failed to declare a local (`x := ...`) ends its block, so the later uses of the
+///   local are not reported as undeclared.
+/// - A top level compile-time statement, a `use` or a template header: the compile still ends at once.
 /// The result is `CL_ERROR_COMPILE` as before and nothing is run. `cl_vm_compile_error` and the summary describe
-/// the first error, `cl_vm_compile_report` gives all of them. The setting is kept across `cl_vm_reset`.
+/// the first error, `cl_vm_compile_report` gives all of them.
 void cl_vm_set_error_recovery(CLVM* vm, bool enabled);
 
 /// The number of compile errors of the last `cl_vm_eval`, `cl_vm_compile` or `cl_vm_validate`.
@@ -770,7 +789,7 @@ bool cl_vm_compile_report(CLVM* vm, size_t idx, CLReport* out);
 /// then the calls that expanded the template the error is in, innermost first. `kind` is `CL_REPORT_NOTE`.
 bool cl_vm_compile_report_note(CLVM* vm, size_t idx, size_t note_idx, CLReport* out);
 
-/// Whether the compiler records what the names in the main source refer to. Off by default, kept across
+/// Sets whether the compiler records what the names in the main source refer to. Off by default, kept across
 /// `cl_vm_reset`. For editor tooling: see `cl_vm_symbol_at`.
 /// The functions that read the record (`cl_vm_symbol_at`, `cl_vm_symbol_refs`, `cl_vm_symbol_refs_to`,
 /// `cl_vm_members_at`, `cl_vm_names_at`, `cl_vm_symbol_tokens`) answer for the last eval, compile or validate.
@@ -874,14 +893,14 @@ size_t cl_vm_members_at(CLVM* vm, uint32_t pos, const CLItem** out);
 /// the function around `pos` declares before it, what the main source declares and uses, and the builtins.
 /// A name that is declared more than once is listed as the innermost declaration. Blocks are not told apart:
 /// a local of a block that ended before `pos` is listed too.
-/// Returns, needs and owns like `cl_vm_members_at`.
+/// The result, the need for `cl_vm_set_symbol_info` and the lifetime of the items are those of `cl_vm_members_at`.
 size_t cl_vm_names_at(CLVM* vm, uint32_t pos, const CLItem** out);
 
 /// Finds every place in the main source that names the symbol declared at byte offset `def_pos` of the source
-/// `def_uri`, as `cl_vm_symbol_at` reports a declaration (`def_uri`, `def_pos`). For the uses of a symbol in the
-/// other sources of a project: the host compiles each of them as the main source and asks here.
-/// The name in the declaration is included when the main source is the one that declares it.
-/// Returns and owns like `cl_vm_symbol_refs`, and replaces its result.
+/// `def_uri`. `cl_vm_symbol_at` reports a declaration in this form (`def_uri`, `def_pos`). To find the uses of a
+/// symbol in the other sources of a project, compile each of them as the main source and call this.
+/// The name in the declaration is included when the main source is the one that declares the symbol.
+/// The result and its lifetime are those of `cl_vm_symbol_refs`. A call replaces the result of that function.
 size_t cl_vm_symbol_refs_to(CLVM* vm, CLBytes def_uri, uint32_t def_pos, const CLRange** out);
 
 /// A name of the main source and what it is. `kind` is a `CLItemKind`.
@@ -917,9 +936,9 @@ typedef enum {
     /// to compile ahead of the run. A literal with an interpolation is not listed. The range is the literal with its
     /// quotes, `detail` is the module (`regex` or `peg`).
     CL_HINT_PATTERN_LITERAL = 5,
-    /// The `else` of a `switch` on a value of an error set that takes names of the set: a name that the set gets
-    /// later goes there too, unchecked. Only for an `else` that takes 3 names or fewer. The range is the `else` keyword, `detail` is the names that no `case`
-    /// names, as dot literals (`.Busy, .Denied`).
+    /// The `else` of a `switch` on a value of an error set, when it takes 1 to 3 names of the set. A name that is
+    /// added to the set later goes to this `else` too, without a compile error. The range is the `else` keyword,
+    /// `detail` is the names that no `case` names, as dot literals (`.Busy, .Denied`).
     CL_HINT_SWITCH_ELSE = 6,
 } CLHintKind;
 
@@ -932,24 +951,31 @@ typedef struct CLHint {
 } CLHint;
 
 /// Lists notes on the main source of the last compile: inferred types of locals, statements that wait for the
-/// fibers of a `scope` block, the parameter names at the arguments of calls, and, when the compile succeeded, the locals and `use`s that are never used.
-/// A failed compile did not reach every use, so it lists no unused ones. Sorted by position. Needs
-/// `cl_vm_set_symbol_info`. Owned by the VM, valid until the next call of this function, eval, compile,
-/// validate or reset.
+/// fibers of a `scope` block, the parameter names at the arguments of calls, the pattern literals of `regex.compile`
+/// and `peg.compile`, the `else` of a `switch` on an error set, and, when the compile succeeded, the locals and `use`s
+/// that are never used. A failed compile did not reach every use, so it lists no unused ones.
+/// Sorted by position. Needs `cl_vm_set_symbol_info`.
+/// The notes are owned by the VM and stay valid until the next call of this function, eval, compile, validate or
+/// reset.
 size_t cl_vm_symbol_hints(CLVM* vm, const CLHint** out);
 
-// For embedded, Cyber by default uses malloc (it can be configured to use the high-perf mimalloc).
-// If the host uses a different allocator than Cyber, use `cl_vm_alloc` to allocate memory
-// that is handed over to Cyber so it knows how to free it.
-// This is also used to manage accessible buffers when embedding WASM.
-// Only pointer is returned so wasm callsite can just receive the return value.
+// Allocate memory with the allocator of the VM. `cl_vm_init` uses `malloc`, `cl_vm_initx` and `cl_vm_init_mem` use what
+// the host passed.
+// Memory that is handed over to the VM must come from `cl_vm_allocb`, because the VM frees it with its own allocator:
+// the source of a `CLLoaderResult` with `manage_src`, and the path that a `CLDlResolverFn` returns. The VM frees them
+// by the `len` of what it is given, so `len` must be the size that was passed to `cl_vm_allocb`.
+// `cl_vm_alloc` is for buffers of the host, such as those a WASM host shares with the library. It aligns the block to
+// 8 bytes and returns only the pointer, so that a WASM caller receives a plain return value.
 // `cl_vm_alloc` returns NULL and `cl_vm_allocb` the null string when the allocation fails.
 void* cl_vm_alloc(CLVM* vm, size_t size);
 CLBytes cl_vm_allocb(CLVM* vm, size_t size);
 
-// When using the Zig allocator, you'll need to pass the original memory size.
-// For all other allocators, use 1 for `len`.
+// Frees a block from `cl_vm_alloc`. `size` must be the size that was passed to `cl_vm_alloc`, with every allocator: the
+// VM subtracts it from `cl_vm_memory_used`, which the memory limit is checked against, and passes it to the `free` of
+// the host.
 void cl_vm_free(CLVM* vm, void* ptr, size_t size);
+// Frees bytes from `cl_vm_allocb` or from a function that returns bytes to free. `len` must be the length that was
+// returned.
 void cl_vm_freeb(CLVM* vm, CLBytes bytes);
 void cl_vm_freez(CLVM* vm, const char* str);
 
@@ -976,23 +1002,25 @@ extern bool clSilent;
 CLVM* cl_thread_vm(CLThread* t);
 CLAllocator cl_thread_allocator(CLThread* t);
 // Whether the eval that runs on `t` is asked to stop: `cl_vm_interrupt` was called, or the eval is stopping.
-// A host function that blocks for long (a wait, a long computation) looks at it from time to time and returns
-// early. Its result is then thrown away when the VM stops at its next checkpoint, so the function only has to
-// return a value of its return type. It may be called from another thread while the host function runs.
+// A host function that blocks for long (a wait, a long computation) calls this from time to time and returns early
+// when it is true. The VM then stops at its next checkpoint and throws the result of the host function away, so the
+// function only has to return some value of its return type. `cl_thread_interrupted` may be called from another
+// thread while the host function runs.
 bool cl_thread_interrupted(CLThread* t);
 
 // A cleanup for a resource of the host that a script value stands in for, such as a running program.
 typedef void (*CLCleanupFn)(void* ctx);
-// Registers `fn(ctx)` to run when the eval's heap is swept without the values' `@deinit`: when the eval ends with a
-// panic or an interrupt (`CL_ERROR_PANIC`, `CL_ERROR_INTERRUPT`, also for the locals that `persist_main` kept),
-// and when the VM is deinited. It runs once and is then forgotten. Returns an id for `cl_vm_remove_cleanup`, or 0
-// without memory. A host function on any thread of the VM may call it. A panic on a spawned thread does not run
-// it: use `cl_thread_add_cleanup` for a value of that thread.
+// Registers `fn(ctx)` to run when the values of the eval are freed without a call of their `@deinit`. This happens
+// when the eval ends with a panic or an interrupt (`CL_ERROR_PANIC`, `CL_ERROR_INTERRUPT`, also for the locals that
+// `persist_main` kept), and when the VM is deinited. The cleanup runs once and is then forgotten.
+// Returns an id for `cl_vm_remove_cleanup`, or 0 without memory. A host function on any thread of the VM may call
+// this. A panic on a spawned thread does not run the cleanup: use `cl_thread_add_cleanup` for a value of that thread.
 uint64_t cl_vm_add_cleanup(CLVM* vm, CLCleanupFn fn, void* ctx);
-// `cl_vm_add_cleanup` for a value of the thread `t`. It also runs when `t` is a spawned thread that panics. One that
-// is still registered when `t` ends is kept like one of `cl_vm_add_cleanup`. The id is for `cl_vm_remove_cleanup`.
+// Like `cl_vm_add_cleanup`, for a value of the thread `t`. The cleanup also runs when `t` is a spawned thread that
+// panics. If it is still registered when `t` ends, it is kept like one from `cl_vm_add_cleanup`. The returned id is
+// for `cl_vm_remove_cleanup`.
 uint64_t cl_thread_add_cleanup(CLThread* t, CLCleanupFn fn, void* ctx);
-// Forgets a cleanup, for a value that was released as usual. Does nothing for an id that ran or was removed.
+// Forgets a cleanup. Call it when the value was released as usual. Does nothing for an id that ran or was removed.
 void cl_vm_remove_cleanup(CLVM* vm, uint64_t id);
 
 typedef struct CLStackFrame {
@@ -1052,7 +1080,7 @@ void cl_thread_retain(CLThread* t, CLValue val);
 // Does nothing when there is no result. A host that counts references (`cl_thread_rc`) calls it first.
 void cl_vm_release_result(CLVM* vm);
 
-// Get's the current global reference count.
+// Gets the current global reference count.
 // NOTE: This will panic if the lib was not built with `Trace`.
 // RELATED: `cl_thread_count_objects()`
 size_t cl_thread_rc(CLThread* t);
@@ -1073,10 +1101,10 @@ typedef struct CLMemoryCheck {
     uint32_t num_cyc_objects;
 } CLMemoryCheck;
 
-// Counts the objects that a reference cycle keeps alive. Valid where nothing holds a heap object of the thread any
-// more: after an eval without `persist_main` and `single_run`, once the host released the result
-// (`cl_vm_release_result`) and its own references (`cl_thread_retain`). Every object left then is in a cycle or kept
-// by one. The eval itself already panics for a cycle when the host kept no reference (docs: Cycle detection).
+// Counts the objects that a reference cycle keeps alive. The count is valid only when nothing else holds a heap
+// object of the thread: after an eval without `persist_main` and `single_run`, once the host released the result
+// (`cl_vm_release_result`) and its own references (`cl_thread_retain`). Every object that is left then is in a cycle
+// or kept by one. When the host kept no reference, the eval itself already panics for a cycle (docs: Cycle detection).
 CLMemoryCheck cl_thread_check_memory(CLThread* t);
 
 typedef struct CLTraceInfo {
@@ -1099,15 +1127,18 @@ void cl_mod_add_global(CLSym* mod, CLBytes name, CLBindGlobal binding);
 void cl_mod_on_destroy(CLSym* mod, CLModuleOnDestroyFn on_destroy);
 void cl_mod_on_load(CLSym* mod, CLModuleOnLoadFn on_load);
 void cl_mod_set_fallback_func(CLSym* mod, CLBindFunc binding);
-// Checks and generates the body of a function of the module only when the program reaches it (a call, a function
-// value, a trait implementation). A large library then costs only what a script uses. An error in a body that the
-// program does not reach is not reported. The standard modules are loaded this way.
+// Makes the compiler check and generate the body of a function of the module only when the program reaches the
+// function (a call, a function value, a trait implementation). A large library then costs only what a script uses. An
+// error in a body that the program does not reach is not reported. The standard modules are loaded this way.
 void cl_mod_lazy_bodies(CLSym* mod);
-// Marks the module as part of the standard library, as the modules of the CLI are: its source may call the
-// internals of core (the `@` functions, such as the fiber helpers `@in_fiber` and `@await_fd`). It also checks its
-// bodies lazily (`cl_mod_lazy_bodies`). The compiler trusts such a module as it trusts core: `deny_spawn` and
-// `deny_ffi` do not check its source, and its calls are taken to run no code of the script (borrows that they
-// take are not marked at run time). Not for a script's own modules.
+// Marks the module as part of the standard library, like the modules of the CLI. Do not use it for a script's own
+// modules, because the compiler trusts such a module as it trusts core:
+// - Its source may call the internals of core (the `@` functions, such as the fiber helpers `@in_fiber` and
+//   `@await_fd`).
+// - `deny_spawn` and `deny_ffi` do not check its source.
+// - The compiler assumes that its calls run no code of the script, so the borrows that they take are not marked at
+//   run time.
+// The bodies of the module are also checked lazily (`cl_mod_lazy_bodies`).
 void cl_mod_std(CLSym* mod);
 
 // Each module binding registers the relevant functions and returns the source that should be returned to the module loader.
@@ -1158,10 +1189,11 @@ CLType* cl_find_type(CLVM* vm, CLBytes spec);
 // [ Values ]
 // -----------------------------------
 
-// Returns a short description about a value given their type id.
-// Specializes for common types. Other types will only output the type id and the address.
-// This is very basic compared to the core API's `to_print_string` and `dump`. The null string when there is no
-// memory.
+// Returns a short description of a value given its type id: the name of the type in backticks, then the value.
+// Structs, containers and pointers to objects show what they hold, at most 3 levels deep and 10 elements for each
+// container. A long string is cut. A value of a type without a text form, such as a function, shows only the type name.
+// The description of a `void` is empty.
+// Must be freed with `cl_vm_freeb`. Returns the null string when there is no memory.
 CLBytes cl_value_desc(CLVM* vm, CLTypeId val_t, CLValue* val);
 
 // Symbol value, or -1 when there is no memory for a new symbol.
@@ -1170,13 +1202,12 @@ int64_t cl_error(CLVM* vm, CLBytes str);
 
 // The functions below that create a value in a host function (`cl_str_init`, `cl_astr_init`, `cl_ustr_init`,
 // `cl_slice_init`, `cl_new_func_union`, `cl_lift`, `cl_array_empty`, `cl_map_empty`) do not abort when they
-// can not allocate. They return an empty string, an empty slice or the value 0, and the host function that is
-// running ends with `panic: OutOfMemory` when it returns, whatever it returns (a panic from
-// `cl_thread_ret_panic` is kept). The host must not use that value or store it in another value: it returns
-// (and frees what it holds) as soon as it can.
+// cannot allocate. They return an empty string, an empty slice or the value 0. The host function must not use that
+// value or store it in another value. It frees what it holds and returns as soon as it can. Whatever it returns, the
+// call then ends with `panic: OutOfMemory`, unless it returned a panic from `cl_thread_ret_panic`, which is kept.
 
-// `cl_str` is the recommended way to initialize a new string.
-// `cl_astr` or `cl_ustr` asserts an ASCII or UTF-8 string respectively.
+// `cl_str_init` is the recommended way to initialize a new string.
+// `cl_astr_init` takes an ASCII string and `cl_ustr_init` a UTF-8 string. Neither checks the bytes.
 CLstr cl_str_init(CLThread* t, CLBytes str);
 CLstr cl_astr_init(CLThread* t, CLBytes str);
 CLstr cl_ustr_init(CLThread* t, CLBytes str);

@@ -1,9 +1,10 @@
 //! Kernels of the `compress` module, on `std.compress` of Zig: deflate, zlib and gzip both ways, zstd and xz
 //! unpacking only. The results are `[]byte` made here.
 //!
-//! What Zig's decoders leave out is done here: the CRC32 and length of each gzip member and the Adler32 of zlib
-//! are checked (Zig reads them without comparing), an xz stream must reach its end, and the memory of xz, which
-//! unpacks a whole block at a time, is held to the limit by its allocator.
+//! The kernels also do what Zig's decoders leave out:
+//! - The CRC32 and length of each gzip member and the Adler32 of zlib are checked. Zig reads them without comparing.
+//! - An xz stream must reach its end.
+//! - The memory of xz, which unpacks a whole block at a time, is held to the limit by its allocator.
 
 const std = @import("std");
 const cy = @import("../cyber.zig");
@@ -59,7 +60,7 @@ const Fail = enum(i64) {
 
 const gpa = std.heap.c_allocator;
 
-/// The largest zstd window that is read, as the `zstd` program reads without `--memory`: 128 MiB.
+/// The largest zstd window that is read: 128 MiB, the same as the `zstd` program reads without `--memory`.
 const zstd_window_max = 1 << 27;
 
 fn container(f: Format) flate.Container {
@@ -70,10 +71,10 @@ fn container(f: Format) flate.Container {
     };
 }
 
-/// A `[]byte` of the VM with a copy of `bytes`.
+/// Returns a `[]byte` of the VM with a copy of `bytes`.
 fn newBytes(t: *cy.Thread, bytes: []const u8) !cy.heap.Slice {
     if (bytes.len == 0) {
-        // An empty slice without a buffer, as `[]byte{}` is.
+        // An empty slice without a buffer, like `[]byte{}`.
         var res: cy.heap.Slice = undefined;
         const words: *[4]u64 = @ptrCast(&res);
         words.* = .{ 0, 0, 0, 1 << 63 };
@@ -113,8 +114,8 @@ fn pack(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// `fn unpack_(data [&]byte, format int, limit int) -> RawResult`: `limit` (0 or more) is the most bytes that the
-/// result can have.
+/// `fn unpack_(data [&]byte, format int, limit int) -> RawResult`: unpacks `data`. `limit` (0 or more) is the
+/// largest number of bytes that the result can have.
 fn unpack(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(RawResult);
     const data = t.param(cy.heap.Span).items(u8);
@@ -146,8 +147,8 @@ fn unpackInto(out: *std.Io.Writer.Allocating, data: []const u8, format: Format, 
             // A zstd stream holds at least one frame; `zstd -d` rejects an empty input.
             if (data.len == 0) return error.Corrupt;
             unpackZstd(out, &in, limit, zstd.default_window_len) catch |err| switch (err) {
-                // A frame that asks for a larger window, as `zstd --long` and `--ultra` write: again with the
-                // largest window that is read.
+                // The frame asks for a larger window, like those that `zstd --long` and `--ultra` write. Unpack again
+                // with the largest window that is read.
                 error.WindowOversize => {
                     out.clearRetainingCapacity();
                     in = .fixed(data);
@@ -178,9 +179,9 @@ fn unpackFlate(out: *std.Io.Writer.Allocating, in: *std.Io.Reader, format: Forma
             },
             .raw => {},
         }
-        // Another gzip member after this one: files joined with `cat`.
+        // More data can only be another gzip member, as in files joined with `cat`.
         if (format != .gzip or in.seek >= in.end) break;
-        // Zeros at the end, as a tape block pads a file, are ignored as `gzip -d` does.
+        // Zeros at the end, such as the padding of a tape block, are ignored like `gzip -d` does.
         if (std.mem.allEqual(u8, in.buffer[in.seek..in.end], 0)) return;
     }
     if (in.seek < in.end) return error.Corrupt;
@@ -197,8 +198,8 @@ fn unpackZstd(out: *std.Io.Writer.Allocating, in: *std.Io.Reader, limit: usize, 
 }
 
 fn unpackXz(out: *std.Io.Writer.Allocating, in: *std.Io.Reader, limit: usize) !void {
-    // xz unpacks a whole block into its buffer before it gives any of it, so its memory is held to the limit,
-    // with room for the buffer to grow by doubling.
+    // xz unpacks a whole block into its buffer before it returns any of the data, so its memory is held to the limit.
+    // The cap is about twice the limit, because the buffer grows by doubling.
     var held: LimitedAllocator = .{ .cap = limit +| limit +| (1 << 20) };
     const alloc = held.allocator();
     while (true) {
@@ -213,16 +214,16 @@ fn unpackXz(out: *std.Io.Writer.Allocating, in: *std.Io.Reader, limit: usize) !v
             return err;
         };
         if (held.hit) return error.TooBig;
-        // The input can end within a block; only a stream that reached its index and footer is whole.
+        // The input can end within a block. Only a stream that reached its index and footer is whole.
         if (d.err != null or d.block_count != std.math.maxInt(usize)) return error.Corrupt;
-        // Streams joined one after another, with zeros between them in fours (stream padding).
+        // More streams can follow, with zeros between them in groups of four (stream padding).
         while (in.seek + 4 <= in.end and std.mem.allEqual(u8, in.buffer[in.seek..][0..4], 0)) in.seek += 4;
         if (in.seek >= in.end) return;
         if (!std.mem.startsWith(u8, in.buffer[in.seek..in.end], &.{ 0xFD, '7', 'z', 'X', 'Z', 0x00 })) return error.Corrupt;
     }
 }
 
-/// Reads `r` to its end into `out`, failing with `error.TooBig` past `limit` bytes.
+/// Reads `r` to its end into `out`. Fails with `error.TooBig` when `out` would hold more than `limit` bytes.
 fn streamLimited(r: *std.Io.Reader, out: *std.Io.Writer.Allocating, limit: usize) !void {
     while (true) {
         const room = limit - out.written().len;
@@ -234,7 +235,7 @@ fn streamLimited(r: *std.Io.Reader, out: *std.Io.Writer.Allocating, limit: usize
     }
 }
 
-/// `gpa` that fails once more than `cap` bytes are held, and remembers that it did.
+/// An allocator over `gpa` that fails when more than `cap` bytes would be held. `hit` records that it did.
 const LimitedAllocator = struct {
     cap: usize,
     held: usize = 0,

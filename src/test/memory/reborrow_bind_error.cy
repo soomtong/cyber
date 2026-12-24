@@ -14,7 +14,7 @@ r.grow()
 print(s.*)
 
 --cytest: error
---CompileError: Cannot borrow `f`. There is an active exclusive borrow to it.
+--CompileError: Cannot borrow `f` while an exclusive borrow of it is alive.
 --
 --@MainPath():12:6:
 --s := &r.xs[0]

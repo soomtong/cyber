@@ -5,7 +5,7 @@ fn id(x %T) -> T:
 print(id(|x| x + 1))
 
 --cytest: error
---CompileError: Can not infer function type. Consider using an explicit `fn` declaration.
+--CompileError: Cannot infer the function type. Declare the function with `fn`.
 --
 --@MainPath():5:10:
 --print(id(|x| x + 1))

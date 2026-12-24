@@ -2,7 +2,7 @@
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절들이 2026-12-21에
 옮긴 MIR · `s.spawn` · 열린 결함 정리 · Networking 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`,
-결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-178, 머리에 열린 항목 현황).
+결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-181, 머리에 열린 항목 현황).
 
 ## 목표
 
@@ -53,7 +53,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
   - N-57 · N-79 · N-64 · N-73(2026-12-22): 대입은 키 → 우변 → 자리 순서(`sema_assign.StorePlace`), `^T` 뒤 리스트의 `|&x|` 캡처를
     루프 밖 지역에 담으면 컴파일 오류(`sema_alias.noteLoopCapture`)
   - N-61(2026-12-22): 관리형 원소 슬라이스의 원소 빌림을 실행 시간 표에 적고 쓰기를 검사. 계산 인덱스 아래 순회 대상도
-    바깥 슬라이스를 표시(ac63d6e1). 남은 구멍은 `project_alias_exclusivity.md` 끝 절 '남은 것'
+    바깥 슬라이스를 표시(ac63d6e1). 남은 구멍은 등록부 '빌림의 열린 구멍' 절
   - 큰 리스트 · 맵 리터럴(65535바이트 넘음)은 힙 `[]T`로(N-127), 산술 체인은 sema · MIR 반복으로(N-128)
   - `s.spawn`(scope 스레드) 1 · 2단계와 조상 취소 체인(N-122): `project_scope_spawn.md`
   - N-120 `var x T = undef`(관리 타입)는 첫 대입 전까지 값 없음, N-121 버퍼 길이와 정지
@@ -78,8 +78,17 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
   - `task verify`는 이 작업 때 약 9분이었다. 스파이크용 모델: opencode · omp는 `google/gemini-3.6-flash`만 됐다(opencode 무료 ·
     OpenRouter `:free` · HF · cerebras는 키 만료 · 권한 · 결제로 실패, groq는 요청 크기 초과, omp 기본 cerebras 모델은 보관됨).
     유료일 수 있어 회당 약 $1, 쓰기 전에 사용자에게 알린다
-- [ ] N-174, N-175(2026-12-23, N-171 ~ N-173 리뷰): 옵션 · choice · 벡터 · 맵 안의 관리형 슬라이스를 빌려 준 `scope` 호출, 빌림을 담은 리터럴을 바로
-  `switch`하거나 도는 것. 재현은 `docs/study/repro/`
+- [ ] 빌림의 열린 구멍 수정(코드는 아직 손대지 않음). 목록과 재현 파일은 등록부 `docs/study/10-findings-register.md`의 '빌림의 열린 구멍'
+  절. 2026-12-24에 문서를 다듬다가 등록한 셋부터 한다
+  - N-179: `src/sema_alias.zig` `holdScopeRef`가 원소의 주소를 `_ref`에 담아 컨테이너가 경로에서 사라진다. 인덱스를 지역에 담으면
+    (`j := i - 1`) 지금도 panic하므로, 주소 대신 인덱스를 담는 안을 먼저 본다(`sema_move.holdPlaceKeys`가 키에 하는 일)
+  - N-180: `collectPlaces`의 `.call` 갈래가 `rec.place`와 `rec.target`을 같은 `rec.node`로 적고, `holdPending`의 `made`가 노드만
+    비교한다. 자리까지 비교하되 `_multi`를 거친 같은 빌림은 한 번만 표시해야 한다(`&&`이면 스스로와 겹친다)
+  - N-181: 원인은 아직 모른다. `hash`가 없는 키는 새지 않는다. `src/sema_assign.zig` `semaAssignToIndexStmt`의 `op_place` 갈래와
+    `markMapEntry`부터 본다. `G[k].n += 1`도 샌다
+  - 그다음 N-174, N-175, N-56 · N-54의 남은 꼴
+  - 닫을 때: `src/test/memory`에 시험(`behavior_test.zig`에 등록), 등록부의 표와 행, `docs/releases/unreleased.md`. 셋은 아직
+    `docs/docs.md`에 한계로 적지 않았다
 - [ ] 람다가 잡은 참조의 `m[k]`: `&&` 메서드가 'Expected parent local.', panic 문구의 자리 이름이 `n.inner.c.inner`로 틀림
 - [ ] 새 `.cy` 시험을 `behavior_test.zig`에 등록하지 않으면 조용히 빠진다(N-147). 목록에 없는 파일을 잡는 검사를 둔다
 - [ ] Data 예제의 다음 후보를 정한다(`table_convert` · `log_stats` · `table_join`은 끝)
@@ -103,6 +112,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - [ ] 백엔드 서버(세 번째 용도, `project_backend_server.md`): 시작 시점, `http` 서버 모듈 위치, netpoller 시기, DB 순서
 - [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보"의 남은 것: 바이트 크기 포매터, `main` 오류 trace 위치, wasi의 `os`
   (지원 대상에서 빼고 컴파일 오류로 막는 안을 제안함), `Result.is_ok()` · `is_error()`
+- [ ] JIT 준비(2026-12-24, 계획만 세움): `docs/specs/2026-12-24-jit-plan.md`. 시작하면 0단계(벤치 확충, 시간 분해, 명령 빈도, 프레임
+  규약 실험)부터. 먼저 사용자에게 물을 것은 그 문서 9절
 - [ ] numpy 같은 배열 모듈: 언어 준비는 2026-12-21 끝(`!=` 메서드, 사용자 타입의 섞인 범위 인덱스, 비교 검토
   `project_std_ndarray_survey.md`). 용도 · 차원 · BLAS · 모듈 이름과 `Range` step은 사용자가 0.6 이후로 미뤘다. `random`의
   가중치 선택 · 비복원 추출도 그때
@@ -161,8 +172,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 빌림 다음 할 일
 
-마감 계획은 끝났고 N-58도 닫았다. 남은 빌림 항목은 등록부 N-56(`[]T` 사본 버퍼 공유, N-61의 실행 시간 표시로 대부분 닫음. 남은 구멍은 `project_alias_exclusivity.md` 끝 절 '남은 것': 호출 결과 슬라이스 쓰기, 안쪽 블록 대입, `scope` 반환 등) · N-57(닫음, 참조 목록 빌림 순회 뒤
-다른 참조로 변경), N-54의 `getRef()[0] = v`, 조건 인자 안쪽 갈래 오탐.
+마감 계획은 끝났고 N-58도 닫았다. 열린 구멍은 등록부의 '빌림의 열린 구멍' 절에 있다. 안전 쪽으로는 조건 인자 안쪽 갈래의 오탐이
+남았다.
 
 ## 성능 점검 남은 것
 

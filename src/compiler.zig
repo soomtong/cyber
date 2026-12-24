@@ -95,9 +95,9 @@ pub const Compiler = struct {
     /// The MIR body and working lists that the generation of one function keeps for the next. Freed when
     /// the generation ends.
     mir_cache: mir_bc.Cache = .{},
-    /// Temporary receivers of compile-time `scope` method calls (`P{x=5}.me().x`): the result borrows them, so they
+    /// Temporary receivers of compile-time `scope` method calls (`P{x=5}.me().x`). The result borrows them, so they
     /// live to the end of the statement that is evaluated (`cte.evalStmts`) or of the compile (N-36). Each is allocated
-    /// on its own, so a borrow of a value that is not boxed (`&3`) points into a slot that does not move (N-40).
+    /// on its own, so that a borrow of a value that is not boxed (`&3`) points into a slot that does not move (N-40).
     ct_temps: std.ArrayListUnmanaged(*cy.TypeValue) = .empty,
 
     reports: std.ArrayList(Report),
@@ -106,26 +106,29 @@ pub const Compiler = struct {
     /// (`cl_vm_set_error_color`). Off by default: a host that logs or parses the summary gets plain text.
     report_color: bool = false,
 
-    /// Go on after a compile error where that is safe, to report more than one (`cl_vm_set_error_recovery`).
-    /// A body (the main block, a function, a method) that fails is checked again without the statement that
-    /// failed (`BodyRecover`), then the next body is checked. A declaration that fails (a signature, the fields
-    /// of a type, the type of a global) is marked in `failed_decls` and the next one is resolved; with an error in
-    /// a declaration no body is checked. Syntax errors and the other errors outside of a body end the compile.
-    /// The compile fails as before, with every report in `reports`. Kept across `cl_vm_reset` like `report_color`.
+    /// Whether to go on after a compile error where that is safe, to report more than one
+    /// (`cl_vm_set_error_recovery`).
+    /// - A body (the main block, a function, a method) that fails is checked again without the statement that
+    ///   failed (`BodyRecover`). Then the next body is checked.
+    /// - A declaration that fails (a signature, the fields of a type, the type of a global) is marked in
+    ///   `failed_decls` and the next one is resolved. With an error in a declaration no body is checked.
+    /// - Syntax errors and the other errors outside of a body end the compile.
+    ///
+    /// The compile still fails, with every report in `reports`. Kept across `cl_vm_reset` like `report_color`.
     recover: bool = false,
     /// The statements that the body being checked with recovery skips: each failed in an earlier pass.
     recover_skip: std.AutoHashMapUnmanaged(*ast.Node, void) = .empty,
     /// The chunk of that body. Null outside of one.
     recover_chunk: ?*cy.Chunk = null,
-    /// The depth of the resolve stack at the statements of the body. A statement checked deeper (a template or
-    /// a compile-time call that the body expands) is not one of the body's.
+    /// The depth of the resolve stack at the statements of the body. A statement that is checked at a greater depth
+    /// belongs to a template or a compile-time call that the body expands, not to the body.
     recover_stmt_depth: ?usize = null,
     /// The innermost statement of the body that failed in this pass.
     recover_failed_stmt: ?*ast.Node = null,
     /// The lengths of the lists of `refListNames` when that statement started.
     recover_failed_lens: [refListNames.len]usize = @splat(0),
     /// With recovery, the declarations (`*cy.Sym`, `*cy.Func` or `*cy.Type`) that failed to resolve in this
-    /// compile. Asked for again, one fails without another report (`sema_resolve.declFailed`).
+    /// compile. A later use of such a declaration fails without another report (`sema_resolve.declFailed`).
     failed_decls: std.AutoHashMapUnmanaged(*const anyopaque, void) = .empty,
     /// Template instances that keep a type argument in a buffer and were resolved before that argument was
     /// (`type Tree: kids []Tree`). Checked when the argument turns out to be a borrow type
@@ -144,8 +147,8 @@ pub const Compiler = struct {
     sema_nest: u32 = 0,
     /// The loop iterations and calls that compile-time evaluation took in this compile (`sema_resolve.countInlineEvalStep`).
     ct_eval_steps: u32 = 0,
-    /// Every step of compile-time evaluation taken in this compile, also those of an analysis that overload matching
-    /// discards (`ct_eval_steps` gives them back). It never goes down, so repeated probes stay bounded.
+    /// Every step of compile-time evaluation taken in this compile. Unlike `ct_eval_steps`, it keeps the steps of an
+    /// analysis that overload matching discards. It never goes down, so repeated probes stay bounded.
     ct_eval_work: u32 = 0,
     /// The template instances (types and functions) that this compile created (`sema_resolve.countTemplateInstance`).
     template_instances: u32 = 0,
@@ -158,7 +161,8 @@ pub const Compiler = struct {
     /// The main chunk that `refs` belongs to. Null before a compile reached its main chunk and after a reset:
     /// `main_chunk` is undefined or freed then, and a query has nothing to answer from.
     refs_main: ?*cy.Chunk = null,
-    /// The failed allocations of the allocator when the compile started. Recovery stops when it moved.
+    /// The number of failed allocations of the allocator when the compile started. Recovery stops when the number
+    /// has changed.
     failed_allocs_at_start: usize = 0,
     /// The ranges that the last `refs.findAll` returned.
     ref_ranges: std.ArrayList(cy.refs.Range) = .empty,
@@ -240,10 +244,9 @@ pub const Compiler = struct {
     /// The first compile of this VM (or since a reset) failed. The next `VM.eval` resets the VM before compiling.
     first_compile_failed: bool,
 
-    /// A compile ended on an allocation that failed. What it
-    /// left behind (chunks, symbols, types, bytecode) can be half built in ways a compile error never leaves, so
-    /// the next `VM.eval` or `VM.validate` resets the VM first, like after a failed first compile. Persisted
-    /// locals and declarations of earlier evals are lost.
+    /// A compile ended on an allocation that failed. What it left behind (chunks, symbols, types, bytecode) can be
+    /// half built in ways that a compile error never causes. The next `VM.eval` or `VM.validate` therefore resets
+    /// the VM first, like after a failed first compile. Persisted locals and declarations of earlier evals are lost.
     alloc_failed: bool = false,
 
     /// Set by a host callback that cannot return an error: a C API function that binds into a module
@@ -266,11 +269,11 @@ pub const Compiler = struct {
     /// chunks that hold them are not compiled again, so their bodies were never checked or generated.
     /// The next compile checks and generates them in its main chunk. The chunks that own them still destroy them.
     carry_funcs: std.ArrayListUnmanaged(*cy.Func) = .empty,
-    /// Inside `semaCarriedFuncs`: an error is not this source's (`sema_call.checkCallee`).
+    /// Whether `semaCarriedFuncs` is running. An error found there is not this source's (`sema_call.checkCallee`).
     checking_carried: bool = false,
     /// The functions with a failed body that this compile calls and checks again (`sema_call.checkCallee`).
-    /// A chunk does not take them into `Chunk.funcs`, which owns its functions: `semaChunkFuncs` checks them
-    /// from `recheck_next` on.
+    /// They do not join `Chunk.funcs`, since that list owns its functions. `semaChunkFuncs` checks them from
+    /// `recheck_next` on.
     recheck_funcs: std.ArrayListUnmanaged(*cy.Func) = .empty,
     recheck_next: u32 = 0,
     /// The functions that this compile's IR first refers to, in order (`FuncInfo.reached`). `semaReachedFuncs`
@@ -292,12 +295,12 @@ pub const Compiler = struct {
     /// The template methods of earlier evals that this compile declares an overload for. The instances that
     /// expanded such a method get the overload after the symbols of the source are resolved (`expandLateVariants`).
     late_variants: std.ArrayListUnmanaged(*cy.sym.VariantFunc) = .empty,
-    /// An eval declared an overload for a template method of an earlier eval. From then on a lookup of a method
-    /// of an instance compares what the instance expanded with the template (`module.expandLateOverloads`).
+    /// Whether an eval declared an overload for a template method of an earlier eval. From then on a lookup of a
+    /// method of an instance compares what the instance expanded with the template (`module.expandLateOverloads`).
     late_overloads: bool = false,
-    /// While this compile has `late_parents`: which body refers to which function, by a call or as a value
-    /// (`sema_call.checkCallee`). `discardLateDecls` finds with it the bodies that reach a declaration that it
-    /// takes out.
+    /// Which body refers to which function, by a call or as a value (`sema_call.checkCallee`). Recorded only while
+    /// this compile has `late_parents`. `discardLateDecls` uses it to find the bodies that reach a declaration
+    /// that it takes out.
     late_refs: std.ArrayListUnmanaged(LateRef) = .empty,
 
     c_includes: std.ArrayList([]const u8),
@@ -309,8 +312,8 @@ pub const Compiler = struct {
     /// Useful for custom panic handler to indicate whether it failed at compile-time or runtime.
     compiling: bool,
 
-    /// Counts the compiles of this compiler, and the pass over what earlier ones left behind as one of its own.
-    /// `Instance.site` is valid only in the compile that set it.
+    /// Counts the compiles of this compiler. The pass over what earlier compiles left behind counts as a compile of
+    /// its own. `Instance.site` is valid only in the compile that set it.
     compile_seq: u32 = 0,
 
     /// Leaves nothing allocated when it fails.
@@ -392,7 +395,7 @@ pub const Compiler = struct {
         try self.moved_main_locals.put(self.alloc, dup, {});
     }
 
-    /// The main local `name` is declared again.
+    /// Forgets that the main local `name` was moved, because it is declared again.
     pub fn forgetMovedMainLocal(self: *Compiler, name: []const u8) void {
         const removed = self.moved_main_locals.fetchRemove(name) orelse return;
         self.alloc.free(removed.key);
@@ -455,12 +458,13 @@ pub const Compiler = struct {
         }
         if (self.alloc_failed or reset or self.heap.eval_abandoned) {
             self.heap.eval_abandoned = false;
-            // A compile that ran out of memory (or out of the memory of compile-time evaluation) can abandon a compile-time value half built: a string or a
-            // buffer whose owner was never created. Every value that a sym owns is released by now, and the
-            // types that give each object's size are still alive.
+            // A compile that ran out of memory (or out of the memory of compile-time evaluation) can abandon a
+            // compile-time value half built: a string or a buffer whose owner was never created. Every value that a
+            // sym owns is released by now, and the types that give each object's size are still alive.
             // A reset sweeps as well. A compile leaves a few compile-time objects that nothing owns, and the
-            // heap keeps its pages across a reset: a host that compiles again and again with one VM (the
-            // language server) would keep every one of them and grow by a page whenever they filled one (F-114).
+            // heap keeps its pages across a reset. Without the sweep a host that compiles again and again with one
+            // VM (the language server) would keep all these objects and grow by a page whenever they filled one
+            // (F-114).
             self.heap.sweep();
         }
         for (self.chunks.items) |chunk| {
@@ -551,8 +555,9 @@ pub const Compiler = struct {
         self.clearReports();
     }
 
-    /// With recovery a function template reports the error of its body once per instance, at the same place
-    /// and with the same message. The first is kept (with the calls that expanded its instance).
+    /// Drops the reports that repeat an earlier one. With recovery a function template reports the error of its body
+    /// once per instance, at the same place and with the same message. The first report is kept, with the calls
+    /// that expanded its instance.
     fn dropRepeatedReports(self: *Compiler) void {
         var kept: usize = 0;
         for (self.reports.items, 0..) |*report, i| {
@@ -611,7 +616,7 @@ pub const Compiler = struct {
         }
     }
 
-    /// The limits of compile-time work count from here (`sema_resolve.countInlineEvalStep`).
+    /// Starts the counts for the limits of compile-time work again (`sema_resolve.countInlineEvalStep`).
     pub fn resetCtLimits(self: *Compiler) void {
         self.ct_eval_steps = 0;
         self.ct_eval_work = 0;
@@ -661,7 +666,7 @@ pub const Compiler = struct {
             }
             self.last_compile_failed = true;
             self.unreachFailed();
-            // Before the carry: what it collects is what survives.
+            // Done before `carryFailedCompile`, which collects what survives.
             self.dropLateDecls();
             // A refused allocation can surface as any error, including a compile error reported by a comptime
             // function (`error.OutOfMemory`), so the allocator is asked rather than the error. Another error
@@ -758,8 +763,8 @@ pub const Compiler = struct {
         self.late_refs.clearRetainingCapacity();
     }
 
-    /// The code that `c` analyzes refers to `func`. Recorded for every function on the stack of bodies: a lambda
-    /// belongs to the body that holds it.
+    /// Records in `late_refs` that the code that `c` analyzes refers to `func`. The reference is recorded for every
+    /// function on the stack of bodies, since a lambda belongs to the body that holds it.
     pub fn noteLateRef(self: *Compiler, c: *cy.Chunk, func: *cy.Func) !void {
         if (self.late_parents.items.len == 0) return;
         for (c.semaProcs.items) |proc| {
@@ -769,16 +774,19 @@ pub const Compiler = struct {
         }
     }
 
-    /// `VM.validate` discards the compile that just succeeded. A method that it declared for a type of an
-    /// earlier eval leaves that type again (`dropLateDecls`).
+    /// Takes the methods that a compile declared for types of earlier evals out of those types again
+    /// (`dropLateDecls`), and forgets the bodies that reach them. Called when `VM.validate` discards a compile that
+    /// just succeeded.
     ///
-    /// What the compile expanded from surviving templates can call such a method: `fn dbl(x %T): x.twice()` as
-    /// `dbl[V]` with a `twice` that only the discarded source declares. That code was generated, so it can not be
-    /// checked again like the bodies of a failed compile (`carry_funcs`), and it would stay in the caches with
-    /// a call to the method. The bodies that reach a declaration of the discarded source (`late_refs`) are
-    /// forgotten: the next source that asks expands them again and gets the error, or the method that it
-    /// declares itself. A destructor or a copy function of an earlier type does not reach one (`late_decl_hooks`),
-    /// so what a type keeps of them stays valid.
+    /// What the compile expanded from surviving templates can call such a method. An example is
+    /// `fn dbl(x %T): x.twice()` as `dbl[V]`, with a `twice` that only the discarded source declares. That code was
+    /// generated, so it cannot be checked again like the bodies of a failed compile (`carry_funcs`), and it would
+    /// stay in the caches with a call to the method. The bodies that reach a declaration of the discarded source
+    /// (`late_refs`) are therefore forgotten. The next source that asks for such a body expands it again and gets
+    /// the error, or the method that it declares itself.
+    ///
+    /// A destructor or a copy function of an earlier type does not reach such a declaration (`late_decl_hooks`), so
+    /// the ones that a type keeps stay valid.
     pub fn discardLateDecls(self: *Compiler) void {
         if (self.late_parents.items.len == 0) return;
         const start = self.chunk_start;
@@ -812,7 +820,8 @@ pub const Compiler = struct {
         self.dropLateDecls();
     }
 
-    /// `func` is a body that a discarded compile generated and that a later compile can reach.
+    /// Makes the next use of `func` expand it again. `func` is a body that a discarded compile generated and that a
+    /// later compile can reach.
     fn forgetExpansion(func: *cy.Func) void {
         if (func.instance) |inst| {
             // An instance of a function template leaves the cache (`template.failedEarlier`).
@@ -831,13 +840,14 @@ pub const Compiler = struct {
         }
     }
 
-    /// Called after a compile failed in a session that goes on (not the first compile, no refused allocation).
-    /// The failed compile's chunks are not compiled again: its main chunk is replaced by the next one, and a
+    /// Collects what a failed compile added to surviving chunks, for the next compile to complete (`carry_funcs`,
+    /// `carry_syms`). Called when the session goes on: not after the first compile or a refused allocation.
+    ///
+    /// The chunks of the failed compile are not compiled again. Its main chunk is replaced by the next one, and a
     /// module that it loaded first leaves the module cache, so the next `use` loads it again. What it added to
-    /// surviving chunks stays reachable, though: a template declared in a surviving chunk keeps the instances
-    /// it expanded (`sort[str]`), and a surviving type keeps the functions derived for it (`copy_ctor`). Their
-    /// bodies were checked in a chunk that is gone, or not at all, and no code was generated for them. They are
-    /// collected here and completed by the next compile (`carry_funcs`, `carry_syms`).
+    /// surviving chunks stays reachable, though. A template declared in a surviving chunk keeps the instances it
+    /// expanded (`sort[str]`), and a surviving type keeps the functions derived for it (`copy_ctor`). Their bodies
+    /// were checked in a chunk that is gone, or not at all, and no code was generated for them.
     fn carryFailedCompile(self: *Compiler) !void {
         const start = self.chunk_start;
         const type_start = self.type_start;
@@ -899,7 +909,7 @@ pub const Compiler = struct {
         self.carry_syms = syms;
     }
 
-    /// Leaves out of the carried functions and types those that belong to an instance that failed since they
+    /// Removes from the carried functions and types those that belong to an instance that has failed since they
     /// were carried (`semaCarriedFuncs`).
     fn dropFailedCarries(self: *Compiler) void {
         var keep: usize = 0;
@@ -920,8 +930,8 @@ pub const Compiler = struct {
         self.carry_syms.items.len = keep;
     }
 
-    /// Whether `res` of resolving a carried declaration is a success. The reports of a compile error, from
-    /// `report_start` on, are dropped.
+    /// Whether `res`, the result of resolving a carried declaration, is a success. After a compile error the reports
+    /// from `report_start` on are dropped.
     fn carriedResolves(self: *Compiler, res: anyerror!void, report_start: usize) !bool {
         if (res) |_| return true else |err| {
             if (err != error.CompileError or !canGoOn(self)) return err;
@@ -933,8 +943,9 @@ pub const Compiler = struct {
         return false;
     }
 
-    /// A failed compile can have generated a body before it stopped (a later chunk failed to generate). Its code
-    /// went with the failed main chunk, and the next compile generates it again, which expects an empty slot.
+    /// Empties the slot of the generated code of `func`. A failed compile can have generated the body before it stopped
+    /// (a later chunk failed to generate). That code went with the failed main chunk. The next compile generates the
+    /// body again and expects an empty slot.
     fn forgetCode(self: *Compiler, func: *cy.Func) void {
         const entry = self.genSymMap.get(func) orelse return;
         const id = switch (func.type) {
@@ -945,9 +956,9 @@ pub const Compiler = struct {
         self.vm.funcSyms.items[id] = cy.vm.FuncSymbol.initNull();
     }
 
-    /// A body that only the failed compile reached is not reached for the next one (`reached_funcs`).
-    /// A body of an earlier chunk that it checked with its main chunk has no code either: it is unchecked again and
-    /// is not carried.
+    /// Takes the reached mark back from the bodies that only the failed compile reached (`reached_funcs`). A body of an
+    /// earlier chunk that the failed compile checked with its main chunk has no code either, so it is made unchecked
+    /// again and is not carried.
     fn unreachFailed(self: *Compiler) void {
         for (self.late_old_funcs.items) |func| {
             func.info.emitted = false;
@@ -1020,7 +1031,7 @@ pub const Compiler = struct {
         }
         self.main_chunk = mainChunk;
         mainChunk.session_main = config.persist_main;
-        // Queries are answered for a compile that recorded. Without the recording a partial answer (the names
+        // Queries are answered only for a compile that recorded references. Without them a partial answer (the names
         // in declarations, but no locals) would look like a complete one.
         self.refs_main = if (self.record_refs) mainChunk else null;
 
@@ -1123,10 +1134,10 @@ pub const Compiler = struct {
             }
             const sym = main_func.cast(.func);
             if (sym.numFuncs > 1) {
-                return self.main_chunk.reportError("Expected only one `main` function.", sym.first.decl);
+                return self.main_chunk.reportError("A program can have only one `main` function.", sym.first.decl);
             }
             if (sym.first.sig.params().len > 0) {
-                return self.main_chunk.reportError("Expected no parameters for `main` function.", sym.first.decl);
+                return self.main_chunk.reportError("The `main` function takes no parameters.", sym.first.decl);
             }
             self.main_func = sym.first;
         }
@@ -1213,7 +1224,7 @@ pub const Compiler = struct {
         return self.addReportConsume(report_t, msg, chunk, loc);
     }
 
-    /// Assumes `msg` is heap allocated. It is freed when the report can not be added.
+    /// Assumes `msg` is heap allocated. It is freed when the report cannot be added.
     pub fn addReportConsume(self: *Compiler, report_t: ReportType, msg: []const u8, chunk: ?cy.ChunkId, loc: u64) !usize {
         errdefer self.alloc.free(msg);
         const id = self.reports.items.len;
@@ -1344,8 +1355,8 @@ fn performChunkSema(c: *cy.Chunk) !void {
     try semaChunkFuncs(c);
 }
 
-/// Passes over the carried bodies (`semaCarriedFuncs`). Each pass after the first drops one more body. After
-/// the last one every carried body of a template instance is dropped.
+/// The maximum number of passes over the carried bodies (`semaCarriedFuncs`). Each pass after the first drops one more
+/// body. After the last pass every carried body of a template instance is dropped.
 const max_carry_passes = 8;
 
 /// Reports after which recovery stops. A compile that is this wrong gains nothing from more of them.
@@ -1369,12 +1380,12 @@ const RecoverMarks = struct {
     }
 };
 
-/// A body failed with `err`. Makes sure the error is reported, drops what the body left on the stacks and
-/// returns, so that the caller goes on with the next body. Returns the error if the compile has to end.
+/// Makes sure that the error `err` of a failed body is reported, and drops what the body left on the stacks. The
+/// caller then goes on with the next body. Returns the error if the compile has to end.
 fn recoverBody(self: *Compiler, c: *cy.Chunk, marks: *const RecoverMarks, err: anyerror) !void {
-    // Without memory there is nothing to go on with. A refused allocation can arrive as any error, a compile
-    // error included, so the allocator is asked like `compile` does. What an allocation failure abandoned half
-    // built is not something the next body can be checked against.
+    // Without memory the compile cannot go on: the next body cannot be checked against what an allocation failure
+    // left half built. A refused allocation can arrive as any error, a compile error included, so the allocator is
+    // asked like `compile` does.
     if (err == error.OutOfMemory or !canGoOn(self)) {
         return err;
     }
@@ -1390,8 +1401,9 @@ fn recoverBody(self: *Compiler, c: *cy.Chunk, marks: *const RecoverMarks, err: a
     }
 }
 
-/// Whether nothing that a failed body abandoned half built stands in the way of checking the next one: no refused
-/// allocation, which can arrive as any error (a compile error included), and no failed host callback.
+/// Whether the next body can be checked after one failed. It cannot after a refused allocation or a failed host
+/// callback, which can leave something half built, or after a compile-time limit, which every later evaluation would
+/// report again (`ct_limit_reached`). A refused allocation can arrive as any error, a compile error included.
 fn canGoOn(self: *Compiler) bool {
     if (self.alloc_failed or self.host_error != null or self.ct_limit_reached) return false;
     if (cy.MemAccount.of(self.alloc)) |acct| {
@@ -1477,11 +1489,12 @@ fn needsBody(self: *Compiler, func: *cy.Func) bool {
     return false;
 }
 
-/// Checks the bodies that were reached after the pass over their chunk, and what those reach in turn, until none
-/// is left. A new chunk also gets the template instances that a body checked here expands (`@destruct[T]`, which
-/// the runtime finds by the type). A body declared in a chunk of an earlier compile of the session is checked with
-/// `main` and its code is generated with it (`carry_funcs`), like a body that a failed compile left without code.
-/// `types_start` is the first type whose trait methods are not resolved yet (`resolveImplFuncs`).
+/// Checks the bodies that were reached after the pass over their chunk, and the bodies that those reach in turn,
+/// until none is left. A new chunk also gets the template instances that a body checked here expands
+/// (`@destruct[T]`, which the runtime finds by the type). A body declared in a chunk of an earlier compile of the
+/// session is checked with `main`, and its code is generated with `main` (`carry_funcs`), like a body that a failed
+/// compile left without code. `types_start` is the first type whose trait methods are not resolved yet
+/// (`resolveImplFuncs`).
 fn semaReachedFuncs(self: *Compiler, main: *cy.Chunk, types_start: usize) !void {
     var type_idx = types_start;
     while (true) {
@@ -1505,7 +1518,7 @@ fn semaReachedFuncs(self: *Compiler, main: *cy.Chunk, types_start: usize) !void 
             const decl = func.decl orelse continue;
             const src = decl.src();
             if (src >= self.chunk_start) continue;
-            // A chunk that a failed compile loaded and that left the module cache is not reached by what survives.
+            // What survives does not reach a chunk that a failed compile loaded and that left the module cache.
             const owner = self.chunks.items[src];
             if (owner.evicted or !owner.rt_ready) {
                 return self.main_chunk.reportErrorFmt("Internal error: `{}` is reached in a module that is not loaded.", &.{v(func.name())}, null);
@@ -1523,7 +1536,7 @@ fn semaReachedFuncs(self: *Compiler, main: *cy.Chunk, types_start: usize) !void 
             try semaLateBody(main, func);
             progress = true;
         }
-        // The types that the bodies made implement their traits with methods that are reached through vtables.
+        // The bodies can have made new types, whose trait methods are reached through vtables.
         if (type_idx < self.sema.types.items.len) {
             progress = true;
             while (type_idx < self.sema.types.items.len) : (type_idx += 1) {
@@ -1565,7 +1578,7 @@ fn semaChunkFuncsRecover(c: *cy.Chunk) !void {
             continue;
         }
         // A method of a type that failed to resolve (`[]Array[int]`: a slice of a `NoCopy` type). The type is
-        // half set and so are the types that only its bodies ask for: `Slice.span` once read the number of
+        // half set, and so are the types that only its methods ask for. `Slice.span` once read the number of
         // fields of a `[&]T` that was never resolved.
         if (ownerTypeFailed(c, func)) {
             continue;
@@ -1605,12 +1618,14 @@ fn ownerTypeFailed(c: *cy.Chunk, func: *cy.Func) bool {
 /// The lists of the symbol info that a body adds to (`refs.zig`). Each pass of `BodyRecover` adds to them.
 pub const refListNames = [_][]const u8{ "refs", "ref_locals", "ref_scope_exits", "ref_switch_elses", "ref_calls" };
 
-/// The checks of one body with error recovery. A pass that fails at a statement of the body is followed by
-/// another without that statement, until a pass gets through the body or fails where no statement of the body
-/// can be blamed: the next errors of the body are reported too. A skipped `x := ...` ends its block (the rest
-/// would only report `x` as undeclared). After any skipped statement the block is taken as not reaching its end
-/// (`Block.endReachable`), so a skipped `return` does not leave a function without one. Nothing is generated from
-/// a compile with a report, so the body that a pass got through with skipped statements is not used.
+/// The checks of one body with error recovery, which report more than the first error of the body. A pass that
+/// fails at a statement of the body is followed by another pass without that statement. This ends when a pass gets
+/// through the body, or fails where no statement of the body can be blamed.
+///
+/// A skipped `x := ...` ends its block, since the rest would only report `x` as undeclared. After any skipped
+/// statement the block is taken as not reaching its end (`Block.endReachable`), so a skipped `return` does not leave
+/// a function without one. Nothing is generated from a compile with a report, so the body that a pass got through
+/// with skipped statements is not used.
 const BodyRecover = struct {
     passes: u32 = 0,
     /// The lengths of the lists of `refListNames` that the next pass starts from.
@@ -1630,7 +1645,7 @@ const BodyRecover = struct {
         self.recover_stmt_depth = null;
     }
 
-    /// A pass failed with `err`. Reports it and drops what it left on the stacks (`recoverBody`), and returns
+    /// Reports the error `err` of a failed pass and drops what the pass left on the stacks (`recoverBody`). Returns
     /// whether to check the body again without the statement that failed.
     fn retry(body: *BodyRecover, self: *Compiler, c: *cy.Chunk, marks: *const RecoverMarks, err: anyerror) !bool {
         try recoverBody(self, c, marks, err);
@@ -1639,8 +1654,8 @@ const BodyRecover = struct {
         if (body.passes + 1 >= max_passes or self.recover_skip.contains(stmt)) return false;
         try self.recover_skip.put(self.alloc, stmt, {});
         body.passes += 1;
-        // The next pass records what is before the statement again: that is dropped. What the statement recorded
-        // before its error (the names that resolved) is kept, the next pass does not check it.
+        // What was recorded before the statement is dropped, since the next pass records it again. What the statement
+        // recorded before its error (the names that resolved) is kept, since the next pass skips the statement.
         inline for (refListNames, 0..) |name, i| {
             const list = &@field(self, name);
             const start = @min(body.lens[i], list.items.len);
@@ -1725,7 +1740,7 @@ fn emit_program_init_func(c: *cy.Chunk, start: *cy.Func) !void {
 
     if (!has_extern_func) {
         // A later eval of a session (`persist_main`) can call an extern function that an earlier eval declared.
-        // `@initBindLib` gives the addresses to the call sites of this compile too; it compiles nothing when
+        // `@initBindLib` gives the addresses to the call sites of this compile too. It compiles nothing when
         // every extern function is bound. Without it such a call jumped to a null address.
         for (c.compiler.chunks.items[0..c.compiler.chunk_start]) |chunk| {
             if (chunk.has_extern_func and chunk.rt_ready) {
@@ -2108,13 +2123,13 @@ pub fn loadChunk(c: *cy.Chunk) !void {
                 if (c.compiler.hasApiError) {
                     return from.reportErrorFmt(c.compiler.apiError, &.{}, node);
                 } else {
-                    return from.reportErrorFmt("Failed to load module: {}", &.{v(c.srcUri)}, node);
+                    return from.reportErrorFmt("Failed to load the module `{}`.", &.{v(c.srcUri)}, node);
                 }
             } else {
                 if (c.compiler.hasApiError) {
                     return c.reportError(c.compiler.apiError, null);
                 } else {
-                    return c.reportErrorFmt("Failed to load module: {}", &.{v(c.srcUri)}, null);
+                    return c.reportErrorFmt("Failed to load the module `{}`.", &.{v(c.srcUri)}, null);
                 }
             }
         }
@@ -2303,7 +2318,7 @@ fn reserveChunkSyms(c: *cy.Chunk) anyerror!void {
             .ct_stmt => {},
             else => {
                 if (c != c.compiler.main_chunk) {
-                    return c.reportError("Top level statement is not allowed from imported module.", @ptrCast(stmt));
+                    return c.reportError("A module that is imported cannot have statements at the top level.", @ptrCast(stmt));
                 }
             },
         }
@@ -2400,9 +2415,10 @@ fn resolveSym(c: *cy.Chunk, sym: *cy.Sym) !void {
     }
 }
 
-/// Whether a declaration that fails to resolve can be given up with recovery, and the next one resolved. Each
-/// marks itself failed (`sema_resolve.markDeclFailed`), so a later declaration that refers to it fails quietly. The
-/// others run compile-time code or host callbacks that can leave a module half loaded: they end the compile.
+/// Whether recovery can give up the declaration `sym` when it fails to resolve, and go on with the next one. Such a
+/// declaration is marked failed (`sema_resolve.markDeclFailed`), so a later declaration that refers to it fails
+/// quietly. The other declarations run compile-time code or host callbacks that can leave a module half loaded, so
+/// their failure ends the compile.
 fn recoverableDecl(sym: *cy.Sym) bool {
     return switch (sym.type) {
         .userVar, .const_, .func, .type => true,
@@ -2421,7 +2437,7 @@ fn resolveChunkSyms(c: *cy.Chunk) !void {
     // Evaluate any top level ct stmts.
     try sema_resolve.semaChunkTopCtStmts(c, null);
 
-    // With recovery a declaration that fails is reported and the next one is resolved (`recoverDecl`).
+    // With recovery a declaration that fails is reported and the next one is resolved (`recoverableDecl`).
     const recover = c.compiler.recover and c != c.compiler.builtins_chunk;
     var marks: ?RecoverMarks = if (recover) try RecoverMarks.take(c.compiler) else null;
     defer if (marks) |*m| m.deinit(c.compiler);
@@ -2470,7 +2486,8 @@ fn resolveChunkSyms(c: *cy.Chunk) !void {
     }
 }
 
-/// For a builtin type creator (`C.CreateTypeFn`), which can only return null: the compile fails with `err`.
+/// Makes the compile fail with `err` and returns null. For a builtin type creator (`C.CreateTypeFn`), which cannot
+/// return an error.
 pub fn failCreateType(c: *cy.Chunk, err: anyerror) ?*C.Type {
     c.compiler.host_error = err;
     return null;
@@ -2570,7 +2587,7 @@ pub fn resolveModuleUriFrom(self: *cy.Chunk, buf: []u8, uri: []const u8, node: ?
         if (self.compiler.hasApiError) {
             return self.reportErrorFmt(self.compiler.apiError, &.{}, node);
         } else {
-            return self.reportErrorFmt("Failed to resolve module `{}`.", &.{v(uri)}, node);
+            return self.reportErrorFmt("Failed to resolve the module `{}`.", &.{v(uri)}, node);
         }
     }
     return buf[0..res_uri_len];
@@ -2592,7 +2609,7 @@ pub fn resolveModuleUri(self: *cy.Compiler, buf: []u8, uri: []const u8) ![]const
             _ = try self.addReport(.compile_err, self.apiError, null, 0);
             return error.CompileError;
         } else {
-            const msg = try std.fmt.allocPrint(self.alloc, "Failed to resolve module `{s}`.", .{uri});
+            const msg = try std.fmt.allocPrint(self.alloc, "Failed to resolve the module `{s}`.", .{uri});
             _ = try self.addReportConsume(.compile_err, msg, null, 0);
             return error.CompileError;
         }
@@ -2602,7 +2619,9 @@ pub fn resolveModuleUri(self: *cy.Compiler, buf: []u8, uri: []const u8) ![]const
 
 test "vm compiler internals." {
 }
-/// A function that a failed compile made and that a later compile can reach (`Compiler.carryFailedCompile`).
+/// Whether a later compile can reach `func`, which a compile that failed (`Compiler.carryFailedCompile`) or that
+/// `VM.validate` discards (`Compiler.discardLateDecls`) made. `start` and `type_start` are the first chunk and the
+/// first type of the current compile, which can be a later one (`Compiler.dropFailedCarries`).
 fn carryFunc(func: *cy.Func, start: u32, type_start: u32) bool {
     switch (func.type) {
         .userFunc, .extern_, .hostFunc => {},
@@ -2668,7 +2687,6 @@ fn typeSurvives(type_: *cy.Type, start: u32, type_start: u32, depth: u32) bool {
     }
 }
 
-/// The functions of a type that implement each of its traits.
 /// The trait expression of the `j`th `with` of a struct, enum or choice declaration.
 fn implTraitNode(decl: *ast.Node, j: usize) *ast.Node {
     return switch (decl.type()) {
@@ -2677,6 +2695,8 @@ fn implTraitNode(decl: *ast.Node, j: usize) *ast.Node {
     };
 }
 
+/// Sets the functions of `type_` that implement each of its traits. Reports a trait method that the type does not
+/// implement or that a trait cannot call.
 fn resolveImplFuncs(self: *Compiler, type_: *cy.Type) !void {
     switch (type_.kind()) {
         .struct_t, .enum_t, .choice => {},
@@ -2708,8 +2728,8 @@ fn resolveImplFuncs(self: *Compiler, type_: *cy.Type) !void {
                     v(impl.trait.base.name()) }, implTraitNode(sym.decl.?, j));
             };
             // A trait method is called through a shared view (`^Dyn[Trait]`, `&Dyn[Trait]`, `self` of a default
-            // method) while other borrows of the value can be alive. A method that needs exclusive access can
-            // not be reached that way.
+            // method) while other borrows of the value can be alive. A method that needs exclusive access cannot
+            // be reached that way.
             const receiver_t = func.sig.params()[0].get_type();
             if (receiver_t.kind() == .ex_borrow) {
                 const sig_str = try self.sema.allocFuncSigStr(member.func.sig, true, chunk);
@@ -2741,19 +2761,19 @@ fn resolveImplFuncs(self: *Compiler, type_: *cy.Type) !void {
             funcs[i] = func;
         }
 
-        // A carried type can have them from the compile that failed.
+        // A carried type can already have these functions from the compile that failed.
         self.alloc.free(impl.funcs);
         impl.funcs = funcs;
     }
 }
 
-/// Resolves the types that a failed compile left unresolved (`Compiler.carry_syms`). An error while a template
-/// instance is resolved ends the compile before the instances that it asked for on the way are resolved
-/// (`template.expand_template2`), and they stay in the cache of their template: after `[]Array[int]` was refused,
+/// Resolves the types that a failed compile left unresolved (`Compiler.carry_syms`). An error in resolving a template
+/// instance ends the compile before the instances that it asked for on the way are resolved
+/// (`template.expand_template2`), and these stay in the cache of their template. After `[]Array[int]` was refused,
 /// `[]int{1, 2}` took a `Span[int]` without fields (SIGSEGV in sema, 2026-11-22).
 ///
-/// A type that does not resolve is not this source's error: its instance is marked failed, so it is not handed
-/// out or carried, and the next source that asks for it expands it again (`template.failedEarlier`).
+/// A type that does not resolve is not this source's error. Its instance is marked failed, so it is neither handed
+/// out nor carried, and the next source that asks for it expands it again (`template.failedEarlier`).
 fn resolveCarriedTypes(self: *Compiler, main: *cy.Chunk) !void {
     var dropped = false;
     var keep: usize = 0;
@@ -2802,9 +2822,11 @@ fn resolveCarriedTypes(self: *Compiler, main: *cy.Chunk) !void {
     if (dropped) self.dropFailedCarries();
 }
 
-/// A carried type that did not resolve can have expanded others on the way (`Map[Any, bool]` of `Set[Any]`), which
-/// joined the main chunk. What does not resolve among them is not this source's error either, and the pass over the
-/// main chunk would report it (N-131): it leaves `Chunk.syms` and `Chunk.funcs`, and its instance is marked failed.
+/// Removes from the main chunk the symbols (from `sym_start` on) and the functions (from `func_start` on) that do not
+/// resolve. A carried type that did not resolve can have expanded others on the way (`Map[Any, bool]` of `Set[Any]`),
+/// which joined the main chunk. An error in one of them is not this source's error either, but the pass over the main
+/// chunk would report it (N-131). What does not resolve therefore leaves `Chunk.syms` and `Chunk.funcs`, and its
+/// instance is marked failed.
 fn dropFailedExpansions(self: *Compiler, main: *cy.Chunk, sym_start: usize, func_start: usize) !void {
     const report_start = self.reports.items.len;
     var i = sym_start;
@@ -2850,18 +2872,20 @@ fn ofFailedInstance(sym: *cy.Sym, inst: ?*cy.Instance) bool {
 /// the main chunk and checked with it.
 ///
 /// The body of a template instance that a failed compile left behind may not compile (`Map[[]int, int]` after an
-/// error ahead of it). The error is not this source's: the body is marked failed (`FuncInfo.body_failed`), so it is
+/// error ahead of it). That error is not this source's. The body is marked failed (`FuncInfo.body_failed`), so it is
 /// no longer carried, and what the pass checked is dropped (`StackMark` takes back the function blocks). The next
-/// pass checks the rest again, since a body that was checked may call the dropped one (`sema_call.checkCallee`
-/// fails it in turn). A source that calls a dropped body checks it again and gets its error. Before 2026-11-20 the
-/// whole source was compiled again instead, which called the module loader and the resolvers again. Before
-/// 2026-11-22 the whole instance was marked failed: after `[]Array[int]` failed in a body of
+/// pass checks the rest again, since a body that was checked may call the dropped one. `sema_call.checkCallee` then
+/// fails the caller in turn. A source that calls a dropped body checks it again and gets its error.
+///
+/// Before 2026-11-20 the whole source was compiled again instead, which called the module loader and the resolvers
+/// again. Before 2026-11-22 the whole instance was marked failed: after `[]Array[int]` failed in a body of
 /// `PtrSpan[Array[int]]`, `Array[Array[int]]` could not be used for the rest of the session.
 fn semaCarriedFuncs(self: *Compiler, main: *cy.Chunk) !void {
     self.checking_carried = true;
     defer self.checking_carried = false;
-    // What the carried bodies expand joins `main.funcs`. It is checked here as theirs: checked with the source,
-    // a call from it to a dropped body would count as the source's and report that body's error.
+    // The functions that the carried bodies expand join `main.funcs`, from `funcs_start` on. They are checked here,
+    // with the carried bodies. If they were checked with the source, a call from one of them to a dropped body would
+    // count as the source's and report the error of that body.
     const funcs_start = main.funcs.items.len;
     var passes: u32 = 0;
     pass: while (true) {
@@ -2899,14 +2923,14 @@ fn semaCarriedFuncs(self: *Compiler, main: *cy.Chunk) !void {
             else
                 sema_local.semaFuncBody(main, func);
             res catch |err| {
-                // A function that belongs to no instance can not be dropped. Its error is reported.
+                // A function that belongs to no instance cannot be dropped. Its error is reported.
                 if (ownerInstance(func) == null) return err;
                 func.info.body_failed = true;
                 if (err != error.CompileError or !canGoOn(self)) return err;
                 passes += 1;
                 if (passes >= max_carry_passes) {
-                    // Too long a chain of bodies that call a dropped one. The rest is not checked ahead of its
-                    // use: a call checks a dropped body again.
+                    // The chain of bodies that call a dropped one is too long. The rest is dropped without a check,
+                    // since a call checks a dropped body again.
                     for (self.carry_funcs.items) |carried| {
                         if (ownerInstance(carried) != null) carried.info.body_failed = true;
                     }
@@ -2925,8 +2949,8 @@ fn semaCarriedFuncs(self: *Compiler, main: *cy.Chunk) !void {
                 continue :pass;
             };
         }
-        // A carried type with a dropped body behind one of its traits has no complete vtable. The type is
-        // dropped: what calls into it fails in the next pass, and a source that asks for it expands it again.
+        // A carried type with a dropped body behind one of its traits has no complete vtable, so the type is
+        // dropped. What calls into it fails in the next pass, and a source that asks for it expands it again.
         var dropped = false;
         for (self.carry_syms.items) |sym| {
             if (!hasFailedImpl(sym.cast(.type).type)) continue;
@@ -2967,7 +2991,7 @@ pub fn ownerInstance(func: *cy.Func) ?*cy.Instance {
     return null;
 }
 
-/// A `use` alias of a module that a failed compile loaded first and that left the module cache.
+/// Whether `alias` is a `use` alias of a module that a failed compile loaded first and that left the module cache.
 fn aliasesEvicted(alias: *cy.sym.UseAlias) bool {
     var cur: ?*cy.Sym = alias.sym;
     while (cur) |s| : (cur = s.parent) {

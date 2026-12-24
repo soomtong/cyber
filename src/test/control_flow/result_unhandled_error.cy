@@ -3,7 +3,7 @@ fn f() -> !void:
 f()
 
 --cytest: error
---CompileError: Expected to handle the error case for `!void`. Add `!` after the call to unwrap it, or handle the error with `!else` or `try`.
+--CompileError: The error case of `!void` is not handled. Add `!` after the call to unwrap it, or handle the error with `!else` or `try`.
 --
 --@MainPath():3:1:
 --f()

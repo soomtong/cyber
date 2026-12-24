@@ -8,7 +8,7 @@ fn five() -> int:
 print(opt_run(five))
 
 --cytest: error
---CompileError: Expected type `&OpaqueFunc[fn() -> ?int]`. Found `fn() -> int`.
+--CompileError: Expected type `&OpaqueFunc[fn() -> ?int]`, found `fn() -> int`.
 --
 --@MainPath():8:15:
 --print(opt_run(five))

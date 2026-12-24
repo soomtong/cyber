@@ -18,22 +18,22 @@ scope |s|:
     s.start(clearer, {})
 
 --cytest: panic
---panic: Cannot change `G` while a call or a loop up the stack borrows `G[0]`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `G` while a call or a loop up the stack borrows `G[0]`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():13:5 clearer:
 --    G = {}
 --    ^
---core:7259:13 @scope_entry[<FuncSig>]:
+--core:7311:13 @scope_entry[<FuncSig>]:
 --            @call(func, &args)!
 --            ^
---core:7205:34 Scope.run:
+--core:7256:34 Scope.run:
 --        if @bitCast(FiberStatus, @fiber_resume(child)) == .done:
 --                                 ^
---core:7096:5 Scope.join:
+--core:7146:5 Scope.join:
 --    self.run()
 --    ^
---core:7151:12 @scope_join:
+--core:7201:12 @scope_join:
 --    return s.join()
 --           ^
 --@MainPath():16:1 main:

@@ -5,7 +5,7 @@ except:
     print(2)
 
 --cytest: error
---ParseError: Expected else block.
+--ParseError: Expected an `else` block after the `try` block.
 --
 --@MainPath():4:1:
 --except:

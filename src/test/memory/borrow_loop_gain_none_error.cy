@@ -10,7 +10,7 @@ if q |x|:
     print(x.*)
 
 --cytest: error
---CompileError: `q` gets a borrow of `t` in this loop that it did not hold when the loop began, and the loop names `t` elsewhere: the next iteration could change `t` before the checker sees the borrow. Declare `q` in the loop, or keep an index or a reference (`^T`) instead.
+--CompileError: `q` gets a borrow of `t` in this loop that it did not hold when the loop began, and the loop names `t` elsewhere. The next iteration could change `t` before the checker sees the borrow. Declare `q` in the loop, or keep an index or a reference (`^T`) instead.
 --
 --@MainPath():6:9:
 --    q = t

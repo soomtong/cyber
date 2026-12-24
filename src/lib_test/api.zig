@@ -854,8 +854,9 @@ test "All declarations compile." {
 }
 
 test "A standard module function that suspends a fiber needs #[runs_script]." {
-    // Its callers take a call of a builtin function for one that runs no code of the program and do not record the
-    // places they lend it. A wait lets the other fibers run, so the function has to say it (`sema_call.checkScriptSite`).
+    // A caller assumes that a builtin function runs no code of the program, so it does not record the places that it
+    // lends to the call. A wait lets the other fibers run, so a function that waits has to declare it
+    // (`sema_call.checkScriptSite`).
     const S = struct {
         var src: [*:0]const u8 = "";
         fn loader(vm_: *C.VM, mod: *C.Sym, uri: C.Bytes, res: [*c]C.LoaderResult) callconv(.c) bool {

@@ -1,6 +1,6 @@
 //! Kernels of the `hash` module over `std.crypto`. The state of a `Hasher` lives in a `[]int` of `hash.cy`, so it
-//! needs no handle: each call copies it into an aligned local, works on it, and copies it back. The states of the
-//! hashes of `std.crypto` hold no pointers, so a copy is a whole state.
+//! needs no handle. Each call copies the state into an aligned local, works on it and copies it back. A copy is a
+//! complete state, because the states of the hashes of `std.crypto` hold no pointers.
 
 const std = @import("std");
 const cy = @import("../cyber.zig");
@@ -128,8 +128,8 @@ fn updateBytes(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// `fn final_(alg int, state [&]int, out [&]byte)`: `out` holds `digest_len_(alg)` bytes. The state is left as it
-/// was, so more data can follow.
+/// `fn final_(alg int, state [&]int, out [&]byte)`: writes the digest to `out`, which holds `digest_len_(alg)`
+/// bytes. The state does not change, so more data can follow.
 fn final(t: *cy.Thread) anyerror!C.Ret {
     const alg = t.param(i64);
     const span = t.param(cy.heap.Span);
@@ -146,7 +146,7 @@ fn final(t: *cy.Thread) anyerror!C.Ret {
     return error.BadAlgorithm;
 }
 
-/// The algorithm of BLAKE3, which has a keyed mode of its own instead of HMAC.
+/// The index of BLAKE3 in `Algs`. BLAKE3 has a keyed mode of its own instead of HMAC.
 const Blake3Index = Algs.len - 1;
 
 /// `fn hmac_(alg int, key [&]byte, msg [&]byte, out [&]byte)`: HMAC of RFC 2104 over the algorithm. `out` holds
@@ -167,7 +167,7 @@ fn hmac(t: *cy.Thread) anyerror!C.Ret {
     return error.BadAlgorithm;
 }
 
-/// `fn equal_(a [&]byte, b [&]byte) -> bool`: compares in a time that depends on the length only.
+/// `fn equal_(a [&]byte, b [&]byte) -> bool`: compares in a time that depends only on the length.
 fn equal(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(bool);
     const a = t.param(cy.heap.Span).items(u8);

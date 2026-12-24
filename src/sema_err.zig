@@ -15,7 +15,8 @@ pub const errSetOf = cy.types.errSetOf;
 pub const resultErrSet = cy.types.resultErrSet;
 pub const isErrorValueType = cy.types.isErrorValueType;
 
-/// The most names a message lists. For a larger set it gives the count, after the closest name (`closestName`).
+/// The most names that a message lists. For a larger set the message gives the count, after the closest name
+/// (`closestName`).
 const max_listed = 8;
 
 /// Writes the names of `set` in alphabetical order, or their count for a large set.
@@ -95,7 +96,7 @@ pub fn reportNotInSet(c: *cy.Chunk, set_t: *cy.Type, name: []const u8, what: []c
 
 /// Reports `.name` where an open `error` is expected: any name fits, so a typo would not be caught.
 pub fn reportOpenDotName(c: *cy.Chunk, name: []const u8, node: *ast.Node) anyerror {
-    return c.reportErrorFmt("Can not infer `.{}` from an open `error`: it can hold any name. Write `error.{}`, or declare an error set.", &.{v(name), v(name)}, node);
+    return c.reportErrorFmt("Cannot infer `.{}` from an open `error`, which can hold any name. Write `error.{}`, or declare an error set.", &.{v(name), v(name)}, node);
 }
 
 /// The constant `error.<name>` of the error set type `set_t`. Reports when the name is not in the set.
@@ -135,8 +136,8 @@ fn allocMissing(c: *cy.Chunk, sub: *const ErrorSet, super: *const ErrorSet, coun
     return w.toOwnedSlice();
 }
 
-/// Whether a value of the error type `from` (`error` or a set) converts to the error type `to` implicitly: a set
-/// to `error`, and a set to a set that has all of its names.
+/// Whether a value of the error type `from` (`error` or a set) converts to the error type `to` implicitly. A set
+/// converts to `error`, and to a set that has all of its names.
 pub fn errTypeFits(from: *cy.Type, to: *cy.Type) bool {
     if (from == to) return true;
     const to_set = errSetOf(to) orelse return to.id() == bt.Error and errSetOf(from) != null;
@@ -144,10 +145,10 @@ pub fn errTypeFits(from: *cy.Type, to: *cy.Type) bool {
     return from_set.isSubsetOf(to_set);
 }
 
-/// Whether a function of the signature `from` can stand for a function of the signature `to`: the same
-/// parameters, and a return type that is the same or that converts without a change of the value. Only the error
-/// set of the return type can differ (`A!T` for `(A || B)!T` or `!T`, `A` for `error`): the return position is
-/// covariant. Parameters are invariant, and so are the error sets inside other types (`[]A!T`).
+/// Whether a function of the signature `from` can stand for a function of the signature `to`. The parameters must be
+/// the same, and the return type must be the same or convert without a change of the value. Only the error set of the
+/// return type can differ (`A!T` for `(A || B)!T` or `!T`, `A` for `error`), because the return position is covariant.
+/// Parameters are invariant, and so are the error sets inside other types (`[]A!T`).
 pub fn sigFits(from: *const cy.sema.FuncSig, to: *const cy.sema.FuncSig) bool {
     if (from == to) return true;
     if (from.params_len != to.params_len or from.extern_ != to.extern_ or from.scope_param_idx != to.scope_param_idx) {
@@ -159,7 +160,7 @@ pub fn sigFits(from: *const cy.sema.FuncSig, to: *const cy.sema.FuncSig) bool {
     return retFits(from.ret, to.ret);
 }
 
-/// The return type `from` stands for `to` (`sigFits`).
+/// Whether the return type `from` can stand for `to` (`sigFits`).
 pub fn retFits(from: *cy.Type, to: *cy.Type) bool {
     if (from == to) return true;
     if (isErrorValueType(from) and isErrorValueType(to)) return errTypeFits(from, to);
@@ -186,21 +187,21 @@ pub fn reportErrTypeMismatch(c: *cy.Chunk, from: *cy.Type, to: *cy.Type, expr_t:
         if (!isEditableSet(c, to)) {
             const union_name = try allocUnionName(c, to, from, node);
             defer c.alloc.free(union_name);
-            return c.reportErrorFmt("Expected `{}`, got `{}`. The error set `{}` does not have {}. Use a union that has them, such as `{}`, or map them to names of `{}` with `!else |err|` or `switch`.", &.{
+            return c.reportErrorFmt("Expected `{}`, found `{}`. The error set `{}` does not have {}. Use a union that has them, such as `{}`, or map them to names of `{}` with `!else |err|` or `switch`.", &.{
                 v(target_name), v(expr_name), v(to_name), v(missing), v(union_name), v(to_name),
             }, node);
         }
-        return c.reportErrorFmt("Expected `{}`, got `{}`. The error set `{}` does not have {}. Add {} to `{}`, or handle the error before with `!else`, `try` or `switch`.", &.{
+        return c.reportErrorFmt("Expected `{}`, found `{}`. The error set `{}` does not have {}. Add {} to `{}`, or handle the error before with `!else`, `try` or `switch`.", &.{
             v(target_name), v(expr_name), v(to_name), v(missing), v(if (count == 1) "it" else "them"), v(to_name),
         }, node);
     }
-    return c.reportErrorFmt("Expected `{}`, got `{}`. An open `error` can hold any name and `{}` has only some. Pick a name of `{}` with `switch` on the error, or use an open `!T`.", &.{
+    return c.reportErrorFmt("Expected `{}`, found `{}`. An open `error` can hold any name and `{}` has only some. Pick a name of `{}` with `switch` on the error, or use an open `!T`.", &.{
         v(target_name), v(expr_name), v(to_name), v(to_name),
     }, node);
 }
 
-/// Whether the script can add names to `set_t`: a named set declared in the main chunk. A set of another module
-/// and an unnamed union are not.
+/// Whether the script can add names to `set_t`: only to a named set declared in the main chunk, not to a set of another
+/// module or to an unnamed union.
 fn isEditableSet(c: *cy.Chunk, set_t: *cy.Type) bool {
     const set = errSetOf(set_t) orelse return false;
     if (!set.named) return false;
@@ -216,7 +217,7 @@ fn allocUnionName(c: *cy.Chunk, a: *cy.Type, b: *cy.Type, node: *ast.Node) ![]co
     return c.sema.allocTypeName(union_t);
 }
 
-/// An error value for `E!A` where `A` is an error set and the value is not in `E`.
+/// Reports an error value for `E!A` where `A` is an error set and the value is not in `E`.
 fn reportErrorPayload(c: *cy.Chunk, expr_t: *cy.Type, target_t: *cy.Type, node: *ast.Node) anyerror {
     const expr_name = try c.sema.allocTypeName(expr_t);
     defer c.alloc.free(expr_name);
@@ -224,15 +225,18 @@ fn reportErrorPayload(c: *cy.Chunk, expr_t: *cy.Type, target_t: *cy.Type, node: 
     defer c.alloc.free(target_name);
     const err_name = try c.sema.allocTypeName(target_t.cast(.result).err_t);
     defer c.alloc.free(err_name);
-    return c.reportErrorFmt("Expected `{}`, got `{}`. An error value is always the error case of a result, and `{}` does not have its names. A result can not hold an error value as its payload: return a struct that holds it.", &.{
+    return c.reportErrorFmt("Expected `{}`, found `{}`. An error value is always the error case of a result, and `{}` does not have its names. A result cannot hold an error value as its payload: return a struct that holds it.", &.{
         v(target_name), v(expr_name), v(err_name),
     }, node);
 }
 
-/// The implicit conversions of error sets, for `sema_lit.semaFitTarget`:
-/// `E` -> `error`, `E1` -> `E2` (E1 ⊆ E2), `error`/`E` -> `E2!T`, `E1!T` -> `E2!T` and `E!T` -> `!T`.
-/// Returns null when `expr` is not an error value or a result of the same payload type. Reports when it is one
-/// that does not fit.
+/// The implicit conversions of error sets, for `sema_lit.semaFitTarget`. `E1` must fit `E2` (`errTypeFits`), and either
+/// can be `error`:
+/// - `E1` -> `E2`, `?E2` and `E2!T`
+/// - `E1!T` -> `E2!T` and `?E2!T`
+///
+/// Returns null when `expr` is not an error value or a result of the same payload type, and for `E` -> `?E`,
+/// which needs no conversion of the set. Reports when it is one that does not fit.
 pub fn fitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, node: *ast.Node) !?sema.ExprResult {
     const expr_t = expr.type;
     if (isErrorValueType(target_t)) {
@@ -259,8 +263,8 @@ pub fn fitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, node: 
     if (target_t.kind() == .result) {
         const target_res = target_t.cast(.result);
         if (isErrorValueType(expr_t)) {
-            // An error value is always the error case, also when the payload type is an error set (`B!A`):
-            // otherwise a failure passed on with `!` or `return err` could become a payload.
+            // An error value is always the error case, also when the payload type is an error set (`B!A`). Otherwise a
+            // failure passed on with `!` or `return err` could become a payload.
             if (!errTypeFits(expr_t, target_res.err_t)) {
                 if (isErrorValueType(target_res.child_t)) {
                     return reportErrorPayload(c, expr_t, target_t, node);
@@ -304,12 +308,12 @@ pub fn toOpenError(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) !sema.E
     return bitcast(c, expr, c.sema.error_t, node);
 }
 
-/// `a || b` in a type: the union of two error sets. A union with a template parameter bound to `error`, the open set
-/// of every name, is `error`: `(TimeoutError || E)!T` is an open `!T` when `E` is `error`.
+/// `a || b` in a type: the union of two error sets. When a template parameter in the union is bound to `error`, the
+/// open set of every name, the union is `error` too: `(TimeoutError || E)!T` is an open `!T` when `E` is `error`.
 pub fn unionTypes(c: *cy.Chunk, a: *cy.Type, a_n: *ast.Node, b: *cy.Type, b_n: *ast.Node) !*cy.Type {
     inline for (.{ .{ a, a_n }, .{ b, b_n } }) |operand| {
-        // `error` written in the union is a mistake: the union would be `error`, not a closed set. Through a
-        // template parameter (`TimeoutError || E` with `E` bound to `error`) it is the open result of the template.
+        // `error` written in the union is a mistake: the union would be `error`, not a closed set. When `error` comes
+        // from a template parameter (`TimeoutError || E` with `E` bound to `error`), the open result is intended.
         if (operand[0].id() == bt.Error and std.mem.eql(u8, c.nodeString(operand[1]), "error")) {
             return c.reportErrorFmt("`||` combines error sets, and `error` is the open set of every name. Use `!T` for a result with any error.", &.{}, operand[1]);
         }
@@ -334,8 +338,8 @@ pub fn resultType(c: *cy.Chunk, err_t: *cy.Type, err_n: *ast.Node, child_t: *cy.
     return sema.getErrorResultType(c, child_t, err_t);
 }
 
-/// The error set of the function that `!` and `return` leave, or null when it returns an open `!T` (or
-/// `error`), or is not a result.
+/// The error set that `!` and `return` must keep to when they leave a function with the return type `ret_t`. Null when
+/// the function returns an open `!T` (or `error`), or when it does not return a result.
 pub fn procErrType(ret_t: *cy.Type) ?*cy.Type {
     if (ret_t.kind() == .result) {
         const err_t = ret_t.cast(.result).err_t;
@@ -363,15 +367,15 @@ pub fn checkPropagate(c: *cy.Chunk, err_t: *cy.Type, ret_t: *cy.Type, node: *ast
             const wide_t = try sema.getErrorResultType(c, ret_t.cast(.result).child_t, union_t);
             const wide_name = try c.sema.allocTypeName(wide_t);
             defer c.alloc.free(wide_name);
-            return c.reportErrorFmt("`!` would return {} from a function that returns `{}`, and the error set `{}` does not have {}. Declare the function with a union that has {}, such as `{}`, or map {} to names of `{}` with `!else |err|`.", &.{
+            return c.reportErrorFmt("`!` would return {} from a function that returns `{}`, but the error set `{}` does not have {}. Declare the function with a union that has {}, such as `{}`, or map {} to names of `{}` with `!else |err|`.", &.{
                 v(missing), v(ret_name), v(fn_err_name), v(it), v(it), v(wide_name), v(it), v(fn_err_name),
             }, node);
         }
-        return c.reportErrorFmt("`!` would return {} from a function that returns `{}`, and the error set `{}` does not have {}. Add {} to `{}`, or handle the error here with `!else` or `try`.", &.{
+        return c.reportErrorFmt("`!` would return {} from a function that returns `{}`, but the error set `{}` does not have {}. Add {} to `{}`, or handle the error here with `!else` or `try`.", &.{
             v(missing), v(ret_name), v(fn_err_name), v(it), v(it), v(fn_err_name),
         }, node);
     }
-    return c.reportErrorFmt("`!` would return any `error` from a function that returns `{}`, and only the names of `{}` can leave it. The call returns an open `!T`. Handle the error here with `!else` or `try`, or give the function an open `!T` return type.", &.{
+    return c.reportErrorFmt("`!` would return any `error` from a function that returns `{}`, but only the names of `{}` can leave it. The call returns an open `!T`. Handle the error here with `!else` or `try`, or give the function an open `!T` return type.", &.{
         v(ret_name), v(fn_err_name),
     }, node);
 }
@@ -389,16 +393,17 @@ pub fn checkCompareLit(c: *cy.Chunk, set_t: *cy.Type, lit_n: *ast.Node) !void {
     }
 }
 
-/// The type of the capture of a `try` block: the union of the error types of its `!`s. `acc` is null before the
-/// first one, and `error` once one is open.
+/// The type of the capture of a `try` block, which is the union of the error types of its `!`s. `acc` is the type so
+/// far: null before the first `!`, and `error` once one of them is open.
 pub fn joinErrTypes(c: *cy.Chunk, acc: ?*cy.Type, err_t: *cy.Type, node: *ast.Node) !*cy.Type {
     const prev = acc orelse return err_t;
     if (prev.id() == bt.Error or err_t.id() == bt.Error) return c.sema.error_t;
     return sema.unionErrorSets(c, prev, err_t, node);
 }
 
-/// The wider of two error types or two results of the same payload type: the one that the other fits, or else
-/// `error` (an open `!T`). Null for other types. Comparisons and the branches of an `if` expression use it.
+/// The wider of two error types or of two results of the same payload type. This is the type that the other one fits,
+/// or `error` (an open `!T`) when neither fits the other. Null for other types. Comparisons and the branches of an `if`
+/// expression use it.
 pub fn joinTypes(c: *cy.Chunk, a: *cy.Type, b: *cy.Type, node: *ast.Node) !?*cy.Type {
     _ = node;
     if (isErrorValueType(a) and isErrorValueType(b)) {

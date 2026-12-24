@@ -16,21 +16,27 @@ use kernel32 'windows/kernel32.cy'
 #[cond=meta.system() == .windows]
 use win32 'windows/windows.cy'
 
---| TCP connections: `connect` to a server, `listen` for clients, and `resolve` a host name. Unix domain sockets
---| (`connect_unix`, `listen_unix`) and UDP (`udp_bind`) too.
+--| TCP connections, Unix domain sockets and UDP. For TCP, `connect` to a server, `listen` for clients, and `resolve` a
+--| host name. Unix domain sockets have `connect_unix` and `listen_unix`, and UDP has `udp_bind`.
 --|
 --| ```cy
 --| use net
+--| use time
 --|
 --| conn := net.connect('whois.iana.org', 43, {timeout=time.seconds(5)})!
 --| conn.write('example.com\r\n')!
---| print(str(conn.read_all()!)!)
+--| print(str(conn.read_all()!))
 --| ```
 --|
---| The errors are those of `os.Error`: `HostNotFound` when the name has no address, `ConnectionRefused` when nothing
---| listens on the port, `TimedOut` when a time limit runs out, `ConnectionReset` when the other side broke the
---| connection, `Unreachable` when there is no route, and `AddressInUse` for a port that is taken.
---| WebAssembly has no sockets: the functions are `error.Unsupported` there.
+--| The errors are those of `os.Error`:
+--| - `HostNotFound` when the name has no address.
+--| - `ConnectionRefused` when nothing listens on the port.
+--| - `TimedOut` when a time limit runs out.
+--| - `ConnectionReset` when the other side broke the connection.
+--| - `Unreachable` when there is no route.
+--| - `AddressInUse` for a port that is taken.
+--|
+--| WebAssembly has no sockets: the functions return `error.Unsupported` there.
 
 -- A socket: a file descriptor on POSIX, a `SOCKET` on Windows. -1 when closed.
 -type Socket = int
@@ -41,7 +47,7 @@ use win32 'windows/windows.cy'
 
 --| How `connect` connects.
 type ConnectOptions:
-    --| The longest time to wait for the connection, for all the addresses of the host together. `none` waits as
+    --| The longest time to wait for the connection. It covers all the addresses of the host together. `none` waits as
     --| long as the OS does, often more than a minute.
     timeout ?time.Duration = none
 
@@ -59,8 +65,8 @@ type Listener:
     -sock    Socket
     -timeout ?time.Duration = none
 
---| Connects to `port` of `host`: a name, or an IPv4 or IPv6 address. A name with several addresses is tried address
---| by address until one connects, and the error of the last is returned.
+--| Connects to `port` of `host`, which is a name, or an IPv4 or IPv6 address. The addresses of a name are tried one by
+--| one until one connects. When none connects, the error of the last one is returned.
 fn connect(host str, port int) -> os.Error!Conn:
     return connect(host, port, {})
 
@@ -84,14 +90,14 @@ fn connect(host str, port int, opts ConnectOptions) -> os.Error!Conn:
         return Conn{sock=sock}
     return last
 
---| The IPv4 and IPv6 addresses of `host`, as text: `'93.184.215.14'`, `'2606:2800:21f:cb07:6820:80da:af6b:8b2c'`.
---| An address is returned as it is.
+--| Returns the IPv4 and IPv6 addresses of `host` as text: `'93.184.215.14'`,
+--| `'2606:2800:21f:cb07:6820:80da:af6b:8b2c'`. When `host` is an address, it is returned in its shortest form.
 fn resolve(host str) -> os.Error![]str:
     return resolve(host, {})
 
---| The addresses of `host` as `resolve(host)` gives them, only those of `opts.family` when it is given. A host
---| without an address of that version is `error.HostNotFound`. The system often puts IPv6 first, which a scan
---| or a probe of one address may not want: `resolve(host, {family=.ipv4})`.
+--| Returns the addresses of `host` as `resolve(host)` does, or only those of `opts.family` when it is given. A host
+--| without an address of that version is `error.HostNotFound`. The system often puts IPv6 first. A scan or a probe of
+--| one address may not want that, and can ask for IPv4: `resolve(host, {family=.ipv4})`.
 fn resolve(host str, opts ResolveOptions) -> os.Error![]str:
     var res []str = {}
     for lookup(host, 0, false)! |&a|:
@@ -114,8 +120,8 @@ type ResolveOptions:
     --| Only the addresses of this version. `none` gives both.
     family ?Family = none
 
---| Listens for connections on `port` of `host`: `'127.0.0.1'` for this computer alone, `'0.0.0.0'` or `'::'` for
---| every network. Port 0 picks a free port, which `port()` tells.
+--| Listens for connections on `port` of `host`. Use `'127.0.0.1'` for this computer alone, and `'0.0.0.0'` or `'::'`
+--| for every network. Port 0 picks a free port, which `port()` tells.
 fn listen(host str, port int) -> os.Error!Listener:
     check_port(port)!
     addrs := lookup(host, port, true)!
@@ -127,14 +133,16 @@ fn listen(host str, port int) -> os.Error!Listener:
         return Listener{sock=sock}
     return last
 
---| Connects to the Unix domain socket at `path`, such as `/var/run/docker.sock`. The connection is a `Conn` as a TCP
---| one is. `error.NotFound` when there is no such file, `error.ConnectionRefused` when nothing listens on it, and
---| `error.NameTooLong` for a path over the limit of the system (103 bytes on macOS, 107 on Linux and Windows).
+--| Connects to the Unix domain socket at `path`, such as `/var/run/docker.sock`. The connection is a `Conn`, as a TCP
+--| one is. It returns these errors, among others:
+--| - `error.NotFound` when there is no such file.
+--| - `error.ConnectionRefused` when nothing listens on it.
+--| - `error.NameTooLong` for a path over the limit of the system: 103 bytes on macOS, 107 on Linux and Windows.
 fn connect_unix(path str) -> os.Error!Conn:
     return connect_unix(path, {})
 
---| `opts.timeout` limits the wait when the server has too many connections waiting for `accept`: Linux waits for a
---| place as long as it takes, macOS refuses at once.
+--| Connects as `connect_unix(path)` does. `opts.timeout` limits the wait when the server has too many connections
+--| waiting for `accept`. Without a timeout, Linux waits for a place as long as it takes. macOS refuses at once.
 fn connect_unix(path str, opts ConnectOptions) -> os.Error!Conn:
     addr := unix_addr(path)!
     var deadline ?time.Duration = none
@@ -148,7 +156,8 @@ fn connect_unix(path str, opts ConnectOptions) -> os.Error!Conn:
             code := ws.WSAGetLastError()
             _ = ws.closesocket(s)
             var err os.Error = os.from_win32_error(int(code))
-            -- Windows refuses a path that is not there too: it is `NotFound`, as on macOS and Linux.
+            -- Windows refuses the connection even when the path is not there. That is `NotFound` here, as on macOS and
+            -- Linux.
             if err == error.ConnectionRefused:
                 try:
                     _ = os.file_info(path)!
@@ -186,16 +195,17 @@ fn connect_unix(path str, opts ConnectOptions) -> os.Error!Conn:
                         return error.TimedOut
                     time.sleep(if (left < time.millis(10)) left else time.millis(10))
                     continue
-            -- A file that is not a socket: nothing listens there (Linux says so itself).
+            -- A file that is not a socket is `ConnectionRefused`: nothing listens there. Linux gives this error itself.
             var err os.Error = if (code == not_sock) error.ConnectionRefused else os.last_error()
             _ = lc.close(fd)
             return err
     #else:
         return error.Unsupported
 
---| Listens for connections on a new Unix domain socket at `path`. `error.AddressInUse` when the file is there, also
---| one that an earlier server left: remove it first when that is safe. Closing the listener leaves the file, as in
---| Python and Rust: remove it with `os.remove_file` when the server is done.
+--| Listens for connections on a new Unix domain socket at `path`. It returns `error.AddressInUse` when the file is
+--| already there, even when an earlier server left it. Remove such a file first when that is safe.
+--| Closing the listener leaves the file, as in Python and Rust. Remove it with `os.remove_file` when the server is
+--| done.
 fn listen_unix(path str) -> os.Error!Listener:
     addr := unix_addr(path)!
     #if meta.system() == .windows:
@@ -243,8 +253,8 @@ fn listen_unix(path str) -> os.Error!Listener:
         addr[2 + i] = path[i]
     return addr
 
---| A UDP socket: `send_to` sends one datagram to an address, and `recv_from` receives one with the address that
---| sent it. It is closed by `close` or when it goes out of scope.
+--| A UDP socket. `send_to` sends one datagram to an address, and `recv_from` receives one with the address that sent
+--| it. The socket is closed by `close` or when it goes out of scope.
 type UdpSocket:
     with NoCopy
     -sock    Socket
@@ -257,10 +267,11 @@ type Datagram:
     host str
     port int
 
---| A UDP socket bound to `port` of `host`: `'127.0.0.1'` for this computer alone, `'0.0.0.0'` or `'::'` for every
---| network. Port 0 picks a free port, which `port()` tells: a socket that only sends and reads the answers is
---| `udp_bind('0.0.0.0', 0)`. Rust's `UdpSocket::bind`, Go's `net.ListenPacket`. A name binds its first address only:
---| `udp_bind('localhost', 0)` is often `::1`, which a datagram to `127.0.0.1` does not reach. Broadcast is allowed.
+--| Returns a UDP socket bound to `port` of `host`. Use `'127.0.0.1'` for this computer alone, and `'0.0.0.0'` or `'::'`
+--| for every network. Port 0 picks a free port, which `port()` tells. A socket that only sends and reads the answers is
+--| `udp_bind('0.0.0.0', 0)`. A name binds only the first of its addresses that can be bound. `udp_bind('localhost', 0)`
+--| is often `::1`, which a datagram to `127.0.0.1` does not reach. Broadcast is allowed. It is like Rust's
+--| `UdpSocket::bind` and Go's `net.ListenPacket`.
 fn udp_bind(host str, port int) -> os.Error!UdpSocket:
     check_port(port)!
     addrs := lookup(host, port, true, true)!
@@ -270,7 +281,7 @@ fn udp_bind(host str, port int) -> os.Error!UdpSocket:
             s := win_socket(a.family, ws.SOCK_DGRAM, ws.IPPROTO_UDP) !else |err|:
                 last = err
                 continue
-            -- An IPv6 socket takes IPv4 too (`::ffff:a.b.c.d`): Windows makes it IPv6 only by default.
+            -- Lets an IPv6 socket take IPv4 too (`::ffff:a.b.c.d`). By default, Windows makes it IPv6 only.
             var off i32 = 0
             if a.family == int(ws.AF_INET6):
                 _ = ws.setsockopt(s, ws.IPPROTO_IPV6, ws.IPV6_V6ONLY, as *off, 4)
@@ -286,7 +297,7 @@ fn udp_bind(host str, port int) -> os.Error!UdpSocket:
             fd := new_socket(a.family, lc.SOCK_DGRAM) !else |err|:
                 last = err
                 continue
-            -- An IPv6 socket takes IPv4 too, whatever the system default (Linux `bindv6only`).
+            -- Lets an IPv6 socket take IPv4 too, whatever the system default is (Linux `bindv6only`).
             var off lc.c_int = 0
             #if meta.system() == .macos:
                 if a.family == int(lc.macos.AF_INET6):
@@ -298,7 +309,8 @@ fn udp_bind(host str, port int) -> os.Error!UdpSocket:
                 last = os.last_error()
                 _ = lc.close(fd)
                 continue
-            -- Broadcast allowed, as Go does; and room for the largest datagram, which macOS limits to 9216 bytes.
+            -- Allows broadcast, as Go does. On macOS it also makes room for the largest datagram, which macOS otherwise
+            -- limits to 9216 bytes.
             var on lc.c_int = 1
             var room lc.c_int = 65535
             #if meta.system() == .macos:
@@ -312,14 +324,15 @@ fn udp_bind(host str, port int) -> os.Error!UdpSocket:
             return error.Unsupported
     return last
 
---| Sends `data` as one datagram to `port` of `host`. A name is looked up each time; its first address of the
---| version of the socket (IPv4 or IPv6) is used. An IPv6 socket sends to an IPv4 address as `::ffff:a.b.c.d`, which a
---| socket bound to `'::'` reaches; an IPv4 socket has no way to an IPv6 address
---| (`error.HostNotFound`). A datagram over 65507 bytes (over IPv4) is `error.InvalidArgument`.
+--| Sends `data` as one datagram to `port` of `host`. A name is looked up each time, and its first address of the
+--| version of the socket (IPv4 or IPv6) is used.
+--| An IPv6 socket sends to an IPv4 address as `::ffff:a.b.c.d`, which a socket bound to `'::'` reaches. An IPv4 socket
+--| has no way to an IPv6 address, and returns `error.HostNotFound`.
+--| A datagram over 65507 bytes (over IPv4) is `error.InvalidArgument`.
 fn (&UdpSocket) send_to(data str, host str, port int) -> os.Error!void:
     self.send_to(data.span(), host, port)!
 
---| `data` as bytes.
+--| Sends the bytes `data` as one datagram, as `send_to` with a `str` does.
 fn (&UdpSocket) send_to(data [&const]byte, host str, port int) -> os.Error!void:
     if self.sock == -1 or port == 0:
         return error.InvalidArgument
@@ -374,7 +387,8 @@ fn (&UdpSocket) send_to(data [&const]byte, host str, port int) -> os.Error!void:
         return error.Unsupported
 
 --| Waits for one datagram, puts it into `buf` and returns its length and the address that sent it. A datagram
---| longer than `buf` is cut to it: 65535 bytes hold any. `error.TimedOut` after `set_timeout`.
+--| longer than `buf` is cut to fit, and a `buf` of 65535 bytes holds any datagram. When the time of `set_timeout` is
+--| up, it returns `error.TimedOut`.
 fn (&UdpSocket) recv_from(buf [&]byte) -> os.Error!Datagram:
     if self.sock == -1:
         return error.InvalidArgument
@@ -428,11 +442,12 @@ fn (&UdpSocket) recv_from(buf [&]byte) -> os.Error!Datagram:
     a := Addr{family=family, bytes=bytes}
     return {size=n, host=a.text(), port=(int(from[2]) << 8) || int(from[3])}
 
---| The port that the socket is bound to, also when `udp_bind` was given 0.
+--| The port that the socket is bound to, even when `udp_bind` was given 0.
 fn (&UdpSocket) port() -> int:
     return sock_port(self.sock)
 
---| The longest time that a `recv_from` or a `send_to` waits, or `none` (the start) to wait as long as it takes.
+--| Sets the longest time that a `recv_from` or a `send_to` waits. `none`, the value at the start, waits as long as it
+--| takes.
 fn (&UdpSocket) set_timeout(timeout ?time.Duration) -> os.Error!void:
     if self.sock == -1:
         return error.InvalidArgument
@@ -458,7 +473,7 @@ type HostPort:
     host str
     port int
 
---| `host:port`, with the host in brackets when it is an IPv6 address (`[::1]:8080`), as `join_host_port`.
+--| Returns `host:port`, with the host in brackets when it is an IPv6 address (`[::1]:8080`), as `join_host_port` does.
 fn (&HostPort) text() -> str:
     return join_host_port(self.host, self.port)
 
@@ -468,15 +483,18 @@ fn join_host_port(host str, port int) -> str:
         return '[%{host}]:%{port}'
     return '%{host}:%{port}'
 
---| Splits `host:port` or `[ipv6]:port`, as Go's `SplitHostPort`: the host in brackets may be any host (`[::1]:80`,
---| `[example.com]:22`) and may be empty (`:80`, `[]:80`). A missing port, a port that is not digits from 0 to 65535,
---| a bare IPv6 address (`::1:80`, more than one colon) and stray brackets are `error.InvalidArgument`.
+--| Splits `host:port` or `[ipv6]:port`, as Go's `SplitHostPort` does. A host in brackets may be any host (`[::1]:80`,
+--| `[example.com]:22`), and a host may be empty (`:80`, `[]:80`). These are `error.InvalidArgument`:
+--| - a missing port
+--| - a port that is not digits from 0 to 65535
+--| - a bare IPv6 address (`::1:80`, more than one colon)
+--| - stray brackets
 fn split_host_port(s str) -> os.Error!HostPort:
     return split_host_port_or(s, none)
 
---| As `split_host_port`, but the port may be left out and is then `default_port`: `example.com`, `[::1]`, and a bare
---| IPv6 address (`2001:db8::1`, `fe80::1%eth0`: hex digits, colons, dots and a zone) are on that port. An empty text
---| is `error.InvalidArgument`.
+--| Splits an address as `split_host_port` without a default does, but the port may be left out and is then
+--| `default_port`. So `example.com`, `[::1]` and a bare IPv6 address (`2001:db8::1`, `fe80::1%eth0`) are on that port.
+--| A bare IPv6 address is hex digits, colons and dots, and can have a zone. An empty text is `error.InvalidArgument`.
 fn split_host_port(s str, default_port int) -> os.Error!HostPort:
     check_port(default_port)!
     if s.len() == 0:
@@ -501,7 +519,7 @@ fn split_host_port(s str, default_port int) -> os.Error!HostPort:
             host = s[0..i]
             rest = s[i..]
             if host.contains(':'):
-                -- `::1:80` is not one address and one port: an IPv6 address with a port is in brackets.
+                -- `::1:80` is not read as an address and a port: an IPv6 address with a port needs brackets.
                 if default_port == none or !is_bare_ipv6(s):
                     return error.InvalidArgument
                 host = s
@@ -514,7 +532,7 @@ fn split_host_port(s str, default_port int) -> os.Error!HostPort:
     for 0..digits.len() |i|:
         if digits[i] < '0' or digits[i] > '9':
             return error.InvalidArgument
-    -- Leading zeros as in Go (`0080`); more digits than a port has are out of range.
+    -- Leading zeros are allowed, as in Go (`0080`). More digits than a port has are out of range.
     significant := digits.trim_left('0')
     if significant.len() > 5:
         return error.InvalidArgument
@@ -522,8 +540,8 @@ fn split_host_port(s str, default_port int) -> os.Error!HostPort:
     check_port(port)!
     return HostPort{host=host, port=port}
 
--- Whether `s` is an IPv6 address without brackets: 8 groups of 1 to 4 hex digits, or fewer with one `::`, the last
--- two of which may be an IPv4 address (`::ffff:1.2.3.4`), and a zone after `%` (`fe80::1%eth0`).
+-- Whether `s` is an IPv6 address without brackets: 8 groups of 1 to 4 hex digits, or fewer with one `::`. The last two
+-- groups may be an IPv4 address (`::ffff:1.2.3.4`), and a zone may follow after `%` (`fe80::1%eth0`).
 -fn is_bare_ipv6(s str) -> bool:
     end := s.index('%') ?else s.len()
     if end == s.len() - 1:
@@ -573,8 +591,8 @@ fn split_host_port(s str, default_port int) -> os.Error!HostPort:
 -- IP addresses.
 
 --| An IP address of version 4 or 6, made by `parse_ip`: `net.parse_ip('192.0.2.1')!`, `net.parse_ip('2001:db8::1')!`.
---| Addresses compare by version, every IPv4 address before every IPv6 one, and then by value, so a list of them
---| sorts in address order and a sorted list of ranges can be searched. `add(n)` steps `n` addresses on, and
+--| Addresses compare by version first, every IPv4 address before every IPv6 one, and then by value. So a list of them
+--| sorts in address order, and a sorted list of ranges can be searched. `add(n)` steps `n` addresses on, and
 --| `prefix(bits)` gives the network of the address.
 type IpAddr:
     with Display
@@ -584,8 +602,8 @@ type IpAddr:
     -v4 bool
 
 --| Reads an IPv4 address in four decimal parts (`192.0.2.1`) or an IPv6 address in groups of hex digits
---| (`2001:db8::1`, `::ffff:192.0.2.1`). A part of an IPv4 address with a leading zero (`01`), which some programs
---| read as octal, a zone (`fe80::1%eth0`) and anything else are `error.InvalidArgument`, as in Go's `netip`.
+--| (`2001:db8::1`, `::ffff:192.0.2.1`). Anything else is `error.InvalidArgument`, as in Go's `netip`. That includes a
+--| zone (`fe80::1%eth0`), and a part of an IPv4 address with a leading zero (`01`), which some programs read as octal.
 fn parse_ip(text str) -> os.Error!IpAddr:
     if text.contains(':'):
         return parse_ipv6(text)
@@ -693,8 +711,8 @@ fn (&IpAddr) is_ipv4() -> bool:
 fn (&IpAddr) family() -> Family:
     return if (self.v4) .ipv4 else .ipv6
 
---| The address as text: `192.0.2.1`, or an IPv6 address in the short form of RFC 5952, in lower case with the
---| longest run of zero groups as `::` (`2001:db8::1`), and an IPv4-mapped one as `::ffff:192.0.2.1`.
+--| Returns the address as text, such as `192.0.2.1` or `2001:db8::1`. An IPv6 address is in the short form of RFC 5952:
+--| in lower case, with the longest run of zero groups as `::`. An IPv4-mapped one is `::ffff:192.0.2.1`.
 fn (&IpAddr) text() -> str:
     if self.v4:
         return ipv4_text(self.lo)
@@ -705,7 +723,7 @@ fn (&IpAddr) text() -> str:
         groups += int((self.hi >> r64(48 - 16 * i)) && 0xffff)
     for 0..4 |i|:
         groups += int((self.lo >> r64(48 - 16 * i)) && 0xffff)
-    -- The longest run of two zero groups or more, the first of equal ones.
+    -- The longest run of two or more zero groups. Of runs of the same length, the first.
     best, best_len := -1, 0
     i := 0
     while i < 8:
@@ -752,8 +770,8 @@ fn (&IpAddr) `>=`(o IpAddr) -> bool:
         return if (a.lo < b.lo) -1 else 1
     return 0
 
---| The address `n` addresses on (or back, for a negative `n`), as Python's `ip + n`, or `none` past the first or
---| the last address of the version.
+--| Returns the address `n` addresses on, or back for a negative `n`, as Python's `ip + n` does. Past the first or the
+--| last address of the version, it returns `none`.
 fn (&IpAddr) add(n int) -> ?IpAddr:
     if self.v4:
         -- `n` first, so that the sum stays in the range of `int`.
@@ -769,7 +787,7 @@ fn (&IpAddr) add(n int) -> ?IpAddr:
         if carry and self.hi == ~r64(0):
             return none
         return IpAddr{hi=if (carry) self.hi + 1 else self.hi, lo=lo, v4=false}
-    -- The magnitude of `n`, also of the smallest `int`.
+    -- The magnitude of `n`, correct even for the smallest `int`.
     m := ~r64(n) + 1
     lo := self.lo - m
     borrow := lo > self.lo
@@ -777,8 +795,9 @@ fn (&IpAddr) add(n int) -> ?IpAddr:
         return none
     return IpAddr{hi=if (borrow) self.hi - 1 else self.hi, lo=lo, v4=false}
 
---| The network of the address with a prefix of `bits` bits, its other bits cleared: `ip.prefix(24)` of `192.0.2.7`
---| is `192.0.2.0/24`. `bits` from 0 to 32 for IPv4 and to 128 for IPv6, or `error.InvalidArgument`.
+--| Returns the network of the address with a prefix of `bits` bits. The other bits of the address are cleared:
+--| `ip.prefix(24)` of `192.0.2.7` is `192.0.2.0/24`. `bits` is from 0 to 32 for IPv4 and from 0 to 128 for IPv6. Any
+--| other value is `error.InvalidArgument`.
 fn (&IpAddr) prefix(bits int) -> os.Error!Prefix:
     max := if (self.v4) 32 else 128
     if bits < 0 or bits > max:
@@ -797,8 +816,8 @@ fn (&IpAddr) prefix(bits int) -> os.Error!Prefix:
         return ~r64(0)
     return ~(~r64(0) >> r64(n))
 
---| A network: an address and the number of its leading bits that are the same for every address of the network,
---| as `192.0.2.0/24` and `2001:db8::/32`. Made by `parse_prefix` or `IpAddr.prefix`.
+--| A network, such as `192.0.2.0/24` or `2001:db8::/32`. It is an address and the number of its leading bits that are
+--| the same for every address of the network. `parse_prefix` and `IpAddr.prefix` make one.
 type Prefix:
     with Display
     -addr IpAddr
@@ -838,7 +857,7 @@ fn (&Prefix) last() -> IpAddr:
 fn (&Prefix) contains(ip IpAddr) -> bool:
     return ip.v4 == self.addr.v4 and ip >= self.first() and ip <= self.last()
 
---| `address/bits`.
+--| Returns the network as text: `address/bits`.
 fn (&Prefix) text() -> str:
     return '%{self.addr}/%{self.nbits}'
 
@@ -846,9 +865,9 @@ fn (&Prefix) text() -> str:
     if port < 0 or port > 65535:
         return error.InvalidArgument
 
--- The time of one of `n` addresses that are left, out of `rest`, as Go gives it: an even share, but at least
--- 2 seconds when there is that much, so that an address that does not answer (IPv6 without a route) leaves time
--- for the next ones and a slow one still has a chance.
+-- The time for one of the `n` addresses that are left, out of `rest`. As in Go, it is an even share, but at least
+-- 2 seconds when there is that much. So an address that does not answer (IPv6 without a route) leaves time for the
+-- next ones, and a slow one still has a chance.
 -fn share(rest time.Duration, n int) -> time.Duration:
     if n <= 1 or rest.secs() > 1000000000:
         return rest
@@ -858,8 +877,9 @@ fn (&Prefix) text() -> str:
 
 -- Connection.
 
---| Reads into `buf` and returns the number of bytes read: 0 when the other side has closed the connection, and
---| otherwise as many as have arrived, which can be fewer than `buf` holds. `error.TimedOut` after `set_timeout`.
+--| Reads into `buf` and returns the number of bytes read. It is 0 when the other side has closed the connection.
+--| Otherwise it is as many as have arrived, which can be fewer than `buf` holds. When the time of `set_timeout` is up,
+--| `read` returns `error.TimedOut`.
 fn (&Conn) read(buf [&]byte) -> os.Error!int:
     if self.sock == -1:
         return error.InvalidArgument
@@ -888,8 +908,9 @@ fn (&Conn) write(buf [&const]byte) -> os.Error!void:
     while i < buf.len():
         i += sock_send(self.sock, buf[i..], self.timeout)!
 
---| The longest time that a `read` or a `write` waits (each `send` of a big `write` anew), or `none` (the start) to wait as long as it takes.
---| It belongs to this handle: a connection that `spawn` moved keeps the time it had.
+--| Sets the longest time that a `read` or a `write` waits. A big `write` can take several `send`s, and the time starts
+--| anew for each. `none`, the value at the start, waits as long as it takes.
+--| The time belongs to this handle: a connection that `spawn` moved keeps the time it had.
 fn (&Conn) set_timeout(timeout ?time.Duration) -> os.Error!void:
     if self.sock == -1:
         return error.InvalidArgument
@@ -912,7 +933,7 @@ fn (&Conn) @send(dst Thread) -> Conn:
 
 -- Listener.
 
---| The port that the listener listens on, also when `listen` was given 0. 0 for a Unix socket.
+--| The port that the listener listens on, even when `listen` was given 0. It is 0 for a Unix socket.
 fn (&Listener) port() -> int:
     return sock_port(self.sock)
 
@@ -953,7 +974,7 @@ fn (&Listener) @send(dst Thread) -> Listener:
 -- The address as text, by `inet_ntop`.
 fn (&Addr) text() -> str:
     buf := [64]byte(0)
-    -- The address is at 4 in a `sockaddr_in` and at 8 in a `sockaddr_in6`, on every platform.
+    -- The address is at offset 4 in a `sockaddr_in` and at offset 8 in a `sockaddr_in6`, on every platform.
     at := if (self.family == int(AF_INET)) 4 else 8
     #if meta.system() == .windows:
         _ = ws.inet_ntop(i32(self.family), as *self.bytes[at], *buf[0], 64)
@@ -964,13 +985,13 @@ fn (&Addr) text() -> str:
 -- `AF_INET` on every platform.
 const AF_INET = 2
 
--- The addresses of `host` for a stream socket on `port`. `passive` for `bind`.
+-- The addresses of `host` for a stream socket on `port`. `passive` is for `bind`.
 -fn lookup(host str, port int, passive bool) -> os.Error![]Addr:
     return lookup(host, port, passive, false)
 
--- `dgram` for a UDP socket. In a fiber only the fiber waits for a name: `getaddrinfo` can not be polled, so it
+-- `dgram` is for a UDP socket. In a fiber only the fiber waits for a name: `getaddrinfo` cannot be polled, so it
 -- runs on a thread of the worker pool (`docs/decisions/project_io_blocking_model.md` 규칙 4). An address is looked
--- up on the thread, as it does not wait.
+-- up on the thread of the fiber, because that does not wait.
 -fn lookup(host str, port int, passive bool, dgram bool) -> os.Error![]Addr:
     if time._in_fiber() and is_name(host):
         return (spawn look_up(host, port, passive, dgram)).await()
@@ -983,7 +1004,7 @@ const AF_INET = 2
     return false
 
 -fn look_up(host str, port int, passive bool, dgram bool) -> os.Error![]Addr:
-    -- An empty name is this computer on macOS and nothing on Linux; a NUL would cut the name short.
+    -- An empty name is this computer on macOS and nothing on Linux. A NUL would cut the name short.
     if host.len() == 0 or host.contains('\x00'):
         return error.InvalidArgument
     #if meta.system() == .windows:
@@ -1094,7 +1115,8 @@ const AF_INET = 2
     #else:
         return error.Unsupported
 
--- A stream socket that a program it starts does not inherit, and that does not raise `SIGPIPE`.
+-- A stream socket that a program started by this one does not inherit. On macOS it does not raise `SIGPIPE`; on Linux
+-- `sock_send` sees to that.
 #[cond=meta.system() == .macos or meta.system() == .linux]
 -fn new_socket(family int) -> os.Error!lc.c_int:
     return new_socket(family, lc.SOCK_STREAM)
@@ -1118,18 +1140,19 @@ const AF_INET = 2
 -- The monotonic time at which `timeout` is up.
 -fn deadline(timeout ?time.Duration) -> ?time.Duration:
     if timeout |t|:
-        -- A time this long does not end, and the sum could leave the range of `Duration`.
+        -- A time this long is taken as no limit, because the sum could leave the range of `Duration`.
         if t >= time.days(365 * 1000):
             return none
         return time.monotonic() + t
     return none
 
--- The longest that one wait for a socket lasts. A thread that the VM stops while it waits (the end of the program,
--- `cl_vm_interrupt`) stops at the checkpoint of the loop around the wait, so a wait is cut into parts this long.
+-- The longest that one wait for a socket lasts, in milliseconds. The VM can stop a thread that waits (at the end of the
+-- program, or by `cl_vm_interrupt`), and the thread stops at the checkpoint of the loop around the wait. So a wait is
+-- cut into parts this long.
 -const wait_part_ms = 100
 
--- The milliseconds of the next part of a wait that ends at `end`: 0 when `end` is past, so that a time of 0 takes
--- what is already there.
+-- The milliseconds of the next part of a wait that ends at `end`. It is 0 when `end` is past, so a wait with a time of
+-- 0 takes what is already there.
 -fn wait_part(end ?time.Duration) -> int:
     if end |e|:
         left := e - time.monotonic()
@@ -1159,7 +1182,7 @@ const AF_INET = 2
             if time.monotonic() >= e:
                 return error.TimedOut
 
--- `EAGAIN`: a call with `MSG_DONTWAIT` or on a non-blocking socket would wait.
+-- Whether `code` is `EAGAIN`: a call with `MSG_DONTWAIT`, or on a non-blocking socket, would wait.
 #[cond=meta.system() == .macos or meta.system() == .linux]
 -fn would_block(code lc.c_int) -> bool:
     #if meta.system() == .macos:
@@ -1167,10 +1190,12 @@ const AF_INET = 2
     #else:
         return code == lc.linux.EAGAIN
 
--- Every socket of `net` is non-blocking: a call that would wait fails (`EAGAIN`, `WSAEWOULDBLOCK`), and the wait is
--- `wait_until` or `win_wait_until`, in parts that a stopped thread leaves. A blocking socket can wait in the call
--- itself: macOS `send` waits for room for all of a big buffer even with `MSG_DONTWAIT`, Windows has no such flag,
--- and two threads that wake for one client on one listener would leave one of them in `accept`.
+-- Makes `sock` non-blocking, as every socket of `net` is. A call that would wait fails (`EAGAIN`, `WSAEWOULDBLOCK`),
+-- and `wait_until` or `win_wait_until` does the wait, in parts between which a thread can be stopped. A blocking socket
+-- can wait in the call itself:
+-- - macOS `send` waits for room for all of a big buffer even with `MSG_DONTWAIT`.
+-- - Windows has no such flag.
+-- - Two threads that wake for one client on one listener would leave one of them in `accept`.
 -fn nonblocking(sock Socket):
     #if meta.system() == .windows:
         win_nonblocking(ws.SOCKET(sock))
@@ -1178,7 +1203,8 @@ const AF_INET = 2
         fd := lc.c_int(sock)
         _ = lc.fcntl(fd, lc.F_SETFL, lc.fcntl(fd, lc.F_GETFL, lc.c_int(0)) || as[lc.c_int] lc.O_NONBLOCK)
 
--- A Windows socket whose calls fail with `WSAEWOULDBLOCK` in place of a wait, which `win_wait_until` does in parts.
+-- Makes a Windows socket non-blocking: a call that would wait fails with `WSAEWOULDBLOCK`, and `win_wait_until` does
+-- the wait in parts.
 #[cond=meta.system() == .windows]
 -fn win_nonblocking(s ws.SOCKET):
     var on r32 = 1
@@ -1223,7 +1249,7 @@ const AF_INET = 2
         while:
             s := ws.accept(ws.SOCKET(sock), none, none)
             if s != ws.INVALID_SOCKET:
-                -- It takes the non-blocking mode of the listener.
+                -- The new socket takes the non-blocking mode of the listener.
                 _ = kernel32.SetHandleInformation(as s, kernel32.HANDLE_FLAG_INHERIT, 0)
                 return as[int] s
             if !win_would_block():
@@ -1234,7 +1260,7 @@ const AF_INET = 2
             fd := lc.accept(lc.c_int(sock), none, none)
             if fd != -1:
                 _ = lc.fcntl(fd, lc.F_SETFD, lc.FD_CLOEXEC)
-                -- macOS hands on the mode of the listener, Linux does not.
+                -- macOS gives the new socket the mode of the listener, Linux does not.
                 #if meta.system() == .linux:
                     nonblocking(int(fd))
                 #if meta.system() == .macos:
@@ -1303,8 +1329,9 @@ const AF_INET = 2
     #else:
         return error.Unsupported
 
--- `MSG_DONTWAIT`: a `recv` or a `send` that would wait fails with `EAGAIN`, and the wait is `wait_until`. The sockets
--- are non-blocking too (`nonblocking`): the flag keeps a call from waiting on a socket that some other code made blocking.
+-- `MSG_DONTWAIT`: a `recv` or a `send` that would wait fails with `EAGAIN`, and `wait_until` does the wait. The sockets
+-- are non-blocking too (`nonblocking`), but the flag keeps a call from waiting on a socket that some other code made
+-- blocking.
 #[cond=meta.system() == .macos or meta.system() == .linux]
 -fn dontwait() -> lc.c_int:
     #if meta.system() == .macos:
@@ -1312,8 +1339,8 @@ const AF_INET = 2
     #else:
         return lc.linux.MSG_DONTWAIT
 
--- The time of `set_timeout` of a `Conn` or a `UdpSocket`: positive or `none`. The waits count it themselves
--- (`deadline`), so each handle of a socket that `spawn` moved has its own.
+-- Checks the time of `set_timeout` of a `Conn` or a `UdpSocket`: it must be positive or `none`. The waits count the
+-- time themselves (`deadline`), so each handle of a socket that `spawn` moved has its own.
 -fn check_timeout(timeout ?time.Duration) -> os.Error!void:
     if timeout |t|:
         if t.is_negative() or t.to_float() == 0:
@@ -1338,7 +1365,7 @@ const AF_INET = 2
         family := int(buf[0]) || (int(buf[1]) << 8)
     if family == 1:
         return 0
-    -- The port is at 2, big-endian, in a `sockaddr_in` and a `sockaddr_in6` on every platform.
+    -- The port is at offset 2, big-endian, in a `sockaddr_in` and a `sockaddr_in6` on every platform.
     return (int(buf[2]) << 8) || int(buf[3])
 
 -- A new handle to the socket, or -1.
@@ -1366,14 +1393,14 @@ const AF_INET = 2
         return -1
 
 -fn sock_close(sock Socket):
-    -- A fiber of this thread that waits for the socket goes on before its number can name another one.
+    -- A fiber of this thread that waits for the socket goes on before another socket can get its number.
     time._socket_closed(int(sock))
     #if meta.system() == .windows:
         _ = ws.closesocket(ws.SOCKET(sock))
     #else meta.system() == .macos or meta.system() == .linux:
         _ = lc.close(lc.c_int(sock))
 
--- A stream socket that a program it starts does not inherit.
+-- A stream socket that a program started by this one does not inherit.
 #[cond=meta.system() == .windows]
 -fn win_socket(family int) -> os.Error!ws.SOCKET:
     return win_socket(family, ws.SOCK_STREAM, ws.IPPROTO_TCP)
@@ -1387,8 +1414,8 @@ const AF_INET = 2
         return os.from_win32_error(int(ws.WSAGetLastError()))
     return s
 
--- Starts Winsock before the first socket. It counts its users: each start adds one, and no `WSACleanup` takes it away
--- while the program runs.
+-- Starts Winsock before the first socket. Winsock counts its users: each start adds one, and no `WSACleanup` takes it
+-- away while the program runs.
 #[cond=meta.system() == .windows]
 -fn win_startup() -> os.Error!void:
     data := [ws.WSADATA_SIZE]byte(0)
@@ -1401,7 +1428,8 @@ const AF_INET = 2
 -fn win_wait(s ws.SOCKET, events i16, timeout ?time.Duration) -> os.Error!void:
     win_wait_until(s, events, deadline(timeout))!
 
--- Waits until `s` is ready for `events`, or `error.TimedOut` at the monotonic time `end`, in parts as `wait_until`.
+-- Waits until `s` is ready for `events`, or `error.TimedOut` at the monotonic time `end`. It waits in parts, as
+-- `wait_until` does.
 #[cond=meta.system() == .windows]
 -fn win_wait_until(s ws.SOCKET, events i16, end ?time.Duration) -> os.Error!void:
     if time._in_fiber():

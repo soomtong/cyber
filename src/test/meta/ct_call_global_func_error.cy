@@ -7,7 +7,7 @@ global gf fn(int) -> int = inc
 const X = gf(1)
 
 --cytest: error
---CompileError: Expected compile-time value.
+--CompileError: Expected a compile-time value.
 --
 --@MainPath():7:11:
 --const X = gf(1)

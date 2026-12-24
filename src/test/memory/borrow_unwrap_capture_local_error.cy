@@ -7,7 +7,7 @@ if o |q|:
 print(r.*)
 
 --cytest: error
---CompileError: `r` can not outlive `q`.
+--CompileError: `r` cannot outlive `q`.
 --
 --@MainPath():6:9:
 --    r = &q

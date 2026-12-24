@@ -11,7 +11,7 @@ t := switch sl:
 print(t.*)
 
 --cytest: error
---CompileError: The result of `switch` can not outlive `n`.
+--CompileError: The result of `switch` cannot outlive `n`.
 --
 --@MainPath():9:22:
 --    case .num |n| => &n

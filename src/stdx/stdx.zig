@@ -31,7 +31,8 @@ pub fn threadedPtr() *std.Io.Threaded {
     return &threaded;
 }
 
-/// Whether `io` was built. Lets a signal handler use it without building it (`initThreadedOnce` allocates).
+/// Whether `io` was built. A signal handler checks this first, so that it does not build `io` itself
+/// (`initThreadedOnce` allocates).
 pub fn ioReady() bool {
     return threaded_state.load(.acquire) == threaded_ready;
 }

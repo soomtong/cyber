@@ -13,7 +13,7 @@ fn take(r AB!int) -> int:
 var f fn(A!int) -> int = take
 
 --cytest: error
---CompileError: Expected type `fn(A!int) -> int`, got `fn(AB!int) -> int`.
+--CompileError: Expected type `fn(A!int) -> int`, found `fn(AB!int) -> int`.
 --
 --@MainPath():13:26:
 --var f fn(A!int) -> int = take

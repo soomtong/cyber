@@ -9,7 +9,7 @@ k := ^1
 print(map([]int{1, 2}, |x| x + k.*))
 
 --cytest: error
---CompileError: Expected a function for `fn(T) -> %U`. Found `Func[fn(int) -> int]`. The lambda captures `k`, so it is a closure, which `fn(T) -> %U` can not hold. Declare the parameter as `&OpaqueFunc[fn(T) -> %U]`.
+--CompileError: Expected a function for `fn(T) -> %U`, found `Func[fn(int) -> int]`. The lambda captures `k`, so it is a closure, which `fn(T) -> %U` cannot hold. Declare the parameter as `&OpaqueFunc[fn(T) -> %U]`.
 --
 --@MainPath():9:24:
 --print(map([]int{1, 2}, |x| x + k.*))

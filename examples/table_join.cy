@@ -139,7 +139,7 @@ fn group_by(t &Table, by []str, sum []str) -> Table:
 
     groups := []Group{}
     -- The place of each group in `groups`, which keeps them in the order in which they came. The key is the row of the
-    -- group as CSV, which is another text for `a,b` and `c` than for `a` and `b,c`.
+    -- group as CSV, so that the cells `a,b` and `c` make another key than `a` and `b,c`.
     places := Map[str, int]{}
     for t.rows |row|:
         key := []str{}

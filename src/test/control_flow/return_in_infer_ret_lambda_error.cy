@@ -4,7 +4,7 @@ f := fn(x str) => int.parse(x) !else:
 print(f('a'))
 
 --cytest: error
---CompileError: Expected type `int`, got `str`.
+--CompileError: Expected type `int`, found `str`.
 --
 --@MainPath():3:12:
 --    return 'none'

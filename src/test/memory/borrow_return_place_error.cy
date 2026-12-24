@@ -17,7 +17,7 @@ h := mk(&y)
 print(h.b.*)
 
 --cytest: error
---CompileError: Expected to return a borrow from the same scope as `p`.
+--CompileError: The returned borrow must point to what the `scope` parameter `p` borrows.
 --
 --@MainPath():13:5:
 --    return h

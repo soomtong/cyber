@@ -10,7 +10,7 @@ fn half(x int) -> float:
 print(opt(1, half))
 
 --cytest: error
---CompileError: Expected type `fn(int) -> ?float`. Found `fn(int) -> float`.
+--CompileError: Expected type `fn(int) -> ?float`, found `fn(int) -> float`.
 --
 --@MainPath():10:14:
 --print(opt(1, half))

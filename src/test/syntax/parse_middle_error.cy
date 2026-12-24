@@ -3,7 +3,7 @@ global
 global b int = 234
 
 --cytest: error
---ParseError: Expected global name.
+--ParseError: Expected a name for the global.
 --
 --@MainPath():2:7:
 --global

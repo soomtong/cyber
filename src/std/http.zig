@@ -29,7 +29,7 @@ const FetchRaw = extern struct {
     body: C.str,
     url: C.str,
     redirects: C.str,
-    /// The bytes of the body that were written to the file of `download`.
+    /// The number of bytes of the body: of `body`, or of what was written to the file of `download`.
     size: i64,
     fail: i64,
 };
@@ -86,11 +86,14 @@ const Out = struct {
     }
 };
 
-/// `fn _fetch(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int, path str,
-/// proxy_http str, proxy_https str, no_proxy str, proxy_local int) -> FetchRaw`. With a `path`, the body of a 2xx
-/// response goes to that file (`download`). The proxies are those of `Proxies`.
-/// `headers` holds `name: value` lines, and so does the `headers` of the result. A `timeout_ns` below 0 waits as
-/// long as it takes. The request runs on a task of `Io` that is canceled when the time is up.
+/// Sends a request and returns the response: `fn _fetch(method str, url str, headers str, body str, has_body int,
+/// timeout_ns int, redirects int, path str, proxy_http str, proxy_https str, no_proxy str, proxy_local int) ->
+/// FetchRaw`.
+/// - `headers` holds `name: value` lines, and so does the `headers` of the result.
+/// - A `timeout_ns` below 0 waits as long as it takes. The request runs on a task of `Io` that is canceled when the
+///   time is up.
+/// - With a `path`, the body of a 2xx response goes to that file (`download`).
+/// - The proxies are those of `Proxies`.
 fn fetch(t: *C.Thread) anyerror!C.Ret {
     const ret = C.thread_ret(t, FetchRaw);
     var method_s = C.thread_param(t, C.str);
@@ -135,8 +138,8 @@ fn fetch(t: *C.Thread) anyerror!C.Ret {
         return C.thread_ret_panic(t, "Unknown method.");
     };
 
-    // `http.cy` checked the names and the values. The headers that the client sends by itself are replaced, and
-    // those that carry credentials are not sent on to another host after a redirect.
+    // `http.cy` checked the names and the values. A header that the client also sends by itself replaces the one of
+    // the client. The headers that carry credentials are not sent on to another host after a redirect.
     var extra: std.ArrayList(std.http.Header) = .empty;
     defer extra.deinit(alloc);
     var privileged: std.ArrayList(std.http.Header) = .empty;
@@ -188,8 +191,8 @@ fn fetch(t: *C.Thread) anyerror!C.Ret {
     };
     var out = watched(&g.threaded, args, if (timeout_ns < 0) null else @intCast(timeout_ns), t);
     defer out.deinit(gpa);
-    // The VM asked to stop, but this thread does not stop at its checkpoint (a drop that runs to its end, or a host
-    // that took the request back): an error, so that `http.cy` does not send the request again.
+    // The VM asked to stop, but this thread does not stop at its checkpoint: a drop runs to its end, or a host took
+    // the stop request back. This is an error, so that `http.cy` does not send the HTTP request again.
     if (out.fail == .interrupted and !C.thread_interrupted(t)) out.fail = .unknown;
 
     ret.* = .{
@@ -208,9 +211,9 @@ fn fetch(t: *C.Thread) anyerror!C.Ret {
 /// For the memory that a request task uses on another thread.
 const gpa = std.heap.smp_allocator;
 
-/// The client of `http` and the `Io` that it runs on. `stdx.io()` has no concurrency, and a time limit needs a
-/// task that can be canceled: the request runs on a task of this `Threaded`, which interrupts its blocking calls
-/// when it is canceled. Made on first use and kept until the process ends.
+/// The client of `http` and the `Io` that it runs on. A time limit needs a task that can be canceled, and `stdx.io()`
+/// has no concurrency. So the request runs on a task of this `Threaded`, which interrupts the blocking calls of the
+/// task when it is canceled. Made on first use and kept until the process ends.
 const Global = struct {
     threaded: std.Io.Threaded,
     client: Client,
@@ -316,10 +319,13 @@ fn isLocal(host: []const u8) bool {
     return ip.bytes[0] == 127;
 }
 
-/// Whether `NO_PROXY` (`list`) leaves out `host:port`. Its entries are split by commas: `*` for all hosts, a domain
-/// for itself and the names under it (`example.com` and `.example.com` both take `www.example.com`), and an IPv4
-/// address or block (`10.0.0.0/8`). An entry with `:port` takes only that port. Names are compared without case,
-/// and an address only with an address or a block.
+/// Whether `NO_PROXY` (`list`) keeps `host:port` from the proxy. Its entries are split by commas:
+/// - `*` takes all hosts.
+/// - A domain takes itself and the names under it (`example.com` and `.example.com` both take `www.example.com`).
+/// - An IPv4 address or block (`10.0.0.0/8`) takes its addresses.
+///
+/// An entry with `:port` takes only that port. Names are compared without case, and an address is compared only with
+/// an address or a block.
 fn noProxy(list: []const u8, host: []const u8, port: u16) bool {
     const host_ip: ?std.Io.net.Ip4Address = std.Io.net.Ip4Address.parse(host, 0) catch null;
     var it = std.mem.splitScalar(u8, list, ',');
@@ -359,16 +365,17 @@ fn noProxy(list: []const u8, host: []const u8, port: u16) bool {
     return false;
 }
 
-/// Runs the request on a task of `threaded`, while this thread waits for it in parts of 100 ms and looks between
-/// them at the time limit `ns` and at whether the VM asks the thread `t` to stop. Either cancels the request. The
-/// wait is on an event that the request sets, not a second task: a canceled task can leave a signal on its worker
-/// thread that breaks a `connect` of another request there (Zig's `posixConnect` takes `EISCONN` after `EINTR`
-/// for a bug), so the requests that end by themselves cancel nothing.
+/// Runs the request on a task of `threaded` while this thread waits for it in parts of 100 ms. Between the parts this
+/// thread looks at the time limit `ns` and at whether the VM asks the thread `t` to stop. Either cancels the request.
+///
+/// The wait is on an event that the request sets, not on a second task, so a request that ends by itself cancels
+/// nothing. A canceled task can leave a signal on its worker thread that breaks a `connect` of another request there
+/// (Zig's `posixConnect` takes `EISCONN` after `EINTR` for a bug).
 fn watched(threaded: *std.Io.Threaded, args: Args, ns: ?u64, t: *C.Thread) Out {
     const io = threaded.io();
     var done: std.Io.Event = .unset;
     var future = io.concurrent(requestThenSet, .{ args, &done, io }) catch {
-        // No thread to run it on: without the time limit, and the VM can not stop it.
+        // There is no thread to run it on. It runs here, without the time limit, and the VM cannot stop it.
         return request(args);
     };
     const end: ?std.Io.Timestamp = if (ns) |n| std.Io.Timestamp.now(io, .awake).addDuration(.fromNanoseconds(n)) else null;
@@ -381,8 +388,8 @@ fn watched(threaded: *std.Io.Threaded, args: Args, ns: ?u64, t: *C.Thread) Out {
         if (end) |e| {
             const left = std.Io.Timestamp.now(io, .awake).durationTo(e).toNanoseconds();
             if (left <= 0) {
-                // The request can end between the time and its cancel. A `download` then renamed its file already:
-                // its result stands, rather than a time out over a file that was replaced.
+                // The request can end between the time limit and its cancel. A `download` has then renamed its file
+                // already, so its result stands: a timeout would hide that the file was replaced.
                 const late = future.cancel(io);
                 if (late.fail == .none) return late;
                 late.deinit(args.alloc);
@@ -416,7 +423,7 @@ fn requestInner(args: Args) !Out {
     const first_uri = uri;
 
     // The redirects are followed here: the client of Zig 0.17 keeps `privileged_headers` but never sends them.
-    // Each `Location` is kept in `aux`, which the URI that it resolves to points into.
+    // Each `Location` is kept in `aux`, because the URI that it resolves to points there.
     const aux_all = try alloc.alloc(u8, 64 * 1024);
     defer alloc.free(aux_all);
     var aux: []u8 = aux_all;
@@ -443,9 +450,10 @@ fn requestInner(args: Args) !Out {
             .keep_alive = false,
         });
         defer req.deinit();
-        // Never back to the pool: `keep_alive = false` closes the connection only after its head arrived, so one
-        // whose request broke off (a time limit midway through a body) would take the next request to that host,
-        // or to the same proxy for another host, after the bytes of the first.
+        // The connection never goes back to the pool. `keep_alive = false` closes it only after the head of the
+        // response arrived. A connection whose request broke off before that (a time limit midway through sending the
+        // body) would take the next request to that host, or to the same proxy for another host, after the bytes of the
+        // first.
         req.connection.?.closing = true;
         req.accept_encoding[@intFromEnum(std.http.ContentEncoding.zstd)] = true;
 
@@ -506,8 +514,8 @@ fn requestInner(args: Args) !Out {
     }
 }
 
-/// Writes `uri` without the user and the password, which are not to be shown, and with the bytes from 0x80 up
-/// (which a `Location` may hold as they are) percent-encoded: the result is ASCII without control characters.
+/// Appends `uri` to `list` without the user and the password, which are not to be shown. The bytes from 0x80 up, which
+/// a `Location` may hold as they are, are percent-encoded: the result is ASCII without control characters.
 fn writeUrl(alloc: std.mem.Allocator, list: *std.ArrayList(u8), uri: std.Uri) !void {
     var tmp: std.Io.Writer.Allocating = .init(alloc);
     defer tmp.deinit();
@@ -549,7 +557,7 @@ fn readResponse(args: Args, method: std.http.Method, response: *Client.Response)
     const reason = try alloc.dupe(u8, response.head.reason);
     errdefer alloc.free(reason);
     const status: i64 = @intFromEnum(response.head.status);
-    // The client ends the body where the connection ends, also before `Content-Length`.
+    // The client ends the body where the connection ends, even when that is before `Content-Length`.
     // A response to `HEAD`, a 1xx, 204 and 304 have no body whatever `Content-Length` says.
     const no_body = method == .HEAD or status < 200 or status == 204 or status == 304;
     const expect_len: ?u64 = if (response.head.content_encoding == .identity and !no_body)
@@ -568,8 +576,8 @@ fn readResponse(args: Args, method: std.http.Method, response: *Client.Response)
     var body: std.Io.Writer.Allocating = .init(alloc);
     errdefer body.deinit();
     // zstd peeks an FSE table of up to 2048 bytes of its input at once, and fails with `InputBufferUndersize` when
-    // this buffer is smaller than the rest of the block. A body without `Content-Length` and chunks reads from the
-    // connection's buffer and does not use this one.
+    // this buffer is smaller than the rest of the block. A body with neither `Content-Length` nor chunks reads from
+    // the connection's buffer and does not use this one.
     var transfer_buffer: [2048]u8 = undefined;
     var decompress: std.http.Decompress = undefined;
     const reader = response.readerDecompressing(&transfer_buffer, &decompress, decompress_buffer);
@@ -612,8 +620,8 @@ fn fileError(err: anyerror) FileError {
     };
 }
 
-/// Fails before the request when `path` can not take the download: a directory, or something that is not a regular
-/// file (a device such as `/dev/null`, a pipe, a symbolic link), which the rename at the end would replace.
+/// Fails before the request when `path` cannot take the download: it is a directory, or something else that is not a
+/// regular file (a device such as `/dev/null`, a pipe, a symbolic link), which the rename at the end would replace.
 fn checkPath(path: []const u8) FileError!void {
     const io = stdx.io();
     const st = std.Io.Dir.cwd().statFile(io, path, .{ .follow_symlinks = false }) catch |err| switch (err) {
@@ -627,9 +635,9 @@ fn checkPath(path: []const u8) FileError!void {
     }
 }
 
-/// Writes the body to a new file of a name of its own beside `path`, and renames it to `path` once it is whole. A
-/// failure removes it. The file calls use the blocking `Io` of the VM; a time limit cancels the request at its next
-/// network read, and the removal is protected from that cancel.
+/// Writes the body to a new file with a name of its own beside `path`, and renames the file to `path` once it is whole.
+/// Returns the size of the body. A failure removes the new file. The file calls use the blocking `Io` of the VM. A time
+/// limit cancels the request at its next network read, and the removal is protected from that cancel.
 fn streamToFile(task_io: std.Io, path: []const u8, reader: *std.Io.Reader, response: *Client.Response, expect_len: ?u64) !i64 {
     const io = stdx.io();
     // `.cyber-<16 hex>.part`: made with `exclusive`, so it is never one that another download or a link holds.
@@ -648,7 +656,7 @@ fn streamToFile(task_io: std.Io, path: []const u8, reader: *std.Io.Reader, respo
     };
     {
         defer file.close(io);
-        // On the heap: a request with a time limit runs on a task of `Io.Threaded`.
+        // On the heap: the request runs on a task of `Io.Threaded` (`watched`).
         const buf = try gpa.alloc(u8, 64 * 1024);
         defer gpa.free(buf);
         var w = file.writer(io, buf);

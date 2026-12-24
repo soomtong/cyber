@@ -17,7 +17,7 @@ h2.xs = {'zz'}
 print(out.?.len())
 
 --cytest: error
---CompileError: `out` would keep a borrow of a place behind a reference past this block, which checks the place only while the block runs. Declare a new local in this block for the borrow, or keep a reference (`^T`) instead of a borrow.
+--CompileError: `out` would keep a borrow of a place behind a reference after this block ends, but the place is checked only while the block runs. Declare a new local in this block for the borrow, or keep a reference (`^T`) instead of a borrow.
 --
 --@MainPath():15:11:
 --    out = if (c) r else r

@@ -12,7 +12,7 @@ _ = f.resume()
 box.* = []Future[int]{}
 
 --cytest: panic
---panic: Cannot change `box.*` while a call or a loop up the stack borrows `box.span()`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `box.*` while a call or a loop up the stack borrows `box.span()`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():12:1 main:

@@ -1,10 +1,14 @@
 use core
 
 --| Instants, calendar dates, durations and time zones.
---| A `Time` is an instant, a `DateTime` is an instant seen at a UTC offset or in a time zone, a `Date` is a
---| calendar day and a `Duration` is a length of time (a type of core, which `time.Duration` names). An offset is in minutes east of UTC. A `Zone` is a time zone
---| of the IANA database, read from the system. The calendar is the proleptic Gregorian one, years 1 to 9999,
---| without leap seconds.
+--| - A `Time` is an instant.
+--| - A `DateTime` is an instant seen at a UTC offset or in a time zone.
+--| - A `Date` is a calendar day.
+--| - A `Duration` is a length of time. The type belongs to core, and `time.Duration` names it.
+--| - A `Zone` is a time zone of the IANA database, read from the system.
+--|
+--| An offset is in minutes east of UTC. The calendar is the proleptic Gregorian one, years 1 to 9999, without leap
+--| seconds.
 --| Sample usage:
 --| ```cy
 --| use time
@@ -38,7 +42,7 @@ const MaxOffset = 1439
 -const MaxSec = 253402214399
 -- The longest `Duration` in seconds: the days from 0001-01-01 to 9999-12-31.
 -const MaxDurSec = 315537897600
--- An offset argument that stands for "the text must have one".
+-- Passed as the offset argument when the text must have an offset of its own.
 -const NoOffset = 1000000
 
 --| A value out of range: a field of a date or a time of day, an offset, or a result past the years 1 to 9999.
@@ -46,31 +50,33 @@ const MaxOffset = 1439
 type RangeError error:
     case Range
 
---| A specifier that `format(fmt)` does not know, or one of the time of day or the offset in `Date.format`.
+--| A specifier that `format(fmt)` does not know. For `Date.format`, those of the time of day and the offset count too.
 type FormatError error:
     case Format
 
 --| Why a text could not be read: `Syntax` when it has another shape, `Range` when a field is out of range.
---| `parse`, `parse_date`, `parse_duration` and `parse_offset` return it, and `parse_format` returns it with
---| `FormatError` for the format.
+--| `parse`, `parse_date`, `parse_duration` and `parse_offset` return it. `parse_format` returns it too, together with
+--| `FormatError` for an error in the format.
 type ParseError error:
     case Syntax
     case Range
 
---| Why a time zone could not be had: `NotFound` when the system has no zone by that name, `Syntax` when the TZif
---| data or the POSIX rule can not be read. `zone`, `local`, `zone_from_tzif` and `zone_from_posix` return it.
+--| Why a time zone could not be loaded: `NotFound` when the system has no zone by that name, `Syntax` when the TZif
+--| data or the POSIX rule cannot be read. `zone`, `local`, `zone_from_tzif` and `zone_from_posix` return it.
 type ZoneError error:
     case NotFound
     case Syntax
 
---| A date and time of day that a zone has twice (`Ambiguous`) or not at all (`Skipped`), with
---| `Disambiguation.reject`. `Zone.datetime` returns it with `RangeError`.
+--| A date and time of day that a zone has twice (`Ambiguous`) or not at all (`Skipped`). `Zone.datetime` with
+--| `Disambiguation.reject` returns it, together with `RangeError`.
 type DisambiguationError error:
     case Ambiguous
     case Skipped
 
---| The errors of `parse_zoned`: those of `ParseError`, `NotFound` when the system does not have the zone, and
---| `Conflict` when the offset in the text is not the offset of the zone at that time.
+--| The errors of `parse_zoned`.
+--| - `Syntax` and `Range` are those of `ParseError`.
+--| - `NotFound`: the system does not have the zone.
+--| - `Conflict`: the offset in the text is not the offset of the zone at that time.
 type ZonedParseError error:
     case Syntax
     case Range
@@ -90,8 +96,8 @@ type Time:
     -nsec int
 
 --| An instant seen at a UTC offset, or in a time zone. `<`, `<=`, `>`, `>=` and `-` look at the instant only.
---| `==` looks at the offset and the zone too: two values of the same instant at different offsets or in different
---| zones are not `==`. Compare `a.time() == b.time()` for the instant.
+--| `==` looks at the offset and the zone too, so two values of the same instant at different offsets or in different
+--| zones are not `==`. To compare only the instants, use `a.time() == b.time()`.
 type DateTime:
     with Display
     -sec  int
@@ -104,20 +110,21 @@ type Date:
     with Display
     -days int
 
---| A length of time with nanosecond resolution, negative or positive. A day is 86400 seconds. The type is core's,
---| so that `os` takes one without loading `time`.
+--| A length of time with nanosecond resolution, negative or positive. A day is 86400 seconds. The type belongs to
+--| core, so that `os` can take one without loading `time`.
 type Duration = core.Duration
 
 --| A time zone: the UTC offsets of a place over time, with its daylight saving time.
 --| `time.zone(name)` reads one from the time zone database of the system.
 type Zone:
-    -- 0: none (the value of a `DateTime` at a fixed offset), 1: a TZif file, 2: a rule only.
+    -- 0: no zone, as in a `DateTime` at a fixed offset. 1: a TZif file. 2: a rule only.
     -kind    int = 0
     -name_   str = ''
-    -- The TZif file. The transitions are read from it when they are asked for, so that two zones compare by
-    -- their bytes with `==`.
+    -- The bytes of the TZif file. The transitions are read from them on demand, so that `==` compares two zones by
+    -- these bytes.
     -data    str = ''
-    -- The bytes of a transition time, 4 or 8, and the places of the tables in `data`.
+    -- `wide` is the size of a transition time in bytes, 4 or 8. The `p_*` fields are the positions of the tables in
+    -- `data`.
     -wide    int = 8
     -ntrans  int = 0
     -ntypes  int = 0
@@ -141,9 +148,11 @@ type Zone:
     start    RuleDay = {}
     end      RuleDay = {}
 
--- When daylight saving time starts or ends in a year. kind 0: `Mm.w.d`, the weekday `d` (0 is Sunday) of week `w`
--- (5 is the last) of month `m`. kind 1: `Jn`, day `d` of the year from 1, without February 29.
--- kind 2: `n`, day `d` of the year from 0. `secs` is the time of day in seconds, -167 to 167 hours.
+-- When daylight saving time starts or ends in a year. `kind` is the form of the day in the rule:
+--   0: `Mm.w.d`, the weekday `d` (0 is Sunday) of week `w` (5 is the last) of month `m`.
+--   1: `Jn`, day `d` of the year counted from 1, where February 29 is not counted.
+--   2: `n`, day `d` of the year counted from 0.
+-- `secs` is the time of day in seconds, -167 to 167 hours.
 -type RuleDay:
     kind int = 0
     m    int = 0
@@ -159,8 +168,8 @@ type Zone:
 
 --| What to do with a date and time of day that a zone has twice or not at all.
 --| When clocks go back, an hour comes twice: `earlier` and `compatible` take the first, `later` the second.
---| When clocks go forward, an hour is skipped: `later` and `compatible` take the time that the clock would
---| show had it not been set (02:30 becomes 03:30), `earlier` the time an hour before (01:30).
+--| When clocks go forward, an hour is skipped. `later` and `compatible` read the time as if the clock had not been
+--| set, so 02:30 becomes 03:30. `earlier` takes the time an hour before that, 01:30 on the clock.
 --| `reject` returns `error.Ambiguous` or `error.Skipped`.
 type Disambiguation enum:
     case compatible
@@ -340,7 +349,7 @@ fn days_in_month(year int, month int) -> int:
 
 -- Duration.
 
--- The type and its methods are in core (`core.Duration`), which `os` can take without loading `time`.
+-- The type and its methods are in core (`core.Duration`), so that `os` can take a duration without loading `time`.
 
 -fn dur(sec int, nsec int) -> Duration:
     return _duration(sec, nsec)
@@ -393,9 +402,9 @@ fn monotonic() -> Duration:
     return _duration(floor_div(ns, NsPerSec), floor_mod(ns, NsPerSec))
 
 --| Pauses for `d`, measured by the monotonic clock. A negative or zero `d` returns at once.
---| Inside a [fiber](#fibers) only the fiber pauses: it awaits `after(d)`, the other fibers of the thread run, and a
---| fiber that is cancelled while it sleeps ends there. Elsewhere the thread pauses.
---| The host can stop the VM while it waits (`cl_vm_interrupt`).
+--| Inside a [fiber](#fibers) only the fiber pauses: it awaits `after(d)` while the other fibers of the thread run.
+--| A fiber that is cancelled while it sleeps ends there. Elsewhere the thread pauses.
+--| The host can stop the VM during the sleep (`cl_vm_interrupt`).
 #[runs_script]
 fn sleep(d Duration):
     if d._sec() < 0 or (d._sec() == 0 and d._nsec() == 0):
@@ -408,24 +417,25 @@ fn sleep(d Duration):
         left := end - monotonic()
         if left._sec() < 0 or (left._sec() == 0 and left._nsec() == 0):
             return
-        -- A slice at a time, so that the loop looks at the interrupt request of the host in between.
+        -- Sleep a slice at a time, so that the loop looks at the interrupt request of the host between two slices.
         if left._sec() > 0 or left._nsec() > SleepSliceNs:
             sleep_ns_(SleepSliceNs)
         else:
             sleep_ns_(left._nsec())
 
 --| Returns a future that is completed after `d`, measured by the monotonic clock. A negative or zero `d` is due at
---| once. Awaiting it in a fiber suspends only the fiber, and elsewhere the thread sleeps until then.
+--| once. Awaiting it in a fiber suspends only the fiber. Elsewhere the thread sleeps until then.
 --| The future does not need to be awaited: one that is dropped before its time is forgotten.
 fn after(d Duration) -> Future[void]:
     fut := Future(void)
     timer_add_(as[&FutureValue[void]] fut.inner, sat_ns(d))
     return fut
 
---| Waits for `fut` up to `d`: its result, or `error.TimedOut` when `d` passed first. Rust's `tokio::time::timeout`,
---| Python's `asyncio.wait_for`. The time does not stop the work: a spawned thread goes on, `fut` can be awaited
---| again, and the thread is stopped when the program ends. In a fiber only the fiber waits. The error is core's
---| `TimeoutError`, as for `Scope.timeout`. For a future of a result, the overload below unwraps both in one.
+--| Waits for `fut` up to `d` and returns its result, or `error.TimedOut` when `d` passed first. The error is core's
+--| `TimeoutError`, as for `Scope.timeout`. In a fiber only the fiber waits.
+--| The time limit does not stop the work: a spawned thread goes on, and `fut` can be awaited again. The thread is
+--| stopped when the program ends. For a future of a result, the other overload unwraps both in one.
+--| This function is like Rust's `tokio::time::timeout` and Python's `asyncio.wait_for`.
 --| ```cy
 --| page := time.await_timeout(spawn fetch(url), time.seconds(5)) !else |err|:
 --|     return err
@@ -435,15 +445,15 @@ fn await_timeout(fut Future[%T], d Duration) -> TimeoutError!T:
     timer := after(d)
     var list [2]Ptr[void] = {as[Ptr[void]] fut.inner, as[Ptr[void]] timer.inner}
     while:
-        -- -1 when the wait was interrupted: the loop's checkpoint stops the eval.
+        -- `idx` is -1 when the wait was interrupted. The checkpoint of the loop then stops the eval.
         idx := @await_any(as[Ptr[void]] &list, 2)
         if idx == 0:
             return fut.await()
         if idx == 1:
             return error.TimedOut
 
---| A future of a result: its error and the time out in one result, so a single `!` unwraps both. The errors are
---| `TimeoutError || E`, or any `error` for an open `!T`.
+--| Waits for a future of a result up to `d`. The error of the future and the time out come in one result, so a single
+--| `!` unwraps both. The errors are `TimeoutError || E`, or any `error` for an open `!T`.
 #[runs_script]
 fn await_timeout(fut Future[%E!%T], d Duration) -> (TimeoutError || E)!T:
     timer := after(d)
@@ -457,7 +467,7 @@ fn await_timeout(fut Future[%E!%T], d Duration) -> (TimeoutError || E)!T:
 
 -- For `net`: whether a wait here suspends a fiber instead of the thread, as for `sleep`.
 fn _in_fiber() -> bool:
-    -- Not in a cancelled fiber, whose cleanup waits with the thread (`@in_fiber`).
+    -- False in a cancelled fiber: a wait in its cleanup blocks the thread (`@in_fiber`).
     return @in_fiber()
 
 -- For `http`: whether a blocking call runs on a thread of the pool so that only the fiber waits (`@offload_blocking`).
@@ -466,8 +476,8 @@ fn _offload_blocking() -> bool:
 
 -- For `net` in a fiber: waits for the socket `fd` to be ready for `events` (`POLLIN`, `POLLOUT`) or to fail, up to
 -- the monotonic time `end`. Only the fiber waits: the thread polls the socket with those of its other fibers
--- (`fiber_wait.pollFds`, `docs/decisions/project_io_blocking_model.md` 규칙 3). A fiber that is cancelled here
--- takes the socket out of the poll when `fut` goes away.
+-- (`fiber_wait.pollFds`, `docs/decisions/project_io_blocking_model.md` 규칙 3). When a fiber is cancelled here, the
+-- socket leaves the poll as `fut` goes away.
 #[runs_script]
 fn _await_socket(fd int, events int, end ?Duration) -> TimeoutError!void:
     fut := Future(void)
@@ -481,7 +491,7 @@ fn _await_socket(fd int, events int, end ?Duration) -> TimeoutError!void:
 fn _socket_closed(fd int):
     @fd_wake(fd)
 
--- `d` in nanoseconds, the largest `int` for a longer one.
+-- `d` in nanoseconds: 0 for a negative one, and `MaxNs` for one that is too long.
 -fn sat_ns(d Duration) -> int:
     if d._sec() < 0:
         return 0
@@ -492,14 +502,15 @@ fn _socket_closed(fd int):
 -const MaxNsSec = 9223372035
 -const MaxNs = 9223372035000000000
 
--- The longest sleep between two looks at the interrupt request: 100 ms, the poll of `os.input`.
+-- The longest sleep between two looks at the interrupt request: 100 ms, the same as the poll of `os.input`.
 -const SleepSliceNs = 100000000
 
 --| Returns the instant `sec` seconds after 1970-01-01T00:00:00Z, or before it when `sec` is negative.
 fn unix(sec int) -> RangeError!Time:
     return unix(sec, 0)
 
---| `nsec` can be any number of nanoseconds. It is added to `sec`.
+--| Returns the instant `sec` seconds and `nsec` nanoseconds after 1970-01-01T00:00:00Z. `nsec` can be any number of
+--| nanoseconds. It is added to `sec`.
 fn unix(sec int, nsec int) -> RangeError!Time:
     if sec < MinSec - 10000000000 or sec > MaxSec + 10000000000:
         return error.Range
@@ -580,7 +591,7 @@ fn (&Time) to_zone(zone Zone) -> DateTime:
     return in_zone(self.sec, self.nsec, zone)
 
 --| Returns the time as RFC 3339 in UTC, such as `2026-11-15T01:22:03.5Z`.
---| The text of `format()`: `print(x)` and `'%{x}'` show it.
+--| It is the text of `format()`, which `print(x)` and `'%{x}'` show.
 fn (&Time) text() -> str:
     return self.format()
 
@@ -734,8 +745,8 @@ fn (&DateTime) `>=`(o DateTime) -> bool:
     return {sec=sec, nsec=self.nsec, off=self.off}
 
 --| Returns the value `n` days later, or earlier when `n` is negative. The time of day stays.
---| In a time zone a day can be 23 or 25 hours, and a time of day that the new day does not have, or has twice,
---| is read as `Disambiguation.compatible` says.
+--| In a time zone a day can be 23 or 25 hours long. A time of day that the new day does not have, or has twice, is
+--| read as `Disambiguation.compatible` says.
 fn (&DateTime) add_days(n int) -> RangeError!DateTime:
     return self.on_day(shift_days(self.local_day(), n)!)
 
@@ -752,7 +763,7 @@ fn (&DateTime) add_years(n int) -> RangeError!DateTime:
 
 --| Returns the value as RFC 3339, such as `2026-11-15T10:22:03.25+09:00`. UTC is written `Z`.
 --| The fraction of the second is left out when it is zero.
---| The text of `format()`: `print(x)` and `'%{x}'` show it.
+--| It is the text of `format()`, which `print(x)` and `'%{x}'` show.
 fn (&DateTime) text() -> str:
     return self.format()
 
@@ -778,18 +789,20 @@ fn (&DateTime) format() -> str:
         buf = put_offset(buf, self.off, true)
     return str(buf)
 
---| Returns the value in a `strftime` format.
---| Date: `%Y %y %m %d %e %j %b %h %B %a %A %u %w %G %V %U %W`. `%U` and `%W` are the week of the year, 00 to 53,
---| with weeks that start on Sunday and on Monday: the days before the first Sunday or Monday are in week 00.
---| Time of day: `%H %I %p %M %S %f %3f %6f %9f`.
---| Offset: `%z` (`+0900`), `%:z` (`+09:00`), `%Z` (the abbreviation of the zone such as `KST`, or `UTC`, or
---| the offset when the value has no zone). Others: `%F` (`%Y-%m-%d`), `%T` (`%H:%M:%S`), `%R` (`%H:%M`),
---| `%D` (`%m/%d/%y`), `%s` (Unix seconds), `%n`, `%t`, `%%`. Names are in English.
---| `error.Format` for another specifier.
+--| Returns the value in a `strftime` format. A specifier that is not in this list is `error.Format`:
+--| - Date: `%Y %y %m %d %e %j %b %h %B %a %A %u %w %G %V %U %W`. Names are in English.
+--| - Time of day: `%H %I %p %M %S %f %3f %6f %9f`.
+--| - Offset: `%z` (`+0900`), `%:z` (`+09:00`).
+--| - Zone: `%Z`, the abbreviation of the zone such as `KST`. For a value without a zone it is `UTC` or the offset.
+--| - Others: `%F` (`%Y-%m-%d`), `%T` (`%H:%M:%S`), `%R` (`%H:%M`), `%D` (`%m/%d/%y`), `%s` (Unix seconds), `%n`,
+--|   `%t`, `%%`.
+--|
+--| `%U` and `%W` are the week of the year, 00 to 53. The weeks of `%U` start on Sunday and those of `%W` on Monday.
+--| The days before the first Sunday or Monday are in week 00.
 fn (&DateTime) format(fmt str) -> FormatError!str:
     abbr := ''
     if has_zone_spec(fmt):
-        -- The abbreviation is found only for `%Z`.
+        -- The abbreviation is looked up only when the format has `%Z`.
         abbr = self.abbr()
     f := Formatter{day=self.local_day(), sod=self.day_sec(), nsec=self.nsec, off=self.off, unix=self.sec, date_only=false, abbr=abbr}
     return str(f.run({}, fmt)!)
@@ -893,7 +906,7 @@ fn (&Date) at(hour int, minute int, second int, nsec int, offset int) -> RangeEr
     return make_datetime(self.days, hour, minute, second, nsec, offset)
 
 --| Returns the date as `2026-11-15`.
---| The text of `format()`: `print(x)` and `'%{x}'` show it.
+--| It is the text of `format()`, which `print(x)` and `'%{x}'` show.
 fn (&Date) text() -> str:
     return self.format()
 
@@ -1070,7 +1083,7 @@ fn (&Date) format(fmt str) -> FormatError!str:
             case 'V':
                 buf = put_num(buf, iso_week_of(self.day).week, 2)
             case 'U':
-                -- The week that starts on Sunday: Sunday is 0 here.
+                -- The week starts on Sunday, so Sunday is 0 here.
                 buf = put_num(buf, (year_day(self.day) + 6 - (weekday_num(self.day) + 1) % 7) / 7, 2)
             case 'W':
                 buf = put_num(buf, (year_day(self.day) + 6 - weekday_num(self.day)) / 7, 2)
@@ -1138,13 +1151,15 @@ fn (&Date) format(fmt str) -> FormatError!str:
     pm      int = -1
     unix    int = 0
     has_unix bool = false
-    -- The day of the year of `%j`, 0 when the format has none, and whether the format has a month or a day.
+    -- `yday` is the day of the year of `%j`, or 0 when the format has none. `has_md` says whether the format has a
+    -- month or a day.
     yday    int = 0
     has_md  bool = false
     has_year bool = false
     -- The day of the week, Monday 0, and -1 when the text has none.
     wday    int = -1
-    -- The week of `%U`, `%W` or `%V` (`week_kind`, 0 for none), and the year of `%G` (0 for none).
+    -- `week` is the week of `%U`, `%W` or `%V`, and `week_kind` is the letter of that specifier, or 0 for none.
+    -- `iso_year` is the year of `%G`, or 0 for none.
     week    int = 0
     week_kind byte = 0
     iso_year int = 0
@@ -1313,7 +1328,7 @@ fn (&Date) format(fmt str) -> FormatError!str:
         return error.Range
     second := p.second
     if second == 60:
-        -- A leap second. The clock of this module has none: it reads as the second before.
+        -- A leap second. The clock of this module has no leap seconds, so 60 is read as the second before.
         second = 59
     if second > 59:
         self.fail(0, 'A second is 0 to 59, found ' + str(second) + '.')
@@ -1426,7 +1441,7 @@ fn (&Date) format(fmt str) -> FormatError!str:
                 if doy < 1 or doy > 366:
                     self.fail(start, 'A day of the year is 1 to 366.')
                     return error.Range
-                -- The year can come later in the format: the month and the day are found at the end.
+                -- The year can come later in the format, so the month and the day are computed at the end.
                 p.yday = doy
             case 'b', 'h', 'B':
                 p.month = self.month()!
@@ -1522,7 +1537,7 @@ fn (&Date) format(fmt str) -> FormatError!str:
     if p.yday > 0:
         -- `%j`: turn the day of the year into a month and a day.
         if p.has_md:
-            self.fail(0, '`%j` gives the month and the day: the format can not also have `%m`, `%d`, `%e` or `%b`.')
+            self.fail(0, '`%j` gives the month and the day: the format cannot also have `%m`, `%d`, `%e` or `%b`.')
             return error.Format
         if p.year < 1 or p.year > 9999:
             self.fail(0, 'A year is 1 to 9999, found ' + str(p.year) + '.')
@@ -1547,10 +1562,10 @@ fn (&Date) format(fmt str) -> FormatError!str:
 -- Turns a week of the year and a day of the week into a month and a day.
 -fn (&&Scan) week_date(p &&Parts) -> (ParseError || FormatError)!void:
     if p.has_md or p.yday > 0:
-        self.fail(0, 'A week of the year gives the month and the day: the format can not also have `%m`, `%d`, `%e`, `%b` or `%j`.')
+        self.fail(0, 'A week of the year gives the month and the day: the format cannot also have `%m`, `%d`, `%e`, `%b` or `%j`.')
         return error.Format
     if p.has_unix:
-        self.fail(0, '`%s` gives the date: the format can not also have a week of the year.')
+        self.fail(0, '`%s` gives the date: the format cannot also have a week of the year.')
         return error.Format
     if p.wday < 0:
         self.fail(0, 'A week of the year needs a day of the week: add `%a`, `%A`, `%u` or `%w`.')
@@ -1561,7 +1576,7 @@ fn (&Date) format(fmt str) -> FormatError!str:
             self.fail(0, 'An ISO week date needs both `%G` and `%V`.')
             return error.Format
         if p.has_year:
-            self.fail(0, '`%G` is the year of an ISO week: the format can not also have `%Y` or `%y`.')
+            self.fail(0, '`%G` is the year of an ISO week: the format cannot also have `%Y` or `%y`.')
             return error.Format
         if p.iso_year < 1 or p.iso_year > 9999:
             self.fail(0, 'A year is 1 to 9999, found ' + str(p.iso_year) + '.')
@@ -1579,7 +1594,7 @@ fn (&Date) format(fmt str) -> FormatError!str:
             self.fail(0, 'A year is 1 to 9999, found ' + str(p.year) + '.')
             return error.Range
         jan1 := days_from_civil(p.year, 1, 1)
-        -- The days of the first week (week 1) start on the first Sunday (`%U`) or Monday (`%W`).
+        -- Week 1 starts on the first Sunday (`%U`) or Monday (`%W`) of the year.
         first := 0
         nth := p.wday
         if p.week_kind == 'U':
@@ -1612,7 +1627,7 @@ fn parse_duration(s str) -> ParseError!Duration:
     var diag Diag = {}
     return parse_duration(s, &&diag)
 
---| On failure, `diag` tells where and why.
+--| Parses a duration as `parse_duration(s)` does. On failure, `diag` tells where and why.
 fn parse_duration(s str, diag &&Diag) -> ParseError!Duration:
     diag.msg = ''
     diag.pos = 0
@@ -1651,7 +1666,7 @@ fn parse_duration(s str, diag &&Diag) -> ParseError!Duration:
     sec, nsec := 0, 0
     while !self.at_end():
         start := self.pos
-        -- The whole part. Past 18 digits no unit is in range.
+        -- The whole part, up to 18 digits. Only `ns` could be in range with more.
         whole := 0
         while !self.at_end() and str.is_ascii_digit(self.peek()):
             if whole >= 100000000000000000:
@@ -1660,7 +1675,7 @@ fn parse_duration(s str, diag &&Diag) -> ParseError!Duration:
             whole = whole * 10 + int(self.peek() - '0')
             self.pos += 1
         has_digits := self.pos > start
-        -- The fraction, kept as `frac / scale` of the unit once the unit is known.
+        -- The fraction. Only its place is kept here, and its digits are read again once the unit is known.
         frac_start := self.pos
         if !self.at_end() and self.peek() == '.':
             self.pos += 1
@@ -1672,7 +1687,7 @@ fn parse_duration(s str, diag &&Diag) -> ParseError!Duration:
         if !has_digits:
             return self.expected('a number')
         unit := self.dur_unit()!
-        -- The whole part, then the fraction: its digits above a nanosecond, which is below one unit.
+        -- Add the whole part, then the fraction in whole nanoseconds, which is less than one unit.
         if unit.secs > 0:
             if whole > MaxDurSec / unit.secs:
                 self.fail(start, DurRangeMsg)
@@ -1726,12 +1741,12 @@ fn parse(s str) -> ParseError!DateTime:
     var diag Diag = {}
     return parse(s, &&diag)
 
---| On failure, `diag` tells where and why.
+--| Parses a timestamp as `parse(s)` does. On failure, `diag` tells where and why.
 fn parse(s str, diag &&Diag) -> ParseError!DateTime:
     return parse_at(s, NoOffset, diag)
 
---| Parses a timestamp that can be without a UTC offset, such as `2026-11-15 10:22:03`: it is read at `offset`
---| minutes east of UTC. An offset in the text wins.
+--| Parses a timestamp that can be without a UTC offset, such as `2026-11-15 10:22:03`. A text without one is read at
+--| `offset` minutes east of UTC. An offset in the text wins.
 fn parse(s str, offset int) -> ParseError!DateTime:
     var diag Diag = {}
     return parse(s, offset, &&diag)
@@ -1753,12 +1768,17 @@ fn parse(s str, offset int, diag &&Diag) -> ParseError!DateTime:
         return err
 
 --| Parses `s` by a `strptime` format, such as `%d/%b/%Y:%H:%M:%S %z`. The specifiers are those of
---| `DateTime.format` without `%Z`. A number takes one or two digits (`%Y` four, `%f` one to nine),
---| a space in the format takes one or more, `%b` and `%a` take the short or the full name in any case, and
---| `%z` takes `Z`, `+0900`, `+09:00` or `+09`. A field that the format does not have is that of
---| 1970-01-01T00:00:00, and without `%z` the text is read as UTC.
---| A week of the year gives the date with a day of the week (`%a %A %u %w`): `%U` or `%W` with `%Y`, or `%V` with
---| `%G`. A day of the week with a whole date (a year, and a month and a day or `%j`) must be the day of that date.
+--| `DateTime.format` without `%Z`:
+--| - A number takes one or two digits. `%y` takes two, `%Y` and `%G` four, `%j` one to three, `%u` and `%w` one, and
+--|   `%s` up to 12. `%f` takes one or more, and the digits after the ninth are dropped.
+--| - A space in the format takes one or more.
+--| - `%b` and `%a` take the short or the full name in any case.
+--| - `%z` takes `Z`, `+0900`, `+09:00` or `+09`.
+--|
+--| A field that the format does not have is that of 1970-01-01T00:00:00. Without `%z` the text is read as UTC.
+--| A week of the year gives the date together with a day of the week (`%a %A %u %w`). Use `%U` or `%W` with `%Y`, or
+--| `%V` with `%G`. When the format has a whole date (a year, and a month and a day or `%j`), a day of the week must be
+--| the day of that date.
 --| `error.Syntax` when the text does not fit, `error.Range` for a field out of range and `error.Format`
 --| for a specifier that is not known.
 fn parse_format(s str, fmt str) -> (ParseError || FormatError)!DateTime:
@@ -1768,7 +1788,7 @@ fn parse_format(s str, fmt str) -> (ParseError || FormatError)!DateTime:
 fn parse_format(s str, fmt str, diag &&Diag) -> (ParseError || FormatError)!DateTime:
     return parse_format(s, fmt, 0, diag)
 
---| A text without `%z` is read at `offset` minutes east of UTC.
+--| Parses `s` by a `strptime` format. A text without `%z` is read at `offset` minutes east of UTC.
 fn parse_format(s str, fmt str, offset int) -> (ParseError || FormatError)!DateTime:
     var diag Diag = {}
     return parse_format(s, fmt, offset, &&diag)
@@ -1834,10 +1854,10 @@ fn format_offset(offset int) -> str:
 -fn utc_zone() -> Zone:
     return {kind=2, name_='UTC', rule={has=true, std_abbr='UTC'}}
 
---| Returns the time zone of an IANA name such as `Asia/Seoul` or `America/New_York`, read from the time zone
---| database of the system: the directory in `TZDIR`, then `/usr/share/zoneinfo` and the like.
---| `UTC` is always there. `error.NotFound` when the system has no zone by that name, or no database
---| (Windows, wasm): give the data with `zone_from_tzif` there.
+--| Returns the time zone of an IANA name such as `Asia/Seoul` or `America/New_York`. It is read from the time zone
+--| database of the system: the directory in `TZDIR`, then `/usr/share/zoneinfo` and the like. `UTC` is always there.
+--| `error.NotFound` when the system has no zone by that name, or has no database (Windows, wasm). Without a database,
+--| give the data with `zone_from_tzif`.
 fn zone(name str) -> ZoneError!Zone:
     if name == 'UTC':
         return utc_zone()
@@ -1852,8 +1872,8 @@ fn zone(name str) -> ZoneError!Zone:
     z.db = true
     return z
 
---| Returns the time zone of the system: what `TZ` says (a zone name, the path of a TZif file or a POSIX rule),
---| or else `/etc/localtime`. `error.NotFound` when the system does not say, or says something that can not be read.
+--| Returns the time zone of the system. It is what `TZ` says (a zone name, the path of a TZif file or a POSIX rule),
+--| or else `/etc/localtime`. `error.NotFound` when the system does not say, or says something that cannot be read.
 fn local() -> ZoneError!Zone:
     spec := tz_local_()
     if spec.len() == 0:
@@ -1936,8 +1956,8 @@ fn (&Zone) datetime(year int, month int, day int, hour int, minute int, second i
     return self.at_local(local, nsec, .compatible) !else:
         return error.Range
 
--- The value of a date and time of day in the zone. `local` is the seconds from 1970-01-01T00:00:00 of that
--- clock reading.
+-- The value of a date and time of day in the zone. `local` is that clock reading, in seconds from
+-- 1970-01-01T00:00:00.
 -fn (&Zone) at_local(local int, nsec int, how Disambiguation) -> (RangeError || DisambiguationError)!DateTime:
     if self.kind == 0:
         return error.Range
@@ -2142,7 +2162,7 @@ fn (&Zone) datetime(year int, month int, day int, hour int, minute int, second i
     if !valid_offset(r.std_off) or !valid_offset(r.dst_off):
         return error.Syntax
     if sc.at_end():
-        -- No days: the rule of the United States, as the C libraries read it.
+        -- Without days, the rule of the United States applies, as in the C libraries.
         r.start = {kind=0, m=3, w=2, d=0}
         r.end = {kind=0, m=11, w=1, d=0}
         return r
@@ -2227,9 +2247,10 @@ fn (&Zone) datetime(year int, month int, day int, hour int, minute int, second i
 
 --| Returns the value as RFC 9557: RFC 3339 with the name of the time zone in brackets, such as
 --| `2026-07-04T08:00:00-04:00[America/New_York]`. `time.parse_zoned` reads it back with its zone.
---| A value without a zone, or in a zone that was not read from the time zone database by `time.zone` or
---| `time.local` (one of `zone_from_tzif` or `zone_from_posix`, or the zone of the system when its name is not
---| known), is written as `format()` writes it: `parse_zoned` could not find the zone by its name.
+--| A value without a zone is written as `format()` writes it. So is a value in a zone that `parse_zoned` could not find
+--| by its name, because it was not read from the time zone database by `time.zone` or `time.local`:
+--| - A zone of `zone_from_tzif` or `zone_from_posix`.
+--| - The zone of the system when its name is not known.
 fn (&DateTime) format_zoned() -> str:
     named := (self.tz.db and is_zone_name(self.tz.name_)) or (self.tz.kind == 2 and self.tz.name_ == 'UTC')
     if !named:
@@ -2257,11 +2278,12 @@ fn (&DateTime) format_zoned() -> str:
 
 --| Parses an RFC 9557 timestamp: RFC 3339 with a time zone in brackets, such as
 --| `2026-07-04T08:00:00-04:00[America/New_York]`. The zone is read with `time.zone`, and the value is in it.
---| The offset says which of two readings it is when the clock was set back. With `Z` in the place of the
---| offset, or without one, the zone gives the offset. A text without brackets is read as `time.parse` reads it,
---| and `[+09:00]` is a fixed offset. Other tags in brackets such as `[u-ca=gregory]` are skipped.
---| `error.NotFound` when the system does not have the zone, and `error.Conflict` when the offset in the text
---| is not the offset of the zone at that time: the rules of the zone changed after the text was written.
+--| When the clock was set back, the offset says which of two readings it is. With `Z` in the place of the offset, or
+--| without an offset, the zone gives the offset.
+--| A text without brackets is read as `time.parse` reads it, and `[+09:00]` is a fixed offset. Other tags in brackets
+--| such as `[u-ca=gregory]` are skipped, but one marked as critical (`[!u-ca=gregory]`) is `error.Syntax`.
+--| `error.NotFound` when the system does not have the zone. `error.Conflict` when the offset in the text is not the
+--| offset of the zone at that time, because the rules of the zone changed after the text was written.
 fn parse_zoned(s str) -> ZonedParseError!DateTime:
     var diag Diag = {}
     return parse_zoned(s, &&diag)
@@ -2302,7 +2324,7 @@ fn parse_zoned(s str, diag &&Diag) -> ZonedParseError!DateTime:
         self.pos += 1
         if tag.index('=') != none:
             if critical:
-                self.fail(open, 'The tag `' + tag + '` is marked as required with `!`, and it is not known here.')
+                self.fail(open, 'The tag `' + tag + '` is marked as required with `!`, but it is not known here.')
                 return error.Syntax
             continue
         if name.len() > 0 or tag.len() == 0:
@@ -2337,7 +2359,7 @@ fn parse_zoned(s str, diag &&Diag) -> ZonedParseError!DateTime:
         if err == error.NotFound:
             self.fail(name_pos, 'The system has no time zone `' + name + '`.')
         else:
-            self.fail(name_pos, 'The data of the time zone `' + name + '` can not be read.')
+            self.fail(name_pos, 'The data of the time zone `' + name + '` cannot be read.')
         return err
     dt := self.finish(&p, 0)!
     if !p.has_off:

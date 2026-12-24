@@ -18,7 +18,7 @@ const sema_resolve = cy.sema_resolve;
 
 pub fn semaTupleInit(c: *cy.Chunk, type_: *cy.Type, fields: []const cy.types.Field, lit: *ast.InitLit) !sema.ExprResult {
     if (lit.args.len != fields.len) {
-        return c.reportErrorFmt("Expected {} args, found {}.", &.{v(fields.len), v(lit.args.len)}, @ptrCast(lit));
+        return c.reportErrorFmt("Expected {} arguments, found {}.", &.{v(fields.len), v(lit.args.len)}, @ptrCast(lit));
     }
 
     const args = try c.ir.allocArray(*ir.Expr, fields.len);
@@ -86,8 +86,9 @@ pub fn semaInitPartialVector(c: *cy.Chunk, vector_t: *cy.types.PartialVector, in
     return res;
 }
 
-/// An element of a vector literal of borrows (`[2]&int{&y, &x}`) borrows from its owner, like a field of a struct
-/// literal: the vector lives as long as the owner that goes out of scope first, and the others are its loans.
+/// Notes an element of a vector literal of borrows (`[2]&int{&y, &x}`) and returns the owner of the vector so far. The
+/// element borrows from its owner, like a field of a struct literal. The vector lives as long as the owner that goes
+/// out of scope first, and the other owners are its loans.
 fn noteElemOwner(c: *cy.Chunk, cur: ?sema.LocalId, elem_t: *cy.Type, arg: sema.ExprResult) !?sema.LocalId {
     if (!elem_t.info.borrow_only) return cur;
     const arg_owner = sema_borrow.borrowOwner(c, arg);
@@ -138,17 +139,17 @@ pub fn semaInitStruct(c: *cy.Chunk, struct_t: *cy.types.Struct, initializer: *as
     const undecl_start = c.listDataStack.items.len;
     _ = undecl_start;
 
-    // Initially set to NullId so missed mappings are known from a linear scan.
+    // Initially null, so that a linear scan finds the fields that the initializer does not name.
     const fieldNodes = c.listDataStack.items[fieldsDataStart..];
     @memset(fieldNodes, .{ .node = null });
 
     for (initializer.args.slice()) |arg| {
         if (arg.type() != .keyValue) {
-            return c.reportError("Expected key value pair.", arg);
+            return c.reportError("Expected a key and a value.", arg);
         }
         const pair = arg.cast(.keyValue);
         const fieldName = pair.key.nameOrNull() orelse {
-            return c.reportError("Expected field name.", pair.key);
+            return c.reportError("Expected a field name.", pair.key);
         };
         const info = try sema_access.checkSymInitField(c, @ptrCast(sym), fieldName, pair.key);
         // if (info.use_get_method) {
@@ -168,7 +169,7 @@ pub fn semaInitStruct(c: *cy.Chunk, struct_t: *cy.types.Struct, initializer: *as
     errdefer sema_move.seqPop(c, seq_start);
     const held_start = c.call_arg_borrows.items.len;
     defer c.call_arg_borrows.items.len = @min(c.call_arg_borrows.items.len, held_start);
-    // The local that the borrow fields keep alive the shortest.
+    // The owner that goes out of scope first among those that the borrow fields borrow from.
     var owner: ?sema.LocalId = null;
     for (0..fieldNodes.len) |i| {
         const item = c.listDataStack.items[fieldsDataStart+i];
@@ -178,14 +179,14 @@ pub fn semaInitStruct(c: *cy.Chunk, struct_t: *cy.types.Struct, initializer: *as
                 ir_args[i] = (try semaFieldDefault(c, struct_t, i)).ir;
             } else {
                 if (!struct_t.cstruct) {
-                    return c.reportErrorFmt("Initialization requires the field `{}`.", &.{v(struct_t.fields_ptr[i].sym.head.name())}, node);
+                    return c.reportErrorFmt("The field `{}` has no default value and must be initialized.", &.{v(struct_t.fields_ptr[i].sym.head.name())}, node);
                 }
                 ir_args[i] = (try sema_lit.semaCZero(c, fieldT, node)).ir;
             }
         } else {
             var arg = try c.semaExprCstr(item.node.?, fieldT);
             if (fieldT.info.borrow_only) {
-                // A later field can not move what this one borrows (`V{r=&m, o=move m}`).
+                // A later field cannot move what this one borrows (`V{r=&m, o=move m}`).
                 try sema_borrow.holdIfBorrow(c, arg, item.node.?);
                 try sema_borrow.noteBorrowValue(c, arg);
                 owner = sema_borrow.shorterOwner(c, owner, sema_borrow.borrowOwner(c, arg));
@@ -207,10 +208,12 @@ pub fn semaInitStruct(c: *cy.Chunk, struct_t: *cy.types.Struct, initializer: *as
     return res;
 }
 
-/// Checks the default value of the field `idx` where a struct literal leaves it out. The names in it are looked up
-/// in the struct's declaration (its module and template parameters), not among the locals of the literal's code.
-/// The value is owned, as an explicit field value is: a default that reads a place (`s str = G`) is copied, and a
-/// `NoCopy` one is an error, so each literal gets its own value.
+/// Checks the default value of the field `idx` where a struct literal leaves it out. The names in the default are
+/// looked up in the struct's declaration (its module and template parameters), not among the locals of the literal's
+/// code.
+///
+/// The value is owned, like the value of an explicit field, so each literal gets its own value. A default that reads a
+/// place (`s str = G`) is copied, and a `NoCopy` one is an error.
 pub fn semaFieldDefault(c: *cy.Chunk, struct_t: *cy.types.Struct, idx: usize) !sema.ExprResult {
     const field = struct_t.fields_ptr[idx];
     try sema_resolve.pushSymResolveContext(c, @ptrCast(struct_t.base.sym()), field.init_n);
@@ -222,8 +225,8 @@ pub fn semaFieldDefault(c: *cy.Chunk, struct_t: *cy.types.Struct, idx: usize) !s
     return sema_move.semaOwn(c, res, field.init_n.?);
 }
 
-/// `initializerId` is a record literal node.
-/// If `ref_t` is provided, it becomes a ref initializer.
+/// Makes a value of `struct_t` from the record literal `initializer`, with the `@init_record` of the type when it has
+/// one.
 pub fn semaObjectInit2(c: *cy.Chunk, struct_t: *cy.types.Struct, initializer: *ast.InitLit) !sema.ExprResult {
     const sym = struct_t.base.sym();
     if (try c.getResolvedSym(@ptrCast(sym), "@init_record", @ptrCast(initializer))) |init_pairs| {
@@ -235,7 +238,7 @@ pub fn semaObjectInit2(c: *cy.Chunk, struct_t: *cy.types.Struct, initializer: *a
 pub fn semaInitExpr(c: *cy.Chunk, node: *ast.InitExpr, cstr: sema.Cstr) !sema.ExprResult {
     const left = try c.semaExprSkipSym(node.left, .{});
     if (left.resType != .sym) {
-        return c.reportError("Expected type for initializer.", node.left);
+        return c.reportError("Expected a type for the initializer.", node.left);
     }
 
     const sym = left.data.sym.resolved();
@@ -247,23 +250,23 @@ pub fn semaInitExpr(c: *cy.Chunk, node: *ast.InitExpr, cstr: sema.Cstr) !sema.Ex
         },
         .enum_case => {
             const str = c.nodeString(node.left);
-            return c.reportErrorFmt("Can not initialize enum case `{}`.", &.{v(str)}, node.left);
+            return c.reportErrorFmt("Cannot initialize enum case `{}`.", &.{v(str)}, node.left);
         },
         .union_case => {
             const str = c.nodeString(node.left);
-            return c.reportErrorFmt("Can not initialize cunion case `{}`.", &.{v(str)}, node.left);
+            return c.reportErrorFmt("Cannot initialize cunion case `{}`.", &.{v(str)}, node.left);
         },
         .choice_case => {
             const str = c.nodeString(node.left);
-            return c.reportErrorFmt("Can not initialize choice case `{}`.", &.{v(str)}, node.left);
+            return c.reportErrorFmt("Cannot initialize choice case `{}`.", &.{v(str)}, node.left);
         },
         .template => {
             const str = c.nodeString(node.left);
-            return c.reportErrorFmt("Expected a type, found type template. Expand `{}` to a type.", &.{v(str)}, node.left);
+            return c.reportErrorFmt("Expected a type, found a type template. Expand `{}` to a type.", &.{v(str)}, node.left);
         },
         else => {
             const str = c.nodeString(node.left);
-            return c.reportErrorFmt("Can not initialize `{}`.", &.{v(str)}, node.left);
+            return c.reportErrorFmt("Cannot initialize `{}`.", &.{v(str)}, node.left);
         }
     }
 }
@@ -279,13 +282,13 @@ pub fn semaInitLitTarget(c: *cy.Chunk, init_lit: *ast.InitLit, target_t: *cy.Typ
                 if (isLargeLit(elem_t, init_lit.args.len)) {
                     const elem_name = try c.sema.allocTypeName(elem_t);
                     defer c.alloc.free(elem_name);
-                    return c.reportErrorFmt("A span literal kept in a local holds its elements in the function frame, at most 65535 bytes: {} elements of `{}` are more. Keep them in a list (`xs := []{}{...}`) and take a span of it (`xs.span()`).", &.{v(init_lit.args.len), v(elem_name), v(elem_name)}, node);
+                    return c.reportErrorFmt("A span literal that a local keeps holds its elements in the function frame, which can take at most 65535 bytes. {} elements of `{}` need more. Keep them in a list (`xs := []{}{...}`) and take a span of it (`xs.span()`).", &.{v(init_lit.args.len), v(elem_name), v(elem_name)}, node);
                 }
 
                 const vec_t = try sema.getVectorType(c, elem_t, @intCast(init_lit.args.len));
                 const vec_var = try sema_local.reserveLocalName(c, "_vec", vec_t, true, true, node);
-                // `_vec` is declared now and set below: an element can declare hidden locals (the temporary of
-                // `'a' + str(1)`), and the IR locals have to be declared in the order they were reserved. It stays
+                // `_vec` is declared now and set below. An element can declare hidden locals (the temporary of
+                // `'a' + str(1)`), and the IR locals have to be declared in the order they were reserved. `_vec` stays
                 // dead until it is set.
                 const vec_id = c.varStack.items[vec_var].inner.local.id;
                 const vec_decl = try c.ir.pushStmt(.declare_local, node, .{
@@ -309,7 +312,7 @@ pub fn semaInitLitTarget(c: *cy.Chunk, init_lit: *ast.InitLit, target_t: *cy.Typ
                             // The vector outlives the statement, a temporary does not (`[&][&]int{{1, 2}}`).
                             if (sema_borrow.borrowOwner(c, res)) |owner| {
                                 if (c.varStack.items[owner].lifetime.kind == .temp) {
-                                    return c.reportError("An element of a `[&]T` literal kept in a local can not borrow from a temporary value. Keep the value in a local first.", arg);
+                                    return c.reportError("An element of a `[&]T` literal kept in a local cannot borrow from a temporary value. Keep the value in a local first.", arg);
                                 }
                             }
                         }
@@ -373,7 +376,7 @@ pub fn semaInitLitTarget(c: *cy.Chunk, init_lit: *ast.InitLit, target_t: *cy.Typ
                     return c.semaTupleInit(target_t, struct_t.fields(), init_lit);
                 } else if (init_lit.args.len > 0) {
                     if (!return_infer_error) {
-                        return c.reportError("Expected record initializer.", @ptrCast(init_lit));
+                        return c.reportError("Expected an initializer with fields.", @ptrCast(init_lit));
                     }
                     break :b;
                 }
@@ -381,11 +384,11 @@ pub fn semaInitLitTarget(c: *cy.Chunk, init_lit: *ast.InitLit, target_t: *cy.Typ
             return c.semaObjectInit2(struct_t, init_lit);
         },
         .enum_t => {
-            return c.reportErrorFmt("Only enum members can be used as initializers.", &.{}, @ptrCast(init_lit));
+            return c.reportErrorFmt("An enum value is one of its cases. An initializer cannot make one.", &.{}, @ptrCast(init_lit));
         },
         .c_union => {
             if (init_lit.args.len > 0) {
-                return c.reportError("Only empty initializer is allowed for a `cunion` type.", @ptrCast(init_lit));
+                return c.reportError("A `cunion` type only takes an empty initializer.", @ptrCast(init_lit));
             }
             return sema_lit.semaCZero(c, target_t, @ptrCast(init_lit));
         },
@@ -420,9 +423,9 @@ pub fn semaInitLitTarget(c: *cy.Chunk, init_lit: *ast.InitLit, target_t: *cy.Typ
         const type_name = try c.sema.allocTypeName(target_t);
         defer c.alloc.free(type_name);
         if (target_t.kind() == .choice) {
-            return c.reportErrorFmt("`{}` is a choice, which `{...}` does not make. Name a case and pass its payload: `.case(value)`.", &.{v(type_name)}, @ptrCast(init_lit));
+            return c.reportErrorFmt("`{}` is a choice, and `{...}` does not make a choice. Name a case and pass its payload: `.case(value)`.", &.{v(type_name)}, @ptrCast(init_lit));
         }
-        return c.reportErrorFmt("Can not infer initializer type `{}`.", &.{v(type_name)}, @ptrCast(init_lit));
+        return c.reportErrorFmt("Cannot make a value of type `{}` from this initializer.", &.{v(type_name)}, @ptrCast(init_lit));
     }
 }
 
@@ -458,14 +461,14 @@ pub fn sema_init_seq2(c: *cy.Chunk, init_seq: *cy.Sym, args: []*ir.Expr, node: *
     const func_sym = try sema_call.requireFuncSym(c, init_seq, node);
     const sig = func_sym.first.sig;
     if (sig.params_len != 1) {
-        return c.reportError("Expected `@init_sequence` to have one parameter.", node);
+        return c.reportError("Expected `@init_sequence` to take one parameter.", node);
     }
     const init_span_t = sig.params_ptr[0].get_type();
     const instance = init_span_t.sym().instance orelse {
-        return c.reportError("Expected `[&]T` parameter.", node);
+        return c.reportError("Expected a `[&]T` parameter.", node);
     };
     if (instance.getSymTemplate() != c.sema.span_tmpl) {
-        return c.reportError("Expected `[&]T` parameter.", node);
+        return c.reportError("Expected a `[&]T` parameter.", node);
     }
     const elem_t = instance.params[0].asPtr(*cy.Type);
     const borrow_t = try sema.getBorrowType(c, elem_t);
@@ -500,7 +503,7 @@ pub fn semaInferSliceLit(c: *cy.Chunk, lit: *ast.InitLit) !sema.ExprResult {
         slice_init = try sema_call.requireFuncSym(c, (try c.getResolvedSym(@ptrCast(slice_t.sym()), "@init_sequence", node)).?, node);
         try large_buf.begin(c, slice_init, elem_t, nargs, node);
         large = &large_buf;
-        // The first element was analyzed before the slice: as an element with a call.
+        // The first element was analyzed before the slice was made, so it is added as an element with a call.
         try large_buf.start(c, null);
         large_buf.elem_calls -%= 1;
         try large_buf.add(c, res.ir, first);
@@ -510,9 +513,9 @@ pub fn semaInferSliceLit(c: *cy.Chunk, lit: *ast.InitLit) !sema.ExprResult {
     }
     for (lit.args.slice()[1..], 1..) |arg, i| {
         if (large) |l| try l.start(c, arg);
-        // The list has the type of its first element. A literal of another kind is not converted to it:
-        // `{1, 'a'}` is not `{1, 97}` and `{1.5, 2}` is not `{1.5, 2.0}`. The same note is given in either order
-        // when the first element is a `str`, an integer, a float or a `bool`: `{'a', 1}`.
+        // The list has the type of its first element. A literal of another kind is not converted to that type:
+        // `{1, 'a'}` is not `{1, 97}` and `{1.5, 2}` is not `{1.5, 2.0}`. When the first element is a `str`, an
+        // integer, a float or a `bool`, the same note is given in either order: `{'a', 1}`.
         const elem_is_str = elem_t.id() == bt.Str;
         const elem_kind = elem_t.kind();
         const lit_name: ?[]const u8 = switch (arg.type()) {
@@ -525,7 +528,7 @@ pub fn semaInferSliceLit(c: *cy.Chunk, lit: *ast.InitLit) !sema.ExprResult {
         if (lit_name) |name| {
             const elem_name = try c.sema.allocTypeName(elem_t);
             defer c.alloc.free(elem_name);
-            return c.reportErrorFmt("Expected type `{}`, got `{}`. A list literal without a type takes the type of its first element and does not convert the others. Write the element type: `[]T{...}`.", &.{v(elem_name), v(name)}, arg);
+            return c.reportErrorFmt("Expected type `{}`, found `{}`. A list literal without a type takes the type of its first element and does not convert the others. Write the element type: `[]T{...}`.", &.{v(elem_name), v(name)}, arg);
         }
         res = try c.semaExprCstr(arg, elem_t);
         res = try sema_move.semaOwn(c, res, arg);
@@ -554,14 +557,14 @@ fn semaInitSequence(c: *cy.Chunk, init_seq: *cy.Sym, lit: *ast.InitLit) !sema.Ex
 
     const sig = func_sym.first.sig;
     if (sig.params_len != 1) {
-        return c.reportError("Expected `@init_sequence` to have one parameter.", node);
+        return c.reportError("Expected `@init_sequence` to take one parameter.", node);
     }
     const span_t = sig.params_ptr[0].get_type();
     const instance = span_t.sym().instance orelse {
-        return c.reportError("Expected `[&]T` parameter.", node);
+        return c.reportError("Expected a `[&]T` parameter.", node);
     };
     if (instance.getSymTemplate() != c.sema.span_tmpl) {
-        return c.reportError("Expected `[&]T` parameter.", node);
+        return c.reportError("Expected a `[&]T` parameter.", node);
     }
     const elem_t = instance.params[0].asPtr(*cy.Type);
     const borrow_t = try sema.getBorrowType(c, elem_t);
@@ -600,7 +603,7 @@ fn semaInitSequence(c: *cy.Chunk, init_seq: *cy.Sym, lit: *ast.InitLit) !sema.Ex
 
 /// init_record or init_sequence.
 fn sema_call_init_span(c: *cy.Chunk, init: *cy.sym.FuncSym, span_t: *cy.Type, borrow_t: *cy.Type, elem_t: *cy.Type, args: []*ir.Expr, node: *ast.Node) !sema.ExprResult {
-    // The elements are first a temporary vector `[N]T` in the frame, which holds at most 65535 bytes.
+    // The elements first go into a temporary vector `[N]T` in the frame, which holds at most 65535 bytes.
     const elem_size = elem_t.size();
     if (elem_size > 0 and args.len > cy.sema_type.max_value_size / elem_size) {
         var large: LargeLit = undefined;
@@ -624,14 +627,14 @@ fn sema_call_init_span(c: *cy.Chunk, init: *cy.sym.FuncSym, span_t: *cy.Type, bo
     const init_span = try sema_span(c, span_t, borrow, @intCast(args.len), node);
     var res = try c.semaCallFuncSym1(init, node, init_span, node);
     if (res.resType == .value and res.type.info.borrow_only and res.data.value.parent_local == null) {
-        // A `[&]T` from `Span[T].init_sequence` borrows the temporary vector, which dies with the statement:
-        // `H{c={1, 2}}` and `id({1, 2})` can not be kept in a local.
+        // A `[&]T` from `Span[T].init_sequence` borrows the temporary vector, which dies with the statement. A local
+        // cannot keep `H{c={1, 2}}` or `id({1, 2})`.
         c.varStack.items[array_var.id].lifetime = .initTemp();
         res.data.value.parent_local = array_var.id;
     }
     if (!elem_t.is_copyable()) {
-        // Elements that can not be copied are moved. The initializer takes the bytes of the elements
-        // (`@memcpy`), so the temporary vector is dead after the call and its elements are not destructed.
+        // Elements that cannot be copied are moved. The initializer takes the bytes of the elements (`@memcpy`), so the
+        // temporary vector is dead after the call and its elements are not destructed.
         c.varStack.items[array_var.id].type = .dead;
     }
     return res;
@@ -643,13 +646,17 @@ fn isLargeLit(elem_t: *cy.Type, n: usize) bool {
     return size > 0 and n > cy.sema_type.max_value_size / size;
 }
 
-/// A literal whose elements take more than the 65535 bytes of a vector: they go into a `[]T` on the heap
-/// (`Slice.@lit_new`). Simple elements (no call, no hidden local) go up to `chunk` at a time, each part a vector in
-/// the frame that `@lit_push_span` moves from: a call for each would make a block of the body for each (`mir_bc`), which
-/// is slow to lay out by the thousand. An element with a call goes by itself (`@lit_push`), after the simple ones
-/// before it, and ends the hidden locals of its expression: thousands of elements would use up the locals of the
-/// function, and holding the elements before it (`seqFlush`) costs a local for each. A `[]T` literal is that slice;
-/// any other initializer gets the elements as a span (`Map[K, V]{...}`), and the slice ends with the statement.
+/// Builds a literal whose elements take more than the 65535 bytes of a vector. The elements go into a `[]T` on the heap
+/// (`Slice.@lit_new`). A `[]T` literal is that slice. Any other initializer gets the elements as a span
+/// (`Map[K, V]{...}`), and the slice ends with the statement.
+///
+/// Simple elements (no call, no hidden local) go up to `chunk` at a time. Each part is a vector in the frame that
+/// `@lit_push_span` moves from. A call for each element would make a block of the body for each (`mir_bc`), which is
+/// slow to lay out by the thousand.
+///
+/// An element with a call goes by itself (`@lit_push`), after the simple ones before it, and ends the hidden locals of
+/// its expression. Otherwise thousands of elements would use up the locals of the function, and holding the elements
+/// before it (`seqFlush`) would cost a local for each.
 const LargeLit = struct {
     const chunk = 32;
 
@@ -661,16 +668,17 @@ const LargeLit = struct {
     to_slice: bool,
     n: usize,
     added: usize = 0,
-    /// The elements of a part: `chunk`, or fewer when they take more than 65535 bytes. A part of one is no part.
+    /// The number of elements of a part: `chunk`, or fewer when `chunk` elements take more than 65535 bytes. A part of
+    /// one element is not used: the elements then go one by one.
     part_len: usize,
     /// The vector of a full part, reserved before any element.
     part_var: ?sema.LocalId = null,
     pending: [chunk]*ir.Expr = undefined,
     len: usize = 0,
-    /// Where the hidden locals of the pending elements start, and their `seq_pending`.
+    /// Where the hidden locals of the pending elements start, and where their entries in `seq_pending` start.
     var_start: usize = 0,
     seq_start: usize = 0,
-    /// `start`: the locals and calls before the element.
+    /// Set by `start`: the number of locals and calls before the element.
     elem_vars: usize = 0,
     elem_calls: u32 = 0,
 
@@ -680,7 +688,7 @@ const LargeLit = struct {
             const elem_name = try c.sema.allocTypeName(elem_t);
             defer c.alloc.free(elem_name);
             const size = elem_t.size();
-            return c.reportErrorFmt("The literal has {} elements of `{}`. A literal of elements that can not be copied holds them in the function frame, at most {} elements ({} bytes each, 65535 bytes in all). Split it into smaller literals and add them one after another, or read the data from a file.", &.{v(n), v(elem_name), v(cy.sema_type.max_value_size / size), v(size)}, node);
+            return c.reportErrorFmt("The literal has {} elements of `{}`. Elements that cannot be copied are held in the function frame, which has room for at most {} of them ({} bytes each, 65535 bytes in all). Split the literal into smaller ones and add them one after another, or read the data from a file.", &.{v(n), v(elem_name), v(cy.sema_type.max_value_size / size), v(size)}, node);
         }
         const slice_t = try sema.get_slice_type(c, elem_t);
         const slice_sym: *cy.Sym = @ptrCast(slice_t.sym());
@@ -718,8 +726,8 @@ const LargeLit = struct {
         self.var_start = c.varStack.items.len;
     }
 
-    /// Before the expression `elem_n` of the next element. One that can add a statement (a call, a branch) would hold
-    /// each pending element in a local (`seqFlush`): they go first.
+    /// Prepares for the next element, before its expression `elem_n` is analyzed: pushes the pending elements when
+    /// `elem_n` can add a statement (a call, a branch), which would hold each of them in a local (`seqFlush`).
     fn start(self: *LargeLit, c: *cy.Chunk, elem_n: ?*ast.Node) !void {
         if (elem_n) |n| {
             if (!isPlainNode(n)) {
@@ -732,9 +740,9 @@ const LargeLit = struct {
         self.elem_calls = c.ir.call_count;
     }
 
-    /// Whether `node` is built of literals, names, members, operators that do not branch and literals of them
-    /// (`v`, `.red`, `p.x * 60`, `P{name='a', n=k}`), which add no statement in the usual case. A wrong guess costs
-    /// only time: `seqFlush` keeps the order.
+    /// Whether `node` is built only of literals, names, members, operators that do not branch, and initializer literals
+    /// of them (`v`, `.red`, `p.x * 60`, `P{name='a', n=k}`). Such a node adds no statement in the usual case. A wrong
+    /// guess costs only time: `seqFlush` keeps the order.
     fn isPlainNode(node: *ast.Node) bool {
         return switch (node.type()) {
             .decLit, .hexLit, .binLit, .octLit, .floatLit, .trueLit, .falseLit, .noneLit, .string_lit, .sq_string_lit,
@@ -765,7 +773,7 @@ const LargeLit = struct {
         self.added += 1;
         const simple = c.ir.call_count == self.elem_calls and c.varStack.items.len == self.elem_vars;
         if (!simple) {
-            // The simple elements before it are held already where the expression added a statement.
+            // Where the expression added a statement, the simple elements before it are held already.
             try self.pushPending(c, node);
             try self.pushOne(c, elem, node);
             try sema_local.popLocals(c, @min(self.var_start, self.elem_vars), node);
@@ -793,7 +801,7 @@ const LargeLit = struct {
         }
     }
 
-    /// The pending simple elements, one by one.
+    /// Pushes the pending simple elements one by one.
     fn pushPending(self: *LargeLit, c: *cy.Chunk, node: *ast.Node) !void {
         if (self.len == 0) return;
         try sema_move.seqSettle(c, self.seq_start);
@@ -816,7 +824,8 @@ const LargeLit = struct {
         _ = try c.ir.pushStmt(.discard, node, .{ .expr = call.ir });
     }
 
-    /// A full part of simple elements, through the vector, which is dead again after: its elements were moved.
+    /// Pushes a full part of simple elements through the vector. The vector is dead again after that, because its
+    /// elements were moved.
     fn flushPart(self: *LargeLit, c: *cy.Chunk, node: *ast.Node) !void {
         try sema_move.seqSettle(c, self.seq_start);
         sema_move.seqPop(c, self.seq_start);
@@ -892,18 +901,18 @@ fn semaInitRecord(c: *cy.Chunk, init_pairs: *cy.Sym, init_n: *ast.InitLit) !sema
     // TODO: Check signature once per `sym`.
     const sig = func_sym.first.sig;
     if (sig.params_len != 1) {
-        return c.reportError("Expected `@init_record` to have one parameter.", node);
+        return c.reportError("Expected `@init_record` to take one parameter.", node);
     }
     const span_t = sig.params_ptr[0].get_type();
     const instance = sig.params_ptr[0].get_type().sym().instance orelse {
-        return c.reportError("Expected `[&]Pair{_, _}` parameter.", node);
+        return c.reportError("Expected a `[&]Pair{_, _}` parameter.", node);
     };
     if (instance.getSymTemplate() != c.sema.span_tmpl) {
-        return c.reportError("Expected `[&]Pair{_, _}` parameter.", node);
+        return c.reportError("Expected a `[&]Pair{_, _}` parameter.", node);
     }
     const pair_t = instance.params[0].asPtr(*cy.Type);
     const pair_instance = pair_t.sym().instance orelse {
-        return c.reportError("Expected `[&]Pair{_, _}` parameter.", node);
+        return c.reportError("Expected a `[&]Pair{_, _}` parameter.", node);
     };
     const key_t = pair_instance.params[0].asPtr(*cy.Type);
     const val_t = pair_instance.params[1].asPtr(*cy.Type);
@@ -922,7 +931,7 @@ fn semaInitRecord(c: *cy.Chunk, init_pairs: *cy.Sym, init_n: *ast.InitLit) !sema
         errdefer sema_move.seqPop(c, seq_start);
         for (init_n.args.slice(), 0..) |arg, i| {
             if (arg.type() != .keyValue) {
-                return c.reportError("Expected key value pair.", arg);
+                return c.reportError("Expected a key and a value.", arg);
             }
             const kv = arg.cast(.keyValue);
             if (large) |l| try l.start(c, arg);
@@ -968,7 +977,7 @@ pub fn semaInit2(c: *cy.Chunk, init_t: *cy.Type, arg0: sema.ExprResult, arg1: se
 pub fn semaWrapSome(c: *cy.Chunk, option_t: *cy.types.Option, res: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
     // `?&T` and an option of a borrow container borrow from what the payload borrows from.
     const owner: ?sema.LocalId = if (option_t.base.info.borrow_only) sema_borrow.borrowOwner(c, res) else null;
-    // The value has the owner at its root: a place in a container (`&w.x`) and the other owners of a copy are noted.
+    // The value has the owner at its root. A place in a container (`&w.x`) and the other owners of a copy are noted.
     if (owner != null) try sema_borrow.noteBorrowValue(c, res);
     const owned = try sema_move.semaOwn(c, res, node);
     var some: sema.ExprResult = undefined;
@@ -1079,7 +1088,7 @@ pub const InitBuilder = struct {
     pub fn pushArg2(b: *InitBuilder, expr: sema.ExprResult, exp_t: *cy.Type, node: *cy.ast.Node) !void {
         std.debug.assert(b.argIdx < b.fields.len);
         if (expr.type != exp_t) {
-            return b.c.reportErrorFmt("Expected type {}, found {}", &.{v(exp_t.name()), v(expr.type.name())}, node);
+            return b.c.reportErrorFmt("Expected type `{}`, found `{}`.", &.{v(exp_t.name()), v(expr.type.name())}, node);
         }
         b.irArgs[b.argIdx] = expr.ir;
         b.argIdx += 1;

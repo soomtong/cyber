@@ -9,7 +9,7 @@ b := Box[int]{v=1}
 print(b.area())
 
 --cytest: error
---CompileError: Can not find the symbol `area` in `int`.
+--CompileError: Cannot find the symbol `area` in `int`.
 --
 --@MainPath():6:19:
 --    return self.v.area()

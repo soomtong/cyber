@@ -14,7 +14,7 @@ h := ^H{xs={7, 8}}
 print(f(h, h))
 
 --cytest: panic
---panic: Cannot change `m.xs` while a local borrows `n.xs[0]`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.
+--panic: Cannot change `m.xs` while a local borrows `n.xs[0]`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
 --@MainPath():9:13 lambda:

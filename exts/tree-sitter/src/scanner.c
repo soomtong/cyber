@@ -125,7 +125,7 @@ bool tree_sitter_cyber_external_scanner_scan(void *payload, TSLexer *lexer, cons
     uint16_t current = *array_back(&scanner->indents);
 
     // A line indented deeper that starts with `.name`, `.?`, `.*`, `.!` or `?.` continues the postfix chain of
-    // the line before, as in the compiler. The line end is whitespace then.
+    // the line before, as in the compiler. The line end before it is then whitespace.
     if (indent > current && !lexer->eof(lexer) && (lexer->lookahead == '.' || lexer->lookahead == '?')) {
         bool dot = lexer->lookahead == '.';
         lexer->advance(lexer, false);

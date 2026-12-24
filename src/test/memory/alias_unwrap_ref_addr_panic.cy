@@ -11,7 +11,7 @@ h2.next = none
 print(nx.v)
 
 --cytest: panic
---panic: Cannot change `h2.next` while a local borrows `n.next.?`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.
+--panic: Cannot change `h2.next` while a local borrows `n.next.?`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
 --@MainPath():10:1 main:

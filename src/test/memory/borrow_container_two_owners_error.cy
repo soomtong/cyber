@@ -21,7 +21,7 @@ p.b.grow()
 print(t.*)
 
 --cytest: error
---CompileError: Cannot borrow `y`. There is an active exclusive borrow to it.
+--CompileError: Cannot borrow `y` while an exclusive borrow of it is alive.
 --
 --@MainPath():19:7:
 --t := &y.xs[0]

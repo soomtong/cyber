@@ -29,7 +29,7 @@ type K:
     x int
 a := 1
 """)
-missing := 'CompileError: Can not find the symbol `Missing` in `K`.'
+missing := 'CompileError: Cannot find the symbol `Missing` in `K`.'
 for 0..3:
     -- `Outer[K]` expands `Bad[K]`, which does not resolve.
     test.eq(missing, run(&vm, """
@@ -55,7 +55,7 @@ test.eq('`bool` true', run(&vm, 's.contains(4)'))
 
 -- The input stops at another error, before `Outer[K]` is resolved: its methods do not fail the next input either.
 for 0..2:
-    test.eq('CompileError: Could not find the symbol `Nope`.', run(&vm, """
+    test.eq('CompileError: Cannot find the symbol `Nope`.', run(&vm, """
 fn g(y Outer[K]) -> int:
     return 3
 fn h(x Nope) -> int:

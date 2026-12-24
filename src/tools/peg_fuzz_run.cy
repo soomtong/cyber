@@ -6,9 +6,9 @@ use json
 use peg
 use os
 
--- The values of the captures as LPeg lists them: a named capture gives none, and the captures inside a string
--- or a substitution capture are part of its text. Those two are told by a text that is not the input text,
--- which the generator makes sure of.
+-- Appends the values of the captures to `out` as LPeg lists them. A named capture gives no value. The captures
+-- inside a string capture or a substitution capture are part of its text and are not listed. These two kinds are
+-- recognized by a text that differs from the input text, which the generator makes sure of.
 fn values(hay str, c &peg.Capture, out &&[]str):
     for c.kids |k|:
         if k.name.len() > 0:
@@ -17,7 +17,7 @@ fn values(hay str, c &peg.Capture, out &&[]str):
         if k.text == hay[k.start..k.end]:
             values(hay, &k, out)
 
--- A list of bytes in the cases as a string: the input and the captures may hold bytes that are not UTF-8.
+-- Returns a list of bytes from the cases as a string. The input and the captures may hold bytes that are not UTF-8.
 fn bytes_str(v json.Value) -> str:
     var buf []byte = {}
     for v.as_array().? |b|:
@@ -55,9 +55,11 @@ for doc.as_array().? |c|:
             print('ACCEPT `%{src}`: LPeg says %{c['err'].as_str().?}')
         continue
     if p == none:
-        -- LPeg does not check a rule that the first rule never reaches (`strict` is false when LPeg rejects the
-        -- grammar once every rule is reached), and it drops a choice after one that can not fail before it looks
-        -- for left recursion. Inside `p^0`, LPeg does not see a repetition that is empty through a rule.
+        -- LPeg accepts some grammars that the module rejects:
+        -- - It does not check a rule that the first rule never reaches. `strict` is false when LPeg rejects the
+        --   grammar once every rule is reached.
+        -- - It drops the choices after one that cannot fail, and only then looks for left recursion.
+        -- - Inside `p^0`, it does not see a repetition that is empty through a rule.
         if !c['strict'].as_bool().? or diag.msg.index('is left recursive') != none or src.index('^0') != none:
             stricter += 1
         else:
@@ -65,12 +67,12 @@ for doc.as_array().? |c|:
             print('REJECT `%{src}`: %{diag.msg}')
         continue
     if kind == 'R':
-        -- A back reference to a capture that is not there, or a `%2` without a second capture: LPeg raises an
-        -- error, the module fails the match or gives nothing.
+        -- LPeg raises an error for a back reference to a capture that is not there and for a `%2` without a second
+        -- capture. The module fails the match or gives nothing.
         skipped += 1
         continue
     if src.index('{}') != none and src.index('->') != none:
-        -- The value of a position capture is a number in LPeg and has no text here, which shows in `%1`.
+        -- The value of a position capture is a number in LPeg but has no text here, so a `%1` differs.
         skipped += 1
         continue
     all := c['all'].as_str().?

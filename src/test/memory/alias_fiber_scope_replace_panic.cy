@@ -9,19 +9,19 @@ dyn.*.start(bad, {dyn})
 dyn.*.join()!
 
 --cytest: panic
---panic: Cannot change `s.*` while a call or a loop up the stack borrows `dyn.*`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `s.*` while a call or a loop up the stack borrows `dyn.*`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():5:5 bad:
 --    s.* = Scope.new()
 --    ^
---core:7256:9 @scope_entry[<FuncSig>]:
+--core:7308:9 @scope_entry[<FuncSig>]:
 --        @call(func, &args)
 --        ^
---core:7205:34 Scope.run:
+--core:7256:34 Scope.run:
 --        if @bitCast(FiberStatus, @fiber_resume(child)) == .done:
 --                                 ^
---core:7096:5 Scope.join:
+--core:7146:5 Scope.join:
 --    self.run()
 --    ^
 --@MainPath():9:1 main:

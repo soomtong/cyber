@@ -5,11 +5,11 @@ const std = @import("std");
 /// `FutureValue.completed` is set once the owner received the result.
 ///
 /// The producer never touches the owner's heap or the owner's `FutureValue`: a thread heap is not thread-safe,
-/// and the owner can destruct the future at any time. The result stays in the spawned thread's heap (`thread`, with the returned value's bytes in `result`) until
-/// the owner takes it: `await` copies it into the owner's heap with `@send` on the owner's thread, then drops
-/// the spawned thread (`worker.dropThreadResult`).
+/// and the owner can destruct the future at any time. The result stays in the spawned thread's heap (`thread`, with
+/// the returned value's bytes in `result`) until the owner takes it: `await` copies it into the owner's heap with
+/// `@send` on the owner's thread, then drops the spawned thread (`worker.dropThreadResult`).
 ///
-/// 0, pending: Initially marked as pending. At this point, the future's result can not be read.
+/// 0, pending: Initially marked as pending. At this point, the future's result cannot be read.
 /// 2, completed: Transition from `pending` by the producer once `thread` and `result` are set.
 /// 3, failed: Transition from `pending` by the worker when the spawned thread panicked.
 ///    `panic_msg` carries the thread's panic message when it had one.
@@ -25,12 +25,14 @@ const std = @import("std");
 /// (1 was a writing state when the producer wrote into the owner's future. It is no longer used.)
 ///
 /// `state` is the first field: `core.cy` holds the state as `Ptr[byte]` and writes the initial 0 through it.
-/// Listed in `VM.shared_states`. `refs` counts the two sides that use it: the owner (the `FutureValue`, until it
-/// is destructed) and the producer (the queued or running task, until `run_task` ends). The side that drops the
-/// last one frees it (`VM.releaseSharedState`). A state whose owner was never destructed (a main local without
-/// release ops, a future in an object that a panic sweep freed) is freed with the VM or its reset.
-/// A thread of a `Scope` (`Scope.spawn`) has a third use: the scope, until it saw the thread end (`ended`). Each scope
-/// thread that a scope of this thread started holds one more until it ended (`parent`).
+/// `VM.shared_states` lists every state. `refs` counts the uses of the state:
+/// - The owner: the `FutureValue`, until it is destructed.
+/// - The producer: the queued or running task, until `run_task` ends.
+/// - For a thread of a `Scope` (`Scope.spawn`), the scope, until it saw the thread end (`ended`).
+/// - Each scope thread that a scope of this thread started, until that thread ended (`parent`).
+/// The side that drops the last use frees the state (`VM.releaseSharedState`). A state whose owner was never
+/// destructed (a main local without release ops, a future in an object that a panic sweep freed) is freed with the VM
+/// or its reset.
 pub const FutureSyncState = extern struct {
     state: u8,
     refs: u32 = 2,
@@ -45,10 +47,10 @@ pub const FutureSyncState = extern struct {
     cancel: u8 = 0,
     /// The producer ended because of `cancel`, without a result (`@thread_cancelled`). Written before `ended`.
     cancelled: u8 = 0,
-    /// The state of the scope thread whose scope started this one (`ScopeQueue.entryState`), or null. A cancel of an
-    /// ancestor reaches this thread where it waits, also while the threads between are busy
-    /// (`ScopeQueue.cancelRequested`). Set before the thread starts. This thread holds a use of it until it ended
-    /// (`VM.releaseProducer`): a parent that panicked does not wait for it.
+    /// The state of the scope thread whose scope started this thread (`ScopeQueue.entryState`), or null. Through it a
+    /// cancel of an ancestor reaches this thread where it waits, also while the threads between are busy
+    /// (`ScopeQueue.cancelRequested`). Set before the thread starts. This thread holds a use of the parent's state
+    /// until this thread ended (`VM.releaseProducer`), because a parent that panicked does not wait for it.
     parent: ?*FutureSyncState = null,
     /// The thread belongs to a `Scope` (`@scope_add_thread`). The producer keeps the panic message for the scope
     /// when the future was dropped.
@@ -122,8 +124,8 @@ pub const RWLock = packed struct(u8) {
     writing: u1 = 0,
 
     pub fn read_lock(self: *RWLock) void {
-        // A failed exchange loads the state again: another reader may have come or gone. Retrying with the old
-        // state spun forever once the count had moved on.
+        // A failed exchange loads the state again: another reader may have come or gone. A retry with the old state
+        // would spin forever once the count had moved on.
         while (true) {
             const state = @atomicLoad(RWLock, self, .monotonic);
             if (state.writing != 0) {

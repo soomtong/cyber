@@ -80,7 +80,7 @@ const STATX_MODE c.c_uint = 0x0002
 const STATX_ATIME c.c_uint = 0x0020
 const STATX_MTIME c.c_uint = 0x0040
 const STATX_CTIME c.c_uint = 0x0080
--- Every field of `stat`: a file system such as NFS or FUSE does not refresh a field that was not asked for.
+-- Asks for every field of `stat`. A file system such as NFS or FUSE does not refresh a field that was not asked for.
 const STATX_BASIC_STATS c.c_uint = 0x07ff
 
 const AT_FDCWD lc.fd_t = -100
@@ -153,7 +153,7 @@ const SO_RCVTIMEO = c_int(20)
 const SO_SNDTIMEO = c_int(21)
 -- A flag of `send`: a write to a closed connection fails with `EPIPE` in place of the signal.
 const MSG_NOSIGNAL = c_int(0x4000)
--- A flag of `recv` and `send`: `EAGAIN` in place of a wait.
+-- A flag of `recv` and `send`: they fail with `EAGAIN` instead of waiting.
 const MSG_DONTWAIT = c_int(0x40)
 const F_DUPFD_CLOEXEC = c_int(1030)
 -- glibc's codes (`<netdb.h>`), negative.

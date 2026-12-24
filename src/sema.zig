@@ -51,7 +51,7 @@ const LocalVarS = struct {
     /// If declaration has an initializer.
     hasInit: bool,
 
-    /// If var is hidden, user code can not reference it.
+    /// If var is hidden, user code cannot reference it.
     hidden: bool,
 
     /// For persisted REPL locals.
@@ -68,22 +68,24 @@ const LocalVarS = struct {
 const LifetimeKind = enum(u2) {
     block,
 
-    /// Temporary, usually an rvalue that.
+    /// A temporary: a hidden local that holds a value, such as the result of a call. A borrow of it cannot be kept in a
+    /// local that the source declares.
     temp,
 
     /// Continues to live beyond after function returns.
     inout,
 };
 
-/// The deepest sema's recursion over expressions and statements may go (findings N-21). Sema recurses into
-/// every operand, argument and body, and a level of a call in a Debug build takes about 85 KiB of native stack, a
-/// ReleaseSafe build about 25 KiB. Past the limit a deeply nested or long chained expression would overflow the
-/// stack and crash the host with no output. The count is the same in every build mode, so a script that compiles
-/// in one mode compiles in another. `build.zig` gives the executables a 64 MiB main stack to fit it in Debug.
+/// The limit on the depth of sema's recursion over expressions and statements (findings N-21). Sema recurses into
+/// every operand, argument and body. One level of a call takes about 85 KiB of native stack in a Debug build and about
+/// 25 KiB in a ReleaseSafe build. Without the limit a deeply nested or long chained expression would overflow the
+/// stack and crash the host with no output. The limit is the same in every build mode, so a script that compiles
+/// in one mode compiles in another. `build.zig` gives the executables a 64 MiB main stack so that this depth fits in
+/// Debug.
 pub const max_nest = 256;
 
-/// Counts one level of sema's recursion (`Compiler.sema_nest`): the caller undoes it with
-/// `defer c.compiler.sema_nest -= 1` once this succeeds.
+/// Counts one level of sema's recursion (`Compiler.sema_nest`). After this succeeds, the caller undoes it with
+/// `defer c.compiler.sema_nest -= 1`.
 pub fn enterNest(c: *cy.Chunk, node: *ast.Node) !void {
     if (c.compiler.sema_nest >= max_nest) {
         return c.reportErrorFmt("The code nests too deeply. Expressions and statements can nest at most {} levels. Move inner parts into local variables or functions.", &.{v(@as(u32, max_nest))}, node);
@@ -92,7 +94,7 @@ pub fn enterNest(c: *cy.Chunk, node: *ast.Node) !void {
 }
 
 /// Packed into two bytes to keep `Local` small (`sema internals.` test). The nesting limit (`max_nest`) bounds the
-/// block depth: an `if` expression opens two blocks a level, so it stays under about 512.
+/// block depth. An `if` expression opens two blocks a level, so the depth stays under about 512.
 pub const Lifetime = packed struct(u16) {
     kind: LifetimeKind,
 
@@ -116,19 +118,19 @@ pub const Lifetime = packed struct(u16) {
 pub const BorrowOwner = struct {
     owner: LocalId,
     ex: bool,
-    /// The part of the value can point into `owner`, a local that holds borrows itself (`&w.x` of
-    /// `w := W{q=&z}`), not only into the owner at its root (`sema_borrow.valuePlaceFree`).
+    /// The part of the value can point into `owner` itself, not only into the owner at its root. `owner` is then a
+    /// local that holds borrows (`&w.x` of `w := W{q=&z}`). See `sema_borrow.valuePlaceFree`.
     place: bool = false,
     /// With `place`, the part is a copy of a value read from or through `owner` (`h`, `h.b`). It points where the
     /// borrows of `owner` point, not into `owner`.
     place_copy: bool = false,
     /// In a `scope` function, the reference other than the `scope` parameter that the part borrows through
-    /// (`sema_alias.valueDeep`), which the function can not return a borrow behind.
+    /// (`sema_alias.valueDeep`). The function cannot return a borrow of a place behind this reference.
     deep: ?*ir.Expr = null,
 };
 
-/// A local that the borrows of places held by `local` can point into (`Local.borrow_places`), or with `target`
-/// `cy.NullId` any local (`&&h` was taken).
+/// `target` is a local that the borrows of places held by `local` can point into (`Local.borrow_places`). When `target`
+/// is `cy.NullId`, they can point into any local (`&&h` was taken).
 pub const BorrowPlace = struct {
     local: LocalId,
     target: LocalId,
@@ -155,7 +157,7 @@ pub const Local = struct {
     lifetime: Lifetime,
 
     /// If this is an owning local, track the borrows stored in other locals for the exclusivity check.
-    /// Only borrows that live in a local count; a borrow passed as an argument ends with its statement.
+    /// Only borrows that live in a local count. A borrow passed as an argument ends with its statement.
     /// See `docs/decisions/project_borrow_model.md`.
     active_borrows: u8,
     active_ex_borrows: u8,
@@ -167,13 +169,13 @@ pub const Local = struct {
     /// Contains active fields in `proc.var_active_struct_fields`.
     has_inactive_struct_fields: bool = false,
 
-    /// Declared `var x T = undef` with a type that needs cleanup, and given no value since: the local is dead (it
-    /// holds no value to destruct), the first assignment gives it one, and taking its address (`*x`, an in-place
-    /// write) counts as giving it one (N-120).
+    /// The local was declared `var x T = undef` with a type that needs cleanup and has been given no value since. It is
+    /// dead, because it holds no value to destruct. The first assignment gives it a value. Taking its address (`*x`, an
+    /// in-place write) counts as giving it a value (N-120).
     undef_init: bool = false,
 
-    /// The capture of `for xs |x|` that copies an element of a list. Assigning a field of it is an error: the
-    /// element would not change, and `|&&x|` changes it in place (N-123).
+    /// The capture of `for xs |x|` that copies an element of a list. Assigning a field of the capture is an error,
+    /// because the element would not change. `|&&x|` changes the element in place (N-123).
     elem_copy: bool = false,
 
     /// If this local holds a borrow, the owning local it borrows from (`cy.NullId` otherwise).
@@ -182,17 +184,17 @@ pub const Local = struct {
     /// Whether the borrow held by this local is exclusive (`&&T`).
     ex_borrow: bool = false,
     /// The borrow container that the borrow of this local was read through (`p := &&h` of `h := Holder{r=&&f}`), or
-    /// `cy.NullId`. The local can not outlive it (`checkViaOutlives`).
+    /// `cy.NullId`. The local cannot outlive that container (`checkViaOutlives`).
     borrow_via: LocalId = cy.NullId,
     /// Whether the value of this local can hold a borrow that points into a local that holds borrows itself
-    /// (`h := H{b=&w.x}`, `h.b = &w.x`), or that this is unknown (`&&h` was taken). Only then a copy of a borrow
-    /// that is read out of the local (`h.b`) has to stay inside the local (`sema_borrow.copyOutOf`). The locals that
-    /// those borrows point into are `Chunk.borrow_place_targets`.
+    /// (`h := H{b=&w.x}`, `h.b = &w.x`). That can be this local (`h.b = &h.x`). It is also true when this is unknown
+    /// (`&&h` was taken). Only then a copy of a borrow that is read out of the local (`h.b`) has to stay inside the
+    /// local (`sema_borrow.copyOutOf`). `Chunk.borrow_place_targets` has the locals that those borrows point into.
     borrow_places: bool = false,
-    /// The first local of the copies of one borrow (`r2 := r`), or `cy.NullId` for a borrow that is no copy.
+    /// The first local of the copies of one borrow (`r2 := r`), or `cy.NullId` for a borrow that is not a copy.
     borrow_alias: LocalId = cy.NullId,
     /// The field of the owner that the borrow of this local points into, `borrow_field_whole` or
-    /// `borrow_field_unknown`. An exclusive use of one field is no conflict with a borrow into another field.
+    /// `borrow_field_unknown`. An exclusive use of one field does not conflict with a borrow into another field.
     borrow_field: u16 = borrow_field_unknown,
     /// Whether the borrow of this local points to the place of the owner or of one of its fields (`&x`, `&x.a.b`),
     /// not into a buffer that the owner manages (`&x.xs[0]`). The place stays when its value is replaced.
@@ -203,10 +205,11 @@ pub const Local = struct {
     /// The local is not used again.
     borrow_ended: bool = false,
     /// In a `scope` function, the borrow of this local goes through a reference other than the `scope` parameter
-    /// (`sema_alias.valueDeep`): the function can not return it, or a value read from or through it.
+    /// (`sema_alias.valueDeep`). The function cannot return this borrow, or a value read from or through it.
     borrow_deep: bool = false,
-    /// A hidden local that a branch expression put its result in and that its read moved out of
-    /// (`sema_expr.takeHiddenResult`). A pending read of it holds it in place (`sema_move.seqHold`).
+    /// Set on a hidden local that holds the result of a branch expression, once a read has moved the value out of it
+    /// (`sema_expr.takeHiddenResult`). While that read is pending, `sema_move.seqHold` can keep the value in this local
+    /// instead of a second one.
     branch_result: bool = false,
 
     stack_idx: u32,
@@ -284,10 +287,11 @@ pub const Block = struct {
 
     pre_continue_block: u32 = cy.NullId,
 
-    /// Whether there is a break stmt in the body of the loop.
-    /// The `else |err|:` block of `for`: the iterator failed, so `continue` can not ask it again.
+    /// The `else |err|:` block of `for`. The iterator failed, so `continue` cannot ask it again.
     for_else: bool = false,
 
+    /// Whether the body of the loop has a `break` statement. A `break` after a move of an outer local is not counted
+    /// here but noted in `Chunk.moved_breaks`.
     loop_has_break: bool,
 
     /// The borrow capture of a `switch` case, until its statements are analyzed (`sema_stmt.addCaptureEnd`).
@@ -299,15 +303,16 @@ pub const Block = struct {
     /// The block of the expression of `type.of`, which is checked and never runs.
     type_of: bool = false,
 
-    /// The length of `Chunk.branch_moves` where the block began: the moves of outer locals after it are made in this
-    /// block, or come from a statement of it that joined its branches.
+    /// The length of `Chunk.branch_moves` where the block began. The later entries are moves of outer locals that are
+    /// made in this block, or that come from a statement of the block that joined its branches.
     moves_start: u32 = 0,
 
     /// For a loop block: the block that wraps the loop statement (`pushLoopWrap`).
     loop_wrap: u32 = cy.NullId,
 
-    /// For the wrap block of a loop: where the `break` statements that left the loop after they moved outer locals
-    /// start in `Chunk.moved_breaks`, and those locals in `Chunk.break_moves`.
+    /// For the wrap block of a loop. `moved_breaks_start` is where the `break` statements that left the loop after the
+    /// body moved outer locals start in `Chunk.moved_breaks`. `break_moves_start` is where those locals start in
+    /// `Chunk.break_moves`.
     moved_breaks_start: u32 = 0,
     break_moves_start: u32 = 0,
 
@@ -324,12 +329,14 @@ pub const Block = struct {
 
 pub const ProcId = u32;
 
-/// A `break` that left a loop after the body moved outer locals (`semaMovedBreak`).
+/// A jump out of a block, with the outer locals that the block moved before it: a `break` that left a loop
+/// (`semaMovedBreak`), or a failing `!` that left the body of a `try` or `scope` statement (`semaTryExit`).
 pub const MovedBreak = struct {
-    /// An empty block before the `break`. `popLoopWrap` fills it with the destructors of the locals that the other
-    /// such `break` statements of the loop moved and this one did not.
+    /// An empty block before the jump. It is filled with the destructors of the locals that the other such jumps out
+    /// of the block moved and this one did not (`popLoopWrap`, `sema_try_stmt`, `sema_scope_stmt`).
     slot: *ir.Stmt,
-    /// The locals that it moved, a range of `Chunk.break_moves`.
+    /// The locals that were moved before this jump: a range of `Chunk.break_moves` for a `break`, and of
+    /// `Chunk.try_moves` for a failing `!`.
     start: u32,
     end: u32,
 };
@@ -344,11 +351,12 @@ pub const MoveBranch = enum(u8) {
     /// in it is a move in the block of the statement (`moveBlock`).
     if_cond,
     /// The outer block of an `if` statement while the condition of an `else` branch is checked. The condition runs
-    /// only when the branches before it did not: no outer local moves in it, also not from a branch of an `if`
-    /// expression in it.
+    /// only when the branches before it did not. No outer local can move in it, not even in a branch of an `if`
+    /// expression in the condition.
     else_cond,
     /// A block whose statements run in order: a `begin:` block, or a block of a loop statement. A move of an outer
-    /// local in it is a move of the block around it. A loop checks where the move can go (`checkLoopMoves`).
+    /// local in such a block counts as a move of the surrounding block. A loop checks where the move can go
+    /// (`checkLoopMoves`).
     plain,
 };
 
@@ -358,25 +366,27 @@ pub const TryCtx = struct {
     body_block: BlockId,
     /// Hidden `error` local that carries the failure to the `else` block.
     err_local: LocalId,
-    /// A `try` statement: a failing `!` notes the outer locals that the body moved on the way (`semaTryExit`).
+    /// For a `try` or `scope` statement. A failing `!` notes the outer locals that the body moved on the way
+    /// (`semaTryExit`).
     track_moves: bool = false,
-    /// The union of the error types of the `!`s in the body, the type of the capture of `else |err|`. `null`
-    /// before the first one, `error` once one of them is an open result.
+    /// The union of the error types of the `!`s in the body. This is the type of the capture of `else |err|`. It is
+    /// `null` before the first `!`, and `error` once one of them is an open result.
     err_t: ?*cy.Type = null,
-    /// The body of a `scope` block whose error leaves a function that returns `E!T`: a failing `!` is checked
-    /// against this return type where it is, not at the end of the block.
+    /// The return type of the function, for the body of a `scope` block whose error leaves a function that returns
+    /// `E!T`. A failing `!` is checked against it at the `!` itself, not at the end of the block.
     check_ret: ?*cy.Type = null,
 };
 
 pub const CaptureInfo = struct {
     parent_var_idx: u32,
-    /// The type of the capture slot: the local's type, or `^T` of a copy.
+    /// The type of the capture slot. This is the type of the local, or `^T` for a copy.
     val_t: *cy.Type,
-    /// The lambda keeps a copy of a local that is not a reference: the slot holds a new `^T` of it, made when the
-    /// lambda is created (`popLambdaProc`), and a use in the lambda reads through it (`semaCaptured`).
+    /// The lambda keeps a copy of a local that is not a reference. The slot holds a new `^T` of the value that is made
+    /// when the lambda is created (`popLambdaProc`). A use in the lambda reads through that `^T` (`semaCaptured`).
     copy: bool = false,
-    /// The borrows of the copy in the lambda are counted on the captured local (`semaCaptured`). The borrows that the
-    /// local had before are of the local, not of the copy: they are set aside here until the lambda ends.
+    /// The borrow counts that the captured local had before the lambda. The borrows of the copy in the lambda are
+    /// counted on the captured local (`semaCaptured`), so the counts of the local itself are set aside here until the
+    /// lambda ends.
     outer_borrows: u8 = 0,
     outer_ex_borrows: u8 = 0,
     borrows_set_aside: bool = false,
@@ -433,31 +443,32 @@ pub const Proc = struct {
     /// instead of returning or panicking. A lambda starts a new proc, so it does not inherit it.
     try_ctx: ?TryCtx = null,
 
-    /// A lambda that infers its return type from its body (`sema_expr.semaLambdaInferRetBody`). What would leave the
-    /// lambda early before its return type is settled is noted here instead of generated, and the body is checked
-    /// again. `infer_ret_open`: the lambda has a signature, but a `!` can still make its return type a `!T`.
+    /// For a lambda that infers its return type from its body (`sema_expr.semaLambdaInferRetBody`). An early exit
+    /// before the return type is settled is noted here instead of generated, and the body is checked again.
+    /// `infer_ret_open` means that the lambda has a signature, but a `!` can still make its return type a `!T`.
     infer_ret_bang: bool = false,
     infer_ret_return: bool = false,
     infer_ret_open: bool = false,
-    /// A lambda with a block that infers its return type (`sema_expr.semaLambdaMultiInferRet`). The first check notes
-    /// the type of each `return` value in `infer_ret_t` (`sema_stmt.noteInferRetValue`). `infer_ret_none`: a
-    /// `return none`. `infer_ret_untyped`: another value that has no type without a target (`{...}`, `.name`).
+    /// For a lambda with a block that infers its return type (`sema_expr.semaLambdaMultiInferRet`). The first check
+    /// notes the type of each `return` value in `infer_ret_t` (`sema_stmt.noteInferRetValue`). `infer_ret_none` is set
+    /// by a `return none`, and `infer_ret_untyped` by another value that has no type without a target (`{...}`,
+    /// `.name`).
     infer_ret_block: bool = false,
     infer_ret_t: ?*cy.Type = null,
     infer_ret_none: bool = false,
     infer_ret_untyped: bool = false,
 
-    /// Set for an inferred lambda that is the argument of an overload (`sema_expr.semaLambdaMulti`, `|x| expr`):
-    /// a `return` whose expression does not fit the return type sets this to false instead of reporting it,
-    /// and so does a `!` that the return type can not pass on (`sema_stmt.semaPropagateError`).
+    /// Set for an inferred lambda that is the argument of an overload (`sema_expr.semaLambdaMulti`, `|x| expr`).
+    /// A `return` whose expression does not fit the return type sets the flag to false instead of reporting the
+    /// mismatch. So does a `!` that the return type cannot pass on (`sema_stmt.semaPropagateError`).
     soft_ret_fits: ?*bool = null,
 
     /// The context that a lambda is checked in (`sema_local.setLambdaCtx`), 0 for a proc that is not a lambda.
-    /// `lambda_at`: where in the resolve contexts the lambda was pushed.
+    /// `lambda_at` is where in the resolve contexts the lambda was pushed.
     lambda_ctx: u32 = 0,
     lambda_at: cy.sema_local.LambdaAt = .{},
-    /// The signature and the form that `setLambdaCtx` was given: what the body of a lambda is checked with, also before
-    /// the signature of a lambda that infers its result type is set (`sema_func.bodyId`).
+    /// The signature and the form that `setLambdaCtx` was given. The body of the lambda is checked with them, also
+    /// while a lambda that infers its result type has no signature yet (`sema_func.bodyId`).
     lambda_sig: ?*FuncSig = null,
     lambda_form: u8 = 0,
 
@@ -721,16 +732,16 @@ pub const Cstr = struct {
     /// inferring literals don't return a CompileError.
     return_infer_error: bool = false,
 
-    /// Set with `reqTypeCstr` by `sema_expr.semaExprCstrSoft`: an expression that hands `target_t` on to its
-    /// branches (`if` and `switch` expressions) sets this to false for a branch that does not fit it instead of
+    /// Set with `reqTypeCstr` by `sema_expr.semaExprCstrSoft`. An expression that passes `target_t` on to its branches
+    /// (`if` and `switch` expressions) sets the flag to false for a branch that does not fit `target_t`, instead of
     /// reporting the branch. It is never set back to true.
     soft_fits: ?*bool = null,
 
     allow_ct_sym: bool = false,
 
-    /// For an `if` expression that is the `else` of another one (`sema_expr.semaElseJoin`): `target_t` is the type
-    /// of the outer first branch. A branch that has it, or that converts to it (a payload, a literal), takes it, and
-    /// an error value or result of another set joins with it to the wider type.
+    /// For an `if` expression that is the `else` of another one (`sema_expr.semaElseJoin`). `target_t` is then the type
+    /// of the outer first branch. A branch that has this type, or that converts to it (a payload, a literal), takes it.
+    /// An error value or a result of another error set joins with it to the wider type.
     join_hint: bool = false,
 
     target_t: ?*cy.Type = null,
@@ -750,8 +761,8 @@ pub const Cstr = struct {
 };
 
 /// The depth of everything that sema stacks up in a chunk while it checks one body. With error recovery
-/// (`Compiler.recover`) a body that fails is abandoned where the error was reported: `restore` drops what
-/// it left behind and the compiler goes on with the next body.
+/// (`Compiler.recover`) a body that fails is abandoned where the error was reported. `restore` then drops what
+/// the body left behind, and the compiler goes on with the next body.
 /// Nothing is generated from a compile that reported an error, so the IR of the abandoned body is only dropped
 /// from the list of blocks. Its memory belongs to the arena of the chunk.
 pub const StackMark = struct {
@@ -805,16 +816,19 @@ pub const StackMark = struct {
         };
     }
 
-    /// A stack that is not deeper than the mark is left alone. Nothing here can fail.
+    /// Cuts every stack back to the depth of the mark. A stack that is not deeper than the mark is left alone. Nothing
+    /// here can fail.
     pub fn restore(self: StackMark, c: *cy.Chunk) void {
         while (c.resolve_stack.items.len > self.resolve_contexts) {
             sema_resolve.popResolveContext(c);
         }
-        // The loans of the locals that go. A loan that stays would be taken for the loan of the local that gets
-        // the same id in the next pass over the body, and end a borrow that its owner never counted.
+        // Drops the loans of the locals that are removed. A loan that stayed would be taken for the loan of the local
+        // that gets the same id in the next pass over the body. It would then end a borrow that its owner never
+        // counted.
         sema_borrow.truncateBorrowLoans(c, self.vars);
         while (c.semaProcs.items.len > self.procs) {
-            // A lambda that failed in its body: the local that it captured a copy of may stay.
+            // When the proc is a lambda that failed in its body, the local that it captured a copy of may stay, so the
+            // counts of that local are restored.
             sema_local.restoreCaptureBorrows(c, &c.semaProcs.items[c.semaProcs.items.len - 1]);
             c.semaProcs.items[c.semaProcs.items.len - 1].deinit(c.alloc);
             c.semaProcs.items.len -= 1;
@@ -871,8 +885,8 @@ pub fn sema_program(c: *cy.Chunk, opt_main_func: ?*cy.Func) !*ir.Stmt {
     // For REPL, restore variables from previous evaluation.
     if (c.vm.config.persist_main) {
         // `VM.eval` copied each saved local into a VM-owned buffer after the previous run.
-        // The new local takes the value over bitwise (a move): the buffer is not destructed, only freed,
-        // when the restored local is tracked again. The saves stay intact if this compile fails.
+        // The new local takes the value over bitwise (a move). When the restored local is tracked again, the buffer
+        // is only freed, not destructed. The saves stay intact if this compile fails.
         for (c.vm.env_local_saves.items) |save| {
             std.debug.assert(save.owned);
             const ptr_t = try getPtrType(c, save.val_t);
@@ -905,7 +919,7 @@ pub fn sema_program(c: *cy.Chunk, opt_main_func: ?*cy.Func) !*ir.Stmt {
                 .funcDecl,
                 .ct_stmt => {},
                 else => {
-                    return c.reportError("Body statement is not allowed when main function is declared.", stmt);
+                    return c.reportError("A program with a `main` function cannot have statements or local variables at the top level. Move this into `main`.", stmt);
                 },
             }
         }
@@ -1544,9 +1558,9 @@ pub fn registerErrorSet(s: *Sema, set_t: *cy.Type) !void {
     }
 }
 
-/// `a || b` of two error set types. Sets with the same names are the same type: when the union has the names of
-/// `a` or `b` (or of a named set declared before), that type is returned. Otherwise the union is an unnamed set
-/// that is named after the named sets it is made of (`FsError || ParseError`).
+/// Returns `a || b` of two error set types. Sets with the same names are the same type, so when the union has the names
+/// of `a` or `b` (or of a named set declared before), that type is returned. Otherwise the union is a set without a
+/// name of its own, and it is shown as the named sets that it is made of (`FsError || ParseError`).
 pub fn unionErrorSets(c: *cy.Chunk, a: *cy.Type, b: *cy.Type, node: *ast.Node) !*cy.Type {
     const sa = cy.types.errSetOf(a).?;
     const sb = cy.types.errSetOf(b).?;
@@ -1580,7 +1594,8 @@ pub fn unionErrorSets(c: *cy.Chunk, a: *cy.Type, b: *cy.Type, node: *ast.Node) !
     for ([_]*cy.Type{ a, b }, 0..) |operand, k| {
         const set = cy.types.errSetOf(operand).?;
         if (set.hasName()) {
-            // With its module when it is declared in another one (`json.Error`), or the alias of a union.
+            // The name has the module when the set is declared in another one (`json.Error`). It can also be the alias
+            // of a union.
             named_names[k] = try c.sema.allocTypeName(operand);
             try parts.append(c.alloc, named_names[k].?);
         } else {

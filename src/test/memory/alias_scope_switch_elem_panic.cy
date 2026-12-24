@@ -33,7 +33,7 @@ h := mk()
 pick(h, h, 0)
 
 --cytest: panic
---panic: Cannot change `h2.xs` while a local borrows `hh`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.
+--panic: Cannot change `h2.xs` while a local borrows `hh`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
 --@MainPath():29:5 pick:

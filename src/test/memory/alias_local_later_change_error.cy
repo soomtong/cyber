@@ -10,7 +10,7 @@ r, h2.xs = &h.xs[0], {1, 2, 3}
 print(r.*)
 
 --cytest: error
---CompileError: `h.xs[0]` borrows a place behind a reference, and a later call or change of this statement could change the place before the local that keeps the borrow is checked. Take the borrow in a statement of its own, or after that call.
+--CompileError: `h.xs[0]` borrows a place behind a reference, but a later call or change in this statement could change the place before the local that keeps the borrow is checked. Take the borrow in a statement of its own, or after that call.
 --
 --@MainPath():9:12:
 --r, h2.xs = &h.xs[0], {1, 2, 3}

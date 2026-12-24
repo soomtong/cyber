@@ -11,7 +11,7 @@ const K = P{x=7}
 const A = bump(&&K)
 
 --cytest: error
---CompileError: Cannot exclusively borrow the constant `K`. It is copied at each use; declare it with `global` to change it.
+--CompileError: Cannot exclusively borrow the constant `K`, which is copied at each use. Declare it with `global` to change it.
 --
 --@MainPath():11:18:
 --const A = bump(&&K)

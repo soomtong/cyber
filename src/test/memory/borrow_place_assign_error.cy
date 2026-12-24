@@ -14,7 +14,7 @@ if true:
 print(h.b.*)
 
 --cytest: error
---CompileError: `h` can not outlive `w`.
+--CompileError: `h` cannot outlive `w`.
 --
 --@MainPath():13:9:
 --    h = H{b=&w.x}

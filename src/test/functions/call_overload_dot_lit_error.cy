@@ -11,7 +11,7 @@ fn k(x int) -> str:
 print(k(.green))
 
 --cytest: error
---CompileError: Could not infer `Color` enum case from `green`.
+--CompileError: The enum `Color` has no case `green`.
 --
 --@MainPath():11:9:
 --print(k(.green))

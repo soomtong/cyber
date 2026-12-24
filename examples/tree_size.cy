@@ -7,7 +7,7 @@
 -- The scope owns the threads. When the `-timeout` is due, the scope of `measure` cancels the scan: a thread stops
 -- where it waits for its own children (a nested `scope` is such a place), and the scope waits until all of them
 -- ended, so no thread is left running. A thread below `-split` does not wait, and walks its part to the end first.
--- An entry that can not be read is reported and counted, the scan goes on, and the exit code is then 1.
+-- An entry that cannot be read is reported and counted, the scan goes on, and the exit code is then 1.
 --   cyber examples/tree_size.cy ~/src
 --   cyber examples/tree_size.cy -top=5 -split=2 -timeout=3s /usr
 --   cyber examples/tree_size.cy
@@ -21,7 +21,7 @@ type Usage:
     files   int
     -- The directories and files that could not be read.
     errors  int
-    -- The subdirectories of the root, without their own. Empty below it.
+    -- The subdirectories of the root, each without its own subdirectories. Empty for a directory below the root.
     subdirs []Usage
 
 fn (&&Usage) add(child Usage, keep bool):
@@ -32,8 +32,8 @@ fn (&&Usage) add(child Usage, keep bool):
         self.subdirs += {path=child.path, bytes=child.bytes, files=child.files, errors=child.errors, subdirs={}}
 
 -- The space of the tree at `path`. A directory above `split` levels scans its subdirectories on threads of its own
--- scope: their results are taken inside the block, where the scope can not have cancelled them. Links are not
--- followed, so a tree that links to itself ends.
+-- scope. Their results are taken inside the block, where the scope cannot have cancelled them. Links are not
+-- followed, so the scan of a tree that links to itself ends.
 fn scan(path str, depth int, split int) -> !Usage:
     u := Usage{path=path, bytes=0, files=0, errors=0, subdirs={}}
     entries := os.read_dir(path) !else |err|:
@@ -48,7 +48,8 @@ fn scan(path str, depth int, split int) -> !Usage:
         if e.kind == .directory:
             dirs += p
             continue
-        -- `link_info` does not follow a link, which a file system that does not tell the kind (`.unknown`) can hide.
+        -- `link_info` does not follow a link. An entry can still be a link here, when the file system does not tell the
+        -- kind (`.unknown`).
         info := os.link_info(p) !else |err|:
             eprint('Could not read `%{p}`: %{err}')
             u.errors += 1

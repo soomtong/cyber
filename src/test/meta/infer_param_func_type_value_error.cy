@@ -7,7 +7,7 @@ fn map(items []%T, f fn(T) -> %U) -> []U:
 print(map([]int{1, 2}, 3))
 
 --cytest: error
---CompileError: Expected a function for `fn(T) -> %U`. Found `int`.
+--CompileError: Expected a function for `fn(T) -> %U`, found `int`.
 --
 --@MainPath():7:24:
 --print(map([]int{1, 2}, 3))

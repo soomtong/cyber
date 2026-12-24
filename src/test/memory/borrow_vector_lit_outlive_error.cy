@@ -7,7 +7,7 @@ if true:
 print(r[0].*)
 
 --cytest: error
---CompileError: `r` can not outlive `y`.
+--CompileError: `r` cannot outlive `y`.
 --
 --@MainPath():6:9:
 --    r = [1]&int{&y}

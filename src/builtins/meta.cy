@@ -1,4 +1,4 @@
---| Access a receiver with a given field as a string.
+--| Accesses the field of `rec` whose name is the string `field`.
 #[bind] fn access(rec Code, field EvalStr) -> Any
 
 --| Returns whether a build flag is set.
@@ -12,7 +12,7 @@
 --| Returns the tag of a choice value.
 #[bind] fn choice_tag(choice %T) -> T.Tag
 
---| The current build's target cpu arch.
+--| Returns the CPU architecture that the current build targets.
 #[bind] fn cpu() -> EvalStr
 
 --| Returns the version of the Cyber compiler.
@@ -20,7 +20,7 @@
 
 #[bind] fn dump_frame()
 
---| The current arch's endianness.
+--| Returns the endianness of the current architecture.
 #[bind] fn endian() -> Endian
 
 #[bind] fn enum_case(enum_value %T) -> EnumCase
@@ -40,7 +40,6 @@ fn enum_name(enum_value %T) -> str:
 
 #[bind] fn enum_values(%T type) -> EvalBuffer[T]
 
---| Raise compile-time error.
 --| Ends the lifetime of a local without running its destructor. For a `sink` method that takes over
 --| the fields of `self`.
 #[bind] fn consume(a Code)
@@ -49,6 +48,7 @@ fn enum_name(enum_value %T) -> str:
 fn enum_from_int(%T type, val int) -> EnumValueError!T:
     return @intToEnumResult(T, val)
 
+--| Raises a compile error with the message `msg`.
 #[bind] fn error(msg EvalStr) -> never
 
 --| Equivalent to the compile-time expression `#{}`.
@@ -71,14 +71,14 @@ fn get_closure_data(func Ptr[void]) -> ?Ptr[ClosureData]:
 --| Returns whether the field `name` of the struct `T` has a default value (`x int = 3`).
 #[bind] fn has_field_default(T type, name EvalStr) -> bool
 
---| Returns the default value of the field `name` of the struct `T`, evaluated where it is called,
---| as a struct literal that leaves out the field does. It is a compile error when the field has none.
+--| Returns the default value of the field `name` of the struct `T`. The default is evaluated where this function is
+--| called, as in a struct literal that leaves out the field. A field without a default value is a compile error.
 #[bind] fn field_default(T Code, name EvalStr) -> Any
 
 #[bind] fn init_choice(%T type, Tag T.Tag, payload Code) -> T
 
---| Equivalent to the default T{} initializer.
---| When `$initRecord` is overloaded, this can be used to emit the default initializer.
+--| Equivalent to the default `T{}` initializer, even when `T` declares `@init_record`. Use it in `@init_sequence` and
+--| `@init_record` to make the value.
 #[bind] fn init_type(%T type, init Code) -> T
 
 #[bind] fn is_inline_eval() -> bool
@@ -91,11 +91,11 @@ fn get_closure_data(func Ptr[void]) -> ?Ptr[ClosureData]:
 --| Whether source is being compiled for the VM.
 #[bind] fn is_vm_target() -> bool
 
---| Load a file relative to the directory of the main source file. The file must be under that directory.
---| The host's `deny_ffi` rejects the call.
+--| Loads a file at compile time. `path` is relative to the directory of the main source file, and the file must be
+--| under that directory. The call is a compile error when the host sets `deny_ffi`.
 #[bind] fn load(path str) -> EvalStr
 
---| Log to stderr at compile-time.
+--| Logs `x` to stderr at compile-time.
 #[bind] fn log(x %T)
 
 #[bind] fn mod_uri() -> EvalStr
@@ -112,13 +112,13 @@ type StructConfig:
 
 #[bind] fn stack_trace() -> str
 
---| The current build's target operating system.
+--| Returns the operating system that the current build targets.
 #[bind] fn system() -> SystemKind
 
 --| Whether the compiler was built with `Trace`.
 #[bind] fn trace_enabled() -> bool
 
---| Returns the target arch pointer bit width.
+--| Returns the pointer width of the target architecture, in bits.
 #[bind] fn pointer_width() -> int
 
 #[bind, unsafe]
@@ -223,7 +223,7 @@ type StructField:
 
     state_offset int
 
-    --| Declared with `-`: only its module may use it.
+    --| Whether the field is declared with `-`. Only its module may use such a field.
     private bool = false
 
 type StructInfo:
@@ -285,7 +285,7 @@ fn type :: is_instance_of(T type, Template Code) -> bool
 #[bind]
 fn type :: is_copyable(T type) -> bool
 
---| Returns whether the type is const eligible.
+--| Returns whether the type is const eligible, which means that a constant can have this type.
 #[bind]
 fn type :: is_const(T type) -> bool
 
@@ -300,17 +300,18 @@ fn type :: offset(T type, s str) -> int:
 fn type :: struct_state_len(T type) -> int
 
 --| Returns whether the type is managed.
---| Managed types either have a builtin destructor or a custom `T.$deinit`.
+--| Managed types either have a builtin destructor or a `@deinit` method.
 #[bind]
 fn type :: managed(T type) -> bool
 
---| Returns whether a container of `T` values can run code of the program: `T` or a field of it declares `hash`, `text`,
---| an operator or an `@` function such as `@deinit`, or `T` is a function or a trait value.
+--| Returns whether a container of `T` values can run code of the program. It can when `T` or a field of `T` declares
+--| `hash`, `text`, an operator or an `@` function such as `@deinit`. It also can when `T` is a function or a trait
+--| value.
 #[bind]
 fn type :: runs_script(T type) -> bool
 
---| Returns whether a function that takes a `T` by value drops it with code of the program (`@deinit`). Not for a
---| reference (`^T`), which the caller keeps.
+--| Returns whether a function that takes a `T` by value runs code of the program (`@deinit`) when it drops the value.
+--| Returns false for a reference (`^T`), because the caller keeps it.
 #[bind]
 fn type :: drops_script(T type) -> bool
 

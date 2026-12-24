@@ -1,7 +1,7 @@
 //! The generator of the `random` module: Xoshiro256++ seeded through SplitMix64, Lemire's method for integer ranges
-//! and 53-bit floats. The algorithms are written here instead of using `std.Random`, since the stream of a seed is
-//! part of the manual and must not change with Zig. The checks of the arguments and `choice` · `shuffle` are in
-//! `random.cy`.
+//! and 53-bit floats. The algorithms are written here instead of using `std.Random`, because the manual
+//! specifies the stream of a seed, which must not change with Zig. The checks of the arguments and
+//! `choice` · `shuffle` are in `random.cy`.
 const std = @import("std");
 const stdx = @import("stdx");
 const cy = @import("../cyber.zig");
@@ -53,7 +53,7 @@ pub fn splitMix64(x: *u64) u64 {
     return z ^ (z >> 31);
 }
 
-/// The state for `seed`: four outputs of SplitMix64 started at `seed`. It is never all zero.
+/// Sets the state for `seed`: four outputs of SplitMix64 started at `seed`. It is never all zero.
 pub fn seedState(s: *State, seed_val: u64) void {
     var x = seed_val;
     for (s) |*w| w.* = splitMix64(&x);
@@ -71,7 +71,8 @@ pub fn nextU64(s: *State) u64 {
     return res;
 }
 
-/// A value in `[0, n)` without bias, for `n > 0` (Lemire, "Fast Random Integer Generation in an Interval", 2019).
+/// Returns a value in `[0, n)` without bias, for `n > 0` (Lemire, "Fast Random Integer Generation in an Interval",
+/// 2019).
 pub fn below(s: *State, n: u64) u64 {
     var m: u128 = @as(u128, nextU64(s)) * n;
     var low: u64 = @truncate(m);
@@ -85,19 +86,19 @@ pub fn below(s: *State, n: u64) u64 {
     return @intCast(m >> 64);
 }
 
-/// A value in `[start, end)` for `start < end`.
+/// Returns a value in `[start, end)` for `start < end`.
 pub fn rangeInt(s: *State, start: i64, end: i64) i64 {
     const n = @as(u64, @bitCast(end)) -% @as(u64, @bitCast(start));
     return @bitCast(@as(u64, @bitCast(start)) +% below(s, n));
 }
 
-/// A value in `[0, 1)` from the top 53 bits.
+/// Returns a value in `[0, 1)` from the top 53 bits.
 pub fn floatU(s: *State) f64 {
     return @as(f64, @floatFromInt(nextU64(s) >> 11)) * 0x1.0p-53;
 }
 
-/// A value in `[lo, hi)` for finite `lo < hi`, or `lo` when they are equal. The mix of both ends does not overflow
-/// for a wide range, and a value that rounds up to `hi` is drawn again.
+/// Returns a value in `[lo, hi)` for finite `lo < hi`, or `lo` when they are equal. The value is mixed from both ends,
+/// so that a wide range does not overflow. A value that rounds up to `hi` is drawn again.
 pub fn uniformF(s: *State, lo: f64, hi: f64) f64 {
     if (lo == hi) return lo;
     while (true) {
@@ -107,7 +108,8 @@ pub fn uniformF(s: *State, lo: f64, hi: f64) f64 {
     }
 }
 
-/// Marsaglia's polar method. The second value of each pair is not kept, so a value depends only on the state.
+/// Returns a normally distributed value by Marsaglia's polar method. The second value of each pair is not kept, so a
+/// value depends only on the state.
 pub fn normalF(s: *State, mean: f64, sd: f64) f64 {
     while (true) {
         const u = 2 * floatU(s) - 1;
@@ -125,7 +127,7 @@ fn osSeed() u64 {
     return std.mem.readInt(u64, &buf, .little);
 }
 
-/// The thread's generator, seeded from the system on first use.
+/// Returns the state of the thread's generator, which is seeded from the system on first use.
 fn threadState(t: *cy.Thread) *State {
     if (t.rng == null) {
         var s: State = undefined;
@@ -135,7 +137,7 @@ fn threadState(t: *cy.Thread) *State {
     return &t.rng.?;
 }
 
-/// The state for a binding: the thread's, or the span of an `Rng` given as the first parameter.
+/// Returns the state for a binding: the thread's, or the span of an `Rng` that is the first parameter.
 fn stateOf(comptime implicit: bool, t: *cy.Thread) *State {
     if (implicit) return threadState(t);
     const span = t.param(cy.heap.Span);

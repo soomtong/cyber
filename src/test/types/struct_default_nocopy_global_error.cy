@@ -4,7 +4,7 @@ type A:
 a := A{}
 
 --cytest: error
---CompileError: Cannot copy `Array[int]`, type implements `NoCopy`.
+--CompileError: Cannot copy `Array[int]`: the type implements `NoCopy`.
 --
 --@MainPath():3:22:
 --    arr Array[int] = G

@@ -8,7 +8,7 @@ xs := []str{'a', 'b'}
 two(&xs[0], grow(&&xs))
 
 --cytest: error
---CompileError: Cannot borrow `xs` exclusively in a call that also borrows `xs[0]`: the call can grow or clear it and move what the borrow points to. Read `xs[0]` into a local first.
+--CompileError: Cannot borrow `xs` exclusively in a call that also borrows `xs[0]`. The call can grow or clear it and move what the borrow points to. Read `xs[0]` into a local first.
 --
 --@MainPath():8:18:
 --two(&xs[0], grow(&&xs))

@@ -20,7 +20,8 @@ for 1..tokenizer.tokens.len() |i|:
     if tokenizer.tokens[i - 1].tag() == .colon_equal and tokenizer.tokens[i].tag() == .equal:
         panic('Expected one token for `:=`.')
 
--- With `ignore_errors`, an unterminated string is one `err` token to the end of its line, or of the source.
+-- Returns the tags of the tokens of `src`, one letter each. The end of an `err` token follows its `E`.
+-- With `ignore_errors`, an unterminated string is one `err` token to the end of its line or of the source.
 fn ignoredErrorTags(src str) -> !str:
     t := Tokenizer(src)
     t.ignore_errors = true
@@ -649,7 +650,7 @@ fn (&&Tokenizer) tokenizeOne(state TokenizeState) -> !TokenizeState:
                         self.pushToken(.err, start)
                         return {tag=.token}
                     else:
-                        return self.reportErrorAt('unknown character: %{ch.fmt(.ch)} (%{ch}) at %{start}', start)
+                        return self.reportErrorAt('Unknown character %{ch.fmt(.ch)} (%{ch}) at %{start}.', start)
     return {tag=.token}
 
 -- Returns true if an indent or new line token was parsed.
@@ -705,7 +706,7 @@ fn (&&Tokenizer) tokenizeStringOne(start int, state TokenizeState) -> !TokenizeS
         if self.isAtEnd():
             if self.ignore_errors:
                 return self.unterminatedString(start)
-            return self.reportErrorAt('UnterminatedString', save)
+            return self.reportErrorAt('This string is not closed.', save)
 
         switch self.peek():
             case '"':
@@ -813,7 +814,7 @@ fn (&&Tokenizer) tokenizeStringOne(start int, state TokenizeState) -> !TokenizeS
                 if self.isAtEnd():
                     if self.ignore_errors:
                         return self.unterminatedString(start)
-                    return self.reportErrorAt('UnterminatedString', start)
+                    return self.reportErrorAt('This string is not closed.', start)
 
                 self.advance()
 
@@ -863,7 +864,7 @@ fn (&Tokenizer) consumeRawStringMulti() -> !bool:
         if self.isAtEnd():
             if self.ignore_errors:
                 return false
-            return self.reportError('Expected raw string.')
+            return self.reportError('Expected a raw string.')
         switch self.peek():
             case '`':
                 self.advance()
@@ -884,7 +885,7 @@ fn (&Tokenizer) consumeRawString() -> !bool:
         if self.isAtEnd():
             if self.ignore_errors:
                 return false
-            return self.reportError('Expected raw string.')
+            return self.reportError('Expected a raw string.')
         switch self.peek():
             case '`':
                 self.advance()
@@ -892,7 +893,7 @@ fn (&Tokenizer) consumeRawString() -> !bool:
             case '\n':
                 if self.ignore_errors:
                     return false
-                return self.reportError('Expected raw string on a single line.')
+                return self.reportError('Expected a raw string on a single line.')
             else:
                 self.advance()
 
@@ -949,15 +950,15 @@ fn (&&Tokenizer) tokenizeNumber(start int) -> !void:
         if ch == 'e':
             self.advance()
             if self.isAtEnd():
-                return self.reportError('Expected number.')
+                return self.reportError('Expected a number.')
             ch = self.peek()
             if ch == '-':
                 self.advance()
                 if self.isAtEnd():
-                    return self.reportError('Expected number.')
+                    return self.reportError('Expected a number.')
                 ch = self.peek()
             if ch < '0' and ch > '9':
-                return self.reportError('Expected number.')
+                return self.reportError('Expected a number.')
 
             self.consumeDigits()
             isFloat = true
@@ -1017,7 +1018,7 @@ fn (&&Tokenizer) tokenizeNumber(start int) -> !void:
             return
         else:
             if str.is_ascii_alpha(ch):
-                return self.reportError('Unsupported integer notation: %{ch.fmt()}')
+                return self.reportError('This integer notation is not supported: %{ch.fmt()}.')
 
     -- Push single digit number.
     self.pushToken(.dec, start)

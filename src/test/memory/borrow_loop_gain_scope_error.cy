@@ -16,7 +16,7 @@ h := H{xs={'a'.repeat(30)}}
 print(pick(&h).*)
 
 --cytest: error
---CompileError: `t` gets a borrow of `s` in this loop that it did not hold when the loop began, and the loop uses `t` again: the next iteration would use that borrow before the checker sees it. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.
+--CompileError: `t` gets a borrow of `s` in this loop that it did not hold when the loop began, and the loop uses `t` again. The next iteration would use that borrow before the checker sees it. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.
 --
 --@MainPath():12:13:
 --        t = &s

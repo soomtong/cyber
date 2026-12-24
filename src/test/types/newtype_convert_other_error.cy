@@ -3,9 +3,9 @@ type UserId(int)
 _ = float(UserId{5})
 
 --cytest: error
---CompileError: Can not convert `UserId` to `float`: the newtype wraps another type. Convert its field, `x.0`.
+--CompileError: Cannot convert `UserId` to `float`: the newtype wraps another type. Convert its field, `x.0`.
 --
---core:1071:9:
+--core:1076:9:
 --        meta.error(why + 'Convert its field, `x.0`.')
 --        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `float.@init[UserId]` here:

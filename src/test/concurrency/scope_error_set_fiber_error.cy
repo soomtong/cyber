@@ -15,7 +15,7 @@ fn run() -> A!void:
         s.start(fails_b, {})
 
 --cytest: error
---CompileError: `!` would return `error.Y` from a function that returns `A!void`, and the error set `A` does not have it. Add it to `A`, or handle the error here with `!else` or `try`.
+--CompileError: `!` would return `error.Y` from a function that returns `A!void`, but the error set `A` does not have it. Add it to `A`, or handle the error here with `!else` or `try`.
 --
 --@MainPath():15:9:
 --        s.start(fails_b, {})

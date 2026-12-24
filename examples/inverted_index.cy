@@ -156,8 +156,9 @@ fn (&Index) show(line str):
 fn min(a int, b int) -> int:
     return if (a < b) a else b
 
--- Adds the text files at `p`, a file or a directory. A file that is not UTF-8 is taken as binary and left out, and so
--- is a file or a directory whose name starts with `.`. A directory that can not be read is left out with a message.
+-- Adds the text files at `p`, which is a file or a directory. A file that is not UTF-8 is taken as binary and left out.
+-- In a directory, files and directories whose names start with `.` are left out too. A directory that cannot be read
+-- is left out with a message.
 fn (&&Index) add_path(p str):
     dir := os.open_dir(p) !else:
         self.add_file(p)

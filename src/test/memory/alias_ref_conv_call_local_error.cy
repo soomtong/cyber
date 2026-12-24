@@ -10,7 +10,7 @@ var r &M = mk()
 print(r.xs.len())
 
 --cytest: error
---CompileError: Cannot assign to local `r` with a value that has a shorter lifetime.
+--CompileError: Cannot assign to local `r` a value that has a shorter lifetime.
 --
 --@MainPath():9:12:
 --var r &M = mk()

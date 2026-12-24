@@ -1,12 +1,14 @@
 #!/bin/bash
-# Start-up, compile and body times of one cyber binary, for the stage checks of the MIR plan
+# Measures the start-up, compile and body times of one cyber binary, for the stage checks of the MIR plan
 # (docs/specs/2026-12-14-mid-ir-plan.md, step 0 and section 5).
 #
 #   src/tools/bench_baseline.sh <cyber-bin> <out-dir>
 #
-# Writes <out-dir>/startup.txt (hyperfine -N -w 3 -r 30: `print(1)`, `use os` + `print(1)`, `cyber compile` of
-# examples/port_scanner.cy and examples/fmt.cy) and <out-dir>/body.txt (the median `time:` of each bench in
-# src/test/bench, 15 runs, alloc 5). Build the binary with ReleaseSafe. Run from the repository root.
+# Build the binary with ReleaseSafe. Run from the repository root. The results are:
+# - <out-dir>/startup.txt: hyperfine -N -w 3 -r 30 for `print(1)`, `use os` + `print(1)`, and `cyber compile` of
+#   examples/port_scanner.cy and examples/fmt.cy. <out-dir>/startup.json has the same results as JSON.
+# - <out-dir>/body.txt: the median `time:` of six benches in src/test/bench (fib, for, string/index, heap, alloc,
+#   fiber), from 15 runs (alloc: 5).
 set -euo pipefail
 
 if [ $# -ne 2 ] || [ ! -x "$1" ]; then

@@ -4,7 +4,7 @@ type S struct:
 o := S{}
 
 --cytest: error
---CompileError: Structs can not contain a circular dependency.
+--CompileError: A struct cannot contain itself, directly or through its fields.
 --
 --@MainPath():2:7:
 --    a S

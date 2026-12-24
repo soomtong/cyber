@@ -19,6 +19,6 @@ xs = {}
 G[0].sort()
 
 --cytest: panic
---panic: Cannot change `G` while a call or a loop up the stack borrows `G[0]`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `G` while a call or a loop up the stack borrows `G[0]`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]

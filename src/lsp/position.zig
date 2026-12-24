@@ -21,8 +21,8 @@ pub const Position = struct {
     character: u32,
 };
 
-/// Lines end at `\n`, like the compiler counts them. An offset between the `\r` and the `\n` of a `\r\n` is the
-/// end of its line, before the `\r`, like `toOffset` takes it.
+/// The position of a byte offset of `src`. Lines end at `\n`, as the compiler counts them. An offset between the `\r`
+/// and the `\n` of a `\r\n` is the end of its line, before the `\r`, as in `toOffset`.
 pub fn fromOffset(src: []const u8, offset: usize, enc: Encoding) Position {
     const end = @min(offset, src.len);
     var line: u32 = 0;
@@ -42,8 +42,9 @@ fn lineTextEnd(src: []const u8, line_start: usize, end: usize) usize {
     return end;
 }
 
-/// A position past the end of its line is the end of the line, and a line past the end is the end of the source.
-/// The end of a line is before its `\r\n`: an offset between the `\r` and the `\n` would split the line break.
+/// The byte offset of `pos` in `src`. A position past the end of its line is the end of the line, and a line past the
+/// end is the end of the source. The end of a line is before its `\r\n`: an offset between the `\r` and the `\n` would
+/// split the line break.
 pub fn toOffset(src: []const u8, pos: Position, enc: Encoding) usize {
     var line_start: usize = 0;
     var line: u32 = 0;
@@ -69,8 +70,8 @@ pub fn toOffset(src: []const u8, pos: Position, enc: Encoding) usize {
     }
 }
 
-/// The starts of the lines of a source, to convert many offsets of it: each one is a binary search instead of a
-/// scan from the start of the source. Gives the same positions as `fromOffset`.
+/// The starts of the lines of a source, to convert many of its offsets. Each conversion is a binary search instead of
+/// a scan from the start of the source. Gives the same positions as `fromOffset`.
 pub const LineIndex = struct {
     src: []const u8,
     /// The offset of the first byte of each line. The first is 0.

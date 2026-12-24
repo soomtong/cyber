@@ -29,8 +29,9 @@ pub fn borrowOwnerOf(c: *cy.Chunk, local: sema.LocalId) sema.LocalId {
     return owner;
 }
 
-/// The template instance whose declaration or body is being checked, if any: the innermost resolve context that
-/// belongs to one, else the innermost proc. A lambda in a body belongs to no instance, so the procs are walked outward.
+/// Returns the template instance whose declaration or body is being checked, or null. The resolve contexts are searched
+/// first, from the innermost outward, and then the procs. A lambda in a body belongs to no instance, so the procs
+/// around it are searched too.
 pub fn bodyInstance(c: *cy.Chunk) ?*cy.Instance {
     var j = c.resolve_stack.items.len;
     while (j > 0) {
@@ -56,9 +57,9 @@ pub fn bodyInstance(c: *cy.Chunk) ?*cy.Instance {
     return null;
 }
 
-/// Of two borrow owners, the one that goes out of scope first. A value that borrows from both (a borrow container
-/// literal, a pinned closure) lives only as long as that one. Of two locals of one block, the one declared later goes
-/// first (a body local before a parameter).
+/// Returns the one of two borrow owners that goes out of scope first. A value that borrows from both (a borrow
+/// container literal, a pinned closure) lives only as long as that owner. Of two locals of one block, the one declared
+/// later goes first (a body local before a parameter).
 pub fn shorterOwner(c: *cy.Chunk, cur: ?sema.LocalId, next: ?sema.LocalId) ?sema.LocalId {
     const b = next orelse return cur;
     const a = cur orelse return b;
@@ -71,9 +72,11 @@ pub fn shorterOwner(c: *cy.Chunk, cur: ?sema.LocalId, next: ?sema.LocalId) ?sema
     return a;
 }
 
-/// A `scope` function returns a borrow (or a value that holds one: `?&T`, `!&T`, a borrow container) only from its
-/// `scope` parameter. Every owner of the value counts: the owner of the result, the other owners that the branches of
-/// the expression note from `pending_start` on (`if c: &p[0] else &y`), and the loans of a returned local.
+/// Checks that the value `expr` that a `scope` function returns borrows only from the `scope` parameter. The value is a
+/// borrow or holds one (`?&T`, `!&T`, a borrow container). Every owner of the value counts:
+/// - the owner of the result
+/// - the other owners that the branches of the expression note from `pending_start` on (`if c: &p[0] else &y`)
+/// - the loans of a returned local
 pub fn checkReturnOwners(c: *cy.Chunk, expr: sema.ExprResult, pending_start: usize, node: *ast.Node) !void {
     if (!expr.type.info.borrow_only) return;
     const proc = c.proc();
@@ -88,10 +91,11 @@ pub fn checkReturnOwners(c: *cy.Chunk, expr: sema.ExprResult, pending_start: usi
     if (borrowOwner(c, expr)) |owner| {
         if (owner != param) return reportReturnOwner(c, param, node);
     } else if (isBorrowType(expr.type)) {
-        return c.reportError("Expected parent lifetime local.", node);
+        return c.reportError("Cannot tell which value the returned borrow points into.", node);
     }
-    // The value can not point into a local of the function: a place in a local (`&w.x`, also of a parameter that is
-    // passed by value), or a borrow that a local container holds of one (`h := H{b=&w.x}`, `placeStart`).
+    // The value must not point into a local of the function. It does so when it is a borrow of a place in a local
+    // (`&w.x`, also of a parameter that is passed by value), or when a local container holds such a borrow
+    // (`h := H{b=&w.x}`, `placeStart`).
     if (pointsIntoFrame(c, expr) or hasPlaces(c, returnPlaceStart(c, expr))) return reportReturnOwner(c, param, node);
     // The loans of a local that the value copies or is read out of, and of the containers it was read through.
     if (copySource(c, expr)) |from| {
@@ -112,9 +116,8 @@ pub fn checkReturnOwners(c: *cy.Chunk, expr: sema.ExprResult, pending_start: usi
     try cy.sema_alias.checkReturnHops(c, expr, pending_start, param, node);
 }
 
-/// `placeStart` for a returned value that is no borrow of a place in a local (`pointsIntoFrame`). A value that a
-/// `scope` call gives from a local that is passed by value (`self[a..b]` of `scope Span`) points where the borrows of
-/// the local point.
+/// `placeStart` for a returned value that is not a borrow of a place in a local (`pointsIntoFrame`). When a `scope`
+/// call takes a local by value (`self[a..b]` of `scope Span`), its result points where the borrows of the local point.
 fn returnPlaceStart(c: *cy.Chunk, expr: sema.ExprResult) ?sema.LocalId {
     const from = expr.recParentLocal() orelse return null;
     if (expr.resType == .value_local or copyOutOf(c, expr) != null or isBorrowLocal(c, from)) return placeStart(c, expr);
@@ -132,9 +135,9 @@ fn hasPlaces(c: *cy.Chunk, start: ?sema.LocalId) bool {
     return false;
 }
 
-/// The list, the map or the option in the memory of a local that `expr` borrows a part of (`rs` of `&rs[0][1]` and
-/// `rs[0].span()`, `w.xs` of `&w.xs[0]`), not behind a borrow, a pointer or a reference: the local frees the part when it
-/// goes (N-172).
+/// Returns the list, the map or the option that `expr` borrows a part of, when it is in the memory of a local: `rs` of
+/// `&rs[0][1]` and `rs[0].span()`, `w.xs` of `&w.xs[0]`. The local frees that part when it goes out of scope (N-172).
+/// Null when the container is behind a borrow, a pointer or a reference.
 pub fn pointsIntoElems(c: *cy.Chunk, expr: *ir.Expr) ?*ir.Expr {
     var cur = expr;
     var container: ?*ir.Expr = null;
@@ -240,7 +243,7 @@ pub fn pointsIntoFrame(c: *cy.Chunk, expr: sema.ExprResult) bool {
 
 fn reportReturnOwner(c: *cy.Chunk, param: sema.LocalId, node: *ast.Node) anyerror {
     const param_name = c.varStack.items[param].name();
-    return c.reportErrorFmt("Expected to return a borrow from the same scope as `{}`.", &.{v(param_name)}, node);
+    return c.reportErrorFmt("The returned borrow must point to what the `scope` parameter `{}` borrows.", &.{v(param_name)}, node);
 }
 
 /// Notes the owner of a borrow that becomes a part of a value (a field of a literal, a branch of an `if` expression, a
@@ -250,15 +253,15 @@ pub fn noteBorrowOwner(c: *cy.Chunk, owner: ?sema.LocalId, ex: bool) !void {
     try c.borrow_pending.append(c.alloc, .{ .owner = o, .ex = ex });
 }
 
-/// Notes that a part of the value borrows through the reference `ref` other than the `scope` parameter
+/// Notes that a part of the value borrows through `ref`, a reference other than the `scope` parameter
 /// (`sema_alias.valueDeep`).
 fn noteDeep(c: *cy.Chunk, ref: ?*ir.Expr) !void {
     const r = ref orelse return;
     try c.borrow_pending.append(c.alloc, .{ .owner = cy.NullId, .ex = false, .deep = r });
 }
 
-/// The first part of the value that the statement builds from `start` on that borrows through a reference other
-/// than the `scope` parameter (`noteDeep`).
+/// Returns the first reference other than the `scope` parameter that a part of the value borrows through, among the
+/// parts that the statement notes from `start` on (`noteDeep`).
 pub fn pendingDeep(c: *cy.Chunk, start: usize) ?*ir.Expr {
     for (c.borrow_pending.items[@min(start, c.borrow_pending.items.len)..]) |p| {
         if (p.deep) |ref| return ref;
@@ -267,7 +270,7 @@ pub fn pendingDeep(c: *cy.Chunk, start: usize) ?*ir.Expr {
 }
 
 /// `noteBorrowOwner` for the part `arg` of a value. A copy of a value that holds borrows (`h`, `h.b`) also notes the
-/// other owners that it lends from, and a part that can point into a local that holds borrows itself notes that local
+/// other owners that it lends from. A part that can point into a local that holds borrows itself also notes that local
 /// as a place (`BorrowOwner.place`).
 pub fn noteBorrowValue(c: *cy.Chunk, arg: sema.ExprResult) !void {
     try noteBorrowOwner(c, borrowOwner(c, arg), arg.type.info.ex_borrow);
@@ -324,10 +327,12 @@ fn pendingHasPlace(c: *cy.Chunk) bool {
     return false;
 }
 
-/// The local that a copy of a borrow value is read out of: `h` of `h.b`, `h.inner.b`, `xs[i]` and `pp.*`. The value is
-/// read from memory that the local reaches (also through a `scope` result such as `@index_addr`), so it points where
-/// the borrows that are stored there point, not into the local. Null for a borrow of a place (`&h.b`), a `scope` call
-/// that gives a borrow (`h.get()`, which can point into `h`), a copy of the whole local and any other value.
+/// Returns the local that a copy of a borrow value is read out of: `h` of `h.b`, `h.inner.b`, `xs[i]` and `pp.*`. The
+/// value is read from memory that the local reaches (also through a `scope` result such as `@index_addr`). So it points
+/// where the borrows that are stored there point, not into the local. Null for any other value, such as:
+/// - a borrow of a place (`&h.b`)
+/// - a `scope` call that gives a borrow (`h.get()`, which can point into `h`)
+/// - a copy of the whole local
 pub fn copyOutOf(c: *cy.Chunk, expr: sema.ExprResult) ?sema.LocalId {
     if (expr.resType == .value_local or !expr.type.info.borrow_only) return null;
     switch (expr.ir.code) {
@@ -358,15 +363,15 @@ pub fn copyOutOf(c: *cy.Chunk, expr: sema.ExprResult) ?sema.LocalId {
     }
 }
 
-/// The local that `expr` copies the value of, or reads a copy of a borrow out of (`copyOutOf`).
+/// The local whose value `expr` copies, or that `expr` reads a copy of a borrow out of (`copyOutOf`).
 fn copySource(c: *cy.Chunk, expr: sema.ExprResult) ?sema.LocalId {
     if (expr.resType == .value_local) return expr.data.value_local;
     return copyOutOf(c, expr);
 }
 
 /// `copyOutOf` for a local that is a borrow container and points only into its owners (`localPlaceFree`). A copy that
-/// is read out of it borrows its owners, and can outlive the container. A copy that is read through a borrow
-/// (`hr.b` of `hr := &h`) already borrows the owner of `hr`.
+/// is read out of the container borrows the owners of the container, so it can outlive the container. Null for a copy
+/// that is read through a borrow (`hr.b` of `hr := &h`), which already borrows the owner of `hr`.
 fn copyOutOfContainer(c: *cy.Chunk, expr: sema.ExprResult) ?sema.LocalId {
     if (expr.type.info.ex_borrow) return null;
     const from = copyOutOf(c, expr) orelse return null;
@@ -396,8 +401,8 @@ fn localPlaceFree(c: *cy.Chunk, local: sema.LocalId) bool {
 pub fn valuePlaceFree(c: *cy.Chunk, expr: sema.ExprResult) bool {
     const from = expr.recParentLocal() orelse return true;
     if (copyThroughBorrow(c, expr)) {
-        // A copy that is read through a borrow (`hr.b` of `hr := &h`) points where the borrows of the container that
-        // the borrow points into point.
+        // A copy that is read through a borrow (`hr.b` of `hr := &h`) points where the borrows in the container `h`
+        // point.
         return copyOutStart(c, from, false) == null;
     }
     if (expr.resType == .value_local or copyOutOf(c, expr) != null) return localPlaceFree(c, from);
@@ -405,9 +410,10 @@ pub fn valuePlaceFree(c: *cy.Chunk, expr: sema.ExprResult) bool {
     return c.varStack.items[from].parent_local == cy.NullId;
 }
 
-/// The owner of a value that one of several branches gives (an `if` or `switch` expression, the two sides of `?else`
-/// and `!else`), joined with the owner `cur` of the branches before it. The result lives as long as the owner that goes
-/// out of scope first, and the other owners are loans of the local that the result is bound to.
+/// Joins the owner of `res`, the value of one branch, with the owner `cur` of the branches before it. The branches are
+/// those of an `if` or `switch` expression, or the two sides of `?else` and `!else`. Returns the owner that goes out of
+/// scope first, because the result lives only as long as that owner. The other owners are loans of the local that the
+/// result is bound to.
 pub fn joinBranchOwner(c: *cy.Chunk, cur: ?sema.LocalId, res: sema.ExprResult) !?sema.LocalId {
     if (!res.type.info.borrow_only) return cur;
     const owner = borrowOwner(c, res);
@@ -417,13 +423,14 @@ pub fn joinBranchOwner(c: *cy.Chunk, cur: ?sema.LocalId, res: sema.ExprResult) !
 }
 
 /// `joinBranchOwner` for the value of a branch whose locals start at `branch_var_start` and end with the branch (the
-/// two sides of an `if` expression, the default of `?else` and `!else`). A borrow of one of them, such as the vector of a
-/// literal (`if (c) {1, 2} else {3}` for `[&]int`) or a temporary (`if (c) [2]int{1, 2}[..] else ...`), would dangle.
+/// two sides of an `if` expression, the default of `?else` and `!else`). A borrow of such a local would dangle, so it
+/// is an error. The local can be the vector of a literal (`if (c) {1, 2} else {3}` for `[&]int`) or a temporary
+/// (`if (c) [2]int{1, 2}[..] else ...`).
 pub fn joinBranchBodyOwner(c: *cy.Chunk, cur: ?sema.LocalId, res: sema.ExprResult, branch_var_start: usize, node: *ast.Node) !?sema.LocalId {
     if (res.type.info.borrow_only) {
         if (borrowOwner(c, res)) |owner| {
             if (owner >= branch_var_start) {
-                return c.reportError("The value of a branch can not borrow from a temporary value of the branch. Keep the value in a local before the expression.", node);
+                return c.reportError("The value of a branch cannot borrow from a temporary value of the branch. Keep the value in a local before the expression.", node);
             }
         }
     }
@@ -431,13 +438,13 @@ pub fn joinBranchBodyOwner(c: *cy.Chunk, cur: ?sema.LocalId, res: sema.ExprResul
 }
 
 /// `joinBranchOwner` for the body of a `switch` case. A borrow of a local of the case (`case .one |v| => &v`) ends
-/// with the case, so the result can not hold it.
+/// with the case, so the result cannot hold it.
 pub fn joinCaseOwner(c: *cy.Chunk, cur: ?sema.LocalId, res: sema.ExprResult, case_var_start: usize, node: *ast.Node) !?sema.LocalId {
     if (res.type.info.borrow_only) {
         if (borrowOwner(c, res)) |owner| {
             if (owner >= case_var_start) {
                 const name = c.varStack.items[owner].name();
-                return c.reportErrorFmt("The result of `switch` can not outlive `{}`.", &.{v(name)}, node);
+                return c.reportErrorFmt("The result of `switch` cannot outlive `{}`.", &.{v(name)}, node);
             }
         }
     }
@@ -474,7 +481,8 @@ pub fn heldOwners(c: *cy.Chunk, local: sema.LocalId) !std.ArrayListUnmanaged(Hel
     return out;
 }
 
-/// Whether the borrow `o` is one of `before`: of the same owner, field and access.
+/// Whether a borrow in `before` covers the borrow `o` of the same owner. It must be exclusive when `o` is, and it must
+/// be of the same field, of the whole owner or of an unknown field.
 fn heldBefore(before: []const HeldOwner, o: HeldOwner) bool {
     for (before) |b| {
         if (b.owner != o.owner or (o.ex and !b.ex)) continue;
@@ -483,15 +491,17 @@ fn heldBefore(before: []const HeldOwner, o: HeldOwner) bool {
     return false;
 }
 
-/// The checker goes through a loop body once, with the borrows that the locals hold when the loop begins. A local
-/// declared before the loop that gets a borrow of another owner (or another field of one) in the body
-/// (`t = &s2[0]`) holds it when the next iteration begins, which the pass does not see (N-46). So when the local gains
-/// a borrow that it did not hold before (`before`, `heldOwners`), it is an error in two cases:
-/// - a loop around it names the local again (`loopNamesAgain`): a statement before the assignment could copy the
-///   borrow to a local that the checker thinks borrows the old owner (`q = t`), or read it.
-/// - the loop names the new owner outside the assignment (`loopNamesOwner`): a statement before the assignment could
-///   change the owner while the local borrows it (`if i == 1: s2 = {...}`). An owner that a hidden local of the loop
-///   statement or of one around it borrows (`_iterable` of `for ys |&y|`) can not change in the loop.
+/// Reports a borrow that the local `id` gains in a loop body when the next iteration could use it unseen. The checker
+/// goes through a loop body once, with the borrows that the locals hold when the loop begins. A local declared before
+/// the loop can get a borrow of another owner (or another field of one) in the body (`t = &s2[0]`). It then holds that
+/// borrow when the next iteration begins, which the pass does not see (N-46). So a borrow that the local did not hold
+/// before the statement (`before`, `heldOwners`) is an error in two cases:
+/// - A loop around the statement names the local again (`loopNamesAgain`). A statement before the assignment could read
+///   the borrow, or copy it to a local that the checker thinks borrows the old owner (`q = t`).
+/// - The loop names the new owner outside the assignment (`loopNamesOwner`). A statement before the assignment could
+///   change the owner while the local borrows it (`if i == 1: s2 = {...}`). The exception is an owner that a hidden
+///   local of the loop statement, or of one around it, borrows (`_iterable` of `for ys |&y|`): it cannot change in the
+///   loop.
 /// `written` is the local that the statement names when it differs from `id` (`hr.b = &s` stores into the container
 /// that `hr` points into).
 pub fn checkLoopOwners(c: *cy.Chunk, id: sema.LocalId, written: sema.LocalId, before: []const HeldOwner, node: *ast.Node) !void {
@@ -500,8 +510,8 @@ pub fn checkLoopOwners(c: *cy.Chunk, id: sema.LocalId, written: sema.LocalId, be
     if (id >= c.semaBlocks.items[loop].varStart) return;
     var held = try heldOwners(c, id);
     defer held.deinit(c.alloc);
-    // Every owner that the statement gave (`prev = if (c) x else &d[0]`): one that the loop may carry does not hide
-    // another.
+    // Checks every owner that the statement gave (`prev = if (c) x else &d[0]`), so that one that the loop may carry
+    // does not hide another.
     for (held.items) |o| {
         if (heldBefore(before, o)) continue;
         try checkLoopOwner(c, id, written, o.owner, start, loop, node);
@@ -520,10 +530,10 @@ fn checkLoopOwner(c: *cy.Chunk, id: sema.LocalId, written: sema.LocalId, gained:
         const name = c.varStack.items[id].name();
         const owner_name = c.varStack.items[gained].name();
         if (try loopNamesAgain(c, b.node, id, written) and !try loopKeepsHeldBorrow(c, b, id, written, gained)) {
-            return c.reportErrorFmt("`{}` gets a borrow of `{}` in this loop that it did not hold when the loop began, and the loop uses `{}` again: the next iteration would use that borrow before the checker sees it. Declare `{}` in the loop, or keep an index or a reference (`^T`) instead.", &.{v(name), v(owner_name), v(name), v(name)}, node);
+            return c.reportErrorFmt("`{}` gets a borrow of `{}` in this loop that it did not hold when the loop began, and the loop uses `{}` again. The next iteration would use that borrow before the checker sees it. Declare `{}` in the loop, or keep an index or a reference (`^T`) instead.", &.{v(name), v(owner_name), v(name), v(name)}, node);
         }
         if (!heldByHidden(c, gained, b.varStart) and try loopNamesOwner(c, b.node, gained, node)) {
-            return c.reportErrorFmt("`{}` gets a borrow of `{}` in this loop that it did not hold when the loop began, and the loop names `{}` elsewhere: the next iteration could change `{}` before the checker sees the borrow. Declare `{}` in the loop, or keep an index or a reference (`^T`) instead.", &.{v(name), v(owner_name), v(owner_name), v(owner_name), v(name)}, node);
+            return c.reportErrorFmt("`{}` gets a borrow of `{}` in this loop that it did not hold when the loop began, and the loop names `{}` elsewhere. The next iteration could change `{}` before the checker sees the borrow. Declare `{}` in the loop, or keep an index or a reference (`^T`) instead.", &.{v(name), v(owner_name), v(owner_name), v(owner_name), v(name)}, node);
         }
     }
 }
@@ -559,13 +569,13 @@ fn followedByBreak(c: *cy.Chunk, node: *ast.Node) bool {
 
 /// Whether the borrow of `gained` that `id` gets in the loop `b` can be carried to the next iteration
 /// (`var prev ?&str = none; for xs |&x|: ...prev...; prev = x`). The single pass sees `id` without the borrow before
-/// the assignment, which is safe when:
-/// - the iterable of a loop around the assignment (`_iterable`, `heldByHidden`) borrows `gained` for the whole loop, so
-///   nothing in the loop changes or moves it;
-/// - the loop names no other local declared before it that can hold a borrow, so no statement before the assignment
-///   passes the unseen borrow to a local that outlives the iteration (`keep = prev`, `set(&&w, prev)`), and nothing
-///   points into `id` (`isPointedInto`);
-/// - in a `scope` function, `gained` is the `scope` parameter, the only owner that a returned borrow can have.
+/// the assignment. That is safe when all of these hold:
+/// - The iterable of a loop around the assignment (`_iterable`, `heldByHidden`) borrows `gained` for the whole loop, so
+///   nothing in the loop changes or moves it.
+/// - The loop names no other local declared before it that can hold a borrow, and nothing points into `id`
+///   (`isPointedInto`). So no statement before the assignment passes the unseen borrow to a local that outlives the
+///   iteration (`keep = prev`, `set(&&w, prev)`).
+/// - In a `scope` function, `gained` is the `scope` parameter, the only owner that a returned borrow can have.
 fn loopKeepsHeldBorrow(c: *cy.Chunk, b: sema.Block, id: sema.LocalId, written: sema.LocalId, gained: sema.LocalId) !bool {
     if (written != id) return false;
     // The target of a reference (`for p.* |&x|`) can be changed through another reference after the loop, which no
@@ -583,10 +593,10 @@ fn loopKeepsHeldBorrow(c: *cy.Chunk, b: sema.Block, id: sema.LocalId, written: s
     }
     const text = (try loopText(c, b.node)) orelse return false;
     defer c.alloc.free(text);
-    // The locals declared after the iterable that borrows `gained` (the captures of the loop around, `for it.tags`
-    // in `for p.items |&it|`) end with that loop, during which `gained` can not change: a copy of the borrow into
-    // them does not outlive it. `gained` itself (`self` of `for self.items |&it|`) is borrowed by the loop and can
-    // not take a borrow either.
+    // A local declared after the iterable that borrows `gained` does not count, such as the capture `it` of the loop
+    // around (`for it.tags` in `for p.items |&it|`). It ends with that loop, during which `gained` cannot change, so a
+    // copy of the borrow in it does not outlive the loop. `gained` itself (`self` of `for self.items |&it|`) does not
+    // count either: the loop borrows it, so it cannot take a borrow.
     const inner_start = firstHiddenHolder(c, gained, b.varStart);
     var k: usize = proc.varStart;
     while (k < b.varStart and k < c.varStack.items.len) : (k += 1) {
@@ -621,7 +631,7 @@ fn heldByHidden(c: *cy.Chunk, owner: sema.LocalId, var_start: usize) bool {
 }
 
 /// The source text of the loop statement `loop` with its comments and the literal parts of its strings blanked
-/// (`codeText`), or null when it can not be told.
+/// (`codeText`), or null when it cannot be told.
 fn loopText(c: *cy.Chunk, loop: *ast.Node) !?[]u8 {
     const src = c.compiler.chunks.items[loop.src()].src;
     const start = loop.pos();
@@ -706,8 +716,8 @@ pub fn codeText(text: []u8) void {
     }
 }
 
-/// Blanks the single-line string that starts at `start` (a quote) inside an interpolation, its own interpolations
-/// kept, and returns the index after it.
+/// Blanks the single-line string that starts at `start` (a quote) inside an interpolation, and returns the index after
+/// it. The interpolations of the string itself are kept.
 fn blankString(text: []u8, start: usize) usize {
     const q = text[start];
     var i = start + 1;
@@ -741,8 +751,8 @@ fn blankString(text: []u8, start: usize) usize {
     return i;
 }
 
-/// How many times the code `text` (`codeText`) names the local `name`. A field name of a literal (`P{hit=1}`) is no
-/// name of a local.
+/// How many times the code `text` (`codeText`) names the local `name`. The field name of a literal (`P{hit=1}`) does
+/// not count.
 fn countCodeNames(text: []const u8, name: []const u8) usize {
     var n: usize = 0;
     var pos: usize = 0;
@@ -787,7 +797,7 @@ fn isLiteralFieldName(text: []const u8, start: usize, end: usize) bool {
 }
 
 /// Whether the loop statement `loop` names the local `id` (or `written`) more than once, or another local points into
-/// it (`isPointedInto`), or this can not be told.
+/// `id` (`isPointedInto`). Also true when this cannot be told.
 fn loopNamesAgain(c: *cy.Chunk, loop: *ast.Node, id: sema.LocalId, written: sema.LocalId) !bool {
     if (isPointedInto(c, id)) return true;
     const text = (try loopText(c, loop)) orelse return true;
@@ -799,8 +809,8 @@ fn loopNamesAgain(c: *cy.Chunk, loop: *ast.Node, id: sema.LocalId, written: sema
     return n > 1;
 }
 
-/// Whether the loop statement `loop` names the local `owner` outside the expression `node` that gave the borrow, or
-/// this can not be told.
+/// Whether the loop statement `loop` names the local `owner` outside the expression `node` that gave the borrow. Also
+/// true when this cannot be told.
 fn loopNamesOwner(c: *cy.Chunk, loop: *ast.Node, owner: sema.LocalId, node: *ast.Node) !bool {
     const text = (try loopText(c, loop)) orelse return true;
     defer c.alloc.free(text);
@@ -835,7 +845,7 @@ fn addBorrowLoan(c: *cy.Chunk, local: sema.LocalId, owner: sema.LocalId, ex: boo
 }
 
 /// Forgets the loans of the locals from `var_start` on, which are removed without `unbindBorrowLocal` (the end of a
-/// function, a failed match). Their owners are removed with them or were not counted for good.
+/// function, a failed match). An owner below `var_start` stays, so the loan is taken off its borrow count.
 pub fn truncateBorrowLoans(c: *cy.Chunk, var_start: usize) void {
     var i: usize = 0;
     while (i < c.borrow_loans.items.len) {
@@ -872,18 +882,18 @@ fn dropBorrowLoans(c: *cy.Chunk, local: sema.LocalId) void {
     }
 }
 
-/// A borrow that is stored in a field or an element of a local (`h.r = &&f`) is a loan of the value that has the
-/// field, until that value goes out of scope.
+/// Records the borrow `right` that is stored in a field or an element of a local (`h.r = &&f`) as a loan of the value
+/// that has the field. The loan lasts until that value goes out of scope.
 pub fn addFieldBorrowLoan(c: *cy.Chunk, left: sema.ExprResult, right: sema.ExprResult) !void {
     if (!right.type.info.borrow_only) return;
-    // Like a local (`checkBindBorrow`) and a literal (`W{p=&G.xs[0]}`), a field keeps no borrow into a list that a
-    // global holds: `w.p = &G.xs[0]`.
+    // A field keeps no borrow into a list that a global holds (`w.p = &G.xs[0]`), like a local (`checkBindBorrow`) and
+    // a literal (`W{p=&G.xs[0]}`).
     if (borrowsIntoGlobalBuffer(c, right.ir)) return reportGlobalBufferBorrow(c, right.ir.node);
     const owner = borrowOwner(c, right) orelse {
         // A borrow of a global has no owner to count, but the place is marked while the local keeps it
         // (`setp(&&w, &G)` writes `&G` into `w.p`, N-53).
         var target = left.recParentLocal() orelse return;
-        // Through a local borrow (`o := &&w; o.p = &G`, also `o := &&out.*`): the value that it points into keeps it.
+        // Through a local borrow (`o := &&w; o.p = &G`, also `o := &&out.*`), the value that `o` points into keeps it.
         var hops: usize = 0;
         var unknown = false;
         while (isBorrowLocal(c, target) and !c.varStack.items[target].inner.local.isParam) : (hops += 1) {
@@ -897,12 +907,12 @@ pub fn addFieldBorrowLoan(c: *cy.Chunk, left: sema.ExprResult, right: sema.ExprR
             target = next;
         }
         if (unknown or isBorrowLocal(c, target)) {
-            // Through a borrow parameter (`out.p = &G` of `out &&WH`) the caller keeps it, but sees no `&G` to mark,
-            // as for `return &G` (N-53).
+            // Through a borrow parameter (`out.p = &G` of `out &&WH`) the caller keeps the borrow, but sees no `&G` to
+            // mark, as for `return &G` (N-53).
             const right_ir = cy.sema_assign.multiOrigIr(c, right);
             if (borrowsGlobalPlace(c, right_ir) and storesManagedGlobal(right_ir)) {
                 const name = c.varStack.items[target].name();
-                return c.reportErrorFmt("`{}` would keep a borrow of a global that manages memory for the caller, which can not check it. Take the borrow as an argument (`set(&&w, &G)`) instead.", &.{v(name)}, right_ir.node);
+                return c.reportErrorFmt("`{}` would keep a borrow of a global that manages memory for the caller, but the caller cannot check it. Take the borrow as an argument (`set(&&w, &G)`) instead.", &.{v(name)}, right_ir.node);
             }
             return;
         }
@@ -955,9 +965,11 @@ fn addPlaceTarget(c: *cy.Chunk, local: sema.LocalId, target: sema.LocalId) !void
 }
 
 /// Records for `holder` the locals that a value read from or through `from` can point into
-/// (`Chunk.borrow_place_targets`): with `self_` `from` itself (a borrow of a place in it), the locals that `from`
-/// points into (`Local.borrow_via`), and the targets of the borrows of places that each of them holds. A copy (`h`,
-/// `h.b`) points where the borrows of `from` point, not into `from`.
+/// (`Chunk.borrow_place_targets`):
+/// - `from` itself with `self_`, which is set for a borrow of a place in `from`. A copy (`h`, `h.b`) points where the
+///   borrows of `from` point, not into `from`.
+/// - the locals that `from` points into (`Local.borrow_via`)
+/// - the targets of the borrows of places that `from` and each of those locals hold
 fn addPlaceTargets(c: *cy.Chunk, holder: sema.LocalId, from: sema.LocalId, self_: bool) !void {
     if (self_) try addPlaceTarget(c, holder, from);
     var cur = from;
@@ -1008,8 +1020,9 @@ fn dropPlaceTargets(c: *cy.Chunk, local: sema.LocalId) void {
     }
 }
 
-/// A copy of a borrow container that is read from the local `from` (`r = h`, the element that `for xs |p|` copies)
-/// keeps the other owners that `from` lends from (`BorrowLoan`), and those of the containers it was read through.
+/// Gives the local `var_idx`, which holds a copy of a borrow container that is read from the local `from` (`r = h`, the
+/// element that `for xs |p|` copies), the other owners that `from` lends from (`BorrowLoan`). Those of the containers
+/// that `from` was read through are added too.
 fn copyBorrowLoans(c: *cy.Chunk, var_idx: sema.LocalId, owner: sema.LocalId, from: sema.LocalId) !void {
     var cur = from;
     var depth: usize = 0;
@@ -1083,11 +1096,12 @@ pub fn bindBorrowLocal(c: *cy.Chunk, var_idx: sema.LocalId, init: sema.ExprResul
     }
 }
 
-/// Whether a live local other than `local` can point into it: a borrow of it or of a place in it (`hr := &h`,
-/// `Local.borrow_via`), a value that holds a borrow of a place in it or in a local that points into it
-/// (`Local.borrow_places`, `Chunk.borrow_place_targets`), or a value that borrows it besides its `parent_local`
-/// (`g.p = &w`, `g.set(&w)`: `Chunk.borrow_loans`). Used by the non-lexical end of the borrows of `local`
-/// (`sema_stmt.endBorrowsAfter`).
+/// Whether a live local other than `local` can point into it. Such a local holds one of these:
+/// - a borrow of `local` or of a place in it (`hr := &h`, `Local.borrow_via`)
+/// - a value with a borrow of a place in `local` or in a local that points into it (`Local.borrow_places`,
+///   `Chunk.borrow_place_targets`)
+/// - a value that borrows `local` besides its `parent_local` (`g.p = &w`, `g.set(&w)`: `Chunk.borrow_loans`)
+/// Used by the non-lexical end of the borrows of `local` (`sema_stmt.endBorrowsAfter`).
 pub fn isPointedInto(c: *cy.Chunk, local: sema.LocalId) bool {
     for (c.borrow_loans.items) |loan| {
         if (loan.local != local and viaReaches(c, loan.owner, local)) return true;
@@ -1108,8 +1122,8 @@ pub fn isPointedInto(c: *cy.Chunk, local: sema.LocalId) bool {
     return false;
 }
 
-/// Whether `local` is `start` or a local that `start` points into (`Local.borrow_via`). A chain that is too long to
-/// follow counts.
+/// Whether `local` is `start` or a local that `start` points into (`Local.borrow_via`). Also true for a chain that is
+/// too long to follow.
 fn viaReaches(c: *cy.Chunk, start: sema.LocalId, local: sema.LocalId) bool {
     var cur = start;
     var depth: usize = 0;
@@ -1142,11 +1156,10 @@ pub fn unbindBorrowLocal(c: *cy.Chunk, local: *sema.Local) void {
     local.borrow_places = false;
 }
 
-/// The field of the owner that `expr` reads or points into: a field index, `borrow_field_whole` when it is the whole
-/// value of the owner, or `borrow_field_unknown`.
-/// A borrow that is alive while the rest of an expression is analyzed: an argument of a call, the left side of `==`,
-/// a borrow field of a literal (`Chunk.call_arg_borrows`). A later operand can not move what it borrows, and can not
-/// change the local that it borrows into the memory of (`two(&xs[0], grow(&&xs))`).
+/// A borrow that is alive while the rest of an expression is analyzed: an argument of a call, the left side of `==`, a
+/// borrow field of a literal (`Chunk.call_arg_borrows`). A later operand cannot move what is borrowed. When the borrow
+/// points into memory that the local manages, a later operand cannot change the local either
+/// (`two(&xs[0], grow(&&xs))`).
 pub const HeldBorrow = struct {
     local: sema.LocalId,
     /// The field of `local` that it borrows, `borrow_field_whole` or `borrow_field_unknown`.
@@ -1156,8 +1169,9 @@ pub const HeldBorrow = struct {
     into: bool,
     /// The receiver of a method call, whose place is found after the arguments (`sema_move.seqPushPlaceKeys`).
     receiver: bool,
-    /// A receiver that sees a change by a later argument by design (`checkOuterHeld`): an exclusive one only changes
-    /// the place (`xs.append(xs.pop().?)`), and that of an index assignment writes after the right side (`xs[0] = g(&&xs)`).
+    /// A receiver that sees a change by a later argument by design (`checkOuterHeld`). An exclusive receiver only
+    /// changes the place (`xs.append(xs.pop().?)`), and the receiver of an index assignment writes after the right side
+    /// (`xs[0] = g(&&xs)`).
     sees_change: bool = false,
     node: *ast.Node,
 };
@@ -1195,20 +1209,20 @@ pub fn heldBorrowOf(c: *cy.Chunk, local: sema.LocalId, field: u16) ?HeldBorrow {
     return null;
 }
 
-/// A text of a borrow node without its `&` or `&&`.
-/// An exclusive borrow of `owner` (its field `field`) can not be made while the receiver or an earlier argument of an
-/// outer call, the left side of `==` or a field of a literal still borrows the same place (`v.add(reset(&&v))`,
-/// `r2(&v, v.bump())`, `self.v.add(self.zap())`): that borrower would read the place after the change (findings N-39).
-/// An exclusive receiver (`xs.append(xs.pop().?)`) only changes the place, the receiver of an index assignment
-/// (`xs[0] = g(&&xs)`) and one inside a container (`m['a'].append(rm(&&m))`) are looked up after the arguments: they
-/// see the change by design.
+/// Reports an exclusive borrow of `owner` (its field `field`) that is made while an outer expression still borrows the
+/// same place: the receiver or an earlier argument of an outer call, the left side of `==` or a field of a literal
+/// (`v.add(reset(&&v))`, `r2(&v, v.bump())`, `self.v.add(self.zap())`). That borrower would read the place after the
+/// change (findings N-39). These receivers see the change by design and are allowed:
+/// - An exclusive receiver (`xs.append(xs.pop().?)`) only changes the place.
+/// - The receiver of an index assignment (`xs[0] = g(&&xs)`) and one inside a container (`m['a'].append(rm(&&m))`) are
+///   looked up after the arguments.
 pub fn checkOuterHeld(c: *cy.Chunk, owner: sema.LocalId, field: u16, node: *ast.Node) !void {
     for (c.call_arg_borrows.items[0..@min(c.call_arg_borrows_call, c.call_arg_borrows.items.len)]) |h| {
         if (h.local != owner) continue;
         if (h.receiver and (h.into or h.sees_change)) continue;
         if (h.field < sema.borrow_field_whole and field < sema.borrow_field_whole and h.field != field) continue;
         const what: []const u8 = if (h.receiver) "the receiver " else "";
-        return c.reportErrorFmt("Cannot borrow `{}` exclusively while {}`{}` is still borrowed in this expression: it would see the change. Assign the inner call to a local first.", &.{v(trimBorrowText(c.nodeString(node))), v(what), v(heldBorrowName(c, h))}, node);
+        return c.reportErrorFmt("Cannot borrow `{}` exclusively while {}`{}` is still borrowed in this expression, because that borrow would see the change. Assign the inner call to a local first.", &.{v(trimBorrowText(c.nodeString(node))), v(what), v(heldBorrowName(c, h))}, node);
     }
 }
 
@@ -1216,12 +1230,15 @@ pub fn heldBorrowName(c: *cy.Chunk, h: HeldBorrow) []const u8 {
     return trimBorrowText(c.nodeString(h.node));
 }
 
+/// The text of a borrow node without its `&` or `&&`.
 fn trimBorrowText(text: []const u8) []const u8 {
     var s = text;
     while (s.len > 0 and s[0] == '&') s = s[1..];
     return s;
 }
 
+/// The field of the owner that `expr` reads or points into: a field index, `borrow_field_whole` when it is the whole
+/// value of the owner, or `borrow_field_unknown`.
 pub fn borrowField(c: *cy.Chunk, expr: sema.ExprResult) u16 {
     var inline_: bool = undefined;
     return borrowField2(c, expr, &inline_);
@@ -1296,10 +1313,12 @@ pub fn readThroughShared(expr: *ir.Expr) bool {
     }
 }
 
-/// Whether the place `expr` is reached through a shared borrow: `self.xs` of `self &Foo`, `f.*` of `f &[]int`,
-/// `self.items[i].name` (the borrow that `@index_addr` returns comes from its receiver). What is behind a pointer
-/// (`self.node.xs` of `node ^Node`) is reached through the pointer, which is not a borrow. An element of a span
-/// (`xs[0]` of `xs [&]T`) is reached through the shared borrow that the span is.
+/// How a place is reached (`placeThroughShared`): through a shared borrow, through a span, or through neither.
+/// - `borrow`: `self.xs` of `self &Foo`, `f.*` of `f &[]int`, `self.items[i].name` (the borrow that `@index_addr`
+///   returns comes from its receiver).
+/// - `span`: an element of a span (`xs[0]` of `xs [&]T`), which is reached through the shared borrow that the span is.
+/// - `none`: any other place, also one behind a pointer (`self.node.xs` of `node ^Node`), which is reached through the
+///   pointer and not through a borrow.
 const SharedPlace = enum { none, borrow, span };
 
 /// What the place passed to `placeThroughShared` is.
@@ -1311,6 +1330,10 @@ const PlaceRole = enum {
     container,
 };
 
+/// Returns how the place `expr` is reached (`SharedPlace`). The path is followed from the place toward its root and
+/// ends at the first shared borrow, span or pointer. `role` tells whether a span at `expr` itself counts. At a call
+/// that returns a borrow, the path goes on with the first argument, which is usually the owner of that borrow. The
+/// other arguments are not followed.
 fn placeThroughShared(c: *cy.Chunk, expr: *ir.Expr, role: PlaceRole) SharedPlace {
     var cur = expr;
     // Whether `cur` is a value that the place is inside of, not the place itself.
@@ -1322,7 +1345,7 @@ fn placeThroughShared(c: *cy.Chunk, expr: *ir.Expr, role: PlaceRole) SharedPlace
                 continue;
             },
             .call => {
-                // A borrow that a function returns points into what its first argument borrows.
+                // Only the first argument is followed, the usual owner of a borrow that a function returns.
                 const call = cur.cast(.call);
                 // The elements of a span that a call returns (`G.es.span()[0] = v`, `h.elems()[0] = v`, N-55).
                 if (inside and isSpanType(c, cur.type)) return .span;
@@ -1358,14 +1381,17 @@ fn placeThroughShared(c: *cy.Chunk, expr: *ir.Expr, role: PlaceRole) SharedPlace
     }
 }
 
-/// A shared borrow gives no access that frees or moves what is behind it: another shared borrow of the same owner
-/// can point into it (`s := &f.xs[0]` next to the `&f` that a method received).
-/// A method with a `&&T` receiver called on a raw pointer to the value: the element pointer of a span
-/// (`xs[0].append(1)` of `xs [&][]int`) is reached through the span.
+/// Checks `rec`, the receiver of a method with a `&&T` receiver, when it is a raw pointer to the value. It is an error
+/// when the pointer is the address of a place behind a shared borrow, or of an element of a span (`xs[0].append(1)` of
+/// `xs [&][]int`). See `checkNoWriteThroughShared`.
 pub fn checkExclusiveReceiver(c: *cy.Chunk, rec: *ir.Expr, node: *ast.Node) !void {
     return checkNoWriteThroughShared(c, rec, "borrow exclusively", node);
 }
 
+/// Reports an access to `place` that can free or move its value, when the place is reached through a shared borrow or
+/// a span (`placeThroughShared`). Another shared borrow of the same owner can point into the value (`s := &f.xs[0]`
+/// next to the `&f` that a method received). A span at `place` itself is the span value, not its elements
+/// (`PlaceRole.target`). `what` names the access in the message.
 fn checkNoWriteThroughShared(c: *cy.Chunk, place: *ir.Expr, comptime what: []const u8, node: *ast.Node) !void {
     return checkNoAccessThroughShared(c, place, .target, what, node);
 }
@@ -1421,10 +1447,11 @@ fn borrowAlias(c: *cy.Chunk, local: sema.LocalId) sema.LocalId {
     return if (alias != cy.NullId) alias else local;
 }
 
-/// A local can not start to hold a borrow that conflicts with the one that another local holds. A borrow taken through
-/// a local that is a borrow (`&r.xs[0]` of `r := &&f`, `r.first()`) passes `otherBorrows` as a reborrow, which is sound
-/// only while it lasts no longer than its statement. Kept in a local it would live next to `r`, and `r` could free what
-/// it points to. Call before `bindBorrowLocal`, when the local holds no borrow.
+/// Checks that the borrow `init`, which the local `var_idx` starts to hold, does not conflict with one that another
+/// local holds. A borrow taken through a local that is a borrow (`&r.xs[0]` of `r := &&f`, `r.first()`) passes
+/// `otherBorrows` as a reborrow, which is sound only while it lasts no longer than its statement. Kept in a local it
+/// would live next to `r`, and `r` could free what it points to. Call this before `bindBorrowLocal`, when the local
+/// holds no borrow.
 pub fn checkBindBorrow(c: *cy.Chunk, var_idx: sema.LocalId, init: sema.ExprResult, node: *ast.Node) !void {
     const decl_t = c.varStack.items[var_idx].decl_t;
     if (!decl_t.info.borrow_only) return;
@@ -1448,7 +1475,7 @@ pub fn checkBindBorrow(c: *cy.Chunk, var_idx: sema.LocalId, init: sema.ExprResul
 
 /// The borrow counts of the owner of `local`, without the binding of `local` itself. A borrow taken through a local that
 /// holds a borrow (`r := &&f`, a borrow container such as `h := Holder{r=&&f}`) reborrows from it, so its own binding is
-/// no conflict. The reborrow can not be kept in a local (`checkBindBorrow`).
+/// no conflict. The reborrow cannot be kept in a local (`checkBindBorrow`).
 fn otherBorrows(c: *cy.Chunk, local: sema.LocalId) struct { owner: sema.LocalId, shared: u8, ex: u8 } {
     const owner = borrowOwnerOf(c, local);
     var shared = c.varStack.items[owner].active_borrows;
@@ -1465,7 +1492,7 @@ pub fn checkSharedBorrowOf(c: *cy.Chunk, local: sema.LocalId, node: *ast.Node) !
     const b = otherBorrows(c, local);
     if (b.ex > 0) {
         const name = c.varStack.items[b.owner].name();
-        return c.reportErrorFmt("Cannot borrow `{}`. There is an active exclusive borrow to it.", &.{v(name)}, node);
+        return c.reportErrorFmt("Cannot borrow `{}` while an exclusive borrow of it is alive.", &.{v(name)}, node);
     }
 }
 
@@ -1483,7 +1510,7 @@ pub fn checkExclusiveBorrowOfField(c: *cy.Chunk, local: sema.LocalId, field: u16
         if (loan.local != local) continue;
         const owner = c.varStack.items[loan.owner];
         if (@as(usize, owner.active_borrows) + owner.active_ex_borrows > 1) {
-            return c.reportErrorFmt("Expected exclusive access. There is another active borrow to `{}`.", &.{v(owner.name())}, node);
+            return c.reportErrorFmt("This needs exclusive access to `{}`, but another borrow of it is alive.", &.{v(owner.name())}, node);
         }
     }
     const b = otherBorrows(c, local);
@@ -1493,8 +1520,8 @@ pub fn checkExclusiveBorrowOfField(c: *cy.Chunk, local: sema.LocalId, field: u16
     // the borrow), when `local` was read through it (a borrow container), or when it points into another field.
     var left: usize = @as(usize, b.shared) + b.ex;
     const alias = borrowAlias(c, local);
-    // The owner is a local that the lambda captured a copy of (`sema_expr.semaCaptured`): only the lambda's locals
-    // borrow the copy.
+    // When the lambda captured a copy of the owner (`sema_expr.semaCaptured`), only the lambda's locals borrow the
+    // copy.
     const start: usize = if (b.owner < c.proc().varStart) c.proc().varStart else 0;
     for (c.varStack.items[start..], start..) |other, i| {
         if (i == local or other.parent_local != b.owner) continue;
@@ -1511,7 +1538,7 @@ pub fn checkExclusiveBorrowOfField(c: *cy.Chunk, local: sema.LocalId, field: u16
         if (left == 0) return;
     }
     const name = c.varStack.items[b.owner].name();
-    return c.reportErrorFmt("Expected exclusive access. There is another active borrow to `{}`.", &.{v(name)}, node);
+    return c.reportErrorFmt("This needs exclusive access to `{}`, but another borrow of it is alive.", &.{v(name)}, node);
 }
 
 /// Whether the borrow of `local` was read through the borrow container `via`.
@@ -1527,7 +1554,7 @@ fn isBorrowVia(c: *cy.Chunk, local: sema.LocalId, via: sema.LocalId) bool {
 pub fn checkSharedBorrow(c: *cy.Chunk, owner: sema.LocalId, node: *ast.Node) !void {
     if (c.varStack.items[owner].active_ex_borrows > 0) {
         const name = c.varStack.items[owner].name();
-        return c.reportErrorFmt("Cannot borrow `{}`. There is an active exclusive borrow to it.", &.{v(name)}, node);
+        return c.reportErrorFmt("Cannot borrow `{}` while an exclusive borrow of it is alive.", &.{v(name)}, node);
     }
 }
 
@@ -1535,13 +1562,13 @@ pub fn checkSharedBorrow(c: *cy.Chunk, owner: sema.LocalId, node: *ast.Node) !vo
 pub fn checkExclusiveBorrow(c: *cy.Chunk, owner: sema.LocalId, node: *ast.Node) !void {
     const local = c.varStack.items[owner];
     if (local.active_borrows > 0 or local.active_ex_borrows > 0) {
-        return c.reportErrorFmt("Expected exclusive access. There is another active borrow to `{}`.", &.{v(local.name())}, node);
+        return c.reportErrorFmt("This needs exclusive access to `{}`, but another borrow of it is alive.", &.{v(local.name())}, node);
     }
 }
 
-/// An assignment that destructs the old value of a field or an element of `left` frees what a borrow in another local
-/// can point to (`s := &g.xs[0]` then `g.xs = {7}`), so it needs the same access as an exclusive borrow. A value that
-/// is not managed is written in place, and a borrow of it reads the new value (`c := &x`, `x = 7`, `c.*`).
+/// Checks an assignment that destructs the old value of a field or an element of `left`. It frees what a borrow in
+/// another local can point to (`s := &g.xs[0]` then `g.xs = {7}`), so it needs the same access as an exclusive borrow.
+/// A value that is not managed is written in place, and a borrow of it reads the new value (`c := &x`, `x = 7`, `c.*`).
 pub fn checkWriteAccess(c: *cy.Chunk, left: sema.ExprResult, node: *ast.Node) !void {
     return checkFieldWriteAccess(c, left, null, node);
 }
@@ -1557,7 +1584,7 @@ pub fn checkFieldWriteAccess(c: *cy.Chunk, left: sema.ExprResult, field_idx: ?u1
     return checkExclusiveBorrowOfField(c, local, field, true, node);
 }
 
-/// A borrow assigned to a local can not come from a value that dies before the local does.
+/// Checks that a borrow assigned to a local does not come from a value that dies before the local does.
 pub fn checkBorrowOutlives(c: *cy.Chunk, var_idx: sema.LocalId, right: sema.ExprResult, node: *ast.Node) !void {
     if (!c.varStack.items[var_idx].decl_t.info.borrow_only) return;
     const owner = borrowOwner(c, right) orelse return;
@@ -1567,15 +1594,15 @@ pub fn checkBorrowOutlives(c: *cy.Chunk, var_idx: sema.LocalId, right: sema.Expr
     return checkViaOutlives(c, var_idx, right, false, node);
 }
 
-/// The other owners that the local or the value `target` borrows from when it takes a value with the owner `owner`:
-/// the owners that the statement notes (`noteBorrowValue`) and those that the local `from` lends from
-/// (`copyBorrowLoans`). `field` checks them with `checkFieldOwner`.
+/// Checks the other owners that the local or the value `target` borrows from when it takes a value with the owner
+/// `owner`. These are the owners that the statement notes (`noteBorrowValue`) and those that the local `from` lends
+/// from (`copyBorrowLoans`). `field` checks them with `checkFieldOwner`.
 fn checkOtherOwners(c: *cy.Chunk, target: sema.LocalId, owner: sema.LocalId, from_: ?sema.LocalId, field: bool,
     node: *ast.Node) !void {
     for (c.borrow_pending.items[c.borrow_pending_start..]) |p| {
         if (p.owner >= c.varStack.items.len) continue;
         if (p.place) {
-            // A part that points into a local that holds borrows (`H{b=&w.x}`) can not outlive that local.
+            // A part that points into a local that holds borrows (`H{b=&w.x}`) cannot outlive that local.
             try checkPlaces(c, target, p.owner, field, node);
             continue;
         }
@@ -1601,19 +1628,22 @@ fn checkOtherOwner(c: *cy.Chunk, target: sema.LocalId, owner: sema.LocalId, fiel
     return checkOwnerOutlives(c, target, owner, node);
 }
 
-/// A borrow that is read through a borrow container (`&&h`, `&h.r.xs[0]` of `h := Holder{r=&&f}`) can point to the
-/// container, so it can not outlive the container either. A copy of the container (`h2 = h`) or a copy of a borrow that
-/// is read out of it (`h.b`) does not point to it, unless the container can hold a borrow of a place in another
-/// container (`h := H{b=&w.x}`, `localPlaceFree`). Then the copy can not outlive the container, and the container can
-/// not outlive the place, so the copy can not outlive the place either. A borrow that is read through a borrow local
-/// (`&hr.b`, `hr` of `hr := &h`) points into the container that the local points into (`Local.borrow_via`).
+/// Checks that `target` does not outlive the containers that the value `right` can point to:
+/// - A borrow that is read through a borrow container (`&&h`, `&h.r.xs[0]` of `h := Holder{r=&&f}`) can point to the
+///   container, so it cannot outlive the container.
+/// - A copy of the container (`h2 = h`) or a copy of a borrow that is read out of it (`h.b`) does not point to it and
+///   can outlive it. The exception is a container that can hold a borrow of a place in another container
+///   (`h := H{b=&w.x}`, `localPlaceFree`). Then the copy cannot outlive the container, and the container cannot outlive
+///   the place, so the copy cannot outlive the place either.
+/// - A borrow that is read through a borrow local (`&hr.b`, `hr` of `hr := &h`) points into the container that the
+///   local points into (`Local.borrow_via`).
 fn checkViaOutlives(c: *cy.Chunk, target: sema.LocalId, right: sema.ExprResult, field: bool, node: *ast.Node) !void {
     const start = placeStart(c, right) orelse return;
     return checkPlaces(c, target, start, field, node);
 }
 
-/// The local from which on the locals that the value `expr` can point into are found (`checkPlaces`), or null when the
-/// value points only into its owners.
+/// Returns the local where the search for the locals that the value `expr` can point into starts (`checkPlaces`), or
+/// null when the value points only into its owners.
 fn placeStart(c: *cy.Chunk, expr: sema.ExprResult) ?sema.LocalId {
     const from = expr.recParentLocal() orelse return null;
     if (expr.resType == .value_local) return if (localPlaceFree(c, from)) null else from;
@@ -1625,8 +1655,8 @@ fn placeStart(c: *cy.Chunk, expr: sema.ExprResult) ?sema.LocalId {
 
 /// `placeStart` for a copy of a borrow that is read out of memory that the local `from` reaches. The copy points where
 /// the borrows that are stored there point: into the owners of the container, or also into the places of a container
-/// that can hold them (`localPlaceFree`). A borrow local is followed to the container that it points into, and with
-/// `spans` a span (`xs[..1]`) too.
+/// that can hold them (`localPlaceFree`). A borrow local is followed to the container that it points into. With
+/// `spans`, a span (`xs[..1]`) is followed too.
 fn copyOutStart(c: *cy.Chunk, from: sema.LocalId, spans: bool) ?sema.LocalId {
     var cur = from;
     var depth: usize = 0;
@@ -1641,10 +1671,11 @@ fn copyOutStart(c: *cy.Chunk, from: sema.LocalId, spans: bool) ?sema.LocalId {
     return if (localPlaceFree(c, cur)) null else cur;
 }
 
-/// An unwrap capture `|q|` copies the payload of the option `opt`. When the option is a copy of a local or is read out
-/// of a container (`if o |q|`, `if h.o |q|`), or `elem_of` is the local that a `for` loop reads the elements of a
-/// vector or a span through (`for xs |p|`), the payload points where the option or the elements point, not into the
-/// local, and the capture can outlive the local (`placeStart`).
+/// Records where an unwrap capture `|q|` points when it copies the payload of the option `opt`. The payload points
+/// where the option or the elements point, not into the local that it is read from, so the capture can outlive that
+/// local (`placeStart`). There are two such cases:
+/// - The option is a copy of a local or is read out of a container (`if o |q|`, `if h.o |q|`).
+/// - `elem_of` is the local that a `for` loop reads the elements of a vector or a span through (`for xs |p|`).
 pub fn bindCaptureCopy(c: *cy.Chunk, capture: sema.LocalId, opt: sema.ExprResult, elem_of: ?sema.LocalId) !void {
     const l = &c.varStack.items[capture];
     if (l.parent_local == cy.NullId or l.decl_t.info.ex_borrow) return;
@@ -1661,8 +1692,8 @@ pub fn bindCaptureCopy(c: *cy.Chunk, capture: sema.LocalId, opt: sema.ExprResult
 }
 
 /// Checks that `target` does not outlive the locals that a value read from or through `start` can point into: `start`
-/// and the containers that it was read through (`Local.borrow_via`). A borrow local is no place itself, it points into
-/// its owner or its container. `field` checks them with `checkFieldOwner`.
+/// and the containers that it was read through (`Local.borrow_via`). A borrow local is not a place itself. It points
+/// into its owner or its container. `field` checks them with `checkFieldOwner`.
 fn checkPlaces(c: *cy.Chunk, target: sema.LocalId, start: sema.LocalId, field: bool, node: *ast.Node) !void {
     var cur = start;
     var depth: usize = 0;
@@ -1704,9 +1735,9 @@ fn checkFieldOwner(c: *cy.Chunk, root: sema.LocalId, owner: sema.LocalId, node: 
                 // end before it: the caller knows only that the value can borrow the `scope` argument
                 // (`sema_func.ArgBorrows.lendScopeArg`).
                 if (owner_local.lifetime.kind == .temp) {
-                    return c.reportError("The result can not borrow from a temporary value.", node);
+                    return c.reportError("The result cannot borrow from a temporary value.", node);
                 }
-                return c.reportErrorFmt("The value behind `{}` can not outlive `{}`.", &.{v(root_local.name()), v(owner_local.name())}, node);
+                return c.reportErrorFmt("The value behind `{}` cannot outlive `{}`.", &.{v(root_local.name()), v(owner_local.name())}, node);
             },
             else => {},
         }
@@ -1731,18 +1762,18 @@ fn checkOwnerOutlives(c: *cy.Chunk, var_idx: sema.LocalId, owner: sema.LocalId, 
     const owner_local = c.varStack.items[owner];
     const local = c.varStack.items[var_idx];
     if (owner_local.lifetime.kind == .temp) {
-        return c.reportError("The result can not borrow from a temporary value.", node);
+        return c.reportError("The result cannot borrow from a temporary value.", node);
     }
     if (owner_local.lifetime.kind == .block and local.lifetime.kind == .block and
         owner_local.lifetime.block_depth > local.lifetime.block_depth) {
-        return c.reportErrorFmt("`{}` can not outlive `{}`.", &.{v(local.name()), v(owner_local.name())}, node);
+        return c.reportErrorFmt("`{}` cannot outlive `{}`.", &.{v(local.name()), v(owner_local.name())}, node);
     }
 }
 
-/// A constant is expanded at each use, so `C.inc()` of a `fn (&&P) inc` and `&&C` would change a temporary copy, like
-/// an assignment to a part of it (`sema_assign.checkConstPart`). `place_n` is the expression that is borrowed. A place
-/// through a pointer that the constant holds (`C.p.*`) is not part of the copy. An element of a vector in it
-/// (`C.v[0]`) is.
+/// Reports an exclusive borrow of a constant or of a part of one. A constant is expanded at each use, so `C.inc()` of a
+/// `fn (&&P) inc` and `&&C` would change a temporary copy, like an assignment to a part of it
+/// (`sema_assign.checkConstPart`). `place_n` is the expression that is borrowed. An element of a vector in the constant
+/// (`C.v[0]`) is part of the copy. A place through a pointer that the constant holds (`C.p.*`) is not.
 pub fn checkExBorrowConst(c: *cy.Chunk, place: sema.ExprResult, place_n: *ast.Node) !void {
     var cur = place.ir;
     while (true) {
@@ -1789,7 +1820,8 @@ pub fn checkExBorrowConst(c: *cy.Chunk, place: sema.ExprResult, place_n: *ast.No
     }
     if (root.type() != .ident) return;
     var name = root.cast(.ident).name.slice();
-    // The place was looked up already: no second use of a local (`sema_stmt.countScopeNameUse`) or reference.
+    // The place was looked up already. This lookup does not count as a second use of a local
+    // (`sema_stmt.countScopeNameUse`) or a second reference.
     const res = try cy.sema_local.lookupIdent2(c, name, root);
     if (res != .static) return;
     // A constant of a module or a type (`m.C`, `T.C`). `path` holds only the names since the last index: a constant is
@@ -1805,7 +1837,7 @@ pub fn checkExBorrowConst(c: *cy.Chunk, place: sema.ExprResult, place_n: *ast.No
         whole = len == 0 and wholePlace(place_n, next_n);
     }
     const part = if (whole) "" else "a part of ";
-    return c.reportErrorFmt("Cannot exclusively borrow {}the constant `{}`. It is copied at each use; declare it with `global` to change it.", &.{v(part), v(name)}, place_n);
+    return c.reportErrorFmt("Cannot exclusively borrow {}the constant `{}`, which is copied at each use. Declare it with `global` to change it.", &.{v(part), v(name)}, place_n);
 }
 
 /// Whether `place_n` is the access that ends with the name `last` (`m.C`, `(m.C)`), not a part of what it names.
@@ -1835,7 +1867,7 @@ pub fn sema_ex_borrow2(c: *cy.Chunk, child: sema.ExprResult, ex_borrow_t: *cy.Ty
         }
         if (try holdRefTarget(c, eff_child.ir, node)) |id| break :hold id;
         if (globalPlaceRoot(eff_child.ir)) |global_ir| {
-            // A global lives until the program ends, so a borrow of a place in its own memory can not dangle. A
+            // A global lives until the program ends, so a borrow of a place in its own memory cannot dangle. A
             // function that holds the borrow can still reach the global by its name, so only a value that owns no
             // memory is lent: an assignment to the global then frees nothing that the borrow points into.
             if (!eff_child.type.isManaged() and !eff_child.type.info.borrow_only) {
@@ -1849,31 +1881,31 @@ pub fn sema_ex_borrow2(c: *cy.Chunk, child: sema.ExprResult, ex_borrow_t: *cy.Ty
             return reportGlobalExBorrow(c, global_ir, eff_child.type, node);
         }
         if (borrowsIntoGlobalBuffer(c, eff_child.ir)) {
-            // A type without an empty value can not be taken out for the call (`sema_move.takeGlobal`).
+            // A type without an empty value cannot be taken out for the call (`sema_move.takeGlobal`).
             const place = c.nodeString(node);
-            return c.reportErrorFmt("Cannot exclusively borrow `{}`, a value inside a list or a map that a global holds: the function that gets the borrow can change the global by its name and move the value. Assign to its fields in place, or copy the value into a local and assign it back: `v := {}`, change `v`, `{} = v`.", &.{v(place), v(place), v(place)}, node);
+            return c.reportErrorFmt("Cannot exclusively borrow `{}`, a value inside a list or a map that a global holds. The function that gets the borrow can change the global by its name and move the value. Assign to its fields in place, or copy the value into a local and assign it back: `v := {}`, change `v`, `{} = v`.", &.{v(place), v(place), v(place)}, node);
         }
         return c.reportError("Expected parent local.", node);
     };
 
     try checkExclusiveBorrowOfField(c, parent_local, borrowField(c, eff_child), false, node);
     if (c.call_arg_borrows.items.len > 0) {
-        // An argument before this one in an outer call borrows into the memory of the local (`two(&xs[0],
-        // grow(&&xs))`): the call that gets this borrow can grow or clear it and move that memory. A receiver's place
-        // is found after its arguments, so it does not count.
+        // An argument before this one in an outer call borrows into the memory of the local
+        // (`two(&xs[0], grow(&&xs))`). The call that gets this borrow can grow or clear the local and move that memory.
+        // A receiver's place is found after its arguments, so it does not count.
         const owner = borrowOwnerOf(c, parent_local);
         const field = borrowField(c, eff_child);
         // The arguments of the same call are checked together (`sema_func.ArgBorrows.check`).
         for (c.call_arg_borrows.items[0..@min(c.call_arg_borrows_call, c.call_arg_borrows.items.len)]) |h| {
             if (h.local != owner or !h.into or h.receiver) continue;
             if (h.field < sema.borrow_field_whole and field < sema.borrow_field_whole and h.field != field) continue;
-            return c.reportErrorFmt("Cannot borrow `{}` exclusively in a call that also borrows `{}`: the call can grow or clear it and move what the borrow points to. Read `{}` into a local first.", &.{v(trimBorrowText(c.nodeString(node))), v(heldBorrowName(c, h)), v(heldBorrowName(c, h))}, node);
+            return c.reportErrorFmt("Cannot borrow `{}` exclusively in a call that also borrows `{}`. The call can grow or clear it and move what the borrow points to. Read `{}` into a local first.", &.{v(trimBorrowText(c.nodeString(node))), v(heldBorrowName(c, h)), v(heldBorrowName(c, h))}, node);
         }
         try checkOuterHeld(c, owner, field, node);
     }
     // A function that gets the exclusive borrow can store in the container a borrow of a place in another container.
-    // Not in a value that holds no borrows, and not when the borrow goes straight to a `&&T` parameter of a call: the
-    // callee stores only its `scope` argument there, and the call records what that points into.
+    // This does not apply to a value that holds no borrows, or when the borrow goes straight to a `&&T` parameter of a
+    // call: the callee stores only its `scope` argument there, and the call records what that points into.
     const place = if (isBorrowLocal(c, parent_local)) c.varStack.items[parent_local].borrow_via else parent_local;
     const can_store = eff_child.type.info.borrow_only and c.ex_borrow_arg != node;
     if (can_store and place != cy.NullId and place < c.varStack.items.len) {
@@ -1889,10 +1921,10 @@ pub fn sema_ex_borrow2(c: *cy.Chunk, child: sema.ExprResult, ex_borrow_t: *cy.Ty
     return res;
 }
 
-/// A place in the target of a reference that no local holds (`acc.*` of a captured `acc ^T`, `G.*` of a global
-/// `G ^T`): the reference is copied into a hidden local, which keeps the target alive while the borrow is held and
-/// is the owner of the borrow. Without it, a function that holds the borrow could assign `G` and free the target.
-/// Returns the hidden local, or null for a place that is not behind such a reference.
+/// Keeps the target of a reference that no local holds alive while a place in it is borrowed (`acc.*` of a captured
+/// `acc ^T`, `G.*` of a global `G ^T`). The reference is copied into a hidden local, which is the owner of the borrow.
+/// Without it, a function that holds the borrow could assign `G` and free the target. Returns the hidden local, or null
+/// for a place that is not behind such a reference.
 fn holdRefTarget(c: *cy.Chunk, expr: *ir.Expr, node: *ast.Node) !?sema.LocalId {
     var cur = expr;
     while (true) {
@@ -1941,16 +1973,17 @@ pub fn borrowsIntoGlobalBuffer(c: *cy.Chunk, expr: *ir.Expr) bool {
     return borrowsIntoGlobalBuffer2(c, expr, false, 0, false, null);
 }
 
-/// Whether `expr` borrows into a list or a map that a global holds through a hidden local that the runtime check can
-/// not mark: the value of a branch (`if (c) &G.xs[0] else ...`) or the result of a call that took the global
-/// (`G.get_or_put(k, v)`). A path from the global itself (`&G.xs[0]`) is marked while a call holds it
+/// Whether `expr` borrows into a list or a map that a global holds through a hidden local that the runtime check cannot
+/// mark. The hidden local holds the value of a branch (`if (c) &G.xs[0] else ...`) or the result of a call that took
+/// the global (`G.get_or_put(k, v)`). A path from the global itself (`&G.xs[0]`) is marked while a call holds it
 /// (`sema_alias.markCallArgs`).
 pub fn borrowsIntoGlobalBufferByLocal(c: *cy.Chunk, expr: *ir.Expr) bool {
     return borrowsIntoGlobalBuffer2(c, expr, false, 0, true, null);
 }
 
-/// `borrowsIntoGlobalBuffer`, and the global (`.global`) that the borrow is in when the path starts at it. Null there
-/// for a path through a hidden local (`sema_alias.markLoopBranches` · `borrowsIntoGlobalBufferByLocal`).
+/// `borrowsIntoGlobalBuffer` that also sets `root` to the global (`.global`) that the borrow is in, when the path
+/// starts at the global. For a path through a hidden local, `root` is null (`sema_alias.markLoopBranches` ·
+/// `borrowsIntoGlobalBufferByLocal`).
 pub fn globalBufferRoot(c: *cy.Chunk, expr: *ir.Expr, root: *?*ir.Expr) bool {
     return borrowsIntoGlobalBuffer2(c, expr, false, 0, false, root);
 }
@@ -2016,7 +2049,8 @@ fn borrowsIntoGlobalBuffer2(c: *cy.Chunk, expr: *ir.Expr, through_call_: bool, d
                 const decl = cy.sema_alias.declOfIrLocal(c, cur) orelse return false;
                 if (root) |r| r.* = null;
                 if (std.mem.indexOfScalar(*ir.Stmt, c.global_take_res.items, decl) != null) return true;
-                // A branch value that borrows a place of the global itself: what is read through it (N-50).
+                // A branch value that borrows a place of the global itself: what a `scope` call reads through it counts
+                // (N-50).
                 return through_call and std.mem.indexOfScalar(*ir.Stmt, c.global_place_res.items, decl) != null;
             },
             else => return false,
@@ -2095,8 +2129,8 @@ fn storesManagedGlobal(expr: *ir.Expr) bool {
     return true;
 }
 
-/// Whether the value `expr` borrows a place of a global itself (`&G.xs`, `?&[]str(&G.xs)`), whose own memory stays,
-/// though what the place manages can move.
+/// Whether the value `expr` borrows a place of a global itself (`&G.xs`, `?&[]str(&G.xs)`). The memory of that place
+/// stays, though what the place manages can move.
 pub fn borrowsGlobalPlace(c: *cy.Chunk, expr: *ir.Expr) bool {
     var cur = expr;
     while (true) {
@@ -2126,7 +2160,7 @@ pub fn borrowsGlobalPlace(c: *cy.Chunk, expr: *ir.Expr) bool {
 }
 
 pub fn reportGlobalBufferBorrow(c: *cy.Chunk, node: *ast.Node) anyerror {
-    return c.reportErrorFmt("`{}` borrows into a list or a map that a global holds, and a call can change the global and move what the borrow points to. Use the borrow in the statement that takes it (`G[k] += v`, `G.get_or_put(k, v).* += 1`), or copy the value.", &.{v(c.nodeString(node))}, node);
+    return c.reportErrorFmt("`{}` borrows into a list or a map that a global holds, but a call can change the global and move what the borrow points to. Use the borrow in the statement that takes it (`G[k] += v`, `G.get_or_put(k, v).* += 1`), or copy the value.", &.{v(c.nodeString(node))}, node);
 }
 
 /// The global that `expr` is a place in, through the fields and the `[N]T` elements stored in the global itself.
@@ -2165,7 +2199,7 @@ fn reportGlobalExBorrow(c: *cy.Chunk, global_ir: *ir.Expr, type_: *cy.Type, node
     const name = global_ir.cast(.global).sym.name();
     const type_name = try c.sema.allocTypeName(type_);
     defer c.alloc.free(type_name);
-    return c.reportErrorFmt("Cannot exclusively borrow the global `{}`: a function could reach it by its name while it holds the borrow, and an assignment to it frees the memory that `{}` owns. Copy it into a local and assign it back: `g := {}`, change `g`, `{} = g`.", &.{v(name), v(type_name), v(name), v(name)}, node);
+    return c.reportErrorFmt("Cannot exclusively borrow the global `{}`. A function could reach it by its name while it holds the borrow, and an assignment to it frees the memory that `{}` owns. Copy it into a local and assign it back: `g := {}`, change `g`, `{} = g`.", &.{v(name), v(type_name), v(name), v(name)}, node);
 }
 
 pub fn sema_ex_borrow(c: *cy.Chunk, child: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
@@ -2173,8 +2207,8 @@ pub fn sema_ex_borrow(c: *cy.Chunk, child: sema.ExprResult, node: *ast.Node) !se
     return sema_ex_borrow2(c, child, borrow_ex_t, node);
 }
 
-/// An argument that is only read (`#[view] fn print(x %T)`, interpolation). A variable or a field that can not be
-/// copied is borrowed instead of moved, and an exclusive borrow `&&T` is read as a shared `&T`.
+/// Returns the value for an argument that is only read (`#[view] fn print(x %T)`, interpolation). A variable or a field
+/// that cannot be copied is borrowed instead of moved, and an exclusive borrow `&&T` is read as a shared `&T`.
 pub fn semaViewArg(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
     if (res.type.kind() == .ex_borrow) {
         const place = try cy.sema_expr.semaDeref(c, res, node);

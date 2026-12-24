@@ -9,7 +9,7 @@ fn f(x int) -> int:
             return 0
 
 --cytest: error
---ParseError: Expected case or else block.
+--ParseError: Expected a `case` or an `else` block.
 --
 --@MainPath():7:9:
 --        .len()

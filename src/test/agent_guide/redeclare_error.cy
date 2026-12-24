@@ -3,7 +3,7 @@ x := 1
 x := 2
 
 --cytest: error
---CompileError: Variable `x` is already declared in the block.
+--CompileError: The variable `x` is already declared in the block.
 --
 --@MainPath():3:1:
 --x := 2

@@ -12,7 +12,7 @@ g = Foo{xs={7}}
 print(s.*)
 
 --cytest: error
---CompileError: Expected exclusive access. There is another active borrow to `g`.
+--CompileError: This needs exclusive access to `g`, but another borrow of it is alive.
 --
 --@MainPath():11:1:
 --g = Foo{xs={7}}

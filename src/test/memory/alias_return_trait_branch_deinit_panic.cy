@@ -24,16 +24,16 @@ armed = true
 print(pick(h).*)
 
 --cytest: panic
---panic: Cannot change `g.?.xs` while a call or a loop up the stack borrows `d`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `g.?.xs` while a call or a loop up the stack borrows `d`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():14:15 T.@deinit:
 --    if armed: g.?.xs = {}
 --              ^
---core:4627:9 @destruct[T]:
+--core:4655:9 @destruct[T]:
 --        val.@deinit()
 --        ^
---core:4566:13 @deinitObject[T]:
+--core:4593:13 @deinitObject[T]:
 --            @destruct(T, as obj)
 --            ^
 --@MainPath():19:5 pick:

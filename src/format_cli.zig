@@ -136,7 +136,7 @@ fn formatPath(state: *State, path: []const u8) !void {
     }
 }
 
-/// Directories that a search does not enter. A path that is named on the command line is always searched.
+/// Whether a search does not enter the directory `name`. A path that is named on the command line is always searched.
 fn skipDir(name: []const u8) bool {
     if (name.len > 0 and name[0] == '.') {
         // `.git`, `.zig-cache`, editor and tool state.
@@ -145,8 +145,9 @@ fn skipDir(name: []const u8) bool {
     return std.mem.eql(u8, name, "zig-out") or std.mem.eql(u8, name, "node_modules");
 }
 
-/// Appends the `.cy` files below `dir_path`. An unreadable directory is reported and counted in `num_failed`,
-/// the rest of the tree is still searched. Symbolic links are not followed. `cyber check` searches the same way.
+/// Appends the `.cy` files below `dir_path` to `files`. An unreadable directory is reported and counted in
+/// `num_failed`, and the rest of the tree is still searched. Symbolic links are not followed. `cyber check` searches
+/// the same way.
 pub fn collectFiles(alloc: std.mem.Allocator, dir_path: []const u8, files: *std.ArrayList([]const u8), num_failed: *u32) !void {
     const io = stdx.io();
     var dir = std.Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true }) catch |err| {
@@ -256,7 +257,7 @@ fn printLine(alloc: std.mem.Allocator, text: []const u8) !void {
     try std.Io.File.stdout().writeStreamingAll(stdx.io(), line);
 }
 
-/// Returns null after reporting the error to stderr.
+/// Returns the formatted source, or null after reporting the error to stderr.
 fn formatSource(state: *State, name: []const u8, src: []const u8) !?[]u8 {
     var diag: format.Diagnostic = .{};
     defer diag.deinit(state.alloc);

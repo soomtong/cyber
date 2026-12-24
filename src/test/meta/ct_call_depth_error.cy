@@ -6,7 +6,7 @@ fn count(n int) -> int:
 const N = count(100)
 
 --cytest: error
---CompileError: Inline eval: The calls are nested too deep. The limit is 100 calls, and fewer when the bodies are large.
+--CompileError: The calls at compile time are nested too deeply. The limit is 100 calls, and fewer when the bodies are large.
 --
 --@MainPath():4:16:
 --    return 1 + count(n - 1)

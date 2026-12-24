@@ -4,7 +4,7 @@ generator fn countdown(n int) -> int:
 f := fiber countdown(3)
 
 --cytest: error
---CompileError: A generator cannot be a fiber entry.
+--CompileError: A generator cannot be the entry of a fiber.
 --
 --@MainPath():4:6:
 --f := fiber countdown(3)

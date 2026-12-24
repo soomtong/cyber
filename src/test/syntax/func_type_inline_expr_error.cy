@@ -3,7 +3,7 @@ f := fn(a int) -> int
 print(f(1))
 
 --cytest: error
---ParseError: Expected colon.
+--ParseError: Expected `:`.
 --
 --@MainPath():2:22:
 --f := fn(a int) -> int

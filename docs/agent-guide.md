@@ -38,24 +38,24 @@ Habits from Python, Rust, JavaScript and older Cyber, each with the Cyber form. 
 - `class P:` becomes `type P:` with a field per line such as `name str`. A method is `fn (&P) m():`.
 - `import os`, `from os import path` become `use os`. For a file: `use g 'geo.cy'`.
 - `x = 1` for a new variable becomes `x := 1`. `x = 2` only changes a variable that exists.
-- `if __name__ == '__main__': main()` becomes top-level statements, or `fn main():` alone, which runs without a call ('Body statement is not allowed when main function is declared.'). A failure of `main` is written `fn main() -> !void:`.
+- `if __name__ == '__main__': main()` becomes top-level statements, or `fn main():` alone, which runs without a call ('A program with a `main` function cannot have statements or local variables at the top level. Move this into `main`.'). A failure of `main` is written `fn main() -> !void:`.
 - `let mut x = 1`, `var x = 1`, `my x = 1` become `x := 1`, or `var x int = 1` for a type.
 - `elif c:` and `else if c:` become `else c:`.
 - `for x in xs:`, `for i, x in enumerate(xs):`, `for i in range(n):` become `for xs |x|:`, `for xs |i, x|:`, `for 0..n |i|:`.
-- `f"{x}"` and `'$(x)'` become `'%{x}'` (`f"{x}"` in a call: 'Expected closing parenthesis.'; `'$(x)'` is no error and prints `$(x)`).
-- `a if c else b` and `c ? a : b` become `if (c) a else b` (`a if c else b`: 'Expected end of line or file. Got ...'; `c ? a : b`: 'Expected `else`.').
-- `x in xs` becomes `xs.contains(x)` (in a call: 'Expected closing parenthesis.').
+- `f"{x}"` and `'$(x)'` become `'%{x}'` (`f"{x}"` in a call: 'Expected `)`.'; `'$(x)'` is no error and prints `$(x)`).
+- `a if c else b` and `c ? a : b` become `if (c) a else b` (`a if c else b`: 'Expected the end of the line or file, found ...'; `c ? a : b`: 'Expected `else`.').
+- `x in xs` becomes `xs.contains(x)` (in a call: 'Expected `)`.').
 - `len(xs)` becomes `xs.len()` ('Undeclared variable `len`.').
 - `[1, 2, 3]` becomes `{1, 2, 3}`, and an empty list `[]int{}`. `{'a': 1}` becomes `Map[str, int]{a=1}`.
 - `print(a, b)` becomes `print('%{a} %{b}')` ('Expected `1` arguments, found `2`, when calling the function `fn print(...)`').
 - `True`, `False`, `None` become `true`, `false`, `none` ('Undeclared variable `True`.').
-- `a && b`, `a || b` become `a and b`, `a or b` ('Can not find the symbol `&&` for `bool`.'). `&&` and `||` are bitwise.
-- `try:` with `except E:` becomes `try:` with `else |e|:`, around calls that end in `!` ('Expected else block.').
+- `a && b`, `a || b` become `a and b`, `a or b` ('Cannot find the symbol `&&` for `bool`.'). `&&` and `||` are bitwise.
+- `try:` with `except E:` becomes `try:` with `else |e|:`, around calls that end in `!` ('Expected an `else` block after the `try` block.').
 - `raise E()` and `throw error.X` become `return error.Name` in a function that returns `!T`.
 - Rust's `f()?` becomes `f()!` ('Expected `else`.').
 - `match x:` becomes `switch x:` with `case 'A': ...` lines and `else: ...`.
-- `lambda x: x + 1` becomes `fn(x int) -> int => x + 1`, or `|x| x + 1` where the type is known ('Expected end of line or file. Got ...').
-- `# comment` becomes `-- comment`. `x := 1; y := 2` becomes one statement per line ('Expected end of line or file. Got ...').
+- `lambda x: x + 1` becomes `fn(x int) -> int => x + 1`, or `|x| x + 1` where the type is known ('Expected the end of the line or file, found ...').
+- `# comment` becomes `-- comment`. `x := 1; y := 2` becomes one statement per line ('Expected the end of the line or file, found ...').
 - `func f():` becomes `fn f():`. `#[generator] fn f()` becomes `generator fn f()`, and `@name` becomes `symbol.name`.
 
 The Cyber forms together:
@@ -127,8 +127,8 @@ Syntax that "Write this, not that" does not cover. A line that starts with Pytho
 
 - Declaring the same name with `:=` again in the same block is an error.
 - Parameters of the same type are grouped: `fn f(a, b int, s str) -> int:`.
-- In `for xs |x|:`, `x` is a copy: `x.field = v` is a compile error. To change the elements in place write `for xs |&&x|: x.field = v` (`x.* += 1` for numbers). `xs` is a variable or a field path, not a call or a global
-- `for x in ['a', 'b']:` becomes `for {'a', 'b'} |x|:`
+- In `for xs |x|:`, `x` is a copy: `x.field = v` is a compile error. To change the elements in place write `for xs |&&x|: x.field = v` (`x.* += 1` for numbers). There `xs` must be a variable or a field path, not a call or a global.
+- `for x in ['a', 'b']:` becomes `for {'a', 'b'} |x|:`.
 - `for 0..n |i|:` excludes the end. `0..=n` includes the end. `n..>0` counts down.
 - Interpolation takes expressions: `'%{a + b}'`.
 - The parentheses around the condition of `if (c) x else y` are required.
@@ -142,18 +142,18 @@ Syntax that "Write this, not that" does not cover. A line that starts with Pytho
 - For a Map, `k in m` becomes `m.contains(k)`.
 - In `{1, 2, 3}`, the list takes the type of its first element (`[]int`), and every other element must have that type. An empty list needs the type: `[]int{}`. You can always write the type: `[]str{'a', 'b'}`.
 - In `Map[str, int]{a=1, b=2}`, a bare name is a string key. Put an expression key in parentheses: `Map[str, int]{(k)=1}`. An empty Map is `Map[str, int]{}`.
-- `(1, 2)` tuple becomes `type Pt(x, y float)` for a named tuple, or a struct
+- The tuple `(1, 2)` becomes a named tuple `type Pt(x, y float)`, or a struct.
 - `none` is a value only of a `?T` type.
-- `assert` becomes `use test`, then `test.eq(expected, actual)`
+- `assert` becomes `use test`, then `test.eq(expected, actual)`.
 
 Semantics:
 
 - Typing is static. A type error appears as a CompileError before a single line runs. A variable cannot change its type.
 - There is no truthiness. The `x` in `if x:` must be a bool. Write `if xs.len() > 0:`. Bitwise operators are `&&`, `||` and `~`. Logic is `and`, `or` and `not`.
-- Integers and floats are separate types. An arithmetic operator or a comparison with an int and a float converts the int, on either side, and gives a float: `i * f` is `f * i`. Two ints stay ints: `i / 2` is integer division, write `i / 2.0`. Only an expression made of literals alone follows the expected type: `var x float = 7 / 2` is 3.5, but `var x float = 7 / 2 + i / 2` divides integers. An integer literal expression takes the type of a narrower integer beside it on either side and must fit: `2 * 8 + b` is a `byte`, `100 * 3 + b` and `b + -2` are errors. A float does not convert back: `i += f` and `var n int = i * f` are errors, write `int(i * f)`. A float always prints with a fraction: `5.0`, not `5`. Convert with `int(f)` to print `5`.
+- Integers and floats are separate types. An arithmetic operator or a comparison with an int and a float converts the int, on either side, and gives a float: `i * f` is `f * i`. Two ints stay ints: `i / 2` is integer division, so write `i / 2.0` for a float. Only an expression made of literals alone follows the expected type: `var x float = 7 / 2` is 3.5, but `var x float = 7 / 2 + i / 2` divides integers. An integer literal expression takes the type of a narrower integer beside it on either side and must fit: `2 * 8 + b` is a `byte`, `100 * 3 + b` and `b + -2` are errors. A float does not convert back: `i += f` and `var n int = i * f` are errors. Write `int(i * f)`. A float always prints with a fraction: `5.0`, not `5`. Convert with `int(f)` to print `5`.
 - A function cannot read a local variable of the outer scope. Pass it as a parameter, or declare a global with `global g int = 0`.
 - Using a call that returns a value as a statement is an error. To discard the value, write `_ = f()`.
-- A function that returns a value must return on every path. Otherwise: 'Missing return statement.'
+- A function that returns a value must return on every path. Otherwise: 'A path through this function ends without a `return`. Return a value on every path.'
 - There are no default parameter values and no keyword arguments. Use overloading.
 - `return` is not allowed at top level.
 - A list literal without a type takes the type of its first element, and the other elements must have that type: `{1, 'a'}` and `{1.5, 2}` are errors. Write the type: `[]float{1.5, 2}`.
@@ -165,7 +165,7 @@ Semantics:
 - A negative index `xs[-1]` panics. Use `xs.last()` or `xs[xs.len() - 1]` for the last element.
 - A slice can omit its start or end: `s[..3]`, `s[2..]`. `s[1..3]` excludes the end and `s[1..=3]` includes it. Negative bounds are not allowed. Python's `s[:-1]` is `s[..s.len() - 1]` (`s[..-1]` panics).
 - `xs[5]` out of range panics, and `m[k]` on a missing key panics. `m.get(k)` returns `?V`.
-- Signed integer overflow (`int`, `i32`, `i16`, `i8`) panics with 'Integer overflow.', and a constant that overflows is a compile error. Use `checked_add` (returns `none`) or `wrapping_add` where wrapping is the intent. Division by zero panics, and `a.checked_div(b)` / `a.checked_rem(b)` return `none` instead (`checked_div` also for `int.min / -1`).
+- Signed integer overflow (`int`, `i32`, `i16`, `i8`) panics with 'Integer overflow.', and a constant that overflows is a compile error. Use `checked_add` (returns `none`), or `wrapping_add` where you want wrapping. Division by zero panics, and `a.checked_div(b)` / `a.checked_rem(b)` return `none` instead (`checked_div` also for `int.min / -1`).
 - A number can contain the digit separator `_`: `1_000_000`, `0xff_ff`.
 - `fiber`, `suspend`, `scope`, `spawn`, `sink`, `const`, `begin`, `as`, `enum` and `trait` are reserved words, like `if` or `for`. Do not use them as variable or function names (`spawn` is allowed as a method name, as in `s.spawn`).
 
@@ -177,7 +177,8 @@ str (strings do not change; every method returns a new value):
 
 - `s.len()` bytes, `s.count()` characters
 - `s.contains(sub)`, `s.starts_with(p)`, `s.ends_with(p)`, `s.index(sub)` and `s.last_index(sub)` give `?int`
-- `s.split(sep)` gives `[]str`, and `s.split()` without an argument splits at whitespace and drops the empty parts, as in Python, `s.replace(old, new)`, `s.upper()`, `s.lower()`, `s.repeat(n)`, `s.concat(t)`
+- `s.split(sep)` gives `[]str`. `s.split()` without an argument splits at whitespace and drops the empty parts, as in Python.
+- `s.replace(old, new)`, `s.upper()`, `s.lower()`, `s.repeat(n)`, `s.concat(t)`
 - `s.trim()` cuts spaces, tabs and newlines at both ends. `s.trim({'-', '_'})` cuts the given characters.
 - `s.trim_left()` and `s.trim_right()` cut only the start or only the end, by the same rule.
 - `s.last()` the last byte
@@ -187,7 +188,7 @@ str (strings do not change; every method returns a new value):
 []T:
 
 - `xs.len()`, `xs.contains(x)`, `xs.index(x)` gives `?int`, `xs.first()` and `xs.last()` (panic when empty)
-- `xs.get(i)` gives `?T`, `none` when `i` is out of range: `args.get(1) ?else 'default'`. `xs.count(|x| x > 2)` counts the elements that match
+- `xs.get(i)` gives `?T`, `none` when `i` is out of range: `args.get(1) ?else 'default'`. `xs.count(|x| x > 2)` counts the elements that match.
 - `xs.join(sep)` for `[]str`, gives `str`
 - `xs.append(x)`, `xs.insert(i, x)`, `xs.remove(i)`, `xs.clear()`, `xs.pop()` gives `?T`: each changes `xs` in place. `xs = xs.remove(0)` is a compile error
 - `xs.appended(x)`, `xs.inserted(i, x)`, `xs.removed(i)`, `xs + x`: each gives a new list and leaves `xs` as it was
@@ -235,52 +236,52 @@ When you need more than one value per item, copy the items into a list of struct
 
 ## Missing features
 
-list comprehensions, the `lambda` keyword (a lambda is written `|a, b| a + b` and only where the type is known), generator expressions, decorators, `with`, `try/except`, `raise`, inheritance, `*args`, `**kwargs`, `xs.map`, `xs.filter` (write a `for` loop), `abs`, `sum`, `sorted`, `enumerate`, `zip`, f-strings, the ternary `?:`, semicolons, `i++`.
+Cyber does not have these: list comprehensions, the `lambda` keyword (a lambda is written `|a, b| a + b` and only where the type is known), generator expressions, decorators, `with`, `try/except`, `raise`, inheritance, `*args`, `**kwargs`, `xs.map`, `xs.filter` (write a `for` loop), `abs`, `sum`, `sorted`, `enumerate`, `zip`, f-strings, the ternary `?:`, semicolons, `i++`.
 
 ## Modules
 
 `core` is always loaded. Import the others with `use name`:
 
 - `math`, `test`, `io`
-- `os`: files, directories, environment, processes, `os.args()`. `os.parse_args({'min', 'dry'})` reads `-min=3` and `-dry` (`get`, `contains`, `rest` with the script path first) and exits with status 2 on an unknown option; `--` ends the options. `cli` reads lines and runs the REPL.
+- `os`: files, directories, environment, processes, `os.args()`. `os.parse_args({'min', 'dry'})` reads `-min=3` and `-dry`. Its result has `get`, `contains` and `rest` (with the script path first). The call exits with status 2 on an unknown option, and `--` ends the options. `cli` reads lines and runs the REPL.
   Text files: `os.read_file(p)!` returns `str`, `os.write_file(p, s)!`. Bytes: `os.read_file_bytes`, `os.write_file_bytes`.
-  Programs: `os.cmd({'git', 'status'}).read()!` returns the stdout as `str`, `.run()!` lets the output through, and `.run_status()!` returns `out`, `err` and `code` without an error for a failed exit. Chain `.pipe(os.cmd({...}))`, `.dir(path)`, `.env(name, value)`, `.stdin(text)`, `.stdin_file(path)`, `.stdout_file(path)`, `.stderr_file(path)` and `.timeout(time.seconds(5))` before it. A command that runs past its limit is stopped with `error.TimedOut`. To read the output while a program runs, `p := cmd.start()!` then `for p.lines() |line|: ... else |err|: ...` (the `else` block is required for an iterator that can fail), and `p.wait()!` or `p.kill()` at the end. There is no shell: pass every argument as its own string, and use `pipe` instead of `|`. A failed exit is `error.ExitStatus`, a missing program `error.NotFound`.
+  Programs: `os.cmd({'git', 'status'}).read()!` returns the stdout as `str`, `.run()!` lets the output through, and `.run_status()!` returns `out`, `err` and `code` without an error for a failed exit. Chain `.pipe(os.cmd({...}))`, `.dir(path)`, `.env(name, value)`, `.stdin(text)`, `.stdin_file(path)`, `.stdout_file(path)`, `.stderr_file(path)` and `.timeout(time.seconds(5))` before it. A command that runs past its limit is stopped with `error.TimedOut`. To read the output while a program runs, write `p := cmd.start()!`, then `for p.lines() |line|: ... else |err|: ...`, and `p.wait()!` or `p.kill()` at the end. The `else` block is required for an iterator that can fail. There is no shell: pass every argument as its own string, and use `pipe` instead of `|`. A failed exit is `error.ExitStatus`, a missing program `error.NotFound`.
 - `json`, `toon`: parse and stringify, with a value tree.
 - `csv`: `csv.parse(text)! -> [][]str`, `csv.format(rows)`, `csv.decode(Row, text)! -> []Row` by the header, `csv.encode(rows)`. Options `{sep=';', comment='#', trim=true, crlf=true}`.
-- `toml`: `toml.decode(Config, text)!` into a struct (fields with defaults or `?T` may be missing, `diag.unknown` lists keys no field took), `toml.parse(text)! -> toml.Table`, `toml.encode(&cfg)!`. Dates: `time.DateTime`, `time.Date`, `toml.LocalDateTime`, `toml.LocalTime`. Comments are not kept when writing.
+- `toml`: `toml.decode(Config, text)!` into a struct (fields with defaults or `?T` may be missing, and `diag.unknown` lists the keys that no field took), `toml.parse(text)! -> toml.Table`, `toml.encode(&cfg)!`. Dates: `time.DateTime`, `time.Date`, `toml.LocalDateTime`, `toml.LocalTime`. Comments are not kept when writing.
 - `binary`: `binary.read(r32, data, at, .big)`, `binary.write(data[..], at, value, .little)`, `binary.append(&&buf, i16(x), .little)`, cursor `r := binary.Reader(data)` with `r.read(r16, .big)!`, `r.take(n)!`, `r.skip(n)!`. Wrap an unsigned result in `int(...)` before printing or math.
 - `compress`: `compress.gzip(data) -> []byte`, `compress.gunzip(bytes)!`, `compress.unpack(bytes)!` (gzip, zlib, zstd or xz by the first bytes), `compress.pack(.zlib, bytes, 9)`. Text of the result: `str(bytes)`.
 - `regex`: a regular expression engine without backtracking (linear time).
 - `peg`: parsing expression grammars.
 - `time`: clocks, durations, dates and IANA time zones.
 - `random`: `random.int(1..=6)` (the range decides the bounds), `random.float()`, `random.choice(xs)` gives `?T`, `random.shuffle(&&xs)`, `random.seed(42)` for a run that repeats. For secrets: `random.secure_int(r)`, `random.token_hex(16)`, `random.uuid4()`.
-- `retry`: `retry.run(retry.exponential(time.millis(100)).times(5), |_| http.get(url))!` calls again after an error, waiting as the policy says (`spaced`, `exponential`, `fixed`, with `times`, `up_to`, `cap`), and returns the last error when the policy gives up.
+- `retry`: `retry.run(retry.exponential(time.millis(100)).times(5), |_| http.get(url))!` calls again after an error and waits as the policy says. When the policy gives up, the call returns the last error. Policies: `spaced`, `exponential`, `fixed`, with `times`, `up_to`, `cap`.
 - `encoding`: `encoding.base64_encode(x)`, `base64_decode(t)!` (bytes), `hex_encode` · `hex_decode`; `{url=true, pad=false}` for URL-safe base64.
 - `hash`: `hash.sha256(x).hex()`, `hash.file(.sha256, path)!`, `hash.Hasher(.blake3)` with `update` and `finish`, `hash.hmac(.sha256, key, msg).matches(hex)`.
 - `url`: `url.parse(text)!` gives a `url.Url` (`scheme`, `host` (`?str`), `port` (`?int`), `path`, `query` (`?str`)), `u.join(href)!`, `u.params()!.get('q')`, `url.Query` (`add`, `text()`), `url.encode_component(s)`.
 - `term`: `term.red(s)`, `green`, `yellow`, `bold`, `term.style(s, {fg=.cyan, bold=true})` (plain when the output is not a terminal, or with `NO_COLOR`), `term.width()`.
 - `path`: path strings with `/`: `path.join(a, b)`, `path.base(p)`, `path.dir(p)`, `path.ext(p)` (`'.txt'`), `path.stem(p)`, `path.normalize(p)`, `path.is_absolute(p)`, `path.relative(base, target)` (`?str`). It does not touch the file system.
 - `glob`: `glob.glob('src/**/*.{cy,zig}')` lists the files that fit, sorted; `glob.match(pattern, p)` tests a path string. `*` skips names that start with `.`.
-- Signals: `trap := os.trap({.interrupt, .terminate})`, then `if trap.try_wait() |sig|: break` in a loop, or `trap.wait(time.seconds(1))` as a sleep that wakes for a signal. Without a `Trap`, Ctrl-C ends the script at once and no `@deinit` runs; with one, leave the loop normally so that the `@deinit`s run. `os.pid()`, `os.send_signal(pid, .terminate)`.
-- Futures: `time.await_timeout(spawn f(), time.seconds(5)) !else |err| ...` waits with a limit (`error.TimedOut`; the thread runs on until the program ends; for an `f` that returns `E!T` the result is `(TimeoutError || E)!T`, one `!` unwraps both); `Future.await_all(futs)` returns the results in order; `Future.wait_any(futs)` returns the index of the first that is done.
-- There is no `async`: a call that waits (`conn.read`, `http.get`, `os.cmd(...).run()`) is written the same everywhere. Inside a fiber of `scope |s|:` it suspends only that fiber, so `s.start(f, {args})` per task runs many waits on one thread; `spawn` is for CPU work.
-- Inside `scope |s|:` start CPU work with `fut := s.spawn(f, {args})`, not a bare `spawn`: the block waits for the thread on every way out, also for a dropped future (`_ = s.spawn(...)`), an `E!T` error of `f` fails the block, and `fut.await()` works after the block too. After an error or at a deadline the block cancels the thread where it waits (`await`, `time.sleep`, a nested `scope`); `await` of a cancelled thread's future panics, so take results inside the block when a cancel can happen. The arguments are sent like `spawn`'s (no `&T`).
-- A spawned thread can not use a global that holds heap values (`str`, `[]T`, `Array`, `Map`, `^T`): it panics 'A spawned thread cannot use the global ...'. Pass the value as an argument of `spawn` and return the result. Number globals are shared.
-- `net`: `net.connect_unix(path)` / `net.listen_unix(path)` give the TCP `Conn` / `Listener` (remove the socket file yourself after); UDP is `sock := net.udp_bind('0.0.0.0', 0)!`, `sock.send_to(data, host, port)!`, `d := sock.recv_from(buf.span())!` (`d.size`, `d.host`, `d.port`).
-- `http`: `res := http.get(url)!` returns a response for any status (`res.status`, `res.ok()`, `res.text()!`, `res.header(name)`); its errors are those of the request (a name that does not resolve, a timeout, a bad URL). Options such as `{timeout=time.seconds(10)}`.
-  Large downloads: `res := http.download(url, 'file.zip')!` writes a 2xx body straight to the file (`res.size` bytes; on failure `path` is left as it was; `path` must be a regular file or new); check `res.ok()`, since another status leaves the file alone and its body is in `res.body`.
+- Signals: `trap := os.trap({.interrupt, .terminate})`, then `if trap.try_wait() |sig|: break` in a loop, or `trap.wait(time.seconds(1))` as a sleep that wakes for a signal. Without a `Trap`, Ctrl-C ends the script at once and no `@deinit` runs. With one, leave the loop normally so that each `@deinit` runs. `os.pid()`, `os.send_signal(pid, .terminate)`.
+- Futures: `time.await_timeout(spawn f(), time.seconds(5)) !else |err| ...` waits with a limit. Past the limit the error is `error.TimedOut`, and the thread runs on until the program ends. For an `f` that returns `E!T` the result is `(TimeoutError || E)!T`, and one `!` unwraps both. `Future.await_all(futs)` returns the results in order. `Future.wait_any(futs)` returns the index of the first that is done.
+- There is no `async`: a call that waits (`conn.read`, `http.get`, `os.cmd(...).run()`) is written the same everywhere. Inside a fiber of `scope |s|:` it suspends only that fiber, so one `s.start(f, {args})` per task runs many waits on one thread. `spawn` is for CPU work.
+- Inside `scope |s|:` start CPU work with `fut := s.spawn(f, {args})`, not a bare `spawn`. The block waits for the thread on every way out, even for a dropped future (`_ = s.spawn(...)`). An `E!T` error of `f` fails the block, and `fut.await()` works after the block too. After an error or at a deadline the block cancels the thread where it waits (`await`, `time.sleep`, a nested `scope`). `await` of a cancelled thread's future panics, so take the results inside the block when a cancel can happen. The arguments are sent like `spawn`'s (no `&T`).
+- A spawned thread cannot use a global that holds heap values (`str`, `[]T`, `Array`, `Map`, `^T`): it panics 'A spawned thread cannot use the global ...'. Pass the value as an argument of `spawn` and return the result. Number globals are shared.
+- `net`: `net.connect_unix(path)` / `net.listen_unix(path)` give the TCP `Conn` / `Listener`. Remove the socket file yourself afterwards. UDP is `sock := net.udp_bind('0.0.0.0', 0)!`, `sock.send_to(data, host, port)!`, `d := sock.recv_from(buf.span())!` (`d.size`, `d.host`, `d.port`).
+- `http`: `res := http.get(url)!` returns a response for any status (`res.status`, `res.ok()`, `res.text()!`, `res.header(name)`). Its errors are those of the request: a name that does not resolve, a timeout, a bad URL. Options such as `{timeout=time.seconds(10)}`.
+  Large downloads: `res := http.download(url, 'file.zip')!` writes a 2xx body straight to the file (`res.size` bytes). `path` must be a regular file or new, and a failure leaves it as it was. Check `res.ok()`: another status leaves the file alone, and its body is in `res.body`.
 - `meta`, `cy` (the Cyber parser), `cli` (the REPL and a VM with the modules of the CLI), `c` and `libc` (FFI) are for advanced use.
 
-An embedding host can refuse a module. Then `use name` fails with 'Failed to load module: name', 'Failed to resolve module `name`.' or a message from the host. Do not retry it; use what the host provides.
+An embedding host can refuse a module. Then `use name` fails with 'Failed to load the module `name`.', 'Failed to resolve the module `name`.' or a message from the host. Do not retry it. Use what the host provides.
 
 `cyber doc --api <module>` prints the functions and types of a module with their signatures. An embedding host may give them to you in another way. The manual sections `modules` and `ffi` describe how modules and FFI work.
 
 ## Errors and Option (instead of exceptions)
 
 - A value that may be absent has type `?T`. To unwrap: `if x |v|:`, `x ?else default`, `x.?` (panics when absent).
-- `x?.member` reads a field or calls a method only when `x` is not `none`, and gives an option: `n.checked_mul(3)?.checked_add(1)` is a `?int`. The left side must be a `?T`, and it can not be assigned to.
+- `x?.member` reads a field or calls a method only when `x` is not `none`, and gives an option: `n.checked_mul(3)?.checked_add(1)` is a `?int`. The left side must be a `?T`, and the expression cannot be assigned to.
 - `?else` and `!else` take the whole rest of the expression as the default. Put them in parentheses inside a larger expression: `(h() ?else '') == 'server'`, `(f() !else 0) + 1`.
-- An operation that may fail returns `!T`. A failure is `return error.Name`. The caller uses `f()!` (pass the failure to the caller; the enclosing function must return `!U`), `f() !else default`, or a `f() !else |e|:` block (the block must end with `return` or `panic`).
+- An operation that may fail returns `!T`. A failure is `return error.Name`. The caller has three ways to handle it: `f()!` passes the failure on, and the enclosing function must return `!U`. `f() !else default` gives a default. A `f() !else |e|:` block handles it, and must end with `return` or `panic`.
 - `s.index(x)` gives `?int`. Test it with `if s.index(x) |i|:` (found at `i`) and `else:`, or with `if idx == none:`. `not idx`, `idx >= 0` and `idx!` are errors.
 - `!` and `!else` work only on a `!T` value. On a `?T` (such as `s.index(x)`) use `?else`, `.?` or `if x |v|:`.
 - To handle several calls together, use a `try:` block with `!` inside and receive the failure in `else |e|:`.
@@ -299,7 +300,9 @@ An embedding host can refuse a module. Then `use name` fails with 'Failed to loa
 - To let a function modify an argument, declare `fn inc(p &int)` and call `inc(&a)`.
 - A struct or fixed-size vector `[N]T` is at most 65535 bytes (`[8191]int`, `[65535]byte`). For a large buffer use a slice: `buf := []byte(1 << 20, 0)`.
 - `Array[T]` cannot be copied. Passing or assigning a variable moves it (`total(a)`, `b := a`), and using the original after that is an error that names the move, until it is assigned again (`a = step(a)` is allowed, in a loop too). For an ordinary list use `[]T`.
-- A closure copies the locals it uses when it is created (`over := fn(x int) -> bool => x > limit`), so a later change of the local is not seen, and assigning to a captured local in the lambda is an error. To share a variable with the lambda, declare it as `^T` (`count := ^0`) and change it through the reference (`count.* += 1`): the lambda keeps its own copy of the reference, so assigning it (`count = ^5`) or borrowing it (`&count`) in the lambda is an error, also for a captured borrow. A `NoCopy` value such as a `Map` can not be copied: borrow it before the lambda or declare it `^T`. A borrow of a global or of a place behind a `^T` (`g := &G`) can not be captured: borrow inside the lambda.
+- A closure copies the locals it uses when it is created (`over := fn(x int) -> bool => x > limit`). It does not see a later change of the local, and assigning to a captured local in the lambda is an error.
+- To share a variable with a lambda, declare it as `^T` (`count := ^0`) and change it through the reference (`count.* += 1`). The lambda keeps its own copy of the reference, so assigning it (`count = ^5`) or borrowing it (`&count`) in the lambda is an error. The same holds for a captured borrow.
+- A lambda cannot copy a `NoCopy` value such as a `Map`. Borrow it before the lambda, or declare it `^T`. A borrow of a global or of a place behind a `^T` (`g := &G`) cannot be captured: borrow inside the lambda.
 - In the REPL and in hosts that keep top-level variables between runs, a top-level borrow (`c := &x`) cannot be kept ('Cannot persist local ... of borrow type'). Borrow inside a function, or use `^T`.
 
 ## Examples
@@ -486,28 +489,28 @@ test.eq(10, clamp(42, 0, 10))
 
 Most compile errors say how to fix the code, for example 'Did you mean starts_with?', 'Write else cond:, not else if cond:', 'Unwrap it with ! first'. Follow those. The errors below do not, so the cause and the fix are given here. Each line is the first line of the error.
 
-- 'Expected end of line or file. Got ...': `lambda x:`, `a if c else b`, a semicolon, two statements on one line. Rewrite in Cyber syntax.
-- 'Expected right operand.': `i++`, `10 // 3`, a `//` comment. Write `i += 1`, `/`, `--`.
+- 'Expected the end of the line or file, found ...': `lambda x:`, `a if c else b`, a semicolon, two statements on one line. Rewrite in Cyber syntax.
+- 'Expected an operand on the right.': `i++`, `10 // 3`, a `//` comment. Write `i += 1`, `/`, `--`.
 - 'Expected `]`.': a list comprehension. Write a `for` loop that appends.
 - 'Expected `,`.' in a function declaration: a default parameter value. Remove it and add an overload.
-- 'Expected closing parenthesis.' in a call: a keyword argument `f(a=1)`, `x in xs`, `f"{x}"`. Pass arguments by position, write `xs.contains(x)` and `'%{x}'`.
-- 'Expected else block.': `except` after `try:`. Write `else |e|:`.
+- 'Expected `)`.' in a call: a keyword argument `f(a=1)`, `x in xs`, `f"{x}"`. Pass arguments by position, write `xs.contains(x)` and `'%{x}'`.
+- 'Expected an `else` block after the `try` block.': `except` after `try:`. Write `else |e|:`.
 - 'Expected `else`.': Rust's `f()?`, or the ternary `c ? a : b`. Write `f()!`, or `if (c) a else b`.
 - 'Expected a target type or at least one element.': an empty `{}`. Write `[]int{}` or `Map[str, int]{}`.
-- 'Expected type `bool`, got `int`.': a truthy condition. Use a comparison.
-- 'Expected type `int`, got `float`.': a float is stored in an int (`i += f`, `var n int = i * 0.5`). An int and a float in one expression give a float. Convert the result with `int(...)`.
+- 'Expected type `bool`, found `int`.': a truthy condition. Use a comparison.
+- 'Expected type `int`, found `float`.': a float is stored in an int (`i += f`, `var n int = i * 0.5`). An int and a float in one expression give a float. Convert the result with `int(...)`.
 - 'Expected `int`, found `float`.': a float in a bitwise operator (`i && f`, `i << f`). Convert it with `int(f)`.
-- 'Variable `x` is already declared in the block.': repeated `:=`. Write `x = ...`.
+- 'The variable `x` is already declared in the block.': repeated `:=`. Write `x = ...`.
 - 'Undeclared variable `x`.' inside a function: an outer local variable. Pass it as a parameter, or use `global`.
 - 'Undeclared variable `abs`.' (also `sum`, `sorted`, `enumerate`, `zip`): a Python builtin that Cyber does not have. Write a loop.
-- 'Can not find the symbol `map` in `[]int`.' (also `filter`): write a loop.
+- 'Cannot find the symbol `map` in `[]int`.' (also `filter`): write a loop.
 - 'Expected `1` arguments, found `2`, when calling the function `fn print(...)`': write `print('%{a} %{b}')`.
-- 'Can not find the symbol `&&` for `bool`.': logical AND. Write `and`.
-- 'Cannot copy ..., type implements `NoCopy`.': copying a `NoCopy` element out of an `Array` (`x := a[0]`). Borrow it with `&a[0]`, or use `[]T`.
-- 'Return statement is not allowed in the main block.': a top-level return. Wrap the code in `fn main():`.
-- 'Missing return statement.': some path has no return. Add a return at the end.
+- 'Cannot find the symbol `&&` for `bool`.': logical AND. Write `and`.
+- 'Cannot copy ...: the type implements `NoCopy`.': copying a `NoCopy` element out of an `Array` (`x := a[0]`). Borrow it with `&a[0]`, or use `[]T`.
+- 'The main block cannot return.': a top-level return. Wrap the code in `fn main():`.
+- 'A path through this function ends without a `return`. Return a value on every path.': some path has no return. Add a return at the end.
 - '`fn` declarations are not allowed here.': a function inside a block. Declare it at the top level.
 
-Runtime panics: 'Out of bounds index: -1' is a negative index (use `xs.last()`), `OutOfBounds` on a slice is a negative or too large bound, and `MissingKey` is `m[k]` on a missing key (use `m.get(k)`).
+Runtime panics: 'The index -1 is out of bounds.' is a negative or too large index or slice bound of a list (use `xs.last()` for the last element), 'Out of bounds.' is the same for a `str`, and 'The map does not have this key.' is `m[k]` on a missing key (use `m.get(k)`).
 
 An error raised inside a template can point to a line of a standard module (the module name and line, such as `core:196:5`) instead of your code. Check the call expression yourself.

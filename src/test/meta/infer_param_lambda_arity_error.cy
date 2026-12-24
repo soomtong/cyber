@@ -7,7 +7,7 @@ fn map(items []%T, f fn(T) -> %U) -> []U:
 print(map([]int{1, 2}, |x, y| x + 1))
 
 --cytest: error
---CompileError: Expected a lambda with `1` parameter(s) for `f`. Found `2`.
+--CompileError: Expected a lambda with `1` parameter(s) for `f`, found `2`.
 --
 --@MainPath():7:24:
 --print(map([]int{1, 2}, |x, y| x + 1))

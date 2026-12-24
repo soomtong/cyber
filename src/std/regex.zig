@@ -91,7 +91,7 @@ const SetOp = enum(i64) {
     not = 6,
 };
 
-/// The deepest stack a set expression may need. `regex.cy` limits the nesting of classes well below it.
+/// The size of the stack for a set expression. `regex.cy` limits the nesting of classes well below it.
 const SetStack = 512;
 
 /// A code point that no instruction matches: a byte that is not UTF-8, or the end of the input.
@@ -136,7 +136,8 @@ fn decodeBefore(hay: []const u8, i: usize) i32 {
     return d.cp;
 }
 
-/// Moves a position that is inside a code point to its end: no match starts or ends inside a code point.
+/// Returns the end of the code point when `i` is inside one, or `i` itself. No match starts or ends inside a code
+/// point.
 fn alignStart(hay: []const u8, i: usize) usize {
     if (i >= hay.len or (hay[i] & 0xc0) != 0x80) return i;
     var start = i;
@@ -200,8 +201,8 @@ fn leafMatch(op: SetOp, a: i64, b: i64, cp: u32) bool {
 }
 
 /// Evaluates the postfix expression of the set at `set` for one code point.
-/// With `SF_FOLD`, a leaf holds when it holds for any code point of the orbit: the leaf is folded, then the
-/// operators apply, which is the order of the Rust `regex` crate.
+/// With `SF_FOLD`, a leaf holds when it holds for any code point of the simple case folding orbit of `cp`. The leaves
+/// are folded first and then the operators apply, which is the order of the Rust `regex` crate.
 fn evalSet(set: []const i64, cp: u32) error{BadProgram}!bool {
     const fold = (set[S_FLAGS] & SF_FOLD) != 0;
     const nops: usize = @intCast(set[S_NOPS]);
@@ -267,13 +268,13 @@ const Threads = struct {
     slots: []i64,
     nslots: usize,
 
-    /// The words of `int` that one list takes: `dense` and `sparse` as `u32` pairs, then the slots.
+    /// The number of `int` words that one list takes: `dense` and `sparse` as `u32` pairs, then the slots.
     fn words(ninst: usize, nslots: usize) usize {
         return 2 * ((ninst + 1) / 2) + ninst * nslots;
     }
 
-    /// A list in `buf`, which has `words(ninst, nslots)` words. `sparse` is not cleared: `contains` checks each entry
-    /// against `dense`, so any value in it is safe.
+    /// Returns an empty list in `buf`, which has `words(ninst, nslots)` words. `sparse` is not cleared. Any value in it
+    /// is safe, because `contains` checks each entry against `dense`.
     fn fromWords(buf: []i64, ninst: usize, nslots: usize) Threads {
         const half = (ninst + 1) / 2;
         const ids: [*]u32 = @ptrCast(buf.ptr);
@@ -354,7 +355,7 @@ const Vm = struct {
     }
 
     /// Adds the threads that `pc` reaches at `at` without consuming input. `slots` is the capture state of the thread
-    /// that got here. It is changed while a path is explored and is back to its value when this returns.
+    /// that got here. It changes while a path is explored, but it has its old values again when this returns.
     fn closure(self: *Vm, list: *Threads, slots: []i64, start_pc: u32, at: usize) !void {
         try self.stack.append(self.alloc, .{ .pc = start_pc, .slot = 0, .val = 0 });
         while (self.stack.pop()) |frame| {
@@ -414,12 +415,13 @@ fn spanWords(span: cy.heap.Span) []i64 {
 /// How often the search looks at the interrupt request of the VM, in steps.
 const InterruptEvery = 1 << 14;
 
-/// The results of `exec`. An interrupt is not a failed search: the caller loops so that its checkpoint stops the VM.
+/// The results of `exec`. An interrupt is not a failed search. The caller then loops, so that its checkpoint stops the
+/// VM.
 const RES_MATCH: i64 = 1;
 const RES_NONE: i64 = 0;
 const RES_INTERRUPT: i64 = -1;
 
-/// The words of `int` that `exec` takes as `work` for a program of `ninst` instructions and `nslots` slots.
+/// The number of `int` words that `exec` takes as `work` for a program of `ninst` instructions and `nslots` slots.
 fn execWords(ninst: usize, nslots: usize) usize {
     return 2 * Threads.words(ninst, nslots) + nslots;
 }
@@ -439,11 +441,11 @@ fn workLen(t: *cy.Thread) anyerror!C.Ret {
 
 /// `fn exec_(prog [&]int, hay str, start int, skip bool, slots [&]int, work [&]int) -> int`
 ///
-/// Finds the leftmost match that starts at or after `start`, or with `skip`, after the code point at `start`
-/// (the step of a repeated search past an empty match). `slots` gets the byte offsets of the first
+/// Finds the leftmost match that starts at or after `start`. With `skip`, the match starts after the code point at
+/// `start`, which is the step of a repeated search past an empty match. `slots` gets the byte offsets of the first
 /// `slots.len() / 2` groups (-1 for a group that did not take part). With no slots, the search stops at the first
 /// match it sees. `work` is scratch memory of `work_len(prog, slots.len())` words, so that a repeated search does
-/// not allocate each time. A shorter `work`, such as an empty one, makes the search allocate its own.
+/// not allocate each time. With a shorter `work`, such as an empty one, the search allocates its own memory.
 /// Returns `RES_MATCH`, `RES_NONE`, or `RES_INTERRUPT` when the host asked the VM to stop.
 fn exec(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(i64);
@@ -491,7 +493,7 @@ fn exec(t: *cy.Thread) anyerror!C.Ret {
     defer alloc.free(owned);
     const work: []i64 = if (work_arg.len >= nwork) work_arg[0..nwork] else blk: {
         owned = try alloc.alloc(i64, nwork);
-        // Defined values for `sparse`. Any values are safe, see `Threads.fromWords`.
+        // Give `sparse` defined values. Any values are safe (see `Threads.fromWords`).
         @memset(owned, 0);
         break :blk owned;
     };
@@ -590,10 +592,13 @@ fn setAscii(t: *cy.Thread) anyerror!C.Ret {
 
 /// `fn uni_table(name str, kind int) -> int`
 ///
-/// Returns the table of a property value by its loose name, or -1. `kind` is 0 for a general category, 1 for a
-/// script, 2 for a binary property and -1 for any of them: a binary property first, then a general category, then
-/// a script, as the Rust `regex` crate resolves a bare name. Kind 3 is for the tables of the Perl classes:
-/// `word`, `digit`, `space` and `unassigned`.
+/// Returns the table of a property value by its loose name, or -1. `kind` is one of:
+/// - 0: a general category
+/// - 1: a script
+/// - 2: a binary property
+/// - 3: the tables of the Perl classes `word`, `digit`, `space` and `unassigned`
+/// - -1: any of the first three kinds. A binary property is tried first, then a general category, then a script, like
+///   the Rust `regex` crate resolves a bare name.
 fn uniTable(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(i64);
     const name_str = t.param(cy.heap.Str);

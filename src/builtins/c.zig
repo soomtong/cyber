@@ -53,7 +53,7 @@ fn getDynLib(vm: *cy.VM, c: *cy.Chunk) !*dynlib.DynLib {
     if (c.bind_lib) |path| {
         var final_path: C.Bytes = undefined;
         if (!vm.compiler.dl_resolver.?(@ptrCast(vm), C.to_bytes(path), &final_path)) {
-            // A host resolver that refuses the path. Aborted the host before.
+            // The host's resolver refused the path. This used to abort the host.
             std.debug.print("{s}\nCannot resolve {s}.\n", .{ c.srcUri, path });
             return error.FileNotFound;
         }
@@ -88,7 +88,8 @@ fn getDynLib(vm: *cy.VM, c: *cy.Chunk) !*dynlib.DynLib {
     return lib;
 }
 
-/// A new TCC state for one `initBindLib`. The VM keeps it until it is destroyed: the bound functions run its code.
+/// Creates the TCC state of one `initBindLib` call. The VM keeps the state until the VM is destroyed, because the
+/// bound functions run its code.
 fn newTccState(vm: *cy.VM) !*tcc.TCCState {
     const state = tcc.tcc_new() orelse return error.OutOfMemory;
     errdefer tcc.tcc_delete(state);
@@ -99,8 +100,8 @@ fn newTccState(vm: *cy.VM) !*tcc.TCCState {
     return state;
 }
 
-/// Whether there is something for `initBindLib` to compile: an extern function, a variant of a variadic one or
-/// the dispatch of an extern function pointer type that no earlier call bound.
+/// Whether there is something for `initBindLib` to compile: an extern function, an extern variable, a variant of a
+/// variadic function or the dispatch of an extern function pointer type that no earlier call bound.
 fn hasUnbound(c: *cy.Compiler) !bool {
     for (c.chunks.items) |chunk| {
         if (!chunk.has_extern_func or !chunk.rt_ready) {
@@ -126,17 +127,18 @@ fn hasUnbound(c: *cy.Compiler) !bool {
 }
 
 /// Whether an extern function of a standard module is left unbound until IR calls it or takes it as a value
-/// (`FuncInfo.reached`, `Chunk.lazy_bodies`). `use os` declares about 50 libc functions and a script calls a few;
-/// compiling the C glue of all of them was about 1 ms of every run. A later eval of a session that reaches one
-/// binds it then (`hasUnbound`). The C glue of an extern function with a body (called from C) and of a variadic
-/// one (its variants declare it) is made as before.
+/// (`FuncInfo.reached`, `Chunk.lazy_bodies`). `use os` declares about 50 libc functions and a script calls a few of
+/// them. Compiling the C glue of all of them took about 1 ms of every run. When a later eval of a session reaches such
+/// a function, that eval binds it (`hasUnbound`).
+/// Two kinds of functions never wait: an extern function with a body, because C calls it, and a variadic one, because
+/// its variants declare it.
 fn waitsForReach(chunk: *cy.Chunk, func: *cy.Func) bool {
     if (func.type != .extern_ or !chunk.lazy_bodies or func.info.reached) return false;
     return !func.data.extern_.has_impl and !func.data.extern_.vm_variadic;
 }
 
 /// Whether an earlier `initBindLib` of this VM bound `func`. In a `persist_main` session a later eval can load a
-/// module with extern functions; the functions of the earlier evals keep the bindings they have.
+/// module with extern functions. The functions of the earlier evals then keep the bindings they have.
 fn isBound(c: *cy.Compiler, func: *cy.Func) !bool {
     if (func.type == .extern_) {
         // A variadic extern function has no binding of its own. Every state declares it for the variants
@@ -277,7 +279,7 @@ fn bindExternFuncsWithoutFFI(c: *cy.Compiler) !void {
     }
 }
 
-/// The library of a chunk for this `initBindLib`, opened once (`getDynLib`).
+/// Returns the library of a chunk. Each `initBindLib` opens it once (`getDynLib`).
 fn libFor(vm: *cy.VM, libs: *std.AutoHashMapUnmanaged(*cy.Chunk, *dynlib.DynLib), c: *cy.Chunk) !*dynlib.DynLib {
     const res = try libs.getOrPut(vm.alloc, c);
     if (!res.found_existing) {
@@ -290,8 +292,11 @@ fn libFor(vm: *cy.VM, libs: *std.AutoHashMapUnmanaged(*cy.Chunk, *dynlib.DynLib)
 }
 
 /// Binds the extern variables, and the extern functions whose signature has a prebuilt trampoline
-/// (`ffi_tramp.zig`). Returns whether something is left for TinyCC: a function with a body that C calls, a variant
-/// of a variadic function, a signature without a trampoline or the dispatch of an extern function pointer type.
+/// (`ffi_tramp.zig`). Returns whether something is left for TinyCC:
+/// - a function with a body that C calls
+/// - a variant of a variadic function
+/// - a signature without a trampoline
+/// - the dispatch of an extern function pointer type
 fn bindWithoutTcc(vm: *cy.VM, libs: *std.AutoHashMapUnmanaged(*cy.Chunk, *dynlib.DynLib)) !bool {
     const compiler = vm.compiler;
     var needs_tcc = false;
@@ -331,7 +336,7 @@ fn bindWithoutTcc(vm: *cy.VM, libs: *std.AutoHashMapUnmanaged(*cy.Chunk, *dynlib
                     return error.MissingSymbol;
                 };
                 if (ffi_tramp.bind(func, ptr)) |vm_func| {
-                    // Like `bindFunc`: the C function itself, and the entry that the VM calls.
+                    // Like `bindFunc`, bind both the C function itself and the entry that the VM calls.
                     const entry = try bc.ensureExternFunc(compiler, func);
                     bc.completeFunc(compiler, entry.id, func, cy.vm.FuncSymbol.initHostFunc(@ptrCast(@alignCast(ptr))));
                     try vm.host_funcs.put(vm.alloc, ptr, entry.id);
@@ -364,7 +369,8 @@ pub fn initBindLib(t: *cy.Thread) !C.Ret {
         return C.RetOk;
     }
     if (!try hasUnbound(t.c.vm.compiler)) {
-        // A later eval of a session that only calls what the earlier evals bound. Its call sites get the addresses.
+        // This is a later eval of a session, and it only calls what the earlier evals bound. Only its call sites
+        // need the addresses.
         performRtRelocations(t.c.vm.compiler);
         return C.RetOk;
     }
@@ -425,8 +431,8 @@ pub fn initBindLib(t: *cy.Thread) !C.Ret {
 
     // Begin func binding generation.
 
-    // Each call compiles into its own state. One state for the VM compiled the functions of the earlier evals
-    // again ('defined twice') and ended the host.
+    // Each `initBindLib` compiles into its own state. With one state for the whole VM, the functions of the earlier
+    // evals were compiled again, which failed with 'defined twice' and ended the host.
     const state = try newTccState(t.c.vm);
 
     for (t.c.vm.compiler.chunks.items) |c| {
@@ -529,8 +535,9 @@ fn performRtRelocations(compiler: *cy.Compiler) void {
                 },
                 .func => {
                     if (rel.data.func.type == .extern_) {
-                        // A call of an extern function with a body is a `call` of its VM body with a static
-                        // relocation (`bc_emit.pushCall`, N-104). Its C entry is not a VM host function.
+                        // An extern function with a body does not get here. A call of it is a `call` of its VM body
+                        // with a static relocation (`bc_emit.pushCall`, N-104). Its C entry is not a VM host
+                        // function.
                         std.debug.assert(!rel.data.func.data.extern_.has_impl);
                         const id = c.compiler.genSymMap.get(rel.data.func).?.extern_func.vm_id;
                         const func_ptr = c.vm.funcSyms.items[id].data.host_func;
@@ -573,7 +580,7 @@ fn createU32Type(vm: ?*C.VM, c_mod: ?*C.Sym, decl: ?*C.Node) callconv(.c) ?*C.Ty
 }
 
 pub fn from_strz(t: *cy.Thread) !C.Ret {
-    if (cy.isWasm) return t.ret_panic("Unsupported.");
+    if (cy.isWasm) return t.ret_panic("This is not supported.");
     const ret = t.ret(cy.heap.Str);
     const ptr = t.param([*]const u8);
     const bytes = std.mem.span(@as([*:0]const u8, @ptrCast(ptr)));
@@ -582,7 +589,7 @@ pub fn from_strz(t: *cy.Thread) !C.Ret {
 }
 
 fn to_strz(t: *cy.Thread) !C.Ret {
-    if (cy.isWasm) return t.ret_panic("Unsupported.");
+    if (cy.isWasm) return t.ret_panic("This is not supported.");
     const ret = t.ret([*]u8);
     const str = t.param(cy.heap.Str);
     defer t.heap.destructStr(&str);

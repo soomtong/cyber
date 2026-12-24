@@ -5,7 +5,7 @@ while xs.len() > 1:
 print(xs.len())
 
 --cytest: error
---CompileError: Expected assignment to a variable or placeholder for `?str`. Write `_ = xs.pop()` to drop the value.
+--CompileError: A value of the type `?str` is not used. Write `_ = xs.pop()` to drop it.
 --
 --@MainPath():4:5:
 --    xs.pop()

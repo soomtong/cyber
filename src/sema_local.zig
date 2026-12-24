@@ -95,13 +95,13 @@ pub fn semaMethodBody2(c: *cy.Chunk, func: *cy.Func) !void {
     try popFuncBlock(c);
 }
 
-/// Emitted after the parameters are declared. The call that creates the generator runs up to `ret_gen`, which
-/// snapshots the frame and returns the generator. Methods need it as well as functions.
+/// Generates the start of a generator, after the parameters are declared. The call that creates the generator runs up
+/// to `ret_gen`, which snapshots the frame and returns the generator. Methods need it as well as functions.
 fn semaGeneratorPrologue(c: *cy.Chunk, func: *cy.Func) !void {
     const node = func.decl.?.cast(.funcDecl);
     const proc = c.proc();
 
-    // Retain object-like params (a `^T`, a `Func`): the regular call convention lends them, but a generator releases
+    // Retain object-like params (a `^T`, a `Func`). The regular call convention lends them, but a generator releases
     // them when it is done (`semaDestructLocal`). Other params are already owned (N-111). An `OpaqueFunc` is a borrow
     // type, which `resolveGeneratorSig` rejects.
     for (c.varStack.items[proc.varStart..]) |param| {
@@ -178,7 +178,7 @@ fn declareParam(c: *cy.Chunk, param: *ast.FuncParam, isSelf: bool, paramIdx: usi
             std.debug.assert(varInfo.type == .local);
             const data = varInfo.data.local;
             if (data.blockId == c.semaBlocks.items.len - 1) {
-                return c.reportErrorFmt("Function param `{}` is already declared.", &.{v(name)}, @ptrCast(param));
+                return c.reportErrorFmt("The parameter `{}` is already declared.", &.{v(name)}, @ptrCast(param));
             }
         }
     }
@@ -223,8 +223,8 @@ pub fn declareHiddenLocal(c: *cy.Chunk, name: []const u8, decl_t: *cy.Type, init
 }
 
 pub fn reserveLocalName(c: *cy.Chunk, name: []const u8, declType: *cy.Type, hidden: bool, hasInit: bool, node: *ast.Node) anyerror!sema.LocalId {
-    // Pending operands get their locals first. Later than this, a flush would declare a local in the middle of
-    // this declaration, and its statement would come before this one with a later IR id.
+    // Pending operands get their locals first. A later flush would declare a local in the middle of this
+    // declaration, and the statement of that local would come before this one with a later IR id.
     if (c.ir.seq_pending > 0) try sema_move.seqFlush(c);
     if (!hidden) {
         const proc = c.proc();
@@ -239,7 +239,7 @@ pub fn reserveLocalName(c: *cy.Chunk, name: []const u8, declType: *cy.Type, hidd
                                 // Destruct before redeclaring.
                                 try semaDestructLocal(c, svar, node);
                             } else {
-                                return c.reportErrorFmt("Variable `{}` is already declared in the block.", &.{v(name)}, node);
+                                return c.reportErrorFmt("The variable `{}` is already declared in the block.", &.{v(name)}, node);
                             }
                         }
                     } else {
@@ -253,7 +253,7 @@ pub fn reserveLocalName(c: *cy.Chunk, name: []const u8, declType: *cy.Type, hidd
                     }
                 },
                 .capture => {
-                    return c.reportErrorFmt("Variable `{}` is a captured variable in the function.", &.{v(name)}, node);
+                    return c.reportErrorFmt("The function already captures a variable named `{}`.", &.{v(name)}, node);
                 },
             }
         }
@@ -393,7 +393,7 @@ pub fn localDecl(c: *cy.Chunk, node: *ast.VarDecl) !void {
     if (right.type.info.borrow_only and node.name.type() != .void_lit and (right.resType == .value or right.resType == .value_field)) {
         if (right.recParentLocal()) |parent_local| {
             if (c.varStack.items[parent_local].lifetime.kind == .temp) {
-                return c.reportErrorFmt("Cannot assign to local `{}` with a value that has a shorter lifetime.", &.{v(name)}, node.right);
+                return c.reportErrorFmt("Cannot assign to local `{}` a value that has a shorter lifetime.", &.{v(name)}, node.right);
             }
         }
     }
@@ -419,14 +419,14 @@ pub fn localDecl(c: *cy.Chunk, node: *ast.VarDecl) !void {
         // literal borrows a hidden vector that is not carried over at all.
         const type_name = try c.sema.allocTypeName(var_t);
         defer c.alloc.free(type_name);
-        return c.reportErrorFmt("Cannot persist local `{}` of borrow type `{}` across evals. Declare it inside a block or use an owned type.", &.{v(name), v(type_name)}, node.right);
+        return c.reportErrorFmt("A top level variable of the REPL cannot keep a borrow for later inputs: `{}` has the borrow type `{}`. Declare it inside a block, or use an owned type.", &.{v(name), v(type_name)}, node.right);
     }
 
     // Local now alive.
     svar = &c.varStack.items[var_idx];
     svar.type = .local;
     if (c.compiler.record_refs) cy.refs.recordDeclaredLocal(c, node.name, if (has_target_type) null else var_t);
-    // A borrow assigned to `_` can not be used again, so it ends with its statement (`_ = r.add(1)`, then `r.add(2)`).
+    // A borrow assigned to `_` cannot be used again, so it ends with its statement (`_ = r.add(1)`, then `r.add(2)`).
     // A borrow container can have a destructor that reads the borrow when the block ends, so it is kept.
     if (node.name.type() != .void_lit or !sema_borrow.isBorrowLocal(c, @intCast(var_idx))) {
         try sema_borrow.checkBindBorrow(c, @intCast(var_idx), right, node.right);
@@ -456,10 +456,10 @@ pub fn localDecl(c: *cy.Chunk, node: *ast.VarDecl) !void {
     if (isUndefLit(node.right) and var_t.isManaged()) {
         if (isMainPersisted(c)) {
             // The REPL carries a top level local over to the next eval and destructs it later.
-            return c.reportErrorFmt("A top level variable of the REPL can not be declared with `undef`: its type `{}` needs cleanup. Give it a value, or declare it inside a block.", &.{v(var_t.name())}, node.right);
+            return c.reportErrorFmt("A top level variable of the REPL cannot be declared with `undef`: its type `{}` needs cleanup. Give it a value, or declare it inside a block.", &.{v(var_t.name())}, node.right);
         }
-        // No value yet: an assignment must not destruct the bytes that `undef` leaves (N-120), and the block's end
-        // does not destruct a local that never got one.
+        // The local has no value yet. An assignment must not destruct the bytes that `undef` leaves (N-120), and the
+        // end of the block does not destruct a local that never got a value.
         svar = &c.varStack.items[var_idx];
         svar.type = .dead;
         svar.undef_init = true;
@@ -484,10 +484,10 @@ fn isMainPersisted(c: *cy.Chunk) bool {
     return c.vm.config.persist_main and c.proc().func == null and c.semaBlocks.items.len == 1;
 }
 
-/// REPL (`persist_main`): the last top level expression statement becomes the eval result (`CLEvalResult`).
-/// The value moves into a hidden local that `@mainResult` reports to the VM, which copies it after the run
-/// (`Compiler.main_res`). Mirrors `localDecl` with an inferred type. An expression without a value keeps the usual
-/// expression statement rules. See `docs/decisions/project_repl_result.md`.
+/// Makes the last top level expression statement of the REPL (`persist_main`) the eval result (`CLEvalResult`).
+/// The value moves into a hidden local that `@mainResult` reports to the VM. The VM copies it after the run
+/// (`Compiler.main_res`). The function mirrors `localDecl` with an inferred type. An expression without a value keeps
+/// the usual expression statement rules. See `docs/decisions/project_repl_result.md`.
 pub fn semaMainResultStmt(c: *cy.Chunk, node: *ast.Node) !void {
     c.curNode = node;
     c.cur_cont_expr = null;
@@ -510,7 +510,7 @@ pub fn semaMainResultStmt(c: *cy.Chunk, node: *ast.Node) !void {
 
     var var_start = c.varStack.items.len;
     var init_after_aux = false;
-    // `xs.removed(1)` on the last line is the eval result, not a dropped one: it shows the new list.
+    // `xs.removed(1)` on the last line is the eval result and shows the new list. It is not a dropped result.
     var right = try c.semaExpr(child, .{ .assign_to_local = true });
     const no_value = right.type.id() == bt.Void or right.type.id() == bt.Never or right.type.kind() == .result or
         (right.resType == .ct_value and right.data.ct_value.type.id() == bt.Void);
@@ -531,7 +531,7 @@ pub fn semaMainResultStmt(c: *cy.Chunk, node: *ast.Node) !void {
     if (right.type.info.borrow_only and right.resType == .value) {
         if (right.data.value.parent_local) |parent_local| {
             if (c.varStack.items[parent_local].lifetime.kind == .temp) {
-                return c.reportError("The result can not borrow from a temporary value.", child);
+                return c.reportError("The result cannot borrow from a temporary value.", child);
             }
         }
         if (right.data.value.has_aux_local) {
@@ -613,11 +613,11 @@ pub fn popProc2(self: *cy.Chunk, destruct_locals: bool) !cy.ir.StmtBlock {
     return stmtBlock;
 }
 
-/// Gives the locals that the lambda `proc` captured a copy of the borrow counts that `sema_expr.semaCaptured` set
-/// aside. Called when the lambda's locals are gone, however the lambda ends (`popLambdaProc`, `dropLambdaProc`,
-/// `sema.StackMark.restore`): every borrow of a copy ended with them, so what the local counts now is dropped. A local
-/// of the lambda that is removed without `unbindBorrowLocal` (the function block of a body that ends with `return`)
-/// would stay counted otherwise.
+/// Restores the borrow counts that `sema_expr.semaCaptured` set aside, for the locals that the lambda `proc` captured a
+/// copy of. Called when the locals of the lambda are gone, however the lambda ends (`popLambdaProc`, `dropLambdaProc`,
+/// `sema.StackMark.restore`). Every borrow of a copy ended with those locals, so the counts that the captured locals
+/// have now are dropped. Otherwise a local of the lambda that is removed without `unbindBorrowLocal` (the function
+/// block of a body that ends with `return`) would stay counted.
 pub fn restoreCaptureBorrows(c: *cy.Chunk, proc: *sema.Proc) void {
     for (proc.captures.items) |*info| {
         if (!info.borrows_set_aside) continue;
@@ -632,16 +632,21 @@ pub fn pushLambdaProc(c: *cy.Chunk, func: *cy.Func) !sema.ProcId {
     return pushFuncProc(c, func);
 }
 
-/// Sets the context of the lambda whose proc was just pushed (`Proc.lambda_ctx`). Inside a lambda it is the same for
-/// each check of the lambda around it: the parent context, the lambda, its signature (for a lambda that infers its
-/// result type, the parameters with `void`) and the form of the result type. The types in the lambda follow from
-/// these, so a result type that was inferred in the context is the result type in the next check too
-/// (`Chunk.infer_ret_memo`).
-/// A lambda that is not inside a lambda gets a new context each time: the same node can be checked with other
-/// types (a template instance, the field default of a template type). So does a lambda that is checked where the
-/// lambda around it was not (`LambdaAt`): in the field default of a template type that is initialized in the lambda
-/// (another resolve context), or in a `#for` or a compile-time `switch` case, whose captures have other values each
-/// time. A `#if` adds no compile-time locals, and which block it takes follows from the context.
+/// Sets the context of the lambda whose proc was just pushed (`Proc.lambda_ctx`).
+///
+/// The context of a lambda inside another lambda is the same for each check of the outer one. It is made of the parent
+/// context, the lambda, its signature (for a lambda that infers its result type, the parameters with `void`) and the
+/// form of the result type. The types in the lambda follow from these, so a result type that was inferred in the
+/// context is the result type in the next check too (`Chunk.infer_ret_memo`).
+///
+/// These lambdas get a new context each time:
+/// - A lambda that is not inside a lambda. The same node can be checked with other types (a template instance, the
+///   field default of a template type).
+/// - A lambda that is checked in another place than the outer lambda (`LambdaAt`). It is in the field default of a
+///   template type that is initialized in the outer lambda (another resolve context), or in a `#for` or a compile-time
+///   `switch` case, whose captures have other values each time. A `#if` adds no compile-time locals, and which block it
+///   takes follows from the context.
+///
 /// `form` is `declared_form` for a lambda that declares its result type or takes it from the target type.
 pub fn setLambdaCtx(c: *cy.Chunk, node: *ast.Node, sig: *sema.FuncSig, form: u8) !void {
     const at = LambdaAt.take(c);
@@ -656,7 +661,8 @@ pub fn setLambdaCtx(c: *cy.Chunk, node: *ast.Node, sig: *sema.FuncSig, form: u8)
     c.proc().lambda_form = form;
 }
 
-/// For the next check of a lambda whose result type is inferred, which keeps its context.
+/// Sets the context `ctx` again for the next check of a lambda whose result type is inferred. The lambda keeps its
+/// context across the checks.
 pub fn restoreLambdaCtx(c: *cy.Chunk, ctx: u32) void {
     c.proc().lambda_ctx = ctx;
     c.proc().lambda_at = LambdaAt.take(c);
@@ -767,8 +773,8 @@ fn semaDestructLocalCall(c: *cy.Chunk, local: *sema.Local, node: *ast.Node) !voi
     _ = try c.ir.pushStmt(.discard, node, .{ .expr = call.ir });
 }
 
-/// The type whose `@deinitObject` frees the box of the reference type `ref_t`: its child, or `ref_t` itself for a box
-/// of a `Func` or of a reference to one (N-109, `types.boxMarkedByRef`).
+/// The type whose `@deinitObject` frees the box of the reference type `ref_t`. This is the child of `ref_t`, or `ref_t`
+/// itself for a box of a `Func` or of a reference to a `Func` (N-109, `types.boxMarkedByRef`).
 fn boxMark(ref_t: *cy.Type) *cy.Type {
     const child_t = ref_t.cast(.pointer).child_t;
     return if (cy.types.boxMarkedByRef(child_t)) ref_t else child_t;
@@ -796,8 +802,8 @@ pub fn semaDestructLocal(c: *cy.Chunk, local: *sema.Local, node: *ast.Node) !voi
         return;
     }
     const proc = c.proc();
-    // The address that the destructor takes is no borrow that an operand makes (`sema_move.seqMayChange`): a cancel
-    // pad or the early return of a later operand destructs the locals.
+    // The address that the destructor takes does not count as a borrow that an operand makes
+    // (`sema_move.seqMayChange`). A cancel pad or the early return of a later operand can destruct the locals.
     const borrow_roots_len = c.ir.borrow_roots.items.len;
     defer c.ir.borrow_roots.items.len = borrow_roots_len;
     // A fiber cancelled inside this destructor must not destruct the local again.
@@ -1029,9 +1035,9 @@ fn pushMethodParamVars(c: *cy.Chunk, self_t: *cy.Type, func: *const cy.Func) !vo
     }
 }
 
-/// The parameters of a method that a type got from a default method of `trait_t`. The declaration is the
-/// trait's, so it has no receiver parameter. The receiver `&T` is a hidden parameter, and `self` is a local that
-/// views it as `&Dyn[Trait]`: the body can call the methods of the trait and nothing else of the type.
+/// Declares the parameters of a method that a type got from a default method of `trait_t`. The declaration belongs to
+/// the trait, so it has no receiver parameter. The receiver `&T` is a hidden parameter, and `self` is a local that
+/// views it as `&Dyn[Trait]`. The body can therefore call the methods of the trait and nothing else of the type.
 fn pushDefaultMethodParamVars(c: *cy.Chunk, rec_t: *cy.Type, func: *const cy.Func, trait_t: *cy.types.GenericTrait) !void {
     const curNode = c.curNode;
     defer c.curNode = curNode;
@@ -1104,7 +1110,7 @@ fn pushLocalVar(c: *cy.Chunk, _type: sema.LocalVarType, name: []const u8, declTy
         cy.refs.recordLocalDecl(c, name, declType);
     }
     if (c.moved_sites.count() > 0) _ = c.moved_sites.remove(id);
-    // The moved members of a local of an ended block that had the same id (N-173).
+    // Forgets the moved members of a local of an ended block that had the same id (N-173).
     _ = proc.var_active_struct_fields.remove(id);
     try c.varStack.append(c.alloc, .{
         .decl_t = declType,
@@ -1126,23 +1132,23 @@ fn getVarPtr(self: *cy.Chunk, name: []const u8) ?*sema.Local {
     } else return null;
 }
 
-/// Captures the parent local `parentVarId` in the lambda that is being checked. A reference `^T` or a borrow `&T` is
-/// captured as it is. Another local is copied: the lambda keeps a `^T` of its value from when the lambda is created.
-/// `NoCopy` values and borrow containers can not be copied that way.
+/// Captures the parent local `parentVarId` in the lambda that is being checked. A reference `^T`, a `Func` or a borrow
+/// `&T` is captured as it is. Any other local is copied: the lambda keeps a `^T` with the value that the local has when
+/// the lambda is created. `NoCopy` values and borrow containers cannot be copied that way.
 fn captureParentLocal(c: *cy.Chunk, name: []const u8, parentVarId: sema.LocalId, node: *ast.Node) !u32 {
     const decl_t = c.varStack.items[parentVarId].decl_t;
     if (decl_t.isObjectLike() or decl_t.kind() == .borrow) {
         // The mark of a borrow of a global or of a place behind a reference ends with the last use of the local, but
         // the lambda can run after it (`gg := &G`, then `fn(): take(&gg.xs[0])`, N-53).
         if (decl_t.kind() == .borrow and cy.sema_alias.holdsMark(c, parentVarId)) {
-            return c.reportErrorFmt("A lambda can not capture `{}`, which borrows a place that a global or a reference holds: the place is checked only until the last use of `{}`, and the lambda can run after it. Borrow the place inside the lambda.", &.{v(name), v(name)}, node);
+            return c.reportErrorFmt("A lambda cannot capture `{}`, which borrows a place that a global or a reference holds. The place is checked only until the last use of `{}`, but the lambda can run after it. Borrow the place inside the lambda.", &.{v(name), v(name)}, node);
         }
         return pushCapturedVar(c, name, parentVarId, decl_t, false);
     }
     if (decl_t.info.borrow_only or decl_t.info.no_copy) {
         const type_name = try c.sema.allocTypeName(decl_t);
         defer c.alloc.free(type_name);
-        const why = if (decl_t.info.borrow_only) "holds borrows" else "can not be copied (`NoCopy`)";
+        const why = if (decl_t.info.borrow_only) "holds borrows" else "cannot be copied (`NoCopy`)";
         if (c.vm.config.persist_main and c.semaProcs.items.len >= 2 and c.semaProcs.items[c.semaProcs.items.len - 2].func == null) {
             return c.reportErrorFmt("A lambda captures a copy of a local, but `{}` of the type `{}` {}. Declare it with `^T`. Inside a function, you can also borrow it before the lambda (`b := &{}`) and use `b` in the lambda.", &.{v(name), v(type_name), v(why), v(name)}, node);
         }
@@ -1165,10 +1171,10 @@ pub fn isCopyCapture(c: *cy.Chunk, name: []const u8) bool {
     return !(decl_t.info.borrow_only or decl_t.info.no_copy);
 }
 
-/// The parent local that `name`, not yet captured by the lambda that is being checked, would capture on its first
-/// read: the same lookup as `lookupIdent2` and `lookupParentLocal`. Null where that lookup finds no such local (a
-/// struct field's default value hides it, a static function block, a borrow that ended), so the name means what it
-/// means there, such as a global.
+/// The parent local that `name` would capture on its first read in the lambda that is being checked, which has not
+/// captured it yet. This is the same lookup as in `lookupIdent2` and `lookupParentLocal`. Null where that lookup finds
+/// no such local (a struct field's default value hides it, a static function block, a borrow that ended). The name then
+/// means what it means there, such as a global.
 fn parentLocalToCapture(c: *cy.Chunk, name: []const u8) ?sema.LocalId {
     if (c.semaProcs.items.len < 2 or c.proc().isStaticFuncBlock) return null;
     if (c.hide_locals_below) |below| {
@@ -1182,9 +1188,10 @@ fn parentLocalToCapture(c: *cy.Chunk, name: []const u8) ?sema.LocalId {
     return entry.data.local.varId;
 }
 
-/// The type of the local that `name` in the lambda that is being checked captures, or would capture, without a copy:
-/// a `^T`, a `Func` or a borrow (`captureParentLocal`). The closure holds its own copy of that value, so the lambda can
-/// not assign it or borrow it as a variable: it would change only the closure's copy. Null for any other name.
+/// The type of the local that `name` captures, or would capture, without a copy in the lambda that is being checked.
+/// Such a local is a `^T`, a `Func` or a borrow (`captureParentLocal`). Null for any other name. The closure holds its
+/// own copy of that value, so the lambda cannot assign it or borrow it as a variable: that would change only the
+/// closure's copy.
 pub fn sharedCaptureType(c: *cy.Chunk, name: []const u8) ?*cy.Type {
     const proc = c.proc();
     if (proc.var_cache_entries.get(name)) |entry| {
@@ -1209,8 +1216,8 @@ pub fn reportSharedCaptureAssign(c: *cy.Chunk, name: []const u8, val_t: *cy.Type
     return c.reportErrorFmt("Cannot assign to `{}` in the lambda. The lambda keeps its own copy of `{}` from when it was created, so the assignment would not change the local outside. Declare it with `^T` to share it with the lambda.", &.{v(name), v(name)}, node);
 }
 
-/// The compile error for a borrow of the variable itself (`&n`, `&&n`) of a local that the lambda captures without
-/// a copy (`sharedCaptureType`): the closure keeps that copy in no place that a borrow can point to.
+/// The compile error for a borrow of the variable itself (`&n`, `&&n`) when the lambda captures the local without a
+/// copy (`sharedCaptureType`). The closure does not keep the captured value in a place that a borrow can point to.
 pub fn reportSharedCaptureBorrow(c: *cy.Chunk, name: []const u8, val_t: *cy.Type, node: *ast.Node) anyerror {
     if (val_t.isRefPointer() or val_t.kind() == .borrow) {
         const what = if (val_t.isRefPointer()) "reference" else "borrow";
@@ -1243,7 +1250,7 @@ pub fn referenceSym(c: *cy.Chunk, sym: *Sym, node: *ast.Node) !void {
 
 pub fn lookupSelfExpr(c: *cy.Chunk, node: *ast.Node) !sema.ExprResult {
     const self = (try lookupSelf(c, node)) orelse {
-        return c.reportErrorFmt("Can only infer `self` from a method body.", &.{}, node);
+        return c.reportErrorFmt("`self` is only available in the body of a method.", &.{}, node);
     };
     if (self.capture) {
         const capture = try sema_expr.semaCaptured(c, self.id, node);
@@ -1276,9 +1283,9 @@ pub fn lookupSelf(self: *cy.Chunk, node: *ast.Node) !?LookupSelfResult {
 
     if (try lookupParentLocal(self, "self", node)) |res| {
         if (proc.isStaticFuncBlock) {
-            // Can not capture local before static function block.
+            // Cannot capture local before static function block.
             const funcName = proc.func.?.name();
-            return self.reportErrorFmt("Can not capture the local variable `self` from static function `{}`.\nOnly lambdas (anonymous functions) can capture local variables.", &.{v(funcName)}, self.curNode);
+            return self.reportErrorFmt("The static function `{}` cannot capture the local variable `self`. Only a lambda can capture local variables.", &.{v(funcName)}, self.curNode);
         }
 
         const id = try captureParentLocal(self, "self", res.varId, node);
@@ -1290,7 +1297,7 @@ pub fn lookupSelf(self: *cy.Chunk, node: *ast.Node) !?LookupSelfResult {
     return null;
 }
 
-/// A `const` declared in a block: `name` stands for the hidden module constant `sym` until the block ends.
+/// A `const` declared in a block. `name` stands for the hidden module constant `sym` until the block ends.
 pub const LocalConst = struct {
     name: []const u8,
     sym: *Sym,
@@ -1299,11 +1306,12 @@ pub const LocalConst = struct {
 };
 
 /// Declares `const Name = value` in a function body. The value is a constant of the module under a hidden name,
-/// so it has the rules of a top-level constant: a compile-time value copied at each use, which can not read a local.
+/// so it has the rules of a top-level constant: it is a compile-time value that is copied at each use, and it cannot
+/// read a local.
 pub fn declareLocalConst(c: *cy.Chunk, decl: *ast.ConstDecl) !void {
     const node: *ast.Node = @ptrCast(decl);
     if (decl.parent != null) {
-        return c.reportErrorFmt("A constant in a function body can not belong to a type. Declare it at the top level.", &.{}, node);
+        return c.reportErrorFmt("A constant in a function body cannot belong to a type. Declare it at the top level.", &.{}, node);
     }
     const name = decl.name.as_name();
     const block_idx = c.semaBlocks.items.len - 1;
@@ -1335,8 +1343,9 @@ pub fn declareLocalConst(c: *cy.Chunk, decl: *ast.ConstDecl) !void {
     });
 }
 
-/// The first of `local_consts` that the current function sees. A function body that is analyzed in the middle of
-/// another one (a template instance) does not see the constants of that one, a lambda sees those around it.
+/// The index of the first of `local_consts` that the current function sees. A function body that is analyzed in the
+/// middle of another one (a template instance) does not see the constants of the other one. A lambda sees the constants
+/// around it.
 fn localConstStart(c: *cy.Chunk) usize {
     if (c.semaProcs.items.len == 0) return c.local_consts.items.len;
     var first_proc: usize = c.semaProcs.items.len - 1;
@@ -1350,10 +1359,13 @@ fn localConstStart(c: *cy.Chunk) usize {
     return i;
 }
 
-/// The local constant that `name` stands for: in the value of a local constant, one declared before it; in a
-/// function body, one of its blocks. `sema_resolve.getResolvedName` asks before the symbols of the module.
-/// `ctx_func` is the function whose names are resolved: only the function being analyzed, or a lambda in it, sees
-/// its constants, not the signature of another function that its body resolves. Without either, the main script.
+/// The local constant that `name` stands for, or null. `sema_resolve.getResolvedName` asks for it before it looks at
+/// the symbols of the module.
+/// - `ctx_sym` is the local constant whose value is resolved. The value sees the constants declared before it.
+/// - `ctx_func` is the function whose names are resolved. Its body sees the constants of its blocks. Only the function
+///   being analyzed, or a lambda in it, sees them. The signature of another function that the body resolves does not
+///   see them.
+/// - Without either, the names are those of the main script.
 pub fn lookupLocalConst(c: *cy.Chunk, ctx_sym: ?*Sym, ctx_func: ?*cy.Func, name: []const u8) ?*Sym {
     var start: usize = undefined;
     var end: usize = undefined;
@@ -1425,7 +1437,8 @@ pub fn lookupIdent(self: *cy.Chunk, name: []const u8, node: *ast.Node) !LookupId
     return res;
 }
 
-/// `endBorrowsAfter` found no statement after this one that names the local. Reaching it is a compiler bug.
+/// Reports a use of a local whose borrow has ended. `endBorrowsAfter` ended it because it found no later statement that
+/// names the local, so reaching this error is a compiler bug.
 fn reportBorrowEnded(c: *cy.Chunk, name: []const u8, node: *ast.Node) anyerror {
     return c.reportErrorFmt("Internal error: the borrow of `{}` was ended before this use.", &.{v(name)}, node);
 }
@@ -1433,7 +1446,7 @@ fn reportBorrowEnded(c: *cy.Chunk, name: []const u8, node: *ast.Node) anyerror {
 pub fn lookupIdent2(self: *cy.Chunk, name: []const u8, node: *ast.Node) !LookupIdentResult {
     if (self.semaProcs.items.len == 0) {
         return (try lookupStaticIdent2(self, name, node)) orelse {
-            return self.reportErrorFmt("Could not find the symbol `{}`.", &.{v(name)}, node);
+            return self.reportErrorFmt("Cannot find the symbol `{}`.", &.{v(name)}, node);
         };
     }
 
@@ -1463,9 +1476,9 @@ pub fn lookupIdent2(self: *cy.Chunk, name: []const u8, node: *ast.Node) !LookupI
 
     if (if (hidden_depth > 1) try lookupParentLocal(self, name, node) else null) |res| {
         if (proc.isStaticFuncBlock) {
-            // Can not capture local before static function block.
+            // Cannot capture local before static function block.
             const funcName = proc.func.?.name();
-            return self.reportErrorFmt("Can not capture the local variable `{}` from static function `{}`.\nOnly lambdas (anonymous functions) can capture local variables.", &.{v(name), v(funcName)}, self.curNode);
+            return self.reportErrorFmt("Cannot capture the local variable `{}` in the static function `{}`. Only a lambda can capture local variables.", &.{v(name), v(funcName)}, self.curNode);
         }
 
         const id = try captureParentLocal(self, name, res.varId, node);
@@ -1482,7 +1495,7 @@ pub fn lookupIdent2(self: *cy.Chunk, name: []const u8, node: *ast.Node) !LookupI
         const base_t = self.cur_sema_proc.func.?.sig.params()[0].get_type().getBaseType();
         if (base_t.sym().getMod().getSym(name)) |sym| {
             if (sym.type == .field) {
-                return self.reportErrorFmt("Expected explicit `${}` or `self.{}`.", &.{v(name), v(name)}, node);
+                return self.reportErrorFmt("A field needs `$` or `self.` before its name: write `${}` or `self.{}`.", &.{v(name), v(name)}, node);
             }
         }
     }
@@ -1553,7 +1566,7 @@ fn lookupParentLocal(c: *cy.Chunk, name: []const u8, node: *ast.Node) !?LookupPa
                     if (svar.type == .local and !svar.decl_t.isObjectLike()) {
                         const type_name = try c.sema.allocTypeName(svar.decl_t);
                         defer c.alloc.free(type_name);
-                        return c.reportErrorFmt("Expected to capture a reference type, found `{}`.", &.{v(type_name)}, node);
+                        return c.reportErrorFmt("Only a value behind a reference can be captured here, found `{}`.", &.{v(type_name)}, node);
                     }
                 },
                 .capture => {},
@@ -1568,16 +1581,18 @@ const VarResult = struct {
     fromParentBlock: bool,
 };
 
-/// A pinned closure keeps its captured values without a reference (`Heap.allocClosure`), so the result borrows from
-/// the captured local that goes out of scope first (`shorterOwner`).
+/// Ends the lambda that is being checked and returns its value. A pinned closure keeps its captured values without a
+/// reference (`Heap.allocClosure`), so the result then borrows from the captured local that goes out of scope first
+/// (`shorterOwner`).
 pub fn popLambdaProc(c: *cy.Chunk) !sema.ExprResult {
     const proc = c.proc();
     const params = c.getProcParams(proc);
     
-    // A copy: `popProc` reads the captures of the proc to give back the borrows that `semaCaptured` set aside
-    // (`restoreCaptureBorrows`).
+    // This is a copy, because `popProc` reads the captures of the proc to restore the borrows that `semaCaptured` set
+    // aside (`restoreCaptureBorrows`).
     const captures = try c.alloc.dupe(sema.CaptureInfo, proc.captures.items);
-    // Also when the function ends with an error ('Missing return statement.').
+    // The copy is also freed when the function ends with an error
+    // ('A path through this function ends without a `return`. ...').
     defer c.alloc.free(captures);
     try procPrologue(c);
     const stmtBlock = try popProc(c);
@@ -1630,7 +1645,7 @@ pub fn popLambdaProc(c: *cy.Chunk) !sema.ExprResult {
         if (captures_scope_locals and captures.len > cy.heap.max_pinned_owned) {
             for (captures[cy.heap.max_pinned_owned..]) |info| {
                 if (info.copy) {
-                    return c.reportErrorFmt("A lambda that captures a borrow can keep copies of the first {} captured locals only.", &.{v(cy.heap.max_pinned_owned)}, proc.node);
+                    return c.reportErrorFmt("A lambda that captures a borrow can keep copies only of its first {} captured locals.", &.{v(cy.heap.max_pinned_owned)}, proc.node);
                 }
             }
         }
@@ -1671,7 +1686,8 @@ pub fn popLambdaProc(c: *cy.Chunk) !sema.ExprResult {
     return res;
 }
 
-/// What a lambda adds to the chunk while it is checked, taken before `Chunk.addUserLambda` for `dropLambdaProc`.
+/// The lengths of the lists that a lambda adds to while it is checked. `dropLambdaProc` goes back to them. The mark is
+/// taken before `Chunk.addUserLambda`.
 pub const LambdaMark = struct {
     funcs: usize,
     func_blocks: usize,
@@ -1686,19 +1702,19 @@ pub const LambdaMark = struct {
     }
 };
 
-/// Drops the lambda that was being checked instead of `popLambdaProc`: no code is generated for it or for a
-/// lambda inside it. The `Func` of each of them leaves `Chunk.funcs` for `Chunk.dropped_funcs`, so that code
+/// Drops the lambda that is being checked. Call this instead of `popLambdaProc`. No code is generated for the lambda or
+/// for a lambda inside it. The `Func` of each of them moves from `Chunk.funcs` to `Chunk.dropped_funcs`, so that code
 /// generation, the global initializer check and the symbol info do not see a function without a body.
-/// A function that a template expanded to for the body stays: it is an instance of its template.
-/// The symbol info that the body recorded (`refs.zig`) is dropped too: the body is checked again for the
+/// A function that a template expanded to for the body stays, because it is an instance of its template.
+/// The symbol info that the body recorded (`refs.zig`) is dropped too, because the body is checked again for the
 /// next overload, or once more to report its error.
 pub fn dropLambdaProc(c: *cy.Chunk, mark: LambdaMark) !void {
     _ = try popProc(c);
     try dropLambdas(c, mark);
 }
 
-/// `dropLambdaProc` for lambdas that are checked to their end (`popLambdaProc`): the argument of an overload that
-/// infers template parameters, when the type of the lambda does not have the form of the parameter
+/// Like `dropLambdaProc`, for lambdas that are checked to their end (`popLambdaProc`). Such a lambda is the argument of
+/// an overload that infers template parameters, and its type does not have the form of the parameter
 /// (`sema_func.matchTemplateArg`). The expression of the lambda is not used.
 pub fn dropLambdas(c: *cy.Chunk, mark: LambdaMark) !void {
     c.ir.func_blocks.items.len = mark.func_blocks;
@@ -1719,7 +1735,7 @@ pub fn dropLambdas(c: *cy.Chunk, mark: LambdaMark) !void {
 }
 
 /// Whether the block of the current function reaches its end without a `return` that its return type needs
-/// (`procPrologue` reports 'Missing return statement.').
+/// (`procPrologue` reports 'A path through this function ends without a `return`. ...').
 pub fn missingReturn(c: *cy.Chunk) bool {
     const proc = c.proc();
     if (!c.block().endReachable) return false;
@@ -1739,7 +1755,7 @@ pub fn procPrologue(c: *cy.Chunk) !void {
             if (ret_t.id() == bt.Void or (ret_t.kind() == .result and ret_t.cast(.result).child_t.id() == bt.Void)) {
                 _ = try sema_stmt.semaReturn(c, proc.node);
             } else {
-                return c.reportError("Missing return statement.", proc.node);
+                return c.reportError("A path through this function ends without a `return`. Return a value on every path.", proc.node);
             }
         }
     }

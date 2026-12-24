@@ -339,8 +339,8 @@ pub const VariantKeyContext = struct {
 //     }
 // }
 
-/// Copies the arguments into a new instance. `type` and `data` are the caller's to set. The instance is not in a
-/// template's `instances` yet, a caller that fails before that releases it with `destroyInstance`.
+/// Copies the arguments into a new instance. The caller sets `type` and `data`, and adds the instance to the
+/// `instances` of a template. A caller that fails before that releases the instance with `destroyInstance`.
 fn createInstance(c: *cy.Chunk, arg_types: []const *cy.Type, args: []const cy.Value, site: ?*ast.Node) !*Instance {
     const params = try c.alloc.alloc(cy.Value, args.len);
     errdefer c.alloc.free(params);
@@ -439,14 +439,14 @@ pub fn expand_template2(c: *cy.Chunk, template: *cy.sym.Template, arg_types: []c
 }
 
 /// Whether `instance` failed to expand in an earlier compile of the session. The reports of that compile are
-/// gone, so the instance leaves the cache and is expanded again: the source that asks gets the error itself, not
-/// 'because of an earlier error'. The instance stays in `instances`, which owns it.
+/// gone, so the caller removes the instance from the cache and expands it again. The source that asks then gets the
+/// error itself, not 'because of an earlier error'. The instance stays in `instances`, which owns it.
 fn failedEarlier(c: *cy.Chunk, instance: *Instance) bool {
     return instance.failed and instance.site_seq != c.compiler.compile_seq;
 }
 
-/// An instance whose expansion failed is asked for again. The error was reported where it failed, so with
-/// error recovery the body that asks is given up without another report.
+/// Returns the error for an instance whose expansion failed and that is asked for again. The first error was reported
+/// where the expansion failed, so with error recovery the body that asks is given up without another report.
 pub fn failedInstance(c: *cy.Chunk, node: *ast.Node) anyerror {
     if (c.compiler.recover and c.compiler.reports.items.len > 0) {
         return error.CompileError;
@@ -455,8 +455,8 @@ pub fn failedInstance(c: *cy.Chunk, node: *ast.Node) anyerror {
 }
 
 /// Whether `type_` is built from the placeholder of an infer parameter that is not bound (`Sema.infer_t`).
-/// Such a type only exists while the type of a parameter is looked at before its argument is analysed,
-/// see `sema_func.evalParamTypeHint`.
+/// Such a type only exists while the type of a parameter is looked at before its argument is analysed
+/// (`sema_func.evalParamTypeHint`).
 pub fn usesInferPlaceholder(type_: *cy.Type) bool {
     if (type_.id() == bt.Infer) {
         return true;
@@ -501,13 +501,13 @@ fn isTypeAlias(template: *cy.sym.Template) bool {
 
 /// Evaluates the template arguments onto the value and type stacks.
 /// Returns `false` when an argument is built from the placeholder of an infer parameter and the template
-/// can not be expanded with it: a type with a layout (`Map[Infer, int]`), or a parameter that is not a type
+/// cannot be expanded with it: a type with a layout (`Map[Infer, int]`), or a parameter that is not a type
 /// (`[Infer]T`). The stacks are then incomplete and the caller must not expand the template.
-/// A type alias is expanded with the placeholder for a value parameter too (`VecFn[Infer, T]`): its
+/// A type alias is expanded with the placeholder for a value parameter too (`VecFn[Infer, T]`). Its
 /// declaration only passes the parameter on, and the template that it reaches decides again.
 pub fn resolveTemplateArgs(c: *cy.Chunk, args: []const *ast.Node, template: *cy.sym.Template, template_ctx: *sema_resolve.ResolveContext, node: *ast.Node) !bool {
     if (args.len != template.params.len) {
-        return c.reportErrorFmt("Expected {} template parameters.", &.{v(template.params.len)}, node);
+        return c.reportErrorFmt("Expected {} template arguments.", &.{v(template.params.len)}, node);
     }
 
     var param_group_t: ?*cy.Type = null;
@@ -525,7 +525,7 @@ pub fn resolveTemplateArgs(c: *cy.Chunk, args: []const *ast.Node, template: *cy.
                 if (param_group_t == null or i > param_group_end) {
                     // Attempt to find group type.
                     param_group_end = sema_resolve.indexOfTypedParam(template.decl.params, i + 1) orelse {
-                        return c.reportError("Expected parameter type.", @ptrCast(param));
+                        return c.reportError("Expected a type for the parameter.", @ptrCast(param));
                     };
                     param_group_t = try cte.eval_type2(c, false, template.decl.params[param_group_end].type.?);
                     param_group = template.decl.params[param_group_end];
@@ -541,7 +541,7 @@ pub fn resolveTemplateArgs(c: *cy.Chunk, args: []const *ast.Node, template: *cy.
         if (!eff_param.const_param and !param_t.is_generic()) {
             const name = try c.sema.allocTypeName(param_t);
             defer c.alloc.free(name);
-            return c.reportErrorFmt("Expected generic type, found `{}`.", &.{v(name)}, eff_param.type);
+            return c.reportErrorFmt("Expected a generic type, found `{}`.", &.{v(name)}, eff_param.type);
         }
 
         if (eff_param.const_param) {
@@ -626,8 +626,8 @@ pub fn evalParamValueCheck(c: *cy.Chunk, node: *ast.Node, target_t: *cy.Type, co
     return evalParamValue(c, node, target_t, const_param, false);
 }
 
-/// With `pass_infer_placeholder`, a type that is built from the placeholder of an infer parameter is returned
-/// as it is, whatever the parameter expects.
+/// Evaluates a template argument for a parameter of type `target_t`. With `pass_infer_placeholder`, a type that is
+/// built from the placeholder of an infer parameter is returned as it is, whatever the parameter expects.
 fn evalParamValue(c: *cy.Chunk, node: *ast.Node, target_t: *cy.Type, const_param: bool, pass_infer_placeholder: bool) !cy.TypeValue {
     var cstr: cte.ExprCstr = if (const_param) .init_check(target_t) else .init_check_generic(target_t);
     cstr.pass_infer_placeholder = pass_infer_placeholder;
@@ -672,7 +672,7 @@ pub fn expand_template_ast2(c: *cy.Chunk, template: *cy.sym.Template, args: []co
     }
 
     if (!try resolveTemplateArgs(c, args, template, &template_ctx, node)) {
-        // The instance would be built from the placeholder too. Stand for it with the placeholder itself.
+        // The instance would be built from the placeholder too, so the placeholder itself stands for it.
         return @ptrCast(c.sema.infer_t.sym());
     }
 
@@ -685,7 +685,7 @@ pub fn expandTemplateFuncForArgs(c: *cy.Chunk, template: *cy.sym.FuncTemplate, a
     try sema_resolve.ensureResolvedFuncTemplate(c, template);
 
     if (template.params.len != args.len) {
-        return c.reportErrorFmt("Expected {} arguments. Found {}.", &.{v(template.params.len), v(args.len)}, node);
+        return c.reportErrorFmt("Expected {} template arguments, found {}.", &.{v(template.params.len), v(args.len)}, node);
     }
 
     // Accumulate compile-time args.
@@ -702,7 +702,7 @@ pub fn expandTemplateFuncForArgs(c: *cy.Chunk, template: *cy.sym.FuncTemplate, a
     }
 
     if (template.callable) {
-        return c.reportErrorFmt("Can not expand generic function.", &.{}, node);
+        return c.reportErrorFmt("Cannot expand the generic function.", &.{}, node);
     }
     const decl = template.decl.cast(.template);
     for (args, 0..) |arg, i| {

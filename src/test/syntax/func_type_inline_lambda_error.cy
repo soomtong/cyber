@@ -3,7 +3,7 @@ f := fn([]int) -> int:
     return 1
 
 --cytest: error
---ParseError: Expected parameter name.
+--ParseError: Expected a parameter name.
 --
 --@MainPath():2:9:
 --f := fn([]int) -> int:

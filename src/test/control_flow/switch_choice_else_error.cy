@@ -11,7 +11,7 @@ switch Number.one:
         pass
 
 --cytest: error
---CompileError: Unexpected `else` case. All cases are handled.
+--CompileError: The `switch` already handles all cases. Remove the `else`.
 --
 --@MainPath():10:5:
 --    else:

@@ -1,6 +1,6 @@
 use cy
 
---| Related to the command line.
+--| Utilities for the command line.
 --| Sample usage:
 --| ```cy
 --| use cli
@@ -8,15 +8,15 @@ use cy
 --| ```
 
 --| Starts a REPL session that reads from the terminal.
---| The session runs in its own VM, made by `new_vm()`: it imports what a script run by `cyber` imports.
+--| The session runs in its own VM, made by `new_vm()`, so it can import what a script run by `cyber` imports.
 fn repl() -> void:
     ctx := cy.REPL.new(new_vm())
     ctx.doc_fn = repl_doc
     ctx.run(repl_read_line_)
 
---| Creates a VM that imports what a script run by `cyber` imports: the standard modules of the CLI (`os`, `cli`,
---| `libc`), files and urls. Its values, globals and types are its own. `cy.VM()` creates a VM that has the
---| modules of the library only.
+--| Creates a VM that can import what a script run by `cyber` imports: the standard modules of the CLI (`os`, `cli`,
+--| `libc`), files and URLs. Its values, globals and types are its own. `cy.VM()` creates a VM that has only the
+--| modules of the library.
 fn new_vm() -> cy.VM:
     vm := cy.VM()
     use_cli_modules(vm.inner)
@@ -29,7 +29,7 @@ fn new_vm() -> cy.VM:
 --| functions of a module for `--api <module>`. This is the command `.doc` of the REPL.
 #[bind] fn repl_doc(query str) -> void
 
---| Default implementation to read a line from the CLI for a REPL.
+--| Reads a line from the CLI for a REPL. This is the default implementation.
 #[bind] fn repl_read_line(prefix str) -> str
 
 fn repl_read_line_(prefix str) -> Future[str]:

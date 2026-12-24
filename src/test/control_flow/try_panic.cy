@@ -2,7 +2,7 @@ res := Result[int, error](error.Invalid)
 _ = res!
 
 --cytest: panic
---panic: Unwrapped error `error.Invalid`.
+--panic: Unwrapped the error `error.Invalid`.
 --
 --[trace]
 --@MainPath():2:5 main:

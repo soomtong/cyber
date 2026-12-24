@@ -1,8 +1,8 @@
 use meta
 
---| Path strings with `/` as the separator. The functions only read and build strings: they do not look at the
---| file system, so `normalize('a/../b')` is `'b'` even when `a` is a link. This is the `path` package of Go,
---| not `path/filepath`: a Windows path with `\` is not split. Only `relative` reads one, on Windows.
+--| Reads and builds path strings with `/` as the separator. The functions do not look at the file system, so
+--| `normalize('a/../b')` is `'b'` even when `a` is a link. The module works like the `path` package of Go, not
+--| like `path/filepath`: a Windows path with `\` is not split. Only `relative` reads such a path, on Windows.
 --| Sample usage:
 --| ```cy
 --| use path
@@ -35,9 +35,11 @@ fn join(parts AsSpan[str]) -> str:
         return ''
     return normalize(res)
 
---| Returns the shortest path that names the same place, by reading the string only: it removes empty and `.`
---| parts, removes a `..` together with the part before it, and removes a trailing `/`. A `..` at the start of a
---| relative path stays, and a `..` right after the root is removed (`'/..'` is `'/'`). An empty path gives `'.'`.
+--| Returns the shortest path that names the same place. It reads the string only:
+--| - Empty parts, `.` parts and a trailing `/` are removed.
+--| - A `..` is removed together with the part before it.
+--| - A `..` at the start of a relative path stays, and a `..` right after the root is removed (`'/..'` is `'/'`).
+--| - An empty path gives `'.'`.
 fn normalize(p str) -> str:
     abs := is_absolute(p)
     parts := []str{}
@@ -85,7 +87,7 @@ fn dir(p str) -> str:
     return '.'
 
 --| Returns the extension of the last part, from its last `.`: `ext('a/b.tar.gz')` is `'.gz'`.
---| A name without a `.` and a name that only starts with one (`'.bashrc'`) give `''`.
+--| A name without a `.` gives `''`, and so does a name whose only `.` is at its start (`'.bashrc'`).
 fn ext(p str) -> str:
     name := base(p)
     if name == '.' or name == '..':
@@ -108,11 +110,14 @@ fn is_absolute(p str) -> bool:
 fn trim_slashes(p str) -> str:
     return p.trim_right('/')
 
---| The path that leads from the directory `base` to `target`, by reading the strings only: `relative('a/b',
---| 'a/c/d')` is `'../c/d'`, and the same place is `'.'`. Go's `filepath.Rel`, Node's `path.relative`. `none` when
---| one path is absolute and the other is not, or when `base` climbs out with `..` past where `target` starts, so
---| that no path of names leads back. On Windows `\` is a `/` first, as in `glob`, `C:/` and `//server/share` are
---| roots, and paths with two roots give `none`.
+--| Returns the path that leads from the directory `base` to `target`: `relative('a/b', 'a/c/d')` is `'../c/d'`.
+--| It reads the strings only. When both are the same place, the result is `'.'`.
+--|
+--| The result is `none` when one path is absolute and the other is not. It is also `none` when `base` climbs out
+--| with `..` past where `target` starts, because no path of names leads back from there.
+--|
+--| On Windows a `\` is read as a `/`, as in `glob`. `C:/` and `//server/share` are roots there, and paths with two
+--| different roots give `none`. The function is like Go's `filepath.Rel` and Node's `path.relative`.
 fn relative(base str, target str) -> ?str:
     b_path, t_path := native(base), native(target)
     b_root, t_root := root_len(b_path), root_len(t_path)
@@ -155,8 +160,8 @@ fn relative(base str, target str) -> ?str:
             return p.len()
     return if (is_absolute(p)) 1 else 0
 
--- The names of `p` after its root of `root` bytes, normalized. A `..` does not climb over a root; `C:` is not one, as
--- the current directory of a drive has a parent.
+-- The names of `p` after its root of `root` bytes, normalized. A `..` does not climb over a root. `C:` does not stop
+-- a `..`, because the current directory of a drive can have a parent.
 -fn parts_after(p str, root int) -> []str:
     rest := p[root..]
     return parts_of(normalize(if (root > 0 and p[..root] != p[..1] + ':') '/' + rest else rest))

@@ -8,7 +8,7 @@ fn f(m &Map[str, int]):
 f(&g)
 
 --cytest: panic
---panic: Cannot change `g` while a call or a loop up the stack borrows it: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `g` while a call or a loop up the stack borrows it, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():5:9 f:

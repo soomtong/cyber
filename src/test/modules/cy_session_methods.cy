@@ -78,7 +78,7 @@ t.eq('CompileError: Undeclared variable `nosuch`.', run(&vm, '''
 fn (&V) half() -> float:
     return nosuch
 '''))
-t.eq('CompileError: Can not find the symbol `half` in `V`.', run(&vm, 'v.half()'))
+t.eq('CompileError: Cannot find the symbol `half` in `V`.', run(&vm, 'v.half()'))
 t.eq('CompileError: Undeclared variable `nosuch`.', run(&vm, '''
 fn (&V) twice(a float, b float) -> float:
     return nosuch
@@ -113,7 +113,7 @@ t.assert(!vm.which('''
 fn (&V) third() -> float:
     return self.x / 3
 v.third()''').contains('Error:'))
-t.eq('CompileError: Can not find the symbol `third` in `V`.', run(&vm, 'v.third()'))
+t.eq('CompileError: Cannot find the symbol `third` in `V`.', run(&vm, 'v.third()'))
 t.eq('', run(&vm, '''
 fn (&V) third() -> float:
     return self.x * 30
@@ -121,14 +121,14 @@ fn (&V) third() -> float:
 t.eq('`float` 60.0', run(&vm, 'v.third()'))
 
 -- The `@` methods that change how the values of the type are destroyed, copied and sent are not accepted.
-t.eq('CompileError: Can not declare `@deinit` for `V` after the input that declares `V`. The code that the session compiled since then destroys, copies and sends a `V` without it. Declare the type again, together with `@deinit`.', run(&vm, '''
+t.eq('CompileError: Cannot declare `@deinit` for `V` after the input that declares `V`. The code that the session compiled since then destroys, copies and sends a `V` without it. Declare the type again, together with `@deinit`.', run(&vm, '''
 fn (&V) @deinit():
     pass
 '''))
 t.assert(run(&vm, '''
 fn (&V) @copy() -> V:
     return V{x=0}
-''').starts_with('CompileError: Can not declare `@copy` for `V` after the input that declares `V`.'))
+''').starts_with('CompileError: Cannot declare `@copy` for `V` after the input that declares `V`.'))
 -- The other `@` methods are found where they are used.
 t.eq('', run(&vm, '''
 fn (&V) @index(i int) -> float:
@@ -142,23 +142,23 @@ use math
 type Num = int
 global g int = 3
 '''))
-t.eq('CompileError: Can not declare `sub` for `helper`: `helper` is not a type. A method `fn (&T) name()` or a member `fn T :: name()` is declared for a type of this module.', run(&vm, '''
+t.eq('CompileError: Cannot declare `sub` for `helper`: `helper` is not a type. A method `fn (&T) name()` or a member `fn T :: name()` is declared for a type of this module.', run(&vm, '''
 fn helper :: sub() -> int:
     return 2
 '''))
 t.assert(run(&vm, '''
 fn (&g) sub() -> int:
     return 2
-''').starts_with('CompileError: Can not declare `sub` for `g`: `g` is not a type.'))
-t.eq('CompileError: Can not declare `sub` for `math`: `math` belongs to another module. A method or a member of a type is declared in the module that declares the type.', run(&vm, '''
+''').starts_with('CompileError: Cannot declare `sub` for `g`: `g` is not a type.'))
+t.eq('CompileError: Cannot declare `sub` for `math`: `math` belongs to another module. A method or a member of a type is declared in the module that declares the type.', run(&vm, '''
 fn math :: sub() -> int:
     return 2
 '''))
-t.eq('CompileError: Cannot declare from type alias.', run(&vm, '''
+t.eq('CompileError: Cannot declare this for a type alias. Declare it for the type itself.', run(&vm, '''
 fn (&Num) sub() -> int:
     return 2
 '''))
-t.eq('CompileError: Undeclared symbol: `Nope`', run(&vm, '''
+t.eq('CompileError: Undeclared symbol `Nope`.', run(&vm, '''
 fn (&Nope) sub() -> int:
     return 2
 '''))
@@ -177,7 +177,7 @@ fn (&V) more() -> int:
 '''))
 t.eq('`int` 13', run(&vm, 'v2.twice() + v2.more()'))
 t.eq('`float` 104.0', run(&vm, 'v.twice()'))
-t.eq('CompileError: Can not find the symbol `more` in `V`.', run(&vm, 'v.more()'))
+t.eq('CompileError: Cannot find the symbol `more` in `V`.', run(&vm, 'v.more()'))
 
 -- Enum and choice types.
 vm = cy.VM()
@@ -281,7 +281,7 @@ t.eq('`int` 9', run(&vm, 'Box[int].make(9).get() + Box[int].zero'))
 t.assert(run(&vm, '''
 fn (&Box[]) @deinit():
     pass
-''').starts_with('CompileError: Can not declare `@deinit` for `Box` after the input that declares `Box`.'))
+''').starts_with('CompileError: Cannot declare `@deinit` for `Box` after the input that declares `Box`.'))
 
 -- A source that is only checked (`VM.which`) declares a method that code of earlier templates calls. The
 -- instances that it expanded are not kept with a call to the method: they are expanded again. That goes for a
@@ -312,8 +312,8 @@ vs := []V{v}
 ws := vs + []V{V{x=1, name='m'}}
 _ = b.apply() + ws[0].twice()
 outer(v)''').contains('Error:'))
-t.eq('CompileError: Can not find the symbol `twice` in `V`.', run(&vm, 'outer(v)'))
-t.eq('CompileError: Can not find the symbol `twice` in `V`.', run(&vm, 'b.apply()'))
+t.eq('CompileError: Cannot find the symbol `twice` in `V`.', run(&vm, 'outer(v)'))
+t.eq('CompileError: Cannot find the symbol `twice` in `V`.', run(&vm, 'b.apply()'))
 -- An instance that does not reach the method is kept and works: `[]V` and what destroys it.
 t.eq('`int` 2', run(&vm, '''
 vs := []V{v}
@@ -324,12 +324,12 @@ t.assert(!vm.which('''
 fn (&V) twice() -> float:
     return self.x * 2
 dbl(v)''').contains('Error:'))
-t.eq('CompileError: Can not find the symbol `twice` in `V`.', run(&vm, 'dbl(v)'))
+t.eq('CompileError: Cannot find the symbol `twice` in `V`.', run(&vm, 'dbl(v)'))
 t.assert(!vm.which('''
 fn (&V) twice() -> float:
     return self.x * 2
 b.show()''').contains('Error:'))
-t.eq('CompileError: Can not find the symbol `twice` in `V`.', run(&vm, 'b.show()'))
+t.eq('CompileError: Cannot find the symbol `twice` in `V`.', run(&vm, 'b.show()'))
 t.eq('', run(&vm, '''
 fn (&V) twice() -> float:
     return self.x * 3
@@ -353,7 +353,7 @@ t.eq('CompileError: Field `zzz` does not exist in `Gen`.', run(&vm3, """
 fn (&Gen) bad() -> int:
     return self.zzz
 """))
-t.eq('CompileError: Can not find the symbol `bad` in `Gen`.', run(&vm3, 'g.bad()'))
+t.eq('CompileError: Cannot find the symbol `bad` in `Gen`.', run(&vm3, 'g.bad()'))
 t.eq('', run(&vm3, """
 fn (&Gen) bad() -> int:
     return self.a + 1

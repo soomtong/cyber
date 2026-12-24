@@ -137,10 +137,11 @@ type Approach enum:
 -- The steps toward the point: x = a ± 10^-k, or x = ±10^k for an infinite point.
 const Steps = 8
 
--- Three values in a row at x = a + 10^-k, 10^-(k+1), 10^-(k+2) say where f goes. With steps d1, d2 between them
--- and r = d2 / d1, a ratio below 1 shrinks the steps like a geometric series, which adds up to the rest of the way:
--- the value is y + d2 * r / (1 - r). sqrt(x) at 0 moves by a factor of 0.32 at each step and lands on 0. A ratio
--- of 1 or more with one sign grows without bound: ln(x) at 0 falls by 2.3 at each step, 1/x by ten times more.
+-- Where f goes, from its values at three points in a row: x = a + 10^-k, 10^-(k+1), 10^-(k+2). d1 and d2 are the
+-- steps between the values, and r = d2 / d1 is their ratio. With a ratio below 1 the steps shrink like a geometric
+-- series, whose sum is the rest of the way: the value is y + d2 * r / (1 - r), where y is the last of the three.
+-- sqrt(x) at 0 moves by a factor of 0.32 at each step and lands on 0. With a ratio of 1 or more and steps of one sign,
+-- f grows without bound: ln(x) at 0 falls by 2.3 at each step, 1/x by ten times more.
 fn estimate(y0 float, y1 float, y2 float) -> Approach:
     if math.is_nan(y2):
         return .undefined

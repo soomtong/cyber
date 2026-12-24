@@ -18,7 +18,7 @@ h := mk('q')
 f(h, h)
 
 --cytest: error
---CompileError: A value borrows `d` behind a reference, and a later index or argument could change the place before the borrow is used. Compute that index or argument in a statement before this one.
+--CompileError: A value borrows `d` behind a reference, but a later index or argument could change the place before the borrow is used. Compute that index or argument in a statement before this one.
 --
 --@MainPath():16:14:
 --    print(go(d)[set(h)])

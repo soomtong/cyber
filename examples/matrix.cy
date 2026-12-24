@@ -47,7 +47,7 @@ fn (&Frac) text() -> str:
 fn (&Frac) to_float() -> float:
     return float(self.num) / float(self.den)
 
--- `3`, `-2/4` or none.
+-- The fraction in `w`, such as `3` or `-2/4`, or `none` when it is not one.
 fn Frac :: parse(w str) -> ?Frac:
     parts := w.split('/')
     num := int.parse(parts[0]) !else return none

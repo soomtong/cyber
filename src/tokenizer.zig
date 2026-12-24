@@ -49,7 +49,7 @@ const keywords = std.StaticStringMap(TokenType).initComptime(.{
     .{ "spawn", .spawn_k },
 });
 
-/// Whether `name` is a keyword, which can not be a name.
+/// Whether `name` is a keyword. A keyword cannot be used as a name.
 pub fn isKeyword(name: []const u8) bool {
     return keywords.has(name);
 }
@@ -293,8 +293,9 @@ pub const Tokenizer = struct {
         return ch;
     }
 
-    /// Returns 0 at the end of the source. No token starts with or continues on a 0 byte, so a branch that looks
-    /// at the next character after an operator (`a.`, `x <`) falls to its default instead of reading out of bounds.
+    /// Returns the next character, or 0 at the end of the source. No token starts with or continues on a 0 byte. So a
+    /// branch that looks at the character after an operator (`a.`, `x <`) falls to its default instead of reading out
+    /// of bounds.
     fn peek(self: *const Tokenizer) u8 {
         if (self.nextPos >= self.src.len) {
             return 0;
@@ -633,9 +634,9 @@ pub const Tokenizer = struct {
                             return .{ .stateT = .token };
                         } else if (ch == '\\' and state.stateT == .stringt_expr) {
                             // `"%{s.ends_with(\"b\")}"`: the expression is code, not string content.
-                            try t.reportErrorAt("A backslash can not be used inside `%{...}`: it is code, not part of the string. Write a string there with the other quote: `\"%{f('b')}\"`.", &.{}, start);
+                            try t.reportErrorAt("A backslash cannot be used inside `%{...}`, which is code and not part of the string. Write a string there with the other quote: `\"%{f('b')}\"`.", &.{}, start);
                         } else {
-                            try t.reportErrorAt("unknown character: {} ({}) at {}", &.{ cy.fmt.char(ch), v(ch), v(start) }, start);
+                            try t.reportErrorAt("Unknown character {} ({}) at {}.", &.{ cy.fmt.char(ch), v(ch), v(start) }, start);
                         }
                     },
                 }
@@ -697,13 +698,13 @@ pub const Tokenizer = struct {
     pub fn tokenize(t: *Tokenizer) !void {
         t.tokens.clearRetainingCapacity();
         if (t.src.len > MaxSrcLen) {
-            // A token keeps its start in 24 bits (`Token.init`). A longer source wrapped the starts around: wrong
-            // error positions and names read from the wrong text (findings O-17).
+            // A token keeps its start in 24 bits (`Token.init`). In a longer source the starts would wrap around, which
+            // gives wrong error positions and names read from the wrong text (findings O-17).
             try t.reportErrorAt("The source is {} bytes. A source can be at most 16 MiB ({} bytes). Split it into modules, or read large data at run time.", &.{v(t.src.len), v(MaxSrcLen)}, 0);
             return error.TokenError;
         }
         // Cyber source has at most about one token every three bytes (core.cy 3.8, os.cy 4.8). Growing from a small
-        // buffer copied and freed the token list again and again for a large module.
+        // buffer would copy and free the token list again and again for a large module.
         try t.tokens.ensureTotalCapacityPrecise(t.alloc, @max(511, t.src.len / 3));
         t.nextPos = 0;
 
@@ -773,7 +774,7 @@ pub const Tokenizer = struct {
         while (true) {
             if (isAtEnd(t)) {
                 if (t.ignoreErrors) return t.unterminatedString(start);
-                try t.reportErrorAt("UnterminatedString", &.{}, save);
+                try t.reportErrorAt("This string is not closed.", &.{}, save);
             }
 
             switch (t.peek()) {
@@ -865,9 +866,9 @@ pub const Tokenizer = struct {
                     const ch2 = peekAhead(t, 1) orelse 0;
                     if (ch2 == '{') {
                         if (state.stateT == .stringt_expr and !t.ignoreErrors) {
-                            // This string is inside `%{...}` of another one. The state has one level, so the outer
+                            // This string is inside `%{...}` of another string. The state has one level, so the outer
                             // string would be lost.
-                            try t.reportErrorAt("An interpolated string can not contain another interpolated string. Assign the inner string to a variable first.", &.{}, t.nextPos);
+                            try t.reportErrorAt("An interpolated string cannot contain another interpolated string. Assign the inner string to a variable first.", &.{}, t.nextPos);
                         }
                         var next = state;
                         if (state.has_template_expr == 0) {
@@ -903,7 +904,7 @@ pub const Tokenizer = struct {
                     advance(t);
                     if (isAtEnd(t)) {
                         if (t.ignoreErrors) return t.unterminatedString(start);
-                        try t.reportErrorAt("UnterminatedString", &.{}, start);
+                        try t.reportErrorAt("This string is not closed.", &.{}, start);
                     }
                     advance(t);
                 },
@@ -911,9 +912,9 @@ pub const Tokenizer = struct {
                     if (state.string_delim == .single or state.string_delim == .sq_single) {
                         if (t.ignoreErrors) return t.unterminatedString(start);
                         if (state.string_delim == .sq_single) {
-                            try t.reportErrorAt("Encountered new line in single line literal. Write `\\n` for a line break, or use a multi-line string: `\'\'\'...\'\'\'`.", &.{}, t.nextPos);
+                            try t.reportErrorAt("A string in single quotes must end on its line. Write `\\n` for a line break, or use a multi-line string: `\'\'\'...\'\'\'`.", &.{}, t.nextPos);
                         } else {
-                            try t.reportErrorAt("Encountered new line in single line literal. Write `\\n` for a line break, or use a multi-line string: `\"\"\"...\"\"\"`.", &.{}, t.nextPos);
+                            try t.reportErrorAt("A string in double quotes must end on its line. Write `\\n` for a line break, or use a multi-line string: `\"\"\"...\"\"\"`.", &.{}, t.nextPos);
                         }
                     }
                     advance(t);
@@ -954,7 +955,7 @@ pub const Tokenizer = struct {
         while (true) {
             if (isAtEnd(t)) {
                 if (t.ignoreErrors) return false;
-                try t.reportError("Expected raw string.", &.{});
+                try t.reportError("Expected a raw string.", &.{});
             }
             switch (peek(t)) {
                 '`' => {
@@ -981,7 +982,7 @@ pub const Tokenizer = struct {
         while (true) {
             if (isAtEnd(t)) {
                 if (t.ignoreErrors) return false;
-                try t.reportError("Expected raw string.", &.{});
+                try t.reportError("Expected a raw string.", &.{});
             }
             switch (peek(t)) {
                 '`' => {
@@ -990,7 +991,7 @@ pub const Tokenizer = struct {
                 },
                 '\n' => {
                     if (t.ignoreErrors) return false;
-                    try t.reportError("Expected raw string on a single line.", &.{});
+                    try t.reportError("Expected a raw string on a single line.", &.{});
                 },
                 else => {
                     _ = t.consume();
@@ -1096,19 +1097,19 @@ pub const Tokenizer = struct {
             if (ch == 'e') {
                 advance(t);
                 if (isAtEnd(t)) {
-                    return t.reportError("Expected number.", &.{});
+                    return t.reportError("Expected a number.", &.{});
                 }
                 ch = peek(t);
                 if (ch == '-') {
                     advance(t);
                     if (isAtEnd(t)) {
-                        return t.reportError("Expected number.", &.{});
+                        return t.reportError("Expected a number.", &.{});
                     }
                     ch = peek(t);
                 }
                 if (ch < '0' or ch > '9') {
                     // The exponent starts with a digit: `1e_5` and `1e-_5` are not numbers.
-                    return t.reportError("Expected number.", &.{});
+                    return t.reportError("Expected a number.", &.{});
                 }
 
                 consumeDigits(t);
@@ -1177,7 +1178,7 @@ pub const Tokenizer = struct {
             } else {
                 if (std.ascii.isAlphabetic(ch)) {
                     const char: []const u8 = &[_]u8{ch};
-                    return t.reportError("Unsupported integer notation: {}", &.{v(char)});
+                    return t.reportError("This integer notation is not supported: {}.", &.{v(char)});
                 }
             }
         }
@@ -1209,7 +1210,7 @@ pub const Tokenizer = struct {
     }
 };
 
-/// The longest source: a token keeps its start position in 24 bits.
+/// The maximum length of a source in bytes. A token keeps its start position in 24 bits.
 pub const MaxSrcLen: usize = (1 << 24) - 1;
 
 pub fn defaultReportFn(ctx: *anyopaque, format: []const u8, args: []const cy.fmt.FmtValue, pos: u32) anyerror!void {
@@ -1229,7 +1230,8 @@ test "tokenizer internals." {
     try tt.eq(42, keywords.kvs.len);
 }
 
-/// The tags of the tokens of `src` with `ignoreErrors`, one letter each. `err_end` is where the last error token ends.
+/// Returns the tags of the tokens of `src`, tokenized with `ignoreErrors`, one letter each. `err_end` is set to the
+/// end of the last error token.
 fn ignoredErrorTags(src: []const u8, err_end: *u32) ![]const u8 {
     var t = Tokenizer.init(tt.alloc, src);
     defer t.deinit();
@@ -1253,8 +1255,8 @@ fn ignoredErrorTags(src: []const u8, err_end: *u32) ![]const u8 {
 }
 
 test "Unterminated strings with ignoreErrors end in one error token." {
-    // The source, the tags, and the end of the error token: the end of a single line string's line, or the end of
-    // the source.
+    // Each case is the source, the tags and the end of the error token. The token ends at the end of the line for a
+    // single line string, or at the end of the source.
     const cases = [_]struct { []const u8, []const u8, u32 }{
         .{ "a = \"abc", "i=E", 8 },
         .{ "a = 'abc", "i=E", 8 },

@@ -18,7 +18,7 @@ h2 := h
 print(take(first_of(&h), grow(h2)))
 
 --cytest: error
---CompileError: An argument borrows `h` behind a reference, and a later argument of this call could change the place before this call gets the borrow. Compute that argument in a statement before this one.
+--CompileError: An argument borrows `h` behind a reference, but a later argument of this call could change the place before the call gets the borrow. Compute that argument in a statement before this one.
 --
 --@MainPath():18:21:
 --print(take(first_of(&h), grow(h2)))

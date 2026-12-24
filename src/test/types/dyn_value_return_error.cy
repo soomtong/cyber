@@ -12,7 +12,7 @@ fn f(n int) -> Dyn[Shape]:
     return f(n)
 
 --cytest: error
---CompileError: The type `Dyn[Shape]` has no size. It can not be a return type. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.
+--CompileError: The type `Dyn[Shape]` has no size. It cannot be a return type. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.
 --
 --@MainPath():11:16:
 --fn f(n int) -> Dyn[Shape]:

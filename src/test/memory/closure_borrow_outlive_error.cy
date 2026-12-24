@@ -11,7 +11,7 @@ begin:
 print(f())
 
 --cytest: error
---CompileError: `f` can not outlive `y`.
+--CompileError: `f` cannot outlive `y`.
 --
 --@MainPath():10:14:
 --    f = fn() -> int => c.* + 1

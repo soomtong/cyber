@@ -5,7 +5,7 @@ fn up(s str) -> int:
 const A = up('ab')
 
 --cytest: error
---CompileError: Inline eval: `str.upper` can not run at compile time.
+--CompileError: `str.upper` cannot run at compile time.
 --
 --@MainPath():2:12:
 --    return s.upper().len()

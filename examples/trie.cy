@@ -16,7 +16,7 @@ trait tree trie try tuple type union unsafe value variable vector void while yie
 
 type Node:
     children Map[r32, ^Node]
-    -- Whether a word ends here, and the words that go through.
+    -- Whether a word ends here, and how many words pass through.
     word     bool
     count    int
 

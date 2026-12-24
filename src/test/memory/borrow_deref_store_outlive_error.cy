@@ -12,7 +12,7 @@ fn run():
 run()
 
 --cytest: error
---CompileError: `y` can not outlive `z`.
+--CompileError: `y` cannot outlive `z`.
 --
 --@MainPath():9:16:
 --        pp.* = &z

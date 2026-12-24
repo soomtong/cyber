@@ -3,7 +3,7 @@ c := true
 x := 1 if c else 2
 
 --cytest: error
---ParseError: Expected end of line or file. Got if_k.
+--ParseError: Expected the end of the line or file, found if_k.
 --
 --@MainPath():3:8:
 --x := 1 if c else 2

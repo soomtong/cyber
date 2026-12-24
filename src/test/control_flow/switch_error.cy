@@ -4,7 +4,7 @@ res := switch i:
     case 1 => 'two'
 
 --cytest: error
---CompileError: Expected `else` case since switch does not handle all cases.
+--CompileError: The `switch` does not handle all cases. Add an `else`.
 --
 --@MainPath():2:8:
 --res := switch i:

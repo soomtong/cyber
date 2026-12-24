@@ -39,7 +39,7 @@ const slice_new_value_methods = [_][2][]const u8{
     .{ "appended", "append" }, .{ "inserted", "insert" }, .{ "removed", "remove" },
 };
 
-/// The `Slice` methods that change the receiver in place and return nothing (before 0.4.15 they returned the new list).
+/// The `Slice` methods that change the receiver in place and return nothing. Before 0.4.15 they returned the new list.
 const slice_in_place_methods = [_][]const u8{ "append", "insert", "remove", "clear", "size_down", "size_up" };
 
 /// `src` with the method name `from` after the receiver replaced by `to`: `xs.appended(2)` -> `xs.append(2)`.
@@ -52,8 +52,8 @@ fn renameMethodSrc(buf: []u8, src: []const u8, recv: []const u8, from: []const u
 
 var rename_buf: [160]u8 = undefined;
 
-/// `_ = xs.appended(v)` or a bare `xs.appended(v)`. The methods that return a new list leave the receiver as it
-/// was, so a dropped result is a lost update: the in-place method was meant.
+/// Reports `_ = xs.appended(v)` or a bare `xs.appended(v)`. The methods that return a new list leave the receiver as
+/// it was, so a dropped result is a lost update: the in-place method was meant.
 pub fn checkDroppedSliceResult(c: *cy.Chunk, expr_t: *cy.Type, node: *ast.Node) !void {
     const mc = methodCallOf(node) orelse return;
     const instance = expr_t.sym().instance orelse return;
@@ -70,8 +70,8 @@ pub fn checkDroppedSliceResult(c: *cy.Chunk, expr_t: *cy.Type, node: *ast.Node) 
     }
 }
 
-/// A `void` call where a value was expected: `checkSliceInPlaceResult` for an assignment, which names the
-/// assigned variable when it is the receiver (`xs = xs.append(v)`).
+/// Checks a `void` call where a value was expected. It is `checkSliceInPlaceResult` for an assignment, which names
+/// the assigned variable when that is the receiver (`xs = xs.append(v)`).
 pub fn checkSliceInPlaceAssign(c: *cy.Chunk, node: *ast.Node) !void {
     try checkSliceInPlaceResult(c, c.sema.void_t, node, if (c.assign_right == node) c.assign_target else null, false);
 }
@@ -90,9 +90,9 @@ fn isSliceMethodSym(c: *cy.Chunk, sym: *cy.sym.FuncSym) bool {
     return instance.type == .sym and instance.getSymTemplate() == c.sema.slice_tmpl;
 }
 
-/// `xs = xs.append(v)` or `ys := xs.append(v)`, the form from before 0.4.15: `append` and the other resize methods of
-/// `Slice` now change the receiver in place and return nothing. `res_t` is the type of the call. `left` is the
-/// assigned variable, or null for a declaration or another place. `must_be_slice` is for a place where a `void`
+/// Reports `xs = xs.append(v)` or `ys := xs.append(v)`, the form from before 0.4.15. `append` and the other resize
+/// methods of `Slice` now change the receiver in place and return nothing. `res_t` is the type of the call. `left` is
+/// the assigned variable, or null for a declaration or another place. `must_be_slice` is for a place where a `void`
 /// value is not an error by itself (a declaration): only a call of a `Slice` method is reported there.
 pub fn checkSliceInPlaceResult(c: *cy.Chunk, res_t: *cy.Type, node: *ast.Node, left: ?*ast.Node, must_be_slice: bool) !void {
     if (res_t.id() != bt.Void) return;
@@ -131,8 +131,8 @@ pub fn checkSliceInPlaceResult(c: *cy.Chunk, res_t: *cy.Type, node: *ast.Node, l
     return c.reportErrorFmt("`{}` changes `{}` in place and returns nothing. Write `{}` as a statement.", &.{v(mc.method), v(recv), v(call_src)}, node);
 }
 
-/// A variable or a field path (`xs`, `self.out`): sema of it has no side effects, so `semaOpAssignMethod`
-/// can look at its type and still fall back to `x = x op y`.
+/// Whether `node` is a variable or a field path (`xs`, `self.out`). Sema of such a node has no side effects, so
+/// `semaOpAssignMethod` can look at its type and still fall back to `x = x op y`.
 fn isPlainPlace(node: *ast.Node) bool {
     return switch (node.type()) {
         .ident => true,
@@ -154,7 +154,7 @@ pub fn semaOpAssignMethod(c: *cy.Chunk, node: *ast.Node) !bool {
 
 /// `semaOpAssignMethod` for a place whose parts are read once: a name and its fields, or an element (`rows[i]`)
 /// whose container and index `semaAssignStmt` holds in hidden locals first (`stabilizeOpAssignLeft`).
-/// `need_place`: the element must be a place. An `@index` that gives a copy (`ArrayStore`, a type with
+/// With `need_place`, the element must be a place. An `@index` that gives a copy (`ArrayStore`, a type with
 /// `@set_index`) goes through `x = x op y`, which writes the new value back.
 pub fn semaOpAssignMethodOn(c: *cy.Chunk, node: *ast.Node, need_place: bool) !bool {
     const stmt = node.cast(.op_assign_stmt);
@@ -184,7 +184,7 @@ pub fn semaOpAssignMethodOn(c: *cy.Chunk, node: *ast.Node, need_place: bool) !bo
         defer c.alloc.free(ret_name);
         const rec_name = try c.sema.allocTypeName(left.type);
         defer c.alloc.free(rec_name);
-        return c.reportErrorFmt("The `{}` method of `{}` returns `{}`, and an `x {} y` statement can not use or drop the value. Declare the method without a return type.", &.{v(name), v(rec_name), v(ret_name), v(name)}, node);
+        return c.reportErrorFmt("The `{}` method of `{}` returns `{}`, but an `x {} y` statement cannot use or drop the value. Declare the method without a return type.", &.{v(name), v(rec_name), v(ret_name), v(name)}, node);
     }
     try sema_stmt.semaExprStmtEnd(c, res, var_start, node);
     return true;
@@ -192,7 +192,7 @@ pub fn semaOpAssignMethodOn(c: *cy.Chunk, node: *ast.Node, need_place: bool) !bo
 
 pub fn requireFuncSym(c: *cy.Chunk, sym: *Sym, node: *ast.Node) !*cy.sym.FuncSym {
     if (sym.type != .func) {
-        return c.reportErrorFmt("Expected `{}` to be a function symbol.", &.{v(sym.name())}, node);
+        return c.reportErrorFmt("Expected `{}` to be a function.", &.{v(sym.name())}, node);
     }
     return sym.cast(.func);
 }
@@ -224,7 +224,7 @@ pub fn callSym(c: *cy.Chunk, sym: *Sym, sym_node: *ast.Node, args: []*ast.Node, 
             return c.reportErrorFmt("`{}` is a function template, so a call does not infer its template parameters. Give them, `{}[int](...)`, or declare them in the parameter types with `%`, `fn {}(x %T)`.", &.{v(name), v(name), v(name)}, sym_node);
         },
         .variant_func => {
-            return c.reportErrorFmt("`{}` was declared as a template instance function. Expand the template first.", &.{v(sym.name())}, sym_node);
+            return c.reportErrorFmt("The function `{}` belongs to the instances of a template. Expand the template first.", &.{v(sym.name())}, sym_node);
         },
         .type_const => {
             // `Al(3)` for `type Al const: return Foo` is `Foo(3)`.
@@ -239,10 +239,10 @@ pub fn callSym(c: *cy.Chunk, sym: *Sym, sym_node: *ast.Node, args: []*ast.Node, 
         .union_case => {
             const case = sym.cast(.union_case);
             if (case.payload_t == c.sema.void_t) {
-                return c.reportErrorFmt("Can not initialize cunion member without a payload type.", &.{}, sym_node);
+                return c.reportErrorFmt("This `cunion` case has no payload. Write it without `(...)`.", &.{}, sym_node);
             }
             if (args.len != 1) {
-                return c.reportErrorFmt("Expected only one payload argument for choice initializer. Found `{}`.", &.{v(args.len)}, sym_node);
+                return c.reportErrorFmt("A case with a payload takes one argument, found {}.", &.{v(args.len)}, sym_node);
             }
             var payload = try c.semaExprCstr(args[0], case.payload_t);
             payload = try sema_move.semaOwn(c, payload, args[0]);
@@ -251,10 +251,10 @@ pub fn callSym(c: *cy.Chunk, sym: *Sym, sym_node: *ast.Node, args: []*ast.Node, 
         .choice_case => {
             const case = sym.cast(.choice_case);
             if (case.payload_t == c.sema.void_t) {
-                return c.reportErrorFmt("Can not initialize choice member without a payload type.", &.{}, sym_node);
+                return c.reportErrorFmt("This choice case has no payload. Write it without `(...)`.", &.{}, sym_node);
             }
             if (args.len != 1) {
-                return c.reportErrorFmt("Expected only one payload argument for choice initializer. Found `{}`.", &.{v(args.len)}, sym_node);
+                return c.reportErrorFmt("A case with a payload takes one argument, found {}.", &.{v(args.len)}, sym_node);
             }
             var payload = try c.semaExprCstr(args[0], case.payload_t);
             payload = try sema_move.semaOwn(c, payload, args[0]);
@@ -269,7 +269,7 @@ pub fn callSym(c: *cy.Chunk, sym: *Sym, sym_node: *ast.Node, args: []*ast.Node, 
         else => {},
     }
     // try pushCallArgs(c, node.data.callExpr.argHead, numArgs, true);
-    return c.reportErrorFmt("Unsupported call from symbol: `{}`", &.{v(sym.type)}, sym_node);
+    return c.reportErrorFmt("A symbol of this kind cannot be called: `{}`.", &.{v(sym.type)}, sym_node);
 }
 
 pub fn sema_func_sym(c: *cy.Chunk, func: *cy.Func, prefer_ct_sym: bool, opt_target: ?*cy.Type, node: *ast.Node) !sema.ExprResult {
@@ -280,7 +280,7 @@ pub fn sema_func_sym(c: *cy.Chunk, func: *cy.Func, prefer_ct_sym: bool, opt_targ
     switch (func.type) {
         .generic, .host_const_eval, .host_builtin, .reserved, .trait, .vm_extern_variant => {
             // These have no runtime function to point to.
-            return c.reportErrorFmt("The function `{}` can not be used as a value.", &.{v(func.name())}, node);
+            return c.reportErrorFmt("The function `{}` cannot be used as a value.", &.{v(func.name())}, node);
         },
         else => {},
     }
@@ -366,10 +366,11 @@ pub fn semaCallFuncSymRec(c: *cy.Chunk, sym: *cy.sym.FuncSym, rec: *ast.Node, re
     return res;
 }
 
-/// A new-list method of `Slice` (`appended`, `inserted`, `removed`, `+`) on the last use of a local reuses its buffer:
-/// `xs.appended(v)` becomes `_reuse := move xs` and `_reuse.append(v)`, which copies only when another value shares the
-/// buffer. The result is the same, without the copy. The last use is the only name of the local in its statement, and
-/// no later statement of the block names it. See `docs/decisions/project_last_use.md` "B".
+/// Reuses the buffer of a local for a new-list method of `Slice` (`appended`, `inserted`, `removed`, `+`) on the last
+/// use of the local. `xs.appended(v)` becomes `_reuse := move xs` and `_reuse.append(v)`, which copies only when
+/// another value shares the buffer. The result is the same, without the copy. The last use is the only name of the
+/// local in its statement, and no later statement of the block names the local. Returns null when the call does not
+/// qualify. See `docs/decisions/project_last_use.md` "B".
 fn reuseSliceBuffer(c: *cy.Chunk, sym: *cy.sym.FuncSym, rec: *ast.Node, rec_res: sema.ExprResult, args: []const *ast.Node,
     node: *ast.Node) anyerror!?sema.ExprResult {
     const name = sym.head.name();
@@ -392,16 +393,16 @@ fn reuseSliceBuffer(c: *cy.Chunk, sym: *cy.sym.FuncSym, rec: *ast.Node, rec_res:
     if (local.decl_t != rec_res.type or local.decl_t.isObjectLike() or local.decl_t.info.borrow_only) return null;
     if (local.active_borrows > 0 or local.active_ex_borrows > 0 or local.has_inactive_struct_fields) return null;
     if (c.vm.config.persist_main and c.proc().func == null and c.semaBlocks.items.len == 1) return null;
-    // The local is of this block, and this statement of the block is its last use.
-    // Or the statement assigns the result to the local (`xs = xs.appended(v)`), from any block: the left side and
-    // the receiver are its only names of the local.
+    // Two forms qualify. The local is of this block, and this statement of the block is its last use.
+    // Or the statement assigns the result to the local (`xs = xs.appended(v)`), from any block. The left side and
+    // the receiver are then the only names of the local in the statement.
     const ctx = c.stmt_ctx;
     if (ctx.stmts.len == 0 or ctx.block != c.semaBlocks.items.len - 1) return null;
     const text = sema_stmt.stmtText(c, ctx.stmts, ctx.idx) orelse return null;
     if (sema_assign.movesIntoAssign(c, id) and assignsToName(ctx.stmts[ctx.idx], local.name())) {
         if (sema_stmt.countNames(text, local.name()) != 2) return null;
-        // The move of the local comes before the arguments, and the assignment gives it a value after them. A jump
-        // from in between would arrive where the local is declared with the local moved (`checkAssignMoveJump`).
+        // The local is moved before the arguments, and the assignment gives it a value after them. A jump from in
+        // between would leave the local moved in code where it is still declared (`checkAssignMoveJump`).
         // The user wrote no move, so the statement copies instead.
         if (canLeaveAssign(c, text, id)) return null;
     } else {
@@ -439,11 +440,11 @@ fn reuseSliceBuffer(c: *cy.Chunk, sym: *cy.sym.FuncSym, rec: *ast.Node, rec_res:
     return try sema_move.semaMove(c, try sema_expr.semaLocal(c, tmp.id, rec), rec);
 }
 
-/// `s.xs = s.xs.appended(v)` (also `inserted`, `removed`, `+`): the member is the receiver and the target, so the
-/// statement is the in-place call `s.xs.append(v)`, which copies only when another value shares the buffer. The path
-/// is one of struct values from a local, or from an exclusive borrow (`self.xs` of a `&&T` method), that is not
-/// borrowed and that the arguments do not name: nothing else can read the member in between. Returns false to leave
-/// the statement to the assignment. See `docs/decisions/project_last_use.md`.
+/// Turns `s.xs = s.xs.appended(v)` (also `inserted`, `removed`, `+`) into the in-place call `s.xs.append(v)`, which
+/// copies only when another value shares the buffer. The member is both the receiver and the target. The path must go
+/// through struct values from a local, or from an exclusive borrow (`self.xs` of a `&&T` method). That local must not
+/// be borrowed, and the arguments must not name it, so nothing else can read the member in between. Returns false to
+/// leave the statement to the assignment. See `docs/decisions/project_last_use.md`.
 pub fn reuseMemberSliceBuffer(c: *cy.Chunk, left_n: *ast.Node, right: *ast.Node, node: *ast.Node) !bool {
     if (!isPlainPlace(left_n)) return false;
     var written: []const u8 = undefined;
@@ -521,10 +522,10 @@ pub fn reuseMemberSliceBuffer(c: *cy.Chunk, left_n: *ast.Node, right: *ast.Node,
 }
 
 /// Whether the statement with the source `text`, an assignment to the local `id`, can jump from its right side to
-/// where the local is still declared: a `break` or `continue` (in an `?else:` block), or a failing `!` that goes
-/// to the handler of a `try` statement or leaves a `scope` block around the declaration. A `return` and a `!` that
-/// returns from the function are not such jumps. Like the other checks of the last use, this reads the text: a
-/// word in a string or a comment counts too, which only costs the reuse.
+/// where the local is still declared. Such a jump is a `break` or `continue` (in an `?else:` block), or a failing `!`
+/// that goes to the handler of a `try` statement or leaves a `scope` block around the declaration. A `return` and a
+/// `!` that returns from the function are not such jumps. Like the other checks of the last use, this reads the text.
+/// A word in a string or a comment counts too, which only costs the reuse.
 fn canLeaveAssign(c: *cy.Chunk, text: []const u8, id: sema.LocalId) bool {
     if (sema_stmt.countNames(text, "break") > 0 or sema_stmt.countNames(text, "continue") > 0) return true;
     const try_ctx = c.proc().try_ctx orelse return false;
@@ -591,14 +592,14 @@ pub fn markHotCall(c: *cy.Chunk, func: *cy.Func) void {
     }
 }
 
-/// A call to, or a function value of, a function whose body did not compile in an earlier compile of the session
-/// (`FuncInfo.body_failed`).
+/// Checks a call to `func`, or a function value of it, when its body did not compile in an earlier compile of the
+/// session (`FuncInfo.body_failed`).
 /// A body that the failed compile left unchecked (`Compiler.carry_funcs`) finds such a function through a type it
-/// already has, and so can this source. The function has no IR, so code can not be generated for the call
+/// already has, and so can this source. The function has no IR, so code cannot be generated for the call
 /// (SIGSEGV in the inline check of the tree generator before 2026-11-22).
-/// - From this source: the body is checked again with this compile (`Compiler.recheck_funcs`), which reports its
-///   error where it is. With error recovery the body is not checked again and the call is the error.
-/// - From a carried body: the error is not this source's. The carried body fails and is dropped in turn.
+/// - From this source: the body is checked again with this compile (`Compiler.recheck_funcs`), which reports the
+///   error at its place in the body. With error recovery the body is not checked again and the call is the error.
+/// - From a carried body: the error does not belong to this source. The carried body fails and is dropped in turn.
 pub fn checkCallee(c: *cy.Chunk, func: *cy.Func, node: *ast.Node) !void {
     try c.compiler.noteLateRef(c, func);
     if (func.info.body_failed) {
@@ -616,10 +617,10 @@ pub fn checkCallee(c: *cy.Chunk, func: *cy.Func, node: *ast.Node) !void {
     if (inst.failed) return cy.template.failedInstance(c, node);
 }
 
-/// Whether a call of `func`, a function of a builtin module, can run code of the program: declared with
-/// `#[runs_script]`. Such a call suspends the fiber that makes it, and the other fibers of the thread run meanwhile, or
-/// it resumes a fiber (`Fiber.resume`, `Fiber.cancel`). It can not be taken as one that runs none
-/// (`sema_alias.callMayRunScript`, `sema_move.mayRunScript`).
+/// Whether a call of `func`, a function of a builtin module, can run code of the program. Such a function is declared
+/// with `#[runs_script]`. Its call suspends the fiber that makes it, and the other fibers of the thread run meanwhile,
+/// or it resumes a fiber (`Fiber.resume`, `Fiber.cancel`). So the checks cannot take it as a call that runs no code of
+/// the program (`sema_alias.callMayRunScript`, `sema_move.mayRunScript`).
 pub fn funcRunsScript(func: *cy.Func) bool {
     const decl = func.decl orelse return false;
     if (decl.type() != .funcDecl) return false;
@@ -630,9 +631,9 @@ pub fn funcRunsScript(func: *cy.Func) bool {
 /// program (`List[K].sort` calls the `<` of a user type `K`). `List[int]` and `Map[str, int]` carry none: their
 /// methods stay calls that run no code of the program.
 pub fn instanceRunsScript(func: *cy.Func) bool {
-    // A method that returns a borrow of its receiver (`@index_addr`, `span`) is an access: recording it would last to
-    // the end of the statement and stop `G[0].name = v` that it is part of. Such a method of a map hashes the key
-    // (`M[k]` of a key type with `hash`), which `mapEntryRunsScript` covers.
+    // A method that returns a borrow of its receiver (`@index_addr`, `span`) is an access. Its record would last to
+    // the end of the statement and reject the `G[0].name = v` that the access is part of. Such a method of a map
+    // hashes the key (`M[k]` of a key type with `hash`), which `mapEntryRunsScript` covers.
     if (func.sig.scope_param_idx != cy.NullU8) return false;
     // The parent of a method is its overload group, under the type.
     var cur: ?*cy.Sym = func.parent;
@@ -664,9 +665,10 @@ pub fn builtinInstanceRunsNone(c: *cy.Chunk, func: *cy.Func) bool {
     return true;
 }
 
-/// Whether `func` finds an entry of a map and returns a borrow of it, and can run code of the program for that: the
-/// `hash` and `==` of the key, the functions of a `HashMap`, and the `@deinit` of the key or of a value that is not put.
-/// Its receiver gets marks that hold only while the map looks for the entry (`sema_alias.markMapEntry`, N-142).
+/// Whether `func` finds an entry of a map and returns a borrow of it, and can run code of the program while it does so.
+/// That code is the `hash` and `==` of the key, the functions of a `HashMap`, and the `@deinit` of the key or of a
+/// value that is not put. The receiver of such a call gets marks that hold only while the map looks for the entry
+/// (`sema_alias.markMapEntry`, N-142).
 pub fn mapEntryRunsScript(func: *cy.Func) bool {
     if (func.sig.scope_param_idx == cy.NullU8) return false;
     if (!std.mem.eql(u8, func.name(), "get_or_put") and !std.mem.eql(u8, func.name(), "@index_addr")) return false;
@@ -716,7 +718,7 @@ pub fn typeRunsScript(t: *cy.Type, path: *TypePath) bool {
     for (path.buf[0..path.len]) |seen| {
         if (seen == t) return false;
     }
-    // A deep nesting of types is taken as one that can.
+    // A deep nesting of types is assumed to run code of the program.
     if (path.len == path.buf.len) return true;
     path.buf[path.len] = t;
     path.len += 1;
@@ -755,6 +757,45 @@ pub fn typeRunsScript(t: *cy.Type, path: *TypePath) bool {
     return false;
 }
 
+/// Whether a copy of a value of `t` (the builtin `@copy`) runs a `@copy` of the program: that of `t`, or that of a
+/// value that `t` holds in its own memory. A reference, a function and the elements of a `[]T` are shared, not copied.
+pub fn copyRunsProgram(t: *cy.Type, path: *TypePath) bool {
+    for (path.buf[0..path.len]) |seen| {
+        if (seen == t) return false;
+    }
+    // A deep nesting of types is assumed to run a `@copy` of the program.
+    if (path.len == path.buf.len) return true;
+    path.buf[path.len] = t;
+    path.len += 1;
+    defer path.len -= 1;
+
+    switch (t.kind()) {
+        .struct_t, .choice => {
+            if (t.info.copy_user and !t.sym().head.getRootChunk().is_builtin) return true;
+        },
+        .option, .result, .vector, .partial_vector => {
+            // The payload or the elements: the type arguments of the instance.
+            const inst = t.sym().instance orelse return true;
+            for (inst.param_types, inst.params) |param_t, param| {
+                if (param_t.id() == bt.Type and copyRunsProgram(param.asPtr(*cy.Type), path)) return true;
+            }
+            return false;
+        },
+        else => return false,
+    }
+    if (t.fields()) |fields| {
+        for (fields) |field| {
+            if (copyRunsProgram(field.type, path)) return true;
+        }
+    }
+    if (t.cases()) |cases| {
+        for (cases) |case| {
+            if (copyRunsProgram(case.payload_t, path)) return true;
+        }
+    }
+    return false;
+}
+
 fn isHookName(name: []const u8) bool {
     if (name.len == 0) return false;
     if (name[0] == '@') return true;
@@ -762,9 +803,10 @@ fn isHookName(name: []const u8) bool {
     return !(std.ascii.isAlphanumeric(name[0]) or name[0] == '_');
 }
 
-/// In the body of a function of a builtin module: a site that can run code of the program (an `await`, a `suspend`, or
-/// a call of a function with `#[runs_script]`, `callee`) needs the function to be declared with `#[runs_script]` too, so
-/// that its callers see it. A lambda is a function value, which callers already take as code of the program.
+/// Checks a site in the body of a function of a builtin module that can run code of the program: an `await`, a
+/// `suspend`, or a call of a function with `#[runs_script]` (`callee`). The function around the site must be declared
+/// with `#[runs_script]` too, so that its callers see it. A lambda is exempt, because callers already take a function
+/// value as code of the program.
 pub fn checkScriptSite(c: *cy.Chunk, callee: ?*cy.Func, node: *ast.Node) !void {
     if (callee) |func| {
         if (!funcRunsScript(func)) return;
@@ -794,12 +836,9 @@ pub fn sema_call_ir(c: *cy.Chunk, func: *cy.Func, args: []const *ir.Expr, node: 
     return sema.ExprResult.initOwned(expr);
 }
 
-/// Whether the code that is analyzed can run in a frame of a fiber that is cancelled.
-/// The main block is never on a fiber's stack. A generator body can be: its frame runs on the stack of the
-/// fiber that consumes it, and its pad ends the generator (`semaCancelPad`).
 /// Where a frame goes when its fiber is cancelled at a site (`Chunk.cancel_pads`).
 pub const CancelPad = union(enum) {
-    /// The frame keeps running: the sites of a destruction routine (`isCancelKeepFunc`) are like this. A fiber
+    /// The frame keeps running. This is for the sites of a destruction routine (`isCancelKeepFunc`). A fiber
     /// cancelled inside a `@deinit` that `@destruct` called returns from the `@deinit` to the rest of
     /// `@destruct`, which destructs the fields.
     keep,
@@ -843,8 +882,8 @@ fn computeCancelKeep(compiler: *cy.Compiler, func: *cy.Func) bool {
     return std.mem.eql(u8, func.name(), "@deinit");
 }
 
-/// Whether destructing a `type_` can run a `@deinit` of a script: code that can suspend a fiber.
-/// Errs on true for what it does not see through (function values, trait objects).
+/// Whether destructing a `type_` can run a `@deinit` of a script, which is code that can suspend a fiber.
+/// The answer is true for what this function does not see through (function values, trait objects).
 pub fn destructMayRunScript(c: *cy.Chunk, type_: *cy.Type, depth: u32) bool {
     if (depth > 8) return true;
     if (!type_.isManaged()) return false;
@@ -910,14 +949,17 @@ pub fn cancelKeepSubject(c: *cy.Chunk, func: *cy.Func) ?*cy.Type {
     return null;
 }
 
+/// Whether the code that is analyzed can run in a frame of a fiber that is cancelled. False while a cancel pad is
+/// built. The main block is never on a fiber's stack. A generator body can be: its frame runs on the stack of the
+/// fiber that consumes it, and its pad ends the generator (`semaCancelPad`).
 fn cancelPadApplies(c: *cy.Chunk) bool {
     if (c.cancel_pad_building) return false;
     return c.proc().func != null;
 }
 
-/// Before a call is added to an expression: the operands of the expression that are done and own a managed
-/// value are moved to locals (`seqFlush`), so that the pad of the call destructs them. Without this,
-/// `'a' + f()` would leak the string when the fiber is cancelled inside `f`.
+/// Moves the operands of an expression that are done and own a managed value to locals (`seqFlush`), before a call is
+/// added to the expression. The pad of the call then destructs them. Without this, `'a' + f()` would leak the string
+/// when the fiber is cancelled inside `f`.
 pub fn semaCancelHoist(c: *cy.Chunk) !void {
     if (c.ir.seq_pending == 0 or !cancelPadApplies(c)) return;
     const depth = c.ir.stmtBlockStack.items.len;
@@ -929,9 +971,9 @@ pub fn semaCancelHoist(c: *cy.Chunk) !void {
     }
 }
 
-/// Attaches a cancel pad to the IR node at `key` (a call expr, a `suspend_` or an `await_` stmt): the
-/// statements that a `return` at this point would run to destruct the proc's locals, and a return without a
-/// value. The code generator emits the pad after the function body and records the site in `ByteCodeBuffer.cancel_table`.
+/// Attaches a cancel pad to the IR node at `key` (a call expr, a `suspend_` or an `await_` stmt). The pad holds the
+/// statements that a `return` at this point would run to destruct the proc's locals, and a return without a value.
+/// The code generator emits the pad after the function body and records the site in `ByteCodeBuffer.cancel_table`.
 /// `Fiber.cancel` sends every frame of a suspended fiber to the pad of the site it is at, so the frames
 /// release what they own from the top down and the fiber ends. Nothing runs on the normal path.
 /// Consecutive sites with the same live locals share a pad.
@@ -945,7 +987,7 @@ pub fn semaCancelPad(c: *cy.Chunk, key: usize, node: *ast.Node) anyerror!void {
 
     var hasher = std.hash.Wyhash.init(0);
     const b = c.procBlock();
-    // The call of a destructor at the end of a block: the locals from the destructed one up are not alive.
+    // At the call of a destructor at the end of a block, the locals from the destructed one up are not alive.
     var var_end = c.varStack.items.len;
     if (c.cancel_pad_var_end) |end| {
         if (c.cancel_pad_var_proc == c.semaProcs.items.len and end >= b.varStart and end < var_end) {
@@ -1033,20 +1075,21 @@ pub fn semaCallValue(c: *cy.Chunk, callee_: sema.ExprResult, callee_n: *ast.Node
     } else if (callee.type.kind() == .func) {
         return c.semaCallUnion(callee, callee_n, callee.type.cast(.func).sig, args, node);
     } else {
-        return c.reportErrorFmt("Expected callee, found {}.", &.{v(callee.type.kind())}, node);
+        return c.reportErrorFmt("Expected something to call, found {}.", &.{v(callee.type.kind())}, node);
     }
 }
 
-/// The result of a function value is not tied to an argument, so nothing would check a borrow in it: the borrowed value
-/// could be freed while the result lives (N-169). A function type that is written out can not return one either
-/// (`sema_type.resolveFuncType`), but the type of `g := go` is inferred from the function.
+/// Reports a call of a function value that returns a borrow. The result of such a call is not tied to an argument, so
+/// nothing would check the borrow, and the borrowed value could be freed while the result lives (N-169). A function
+/// type that is written out cannot return a borrow either (`sema_type.resolveFuncType`), but the type of `g := go` is
+/// inferred from the function.
 fn checkFuncValueRet(c: *cy.Chunk, sig: *sema.FuncSig, node: *ast.Node) !void {
     if (!sig.ret.info.borrow_only) return;
     const what: []const u8 = switch (sig.ret.kind()) {
         .borrow, .ex_borrow, .borrow_trait => "a borrow",
         else => "a borrow container",
     };
-    return c.reportErrorFmt("A call of a function value can not return {}: the result is not tied to an argument. Call the function by its name.", &.{v(what)}, node);
+    return c.reportErrorFmt("A call of a function value cannot return {}, because the result is not tied to an argument. Call the function by its name.", &.{v(what)}, node);
 }
 
 pub fn semaCallPtr(c: *cy.Chunk, func_: sema.ExprResult, sig: *sema.FuncSig, args: []*ast.Node, node: *ast.Node) !sema.ExprResult {
@@ -1100,10 +1143,10 @@ pub fn semaCallUnion(c: *cy.Chunk, func: sema.ExprResult, func_n: *ast.Node, sig
     return cy.sema_alias.endCallMarks(c, sema.ExprResult.initOwned(loc), node);
 }
 
-/// A counted callee, a `^Dyn[T]` receiver or a function union, is read before the arguments. An argument that
-/// replaces it (`h.s.grow(f(h))` where `f` assigns `h.s`, `s.grow(set(&&s))`), and so would the called function
-/// itself when the callee is a global (`G.area()` where `area` assigns `G`), releasing it while the call still uses it
-/// (N-87): the call gets its own count, released at the end of the statement.
+/// Gives the call its own count of a counted callee (a `^Dyn[T]` receiver or a function union), released at the end of
+/// the statement. The callee is read before the arguments, and without the count it could be released while the call
+/// still uses it (N-87). An argument can replace it (`h.s.grow(f(h))` where `f` assigns `h.s`, `s.grow(set(&&s))`), and
+/// so can the called function itself when the callee is a global (`G.area()` where `area` assigns `G`).
 fn holdCallee(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
     var src = res;
     src.addressable = true;
@@ -1117,10 +1160,11 @@ fn holdCallee(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !sema.ExprRes
     return read;
 }
 
-/// The result of a call of a trait method. A borrow that it returns borrows what the receiver `&Dyn[T]` does, or the
-/// `scope` argument (N-160). The object of a `^Dyn[T]` is behind a reference, which `sema_alias.deepRef` follows: the
-/// local that holds the reference can be given another one while the borrow lives. Only a `scope d ^Dyn[T]`
-/// parameter is noted as the owner, which a returned `&T` needs: from any other place (`self.d`) it is not checked.
+/// The result of a call of a trait method. A borrow that the method returns borrows what the receiver `&Dyn[T]`
+/// borrows, or the `scope` argument (N-160). The object of a `^Dyn[T]` is behind a reference, which
+/// `sema_alias.deepRef` follows: the local that holds the reference can be given another one while the borrow lives.
+/// For a `^Dyn[T]`, only a `scope d ^Dyn[T]` parameter is noted as the owner, which a returned `&T` needs. Any other
+/// place (`self.d`) is not noted, so a returned `&T` of its object is rejected (`sema_borrow.checkReturnOwners`).
 fn traitCallResult(c: *cy.Chunk, loc: *ir.Expr, rec_parent: ?sema.LocalId, scope_parent: ?u32) sema.ExprResult {
     var out = sema.ExprResult.initOwned(loc);
     if (!loc.type.info.borrow_only) return out;
@@ -1133,7 +1177,7 @@ fn traitCallResult(c: *cy.Chunk, loc: *ir.Expr, rec_parent: ?sema.LocalId, scope
     return out;
 }
 
-/// Whether the local is the `scope` parameter of the current function and a `^Dyn[T]`.
+/// Whether the local is the `scope` parameter of the current function and has the type `^Dyn[T]`.
 fn isScopeDyn(c: *cy.Chunk, id: sema.LocalId) bool {
     const proc = c.proc();
     const func = proc.func orelse return false;
@@ -1142,21 +1186,22 @@ fn isScopeDyn(c: *cy.Chunk, id: sema.LocalId) bool {
     return id == proc.varStart + idx and func.sig.params()[idx].get_type().kind() == .ref_trait;
 }
 
-/// Holds the `^Dyn[T]` that a trait method is called on in a local, which the mark of the object reads again
-/// (`sema_alias.markTraitReceiver`), also from an element (`ds[i]`). When the method returns a borrow of the object, a
-/// local of the program is held too: a later part of the expression can replace it (`d.items()[swap(&&d)]`).
+/// Holds the `^Dyn[T]` that a trait method is called on in a local, also when it comes from an element (`ds[i]`). The
+/// mark of the object reads that local again (`sema_alias.markTraitReceiver`). A receiver that is a local already is
+/// held only when it is a local of the program and the method returns a borrow of the object: a later part of the
+/// expression can replace the local (`d.items()[swap(&&d)]`).
 pub fn holdTraitReceiver(c: *cy.Chunk, ret_t: *cy.Type, args: []*ir.Expr, node: *ast.Node) !void {
     if (args[0].code == .local and (!ret_t.info.borrow_only or cy.sema_alias.isHiddenLocal(c, args[0]))) return;
     args[0] = (try holdCallee(c, sema.ExprResult.init2(args[0]), node)).ir;
 }
 
-/// Where a callee is read from, for whether an argument can replace it.
+/// Where a callee is read from, which decides whether an argument can replace it.
 const CalleeRoot = union(enum) {
     /// A temporary, a captured value, or a place behind a shared borrow (`less.*` of `less &Func[T]`): no argument
     /// changes it.
     stable,
     /// A value local or a field of one: an argument changes it only through a borrow of the local
-    /// (`localMayChange`). The called function can not reach it.
+    /// (`localMayChange`). The called function cannot reach it.
     local: u8,
     /// Behind a `^T`, a `&&T` or a raw pointer, or a global: any call can change it.
     changeable,
@@ -1248,7 +1293,7 @@ pub const ReuseCall = struct {
     /// False for the `own_buffer` call after the in-place one: the script wrote no such call (`recordCallRef`).
     record: bool = true,
 
-    /// The overload of the method that the script wrote for the overload `func` of the in-place method. The
+    /// Returns the overload of the written new-list method that matches the overload `func` of the in-place method. The
     /// overloads of the new-list method are declared in the order of the in-place ones.
     pub fn writtenFunc(self: ReuseCall, func: *cy.Func) ?*cy.Func {
         var in_place: ?*cy.Func = self.in_place.first;
@@ -1263,9 +1308,9 @@ pub const ReuseCall = struct {
 };
 
 /// Records the call `node` to `func` for the language server (`refs.recordCall`). The calls that the reuse of a
-/// slice buffer makes have the node of the call that the script wrote: the in-place method is recorded as the
-/// written one, and `own_buffer` is not recorded. Two functions for one node would leave it without the names of
-/// its parameters (`refs.paramNames`).
+/// slice buffer makes have the node of the call that the script wrote. The in-place method is recorded as the
+/// written one, and `own_buffer` is not recorded: two functions for one node would leave the node without the names
+/// of its parameters (`refs.paramNames`).
 pub fn recordCallRef(c: *cy.Chunk, node: *ast.Node, func: *cy.Func) void {
     if (!c.compiler.record_refs) return;
     var rec_func = func;
@@ -1289,9 +1334,9 @@ const EmbeddedResult = struct {
     depth: u32,
 };
 
-/// The member `name` of a type that `rec_t` embeds, also of a type that an embedded type embeds in turn (`h.a` of
-/// `H` with `m use Mid` and `Mid` with `b use Base`). The member that the fewest embedded fields lead to is found, and
-/// two of them at that depth are an error, like in Go: the order of the fields does not choose.
+/// Finds the member `name` of a type that `rec_t` embeds, or of a type that an embedded type embeds in turn (`h.a` of
+/// `H` with `m use Mid` and `Mid` with `b use Base`). The member that the fewest embedded fields lead to is chosen. Two
+/// members at that depth are an error, like in Go: the order of the fields does not choose.
 pub fn get_embedded_sym(c: *cy.Chunk, rec_t: *cy.types.Struct, name: []const u8, node: *ast.Node) anyerror!?EmbeddedResult {
     var best: ?EmbeddedResult = null;
     var tie: ?EmbeddedResult = null;
@@ -1321,8 +1366,8 @@ pub fn get_embedded_sym(c: *cy.Chunk, rec_t: *cy.types.Struct, name: []const u8,
     return best;
 }
 
-/// The receiver `rec` through the embedded fields down to the type that declares `name`, which
-/// `get_embedded_sym` found as `res`.
+/// Follows the embedded fields from the receiver `rec` down to the value of the type that declares `name`. `res` is
+/// what `get_embedded_sym` found for `name`.
 pub fn semaEmbeddedRec(c: *cy.Chunk, rec: sema.ExprResult, res: EmbeddedResult, name: []const u8, node: *ast.Node) !sema.ExprResult {
     var cur = try sema_access.semaField(c, rec, node, res.field_idx, res.embedded_t, node);
     var step = res;
@@ -1366,10 +1411,10 @@ pub fn semaFiberExpr(c: *cy.Chunk, node: *ast.Node) !sema.ExprResult {
     // A path (`T.method`, `mod.func`) is checked too: a `&T` receiver is a borrow like any parameter.
     if (try entrySig(c, call, "fiber")) |sig| {
         if (sig.ret.kind() == .pointer and sig.ret.cast(.pointer).child_t.isInstanceOf(c.sema.generator_tmpl)) {
-            return c.reportError("A generator cannot be a fiber entry.", node);
+            return c.reportError("A generator cannot be the entry of a fiber.", node);
         }
         if (sig.ret.id() != bt.Void) {
-            return c.reportError("A fiber entry function must return `void`.", node);
+            return c.reportError("The entry function of a fiber must return `void`.", node);
         }
         for (sig.params()) |param| {
             const param_t = param.get_type();
@@ -1416,8 +1461,8 @@ fn pickEntryOverload(c: *cy.Chunk, call: *ast.CallExpr, keyword: []const u8) !?E
         return c.reportErrorFmt("`{}` has no overload that takes {} argument{}.", &.{ v(func_sym.head.name()), v(call.args.len), v(plural) }, call.callee);
     };
     if (count > 1) {
-        // The arguments are not analyzed before the function is chosen, so their types can not tell.
-        return c.reportErrorFmt("`{} {}(..)` can not choose between the overloads of `{}` that take {} argument{}. Spawn a function that is not overloaded, which calls it.", &.{ v(keyword), v(func_sym.head.name()), v(func_sym.head.name()), v(call.args.len), v(plural) }, call.callee);
+        // The arguments are not analyzed before the function is chosen, so their types cannot decide.
+        return c.reportErrorFmt("`{} {}(..)` cannot choose between the overloads of `{}` that take {} argument{}. Spawn a function that is not overloaded, which calls it.", &.{ v(keyword), v(func_sym.head.name()), v(func_sym.head.name()), v(call.args.len), v(plural) }, call.callee);
     }
     const tree = &c.parser.ast;
     const zero = "0";
@@ -1455,14 +1500,14 @@ fn entrySig(c: *cy.Chunk, call: *ast.CallExpr, keyword: []const u8) !?*cy.FuncSi
     const callee_res = try c.semaExpr(call.callee, .{});
     if (std.mem.eql(u8, keyword, "spawn") and callee_res.type.kind() == .func) {
         // A `Func` or an `OpaqueFunc`: a closure holds values of this thread.
-        return c.reportErrorFmt("A closure can not be the entry of `spawn`: what it captures stays with this thread. Pass the values as arguments of a function instead.", &.{}, call.callee);
+        return c.reportErrorFmt("A closure cannot be the entry of `spawn`, because what it captures stays with this thread. Pass the values as arguments of a function instead.", &.{}, call.callee);
     }
     if (callee_res.ir.code == .func_ptr) {
         const func = callee_res.ir.cast(.func_ptr).func;
         if (func.type == .extern_ and func.data.extern_.has_impl) {
-            // The entry would be called through the C function made for C callers: its body would run inside a host
-            // call, where the stack can not grow, `suspend` is refused and a panic can not unwind.
-            return c.reportErrorFmt("An extern function with a body can not be the entry of `{}`. Call it from a function instead: `{} run(...)` with `fn run(...)` that calls `{}`.", &.{v(keyword), v(keyword), v(func.name())}, call.callee);
+            // The entry would be called through the C function made for C callers. Its body would run inside a host
+            // call, where the stack cannot grow, `suspend` is refused and a panic cannot unwind.
+            return c.reportErrorFmt("An extern function with a body cannot be the entry of `{}`. Call it from a function instead: `{} run(...)` with `fn run(...)` that calls `{}`.", &.{v(keyword), v(keyword), v(func.name())}, call.callee);
         }
     }
     return switch (callee_res.type.kind()) {
@@ -1481,7 +1526,7 @@ fn checkEntryMethodCall(c: *cy.Chunk, call: *ast.CallExpr, keyword: []const u8, 
     if (left.resType == .sym) return;
     if (try c.accessResolvedSym(left.type, access.right.as_name(), access.right)) |sym| {
         if (sym.type == .func) {
-            return c.reportErrorFmt("A {} entry cannot be a method call on a value. Pass the receiver as the first argument: `{} T.{}(obj)`.", &.{ v(entry), v(keyword), v(sym.name()) }, node);
+            return c.reportErrorFmt("The entry of a {} cannot be a method call on a value. Pass the receiver as the first argument: `{} T.{}(obj)`.", &.{ v(entry), v(keyword), v(sym.name()) }, node);
         }
     }
 }
@@ -1501,8 +1546,8 @@ pub fn semaSpawnExpr(c: *cy.Chunk, node: *ast.Node) !sema.ExprResult {
     return semaEntryCall(c, "@spawn", call, node);
 }
 
-/// A parameter of a thread's entry (`spawn`, `Scope.spawn`). The arguments are sent to the thread's heap: a borrow
-/// would point into the spawning thread.
+/// Checks that a parameter of a thread's entry (`spawn`, `Scope.spawn`) is not a borrow. The arguments are sent to the
+/// thread's heap, and a borrow would point into the spawning thread.
 pub fn checkThreadParam(c: *cy.Chunk, param_t: *cy.Type, node: *ast.Node) !void {
     if (!param_t.info.borrow_only) return;
     const type_name = try c.sema.allocTypeName(param_t);
@@ -1540,7 +1585,7 @@ fn semaEntryCall(c: *cy.Chunk, name: []const u8, call: *ast.CallExpr, node: *ast
 pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.ExprResult {
     const call = node.cast(.callExpr);
     if (call.hasNamedArg) {
-        return c.reportErrorFmt("Unsupported named args.", &.{}, node);
+        return c.reportErrorFmt("A call cannot have named arguments.", &.{}, node);
     }
 
     if (call.callee.type() == .accessExpr) {
@@ -1552,7 +1597,7 @@ pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.
             const leftSym = leftRes.data.sym;
 
             if (leftSym.type == .func) {
-                return c.reportErrorFmt("Can not access function symbol `{}`.", &.{v(leftSym.name())}, callee.right);
+                return c.reportErrorFmt("The function `{}` has no members.", &.{v(leftSym.name())}, callee.right);
             }
 
             if (leftSym.isValue()) {
@@ -1567,7 +1612,7 @@ pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.
                     const type_name = try c.sema.allocTypeName(leftRes.type);
                     defer c.alloc.free(type_name);
                     const hint = try sema_hint.suggestMember(c, leftRes.type, right_name, callee.right);
-                    return c.reportErrorFix("Can not find the symbol `{}` in `{}`.{}", &.{v(right_name), v(type_name), v(hint)}, callee.right, sema_hint.suggestedFix(c, right_name, callee.right));
+                    return c.reportErrorFix("Cannot find the symbol `{}` in `{}`.{}", &.{v(right_name), v(type_name), v(hint)}, callee.right, sema_hint.suggestedFix(c, right_name, callee.right));
                 };
 
                 if (rightSym.type == .func) {
@@ -1582,7 +1627,7 @@ pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.
                     const callee_v = try sema_access.semaField(c, recv, callee.left, field.idx, field.type, callee.right);
                     return c.semaCallValue(callee_v, call.callee, call.args.slice(), callee.right);
                 } else {
-                    return c.reportErrorFmt("Can not call symbol `{}`.", &.{v(rightSym.type)}, callee.right);
+                    return c.reportErrorFmt("Cannot call symbol `{}`.", &.{v(rightSym.type)}, callee.right);
                 }
             } else {
                 // Look for sym under left module.
@@ -1611,7 +1656,7 @@ pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.
                 const type_name = try c.sema.allocTypeName(leftRes.type);
                 defer c.alloc.free(type_name);
                 const hint = try sema_hint.suggestMember(c, leftRes.type, right_name, callee.right);
-                return c.reportErrorFix("Can not find the symbol `{}` in `{}`.{}", &.{v(right_name), v(type_name), v(hint)}, callee.right, sema_hint.suggestedFix(c, right_name, callee.right));
+                return c.reportErrorFix("Cannot find the symbol `{}` in `{}`.{}", &.{v(right_name), v(type_name), v(hint)}, callee.right, sema_hint.suggestedFix(c, right_name, callee.right));
             };
 
             if (rightSym.type == .func) {
@@ -1632,7 +1677,7 @@ pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.
                 // if (template.callable) {
                 //     return c.semaCallGenericFuncRec(template, callee.left, leftRes, call.args, node);
                 // } else {
-                    return c.reportErrorFmt("Function template must be expanded first.", &.{v(right_name)}, callee.left);
+                    return c.reportErrorFmt("Expand the function template first.", &.{v(right_name)}, callee.left);
                 // }
             } else if (rightSym.type == .field) {
                 // Call field value. The receiver is already evaluated: analyzing `call.callee` again would run
@@ -1648,7 +1693,7 @@ pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.
         }
     } else if (call.callee.type() == .dot) {
         const target_t = opt_target orelse {
-            return c.reportError("Cannot infer `@init` function.", node);
+            return c.reportError("Cannot tell the type to initialize. Write the type.", node);
         };
         const sym = try c.getResolvedSymOrFail(&target_t.sym().head, "@init", node);
         const init_sym = try requireFuncSym(c, sym, node);

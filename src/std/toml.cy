@@ -40,7 +40,7 @@ type ParseError error:
 type ConvertError error:
     --| A value of another kind, or a name that is not a case of the enum or choice.
     case Type
-    --| A struct field without a default value or an optional type is missing.
+    --| A required struct field is missing: one that has no default value and is not an optional.
     case MissingField
     --| A number does not fit the target type, or a date and time is out of the range of `time`.
     case Overflow
@@ -55,8 +55,11 @@ type Error error:
 
 --| The errors of `encode` and `from`.
 type EncodeError error:
-    --| A value that TOML can not hold: `none` outside a struct field or a `Map`, an `r64` from 2^63, a document that
-    --| is not a table, and in `stringify` a key twice in a table or a time or an offset out of range.
+    --| TOML cannot hold the value. It is one of these:
+    --| - `none` outside a struct field or a `Map`
+    --| - an `r64` of 2^63 or more
+    --| - a document that is not a table
+    --| - in `stringify`, a key twice in a table, or a time or an offset out of range
     case Type
 
 --| A time of day without an offset. `nsec` is below 1 second.
@@ -73,8 +76,8 @@ type LocalDateTime:
     date time.Date
     time LocalTime
 
---| A date and time of day at an offset in minutes east of UTC. TOML's range is wider than `time.DateTime`'s at the
---| ends: `to_time` tells.
+--| A date and time of day at an offset in minutes east of UTC. TOML's range is wider than the range of
+--| `time.DateTime` at both ends, see `to_time`.
 type OffsetDateTime:
     with Display
     local  LocalDateTime
@@ -102,10 +105,11 @@ type Entry:
 type Table:
     entries []Entry = {}
 
---| Where and why parsing or a conversion failed. `line` and `col` start at 1, `col` counts bytes.
---| `path` is set by `to` and `decode`: the place of the value that did not convert, such as `$.servers[1].port`.
---| `unknown` is set by `to` and `decode`: the keys of the document that no struct field took, such as
---| `$.server.prot`, so that a script can refuse a misspelled setting.
+--| Where and why parsing or a conversion failed. `line` and `col` start at 1, and `col` counts bytes.
+--| `to` and `decode` set two more fields:
+--| - `path` is the place of the value that did not convert, such as `$.servers[1].port`.
+--| - `unknown` lists the keys of the document that no struct field took, such as `$.server.prot`. With it, a script
+--|   can refuse a misspelled setting.
 type Diag:
     msg     str = ''
     line    int = 0
@@ -144,14 +148,14 @@ fn (&OffsetDateTime) text() -> str:
     put2(&&buf, a % 60)
     return str(buf)
 
---| Returns the instant as a `time.DateTime` at the same offset. `error.Range` on the first and the last day of
---| TOML's range, which `time` leaves out.
+--| Returns the instant as a `time.DateTime` at the same offset. Returns `error.Range` on the first and the last day
+--| of TOML's range, which `time` leaves out.
 fn (&OffsetDateTime) to_time() -> time.RangeError!time.DateTime:
     d := self.local.date
     t := self.local.time
     return time.datetime(d.year(), d.month(), d.day(), t.hour, t.minute, t.second, t.nsec, self.offset)
 
---| Returns the value of a `time.DateTime`, at its offset.
+--| Returns the `OffsetDateTime` of a `time.DateTime`, at the same offset.
 fn offset_datetime(d time.DateTime) -> OffsetDateTime:
     return {local={date=d.date(), time={hour=d.hour(), minute=d.minute(), second=d.second(), nsec=d.nanosecond()}}, offset=d.offset()}
 
@@ -196,8 +200,8 @@ fn (&Table) keys() -> []str:
         res.append(e.key)
     return res
 
---| Returns the value of `key` in a table. Panics when the value is not a table or has no such key: use `get` for
---| a key that may be missing.
+--| Returns the value of `key` in a table. Panics when the value is not a table or has no such key. Use `get` for a key
+--| that may be missing.
 fn (&Value) @index(key str) -> Value:
     if self.get(key) |v|:
         return v
@@ -298,8 +302,9 @@ fn (&Value) kind() -> str:
         case .array: return 'array'
         case .table: return 'table'
 
---| Returns whether two values are equal: of the same kind (`1` is not `1.0`) and value, tables by their key sets and
---| values regardless of key order, arrays element by element. Two `nan` are equal here.
+--| Returns whether two values are equal. They must have the same kind (`1` is not `1.0`) and the same value.
+--| Tables compare by their key sets and values, regardless of key order. Arrays compare element by element.
+--| Two `nan` are equal here.
 fn (&Value) eq(other Value) -> bool:
     if self.kind() != other.kind():
         return false
@@ -358,7 +363,7 @@ fn (&Value) eq(other Value) -> bool:
                     if !e.value.eq(ov):
                         return false
                 return true
-            -- Many keys: an index of the other table, so that the comparison is not quadratic.
+            -- With many keys, look them up in an index of the other table, so that the comparison is not quadratic.
             var at Map[str, int] = {}
             for o.entries |i, e|:
                 at[e.key] = i
@@ -385,7 +390,7 @@ fn parse(src str, diag &&Diag) -> ParseError!Table:
         p.msg = 'The input is not valid UTF-8.'
         p.report(diag)
         return error.Unicode
-    -- A byte order mark at the start is left out, as editors on Windows may write one.
+    -- Skip a byte order mark at the start. Editors on Windows may write one.
     p := Parser{src=src, pos=if (src.starts_with('\xef\xbb\xbf')) 3 else 0}
     p.document() !else |err|:
         p.report(diag)
@@ -403,8 +408,8 @@ fn parse(src str, diag &&Diag) -> ParseError!Table:
         i += n
     return src.len()
 
--- A node of the document being built. Tables are looked up and extended by index while the parser walks keys; the
--- `Value` tree is made at the end.
+-- A node of the document being built. While the parser walks keys, it looks up and extends tables by their index in
+-- `nodes`. The `Value` tree is made at the end.
 -const KTable = 0
 -const KArrayOfTables = 1
 -const KArray = 2
@@ -415,10 +420,10 @@ fn parse(src str, diag &&Diag) -> ParseError!Table:
     leaf     Value = Value.bool(false)
     keys     []str = {}
     kids     []int = {}
-    -- A table defined by a header, or by the dotted keys of a section that has ended: no header or dotted key of
-    -- another place can define it again.
+    -- Set for a table defined by a header, or by the dotted keys of a section that has ended. No header or dotted key
+    -- in another place can define it again.
     explicit bool = false
-    -- An inline table or an array value, and all in it: nothing can be added.
+    -- Set for an inline table or an array value, and for everything in it. Nothing can be added to it.
     frozen   bool = false
     -- Where it was defined, for messages.
     pos      int = 0
@@ -511,7 +516,7 @@ fn (&&Parser) comment() -> ParseError!void:
         if c == '\n' or (c == '\r' and self.peek_at(1) == '\n'):
             return
         if is_control(c):
-            return self.fail('A comment can not contain %{describe(c)}.')
+            return self.fail('A comment cannot contain %{describe(c)}.')
         self.pos += 1
 
 --| Skips white space, comments and line breaks, as arrays and inline tables allow.
@@ -523,7 +528,8 @@ fn (&&Parser) skip_space() -> ParseError!void:
         if !self.newline()!:
             return
 
---| Ends a line after a key/value pair or a header: white space, a comment, then a line break or the end.
+--| Ends a line after a key/value pair or a header. White space and a comment may come before the line break or the end
+--| of the input.
 fn (&&Parser) end_line(what str) -> ParseError!void:
     self.skip_ws()
     if self.peek() == '#':
@@ -580,8 +586,8 @@ fn (&&Parser) add_kid(t int, key str, kid int):
     else n > 15:
         self.index['%{t}:%{key}'] = kid
 
---| Freezes a node and what is in it. An inner array or inline table was frozen when it closed: it is not walked
---| again, so that nesting does not cost the size of the inner values at each level.
+--| Freezes a node and what is in it. An inner array or inline table was already frozen when it closed. It is not
+--| walked again, since that would cost the size of the inner values at each level of nesting.
 fn (&&Parser) freeze(i int):
     self.nodes[i].frozen = true
     for 0..self.nodes[i].kids.len() |k|:
@@ -605,7 +611,7 @@ fn (&Parser) what(i int) -> str:
         else:
             return 'a value defined at line %{line}'
 
---| Marks the tables made by dotted keys in the section that ends as defined.
+--| Marks the tables in `pending` as defined. The dotted keys of the section that now ends made them.
 fn (&&Parser) end_section():
     for self.pending |i|:
         self.nodes[i].explicit = true
@@ -635,7 +641,7 @@ fn (&&Parser) header() -> ParseError!int:
         if self.find(t, keys[i]) |idx|:
             kind := self.nodes[idx].kind
             if self.nodes[idx].frozen:
-                return self.fail_at(start, '`%{join_keys(keys[0..i+1])}` is %{self.what(idx)}, which can not be extended.')
+                return self.fail_at(start, '`%{join_keys(keys[0..i+1])}` is %{self.what(idx)}, which cannot be extended.')
             if kind == KTable:
                 t = idx
             else kind == KArrayOfTables:
@@ -669,7 +675,8 @@ fn (&&Parser) header() -> ParseError!int:
     self.add_kid(t, last, idx)
     return idx
 
---| Parses `key = value` into the table `t`. In an inline table the tables of dotted keys are not left to the section.
+--| Parses `key = value` into the table `t`. In an inline table (`inline`), the tables made by dotted keys are not added
+--| to the `pending` tables of the section.
 fn (&&Parser) keyval(t int, inline bool) -> ParseError!void:
     start := self.pos
     keys := self.key()!
@@ -684,11 +691,11 @@ fn (&&Parser) keyval(t int, inline bool) -> ParseError!void:
     for 0..keys.len() - 1 |i|:
         if self.find(cur, keys[i]) |idx|:
             if self.nodes[idx].kind != KTable or self.nodes[idx].frozen:
-                return self.fail_at(start, '`%{prefix}%{join_keys(keys[0..i+1])}` is %{self.what(idx)}, which a dotted key can not extend.')
+                return self.fail_at(start, '`%{prefix}%{join_keys(keys[0..i+1])}` is %{self.what(idx)}, which a dotted key cannot extend.')
             if self.nodes[idx].explicit:
-                return self.fail_at(start, '`%{prefix}%{join_keys(keys[0..i+1])}` is %{self.what(idx)}: a dotted key can not add to it here.')
-            -- A table that a header made on the way to another (`a.b` of `[a.b.c]`) is defined here too: no header
-            -- can define it after this section.
+                return self.fail_at(start, '`%{prefix}%{join_keys(keys[0..i+1])}` is %{self.what(idx)}: a dotted key cannot add to it here.')
+            -- A header can make a table on the way to another one, such as `a.b` for `[a.b.c]`. A dotted key defines
+            -- such a table here, and no header can define it after this section.
             if !inline:
                 self.pending.append(idx)
             cur = idx
@@ -720,11 +727,11 @@ fn (&&Parser) simple_key() -> ParseError!str:
     c := self.peek()
     if c == '"':
         if self.peek_at(1) == '"' and self.peek_at(2) == '"':
-            return self.fail('A key can not be a multi-line string.')
+            return self.fail('A key cannot be a multi-line string.')
         return self.basic_string()
     if c == '\'':
         if self.peek_at(1) == '\'' and self.peek_at(2) == '\'':
-            return self.fail('A key can not be a multi-line string.')
+            return self.fail('A key cannot be a multi-line string.')
         return self.literal_string()
     start := self.pos
     while self.pos < self.src.len() and is_bare(self.src[self.pos]):
@@ -842,7 +849,7 @@ fn (&&Parser) basic_string() -> ParseError!str:
         if c == '\n' or c == '\r':
             return self.fail('Expected `"` to end the string on its line.')
         if is_control(c):
-            return self.fail('A string can not contain %{describe(c)}, escape it.')
+            return self.fail('A string cannot contain %{describe(c)}, escape it.')
         buf.append(c)
         self.pos += 1
     return self.fail('Expected `"` to end the string, found the end of input.')
@@ -859,7 +866,7 @@ fn (&&Parser) literal_string() -> ParseError!str:
         if c == '\n' or c == '\r':
             return self.fail('Expected `\'` to end the string on its line.')
         if is_control(c):
-            return self.fail('A literal string can not contain %{describe(c)}.')
+            return self.fail('A literal string cannot contain %{describe(c)}.')
         self.pos += 1
     return self.fail('Expected `\'` to end the string, found the end of input.')
 
@@ -909,7 +916,7 @@ fn (&&Parser) ml_basic_string() -> ParseError!str:
             buf.append(byte('\n'))
             continue
         if is_control(c):
-            return self.fail('A string can not contain %{describe(c)}, escape it.')
+            return self.fail('A string cannot contain %{describe(c)}, escape it.')
         buf.append(c)
         self.pos += 1
     return self.fail('Expected `"""` to end the string, found the end of input.')
@@ -928,12 +935,12 @@ fn (&&Parser) ml_literal_string() -> ParseError!str:
             buf.append(byte('\n'))
             continue
         if is_control(c):
-            return self.fail('A literal string can not contain %{describe(c)}.')
+            return self.fail('A literal string cannot contain %{describe(c)}.')
         buf.append(c)
         self.pos += 1
     return self.fail('Expected `\'\'\'` to end the string, found the end of input.')
 
---| Reads `n` hex digits as a number, or -1.
+--| Reads `n` hex digits as a number. Returns -1 when one of them is not a hex digit.
 fn (&Parser) hex_at(off int, n int) -> int:
     res := 0
     for 0..n |i|:
@@ -1067,7 +1074,7 @@ fn (&&Parser) number() -> ParseError!Value:
         return self.fail('`%{tok}` is not a valid number.')
     return v
 
---| Parses a TOML integer or float. `none` when `tok` is not one, or an integer does not fit `int`.
+--| Parses a TOML integer or float. Returns `none` when `tok` is neither, or when an integer does not fit `int`.
 -fn number_value(tok str) -> ?Value:
     if tok.len() == 0:
         return none
@@ -1139,7 +1146,8 @@ fn (&&Parser) number() -> ParseError!Value:
         return none
     return Value.int(n)
 
---| Whether `s` is digits with single underscores between them.
+--| Whether `s` is not empty and every `_` in it is single and between two other characters. The caller checks the
+--| digits.
 -fn underscores_ok(s str) -> bool:
     if s.len() == 0 or s[0] == '_' or s[s.len() - 1] == '_':
         return false
@@ -1163,7 +1171,7 @@ fn (&&Parser) number() -> ParseError!Value:
 -fn is_bare(c byte) -> bool:
     return is_digit(c) or (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or c == '_' or c == '-'
 
---| Control characters that TOML allows nowhere outside escapes: all but tab, and DEL.
+--| Returns whether TOML allows `c` only as an escape: a control character other than tab, or DEL.
 -fn is_control(c byte) -> bool:
     return (c < 0x20 and c != '\t') or c == 0x7f
 
@@ -1235,13 +1243,23 @@ fn decode(%T type, src str, diag &&Diag) -> Error!T:
     t := parse(src, diag)!
     return to(T, Value.table(t), diag)
 
---| Converts a `Value` to `T`, the reverse of `from`:
---| `bool`, integers (`error.Overflow` out of range), floats (an `int` converts), `str`, `Value`, `Table`, slices,
---| `Map` with `str` keys, structs, optionals (a missing key is `none`), enums (the case name), choices (`"case"` or
---| `{case = payload}`), `time.DateTime` (an offset date and time), `time.Date` (a local date), `OffsetDateTime`,
---| `LocalDateTime` and `LocalTime`.
---| A struct field must be present unless it has a default value, which a missing key takes, or is an optional,
---| which is `none` when missing. Keys that are not fields are left out and listed in `diag.unknown`.
+--| Converts a `Value` to `T`, the reverse of `from`. `T` can be one of these types:
+--| - `bool`
+--| - an integer: a number out of range is `error.Overflow`
+--| - a float: an `int` converts too
+--| - `str`, `Value` or `Table`
+--| - a slice, or a `Map` with `str` keys
+--| - a struct
+--| - an optional: a missing key is `none`
+--| - an enum, from the case name
+--| - a choice, from `"case"` or `{case = payload}`
+--| - `time.DateTime`, from an offset date and time
+--| - `time.Date`, from a local date
+--| - `OffsetDateTime`, `LocalDateTime` or `LocalTime`
+--|
+--| A struct field must be present unless it has a default value or is an optional. A missing key takes the default
+--| value of the field, or `none` for an optional without one. Keys that are not fields are left out and listed in
+--| `diag.unknown`.
 fn to(%T type, v Value) -> ConvertError!T:
     var diag Diag = {}
     return to(T, v, &&diag)
@@ -1541,13 +1559,18 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
 
 -- Conversion from Cyber values.
 
---| Converts a Cyber value to a `Value`:
---| `bool`, integers, floats, `str`, `Value`, `Table`, slices, `Array`, `Map` with `str` keys (sorted by key),
---| structs (fields in declaration order, an optional field that is `none` is left out), optionals, enums (the case
---| name), choices (`"case"` without a payload, `{case = payload}` with one), `time.DateTime`, `time.Date`,
---| `OffsetDateTime`, `LocalDateTime` and `LocalTime`. TOML has no null: `none` in an array or alone is
---| `error.Type`.
---| Pass a borrow for a value that can not be copied, such as a `Map`: `toml.from(&map)`.
+--| Converts a Cyber value to a `Value`. These types convert:
+--| - `bool`, integers, floats, `str`, `Value` and `Table`
+--| - slices and `Array`
+--| - `Map` with `str` keys, sorted by key
+--| - structs, with the fields in declaration order and without the optional fields that are `none`
+--| - optionals
+--| - enums, as the case name
+--| - choices, as `"case"` without a payload and `{case = payload}` with one
+--| - `time.DateTime`, `time.Date`, `OffsetDateTime`, `LocalDateTime` and `LocalTime`
+--|
+--| TOML has no null, so `none` in an array or alone is `error.Type`.
+--| Pass a borrow for a value that cannot be copied, such as a `Map`: `toml.from(&map)`.
 fn from(x %T) -> EncodeError!Value:
     #switch type.info(T):
         #case .borrow:
@@ -1650,8 +1673,8 @@ fn encode(x %T) -> EncodeError!str:
 
 --| Returns a TOML document. The plain keys of a table come first, then its tables as `[a.b]` sections and its arrays
 --| of tables as `[[a.c]]` sections. A table in an array of other values is written inline.
---| `error.Type` for what a document can not hold, in a value made by hand: a key twice in a table, or a time or an
---| offset out of range.
+--| Returns `error.Type` when a table made by hand holds what a document cannot: a key twice in a table, or a time or
+--| an offset out of range.
 fn stringify(t Table) -> EncodeError!str:
     var buf []byte = {}
     write_section(&&buf, t, '', false)!

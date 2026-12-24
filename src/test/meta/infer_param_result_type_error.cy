@@ -8,7 +8,7 @@ fn plain(s str) -> int:
 print(conv('1', plain)!)
 
 --cytest: error
---CompileError: Expected template `Result`. Found `Int`.
+--CompileError: Expected the template `Result`, found `Int`.
 --
 --@MainPath():8:17:
 --print(conv('1', plain)!)

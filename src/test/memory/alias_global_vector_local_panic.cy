@@ -31,7 +31,7 @@ fn pick():
 pick()
 
 --cytest: panic
---panic: Cannot change `GV[0]` while a local borrows it: the borrow would point to freed memory. Change it after the last use of that local.
+--panic: Cannot change `GV[0]` while a local borrows it, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
 --@MainPath():24:5 tk:

@@ -68,20 +68,21 @@ pub const Heap = struct {
     /// After `c`, which C reads at a fixed offset.
     pinned_closures: std.AutoHashMapUnmanaged(*HeapObject, void),
 
-    /// The allocator of what the owner of the heap allocates and the heap only frees: template instances and the
-    /// compile-time parameters of a resolve context. On the compiler's heap `alloc` counts the values of
-    /// compile-time evaluation (`Compiler.eval_account`), and this is the compiler's allocator.
+    /// The allocator of the memory that the owner of the heap allocates and the heap only frees: template instances and
+    /// the compile-time parameters of a resolve context. On the compiler's heap this is the compiler's allocator, while
+    /// `alloc` counts the values of compile-time evaluation (`Compiler.eval_account`).
     table_alloc: std.mem.Allocator,
 
-    /// The compiler's heap: what its account (`Compiler.eval_account`) held and had allocated when the compile
-    /// began (`Compiler.resetCtLimits`). `reserve` measures the growth of compile-time evaluation from them.
+    /// The bytes that the account of the compiler's heap (`Compiler.eval_account`) held when the compile began
+    /// (`Compiler.resetCtLimits`), and the bytes that it had ever allocated by then (`eval_allocated_start`). `reserve`
+    /// measures the growth of compile-time evaluation from these two counts.
     eval_used_start: usize = 0,
     eval_allocated_start: usize = 0,
     /// The limit with which `reserve` refused a growth of compile-time evaluation. The `error.OutOfMemory` it
     /// returned is reported as a compile error where the evaluation of an expression ends (`cte.reportEvalMemory`).
     eval_limit_hit: EvalLimit = .none,
-    /// A refusal of `reserve` ended an evaluation at an arbitrary allocation, which can abandon a value half built.
-    /// The compiler sweeps the heap when it is torn down or reset (`Compiler.deinit`).
+    /// Whether a refusal of `reserve` ended an evaluation at an arbitrary allocation, which can abandon a half-built
+    /// value. The compiler then sweeps the heap when it is torn down or reset (`Compiler.deinit`).
     eval_abandoned: bool = false,
 
     pub fn init(vm: *cy.VM, thread: ?*cy.Thread, alloc: std.mem.Allocator, sema: *cy.Sema) !Heap {
@@ -170,10 +171,10 @@ pub const Heap = struct {
         self.pinned_closures.clearRetainingCapacity();
     }
 
-    /// The stack `[old_start, old_start + old_bytes)` moved to `new_start`. A pinned closure keeps its captured
-    /// values on the heap, out of reach of the frame pointer layouts, so the values that point into the old
-    /// stack are moved here. A captured value of a pinned closure is a reference (`^T` or `&T`), and nothing but
-    /// the stack lives in the old range, so the range check alone finds the stack borrows.
+    /// Patches the captured values of pinned closures that point into the old stack after the stack
+    /// `[old_start, old_start + old_bytes)` moved to `new_start`. A pinned closure keeps its captured values on the
+    /// heap, out of reach of the frame pointer layouts. A captured value of a pinned closure is a reference (`^T` or
+    /// `&T`), and nothing but the stack lives in the old range, so the range check alone finds the stack borrows.
     pub fn patchPinnedClosures(self: *Heap, old_start: usize, old_bytes: usize, new_start: usize) void {
         var iter = self.pinned_closures.keyIterator();
         while (iter.next()) |obj_ptr| {
@@ -466,8 +467,8 @@ pub const Heap = struct {
         return Value.initPtr(new);
     }
 
-    /// The memory account of the VM, when this is the heap of a thread. The heap the compiler evaluates
-    /// compile-time values on has none: the compiler is not prepared to stop at an arbitrary allocation.
+    /// The memory account of the VM, when this is the heap of a thread. Null for the heap on which the compiler
+    /// evaluates compile-time values, because the compiler is not prepared to stop at an arbitrary allocation.
     fn limitAccount(self: *const Heap) ?*cy.MemAccount {
         if (self.c.thread == null) return null;
         return cy.MemAccount.of(self.alloc);
@@ -484,8 +485,8 @@ pub const Heap = struct {
 
     fn reserveEval(self: *Heap, size: usize) error{OutOfMemory}!void {
         const acct = cy.MemAccount.of(self.alloc) orelse return;
-        // What the compile freed of what earlier compiles left is not a growth. A count that went below the start
-        // (memory freed through this account that another allocated) is no growth either.
+        // A count below the start is no growth: the compile freed memory that earlier compiles left, or memory was
+        // freed through this account that another account allocated.
         const diff: isize = @bitCast(acct.used.load(.monotonic) -% self.eval_used_start);
         const live: usize = if (diff > 0) @intCast(diff) else 0;
         if (live +| size > MaxEvalLiveBytes) {
@@ -533,8 +534,8 @@ pub const Heap = struct {
     }
 
     /// Returns every page but the first to the allocator. Every pool slot must be free, which holds after
-    /// `thread.freeHeapPages`. A heap that grew until a panic stopped it (the memory limit in particular) would
-    /// otherwise keep its pages, and their bytes would count against the limit of every later eval.
+    /// `thread.freeHeapPages`. Otherwise a heap that grew until a panic stopped it (the memory limit in particular)
+    /// would keep its pages, and their bytes would count against the limit of every later eval.
     pub fn releaseFreePages(self: *Heap) void {
         const pages = self.heapPages.items;
         for (pages[1..]) |page| {
@@ -1121,16 +1122,16 @@ fn initHeapPage(page: *HeapPage) HeapObjectList {
     };
 }
 
-/// The most that the compiler's heap may grow in one compile: values of compile-time evaluation that are alive
-/// at once. Without it `s = s + s` in a compile-time loop took the compiler to 7 GB and a panic (findings N-30). A
-/// string literal has at most 64 KiB (`bc_emit.max_str_literal_len`).
+/// The most bytes by which the compiler's heap may grow in one compile, for the values of compile-time evaluation that
+/// are alive at once. Without this limit `s = s + s` in a compile-time loop took the compiler to 7 GB and a panic
+/// (findings N-30). A string literal has at most 64 KiB (`bc_emit.max_str_literal_len`).
 pub const MaxEvalLiveBytes: usize = 256 * 1024 * 1024;
 
-/// The most bytes that the compiler's heap may allocate in one compile, also those freed again. Each step of
-/// evaluation (`sema_resolve.MaxInlineEvalSteps`) can copy a value up to `MaxEvalLiveBytes`, so the steps alone do
+/// The most bytes that the compiler's heap may allocate in one compile, including bytes that are freed again. Each step
+/// of evaluation (`sema_resolve.MaxInlineEvalSteps`) can copy a value up to `MaxEvalLiveBytes`, so the steps alone do
 /// not bound the time. Building the longest string literal one byte at a time allocates about 2 GiB.
-/// A `u64`, which a 32-bit target's `usize` cannot hold. Its counter wraps at 4 GiB, so the difference of two counts
-/// stays below the limit.
+/// The type is `u64` because the `usize` of a 32-bit target cannot hold the value. The counter of such a target wraps
+/// at 4 GiB, so there the difference of two counts stays below the limit.
 pub const MaxEvalAllocBytes: u64 = 4 * 1024 * 1024 * 1024;
 
 pub const EvalLimit = enum { none, live, allocated };
@@ -1153,7 +1154,7 @@ pub fn allocBigObject(self: *Heap, type_id: cy.TypeId, size: usize) !*HeapObject
 
     // Align with HeapObject so it can be casted.
     const slice = self.alloc.alignedAlloc(u8, std.mem.Alignment.fromByteUnits(@alignOf(HeapObject)), size + HeaderSize) catch |err| {
-        // The slot has no object to point at. Left as is, the sweep after a panic would follow its pointer.
+        // The slot has no object to point at. If it stayed allocated, the sweep after a panic would follow its pointer.
         self.freePoolObject(ptr_obj);
         return err;
     };
@@ -1179,8 +1180,8 @@ pub fn allocBigObject(self: *Heap, type_id: cy.TypeId, size: usize) !*HeapObject
     return obj;
 }
 
-/// Trace only. The record of a slot just taken from the head of the free list could not be stored. Puts the slot
-/// back, or the sweep after a panic would visit a slot with no object.
+/// Puts back a slot that was just taken from the head of the free list, when its trace record could not be stored.
+/// Otherwise the sweep after a panic would visit a slot with no object. Trace mode only.
 fn untakePoolObject(self: *Heap, ptr: *HeapObject) void {
     ptr.header().free_span = .{
         .meta = NullId,
@@ -1459,7 +1460,8 @@ pub const owned_capture_bit: u16 = 0x8000;
 /// A pinned closure owns at most this many captured values (`closure.owned`).
 pub const max_pinned_owned: usize = 32;
 
-/// Captured values are retained during alloc, except for the ones that are handed over (`owned_capture_bit`).
+/// Allocates a closure. Captured values are retained during alloc, except for the values that are handed over
+/// (`owned_capture_bit`).
 pub fn allocClosure(
     self: *Heap, fp: [*]Value, func_pc: [*]cy.Inst, union_t: cy.TypeId, captured: [*]const cy.Inst, num_captured: u16, pinned_closure: bool,
 ) !Value {

@@ -10,7 +10,7 @@ fn conv(x int, f fn(int) -> bool) -> str:
 print(conv(1, |x| x + 1))
 
 --cytest: error
---CompileError: Expected type `str`, got `int`.
+--CompileError: Expected type `str`, found `int`.
 --
 --@MainPath():10:19:
 --print(conv(1, |x| x + 1))

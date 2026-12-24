@@ -7,7 +7,7 @@ type W[const F foo] struct:
 w := W[foo]{a=3}
 
 --cytest: error
---CompileError: Can not derive type from `foo`. Found `func`.
+--CompileError: Expected a type, but `foo` is a `func`.
 --
 --@MainPath():4:16:
 --type W[const F foo] struct:

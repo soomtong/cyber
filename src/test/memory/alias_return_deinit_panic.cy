@@ -26,16 +26,16 @@ armed = true
 print(pick(h).*)
 
 --cytest: panic
---panic: Cannot change `g.?.xs` while a local borrows `h.xs[idx(^T{id=1})]`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.
+--panic: Cannot change `g.?.xs` while a local borrows `h.xs[idx(^T{id=1})]`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
 --@MainPath():14:9 T.@deinit:
 --        g.?.xs = {}
 --        ^
---core:4627:9 @destruct[T]:
+--core:4655:9 @destruct[T]:
 --        val.@deinit()
 --        ^
---core:4566:13 @deinitObject[T]:
+--core:4593:13 @deinitObject[T]:
 --            @destruct(T, as obj)
 --            ^
 --@MainPath():23:5 pick:

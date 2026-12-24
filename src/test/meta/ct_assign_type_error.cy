@@ -7,7 +7,7 @@ fn g() -> int:
 const A = g()
 
 --cytest: error
---CompileError: Expected type `int`. Found `EvalStr`.
+--CompileError: Expected type `int`, found `EvalStr`.
 --
 --@MainPath():4:9:
 --    x = 'abc'

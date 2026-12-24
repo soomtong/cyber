@@ -160,6 +160,7 @@ fn test_syntax(run: *Runner) void {
     run.case("agent_guide/main_call_error.cy");
     run.case("agent_guide/list_map_error.cy");
     run.case("agent_guide/logical_and_error.cy");
+    run.case("agent_guide/map_missing_key_panic.cy");
     run.case("agent_guide/missing_return_error.cy");
     run.case("agent_guide/negative_index_panic.cy");
     run.case("agent_guide/nested_fn_error.cy");
@@ -170,6 +171,7 @@ fn test_syntax(run: *Runner) void {
     run.case("agent_guide/question_unwrap_error.cy");
     run.case("agent_guide/redeclare_error.cy");
     run.case("agent_guide/semicolon_error.cy");
+    run.case("agent_guide/str_bound_panic.cy");
     run.case("agent_guide/ternary_question_error.cy");
     run.case("agent_guide/ternary_error.cy");
     run.case("agent_guide/top_return_error.cy");
@@ -805,6 +807,27 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_scope_result_field_arg_panic.cy");
     run.case("memory/alias_scope_elem_later_arg_error.cy");
     run.case("memory/alias_builtin_span_elem_panic.cy");
+    run.case("memory/alias_global_ref_span_elem.cy");
+    run.case("memory/alias_global_ref_span_elem_panic.cy");
+    run.case("memory/alias_global_ref_span_elem_int_panic.cy");
+    run.case("memory/alias_global_ref_span_nested_panic.cy");
+    run.case("memory/alias_global_ref_span_loop_panic.cy");
+    run.case("memory/alias_global_ref_span_wrapped_panic.cy");
+    run.case("memory/alias_ref_span_index_error.cy");
+    run.case("memory/alias_ref_span_key_error.cy");
+    run.case("memory/alias_ref_span_hash_error.cy");
+    run.case("memory/alias_span_map_hash_later_error.cy");
+    run.case("memory/alias_span_init_later_error.cy");
+    run.case("memory/alias_span_option_eq_later_error.cy");
+    run.case("memory/alias_span_str_later_error.cy");
+    run.case("memory/alias_span_copy_later_error.cy");
+    run.case("memory/alias_span_copy_later.cy");
+    run.case("memory/alias_kept_set_literal_later_error.cy");
+    run.case("memory/alias_span_option_payload_later_error.cy");
+    run.case("memory/alias_global_ref_index_ops.cy");
+    run.case("memory/alias_ref_map_key_scope.cy");
+    run.case("memory/alias_ref_map_key_scope_panic.cy");
+    run.case("memory/alias_ref_map_key_scope_hash_panic.cy");
     run.case("memory/alias_scope_call_valid.cy");
     run.case("memory/alias_loop_scope_trait_held.cy");
     run.case("memory/alias_loop_scope_trait_method_held.cy");
@@ -2160,7 +2183,8 @@ test "Tests." {
 
 test "Compile." {
     if (!inFirstShard()) return;
-    // A filter that names this test ("Compile") compiles every example, any other filter the paths that contain it.
+    // A filter that names this test ("Compile") compiles every example. Any other filter compiles the paths that
+    // contain it.
     const filter = testCaseFilter();
     defer if (filter) |f| t.alloc.free(f);
     compile_filter = if (filter) |f| (if (std.mem.find(u8, "test.Compile.", f) != null) null else f) else null;
@@ -2298,7 +2322,7 @@ test "windows new lines" {
     try eval(.{ .silent = true }, "a = 123\r\nb = 234\r\nc =",
     struct { fn func(run: *VMrunner, res: EvalResult) !void {
         try run.expectErrorReport(res, c.ErrorCompile,
-            \\ParseError: Expected right expression for assignment statement.
+            \\ParseError: Expected a value to assign.
             \\
             \\@MainPath():3:4:
             \\c =

@@ -207,7 +207,7 @@ test "CLI: -e and -c ask for a file." {
     try std.testing.expect(!isEvalOption("-r"));
 }
 
-/// Present and not empty.
+/// Whether `arg` is an option of a removed backend. The CLI reports it instead of ignoring it.
 fn isRemovedBackendOption(arg: []const u8) bool {
     return std.mem.eql(u8, arg, "-tcc") or std.mem.eql(u8, arg, "-cc");
 }
@@ -219,6 +219,7 @@ test "CLI: -tcc and -cc are reported as removed." {
     try std.testing.expect(!isRemovedBackendOption("-c"));
 }
 
+/// Whether the environment variable `key` is present and not empty.
 fn envIsSet(alloc: std.mem.Allocator, key: []const u8) bool {
     const val = stdx.getEnvVarOwned(alloc, key) catch return false;
     defer alloc.free(val);
@@ -337,11 +338,10 @@ fn repl(alloc: std.mem.Allocator) !void {
     }
 }
 
-/// The program awaits a future that nothing completes: the CLI is not a host that completes futures.
-/// The eval is dropped and reported like a panic at the `await`.
-/// The CLI completes no futures. An eval that waits for one that is not a timer while timers are left (a scope
-/// deadline, a sleeping fiber) is resumed at the next timer: one of them can complete the future or cancel its
-/// fiber. Without timers the wait is over.
+/// Resumes an eval that awaits a future (`first` is its result) at each next timer, until it ends or no timer is
+/// left. Returns the last result code. The CLI is not a host that completes futures, but a timer (a scope deadline, a
+/// sleeping fiber) can complete the future or cancel its fiber. Without timers nothing completes the future: the
+/// caller then drops the eval and reports it like a panic at the `await` (`reportAbandonedAwait`).
 fn resumeAtTimers(vm: *c.VM, first: c.ResultCode, eval_res: *c.EvalResult) c.ResultCode {
     var res = first;
     while (res == c.Await) {
@@ -354,6 +354,7 @@ fn resumeAtTimers(vm: *c.VM, first: c.ResultCode, eval_res: *c.EvalResult) c.Res
     return res;
 }
 
+/// Drops the suspended eval and prints the panic report that names its `await`.
 fn reportAbandonedAwait(vm: *c.VM) void {
     c.vm_abandon(vm);
     if (!c.silent()) {

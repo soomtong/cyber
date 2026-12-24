@@ -45,33 +45,33 @@ fn rangeOf(c: *cy.Chunk, node: *ast.Node) ?[2]u32 {
 }
 
 fn append(c: *cy.Chunk, ref: Ref) void {
-    // The references are a convenience. Without memory for one the compile goes on without it.
+    // The references are a convenience. When there is no memory for one, the compile goes on without it.
     c.compiler.refs.append(c.compiler.alloc, ref) catch {};
 }
 
-/// The type of an expression.
+/// Records the type of an expression.
 pub fn recordExpr(c: *cy.Chunk, node: *ast.Node, type_: *cy.Type) void {
     const range = rangeOf(c, node) orelse return;
     append(c, .{ .pos = range[0], .end = range[1], .kind = .expr, .type = type_ });
 }
 
-/// `node` is the name `name` and resolved to `sym`. A lookup on behalf of a larger node (the `@init_sequence`
-/// of a literal) is not a reference of that node.
+/// Records that `node`, which is the name `name`, resolved to `sym`. A lookup on behalf of a larger node (the
+/// `@init_sequence` of a literal) is not a reference of that node and is skipped.
 pub fn recordSym(c: *cy.Chunk, node: *ast.Node, name: []const u8, sym: *cy.Sym) void {
     const range = rangeOf(c, node) orelse return;
     if (!std.mem.eql(u8, c.src[range[0]..range[1]], name)) return;
     append(c, .{ .pos = range[0], .end = range[1], .kind = .sym, .data = .{ .sym = sym } });
 }
 
-/// A use of a local. `name` is the name the local was declared with.
+/// Records a use of a local. `name` is the name the local was declared with.
 pub fn recordLocalUse(c: *cy.Chunk, node: *ast.Node, type_: *cy.Type, decl_name: []const u8) void {
     const range = rangeOf(c, node) orelse return;
     if (!std.mem.eql(u8, c.src[range[0]..range[1]], decl_name)) return;
     append(c, .{ .pos = range[0], .end = range[1], .kind = .local, .type = type_, .data = .{ .local_decl = declPos(c, decl_name) } });
 }
 
-/// The declaration of a local. The name of a declared local is a slice of the source, a hidden local has a
-/// name of its own and is skipped.
+/// Records the declaration of a local. The name of a declared local is a slice of the source. A hidden local has a
+/// name that is not in the source and is skipped.
 pub fn recordLocalDecl(c: *cy.Chunk, name: []const u8, type_: *cy.Type) void {
     const compiler = c.compiler;
     if (!compiler.record_refs or c != compiler.main_chunk) return;
@@ -80,8 +80,8 @@ pub fn recordLocalDecl(c: *cy.Chunk, name: []const u8, type_: *cy.Type) void {
     append(c, .{ .pos = pos, .end = pos + @as(u32, @intCast(name.len)), .kind = .local, .type = type_, .data = .{ .local_decl = pos } });
 }
 
-/// The type of a local that was declared without one is known after its initializer. Recorded again at the
-/// declaration: the last reference recorded for a range is the one that is found.
+/// Records the declaration of a local again with its type. The type of a local that was declared without one is known
+/// only after its initializer. The last reference recorded for a range is the one that is found.
 pub fn recordLocalType(c: *cy.Chunk, local: *const cy.sema.Local) void {
     recordLocalDecl(c, local.namePtr[0..local.nameLen], local.decl_t);
 }
@@ -100,8 +100,8 @@ pub const Info = struct {
     pos: u32 = 0,
     end: u32 = 0,
 
-    /// One line that describes it: the header of the declaration, `name Type` for a local or a field,
-    /// the type for another expression. Valid until the next `find` or compile.
+    /// One line that describes the name or expression: the header of the declaration, `name Type` for a local or a
+    /// field, the type for another expression. Valid until the next `find` or compile.
     detail: []const u8 = "",
 
     /// Where it is declared. `def_uri` is empty if it has no declaration in a source (a builtin type).
@@ -144,7 +144,8 @@ fn pick(compiler: *cy.Compiler, pos: u32) ?Picked {
         best = ref;
     }
     // The name in a declaration is not a use and has no reference of its own, but it is where "find the
-    // uses" is asked most. A name is never inside an expression that is not also a name, so it wins over one.
+    // uses" is asked most. Such a name is never inside an expression that is not also a name, so the declaration
+    // wins over an expression.
     if (best == null or best.?.kind == .expr) {
         if (declAt(compiler, pos)) |decl_ref| {
             return .{ .ref = decl_ref, .type = null };
@@ -221,8 +222,8 @@ pub const Range = extern struct {
     end: u32,
 };
 
-/// Every place in the main source that names what is named at `pos`: the uses and, if it is declared in the
-/// main source, the name in the declaration. Sorted, without duplicates. Empty if `pos` is not at a local or a
+/// Returns every place in the main source that names the local or symbol at `pos`: the uses and, if it is declared in
+/// the main source, the name in the declaration. Sorted, without duplicates. Empty if `pos` is not at a local or a
 /// symbol. The result is valid until the next call or compile.
 pub fn findAll(compiler: *cy.Compiler, pos: u32) ![]const Range {
     const out = &compiler.ref_ranges;
@@ -233,8 +234,8 @@ pub fn findAll(compiler: *cy.Compiler, pos: u32) ![]const Range {
     switch (target.kind) {
         .expr => return out.items,
         .local => {
-            // A local is the same local where the declaration is the same. One that is not declared in the
-            // source (`self`) is told apart by its name and type instead.
+            // Two references are to the same local when they have the same declaration. A local that is not declared
+            // in the source (`self`) is told apart by its name and type instead.
             const name = compiler.main_chunk.src[target.pos..target.end];
             for (compiler.refs.items) |ref| {
                 if (ref.kind != .local or ref.data.local_decl != target.data.local_decl) continue;
@@ -276,10 +277,10 @@ fn defOf(compiler: *cy.Compiler, sym: *cy.Sym) ?struct { uri: []const u8, pos: u
     return .{ .uri = compiler.chunks.items[chunk_id].srcUri, .pos = pos };
 }
 
-/// Every place in the main source that names the symbol declared at byte offset `def_pos` of the source
-/// `def_uri`, the way `find` reports a declaration. For a host that looks for the uses of a symbol in the
-/// other sources of a project: it compiles each one as the main source and asks here.
-/// The name in the declaration is included when the main source is the one that declares it.
+/// Returns every place in the main source that names the symbol declared at byte offset `def_pos` of the source
+/// `def_uri`, the place that `find` reports for a declaration. This is for a host that looks for the uses of a symbol
+/// in the other sources of a project: the host compiles each one as the main source and asks here.
+/// The name in the declaration is included when the main source declares the symbol.
 /// Sorted, without duplicates. The result is valid until the next call, `findAll` or compile.
 pub fn findAllTo(compiler: *cy.Compiler, def_uri: []const u8, def_pos: u32) ![]const Range {
     const out = &compiler.ref_ranges;
@@ -290,7 +291,7 @@ pub fn findAllTo(compiler: *cy.Compiler, def_uri: []const u8, def_pos: u32) ![]c
     for (compiler.refs.items) |ref| {
         if (ref.kind != .sym) continue;
         const sym = ref.data.sym;
-        // Most names refer to a few symbols: the last answers are remembered.
+        // Most names refer to a few symbols, so the last match and the last mismatch are remembered.
         if (sym != target) {
             if (sym == other) continue;
             // A module is named by an alias of each source that uses it, so it has no uses in other sources. Its
@@ -383,7 +384,7 @@ pub const Token = extern struct {
     kind: u32,
 };
 
-/// The names of the main source that were resolved, with what each one is, for highlighting by meaning.
+/// Returns the names of the main source that were resolved, with what each one is, for highlighting by meaning.
 /// Sorted by position, one entry per name. Keywords, literals and names that did not resolve are not listed.
 /// The result is valid until the next call or compile.
 pub fn tokens(compiler: *cy.Compiler) ![]const Token {
@@ -442,8 +443,8 @@ fn declNameNode(sym: *cy.Sym) ?*ast.Node {
 
 /// Describes what is at byte offset `pos` of the main source of the last compile. Null if nothing was recorded there.
 pub fn find(compiler: *cy.Compiler, pos: u32) !?Info {
-    // Nothing was recorded: no compile yet, a reset, a compile that failed before its main source, or one
-    // that did not record. `main_chunk` is not to be touched then.
+    // Nothing was recorded: no compile yet, a reset, a compile that failed before its main source, or a compile
+    // that did not record. `main_chunk` must not be touched then.
     if (compiler.refs_main == null) return null;
     const picked = pick(compiler, pos) orelse return null;
     const best_t = picked.type;
@@ -569,21 +570,22 @@ const Items = struct {
     list: std.ArrayList(Item) = .empty,
     seen: std.StringHashMapUnmanaged(void) = .empty,
 
-    /// The lists of the last call are dropped. They are owned by the compiler.
+    /// Starts new lists and drops those of the last call, which the compiler owns.
     fn init(compiler: *cy.Compiler) Items {
         if (compiler.ref_arena) |*arena| arena.deinit();
         compiler.ref_arena = std.heap.ArenaAllocator.init(compiler.alloc);
         return .{ .compiler = compiler, .arena = compiler.ref_arena.?.allocator() };
     }
 
-    /// A name that was added before hides this one, like an inner declaration hides an outer one.
+    /// Adds a name, unless the same name was added before. The earlier one hides it, like an inner declaration hides an
+    /// outer one.
     fn add(self: *Items, name: []const u8, detail: []const u8, kind: ItemKind) !void {
         const res = try self.seen.getOrPut(self.arena, name);
         if (res.found_existing) return;
         try self.list.append(self.arena, .{ .name = name, .detail = detail, .kind = kind });
     }
 
-    /// The symbols of a module that a script can name from the main source.
+    /// Adds the symbols of a module that a script can name from the main source.
     fn addModule(self: *Items, mod: *cy.Module) !void {
         var iter = mod.symMap.iterator();
         while (iter.next()) |entry| {
@@ -607,7 +609,7 @@ const Items = struct {
         }
     }
 
-    /// The members of `t`. A template instance (`Box[int]`, `[]int`) takes its methods from the template's module.
+    /// Adds the members of `t`. A template instance (`Box[int]`, `[]int`) takes its methods from the template's module.
     fn addTypeMembers(self: *Items, t: *cy.Type) !void {
         if (t.sym().head.getMod()) |mod| try self.addModule(mod);
         if (t.sym().instance) |inst| {
@@ -625,7 +627,7 @@ const Items = struct {
     }
 };
 
-/// The members of the expression that ends at byte offset `pos` of the main source: the fields and methods
+/// Returns the members of the expression that ends at byte offset `pos` of the main source: the fields and methods
 /// of its type, or the symbols of the module or type that it names. Empty if no expression ends there.
 /// The result is valid until the next `members`, `scope` or compile.
 pub fn members(compiler: *cy.Compiler, pos: u32) ![]const Item {
@@ -677,8 +679,8 @@ pub fn members(compiler: *cy.Compiler, pos: u32) ![]const Item {
     return items.finish();
 }
 
-/// The names that can be used at byte offset `pos` of the main source: the locals and parameters declared
-/// before it in the function it is in, then what the main source declares and uses, then the builtins.
+/// Returns the names that can be used at byte offset `pos` of the main source: the locals and parameters declared
+/// before `pos` in the function around it, then what the main source declares and uses, then the builtins.
 /// The result is valid until the next `members`, `scope` or compile.
 pub fn scope(compiler: *cy.Compiler, pos: u32) ![]const Item {
     if (compiler.refs_main == null) return &.{};
@@ -830,9 +832,10 @@ pub const Call = struct {
     func: *cy.Func,
 };
 
-/// A call `f(a, b)` or `x.f(a, b)` of the main source. Calls that sema makes for other nodes (operators,
-/// literals) are not `callExpr` nodes and are skipped. A call that sema makes as a `callExpr` names an `@` builtin
-/// (`fiber f(a)` is `@new_fiber(f, {a})`): its parameters are not what the source passes.
+/// Records a call `f(a, b)` or `x.f(a, b)` of the main source. Two kinds of calls that sema makes are skipped:
+/// - A call for another node (an operator, a literal). It is not a `callExpr` node.
+/// - A `callExpr` that names an `@` builtin (`fiber f(a)` is `@new_fiber(f, {a})`). Its parameters are not what the
+///   source passes.
 pub fn recordCall(c: *cy.Chunk, node: *ast.Node, func: *cy.Func) void {
     if (node.type() != .callExpr) return;
     if (node.cast(.callExpr).callee.type() == .at_lit) return;
@@ -840,9 +843,9 @@ pub fn recordCall(c: *cy.Chunk, node: *ast.Node, func: *cy.Func) void {
     c.compiler.ref_calls.append(c.compiler.alloc, .{ .node = node, .func = func }) catch {};
 }
 
-/// For the REPL command `.which`. Compiles `src` against the session of `vm` without running it and describes
-/// the function that the outermost call of `src` picks out of the overloads and the template instances.
-/// When `src` has no call, it describes what the name at its end is. A compile error is returned as its summary.
+/// Describes the function that the outermost call of `src` picks out of the overloads and the template instances, for
+/// the REPL command `.which`. Compiles `src` against the session of `vm` without running it. When `src` has no call,
+/// the result describes what the name at its end is. A compile error is returned as its summary.
 /// The caller frees the result with `vm.alloc`.
 pub fn which(vm: *cy.VM, src: []const u8) ![]const u8 {
     const compiler = vm.compiler;
@@ -895,7 +898,8 @@ pub fn which(vm: *cy.VM, src: []const u8) ![]const u8 {
     return buf.toOwnedSlice();
 }
 
-/// The header of the declaration of `func`, the instance if it comes from a template, the place and the doc comment.
+/// Writes the header of the declaration of `func`, the instance if it comes from a template, the place and the doc
+/// comment.
 fn writeFuncDesc(compiler: *cy.Compiler, w: *std.Io.Writer, func: *cy.Func) !void {
     const sema = &compiler.sema;
     var has_header = false;
@@ -927,8 +931,8 @@ fn writeFuncDesc(compiler: *cy.Compiler, w: *std.Io.Writer, func: *cy.Func) !voi
     }
 }
 
-/// `  at uri:line:col` for byte offset `pos` of the source of `chunk`, with the line and column counted from 1.
-/// The chunk is given, not looked up by its uri: every eval of a session has the same uri.
+/// Writes `  at uri:line:col` for byte offset `pos` of the source of `chunk`, with the line and column counted from 1.
+/// The caller passes the chunk and not its uri, because every eval of a session has the same uri.
 fn writePlace(w: *std.Io.Writer, chunk: *cy.Chunk, pos: u32) !void {
     if (pos > chunk.src.len) {
         try w.print("\n  at {s}", .{chunk.srcUri});
@@ -945,7 +949,8 @@ fn writePlace(w: *std.Io.Writer, chunk: *cy.Chunk, pos: u32) !void {
     try w.print("\n  at {s}:{}:{}", .{ chunk.srcUri, line, pos - line_start + 1 });
 }
 
-/// The `--|` lines right above the declaration at `pos`, without the markers. Attribute lines in between are skipped.
+/// Writes the `--|` lines right above the declaration at `pos`, without the markers. Attribute lines in between are
+/// skipped.
 fn writeDocComment(w: *std.Io.Writer, src: []const u8, pos: u32) !void {
     var line_start: usize = @min(pos, src.len);
     while (line_start > 0 and src[line_start - 1] != '\n') line_start -= 1;
@@ -991,16 +996,16 @@ pub const HintKind = enum(u32) {
     /// A string literal that is passed as the pattern of `regex.compile` or the grammar of `peg.compile`. The
     /// range is the literal with its quotes, `detail` is the module (`regex` or `peg`).
     pattern_literal = 5,
-    /// The `else` of a `switch` on a value of an error set that takes names of the set: a name that the set gets
-    /// later goes there too, unchecked. Only for an `else` that takes 3 names or fewer. The range is the `else` keyword, `detail` is the names that no `case`
-    /// names, as dot literals (`.Busy, .Denied`).
+    /// The `else` of a `switch` on a value of an error set, when it takes names of the set. A name that the set gets
+    /// later goes there too, unchecked. Only for an `else` that takes 3 names or fewer. The range is the `else`
+    /// keyword, `detail` is the names that no `case` names, as dot literals (`.Busy, .Denied`).
     switch_else = 6,
 };
 
 /// See `HintKind.switch_else`. `start` and `len` are the names in `Compiler.ref_switch_else_text`.
 pub const SwitchElse = struct { pos: u32, end: u32, start: u32, len: u32 };
 
-/// The `else` of a `switch` on a value of an error set that does not name `names`.
+/// Records the `else` of a `switch` on a value of an error set. `names` are the names that no `case` names.
 pub fn recordSwitchElse(c: *cy.Chunk, else_n: *ast.Node, names: []const []const u8) void {
     const compiler = c.compiler;
     if (!compiler.record_refs or c != compiler.main_chunk or else_n.src() != c.id) return;
@@ -1024,7 +1029,8 @@ pub const Hint = extern struct {
     detail_len: usize,
 };
 
-/// `x := expr` or `var x T = expr` in the main source. `inferred` is the type of a local without a declared type.
+/// Records `x := expr` or `var x T = expr` in the main source. `inferred` is the type of a local without a declared
+/// type.
 pub fn recordDeclaredLocal(c: *cy.Chunk, name_n: *ast.Node, inferred: ?*cy.Type) void {
     const compiler = c.compiler;
     if (!compiler.record_refs or c != compiler.main_chunk) return;
@@ -1038,15 +1044,16 @@ pub fn recordDeclaredLocal(c: *cy.Chunk, name_n: *ast.Node, inferred: ?*cy.Type)
     compiler.ref_locals.append(compiler.alloc, .{ .pos = pos, .end = pos + @as(u32, @intCast(name.len)), .inferred = inferred }) catch {};
 }
 
-/// A statement that waits for the fibers of a `scope` block before it leaves it.
+/// Records a statement that waits for the fibers of a `scope` block before it leaves the block.
 pub fn recordScopeExit(c: *cy.Chunk, node: *ast.Node) void {
     const range = rangeOf(c, node) orelse return;
     c.compiler.ref_scope_exits.append(c.compiler.alloc, range) catch {};
 }
 
-/// Notes on the main source of the last compile for an editor: inferred types, statements that wait for fibers,
-/// and, when `complete` (the compile reached every body without an error), the locals and `use`s that are never
-/// used. Sorted by position. Valid until the next compile. The hints are made once per compile.
+/// Returns notes on the main source of the last compile for an editor, sorted by position. They cover inferred types,
+/// statements that wait for fibers and the other kinds of `HintKind`. The locals and `use`s that are never used are
+/// listed only when `complete`: the compile reached every body without an error. The result is valid until the next
+/// compile. The hints are made once per compile.
 pub fn hints(compiler: *cy.Compiler, complete: bool) ![]const Hint {
     const out = &compiler.ref_hints;
     const text = &compiler.ref_hint_text;
@@ -1113,7 +1120,7 @@ pub fn hints(compiler: *cy.Compiler, complete: bool) ![]const Hint {
     return out.items;
 }
 
-/// The string literals that the main source passes to `regex.compile` and `peg.compile`. An editor can compile
+/// Adds the string literals that the main source passes to `regex.compile` and `peg.compile`. An editor can compile
 /// them ahead of the run. A literal with an interpolation is not a constant and is skipped.
 fn patternLiterals(compiler: *cy.Compiler, main: *cy.Chunk, text: *std.ArrayList(u8), pending: anytype) !void {
     for (compiler.ref_calls.items) |call| {
@@ -1135,11 +1142,11 @@ fn patternLiterals(compiler: *cy.Compiler, main: *cy.Chunk, text: *std.ArrayList
     }
 }
 
-/// The names of the parameters at the arguments of the calls in the main source.
+/// Adds the names of the parameters at the arguments of the calls in the main source.
 fn paramNames(compiler: *cy.Compiler, main: *cy.Chunk, text: *std.ArrayList(u8), pending: anytype) !void {
     const alloc = compiler.alloc;
     // A call in a template body or a loop is recorded more than once. In a template body each instance can call
-    // another overload, with other names: such a call has no hints. The instances of one template share a declaration.
+    // another overload with other names. Such a call has no hints. The instances of one template share a declaration.
     var decls: std.AutoArrayHashMapUnmanaged(*ast.Node, ?*ast.Node) = .empty;
     defer decls.deinit(alloc);
     for (compiler.ref_calls.items) |call_rec| {
@@ -1156,7 +1163,8 @@ fn paramNames(compiler: *cy.Compiler, main: *cy.Chunk, text: *std.ArrayList(u8),
         const decl = decl_n.cast(.funcDecl);
 
         // The parameters that the arguments are written for: not the receiver, not the template parameters.
-        // A parameter without a name or more parameters than the buffer: the arguments can not be matched.
+        // The call is skipped when a parameter has no name or when there are more parameters than the buffer holds,
+        // because the arguments cannot be matched then.
         var names_buf: [32][]const u8 = undefined;
         var nparams: usize = 0;
         for (decl.params.slice()) |param| {
@@ -1280,7 +1288,7 @@ fn unusedUses(compiler: *cy.Compiler, main: *cy.Chunk, index: *const RefIndex, p
 
 /// Whether `name` is written as a word after `from` at a place that sema did not resolve: a branch of `#if`
 /// that was not taken, a template body that was not expanded, or a string. A use could hide there, so the
-/// name is not called unused. Words in `--` comments do not count.
+/// name is not reported as unused. Words in `--` comments do not count.
 fn mentionedUnresolved(main: *cy.Chunk, index: *const RefIndex, name: []const u8, from: u32) bool {
     const src = main.src;
     var i: usize = from;

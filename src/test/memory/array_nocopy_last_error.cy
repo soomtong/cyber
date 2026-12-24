@@ -6,7 +6,7 @@ a := Array[R]{R{id=1}}
 a.last()
 
 --cytest: error
---CompileError: Can not find the symbol `last` in `Array[R]`.
+--CompileError: Cannot find the symbol `last` in `Array[R]`.
 --
 --@MainPath():6:3:
 --a.last()

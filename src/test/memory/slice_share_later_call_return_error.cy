@@ -22,7 +22,7 @@ rs := new()
 print(mk(&rs).p.*)
 
 --cytest: error
---CompileError: `rs[0][1]` borrows into the elements of a list, which copies of the list share, and a later call or change of this statement could replace the element before the borrow is checked. Take the borrow in a statement of its own, or after that call.
+--CompileError: `rs[0][1]` borrows into the elements of a list, which copies of the list share. A later call or change in this statement could replace the element before the borrow is checked. Take the borrow in a statement of its own, or after that call.
 --
 --@MainPath():19:16:
 --    return P{p=&rs[0][1], k=chg()}

@@ -3,13 +3,13 @@
 
 <img alt="Cyber" src="https://github.com/fubark/cyber/assets/94020660/f7a568bc-5223-41e3-895b-b102d2715187" width="50%">
 
-Cyber is a fast, efficient, and concurrent scripting language. You can embed it into your applications, games, or engines on desktop or web. Cyber also comes with a CLI so you can do scripting on your computer.
+Cyber is a fast, efficient, and concurrent scripting language. You can embed it in your applications, games, or engines, on the desktop or the web. It also comes with a CLI for scripting on your computer.
 
 - [Homepage](https://cyberscript.dev)
 - [Playground](https://cyberscript.dev/play.html)
 - [Documentation](https://soomtong.github.io/cyber)
 - [Downloads](https://github.com/soomtong/cyber/releases)
-- [Performance](https://cyberscript.dev/performance.html)
+- [Performance](https://github.com/soomtong/cyber/blob/master/docs/performance.md)
 - [Building](https://github.com/soomtong/cyber/blob/master/docs/build.md)
 - [Contributing](https://github.com/soomtong/cyber/blob/master/docs/contributing.md)
 
@@ -21,27 +21,27 @@ Cyber is a fast, efficient, and concurrent scripting language. You can embed it 
 - WASM WASI (also in the browser through a WASI host, see the playground)
 
 ### Install
-- Install using the command prompt (Linux, macOS)
+- Install from the command line (Linux, macOS)
 ```sh
-# Install most recent release.
+# Install the most recent release.
 curl -fsSL https://raw.githubusercontent.com/soomtong/cyber/master/install.sh | bash
 
-# Install most recent dev build.
+# Install the most recent dev build.
 curl -fsSL https://raw.githubusercontent.com/soomtong/cyber/master/install.sh | bash -s latest
 ```
   The bundle is unpacked into `/usr/local/lib/cyber` and linked as `/usr/local/bin/cyber`.
-  Override the locations with `CYBER_HOME` and `CYBER_BIN`; `sudo` is used only when they are not writable.
+  Set `CYBER_HOME` and `CYBER_BIN` to use other locations. `sudo` is used only when they are not writable.
 - Install from [Downloads](https://github.com/soomtong/cyber/releases). The `cyber` executable is self-contained (bundles before 0.4.7 also need the `src/` directory next to it).
 - Packages
   - Arch Linux User Repository (AUR): [cyber](https://aur.archlinux.org/packages/cyber-bin), [cyber(alternative)](https://aur.archlinux.org/packages/cyberscript)
 
 ### With a coding agent
-Cyber is young, so a coding agent knows little of it and guesses from Python or from older Cyber. Give it the guide that comes with `cyber`, which matches the version you run (`--skill` needs 0.5.15 or later; every version has `--for-agents`):
+Cyber is young, so a coding agent knows little about it and guesses from Python or from an older Cyber. Give it the guide that comes with `cyber`, which matches the version you run. `--skill` needs 0.5.15 or later; every version has `--for-agents`.
 - As an agent skill, for agents that read `.claude/skills/` (Claude Code, opencode and others). The agent loads it when a task touches Cyber.
   ```sh
   mkdir -p .claude/skills && cyber doc --skill .claude/skills      # this project
   mkdir -p ~/.claude/skills && cyber doc --skill ~/.claude/skills  # every project
   ```
   Run it again after you update `cyber`: it replaces the `cyber-lang` directory that it wrote before.
-- Or point the instructions of the agent (`AGENTS.md`, `CLAUDE.md`) at `cyber doc --for-agents`, which prints the same guide.
+- Or point the agent's instructions (`AGENTS.md`, `CLAUDE.md`) to `cyber doc --for-agents`, which prints the same guide.
 - An agent that starts without Cyber can begin with this prompt: "Install Cyber from https://github.com/soomtong/cyber and read https://github.com/soomtong/cyber/blob/master/skills/cyber-lang/SKILL.md."

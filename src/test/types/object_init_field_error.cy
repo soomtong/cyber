@@ -7,7 +7,7 @@ fn foo():
 s := ^S{a=false}
 
 --cytest: error
---CompileError: Expected type `float`, got `bool`.
+--CompileError: Expected type `float`, found `bool`.
 --
 --@MainPath():7:11:
 --s := ^S{a=false}

@@ -17,7 +17,7 @@ for 0..2:
     a = R{id=2}
 
 --cytest: error
---CompileError: Cannot assign to `a` here: it was moved at 15:6 and it is declared in an outer block. Assign to it in the block that declares it, or declare a new variable.
+--CompileError: Cannot assign to `a` here. It was moved at 15:6 and is declared in an outer block. Assign to it in the block that declares it, or declare a new variable.
 --
 --@MainPath():17:5:
 --    a = R{id=2}

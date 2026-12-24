@@ -6,13 +6,13 @@ m := Map[str, []int]{a={1}}
 m['a'].append(rm(&&m))
 
 --cytest: panic
---panic: MissingKey
+--panic: The map does not have this key.
 --
 --[trace]
---core:3788:9 HashMap.@index_addr:
---        panic('MissingKey')
+--core:3810:9 HashMap.@index_addr:
+--        panic('The map does not have this key.')
 --        ^
---core:3559:16 Map.@index_addr:
+--core:3581:16 Map.@index_addr:
 --        return self.base.@index_addr(key)
 --               ^
 --@MainPath():6:1 main:

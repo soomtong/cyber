@@ -1,7 +1,7 @@
 use encoding
 use os
 
---| Cryptographic hashes and HMAC: a checksum of a download, the key of a cache, the signature of a webhook.
+--| Cryptographic hashes and HMAC, for the checksum of a download, the key of a cache or the signature of a webhook.
 --| ```cy
 --| use hash
 --|
@@ -14,10 +14,10 @@ use os
 --| h.update(more_bytes)
 --| h.finish()
 --| ```
---| The functions take a `str` or bytes (`[]byte`, `[&]byte`) and give a `Digest`, whose `hex()` and `print` are
---| lower-case hex and whose `bytes` are the raw value. MD5 and SHA-1 are broken for signatures and passwords: use
---| them only to match checksums that others publish. This module does not hash passwords. Python's `hashlib` and
---| `hmac`, Go's `crypto/sha256` and `crypto/hmac`, Node's `crypto.createHash`.
+--| The functions take a `str` or bytes (`[]byte`, `[&]byte`) and return a `Digest`. Its `hex()` and `print` are
+--| lower-case hex, and its `bytes` are the raw value. MD5 and SHA-1 are broken for signatures and passwords. Use them
+--| only to match checksums that others publish. This module does not hash passwords. It is like Python's `hashlib` and
+--| `hmac`, Go's `crypto/sha256` and `crypto/hmac`, and Node's `crypto.createHash`.
 
 --| The hash functions. `.sha256` is the usual choice, `.blake3` the fastest.
 type Algorithm enum:
@@ -31,9 +31,9 @@ type Algorithm enum:
     case sha3_512
     case blake3
 
---| The value of a hash. `==` compares the bytes, and stops at the first difference: compare a secret, such as an
---| HMAC from a request, with `matches` or `hash.equal`, whose time does not tell how much matched. A slice can not
---| be the key of a `Map` or a value of a `Set`: use `d.hex()` there.
+--| The value of a hash. `==` compares the bytes and stops at the first difference, so its time tells how much matched.
+--| Compare a secret, such as an HMAC from a request, with `matches` or `hash.equal`, whose time does not tell that.
+--| A digest holds a slice, so it cannot be the key of a `Map` or a value of a `Set`. Use `d.hex()` there.
 type Digest:
     with Display
     --| The raw value: 16 bytes for MD5, 32 for SHA-256 and BLAKE3, 64 for SHA-512.
@@ -47,19 +47,20 @@ fn (&Digest) hex() -> str:
 fn (&Digest) text() -> str:
     return self.hex()
 
---| Whether `hex_text`, in either case, is this digest. It compares in a time that does not depend on where they
---| differ, so an attacker can not guess a signature byte by byte. White space between the bytes is skipped, as
---| `encoding.hex_decode` does, and text that is not hex matches nothing.
+--| Returns whether `hex_text` is the hex of this digest, in upper or lower case. The time of the comparison does not
+--| depend on where the two differ, so an attacker cannot guess a signature byte by byte. White space between the bytes
+--| is skipped, as in `encoding.hex_decode`. Text that is not hex matches nothing.
 fn (&Digest) matches(hex_text str) -> bool:
     other := encoding.hex_decode(hex_text) !else return false
     return equal_(self.bytes, other)
 
---| Whether `a` and `b` are the same, compared in a time that does not depend on where they differ.
+--| Returns whether `a` and `b` are the same. The time of the comparison does not depend on where they differ.
 fn equal(a &Digest, b &Digest) -> bool:
     return equal_(a.bytes, b.bytes)
 
---| Whether the bytes of `a` and `b` are the same, compared in a time that depends on their length only: for a
---| signature in base64 (`encoding.base64_decode(sig)!`). Python's `hmac.compare_digest`, Go's `hmac.Equal`.
+--| Returns whether the bytes of `a` and `b` are the same. The time of the comparison depends on their length only.
+--| Use it for a signature in base64 (`encoding.base64_decode(sig)!`). It is like Python's `hmac.compare_digest` and
+--| Go's `hmac.Equal`.
 fn equal(a [&const]byte, b [&const]byte) -> bool:
     return equal_(a, b)
 
@@ -72,10 +73,10 @@ fn equal(a [&const]byte, b [&const]byte) -> bool:
 #[bind] -fn hmac_(alg int, key [&const]byte, msg [&const]byte, out [&]byte)
 #[bind] -fn equal_(a [&const]byte, b [&const]byte) -> bool
 
---| A hash of data that comes in parts, such as a file read in blocks or a stream: `update` with each part, then
---| `finish`. The digest is the same as of all the parts joined. A hasher is not copied by `=`, which would share
---| its state: `clone()` makes one that goes on from the same point, for the digests of a common start with
---| different ends.
+--| A hash of data that comes in parts, such as a file read in blocks or a stream. Call `update` with each part, then
+--| `finish`. The digest is the same as the digest of all the parts joined. `=` does not copy a hasher, because the copy
+--| would share its state. `clone()` makes a hasher that goes on from the same point, for the digests of a common start
+--| with different ends.
 type Hasher:
     with NoCopy
     -alg   Algorithm
@@ -87,7 +88,8 @@ fn Hasher :: @init(alg Algorithm) -> Self:
     init_(int(alg), state)
     return Hasher{alg=alg, state=state}
 
---| A new hasher with the state of this one: what is added to one does not change the other. Python's `copy()`.
+--| Returns a new hasher with the state of this one. What is added to one does not change the other. It is like Python's
+--| `copy()`.
 fn (&Hasher) clone() -> Hasher:
     return Hasher{alg=self.alg, state=self.state.clone()}
 
@@ -103,7 +105,8 @@ fn (&&Hasher) update(data str):
 fn (&&Hasher) update(data [&const]byte):
     update_bytes_(int(self.alg), self.state, data)
 
---| The digest of what was added so far. More can be added after it, for the digest of all of it.
+--| Returns the digest of what was added so far. You can add more after it and call `finish` again for the digest of all
+--| the data.
 fn (&Hasher) finish() -> Digest:
     out := []byte(digest_len_(int(self.alg)), 0)
     final_(int(self.alg), self.state, out)
@@ -137,7 +140,8 @@ fn sha512(data str) -> Digest:
 fn sha512(data [&const]byte) -> Digest:
     return digest(.sha512, data)
 
---| The SHA-1 digest of `data`. Broken for signatures: for checksums of old releases and git object names.
+--| The SHA-1 digest of `data`. SHA-1 is broken for signatures. Use it for checksums of old releases and git object
+--| names.
 fn sha1(data str) -> Digest:
     return digest(.sha1, data)
 
@@ -145,7 +149,7 @@ fn sha1(data str) -> Digest:
 fn sha1(data [&const]byte) -> Digest:
     return digest(.sha1, data)
 
---| The MD5 digest of `data`. Broken for signatures: for checksums that others publish only.
+--| The MD5 digest of `data`. MD5 is broken for signatures. Use it only for checksums that others publish.
 fn md5(data str) -> Digest:
     return digest(.md5, data)
 
@@ -161,7 +165,7 @@ fn blake3(data str) -> Digest:
 fn blake3(data [&const]byte) -> Digest:
     return digest(.blake3, data)
 
---| The digest of the file at `path`, read in blocks, so a file larger than memory hashes too.
+--| The digest of the file at `path`. The file is read in blocks, so it can be larger than memory.
 #[runs_script]
 fn file(alg Algorithm, path str) -> os.Error!Digest:
     f := os.open_file(path)!
@@ -174,8 +178,8 @@ fn file(alg Algorithm, path str) -> os.Error!Digest:
         h.update(buf[0..n])
     return h.finish()
 
---| HMAC of RFC 2104: a digest of `msg` that only a holder of `key` can make, as a webhook or an API signs a
---| request. `.blake3` has a keyed mode of its own instead, and panics here.
+--| HMAC of RFC 2104: a digest of `msg` that only a holder of `key` can make. A webhook or an API signs its requests
+--| this way. Panics for `.blake3`, which has a keyed mode of its own instead.
 fn hmac(alg Algorithm, key str, msg str) -> Digest:
     return hmac(alg, key.to_bytes(), msg.to_bytes())
 

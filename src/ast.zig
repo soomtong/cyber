@@ -172,10 +172,10 @@ pub const AttributeType = enum(u8) {
     reserve,
     /// Bytecode inlining with a larger size limit. See `inline_policy.has_inline_attr`.
     inline_,
-    /// A value that can not be copied is borrowed for an inferred parameter (`#[view] fn print(x %T)`), not moved.
+    /// A value that cannot be copied is borrowed, not moved, for an inferred parameter (`#[view] fn print(x %T)`).
     view,
-    /// A function of a builtin module whose call can run code of the program: it suspends the fiber that calls it, so
-    /// that the other fibers run, or it resumes a fiber (`sema_call.funcRunsScript`).
+    /// A function of a builtin module whose call can run code of the program. The call suspends the fiber that makes
+    /// it, so that the other fibers run, or it resumes a fiber (`sema_call.funcRunsScript`).
     runs_script,
 };
 
@@ -511,8 +511,8 @@ const DerefExpr = struct {
     end: u32,
 };
 
-/// `opt?.body`: `body` is the rest of the postfix chain on an `opt_chain_ref`, the payload of `opt`. It runs when
-/// `opt` is not `none` (docs/decisions/project_optional_chaining.md).
+/// `opt?.body`. `body` is the rest of the postfix chain, applied to an `opt_chain_ref`, which stands for the payload
+/// of `opt`. `body` runs when `opt` is not `none` (docs/decisions/project_optional_chaining.md).
 pub const OptChain = struct {
     opt: *Node align(8),
     body: *Node,
@@ -536,9 +536,9 @@ pub const UnwrapOrBlock = struct {
 const UnwrapRes = struct {
     res: *Node align(8),
     end: u32,
-    /// The `!` that `f() !else |err|: block` as a statement becomes in its `try` body (`semaElseBlockStmt`): it
-    /// unwraps the result of `f()`, which was analyzed before the `try`, so that a `!` in the arguments does not go
-    /// to `block`.
+    /// Whether this is the `!` in the `try` body that the statement `f() !else |err|: block` becomes
+    /// (`semaElseBlockStmt`). This `!` unwraps the result of `f()`, which was analyzed before the `try`, so that a
+    /// `!` in the arguments does not go to `block`.
     outer_res: bool = false,
 };
 
@@ -583,8 +583,8 @@ pub const InitLit = extern struct {
     pos: u32,
     end: u32,
 
+    /// Whether no argument is a `key=value` pair. True when `args` is empty.
     /// This only reflects the literal by itself.
-    /// true when args is empty.
     array_like: bool,
 };
 
@@ -1120,7 +1120,7 @@ const NodeHeader = extern struct {
     type: NodeType,
 };
 
-/// Each Node's position includes is between the source's start position and end position.
+/// An AST node of any type. A node covers the source between its start position (`pos`) and its end position (`end`).
 pub const Node = struct {
     dummy: u8 = undefined,
 

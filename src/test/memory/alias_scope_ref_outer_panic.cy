@@ -16,7 +16,7 @@ r := idswap(&GH.m.*)
 print(r.xs[0].len())
 
 --cytest: panic
---panic: Cannot change `GH` while a call or a loop up the stack borrows it: the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `GH` while a call or a loop up the stack borrows it, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():12:5 idswap:

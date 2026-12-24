@@ -4,8 +4,8 @@
 //! each future that it awaits. Completing a future on the thread (`FutureResolver.complete`, `cl_future_complete`)
 //! takes its waiters out of the table and wakes them: a fiber of a `Scope` goes to the scope's ready queue, and the
 //! fiber that waits for that queue (`@scope_wait`) is woken the same way, up to the first one that is not waiting.
-//! A spawned thread can not touch the table of the owner's thread. Its futures are checked by the owner when the
-//! worker pool made progress (`pollShared`).
+//! A spawned thread cannot touch the table of the owner's thread. The owner checks the futures of spawned threads when
+//! the worker pool made progress (`pollShared`).
 //!
 //! So `Scope.run` resumes the fibers that can go on instead of asking every fiber of the scope in each round
 //! (`docs/decisions/project_coroutines.md` "Scope 준비 큐").
@@ -16,8 +16,8 @@
 //! (`docs/decisions/project_schedule.md` 1층).
 //!
 //! A socket that a fiber waits for (`net`, `docs/decisions/project_io_blocking_model.md` 규칙 3) is a future of the
-//! same kind: the thread completes it when `poll` finds the socket ready. The sleep of a wait with such futures is a
-//! `poll` of their sockets (`pollFds`), and a thread that has fibers to run looks at them at most every millisecond
+//! same kind: the thread completes it when `poll` finds the socket ready. A wait with such futures sleeps in a `poll`
+//! of their sockets (`pollFds`). A thread that has fibers to run looks at the sockets at most every millisecond
 //! (`fireTimers`), so that a fiber that never waits does not keep the others from their sockets.
 
 const std = @import("std");
@@ -32,11 +32,11 @@ const Fiber = vmc.Fiber;
 /// of a scope (`Scope.timeout`, `Scope.cancel_after`) is due.
 pub const Timer = struct {
     at: i64,
-    /// Orders the timers of the same time, and tells an entry of a future that was freed from one of a later
-    /// future at the same address (`Thread.timer_ids`).
+    /// Orders the timers of the same time. It also tells the entry of a freed future from the entry of a later future
+    /// at the same address (`Thread.timer_ids`).
     id: u64,
-    /// A `*FutureValue` or a `*ScopeQueue`. Not retained: a future that is freed and a queue that is freed take
-    /// their timer out (`forgetTimer`).
+    /// A `*FutureValue` or a `*ScopeQueue`. Not retained: when the future or the queue is freed, its timer is taken
+    /// out (`forgetTimer`).
     target: *anyopaque,
     kind: Kind,
 
@@ -50,8 +50,8 @@ pub const Timer = struct {
 
 pub const TimerQueue = std.PriorityQueue(Timer, void, Timer.order);
 
-/// A socket that a fiber waits for: the future is completed when `poll` finds it ready for `events` (`POLLIN`,
-/// `POLLOUT`), or with an error or a hang-up, after which the call that waited tells what it is.
+/// A socket that a fiber waits for. The future is completed when `poll` finds the socket ready for `events` (`POLLIN`,
+/// `POLLOUT`), or with an error or a hang-up. The call that waited then tells what it is.
 pub const FdWait = struct {
     fd: i64,
     events: i16,
@@ -88,7 +88,7 @@ pub fn addTimer(t: *cy.Thread, future: *FutureValue, ns: i64) !void {
     return addTimerOf(t, future, .future, ns);
 }
 
-/// Adds a timer of `target` after `ns` nanoseconds, in place of the one it has.
+/// Adds a timer that fires for `target` after `ns` nanoseconds. It replaces the timer that `target` already has.
 fn addTimerOf(t: *cy.Thread, target: *anyopaque, kind: Timer.Kind, ns: i64) !void {
     const id = t.next_timer_id;
     const res = try t.timer_ids.getOrPut(t.alloc, target);
@@ -101,9 +101,9 @@ fn addTimerOf(t: *cy.Thread, target: *anyopaque, kind: Timer.Kind, ns: i64) !voi
     t.next_timer_id += 1;
 }
 
-/// Takes out the timer of a future or a queue that is freed before it fired. Its entry in `Thread.timers` is
-/// skipped when it comes up, and the entries are compacted when most of them are such. A future of a socket wait is
-/// taken out too (a fiber that was cancelled while it waited).
+/// Takes out the timer of a future or a queue that is freed before the timer fired. The entry in `Thread.timers` stays
+/// and is skipped when it comes up. When most of the entries are of this kind, they are compacted. The socket wait of a
+/// future is taken out too (a fiber that was cancelled while it waited).
 pub fn forgetTimer(t: *cy.Thread, target: *anyopaque) void {
     _ = t.fd_waits.swapRemove(@ptrCast(@alignCast(target)));
     if (!t.timer_ids.remove(target)) return;
@@ -135,7 +135,7 @@ pub fn addFdWait(t: *cy.Thread, future: *FutureValue, fd: i64, events: i16) !voi
     try t.fd_waits.put(t.alloc, future, .{ .fd = fd, .events = events });
 }
 
-/// A socket wait of `fd` ends: the socket is closed (`net`), so a fiber that waits for it does not wait for
+/// Ends the waits for the socket `fd` because the socket is closed (`net`). Otherwise a fiber would go on waiting for
 /// another socket that gets the same number. The fiber goes on, and its call fails on the closed socket.
 pub fn wakeFd(t: *cy.Thread, fd: i64) void {
     var i = t.fd_waits.count();
@@ -148,13 +148,14 @@ pub fn wakeFd(t: *cy.Thread, fd: i64) void {
     }
 }
 
-/// A pipe that a spawned thread that makes progress writes to (`wakePollers`), so that a thread that polls the
-/// sockets of its fibers sees the future of a spawned thread at once instead of at the end of the poll. Windows can
-/// not poll a pipe with `WSAPoll`: there the poll lasts at most 1 ms while a fiber awaits a spawned thread.
+/// Whether the target has wake pipes. A spawned thread that makes progress writes to the pipe (`wakePollers`), so that
+/// a thread that polls the sockets of its fibers sees the future of a spawned thread at once instead of at the end of
+/// the poll. Windows cannot poll a pipe with `WSAPoll`, so there the poll lasts at most 1 ms while a fiber awaits a
+/// spawned thread.
 const has_wake_pipe = has_fd_poll and builtin.os.tag != .windows and !builtin.single_threaded;
 
-/// The write ends of the threads in a poll that a spawned thread's progress ends. One list for the process, as
-/// the progress epoch is (`worker.zig`).
+/// The write ends of the wake pipes of the threads that are in a poll which the progress of a spawned thread ends. The
+/// process has one list, like it has one progress epoch (`worker.zig`).
 var wake_lock: std.Io.Mutex = .init;
 var wake_fds: std.ArrayList(std.posix.fd_t) = .empty;
 var wake_count: std.atomic.Value(u32) = .init(0);
@@ -214,8 +215,8 @@ fn drainPipe(fd: std.posix.fd_t) void {
     while (std.c.read(fd, &buf, buf.len) > 0) {}
 }
 
-/// Polls the sockets of the fibers for up to `ns` nanoseconds (0 only looks), and completes the futures of those
-/// that are ready. With `epoch`, a spawned thread that makes progress after it was read ends the poll.
+/// Polls the sockets of the fibers for up to `ns` nanoseconds (0 only looks), and completes the futures of the sockets
+/// that are ready. With `epoch`, a spawned thread that makes progress after the epoch was read ends the poll.
 fn pollFds(t: *cy.Thread, ns_: i64, epoch: ?u32) void {
     if (comptime !has_fd_poll) return;
     const count = t.fd_waits.count();
@@ -270,9 +271,9 @@ fn pollFds(t: *cy.Thread, ns_: i64, epoch: ?u32) void {
     }
 }
 
-/// The poll failed (no memory for the list, more sockets than the process can poll). Its time passes, and each
-/// fiber goes on to its call, which waits again or tells the error, instead of the thread spinning or the fibers
-/// waiting for ever.
+/// Handles a poll that failed: no memory for the list, or more sockets than the process can poll. Sleeps for the time
+/// of the poll, then lets each fiber go on to its call, which waits again or tells the error. Otherwise the thread
+/// would spin or the fibers would wait forever.
 fn failPoll(t: *cy.Thread, ns: i64) void {
     if (ns > 0) std.Io.sleep(stdx.io(), .fromNanoseconds(ns), .awake) catch {};
     while (t.fd_waits.count() > 0) {
@@ -308,7 +309,7 @@ pub fn fireTimers(t: *cy.Thread) void {
     }
 }
 
-/// `Future[void]`: the `data ?void` of a `FutureValue` is `some`.
+/// Completes `future`, a `Future[void]`: the `data ?void` of its `FutureValue` becomes `some`.
 fn completeTimer(t: *cy.Thread, future: *FutureValue) void {
     if (future.completed) return;
     const obj: *cy.HeapObject = @ptrCast(@alignCast(future));
@@ -321,9 +322,11 @@ fn completeTimer(t: *cy.Thread, future: *FutureValue) void {
     wakeFuture(t, future);
 }
 
-/// The deadline of a scope is due. The fiber that waits in its `@scope_wait` goes on, and `Scope.run` cancels the
-/// fibers that are not done. A waiter of a scope goes to its ready queue. Another one keeps `waiting_in`, so
-/// that the loop that resumes it sees it can go on (`deadlineWakes`); its `@scope_wait` lets go when it resumes.
+/// Marks the deadline of the scope of `q` as due. The fiber that waits in the scope's `@scope_wait` goes on, and
+/// `Scope.run` cancels the fibers that are not done.
+/// When the waiting fiber belongs to a scope itself, it goes to the ready queue of that scope. Any other waiter keeps
+/// `waiting_in`, so that the loop that resumes it sees that it can go on (`deadlineWakes`). Its `@scope_wait` lets go
+/// when it resumes.
 fn deadlineDue(q: *ScopeQueue) void {
     q.deadline_due = true;
     const waiter = q.waiter orelse return;
@@ -334,7 +337,8 @@ fn deadlineDue(q: *ScopeQueue) void {
     wakeFiber(waiter);
 }
 
-/// A thread of a scope ended. The fiber that waits in its `@scope_wait` goes on like at a due deadline.
+/// Marks that a thread of the scope of `q` ended. The fiber that waits in the scope's `@scope_wait` goes on like at a
+/// due deadline.
 fn threadsEnded(q: *ScopeQueue) void {
     q.threads_ended = true;
     const waiter = q.waiter orelse return;
@@ -345,14 +349,15 @@ fn threadsEnded(q: *ScopeQueue) void {
     wakeFiber(waiter);
 }
 
-/// Whether a fiber waits in `@scope_wait` of a scope whose deadline is due or whose thread ended: it can go on.
+/// Whether `fiber` waits in `@scope_wait` and can go on because the deadline of the scope is due or a thread of the
+/// scope ended.
 pub fn deadlineWakes(fiber: *const Fiber) bool {
     const ptr = fiber.waiting_in orelse return false;
     const q: *const ScopeQueue = @ptrCast(@alignCast(ptr));
     return q.deadline_due or q.threads_ended;
 }
 
-/// Whether a fiber waits in `@scope_wait` of a scope with threads that did not end: a spawned thread wakes it.
+/// Whether `fiber` waits in `@scope_wait` of a scope with threads that did not end, so that a spawned thread wakes it.
 pub fn waitsForThreads(fiber: *const Fiber) bool {
     const ptr = fiber.waiting_in orelse return false;
     const q: *const ScopeQueue = @ptrCast(@alignCast(ptr));
@@ -362,7 +367,8 @@ pub fn waitsForThreads(fiber: *const Fiber) bool {
     return false;
 }
 
-/// The thread saw a scope thread end. It no longer counts as something that can wake a wait.
+/// Records that `t` saw the scope thread of `state` end. The scope thread no longer counts as something that can wake a
+/// wait.
 fn seeEnd(t: *cy.Thread, state: *cy.sync.FutureSyncState) void {
     if (state.scope_seen != 0) return;
     state.scope_seen = 1;
@@ -382,22 +388,22 @@ pub fn pollScopeThreads(t: *cy.Thread) void {
     }
 }
 
-/// Releases the uses of the scope threads of the thread's queues. The VM does it before it frees the states that
-/// are left: the queues of the main thread are freed after that.
+/// Releases the uses that the thread's queues hold of their scope threads. The VM calls it before it frees the states
+/// that are left, because the queues of the main thread are freed only after that.
 pub fn releaseAllScopeThreads(t: *cy.Thread) void {
     var it = t.scope_queues;
     while (it) |q| : (it = q.next) q.releaseThreads(t);
 }
 
-/// `Scope.timeout` (`mode` 1) and `Scope.cancel_after` (2): the fibers that are not done after `ns` nanoseconds are
-/// cancelled. A later call replaces the deadline.
+/// Sets the deadline of a scope for `Scope.timeout` (`mode` 1) and `Scope.cancel_after` (2): the fibers that are not
+/// done after `ns` nanoseconds are cancelled. A later call replaces the deadline.
 pub fn setDeadline(t: *cy.Thread, q: *ScopeQueue, ns: i64, mode: u8) !void {
     try addTimerOf(t, q, .scope, ns);
     q.deadline_mode = mode;
     q.deadline_due = false;
 }
 
-/// Whether every future in `pending` that a spawned thread does not complete is a timer: only time can wake the
+/// Whether every future in `pending` that a spawned thread does not complete is a timer. Then only time can wake the
 /// wait, and the host is not asked.
 pub fn onlyTimers(t: *const cy.Thread, pending: []const *FutureValue) bool {
     if (t.timer_ids.count() == 0 and t.fd_waits.count() == 0) return false;
@@ -410,9 +416,11 @@ pub fn onlyTimers(t: *const cy.Thread, pending: []const *FutureValue) bool {
     return any;
 }
 
-/// Whether a wait for `pending` sleeps until the next timer instead of handing the futures to the host: only timers
-/// are left, or the eval can not leave the VM (a spawned thread, inside a host call) and a fiber that sleeps can
-/// still complete one of the others.
+/// Whether a wait for `pending` sleeps until the next timer instead of handing the futures to the host. True in two
+/// cases:
+/// - Only timers are left.
+/// - The eval cannot leave the VM (a spawned thread, inside a host call), and a fiber that sleeps can still complete
+///   one of the other futures.
 pub fn sleepsForTimers(t: *cy.Thread, pending: []const *FutureValue) bool {
     if (onlyTimers(t, pending)) return true;
     if (cy.vm.evalCanLeave(t)) return false;
@@ -445,8 +453,8 @@ pub fn nextWakeNs(t: *cy.Thread) ?i64 {
     return @max((at orelse return null) - nowNs(), 0);
 }
 
-/// Nanoseconds until the next timer, 0 when one is due, or null without timers.
-/// With sockets to wait for and no timer before, the longest sleep.
+/// Nanoseconds until the next timer, 0 when one is due, or null without timers and sockets.
+/// When there are sockets to wait for and no timer comes before, the longest sleep (`max_timer_sleep_ns`).
 pub fn nextTimerNs(t: *cy.Thread) ?i64 {
     const fd_ns: ?i64 = if (t.fd_waits.count() > 0) max_timer_sleep_ns else null;
     const timer = peekTimer(t) orelse return fd_ns;
@@ -475,9 +483,9 @@ pub fn waitTimer(t: *cy.Thread, epoch: u32) void {
     fireTimers(t);
 }
 
-/// Whether fibers of the thread wait for timers or sockets: a queued task of a spawned thread that this thread ran
-/// itself would hold them up until it ends, such as a request of `http` that a fiber handed to the pool. The wait
-/// leaves the tasks to the workers then.
+/// Whether fibers of the thread wait for timers or sockets. A wait then leaves the queued tasks of spawned threads to
+/// the workers. A task that this thread ran itself would hold up those fibers until it ends, such as a request of
+/// `http` that a fiber handed to the pool.
 pub fn needsThread(t: *const cy.Thread) bool {
     return t.fd_waits.count() > 0 or t.timer_ids.count() > 0;
 }
@@ -497,14 +505,12 @@ pub fn hostWait(t: *cy.Thread, ns: i64) void {
     }
 }
 
-/// How long a wait for spawned threads sleeps at most: until the next timer.
+/// How long a wait for spawned threads sleeps at most: until the next timer, but no longer than 10 ms.
 pub fn progressWaitNs(t: *cy.Thread) i64 {
     const default_ns: i64 = 10 * std.time.ns_per_ms;
     return @min(nextTimerNs(t) orelse default_ns, default_ns);
 }
 
-/// A wait for spawned threads sleeps until one makes progress, for at most `progressWaitNs`. With sockets that
-/// fibers wait for, it polls them that long instead, and the progress ends the poll (`wakePollers`).
 /// Whether the scope thread of `state` was asked to stop: by the scope that owns it, or by a scope above it
 /// (`FutureSyncState.parent`).
 pub fn cancelChainRequested(state: *const cy.sync.FutureSyncState) bool {
@@ -515,6 +521,8 @@ pub fn cancelChainRequested(state: *const cy.sync.FutureSyncState) bool {
     return false;
 }
 
+/// Waits for spawned threads: sleeps until one makes progress, for at most `progressWaitNs`. With sockets that fibers
+/// wait for, it polls them that long instead, and the progress ends the poll (`wakePollers`).
 pub fn waitProgress(t: *cy.Thread, epoch: u32) void {
     if (t.fd_waits.count() > 0) {
         cy.worker.enterBlocking();
@@ -549,20 +557,24 @@ pub const ScopeQueue = struct {
     deadline_mode: u8 = 0,
     /// The timer of the deadline fired (`deadlineDue`). `Scope.run` takes it (`@scope_deadline_due`).
     deadline_due: bool = false,
-    /// The threads of `Scope.spawn` that `Scope.run` has not taken out. The scope holds a use of each state. The ones
-    /// that the thread has not seen end count in `Thread.scope_threads` (`FutureSyncState.scope_seen`).
+    /// The threads of `Scope.spawn` that `Scope.run` has not taken out. The scope holds a use of each state. The
+    /// threads whose end the owner of this queue (the thread that runs the scope) has not seen count in
+    /// `Thread.scope_threads` (`FutureSyncState.scope_seen`).
     threads: std.ArrayList(*cy.sync.FutureSyncState) = .empty,
     /// A thread of `threads` ended (`pollScopeThreads`). `Scope.run` takes them (`@scope_threads_poll`).
     threads_ended: bool = false,
     /// The first error that a thread of the scope returned, until `Scope.run` takes it (`@scope_thread_err`).
     thread_err: ?u64 = null,
-    /// The scope that runs the entry of a scope's thread on that thread: the state of the thread, whose `cancel` the
-    /// owner's scope sets (`@scope_link_cancel`). `Scope.run` takes it like a due `cancel_after` deadline, once.
+    /// Set for a scope that runs on a scope's thread: the state of the thread, whose `cancel` the owner's scope sets.
+    /// The scope that runs the entry of the thread gets it from `@scope_link_cancel`, and a scope made inside it from
+    /// `newQueue`. `Scope.run` takes the request to stop once, like a due `cancel_after` deadline.
     cancel_src: ?*cy.sync.FutureSyncState = null,
-    /// The scope that runs the entry of a scope's thread (`@scope_link_cancel`): the state of the thread, for good
-    /// (`cancel_src` is taken). A blocking call of a standard module in its fiber runs on the thread, as it did before
-    /// the entry ran in a fiber (`@offload_blocking`). Its waits see requests to stop as they come (`waitForThreads`). The
-    /// threads that the scopes of the thread start link to it (`FutureSyncState.parent`, `entryState`).
+    /// Set for the scope that runs the entry of a scope's thread (`@scope_link_cancel`): the state of the thread. It
+    /// stays set, while `cancel_src` is cleared when the request is taken.
+    /// A blocking call of a standard module in the fiber of this scope runs on the thread, as it did before the entry
+    /// ran in a fiber (`@offload_blocking`). The waits of this scope see requests to stop as they come
+    /// (`waitForThreads`). The threads that the scopes of the thread start link to this state
+    /// (`FutureSyncState.parent`, `entryState`).
     entry_state: ?*cy.sync.FutureSyncState = null,
     prev: ?*ScopeQueue = null,
     next: ?*ScopeQueue = null,
@@ -621,11 +633,12 @@ pub const ScopeQueue = struct {
     }
 
     pub const ThreadEnd = union(enum) {
-        /// The ones that ended returned. An error goes to `thread_err` unless one is there.
+        /// The threads that ended returned. An error that one returned goes to `thread_err`, unless it holds one
+        /// already.
         returned,
-        /// One panicked, with its message, or "" without one.
+        /// A thread panicked. Holds its message, or "" when it has none.
         panicked: []const u8,
-        /// One was stopped: an interrupt, or its fuel ran out. `await` stops the eval for it too.
+        /// A thread was stopped by an interrupt, or its fuel ran out. `await` stops the eval for it too.
         stopped,
     };
 
@@ -656,7 +669,7 @@ pub const ScopeQueue = struct {
         return .returned;
     }
 
-    /// Releases the scope's uses of its threads, which it does not wait for anymore.
+    /// Releases the scope's uses of its threads. The scope does not wait for them anymore.
     pub fn releaseThreads(q: *ScopeQueue, t: *cy.Thread) void {
         for (q.threads.items) |state| {
             seeEnd(t, state);
@@ -666,9 +679,9 @@ pub const ScopeQueue = struct {
         q.threads_ended = false;
     }
 
-    /// The state of the scope thread that `t` runs, or null when `t` is not one: that of its entry queue. Also null
-    /// after the thread took a request to stop (`cancel_src`): what it starts while it is cancelled (a `@deinit` that
-    /// flushes on a thread) is not cancelled with it.
+    /// The state of the scope thread that `t` runs, taken from its entry queue. Null when `t` is not a scope thread.
+    /// Also null after the thread took a request to stop (`cancel_src`), so that what it starts while it is cancelled
+    /// (a `@deinit` that flushes on a thread) is not cancelled with it.
     pub fn entryState(t: *cy.Thread) ?*cy.sync.FutureSyncState {
         var it = t.scope_queues;
         while (it) |q| : (it = q.next) {
@@ -677,7 +690,7 @@ pub const ScopeQueue = struct {
         return null;
     }
 
-    /// Whether the scope's thread was asked to stop and the scope has not taken it yet (`cancel_src`).
+    /// Whether the scope's thread was asked to stop and the scope has not taken the request yet (`cancel_src`).
     pub fn cancelRequested(q: *const ScopeQueue) bool {
         const state = q.cancel_src orelse return false;
         return cancelChainRequested(state);
@@ -764,8 +777,8 @@ pub fn wakeFuture(t: *cy.Thread, future: *FutureValue) void {
     }
 }
 
-/// A fiber that waited can go on. A fiber of a scope goes to the scope's ready queue, and the fiber that waits for
-/// that queue is woken too. A fiber in `Fiber.wait_ready` is woken when a fiber that it runs is.
+/// Wakes a fiber that waited and can go on. A fiber of a scope goes to the scope's ready queue, and the fiber that
+/// waits for that queue is woken too. A fiber in `Fiber.wait_ready` is woken when a fiber that it runs is woken.
 pub fn wakeFiber(fiber: *Fiber) void {
     var it = fiber;
     while (true) {
@@ -804,11 +817,12 @@ pub fn pollShared(t: *cy.Thread, force: bool) void {
     }
 }
 
-/// A fiber of a scope that was resumed and suspended again. It waits to be woken, or it can run again.
+/// Parks a fiber of a scope that was resumed and suspended again, until it is woken. A fiber that can already run again
+/// goes to the ready queue instead.
 pub fn park(t: *cy.Thread, q: *ScopeQueue, fiber: *Fiber) void {
     _ = t;
     if (fiber.await_len > 0) {
-        // A future that is done already, or one that no completion is told of.
+        // The fiber can run again: a future is done already, or no completion would wake the fiber.
         if (!fiber.wait_registered or anyDone(fiber)) return q.push(fiber);
         fiber.parked = true;
         return;
@@ -845,8 +859,8 @@ fn ownedReady(root: *Fiber) bool {
     return false;
 }
 
-/// Frees a queue. A fiber that is left in it (one that could not be cancelled and was not run to its end) is
-/// no fiber of a scope anymore.
+/// Frees a queue. A fiber that is left in it (it could not be cancelled and was not run to its end) no longer belongs
+/// to a scope.
 pub fn freeQueue(t: *cy.Thread, q: *ScopeQueue) void {
     forgetTimer(t, q);
     // A thread that did not end is not waited for: the scope went away in a panic, or the eval stopped.
@@ -869,7 +883,7 @@ pub fn newQueue(t: *cy.Thread) !*ScopeQueue {
     return q;
 }
 
-/// Takes a fiber that is freed out of its scope and the wait table.
+/// Takes a fiber that is about to be freed out of its scope and the wait table.
 pub fn forgetFiber(t: *cy.Thread, fiber: *Fiber) void {
     unregister(t, fiber);
     if (ScopeQueue.of(fiber)) |q| q.remove(fiber);

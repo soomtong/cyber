@@ -33,8 +33,8 @@ const member_aliases = [_][2][]const u8{
 
 pub var suggest_buf: [256]u8 = undefined;
 
-/// The name that the last hint of `suggestMember`, `suggestField` or `suggestModuleSym` offers in place of the
-/// name that was not found: `trim_left`, or `len()` for a method. Empty when the hint offers no name.
+/// The replacement name from the last hint of `suggestMember`, `suggestField` or `suggestModuleSym`: `trim_left`, or
+/// `len()` for a method. Empty when the hint offers no name.
 var suggest_new_buf: [80]u8 = undefined;
 var suggest_new: []const u8 = "";
 
@@ -42,8 +42,9 @@ pub fn setSuggestNew(comptime format: []const u8, args: anytype) void {
     suggest_new = std.fmt.bufPrint(&suggest_new_buf, format, args) catch "";
 }
 
-/// The edit that writes the name of the last hint over `node`, the name `name` that was not found. The report
-/// drops the fix when there is none (`Chunk.reportErrorFix`).
+/// The edit that replaces `node`, where the unknown name `name` is written, with the name from the last hint. Without
+/// such a name, or when the source at `node` is not `name`, the edit has no position and the report leaves the fix out
+/// (`Chunk.reportErrorFix`).
 pub fn suggestedFix(c: *cy.Chunk, name: []const u8, node: *ast.Node) cy.compiler.ReportFix {
     const none: cy.compiler.ReportFix = .{ .pos = cy.NullId, .end_pos = 0, .text = "" };
     if (suggest_new.len == 0) return none;
@@ -53,14 +54,15 @@ pub fn suggestedFix(c: *cy.Chunk, name: []const u8, node: *ast.Node) cy.compiler
     const end = node.end();
     if (end > src.len or pos > end or !std.mem.eql(u8, src[pos..end], name)) return none;
     var text = suggest_new;
-    // `v.len(1)` for `v.length(1)`: the call is already written.
+    // `v.length(1)` becomes `v.len(1)`: the source already has the parentheses.
     if (std.mem.endsWith(u8, text, "()") and end < src.len and src[end] == '(') text = text[0 .. text.len - 2];
     return .{ .pos = pos, .end_pos = end, .text = text };
 }
 
-/// A hint for a member that `rec_t` does not have: ` Did you mean `x`?`, or an empty string.
-/// Names from Python and JavaScript are mapped to the Cyber names, then a camelCase name is tried
-/// as snake_case, then a member whose name is close.
+/// A hint for a member that `rec_t` does not have, such as ` Did you mean `x`?`, or an empty string.
+/// First comes advice for special cases, such as a `!T` or `?T` that has to be unwrapped. Then the name is looked up
+/// in this order: as a name from another language (`member_aliases`), without a `to_` prefix (`to_upper`), as a
+/// camelCase spelling of a snake_case member, and as a misspelling of a member.
 pub fn suggestMember(c: *cy.Chunk, rec_t: *cy.Type, name: []const u8, node: *ast.Node) ![]const u8 {
     var base_t = rec_t;
     switch (rec_t.kind()) {
@@ -88,7 +90,7 @@ pub fn suggestMember(c: *cy.Chunk, rec_t: *cy.Type, name: []const u8, node: *ast
             if (!elem_t.is_copyable()) {
                 const elem_name = try c.sema.allocTypeName(elem_t);
                 defer c.alloc.free(elem_name);
-                return std.fmt.bufPrint(&suggest_buf, " `pop` would copy the element out, and `{s}` can not be copied. Borrow an element with `&xs[i]` or `for xs |&e|:`, and remove it with `remove(i)`.", .{elem_name}) catch "";
+                return std.fmt.bufPrint(&suggest_buf, " `pop` would copy the element out, and `{s}` cannot be copied. Borrow an element with `&xs[i]` or `for xs |&e|:`, and remove it with `remove(i)`.", .{elem_name}) catch "";
             }
         }
         // A list type without `pop`. `Map.remove` takes a key, so a type without `last` gets no hint.
@@ -121,8 +123,8 @@ pub fn suggestMember(c: *cy.Chunk, rec_t: *cy.Type, name: []const u8, node: *ast
         }
     }
 
-    // A member whose name is close, also one of an embedded type (`h.twise()` for `twice` of `b use Base`). Short
-    // names only match one edit away.
+    // A misspelled member, which can also be a member of an embedded type: `h.twise()` for the `twice` that
+    // `b use Base` brings in.
     var mods_buf: [66]?*cy.Module = undefined;
     typeMods(base_t, mods_buf[0..2]);
     var types_buf: [32]*cy.Type = undefined;
@@ -156,8 +158,8 @@ fn toSnakeCase(name: []const u8, buf: *[128]u8) ?[]const u8 {
     return buf[0..len];
 }
 
-/// Functions that moved or were renamed: module uri, old name, hint, and the new name when it is in the same
-/// module (the fix writes it over the old name).
+/// Functions that moved or were renamed: module uri, old name, hint, new name. The new name is only given when it is in
+/// the same module, where the fix can write it over the old one.
 const moved_module_syms = [_][4][]const u8{
     .{ "os", "baseName", " Use `path.base` from `use path`.", "" },
     .{ "os", "basename", " Use `path.base` from `use path`.", "" },
@@ -168,15 +170,15 @@ const moved_module_syms = [_][4][]const u8{
     .{ "math", "random", " Use `random.float` from `use random`.", "" },
 };
 
-/// Hints for an argument that a std function does not take: module uri, function name, argument type, hint.
-/// The function was split into a text and a bytes function, and the hint names the other one.
+/// Hints for a std function that has a text and a bytes version, when the argument fits the other version:
+/// module uri, function name, argument type, hint.
 const call_arg_hints = [_][4][]const u8{
     .{ "os", "write_file", "[]byte", " Write bytes with `os.write_file_bytes`." },
     .{ "os", "write_file_bytes", "str", " Write text with `os.write_file`." },
 };
 
-/// Hints for a value that came from a std call and has the other type of a text and bytes pair:
-/// module name as written, function name, the type that was expected, the type that was found, hint.
+/// Hints for a value that came from the text version of a std function where bytes are expected, or the reverse:
+/// module name as written, function name, expected type, found type, hint.
 const result_type_hints = [_][5][]const u8{
     .{ "os", "read_file", "[]byte", "str", " `os.read_file` returns `str`. Read bytes with `os.read_file_bytes`." },
     .{ "os", "read_file_bytes", "str", "[]byte", " `os.read_file_bytes` returns `[]byte`. Read text with `os.read_file`." },
@@ -284,7 +286,6 @@ pub fn suggestModuleSym(c: *cy.Chunk, mod_sym: *cy.Sym, name: []const u8, node: 
     return "";
 }
 
-/// The symbol of `mods` whose name is closest to `name`, within two edits (one for a short name).
 /// The modules that declare the members of `t`: its own and, for a template instance (`Box[int]`), the template's,
 /// which holds the methods.
 fn typeMods(t: *cy.Type, out: *[2]?*cy.Module) void {
@@ -292,7 +293,8 @@ fn typeMods(t: *cy.Type, out: *[2]?*cy.Module) void {
     out[1] = if (t.sym().instance) |inst| (if (inst.type == .sym) inst.getSymTemplate().getMod() else null) else null;
 }
 
-/// A private symbol of another module is not suggested: using it is an error too.
+/// The name in `mods` that is closest to `name`: within two edits, or one edit for a name of three or four letters.
+/// Shorter names get no suggestion. Neither does a private symbol of another module, since using it is an error too.
 fn closestSym(c: *cy.Chunk, mods: []const ?*cy.Module, name: []const u8, node: *ast.Node) ?[]const u8 {
     const max_dist: usize = if (name.len >= 5) 2 else if (name.len >= 3) 1 else 0;
     if (max_dist == 0) return null;
@@ -350,7 +352,7 @@ pub fn suggestField(c: *cy.Chunk, rec_t: *cy.Type, name: []const u8, node: *ast.
     return std.fmt.bufPrint(&suggest_buf, " Did you mean the method `{s}()`?", .{target}) catch "";
 }
 
-/// The member `name` of the nearest type that `t` embeds, without the ambiguity error of a lookup.
+/// The member `name` of the nearest type that `t` embeds. Unlike a normal lookup, an ambiguous name is not an error.
 fn embeddedSym(t: *cy.Type, name: []const u8) ?*cy.Sym {
     var types_buf: [32]*cy.Type = undefined;
     for (t.embeddedTypes(&types_buf)) |embedded_t| {
@@ -391,8 +393,8 @@ pub fn editDistance(a: []const u8, b: []const u8, limit: usize) ?usize {
     return if (prev[b.len] <= limit) prev[b.len] else null;
 }
 
-/// Code that the script wrote for one type: not a builtin module and not an instance of a generic function or
-/// of a template's method, whose `T` can be a `!T` without the writer knowing (`test.eq`).
+/// Whether the code being checked is in a builtin module, a generic function or a method of a template. There a `T` can
+/// turn out to be a `!T` without the writer knowing (`test.eq`), so checks such as `checkPrintCall` skip it.
 pub fn inGenericCode(c: *cy.Chunk) bool {
     if (c.is_builtin) return true;
     var i = c.semaProcs.items.len;
@@ -412,7 +414,7 @@ pub fn inGenericCode(c: *cy.Chunk) bool {
     return false;
 }
 
-/// `print(f())` where `f` returns `!T` is a compile error at the call: the value has to be unwrapped first.
+/// Reports `print(f())` where `f` returns `!T`: the value has to be unwrapped first.
 pub fn checkPrintCall(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, func: *cy.Func, node: *ast.Node) !void {
     if (inGenericCode(c)) return;
     for (c.sema.print_syms) |sym| {
@@ -423,7 +425,7 @@ pub fn checkPrintCall(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, func: *cy.Func, n
         if (arg_t.kind() != .result) return;
         const type_name = try c.sema.allocTypeName(arg_t);
         defer c.alloc.free(type_name);
-        return c.reportErrorFmt("Can not print `{}`. Unwrap it with `!` first, or handle the error with `!else` or `try`.", &.{v(type_name)}, node);
+        return c.reportErrorFmt("Cannot print `{}`. Unwrap it with `!` first, or handle the error with `!else` or `try`.", &.{v(type_name)}, node);
     }
 }
 
@@ -431,25 +433,25 @@ pub fn checkPrintCall(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, func: *cy.Func, n
 pub fn checkScopeStartCall(c: *cy.Chunk, func: *cy.Func, node: *ast.Node) !void {
     if (c.scope_start_call == node) return;
     const params = func.sig.params();
-    // A `FnTuple` is not marked as a borrow container (`reifyStructType`), so its fields are looked at.
+    // `reifyStructType` does not mark a `FnTuple` as a borrow container, so each field is checked.
     const args_t = params[params.len - 1].get_type();
     for (args_t.cast(.struct_t).fields()) |field| {
         if (!field.type.info.borrow_only) continue;
         const type_name = try c.sema.allocTypeName(field.type);
         defer c.alloc.free(type_name);
-        return c.reportErrorFmt("Cannot borrow a stack value across fibers. The parameter type is `{}`. Only `s.start(func, {...})` on the name of a `scope |s|:` block takes a borrow. Use `^T`.", &.{v(type_name)}, node);
+        return c.reportErrorFmt("Cannot borrow a stack value across fibers. The parameter type is `{}`. Only `s.start(func, {...})` on the name of a `scope |s|:` block takes a borrow. Use `^T` otherwise.", &.{v(type_name)}, node);
     }
 }
 
-/// Where a function value goes that does not fit: the target type of a call parameter, or of a value (a variable, a
-/// field, a return value, an element).
+/// What a function value that does not fit was meant for: a call parameter, or a value (a variable, a field, a return
+/// value, an element).
 pub const FuncTarget = enum { param, value };
 
 var func_value_buf: [2048]u8 = undefined;
 
-/// A hint for a function value of the type `act_t` that does not fit `exp_t`, because it can hold a closure that
-/// `exp_t` can not hold, or an empty string. A lambda that just became a closure names the local that made it one
-/// (`Chunk.last_closure`).
+/// A hint for a function value of the type `act_t` that does not fit `exp_t` because it can hold a closure and `exp_t`
+/// cannot. Otherwise an empty string. For a lambda that just became a closure, the hint names the local that it
+/// captured (`Chunk.last_closure`).
 pub fn funcValueHint(c: *cy.Chunk, exp_t: *cy.Type, act_t: *cy.Type, node: *ast.Node, target: FuncTarget) ![]const u8 {
     return funcValueHint2(c, exp_t, null, act_t, node, target);
 }
@@ -494,7 +496,7 @@ fn funcValueHint2(c: *cy.Chunk, exp_t: ?*cy.Type, spec_src: ?[]const u8, act_t: 
     const alloc = c.alloc;
     const sig_str = try c.sema.allocFuncSigStr(act.sig, true, c);
     defer alloc.free(sig_str);
-    // A template parameter stays one: `Func[fn(int) -> int]` would drop `T` and `%U`.
+    // Keep the template parameters as written: `Func[fn(int) -> int]` would lose `T` and `%U`.
     const fn_src = if (spec_src) |src|
         try alloc.dupe(u8, funcSpecInner(src))
     else
@@ -512,11 +514,11 @@ fn funcValueHint2(c: *cy.Chunk, exp_t: ?*cy.Type, spec_src: ?[]const u8, act_t: 
     if (act.opaque_) {
         if (capture) |name| {
             why = if (c.last_closure_pin_func)
-                try std.fmt.allocPrint(alloc, "The lambda captures the `OpaqueFunc` `{s}`, so it is a pinned closure too, which `{s}` can not hold.", .{name, exp_name})
+                try std.fmt.allocPrint(alloc, "The lambda captures the `OpaqueFunc` `{s}`, so it is a pinned closure too, which `{s}` cannot hold.", .{name, exp_name})
             else
-                try std.fmt.allocPrint(alloc, "The lambda captures the borrow `{s}`, so it is a pinned closure, which `{s}` can not hold.", .{name, exp_name});
+                try std.fmt.allocPrint(alloc, "The lambda captures the borrow `{s}`, so it is a pinned closure, which `{s}` cannot hold.", .{name, exp_name});
         } else {
-            why = try std.fmt.allocPrint(alloc, "An `OpaqueFunc` can hold a pinned closure, which `{s}` can not hold.", .{exp_name});
+            why = try std.fmt.allocPrint(alloc, "An `OpaqueFunc` can hold a pinned closure, which `{s}` cannot hold.", .{exp_name});
         }
         fix = switch (target) {
             .param => try std.fmt.allocPrint(alloc, "Declare the parameter as `&OpaqueFunc[{s}]`.", .{fn_src}),
@@ -527,9 +529,9 @@ fn funcValueHint2(c: *cy.Chunk, exp_t: ?*cy.Type, spec_src: ?[]const u8, act_t: 
         };
     } else {
         why = if (capture) |name|
-            try std.fmt.allocPrint(alloc, "The lambda captures `{s}`, so it is a closure, which `{s}` can not hold.", .{name, exp_name})
+            try std.fmt.allocPrint(alloc, "The lambda captures `{s}`, so it is a closure, which `{s}` cannot hold.", .{name, exp_name})
         else
-            try std.fmt.allocPrint(alloc, "A `Func` can hold a closure, which `{s}` can not hold.", .{exp_name});
+            try std.fmt.allocPrint(alloc, "A `Func` can hold a closure, which `{s}` cannot hold.", .{exp_name});
         fix = switch (target) {
             .param => if (spec_src != null)
                 try std.fmt.allocPrint(alloc, "Declare the parameter as `&OpaqueFunc[{s}]`.", .{fn_src})
@@ -540,6 +542,6 @@ fn funcValueHint2(c: *cy.Chunk, exp_t: ?*cy.Type, spec_src: ?[]const u8, act_t: 
     }
     defer alloc.free(why);
     defer alloc.free(fix);
-    // A hint that does not fit is left out whole.
+    // A hint that is too long for the buffer is left out, not cut off.
     return std.fmt.bufPrint(&func_value_buf, " {s} {s}", .{why, fix}) catch "";
 }

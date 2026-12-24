@@ -9,7 +9,7 @@ fn bump(p &&P):
 bump(&&C)
 
 --cytest: error
---CompileError: Cannot exclusively borrow the constant `C`. It is copied at each use; declare it with `global` to change it.
+--CompileError: Cannot exclusively borrow the constant `C`, which is copied at each use. Declare it with `global` to change it.
 --
 --@MainPath():9:8:
 --bump(&&C)

@@ -4,7 +4,7 @@ fn one() -> int:
 f := fiber one()
 
 --cytest: error
---CompileError: A fiber entry function must return `void`.
+--CompileError: The entry function of a fiber must return `void`.
 --
 --@MainPath():4:6:
 --f := fiber one()

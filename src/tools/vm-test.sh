@@ -1,7 +1,7 @@
 #!/bin/sh
 # Run the CI's tests of another OS in a local VMPal VM (https://vmpal.com/docs/command-line).
-# A golden VM per OS holds Zig and a warm build cache and stays shut down. Each test run clones it (at once, the
-# clone shares its disk), copies the working tree in, runs the stages one by one, and deletes the clone.
+# A golden VM per OS holds Zig and a warm build cache and stays shut down. Each test run clones it (this is instant,
+# as the clone shares its disk), copies the working tree in, runs the stages one by one, and deletes the clone.
 # Only the Mac that has VMPal uses this. It does not replace the remote CI: Intel macOS, the MSVC library, wasm and
 # x86-64 Linux run there (docs/decisions/project_local_vm_test.md).
 #
@@ -15,7 +15,7 @@
 # Stages: debug, safe, fast (`zig build test` in Debug, ReleaseSafe, ReleaseFast), build (ReleaseSafe CLI and
 # library). The log of a stage is zig-out/vm/<os>/<stage>.log, and each stage prints "<stage> rc=N".
 # Environment: FILTER (as `task test FILTER=`), VM_CPUS, VM_MEMORY (GB) for the clone, VM_KEEP=1 to keep the clone.
-# Do not edit the working tree while the copy is made; after it, the run is on the copy.
+# Do not edit the working tree while it is copied. After that, the run uses the copy.
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root" || exit 1
@@ -23,8 +23,9 @@ cd "$root" || exit 1
 ZIG_VERSION=0.17.1
 SRC_DIR=cyber          # in the VM, relative to the account's home
 TAR_NAME=cyber-src.tar # likewise
-# Windows: the tests run `sh` (os.cmd), which the CI's windows-2022 has from Git for Windows. PortableGit is a
-# self-extracting 7-Zip archive, with no installer to answer. sha256 is the digest of the GitHub release asset.
+# Windows: the tests run `sh` (os.cmd), which the CI's windows-2022 has from Git for Windows. The VM gets it from
+# PortableGit, a self-extracting 7-Zip archive that asks nothing during the installation. GIT_SHA is the sha256 digest
+# of the GitHub release asset.
 GIT_VERSION=2.56.1.2
 GIT_NAME=PortableGit-$GIT_VERSION-64-bit.7z.exe
 GIT_URL=https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/$GIT_NAME
@@ -36,9 +37,9 @@ if ! command -v vmpal >/dev/null 2>&1; then
   exit 2
 fi
 
-# os_info <os>: the golden VM of an OS. ZIG_ARCH is the Zig the VM runs: Windows on arm64 runs the x86-64 Zig in
-# its emulator, so that Zig takes the x86-64 tests as native (`std.zig.system.getExternalExecutor` runs no foreign
-# Windows binary), as the CI's windows-2022 does.
+# os_info <os>: sets the variables that describe the golden VM of an OS. ZIG_ARCH is the architecture of the Zig that
+# the VM runs. Windows on arm64 runs the x86-64 Zig in its emulator. That Zig takes the x86-64 tests as native, as on
+# the CI's windows-2022. This is needed because `std.zig.system.getExternalExecutor` runs no foreign Windows binary.
 os_info() {
   FLAGS=
   case $1 in
@@ -73,8 +74,8 @@ vm_exists() { vmpal info "$1" >/dev/null 2>&1; }
 # vm_state <vm>: running, stopped, ... (plutil reads JSON as well).
 vm_state() { vmpal info "$1" --json 2>/dev/null | plutil -extract state raw -o - - 2>/dev/null; }
 
-# in_vm <vm> <cwd> <command>: one shell command in the VM, through sh (Linux) or cmd.exe (Windows). cwd is
-# relative to the home folder. In Windows `vmpal exec --cwd` takes only an absolute path, so cmd.exe changes to it
+# in_vm <vm> <cwd> <command>: runs one shell command in the VM, through sh (Linux) or cmd.exe (Windows). cwd is
+# relative to the home folder. In Windows `vmpal exec --cwd` takes only an absolute path, so cmd.exe changes to cwd
 # under %USERPROFILE%. PortableGit's bin (sh.exe) goes first in PATH, as Git's does in the CI.
 in_vm() {
   if [ "$FAMILY" = windows ]; then
@@ -89,8 +90,8 @@ ps_vm() {
     "\$ErrorActionPreference = 'Stop'; \$ProgressPreference = 'SilentlyContinue'; $2"
 }
 
-# zig_cmd: Zig in a command that runs in the tree. In Windows it is relative to the tree (~\cyber), so that cmd.exe
-# needs neither %USERPROFILE% nor quotes (a quote in the command line of cmd /s /c would break it).
+# zig_cmd: prints how a command that runs in the tree calls Zig. In Windows this is a path relative to the tree
+# (~\cyber), so that cmd.exe needs neither %USERPROFILE% nor quotes. A quote would break the command line of cmd /s /c.
 zig_cmd() {
   if [ "$FAMILY" = windows ]; then printf '%s\n' "..\\zig\\$ZIG_NAME\\zig.exe"; else echo zig; fi
 }
@@ -110,8 +111,8 @@ stage_cmd() {
   esac
 }
 
-# fetch_deps <vm>: `zig build --fetch`, retried as the CI does: the host of a dependency (codeberg.org) can be slow
-# or down.
+# fetch_deps <vm>: runs `zig build --fetch` with retries, as the CI does, because the host of a dependency
+# (codeberg.org) can be slow or down.
 fetch_deps() {
   if [ "$FAMILY" = windows ]; then
     ps_vm "$1" "Set-Location \"\$HOME\\$SRC_DIR\"; \$ErrorActionPreference = 'Continue';
@@ -122,9 +123,9 @@ fetch_deps() {
   fi
 }
 
-# make_tar <file>: the working tree (tracked and untracked files that git does not ignore), without the files
-# deleted from it. COPYFILE_DISABLE keeps macOS from adding ._ files, which change the directory listings that
-# src/test/modules/os.cy counts (docs/dev-notes.md, cross tests).
+# make_tar <file>: writes the working tree to a tar: the tracked and untracked files that git does not ignore, without
+# the files deleted from the tree. COPYFILE_DISABLE keeps macOS from adding ._ files, which change the directory
+# listings that src/test/modules/os.cy counts (docs/dev-notes.md, cross tests).
 make_tar() {
   list=$(mktemp) || return 1
   # NUL separated and unquoted (core.quotePath), so that no name is changed or dropped.
@@ -263,7 +264,8 @@ cleanup() {
   if [ "${VM_KEEP:-0}" = 1 ]; then
     echo "kept $name: vmpal delete '$name' --force --permanently"
   else
-    # A clone was once left behind with the delete's output hidden: try again until it is gone, then say so.
+    # A clone was once left behind unnoticed, because the output of the delete was hidden. So try again until the
+    # clone is gone, and say so when it is still there in the end.
     for _ in 1 2 3; do
       vm_exists "$name" || return 0
       vmpal delete "$name" --force --permanently >/dev/null 2>&1 || sleep 10
@@ -316,8 +318,8 @@ cmd_shell() {
 
 usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; }
 
-# A long run must survive an edit of this file: sh reads a script as it runs it, so the call and the exit are on one
-# line, read whole before anything runs.
+# A long run must survive an edit of this file. sh reads a script while it runs it, so the call and the exit are on one
+# line, which sh reads whole before the call starts.
 main() {
   command=$1
   [ $# -gt 0 ] && shift

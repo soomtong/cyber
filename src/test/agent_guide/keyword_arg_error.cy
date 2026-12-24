@@ -4,7 +4,7 @@ fn f(a int) -> int:
 print(f(a=1))
 
 --cytest: error
---ParseError: Expected closing parenthesis.
+--ParseError: Expected `)`.
 --
 --@MainPath():4:10:
 --print(f(a=1))

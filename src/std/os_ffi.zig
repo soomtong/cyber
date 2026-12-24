@@ -720,7 +720,7 @@ fn breakpoint() callconv(.c) void {
 }
 
 pub fn ffiBindCallback(vm: *cy.VM) anyerror!Value {
-    if (!cy.hasFFI) return vm.prepPanic("Unsupported.");
+    if (!cy.hasFFI) return vm.prepPanic("This is not supported.");
 
     const ffi = vm.getPtr(*FFI, 0);
     _ = ffi;

@@ -23,7 +23,7 @@ Elton -> Gale 4
 Gale -> Dunmore 3
 Harrow - Ivel 5'''
 
--- A map with more places than this does not list them.
+-- The places of a map are listed only when there are at most this many.
 const MaxListed = 20
 
 -- The distance to a place that no route reaches.

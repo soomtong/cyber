@@ -1,11 +1,12 @@
-//! The files of the workspace. The server has no index: a request that needs every source lists the folders
-//! again, so that it sees the files as they are. Parsing or compiling them is what costs, and the caller
-//! narrows the list before that.
+//! The files of the workspace. The server has no index of names. It keeps a list of the files, which it makes on the
+//! first request that needs every source, again after a document was opened, saved or closed, and for each rename
+//! (`Server.files`). Parsing or compiling the files is what costs, and the caller narrows the list before that.
 
 const std = @import("std");
 const stdx = @import("stdx");
 
-/// A workspace with more sources than this is searched up to here. A request should stay interactive.
+/// The number of sources that are searched at most. The rest of a larger workspace is left out, because a request
+/// should stay interactive.
 pub const max_files = 2000;
 
 pub const max_file_size = 1 << 22;
@@ -31,7 +32,7 @@ pub const Budget = struct {
 };
 
 /// Appends the paths of the `.cy` files below `root` to `files`, up to `max_files` in all and within `budget`.
-/// A directory that can not be read is skipped. Symbolic links are not followed. The paths are allocated in
+/// A directory that cannot be read is skipped. Symbolic links are not followed. The paths are allocated in
 /// `arena`.
 pub fn collectFiles(arena: std.mem.Allocator, root: []const u8, files: *std.ArrayList([]const u8), budget: *Budget, depth: usize) !void {
     if (files.items.len >= max_files or budget.dirs >= max_dirs or depth > max_depth) return;
@@ -80,8 +81,8 @@ pub fn readFile(arena: std.mem.Allocator, path: []const u8) ?[]const u8 {
     return std.Io.Dir.cwd().readFileAlloc(stdx.io(), path, arena, .limited(max_file_size)) catch null;
 }
 
-/// Whether `text` has `name` as a whole word. A source that does not can not refer to a symbol of that name,
-/// and does not have to be compiled to find out.
+/// Whether `text` has `name` as a whole word. A source without the word cannot refer to a symbol of that name, so it
+/// does not have to be compiled to find out.
 pub fn hasWord(text: []const u8, name: []const u8) bool {
     if (name.len == 0) return false;
     var pos: usize = 0;

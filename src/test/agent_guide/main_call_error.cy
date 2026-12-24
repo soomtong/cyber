@@ -5,7 +5,7 @@ fn main():
 main()
 
 --cytest: error
---CompileError: Body statement is not allowed when main function is declared.
+--CompileError: A program with a `main` function cannot have statements or local variables at the top level. Move this into `main`.
 --
 --@MainPath():5:1:
 --main()

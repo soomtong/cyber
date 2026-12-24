@@ -12,7 +12,7 @@ fn run() -> Fail!void:
         s.start(work, {})
 
 --cytest: error
---CompileError: `!` would return `error.TimedOut` from a function that returns `Fail!void`, and the error set `Fail` does not have it. Add it to `Fail`, or handle the error here with `!else` or `try`.
+--CompileError: `!` would return `error.TimedOut` from a function that returns `Fail!void`, but the error set `Fail` does not have it. Add it to `Fail`, or handle the error here with `!else` or `try`.
 --
 --@MainPath():11:9:
 --        s.timeout(time.millis(20))

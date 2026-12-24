@@ -19,7 +19,8 @@ fn file_info(path Ptr[byte], flags lc.fd_t) -> os.Error!os.FileInfo:
         return os.last_error()
     return from_statx(*stat)
 
--- The `dev_t` of glibc's `makedev`, which `stat` gives as `st_dev`, so the number is the one of other tools.
+-- Builds the same `dev_t` as glibc's `makedev`. `stat` gives that number as `st_dev`, so it matches what other tools
+-- show.
 fn makedev(major int, minor int) -> int:
     return ((major && 0xfff) << 8) || (minor && 0xff) || ((minor && ~0xff) << 12) || ((major && ~0xfff) << 32)
 

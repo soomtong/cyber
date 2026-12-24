@@ -51,24 +51,24 @@ Habits from Python, Rust, JavaScript and older Cyber, each with the Cyber form. 
 - `class P:` becomes `type P:` with a field per line such as `name str`. A method is `fn (&P) m():`.
 - `import os`, `from os import path` become `use os`. For a file: `use g 'geo.cy'`.
 - `x = 1` for a new variable becomes `x := 1`. `x = 2` only changes a variable that exists.
-- `if __name__ == '__main__': main()` becomes top-level statements, or `fn main():` alone, which runs without a call ('Body statement is not allowed when main function is declared.'). A failure of `main` is written `fn main() -> !void:`.
+- `if __name__ == '__main__': main()` becomes top-level statements, or `fn main():` alone, which runs without a call ('A program with a `main` function cannot have statements or local variables at the top level. Move this into `main`.'). A failure of `main` is written `fn main() -> !void:`.
 - `let mut x = 1`, `var x = 1`, `my x = 1` become `x := 1`, or `var x int = 1` for a type.
 - `elif c:` and `else if c:` become `else c:`.
 - `for x in xs:`, `for i, x in enumerate(xs):`, `for i in range(n):` become `for xs |x|:`, `for xs |i, x|:`, `for 0..n |i|:`.
-- `f"{x}"` and `'$(x)'` become `'%{x}'` (`f"{x}"` in a call: 'Expected closing parenthesis.'; `'$(x)'` is no error and prints `$(x)`).
-- `a if c else b` and `c ? a : b` become `if (c) a else b` (`a if c else b`: 'Expected end of line or file. Got ...'; `c ? a : b`: 'Expected `else`.').
-- `x in xs` becomes `xs.contains(x)` (in a call: 'Expected closing parenthesis.').
+- `f"{x}"` and `'$(x)'` become `'%{x}'` (`f"{x}"` in a call: 'Expected `)`.'; `'$(x)'` is no error and prints `$(x)`).
+- `a if c else b` and `c ? a : b` become `if (c) a else b` (`a if c else b`: 'Expected the end of the line or file, found ...'; `c ? a : b`: 'Expected `else`.').
+- `x in xs` becomes `xs.contains(x)` (in a call: 'Expected `)`.').
 - `len(xs)` becomes `xs.len()` ('Undeclared variable `len`.').
 - `[1, 2, 3]` becomes `{1, 2, 3}`, and an empty list `[]int{}`. `{'a': 1}` becomes `Map[str, int]{a=1}`.
 - `print(a, b)` becomes `print('%{a} %{b}')` ('Expected `1` arguments, found `2`, when calling the function `fn print(...)`').
 - `True`, `False`, `None` become `true`, `false`, `none` ('Undeclared variable `True`.').
-- `a && b`, `a || b` become `a and b`, `a or b` ('Can not find the symbol `&&` for `bool`.'). `&&` and `||` are bitwise.
-- `try:` with `except E:` becomes `try:` with `else |e|:`, around calls that end in `!` ('Expected else block.').
+- `a && b`, `a || b` become `a and b`, `a or b` ('Cannot find the symbol `&&` for `bool`.'). `&&` and `||` are bitwise.
+- `try:` with `except E:` becomes `try:` with `else |e|:`, around calls that end in `!` ('Expected an `else` block after the `try` block.').
 - `raise E()` and `throw error.X` become `return error.Name` in a function that returns `!T`.
 - Rust's `f()?` becomes `f()!` ('Expected `else`.').
 - `match x:` becomes `switch x:` with `case 'A': ...` lines and `else: ...`.
-- `lambda x: x + 1` becomes `fn(x int) -> int => x + 1`, or `|x| x + 1` where the type is known ('Expected end of line or file. Got ...').
-- `# comment` becomes `-- comment`. `x := 1; y := 2` becomes one statement per line ('Expected end of line or file. Got ...').
+- `lambda x: x + 1` becomes `fn(x int) -> int => x + 1`, or `|x| x + 1` where the type is known ('Expected the end of the line or file, found ...').
+- `# comment` becomes `-- comment`. `x := 1; y := 2` becomes one statement per line ('Expected the end of the line or file, found ...').
 - `func f():` becomes `fn f():`. `#[generator] fn f()` becomes `generator fn f()`, and `@name` becomes `symbol.name`.
 
 The Cyber forms together:

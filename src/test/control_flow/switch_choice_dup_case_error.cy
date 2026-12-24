@@ -9,7 +9,7 @@ switch Number.one:
         pass
 
 --cytest: error
---CompileError: Duplicate case.
+--CompileError: This case is already handled.
 --
 --@MainPath():8:10:
 --    case .one:

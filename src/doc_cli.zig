@@ -13,7 +13,7 @@ pub const docs_md = @embedFile("docs_md");
 pub const agents_md = @embedFile("agents_md");
 /// The head of the skill: its frontmatter, the version line and the table of references.
 pub const skill_head_md = @embedFile("agent_skill_md");
-/// Whole programs for common tasks, `references/recipes.md` of the skill.
+/// Whole programs for common tasks. This is `references/recipes.md` of the skill.
 pub const recipes_md = @embedFile("agent_recipes_md");
 /// `docs/api.json` without whitespace: the functions and types of the core and std modules.
 pub const api_json = @embedFile("api_json");
@@ -144,8 +144,9 @@ pub fn parseToc(alloc: std.mem.Allocator, src: []const u8) !Toc {
     return .{ .alloc = alloc, .headings = try headings.toOwnedSlice(alloc) };
 }
 
-/// The rule of `docs/gen-docs.cy`: the text of the heading (Markdown marks such as backticks are not text), spaces
-/// become `-`, the characters `./$[]#` are removed, then lower case. A repeated id gets `-1`, `-2` and so on.
+/// Returns the id of a heading by the rule of `docs/gen-docs.cy`. Markdown marks such as backticks and the characters
+/// `./$[]#` are removed, spaces become `-`, and letters become lower case. `parseToc` adds `-1`, `-2` and so on to a
+/// repeated id.
 fn headingId(alloc: std.mem.Allocator, title: []const u8) ![]const u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(alloc);
@@ -169,7 +170,7 @@ const Lookup = union(enum) {
 fn lookup(alloc: std.mem.Allocator, toc: *const Toc, query: []const u8) !Lookup {
     const norm = try headingId(alloc, query);
     defer alloc.free(norm);
-    // Nothing is left of `.` or of an empty topic, and every id contains that.
+    // The id of `.` or of an empty topic is the empty string, which every id contains.
     if (norm.len == 0) return .none;
     if (toc.find(norm)) |h| return .{ .found = h };
 
@@ -194,7 +195,7 @@ fn lookup(alloc: std.mem.Allocator, toc: *const Toc, query: []const u8) !Lookup 
     }
 }
 
-/// The text of a section, without the `[^top](...)` links that only make sense on the site.
+/// Writes the text of a section, without the `[^top](...)` links that only make sense on the site.
 fn writeSection(alloc: std.mem.Allocator, out: *std.ArrayList(u8), src: []const u8, h: *const Heading) !void {
     var it = std.mem.splitScalar(u8, src[h.start..h.end], '\n');
     while (it.next()) |line| {
@@ -217,7 +218,7 @@ fn writeList(alloc: std.mem.Allocator, out: *std.ArrayList(u8), toc: *const Toc)
     }
 }
 
-/// The level 1 sections, each with the ids of its level 2 sections on one line.
+/// Writes the level 1 sections, each with the ids of its level 2 sections on one line.
 fn writeIndex(alloc: std.mem.Allocator, out: *std.ArrayList(u8), toc: *const Toc) !void {
     var first = true;
     for (toc.headings) |h| {
@@ -281,7 +282,7 @@ pub fn main(alloc: std.mem.Allocator, args: []const []const u8, version: []const
                 return write(out.items);
             }
             const res = exportSkill(alloc, &toc, &guide, dir, version) catch |err| {
-                std.debug.print("error: can not write the skill in `{s}`: {s}\n", .{ dir, @errorName(err) });
+                std.debug.print("error: cannot write the skill in `{s}`: {s}\n", .{ dir, @errorName(err) });
                 return 1;
             };
             switch (res) {
@@ -323,7 +324,7 @@ pub fn main(alloc: std.mem.Allocator, args: []const []const u8, version: []const
             return 2;
         },
         .conflict => |pair| {
-            std.debug.print("error: `{s}` can not be used with `{s}`\n\n{s}", .{ pair[1], pair[0], usage });
+            std.debug.print("error: `{s}` cannot be used with `{s}`\n\n{s}", .{ pair[1], pair[0], usage });
             return 2;
         },
     };
@@ -368,8 +369,9 @@ const Command = union(enum) {
     conflict: [2][]const u8,
 };
 
-/// Every argument is read before one is acted on, so a wrong argument after `--list` is an error too.
-/// `--help` goes before the other errors, an unknown option before a conflict.
+/// Returns the command that the arguments of `cyber doc` ask for, or the error in them. Every argument is read before
+/// one is acted on, so a wrong argument after `--list` is an error too. An unknown option is an error even with
+/// `--help`, and `--help` wins over the other errors.
 fn parseArgs(args: []const []const u8) Command {
     var help = false;
     var source = false;
@@ -434,7 +436,7 @@ fn parseArgs(args: []const []const u8) Command {
     return cmd orelse .index;
 }
 
-/// The directory of the skill in the directory that `--skill` is given, and the name of the skill.
+/// The name of the skill, and of its directory inside the directory given to `--skill`.
 const skill_dir = "cyber-lang";
 /// A file in `skill_dir` that says `cyber doc --skill` wrote it, so a later `--skill` may replace the directory.
 const skill_marker = ".cyber-skill";
@@ -448,7 +450,7 @@ const SkillRef = struct {
     sections: []const []const u8,
 };
 
-/// The first `##` sections of the guide, in their order, which SKILL.md holds after the intro of the guide. Every other
+/// The first `##` sections of the guide, in their order. SKILL.md holds them after the intro of the guide. Every other
 /// `##` section is in exactly one file of `skill_refs`. Tests check both.
 const skill_sections = [_][]const u8{ "Running and checking code", "Principles", "Write this, not that" };
 const skill_refs = [_]SkillRef{
@@ -475,8 +477,8 @@ fn writeGuideSections(alloc: std.mem.Allocator, out: *std.ArrayList(u8), guide: 
     }
 }
 
-/// SKILL.md: `docs/agent-skill.md` with the intro of the guide and `skill_sections` in place of the `{{guide}}`
-/// line. `version` is null for skills/cyber-lang/SKILL.md of the repository, which keeps the `{{source}}` lines
+/// Writes SKILL.md: `docs/agent-skill.md` with the intro of the guide and `skill_sections` in place of the `{{guide}}`
+/// line. `version` is null for skills/cyber-lang/SKILL.md of the repository. That file has the `{{source}}` lines
 /// instead of the `{{release}}` lines, so a new version does not change it.
 pub fn skillMd(alloc: std.mem.Allocator, out: *std.ArrayList(u8), guide: *const Toc, version: ?[]const u8) !void {
     const release = "{{release}}";
@@ -516,7 +518,8 @@ pub fn skillMd(alloc: std.mem.Allocator, out: *std.ArrayList(u8), guide: *const 
     }
 }
 
-/// A reference of one section has the `##` heading of the section as its `#` heading.
+/// Writes one file of `references/`. A reference of one section has the `##` heading of the section as its `#`
+/// heading.
 fn refMd(alloc: std.mem.Allocator, out: *std.ArrayList(u8), guide: *const Toc, ref: SkillRef) !void {
     if (ref.sections.len == 1) {
         const start = out.items.len;
@@ -545,13 +548,14 @@ const ExportResult = union(enum) {
     done: usize,
     no_dir,
     not_dir,
-    /// A file or directory of this name is in the way and `cyber doc --skill` did not write it.
+    /// A file or directory of this name is in the way, and `cyber doc --skill` did not write it.
     in_the_way: []const u8,
 };
 
 const Owner = enum { missing, ours, other };
 
-/// Whether `name` in `parent` is a directory that `cyber doc --skill` wrote. A symbolic link is not.
+/// Returns `.ours` when `name` in `parent` is a directory that `cyber doc --skill` wrote, `.missing` when nothing has
+/// that name, and `.other` for anything else. A symbolic link is `.other`.
 fn skillOwner(io: std.Io, parent: std.Io.Dir, name: []const u8) !Owner {
     var dir = parent.openDir(io, name, .{ .follow_symlinks = false }) catch |err| switch (err) {
         error.FileNotFound => {
@@ -604,7 +608,8 @@ fn exportSkill(alloc: std.mem.Allocator, toc: *const Toc, guide: *const Toc, dir
     {
         var dir = try parent.openDir(io, new_name, .{});
         defer dir.close(io);
-        // The marker goes first: a run that fails after this leaves a directory that the next run may remove.
+        // The marker is written first, so that a run that fails after this leaves a directory that the next run may
+        // remove.
         try out.print(alloc, "Written by `cyber doc --skill` of Cyber {s}. A later `cyber doc --skill` replaces this directory.\n", .{version});
         try dir.writeFile(io, .{ .sub_path = skill_marker, .data = out.items });
         out.clearRetainingCapacity();
@@ -630,7 +635,7 @@ fn exportSkill(alloc: std.mem.Allocator, toc: *const Toc, guide: *const Toc, dir
             std.Io.Dir.rename(parent, old_name, parent, skill_dir, io) catch {};
             return err;
         };
-        // The new tree is in place. An old tree that can not be removed is removed by the next run.
+        // The new tree is in place. An old tree that cannot be removed now is removed by the next run.
         parent.deleteTree(io, old_name) catch {};
     } else {
         try std.Io.Dir.rename(parent, new_name, parent, skill_dir, io);
@@ -710,7 +715,7 @@ fn countIn(list: []const std.json.Value, module: []const u8) usize {
     return n;
 }
 
-/// `name[tparams](params) -> ret  #[cond=...]`, then the first line of the doc.
+/// Writes `name[tparams](params) -> ret  #[cond=...]`, then the first line of the doc.
 fn writeSig(alloc: std.mem.Allocator, out: *std.ArrayList(u8), f: std.json.Value) !void {
     const sig = str(f, "sig");
     const name = str(f, "name");
@@ -867,7 +872,8 @@ test "doc: every recipe runs." {
     try t.expect(try runExamples("docs/agent-recipes.md", recipes_md) >= 8);
 }
 
-/// Whether an example starts programs or threads, or makes a temporary directory, which wasm32-wasi can not.
+/// Whether an example does something that wasm32-wasi cannot do: it starts programs or threads, or makes a temporary
+/// directory.
 fn needsHost(code: []const u8) bool {
     for ([_][]const u8{ "os.cmd(", "spawn ", "os.make_temp_dir(" }) |needs| {
         if (std.mem.indexOf(u8, code, needs) != null) return true;
@@ -876,7 +882,8 @@ fn needsHost(code: []const u8) bool {
 }
 
 /// Runs each `~~~cy` block of `md` and returns how many there are. Fails when one does not compile or panics.
-/// Without FFI a block that uses `os` is skipped, and on wasm32-wasi a block that starts programs, threads or makes a temporary directory is skipped.
+/// Without FFI, a block that uses `os` is skipped. On wasm32-wasi, a block that starts programs or threads or makes a
+/// temporary directory is skipped.
 fn runExamples(name: []const u8, md: []const u8) !usize {
     var fence: ?usize = null;
     var num: usize = 0;
@@ -928,7 +935,7 @@ fn runExamples(name: []const u8, md: []const u8) !usize {
     return num;
 }
 
-/// The `##` section of the guide for agents that starts with `title`, without its heading line.
+/// Returns the `##` section of the guide for agents with the heading `title`, without its heading line.
 fn guideSection(title: []const u8) []const u8 {
     var buf: [128]u8 = undefined;
     const heading = std.fmt.bufPrint(&buf, "\n## {s}\n", .{title}) catch unreachable;
@@ -937,9 +944,9 @@ fn guideSection(title: []const u8) []const u8 {
     return agents_md[start..end];
 }
 
-/// Appends the quoted error messages of a line: a `'` that starts a word, outside backticks, up to the `'` that ends
-/// one. Backticks inside the quote belong to the message. The part before a `...` is kept, the rest of a message is
-/// not known.
+/// Appends the quoted error messages of a line to `quotes`. A message starts at a `'` that starts a word outside
+/// backticks and runs to the `'` that ends a word. Backticks inside the quote belong to the message. Of a message with
+/// `...` only the part before the `...` is kept, because the rest is not known.
 fn appendQuotes(alloc: std.mem.Allocator, line: []const u8, quotes: *std.ArrayList([]const u8)) !void {
     var in_code = false;
     var i: usize = 0;
@@ -968,8 +975,8 @@ fn appendQuotes(alloc: std.mem.Allocator, line: []const u8, quotes: *std.ArrayLi
 }
 
 test "doc: every error that the guide quotes has a case." {
-    // The quoted errors of "Write this, not that" and "Errors whose message does not say the fix". Only list items
-    // and the line of runtime panics: the text around them quotes parts of messages as examples.
+    // The quoted errors of "Write this, not that" and "Errors whose message does not say the fix". Only the list items
+    // and the line of runtime panics are read, because the text around them quotes parts of messages as examples.
     var quotes: std.ArrayList([]const u8) = .empty;
     defer quotes.deinit(t.allocator);
     for ([_][]const u8{ "Write this, not that", "Errors whose message does not say the fix" }) |title| {
@@ -984,7 +991,8 @@ test "doc: every error that the guide quotes has a case." {
     }
     try t.expect(quotes.items.len >= 25);
 
-    // The first line of the expected error of each case in src/test/agent_guide, without `CompileError: `.
+    // The first line of the expected error of each case in src/test/agent_guide, without `CompileError: `,
+    // `ParseError: ` or `panic: `.
     const io = stdx.io();
     const registry = try std.Io.Dir.cwd().readFileAlloc(io, "src/behavior_test.zig", t.allocator, .limited(1 << 24));
     defer t.allocator.free(registry);
@@ -1082,7 +1090,7 @@ test "doc: SKILL.md fills its head and keeps to the limits of a skill." {
     const md = out.items;
     try t.expect(std.mem.startsWith(u8, md, "---\nname: cyber-lang\ndescription: "));
     const desc_end = std.mem.indexOfPos(u8, md, 4, "\n---\n").?;
-    // One line of at most 1024 characters.
+    // The description is one line of at most 1024 characters.
     const desc = md[std.mem.indexOf(u8, md, "description: ").? + "description: ".len .. desc_end];
     try t.expect(desc.len <= 1024 and std.mem.indexOfScalar(u8, desc, '\n') == null);
     try t.expect(std.mem.indexOf(u8, md, "matches Cyber 9.8.7.") != null);
@@ -1232,10 +1240,10 @@ fn isReplacedBy(after: []const u8) bool {
     return std.mem.startsWith(u8, after, " is ") or std.mem.startsWith(u8, after, " are ");
 }
 
-/// The spans of a line that show Cyber code, not the code that it replaces. A run of spans joined by `, ` or ` and `
-/// and followed by ` is ` or ` are ` names what not to write: `s.strip()` is `s.trim()`, `xs = xs.remove(0)` is a
-/// compile error. A span right after ` is ` or ` are ` is the Cyber code. The spans that the line calls a compile
-/// error go to `errors`.
+/// Appends the spans of a line that show Cyber code to `out`, without the spans that show what not to write.
+/// A run of spans joined by `, ` or ` and ` and followed by ` is ` or ` are ` shows what not to write, as in
+/// "`s.strip()` is `s.trim()`" and "`xs = xs.remove(0)` is a compile error". A span right after ` is ` or ` are ` is
+/// the Cyber code. The spans that the line calls a compile error go to `errors`.
 fn cyberSpans(alloc: std.mem.Allocator, line: []const u8, out: *std.ArrayList([]const u8), errors: ?*std.ArrayList([]const u8)) !void {
     const spans = try codeSpans(alloc, line);
     defer alloc.free(spans);
@@ -1243,7 +1251,7 @@ fn cyberSpans(alloc: std.mem.Allocator, line: []const u8, out: *std.ArrayList([]
     var after_is = false;
     for (spans, 0..) |sp, i| {
         if (after_is) {
-            // `a` is `b`, `c` is `d`: `b` does not start a run with `c`.
+            // In "`a` is `b`, `c` is `d`", `b` does not start a run with `c`.
             try out.append(alloc, sp.text);
             run_start = i + 1;
             after_is = isReplacedBy(sp.after);
@@ -1354,8 +1362,8 @@ test "doc: every method that the guide lists compiles." {
         var last: ?[]u8 = null;
         defer if (last) |e| t.allocator.free(e);
         const ok = outer: for (method_preludes) |prelude| {
-            // A call that returns a value is kept in a variable, since a new list can not be dropped with `_ =`. A call
-            // that returns nothing is a statement.
+            // A call that returns a value is kept in a variable, because a new list cannot be dropped with `_ =`. A
+            // call that returns nothing is a statement.
             for ([_][2][]const u8{ .{ "probe := ", "\n_ = probe" }, .{ "", "" } }) |form| {
                 const src = try std.fmt.allocPrint(t.allocator, "{s}{s}{s}{s}\n", .{ prelude, form[0], call, form[1] });
                 defer t.allocator.free(src);

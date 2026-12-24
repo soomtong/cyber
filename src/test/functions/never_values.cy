@@ -78,7 +78,7 @@ test.eq(generic_never(false), 2)
 _ = case_cond(Ch.b(5))
 
 --cytest: panic
---panic: Expected active choice tag `0`, found `1`.
+--panic: Expected a value with the choice tag `0`, found `1`.
 --
 --[trace]
 --@MainPath():59:8 case_cond:

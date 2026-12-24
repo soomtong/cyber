@@ -1,8 +1,11 @@
 use meta
 
---| CSV (RFC 4180): rows of fields split by `,`, a field in `"` when it holds a `,`, a `"` (written `""`) or a line
---| break. `parse` reads a text into rows of strings and `format` writes them; `decode` reads the rows into records
---| of a struct by the names of the header row, and `encode` writes records with their header.
+--| Reads and writes CSV (RFC 4180): rows of fields split by `,`. A field is put in `"` when it holds a `,`, a `"`
+--| (written `""`) or a line break.
+--| - `parse` reads a text into rows of strings, and `format` writes them.
+--| - `decode` reads the rows into records of a struct by the names of the header row, and `encode` writes records with
+--|   their header.
+--|
 --| ```cy
 --| use csv
 --|
@@ -18,7 +21,7 @@ use meta
 --| cities := csv.decode(City, 'name,population,area\nSeoul,9411000,605.2\nBusan,3329000,\n')!
 --| print(cities[1].area)              --> none
 --| ```
---| Python's `csv`, Go's `encoding/csv`, Rust's `csv` crate.
+--| Similar modules are Python's `csv`, Go's `encoding/csv` and Rust's `csv` crate.
 
 --| The errors of `parse` and `decode`. `Diag` tells where and why.
 type Error error:
@@ -26,7 +29,7 @@ type Error error:
     case Syntax
     --| `decode`: a row with another number of fields than the header.
     case FieldCount
-    --| `decode`: the header has no column for a field without a default value or an optional type.
+    --| `decode`: the header has no column for a required field, one that has no default value and is not an optional.
     case MissingField
     --| `decode`: a field that does not convert to the type of its struct field.
     case Type
@@ -45,36 +48,38 @@ type Options:
     sep     byte = ','
     --| The byte around a field that holds the separator, a quote or a line break.
     quote   byte = '"'
-    --| A line that starts with this byte is skipped, as Go's `Comment`.
+    --| A line that starts with this byte is skipped, as with Go's `Comment`.
     comment ?byte = none
-    --| Spaces and tabs around a field that is not quoted are dropped when reading. Writing quotes a field that
-    --| starts or ends with one, so that it reads back whole.
+    --| When reading, drops the spaces and tabs around a field, but keeps those inside quotes. When writing, quotes a
+    --| field that starts or ends with a space or a tab, so that it reads back whole.
     trim    bool = false
-    --| Lines end with `\r\n` when writing, as RFC 4180 and Python's `csv` do, instead of `\n`.
+    --| When writing, ends lines with `\r\n` instead of `\n`, as RFC 4180 and Python's `csv` do.
     crlf    bool = false
 
---| The rows of `text`. Lines end with `\n`, `\r\n` or `\r`, a blank line is skipped, a `"` inside a field that does
---| not start with one is plain text, and a UTF-8 byte order mark at the start is dropped. The rows can have
---| different numbers of fields.
+--| Returns the rows of `text`. The rows can have different numbers of fields.
+--| - Lines end with `\n`, `\r\n` or `\r`.
+--| - A blank line is skipped.
+--| - A `"` inside a field that does not start with a `"` is plain text.
+--| - A UTF-8 byte order mark at the start is dropped.
 fn parse(text str) -> Error![][]str:
     var diag Diag = {}
     return parse(text, {}, &&diag)
 
---| The rows of `text`; on failure, `diag` tells where and why.
+--| Returns the rows of `text`. On failure, `diag` tells where and why.
 fn parse(text str, diag &&Diag) -> Error![][]str:
     return parse(text, {}, diag)
 
---| The rows of `text`, read with `opts`.
+--| Returns the rows of `text`, read with `opts`.
 fn parse(text str, opts Options) -> Error![][]str:
     var diag Diag = {}
     return parse(text, opts, &&diag)
 
---| The rows of `text`, read with `opts`; on failure, `diag` tells where and why.
+--| Returns the rows of `text`, read with `opts`. On failure, `diag` tells where and why.
 fn parse(text str, opts Options, diag &&Diag) -> Error![][]str:
     var lines []int = {}
     return read_rows(text, &opts, diag, &&lines)
 
--- Also puts the line where each row starts into `lines`.
+-- Returns the rows of `text`, and adds the line where each row starts to `lines`.
 -fn read_rows(text str, opts &Options, diag &&Diag, lines &&[]int) -> Error![][]str:
     check_options(opts)
     diag.* = {}
@@ -106,7 +111,7 @@ fn parse(text str, opts Options, diag &&Diag) -> Error![][]str:
                 -- A quoted field, which can hold line breaks; `""` is one `"`.
                 start_line := line
                 i += 1
-                -- The parts between the `""`, joined once.
+                -- The parts of the field between its `""`. They are joined once, at the end.
                 var parts []str = {}
                 seg := i
                 while:
@@ -150,7 +155,7 @@ fn parse(text str, opts Options, diag &&Diag) -> Error![][]str:
         rows += row
     return rows
 
--- The index after the line break at `i`: `\r\n` is one.
+-- Returns the index after the line break at `i`. `\r\n` is one line break.
 -fn line_end(text str, i int) -> int:
     if i >= text.len():
         return i
@@ -158,12 +163,12 @@ fn parse(text str, opts Options, diag &&Diag) -> Error![][]str:
         return i + 2
     return i + 1
 
---| The text of `rows`, each line ending with `\n`. A field is quoted when it holds a `,`, a `"` or a line break,
---| and a row of one empty field is `""`, so that it is not a blank line.
+--| Returns the text of `rows`, each line ending with `\n`. A field is quoted when it holds a `,`, a `"` or a line
+--| break. A row of one empty field is written as `""`, so that it is not a blank line.
 fn format(rows [&][]str) -> str:
     return format(rows, {})
 
---| The text of `rows`, written with `opts`.
+--| Returns the text of `rows`, written with `opts`.
 fn format(rows [&][]str, opts Options) -> str:
     end := if (opts.crlf) '\r\n' else '\n'
     var lines []str = {}
@@ -172,12 +177,12 @@ fn format(rows [&][]str, opts Options) -> str:
         lines += end
     return lines.join('')
 
---| One line of CSV without its line break: for writing rows one by one, as to a file that is too big to build in
---| memory.
+--| Returns one line of CSV without its line break. Use it to write rows one by one, such as to a file that is too big
+--| to build in memory.
 fn format_row(fields [&const]str) -> str:
     return format_row(fields, {})
 
---| One line of CSV without its line break, written with `opts`.
+--| Returns one line of CSV without its line break, written with `opts`.
 fn format_row(fields [&const]str, opts Options) -> str:
     check_options(&opts)
     if fields.len() == 1 and fields[0].len() == 0:
@@ -196,7 +201,7 @@ fn format_row(fields [&const]str, opts Options) -> str:
             needs = true
             break
     if !needs and f.len() > 0:
-        -- A BOM at the start of the text is read as one and dropped.
+        -- Without quotes, U+FEFF at the start of the text would be read as a byte order mark and dropped.
         if first and f.starts_with('\xef\xbb\xbf'):
             needs = true
         if opts.trim:
@@ -212,7 +217,7 @@ fn format_row(fields [&const]str, opts Options) -> str:
 -fn is_space(b byte) -> bool:
     return b == ' ' or b == '\t'
 
--- The separator, quote and comment are ASCII, other than a line break, and differ from each other.
+-- Panics unless the separator, the quote and the comment are ASCII, are not line breaks and differ from each other.
 -fn check_options(opts &Options):
     sep, quote := opts.sep, opts.quote
     if sep >= 0x80 or quote >= 0x80 or sep == '\n' or sep == '\r' or quote == '\n' or quote == '\r' or sep == quote:
@@ -221,26 +226,32 @@ fn format_row(fields [&const]str, opts Options) -> str:
         if c >= 0x80 or c == '\n' or c == '\r' or c == sep or c == quote:
             panic('`csv.Options` needs an ASCII `comment` that is not a line break, `sep` or `quote`.')
 
---| The records of `text` as `T`, a struct: the first row is the header, and each field of `T` reads the column of
---| its name, the first one when two have it. A column that no field names is skipped. A field reads `str`, `bool`
---| (`true`, `false`, `1`, `0`, in any case), an integer, a float, an enum (the name of a case) or an optional of
---| those. An empty cell is `none` for an optional, and the default value for a field that has one (`count int = 0`).
---| A field without a column is an `error.MissingField` unless it has a default value or is an optional, a row with
---| another number of fields than the header an `error.FieldCount`, and a cell that does not convert an `error.Type`.
+--| Returns the records of `text` as values of `T`, a struct. The first row is the header, and each field of `T` reads
+--| the column of its name. When two columns have that name, it reads the first one. A column that no field names is
+--| skipped.
+--|
+--| A field can be a `str`, a `bool` (`true`, `false`, `1`, `0`, in any case), an integer, a float, an enum (the name
+--| of a case) or an optional of those. An empty cell gives the default value for a field that has one
+--| (`count int = 0`), and `none` for an optional without one.
+--|
+--| The errors are:
+--| - `error.MissingField`: a field has no column, no default value and is not an optional.
+--| - `error.FieldCount`: a row has another number of fields than the header.
+--| - `error.Type`: a cell does not convert.
 fn decode(%T type, text str) -> Error![]T:
     var diag Diag = {}
     return decode(T, text, {}, &&diag)
 
---| The records of `text` as `T`; on failure, `diag` tells where and why.
+--| Returns the records of `text` as values of `T`. On failure, `diag` tells where and why.
 fn decode(%T type, text str, diag &&Diag) -> Error![]T:
     return decode(T, text, {}, diag)
 
---| The records of `text` as `T`, read with `opts`.
+--| Returns the records of `text` as values of `T`, read with `opts`.
 fn decode(%T type, text str, opts Options) -> Error![]T:
     var diag Diag = {}
     return decode(T, text, opts, &&diag)
 
---| The records of `text` as `T`, read with `opts`; on failure, `diag` tells where and why.
+--| Returns the records of `text` as values of `T`, read with `opts`. On failure, `diag` tells where and why.
 fn decode(%T type, text str, opts Options, diag &&Diag) -> Error![]T:
     #switch type.info(T):
         #case .struct:
@@ -275,7 +286,7 @@ fn decode(%T type, text str, opts Options, diag &&Diag) -> Error![]T:
         row := rows[r]
         if row.len() != header.len():
             diag.line = lines[r]
-            diag.msg = 'The row has %{row.len()} fields, and the header %{header.len()}.'
+            diag.msg = 'The row has %{row.len()} fields, but the header has %{header.len()}.'
             return error.FieldCount
         res += record(T, &row, cols, lines[r], diag)!
     return res
@@ -319,7 +330,7 @@ fn decode(%T type, text str, opts Options, diag &&Diag) -> Error![]T:
                 return mismatch(diag, s, #{type.name(T)})
     #else T == float:
         x := float.parse(s.trim({' ', '\t'})) !else return mismatch(diag, s, 'float')
-        -- A finite number too large for the type is not read as `inf`, as `toml` and `json` do not.
+        -- A finite number too large for the type is not read as `inf`. `json` does not do so either.
         if (x > float_max or x < -float_max) and !s.lower().contains('inf'):
             return mismatch(diag, s, 'float')
         return x
@@ -405,12 +416,12 @@ fn decode(%T type, text str, opts Options, diag &&Diag) -> Error![]T:
             #else:
                 meta.error('`csv.decode` does not support a field of `' + type.name(T) + '`.')
 
---| The text of `records`, structs whose field names make the header row: the reverse of `decode`. `none` is an
---| empty field, an enum its case name.
+--| Returns the text of `records`, the reverse of `decode`. The records are structs, and their field names make the
+--| header row. `none` is written as an empty field, and an enum as its case name.
 fn encode(records [&const]%T) -> str:
     return encode(records, {})
 
---| The text of `records`, written with `opts`.
+--| Returns the text of `records`, written with `opts`.
 fn encode(records [&const]%T, opts Options) -> str:
     #switch type.info(T):
         #case .struct:

@@ -8,7 +8,7 @@ fn (&TestType) set_value(new_val int):
     value = new_val
 
 --cytest: error
---CompileError: Expected explicit `$value` or `self.value`.
+--CompileError: A field needs `$` or `self.` before its name: write `$value` or `self.value`.
 --
 --@MainPath():8:5:
 --    value = new_val

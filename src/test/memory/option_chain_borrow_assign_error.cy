@@ -10,7 +10,7 @@ n = none
 print(r.?.*)
 
 --cytest: error
---CompileError: Expected exclusive access. There is another active borrow to `n`.
+--CompileError: This needs exclusive access to `n`, but another borrow of it is alive.
 --
 --@MainPath():9:1:
 --n = none

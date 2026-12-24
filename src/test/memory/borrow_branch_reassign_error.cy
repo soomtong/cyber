@@ -8,7 +8,7 @@ xs << 3
 print(r.*)
 
 --cytest: error
---CompileError: Expected exclusive access. There is another active borrow to `xs`.
+--CompileError: This needs exclusive access to `xs`, but another borrow of it is alive.
 --
 --@MainPath():7:1:
 --xs << 3

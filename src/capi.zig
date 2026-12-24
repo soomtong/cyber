@@ -1,4 +1,4 @@
-/// Zig API to `libcyber.h`.
+/// Zig API to `cyber.h`.
 const std = @import("std");
 const builtin = @import("builtin");
 pub const c = @import("cyber_c");

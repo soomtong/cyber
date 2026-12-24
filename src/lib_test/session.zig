@@ -17,8 +17,8 @@ test "Return from main." {
 
 test "The VM owns what main returns and releases it." {
     // Leak-checking allocator. The main block does not release the result of `main`, so a heap value used to
-    // stay allocated after the VM was gone. It is released by the next eval, by `cl_vm_release_result` and
-    // by the deinit.
+    // stay allocated after the VM was gone. The next eval, `cl_vm_release_result` and the deinit release the
+    // result.
     const vm = C.vm_initx(zt.alloc);
     defer C.vm_deinit(vm);
 
@@ -29,7 +29,7 @@ test "The VM owns what main returns and releases it." {
     , &res));
     try zt.eqStr("abc-padding-padding-padding-padding-padding", C.str_bytes(@as(*C.str, @ptrCast(res.res)).*));
 
-    // Released by the next eval. A result with a value inside, then an error.
+    // Released by the next eval. The next result holds a struct inside `!?Pair`, the last one is a closure.
     try zt.eq(C.Success, C.vm_eval(vm,
         \\type Pair:
         \\  name str
@@ -184,7 +184,7 @@ test "A global that holds heap values lives through a session, until a panic." {
     try zt.eq(C.Success, C.vm_evalx(vm, "repl", "xs << 'b'\nn += 1\n_ = gmod.add('y')", config, &res));
     try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use test\ntest.eq({'a', 'b'}, xs)\ntest.eq(3, gmod.add('z'))", config, &res));
 
-    // A panic frees the heap. The global is gone until it is declared again. One without heap values stays.
+    // A panic frees the heap. The global is gone until it is declared again. A global without heap values stays.
     try zt.eq(C.ErrorPanic, C.vm_evalx(vm, "repl", "panic('stop')", config, &res));
     try zt.eq(C.ErrorPanic, C.vm_evalx(vm, "repl", "xs << 'c'", config, &res));
     {
@@ -335,7 +335,7 @@ test "persist_main keeps top level funcs across evals." {
 }
 
 test "A lambda that an overload did not take leaves nothing behind in a session." {
-    // The lambda is checked for each overload. The ones that are dropped are not generated, also in the
+    // The lambda is checked for each overload. The lambdas that are dropped are not generated, in this eval or in the
     // evals that follow, and they are freed with the session (leak-checking allocator).
     C.setSilent(true);
     defer C.setSilent(false);
@@ -370,8 +370,8 @@ test "A lambda that an overload did not take leaves nothing behind in a session.
 }
 
 test "An argument that an overload with template parameters did not take leaves nothing behind in a session." {
-    // The lambda is checked to its end for the overload that infers, and dropped when its type does not have
-    // the form of the parameter. A literal that an overload can not take is not made.
+    // For the overload that infers its template parameters, the lambda is checked to its end. It is dropped when its
+    // type does not have the form of the parameter. A literal that an overload cannot take is not made.
     C.setSilent(true);
     defer C.setSilent(false);
 
@@ -437,7 +437,7 @@ test "persist_main returns the last top level expression as the eval result." {
     try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use test\ntest.eq('abcd', s)\ns.len() + x", config, &res));
     try zt.eq(5, @as(*i64, @ptrCast(res.res)).*);
 
-    // A local that can not be copied is shown as it is and keeps its value.
+    // A local that cannot be copied is shown as it is and keeps its value.
     try zt.eq(C.Success, C.vm_evalx(vm, "repl", "m := Map[str, int]{}\nm['a'] = 1\nm", config, &res));
     try zt.eq(true, res.res_t != @as(C.TypeId, @intCast(C.TypeVoid)));
     try zt.eq(C.Success, C.vm_evalx(vm, "repl", "m['a'] + 1", config, &res));
@@ -918,8 +918,8 @@ test "cl_vm_reset drops the seed of the random module." {
         \\  _ = random.next()
     , &res));
     C.vm_reset(vm);
-    // A kept generator would continue the stream of seed 42 with its second value. Seeded from the system
-    // instead, a clash is a chance of 2^-64.
+    // A generator that the reset kept would continue the stream of seed 42 with its second value. The new generator
+    // is seeded from the system, so the values are equal only with a chance of 2^-64.
     try zt.eq(C.Success, C.vm_eval(vm,
         \\use random
         \\fn main() -> int:
@@ -930,7 +930,7 @@ test "cl_vm_reset drops the seed of the random module." {
 }
 
 test "persist_main: the capture error suggests the borrow for a function only." {
-    // A top level `b := &x` can not be kept across evals, so the hint must not lead there.
+    // A top level `b := &x` cannot be kept across evals, so the hint must not lead there.
     const vm = C.vm_initx(zt.alloc);
     defer C.vm_deinit(vm);
     C.setSilent(true);
@@ -995,8 +995,9 @@ test "persist_main: an in-place Slice resize on the last line has no result, and
 
 test "A host resolver gates the `use` of the script, and the compiler's own builtin lookups skip it." {
     // The resolver gets the importing module (`curUri`) with each `use`. An allow list for the script holds even
-    // for `meta`, which `core` loaded first, while `math` still imports `c` and `meta` itself. With `math`, the
-    // compiler looks up `c` for `@initBindLib`; that lookup must not reach the resolver as `main` importing `c`.
+    // for `meta`, which `core` loaded first, while `math` still imports `c` and `meta` itself. When the
+    // script uses `math`, the compiler looks up `c` for `@initBindLib`. That lookup must not reach the resolver as
+    // `main` importing `c`.
     const S = struct {
         fn resolver(vm_: ?*C.VM, params: C.ResolverParams, res_uri_len: [*c]usize) callconv(.c) bool {
             const cur = C.from_bytes(params.curUri);
@@ -1024,7 +1025,7 @@ test "A host resolver gates the `use` of the script, and the compiler's own buil
         try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "main", src, config, &res));
         const summary = C.vm_compile_error_summary(vm);
         defer C.vm_freeb(vm, summary);
-        const exp = try std.fmt.bufPrint(&buf, "Failed to resolve module `{s}`.", .{name});
+        const exp = try std.fmt.bufPrint(&buf, "Failed to resolve the module `{s}`.", .{name});
         try zt.expect(std.mem.indexOf(u8, summary, exp) != null);
     }
     // The session goes on after a refused `use`.
@@ -1060,7 +1061,7 @@ test "A body of a template instance that failed does not break the next compile.
     // tars-agent, cyber 0.4.17: `[]Array[int]` failed in a body of `PtrSpan[Array[int]]` (a slice copies its
     // elements). `Slice[Array[int]]` itself did not fail and its unchecked bodies were carried to the next
     // compile, which generated a call into the body that was never checked: SIGSEGV in `cl_vm_validate`.
-    // `[]Array[int]` is now refused as a type, so the same is shown with templates of the session.
+    // `[]Array[int]` is now refused as a type, so the test shows the same with templates of the session.
     C.setSilent(true);
     defer C.setSilent(false);
     var res: C.EvalResult = undefined;
@@ -1169,7 +1170,7 @@ test "A function value of a body that failed does not break the next compile." {
             try zt.eq(C.Success, C.vm_evalx(vm, "repl", "fi := bad[int]\ntest.eq(3, fi(2))\ntest.eq(4, mk[int](3))", config, &res));
         }
     }
-    // A method of a type instance whose body failed, while the instance is good (`sema_func_sym`).
+    // A method whose body failed, while the type instance it belongs to is good (`sema_func_sym`).
     const box_decls =
         \\use test
         \\type Box[T Any]:
@@ -1255,9 +1256,9 @@ test "A slice of a NoCopy element type is refused and does not break the next co
 
 test "A later eval declares a method for a type of an earlier eval." {
     // F-199. The new main chunk of a `persist_main` eval sees the types of earlier evals as `use` aliases, which
-    // have no module: `fn (&V) twice()` in a later eval was 'attempt to use null value' in `module.reserveFunc`.
-    // The method joins the module of the type, which a surviving chunk owns, so a compile that fails or that
-    // `cl_vm_validate` discards takes it out again.
+    // have no module. `fn (&V) twice()` in a later eval used to panic with 'attempt to use null value' in
+    // `module.reserveFunc`. The method now joins the module of the type, which a surviving chunk owns. A compile
+    // that fails, or that `cl_vm_validate` discards, therefore takes the method out again.
     const S = struct {
         fn expectError(vm: *C.VM, needle: []const u8) !void {
             const summary = C.vm_compile_error_summary(vm);
@@ -1312,12 +1313,12 @@ test "A later eval declares a method for a type of an earlier eval." {
     // and keeps nothing: neither the method, nor the instances that call it (`dbl[V]`, `Box[V].show`).
     try zt.eq(C.Success, C.vm_validate(vm, decl));
     try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "_ = v.twice()", config, &res));
-    try S.expectError(vm, "Can not find the symbol `twice` in `V`.");
+    try S.expectError(vm, "Cannot find the symbol `twice` in `V`.");
     try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "_ = V.make()", config, &res));
     try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "_ = dbl(v)", config, &res));
-    try S.expectError(vm, "Can not find the symbol `twice` in `V`.");
+    try S.expectError(vm, "Cannot find the symbol `twice` in `V`.");
     try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "_ = b.show()", config, &res));
-    try S.expectError(vm, "Can not find the symbol `twice` in `V`.");
+    try S.expectError(vm, "Cannot find the symbol `twice` in `V`.");
     // Validated twice: the first validate left no declaration that the second one would repeat.
     try zt.eq(C.Success, C.vm_validate(vm, decl));
     try zt.eq(C.Success, C.vm_validate(vm, decl));
@@ -1368,11 +1369,11 @@ test "A later eval declares a method for a type of an earlier eval." {
     try zt.eq(C.Success, C.vm_evalx(vm, "repl", overload, config, &res));
     try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use test\ntest.eq(14.0, v.twice() + b.show(5))", config, &res));
 
-    // The `@` methods that the resolution of the type read are refused, by the eval and by the validate.
+    // The `@` methods that the resolution of the type has already read are refused, by the eval and by the validate.
     try zt.eq(C.ErrorCompile, C.vm_validate(vm, "fn (&V) @deinit():\n    pass"));
-    try S.expectError(vm, "Can not declare `@deinit` for `V` after the input that declares `V`.");
+    try S.expectError(vm, "Cannot declare `@deinit` for `V` after the input that declares `V`.");
     try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "fn (&V) @copy() -> V:\n    return V{x=0}", config, &res));
-    try S.expectError(vm, "Can not declare `@copy` for `V` after the input that declares `V`.");
+    try S.expectError(vm, "Cannot declare `@copy` for `V` after the input that declares `V`.");
 
     // F-202. The main chunks of a session are one module under any uri: a validate (`main`) and an eval under
     // another uri read a private field of an earlier eval and declare a method that reads it.
@@ -1386,7 +1387,8 @@ test "A later eval declares a method for a type of an earlier eval." {
     , config, &res));
     try zt.eq(C.Success, C.vm_evalx(vm, "turn-3", "use test\ntest.eq(11.0, float(v.reveal()) + v.twice())", config, &res));
 
-    // What is not a type of the session is a compile error. These were the same panic, also in one source.
+    // A function declared for something that is not a type of the session is a compile error. These cases used to be
+    // the same panic, also in one source.
     try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "fn dbl :: sub() -> int:\n    return 1", config, &res));
     try S.expectError(vm, "`dbl` is not a type.");
     try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use math", config, &res));
@@ -1399,11 +1401,11 @@ test "A later eval declares a method for a type of an earlier eval." {
     defer C.vm_deinit(vm2);
     try zt.eq(C.Success, C.vm_eval(vm2, "type V:\n    x float", &res));
     try zt.eq(C.ErrorCompile, C.vm_eval(vm2, "fn (&V) twice() -> float:\n    return self.x * 2", &res));
-    try S.expectError(vm2, "Undeclared symbol: `V`");
+    try S.expectError(vm2, "Undeclared symbol `V`.");
 }
 
 test "A main local that an earlier eval moved is named as moved." {
-    // The local is not carried over after the move. The next use said 'Undeclared variable'.
+    // The local is not carried over after the move. The next use of it used to say 'Undeclared variable'.
     const vm = C.vm_initx(zt.alloc);
     defer C.vm_deinit(vm);
     C.setSilent(true);

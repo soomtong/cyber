@@ -12,7 +12,7 @@ xs := Array[int]{1, 2, 3}
 foo(&&xs)
 
 --cytest: error
---CompileError: Expected exclusive access. There is another active borrow to `a`.
+--CompileError: This needs exclusive access to `a`, but another borrow of it is alive.
 --
 --@MainPath():8:13:
 --    grow(5, a)

@@ -12,7 +12,7 @@ var d ^Dyn[Sized] = ^Unit{n=4}
 print(d.size())
 
 --cytest: error
---CompileError: `Unit` can not be used as `Dyn[Sized]`. The method `size` takes the receiver as `Unit`, but a call through `Dyn` passes a shared borrow `&Unit`. Declare the method as `fn (&Unit) size(...)`.
+--CompileError: `Unit` cannot be used as `Dyn[Sized]`. The method `size` takes the receiver as `Unit`, but a call through `Dyn` passes a shared borrow `&Unit`. Declare the method as `fn (&Unit) size(...)`.
 --
 --@MainPath():11:21:
 --var d ^Dyn[Sized] = ^Unit{n=4}

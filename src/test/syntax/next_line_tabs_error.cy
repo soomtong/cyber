@@ -3,7 +3,7 @@ fn f(x int) -> int:
 	return y
 
 --cytest: error
---ParseError: Expected spaces for indentation.
+--ParseError: Expected spaces for the indentation.
 --
 --@MainPath():3:2:
 --	return y

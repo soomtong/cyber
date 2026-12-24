@@ -104,12 +104,10 @@ const ln2 = 0.693147180559945309417232121458176568
 --| The maximum integer value that can be safely represented as a float. 2^53-1 or 9007199254740991.
 const maxSafeInt = 9007199254740991.0
 
---| The minumum integer value that can be safely represented as a float. -(2^53-1) or -9007199254740991.
+--| The minimum integer value that can be safely represented as a float. -(2^53-1) or -9007199254740991.
 const minSafeInt = -9007199254740991.0
 
---| Not a number. Note that nan == nan.
---| However, if a nan came from an arithmetic operation, the comparison is undefined.
---| Use `is_nan` instead.
+--| Not a number. `nan == nan` is `false`, so test a value with `is_nan`.
 const nan = as[float] 0x7ff8000000000000
 
 --| Negative infinity.
@@ -128,8 +126,8 @@ const sqrt1_2 = 0.707106781186547524400844362104849039
 const sqrt2 = 1.414213562373095048801688724209698079
 
 --| Returns the absolute value of x, in the type of x: `abs(-2.5)` is `2.5` and `abs(-3)` is `3`. Takes a `float`, an
---| `f32` or an integer. `int.min` has no absolute value in its type and panics with 'Integer overflow.', as
---| `-int.min` does.
+--| `f32` or an integer. The absolute value of `int.min` does not fit in its type, so the call panics with
+--| 'Integer overflow.', as `-int.min` does.
 fn abs(x %T) -> T:
     #if T == float:
         return c_fabs(x)
@@ -220,7 +218,7 @@ fn cbrt(a float) -> float:
     var B1 r32 = 715094163
     var B2 r32 = 696219795
 
-    -- |1 / cbrt(x) - p(x)| < 2^(23.5)
+    -- |1 / cbrt(x) - p(x)| < 2^(-23.5)
     P0 := 1.87595182427177009643
     P1 := -1.88497979543377169875
     P2 := 1.621429720105354466140
@@ -300,15 +298,15 @@ fn cos(x %T) -> T:
 fn cosh(a float) -> float:
     return c_cosh(a)
 
---| Returns the angle `deg` in degrees as radians: `deg_to_rad(180.0)` is `pi`. Takes a `float`, an `f32` or an `int`;
---| an `int` is converted to a `float` and the result is a `float`.
+--| Converts the angle `deg` from degrees to radians: `deg_to_rad(180.0)` is `pi`. Takes a `float`, an `f32` or an
+--| `int`. An `int` is converted to a `float`, and the result is a `float`.
 fn deg_to_rad(deg int) -> float:
     return float(deg) * (pi / 180)
 fn deg_to_rad(deg %T) -> T:
     return deg * T(pi / 180)
 
---| Returns the angle `rad` in radians as degrees: `rad_to_deg(pi)` is `180.0`. Takes a `float`, an `f32` or an `int`;
---| an `int` is converted to a `float` and the result is a `float`.
+--| Converts the angle `rad` from radians to degrees: `rad_to_deg(pi)` is `180.0`. Takes a `float`, an `f32` or an
+--| `int`. An `int` is converted to a `float`, and the result is a `float`.
 fn rad_to_deg(rad int) -> float:
     return float(rad) * (180 / pi)
 fn rad_to_deg(rad %T) -> T:
@@ -319,7 +317,7 @@ fn rad_to_deg(rad %T) -> T:
 fn exp(a float) -> float:
     return c_exp(a)
 
---| Returns subtracting 1 from exp(x).
+--| Returns exp(x) minus 1.
 #[bind]
 fn expm1(a float) -> float:
     @panic('TODO')
@@ -343,8 +341,9 @@ fn hypot(a float, b float) -> float:
 fn is_inf(a float) -> bool:
     return (@bitCast(int, a) && (~0 >> 1)) == @bitCast(int, inf)
 
---| Returns whether x is neither infinite nor NaN: `is_finite(1e308)` is `true`, `is_finite(inf)` and
---| `is_finite(nan)` are `false`. `float.parse` takes `'inf'` and `'nan'`, so it checks a number that was read.
+--| Returns whether x is neither infinite nor NaN. `is_finite(1e308)` is `true`. `is_finite(inf)` and
+--| `is_finite(nan)` are `false`. `float.parse` accepts `'inf'` and `'nan'`, so use `is_finite` to check a number that
+--| was read.
 fn is_finite(a float) -> bool:
     return a - a == 0.0
 
@@ -405,7 +404,7 @@ fn min_f64(a float, b float) -> float:
     if is_nan(b): return a
     return if (a < b) a else b
 
---| Returns the result of the 32-bit integer multiplication of x and y. Integer overflow is allowed.
+--| Returns the result of the 32-bit integer multiplication of x and y. An integer overflow wraps around.
 #[bind]
 fn mul32(a float, b float) -> float:
     panic('TODO')
@@ -420,7 +419,7 @@ fn pow(a float, b float) -> float:
 fn round(a float) -> float:
     panic('TODO')
 
---| Returns the sign of the x, indicating whether x is positive, negative, or zero.
+--| Returns the sign of x, indicating whether x is positive, negative, or zero.
 #[bind]
 fn sign(a float) -> float:
     if a == 0:

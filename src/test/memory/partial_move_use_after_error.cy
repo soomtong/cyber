@@ -7,7 +7,7 @@ b := move s.b
 s.b
 
 --cytest: error
---CompileError: Member is no longer alive.
+--CompileError: This member was moved and is no longer alive.
 --
 --@MainPath():7:3:
 --s.b

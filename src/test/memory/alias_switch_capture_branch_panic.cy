@@ -20,7 +20,7 @@ b := ^B{c=Ch.s({7, 8})}
 f(b, b, true)
 
 --cytest: panic
---panic: Cannot change `c.c` while a local borrows `b.c`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.
+--panic: Cannot change `c.c` while a local borrows `b.c`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
 --@MainPath():16:5 f:

@@ -14,7 +14,7 @@ fn g() -> E!void:
 g()!
 
 --cytest: error
---CompileError: `!` would return `error.Worse` from a function that returns `E!void`, and the error set `E` does not have it. Add it to `E`, or handle the error here with `!else` or `try`.
+--CompileError: `!` would return `error.Worse` from a function that returns `E!void`, but the error set `E` does not have it. Add it to `E`, or handle the error here with `!else` or `try`.
 --
 --@MainPath():11:7:
 --    f(z()!) !else |err|:

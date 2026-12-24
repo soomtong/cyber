@@ -1,5 +1,5 @@
 /**
- * @file Tree-sitter grammar for the Cyber language (soomtong/cyber fork, 0.4 syntax).
+ * @file Tree-sitter grammar for the Cyber language (soomtong/cyber fork).
  * @license MIT
  *
  * Rewritten from scratch against src/tokenizer.zig and src/parser.zig.
@@ -65,11 +65,12 @@ module.exports = grammar({
     [$.if_expression, $.parenthesized_expression],
     [$.capture, $.infer_lambda],
     [$.multiple_declaration, $._primary],
-    // `(int)`: one field given by its type alone, or a field named `int` that `x, y float` would type.
+    // `(int` starts one field given by its type alone, or a field named `int` whose type comes later, as in
+    // `x, y float`.
     [$.field_declaration, $._type],
     [$.field_declaration, $._keyword_identifier],
     [$.field_declaration, $._type_only],
-    // `xs![0]` unwraps and indexes, `A![2]int` is a result type: the token after `]` decides.
+    // `xs![0]` unwraps and indexes, and `A![2]int` is a result type. The token after `]` decides.
     [$.unwrap_expression, $.error_union_type],
   ],
 
@@ -399,7 +400,7 @@ module.exports = grammar({
         ),
       ),
 
-    // `(x float, y float)`, or one field given by its type alone, a newtype: `(int)`, `(-str)`, `(use str)`.
+    // `(x float, y float)`, or the one field of a newtype, given by its type alone: `(int)`, `(-str)`, `(use str)`.
     tuple_fields: ($) => seq('(', choice(prec(1, $.newtype_field), commaSepTrail($.field_declaration)), ')'),
 
     newtype_field: ($) => seq(optional($.visibility), optional(alias('use', $.embed)), field('type', $._type)),
@@ -465,7 +466,7 @@ module.exports = grammar({
         optional(field('capture', $.capture)),
         ':',
         field('body', $._suite),
-        // The error of an iterator whose `next` returns `!?T`.
+        // Handles the error of an iterator whose `next` returns `!?T`.
         optional($.catch_clause),
       )),
 
@@ -518,7 +519,7 @@ module.exports = grammar({
 
     begin_statement: ($) => seq('begin', ':', field('body', $._suite)),
 
-    // `scope |s|:` runs a group of fibers that are done when the block is.
+    // `scope |s|:` runs a group of fibers that are done when the block is done.
     scope_statement: ($) =>
       seq('scope', '|', field('name', $.identifier), '|', ':', field('body', $._suite)),
 
@@ -601,7 +602,7 @@ module.exports = grammar({
     _error_set_union_type: ($) =>
       prec.right(PREC.postfix, seq(
         field('error', choice($.identifier, alias($._member_type, $.member_expression), $.parenthesized_expression)),
-        // Written together, so that the parameter `a !T` stays a name and a type.
+        // No space before `!`, so that the parameter `a !T` stays a name and a type.
         token.immediate('!'),
         field('type', choice($._type, $.template_parameter)),
       )),
@@ -648,7 +649,7 @@ module.exports = grammar({
     generic_type: ($) =>
       prec(PREC.call, seq(field('name', choice($.identifier, alias($._member_type, $.member_expression))), token.immediate('['), commaSep1($._expression), optional(','), ']')),
 
-    // `Box[A!%T]` in a type: an argument is a type, so `A!%T` is a result type with an inferred payload, as in
+    // `Box[A!%T]` in a type. An argument there is a type, so `A!%T` is a result type with an inferred payload, as in
     // the compiler. In an expression (`generic_type`), `r!%n` is the remainder of the unwrapped value.
     _type_generic: ($) =>
       prec(PREC.call, seq(
@@ -659,7 +660,8 @@ module.exports = grammar({
         ']',
       )),
 
-    // A type inside a type: `A!%T`, `?A!%T`, `[]A!%T` or `[N]A!%T`, besides what an expression reads.
+    // A type inside another type, in the forms that the expression rules do not read: `A!%T`, `?A!%T`, `[]A!%T` and
+    // `[N]A!%T`.
     _type_arg: ($) =>
       choice(
         alias($._type_arg_error_union, $.error_union_type),
@@ -669,7 +671,7 @@ module.exports = grammar({
       ),
 
     // `A!%T`, `mod.E!%T`, `(A || B)!%T`. The error set is read as an expression (`member_expression`, not
-    // `_member_type`), so that `Ptr[lc.Stat]` and `Future[Sig.ret()]` stay what an expression reads.
+    // `_member_type`), so that `Ptr[lc.Stat]` and `Future[Sig.ret()]` are still read by the expression rules.
     _type_arg_error_union: ($) =>
       prec.right(PREC.postfix, seq(
         field('error', choice($.identifier, $.member_expression, $.parenthesized_expression)),
@@ -866,7 +868,7 @@ module.exports = grammar({
     _error_union_option: ($) => seq('?', $._error_union_child),
     _error_union_borrow: ($) => seq('&', field('argument', $._error_union_child)),
     _error_union_ref: ($) => seq('^', $._error_union_child),
-    // `[` right after `!` is the same token as the one of `xs![0]`: the parser tries both.
+    // The `[` right after `!` is the same token as the `[` of `xs![0]`, so the parser tries both.
     _error_union_slice: ($) =>
       seq(choice(seq(choice('[', token.immediate('[')), ']'), token.immediate('[]')), field('element', $._error_union_child)),
     _error_union_vector: ($) =>

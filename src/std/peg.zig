@@ -145,18 +145,21 @@ inline fn setMatch(set: []const i64, cp: i32) bool {
 const Entry = struct {
     pc: u32,
     kind: Kind,
-    /// The place in the input and the height of the capture log to go back to. Not used by a call.
+    /// `at` is the place in the input and `ncap` the height of the capture log to go back to. A call does not use them.
     at: usize,
     ncap: u32,
 
     const Kind = enum(u8) { call, choice, pred };
 };
 
-/// The capture log: the buffer of the caller while it fits, then memory of its own.
-/// Two links for each entry, which only the matcher uses, make a back reference and a close take one step for
-/// each capture that they pass, not for each entry: `links[2i]` is the entry that closes the named capture that a
-/// back reference after entry `i` sees first, and `links[2i + 1]` is the entry that opens the capture that is open
-/// after entry `i`. `None` is for none.
+/// The capture log. It uses the buffer of the caller while the log fits, then memory of its own.
+///
+/// Each entry has two links, which only the matcher uses. With them, a back reference and a close take one step for
+/// each capture that they pass, not for each entry:
+/// - `links[2i]` is the entry that closes the named capture that a back reference after entry `i` sees first.
+/// - `links[2i + 1]` is the entry that opens the capture that is open after entry `i`.
+///
+/// A link is `None` when there is no such entry.
 const Caps = struct {
     buf: []i64,
     len: usize,
@@ -196,7 +199,7 @@ const Caps = struct {
         self.len += 1;
     }
 
-    /// The link `k` after the first `n` entries.
+    /// Returns the link `k` (0 or 1) of the last of the first `n` entries, or `None` when `n` is 0.
     inline fn link(self: *const Caps, n: usize, k: usize) u32 {
         return if (n == 0) None else self.links[(n - 1) * 2 + k];
     }
@@ -208,20 +211,20 @@ const Caps = struct {
         self.links[i * 2 + 1] = @intCast(i);
     }
 
-    /// Closes the capture that is open. The entry keeps the index of the entry that opened it in `aux`.
+    /// Closes the capture that is open. The new entry keeps in `aux` the index of the entry that opened the capture.
     fn close(self: *Caps, at: usize) !void {
         const i = self.len;
         const o = self.link(i, 1);
         if (o == None) return error.BadProgram;
         try self.push(0, o, at);
         const e = self.buf[o * CapLen ..][0..CapLen];
-        // The captures inside are hidden now.
+        // From here on, the captures inside are hidden.
         self.links[i * 2] = if (e[0] == CapNamed) @intCast(i) else self.link(o, 0);
         self.links[i * 2 + 1] = self.link(o, 1);
     }
 
     /// Returns the input range of the capture named `name` that was closed last, among the first `n` entries.
-    /// As LPeg does, a capture that is closed hides the captures inside it, and a capture that is still open does
+    /// Like in LPeg, a capture that is closed hides the captures inside it, but a capture that is still open does
     /// not hide the captures before it and inside it.
     fn lastNamed(self: *const Caps, n: usize, name: i64) ?[2]usize {
         var c = self.link(n, 0);
@@ -283,17 +286,24 @@ fn unitLen(t: *cy.Thread) anyerror!C.Ret {
 /// `fn exec(prog [&]int, hay str, start int, mode int, out [&]int, caps [&]int, buffer_t int) -> []int`
 ///
 /// Matches `prog` at byte `start` of `hay`. With `MODE_SEARCH`, a failed match is tried again one code point later
-/// until the end of the input. `out[OUT_RES]` gets 1 for a match and 0 for none. `out` also gets the start and the
-/// end of the match and the number of entries in the capture log, which is in `caps`: three words an entry,
-/// `kind, aux, position`, where kind 0 closes the capture that is open and its `aux` is the index of the entry that
-/// opened it. When the log does not fit in `caps`, it is returned in a new slice (`buffer_t` is the type of its
-/// buffer) that the caller keeps for the next match; otherwise the result is empty and has no buffer. With
-/// `MODE_TRACK`, `out` also gets the farthest place where the match failed outside a predicate and the
-/// instructions that failed there. `out[OUT_RES]` is -1 when the stack is over `MaxStack`, -2 when the log is over
-/// `MaxCaptures` and -4 when the host asked the VM to stop.
+/// until the end of the input. `out[OUT_RES]` gets the result:
+/// - 1 for a match
+/// - 0 for no match
+/// - -1 when the stack is over `MaxStack`
+/// - -2 when the log is over `MaxCaptures`
+/// - -4 when the host asked the VM to stop
+///
+/// `out` also gets the start and the end of the match and the number of entries in the capture log. With
+/// `MODE_TRACK`, it also gets the farthest place where the match failed outside a predicate and the instructions that
+/// failed there.
+///
+/// The capture log is in `caps`. An entry has three words, `kind, aux, position`. Kind 0 closes the capture that is
+/// open, and its `aux` is the index of the entry that opened it. When the log does not fit in `caps`, it is returned
+/// in a new slice, which the caller keeps for the next match (`buffer_t` is the type of its buffer). Otherwise the
+/// result is empty and has no buffer.
 fn exec(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(cy.heap.Slice);
-    // An empty slice without a buffer, as `[]int{}` is.
+    // An empty slice without a buffer, like `[]int{}`.
     const words: *[4]u64 = @ptrCast(ret);
     words.* = .{ 0, 0, 0, 1 << 63 };
     const prog: []const i64 = spanWords(t.param(cy.heap.Span));
@@ -335,7 +345,7 @@ fn exec(t: *cy.Thread) anyerror!C.Ret {
         const ok: bool = run: while (true) {
             if (failed) {
                 failed = false;
-                // Back to the choice that was made last. The calls that were made after it are dropped.
+                // Go back to the choice that was made last. The calls that were made after it are dropped.
                 while (true) {
                     const e = stack.pop() orelse break :run false;
                     if (e.kind == .call) continue;
@@ -348,8 +358,8 @@ fn exec(t: *cy.Thread) anyerror!C.Ret {
             }
             steps += 1;
             if (steps % InterruptEvery == 0 and @atomicLoad(u8, t.c.interrupt, .acquire) != 0) {
-                // The host asked the VM to stop. The match ends without a result, and the caller loops so that its
-                // checkpoint stops the VM: the result must not be taken for a failed match.
+                // The host asked the VM to stop. The match ends without a result, and the caller must not take this for
+                // a failed match. The caller loops, so that its checkpoint stops the VM.
                 out[OUT_RES] = RES_INTERRUPT;
                 return C.RetOk;
             }
@@ -440,7 +450,7 @@ fn exec(t: *cy.Thread) anyerror!C.Ret {
                         if (!setMatch(set, d.cp)) break;
                         at += d.len;
                     }
-                    // The loop that this stands for fails on the set where it stops.
+                    // A span stands for a loop over the set, which would fail on the set where it stops.
                     if (track.on and npred == 0) track.fail(at, pc);
                     pc += 1;
                 },
@@ -486,7 +496,7 @@ fn exec(t: *cy.Thread) anyerror!C.Ret {
                     failed = true;
                 },
                 .fail_twice => {
-                    // The pattern of a `!p` matched: drop its choice, then fail where it started.
+                    // The pattern of a `!p` matched. Drop its choice, then fail where it started.
                     const e = stack.pop() orelse return error.BadProgram;
                     if (e.kind == .call) return error.BadProgram;
                     if (e.kind == .pred) npred -= 1;
@@ -565,7 +575,7 @@ fn exec(t: *cy.Thread) anyerror!C.Ret {
     if (caps.owned) {
         const n = caps.len * CapLen;
         if (n > caps_arg.len) {
-            // The whole buffer, so that the next match of the caller has room to grow.
+            // Return the whole buffer, so that the next match of the caller has room to grow.
             const slice = try t.heap.init_slice_undef(buffer_t, caps.buf.len, @sizeOf(i64));
             const dst = slice.items(i64);
             @memcpy(dst[0..n], caps.buf[0..n]);
@@ -579,7 +589,7 @@ fn exec(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// Whether `a` and `b` are the same code point under simple case folding, as `(?i)` of `regex` compares them.
+/// Whether `a` and `b` are the same code point under simple case folding, like `(?i)` of `regex` compares them.
 fn foldEq(a: u32, b: u32) bool {
     if (a == b) return true;
     var next = regex.foldNext(a);

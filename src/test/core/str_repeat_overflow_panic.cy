@@ -2,7 +2,7 @@ s := 'ab'
 _ = s.repeat(1 << 62)
 
 --cytest: panic
---panic: InvalidArgument
+--panic: Invalid argument.
 --
 --[trace]
 --@MainPath():2:5 main:

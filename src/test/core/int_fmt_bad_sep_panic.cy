@@ -1,10 +1,10 @@
 _ = 5.fmt(.dec, {sep=200})
 
 --cytest: panic
---panic: Invalid sep: 200, expected an ASCII rune
+--panic: Invalid sep 200. Expected an ASCII rune.
 --
 --[trace]
---core:1011:12 Int.fmt:
+--core:1016:12 Int.fmt:
 --    return int_fmt_config(self, format, config)
 --           ^
 --@MainPath():1:5 main:

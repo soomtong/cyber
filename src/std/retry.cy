@@ -22,11 +22,12 @@ use time
 --|     check_sites()!
 --| ```
 --| The result keeps the error set of the function: `retry.run(policy, |_| http.get(url))` is an
---| `http.Error!http.Response`. The waits use `time.sleep`: inside a fiber they suspend only that fiber, so the
---| retries of several fibers of a `scope` wait together, and a fiber that is cancelled while it waits ends there.
+--| `http.Error!http.Response`.
+--| The waits use `time.sleep`. Inside a fiber they suspend only that fiber, so the retries of several fibers of a
+--| `scope` wait together. A fiber that is cancelled while it waits ends there.
 
 --| How long to wait before each retry, and when to stop. Make one with `spaced`, `exponential` or `fixed`.
---| Without `times` or `up_to`, it does not stop.
+--| Without `times` or `up_to`, a policy does not stop.
 type Policy:
     -first     time.Duration
     -- The wait grows by this factor after each retry: 1 for `spaced` and `fixed`.
@@ -38,19 +39,19 @@ type Policy:
     -retries   ?int = none
     -limit     ?time.Duration = none
 
---| The same wait `d` before every retry, measured from the end of the last try.
+--| Returns a policy that waits `d` before every retry, measured from the end of the last try.
 fn spaced(d time.Duration) -> Policy:
     if d.is_negative():
         panic('Expected a wait of 0 or more, found %{d}.')
     return {first=d}
 
---| The wait `base` before the first retry, and twice the last wait before each next one: 100 ms, 200 ms, 400 ms
---| for `exponential(time.millis(100))`. Use `cap` to bound it.
+--| Returns a policy that waits `base` before the first retry, and twice the last wait before each next one.
+--| `exponential(time.millis(100))` waits 100 ms, then 200 ms, then 400 ms, and so on. Use `cap` to bound the wait.
 fn exponential(base time.Duration) -> Policy:
     return exponential(base, 2.0)
 
---| The wait `base` before the first retry, and `factor` times the last wait before each next one. A `factor`
---| below `1.0` or not finite panics. A wait that grows past about 95 years stays there.
+--| Returns a policy that waits `base` before the first retry, and `factor` times the last wait before each next one.
+--| A `factor` that is below `1.0` or not finite panics. A wait that grows past about 95 years stays there.
 fn exponential(base time.Duration, factor float) -> Policy:
     if base.is_negative():
         panic('Expected a wait of 0 or more, found %{base}.')
@@ -58,16 +59,16 @@ fn exponential(base time.Duration, factor float) -> Policy:
         panic('Expected a finite factor of 1.0 or more, found %{factor}.')
     return {first=base, factor=factor}
 
---| Tries that start every `d`, counted from the first try: a try that takes 300 ms of a 1 s period is followed
---| by a wait of 700 ms. A try that takes longer than `d` is followed by the next one at once, the starts that it
---| missed are skipped, and the try after that starts on the next multiple of `d` again, like Go's `time.Ticker`.
---| `d` of 0 panics.
+--| Returns a policy whose tries start every `d`, counted from the first try. A try that takes 300 ms of a 1 s period
+--| is followed by a wait of 700 ms.
+--| A try that takes longer than `d` is followed by the next one at once. The starts that it missed are skipped, and
+--| the try after that starts on the next multiple of `d` again, like Go's `time.Ticker`. `d` of 0 panics.
 fn fixed(d time.Duration) -> Policy:
     if d.is_negative() or d == time.nanos(0):
         panic('Expected a period of more than 0, found %{d}.')
     return {first=d, from_start=true}
 
---| At most `n` retries after the first try. `times(0)` does not retry.
+--| Returns a copy with at most `n` retries after the first try. `times(0)` does not retry.
 fn (&Policy) times(n int) -> Policy:
     if n < 0:
         panic('Expected a number of retries of 0 or more, found %{n}.')
@@ -75,7 +76,7 @@ fn (&Policy) times(n int) -> Policy:
     p.retries = n
     return p
 
---| No retry that would start later than `d` after the first try.
+--| Returns a copy with no retry that would start later than `d` after the first try.
 fn (&Policy) up_to(d time.Duration) -> Policy:
     if d.is_negative():
         panic('Expected a limit of 0 or more, found %{d}.')
@@ -83,7 +84,8 @@ fn (&Policy) up_to(d time.Duration) -> Policy:
     p.limit = d
     return p
 
---| No wait longer than `d` before jitter: the wait of `exponential` grows up to `d` and stays there.
+--| Returns a copy with no wait longer than `d` before jitter. The wait of `exponential` grows up to `d` and stays
+--| there.
 fn (&Policy) cap(d time.Duration) -> Policy:
     if d.is_negative():
         panic('Expected a cap of 0 or more, found %{d}.')
@@ -91,8 +93,9 @@ fn (&Policy) cap(d time.Duration) -> Policy:
     p.longest = d
     return p
 
---| Each wait is made shorter or longer at random by up to the fraction `f`: `jitter(0.2)` waits 80% to 120% of
---| the wait. Clients that fail together then do not retry together. `f` is `0.0` to `1.0`.
+--| Returns a copy that makes each wait shorter or longer at random by up to the fraction `f`, `0.0` to `1.0`.
+--| `jitter(0.2)` waits 80% to 120% of the wait. For `fixed`, `f` is a fraction of the period. Clients that fail
+--| together then do not retry together.
 --| The random numbers come from the thread's generator (`random.seed`).
 fn (&Policy) jitter(f float) -> Policy:
     if !(f >= 0.0 and f <= 1.0):
@@ -101,7 +104,7 @@ fn (&Policy) jitter(f float) -> Policy:
     p.spread = f
     return p
 
---| The wait before retry `n` (1 for the first retry), with `cap` and without jitter.
+--| Returns the wait before retry `n` (1 for the first retry), with `cap` and without jitter.
 fn (&Policy) delay(n int) -> time.Duration:
     if n < 1:
         panic('Expected a retry of 1 or more, found %{n}.')
@@ -113,14 +116,14 @@ fn (&Policy) delay(n int) -> time.Duration:
             return longest
     return d
 
---| Starts counting the retries of this policy now. `next` gives each wait.
+--| Returns a `Backoff` that counts the retries of this policy from now. Its `next` gives each wait.
 fn (&Policy) start() -> Backoff:
     now := time.monotonic()
     return {policy=self.*, started=now, last_start=now}
 
---| The retries of a `Policy` that started at a time: each `next` gives the wait before the next try, or `none`
---| when the policy gives up. `next` counts on the caller to wait that long before the next try. A loop of its own
---| uses it like `run` does:
+--| The retries of a `Policy`, counted from the call of `start`. Each `next` gives the wait before the next try, or
+--| `none` when the policy gives up. `next` counts on the caller to wait that long before the next try. Use it in a
+--| loop of your own, as `run` does:
 --| ```cy
 --| b := policy.start()
 --| while:
@@ -135,11 +138,11 @@ type Backoff:
     -policy     Policy
     -count      int = 0
     -started    time.Duration
-    -- The planned start of the last try, on the beat of `fixed`: the first try starts at `start`.
+    -- The planned start of the last try. With `fixed`, it is on the beat. The first try starts at `start`.
     -last_start time.Duration
 
---| The wait before the next try, or `none` when the policy gives up: after `times` retries, or when the try
---| would start later than `up_to` after `start`.
+--| Returns the wait before the next try, or `none` when the policy gives up. The policy gives up after `times`
+--| retries, or when the try would start later than `up_to` after `start`.
 fn (&&Backoff) next() -> ?time.Duration:
     if self.policy.retries |n|:
         if self.count >= n:
@@ -153,13 +156,13 @@ fn (&&Backoff) next() -> ?time.Duration:
         if beat > now:
             wait = beat - now
         else:
-            -- The try took longer than the period. The next one starts now, and the beat that has passed last is
-            -- kept, so the one after it is on the beat again.
+            -- The try took longer than the period. The next try starts now. The last beat that has passed is kept, so
+            -- the try after the next one is on the beat again.
             missed := math.floor(wait_ns(now - beat) / wait_ns(d))
             beat = beat + d * int(missed)
             wait = time.nanos(0)
     if self.policy.spread > 0.0 and d > time.nanos(0):
-        -- Up to `spread` of the wait sooner or later. A start that would be before now is now.
+        -- Move the start sooner or later by up to `spread` of `d`. A start that would be before now becomes now.
         shift := wait_ns(d) * random.uniform(-self.policy.spread, self.policy.spread)
         wait = dur_ns(wait_ns(wait) + shift)
     if self.policy.limit |limit|:
@@ -169,11 +172,11 @@ fn (&&Backoff) next() -> ?time.Duration:
     self.last_start = if (self.policy.from_start) beat else now + wait
     return wait
 
---| The number of waits that `next` gave.
+--| Returns the number of waits that `next` gave.
 fn (&Backoff) retries() -> int:
     return self.count
 
---| The time since `start`.
+--| Returns the time since `start`.
 fn (&Backoff) elapsed() -> time.Duration:
     return time.monotonic() - self.started
 
@@ -191,8 +194,8 @@ fn run(policy Policy, op &OpaqueFunc[fn() -> %E!%T]) -> E!T:
             continue
         return res
 
---| Like `run`, but only an error for which `when` returns `true` is tried again. Another error is returned at
---| once. `when` takes an error of the set of `op`, so a name that `op` does not return is a compile error.
+--| Calls `op` like `run`, but tries again only after an error for which `when` returns `true`. Another error is
+--| returned at once. `when` takes an error of the set of `op`, so a name that `op` does not return is a compile error.
 --| ```cy
 --| res := retry.run_if(policy, |_| http.get(url), |err| err == .TimedOut)!
 --| ```
@@ -207,8 +210,8 @@ fn run_if(policy Policy, op &OpaqueFunc[fn() -> %E!%T], when &OpaqueFunc[fn(E) -
             continue
         return res
 
---| Calls `op`, and again after each wait of `policy` while it succeeds. Returns the first error, or nothing when
---| the policy stops: `times(n)` calls `op` `n + 1` times. The result has the error set of `op`.
+--| Calls `op`, and calls it again after each wait of `policy` while it succeeds. Returns the first error, or nothing
+--| when the policy stops. `times(n)` calls `op` `n + 1` times. The result has the error set of `op`.
 --| ```cy
 --| retry.repeat(retry.fixed(time.minutes(5)).up_to(time.hours(1)), |_|)!:
 --|     print(check(url)!)

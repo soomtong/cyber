@@ -37,8 +37,8 @@ fn parse_base(text str) -> ?Base:
             eprint('Choose the base of the numbers, `bin` or `dec`, found `%{text.trim()}`.')
             return none
 
--- Prints the number in `text`, written in `base`, in the other base. Whether it was a number, after saying what is
--- wrong with it when it was not.
+-- Prints the number in `text`, which is written in `base`, in the other base. Returns whether `text` was a number, and
+-- says what is wrong with it when it was not.
 fn convert(text str, base Base) -> bool:
     digits := text.trim()
     n := int.parse(digits, base.format()) !else |err|:

@@ -18,7 +18,7 @@ h2 := h
 print(takep(P{p=&h.xs[0], k=1}, grow(h2)))
 
 --cytest: error
---CompileError: An argument borrows `h.xs[0]` behind a reference, and a later argument of this call could change the place before this call gets the borrow. Compute that argument in a statement before this one.
+--CompileError: An argument borrows `h.xs[0]` behind a reference, but a later argument of this call could change the place before the call gets the borrow. Compute that argument in a statement before this one.
 --
 --@MainPath():18:17:
 --print(takep(P{p=&h.xs[0], k=1}, grow(h2)))

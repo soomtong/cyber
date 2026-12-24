@@ -1,9 +1,10 @@
 --| Parsing expression grammars: patterns with rules that call each other, for input that a regular expression
---| can not describe, such as nested brackets. The syntax is that of the `re` module of LPeg, and `'text'i` matches
+--| cannot describe, such as nested brackets. The syntax is that of the `re` module of LPeg, and `'text'i` matches
 --| the text in any case.
---| A choice `a / b` is ordered: when `a` matches, `b` is not tried. Repetitions take all they can and do not give back.
---| Matching is by Unicode code point, offsets are in bytes.
---| A grammar backtracks, so there is no bound on the time of a match as there is for `regex`.
+--| A choice `a / b` is ordered: when `a` matches, `b` is not tried. A repetition takes all it can and gives nothing
+--| back.
+--| Matching is by Unicode code point. Offsets are in bytes.
+--| A grammar backtracks, so the time of a match has no bound. The time of a search with `regex` has one.
 --| Sample usage:
 --| ```cy
 --| use peg
@@ -41,14 +42,19 @@ const MaxStack = 100000
 --| A match stops when it has more captures than this: `parse` returns `error.TooBig`, the other functions panic.
 const MaxCaptures = 1000000
 
---| The errors of `peg.compile`. `Syntax`: the grammar is malformed, is not valid UTF-8, calls a rule that is not
---| defined, is left recursive or repeats something that can match nothing. `TooBig`: the grammar is over `MaxInsts`.
+--| The errors of `peg.compile`.
+--| - `Syntax`: the grammar is malformed, is not valid UTF-8, calls a rule that is not defined, is left recursive or
+--|   repeats something that can match nothing.
+--| - `TooBig`: the grammar is over `MaxInsts`, or it repeats too many times.
 type Error error:
     case Syntax
     case TooBig
 
---| The errors of `Peg.parse`. `NoMatch`: the grammar does not match or stops before the end of the input.
---| `TooDeep`: the match is over `MaxStack`. `TooBig`: the match is over `MaxCaptures`.
+--| The errors of `Peg.parse`.
+--| - `NoMatch`: the grammar does not match or stops before the end of the input.
+--| - `TooDeep`: the match is over `MaxStack`.
+--| - `TooBig`: the match is over `MaxCaptures`.
+--|
 --| A function that compiles and parses can return `(peg.Error || peg.ParseError)!T`.
 type ParseError error:
     case NoMatch
@@ -56,7 +62,7 @@ type ParseError error:
     case TooBig
 
 --| Where and why compiling or `parse` failed. `pos` is a byte offset into the grammar or the input.
---| `line` and `col` start at 1, `col` counts bytes.
+--| `line` and `col` start at 1, and `col` counts bytes.
 --| After `parse`, `expected` has what the grammar could have matched at `pos`, as written in the grammar.
 type Diag:
     msg      str = ''
@@ -162,12 +168,14 @@ const NBackref = 11  -- a: name
 #[bind]
 -fn exec(prog [&]int, hay str, start int, mode int, out [&]int, caps [&]int, buffer_t int) -> []int
 
--- The length of the unit of input at byte `i` as the matcher counts it, 1 at the end so that a search moves on.
+-- Returns the length in bytes of the unit of input at byte `i`, as the matcher counts units. The length is 1 at the end
+-- of the input, so that a search moves on.
 #[bind]
 -fn unit_len(hay str, i int) -> int
 
 --| Compiles a grammar. Returns `error.Syntax` for a grammar that is malformed, calls a rule that is not defined,
---| is left recursive or repeats something that can match nothing, and `error.TooBig` for one that is over `MaxInsts`.
+--| is left recursive or repeats something that can match nothing. Returns `error.TooBig` for a grammar that is over
+--| `MaxInsts` or repeats too many times.
 fn compile(grammar str) -> Error!Peg:
     var diag Diag = {}
     return compile(grammar, &&diag)
@@ -207,7 +215,8 @@ fn (&Peg) source() -> str:
 -fn new_run() -> Run:
     return Run{out=[]int(OutLen, 0), caps=[]int(192, 0)}
 
--- Runs the program. A capture log that does not fit in `r.caps` comes back in a bigger slice, which is kept.
+-- Runs the program. When the capture log does not fit in `r.caps`, `exec` returns the log in a bigger slice, which
+-- replaces `r.caps`.
 -fn (&Peg) run(s str, start int, mode int, r &&Run) -> int:
     while:
         grown := exec(self.prog.span(), s, start, mode, r.out.span(), r.caps.span(), type.id(RawBuffer[byte]))
@@ -342,8 +351,9 @@ fn (&Peg) find_all(s str) -> []Capture:
     self.scan(s, &&ranges, &&res, true)
     return res
 
--- Finds the matches of `find_all`: the start and the end of each in `ranges`, and its tree in `trees` when
--- `want_trees`. The trees are left out when only the places are needed, as they cost a string for each capture.
+-- Finds the matches of `find_all`. Adds the start and the end of each match to `ranges`, and its tree to `trees` when
+-- `want_trees` is true. A caller that needs only the places leaves the trees out, because they cost a string for each
+-- capture.
 -fn (&Peg) scan(s str, ranges &&[]int, trees &&[]Capture, want_trees bool):
     r := new_run()
     at := 0
@@ -373,8 +383,13 @@ fn (&Peg) replace(s str, repl str) -> str:
     return s
 
 --| Returns `s` with every match replaced by `repl`.
---| In `repl`, `$0` stands for the match, `$1` and `${1}` for its first capture, `$name` and `${name}` for the first
---| capture with that name, and `$$` for a `$`. A capture that does not exist gives nothing.
+--| In `repl`:
+--| - `$0` stands for the match.
+--| - `$1` and `${1}` stand for its first capture.
+--| - `$name` and `${name}` stand for the first capture with that name.
+--| - `$$` stands for a `$`.
+--|
+--| A capture that does not exist gives nothing.
 fn (&Peg) replace_all(s str, repl str) -> str:
     plain := repl.index('$') == none
     var ranges []int = {}
@@ -398,9 +413,9 @@ fn (&Peg) replace(s str, repl &OpaqueFunc[fn(&Capture) -> str]) -> str:
         return s[0..c.start] + repl.*(&c) + s[c.end..]
     return s
 
---| Returns `s` with every match replaced by what `repl` returns for it: the capture of the whole match, with the
---| captures inside it. The text that `repl` returns is taken as it is: `$` has no meaning in it. `repl` is called
---| once for each match, from left to right.
+--| Returns `s` with every match replaced by what `repl` returns for it.
+--| `repl` gets the capture of the whole match, with the captures inside it. The text that `repl` returns is taken as it
+--| is: `$` has no meaning in it. `repl` is called once for each match, from left to right.
 fn (&Peg) replace_all(s str, repl &OpaqueFunc[fn(&Capture) -> str]) -> str:
     var ranges []int = {}
     var trees []Capture = {}
@@ -704,7 +719,7 @@ fn (&Capture) expand(repl str) -> str:
     sets    []int = {}
     names   []str = {}
     strs    []str = {}
-    -- The names of the rules that are called, by call.
+    -- For each call, the name of the rule that it calls.
     calls   []str = {}
     rules   []str = {}
     roots   []int = {}
@@ -713,9 +728,10 @@ fn (&Capture) expand(repl str) -> str:
     insts   []int = {}
     exp_pc  []int = {}
     exp_txt []str = {}
-    -- The instructions that call a rule, to patch.
+    -- The instructions that call a rule. `gen_all` sets their targets once every rule has an address.
     fixes   []int = {}
-    -- Nodes visited by `gen`, to stop a grammar that repeats nothing a great many times.
+    -- The number of nodes that `gen` has visited. The limit on it stops a grammar that repeats an empty pattern a great
+    -- many times.
     work    int = 0
     -- Set by `parse_percent` for a class such as `%D` outside brackets.
     negated bool = false
@@ -809,7 +825,7 @@ fn (&&Builder) build() -> Error!void:
             self.pos += 2
             self.rules.append(name)
             self.rule_at.append(at)
-            -- The place of the root is kept before the rule is parsed, for the order of the rules.
+            -- Reserve the place of the root before the rule is parsed, so that the roots keep the order of the rules.
             self.roots.append(-1)
             idx := self.roots.len() - 1
             self.roots[idx] = self.parse_alt()!
@@ -1058,7 +1074,8 @@ fn (&&Builder) parse_literal() -> Error!Lit:
         self.pos += 1
     return Lit{a=start, b=self.lits.len() - start}
 
--- Turns the bytes of `lit`, the last literal in `lits`, into code points, for a literal `'..'i` that ignores case.
+-- Turns the bytes of `lit` into code points, for a literal `'..'i` that ignores case. `lit` must be the last literal in
+-- `lits`.
 fn (&&Builder) fold_literal(lit Lit, from int) -> Error!int:
     var buf []byte = {}
     for 0..lit.b |i|:
@@ -1460,7 +1477,8 @@ fn (&&Builder) gen(n int) -> Error!void:
             if node.c == -1:
                 if self.nodes[node.a].kind == NSet:
                     span := self.emit(OpSpan, HeaderLen + self.lits.len() + self.nodes[node.a].a, 0)!
-                    -- Where it stops, the set was expected, as in the loop that it stands for.
+                    -- The span stands for a loop over the set. Where the span stops, the set was expected, as it would
+                    -- be in that loop.
                     self.expects(span, self.text_of(node.a))
                 else:
                     choice := self.emit(OpChoice, 0, 0)!

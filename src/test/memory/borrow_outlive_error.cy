@@ -6,7 +6,7 @@ if true:
 print(ref.*)
 
 --cytest: error
---CompileError: `ref` can not outlive `b`.
+--CompileError: `ref` cannot outlive `b`.
 --
 --@MainPath():5:11:
 --    ref = &b

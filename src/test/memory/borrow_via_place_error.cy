@@ -13,7 +13,7 @@ if true:
 print(p.*)
 
 --cytest: error
---CompileError: `p` can not outlive `h`.
+--CompileError: `p` cannot outlive `h`.
 --
 --@MainPath():12:9:
 --    p = &hr.b

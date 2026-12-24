@@ -44,7 +44,7 @@ fn (&&Ring[]) push(v T) -> ?T:
 -- `ring[0]` is the oldest item.
 fn (&Ring[]) @index(i int) -> T:
     if i < 0 or i >= self.items.len():
-        panic('Out of bounds index: %{i}')
+        panic('The index %{i} is out of bounds.')
     return self.items[(self.start + i) % self.items.len()]
 
 fn (&Ring[]) iterator() -> int:
@@ -56,7 +56,8 @@ fn (&Ring[]) next(i &int) -> ?T:
     i.* += 1
     return self[i.* - 1]
 
--- The last lines, and the numbers at their ends with a sum that follows them as they come and go.
+-- The last lines, and the last numbers that lines ended with. `sum` is kept equal to the sum of these numbers as they
+-- come and go.
 type Tail:
     lines  Ring[str]
     window Ring[float]

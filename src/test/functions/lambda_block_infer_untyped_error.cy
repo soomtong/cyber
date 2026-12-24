@@ -9,7 +9,7 @@ print(map([]int{1, 2}, |x|)):
     return none
 
 --cytest: error
---CompileError: Can not infer the result type of the lambda: its `return` values (`none`, `{...}`, `.name`) need a target type. Declare the types of the lambda (`fn(x T) -> U:`).
+--CompileError: Cannot infer the result type of the lambda. Its `return` values (`none`, `{...}`, `.name`) need a target type. Declare the types of the lambda (`fn(x T) -> U:`).
 --
 --@MainPath():8:24:
 --print(map([]int{1, 2}, |x|)):

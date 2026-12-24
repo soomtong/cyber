@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.15-dev 775-1862a55</div>
+    <div class="sub-title">v0.5.15-dev 781-87c4696</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -2524,15 +2524,15 @@ print(arr[1..=2])   --> {2, 3}
 <p><code>a[i..=j]</code> includes the end: it is <code>a[i..j+1]</code>. A decreasing range (<code>..></code>, <code>..>=</code>) cannot be a slice index.</p>
 <p>A range outside a slice index or a <code>for</code> loop is a <code>Range{start, end}</code> value with an exclusive end. For example, <code>0..=3</code> is <code>Range{start=0, end=4}</code>. A decreasing range is only allowed in a <code>for</code> loop.</p>
 <p><code>r.within(n)</code> gives the range within a length <code>n</code>: an end of <code>int.max</code> becomes <code>n</code>, and a start or an end past <code>n</code> panics. <code>r.step_by(k)</code> iterates every <code>k</code>th value of a <code>Range</code> (see <a href="#for-range" title=""><code>for</code> range</a>).</p>
-<p>Any operation that resizes a sub-slice, such as <code>append</code>, <code>insert</code> or <code>remove</code>, clones the underlying buffer. The sub-slice then no longer points to the same elements as the original slice:</p>
+<p>An operation that grows a sub-slice, such as <code>append</code> or <code>insert</code>, clones the underlying buffer, and so does <code>remove</code> for any element but the last. The sub-slice then no longer points to the same elements as the original slice. <code>size_down</code>, <code>pop</code> and <code>clear</code> only make the sub-slice shorter, so they do not clone it:</p>
 <pre><code class="language-cy">arr := []int{1, 2, 3}
 slice := arr[0..1]
 slice[0] = 100
-print('%{arr[0]} %{slice[0]')   --> 100 100
+print('%{arr[0]} %{slice[0]}')   --> 100 100
 
 slice += 4
 slice[0] = 101
-print('%{arr[0]} %{slice[0]')   --> 100 101
+print('%{arr[0]} %{slice[0]}')   --> 100 101
 </code></pre>
 <p>A method that changes the elements of a sub-slice in place changes them in the original slice. Sorting a sub-slice sorts that part of the original:</p>
 <pre><code class="language-cy">var xs []int = {9, 5, 7, 1, 3}
@@ -6173,7 +6173,8 @@ Compute what the change needs first (<code>n := x[0]</code>, then <code>h.c = Ch
 <li>A borrow of a list or map element records the list or the map (<code>h.m</code> for <code>h.m[k]</code>), because the list or the map moves
 its elements when it grows.</li>
 <li>A span that a <code>scope</code> method returns records its receiver: <code>take(g.xs.span())</code> records <code>g.xs</code> while <code>take</code> runs. So
-does <code>take(g.xs)</code>, which lends the list to a <code>[&]T</code> parameter.</li>
+does <code>take(g.xs)</code>, which lends the list to a <code>[&]T</code> parameter, and <code>one(&g.xs.span()[0])</code>, which borrows an element
+of the span.</li>
 </ul>
 <p>A borrow inside an argument is recorded as well:</p>
 <ul>
@@ -6223,6 +6224,19 @@ This applies to the value itself (<code>usew(if (c) W{p=&h.*} else W{p=h})</code
 (<code>(if (c) W{p=&h.*} else W{p=h}).walk()</code>). They are the compile error 'An argument borrows <code>h.*</code> behind a reference
 through an <code>if</code> or <code>switch</code> expression, <code>?else</code> or <code>!else</code>. The call cannot check such a borrow while it runs. Keep
 the value in a local first (<code>w := ...</code>), then pass it.' A local records it (see below).</p>
+</li>
+<li><p>To record an element of a span, the call reads the reference on the way to it once more. A reference that is read with
+a call, a computed index (<code>one(&h.es[i - 1].r.xs.span()[0])</code>), a key that owns memory such as a <code>str</code> that is not a
+constant (<code>one(&g.m[s].xs.span()[0])</code>), or a key with its own <code>hash</code> or <code>==</code> cannot be read twice. It is the compile
+error '<code>g.m[s].xs.span()[0]</code> borrows a place behind a reference that is read with a call, a computed index or a map
+key, so the borrow cannot be checked while it is used. Keep the reference in a local first (<code>n := ...</code>), then borrow
+through it.' With <code>n := g.m[s]</code>, <code>one(&n.xs.span()[0])</code> works.</p>
+</li>
+<li><p>Code of the program that runs after an element of a span was borrowed, but before the call starts, could change the
+place. <code>two(&g.xs.span()[0], m[K{k=1}])</code> with a <code>hash</code> in <code>K</code> is the compile error 'A value borrows <code>g.xs</code> behind a
+reference, but a later index or argument could change the place before the borrow is used. Compute that index or
+argument in a statement before this one.' What the code really changes does not matter. Besides a call of a function,
+the code that counts is listed <a href="#code-that-can-change-a-borrowed-place" title="">below</a>.</p>
 </li>
 </ul>
 <p>A loop over such a branch value records what its branches borrow while the loop runs
@@ -6327,6 +6341,8 @@ first. <code>r, k := &h.xs[0], grow(h2)</code>, <code>r, h2.xs = &h.xs[0], {}</c
 before the local that keeps the borrow is checked. Take the borrow in a statement of its own, or after that call.'</p>
 <ul>
 <li>A <code>scope</code> call that borrows such a place counts like the borrow: <code>r, k := first(&h), grow(h2)</code> is the same error.</li>
+<li>A later expression that runs code of the program without a visible call counts too, such as <code>str(d)</code> in
+<code>p, n := &h.xs[0], str(d)</code> (see <a href="#code-that-can-change-a-borrowed-place" title="">below</a>).</li>
 <li>A call that takes the borrow as an argument (<code>first(&h.xs)</code>) records it while it runs, so that is fine.</li>
 <li>Only one branch of an <code>if</code> or <code>switch</code> expression or of <code>?else</code> runs, so a call in one branch does not come after
 a borrow of another (<code>r := if (c) &h.xs[0] else first(&h)</code> works).</li>
@@ -6362,6 +6378,19 @@ local first (<code>v := first(&g.xs).*</code>) when the rest of the statement ch
 </ul>
 <p>To change the value anyway, read what the loop needs into a local first (<code>xs := h.xs</code> copies it), or change it after the
 loop ends.</p>
+<a href="#memory">^topic</a>
+<h4 id="code-that-can-change-a-borrowed-place">Code that can change a borrowed place. <a href="#code-that-can-change-a-borrowed-place">#</a></h4>
+<p>Some expressions run code of the program although they do not look like a call of a function. After a borrow in the same
+statement they are compile errors as described above, because that code could change the borrowed place:</p>
+<ul>
+<li>A map lookup with a key type that has its own <code>hash</code> or <code>==</code>: <code>m[K{k=1}]</code>.</li>
+<li>An <code>@init</code>, <code>@index</code> or <code>@index_addr</code> of the program: <code>C(5)</code>, <code>c[0]</code>.</li>
+<li><code>==</code> of an option, a choice or a struct that holds a type with its own <code>==</code>: <code>a == b</code> of two <code>?U</code>.</li>
+<li><code>str(x)</code> of a type that implements <code>Display</code>, and a <code>Set[K]{...}</code> whose elements have their own <code>hash</code>.</li>
+<li>A copy of a value that has its own <code>@copy</code>, or that holds such a value in a field, in the payload of an option, a
+choice or a result, or in an element of a <code>[N]T</code>. A copy of a reference or a list does not run <code>@copy</code>.</li>
+</ul>
+<p>Move the value to a statement before the borrow: <code>n := m[K{k=1}]</code>, then <code>two(&g.xs.span()[0], n)</code>.</p>
 <a href="#memory">^topic</a>
 <h3 id="cycle-detection">Cycle detection. <a href="#cycle-detection">#</a></h3>
 <p>When shared references form a reference cycle, it is a runtime error. The cycle is found when the program ends. The
@@ -8729,7 +8758,7 @@ print('%{d.size} bytes from %{d.host}:%{d.port}')
 </code></pre>
 <p>A datagram longer than <code>buf</code> is cut to it, and 65535 bytes hold any. Over IPv4 one of more than 65507 bytes cannot be sent (<code>error.InvalidArgument</code>).</p>
 <p><code>send_to</code> uses the first address of a name that has the version of the socket (IPv4 or IPv6). An IPv6 socket sends to an IPv4 address as <code>::ffff:a.b.c.d</code>. An IPv4 socket has no way to an IPv6 address (<code>error.HostNotFound</code>). Broadcast to <code>255.255.255.255</code> is allowed.</p>
-<p>A name in <code>udp_bind</code> binds its first address only. <code>'localhost'</code> is often <code>::1</code>, which a datagram to <code>127.0.0.1</code> does not reach, so bind <code>'127.0.0.1'</code>.</p>
+<p>A name in <code>udp_bind</code> binds only the first of its addresses that can be bound. <code>'localhost'</code> is often <code>::1</code>, which a datagram to <code>127.0.0.1</code> does not reach, so bind <code>'127.0.0.1'</code>.</p>
 <a href="#modules">^topic</a>
 <h3 id="ip-addresses">IP addresses. <a href="#ip-addresses">#</a></h3>
 <p><code>net.parse_ip(text)</code> reads an IPv4 address (<code>192.0.2.1</code>) or an IPv6 address (<code>2001:db8::1</code>, <code>::ffff:192.0.2.1</code>) into a <code>net.IpAddr</code>, as Go's <code>netip.ParseAddr</code> and Python's <code>ipaddress.ip_address</code>. A part with a leading zero (<code>01.2.3.4</code>), a zone (<code>fe80::1%eth0</code>) and anything else are <code>error.InvalidArgument</code>. <code>text()</code> and <code>str(ip)</code> write the address back in the short form of RFC 5952: lower case, with the longest run of zero groups as <code>::</code>.</p>
@@ -9568,7 +9597,7 @@ glob.match('*', '.env')                             --> false
 <li><code>*</code> is any run of characters but <code>/</code>, and <code>?</code> one character but <code>/</code>.</li>
 <li><code>[a-z]</code> is one character of a set, and <code>[!a-z]</code> or <code>[^a-z]</code> is one that is not in it. A <code>]</code> right after the <code>[</code> is in the set. There is no <code>\</code> inside the brackets.</li>
 <li><code>{cy,zig}</code> is one of the choices, and a choice can hold the other forms. Braces without a comma (<code>{a}</code>) and a <code>[</code> or <code>{</code> without its end are plain text. <code>glob.expand_braces(pattern)</code> writes the choices out.</li>
-<li><code>**</code> as a whole part is any number of directories, including none. At the end (<code>logs/**</code>) it gives everything below, including files.</li>
+<li><code>**</code> as a whole part is any number of directories, including none. At the end (<code>logs/**</code>) it gives everything below, including files, and <code>logs</code> itself.</li>
 <li><code>\</code> makes the next character plain: <code>\*</code> is a <code>*</code>. On Windows <code>\</code> is a <code>/</code> instead, as in Python. <code>[*]</code> is a plain <code>*</code> and <code>[{]</code> a plain <code>{</code> on every system. <code>glob.match_name</code>, which reads one name, keeps <code>\</code> as an escape on Windows too.</li>
 <li><code>/</code> separates the parts of a pattern, on Windows too, and the paths that <code>glob.glob</code> gives there have <code>/</code>. <code>C:/</code> is a root on Windows. <code>C:</code> without a <code>/</code> and UNC paths (<code>//server/share</code>) are not roots.</li>
 <li>A wildcard does not match a <code>.</code> at the start of a name, so <code>*</code> leaves out hidden files as <code>ls</code> and bash do. Write the <code>.</code> to match them (<code>.*</code>, <code>**/.env</code>).</li>
@@ -9880,7 +9909,7 @@ res := retry.run(policy, |_| http.get(url, {timeout=time.seconds(3)}))!
 <li><code>times(n)</code>: at most <code>n</code> retries after the first try. <code>times(0)</code> does not retry.</li>
 <li><code>up_to(d)</code>: no retry that would start later than <code>d</code> after the first try. It does not stop a try that is running, so bound each try with a timeout of its own (<code>http.get(url, {timeout=...})</code>).</li>
 <li><code>cap(d)</code>: no wait longer than <code>d</code> before jitter.</li>
-<li><code>jitter(f)</code>: each wait is made shorter or longer at random by up to the fraction <code>f</code> (<code>0.0</code> to <code>1.0</code>), so that clients that failed together do not retry together. The random numbers come from the generator of the thread (<code>random.seed</code>).</li>
+<li><code>jitter(f)</code>: each wait is made shorter or longer at random by up to the fraction <code>f</code> (<code>0.0</code> to <code>1.0</code>), so that clients that failed together do not retry together. For <code>fixed</code>, <code>f</code> is a fraction of the period. The random numbers come from the generator of the thread (<code>random.seed</code>).</li>
 </ul>
 <p>Without <code>times</code> or <code>up_to</code> a policy does not give up. <code>spaced(time.nanos(0))</code> without them tries again at once for as long as the function fails.</p>
 <p><code>policy.delay(n)</code> returns the wait before retry <code>n</code> with <code>cap</code> and without jitter: <code>retry.exponential(time.millis(100)).delay(3)</code> is 400 ms. Retries count from 1, so <code>delay(0)</code> panics with 'Expected a retry of 1 or more, found 0.' A wait of <code>exponential</code> that grows past about 95 years stays there.</p>
@@ -10960,7 +10989,7 @@ fn largest(a %T, b T) -> T
 > .which xs.sort()
 fn (&Slice[]) sort()
   one of 2 overloads
-  at core:1636:1
+  at core:2121:1
   Sorts in ascending order with `<`. The element type needs a `<` operator.
 > .which xs
 xs []int

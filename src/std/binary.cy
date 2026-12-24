@@ -166,7 +166,7 @@ type Reader:
     --| The index of the next byte to read.
     pos   int = 0
 
-fn Reader :: @init(data []byte) -> Self:
+fn Reader::@init(data []byte) -> Self:
     return Reader{data=data}
 
 --| Returns the next number of type `T`.

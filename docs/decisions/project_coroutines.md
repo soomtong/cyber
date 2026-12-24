@@ -421,7 +421,7 @@ void cl_vm_abandon(CLVM* vm);
 단계 4의 일부다. 사용자 지시로 단계 1에 이어 구현했다. 도구 여러 개를 먼저 시작해 두고 먼저 끝난 것부터 받는 스크립트를
 쓸 수 있다.
 
-- `fn Future :: wait_any(futures [&]Future[%T]) -> int`는 먼저 끝난 Future의 인덱스를 준다. 여럿이면 목록에서 앞선
+- `fn Future::wait_any(futures [&]Future[%T]) -> int`는 먼저 끝난 Future의 인덱스를 준다. 여럿이면 목록에서 앞선
   것이다. 같은 `T`만 섞는다.
 - 목록에 spawn Future가 하나라도 있으면 `await`처럼 VM 안에서 기다린다(큐의 스레드 작업을 돌리며 spin). 이때 호스트
   Future만 기다리는 탈출은 하지 않는다. 호스트가 완료시키지 않고 resume하면 호스트 쪽 busy loop가 되기 때문이다.

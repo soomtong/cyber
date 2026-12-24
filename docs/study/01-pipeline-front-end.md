@@ -1502,7 +1502,7 @@ type Policy:
     cap   int
     tries int
 
-fn Policy :: base(n int) -> Policy:
+fn Policy::base(n int) -> Policy:
     return {cap = n, tries = 1}
 
 fn (&Policy) with_cap(n int) -> Policy:

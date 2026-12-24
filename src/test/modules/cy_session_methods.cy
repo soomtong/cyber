@@ -28,7 +28,7 @@ fn (&V) twice() -> float:
 '''))
 t.eq('`float` 104.0', run(&vm, 'v.twice()'))
 t.eq('', run(&vm, '''
-fn V :: make() -> V:
+fn V::make() -> V:
     return V{x=1}
 '''))
 t.eq('`float` 102.0', run(&vm, 'V.make().twice()'))
@@ -44,8 +44,8 @@ t.eq('`float` 1.0', run(&vm, 'v.later()'))
 
 -- A constant and a function template of the type.
 t.eq('', run(&vm, '''
-const V :: K = 7
-fn V :: gen[T Any](x T) -> T:
+const V::K = 7
+fn V::gen[T Any](x T) -> T:
     return x
 '''))
 t.eq('`int` 10', run(&vm, 'V.K + V.gen[int](3)'))
@@ -142,8 +142,8 @@ use math
 type Num = int
 global g int = 3
 '''))
-t.eq('CompileError: Cannot declare `sub` for `helper`: `helper` is not a type. A method `fn (&T) name()` or a member `fn T :: name()` is declared for a type of this module.', run(&vm, '''
-fn helper :: sub() -> int:
+t.eq('CompileError: Cannot declare `sub` for `helper`: `helper` is not a type. A method `fn (&T) name()` or a member `fn T::name()` is declared for a type of this module.', run(&vm, '''
+fn helper::sub() -> int:
     return 2
 '''))
 t.assert(run(&vm, '''
@@ -151,7 +151,7 @@ fn (&g) sub() -> int:
     return 2
 ''').starts_with('CompileError: Cannot declare `sub` for `g`: `g` is not a type.'))
 t.eq('CompileError: Cannot declare `sub` for `math`: `math` belongs to another module. A method or a member of a type is declared in the module that declares the type.', run(&vm, '''
-fn math :: sub() -> int:
+fn math::sub() -> int:
     return 2
 '''))
 t.eq('CompileError: Cannot declare this for a type alias. Declare it for the type itself.', run(&vm, '''
@@ -273,9 +273,9 @@ fn (&Box[]) get() -> T:
 t.eq('`int` 3', run(&vm, 'b.get()'))
 -- A type function and a constant of the template.
 t.eq('', run(&vm, '''
-fn Box[] :: make(v T) -> Box[T]:
+fn Box[]::make(v T) -> Box[T]:
     return Box[T]{val=v}
-const Box[] :: zero = 0
+const Box[]::zero = 0
 '''))
 t.eq('`int` 9', run(&vm, 'Box[int].make(9).get() + Box[int].zero'))
 t.assert(run(&vm, '''

@@ -58,7 +58,7 @@ bool loader(CLVM* vm, CLSym* mod, CLBytes uri, CLLoaderResult* res) {
             "type MyNode:\n"
             "  data float\n"
             "\n"
-            "#[bind] fn MyNode :: @init() -> MyNode\n"
+            "#[bind] fn MyNode::@init() -> MyNode\n"
             "#[bind] fn (&MyNode) @deinit()\n"
             "#[bind] fn (&MyNode) compute() -> float\n"
         );

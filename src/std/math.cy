@@ -577,12 +577,12 @@ fn (Mat1x4[]) `*`(m Mat4[T]) -> Mat4x1[T]:
 type Mat4[T Any]:
     inner [16]T
 
-fn Mat4[] :: @init(inner [16]T) -> Self:
+fn Mat4[]::@init(inner [16]T) -> Self:
     return {
         inner = inner,
     }
 
-fn Mat4[] :: identity() -> Self:
+fn Mat4[]::identity() -> Self:
     return {
         inner = {
             1, 0, 0, 0,
@@ -592,7 +592,7 @@ fn Mat4[] :: identity() -> Self:
         }
     }
 
-fn Mat4[] :: zero() -> Self:
+fn Mat4[]::zero() -> Self:
     return {
         inner = [16]T(0)
     }
@@ -776,29 +776,29 @@ fn (Mat4[]) `*`(m Self) -> Self:
 type Transform3D[T Any]:
     mat Mat4[T] = Mat4[T].zero()
 
-fn Transform3D[] :: @init(mat [16]T) -> Self:
+fn Transform3D[]::@init(mat [16]T) -> Self:
     return {
         mat = {
             inner = mat
         }
     }
 
-fn Transform3D[] :: @init(mat Mat4[T]) -> Self:
+fn Transform3D[]::@init(mat Mat4[T]) -> Self:
     return {
         mat = mat,
     }
 
-fn Transform3D[] :: identity() -> Self:
+fn Transform3D[]::identity() -> Self:
     return {
         mat = Mat4[T].identity(),
     }
 
-fn Transform3D[] :: zero() -> Self:
+fn Transform3D[]::zero() -> Self:
     return {
         mat = {},
     }
 
-fn Transform3D[] :: translation(x, y T) -> Self:
+fn Transform3D[]::translation(x, y T) -> Self:
     return Self({
         1, 0, 0, x,
         0, 1, 0, y,
@@ -806,7 +806,7 @@ fn Transform3D[] :: translation(x, y T) -> Self:
         0, 0, 0, 1,
     })
 
-fn Transform3D[] :: translation(x, y, z T) -> Self:
+fn Transform3D[]::translation(x, y, z T) -> Self:
     return Self({
         1, 0, 0, x,
         0, 1, 0, y,
@@ -814,7 +814,7 @@ fn Transform3D[] :: translation(x, y, z T) -> Self:
         0, 0, 0, 1,
     })
 
-fn Transform3D[] :: rotation(x, y, z Vec3[T]) -> Self:
+fn Transform3D[]::rotation(x, y, z Vec3[T]) -> Self:
     return Self({
         x.x, x.y, x.z, 0,
         y.x, y.y, y.z, 0,
@@ -822,7 +822,7 @@ fn Transform3D[] :: rotation(x, y, z Vec3[T]) -> Self:
         0, 0, 0, 1,
     })
 
-fn Transform3D[] :: rotation_x(rad T) -> Self:
+fn Transform3D[]::rotation_x(rad T) -> Self:
     c := cos(rad)
     s := sin(rad)
     return Self({
@@ -832,7 +832,7 @@ fn Transform3D[] :: rotation_x(rad T) -> Self:
         0, 0,  0, 1,
     })
 
-fn Transform3D[] :: rotation_y(rad T) -> Self:
+fn Transform3D[]::rotation_y(rad T) -> Self:
     c := cos(rad)
     s := sin(rad)
     return Self({
@@ -842,7 +842,7 @@ fn Transform3D[] :: rotation_y(rad T) -> Self:
         0, 0, 0,  1,
     })
 
-fn Transform3D[] :: rotation_z(rad T) -> Self:
+fn Transform3D[]::rotation_z(rad T) -> Self:
     c := cos(rad)
     s := sin(rad)
     return Self({
@@ -852,7 +852,7 @@ fn Transform3D[] :: rotation_z(rad T) -> Self:
         0, 0,  0, 1,
     })
 
-fn Transform3D[] :: scaling(x, y T) -> Self:
+fn Transform3D[]::scaling(x, y T) -> Self:
     return Self({
         x, 0, 0, 0,
         0, y, 0, 0,
@@ -860,7 +860,7 @@ fn Transform3D[] :: scaling(x, y T) -> Self:
         0, 0, 0, 1,
     })
 
-fn Transform3D[] :: scaling(x, y, z T) -> Self:
+fn Transform3D[]::scaling(x, y, z T) -> Self:
     return Self({
         x, 0, 0, 0,
         0, y, 0, 0,
@@ -1010,10 +1010,10 @@ type Vec2[T Any]:
     x T = 0
     y T = 0
 
-const Vec2[] :: unit_x = Self(1, 0)
-const Vec2[] :: unit_y = Self(0, 1)
+const Vec2[]::unit_x = Self(1, 0)
+const Vec2[]::unit_y = Self(0, 1)
 
-fn Vec2[] :: @init(x, y T) -> Self:
+fn Vec2[]::@init(x, y T) -> Self:
     return {x = x, y = y}
 
 fn (Vec2[]) `-`() -> Self:
@@ -1066,11 +1066,11 @@ type Vec3[T Any]:
     y T = 0
     z T = 0
 
-const Vec3[] :: unit_x = Self(1, 0, 0)
-const Vec3[] :: unit_y = Self(0, 1, 0)
-const Vec3[] :: unit_z = Self(0, 0, 1)
+const Vec3[]::unit_x = Self(1, 0, 0)
+const Vec3[]::unit_y = Self(0, 1, 0)
+const Vec3[]::unit_z = Self(0, 0, 1)
 
-fn Vec3[] :: @init(x, y, z T) -> Self:
+fn Vec3[]::@init(x, y, z T) -> Self:
     return {x=x, y=y, z=z}
 
 -- Scalar multiplication.
@@ -1166,7 +1166,7 @@ type Vec4[T Any]:
     z T = 0
     w T = 0
 
-fn Vec4[] :: @init(x, y, z, w T) -> Self:
+fn Vec4[]::@init(x, y, z, w T) -> Self:
     return {x=x, y=y, z=z, w=w}
 
 -- Component addition.

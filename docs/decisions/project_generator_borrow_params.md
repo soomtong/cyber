@@ -33,7 +33,7 @@ generator의 스냅샷은 그 검사를 거치지 않는다. 같은 이유로 `[
    - 반환하려면 `scope`가 필요하다. `fn f(scope a &int, some bool) -> scope ?&int`는 된다.
    - REPL 최상위 지역 변수로 이월할 수 없다.
    - generator 매개변수가 될 수 없다.
-3. core의 `fn Option[] :: @init(x Self) -> Self`는 `scope x Self -> scope Self`로 바꿨다. 2번 때문에 `?&int(&a)`가
+3. core의 `fn Option[]::@init(x Self) -> Self`는 `scope x Self -> scope Self`로 바꿨다. 2번 때문에 `?&int(&a)`가
    'Returning a borrow container requires a `scope` modifier.'로 막혔기 때문이다. 다른 인스턴스(`?int(5)` ·
    `?str('abc')`)에는 영향이 없다(`control_flow/if_unwrap.cy` 등 통과). core · std · 테스트에 `?&T`를 쓰는 곳은 없었다.
 4. generator의 지역 변수를 빌린 것은 `yield`를 건너 살 수 없다. 프레임은 `yield`에서 힙에 저장되고, 소비자가 `next()`를

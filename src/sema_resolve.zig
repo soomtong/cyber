@@ -1718,7 +1718,7 @@ pub fn ensureDeclNamePath(c: *cy.Chunk, mod: *cy.Sym, parent_opt: ?*ast.Node, na
     }
     if (sym.getMod() == null) {
         // A function, a global or a constant. The callers take the module of the parent (F-199).
-        return c.reportErrorFmt("Cannot declare `{}` for `{}`: `{}` is not a type. A method `fn (&T) name()` or a member `fn T :: name()` is declared for a type of this module.", &.{v(name.name), v(parent_name), v(parent_name)}, parent);
+        return c.reportErrorFmt("Cannot declare `{}` for `{}`: `{}` is not a type. A method `fn (&T) name()` or a member `fn T::name()` is declared for a type of this module.", &.{v(name.name), v(parent_name), v(parent_name)}, parent);
     }
     return .{
         .name = name,
@@ -1734,7 +1734,7 @@ const late_decl_hooks = std.StaticStringMap(void).initComptime(.{
     .{"@deinit"}, .{"@copy"}, .{"@clone"}, .{"@send"},
 });
 
-/// Returns the parent of a declaration (`fn (&V) m()`, `fn V :: f()`, `const V :: K`) when the name `V` is a `use`
+/// Returns the parent of a declaration (`fn (&V) m()`, `fn V::f()`, `const V::K`) when the name `V` is a `use`
 /// alias of the chunk.
 ///
 /// A `persist_main` eval sees the declarations of the earlier evals as aliases that have no declaration of their own

@@ -446,7 +446,7 @@ fn gen_func_decl(parse_res &cy.ParseResult, id str, decl cy.FuncDecl, tparams_s 
     else:
         parent_s := ''
         if decl.parent |parent|:
-            parent_s = '<span class="type">%{parse_res.node_text(parent)}</span> :: '
+            parent_s = '<span class="type">%{parse_res.node_text(parent)}</span>::'
         params_s := func_params_text(parse_res, decl.params)
         return '<blockquote id="%{id}"><code><span class="keyword">fn</span> %{parent_s}<span class="decl">%{name}</span>%{tparams_s}(%{params_s}) %{ret_s}</code><br />%{docs}</blockquote>'
 
@@ -812,7 +812,7 @@ fn gen_decl(_stmt ^cy.Node, parse_res &cy.ParseResult) -> str:
         case .const_decl |decl|:
             parent_s := ''
             if decl.parent |parent|:
-                parent_s = '<span class="type">%{parse_res.node_text(parent)}</span> :: '
+                parent_s = '<span class="type">%{parse_res.node_text(parent)}</span>::'
 
             type_s := ''
             if decl.type |_type|:
@@ -828,7 +828,7 @@ fn gen_decl(_stmt ^cy.Node, parse_res &cy.ParseResult) -> str:
         case .global_decl |decl|:
             parent_s := ''
             if decl.parent |parent|:
-                parent_s = '<span class="type">%{parse_res.node_text(parent)}</span> :: '
+                parent_s = '<span class="type">%{parse_res.node_text(parent)}</span>::'
 
             type_s := ' <span class="type">%{parse_res.node_text(decl.type)}</span>'
 
@@ -856,7 +856,7 @@ fn gen_decl(_stmt ^cy.Node, parse_res &cy.ParseResult) -> str:
         case .type_alias_decl |decl|:
             parent_s := ''
             if decl.parent |parent|:
-                parent_s = '<span class="type">%{parse_res.node_text(parent)}</span> :: '
+                parent_s = '<span class="type">%{parse_res.node_text(parent)}</span>::'
             target := '<span class="type">%{parse_res.node_text(decl.target)}</span>'
 
             gen += '<blockquote id="%{id}" class="type"><code><span class="keyword">type</span> %{parent_s}<span class="decl">%{decl.name.name()}</span>%{tparams_s} = %{target}</code></blockquote>'

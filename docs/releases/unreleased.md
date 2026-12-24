@@ -49,3 +49,10 @@
 - `scope` 블록 이름을 다른 방식으로 쓸 때의 오류 문구가 허용되는 호출을 모두 든다: 'the block uses `s` other than in `s.start(...)`,
   `s.spawn(...)`, `s.active()`, `s.timeout(...)` and `s.cancel_after(...)`, ... Use `s` only in these calls, ...'. 전에는 `timeout`과
   `cancel_after`가 빠져 있었다.
+
+## 도구
+
+- `cyber fmt`가 `::` 양쪽의 공백을 없앤다. `fn Email :: parse(s str)`와 `fn Email ::parse(s str)`는 `fn Email::parse(s str)`가 된다.
+  `const Int[]::umin`, `global`, `type` 선언도 같다. 전에는 쓴 대로 남았다. 문법은 그대로라 띄어 쓴 선언도 컴파일된다.
+  - 이런 선언이 있는 파일은 `cyber fmt --check`가 바뀔 파일로 꼽으니 한 번 다시 포맷한다.
+  - 표준 모듈, 예제, 매뉴얼과 `cyber doc --api`의 출력도 붙인 표기를 쓴다.

@@ -204,13 +204,13 @@ type Token:
     -- Can hold the end position or the number of indent spaces.
     data i32
 
-fn Token :: @init(token_t TokenType, start_pos i32, end_pos i32) -> Token:
+fn Token::@init(token_t TokenType, start_pos i32, end_pos i32) -> Token:
     return {
         head = (start_pos << 8) || i32(int(token_t)),
         data = end_pos,
     }
 
-fn Token :: indent(start_pos i32, indent i32) -> Token:
+fn Token::indent(start_pos i32, indent i32) -> Token:
     return {
         head = (start_pos << 8) || i32(int(TokenType.indent)),
         data = indent,
@@ -273,7 +273,7 @@ type Tokenizer:
     report_fn ReportFn
     ctx       Ptr[void]
 
-fn Tokenizer :: @init(src str) -> Tokenizer:
+fn Tokenizer::@init(src str) -> Tokenizer:
     keywords := Map[str, TokenType]{
         'and'      = .and_k,
         'as'       = .as_k,

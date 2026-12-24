@@ -4,13 +4,13 @@ use meta
 type Foo:
     a int
 
-fn Foo :: make() -> Foo:
+fn Foo::make() -> Foo:
     return {a=1}
 
-fn Foo :: seven() -> int:
+fn Foo::seven() -> int:
     return 7
 
-fn Foo :: @init(a int) -> Foo:
+fn Foo::@init(a int) -> Foo:
     return {a=a}
 
 -- A type const names the type that its body returns, at runtime and at compile time, like a type alias.
@@ -47,7 +47,7 @@ fn (&Flags) enabled() -> []str:
             names.append(#{FlagNames[i]})
     return names
 
-fn Flags :: all_off() -> Flags:
+fn Flags::all_off() -> Flags:
     return {verbose=false, color=false, dry_run=false}
 
 f := Flags{verbose=true, color=false, dry_run=true}

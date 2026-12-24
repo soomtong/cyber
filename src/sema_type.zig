@@ -57,7 +57,7 @@ pub fn resolve_type_const2(c: *cy.Chunk, sym: *cy.sym.TypeConst, node: *ast.Node
     sym.resolved = true;
 }
 
-/// Moves the methods declared with the const's name (`fn (&Gen) m()`, `fn Gen :: f()`) to the type that the body
+/// Moves the methods declared with the const's name (`fn (&Gen) m()`, `fn Gen::f()`) to the type that the body
 /// created. They were reserved in the const's own module before the body ran. When the body returned an existing type,
 /// they are an error: `fn (&Al) m()` for `type Al const: return Foo` must be declared on `Foo`.
 fn move_type_const_members(c: *cy.Chunk, sym: *cy.sym.TypeConst, res_t: *cy.Type) !void {

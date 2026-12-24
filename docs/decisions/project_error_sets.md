@@ -11,7 +11,7 @@ errors(`error class`) 강연을 참고로 들었다.
 
 ## 지금 (0.5.4, 실측)
 
-- `error`는 심볼 하나다(`core.cy`의 `#[bind] type error`, `error :: @init(val symbol)`). `error.X` 리터럴은 sema가
+- `error`는 심볼 하나다(`core.cy`의 `#[bind] type error`, `error::@init(val symbol)`). `error.X` 리터럴은 sema가
   이름을 전역 심볼 표에 넣고 그 id를 상수로 만든다(`sema_expr.zig`의 `.error_lit`). Zig의 전역 error set과 같은
   모양이다.
 - `!T`는 choice다. 필드는 `i64` 태그와 payload이고, case는 `error`(payload `error_t`)와 `result`다(`sema_type.zig`

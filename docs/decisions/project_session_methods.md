@@ -25,7 +25,7 @@ REPL에서는 빈 줄이 입력을 끝내므로, 타입과 메서드를 빈 줄�
 1. 세션의 새 main 청크는 앞 eval의 최상위 심볼을 선언 없는 `use` 별칭으로 본다(`Compiler.compileInner`). 선언의 부모를
    찾는 `sema_resolve.ensureDeclNamePath`는 청크의 모듈에서 찾은 심볼을 그대로 돌려주었고, 별칭에는 모듈이 없다.
 2. 세션만의 결함이 아니라 "모듈이 없는 부모"의 검사가 없었다. 그래서 같은 자리가 한 소스에서도 죽었다. 부모가 함수, 전역
-   변수, 상수(`fn foo :: bar()`, `fn (&g) bar()`)이거나 다른 모듈 타입의 `use` 별칭(`use V = m.V` 뒤
+   변수, 상수(`fn foo::bar()`, `fn (&g) bar()`)이거나 다른 모듈 타입의 `use` 별칭(`use V = m.V` 뒤
    `fn (&V) twice()`)이면 같은 panic이었다.
 
 ## 결정 (사용자, 2026-11-24)
@@ -61,9 +61,9 @@ message, never a panic of the host."
 | 선언 | 예 |
 | --- | --- |
 | 메서드 | `fn (&V) twice() -> float:` |
-| 타입 함수 | `fn V :: make() -> V:` |
-| 타입의 상수 · 함수 템플릿 | `const V :: K = 7`, `fn V :: gen[T Any](x T) -> T:` |
-| 템플릿 타입의 멤버 | `fn (&Box[]) get() -> T:`, `fn Box[] :: make(v T) -> Box[T]:` |
+| 타입 함수 | `fn V::make() -> V:` |
+| 타입의 상수 · 함수 템플릿 | `const V::K = 7`, `fn V::gen[T Any](x T) -> T:` |
+| 템플릿 타입의 멤버 | `fn (&Box[]) get() -> T:`, `fn Box[]::make(v T) -> Box[T]:` |
 
 struct만이 아니라 enum과 choice 타입도 같은 길을 쓴다. 선언은 타입의 모듈에 들어가므로 그 타입의 값을 쓰는 모든 자리에서
 보인다. 본문의 이름은 선언한 입력을 기준으로 푼다. 그래서 그 입력과 그 뒤에 선언한 함수를 부를 수 있다.
@@ -103,7 +103,7 @@ B가 필요한 경우, 곧 메서드 본문을 고쳐 다시 넣는 일은 타�
 | --- | --- |
 | `@deinit` · `@copy` · `@clone` · `@send` | 'Cannot declare `@deinit` for `V` after the input that declares `V`. The code that the session compiled since then destroys, copies and sends a `V` without it. Declare the type again, together with `@deinit`.' |
 | 다른 모듈의 타입(`use` 별칭, 모듈) | 'Cannot declare `twice` for `V`: `V` belongs to another module. A method or a member of a type is declared in the module that declares the type.' |
-| 타입이 아닌 부모(함수 · 전역 · 상수) | 'Cannot declare `bar` for `foo`: `foo` is not a type. A method `fn (&T) name()` or a member `fn T :: name()` is declared for a type of this module.' |
+| 타입이 아닌 부모(함수 · 전역 · 상수) | 'Cannot declare `bar` for `foo`: `foo` is not a type. A method `fn (&T) name()` or a member `fn T::name()` is declared for a type of this module.' |
 | 타입 별칭 | 전과 같다: 'Cannot declare this for a type alias. Declare it for the type itself.' |
 
 네 `@` 메서드를 뒤에 더하면 같은 타입의 값이 자리마다 다르게 다뤄진다. 앞서 컴파일된 코드는 그 메서드 없이 값을 없애고

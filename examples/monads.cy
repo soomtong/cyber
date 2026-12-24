@@ -51,7 +51,7 @@ type Writer[T Any]:
     value T
     log []str
 
-fn Writer[] :: pure(x T) -> Self:
+fn Writer[]::pure(x T) -> Self:
     return {value = x, log = {}}
 
 fn (&Writer[]) bind(f Func[fn(T) -> Writer[%U]]) -> Writer[U]:

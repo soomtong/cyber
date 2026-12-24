@@ -5,7 +5,7 @@ global values ArrayStore[int] = {}
 
 type Foo
 
-fn Foo :: @init_record(pairs [&]Pair[str, int]) -> int:
+fn Foo::@init_record(pairs [&]Pair[str, int]) -> int:
     for 0..pairs.length |i|:
         pair := &pairs[i]
         keys << pair.left

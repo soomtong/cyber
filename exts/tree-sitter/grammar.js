@@ -282,7 +282,7 @@ module.exports = grammar({
         ),
       ),
 
-    // `Parent :: name`, `Parent[] :: name`, `name`
+    // `Parent::name`, `Parent[]::name`, `name`
     _qualified_name: ($) =>
       seq(
         optional(seq(field('parent', choice($._decl_name, $.generic_expand_name)), '::')),

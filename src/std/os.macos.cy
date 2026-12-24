@@ -39,7 +39,7 @@ type DirIteratorImpl:
     buf  [1024]byte
     init bool
 
-fn DirIteratorImpl :: @init() -> DirIteratorImpl:
+fn DirIteratorImpl::@init() -> DirIteratorImpl:
     #if meta.system() == .macos:
         return {
             idx = 0,

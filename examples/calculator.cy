@@ -73,7 +73,7 @@ type Calculator:
     ops Map[str, ^Dyn[Operation]]
     history []Record
 
-fn Calculator :: @init() -> Calculator:
+fn Calculator::@init() -> Calculator:
     c := Calculator{ops = {}, history = {}}
     c.register(^Add{})
     c.register(^Sub{})
@@ -134,7 +134,7 @@ fn fold(items []%T, init %A, f fn(A, T) -> A) -> A:
 -- ---------------------------------------------------------------------------------------------------------
 
 -- An operator that is not one of the built-in operators of the calculator.
--- `Calculator :: @init` registers `Add`, `Sub`, `Mul` and `Div`. `Mod` is declared here, in the code that
+-- `Calculator::@init` registers `Add`, `Sub`, `Mul` and `Div`. `Mod` is declared here, in the code that
 -- uses the calculator, to show how to extend it: implement `Operation` and call `register`.
 -- The code of `Calculator` does not change.
 type Mod:

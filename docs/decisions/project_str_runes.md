@@ -32,7 +32,7 @@ Names(`examples/number_names.cy`)다. `project_str_byte.md` "남은 것"에 적�
 
 ## 함께 고친 것
 
-- `byte(r)`: `Raw[] :: @init`이 다른 raw 폭을 받지 않았다('Unsupported: r32'). 이제 넓히면 zero-extend하고, 좁히는 것은
+- `byte(r)`: `Raw[]::@init`이 다른 raw 폭을 받지 않았다('Unsupported: r32'). 이제 넓히면 zero-extend하고, 좁히는 것은
   값이 맞을 때만 된다. 맞지 않으면 'The conversion to `byte` would lose data.' panic이고, 정수에서 오는 경우와 같다.
 - core.cy의 `utf8_decode`가 `byte`인 채로 시프트해 3 · 4바이트 rune이 틀렸다(`🐶`이 0xFFFD로 나옴). 이제 각 바이트를
   `r32`로 넓힌 뒤 시프트한다. VM의 `rune_at` · `index_rune` · `index_any_rune`은 `#[bind]`라 네이티브가 돌아 드러나지
@@ -40,7 +40,7 @@ Names(`examples/number_names.cy`)다. `project_str_byte.md` "남은 것"에 적�
 
 ## 구현
 
-- `src/builtins/core.cy`: `str.runes`, `StrRunes`, `str_next_rune`, `str.init_rune(r32)`, `Raw[] :: @init`의 `.raw`
+- `src/builtins/core.cy`: `str.runes`, `StrRunes`, `str_next_rune`, `str.init_rune(r32)`, `Raw[]::@init`의 `.raw`
   분기, `utf8_decode`.
 - 테스트: `src/test/core/strings.cy`의 `runes()` 절, `byte.cy`의 raw 폭 변환, `raw_from_wider_raw_panic.cy`.
 - 예제 `card_check.cy` · `number_names.cy`가 `for t.runes() |r|`로 돈다. 매뉴얼은 "String indexing."과 raw 정수 절에

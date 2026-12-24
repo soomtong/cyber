@@ -45,7 +45,7 @@ type Limits:
 -- A tuple whose only field is private: other modules make one through `parse`.
 type Email(-v str)
 
-fn Email :: parse(s str) -> ?Email:
+fn Email::parse(s str) -> ?Email:
     if s.index('@') == none: return none
     return Email{s}
 

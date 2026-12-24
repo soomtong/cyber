@@ -16,10 +16,10 @@ type Frac:
 fn gcd(a int, b int) -> int:
     return if (b == 0) math.abs(a) else gcd(b, a % b)
 
-fn Frac :: @init(n int) -> Frac:
+fn Frac::@init(n int) -> Frac:
     return {num=n, den=1}
 
-fn Frac :: of(num int, den int) -> Frac:
+fn Frac::of(num int, den int) -> Frac:
     if den == 0:
         panic('A fraction with the denominator 0.')
     g := gcd(num, den)
@@ -48,7 +48,7 @@ fn (&Frac) to_float() -> float:
     return float(self.num) / float(self.den)
 
 -- The fraction in `w`, such as `3` or `-2/4`, or `none` when it is not one.
-fn Frac :: parse(w str) -> ?Frac:
+fn Frac::parse(w str) -> ?Frac:
     parts := w.split('/')
     num := int.parse(parts[0]) !else return none
     den := 1
@@ -63,10 +63,10 @@ type Matrix[T Any]:
     cols int
     data []T
 
-fn Matrix[] :: zero(rows int, cols int) -> Self:
+fn Matrix[]::zero(rows int, cols int) -> Self:
     return {rows=rows, cols=cols, data=[]T(rows * cols, T(0))}
 
-fn Matrix[] :: identity(n int) -> Self:
+fn Matrix[]::identity(n int) -> Self:
     m := Self.zero(n, n)
     for 0..n |i|:
         m[i, i] = T(1)

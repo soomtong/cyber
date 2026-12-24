@@ -8,7 +8,7 @@ type Node:
 type Heap:
     nodes Array[Node]
 
-fn Heap :: @init() -> Heap:
+fn Heap::@init() -> Heap:
     return {nodes={}}
 
 fn (&&Heap) insert(n Node):

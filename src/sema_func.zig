@@ -1227,7 +1227,7 @@ fn matchFuncSymAll(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Ar
     // A candidate that would take a string literal as a rune, or an integer literal expression as a float, comes after
     // the others in each pass (findings N-32, N-150).
     // These rounds are not used with a template overload. It would take the literal as `str` before a concrete
-    // overload (`byte('/')` and `Raw[] :: @init(x %T)`), and such a set declares the order that it means.
+    // overload (`byte('/')` and `Raw[]::@init(x %T)`), and such a set declares the order that it means.
     // A compile-time call has the rounds too, after its exact pass, which resolved the candidates.
     const lit_rounds: []const u2 = if (hasLiteralRounds(pre_args, end_args) and plainRtOverloads(func_sym))
         &.{ 0, 1, 2, 3 } else &.{0};

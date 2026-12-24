@@ -53,6 +53,12 @@ fork에도 upstream에도 없다. upstream의 도구 관련 논의는 fubark/cyb
 - 손으로 맞춘 열 정렬(`case .read       =>`, 필드 타입 열)은 한 칸으로 줄어든다. 정렬 알고리즘 없이 "한 가지 모양"을
   지키려면 이렇게 된다. 줄 끝 주석 앞의 간격만 예외로 쓴 대로 둔다(정렬된 주석 42곳, 한 칸 8곳).
 - 이름 붙인 인자는 `name: value`다(`:` 앞 공백 없음, 뒤 한 칸).
+- `::` 양쪽에는 공백을 두지 않는다: `fn Email::parse(s str)`, `const Int[]::umin Self = 0`(2026-12-24 사용자 결정). `fn` ·
+  `const` · `global` · `type` 선언에 모두 적용한다. 문법은 그대로라 띄어 써도 된다.
+  - 전에는 규칙이 없어 `Email :: parse` · `Email::parse` · `Email ::parse`가 쓴 대로 남았다. 저장소의 선언 212줄은 모두 띄어 썼다.
+  - `Email::parse`는 이름 하나이고 부를 때도 `Email.parse('a')`로 붙여 쓴다. 띄우면 이름의 경계가 매개변수나 타입 앞의 공백과
+    섞인다(`const Int[] :: umin Self = 0`). Rust와 C++도 붙여 쓴다. Odin과 Jai의 `이름 :: 값`은 상수 선언이라 뜻이 다르다.
+  - 저장소의 선언, 매뉴얼의 예제, `cyber doc --api`와 API 문서의 표기도 함께 바꿨다. 지난 릴리스 노트와 `docs/history`는 그대로다.
 
 ## 같이 고친 것
 

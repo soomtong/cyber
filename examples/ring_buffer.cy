@@ -23,7 +23,7 @@ type Ring[T Any]:
     -- The index of the oldest item in `items`.
     start int
 
-fn Ring[] :: @init(cap int) -> Self:
+fn Ring[]::@init(cap int) -> Self:
     if cap < 1:
         panic('A ring holds 1 item or more, found %{cap}.')
     return {items={}, cap=cap, start=0}
@@ -63,7 +63,7 @@ type Tail:
     window Ring[float]
     sum    float
 
-fn Tail :: @init(n int) -> Tail:
+fn Tail::@init(n int) -> Tail:
     return {lines=Ring[str](n), window=Ring[float](n), sum=0}
 
 fn (&&Tail) add(line str):

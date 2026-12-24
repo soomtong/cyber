@@ -10,7 +10,7 @@
 - 컴파일 타임의 `const C = Al.seven()`, `#if`, 컴파일 타임 함수 안의 접근은 'Can not find the symbol `seven` in `Al`'
   오류였다. 이름 조회(`module.getResolvedSym2`)가 TypeConst 자신의 빈 모듈을 보았다.
 - `meta.has_decl(Al, 'seven')`이 false였다.
-- `fn (&Gen) m()`과 `fn Gen :: f()`는 오류 없이 TypeConst의 모듈에 들어갔다. 그 모듈은 아무도 보지 않아서 메서드가
+- `fn (&Gen) m()`과 `fn Gen::f()`는 오류 없이 TypeConst의 모듈에 들어갔다. 그 모듈은 아무도 보지 않아서 메서드가
   사라졌고, 나중에 'Can not find `m` in `Gen`'만 남았다.
 
 `type Al2 = Foo`(alias)는 모든 경로에서 `Foo`였고, alias에 선언하면 'Cannot declare from type alias.'였다.

@@ -71,7 +71,7 @@ const Collector = struct {
     fn func(self: *Collector, node: *Node) !Symbol {
         const decl = node.cast(.funcDecl);
         var sym = self.symbol(node, decl.name, .function);
-        // `fn (&Foo) bar()` and `fn Foo :: bar()` are listed as `Foo.bar`.
+        // `fn (&Foo) bar()` and `fn Foo::bar()` are listed as `Foo.bar`.
         // The receiver of a method is its first parameter, the owner of a static function is `parent`.
         var owner_n: ?*Node = decl.parent;
         if (decl.sig_t == .method and decl.params.len > 0) {

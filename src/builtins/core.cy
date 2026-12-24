@@ -454,13 +454,13 @@ fn panic_unwrap_error(err error) -> never:
 
 #[bind] type bool _
 
-fn bool :: @init(val int) -> bool:
+fn bool::@init(val int) -> bool:
     return val != 0
 
-fn bool :: @init(val float) -> bool:
+fn bool::@init(val float) -> bool:
     return val != 0
 
-fn bool :: @init(val str) -> bool:
+fn bool::@init(val str) -> bool:
     return val == 'true'
 
 #[reserve]
@@ -473,7 +473,7 @@ fn (bool) `!`() -> bool
 #[bind] type error _
 
 --| Creates an error from a symbol.
-fn error :: @init(val symbol) -> error:
+fn error::@init(val symbol) -> error:
     return as val
 
 --| Returns the underlying `symbol`.
@@ -486,11 +486,11 @@ fn (error) sym() -> symbol:
 #[bind]
 type EvalStr _
 
-fn EvalStr :: @init(x Self) -> Self:
+fn EvalStr::@init(x Self) -> Self:
     return x
 
 #[bind]
-fn EvalStr :: @init(x %T) -> Self
+fn EvalStr::@init(x %T) -> Self
 
 #[bind]
 fn (EvalStr) `+`(o Self) -> Self
@@ -541,13 +541,13 @@ type rsize = if (meta.pointer_width() == 64) r64 else r32
 --| Represents a raw integer value that is 8, 16, 32, or 64 bits wide.
 #[bind] type Raw[const Bits EvalInt] _
 
-const Raw[] :: zero Self = 0
-const Raw[] :: ones Self = ~0
+const Raw[]::zero Self = 0
+const Raw[]::ones Self = ~0
 
-fn Raw[] :: @init(x Self) -> Self:
+fn Raw[]::@init(x Self) -> Self:
     return x
 
-fn Raw[] :: @init(x %T) -> Self:
+fn Raw[]::@init(x %T) -> Self:
     #if T == bool:
         return if (x) 1 else 0
     #else is_newtype_of(T, Self):
@@ -598,11 +598,11 @@ fn Raw[] :: @init(x %T) -> Self:
             #else:
                 meta.error('Cannot convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
 
-fn Raw[] :: decode(data &[Bits/8]byte) -> Self:
+fn Raw[]::decode(data &[Bits/8]byte) -> Self:
     return Self.decode(data, .little)
 
 --| Returns the integer value of the bytes of `data`, read with the given endian.
-fn Raw[] :: decode(data &[Bits/8]byte, endian Endian) -> Self:
+fn Raw[]::decode(data &[Bits/8]byte, endian Endian) -> Self:
     switch endian:
         case .little:
             res := Self(0)
@@ -730,17 +730,17 @@ type isize = if (meta.pointer_width() == 64) i64 else i32
 --| A two's complement signed integer that is 8, 16, 32, or 64 bits wide.
 #[bind] type Int[const Bits EvalInt] _
 
-const Int[] :: min = @compute_int_min(Self)
-const Int[] :: max = @compute_int_max(Self)
+const Int[]::min = @compute_int_min(Self)
+const Int[]::max = @compute_int_max(Self)
 
-const Int[] :: umin Self = 0
-const Int[] :: umax Self = -1
+const Int[]::umin Self = 0
+const Int[]::umax Self = -1
 
-fn Int[] :: @init(x Self) -> Self:
+fn Int[]::@init(x Self) -> Self:
     return x
 
 #[bind]
-fn Int[] :: @init(x %T) -> Self:
+fn Int[]::@init(x %T) -> Self:
     #if T == str:
         return Self.parse(x) !else 0
     #else is_newtype_of(T, Self):
@@ -775,7 +775,7 @@ fn Int[] :: @init(x %T) -> Self:
             #else:
                 meta.error('Cannot convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
 
-fn Int[] :: unsigned(x %T) -> Self:
+fn Int[]::unsigned(x %T) -> Self:
     #if T == bool:
         return if (x) 1 else 0
     #else T == float:
@@ -823,14 +823,14 @@ type TimeoutError error:
     case TimedOut
 
 --| Parses decimal digits with an optional `-` or `+` in front. Fails with `error.InvalidCharacter` or `error.Overflow`.
-fn Int[] :: parse(s str) -> ParseIntError!Self:
+fn Int[]::parse(s str) -> ParseIntError!Self:
     return Self.parse(s, .dec)
 
 --| Parses digits in the base of `format`, with an optional `-` or `+` in front: `int.parse('-101', .bin)` is `-5`.
 --| Hex digits can be in either case. A prefix (`0b`, `0o`, `0x`) and digit separators are not digits, so the function
 --| reads back what `fmt(format)` writes. Fails with `error.InvalidCharacter` or `error.Overflow`. The format `.ch`
 --| panics.
-fn Int[] :: parse(s str, format NumberFormat) -> ParseIntError!Self:
+fn Int[]::parse(s str, format NumberFormat) -> ParseIntError!Self:
     base := 10
     switch format:
         case .bin: base = 2
@@ -1057,13 +1057,13 @@ type float = Float[64]
 
 #[bind] type Float[const Bits EvalInt] _
 
-fn Float[] :: @init(x Self) -> Self:
+fn Float[]::@init(x Self) -> Self:
     return x
 
-fn Float[] :: @init(x int) -> Self:
+fn Float[]::@init(x int) -> Self:
     return @intToFloat(Self, x)
 
-fn Float[] :: @init(x %T) -> Self:
+fn Float[]::@init(x %T) -> Self:
     #if T == bool:
         return if (x) 1 else 0
     #else is_newtype_of(T, Self):
@@ -1088,7 +1088,7 @@ fn Float[] :: @init(x %T) -> Self:
 
 --| Parses a decimal number such as `'1.5'`, `'-2'`, `'1e3'`, `'inf'` or `'nan'`. Spaces around the number are not
 --| allowed. Fails with `error.InvalidCharacter` for a string that is not a number, where `float(s)` gives 0.
-fn Float[] :: parse(s str) -> ParseFloatError!Self:
+fn Float[]::parse(s str) -> ParseFloatError!Self:
     if !is_float_str(s):
         return error.InvalidCharacter
     return Self(s)
@@ -1152,7 +1152,7 @@ fn (Float[]) fmt(config FloatFormatConfig) -> str:
 type Object:
     inner Ptr[void]
 
-fn Object :: @init(ref ^%T) -> Object:
+fn Object::@init(ref ^%T) -> Object:
     -- Ensure @deinitObject is expanded for the type that marks the box. That type is `T`, or `^T` for a box of a `Func`
     -- (`@boxMarkedByRef`).
     #if @boxMarkedByRef(T):
@@ -1236,7 +1236,7 @@ type RawBuffer[T Any]:
     length int
     data   void
 
-fn RawBuffer[] :: @init(nelems int) -> ^Self:
+fn RawBuffer[]::@init(nelems int) -> ^Self:
     -- The host writes `length` as part of the allocation. If the script wrote it afterwards, the VM could stop between
     -- the two steps, and the sweep would find a buffer without a length.
     ptr := @new_buffer_undef(type.id(Self), 8 + nelems * type.size(T), nelems)
@@ -1266,7 +1266,7 @@ fn (&RawBuffer[]) @deinit():
 --| 2. The type does not also implement `NoCopy`.
 type Copyable trait
 
-fn Copyable :: @predicate(T type) -> bool:
+fn Copyable::@predicate(T type) -> bool:
     return type.is_copyable(T)
 
 --| Describes a type that forbids implicit copying, even when the type is implicitly `Copyable`.
@@ -1417,7 +1417,7 @@ type Buffer[T Any]:
     -- The rest represents the capacity.
     header int
 
-fn Buffer[] :: @init_sequence(init [&]T) -> Self:
+fn Buffer[]::@init_sequence(init [&]T) -> Self:
     if init.length == 0:
         return {
             base   = none,
@@ -1432,7 +1432,7 @@ fn Buffer[] :: @init_sequence(init [&]T) -> Self:
         header = init.length,
     }
 
-fn Buffer[] :: @init(nelems int) -> Self:
+fn Buffer[]::@init(nelems int) -> Self:
     base := alloc(T, nelems).ptr
     return {
         base = base,
@@ -1440,7 +1440,7 @@ fn Buffer[] :: @init(nelems int) -> Self:
         header = nelems,
     }
 
-fn Buffer[] :: @init(n int, value T) -> Self:
+fn Buffer[]::@init(n int, value T) -> Self:
     base := alloc(T, n).ptr
     base[0..n].init(value)
     return {
@@ -1601,7 +1601,7 @@ fn (&Slice[]) @send(dst Thread) -> Self:
         header = n,
     }
 
-fn Slice[] :: @init_sequence(init [&]T) -> Self:
+fn Slice[]::@init_sequence(init [&]T) -> Self:
     if init.length == 0:
         return {
             buf    = none,
@@ -1647,7 +1647,7 @@ fn slice_buffer_elems(%T type, buf Ptr[RawBuffer[byte]]) -> Ptr[T]:
     return as[Ptr[T]] (buf.elems_ptr() + 8)
 
 --| Creates a `Slice` with initial length and capacity of `n` and values set to `val`.
-fn Slice[] :: @init(n int, val T) -> Self:
+fn Slice[]::@init(n int, val T) -> Self:
     buf := new_slice_buffer(T, n)
     raw := @unsafeCast(Ptr[RawBuffer[byte]], buf)
     elems_ptr := slice_buffer_elems(T, raw)
@@ -1662,7 +1662,7 @@ fn Slice[] :: @init(n int, val T) -> Self:
 
 --| Creates an empty `Slice` with room for `cap` elements. The compiler uses it for a list literal that is too large for
 --| a function frame, and adds the elements with `@lit_push`.
-fn Slice[] :: @lit_new(cap int) -> Self:
+fn Slice[]::@lit_new(cap int) -> Self:
     buf := new_slice_buffer(T, cap)
     elems_ptr := slice_buffer_elems(T, @unsafeCast(Ptr[RawBuffer[byte]], buf))
     return {
@@ -2178,7 +2178,7 @@ type AsSpan[T Any] trait:
 --| An implicit trait that conforms to a const eligible type.
 type Const trait
 
-fn Const :: @predicate(T type) -> bool:
+fn Const::@predicate(T type) -> bool:
     return type.is_const(T)
 
 --| A read only borrowed view over a sequence of elements, written `[&const]T`. It reads like a `[&]T`, but its
@@ -2189,7 +2189,7 @@ type ConstSpan[T Any]:
     -base   &T
     -length int
 
-fn ConstSpan[] :: @init_sequence(scope span [&]T) -> scope [&const]T:
+fn ConstSpan[]::@init_sequence(scope span [&]T) -> scope [&const]T:
     return span.const_span()
 
 -- The elements as a `[&]T`, for the read only methods below.
@@ -2309,7 +2309,7 @@ type Span[T Any]:
     base   &T
     length int
 
-fn Span[] :: @init_sequence(scope span [&]T) -> scope [&]T:
+fn Span[]::@init_sequence(scope span [&]T) -> scope [&]T:
     return span
 
 fn (&Span[]) @index_addr(idx int) -> Ptr[T]:
@@ -2695,7 +2695,7 @@ type ArrayStore[T Any]:
     length int
     cap    int
 
-fn ArrayStore[] :: @init_sequence(init [&]T) -> Self:
+fn ArrayStore[]::@init_sequence(init [&]T) -> Self:
     if init.length == 0:
         return {
             buf    = none,
@@ -2812,7 +2812,7 @@ fn (&Array[]) @deinit():
             @destruct(T, self.buf + i)
     free(self.buf)
 
-fn Array[] :: @init_sequence(init [&]T) -> Self:
+fn Array[]::@init_sequence(init [&]T) -> Self:
     if init.length == 0:
         return {
             buf    = none,
@@ -2835,7 +2835,7 @@ fn Array[] :: @init_sequence(init [&]T) -> Self:
 
 --| Creates an array with initial length and capacity of `n` and values set to `val`.
 #[cond=type.is_copyable(T)]
-fn Array[] :: @init(n int, val T) -> Self:
+fn Array[]::@init(n int, val T) -> Self:
     buf := alloc(T, n).ptr
     buf[0..n].init(val)
     return {
@@ -3361,7 +3361,7 @@ type Heap[T Any]:
     with NoCopy
     -items Array[T]
 
-fn Heap[] :: @init_sequence(init [&]T) -> Self:
+fn Heap[]::@init_sequence(init [&]T) -> Self:
     #if !type.is_copyable(T):
         meta.error('`Heap` needs elements that can be copied, and `' + type.name(T) + '` is `NoCopy`.')
     #if !meta.has_decl(T, '<'):
@@ -3462,11 +3462,11 @@ type StaticMap[K type, V type, HASH HashFn[K], EQ EqFn[K]]:
     len  int
     cap  int
 
-fn StaticMap[] :: init(pairs []Pair[K, V]) -> Self:
+fn StaticMap[]::init(pairs []Pair[K, V]) -> Self:
     nslots := pairs.len() * 100 / HashMap.LoadFactor
     return init(nslots, pairs)
 
-fn StaticMap[] :: init(nslots int, pairs []Pair[K, V]) -> Self:
+fn StaticMap[]::init(nslots int, pairs []Pair[K, V]) -> Self:
     -- TODO: Alloc one contiguous array.
     new := Self{
         vacs = alloc(bool, nslots),
@@ -3561,13 +3561,13 @@ fn (&StaticMap[]) @index(key K) -> Ptr[V]:
 --     free(self.keys[0..self.cap])
 --     free(self.vals[0..self.cap])
 
-type StaticMap :: Auto[K Any, V Any] = StaticMap[K, V, AutoHash[K], AutoEq[K]]
+type StaticMap::Auto[K Any, V Any] = StaticMap[K, V, AutoHash[K], AutoEq[K]]
 
 type Map[K Any, V Any]:
     base HashMap[K, V, AutoHash[K], AutoEq[K]]
 
 with [K Copyable, V Copyable]
-fn Map[] :: @init_record(pairs [&]Pair[K, V]) -> Self:
+fn Map[]::@init_record(pairs [&]Pair[K, V]) -> Self:
     new := HashMap[K, V, AutoHash[K], AutoEq[K]].@init_record(pairs)
     return meta.init_type(Self, {base=move new}) 
 
@@ -3650,7 +3650,7 @@ fn (&Set[]) text() -> str:
     return '{' + parts.join(', ') + '}'
 
 with [T Copyable]
-fn Set[] :: @init_sequence(init [&]T) -> Self:
+fn Set[]::@init_sequence(init [&]T) -> Self:
     new := Self{map={}}
     for init |x|:
         new.map[x] = true
@@ -3779,10 +3779,10 @@ type HashMap[K Any, V Any, const HASH HashFn[K], const EQ EqFn[K]]:
     nvac int
     cap  int
 
-const HashMap :: LoadFactor = 75
+const HashMap::LoadFactor = 75
 
 with [K Copyable, V Copyable]
-fn HashMap[] :: @init_record(pairs [&]Pair[K, V]) -> Self:
+fn HashMap[]::@init_record(pairs [&]Pair[K, V]) -> Self:
     new := meta.init_type(Self, {
         meta = none,
         _keys = none,
@@ -4861,14 +4861,14 @@ type Wyhash:
     buf     [48]byte
     buf_len int
 
-global Wyhash :: secret [4]int = {
+global Wyhash::secret [4]int = {
     0xa0761d6478bd642f,
     0xe7037ed1a0b428db,
     0x8ebc6af09c88c6e3,
     0x589965cc75374cc3,
 }
 
-fn Wyhash :: @init(seed int) -> Wyhash:
+fn Wyhash::@init(seed int) -> Wyhash:
     new := Wyhash{
         a       = 0,
         b       = 0,
@@ -4883,7 +4883,7 @@ fn Wyhash :: @init(seed int) -> Wyhash:
     return move new
 
 #[bind='Wyhash.hash']
-fn Wyhash :: hash(seed int, input_ [&const]byte) -> int:
+fn Wyhash::hash(seed int, input_ [&const]byte) -> int:
     input := input_.view()
     input_span := input.span()
     new := Wyhash(seed)
@@ -4985,7 +4985,7 @@ fn (&Wyhash) small_key(input_ [&const]byte):
 --| Runs `round` on each 48-byte block of `input` except the last, which `final` needs. Returns the number of bytes
 --| used: a multiple of 48 that leaves 1 to 48 bytes. This is written in Zig because the loop in Cyber is far slower.
 #[bind='Wyhash.rounds']
--fn Wyhash :: rounds(state Ptr[int], input [&]byte) -> int
+-fn Wyhash::rounds(state Ptr[int], input [&]byte) -> int
 
 --@inline
 fn (&Wyhash) round(input Ptr[byte]):
@@ -4996,12 +4996,12 @@ fn (&Wyhash) round(input Ptr[byte]):
         b = Wyhash.read_int(*input[8 * (2 * i + 1)])
         self.state[i] = Wyhash.mix(a ~ Wyhash.secret[i + 1], b ~ self.state[i])
 
-fn Wyhash :: rot(x int) -> int:
+fn Wyhash::rot(x int) -> int:
     return (x >> 32) || (x << 32)
 
 --@inline
 --| 32-bit mum
-fn Wyhash :: mum(a Ptr[int], b Ptr[int]):
+fn Wyhash::mum(a Ptr[int], b Ptr[int]):
     hh := (a.* >> 32).umul(b.* >> 32)
     hl := (a.* >> 32).umul(b.* && 0xffffffff)
     lh := (a.* && 0xffffffff).umul(b.* >> 32)
@@ -5010,14 +5010,14 @@ fn Wyhash :: mum(a Ptr[int], b Ptr[int]):
     b.* = Wyhash.rot(lh) ~ ll
 
 --@inline
-fn Wyhash :: mix(a int, b int) -> int:
+fn Wyhash::mix(a int, b int) -> int:
     Wyhash.mum(*a, *b)
     return a ~ b
 
-fn Wyhash :: read_int(ptr Ptr[byte]) -> int:
+fn Wyhash::read_int(ptr Ptr[byte]) -> int:
     return r64.decode(as ptr, .little)
 
-fn Wyhash :: read_i32(ptr Ptr[byte]) -> i32:
+fn Wyhash::read_i32(ptr Ptr[byte]) -> i32:
     return r32.decode(as ptr, .little)
 
 --@inline
@@ -5074,54 +5074,54 @@ type str:
     --| `count()` returns the number of runes.
     header int
 
-fn str :: @init(slice []byte) -> str:
+fn str::@init(slice []byte) -> str:
     return str(slice.span())
 
-fn str :: @init(span [&]byte) -> str:
+fn str::@init(span [&]byte) -> str:
     return str(span.const_span())
 
-fn str :: @init(span_ [&const]byte) -> str:
+fn str::@init(span_ [&const]byte) -> str:
     span := span_.view()
     return str(as[PtrSpan[byte]] span)
 
 --| Returns a `str` copied from the byte slice. The bytes are not validated, see `str.from_utf8`.
 #[bind='str.initPtrSpan']
-fn str :: @init(span PtrSpan[byte]) -> str
+fn str::@init(span PtrSpan[byte]) -> str
 
 --| Returns a `str` of the runes encoded in UTF-8, like Rust's `collect::<String>()` and Python's `''.join(chars)`. To
 --| change the runes of a string, collect them from `s.runes()` into a `[]r32`, change them, and make the string once.
 --| Panics for a value that is not a rune (a surrogate or beyond `0x10FFFF`).
-fn str :: @init(runes []r32) -> str:
+fn str::@init(runes []r32) -> str:
     return str(runes.span())
 
-fn str :: @init(runes [&]r32) -> str:
+fn str::@init(runes [&]r32) -> str:
     return str(runes.const_span())
 
-fn str :: @init(runes_ [&const]r32) -> str:
+fn str::@init(runes_ [&const]r32) -> str:
     runes := runes_.view()
     return str.init_runes(as[PtrSpan[r32]] runes)
 
 #[bind='str.initRunes']
--fn str :: init_runes(span PtrSpan[r32]) -> str
+-fn str::init_runes(span PtrSpan[r32]) -> str
 
 --| Returns a `str` copied from the bytes, or `error.Unicode` when they are not valid UTF-8.
 --| Use this for bytes from outside the program (files, sockets, process output); `str(bytes)` does not validate.
-fn str :: from_utf8(span PtrSpan[byte]) -> Utf8Error!str:
+fn str::from_utf8(span PtrSpan[byte]) -> Utf8Error!str:
     if !str.is_utf8(span):
         return error.Unicode
     return str(span)
 
-fn str :: from_utf8(span_ [&const]byte) -> Utf8Error!str:
+fn str::from_utf8(span_ [&const]byte) -> Utf8Error!str:
     span := span_.view()
     return str.from_utf8(as[PtrSpan[byte]] span)
 
-fn str :: from_utf8(slice []byte) -> Utf8Error!str:
+fn str::from_utf8(slice []byte) -> Utf8Error!str:
     return str.from_utf8(slice.span())
 
 --| Returns a `str` of the bytes with U+FFFD (`\u{fffd}`) in place of each byte that is not part of valid UTF-8. `runes`
 --| reads such bytes the same way. Use this for text from outside the program that is shown whatever it holds.
 --| `from_utf8` returns an error instead.
-fn str :: from_utf8_lossy(span_ [&const]byte) -> str:
+fn str::from_utf8_lossy(span_ [&const]byte) -> str:
     span := span_.view()
     if str.is_utf8(span):
         return str(span)
@@ -5131,19 +5131,19 @@ fn str :: from_utf8_lossy(span_ [&const]byte) -> str:
         runes += r
     return str(runes.span())
 
-fn str :: from_utf8_lossy(slice []byte) -> str:
+fn str::from_utf8_lossy(slice []byte) -> str:
     return str.from_utf8_lossy(slice.span())
 
 --| Returns whether the bytes are valid UTF-8.
 #[bind='str.isUtf8']
-fn str :: is_utf8(span PtrSpan[byte]) -> bool
+fn str::is_utf8(span PtrSpan[byte]) -> bool
 
-fn str :: is_utf8(span_ [&const]byte) -> bool:
+fn str::is_utf8(span_ [&const]byte) -> bool:
     span := span_.view()
     return str.is_utf8(as[PtrSpan[byte]] span)
 
 #[view]
-fn str :: @init(x %T) -> str:
+fn str::@init(x %T) -> str:
     #if T == bool:
         return if (x) 'true' else 'false'
     #else is_newtype_of(T, str):
@@ -5273,21 +5273,21 @@ fn str :: @init(x %T) -> str:
     return false
 
 -- The tests and case mappings of `r32` (`is_letter` and the others).
-#[bind] -fn str :: rune_in(r int, class int) -> bool
-#[bind] -fn str :: rune_case(r int, upper bool) -> int
+#[bind] -fn str::rune_in(r int, class int) -> bool
+#[bind] -fn str::rune_case(r int, upper bool) -> int
 
 --| Converts a rune to a string. Panics for a negative number, a number beyond 0x10FFFF and a surrogate.
 #[bind]
-fn str :: init_rune(val int) -> str:
+fn str::init_rune(val int) -> str:
     panic('Unsupported')
 
 --| Converts a rune from `str.runes` or `str.rune_at` to a string.
-fn str :: init_rune(r r32) -> str:
+fn str::init_rune(r r32) -> str:
     return str.init_rune(int(r))
 
 --| Reallocates with zero sentinel for C compatibility.
 --| The sentinel does not count as a character in the string.
-fn str :: initz(src str) -> str:
+fn str::initz(src str) -> str:
     len := src.len()
     res := if (src.is_ascii()) @init_astr_undef(len + 1)
         else @init_ustr_undef(len + 1)
@@ -5300,7 +5300,7 @@ fn str :: initz(src str) -> str:
     return move res
 
 #[bind='str.interpolate']
-fn str :: interpolate(strs [&]str, args [&]str) -> str:
+fn str::interpolate(strs [&]str, args [&]str) -> str:
     res := strs[0]
     for args |i, arg|:
         res += arg
@@ -5308,24 +5308,24 @@ fn str :: interpolate(strs [&]str, args [&]str) -> str:
     return res
 
 --| Returns whether a byte is an ASCII alphabetic letter.
-fn str :: is_ascii_alpha(ch byte) -> bool:
+fn str::is_ascii_alpha(ch byte) -> bool:
     return (ch >= 'a' and ch <= 'z') or (ch >= 'A' and ch <= 'Z')
 
 --| Returns whether a byte is an ASCII digit.
-fn str :: is_ascii_digit(ch byte) -> bool:
+fn str::is_ascii_digit(ch byte) -> bool:
     return ch >= '0' and ch <= '9'
 
-fn str :: is_ascii_lower(ch byte) -> bool:
+fn str::is_ascii_lower(ch byte) -> bool:
     return ch >= 'a' and ch <= 'z'
 
-fn str :: is_ascii_upper(ch byte) -> bool:
+fn str::is_ascii_upper(ch byte) -> bool:
     return ch >= 'A' and ch <= 'Z'
 
-fn str :: ascii_lower(ch byte) -> byte:
+fn str::ascii_lower(ch byte) -> byte:
     mask := byte(str.is_ascii_upper(ch)) << 5
     return ch || mask
 
-fn str :: ascii_upper(ch byte) -> byte:
+fn str::ascii_upper(ch byte) -> byte:
     mask := byte(str.is_ascii_lower(ch)) << 5
     return ch ~ mask
 
@@ -6134,7 +6134,7 @@ type EnumFns[E Any]:
     -unused int
 
 --| Returns every case of the enum in the order of declaration: `for Fruit.cases() |f|:`.
-fn EnumFns[] :: cases() -> [meta.enum_values(E).len()]E:
+fn EnumFns[]::cases() -> [meta.enum_values(E).len()]E:
     res := as[[meta.enum_values(E).len()]E] undef
     #for 0..meta.enum_values(E).len() |i|:
         res[#{i}] = #{meta.enum_values(E)[i]}
@@ -6142,11 +6142,11 @@ fn EnumFns[] :: cases() -> [meta.enum_values(E).len()]E:
 
 --| Returns the name of the case as declared, without the type: `Fruit.kiwi.name()` is `'kiwi'`. `str(e)` is
 --| `'Fruit.kiwi'`.
-fn EnumFns[] :: name(e E) -> str:
+fn EnumFns[]::name(e E) -> str:
     return meta.enum_name(e)
 
 --| Returns the case named `name`, or `none`: `Fruit.from_name('kiwi')` is `.kiwi`. The name is the case as declared.
-fn EnumFns[] :: from_name(name str) -> ?E:
+fn EnumFns[]::from_name(name str) -> ?E:
     for EnumFns[E].cases() |c|:
         if meta.enum_name(c) == name:
             return c
@@ -6203,7 +6203,7 @@ fn (&PartialVector[]) set_length(len int):
 #[bind]
 type Vector[T Any, const N int] _
 
-fn Vector[] :: @init(elem T) -> Self:
+fn Vector[]::@init(elem T) -> Self:
     return [1]T{elem} ** N
 
 fn (&Vector[]) @copy() -> Self:
@@ -6378,7 +6378,7 @@ fn (&Vector[]) as_ptr_span() -> PtrSpan[T]:
 #[bind]
 type Ptr[T Any] _
 
-fn Ptr[] :: @init(x %T) -> Self:
+fn Ptr[]::@init(x %T) -> Self:
     #if false:
         -- Placeholder for specific types.
         pass
@@ -6501,7 +6501,7 @@ type TccState:
 --| `!T` is `Result[T, error]` and `E!T` is `Result[T, E]` for an error set type `E`.
 #[bind] type Result[T Any, E Any] _
 
-fn Result[] :: @init(x Self) -> Self:
+fn Result[]::@init(x Self) -> Self:
     return x
 
 --| Returns the Result's successful value case or panics.
@@ -6522,7 +6522,7 @@ fn @result_unwrap_error(%E type, res Code) -> E
 type Option[T Any] _
 
 -- `scope` so `?&T` (a borrow container) can be built like any other option.
-fn Option[] :: @init(scope x Self) -> scope Self:
+fn Option[]::@init(scope x Self) -> scope Self:
     return x
 
 #[bind]
@@ -6620,7 +6620,7 @@ fn @await_any(futures Ptr[void], len int) -> int
 --| spawned thread, but has one that is neither a timer nor a socket wait, the host is asked to complete it (see
 --| `cl_vm_pending_futures`).
 #[runs_script]
-fn Future :: wait_any(futures [&]Future[%T]) -> int:
+fn Future::wait_any(futures [&]Future[%T]) -> int:
     while:
         idx := @await_any(as[Ptr[void]] futures.base, futures.length)
         if idx >= 0:
@@ -6629,14 +6629,14 @@ fn Future :: wait_any(futures [&]Future[%T]) -> int:
 --| Waits for every future and returns their results in the order of the list, like JavaScript's `Promise.all`. When a
 --| spawned thread panicked, this panics as the `await` of its future does, and the futures after it are not waited for.
 #[runs_script]
-fn Future :: await_all(futures [&]Future[%T]) -> []T:
+fn Future::await_all(futures [&]Future[%T]) -> []T:
     var res []T = {}
     for 0..futures.len() |i|:
         res.append(futures[i].await())
     return res
 
 --| Returns a `Future[T]` that has a completed value.
-fn Future :: complete(val %T) -> Future[T]:
+fn Future::complete(val %T) -> Future[T]:
     return {
         inner = ^FutureValue[T]{
             cont_head = NullId,
@@ -6648,7 +6648,7 @@ fn Future :: complete(val %T) -> Future[T]:
         }
     }
     
-fn Future :: @init(%T type) -> Future[T]:
+fn Future::@init(%T type) -> Future[T]:
     return {
         inner = ^FutureValue[T]{
             cont_head = NullId,
@@ -6663,7 +6663,7 @@ fn Future :: @init(%T type) -> Future[T]:
 type FutureResolver[T Any]:
     future_ Future[T]
 
-fn FutureResolver :: new(%T type) -> FutureResolver[T]:
+fn FutureResolver::new(%T type) -> FutureResolver[T]:
     return {future_=Future(T)}
 
 fn (&FutureResolver[]) complete(val T):
@@ -6988,7 +6988,7 @@ fn (&Fiber) waiting() -> bool:
 --| the ones that it was the last to resume or to ask `waiting()` about, and the fibers of those. The call returns
 --| `false` at once when none of them awaits a future.
 #[runs_script]
-fn Fiber :: wait_ready() -> bool:
+fn Fiber::wait_ready() -> bool:
     while:
         res := @fibers_wait()
         if res >= 0:
@@ -7058,7 +7058,7 @@ type ScopeState:
     deadline bool
 
 --| Returns a scope without fibers.
-fn Scope :: new() -> Scope:
+fn Scope::new() -> Scope:
     queue := @scope_queue_new()
     -- Inside a scope's thread, a scope above can cancel this scope. `run` looks for that as it does for a deadline.
     return {queue = queue, state = ^ScopeState{err = none, taken = false, running = false, deadline = @scope_queue_stops(queue)}}

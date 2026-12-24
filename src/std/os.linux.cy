@@ -56,7 +56,7 @@ type DirIteratorImpl:
     end  c.size_t
     init bool
 
-fn DirIteratorImpl :: @init() -> DirIteratorImpl:
+fn DirIteratorImpl::@init() -> DirIteratorImpl:
     return {
         idx = 0,
         end = 0,

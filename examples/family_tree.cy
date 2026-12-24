@@ -36,7 +36,7 @@ type Person:
 type Tree:
     people Map[str, Person]
 
-fn Tree :: parse(text str) -> ?Tree:
+fn Tree::parse(text str) -> ?Tree:
     t := Tree{people=Map[str, Person]{}}
     for text.lines() |i, raw|:
         line := raw.trim()

@@ -147,7 +147,7 @@ type Formatter:
     -- Bytes before the first token: UTF-8 BOM and shebang line.
     prefix str
 
-fn Formatter :: @init(src str) -> Formatter:
+fn Formatter::@init(src str) -> Formatter:
     return {src = src, tokens = {}, lines = {}, prefix = ''}
 
 -- ---------------------------------------------------------------------------------------------------------

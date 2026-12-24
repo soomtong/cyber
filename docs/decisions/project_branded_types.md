@@ -57,7 +57,7 @@ type Meters(float):
 ```cy
 type Email(-v str)                 -- private 필드: 다른 모듈은 parse로만 만든다
 
-fn Email :: parse(s str) -> ?Email:
+fn Email::parse(s str) -> ?Email:
     if s.index('@') == none: return none
     return Email{s}
 

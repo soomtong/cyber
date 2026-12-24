@@ -2787,7 +2787,7 @@ type Vec2:
     x float
     y float
 
-fn Vec2 :: @init(x int, y int) -> Self:
+fn Vec2::@init(x int, y int) -> Self:
     return Vec2{x=x, y=y}
 
 v := Vec2(1, 2)
@@ -2798,7 +2798,7 @@ v := Vec2(1, 2)
 ```cy
 type MyArray
 
-fn MyArray :: @init_sequence(init [&]int):
+fn MyArray::@init_sequence(init [&]int):
     print(init.len())
     return meta.init_type(MyArray, {})
 
@@ -2811,7 +2811,7 @@ arr := MyArray{1, 2, 3}
 ```cy
 type MyMap
 
-fn MyMap :: @init_record(init [&]Pair[str, int]) -> Self:
+fn MyMap::@init_record(init [&]Pair[str, int]) -> Self:
     print(init.len())
     return meta.init_type(MyMap, {})
 
@@ -2848,7 +2848,7 @@ fn (&V) twice() -> float:
     --> CompileError: Cannot declare `twice` for `V`: `V` belongs to another module. A method or a member of a type is declared in the module that declares the type.
     return self.x * 2
 ```
-The same holds for a function, a constant and a function template of a type (`fn V :: make()`, `const V :: K = 1`). In a `persist_main` session the evals are one module, so a later eval can declare a method for a type of an earlier one. See [REPL](#repl).
+The same holds for a function, a constant and a function template of a type (`fn V::make()`, `const V::K = 1`). In a `persist_main` session the evals are one module, so a later eval can declare a method for a type of an earlier one. See [REPL](#repl).
 
 The receiver type can be passed by value, reference, borrow, or pointer:
 ```cy
@@ -3265,7 +3265,7 @@ To let other modules make the value only through a function that checks it, decl
 -- ids.cy
 type Email(-str)
 
-fn Email :: parse(s str) -> ?Email:
+fn Email::parse(s str) -> ?Email:
     if s.index('@') == none: return none
     return Email{s}
 
@@ -3331,16 +3331,16 @@ What a newtype needs depends on its use:
 At the edge of a program (input, JSON, a database), make the newtype from the plain value once, with `UserId{n}` or the checking function. Inside the program, pass the newtype. Read the plain value with `.0` or `int(u)` only where it leaves the program again.
 
 ## Type namespace.
-Functions and other symbols (except types) can be declared within the type's namespace. `Self` is an alias for the parent type:
+Functions, constants, globals and type aliases can be declared within the type's namespace. Write the type, `::` and the name without spaces, `fn Node::@init()`. Spaces around `::` are allowed, and `cyber fmt` removes them. `Self` is an alias for the parent type:
 ```cy
 type Node:
     value int
     next  ?^Node
 
-fn Node :: @init() -> Self:
+fn Node::@init() -> Self:
     return Node{value=123, next=none}
 
-const Node :: DefaultValue = 100
+const Node::DefaultValue = 100
 
 n := Node()
 print(n.value)             --> 123
@@ -3353,7 +3353,7 @@ type Steps:
     comparisons int
     swaps       int
 
-fn Steps :: none() -> Steps:
+fn Steps::none() -> Steps:
     return {comparisons=0, swaps=0}
 
 s := Steps.none()
@@ -3470,7 +3470,7 @@ An enum without payloads gives every value `e.name()`, the case as declared with
 
 `str(e)` gives the same text as interpolation, so `Base.cases().join(', ')` is `Base.bin, Base.dec, Base.hex`.
 
-An enum that declares its own `fn E :: cases()` gets that one instead of the built-in function. The same goes for `fn E :: from_name(...)`.
+An enum that declares its own `fn E::cases()` gets that one instead of the built-in function. The same goes for `fn E::from_name(...)`.
 
 A list of some of the cases names the type on the first one only:
 ```cy
@@ -3818,10 +3818,10 @@ type UnixPath:
 type WinPath:
     text str
 
-fn UnixPath :: sep() -> str:
+fn UnixPath::sep() -> str:
     return '/'
 
-fn WinPath :: sep() -> str:
+fn WinPath::sep() -> str:
     return '\\'
 
 fn (&UnixPath) join(name str) -> UnixPath:
@@ -3871,7 +3871,7 @@ type Matrix[T Any]:
     cols int
     data []T
 
-fn Matrix[] :: zero(rows int, cols int) -> Self:
+fn Matrix[]::zero(rows int, cols int) -> Self:
     return {rows=rows, cols=cols, data=[]T(rows * cols, T(0))}
 
 fn (&Matrix[]) @index(r int, c int) -> T:
@@ -8048,7 +8048,7 @@ fn (&Flags) enabled() -> []str:
             names.append(#{FlagNames[i]})
     return names
 
-fn Flags :: all_off() -> Flags:
+fn Flags::all_off() -> Flags:
     return {verbose=false, color=false, dry_run=false}
 
 f := Flags{verbose=true, color=false, dry_run=true}
@@ -11313,7 +11313,7 @@ bool loader(CLVM* vm, CLSym* mod, CLBytes uri, CLLoaderResult* res) {
             "type MyNode:\n"
             "  data float\n"
             "\n"
-            "#[bind] fn MyNode :: @init() -> MyNode\n"
+            "#[bind] fn MyNode::@init() -> MyNode\n"
             "#[bind] fn (&MyNode) @deinit()\n"
             "#[bind] fn (&MyNode) compute() -> float\n"
         );
@@ -11722,7 +11722,7 @@ A later input can declare a method, a type function, a constant or a function te
 > fn (&Foo) twice() -> int:
     | return self.a * 2
     |
-> fn Foo :: make() -> Foo:
+> fn Foo::make() -> Foo:
     | return Foo{a=1}
     |
 > f.twice() + Foo.make().twice()
@@ -11836,6 +11836,7 @@ for nouns |n|:
 * Binary operators, `:=`, `->`, `=>` and assignments have one space on each side. Unary operators have none after them. An operator inside a range bound is kept as written: `a[i..i+n]`.
 * `=` of a literal field has one space on each side like an assignment: `Vec2{x=1}` becomes `Vec2{x = 1}`. `=` inside an attribute is kept as written: `#[extern='puts']` stays.
 * There is no space inside brackets and none before `,` and `:`. There is one space after `,` and `:`.
+* There is no space around `::`: `fn Email :: parse(s str)` becomes `fn Email::parse(s str)`.
 * Any other run of spaces becomes one space, so columns that were aligned by hand are not kept. The gap before a trailing comment is kept.
 * Trailing whitespace is removed, several blank lines become one, and the file ends with one new line.
 * The contents of strings, including multi-line strings and the expressions in a string template, are not touched.
@@ -11886,7 +11887,7 @@ A `cyber-lang` in the directory is replaced as a whole when an earlier `cyber do
 
 The repository has the `SKILL.md` of the source in `skills/cyber-lang/` (`cyber doc --skill --source`), for an agent that reads the repository before Cyber is installed. It has no version and no `references/`.
 
-`cyber doc --api <module>` prints the functions of a module, then its types with their methods (`fn (&T) m(...)`) and type functions (`fn T :: f(...)`). Each is printed with its signature and the first line of its doc. `cyber doc --api` lists the modules.
+`cyber doc --api <module>` prints the functions of a module, then its types with their methods (`fn (&T) m(...)`) and type functions (`fn T::f(...)`). Each is printed with its signature and the first line of its doc. `cyber doc --api` lists the modules.
 
 The source is `docs/api.json`, which `docs/gen-api-json.cy` makes from the module sources. The file is in the source tree and in the Zig package, so a host that embeds Cyber can read it at build time. Every entry has a `module` field to filter by. The docs site has the same API as `api.html`.
 

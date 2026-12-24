@@ -50,7 +50,7 @@ type Triangle:
     b float
     c float
 
-fn Triangle :: make(a float, b float, c float) -> ?Triangle:
+fn Triangle::make(a float, b float, c float) -> ?Triangle:
     if a <= 0 or b <= 0 or c <= 0 or a + b <= c or a + c <= b or b + c <= a:
         return none
     return Triangle{a=a, b=b, c=c}

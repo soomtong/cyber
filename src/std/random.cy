@@ -115,12 +115,12 @@ type Rng:
     with NoCopy
     -state [4]int
 
-fn Rng :: @init(n int) -> Self:
+fn Rng::@init(n int) -> Self:
     rng := Rng{state=[4]int(0)}
     seed_(rng.state[..], n)
     return rng
 
-fn Rng :: @init() -> Self:
+fn Rng::@init() -> Self:
     rng := Rng{state=[4]int(0)}
     seed_os_(rng.state[..])
     return rng

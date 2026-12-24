@@ -23,7 +23,7 @@ type Steps:
     comparisons int
     swaps       int
 
-fn Steps :: none() -> Steps:
+fn Steps::none() -> Steps:
     return {comparisons=0, swaps=0}
 
 -- The elements of `xs` in order, in a new slice. On a tie the left element goes first.

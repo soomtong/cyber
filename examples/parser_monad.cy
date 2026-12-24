@@ -11,7 +11,7 @@ type RunFn[T Any] = Func[fn(str, int) -> ?Step[T]]
 type Parser[T Any]:
     run RunFn[T]
 
-fn Parser[] :: pure(x T) -> Self:
+fn Parser[]::pure(x T) -> Self:
     var r RunFn[T] = |s, i| Step[T]{value = x, pos = i}
     return {run = r}
 

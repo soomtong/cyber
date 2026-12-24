@@ -5,7 +5,7 @@
 매뉴얼(`docs/docs.md` Unwrap block)은 `try: … else |err|: …` 블록을 TBD로 적어 두었고, Unwrap or default 절에는 더
 오래된 `try:/catch err:` 문단이 남아 있었다. 코드에서는 파서가 `try:` 본문과 `else err:`(맨 식별자 캡처)를 AST(`tryStmt`
 · `catchStmt`)로 만들고, sema가 항상 `Unsupported statement: tryStmt`로 거부했다. IR `tryStmt`와 `bc_gen.gen_try_stmt`는
-아무도 만들지 않는 죽은 코드였다(03장 §7.2 · §7.3).
+아무도 만들지 않는 죽은 코드였다(옛 03장 §7.2 · §7.3).
 
 스크립트 CLI 용도에서 "여러 `!`를 한 곳에서 처리"하는 수단은 `!else` 블록뿐이었는데, 이 블록은 끝에서 반드시 빠져나가야
 한다. 그래서 `try` 블록이 로드맵 5번(언어 완성도)의 1순위였다.

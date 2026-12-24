@@ -12,6 +12,10 @@
 - `latest-build.yml`과 `pr-build.yml`은 같은 macOS 레이블 `macos-26`(arm64) · `macos-26-intel`(x64)을 쓴다.
 - 커밋 전 로컬 검증은 `src/tools/verify.sh`(16단계)다. arm64 macOS의 Debug 테스트는 CI에서 빼고 이 스크립트 1단계가
   맡는다.
+- CI의 arm64 macOS job이 러너를 배정받지 못해 취소되면, 같은 코드의 로컬(arm64 macOS) `verify.sh` 성공으로 갈음하고 다시
+  돌리지 않는다(사용자 결정 2026-12-24). 처음 적용한 것은 `cb7564ae`(run 51514880398)다. 이때 Release job은 건너뛰므로
+  `latest` 릴리스는 앞의 것이 그대로 남는다. 버전 태그의 릴리스는 아래 "macOS 러너 레이블" 절처럼 로컬에서 만든 자산을
+  올린다.
 - 릴리스는 master를 먼저 push하고, 그 run이 끝난 뒤 annotated 태그를 push한다(`concurrency: latest`가 먼저 들어온 run을
   취소한다).
 
@@ -425,6 +429,9 @@ Latest Build 세 번을 견줬다(전 `44236296335`, 후 `44329139922` · `44522
   않게 하기 위해서다. 로컬 번들 둘(서버 있음 · 없음)을 `curl` 대역으로 번갈아 설치해 확인했다. 실제 릴리스에서의 확인은
   다음 태그에서 한다.
 - 크기(ReleaseSafe, strip 전): Linux x64 `cyber-lsp` 약 5MB, macOS arm64 3.4MB, macOS x64 3.9MB.
+
+## 릴리스 기록 (0.5.6부터)
+
 - 0.5.6은 2026-12-01에 `05f6e8e0`(버전 올림 + `docs/releases/0.5.6.md`)로 찍었다. master push의 Latest Build run
   46611539658에서 `macos-26` arm64 cli job이 러너를 배정받지 못해 실패했다(나머지 성공). 코드 문제가 아니므로 annotated
   태그를 push했다. 릴리스 run 46614316295는 arm64가 배정되지 않을 때마다 `gh run rerun --failed`를 되풀이해 다섯째

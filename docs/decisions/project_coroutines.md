@@ -400,7 +400,8 @@ void cl_vm_abandon(CLVM* vm);
 - `lib.zig` `futureSlot`: 객체의 타입에서 `data ?T`의 레이아웃을 읽는다(`zero_union`이면 태그 없음, 아니면 태그 8바이트
   뒤).
 
-조사 중 찾은 것이 둘 있다. `yield` 식의 임시 값이 샜고(F-97, 수정), 임시 수신자의 평가 순서가 틀렸다(F-98, 미수정).
+조사 중 찾은 것이 둘 있다. `yield` 식의 임시 값이 샜고(F-97, 수정), 임시 수신자의 평가 순서가 틀렸다(F-98, 당시 미수정.
+0.4.8의 `18dde37c`에서 고침).
 
 테스트: lib `src/lib_test/await.zig`(누수 검사 할당자).
 - 기본 · 연속 await, 깊은 호출 · generator 본문 · fiber
@@ -781,8 +782,8 @@ while it was cancelled.'로 panic했다.
   - 끝까지 돌려 주는 쪽(asyncio의 `finally` 안 await)은 택하지 않았다. 취소가 Future를 기다리며 막힐 수 있고, "멈춘
     함수는 더 돌지 않는다"는 규칙이 둘로 갈린다.
 - `fiber_cancel`(core.cy): unwind 뒤 resume이 `.done`이 아니면 다시 unwind하고 resume한다. 다시 unwind하지 못하면 'A
-  fiber that was cancelled stopped where it can not be cancelled.'이다. 패드가 없는 지점이 그런 경우다(인라인 사슬의
-  keep 섞임, 호스트 호출 너머).
+  fiber that was cancelled stopped where it cannot be cancelled.'이다. 패드가 없는 지점이 그런 경우다(인라인 사슬의 keep
+  섞임, 호스트 호출 너머).
 - 다시 unwind할 때 막히던 곳이 둘 있었다.
   - (1) 패드 안의 호출 지점은 표에 없었다. 이제 `push_cancel_site`가 `cancel_replay` 중이면 그 pc를
     `Chunk.cancel_replay_keeps`에 모으고, `gen_cancel_pads`가 몸체 지점 뒤에 `keep`으로 붙인다. 패드는 몸체 뒤에
@@ -801,7 +802,9 @@ while it was cancelled.'로 panic했다.
   `concurrency/fiber_cancel_deinit_suspend.cy`다. `fiber_in_progress_panic.cy`(이 panic의 테스트)는 지웠고 매뉴얼 예제는
   새 동작으로 바꿨다.
 - (2026-11-16 보완) 취소하지 못하는 fiber의 테스트를 다시 넣었다. `concurrency/fiber_in_progress_panic.cy`는 실행 중인
-  fiber가 자기 마지막 참조를 버리는 경우다('Fiber is still in progress.', 매뉴얼의 문장).
+  fiber가 자기 마지막 참조를 버리는 경우다(당시 문구 'Fiber is still in progress.', 매뉴얼의 문장. 지금 문구는 'The
+  fiber is still in progress.'다). 2026-12-08(`02947549`)부터 이 테스트는 그 panic에 닿기 전에 'Cannot change `b.f`
+  while a call or a loop up the stack borrows ...' panic으로 끝난다.
 - 'A fiber that was cancelled stopped where it cannot be cancelled.'은 스크립트로 닿는 경로를 찾지 못해 테스트가 없다.
   패드 없는 지점에서 `@deinit`이 다시 멈춰야 한다.
   - 찾아 본 경로는 모두 정상으로 취소됐다. 타입 템플릿의 `@deinit`에서 부른 함수 템플릿, 함수 포인터, 람다, trait

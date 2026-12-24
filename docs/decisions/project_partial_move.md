@@ -1,6 +1,6 @@
 # 부분 이동의 상태 모델과 관리 멤버 지원 (2026-11-08)
 
-상태: 구현됨. 발견 이슈 F-27(06장 §7.1의 4번). 매뉴얼 `docs/docs.md` "Moving" 절의 예제(`Foo{a int, b str}`에서
+상태: 구현됨. 발견 이슈 F-27(옛 06장 §7.1의 4번). 매뉴얼 `docs/docs.md` "Moving" 절의 예제(`Foo{a int, b str}`에서
 `move f.b`)가 이 수정으로 컴파일된다.
 
 ## 배경
@@ -26,8 +26,9 @@ if_unwrap_stmt'). 그 때문에 `str`처럼 구조체인 관리 필드를 둔 �
   구조체의 멤버 하나를 옮기면 형제 멤버(`move o.inner.s` 뒤 `o.inner.t`)가 'Member is no longer alive.'로 거부됐다.
 - 구조체 멤버를 통째로 옮기면(`move o.inner`) 첫 상태 칸만 false가 됐다. 나머지 하위 멤버는 살아 있는 것으로 보고 블록
   끝에 다시 정리하므로 이중 해제였다.
-- `str`은 `@deinit`이 있는 구조체다. 그 하위 필드(`buf`)의 상태를 따로 세면 `move f.b` 뒤 `@partial_destruct(str, …)`가
-  필요해지는데, 템플릿은 `@deinit`이 있는 타입의 부분 파괴를 `meta.error`로 거부한다. 모델이 어긋나 있었다.
+- `Array`처럼 `@deinit`이 있는 구조체 필드도 하위 필드의 상태를 따로 셌다. 그러면 하위 필드가 일부만 죽었을 때 그 타입의
+  `@partial_destruct`가 필요해지는데, 템플릿은 `@deinit`이 있는 타입의 부분 파괴를 `meta.error`로 거부한다. 모델이
+  어긋나 있었다.
 - 부분 move된 지역 변수를 통째로 쓰는 것(`g := f` 복사, `&f` · `&o.inner` borrow, `move f`)을 막지 않았다. 죽은 멤버를
   복사하거나 읽는 use-after-move다.
 
@@ -38,9 +39,9 @@ if_unwrap_stmt'). 그 때문에 `str`처럼 구조체인 관리 필드를 둔 �
    `?PartialStructLayout`처럼 zero-union인 옵션의 값 해제는 자식 타입으로 `destructValue2`를 부른다(raw 포인터 ·
    `PartialStructLayout`은 힙 객체가 아님).
 2. 상태 모델. 필드 하나가 차지하는 상태 수는 `sema_type.fieldStateLen`이 정한다. `@deinit`이 없는 구조체 필드는 자기
-   필드들의 상태를 펼친다(멤버를 하나씩 옮길 수 있음). 그 밖의 필드(`@deinit`이 있는 구조체 포함)는 상태가 하나다. `str`
-   · `Array` · 사용자 자원 타입은 통째로만 옮기고 통째로만 정리된다. `@partial_destruct` 템플릿의 구조체 분기도
-   `meta.has_decl(field.type, '@deinit')`로 같은 구분을 한다.
+   필드들의 상태를 펼친다(멤버를 하나씩 옮길 수 있음). 그 밖의 필드(`@deinit`이 있는 구조체 포함)는 상태가 하나다.
+   `Array` · 사용자 자원 타입은 통째로만 옮기고 통째로만 정리된다. `str`은 `@deinit`이 없는 구조체라 상태가 3칸이다(아래
+   F-80 문단). `@partial_destruct` 템플릿의 구조체 분기도 `meta.has_decl(field.type, '@deinit')`로 같은 구분을 한다.
 3. `@deinit`이 있는 타입의 멤버는 옮길 수 없다. `move p.a.name`에서 `Res`에 `@deinit`이 있으면 'Cannot move a member out
    of `Res`. The type has a custom `@deinit`.'다. 부분 파괴가 `@deinit`과 양립하지 않기 때문이다(core 템플릿의 기존
    규칙을 sema 오류로 앞당김).
@@ -123,7 +124,7 @@ Rust는 한 단계 더 허용한다. 옮겨 나간 필드에 `a.name = ...`로 �
 - 새 값 `a2`는 상태가 죽은 채라 `@partial_destruct`가 건너뛰어 한 번도 정리되지 않았다.
 - 대입 뒤 `p.a`를 읽으면 여전히 'Member is no longer alive.'였다.
 
-2026-11-09에 (2) 되살리기로 고쳤다. 결정 6: 옮겨 나간 멤버에 대입하면 그 멤버가 되살아난다.
+2026-11-09에 되살리기로 고쳤다. 결정 6: 옮겨 나간 멤버에 대입하면 그 멤버가 되살아난다.
 - `semaAssignToAccessStmt`는 수신자에 접근 경로가 붙어 있으면(`ExprResult.check_struct_field_access`) 우변을 평가하기
   전에 대입 대상 멤버의 상태 칸을 읽는다(`ReviveMember`: 변수 · 칸 오프셋 · 길이 · 일부만 살아 있는지). 우변 평가가
   `c.temp_access_path`를 덮어쓸 수 있어 먼저 읽는다.
@@ -136,8 +137,8 @@ Rust는 한 단계 더 허용한다. 옮겨 나간 필드에 `a.name = ...`로 �
   variable.'). 통째 재대입과 같은 규칙이고 이유도 같다. `if` 안에서 되살리면 블록 끝의 상태가 분기에 따라 달라져 런타임
   drop flag가 필요해진다. move 자체가 선언 블록에서만 되므로 "선언 블록 = move 블록 = 되살리기 블록"이다.
 - 산 멤버에 대입하는 것은 이전과 같다(옛 값 파괴 뒤 저장). 죽은 멤버의 하위 멤버에
-  대입하면(`inner := move o.inner; o.inner.s = 'x'`) 수신자 `o.inner`를 평가할 때 'Member is no longer alive.'가 난다.
-  죽은 멤버를 읽는 복합 대입(`p.a += x`)도 읽기 쪽에서 같은 오류다.
+  대입하면(`inner := move o.inner; o.inner.s = 'x'`) 수신자 `o.inner`를 평가할 때 'This member was moved and is no
+  longer alive.'가 난다. 죽은 멤버를 읽는 복합 대입(`p.a += x`)도 읽기 쪽에서 같은 오류다.
 
 같은 수정에서 F-80을 찾았다. 접근 경로를 한 단계 들어갈 때 상태 칸을 잘못 세는 결함이다. `semaField`는 이때
 `state_len = fieldStateLen(field_t)`로 바꾼다. 그런데 `@deinit`이 있는 멤버(상태 1칸, 예: `Res`)의 하위 필드
@@ -153,8 +154,8 @@ Rust는 한 단계 더 허용한다. 옮겨 나간 필드에 `a.name = ...`로 �
 공유한다). `semaField`와 되살리기 양쪽이 이 함수를 쓴다.
 
 `str`이 3칸을 차지하는 것 자체는 Zig(`fieldStateLen`)와 core.cy(`type.struct_state_len`)가 같은 값을 보므로 일관된다.
-`str`의 내부 필드를 사용자가 따로 옮길 수 없어 항상 세 칸이 함께 움직인다. 칸을 1로 줄이려면 양쪽을 같이 고쳐야 해서
-이번에는 하지 않았다.
+`str` 멤버를 옮기면 세 칸이 함께 움직인다. 내부 필드도 `-`가 없어 `move f.b.buf`처럼 따로 옮길 수 있고, 그 뒤 `f.b`는
+부분 move된 값이다(2026-12-24 확인). 칸을 1로 줄이려면 양쪽을 같이 고쳐야 해서 이번에는 하지 않았다.
 
 참고로 `move`는 `NoCopy` 타입 전용이 아니다. `move_expr`은 복사 가능 여부를 보지 않으며 `a := 123; b := move a`도 `a`를
 죽인다(`memory/move_use_after_error.cy`). 복사 가능(`NoCopy` 아님)과 move 가능은 직교하는 두 축이고, `NoCopy`는 암시적

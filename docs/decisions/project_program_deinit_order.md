@@ -1,6 +1,6 @@
 # 프로그램 끝의 정리 순서: main 지역 다음 전역 (2026-11-08)
 
-상태: 구현됨. 발견 이슈 F-29(06장 §7.1의 14 · 15번).
+상태: 구현됨. 발견 이슈 F-29(옛 06장 §7.1의 14 · 15번).
 
 ## 배경
 
@@ -22,8 +22,8 @@ main 안의 `return`은 반대 순서였다(`semaReturn`이 `semaDestructBlock2`
      `persist_main`)는 `popBlock2`가 `shouldGenMainScopeReleaseOps`로 건너뛴다.
 2. `single_run`(ReleaseFast CLI, `main.zig`의 `config.single_run = builtin.mode == .fast`)과 `persist_main`(REPL)은 main
    지역 변수의 정리 코드를 내지 않는 기존 규칙(`shouldGenMainScopeReleaseOps`) 그대로다. 그 경우 `@program_deinit`만
-   돌고 main 지역 변수는 `VM.deinit`의 `freeHeapPages` 스윕이 해제한다. 스윕은 `@deinit`을 부르지 않는다. 패닉 뒤의
-   스윕도 같다.
+   돌고(2026-12-22부터 `persist_main` 세션은 이것도 부르지 않는다, 아래 N-134 절) main 지역 변수는 `VM.deinit`의
+   `freeHeapPages` 스윕이 해제한다. 스윕은 `@deinit`을 부르지 않는다. 패닉 뒤의 스윕도 같다.
 
 ## 계약(문서화)
 

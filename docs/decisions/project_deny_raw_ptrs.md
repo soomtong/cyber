@@ -34,8 +34,8 @@ Raw pointer type `Ptr[int]` is not allowed. The host disabled raw pointers for t
     청크다.
 - 값이 나오는 자리를 막으므로 타입 이름을 쓰지 않고 추론으로 얻는 경우(`alloc(int)`, `StaticMap.get`의 `?Ptr[V]`,
   `Vector.as_ptr_span()`)도 걸린다. 역참조, 인덱스, 캐스트를 각각 막는 것보다 구멍이 적다.
-- 기본값은 false라 CLI와 기존 임베딩은 그대로다. CLI는 의도적으로 열려 있다(08장 §7.4). 에이전트 루프 호스트는 허용 목록
-  로더와 함께 `cfg.deny_raw_ptrs = true`를 켠다.
+- 기본값은 false라 CLI와 기존 임베딩은 그대로다. CLI는 의도적으로 열려 있다(옛 08장 §7.4). 에이전트 루프 호스트는 허용
+  목록 로더와 함께 `cfg.deny_raw_ptrs = true`를 켠다.
 - 타입 이름만 쓰는 선언(`fn f(p Ptr[int])`)은 그 자체로는 오류가 아니고, 매개변수를 쓰거나 호출 인자를 만드는 순간
   걸린다.
 - `use c`(`c.to_strz` 등 포인터 도구)와 FFI는 이 옵션과 별개다. FFI는 `deny_ffi`가 막는다(`project_deny_ffi.md`). `c`는

@@ -41,7 +41,9 @@
   - raw 포인터는 `CLEvalConfig.deny_raw_ptrs = true`를 함께 켜서 막는다(2026-11-08부터, `project_deny_raw_ptrs.md`).
     `use c` 없이도 `as[Ptr[int]] 8`로 임의 주소를 읽을 수 있었기 때문이다(F-06). `deny_spawn` · `deny_ffi`도 같은 자리의
     옵션이다.
-- `cl_vm_initx(CLAllocator)`로 할당자를 바꿀 수 있어 메모리 상한을 호스트 할당자에서 걸 수 있다.
+- `cl_vm_initx(CLAllocator)`로 할당자를 바꿀 수 있어 메모리 상한을 호스트 할당자에서 걸 수 있다. 2026-11-10부터는
+  `cl_vm_set_memory_limit`로 스크립트의 힙과 스택이 자라는 것을 막을 수 있다(컴파일 단계는 막지 않는다,
+  `project_memory_limit.md`).
 
 ## `single_run`
 

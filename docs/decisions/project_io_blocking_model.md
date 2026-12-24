@@ -83,9 +83,10 @@
   - 자는 자리(`waitTimer`, 새 `waitProgress`)가 futex 대신 `poll`(Windows `WSAPoll`)을 한다.
   - 돌 fiber가 있는 스레드는 `fireTimers`에서 1 ms마다 `poll(0)`으로 본다. 바쁜 fiber가 소켓 fiber를 굶기지 않게 하기
     위해서다.
-  - spawn이 끝나면 `poll`을 바로 깨운다. POSIX는 스레드마다 wake pipe를 두고 `notifyProgress`가 쓴다(`wakePollers`,
-    등록은 poll하는 동안만). Windows는 pipe를 `WSAPoll`할 수 없어, spawn을 기다리는 동안 poll을 1 ms로 끊는다.
-    `cl_vm_interrupt`는 신호 처리기에서 불릴 수 있어 pipe에 쓰지 않는다(전처럼 100 ms 안).
+  - spawn이 끝나면 `poll`을 바로 깨운다. spawn한 스레드를 기다리는 fiber가 있을 때(`Thread.shared_waits`)만 그렇다.
+    POSIX는 스레드마다 wake pipe를 두고 `notifyProgress`가 쓴다(`wakePollers`, 등록은 poll하는 동안만). Windows는 pipe를
+    `WSAPoll`할 수 없어, spawn을 기다리는 동안 poll을 1 ms로 끊는다. `cl_vm_interrupt`는 신호 처리기에서 불릴 수 있어
+    pipe에 쓰지 않는다(전처럼 100 ms 안).
   - `poll`이 실패하면 그 시간을 자고 모든 소켓 fiber를 깨운다. 그러면 각자의 호출이 다시 기다리거나 오류를 받는다.
   - `net`이 소켓을 닫으면 같은 fd를 기다리는 fiber를 깨운다(`@fd_wake`). 번호가 새 소켓에 다시 쓰이기 전에 깨운다.
   - fiber가 소켓을 기다리는 동안 대기 루프가 큐의 spawn 작업을 그 스레드에서 직접 돌리지 않는다. 직접 돌리면 그 작업이

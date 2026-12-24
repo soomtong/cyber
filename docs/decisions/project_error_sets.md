@@ -528,8 +528,8 @@ n := int.parse(s) !else |err|:
 
 사용자 결정(2026-12-05, "오류 집합이 무너지면 안 된다"): 사양 13을 다시 연다. 계기는 `retry` 모듈(전 `schedule`,
 `project_schedule.md`)이다. `retry(policy, op fn() -> !%T) -> !T`가 `http.Error!Response`를 열린 `!Response`로 넓혔다.
-그래서 `retry_if`의 `err == error.TimedOt` 오타를 잡지 못했고, 닫힌 함수가 결과를 `!`로 넘기지 못했다. 사양 5의
-추천("`map` 같은 예제에서 필요가 보이면 연다")이 말한 그 예제다.
+그래서 `retry_if`의 `err == error.TimedOt` 오타를 잡지 못했고, 닫힌 함수가 결과를 `!`로 넘기지 못했다. "추천" 절
+5번("`map` 같은 예제에서 필요가 보이면 연다")이 말한 그 예제다.
 
 - 표기: 타입 자리에 `%E!%T`로 쓴다. `E`는 결과 인자의 집합이고, 열린 `!T`면 `error`다. 묶인 뒤로는 다른 타입처럼
   쓴다(`-> E!T`, `when fn(E) -> bool`). Kotlin · Swift처럼 "오류 타입 파라미터 하나"이고, 합집합 추론(`E1 || E2`)은

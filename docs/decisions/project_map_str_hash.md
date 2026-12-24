@@ -59,8 +59,8 @@
 
 - `bc_gen.zig` `Intrinsic`에 `copy_str`를 추가한다(`gen_intrinsic`이 `u2`라 0~3이 꽉 찬다). `genAll`에서
   `str_t.copy_ctor`가 있으면 표시한다.
-- VM은 `src_ptr`의 String 3워드를 읽고 `buf`가 있으면 retain한 뒤 `dst..dst+3`에 쓴다. 결과를 버리는 경우(discard)는
-  명령을 내지 않는다.
+- VM은 `src_ptr`의 String 3워드를 읽고 `buf`가 있으면 retain한 뒤 `dst..dst+3`에 쓴다(64비트 기준이다. wasm32의 `str`은
+  레지스터 2개라, 구현은 `String` 구조체를 그대로 복사한다). 결과를 버리는 경우(discard)는 명령을 내지 않는다.
 - 기준(ReleaseSafe, hyperfine wall)은 미리 만든 키로 `Map[str, int]` 100만 삽입 775 ms, `Map[int, int]` 422 ms, alloc
   1971 ms다.
 

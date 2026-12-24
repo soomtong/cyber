@@ -48,8 +48,9 @@
   정해진다.
 - `Request.Head`: `method`, `target`, `version`, `expect`, `content_type`, `content_length`, `transfer_encoding`,
   `transfer_compression`, `keep_alive`. 헤더 이어쓰기(continuation)는 지원하지
-  않는다(`HttpHeaderContinuationsUnsupported`). `Connection` 헤더와 전송 인코딩 일부도
-  오류다(`HttpConnectionHeaderUnsupported`, `HttpTransferEncodingUnsupported`).
+  않는다(`HttpHeaderContinuationsUnsupported`). 전송 인코딩 일부도 오류다(`HttpTransferEncodingUnsupported`).
+  `Connection` 헤더는 값이 `close`인지만 보고 `keep_alive`를 정한다. `HttpConnectionHeaderUnsupported`는 선언만 있고
+  돌려주는 곳이 없다.
 - 응답은 `respond(content, options)`(길이를 알 때)와 `respondStreaming`(Content-Length 또는 chunked)이다. HEAD는 본문을
   자동으로 뺀다. `respond`는 읽지 않은 요청 본문을 버리고 연결을 재사용할 수 있게 한다.
 - `100-continue`와 WebSocket 업그레이드(`upgradeRequested`, `respondWebSocket`)를 다룬다.

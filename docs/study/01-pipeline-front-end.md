@@ -1318,8 +1318,8 @@ completion을 위해 parser에 불완전한 식 노드를 넣지는 않는다. �
 `exts/tree-sitter/grammar.js`(1010줄)와 외부 scanner `src/scanner.c`(161줄)는 컴파일러와 별개인 두 번째
 문법이다(`docs/decisions/project_tree_sitter.md`). 두 구현은 블록 모델이 다르다. scanner는 Python처럼 indent 너비
 스택(`Array(uint16_t)`)을 두고 NEWLINE · INDENT · DEDENT를 내며, 괄호 안의 줄 끝은 공백으로 본다. 컴파일러 parser에는
-스택도 DEDENT도 없고, 호출 인자 안의 줄 끝을 인자 구분자로 쓴다. `project_tree_sitter.md`의 "컴파일러 파서와 다른 점"은
-이 가운데 인자 구분의 차이만 적었고 블록 모델의 차이는 적지 않았다.
+스택도 DEDENT도 없고, 호출 인자 안의 줄 끝을 인자 구분자로 쓴다. 이 차이들은 `project_tree_sitter.md`의 "컴파일러 파서와
+다른 점"에 적혀 있다.
 
 우선순위 표는 `PREC` 상수로 손으로 맞춘다("mirrors `getBinOpPrecedence`", grammar.js 13행). 체인 잇기도 따로 구현했다.
 scanner가 같은 조건의 줄에서 NEWLINE · INDENT를 내지 않는 식이다. 0.5.7은 이 문법을 검사에도 썼다. 저장소 `.cy` 1242개를

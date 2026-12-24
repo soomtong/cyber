@@ -85,8 +85,8 @@ for는 58.7 → 53.4 ms(−9%), fiber는 38.7 → 35.2 ms, alloc은 745 → 710 
    추가한다.
 2. 인라인 중에 기록하는 DebugSym은 노드가 callee 소스의 것(`node.src() == callee src_chunk`)이면 `loc = 노드 위치`,
    `frameLoc = 그 callee 항목`으로 기록한다. 그 밖의 노드(호출 지점 등)는 1단계처럼 호출 지점과 caller proc으로
-   기록한다. `getStackFrame`은 줄 번호를 `sym.file`이 아니라 `funcs_debug[frameLoc].src_chunk`로 계산하므로 다른 chunk의
-   위치도 맞다.
+   기록한다(구현하면서 바꿨다. 아래 "2단계 구현 메모"). `getStackFrame`은 줄 번호를 `sym.file`이 아니라
+   `funcs_debug[frameLoc].src_chunk`로 계산하므로 다른 chunk의 위치도 맞다.
 3. `ByteCodeBuffer.inline_sites`에 `{start, end, call_loc, caller_frame}`(pc는 버퍼 오프셋)를 남긴다. 중첩 인라인이
    없으므로 구간은 겹치지 않고 pc 순서로 쌓인다.
 4. `debug.allocStackTrace`는 VM 프레임의 pc가 인라인 구간 안이면 프레임 두 개(callee, 호출 지점의 caller)로 펼친다.

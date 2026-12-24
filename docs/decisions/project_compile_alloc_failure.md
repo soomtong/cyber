@@ -74,7 +74,8 @@ struct · enum · 템플릿 · generator · 클로저 · 오류 union을 쓰고 
   - `types.createType` · `createTypeWithId`: `create` 뒤 `errdefer destroy`.
 - 힙: `new_byte_buffer` 계열에 `errdefer`를 두었고, `traceAlloc`이 실패하면 슬롯을 반환한다. `allocBigObject`의 포인터
   객체 반환은 앞 커밋에서 넣었다.
-- 퍼즈가 가리킨 지점 가운데 셋은 할당 실패와 무관하게 평범한 컴파일 오류에서도 새던 것이다.
+- 퍼즈가 가리킨 지점 가운데 셋은 할당 실패와 무관하게 평범한 컴파일 오류에서도 나던 결함이다. 앞의 둘은 누수이고 셋째는
+  abort다.
   - trait: 해석 중 메서드 하나가 실패하면 그때까지 예약한 멤버 함수를 타입이 소유하지 않아 샜다. 이제
     `GenericTrait.members_cap`으로 예약한 만큼을 소유한다.
   - enum · choice · cunion: case 하나가 실패하면(없는 payload 타입, 중복 이름) cases 리스트가 샜다.
@@ -115,9 +116,10 @@ struct 필드, enum case, choice case, cunion case의 이름이 한 타입 안�
   그렇다. 결과 코드는 같으므로 호스트는 요약 문구가 아니라 코드로 가른다. `OutOfMemory`로 모으지는 않았다.
 - 실패를 삼키는 지점이 남아 있다. 퍼즈에서 "실패를 한 번 맞고도 eval이 성공"한 경우는 대부분 제자리 성장(`resize` ·
   `remap`) 거절 뒤 새 블록으로 넘어간 것이지만, 일부는 선택적 기록(디버그 정보, 캐시)을 건너뛴 것이다.
-- `PANIC_INFLIGHT_OOM`은 `Thread.panicFmt`가 메시지 형식화에서 `OutOfMemory`를 만나면 켠다(`thread.zig`).
-  `z_panic_unexpected_choice`는 정적 `OutOfMemory` 메시지를 쓴다. `allocPanicMsg`의 `inflightOom` 분기는 abort 대신
-  'OutOfMemory' 문자열을 돌려준다. 이 abort는 F-52 작업이 남긴 것이다. 퍼즈 스크립트는 이 경로에 닿지 않는다.
+- `PANIC_INFLIGHT_OOM`은 이제 아무도 켜지 않는다. 마지막 사용처 `z_panic_unexpected_choice`가 정적 `OutOfMemory`
+  메시지를 쓴다. `Thread.panicFmt`(`thread.zig`)에 켜는 코드가 남아 있지만 이 함수를 부르는 곳이 없다. `allocPanicMsg`의
+  `inflightOom` 분기는 abort 대신 'OutOfMemory' 문자열을 돌려준다. 이 abort는 F-52 작업이 남긴 것이다. 퍼즈 스크립트는
+  이 경로에 닿지 않는다.
 - 퍼즈는 스크립트 하나(와 세션 스크립트 하나)의 경로만 본다. 그 밖의 문법 · 모듈 로더 · `spawn` 경로의 문제는 같은
   방식으로 다시 돌려야 드러난다. `ProbeAlloc`은 빌드에 넣지 않고 `src/tools/alloc_fuzz/`에 두었다(`fuzz.sh build`가
   `src/lib.zig`에 잠깐 덧붙여 빌드한다). 평소 회귀는 lib 테스트의 `FailingAlloc`(`src/lib_test/alloc_fail.zig`)이 본다.

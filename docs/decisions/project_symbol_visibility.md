@@ -8,7 +8,7 @@
 건너뛰는 것 하나였다(`sema.declareUseImport`).
 
 - `use p 'mods/priv.cy'` 뒤에 쓴 `p.secret()`(`-fn`), `p.Info{a=1, b=2}.b`(`-b` 필드), `p.counter`(`-global`),
-  `p.Hidden{}`(`-type`)이 모두 통과했다(02장 §5.15 재현).
+  `p.Hidden{}`(`-type`)이 모두 통과했다(옛 02장 §5.15 재현).
 - `type Foo:`(struct · cstruct) · `trait` · `cunion` 선언은 AST 노드에 `hidden` 필드 자체가 없어 `-type Foo:`의 `-`가
   버려졌다.
 - 임베딩 환경에서 호스트 모듈의 내부 함수를 `-`로 감추는 용도(샌드박스 경계)로 쓸 수 없었다.
@@ -42,7 +42,7 @@
 - 오버로드는 가시성이 같아야 한다. `fn f(a int)` 뒤에 `-fn f(a float)`를 선언하면 컴파일 오류 'Overloads of `f` must
   have the same visibility.'가 난다. 템플릿 인스턴스의 `variant_func` 오버로드도 같은 규칙을 따른다.
 - 오류 메시지는 'Cannot access the private symbol `secret` in `a`. A symbol declared with `-` is only visible to the
-  module that declares it.'이다. 필드는 'Can not access the private field `b` in `Info`. ...'이다. `in` 뒤는 심볼의
+  module that declares it.'이다. 필드는 'Cannot access the private field `b` in `Info`. ...'이다. `in` 뒤는 심볼의
   부모(모듈 별칭 이름 또는 타입 이름)다.
 - 메타프로그래밍은 검사하지 않는다. `type.info(T).fields`, `#[bind]` 호스트 바인딩, 컴파일러가 이름으로 찾는 `@init` ·
   `@deinit` 등 `@` 메서드가 그렇다. 매뉴얼의 "metaprogramming can get around this constraint"를 유지한다. 컴파일러가

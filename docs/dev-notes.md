@@ -56,7 +56,8 @@
 ## 릴리스
 
 0. `gh run list --workflow 'Latest Build'`로 master가 녹색인지 본다. 빨간 채로 릴리스 커밋을 만들면 태그가
-   밀린다(0.5.11).
+   밀린다(0.5.11). arm64 macOS job만 러너가 없어 취소된 run은 같은 코드의 로컬 `task verify` 성공으로 갈음한다
+   (`docs/decisions/project_fork_release_ci.md`).
 1. 버전을 세 곳에서 올린다: `build.zig`, `build.zig.zon`, `install.sh`.
 2. `unreleased.md`를 `docs/releases/<v>.md`로 옮기고 요약 절과 호환성 절을 새로 쓴다. `unreleased.md`에는 머리말만
    남긴다.

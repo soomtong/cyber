@@ -6,7 +6,7 @@
 
 - [Zig 0.17 업그레이드](docs/decisions/project_zig_017_upgrade.md) — Io · env · args 규칙, `vm.h` padding, 미참조 코드는 분석 안 됨
 - [`.zig-cache/o` 부분 정리 금지](docs/decisions/project_zig_cache_prune.md) — 산출물만 지우면 FileNotFound, `task clean`으로만
-- [fork 릴리스와 CI](docs/decisions/project_fork_release_ci.md) — 태그 push 릴리스, 빌드 번호, 재태깅, 릴리스마다 기록
+- [fork 릴리스와 CI](docs/decisions/project_fork_release_ci.md) — 태그 push 릴리스, 빌드 번호, 재태깅, 릴리스마다 기록, arm64 macOS job이 러너가 없어 취소되면 로컬 verify로 갈음
 - [로컬 VM 시험](docs/decisions/project_local_vm_test.md) — VMPal 골든 VM 복제본에서 `task vm:test OS=ubuntu|fedora|windows`, VMPal은 메인 PC에만, 원격 CI 대체 아님
 - [fork의 방향](docs/decisions/project_direction.md) — 스크립트 CLI · tars-agent 임베딩 · 백엔드 서버(개인 목표), 바이트코드 VM이 유일한 백엔드(C · LLVM · JIT 없음)
 - [범용화 검토](docs/decisions/project_general_purpose.md) — 의존성 관리 · `cyber test` 등 툴체인 · 컴파일 캐시 · 1.0 약속이 먼저(검토만)

@@ -15,7 +15,7 @@
 | Zig `std.http.Client` | 안 읽음, `initDefaultProxies`로 클라이언트 전체 | 없음 | | 없음 | |
 | Nim `httpclient` | 안 읽음 | `newProxy(url)` | | 없음 | |
 
-스크립트 언어(curl · Python · Go · Rust)는 환경을 기본으로 읽는다. 사내망에서 도는 스크립트가 코드 수정 없이 프록시를
+다른 도구와 언어(curl · Python · Go · Rust)는 환경을 기본으로 읽는다. 사내망에서 도는 스크립트가 코드 수정 없이 프록시를
 타야 하므로 같은 기본을 고른다.
 
 ## 결정

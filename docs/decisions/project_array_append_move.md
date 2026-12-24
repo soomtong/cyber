@@ -1,12 +1,12 @@
 # `Array.append`는 값을 옮긴다, 성장은 복사 대신 이동한다 (2026-11-08)
 
-상태: 구현됨(`3979bb13`). 발견 이슈 F-26(06장 §7.1의 6 · 7 · 8번).
+상태: 구현됨(`3979bb13`). 발견 이슈 F-26(옛 06장 §7.1의 6 · 7 · 8번).
 
 ## 배경
 
 `fn (&&Array[]) append(val T)`는 `@ptr_init(*self.buf[self.length], val)`로 원소를 넣는다. `@ptr_init`은 둘째 인자에
 `semaOwn`을 적용하므로 매개변수 `val`을 한 번 더 복사하고, 함수가 끝날 때 `val` 자신을 파괴한다. 그래서 호출자가
-`a.append(Res{..})`처럼 rvalue를 넘겨도 `@deinit`이 원소당 세 번 돈다(06장 실습 6).
+`a.append(Res{..})`처럼 rvalue를 넘겨도 `@deinit`이 원소당 세 번 돈다(옛 06장 실습 6).
 
 - 삽입마다 한 번: 임시를 파괴한다.
 - 성장 때 옛 원소마다 한 번: `ensure_cap`이 새 버퍼에 복사한 뒤 옛 것을 파괴한다.
@@ -57,11 +57,11 @@
   - `move` 전달, 삽입 순서, `^int` 원소의 retain
   - `clone`의 독립성과 빈 배열
   - `ArrayStore.append(span)`의 길이
-- 06장 실습 6 스크립트는 삽입 중에는 `deinit`이 없고 끝에 9번 돈다.
+- 옛 06장 실습 6 스크립트는 삽입 중에는 `deinit`이 없고 끝에 9번 돈다.
 
 ## 기대 동작
 
-- 06장 실습 6 스크립트(`Res` 9개 append, 8에서 성장): 삽입 중 `deinit` 없음, 끝에 9번.
+- 옛 06장 실습 6 스크립트(`Res` 9개 append, 8에서 성장): 삽입 중 `deinit` 없음, 끝에 9번.
 - `Array[R]`(`with NoCopy`)은 `append` 자리에서 막히지 않는다. 타입 전체가 쓰이게 된 것은 아래 "이어진 일"의 결정 뒤다.
 - `b := a.clone(); b.append(4)`에서 `a`는 그대로다.
 - `s := ArrayStore[int]{1, 2}; s.append(other[..])`가 `len=4`다.

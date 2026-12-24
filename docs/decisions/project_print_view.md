@@ -22,7 +22,7 @@
 
 리뷰에서 이미 있던 구멍도 확인했다. `print`가 `Map`을 빌린 동안 `text()`가 `^` · 전역 별칭으로 그 `Map`을 다시 대입하면
 해제된 메모리를 읽는다. `&m`으로도 같으므로, 이번 변경은 `&` 없이 이 구멍에 닿게 했을 뿐이다. 아래 "4. 한 호출의 빌림과
-이동"은 고쳤고, 별칭 쪽은 "5. `^` · 전역 별칭"에 남았다.
+이동"은 고쳤고, 별칭 쪽은 같은 날 실행 시간 검사로 막았다(`project_alias_exclusivity.md`).
 
 ## 4. 한 호출의 빌림과 이동 (2026-12-04, 고침)
 
@@ -36,11 +36,11 @@
 
 결정: borrow 인자(`&T` · `&&T` · borrow를 담은 값)를 맞춘 뒤부터 그 호출이 끝날 때까지 주인 지역 변수를
 `Chunk.call_arg_borrows`에 둔다(`ArgBorrows.hold` · `release`). `sema_move`는 거기 있는 지역 변수의 관리형 값 · 필드를
-옮기면 'Cannot move `m` in a call that also borrows it: the borrow is alive until the call returns. Clone it, or make
-the call without the borrow.' 오류를 낸다.
+옮기면 'Cannot move `m`: `m` is borrowed earlier in the same call or expression, and the borrow is alive until it ends.
+Clone it, or move it in a statement of its own.' 오류를 낸다.
 
-- 필드 단위가 아니라 지역 변수 단위라 `two(&h.k, move h.m)`도 오류다(`r := &h.k` 뒤 `move h.m`이 이미 오류인 것과 같다).
-  Rust는 필드가 다르면 받는다.
+- 처음에는 필드 단위가 아니라 지역 변수 단위라 `two(&h.k, move h.m)`도 오류였다(`r := &h.k` 뒤 `move h.m`이 오류인 것과
+  같다). 아래 리뷰 반영에서 필드 단위로 좁혀 지금은 된다. Rust도 필드가 다르면 받는다.
 - 복사되는 값(`two(&xs, xs)`의 `[]int`)은 옮기지 않으므로 그대로 된다.
 - `active_borrows`를 쓰지 않은 것은 `&&` 인자 충돌의 기존 문구('Cannot pass an exclusive borrow ...')를 지키기 위해서다.
 

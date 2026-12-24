@@ -3,7 +3,8 @@
 2026-11-03 작성, 2026-11-07 결정, 2026-11-11 generator 선언을 `generator fn`으로 바꿔 구현. 상태: 단계 1.5 · 2
 구현(2026-11-11: `generator fn`, `.suspended`, `fiber` · `suspend` · `Fiber`). 단계 1(`CL_AWAIT`, `cl_vm_resume`, 호스트
 Future C API)은 2026-11-12에 구현했다(`docs/decisions/project_coroutines.md`의 "단계 1 구현" 절). 단계 3(fiber 안
-await의 양보, `Fiber.wait_ready`)도 2026-11-12에 구현했다(같은 문서의 "단계 3 구현" 절). 단계 4의 취소는 미구현이다.
+await의 양보, `Fiber.wait_ready`)도 2026-11-12에 구현했다(같은 문서의 "단계 3 구현" 절). 단계 4의 취소(`Fiber.cancel`)는
+2026-11-12에 구현했다(`9045308b`, 0.4.9).
 
 구현 기록과 스펙에서 달라진 점은 `docs/decisions/project_coroutines.md`의 "Fiber 구현 (2026-11-11)" 절에, 결정 항목은
 `docs/decisions/project_coroutines.md`의 "설계 결정 (2026-11-07)" 절에 있다. 이 문서의 코드는 그 결정을 반영한 제안
@@ -136,7 +137,7 @@ Future를 "대기의 공통 인터페이스"로 정하면 두 모델과 Thread�
   `resume()`하면 본문에 들어가지 않고 `.suspended`를 바로 돌려준다. 스케줄러가 spin하지 않게 하는 보조(`Future.wait_any`
   등)는 단계 3의 일이다.
 - Future를 완료시키는 쪽은 `spawn`(다른 스레드), `FutureResolver`(같은 스레드), 호스트 C API(신설) 셋이다.
-- generator 본문 안의 `await()`는 generator를 소비하는 fiber를 멈춘다. generator 자신은 `running` 상태로 남는다(3.4).
+- generator 본문 안의 `await()`는 generator를 소비하는 fiber를 멈춘다. generator 자신은 `running` 상태로 남는다(3.5).
 - 이렇게 하면 지금 `@panic("TODO")`인 "비-main 스레드의 await"도 같은 경로로 풀 수 있다. 각 스레드의 루트 맥락을 fiber로
   보면 된다.
 
@@ -164,7 +165,7 @@ Future를 "대기의 공통 인터페이스"로 정하면 두 모델과 Thread�
 | fiber 스택의 값을 다른 fiber가 빌림 | 컴파일 에러(sema). 힙(`^T`)으로만 공유 | fiber 스택은 성장할 때 이동한다. 포인터 레이아웃 패치는 자기 스택 안의 포인터만 고친다 |
 | `.host` 프레임을 넘는 `suspend` | panic: "Cannot suspend across a host call." | C 스택이 끼어 있다(Lua의 "attempt to yield across a C-call boundary"와 같음). 호스트 대기는 3.3의 `CL_AWAIT` 경로로만 |
 | fiber 안의 panic | 같은 스레드의 모든 fiber 종료(upstream 문서) | 현재 panic 경로가 `freeHeapPages`로 힙 전체를 비우므로 규칙과 맞다 |
-| 진행 중인 fiber의 소멸 | panic: "Fiber is still in progress."(upstream 문서) | 구조적 lifetime. 취소를 넣는다면 여기서 정리 코드를 돌리는 쪽으로 확장 |
+| 진행 중인 fiber의 소멸 | panic: "Fiber is still in progress."(upstream 문서) | 구조적 lifetime. 취소를 넣는다면 여기서 정리 코드를 돌리는 쪽으로 확장(2026-11-12 보충: 그렇게 했다. 지금은 panic이 아니라 취소다) |
 | `cl_vm_interrupt` · fuel | 스레드 단위 플래그와 카운터를 fiber들이 공유 | 검사점(역방향 `JUMP`, `CALL` 계열)은 그대로 둔다 |
 | 스택 트레이스 · unwind | 프레임 종류가 `.gen`, fiber 경계 둘로 늘어난다 | `.gen` 쪽에 이미 결함이 3개 있다(학습 문서 2.5). fiber를 넣기 전에 먼저 고친다 |
 | C AOT 백엔드(`cgen.zig`) | 둘 다 미지원(옛 `coyield` 주석만 있음) | generator는 C 상태 기계로 낮출 수 있다. fiber는 ucontext나 어셈블리 전환이 필요하다. AOT의 fiber는 범위 밖으로 둔다 |
@@ -185,6 +186,8 @@ Future를 "대기의 공통 인터페이스"로 정하면 두 모델과 Thread�
 ---
 
 ## 5. 예제 코드 (결정된 문법. 5.1 · 5.3은 구현됨, 5.2는 2026-11-12 구현(호스트 루프의 이름은 `cyber.h`를 따른다), fiber의 `await`가 양보하는 5.4는 미구현)
+
+(2026-11-12 보충: 5.4의 양보도 단계 3으로 구현했다.)
 
 ### 5.1 요구사항: 값을 조금씩 내는 쪽은 generator만 쓴다
 
@@ -335,9 +338,9 @@ generator fn lines(path str) -> str:
 -- 멈춘 generator를 다른 fiber가 재진입: 실행 시 panic.
 gen := ^lines('big.txt')                -- fiber: 블록은 ^T만 캡처한다
 a := fiber:
-    gen.next()                          -- await에서 a가 멈춘다. gen.status() == .running
+    _ = gen.next()                      -- await에서 a가 멈춘다. gen.status() == .running
 b := fiber:
-    gen.next()                          -- panic: The generator is already running.
+    _ = gen.next()                      -- panic: The generator is already running.
 
 -- 역할 위반: 컴파일 · 파스 에러.
 f := fiber countdown(3)                 -- CompileError: A generator cannot be the entry of a fiber.
@@ -352,11 +355,11 @@ f := fiber bump(&n)                     -- CompileError: Cannot borrow a stack v
 -- 호스트 프레임을 넘는 양보: 실행 시 panic. C 스택이 끼어 있다.
 host_each(items, |x| suspend)           -- panic: Cannot suspend across a host call.
 
--- 진행 중인 fiber의 소멸: upstream 문서 그대로.
+-- 진행 중인 fiber의 소멸: upstream 문서 그대로(2026-11-12부터는 panic이 아니라 취소다).
 fn forever():
     while: suspend
 f := fiber forever()
-f.resume()
+_ = f.resume()
 -- 블록 끝 --> panic: Fiber is still in progress.
 ~~~
 

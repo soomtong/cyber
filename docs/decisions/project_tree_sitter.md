@@ -33,6 +33,11 @@
 
 - 매개변수 목록의 단독 식별자는 이름으로 읽는다(`fn(int) -> bool`의 `int`).
 - 호출 인자는 쉼표로만 구분한다(컴파일러는 줄바꿈도 허용).
+- 블록을 정하는 방식이 다르다. scanner는 Python처럼 들여쓰기 폭의 스택을 두고 INDENT · DEDENT 토큰을 낸다. 컴파일러에는
+  스택도 DEDENT도 없다. 줄 머리의 폭을 `indent` 토큰 하나에 담고, 파서가 지금 블록의 폭과 비교한다.
+- 그래서 scanner는 컴파일러가 거절하는 들여쓰기도 받는다. 바깥 블록의 폭과 맞지 않게 돌아온 줄('Unexpected
+  indentation.')과 탭과 공백을 섞은 블록('Expected spaces for the indentation.')이 그렇다. scanner는 탭도 한 칸으로
+  센다.
 
 ## 2026-11-11 갱신 (0.4.6)
 

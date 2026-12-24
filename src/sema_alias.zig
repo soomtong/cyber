@@ -28,6 +28,15 @@ const v = cy.fmt.v;
 /// a path of fields that can be read again. A reference (`^T`) there is copied, which keeps its target alive while
 /// the borrow is held: the call could assign the field or the global that held it (`g.next = nil`).
 fn anchorOf(c: *cy.Chunk, place: *ir.Expr, lifetime: ?sema.Lifetime, node: *ast.Node) !?*ir.Expr {
+    return anchorOf2(c, place, false, lifetime, node);
+}
+
+/// `anchorOf`. With `declared`, `place` is in the initializer of a hidden local that the statement declared before
+/// (`BorrowedPlace.declared`). That initializer can not read the pointer of the last hop out of a hidden local that comes
+/// after it, so a copy of the path is anchored: the pointer is read a second time. Code of the program that could change it
+/// between the two reads, in an index or an argument after the span, is rejected (`checkUnmarkedLater`), and so is a path
+/// that runs such code itself (`readsTwice`). A `@copy` of the program that an implicit copy runs is not seen yet.
+fn anchorOf2(c: *cy.Chunk, place: *ir.Expr, declared: bool, lifetime: ?sema.Lifetime, node: *ast.Node) !?*ir.Expr {
     var cur = place;
     var anchor = place;
     while (true) {
@@ -38,6 +47,7 @@ fn anchorOf(c: *cy.Chunk, place: *ir.Expr, lifetime: ?sema.Lifetime, node: *ast.
                 const field = cur.cast(.field);
                 switch (field.rec.type.kind()) {
                     .pointer => {
+                        if (declared and field.rec.code != .local) return anchorOf(c, try copyDeclared(c, anchor, node), lifetime, node);
                         try holdPointer(c, &field.rec, lifetime, node);
                         return anchor;
                     },
@@ -66,9 +76,11 @@ fn anchorOf(c: *cy.Chunk, place: *ir.Expr, lifetime: ?sema.Lifetime, node: *ast.
                         // A list behind a reference that the index reads through (`p[0]` of `p ^[]E`) is the target
                         // of the reference, as for `p.*[0]` (N-54).
                         if (!rec.type.isRefPointer()) return null;
+                        const target = try c.ir.newExpr(.deref, rec.type.cast(.pointer).child_t, rec.node, .{ .expr = rec });
+                        if (declared and rec.code != .local) return anchorOf(c, try copyDeclared(c, target, node), lifetime, node);
                         try holdPointer(c, @constCast(&call.args[0]), lifetime, node);
-                        const ptr = call.args[0];
-                        return try c.ir.newExpr(.deref, ptr.type.cast(.pointer).child_t, ptr.node, .{ .expr = ptr });
+                        target.cast(.deref).expr = call.args[0];
+                        return target;
                     }
                     cur = rec.cast(.address_of).expr;
                     anchor = cur;
@@ -76,6 +88,7 @@ fn anchorOf(c: *cy.Chunk, place: *ir.Expr, lifetime: ?sema.Lifetime, node: *ast.
                 }
                 switch (inner.type.kind()) {
                     .pointer => {
+                        if (declared and inner.code != .local) return anchorOf(c, try copyDeclared(c, anchor, node), lifetime, node);
                         try holdPointer(c, &deref.expr, lifetime, node);
                         return anchor;
                     },
@@ -91,6 +104,36 @@ fn anchorOf(c: *cy.Chunk, place: *ir.Expr, lifetime: ?sema.Lifetime, node: *ast.
             else => return null,
         }
     }
+}
+
+/// A copy of the anchor of a place in a hidden local that is declared already (`anchorOf2`).
+fn copyDeclared(c: *cy.Chunk, anchor: *ir.Expr, node: *ast.Node) !*ir.Expr {
+    if (readsTwice(c, anchor)) return clonePlace(c, anchor);
+    return c.reportErrorFmt("`{}` borrows a place behind a reference that is read with a call, a computed index or a map key, so the borrow cannot be checked while it is used. Keep the reference in a local first (`n := ...`), then borrow through it.", &.{v(placeText(c, node))}, node);
+}
+
+/// Whether a copy of the path `expr` (`clonePlace`) can be read after `expr` was. Not a call of the program, a map whose
+/// key type has a `hash` or `==` of the program, or an index that owns memory: `@index_addr` takes the key by value, so the
+/// first read released it (`g.m[s]` of `s str`).
+fn readsTwice(c: *cy.Chunk, expr: *ir.Expr) bool {
+    return switch (expr.code) {
+        .local, .global, .captured, .const8, .const16, .const32, .const64, .string => true,
+        .field => readsTwice(c, expr.cast(.field).rec),
+        .deref => readsTwice(c, expr.cast(.deref).expr),
+        .unwrap_nz => readsTwice(c, expr.cast(.unwrap_nz).option),
+        .unwrap_addr => readsTwice(c, expr.cast(.unwrap_addr).choice),
+        .address_of => readsTwice(c, expr.cast(.address_of).expr),
+        .call => blk: {
+            const call = expr.cast(.call);
+            if (!builtinIndex(c, call.func) or cy.sema_call.mapEntryRunsScript(call.func)) break :blk false;
+            for (call.args[0..call.numArgs], 0..) |arg, i| {
+                if (i > 0 and arg.type.isManaged() and !isConst(arg)) break :blk false;
+                if (!readsTwice(c, arg)) break :blk false;
+            }
+            break :blk true;
+        },
+        else => false,
+    };
 }
 
 /// Evaluates the pointer in `slot` into a hidden local unless it is a local. The local lives for the statement, or
@@ -199,10 +242,18 @@ fn traitCallUnder(c: *cy.Chunk, place: *ir.Expr) !?ScopeReceiver {
 /// (`&hh.items()[0]` reads `@index_addr(&_temp, 0).*`, `Chunk.alias_temp_src`), or one in the path itself
 /// (`&hh.fst().*`, `&hh.efst().name`). The place borrows what the call borrows.
 fn tempCallUnder(c: *cy.Chunk, place: *ir.Expr) ?*ir.Expr {
+    var declared = false;
+    return tempCallUnder2(c, place, &declared);
+}
+
+/// `tempCallUnder`. Sets `declared` when the call is in the initializer of a hidden local (`BorrowedPlace.declared`).
+fn tempCallUnder2(c: *cy.Chunk, place: *ir.Expr, declared: *bool) ?*ir.Expr {
     var cur = place;
     // Without a limit: the path is a finite tree, and a place that is not followed to its end is not checked.
     while (true) {
-        cur = substOrig(c, cur);
+        const orig = substOrig(c, cur);
+        if (orig != cur) declared.* = true;
+        cur = orig;
         switch (cur.code) {
             .field => cur = cur.cast(.field).rec,
             .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
@@ -226,6 +277,7 @@ fn tempCallUnder(c: *cy.Chunk, place: *ir.Expr) ?*ir.Expr {
             },
             .local => {
                 const src = tempSrc(c, cur) orelse return null;
+                declared.* = true;
                 if (src.code == .call or src.code == .call_trait) return src;
                 // A copy of another hidden local, a part of one, or a borrow of the one that holds a result.
                 cur = src;
@@ -318,13 +370,19 @@ pub const CallMark = struct {
 pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncParam, scope_param: u8, args: []*ir.Expr,
     nodes: []const *ast.Node, seqs: []const ArgSeq, skip: []const bool) !void {
     const script_: bool = callMayRunScript(c, callee, args, skip);
-    // The destructors of the temporaries (`@destruct`) run when the statement ends.
-    const hook = if (callee) |f| std.mem.startsWith(u8, f.name(), "@") else false;
+    // The destructors of the temporaries (`@destruct`) run when the statement ends. A hook that the program defines
+    // (`C(5)` of its `@init`) is a function like another.
+    const hook = if (callee) |f| std.mem.startsWith(u8, f.name(), "@") and !definedByProgram(c, f) else false;
     if (c.alias_created.items.len > 0) {
+        // Looking for an entry of a map runs the `hash` and `==` of its key (`m[K{..}]`), and the `==` of an option or a
+        // struct (`@eq`) that of its parts: they can change a place that the statement borrowed before.
+        const entry = if (callee) |f| cy.sema_call.mapEntryRunsScript(f) else false;
         if (!hook) {
-            try noteCallOfCreated(c, callee, scope_param, args, skip, script_);
+            try noteCallOfCreated(c, callee, scope_param, args, skip, script_ or entry);
         } else if (!std.mem.eql(u8, callee.?.name(), "@destruct")) {
             try checkArgsUnmarkedLater(c, args, skip);
+            const eq = std.mem.eql(u8, callee.?.name(), "@eq") and !cy.sema_call.builtinInstanceRunsNone(c, callee.?);
+            if (entry or eq) try noteScriptCall(c, args, skip);
         }
     }
     // `markTraitReceiver` holds the receiver of a trait method, not another `scope` argument (`s.sel(d)`).
@@ -376,7 +434,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
                     const base = scopeValueBase(slot) orelse continue;
                     try wrappedPlaces(c, base, &w);
                 } else try wrappedPlaces(c, slot, &w);
-                for (w.places.items) |p| try markArg(c, p.place, p.ex, node, p.node, key, i == scope_idx);
+                for (w.places.items) |p| try markArg(c, p, node, key, i == scope_idx);
                 continue;
             },
         };
@@ -395,7 +453,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             const lent_slot = if (arg.code == .address_of) lentTempSlot(c, &arg.cast(.address_of).expr, &w) else lentTempSlot(c, slot, &w);
             if (lent_slot) |lent| {
                 try wrappedPlaces(c, lent, &w);
-                for (w.places.items) |p| try markArg(c, p.place, p.ex, node, p.node, key, i == scope_idx);
+                for (w.places.items) |p| try markArg(c, p, node, key, i == scope_idx);
                 continue;
             }
         }
@@ -438,7 +496,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             // loops (`xs[i].bump()`).
             if (ex) try checkSliceElemWrite(c, place, node);
             if (!from_ptr) try markPlacesUnder(c, place, node, key, i == scope_idx);
-            try markArg(c, place, ex, node, node, key, i == scope_idx);
+            try markArg(c, .{ .place = place, .ex = ex, .node = node }, node, key, i == scope_idx);
         } else {
             try checkWrite(c, place, node);
         }
@@ -482,19 +540,23 @@ fn holdScopeRef(c: *cy.Chunk, slot: **ir.Expr, param_t: *cy.Type, node: *ast.Nod
 /// Marks what the value of a `scope` call borrows (`scopeReceiver`), for the call that takes the value.
 fn markReceiver(c: *cy.Chunk, rec: ScopeReceiver, node: *ast.Node, key: usize, scope_arg: bool) !void {
     // The receiver can itself be read out of another `scope` call (`go(d)[0].span()`).
-    if (rec.place) |place| try markPlacesUnder(c, place, node, key, scope_arg);
+    if (rec.place) |place| try markPlacesUnder2(c, place, rec.declared, node, key, scope_arg);
     for ([2]?*ir.Expr{ rec.place, rec.target }) |opt_place| {
         const place = opt_place orelse continue;
-        try markArg(c, place, rec.ex, node, node, key, scope_arg);
+        try markArg(c, .{ .place = place, .ex = rec.ex, .node = node, .declared = rec.declared }, node, key, scope_arg);
     }
 }
 
 /// Marks the `unmarkedPlacesUnder` of `place`.
 fn markPlacesUnder(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, key: usize, scope_arg: bool) !void {
+    return markPlacesUnder2(c, place, false, node, key, scope_arg);
+}
+
+fn markPlacesUnder2(c: *cy.Chunk, place: *ir.Expr, declared: bool, node: *ast.Node, key: usize, scope_arg: bool) !void {
     var under: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     defer under.deinit(c.alloc);
-    try unmarkedPlacesUnder(c, place, &under);
-    for (under.items) |p| try markArg(c, p.place, p.ex, node, p.node, key, scope_arg);
+    try unmarkedPlacesUnder(c, place, declared, &under);
+    for (under.items) |p| try markArg(c, p, node, key, scope_arg);
 }
 
 /// Marks the map at `slot`, the receiver of `m[k]` or `m.get_or_put(k, v)`, for the `hash` and `==` of its key
@@ -514,7 +576,7 @@ fn markMapEntry(c: *cy.Chunk, slot: **ir.Expr, node: *ast.Node, key: usize) !voi
     const saved = c.mark_map_entry;
     c.mark_map_entry = true;
     defer c.mark_map_entry = saved;
-    try markArg(c, place, false, node, node, key, true);
+    try markArg(c, .{ .place = place, .ex = false, .node = node }, node, key, true);
 }
 
 /// Whether an argument after `arg` can replace the pointer that the borrow argument `arg` goes through: one that calls
@@ -544,15 +606,15 @@ fn findsPlace(callee: ?*cy.Func) bool {
     return std.mem.eql(u8, func.name(), "@set_index") or std.mem.eql(u8, func.name(), "@index_addr");
 }
 
-/// Marks `place`, which the argument at `node` borrows while the call with the argument array `key` runs. The
-/// argument of the `scope` parameter (`scope_arg`) also marks the reference whose target holds `place` (`h.m` of
+/// Marks the place `p`, which the argument at `node` borrows while the call with the argument array `key` runs. The
+/// argument of the `scope` parameter (`scope_arg`) also marks the reference whose target holds the place (`h.m` of
 /// `&h.m.*`): the callee could replace it (`GH.m = ...`), and the borrow it returns would then point into the old target,
 /// which the statement frees when it ends (N-20).
-fn markArg(c: *cy.Chunk, place: *ir.Expr, ex: bool, node: *ast.Node, place_node: *ast.Node, key: usize, scope_arg: bool) !void {
+fn markArg(c: *cy.Chunk, p: BorrowedPlace, node: *ast.Node, key: usize, scope_arg: bool) !void {
     if (scope_arg) {
         // Every reference on the way: replacing an outer one (`GH2.h` of `&h2.h.m.*`, `GH` of `&GH.m.*`) frees the
         // inner one with its target.
-        var opt_ref = try lastHopRef(c, place);
+        var opt_ref = try lastHopRef(c, p.place);
         while (opt_ref) |ref| {
             // `anchorOf` can move a pointer of `ref` into a hidden local: the next reference is found first.
             opt_ref = try lastHopRef(c, ref);
@@ -567,13 +629,13 @@ fn markArg(c: *cy.Chunk, place: *ir.Expr, ex: bool, node: *ast.Node, place_node:
                     c.alloc.free(text);
                     return err;
                 };
-                const id = try mark3(c, anchor, false, false, place_node, .initTemp(), text);
+                const id = try mark3(c, anchor, false, false, p.node, .initTemp(), text);
                 try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
             }
         }
     }
-    const anchor = (try anchorOf(c, place, .initTemp(), node)) orelse return;
-    const id = try mark(c, anchor, ex, place_node, .initTemp());
+    const anchor = (try anchorOf2(c, p.place, p.declared, .initTemp(), node)) orelse return;
+    const id = try mark(c, anchor, p.ex, p.node, .initTemp());
     try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
 }
 
@@ -681,7 +743,7 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
             if (w.in_local and pathHolds(place)) return reportWrappedInLocal(c, expr.node);
             if (!plainPath(c, place)) w.after_call = true;
             const ex = expr.type.kind() == .ex_borrow;
-            try wrappedPlacesUnder(c, place, w);
+            try wrappedPlacesUnder(c, place, false, w);
             try w.places.append(c.alloc, .{ .place = place, .ex = ex, .node = expr.node });
         },
         .bitcast => {
@@ -707,10 +769,10 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
                 if (w.after_call and holds) return reportWrappedAfterCall(c, rec.node);
                 if (w.in_local and holds) return reportWrappedInLocal(c, rec.node);
                 if (rec.place) |place| {
-                    try wrappedPlacesUnder(c, place, w);
-                    try w.places.append(c.alloc, .{ .place = place, .ex = rec.ex, .node = rec.node });
+                    try wrappedPlacesUnder(c, place, rec.declared, w);
+                    try w.places.append(c.alloc, .{ .place = place, .ex = rec.ex, .node = rec.node, .declared = rec.declared });
                 }
-                if (rec.target) |target| try w.places.append(c.alloc, .{ .place = target, .ex = rec.ex, .node = rec.node });
+                if (rec.target) |target| try w.places.append(c.alloc, .{ .place = target, .ex = rec.ex, .node = rec.node, .declared = rec.declared });
             } else if (scopeValueBase(slot)) |base| {
                 // A value that `scope` calls by value point into (`VS{..}.sp[..]`, N-20).
                 try wrappedPlaces(c, base, w);
@@ -728,9 +790,9 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
 
 /// Adds the `unmarkedPlacesUnder` of `place` to `w`, which can not read a pointer before the parts of the value that come
 /// first.
-fn wrappedPlacesUnder(c: *cy.Chunk, place: *ir.Expr, w: *Wrapped) !void {
+fn wrappedPlacesUnder(c: *cy.Chunk, place: *ir.Expr, declared: bool, w: *Wrapped) !void {
     const start = w.places.items.len;
-    try unmarkedPlacesUnder(c, place, &w.places);
+    try unmarkedPlacesUnder(c, place, declared, &w.places);
     if (!w.after_call and !w.in_local) return;
     for (w.places.items[start..]) |p| {
         if (!pathHolds(p.place)) continue;
@@ -1077,12 +1139,15 @@ const ScopeReceiver = struct {
     trait_arg: bool = false,
     /// With `trait`: that `^Dyn[T]`, or null when it can not be read again.
     dyn: ?*ir.Expr = null,
+    /// `BorrowedPlace.declared` of `place` and `target`.
+    declared: bool = false,
 };
 
 /// The place that a value returned by a `scope` call borrows: `G` of `G.span()` or of `G.span()[1..]`, `h.*` of
 /// `h.first()` for `h ^H` (N-11). Null when `expr` is not such a call or the borrowed argument is not a place.
 fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
     var cur = expr;
+    var declared = false;
     while (true) {
         // A borrow given as an option (`?&str(d.fst())` passes `d.fst()` lifted to `?&str`, N-43).
         while (cur.code == .lift or cur.code == .init_case) {
@@ -1099,7 +1164,7 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
         switch (cur.code) {
             .field, .deref, .unwrap_nz, .case, .local => {
                 if (!cur.type.info.borrow_only) return null;
-                cur = tempCallUnder(c, cur) orelse return null;
+                cur = tempCallUnder2(c, cur, &declared) orelse return null;
             },
             else => {},
         }
@@ -1141,7 +1206,7 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
         }
         if (arg.code == .address_of) {
             const place = arg.cast(.address_of).expr;
-            var res: ScopeReceiver = .{ .place = place, .target = null, .ex = ex, .node = arg.node };
+            var res: ScopeReceiver = .{ .place = place, .target = null, .ex = ex, .node = arg.node, .declared = declared };
             if (place.type.isRefPointer()) {
                 if (plainPath(c, place)) {
                     res.target = try c.ir.newExpr(.deref, place.type.cast(.pointer).child_t, arg.node, .{ .expr = place });
@@ -1163,7 +1228,7 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
             // A reference lent as the borrow of its target (`h.first()` of `h ^H`).
             if (!plainPath(c, arg)) return .{ .place = null, .target = null, .ex = ex, .node = arg.node, .unheld = true };
             const place = try c.ir.newExpr(.deref, arg.type.cast(.pointer).child_t, arg.node, .{ .expr = arg });
-            return .{ .place = place, .target = null, .ex = ex, .node = arg.node, .by_value = by_value };
+            return .{ .place = place, .target = null, .ex = ex, .node = arg.node, .by_value = by_value, .declared = declared };
         }
         switch (arg.type.kind()) {
             .borrow, .ex_borrow => {
@@ -1178,7 +1243,7 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
                     if (!plainPath(c, arg)) return .{ .place = null, .target = null, .ex = ex, .node = arg.node, .unheld = true };
                     const ref = try c.ir.newExpr(.deref, ref_t, arg.node, .{ .expr = arg });
                     const target = try c.ir.newExpr(.deref, ref_t.cast(.pointer).child_t, arg.node, .{ .expr = ref });
-                    return .{ .place = null, .target = target, .ex = ex, .node = arg.node };
+                    return .{ .place = null, .target = target, .ex = ex, .node = arg.node, .declared = declared };
                 }
             },
             else => {},
@@ -1190,20 +1255,23 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
 
 /// The places behind a reference that `place` is read out of through the result of `scope` calls (`&go(d)[0]`,
 /// `&viar(&h)[0]`) and that those calls do not mark: the target of a reference given by value, and of one that a
-/// borrow argument points to. The borrow arguments themselves are marked to the end of the statement.
-fn unmarkedPlacesUnder(c: *cy.Chunk, place_: *ir.Expr, out: *std.ArrayListUnmanaged(BorrowedPlace)) !void {
+/// borrow argument points to. The borrow arguments themselves are marked to the end of the statement. `declared_` is
+/// `BorrowedPlace.declared` of `place`.
+fn unmarkedPlacesUnder(c: *cy.Chunk, place_: *ir.Expr, declared_: bool, out: *std.ArrayListUnmanaged(BorrowedPlace)) !void {
     var place = place_;
+    var declared = declared_;
     while (true) {
-        const call = tempCallUnder(c, place) orelse return;
+        const call = tempCallUnder2(c, place, &declared) orelse return;
         const rec = (try scopeReceiver(c, call)) orelse return;
+        declared = declared or rec.declared;
         if (rec.unheld) {
             // The object of a method call is marked to the end of the statement (`markTraitReceiver`).
             if (rec.trait and !rec.trait_arg) return;
             return reportUnheldRef(c, rec);
         }
-        if (rec.target) |target| try out.append(c.alloc, .{ .place = target, .ex = rec.ex, .node = rec.node });
+        if (rec.target) |target| try out.append(c.alloc, .{ .place = target, .ex = rec.ex, .node = rec.node, .declared = declared });
         place = rec.place orelse return;
-        if (rec.by_value or !marksReceiver(c, call)) try out.append(c.alloc, .{ .place = place, .ex = rec.ex, .node = rec.node });
+        if (rec.by_value or !marksReceiver(c, call)) try out.append(c.alloc, .{ .place = place, .ex = rec.ex, .node = rec.node, .declared = declared });
     }
 }
 
@@ -1454,8 +1522,10 @@ pub fn markLoopCalls(c: *cy.Chunk, iterable: *ir.Expr, evaluated: bool) !void {
 /// `markLoopCalls` for a value, or a place, that is read out of `scope` calls.
 fn markScopeCalls(c: *cy.Chunk, iterable: *ir.Expr, evaluated: bool) !void {
     var cur = iterable;
-    while (tempCallUnder(c, cur)) |call| {
+    var declared = false;
+    while (tempCallUnder2(c, cur, &declared)) |call| {
         const rec = (try scopeReceiver(c, call)) orelse return;
+        declared = declared or rec.declared;
         if (rec.unheld) {
             // The object of a method call is marked to the end of the statement (`markTraitReceiver`).
             if (!evaluated or (rec.trait and !rec.trait_arg)) return;
@@ -1466,14 +1536,14 @@ fn markScopeCalls(c: *cy.Chunk, iterable: *ir.Expr, evaluated: bool) !void {
         }
         if (evaluated) {
             try markLoopArgSlices(c, call);
-            if (rec.target) |target| try markLoopPlace(c, try clonePlace(c, target), rec);
+            if (rec.target) |target| try markLoopPlace(c, try clonePlace(c, target), false, rec);
         }
         const place = rec.place orelse return;
         if (rec.by_value) {
-            if (evaluated) try markLoopPlace(c, try clonePlace(c, place), rec);
+            if (evaluated) try markLoopPlace(c, try clonePlace(c, place), false, rec);
         } else if (!evaluated and !marksReceiver(c, call) and globalOfPlace(place) == null) {
             // A place of a global is marked by `markLoopGlobalCall`.
-            try markLoopPlace(c, place, rec);
+            try markLoopPlace(c, place, declared, rec);
         }
         cur = place;
     }
@@ -1492,8 +1562,8 @@ fn markLoopArgSlices(c: *cy.Chunk, call: *ir.Expr) !void {
     for (slices.items) |s| _ = try markSliceBuffer(c, s.place, false, false, false, s.node, null);
 }
 
-fn markLoopPlace(c: *cy.Chunk, place: *ir.Expr, rec: ScopeReceiver) !void {
-    const anchor = (try anchorOf(c, place, null, rec.node)) orelse return;
+fn markLoopPlace(c: *cy.Chunk, place: *ir.Expr, declared: bool, rec: ScopeReceiver) !void {
+    const anchor = (try anchorOf2(c, place, declared, null, rec.node)) orelse return;
     _ = try mark(c, anchor, rec.ex, rec.node, null);
 }
 
@@ -1902,13 +1972,7 @@ fn noteCallOfCreated(c: *cy.Chunk, callee: ?*cy.Func, scope_param: u8, args: []c
         }
     }
     try checkArgsUnmarkedLater(c, args, skip);
-    if (script) {
-        for (c.alias_created.items) |*e| e.later_arg = e.slice and e.later;
-        markCreatedLater(c);
-        for (args, 0..) |arg, i| {
-            if (i >= skip.len or !skip[i]) try clearUnmarkedLater(c, arg);
-        }
-    }
+    if (script) try noteScriptCall(c, args, skip);
     for (args, 0..) |arg, i| {
         if (i < skip.len and skip[i]) continue;
         const arg_only = if (callee != null or scope_param != cy.NullU8) scope_param != i else false;
@@ -1919,6 +1983,21 @@ fn noteCallOfCreated(c: *cy.Chunk, callee: ?*cy.Func, scope_param: u8, args: []c
             .init, .init_case, .lift, .field, .deref, .unwrap_nz, .address_of => clearWrapped(c, arg, depth, script, arg_only),
             else => {},
         }
+    }
+}
+
+/// Whether `func` is declared in a module of the program, not in a builtin one.
+fn definedByProgram(c: *cy.Chunk, func: *cy.Func) bool {
+    const decl = func.decl orelse return false;
+    return !c.compiler.chunks.items[decl.src()].is_builtin;
+}
+
+/// Records that a call of `args` runs code of the program after the borrows that the statement wrote.
+fn noteScriptCall(c: *cy.Chunk, args: []const *ir.Expr, skip: []const bool) !void {
+    for (c.alias_created.items) |*e| e.later_arg = e.slice and e.later;
+    markCreatedLater(c);
+    for (args, 0..) |arg, i| {
+        if (i >= skip.len or !skip[i]) try clearUnmarkedLater(c, arg);
     }
 }
 
@@ -2478,6 +2557,11 @@ fn refAnchored(place: *ir.Expr) bool {
                     cur = call.args[0].cast(.address_of).expr;
                     continue;
                 }
+                if (inner.code == .unwrap_addr and inner.cast(.unwrap_addr).choice.code == .address_of) {
+                    // The payload of an option (`h.o.?.xs` of `o ?T`) is in the option, which is in its holder (`anchorOf`).
+                    cur = inner.cast(.unwrap_addr).choice.cast(.address_of).expr;
+                    continue;
+                }
                 return inner.type.isRefPointer();
             },
             .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
@@ -2867,6 +2951,9 @@ const BorrowedPlace = struct {
     /// With `slice`: `place` is a managed slice itself, whose elements the result of a `scope` call can borrow
     /// (`pick(xs)`).
     elems: bool = false,
+    /// `place` is in the initializer of a hidden local that the statement declared (`g.xs` of `&g.xs.span()[0]`, whose
+    /// span is in a `_temp`): it can not be changed to read a hidden local that comes later (`anchorOf2`).
+    declared: bool = false,
 };
 
 /// The places that the value `expr` borrows: `&p`, the receiver of a `scope` call, and those in a struct literal or

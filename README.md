@@ -21,6 +21,10 @@ Cyber is a fast, efficient, and concurrent scripting language. You can embed it 
 - WASM WASI (also in the browser through a WASI host, see the playground)
 
 ### Install
+- Install with Homebrew (macOS, Linux x64)
+```sh
+brew install soomtong/tap/cyber
+```
 - Install from the command line (Linux, macOS)
 ```sh
 # Install the most recent release.

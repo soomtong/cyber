@@ -496,7 +496,7 @@ fn seqPushHeldKey(c: *cy.Chunk, slot: **ir.Expr, node: *ast.Node) !bool {
 
 /// Evaluates the keys of a place in the memory of another value (`placeCalls`) into hidden locals, so that the place
 /// can be found again later from the same keys. A key that is a local or a constant is read where it is used.
-fn holdPlaceKeys(c: *cy.Chunk, expr: *ir.Expr, node: *ast.Node) !void {
+pub fn holdPlaceKeys(c: *cy.Chunk, expr: *ir.Expr, node: *ast.Node) !void {
     var calls: std.ArrayListUnmanaged(*ir.Call) = .empty;
     defer calls.deinit(c.alloc);
     try placeCalls(expr, &calls, c.alloc);
@@ -507,15 +507,17 @@ fn holdPlaceKeys(c: *cy.Chunk, expr: *ir.Expr, node: *ast.Node) !void {
         for (1..call.numArgs) |k| {
             const slot: **ir.Expr = @constCast(&call.args[k]);
             const key = slot.*;
-            // A managed key in a local is one that the call takes (`_seq`, a moved local): the place takes it twice.
-            if (seqOrderFree(key) and !(key.code == .local and key.type.isManaged())) continue;
+            // A managed key in a local is one that the call takes (`_seq`, a moved local): the place takes it twice. A
+            // `^T` or a function is not taken: the caller releases it (`sema_func.ownOrManageArg`).
+            const taken = key.type.isManaged() and !key.type.isObjectLike();
+            if (seqOrderFree(key) and !(key.code == .local and taken)) continue;
             if (key.type.kind() == .borrow or key.type.kind() == .ex_borrow or key.type.info.borrow_only) continue;
             if (c.move_undo_depth > 0) try c.slot_undo.append(c.alloc, .{ .slot = slot, .orig = key });
             const held = try sema_local.declareHiddenLocal(c, "_key", key.type, sema.ExprResult.init2(key), node);
             c.varStack.items[held.id].lifetime = .initTemp();
             var read = try sema_expr.semaLocal(c, held.id, node);
             // Each use of the place takes its own copy of a key that the call takes.
-            if (key.type.isManaged()) read = try sema_expr.sema_copy(c, read, node);
+            if (taken) read = try sema_expr.sema_copy(c, read, node);
             slot.* = read.ir;
         }
     }
@@ -1266,11 +1268,10 @@ pub fn mayRunScript(c: *cy.Chunk, expr: *ir.Expr) bool {
         .retain => mayRunScript(c, expr.cast(.retain).expr),
         .bitcast => mayRunScript(c, expr.cast(.bitcast).expr),
         .cast => mayRunScript(c, expr.cast(.cast).expr),
-        .sext, .zext => mayRunScript(c, expr.cast(.sext).expr),
-        .f2i, .i2f, .fabs, .fneg, .neg, .not => mayRunScript(c, expr.cast(.neg).expr),
+        inline .sext, .zext, .f2i, .i2f, .fabs, .fneg, .neg, .not => |code| mayRunScript(c, expr.cast(code).expr),
         .cmp => mayRunScript(c, expr.cast(.cmp).left) or mayRunScript(c, expr.cast(.cmp).right),
-        .fadd, .fsub, .fmod, .fmul, .fdiv, .asr, .lsr, .lsl, .xor, .or_op, .and_op, .add, .sub, .imul, .mul, .idiv,
-        .div, .imod, .mod => mayRunScript(c, expr.cast(.add).left) or mayRunScript(c, expr.cast(.add).right),
+        inline .fadd, .fsub, .fmod, .fmul, .fdiv, .asr, .lsr, .lsl, .xor, .or_op, .and_op, .add, .sub, .imul, .mul, .idiv,
+        .div, .imod, .mod => |code| mayRunScript(c, expr.cast(code).left) or mayRunScript(c, expr.cast(code).right),
         .call => {
             const call = expr.cast(.call);
             const func = call.func;

@@ -16,3 +16,30 @@
   - `Can not` · `can not`는 `cannot`으로, `got` · `Found`는 `found`로 통일했다.
   - 깨지는 변경: 오류 문구를 글자로 비교하는 도구 · 테스트는 고쳐야 한다. `error.OutOfBounds`, `error.InvalidArgument` 같은 오류 값과
     `os.Error`의 이름은 바뀌지 않았다.
+
+## 컴파일러
+
+- 전역 `^T`가 가리키는 값의 리스트에서 `span()`으로 얻은 원소를 빌려 넘기는 호출(`one(&g.xs.span()[0])`)과 그런 원소의 `span()`을 도는
+  루프(`for g.rows.span()[0].span() |x|:`)가 컴파일된다. 전에는 'Internal error: the code generator does not cover `address_of` in
+  `main`.'이었다. 필드에 든 참조(`&h.next.xs.span()[0]`)와 `^[]T`의 원소(`&p.rows[0].span()[0]`)도 같다. 지역을 거칠 때처럼, 호출이나
+  루프가 도는 동안 그 리스트를 바꾸면 panic이다.
+  - 빌림을 검사하려면 참조를 한 번 더 읽어야 한다. 호출, 계산한 인덱스(`&h.es[i - 1].r.xs.span()[0]`), 상수가 아닌 `str` 키나 `hash`를
+    정의한 키(`&g.m[s].xs.span()[0]`)로 읽는 참조는 그럴 수 없어 컴파일 오류다. 참조를 먼저 지역에 담는다(`n := g.m[s]`).
+- `span()`의 원소나 지역에 담는 빌림을 만든 뒤 같은 문장에서 다음 코드가 돌면 컴파일 오류다. 전에는 그 코드가 빌린 자리를 바꾸면
+  해제된 메모리를 읽었다. 보통 함수 호출에 있던 규칙과 같고, 코드가 실제로 무엇을 바꾸는지는 보지 않는다.
+  - `hash`나 `==`를 정의한 키로 맵 읽기: `two(&h.xs.span()[0], m[K{k=1}])`, `print(h.xs.span()[im[k]])`
+  - 프로그램이 정의한 `@init` · `@index` · `@index_addr`: `two(&h.xs.span()[0], C(5).k)`
+  - `==`를 정의한 타입을 담은 옵션 · choice · 구조체의 `==`: `two(&h.xs.span()[0], if (a == b) 1 else 2)`
+  - `Display`를 구현한 타입의 `str(x)`, `hash`를 정의한 원소의 `Set[K]{...}`: `p, n := &h.xs[0], str(d)`
+  - `@copy`를 정의한 타입의 값이나 그런 값을 담은 값의 복사: `two(&h.xs.span()[0], if (W{c=c, n=5}.n > 3) 1 else 2)`
+  - 먼저 계산할 값을 앞 문장으로 옮긴다(`n := m[K{k=1}]`).
+- 참조 뒤에 있는 맵의 값을 값을 소유하는 키로 읽어 `scope` 함수에 빌려 줄 때(`one(via(&g.m[s]))`, `first(g.m[s].next.?)`) 키를 두 번
+  해제하던 문제를 고쳤다. 전에는 그 뒤에 `s`를 쓰면 해제된 메모리를 읽었다. `hash`를 정의한 키, `for via(&g.m[s]) |x|:`, 맵에 든
+  `^Dyn[T]`의 메서드 호출(`g.d[s].text()`)도 같았다. 호출이 도는 동안 맵이나 그 값을 바꾸면 지금처럼 panic이다.
+  - 키를 숨은 지역에 담고 읽을 때마다 복사한다. `@copy`를 정의한 키는 `@copy`가 더 불린다.
+- `^T`가 키인 맵이 전역이나 참조 뒤에 있을 때 제자리에서 바꾸는 호출(`G[p].append(f())`)과 `h.xs[p] += f()`가 키 객체를 해제하지 않던
+  누수를 고쳤다. 전에는 끝에 'Reference cycle: ...' panic이었다.
+- 전역의 리스트나 맵에서 빌린 자리를 받는 호출의 인자에 `%`나 `*` 같은 연산이 있으면(`one(&g.xs.span()[i % 2])`) Debug 빌드의 컴파일러가
+  'Expected .add, found .imod.'로 멈추던 문제를 고쳤다.
+- 값 옵션의 payload에서 빌린 원소 뒤에 그 옵션을 바꿀 수 있는 인자가 오면 컴파일 오류다(`two(&h.o.?.xs.span()[0], change())`). 전에는
+  해제된 메모리를 읽었다.

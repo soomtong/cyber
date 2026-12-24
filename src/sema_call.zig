@@ -755,6 +755,45 @@ pub fn typeRunsScript(t: *cy.Type, path: *TypePath) bool {
     return false;
 }
 
+/// Whether a copy of a value of `t` (the builtin `@copy`) runs a `@copy` of the program: the one of `t`, or of a value
+/// that `t` holds in its own memory. A reference, a function and the elements of a `[]T` are shared, not copied.
+pub fn copyRunsProgram(t: *cy.Type, path: *TypePath) bool {
+    for (path.buf[0..path.len]) |seen| {
+        if (seen == t) return false;
+    }
+    // A deep nesting of types is taken as one that does.
+    if (path.len == path.buf.len) return true;
+    path.buf[path.len] = t;
+    path.len += 1;
+    defer path.len -= 1;
+
+    switch (t.kind()) {
+        .struct_t, .choice => {
+            if (t.info.copy_user and !t.sym().head.getRootChunk().is_builtin) return true;
+        },
+        .option, .result, .vector, .partial_vector => {
+            // The payload or the elements: the type arguments of the instance.
+            const inst = t.sym().instance orelse return true;
+            for (inst.param_types, inst.params) |param_t, param| {
+                if (param_t.id() == bt.Type and copyRunsProgram(param.asPtr(*cy.Type), path)) return true;
+            }
+            return false;
+        },
+        else => return false,
+    }
+    if (t.fields()) |fields| {
+        for (fields) |field| {
+            if (copyRunsProgram(field.type, path)) return true;
+        }
+    }
+    if (t.cases()) |cases| {
+        for (cases) |case| {
+            if (copyRunsProgram(case.payload_t, path)) return true;
+        }
+    }
+    return false;
+}
+
 fn isHookName(name: []const u8) bool {
     if (name.len == 0) return false;
     if (name[0] == '@') return true;

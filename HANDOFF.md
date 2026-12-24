@@ -3,7 +3,7 @@
 진행 중인 일과 다음 할 일만 적는다. 그 밖의 내용은 다음 문서에 있다.
 
 - 끝난 항목의 원문: `docs/history/handoff-archive-2026-12.md`(맨 끝 절들이 2026-12-21에 옮긴 MIR · `s.spawn` · 열린 결함
-  정리 · Networking 절)
+  정리 · Networking과 2026-12-24에 옮긴 0.5.15 항목)
 - 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정: `docs/dev-notes.md`
 - 결정: `docs/decisions/INDEX.md`
 - 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-200, 머리에 열린 항목 현황)
@@ -25,8 +25,10 @@ Cyber fork를 Python · Perl · Shell을 대신하는 스크립트 CLI로 다듬
   병합했다. 남은 일은 아래 "다음 할 일"의 첫 항목에 있다. 계획과 단계별 기록은 `docs/decisions/project_agent_skill.md`에
   있다.
 - tars-agent는 0.5.15로 올려 push했다(`90d0e5a`, 안내 · 스파이크 · 명세, s1 56개 통과). cyber.nvim은 `min_lsp_version`을
-  0.5.15로 올려 push했다(`daa1db9`, 2026-12-24).
+  0.5.15로 올려 push했다(`daa1db9`, 2026-12-24). 그 뒤 `::`를 붙여 쓰는 표기에 맞춘 커밋(`1877963`)이 로컬에 있다.
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
+  - 문서 · 소스 주석 · 오류 문구 다듬기(2026-12-24): 기준은 `docs/writing-guide.md`다. 찾은 버그는 등록부에
+    적었고(N-179 ~ N-200) N-182 ~ N-185만 고쳤다.
   - 로컬 VM 시험(2026-12-22 ~ 23, PR #15 merge): `task vm:test OS=ubuntu|fedora|windows`가 VMPal 골든 VM의 복제본에서 CI
     단계를 돌린다 (`src/tools/vm-test.sh`, `project_local_vm_test.md`). VMPal은 메인 PC에만 있고 원격 CI를 대신하지
     않는다. Ubuntu · Fedora arm64는 전부 통과했다. Fedora는 `-Dselinux`가 필요하고, arm64 Linux는 `test_lib.so`를 VM
@@ -56,7 +58,7 @@ Cyber fork를 Python · Perl · Shell을 대신하는 스크립트 CLI로 다듬
     프롬프트를 갱신할 때 문구 변경만 참고한다.
   - 2026-12-22 등록부 재판정: 열린 N 항목을 HEAD Debug로 다시 돌렸다. N-76 · N-78 · N-84는 이미 닫혀 있었고(갱신 누락),
     N-70은 재현되지 않았다. 그때 열린 것은 10개였다(6절 머리 현황). 큰 리터럴을 N-127, 산술 체인을 N-128로 등록했다. 둘
-    다 닫혔고 남은 것은 행에 있다.
+    다 일부가 닫혔고 남은 것은 행에 있다.
   - N-101 · N-102(2026-12-22): `Dyn[T]` · `Any` · trait을 값 자리에 쓰면 선언에서 컴파일
     오류다(`sema_type.requireValueType`).
   - N-129 · N-130(2026-12-22): 함수 타입이 아닌 `Generator[int]` · `Func[int]`와 이름이 아닌 타입의 수신자를 문구 있는
@@ -164,20 +166,24 @@ Cyber fork를 Python · Perl · Shell을 대신하는 스크립트 CLI로 다듬
 - [ ] tars-agent: 능력 결과를 닫힌 error set으로 할지 정한다(그쪽 `docs/TODO.md` 60행).
 - [ ] `toml.decode(F, 'x = 1e400')`의 `float` 필드가 `inf`가 된다. `json`과 `csv`는 같은 수에 오류를 낸다. Python의
   `tomllib`은 `inf`다. 오류로 바꿀지 정한다.
+- [ ] 매뉴얼과 구현이 다른 것(2026-12-24, 문서를 다듬다가 찾음). 어느 쪽을 고칠지 정한다.
+  - `use rf = os.read_file` 같은 별칭: 매뉴얼은 다른 모듈에 보이지 않는다고 적었지만 `eng.rf(...)`로 부를 수 있다.
+  - trait의 기본 메서드와 이름이 같은 필드: 매뉴얼은 기본 메서드가 빠진다고 적었지만 컴파일 오류다.
+- [ ] 다시 쓰지 않고 남긴 오류 문구 47개(2026-12-24). 'TODO', 'Unsupported', 'Expected parent local.'처럼 구현되지 않은
+  기능이나 컴파일러 내부 상태를 말하는 것이다. 자리마다 새 문구를 쓸지, 'Internal error: ...'로 묶을지 정한다.
 - [ ] effect 시스템의 R 채널: 지금은 서비스 trait + `Env` struct 관용구를 쓴다(A안). 암시적 context 파라미터(B안)는 설계
   문서가 없다.
 
 ## 다음 에이전트에게
 
-borrow 마감은 끝났다. 시험 케이스의 기대값은 `/private/tmp/claude-501/n53/gen.py <case>...`로 만들었다. 이 파일이 없으면
-`cyber`의 stderr를 `--cytest: panic|error` 꼴로 옮긴다. 전수 비교는 `git worktree add`로 기준 커밋을 따로 빌드하고
-`xargs -P 6`으로 `cyber compile`을 돌린다. 구현마다 Fable 리뷰, 문서 반영, 커밋을 한다. Fable 리뷰는
-`git archive <커밋>`으로 따로 빌드하게 해야 작업 트리의 수정과 섞이지 않는다.
+borrow 마감은 끝났다. 시험 케이스의 기대값은 `cyber`의 stderr를 `--cytest: panic|error` 꼴로 옮겨 만든다. 전수 비교는
+`git worktree add`로 기준 커밋을 따로 빌드하고 `xargs -P 6`으로 `cyber compile`을 돌린다. 구현마다 Fable 리뷰, 문서
+반영, 커밋을 한다. Fable 리뷰는 `git archive <커밋>`으로 따로 빌드하게 해야 작업 트리의 수정과 섞이지 않는다.
 
 - `core.cy` 줄이 밀리면 시험의 `core:N`을 `python3 src/tools/remap_core_lines.py`로 한 번 갱신한다. 두 번 돌리면 두 번
   밀린다.
 - spawn을 쓰는 시험은 wasm에서 'unsupported'라서 `behavior_test.zig`의 스레드 묶음(`scope_spawn.cy` 근처)에 등록한다.
-- `task verify`는 약 50분이다. 도는 동안 src를 고치지 않고, rc를 확인한 뒤에만 커밋한다.
+- `task verify`는 약 9분이다. 도는 동안 src를 고치지 않고, rc를 확인한 뒤에만 커밋한다.
 - Zig `Thread` 구조체에 필드를 더하면 ZThread 패딩 compileError가 난다. VM 쪽 상태는 큐나 상태 구조체에 둔다.
 
 ## 열린 구멍 · 작은 할 일
@@ -187,21 +193,21 @@ borrow 마감은 끝났다. 시험 케이스의 기대값은 `/private/tmp/claud
 - partial vector의 `==`는 막혀 있다(문서화함). 넣는다면 `.vector`처럼 통째로 비교하지 않고 길이와 원소별로 비교한다.
   꼬리가 초기화되어 있지 않기 때문이다. `print([3]C)`가 `@copy` 있는 원소를 15번 복사한다(`to_print_string` 복사 경로의
   특성, `dump`는 3번).
-- F-225: infer 자리만 다른 제네릭 오버로드가 같은 시그니처 오류를 낸다. `AsSpan[%T]` 추론도 없다. 고치면 `random.choice`
-  · `shuffle`에 `Array` · `[N]T` 판을 둔다.
-- `Span`을 borrow로 순회할 수 없다(`for v[..] |&e|`, '`[&]int` can not be iterated by borrow.'). 지금은 `&v[i]`를 쓴다.
-  `|&&e|`는 span도 받는다.
+- F-225: `AsSpan[%T]` 추론이 없다. infer 자리만 다른 제네릭 오버로드의 시그니처 오류는 0.5.13에서 재현되지 않았다(등록부
+  O-5). 고치면 `random.choice` · `shuffle`에 `Array` · `[N]T` 판을 둔다.
+- `Span`을 borrow로 순회할 수 없다(`for v[..] |&e|`, '`[&]int` cannot be iterated by borrow. It has no `next_borrow`
+  method.'). 지금은 `&v[i]`를 쓴다. `|&&e|`는 span도 받는다.
 - 컴파일 타임 `#for` 순회는 `switch` 안에서만 된다.
 - error set의 남은 한계: `project_error_sets.md`.
-- `Dir.walk`: F-258(aarch64 linux `O_DIRECTORY`), 정렬 · 깊이 제한 · `skip_dir` 없음, Windows 미실행.
-- 매뉴얼 목차(`docs/docs.md` 앞 표)에 빠진 절이 스물 남짓이다(동작에 영향 없음).
+- `Dir.walk`: 정렬과 깊이 제한이 없다.
+- 매뉴얼 목차(`docs/docs.md` 앞 표)에 빠진 절이 열여섯쯤이다(동작에 영향 없음).
 - agent-guide.md의 정렬 예(최상위 `c := &counts`)는 세션에서 거부된다. 세션에서도 되는 예로 바꿀지 볼 만하다.
 - `parse_args`: `-min 3`(띄어 쓴 값)은 `min`이 빈 값이 된다. 사용법(usage) 생성이 없다. 종료 코드 2 경로는 behavior 시험
   밖에 있다.
-- 작은 것: `xs == {}` 오류 문구, `Slice == Span` 섞기 불가, 내려가는 범위의 `step_by`는 `for` 머리에서만 됨, `?.` 뒤 LSP
+- 작은 것: `Slice == Span` 섞기 불가, 내려가는 범위의 `step_by`는 `for` 머리에서만 됨, `?.` 뒤 LSP
   완성 미확인, `Duration.truncate` 없음.
 - 그 밖에: `deny_ffi`의 호스트 계약(`project_deny_ffi.md`), 키 단위 raw 입력(`project_std_stdin.md` 결정 11), wasm의
-  `File.write`, `os.cmd`의 Windows 실행 확인.
+  `File.write`, `os.cmd`의 시험 `modules/os_cmd.cy`는 Windows에서 건너뛴다(`os_cmd_pipe.cy`는 돈다).
 - 다시 걸리면 볼 마찰(결정 대기 아님): generator 안 `for` 너머 `yield`, generator를 slice로 모으기, slice `map`, 튜플
   분해, 두 분기가 이어지는 `!T` 처리(`project_result_if_unwrap.md`).
 
@@ -209,7 +215,7 @@ borrow 마감은 끝났다. 시험 케이스의 기대값은 `/private/tmp/claud
 
 - 한도 아래의 리터럴에서 원소마다 호출이 있으면 약 250개부터 'Too many local variables'다. 큰 리터럴은 2026-12-22에
   풀었다(N-127, `project_compiler_limits.md` 끝 절).
-- N-125 시작 안 된 `Thread`의 누수, N-126 `@send`가 만든 자원의 소유(`File` · `Trap`에 owner를 옮기는 `@send`)
+- N-125 시작 안 된 `Thread`의 누수, N-126 `@send`가 만든 자원의 소유(`Trap`에 owner를 옮기는 `@send`. `File`은 끝)
 - 과부하에서 `http.get`이 가끔 `error.Unknown`을 낸다(재현 불안정, `waitConnected`의 errno 매핑 의심).
 - Linux `connectIp`의 `SOCK_CLOEXEC` 원자성
 - O-21의 `memsetz`가 작은 구조체 생성을 ~40% 느리게 한다(빈칸만 지우는 안). cte의 `=> return`이 'Unsupported'다.
@@ -219,7 +225,7 @@ borrow 마감은 끝났다. 시험 케이스의 기대값은 `/private/tmp/claud
   있었고, 파서 한도만 받는다).
 - `switch` 안의 `#for 0..2 |i|:`가 설명 없는 'CompileError: Unsupported'다(범위 위치, N-63 리뷰가 만남).
 - N-61 뒤처리: 원소 borrow를 담는 지역 변수의 표시가 반복당 약 25 ns 든다. `@borrow_push`의 `what`을 panic 때만 만들거나
-  한 문장의 표시를 묶어 줄일 수 있다. 커밋 전 `task verify`를 아직 돌리지 않았다.
+  한 문장의 표시를 묶어 줄일 수 있다.
 - 인덱스 루프의 N-46 오탐을 sema 기록(주인에 대한 `&&` · 대입 · move)으로 판정하는 방식
 
 ## 빌림 다음 할 일

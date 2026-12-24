@@ -153,6 +153,10 @@
   않는다.
 - 세션 탐침은 `cy.VM`으로 입력 목록을 한 세션에 eval하는 스크립트가 빠르다. LSP 탐침은 scratchpad에 둔 JSON-RPC
   클라이언트(Python, `Content-Length` 프레이밍)로 서버에 직접 보낸다.
+- 다른 언어와의 비교는 `task bench:compare`로 잰다(`-- -only=json,map -runs=5`). 새 벤치는
+  `src/test/bench/<주제>/<이름>`에 언어별 짝을 두고, `src/tools/bench_compare.cy`의 `Benches`와
+  `src/behavior_test.zig`의 "Compile."에 더한다. 첫 실행은 `time:`, 가장 빠른 실행은 `best:`로 찍고, 결과는 모든
+  언어에서 같아야 한다.
 - 벤치를 돌리기 전에 다른 프로세스가 CPU를 쓰는지 본다(tars-linux `services_test`, 종료 금지). 테스트와 동시에 돌리지
   않는다.
 - 셸 도구의 함정: zsh는 `$files`를 단어로 나누지 않는다(`rg -l0 ... | xargs -0`). `cat >> /dev/null`을 섞으면 stdin을

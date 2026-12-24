@@ -47,3 +47,11 @@
   "Threads."의 메모리 공유 서술을 실제 동작에 맞게 고쳤다.
 - 도구: `task docs:check`(매뉴얼의 `cy` 블록을 기준선과 비교), `task tour:check`(tour 수업을 wasm에서 실행).
   결정은 `docs/decisions/project_docs_site.md`에 있다.
+
+## 벤치
+
+- 벤치 13개(구조체 리스트, 부동소수, 분기, trait 호출, 클로저 호출, 줄 처리, 맵 집계, 정렬, JSON, 정규식, 파일, 문자열
+  만들기 둘)에 Python, Lua, Node 짝을 더했다. `fib` · `for` · `heap`은 본문을 10번 돌고, `time:`은 전처럼 첫 실행이다.
+- `task bench:compare`: Cyber, Python, Lua, LuaJIT, Node를 번갈아 재서 표로 찍는다(`src/tools/bench_compare.cy`). 결과는
+  `docs/performance.md`에 있다.
+- `src/tools/bench.cy`는 본문을 여러 번 도는 스크립트에서 'Load' 줄을 찍지 않는다.

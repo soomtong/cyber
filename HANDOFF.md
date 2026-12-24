@@ -173,8 +173,9 @@ Homebrew `soomtong/tap/cyber`). 기록은
   순서
 - [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보"의 남은 것: 바이트 크기 포매터, `main` 오류의 trace 위치, wasi의
   `os`(지원 대상에서 빼고 컴파일 오류로 막는 안을 제안함), `Result.is_ok()` · `is_error()`
-- [ ] JIT 준비(2026-12-24, 계획만 세움): `docs/specs/2026-12-24-jit-plan.md`. 시작하면 0단계(벤치 확충, 시간 분해, 명령
-  빈도, 프레임 규약 실험)부터 한다. 먼저 사용자에게 물을 것은 그 문서 9절에 있다.
+- [ ] JIT 준비: `docs/specs/2026-12-24-jit-plan.md`. 0단계의 벤치 확충과 측정 도구(`task bench:compare`)는 2026-12-25에
+  마쳤다. 다음은 0단계 3 ~ 6번(시간 분해, 명령 쌍의 빈도, 프레임 규약 실험, 대표 스크립트 목록)이다. 사용자에게 물을
+  것은 그 문서 9절에 있다.
 - [ ] numpy 같은 배열 모듈: 언어 준비는 2026-12-21에 끝났다(`!=` 메서드, 사용자 타입의 섞인 범위 인덱스, 비교 검토
   `project_std_ndarray_survey.md`). 용도 · 차원 · BLAS · 모듈 이름과 `Range` step은 사용자가 0.6 이후로 미뤘다.
   `random`의 가중치 선택과 비복원 추출도 그때 한다.
@@ -253,7 +254,11 @@ borrow 마감은 끝났다. 시험 케이스의 기대값은 `cyber`의 stderr�
 결정은 `docs/decisions/project_startup_compile_cost.md`에 있다. `use os` + `print(1)`이 17.8 → 8.6 ms까지 왔다.
 
 - [ ] core · std의 파싱 캐시, `semaCancelPad` · `ct_inline.evalStmts`
-- [ ] 벤치에 시작 비용과 새 기능(`Map` · `json` · `regex` · `spawn`)을 추가한다.
+- [ ] macOS 실행 파일이 시스템의 `memset` · `memcpy` 대신 `compiler_rt` 것을 쓴다(0.5.16부터, `string/append` 1.9배).
+  원인은 `src/cache.zig`의 `std.json.parseFromSlice`이고, `std.json.Value`로 읽으면 돌아온다(임시 빌드로 확인). 다시
+  생기지 않게 `nm -u`로 `_memset`을 확인하는 검사도 필요하다. 자세한 것은 JIT 계획의 0단계 진행 상황에 있다.
+- [ ] ReleaseSafe의 큰 할당과 해제에서 `undefined` 채우기(`memset`)를 뺀다(`src/heap.zig`, 같은 곳 3번).
+- [ ] 벤치에 시작 비용과 `spawn`을 추가한다. `Map` · `json` · `regex` · 파일 · 정렬은 넣었다.
 
 ## 시도했으나 실패한 / 피할 접근
 

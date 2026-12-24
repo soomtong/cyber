@@ -3836,6 +3836,18 @@ pub const Parser = struct {
     }
 
     fn reportErrorAtSrc(self: *Parser, format: []const u8, args: []const fmt.FmtValue, srcPos: u32) anyerror {
+        // Wherever the parser stops at a `//` or a `/*`, that is the reason.
+        const src = self.ast.src;
+        if (srcPos < src.len and src[srcPos] == '/') {
+            // At the second `/`, the first one was taken for a division.
+            const second = srcPos > 0 and src[srcPos - 1] == '/';
+            const pos = if (second) srcPos - 1 else srcPos;
+            if (cy.tokenizer.foreignComment(src, pos, second)) |msg| return self.reportErrorAtSrc2("{}", &.{v(msg)}, pos);
+        }
+        return self.reportErrorAtSrc2(format, args, srcPos);
+    }
+
+    fn reportErrorAtSrc2(self: *Parser, format: []const u8, args: []const fmt.FmtValue, srcPos: u32) anyerror {
         if (self.recover) {
             // This place was already reported: a statement resumed after the error failed here again, or the statement
             // was parsed again.
@@ -4298,6 +4310,13 @@ pub const Parser = struct {
 
     /// Parses the right expression of a BinaryExpression.
     fn parseRightExpr(self: *Parser, left_op: cy.ast.BinaryExprOp) anyerror!*ast.Node {
+        if (left_op == .slash) {
+            // `x /* note */`. Without this it would read as `x / (*note)`, a division by a pointer.
+            const op_pos = self.tokenPos(self.next_pos - 1);
+            if (op_pos + 1 < self.ast.src.len and self.ast.src[op_pos + 1] == '*') {
+                return self.reportErrorAtSrc2("{}", &.{v(cy.tokenizer.foreignComment(self.ast.src, op_pos, true).?)}, op_pos);
+            }
+        }
         if (self.peek().tag() == .new_line) {
             self.advance();
             self.consumeWhitespaceTokens();

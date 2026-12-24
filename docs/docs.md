@@ -127,7 +127,7 @@ A single line comment starts with two hyphens and ends at the end of the line.
 
 a := 123   -- This is a comment on the same line as a statement.
 ```
-`#` does not start a comment. A `#` followed by a space or the end of the line is a parse error that says to use `--`.
+`#`, `//` and `/*` do not start a comment. A `#` followed by a space or the end of the line is a parse error that says to use `--`, and so are `//` and `/*` outside of a string.
 
 ## Blocks.
 Some statements can start a new block with a colon.
@@ -582,7 +582,7 @@ The `==` equals operator returns true if the two values are equal. How the value
 * The comparison recurses for composite types.
 * For the `str` type, the underlying bytes are compared for equality.
 * Slices (`[]T`), spans (`[&]T`), `Array` and fixed-size arrays (`[N]T`) compare their elements. They are equal when they have the same length and each pair of elements is `==`, whether or not they share a buffer.
-* For reference types, the comparison checks that the two references point to the same value.
+* For reference types, the comparison checks that the two references point to the same value. To compare the values, write `a.* == b.*`.
 * A type that declares a `==` method (see [Operator methods](#operator-methods)) compares with it, even as a field, an element or a payload.
 
 `a != b` is `!(a == b)`.
@@ -11282,9 +11282,9 @@ You can ask about a name in a declaration of the main source in the same way as 
 
 To find the uses of a symbol in the other sources of a project, compile each of them as the main source. Then call `cl_vm_symbol_refs_to(vm, def_uri, def_pos, &ranges)` with the declaration that `cl_vm_symbol_at` reported.
 
-For completion, two functions list items. Each `CLItem` has a `name`, a one line `detail` and a `kind`:
+For completion, two functions list items. Each `CLItem` has a `name`, a one line `detail`, a `kind` and an `origin`. The origin tells a local, a name of the main source, a name of another module and a builtin apart, so that a host can put the likely names first:
 
-* `cl_vm_members_at(vm, pos, &items)` lists the members of the expression that ends at `pos`: the fields and methods of its type, or what a module or a type declares.
+* `cl_vm_members_at(vm, pos, &items)` lists the members of the expression that ends at `pos`: the fields and methods of its type, or what a module or a type declares. For a value, a function of its type is listed if it has a receiver or its first parameter takes the value (`fn P::twice(p P)`, called as `p.twice()`). `str::from_utf8(slice []byte)` is listed for the type only.
 * `cl_vm_names_at(vm, pos, &items)` lists the names that can be used at `pos`: the locals and parameters of the function around it, what the main source declares and uses, and the builtins.
 
 Source that is being typed usually does not parse. A host therefore compiles a copy without the unfinished part (`v.` as `v`) and asks at the end of the receiver.
@@ -11688,6 +11688,22 @@ Unlike conventional Cyber code, the REPL allows variable redeclarations:
 > a := 'a is now a string'
 > a
 `str` 'a is now a string'
+```
+
+A type or a function can be declared again too. What earlier inputs made keeps the earlier declaration: a variable keeps the old type, and a function goes on calling the old function and taking the old type. Where the two types meet, the error says which one is the earlier:
+```bash
+> type P:
+    | x int
+    |
+> fn sum(p P) -> int:
+    | return p.x
+    |
+> type P:
+    | x int
+    | y int
+    |
+> sum(P{x=1, y=2})
+CompileError: Expected argument `P`, found `P`, when calling `fn sum(P) -> int`. The expected `P` is from an earlier input. `P` was declared again since. Declare or make again what has the earlier one.
 ```
 
 Top level variables are carried over to the next input by moving their values. A top level variable cannot have a borrow type such as `&T` or `[&]T`, because the borrow would keep pointing at the old location. Use an owned type, or declare the borrow inside a block:

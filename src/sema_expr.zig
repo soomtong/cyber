@@ -565,7 +565,9 @@ pub fn reportIncompatType(c: *cy.Chunk, exp_t: *cy.Type, act_t: *cy.Type, node: 
     defer c.alloc.free(exp_name);
     const act_name = try c.sema.allocTypeName(act_t);
     defer c.alloc.free(act_name);
-    return c.reportErrorFmt("Expected type `{}`, found `{}`.", &.{v(exp_name), v(act_name)}, node);
+    var type_hint_buf: [512]u8 = undefined;
+    const hint = sema_hint.redeclaredTypeHint(exp_t, act_t, .expected_found, &type_hint_buf);
+    return c.reportErrorFmt("Expected type `{}`, found `{}`.{}", &.{v(exp_name), v(act_name), v(hint)}, node);
 }
 
 fn checkTypeCstr(c: *cy.Chunk, ctype: cy.TypeId, cstr_t: TypeId, node: *ast.Node) !void {

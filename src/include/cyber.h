@@ -869,6 +869,18 @@ typedef enum {
     CL_ITEM_METHOD,
 } CLItemKind;
 
+/// Where a name comes from. A host can rank the names of a list by it.
+typedef enum {
+    /// A local or a parameter.
+    CL_ORIGIN_LOCAL,
+    /// Declared in the main source, or brought into it by a `use`.
+    CL_ORIGIN_MAIN,
+    /// Declared in another module.
+    CL_ORIGIN_MODULE,
+    /// A builtin: declared in a module whose names need no `use`.
+    CL_ORIGIN_BUILTIN,
+} CLItemOrigin;
+
 /// A name that can be written at a place in the source, for completion.
 typedef struct CLItem {
     CLBytes name;
@@ -877,12 +889,15 @@ typedef struct CLItem {
     CLBytes detail;
 
     CLItemKind kind;
+
+    CLItemOrigin origin;
 } CLItem;
 
 /// Lists the members of the expression that ends at byte offset `pos` of the main source: the fields and
-/// methods of its type (through `&T` and `^T`), or what a module or a type declares when the expression names
-/// one (`math`, `Color`). Returns the number of items and sets `out` to them, sorted by name. Returns 0 and
-/// sets `out` to NULL if no expression ends at `pos`.
+/// methods of its type and the cases of a C union (through `&T` and `^T`), or what a module or a type declares when the expression names
+/// one (`math`, `Color`). For a value, a function of its type is listed if it has a receiver or its
+/// first parameter takes the value (`fn P::twice(p P)`). Returns the number of items and sets `out` to them, sorted by name. Returns 0 and sets `out` to NULL if no
+/// expression ends at `pos`.
 /// To complete `v.` the host compiles the source without the `.` and asks at the end of `v`.
 /// Needs `cl_vm_set_symbol_info`. Private members of other modules, hooks and operators are left out.
 /// The items are owned by the VM and stay valid until the next call of this function or of `cl_vm_names_at`,

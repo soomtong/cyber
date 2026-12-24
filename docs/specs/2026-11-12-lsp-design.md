@@ -344,8 +344,8 @@ sema가 이름을 해석하는 자리에서 "이 범위는 이것을 가리킨�
 
   같은 이름은 안쪽 선언 하나만 준다. 블록은 가리지 않아서 끝난 블록의 지역 변수도 나온다. main 블록에서는 함수 안의 지역
   변수가 빠진다.
-- `CLItem{ name, detail, kind }`. `detail`은 hover와 같은 한 줄이다. 다른 모듈의 private 심볼, `@init` · `$get` 같은
-  훅과 연산자는 뺀다. 목록은 이름순이고 VM 소유다.
+- `CLItem{ name, detail, kind }`(2026-12-24에 `origin`을 더했다). `detail`은 hover와 같은 한 줄이다. 다른 모듈의
+  private 심볼, `@init` · `$get` 같은 훅과 연산자는 뺀다. 목록은 이름순이고 VM 소유다.
 
 서버(`src/lsp/complete.zig`의 보정은 순수 함수이고 단위 테스트가 있다):
 
@@ -364,7 +364,8 @@ sema가 이름을 해석하는 자리에서 "이 범위는 이것을 가리킨�
 
 한계:
 
-- 글자 수준의 보정이다. 문자열이나 주석 안의 커서를 가려내지 못하고, 여러 줄에 걸친 호출의 바깥 괄호는 닫지 못한다.
+- 글자 수준의 보정이다. 여러 줄에 걸친 호출의 바깥 괄호는 닫지 못한다. 문자열과 주석 안의 커서는 2026-12-24부터
+  `placeOf`가 토큰으로 가려낸다.
 - 본문당 오류 하나(7절)의 영향을 받는다. 같은 본문에서 커서보다 앞에 오류가 있으면 그 뒤의 지역 변수는 기록되지 않아
   목록에 없다. 멤버 completion은 sema가 받는 쪽 식까지 가야 답한다.
 - 오버로드는 첫 선언의 시그니처 하나만 보인다.
@@ -374,6 +375,14 @@ sema가 이름을 해석하는 자리에서 "이 범위는 이것을 가리킨�
 `Signature help shows the function that is being called.`, `complete.zig`의 단위 테스트 둘. 저장소 `.cy` 154개에
 completion · signatureHelp 요청 40,476개를 보냈고(ReleaseSafe 서버) 죽는 것이 없었다. 이 테스트를 쓰다가 private 필드가
 있는 struct의 `print`가 컴파일되지 않는 것을 찾았다(F-116, 2026-11-13 수정).
+
+### 완성의 순서 (2026-12-24)
+
+항목마다 `sortText`를 보낸다. `complete.placeOf`가 커서 앞의 토큰으로 자리(`type` · `value` · `stmt` · `member` ·
+`type_member` · `use_` · `none`)를 정하고(`type_member`는 `d time.Du`처럼 타입 자리에 쓴 모듈의 멤버), `rank.zig`가 자리 · 종류 · 출처 · 사용 횟수로 순위를 만든다. 횟수 표 `rank_uses.zig`는
+`src/tools/lsp_rank.py gen`이 만들고, `lsp_rank.py measure`가 결과를 잰다. 근거와 수치는
+`docs/decisions/project_flix_seven_questions.md` 2.3과 3절에 있다. 자리 판정이 틀려도 순서만 나빠지도록, 목록을 거르는
+것은 `none`과 `use_`뿐이다.
 
 ### VS Code에서의 확인 (2026-11-13)
 

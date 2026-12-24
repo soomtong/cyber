@@ -103,6 +103,13 @@ const platform_std_mods: []const StdEntry = switch (builtin.target.os.tag) {
 
 const std_mods = std.StaticStringMap(StdMod).initComptime(named_std_mods ++ platform_std_mods);
 
+/// The names of the modules that a script can import by name.
+pub const std_mod_names = b: {
+    var names: [named_std_mods.len][]const u8 = undefined;
+    for (named_std_mods, 0..) |mod, i| names[i] = mod[0];
+    break :b names;
+};
+
 pub const App = struct {
     alloc: std.mem.Allocator,
     config: Config,

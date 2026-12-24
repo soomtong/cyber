@@ -22,7 +22,8 @@ With the language server running:
   workspace. It is refused, with the reason, when a source that has the name does not compile or has it where the
   compiler does not look (a branch of `#if` that was not taken), and for a name of a standard module.
 * Semantic highlighting of the names that the compiler resolved.
-* Completion: the members after a `.`, and the names in scope. Signature help inside a call.
+* Completion: the members after a `.`, the standard modules after `use`, and the names in scope. The likely names come
+  first. Signature help inside a call.
 * Format Document, the same result as `cyber fmt`.
 * Outline (types with their fields, functions, methods, constants, globals) and folding by indentation.
 

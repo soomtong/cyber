@@ -490,7 +490,7 @@ test.eq(10, clamp(42, 0, 10))
 Most compile errors say how to fix the code, for example 'Did you mean starts_with?', 'Write else cond:, not else if cond:', 'Unwrap it with ! first'. Follow those. The errors below do not, so the cause and the fix are given here. Each line is the first line of the error.
 
 - 'Expected the end of the line or file, found ...': `lambda x:`, `a if c else b`, a semicolon, two statements on one line. Rewrite in Cyber syntax.
-- 'Expected an operand on the right.': `i++`, `10 // 3`, a `//` comment. Write `i += 1`, `/`, `--`.
+- 'Expected an operand on the right.': `i++`. Write `i += 1`.
 - 'Expected `]`.': a list comprehension. Write a `for` loop that appends.
 - 'Expected `,`.' in a function declaration: a default parameter value. Remove it and add an overload.
 - 'Expected `)`.' in a call: a keyword argument `f(a=1)`, `x in xs`, `f"{x}"`. Pass arguments by position, write `xs.contains(x)` and `'%{x}'`.

@@ -1021,6 +1021,104 @@ test "Completion lists members and names for source that is being typed." {
     try t.expect(findItem(list, "y") != null);
 }
 
+test "Completion orders the names by what the place takes." {
+    var s: Session = undefined;
+    try s.init();
+    defer s.deinit();
+    try s.initialize("[]");
+
+    const head =
+        \\use math
+        \\
+        \\type Shade:
+        \\    name str
+        \\
+        \\fn paint(shade Shade) -> str:
+        \\    return shade.name
+        \\
+        \\fn prefix() -> str:
+        \\    return ''
+        \\
+        \\price := 1
+        \\s := 'abc'
+        \\print(s)
+        \\
+    ;
+    const S = struct {
+        fn complete(session: *Session, version: i64, comptime last: []const u8) ![]Value {
+            const src = head ++ last;
+            try session.change(main_uri, version, src);
+            const line: u32 = @intCast(std.mem.count(u8, src, "\n"));
+            const col: u32 = @intCast(src.len - std.mem.findScalarLast(u8, src, '\n').? - 1);
+            const reply = try session.requestAt("textDocument/completion", main_uri, line, col);
+            return items(reply, &.{ "result", "items" });
+        }
+
+        /// Checks that the client would list `names` in this order.
+        fn expectOrder(list: []Value, comptime names: []const []const u8) !void {
+            for (names[0 .. names.len - 1], names[1..]) |name, next| {
+                const a = str(findItem(list, name) orelse return error.NotListed, &.{"sortText"});
+                const b = str(findItem(list, next) orelse return error.NotListed, &.{"sortText"});
+                try t.expectEqual(a.len, b.len);
+                if (std.mem.order(u8, a, b) != .lt) {
+                    std.debug.print("{s} ({s}) is not before {s} ({s})\n", .{ name, a, next, b });
+                    return error.WrongOrder;
+                }
+            }
+        }
+    };
+    try s.open(main_uri, 1, head);
+
+    // The type of a parameter: a common builtin, the type of the source, a builtin that no script uses, no type.
+    var list = try S.complete(&s, 2, "fn foo(s s");
+    try S.expectOrder(list, &.{ "str", "Shade", "ScopeState", "paint" });
+    // An operand: a local, what the source declares, a builtin.
+    list = try S.complete(&s, 3, "x := p");
+    try S.expectOrder(list, &.{ "price", "prefix", "print" });
+    // A statement: `print` is the usual one. A local before a function of the source.
+    list = try S.complete(&s, 4, "p");
+    try S.expectOrder(list, &.{ "print", "price", "prefix" });
+    // A member.
+    list = try S.complete(&s, 5, "x := s.l");
+    try S.expectOrder(list, &.{ "len", "lines", "last_index" });
+
+    // A value has the methods of its type, the type has the functions without a receiver.
+    try t.expect(findItem(list, "from_utf8") == null);
+    list = try S.complete(&s, 6, "x := str.f");
+    try t.expect(findItem(list, "from_utf8") != null);
+
+    // Where a type is taken, the types of a module are before its functions.
+    list = try S.complete(&s, 14, "use time\nfn wait(d time.D");
+    try S.expectOrder(list, &.{ "Duration", "date" });
+    // The type of a receiver.
+    list = try S.complete(&s, 15, "fn (sink S");
+    try S.expectOrder(list, &.{ "Shade", "print" });
+
+    // A case of a C union is read from the value.
+    list = try S.complete(&s, 7, "type U cunion:\n    case whole int\n    case part float\n\nu := U.whole(1)\nx := u.p");
+    try t.expect(findItem(list, "part") != null);
+    // The end of a range is a name in scope.
+    list = try S.complete(&s, 8, "x := s[0..p");
+    try t.expect(findItem(list, "price") != null);
+    // `use` in a type names a type.
+    list = try S.complete(&s, 9, "type Title(use s");
+    try S.expectOrder(list, &.{ "str", "Shade", "print" });
+
+    // After `use`, the standard modules and nothing else.
+    list = try S.complete(&s, 10, "use r");
+    try t.expect(findItem(list, "regex") != null);
+    try t.expectEqual(@as(i64, 9), int(findItem(list, "regex").?, &.{"kind"}));
+    try t.expect(findItem(list, "print") == null);
+
+    // Nothing in a comment and in a string, but in the `%{...}` of one.
+    list = try S.complete(&s, 11, "-- s.l");
+    try t.expectEqual(@as(usize, 0), list.len);
+    list = try S.complete(&s, 12, "x := 'pri");
+    try t.expectEqual(@as(usize, 0), list.len);
+    list = try S.complete(&s, 13, "x := '%{pri");
+    try t.expect(findItem(list, "price") != null);
+}
+
 test "Completion lists the members of embedded types." {
     var s: Session = undefined;
     try s.init();

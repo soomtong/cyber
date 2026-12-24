@@ -6,7 +6,7 @@
   정리 · Networking과 2026-12-24에 옮긴 0.5.15 항목)
 - 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정: `docs/dev-notes.md`
 - 결정: `docs/decisions/INDEX.md`
-- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-206, 머리에 열린 항목 현황)
+- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-210, 머리에 열린 항목 현황)
 
 ## 목표
 
@@ -31,7 +31,11 @@ Homebrew `soomtong/tap/cyber`). 기록은
   `min_lsp_version`을 0.5.16으로 올려 push했다(`ac0f525`, 2026-12-24).
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
   - URL 캐시(2026-12-24, N-201 ~ N-206): `~/.cyber/url`에 SHA-256 이름으로 두고 읽을 때 내용을 대조한다. loopback이 아닌
-    `http://` import는 컴파일 오류다. 결정과 남은 단계는 `project_flix_seven_questions.md`에 있다.
+    `http://` import는 컴파일 오류다. 결정은 `project_flix_seven_questions.md`에 있다.
+  - 완성 순위 · 결정성 시험 · 오류 문구(2026-12-24, 위 문서의 2 ~ 4단계, N-207 · N-208): `cyber-lsp`가 `sortText`를
+    보낸다. C API의 `CLItem`에 `origin`이 생겼다. verify가 17단계가 됐다. `//` · `/*`와 REPL의 다시 선언한 타입에 고치는
+    법을 말한다. cyber.nvim에는 옮길 것이 없다(순서는 서버가 정한다). tars-agent의 프롬프트에 `//` 문구가 있으면 다음
+    릴리스 때 고친다.
   - 문서 · 소스 주석 · 오류 문구 다듬기(2026-12-24): 기준은 `docs/writing-guide.md`다. 찾은 버그는 등록부에
     적었고(N-179 ~ N-200) N-182 ~ N-185만 고쳤다.
   - 로컬 VM 시험(2026-12-22 ~ 23, PR #15 merge): `task vm:test OS=ubuntu|fedora|windows`가 VMPal 골든 VM의 복제본에서 CI

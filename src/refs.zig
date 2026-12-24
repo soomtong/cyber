@@ -539,13 +539,113 @@ pub const ItemKind = enum(u8) {
     method,
 };
 
+/// Where a name comes from. A list of names is ranked by it.
+pub const ItemOrigin = enum(u8) {
+    /// A local or a parameter.
+    local,
+    /// Declared in the main source, or brought into it by a `use`.
+    main,
+    /// Declared in another module.
+    module,
+    /// Declared in a module whose names need no `use` (`core`).
+    builtin,
+};
+
 /// A name that can be written at a position, for completion.
 pub const Item = struct {
     name: []const u8,
     /// Like `Info.detail`.
     detail: []const u8,
     kind: ItemKind,
+    origin: ItemOrigin,
 };
+
+/// The value whose members are listed.
+const Receiver = struct {
+    /// The type of the value: `P`, `&P`, `^P`.
+    type: *cy.Type,
+    /// The type or the template that declares the members.
+    owner: *cy.Sym,
+
+    /// Whether the value is an owning pointer (`^P`, `ref`) or a raw pointer (`Ptr[P]`).
+    fn isPointer(self: Receiver, ref: bool) bool {
+        return self.type.kind() == .pointer and self.type.cast(.pointer).ref == ref;
+    }
+
+    /// Whether `value.name()` can call `func`: a method, or a function of the type whose first parameter takes the value
+    /// (`fn P::twice(p P)`, `fn P::add(p &P, n int)`). A `^P` is borrowed as `&P`, but it does not become `P` or
+    /// `&&P` (that is `o.*.name()`), and `P` does not become `^P`.
+    fn fits(self: Receiver, func: *cy.Func) bool {
+        if (func.isMethod()) return true;
+        if (func.info.resolved and func.type != .generic) {
+            const params = func.sig.params();
+            if (params.len == 0) return false;
+            const param_t = params[0].get_type();
+            if (&param_t.getBaseType().sym().head != self.owner) return false;
+            return switch (param_t.kind()) {
+                .borrow => true,
+                .pointer => self.isPointer(param_t.cast(.pointer).ref),
+                else => self.type.kind() != .pointer,
+            };
+        }
+        const decl = func.decl orelse return false;
+        return decl.type() == .funcDecl and self.fitsDecl(decl.cast(.funcDecl));
+    }
+
+    /// `fits` for a function that has no signature yet, from how the first parameter is written. The arguments of a
+    /// template (`Box[str]`) are not compared, and another name of the type (an alias, a trait) is not known.
+    fn fitsDecl(self: Receiver, decl: *ast.FuncDecl) bool {
+        if (decl.sig_t == .method) return true;
+        // `a, b P`: the type is written once, after the last name.
+        const param_t = for (decl.params.slice()) |param| {
+            if (param.type) |type_n| break type_n;
+        } else return false;
+        return switch (param_t.type()) {
+            // `%T` takes any value.
+            .infer_param => true,
+            .borrow => self.isNamedBy(param_t.cast(.borrow).child),
+            .ex_borrow => self.type.kind() != .pointer and self.isNamedBy(param_t.cast(.ex_borrow).child),
+            .ref => self.isPointer(true) and self.isNamedBy(param_t.cast(.ref).child),
+            .ptr => self.isPointer(false) and self.isNamedBy(param_t.cast(.ptr).child),
+            else => self.type.kind() != .pointer and self.isNamedBy(param_t),
+        };
+    }
+
+    /// Whether the type expression `node` is `Self` or names the owner: `P`, `Box[T]`.
+    fn isNamedBy(self: Receiver, node: *ast.Node) bool {
+        const name_n = if (node.type() == .index_expr) node.cast(.index_expr).left else node;
+        if (name_n.type() != .ident) return false;
+        const name = name_n.cast(.ident).name.slice();
+        return std.mem.eql(u8, name, "Self") or std.mem.eql(u8, name, self.owner.name());
+    }
+};
+
+/// Whether `value.name` can name `sym`. What a type declares for itself (`fn str::from_utf8(slice []byte)`, a type, a
+/// constant, a case of an enum or a choice) is reached through the type. A case of a C union is read like a field.
+fn isMemberOfValue(sym: *cy.Sym, rec: Receiver) bool {
+    switch (sym.type) {
+        .field, .union_case => return true,
+        .func => {
+            const func_sym = sym.cast(.func);
+            if (func_sym.numFuncs == 0) return false;
+            var func: ?*cy.Func = func_sym.first;
+            while (func) |f| : (func = f.next) {
+                if (rec.fits(f)) return true;
+            }
+            return false;
+        },
+        .variant_func => {
+            const func = sym.cast(.variant_func);
+            if (rec.fitsDecl(func.decl.decl)) return true;
+            for (func.rest().items) |other| {
+                if (rec.fitsDecl(other.decl)) return true;
+            }
+            return false;
+        },
+        // `P.f[int](p)`: a function with template parameters has no receiver and is only called through the type.
+        else => return false,
+    }
+}
 
 fn itemKind(sym: *cy.Sym) ItemKind {
     return switch (sym.type) {
@@ -579,14 +679,28 @@ const Items = struct {
 
     /// Adds a name, unless the same name was added before. The earlier one hides it, like an inner declaration hides an
     /// outer one.
-    fn add(self: *Items, name: []const u8, detail: []const u8, kind: ItemKind) !void {
-        const res = try self.seen.getOrPut(self.arena, name);
+    fn add(self: *Items, item: Item) !void {
+        const res = try self.seen.getOrPut(self.arena, item.name);
         if (res.found_existing) return;
-        try self.list.append(self.arena, .{ .name = name, .detail = detail, .kind = kind });
+        try self.list.append(self.arena, item);
     }
 
-    /// Adds the symbols of a module that a script can name from the main source.
-    fn addModule(self: *Items, mod: *cy.Module) !void {
+    /// The origin of what `owner` declares.
+    fn originOf(self: *Items, owner: *cy.Sym) ItemOrigin {
+        const main = self.compiler.main_chunk;
+        const chunk = owner.getRootChunk();
+        if (chunk == main) return .main;
+        for (main.fallback_modules.items) |sym| {
+            if (sym.getRootChunk() == chunk) return .builtin;
+        }
+        return .module;
+    }
+
+    /// Adds the symbols that `owner` (a module or a type) declares and a script can name from the main source. With
+    /// `value_t`, only those that a value of that type has.
+    fn addMembers(self: *Items, owner: *cy.Sym, value_t: ?*cy.Type) !void {
+        const mod = owner.getMod() orelse return;
+        const origin = self.originOf(owner);
         var iter = mod.symMap.iterator();
         while (iter.next()) |entry| {
             const name = entry.key_ptr.*;
@@ -603,17 +717,25 @@ const Items = struct {
             } else if (sym.type == .module_alias) {
                 sym = sym.cast(.module_alias).sym;
             }
+            if (value_t) |t| {
+                if (!isMemberOfValue(sym, .{ .type = t, .owner = owner })) continue;
+            }
             var buf = std.Io.Writer.Allocating.init(self.arena);
             try writeSymDetail(self.compiler, &buf.writer, sym, null);
-            try self.add(try self.arena.dupe(u8, name), buf.written(), itemKind(sym));
+            try self.add(.{
+                .name = try self.arena.dupe(u8, name),
+                .detail = buf.written(),
+                .kind = itemKind(sym),
+                .origin = origin,
+            });
         }
     }
 
-    /// Adds the members of `t`. A template instance (`Box[int]`, `[]int`) takes its methods from the template's module.
-    fn addTypeMembers(self: *Items, t: *cy.Type) !void {
-        if (t.sym().head.getMod()) |mod| try self.addModule(mod);
+    /// Adds the members that the type `t` declares for a value of the type `value_t`: `t`, or a pointer to it. A template instance (`Box[int]`, `[]int`) takes its methods from the template's module.
+    fn addTypeMembers(self: *Items, t: *cy.Type, value_t: *cy.Type) !void {
+        try self.addMembers(&t.sym().head, value_t);
         if (t.sym().instance) |inst| {
-            if (inst.type == .sym) try self.addModule(inst.getSymTemplate().getMod());
+            if (inst.type == .sym) try self.addMembers(&inst.getSymTemplate().head, value_t);
         }
     }
 
@@ -628,7 +750,8 @@ const Items = struct {
 };
 
 /// Returns the members of the expression that ends at byte offset `pos` of the main source: the fields and methods
-/// of its type, or the symbols of the module or type that it names. Empty if no expression ends there.
+/// of its type, or the symbols of the module or type that it names. For a value, a function of its type is
+/// listed if it has a receiver or its first parameter takes the value. Empty if no expression ends there.
 /// The result is valid until the next `members`, `scope` or compile.
 pub fn members(compiler: *cy.Compiler, pos: u32) ![]const Item {
     if (compiler.refs_main == null) return &.{};
@@ -661,7 +784,7 @@ pub fn members(compiler: *cy.Compiler, pos: u32) ![]const Item {
         switch (sym.type) {
             // A module or a type is asked for what it declares: `math.`, `Color.`.
             .chunk, .type, .template, .type_const => {
-                if (sym.getMod()) |mod| try items.addModule(mod);
+                try items.addMembers(sym, null);
                 return items.finish();
             },
             .field => type_ = sym.cast(.field).type,
@@ -670,11 +793,11 @@ pub fn members(compiler: *cy.Compiler, pos: u32) ![]const Item {
     }
     const value_t = type_ orelse return items.finish();
     const base_t = value_t.getBaseType();
-    try items.addTypeMembers(base_t);
+    try items.addTypeMembers(base_t, value_t);
     // The members of embedded types, nearer ones first. A name that is already listed hides a deeper one.
     var types_buf: [32]*cy.Type = undefined;
     for (base_t.embeddedTypes(&types_buf)) |embedded_t| {
-        try items.addTypeMembers(embedded_t);
+        try items.addTypeMembers(embedded_t, embedded_t);
     }
     return items.finish();
 }
@@ -721,14 +844,14 @@ pub fn scope(compiler: *cy.Compiler, pos: u32) ![]const Item {
         try buf.writer.writeAll(name);
         try buf.writer.writeAll(" ");
         try writeTypeName(compiler, &buf.writer, ref.type.?);
-        try items.add(name, buf.written(), .local);
+        try items.add(.{ .name = name, .detail = buf.written(), .kind = .local, .origin = .local });
     }
 
-    if (main.sym.head.getMod()) |mod| try items.addModule(mod);
+    try items.addMembers(&main.sym.head, null);
     var m = main.fallback_modules.items.len;
     while (m > 0) {
         m -= 1;
-        if (main.fallback_modules.items[m].getMod()) |mod| try items.addModule(mod);
+        try items.addMembers(main.fallback_modules.items[m], null);
     }
     return items.finish();
 }

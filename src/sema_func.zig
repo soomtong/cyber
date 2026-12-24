@@ -3111,10 +3111,11 @@ fn reportCallFuncMismatch3(c: *cy.Chunk, pre_args: []const Argument, end_args: [
             }
             const rec_name = try c.sema.allocTypeName(rec_t);
             defer c.alloc.free(rec_name);
+            var type_hint_buf: [512]u8 = undefined;
             const hint: []const u8 = switch (match_err.arg_t.kind()) {
                 .option => " Unwrap it first: `if x |v|:` or `x.?`.",
                 .result => " Unwrap it with `!` first, or handle the error with `!else` or `try`.",
-                else => "",
+                else => sema_hint.redeclaredTypeHint(match_err.param.get_type(), match_err.arg_t, .expected_found, &type_hint_buf),
             };
             return c.reportErrorFmt("An element of `{}` must be `{}`, found `{}`.{}", &.{v(rec_name), v(paramt_name), v(argt_name), v(hint)}, err_node);
         }
@@ -3141,6 +3142,9 @@ fn reportCallFuncMismatch3(c: *cy.Chunk, pre_args: []const Argument, end_args: [
             const left_name = try c.sema.allocTypeName(left_t);
             defer c.alloc.free(left_name);
             var hint: []const u8 = " Convert one side so that both have the same type.";
+            var type_hint_buf: [512]u8 = undefined;
+            const type_hint = sema_hint.redeclaredTypeHint(left_t, match_err.arg_t, .left_right, &type_hint_buf);
+            if (type_hint.len > 0) hint = type_hint;
             const left_src = c.nodeString(left_n);
             const right_src = c.nodeString(err_node);
             if (left_t.id() == bt.Str and isNumberType(match_err.arg_t) and isShortSrc(left_src) and isShortSrc(right_src)) {
@@ -3176,6 +3180,8 @@ fn reportCallFuncMismatch3(c: *cy.Chunk, pre_args: []const Argument, end_args: [
     if (hint.len == 0) {
         hint = try sema_hint.funcValueHint(c, match_err.param.get_type(), match_err.arg_t, err_node, .param);
     }
+    var type_hint_buf: [512]u8 = undefined;
+    if (hint.len == 0) hint = sema_hint.redeclaredTypeHint(match_err.param.get_type(), match_err.arg_t, .expected_found, &type_hint_buf);
     return c.reportErrorFmt("Expected argument `{}`, found `{}`, when calling `fn {}{}`.{}", &.{v(paramt_name), v(argt_name), v(func_name), v(sig_str), v(hint)}, err_node);
 }
 

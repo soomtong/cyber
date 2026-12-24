@@ -234,6 +234,82 @@ fn producerCall(c: *cy.Chunk, node: *ast.Node) ?struct { []const u8, []const u8 
     return null;
 }
 
+/// What the error calls the two types that `redeclaredTypeHint` gets.
+pub const RedeclaredNames = enum {
+    /// 'Expected ..., found ...'
+    expected_found,
+    /// The operands of an operator.
+    left_right,
+};
+
+/// A hint for a session in which an input declared a type again and a value or a declaration still has the earlier type.
+/// Both have the same name in the error. `a_t` is the type that is expected or on the left. An empty string if the two are
+/// not such a pair. `buf` holds the text.
+pub fn redeclaredTypeHint(a_t: *cy.Type, b_t: *cy.Type, names: RedeclaredNames, buf: []u8) []const u8 {
+    const pair = redeclaredPair(a_t, b_t) orelse return "";
+    const name = pair.a.name();
+    // The chunks of a session are numbered in the order of its inputs.
+    const a_is_older = pair.a.sym().head.getRootChunk().id < pair.b.sym().head.getRootChunk().id;
+    const which: [2][]const u8 = switch (names) {
+        .expected_found => if (a_is_older) .{ "expected ", "" } else .{ "", " that was found" },
+        .left_right => .{ "", if (a_is_older) " on the left" else " on the right" },
+    };
+    return std.fmt.bufPrint(buf, " The {s}`{s}`{s} is from an earlier input. `{s}` was declared again since. Declare or make again what has the earlier one.", .{which[0], name, which[1], name}) catch "";
+}
+
+const RedeclaredPair = struct { a: *cy.Type, b: *cy.Type };
+
+/// The types that `a` and `b` differ in, if two inputs of a session declared them under one name: `P` and `P`, also for
+/// `[]P` and `[]P`, `fn(P)` and `fn(P)`, and `?P` and `P`.
+fn redeclaredPair(a: *cy.Type, b: *cy.Type) ?RedeclaredPair {
+    if (a == b or a.kind() == .null or b.kind() == .null) return null;
+    if (a.kind() == b.kind()) {
+        switch (a.kind()) {
+            .pointer => return redeclaredPair(a.cast(.pointer).child_t, b.cast(.pointer).child_t),
+            .borrow => return redeclaredPair(a.cast(.borrow).child_t, b.cast(.borrow).child_t),
+            .ex_borrow => return redeclaredPair(a.cast(.ex_borrow).child_t, b.cast(.ex_borrow).child_t),
+            .option => return redeclaredPair(a.cast(.option).child_t, b.cast(.option).child_t),
+            .result => return redeclaredPair(a.cast(.result).child_t, b.cast(.result).child_t),
+            .func_ptr => return redeclaredInSig(a.cast(.func_ptr).sig, b.cast(.func_ptr).sig),
+            .func_sym => return redeclaredInSig(a.cast(.func_sym).sig, b.cast(.func_sym).sig),
+            .func => return redeclaredInSig(a.cast(.func).sig, b.cast(.func).sig),
+            else => {},
+        }
+    } else switch (a.kind()) {
+        // A `P` goes where a `?P` or a `!P` is expected.
+        .option => return redeclaredPair(a.cast(.option).child_t, b),
+        .result => return redeclaredPair(a.cast(.result).child_t, b),
+        else => {},
+    }
+    const a_sym = a.sym();
+    const b_sym = b.sym();
+    if (a_sym.instance) |a_inst| {
+        const b_inst = b_sym.instance orelse return null;
+        if (a_inst.type != .sym or b_inst.type != .sym or a_inst.params.len != b_inst.params.len) return null;
+        if (a_inst.getSymTemplate() == b_inst.getSymTemplate()) {
+            for (a_inst.params, b_inst.params, a_inst.param_types, b_inst.param_types) |a_param, b_param, a_param_t, b_param_t| {
+                if (a_param_t.id() != bt.Type or b_param_t.id() != bt.Type) continue;
+                if (redeclaredPair(a_param.asPtr(*cy.Type), b_param.asPtr(*cy.Type))) |pair| return pair;
+            }
+            return null;
+        }
+        // `Box[int]` of two inputs that each declare `Box`.
+    }
+    const a_chunk = a_sym.head.getRootChunk();
+    const b_chunk = b_sym.head.getRootChunk();
+    if (a_chunk == b_chunk or !a_chunk.session_main or !b_chunk.session_main) return null;
+    if (!std.mem.eql(u8, a.name(), b.name())) return null;
+    return .{ .a = a, .b = b };
+}
+
+fn redeclaredInSig(a: *cy.FuncSig, b: *cy.FuncSig) ?RedeclaredPair {
+    if (a.params_len != b.params_len) return null;
+    for (a.params(), b.params()) |a_param, b_param| {
+        if (redeclaredPair(a_param.get_type(), b_param.get_type())) |pair| return pair;
+    }
+    return redeclaredPair(a.ret, b.ret);
+}
+
 /// The hint from `result_type_hints` when `node` has the type `act_t` but `exp_t` was expected, or an empty string.
 pub fn resultTypeHint(c: *cy.Chunk, exp_t: *cy.Type, act_t: *cy.Type, node: *ast.Node) ![]const u8 {
     const call = producerCall(c, node) orelse return "";

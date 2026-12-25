@@ -681,7 +681,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.16-dev 842-9c53e6d</span>
+    <span class="version">v0.5.16-dev 849-36c8f65</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -1838,6 +1838,7 @@ res = res.concat('end')
 <pre><code class="language-cy">'a' &lt; 'b'       --&gt; true
 'a' &lt; 'ab'      --&gt; true
 </code></pre>
+<p>The operators also work through a borrow: <code>a &lt; b</code> for <code>a &amp;str</code> and <code>b &amp;str</code>.</p>
 <h3 id="case-conversion"><a class="anchor" href="#case-conversion" aria-hidden="true" tabindex="-1">#</a>Case conversion</h3>
 <p><code>lower</code> and <code>upper</code> map every letter by the case rules of Unicode, as Python's <code>str.lower</code> and Rust's <code>to_lowercase</code> do. A letter can become more than one, so the length can change. A capital sigma at the end of a word becomes the final <code>ς</code>:</p>
 <pre><code class="language-cy">'NAÏVE Café'.lower()    --&gt; 'naïve café'

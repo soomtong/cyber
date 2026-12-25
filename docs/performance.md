@@ -48,13 +48,13 @@ language has no standard library for the task.
 | `trait/shapes` (trait calls) | 5.44 / 5.44 | 9.78 / 9.75 | 6.45 / 6.45 | 4.31 / 4.01 | 1.29 / 1.29 | 1.95 / 0.38 |
 | `call/closure` (closure calls) | 4.82 / 4.82 | 9.03 / 8.10 | 4.40 / 4.40 | 3.02 / 3.02 | 0.49 / 0.43 | 1.93 / 0.43 |
 | `fiber/fiber` (100,000 generators) | 9.83 | 12.5 | 28.2 | 12.8 | 10.8 | 9.83 |
-| `text/lines` (split and count lines) | 17.4 / 17.4 | 2.91 / 2.80 | 12.6 / 12.4 | 9.39 / 9.29 | 9.65 / 9.65 | 3.89 / 3.07 |
-| `map/count` (count words in a map) | 37.8 / 36.1 | 13.1 / 12.7 | 13.0 / 12.9 | 11.3 / 10.4 | 10.9 / 10.4 | 19.0 / 14.2 |
-| `sort/records` (sort with a comparison function) | 24.6 / 24.6 | 5.84 / 5.54 | 13.0 / 13.0 | 12.2 / 12.2 | 8.00 / 8.00 | 6.18 / 4.74 |
-| `json/roundtrip` (decode and encode) | 33.6 / 32.9 | 4.01 / 3.85 | - | - | - | 1.47 / 1.12 |
+| `text/lines` (split and count lines) | 9.23 / 9.23 | 2.91 / 2.80 | 12.6 / 12.4 | 9.39 / 9.29 | 9.65 / 9.65 | 3.89 / 3.07 |
+| `map/count` (count words in a map) | 28.4 / 27.6 | 13.1 / 12.7 | 13.0 / 12.9 | 11.3 / 10.4 | 10.9 / 10.4 | 19.0 / 14.2 |
+| `sort/records` (sort with a comparison function) | 12.0 / 12.0 | 5.84 / 5.54 | 13.0 / 13.0 | 12.2 / 12.2 | 8.00 / 8.00 | 6.18 / 4.74 |
+| `json/roundtrip` (decode and encode) | 24.2 / 23.4 | 4.01 / 3.85 | - | - | - | 1.47 / 1.12 |
 | `regex/log` (match log lines) | 13.7 / 13.6 | 1.27 / 1.26 | - | - | - | 0.93 / 0.35 |
 | `file/filter` (read, filter and write a file) | 10.2 / 9.27 | 2.53 / 2.19 | 6.79 / 6.60 | 6.47 / 5.51 | 5.92 / 5.30 | 2.77 / 1.51 |
-| `string/build` (interpolate and join) | 12.2 / 11.7 | 5.44 / 5.43 | 13.5 / 10.9 | 8.24 / 5.65 | 8.06 / 5.35 | 3.86 / 1.67 |
+| `string/build` (interpolate and join) | 7.22 / 6.95 | 5.44 / 5.43 | 13.5 / 10.9 | 8.24 / 5.65 | 8.06 / 5.35 | 3.86 / 1.67 |
 | `string/append` (`+=` in a loop) | 30.8 / 30.8 | 1.81 / 1.81 | 39.1 / 32.1 | 52.5 / 52.5 | 35.4 / 35.1 | 1.04 / 0.19 |
 | `string/index` (search in 32 MB) | 32.9 | 797.0 | 288.2 | 296.0 | 297.7 | 261.8 |
 | `string/index_rare` (the same, for a rare byte) | 20.8 | 633.1 | 25.3 | 25.6 | 25.8 | 27.1 |
@@ -64,9 +64,11 @@ How to read it:
 - In the first eight, which only compute, Cyber takes 0.27 times the time of Python, 0.63 times the time of Lua and 0.66
   times the time of LuaJIT without its JIT (the geometric mean). An engine with a JIT is faster: LuaJIT 4.5 to 5 times,
   and Node 2 times in the first run and 6 times once it is warm.
-- In text, maps, sorting, JSON, regular expressions and files Cyber is slower than Python, from 2.2 times
+- In text, maps, sorting, JSON, regular expressions and files Cyber is slower than Python, from 1.3 times
   (`string/build`) to 11 times (`regex/log`). Python does this work in C. Much of the standard
-  library of Cyber is written in Cyber, so it runs as bytecode.
+  library of Cyber is written in Cyber, so it runs as bytecode. The Cyber numbers of `text/lines`, `map/count`,
+  `sort/records`, `json/roundtrip` and `string/build` are from after the first step of the
+  [performance plan](specs/2026-12-25-perf-next-plan.md) (in Korean), which moved the hot std ops to native code.
 - `string/append` copies the whole string at each `+=`. Collect the pieces in a list and `join` them, as `string/build`
   does. The release 0.5.16 takes about twice the time here on an arm64 Mac, because it uses a slower `memset`.
 - `fib` gains from inlining, which unrolls the recursion by one level.

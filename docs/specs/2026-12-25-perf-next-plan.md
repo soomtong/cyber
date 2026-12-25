@@ -259,6 +259,21 @@ JSON(`src/std/json.cy`, 네이티브 바인딩 없음)
 완료 기준: 5절 목표 1. 시험은 behavior 전체와 `task verify`. 바꾼 함수마다 경계 입력(빈 문자열, 한글, 이스케이프, 정렬의 같은
 키)의 시험을 더한다.
 
+진행 (2026-12-25): 0단계 없이 3절의 분해와 미세 측정으로 대상을 골라 1 ~ 7번을 마쳤다. 네 벤치의 가장 빠른 실행이
+`text/lines` 16.9 → 9.23 ms, `map/count` 37.0 → 27.6 ms, `sort/records` 25.0 → 12.0 ms, `json/roundtrip` 33.0 → 23.4 ms로,
+기하 평균 0.61배다(목표 1 달성, ReleaseSafe, `bench_compare -runs=5`). 계획과 달라진 것과 새로 본 것은 이렇다.
+
+- 4번: 파싱이 18.4 → 14.8 ms, `stringify`가 13.5 → 8.4 ms다. 파싱에서 가장 큰 몫은 수였다. `int.parse`가 다섯 자리에
+  172 ns로 네이티브 `float()`의 열 배였으므로 5번의 `int.parse`를 네이티브 `str_parse_dec`로 앞당겼다(29 ns). 출력은
+  `Writer.value`가 `&Value`를 받아 값을 복사하지 않게 했다. `index_of`를 빌림 순회로 바꾼 것은 차이가 없어 되돌렸다.
+- `map/count`: `split(' ')`의 비용은 탐색이 아니라 `res += 조각`이었다. 혼자 가진 버퍼가 커질 때 `clone_copy`가 원소마다
+  복사(retain)하고 옛 버퍼가 소멸시키던 것을 바이트 이동(`Slice.move_grow`)으로 바꿔 `[]str`의 append가 원소당 약 25 ns
+  줄었다. 남은 맵 조회(약 75 ns, 해시는 10 ns)는 대부분 키 `str`의 `copy_str` · `dtor_str` 쌍이다. `Map.contains` →
+  `HashMap.contains` → `find_slot`의 단계마다, 탐사마다 쌍이 생기므로 2단계 2번의 몫이다.
+- 6번: `sort_order_less`가 `less`를 원소에 바로 부르고 인덱스를 `ptr`로 읽는다. 비교 함수의 매개변수가 값이라 원소 복사는
+  남는다. `sort_by_key`는 그대로 `sort_order`를 쓴다.
+- 5번의 `trim()`은 문자열 넷의 리터럴을 만들어 차례로 잘라 보던 것을 `ptr` 루프(`trim_ws`)로 바꿨다.
+
 ### 2단계: 문자열 intrinsic과 참조 계수 쌍 지우기
 
 고치는 곳은 `src/bc_emit.zig` · `mir_lower.zig` · `mir_bc.zig`와 새 MIR 패스 하나, `src/vm.c` · `vm.h`다. 호출 규약은

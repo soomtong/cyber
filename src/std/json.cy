@@ -352,7 +352,7 @@ fn parse(src str, opts ParseOptions, diag &&Diag) -> ParseError!Value:
     if !str.is_utf8(src.span()):
         diag.msg = 'The input is not valid UTF-8.'
         return error.Unicode
-    p := Parser{src: src, exact: opts.exact}
+    p := Parser{src: src, n: src.len(), exact: opts.exact}
     p.skip_ws()
     res := p.value() !else |err|:
         p.report(diag)
@@ -367,14 +367,14 @@ fn parse(src str, opts ParseOptions, diag &&Diag) -> ParseError!Value:
 --| Returns compact JSON text. NaN and infinite floats become `null`.
 fn stringify(v Value) -> str:
     w := Writer{indent: 0}
-    w.value(v, 0)
+    w.value(&v, 0)
     return str(w.buf)
 
 --| Returns JSON text with each nested element on its own line, indented by `indent` spaces.
 --| `indent` 0 gives compact text.
 fn stringify(v Value, indent int) -> str:
     w := Writer{indent: indent}
-    w.value(v, 0)
+    w.value(&v, 0)
     return str(w.buf)
 
 --| Returns JSON text for a Cyber value, see `from`.
@@ -812,7 +812,7 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
     if plain:
         return '.' + key
     var buf []byte = {}
-    quote(&&buf, key)
+    quote(&&buf, &key)
     return '[' + str(buf) + ']'
 
 --| Formats a finite float in the shortest form that reads back as the same value.
@@ -904,7 +904,7 @@ fn parse_number(text str) -> ?Value:
 
 --| Parses a number token. `exact` keeps a number with a fraction or an exponent as `Value.number`.
 fn parse_number(text str, exact bool) -> ?Value:
-    p := Parser{src: text, exact: exact}
+    p := Parser{src: text, n: text.len(), exact: exact}
     v := p.number() !else:
         return none
     if p.pos != text.len():
@@ -918,11 +918,14 @@ fn parse_number(text str, exact bool) -> ?Value:
     return 'byte 0x' + hex2(c)
 
 --| Writes `s` as a quoted JSON string to `buf`.
--fn quote(buf &&[]byte, s str):
+-fn quote(buf &&[]byte, s &str):
     buf.append(byte('"'))
     start := 0
-    for 0..s.len() |i|:
-        c := s[i]
+    n := s.len()
+    -- `i < n`, so the byte is read through `ptr` without the bounds check of `s[i]`.
+    p := s.ptr
+    for 0..n |i|:
+        c := p[i]
         if c >= 0x20 and c != '"' and c != '\\':
             continue
         if i > start:
@@ -937,7 +940,7 @@ fn parse_number(text str, exact bool) -> ?Value:
             case 0x08: buf.append('\\b'.span())
             case 0x0c: buf.append('\\f'.span())
             else: buf.append(('\\u00' + hex2(c)).span())
-    if s.len() > start:
+    if n > start:
         buf.append(s[start..].span())
     buf.append(byte('"'))
 
@@ -957,8 +960,9 @@ fn (&&Writer) newline(depth int):
     for 0..depth * self.indent:
         self.buf.append(byte(' '))
 
-fn (&&Writer) value(v Value, depth int):
-    switch v:
+-- `v` is borrowed, so a nested value is not copied on the way down.
+fn (&&Writer) value(v &Value, depth int):
+    switch v.*:
         case .null:
             self.put('null')
         case .bool |b|:
@@ -973,13 +977,13 @@ fn (&&Writer) value(v Value, depth int):
         case .number |s|:
             self.put(s)
         case .str |s|:
-            quote(&&self.buf, s)
+            quote(&&self.buf, &s)
         case .array |a|:
             if a.len() == 0:
                 self.put('[]')
                 return
             self.buf.append(byte('['))
-            for a |i, e|:
+            for a |i, &e|:
                 if i > 0:
                     self.buf.append(byte(','))
                 if self.indent > 0:
@@ -993,20 +997,22 @@ fn (&&Writer) value(v Value, depth int):
                 self.put('{}')
                 return
             self.buf.append(byte('{'))
-            for o.entries |i, e|:
+            for o.entries |i, &e|:
                 if i > 0:
                     self.buf.append(byte(','))
                 if self.indent > 0:
                     self.newline(depth + 1)
-                quote(&&self.buf, e.key)
+                quote(&&self.buf, &e.key)
                 self.put(if (self.indent > 0) ': ' else ':')
-                self.value(e.value, depth + 1)
+                self.value(&e.value, depth + 1)
             if self.indent > 0:
                 self.newline(depth)
             self.buf.append(byte('}'))
 
 -type Parser:
     src   str
+    -- `src.len()`, read once. A byte at `pos < n` is read through `src.ptr`, without the bounds check of `src[pos]`.
+    n     int
     exact bool = false
     pos   int = 0
     depth int = 0
@@ -1029,8 +1035,8 @@ fn (&&Parser) fail(msg str) -> ParseError:
     return error.Syntax
 
 fn (&Parser) peek() -> byte:
-    if self.pos < self.src.len():
-        return self.src[self.pos]
+    if self.pos < self.n:
+        return self.src.ptr[self.pos]
     return 0
 
 fn (&Parser) found() -> str:
@@ -1039,8 +1045,8 @@ fn (&Parser) found() -> str:
     return 'the end of input'
 
 fn (&Parser) skip_ws():
-    while self.pos < self.src.len():
-        c := self.src[self.pos]
+    while self.pos < self.n:
+        c := self.src.ptr[self.pos]
         if c == ' ' or c == '\n' or c == '\r' or c == '\t':
             self.pos += 1
         else:
@@ -1176,31 +1182,30 @@ fn (&&Parser) string() -> ParseError!str:
     self.pos += 1
     start := self.pos
     src := self.src
-    n := src.len()
-    -- Fast path: no escapes.
-    while self.pos < n:
-        c := src[self.pos]
+    n := self.n
+    -- Fast path: no escapes. `scan_plain` skips the bytes that need no attention in one call.
+    self.pos = scan_plain(&src, self.pos)
+    if self.pos < n:
+        c := src.ptr[self.pos]
         if c == '"':
             res := src[start..self.pos]
             self.pos += 1
             return res
-        if c == '\\':
-            break
         if c < 0x20:
             return self.fail('A string cannot contain %{describe(c)}, escape it.')
-        self.pos += 1
     var buf []byte = {}
     buf.append(src[start..self.pos].span())
     while self.pos < n:
-        c := src[self.pos]
+        c := src.ptr[self.pos]
         if c == '"':
             self.pos += 1
             return str(buf)
         if c < 0x20:
             return self.fail('A string cannot contain %{describe(c)}, escape it.')
         if c != '\\':
-            buf.append(c)
-            self.pos += 1
+            run := scan_plain(&src, self.pos)
+            buf.append(src[self.pos..run].span())
+            self.pos = run
             continue
         self.pos += 1
         switch self.peek():
@@ -1235,10 +1240,13 @@ fn (&&Parser) string() -> ParseError!str:
         self.pos += 1
     return self.fail('Expected `"` to end the string, found the end of input.')
 
+-- Returns the index of the first byte at or after `from` that is `"`, `\\` or below 0x20, or `s.len()`.
+#[bind] -fn scan_plain(s &str, from int) -> int
+
 fn (&Parser) digits() -> int:
     start := self.pos
-    while self.pos < self.src.len():
-        c := self.src[self.pos]
+    while self.pos < self.n:
+        c := self.src.ptr[self.pos]
         if c < '0' or c > '9':
             break
         self.pos += 1

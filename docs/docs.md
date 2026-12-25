@@ -1294,6 +1294,7 @@ res = res.concat('end')
 'a' < 'b'       --> true
 'a' < 'ab'      --> true
 ```
+The operators also work through a borrow: `a < b` for `a &str` and `b &str`.
 
 ### Case conversion.
 `lower` and `upper` map every letter by the case rules of Unicode, as Python's `str.lower` and Rust's `to_lowercase` do. A letter can become more than one, so the length can change. A capital sigma at the end of a word becomes the final `ς`:

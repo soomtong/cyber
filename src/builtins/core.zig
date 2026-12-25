@@ -216,11 +216,16 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"Wyhash.rounds",   zErrFunc(Wyhash_rounds)},
     .{"str.rune_at",     zErrFunc(string.rune_at)},
     .{"str.@index",      zErrFunc(str_byteAt)},
+    .{"str_parse_dec",   cFunc(str_parse_dec)},
+    .{"str_find",        cFunc(string.find)},
+    .{"str_join",        zErrFunc(string.join)},
+    .{"str_find_byte",   cFunc(string.findByte)},
     .{"str.insert",      zErrFunc(string.insertFn)},
     .{"str.insert_byte", zErrFunc(string.insertByte)},
     .{"str.is_ascii",     cFunc(string.isAscii)},
     .{"str.len",         cFunc(string.lenFn)},
     .{"str.less",        cFunc(string.less)},
+    .{"str_order",       cFunc(string.order)},
     .{"str.lower",       zErrFunc(string.lower)},
     .{"str.replace",     zErrFunc(string.stringReplace)},
     .{"str.repeat",      zErrFunc(string.repeat)},
@@ -2451,6 +2456,59 @@ fn scope_ptr_to_ex_borrow(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.Expr
 
     out.* = try sema_expr.semaBitcast(c, ptr, ex_borrow_t, ctx.node);
     out.*.data.value.parent_local = res.data.local.varId;
+}
+
+fn str_parse_dec(t: *cy.Thread) callconv(.c) C.Ret {
+    const ret = t.ret(i64);
+    const s = t.param(*cy.heap.Str).slice();
+    const out = t.param(*i64);
+    ret.* = parseDec(s, out);
+    return C.RetOk;
+}
+
+/// The result of `str_parse_dec`: 0 and the value in `out`, 1 for a byte that is not a digit, 2 for overflow.
+fn parseDec(s: []const u8, out: *i64) i64 {
+    var start: usize = 0;
+    var neg = false;
+    if (s.len > 0 and (s[0] == '-' or s[0] == '+')) {
+        neg = s[0] == '-';
+        start = 1;
+    }
+    if (start == s.len) return 1;
+    for (s[start..]) |b| {
+        if (b < '0' or b > '9') return 1;
+    }
+    // Accumulates as a negative number so that the minimum fits, as `Int[]::parse` does.
+    var res: i64 = 0;
+    for (s[start..]) |b| {
+        const mul = @mulWithOverflow(res, 10);
+        if (mul[1] != 0) return 2;
+        const sub = @subWithOverflow(mul[0], @as(i64, b - '0'));
+        if (sub[1] != 0) return 2;
+        res = sub[0];
+    }
+    if (!neg) {
+        if (res == std.math.minInt(i64)) return 2;
+        res = -res;
+    }
+    out.* = res;
+    return 0;
+}
+
+test "parseDec" {
+    var got: i64 = 0;
+    try std.testing.expectEqual(@as(i64, 0), parseDec("12345", &got));
+    try std.testing.expectEqual(@as(i64, 12345), got);
+    try std.testing.expectEqual(@as(i64, 0), parseDec("-9223372036854775808", &got));
+    try std.testing.expectEqual(std.math.minInt(i64), got);
+    try std.testing.expectEqual(@as(i64, 2), parseDec("9223372036854775808", &got));
+    try std.testing.expectEqual(@as(i64, 0), parseDec("+007", &got));
+    try std.testing.expectEqual(@as(i64, 7), got);
+    try std.testing.expectEqual(@as(i64, 1), parseDec("", &got));
+    try std.testing.expectEqual(@as(i64, 1), parseDec("-", &got));
+    try std.testing.expectEqual(@as(i64, 1), parseDec("1_000", &got));
+    // A bad byte after an overflowing run of digits is still an invalid character.
+    try std.testing.expectEqual(@as(i64, 1), parseDec("99999999999999999999x", &got));
 }
 
 fn str_byteAt(t: *cy.Thread) anyerror!C.Ret {

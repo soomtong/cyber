@@ -1377,6 +1377,7 @@ fn test_modules(run: *Runner) void {
     run.case("modules/test_eq_panic.cy");
     run.case("modules/test.cy");
     run.case("modules/json.cy");
+    run.case("modules/json_scan_edges.cy");
     run.case("modules/peg.cy");
     run.case("modules/regex.cy");
     run.case("modules/regex_error_typo_error.cy");
@@ -1734,6 +1735,7 @@ fn test_core(run: *Runner) void {
     run.case("core/sort_by_key.cy");
     run.case("core/sort_by_key_no_less_error.cy");
     run.case("core/sort_merge.cy");
+    run.case("core/std_fast_paths.cy");
     run.case("core/slice_clone.cy");
     run.case("core/slice_eq.cy");
     run.case("core/slice_eq_no_eq_error.cy");

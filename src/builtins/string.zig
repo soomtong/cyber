@@ -104,6 +104,38 @@ pub fn interpolate(t: *cy.Thread) !Ret {
     return RetOk;
 }
 
+/// `str_join`: the strings of `parts` with `sep` between each two of them. Both are borrowed.
+pub fn join(t: *cy.Thread) !Ret {
+    const ret = t.ret(cy.heap.Str);
+    const parts = t.param(cy.heap.Span).items(cy.heap.Str);
+    const sep = t.param(*cy.heap.Str);
+    if (parts.len == 0) {
+        ret.* = try t.heap.init_astr("");
+        return RetOk;
+    }
+    var len: usize = sep.len() * (parts.len - 1);
+    var ascii = parts.len == 1 or sep.ascii();
+    for (parts) |*s| {
+        len += s.len();
+        ascii = ascii and s.ascii();
+    }
+    const res = if (ascii) try t.heap.init_astr_undef(len) else try t.heap.init_ustr_undef(len);
+    const dst = res.mutSlice();
+    const sep_s = sep.slice();
+    var pos: usize = 0;
+    for (parts, 0..) |*s, i| {
+        if (i > 0) {
+            @memcpy(dst[pos..pos+sep_s.len], sep_s);
+            pos += sep_s.len;
+        }
+        const p = s.slice();
+        @memcpy(dst[pos..pos+p.len], p);
+        pos += p.len;
+    }
+    ret.* = res;
+    return RetOk;
+}
+
 fn concat2(heap: *cy.Heap, left: *cy.heap.Str, right: *const cy.heap.Str) !cy.heap.Str {
     if (left.ascii() and right.ascii()) {
         return heap.init_astr_concat(left.slice(), right.slice());
@@ -218,6 +250,38 @@ pub fn insertFn(t: *cy.Thread) anyerror!Ret {
         ret.* = try t.heap.init_ustr_concat3(str[0..uidx], insert.slice(), str[uidx..]);
         return RetOk;
     }
+}
+
+pub fn find(t: *cy.Thread) callconv(.c) Ret {
+    const ret = t.ret(i64);
+    const str = t.param(*cy.heap.Str).slice();
+    const needle = t.param(*cy.heap.Str).slice();
+    const from_i = t.param(i64);
+    ret.* = -1;
+    // A negative `from` finds nothing instead of trapping in `@intCast`.
+    if (from_i < 0) return RetOk;
+    const from: usize = @intCast(from_i);
+    if (needle.len > 0 and from <= str.len and needle.len <= str.len - from) {
+        const rest = str[from..];
+        const found = if (needle.len == 1) string.indexOfChar(rest, needle[0]) else string.indexOf(rest, needle);
+        if (found) |idx| ret.* = @intCast(from + idx);
+    }
+    return RetOk;
+}
+
+pub fn findByte(t: *cy.Thread) callconv(.c) Ret {
+    const ret = t.ret(i64);
+    const str = t.param(*cy.heap.Str).slice();
+    const b = t.param(u8);
+    const from_i = t.param(i64);
+    ret.* = -1;
+    // A negative `from` finds nothing instead of trapping in `@intCast`.
+    if (from_i < 0) return RetOk;
+    const from: usize = @intCast(from_i);
+    if (from <= str.len) {
+        if (string.indexOfChar(str[from..], b)) |idx| ret.* = @intCast(from + idx);
+    }
+    return RetOk;
 }
 
 pub fn index(t: *cy.Thread) !Ret {
@@ -534,6 +598,18 @@ pub fn less(t: *cy.Thread) callconv(.c) Ret {
     const right = t.param(cy.heap.Str);
     defer t.heap.destructStr(&right);
     ret.* = std.mem.lessThan(u8, str.slice(), right.slice());
+    return RetOk;
+}
+
+pub fn order(t: *cy.Thread) callconv(.c) Ret {
+    const ret = t.ret(i64);
+    const a = t.param(*cy.heap.Str);
+    const b = t.param(*cy.heap.Str);
+    ret.* = switch (std.mem.order(u8, a.slice(), b.slice())) {
+        .lt => -1,
+        .eq => 0,
+        .gt => 1,
+    };
     return RetOk;
 }
 

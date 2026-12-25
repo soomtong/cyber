@@ -17,7 +17,7 @@ print(last_below(&xs, 1))
 --core:217:5 panic_oob:
 --    panic('The index %{x} is out of bounds.')
 --    ^
---core:1704:9 Slice.@index_addr:
+--core:1718:9 Slice.@index_addr:
 --        panic_oob(idx)
 --        ^
 --@MainPath():6:29 last_below:

@@ -1482,19 +1482,7 @@ beginSwitch:
             NEXT();
         }
 
-        const char* a_ptr = VALUE_GET_STRPTR(a);
-        const char* b_ptr = VALUE_GET_STRPTR(b);
-        while (len > 0) {
-            if (*a_ptr != *b_ptr) {
-                stack[dst] = 0;
-                pc += 4;
-                NEXT();
-            }
-            a_ptr += 1;
-            b_ptr += 1;
-            len -= 1;
-        }
-        stack[dst] = 1;
+        stack[dst] = len == 0 || __builtin_memcmp(VALUE_GET_STRPTR(a), VALUE_GET_STRPTR(b), len) == 0;
         pc += 4;
         NEXT();
     }

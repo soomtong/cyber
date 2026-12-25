@@ -824,7 +824,19 @@ type TimeoutError error:
 
 --| Parses decimal digits with an optional `-` or `+` in front. Fails with `error.InvalidCharacter` or `error.Overflow`.
 fn Int[]::parse(s str) -> ParseIntError!Self:
-    return Self.parse(s, .dec)
+    #if Self == int:
+        -- The common case, `int(s)`, is native. It fails in the same order as the loop below.
+        var res int = 0
+        switch str_parse_dec(&s, &&res):
+            case 0: return res
+            case 1: return error.InvalidCharacter
+            else: return error.Overflow
+    #else:
+        return Self.parse(s, .dec)
+
+-- Parses decimal digits with an optional `-` or `+` into `out`. Returns 0, or 1 for a byte that is not a digit (also an
+-- empty string or a sign alone), or 2 when the number does not fit in an `int`. Every byte is checked before overflow.
+#[bind] -fn str_parse_dec(s &str, out &&int) -> int
 
 --| Parses digits in the base of `format`, with an optional `-` or `+` in front: `int.parse('-101', .bin)` is `-5`.
 --| Hex digits can be in either case. A prefix (`0b`, `0o`, `0x`) and digit separators are not digits, so the function
@@ -841,24 +853,26 @@ fn Int[]::parse(s str, format NumberFormat) -> ParseIntError!Self:
     slen := s.len()
     start := 0
     neg := false
+    -- `i < slen` holds at every read, so the bytes are read without the bounds check of `s[i]`.
+    buf := s.ptr
     if slen > 0:
-        if s[0] == '-':
+        if buf[0] == '-':
             neg = true
             start = 1
-        else s[0] == '+':
+        else buf[0] == '+':
             start = 1
     if start == slen:
         return error.InvalidCharacter
 
     -- Checks every digit before overflow.
     for start..slen |i|:
-        if digit_value(s[i]) >= base:
+        if digit_value(buf[i]) >= base:
             return error.InvalidCharacter
     -- Accumulates as a negative number so that `Self.min` fits.
     lim := Self.min / Self(base)
     res := Self(0)
     for start..slen |i|:
-        d := Self(digit_value(s[i]))
+        d := Self(digit_value(buf[i]))
         if res < lim:
             return error.Overflow
         res = res * Self(base)
@@ -1921,10 +1935,33 @@ fn (&Slice[]) drop_tail():
 --| already owns one with room. Otherwise a copy replaces it, and other values that shared the old buffer keep the old
 --| one.
 fn (&&Slice[]) reserve_own(new_cap int):
-    if self.owns_room(new_cap):
+    if self.owns_buffer():
         self.drop_tail()
+        if new_cap <= self.header:
+            return
+        self.* = self.move_grow(new_cap)
         return
     self.* = self.clone_copy(new_cap)
+
+-- Returns a new buffer with room for at least `new_cap` elements and moves the elements of this `Slice` into it byte by
+-- byte. Only for a `Slice` that owns its buffer, after `drop_tail`: no other value sees the elements, so they need no
+-- copy (a retain for each) here and no destruct when the old buffer goes. The old buffer's count becomes 0.
+-fn (&&Slice[]) move_grow(new_cap int) -> Self:
+    new_cap = compute_new_cap(self.header, new_cap)
+    buf := new_slice_buffer(T, new_cap)
+    raw := @unsafeCast(Ptr[RawBuffer[byte]], buf)
+    elems_ptr := slice_buffer_elems(T, raw)
+    size := type.size(T)
+    if self._len > 0 and size != 0:
+        @memcpy(as elems_ptr, as self.ptr, self._len * size)
+    slice_buffer_count(raw).* = self._len
+    (as[Ptr[int]] self.ptr)[-1] = 0
+    return {
+        buf: buf,
+        ptr: elems_ptr,
+        _len: self._len,
+        header: new_cap,
+    }
 
 --| Makes this `Slice` hold its buffer alone. A buffer that another value shares is replaced with a copy.
 fn (&&Slice[]) own_buffer():
@@ -2379,6 +2416,8 @@ fn (&Span[]) contains(needle T) -> bool:
 
 --| Returns a new string that joins the elements with `sep` between them. Each element is written as `str(x)` gives it.
 fn (&Span[]) join(sep str) -> str:
+    #if T == str:
+        return str_join(self.*, &sep)
     if self.length == 0:
         return ''
     ptr := as[Ptr[T]] self.base
@@ -2475,10 +2514,7 @@ fn (&Span[]) sort(less &OpaqueFunc[LessFn[T]]):
     if self.length < 2:
         return
     buf := as[Ptr[T]] self.base
-    #if type.is_copyable(T):
-        sort_apply(T, buf, sort_order(self.length, |a, b| less.*(buf[a], buf[b])))
-    #else:
-        sort_apply(T, buf, sort_order(self.length, |a, b| less.*(&buf[a], &buf[b])))
+    sort_apply(T, buf, sort_order_less(T, buf, self.length, less))
 
 --| Sorts in ascending order of the key that `key` returns for an element: `xs.sort_by_key(|c| c.n)`.
 --| The key type needs a `<` operator. `key` is called once for each element, and elements with the same key
@@ -2627,6 +2663,57 @@ fn (&Span[]) min_by_key(key &OpaqueFunc[fn(&T) -> %K]) -> ?T:
         other = order
         order = merged
         width *= 2
+    return order
+
+-- Whether the element at `a` sorts before the one at `b` by `less`. A copyable element is passed as a value, and any
+-- other as a borrow, as `Span.sort` says.
+-fn sort_less(%T type, buf Ptr[T], less &OpaqueFunc[LessFn[T]], a int, b int) -> bool:
+    #if type.is_copyable(T):
+        return less.*(buf[a], buf[b])
+    #else:
+        return less.*(&buf[a], &buf[b])
+
+-- `sort_order` for `Span.sort`, which calls `less` on the elements at `buf` itself instead of through a closure over
+-- the indexes. The steps and the order of the calls to `less` are the same. The indexes are read through `ptr`, as
+-- they are in `0..n` by construction.
+-fn sort_order_less(%T type, buf Ptr[T], n int, less &OpaqueFunc[LessFn[T]]) -> []int:
+    order := []int(n, 0)
+    op := order.ptr
+    for 0..n |i|:
+        op[i] = i
+    run := 16
+    for (0..n).step_by(run) |start|:
+        end := if (start + run < n) start + run else n
+        for start+1..end |i|:
+            cur := op[i]
+            j := i - 1
+            while j >= start and sort_less(T, buf, less, cur, op[j]):
+                op[j+1] = op[j]
+                j -= 1
+            op[j+1] = cur
+    other := []int(n, 0)
+    tp := other.ptr
+    width := run
+    while width < n:
+        for (0..n).step_by(2 * width) |lo|:
+            mid := if (lo + width < n) lo + width else n
+            hi := if (mid + width < n) mid + width else n
+            i, j := lo, mid
+            for lo..hi |k|:
+                -- The left element comes first unless the right one is less, which keeps equal elements in order.
+                if j == hi or (i < mid and !sort_less(T, buf, less, op[j], op[i])):
+                    tp[k] = op[i]
+                    i += 1
+                else:
+                    tp[k] = op[j]
+                    j += 1
+        swap := tp
+        tp = op
+        op = swap
+        width *= 2
+    -- `op` points into the buffer that holds the result.
+    if op == other.ptr:
+        return other
     return order
 
 -- Moves the `order.len()` elements at `buf` so that the element at `i` is the one that was at `order[i]`. The
@@ -3107,6 +3194,8 @@ fn (&Array[]) iterator() -> int:
 --| Returns a new string that joins the elements with `sep` between them.
 #[cond=type.is_copyable(T)]
 fn (&Array[]) join(sep str) -> str:
+    #if T == str:
+        return str_join(self.span(), &sep)
     if self.length == 0:
         return ''
     -- The result is built as bytes. Appending to a `str` copies it each time.
@@ -3819,12 +3908,26 @@ fn (scope &&HashMap[]) get_or_put(key K, val V) -> scope &&V:
         _scan := @mark_map_scan()
     slot := self.find_slot(key)
     if slot == -1:
-        self.set(key, val)
-        slot = self.find_slot(key)
-    else:
-        #if type.drops_script(V):
-            -- The `@deinit` of `val` can change the map, so it runs here, while the marks of the map hold.
-            _dropped := move val
+        -- The key is missing, so `findSetSlot` returns the slot to fill. The map grows only here, as `set` does, so a
+        -- key that is found never changes the order of the entries.
+        if self.nvac == 0:
+            self.grow()
+        slot = self.findSetSlot(key)
+        if slot && int.min == 0:
+            -- A reused tombstone was never counted as vacant.
+            if self.meta[slot] == 0:
+                self.nvac -= 1
+            @ptr_init(*self._keys[slot], key)
+            self.meta[slot] = 1
+            @ptr_init(*self.vals[slot], val)
+            self.len += 1
+            return @scope_ptr_to_ex_borrow('self', *self.vals[slot])
+        -- `findSetSlot` found the key after all, as a `HASH` or `EQ` that is not pure can make it. The key is then
+        -- present, as in `set`.
+        slot = slot && int.max
+    #if type.drops_script(V):
+        -- The `@deinit` of `val` can change the map, so it runs here, while the marks of the map hold.
+        _dropped := move val
     #if type.drops_script(K):
         _key := move key
     return @scope_ptr_to_ex_borrow('self', *self.vals[slot])
@@ -5527,21 +5630,17 @@ fn (&str) contains(needle str) -> bool:
     return self.index(needle) != none
 
 -- Compare lexicographically.
-fn (str) compare(right str) -> CompareOrder:
-    n := if (self.len() < right.len()) self.len() else right.len()
-    for 0..n |i|:
-        left_byte := self.ptr[i]
-        right_byte := right.ptr[i]
-        if left_byte < right_byte:
-            return .lt
-        else left_byte > right_byte:
-            return .gt
-    if self.len() < right.len():
+fn (&str) compare(right str) -> CompareOrder:
+    order := str_order(self, &right)
+    if order < 0:
         return .lt
-    else self.len() > right.len():
+    else order > 0:
         return .gt
     else:
         return .eq
+
+-- Returns -1, 0 or 1 as `a` sorts before, equal to or after `b` by their bytes, as `memcmp` and then the length.
+#[bind] -fn str_order(a &str, b &str) -> int
 
 --| Returns the number of runes in the string.
 #[bind]
@@ -5733,17 +5832,17 @@ fn (str) less(other str) -> bool:
     return @compare(other) == .lt
 
 --| Compares two strings by their bytes, like `compare`.
-fn (str) `<`(right str) -> bool:
-    return self.compare(right) == .lt
+fn (&str) `<`(right &str) -> bool:
+    return str_order(self, right) < 0
 
-fn (str) `<=`(right str) -> bool:
-    return self.compare(right) != .gt
+fn (&str) `<=`(right &str) -> bool:
+    return str_order(self, right) <= 0
 
-fn (str) `>`(right str) -> bool:
-    return self.compare(right) == .gt
+fn (&str) `>`(right &str) -> bool:
+    return str_order(self, right) > 0
 
-fn (str) `>=`(right str) -> bool:
-    return self.compare(right) != .lt
+fn (&str) `>=`(right &str) -> bool:
+    return str_order(self, right) >= 0
 
 --| Returns this string in lowercase by the full case mappings of Unicode: `'ÉA'.lower()` is `'éa'`. A final `Σ` becomes
 --| `ς`.
@@ -5923,11 +6022,12 @@ fn (&str) lines() -> []str:
     while i < len:
         end := len
         next := len
-        if self[i..].index(byte('\n')) |found|:
-            end = i + found
+        found := str_find_byte(self, byte('\n'), i)
+        if found >= 0:
+            end = found
             next = end + 1
         line_end := end
-        if line_end > i and self[line_end-1] == byte('\r'):
+        if line_end > i and self.ptr[line_end-1] == byte('\r'):
             line_end -= 1
         res += self[i..line_end]
         i = next
@@ -5975,7 +6075,7 @@ fn (&str) split() -> []str:
     pos := 0
     while pos < len:
         at := pos
-        b := self[pos]
+        b := self.ptr[pos]
         var space bool = undef
         if b < 0x80:
             space = b == ' ' or (b >= 0x09 and b <= 0x0d)
@@ -6001,12 +6101,27 @@ fn (&str) split(sep str) -> []str:
         return res
 
     i := 0
-    while self[i..].index(sep) |found_idx|:
-        res += self[i..i+found_idx]
-        i += found_idx + sep.len()
+    sep_len := sep.len()
+    -- `str_find` searches from `i` in place, so no slice of the rest is made for each piece.
+    while:
+        found := str_find(self, &sep, i)
+        if found < 0:
+            break
+        res += self[i..found]
+        i = found + sep_len
     -- Add what follows the last `sep`, even when it is empty (`'a,'` is `{'a', ''}`, as `regex` splits).
     res += self[i..]
     return res
+
+-- Returns `parts` with `sep` between each two of them, in one allocation. An empty `parts` gives `''`.
+#[bind] -fn str_join(parts [&]str, sep &str) -> str
+
+-- Returns the byte index of the first `needle` in `s` at or after `from`, or -1. An empty `needle` is never found.
+-- `from` is in `0..=s.len()`.
+#[bind] -fn str_find(s &str, needle &str, from int) -> int
+
+-- Returns the byte index of the first `b` in `s` at or after `from`, or -1. `from` is in `0..=s.len()`.
+#[bind] -fn str_find_byte(s &str, b byte, from int) -> int
 
 --| The two sides of a `str` split once at a separator, from `split_once` and `split_once_last`.
 type StrSplit:
@@ -6109,15 +6224,35 @@ fn (&str) trim(delims AsSpan[str]) -> str:
 
 --| Returns the string with spaces, tabs and line breaks trimmed from both ends.
 fn (&str) trim() -> str:
-    return self.trim({' ', '\t', '\r', '\n'})
+    return self.trim_ws(true, true)
 
 --| Returns the string with spaces, tabs and line breaks trimmed from the start.
 fn (&str) trim_left() -> str:
-    return self.trim_left({' ', '\t', '\r', '\n'})
+    return self.trim_ws(true, false)
 
 --| Returns the string with spaces, tabs and line breaks trimmed from the end.
 fn (&str) trim_right() -> str:
-    return self.trim_right({' ', '\t', '\r', '\n'})
+    return self.trim_ws(false, true)
+
+-- Trims the bytes ` `, `\t`, `\r` and `\n` from the ends that `left` and `right` name. The indexes stay in `0..len`,
+-- so the bytes are read through `ptr`.
+-fn (&str) trim_ws(left bool, right bool) -> str:
+    p := self.ptr
+    len := self.len()
+    start := 0
+    end := len
+    if left:
+        while start < end and is_trim_byte(p[start]):
+            start += 1
+    if right:
+        while end > start and is_trim_byte(p[end-1]):
+            end -= 1
+    if start == 0 and end == len:
+        return self.*
+    return self[start..end]
+
+-fn is_trim_byte(b byte) -> bool:
+    return b == ' ' or b == '\t' or b == '\r' or b == '\n'
 
 --| Returns this string in uppercase by the full case mappings of Unicode: `'ß'.upper()` is `'SS'`.
 #[bind]

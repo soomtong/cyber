@@ -8,7 +8,7 @@ Get the Zig compiler (0.17.1):
 
 Once you have zig installed, checkout the repo:
 ```sh
-git clone https://github.com/fubark/cyber.git
+git clone https://github.com/soomtong/cyber.git
 ```
 
 The first `zig build` fetches the [translate-c](https://codeberg.org/ziglang/translate-c) package listed in `build.zig.zon` into `zig-pkg/`, so it needs network access once.
@@ -83,7 +83,7 @@ You'll find the resulting static library in `./zig-out/lib`. It can also be conf
 Link the library with your project and include `src/include/cyber.h`.
 Zig users can also copy over `src/capi.zig` which is a wrapper over cyber.h. (Zig package TBD.)
 
-See examples on how to use libcyber in `examples/libcyber` as well as the documentation https://fubark.github.io/cyber/#libcyber
+See examples on how to use libcyber in `examples/libcyber` as well as the documentation https://soomtong.github.io/cyber/docs.html#libcyber
 
 ## Troubleshooting.
 - If you have trouble building mimalloc on MacOS, consider changing the sdk path in `lib/mimalloc/lib.zig` to your installed version.

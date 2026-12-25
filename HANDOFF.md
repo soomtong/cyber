@@ -197,7 +197,9 @@ Homebrew `soomtong/tap/cyber`). 기록은
 - [ ] JIT를 시작할지(관문): `docs/specs/2026-12-24-jit-plan.md`. JIT 앞의 VM 최적화(1 ~ 3단계)는 2026-12-25에 마쳤다.
   계산 벤치의 시간이 0.62배가 되었다(Python의 0.32배, Lua의 0.70배). 첫 조건 "바이트코드가 CPU의 절반 이상"은 도는
   시간으로 셈하면 예제 15개 가운데 12개로 참이고, 컴파일을 넣으면 4개로 거짓이다. 어느 쪽으로 셈할지 먼저 정한다(9절
-  6번). 0단계의 5 · 6번(프레임 규약 실험, 대표 스크립트 목록)도 남았다.
+  6번). 0단계의 5 · 6번(프레임 규약 실험, 대표 스크립트 목록)도 남았다. 관문 앞에 둘 일은
+  `docs/specs/2026-12-25-perf-next-plan.md`에 계획했다(2026-12-25, 구현은 다른 세션). 그 문서는 컴파일을 넣어 셈하기를
+  권한다.
 - [ ] numpy 같은 배열 모듈: 언어 준비는 2026-12-21에 끝났다(`!=` 메서드, 사용자 타입의 섞인 범위 인덱스, 비교 검토
   `project_std_ndarray_survey.md`). 용도 · 차원 · BLAS · 모듈 이름과 `Range` step은 사용자가 0.6 이후로 미뤘다.
   `random`의 가중치 선택과 비복원 추출도 그때 한다.
@@ -273,7 +275,8 @@ borrow 마감은 끝났다. 시험 케이스의 기대값은 `cyber`의 stderr�
 
 ## 성능 점검 남은 것
 
-결정은 `docs/decisions/project_startup_compile_cost.md`에 있다. `use os` + `print(1)`이 17.8 → 8.6 ms까지 왔다.
+결정은 `docs/decisions/project_startup_compile_cost.md`에 있다. `use os` + `print(1)`이 17.8 → 8.6 ms까지 왔다. 아래의
+컴파일 시간과 `memset` 항목은 `docs/specs/2026-12-25-perf-next-plan.md` 3단계에 들어갔다.
 
 - [ ] core · std의 파싱 캐시, `semaCancelPad` · `ct_inline.evalStmts`
 - [ ] 컴파일 시간. 1 ~ 3단계가 6 ~ 13%(1 ~ 3 ms)를 더했다. 실제 입력의 예제 15개 가운데 7개가 시간의 30% 넘게 컴파일에

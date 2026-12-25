@@ -830,7 +830,8 @@ const ArgBorrows = struct {
         self.pending_start[idx] = pending_start;
         self.pending_end[idx] = @intCast(c.borrow_pending.items.len);
         self.seqs[idx] = .{ .calls = c.ir.call_count, .borrows = @intCast(c.ir.borrow_roots.items.len),
-            .writes = @intCast(c.ir.local_writes.items.len) };
+            .writes = @intCast(c.ir.local_writes.items.len),
+            .pending = @intCast(c.seq_pending.items.len) };
         self.owners[idx] = sema_borrow.borrowOwner(c, arg_res);
         if (!arg_res.type.isManaged() and !arg_res.type.info.borrow_only and !arg_res.type.isPointer()) {
             // A plain value (`self.pos`) is copied into the call. It borrows nothing.

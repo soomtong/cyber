@@ -52,6 +52,12 @@ pub const SeqEntry = struct {
     /// The source of the later operands shows that they do not use a borrow of the place that was made before them
     /// (`laterMayChange`).
     unchanged: bool = false,
+    /// The operand runs code of the program, and is evaluated where the consumer uses it (`lateCode`).
+    runs: bool = false,
+    /// It is never held in a local (`seqPushLate`).
+    late: bool = false,
+    /// The length of `ir.Buffer.local_writes` at registration.
+    writes: u32 = 0,
 };
 
 /// The place that an operand reads. Code generation reads a local, its fields and a place behind a borrow where the
@@ -331,6 +337,7 @@ pub fn seqPush(c: *cy.Chunk, slot: **ir.Expr, owned: bool, node: *ast.Node) !voi
     // it. While it is pending, a cancel pad of a later operand's call destructs it (`semaCancelHoist`).
     const moved = owned and expr.code == .local and expr.cast(.local).moved;
     const weak = !moved and expr.code == .local;
+    if (isBorrowValue(expr.type)) return seqPushLate(c, slot, node);
     if (!moved and !weak and seqOrderFree(expr)) return;
     try seqPushEntry(c, slot, owned, weak, node);
 }
@@ -339,7 +346,7 @@ fn seqPushEntry(c: *cy.Chunk, slot: **ir.Expr, owned: bool, weak: bool, node: *a
     const expr = slot.*;
     const type_ = expr.type;
     // A borrow stays tied to its owner. It is not held in another local.
-    if (type_.kind() == .borrow or type_.kind() == .ex_borrow or type_.info.borrow_only) return;
+    if (isBorrowValue(type_)) return seqPushLate(c, slot, node);
     if (type_.kind() == .void or type_.kind() == .never) return;
     const moved = owned and expr.code == .local and expr.cast(.local).moved;
     try c.seq_pending.append(c.alloc, .{
@@ -353,13 +360,127 @@ fn seqPushEntry(c: *cy.Chunk, slot: **ir.Expr, owned: bool, weak: bool, node: *a
         .calls = c.ir.call_count,
         .borrows = @intCast(c.ir.borrow_roots.items.len),
         .weak = weak,
+        .runs = weak and cy.sema_alias.runsCode(c, expr),
+        .writes = @intCast(c.ir.local_writes.items.len),
     });
     c.ir.seq_pending = c.seq_pending.items.len;
 }
 
+fn isBorrowValue(type_: *cy.Type) bool {
+    return type_.kind() == .borrow or type_.kind() == .ex_borrow or type_.info.borrow_only;
+}
+
+/// Registers an operand that is not evaluated before a statement that a later operand adds: a borrow (`pick(&o)`) or a
+/// place behind one (`pick(&o).n`). Only one that runs code of the program (`lateCode`) or reads an index that a later
+/// operand can change (`&xs[k]`, `lateChanges`) matters.
+fn seqPushLate(c: *cy.Chunk, slot: **ir.Expr, node: *ast.Node) !void {
+    const runs = cy.sema_alias.runsCode(c, slot.*);
+    if (!runs and !readsChanged(c, slot.*, null)) return;
+    try c.seq_pending.append(c.alloc, .{
+        .slot = slot,
+        .orig = slot.*,
+        .owned = false,
+        .node = node,
+        .depth = c.ir.stmtBlockStack.items.len,
+        .proc_depth = c.semaProcs.items.len,
+        .root = .none,
+        .calls = c.ir.call_count,
+        .borrows = @intCast(c.ir.borrow_roots.items.len),
+        .weak = false,
+        .late = true,
+        .runs = runs,
+        .writes = @intCast(c.ir.local_writes.items.len),
+    });
+    c.ir.seq_pending = c.seq_pending.items.len;
+}
+
+/// Whether one of the first `end` pending operands runs code of the program after a statement that is added now. Returns
+/// the length of `local_writes` after the last such operand.
+pub fn lateCode(c: *cy.Chunk, end: usize) ?u32 {
+    var i = @min(end, c.seq_pending.items.len);
+    while (i > 0) {
+        i -= 1;
+        const e = &c.seq_pending.items[i];
+        if (!e.runs or e.var_id != cy.NullId) continue;
+        if (e.depth == c.ir.stmtBlockStack.items.len and e.proc_depth == c.semaProcs.items.len) return e.writes;
+    }
+    return null;
+}
+
+/// Whether a call of a later operand cannot become a statement that runs before the first `end` pending operands: one
+/// of them stays where it is (`seqPushLate`) and runs code, or reads an index that the later operands change.
+pub fn lateChanges(c: *cy.Chunk, end: usize) bool {
+    if (lateCode(c, end) != null) return true;
+    for (c.seq_pending.items[0..@min(end, c.seq_pending.items.len)]) |*e| {
+        if (!e.late or e.depth != c.ir.stmtBlockStack.items.len or e.proc_depth != c.semaProcs.items.len) continue;
+        if (readsChanged(c, e.slot.*, e.writes)) return true;
+    }
+    return false;
+}
+
+/// Whether `seqFlush` would evaluate a pending operand before an earlier one that stays where it is (`seqPushLate`) and
+/// runs code, or reads an index that a later operand changes.
+pub fn flushReorders(c: *cy.Chunk) bool {
+    var late = false;
+    for (c.seq_pending.items) |*e| {
+        if (e.late) {
+            if (e.depth != c.ir.stmtBlockStack.items.len or e.proc_depth != c.semaProcs.items.len) continue;
+            if (e.runs or readsChanged(c, e.slot.*, e.writes)) late = true;
+        } else if (late and seqPendingHere(c, e) and (!e.weak or seqMayChange(c, e))) return true;
+    }
+    return false;
+}
+
+/// Whether the path or the borrow `expr` reads an index that a later operand can change: a local that is in
+/// `local_writes` from `writes` on (any local without `writes`), or another place (`xs[idx[k]]`, `xs[self.i]`).
+fn readsChanged(c: *cy.Chunk, expr: *ir.Expr, writes: ?u32) bool {
+    var cur = expr;
+    while (true) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .trait => cur = cur.cast(.trait).ref,
+            .lift => cur = cur.cast(.lift).child,
+            .init_case => cur = cur.cast(.init_case).child,
+            .init => {
+                const init = cur.cast(.init);
+                for (init.args[0..init.nargs]) |part| if (readsChanged(c, part, writes)) return true;
+                return false;
+            },
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs == 0) return false;
+                for (call.args[1..call.numArgs]) |arg| if (indexChanges(c, arg, writes)) return true;
+                cur = call.args[0];
+            },
+            else => return false,
+        }
+    }
+}
+
+fn indexChanges(c: *cy.Chunk, expr: *ir.Expr, writes: ?u32) bool {
+    switch (expr.code) {
+        .const8, .const16, .const32, .const64, .truev, .falsev, .string, .func, .func_ptr => return false,
+        .local => {
+            const start = writes orelse return true;
+            for (c.ir.local_writes.items[@min(start, c.ir.local_writes.items.len)..]) |id| {
+                if (id == expr.cast(.local).id) return true;
+            }
+            return false;
+        },
+        inline .add, .sub, .imul => |code| return indexChanges(c, expr.cast(code).left, writes) or
+            indexChanges(c, expr.cast(code).right, writes),
+        else => return true,
+    }
+}
+
 /// Registers an operand result. A place (a local, a field) is not registered: its consumer can take its address.
 pub fn seqPushRes(c: *cy.Chunk, res: *sema.ExprResult, node: *ast.Node) !void {
-    if (res.resType != .value or res.addressable) return;
+    if (res.resType != .value) return;
+    if (res.addressable) return seqPushLate(c, &res.ir, node);
     try seqPush(c, &res.ir, res.owned, node);
 }
 
@@ -383,6 +504,12 @@ pub fn seqPushPlaceValue(c: *cy.Chunk, irs: []*ir.Expr, args: sema_func.CallArgs
 /// - A plain value is read in its order, unless a later argument adds a statement. It is then evaluated before that
 ///   statement when an argument in between can change it (`f(y, inc(&y), g() ?else 2)`, N-212).
 pub fn seqPushPlaceArg(c: *cy.Chunk, irs: []*ir.Expr, args: sema_func.CallArgs, idx: usize, node: *ast.Node) !void {
+    const len = c.seq_pending.items.len;
+    try seqPushPlaceArg2(c, irs, args, idx, node);
+    if (c.seq_pending.items.len == len) try seqPushLate(c, &irs[irs.len - 1], node);
+}
+
+fn seqPushPlaceArg2(c: *cy.Chunk, irs: []*ir.Expr, args: sema_func.CallArgs, idx: usize, node: *ast.Node) !void {
     const slot = &irs[irs.len - 1];
     const expr = slot.*;
     if (expr.type.isManaged() and !isLocalRef(expr)) return;
@@ -476,7 +603,7 @@ pub fn seqPushValue(c: *cy.Chunk, res: *sema.ExprResult, later: []const *ast.Nod
         .varSym => if (res.type.isManaged()) return,
         else => return,
     }
-    if (placeRoot(res.ir) == .none) return;
+    if (placeRoot(res.ir) == .none) return seqPushLate(c, &res.ir, node);
     const len = c.seq_pending.items.len;
     try seqPushEntry(c, &res.ir, res.owned, true, node);
     if (c.seq_pending.items.len > len) try seqHoldNow(c, later, false);
@@ -578,7 +705,7 @@ pub fn seqSettleArgs(c: *cy.Chunk, start: usize) !void {
 
 /// Whether the entry is not held yet and belongs to the current statement block and proc.
 fn seqPendingHere(c: *cy.Chunk, e: *const SeqEntry) bool {
-    return e.var_id == cy.NullId and e.depth == c.ir.stmtBlockStack.items.len and e.proc_depth == c.semaProcs.items.len;
+    return !e.late and e.var_id == cy.NullId and e.depth == c.ir.stmtBlockStack.items.len and e.proc_depth == c.semaProcs.items.len;
 }
 
 /// Whether the operand is held as a copy (`seqHold`): a managed value that a later operand can replace. A `NoCopy`

@@ -957,6 +957,10 @@ fn test_memory(run: *Runner) void {
     run.case("memory/slice_share_arg_row_panic.cy");
     run.case("memory/slice_share_arg_same_elem_panic.cy");
     run.case("memory/slice_share_arg_scope_panic.cy");
+    run.case("memory/slice_share_arg_vector_panic.cy");
+    run.case("memory/slice_share_arg_len_panic.cy");
+    run.case("memory/slice_share_arg_nested_order.cy");
+    run.case("memory/slice_share_arg_outer_panic.cy");
     run.case("memory/slice_share_arg.cy");
     run.case("memory/slice_share_ex_elem_panic.cy");
     run.case("memory/slice_share_after_ex_panic.cy");

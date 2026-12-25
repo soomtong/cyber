@@ -604,7 +604,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             // A callee that gets an element of a managed slice exclusively can replace what is in the element, so the
             // element must not be borrowed through a copy of the slice. This is checked once and not marked, because an
             // element receiver is common in loops (`xs[i].bump()`).
-            if (ex and !args_checked) try checkSliceElemWrite(c, place, node);
+            if (ex and !args_checked) try checkSliceElemWrite(c, place, null, node);
             if (!from_ptr) try markPlacesUnder(c, place, node, key, i == scope_idx);
             try markArg(c, .{ .place = place, .ex = ex, .node = node }, node, key, i == scope_idx);
         } else {
@@ -648,26 +648,32 @@ fn checkArgBorrows(c: *cy.Chunk, params: []const sema.FuncParam, args: []*ir.Exp
 
     var set: ArgBorrows = .{};
     defer set.deinit(c);
-    try set.collect(c, args[0..n], nodes[0..n], seqs[0..n], skip);
+    const outer = sema_move.lateCode(c, seqStart(seqs));
+    try set.collect(c, args[0..n], nodes[0..n], seqs[0..n], skip, outer);
     if (!needsChecks(c, set.borrows.items)) return false;
+    // The checks are statements before the call. They would move a later argument before an earlier one that cannot be
+    // evaluated early (`link(first(&o), &&row, second(), &zs[0])`), so the call only gets the checks of `markCallArgs`.
+    if (sema_move.flushReorders(c)) return false;
     if (c.ir.seq_pending > 0) {
         // The checks are statements before the call, so the arguments are evaluated first. Some are then read out of
         // hidden locals, and their paths cannot be changed any more (`ArgBorrow.early`).
         try sema_move.seqFlush(c);
         set.deinit(c);
         set = .{};
-        try set.collect(c, args[0..n], nodes[0..n], seqs[0..n], skip);
+        try set.collect(c, args[0..n], nodes[0..n], seqs[0..n], skip, outer);
     }
 
     // The marks of locals, loops and the calls up the stack.
     for (set.borrows.items) |*b| {
         if (!b.ex) continue;
         for (b.ranges.items) |r| {
-            if (!r.first or r.slice == null) continue;
+            // The nearest slice, also when it holds the place only through a vector whose index cannot be read again
+            // (`xs[0].v[idx[k % 2]]`). The check is then of the whole vector.
+            if (r.slice == null or (!r.first and !canFree(b.target_t))) continue;
             if (b.branch) {
                 try emitCheck(c, try rangeArgs(c, try derefOf(c, b.ptr orelse break, b.node), b.node), b.node);
             } else if (r.target) |target| {
-                try checkSliceElemWrite(c, target, b.node);
+                try checkSliceElemWrite(c, target, b.after_code, b.node);
             } else try checkSliceWrite(c, r.slice.?, b.node);
             break;
         }
@@ -679,13 +685,16 @@ fn checkArgBorrows(c: *cy.Chunk, params: []const sema.FuncParam, args: []*ir.Exp
         }
     }
 
+    // A mark ends after the call, so the call becomes a statement of its own (`endCallMarks`). It would then run before
+    // an argument of an outer call that cannot be evaluated earlier (`eat(pick(&o), l.add(&xs[1][0]))`).
+    if (sema_move.lateChanges(c, seqStart(seqs))) return true;
     for (set.borrows.items) |*b| {
         if (b.ex) continue;
         for (b.ranges.items) |*r| {
             const slice = r.slice orelse continue;
             if (!exclusiveLeads(c, set.borrows.items, slice.type)) continue;
             // A mark that starts before the code of an earlier argument would forbid changes that are allowed there.
-            if (!steadyPath(c, b, slice)) continue;
+            if (!steadyPath(c, b.after_code, slice)) continue;
             const kind = try readyRange(c, b, r);
             c.mark_unchecked = true;
             defer c.mark_unchecked = false;
@@ -704,7 +713,7 @@ fn checkArgBorrows(c: *cy.Chunk, params: []const sema.FuncParam, args: []*ir.Exp
 fn needsChecks(c: *cy.Chunk, borrows: []const ArgBorrow) bool {
     for (borrows, 0..) |*b, i| {
         for (b.ranges.items) |rb| {
-            if (b.ex and rb.first and rb.slice != null) return true;
+            if (b.ex and rb.slice != null and (rb.first or canFree(b.target_t))) return true;
             if (!b.ex and rb.slice != null and exclusiveLeads(c, borrows, rb.slice.?.type)) return true;
             for (borrows[0..i]) |*a| {
                 if (!comparable(a, b)) continue;
@@ -727,8 +736,8 @@ fn comparable(a: *const ArgBorrow, b: *const ArgBorrow) bool {
 const ArgBorrows = struct {
     borrows: std.ArrayListUnmanaged(ArgBorrow) = .empty,
 
-    fn collect(self: *ArgBorrows, c: *cy.Chunk, args: []const *ir.Expr, nodes: []const *ast.Node, seqs: []const ArgSeq, skip: []const bool) !void {
-        var after_code: ?u32 = null;
+    fn collect(self: *ArgBorrows, c: *cy.Chunk, args: []const *ir.Expr, nodes: []const *ast.Node, seqs: []const ArgSeq, skip: []const bool, outer: ?u32) !void {
+        var after_code = outer;
         for (args, nodes, seqs, 0..) |arg, node, seq, i| {
             if (i < skip.len and skip[i]) continue;
             const start = self.borrows.items.len;
@@ -766,8 +775,8 @@ const ArgBorrow = struct {
     /// The place was evaluated in a statement before the call, so its indexes cannot be held in locals.
     early: bool = false,
     /// An argument before this one runs code of the program (`f(at(&&xs, 1), &ys[0])`). The checks are statements before
-    /// the call, so they run before that code (`steadyPath`). The value is the length of `local_writes` after the last
-    /// such argument.
+    /// the call, so they run before that code (`steadyPath`). The argument can also be one of an outer call. The value is
+    /// the length of `local_writes` after the last such argument.
     after_code: ?u32 = null,
     ranges: std.ArrayListUnmanaged(ArgRange) = .empty,
 };
@@ -1118,13 +1127,13 @@ fn readyRange(c: *cy.Chunk, b: *const ArgBorrow, r: *ArgRange) !RangeKind {
         const by_ptr = r.first and b.ptr != null;
         if (r.target) |target| {
             if (by_ptr) break :blk .target;
-            if (!b.branch and steadyPath(c, b, target)) {
+            if (!b.branch and steadyPath(c, b.after_code, target)) {
                 if (!b.early and b.after_code == null) try holdIndexes(c, target, b.node);
                 if (argPathReads(c, target)) break :blk .target;
             }
         }
         const slice = r.slice orelse break :blk .none;
-        if ((b.branch or !steadyPath(c, b, slice)) and !readsAlways(slice)) break :blk .none;
+        if ((b.branch or !steadyPath(c, b.after_code, slice)) and !readsAlways(slice)) break :blk .none;
         break :blk if (argPathReads(c, slice)) .buffer else .none;
     };
     return r.kind.?;
@@ -1163,7 +1172,7 @@ fn argPathReads(c: *cy.Chunk, path: *ir.Expr) bool {
 
 /// Whether the argument `expr` runs code of the program when it is evaluated. An access of an element of a slice or a
 /// map (`&xs[i]`) runs none.
-fn runsCode(c: *cy.Chunk, expr: *ir.Expr) bool {
+pub fn runsCode(c: *cy.Chunk, expr: *ir.Expr) bool {
     switch (expr.code) {
         .field => return runsCode(c, expr.cast(.field).rec),
         .deref => return runsCode(c, expr.cast(.deref).expr),
@@ -1190,10 +1199,11 @@ fn runsCode(c: *cy.Chunk, expr: *ir.Expr) bool {
     return sema_move.mayRunScript(c, expr);
 }
 
-/// Whether the code that the arguments before `b` run cannot change what `path` reads: the path starts at a local that
-/// they neither assign nor lend exclusively, and it does not go through a reference or a borrow.
-fn steadyPath(c: *cy.Chunk, b: *const ArgBorrow, path: *ir.Expr) bool {
-    const writes = b.after_code orelse return true;
+/// Whether the code that runs between the checks of a call and the use of `path` (`ArgBorrow.after_code`) cannot change
+/// what `path` reads: the path starts at a local that the arguments with that code neither assign nor lend exclusively,
+/// and it does not go through a reference or a borrow.
+fn steadyPath(c: *cy.Chunk, after_code: ?u32, path: *ir.Expr) bool {
+    const writes = after_code orelse return true;
     var cur = path;
     while (true) {
         switch (cur.code) {
@@ -1450,7 +1460,16 @@ pub const ArgSeq = struct {
     calls: u32 = 0,
     borrows: u32 = 0,
     writes: u32 = std.math.maxInt(u32),
+    /// The length of `Chunk.seq_pending`, before the argument itself is registered.
+    pending: u32 = std.math.maxInt(u32),
 };
+
+/// Where the arguments of a call start in `Chunk.seq_pending`. The operands before are those of the outer expressions.
+fn seqStart(seqs: []const ArgSeq) usize {
+    var res: usize = std.math.maxInt(usize);
+    for (seqs) |s| res = @min(res, s.pending);
+    return res;
+}
 
 /// Whether the function finds the place of an assignment or an element (`@set_index`, `@index_addr`).
 fn findsPlace(callee: ?*cy.Func) bool {
@@ -4179,7 +4198,7 @@ pub fn checkWriteAfter(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, created: 
     // the borrow pointing at nothing.
     const nz_option = place.type.kind() == .option and place.type.cast(.option).zero_union;
     if (!place.type.isManaged() and !nz_option) return;
-    try checkSliceElemWrite(c, place, node);
+    try checkSliceElemWrite(c, place, null, node);
     // A builtin module writes the elements of a buffer through a raw pointer (`buf[i] = buf[j]` of `reverse`, the
     // `self.ptr[idx] = val` of `Slice.@set_index`). A mark of the buffer (`holdSliceBuffers`) would see that as a
     // change of a borrowed element, so it is not checked. The program's own write was checked where the program wrote
@@ -4433,14 +4452,30 @@ fn markSlicesLater(c: *cy.Chunk) void {
     }
 }
 
-/// `checkSliceWrite` for a write to `place` when it is in the buffer of a managed slice.
-fn checkSliceElemWrite(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
+/// `checkSliceWrite` for a write to `place` when it is in the buffer of a managed slice. Code of the program can run
+/// between the check and the read of the place: an argument before the place (`put(pick(&o), &&xs[n.len()])`,
+/// `ArgBorrow.after_code`), or one of an outer call (`eat(pick(&o), put(&&xs[n.len()]))`, `sema_move.lateCode`).
+fn checkSliceElemWrite(c: *cy.Chunk, place: *ir.Expr, after_code: ?u32, node: *ast.Node) !void {
     const elem = (try elemOfPlace(c, place)) orelse return;
-    try checkSliceIndexWrite(c, elem.slice, elem.index, node);
+    // That code can change a length, so the check is then of the whole buffer. `cloneIndex` leaves out the locals that
+    // it can change.
+    const code = after_code orelse sema_move.lateCode(c, c.seq_pending.items.len);
+    const index = if (elem.index) |idx| (if (steadyLens(c, code, idx)) idx else null) else null;
+    try checkSliceIndexWrite(c, elem.slice, index, node);
 }
 
-/// A copy of the index `expr` of a slice, made of constants, locals, lengths and arithmetic, or null for another index. A local
-/// that the statement changes is not read again.
+/// Whether the code before `after_code` cannot change the lengths that the index `expr` reads (`xs.len() - 1`).
+fn steadyLens(c: *cy.Chunk, after_code: ?u32, expr: *ir.Expr) bool {
+    return switch (expr.code) {
+        inline .add, .sub, .imul => |code| steadyLens(c, after_code, expr.cast(code).left) and
+            steadyLens(c, after_code, expr.cast(code).right),
+        .call => expr.cast(.call).numArgs > 0 and steadyPath(c, after_code, expr.cast(.call).args[0]),
+        else => true,
+    };
+}
+
+/// A copy of the index `expr` of a slice, made of constants, locals, lengths and arithmetic, or null for another
+/// index. A local that the statement changes is not read again.
 fn cloneIndex(c: *cy.Chunk, expr: *ir.Expr) !?*ir.Expr {
     if (expr.type.id() != bt.I64) return null;
     switch (expr.code) {

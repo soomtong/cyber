@@ -916,7 +916,9 @@ N-140 ~ N-147는 8개다. borrow 쪽의 지금 상태는 이 절의 '빌림의 �
 | N-218(2026-12-25, N-216 작업의 리뷰) | (0.5.16 뒤 등록, 전부터 있음. 2026-12-25 고침, `project_alias_exclusivity.md` 끝 절) 버퍼를 나눠 쓰는 리스트의 빌림을 원본의 배타 빌림과 함께 넘기면(`show(&xs[1..2][0][0], &&xs[1])`, `ys := xs` 뒤의 `show(&ys[1][0], &&xs[1])`) 검사가 놓친다. 함수가 `xs[1]`을 바꾼 뒤 앞 인자를 읽으면 해제된 원소를 읽는다 | 건전성 구멍 · use-after-free | 자른 결과와 사본은 주인이 따로라 정적 검사가 견주지 못하고, 실행 시간 표시는 `&` 인자에 두지 않았다. 이제 배타 인자가 있는 호출은 인자의 빌림끼리 실행 중에 견준다(`sema_alias.checkArgBorrows`). 남은 꼴은 N-221이다. 시험 `memory/slice_share_arg_*` | 고침(2026-12-25) | 실행 확인(0.5.16 뒤 빌드에서 'Segmentation fault'), `repro/n218_slice_shares_owner.cy` |
 | N-219(2026-12-25, 캡처 이동의 리뷰) | (0.5.16 뒤 등록, 고침, 전부터 있음) 함수 값을 `&OpaqueFunc`로 빌려 주면 빌림의 주인을 잊는다. 그래서 `var o &OpaqueFunc[...] = f` 뒤의 `move f`, `apply(f, &&f)`, 안쪽 블록의 `f`를 바깥 `o`에 넣는 것이 통과하고, 해제된 클로저를 부른다 | 건전성 구멍 · use-after-free | `sema_lit.semaFitTarget`이 빌림의 타입을 바꾸며 `parent_local`을 버렸다. `semaBorrowAsOpaque`가 이어 주고, `sema_borrow.borrowField2`가 `bitcast`를 지나 필드를 찾는다 | 고침 | `functions/opaque_func_borrow`, `functions/opaque_func_borrow_arg_error`, `functions/opaque_func_borrow_move_error` |
 | N-220(2026-12-25, N-218 작업) | (0.5.16 뒤 등록, 열림, 전부터 있음) `if` 식이 고른 원소 빌림을 지역 변수에 담으면 고르지 않은 쪽의 인덱스도 읽는다. `i`가 9일 때 `o := if (i < 1) &xs[i][0] else &d`가 'The index 9 is out of bounds.'로 panic한다 | 맞는 프로그램이 panic | `sema_alias.holdSliceBuffers`가 갈래마다의 빌림(`Chunk.alias_created`)을 모두 표시하면서 그 경로를 다시 읽는다 | 열림 | 실행 확인(0.5.16), `repro/n220_branch_index_read.cy` |
-| N-221(2026-12-25, N-218 작업의 리뷰) | (0.5.16 뒤 등록, 열림, 전부터 있음) N-218의 검사가 놓치는 꼴이다. 공유 빌림이 slice를 든 그릇이고 배타 빌림이 사본의 원소인 것(`show(&ys, &&xs[1])`), 함수가 받은 빌림을 다시 넘기는 것(`fn via(o &It, xs [][]It): show(o, &&xs[1])`), 맵의 원소를 `if` 식으로 고른 것(`show(if (c) &m[k][1][0] else &d, &&xs[1])`) | 건전성 구멍 · use-after-free | 첫째는 타입으로 막으면 `self.update(&&items[i])`(`items := self.items`)처럼 흔한 코드가 panic한다. 셋째는 갈래의 경로를 읽지 않는데 맵을 지난 slice를 바깥 버퍼로 견줄 수 없다 | 열림 | 실행 확인(0.5.16 뒤 빌드에서 'Segmentation fault'), `repro/n221_share_container.cy` |
+| N-221(2026-12-25, N-218 작업의 리뷰) | (0.5.16 뒤 등록, 열림, 전부터 있음) N-218의 검사가 놓치는 꼴이다. 공유 빌림이 slice를 든 그릇이고 배타 빌림이 사본의 원소인 것(`show(&ys, &&xs[1])`), 함수가 받은 빌림을 다시 넘기는 것(`fn via(o &It, xs [][]It): show(o, &&xs[1])`), 맵의 원소를 `if` 식으로 고른 것(`show(if (c) &m[k][1][0] else &d, &&xs[1])`), 그릇과 그 원소를 넘기는 호출이 빌림을 돌려주는 호출 뒤의 인자인 것(`eat(pick(&o), l.add(&xs[1][0]))`), 검사를 두면 인자의 순서가 바뀌는 호출(`link(first(&o), &&ys, second(), &xs[1][0])`) | 건전성 구멍 · use-after-free | 첫째는 타입으로 막으면 `self.update(&&items[i])`(`items := self.items`)처럼 흔한 코드가 panic한다. 셋째는 갈래의 경로를 읽지 않는데 맵을 지난 slice를 바깥 버퍼로 견줄 수 없다 | 열림 | 실행 확인(0.5.16 뒤 빌드에서 'Segmentation fault'), `repro/n221_share_container.cy` |
+| N-222(2026-12-25, 커밋 보안 점검을 확인하던 무작위 시험) | (0.5.16 뒤 등록, 열림, 전부터 있음) 지역 변수가 계산한 인덱스를 거쳐 안쪽 slice의 원소를 빌리면(`ys := xs`, `o := &ys[k + 0][0]`) 사본으로 그 원소를 바꾸는 호출(`put(&&xs[0][0])`)을 막지 못한다. `o`는 해제된 메모리를 읽는다 | 건전성 구멍 · use-after-free | `sema_alias.holdSliceBuffers`는 다시 읽을 수 있는 바깥 slice만 표시하고, `checkSliceIndexWrite`는 가장 가까운 안쪽 slice만 견준다. 인덱스를 지역 변수에 담으면(`j := k + 0`) 잡는다 | 열림 | 실행 확인(0.5.16 뒤 빌드), `repro/n222_local_nested_index.cy` |
+| N-223(2026-12-25, N-218 회귀의 순서 시험) | (0.5.16 뒤 등록, 열림, 전부터 있음) 빌림을 돌려주는 인자가 뒤 인자보다 늦게 실행된다. 호출이 빌림을 표시하면 `xs[1].join(first(&other), second())`가 `second`를 먼저 부른다. 인덱스도 같다. `set(&&xs[1 - k], &ys[k][next(&&k)])`는 바뀐 `k`를 읽는다 | 평가 순서(조용한 오답) | 표시는 호출 앞의 문장이라 값 인자를 먼저 계산하는데(`sema_move.seqFlush`), 빌림은 지역 변수에 담지 못해 호출 자리에 남는다 | 열림 | 실행 확인(0.5.16 뒤 빌드), `repro/n223_borrow_arg_order.cy` |
 
 표의 번호 없는 세 행(06장 `17_alias_direct`, F-273 확장, O-14)은 0.5.10 판이 O 항목의 재현으로 실은 것이고, 셋 다
 0.5.13에서 닫혀 있다. 0.5.10 판이 이 표 끝에 붙였던 O-15 ~ O-23의 두 플랫폼 요약 행은 뺐다. 그 항목들의 0.5.13 판정과
@@ -944,8 +946,8 @@ spawned thread cannot use the global …'을 낸다. 힙 값이 아닌 전역 �
 ### 빌림의 열린 구멍 (2026-12-24)
 
 결정 문서와 이 등록부에 흩어져 있던 것을 모았다. 87c46964의 macOS Debug 빌드로 모두 다시 돌렸다(N-190은 4a43512c,
-N-221은 0.5.16 뒤). N-181은 누수이고 나머지는 해제된 메모리를 읽는다. 구멍을 닫거나 새로 찾으면 이 표와 해당 행을
-고친다. 재현 파일은 `docs/study/repro/`에 있다.
+N-221 · N-222는 0.5.16 뒤). N-181은 누수이고 나머지는 해제된 메모리를 읽는다. 구멍을 닫거나 새로 찾으면 이 표와 해당
+행을 고친다. 재현 파일은 `docs/study/repro/`에 있다.
 
 | 항목 | 꼴 | 재현 |
 | --- | --- | --- |
@@ -953,6 +955,7 @@ N-221은 0.5.16 뒤). N-181은 누수이고 나머지는 해제된 메모리를 
 | N-180 | 지역 변수에 담은 `scope` 호출 결과의 대상: `r := via(&j.n)` | `n180_scope_ref_target_local.cy` |
 | N-181 | `hash`를 정의하고 메모리를 소유하는 키의 제자리 연산: `G[k] += 1` | `n181_map_key_op_assign_leak.cy` |
 | N-221 | 버퍼를 나눠 쓰는 그릇과 그 원소의 배타 빌림: `show(&ys, &&xs[1])` | `n221_share_container.cy` |
+| N-222 | 계산한 인덱스를 거친 지역 변수의 안쪽 원소 빌림: `o := &ys[k + 0][0]` | `n222_local_nested_index.cy` |
 | N-190 | 호출이 돌려준 공유 borrow로 쓰기: `pick2(1, h).xs = v` | `n190_shared_borrow_call_arg.cy` |
 | N-174 | 옵션 · choice · 벡터 · 맵 안의 관리형 slice를 빌려 준 `scope` 호출 | `n174_scope_slice_in_option.cy` |
 | N-175 | borrow를 담은 리터럴을 바로 `switch`하거나 도는 것 | `n175_switch_literal_borrow.cy` |

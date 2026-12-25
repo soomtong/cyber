@@ -1818,13 +1818,13 @@ const Lowerer = struct {
             ops[0] = .{ .copy = try self.dynObject(try self.lowerPlace(args[0])) };
         } else {
             const addr = try self.lowerArgs(args[0..2]);
-            var flags: [3]bool = undefined;
-            for ([_]usize{ 2, 3, 5 }, 0..) |i, k| {
+            var flags: [4]bool = undefined;
+            for ([_]usize{ 2, 3, 5, 6 }, 0..) |i, k| {
                 const op = try self.lowerOperand(args[i]);
                 if (op != .constant) return error.MirUnsupported;
                 flags[k] = op.constant.bits != 0;
             }
-            const bits: u16 = @bitCast(mir.MarkFlags{ .ex = flags[0], .local = flags[1], .entry = flags[2] });
+            const bits: u16 = @bitCast(mir.MarkFlags{ .ex = flags[0], .local = flags[1], .entry = flags[2], .unchecked = flags[3] });
             ops = try self.alloc().alloc(Operand, 3);
             @memcpy(ops[0..2], addr);
             ops[2] = .{ .constant = .{ .type = self.c.sema.i64_t, .bits = bits } };

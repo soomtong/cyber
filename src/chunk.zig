@@ -174,6 +174,10 @@ pub const Chunk = struct {
     /// bound in the statement takes the owners other than its `parent_local` as loans.
     borrow_pending: std.ArrayList(cy.sema.BorrowOwner) = .empty,
     borrow_pending_start: u32 = 0,
+
+    /// The values of the literals that are being analyzed, to check the borrows of one literal against each other
+    /// (`sema_borrow.addLiteralPart`).
+    literal_parts: std.ArrayList(cy.sema_borrow.LiteralPart) = .empty,
     /// The borrows of a local besides the one from its `parent_local`. A borrow container can borrow from more than one
     /// local (`Pair{a=&&x, b=&&y}`, `h.r = &&f`).
     borrow_loans: std.ArrayList(cy.sema.BorrowLoan) = .empty,
@@ -219,6 +223,8 @@ pub const Chunk = struct {
     place_trial: bool = false,
     /// Whether the marks being made hold only while a map looks for an entry (`sema_alias.markMapEntry`).
     mark_map_entry: bool = false,
+    /// The marks written now are not checked against the marks that are there (`sema_alias.checkArgBorrows`).
+    mark_unchecked: bool = false,
     /// The hidden locals of the marks of the call that is being analyzed (`sema_alias.endCallMarks`).
     call_marks: std.ArrayList(cy.sema_alias.CallMark) = .empty,
     /// The marks of places behind a reference that a local keeps a borrow of (`r := &a.*[0]`). A mark lasts until no
@@ -619,6 +625,7 @@ pub const Chunk = struct {
         self.seq_pending.deinit(self.alloc);
         self.place_subst.deinit(self.alloc);
         self.borrow_pending.deinit(self.alloc);
+        self.literal_parts.deinit(self.alloc);
         self.borrow_loans.deinit(self.alloc);
         self.borrow_place_targets.deinit(self.alloc);
         self.moved_sites.deinit(self.alloc);

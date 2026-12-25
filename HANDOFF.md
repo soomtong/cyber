@@ -6,7 +6,7 @@
   정리 · Networking과 2026-12-24에 옮긴 0.5.15 항목)
 - 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정: `docs/dev-notes.md`
 - 결정: `docs/decisions/INDEX.md`
-- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-219, 머리에 열린 항목 현황)
+- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-221, 머리에 열린 항목 현황)
 
 ## 목표
 
@@ -92,6 +92,13 @@ Homebrew `soomtong/tap/cyber`). 기록은
 
 ## 다음 할 일
 
+최적화(JIT 앞의 VM 1 ~ 3단계)가 만든 것으로 알려진 버그는 남아 있지 않다. 최적화를 리뷰하다가 찾은 N-211 ~ N-221은 모두
+전부터 있던 것이고, 사용자가 2026-12-25에 남은 것을 다음 세션으로 넘겼다. 다음 순서로 본다.
+
+1. 해제된 메모리를 읽는 것: N-221과 등록부 '빌림의 열린 구멍' 절의 항목들(N-179, N-180, N-190 등).
+2. 맞는 프로그램이 panic하거나 거부되는 것: N-220, N-214.
+3. 오류 문구와 세션: N-209(타입 오류 대신 'Internal error'), N-210(다시 선언한 타입이 실패하면 앞 타입이 사라짐).
+
 - [ ] 문서 사이트 개편의 마무리. 배포는 끝났다(2026-12-24). 내용은 `docs/decisions/project_docs_site.md`에 있다. 로컬에서
   `task docs:site`(wasm이 있으면 playground · tour 포함) 뒤 `task docs:serve`로 본다. master를 push하면
   `gen-docs.yml`이 tour를 검사하고 배포한다. 남은 것: README의 Homepage · Playground 링크(지금은
@@ -117,11 +124,11 @@ Homebrew `soomtong/tap/cyber`). 기록은
   - `task verify`는 이 작업 때 약 9분이었다. 스파이크용 모델은 opencode · omp에서 `google/gemini-3.6-flash`만 됐다.
     opencode 무료 · OpenRouter `:free` · HF · cerebras는 키 만료 · 권한 · 결제로 실패했고, groq는 요청 크기를 넘었고,
     omp의 기본 cerebras 모델은 보관됐다. 유료일 수 있어(회당 약 $1) 쓰기 전에 사용자에게 알린다.
-- [ ] N-217(해제된 메모리 읽기, 전부터 있음): 리터럴 하나에 든 배타 빌림과 다른 빌림이 겹칠 수 있지만 확실하지
-  않으면(`if` 식, 변수 인덱스, `scope` 호출의 결과) `sema_borrow.checkLiteralPart`가 통과시킨다. 재현은
-  `docs/study/repro/n217_literal_if_borrow.cy`.
-- [ ] N-218(해제된 메모리 읽기, 전부터 있음): 리스트를 자른 결과를 거친 빌림(`&xs[1..2][0][0]`)은 주인이 `xs`가 아니라
-  임시값이라 `&&xs[1]`과 함께 넘겨도 놓친다. 재현은 `docs/study/repro/n218_slice_shares_owner.cy`.
+- [ ] N-220: `if` 식이 고른 원소 빌림을 지역 변수에 담으면(`o := if (i < n) &xs[i][0] else &d`) 고르지 않은 쪽의
+  인덱스도 읽어 panic한다(`sema_alias.holdSliceBuffers`). 재현은 `docs/study/repro/n220_branch_index_read.cy`.
+- [ ] N-221(해제된 메모리 읽기, 전부터 있음): 버퍼를 나눠 쓰는 리스트의 검사(N-218)가 놓치는 꼴. `show(&ys, &&xs[1])`,
+  받은 빌림을 다시 넘기는 것, 맵의 원소를 `if` 식으로 고른 것. 첫째는 막으면 흔한 코드가 panic하는 득실이 있다.
+  재현은 `docs/study/repro/n221_share_container.cy`.
 - [ ] N-214: 오버로드 함수에 호출이 든 `if` 식을 넘기면 첫 후보의 타입으로 오류가 난다.
 - [ ] borrow의 열린 구멍을 고친다. 코드는 아직 손대지 않았다. 목록과 재현 파일은 등록부
   `docs/study/10-findings-register.md`의 '빌림의 열린 구멍' 절에 있다. 2026-12-24에 문서를 다듬다가 등록한 셋부터 한다.

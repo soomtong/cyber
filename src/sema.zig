@@ -63,6 +63,11 @@ const LocalVarS = struct {
 
     /// The initializer of a `x := expr` declaration. Error hints use it to tell where a value came from.
     init_node: ?*ast.Node = null,
+
+    /// For a hidden local that holds the value of an `if` or `switch` expression or of `?else` · `!else`: the borrows
+    /// that its branches wrote, as a range of `Chunk.alias_created` (`sema_alias.noteBranchResult`). Any other local has
+    /// an empty range.
+    branch_created: [2]u32 = .{ 0, 0 },
 };
 
 const LifetimeKind = enum(u2) {
@@ -1182,6 +1187,8 @@ pub const Sema = struct {
     borrow_mark_fn: *cy.Func = undefined,
     borrow_mark_dyn_fn: *cy.Func = undefined,
     borrow_check_fn: *cy.Func = undefined,
+    /// `@borrow_overlap` of two arguments of one call (`sema_alias.checkArgBorrows`).
+    borrow_overlap_fn: *cy.Func = undefined,
     /// `@taken_check`, after a call that took the value of a place out (`sema_move.checkTakenEmpty`).
     taken_check_fn: *cy.Func = undefined,
     /// `@global_end`, called before a global is deinitialized at the end of the program.
@@ -1502,11 +1509,12 @@ test "sema internals." {
     // `borrow_via`, `borrow_alias`, `borrow_field` and `borrow_inline` (the use of an exclusive borrow, F-167) added
     // two `LocalId`, a `u16` and a `bool` in 2026-11.
     // `borrow_deep` (a borrow of a `scope` function behind another reference, N-42) added a word in 2026-12.
+    // `LocalVarS.branch_created` (the borrows of the branches of an `if` expression, N-218) added two `u32` in 2026-12.
     if (cy.is32Bit) {
-        try t.eq(if (std.debug.runtime_safety) 64 else 60, @sizeOf(Local));
+        try t.eq(if (std.debug.runtime_safety) 72 else 68, @sizeOf(Local));
         try t.eq(16, @sizeOf(FuncSig));
     } else {
-        try t.eq(if (std.debug.runtime_safety) 88 else 80, @sizeOf(Local));
+        try t.eq(if (std.debug.runtime_safety) 96 else 88, @sizeOf(Local));
         try t.eq(24, @sizeOf(FuncSig));
     }
 }

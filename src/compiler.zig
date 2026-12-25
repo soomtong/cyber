@@ -2014,6 +2014,7 @@ fn loadBuiltinChunk(c: *cy.Chunk) !void {
     c.sema.borrow_mark_fn = try resolveFirstFunc(c, mod, "@borrow_mark");
     c.sema.borrow_mark_dyn_fn = try resolveFirstFunc(c, mod, "@borrow_mark_dyn");
     c.sema.borrow_check_fn = try resolveFirstFunc(c, mod, "@borrow_check");
+    c.sema.borrow_overlap_fn = try resolveFirstFunc(c, mod, "@borrow_overlap");
     c.sema.borrow_mark_fn.info.gen_intrinsic = @backingInt(bc_emit.Intrinsic.borrow_mark);
     c.sema.borrow_mark_dyn_fn.info.gen_intrinsic = @backingInt(bc_emit.Intrinsic.borrow_mark_dyn);
     for ([_]struct { []const u8, bc_emit.Intrinsic }{

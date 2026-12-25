@@ -64,6 +64,18 @@
   빌림과 함께 넘길 수 없다. 갈래마다 따로 부른다.
 - 값 하나가 같은 자리의 배타 빌림과 다른 빌림을 함께 들 수 없다: 'Cannot keep an exclusive borrow and another borrow of
   the same place in one value.'
+- 같은 변수의 자리이고 겹칠 수 있는지 모를 때도 오류다(N-217): 'Cannot keep an exclusive borrow and another borrow in
+  one value when both can point to the same place in `xs`.' `if` 식(`P{o=&r.*, p=if (c) &&r else &&q}`), 변수 인덱스
+  (`P{o=&xs[0], p=&&xs[i]}`), `scope` 호출의 결과가 그렇다. 전에는 컴파일됐고 해제된 메모리를 읽을 수 있었다.
+  `T{p=&&xs[i], q=&&xs[j]}`는 두 인덱스가 달라도 오류다. 이때는 리스트와 인덱스를 넘긴다.
+- 버퍼를 나눠 가진 리스트를 한 호출에 넘길 때도 실행 중에 검사한다(N-218). `ys := xs` 뒤의 `show(&ys[1][0], &&xs[1])`은
+  이제 'Cannot pass an exclusive borrow of `xs[1]` together with a borrow of `ys[1][0]`, which shares its memory,
+  because the function could free what the borrow points to.'로 panic한다. 전에는 함수가 해제된 원소를 읽었다. 서로 다른
+  원소(`show(&ys[0][0], &&xs[1])`)는 된다. 함수를 부르는 인덱스(`ys[f()]`)나 `if` 식으로 고른 빌림은 버퍼 전체로
+  견줄 수 있어, 다른 원소라도 panic할 수 있다.
+- 리스트를 든 값을 `&&`로 넘기면서 그 리스트의 사본의 원소를 빌려 주면(`rows := db.rows` 뒤의
+  `db.put(&rows[i], i + 1)`), 함수가 도는 동안 그 원소를 바꿀 수 없다. 다른 원소는 바꿔도 되지만, 함수 안에서 리스트
+  전체를 `&&`로 빌리는 것(`for self.rows |&&r|:`)은 panic한다. 원소의 사본을 넘기면 된다.
 - 빌림을 돌려주는 함수의 결과에서 꺼낸 함수 값을 바로 부를 때(`first(&hs).f(clear(&&hs))`), 인자가 그 자리를 바꾸면
   프로그램이 죽던 것을 고쳤다.
 - 함수 값을 `&OpaqueFunc`로 빌려 줄 때도 다른 빌림처럼 검사한다(N-219). 빌림이 살아 있는 동안의 `move f`와

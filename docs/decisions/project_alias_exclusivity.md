@@ -808,7 +808,8 @@ Fable이 19abbb92에서 새 구멍 일곱을 재현했다. 고친 것은 다섯�
   - 상수 · 문자열 · 지역 변수가 아닌 인덱스 아래의 slice(`&xs[f()][0][0]`의 `xs[f()]`).
   - 안쪽 블록에서 바깥 지역 변수에 담은 borrow. 표시가 블록과 함께 끝난다. 정적 오류로 막으면 `if better: best = &xs[i]`
     같은 흔한 코드가 막힌다.
-  - `&` 인자로 넘긴 원소를 callee가 다른 사본으로 바꾸는 것.
+  - `&` 인자로 넘긴 원소를 callee가 다른 사본으로 바꾸는 것. 같은 호출의 `&&` 인자로 바꾸는 꼴은 2026-12-25 N-218에서
+    막았고, 값으로 받은 사본 · 전역 변수 · 참조로 바꾸는 꼴이 남았다.
   - 원소를 `&&`로 받은 callee가 그 안을 빌린 채 다른 사본을 쓰는 것.
 - 테스트: `memory/slice_share`, `slice_share_range_panic`, `slice_share_copy_panic`, `slice_share_arg_panic`,
   `slice_share_ex_elem_panic`, `slice_share_after_ex_panic`, `slice_share_nested_panic`, `slice_share_loop_panic`,
@@ -1084,8 +1085,8 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
   - 빌림의 복사본(`l2 := l`)은 원본과 같은 뿌리로 본다(`borrowAlias`).
   - 변수에서 읽은 배타 빌림(`V{p=w}`)은 그 빌림을 거친 자리(`&w[0]`)하고만 겹친다. 다른 빌림과는 만들 때 견줬다.
   - `if` 식이나 `?else`의 결과는 숨은 지역 변수라 자리를 모른다. 주인이 같으면 거부한다.
-- 리터럴 하나가 같은 자리의 배타 빌림과 다른 빌림을 함께 들면(`P{o=r, p=&&r}`) 오류다(`checkLiteralPart`). 확실히 겹칠
-  때만 막으므로 `if` 식, 변수 인덱스, `scope` 호출의 결과가 낀 리터럴은 놓친다(N-217). 거꾸로
+- 리터럴 하나가 같은 자리의 배타 빌림과 다른 빌림을 함께 들면(`P{o=r, p=&&r}`) 오류다(`addLiteralPart`). 겹치는지
+  모르는 `if` 식, 변수 인덱스, `scope` 호출의 결과는 다음 절의 규칙으로 막는다.
   `T{p=&xs[i], n=bump(&&i), q=&&xs[i]}`는 `i`가 사이에 바뀌어도 같은 원소로 보고 막는다.
 - `s.start(f, {r, V{p=&&r}})`의 배타 빌림도 센다.
 - 버린 안: 첫 필드 번호만 견주기. `emit(Out{p=&&self.bf.buf}, &self.bf.name)`처럼 맞는 프로그램을 막았다.
@@ -1093,3 +1094,62 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
 - 테스트 `memory/ref_as_borrow`, `memory/ref_as_borrow_arg_error`, `memory/ref_as_borrow_local_error`,
   `memory/ref_as_borrow_ex_value_error`, `memory/ref_as_borrow_ex_if_error`, `memory/ref_as_borrow_one_value_error`,
   `memory/ref_as_borrow_through_error`, `memory/ref_as_borrow_copy_error`.
+
+## 리터럴에 든 두 빌림이 겹칠 수 있을 때 (2026-12-25, finding N-217)
+
+처음에는 확실히 겹칠 때만 막았다. 그래서 `P{o=r, p=if (c) &&r else &&q}` · `P{o=&xs[0][0], p=&&xs[i]}` ·
+`P{o=at(&xs), p=&&xs}`를 받은 함수가 `p`로 바꾼 뒤 `o`에서 해제된 메모리를 읽었다.
+
+- 결정: 배타 빌림과 다른 빌림의 주인이 같고 자리가 겹치지 않는다고 말할 수 없으면 컴파일 오류다. 인자끼리 견주는
+  `ArgBorrows.checkMadeValue`와 같은 규칙이다. 주인은 그 부분의 주인과, 그 부분을 분석하며 `borrow_pending`에 적은 다른
+  주인들이다(`sema_borrow.LiteralPart`, `sharedOwner`).
+- 대가: 겹치지 않는 `O2{p=&&g[i], q=&&g[j]}`, `O2{p=&&m['a'], q=&&m['b']}`, 다른 필드를 돌려주는 `scope` 호출이 낀
+  리터럴도 오류다. 서로 다른 필드, 서로 다른 상수 인덱스, 주인이 다른 빌림은 된다.
+- 튜플 · 벡터 · 부분 벡터 · 구조체 리터럴이 모두 같은 검사를 쓴다. 부분 벡터(`[..2]&&T{&&a, &&a}`)는 전에 아예 검사하지
+  않았다.
+- 테스트 `memory/literal_borrow_overlap`, `literal_borrow_if_error`, `literal_borrow_index_error`,
+  `literal_borrow_scope_error`, `literal_borrow_vector_error`, `literal_borrow_partial_error`.
+
+## 버퍼를 나눠 가진 슬라이스를 한 호출에 넘길 때 (2026-12-25, finding N-218)
+
+`ys := xs; show(&ys[1][0], &&xs[1])`에서 `ys`와 `xs`는 주인이 달라 정적 검사를 지나고, 함수가 `xs[1]`을 바꾸면
+`&ys[1][0]`이 해제된 메모리를 가리켰다. 범위(`&xs[1..2][0][0]`), 필드의 리스트, 전역 변수의 사본도 같다.
+
+- 결정: 배타 빌림을 주는 인자가 있는 호출에서만 인자들의 빌림을 모아 서로 견준다(`sema_alias.checkArgBorrows`). `&`
+  인자를 늘 표시하는 안은 `xs[i].get()`을 3배 느리게 해서 버렸는데(위 절), 배타 인자가 있는 호출은 드물다.
+  1. 인자마다 빌림을 모은다(`ArgBorrow`). 리터럴의 필드(`L{p=&&xs[1]}`), `if` 식, `scope` 호출의 결과, 함수가 받은
+     `&&T`와 그것을 든 구조체도 본다. 빌림마다 빌린 자리와 거기까지 가며 지난 slice의 칸을 적는다(`ArgRange`,
+     `ys[1][0]`은 `ys[1][0]`과 `ys[1]`).
+  2. 한쪽이 배타인 쌍을 호출 직전에 `@borrow_overlap`으로 견준다. 겹치면 'Cannot pass an exclusive borrow of `xs[1]`
+     together with a borrow of `ys[1][0]`, which shares its memory, because the function could free what the borrow
+     points to.'로 panic한다.
+  3. 배타 빌림의 대상에서 같은 타입의 slice로 이어질 수 있으면(`exclusiveLeads`, 예: `ys`의 사본을 든 `w`의 `&&w`) 공유
+     빌림을 호출 동안 표시한다. 인자끼리의 표시라 새로 넣을 때는 견주지 않는다(`@borrow_push`의 `unchecked`).
+- 거름: 타입으로 보아 겹칠 수 없는 쌍과(`mayOverlap`), 바꿔도 해제할 것이 없는 배타 빌림(`&&int`)은 견주지 않는다.
+  `add(&xs[i], &&n)`과 `note(&xs[i], &&lines)`는 비용이 그대로다.
+- 단위는 자리다. `f(&ys[0][0], &&xs[1])`과 같은 벡터의 다른 원소는 된다. 계산한 인덱스(`ys[i + 1]`)와 맵의 키는 숨은
+  지역 변수에 담아 두 번 읽는다(`holdIndexes`). 경로를 다시 읽을 수 없으면 읽을 수 있는 가장 가까운 바깥 버퍼 전체로
+  견준다(`leadRange`). 함수를 부르는 인덱스와 `if` 식의 갈래가 그렇다. 갈래의 경로는 고르지 않은 쪽의 인덱스가 범위를
+  벗어날 수 있어 읽지 않는다. 그래서 이런 호출은 안전해도 panic할 수 있다.
+- 버린 안: 빌린 자리를 전체 표시 표에 넣고 배타 인자를 그 표와 견주기. `scope` 결과가 자기 인자의 표시와 부딪치고
+  (`c0(cell(&&ds[1], 0))`), 함수가 받은 `&&self.out`이 빌려준 쪽의 표시와 부딪쳐 되던 코드가 panic했다. 버퍼 전체를
+  표시하는 안은 `f(&xs[1], L{p=&&xs[0]})`까지 막았다.
+- 검사는 호출 앞의 문장이라, 빌림 인자 안의 호출(`f(slot(&&its, &&others), &others[0])`)보다 먼저 돈다. 앞 인자의 코드가
+  바꿀 수 있는 경로는 인덱스를 다시 읽지 않고 버퍼로 견주며, 표시하지 않는다(`ArgBorrow.after_code`, `steadyPath`).
+  처음에는 다시 읽다가 되던 코드가 'The index 0 is out of bounds.'로 panic했다.
+- `if` 식의 값은 그 갈래가 쓴 빌림만 본다(`Local.branch_created`). 문장이 쓴 빌림을 모두 봤을 때는 다른 인자의 빌림이
+  섞여, 버퍼를 나눠 쓰지 않는 호출도 panic했다.
+- 원소 쓰기는 인덱스가 상수 · 지역 변수 · `xs.len()`과 그 계산이면 원소 하나의 범위로
+  검사한다(`checkSliceIndexWrite`). 전에는 버퍼 전체였다. 지역 변수와 루프는 버퍼 전체를 표시하므로 결과가 같고, 3의 표시만 원소 단위로 갈린다. 그래서
+  `rows := db.rows`를 돌며 `db.put(&rows[i], i + 1)`을 부르는 코드가 된다. 안쪽 slice의 다른 원소(`db.g[0][0]`이 빌려진
+  동안의 `db.g[0][1] = v`)는 아직 panic한다. 계산한 인덱스를 거친 빌림은 바깥 slice만 표시하므로, 쓰기도 바깥 칸을 함께
+  견줘야 한다.
+- 비용(ReleaseSafe, 호출당): 두 리스트의 원소를 바꾸는 `swap(&&xs[i], &&ys[i])`는 26 → 36 ns, 한쪽이 `&`면 23 → 31 ns.
+  그릇을 `&&`로 받는 메서드에 같은 타입의 원소를 넘기면(`l.add(&xs[1][0])`) 약 10 ns가 는다.
+  원소와 관계없는 배타 인자는 그대로다. 벤치 전체와 컴파일 시간은 차이가 없다.
+- 남은 것(N-221): 공유 빌림이 slice를 든 그릇이고 배타 빌림이 그 원소인 것(`f(&ys, &&xs[1])`), 함수가 받은 빌림을
+  다시 넘기는 것(`fn via(o &It, xs [][]It): show(o, &&xs[1])`), 맵의 원소를 `if` 식으로
+  고른 것, 앞 인자가 코드를 돌리고 뒤 인자의 경로를 그 코드가 바꿀 수 있는 것. 첫째를 막으면
+  `items := self.items; self.update(&&items[i])` 같은 흔한 코드가 panic한다. 배타 인자가 없는 호출에서 함수가 값으로
+  받은 사본, 전역 변수, 참조로 바꾸는 것도 남았다(위 '남은 것').
+- 테스트 `memory/slice_share_arg`, `slice_share_arg_*_panic`.

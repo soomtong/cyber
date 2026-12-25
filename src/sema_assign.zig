@@ -72,9 +72,10 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
                     // the container, as the element place of `@index_addr` does (N-52). A reference receiver (`p[0]` of
                     // `p ^[]E`) checks its target (N-54). A captured value has no address to mark.
                     // Copies of a slice share its elements (N-61).
+                    const index = if (params.len == 3) res.ir.cast(.call).args[1] else null;
                     if (rec.type.getRefLikeChild()) |child_t| {
-                        try cy.sema_alias.checkSliceWrite(c, try c.ir.newExpr(.deref, child_t, node, .{ .expr = rec.ir }), node);
-                    } else try cy.sema_alias.checkSliceWrite(c, rec.ir, node);
+                        try cy.sema_alias.checkSliceIndexWrite(c, try c.ir.newExpr(.deref, child_t, node, .{ .expr = rec.ir }), index, node);
+                    } else try cy.sema_alias.checkSliceIndexWrite(c, rec.ir, index, node);
                     if (rec.type.isRefPointer()) {
                         const target_t = rec.type.cast(.pointer).child_t;
                         try cy.sema_alias.checkWrite(c, try c.ir.newExpr(.deref, target_t, node, .{ .expr = rec.ir }), node);

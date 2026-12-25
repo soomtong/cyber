@@ -1991,20 +1991,36 @@ t := &xs[0][0]
 v := xs[0..1]
 v[0] = {'z'}   --> panic: Cannot change `v[0]` while a local borrows `xs[0][0]`, which shares its memory, ...
 ```
-The check is by the elements that a slice sees, not by the one element. Writing another element of the copy panics too,
-just as writing another element through the same name is a compile error. A `&&` call panics even when the method
-changes nothing that is managed. Reordering (`sort`, `reverse`), resizing (a shared buffer is copied first) and
-replacing the whole variable (`xs = {...}`) free no element and pass.
+A local or a loop that borrows an element holds all the elements that its slice sees. Writing another element of the
+copy panics too, just as writing another element through the same name is a compile error. A `&&` call panics even when
+the method changes nothing that is managed. Reordering (`sort`, `reverse`), resizing (a shared buffer is copied first)
+and replacing the whole variable (`xs = {...}`) free no element and pass.
 
 A statement that keeps a borrow and changes its index local (`t, i = &rows[i][0], 1`) is a compile error. Change the
 index in another statement.
+
+A call that gets a borrow into the elements of a slice together with a `&&` borrow (`show(&ys[1][0], &&xs[1])` of
+`ys := xs`) is checked before it runs. It panics when the function could free through the `&&` borrow what the other
+borrow points to. This check is by element, so `show(&ys[0][0], &&xs[1])` is allowed. It can be by a whole slice when an
+index calls a function (`&ys[f()][0]`), when an `if` expression selects the borrow, or when an earlier argument runs
+code that could change the list.
+
+When the `&&` borrow is of a value that holds the list (`db.put(&rows[i], i + 1)` of `rows := db.rows`), the element is
+held while the call runs. The function can write another element (`self.rows[i + 1] = v`). Writing the same element or
+another element of the same inner list (`self.grid[0][1] = v` while `grid[0][0]` is held), or borrowing the whole list
+with `&&` (`for self.rows |&&r|:`), panics.
 
 The check does not cover these cases:
 - A slice reached through an index that is not a constant or a variable, or through a map key that is not a string
   literal. `t := &xs[f()][0][0]` and `t := &m[key][0][0]` mark only the outer slices.
 - A write into a slice that a call or a map at such a key returned (`id(xs)[0] = v`, `m[key][0] = v`).
 - A borrow assigned in an inner block to a variable declared outside it. The mark ends with the block.
-- A borrow passed to a call with `&` while the callee writes through another copy.
+- A borrow passed to a call with `&` while the callee writes through another copy that it got by value, from a global or
+  through a reference.
+- A call whose earlier argument runs code that could change the path of a later one
+  (`show(&&xs[link(&&ys, xs)], &ys[1][0])`).
+- A call that gets the outer list and an element of a copy (`show(&ys, &&xs[1])`), or that passes on a borrow that
+  the calling function got itself.
 
 The result of a `scope` call (`r := first(&rows)` returning `&rows[0][0]`, `for items(&rows) |x|:`) marks elements too.
 It marks the elements of the slices that its argument lends, by the types that the result can point into. A slice inside
@@ -5898,7 +5914,7 @@ print(f.xs.len())
 --> error: Cannot borrow `f` while an exclusive borrow of it is alive.
 h.r.grow()
 ```
-A call cannot get such a value together with a borrow of the same place either. `show(&f, Holder{r=&&f})` is an error like `show(&f, &&f)`. Borrows of different fields are allowed (`emit(Out{p=&&d.buf}, &d.name)`). One value cannot hold both borrows: 'Cannot keep an exclusive borrow and another borrow of the same place in one value.'
+A call cannot get such a value together with a borrow of the same place either. `show(&f, Holder{r=&&f})` is an error like `show(&f, &&f)`. Borrows of different fields are allowed (`emit(Out{p=&&d.buf}, &d.name)`). One value cannot hold both borrows: 'Cannot keep an exclusive borrow and another borrow of the same place in one value.' It cannot hold two borrows of one variable either when the compiler cannot tell their places apart: `P{a=&xs[0], b=&&xs[i]}`, a borrow that an `if` expression selects, or the result of a `scope` call. Different fields and different constant indexes are allowed.
 
 A shared borrow gives no exclusive access to what is behind it. An exclusive borrow that is read through a shared borrow (`b.*` of `b := &r`, `self.r` in a `&Holder` method) cannot be passed on as `&&T`: 'Cannot use an exclusive borrow that is read through a shared borrow.'
 

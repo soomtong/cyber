@@ -1301,6 +1301,8 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             // Both branches can have an owner. A borrow result lives as long as the owner that goes out of scope first.
             var if_owner: ?sema.LocalId = null;
             const expr_created = c.alias_created.items.len;
+            // The borrows of the branches start here, after those of the condition.
+            var branch_created = expr_created;
 
             // The branches move outer locals like the ones of an `if` statement (`semaIfStmt`), and the condition
             // always runs.
@@ -1316,6 +1318,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                 c.semaBlocks.items[outer].move_branch = .if_outer;
                 const moves_start = c.branch_moves.items.len;
                 const created_start = c.alias_created.items.len;
+                branch_created = created_start;
 
                 var target_t: *cy.Type = undefined;
                 _ = try sema_local.pushBlock(c, node);
@@ -1408,7 +1411,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             });
 
             const res = try takeHiddenResult(c, res_local.id, node);
-            try cy.sema_alias.noteBranchResult(c, expr_created, res);
+            try cy.sema_alias.noteBranchResult2(c, expr_created, branch_created, res);
             var if_res = sema.ExprResult.initOwned(res);
             if_res.data.value.parent_local = if_owner;
             return if_res;

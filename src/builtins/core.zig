@@ -116,6 +116,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@borrow_pop",    zErrFunc(borrow_pop)},
     .{"@dyn_size",      zErrFunc(dyn_size)},
     .{"@borrow_check",  zErrFunc(borrow_check)},
+    .{"@borrow_overlap", zErrFunc(borrow_overlap)},
     .{"@global_end",    zErrFunc(global_end)},
     .{"@unsafeCast",    zErrBuiltinFunc(unsafeCast, null)},
     .{"@scope_ptr_to_borrow", zErrBuiltinFunc(scope_ptr_to_borrow, scope_ptr_to_borrow_eval)},
@@ -1491,7 +1492,7 @@ pub fn borrowMark(t: *cy.Thread, addr: usize, size: usize, flags: cy.mir.MarkFla
     const entry = flags.entry;
     // A mark for the lookup of an entry (`m[k]`) is recorded but not checked against the other marks. The statement
     // did no such check before the mark was added (N-142, where the `hash` of a key changes the map).
-    for (if (entry or size == 0) t.borrow_marks.items[0..0] else t.borrow_marks.items) |m| {
+    for (if (entry or flags.unchecked or size == 0) t.borrow_marks.items[0..0] else t.borrow_marks.items) |m| {
         if (!ex and !m.ex) continue;
         if (!borrowOverlap(m, addr, size)) continue;
         if (m.entry and !mapScans(t)) continue;
@@ -1513,7 +1514,8 @@ pub fn borrow_push(t: *cy.Thread) anyerror!C.Ret {
     const str = t.param(cy.heap.Str);
     const what = borrowWhat(t, &str);
     const entry = t.param(bool);
-    ret.* = try borrowMark(t, addr, size, .{ .ex = ex, .local = local, .entry = entry }, what) orelse return C.RetInterrupt;
+    const unchecked = t.param(bool);
+    ret.* = try borrowMark(t, addr, size, .{ .ex = ex, .local = local, .entry = entry, .unchecked = unchecked }, what) orelse return C.RetInterrupt;
     return C.RetOk;
 }
 
@@ -1580,6 +1582,19 @@ pub fn borrow_check(t: *cy.Thread) anyerror!C.Ret {
         return t.ret_panic_fmt("Cannot change `{}` while a call or a loop up the stack borrows `{}`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.", &.{v(what), v(m.what)});
     }
     return C.RetOk;
+}
+
+/// Panics when two places that the arguments of one call borrow, one of them exclusively, share memory.
+pub fn borrow_overlap(t: *cy.Thread) anyerror!C.Ret {
+    _ = t.ret(void);
+    var words: [4]usize = undefined;
+    for (&words) |*w| w.* = @truncate(@as(u64, @bitCast(t.param(i64))));
+    const ex_str = t.param(cy.heap.Str);
+    const ex = borrowWhat(t, &ex_str);
+    const other_str = t.param(cy.heap.Str);
+    const other = borrowWhat(t, &other_str);
+    if (words[0] >= words[2] + words[3] or words[2] >= words[0] + words[1]) return C.RetOk;
+    return t.ret_panic_fmt("Cannot pass an exclusive borrow of `{}` together with a borrow of `{}`, which shares its memory, because the function could free what the borrow points to.", &.{v(ex), v(other)});
 }
 
 pub fn log(t: *cy.Thread) callconv(.c) C.Ret {

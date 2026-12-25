@@ -7459,10 +7459,11 @@ fn @call(func funcptr_t[%Sig], args &FnTuple[Sig]) -> Sig.ret()
 
 -- The runtime exclusivity check of places reached through a global or a reference (`docs/decisions/
 -- project_alias_exclusivity.md`). The compiler adds the calls.
-#[bind] fn @borrow_push(addr int, size int, ex bool, local bool, what str, entry bool) -> int
+#[bind] fn @borrow_push(addr int, size int, ex bool, local bool, what str, entry bool, unchecked bool) -> int
 #[bind] fn @borrow_pop(id int)
 #[bind] fn @dyn_size(obj int) -> int
 #[bind] fn @borrow_check(addr int, size int, what str)
+#[bind] fn @borrow_overlap(addr int, size int, addr2 int, size2 int, ex str, other str)
 #[bind] fn @global_end(sym int)
 
 -- The mark of a place that a call, a loop or a local borrows. A hidden local holds the mark until the borrower ends.
@@ -7473,8 +7474,8 @@ fn @call(func funcptr_t[%Sig], args &FnTuple[Sig]) -> Sig.ret()
 fn (&BorrowMark_) @deinit():
     @borrow_pop(self.id)
 
--fn @borrow_mark(addr int, size int, ex bool, local bool, what str, entry bool) -> BorrowMark_:
-    return {id=@borrow_push(addr, size, ex, local, what, entry)}
+-fn @borrow_mark(addr int, size int, ex bool, local bool, what str, entry bool, unchecked bool) -> BorrowMark_:
+    return {id=@borrow_push(addr, size, ex, local, what, entry, unchecked)}
 
 -- The words of a `^Dyn[T]`: the vtable and the object, whose header names its type.
 -type DynRef_:
@@ -7483,12 +7484,12 @@ fn (&BorrowMark_) @deinit():
 
 -- A call of a trait method borrows the object that `d` refers to.
 -fn @borrow_mark_dyn(d DynRef_, what str) -> BorrowMark_:
-    return {id=@borrow_push(d.obj, @dyn_size(d.obj), false, false, what, false)}
+    return {id=@borrow_push(d.obj, @dyn_size(d.obj), false, false, what, false, false)}
 
 -- Held while a map looks for an entry with a `hash` or `==` of the program. The marks with `entry` hold during that
 -- time.
 -fn @mark_map_scan() -> BorrowMark_:
-    return {id=@borrow_push(0, 0, false, false, '', false)}
+    return {id=@borrow_push(0, 0, false, false, '', false, false)}
 
 -- Duration. The type belongs to `time` and is kept here so that a module that does not load `time` can take a duration,
 -- as `os.Trap.wait` does. Loading `time` would add 1.6 ms to the start of a script that uses `os`. The functions that

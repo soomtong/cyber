@@ -263,7 +263,7 @@ pub const Intrinsic = enum(u8) {
     release_only,
     /// `@freeObject(obj, size)`.
     free_object,
-    /// `@borrow_mark(addr, size, ex, local, what, entry)`: records a borrow and returns the `BorrowMark_`. The operands are
+    /// `@borrow_mark(addr, size, ex, local, what, entry, unchecked)`: records a borrow and returns the `BorrowMark_`. The operands are
     /// the address, the size and the `MarkFlags`. `text` is `what`. It can panic.
     borrow_mark,
     /// `@borrow_mark_dyn(d, what)`: the same for the object of a `^Dyn[T]`. The operand is the address of the object.
@@ -277,7 +277,9 @@ pub const MarkFlags = packed struct(u16) {
     ex: bool,
     local: bool,
     entry: bool,
-    pad: u13 = 0,
+    /// Not checked against the marks that are there.
+    unchecked: bool = false,
+    pad: u12 = 0,
 };
 
 pub const SwitchCase = struct {

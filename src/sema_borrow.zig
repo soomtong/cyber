@@ -1702,17 +1702,62 @@ fn isVariablePlace(c: *cy.Chunk, expr: *ir.Expr) bool {
     };
 }
 
-/// Checks the value of a field or an element of a literal against the ones before it (`parts`). A function that gets
-/// the literal can free through an exclusive borrow what another borrow in it points to (`P{o=&r.*, p=&&r}`).
-pub fn checkLiteralPart(c: *cy.Chunk, parts: []const *ir.Expr, part: *ir.Expr, node: *ast.Node) !void {
+/// The value of a field or an element of a literal that is being analyzed (`Chunk.literal_parts`). The owners that it
+/// borrows from are `owner` and the ones in `borrow_pending[pending_start..pending_end]`.
+pub const LiteralPart = struct {
+    ir: *ir.Expr,
+    owner: ?sema.LocalId,
+    pending_start: usize,
+    pending_end: usize,
+};
+
+/// Checks the value `part` of a field or an element of a literal against the ones before it, from `start` in
+/// `Chunk.literal_parts`, and adds it to them. A function that gets the literal can free through an exclusive borrow
+/// what another borrow in it points to (`P{o=&r.*, p=&&r}`).
+/// - `owner` is the owner of the part (`borrowOwner`). `pending_start` is the end of `Chunk.borrow_pending` before the
+///   part was analyzed.
+/// - Two borrows of one owner that can overlap are an error too: the two values of an `if` expression, elements at
+///   indexes that can be equal, or the result of a `scope` call (N-217).
+pub fn addLiteralPart(c: *cy.Chunk, start: usize, part: *ir.Expr, owner: ?sema.LocalId, pending_start: usize, node: *ast.Node) !void {
     if (!isHeldBorrowType(part.type)) return;
-    for (parts) |prev| {
-        if (!isHeldBorrowType(prev.type)) continue;
-        if ((part.type.info.ex_borrow and exOverlap(c, part, prev) == .yes) or
-            (prev.type.info.ex_borrow and exOverlap(c, prev, part) == .yes))
-        {
+    const new = LiteralPart{ .ir = part, .owner = owner, .pending_start = pending_start, .pending_end = c.borrow_pending.items.len };
+    for (c.literal_parts.items[start..]) |prev| {
+        var res: Overlap = .apart;
+        if (part.type.info.ex_borrow) res = worse(res, exOverlap(c, part, prev.ir));
+        if (prev.ir.type.info.ex_borrow) res = worse(res, exOverlap(c, prev.ir, part));
+        if (res == .apart) continue;
+        if (res == .yes) {
             return c.reportError("Cannot keep an exclusive borrow and another borrow of the same place in one value.", node);
         }
+        const shared = sharedOwner(c, prev, new) orelse continue;
+        return c.reportErrorFmt("Cannot keep an exclusive borrow and another borrow in one value when both can point to the same place in `{}`.", &.{v(c.varStack.items[shared].name())}, node);
+    }
+    try c.literal_parts.append(c.alloc, new);
+}
+
+/// An owner that both parts borrow from, or null.
+fn sharedOwner(c: *cy.Chunk, a: LiteralPart, b: LiteralPart) ?sema.LocalId {
+    var i: usize = 0;
+    while (partOwner(c, a, &i)) |owner| {
+        var j: usize = 0;
+        while (partOwner(c, b, &j)) |other| {
+            if (owner == other) return owner;
+        }
+    }
+    return null;
+}
+
+/// The next owner of `part`, from the position `i`.
+fn partOwner(c: *cy.Chunk, part: LiteralPart, i: *usize) ?sema.LocalId {
+    const end = @min(part.pending_end, c.borrow_pending.items.len);
+    while (true) {
+        const n = i.*;
+        i.* += 1;
+        if (n == 0) return part.owner orelse continue;
+        const k = part.pending_start + n - 1;
+        if (k >= end) return null;
+        const owner = c.borrow_pending.items[k].owner;
+        if (owner < c.varStack.items.len) return borrowOwnerOf(c, owner);
     }
 }
 

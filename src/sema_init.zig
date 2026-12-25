@@ -29,11 +29,15 @@ pub fn semaTupleInit(c: *cy.Chunk, type_: *cy.Type, fields: []const cy.types.Fie
         defer sema_move.seqPop(c, seq_start);
         const held_start = c.call_arg_borrows.items.len;
         defer c.call_arg_borrows.items.len = @min(c.call_arg_borrows.items.len, held_start);
+        const parts_start = c.literal_parts.items.len;
+        defer c.literal_parts.items.len = parts_start;
         const record_borrows = c.scope_start_lit == @as(*ast.Node, @ptrCast(lit));
         for (fields, 0..) |field, i| {
             // A positional value initializes the field as `T{name=...}` does, so a `-` field is private here too.
             try cy.module.check_sym_visible(c, @ptrCast(field.sym), lit.args.ptr[i]);
+            const pending_start = c.borrow_pending.items.len;
             var arg = try c.semaExprCstr(lit.args.ptr[i], field.type);
+            const part_owner = sema_borrow.borrowOwner(c, arg);
             if (field.type.info.borrow_only) {
                 try sema_borrow.holdIfBorrow(c, arg, lit.args.ptr[i]);
                 try sema_borrow.noteBorrowValue(c, arg);
@@ -47,7 +51,7 @@ pub fn semaTupleInit(c: *cy.Chunk, type_: *cy.Type, fields: []const cy.types.Fie
                 });
             }
             arg = try sema_move.semaOwn(c, arg, lit.args.ptr[i]);
-            try sema_borrow.checkLiteralPart(c, args[0..i], arg.ir, lit.args.ptr[i]);
+            try sema_borrow.addLiteralPart(c, parts_start, arg.ir, part_owner, pending_start, lit.args.ptr[i]);
             args[i] = arg.ir;
             try sema_move.seqPush(c, &args[i], true, lit.args.ptr[i]);
         }
@@ -73,10 +77,15 @@ pub fn semaInitPartialVector(c: *cy.Chunk, vector_t: *cy.types.PartialVector, in
     {
         const seq_start = c.seq_pending.items.len;
         defer sema_move.seqPop(c, seq_start);
+        const parts_start = c.literal_parts.items.len;
+        defer c.literal_parts.items.len = parts_start;
         for (init_n.args.slice(), 0..) |arg_n, i| {
+            const pending_start = c.borrow_pending.items.len;
             var arg = try c.semaExprTarget(arg_n, vector_t.elem_t);
+            const part_owner = sema_borrow.borrowOwner(c, arg);
             owner = try noteElemOwner(c, owner, vector_t.elem_t, arg);
             arg = try sema_move.semaOwn(c, arg, arg_n);
+            try sema_borrow.addLiteralPart(c, parts_start, arg.ir, part_owner, pending_start, arg_n);
             args[i+1] = arg.ir;
             try sema_move.seqPush(c, &args[i+1], true, arg_n);
         }
@@ -104,11 +113,15 @@ pub fn semaInitVector(c: *cy.Chunk, vector_t: *cy.types.Vector, init_n: *ast.Ini
     {
         const seq_start = c.seq_pending.items.len;
         defer sema_move.seqPop(c, seq_start);
+        const parts_start = c.literal_parts.items.len;
+        defer c.literal_parts.items.len = parts_start;
         for (init_n.args.slice(), 0..) |arg_n, i| {
+            const pending_start = c.borrow_pending.items.len;
             var arg = try c.semaExprTarget(arg_n, vector_t.elem_t);
+            const part_owner = sema_borrow.borrowOwner(c, arg);
             owner = try noteElemOwner(c, owner, vector_t.elem_t, arg);
             arg = try sema_move.semaOwn(c, arg, arg_n);
-            try sema_borrow.checkLiteralPart(c, args[0..i], arg.ir, arg_n);
+            try sema_borrow.addLiteralPart(c, parts_start, arg.ir, part_owner, pending_start, arg_n);
             args[i] = arg.ir;
             try sema_move.seqPush(c, &args[i], true, arg_n);
         }
@@ -171,6 +184,8 @@ pub fn semaInitStruct(c: *cy.Chunk, struct_t: *cy.types.Struct, initializer: *as
     errdefer sema_move.seqPop(c, seq_start);
     const held_start = c.call_arg_borrows.items.len;
     defer c.call_arg_borrows.items.len = @min(c.call_arg_borrows.items.len, held_start);
+    const parts_start = c.literal_parts.items.len;
+    defer c.literal_parts.items.len = parts_start;
     // The owner that goes out of scope first among those that the borrow fields borrow from.
     var owner: ?sema.LocalId = null;
     for (0..fieldNodes.len) |i| {
@@ -186,7 +201,9 @@ pub fn semaInitStruct(c: *cy.Chunk, struct_t: *cy.types.Struct, initializer: *as
                 ir_args[i] = (try sema_lit.semaCZero(c, fieldT, node)).ir;
             }
         } else {
+            const pending_start = c.borrow_pending.items.len;
             var arg = try c.semaExprCstr(item.node.?, fieldT);
+            const part_owner = sema_borrow.borrowOwner(c, arg);
             if (fieldT.info.borrow_only) {
                 // A later field cannot move what this one borrows (`V{r=&m, o=move m}`).
                 try sema_borrow.holdIfBorrow(c, arg, item.node.?);
@@ -194,7 +211,7 @@ pub fn semaInitStruct(c: *cy.Chunk, struct_t: *cy.types.Struct, initializer: *as
                 owner = sema_borrow.shorterOwner(c, owner, sema_borrow.borrowOwner(c, arg));
             }
             arg = try sema_move.semaOwn(c, arg, item.node.?);
-            try sema_borrow.checkLiteralPart(c, ir_args[0..i], arg.ir, item.node.?);
+            try sema_borrow.addLiteralPart(c, parts_start, arg.ir, part_owner, pending_start, item.node.?);
             ir_args[i] = arg.ir;
             try sema_move.seqPush(c, &ir_args[i], true, item.node.?);
         }

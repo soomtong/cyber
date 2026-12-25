@@ -322,9 +322,12 @@ main > * {
     max-width: var(--measure);
 }
 main > pre,
-main > table,
 main.api > * {
     max-width: 62rem;
+}
+/* A table is as wide as its content, so it needs the limit of the page too. Then the cells wrap. */
+main > table {
+    max-width: min(62rem, 100%);
 }
 
 h1, h2, h3, h4, h5, h6 {
@@ -518,11 +521,11 @@ blockquote.note-background em:first-child {
 main p:has(> a[href="#table-of-contents"]:only-child) {
     display: none;
 }
-main > table td ul {
+main > table:not(:has(th)) td ul {
     margin: 0;
     font-size: 0.92rem;
 }
-main > table td {
+main > table:not(:has(th)) td {
     border-bottom: none;
     padding: 0 2.5rem 0 0;
 }

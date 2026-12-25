@@ -501,7 +501,7 @@ The bitwise operators have the precedence order of Python and Rust:
 * The shift operators are below the arithmetic operators. `1 << n - 1` is `1 << (n - 1)`, and `xs << x + 1` appends `x + 1` to an array.
 * `&&`, `~` and `||` are below the shifts and above the comparisons, in that order. `flags && 1 << bit` is `flags && (1 << bit)`, `a || b && mask` is `a || (b && mask)`, and `x && 0xff == 0` is `(x && 0xff) == 0`.
 
-Operands are evaluated from left to right, and so are the elements of a literal and the arguments of a call. A variable, a field or a place behind a borrow is read at its turn in that order. A later operand that changes it through a borrow does not change the value on the left:
+Operands are evaluated from left to right, and so are the elements of a literal and the arguments of a call. A variable, a field, an element, a global or a place behind a borrow is read at its turn in that order. A later operand that changes it does not change the value on the left:
 
 ```cy
 fn inc(p &int) -> int:
@@ -513,6 +513,8 @@ print(n + inc(&n))      --> 7
 print(n)                --> 8
 ys := []int{n, inc(&n)} -- {8, 0}
 ```
+
+A reference is read at its turn too. In `show(r, set(&&r))`, `show` gets the object that `r` had before `set` replaced it, and the object lives until the end of the statement. A result that borrows from it cannot be kept: `s := pick(r, set(&&r))` is the error 'The result borrows from `r`, but a later argument of this call can replace `r`. Compute that argument in a statement before this one.'
 
 A method takes its receiver by borrow, so the receiver is read when the method runs. In `s.concat(put(&&s))`, the method sees what the argument changed. So does an operator method on the left (`a + f(&a)` for a type with `` fn (&A) `+` ``).
 

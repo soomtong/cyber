@@ -906,10 +906,12 @@ N-140 ~ N-147는 8개다. borrow 쪽의 지금 상태는 이 절의 '빌림의 �
 | N-208(2026-12-24, Flix 글 검토) | (0.5.16 뒤 등록, 전부터 있음. 2026-12-24 고침) `cyber-lsp`의 완성이 주석과 문자열 안, `use ` 뒤에서도 core의 이름 170개를 낸다 | 도구의 틀린 안내 | 커서의 자리를 가리지 않았다. 이제 `complete.placeOf`가 토큰으로 자리를 정한다. 주석과 문자열 안은 빈 목록이고(`%{...}` 안은 식이다), `use ` 뒤는 표준 모듈의 이름이다 | 고침(2026-12-24, 시험 `src/lsp/complete.zig` 'The place of a completion is told from the tokens before it') | 실행 확인 |
 | N-209(2026-12-24, N-207 작업의 리뷰) | (0.5.16 뒤 등록, 열림, 전부터 있음) `[2]V`를 받는 함수에 다른 타입 `W`의 값을 담은 목록을 넘기면(`v3({W{x=1}, W{x=1}})`) 타입 오류 대신 'Internal error: the code generator does not cover `init` in `main`.'이 난다 | 내부 오류 | 확인하지 않음. 목록 리터럴의 원소 타입 검사를 지나친다(추정) | 열림 | 실행 확인(0.5.16) |
 | N-210(2026-12-24, N-207 작업의 리뷰) | (0.5.16 뒤 등록, 열림, 전부터 있음) 세션에서 타입을 다시 선언한 입력이 컴파일에 실패하면 앞 입력의 타입까지 사라진다. `type V:` 뒤에 모르는 타입의 필드로 `V`를 다시 선언하면 다음 입력의 `V{x=1}`이 'Undeclared variable `V`.'다 | 맞는 프로그램 거부 | 확인하지 않음 | 열림 | 실행 확인(0.5.16) |
-| N-211(2026-12-25, VM 빠른 길 리뷰) | (0.5.16 뒤 등록, 열림, 전부터 있음) `^T`나 함수 값 지역 변수를 인자로 넘기면서 뒤 인자가 그 지역 변수를 바꾸면(`show(r, set(&&r))`) 부르기 전에 객체가 해제된다. 함수 값이면 0.5.16도 'Segmentation fault'다. `if opt |r|`의 캡처는 옵션이 참조를 하나 더 쥐어 괜찮다 | 건전성 구멍 · use-after-free | `sema_func.ownOrManageArg`가 이런 인자를 참조를 세지 않고 넘기고, `sema_move`는 뒤 인자가 그 자리를 바꿀 수 있는지 보지 않는다. 시험한 수정과 그 회귀는 `project_vm_fast_calls.md` | 열림 | 실행 확인(0.5.16) |
-| N-212(2026-12-25, 같은 작업의 리뷰) | (0.5.16 뒤 등록, 열림, 전부터 있음) 정수 지역 변수 인자가 뒤 인자가 바꾼 값으로 넘어간다. `three(y, inc(&y, 1), opt(6) ?else 2)`는 `8 9 2`여야 하는데 `9 9 2`다. 뒤에 `?else`처럼 문장을 더하는 인자가 있을 때만이다 | 평가 순서(조용한 오답) | 관리되지 않는 자리 인자가 `seq_pending`에 등록되지 않는다(`sema_move.seqPushTakeArg`). `seqFlush`가 앞의 호출만 먼저 평가한다 | 열림 | 실행 확인(0.5.16) |
-| N-213(2026-12-25, 같은 작업의 리뷰) | (0.5.16 뒤 등록, 열림, 전부터 있음) `^Dyn[T]` 수신자의 trait 호출(`t.go(rep(&&t))`)에서 인자의 호출이 멈춘 fiber를 취소하면 수신자의 복사본이 샌다. 끝에 'Reference cycle: 3 heap objects are still alive ...'가 난다 | 누수 | 수신자의 복사본은 인자를 모두 본 뒤에 선언되어(`sema_move.seqPushPlaceValue`) 앞에서 만든 그 호출의 cancel pad에 없다 | 열림 | 실행 확인(0.5.16) |
+| N-211(2026-12-25, VM 빠른 길 리뷰) | (0.5.16 뒤 등록, 전부터 있음. 2026-12-25 고침, `project_eval_order.md` 끝 절) `^T`나 함수 값 지역 변수를 인자로 넘기면서 뒤 인자가 그 지역 변수를 바꾸면(`show(r, set(&&r))`) 부르기 전에 객체가 해제된다. 함수 값이면 0.5.16도 'Segmentation fault'다. `if opt |r|`의 캡처는 옵션이 참조를 하나 더 쥐어 괜찮다 | 건전성 구멍 · use-after-free | `sema_func.ownOrManageArg`가 이런 인자를 참조를 세지 않고 넘기고, `sema_move`는 뒤 인자가 그 자리를 바꿀 수 있는지 보지 않는다. 이제 뒤 인자의 구문 트리에 `&&r`이 있으면 등록할 때 복사본을 쥔다(`sema_move.seqHoldNow`). 시험 `memory/arg_replaced_by_later_arg` | 고침(2026-12-25) | 실행 확인(0.5.16) |
+| N-212(2026-12-25, 같은 작업의 리뷰) | (0.5.16 뒤 등록, 전부터 있음. 2026-12-25 고침, `project_eval_order.md` 끝 절) 정수 지역 변수 인자가 뒤 인자가 바꾼 값으로 넘어간다. `three(y, inc(&y, 1), opt(6) ?else 2)`는 `8 9 2`여야 하는데 `9 9 2`다. 뒤에 `?else`처럼 문장을 더하는 인자가 있을 때만이다 | 평가 순서(조용한 오답) | 관리되지 않는 자리 인자가 `seq_pending`에 등록되지 않는다(`sema_move.seqPushTakeArg`). `seqFlush`가 앞의 호출만 먼저 평가한다. 전역 변수, 원소, `^T`의 필드 인자도 같았다. 이제 `seqPushPlaceArg`가 등록한다. 시험 `functions/eval_order_flushed_arg` | 고침(2026-12-25) | 실행 확인(0.5.16) |
+| N-213(2026-12-25, 같은 작업의 리뷰) | (0.5.16 뒤 등록, 전부터 있음. 2026-12-25 고침, `project_eval_order.md` 끝 절) `^Dyn[T]` 수신자의 trait 호출(`t.go(rep(&&t))`)에서 인자의 호출이 멈춘 fiber를 취소하면 수신자의 복사본이 샌다. 끝에 'Reference cycle: 3 heap objects are still alive ...'가 난다 | 누수 | 수신자의 복사본은 인자를 모두 본 뒤에 선언되어(`sema_move.seqPushPlaceValue`) 앞에서 만든 그 호출의 cancel pad에 없다. 이제 인자를 보기 전에 쥔다. 버려진 오버로드 후보 때문에 앞 인자가 pad에서 빠지는 누수(`P{r=mk(), n=over(r, text())}`)도 같이 고쳤다. 시험 `concurrency/fiber_cancel_replaced_arg` | 고침(2026-12-25) | 실행 확인(0.5.16) |
 | N-214(2026-12-25, 같은 작업의 리뷰) | (0.5.16 뒤 등록, 열림, 전부터 있음) 오버로드 함수에 호출이 든 `if` 식을 인자로 넘기면 첫 후보의 타입으로 오류가 난다. `fn pick(a int, b str)`와 `fn pick(a int, b int)`가 있을 때 `pick(1, if (c) g(2) else 3)`(`g`는 `int`를 돌려줌)이 'Expected type `str`, found `int`.'다 | 맞는 프로그램 거부 | 확인하지 않음. `if` 식의 분기가 첫 후보의 매개변수 타입을 목표로 분석되고 다음 후보로 넘어가지 않는다(추정) | 열림 | 실행 확인(0.5.16) |
+| N-215(2026-12-25, N-211 작업의 리뷰) | (0.5.16 뒤 등록, 전부터 있음. 2026-12-25 고침, `project_eval_order.md` 끝 절) 리스트나 맵의 원소인 함수 값을 부를 때 인자가 그 리스트를 바꾸면(`fs[0](set(&&fs))`) 해제된 닫힘을 불러 'Segmentation fault'가 난다 | 건전성 구멍 · use-after-free | `sema_call.calleeRoot`가 `@index_addr`이 돌려준 빌림 뒤를 바뀌지 않는 자리로 봤다. 이제 부르기 전에 쥔다. 시험 `memory/arg_replaced_by_later_arg` | 고침(2026-12-25) | 실행 확인 |
+| N-216(2026-12-25, 같은 작업의 리뷰) | (0.5.16 뒤 등록, 열림, 전부터 있음) `^T` 지역 변수를 `&T` 매개변수에 넘기면서 그 변수의 배타 빌림도 넘기면(`show(r, &&r)`) 검사가 놓치고, 함수가 `r`을 바꾼 뒤 해제된 객체를 읽는다. `show(&r.*, &&r)`은 바르게 거부된다. 주인이 둘인 빌림(`b := if (c) &&q else &&r`)이나 배타 빌림을 든 구조체를 넘겨도 같다 | 건전성 구멍 · use-after-free | 저절로 빌린 인자에 주인이 기록되지 않는다(`sema_func.ArgBorrows`, 추정). 주인이 여럿인 지역 변수는 `borrow_loans`를 보지 않는다 | 열림 | 실행 확인(0.5.16 뒤 빌드에서 'Segmentation fault'), `repro/n216_auto_borrow_ref_arg.cy` |
 
 표의 번호 없는 세 행(06장 `17_alias_direct`, F-273 확장, O-14)은 0.5.10 판이 O 항목의 재현으로 실은 것이고, 셋 다
 0.5.13에서 닫혀 있다. 0.5.10 판이 이 표 끝에 붙였던 O-15 ~ O-23의 두 플랫폼 요약 행은 뺐다. 그 항목들의 0.5.13 판정과
@@ -936,8 +938,9 @@ spawned thread cannot use the global …'을 낸다. 힙 값이 아닌 전역 �
 
 ### 빌림의 열린 구멍 (2026-12-24)
 
-결정 문서와 이 등록부에 흩어져 있던 것을 모았다. 87c46964의 macOS Debug 빌드로 모두 다시 돌렸다(N-190은 4a43512c).
-N-181은 누수이고 나머지는 해제된 메모리를 읽는다. 구멍을 닫거나 새로 찾으면 이 표와 해당 행을 고친다. 재현 파일은
+결정 문서와 이 등록부에 흩어져 있던 것을 모았다. 87c46964의 macOS Debug 빌드로 모두 다시 돌렸다(N-190은 4a43512c,
+N-216은 0.5.16 뒤). N-181은 누수이고 나머지는 해제된 메모리를 읽는다. 구멍을 닫거나 새로 찾으면 이 표와 해당 행을
+고친다. 재현 파일은
 `docs/study/repro/`에 있다.
 
 | 항목 | 꼴 | 재현 |
@@ -945,6 +948,7 @@ N-181은 누수이고 나머지는 해제된 메모리를 읽는다. 구멍을 �
 | N-179 | 계산한 인덱스로 `^T` 원소를 빌려 준 `scope` 호출: `swap(&es[i - 1])` | `n179_scope_computed_index.cy` |
 | N-180 | 지역 변수에 담은 `scope` 호출 결과의 대상: `r := via(&j.n)` | `n180_scope_ref_target_local.cy` |
 | N-181 | `hash`를 정의하고 메모리를 소유하는 키의 제자리 연산: `G[k] += 1` | `n181_map_key_op_assign_leak.cy` |
+| N-216 | `^T`를 `&T` 매개변수로 넘기면서 그 변수의 배타 빌림도 넘김: `show(r, &&r)` | `n216_auto_borrow_ref_arg.cy` |
 | N-190 | 호출이 돌려준 공유 borrow로 쓰기: `pick2(1, h).xs = v` | `n190_shared_borrow_call_arg.cy` |
 | N-174 | 옵션 · choice · 벡터 · 맵 안의 관리형 slice를 빌려 준 `scope` 호출 | `n174_scope_slice_in_option.cy` |
 | N-175 | borrow를 담은 리터럴을 바로 `switch`하거나 도는 것 | `n175_switch_literal_borrow.cy` |

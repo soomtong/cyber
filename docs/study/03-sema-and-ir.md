@@ -1044,6 +1044,7 @@ SSA나 A-normal form은 모든 중간값에 이름을 붙인다. 0.4.8의 방식
 | 0.5.11 (N-39) | 메서드 수신자는 borrow라 미리 읽을 수 없다(`v.add(mutv(&&v))`) | 바깥 호출의 수신자나 앞 인자가 쥔 borrow와 겹치는 자리를 뒤 인자 안에서 `&&`로 빌리면 컴파일 오류 | `sema_borrow.checkOuterHeld`(`src/sema_borrow.zig:1140`) |
 | 0.5.12 (N-87) | trait 호출의 `^Dyn[T]` 수신자와 함수 값 callee는 인자보다 먼저 읽는데, 인자가 그 자리를 바꾸면 해제된 객체로 호출했다 | 읽은 순서대로 옛 값을 부르되, 호출이 사본(`_callee`, 참조 +1)을 문장 끝까지 쥔다 | `sema_call.holdCallee`(`src/sema_call.zig:1039`) |
 | 0.5.12 · 0.5.13 (N-64 · N-79) | 대입의 받는 자리를 우변보다 먼저 찾았다. 그래서 우변이 그 자리의 그릇(전역 변수, 옵션, 리스트 버퍼)을 바꾸면 해제된 메모리에 썼다(`R.v = swap()`이 0.5.10에서 옛 객체에 씀) | 대입은 자리의 인덱스 · 키 → 우변 → 자리 찾기 순서다 | `sema_assign.StorePlace`(`src/sema_assign.zig:452`), `sema_move.placeFoundEarly`(`:368`) · `seqPushPlaceKeys`(`:409`). 우변이 호출하면 우변을 숨은 지역 변수 `_res`에 먼저 담는다 |
+| 0.5.16 뒤 (N-211 ~ N-213) | 자리 인자는 목록에 없었고, `^T` 인자는 세지 않고 넘겼고, 복사본은 cancel pad보다 늦게 생겼다 | 관리되는 자리는 뒤 피연산자의 구문 트리를 미리 보고 등록할 때 바로 쥔다. 나머지 자리 인자는 등록만 한다 | `seqHoldNow` · `seqPushPlaceArg` · `laterMayChange`(`src/sema_move.zig`) |
 
 6.5절 `eval_place.cy`가 표의 첫째와 넷째를 0.5.10과 나란히 돌린다.
 

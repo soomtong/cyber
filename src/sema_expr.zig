@@ -716,9 +716,13 @@ pub fn sema_copy(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) anyerror!
         // addr_expr = try semaLocal(c, tempv.id, node);
     }
     const ptr_t = try sema.getPtrType(c, expr.type);
+    // A copy only reads the place. Its address does not count as a borrow that an operand makes
+    // (`sema_move.seqMayChange`).
+    const borrow_roots_len = c.ir.borrow_roots.items.len;
     const ptr_loc = try c.ir.newExpr(.address_of, ptr_t, node, .{
         .expr = addr_expr.ir,
     });
+    c.ir.borrow_roots.items.len = borrow_roots_len;
     const ptr = sema.ExprResult.init(ptr_loc, ptr_t);
     const copy_fn = try sema.getCopyFunc(c, expr.type, node);
     const arg = Argument.initPreResolved(node, ptr);
@@ -2046,7 +2050,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             var start_res = try c.semaExprCstr(start, c.sema.i64_t);
             const seq_start = c.seq_pending.items.len;
             errdefer sema_move.seqPop(c, seq_start);
-            try sema_move.seqPushValue(c, &start_res, start);
+            try sema_move.seqPushValue(c, &start_res, &.{end}, start);
             // `Range` is `[start, end)`, so `a..=b` holds `b + 1`.
             const end_res = if (range.end_inclusive)
                 try sema_access.semaRangeEndPlusOne(c, end)
@@ -2362,16 +2366,16 @@ fn semaOptChain(c: *cy.Chunk, chain: *ast.OptChain, node: *ast.Node) !sema.ExprR
         var frame: cy.chunk.OptChainFrame = undefined;
         if (borrows_opt) {
             const held = try sema_local.declareHiddenLocal(c, "_chain_ptr", opt.type, opt, chain.opt);
-            frame = .{ .id = held.id, .is_ptr = true, .owner = opt.recParentLocal() };
+            frame = .{ .opt = chain.opt, .id = held.id, .is_ptr = true, .owner = opt.recParentLocal() };
         } else if (opt.owned) {
             const held = try sema_local.declareHiddenLocal(c, "_chain_opt", opt.type, opt, chain.opt);
-            frame = .{ .id = held.id, .is_ptr = false, .owner = held.id };
+            frame = .{ .opt = chain.opt, .id = held.id, .is_ptr = false, .owner = held.id };
         } else {
             opt = try sema_move.semaEnsureAddressable(c, opt, chain.opt);
             const ptr_t = try sema.getPtrType(c, opt.type);
             const addr = try semaAddressOf(c, opt, ptr_t, chain.opt);
             const held = try sema_local.declareHiddenLocal(c, "_chain_ptr", ptr_t, addr, chain.opt);
-            frame = .{ .id = held.id, .is_ptr = true, .owner = opt.recParentLocal() };
+            frame = .{ .opt = chain.opt, .id = held.id, .is_ptr = true, .owner = opt.recParentLocal() };
         }
         var get_opt = try semaLocal(c, frame.id, chain.opt);
         if (frame.is_ptr) {
@@ -3641,7 +3645,7 @@ fn semaRangeIndex(c: *cy.Chunk, range: *ast.Range, node: *ast.Node) !sema.ExprRe
     const start_n = range.start orelse node;
     const seq_start = c.seq_pending.items.len;
     errdefer sema_move.seqPop(c, seq_start);
-    try sema_move.seqPushValue(c, &start_res, start_n);
+    try sema_move.seqPushValue(c, &start_res, if (range.end) |end| &.{end} else &.{}, start_n);
     const end_n = range.end orelse node;
     const end_res = if (range.end) |end| b: {
         // `Range` is `[start, end)`, so `a..=b` holds `b + 1`.
@@ -3822,7 +3826,7 @@ fn semaFieldOp(c: *cy.Chunk, struct_t: *cy.types.Struct, left_n: *ast.Node, left
     // The left operand is evaluated before the right one (`semaRightOperand`).
     const seq_start = c.seq_pending.items.len;
     defer sema_move.seqPop(c, seq_start);
-    try sema_move.seqPushValue(c, &left_f, left_n);
+    try sema_move.seqPushValue(c, &left_f, &.{right_n}, left_n);
     const right_f = switch (op) {
         .bitwiseLeftShift, .bitwiseRightShift => try c.semaExprCstr(right_n, field_t),
         else => b: {
@@ -4089,7 +4093,7 @@ fn semaComparedOperand(c: *cy.Chunk, left: *sema.ExprResult, left_n: *ast.Node, 
 fn semaRightOperand(c: *cy.Chunk, left: *sema.ExprResult, left_n: *ast.Node, right_n: *ast.Node, cstr: sema.Cstr) !sema.ExprResult {
     const seq_start = c.seq_pending.items.len;
     defer sema_move.seqPop(c, seq_start);
-    try sema_move.seqPushValue(c, left, left_n);
+    try sema_move.seqPushValue(c, left, &.{right_n}, left_n);
     const right = try c.semaExpr(right_n, cstr);
     try sema_move.seqSettle(c, seq_start);
     return right;

@@ -44,10 +44,14 @@ pub const SeqEntry = struct {
     weak: bool = false,
     /// The `^Dyn[T]` receiver of a trait call (`seqPushPlaceValue`).
     receiver: bool = false,
-    /// Held before a block that can change the place (`seqFlushBlock`): a managed value is copied.
-    block: bool = false,
+    /// Held before it is known whether a later operand changes the place, because one can (`seqHoldNow`,
+    /// `seqFlushBlock`): a managed value is copied.
+    early: bool = false,
     /// The local holds a copy of a managed value that a later operand can replace. It is destructed with its block.
     copied: bool = false,
+    /// The source of the later operands shows that they do not use a borrow of the place that was made before them
+    /// (`laterMayChange`).
+    unchanged: bool = false,
 };
 
 /// The place that an operand reads. Code generation reads a local, its fields and a place behind a borrow where the
@@ -58,10 +62,12 @@ pub const PlaceRoot = union(enum) {
     /// A local or a field of a local. A call changes it through a borrow of the local: one that a later operand
     /// takes, or one that another local holds.
     local: u8,
-    /// A place behind the borrow or the pointer that this local holds (`p.*`, `self.n`). A call changes it through
-    /// that local, when a later operand reads or borrows it.
+    /// A place behind the borrow or the pointer that this local holds (`p.*`, `self.n`). Another shared borrow can point
+    /// to the same place, so any call can change a plain value (`a.n + bump(b)`). A managed value is changed only through
+    /// `&&T`, so a call changes it through that local, when a later operand reads or borrows it. When the local holds a
+    /// `^T` or a raw pointer, any call can change it: another reference can point to the same object.
     behind: u8,
-    /// A place behind a pointer that no local holds. Any call can change it.
+    /// A global, or a place behind a pointer that no local holds (`self.p.n` of `p ^T`). Any call can change it.
     indirect,
 };
 
@@ -70,20 +76,23 @@ fn placeRoot(expr: *ir.Expr) PlaceRoot {
     var deref = false;
     while (true) {
         switch (cur.code) {
-            .field => cur = cur.cast(.field).rec,
+            .field => {
+                cur = cur.cast(.field).rec;
+                if (cur.code != .local and ir.isIndirectType(cur.type)) deref = true;
+            },
             .deref => {
-                deref = true;
                 cur = cur.cast(.deref).expr;
+                if (cur.code != .local) deref = true;
             },
             .local => {
                 const id = cur.cast(.local).id;
                 // The local itself is read, not a place behind it: a borrow of the local replaces the reference.
                 if (cur == expr) return .{ .local = id };
-                if (ir.isIndirectType(cur.type)) return .{ .behind = id };
-                // A pointer in a field of the local (`x.p.*`).
+                // A pointer in a field of the local, or behind it (`x.p.*`, `self.p.n`).
                 if (deref) return .indirect;
-                return .{ .local = id };
+                return if (ir.isIndirectType(cur.type)) .{ .behind = id } else .{ .local = id };
             },
+            .global => return .indirect,
             else => return if (deref) .indirect else .none,
         }
     }
@@ -98,19 +107,205 @@ fn touchedSince(c: *cy.Chunk, e: *const SeqEntry, id: u8, reads: bool) bool {
     return false;
 }
 
+/// Whether an operand after `e` takes a borrow that can replace the reference in the local `id` (`&&r`).
+fn replacedSince(c: *cy.Chunk, e: *const SeqEntry, id: u8) bool {
+    for (c.ir.borrow_roots.items[e.borrows..]) |b| {
+        if (b.id == id and b.replaces) return true;
+    }
+    return false;
+}
+
+fn seqLocal(c: *cy.Chunk, id: u8) *sema.Local {
+    return &c.varStack.items[c.proc().varStart + id];
+}
+
+/// Whether a borrow made before the operand can change the local. A managed value is replaced only through `&&T`.
+fn borrowedBefore(c: *cy.Chunk, id: u8, managed: bool) bool {
+    const local = seqLocal(c, id);
+    return local.active_ex_borrows > 0 or (!managed and local.active_borrows > 0);
+}
+
+/// Whether the operand is a reference (`^T`, a function value, `^Dyn[T]`) read from a local. A change of the object
+/// does not change it. Only a borrow of the local itself can replace it.
+fn isLocalRef(expr: *ir.Expr) bool {
+    return expr.code == .local and (expr.type.isObjectLike() or expr.type.kind() == .ref_trait);
+}
+
+/// Whether the local holds a `^T` or a raw pointer: other references can reach what is behind it.
+fn isSharedPointer(c: *cy.Chunk, id: u8) bool {
+    return seqLocal(c, id).decl_t.kind() == .pointer;
+}
+
 /// Whether a later operand can have changed the place that `e` reads (`PlaceRoot`). Only a call changes a place.
 fn seqMayChange(c: *cy.Chunk, e: *const SeqEntry) bool {
     if (c.ir.call_count == e.calls) return false;
     switch (e.root) {
         .none => return false,
         .indirect => return true,
-        .behind => |id| return touchedSince(c, e, id, true),
+        .behind => |id| return !e.orig.type.isManaged() or isSharedPointer(c, id) or touchedSince(c, e, id, true),
         .local => |id| {
-            if (touchedSince(c, e, id, false)) return true;
-            const local = &c.varStack.items[c.proc().varStart + id];
-            return local.active_borrows > 0 or local.active_ex_borrows > 0;
+            if (!e.unchanged and borrowedBefore(c, id, e.orig.type.isManaged())) return true;
+            return if (isLocalRef(e.orig)) replacedSince(c, e, id) else touchedSince(c, e, id, false);
         },
     }
+}
+
+/// `seqMayChange` when no statement was added after `e`. Code generation then reads a number or another plain value
+/// that is in memory in its order, before the later operands. A local, and the reference to a managed value, are read
+/// where the consumer uses them.
+fn seqReadLate(c: *cy.Chunk, e: *const SeqEntry) bool {
+    if (!seqMayChange(c, e)) return false;
+    if (e.orig.type.isManaged()) return true;
+    return switch (e.root) {
+        .none => false,
+        .indirect => e.orig.code != .global,
+        .behind => |id| touchedSince(c, e, id, true),
+        .local => true,
+    };
+}
+
+/// Whether evaluating `node` can run a function. An operator of two operands and a field access count with `ops`, since a
+/// type of the program can define them (`` `+` ``, `@get`).
+fn runsCode(node: *ast.Node, ops: bool) bool {
+    return switch (node.type()) {
+        .ident, .decLit, .hexLit, .octLit, .binLit, .floatLit, .trueLit, .falseLit, .noneLit, .raw_string_lit,
+        .raw_string_multi_lit, .sq_string_lit, .sq_string_multi_lit, .string_lit, .string_multi_lit, .dot_lit,
+        .error_lit, .lambda_expr, .lambda_multi, .lambda_cont, .lambda_cont_expr => false,
+        .accessExpr => ops or runsCode(node.cast(.accessExpr).left, ops),
+        .group => runsCode(node.cast(.group).child, ops),
+        .borrow => runsCode(node.cast(.borrow).child, ops),
+        .ex_borrow => runsCode(node.cast(.ex_borrow).child, ops),
+        .deref => runsCode(node.cast(.deref).left, ops),
+        .move_expr => runsCode(node.cast(.move_expr).expr, ops),
+        .binExpr => ops or runsCode(node.cast(.binExpr).left, ops) or runsCode(node.cast(.binExpr).right, ops),
+        else => true,
+    };
+}
+
+/// Whether the source of an operand names the variable `name`. A field (`x.name`) is not the variable.
+fn namesVar(name: []const u8, node: *ast.Node) bool {
+    return switch (node.type()) {
+        .ident => std.mem.eql(u8, node.cast(.ident).name.slice(), name),
+        .accessExpr => namesVar(name, node.cast(.accessExpr).left) or
+            (node.cast(.accessExpr).right.type() != .ident and namesVar(name, node.cast(.accessExpr).right)),
+        else => cy.format.anyChild(node, name, namesVar),
+    };
+}
+
+/// Whether the source of an operand can replace the variable `name` itself: it takes `&&r` or `*r`, or it assigns to it
+/// in a block (`f() ?else: ...`). `&&r.x` borrows a part of the variable or of the object that it refers to.
+fn replacesVar(name: []const u8, node: *ast.Node) bool {
+    const place = switch (node.type()) {
+        .ex_borrow => node.cast(.ex_borrow).child,
+        .ptr => node.cast(.ptr).child,
+        .assign_stmt => node.cast(.assign_stmt).left,
+        .op_assign_stmt => node.cast(.op_assign_stmt).left,
+        else => return cy.format.anyChild(node, name, replacesVar),
+    };
+    var root = place;
+    while (root.type() == .group) root = root.cast(.group).child;
+    if (root.type() == .ident and std.mem.eql(u8, root.cast(.ident).name.slice(), name)) return true;
+    return cy.format.anyChild(node, name, replacesVar);
+}
+
+/// Whether the local can hold a borrow of a local of this function that can change its value of the type `target_t`.
+fn holdsBorrow(c: *cy.Chunk, id: sema.LocalId, target_t: *cy.Type) bool {
+    const local = c.varStack.items[id];
+    const owned = local.parent_local != cy.NullId or local.borrow_places or for (c.borrow_loans.items) |loan| {
+        if (loan.local == id) break true;
+    } else false;
+    if (!owned and !local.decl_t.info.borrow_only) return false;
+    if (!target_t.isManaged()) return true;
+    switch (local.decl_t.kind()) {
+        .borrow, .ex_borrow => {},
+        else => return true,
+    }
+    // A `&T` parameter borrows from the caller, and a reference cannot be replaced through it.
+    if (!owned and local.decl_t.kind() == .borrow) return false;
+    // `&&int` reaches no reference.
+    const child_t = local.decl_t.getRefLikeChild().?;
+    return child_t.isManaged() or child_t.info.borrow_only;
+}
+
+const HolderCtx = struct {
+    c: *cy.Chunk,
+    target_t: *cy.Type,
+};
+
+/// Whether the source of an operand names a local that holds a borrow (`b := &&r`, `w := W{p=&&r}`, see `holdsBorrow`).
+fn namesHolder(ctx: HolderCtx, node: *ast.Node) bool {
+    const c = ctx.c;
+    switch (node.type()) {
+        .ident => {
+            const name = node.cast(.ident).name.slice();
+            for (c.varStack.items[c.proc().varStart..], c.proc().varStart..) |local, id| {
+                if (std.mem.eql(u8, local.name(), name) and holdsBorrow(c, @intCast(id), ctx.target_t)) return true;
+            }
+            return false;
+        },
+        .accessExpr => {
+            const access = node.cast(.accessExpr);
+            return namesHolder(ctx, access.left) or (access.right.type() != .ident and namesHolder(ctx, access.right));
+        },
+        else => return cy.format.anyChild(node, ctx, namesHolder),
+    }
+}
+
+/// Whether one of the `later` operands can use a borrow of the local `id` that was made before them. Without a local
+/// that holds the borrow (a fiber of a `scope` block has it), any code can.
+fn laterUsesBorrow(c: *cy.Chunk, id: u8, target_t: *cy.Type, later: []const *ast.Node) bool {
+    const owner: sema.LocalId = @intCast(c.proc().varStart + id);
+    for (c.scope_borrows.items) |b| {
+        if (b.owner == owner) return true;
+    }
+    for (c.varStack.items[c.proc().varStart..]) |local| {
+        if (local.parent_local == owner and local.inner.local.hidden) return true;
+    }
+    for (later) |n| {
+        if (namesHolder(.{ .c = c, .target_t = target_t }, n)) return true;
+    }
+    return false;
+}
+
+/// Whether an operand that is not analyzed yet (`later`) can change the place `expr`, seen from its source. For a
+/// reference in a local, also whether the function that gets these operands can replace it: it can through a `&&T`, a
+/// value that holds one or a fiber of a `scope` block (`t.go(b)` of `b := &&t`), and does not count it itself. The answer
+/// is needed before the calls of these operands are built: a copy that is made afterwards is not destructed when the
+/// fiber is cancelled in one of them, since the cancel pad of the call does not know it (N-213).
+fn laterMayChange(c: *cy.Chunk, expr: *ir.Expr, root: PlaceRoot, later: []const *ast.Node) bool {
+    const managed = expr.type.isManaged();
+    const borrowed = switch (root) {
+        .none => return false,
+        .indirect => false,
+        .local, .behind => |id| borrowedBefore(c, id, managed),
+    };
+    if (isLocalRef(expr)) {
+        if (borrowed and laterUsesBorrow(c, root.local, expr.type, later)) return true;
+        const name = seqLocal(c, root.local).name();
+        for (later) |n| {
+            if (replacesVar(name, n)) return true;
+        }
+        return false;
+    }
+    const runs = for (later) |n| {
+        if (runsCode(n, !managed or borrowed)) break true;
+    } else false;
+    if (!runs) return false;
+    const id = switch (root) {
+        .none => unreachable,
+        .indirect => return true,
+        .behind => |id| b: {
+            if (!managed or isSharedPointer(c, id)) return true;
+            break :b id;
+        },
+        .local => |id| id,
+    };
+    if (borrowed and laterUsesBorrow(c, id, expr.type, later)) return true;
+    const name = seqLocal(c, id).name();
+    for (later) |n| {
+        if (namesVar(name, n)) return true;
+    }
+    return false;
 }
 
 /// Whether the operand `expr` does not have to be evaluated early, because nothing can affect it and it has no effect
@@ -121,6 +316,11 @@ fn seqOrderFree(expr: *ir.Expr) bool {
         .func, .func_ptr, .string, .init_zero, .address_of => true,
         else => false,
     };
+}
+
+/// Whether one of the operands `later` can change the place `expr` (`laterMayChange`).
+pub fn laterMayReplace(c: *cy.Chunk, expr: *ir.Expr, later: []const *ast.Node) bool {
+    return laterMayChange(c, expr, placeRoot(expr), later);
 }
 
 /// Registers the IR slot of an operand that is done. The caller pops with `seqPop` once the operands after it
@@ -163,30 +363,129 @@ pub fn seqPushRes(c: *cy.Chunk, res: *sema.ExprResult, node: *ast.Node) !void {
     try seqPush(c, &res.ir, res.owned, node);
 }
 
-/// Registers the receiver of a trait call that is a place: it is evaluated early when a later operand can change it.
-pub fn seqPushPlaceValue(c: *cy.Chunk, slot: **ir.Expr, node: *ast.Node) !void {
+/// Registers the receiver of a trait call that is a place, the argument `idx` of `args` and the only one of `irs`. It is
+/// evaluated early when a later argument or the method can change it.
+pub fn seqPushPlaceValue(c: *cy.Chunk, irs: []*ir.Expr, args: sema_func.CallArgs, idx: usize, node: *ast.Node) !void {
+    const slot = &irs[0];
     if (placeRoot(slot.*) == .none) return;
     const len = c.seq_pending.items.len;
     try seqPushEntry(c, slot, false, true, node);
-    if (c.seq_pending.items.len > len) c.seq_pending.items[len].receiver = slot.*.type.kind() == .ref_trait;
+    if (c.seq_pending.items.len == len) return;
+    c.seq_pending.items[len].receiver = slot.*.type.kind() == .ref_trait;
+    try seqHoldNow(c, args.after(idx), earlierBorrows(c, irs, args, idx));
+}
+
+/// Registers an argument that is a place (a local, a field, an element, a global), the argument `idx` of `args`. It is
+/// the last one of `irs`, the arguments that are analyzed.
+/// - A `^T` or a function value in a local is passed without counting it (`sema_func.ownOrManageArg`). When a later
+///   argument or the function can replace it (`show(r, set(&&r))`, `show(r, w)` of `w := W{p=&&r}`), the call gets a
+///   copy, which keeps the object alive (N-211).
+/// - A plain value is read in its order, unless a later argument adds a statement. It is then evaluated before that
+///   statement when an argument in between can change it (`f(y, inc(&y), g() ?else 2)`, N-212).
+pub fn seqPushPlaceArg(c: *cy.Chunk, irs: []*ir.Expr, args: sema_func.CallArgs, idx: usize, node: *ast.Node) !void {
+    const slot = &irs[irs.len - 1];
+    const expr = slot.*;
+    if (expr.type.isManaged() and !isLocalRef(expr)) return;
+    const len = c.seq_pending.items.len;
+    try seqPushTakeArg(c, slot, node);
+    if (c.seq_pending.items.len > len) return;
+    const root = placeRoot(expr);
+    if (root == .none) return;
+    const later = args.after(idx);
+    if (expr.type.isManaged()) {
+        const borrows = earlierBorrows(c, irs, args, idx);
+        if (later.len == 0 and !borrows and !borrowedBefore(c, root.local, true)) return;
+        try seqPushEntry(c, slot, false, true, node);
+        if (c.seq_pending.items.len > len) try seqHoldNow(c, later, borrows);
+    } else if (laterMayChange(c, expr, root, later)) {
+        try seqPushEntry(c, slot, false, true, node);
+    }
+}
+
+/// Whether an argument that is analyzed already holds an exclusive borrow of the reference in the last one of `irs`
+/// (`show(w, r)`, `show(W{p=&&r}, r)`), or a pointer to it (`show(*r, r)`). The function can then replace the reference
+/// while it runs.
+fn earlierBorrows(c: *cy.Chunk, irs: []*ir.Expr, args: sema_func.CallArgs, idx: usize) bool {
+    const expr = irs[irs.len - 1];
+    if (!isLocalRef(expr)) return false;
+    // A receiver can come with arguments that are analyzed before the call (`t + b`).
+    if (idx + 1 >= args.pre.len) {
+        for (irs[0 .. irs.len - 1]) |arg| {
+            if (arg.type.info.ex_borrow or holdsRawPtr(arg.type)) break;
+        } else return false;
+    }
+    const id = expr.cast(.local).id;
+    const name = seqLocal(c, id).name();
+    const holders = if (borrowedBefore(c, id, true)) HolderCtx{ .c = c, .target_t = expr.type } else null;
+    for (args.pre, 0..) |arg, i| {
+        if (i != idx and earlierBorrowsIn(holders, name, arg.node)) return true;
+    }
+    for (args.end[0..@min(idx -| args.pre.len, args.end.len)]) |n| {
+        if (earlierBorrowsIn(holders, name, n)) return true;
+    }
+    return false;
+}
+
+fn earlierBorrowsIn(holders: ?HolderCtx, name: []const u8, node: *ast.Node) bool {
+    if (holders) |ctx| {
+        if (namesHolder(ctx, node)) return true;
+    }
+    return replacesVar(name, node);
+}
+
+/// Whether a value of the type is a raw pointer or a struct or an option with one in it.
+fn holdsRawPtr(type_: *cy.Type) bool {
+    return switch (type_.kind()) {
+        .pointer => !type_.cast(.pointer).ref,
+        .option => holdsRawPtr(type_.cast(.option).child_t),
+        .struct_t => for (type_.cast(.struct_t).fields()) |field| {
+            if (holdsRawPtr(field.type)) break true;
+        } else false,
+        else => false,
+    };
+}
+
+/// Holds the managed place that was registered last when one of the `later` operands can change it, or `always`. The
+/// copy then exists before their calls are built, so the cancel pads of these calls destruct it
+/// (`sema_call.semaCancelPad`).
+fn seqHoldNow(c: *cy.Chunk, later: []const *ast.Node, always: bool) !void {
+    if (c.seq_flushing) return;
+    const idx = c.seq_pending.items.len - 1;
+    const e = &c.seq_pending.items[idx];
+    if (!e.weak or e.owned or !e.orig.type.isManaged() or !e.orig.type.is_copyable()) return;
+    if (!always and !laterMayChange(c, e.orig, e.root, later)) {
+        e.unchanged = true;
+        return;
+    }
+    e.early = true;
+    // The declaration of the local evaluates the operands before it first (`seqFlush`), but not this one.
+    c.seq_flushing = true;
+    defer c.seq_flushing = false;
+    try seqFlushEntries(c, idx, false);
+    try seqHold(c, idx);
 }
 
 /// Registers an operand that the consumer reads by value (the left operand of a binary expression). A place is
-/// registered too: it is evaluated early when a later operand can change it (`seqMayChange`).
-pub fn seqPushValue(c: *cy.Chunk, res: *sema.ExprResult, node: *ast.Node) !void {
+/// registered too: it is evaluated early when a later operand can change it (`seqMayChange`). `later` are the operands
+/// that are analyzed after it.
+pub fn seqPushValue(c: *cy.Chunk, res: *sema.ExprResult, later: []const *ast.Node, node: *ast.Node) !void {
     switch (res.resType) {
         .value => if (!res.addressable) return seqPush(c, &res.ir, res.owned, node),
         .value_local, .value_field => {},
+        // The borrow of a managed global is guarded where it is taken (`sema_alias`).
+        .varSym => if (res.type.isManaged()) return,
         else => return,
     }
     if (placeRoot(res.ir) == .none) return;
+    const len = c.seq_pending.items.len;
     try seqPushEntry(c, &res.ir, res.owned, true, node);
+    if (c.seq_pending.items.len > len) try seqHoldNow(c, later, false);
 }
 
 /// Resets the entry `e` when the local that was declared for it is gone. An overload candidate that does not match
 /// discards the locals and statements of its attempt (`sema_func.matchRtOverload`), and a local that was declared for a
 /// pending operand goes with them.
-fn seqValidate(c: *cy.Chunk, e: *SeqEntry) void {
+pub fn seqValidate(c: *cy.Chunk, e: *SeqEntry) void {
     if (e.var_id == cy.NullId) return;
     if (e.var_id < c.varStack.items.len) {
         const local = &c.varStack.items[e.var_id];
@@ -210,29 +509,32 @@ pub fn seqFlushBlock(c: *cy.Chunk) anyerror!void {
     return seqFlush2(c, true);
 }
 
-/// Whether a weak operand is held before a block that is not known to change it: a value that costs nothing to
-/// copy, or the receiver of a trait call. Another managed place is still read after the block.
+/// Whether a weak operand is held before a block that is not known to change it: a value that costs nothing to copy. A
+/// managed place is still read after the block. One that the source of the block can change is held already
+/// (`seqHoldNow`), before the condition of the block is built.
 fn seqHoldsForBlock(c: *cy.Chunk, e: *const SeqEntry) bool {
     if (e.root == .none) return false;
     // No operand can change a hidden local (the result of a branch, `f() ?else 0`).
     if (e.orig.code == .local and cy.sema_alias.isHiddenLocal(c, e.orig)) return false;
-    return e.receiver or (!e.orig.type.isManaged() and !ir.isIndirectType(e.orig.type));
+    return !e.orig.type.isManaged() and !ir.isIndirectType(e.orig.type);
 }
 
 fn seqFlush2(c: *cy.Chunk, block: bool) anyerror!void {
     if (c.seq_flushing) return;
     c.seq_flushing = true;
     defer c.seq_flushing = false;
+    return seqFlushEntries(c, c.seq_pending.items.len, block);
+}
 
-    const depth = c.ir.stmtBlockStack.items.len;
-    var i: usize = 0;
-    while (i < c.seq_pending.items.len) : (i += 1) {
+/// Evaluates the pending operands before `end`.
+fn seqFlushEntries(c: *cy.Chunk, end: usize, block: bool) !void {
+    for (0..end) |i| {
         seqValidate(c, &c.seq_pending.items[i]);
         const e = &c.seq_pending.items[i];
-        if (e.var_id != cy.NullId or e.depth != depth or e.proc_depth != c.semaProcs.items.len) continue;
+        if (!seqPendingHere(c, e)) continue;
         if (e.weak and !seqMayChange(c, e)) {
             if (!block or !seqHoldsForBlock(c, e)) continue;
-            e.block = true;
+            e.early = true;
         }
         if (!seqCanHold(c, e)) continue;
         try seqHold(c, i);
@@ -253,7 +555,7 @@ pub fn seqSettle(c: *cy.Chunk, start: usize) !void {
         seqValidate(c, &c.seq_pending.items[i]);
         const e = &c.seq_pending.items[i];
         if (!seqPendingHere(c, e)) continue;
-        if (seqMayChange(c, e) and seqCanHold(c, e)) last = i;
+        if (seqReadLate(c, e) and seqCanHold(c, e)) last = i;
     }
     const end = last orelse return;
     for (0..end + 1) |i| {
@@ -266,6 +568,14 @@ pub fn seqSettle(c: *cy.Chunk, start: usize) !void {
     }
 }
 
+/// `seqSettle` for the arguments of a call. They are passed in their order, so only a reference that a later argument
+/// can have replaced has to be held. `seqHoldNow` has held it already when the source shows the borrow.
+pub fn seqSettleArgs(c: *cy.Chunk, start: usize) !void {
+    for (c.seq_pending.items[start..]) |*e| {
+        if (e.weak and seqPendingHere(c, e) and e.orig.type.isManaged() and seqMayChange(c, e)) return seqSettle(c, start);
+    }
+}
+
 /// Whether the entry is not held yet and belongs to the current statement block and proc.
 fn seqPendingHere(c: *cy.Chunk, e: *const SeqEntry) bool {
     return e.var_id == cy.NullId and e.depth == c.ir.stmtBlockStack.items.len and e.proc_depth == c.semaProcs.items.len;
@@ -274,7 +584,7 @@ fn seqPendingHere(c: *cy.Chunk, e: *const SeqEntry) bool {
 /// Whether the operand is held as a copy (`seqHold`): a managed value that a later operand can replace. A `NoCopy`
 /// value cannot be copied, so it is read where it is used.
 fn seqCopies(c: *cy.Chunk, e: *const SeqEntry) bool {
-    return !e.owned and e.orig.type.isManaged() and (e.block or seqMayChange(c, e));
+    return !e.owned and e.orig.type.isManaged() and (e.early or seqMayChange(c, e));
 }
 
 fn seqCanHold(c: *cy.Chunk, e: *const SeqEntry) bool {
@@ -1035,102 +1345,95 @@ pub fn isIdentChar(ch: u8) bool {
     return std.ascii.isAlphanumeric(ch) or ch == '_';
 }
 
-/// The path of a receiver: `s.xs` of `s.xs`, `g` of `(g)`, `p` of `p.*`, `xs` of `xs[0].ys`.
-fn placePath(src: []const u8) []const u8 {
-    var start: usize = 0;
-    while (start < src.len and (src[start] == '(' or src[start] == ' ')) start += 1;
-    var end = start;
-    while (end < src.len) {
-        if (isIdentChar(src[end])) {
-            end += 1;
-        } else if (src[end] == '.' and end + 1 < src.len and isIdentChar(src[end + 1])) {
-            end += 1;
-        } else break;
+/// The names that the place `node` starts with: `s.xs` of `s.xs`, `g` of `(g)`, `p` of `p.*`, `xs` of `xs[0].ys`. In the
+/// body of `s.xs?.append(...)` the receiver stands for the payload of `s.xs`.
+fn placePath(c: *cy.Chunk, node: *ast.Node) ?*ast.Node {
+    var cur = node;
+    var chains = c.opt_chains.items.len;
+    while (!isNameChain(cur)) {
+        cur = switch (cur.type()) {
+            .group => cur.cast(.group).child,
+            .deref => cur.cast(.deref).left,
+            .index_expr => cur.cast(.index_expr).left,
+            .accessExpr => cur.cast(.accessExpr).left,
+            .unwrap => cur.cast(.unwrap).opt,
+            .unwrap_choice => cur.cast(.unwrap_choice).left,
+            .callExpr => cur.cast(.callExpr).callee,
+            .opt_chain_ref => b: {
+                if (chains == 0) return null;
+                // The option of an inner chain can read the payload of the chain around it (`a?.xs?.append(...)`).
+                chains -= 1;
+                break :b c.opt_chains.items[chains].opt;
+            },
+            else => return null,
+        };
     }
-    return src[start..end];
+    return cur;
 }
 
-/// Whether the code `src` reads the place `path` (`g`, `s.xs`), a part of it (`s.xs.len`), or a value that holds it
-/// (`s`). A different field (`s.n`) does not read it. A method call on a parent (`s.sum()`) can read it.
-/// The text of a string literal is skipped; an interpolation `%{...}` inside a string is code and is searched.
-fn mentionsPlace(src: []const u8, path: []const u8) bool {
-    if (path.len == 0) return false;
-    var quote: u8 = 0;
-    var interp_depth: u32 = 0;
-    var i: usize = 0;
-    while (i < src.len) : (i += 1) {
-        const ch = src[i];
-        if (quote != 0 and interp_depth == 0) {
-            if (ch == '\\') {
-                i += 1;
-            } else if (ch == '%' and i + 1 < src.len and src[i + 1] == '{') {
-                interp_depth = 1;
-                i += 1;
-            } else if (ch == quote) {
-                quote = 0;
-            }
-            continue;
-        }
-        if (interp_depth > 0) {
-            if (ch == '{') interp_depth += 1;
-            if (ch == '}') {
-                interp_depth -= 1;
-                continue;
-            }
-        } else if (ch == '\'' or ch == '"') {
-            quote = ch;
-            continue;
-        }
-        if (!isIdentChar(ch)) continue;
-        // The start of a name chain (`a.b.c`). A chain after `.` is a field of another value.
-        const chain_start = i;
-        var end = i;
-        while (end < src.len) {
-            if (isIdentChar(src[end])) {
-                end += 1;
-            } else if (src[end] == '.' and end + 1 < src.len and isIdentChar(src[end + 1])) {
-                end += 1;
-            } else break;
-        }
-        i = end - 1;
-        if (chain_start > 0 and src[chain_start - 1] == '.') continue;
-        var chain = src[chain_start..end];
-        if (end < src.len and src[end] == '(') {
+/// Whether the expression `node` reads the place `path` (`g`, `s.xs`), a part of it (`s.xs.len`), or a value that holds
+/// it (`s`). A different field (`s.n`) does not read it. A method call on a parent (`s.sum()`) can read it.
+fn mentionsPlace(path: *ast.Node, node: *ast.Node) bool {
+    switch (node.type()) {
+        .ident, .accessExpr => {
+            if (isNameChain(node)) return chainsOverlap(path, node);
+            const access = node.cast(.accessExpr);
+            return mentionsPlace(path, access.left) or
+                (access.right.type() != .ident and mentionsPlace(path, access.right));
+        },
+        .callExpr => {
             // The last name is a method. It can read every part of its receiver.
-            const dot = std.mem.lastIndexOfScalar(u8, chain, '.') orelse continue;
-            chain = chain[0..dot];
-        }
-        var chain_it = std.mem.splitScalar(u8, chain, '.');
-        var path_it = std.mem.splitScalar(u8, path, '.');
-        while (true) {
-            const chain_part = chain_it.next() orelse return true;
-            const path_part = path_it.next() orelse return true;
-            if (!std.mem.eql(u8, chain_part, path_part)) break;
-        }
+            const call = node.cast(.callExpr);
+            const read = switch (call.callee.type()) {
+                .ident => false,
+                .accessExpr => mentionsPlace(path, call.callee.cast(.accessExpr).left),
+                else => mentionsPlace(path, call.callee),
+            };
+            if (read) return true;
+            for (call.args.slice()) |arg| {
+                if (mentionsPlace(path, arg)) return true;
+            }
+            return false;
+        },
+        else => return cy.format.anyChild(node, path, mentionsPlace),
     }
-    return false;
 }
 
-test "mentionsPlace" {
-    try std.testing.expect(mentionsPlace("g.span()", "g"));
-    try std.testing.expect(mentionsPlace("g", "g"));
-    try std.testing.expect(!mentionsPlace("'a'.concat('1')", "a"));
-    try std.testing.expect(mentionsPlace("'n %{a.len()}'", "a"));
-    try std.testing.expect(!mentionsPlace("x.a + ab", "a"));
-    try std.testing.expect(!mentionsPlace("'it\\'s a'", "a"));
-    try std.testing.expect(!mentionsPlace("st.n", "st.xs"));
-    try std.testing.expect(mentionsPlace("st", "st.xs"));
-    try std.testing.expect(mentionsPlace("st.xs[1..]", "st.xs"));
-    try std.testing.expect(mentionsPlace("st.view()", "st.xs"));
-    try std.testing.expect(!mentionsPlace("st.other.span()", "st.xs"));
-    try std.testing.expect(!mentionsPlace("view()", "view"));
+/// Whether the node is a name or a name with fields (`a`, `a.b.c`).
+fn isNameChain(node: *ast.Node) bool {
+    var cur = node;
+    while (cur.type() == .accessExpr) {
+        if (cur.cast(.accessExpr).right.type() != .ident) return false;
+        cur = cur.cast(.accessExpr).left;
+    }
+    return cur.type() == .ident;
 }
 
-test "placePath" {
-    try std.testing.expectEqualStrings("g", placePath("(g)"));
-    try std.testing.expectEqualStrings("s.xs", placePath("s.xs"));
-    try std.testing.expectEqualStrings("p", placePath("p.*"));
-    try std.testing.expectEqualStrings("xs", placePath("xs[0].ys"));
+/// Whether two name chains start with the same names, up to the length of the shorter one.
+fn chainsOverlap(a: *ast.Node, b: *ast.Node) bool {
+    var a_buf: [8][]const u8 = undefined;
+    var b_buf: [8][]const u8 = undefined;
+    const a_names = chainNames(a, &a_buf);
+    const b_names = chainNames(b, &b_buf);
+    for (0..@min(a_names.len, b_names.len)) |i| {
+        if (!std.mem.eql(u8, a_names[i], b_names[i])) return false;
+    }
+    return true;
+}
+
+/// The names of a chain, from the first one on. The names that do not fit in `buf` are left out.
+fn chainNames(node: *ast.Node, buf: [][]const u8) []const []const u8 {
+    var last = node;
+    var len: usize = 0;
+    if (node.type() == .accessExpr) {
+        len = chainNames(node.cast(.accessExpr).left, buf).len;
+        last = node.cast(.accessExpr).right;
+    }
+    if (len < buf.len) {
+        buf[len] = last.cast(.ident).name.slice();
+        len += 1;
+    }
+    return buf[0..len];
 }
 
 /// Take-and-restore: prepares `place` as the receiver of a method call (`g.append(v)`, `g += v`, `s.xs.append(v)`). A
@@ -1255,11 +1558,14 @@ pub fn finishGlobalTake(c: *cy.Chunk, args: []const *ir.Expr, nodes: []const *as
     take.done = true;
     c.global_take = take;
 
-    const path = placePath(c.nodeString(node));
+    const path = placePath(c, node) orelse return;
     for (args, nodes) |arg, arg_n| {
         if (argReadsNoGlobal(arg)) continue;
-        if (mentionsPlace(c.nodeString(arg_n), path)) {
-            return c.reportErrorFmt("The method takes `{}` out while it runs, so this argument cannot read `{}`. Read it into a local first.", &.{v(c.nodeString(node)), v(path)}, arg_n);
+        if (mentionsPlace(path, arg_n)) {
+            const read_src = c.nodeString(path);
+            // The payload in `s.xs?.append(...)` has no name in the source.
+            const taken = if (node.type() == .opt_chain_ref) read_src else c.nodeString(node);
+            return c.reportErrorFmt("The method takes `{}` out while it runs, so this argument cannot read `{}`. Read it into a local first.", &.{v(taken), v(read_src)}, arg_n);
         }
     }
 }

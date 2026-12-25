@@ -275,7 +275,7 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
             if (arg_res.resType == .value and !arg_res.addressable) {
                 try sema_move.seqPush(c, &args[arg_idx], arg_res.owned, arg.node);
             } else {
-                try sema_move.seqPushTakeArg(c, &args[arg_idx], arg.node);
+                try sema_move.seqPushPlaceArg(c, args[0..arg_idx + 1], .{ .pre = pre_args, .end = end_args }, i, arg.node);
             }
             if (arg_idx == 0 and arg.type == .receiver and nargs > 1 and !c.place_trial and try sema_move.isPlaceThroughCall(c, args[0])) {
                 try sema_move.seqPushPlaceKeys(c, args[0], arg.node);
@@ -289,6 +289,7 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
     }
 
     try borrows.check(c, arg_idx);
+    try sema_move.seqSettleArgs(c, seq_start);
     // The place of the receiver is found after the arguments (`sema_move.seqPushPlaceKeys`).
     if (place_rec) try sema_move.seqFlush(c);
     if (pre_args.len > 0 and pre_args[0].type == .receiver and arg_idx > 1) {
@@ -666,11 +667,11 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
         {
             // The `^Dyn[T]` receiver is read before the arguments. An argument can replace it and free the object
             // (`h.s.grow(replace(&&h))`), so a copy holds the object then.
-            try sema_move.seqPushPlaceValue(c, &args[0], arg.node);
+            try sema_move.seqPushPlaceValue(c, args[0..1], .{ .pre = pre_args, .end = end_args }, i, arg.node);
         } else if (arg_res.resType == .value and !arg_res.addressable) {
             try sema_move.seqPush(c, &args[arg_idx], arg_res.owned, arg.node);
         } else {
-            try sema_move.seqPushTakeArg(c, &args[arg_idx], arg.node);
+            try sema_move.seqPushPlaceArg(c, args[0..arg_idx + 1], .{ .pre = pre_args, .end = end_args }, i, arg.node);
         }
         if (arg_idx == 0 and arg.type == .receiver and nargs > 1 and !c.place_trial and try sema_move.isPlaceThroughCall(c, args[0])) {
             try sema_move.seqPushPlaceKeys(c, args[0], arg.node);
@@ -680,6 +681,7 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
     }
 
     try borrows.check(c, arg_idx);
+    try sema_move.seqSettleArgs(c, seq_start);
     // The place of the receiver is found after the arguments (`sema_move.seqPushPlaceKeys`).
     if (place_rec) try sema_move.seqFlush(c);
     {
@@ -1941,6 +1943,11 @@ pub fn ownOrManageArg(c: *cy.Chunk, arg: sema.ExprResult, node: *ast.Node) !sema
 pub const CallArgs = struct {
     pre: []const Argument,
     end: []const *ast.Node,
+
+    /// The arguments after `idx` that are not analyzed yet.
+    pub fn after(self: CallArgs, idx: usize) []const *ast.Node {
+        return self.end[@min((idx + 1) -| self.pre.len, self.end.len)..];
+    }
 
     fn has(self: CallArgs, node: *ast.Node) bool {
         for (self.pre) |arg| {

@@ -36,6 +36,24 @@
   type `P`, found `P`.'뿐이었다. 이제 'The expected `P` is from an earlier input. `P` was declared again since. Declare
   or make again what has the earlier one.'이 붙는다.
 
+## 인자의 평가 순서와 소유권
+
+모두 0.5.16에도 있던 결함이다. 한 인자가 다른 인자나 불리는 함수를 바꾸는 호출에서만 드러난다.
+
+- `show(r, set(&&r))`처럼 뒤 인자가 `^T`나 함수 값 지역 변수를 바꾸면, 부른 함수가 해제된 객체를 읽었다. 이제 읽은
+  때의 객체를 넘기고 문장이 끝날 때 놓는다(N-211). 그래서 결과가 그 인자를 빌리는 `s := pick(r, set(&&r))`은 오류다:
+  'The result borrows from `r`, but a later argument of this call can replace `r`. Compute that argument in a statement
+  before this one.'
+- 뒤에 `?else`나 `if` 식 인자가 있으면 앞의 변수 · 필드 · 원소 · 전역 변수 인자가 바뀐 뒤의 값으로 넘어갔다. 이제 모든
+  인자를 차례대로 읽는다(N-212). `x := 1`일 때 `three(x, inc(&x), none_int() ?else 9)`는 `1 2 9`를 받는다. 전에는 `2 2
+  9`였다. 함수 포인터 변수를 부를 때도 함수를 인자보다 먼저 읽는다.
+- `t.go(rep(&&t))`처럼 인자가 `^Dyn[T]` 수신자를 바꾸는 호출의 인자 안에서 멈춘 fiber를 취소하면 객체가 샜다(N-213).
+- 리스트나 맵에서 꺼낸 함수 값을 바로 부를 때, 인자가 그 리스트를 바꾸면(`fs[0](set(&&fs))`) 프로그램이 죽었다.
+- `w := W{p=&&r}`처럼 `r`의 배타 빌림을 든 값을 `r`과 함께 넘기면(`show(r, w)`), 함수가 `w.p.*`에 대입한 뒤 해제된 `r`을
+  읽었다. 이제 함수가 받은 객체는 부르는 문장이 끝날 때까지 산다.
+- 전역 변수를 `?.`로 바꾸면서 인자로 다시 읽는 `g.xs?.append(g.xs.?.span())`은 이제 오류다: 'The method takes `g.xs` out
+  while it runs, so this argument cannot read `g.xs`. Read it into a local first.' 전에는 빈 리스트가 넘어갔다.
+
 ## 문서 사이트 개편과 대화형 tour
 
 - 문서 사이트에 첫 화면(`index.html`)이 생겼다. 매뉴얼은 `docs.html`이고, anchor가 붙은 옛 링크는 그리로 넘어간다.

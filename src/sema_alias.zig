@@ -2965,6 +2965,11 @@ fn checkNoLaterCall(c: *cy.Chunk, place: BorrowedPlace, proc: usize) !void {
 }
 
 fn reportUnheldPlace(c: *cy.Chunk, node: *ast.Node) anyerror {
+    if (node.type() == .ident) {
+        // The reference is in a local already. A later argument can replace it, so the call has a copy that ends with
+        // the statement (`sema_move.seqPushPlaceArg`).
+        return c.reportErrorFmt("The result borrows from `{}`, but a later argument of this call can replace `{}`. Compute that argument in a statement before this one.", &.{v(placeText(c, node)), v(placeText(c, node))}, node);
+    }
     return c.reportErrorFmt("`{}` borrows a place behind a reference that is read with a call or an index, and a local keeps the borrow. Keep the reference in a local first (`n := ...`), then borrow through it.", &.{v(placeText(c, node))}, node);
 }
 

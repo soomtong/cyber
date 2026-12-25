@@ -75,7 +75,7 @@
 - [for_fallible_iter](project_for_fallible_iter.md) — `for`: 실패할 수 있는 반복자
 - [result_if_unwrap](project_result_if_unwrap.md) [기각] — `!T`의 `if` 언랩은 넣지 않는다
 - [collection_expr](project_collection_expr.md) [기각] — 컬렉션 식(comprehension)은 넣지 않는다
-- [eval_order](project_eval_order.md) — 피연산자의 평가 순서
+- [eval_order](project_eval_order.md) — 피연산자의 평가 순서. 뒤 피연산자의 구문 트리를 미리 보고 바뀔 값을 쥔다(N-211 ~ N-213)
 - [main_error](project_main_error.md) — `main`이 돌려준 오류
 
 ## 컴파일러 · 컴파일 타임
@@ -89,7 +89,7 @@
 - [compile_alloc_failure](project_compile_alloc_failure.md) — 컴파일 단계의 할당 실패 처리
 - [mid_ir](project_mid_ir.md) [진행] — 중간 IR(MIR) 한 층: MLIR이 아니라 소유권을 아는 CFG IR. 계획 `docs/specs/2026-12-14-mid-ir-plan.md`. 2026-12-18 기본 경로, 2026-12-20 트리 경로 삭제(M5)
 - [mir_opt](project_mir_opt.md) — MIR 최적화 패스: 집합체 나누기 · 복사와 상수 전달 · 경계 검사 제거 · 분기 잇기, 지켜야 할 것(fuel · panic 순서 · `undef`), 하지 않는 일
-- [vm_fast_calls](project_vm_fast_calls.md) — trait · 함수 값 호출, 풀 할당, 참조 계수, 빌림 표시를 VM 명령으로. 옵션의 `str` · `^Dyn[T]`는 캡처로 옮긴다(`^T`는 왜 아닌지, N-211)
+- [vm_fast_calls](project_vm_fast_calls.md) — trait · 함수 값 호출, 풀 할당, 참조 계수, 빌림 표시를 VM 명령으로. 옵션의 `str` · `^Dyn[T]`는 캡처로 옮긴다(`^T`는 아직 아님)
 
 ## 런타임 · 동시성
 

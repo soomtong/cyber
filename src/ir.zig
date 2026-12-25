@@ -424,10 +424,14 @@ pub const ForRangeStmt = extern struct {
 };
 
 /// An entry of `Buffer.borrow_roots`. `read` is set when the local is a borrow or a pointer that was only read. Such a
-/// read can lead to a change of what the local points to, but not of the local.
+/// read can lead to a change of what the local points to, but not of the local. `replaces` is set when the local itself
+/// is borrowed with `&&x` or `*x`, and not a part of it or what it points to: only that can replace a reference.
+/// `shared` is set for a `&x` or `&x.a`, which cannot change a managed value.
 pub const BorrowRoot = struct {
     id: u8,
     read: bool = false,
+    replaces: bool = false,
+    shared: bool = false,
 };
 
 /// Whether a local of the type reaches its value through a borrow or a pointer.
@@ -904,7 +908,11 @@ pub const Buffer = struct {
         switch (code) {
             .call, .func_ptr => try self.reach(data.func),
             .address_of => if (rootLocal(data.expr)) |id| {
-                try self.borrow_roots.append(self.alloc, .{ .id = id });
+                try self.borrow_roots.append(self.alloc, .{
+                    .id = id,
+                    .replaces = data.expr.code == .local and type_.kind() != .borrow,
+                    .shared = type_.kind() == .borrow,
+                });
                 if (type_.kind() == .ex_borrow) try self.local_writes.append(self.alloc, id);
             },
             .local => if (isIndirectType(type_)) try self.borrow_roots.append(self.alloc, .{ .id = data.id, .read = true }),

@@ -1196,8 +1196,9 @@ pub const ListData = union {
 };
 
 /// The option of a `?.` chain. A hidden local holds the option (`is_ptr` false), or its address when the option is read
-/// in place (`is_ptr` true). `owner` is the local that the payload belongs to.
+/// in place (`is_ptr` true). `owner` is the local that the payload belongs to. `opt` is the source of the option.
 pub const OptChainFrame = struct {
+    opt: *cy.ast.Node,
     id: u32,
     is_ptr: bool,
     owner: ?u32,

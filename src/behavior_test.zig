@@ -398,6 +398,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/main_func_overload_error.cy");
     run.case("functions/eval_order.cy");
     run.case("functions/eval_order_place.cy");
+    run.case("functions/eval_order_flushed_arg.cy");
     run.case("functions/main_func_panic.cy");
     run.case("functions/main_func_error_panic.cy");
     run.case("functions/main_func_error_ret_panic.cy");
@@ -783,6 +784,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_trait_later_operand_panic.cy");
     run.case("memory/alias_trait_arg_order.cy");
     run.case("memory/option_capture_order.cy");
+    run.case("memory/arg_replaced_by_later_arg.cy");
+    run.case("memory/arg_replaced_by_later_arg_error.cy");
     run.case("memory/alias_trait_branch_args.cy");
     run.case("memory/alias_trait_scope_other_arg_panic.cy");
     run.case("memory/alias_trait_scope_value_error.cy");
@@ -1477,6 +1480,7 @@ fn test_concurrency(run: *Runner) void {
     run.case("concurrency/fiber_cancel_move.cy");
     run.case("concurrency/fiber_cancel_deinit.cy");
     run.case("concurrency/fiber_cancel_init_branch_result.cy");
+    run.case("concurrency/fiber_cancel_replaced_arg.cy");
     run.case("concurrency/fiber_cancel_deinit_suspend.cy");
     run.case("concurrency/fiber_cancel_deinit_panic.cy");
     run.case("concurrency/fiber_cancel_deinit_panic_vm.cy");
@@ -1709,6 +1713,8 @@ fn test_core(run: *Runner) void {
     run.case("core/Slice_append_assign_error.cy");
     run.case("core/Slice_append_decl_error.cy");
     run.case("core/Slice_global_take_arg_error.cy");
+    run.case("core/Slice_global_take_arg_chain_error.cy");
+    run.case("core/Slice_global_take_arg_paren_error.cy");
     run.case("core/Slice_append_other_assign_error.cy");
     run.case("core/Slice_in_place_names_other_types.cy");
     run.case("core/Slice_oob_panic.cy");

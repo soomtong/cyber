@@ -6,7 +6,7 @@
   정리 · Networking과 2026-12-24에 옮긴 0.5.15 항목)
 - 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정: `docs/dev-notes.md`
 - 결정: `docs/decisions/INDEX.md`
-- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-214, 머리에 열린 항목 현황)
+- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-216, 머리에 열린 항목 현황)
 
 ## 목표
 
@@ -117,11 +117,10 @@ Homebrew `soomtong/tap/cyber`). 기록은
   - `task verify`는 이 작업 때 약 9분이었다. 스파이크용 모델은 opencode · omp에서 `google/gemini-3.6-flash`만 됐다.
     opencode 무료 · OpenRouter `:free` · HF · cerebras는 키 만료 · 권한 · 결제로 실패했고, groq는 요청 크기를 넘었고,
     omp의 기본 cerebras 모델은 보관됐다. 유료일 수 있어(회당 약 $1) 쓰기 전에 사용자에게 알린다.
-- [ ] N-211(해제된 메모리 읽기, 0.5.16에도 있음): `^T`나 함수 값 지역 변수를 넘기면서 뒤 인자가 그것을 바꾸면
-  (`show(r, set(&&r))`) 부르기 전에 객체가 해제된다. 같은 자리의 N-212(앞의 정수 인자가 바뀐 값으로 넘어감) ·
-  N-213(취소 때 수신자 복사본의 누수)과 함께 `src/sema_move.zig`의 인자 대기 목록을 고친다. 한 번 고쳐 보고 회귀 때문에
-  뺀 안과 다음에 지킬 조건은 `project_vm_fast_calls.md`에 있다. 고치면 `if opt |f|`의 `^T` · 함수 값도 캡처로 옮길 수
-  있다(`call/closure` 약 절반).
+- [ ] `if opt |f|`의 `^T` · 함수 값도 캡처로 옮긴다(`sema_stmt.movesToCapture`, `call/closure` 약 절반). 막고 있던
+  N-211은 2026-12-25에 고쳤다(`project_eval_order.md` 끝 절). 함께 바꿀 것은 `project_vm_fast_calls.md`에 있다.
+- [ ] N-216(해제된 메모리 읽기, 전부터 있음): `^T`를 `&T` 매개변수로 넘기면서 `&&r`도 넘기는 `show(r, &&r)`를 배타성
+  검사(`sema_func.ArgBorrows`)가 놓친다. 재현은 `docs/study/repro/n216_auto_borrow_ref_arg.cy`.
 - [ ] N-214: 오버로드 함수에 호출이 든 `if` 식을 넘기면 첫 후보의 타입으로 오류가 난다.
 - [ ] borrow의 열린 구멍을 고친다. 코드는 아직 손대지 않았다. 목록과 재현 파일은 등록부
   `docs/study/10-findings-register.md`의 '빌림의 열린 구멍' 절에 있다. 2026-12-24에 문서를 다듬다가 등록한 셋부터 한다.

@@ -63,7 +63,7 @@
 - [`type X const:`의 멤버](docs/decisions/project_type_const_members.md) — 조회는 alias처럼, 메서드는 생성 타입만, 템플릿은 오류(F-272)
 - [`#` · `@` 표기](docs/decisions/project_sigils.md) — `symbol.usd`, hook 13개, intrinsic은 표준 모듈 이름으로
 - [열린 범위](docs/decisions/project_open_ranges.md) — `a[..n]`, 슬라이스 인덱스 전용
-- [평가 순서](docs/decisions/project_eval_order.md) — 왼쪽에서 오른쪽(F-98), `seqFlush`
+- [평가 순서](docs/decisions/project_eval_order.md) — 왼쪽에서 오른쪽(F-98), `seqFlush`. 뒤 인자가 바꿀 참조는 미리 쥔다(`seqHoldNow`, N-211)
 - [수 피연산자 대칭 변환](docs/decisions/project_number_operands.md) — `i * f` = `f * i`, 컴파일 타임 수 연산(F-206 · F-207)
 - [중간 IR(MIR)](docs/decisions/project_mid_ir.md) — MLIR 아님, 소유권을 아는 place 기반 CFG IR 한 층. 계획 `docs/specs/2026-12-14-mid-ir-plan.md`(2026-12-18 기본 경로, startup 예산 +10%로 조정. 2026-12-20 트리 경로 삭제(M5), 못 내리는 꼴은 내부 컴파일 오류)
 - [`sema.zig` 분할](docs/decisions/project_sema_split.md) — 13개 파일, 옛 이름은 `rg -n "fn name" src`

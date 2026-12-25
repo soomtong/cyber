@@ -945,7 +945,7 @@ fn semaInitRecord(c: *cy.Chunk, init_pairs: *cy.Sym, init_n: *ast.InitLit) !sema
             }
             // The key is evaluated before a statement that the value adds (`seqFlush`).
             const key_start = c.seq_pending.items.len;
-            try sema_move.seqPushValue(c, &key, kv.key);
+            try sema_move.seqPushValue(c, &key, &.{kv.value}, kv.key);
             var val = try c.semaExprCstr(kv.value, val_t);
             val = try sema_move.semaOwn(c, val, kv.value);
             try sema_move.seqSettle(c, key_start);

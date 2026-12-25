@@ -963,7 +963,9 @@ fn cancelPadApplies(c: *cy.Chunk) bool {
 pub fn semaCancelHoist(c: *cy.Chunk) !void {
     if (c.ir.seq_pending == 0 or !cancelPadApplies(c)) return;
     const depth = c.ir.stmtBlockStack.items.len;
-    for (c.seq_pending.items) |e| {
+    for (c.seq_pending.items) |*e| {
+        // The local of an overload candidate that did not match is gone.
+        sema_move.seqValidate(c, e);
         if (e.var_id != cy.NullId or e.depth != depth or e.proc_depth != c.semaProcs.items.len) continue;
         if (e.owned and e.orig.type.isManaged()) {
             return sema_move.seqFlush(c);
@@ -1100,10 +1102,11 @@ pub fn semaCallPtr(c: *cy.Chunk, func_: sema.ExprResult, sig: *sema.FuncSig, arg
     var func = func_;
     const seq_start = c.seq_pending.items.len;
     errdefer sema_move.seqPop(c, seq_start);
-    try sema_move.seqPushRes(c, &func, node);
+    try sema_move.seqPushValue(c, &func, args, node);
     _ = (try sema_func.matchFuncSig(c, sig, &.{}, args, ir_args, false, false, &match_err)) orelse {
         return sema_func.reportCallFuncMismatch(c, &.{}, args, "", sig, match_err, node);
     };
+    try sema_move.seqSettle(c, seq_start);
     sema_move.seqPop(c, seq_start);
     if (sig.extern_) {
         func.type.cast(.func_ptr).extern_is_called = true;
@@ -1122,8 +1125,12 @@ pub fn semaCallPtr(c: *cy.Chunk, func_: sema.ExprResult, sig: *sema.FuncSig, arg
 pub fn semaCallUnion(c: *cy.Chunk, func: sema.ExprResult, func_n: *ast.Node, sig: *sema.FuncSig, args: []*ast.Node, node: *ast.Node) !sema.ExprResult {
     try checkFuncValueRet(c, sig, node);
     var managed = try sema_move.semaManage(c, func, func_n);
-    const root: CalleeRoot = if (!managed.owned) calleeRoot(managed.ir) else .stable;
-    if (root == .changeable) managed = try holdCallee(c, managed, func_n);
+    var root: CalleeRoot = if (!managed.owned) calleeRoot(managed.ir) else .stable;
+    // The called function can replace it too, through an exclusive borrow that an argument or a fiber holds.
+    if (root == .changeable or (root == .local and (localBorrowedEx(c, root) or sema_move.laterMayReplace(c, managed.ir, args)))) {
+        managed = try holdCallee(c, managed, func_n);
+        root = .stable;
+    }
     const borrows_start = c.ir.borrow_roots.items.len;
 
     const ir_args = try c.ir.allocArray(*ir.Expr, args.len);
@@ -1223,7 +1230,8 @@ fn calleeRoot(expr: *ir.Expr) CalleeRoot {
             .case => cur = cur.cast(.case).child,
             .deref => {
                 const ptr = cur.cast(.deref).expr;
-                if (ptr.type.kind() == .borrow) return .stable;
+                // An element (`fs[0]`) is behind the borrow that `@index_addr` returns. An argument can replace the list.
+                if (ptr.type.kind() == .borrow and ptr.code != .call) return .stable;
                 return .changeable;
             },
             .local => return .{ .local = cur.cast(.local).id },
@@ -1233,18 +1241,22 @@ fn calleeRoot(expr: *ir.Expr) CalleeRoot {
     }
 }
 
-/// Whether the arguments analyzed since `start` can have changed the local `id`: they borrowed it
-/// (`ir.Buffer.borrow_roots`), or a borrow of it made before them is still live (`b := &&s; s.grow(set(b))`).
+/// Whether the arguments analyzed since `start` can have changed the local: one of them took an exclusive borrow of it or
+/// a pointer to it (`ir.Buffer.borrow_roots`). A callee is a managed value, which a shared borrow cannot change.
 fn localMayChange(c: *cy.Chunk, root: CalleeRoot, start: usize) bool {
     const id = switch (root) {
         .local => |id| id,
         else => return false,
     };
     for (c.ir.borrow_roots.items[start..]) |b| {
-        if (b.id == id and !b.read) return true;
+        if (b.id == id and !b.read and !b.shared) return true;
     }
-    const local = &c.varStack.items[c.proc().varStart + id];
-    return local.active_borrows > 0 or local.active_ex_borrows > 0;
+    return false;
+}
+
+/// Whether an exclusive borrow of the local that was made before the call is alive (`b := &&f; f(set(b))`).
+fn localBorrowedEx(c: *cy.Chunk, root: CalleeRoot) bool {
+    return c.varStack.items[c.proc().varStart + root.local].active_ex_borrows > 0;
 }
 
 pub fn semaCallFunc(c: *cy.Chunk, func: *cy.Func, args: []*ast.Node, node: *ast.Node) !sema.ExprResult {

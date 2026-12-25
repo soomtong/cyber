@@ -846,9 +846,9 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
             // The start is evaluated before the end and the step (`sema_move.seqSettle`).
             const seq_start = c.seq_pending.items.len;
             errdefer sema_move.seqPop(c, seq_start);
-            try sema_move.seqPushValue(c, &range_start, stmt.start);
+            try sema_move.seqPushValue(c, &range_start, &.{stmt.end}, stmt.start);
             var range_end = try c.semaExprCstr(stmt.end, range_start.type);
-            try sema_move.seqPushValue(c, &range_end, stmt.end);
+            try sema_move.seqPushValue(c, &range_end, if (stmt.step) |step| &.{step} else &.{}, stmt.end);
             const range_step = if (stmt.step) |step| try semaRangeStep(c, step, range_start.type) else null;
             try sema_move.seqSettle(c, seq_start);
             sema_move.seqPop(c, seq_start);

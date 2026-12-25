@@ -359,6 +359,55 @@ fn nodeSlice(value: anytype) []const *Node {
     }
 }
 
+/// Whether `f` is true for a node right below `node`. Every field of the node is walked, so a new kind of node or field
+/// cannot be missed (`checkOtherField`). `sema_move` uses it to look at an operand before it is analyzed.
+pub fn anyChild(node: *Node, ctx: anytype, comptime f: fn (@TypeOf(ctx), *Node) bool) bool {
+    @setEvalBranchQuota(100_000);
+    switch (node.type()) {
+        .null => return false,
+        .case_stmt => {
+            const case = node.cast(.case_stmt);
+            if (case.kind == .case) {
+                for (case.data.case.conds.slice()) |n| {
+                    if (f(ctx, n)) return true;
+                }
+                if (case.data.case.capture) |n| {
+                    if (f(ctx, n)) return true;
+                }
+            }
+            switch (case.body_kind) {
+                .block => for (case.body_data.block.slice()) |n| {
+                    if (f(ctx, n)) return true;
+                },
+                .expr => return f(ctx, case.body_data.expr),
+                .fallthrough => {},
+            }
+            return false;
+        },
+        inline else => |node_t| {
+            const T = ast.NodeData(node_t);
+            // A node type that the parser does not make.
+            if (T == void) return false;
+            const data = node.cast(node_t);
+            inline for (comptime @typeInfo(T).@"struct".field_names) |name| {
+                const FieldT = @FieldType(T, name);
+                switch (comptime fieldKind(FieldT)) {
+                    .node => if (f(ctx, @ptrCast(@field(data, name)))) return true,
+                    .opt_node => if (@field(data, name)) |n| {
+                        if (f(ctx, @ptrCast(n))) return true;
+                    },
+                    .nodes => for (nodeSlice(@field(data, name))) |n| {
+                        if (f(ctx, n)) return true;
+                    },
+                    .bytes, .scalar => {},
+                    .other => comptime checkOtherField(T, name, FieldT),
+                }
+            }
+            return false;
+        },
+    }
+}
+
 fn byteSlice(value: anytype) []const u8 {
     const T = @TypeOf(value);
     if (@typeInfo(T) == .pointer) {

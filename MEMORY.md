@@ -6,6 +6,7 @@
 
 - [Zig 0.17 업그레이드](docs/decisions/project_zig_017_upgrade.md) — Io · env · args 규칙, `vm.h` padding, 미참조 코드는 분석 안 됨
 - [`.zig-cache/o` 부분 정리 금지](docs/decisions/project_zig_cache_prune.md) — 산출물만 지우면 FileNotFound, `task clean`으로만
+- 구현 리뷰 서브에이전트는 `model: "fable"`로 띄운다(2026-12-26 사용자 권고)
 - [fork 릴리스와 CI](docs/decisions/project_fork_release_ci.md) — 태그 push 릴리스, 빌드 번호, 재태깅, 릴리스마다 기록, arm64 macOS job이 러너가 없어 취소되면 로컬 verify로 갈음
 - [로컬 VM 시험](docs/decisions/project_local_vm_test.md) — VMPal 골든 VM 복제본에서 `task vm:test OS=ubuntu|fedora|windows`, VMPal은 메인 PC에만, 원격 CI 대체 아님
 - [fork의 방향](docs/decisions/project_direction.md) — 스크립트 CLI · tars-agent 임베딩 · 백엔드 서버(개인 목표), 바이트코드 VM이 유일한 백엔드(C · LLVM · JIT 없음)
@@ -79,7 +80,7 @@
 - [레지스터 레코드 필드](docs/decisions/project_bc_register_fields.md) — 필드를 레지스터로, `and_64` opcode
 - [MIR 최적화 패스](docs/decisions/project_mir_opt.md) — 값 전달 · 다시 읽기 · 분기 잇기. fuel과 panic 순서를 지킨다
 - [VM 빠른 길](docs/decisions/project_vm_fast_calls.md) — trait · 함수 값 호출, 참조 계수, 빌림 표시를 명령으로
-- [다음 성능 계획](docs/specs/2026-12-25-perf-next-plan.md) — JIT 전에 std 기본 연산 → 참조 계수 쌍 지우기 → 컴파일 비용. 느린 벤치는 84 ~ 98%가 std 바이트코드. 1단계 끝(2026-12-25, 네 벤치 0.61배): 네이티브 str 비교 · int.parse · split · join, 슬라이스 grow는 바이트 이동. 2단계 1번 끝: `len()` · `s[i]` · `str_order`가 VM 명령(`gen_intrinsic`), scalar 아닌 인자(`^str`)는 호스트로, panic하는 명령은 `pushFCode`
+- [다음 성능 계획](docs/specs/2026-12-25-perf-next-plan.md) — JIT 전에 std 기본 연산 → 참조 계수 쌍 지우기 → 컴파일 비용. 느린 벤치는 84 ~ 98%가 std 바이트코드. 1단계 끝(2026-12-25, 네 벤치 0.61배): 네이티브 str 비교 · int.parse · split · join, 슬라이스 grow는 바이트 이동. 2단계 1번 끝: `len()` · `s[i]` · `str_order`가 VM 명령(`gen_intrinsic`), scalar 아닌 인자(`^str`)는 호스트로, panic하는 명령은 `pushFCode`. 2단계 2번 끝(2026-12-26): `mir_pair.elideStrCopies`가 `copy_str` · `dtor_str` 짝을 읽기 · 옮기기 · 힙 읽기 세 규칙으로 지움(네 벤치 명령 0.44배), 남은 쌍은 5번(매개변수 borrow)의 몫
 - [미리 컴파일한 바이트코드](docs/decisions/project_precompiled_bytecode.md) — [검토] 시작 시간만 이득, 1순위는 core · std 스냅숏
 
 ## 컬렉션 · 문자열 · 출력 · REPL

@@ -5,7 +5,7 @@ _ = str(Hidden{'x'})
 --cytest: error
 --CompileError: Cannot convert `Hidden` to `str`: its field is private. Read it with `.0` in the module that declares it.
 --
---core:5255:13:
+--core:5257:13:
 --            meta.error(why + 'Read it with `.0` in the module that declares it.')
 --            ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `str.@init[Hidden]` here:

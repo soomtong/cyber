@@ -4868,6 +4868,7 @@ type MapEntry[K Any, V Any]:
     key   K
     value V
 
+#[inline]
 fn AutoHash[K Any](key K) -> int:
     #if K == str:
         return Wyhash.hash(0, key.span())
@@ -4934,6 +4935,7 @@ fn AutoHash[K Any](key K) -> int:
                 #fix := 'Consider `HashMap` with your own hash function.'
                 meta.error(why + keys + fix)
 
+#[inline]
 fn AutoEq[K Any](a K, b K) -> bool:
     #if K == str:
         return a == b

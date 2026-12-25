@@ -113,6 +113,7 @@ fn test_syntax(run: *Runner) void {
     run.case("syntax/bracket_list_one_error.cy");
     run.case("control_flow/checked_index.cy");
     run.case("memory/reused_reads.cy");
+    run.case("memory/str_copy_elide.cy");
     run.case("control_flow/for_step_jump.cy");
     run.case("control_flow/checked_index_negative_panic.cy");
     run.case("control_flow/cmp_jump.cy");

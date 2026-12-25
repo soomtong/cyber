@@ -17,10 +17,10 @@ _ = b.f.?.resume()
 --@MainPath():7:5 entry:
 --    b.f = none
 --    ^
---core:7158:5 @fiber_entry[<FuncSig>]:
+--core:7160:5 @fiber_entry[<FuncSig>]:
 --    @call(func, &args)
 --    ^
---core:7097:34 Fiber.resume:
+--core:7099:34 Fiber.resume:
 --    return @bitCast(FiberStatus, @fiber_resume(self.state))
 --                                 ^
 --@MainPath():11:5 main:

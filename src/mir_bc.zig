@@ -23,6 +23,7 @@ const mir_opt = @import("mir_opt.zig");
 const mir_flow = @import("mir_flow.zig");
 const mir_load = @import("mir_load.zig");
 const mir_prop = @import("mir_prop.zig");
+const mir_pair = @import("mir_pair.zig");
 const inline_policy = @import("inline_policy.zig");
 const log = cy.log.scoped(.mir_bc);
 
@@ -82,6 +83,7 @@ fn optimize(alloc: std.mem.Allocator, body: *mir.Body, cache: *Cache) !void {
         // A test that the facts decide.
         if (try mir_flow.simplify(alloc, body, cache.prop.addressed.items, &cache.flow)) try body.buildSuccs();
     }
+    try mir_pair.elideStrCopies(alloc, body, &cache.pair);
     try mir_prop.removeDead(alloc, body, &cache.prop);
     try mir_flow.exitsLast(alloc, body, &cache.flow);
 }
@@ -262,6 +264,7 @@ pub const Cache = struct {
     flow: mir_flow.Lists = .{},
     prop: mir_prop.Lists = .{},
     load: mir_load.Lists = .{},
+    pair: mir_pair.Lists = .{},
     eligible: std.ArrayList(bool) = .empty,
     group: std.ArrayList(LocalId) = .empty,
     lead: std.ArrayList(LocalId) = .empty,
@@ -285,6 +288,7 @@ pub const Cache = struct {
         self.flow.deinit(alloc);
         self.prop.deinit(alloc);
         self.load.deinit(alloc);
+        self.pair.deinit(alloc);
         self.eligible.deinit(alloc);
         self.group.deinit(alloc);
         self.lead.deinit(alloc);

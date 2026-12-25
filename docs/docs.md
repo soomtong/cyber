@@ -11003,7 +11003,7 @@ There are two approaches to binding a C library:
 2. When embedding [`libcyber`](#libcyber), compiler hooks can bind VM or C functions with the host language.
 
 ### Runtime binding.
-An example can be found in [ffi.cy](https://github.com/fubark/cyber/blob/master/examples/ffi.cy).
+An example can be found in [ffi.cy](https://github.com/soomtong/cyber/blob/master/examples/ffi.cy).
 
 `#extern` bindings are resolved from a dynamic library upon program startup. An extern function is called through glue that is built into Cyber when its signature meets these conditions:
 * The parameters are integers, `bool`, pointers or `float`.
@@ -11095,7 +11095,7 @@ An `extern` global cannot be read in the initializer of another global, because 
 An `extern` global is bound once, to one address. A thread-local C variable such as `errno` does not fit that, because every thread would read the variable of the thread that bound it. Call the function that gives the variable of the calling thread instead (`lc.errno()` reads `__errno_location()` on Linux and `__error()` on macOS).
 
 ## cbindgen.cy
-[cbindgen.cy](https://github.com/fubark/cyber/blob/master/src/tools/cbindgen.cy) is a script that automatically generates bindings from a C header file. Some example bindings that were generated include: [Raylib](https://github.com/fubark/ray-cyber), [SDL3](https://github.com/fubark/cyber/blob/master/src/x/sdl), [Vulkan](https://github.com/fubark/cyber/blob/master/src/x/vk), and [LLVM](https://github.com/fubark/cyber/blob/master/src/tools/llvm.cy).
+[cbindgen.cy](https://github.com/soomtong/cyber/blob/master/src/tools/cbindgen.cy) is a script that automatically generates bindings from a C header file. Some example bindings that were generated include: [LLVM](https://github.com/soomtong/cyber/blob/master/src/tools/llvm.cy) and [MD4C](https://github.com/soomtong/cyber/blob/master/src/tools/md4c.cy). There is also [Raylib](https://github.com/fubark/ray-cyber), written for the original Cyber.
 
 # libcyber.
 

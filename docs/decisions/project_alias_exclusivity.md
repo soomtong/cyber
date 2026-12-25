@@ -1066,3 +1066,30 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
   - N-181: `h.hm[k] += 1`은 `hash`를 정의하고 메모리를 소유하는 키의 복사를 실행마다 하나씩 해제하지 않는다('Memory
     leak: 1 heap object ...'). 값의 필드(`h.hm[k].n += 1`)도 같다. 맵이 참조 뒤나 전역 변수에 있을 때만 그렇고, 지역
     변수인 맵, `str` 키, 문자열 리터럴로 만든 키(`K{s='a1'}`)는 괜찮다. `h.hm[k] = h.hm[k] + 1`은 새지 않는다.
+
+## 지역 변수의 `^T`를 `&T`로 빌려 줄 때 (2026-12-25, finding N-216)
+
+`^T`를 `&T` 자리에 주면 `sema_lit.semaFitTarget`이 비트 그대로 `&T`로 바꾼다. 이 변환이 빌림의 주인을 남기지 않아, 지역
+변수 `r`을 넘긴 `show(r, &&r)`와 `var o &T = r` 뒤의 `r = ...`이 배타성 검사를 피하고 해제된 객체를 읽었다.
+
+- 결정: 변환하는 참조가 지역 변수면 그 지역 변수를 주인으로 적고, 배타 빌림이 살아 있는지도 본다. `&r.*`와 같은 규칙이고
+  같은 오류가 난다.
+- 필드 · 원소 · 전역 변수 · 빌림 뒤의 `^T`는 그대로 둔다. 이 문서의 표시가 호출이나 변수의 수명 동안 참조를 쥐고 있어서,
+  자리를 바꿔도 객체가 산다. 정적 규칙까지 걸면 되던 프로그램(`put(self.r, &&self.k)`)이 막힌다.
+- 배타 빌림을 든 값을 인자로 만들면(`show(&r.*, V{p=&&r})`) `&&r`을 바로 넘긴 것처럼 다른 인자의 빌림과 견준다
+  (`ArgBorrows.checkMadeValue`, `sema_borrow.exOverlap`).
+  - 두 자리의 경로(필드, 상수나 변수 인덱스)를 뿌리 변수부터 비교한다(`PlacePath`). 한쪽이 다른 쪽의 앞부분이면
+    겹치고, 갈리면 겹치지 않는다. 갈린 뒤에 둘 다 `^T`를 지나면 같은 객체일 수 있어 겹친다고 본다.
+    `HashMap`의 두 키는 비교 함수가 같다고 볼 수 있어 상수라도 겹친다고 본다.
+  - 빌림의 복사본(`l2 := l`)은 원본과 같은 뿌리로 본다(`borrowAlias`).
+  - 변수에서 읽은 배타 빌림(`V{p=w}`)은 그 빌림을 거친 자리(`&w[0]`)하고만 겹친다. 다른 빌림과는 만들 때 견줬다.
+  - `if` 식이나 `?else`의 결과는 숨은 지역 변수라 자리를 모른다. 주인이 같으면 거부한다.
+- 리터럴 하나가 같은 자리의 배타 빌림과 다른 빌림을 함께 들면(`P{o=r, p=&&r}`) 오류다(`checkLiteralPart`). 확실히 겹칠
+  때만 막는다. `if` 식이 낀 리터럴은 놓친다(N-217). 거꾸로 `T{p=&xs[i], n=bump(&&i), q=&&xs[i]}`는 `i`가 사이에 바뀌어도
+  같은 원소로 보고 막는다.
+- `s.start(f, {r, V{p=&&r}})`의 배타 빌림도 센다.
+- 버린 안: 첫 필드 번호만 견주기. `emit(Out{p=&&self.bf.buf}, &self.bf.name)`처럼 맞는 프로그램을 막았다.
+- 버린 안: 지역 변수의 참조도 실행 때 쥐기. `f(r)`은 가장 흔한 호출이라 부를 때마다 참조 계수와 표시가 붙는다.
+- 테스트 `memory/ref_as_borrow`, `memory/ref_as_borrow_arg_error`, `memory/ref_as_borrow_local_error`,
+  `memory/ref_as_borrow_ex_value_error`, `memory/ref_as_borrow_ex_if_error`, `memory/ref_as_borrow_one_value_error`,
+  `memory/ref_as_borrow_through_error`, `memory/ref_as_borrow_copy_error`.

@@ -239,7 +239,8 @@ bc_gen은 지역 변수, 지역 변수의 필드, borrow 뒤의 자리(`p.*`, `&
 - 함수 포인터 지역 변수도 인자보다 먼저 읽는다(`f(swap(&&f))`는 옛 함수를 부른다).
 - `semaCancelHoist`는 버려진 오버로드 후보가 만든 `_seq`를 살아 있는 것으로 보았다. `seqValidate`를 먼저 부른다.
 - 원소로 읽은 함수 값(`fs[0](set(&&fs))`)은 `@index_addr`가 돌려준 빌림 뒤에 있어 바뀌지 않는 자리로 보았고, 해제된
-  닫힘을 불렀다. 이제 바뀔 수 있는 자리로 보고 쥔다(`sema_call.calleeRoot`).
+  닫힘을 불렀다. 이제 바뀔 수 있는 자리로 보고 쥔다(`sema_call.calleeRoot`). 호출이 돌려준 빌림의 필드
+  (`first(&hs).f(...)`)도 같다(`behindBorrow`).
 - 불리는 함수 값의 배타 빌림이 살아 있으면 인자를 보기 전에 쥔다. 공유 빌림은 함수 값을 바꿀 수 없어 보지 않는다.
 - 복사가 읽는 주소(`sema_copy`)는 바꾸는 빌림으로 세지 않는다. 세면 `^Dyn[T]`를 복사하는 `if` 식 뒤에 수신자를 늦게 쥐어
   내부 컴파일 오류가 났다.
@@ -263,7 +264,6 @@ bc_gen은 지역 변수, 지역 변수의 필드, borrow 뒤의 자리(`p.*`, `&
   call can replace `r`. Compute that argument in a statement before this one.'
 - 관리되는 전역 값 뒤에서 사용자 연산자나 `@get`이 멈추면(`G.s + (v + 2)`), 취소 때 복사본이 샐 수 있다. 이런 연산을
   모두 호출로 보면 흔한 문자열 비교에 복사가 붙는다.
-- `^T`를 `&T` 매개변수로 넘기면(`shr(r, &&r)`) 배타성 검사가 놓친다. 전부터 있던 구멍이고 N-216으로 등록했다.
 - 먼저 만든 원시 포인터(`p := *r; show(r, setp(p))`)는 보지 않는다. 원시 포인터는 빌림 검사 밖이다.
 
 테스트 `memory/arg_replaced_by_later_arg`(`_error`), `functions/eval_order_flushed_arg`,

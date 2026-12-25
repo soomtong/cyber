@@ -42,11 +42,12 @@ pub fn semaTupleInit(c: *cy.Chunk, type_: *cy.Type, fields: []const cy.types.Fie
             if (record_borrows and field.type.info.borrow_only) {
                 try c.scope_start_borrows.append(c.alloc, .{
                     .owner = sema_borrow.borrowOwner(c, arg),
-                    .ex = field.type.kind() == .ex_borrow,
+                    .ex = field.type.info.ex_borrow,
                     .node = lit.args.ptr[i],
                 });
             }
             arg = try sema_move.semaOwn(c, arg, lit.args.ptr[i]);
+            try sema_borrow.checkLiteralPart(c, args[0..i], arg.ir, lit.args.ptr[i]);
             args[i] = arg.ir;
             try sema_move.seqPush(c, &args[i], true, lit.args.ptr[i]);
         }
@@ -107,6 +108,7 @@ pub fn semaInitVector(c: *cy.Chunk, vector_t: *cy.types.Vector, init_n: *ast.Ini
             var arg = try c.semaExprTarget(arg_n, vector_t.elem_t);
             owner = try noteElemOwner(c, owner, vector_t.elem_t, arg);
             arg = try sema_move.semaOwn(c, arg, arg_n);
+            try sema_borrow.checkLiteralPart(c, args[0..i], arg.ir, arg_n);
             args[i] = arg.ir;
             try sema_move.seqPush(c, &args[i], true, arg_n);
         }
@@ -192,6 +194,7 @@ pub fn semaInitStruct(c: *cy.Chunk, struct_t: *cy.types.Struct, initializer: *as
                 owner = sema_borrow.shorterOwner(c, owner, sema_borrow.borrowOwner(c, arg));
             }
             arg = try sema_move.semaOwn(c, arg, item.node.?);
+            try sema_borrow.checkLiteralPart(c, ir_args[0..i], arg.ir, item.node.?);
             ir_args[i] = arg.ir;
             try sema_move.seqPush(c, &ir_args[i], true, item.node.?);
         }

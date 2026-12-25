@@ -785,6 +785,14 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_trait_arg_order.cy");
     run.case("memory/option_capture_order.cy");
     run.case("memory/arg_replaced_by_later_arg.cy");
+    run.case("memory/ref_as_borrow.cy");
+    run.case("memory/ref_as_borrow_arg_error.cy");
+    run.case("memory/ref_as_borrow_copy_error.cy");
+    run.case("memory/ref_as_borrow_ex_if_error.cy");
+    run.case("memory/ref_as_borrow_ex_value_error.cy");
+    run.case("memory/ref_as_borrow_local_error.cy");
+    run.case("memory/ref_as_borrow_one_value_error.cy");
+    run.case("memory/ref_as_borrow_through_error.cy");
     run.case("memory/arg_replaced_by_later_arg_error.cy");
     run.case("memory/alias_trait_branch_args.cy");
     run.case("memory/alias_trait_scope_other_arg_panic.cy");

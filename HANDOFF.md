@@ -6,7 +6,7 @@
   정리 · Networking과 2026-12-24에 옮긴 0.5.15 항목)
 - 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정: `docs/dev-notes.md`
 - 결정: `docs/decisions/INDEX.md`
-- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-216, 머리에 열린 항목 현황)
+- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-218, 머리에 열린 항목 현황)
 
 ## 목표
 
@@ -119,8 +119,10 @@ Homebrew `soomtong/tap/cyber`). 기록은
     omp의 기본 cerebras 모델은 보관됐다. 유료일 수 있어(회당 약 $1) 쓰기 전에 사용자에게 알린다.
 - [ ] `if opt |f|`의 `^T` · 함수 값도 캡처로 옮긴다(`sema_stmt.movesToCapture`, `call/closure` 약 절반). 막고 있던
   N-211은 2026-12-25에 고쳤다(`project_eval_order.md` 끝 절). 함께 바꿀 것은 `project_vm_fast_calls.md`에 있다.
-- [ ] N-216(해제된 메모리 읽기, 전부터 있음): `^T`를 `&T` 매개변수로 넘기면서 `&&r`도 넘기는 `show(r, &&r)`를 배타성
-  검사(`sema_func.ArgBorrows`)가 놓친다. 재현은 `docs/study/repro/n216_auto_borrow_ref_arg.cy`.
+- [ ] N-217(해제된 메모리 읽기, 전부터 있음): `P{o=r, p=if (c) &&r else &&q}`처럼 리터럴 하나가 `if` 식의 배타 빌림과
+  다른 빌림을 함께 들면 `sema_borrow.checkLiteralPart`가 놓친다. 재현은 `docs/study/repro/n217_literal_if_borrow.cy`.
+- [ ] N-218(해제된 메모리 읽기, 전부터 있음): 리스트를 자른 결과를 거친 빌림(`&xs[1..2][0][0]`)은 주인이 `xs`가 아니라
+  임시값이라 `&&xs[1]`과 함께 넘겨도 놓친다. 재현은 `docs/study/repro/n218_slice_shares_owner.cy`.
 - [ ] N-214: 오버로드 함수에 호출이 든 `if` 식을 넘기면 첫 후보의 타입으로 오류가 난다.
 - [ ] borrow의 열린 구멍을 고친다. 코드는 아직 손대지 않았다. 목록과 재현 파일은 등록부
   `docs/study/10-findings-register.md`의 '빌림의 열린 구멍' 절에 있다. 2026-12-24에 문서를 다듬다가 등록한 셋부터 한다.

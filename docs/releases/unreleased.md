@@ -54,6 +54,19 @@
 - 전역 변수를 `?.`로 바꾸면서 인자로 다시 읽는 `g.xs?.append(g.xs.?.span())`은 이제 오류다: 'The method takes `g.xs` out
   while it runs, so this argument cannot read `g.xs`. Read it into a local first.' 전에는 빈 리스트가 넘어갔다.
 
+## `^T`를 `&T`로 빌려 줄 때의 배타성 검사
+
+- 지역 변수 `r`에 든 `^T`를 `&T` 매개변수나 변수에 넘기면 이제 `&r.*`처럼 `r`의 빌림으로 센다(N-216). 빌림이 살아 있는
+  동안 `r`을 바꾸는 `show(r, &&r)`, `var o &T = r` 뒤의 `r = ...`은 오류다. 전에는 컴파일됐고 해제된 객체를 읽었다.
+  필드 · 원소 · 전역 변수에 든 `^T`는 호출 동안 참조를 쥐므로 그대로 된다.
+- 배타 빌림을 든 값을 만들면서 같은 자리의 빌림도 넘기는 `show(&f, Holder{r=&&f})`는 이제 오류다. 서로 다른 필드를
+  빌리는 `emit(Out{p=&&d.buf}, &d.name)`은 된다. `if` 식으로 고른 값은 어느 필드를 빌렸는지 모르므로 다른 필드의
+  빌림과 함께 넘길 수 없다. 갈래마다 따로 부른다.
+- 값 하나가 같은 자리의 배타 빌림과 다른 빌림을 함께 들 수 없다: 'Cannot keep an exclusive borrow and another borrow of
+  the same place in one value.'
+- 빌림을 돌려주는 함수의 결과에서 꺼낸 함수 값을 바로 부를 때(`first(&hs).f(clear(&&hs))`), 인자가 그 자리를 바꾸면
+  프로그램이 죽던 것을 고쳤다.
+
 ## 문서 사이트 개편과 대화형 tour
 
 - 문서 사이트에 첫 화면(`index.html`)이 생겼다. 매뉴얼은 `docs.html`이고, anchor가 붙은 옛 링크는 그리로 넘어간다.

@@ -5746,6 +5746,21 @@ fn append_to(elem &int, arr &&Array[int]):
 ```
 The same holds for a template function and a generic method (`fn f(%T type, r &T, b &&Array[T])`).
 
+A `^T` in a local that is given as a `&T` is a borrow of the local, like `&r.*`. The local cannot get another reference while the borrow is alive:
+```cy
+fn show(o &Foo, r &&^Foo):
+    r.* = ^Foo{}
+
+r := ^Foo{}
+show(r, &&r)
+--> error: Cannot pass an exclusive borrow of `r` together with another argument that borrows `r`.
+
+var o &Foo = r
+r = ^Foo{}
+--> error: This needs exclusive access to `r`, but another borrow of it is alive.
+print(o)
+```
+
 A borrow stored in a local ends after the last statement that names the local, as described above. A function, type, `const` or `global` that is declared later in the block does not count as such a statement. This is so even when its body names a local of the same name, because it cannot read the block's locals.
 
 An element of a span borrows what the span borrows, so it keeps the owner borrowed even after the span's last use:
@@ -5883,6 +5898,7 @@ print(f.xs.len())
 --> error: Cannot borrow `f` while an exclusive borrow of it is alive.
 h.r.grow()
 ```
+A call cannot get such a value together with a borrow of the same place either. `show(&f, Holder{r=&&f})` is an error like `show(&f, &&f)`. Borrows of different fields are allowed (`emit(Out{p=&&d.buf}, &d.name)`). One value cannot hold both borrows: 'Cannot keep an exclusive borrow and another borrow of the same place in one value.'
 
 A shared borrow gives no exclusive access to what is behind it. An exclusive borrow that is read through a shared borrow (`b.*` of `b := &r`, `self.r` in a `&Holder` method) cannot be passed on as `&&T`: 'Cannot use an exclusive borrow that is read through a shared borrow.'
 

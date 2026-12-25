@@ -576,7 +576,14 @@ pub fn semaFitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, no
                     // `&getg().*`. A local cannot keep the borrow then (N-19).
                     const held = try sema_move.semaManage(c, expr, node);
                     var res = try sema_expr.semaBitcast(c, held, target_t, node);
-                    if (held.ir != expr.ir) res.data.value.parent_local = held.recParentLocal();
+                    // A borrow of a local is checked like that of `&r.*`: the local must not be replaced while the
+                    // borrow is alive (N-216). The reference in a field, an element or a global is held at run time
+                    // (`sema_alias`), so replacing it is no conflict.
+                    if (held.ir.code == .local) {
+                        const id = held.recParentLocal().?;
+                        try sema_borrow.checkSharedBorrowOf(c, id, node);
+                        res.data.value.parent_local = id;
+                    }
                     return res;
                 }
             }

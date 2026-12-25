@@ -1222,7 +1222,7 @@ fn calleeRoot(expr: *ir.Expr) CalleeRoot {
             .field => {
                 cur = cur.cast(.field).rec;
                 switch (cur.type.kind()) {
-                    .borrow, .borrow_trait => return .stable,
+                    .borrow, .borrow_trait => return behindBorrow(cur),
                     .pointer, .ex_borrow => return .changeable,
                     else => {},
                 }
@@ -1230,15 +1230,23 @@ fn calleeRoot(expr: *ir.Expr) CalleeRoot {
             .case => cur = cur.cast(.case).child,
             .deref => {
                 const ptr = cur.cast(.deref).expr;
-                // An element (`fs[0]`) is behind the borrow that `@index_addr` returns. An argument can replace the list.
-                if (ptr.type.kind() == .borrow and ptr.code != .call) return .stable;
-                return .changeable;
+                return if (ptr.type.kind() == .borrow) behindBorrow(ptr) else .changeable;
             },
             .local => return .{ .local = cur.cast(.local).id },
             .global => return .changeable,
             else => return .stable,
         }
     }
+}
+
+/// The root of a callee behind the shared borrow `ptr`. A local or a field holds the borrow while the arguments are
+/// evaluated, so they cannot replace the callee. They can when a call returned the borrow: `fs[0]` (`@index_addr`),
+/// `first(&hs).f`.
+fn behindBorrow(ptr: *ir.Expr) CalleeRoot {
+    return switch (ptr.code) {
+        .local, .captured, .field => .stable,
+        else => .changeable,
+    };
 }
 
 /// Whether the arguments analyzed since `start` can have changed the local: one of them took an exclusive borrow of it or

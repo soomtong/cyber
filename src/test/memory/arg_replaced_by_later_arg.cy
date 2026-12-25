@@ -175,6 +175,24 @@ fn elements():
 elements()
 check('d1 d1 d2 205 d200 6 d5 ')
 
+-- Or in a field of what a call returns a borrow of.
+type Handler:
+    f Func[fn(int) -> int]
+
+fn firstOf(scope hs &[]Handler) -> scope &Handler:
+    return &hs[0]
+
+fn setHandlers(hs &&[]Handler, id int) -> int:
+    hs.* = {Handler{f=adder(id)}}
+    return id
+
+fn returned():
+    hs := []Handler{Handler{f=adder(200)}}
+    log += '%{firstOf(&hs).f(setHandlers(&&hs, 5))} '
+    log += '%{hs[0].f(setHandlers(&&hs, 7))} '
+returned()
+check('205 d200 12 d5 d7 ')
+
 -- The function itself replaces the reference, through a value that holds an exclusive borrow of it.
 type View:
     p &&^Res

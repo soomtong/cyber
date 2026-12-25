@@ -1434,6 +1434,283 @@ fn borrowFieldsDisjoint(a: u16, b: u16) bool {
     return a < sema.borrow_field_whole and b < sema.borrow_field_whole and a != b;
 }
 
+/// Whether two borrows can point into the same memory. `maybe` is for a borrow whose place is not known, or for two
+/// elements of a list whose indexes can be equal.
+pub const Overlap = enum { apart, maybe, yes };
+
+/// Whether an exclusive borrow in the value `ex` overlaps a borrow in the value `other`. Both can be a borrow or a value
+/// that holds some (`W{p=&&r}`).
+pub fn exOverlap(c: *cy.Chunk, ex: *ir.Expr, other: *ir.Expr) Overlap {
+    switch (ex.code) {
+        .init => {
+            const init = ex.cast(.init);
+            var res: Overlap = .apart;
+            for (init.args[0..init.nargs]) |part| {
+                if (part.type.info.ex_borrow) res = worse(res, exOverlap(c, part, other));
+            }
+            return res;
+        },
+        .init_case => return exOverlap(c, ex.cast(.init_case).child, other),
+        .address_of => return placeOverlap(c, ex.cast(.address_of).expr, false, other),
+        .call => {
+            // The result of a call holds what its `scope` argument holds.
+            const arg = scopeArg(ex) orelse return .maybe;
+            return if (arg.type.info.ex_borrow) somewhereIn(exOverlap(c, arg, other)) else .maybe;
+        },
+        // Read from a variable. The borrow was checked against the others of its owner when it was made, but not against
+        // a borrow that was made through it since (`show(&w[0], W{p=w})`).
+        .local, .field, .deref, .captured => return placeOverlap(c, ex, true, other),
+        else => return .maybe,
+    }
+}
+
+fn worse(a: Overlap, b: Overlap) Overlap {
+    return if (@intFromEnum(a) > @intFromEnum(b)) a else b;
+}
+
+/// The overlap with a borrow that points somewhere into the place that was compared.
+fn somewhereIn(res: Overlap) Overlap {
+    return if (res == .yes) .maybe else res;
+}
+
+/// Whether exclusive access to `place` overlaps a borrow in the value `other`. With `held`, `place` is not borrowed
+/// itself but holds an exclusive borrow (`pathOverlap`).
+fn placeOverlap(c: *cy.Chunk, place: *ir.Expr, held: bool, other: *ir.Expr) Overlap {
+    switch (other.code) {
+        .init => {
+            const init = other.cast(.init);
+            var res: Overlap = .apart;
+            for (init.args[0..init.nargs]) |part| {
+                if (isHeldBorrowType(part.type)) res = worse(res, placeOverlap(c, place, held, part));
+            }
+            return res;
+        },
+        .init_case => return placeOverlap(c, place, held, other.cast(.init_case).child),
+        .trait => return placeOverlap(c, place, held, other.cast(.trait).ref),
+        .call => {
+            // The result points into what the `scope` argument borrows, but not where.
+            const arg = scopeArg(other) orelse return .maybe;
+            return somewhereIn(placeOverlap(c, place, held, arg));
+        },
+        .address_of => return pathOverlap(c, place, held, other.cast(.address_of).expr),
+        // A `^T` lent as a `&T`: the target is freed when the reference is replaced.
+        .bitcast => {
+            const child = other.cast(.bitcast).expr;
+            return if (child.type.isRefPointer()) pathOverlap(c, place, held, child) else placeOverlap(c, place, held, child);
+        },
+        .local, .field, .deref, .captured => return pathOverlap(c, place, held, other),
+        else => return .maybe,
+    }
+}
+
+/// The argument that the borrow in the result of a call comes from, or null when the function names none.
+fn scopeArg(expr: *ir.Expr) ?*ir.Expr {
+    const call = expr.cast(.call);
+    const idx = call.func.sig.scope_param_idx;
+    return if (idx == cy.NullU8 or idx >= call.numArgs) null else call.args[idx];
+}
+
+/// The way from a variable to a place in it, in reverse order.
+const PlacePath = struct {
+    const cap = 16;
+    const Step = union(enum) {
+        field: u32,
+        /// The way goes through a `^T`.
+        ref,
+        /// The way goes through a `&&T`.
+        ex_borrow,
+        /// An element at a constant index, at the value of a local, or at another index or key.
+        const_index: u64,
+        local_index: u8,
+        index,
+
+        fn isIndex(self: Step) bool {
+            return switch (self) {
+                .const_index, .local_index, .index => true,
+                .field, .ref, .ex_borrow => false,
+            };
+        }
+    };
+
+    root: *ir.Expr,
+    steps: [cap]Step,
+    len: usize,
+    /// Whether the place is somewhere in the place that the steps lead to, and whether the way there goes through a
+    /// `^T`.
+    inside: bool,
+    inside_ref: bool,
+
+    /// Returns null for a place that is not found from its source.
+    fn init(c: *cy.Chunk, place: *ir.Expr) ?PlacePath {
+        var self: PlacePath = .{ .root = place, .steps = undefined, .len = 0, .inside = false, .inside_ref = false };
+        var cur = place;
+        while (true) {
+            if (self.len + 2 > cap) return null;
+            switch (cur.code) {
+                .address_of => cur = cur.cast(.address_of).expr,
+                .field => {
+                    self.push(.{ .field = cur.cast(.field).idx });
+                    cur = cur.cast(.field).rec;
+                    if (!self.pushPointer(cur.type)) return null;
+                },
+                .deref => {
+                    cur = cur.cast(.deref).expr;
+                    if (!self.pushPointer(cur.type)) return null;
+                },
+                .bitcast => {
+                    cur = cur.cast(.bitcast).expr;
+                    if (!self.pushPointer(cur.type)) return null;
+                },
+                .call => {
+                    const arg = scopeArg(cur) orelse return null;
+                    const func = cur.cast(.call).func;
+                    const decl = func.decl orelse return null;
+                    if (std.mem.eql(u8, func.name(), "@index_addr") and c.compiler.chunks.items[decl.src()].is_builtin) {
+                        const args = cur.cast(.call).args[0..cur.cast(.call).numArgs];
+                        // The equality function of a `HashMap` can take two keys for the same one.
+                        const by_value = !arg.type.getBaseType().isInstanceOf(c.sema.hash_map_tmpl);
+                        self.push(if (args.len == 2 and by_value) indexStep(args[1]) else .index);
+                    } else {
+                        // The result can point to any part of the argument, so the steps after it say nothing.
+                        self.cut();
+                    }
+                    if (!self.pushPointer(arg.type)) return null;
+                    cur = arg;
+                },
+                .unwrap_addr => {
+                    // Another case of the choice can be in the same memory.
+                    self.cut();
+                    cur = cur.cast(.unwrap_addr).choice;
+                },
+                .local, .captured => {
+                    self.root = cur;
+                    return self;
+                },
+                else => return null,
+            }
+        }
+    }
+
+    fn indexStep(idx: *ir.Expr) Step {
+        return switch (idx.code) {
+            .const64 => .{ .const_index = idx.cast(.const64).val },
+            .local => .{ .local_index = idx.cast(.local).id },
+            else => .index,
+        };
+    }
+
+    fn cut(self: *PlacePath) void {
+        self.inside_ref = self.passesRef(0);
+        self.len = 0;
+        self.inside = true;
+    }
+
+    fn push(self: *PlacePath, new: Step) void {
+        self.steps[self.len] = new;
+        self.len += 1;
+    }
+
+    /// Notes that the way goes through a value of the type `t`. Returns false for a raw pointer.
+    fn pushPointer(self: *PlacePath, t: *cy.Type) bool {
+        switch (t.kind()) {
+            .pointer => {
+                if (!t.isRefPointer()) return false;
+                self.push(.ref);
+            },
+            .ex_borrow => self.push(.ex_borrow),
+            else => {},
+        }
+        return true;
+    }
+
+    fn step(self: *const PlacePath, idx: usize) Step {
+        return self.steps[self.len - 1 - idx];
+    }
+
+    fn passesRef(self: *const PlacePath, from: usize) bool {
+        for (self.steps[0 .. self.len - from]) |s| {
+            if (s == .ref) return true;
+        }
+        return self.inside_ref;
+    }
+};
+
+/// Whether exclusive access to the place `a` overlaps the place `b`: one of them is in the other. With `held`,
+/// `a` is a value that holds an exclusive borrow (`w` of `w W`). It gives access to what `b` reaches through a borrow in
+/// it (`&w.p[0]`), but not to the rest of the value (`&w.name`).
+fn pathOverlap(c: *cy.Chunk, a: *ir.Expr, held: bool, b: *ir.Expr) Overlap {
+    const pa = PlacePath.init(c, a) orelse return .maybe;
+    const pb = PlacePath.init(c, b) orelse return .maybe;
+    // A copy of a borrow (`l2 := l`) points where the borrow points.
+    const same_root = pa.root.code == pb.root.code and if (pa.root.code == .local)
+        borrowAlias(c, rootLocal(c, pa.root)) == borrowAlias(c, rootLocal(c, pb.root))
+    else
+        pa.root.cast(.captured).idx == pb.root.cast(.captured).idx;
+    if (!same_root) {
+        // A borrow in another variable was checked when `a` was borrowed.
+        return if (isVariablePlace(c, pa.root) and isVariablePlace(c, pb.root)) .apart else .maybe;
+    }
+    var i: usize = 0;
+    var ref = false;
+    var res: Overlap = if (pa.inside or pb.inside) .maybe else .yes;
+    while (i < pa.len and i < pb.len) : (i += 1) {
+        const sa = pa.step(i);
+        const sb = pb.step(i);
+        if (std.meta.eql(sa, sb)) {
+            if (sa == .index) res = .maybe;
+            if (sa == .ref) ref = true;
+            continue;
+        }
+        if (sa.isIndex() and sb.isIndex() and !(sa == .const_index and sb == .const_index)) {
+            res = .maybe;
+            continue;
+        }
+        // Two references can have the same target, and a reference can lead back to an object on the way.
+        const ref_a = pa.passesRef(i);
+        const ref_b = pb.passesRef(i);
+        return if ((ref_a and ref_b) or (ref and (ref_a or ref_b))) .maybe else .apart;
+    }
+    if (held and a.type.kind() != .ex_borrow and i == pa.len and !pb.inside) {
+        while (i < pb.len) : (i += 1) {
+            if (pb.step(i) == .ex_borrow) return res;
+        }
+        return .apart;
+    }
+    return res;
+}
+
+fn rootLocal(c: *cy.Chunk, root: *ir.Expr) sema.LocalId {
+    return @intCast(c.proc().varStart + root.cast(.local).id);
+}
+
+/// Whether `expr` reads a variable of the source or a part of one, and not a hidden local, which can hold a value that
+/// was made in this statement (the result of an `if` expression, a temporary).
+fn isVariablePlace(c: *cy.Chunk, expr: *ir.Expr) bool {
+    var cur = expr;
+    while (true) switch (cur.code) {
+        .field => cur = cur.cast(.field).rec,
+        .deref => cur = cur.cast(.deref).expr,
+        .address_of => cur = cur.cast(.address_of).expr,
+        .captured => return true,
+        .local => return !c.varStack.items[rootLocal(c, cur)].inner.local.hidden,
+        else => return false,
+    };
+}
+
+/// Checks the value of a field or an element of a literal against the ones before it (`parts`). A function that gets
+/// the literal can free through an exclusive borrow what another borrow in it points to (`P{o=&r.*, p=&&r}`).
+pub fn checkLiteralPart(c: *cy.Chunk, parts: []const *ir.Expr, part: *ir.Expr, node: *ast.Node) !void {
+    if (!isHeldBorrowType(part.type)) return;
+    for (parts) |prev| {
+        if (!isHeldBorrowType(prev.type)) continue;
+        if ((part.type.info.ex_borrow and exOverlap(c, part, prev) == .yes) or
+            (prev.type.info.ex_borrow and exOverlap(c, prev, part) == .yes))
+        {
+            return c.reportError("Cannot keep an exclusive borrow and another borrow of the same place in one value.", node);
+        }
+    }
+}
+
 /// Whether the local is a borrow itself (`r := &&f`), not a value that contains borrows.
 pub fn isBorrowLocal(c: *cy.Chunk, local: sema.LocalId) bool {
     return switch (c.varStack.items[local].decl_t.kind()) {

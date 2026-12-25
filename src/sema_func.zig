@@ -920,9 +920,9 @@ const ArgBorrows = struct {
     fn check(self: *const ArgBorrows, c: *cy.Chunk, nargs: u32) !void {
         for (0..nargs) |i| {
             if (!self.ex[i]) {
-                if (self.ex_via[i]) |via| {
-                    try sema_borrow.checkExclusiveBorrowOfField(c, via, self.ex_field[i], false, self.nodes[i]);
-                }
+                const via = self.ex_via[i] orelse continue;
+                try sema_borrow.checkExclusiveBorrowOfField(c, via, self.ex_field[i], false, self.nodes[i]);
+                try self.checkMadeValue(c, i, nargs);
                 continue;
             }
             // The callee can change the value, so no other local can hold a borrow of it. An exclusive borrow that is
@@ -944,6 +944,28 @@ const ArgBorrows = struct {
                         return c.reportErrorFmt("Cannot pass an exclusive borrow of `{}` together with another argument that borrows `{}`.", &.{v(name), v(name)}, self.nodes[i]);
                     }
                 }
+            }
+        }
+    }
+
+    /// Checks argument `i`, a value that holds an exclusive borrow (`show(r, W{p=&&r})`), against the borrows in the
+    /// other arguments. It gives the function the same access as the borrow. A `^T` that is given by value is held for
+    /// the call instead (`sema_move.seqPushPlaceArg`).
+    fn checkMadeValue(self: *const ArgBorrows, c: *cy.Chunk, i: usize, nargs: u32) !void {
+        const owner = self.owners[i] orelse return;
+        var k: u32 = self.pending_start[i];
+        var cur: ?sema.LocalId = owner;
+        while (cur) |o| : ({
+            cur = nextArgOwner(c, self.pending_end[i], &k);
+        }) {
+            for (0..nargs) |j| {
+                if (j == i or !self.added[j]) continue;
+                const other = self.results[j];
+                if (!sema_borrow.isHeldBorrowType(other.type)) continue;
+                if (!argBorrowsOwner(c, self.owners[j], self.pending_start[j], self.pending_end[j], o)) continue;
+                if (sema_borrow.exOverlap(c, self.results[i].ir, other.ir) == .apart) continue;
+                const name = c.varStack.items[o].name();
+                return c.reportErrorFmt("Cannot pass an exclusive borrow of `{}` together with another argument that borrows `{}`.", &.{v(name), v(name)}, self.nodes[i]);
             }
         }
     }

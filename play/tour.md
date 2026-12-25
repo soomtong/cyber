@@ -201,7 +201,7 @@ print(parts.join(','))
 `Map[K, V]` maps keys to values. In a literal, a bare name is a string key.
 
 ```cy
-ages := Map[str, int]{ann=31, bob=25}
+ages := Map[str, int]{ann: 31, bob: 25}
 ages['cy'] = 3
 print(ages['ann'])              --> 31
 print(ages.contains('dan'))     --> false
@@ -527,7 +527,7 @@ print(apply_all(6000, rules))
 
 The next steps model a small domain, a shop that takes orders, with types. The aim is code that reads like the words of the people who run the shop, and types that do not let a wrong value in.
 
-`type Name:` declares a struct with one field per line. It is an "and" type: an order line is a product and a quantity and a unit price. A value is made with `Name{field=value}`, and a field can have a default.
+`type Name:` declares a struct with one field per line. It is an "and" type: an order line is a product and a quantity and a unit price. A value is made with `Name{field: value}`, and a field can have a default.
 
 ```cy
 type Line:
@@ -556,7 +556,7 @@ fn (&Line) total() -> int:
 fn with_qty(line Line, qty int) -> Line:
     return line
 
-a := Line{product='W1', unit=250}
+a := Line{product: 'W1', unit: 250}
 b := with_qty(a, 5)
 print('%{a.qty} %{b.qty}')
 print(b.total())
@@ -572,9 +572,9 @@ fn (&Line) total() -> int:
     return self.qty * self.unit
 
 fn with_qty(line Line, qty int) -> Line:
-    return Line{product=line.product, qty=qty, unit=line.unit}
+    return Line{product: line.product, qty: qty, unit: line.unit}
 
-a := Line{product='W1', unit=250}
+a := Line{product: 'W1', unit: 250}
 b := with_qty(a, 5)
 print('%{a.qty} %{b.qty}')
 print(b.total())
@@ -600,7 +600,7 @@ type Card:
     last4 str
 ```
 
-A value is made by naming the case: `Payment.card({brand='Visa', last4='4242'})`. Where the type is known, the short form `.cash` is enough.
+A value is made by naming the case: `Payment.card({brand: 'Visa', last4: '4242'})`. Where the type is known, the short form `.cash` is enough.
 
 A `switch` on a choice captures the payload between bars. It must cover every case, or have an `else`. When the shop starts to take a new kind of payment, you add a case, and the compiler points at each `switch` that does not handle it yet.
 
@@ -628,7 +628,7 @@ fn describe(p Payment) -> str:
             return 'voucher %{code}'
 
 print(describe(.cash))
-print(describe(Payment.card({brand='Visa', last4='4242'})))
+print(describe(Payment.card({brand: 'Visa', last4: '4242'})))
 print(describe(Payment.transfer('Acme Bank')))
 ```
 
@@ -655,7 +655,7 @@ fn describe(p Payment) -> str:
             return 'transfer from %{bank}'
 
 print(describe(.cash))
-print(describe(Payment.card({brand='Visa', last4='4242'})))
+print(describe(Payment.card({brand: 'Visa', last4: '4242'})))
 print(describe(Payment.transfer('Acme Bank')))
 ```
 
@@ -903,8 +903,8 @@ fn (&Rect) area() -> float:
 fn describe(s &Dyn[Shape]):
     print('area %{s.area()}')
 
-c := Circle{r=2}
-r := Rect{w=2, h=3}
+c := Circle{r: 2}
+r := Rect{w: 2, h: 3}
 describe(&c)
 describe(&r)
 ```
@@ -931,8 +931,8 @@ fn (&Rect) area() -> float:
 fn describe(s &Dyn[Shape]):
     print('area %{s.area()}')
 
-c := Circle{r=2}
-r := Rect{w=2, h=3}
+c := Circle{r: 2}
+r := Rect{w: 2, h: 3}
 describe(&c)
 describe(&r)
 ```
@@ -1067,9 +1067,9 @@ fn check_qty(n int) -> OrderError!int:
 
 fn validate(customer, product str, qty int) -> OrderError!Order:
     return Order{
-        customer = check_customer(customer)!,
-        product  = check_product(product)!,
-        qty      = qty,
+        customer: check_customer(customer)!,
+        product: check_product(product)!,
+        qty: qty,
     }
 
 fn explain(e OrderError) -> str:
@@ -1118,9 +1118,9 @@ fn check_qty(n int) -> OrderError!int:
 
 fn validate(customer, product str, qty int) -> OrderError!Order:
     return Order{
-        customer = check_customer(customer)!,
-        product  = check_product(product)!,
-        qty      = check_qty(qty)!,
+        customer: check_customer(customer)!,
+        product: check_product(product)!,
+        qty: check_qty(qty)!,
     }
 
 fn explain(e OrderError) -> str:
@@ -1245,8 +1245,8 @@ fn test_price(code str) -> ?Cents:
         else => none
 
 fake := Deps{
-    price_of = test_price,
-    in_stock = |code, qty| qty <= 5,
+    price_of: test_price,
+    in_stock: |code, qty| qty <= 5,
 }
 
 fn show(deps Deps, code str, qty int):
@@ -1285,8 +1285,8 @@ fn test_price(code str) -> ?Cents:
         else => none
 
 fake := Deps{
-    price_of = test_price,
-    in_stock = |code, qty| qty <= 5,
+    price_of: test_price,
+    in_stock: |code, qty| qty <= 5,
 }
 
 fn show(deps Deps, code str, qty int):
@@ -1318,7 +1318,7 @@ A struct is a value. Assigning it copies it, as an earlier step showed. To share
 type Counter:
     n int
 
-a := ^Counter{n=1}      -- a reference to a Counter on the heap
+a := ^Counter{n: 1}      -- a reference to a Counter on the heap
 b := a                  -- the same Counter
 b.n += 1
 print(a.n)              --> 2
@@ -1339,7 +1339,7 @@ type Stats:
 fn visit(s Stats):
     s.visits += 1
 
-stats := Stats{visits=0}
+stats := Stats{visits: 0}
 visit(stats)
 visit(stats)
 visit(stats)
@@ -1353,7 +1353,7 @@ type Stats:
 fn visit(s ^Stats):
     s.visits += 1
 
-stats := ^Stats{visits=0}
+stats := ^Stats{visits: 0}
 visit(stats)
 visit(stats)
 visit(stats)
@@ -1524,14 +1524,14 @@ fn validate(o Unvalidated) -> OrderError!Validated:
     for o.lines |l|:
         if l.qty < 1:
             return .BadQuantity
-    return Validated{customer=o.customer.trim(), lines=o.lines}
+    return Validated{customer: o.customer.trim(), lines: o.lines}
 
 fn price(price_of fn(str) -> ?Cents, o Validated) -> OrderError!Priced:
     total := Cents{0}
     for o.lines |l|:
         unit := price_of(l.code) ?else return .UnknownProduct
         total = total + Cents{unit.0 * l.qty}
-    return Priced{customer=o.customer, total=total}
+    return Priced{customer: o.customer, total: total}
 
 fn receipt(o Priced) -> str:
     return '%{o.customer} pays %{o.total.0} cents'
@@ -1546,15 +1546,15 @@ fn catalog(code str) -> ?Cents:
         else => none
 
 fn run(customer str, lines []Line):
-    msg := place_order(catalog, Unvalidated{customer=customer, lines=lines}) !else |e|:
+    msg := place_order(catalog, Unvalidated{customer: customer, lines: lines}) !else |e|:
         print('rejected: %{e}')
         return
     print(msg)
 
-run('Ann', {Line{code='W1', qty=2}, Line{code='G1', qty=1}})
-run('  ', {Line{code='W1', qty=1}})
-run('Bob', {Line{code='X9', qty=1}})
-run('Cy', {Line{code='W1', qty=0}})
+run('Ann', {Line{code: 'W1', qty: 2}, Line{code: 'G1', qty: 1}})
+run('  ', {Line{code: 'W1', qty: 1}})
+run('Bob', {Line{code: 'X9', qty: 1}})
+run('Cy', {Line{code: 'W1', qty: 0}})
 ```
 
 ```cy solution
@@ -1588,14 +1588,14 @@ fn validate(o Unvalidated) -> OrderError!Validated:
     for o.lines |l|:
         if l.qty < 1:
             return .BadQuantity
-    return Validated{customer=o.customer.trim(), lines=o.lines}
+    return Validated{customer: o.customer.trim(), lines: o.lines}
 
 fn price(price_of fn(str) -> ?Cents, o Validated) -> OrderError!Priced:
     total := Cents{0}
     for o.lines |l|:
         unit := price_of(l.code) ?else return .UnknownProduct
         total = total + Cents{unit.0 * l.qty}
-    return Priced{customer=o.customer, total=total}
+    return Priced{customer: o.customer, total: total}
 
 fn receipt(o Priced) -> str:
     return '%{o.customer} pays %{o.total.0} cents'
@@ -1610,15 +1610,15 @@ fn catalog(code str) -> ?Cents:
         else => none
 
 fn run(customer str, lines []Line):
-    msg := place_order(catalog, Unvalidated{customer=customer, lines=lines}) !else |e|:
+    msg := place_order(catalog, Unvalidated{customer: customer, lines: lines}) !else |e|:
         print('rejected: %{e}')
         return
     print(msg)
 
-run('Ann', {Line{code='W1', qty=2}, Line{code='G1', qty=1}})
-run('  ', {Line{code='W1', qty=1}})
-run('Bob', {Line{code='X9', qty=1}})
-run('Cy', {Line{code='W1', qty=0}})
+run('Ann', {Line{code: 'W1', qty: 2}, Line{code: 'G1', qty: 1}})
+run('  ', {Line{code: 'W1', qty: 1}})
+run('Bob', {Line{code: 'X9', qty: 1}})
+run('Cy', {Line{code: 'W1', qty: 0}})
 ```
 
 ```expect

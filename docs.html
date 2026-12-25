@@ -681,7 +681,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.16-dev 837-88f5b3d</span>
+    <span class="version">v0.5.16-dev 838-9080751</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -984,7 +984,7 @@ xs[0], xs[1] = xs[1], xs[0]
 <p>Each side has the same number of items. Otherwise the error is '2 places take 2 values, found 3.' A function returns one value, so <code>q, r := divmod(7, 2)</code> is an error: the right side has one value.</p>
 <p>The places of <code>=</code> are variables, fields and elements. The names of <code>:=</code> are new variables. Compound assignments (<code>+=</code>) take one variable.</p>
 <p>A value that cannot be copied (<code>NoCopy</code>, such as <code>Array</code>) moves, as in a single assignment. A literal takes the type of its place (<code>i, j = 0, 1</code> for <code>i32</code> variables).</p>
-<p>A one-line body can hold a multiple assignment (<code>if c: a, b = b, a</code>). Inside an argument list or a literal, a <code>,</code> ends a one-line body instead and starts the next item, even when the list goes over several lines: <code>run(fn(): note('a'), 2)</code>, <code>H{f=fn(): note('h'), n=1}</code>, <code>add(o ?else: panic('none'), 2)</code>. To assign more than one value in a lambda there, write its body as an indented block. <code>run(fn(): a, b = b, a)</code> is the parse error 'A <code>,</code> in an argument list ends the one-line body of a lambda before it. Write the body as an indented block to assign more than one value.'</p>
+<p>A one-line body can hold a multiple assignment (<code>if c: a, b = b, a</code>). Inside an argument list or a literal, a <code>,</code> ends a one-line body instead and starts the next item, even when the list goes over several lines: <code>run(fn(): note('a'), 2)</code>, <code>H{f: fn(): note('h'), n: 1}</code>, <code>add(o ?else: panic('none'), 2)</code>. To assign more than one value in a lambda there, write its body as an indented block. <code>run(fn(): a, b = b, a)</code> is the parse error 'A <code>,</code> in an argument list ends the one-line body of a lambda before it. Write the body as an indented block to assign more than one value.'</p>
 <p>Functions, sources, expressions and types have size limits. Exceeding a limit is a compile error.</p>
 <p>These limits apply to a function:</p>
 <ul>
@@ -1113,8 +1113,8 @@ const lib = switch meta.system():
     max  float
 
 const Fields = [2]Field{
-    {name='Width', max=10.0},
-    {name='Price', max=100.0},
+    {name: 'Width', max: 10.0},
+    {name: 'Price', max: 100.0},
 }
 
 for Fields |f|:
@@ -1133,9 +1133,9 @@ const Marks = [2]Shape{Shape.label('a'), Shape.none}
 <p>You can also use a constant where an option of its type is expected, such as a <code>?time.Duration</code> field of options:</p>
 <pre><code class="language-cy">const Timeout = time.seconds(10)
 
-conn := net.connect(host, 43, {timeout=Timeout})!
+conn := net.connect(host, 43, {timeout: Timeout})!
 </code></pre>
-<p>An option in a constant takes a value of its child type as at runtime, including a string literal. This holds for <code>const Z ?str = 'z'</code>, a <code>?str</code> field (<code>P{s='a'}</code>), a choice case of <code>?str</code> (<code>Shape.opt('o')</code>) and a compile-time function that returns <code>?str</code>.</p>
+<p>An option in a constant takes a value of its child type as at runtime, including a string literal. This holds for <code>const Z ?str = 'z'</code>, a <code>?str</code> field (<code>P{s: 'a'}</code>), a choice case of <code>?str</code> (<code>Shape.opt('o')</code>) and a compile-time function that returns <code>?str</code>.</p>
 <p>A method that changes its receiver (<code>fn (&amp;&amp;T)</code>) and an exclusive borrow <code>&amp;&amp;C</code> would change a copy too, so both are compile errors on a constant or a part of it. Copy the constant to a local (<code>f := Fields[0]</code>) to change the copy:</p>
 <pre><code class="language-cy">Fields[0].rename('x')  --&gt; error: Cannot exclusively borrow a part of the constant `Fields`, which is copied at each use. Declare it with `global` to change it.
 </code></pre>
@@ -1545,7 +1545,7 @@ fn factorial(n int) -&gt; str:
             carry /= LimbBase
     var out str = str(limbs.last())
     for limbs.len() - 1..&gt;0 |j|:
-        out += limbs[j - 1].fmt(.dec, {pad='0', width=9})
+        out += limbs[j - 1].fmt(.dec, {pad: '0', width: 9})
     return out
 
 print(factorial(25))   --&gt; 15511210043330985984000000
@@ -1598,7 +1598,7 @@ fn cents(x float) -&gt; int:
     return int(math.round(x * 100))
 
 fn money(c int) -&gt; str:
-    return (float(c) / 100.0).fmt({places=2, sep=','})
+    return (float(c) / 100.0).fmt({places: 2, sep: ','})
 
 print(money(cents(0.1) + cents(0.2)))   --&gt; 0.30
 print(money(189621))                    --&gt; 1,896.21
@@ -1876,11 +1876,11 @@ title := 'Scoreboard: %{name} %{points}'
 type Shape enum:
     case circle int
     case empty
-print(Point{x=1, y=2})              --&gt; Point{x=1, y=2}
+print(Point{x: 1, y: 2})              --&gt; Point{x: 1, y: 2}
 print(Shape.circle(5))              --&gt; Shape.circle(5)
 print(Shape.empty)                  --&gt; Shape.empty
 print([]str{'a', 'b'})              --&gt; {'a', 'b'}
-print('%{[]Point{Point{x=1, y=2}}}') --&gt; {Point{x=1, y=2}}
+print('%{[]Point{Point{x: 1, y: 2}}}') --&gt; {Point{x: 1, y: 2}}
 </code></pre>
 <p>A reference prints its type name (<code>^Point</code>) and a <code>Ptr</code> prints its address.</p>
 <p>A type that implements the <code>Display</code> trait gives its own text in place of the record form. The type declares <code>with Display</code>. A <code>text()</code> method alone does not change the text.</p>
@@ -1893,23 +1893,23 @@ print('%{[]Point{Point{x=1, y=2}}}') --&gt; {Point{x=1, y=2}}
 fn (&amp;Frac) text() -&gt; str:
     return '%{self.num}/%{self.den}'
 
-half := Frac{num=1, den=2}
+half := Frac{num: 1, den: 2}
 print(half)                         --&gt; 1/2
 print('%{half} cup')                --&gt; 1/2 cup
-print([]Frac{half, {num=3, den=4}}) --&gt; {1/2, 3/4}
-print(str(^Frac{num=1, den=3}))     --&gt; 1/3
+print([]Frac{half, {num: 3, den: 4}}) --&gt; {1/2, 3/4}
+print(str(^Frac{num: 1, den: 3}))     --&gt; 1/3
 </code></pre>
 <p>A <code>Map</code> or <code>HashMap</code> renders its entries, and an <code>Array</code> or <code>ArrayStore</code> its elements. They do so even as a struct field, an option payload or an element.</p>
 <p>Passing one by value moves it, so using the variable afterwards is the error '<code>m</code> was moved at ...'. Pass a borrow to keep using it. The text is the same either way. Any other borrow also renders the value it borrows:</p>
-<pre><code class="language-cy">m := Map[str, int]{a=1}
+<pre><code class="language-cy">m := Map[str, int]{a: 1}
 a := Array[int]{1, 2}
 print(&amp;m)                           --&gt; {'a': 1}
 print(&amp;a)                           --&gt; {1, 2}
-print('%{&amp;Point{x=1, y=2}}')        --&gt; Point{x=1, y=2}
+print('%{&amp;Point{x: 1, y: 2}}')        --&gt; Point{x: 1, y: 2}
 print(a)                            --&gt; {1, 2}, and `a` is moved
 </code></pre>
 <p><code>dump</code> and <code>dump_str</code> render the same values over several lines for inspection. Each struct field or sequence element takes its own line. Slices, spans and vectors carry their type name, and scalars render like <code>print</code>:</p>
-<pre><code class="language-cy">dump([]Point{Point{x=1, y=2}})
+<pre><code class="language-cy">dump([]Point{Point{x: 1, y: 2}})
 --&gt; []Point{
 --&gt;   Point{
 --&gt;     x: 1
@@ -1934,19 +1934,19 @@ print(x.fmt(.hex))  --&gt; 7b
 </code></pre>
 <p>A negative integer is written as a <code>-</code> and the digits of its magnitude, in every base and at every width. So <code>(-5).fmt(.bin)</code> is <code>-101</code>, even for an <code>i8</code>. <code>ufmt</code> writes the two's complement bits as an unsigned number: <code>(-5).ufmt(.hex)</code> is <code>0xfffffffffffffffb</code>.</p>
 <p>An integer also takes a <code>NumberFormatConfig</code> with a minimum <code>width</code>, the <code>pad</code> rune and a digit separator <code>sep</code>. The separator goes between groups of 3 digits in decimal and of 4 digits in the other bases. The width counts the separators and the sign, and a <code>0</code> pad goes after the sign:</p>
-<pre><code class="language-cy">print(1234567.fmt(.dec, {sep=','}))         --&gt; 1,234,567
-print(0xdeadbeef.fmt(.hex, {sep='_'}))      --&gt; dead_beef
-print((-42).fmt(.dec, {pad='0', width=6}))  --&gt; -00042
+<pre><code class="language-cy">print(1234567.fmt(.dec, {sep: ','}))         --&gt; 1,234,567
+print(0xdeadbeef.fmt(.hex, {sep: '_'}))      --&gt; dead_beef
+print((-42).fmt(.dec, {pad: '0', width: 6}))  --&gt; -00042
 </code></pre>
 <p>A float takes a <code>FloatFormatConfig</code>, which adds <code>places</code>, the number of digits after the point. It rounds the digits that <code>print</code> shows, not the binary value, half away from zero, so <code>2.675</code> gives <code>2.68</code>. Python and C round the binary value and give <code>2.67</code>. Without <code>places</code>, the digits are those of <code>fmt()</code>. The separator groups only the digits before the point:</p>
-<pre><code class="language-cy">print(1234.5.fmt({places=2, sep=','}))      --&gt; 1,234.50
-print(2.675.fmt({places=2}))                --&gt; 2.68
-print(4.5.fmt({places=2, width=8}))         --&gt;     4.50
+<pre><code class="language-cy">print(1234.5.fmt({places: 2, sep: ','}))      --&gt; 1,234.50
+print(2.675.fmt({places: 2}))                --&gt; 2.68
+print(4.5.fmt({places: 2, width: 8}))         --&gt;     4.50
 </code></pre>
 <p>For values whose size is not known ahead, use <code>digits</code> instead. It keeps the most significant digits, from 1 to 17. It rounds the same way, writes no exponent and drops the zeros at the end of the fraction down to <code>.0</code>. <code>digits</code> cannot be given with <code>places</code>, and either one out of its range panics:</p>
-<pre><code class="language-cy">print(3.1068559611866697.fmt({digits=6}))   --&gt; 3.10686
-print(0.000000621371192.fmt({digits=6}))    --&gt; 0.000000621371
-print(37.0.fmt({digits=6}))                 --&gt; 37.0
+<pre><code class="language-cy">print(3.1068559611866697.fmt({digits: 6}))   --&gt; 3.10686
+print(0.000000621371192.fmt({digits: 6}))    --&gt; 0.000000621371
+print(37.0.fmt({digits: 6}))                 --&gt; 37.0
 </code></pre>
 <h2 id="symbols"><a class="anchor" href="#symbols" aria-hidden="true" tabindex="-1">#</a>Symbols</h2>
 <p>A symbol literal is written <code>symbol.</code> followed by an identifier, in the way that an error value is written <code>error.Name</code>.
@@ -1971,7 +1971,7 @@ ref := ^i
 <pre><code class="language-cy">print(ref.*)      --&gt; 123
 </code></pre>
 <p>A value that is meant to be initialized on the heap is usually constructed with the lift operator <code>^</code>. This avoids a copy of the underlying value:</p>
-<pre><code class="language-cy">pos := ^Vec2{x=4, y=5}
+<pre><code class="language-cy">pos := ^Vec2{x: 4, y: 5}
 </code></pre>
 <h2 id="optionals"><a class="anchor" href="#optionals" aria-hidden="true" tabindex="-1">#</a>Optionals</h2>
 <p>An <code>Option</code> is a value type that provides <strong>null safety</strong> by forcing the inner value to be unwrapped before it can be used.</p>
@@ -2225,7 +2225,7 @@ print(arr[1..=2])   --&gt; {2, 3}
 </code></pre>
 <p>The start, the end, or both can be omitted. A missing start is <code>0</code> and a missing end is the length. A range without a start or an end is valid only as a slice index. Anywhere else (<code>r := ..3</code>, <code>for ..3 |i|</code>, <code>case ..5</code>) it is a compile error.</p>
 <p><code>a[i..=j]</code> includes the end: it is <code>a[i..j+1]</code>. A decreasing range (<code>..&gt;</code>, <code>..&gt;=</code>) cannot be a slice index.</p>
-<p>A range outside a slice index or a <code>for</code> loop is a <code>Range{start, end}</code> value with an exclusive end. For example, <code>0..=3</code> is <code>Range{start=0, end=4}</code>. A decreasing range is only allowed in a <code>for</code> loop.</p>
+<p>A range outside a slice index or a <code>for</code> loop is a <code>Range{start, end}</code> value with an exclusive end. For example, <code>0..=3</code> is <code>Range{start: 0, end: 4}</code>. A decreasing range is only allowed in a <code>for</code> loop.</p>
 <p><code>r.within(n)</code> gives the range within a length <code>n</code>: an end of <code>int.max</code> becomes <code>n</code>, and a start or an end past <code>n</code> panics. <code>r.step_by(k)</code> iterates every <code>k</code>th value of a <code>Range</code> (see <a href="#for-range" title=""><code>for</code> range</a>).</p>
 <p>An operation that grows a sub-slice, such as <code>append</code> or <code>insert</code>, clones the underlying buffer, and so does <code>remove</code> for any element but the last. The sub-slice then no longer points to the same elements as the original slice. <code>size_down</code>, <code>pop</code> and <code>clear</code> only make the sub-slice shorter, so they do not clone it:</p>
 <pre><code class="language-cy">arr := []int{1, 2, 3}
@@ -2417,7 +2417,7 @@ an option, a choice, a vector or a map of the argument (<code>rows ?[][]int</cod
 <p>Since the mark is by type, a change can panic even when the result points into another list. With <code>r := t.count()</code> and
 <code>t.rows</code> in the same struct, changing an element of a copy of <code>t.rows</code> panics while <code>r</code> is in use.</p>
 <p>The mark is made when the statement ends. A call or a change after the borrow in the same statement
-(<code>p := P{p=&amp;rows[0][0], k=f()}</code>) is therefore a compile error: compute <code>f()</code> in a statement before. The fields of a
+(<code>p := P{p: &amp;rows[0][0], k: f()}</code>) is therefore a compile error: compute <code>f()</code> in a statement before. The fields of a
 literal are computed in the order that the type declares them.</p>
 <p>The next example shows two copies that share a buffer until one of them resizes:</p>
 <pre><code class="language-cy">xs := []int{1, 2}
@@ -2538,7 +2538,7 @@ print(total([3]int{5, 5, 5}))       --&gt; 15
 <li>It reads its elements, and writes those that are not managed (<code>int</code>, <code>float</code>, <code>byte</code>, a struct of them) in place. The owner sees the change.</li>
 <li>It cannot grow or shrink. A span has no <code>append</code>: 'Cannot find the symbol <code>append</code> in <code>[&amp;]int</code>.' A function that resizes takes the slice itself as <code>&amp;&amp;[]T</code>.</li>
 <li>It is a borrow. It cannot outlive its owner. The owner cannot be resized while the span is alive, since that would move the elements that the span points to: 'This needs exclusive access to <code>nums</code>, but another borrow of it is alive.' A function that returns a span marks it <code>scope</code> (see <a href="#scope-borrows" title="">Scope borrows</a>).</li>
-<li>A literal <code>[&amp;]int{1, 2}</code> declared as a local (<code>s := [&amp;]int{1, 2}</code>) keeps its elements for the rest of the block. Anywhere else the elements live until the end of the statement. So a literal in a field (<code>H{c={1, 2}}</code> for <code>c [&amp;]int</code>) or passed to a function that returns a <code>scope</code> span cannot be kept in a local: 'Cannot assign to local <code>h</code> a value that has a shorter lifetime.' Declare the literal as a local first, or use a slice.</li>
+<li>A literal <code>[&amp;]int{1, 2}</code> declared as a local (<code>s := [&amp;]int{1, 2}</code>) keeps its elements for the rest of the block. Anywhere else the elements live until the end of the statement. So a literal in a field (<code>H{c: {1, 2}}</code> for <code>c [&amp;]int</code>) or passed to a function that returns a <code>scope</code> span cannot be kept in a local: 'Cannot assign to local <code>h</code> a value that has a shorter lifetime.' Declare the literal as a local first, or use a slice.</li>
 <li>The elements of a literal in a branch of an <code>if</code> expression, or in the default of <code>?else</code> and <code>!else</code>, end with the branch. So such a literal cannot be the value of the branch, even within one statement: <code>total(if (c) {1, 2} else {3})</code> is 'The value of a branch cannot borrow from a temporary value of the branch. Keep the value in a local before the expression.'</li>
 <li>A literal cannot be assigned from an inner block to a variable of an outer one (<code>h = {1, 2}</code> in a loop). The elements of a literal that is kept in a local cannot borrow a temporary (<code>[&amp;][&amp;]int{{1, 2}}</code>).</li>
 <li><code>s[i..j]</code> is a span of a part of it, and <code>to_slice()</code> copies the elements into a new slice that the program owns and can grow.</li>
@@ -2615,17 +2615,17 @@ seen[Pt{1, 2}] = 'start'
 print(seen.contains(Pt{1, 2}))   --&gt; true
 </code></pre>
 <p>Maps are constructed with the initializer expression:</p>
-<pre><code class="language-cy">map := Map[str, int]{a=123, b=234}
+<pre><code class="language-cy">map := Map[str, int]{a: 123, b: 234}
 </code></pre>
 <p>The initializer literal can infer the target map type:</p>
-<pre><code class="language-cy">var map Map[str, int] = {a=123, b=234}
+<pre><code class="language-cy">var map Map[str, int] = {a: 123, b: 234}
 </code></pre>
-<p>A key is written <code>key=value</code>, not <code>key: value</code>. A name as a key is a string (<code>{a=1}</code> has the key <code>'a'</code>). A key in parentheses is an expression:</p>
+<p>A key is written <code>key: value</code>, not <code>key=value</code>. A name as a key is a string (<code>{a: 1}</code> has the key <code>'a'</code>). A string key is single-quoted: <code>{"a": 1}</code> is the parse error 'Expected a key. ...'. A key in parentheses is an expression:</p>
 <pre><code class="language-cy">k := 'name'
-map := Map[str, int]{(k)=1, (k + '2')=2, 'my key'=3}
-ids := Map[int, str]{1='one', (1 + 1)='two'}
+map := Map[str, int]{(k): 1, (k + '2'): 2, 'my key': 3}
+ids := Map[int, str]{1: 'one', (1 + 1): 'two'}
 </code></pre>
-<p>A map literal needs a target type. <code>{a=1}</code> alone is a compile error.</p>
+<p>A map literal needs a target type. <code>{a: 1}</code> alone is a compile error.</p>
 <h3 id="map-operations"><a class="anchor" href="#map-operations" aria-hidden="true" tabindex="-1">#</a>Map operations</h3>
 <p>Here are some common map operations:</p>
 <pre><code class="language-cy">map := Map[int, int]{}
@@ -2655,15 +2655,15 @@ for map |entry|:
 <pre><code class="language-cy">type Stock:
     count int
 
-lists := Map[str, []int]{a={1}}
+lists := Map[str, []int]{a: {1}}
 lists['a'].append(2)
 print(lists['a'])         --&gt; {1, 2}
 
-stock := Map[str, Stock]{pen={count=3}}
+stock := Map[str, Stock]{pen: {count: 3}}
 stock['pen'].count -= 1
 print(stock['pen'].count) --&gt; 2
 
-totals := Map[str, int]{a=1}
+totals := Map[str, int]{a: 1}
 totals['a'] += 10
 print(totals['a'])        --&gt; 11
 </code></pre>
@@ -2680,7 +2680,7 @@ print(groups[3])          --&gt; {'cat', 'dog', 'emu'}
 </code></pre>
 <p>The methods that change a map (<code>m[k] = v</code>, <code>set</code>, <code>remove</code>, <code>try_remove</code>, <code>clear</code>) take it as <code>&amp;&amp;Map</code>. A <code>&amp;Map</code> can still change a value that owns no memory in place (<code>m[k] += 1</code> for an <code>int</code>), as an <code>&amp;Array</code> can (<code>a[0] = 5</code>), since the map keeps its shape.</p>
 <p>Because those methods take <code>&amp;&amp;Map</code>, a map cannot change while a borrow of its value lives. The change could move or free the value: 'This needs exclusive access to <code>m</code>, but another borrow of it is alive.'</p>
-<pre><code class="language-cy">m := Map[str, int]{a=1}
+<pre><code class="language-cy">m := Map[str, int]{a: 1}
 r := &amp;m['a']
 m['b'] = 2
 print(r.*)
@@ -2701,7 +2701,7 @@ print(shared['a'])        --&gt; 2
         m['k%{i}'] = i
     return 1
 
-m := Map[str, int]{a=1}
+m := Map[str, int]{a: 1}
 m['a'] += add_more(&amp;&amp;m)
 print(m['a'])             --&gt; 2
 </code></pre>
@@ -2722,7 +2722,7 @@ fn add(k str, v int):
 <p>A local cannot keep any of these borrows either:</p>
 <ul>
 <li>A borrow that a <code>scope</code> method of a global struct returns (<code>r := G.fst()</code>), an element of a span it returns (<code>r := &amp;G.items()[0]</code>), or such a borrow converted to an option (<code>o := ?&amp;str(G.fst())</code>).</li>
-<li>Such a borrow as a branch value of an <code>if</code> or <code>switch</code> expression or of <code>?else</code> (<code>r := if (c) &amp;G.xs[0] else &amp;d</code>), or in a struct literal (<code>w := W{p=G.fst()}</code>).</li>
+<li>Such a borrow as a branch value of an <code>if</code> or <code>switch</code> expression or of <code>?else</code> (<code>r := if (c) &amp;G.xs[0] else &amp;d</code>), or in a struct literal (<code>w := W{p: G.fst()}</code>).</li>
 <li>The capture of an <code>if</code> or <code>while</code> unwrap whose payload is such a borrow (<code>if ?&amp;str(&amp;G.xs[0]) |v|:</code>). A copy such as <code>if G.m.get(k) |v|:</code> is fine.</li>
 </ul>
 <p>A function of the program gets such a borrow only as the place itself, <code>take(&amp;G.xs[0])</code>, which is checked while the call runs. A branch value or the result of a call on the global is a compile error there (<code>take(if (c) &amp;G.xs[0] else &amp;G.xs[1])</code>, <code>take(G.get_or_put(k, v))</code>).</p>
@@ -2736,8 +2736,8 @@ fn add(k str, v int):
 <p>A lambda cannot capture such a local: the mark ends with the last use of the local, and the lambda can run after it. A function cannot write such a borrow into a borrow parameter itself (<code>out.p = &amp;G</code> of <code>out &amp;&amp;W</code>), as it cannot return one: '<code>out</code> would keep a borrow of a global that manages memory for the caller, but the caller cannot check it. Take the borrow as an argument (<code>set(&amp;&amp;w, &amp;G)</code>) instead.'</p>
 <p>A map is <code>NoCopy</code>, so a loop over a list of maps borrows each one: <code>for maps |&amp;m|:</code>. <code>for maps |m|:</code> is the compile error '<code>Map[str, int]</code> cannot be copied into <code>m</code> (<code>NoCopy</code>). Borrow each element instead: write <code>&amp;m</code> in the capture.'</p>
 <p><code>==</code> compares the entries. Two maps are equal when they have the same keys, each mapped to an equal value, in any order. <code>!=</code> is its negation. The values compare with their own <code>==</code>, so a value type without <code>==</code> is a compile error where maps are compared. A <code>HashMap</code> looks up the keys of one map in the other with its <code>EQ</code> function.</p>
-<pre><code class="language-cy">a := Map[str, int]{a=1, b=2}
-print(a == Map[str, int]{b=2, a=1})   --&gt; true
+<pre><code class="language-cy">a := Map[str, int]{a: 1, b: 2}
+print(a == Map[str, int]{b: 2, a: 1})   --&gt; true
 </code></pre>
 <h2 id="sets"><a class="anchor" href="#sets" aria-hidden="true" tabindex="-1">#</a>Sets</h2>
 <p>A <code>Set</code> holds distinct values, like Python's <code>set</code> and Rust's <code>HashSet</code>. <code>add</code> puts a value in, and a value that is already there stays once. <code>contains</code> tells whether a value is in the set. The values are kept as the keys of a <code>Map</code>, so a set takes the same types as map keys:</p>
@@ -2788,8 +2788,8 @@ while h.pop() |x|:
 fn (&amp;Step) `&lt;`(o &amp;Step) -&gt; bool:
     return self.dist &lt; o.dist
 
-queue := Heap[Step]{{dist=7, place='Brook'}, {dist=9, place='Corley'}}
-queue.push({dist=2, place='Ashby'})
+queue := Heap[Step]{{dist: 7, place: 'Brook'}, {dist: 9, place: 'Corley'}}
+queue.push({dist: 2, place: 'Ashby'})
 print(queue.pop().?.place)   --&gt; Ashby
 </code></pre>
 <p>For the greatest element first, declare a <code>&lt;</code> that compares the other way (<code>self.dist &gt; o.dist</code>), or push negated numbers. Elements that are equal come out in no set order. To keep the order they went in, add a counter to the element and compare it when the rest is equal.</p>
@@ -2895,18 +2895,18 @@ type Vec2:
 <p>Field names are unique in a type. Declaring a second field with the same name is a compile error.</p>
 <h3 id="initialize-struct"><a class="anchor" href="#initialize-struct" aria-hidden="true" tabindex="-1">#</a>Initialize struct</h3>
 <p>Structs are constructed from an initializer expression:</p>
-<pre><code class="language-cy">v := Vec2{x=30, y=40}
+<pre><code class="language-cy">v := Vec2{x: 30, y: 40}
 print(v.x)      --&gt; 30.0
 </code></pre>
 <p>An initializer literal can infer the target struct type:</p>
-<pre><code class="language-cy">var v Vec2 = {x=30, y=40}
+<pre><code class="language-cy">var v Vec2 = {x: 30, y: 40}
 </code></pre>
 <p>Every entry of a struct initializer is a <code>name = value</code> pair. An entry without a field name is a compile error:</p>
-<pre><code class="language-cy">v := Vec2{x=30, 40}
+<pre><code class="language-cy">v := Vec2{x: 30, 40}
 --&gt; error: Expected a key and a value.
 </code></pre>
 <p>Structs are copyable by default, unless a child member is not:</p>
-<pre><code class="language-cy">v := Vec2{x=30, y=40}
+<pre><code class="language-cy">v := Vec2{x: 30, y: 40}
 w := v
 v.x = 100
 print(w.x)     --&gt; 30.0
@@ -2937,7 +2937,7 @@ print(v.y)       --&gt; 0.0
 </code></pre>
 <p>The module is the file that declares the type. From another module, reading, assigning or initializing a private field is a compile error: <code>Cannot access the private field </code>b<code>in</code>Info<code>.</code> This includes:</p>
 <ul>
-<li>An initializer that names the field (<code>Info{a=1, b=2}</code>).</li>
+<li>An initializer that names the field (<code>Info{a: 1, b: 2}</code>).</li>
 <li>A tuple that is initialized by position (<code>Email{'a@b.c'}</code> for <code>type Email(-v str)</code>).</li>
 <li>An access through a borrow or pointer.</li>
 </ul>
@@ -2948,7 +2948,7 @@ print(v.y)       --&gt; 0.0
     val  int
     next ?^Node
 
-n := Node{val=123, next=none}
+n := Node{val: 123, next: none}
 </code></pre>
 <p>In the above example, <code>next</code> has the optional reference type <code>?^Node</code>, so it can be initialized to <code>none</code> when you create a new <code>Node</code> instance.</p>
 <p>The following <code>Node</code> type reports an error because it cannot be initialized:</p>
@@ -2967,7 +2967,7 @@ fn (&amp;Base) double() -&gt; int:
 type Container:
     b use Base
 
-c := Container{b = Base{a=123}}
+c := Container{b: Base{a: 123}}
 print(c.a)
 --&gt; 123
 print(c.double())
@@ -2979,7 +2979,7 @@ print(c.double())
     a int
     b use Base
 
-c := Container{a=999, b = Base{a=123}}
+c := Container{a: 999, b: Base{a: 123}}
 print(c.a)
 --&gt; 999
 print(c.double())
@@ -3016,7 +3016,7 @@ print(n.upper())
     y float
 
 fn Vec2::@init(x int, y int) -&gt; Self:
-    return Vec2{x=x, y=y}
+    return Vec2{x: x, y: y}
 
 v := Vec2(1, 2)
 </code></pre>
@@ -3028,22 +3028,22 @@ type MyArray:
     count int
 
 fn MyArray::@init_sequence(init [&amp;]int) -&gt; Self:
-    return meta.init_type(MyArray, {count=init.len()})
+    return meta.init_type(MyArray, {count: init.len()})
 
 arr := MyArray{1, 2, 3}
 print(arr.count)    --&gt; 3
 </code></pre>
 <h3 id="@init_record"><a class="anchor" href="#@init_record" aria-hidden="true" tabindex="-1">#</a><code>@init_record</code></h3>
-<p><code>@init_record</code> overrides the record literal <code>T{_=_, _=_, ...}</code>, which can contain a varying number of record pairs:</p>
+<p><code>@init_record</code> overrides the record literal <code>T{_: _, _: _, ...}</code>, which can contain a varying number of record pairs:</p>
 <pre><code class="language-cy">use meta
 
 type MyMap:
     count int
 
 fn MyMap::@init_record(init [&amp;]Pair[str, int]) -&gt; Self:
-    return meta.init_type(MyMap, {count=init.len()})
+    return meta.init_type(MyMap, {count: init.len()})
 
-map := MyMap{a=123, b=234, c=345}
+map := MyMap{a: 123, b: 234, c: 345}
 print(map.count)    --&gt; 3
 </code></pre>
 <h2 id="methods"><a class="anchor" href="#methods" aria-hidden="true" tabindex="-1">#</a>Methods</h2>
@@ -3060,7 +3060,7 @@ fn (&amp;Node) inc(n int):
 fn (&amp;Node) inc_one():
     self.value += 1
 
-n := Node{value=123, next=none}
+n := Node{value: 123, next: none}
 n.inc(321)    --&gt; 445
 </code></pre>
 <p>A method is declared in the module that declares the type. You cannot declare a method for a type that the module imports, or for a name that is not a type:</p>
@@ -3131,10 +3131,10 @@ fn (&amp;Counter) inc():
 fn (&amp;&amp;Counter) add(x int):
     self.items += x           -- Appends.
     self.name = 'added'       -- Replaces a `str`.
-    self.tag = Tag{label='new'}
+    self.tag = Tag{label: 'new'}
     self.inc()                -- A `&amp;&amp;Counter` receiver can call a `&amp;Counter` method.
 
-c := Counter{n=0, name='c', items={}, tag=Tag{label='t'}}
+c := Counter{n: 0, name: 'c', items: {}, tag: Tag{label: 't'}}
 c.inc()         --&gt; 1
 c.add(5)        --&gt; 3
 </code></pre>
@@ -3153,7 +3153,7 @@ fn (&amp;Counter) add_one():
 </code></pre>
 <p>The first is 'Cannot borrow exclusively through a shared borrow. Declare the borrow as <code>&amp;&amp;T</code>.' and the second is 'Cannot replace a managed value through a shared borrow. Declare the borrow as <code>&amp;&amp;T</code>.'</p>
 <p>A call of a <code>&amp;&amp;T</code> method needs exclusive access to the value. No other borrow of the value can be in use:</p>
-<pre><code class="language-cy">c := Counter{n=0, name='c', items={1}, tag=Tag{label='t'}}
+<pre><code class="language-cy">c := Counter{n: 0, name: 'c', items: {1}, tag: Tag{label: 't'}}
 first := &amp;c.items[0]
 c.add(2)
 --&gt; error: This needs exclusive access to `c`, but another borrow of it is alive.
@@ -3170,20 +3170,20 @@ print(first.*)
 
 fn (&amp;Vec2) `+`(o Vec2) -&gt; Vec2:
     return {
-        x = self.x + o.x,
-        y = self.y + o.y,
+        x: self.x + o.x,
+        y: self.y + o.y,
     }
 
 fn (&amp;Vec2) `-`() -&gt; Vec2:
-    return {x=-self.x, y=-self.y}
+    return {x: -self.x, y: -self.y}
 
-a := Vec2{x=1, y=2}
-b := a + Vec2{x=3, y=4}
+a := Vec2{x: 1, y: 2}
+b := a + Vec2{x: 3, y: 4}
 c := -a
 </code></pre>
 <p>An operator method only applies when its type is on the left. When the left operand is a number or another type, declare a module-level operator function that takes both operands:</p>
 <pre><code class="language-cy">fn `*`(s float, v Vec2) -&gt; Vec2:
-    return {x=s * v.x, y=s * v.y}
+    return {x: s * v.x, y: s * v.y}
 
 d := 2.0 * a
 e := 2 * a      -- The literal takes the type of the parameter.
@@ -3199,8 +3199,8 @@ e := 2 * a      -- The literal takes the type of the parameter.
 fn (&amp;Job) `&lt;`(o &amp;Job) -&gt; bool:
     return self.id &lt; o.id
 
-a := Job{id=1}
-b := Job{id=2}
+a := Job{id: 1}
+b := Job{id: 2}
 print(a &lt; b)        --&gt; true
 print(a.id)         --&gt; 1
 </code></pre>
@@ -3220,8 +3220,8 @@ fn (&amp;Vals) `!=`(o &amp;Vals) -&gt; []bool:
         res += self.d[i] != o.d[i]
     return res
 
-a := Vals{d={1.0, 5.0}}
-b := Vals{d={1.0, 2.0}}
+a := Vals{d: {1.0, 5.0}}
+b := Vals{d: {1.0, 2.0}}
 print(a == b)       --&gt; {true, false}
 print(a != b)       --&gt; {false, true}
 </code></pre>
@@ -3238,7 +3238,7 @@ fn (&amp;MyCollection) @index(idx int) -&gt; int:
 fn (&amp;&amp;MyCollection) @set_index(idx int, value int):
     self.arr[idx * 2] = value
 
-a := MyCollection{arr={1, 2, 3, 4}}
+a := MyCollection{arr: {1, 2, 3, 4}}
 print(a[1])
 --&gt; 3
 </code></pre>
@@ -3256,7 +3256,7 @@ print(a[1])
 fn (scope &amp;Grid[]) @index_addr(r int, c int) -&gt; scope &amp;T:
     return &amp;self.cells[r * self.cols + c]
 
-g := Grid[str]{cols=2, cells={'a', 'b', 'c', 'd'}}
+g := Grid[str]{cols: 2, cells: {'a', 'b', 'c', 'd'}}
 g[0, 1] = 'B'
 g[1, 1] += '!'
 print(g[1, 0])      --&gt; c
@@ -3286,7 +3286,7 @@ fn (&amp;&amp;Grid) @set_index(r Range, c int, v float):
     for rr.start..rr.end |i|:
         self.d[i*self.cols + c] = v
 
-var g Grid = {rows=3, cols=2, d={0.0, 1.0, 2.0, 3.0, 4.0, 5.0}}
+var g Grid = {rows: 3, cols: 2, d: {0.0, 1.0, 2.0, 3.0, 4.0, 5.0}}
 print(g[0..2, 1])   --&gt; {1.0, 3.0}
 print(g[1.., 0])    --&gt; {2.0, 4.0}
 g[.., 0] = -1.0
@@ -3296,7 +3296,7 @@ print(g[.., 0])     --&gt; {-1.0, -1.0, -1.0}
 <p>In <code>g[f()..h(), 1] = v</code> and <code>+=</code>, the bounds are evaluated once, left to right with the other indexes. An assignment with a range alone (<code>t[1..] = v</code>) calls <code>@set_index</code> with a <code>Range</code> the same way, while reading <code>t[1..]</code> calls <code>@slice</code>.</p>
 <h3 id="special-methods"><a class="anchor" href="#special-methods" aria-hidden="true" tabindex="-1">#</a>Special methods</h3>
 <p>A function name that starts with <code>@</code> is a hook: a function that the compiler calls by name. A script can declare these hooks:</p>
-<table><thead><tr><th>Hook</th><th>Called for</th></tr></thead><tbody><tr><td><a href="#@init" title=""><code>@init</code></a></td><td><code>T(...)</code></td></tr><tr><td><a href="#@init_sequence" title=""><code>@init_sequence</code></a></td><td><code>T{a, b}</code></td></tr><tr><td><a href="#@init_record" title=""><code>@init_record</code></a></td><td><code>T{k=v}</code></td></tr><tr><td><code>@deinit</code></td><td>The value is <a href="#deinitializers" title="">deinitialized</a>.</td></tr><tr><td><code>@copy</code></td><td>The value is copied.</td></tr><tr><td><code>@clone</code></td><td><code>clone</code></td></tr><tr><td><code>@index</code>, <code>@set_index</code>, <code>@index_addr</code>, <code>@slice</code></td><td>The index and slice <a href="#operator-methods" title="">operators</a>.</td></tr><tr><td><code>@get</code>, <code>@set</code></td><td>Access to a field that is not declared.</td></tr><tr><td><code>@send</code></td><td>The value is sent to another thread.</td></tr></tbody></table><p>Any other <code>@</code> name is a compile error, so a misspelled hook is not declared as a plain method:</p>
+<table><thead><tr><th>Hook</th><th>Called for</th></tr></thead><tbody><tr><td><a href="#@init" title=""><code>@init</code></a></td><td><code>T(...)</code></td></tr><tr><td><a href="#@init_sequence" title=""><code>@init_sequence</code></a></td><td><code>T{a, b}</code></td></tr><tr><td><a href="#@init_record" title=""><code>@init_record</code></a></td><td><code>T{k: v}</code></td></tr><tr><td><code>@deinit</code></td><td>The value is <a href="#deinitializers" title="">deinitialized</a>.</td></tr><tr><td><code>@copy</code></td><td>The value is copied.</td></tr><tr><td><code>@clone</code></td><td><code>clone</code></td></tr><tr><td><code>@index</code>, <code>@set_index</code>, <code>@index_addr</code>, <code>@slice</code></td><td>The index and slice <a href="#operator-methods" title="">operators</a>.</td></tr><tr><td><code>@get</code>, <code>@set</code></td><td>Access to a field that is not declared.</td></tr><tr><td><code>@send</code></td><td>The value is sent to another thread.</td></tr></tbody></table><p>Any other <code>@</code> name is a compile error, so a misspelled hook is not declared as a plain method:</p>
 <pre><code class="language-cy">fn (&amp;Foo) @dinit():    --&gt; CompileError: Unknown hook `@dinit`. A function name can start with `@` only when it is a hook that the compiler calls, such as `@init` or `@deinit`.
     pass
 </code></pre>
@@ -3337,7 +3337,7 @@ fn (&amp;&amp;Bag) @set(%name EvalStr, value int):
 fn (&amp;Bag) @get(%name EvalStr) -&gt; int:
     return self.data[name]
 
-b := Bag{data={}}
+b := Bag{data: {}}
 b.apples = 3
 b.apples += 2
 print(b.apples)
@@ -3367,7 +3367,7 @@ fn (&amp;Vec2) scale(s float):
 <pre><code class="language-cy">var v Vec2 = {3, 4}
 </code></pre>
 <p>Tuples can still be initialized with explicit field names:</p>
-<pre><code class="language-cy">v := Vec2{x=3, y=4}
+<pre><code class="language-cy">v := Vec2{x: 3, y: 4}
 </code></pre>
 <h3 id="newtypes"><a class="anchor" href="#newtypes" aria-hidden="true" tabindex="-1">#</a>Newtypes</h3>
 <p>A tuple with one field gives a value a type of its own. Other types with the same field type do not convert to it. The newtype costs nothing at runtime.</p>
@@ -3442,7 +3442,7 @@ print(Meters{1.5} * 2)   --&gt; Meters{3.0}
     next  ?^Node
 
 fn Node::@init() -&gt; Self:
-    return Node{value=123, next=none}
+    return Node{value: 123, next: none}
 
 const Node::DefaultValue = 100
 
@@ -3456,7 +3456,7 @@ print(Node.DefaultValue)   --&gt; 100
     swaps       int
 
 fn Steps::none() -&gt; Steps:
-    return {comparisons=0, swaps=0}
+    return {comparisons: 0, swaps: 0}
 
 s := Steps.none()
 </code></pre>
@@ -3468,7 +3468,7 @@ s := Steps.none()
 
 type Pos2 = Vec2
 
-pos := Pos2{x=3, y=4}
+pos := Pos2{x: 3, y: 4}
 </code></pre>
 <h2 id="enums"><a class="anchor" href="#enums" aria-hidden="true" tabindex="-1">#</a>Enums</h2>
 <p>An enum type is an exhaustive type where all possible values are defined by case members.</p>
@@ -3586,11 +3586,11 @@ type Triangle(base, height float)
 </code></pre>
 <h3 id="initialize-choice"><a class="anchor" href="#initialize-choice" aria-hidden="true" tabindex="-1">#</a>Initialize choice</h3>
 <p>A choice can be initialized with the case payload as an argument:</p>
-<pre><code class="language-cy">rect := Rectangle{width=10, height=20}
+<pre><code class="language-cy">rect := Rectangle{width: 10, height: 20}
 s := Shape.rectangle(rect)
 
 -- Alternatively.
-s = Shape.rectangle({width=10, height=20})
+s = Shape.rectangle({width: 10, height: 20})
 
 s = Shape.line(20)
 </code></pre>
@@ -3744,7 +3744,7 @@ type Box:
 fn (&amp;Box) push(x int):
     self.items.xs += x
 
-var g ^Dyn[Grow] = ^Box{items=^Items{xs={}}}
+var g ^Dyn[Grow] = ^Box{items: ^Items{xs: {}}}
 g.push(1)
 </code></pre>
 <p>The compiler does not check a borrow that points into a value behind a <code>^T</code>. Do not keep such a borrow over a call that can resize the value.</p>
@@ -3752,22 +3752,22 @@ g.push(1)
 <p>A method that takes the receiver by value, as <code>^T</code> or as <code>sink T</code> implements the trait for a template constraint (<code>fn size_of[T Sized](x T)</code>). However, the type cannot be used as a <code>Dyn</code> value: '<code>Unit</code> cannot be used as <code>Dyn[Sized]</code>. The method <code>size</code> takes the receiver as <code>Unit</code>, but a call through <code>Dyn</code> passes a shared borrow <code>&amp;Unit</code>. Declare the method as <code>fn (&amp;Unit) size(...)</code>.' For the same reason, such a type cannot take over a default method of the trait. It has to declare that method itself.</p>
 <h3 id="dynamic-dispatch"><a class="anchor" href="#dynamic-dispatch" aria-hidden="true" tabindex="-1">#</a>Dynamic dispatch</h3>
 <p>A trait is a generic type, so it needs to be wrapped in a <code>Dyn</code> container to become a dynamic dispatch value. Implementing types become assignable to a <code>Dyn</code> reference type:</p>
-<pre><code class="language-cy">var s ^Dyn[Shape] = ^Circle{radius=2}
+<pre><code class="language-cy">var s ^Dyn[Shape] = ^Circle{radius: 2}
 print(s.area())       --&gt; 12.56
 
-s = ^Rectangle{width=4, height=5}
+s = ^Rectangle{width: 4, height: 5}
 print(s.area())       --&gt; 20.0
 </code></pre>
 <p>An optional <code>?^Dyn[Shape]</code> takes an implementing reference too, so a parser returns <code>^Circle{...}</code> or <code>none</code>. <code>== none</code> reads the tag of the option, so it works even though <code>^Dyn[Shape]</code> has no <code>==</code> of its own:</p>
 <pre><code class="language-cy">fn parse(text str) -&gt; ?^Dyn[Shape]:
     r := float.parse(text) !else return none
-    return ^Circle{radius=r}
+    return ^Circle{radius: r}
 
 print(parse('x') == none)       --&gt; true
 print(parse('1').?.area())      --&gt; 3.14
 </code></pre>
 <p>Shapes of different types go in one list as <code>[]^Dyn[Shape]</code>. A call on an element, including in a key function, reaches the method of its own type:</p>
-<pre><code class="language-cy">shapes := []^Dyn[Shape]{^Circle{radius=1}, ^Rectangle{width=4, height=5}}
+<pre><code class="language-cy">shapes := []^Dyn[Shape]{^Circle{radius: 1}, ^Rectangle{width: 4, height: 5}}
 shapes.sort_by_key(|s| s.area())
 for shapes |s|:
     print(s.area())
@@ -3791,10 +3791,10 @@ fn (&amp;Circle) area() -&gt; float:
 fn (&amp;Circle) name() -&gt; str:
     return 'circle'
 
-c := Circle{radius=2}
+c := Circle{radius: 2}
 print(c.describe())       --&gt; circle with area 12.56
 
-var s ^Dyn[Shape] = ^Circle{radius=1}
+var s ^Dyn[Shape] = ^Circle{radius: 1}
 print(s.describe())       --&gt; circle with area 3.14
 </code></pre>
 <p>The default method can be called on the implementing type and through a <code>Dyn</code> value.</p>
@@ -3812,7 +3812,7 @@ fn (&amp;Square) name() -&gt; str:
 fn (&amp;Square) describe() -&gt; str:
     return 'a square of %{self.width}'
 
-print(Square{width=2}.describe())       --&gt; a square of 2.0
+print(Square{width: 2}.describe())       --&gt; a square of 2.0
 </code></pre>
 <p>A method of the type can have the same name as a default method. Its parameter types decide what happens:</p>
 <ul>
@@ -3855,17 +3855,17 @@ fn WinPath::sep() -&gt; str:
     return '\\'
 
 fn (&amp;UnixPath) join(name str) -&gt; UnixPath:
-    return {text=self.text + UnixPath.sep() + name}
+    return {text: self.text + UnixPath.sep() + name}
 
 fn (&amp;WinPath) join(name str) -&gt; WinPath:
-    return {text=self.text + WinPath.sep() + name}
+    return {text: self.text + WinPath.sep() + name}
 
 type Path const:
     if meta.system() == .windows:
         return WinPath
     return UnixPath
 
-p := Path{text='home'}.join('notes.txt')
+p := Path{text: 'home'}.join('notes.txt')
 print(p.text)              --&gt; home/notes.txt (on macOS and Linux)
 const Sep = Path.sep()     -- A constant: `Path` is known at compile time.
 print(type.name(Path))     --&gt; UnixPath
@@ -3883,7 +3883,7 @@ fn (&amp;MyContainer[]) get() -&gt; T:
     return self.value
 </code></pre>
 <p>Expanding the type template generates a variant of the type:</p>
-<pre><code class="language-cy">a := MyContainer[str]{id=123, value='abc'}
+<pre><code class="language-cy">a := MyContainer[str]{id: 123, value: 'abc'}
 print(a.get())     --&gt; abc
 </code></pre>
 <p>Expanding the template with the same parameters returns the same generated type. The generated type is always memoized from the input parameters.</p>
@@ -3894,7 +3894,7 @@ print(a.get())     --&gt; abc
     data []T
 
 fn Matrix[]::zero(rows int, cols int) -&gt; Self:
-    return {rows=rows, cols=cols, data=[]T(rows * cols, T(0))}
+    return {rows: rows, cols: cols, data: []T(rows * cols, T(0))}
 
 fn (&amp;Matrix[]) @index(r int, c int) -&gt; T:
     return self.data[r * self.cols + c]
@@ -3926,7 +3926,7 @@ fn (&amp;Tag[]) name() -&gt; str:
     #else:
         return S
 
-t := Tag['warn', .high]{v=1}
+t := Tag['warn', .high]{v: 1}
 print(t.name())               --&gt; warn!
 print(type.name(Tag['warn', .high]))   --&gt; Tag['warn', Lvl.high]
 </code></pre>
@@ -3940,12 +3940,12 @@ type Door[const S DoorState]:
     name str
 
 fn open(d Door[.closed]) -&gt; Door[.open]:
-    return {name = d.name}
+    return {name: d.name}
 
 fn close(d Door[.open]) -&gt; Door[.closed]:
-    return {name = d.name}
+    return {name: d.name}
 
-d := close(open(Door[.closed]{name = 'front'}))
+d := close(open(Door[.closed]{name: 'front'}))
 print(type.name(type.of(d)))    --&gt; Door[DoorState.closed]
 </code></pre>
 <p>Opening a door twice is a compile error:</p>
@@ -4161,7 +4161,7 @@ for arr |n|:
 </code></pre>
 <p>The values come first and the name goes in <code>|_|</code>. <code>for n |{1, 2}|:</code> is a parse error that says so.</p>
 <p>Iterating a <code>Map</code> yields <code>MapEntry</code> values:</p>
-<pre><code class="language-cy">map := Map[str, int]{a=123, b=234}
+<pre><code class="language-cy">map := Map[str, int]{a: 123, b: 234}
 
 for map |entry|:
     print(entry.key)
@@ -4186,7 +4186,7 @@ for arr |i, &amp;val|:
     path str
     bytes int
 
-dirs := []Dir{{path='/data/a', bytes=10}, {path='/data/b', bytes=20}}
+dirs := []Dir{{path: '/data/a', bytes: 10}, {path: '/data/b', bytes: 20}}
 for dirs |&amp;&amp;d|:
     d.path = d.path[6..]    -- 'a', 'b'
     d.bytes *= 2
@@ -4302,7 +4302,7 @@ switch val:
         case 'ipv4' =&gt; first.add(size - 1) ?else continue
         case 'ipv6' =&gt; (first.prefix(size) !else continue).last()
         else =&gt; continue
-    ranges += Range{first=first, last=last}
+    ranges += Range{first: first, last: last}
 </code></pre>
 <p>A block case of a <code>switch</code> expression that reaches its end is the compile error 'A case of a <code>switch</code> expression gives a value, <code>case {cond} =&gt; {expr}</code>, or leaves with <code>return</code>, <code>break</code>, <code>continue</code> or a call that does not return, such as <code>panic</code>.'</p>
 <p>A <code>switch</code> expression in which every case leaves is the compile error 'A <code>switch</code> expression needs a case that gives a value, <code>case {cond} =&gt; {expr}</code>.'</p>
@@ -4581,7 +4581,7 @@ f := fn() -&gt; int:
 <p>The error for the borrow is 'Cannot borrow <code>count</code> itself in the lambda: it is the lambda's own copy of the reference. Borrow what it points to (<code>&amp;count.*</code>), or copy it into a local first (<code>m := count</code>, then <code>&amp;m</code>).'</p>
 <p>The same holds for a captured borrow <code>b &amp;T</code>: <code>b.* = v</code> changes the place that it borrows, but assigning another borrow to <code>b</code>, or borrowing <code>b</code> itself, is a compile error.</p>
 <p>A <a href="#copy-semantics" title=""><code>NoCopy</code></a> value (such as a <code>Map</code>) or a value that holds borrows cannot be copied. Borrow it before the lambda and capture the borrow, or declare it with <code>^T</code>:</p>
-<pre><code class="language-cy">counts := Map[str, int]{app=7}
+<pre><code class="language-cy">counts := Map[str, int]{app: 7}
 f := fn() -&gt; int =&gt; counts['app']
 --&gt; error: A lambda captures a copy of a local, but `counts` of the type `Map[str, int]` cannot be copied (`NoCopy`). Declare it with `^T`, or borrow it before the lambda (`b := &amp;counts`) and use `b` in the lambda.
 </code></pre>
@@ -4692,7 +4692,7 @@ func(10, 20)       --&gt; 35
 order := []int{0, 1, 2}
 order.sort(|a, b| weights[a] &lt; weights[b])    -- {1, 2, 0}
 
-counts := Map[str, int]{app=7, db=8, web=23}
+counts := Map[str, int]{app: 7, db: 8, web: 23}
 c := &amp;counts
 names := counts.keys()
 names.sort(|a, b| c[a] &gt; c[b])    -- {'web', 'db', 'app'}
@@ -4702,7 +4702,7 @@ names.sort(|a, b| c[a] &gt; c[b])    -- {'web', 'db', 'app'}
     name str
     n    int
 
-cs := []Count{{name='db', n=8}, {name='app', n=7}, {name='web', n=23}}
+cs := []Count{{name: 'db', n: 8}, {name: 'app', n: 7}, {name: 'web', n: 23}}
 cs.sort_by_key(|c| c.n)        -- app, db, web
 cs.sort_by_key(|c| -c.n)       -- web, db, app
 cs.sort_by_key(|c| c.name)     -- app, db, web
@@ -4713,7 +4713,7 @@ cs.sort_by_key(|c| c.name)     -- app, db, web
 </code></pre>
 <p>Named arguments are required for named parameters:</p>
 <blockquote><p><em>Planned Feature</em></p>
-</blockquote><pre><code class="language-cy">d := dist(x0=10, x1=20, y0=30, y1=40)
+</blockquote><pre><code class="language-cy">d := dist(x0: 10, x1: 20, y0: 30, y1: 40)
 </code></pre>
 <h2 id="function-templates"><a class="anchor" href="#function-templates" aria-hidden="true" tabindex="-1">#</a>Function templates</h2>
 <p>Function declarations become function templates if they have template parameters:</p>
@@ -4786,9 +4786,9 @@ print(count(first))        -- `first` is a `^Node[str]`.
 fn second(x %T, p Pair[T, %U]) -&gt; U:
     return p.b
 
-print(second(1, Pair[int, str]{a=1, b='x'}))    --&gt; x
+print(second(1, Pair[int, str]{a: 1, b: 'x'}))    --&gt; x
 </code></pre>
-<p>The parts of the type that are already known must match the argument: <code>second(1, Pair[str, str]{a='a', b='x'})</code> reports 'Expected type <code>Pair[int, str]</code>, found <code>Pair[str, str]</code>.'</p>
+<p>The parts of the type that are already known must match the argument: <code>second(1, Pair[str, str]{a: 'a', b: 'x'})</code> reports 'Expected type <code>Pair[int, str]</code>, found <code>Pair[str, str]</code>.'</p>
 <p>A template parameter that is declared in a function type is inferred from the function that is passed. The parameter types and the return type of the function type are matched with those of the function:</p>
 <pre><code class="language-cy">fn map(items []%T, f fn(T) -&gt; %U) -&gt; []U:
     out := []U{}
@@ -5020,7 +5020,7 @@ This prevents memory and state bugs such as:</p>
 -- Deinit `a`.
 a = 234
 
-b := Foo{a=123}
+b := Foo{a: 123}
 
 -- Deinit `b.a`.
 b.a = 234
@@ -5048,9 +5048,9 @@ type Foo:  -- Copyable struct.
     data []float
 
 fn (&amp;Matrix) copy() -&gt; Matrix:
-    return {cols=self.cols, data=self.data.clone()}
+    return {cols: self.cols, data: self.data.clone()}
 
-a := Matrix{cols=2, data={1, 2, 3, 4}}
+a := Matrix{cols: 2, data: {1, 2, 3, 4}}
 b := a              -- shares `data`
 b.data[0] = 9
 print(a.data[0])    --&gt; 9.0
@@ -5069,7 +5069,7 @@ type MyArray:
 fn (&amp;MyArray) @copy() -&gt; Self:
     new_buf := alloc(byte, self.len)
     c.memcpy(new_buf.ptr, self.ptr, self.len)
-    return {ptr=new_buf.ptr, len=self.len}
+    return {ptr: new_buf.ptr, len: self.len}
 </code></pre>
 <p>A type that implements the <code>NoCopy</code> trait prevents implicit copying. Where a copy would be made from a variable or a member of one, the value is <a href="#moving" title="">moved</a> instead, and the variable cannot be used after that:</p>
 <pre><code class="language-cy">type Foo:
@@ -5077,17 +5077,17 @@ fn (&amp;MyArray) @copy() -&gt; Self:
 
     a int
 
-f := Foo{a=123}
+f := Foo{a: 123}
 
 g := f            -- Moves `f` into `g`.
 print(f.a)
 --&gt; error: `f` was moved at 8:6. Borrow it with `&amp;f` or clone it to use it here.
 </code></pre>
 <p>An <code>Array</code> can hold elements that are not copyable. The elements are moved into the array, read by borrow and deinitialized once:</p>
-<pre><code class="language-cy">a := Array[Foo]{Foo{a=1}, Foo{a=2}}   -- A literal moves its elements.
-f := Foo{a=3}
+<pre><code class="language-cy">a := Array[Foo]{Foo{a: 1}, Foo{a: 2}}   -- A literal moves its elements.
+f := Foo{a: 3}
 a &lt;&lt; f                                -- A variable is moved.
-a[0] = Foo{a=4}                       -- The old element is deinitialized.
+a[0] = Foo{a: 4}                       -- The old element is deinitialized.
 
 print(a[1].a)       --&gt; 2
 r := &amp;a[0]          -- Borrow an element.
@@ -5117,7 +5117,7 @@ b := a.clone()
     a int
 
 fn (&amp;Foo) clone() -&gt; Foo:
-    return {a=self.a}
+    return {a: self.a}
 </code></pre>
 <h3 id="moving"><a class="anchor" href="#moving" aria-hidden="true" tabindex="-1">#</a>Moving</h3>
 <p>Values can be moved, which transfers ownership from one variable to another:</p>
@@ -5145,7 +5145,7 @@ print(a.len())
 </code></pre>
 <p>In this case, the <code>Array</code> value is moved into the <code>compute_sum</code> function, so the callee deinitializes the <code>Array</code>, not the callsite. A copyable value is still copied unless <code>move</code> is written.</p>
 <p>Printing only reads a value. So <code>print</code>, <code>eprint</code>, <code>log</code>, <code>str(x)</code> and interpolation borrow a value that cannot be copied instead of moving it:</p>
-<pre><code class="language-cy">m := Map[str, int]{a=1}
+<pre><code class="language-cy">m := Map[str, int]{a: 1}
 print(m)              --&gt; {'a': 1}
 print('%{m} %{m}')    --&gt; {'a': 1} {'a': 1}
 m['b'] = 2            -- `m` is still here.
@@ -5159,7 +5159,7 @@ keep(&amp;m, move m)          -- error
 keep(&amp;h.m, move h.m)      -- error
 keep(&amp;h.m, move h.k)      -- `h.k` is another field.
 p == rebuilt(move p)      -- error
-V{r=&amp;m, o=move m}         -- error
+V{r: &amp;m, o: move m}         -- error
 l.all.append(move l.cur)  -- the receiver borrows `l.all`, not `l.cur`.
 </code></pre>
 <p>The error of the first call is 'Cannot move <code>m</code>: <code>m</code> is borrowed earlier in the same call or expression, and the borrow is alive until it ends. Clone it, or move it in a statement of its own.'</p>
@@ -5236,7 +5236,7 @@ acc = Array[int]{}          -- `acc` was moved, so there is no old value to dein
     a int
     b str
 
-f := Foo{a=123, b='abc'}
+f := Foo{a: 123, b: 'abc'}
 b := move f.b
 print(f.a)
 --&gt; 123
@@ -5250,7 +5250,7 @@ type Outer:
     inner Inner
     x str
 
-o := Outer{inner=Inner{s='s', t='t'}, x='x'}
+o := Outer{inner: Inner{s: 's', t: 't'}, x: 'x'}
 s := move o.inner.s
 print(o.inner.t)     -- Ok. Sibling member is still alive.
 </code></pre>
@@ -5263,13 +5263,13 @@ type Pair:
     a Res
     b Res
 
-p := Pair{a=Res{name='a'}, b=Res{name='b'}}
+p := Pair{a: Res{name: 'a'}, b: Res{name: 'b'}}
 a := move p.a           -- Ok.
 n := move p.b.name
 --&gt; error: Cannot move a member out of `Res`. The type has a custom `@deinit`.
 </code></pre>
 <p>A partially moved value cannot be used as a whole. Copying it, borrowing it, or moving it is a compile error until it is reassigned (in the same block):</p>
-<pre><code class="language-cy">f := Foo{a=123, b='abc'}
+<pre><code class="language-cy">f := Foo{a: 123, b: 'abc'}
 b := move f.b
 g := f
 --&gt; error: Cannot copy a partially moved value.
@@ -5277,7 +5277,7 @@ peek(&amp;f)
 --&gt; error: Cannot borrow a partially moved value.
 h := move f
 --&gt; error: Cannot move a partially moved value.
-f = Foo{a=1, b='x'}     -- Ok. `f` is whole again.
+f = Foo{a: 1, b: 'x'}     -- Ok. `f` is whole again.
 </code></pre>
 <p>A member is moved out of the variable that owns the value. Through a borrow the value belongs to another variable, so its members stay where they are:</p>
 <pre><code class="language-cy">fn take(f &amp;&amp;Foo) -&gt; str:
@@ -5285,13 +5285,13 @@ f = Foo{a=1, b='x'}     -- Ok. `f` is whole again.
 --&gt; error: Cannot move a member from a borrow. Move it from the variable that owns the value.
 </code></pre>
 <p>Assigning to a moved member revives that member. The old value is not deinitialized since it belongs to its new owner. Once every member is alive again, the value can be used as a whole:</p>
-<pre><code class="language-cy">f := Foo{a=123, b='abc'}
+<pre><code class="language-cy">f := Foo{a: 123, b: 'abc'}
 b := move f.b
 f.b = 'xyz'             -- Ok. `f.b` is alive again.
 h := move f             -- Ok. `f` is whole again.
 </code></pre>
 <p>A member can only be revived in the block that declared the variable. This way the state at the end of the block is known without runtime flags:</p>
-<pre><code class="language-cy">f := Foo{a=123, b='abc'}
+<pre><code class="language-cy">f := Foo{a: 123, b: 'abc'}
 b := move f.b
 if cond:
     f.b = 'xyz'
@@ -5338,7 +5338,7 @@ if true:
 <li>A local whose type has a destructor keeps its borrow until the end of the block, where the destructor runs. Examples are a struct that holds a borrow and a managed field, and a lambda that captures a borrow.</li>
 </ul>
 <p>A statement names the variable when the name is in its code, also in a nested block, a lambda or an interpolation (<code>'%{r}'</code>). A name in a comment, in the literal part of a string or after a <code>.</code> (<code>h.r</code> is a member) does not count. The declarations of the top level (functions, types, <code>const</code>, <code>global</code>, <code>use</code>) are not statements of the block for this.</p>
-<p>A local that another live local points into keeps its borrows for as long as that other local lives, even after its own last statement. This is the case for a borrow of the local (<code>hr := &amp;h</code>) and for a value that holds a borrow of a place in it (<code>g := H{b=&amp;w.x}</code> keeps <code>w</code>). Other locals of the block still end after their last statement. After <code>&amp;&amp;h</code> is passed to a function, <code>h</code> can hold a borrow of a place in any local, so every local of the block stays while <code>h</code> lives.</p>
+<p>A local that another live local points into keeps its borrows for as long as that other local lives, even after its own last statement. This is the case for a borrow of the local (<code>hr := &amp;h</code>) and for a value that holds a borrow of a place in it (<code>g := H{b: &amp;w.x}</code> keeps <code>w</code>). Other locals of the block still end after their last statement. After <code>&amp;&amp;h</code> is passed to a function, <code>h</code> can hold a borrow of a place in any local, so every local of the block stays while <code>h</code> lives.</p>
 <p>A local declared before a loop can get a borrow of another owner in the loop only when the loop names the local nowhere else. The borrow checker goes through a loop body only once, with the borrows that the locals hold when the loop begins. The next iteration would begin with the new borrow, and a statement before the assignment could copy it (<code>q = t</code>) or read it after the owner changed:</p>
 <pre><code class="language-cy">s1 := []str{'a'}
 s2 := []str{'b'}
@@ -5352,7 +5352,7 @@ for 0..2 |i|:
 <p>The whole message is '<code>t</code> gets a borrow of <code>s2</code> in this loop that it did not hold when the loop began, and the loop uses <code>t</code> again. The next iteration would use that borrow before the checker sees it. Declare <code>t</code> in the loop, or keep an index or a reference (<code>^T</code>) instead.'</p>
 <p>For the same reason, the loop cannot name the new owner outside the assignment. An earlier statement of the next iteration could change the owner while the local borrows it (<code>if i == 1: s2 = {...}</code>, then <code>if i == 0: t = &amp;s2[0]</code>). That error is '<code>t</code> gets a borrow of <code>s2</code> in this loop that it did not hold when the loop began, and the loop names <code>s2</code> elsewhere. The next iteration could change <code>s2</code> before the checker sees the borrow. Declare <code>t</code> in the loop, or keep an index or a reference (<code>^T</code>) instead.'</p>
 <p>A read of the owner counts as well (<code>for 0..xs.len() |i|: if xs[i].len() &gt; 3: best = &amp;xs[i]</code>), because the check cannot tell it from a change such as <code>xs[0] &lt;&lt; v</code>. Iterate the list instead (<code>for xs |&amp;x|: if x.len() &gt; 3: best = x</code>), or keep the index.</p>
-<p>The loop can name the owner when the loop itself borrows it (the list of <code>for ys |&amp;y|:</code>). The same holds for a <code>scope</code> or <code>&amp;self</code> owner that the loop's list borrows (<code>for self.items |&amp;it|</code>), and for the capture of a loop around it. A name in a comment, in the literal part of a string or as a field of a literal (<code>P{hit=1}</code>) never counts, neither for the local nor for the owner.</p>
+<p>The loop can name the owner when the loop itself borrows it (the list of <code>for ys |&amp;y|:</code>). The same holds for a <code>scope</code> or <code>&amp;self</code> owner that the loop's list borrows (<code>for self.items |&amp;it|</code>), and for the capture of a loop around it. A name in a comment, in the literal part of a string or as a field of a literal (<code>P{hit: 1}</code>) never counts, neither for the local nor for the owner.</p>
 <p>Whether a borrow in a loop is a new one is decided like this:</p>
 <ul>
 <li>A borrow stored in a field (<code>h.b = &amp;s2[0]</code>) counts for the local that has the field.</li>
@@ -5381,7 +5381,7 @@ for 0..2 |i|:
 <pre><code class="language-cy">type Foo:
     xs []int
 
-f := Foo{xs={1, 2, 3}}
+f := Foo{xs: {1, 2, 3}}
 r := &amp;&amp;f
 r.xs.append(4)      -- Reborrows `f` through `r` for this statement.
 print(r.xs.len())   --&gt; 4
@@ -5398,7 +5398,7 @@ fn (&amp;H) get() -&gt; int:
 fn read(b &amp;^H) -&gt; int:
     return b.n + b.get()
 
-h := ^H{n=5}
+h := ^H{n: 5}
 print(read(&amp;h))   --&gt; 10
 </code></pre>
 <p>An index (<code>xs[0]</code>), <code>.?</code> and <code>.!</code> take only one <code>.*</code> on their own. For <code>lr &amp;^[]int</code>, write <code>lr.*[0]</code>.</p>
@@ -5482,7 +5482,7 @@ fn reset(v &amp;&amp;V) -&gt; int:
     v.n = 5
     return 3
 
-v := V{n=1}
+v := V{n: 1}
 v.add(reset(&amp;&amp;v))
 --&gt; error: Cannot borrow `v` exclusively while the receiver `v` is still borrowed in this expression, because that borrow would see the change. Assign the inner call to a local first.
 
@@ -5539,10 +5539,10 @@ fn first(r &amp;&amp;Foo):
 <pre><code class="language-cy">type Conf:
     n int
 
-global C ^Conf = ^Conf{n=1}
+global C ^Conf = ^Conf{n: 1}
 
 fn reload() -&gt; int:
-    C = ^Conf{n=100}
+    C = ^Conf{n: 100}
     return 7
 
 C.n = reload()
@@ -5553,7 +5553,7 @@ print(C.n)  -- 7, in the new object
 <p>The same holds for a global (<code>G = v</code>) and for a member that was moved out and is assigned again. The old value's <code>@deinit</code> sees the new value in the global. When that <code>@deinit</code> writes to the global, its write is the one that stays.</p>
 <p>An assignment that destructs the old value needs exclusive access too. This is the case when the type of the local, the field or the element is managed (an array, a <code>str</code>, a struct that has such a field). The assignment conflicts with a borrow that points into a buffer of the old value, and with a loop over such a buffer.</p>
 <p>A borrow of the place itself (<code>&amp;x</code>, <code>&amp;g.xs</code>) stays valid and reads the new value, and so does a borrow of a value that is not managed. The first assignment below conflicts, the other two do not:</p>
-<pre><code class="language-cy">g := Foo{xs={1, 2, 3}}
+<pre><code class="language-cy">g := Foo{xs: {1, 2, 3}}
 s := &amp;g.xs[0]
 g.xs = {7}
 --&gt; error: This needs exclusive access to `g`, but another borrow of it is alive.
@@ -5575,13 +5575,13 @@ print(p.*)
 <pre><code class="language-cy">type Holder:
     r &amp;&amp;Foo
 
-f := Foo{xs={1, 2, 3}}
-h := Holder{r=&amp;&amp;f}
+f := Foo{xs: {1, 2, 3}}
+h := Holder{r: &amp;&amp;f}
 print(f.xs.len())
 --&gt; error: Cannot borrow `f` while an exclusive borrow of it is alive.
 h.r.grow()
 </code></pre>
-<p>A call cannot get such a value together with a borrow of the same place either. <code>show(&amp;f, Holder{r=&amp;&amp;f})</code> is an error like <code>show(&amp;f, &amp;&amp;f)</code>. Borrows of different fields are allowed (<code>emit(Out{p=&amp;&amp;d.buf}, &amp;d.name)</code>). One value cannot hold both borrows: 'Cannot keep an exclusive borrow and another borrow of the same place in one value.' It cannot hold two borrows of one variable either when the compiler cannot tell their places apart: <code>P{a=&amp;xs[0], b=&amp;&amp;xs[i]}</code>, a borrow that an <code>if</code> expression selects, or the result of a <code>scope</code> call. Different fields and different constant indexes are allowed.</p>
+<p>A call cannot get such a value together with a borrow of the same place either. <code>show(&amp;f, Holder{r: &amp;&amp;f})</code> is an error like <code>show(&amp;f, &amp;&amp;f)</code>. Borrows of different fields are allowed (<code>emit(Out{p: &amp;&amp;d.buf}, &amp;d.name)</code>). One value cannot hold both borrows: 'Cannot keep an exclusive borrow and another borrow of the same place in one value.' It cannot hold two borrows of one variable either when the compiler cannot tell their places apart: <code>P{a: &amp;xs[0], b: &amp;&amp;xs[i]}</code>, a borrow that an <code>if</code> expression selects, or the result of a <code>scope</code> call. Different fields and different constant indexes are allowed.</p>
 <p>A shared borrow gives no exclusive access to what is behind it. An exclusive borrow that is read through a shared borrow (<code>b.*</code> of <code>b := &amp;r</code>, <code>self.r</code> in a <code>&amp;Holder</code> method) cannot be passed on as <code>&amp;&amp;T</code>: 'Cannot use an exclusive borrow that is read through a shared borrow.'</p>
 <p>A shared borrow does not replace or change a managed value behind it either, because another shared borrow of the same owner can point into that value:</p>
 <pre><code class="language-cy">type Foo:
@@ -5616,7 +5616,7 @@ fn (&amp;Foo) mutate():
 </code></pre>
 <p>A <code>&amp;Foo</code> receiver writes the fields that are not managed (<code>int</code>, <code>float</code>, <code>bool</code>, a struct of those). To replace or change a managed field (<code>str</code>, <code>[]T</code>, <code>Map</code>, a struct with one), declare the receiver as <code>&amp;&amp;Foo</code>. <a href="#choosing-a-receiver" title="">Choosing a receiver</a> lists what each receiver can do, with the error messages.</p>
 <p>A method call automatically attempts to obtain the borrow type that the method specifies:</p>
-<pre><code class="language-cy">f := Foo{a=1}
+<pre><code class="language-cy">f := Foo{a: 1}
 f.mutate()
 -- Obtain borrow to `f`.
 </code></pre>
@@ -5650,7 +5650,7 @@ fn first_of(scope w &amp;W) -&gt; scope &amp;int:
 <p>Return the reference (<code>^H</code>) instead, and borrow from it at the caller.</p>
 <p>The rule follows the borrow through the locals of the function, the way the borrow checker follows its owner. The same compile error is reported for:</p>
 <ul>
-<li>a struct local that holds the borrow (<code>b := B{p=&amp;hr.next.?.xs[0]}</code>, then <code>return b.p</code>)</li>
+<li>a struct local that holds the borrow (<code>b := B{p: &amp;hr.next.?.xs[0]}</code>, then <code>return b.p</code>)</li>
 <li>an optional local (<code>o := hr.next.?.opt()</code>, then <code>return o.?</code> or <code>return o ?else &amp;hr.xs[0]</code>)</li>
 <li>the capture of a loop or an unwrap over such a place (<code>for hr.next.?.xs |&amp;x|: return x</code>, <code>while o |y|</code>, <code>case .one |p|</code>)</li>
 <li>a branch of an <code>if</code> or <code>switch</code> expression</li>
@@ -5690,8 +5690,8 @@ fn first_of(scope w &amp;W) -&gt; scope &amp;int:
 
 fn (scope &amp;FooArray) iterator() -&gt; scope FooIterator:
     return {
-        rec = self,
-        idx = 0,
+        rec: self,
+        idx: 0,
     }
 </code></pre>
 <p>A borrow container value lives only as long as the shortest lived local that it borrows. Assigning it to a local of an outer block is a compile error:</p>
@@ -5699,24 +5699,24 @@ fn (scope &amp;FooArray) iterator() -&gt; scope FooIterator:
     p &amp;int
 
 z := 1
-var r Ref = Ref{p=&amp;z}
+var r Ref = Ref{p: &amp;z}
 begin:
     y := 2
-    r = Ref{p=&amp;y}
+    r = Ref{p: &amp;y}
 --&gt; error: `r` cannot outlive `y`.
 </code></pre>
 <p>The same holds in these cases:</p>
 <ul>
 <li>The value is wrapped in an option (<code>var o ?Ref</code>).</li>
 <li>The value comes from an <code>if</code> or <code>switch</code> expression or a <code>?else</code> or <code>!else</code> default.</li>
-<li>The value is assigned to a field or an element (<code>o.r = Ref{p=&amp;y}</code>).</li>
+<li>The value is assigned to a field or an element (<code>o.r = Ref{p: &amp;y}</code>).</li>
 </ul>
-<p>A function cannot store a borrow of one of its own locals, or of another parameter, behind a parameter: <code>self.r = Ref{p=&amp;y}</code> is the compile error 'The value behind <code>self</code> cannot outlive <code>y</code>.' Only a <code>scope</code> parameter can be stored there (<code>fn (&amp;&amp;Outer) set(scope p &amp;int): self.v = View{a=p}</code>). The caller then checks every other borrow argument as if the <code>scope</code> argument were assigned to a field of it: <code>o.set(&amp;z)</code> is the compile error '<code>o</code> cannot outlive <code>z</code>.' when <code>z</code> ends first.</p>
+<p>A function cannot store a borrow of one of its own locals, or of another parameter, behind a parameter: <code>self.r = Ref{p: &amp;y}</code> is the compile error 'The value behind <code>self</code> cannot outlive <code>y</code>.' Only a <code>scope</code> parameter can be stored there (<code>fn (&amp;&amp;Outer) set(scope p &amp;int): self.v = View{a: p}</code>). The caller then checks every other borrow argument as if the <code>scope</code> argument were assigned to a field of it: <code>o.set(&amp;z)</code> is the compile error '<code>o</code> cannot outlive <code>z</code>.' when <code>z</code> ends first.</p>
 <p>A borrow that can come from one of several branches (<code>if (c) &amp;y else &amp;a[0]</code>) borrows from the owner of each branch, so <code>a</code> cannot be modified while the borrow is in use. This holds even when the borrow is stored in a field or an element, or passed as an argument: <code>f(if (c) &amp;y else &amp;a[0], &amp;&amp;a)</code> is a compile error.</p>
 <p>A case capture of a <code>switch</code> borrows what the control borrows. A value capture <code>|p|</code> of a borrow payload borrows the value that the control borrows from. A borrow capture <code>|&amp;v|</code> borrows the local that holds the control. A borrow of a case local cannot leave the case: <code>case .one |n| =&gt; &amp;n</code> is the compile error 'The result of <code>switch</code> cannot outlive <code>n</code>.'</p>
 <p>A borrow of a place in a borrow container (<code>&amp;&amp;r</code>, <code>&amp;r.p</code>) points into the container. So it cannot outlive the container either, even when the local that the container borrows from lives longer.</p>
 <p>A copy of a borrow that is read out of a container (<code>p = r.p</code>, <code>p = xs[i]</code>, <code>p = r.inner.p</code>, an option field <code>r.o</code>) borrows what the container borrows instead. It can outlive the container, but not the locals that the container borrows, and it keeps all of them borrowed.</p>
-<p>There is an exception: when the container can hold a borrow of a place in another borrow container (<code>H{b=&amp;w.x}</code>, <code>h.b = &amp;w.x</code>, or after <code>&amp;&amp;h</code> was taken), the copy cannot outlive the container. The same holds for a borrow of a place that is read through a borrow of the container (<code>&amp;hr.b</code> of <code>hr := &amp;h</code>), and for a copy of a container that holds a borrow of a place in another container (<code>r = h</code> of <code>h := H{b=&amp;w.x}</code>).</p>
+<p>There is an exception: when the container can hold a borrow of a place in another borrow container (<code>H{b: &amp;w.x}</code>, <code>h.b = &amp;w.x</code>, or after <code>&amp;&amp;h</code> was taken), the copy cannot outlive the container. The same holds for a borrow of a place that is read through a borrow of the container (<code>&amp;hr.b</code> of <code>hr := &amp;h</code>), and for a copy of a container that holds a borrow of a place in another container (<code>r = h</code> of <code>h := H{b: &amp;w.x}</code>).</p>
 <p>An unwrap capture of <code>if</code> and <code>while</code> (<code>if o |q|:</code>) borrows what the option borrows, like a <code>switch</code> capture: <code>r = q</code> compiles when <code>r</code> does not outlive that owner. A borrow of a capture of a value (<code>r = &amp;q</code>) cannot leave the branch.</p>
 <p>A choice with a borrow payload (<code>case some &amp;int</code>) is a borrow container like a struct with a borrow member. It is returned through a <code>scope</code> return type, and it cannot be lifted with <code>^</code>.</p>
 <p>A vector of borrows (<code>[2]&amp;int</code>) is a borrow container. Its elements can borrow several locals. The vector keeps all of them borrowed, and it lives only as long as the shortest lived one. It can be iterated, including through a span (<code>for xs[1..] |p|:</code>), and a capture borrows what the vector borrows.</p>
@@ -5729,9 +5729,9 @@ begin:
     cap := self.cap()
     meta.consume(self)    -- `self` ends here without its `@deinit`.
     return {
-        base   = buf,
-        length = length,
-        header = cap,
+        base: buf,
+        length: length,
+        header: cap,
     }
 </code></pre>
 <h3 id="deinitializers"><a class="anchor" href="#deinitializers" aria-hidden="true" tabindex="-1">#</a>Deinitializers</h3>
@@ -5756,13 +5756,13 @@ type Res:
 fn (&amp;Res) @deinit():
     log.write('deinit %{self.name}')   -- `log` is still alive.
 
-r := Res{name='r'}
+r := Res{name: 'r'}
 -- End of program: `r.@deinit()`, then `log.@deinit()`.
 </code></pre>
 <p>Locals of a function are deinitialized when the function returns, before the program ends.</p>
 <p>The globals of a module are deinitialized in the reverse order of their declarations, and a module is deinitialized before the modules that it uses. So a <code>@deinit</code> can use the globals that are declared before the one that holds the value:</p>
 <pre><code class="language-cy">global closed []str = {}
-global conn Conn = Conn{name='db'}
+global conn Conn = Conn{name: 'db'}
 
 type Conn:
     name str
@@ -5795,7 +5795,7 @@ exclusivity enforcement:</p>
 <pre><code class="language-cy">type H:
     xs []str
 
-global g ^H = ^H{xs={'a', 'b'}}
+global g ^H = ^H{xs: {'a', 'b'}}
 
 fn reset():
     g.xs = {}
@@ -5826,14 +5826,14 @@ of the span.</li>
 </ul>
 <p>A borrow inside an argument is recorded as well:</p>
 <ul>
-<li>A borrow that a struct literal or an option argument holds: <code>usew(W{p=&amp;h.*})</code> for <code>type W: p &amp;H</code>, <code>usew(W{p=h})</code>, and
+<li>A borrow that a struct literal or an option argument holds: <code>usew(W{p: &amp;h.*})</code> for <code>type W: p &amp;H</code>, <code>usew(W{p: h})</code>, and
 <code>useo(&amp;h.*)</code> for <code>n ?&amp;H</code>.</li>
-<li>A borrow field read out of a struct literal: <code>useh(W{p=&amp;h.*}.p)</code> for <code>n &amp;H</code>.</li>
+<li>A borrow field read out of a struct literal: <code>useh(W{p: &amp;h.*}.p)</code> for <code>n &amp;H</code>.</li>
 <li>The borrows of a literal that an argument reaches in one of these ways:<ul>
-<li>Through an element: <code>useh([1]W{W{p=&amp;h.*}}[0].p)</code>. An index that is not a constant records every element.</li>
-<li>Through an option payload: <code>useh(O{o=&amp;h.*}.o.?)</code>, <code>useh((?&amp;H(&amp;h.*)).?)</code>.</li>
-<li>Through a method receiver: <code>W{p=&amp;h.*}.walk()</code>.</li>
-<li>Through a borrow that the literal holds: <code>take(&amp;W{p=&amp;h.*}.p.xs)</code> and <code>take(VS{sp=h.xs.span()}.sp[..])</code>.</li>
+<li>Through an element: <code>useh([1]W{W{p: &amp;h.*}}[0].p)</code>. An index that is not a constant records every element.</li>
+<li>Through an option payload: <code>useh(O{o: &amp;h.*}.o.?)</code>, <code>useh((?&amp;H(&amp;h.*)).?)</code>.</li>
+<li>Through a method receiver: <code>W{p: &amp;h.*}.walk()</code>.</li>
+<li>Through a borrow that the literal holds: <code>take(&amp;W{p: &amp;h.*}.p.xs)</code> and <code>take(VS{sp: h.xs.span()}.sp[..])</code>.</li>
 </ul>
 </li>
 </ul>
@@ -5852,24 +5852,24 @@ receiver is 'Cannot borrow <code>G.*</code> exclusively while a call or a loop u
 <ul>
 <li><p>A struct literal is kept for the statement before its field is read in these cases:</p>
 <ul>
-<li>Its borrow field is read (<code>W{p=&amp;h.m.*}.p</code>, <code>O{o=&amp;h.m.*}.o.?</code>).</li>
-<li>It is a borrow receiver (<code>W{p=&amp;h.m.*}.walk()</code>).</li>
-<li>A <code>&amp;</code> reaches into it (<code>&amp;W{p=&amp;G.*}.p.xs</code>).</li>
-<li>It owns memory (<code>V{w=W{p=&amp;h.m.*}, s='x'}.w</code>).</li>
+<li>Its borrow field is read (<code>W{p: &amp;h.m.*}.p</code>, <code>O{o: &amp;h.m.*}.o.?</code>).</li>
+<li>It is a borrow receiver (<code>W{p: &amp;h.m.*}.walk()</code>).</li>
+<li>A <code>&amp;</code> reaches into it (<code>&amp;W{p: &amp;G.*}.p.xs</code>).</li>
+<li>It owns memory (<code>V{w: W{p: &amp;h.m.*}, s: 'x'}.w</code>).</li>
 </ul>
 <p>A borrow in such a literal through a reference that is not a local (<code>&amp;h.m.*</code>, <code>&amp;G.*</code>) is the compile error '<code>h.m.*</code>
 borrows a place behind a reference inside a value of which only a field is passed, so the call cannot check the borrow
 while it runs. Keep the reference in a local first (<code>n := ...</code>), then borrow through it.'</p>
 </li>
 <li><p>Recording a borrow through such a reference reads the reference before the call. A call that comes before the borrow
-in the same value (<code>two(W2{k=swap(), p=&amp;h.m.*})</code>) is therefore the compile error '<code>h.m.*</code> borrows a place behind a
+in the same value (<code>two(W2{k: swap(), p: &amp;h.m.*})</code>) is therefore the compile error '<code>h.m.*</code> borrows a place behind a
 reference, but an earlier call in the same argument could change that reference. Keep the reference in a local first
 (<code>n := ...</code>), then borrow through it.'</p>
 </li>
 <li><p>The value of an <code>if</code> or <code>switch</code> expression or of <code>?else</code> cannot be recorded when its branches borrow such places.
-This applies to the value itself (<code>usew(if (c) W{p=&amp;h.*} else W{p=h})</code>), to a field of it
-(<code>useh((if (c) W{p=&amp;h.*} else W{p=h}).p)</code>) and to the value as a borrow receiver
-(<code>(if (c) W{p=&amp;h.*} else W{p=h}).walk()</code>). They are the compile error 'An argument borrows <code>h.*</code> behind a reference
+This applies to the value itself (<code>usew(if (c) W{p: &amp;h.*} else W{p: h})</code>), to a field of it
+(<code>useh((if (c) W{p: &amp;h.*} else W{p: h}).p)</code>) and to the value as a borrow receiver
+(<code>(if (c) W{p: &amp;h.*} else W{p: h}).walk()</code>). They are the compile error 'An argument borrows <code>h.*</code> behind a reference
 through an <code>if</code> or <code>switch</code> expression, <code>?else</code> or <code>!else</code>. The call cannot check such a borrow while it runs. Keep
 the value in a local first (<code>w := ...</code>), then pass it.' A local records it (see below).</p>
 </li>
@@ -5881,7 +5881,7 @@ key, so the borrow cannot be checked while it is used. Keep the reference in a l
 through it.' With <code>n := g.m[s]</code>, <code>one(&amp;n.xs.span()[0])</code> works.</p>
 </li>
 <li><p>Code of the program that runs after an element of a span was borrowed, but before the call starts, could change the
-place. <code>two(&amp;g.xs.span()[0], m[K{k=1}])</code> with a <code>hash</code> in <code>K</code> is the compile error 'A value borrows <code>g.xs</code> behind a
+place. <code>two(&amp;g.xs.span()[0], m[K{k: 1}])</code> with a <code>hash</code> in <code>K</code> is the compile error 'A value borrows <code>g.xs</code> behind a
 reference, but a later index or argument could change the place before the borrow is used. Compute that index or
 argument in a statement before this one.' What the code really changes does not matter. Besides a call of a function,
 the code that counts is listed <a href="#code-that-can-change-a-borrowed-place" title="">below</a>.</p>
@@ -5889,7 +5889,7 @@ the code that counts is listed <a href="#code-that-can-change-a-borrowed-place" 
 </ul>
 <p>A loop over such a branch value records what its branches borrow while the loop runs
 (<code>for (if (c) hh.items() else hh2.items()) |it|:</code>, including through <code>[0..]</code>, <code>.span()</code>, <code>.?</code> or <code>[0].tags</code>). A field of
-a struct literal branch (<code>for (if (c) Wp{s=hh.items()} else ...).s |x|:</code>) is not recorded, a known limit.</p>
+a struct literal branch (<code>for (if (c) Wp{s: hh.items()} else ...).s |x|:</code>) is not recorded, a known limit.</p>
 <p>These changes and borrows conflict with a record:</p>
 <ul>
 <li>Assigning a value that owns memory to an overlapping place panics: <code>g = v</code>, <code>h.xs = v</code>, <code>h.m[k] = v</code>, <code>g.append(v)</code>.
@@ -5929,7 +5929,7 @@ panics. Copy the future out first (<code>fut := G[0]</code>) when the list can c
 <code>Fiber.resume</code>, <code>Fiber.cancel</code> and the waits of <code>os</code> (a command, stdin, <code>Trap.wait</code>) are such calls.</p>
 <p>These rules apply to borrows that a local or a statement keeps:</p>
 <ul>
-<li>A borrow kept in a local (<code>r := &amp;h.xs[0]</code>, <code>w := W{p=&amp;h.xs[0]}</code>, <code>f := first(&amp;h.xs)</code>, <code>w.p = &amp;h.xs[0]</code>) is recorded
+<li>A borrow kept in a local (<code>r := &amp;h.xs[0]</code>, <code>w := W{p: &amp;h.xs[0]}</code>, <code>f := first(&amp;h.xs)</code>, <code>w.p = &amp;h.xs[0]</code>) is recorded
 until the last use of every local that borrows <code>h</code>, or until the block ends. The borrow checker ends the borrow at the
 same last use. A change before that panics:<pre><code class="language-cy">h2 := h
 r := &amp;h.xs[0]
@@ -5940,11 +5940,11 @@ The message is 'Cannot change <code>h2.xs</code> while a local borrows <code>h.x
 would point to freed memory. Change it after the last use of that local.' After <code>print(r.len())</code>, <code>h2.xs = {'zz'}</code>
 works.<ul>
 <li><p>The temporaries of the statement are released after the record is made, so a temporary whose <code>@deinit</code> changes the
-place (<code>r := &amp;h.xs[idx(^T{id=1})]</code>) panics too. In a branch of an <code>if</code> or <code>switch</code> expression such a temporary is a
+place (<code>r := &amp;h.xs[idx(^T{id: 1})]</code>) panics too. In a branch of an <code>if</code> or <code>switch</code> expression such a temporary is a
 compile error: keep it in a local first.</p>
 </li>
 <li><p>A <code>return</code> of a borrow (<code>return &amp;h.xs[t.n]</code> of <code>scope h ^H</code>) records the place while the function releases its
-locals. A later call in the same <code>return</code> that could change the place (<code>return P{p=&amp;h.xs[0], k=f(h)}</code>) is a compile
+locals. A later call in the same <code>return</code> that could change the place (<code>return P{p: &amp;h.xs[0], k: f(h)}</code>) is a compile
 error.</p>
 </li>
 <li><p>The record lives in the block that takes the borrow, so a local of an outer block cannot keep the borrow.
@@ -5952,7 +5952,7 @@ error.</p>
 behind a reference after this block ends, but the place is checked only while the block runs. Declare a new local in
 this block for the borrow, or keep a reference (<code>^T</code>) instead of a borrow.'</p>
 <p>The same goes for an option or a struct of the outer block that takes the borrow (<code>out = r</code> of <code>var out ?&amp;str</code>,
-<code>w = W{p=r}</code>, <code>out = if (c) r else r</code>). A loop that walks a list of <code>^Node</code> keeps the cursor as a reference:
+<code>w = W{p: r}</code>, <code>out = if (c) r else r</code>). A loop that walks a list of <code>^Node</code> keeps the cursor as a reference:
 <code>var cur ^Node = n</code>, then <code>cur = cur.next.?</code>, not <code>cur = &amp;cur.next.?.*</code>.</p>
 </li>
 <li><p>The record of a <code>for</code> loop ends with the loop. When the loop is over a place behind a reference, a local declared
@@ -5984,7 +5984,7 @@ panics while <code>nx</code> is alive. <code>&amp;n.next.?</code> checks the opt
 of a function (<code>&amp;m.cb.?</code>).</p>
 </li>
 <li><p>The record starts after the statement, so a later call or assignment of the same statement could change the place
-first. <code>r, k := &amp;h.xs[0], grow(h2)</code>, <code>r, h2.xs = &amp;h.xs[0], {}</code> and <code>W{p=&amp;h.xs[0], k=grow(h2)}</code> are the compile error
+first. <code>r, k := &amp;h.xs[0], grow(h2)</code>, <code>r, h2.xs = &amp;h.xs[0], {}</code> and <code>W{p: &amp;h.xs[0], k: grow(h2)}</code> are the compile error
 '<code>h.xs[0]</code> borrows a place behind a reference, but a later call or change in this statement could change the place
 before the local that keeps the borrow is checked. Take the borrow in a statement of its own, or after that call.'</p>
 <ul>
@@ -6003,7 +6003,7 @@ statement before this one.'</p>
 <ul>
 <li>The same goes for the value of an <code>if</code> or <code>switch</code> expression or of <code>?else</code>
 (<code>take(if (c) &amp;h.xs[0] else first(&amp;h), grow(h2))</code>), and for a borrow inside a struct argument
-(<code>takep(P{p=&amp;h.xs[0], k=1}, grow(h2))</code>).</li>
+(<code>takep(P{p: &amp;h.xs[0], k: 1}, grow(h2))</code>).</li>
 <li>A borrow <code>&amp;h.xs[0]</code> as an argument by itself is taken after the other arguments, so it does not have this problem.</li>
 <li>Any later call that can run code of the program counts, even one that does not change the place
 (<code>cmp(first(&amp;h), first(&amp;h2))</code>): keep the first result in a local first.</li>
@@ -6030,14 +6030,14 @@ loop ends.</p>
 <p>Some expressions run code of the program although they do not look like a call of a function. After a borrow in the same
 statement they are compile errors as described above, because that code could change the borrowed place:</p>
 <ul>
-<li>A map lookup with a key type that has its own <code>hash</code> or <code>==</code>: <code>m[K{k=1}]</code>.</li>
+<li>A map lookup with a key type that has its own <code>hash</code> or <code>==</code>: <code>m[K{k: 1}]</code>.</li>
 <li>An <code>@init</code>, <code>@index</code> or <code>@index_addr</code> of the program: <code>C(5)</code>, <code>c[0]</code>.</li>
 <li><code>==</code> of an option, a choice or a struct that holds a type with its own <code>==</code>: <code>a == b</code> of two <code>?U</code>.</li>
 <li><code>str(x)</code> of a type that implements <code>Display</code>, and a <code>Set[K]{...}</code> whose elements have their own <code>hash</code>.</li>
 <li>A copy of a value that has its own <code>@copy</code>, or that holds such a value in a field, in the payload of an option, a
 choice or a result, or in an element of a <code>[N]T</code>. A copy of a reference or a list does not run <code>@copy</code>.</li>
 </ul>
-<p>Move the value to a statement before the borrow: <code>n := m[K{k=1}]</code>, then <code>two(&amp;g.xs.span()[0], n)</code>.</p>
+<p>Move the value to a statement before the borrow: <code>n := m[K{k: 1}]</code>, then <code>two(&amp;g.xs.span()[0], n)</code>.</p>
 <h3 id="cycle-detection"><a class="anchor" href="#cycle-detection" aria-hidden="true" tabindex="-1">#</a>Cycle detection</h3>
 <p>When shared references form a reference cycle, it is a runtime error. The cycle is found when the program ends. The
 locals of the main block and the globals are deinitialized by then, so nothing of the program holds a heap object, and
@@ -6045,8 +6045,8 @@ an object still on the heap is kept alive by another one on the heap. The eval t
 <pre><code class="language-cy">type Node:
     next ?^Node
 
-a := ^Node{next=none}
-b := ^Node{next=a}
+a := ^Node{next: none}
+b := ^Node{next: a}
 a.next = b
 -- End of program: panic: Reference cycle: 2 heap objects are still alive after the program ended: `Node` x2. ...
 </code></pre>
@@ -6533,7 +6533,7 @@ print(spawn total(names).await())    --&gt; 3
 fn scan(ports []int) -&gt; []Found:
     var res []Found = {}
     for ports |p|:
-        res += Found{port=p, name='port %{p}'}
+        res += Found{port: p, name: 'port %{p}'}
     return res
 
 print(spawn scan({22, 80}).await()[1].name)    --&gt; port 80
@@ -6558,12 +6558,12 @@ done.await()!
     y int
 
 fn (&amp;Point) @send(dst Thread) -&gt; Point:
-    return Point{x = self.x, y = self.y}
+    return Point{x: self.x, y: self.y}
 
 fn sum(p Point) -&gt; int:
     return p.x + p.y
 
-print(spawn sum(Point{x = 1, y = 2}).await())    --&gt; 3
+print(spawn sum(Point{x: 1, y: 2}).await())    --&gt; 3
 </code></pre>
 <p>The method can send its fields with their own <code>@send</code> (<code>self.name.@send(dst)</code>).</p>
 <p>A resource that the method makes is counted to the thread that runs the method, which is the sending thread. A panic of that thread releases the resource, even though the other thread holds it. So a file that the method opens goes on with its own <code>@send</code> (<code>f.@send(dst)</code>), which counts it to <code>dst</code>. An <code>os.trap</code> has no such method. When a value makes a trap as it is sent, send it from a thread that does not panic afterwards.</p>
@@ -6788,7 +6788,7 @@ fn (^Job) work(by int):
     suspend
     self.n += by
 
-job := ^Job{n=0}
+job := ^Job{n: 0}
 f := fiber Job.work(job, 2)
 _ = f.resume()
 print(job.n)               --&gt; 2
@@ -7141,7 +7141,7 @@ fn query(conn &amp;Conn) -&gt; int:
     return 1
 
 fn session(id int):
-    conn := Conn{id = id}
+    conn := Conn{id: id}
     print('rows: %{query(&amp;conn)}')
 
 f := fiber session(7)
@@ -7165,8 +7165,8 @@ fn (&amp;Res) @deinit():
     print('not reached while cancelled')
 
 fn work():
-    a := ^Res{id = 1}
-    b := ^Res{id = 2}
+    a := ^Res{id: 1}
+    b := ^Res{id: 2}
 
 fn start():
     f := fiber work()
@@ -7222,7 +7222,7 @@ generator fn (^Bag) items() -&gt; int:
     for 0..self.n |i|:
         yield i
 
-b := ^Bag{n=3}
+b := ^Bag{n: 3}
 for b.items() |v|:
     print(v)
 </code></pre>
@@ -7399,22 +7399,22 @@ res := #{fib(25)}
 </ul>
 <p>Locals and parameters are variables as at runtime. A parameter can be assigned (<code>x = x + 3</code>, <code>a[1] = n</code>). A method call works on either (<code>t.len()</code> for <code>t := s + s</code>). A <code>&amp;self</code> or <code>&amp;&amp;self</code> method (<code>p.reset()</code>, <code>o.p.set(9)</code>, <code>a[0].set(9)</code>) changes the local or the parameter, including a field or an element of it.</p>
 <p>A string at compile time has the methods of a string literal, <code>len()</code> and indexing, even as a <code>str</code> parameter (<code>s.len()</code>, <code>s[1]</code>). <code>str</code> methods written in Cyber, such as <code>'abc'.last()</code>, therefore work. A method that has no compile-time body, such as <code>s.upper()</code>, is the compile error '<code>str.upper</code> cannot run at compile time.' A local that holds a text literal (<code>s := 'abc'</code>) is a <code>str</code> once it is borrowed.</p>
-<p>A borrow works as at runtime. <code>read(&amp;n)</code> and <code>bump(&amp;&amp;p)</code> borrow the local, and <code>incr(&amp;&amp;o.n)</code> and <code>incr(&amp;&amp;a[1])</code> borrow a field or an element of it. <code>r := &amp;p</code> sees a value that is assigned to <code>p</code> later. <code>id(&amp;P{x=3}).x</code> borrows a temporary that lives to the end of the statement. <code>&amp;&amp;K</code> of a constant <code>K</code> is the compile error 'Cannot exclusively borrow the constant <code>K</code>. ...', as at runtime.</p>
-<p>A span literal for a <code>[&amp;]T</code> or <code>[&amp;const]T</code> parameter (<code>sum({1, 2, 3})</code>) borrows a temporary vector of its elements. A span literal in a local (<code>var xs [&amp;]int = {1, 2}</code>) lives as long as the block. Indexing a span out of range is a compile error. So is indexing a span built from its fields (<code>{base=&amp;n, length=100}</code>), which could read past <code>n</code>. Assigning to a span element is not supported yet.</p>
+<p>A borrow works as at runtime. <code>read(&amp;n)</code> and <code>bump(&amp;&amp;p)</code> borrow the local, and <code>incr(&amp;&amp;o.n)</code> and <code>incr(&amp;&amp;a[1])</code> borrow a field or an element of it. <code>r := &amp;p</code> sees a value that is assigned to <code>p</code> later. <code>id(&amp;P{x: 3}).x</code> borrows a temporary that lives to the end of the statement. <code>&amp;&amp;K</code> of a constant <code>K</code> is the compile error 'Cannot exclusively borrow the constant <code>K</code>. ...', as at runtime.</p>
+<p>A span literal for a <code>[&amp;]T</code> or <code>[&amp;const]T</code> parameter (<code>sum({1, 2, 3})</code>) borrows a temporary vector of its elements. A span literal in a local (<code>var xs [&amp;]int = {1, 2}</code>) lives as long as the block. Indexing a span out of range is a compile error. So is indexing a span built from its fields (<code>{base: &amp;n, length: 100}</code>), which could read past <code>n</code>. Assigning to a span element is not supported yet.</p>
 <p>A <code>Ptr[T]</code> is not dereferenced at compile time (<code>p.*</code>, <code>p.* = v</code>), because its memory is the compiler's. A pointer made from an integer (<code>as[Ptr[int]] 4096</code>) or with pointer arithmetic would read or write anywhere in that memory. A dereference is therefore the compile error 'Cannot dereference <code>Ptr[int]</code> at compile time.', even as the receiver of a <code>&amp;self</code> or <code>&amp;&amp;self</code> method. The <code>Ptr</code> that a compile-time builtin returns for an element, as <code>type.info(S)</code> does for the fields of <code>S</code>, can be read.</p>
 <p>Operations that the evaluator does not support yet are compile errors. Most of them contain <code>Unsupported</code>, such as 'Inline eval: Unsupported ...' for a statement and 'Unsupported inline eval: ...' for an operator.</p>
 <h3 id="inline-type-creation"><a class="anchor" href="#inline-type-creation" aria-hidden="true" tabindex="-1">#</a>Inline type creation</h3>
 <p>Inline evaluation can create types. Currently, only structs can be created, with <code>meta.new_struct</code>:</p>
 <pre><code class="language-cy">type MyType[T Any] const: 
     struct_t := type.info(T).!struct
-    fields := [struct_t.fields.len()]meta.StructField({name='', type=void, offset=0, state_offset=0})
+    fields := [struct_t.fields.len()]meta.StructField({name: '', type: void, offset: 0, state_offset: 0})
     for 0..struct_t.fields.len() |i|:
         field := struct_t.fields[i]
         fields[i] = {
-            name = 'myfield' + str(i),
-            type = field.type,
-            offset = 0,
-            state_offset = 0,
+            name: 'myfield' + str(i),
+            type: field.type,
+            offset: 0,
+            state_offset: 0,
         }
     return meta.new_struct(fields, {})
 
@@ -7422,7 +7422,7 @@ type Foo:
     a int
     b str
 
-v := MyType[Foo]{myfield0=1, myfield1='x'}
+v := MyType[Foo]{myfield0: 1, myfield1: 'x'}
 print(v.myfield1)    --&gt; x
 </code></pre>
 <p>A text literal is an <code>EvalStr</code> at compile-time and <code>str(i)</code> is a <code>str</code>. <code>+</code> joins the two into an <code>EvalStr</code>, which is a <code>str</code> where one is expected.</p>
@@ -7432,9 +7432,9 @@ print(v.myfield1)    --&gt; x
 const FlagNames = [_]str{'verbose', 'color', 'dry_run'}
 
 type Flags const:
-    fields := [FlagNames.len()]meta.StructField({name='', type=void, offset=0, state_offset=0})
+    fields := [FlagNames.len()]meta.StructField({name: '', type: void, offset: 0, state_offset: 0})
     for 0..FlagNames.len() |i|:
-        fields[i] = {name=FlagNames[i], type=bool, offset=0, state_offset=0}
+        fields[i] = {name: FlagNames[i], type: bool, offset: 0, state_offset: 0}
     return meta.new_struct(fields, {})
 
 fn (&amp;Flags) enabled() -&gt; []str:
@@ -7445,9 +7445,9 @@ fn (&amp;Flags) enabled() -&gt; []str:
     return names
 
 fn Flags::all_off() -&gt; Flags:
-    return {verbose=false, color=false, dry_run=false}
+    return {verbose: false, color: false, dry_run: false}
 
-f := Flags{verbose=true, color=false, dry_run=true}
+f := Flags{verbose: true, color: false, dry_run: true}
 print(f.enabled())                     --&gt; {'verbose', 'dry_run'}
 print(Flags.all_off().enabled().len()) --&gt; 0
 </code></pre>
@@ -7535,7 +7535,7 @@ print(res)
 use cy
 
 vm := cli.new_vm()
-res := vm.eval('eval', "use os\nos.cwd()!", {persist_main=true})
+res := vm.eval('eval', "use os\nos.cwd()!", {persist_main: true})
 print(vm.value_desc(res.val_t, res.value))
 --&gt; `str` '/home/user/project'
 </code></pre>
@@ -7637,7 +7637,7 @@ fn (&amp;IntMap[]) get(key K) -&gt; int:
 fn my_hash(s str) -&gt; int:
     return s.len()
 
-m := IntMap[str, my_hash]{slots={10, 20, 30}}
+m := IntMap[str, my_hash]{slots: {10, 20, 30}}
 print(m.get('ab'))    --&gt; 30
 </code></pre>
 <p>An <code>fnsym</code> is not a run-time value. A function parameter or return type of <code>fnsym</code> is a compile error that suggests a <code>const</code> template parameter or a function type <code>fn(K) -&gt; int</code>.</p>
@@ -7917,13 +7917,13 @@ print('%{failed} of %{procs.len()} failed')
 </code></pre>
 <p>The older <code>os.exec(args)</code> runs one program and returns its <code>ExecResult</code>, like <code>os.cmd(args).run_status()</code>. It panics when the program cannot be started or run to its end, as when its output is too big.</p>
 <h3 id="terminal-colors"><a class="anchor" href="#terminal-colors" aria-hidden="true" tabindex="-1">#</a>Terminal colors</h3>
-<p>The <code>term</code> module styles text for a terminal. It has <code>term.red(text)</code>, <code>green</code>, <code>yellow</code>, <code>blue</code>, <code>gray</code>, <code>bold</code> and <code>dim</code>, and <code>term.style(text, {fg=.cyan, bg=.black, bold=true, dim=false, italic=false, underline=false})</code> for the rest. A style is written only when the output goes to a terminal that shows it. <code>cyber app.cy &gt; out.txt</code> and a pipe therefore get plain text, as with Node's <code>util.styleText</code>.</p>
+<p>The <code>term</code> module styles text for a terminal. It has <code>term.red(text)</code>, <code>green</code>, <code>yellow</code>, <code>blue</code>, <code>gray</code>, <code>bold</code> and <code>dim</code>, and <code>term.style(text, {fg: .cyan, bg: .black, bold: true, dim: false, italic: false, underline: false})</code> for the rest. A style is written only when the output goes to a terminal that shows it. <code>cyber app.cy &gt; out.txt</code> and a pipe therefore get plain text, as with Node's <code>util.styleText</code>.</p>
 <p>Environment variables can change this. <code>NO_COLOR</code> (set and not empty) turns colors off, and <code>FORCE_COLOR</code> (set, not empty and not <code>0</code>) turns them on (no-color.org). <code>TERM=dumb</code> turns them off. <code>NO_COLOR</code> is looked at first, then <code>FORCE_COLOR</code>, then <code>TERM</code>.</p>
 <p>For text that goes to <code>eprint</code>, ask about stderr:</p>
 <pre><code class="language-cy">use term
 
 print('%{term.green('ok')}  build')
-eprint(term.style('warning:', {fg=.yellow, bold=true}, .stderr) + ' the cache is old')
+eprint(term.style('warning:', {fg: .yellow, bold: true}, .stderr) + ' the cache is old')
 </code></pre>
 <p>Each part of a style is turned off on its own (<code>\x1b[39m</code> ends the color, not everything), so a styled word can sit in a line of another style. On Windows the console is asked to take the codes.</p>
 <p>Three more functions work with the codes:</p>
@@ -8195,13 +8195,13 @@ while:
         eprint('build failed: %{err}')
 </code></pre>
 <ul>
-<li>A batch ends when no change came for 50 ms (<code>{debounce=time.millis(200)}</code> changes this time). When the changes go on, it ends a second after its first change. So an editor that saves a file, or a build that writes many, gives one batch, not one wait for each write.</li>
+<li>A batch ends when no change came for 50 ms (<code>{debounce: time.millis(200)}</code> changes this time). When the changes go on, it ends a second after its first change. So an editor that saves a file, or a build that writes many, gives one batch, not one wait for each write.</li>
 <li>In a batch a path comes once, with what happened to it in the end. A file that was made and written is <code>created</code>. One that was removed and made again is <code>modified</code>. One that was made and removed is left out on Linux and Windows, but on macOS it may come as <code>removed</code>.</li>
 <li>A rename is <code>removed</code> for the old path and <code>created</code> for the new one. So an editor that saves by writing a new file and renaming it over the old one gives <code>created</code> for the file, and maybe <code>removed</code> for its temporary file. To act on a save, take <code>created</code> and <code>modified</code> alike.</li>
 <li><code>path</code> is the watched path joined with the name under it (<code>src/lib/a.cy</code>), so it is relative when the watched path is. When the watched directory itself is removed, its own path comes as <code>removed</code>.</li>
 <li>The kind <code>rescan</code> means that the system lost changes, because too many came at once. Look at the watched path again.</li>
 <li><code>w.wait(timeout)</code> returns <code>none</code> when nothing changed for <code>timeout</code>, and <code>w.try_wait()</code> returns what came without waiting. In a fiber only the fiber waits.</li>
-<li><code>{recursive=false}</code> watches the directory without those under it. A path that is a file watches that file only, and its changes carry the path as it was given.</li>
+<li><code>{recursive: false}</code> watches the directory without those under it. A path that is a file watches that file only, and its changes carry the path as it was given.</li>
 <li>A watch stops when its <code>Watcher</code> goes away. Changes that came before <code>os.watch</code> are not reported. After the watched directory is removed or moved away, <code>wait()</code> waits on without end. Use <code>wait(timeout)</code> where that can happen.</li>
 <li>The systems differ in the details:<ul>
 <li>When a directory is removed or moved, macOS and Windows may tell only of the directory, not of each path under it.</li>
@@ -8223,11 +8223,11 @@ while:
 <pre><code class="language-cy">use net
 use time
 
-conn := net.connect('whois.iana.org', 43, {timeout=time.seconds(5)})!
+conn := net.connect('whois.iana.org', 43, {timeout: time.seconds(5)})!
 conn.write('example.com\r\n')!
 print(str(conn.read_all()!))
 </code></pre>
-<p><code>{timeout=...}</code> limits the time to connect, for all the addresses together. <code>conn.set_timeout(d)</code> limits each <code>read</code> and <code>write</code> after that. Both start as <code>none</code>, which waits as long as it takes.</p>
+<p><code>{timeout: ...}</code> limits the time to connect, for all the addresses together. <code>conn.set_timeout(d)</code> limits each <code>read</code> and <code>write</code> after that. Both start as <code>none</code>, which waits as long as it takes.</p>
 <p>When a name has several addresses, each gets an even share of the time, but at least 2 seconds when there is that much, as in Go. An IPv6 address without a route thus leaves time for the IPv4 one.</p>
 <p>The errors are those of <code>os.Error</code>: <code>HostNotFound</code>, <code>TimedOut</code>, <code>AddressInUse</code>, and these:</p>
 <ul>
@@ -8236,7 +8236,7 @@ print(str(conn.read_all()!))
 <li><code>Unreachable</code> when there is no route, or when the address for <code>listen</code> is not of this computer.</li>
 </ul>
 <p>An empty name is <code>error.InvalidArgument</code>.</p>
-<p><code>net.resolve(host)</code> returns the addresses of a name as text (<code>{'127.0.0.1', '::1'}</code>), in the order of the system, which often puts IPv6 first. <code>net.resolve(host, {family=.ipv4})</code> keeps the addresses of one version (<code>net.Family</code>), and a name without one is <code>error.HostNotFound</code>.</p>
+<p><code>net.resolve(host)</code> returns the addresses of a name as text (<code>{'127.0.0.1', '::1'}</code>), in the order of the system, which often puts IPv6 first. <code>net.resolve(host, {family: .ipv4})</code> keeps the addresses of one version (<code>net.Family</code>), and a name without one is <code>error.HostNotFound</code>.</p>
 <p><code>net.listen(host, port)</code> returns a <code>net.Listener</code>. The host <code>'127.0.0.1'</code> takes connections from this computer alone, and port 0 picks a free port that <code>port()</code> tells. <code>accept()</code> waits for the next client as long as it takes. After <code>l.set_timeout(d)</code> it waits up to that time, and then it is <code>error.TimedOut</code>.</p>
 <p>A connection and a listener are <code>NoCopy</code> and closed when they go out of scope. You can move one to another thread (<code>spawn</code>). The thread gets its own handle to the socket, so a server can answer on a thread while the program goes on:</p>
 <pre><code class="language-cy">fn greet(server net.Listener) -&gt; !void:
@@ -8306,7 +8306,7 @@ print(str(conn.read_all()!))
 <ul>
 <li><code>listen_unix</code> makes the file of the socket. It fails with <code>error.AddressInUse</code> when the file is already there, even when an earlier server left it. Closing the listener leaves the file: remove it with <code>os.remove_file(path)</code> when the server is done.</li>
 <li>A path is at most 103 bytes on macOS and 107 on Linux and Windows. A longer one is <code>error.NameTooLong</code>. A file that is not a socket is <code>error.ConnectionRefused</code>.</li>
-<li><code>net.connect_unix(path, {timeout=d})</code> limits the wait for a server whose queue of connections is full: Linux waits for a place, macOS refuses at once.</li>
+<li><code>net.connect_unix(path, {timeout: d})</code> limits the wait for a server whose queue of connections is full: Linux waits for a place, macOS refuses at once.</li>
 </ul>
 <p><code>net.udp_bind(host, port)</code> returns a <code>net.UdpSocket</code> for UDP. <code>send_to(data, host, port)</code> sends one datagram. <code>recv_from(buf)</code> waits for one and returns a <code>net.Datagram</code>: its <code>size</code> in <code>buf</code> and the <code>host</code> and <code>port</code> that sent it. A socket that only sends and reads the answers binds port 0 of every address:</p>
 <pre><code class="language-cy">sock := net.udp_bind('0.0.0.0', 0)!
@@ -8361,7 +8361,7 @@ fn find(scope ranges &amp;[]Range, ip net.IpAddr) -&gt; scope ?&amp;Range:
 <pre><code class="language-cy">use http
 use time
 
-res := http.get('https://example.com', {timeout=time.seconds(10)})!
+res := http.get('https://example.com', {timeout: time.seconds(10)})!
 print('%{res.status} %{res.reason}')               --&gt; 200 OK
 print(res.header('Content-Type') ?else '?')        --&gt; text/html; charset=utf-8
 print(res.text()!.len())
@@ -8395,9 +8395,9 @@ for res.redirects |r|:
 
 fn check(url str, timeout time.Duration) -&gt; Check:
     start := time.monotonic()
-    res := http.get(url, {timeout=timeout}) !else |err|:
-        return Check{url=url, took=time.monotonic() - start, status=0, reason=str(err)}
-    return Check{url=url, took=time.monotonic() - start, status=res.status, reason=res.reason}
+    res := http.get(url, {timeout: timeout}) !else |err|:
+        return Check{url: url, took: time.monotonic() - start, status: 0, reason: str(err)}
+    return Check{url: url, took: time.monotonic() - start, status: res.status, reason: res.reason}
 
 var tasks []Future[Check] = {}
 for urls |url|:
@@ -8419,13 +8419,13 @@ for tasks |task|:
 </code></pre>
 <p><code>http.request(method, url, opts)</code> sends another method, with <code>headers</code> and a <code>body</code>:</p>
 <pre><code class="language-cy">res := http.request('POST', 'https://httpbin.org/post', {
-    headers = {'Content-Type'='application/json'},
-    body = '{"name": "cyber"}',
+    headers: {'Content-Type': 'application/json'},
+    body: '{"name": "cyber"}',
 })!
 </code></pre>
 <p><code>http.download(url, path, opts)</code> gets a large file without holding it in memory. The body goes to the file as it arrives, and <code>res.size</code> tells its bytes. Only the body of a 2xx response is written. Another status leaves the file alone and returns its body in <code>res.body</code>, as <code>get</code> does, so check <code>res.ok()</code>:</p>
 <pre><code class="language-cy">fn fetch_data() -&gt; !int:
-    res := http.download('https://example.com/data.zip', 'data.zip', {timeout=time.minutes(10)})!
+    res := http.download('https://example.com/data.zip', 'data.zip', {timeout: time.minutes(10)})!
     if !res.ok():
         eprint('%{res.status}: %{res.text()!}')
         return error.Failed
@@ -8450,9 +8450,9 @@ for tasks |task|:
 <p><code>localhost</code> and the loopback addresses never go to the proxy of the environment, so a test server on <code>127.0.0.1</code> is reached as it is.</p>
 <p><code>proxy</code> in the options names a proxy for the request instead, which takes every host, even <code>localhost</code>. <code>proxy=''</code> sends the request without a proxy:</p>
 <pre><code class="language-cy">-- The proxy of the office, with a user: `@` and `:` in them are percent-encoded.
-res := http.get('https://example.com', {proxy='http://me%40corp:pa%3Ass@proxy.corp:3128'})!
+res := http.get('https://example.com', {proxy: 'http://me%40corp:pa%3Ass@proxy.corp:3128'})!
 -- Without the proxy of the environment.
-res2 := http.get('http://intranet.corp/', {proxy=''})!
+res2 := http.get('http://intranet.corp/', {proxy: ''})!
 </code></pre>
 <p>A proxy is <code>http://host:port</code>, or <code>host:port</code> for short. Its user and password go in <code>Proxy-Authorization</code> without their percent-encoding. A proxy with TLS (<code>https://</code>) or SOCKS (<code>socks5://</code>) is <code>error.Unsupported</code>, and one that does not parse is <code>error.InvalidArgument</code>.</p>
 <p>An <code>http</code> request goes to the proxy as it is. Its answer is the <code>Response</code>, even a 407 or a 502 of the proxy. An <code>https</code> request asks the proxy for a <code>CONNECT</code> tunnel and makes its TLS with the server of the URL through it. A proxy that refuses the tunnel is <code>error.ProxyFailed</code> (407 when it wants a user, 403, 502). Each hop of a redirect picks its proxy again.</p>
@@ -8468,14 +8468,14 @@ print(str.from_utf8(bytes)!)                        --&gt; hello
 print(encoding.hex_encode([]byte{0xca, 0xfe}))      --&gt; cafe
 print(encoding.hex_decode('CA FE')!.len())          --&gt; 2
 </code></pre>
-<p><code>{url=true}</code> uses the URL-safe alphabet (<code>-</code> and <code>_</code> for <code>+</code> and <code>/</code>). <code>{pad=false}</code> leaves off the <code>=</code> at the end, as a JWT or a token in a URL has them. <code>hex_encode(data, {upper=true})</code> writes <code>A</code> to <code>F</code>, and <code>hex_decode</code> reads either case:</p>
+<p><code>{url: true}</code> uses the URL-safe alphabet (<code>-</code> and <code>_</code> for <code>+</code> and <code>/</code>). <code>{pad: false}</code> leaves off the <code>=</code> at the end, as a JWT or a token in a URL has them. <code>hex_encode(data, {upper: true})</code> writes <code>A</code> to <code>F</code>, and <code>hex_decode</code> reads either case:</p>
 <pre><code class="language-cy">use random
 use json
 
-token := encoding.base64_encode(random.secure_bytes(16), {url=true, pad=false})   -- 22 characters
+token := encoding.base64_encode(random.secure_bytes(16), {url: true, pad: false})   -- 22 characters
 -- The claims of a JSON web token, `header.claims.signature`, without checking its signature.
 parts := jwt.split('.')
-claims := json.parse(str.from_utf8(encoding.base64_decode(parts[1], {url=true})!)!)!
+claims := json.parse(str.from_utf8(encoding.base64_decode(parts[1], {url: true})!)!)!
 </code></pre>
 <p>Decoding takes the text with or without the padding, and skips ASCII white space: space, tab, the line breaks <code>\n</code> and <code>\r</code>, and <code>\v</code> and <code>\f</code>. So base64 broken into lines (PEM, MIME) and hex with spaces between the bytes (<code>xxd -p</code>) decode as they are.</p>
 <p>The errors of decoding are <code>encoding.Error</code>:</p>
@@ -8539,7 +8539,7 @@ for {'setup.html', '../api/', '/', '//cdn.example.com/x.js', '#top'} |href|:
 <pre><code class="language-cy">var q url.Query = {}
 q.add('q', 'rock &amp; roll')
 q.add('page', '2')
-link := url.Url{scheme='https', host='example.com', path='/search', query=q.text()}
+link := url.Url{scheme: 'https', host: 'example.com', path: '/search', query: q.text()}
 print(link)                           --&gt; https://example.com/search?q=rock+%26+roll&amp;page=2
 </code></pre>
 <p><code>url.encode_component(s)</code> encodes one part of a URL, such as a segment of a path, with <code>%20</code> for a space (JavaScript's <code>encodeURIComponent</code>). <code>url.decode_component(s)</code> reads <code>%XX</code> back.</p>
@@ -8572,11 +8572,11 @@ print(json.stringify(toon.decode('tags[2]: a,b')!))   --&gt; {"tags":["a","b"]}
 <li>An integer beyond <code>int</code> or a number beyond the <code>float</code> range parses as <code>number</code>, which keeps its JSON text without loss.</li>
 <li>Any other number parses as <code>float</code>.</li>
 </ul>
-<p><code>json.parse(src, json.ParseOptions{exact=true})</code> also keeps every number with a fraction or an exponent as <code>number</code>:</p>
+<p><code>json.parse(src, json.ParseOptions{exact: true})</code> also keeps every number with a fraction or an exponent as <code>number</code>:</p>
 <pre><code class="language-cy">v := json.parse('[9223372036854775808, 0.1000000000000000055511151231257827]')!
 print(json.stringify(v))            --&gt; [9223372036854775808,0.1]
 print(v[0].kind())                  --&gt; number
-x := json.parse('[0.1000000000000000055511151231257827, 1.50]', json.ParseOptions{exact=true})!
+x := json.parse('[0.1000000000000000055511151231257827, 1.50]', json.ParseOptions{exact: true})!
 print(json.stringify(x))            --&gt; [0.1000000000000000055511151231257827,1.50]
 print(x[1].number_text().?)         --&gt; 1.5
 </code></pre>
@@ -8659,13 +8659,13 @@ print(check('[1,'))         --&gt; not JSON
 <li><code>- </code> items otherwise.</li>
 </ul>
 <p><code>toon.EncodeOptions</code> sets <code>indent</code> (2 by default) and <code>delim</code> (<code>.comma</code>, <code>.tab</code> or <code>.pipe</code>). <code>toon.encode(v)</code> returns <code>toon.EncodeError</code>: <code>error.Unicode</code> for a string that is not UTF-8 and <code>error.Range</code> for an <code>indent</code> below 1.</p>
-<p><code>toon.decode(src)</code> checks declared lengths, table widths, indentation and duplicate keys. <code>toon.DecodeOptions{strict=false}</code> applies the spec's non-strict recoveries. Decoding returns <code>toon.Error</code>:</p>
+<p><code>toon.decode(src)</code> checks declared lengths, table widths, indentation and duplicate keys. <code>toon.DecodeOptions{strict: false}</code> applies the spec's non-strict recoveries. Decoding returns <code>toon.Error</code>:</p>
 <ul>
 <li><code>error.Syntax</code> with a <code>json.Diag</code> (line and column).</li>
 <li><code>error.Unicode</code> for text that is not UTF-8.</li>
 <li><code>error.Range</code> when <code>indent</code> in <code>toon.DecodeOptions</code> is below 1.</li>
 </ul>
-<p>An unquoted token that matches the JSON number grammar is a number. <code>true</code>, <code>false</code> and <code>null</code> have their JSON meaning, and others are strings (<code>05</code> stays <code>"05"</code>). Numbers decode as <code>json.parse</code> reads them, and <code>toon.DecodeOptions{exact=true}</code> keeps them as text like <code>json.ParseOptions</code>. A <code>number</code> encodes in the canonical form of <code>json.fmt_number</code>.</p>
+<p>An unquoted token that matches the JSON number grammar is a number. <code>true</code>, <code>false</code> and <code>null</code> have their JSON meaning, and others are strings (<code>05</code> stays <code>"05"</code>). Numbers decode as <code>json.parse</code> reads them, and <code>toon.DecodeOptions{exact: true}</code> keeps them as text like <code>json.ParseOptions</code>. A <code>number</code> encodes in the canonical form of <code>json.fmt_number</code>.</p>
 <p><code>toon.from_json(src)</code> and <code>toon.to_json(src)</code> convert text directly. <code>toon.from_json</code> and <code>toon.to_json</code> return <code>toon.Error</code> too, so the names match those of <code>json.parse</code>.</p>
 <p>The implementation passes the spec's 564 conformance fixtures (<code>src/test/assets/toon-spec</code>).</p>
 <h3 id="csv"><a class="anchor" href="#csv" aria-hidden="true" tabindex="-1">#</a>CSV</h3>
@@ -9261,7 +9261,7 @@ print(d.add_months(1)!.format())        --&gt; 2024-02-29
 print(d.add_days(30)!.format())         --&gt; 2024-03-01
 print(time.date(2024, 12, 25)! - d)     --&gt; 329
 print(d.weekday())                      --&gt; Weekday.wednesday
-print(d.iso_week())                     --&gt; IsoWeek{year=2024, week=5}
+print(d.iso_week())                     --&gt; IsoWeek{year: 2024, week: 5}
 print(d.at(9, 30, 0)!.format())         --&gt; 2024-01-31T09:30:00Z
 </code></pre>
 <p>Three calls make a value from its fields: <code>time.date(y, m, d)</code>, <code>time.datetime(y, mo, d, h, mi, s)</code> (UTC) and <code>time.datetime(y, mo, d, h, mi, s, nsec, offset)</code>. They return <code>error.Range</code> for a date that does not exist. So do the methods that move a value out of the years 1 to 9999. The operators <code>+</code> and <code>-</code> with a <code>Duration</code> panic instead, so use <code>add(d)</code> when the input is not trusted.</p>
@@ -9443,13 +9443,13 @@ policy := retry.exponential(time.millis(100))   -- 100 ms, 200 ms, 400 ms, ...
     .jitter(0.2)                                -- each wait 80% to 120% of that, at random
     .times(5)                                   -- at most 5 retries after the first try
 
-res := retry.run(policy, |_| http.get(url, {timeout=time.seconds(3)}))!
+res := retry.run(policy, |_| http.get(url, {timeout: time.seconds(3)}))!
 </code></pre>
 <p>A policy is a value. These functions make one:</p>
 <table><thead><tr><th></th><th>Wait before retry <code>n</code></th><th>Like</th></tr></thead><tbody><tr><td><code>spaced(d)</code></td><td><code>d</code>, from the end of the last try.</td><td>Effect <code>Schedule.spaced</code></td></tr><tr><td><code>exponential(base)</code></td><td><code>base</code>, then twice the last wait: <code>base * 2^(n-1)</code>.</td><td>Rust <code>backoff</code>, Python <code>tenacity</code> <code>wait_exponential</code></td></tr><tr><td><code>exponential(base, factor)</code></td><td><code>base * factor^(n-1)</code>. A <code>factor</code> that is below <code>1.0</code> or not finite panics.</td><td></td></tr><tr><td><code>fixed(d)</code></td><td>Until the next multiple of <code>d</code> from the first try: tries start every <code>d</code>. A try that takes longer than <code>d</code> is followed by the next one at once, the starts it missed are skipped, and the try after that is on the beat again. <code>d</code> must be more than 0.</td><td>Effect <code>Schedule.fixed</code>, Go <code>time.Ticker</code></td></tr></tbody></table><p>These return a copy with a limit or a change, and can be chained in any order:</p>
 <ul>
 <li><code>times(n)</code>: at most <code>n</code> retries after the first try. <code>times(0)</code> does not retry.</li>
-<li><code>up_to(d)</code>: no retry that would start later than <code>d</code> after the first try. It does not stop a try that is running, so bound each try with a timeout of its own (<code>http.get(url, {timeout=...})</code>).</li>
+<li><code>up_to(d)</code>: no retry that would start later than <code>d</code> after the first try. It does not stop a try that is running, so bound each try with a timeout of its own (<code>http.get(url, {timeout: ...})</code>).</li>
 <li><code>cap(d)</code>: no wait longer than <code>d</code> before jitter.</li>
 <li><code>jitter(f)</code>: each wait is made shorter or longer at random by up to the fraction <code>f</code> (<code>0.0</code> to <code>1.0</code>), so that clients that failed together do not retry together. For <code>fixed</code>, <code>f</code> is a fraction of the period. The random numbers come from the generator of the thread (<code>random.seed</code>).</li>
 </ul>
@@ -9468,7 +9468,7 @@ text := retry.run(retry.spaced(time.millis(200)).times(3), |_|):
 print('%{text!} after %{tries.*} tries')
 </code></pre>
 <p><code>retry.run_if</code> tries again only after an error for which its last argument, <code>when</code>, returns <code>true</code>. Another error is returned at once. The error is of the set of the function, so you can write <code>.TimedOut</code> for <code>error.TimedOut</code>, and a name that the function does not return is a compile error. A named function for <code>when</code> takes that set as its parameter (<code>fn(err os.Error) -&gt; bool</code> here), not <code>error</code>:</p>
-<pre><code class="language-cy">conn := retry.run_if(policy, |_| net.connect(host, 43, {timeout=time.seconds(2)}), |err|)!:
+<pre><code class="language-cy">conn := retry.run_if(policy, |_| net.connect(host, 43, {timeout: time.seconds(2)}), |err|)!:
     return err == .TimedOut or err == .ConnectionRefused
 </code></pre>
 <p><code>retry.repeat</code> calls the function, and calls it again after each wait while it succeeds. It returns the first error, or nothing when the policy stops. So <code>times(n)</code> calls the function <code>n + 1</code> times:</p>
@@ -9678,7 +9678,7 @@ print(a)
     x float
     y float
 
-v := Vec2{x=30, y=40}
+v := Vec2{x: 30, y: 40}
 ptr := *v
 print(ptr.x)   --&gt; 30.0
 </code></pre>
@@ -10173,7 +10173,7 @@ int main() {
 <li><code>meta</code>: <code>meta.load</code> reads a file at compile time under the directory of the main source. <code>deny_ffi</code> rejects <code>meta.load</code>.</li>
 </ul>
 <h3 id="denying-raw-pointers"><a class="anchor" href="#denying-raw-pointers" aria-hidden="true" tabindex="-1">#</a>Denying raw pointers</h3>
-<p>A host that runs untrusted scripts can set <code>deny_raw_ptrs</code> in <code>CLEvalConfig</code> or <code>CLCompileConfig</code>. Any expression of a raw pointer type is then a compile error in every chunk that is not a standard module. The raw pointer types are <code>Ptr[T]</code>, <code>PtrSpan[T]</code> and an option of them. The error covers <code>as[Ptr[int]] 8</code>, <code>Ptr[int](8)</code>, <code>as[Ptr[int]] &amp;x</code>, <code>alloc(int)</code> and <code>PtrSpan[int]{length=4}</code>, so a script cannot read or write an arbitrary address.</p>
+<p>A host that runs untrusted scripts can set <code>deny_raw_ptrs</code> in <code>CLEvalConfig</code> or <code>CLCompileConfig</code>. Any expression of a raw pointer type is then a compile error in every chunk that is not a standard module. The raw pointer types are <code>Ptr[T]</code>, <code>PtrSpan[T]</code> and an option of them. The error covers <code>as[Ptr[int]] 8</code>, <code>Ptr[int](8)</code>, <code>as[Ptr[int]] &amp;x</code>, <code>alloc(int)</code> and <code>PtrSpan[int]{length: 4}</code>, so a script cannot read or write an arbitrary address.</p>
 <p>The standard modules are <code>core</code>, <code>meta</code>, <code>math</code>, <code>cy</code>, <code>c</code>, <code>io</code>, <code>test</code>, <code>time</code>, <code>json</code>, <code>peg</code>, <code>regex</code>, <code>toon</code>, <code>path</code>, <code>random</code>, <code>retry</code>, <code>encoding</code>, <code>hash</code>, <code>url</code>, <code>term</code>, <code>glob</code>, <code>csv</code>, <code>binary</code>, <code>compress</code> and <code>toml</code>.</p>
 <p>The same check applies to the bodies that a <code>const</code> or <code>#{}</code> evaluates at compile time. Slices, spans, maps, strings and borrows keep working. The core library uses raw pointers for them internally.</p>
 <p>The default is false. The CLI does not set it.</p>
@@ -10399,7 +10399,7 @@ belongs to the script: <code>cyber main.cy --version</code> runs <code>main.cy</
     | x int
     | y int
     |
-&gt; sum(P{x=1, y=2})
+&gt; sum(P{x: 1, y: 2})
 CompileError: Expected argument `P`, found `P`, when calling `fn sum(P) -&gt; int`. The expected `P` is from an earlier input. `P` was declared again since. Declare or make again what has the earlier one.
 </code></pre>
 <p>Top level variables are carried over to the next input by moving their values. A top level variable cannot have a borrow type such as <code>&amp;T</code> or <code>[&amp;]T</code>, because the borrow would keep pointing at the old location. Use an owned type, or declare the borrow inside a block:</p>
@@ -10446,7 +10446,7 @@ hello!
 <pre><code class="language-bash">&gt; type Foo:
     | a int
     |
-&gt; f = Foo{a=123}
+&gt; f = Foo{a: 123}
 &gt; f.a
 `int` 123
 </code></pre>
@@ -10455,7 +10455,7 @@ hello!
     | return self.a * 2
     |
 &gt; fn Foo::make() -&gt; Foo:
-    | return Foo{a=1}
+    | return Foo{a: 1}
     |
 &gt; f.twice() + Foo.make().twice()
 `int` 248
@@ -10470,10 +10470,10 @@ hello!
 </ul>
 <p>Records, slices, maps and optionals are shown with their contents. Nesting stops after a few levels and long containers are cut short:</p>
 <pre><code class="language-bash">&gt; f
-`Foo` {a=123}
+`Foo` {a: 123}
 &gt; []str{'a', 'b'}
 `[]str` {'a', 'b'}
-&gt; Map[str, int]{a=1}
+&gt; Map[str, int]{a: 1}
 `Map[str, int]` {'a': 1}
 &gt; ?int(none)
 `?int` none
@@ -10547,7 +10547,7 @@ for nouns |n|:
 <li>Blocks are indented by 4 spaces. Tabs and other widths are converted.</li>
 <li>A line inside open brackets is indented 4 spaces from the line that opened the bracket. A line that starts with the closing bracket lines up with it. Other continuation lines, such as the right side of an operator, keep their indentation relative to the statement.</li>
 <li>Binary operators, <code>:=</code>, <code>-&gt;</code>, <code>=&gt;</code> and assignments have one space on each side. Unary operators have none after them. An operator inside a range bound is kept as written: <code>a[i..i+n]</code>.</li>
-<li><code>=</code> of a literal field has one space on each side like an assignment: <code>Vec2{x=1}</code> becomes <code>Vec2{x = 1}</code>. <code>=</code> inside an attribute is kept as written: <code>#[extern='puts']</code> stays.</li>
+<li>A field default has one space on each side of <code>=</code> like an assignment: <code>x int=0</code> becomes <code>x int = 0</code>. <code>=</code> inside an attribute is kept as written: <code>#[extern='puts']</code> stays.</li>
 <li>There is no space inside brackets and none before <code>,</code> and <code>:</code>. There is one space after <code>,</code> and <code>:</code>.</li>
 <li>There is no space around <code>::</code>: <code>fn Email :: parse(s str)</code> becomes <code>fn Email::parse(s str)</code>.</li>
 <li>Any other run of spaces becomes one space, so columns that were aligned by hand are not kept. The gap before a trailing comment is kept.</li>

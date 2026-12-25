@@ -245,6 +245,10 @@
 - 무시된 신호(`SIG_IGN`)와 신호 mask는 exec를 넘어 자식에게 간다. Darwin의 `sigprocmask`는 프로세스 전체에 적용되므로
   스레드 하나에는 `pthread_sigmask`를, 파이프 하나에는 `F_SETNOSIGPIPE`를 쓴다. 무시된 `SIGPIPE`는
   `sh -c 'trap "" PIPE; exec zig-out/bin/cyber x.cy'`로 재현한다.
+- panic할 수 있는 VM 명령은 `pushFCode`로 낸다. `pushCode`는 Trace 빌드(Debug)에서만 debug sym을 달아서, ReleaseSafe의
+  panic trace에서 사용자 줄이 빠진다. Debug의 `task test`로는 드러나지 않고 `zig build test -Doptimize=ReleaseSafe`(verify
+  03단계)가 잡는다. core 함수를 명령으로 바꾸는 `gen_intrinsic`은 인자가 scalar가 아닐 때(`^str` 수신자) 낮추지 못하므로,
+  `#[bind]` 호스트가 남은 것은 호출로 떨어뜨린다(`mir_lower.hostIntrinsicArgs`).
 - 옛 문서의 `sema.semaOwn` 같은 이름은 sema를 나누기 전의 것이다. `rg -n "fn semaOwn" src`로
   찾는다(`project_sema_split.md`).
 - 언어를 쓸 때 헷갈리는 것:

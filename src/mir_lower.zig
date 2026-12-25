@@ -1452,7 +1452,7 @@ const Lowerer = struct {
             self.fail = "call";
         };
         const func = call.func;
-        if (func.info.gen_intrinsic > 0) return self.lowerIntrinsic(call, dest);
+        if (func.info.gen_intrinsic > 0 and !hostIntrinsicArgs(call)) return self.lowerIntrinsic(call, dest);
         switch (func.type) {
             // `bc_emit.pushCall`: an extern function is a host call through a relocation.
             .userFunc, .hostFunc, .extern_, .vm_extern_variant => {},
@@ -1767,6 +1767,20 @@ const Lowerer = struct {
         return .{ .aggregate = .{ .kind = .init_case, .type = t, .case = case, .operands = ops } };
     }
 
+    /// Whether `call` of a `str` intrinsic is left to its `#[bind]` host function: an operand that is not a scalar,
+    /// such as `r.len()` of a `r ^str`, is passed as it is to the host.
+    fn hostIntrinsicArgs(call: *const ir.Call) bool {
+        const kind: bc_emit.Intrinsic = @enumFromInt(call.func.info.gen_intrinsic);
+        switch (kind) {
+            .str_len, .str_byte, .str_order => {},
+            else => return false,
+        }
+        for (call.args[0..call.numArgs]) |arg| {
+            if (!isScalar(arg.type)) return true;
+        }
+        return false;
+    }
+
     /// Lowers a call of a function of `core` that is one instruction. It runs no script code, so it is a statement and
     /// not a terminator.
     fn lowerIntrinsic(self: *Lowerer, call: *ir.Call, dest: ?Place) Error!void {
@@ -1781,6 +1795,9 @@ const Lowerer = struct {
             .borrow_end => .borrow_end,
             .borrow_mark => .borrow_mark,
             .borrow_mark_dyn => .borrow_mark_dyn,
+            .str_len => .str_len,
+            .str_byte => .str_byte,
+            .str_order => .str_order,
         };
         const ret_t = call.func.sig.ret;
         if (dest != null and (!isValue(ret_t) or call.base.type != ret_t)) return error.MirUnsupported;
@@ -1789,8 +1806,9 @@ const Lowerer = struct {
         for (args) |arg| {
             if (!isScalar(arg.type)) return error.MirUnsupported;
         }
-        // `copy_str` and `cmp_str` for their effects only are nothing.
-        if (dest == null and (kind == .copy_str or kind == .cmp_str)) {
+        // `copy_str`, `cmp_str`, `str_len` and `str_order` for their effects only are nothing. `str_byte` can panic, so it
+        // stays.
+        if (dest == null and (kind == .copy_str or kind == .cmp_str or kind == .str_len or kind == .str_order)) {
             for (args) |arg| try self.lowerDiscard(arg);
             return;
         }

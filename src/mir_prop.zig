@@ -596,7 +596,11 @@ const Prop = struct {
             .retain => |*p| try self.pointer(p),
             .intrinsic => |*x| {
                 try self.operands(x.args);
-                self.killAddressed();
+                // These only read memory, so what is known of an addressed local still holds after them.
+                switch (x.kind) {
+                    .cmp_str, .str_len, .str_byte, .str_order => {},
+                    else => self.killAddressed(),
+                }
                 if (x.dest) |*d| try self.write(d);
             },
             .nop, .breakpoint => {},

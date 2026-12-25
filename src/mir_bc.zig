@@ -1958,6 +1958,14 @@ const Gen = struct {
                 c.buf.setOpArgU64(c.buf.ops.items.len - 4, bits);
             },
             .borrow_end => try c.pushCode(.borrow_end, &.{regs[0]}, node),
+            .str_len => try c.pushCode(.str_len, &.{ self.placeReg(dest.?), regs[0] }, node),
+            .str_byte => {
+                // Only for the bounds check when the byte is not used. It can panic, so it has a debug sym in every
+                // build.
+                const reg = if (dest) |d| self.placeReg(d) else try self.takeScratch(1);
+                try c.pushFCode(.str_byte, &.{ reg, regs[0], regs[1] }, node);
+            },
+            .str_order => try c.pushCode(.str_order, &.{ self.placeReg(dest.?), regs[0], regs[1] }, node),
         }
     }
 

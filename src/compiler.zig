@@ -2025,6 +2025,17 @@ fn loadBuiltinChunk(c: *cy.Chunk) !void {
     }) |x| {
         (try resolveFirstFunc(c, mod, x[0])).info.gen_intrinsic = @backingInt(x[1]);
     }
+    // The `str` functions that are one instruction each. Their `#[bind]` hosts stay for function values.
+    (try resolveFirstFunc(c, mod, "str_order")).info.gen_intrinsic = @backingInt(bc_emit.Intrinsic.str_order);
+    const str_mod = mod.getSym("str").?.getMod().?;
+    for ([_]struct { []const u8, bc_emit.Intrinsic }{
+        .{ "len", .str_len },
+        .{ "@index", .str_byte },
+    }) |x| {
+        const func = str_mod.getSym(x[0]).?.cast(.func).first;
+        try sema_resolve.ensure_resolved_func(c, func, false, null);
+        func.info.gen_intrinsic = @backingInt(x[1]);
+    }
     c.sema.taken_check_fn = try resolveFirstFunc(c, mod, "@taken_check");
     c.sema.global_end_fn = try resolveFirstFunc(c, mod, "@global_end");
     c.sema.to_print_string_fn = try resolveFirstFunc(c, mod, "to_print_string");

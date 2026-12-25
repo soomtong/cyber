@@ -31,6 +31,34 @@ sorted := []str{'pear', 'apple', '', 'Apple', 'fig', 'apples'}
 sorted.sort()
 test.eq_slice({'', 'Apple', 'apple', 'apples', 'fig', 'pear'}, sorted)
 
+-- `len()`, `s[i]` and the order of strs are single instructions. A byte above 0x7f stays unsigned, the length leaves
+-- out the ASCII flag, and `str.len` still works as a function value.
+hb := 'é\xff가'
+test.eq(6, hb.len())
+test.eq(0xc3, int(hb[0]))
+test.eq(0xff, int(hb[2]))
+test.eq(0x80, int(hb[hb.len()-1]))
+test.eq(0, ''.len())
+len_fn := str.len
+test.eq(6, len_fn(&hb))
+test.eq(true, '\xff' > 'a')
+test.eq(true, 'ab\x00' > 'ab')
+test.eq(false, 'b' < 'ab')
+-- A `^str` receiver is not a scalar operand, so it goes to the host function.
+hr := ^'heap'
+test.eq(4, hr.len())
+test.eq(0x65, int(hr[1]))
+_ = hr.len()
+type HeapStrBox:
+    s ^str
+hbox := HeapStrBox{s: ^'abc'}
+test.eq(3, hbox.s.len())
+fn heap_str_sum(r &^str) -> int:
+    return r.len() + int(r.*[0])
+test.eq(108, heap_str_sum(&hr))
+ho := Object(^'abc')
+test.eq(3, ho.downcast(^str).len())
+
 -- `get_or_put` adds a missing key and finds a present one, also after a remove left a tombstone. The map keeps the
 -- order that `set` gives.
 m := Map[str, int]{}

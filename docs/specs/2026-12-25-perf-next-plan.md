@@ -322,6 +322,22 @@ JSON(`src/std/json.cy`, 네이티브 바인딩 없음)
 완료 기준: 5절 목표 2. 무작위 프로그램 생성기로 바꾸기 전 바이너리와 출력, panic, 누수를 대조한다(`project_mir_opt.md`
 "확인"과 같은 방법). 누수는 시험 실패다.
 
+진행 (2026-12-25): 1번을 마쳤다. `len()`, `@index`, `str_order`에 `gen_intrinsic`을 달아 명령 `str_len` · `str_byte` ·
+`str_order`로 낮춘다. 대소 연산자 네 개와 `compare`는 core에서 이미 `str_order`를 부르므로 연산자 함수는 그대로 두었고,
+인라인된 본문에 명령 하나가 남는다. `#[bind]` 호스트 함수는 함수 값으로 쓰일 때를 위해 남는다.
+
+- 미세 측정(빈 루프 포함, ReleaseSafe): `s.len()` 3.0 → 2.4 ns, `s[i]` 4.5 → 3.6 ns(`s.ptr[i]` 3.2 ns), `str <` 31.8 →
+  26.7 ns다. `str ==`는 22 ns이므로 목표 2의 앞 절(1.5배 안)은 1.21배로 닿았다. 네 벤치의 시간은 측정 오차 안이다. 이
+  벤치들의 남은 시간은 호출과 `copy_str` · `dtor_str` 쌍이므로 2번의 몫이다.
+- `str_byte`는 panic할 수 있어 `pushFCode`로 낸다. 그러지 않으면 trace 없는 빌드(ReleaseSafe)에서 debug sym이 없어
+  panic의 사용자 줄이 빠진다. Debug 빌드는 모든 명령에 debug sym을 달아 behavior 시험으로는 드러나지 않았고 대조에서 잡혔다.
+- 인자가 scalar가 아니면(`r ^str`의 `r.len()` · `r[i]`) intrinsic으로 낮추지 않고 `#[bind]` 호스트 함수를 부른다
+  (`mir_lower.hostIntrinsicArgs`). 처음에는 이 경우가 내부 컴파일 오류였고 리뷰에서 잡혔다.
+- `mir_prop`은 읽기만 하는 intrinsic(`cmp_str`과 새 셋)을 지날 때 주소가 나간 지역 변수의 사실을 지우지 않는다.
+- 확인: 문자열 연산(`len` · 인덱스 · 대소 비교 · `compare` · 정렬 · `get_or_put`)을 섞은 무작위 프로그램 4천 개를 1단계
+  빌드와 대조해 출력과 panic이 모두 같았고, 6천 개를 더 대조해도 같았다(앞 4천 개 가운데 약 1,750개가 범위 밖 panic).
+- 남은 틈: `&str`끼리 `==`는 아직 컴파일되지 않는다('`&str` has no `==` operator.'). 대소 연산자는 1단계부터 된다.
+
 ### 3단계: 컴파일 비용
 
 고치는 곳은 `src/mir_bc.zig`의 `optimize`와 패스의 시작 부분, `src/mir_lower.zig`다. 2단계와 같은 파일을 고치므로 둘은

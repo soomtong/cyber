@@ -642,6 +642,9 @@ ResultCode execBytecode(ZThread* t) {
         JENTRY(CMP_8),
         JENTRY(CMP),
         JENTRY(CMP_STR),
+        JENTRY(STR_LEN),
+        JENTRY(STR_BYTE),
+        JENTRY(STR_ORDER),
         JENTRY(FEQ32),
         JENTRY(FLT32),
         JENTRY(FGT32),
@@ -1483,6 +1486,37 @@ beginSwitch:
         }
 
         stack[dst] = len == 0 || __builtin_memcmp(VALUE_GET_STRPTR(a), VALUE_GET_STRPTR(b), len) == 0;
+        pc += 4;
+        NEXT();
+    }
+    // `s.len()` of the string behind a pointer.
+    CASE(STR_LEN): {
+        stack[pc[1]] = VALUE_GET_STRLEN(stack[pc[2]]);
+        pc += 3;
+        NEXT();
+    }
+    // `s[i]` of the string behind a pointer. A negative index is a large unsigned one, so one check covers both ends.
+    CASE(STR_BYTE): {
+        Value s = stack[pc[2]];
+        u64 idx = stack[pc[3]];
+        if (idx >= VALUE_GET_STRLEN(s)) {
+            panicOutOfBounds(t);
+            RETURN(RES_PANIC);
+        }
+        stack[pc[1]] = (u8)VALUE_GET_STRPTR(s)[idx];
+        pc += 4;
+        NEXT();
+    }
+    // `str_order(a, b)` of the strings behind two pointers: -1, 0 or 1 by `memcmp` of the shorter length, then the length.
+    CASE(STR_ORDER): {
+        Value a = stack[pc[2]];
+        Value b = stack[pc[3]];
+        u64 la = VALUE_GET_STRLEN(a);
+        u64 lb = VALUE_GET_STRLEN(b);
+        u64 n = la < lb ? la : lb;
+        int r = n == 0 ? 0 : __builtin_memcmp(VALUE_GET_STRPTR(a), VALUE_GET_STRPTR(b), n);
+        i64 res = r < 0 ? -1 : r > 0 ? 1 : la < lb ? -1 : la > lb ? 1 : 0;
+        stack[pc[1]] = BITCAST(u64, res);
         pc += 4;
         NEXT();
     }

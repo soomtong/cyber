@@ -270,6 +270,12 @@ pub const Intrinsic = enum(u8) {
     borrow_mark_dyn,
     /// `@borrow_pop(id)`.
     borrow_end,
+    /// `s.len()` of the string behind the pointer: an `int`.
+    str_len,
+    /// `s[i]` of the string behind the pointer: a `byte`. It panics with 'Out of bounds.' as the host function does.
+    str_byte,
+    /// `str_order(a, b)` of the strings behind two pointers: -1, 0 or 1, by their bytes and then their lengths.
+    str_order,
 };
 
 /// The flags of a borrow mark, as in `vm.c` `BORROW_MARK` and `core.zig` `borrowMark`.

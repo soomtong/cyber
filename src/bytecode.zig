@@ -490,6 +490,15 @@ pub fn write_inst(vm: *cy.VM, w: *std.Io.Writer, code: OpCode, chunk_id: ?usize,
             const right = pc[3].val;
             try w.print("%{} = (%{} == %{})", .{dst, left, right});
         },
+        .str_len => {
+            try w.print("%{} = [%{}].len", .{pc[1].val, pc[2].val});
+        },
+        .str_byte => {
+            try w.print("%{} = [%{}][%{}]", .{pc[1].val, pc[2].val, pc[3].val});
+        },
+        .str_order => {
+            try w.print("%{} = order([%{}], [%{}])", .{pc[1].val, pc[2].val, pc[3].val});
+        },
         // .indexMap => {
         //     const map = pc[1].val;
         //     const index = pc[2].val;
@@ -1004,6 +1013,7 @@ pub fn getInstLenAt(pc: [*]const Inst) u8 {
         .fiber_resume,
         .copy_str,
         .copy_str_l,
+        .str_len,
         .release_only,
         .free_object,
         .const_16s,
@@ -1086,6 +1096,8 @@ pub fn getInstLenAt(pc: [*]const Inst) u8 {
         .cmp_8,
         .cmp,
         .cmp_str,
+        .str_byte,
+        .str_order,
         .castAbstract,
         .memsetz,
         .feq32,
@@ -1344,6 +1356,12 @@ pub const OpCode = enum(u8) {
     cmp_8 = vmc.CodeCMP_8,
     cmp = vmc.CodeCMP,
     cmp_str = vmc.CodeCMP_STR,
+    /// dst, a pointer to a `str`: its length.
+    str_len = vmc.CodeSTR_LEN,
+    /// dst, a pointer to a `str`, an index: the byte, or a panic out of bounds.
+    str_byte = vmc.CodeSTR_BYTE,
+    /// dst, two pointers to `str`s: -1, 0 or 1 as the first sorts before, equal to or after the second.
+    str_order = vmc.CodeSTR_ORDER,
 
     feq32 = vmc.CodeFEQ32,
     flt32 = vmc.CodeFLT32,
@@ -1491,7 +1509,7 @@ pub const OpCode = enum(u8) {
 };
 
 test "bytecode internals." {
-    try t.eq(208, std.enums.values(OpCode).len);
+    try t.eq(211, std.enums.values(OpCode).len);
     try t.eq(@sizeOf(Inst), 2);
     try t.eq(@sizeOf(DebugSym), 16);
 }

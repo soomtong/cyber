@@ -272,7 +272,7 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
             const arg_res = final_arg.res.rt;
             // The argument matched its parameter, so an exclusive borrow argument is for a `&&T` parameter.
             try borrows.add(c, arg_idx, arg_res, arg_res.type.kind() == .ex_borrow, pending_start, arg.node, arg.type == .receiver);
-            if (arg_res.resType == .value and !arg_res.addressable) {
+            if (sema_move.isTempValue(arg_res)) {
                 try sema_move.seqPush(c, &args[arg_idx], arg_res.owned, arg.node);
             } else {
                 try sema_move.seqPushPlaceArg(c, args[0..arg_idx + 1], .{ .pre = pre_args, .end = end_args }, i, arg.node);
@@ -668,7 +668,7 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
             // The `^Dyn[T]` receiver is read before the arguments. An argument can replace it and free the object
             // (`h.s.grow(replace(&&h))`), so a copy holds the object then.
             try sema_move.seqPushPlaceValue(c, args[0..1], .{ .pre = pre_args, .end = end_args }, i, arg.node);
-        } else if (arg_res.resType == .value and !arg_res.addressable) {
+        } else if (sema_move.isTempValue(arg_res)) {
             try sema_move.seqPush(c, &args[arg_idx], arg_res.owned, arg.node);
         } else {
             try sema_move.seqPushPlaceArg(c, args[0..arg_idx + 1], .{ .pre = pre_args, .end = end_args }, i, arg.node);
@@ -1732,6 +1732,7 @@ fn undoProbe(c: *cy.Chunk, mark: sema_move.UndoMark, var_start: usize, saved_tak
     start_stmt: ?*ir.Stmt, alias_mark: cy.sema_alias.StmtMark) void {
     // What the candidate recorded for the runtime exclusivity check.
     cy.sema_alias.resetStmt(c, alias_mark);
+    c.ir.borrow_roots.items.len = @min(c.ir.borrow_roots.items.len, alias_mark.borrow_roots);
     // A local that an argument moved is alive again for the next candidate.
     sema_move.undoMoves(c, mark, var_start);
     // Discard any locals created during matching.

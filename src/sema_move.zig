@@ -56,6 +56,8 @@ pub const SeqEntry = struct {
     runs: bool = false,
     /// It is never held in a local (`seqPushLate`).
     late: bool = false,
+    /// The keys of the place are pending operands of their own (`seqPushPlaceKeys`).
+    keys: bool = false,
     /// The length of `ir.Buffer.local_writes` at registration.
     writes: u32 = 0,
 };
@@ -107,7 +109,7 @@ fn placeRoot(expr: *ir.Expr) PlaceRoot {
 /// Whether an operand after `e` borrows the local `id`. With `reads`, reading the local, a borrow or a pointer, counts
 /// too.
 fn touchedSince(c: *cy.Chunk, e: *const SeqEntry, id: u8, reads: bool) bool {
-    for (c.ir.borrow_roots.items[e.borrows..]) |b| {
+    for (c.ir.borrow_roots.items[@min(e.borrows, c.ir.borrow_roots.items.len)..]) |b| {
         if (b.id == id and (reads or !b.read)) return true;
     }
     return false;
@@ -115,7 +117,7 @@ fn touchedSince(c: *cy.Chunk, e: *const SeqEntry, id: u8, reads: bool) bool {
 
 /// Whether an operand after `e` takes a borrow that can replace the reference in the local `id` (`&&r`).
 fn replacedSince(c: *cy.Chunk, e: *const SeqEntry, id: u8) bool {
-    for (c.ir.borrow_roots.items[e.borrows..]) |b| {
+    for (c.ir.borrow_roots.items[@min(e.borrows, c.ir.borrow_roots.items.len)..]) |b| {
         if (b.id == id and b.replaces) return true;
     }
     return false;
@@ -151,6 +153,8 @@ fn seqMayChange(c: *cy.Chunk, e: *const SeqEntry) bool {
         .behind => |id| return !e.orig.type.isManaged() or isSharedPointer(c, id) or touchedSince(c, e, id, true),
         .local => |id| {
             if (!e.unchanged and borrowedBefore(c, id, e.orig.type.isManaged())) return true;
+            // A raw pointer to the local is not counted as a borrow of it.
+            if (ir.isPlainType(e.orig.type) and localChangedSince(c, id, e)) return true;
             return if (isLocalRef(e.orig)) replacedSince(c, e, id) else touchedSince(c, e, id, false);
         },
     }
@@ -329,6 +333,13 @@ pub fn laterMayReplace(c: *cy.Chunk, expr: *ir.Expr, later: []const *ast.Node) b
     return laterMayChange(c, expr, placeRoot(expr), later);
 }
 
+/// Whether the operand is a new value and not a place: what a call returned, or the payload that `f()!` takes out of
+/// its result. It can be evaluated before a statement that a later operand adds.
+pub fn isTempValue(res: sema.ExprResult) bool {
+    if (res.addressable) return false;
+    return res.resType == .value or (res.resType == .value_field and res.owned);
+}
+
 /// Registers the IR slot of an operand that is done. The caller pops with `seqPop` once the operands after it
 /// are analyzed, on every path (`defer`).
 pub fn seqPush(c: *cy.Chunk, slot: **ir.Expr, owned: bool, node: *ast.Node) !void {
@@ -338,7 +349,9 @@ pub fn seqPush(c: *cy.Chunk, slot: **ir.Expr, owned: bool, node: *ast.Node) !voi
     const moved = owned and expr.code == .local and expr.cast(.local).moved;
     const weak = !moved and expr.code == .local;
     if (isBorrowValue(expr.type)) return seqPushLate(c, slot, node);
-    if (!moved and !weak and seqOrderFree(expr)) return;
+    // A raw pointer to a place (`*xs[k]`) reads the index.
+    const pointer = expr.code == .address_of and (readsValue(expr) or cy.sema_alias.runsCode(c, expr));
+    if (!moved and !weak and !pointer and seqOrderFree(expr)) return;
     try seqPushEntry(c, slot, owned, weak, node);
 }
 
@@ -372,10 +385,10 @@ fn isBorrowValue(type_: *cy.Type) bool {
 
 /// Registers an operand that is not evaluated before a statement that a later operand adds: a borrow (`pick(&o)`) or a
 /// place behind one (`pick(&o).n`). Only one that runs code of the program (`lateCode`) or reads an index that a later
-/// operand can change (`&xs[k]`, `lateChanges`) matters.
+/// operand can change (`&xs[k]`, `holdLateValues`) matters.
 fn seqPushLate(c: *cy.Chunk, slot: **ir.Expr, node: *ast.Node) !void {
     const runs = cy.sema_alias.runsCode(c, slot.*);
-    if (!runs and !readsChanged(c, slot.*, null)) return;
+    if (!runs and !readsValue(slot.*)) return;
     try c.seq_pending.append(c.alloc, .{
         .slot = slot,
         .orig = slot.*,
@@ -395,46 +408,45 @@ fn seqPushLate(c: *cy.Chunk, slot: **ir.Expr, node: *ast.Node) !void {
 }
 
 /// Whether one of the first `end` pending operands runs code of the program after a statement that is added now. Returns
-/// the length of `local_writes` after the last such operand.
-pub fn lateCode(c: *cy.Chunk, end: usize) ?u32 {
-    var i = @min(end, c.seq_pending.items.len);
-    while (i > 0) {
-        i -= 1;
-        const e = &c.seq_pending.items[i];
-        if (!e.runs or e.var_id != cy.NullId) continue;
-        if (e.depth == c.ir.stmtBlockStack.items.len and e.proc_depth == c.semaProcs.items.len) return e.writes;
+/// what that code can have got (`CodeEnd`).
+pub fn lateCode(c: *cy.Chunk, end: usize) ?cy.sema_alias.CodeEnd {
+    const items = c.seq_pending.items[0..@min(end, c.seq_pending.items.len)];
+    var res: ?cy.sema_alias.CodeEnd = null;
+    for (items, 0..) |*e, i| {
+        if (!e.runs or e.var_id != cy.NullId or !seqInBlock(c, e)) continue;
+        // The operands before the first one are evaluated by then.
+        if (res == null) res = codeAfter(c, i);
+        res.?.writes = e.writes;
+        res.?.borrows = e.borrows;
     }
-    return null;
+    return res;
 }
 
-/// Whether a call of a later operand cannot become a statement that runs before the first `end` pending operands: one
-/// of them stays where it is (`seqPushLate`) and runs code, or reads an index that the later operands change.
-pub fn lateChanges(c: *cy.Chunk, end: usize) bool {
-    if (lateCode(c, end) != null) return true;
-    for (c.seq_pending.items[0..@min(end, c.seq_pending.items.len)]) |*e| {
-        if (!e.late or e.depth != c.ir.stmtBlockStack.items.len or e.proc_depth != c.semaProcs.items.len) continue;
-        if (readsChanged(c, e.slot.*, e.writes)) return true;
-    }
-    return false;
+/// What the operands from the pending operand `idx` on add.
+pub fn codeAfter(c: *cy.Chunk, idx: usize) cy.sema_alias.CodeEnd {
+    if (idx == 0 or idx > c.seq_pending.items.len) return .{};
+    const e = &c.seq_pending.items[idx - 1];
+    return .{ .from_writes = e.writes, .from_borrows = e.borrows };
 }
 
 /// Whether `seqFlush` would evaluate a pending operand before an earlier one that stays where it is (`seqPushLate`) and
-/// runs code, or reads an index that a later operand changes.
+/// runs code.
 pub fn flushReorders(c: *cy.Chunk) bool {
     var late = false;
     for (c.seq_pending.items) |*e| {
         if (e.late) {
-            if (e.depth != c.ir.stmtBlockStack.items.len or e.proc_depth != c.semaProcs.items.len) continue;
-            if (e.runs or readsChanged(c, e.slot.*, e.writes)) late = true;
+            if (e.runs and seqInBlock(c, e)) late = true;
         } else if (late and seqPendingHere(c, e) and (!e.weak or seqMayChange(c, e))) return true;
     }
     return false;
 }
 
-/// Whether the path or the borrow `expr` reads an index that a later operand can change: a local that is in
-/// `local_writes` from `writes` on (any local without `writes`), or another place (`xs[idx[k]]`, `xs[self.i]`).
-fn readsChanged(c: *cy.Chunk, expr: *ir.Expr, writes: ?u32) bool {
+/// Whether the late operand `expr` reads a value that can change before the consumer uses it: an index in the path of a
+/// borrow, a value in a literal that holds borrows (`k` of `P{o=&xs[0], n=k}`), or a plain local. A value behind a
+/// borrow (`self.n`) is registered by `seqPushPlaceArg2` when that matters.
+fn readsValue(expr: *ir.Expr) bool {
     var cur = expr;
+    if (isPlainPlace(cur)) return true;
     while (true) {
         switch (cur.code) {
             .field => cur = cur.cast(.field).rec,
@@ -447,13 +459,13 @@ fn readsChanged(c: *cy.Chunk, expr: *ir.Expr, writes: ?u32) bool {
             .init_case => cur = cur.cast(.init_case).child,
             .init => {
                 const init = cur.cast(.init);
-                for (init.args[0..init.nargs]) |part| if (readsChanged(c, part, writes)) return true;
+                for (init.args[0..init.nargs]) |part| if (partReadsValue(part)) return true;
                 return false;
             },
             .call => {
                 const call = cur.cast(.call);
                 if (call.numArgs == 0) return false;
-                for (call.args[1..call.numArgs]) |arg| if (indexChanges(c, arg, writes)) return true;
+                for (call.args[1..call.numArgs]) |arg| if (partReadsValue(arg)) return true;
                 cur = call.args[0];
             },
             else => return false,
@@ -461,20 +473,119 @@ fn readsChanged(c: *cy.Chunk, expr: *ir.Expr, writes: ?u32) bool {
     }
 }
 
-fn indexChanges(c: *cy.Chunk, expr: *ir.Expr, writes: ?u32) bool {
+fn partReadsValue(part: *ir.Expr) bool {
+    if (isBorrowValue(part.type)) return readsValue(part);
+    // A managed value is copied or moved out of its place before.
+    return !part.type.isManaged() and !isConstValue(part);
+}
+
+/// Whether the operand is a plain value in a local or in a field of one.
+fn isPlainPlace(expr: *ir.Expr) bool {
+    return !isBorrowValue(expr.type) and !expr.type.isManaged() and placeRoot(expr) == .local;
+}
+
+fn isConstValue(expr: *ir.Expr) bool {
+    return switch (expr.code) {
+        .const8, .const16, .const32, .const64, .truev, .falsev, .voidv, .undef, .string, .func, .func_ptr,
+        .init_zero => true,
+        else => false,
+    };
+}
+
+/// Evaluates the values that the late operand `idx` reads (`readsValue`) into locals, when an operand after it can
+/// change them. The operand itself stays where it is, but it then reads the values of its turn
+/// (`eat(&zs[k], bump(&&k))`). Before a block, every value is held, since none can be held once the block is analyzed
+/// (`seqFlushBlock`).
+fn holdLateValues(c: *cy.Chunk, idx: usize, block: bool) !void {
+    // The declarations can grow `seq_pending`.
+    const e = c.seq_pending.items[idx];
+    if (e.runs or e.keys) return;
+    const since: ?*const SeqEntry = if (block) null else &e;
+    if (isPlainPlace(e.slot.*)) return holdLateValue(c, e.slot, since);
+    return holdValuesIn(c, e.slot, since);
+}
+
+/// Holds the values that `slot` reads and that an operand after `e` can change. Without `e`, all of them.
+fn holdValuesIn(c: *cy.Chunk, slot: **ir.Expr, e: ?*const SeqEntry) anyerror!void {
+    const expr = slot.*;
     switch (expr.code) {
-        .const8, .const16, .const32, .const64, .truev, .falsev, .string, .func, .func_ptr => return false,
-        .local => {
-            const start = writes orelse return true;
-            for (c.ir.local_writes.items[@min(start, c.ir.local_writes.items.len)..]) |id| {
-                if (id == expr.cast(.local).id) return true;
-            }
+        .field => return holdValuesIn(c, &expr.cast(.field).rec, e),
+        .deref => return holdValuesIn(c, &expr.cast(.deref).expr, e),
+        .unwrap_nz => return holdValuesIn(c, &expr.cast(.unwrap_nz).option, e),
+        .unwrap_addr => return holdValuesIn(c, &expr.cast(.unwrap_addr).choice, e),
+        .address_of => return holdValuesIn(c, &expr.cast(.address_of).expr, e),
+        .trait => return holdValuesIn(c, &expr.cast(.trait).ref, e),
+        .lift => return holdValuesIn(c, &expr.cast(.lift).child, e),
+        .init_case => return holdValuesIn(c, &expr.cast(.init_case).child, e),
+        .init => {
+            const init = expr.cast(.init);
+            for (0..init.nargs) |i| try holdPart(c, @constCast(&init.args[i]), e);
+        },
+        .call => {
+            const call = expr.cast(.call);
+            if (call.numArgs == 0) return;
+            // The place that the call goes through is found first.
+            try holdValuesIn(c, @constCast(&call.args[0]), e);
+            for (1..call.numArgs) |i| try holdPart(c, @constCast(&call.args[i]), e);
+        },
+        else => {},
+    }
+}
+
+fn holdPart(c: *cy.Chunk, slot: **ir.Expr, e: ?*const SeqEntry) !void {
+    if (isBorrowValue(slot.*.type)) return holdValuesIn(c, slot, e);
+    if (partReadsValue(slot.*)) return holdLateValue(c, slot, e);
+}
+
+fn holdLateValue(c: *cy.Chunk, slot: **ir.Expr, e: ?*const SeqEntry) !void {
+    const expr = slot.*;
+    if (expr.code == .local and cy.sema_alias.isHiddenLocal(c, expr)) return;
+    if (e != null and !valueChanged(c, expr, e.?)) return;
+    if (c.move_undo_depth > 0) try c.slot_undo.append(c.alloc, .{ .slot = slot, .orig = expr });
+    const temp = try sema_local.declareHiddenLocal(c, "_seq", expr.type, sema.ExprResult.init2(expr), expr.node);
+    const local = &c.varStack.items[temp.id];
+    local.inner.local.declIrStart.cast(.declare_local).seq = true;
+    local.type = .dead;
+    slot.* = try c.ir.newExpr(.local, expr.type, expr.node, .{ .id = local.inner.local.id });
+}
+
+/// Whether an operand after `e` can change the local `id`, which holds a plain value.
+fn localChangedSince(c: *cy.Chunk, id: u8, e: *const SeqEntry) bool {
+    return cy.sema_alias.localChanged(c, id, .{ .from_writes = e.writes, .from_borrows = e.borrows });
+}
+
+/// Whether an operand after `e` can change the plain value `expr`.
+fn valueChanged(c: *cy.Chunk, expr: *ir.Expr, e: *const SeqEntry) bool {
+    if (isConstValue(expr)) return false;
+    switch (expr.code) {
+        .local => return localChangedSince(c, expr.cast(.local).id, e),
+        .field => return !expr.type.isManaged() and placeChanged(c, expr, e),
+        .lift => return valueChanged(c, expr.cast(.lift).child, e),
+        .init_case => return valueChanged(c, expr.cast(.init_case).child, e),
+        .init => {
+            const init = expr.cast(.init);
+            for (init.args[0..init.nargs]) |part| if (valueChanged(c, part, e)) return true;
             return false;
         },
-        inline .add, .sub, .imul => |code| return indexChanges(c, expr.cast(code).left, writes) or
-            indexChanges(c, expr.cast(code).right, writes),
+        inline .add, .sub, .imul => |code| return valueChanged(c, expr.cast(code).left, e) or
+            valueChanged(c, expr.cast(code).right, e),
+        .call => return !cy.sema_alias.isPlainLen(c, expr.cast(.call)) or placeChanged(c, expr.cast(.call).args[0], e),
         else => return true,
     }
+}
+
+/// Whether an operand after `e` can change the place `expr`, seen from its local (`st` of `st.k` and `st.xs.len()`).
+fn placeChanged(c: *cy.Chunk, expr: *ir.Expr, e: *const SeqEntry) bool {
+    var cur = expr;
+    while (true) switch (cur.code) {
+        .field => cur = cur.cast(.field).rec,
+        .address_of => cur = cur.cast(.address_of).expr,
+        .local => {
+            if (ir.isIndirectType(cur.type)) return true;
+            return localChangedSince(c, cur.cast(.local).id, e);
+        },
+        else => return true,
+    };
 }
 
 /// Registers an operand result. A place (a local, a field) is not registered: its consumer can take its address.
@@ -506,7 +617,13 @@ pub fn seqPushPlaceValue(c: *cy.Chunk, irs: []*ir.Expr, args: sema_func.CallArgs
 pub fn seqPushPlaceArg(c: *cy.Chunk, irs: []*ir.Expr, args: sema_func.CallArgs, idx: usize, node: *ast.Node) !void {
     const len = c.seq_pending.items.len;
     try seqPushPlaceArg2(c, irs, args, idx, node);
-    if (c.seq_pending.items.len == len) try seqPushLate(c, &irs[irs.len - 1], node);
+    if (c.seq_pending.items.len != len) return;
+    const slot = &irs[irs.len - 1];
+    // A plain value matters only when a later argument runs code.
+    if (!isBorrowValue(slot.*.type)) for (args.after(idx)) |n| {
+        if (runsCode(n, false)) break;
+    } else return;
+    try seqPushLate(c, slot, node);
 }
 
 fn seqPushPlaceArg2(c: *cy.Chunk, irs: []*ir.Expr, args: sema_func.CallArgs, idx: usize, node: *ast.Node) !void {
@@ -561,7 +678,7 @@ fn earlierBorrowsIn(holders: ?HolderCtx, name: []const u8, node: *ast.Node) bool
 }
 
 /// Whether a value of the type is a raw pointer or a struct or an option with one in it.
-fn holdsRawPtr(type_: *cy.Type) bool {
+pub fn holdsRawPtr(type_: *cy.Type) bool {
     return switch (type_.kind()) {
         .pointer => !type_.cast(.pointer).ref,
         .option => holdsRawPtr(type_.cast(.option).child_t),
@@ -596,9 +713,9 @@ fn seqHoldNow(c: *cy.Chunk, later: []const *ast.Node, always: bool) !void {
 /// registered too: it is evaluated early when a later operand can change it (`seqMayChange`). `later` are the operands
 /// that are analyzed after it.
 pub fn seqPushValue(c: *cy.Chunk, res: *sema.ExprResult, later: []const *ast.Node, node: *ast.Node) !void {
+    if (isTempValue(res.*)) return seqPush(c, &res.ir, res.owned, node);
     switch (res.resType) {
-        .value => if (!res.addressable) return seqPush(c, &res.ir, res.owned, node),
-        .value_local, .value_field => {},
+        .value, .value_local, .value_field => {},
         // The borrow of a managed global is guarded where it is taken (`sema_alias`).
         .varSym => if (res.type.isManaged()) return,
         else => return,
@@ -655,9 +772,16 @@ fn seqFlush2(c: *cy.Chunk, block: bool) anyerror!void {
 
 /// Evaluates the pending operands before `end`.
 fn seqFlushEntries(c: *cy.Chunk, end: usize, block: bool) !void {
+    var late_code = false;
     for (0..end) |i| {
         seqValidate(c, &c.seq_pending.items[i]);
         const e = &c.seq_pending.items[i];
+        if (e.late and seqInBlock(c, e)) {
+            // The code of an operand that stays where it is runs later, and can change the values of those after it.
+            if (e.runs) late_code = true;
+            if (!late_code) try holdLateValues(c, i, block);
+            continue;
+        }
         if (!seqPendingHere(c, e)) continue;
         if (e.weak and !seqMayChange(c, e)) {
             if (!block or !seqHoldsForBlock(c, e)) continue;
@@ -685,9 +809,15 @@ pub fn seqSettle(c: *cy.Chunk, start: usize) !void {
         if (seqReadLate(c, e) and seqCanHold(c, e)) last = i;
     }
     const end = last orelse return;
+    var late_code = false;
     for (0..end + 1) |i| {
         seqValidate(c, &c.seq_pending.items[i]);
         const e = &c.seq_pending.items[i];
+        if (e.late and seqInBlock(c, e)) {
+            if (e.runs) late_code = true;
+            if (!late_code) try holdLateValues(c, i, false);
+            continue;
+        }
         if (!seqPendingHere(c, e)) continue;
         if (i != end and e.weak and !seqMayChange(c, e)) continue;
         if (!seqCanHold(c, e)) continue;
@@ -705,7 +835,11 @@ pub fn seqSettleArgs(c: *cy.Chunk, start: usize) !void {
 
 /// Whether the entry is not held yet and belongs to the current statement block and proc.
 fn seqPendingHere(c: *cy.Chunk, e: *const SeqEntry) bool {
-    return !e.late and e.var_id == cy.NullId and e.depth == c.ir.stmtBlockStack.items.len and e.proc_depth == c.semaProcs.items.len;
+    return !e.late and e.var_id == cy.NullId and seqInBlock(c, e);
+}
+
+fn seqInBlock(c: *cy.Chunk, e: *const SeqEntry) bool {
+    return e.depth == c.ir.stmtBlockStack.items.len and e.proc_depth == c.semaProcs.items.len;
 }
 
 /// Whether the operand is held as a copy (`seqHold`): a managed value that a later operand can replace. A `NoCopy`
@@ -893,13 +1027,25 @@ pub fn seqPushPlaceKeys(c: *cy.Chunk, expr: *ir.Expr, node: *ast.Node) !void {
     var calls: std.ArrayListUnmanaged(*ir.Call) = .empty;
     defer calls.deinit(c.alloc);
     try placeCalls(expr, &calls, c.alloc);
+    // The place itself is registered already. Only the code besides its keys runs where it is used.
+    var k = c.seq_pending.items.len;
+    while (k > 0) {
+        k -= 1;
+        const e = &c.seq_pending.items[k];
+        if (e.orig != expr) continue;
+        if (e.late) {
+            e.keys = true;
+            e.runs = cy.sema_alias.runsCodeBesidesKeys(c, expr);
+        }
+        break;
+    }
     // The innermost call is evaluated first.
     var i = calls.items.len;
     while (i > 0) {
         i -= 1;
         const call = calls.items[i];
-        for (1..call.numArgs) |k| {
-            const slot: **ir.Expr = @constCast(&call.args[k]);
+        for (1..call.numArgs) |n| {
+            const slot: **ir.Expr = @constCast(&call.args[n]);
             // The receiver is analyzed once for all the overload candidates: a candidate that does not match
             // leaves the slot as it was (`undoMoves`).
             if (c.move_undo_depth > 0) try c.slot_undo.append(c.alloc, .{ .slot = slot, .orig = slot.* });
@@ -1288,6 +1434,7 @@ pub fn semaMove(c: *cy.Chunk, res_: sema.ExprResult, child: *ast.Node) !sema.Exp
                 .has_site = true,
             });
         }
+        try cy.sema_alias.noteMovedBorrows(c, c.temp_access_path.var_id);
         local.type = .dead;
         try c.moved_sites.put(c.alloc, c.temp_access_path.var_id, child);
         if (cross) try c.branch_moves.append(c.alloc, c.temp_access_path.var_id);

@@ -423,10 +423,10 @@ pub const ForRangeStmt = extern struct {
     bodyHead: ?*Stmt,
 };
 
-/// An entry of `Buffer.borrow_roots`. `read` is set when the local is a borrow or a pointer that was only read. Such a
-/// read can lead to a change of what the local points to, but not of the local. `replaces` is set when the local itself
-/// is borrowed with `&&x` or `*x`, and not a part of it or what it points to: only that can replace a reference.
-/// `shared` is set for a `&x` or `&x.a`, which cannot change a managed value.
+/// An entry of `Buffer.borrow_roots`. `read` is set when the local was only read. A read of a borrow, a pointer or a
+/// value that holds one can lead to a change of what the local points to, but not of the local. `replaces` is set when
+/// the local itself is borrowed with `&&x` or `*x`, and not a part of it or what it points to: only that can replace a
+/// reference. `shared` is set for a `&x` or `&x.a`, which cannot change a managed value.
 pub const BorrowRoot = struct {
     id: u8,
     read: bool = false,
@@ -438,6 +438,14 @@ pub const BorrowRoot = struct {
 pub fn isIndirectType(type_: *cy.Type) bool {
     return switch (type_.kind()) {
         .borrow, .ex_borrow, .pointer, .borrow_trait, .ref_trait, .dyn_trait => true,
+        else => false,
+    };
+}
+
+/// Whether a value of the type is a number or an enum, which leads to no other memory.
+pub fn isPlainType(type_: *cy.Type) bool {
+    return switch (type_.kind()) {
+        .int, .float, .bool, .enum_t => !type_.isManaged(),
         else => false,
     };
 }
@@ -915,7 +923,7 @@ pub const Buffer = struct {
                 });
                 if (type_.kind() == .ex_borrow) try self.local_writes.append(self.alloc, id);
             },
-            .local => if (isIndirectType(type_)) try self.borrow_roots.append(self.alloc, .{ .id = data.id, .read = true }),
+            .local => if (!isPlainType(type_)) try self.borrow_roots.append(self.alloc, .{ .id = data.id, .read = true }),
             else => {},
         }
         const new = try self.alloc.create(ExprImpl(code));
@@ -956,6 +964,18 @@ pub const Buffer = struct {
             b.last = null;
         }
         return b.first;
+    }
+
+    /// Adds an entry to `borrow_roots` that no expression of the IR gives. The list is in the arena of the buffer, so
+    /// it is not appended to with the allocator of the chunk.
+    pub fn noteBorrow(self: *Buffer, root: BorrowRoot) !void {
+        try self.borrow_roots.append(self.alloc, root);
+    }
+
+    /// Whether no statement was added to the block after `stmt`. A check of the arguments of a call is such a statement
+    /// (`v := f(&ys[0], &&xs[0])`), and it has to run before the call.
+    pub fn isLastStmt(self: *Buffer, stmt: *Stmt) bool {
+        return self.stmtBlockStack.items[self.stmtBlockStack.items.len - 1].last == stmt;
     }
 
     pub fn appendStmt(self: *Buffer, stmt: *Stmt) void {

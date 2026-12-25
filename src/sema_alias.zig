@@ -662,6 +662,15 @@ fn checkArgBorrows(c: *cy.Chunk, params: []const sema.FuncParam, args: []*ir.Exp
         set = .{};
         try set.collect(c, args[0..n], nodes[0..n], seqs[0..n], skip, outer);
     }
+    // The arguments are evaluated, and they hold the indexes that a later one changed (`sema_move.holdLateValues`). A
+    // local that one of them wrote (`f(next(&&i), &&xs[i])`) keeps its value from here on.
+    const saved_writes = c.alias_stmt_local_writes;
+    defer c.alias_stmt_local_writes = saved_writes;
+    var writes = c.ir.local_writes.items.len;
+    for (set.borrows.items) |*b| {
+        if (b.after_code) |code| writes = @min(writes, code.from_writes);
+    }
+    c.alias_stmt_local_writes = @max(saved_writes, writes);
 
     // The marks of locals, loops and the calls up the stack.
     for (set.borrows.items) |*b| {
@@ -687,7 +696,7 @@ fn checkArgBorrows(c: *cy.Chunk, params: []const sema.FuncParam, args: []*ir.Exp
 
     // A mark ends after the call, so the call becomes a statement of its own (`endCallMarks`). It would then run before
     // an argument of an outer call that cannot be evaluated earlier (`eat(pick(&o), l.add(&xs[1][0]))`).
-    if (sema_move.lateChanges(c, seqStart(seqs))) return true;
+    if (outer != null) return true;
     for (set.borrows.items) |*b| {
         if (b.ex) continue;
         for (b.ranges.items) |*r| {
@@ -736,7 +745,8 @@ fn comparable(a: *const ArgBorrow, b: *const ArgBorrow) bool {
 const ArgBorrows = struct {
     borrows: std.ArrayListUnmanaged(ArgBorrow) = .empty,
 
-    fn collect(self: *ArgBorrows, c: *cy.Chunk, args: []const *ir.Expr, nodes: []const *ast.Node, seqs: []const ArgSeq, skip: []const bool, outer: ?u32) !void {
+    fn collect(self: *ArgBorrows, c: *cy.Chunk, args: []const *ir.Expr, nodes: []const *ast.Node, seqs: []const ArgSeq, skip: []const bool,
+        outer: ?CodeEnd) !void {
         var after_code = outer;
         for (args, nodes, seqs, 0..) |arg, node, seq, i| {
             if (i < skip.len and skip[i]) continue;
@@ -745,7 +755,14 @@ const ArgBorrows = struct {
             for (self.borrows.items[start..]) |*b| {
                 if (b.after_code == null) b.after_code = after_code;
             }
-            if (runsCode(c, arg)) after_code = seq.writes;
+            if (!runsCode(c, arg)) continue;
+            if (after_code == null) {
+                // The arguments before the first one that runs code are evaluated before the checks.
+                after_code = if (i > 0) .{ .from_writes = seqs[i - 1].writes, .from_borrows = seqs[i - 1].borrows } else
+                    sema_move.codeAfter(c, seqStart(seqs));
+            }
+            after_code.?.writes = seq.writes;
+            after_code.?.borrows = seq.borrows;
         }
     }
 
@@ -776,9 +793,26 @@ const ArgBorrow = struct {
     early: bool = false,
     /// An argument before this one runs code of the program (`f(at(&&xs, 1), &ys[0])`). The checks are statements before
     /// the call, so they run before that code (`steadyPath`). The argument can also be one of an outer call. The value is
-    /// the length of `local_writes` after the last such argument.
-    after_code: ?u32 = null,
+    /// where the last such argument ends.
+    after_code: ?CodeEnd = null,
     ranges: std.ArrayListUnmanaged(ArgRange) = .empty,
+};
+
+/// The entries of `ir.Buffer.local_writes` and `borrow_roots` that expressions which run code of the program added. The
+/// code can change what they name. The default is everything that the statement added so far.
+pub const CodeEnd = struct {
+    writes: u32 = std.math.maxInt(u32),
+    borrows: u32 = std.math.maxInt(u32),
+    from_writes: u32 = 0,
+    from_borrows: u32 = 0,
+
+    fn writesOf(self: CodeEnd, c: *cy.Chunk) []const u8 {
+        return since(c.ir.local_writes.items, @max(self.from_writes, c.alias_stmt_local_writes), self.writes);
+    }
+
+    fn borrowsOf(self: CodeEnd, c: *cy.Chunk) []const ir.BorrowRoot {
+        return since(c.ir.borrow_roots.items, @max(self.from_borrows, c.alias_stmt_borrow_roots), self.borrows);
+    }
 };
 
 /// Memory that a borrow depends on.
@@ -808,7 +842,7 @@ fn collectArgBorrows(c: *cy.Chunk, set: *ArgBorrows, expr: *ir.Expr, node: *ast.
                 try collectArgBorrows(c, set, part, part.node, early, depth + 1);
                 // The code of a part before this one can change any local that the statement writes.
                 if (after_code) for (set.borrows.items[start..]) |*b| {
-                    b.after_code = std.math.maxInt(u32);
+                    b.after_code = .{};
                 };
                 if (runsCode(c, part)) after_code = true;
             }
@@ -1128,7 +1162,7 @@ fn readyRange(c: *cy.Chunk, b: *const ArgBorrow, r: *ArgRange) !RangeKind {
         if (r.target) |target| {
             if (by_ptr) break :blk .target;
             if (!b.branch and steadyPath(c, b.after_code, target)) {
-                if (!b.early and b.after_code == null) try holdIndexes(c, target, b.node);
+                if (!b.early) try holdIndexes(c, target, b.node);
                 if (argPathReads(c, target)) break :blk .target;
             }
         }
@@ -1170,6 +1204,26 @@ fn argPathReads(c: *cy.Chunk, path: *ir.Expr) bool {
     }
 }
 
+/// `runsCode` for the place `expr` whose indexes are evaluated before it (`sema_move.seqPushPlaceKeys`).
+pub fn runsCodeBesidesKeys(c: *cy.Chunk, expr: *ir.Expr) bool {
+    var cur = expr;
+    while (true) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .call => {
+                const call = cur.cast(.call);
+                if (!builtinIndex(c, call.func) or cy.sema_call.mapEntryRunsScript(call.func)) return runsCode(c, cur);
+                cur = call.args[0];
+            },
+            else => return runsCode(c, cur),
+        }
+    }
+}
+
 /// Whether the argument `expr` runs code of the program when it is evaluated. An access of an element of a slice or a
 /// map (`&xs[i]`) runs none.
 pub fn runsCode(c: *cy.Chunk, expr: *ir.Expr) bool {
@@ -1202,8 +1256,8 @@ pub fn runsCode(c: *cy.Chunk, expr: *ir.Expr) bool {
 /// Whether the code that runs between the checks of a call and the use of `path` (`ArgBorrow.after_code`) cannot change
 /// what `path` reads: the path starts at a local that the arguments with that code neither assign nor lend exclusively,
 /// and it does not go through a reference or a borrow.
-fn steadyPath(c: *cy.Chunk, after_code: ?u32, path: *ir.Expr) bool {
-    const writes = after_code orelse return true;
+fn steadyPath(c: *cy.Chunk, after_code: ?CodeEnd, path: *ir.Expr) bool {
+    const code = after_code orelse return true;
     var cur = path;
     while (true) {
         switch (cur.code) {
@@ -1218,18 +1272,96 @@ fn steadyPath(c: *cy.Chunk, after_code: ?u32, path: *ir.Expr) bool {
             .call => {
                 const call = cur.cast(.call);
                 if (call.numArgs == 0) return false;
+                for (call.args[1..call.numArgs]) |arg| if (!steadyIndex(c, after_code, arg)) return false;
                 cur = call.args[0];
             },
             .local => {
-                const end = @min(writes, c.ir.local_writes.items.len);
-                const start = @min(c.alias_stmt_local_writes, end);
-                for (c.ir.local_writes.items[start..end]) |id| {
-                    if (id == cur.cast(.local).id) return false;
+                const id = cur.cast(.local).id;
+                for (code.writesOf(c)) |w| if (w == id) return false;
+                for (code.borrowsOf(c)) |b| {
+                    if (b.id == id and !b.read and !b.shared) return false;
                 }
                 return !isBorrowType(cur.type) and !cur.type.isRefPointer();
             },
             else => return false,
         }
+    }
+}
+
+fn since(items: anytype, start: usize, end: usize) @TypeOf(items) {
+    const to = @min(end, items.len);
+    return items[@min(start, to)..to];
+}
+
+/// Whether the code of `code` can change the local `id`, which holds a plain value. The program can name the local
+/// itself (`&&k`, also `&k`), or give the code a value that borrows it since an earlier statement (`b := &&k`), or a
+/// raw pointer, which can point to it.
+pub fn localChanged(c: *cy.Chunk, id: u8, code: CodeEnd) bool {
+    // A hidden local that holds an operand does not change.
+    const owner = liveLocalOfIr(c, id) orelse return false;
+    for (code.writesOf(c)) |w| if (w == id) return true;
+    // A fiber of a `scope` block has the borrow.
+    for (c.scope_borrows.items) |b| if (b.owner == owner) return true;
+    for (code.borrowsOf(c)) |b| {
+        if (b.id == id) {
+            if (!b.read) return true;
+            continue;
+        }
+        const from = liveLocalOfIr(c, b.id) orelse continue;
+        if (leadsAnywhere(c.varStack.items[from].decl_t) or borrowsLocal(c, from, owner)) return true;
+    }
+    return false;
+}
+
+/// Whether a value of the type is or holds a raw pointer, which can point to any local. A list has one of its own,
+/// which points to its elements.
+fn leadsAnywhere(t: *cy.Type) bool {
+    return !t.isManaged() and sema_move.holdsRawPtr(t);
+}
+
+/// Whether the value of the local `from` holds a borrow of the local `owner`, also through other borrows.
+fn borrowsLocal(c: *cy.Chunk, from: sema.LocalId, owner: sema.LocalId) bool {
+    var steps: usize = 64;
+    return borrowsLocal2(c, from, owner, &steps);
+}
+
+fn borrowsLocal2(c: *cy.Chunk, from: sema.LocalId, owner: sema.LocalId, steps: *usize) bool {
+    if (from >= c.varStack.items.len) return false;
+    if (from == owner or steps.* == 0) return true;
+    steps.* -= 1;
+    const local = &c.varStack.items[from];
+    // The container that the borrow was read through can hold it (`b := h.b.k`).
+    for ([_]sema.LocalId{ local.parent_local, local.borrow_via }) |next| {
+        if (next != from and borrowsLocal2(c, next, owner, steps)) return true;
+    }
+    // A borrow that was stored later (`h.k = &k`).
+    for (c.borrow_loans.items) |loan| {
+        if (loan.local == from and loan.owner != from and borrowsLocal2(c, loan.owner, owner, steps)) return true;
+    }
+    // A borrow of a local that holds borrows itself (`Two{a=&d, b=&h}`).
+    if (!local.borrow_places) return false;
+    var known = false;
+    for (c.borrow_place_targets.items) |p| {
+        if (p.local != from) continue;
+        known = true;
+        if (p.target == cy.NullId) return true;
+        if (p.target != from and borrowsLocal2(c, p.target, owner, steps)) return true;
+    }
+    return !known;
+}
+
+/// Records that the statement gives away the borrows of plain locals that the local `id` holds. The local is moved
+/// (`f(move b)` of `b := &&k`), so `localChanged` cannot ask it afterwards.
+pub fn noteMovedBorrows(c: *cy.Chunk, id: sema.LocalId) !void {
+    const from = &c.varStack.items[id];
+    const holds = from.parent_local != cy.NullId or from.borrow_places or for (c.borrow_loans.items) |loan| {
+        if (loan.local == id) break true;
+    } else false;
+    if (!holds) return;
+    for (c.varStack.items[c.proc().varStart..], c.proc().varStart..) |local, k| {
+        if (local.type != .local or k == id or !ir.isPlainType(local.decl_t)) continue;
+        if (!borrowsLocal(c, id, @intCast(k))) continue;
+        try c.ir.noteBorrow(.{ .id = local.inner.local.id });
     }
 }
 
@@ -3328,6 +3460,7 @@ pub const StmtMark = struct {
     global_branch: usize,
     global_created: usize,
     local_writes: usize,
+    borrow_roots: usize,
     kept_temps: usize,
 };
 
@@ -3347,6 +3480,7 @@ pub fn stmtMark(c: *cy.Chunk) StmtMark {
         .global_branch = c.alias_global_branch.items.len,
         .global_created = c.alias_global_created.items.len,
         .local_writes = c.ir.local_writes.items.len,
+        .borrow_roots = c.ir.borrow_roots.items.len,
         .kept_temps = c.alias_kept_temps.items.len,
     };
 }
@@ -4455,22 +4589,62 @@ fn markSlicesLater(c: *cy.Chunk) void {
 /// `checkSliceWrite` for a write to `place` when it is in the buffer of a managed slice. Code of the program can run
 /// between the check and the read of the place: an argument before the place (`put(pick(&o), &&xs[n.len()])`,
 /// `ArgBorrow.after_code`), or one of an outer call (`eat(pick(&o), put(&&xs[n.len()]))`, `sema_move.lateCode`).
-fn checkSliceElemWrite(c: *cy.Chunk, place: *ir.Expr, after_code: ?u32, node: *ast.Node) !void {
+fn checkSliceElemWrite(c: *cy.Chunk, place: *ir.Expr, after_code: ?CodeEnd, node: *ast.Node) !void {
     const elem = (try elemOfPlace(c, place)) orelse return;
-    // That code can change a length, so the check is then of the whole buffer. `cloneIndex` leaves out the locals that
-    // it can change.
+    // That code can change the index, so the check is then of the whole buffer.
     const code = after_code orelse sema_move.lateCode(c, c.seq_pending.items.len);
-    const index = if (elem.index) |idx| (if (steadyLens(c, code, idx)) idx else null) else null;
-    try checkSliceIndexWrite(c, elem.slice, index, node);
+    var index = if (elem.index) |idx| (if (steadyIndex(c, code, idx)) idx else null) else null;
+    // It can also change an index on the way to the slice (`vs[k].t[0]`). The nearest slice above that index is then
+    // checked.
+    var slice = elem.slice;
+    while (!steadyIndexes(c, code, slice)) {
+        slice = (try sliceOfPlace(c, slice)) orelse {
+            slice = elem.slice;
+            break;
+        };
+        index = null;
+    }
+    try checkSliceIndexWrite(c, slice, index, node);
 }
 
-/// Whether the code before `after_code` cannot change the lengths that the index `expr` reads (`xs.len() - 1`).
-fn steadyLens(c: *cy.Chunk, after_code: ?u32, expr: *ir.Expr) bool {
+/// Whether the code before `after_code` cannot change the indexes in `path` (`steadyIndex`).
+fn steadyIndexes(c: *cy.Chunk, after_code: ?CodeEnd, path: *ir.Expr) bool {
+    if (after_code == null) return true;
+    var cur = path;
+    while (true) switch (cur.code) {
+        .field => cur = cur.cast(.field).rec,
+        .deref => cur = cur.cast(.deref).expr,
+        .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+        .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+        .address_of => cur = cur.cast(.address_of).expr,
+        .call => {
+            const call = cur.cast(.call);
+            if (call.numArgs == 0) return true;
+            for (call.args[1..call.numArgs]) |arg| if (!steadyIndex(c, after_code, arg)) return false;
+            cur = call.args[0];
+        },
+        else => return true,
+    };
+}
+
+/// Whether the code before `after_code` cannot change what the index `expr` reads: a local, or a length
+/// (`xs.len() - 1`).
+fn steadyIndex(c: *cy.Chunk, after_code: ?CodeEnd, expr: *ir.Expr) bool {
+    const end = after_code orelse return true;
     return switch (expr.code) {
-        inline .add, .sub, .imul => |code| steadyLens(c, after_code, expr.cast(code).left) and
-            steadyLens(c, after_code, expr.cast(code).right),
-        .call => expr.cast(.call).numArgs > 0 and steadyPath(c, after_code, expr.cast(.call).args[0]),
-        else => true,
+        inline .add, .sub, .imul => |code| steadyIndex(c, after_code, expr.cast(code).left) and
+            steadyIndex(c, after_code, expr.cast(code).right),
+        .local => !localChanged(c, expr.cast(.local).id, end),
+        .call => blk: {
+            const call = expr.cast(.call);
+            // A raw pointer can point to the slice.
+            for (end.borrowsOf(c)) |b| {
+                const id = liveLocalOfIr(c, b.id) orelse continue;
+                if (leadsAnywhere(c.varStack.items[id].decl_t)) break :blk false;
+            }
+            break :blk call.numArgs > 0 and steadyPath(c, after_code, call.args[0]);
+        },
+        else => isConst(expr),
     };
 }
 
@@ -4506,7 +4680,7 @@ fn cloneIndex(c: *cy.Chunk, expr: *ir.Expr) !?*ir.Expr {
 }
 
 /// Whether `call` is the builtin `len()` of a place that can always be read (`xs.len()`, `self.rows.len()`).
-fn isPlainLen(c: *cy.Chunk, call: *ir.Call) bool {
+pub fn isPlainLen(c: *cy.Chunk, call: *ir.Call) bool {
     return call.numArgs == 1 and std.mem.eql(u8, call.func.name(), "len") and !definedByProgram(c, call.func) and
         readsAlways(call.args[0]) and call.base.type.id() == bt.I64;
 }

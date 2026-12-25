@@ -823,7 +823,10 @@ pub fn semaMultiStmt(c: *cy.Chunk, node: *ast.Node) !void {
         // The hidden local is a declaration (`_multi := &G.xs[0]`), checked like one.
         try sema_borrow.checkBindBorrow(c, temp.id, owned, right);
         try sema_borrow.bindBorrowLocal(c, temp.id, owned);
-        try cy.sema_alias.keepLocalBorrow(c, temp.id, c.varStack.items[temp.id].parent_local, owned.ir);
+        // A value that holds no borrow (`r = f(first(&xs[0]))` of an `int`) keeps none of those of the arguments.
+        if (owned.type.info.borrow_only) {
+            try cy.sema_alias.keepLocalBorrow(c, temp.id, c.varStack.items[temp.id].parent_local, owned.ir);
+        }
         try c.place_subst.append(c.alloc, .{ .node = right, .id = temp.id, .take = true, .orig = owned.ir });
     }
     for (multi.stmts, 0..) |stmt, pair_idx| {
@@ -1196,7 +1199,10 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                 // blocks join (`if c: y = p`).
                 if (was_deep and local_id < c.block().varStart) c.varStack.items[local_id].borrow_deep = true;
                 try cy.sema_alias.checkLoopDeep(c, local_id, was_deep, right);
-                try cy.sema_alias.keepLocalBorrow(c, local_id, c.varStack.items[local_id].parent_local, borrow_init.ir);
+                // An `int` keeps none of the borrows that the arguments of its call took.
+                if (borrow_init.type.info.borrow_only) {
+                    try cy.sema_alias.keepLocalBorrow(c, local_id, c.varStack.items[local_id].parent_local, borrow_init.ir);
+                }
 
                 _ = try c.ir.pushStmt(.set_local, node, .{
                     .id = local.inner.local.id,

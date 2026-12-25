@@ -435,7 +435,7 @@ pub fn localDecl(c: *cy.Chunk, node: *ast.VarDecl) !void {
             try cy.sema_alias.keepLocalBorrow(c, @intCast(var_idx), c.varStack.items[var_idx].parent_local, right.ir);
         }
     }
-    if (var_start == c.varStack.items.len and !init_after_aux) {
+    if (var_start == c.varStack.items.len and !init_after_aux and c.ir.isLastStmt(declare)) {
         declare.cast(.declare_local).init = right.ir;
     } else {
         _ = try c.ir.pushStmt(.set_local, @ptrCast(node), .{
@@ -547,7 +547,7 @@ pub fn semaMainResultStmt(c: *cy.Chunk, node: *ast.Node) !void {
     declare.cast(.declare_local).decl_t = right.type;
     if (c.compiler.record_refs) cy.refs.recordLocalType(c, svar);
     svar.type = .local;
-    if (var_start == c.varStack.items.len and !init_after_aux) {
+    if (var_start == c.varStack.items.len and !init_after_aux and c.ir.isLastStmt(declare)) {
         declare.cast(.declare_local).init = right.ir;
     } else {
         _ = try c.ir.pushStmt(.set_local, node, .{
@@ -603,6 +603,7 @@ pub fn popProc2(self: *cy.Chunk, destruct_locals: bool) !cy.ir.StmtBlock {
     const var_start = proc.varStart;
     sema_borrow.truncateBorrowLoans(self, var_start);
     restoreCaptureBorrows(self, proc);
+    dropProcBorrows(self, proc);
     proc.deinit(self.alloc);
     self.semaProcs.items.len -= 1;
     if (self.semaProcs.items.len > 0) {
@@ -611,6 +612,13 @@ pub fn popProc2(self: *cy.Chunk, destruct_locals: bool) !cy.ir.StmtBlock {
     self.varStack.items.len = var_start;
     cy.sema_alias.dropHolds(self, var_start);
     return stmtBlock;
+}
+
+/// Drops the entries of `ir.Buffer.local_writes` and `borrow_roots` that `proc` added. The ids in them would name other
+/// locals in the function around a lambda.
+pub fn dropProcBorrows(c: *cy.Chunk, proc: *const sema.Proc) void {
+    c.ir.local_writes.items.len = @min(c.ir.local_writes.items.len, proc.local_writes_start);
+    c.ir.borrow_roots.items.len = @min(c.ir.borrow_roots.items.len, proc.borrow_roots_start);
 }
 
 /// Restores the borrow counts that `sema_expr.semaCaptured` set aside, for the locals that the lambda `proc` captured a
@@ -738,7 +746,9 @@ pub fn pushProc(self: *cy.Chunk, func: ?*cy.Func) !sema.ProcId {
         node = @ptrCast(self.ast.root);
     }
 
-    const new = sema.Proc.init(node, func, @intCast(self.semaBlocks.items.len), isStaticFuncBlock, @intCast(self.varStack.items.len));
+    var new = sema.Proc.init(node, func, @intCast(self.semaBlocks.items.len), isStaticFuncBlock, @intCast(self.varStack.items.len));
+    new.local_writes_start = self.ir.local_writes.items.len;
+    new.borrow_roots_start = self.ir.borrow_roots.items.len;
     const idx = self.semaProcs.items.len;
     try self.semaProcs.append(self.alloc, new);
     self.cur_sema_proc = &self.semaProcs.items[idx];
@@ -1634,6 +1644,10 @@ pub fn popLambdaProc(c: *cy.Chunk) !sema.ExprResult {
                 copies[i] = try c.ir.newExpr(.lift, info.val_t, proc.node, .{ .child = copy.ir });
                 _ = try sema.getDeinitObjFunc(c, pvar.decl_t, proc.node);
                 continue;
+            }
+            // The function that gets the closure can use the borrow that it holds.
+            if (!ir.isPlainType(info.val_t)) {
+                try c.ir.noteBorrow(.{ .id = pvar.inner.local.id, .read = true });
             }
             // A `^T` and a `Func` are heap objects that the closure retains, like a copy. A borrow and an
             // `OpaqueFunc` (which can hold borrows) pin the closure to this frame.

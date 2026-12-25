@@ -409,6 +409,11 @@ pub const Proc = struct {
     /// Captured vars. 
     captures: std.ArrayList(CaptureInfo),
 
+    /// The lengths of `ir.Buffer.local_writes` and `borrow_roots` when the proc started. Their entries name IR ids of
+    /// this proc, so they end with it.
+    local_writes_start: usize = 0,
+    borrow_roots_start: usize = 0,
+
     /// Maps a name to a var.
     /// This is updated as blocks declare their own locals and restored
     /// when blocks end.
@@ -835,6 +840,7 @@ pub const StackMark = struct {
             // When the proc is a lambda that failed in its body, the local that it captured a copy of may stay, so the
             // counts of that local are restored.
             sema_local.restoreCaptureBorrows(c, &c.semaProcs.items[c.semaProcs.items.len - 1]);
+            sema_local.dropProcBorrows(c, &c.semaProcs.items[c.semaProcs.items.len - 1]);
             c.semaProcs.items[c.semaProcs.items.len - 1].deinit(c.alloc);
             c.semaProcs.items.len -= 1;
         }

@@ -293,6 +293,9 @@ pub fn semaStmt(c: *cy.Chunk, node: *ast.Node) !void {
     const saved_local_writes = c.alias_stmt_local_writes;
     c.alias_stmt_local_writes = mark.local_writes;
     defer c.alias_stmt_local_writes = saved_local_writes;
+    const saved_borrow_roots = c.alias_stmt_borrow_roots;
+    c.alias_stmt_borrow_roots = mark.borrow_roots;
+    defer c.alias_stmt_borrow_roots = saved_borrow_roots;
     const saved_pending = c.alias_stmt_pending;
     c.alias_stmt_pending = mark.pending;
     defer c.alias_stmt_pending = saved_pending;

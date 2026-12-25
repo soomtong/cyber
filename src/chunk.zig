@@ -243,6 +243,8 @@ pub const Chunk = struct {
     /// Where the entries of `alias_global_created` of the innermost statement being analyzed start.
     alias_stmt_global_created: usize = 0,
     alias_stmt_local_writes: usize = 0,
+    /// The length of `ir.Buffer.borrow_roots` at the start of the innermost statement being analyzed.
+    alias_stmt_borrow_roots: usize = 0,
     /// Where the entries of `alias_pending` of the innermost statement being analyzed start.
     alias_stmt_pending: usize = 0,
     /// The length of `semaBlocks` in the innermost statement being analyzed.

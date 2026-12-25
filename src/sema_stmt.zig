@@ -1699,6 +1699,8 @@ fn semaIfUnwrapBlock2(c: *cy.Chunk, opt: sema.ExprResult, opt_n: *ast.Node, opt_
     const opt_owner = opt.recParentLocal();
     const owned_opt = try sema_move.semaOwn(c, opt, opt_n);
     // _opt = <opt>
+    // A borrow payload at a computed index (`if (?&It(&ys[k + 0][0])) |r|:`) marks the inner list too (N-222).
+    if (opt_unwrap != null and opt.type.cast(.option).child_t.info.borrow_only) try cy.sema_alias.holdElemIndexes(c, owned_opt.ir, opt_n);
     const opt_v = try sema_local.declareHiddenLocal(c, "_opt", opt.type, owned_opt, opt_n);
     const get_opt = try sema_expr.semaLocal(c, opt_v.id, opt_n);
 
@@ -1822,6 +1824,8 @@ fn semaIfUnwrapBlock(c: *cy.Chunk, opt_n: *ast.Node, opt_unwrap: ?*ast.Node,
     const owned_opt = try sema_move.semaOwn(c, opt, opt_n);
     c.semaBlocks.items[outer].move_branch = .if_outer;
     cond_moves_end.* = c.branch_moves.items.len;
+    // A borrow payload at a computed index (`if (?&It(&ys[k + 0][0])) |r|:`) marks the inner list too (N-222).
+    if (opt_unwrap != null and opt.type.cast(.option).child_t.info.borrow_only) try cy.sema_alias.holdElemIndexes(c, owned_opt.ir, opt_n);
     const opt_v = try sema_local.declareHiddenLocal(c, "_opt", opt.type, owned_opt, opt_n);
     const get_opt = try sema_expr.semaLocal(c, opt_v.id, opt_n);
 

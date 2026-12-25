@@ -858,6 +858,11 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_ref_map_key_scope.cy");
     run.case("memory/alias_ref_map_key_scope_panic.cy");
     run.case("memory/alias_ref_map_key_scope_hash_panic.cy");
+    run.case("memory/alias_scope_computed_index.cy");
+    run.case("memory/alias_scope_computed_index_panic.cy");
+    run.case("memory/alias_scope_ref_target_local_panic.cy");
+    run.case("memory/scope_arg_not_first_shared_write_error.cy");
+    run.case("memory/scope_arg_not_first_shared_append_error.cy");
     run.case("memory/alias_scope_call_valid.cy");
     run.case("memory/alias_loop_scope_trait_held.cy");
     run.case("memory/alias_loop_scope_trait_method_held.cy");
@@ -977,6 +982,10 @@ fn test_memory(run: *Runner) void {
     run.case("memory/slice_share_arg_pointer_index_panic.cy");
     run.case("memory/slice_share_arg_receiver_index_panic.cy");
     run.case("memory/slice_share_arg_other_index.cy");
+    run.case("memory/slice_share_local_computed_index.cy");
+    run.case("memory/slice_share_local_computed_index_panic.cy");
+    run.case("memory/slice_share_local_computed_index_lit_panic.cy");
+    run.case("memory/slice_share_local_computed_index_capture_panic.cy");
     run.case("memory/try_payload_arg_release.cy");
     run.case("memory/slice_share_ex_elem_panic.cy");
     run.case("memory/slice_share_after_ex_panic.cy");

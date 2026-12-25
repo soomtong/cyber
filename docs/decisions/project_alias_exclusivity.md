@@ -1197,3 +1197,40 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
 - 지역 변수가 계산한 인덱스를 거쳐 안쪽 slice의 원소를 빌린 것(`o := &ys[k + 0][0]`)은 전부터 놓친다(N-222). 바깥
   slice만 표시하는데 쓰기는 안쪽 slice만 견준다.
 - 테스트 `memory/slice_share_arg`, `slice_share_arg_*_panic`.
+
+## `scope` 호출의 인자와 계산한 인덱스 (2026-12-25, findings N-179 · N-180 · N-190 · N-222)
+
+등록부 '빌림의 열린 구멍' 절의 넷이다. 모두 전부터 있었다.
+
+- N-190: 빌림을 돌려주는 호출을 지나는 경로를 `args[0]`만 따라갔다. 이제 `scope` 인자를 따라간다
+  (`sema_borrow.borrowSource`). `scope` 매개변수가 없는 함수(옵션 변환)만 첫 인자다. `placeThroughShared`,
+  `borrowsIntoUnmarkedBranch`, `storesManagedGlobal`이 같은 함수를 쓴다.
+- N-180: `holdPending`이 한 문장의 표시를 노드로만 합쳤다. `via(&j.n)`의 자리 `j.n`과 그 대상 `j.n.*`은 노드가 같아
+  대상의 표시가 빠졌다. 이제 자리까지 견준다(`samePath`). `_multi`를 거친 같은 빌림은 자리도 같아 한 번만 표시한다.
+  - 대상의 경로에 맵 키가 있으면(`via(&g.m[s])`) 표시가 문장 뒤에 키를 다시 읽는다. 키를 담은 `_key`를 표시 뒤까지
+    남기고(`keepTemps`, `isKeptKey`), `livePlace`가 읽을 때마다 복사하는 그런 키(`copiedKey`)로 찾는 원소를 받는다.
+    다른 인덱스 경로는 전처럼 다시 읽지 않는다. `r := &hs[0].xs[0]`, `r := first(&es[i])`, `r := first(&es[i - 1])`는
+    모두 N-16의 오류다. 처음에는 숨은 지역 변수인 키를 모두 받아서 `es[i - 1]`만 되고 `es[i]`는 오류였고, 표시가 리스트
+    전체에 걸려 다른 원소를 바꿔도 panic했다(리뷰).
+- N-179: `holdScopeRef`가 계산한 인덱스의 원소 주소를 `_ref`에 담아 경로에서 컨테이너가 사라졌다. 이제 인덱스를
+  담는다(`sema_move.holdPlaceKeys`). 경로가 다시 읽을 수 있게 되면 끝나고, 아니면(호출이 찾는 자리) 전처럼 참조를 담는다.
+  - 같은 절 위에서 버린 방법(원소 주소를 한 번 담기)이 이 구멍의 원인이었다. 인덱스를 담으면 컨테이너가 남는다.
+- N-222: 지역 변수가 계산한 인덱스를 거쳐 안쪽 slice의 원소를 빌리면 `holdSliceBuffers`가 바깥 slice만 표시했다.
+  쓰기는 가장 가까운 안쪽 slice만 견주므로(`checkSliceIndexWrite`) 사본으로 하는 쓰기를 놓쳤다.
+  - 결정: 빌림을 지역 변수에 담는 문장은 그 경로의 계산한 인덱스를 숨은 지역 변수 `_index`에 먼저 담는다
+    (`holdElemIndexes`). 선언, 지역 변수 대입, 다중 대입 · 선언, 필드 대입, `if` · `while` 캡처가 부른다. `_index`는
+    문장 끝의 표시가 읽을
+    때까지 남는다(`keepTemps`). 다중 선언의 숨은 지역 변수는 블록 끝까지 남으므로 이름으로도 받는다(`livePlace`).
+  - 순서: 바깥 인덱스부터 쓴 순서대로 계산한다. 그 앞의 대기 중인 피연산자는 먼저 계산한다(`seqFlush`). 리터럴과
+    호출은 빌림을 든 피연산자가 하나이고 그 앞의 피연산자가 코드를 돌리지 않을 때 따라간다(`borrowOperand`). 뒤의
+    피연산자는 코드를 돌려도 된다. 인덱스를 앞당겨도 순서가 그대로이기 때문이다. 처음에는 다른 피연산자가 상수나 지역
+    변수일 때만 따라가서 `W{p: &ys[k + 0][0], n: z + 1}`을 놓쳤다(리뷰).
+  - 한계: 앞 피연산자가 코드를 돌리는 `W{n: f(), p: &ys[k + 0][0]}`은 전처럼 바깥만 표시한다.
+  - 비용: 남겨 둔 숨은 지역 변수는 블록 끝까지 칸을 차지한다(`keepTemps`의 설계). 계산한 인덱스로 원소를 빌리는
+    선언을 한 함수에 51개 두면 'Too many local variables'다(전에는 127개, 상수 인덱스는 84개). 루프 몸체는 반복마다
+    블록이 끝나므로 쌓이지 않는다.
+  - 값을 소유하는 인덱스(맵의 `str` 키)는 담지 않는다(`indexesCanBeHeld`). 읽을 때마다 키를 가져가기 때문이다.
+- 테스트 `memory/scope_arg_not_first_shared_write_error`, `scope_arg_not_first_shared_append_error`,
+  `alias_scope_computed_index`, `alias_scope_computed_index_panic`, `alias_scope_ref_target_local_panic`,
+  `slice_share_local_computed_index`, `slice_share_local_computed_index_panic`,
+  `slice_share_local_computed_index_lit_panic`.

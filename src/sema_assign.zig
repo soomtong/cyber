@@ -353,6 +353,7 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
     const cstr = sema.Cstr.initRequire(field_s.type);
     var right_res = try c.semaExprOrOpAssignBinExpr(right, cstr, opts.rhsOpAssignBinExpr);
     try sema_borrow.checkFieldBorrowOutlives(c, rec, right_res, right);
+    if (right_res.type.info.borrow_only) try cy.sema_alias.holdElemIndexes(c, right_res.ir, right);
     try sema_borrow.addFieldBorrowLoan(c, rec, right_res);
     if (field_s.type.isManaged()) {
         try sema_borrow.checkFieldWriteAccess(c, rec, @intCast(field_s.idx), node);
@@ -817,6 +818,7 @@ pub fn semaMultiStmt(c: *cy.Chunk, node: *ast.Node) !void {
             }
         }
         const owned = try sema_move.semaOwn(c, res, right);
+        if (owned.type.info.borrow_only) try cy.sema_alias.holdElemIndexes(c, owned.ir, right);
         const temp = try sema_local.declareHiddenLocal(c, "_multi", owned.type, owned, right);
         // A borrow (`r, q = &x, 1`) keeps its owner borrowed while it waits in the hidden local, and the place that
         // takes it is bound to that owner, not to the hidden local.
@@ -1150,6 +1152,7 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                     }
                     borrow_init = right_res;
                     right_res = try sema_move.semaOwn(c, right_res, right);
+                    if (right_res.type.info.borrow_only) try cy.sema_alias.holdElemIndexes(c, right_res.ir, right);
                 }
                 // A local that was moved, before the statement or by its right side, has no value to destruct.
                 const moved = c.varStack.items[id].type == .dead;
@@ -1217,6 +1220,7 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                 const expr = sema.Cstr.initRequire(leftT);
                 right_res = try c.semaExprOrOpAssignBinExpr(right, expr, opts.rhsOpAssignBinExpr);
                 try sema_borrow.checkFieldBorrowOutlives(c, leftRes, right_res, right);
+                if (right_res.type.info.borrow_only) try cy.sema_alias.holdElemIndexes(c, right_res.ir, right);
                 try sema_borrow.addFieldBorrowLoan(c, leftRes, right_res);
                 if (leftT.isManaged()) {
                     try sema_borrow.checkWriteAccess(c, leftRes, node);

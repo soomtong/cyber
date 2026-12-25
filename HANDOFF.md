@@ -30,6 +30,11 @@ Homebrew `soomtong/tap/cyber`). 기록은
 - tars-agent는 0.5.16으로 올려 push했다(`a310628`, 안내의 오류 표 · 스파이크 · 명세, s1 56개 통과). cyber.nvim은
   `min_lsp_version`을 0.5.16으로 올려 push했다(`ac0f525`, 2026-12-24).
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
+  - 빌림의 열린 구멍 넷(2026-12-25, N-179 · N-180 · N-190 · N-222): `scope` 인자가 첫째가 아닌 호출의 공유 빌림 쓰기,
+    지역 변수에 담은 `scope` 결과의 대상, 계산한 인덱스로 `^T` 원소를 빌려 준 `scope` 호출, 계산한 인덱스를 거친 안쪽
+    원소 빌림. 결정은 `project_alias_exclusivity.md` 끝 절이다. 리뷰가 찾은 전부터 있던 것은 N-225(리터럴에 싼 `scope`
+    인자)로 등록했고 N-223 행에 꼴 하나를 더했다. 사용자에게 보이는 문법 변경이 없어 tars-agent · cyber.nvim에 옮길 것은
+    없다.
   - 리터럴의 짝을 `key: value`로(2026-12-25, `project_colon_literals.md`): 맵과 구조체 모두 `P{x: 1}`이고 `P{x=1}`은
     파스 오류다. 저장소의 `.cy` · 문서 · tree-sitter · cyber.nvim을 함께 바꿨다. tars-agent의 프롬프트와 스크립트에 있는
     `key=value` 리터럴은 이 머신에 저장소가 없어 아직 못 고쳤다. 다음 릴리스 전에 고친다.
@@ -98,7 +103,8 @@ Homebrew `soomtong/tap/cyber`). 기록은
 최적화(JIT 앞의 VM 1 ~ 3단계)가 만든 것으로 알려진 버그는 남아 있지 않다. 최적화를 리뷰하다가 찾은 N-211 ~ N-224는 모두
 전부터 있던 것이고, 사용자가 2026-12-25에 남은 것을 다음 세션으로 넘겼다. 다음 순서로 본다.
 
-1. 해제된 메모리를 읽는 것: N-221, N-222와 등록부 '빌림의 열린 구멍' 절의 항목들(N-179, N-180, N-190 등).
+1. 해제된 메모리를 읽는 것: N-221, N-225와 등록부 '빌림의 열린 구멍' 절의 남은 항목들(N-181, N-174, N-175, N-56,
+   N-54).
 2. 조용히 틀리는 것: N-223(평가 순서).
 3. 맞는 프로그램이 panic하거나 거부되는 것: N-220, N-214.
 4. 오류 문구와 세션: N-209(타입 오류 대신 'Internal error'), N-210(다시 선언한 타입이 실패하면 앞 타입이 사라짐).
@@ -133,19 +139,14 @@ Homebrew `soomtong/tap/cyber`). 기록은
 - [ ] N-221(해제된 메모리 읽기, 전부터 있음): 버퍼를 나눠 쓰는 리스트의 검사(N-218)가 놓치는 꼴. `show(&ys, &&xs[1])`,
   받은 빌림을 다시 넘기는 것, 맵의 원소를 `if` 식으로 고른 것. 첫째는 막으면 흔한 코드가 panic하는 득실이 있다.
   재현은 `docs/study/repro/n221_share_container.cy`.
-- [ ] N-222(해제된 메모리 읽기, 전부터 있음): `o := &ys[k + 0][0]`처럼 계산한 인덱스를 거친 지역 변수의 빌림은 바깥
-  slice만 표시해, 사본의 `put(&&xs[0][0])`을 막지 못한다. 재현은 `docs/study/repro/n222_local_nested_index.cy`.
+- [ ] N-225(해제된 메모리 읽기, 전부터 있음): 공유 빌림을 구조체 리터럴에 싸서 `scope` 인자로 넘긴 호출로
+  쓰기(`pw2(1, W{p: h}).xs = v`). `sema_borrow.placeThroughShared`가 리터럴 안을 보지 않는다. 재현은
+  `docs/study/repro/n225_scope_arg_in_literal.cy`.
 - [ ] N-223(평가 순서, 전부터 있음): 빌림을 돌려주는 인자가 뒤 인자보다 늦게 실행된다. 재현은
   `docs/study/repro/n223_borrow_arg_order.cy`.
 - [ ] N-214: 오버로드 함수에 호출이 든 `if` 식을 넘기면 첫 후보의 타입으로 오류가 난다.
-- [ ] borrow의 열린 구멍을 고친다. 코드는 아직 손대지 않았다. 목록과 재현 파일은 등록부
-  `docs/study/10-findings-register.md`의 '빌림의 열린 구멍' 절에 있다. 2026-12-24에 문서를 다듬다가 등록한 셋부터 한다.
-  - N-179(계산한 인덱스로 `^T` 원소를 빌려 준 `scope` 호출): `src/sema_alias.zig` `holdScopeRef`가 원소의 주소를
-    `_ref`에 담아서 컨테이너가 경로에서 사라진다. 인덱스를 지역 변수에 담으면(`j := i - 1`) 지금도 panic한다. 그러니
-    주소 대신 인덱스를 담는 안을 먼저 본다(`sema_move.holdPlaceKeys`가 키에 하는 일).
-  - N-180(지역 변수에 담은 `scope` 호출 결과의 대상): `collectPlaces`의 `.call` 분기가 `rec.place`와 `rec.target`을 같은
-    `rec.node`로 적고, `holdPending`의 `made`가 노드만 비교한다. 자리까지 비교해야 한다. 다만 `_multi`를 거친 같은
-    borrow는 한 번만 표시해야 한다(`&&`이면 스스로와 겹친다).
+- [ ] borrow의 열린 구멍을 고친다. 목록과 재현 파일은 등록부
+  `docs/study/10-findings-register.md`의 '빌림의 열린 구멍' 절에 있다. N-179 · N-180은 2026-12-25에 닫았다.
   - N-181(전역 변수나 참조 뒤의 맵에 `hash`를 정의하고 메모리를 소유하는 키로 `G[k] += 1`을 하면 키의 복사가 새는 누수):
     원인은 아직 모른다. `hash`가 없는 키는 새지 않는다. `src/sema_assign.zig` `semaAssignToIndexStmt`의 `op_place`
     분기와 `markMapEntry`부터 본다. `G[k].n += 1`도 샌다.
@@ -153,10 +154,10 @@ Homebrew `soomtong/tap/cyber`). 기록은
     `switch`하거나 도는 것(N-175), 버퍼를 나눠 가진 `[]T` 사본으로 하는 원소 대입(N-56)과 참조가 가리키는 리스트의
     원소(N-54)에 남은 꼴이다.
   - 닫을 때는 `src/test/memory`에 시험을 넣고(`behavior_test.zig`에 등록), 등록부의 표와 행,
-    `docs/releases/unreleased.md`를 고친다. 셋은 아직 `docs/docs.md`에 한계로 적지 않았다.
+    `docs/releases/unreleased.md`를 고친다.
 - [ ] 문서와 주석을 다듬다가 찾은 버그를 고친다(2026-12-24, 코드는 손대지 않음). 원인과 재현은 등록부 6절의 각 행에
   있다.
-  - 먼저 볼 것: N-190(`scope` 인자가 첫째가 아닌 호출의 공유 borrow로 쓰기, 해제된 메모리 읽기), N-191(기본 resolver의
+  - 먼저 볼 것(N-190은 2026-12-25에 닫음): N-191(기본 resolver의
     스택 넘침, C 호스트), N-189(`%S str` · `%F float` · `%N ?int`의 컴파일러 중단), N-192(`math.mul32` · `clz32`의
     프로세스 중단)
   - 그다음은 N-193 ~ N-200이다. N-195(Linux `os.num_cpus`)와 N-196(Windows `os.get_env`)은 그 플랫폼에서 확인한다.

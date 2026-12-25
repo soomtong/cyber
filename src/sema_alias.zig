@@ -1501,8 +1501,9 @@ fn emitCheck(c: *cy.Chunk, range: [2]*ir.Expr, node: *ast.Node) !void {
 /// (`markLoopCalls`).
 /// - A `^Dyn[T]` given by value is held to the end of the statement. The loop, or the function itself, can replace the
 ///   place that it was read from and free the object (`for god(b.d) |x|: b.d = ...`).
-/// - A reference that is lent out of a computed element (`gob(&es[i - 1])`) is evaluated once, so that the mark can
-///   read it again.
+/// - The computed index of an element that is lent (`gob(&es[i - 1])`) is evaluated once, so that the marks can read
+///   the path again. The path keeps the container, which the function could replace (`es = {}`, N-179).
+/// - A reference that is lent out of a place read with a call (`gob(&f().r)`) is evaluated once, for the same reason.
 fn holdScopeRef(c: *cy.Chunk, slot: **ir.Expr, param_t: *cy.Type, node: *ast.Node) !void {
     const arg = slot.*;
     if (param_t.kind() == .ref_trait) {
@@ -1525,7 +1526,10 @@ fn holdScopeRef(c: *cy.Chunk, slot: **ir.Expr, param_t: *cy.Type, node: *ast.Nod
     const place = arg.cast(.address_of).expr;
     if (!isRef(place.type) or place.code != .deref or plainPath(c, place)) return;
     try sema_move.seqFlush(c);
-    try holdPointer(c, &slot.*.cast(.address_of).expr.cast(.deref).expr, .initTemp(), node);
+    const flushed = slot.*.cast(.address_of).expr;
+    try sema_move.holdPlaceKeys(c, flushed, node);
+    if (plainPath(c, flushed)) return;
+    try holdPointer(c, &flushed.cast(.deref).expr, .initTemp(), node);
 }
 
 /// Marks what the value of a `scope` call borrows (`scopeReceiver`), for the call that takes the value.
@@ -3400,6 +3404,122 @@ fn isMark(local: sema.Local) bool {
     return local.inner.local.hidden and std.mem.eql(u8, local.name(), "_mark");
 }
 
+/// The name of the hidden locals of `holdElemIndexes`.
+const held_index_name = "_index";
+
+/// Whether `local` is a hidden local that a mark after the statement reads: an index of `holdElemIndexes`, or a key
+/// that each read of a path copies (`copiedKey`, `sema_move.holdPlaceKeys`).
+fn isKeptKey(local: sema.Local) bool {
+    if (local.type != .local or !local.inner.local.hidden) return false;
+    return std.mem.eql(u8, local.name(), held_index_name) or std.mem.eql(u8, local.name(), "_key");
+}
+
+/// Evaluates the computed indexes of a borrow of an element of an inner list (`&ys[k + 0][0]`) into hidden locals, for
+/// a statement that keeps the borrow `init` in a local. After the statement, `holdSliceBuffers` can then read the path
+/// again and mark the inner list too, whose elements a copy of the outer one can change (N-222). `init` must not be in
+/// a statement of the IR yet.
+/// The index is evaluated before the rest of `init`, so a borrow in a literal or a call is only followed when no
+/// operand before it runs code (`borrowOperand`).
+pub fn holdElemIndexes(c: *cy.Chunk, init: *ir.Expr, node: *ast.Node) !void {
+    var cur = init;
+    while (true) {
+        switch (cur.code) {
+            .lift => cur = cur.cast(.lift).child,
+            .init_case => cur = cur.cast(.init_case).child,
+            .init => {
+                const data = cur.cast(.init);
+                cur = borrowOperand(c, data.args[0..data.nargs]) orelse return;
+            },
+            .call => {
+                const call = cur.cast(.call);
+                cur = borrowOperand(c, call.args[0..call.numArgs]) orelse return;
+            },
+            .address_of => break,
+            else => return,
+        }
+    }
+    const place = cur.cast(.address_of).expr;
+    // An element of a managed slice, or such a slice itself, whose elements a `scope` call can borrow (`pick(&ys[k])`).
+    if ((try sliceOfPlace(c, place)) == null and !isManagedSlice(c, place.type)) return;
+    if (slicePath(c, place, null) or !indexesCanBeHeld(place)) return;
+    if (c.ir.seq_pending > 0) try sema_move.seqFlush(c);
+    var calls: std.ArrayListUnmanaged(*ir.Call) = .empty;
+    defer calls.deinit(c.alloc);
+    cur = place;
+    while (true) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .call => {
+                const call = cur.cast(.call);
+                try calls.append(c.alloc, call);
+                cur = call.args[0];
+            },
+            else => break,
+        }
+    }
+    // The outermost index first, in the order of the program.
+    var i = calls.items.len;
+    while (i > 0) {
+        i -= 1;
+        const slot: **ir.Expr = @constCast(&calls.items[i].args[1]);
+        const key = slot.*;
+        if (isConst(key)) continue;
+        // A local of the program stays. A hidden one (`_seq`) ends with the statement.
+        if (key.code == .local) {
+            if (liveLocalOfIr(c, key.cast(.local).id)) |id| {
+                if (!c.varStack.items[id].inner.local.hidden) continue;
+            }
+        }
+        if (c.move_undo_depth > 0) try c.slot_undo.append(c.alloc, .{ .slot = slot, .orig = key });
+        const held = try sema_local.declareHiddenLocal(c, held_index_name, key.type, sema.ExprResult.init2(key), node);
+        c.varStack.items[held.id].lifetime = .initTemp();
+        slot.* = (try sema_expr.semaLocal(c, held.id, node)).ir;
+    }
+}
+
+/// The one operand among `args` that is a borrow or holds one, when no operand before it runs code. Evaluating its
+/// indexes first then keeps the order of the program (`W{p: &ys[k + 0][0], n: f()}`, not `W{n: f(), p: ...}`). Else
+/// null.
+fn borrowOperand(c: *cy.Chunk, args: []const *ir.Expr) ?*ir.Expr {
+    var res: ?*ir.Expr = null;
+    var code_before = false;
+    for (args) |arg| {
+        if (isBorrowType(arg.type) or arg.type.info.borrow_only) {
+            if (res != null or code_before) return null;
+            res = arg;
+        } else if (res == null and runsCode(c, arg)) code_before = true;
+    }
+    return res;
+}
+
+/// Whether the path `expr` is one of `slicePath` but for its indexes, and those own no memory. A map takes a key that
+/// owns memory each time that the path is read.
+fn indexesCanBeHeld(expr: *ir.Expr) bool {
+    var cur = expr;
+    while (true) {
+        switch (cur.code) {
+            .local, .global, .captured => return true,
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs != 2 or !std.mem.eql(u8, call.func.name(), "@index_addr")) return false;
+                const idx = call.args[1];
+                if (idx.type.isManaged() and !isConst(idx)) return false;
+                cur = call.args[0];
+            },
+            else => return false,
+        }
+    }
+}
+
 /// Temporaries of a statement that are released after the borrows that it keeps are marked.
 pub const KeptTemps = struct {
     start: sema.LocalId,
@@ -3410,11 +3530,11 @@ pub const KeptTemps = struct {
 /// Keeps the temporaries from `var_start` up past the end of the statement, when the statement keeps a borrow in a
 /// local and a release can run a `@deinit` of the program. They are then released after the borrow is marked
 /// (`endStmtHolds`), so that a `@deinit` that changes the borrowed place panics (N-148). Returns whether they were
-/// kept.
+/// kept. The indexes and keys that the marks read are kept too (`isKeptKey`).
 pub fn keepTemps(c: *cy.Chunk, var_start: usize, node: *ast.Node) !bool {
     if (c.alias_pending.items.len <= c.alias_stmt_pending or c.semaBlocks.items.len != c.alias_stmt_block) return false;
     for (c.varStack.items[var_start..]) |local| {
-        if (releaseMayChange(c, local)) break;
+        if (releaseMayChange(c, local) or isKeptKey(local)) break;
     } else return false;
     for (c.varStack.items[var_start..]) |*local| cy.sema_borrow.unbindBorrowLocal(c, local);
     try c.alias_kept_temps.append(c.alloc, .{ .start = @intCast(var_start), .end = @intCast(c.varStack.items.len), .node = node });
@@ -3664,7 +3784,9 @@ pub fn holdCapture(c: *cy.Chunk, target: sema.LocalId, init: *ir.Expr) !void {
 fn holdPending(c: *cy.Chunk, pending: usize, created: usize, global_created: usize, writes: usize) !void {
     // The marks that this statement made, each with the node of the borrow that it marks. Another local that keeps the
     // same borrow (`r, k := &&a.*[0], 1` keeps it in `_multi` and in `r`) shares the mark.
-    var made: std.ArrayListUnmanaged(struct { node: *ast.Node, first: sema.LocalId }) = .empty;
+    // The place is compared too, since one borrow can mark two places: the result of `via(&j.n)` (`scope n &^N`) borrows
+    // `j.n` and its target, both at the node of the argument (N-180).
+    var made: std.ArrayListUnmanaged(struct { node: *ast.Node, place: *ir.Expr, first: sema.LocalId }) = .empty;
     defer made.deinit(c.alloc);
     var i = pending;
     while (i < c.alias_pending.items.len) : (i += 1) {
@@ -3693,7 +3815,7 @@ fn holdPending(c: *cy.Chunk, pending: usize, created: usize, global_created: usi
         defer places.deinit(c.alloc);
         places: for (places.items) |place| {
             for (made.items) |e| {
-                if (e.node == place.node) {
+                if (e.node == place.node and samePath(e.place, place.place)) {
                     try firsts.append(c.alloc, e.first);
                     continue :places;
                 }
@@ -3701,7 +3823,7 @@ fn holdPending(c: *cy.Chunk, pending: usize, created: usize, global_created: usi
             try checkNoLaterCall(c, place, p.proc);
             if (try holdPlace(c, p.owner, place)) |first| {
                 try firsts.append(c.alloc, first);
-                try made.append(c.alloc, .{ .node = place.node, .first = first });
+                try made.append(c.alloc, .{ .node = place.node, .place = place.place, .first = first });
             }
         }
         try checkHoldOutlives(c, p, firsts.items);
@@ -3898,8 +4020,26 @@ fn livePlace(c: *cy.Chunk, expr: *ir.Expr) bool {
     return switch (expr.code) {
         .local => blk: {
             const id = liveLocalOfIr(c, expr.cast(.local).id) orelse break :blk false;
-            // A hidden local (`_ref` of `holdPointer`) ended with the statement, and its id can be taken again.
-            break :blk !c.varStack.items[id].inner.local.hidden;
+            // A hidden local (`_ref` of `holdPointer`) ended with the statement, and its id can be taken again. One
+            // that `keepTemps` kept for the marks is still there, and so is an index of `holdElemIndexes` that a declaration
+            // keeps to the end of the block (`o, n := &ys[k + 0][0], 1`).
+            const local = c.varStack.items[id];
+            break :blk !local.inner.local.hidden or keptTemp(c, id) or std.mem.eql(u8, local.name(), held_index_name);
+        },
+        // An element of a map whose key a hidden local keeps for the marks, which copy it (`via(&g.m[s])` of
+        // `scope n &^N` marks the target of `g.m[s]`, N-180). Another index is not read again (`r := &hs[0].xs[0]` is an
+        // error, N-16).
+        .call => blk: {
+            const call = expr.cast(.call);
+            if (!builtinIndex(c, call.func) or call.numArgs == 0 or !livePlace(c, call.args[0])) break :blk false;
+            var kept = false;
+            for (call.args[1..call.numArgs]) |arg| {
+                if (isConst(arg)) continue;
+                const key = copiedKey(arg) orelse arg;
+                if (key.code != .local or !livePlace(c, key)) break :blk false;
+                if (copiedKey(arg) != null) kept = true;
+            }
+            break :blk kept;
         },
         .global, .captured => true,
         .field => livePlace(c, expr.cast(.field).rec),
@@ -3909,6 +4049,14 @@ fn livePlace(c: *cy.Chunk, expr: *ir.Expr) bool {
         .address_of => livePlace(c, expr.cast(.address_of).expr),
         else => false,
     };
+}
+
+/// Whether the local `id` is one that `keepTemps` kept past the statement.
+fn keptTemp(c: *cy.Chunk, id: sema.LocalId) bool {
+    for (c.alias_kept_temps.items) |kept| {
+        if (id >= kept.start and id < kept.end) return true;
+    }
+    return false;
 }
 
 /// The local that the value `expr` is read from (`r`, `w.p`), when it is a live local of the function.

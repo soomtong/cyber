@@ -97,6 +97,24 @@
   `apply(f, &&f)`는 오류다. 전에는 컴파일됐고 해제된 클로저를 불렀다. `apply(self.f, &&self.n)`도 이제
   `&self.f`를 넘길 때처럼 오류다. 바꿀 값을 지역 변수에 두고 넘긴다.
 
+## 빌림을 돌려주는 호출과 계산한 인덱스
+
+모두 0.5.16에도 있던 결함이다. 고치기 전에는 컴파일되고 해제된 메모리를 읽었다.
+
+- 빌림을 돌려주는 함수의 `scope` 매개변수가 첫째가 아닐 때(`fn pick2(n int, scope h &H) -> scope &H`) 공유 빌림을 거친
+  쓰기를 막지 않았다(N-190). 이제 `pick2(1, h).xs = v`는 'Cannot replace a managed value through a shared borrow.
+  Declare the borrow as `&&T`.', `pick2(1, h).xs.append(v)`는 'Cannot borrow exclusively through a shared borrow.
+  Declare the borrow as `&&T`.'다. 첫째 매개변수일 때와 같다.
+- 계산한 인덱스로 `^T` 원소를 빌려 준 `scope` 호출(`swap(&es[i - 1])`)이 도는 동안 함수가 리스트를 바꾸면(`es = {}`)
+  이제 panic한다(N-179). 인덱스는 전처럼 한 번만 계산한다.
+- `r := via(&j.n)`(`scope n &^N`)처럼 참조의 대상을 빌린 결과를 지역 변수에 담으면, 다른 이름으로 그 대상을 바꾸는
+  것(`j2 := j` 뒤의 `j2.n.xs = {}`)도 이제 panic한다(N-180). 전에는 `j.n` 자리만 지켰다.
+- 지역 변수가 계산한 인덱스를 거쳐 안쪽 리스트의 원소를 빌리면(`ys := xs` 뒤의 `o := &ys[k + 0][0]`), 사본으로 그
+  원소를 바꾸는 `put(&&xs[0][0])`이 이제 'Cannot change `xs[0][0]` while a local borrows `ys[k + 0][0]`, ...'로
+  panic한다(N-222). 인덱스는 그 문장에서 한 번만, 쓴 순서대로 계산한다. 리터럴, 옵션, `scope` 호출의 결과, 다중
+  선언, `if` · `while` 캡처에 담아도 같다. 이런 선언은 숨은 지역 변수를 블록 끝까지 쓰므로, 한 함수에 50개쯤 두면
+  'Too many local variables'다.
+
 ## 옵션과 반복의 캡처
 
 - `if opt |x|`, `while opt |x|`, `for xs |x|`가 `^T`와 함수 값을 복사하지 않고 `x`로 옮긴다. 리스트에 든 클로저를 부르는

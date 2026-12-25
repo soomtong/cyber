@@ -407,6 +407,7 @@ pub fn localDecl(c: *cy.Chunk, node: *ast.VarDecl) !void {
     }
 
     right = try sema_move.semaOwn(c, right, node.right);
+    if (right.type.info.borrow_only) try cy.sema_alias.holdElemIndexes(c, right.ir, node.right);
     if (!has_target_type) {
         var_t = right.type;
         c.varStack.items[var_idx].decl_t = right.type;

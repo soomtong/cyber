@@ -1341,8 +1341,7 @@ const PlaceRole = enum {
 
 /// Returns how the place `expr` is reached (`SharedPlace`). The path is followed from the place toward its root and
 /// ends at the first shared borrow, span or pointer. `role` tells whether a span at `expr` itself counts. At a call
-/// that returns a borrow, the path goes on with the first argument, which is usually the owner of that borrow. The
-/// other arguments are not followed.
+/// that returns a borrow, the path goes on with the argument that the borrow comes from (`borrowSource`).
 fn placeThroughShared(c: *cy.Chunk, expr: *ir.Expr, role: PlaceRole) SharedPlace {
     var cur = expr;
     // Whether `cur` is a value that the place is inside of, not the place itself.
@@ -1354,7 +1353,6 @@ fn placeThroughShared(c: *cy.Chunk, expr: *ir.Expr, role: PlaceRole) SharedPlace
                 continue;
             },
             .call => {
-                // Only the first argument is followed, the usual owner of a borrow that a function returns.
                 const call = cur.cast(.call);
                 // The elements of a span that a call returns (`G.es.span()[0] = v`, `h.elems()[0] = v`, N-55).
                 if (inside and isSpanType(c, cur.type)) return .span;
@@ -1364,7 +1362,7 @@ fn placeThroughShared(c: *cy.Chunk, expr: *ir.Expr, role: PlaceRole) SharedPlace
                     const span = std.mem.eql(u8, call.func.name(), "@index_addr") and isSpanType(c, receiverType(call.args[0]));
                     return if (span) .span else .none;
                 }
-                cur = call.args[0];
+                cur = borrowSource(call);
                 inside = true;
                 continue;
             },
@@ -1430,6 +1428,13 @@ fn receiverType(expr: *ir.Expr) *cy.Type {
 
 fn isSpanType(c: *cy.Chunk, type_: *cy.Type) bool {
     return cy.sema.isSpanLike(c, type_);
+}
+
+/// The argument that the borrow returned by `call` comes from: the `scope` argument (`h` of `pick2(1, h)`, N-190), or
+/// the first one of a function that names none (a conversion to an option). `call` has at least one argument.
+fn borrowSource(call: *ir.Call) *ir.Expr {
+    const idx = call.func.sig.scope_param_idx;
+    return call.args[if (idx < call.numArgs) idx else 0];
 }
 
 fn isBorrowType(type_: *cy.Type) bool {
@@ -2416,7 +2421,7 @@ pub fn borrowsIntoUnmarkedBranch(c: *cy.Chunk, expr: *ir.Expr) bool {
             .call => {
                 const call = cur.cast(.call);
                 if (call.numArgs == 0) return false;
-                cur = call.args[0];
+                cur = borrowSource(call);
             },
             .local => {
                 if (cy.sema_alias.tempCallOf(c, cur)) |src| {
@@ -2451,7 +2456,7 @@ fn storesManagedGlobal(expr: *ir.Expr) bool {
             .call => {
                 const call = cur.cast(.call);
                 if (call.numArgs == 0) return true;
-                cur = call.args[0];
+                cur = borrowSource(call);
             },
             // An inner branch value: taken as managed.
             else => return true,

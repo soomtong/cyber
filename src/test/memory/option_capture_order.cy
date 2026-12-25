@@ -1,5 +1,6 @@
--- A loop or an `if` that unwraps an option moves a `str` or a `^Dyn[T]` out of it. The capture is then like any local:
--- it ends with its block, at a new assignment, or where it is moved to. Another payload is copied.
+-- A loop or an `if` that unwraps an option moves a `str`, a `^T`, a `^Dyn[T]` or a function value out of it. The capture
+-- is then like any local: it ends with its block, at a new assignment, or where it is moved to. Another payload is
+-- copied.
 type R:
     n int
 fn (&R) @deinit():
@@ -66,14 +67,28 @@ fn again():
         begin:
             t := move d
         print('after block')
-    -- The option keeps the object of a `^T` until the block ends, so the call reads the old one.
+    -- The call keeps the object that it read, and nothing else does (N-211).
     if mk1() |r|:
         show(r, set(&&r))
+        print('after show')
+    if mk1() |r|:
+        r = ^R{n=60}
+        print('after ref assign')
+    if mkf(1) |f|:
+        print(f(setf(&&f)))
+        print('after func %{f(0)}')
 fn mk1() -> ?^R: return ^R{n=1}
 fn show(p ^R, k int):
     print('show %{p.n} %{k}')
 fn set(r &&^R) -> int:
     r.* = ^R{n=50}
+    return 1
+fn adder(n int) -> Func[fn(int) -> int]:
+    r := ^R{n=n}
+    return fn(x int) -> int => x + r.n
+fn mkf(n int) -> ?Func[fn(int) -> int]: return adder(n)
+fn setf(f &&Func[fn(int) -> int]) -> int:
+    f.* = adder(70)
     return 1
 print(f())
 again()
@@ -121,8 +136,16 @@ print(sum)
 --deinit A1
 --after block
 --show 1 1
+--deinit 1
+--after show
 --deinit 50
 --deinit 1
+--after ref assign
+--deinit 60
+--2
+--deinit 1
+--after func 70
+--deinit 70
 --A8...
 --abababababababababababababababababababab
 --A2.

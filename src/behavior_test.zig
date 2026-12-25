@@ -406,6 +406,9 @@ fn test_functions(run: *Runner) void {
     run.case("functions/main_func_sig_error.cy");
     run.case("functions/main_func_top_stmt_error.cy");
     run.case("functions/@init.cy");
+    run.case("functions/opaque_func_borrow.cy");
+    run.case("functions/opaque_func_borrow_arg_error.cy");
+    run.case("functions/opaque_func_borrow_move_error.cy");
     run.case("functions/overload.cy");
     run.case("functions/unary_op_borrow_receiver.cy");
     run.case("functions/unary_op_ex_borrow_error.cy");

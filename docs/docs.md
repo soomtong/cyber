@@ -4836,7 +4836,7 @@ var func Func[fn(int, int) -> int] = |a, b| a + b + c.*
 func(10, 20)       --> 35
 ```
 
-A parameter of type `&OpaqueFunc[FN]` (such as the `less` function of `sort`) takes a function, a lambda, or any closure. The function is called through the borrow like a function value: `less(a, b)` is `less.*(a, b)`. A `Map` is `NoCopy`, so borrow it before a comparator uses it:
+A parameter of type `&OpaqueFunc[FN]` (such as the `less` function of `sort`) takes a function, a lambda, or any closure. The function is called through the borrow like a function value: `less(a, b)` is `less.*(a, b)`. A closure that is passed this way is borrowed, so it cannot be moved away or passed as `&&f` while the borrow is alive. A `Map` is `NoCopy`, so borrow it before a comparator uses it:
 ```cy
 weights := []int{30, 10, 20}
 order := []int{0, 1, 2}

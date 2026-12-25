@@ -1266,6 +1266,11 @@ fn borrowField2(c: *cy.Chunk, expr: sema.ExprResult, inline_: *bool) u16 {
     while (true) {
         switch (cur.code) {
             .address_of => cur = cur.cast(.address_of).expr,
+            .bitcast => {
+                // A `&Func` as a `&OpaqueFunc`: the same place.
+                cur = cur.cast(.bitcast).expr;
+                if (!isBorrowType(cur.type)) return sema.borrow_field_unknown;
+            },
             .deref => {
                 cur = cur.cast(.deref).expr;
                 // Two fields can hold a reference to one object, so a path through a reference names no field.

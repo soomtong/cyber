@@ -39,39 +39,39 @@ language has no standard library for the task.
 
 | Benchmark | Cyber | Python 3.15 | Lua 5.5 | LuaJIT, JIT off | LuaJIT | Node 26 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `fib/fib` (recursive calls) | 9.37 / 9.36 | 44.6 / 44.5 | 22.5 / 22.1 | 13.8 / 13.8 | 3.47 / 3.14 | 4.50 / 4.28 |
-| `for/for` (append and sum a million integers) | 9.88 / 8.72 | 30.8 / 30.8 | 7.90 / 7.16 | 9.18 / 9.12 | 2.08 / 1.95 | 13.2 / 7.07 |
-| `heap/heap` (a binary heap) | 5.11 / 5.03 | 24.5 / 23.8 | 14.6 / 14.3 | 18.1 / 17.9 | 2.57 / 2.02 | 4.25 / 0.83 |
-| `struct/particles` (a list of structs) | 3.80 / 3.78 | 13.0 / 13.0 | 6.46 / 6.46 | 9.66 / 9.66 | 0.64 / 0.54 | 1.87 / 0.33 |
-| `float/nbody` (floating point) | 4.73 / 4.71 | 23.0 / 23.0 | 12.0 / 11.9 | 7.17 / 7.05 | 0.76 / 0.61 | 1.79 / 0.44 |
-| `branch/collatz` (uneven branches) | 19.2 / 18.5 | 112.9 / 112.3 | 28.9 / 28.5 | 51.6 / 49.4 | 4.42 / 4.21 | 3.78 / 3.11 |
-| `trait/shapes` (trait calls) | 5.61 / 5.42 | 10.1 / 9.74 | 6.85 / 6.54 | 4.39 / 3.93 | 1.39 / 1.35 | 1.96 / 0.39 |
-| `call/closure` (closure calls) | 11.5 / 11.5 | 8.85 / 8.01 | 4.55 / 4.55 | 3.23 / 3.23 | 0.51 / 0.46 | 1.93 / 0.44 |
-| `fiber/fiber` (100,000 generators) | 10.3 | 12.8 | 28.2 | 12.7 | 11.2 | 9.94 |
-| `text/lines` (split and count lines) | 17.6 / 17.6 | 2.92 / 2.86 | 12.9 / 12.4 | 9.73 / 9.40 | 10.3 / 9.96 | 4.04 / 3.28 |
-| `map/count` (count words in a map) | 36.4 / 35.5 | 13.0 / 12.9 | 13.2 / 12.9 | 11.3 / 10.8 | 10.9 / 10.2 | 19.5 / 15.5 |
-| `sort/records` (sort with a comparison function) | 25.4 / 25.4 | 5.84 / 5.53 | 13.6 / 13.6 | 12.8 / 12.8 | 8.11 / 8.10 | 6.53 / 4.79 |
-| `json/roundtrip` (decode and encode) | 34.3 / 34.0 | 4.01 / 3.86 | - | - | - | 1.51 / 1.19 |
-| `regex/log` (match log lines) | 13.7 / 13.7 | 1.33 / 1.27 | - | - | - | 0.96 / 0.38 |
-| `file/filter` (read, filter and write a file) | 9.82 / 9.06 | 2.52 / 2.26 | 6.90 / 6.77 | 6.65 / 5.83 | 6.17 / 5.45 | 2.83 / 1.70 |
-| `string/build` (interpolate and join) | 12.2 / 11.7 | 5.51 / 5.39 | 14.3 / 10.9 | 8.56 / 5.75 | 8.28 / 5.45 | 3.83 / 1.77 |
-| `string/append` (`+=` in a loop) | 32.5 / 32.1 | 1.85 / 1.83 | 40.9 / 32.8 | 53.5 / 52.6 | 35.9 / 35.0 | 1.05 / 0.19 |
-| `string/index` (search in 32 MB) | 33.4 | 800.4 | 305.3 | 311.3 | 309.9 | 267.7 |
-| `string/index_rare` (the same, for a rare byte) | 21.1 | 635.7 | 25.6 | 25.8 | 25.7 | 27.5 |
+| `fib/fib` (recursive calls) | 8.82 / 8.82 | 43.7 / 43.7 | 21.1 / 21.1 | 13.4 / 13.4 | 3.18 / 3.11 | 4.43 / 4.17 |
+| `for/for` (append and sum a million integers) | 9.51 / 8.39 | 30.6 / 30.6 | 7.53 / 7.11 | 8.84 / 8.84 | 2.02 / 1.92 | 13.1 / 6.78 |
+| `heap/heap` (a binary heap) | 4.76 / 4.76 | 24.2 / 23.5 | 14.2 / 14.1 | 17.7 / 17.6 | 2.43 / 1.93 | 4.23 / 0.75 |
+| `struct/particles` (a list of structs) | 3.42 / 3.33 | 13.0 / 12.9 | 5.83 / 5.83 | 9.03 / 8.98 | 0.62 / 0.51 | 1.83 / 0.32 |
+| `float/nbody` (floating point) | 4.47 / 4.47 | 23.2 / 23.0 | 11.5 / 11.3 | 6.82 / 6.82 | 0.73 / 0.56 | 1.77 / 0.41 |
+| `branch/collatz` (uneven branches) | 18.8 / 18.5 | 111.7 / 110.6 | 27.9 / 27.9 | 48.2 / 48.2 | 4.20 / 3.94 | 3.75 / 3.01 |
+| `trait/shapes` (trait calls) | 5.44 / 5.44 | 9.78 / 9.75 | 6.45 / 6.45 | 4.31 / 4.01 | 1.29 / 1.29 | 1.95 / 0.38 |
+| `call/closure` (closure calls) | 4.82 / 4.82 | 9.03 / 8.10 | 4.40 / 4.40 | 3.02 / 3.02 | 0.49 / 0.43 | 1.93 / 0.43 |
+| `fiber/fiber` (100,000 generators) | 9.83 | 12.5 | 28.2 | 12.8 | 10.8 | 9.83 |
+| `text/lines` (split and count lines) | 17.4 / 17.4 | 2.91 / 2.80 | 12.6 / 12.4 | 9.39 / 9.29 | 9.65 / 9.65 | 3.89 / 3.07 |
+| `map/count` (count words in a map) | 37.8 / 36.1 | 13.1 / 12.7 | 13.0 / 12.9 | 11.3 / 10.4 | 10.9 / 10.4 | 19.0 / 14.2 |
+| `sort/records` (sort with a comparison function) | 24.6 / 24.6 | 5.84 / 5.54 | 13.0 / 13.0 | 12.2 / 12.2 | 8.00 / 8.00 | 6.18 / 4.74 |
+| `json/roundtrip` (decode and encode) | 33.6 / 32.9 | 4.01 / 3.85 | - | - | - | 1.47 / 1.12 |
+| `regex/log` (match log lines) | 13.7 / 13.6 | 1.27 / 1.26 | - | - | - | 0.93 / 0.35 |
+| `file/filter` (read, filter and write a file) | 10.2 / 9.27 | 2.53 / 2.19 | 6.79 / 6.60 | 6.47 / 5.51 | 5.92 / 5.30 | 2.77 / 1.51 |
+| `string/build` (interpolate and join) | 12.2 / 11.7 | 5.44 / 5.43 | 13.5 / 10.9 | 8.24 / 5.65 | 8.06 / 5.35 | 3.86 / 1.67 |
+| `string/append` (`+=` in a loop) | 30.8 / 30.8 | 1.81 / 1.81 | 39.1 / 32.1 | 52.5 / 52.5 | 35.4 / 35.1 | 1.04 / 0.19 |
+| `string/index` (search in 32 MB) | 32.9 | 797.0 | 288.2 | 296.0 | 297.7 | 261.8 |
+| `string/index_rare` (the same, for a rare byte) | 20.8 | 633.1 | 25.3 | 25.6 | 25.8 | 27.1 |
 
 How to read it:
 
-- In the first eight, which only compute, Cyber takes a third of the time of Python and 0.7 times the time of Lua and of
-  LuaJIT without its JIT (the geometric mean). An engine with a JIT is faster: LuaJIT 5 to 5.5 times, and Node 2.3 times
-  in the first run and 7 times once it is warm.
+- In the first eight, which only compute, Cyber takes 0.27 times the time of Python, 0.63 times the time of Lua and 0.66
+  times the time of LuaJIT without its JIT (the geometric mean). An engine with a JIT is faster: LuaJIT 4.5 to 5 times,
+  and Node 2 times in the first run and 6 times once it is warm.
 - In text, maps, sorting, JSON, regular expressions and files Cyber is slower than Python, from 2.2 times
-  (`string/build`) to 10 times (`regex/log`). Python does this work in C. Much of the standard
+  (`string/build`) to 11 times (`regex/log`). Python does this work in C. Much of the standard
   library of Cyber is written in Cyber, so it runs as bytecode.
 - `string/append` copies the whole string at each `+=`. Collect the pieces in a list and `join` them, as `string/build`
   does. The release 0.5.16 takes about twice the time here on an arm64 Mac, because it uses a slower `memset`.
 - `fib` gains from inlining, which unrolls the recursion by one level.
 - `string/index` measures the native search, not the VM.
-- Closure calls are a weak spot.
+- In closure calls Cyber is slower than Lua and LuaJIT without its JIT.
 
 `print(1)` takes 5.6 ms from start to exit, compared to 10.9 ms for Python, 1.4 ms for Lua and 43 ms for Node.
 

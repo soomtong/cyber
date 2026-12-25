@@ -6,7 +6,7 @@
   정리 · Networking과 2026-12-24에 옮긴 0.5.15 항목)
 - 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정: `docs/dev-notes.md`
 - 결정: `docs/decisions/INDEX.md`
-- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-218, 머리에 열린 항목 현황)
+- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-219, 머리에 열린 항목 현황)
 
 ## 목표
 
@@ -117,8 +117,6 @@ Homebrew `soomtong/tap/cyber`). 기록은
   - `task verify`는 이 작업 때 약 9분이었다. 스파이크용 모델은 opencode · omp에서 `google/gemini-3.6-flash`만 됐다.
     opencode 무료 · OpenRouter `:free` · HF · cerebras는 키 만료 · 권한 · 결제로 실패했고, groq는 요청 크기를 넘었고,
     omp의 기본 cerebras 모델은 보관됐다. 유료일 수 있어(회당 약 $1) 쓰기 전에 사용자에게 알린다.
-- [ ] `if opt |f|`의 `^T` · 함수 값도 캡처로 옮긴다(`sema_stmt.movesToCapture`, `call/closure` 약 절반). 막고 있던
-  N-211은 2026-12-25에 고쳤다(`project_eval_order.md` 끝 절). 함께 바꿀 것은 `project_vm_fast_calls.md`에 있다.
 - [ ] N-217(해제된 메모리 읽기, 전부터 있음): 리터럴 하나에 든 배타 빌림과 다른 빌림이 겹칠 수 있지만 확실하지
   않으면(`if` 식, 변수 인덱스, `scope` 호출의 결과) `sema_borrow.checkLiteralPart`가 통과시킨다. 재현은
   `docs/study/repro/n217_literal_if_borrow.cy`.

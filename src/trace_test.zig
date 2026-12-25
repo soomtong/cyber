@@ -209,8 +209,8 @@ test "ARC in loops." {
         \\  test.eq(2, meta.trace_releases())
         \\  for a |ref|:
         \\    b := ref.*
-        \\-- Returning a local moves it, so iterating no longer retains and releases each element once more.
-        \\test.eq(9, meta.trace_retains())
-        \\test.eq(9, meta.trace_releases())
+        \\-- Returning a local moves it, and so does the capture of the loop. Each element is retained once.
+        \\test.eq(7, meta.trace_retains())
+        \\test.eq(7, meta.trace_releases())
     );
 }

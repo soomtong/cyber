@@ -15,20 +15,23 @@
    빌드는 전처럼 Zig 함수를 부른다. 객체마다 기록을 남겨야 하기 때문이다.
 3. core의 `@retain` · `@releaseOnly` · `@freeObject` · `@borrow_mark` · `@borrow_mark_dyn` · `@borrow_pop` 호출은 MIR의
    문장(`mir.Intrinsic`)이 되고 명령 하나로 나온다. `if @releaseOnly(x)`는 `release` 하나다.
-4. `if opt |x|` · `while opt |x|` · `for xs |x|`는 숨은 옵션(`_opt`)이 가진 `str` · `^Dyn[T]`를 복사하지 않고
-   `x`로 옮긴다. `NoCopy` 값은 전부터 그랬다. 다른 값은 그대로 복사한다. `^T`와 함수 값도 복사한다(아래 절).
+4. `if opt |x|` · `while opt |x|` · `for xs |x|`는 숨은 옵션(`_opt`)이 가진 `str` · `^T` · `^Dyn[T]` · 함수 값을
+   복사하지 않고 `x`로 옮긴다(`sema_stmt.movesToCapture`). `NoCopy` 값은 전부터 그랬다. 다른 값은 그대로 복사한다.
 5. `^Dyn[T]` 지역 변수는 `^T`처럼 `release` 문장으로 소멸시킨다. 마지막 참조일 때만 `@destructBox`를 부른다.
 6. 범위 `for`의 끝은 명령 하나다(`loop_inc_lt`): 중단 검사, 1 더하기, 비교, 되돌이.
 
-## `^T`와 함수 값은 옮기지 않았다 (N-211)
+## `^T`와 함수 값도 옮긴다 (N-211, N-219)
 
-`^T`와 함수 값 인자는 지역 변수에서 읽을 때 참조를 세지 않는다(`sema_func.ownOrManageArg`). 이 작업을 할 때는 뒤 인자가
-그 지역 변수를 바꾸면(`show(r, set(&&r))`) 부르기 전에 객체가 해제됐다. 캡처는 숨은 옵션이 참조를 하나 더 쥐고 있어서
-안전한데, 옮기면 그것이 없어진다. 그래서 이 둘은 복사로 두었다.
+처음에는 이 둘을 복사로 두었다. 숨은 옵션이 쥔 여분의 참조가 다른 구멍을 가리고 있었기 때문이다. 옮기면 그 참조가
+없어진다. 두 구멍을 닫고 2026-12-25에 옮겼다.
 
-N-211은 2026-12-25에 따로 고쳤다(`project_eval_order.md` '뒤 피연산자를 미리 보기'). 이제 옮겨도 되지만 아직 넣지
-않았다. 넣으면 `call/closure`가 약 절반이 된다. 넣을 때는 `sema_stmt.movesToCapture`와 `trace_test.zig` "ARC in
-loops."의 기대값(9 → 7)을 함께 바꾸고, 취소 때의 누수를 무작위 프로그램으로 다시 본다.
+- N-211: `^T`와 함수 값 인자는 지역 변수에서 읽을 때 참조를 세지 않는다(`sema_func.ownOrManageArg`). 뒤 인자가 그 지역
+  변수를 바꾸면(`show(r, set(&&r))`) 부르기 전에 객체가 해제됐다. 이제 바뀔 인자를 미리 쥔다(`project_eval_order.md`).
+- N-219: 함수 값을 `&OpaqueFunc`로 빌려 주면 빌림의 주인을 잊었다. `var o &OpaqueFunc[...] = f` 뒤의 `move f`나
+  `apply(f, &&f)`가 통과했고, 해제된 클로저를 불렀다. 타입을 바꿀 때 주인을 이어 준다(`sema_lit.semaBorrowAsOpaque`).
+
+`call/closure`의 첫 실행이 11.5 ms에서 4.82 ms가 됐다(0.42배). 원시 포인터(`p := *f`)로 캡처를 바꾸는 것은 지역
+변수처럼 검사 밖이다. 전에는 숨은 옵션 덕에 캡처만 우연히 안전했다.
 
 ## 빌림 표시를 없애지 않은 이유
 
@@ -40,8 +43,8 @@ loops."의 기대값(9 → 7)을 함께 바꾸고, 취소 때의 누수를 무�
 
 - 빌림 충돌의 panic에서 `core ... @borrow_mark` 줄이 빠진다. 사용자의 줄이 맨 위다.
 - `^Dyn[T]` 지역 변수의 `@deinit` 안에서 난 panic의 trace에서 `core ... @destruct[^Dyn[T]]` 줄이 빠진다.
-- `^Dyn[T]` 캡처를 본문에서 다시 대입하거나 옮기면 소멸 시점이 평범한 지역 변수와 같다. 전에는 숨은 옵션이 블록 끝까지
-  옛 값을 쥐었다. 복사되는 값은 전과 같다.
+- `^T` · `^Dyn[T]` · 함수 값 캡처를 본문에서 다시 대입하거나 옮기면 소멸 시점이 평범한 지역 변수와 같다. 전에는 숨은
+  옵션이 블록 끝까지 옛 값을 쥐었다. 복사되는 값은 전과 같다.
 - 소멸자 호출이 줄어 fuel 소비가 조금 준다. behavior 시험 1,871개 가운데 50개가 줄었다. 늘어난
   넷은 네트워크와 난수 시험이다.
 - `meta.trace_retains()` 같은 계수는 줄어든다. 시험은 `memory/option_capture_order.cy`다.

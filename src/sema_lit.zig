@@ -493,6 +493,14 @@ pub fn semaStringLitCodepoint(c: *cy.Chunk, lit: []const u8, node: *ast.Node) !u
     return val;
 }
 
+/// Gives the borrow of a function value the type `&OpaqueFunc`. It borrows from the same owner: the closure must not be
+/// replaced or moved while the borrow is alive (N-219).
+fn semaBorrowAsOpaque(c: *cy.Chunk, borrow: sema.ExprResult, target_t: *cy.Type, node: *ast.Node) !sema.ExprResult {
+    var res = try sema_expr.semaBitcast(c, borrow, target_t, node);
+    res.data.value.parent_local = borrow.recParentLocal();
+    return res;
+}
+
 pub fn semaFitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, node: *ast.Node) !?sema.ExprResult {
     if (try cy.sema_err.fitTarget(c, expr, target_t, node)) |res| {
         return res;
@@ -608,13 +616,12 @@ pub fn semaFitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, no
                 const target_func = borrow.child_t.cast(.func);
                 if (target_func.opaque_) {
                     if (expr.type.kind() == .func and cy.sema_err.sigFits(expr.type.cast(.func).sig, target_func.sig)) {
-                        const res = try sema_borrow.semaBorrow(c, expr, node);
-                        return try sema_expr.semaBitcast(c, res, target_t, node);
+                        return try semaBorrowAsOpaque(c, try sema_borrow.semaBorrow(c, expr, node), target_t, node);
                     }
                     if (expr.type.kind() == .borrow) {
                         const child_t = expr.type.cast(.borrow).child_t;
                         if (child_t.kind() == .func and cy.sema_err.sigFits(child_t.cast(.func).sig, target_func.sig)) {
-                            return try sema_expr.semaBitcast(c, expr, target_t, node);
+                            return try semaBorrowAsOpaque(c, expr, target_t, node);
                         }
                     }
                 }

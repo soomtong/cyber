@@ -1732,12 +1732,13 @@ fn semaIfUnwrapBlock2(c: *cy.Chunk, opt: sema.ExprResult, opt_n: *ast.Node, opt_
     }
 }
 
-/// Whether a capture takes the payload `t` out of the option, since a copy would only count one more reference: a `str`
-/// or a `^Dyn[T]`. A `^T` or a function value stays a copy. A call reads such an argument without counting it
-/// (`sema_func.ownOrManageArg`), and the reference in the option keeps the object when a later argument replaces the
-/// capture (`show(r, set(&&r))`, N-211).
+/// Whether a capture takes the payload `t` out of the option, since a copy would only count one more reference: a `str`,
+/// a `^T`, a `^Dyn[T]` or a function value.
 fn movesToCapture(t: *cy.Type) bool {
-    return t.id() == bt.Str or t.kind() == .ref_trait;
+    return t.id() == bt.Str or t.isRefPointer() or switch (t.kind()) {
+        .ref_trait, .func => true,
+        else => false,
+    };
 }
 
 /// Declares the capture of an option unwrap in the branch that has the payload.

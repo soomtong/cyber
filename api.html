@@ -329,9 +329,12 @@ main > * {
     max-width: var(--measure);
 }
 main > pre,
-main > table,
 main.api > * {
     max-width: 62rem;
+}
+/* A table is as wide as its content, so it needs the limit of the page too. Then the cells wrap. */
+main > table {
+    max-width: min(62rem, 100%);
 }
 
 h1, h2, h3, h4, h5, h6 {
@@ -525,11 +528,11 @@ blockquote.note-background em:first-child {
 main p:has(> a[href="#table-of-contents"]:only-child) {
     display: none;
 }
-main > table td ul {
+main > table:not(:has(th)) td ul {
     margin: 0;
     font-size: 0.92rem;
 }
-main > table td {
+main > table:not(:has(th)) td {
     border-bottom: none;
     padding: 0 2.5rem 0 0;
 }
@@ -680,7 +683,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.16-dev 849-36c8f65</span>
+    <span class="version">v0.5.16-dev 850-a51ca68</span>
     <nav aria-label="Site">
         <a href="docs.html">Manual</a>
         <a href="play/tour.html">Tour</a>

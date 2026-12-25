@@ -31,8 +31,8 @@ Homebrew `soomtong/tap/cyber`). 기록은
   `min_lsp_version`을 0.5.16으로 올려 push했다(`ac0f525`, 2026-12-24).
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
   - 리터럴의 짝을 `key: value`로(2026-12-25, `project_colon_literals.md`): 맵과 구조체 모두 `P{x: 1}`이고 `P{x=1}`은
-    파스 오류다. 저장소의 `.cy` · 문서 · tree-sitter · cyber.nvim을 함께 바꿨다. tars-agent의 프롬프트와 스크립트에 있는
-    `key=value` 리터럴은 이 머신에 저장소가 없어 아직 못 고쳤다. 다음 릴리스 전에 고친다.
+    파스 오류다. 저장소의 `.cy` · 문서 · tree-sitter · cyber.nvim을 함께 바꿨다. tars-agent는 안내와
+    스파이크 의존을 `90807512`로 옮겼다. 다음 릴리스 때 의존을 태그로 옮긴다.
   - URL 캐시(2026-12-24, N-201 ~ N-206): `~/.cyber/url`에 SHA-256 이름으로 두고 읽을 때 내용을 대조한다. loopback이 아닌
     `http://` import는 컴파일 오류다. 결정은 `project_flix_seven_questions.md`에 있다.
   - 완성 순위 · 결정성 시험 · 오류 문구(2026-12-24, 위 문서의 2 ~ 4단계, N-207 · N-208): `cyber-lsp`가 `sortText`를

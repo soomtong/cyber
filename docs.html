@@ -681,7 +681,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.16-dev 838-9080751</span>
+    <span class="version">v0.5.16-dev 842-9c53e6d</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -9797,7 +9797,7 @@ Static linking is not available: the bytecode VM is the only backend.</p>
 <li>When embedding <a href="#libcyber" title=""><code>libcyber</code></a>, compiler hooks can bind VM or C functions with the host language.</li>
 </ol>
 <h3 id="runtime-binding"><a class="anchor" href="#runtime-binding" aria-hidden="true" tabindex="-1">#</a>Runtime binding</h3>
-<p>An example can be found in <a href="https://github.com/fubark/cyber/blob/master/examples/ffi.cy" title="">ffi.cy</a>.</p>
+<p>An example can be found in <a href="https://github.com/soomtong/cyber/blob/master/examples/ffi.cy" title="">ffi.cy</a>.</p>
 <p><code>#extern</code> bindings are resolved from a dynamic library upon program startup. An extern function is called through glue that is built into Cyber when its signature meets these conditions:</p>
 <ul>
 <li>The parameters are integers, <code>bool</code>, pointers or <code>float</code>.</li>
@@ -9868,7 +9868,7 @@ int bump(void) { return ++count; }
 <p>An <code>extern</code> global cannot be read in the initializer of another global, because it is bound after the global initializers run.</p>
 <p>An <code>extern</code> global is bound once, to one address. A thread-local C variable such as <code>errno</code> does not fit that, because every thread would read the variable of the thread that bound it. Call the function that gives the variable of the calling thread instead (<code>lc.errno()</code> reads <code>__errno_location()</code> on Linux and <code>__error()</code> on macOS).</p>
 <h2 id="cbindgency"><a class="anchor" href="#cbindgency" aria-hidden="true" tabindex="-1">#</a>cbindgen.cy</h2>
-<p><a href="https://github.com/fubark/cyber/blob/master/src/tools/cbindgen.cy" title="">cbindgen.cy</a> is a script that automatically generates bindings from a C header file. Some example bindings that were generated include: <a href="https://github.com/fubark/ray-cyber" title="">Raylib</a>, <a href="https://github.com/fubark/cyber/blob/master/src/x/sdl" title="">SDL3</a>, <a href="https://github.com/fubark/cyber/blob/master/src/x/vk" title="">Vulkan</a>, and <a href="https://github.com/fubark/cyber/blob/master/src/tools/llvm.cy" title="">LLVM</a>.</p>
+<p><a href="https://github.com/soomtong/cyber/blob/master/src/tools/cbindgen.cy" title="">cbindgen.cy</a> is a script that automatically generates bindings from a C header file. Some example bindings that were generated include: <a href="https://github.com/soomtong/cyber/blob/master/src/tools/llvm.cy" title="">LLVM</a> and <a href="https://github.com/soomtong/cyber/blob/master/src/tools/md4c.cy" title="">MD4C</a>. There is also <a href="https://github.com/fubark/ray-cyber" title="">Raylib</a>, written for the original Cyber.</p>
 <h1 id="libcyber"><a class="anchor" href="#libcyber" aria-hidden="true" tabindex="-1">#</a>libcyber</h1>
 <table><tr>
 <td valign="top">

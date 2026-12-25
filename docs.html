@@ -681,7 +681,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.16-dev 819-338d318</span>
+    <span class="version">v0.5.16-dev 835-27a8a68</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -990,7 +990,7 @@ xs[0], xs[1] = xs[1], xs[0]
 <ul>
 <li>A function body, including the main block, can hold at most 256 locals. Parameters and the hidden temporaries that the compiler creates count towards that limit.</li>
 <li>A function signature can have at most 255 parameters.</li>
-<li>A single branch (the body of a loop, an <code>if</code> or a <code>switch</code> case) can span at most 32767 bytecode slots, roughly 8000 simple statements. A plain <code>if</code> body without <code>else</code> can span 65535.</li>
+<li>A single branch (the body of a loop, an <code>if</code> or a <code>switch</code> case) can span at most 32767 bytecode slots, roughly 8000 simple statements. A plain <code>if</code> body without <code>else</code>, and the body of a loop whose condition is one comparison, can span 65535.</li>
 <li>The parameters, locals and temporaries of one function can take at most 65535 slots of 8 bytes, about 512 KiB. More is the error 'The function's locals and temporaries are too large. ...'.</li>
 <li>A lambda can capture only the locals in the first 32768 of those slots. Capturing one after them is the error 'A lambda can capture only the locals in the first 32768 slots of a function frame. ...'.</li>
 </ul>
@@ -1205,7 +1205,7 @@ All prefix operators have the same precedence and right-to-left associativity, e
 <li>The shift operators are below the arithmetic operators. <code>1 &lt;&lt; n - 1</code> is <code>1 &lt;&lt; (n - 1)</code>, and <code>xs &lt;&lt; x + 1</code> appends <code>x + 1</code> to an array.</li>
 <li><code>&amp;&amp;</code>, <code>~</code> and <code>||</code> are below the shifts and above the comparisons, in that order. <code>flags &amp;&amp; 1 &lt;&lt; bit</code> is <code>flags &amp;&amp; (1 &lt;&lt; bit)</code>, <code>a || b &amp;&amp; mask</code> is <code>a || (b &amp;&amp; mask)</code>, and <code>x &amp;&amp; 0xff == 0</code> is <code>(x &amp;&amp; 0xff) == 0</code>.</li>
 </ul>
-<p>Operands are evaluated from left to right, and so are the elements of a literal and the arguments of a call. A variable, a field or a place behind a borrow is read at its turn in that order. A later operand that changes it through a borrow does not change the value on the left:</p>
+<p>Operands are evaluated from left to right, and so are the elements of a literal and the arguments of a call. A variable, a field, an element, a global or a place behind a borrow is read at its turn in that order. A later operand that changes it does not change the value on the left:</p>
 <pre><code class="language-cy">fn inc(p &amp;int) -&gt; int:
     p.* += 1
     return 0
@@ -1215,6 +1215,7 @@ print(n + inc(&amp;n))      --&gt; 7
 print(n)                --&gt; 8
 ys := []int{n, inc(&amp;n)} -- {8, 0}
 </code></pre>
+<p>A reference is read at its turn too. In <code>show(r, set(&amp;&amp;r))</code>, <code>show</code> gets the object that <code>r</code> had before <code>set</code> replaced it, and the object lives until the end of the statement. A result that borrows from it cannot be kept: <code>s := pick(r, set(&amp;&amp;r))</code> is the error 'The result borrows from <code>r</code>, but a later argument of this call can replace <code>r</code>. Compute that argument in a statement before this one.'</p>
 <p>A method takes its receiver by borrow, so the receiver is read when the method runs. In <code>s.concat(put(&amp;&amp;s))</code>, the method sees what the argument changed. So does an operator method on the left (<code>a + f(&amp;a)</code> for a type with <code>fn (&amp;A) `+`</code>).</p>
 <h3 id="arithmetic-operators"><a class="anchor" href="#arithmetic-operators" aria-hidden="true" tabindex="-1">#</a>Arithmetic operators</h3>
 <p>The following arithmetic operators are supported for <a href="#numbers" title="">numeric data types</a>.
@@ -2382,19 +2383,33 @@ t := &amp;xs[0][0]
 v := xs[0..1]
 v[0] = {'z'}   --&gt; panic: Cannot change `v[0]` while a local borrows `xs[0][0]`, which shares its memory, ...
 </code></pre>
-<p>The check is by the elements that a slice sees, not by the one element. Writing another element of the copy panics too,
-just as writing another element through the same name is a compile error. A <code>&amp;&amp;</code> call panics even when the method
-changes nothing that is managed. Reordering (<code>sort</code>, <code>reverse</code>), resizing (a shared buffer is copied first) and
-replacing the whole variable (<code>xs = {...}</code>) free no element and pass.</p>
+<p>A local or a loop that borrows an element holds all the elements that its slice sees. Writing another element of the
+copy panics too, just as writing another element through the same name is a compile error. A <code>&amp;&amp;</code> call panics even when
+the method changes nothing that is managed. Reordering (<code>sort</code>, <code>reverse</code>), resizing (a shared buffer is copied first)
+and replacing the whole variable (<code>xs = {...}</code>) free no element and pass.</p>
 <p>A statement that keeps a borrow and changes its index local (<code>t, i = &amp;rows[i][0], 1</code>) is a compile error. Change the
 index in another statement.</p>
+<p>A call that gets a borrow into the elements of a slice together with a <code>&amp;&amp;</code> borrow (<code>show(&amp;ys[1][0], &amp;&amp;xs[1])</code> of
+<code>ys := xs</code>) is checked before it runs. It panics when the function could free through the <code>&amp;&amp;</code> borrow what the other
+borrow points to. This check is by element, so <code>show(&amp;ys[0][0], &amp;&amp;xs[1])</code> is allowed. It can be by a whole slice when an
+index calls a function (<code>&amp;ys[f()][0]</code>), when an <code>if</code> expression selects the borrow, or when an earlier argument runs
+code that could change the list.</p>
+<p>When the <code>&amp;&amp;</code> borrow is of a value that holds the list (<code>db.put(&amp;rows[i], i + 1)</code> of <code>rows := db.rows</code>), the element is
+held while the call runs. The function can write another element (<code>self.rows[i + 1] = v</code>). Writing the same element or
+another element of the same inner list (<code>self.grid[0][1] = v</code> while <code>grid[0][0]</code> is held), or borrowing the whole list
+with <code>&amp;&amp;</code> (<code>for self.rows |&amp;&amp;r|:</code>), panics.</p>
 <p>The check does not cover these cases:</p>
 <ul>
 <li>A slice reached through an index that is not a constant or a variable, or through a map key that is not a string
 literal. <code>t := &amp;xs[f()][0][0]</code> and <code>t := &amp;m[key][0][0]</code> mark only the outer slices.</li>
 <li>A write into a slice that a call or a map at such a key returned (<code>id(xs)[0] = v</code>, <code>m[key][0] = v</code>).</li>
 <li>A borrow assigned in an inner block to a variable declared outside it. The mark ends with the block.</li>
-<li>A borrow passed to a call with <code>&amp;</code> while the callee writes through another copy.</li>
+<li>A borrow passed to a call with <code>&amp;</code> while the callee writes through another copy that it got by value, from a global or
+through a reference.</li>
+<li>A call whose earlier argument runs code that could change the path of a later one
+(<code>show(&amp;&amp;xs[link(&amp;&amp;ys, xs)], &amp;ys[1][0])</code>).</li>
+<li>A call that gets the outer list and an element of a copy (<code>show(&amp;ys, &amp;&amp;xs[1])</code>), or that passes on a borrow that
+the calling function got itself.</li>
 </ul>
 <p>The result of a <code>scope</code> call (<code>r := first(&amp;rows)</code> returning <code>&amp;rows[0][0]</code>, <code>for items(&amp;rows) |x|:</code>) marks elements too.
 It marks the elements of the slices that its argument lends, by the types that the result can point into. A slice inside
@@ -4672,7 +4687,7 @@ print(filter([]float{1, 4, 5}, |x| x &gt; 3.0))    --&gt; {4.0, 5.0}
 var func Func[fn(int, int) -&gt; int] = |a, b| a + b + c.*
 func(10, 20)       --&gt; 35
 </code></pre>
-<p>A parameter of type <code>&amp;OpaqueFunc[FN]</code> (such as the <code>less</code> function of <code>sort</code>) takes a function, a lambda, or any closure. The function is called through the borrow like a function value: <code>less(a, b)</code> is <code>less.*(a, b)</code>. A <code>Map</code> is <code>NoCopy</code>, so borrow it before a comparator uses it:</p>
+<p>A parameter of type <code>&amp;OpaqueFunc[FN]</code> (such as the <code>less</code> function of <code>sort</code>) takes a function, a lambda, or any closure. The function is called through the borrow like a function value: <code>less(a, b)</code> is <code>less.*(a, b)</code>. A closure that is passed this way is borrowed, so it cannot be moved away or passed as <code>&amp;&amp;f</code> while the borrow is alive. A <code>Map</code> is <code>NoCopy</code>, so borrow it before a comparator uses it:</p>
 <pre><code class="language-cy">weights := []int{30, 10, 20}
 order := []int{0, 1, 2}
 order.sort(|a, b| weights[a] &lt; weights[b])    -- {1, 2, 0}
@@ -5434,6 +5449,19 @@ fn append_to(elem &amp;int, arr &amp;&amp;Array[int]):
     arr &lt;&lt; elem.*
 </code></pre>
 <p>The same holds for a template function and a generic method (<code>fn f(%T type, r &amp;T, b &amp;&amp;Array[T])</code>).</p>
+<p>A <code>^T</code> in a local that is given as a <code>&amp;T</code> is a borrow of the local, like <code>&amp;r.*</code>. The local cannot get another reference while the borrow is alive:</p>
+<pre><code class="language-cy">fn show(o &amp;Foo, r &amp;&amp;^Foo):
+    r.* = ^Foo{}
+
+r := ^Foo{}
+show(r, &amp;&amp;r)
+--&gt; error: Cannot pass an exclusive borrow of `r` together with another argument that borrows `r`.
+
+var o &amp;Foo = r
+r = ^Foo{}
+--&gt; error: This needs exclusive access to `r`, but another borrow of it is alive.
+print(o)
+</code></pre>
 <p>A borrow stored in a local ends after the last statement that names the local, as described above. A function, type, <code>const</code> or <code>global</code> that is declared later in the block does not count as such a statement. This is so even when its body names a local of the same name, because it cannot read the block's locals.</p>
 <p>An element of a span borrows what the span borrows, so it keeps the owner borrowed even after the span's last use:</p>
 <pre><code class="language-cy">xs := {'a', 'b'}
@@ -5553,6 +5581,7 @@ print(f.xs.len())
 --&gt; error: Cannot borrow `f` while an exclusive borrow of it is alive.
 h.r.grow()
 </code></pre>
+<p>A call cannot get such a value together with a borrow of the same place either. <code>show(&amp;f, Holder{r=&amp;&amp;f})</code> is an error like <code>show(&amp;f, &amp;&amp;f)</code>. Borrows of different fields are allowed (<code>emit(Out{p=&amp;&amp;d.buf}, &amp;d.name)</code>). One value cannot hold both borrows: 'Cannot keep an exclusive borrow and another borrow of the same place in one value.' It cannot hold two borrows of one variable either when the compiler cannot tell their places apart: <code>P{a=&amp;xs[0], b=&amp;&amp;xs[i]}</code>, a borrow that an <code>if</code> expression selects, or the result of a <code>scope</code> call. Different fields and different constant indexes are allowed.</p>
 <p>A shared borrow gives no exclusive access to what is behind it. An exclusive borrow that is read through a shared borrow (<code>b.*</code> of <code>b := &amp;r</code>, <code>self.r</code> in a <code>&amp;Holder</code> method) cannot be passed on as <code>&amp;&amp;T</code>: 'Cannot use an exclusive borrow that is read through a shared borrow.'</p>
 <p>A shared borrow does not replace or change a managed value behind it either, because another shared borrow of the same owner can point into that value:</p>
 <pre><code class="language-cy">type Foo:

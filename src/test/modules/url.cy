@@ -40,8 +40,8 @@ t.eq(error.InvalidPort, url.parse('http://h:+1/').unwrap_error())
 t.eq(65535, url.parse('http://h:65535/')!.port.?)
 
 -- A struct literal makes a URL; a path without `/` after a host gets one.
-t.eq('https://example.com/search?q=x', str(url.Url{scheme='https', host='example.com', path='/search', query='q=x'}))
-t.eq('http://h/p', url.Url{scheme='http', host='h', path='p'}.text())
+t.eq('https://example.com/search?q=x', str(url.Url{scheme: 'https', host: 'example.com', path: '/search', query: 'q=x'}))
+t.eq('http://h/p', url.Url{scheme: 'http', host: 'h', path: 'p'}.text())
 
 t.eq(443, url.parse('https://h')!.port_or_default().?)
 t.eq(80, url.parse('ws://h')!.port_or_default().?)
@@ -144,8 +144,8 @@ t.eq(error.InvalidCharacter, url.parse('http://[v1.x]/').unwrap_error())
 evil := url.parse('/a/b')!.join('..//evil.com/x')!
 t.eq('/.//evil.com/x', evil.text())
 t.eq(true, url.parse(evil.text())!.host == none)
-t.eq('./a:b', url.Url{path='a:b'}.text())
-t.eq('', url.parse(url.Url{path='a:b'}.text())!.scheme)
+t.eq('./a:b', url.Url{path: 'a:b'}.text())
+t.eq('', url.parse(url.Url{path: 'a:b'}.text())!.scheme)
 
 -- A relative base gives a relative path.
 t.eq('c', url.parse('a/b')!.join('../c')!.text())

@@ -3,7 +3,7 @@ type It:
     s str
 
 fn show(o &It, a &&It) -> int:
-    a.* = It{s='ne'.concat('w')}
+    a.* = It{s: 'ne'.concat('w')}
     print(o.s)
     return 1
 
@@ -18,9 +18,9 @@ fn apply(f fn(int) -> int) -> int:
 
 fn main():
     k := 0
-    xs := []It{It{s='a'.concat('!')}, It{s='b'.concat('!')}}
+    xs := []It{It{s: 'a'.concat('!')}, It{s: 'b'.concat('!')}}
     ys := xs
-    zs := []It{It{s='c'}}
+    zs := []It{It{s: 'c'}}
     _ = zs[k].with(apply(|x| read(&x)) + show(&ys[0], &&xs[0]))
 
 --cytest: panic

@@ -853,7 +853,7 @@ panic이 아닌데 같은 sweep으로 끝나는 길이 하나 더 있다. 프로
 - N-134(0.5.13에서 열림, 0.5.13 뒤 `79662d1f`에서 고침). 0.5.13은 프로그램 끝에서 전역 변수를 선언 순서로 소멸한다. 뒤
   전역 변수의 `@deinit`이 앞 전역 변수를 쓰면 이미 소멸한 값에 닿는다.
 
-  [실행] `n134_global_order.cy`는 `global DONE []int = {}` 뒤에 `global G D = D{id=1}`을 두고, `D.@deinit`이
+  [실행] `n134_global_order.cy`는 `global DONE []int = {}` 뒤에 `global G D = D{id: 1}`을 두고, `D.@deinit`이
   `DONE << self.id`를 하는 프로그램이다. 0.5.13에서는 `end`를 찍은 뒤 틀린 진단 'Reference cycle: 1 heap object is still
   alive after the program ended: `RawBuffer` x1. ...'로 끝난다(종료 1, Linux musl도 같음). `f3dd45bc` 빌드는 선언
   역순으로 소멸해 `end`만 찍고 종료 0이다. 순서가 반대라서 소멸한 전역 변수를 쓰게 되는 프로그램은 그 빌드가 'Cannot use
@@ -872,13 +872,13 @@ fn (&Res) @deinit():
     print('drop %{self.name}')
 
 fn may_fail(ok bool) -> !int:
-    r := Res{name='in error path'}
+    r := Res{name: 'in error path'}
     if !ok:
         return error.Refused
     return 1
 
 fn work():
-    r := Res{name='in cancelled fiber'}
+    r := Res{name: 'in cancelled fiber'}
     suspend
     print('unreachable')
 
@@ -888,8 +888,8 @@ f := fiber work()
 _ = f.resume()
 _ = f.cancel()
 
-boxed := ^Res{name='boxed'}
-plain := Res{name='plain'}
+boxed := ^Res{name: 'boxed'}
+plain := Res{name: 'plain'}
 print('before panic')
 panic('stop')
 ```

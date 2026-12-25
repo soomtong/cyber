@@ -8,7 +8,7 @@ fn (&&V) bump() -> int:
     self.n += 1
     return 0
 
-v := V{n=1}
+v := V{n: 1}
 print(sum(&v, v.bump()))
 
 --cytest: error

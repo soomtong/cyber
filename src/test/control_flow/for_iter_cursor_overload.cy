@@ -12,7 +12,7 @@ fn (&Q) next(cur &&int) -> ?int:
         return none
     cur.* += 1
     return cur.* - 1
-q := Q{n=3}
+q := Q{n: 3}
 sum := 0
 for q |v|:
     sum += v

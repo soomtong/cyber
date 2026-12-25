@@ -5,7 +5,7 @@ fn first(scope xs &[]str) -> scope &str:
 type H:
     xs []str
 
-h := ^H{xs={'a'.repeat(30)}}
+h := ^H{xs: {'a'.repeat(30)}}
 h2 := h
 f := first(&h.xs)
 h2.xs = {}

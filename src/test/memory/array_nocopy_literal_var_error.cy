@@ -2,7 +2,7 @@ type R struct:
     with NoCopy
     id int
 
-x := R{id=1}
+x := R{id: 1}
 a := Array[R]{x}
 print(x.id)
 

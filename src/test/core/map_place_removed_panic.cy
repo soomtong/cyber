@@ -2,7 +2,7 @@
 fn rm(m &&Map[str, []int]) -> int:
     m.remove('a')
     return 1
-m := Map[str, []int]{a={1}}
+m := Map[str, []int]{a: {1}}
 m['a'].append(rm(&&m))
 
 --cytest: panic

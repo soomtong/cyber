@@ -6,7 +6,7 @@ fn first(scope xs &[]str) -> scope &str: return &xs[0]
 fn copy1(d ^E) -> str: return go(d)[0]
 fn ap(f %F, d ^E) -> str: return f(d)
 use alias = go
-d := ^E{xs={'a', 'b'}}
+d := ^E{xs: {'a', 'b'}}
 print(alias(d)[1])
 for alias(d) |x|: print(x)
 g := copy1

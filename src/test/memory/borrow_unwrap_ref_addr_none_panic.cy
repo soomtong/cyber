@@ -3,7 +3,7 @@ type N:
     v int
     next ?^N
 
-n := ^N{v=1, next=none}
+n := ^N{v: 1, next: none}
 nx := &n.next.?
 print(nx.v)
 

@@ -1,7 +1,7 @@
 type T:
     v [2]int
 
-ts := []T{{v={1, 2}}}
+ts := []T{{v: {1, 2}}}
 for ts |t|:
     t.v[0] = 5
 

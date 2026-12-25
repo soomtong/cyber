@@ -40,7 +40,7 @@ fn factorial_digits(n int) -> str:
     -- The highest limb as it is, each lower one with its leading zeros.
     var parts []str = {str(limbs[limbs.len() - 1])}
     for 1..limbs.len() |i|:
-        parts += limbs[limbs.len() - 1 - i].fmt(.dec, {pad='0', width=9})
+        parts += limbs[limbs.len() - 1 - i].fmt(.dec, {pad: '0', width: 9})
     return parts.join('')
 
 -- The number in `text`, or `none` after saying what is wrong with it.
@@ -49,7 +49,7 @@ fn parse_n(text str) -> ?int:
         eprint('`%{text.trim()}` is not a whole number.')
         return none
     if n < 0 or n > MaxN:
-        eprint('Choose n from 0 to %{MaxN.fmt(.dec, {sep=','})}.')
+        eprint('Choose n from 0 to %{MaxN.fmt(.dec, {sep: ','})}.')
         return none
     return n
 
@@ -75,4 +75,4 @@ fn main() -> !void:
         return
     digits := factorial_digits(n)
     print('%{n}! = %{digits}')
-    print('%{digits.len().fmt(.dec, {sep=','})} digits, by long multiplication: an `int` holds up to 20!.')
+    print('%{digits.len().fmt(.dec, {sep: ','})} digits, by long multiplication: an `int` holds up to 20!.')

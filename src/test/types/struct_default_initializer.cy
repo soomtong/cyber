@@ -5,7 +5,7 @@ type Foo:
     a int = 123
     b int
 
-foo := Foo{b=321}
+foo := Foo{b: 321}
 test.eq(123, foo.a)
 test.eq(321, foo.b)
 
@@ -51,7 +51,7 @@ test.eq(false, #{meta.has_field_default(Foo, 'b')})
 test.eq(7, meta.field_default(Bar, 'x'))
 test.eq(0, meta.field_default(Foo2, 'b').len())
 
--- A default that reads a global is copied for each literal, as an explicit `G2{s=G}` is.
+-- A default that reads a global is copied for each literal, as an explicit `G2{s: G}` is.
 global G str = 'hello' + ' world'
 type G2:
     s str = G

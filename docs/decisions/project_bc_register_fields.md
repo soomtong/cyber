@@ -33,7 +33,7 @@ bc_gen에서 레코드가 레지스터에 있을 때 주소를 거치지 않는�
 2. `init` 직접 생성(`gen_init_regs`): option · choice · result · c_union · struct_t의 모든 필드가 정렬된 전체 레지스터면
    목적지 레지스터에 바로 쓴다. vector와 partial_vector는 기존 경로로 간다.
    - 목적지가 임시면 각 필드 식을 `Cstr.toTemp(dst + offset/8)`로 바로 생성한다.
-   - 목적지가 지역 변수면 `p = {x=p.y, y=p.x}`처럼 뒤 필드의 식이 앞 필드에 쓴 값을 볼 수 있다. 그래서 모든 인자가
+   - 목적지가 지역 변수면 `p = {x: p.y, y: p.x}`처럼 뒤 필드의 식이 앞 필드에 쓴 값을 볼 수 있다. 그래서 모든 인자가
      상수이거나 목적지 밖의 지역 변수일 때만 직접 생성하고, 아니면 인자를 먼저 평가한 뒤 `mov`로 옮긴다.
 3. `if !x`(`gen_if_block`): `while opt |v|`, `for` 순회, `and`가 `lnot(is_zero(...))`로 내려오므로 `lnot`을 빼고
    `jump_t`로 분기한다(`push_cond_miss_jump`, `Chunk.pushEmptyJumpCond`). `is_zero`는 64비트 전체 비교라 `jump_f`(bool
@@ -55,9 +55,9 @@ varStack만 자른다).
 ## 함정
 
 - `gen_field`가 `.simple`에 지역 변수의 레지스터를 그대로 돌려주면서 `init`의 인자가 목적지 레지스터와 겹칠 수 있게
-  됐다(`v = Vec{x=v.y, y=v.x}`). 주소를 거치는 기존 경로(`gen_init_to`)에도 같은 위험이 생긴다. 그래서 두 경로 모두
+  됐다(`v = Vec{x: v.y, y: v.x}`). 주소를 거치는 기존 경로(`gen_init_to`)에도 같은 위험이 생긴다. 그래서 두 경로 모두
   `gen_init_arg`가 목적지 범위와 겹치는 `.local` 인자를 임시로 복사한다.
-- `init_arg_is_simple`의 `.local`은 묶인 매개변수일 수 있다(`return {ptr = self, ...}`). 그래서 `toLocalReg`가 아니라
+- `init_arg_is_simple`의 `.local`은 묶인 매개변수일 수 있다(`return {ptr: self, ...}`). 그래서 `toLocalReg`가 아니라
   `local_slot`로 본다. 묶인 것은 `addr`만 내므로 단순 인자로 친다. 처음에 이것을 빠뜨려 `tools/cbindgen.cy` 컴파일에서
   panic했다.
 - VM의 `JUMP_T`(`src/vm.c`)는 쓰는 곳이 없어, bool이 거짓일 때 점프하도록 뒤집힌 채 남아 있었다. offset도 부호 있는
@@ -90,7 +90,7 @@ varStack만 자른다).
   - 매개변수를 값으로 돌려주기(`id_ptr`), 재대입되는 매개변수(`pick`), `&param`(`through`).
   - `while` 안 `?int` 결과.
   - 2단계: 인라인된 `return {…}`을 임시로 받는 경우(rvalue `swap(&v).x` · `rot(&v).sum()` · 더하기의 오른쪽 · 선언하는
-    지역 변수 `s := rot(&v)`), 선언하는 지역 변수의 식 인자 `init`(`d := Vec{x=v.y + 1, ...}`), 지역 변수 재대입
+    지역 변수 `s := rot(&v)`), 선언하는 지역 변수의 식 인자 `init`(`d := Vec{x: v.y + 1, ...}`), 지역 변수 재대입
     `v = swap(&v)`.
 - 커밋 전 검증 12단계(네이티브 `zig build test` Debug · ReleaseFast · ReleaseSafe · `-Dtrace=false`, lib-test Debug ·
   ReleaseSafe, standalone ReleaseFast, wasm32 behavior · cli · lib · trace)가 모두 exit 0이다.

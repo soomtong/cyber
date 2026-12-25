@@ -123,10 +123,10 @@ const failing_alloc_src =
     \\for 0..40 |i|:
     \\  names << 'k%{i}'
     \\  m['k%{i}'] = i
-    \\  head = ^Node{val=i, next=head}
+    \\  head = ^Node{val: i, next: head}
     \\test.eq(40, names.len())
     \\test.eq(40, m.size())
-    \\test.eq(3, sum[int](Pair[int]{a=1, b=2}))
+    \\test.eq(3, sum[int](Pair[int]{a: 1, b: 2}))
     \\test.eq(12.0, area(Shape.circle(2.0)))
     \\total := 0
     \\for gen(10) |v|:

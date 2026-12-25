@@ -33,7 +33,7 @@ fn (sink Res) take() -> int:
     v := self.v
     meta.consume(self)
     return v
-test.eq(Res{v=5}.take(), 5)
+test.eq(Res{v: 5}.take(), 5)
 test.eq(deinits, 0)
 
 --cytest: pass

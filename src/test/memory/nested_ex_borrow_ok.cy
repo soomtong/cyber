@@ -23,7 +23,7 @@ fn set(m &&int) -> int:
     m.* = 7
     return 2
 
-v := V{n=1, m=0}
+v := V{n: 1, m: 0}
 test.eq(v.bump(read(&v)), 3)
 test.eq(plus(&v.n, set(&&v.m)), 4)
 k := set(&&v.m)

@@ -3,7 +3,7 @@ type Node:
     next ?^Node
 
 fn mk() -> Node:
-    return Node{v=1, next=none}
+    return Node{v: 1, next: none}
 
 _ = spawn mk()
 

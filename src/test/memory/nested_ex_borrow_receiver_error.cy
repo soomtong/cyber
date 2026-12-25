@@ -8,7 +8,7 @@ fn reset(v &&V) -> int:
     v.n = 5
     return 3
 
-v := V{n=1}
+v := V{n: 1}
 print(v.add(reset(&&v)))
 
 --cytest: error

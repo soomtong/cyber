@@ -65,7 +65,7 @@ type Point:
 
 test.eq(to_print_string([]float{3, 5.5}), '{3.0, 5.5}')
 test.eq(to_print_string([]f32{1, 0.25}), '{1.0, 0.25}')
-test.eq(to_print_string(Point{x=1, y=2}), 'Point{x=1.0, y=2.0}')
+test.eq(to_print_string(Point{x: 1, y: 2}), 'Point{x: 1.0, y: 2.0}')
 var opt ?float = 2.0
 test.eq(to_print_string(opt), '2.0')
 m := Map[str, float]{}

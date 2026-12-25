@@ -2,13 +2,13 @@
 type V:
     r &Map[str, int]
     o Map[str, int]
-m := Map[str, int]{a=1}
-v := V{r=&m, o=move m}
+m := Map[str, int]{a: 1}
+v := V{r: &m, o: move m}
 
 --cytest: error
 --CompileError: Cannot move `m`: `m` is borrowed earlier in the same call or expression, and the borrow is alive until it ends. Clone it, or move it in a statement of its own.
 --
---@MainPath():6:21:
---v := V{r=&m, o=move m}
---                    ^
+--@MainPath():6:23:
+--v := V{r: &m, o: move m}
+--                      ^
 --

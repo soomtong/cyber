@@ -1,7 +1,7 @@
 type H:
     xs []int
 
-global g ^H = ^H{xs={1, 2}}
+global g ^H = ^H{xs: {1, 2}}
 
 fn (&&H) walk():
     for g.xs |x|:

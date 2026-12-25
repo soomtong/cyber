@@ -6,7 +6,7 @@ type R struct:
 fn take(r R):
     pass
 
-a := R{id=1}
+a := R{id: 1}
 if a.id == 1:
     take(a)
 print(a.id)

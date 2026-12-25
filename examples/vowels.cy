@@ -18,4 +18,4 @@ fn main() -> !void:
         total += n
     print('%{total} %{if (total == 1) 'vowel' else 'vowels'}')
     for 0..Vowels.len() |i|:
-        print('  %{Vowels[i]}  %{counts[i].fmt(.dec, {width=5})}')
+        print('  %{Vowels[i]}  %{counts[i].fmt(.dec, {width: 5})}')

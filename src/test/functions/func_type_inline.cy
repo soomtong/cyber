@@ -91,7 +91,7 @@ type Box:
 fn (&Box) call(k fn(int) -> int, x int) -> int:
     return k(self.f(x))
 
-b := Box{f=double, g=|x, y| x + y, h=none}
+b := Box{f: double, g: |x, y| x + y, h: none}
 test.eq(4, b.f(2))
 test.eq(5, b.g(2, 3))
 test.eq(20, b.call(double, 5))
@@ -156,7 +156,7 @@ fn (&Sq) visit(f fn(int) -> int) -> int:
 fn (&Sq) maker() -> fn(int) -> int:
     return double
 
-var s ^Dyn[Visitor] = ^Sq{n=9}
+var s ^Dyn[Visitor] = ^Sq{n: 9}
 test.eq(18, s.visit(double))
 test.eq(4, s.maker()(2))
 

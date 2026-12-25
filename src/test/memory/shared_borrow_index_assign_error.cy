@@ -5,7 +5,7 @@ type Foo:
 fn set(f &Foo):
     f.xs[0] = 'a long string that is on the heap %{f.xs.len()}'
 
-f := Foo{xs={'first string value on heap %{1}', 'b'}}
+f := Foo{xs: {'first string value on heap %{1}', 'b'}}
 s := &f.xs[0]
 set(&f)
 print(s.*)

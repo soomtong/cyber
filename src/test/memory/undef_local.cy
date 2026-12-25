@@ -13,8 +13,8 @@ fn values(c bool) -> int:
     s = if (c) 'abc' + 'd' else 'x'
     s = s + '!'
     var r R = undef
-    r = {name='nm' + 'x', n=2}
-    r = {name='other', n=3}
+    r = {name: 'nm' + 'x', n: 2}
+    r = {name: 'other', n: 3}
     var never str = undef
     var l []str = undef
     l = []str{'a' + 'b'}

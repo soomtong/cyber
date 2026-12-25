@@ -16,8 +16,8 @@ test.eq(3, arr[2])
 --     a int
 --     b int
 -- slice := *[2]Foo{
---     {a=1, b=2},
---     {a=3, b=4},
+--     {a: 1, b: 2},
+--     {a: 3, b: 4},
 -- }
 -- t.eq(2, slice.len())
 -- t.eq(1, slice[0].a)

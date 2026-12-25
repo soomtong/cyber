@@ -9,22 +9,22 @@ global mode int = 0
 fn (&K) hash() -> int:
     if mode == 1:
         mode = 0
-        g.?.c[K{id=7}] = {'z'.repeat(40)}
+        g.?.c[K{id: 7}] = {'z'.repeat(40)}
     else mode == 2:
         mode = 0
         print("in hash: %{g.?.c.size()}")
     return self.id
-g = ^N{c={}}
-g.?.c[K{id=1}] = {'a'.repeat(40)}
+g = ^N{c: {}}
+g.?.c[K{id: 1}] = {'a'.repeat(40)}
 mode = 1
-g.?.c.get_or_put(K{id=1}, {}).append('b'.repeat(40))
+g.?.c.get_or_put(K{id: 1}, {}).append('b'.repeat(40))
 
 --cytest: panic
 --panic: Cannot change `g.?.c` while a call or a loop up the stack borrows it, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():12:9 K.hash:
---        g.?.c[K{id=7}] = {'z'.repeat(40)}
+--        g.?.c[K{id: 7}] = {'z'.repeat(40)}
 --        ^
 --core:4803:28 AutoHash[K]:
 --                    return key.hash()
@@ -39,5 +39,5 @@ g.?.c.get_or_put(K{id=1}, {}).append('b'.repeat(40))
 --        return self.base.get_or_put(key, val)
 --               ^
 --@MainPath():20:1 main:
---g.?.c.get_or_put(K{id=1}, {}).append('b'.repeat(40))
+--g.?.c.get_or_put(K{id: 1}, {}).append('b'.repeat(40))
 --^

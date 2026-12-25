@@ -16,7 +16,7 @@ fn viadyn(d ^Dyn[Fst], h2 ^H3):
     h2.xs = {'zz'}
     print(r.*)
 
-h := ^H3{xs={'a'.repeat(30)}}
+h := ^H3{xs: {'a'.repeat(30)}}
 viadyn(h, h)
 
 --cytest: error

@@ -731,7 +731,7 @@ fn main():
     print(f() !else -2)
     var g fn() -> !int = f
     print(g() !else -3)
-    var d ^Dyn[Reader] = ^Src{n=-1}
+    var d ^Dyn[Reader] = ^Src{n: -1}
     print(d.read() !else -4)
     var o ?AB = A.X              -- 옵션의 payload로 들어가는 값
     print(o.?)
@@ -1054,7 +1054,7 @@ fn by_bound[T Shape](s &T) -> str:
     return s.describe()
 
 fn main():
-    w := Wide{sq=Sq{s=1}}
+    w := Wide{sq: Sq{s: 1}}
     print(w.describe())
     print(by_dyn(&w))
     print(by_bound[Wide](&w))
@@ -1103,7 +1103,7 @@ fn bound[T Sized](x T) -> int:
     return x.size()
 
 fn main():
-    print(bound[Unit](Unit{n=3}))
+    print(bound[Unit](Unit{n: 3}))
 ```
 
 ```
@@ -1127,7 +1127,7 @@ fn by_dyn(x &Dyn[Sized]) -> int:
     return x.size()
 
 fn main():
-    u := Unit{n=3}
+    u := Unit{n: 3}
     print(by_dyn(&u))
 ```
 
@@ -1249,7 +1249,7 @@ fn main():
     print(type.name(type.of(pick(float(1), 2.5)))) -- 앞 인자의 타입을 적어 묶는다
     print(type.name(type.of(pick(?int(none), 3)))) -- none에 타입을 준다
     print(first([]float{}, 1))                     -- []%T가 T를 묶고 1이 맞춰진다
-    var m Map[str, int] = {a=1}
+    var m Map[str, int] = {a: 1}
     print(type.name(type.of(invert(&m))))
 ```
 
@@ -1280,7 +1280,7 @@ exit=0
 0.4.2에서는 결과 타입의 심볼 이름을 덮어써 `IntBox`가 `Pick[int]`로 개명되는 버그가 있었다(2026-11-04 `ab8163bc`).
 0.5.9의 결정(`project_type_const_members.md`, F-272)은 두 가지를 정했다. 조회는 alias처럼 결과 타입을 따른다. 메서드
 선언은 본문이 새로 만든 타입(`meta.new_struct`)에만 허용한다. 6.11에서 `Pick[int]`와 `IntBox`는 둘 다 `IntBox`로 나오고,
-`Pick[int]{v=5}` 초기화도 된다.
+`Pick[int]{v: 5}` 초기화도 된다.
 
 ### 4.10 template 본문은 언제 검사되는가
 
@@ -1368,7 +1368,7 @@ fn main():
     print('%{by_ptr(|x| x + 1)} %{by_func(|x| x + 1)} %{by_opaque(|x| x + 1)}')
     k := 5
     print('%{by_func(|x| x + k)} %{by_opaque(|x| x + k)}')
-    c := Counter{n=0}
+    c := Counter{n: 0}
     b := &c
     print(by_opaque(|x| x + b.n))    -- borrow 캡처(pinned): 호출 동안만
     print(adder(3)(4))
@@ -1401,7 +1401,7 @@ fn by_func(f Func[fn(int) -> int]) -> int:
     return f(10)
 
 fn main():
-    c := Counter{n=0}
+    c := Counter{n: 0}
     b := &c
     print(by_func(|x| x + b.n))
 ```
@@ -1494,8 +1494,8 @@ Linux aarch64(musl 정적, alpine 컨테이너)로는 예제 여섯 개와 6.6�
 
 ```cy
 fn main():
-    a := ^A{v=1, b=none}
-    b := ^B{v=2, a=a}
+    a := ^A{v: 1, b: none}
+    b := ^B{v: 2, a: a}
     a.b = b
     print(a.b.?.v)
     print(later(3))
@@ -1836,11 +1836,11 @@ fn total[T Shape](xs []T) -> float:
     return sum
 
 fn main():
-    shapes := []^Dyn[Shape]{^Circle{r=1.0}, ^Square{s=2.0}}
+    shapes := []^Dyn[Shape]{^Circle{r: 1.0}, ^Square{s: 2.0}}
     for shapes |s|:
         print(s.label())
-    print(total[Circle]({Circle{r=1.0}, Circle{r=2.0}}))
-    sq := Square{s=3.0}
+    print(total[Circle]({Circle{r: 1.0}, Circle{r: 2.0}}))
+    sq := Square{s: 3.0}
     print(sq)
     print('flips: %{[]Side{.heads, .tails, .heads}}')
     print(type.implements(Square, Display))
@@ -1866,7 +1866,7 @@ fn total(xs []%T) -> float:
     for xs |&x|:
         s += x.area()
     return s
--- total({Circle{r=1.0}}) → 3.0, total({Blob{a=2.5}}) → 2.5
+-- total({Circle{r: 1.0}}) → 3.0, total({Blob{a: 2.5}}) → 2.5
 ```
 
 ```
@@ -1885,9 +1885,9 @@ duck_fail.cy:7:11:
           ^~~~~~~~~~~~~
 ```
 
-`trait_param.cy`의 `fn less(a Shape, b Shape) -> bool`은 `less(Circle{r=1.0}, Sq{s=2.0})`과
-`less(Sq{s=1.0}, Sq{s=2.0})`에 모두 `true`를 돌려준다. 타입은 파라미터마다 따로 묶인다. 값 수신자 메서드로 구현한 타입을
-`Dyn`에 담으면(`var d ^Dyn[Sized] = ^Unit{n=1}`) 다음 오류가 난다.
+`trait_param.cy`의 `fn less(a Shape, b Shape) -> bool`은 `less(Circle{r: 1.0}, Sq{s: 2.0})`과
+`less(Sq{s: 1.0}, Sq{s: 2.0})`에 모두 `true`를 돌려준다. 타입은 파라미터마다 따로 묶인다. 값 수신자 메서드로 구현한 타입을
+`Dyn`에 담으면(`var d ^Dyn[Sized] = ^Unit{n: 1}`) 다음 오류가 난다.
 
 ```
 CompileError: `Unit` cannot be used as `Dyn[Sized]`. The method `size` takes the receiver as `Unit`, but a call through `Dyn` passes a shared borrow `&Unit`. Declare the method as `fn (&Unit) size(...)`.
@@ -1937,7 +1937,7 @@ type Box[T Any]:
     inner T
 
 fn (&Box[]) map(f fn(T) -> %U) -> Box[U]:
-    return Box[U]{inner=f(self.inner)}
+    return Box[U]{inner: f(self.inner)}
 
 type Grid[T Any, const N int]:
     cells [N]T
@@ -1959,11 +1959,11 @@ fn map(items []%T, f fn(T) -> %U) -> []U:
     return out
 
 fn main():
-    b := Box[int]{inner=7}
+    b := Box[int]{inner: 7}
     s := b.map(|x| 'n%{x}')
     print(type.name(type.of(s)))
     print(s.inner)
-    g := Grid[int, 3]{cells={1, 2, 3}}
+    g := Grid[int, 3]{cells: {1, 2, 3}}
     print(type.name(type.of(g)))
     print(type.size(Grid[int, 3]))
     print(type.name(Flag[true, .high, 'tag']))
@@ -2053,7 +2053,7 @@ fn (&Bad[]) m() -> int:
     return 'xyz'
 
 fn main():
-    b := Bad[int]{v=1}      -- 인스턴스는 만들지만 m은 부르지 않는다
+    b := Bad[int]{v: 1}      -- 인스턴스는 만들지만 m은 부르지 않는다
     print('ok %{b.v}')
 ```
 
@@ -2071,7 +2071,7 @@ lazy_tmpl_use.cy:4:12:
            ^~~~~
 While specializing `Bad[int]` here:
 lazy_tmpl_use.cy:6:10:
-    b := Bad[int]{v=1}
+    b := Bad[int]{v: 1}
          ^~~~~~~~
 ```
 
@@ -2101,7 +2101,7 @@ does not infer its template parameters. Give them, `add[int](...)`, or declare t
 | 제약 위반 문구 'Expected type `Showable`. Found `type`.' | '`Blob` does not implement `Shape`, which the parameter requires.' | 실행(`duck_bound.cy`) | 개선됨. 커밋 미확인 |
 | `?int + 1`의 문구에 힌트 없음 | 'Cannot find the symbol `+` for `?int`. Unwrap it with `.?` first, or give a default with `?else`.' | 실행(`old_optplus.cy`) | 개선됨 |
 | docs.md 표의 `^T -> Object`, Type embedding "Planned" | `var o Object = ^5`는 여전히 'Expected type `Object`, found `^int`.' | 실행(`old_objassign.cy`). docs.md 쪽은 다시 읽지 않음 | 문서가 코드에 맞춰짐(0.5.10 판의 확인, 기록 인용) |
-| struct 패딩 미초기화(10장 O-21) | `Mixed{a=1, b=2, c=3}`의 셋째 워드: 스택 값과 힙 값(`^Mixed{...}`) 모두 `p[2] == 3`이 `true`. 같은 파일이 0.5.10 바이너리에서는 둘 다 `false` | 실행(`old_padding.cy`, macOS · Linux. `rs10`과 비교). 회귀 시험 `types/struct_padding_zeroed.cy` | 닫힘. 0.5.11(2026-12-12, 빈칸을 0으로) |
+| struct 패딩 미초기화(10장 O-21) | `Mixed{a: 1, b: 2, c: 3}`의 셋째 워드: 스택 값과 힙 값(`^Mixed{...}`) 모두 `p[2] == 3`이 `true`. 같은 파일이 0.5.10 바이너리에서는 둘 다 `false` | 실행(`old_padding.cy`, macOS · Linux. `rs10`과 비교). 회귀 시험 `types/struct_padding_zeroed.cy` | 닫힘. 0.5.11(2026-12-12, 빈칸을 0으로) |
 | `.?` 실패 문구 | 'Expected a value with the choice tag `1`, found `0`.'(태그 있는 `?int`, zero_union `?^P` 둘 다) | 실행(`old_unwrap.cy`, `old_unwrap2.cy`) | 그대로 |
 | `AsSpan[%T]`에서 `T`를 추론하지 못함(10장 O-5, F-225) | 'Expected the template `AsSpan`, found `Slice`.' | 실행(`f225_asspan.cy`) | 열림 |
 
@@ -2118,14 +2118,14 @@ fn fill() -> int:
     x := [4]int{-1, -1, -1, -1}
     return x[0] + x[3]
 fn mk() -> Mixed:
-    return Mixed{a=1, b=2, c=3}
+    return Mixed{a: 1, b: 2, c: 3}
 fn main():
     print(fill())
     m := mk()
     p := as[Ptr[int]] &m
     print(p[2] && 0xff)
     print(p[2] == 3)
-    h := ^Mixed{a=1, b=2, c=3}
+    h := ^Mixed{a: 1, b: 2, c: 3}
     q := as[Ptr[int]] h
     print(q[2] == 3)
 ```

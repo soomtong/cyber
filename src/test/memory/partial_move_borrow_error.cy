@@ -9,7 +9,7 @@ type Outer:
 fn peek(inner &Inner):
     pass
 
-o := Outer{inner=Inner{s='s', t='t'}, x='x'}
+o := Outer{inner: Inner{s: 's', t: 't'}, x: 'x'}
 s := move o.inner.s
 peek(&o.inner)
 

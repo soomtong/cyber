@@ -154,7 +154,7 @@ test "Compiler limits are compile errors, not panics." {
         defer C.vm_deinit(vm);
         lw.clearRetainingCapacity();
         try repeat_src(w, "type S:\n", "    f{} int\n", "", 255, "");
-        try repeat_src(w, "s := S{", "f{}={}", ", ", 255, "}\nuse test\ntest.eq(254, s.f254)\n");
+        try repeat_src(w, "s := S{", "f{}: {}", ", ", 255, "}\nuse test\ntest.eq(254, s.f254)\n");
         var res: C.EvalResult = undefined;
         try zt.eq(C.Success, C.vm_eval(vm, lw.written(), &res));
     }
@@ -475,7 +475,7 @@ test "deny_raw_ptrs rejects raw pointers in script chunks." {
         try expect_deny_raw_ptr_error(vm, "p := Ptr[int](8)\nprint(p.*)\n", "Ptr[int]");
         try expect_deny_raw_ptr_error(vm, "x := 1\nr := &x\np := as[Ptr[int]] r\nprint(p[100000000])\n", "Ptr[int]");
         try expect_deny_raw_ptr_error(vm, "p := alloc(int)\np.* = 1\n", "Ptr[int]");
-        try expect_deny_raw_ptr_error(vm, "ps := PtrSpan[int]{length=4}\nprint(ps[1])\n", "PtrSpan[int]");
+        try expect_deny_raw_ptr_error(vm, "ps := PtrSpan[int]{length: 4}\nprint(ps[1])\n", "PtrSpan[int]");
         try expect_deny_raw_ptr_error(vm, "fn f(p Ptr[int]) -> int:\n    return p.*\nprint(f(as[Ptr[int]] 8))\n", "Ptr[int]");
         // `?Ptr[T]` (what `StaticMap.get` returns) is checked through the option.
         try expect_deny_raw_ptr_error(vm, "fn g() -> ?Ptr[int]:\n    return none\nprint(g())\n", "Ptr[int]");
@@ -711,7 +711,7 @@ test "An index that can be negative keeps its check." {
         \\    t += xs[p.i]
         \\    p.i += 1
         \\  if n > 100:
-        \\    p = Pos{i=0, k=1}
+        \\    p = Pos{i: 0, k: 1}
         \\    t += p.i + p.k
         \\  return t
         \\
@@ -1031,7 +1031,7 @@ test "Compile reports give the range and the notes of a compile error." {
 
     // An error inside a template has the call that expanded it as a note without a message.
     C.vm_reset(vm);
-    const tmpl_src = "type Foo[T Any]:\n  a T.nope\n\nfn main():\n  f := Foo[int]{a = 1}\n";
+    const tmpl_src = "type Foo[T Any]:\n  a T.nope\n\nfn main():\n  f := Foo[int]{a: 1}\n";
     try zt.eq(C.ErrorCompile, C.vm_eval(vm, tmpl_src, &res));
     try zt.expect(C.vm_compile_report(vm, 0, &rep));
     try zt.eqStr("Cannot find the symbol `nope` in `int`.", C.from_bytes(rep.msg));
@@ -1346,8 +1346,8 @@ test "With error recovery every declaration reports its error." {
     // A declaration that refers to a failed declaration fails without a report of its own, in either order. No false
     // circular dependency is reported. `f` takes the failed type and its body is not checked.
     for ([_][]const u8{
-        "type A:\n    x Nope\ntype B:\n    a A\nfn f(a A) -> int:\n    return a.x\nprint(f(A{x=1}))",
-        "type B:\n    a A\ntype A:\n    x Nope\nfn f(a A) -> int:\n    return a.x\nprint(f(A{x=1}))",
+        "type A:\n    x Nope\ntype B:\n    a A\nfn f(a A) -> int:\n    return a.x\nprint(f(A{x: 1}))",
+        "type B:\n    a A\ntype A:\n    x Nope\nfn f(a A) -> int:\n    return a.x\nprint(f(A{x: 1}))",
     }, [_]u32{ 1, 3 }) |cascade_src, line| {
         C.vm_reset(vm);
         try zt.eq(C.ErrorCompile, C.vm_eval(vm, cascade_src, &res));
@@ -1423,13 +1423,13 @@ test "With error recovery a body that failed leaves no borrow loan to the next p
         \\
         \\fn pick(scope p &int) -> scope &int:
         \\    y := 5
-        \\    h := H{a=p, b=&y}
+        \\    h := H{a: p, b: &y}
         \\    return h.b
         \\
         \\fn next(scope p &int) -> scope &int:
         \\    z := 6
-        \\    h := H{a=p, b=&z}
-        \\    k := H{a=&z, b=p}
+        \\    h := H{a: p, b: &z}
+        \\    k := H{a: &z, b: p}
         \\    return k.a
         \\
         \\x := 1
@@ -1501,10 +1501,10 @@ test "With error recovery the traits of a struct that failed to resolve are not 
         \\    inner T
         \\
         \\fn wrap_i(x int) -> Wrap[I]:
-        \\    return Wrap[I]{inner=I{v=x}}
+        \\    return Wrap[I]{inner: I{v: x}}
         \\
         \\fn wrap_k(x int) -> Wrap[K]:
-        \\    return Wrap[K]{inner=K{v=x}}
+        \\    return Wrap[K]{inner: K{v: x}}
     , &res));
     try zt.eq(@as(usize, 2), C.vm_compile_report_count(vm));
     try zt.expect(C.vm_compile_report(vm, 0, &rep));
@@ -1532,13 +1532,13 @@ test "With error recovery a template that failed to expand is reported once." {
         \\    a T.nope
         \\
         \\fn a():
-        \\    f := Foo[int]{a = 1}
+        \\    f := Foo[int]{a: 1}
         \\
         \\fn b():
-        \\    g := Foo[int]{a = 2}
+        \\    g := Foo[int]{a: 2}
         \\
         \\fn c():
-        \\    h := Foo[str]{a = 2}
+        \\    h := Foo[str]{a: 2}
     , &res));
     try zt.eq(@as(usize, 2), C.vm_compile_report_count(vm));
     try zt.expect(C.vm_compile_report(vm, 0, &rep));
@@ -1609,7 +1609,7 @@ test "cl_vm_symbol_at describes the names of the main source." {
         \\    total := a + b
         \\    return total + limit
         \\
-        \\v := Vec2{x = 1.0, y = 2.0}
+        \\v := Vec2{x: 1.0, y: 2.0}
         \\n := add(1, 2)
         \\c := Color.green
         \\print(v.len() + float(n))
@@ -1769,7 +1769,7 @@ test "cl_vm_symbol_refs finds the places that name the same thing." {
         \\fn id[T Any](x T) -> T:
         \\    return x
         \\
-        \\v := Vec2{x = 1.0, y = 2.0}
+        \\v := Vec2{x: 1.0, y: 2.0}
         \\print(v.sum() + float(add(1, 2)))
         \\print(add(id[int](3), 4))
         \\print(id[float](1.5))
@@ -1819,7 +1819,7 @@ test "cl_vm_symbol_refs finds the places that name the same thing." {
     try S.expect(vm, src, "self.", 0, &.{ 0, 1, 2 });
     const field_use: u32 = @intCast(std.mem.find(u8, src, "self.x").? + 5);
     var len = C.vm_symbol_refs(vm, field_use, &ptr);
-    // The declaration, two uses in the method, and the name in the initializer `Vec2{x = 1.0, ...}`.
+    // The declaration, two uses in the method, and the name in the initializer `Vec2{x: 1.0, ...}`.
     try zt.eq(@as(usize, 4), len);
     try zt.eqStr("x float", src[ptr[0].pos .. ptr[0].pos + 7]);
     try zt.eqStr("x + self.y", src[ptr[1].pos .. ptr[1].pos + 10]);
@@ -1863,7 +1863,7 @@ test "cl_vm_members_at and cl_vm_names_at list what can be written at a place." 
         \\    return self.x + self.y
         \\
         \\fn Vec2::zero() -> Vec2:
-        \\    return Vec2{x = 0.0, y = 0.0, secret = 0}
+        \\    return Vec2{x: 0.0, y: 0.0, secret: 0}
         \\
         \\type Color enum:
         \\    case red
@@ -2002,7 +2002,7 @@ test "Compiling again and again with one VM does not grow its memory." {
     var config = C.defaultCompileConfig();
     config.skip_codegen = true;
     // The template has a string parameter: its instance owns a compile-time object, which the syms release.
-    const src = "type Foo[T Any]:\n    a T\ntype Tag[const S EvalStr]:\n    v int\nfn a() -> int:\n    f := Foo[int]{a = 1}\n    t := Tag['x']{v = 2}\n    return f.a + t.v\nprint(a())\n";
+    const src = "type Foo[T Any]:\n    a T\ntype Tag[const S EvalStr]:\n    v int\nfn a() -> int:\n    f := Foo[int]{a: 1}\n    t := Tag['x']{v: 2}\n    return f.a + t.v\nprint(a())\n";
     const bad = "fn a() -> int:\n    return nope\nprint(a() + 'x')\n";
 
     try zt.eq(C.Success, C.vm_compile(vm, "main", src, config));
@@ -2060,7 +2060,7 @@ test "cl_vm_symbol_refs_to and cl_vm_symbol_tokens." {
         \\    return a + b
         \\
         \\const limit = 10
-        \\v := Vec2{x = 1.0}
+        \\v := Vec2{x: 1.0}
         \\print(v.get() + float(add(limit, 2)))
         \\print(add(1, 2))
     ;
@@ -2223,7 +2223,7 @@ test "cl_vm_symbol_hints names the parameters of the function that a call picked
         \\
         \\height := 2
         \\old_width := 3
-        \\b := Box{w = 1}
+        \\b := Box{w: 1}
         \\print(area(7, height))
         \\print(area(1.5, 2.5))
         \\print(area(old_width, 9))
@@ -2345,10 +2345,10 @@ test "A method of a template instance whose signature fails is not found half bu
         \\fn W[]::make(v T) -> T.nope:
         \\    return v
         \\fn a() -> int:
-        \\    w := W[int]{v = 1}
+        \\    w := W[int]{v: 1}
         \\    return w.bad()
         \\fn b() -> int:
-        \\    w := W[int]{v = 1}
+        \\    w := W[int]{v: 1}
         \\    return w.bad()
         \\fn c() -> int:
         \\    return W[int].make(1)
@@ -2377,7 +2377,7 @@ test "A method of a template instance whose signature fails is not found half bu
         var config = C.defaultEvalConfig();
         config.persist_main = true;
         var res: C.EvalResult = undefined;
-        try zt.eq(C.Success, C.vm_evalx(vm, "main", "type W[T Any]:\n    v T\nfn (&W[]) bad() -> T.nope:\n    return self.v\nw := W[int]{v = 1}", config, &res));
+        try zt.eq(C.Success, C.vm_evalx(vm, "main", "type W[T Any]:\n    v T\nfn (&W[]) bad() -> T.nope:\n    return self.v\nw := W[int]{v: 1}", config, &res));
         for (0..3) |_| {
             try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "main", "x := w.bad()", config, &res));
             var err: C.CompileError = undefined;
@@ -2605,13 +2605,13 @@ test "cl_vm_members_at lists the functions of a type that take a value of it fir
         \\type Outer:
         \\    p use P
         \\
-        \\p := P{x=1}
-        \\b := Box[int]{v=1}
-        \\o := Outer{p=P{x=1}}
+        \\p := P{x: 1}
+        \\b := Box[int]{v: 1}
+        \\o := Outer{p: P{x: 1}}
         \\print(p.by_value())
         \\print(b.by_value())
         \\print(o.by_value())
-        \\own := ^P{x=1}
+        \\own := ^P{x: 1}
         \\print(own.by_owner())
     ;
     const S = struct {
@@ -2730,8 +2730,8 @@ test "A type that a later eval of a session declares again is told apart in an e
     var config = C.defaultEvalConfig();
     config.persist_main = true;
     var res: C.EvalResult = undefined;
-    try zt.eq(C.Success, C.vm_evalx(vm, "main", "type P:\n    x int\ntype Box[T Any]:\n    v T\nfn sum(p P) -> int:\n    return p.x\nfn all(ps []P) -> int:\n    return ps.len()\nfn maybe(p ?P) -> int:\n    return 1\nfn apply(f fn(P) -> int) -> int:\n    return 1\nfn (&P) `+`(o P) -> int:\n    return 1\ntype Kd enum:\n    case a\ntype Tag[const D Kd]:\n    v int\nfn tag(t Tag[Kd.a]) -> int:\n    return t.v\na := P{x=1}\nbox := Box[int]{v=1}", config, &res));
-    try zt.eq(C.Success, C.vm_evalx(vm, "main", "type Kd enum:\n    case a\n    case b\ntype P:\n    x int\n    y int\nfn (&P) `+`(o P) -> int:\n    return 1\ntype Box[T Any]:\n    v T\n    w int\nb := P{x=1, y=2}", config, &res));
+    try zt.eq(C.Success, C.vm_evalx(vm, "main", "type P:\n    x int\ntype Box[T Any]:\n    v T\nfn sum(p P) -> int:\n    return p.x\nfn all(ps []P) -> int:\n    return ps.len()\nfn maybe(p ?P) -> int:\n    return 1\nfn apply(f fn(P) -> int) -> int:\n    return 1\nfn (&P) `+`(o P) -> int:\n    return 1\ntype Kd enum:\n    case a\ntype Tag[const D Kd]:\n    v int\nfn tag(t Tag[Kd.a]) -> int:\n    return t.v\na := P{x: 1}\nbox := Box[int]{v: 1}", config, &res));
+    try zt.eq(C.Success, C.vm_evalx(vm, "main", "type Kd enum:\n    case a\n    case b\ntype P:\n    x int\n    y int\nfn (&P) `+`(o P) -> int:\n    return 1\ntype Box[T Any]:\n    v T\n    w int\nb := P{x: 1, y: 2}", config, &res));
 
     const again = " is from an earlier input. `P` was declared again since. Declare or make again what has the earlier one.";
     const expected = " The expected `P`" ++ again;
@@ -2742,12 +2742,12 @@ test "A type that a later eval of a session declares again is told apart in an e
         .{ "a = b", "Expected type `P`, found `P`." ++ expected },
         .{ "b = a", "Expected type `P`, found `P`." ++ value },
         .{ "xs := []P{b}\nxs[0] = a", "An element of `[]P` must be `P`, found `P`." ++ value },
-        .{ "box = Box[int]{v=1, w=2}", "Expected type `Box[int]`, found `Box[int]`. The expected `Box` is from an earlier input. `Box` was declared again since. Declare or make again what has the earlier one." },
+        .{ "box = Box[int]{v: 1, w: 2}", "Expected type `Box[int]`, found `Box[int]`. The expected `Box` is from an earlier input. `Box` was declared again since. Declare or make again what has the earlier one." },
         .{ "maybe(b)", "Expected argument `?P`, found `P`, when calling `fn maybe(?P) -> int`." ++ expected },
         .{ "fn g(p P) -> int:\n    return p.x\napply(g)", "Expected argument `fn(P) -> int`, found `fn(P) -> int`, when calling `fn apply(fn(P) -> int) -> int`." ++ expected },
         .{ "a + b", "Cannot apply `+` to `P` and `P`. The `P` on the left" ++ again },
         .{ "b + a", "Cannot apply `+` to `P` and `P`. The `P` on the right" ++ again },
-        .{ "tag(Tag[Kd.a]{v=1})", "Expected type `Kd`, found `Kd`. The expected `Kd` is from an earlier input. `Kd` was declared again since. Declare or make again what has the earlier one." },
+        .{ "tag(Tag[Kd.a]{v: 1})", "Expected type `Kd`, found `Kd`. The expected `Kd` is from an earlier input. `Kd` was declared again since. Declare or make again what has the earlier one." },
         // Types that have different names are told apart by them.
         .{ "sum(1)", "Expected argument `P`, found `int`, when calling `fn sum(P) -> int`." },
     };

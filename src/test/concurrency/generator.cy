@@ -258,7 +258,7 @@ test.eq('abc', joined)
 type YieldTemp:
     s str
 fn yield_temp(i int) -> YieldTemp:
-    return YieldTemp{s='n' + str(i)}
+    return YieldTemp{s: 'n' + str(i)}
 fn (&YieldTemp) get() -> str:
     return self.s
 generator fn yield_temps(n int) -> str:

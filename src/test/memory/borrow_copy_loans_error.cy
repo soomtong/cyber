@@ -5,9 +5,9 @@ type H:
 
 a := Array[int]{1, 2}
 x := 7
-var r H = H{a=&x, b=&x}
+var r H = H{a: &x, b: &x}
 if true:
-    h := H{a=&x, b=&a[0]}
+    h := H{a: &x, b: &a[0]}
     r = h
 a << 4
 print(r.b.*)

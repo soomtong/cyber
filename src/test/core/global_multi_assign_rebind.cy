@@ -5,8 +5,8 @@ type H:
     xs []str
     n  int
 
-global G H = H{xs={'g'.repeat(30)}, n=1}
-global K H = H{xs={'k'.repeat(30)}, n=2}
+global G H = H{xs: {'g'.repeat(30)}, n: 1}
+global K H = H{xs: {'k'.repeat(30)}, n: 2}
 
 fn f():
     var g &H = &K

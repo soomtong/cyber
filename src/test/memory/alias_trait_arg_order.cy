@@ -19,13 +19,13 @@ fn (&H) put(s str, n int): self.log.xs += s
 fn (&H) cnt() -> int: return self.xs.len()
 fn (&H) name() -> str: return self.xs[0]
 fn (&H) try1() -> !int: return error.Bad
-fn mk(c str) -> ^H: return ^H{xs={c.repeat(3), c.repeat(2)}, log=^L{xs={}}}
+fn mk(c str) -> ^H: return ^H{xs: {c.repeat(3), c.repeat(2)}, log: ^L{xs: {}}}
 fn grow(h ^H) -> int:
     h.xs += 'g'
     return h.xs.len()
 fn (&H) cnt2(n int) -> int: return self.xs.len()*10 + n
 fn swap(p &&^Dyn[Fst]) -> int:
-    p.* = ^H{xs={}, log=^L{xs={}}}
+    p.* = ^H{xs: {}, log: ^L{xs: {}}}
     return 1
 fn go(d_ ^Dyn[Fst], h ^H):
     var d ^Dyn[Fst] = d_

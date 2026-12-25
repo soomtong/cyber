@@ -7,7 +7,7 @@ type E:
     xs []str
 fn (scope &E) its() -> scope [&]str: return self.xs.span()
 fn (&E) sel(scope o &^E) -> scope [&]str: return o.*.its()
-fn mk(s str) -> ^E: return ^E{xs={s + 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}}
+fn mk(s str) -> ^E: return ^E{xs: {s + 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}}
 fn go(scope d ^E) -> scope [&]str: return d.its()
 fn viar(scope d &^E) -> scope [&]str: return d.*.its()
 fn use2(s [&]str, h ^E) -> str:
@@ -22,7 +22,7 @@ fn use1(s &str, h ^E) -> str:
 fn f(b BX, d ^E, h ^E):
     print(use1(&go(d)[0], h))
 h := mk('q')
-f(BX{d=h, h=h}, h, h)
+f(BX{d: h, h: h}, h, h)
 
 --cytest: panic
 --panic: Cannot change `h.xs` while a call or a loop up the stack borrows `d`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
@@ -35,5 +35,5 @@ f(BX{d=h, h=h}, h, h)
 --    print(use1(&go(d)[0], h))
 --          ^
 --@MainPath():25:1 main:
---f(BX{d=h, h=h}, h, h)
+--f(BX{d: h, h: h}, h, h)
 --^

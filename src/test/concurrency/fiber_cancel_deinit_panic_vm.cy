@@ -9,7 +9,7 @@ type R:
 fn (&&R) @deinit():
     panic('deinit')
 fn run():
-    r := R{id=7}
+    r := R{id: 7}
     suspend
 f := fiber run()
 _ = f.resume()

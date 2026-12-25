@@ -49,7 +49,7 @@ fn (&Lazy[]) then(f fn(T) -> T) -> T:
 fn one() -> int:
     return 1
 
-lazy := Lazy[int]{make=one}
+lazy := Lazy[int]{make: one}
 test.eq(11, lazy.then(|x| x + 10))
 
 -- An alias and an inline type of the same variant are one type.

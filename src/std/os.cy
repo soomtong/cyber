@@ -116,9 +116,9 @@ fn stdout() -> File:
             id = win32.STD_OUTPUT_HANDLE
         else n == 2:
             id = win32.STD_ERROR_HANDLE
-        return {fd=kernel32.GetStdHandle(id), std=n + 1}
+        return {fd: kernel32.GetStdHandle(id), std: n + 1}
     #else:
-        return {fd=lc.fd_t(n), std=n + 1}
+        return {fd: lc.fd_t(n), std: n + 1}
 
 --| Reads the next line of stdin and returns it without its line break (`\n` or `\r\n`). The last line may have none.
 --| Returns `none` at the end of the input. The input ends when a pipe or a file runs out, or after Ctrl-D (Ctrl-Z and
@@ -372,7 +372,7 @@ fn create_file(path str, truncate bool) -> Error!File:
         fd := lc.open(cpath.ptr, flags, lc.DefaultFileMode)
         if fd == -1:
             return last_error()
-        return {fd=fd, guard=_fd_guard(as[int] fd)}
+        return {fd: fd, guard: _fd_guard(as[int] fd)}
 
 --| Returns the directory for temporary files, without a trailing separator. It is `TMPDIR`, or `/tmp` when `TMPDIR`
 --| is not set. On Windows it is the first of `TMP`, `TEMP` and `USERPROFILE` that is set, or else the Windows
@@ -477,7 +477,7 @@ fn exec(args AsSpan[str]) -> ExecResult:
     raw := cmd(args).launch(2)
     if raw.fail != 0:
         panic('%{cmd_error(raw.fail)}')
-    return {out=raw.out, err=raw.err, code=raw.code}
+    return {out: raw.out, err: raw.err, code: raw.code}
 
 --| The outcome of a program or a pipeline: what it wrote to stdout and stderr, and its exit code.
 --| From `Cmd.run_status`, `code` is 0 when every stage succeeded.
@@ -542,10 +542,10 @@ type Cmd:
 fn cmd(args AsSpan[str]) -> Cmd:
     var list []str = {}
     list += args.span()
-    return {stages={CmdStage{args=list, dir='', env={}}}}
+    return {stages: {CmdStage{args: list, dir: '', env: {}}}}
 
 -fn (&Cmd) with_stages(stages []CmdStage) -> Cmd:
-    return {stages=stages, in_io=self.in_io, in=self.in, out_io=self.out_io, out=self.out, limit_ms=self.limit_ms}
+    return {stages: stages, in_io: self.in_io, in: self.in, out_io: self.out_io, out: self.out, limit_ms: self.limit_ms}
 
 --| Returns this command with its stdout joined to the stdin of `next`. The result runs both at once.
 --| It succeeds when both do. A stage that is stopped because the next one closed its input (as `head` does) counts as
@@ -557,14 +557,14 @@ fn (&Cmd) pipe(next Cmd) -> Cmd:
     limit := self.limit_ms
     if next.limit_ms != 0 and (limit == 0 or next.limit_ms < limit):
         limit = next.limit_ms
-    return {stages=self.stages + next.stages, in_io=self.in_io, in=self.in, out_io=next.out_io, out=next.out,
-        limit_ms=limit}
+    return {stages: self.stages + next.stages, in_io: self.in_io, in: self.in, out_io: next.out_io, out: next.out,
+        limit_ms: limit}
 
 --| Returns this command with `path` as the working directory of every stage it has so far.
 fn (&Cmd) dir(path str) -> Cmd:
     var stages []CmdStage = {}
     for self.stages |stage|:
-        stages += CmdStage{args=stage.args, dir=path, env=stage.env, err_io=stage.err_io, err=stage.err}
+        stages += CmdStage{args: stage.args, dir: path, env: stage.env, err_io: stage.err_io, err: stage.err}
     return self.with_stages(stages)
 
 --| Returns this command with the environment variable `name` set to `value` for every stage it has so far.
@@ -572,29 +572,29 @@ fn (&Cmd) dir(path str) -> Cmd:
 fn (&Cmd) env(name str, value str) -> Cmd:
     var stages []CmdStage = {}
     for self.stages |stage|:
-        stages += CmdStage{args=stage.args, dir=stage.dir, env=stage.env + name + value, err_io=stage.err_io,
-            err=stage.err}
+        stages += CmdStage{args: stage.args, dir: stage.dir, env: stage.env + name + value, err_io: stage.err_io,
+            err: stage.err}
     return self.with_stages(stages)
 
 --| Returns this command with `text` as the stdin of its first stage, in place of a file that `stdin_file` gave.
 fn (&Cmd) stdin(text str) -> Cmd:
-    return {stages=self.stages, in_io=CmdIoText, in=text, out_io=self.out_io, out=self.out, limit_ms=self.limit_ms}
+    return {stages: self.stages, in_io: CmdIoText, in: text, out_io: self.out_io, out: self.out, limit_ms: self.limit_ms}
 
 --| Returns this command with the file at `path` as the stdin of its first stage, in place of text that `stdin`
 --| gave. The file is opened when the command runs. A relative path is relative to the working directory of this
 --| process, not to that of `dir`.
 fn (&Cmd) stdin_file(path str) -> Cmd:
-    return {stages=self.stages, in_io=CmdIoFile, in=path, out_io=self.out_io, out=self.out, limit_ms=self.limit_ms}
+    return {stages: self.stages, in_io: CmdIoFile, in: path, out_io: self.out_io, out: self.out, limit_ms: self.limit_ms}
 
 --| Returns this command with the stdout of its last stage written to the file at `path`. When the command runs, the
 --| file is created, or emptied if it exists. A relative path is relative to the working directory of this process.
 --| `read` cannot be used with it, and `run_status` returns an empty `out`.
 fn (&Cmd) stdout_file(path str) -> Cmd:
-    return {stages=self.stages, in_io=self.in_io, in=self.in, out_io=CmdIoFile, out=path, limit_ms=self.limit_ms}
+    return {stages: self.stages, in_io: self.in_io, in: self.in, out_io: CmdIoFile, out: path, limit_ms: self.limit_ms}
 
 --| Like `stdout_file`, but the output is added to the end of the file.
 fn (&Cmd) stdout_append(path str) -> Cmd:
-    return {stages=self.stages, in_io=self.in_io, in=self.in, out_io=CmdIoAppend, out=path, limit_ms=self.limit_ms}
+    return {stages: self.stages, in_io: self.in_io, in: self.in, out_io: CmdIoAppend, out: path, limit_ms: self.limit_ms}
 
 --| Returns this command with the stderr of every stage it has so far written to the file at `path`. When the command
 --| runs, the file is created, or emptied if it exists. Stages that name the same file write to it together. What goes
@@ -618,7 +618,7 @@ fn (&Cmd) stderr_to_stdout() -> Cmd:
 -fn (&Cmd) stderr_to(io int, path str) -> Cmd:
     var stages []CmdStage = {}
     for self.stages |stage|:
-        stages += CmdStage{args=stage.args, dir=stage.dir, env=stage.env, err_io=io, err=path}
+        stages += CmdStage{args: stage.args, dir: stage.dir, env: stage.env, err_io: io, err: path}
     return self.with_stages(stages)
 
 --| Returns this command with the time limit `d` (`time.seconds(5)`), rounded up to whole milliseconds. When the limit
@@ -632,7 +632,7 @@ fn (&Cmd) timeout(d Duration) -> Cmd:
         limit = d.secs() * 1000 + (d.subsec_nanos() + 999_999) / 1_000_000
         if limit == 0:
             limit = -1
-    return {stages=self.stages, in_io=self.in_io, in=self.in, out_io=self.out_io, out=self.out, limit_ms=limit}
+    return {stages: self.stages, in_io: self.in_io, in: self.in, out_io: self.out_io, out: self.out, limit_ms: limit}
 
 --| Runs the command and waits for it. Its stdin, stdout and stderr are those of this process, except where `stdin`
 --| gave it text or a method such as `stdin_file` or `stdout_file` gave it a file.
@@ -680,7 +680,7 @@ fn (&Cmd) run_status() -> CmdError!ExecResult:
     raw := self.launch(2)
     if raw.fail != 0:
         return cmd_error(raw.fail)
-    return {out=raw.out, err=raw.err, code=raw.code}
+    return {out: raw.out, err: raw.err, code: raw.code}
 
 -- Hands the stages to the host as flat spans. `counts` has three numbers per stage: arguments, environment pairs
 -- and the `CmdIo` of stderr.
@@ -740,7 +740,7 @@ fn (&Cmd) start() -> CmdError!Process:
     raw := self.launch(3)
     if raw.fail != 0:
         return cmd_error(raw.fail)
-    return {id=raw.code}
+    return {id: raw.code}
 
 --| Starts the command and returns the process id of its last stage without waiting for the command. This is for a
 --| program that keeps running on its own, such as a server.
@@ -820,7 +820,7 @@ fn (&Process) read_line() -> CmdError!?str:
 --|     eprint('stopped: %{err}')
 --| ```
 fn (&Process) lines() -> ProcessLines:
-    return {id=self.id}
+    return {id: self.id}
 
 --| The lines of a `Process`, for `for`. They are read from the `Process` that `lines` was called on, while that is
 --| alive.
@@ -1122,7 +1122,7 @@ fn trap(signals [&]Signal) -> Trap:
     var mask int = 0
     for signals |sig|:
         mask = mask || (1 << int(sig))
-    return {id=_trap_new(mask)}
+    return {id: _trap_new(mask)}
 
 --| The caught signals, which `os.trap` returns. Each `Trap` gets every signal of its own that comes after it was
 --| made, even when another `Trap` catches the same signal.
@@ -1224,7 +1224,7 @@ fn send_signal(pid int, signal Signal) -> Error!void:
         return from_errno(code)
 
 --| Watches the files at `path` for changes. `path` is a single file or a directory. Everything under a directory is
---| watched too, unless `{recursive=false}` is given.
+--| watched too, unless `{recursive: false}` is given.
 --| `wait` returns the changes that came since, in a batch. Python's `watchfiles`, chokidar and Go's `fsnotify` are
 --| similar. A program that runs again when a file changes:
 --| ```cy
@@ -1248,7 +1248,7 @@ fn watch(path str, opts WatchOptions) -> Error!Watcher:
     var debounce int = 0
     if !opts.debounce.is_negative():
         debounce = if (opts.debounce.secs() >= 1) 1_000_000_000 else opts.debounce.subsec_nanos()
-    return {id=id, root=path, is_file=_watch_is_file(id) == 1, fd=_watch_fd(id), debounce=debounce}
+    return {id: id, root: path, is_file: _watch_is_file(id) == 1, fd: _watch_fd(id), debounce: debounce}
 
 --| How `os.watch` watches.
 type WatchOptions:
@@ -1344,7 +1344,7 @@ fn (&Watcher) try_wait() -> Error!?[]Change:
                     var res []Change = {}
                     for order |p|:
                         if kinds.get(p) |k|:
-                            res += Change{kind=k, path=p}
+                            res += Change{kind: k, path: p}
                             kinds.remove(p)
                     return res
                 -- The changes cancelled each other out (made and removed), so the wait goes on.
@@ -1476,11 +1476,11 @@ fn num_cpus() -> int:
         return sum
     #else meta.system() == .windows:
         info := kernel32.SYSTEM_INFO{
-            wProcessorArchitecture=undef, wReserved=undef, dwPageSize=undef,
-            lpMinimumApplicationAddress=undef, lpMaximumApplicationAddress=undef,
-            dwActiveProcessorMask=undef, dwNumberOfProcessors=undef,
-            dwProcessorType=undef, dwAllocationGranularity=undef,
-            wProcessorLevel=undef, wProcessorRevision=undef,
+            wProcessorArchitecture: undef, wReserved: undef, dwPageSize: undef,
+            lpMinimumApplicationAddress: undef, lpMaximumApplicationAddress: undef,
+            dwActiveProcessorMask: undef, dwNumberOfProcessors: undef,
+            dwProcessorType: undef, dwAllocationGranularity: undef,
+            wProcessorLevel: undef, wProcessorRevision: undef,
         }
         kernel32.GetSystemInfo(&info)
         return as[int] info.dwNumberOfProcessors
@@ -1503,14 +1503,14 @@ fn open_dir(path str, iterable bool) -> Error!Dir:
 
         -- On Windows, fd_t is void. We must provide fd field but it's unused.
         -- Return Dir directly (no local var) since Dir has NoCopy trait
-        return Dir{fd=undef, path=path}
+        return Dir{fd: undef, path: path}
 
     #else:
         cpath := str.initz(path)
         fd := lc.open(cpath.ptr, lc.O_RDONLY || lc.O_DIRECTORY || lc.O_CLOEXEC, lc.mode_t(0))
         if fd == -1:
             return last_error()
-        return {fd=fd, guard=_fd_guard(as[int] fd)}
+        return {fd: fd, guard: _fd_guard(as[int] fd)}
 
 --| Returns the current time in nanoseconds since the Epoch.
 fn nano_time() -> Error!int:
@@ -1525,7 +1525,7 @@ fn nano_time() -> Error!int:
             return last_error() 
         return tp.sec * ns_per_s + tp.nsec
     #else meta.system() == .windows:
-        ft := kernel32.FILETIME{dwLowDateTime=undef, dwHighDateTime=undef}
+        ft := kernel32.FILETIME{dwLowDateTime: undef, dwHighDateTime: undef}
         kernel32.GetSystemTimeAsFileTime(&ft)
         -- FILETIME is 100-nanosecond intervals since Jan 1, 1601
         -- Unix epoch is Jan 1, 1970 = 116444736000000000 intervals
@@ -1550,8 +1550,8 @@ fn now() -> Error!int:
         return tp.sec * ns_per_s + tp.nsec
 
     #else meta.system() == .windows:
-        counter := windows.LARGE_INTEGER{QuadPart=0}
-        freq := windows.LARGE_INTEGER{QuadPart=0}
+        counter := windows.LARGE_INTEGER{QuadPart: 0}
+        freq := windows.LARGE_INTEGER{QuadPart: 0}
         if kernel32.QueryPerformanceCounter(&counter) == windows.FALSE:
             return windows.fromWin32Error()
         if kernel32.QueryPerformanceFrequency(&freq) == windows.FALSE:
@@ -1586,7 +1586,7 @@ fn open_file(path str, mode OpenMode) -> Error!File:
         fd := lc.open(pathz.ptr, access || lc.O_CLOEXEC, lc.DefaultFileMode)
         if fd == -1:
             return last_error()
-        return {fd=fd, guard=_fd_guard(as[int] fd)}
+        return {fd: fd, guard: _fd_guard(as[int] fd)}
 
 --| Parses the command line arguments (`args()`) into options and other arguments.
 --| `opts` are the names of the options without the hyphen: `-path` and `-path=a.txt` are the option `path`. A value
@@ -1626,7 +1626,7 @@ fn parse_args(opts []str, cmd_args []str) -> ArgsResult:
             val = name_pair[ii+1..]
         name := name_pair[0..name_end]
         if opts.contains(name):
-            arg_opts += {name=name, value=val}
+            arg_opts += {name: name, value: val}
             continue
         -- A negative number is an argument: `-5`, `-.5`, `-1e3`.
         if is_number_arg(arg):
@@ -1635,8 +1635,8 @@ fn parse_args(opts []str, cmd_args []str) -> ArgsResult:
         unknown_option(arg, opts)
 
     return ArgsResult{
-        opts = arg_opts,
-        rest = rest,
+        opts: arg_opts,
+        rest: rest,
     }
 
 -fn is_number_arg(s str) -> bool:
@@ -1967,13 +1967,13 @@ fn resolve_path(path str) -> Error!str:
             return last_error()
 
         #if meta.system() == .macos:
-            file := File{fd=fd}
+            file := File{fd: fd}
             if lc.fcntl(file.fd, lc.macos.F_GETPATH, *buf[0]) != 0:
                 return last_error()
             return c.from_strz(*buf[0])
         #else meta.system() == .linux:
             -- Closed when it goes away, as on macOS.
-            file := File{fd=fd}
+            file := File{fd: fd}
             proc_path := str.initz('/proc/self/fd/%{file.fd}')
             len := lc.readlink(proc_path.ptr, *buf[0], lc.PATH_MAX)
             if len < 0:
@@ -2009,8 +2009,8 @@ fn sleep(nsecs int) -> Error!void:
         s := nsecs / ns_per_s
         ns := nsecs % ns_per_s
         req := lc.timespec{
-            sec = s,
-            nsec = as ns,
+            sec: s,
+            nsec: as ns,
         }
         rem := lc.timespec{}
         if lc.nanosleep(*req, *rem) != 0:
@@ -2034,7 +2034,7 @@ fn set_file_mtime(path str, sec int, nsec int) -> Error!void:
         if sec < -11644473600 or sec > 900000000000:
             return error.InvalidArgument
         intervals := sec * 10000000 + nsec / 100 + 116444736000000000
-        ft := win32.FILETIME{dwLowDateTime=win32.DWORD(intervals && 0xffffffff), dwHighDateTime=win32.DWORD(intervals >> 32)}
+        ft := win32.FILETIME{dwLowDateTime: win32.DWORD(intervals && 0xffffffff), dwHighDateTime: win32.DWORD(intervals >> 32)}
         ok := kernel32.SetFileTime(handle, none, none, &ft)
         if ok == win32.FALSE:
             err := windows.fromWin32Error()
@@ -2045,8 +2045,8 @@ fn set_file_mtime(path str, sec int, nsec int) -> Error!void:
         cpath := str.initz(path)
         times := [2]lc.timespec{
             -- `nsec` is a C `long`, which wasm32 keeps in 32 bits.
-            lc.timespec{sec=0, nsec=isize(lc.UTIME_OMIT)},
-            lc.timespec{sec=sec, nsec=isize(nsec)},
+            lc.timespec{sec: 0, nsec: isize(lc.UTIME_OMIT)},
+            lc.timespec{sec: sec, nsec: isize(nsec)},
         }
         if lc.utimensat(lc.AT_FDCWD, cpath.ptr, *times[0], 0) != 0:
             return last_error()
@@ -2137,10 +2137,10 @@ fn (&File) @deinit():
 fn (&File) @send(dst Thread) -> File:
     -- The standard streams belong to the process, and a closed file has no handle.
     if self.std != 0 or self.closed:
-        return File{fd=self.fd, closed=self.closed, std=self.std}
+        return File{fd: self.fd, closed: self.closed, std: self.std}
     fd := dup_handle(self.fd) !else |err|:
         panic('Cannot send the file to another thread: %{err}.')
-    return File{fd=fd, guard=_fd_guard_for(dst, as[int] fd)}
+    return File{fd: fd, guard: _fd_guard_for(dst, as[int] fd)}
 
 -- Returns a new handle to the open file of `fd`. The programs that this process starts do not inherit it.
 -fn dup_handle(fd FileHandle) -> Error!FileHandle:
@@ -2196,11 +2196,11 @@ fn (&File) info() -> Error!FileInfo:
         return file_info(&cstat)
     #else meta.system() == .windows:
         info := kernel32.BY_HANDLE_FILE_INFORMATION{
-            dwFileAttributes=undef, ftCreationTime=undef,
-            ftLastAccessTime=undef, ftLastWriteTime=undef,
-            dwVolumeSerialNumber=undef, nFileSizeHigh=undef,
-            nFileSizeLow=undef, nNumberOfLinks=undef,
-            nFileIndexHigh=undef, nFileIndexLow=undef,
+            dwFileAttributes: undef, ftCreationTime: undef,
+            ftLastAccessTime: undef, ftLastWriteTime: undef,
+            dwVolumeSerialNumber: undef, nFileSizeHigh: undef,
+            nFileSizeLow: undef, nNumberOfLinks: undef,
+            nFileIndexHigh: undef, nFileIndexLow: undef,
         }
         if kernel32.GetFileInformationByHandle(self.fd, &info) == windows.FALSE:
             return windows.fromWin32Error()
@@ -2455,13 +2455,13 @@ fn (&Dir) iterator() -> DirIterator:
 -fn new_dir_iterator() -> DirIterator:
     var new DirIterator = undef
     #if meta.system() == .macos:
-        new = {impl = macos.DirIteratorImpl()}
+        new = {impl: macos.DirIteratorImpl()}
     #else meta.system() == .linux:
-        new = {impl = linux.DirIteratorImpl()}
+        new = {impl: linux.DirIteratorImpl()}
     #else meta.system() == .windows:
         -- Initialize with struct literal, find_data will be filled by FindFirstFileW
         -- Note: We don't store dir_path to avoid string reference counting issues
-        new = {impl = windows.DirIteratorImpl{find_data=undef}}
+        new = {impl: windows.DirIteratorImpl{find_data: undef}}
     #else:
         panic('`DirIterator` is not supported on this platform.')
     return new
@@ -2477,7 +2477,7 @@ fn (&Dir) walk() -> Walker:
     dir := open_walk_root(self) !else |err|:
         w.pending = err
         return w
-    w.stack << WalkFrame{dir=dir, iter=new_dir_iterator(), path=''}
+    w.stack << WalkFrame{dir: dir, iter: new_dir_iterator(), path: ''}
     return w
 
 --| A depth-first walk over a directory tree, from `Dir.walk`. It keeps the directories on the current path
@@ -2517,7 +2517,7 @@ type Walker:
     fd := lc.openat(dir_fd, cname.ptr, lc.O_RDONLY || lc.O_DIRECTORY || lc.O_CLOEXEC, lc.mode_t(0))
     if fd == -1:
         return last_error()
-    return {fd=fd, guard=_fd_guard(as[int] fd)}
+    return {fd: fd, guard: _fd_guard(as[int] fd)}
 
 -fn (&&Walker) top_next() -> Error!?DirEntry:
     top := &self.stack[self.stack.len() - 1]
@@ -2554,9 +2554,9 @@ fn (&&Walker) next() -> Error!?WalkEntry:
                 path = parent + path_sep + e.name
             if e.kind == .directory:
                 sub := self.top_open(e.name)!
-                self.stack << WalkFrame{dir=sub, iter=new_dir_iterator(), path=path}
+                self.stack << WalkFrame{dir: sub, iter: new_dir_iterator(), path: path}
             self.can_skip = true
-            return WalkEntry{path=path, name=e.name, kind=e.kind}
+            return WalkEntry{path: path, name: e.name, kind: e.kind}
         self.stack.remove(self.stack.len() - 1)
     return none
 

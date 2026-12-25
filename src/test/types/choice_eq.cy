@@ -31,8 +31,8 @@ test.eq(true, Shape.point == Shape.point)
 
 -- Payloads that compare by value.
 test.eq(true, Wrap.name('ab') == Wrap.name('a' + 'b'))
-test.eq(true, Wrap.pt(Pt{x=1, y=2}) == Wrap.pt(Pt{x=1, y=2}))
-test.eq(false, Wrap.pt(Pt{x=1, y=2}) == Wrap.pt(Pt{x=1, y=3}))
+test.eq(true, Wrap.pt(Pt{x: 1, y: 2}) == Wrap.pt(Pt{x: 1, y: 2}))
+test.eq(false, Wrap.pt(Pt{x: 1, y: 2}) == Wrap.pt(Pt{x: 1, y: 3}))
 test.eq(true, Wrap.opt(none) == Wrap.opt(none))
 test.eq(false, Wrap.opt(3) == Wrap.opt(none))
 

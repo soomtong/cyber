@@ -41,7 +41,7 @@ fn num(b ^B) -> int:
         case .n |n| => n
         case .s |&x| => x[0] + 100
 
-b := ^B{c=Ch.s({7, 8})}
+b := ^B{c: Ch.s({7, 8})}
 after_use(b, b)
 t.eq(7, num(b))
 b.c = Ch.s({9})
@@ -61,7 +61,7 @@ fn drop_list(i int) -> int:
             bs = {}
             return x[0]
         else: return 0
-bs.append(^B{c=Ch.s({7, 8})})
+bs.append(^B{c: Ch.s({7, 8})})
 t.eq(7, drop_list(0))
 
 --cytest: pass

@@ -7,7 +7,7 @@ type H:
 fn (scope &H) items() -> scope [&]str:
     return self.xs.span()
 fn mk(c str) -> ^H:
-    return ^H{xs={c.repeat(30), c.repeat(20)}}
+    return ^H{xs: {c.repeat(30), c.repeat(20)}}
 type T2 trait:
     fn its() -> scope [&]str
     fn first() -> scope &str: 
@@ -24,8 +24,8 @@ fn viar(scope d &^Dyn[T2]) -> scope [&]str: return d.*.its()
 fn viar2(scope d ^Dyn[T2]) -> scope [&]str: return d.its()
 fn viaif(scope d &Dyn[T2], c bool) -> scope [&]str:
     return if (c) d.its() else d.its()[1..]
-g := G{xs={'p', 'q'}}
-var r ^Dyn[T2] = ^G{xs={'r', 's'}}
+g := G{xs: {'p', 'q'}}
+var r ^Dyn[T2] = ^G{xs: {'r', 's'}}
 print(viab(&g)[0] + viab2(&g)[0] + viar(&r)[0] + viaif(&g, false)[0])
 print(g.all()[0])
 g.xs = {'n'}

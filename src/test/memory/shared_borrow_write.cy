@@ -50,7 +50,7 @@ fn (&Res) @deinit():
     self.log.*.append(self.name)
     self.name = ''
 
-f := Foo{n=1, pos=0, xs={}, node=^Node{xs={}}, msg=''}
+f := Foo{n: 1, pos: 0, xs: {}, node: ^Node{xs: {}}, msg: ''}
 f.count()
 t.eq(2, f.n)
 k := 1
@@ -72,7 +72,7 @@ t.eq('cd', ss[1])
 
 log := ^[]str{}
 begin:
-    r := Res{log=log, name='r' + '1'}
+    r := Res{log: log, name: 'r' + '1'}
     t.eq('r1', r.name)
 t.eq(1, log.len())
 t.eq('r1', log[0])

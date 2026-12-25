@@ -22,14 +22,14 @@ type W:
 fn (&E) name() -> str: return self.s
 
 global g ^H = ^H{
-    xs   = {'a', 'b'},
-    ks   = {1, 2},
-    es   = {E{s='x', n=7, r=^N{xs={'p', 'q'}}}},
-    rows = {{'c', 'd'}, {'e'}},
-    next = ^N{xs={'m', 'n'}},
-    m    = {'k'=^N{xs={'w'}}},
+    xs: {'a', 'b'},
+    ks: {1, 2},
+    es: {E{s: 'x', n: 7, r: ^N{xs: {'p', 'q'}}}},
+    rows: {{'c', 'd'}, {'e'}},
+    next: ^N{xs: {'m', 'n'}},
+    m: {'k': ^N{xs: {'w'}}},
 }
-global gs S = S{es={E{s='y', n=8, r=^N{xs={'u', 'v'}}}}}
+global gs S = S{es: {E{s: 'y', n: 8, r: ^N{xs: {'u', 'v'}}}}}
 global gl ^[][]str = ^[][]str{{'i', 'j'}}
 global go ?^H = g
 global calls int = 0
@@ -72,7 +72,7 @@ t.eq(one(&g.es[zero()].r.xs.span()[0]), 'p')
 t.eq(calls, 2)
 
 -- A value that holds the borrow, and a borrow that a call returns.
-t.eq(usew(W{p=&g.xs.span()[0]}), 'a')
+t.eq(usew(W{p: &g.xs.span()[0]}), 'a')
 t.eq(opt(&g.xs.span()[1]), 'b')
 t.eq(one(first(&g.xs.span()[0])), 'a')
 
@@ -85,7 +85,7 @@ t.eq(out, 'cdpq')
 
 -- A call that replaces the reference: the old target lives until the call ends.
 fn swap(a &str) -> str:
-    g.next = ^N{xs={'z'}}
+    g.next = ^N{xs: {'z'}}
     return a.*
 t.eq(swap(&g.next.xs.span()[0]), 'm')
 t.eq(swap(&g.next.xs.span()[0]), 'z')

@@ -107,17 +107,17 @@ test "value_desc renders values from the type layout." {
         \\type P:
         \\  a int
         \\  b str
-        \\P{a=1, b='x'}
-    , "`P` {a=1, b='x'}");
-    try S.expect(vm, config, "^P{a=3, b='z'}", "`^P` ^{a=3, b='z'}");
+        \\P{a: 1, b: 'x'}
+    , "`P` {a: 1, b: 'x'}");
+    try S.expect(vm, config, "^P{a: 3, b: 'z'}", "`^P` ^{a: 3, b: 'z'}");
     try S.expect(vm, config, "[]int{1, 2, 3}", "`[]int` {1, 2, 3}");
     try S.expect(vm, config, "[]str{'a', 'b'}", "`[]str` {'a', 'b'}");
     try S.expect(vm, config, "[3]int{4, 5, 6}", "`[3]int` {4, 5, 6}");
     try S.expect(vm, config, "[&]int{7, 8}", "`[&]int` {7, 8}");
     try S.expect(vm, config,
-        \\x := P{a=2, b='y'}
+        \\x := P{a: 2, b: 'y'}
         \\&x
-    , "`&P` &{a=2, b='y'}");
+    , "`&P` &{a: 2, b: 'y'}");
     try S.expect(vm, config, "[]int{1,2,3,4,5,6,7,8,9,10,11,12}", "`[]int` {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ...2 more}");
     try S.expect(vm, config,
         \\m := Map[str, int]{}
@@ -145,17 +145,17 @@ test "value_desc renders values from the type layout." {
         \\type Q:
         \\  inner P
         \\  opt ?int
-        \\Q{inner=P{a=1, b='q'}, opt=none}
-    , "`Q` {inner={a=1, b='q'}, opt=none}");
+        \\Q{inner: P{a: 1, b: 'q'}, opt: none}
+    , "`Q` {inner: {a: 1, b: 'q'}, opt: none}");
     // Nesting stops at the depth limit, so a cyclic reference stays short.
     try S.expect(vm, config,
         \\type Node:
         \\  next ?^Node
         \\  v int
-        \\n := ^Node{next=none, v=1}
+        \\n := ^Node{next: none, v: 1}
         \\n.next = n
         \\n
-    , "`^Node` ^{next=^{next=..., v=...}, v=1}");
+    , "`^Node` ^{next: ^{next: ..., v: ...}, v: 1}");
     try S.expect(vm, config, "1.5", "`float` 1.5");
     try S.expect(vm, config, "true", "`bool` true");
     try S.expect(vm, config, "error.Oops", "`error` error.Oops");
@@ -371,7 +371,7 @@ test "A bind function that returns an error set panics for an error outside the 
         \\use test
         \\var g Func[fn(int) -> mod.Error] = mod.name
         \\test.eq(g(0), error.B)
-        \\var m ^Dyn[mod.Namer] = ^mod.N{k=1}
+        \\var m ^Dyn[mod.Namer] = ^mod.N{k: 1}
         \\test.eq(m.name_of(0), error.B)
     , &res));
     try zt.eq(C.ErrorPanic, C.vm_eval(vm,
@@ -386,7 +386,7 @@ test "A bind function that returns an error set panics for an error outside the 
     }
     try zt.eq(C.ErrorPanic, C.vm_eval(vm,
         \\use mod
-        \\var m ^Dyn[mod.Namer] = ^mod.N{k=1}
+        \\var m ^Dyn[mod.Namer] = ^mod.N{k: 1}
         \\print(m.name_of(1))
     , &res));
     {
@@ -503,7 +503,7 @@ test "A host function called through a function value reads its parameters first
         \\xs := {'b', 'c', 'a'}
         \\xs.sort(mod.less)
         \\test.eq_slice({'a', 'b', 'c'}, xs)
-        \\var m ^Dyn[mod.Measure] = ^mod.Box{n=4}
+        \\var m ^Dyn[mod.Measure] = ^mod.Box{n: 4}
         \\test.eq(m.measure(2), 42)
     , &res));
 }

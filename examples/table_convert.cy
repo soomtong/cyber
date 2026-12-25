@@ -50,7 +50,7 @@ fn parse_format(name str) -> ?Format:
         else: return none
 
 fn csv_options(f Format) -> csv.Options:
-    return {sep=if (f == .tsv) '\t' else ','}
+    return {sep: if (f == .tsv) '\t' else ','}
 
 -- The value of a CSV cell. Only the text that JSON would write for a value becomes that value.
 fn cell_value(text str) -> json.Value:
@@ -86,7 +86,7 @@ fn fail(msg str) -> never:
 
 -- The rows of a JSON value: a list of objects, or one object as a table of one row.
 fn rows_of(v json.Value, name str) -> Table:
-    res := Table{cols={}, rows={}}
+    res := Table{cols: {}, rows: {}}
     if v.as_object() |obj|:
         res.add(obj)
         return res
@@ -100,7 +100,7 @@ fn read_table(text str, f Format, name str, keep_text bool) -> Table:
         case .csv, .tsv:
             var diag csv.Diag = {}
             lines := csv.parse(text, csv_options(f), &&diag) !else fail('%{name}:%{diag.line}: %{diag.msg}')
-            res := Table{cols={}, rows={}}
+            res := Table{cols: {}, rows: {}}
             if lines.len() == 0:
                 return res
             for lines[0] |col|:
@@ -162,17 +162,17 @@ fn to_json(t &Table) -> json.Value:
 
 -- The table with an object in a row spread over dotted columns.
 fn flat(t &Table) -> Table:
-    res := Table{cols={}, rows={}}
+    res := Table{cols: {}, rows: {}}
     for t.rows |row|:
         out := json.Object{}
         flatten(row, '', &&out)
         res.add(out)
     -- A table without rows keeps its header.
-    return if (t.rows.len() == 0) Table{cols=t.cols, rows={}} else res
+    return if (t.rows.len() == 0) Table{cols: t.cols, rows: {}} else res
 
 -- Only the columns `cols`, in that order.
 fn pick(t &Table, cols []str) -> Table:
-    res := Table{cols=cols, rows={}}
+    res := Table{cols: cols, rows: {}}
     for cols |col|:
         if !t.cols.contains(col):
             fail('There is no column `%{col}`. Columns: %{t.cols.join(', ')}')

@@ -49,7 +49,7 @@ fn parse_n(text str) -> ?int:
         eprint('`%{text.trim()}` is not a whole number.')
         return none
     if n < 1 or n > MaxN:
-        eprint('Choose n from 1 to %{MaxN.fmt(.dec, {sep=','})}.')
+        eprint('Choose n from 1 to %{MaxN.fmt(.dec, {sep: ','})}.')
         return none
     return n
 

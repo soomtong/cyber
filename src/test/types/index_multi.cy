@@ -8,7 +8,7 @@ type Grid[T Any]:
 fn (scope &Grid[]) @index_addr(r int, c int) -> scope &T:
     return &self.cells[r * self.cols + c]
 
-g := Grid[str]{cols=2, cells={'a', 'b', 'c', 'd'}}
+g := Grid[str]{cols: 2, cells: {'a', 'b', 'c', 'd'}}
 test.eq(g[1, 0], 'c')
 g[0, 1] = 'B'
 g[1, 1] += '!'
@@ -27,7 +27,7 @@ fn (&Cube) @index(x int, y int, z int) -> int:
 fn (&&Cube) @set_index(x int, y int, z int, v int):
     self.data[(x * self.n + y) * self.n + z] = v
 
-cube := Cube{n=2, data=[]int(8, 0)}
+cube := Cube{n: 2, data: []int(8, 0)}
 cube[1, 0, 1] = 5
 cube[1, 0, 1] += 2
 test.eq(cube[1, 0, 1], 7)

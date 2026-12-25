@@ -4,7 +4,7 @@ type Tree:
     v    &int
 
 y := 1
-t := Tree{kids={}, v=&y}
+t := Tree{kids: {}, v: &y}
 print(t.v.*)
 
 --cytest: error

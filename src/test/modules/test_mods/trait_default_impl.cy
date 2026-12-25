@@ -23,4 +23,4 @@ fn (&FarBoth) show(indent int) -> str:
     return 'both@%{indent}'
 
 fn far_dyn(n int) -> ^Dyn[td.Show]:
-    return ^Far{n=n}
+    return ^Far{n: n}

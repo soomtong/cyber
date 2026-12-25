@@ -15,7 +15,7 @@ t.eq({0, 3, 6, 0, 3, 6}, rows[0])
 -- A field, a map value, and an index with a call that runs once.
 type Groups:
     names [][]str
-g := Groups{names=[][]str(2, {})}
+g := Groups{names: [][]str(2, {})}
 g.names[1] += 'a'
 g.names[1] += {'b', 'c'}
 t.eq({'a', 'b', 'c'}, g.names[1])

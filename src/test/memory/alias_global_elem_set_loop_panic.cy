@@ -6,15 +6,15 @@ type E:
 type H:
     es []E
 
-global G H = H{es={E{name='ge'.repeat(20), tags={'gt'.repeat(20)}}}}
+global G H = H{es: {E{name: 'ge'.repeat(20), tags: {'gt'.repeat(20)}}}}
 
 fn f():
     for G.es[0].tags |&t|:
         print(t.*)
     -- The loop ended: the set is fine.
-    G.es[0] = E{name='y'.repeat(20), tags={'yt'.repeat(20)}}
+    G.es[0] = E{name: 'y'.repeat(20), tags: {'yt'.repeat(20)}}
     for G.es[0].tags |&t|:
-        G.es[0] = E{name='x', tags={}}
+        G.es[0] = E{name: 'x', tags: {}}
         print(t.*)
 
 f()
@@ -24,7 +24,7 @@ f()
 --
 --[trace]
 --@MainPath():17:9 f:
---        G.es[0] = E{name='x', tags={}}
+--        G.es[0] = E{name: 'x', tags: {}}
 --        ^
 --@MainPath():20:1 main:
 --f()

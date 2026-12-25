@@ -3,7 +3,7 @@ type H:
     xs []str
 
 fn mkh() -> H:
-    return H{xs={'t'.repeat(30)}}
+    return H{xs: {'t'.repeat(30)}}
 
 fn f():
     r, n := &mkh().xs[0], 1

@@ -8,7 +8,7 @@ fn (&&R) @deinit():
     panic('deinit %{self.id}')
 
 fn inner():
-    r := R{id=7}
+    r := R{id: 7}
     suspend
     _ = r.id
 

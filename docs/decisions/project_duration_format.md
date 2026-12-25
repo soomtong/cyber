@@ -6,7 +6,7 @@
 ## 계기
 
 `format()`은 길이를 늘 시 · 분 · 초로 써서 1초 미만이 `0.000007292s` · `0.27149s`가 됐다. 벤치마크나 경과 시간을 찍는
-코드에서 읽기 어려웠다. 그래서 `examples/sieve.cy`는 `took.to_float() * 1000`을 `fmt({places=1})`로 다듬고 ` ms`를
+코드에서 읽기 어려웠다. 그래서 `examples/sieve.cy`는 `took.to_float() * 1000`을 `fmt({places: 1})`로 다듬고 ` ms`를
 손으로 붙였다.
 
 ## 비교

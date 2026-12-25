@@ -7,7 +7,7 @@ fn ins(m &&Map[str, int]) -> int:
         m['k%{i}'] = i
     return 1
 
-m := Map[str, int]{a=1}
+m := Map[str, int]{a: 1}
 m['a'] += ins(&&m)
 t.eq(2, m['a'])
 
@@ -16,7 +16,7 @@ fn ins2(m &&Map[str, []int]) -> int:
         m['k%{i}'] = {i}
     return 7
 
-lists := Map[str, []int]{a={1}}
+lists := Map[str, []int]{a: {1}}
 lists['a'].append(ins2(&&lists))
 t.eq_slice({1, 7}, lists['a'])
 

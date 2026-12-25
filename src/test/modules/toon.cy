@@ -46,8 +46,8 @@ t.eq('[6]: 1,1.5,1000000,0,1e+21,1e-7', enc('[1.0, 1.50, 1e6, -0.0, 1e21, 1e-7]'
 
 -- Delimiters and indentation.
 v := json.parse('{"t": [{"a": "x,y", "b": 1}], "p": ["a|b", "c"]}')!
-t.eq('t[1|]{a|b}:\n  x,y|1\np[2|]: "a|b"|c', toon.encode(v, {delim=.pipe})!)
-t.eq('t[1\t]{a\tb}:\n    x,y\t1\np[2\t]: a|b\tc', toon.encode(v, {delim=.tab, indent=4})!)
+t.eq('t[1|]{a|b}:\n  x,y|1\np[2|]: "a|b"|c', toon.encode(v, {delim: .pipe})!)
+t.eq('t[1\t]{a\tb}:\n    x,y\t1\np[2\t]: a|b\tc', toon.encode(v, {delim: .tab, indent: 4})!)
 
 -- Decoding.
 t.eq('{"id":123,"name":"Ada","active":true}', dec('id: 123\nname: Ada\nactive: true'))
@@ -59,7 +59,7 @@ t.eq('{"s":"a:b","k":"-x"}', dec('# comment\ns: "a:b"\n\nk: -x\n'))
 t.eq('"hello"', dec('hello'))
 t.eq('{}', dec(''))
 t.eq('[]', dec('[]'))
-t.eq('{"a":{"b":1}}', json.stringify(toon.decode('a:\n    b: 1', {indent=4}, &&json.Diag{})!))
+t.eq('{"a":{"b":1}}', json.stringify(toon.decode('a:\n    b: 1', {indent: 4}, &&json.Diag{})!))
 
 -- Round trip.
 src := '{"users":[{"id":1,"name":"Ada","tags":["a"]},{"id":2,"name":"Bob","tags":[]}],"meta":{"page":1,"next":null},"m":{"x":{"v":1.5},"y":{"v":-2}}}'
@@ -75,7 +75,7 @@ fn fails(src str, opts toon.DecodeOptions, diag &&json.Diag) -> bool:
 t.eq(true, fails('a[3]: 1,2', {}, &&diag))
 t.eq('The header declares 3 values, found 2.', diag.msg)
 t.eq(1, diag.line)
-t.eq(false, fails('a[3]: 1,2', {strict=false}, &&diag))
+t.eq(false, fails('a[3]: 1,2', {strict: false}, &&diag))
 t.eq(true, fails('a: 1\n   b: 2', {}, &&diag))
 t.eq(2, diag.line)
 t.eq(true, fails('a: 1\na: 2', {}, &&diag))
@@ -90,15 +90,15 @@ t.eq(error.Unicode, toon.decode(str([]byte{0x61, 0x3a, 0x20, 0xff})).unwrap_erro
 t.eq(error.Unicode, toon.encode(json.Value.str(str([]byte{0xff}))).unwrap_error())
 
 -- An indent below 1 is an error, not a division by zero or a flattened tree.
-t.eq(error.Range, toon.decode('a:\n  b: 1', {indent=0}, &&diag).unwrap_error())
+t.eq(error.Range, toon.decode('a:\n  b: 1', {indent: 0}, &&diag).unwrap_error())
 t.eq('The indent must be at least 1, found 0.', diag.msg)
-t.eq(error.Range, toon.decode('a:\n  b: 1', {indent=-2}, &&diag).unwrap_error())
-t.eq(error.Range, toon.encode(json.parse('{"a": {"b": 1}}')!, {indent=0}).unwrap_error())
-t.eq(error.Range, toon.encode(json.parse('{"a": {"b": 1}}')!, {indent=-2}).unwrap_error())
-t.eq('a:\n b: 1', toon.encode(json.parse('{"a": {"b": 1}}')!, {indent=1})!)
+t.eq(error.Range, toon.decode('a:\n  b: 1', {indent: -2}, &&diag).unwrap_error())
+t.eq(error.Range, toon.encode(json.parse('{"a": {"b": 1}}')!, {indent: 0}).unwrap_error())
+t.eq(error.Range, toon.encode(json.parse('{"a": {"b": 1}}')!, {indent: -2}).unwrap_error())
+t.eq('a:\n b: 1', toon.encode(json.parse('{"a": {"b": 1}}')!, {indent: 1})!)
 
 -- A `number` encodes in canonical form, and `exact` keeps decoded numbers as text.
 t.eq('[3]: 9223372036854775808,1e+999,0.1', enc('[9223372036854775808, 1e999, 0.1000000000000000055511151231257827]'))
-t.eq('{"a":[1.50,2]}', json.stringify(toon.decode('a[2]: 1.50,2', toon.DecodeOptions{exact=true}, &&diag)!))
+t.eq('{"a":[1.50,2]}', json.stringify(toon.decode('a[2]: 1.50,2', toon.DecodeOptions{exact: true}, &&diag)!))
 
 --cytest: pass

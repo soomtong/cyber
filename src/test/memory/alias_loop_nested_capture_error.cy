@@ -2,7 +2,7 @@
 type HS:
     xs []str
 
-p := ^[]HS{HS{xs={'a%{1}', 'b%{2}'}}}
+p := ^[]HS{HS{xs: {'a%{1}', 'b%{2}'}}}
 q := p
 var prev ?&str = none
 for p.* |&h|:

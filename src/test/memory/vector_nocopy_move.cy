@@ -19,18 +19,18 @@ fn take(v [2]R) -> int:
     return v[0].id + v[1].id
 
 fn make(a int) -> [2]R:
-    return [2]R{R{id=a}, R{id=a + 1}}
+    return [2]R{R{id: a}, R{id: a + 1}}
 
 fn moves():
     -- An initializer and an argument move the vector.
-    v := [2]R{R{id=1}, R{id=2}}
+    v := [2]R{R{id: 1}, R{id: 2}}
     w := v
     test.eq(1, w[0].id)
     test.eq(3, take(w))
     test.eq(2, deinits)
 
     -- A field, and the struct that holds it.
-    b := Box{v=make(3)}
+    b := Box{v: make(3)}
     c := b
     test.eq(4, c.v[1].id)
 
@@ -42,7 +42,7 @@ fn moves():
 
     -- An `Array` element.
     arr := Array[[1]R]{}
-    arr << [1]R{R{id=7}}
+    arr << [1]R{R{id: 7}}
     test.eq(7, arr[0][0].id)
 
     -- A vector of arrays.

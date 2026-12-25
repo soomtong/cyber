@@ -8,10 +8,10 @@ fn (&&K) @deinit():
         suspend
 type Root:
     b Array[K]
-global R Root = Root{b={}}
-R.b << K{v=3}
-R.b << K{v=1}
-R.b << K{v=2}
+global R Root = Root{b: {}}
+R.b << K{v: 3}
+R.b << K{v: 1}
+R.b << K{v: 2}
 fn run():
     _ = R.b.remove(1)
 f := fiber run()

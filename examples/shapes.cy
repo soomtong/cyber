@@ -14,7 +14,7 @@ type Shape trait:
 
     -- A default method: every shape gets it, written with the methods of the trait.
     fn describe() -> str:
-        return '%{self.name()}: area %{self.area().fmt({places=2})}, perimeter %{self.perimeter().fmt({places=2})}'
+        return '%{self.name()}: area %{self.area().fmt({places: 2})}, perimeter %{self.perimeter().fmt({places: 2})}'
 
 type Circle:
     with Shape
@@ -53,7 +53,7 @@ type Triangle:
 fn Triangle::make(a float, b float, c float) -> ?Triangle:
     if a <= 0 or b <= 0 or c <= 0 or a + b <= c or a + c <= b or b + c <= a:
         return none
-    return Triangle{a=a, b=b, c=c}
+    return Triangle{a: a, b: b, c: c}
 
 fn (&Triangle) area() -> float:
     s := self.perimeter() / 2
@@ -120,9 +120,9 @@ fn parse(text str) -> ?^Dyn[Shape]:
             eprint('`%{w}` in `%{text}` is not a number above 0.')
             return none
     switch kind:
-        case .circle: return ^Circle{r=n[0]}
-        case .rect: return ^Rect{w=n[0], h=n[1]}
-        case .square: return ^Rect{w=n[0], h=n[0]}
+        case .circle: return ^Circle{r: n[0]}
+        case .rect: return ^Rect{w: n[0], h: n[1]}
+        case .square: return ^Rect{w: n[0], h: n[0]}
         case .triangle:
             t := Triangle.make(n[0], n[1], n[2]) ?else:
                 eprint('`%{text}` is not a triangle: each side is shorter than the other two together.')
@@ -133,7 +133,7 @@ fn parse(text str) -> ?^Dyn[Shape]:
             if sides < 3:
                 eprint('A polygon has a whole number of sides, 3 or more, found `%{words[1]}`.')
                 return none
-            return ^Polygon{n=sides, side=n[1]}
+            return ^Polygon{n: sides, side: n[1]}
 
 const Sample = [_]str{'circle 1', 'square 2', 'rect 3 1.5', 'triangle 3 4 5', 'polygon 6 1', 'polygon 100 0.1'}
 
@@ -149,4 +149,4 @@ fn main():
         print(s.describe())
         area += s.area()
         perimeter += s.perimeter()
-    print('%{shapes.len()} shapes: area %{area.fmt({places=2})}, perimeter %{perimeter.fmt({places=2})}')
+    print('%{shapes.len()} shapes: area %{area.fmt({places: 2})}, perimeter %{perimeter.fmt({places: 2})}')

@@ -1053,17 +1053,17 @@ fn from_znode(znode Ptr[ZNode]) -> ?^Node:
     if kind == .case_stmt:
         zcase := as[Ptr[ZCaseStmt]] znode
 
-        data := CaseData._else({src=0})
+        data := CaseData._else({src: 0})
         switch @intToEnum(CaseData.Tag, zcase.kind):
             case ._case:
                 z := *zcase.data._case
                 data = CaseData._case({
-                    conds = from_znodes(z.conds),
-                    capture = from_znode(z.capture),
+                    conds: from_znodes(z.conds),
+                    capture: from_znode(z.capture),
                 })
             case ._else:
                 z := *zcase.data._else
-                data = CaseData._else({src=z.src})
+                data = CaseData._else({src: z.src})
 
         body_data := CaseBodyData.fallthrough
         switch @intToEnum(CaseBodyData.Tag, zcase.body_kind):
@@ -1075,9 +1075,9 @@ fn from_znode(znode Ptr[ZNode]) -> ?^Node:
                 body_data = CaseBodyData.fallthrough
 
         return ^Node.case_stmt({
-            data = data,
-            body_data = body_data,
-            pos = zcase.pos,
+            data: data,
+            body_data: body_data,
+            pos: zcase.pos,
         })
 
     switch kind:
@@ -1086,11 +1086,11 @@ fn from_znode(znode Ptr[ZNode]) -> ?^Node:
                 return from_znode_auto(Tag, znode)
     -- else:
     --     eprint("unknown %{kind}")
-    --     return ^Node.unknown({ tag = kind })
+    --     return ^Node.unknown({ tag: kind })
 
 type ZNodePayload[T Any] const: 
     struct_t := type.info(T).!struct
-    fields := [struct_t.fields.len()]meta.StructField({name='', type=void, offset=0, state_offset=0})
+    fields := [struct_t.fields.len()]meta.StructField({name: '', type: void, offset: 0, state_offset: 0})
     for 0..struct_t.fields.len() |i|:
         field := struct_t.fields[i]
         ztype := void
@@ -1111,10 +1111,10 @@ type ZNodePayload[T Any] const:
                     ztype = field.type
 
         fields[i] = {
-            name = field.name,
-            type = ztype,
-            offset = 0,
-            state_offset = 0,
+            name: field.name,
+            type: ztype,
+            offset: 0,
+            state_offset: 0,
         }
     return meta.new_struct(fields, {})
 
@@ -1210,9 +1210,9 @@ fn parse(src str) -> ParseResult:
     comments := parser_comments(parser.inner)
     root := from_znode(raw_root)
     return {
-        src = src,
-        root = root,
-        comments = comments,
+        src: src,
+        root: root,
+        comments: comments,
     }
 
 type Comment:
@@ -1236,7 +1236,7 @@ fn (&ZParser) @deinit():
     destroy_parser(self.inner)
 
 fn new_parser() -> ZParser:
-    return {inner=_new_parser()}
+    return {inner: _new_parser()}
 
 #[bind]
 fn _new_parser() -> Ptr[void]
@@ -1311,7 +1311,7 @@ fn (&Value) to_host(val_t int) -> Object:
         case TypeStr:
             return Object(^self.as_str())
         else:
-            return Object(^TypeValue{val_t=val_t, ptr=self.ptr})
+            return Object(^TypeValue{val_t: val_t, ptr: self.ptr})
 
 type TypeValue:
     val_t int
@@ -1389,9 +1389,9 @@ fn REPL::new() -> REPL:
 --| (see `cli.new_vm`).
 fn REPL::new(vm VM) -> REPL:
     ctx := REPL{
-        vm = move vm,
-        indent = 0,
-        input_buffer = '',
+        vm: move vm,
+        indent: 0,
+        input_buffer: '',
     }
 
     -- TODO: Record inputs that successfully compiled. Can then be exported to file.
@@ -1507,7 +1507,7 @@ fn (&&REPL) append_line(line str):
     self.input_buffer += line
 
 fn (&REPL) eval_print(code str):
-    res := self.vm.eval('eval', code, { persist_main=true })
+    res := self.vm.eval('eval', code, { persist_main: true })
     if res.code != Success:
         if res.code == ErrorCompile:
             report := self.vm.compile_error_summary()

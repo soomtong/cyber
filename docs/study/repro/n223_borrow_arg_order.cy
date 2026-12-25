@@ -14,6 +14,6 @@ fn second() -> int:
     print('second')
     return 2
 
-xs := []It{It{s='a'}, It{s='b'}}
-other := It{s='c'}
+xs := []It{It{s: 'a'}, It{s: 'b'}}
+other := It{s: 'c'}
 xs[1].join(first(&other), second())

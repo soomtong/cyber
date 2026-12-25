@@ -5,7 +5,7 @@ type J:
     n ^N
 fn via(scope n &^N) -> scope &str:
     return &n.xs[0]
-j := ^J{n=^N{xs={'v%{1}'.repeat(9)}}}
+j := ^J{n: ^N{xs: {'v%{1}'.repeat(9)}}}
 j2 := j
 r := via(&j.n)
 j2.n.xs = {}

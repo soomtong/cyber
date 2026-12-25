@@ -8,12 +8,12 @@ fn (&&Acc) `+=`(n int):
     self.log += 'add %{n}'
 
 fn (&Acc) `+`(n int) -> Acc:
-    return Acc{log={'plus'}}
+    return Acc{log: {'plus'}}
 
 fn bump(a &&Acc):
     a.* += 5
 
-acc := Acc{log={}}
+acc := Acc{log: {}}
 bump(&&acc)
 t.eq({'add 5'}, acc.log)
 

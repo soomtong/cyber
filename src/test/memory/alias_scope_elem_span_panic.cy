@@ -20,7 +20,7 @@ fn (scope &H) efst() -> scope &E:
     return &self.es[0]
 
 fn mk() -> ^H:
-    return ^H{xs={'a'.repeat(30), 'b'.repeat(30)}, es={E{name='n'.repeat(30), tags={'t'.repeat(30)}}}}
+    return ^H{xs: {'a'.repeat(30), 'b'.repeat(30)}, es: {E{name: 'n'.repeat(30), tags: {'t'.repeat(30)}}}}
 
 fn pick(hh ^H, h2 ^H):
     s := hh.elems()[0].tags.span()

@@ -29,13 +29,13 @@ fn (&&Usage) add(child Usage, keep bool):
     self.files += child.files
     self.errors += child.errors
     if keep:
-        self.subdirs += {path=child.path, bytes=child.bytes, files=child.files, errors=child.errors, subdirs={}}
+        self.subdirs += {path: child.path, bytes: child.bytes, files: child.files, errors: child.errors, subdirs: {}}
 
 -- The space of the tree at `path`. A directory above `split` levels scans its subdirectories on threads of its own
 -- scope. Their results are taken inside the block, where the scope cannot have cancelled them. Links are not
 -- followed, so the scan of a tree that links to itself ends.
 fn scan(path str, depth int, split int) -> !Usage:
-    u := Usage{path=path, bytes=0, files=0, errors=0, subdirs={}}
+    u := Usage{path: path, bytes: 0, files: 0, errors: 0, subdirs: {}}
     entries := os.read_dir(path) !else |err|:
         eprint('Could not read `%{path}`: %{err}')
         u.errors = 1
@@ -88,7 +88,7 @@ fn size(n int) -> str:
     while v >= 1024 and i < units.len() - 1:
         v /= 1024
         i += 1
-    return if (i == 0) '%{n} B' else '%{v.fmt({places=1})} %{units[i]}'
+    return if (i == 0) '%{n} B' else '%{v.fmt({places: 1})} %{units[i]}'
 
 -- A row of the table: the size, the number of files and the path.
 fn row(bytes int, files int, path str) -> str:

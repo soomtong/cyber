@@ -8,7 +8,7 @@ fn (&&Foo) grow():
     for 0..1000 |i|:
         self.xs.append(i)
 
-f := Foo{xs={1, 2, 3}}
+f := Foo{xs: {1, 2, 3}}
 r := &&f
 s := r.first()
 r.grow()

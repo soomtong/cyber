@@ -8,7 +8,7 @@
     shapes []Shape
 
 fn count_names() -> int:
-    var h Holder = {shapes={Shape.name('a'), Shape.items({Shape.name('b'), Shape.none})}}
+    var h Holder = {shapes: {Shape.name('a'), Shape.items({Shape.name('b'), Shape.none})}}
     copy := h
     var n int = 0
     for copy.shapes |s|:

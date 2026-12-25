@@ -12,9 +12,9 @@ fn (&&T) @deinit():
         armed = false
         g.?.xs = {}
 fn idx(t ^T) -> int: return t.id
-fn mk() -> ^T: return ^T{id=1}
+fn mk() -> ^T: return ^T{id: 1}
 fn new() -> ^H:
-    h := ^H{xs={}, ss={}}
+    h := ^H{xs: {}, ss: {}}
     for 0..64 |i|: h.xs.append(i)
     g = h
     return h
@@ -23,7 +23,7 @@ type W:
 fn pick(scope h ^H, c bool) -> scope W:
     t := mk()
     s := h.xs.span()
-    return W{p=if (c) &s[t.id] else &s[0]}
+    return W{p: if (c) &s[t.id] else &s[0]}
 h := new()
 print(pick(h, true).p.*)
 armed = true
@@ -43,7 +43,7 @@ print(pick(h, false).p.*)
 --            @destruct(T, as obj)
 --            ^
 --@MainPath():26:5 pick:
---    return W{p=if (c) &s[t.id] else &s[0]}
+--    return W{p: if (c) &s[t.id] else &s[0]}
 --    ^
 --@MainPath():30:7 main:
 --print(pick(h, false).p.*)

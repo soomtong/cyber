@@ -10,12 +10,12 @@ fn pick(scope o &It) -> scope &It:
     return o
 
 fn put(b &It, a &&It):
-    a.* = It{s=b.s.concat('!')}
+    a.* = It{s: b.s.concat('!')}
 
 fn main():
-    xs := []It{It{s='a'.concat('!')}, It{s='b'.concat('!')}}
+    xs := []It{It{s: 'a'.concat('!')}, It{s: 'b'.concat('!')}}
     ys := xs
-    other := It{s='c'}
+    other := It{s: 'c'}
     o := &ys[1]
     put(pick(&other), &&xs[n.len()])
     print(o.s)

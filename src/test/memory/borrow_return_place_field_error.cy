@@ -5,7 +5,7 @@ type W:
     q &int
 
 fn mk(scope p &int) -> scope &int:
-    w := W{x=42, q=p}
+    w := W{x: 42, q: p}
     return &w.x
 
 y := 5

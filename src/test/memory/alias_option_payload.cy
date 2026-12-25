@@ -11,19 +11,19 @@ fn (&&H) run():
     self.o.?.s = 'x%{1}'
     self.o.?.xs << 'y%{1}'
 
-q := ^H{o=P{s='a', xs={}}}
+q := ^H{o: P{s: 'a', xs: {}}}
 q.*.run()
 test.eq(q.o.?.s, 'x1')
 test.eq(q.o.?.xs, []str{'y1'})
 
-global R ^H = ^H{o=P{s='a', xs={}}}
+global R ^H = ^H{o: P{s: 'a', xs: {}}}
 fn swap() -> str:
-    R = ^H{o=P{s='b', xs={'c%{1}'}}}
+    R = ^H{o: P{s: 'b', xs: {'c%{1}'}}}
     return 'd%{1}'
 _ = R.o.?.xs.contains(swap())
 R.o.?.xs[0] = swap()
 test.eq(R.o.?.xs, []str{'d1'})
-hs := []H{H{o=P{s='a', xs={}}}}
+hs := []H{H{o: P{s: 'a', xs: {}}}}
 hs[0].o.?.xs << 'z%{1}'
 test.eq(hs[0].o.?.xs, []str{'z1'})
 

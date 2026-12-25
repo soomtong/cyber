@@ -859,7 +859,7 @@ fn (&&Lexer) expr() -> str:
 
 for {'x + a * b ** 2 + 1 == c', '9 - 3 - 2', '2 ** 3 ** 2'} |src|:
     print('# %{src}')
-    lx := Lexer{toks=src.split(' ')}
+    lx := Lexer{toks: src.split(' ')}
     print(lx.expr())
 ```
 
@@ -1071,7 +1071,7 @@ fn before() -> symbol:
     return symbol.usd
 
 fn after() -> int:
-    symbol := Box{usd=7}
+    symbol := Box{usd: 7}
     return symbol.usd
 
 print(before())
@@ -1503,13 +1503,13 @@ type Policy:
     tries int
 
 fn Policy::base(n int) -> Policy:
-    return {cap = n, tries = 1}
+    return {cap: n, tries: 1}
 
 fn (&Policy) with_cap(n int) -> Policy:
-    return {cap = n, tries = self.tries}
+    return {cap: n, tries: self.tries}
 
 fn (&Policy) times(n int) -> Policy:
-    return {cap = self.cap, tries = n}
+    return {cap: self.cap, tries: n}
 
 p := Policy.base(100)
     .with_cap(5000)   -- a comment at the end of a line
@@ -2040,7 +2040,7 @@ stdout과 stderr를 한 파이프로 합치면 macOS에서는 stderr 줄이 `tru
 type D:
     n int
 
-ds := []D{{n = 1}, {n = 2}}
+ds := []D{{n: 1}, {n: 2}}
 for ds |&&d|:
     d.n += 10
 for ds |i, &&d|:

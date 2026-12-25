@@ -59,7 +59,7 @@ Habits from Python, Rust, JavaScript and older Cyber, each with the Cyber form. 
 - `a if c else b` and `c ? a : b` become `if (c) a else b` (`a if c else b`: 'Expected the end of the line or file, found ...'; `c ? a : b`: 'Expected `else`.').
 - `x in xs` becomes `xs.contains(x)` (in a call: 'Expected `)`.').
 - `len(xs)` becomes `xs.len()` ('Undeclared variable `len`.').
-- `[1, 2, 3]` becomes `{1, 2, 3}`, and an empty list `[]int{}`. `{'a': 1}` becomes `Map[str, int]{a=1}`.
+- `[1, 2, 3]` becomes `{1, 2, 3}`, and an empty list `[]int{}`. `{'a': 1}` becomes `Map[str, int]{a: 1}`.
 - `print(a, b)` becomes `print('%{a} %{b}')` ('Expected `1` arguments, found `2`, when calling the function `fn print(...)`').
 - `True`, `False`, `None` become `true`, `false`, `none` ('Undeclared variable `True`.').
 - `a && b`, `a || b` become `a and b`, `a or b` ('Cannot find the symbol `&&` for `bool`.'). `&&` and `||` are bitwise.
@@ -101,10 +101,10 @@ for 0..3 |i|:
     total += i
 test.eq(8, total)
 
-m := Map[str, int]{a=1}
+m := Map[str, int]{a: 1}
 test.eq(true, xs.contains(2) and m.contains('a'))
 test.eq(3, xs.len())
-p := P{name='Ann', age=3}
+p := P{name: 'Ann', age: 3}
 label := if (p.age > 2) 'old' else 'young'
 test.eq('Ann old B', '%{p.name} %{label} %{grade(85)}')
 

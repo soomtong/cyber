@@ -167,7 +167,7 @@ type Reader:
     pos   int = 0
 
 fn Reader::@init(data []byte) -> Self:
-    return Reader{data=data}
+    return Reader{data: data}
 
 --| Returns the next number of type `T`.
 fn (&&Reader) read(%T type, endian Endian) -> Error!T:

@@ -4,7 +4,7 @@ type E:
 fn go(scope d ^E) -> scope [&]str: return d.xs.span()
 fn first(scope xs &[]str) -> scope &str: return &xs[0]
 fn (scope &E) its() -> scope [&]str: return self.xs.span()
-d := ^E{xs={'a'}}
+d := ^E{xs: {'a'}}
 g := E.its
 print(g(d)[0])
 

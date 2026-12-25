@@ -6,10 +6,10 @@ type M:
 type H:
     m ^M
 
-global GH ^H = ^H{m=^M{xs={'c'.repeat(33)}}}
+global GH ^H = ^H{m: ^M{xs: {'c'.repeat(33)}}}
 
 fn idswap(scope p &M) -> scope &M:
-    GH = ^H{m=^M{xs={'d'.repeat(40)}}}
+    GH = ^H{m: ^M{xs: {'d'.repeat(40)}}}
     return p
 
 r := idswap(&GH.m.*)
@@ -20,7 +20,7 @@ print(r.xs[0].len())
 --
 --[trace]
 --@MainPath():12:5 idswap:
---    GH = ^H{m=^M{xs={'d'.repeat(40)}}}
+--    GH = ^H{m: ^M{xs: {'d'.repeat(40)}}}
 --    ^
 --@MainPath():15:6 main:
 --r := idswap(&GH.m.*)

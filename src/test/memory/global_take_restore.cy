@@ -9,7 +9,7 @@ global a Array[str] = {}
 type State:
     items []str
     n     int
-global st State = State{items={}, n=0}
+global st State = State{items: {}, n: 0}
 
 fn add(s str):
     g.append(s)
@@ -118,7 +118,7 @@ type Pair:
     xs []int
     ys []int
     n  int
-global pair Pair = Pair{xs={1}, ys={5, 6}, n=7}
+global pair Pair = Pair{xs: {1}, ys: {5, 6}, n: 7}
 pair.xs.append(pair.n)
 pair.xs.append(pair.ys.span())
 pair.xs += pair.ys

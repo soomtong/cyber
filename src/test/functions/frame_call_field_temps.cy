@@ -7,7 +7,7 @@ type Big:
     x int
 
 fn mk(x int) -> Big:
-    return Big{pad=undef, x=x}
+    return Big{pad: undef, x: x}
 
 fn sum() -> int:
     return mk(0).x + mk(1).x + mk(2).x + mk(3).x + mk(4).x + mk(5).x + mk(6).x + mk(7).x + mk(8).x

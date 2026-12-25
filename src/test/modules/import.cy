@@ -19,7 +19,7 @@ t.eq_span([&]int{1, 2, 3}, a.g_arr[..])
 -- Invoke function on Root.g_arr.
 t.eq(3, a.g_arr.len())
 
-t.eq(a.Vec2{x=1, y=2}, a.g_obj.downcast(^a.Vec2).*)
+t.eq(a.Vec2{x: 1, y: 2}, a.g_obj.downcast(^a.Vec2).*)
 t.eq(3, a.g_map.size())
 t.eq(1, a.g_map['a'])
 t.eq(2, a.g_map['b'])
@@ -46,8 +46,8 @@ type Vec2:
     x float
     y float
 -- Same name, different object types.
-v1 := Vec2{x=1, y=2}
-v2 := a.Vec2{x=3, y=4}
+v1 := Vec2{x: 1, y: 2}
+v2 := a.Vec2{x: 3, y: 4}
 t.eq(#{type.of(v1) != type.of(v2)}, true)
 t.eq(v1.x, 1.0)
 t.eq(v1.y, 2.0)
@@ -60,7 +60,7 @@ t.eq(v.x, 3.0)
 t.eq(v.y, 4.0)
 
 -- Templates from another module.
-b := a.TFoo[int]{a=123}
+b := a.TFoo[int]{a: 123}
 t.eq(b.a, 123)
 
 --cytest: pass

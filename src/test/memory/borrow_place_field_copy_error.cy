@@ -7,10 +7,10 @@ type H:
     b &int
 
 z := 1
-var r H = H{b=&z}
+var r H = H{b: &z}
 if true:
-    w := W{x=2, q=&z}
-    var h H = H{b=&z}
+    w := W{x: 2, q: &z}
+    var h H = H{b: &z}
     h.b = &w.x
     r = h
 print(r.b.*)

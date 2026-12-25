@@ -12,7 +12,7 @@ fn (&Res) @deinit():
     log += 'd%{self.id} '
 
 fn mk(id int) -> ^Res:
-    return ^Res{id=id, name='r%{id}'}
+    return ^Res{id: id, name: 'r%{id}'}
 
 fn set(r &&^Res, id int) -> int:
     r.* = mk(id)
@@ -107,7 +107,7 @@ fn (&Sq) area(r ^Res, k int) -> int:
 
 fn calls():
     r := mk(1)
-    s := ^Sq{n=1}
+    s := ^Sq{n: 1}
     _ = s.area(r, set(&&r, 2))
     var a ^Dyn[Area] = s
     _ = a.area(r, set(&&r, 3))
@@ -183,11 +183,11 @@ fn firstOf(scope hs &[]Handler) -> scope &Handler:
     return &hs[0]
 
 fn setHandlers(hs &&[]Handler, id int) -> int:
-    hs.* = {Handler{f=adder(id)}}
+    hs.* = {Handler{f: adder(id)}}
     return id
 
 fn returned():
-    hs := []Handler{Handler{f=adder(200)}}
+    hs := []Handler{Handler{f: adder(200)}}
     log += '%{firstOf(&hs).f(setHandlers(&&hs, 5))} '
     log += '%{hs[0].f(setHandlers(&&hs, 7))} '
 returned()
@@ -209,10 +209,10 @@ fn vshow(v View, r ^Res) -> int:
 
 fn views():
     r := mk(5)
-    v := View{p=&&r}
+    v := View{p: &&r}
     _ = showv(r, v)
     _ = vshow(v, r)
-    _ = vshow(View{p=&&r}, r)
+    _ = vshow(View{p: &&r}, r)
 views()
 check('r5 d5 r6 d6 r7 d7 d7 ')
 
@@ -229,12 +229,12 @@ fn (&Wheel) @deinit():
     log += 'd%{self.id} '
 
 fn (&Wheel) go(t &&^Dyn[Turn]) -> int:
-    t.* = ^Wheel{id=9, name='n%{self.id}'}
+    t.* = ^Wheel{id: 9, name: 'n%{self.id}'}
     log += '%{self.name} '
     return self.id
 
 fn method():
-    var t ^Dyn[Turn] = ^Wheel{id=8, name='s%{8}'}
+    var t ^Dyn[Turn] = ^Wheel{id: 8, name: 's%{8}'}
     b := &&t
     _ = t.go(b)
     _ = t.go(&&t)
@@ -271,7 +271,7 @@ fn unrelated(c &Ctx):
     y := pick(r, c.n)
     test.eq('r1', y.*)
     _ = set(b, 2)
-unrelated(&Ctx{n=1})
+unrelated(&Ctx{n: 1})
 check('d1 d2 ')
 
 -- A constant of the compile time names no local.

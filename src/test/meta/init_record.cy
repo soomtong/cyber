@@ -12,7 +12,7 @@ fn Foo::@init_record(pairs [&]Pair[str, int]) -> int:
         values << pair.right
     return 0
 
-f := Foo{a=123, b=234}
+f := Foo{a: 123, b: 234}
 test.eq(keys.len(), 2)
 test.eq(keys[0], 'a')
 test.eq(keys[1], 'b')

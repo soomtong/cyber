@@ -17,12 +17,12 @@
 - `NoCopy` 값은 복사되지 않고 옮겨진다. 변수나 그 멤버에서 읽어 복사가 일어날 자리(인자, 초기값, 대입, 리터럴의 필드 ·
   원소)에 두면 `move`를 적은 것처럼 옮겨진다. 그 뒤 변수를 쓰면 오류가 나고, 오류는 값을 옮긴 자리를 짚는다(0.4.17부터.
   이 결정 당시에는 `g := f`가 복사 오류였고 `move`를 적어야 했다).
-- 임시 값은 주인이 없어 그냥 옮겨진다(`Box[R]{x=R{id=7}}`, `a.append(R{id=1})`).
+- 임시 값은 주인이 없어 그냥 옮겨진다(`Box[R]{x: R{id: 7}}`, `a.append(R{id: 1})`).
 - borrow는 `&`로 드러낸다(`case .a |&a|:`, `&a[i]`).
 
 그래서:
 
-1. 리터럴은 원소를 옮겨 받는다. `Array[R]{R{id=1}, R{id=2}}`처럼 쓴다. 변수는 `Array[R]{x}`(`Array[R]{move x}`와 같다)로
+1. 리터럴은 원소를 옮겨 받는다. `Array[R]{R{id: 1}, R{id: 2}}`처럼 쓴다. 변수는 `Array[R]{x}`(`Array[R]{move x}`와 같다)로
    옮겨지고, 그 뒤 `x`를 쓰면 '`x` was moved at 6:15. Borrow it with `&x` or clone it to use it here.'다.
 2. `a[i]`를 값으로 쓰면(`x := a[0]`) 복사 오류다. 원소는 배열 밖으로 옮겨지지 않는다. `&a[i]`로 빌리거나 `a[i].id`처럼
    멤버를 읽는다. 자동 borrow는 넣지 않는다. 같은 식이 원소 타입에 따라 복사도 되고 borrow도 되면, 복사 · move ·
@@ -104,7 +104,7 @@
   - `Map`은 'Expected `R` to implement `Copyable`.'이다.
   - `ArrayStore[R]{}`는 컴파일되지만 `append`가 core의 `PtrSpan` 채우기(`@ptr_init(self.ptr + i, val)`)에서
     'Cannot move `val` here: it is declared outside the loop, ...'를 낸다.
-- 복사할 수 있고 `@deinit`이 있는 원소의 리터럴(`Array[C]{C{n=1}}`)은 여전히 복사 뒤 임시를 파괴한다. 리터럴에서
+- 복사할 수 있고 `@deinit`이 있는 원소의 리터럴(`Array[C]{C{n: 1}}`)은 여전히 복사 뒤 임시를 파괴한다. 리터럴에서
   `@deinit`이 한 번 더 도는 것이다. 모든 원소를 옮기려면 `Span.@init_sequence`처럼 span을 그대로 돌려주는 구현과
   구분해야 한다.
 - 원소를 배열 밖으로 옮기는 수단이 없다. `pop`은 복사하는 메서드라 `NoCopy` 원소에는 없고, 옮겨 돌려주는 `take`는 아직

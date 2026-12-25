@@ -12,8 +12,8 @@ fn run():
     y := 5
     var r &int = &y
     if true:
-        w := W{x=42, q=&y}
-        h := H{a=&y, b=&w.x}
+        w := W{x: 42, q: &y}
+        h := H{a: &y, b: &w.x}
         hr := &h
         r2 := hr.b
         r = r2

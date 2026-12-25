@@ -34,7 +34,7 @@ type Box:
 generator fn (^Box) map(f F) -> int:
     yield f(self.n)
 
-b := ^Box{n=5}
+b := ^Box{n: 5}
 for b.map(add) |v|:
     res << v
 for b.map(|x| x * x) |v|:

@@ -48,7 +48,7 @@ fn vernam(data [&const]byte, key [&const]byte) -> []byte:
 fn hex(bytes [&const]byte) -> str:
     out := ''
     for bytes |b|:
-        out += b.fmt(.hex, {pad='0', width=2})
+        out += b.fmt(.hex, {pad: '0', width: 2})
     return out
 
 fn unhex(text str) -> ?[]byte:

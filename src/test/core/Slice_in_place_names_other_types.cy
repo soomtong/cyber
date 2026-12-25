@@ -18,7 +18,7 @@ m['a'] = 1
 _ = m.remove('a')
 t.eq(0, m.size())
 
-var b Buf = Buf{n=1}
+var b Buf = Buf{n: 1}
 _ = b.clear()
 x := b.clear()
 _ = x

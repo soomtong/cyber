@@ -57,7 +57,7 @@ type Page:
 fn fetch(status int) -> !Page:
     if status == 0:
         return error.InvalidArgument
-    return Page{status=status, headers={'content-type'='text/plain'}}
+    return Page{status: status, headers: {'content-type': 'text/plain'}}
 
 f := spawn fetch(200)
 page := f.await()!

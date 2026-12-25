@@ -18,11 +18,11 @@ fn (&&Counts) add(o Counts):
     self.bytes += o.bytes
 
 fn (&Counts) row(name str) -> str:
-    return '%{self.lines.fmt(.dec, {width=8})}%{self.words.fmt(.dec, {width=8})}%{self.runes.fmt(.dec, {width=9})}%{self.bytes.fmt(.dec, {width=9})} %{name}'
+    return '%{self.lines.fmt(.dec, {width: 8})}%{self.words.fmt(.dec, {width: 8})}%{self.runes.fmt(.dec, {width: 9})}%{self.bytes.fmt(.dec, {width: 9})} %{name}'
 
 -- Returns the counts of `text` and adds each word of it to `freq`.
 fn count(text str, freq &&Map[str, int]) -> Counts:
-    res := Counts{lines=text.count('\n'), words=0, runes=text.count(), bytes=text.len()}
+    res := Counts{lines: text.count('\n'), words: 0, runes: text.count(), bytes: text.len()}
     var word []r32 = {}
     for text.runes() |r|:
         if r.is_letter() or r.is_digit() or (r == '\'' and word.len() > 0):
@@ -52,7 +52,7 @@ fn main() -> !void:
         else:
             paths += a
     freq := Map[str, int]{}
-    total := Counts{lines=0, words=0, runes=0, bytes=0}
+    total := Counts{lines: 0, words: 0, runes: 0, bytes: 0}
     if paths.len() == 0:
         total = count(os.read_stdin()!, &&freq)
         print(total.row(''))
@@ -69,8 +69,8 @@ fn main() -> !void:
         return
     words := []WordCount{}
     for freq |e|:
-        words += WordCount{word=e.key, n=e.value}
+        words += WordCount{word: e.key, n: e.value}
     words.sort(|a, b| a.n > b.n or (a.n == b.n and a.word < b.word))
     print('')
     for words[..min(top, words.len())] |w|:
-        print('%{w.n.fmt(.dec, {width=8})} %{w.word}')
+        print('%{w.n.fmt(.dec, {width: 8})} %{w.word}')

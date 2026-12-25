@@ -10,16 +10,16 @@ fn pick(scope o &It) -> scope &It:
     return o
 
 fn put(a &&It) -> int:
-    a.* = It{s='ne'.concat('w')}
+    a.* = It{s: 'ne'.concat('w')}
     return 1
 
 fn eat(o &It, r int):
     _ = r
 
 fn main():
-    xs := []It{It{s='a'.concat('!')}, It{s='b'.concat('!')}}
+    xs := []It{It{s: 'a'.concat('!')}, It{s: 'b'.concat('!')}}
     ys := xs
-    other := It{s='c'}
+    other := It{s: 'c'}
     o := &ys[1]
     eat(pick(&other), put(&&xs[n.len()]))
     print(o.s)

@@ -21,7 +21,7 @@ x = 7
 test.eq(f(), 8)
 
 -- The stack moves inside the comparator of `sort`.
-counts := Map[str, int]{app=7, db=8, web=23}
+counts := Map[str, int]{app: 7, db: 8, web: 23}
 names := counts.keys()
 cs := &counts
 names.sort(|a, b| rec(3000) > 0 and cs[a] > cs[b])

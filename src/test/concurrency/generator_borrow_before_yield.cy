@@ -8,7 +8,7 @@ fn add(a &&Acc, n int):
 
 -- A borrow that ends before the `yield` is allowed, and so is one made again after it.
 generator fn sums(n int) -> int:
-    acc := Acc{sum=0}
+    acc := Acc{sum: 0}
     for 0..n |i|:
         r := &&acc
         add(r, i)
@@ -18,7 +18,7 @@ generator fn sums(n int) -> int:
 
 -- What a `^T` points to does not move with the generator.
 generator fn boxed(n int) -> int:
-    acc := ^Acc{sum=n}
+    acc := ^Acc{sum: n}
     r := &acc.sum
     yield r.*
     acc.sum += 1

@@ -18,7 +18,7 @@ fn by_tag_desc(a &R, b &R) -> bool:
 
 -- A lambda. The sort is stable: equal ids keep their order.
 if true:
-    a := Array[R]{R{id=2, tag=0}, R{id=1, tag=1}, R{id=3, tag=2}, R{id=1, tag=3}, R{id=2, tag=4}}
+    a := Array[R]{R{id: 2, tag: 0}, R{id: 1, tag: 1}, R{id: 3, tag: 2}, R{id: 1, tag: 3}, R{id: 2, tag: 4}}
     a.sort(|x, y| x.id < y.id)
     tags := []int{}
     for a |&e|:
@@ -45,7 +45,7 @@ if true:
     e.sort(|x, y| x.id < y.id)
     e.reverse()
     test.eq(0, e.len())
-    one := Array[R]{R{id=7, tag=0}}
+    one := Array[R]{R{id: 7, tag: 0}}
     one.sort(|x, y| x.id < y.id)
     one.reverse()
     test.eq(7, one[0].id)

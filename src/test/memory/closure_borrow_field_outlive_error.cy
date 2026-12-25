@@ -5,7 +5,7 @@ type H:
 
 x := 1
 bx := &x
-h := H{cb=fn() -> int => bx.* + 1}
+h := H{cb: fn() -> int => bx.* + 1}
 begin:
     z := 4
     bz := &z

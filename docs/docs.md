@@ -201,7 +201,7 @@ The places of `=` are variables, fields and elements. The names of `:=` are new 
 
 A value that cannot be copied (`NoCopy`, such as `Array`) moves, as in a single assignment. A literal takes the type of its place (`i, j = 0, 1` for `i32` variables).
 
-A one-line body can hold a multiple assignment (`if c: a, b = b, a`). Inside an argument list or a literal, a `,` ends a one-line body instead and starts the next item, even when the list goes over several lines: `run(fn(): note('a'), 2)`, `H{f=fn(): note('h'), n=1}`, `add(o ?else: panic('none'), 2)`. To assign more than one value in a lambda there, write its body as an indented block. `run(fn(): a, b = b, a)` is the parse error 'A `,` in an argument list ends the one-line body of a lambda before it. Write the body as an indented block to assign more than one value.'
+A one-line body can hold a multiple assignment (`if c: a, b = b, a`). Inside an argument list or a literal, a `,` ends a one-line body instead and starts the next item, even when the list goes over several lines: `run(fn(): note('a'), 2)`, `H{f: fn(): note('h'), n: 1}`, `add(o ?else: panic('none'), 2)`. To assign more than one value in a lambda there, write its body as an indented block. `run(fn(): a, b = b, a)` is the parse error 'A `,` in an argument list ends the one-line body of a lambda before it. Write the body as an indented block to assign more than one value.'
 
 Functions, sources, expressions and types have size limits. Exceeding a limit is a compile error.
 
@@ -368,8 +368,8 @@ type Field:
     max  float
 
 const Fields = [2]Field{
-    {name='Width', max=10.0},
-    {name='Price', max=100.0},
+    {name: 'Width', max: 10.0},
+    {name: 'Price', max: 100.0},
 }
 
 for Fields |f|:
@@ -392,10 +392,10 @@ You can also use a constant where an option of its type is expected, such as a `
 ```cy
 const Timeout = time.seconds(10)
 
-conn := net.connect(host, 43, {timeout=Timeout})!
+conn := net.connect(host, 43, {timeout: Timeout})!
 ```
 
-An option in a constant takes a value of its child type as at runtime, including a string literal. This holds for `const Z ?str = 'z'`, a `?str` field (`P{s='a'}`), a choice case of `?str` (`Shape.opt('o')`) and a compile-time function that returns `?str`.
+An option in a constant takes a value of its child type as at runtime, including a string literal. This holds for `const Z ?str = 'z'`, a `?str` field (`P{s: 'a'}`), a choice case of `?str` (`Shape.opt('o')`) and a compile-time function that returns `?str`.
 
 A method that changes its receiver (`fn (&&T)`) and an exclusive borrow `&&C` would change a copy too, so both are compile errors on a constant or a part of it. Copy the constant to a local (`f := Fields[0]`) to change the copy:
 ```cy
@@ -905,7 +905,7 @@ fn factorial(n int) -> str:
             carry /= LimbBase
     var out str = str(limbs.last())
     for limbs.len() - 1..>0 |j|:
-        out += limbs[j - 1].fmt(.dec, {pad='0', width=9})
+        out += limbs[j - 1].fmt(.dec, {pad: '0', width: 9})
     return out
 
 print(factorial(25))   --> 15511210043330985984000000
@@ -976,7 +976,7 @@ fn cents(x float) -> int:
     return int(math.round(x * 100))
 
 fn money(c int) -> str:
-    return (float(c) / 100.0).fmt({places=2, sep=','})
+    return (float(c) / 100.0).fmt({places: 2, sep: ','})
 
 print(money(cents(0.1) + cents(0.2)))   --> 0.30
 print(money(189621))                    --> 1,896.21
@@ -1343,11 +1343,11 @@ type Point:
 type Shape enum:
     case circle int
     case empty
-print(Point{x=1, y=2})              --> Point{x=1, y=2}
+print(Point{x: 1, y: 2})              --> Point{x: 1, y: 2}
 print(Shape.circle(5))              --> Shape.circle(5)
 print(Shape.empty)                  --> Shape.empty
 print([]str{'a', 'b'})              --> {'a', 'b'}
-print('%{[]Point{Point{x=1, y=2}}}') --> {Point{x=1, y=2}}
+print('%{[]Point{Point{x: 1, y: 2}}}') --> {Point{x: 1, y: 2}}
 ```
 A reference prints its type name (`^Point`) and a `Ptr` prints its address.
 
@@ -1363,28 +1363,28 @@ type Frac:
 fn (&Frac) text() -> str:
     return '%{self.num}/%{self.den}'
 
-half := Frac{num=1, den=2}
+half := Frac{num: 1, den: 2}
 print(half)                         --> 1/2
 print('%{half} cup')                --> 1/2 cup
-print([]Frac{half, {num=3, den=4}}) --> {1/2, 3/4}
-print(str(^Frac{num=1, den=3}))     --> 1/3
+print([]Frac{half, {num: 3, den: 4}}) --> {1/2, 3/4}
+print(str(^Frac{num: 1, den: 3}))     --> 1/3
 ```
 
 A `Map` or `HashMap` renders its entries, and an `Array` or `ArrayStore` its elements. They do so even as a struct field, an option payload or an element.
 
 Passing one by value moves it, so using the variable afterwards is the error '`m` was moved at ...'. Pass a borrow to keep using it. The text is the same either way. Any other borrow also renders the value it borrows:
 ```cy
-m := Map[str, int]{a=1}
+m := Map[str, int]{a: 1}
 a := Array[int]{1, 2}
 print(&m)                           --> {'a': 1}
 print(&a)                           --> {1, 2}
-print('%{&Point{x=1, y=2}}')        --> Point{x=1, y=2}
+print('%{&Point{x: 1, y: 2}}')        --> Point{x: 1, y: 2}
 print(a)                            --> {1, 2}, and `a` is moved
 ```
 
 `dump` and `dump_str` render the same values over several lines for inspection. Each struct field or sequence element takes its own line. Slices, spans and vectors carry their type name, and scalars render like `print`:
 ```cy
-dump([]Point{Point{x=1, y=2}})
+dump([]Point{Point{x: 1, y: 2}})
 --> []Point{
 -->   Point{
 -->     x: 1
@@ -1418,23 +1418,23 @@ A negative integer is written as a `-` and the digits of its magnitude, in every
 
 An integer also takes a `NumberFormatConfig` with a minimum `width`, the `pad` rune and a digit separator `sep`. The separator goes between groups of 3 digits in decimal and of 4 digits in the other bases. The width counts the separators and the sign, and a `0` pad goes after the sign:
 ```cy
-print(1234567.fmt(.dec, {sep=','}))         --> 1,234,567
-print(0xdeadbeef.fmt(.hex, {sep='_'}))      --> dead_beef
-print((-42).fmt(.dec, {pad='0', width=6}))  --> -00042
+print(1234567.fmt(.dec, {sep: ','}))         --> 1,234,567
+print(0xdeadbeef.fmt(.hex, {sep: '_'}))      --> dead_beef
+print((-42).fmt(.dec, {pad: '0', width: 6}))  --> -00042
 ```
 
 A float takes a `FloatFormatConfig`, which adds `places`, the number of digits after the point. It rounds the digits that `print` shows, not the binary value, half away from zero, so `2.675` gives `2.68`. Python and C round the binary value and give `2.67`. Without `places`, the digits are those of `fmt()`. The separator groups only the digits before the point:
 ```cy
-print(1234.5.fmt({places=2, sep=','}))      --> 1,234.50
-print(2.675.fmt({places=2}))                --> 2.68
-print(4.5.fmt({places=2, width=8}))         -->     4.50
+print(1234.5.fmt({places: 2, sep: ','}))      --> 1,234.50
+print(2.675.fmt({places: 2}))                --> 2.68
+print(4.5.fmt({places: 2, width: 8}))         -->     4.50
 ```
 
 For values whose size is not known ahead, use `digits` instead. It keeps the most significant digits, from 1 to 17. It rounds the same way, writes no exponent and drops the zeros at the end of the fraction down to `.0`. `digits` cannot be given with `places`, and either one out of its range panics:
 ```cy
-print(3.1068559611866697.fmt({digits=6}))   --> 3.10686
-print(0.000000621371192.fmt({digits=6}))    --> 0.000000621371
-print(37.0.fmt({digits=6}))                 --> 37.0
+print(3.1068559611866697.fmt({digits: 6}))   --> 3.10686
+print(0.000000621371192.fmt({digits: 6}))    --> 0.000000621371
+print(37.0.fmt({digits: 6}))                 --> 37.0
 ```
 
 ## Symbols.
@@ -1470,7 +1470,7 @@ print(ref.*)      --> 123
 
 A value that is meant to be initialized on the heap is usually constructed with the lift operator `^`. This avoids a copy of the underlying value:
 ```cy
-pos := ^Vec2{x=4, y=5}
+pos := ^Vec2{x: 4, y: 5}
 ```
 
 ## Optionals.
@@ -1809,7 +1809,7 @@ The start, the end, or both can be omitted. A missing start is `0` and a missing
 
 `a[i..=j]` includes the end: it is `a[i..j+1]`. A decreasing range (`..>`, `..>=`) cannot be a slice index.
 
-A range outside a slice index or a `for` loop is a `Range{start, end}` value with an exclusive end. For example, `0..=3` is `Range{start=0, end=4}`. A decreasing range is only allowed in a `for` loop.
+A range outside a slice index or a `for` loop is a `Range{start, end}` value with an exclusive end. For example, `0..=3` is `Range{start: 0, end: 4}`. A decreasing range is only allowed in a `for` loop.
 
 `r.within(n)` gives the range within a length `n`: an end of `int.max` becomes `n`, and a start or an end past `n` panics. `r.step_by(k)` iterates every `k`th value of a `Range` (see [`for` range](#for-range)).
 
@@ -2030,7 +2030,7 @@ Since the mark is by type, a change can panic even when the result points into a
 `t.rows` in the same struct, changing an element of a copy of `t.rows` panics while `r` is in use.
 
 The mark is made when the statement ends. A call or a change after the borrow in the same statement
-(`p := P{p=&rows[0][0], k=f()}`) is therefore a compile error: compute `f()` in a statement before. The fields of a
+(`p := P{p: &rows[0][0], k: f()}`) is therefore a compile error: compute `f()` in a statement before. The fields of a
 literal are computed in the order that the type declares them.
 
 The next example shows two copies that share a buffer until one of them resizes:
@@ -2171,7 +2171,7 @@ What a span can do follows from it being a view:
 - It reads its elements, and writes those that are not managed (`int`, `float`, `byte`, a struct of them) in place. The owner sees the change.
 - It cannot grow or shrink. A span has no `append`: 'Cannot find the symbol `append` in `[&]int`.' A function that resizes takes the slice itself as `&&[]T`.
 - It is a borrow. It cannot outlive its owner. The owner cannot be resized while the span is alive, since that would move the elements that the span points to: 'This needs exclusive access to `nums`, but another borrow of it is alive.' A function that returns a span marks it `scope` (see [Scope borrows](#scope-borrows)).
-- A literal `[&]int{1, 2}` declared as a local (`s := [&]int{1, 2}`) keeps its elements for the rest of the block. Anywhere else the elements live until the end of the statement. So a literal in a field (`H{c={1, 2}}` for `c [&]int`) or passed to a function that returns a `scope` span cannot be kept in a local: 'Cannot assign to local `h` a value that has a shorter lifetime.' Declare the literal as a local first, or use a slice.
+- A literal `[&]int{1, 2}` declared as a local (`s := [&]int{1, 2}`) keeps its elements for the rest of the block. Anywhere else the elements live until the end of the statement. So a literal in a field (`H{c: {1, 2}}` for `c [&]int`) or passed to a function that returns a `scope` span cannot be kept in a local: 'Cannot assign to local `h` a value that has a shorter lifetime.' Declare the literal as a local first, or use a slice.
 - The elements of a literal in a branch of an `if` expression, or in the default of `?else` and `!else`, end with the branch. So such a literal cannot be the value of the branch, even within one statement: `total(if (c) {1, 2} else {3})` is 'The value of a branch cannot borrow from a temporary value of the branch. Keep the value in a local before the expression.'
 - A literal cannot be assigned from an inner block to a variable of an outer one (`h = {1, 2}` in a loop). The elements of a literal that is kept in a local cannot borrow a temporary (`[&][&]int{{1, 2}}`).
 - `s[i..j]` is a span of a part of it, and `to_slice()` copies the elements into a new slice that the program owns and can grow.
@@ -2282,22 +2282,22 @@ print(seen.contains(Pt{1, 2}))   --> true
 
 Maps are constructed with the initializer expression:
 ```cy
-map := Map[str, int]{a=123, b=234}
+map := Map[str, int]{a: 123, b: 234}
 ```
 
 The initializer literal can infer the target map type:
 ```cy
-var map Map[str, int] = {a=123, b=234}
+var map Map[str, int] = {a: 123, b: 234}
 ```
 
-A key is written `key=value`, not `key: value`. A name as a key is a string (`{a=1}` has the key `'a'`). A key in parentheses is an expression:
+A key is written `key: value`, not `key=value`. A name as a key is a string (`{a: 1}` has the key `'a'`). A string key is single-quoted: `{"a": 1}` is the parse error 'Expected a key. ...'. A key in parentheses is an expression:
 ```cy
 k := 'name'
-map := Map[str, int]{(k)=1, (k + '2')=2, 'my key'=3}
-ids := Map[int, str]{1='one', (1 + 1)='two'}
+map := Map[str, int]{(k): 1, (k + '2'): 2, 'my key': 3}
+ids := Map[int, str]{1: 'one', (1 + 1): 'two'}
 ```
 
-A map literal needs a target type. `{a=1}` alone is a compile error.
+A map literal needs a target type. `{a: 1}` alone is a compile error.
 
 ### Map operations.
 Here are some common map operations:
@@ -2331,15 +2331,15 @@ for map |entry|:
 type Stock:
     count int
 
-lists := Map[str, []int]{a={1}}
+lists := Map[str, []int]{a: {1}}
 lists['a'].append(2)
 print(lists['a'])         --> {1, 2}
 
-stock := Map[str, Stock]{pen={count=3}}
+stock := Map[str, Stock]{pen: {count: 3}}
 stock['pen'].count -= 1
 print(stock['pen'].count) --> 2
 
-totals := Map[str, int]{a=1}
+totals := Map[str, int]{a: 1}
 totals['a'] += 10
 print(totals['a'])        --> 11
 ```
@@ -2361,7 +2361,7 @@ The methods that change a map (`m[k] = v`, `set`, `remove`, `try_remove`, `clear
 
 Because those methods take `&&Map`, a map cannot change while a borrow of its value lives. The change could move or free the value: 'This needs exclusive access to `m`, but another borrow of it is alive.'
 ```cy
-m := Map[str, int]{a=1}
+m := Map[str, int]{a: 1}
 r := &m['a']
 m['b'] = 2
 print(r.*)
@@ -2385,7 +2385,7 @@ fn add_more(m &&Map[str, int]) -> int:
         m['k%{i}'] = i
     return 1
 
-m := Map[str, int]{a=1}
+m := Map[str, int]{a: 1}
 m['a'] += add_more(&&m)
 print(m['a'])             --> 2
 ```
@@ -2409,7 +2409,7 @@ fn add(k str, v int):
 
 A local cannot keep any of these borrows either:
 - A borrow that a `scope` method of a global struct returns (`r := G.fst()`), an element of a span it returns (`r := &G.items()[0]`), or such a borrow converted to an option (`o := ?&str(G.fst())`).
-- Such a borrow as a branch value of an `if` or `switch` expression or of `?else` (`r := if (c) &G.xs[0] else &d`), or in a struct literal (`w := W{p=G.fst()}`).
+- Such a borrow as a branch value of an `if` or `switch` expression or of `?else` (`r := if (c) &G.xs[0] else &d`), or in a struct literal (`w := W{p: G.fst()}`).
 - The capture of an `if` or `while` unwrap whose payload is such a borrow (`if ?&str(&G.xs[0]) |v|:`). A copy such as `if G.m.get(k) |v|:` is fine.
 
 A function of the program gets such a borrow only as the place itself, `take(&G.xs[0])`, which is checked while the call runs. A branch value or the result of a call on the global is a compile error there (`take(if (c) &G.xs[0] else &G.xs[1])`, `take(G.get_or_put(k, v))`).
@@ -2427,8 +2427,8 @@ A map is `NoCopy`, so a loop over a list of maps borrows each one: `for maps |&m
 
 `==` compares the entries. Two maps are equal when they have the same keys, each mapped to an equal value, in any order. `!=` is its negation. The values compare with their own `==`, so a value type without `==` is a compile error where maps are compared. A `HashMap` looks up the keys of one map in the other with its `EQ` function.
 ```cy
-a := Map[str, int]{a=1, b=2}
-print(a == Map[str, int]{b=2, a=1})   --> true
+a := Map[str, int]{a: 1, b: 2}
+print(a == Map[str, int]{b: 2, a: 1})   --> true
 ```
 
 ## Sets.
@@ -2490,8 +2490,8 @@ type Step:
 fn (&Step) `<`(o &Step) -> bool:
     return self.dist < o.dist
 
-queue := Heap[Step]{{dist=7, place='Brook'}, {dist=9, place='Corley'}}
-queue.push({dist=2, place='Ashby'})
+queue := Heap[Step]{{dist: 7, place: 'Brook'}, {dist: 9, place: 'Corley'}}
+queue.push({dist: 2, place: 'Ashby'})
 print(queue.pop().?.place)   --> Ashby
 ```
 For the greatest element first, declare a `<` that compares the other way (`self.dist > o.dist`), or push negated numbers. Elements that are equal come out in no set order. To keep the order they went in, add a counter to the element and compare it when the rest is equal.
@@ -2657,24 +2657,24 @@ Field names are unique in a type. Declaring a second field with the same name is
 ### Initialize struct.
 Structs are constructed from an initializer expression:
 ```cy
-v := Vec2{x=30, y=40}
+v := Vec2{x: 30, y: 40}
 print(v.x)      --> 30.0
 ```
 
 An initializer literal can infer the target struct type:
 ```cy
-var v Vec2 = {x=30, y=40}
+var v Vec2 = {x: 30, y: 40}
 ```
 
 Every entry of a struct initializer is a `name = value` pair. An entry without a field name is a compile error:
 ```cy
-v := Vec2{x=30, 40}
+v := Vec2{x: 30, 40}
 --> error: Expected a key and a value.
 ```
 
 Structs are copyable by default, unless a child member is not:
 ```cy
-v := Vec2{x=30, y=40}
+v := Vec2{x: 30, y: 40}
 w := v
 v.x = 100
 print(w.x)     --> 30.0
@@ -2714,7 +2714,7 @@ type Info:
     -secret str
 ```
 The module is the file that declares the type. From another module, reading, assigning or initializing a private field is a compile error: `Cannot access the private field `b` in `Info`.` This includes:
-- An initializer that names the field (`Info{a=1, b=2}`).
+- An initializer that names the field (`Info{a: 1, b: 2}`).
 - A tuple that is initialized by position (`Email{'a@b.c'}` for `type Email(-v str)`).
 - An access through a borrow or pointer.
 
@@ -2727,7 +2727,7 @@ type Node:
     val  int
     next ?^Node
 
-n := Node{val=123, next=none}
+n := Node{val: 123, next: none}
 ```
 In the above example, `next` has the optional reference type `?^Node`, so it can be initialized to `none` when you create a new `Node` instance.
 
@@ -2751,7 +2751,7 @@ fn (&Base) double() -> int:
 type Container:
     b use Base
 
-c := Container{b = Base{a=123}}
+c := Container{b: Base{a: 123}}
 print(c.a)
 --> 123
 print(c.double())
@@ -2767,7 +2767,7 @@ type Container:
     a int
     b use Base
 
-c := Container{a=999, b = Base{a=123}}
+c := Container{a: 999, b: Base{a: 123}}
 print(c.a)
 --> 999
 print(c.double())
@@ -2814,7 +2814,7 @@ type Vec2:
     y float
 
 fn Vec2::@init(x int, y int) -> Self:
-    return Vec2{x=x, y=y}
+    return Vec2{x: x, y: y}
 
 v := Vec2(1, 2)
 ```
@@ -2828,14 +2828,14 @@ type MyArray:
     count int
 
 fn MyArray::@init_sequence(init [&]int) -> Self:
-    return meta.init_type(MyArray, {count=init.len()})
+    return meta.init_type(MyArray, {count: init.len()})
 
 arr := MyArray{1, 2, 3}
 print(arr.count)    --> 3
 ```
 
 ### `@init_record`.
-`@init_record` overrides the record literal `T{_=_, _=_, ...}`, which can contain a varying number of record pairs:
+`@init_record` overrides the record literal `T{_: _, _: _, ...}`, which can contain a varying number of record pairs:
 ```cy
 use meta
 
@@ -2843,9 +2843,9 @@ type MyMap:
     count int
 
 fn MyMap::@init_record(init [&]Pair[str, int]) -> Self:
-    return meta.init_type(MyMap, {count=init.len()})
+    return meta.init_type(MyMap, {count: init.len()})
 
-map := MyMap{a=123, b=234, c=345}
+map := MyMap{a: 123, b: 234, c: 345}
 print(map.count)    --> 3
 ```
 
@@ -2865,7 +2865,7 @@ fn (&Node) inc(n int):
 fn (&Node) inc_one():
     self.value += 1
 
-n := Node{value=123, next=none}
+n := Node{value: 123, next: none}
 n.inc(321)    --> 445
 ```
 
@@ -2947,10 +2947,10 @@ fn (&Counter) inc():
 fn (&&Counter) add(x int):
     self.items += x           -- Appends.
     self.name = 'added'       -- Replaces a `str`.
-    self.tag = Tag{label='new'}
+    self.tag = Tag{label: 'new'}
     self.inc()                -- A `&&Counter` receiver can call a `&Counter` method.
 
-c := Counter{n=0, name='c', items={}, tag=Tag{label='t'}}
+c := Counter{n: 0, name: 'c', items: {}, tag: Tag{label: 't'}}
 c.inc()         --> 1
 c.add(5)        --> 3
 ```
@@ -2973,7 +2973,7 @@ The first is 'Cannot borrow exclusively through a shared borrow. Declare the bor
 
 A call of a `&&T` method needs exclusive access to the value. No other borrow of the value can be in use:
 ```cy
-c := Counter{n=0, name='c', items={1}, tag=Tag{label='t'}}
+c := Counter{n: 0, name: 'c', items: {1}, tag: Tag{label: 't'}}
 first := &c.items[0]
 c.add(2)
 --> error: This needs exclusive access to `c`, but another borrow of it is alive.
@@ -3019,22 +3019,22 @@ type Vec2:
 
 fn (&Vec2) `+`(o Vec2) -> Vec2:
     return {
-        x = self.x + o.x,
-        y = self.y + o.y,
+        x: self.x + o.x,
+        y: self.y + o.y,
     }
 
 fn (&Vec2) `-`() -> Vec2:
-    return {x=-self.x, y=-self.y}
+    return {x: -self.x, y: -self.y}
 
-a := Vec2{x=1, y=2}
-b := a + Vec2{x=3, y=4}
+a := Vec2{x: 1, y: 2}
+b := a + Vec2{x: 3, y: 4}
 c := -a
 ```
 
 An operator method only applies when its type is on the left. When the left operand is a number or another type, declare a module-level operator function that takes both operands:
 ```cy
 fn `*`(s float, v Vec2) -> Vec2:
-    return {x=s * v.x, y=s * v.y}
+    return {x: s * v.x, y: s * v.y}
 
 d := 2.0 * a
 e := 2 * a      -- The literal takes the type of the parameter.
@@ -3054,8 +3054,8 @@ type Job struct:
 fn (&Job) `<`(o &Job) -> bool:
     return self.id < o.id
 
-a := Job{id=1}
-b := Job{id=2}
+a := Job{id: 1}
+b := Job{id: 2}
 print(a < b)        --> true
 print(a.id)         --> 1
 ```
@@ -3077,8 +3077,8 @@ fn (&Vals) `!=`(o &Vals) -> []bool:
         res += self.d[i] != o.d[i]
     return res
 
-a := Vals{d={1.0, 5.0}}
-b := Vals{d={1.0, 2.0}}
+a := Vals{d: {1.0, 5.0}}
+b := Vals{d: {1.0, 2.0}}
 print(a == b)       --> {true, false}
 print(a != b)       --> {false, true}
 ```
@@ -3099,7 +3099,7 @@ fn (&MyCollection) @index(idx int) -> int:
 fn (&&MyCollection) @set_index(idx int, value int):
     self.arr[idx * 2] = value
 
-a := MyCollection{arr={1, 2, 3, 4}}
+a := MyCollection{arr: {1, 2, 3, 4}}
 print(a[1])
 --> 3
 ```
@@ -3118,7 +3118,7 @@ type Grid[T Any]:
 fn (scope &Grid[]) @index_addr(r int, c int) -> scope &T:
     return &self.cells[r * self.cols + c]
 
-g := Grid[str]{cols=2, cells={'a', 'b', 'c', 'd'}}
+g := Grid[str]{cols: 2, cells: {'a', 'b', 'c', 'd'}}
 g[0, 1] = 'B'
 g[1, 1] += '!'
 print(g[1, 0])      --> c
@@ -3153,7 +3153,7 @@ fn (&&Grid) @set_index(r Range, c int, v float):
     for rr.start..rr.end |i|:
         self.d[i*self.cols + c] = v
 
-var g Grid = {rows=3, cols=2, d={0.0, 1.0, 2.0, 3.0, 4.0, 5.0}}
+var g Grid = {rows: 3, cols: 2, d: {0.0, 1.0, 2.0, 3.0, 4.0, 5.0}}
 print(g[0..2, 1])   --> {1.0, 3.0}
 print(g[1.., 0])    --> {2.0, 4.0}
 g[.., 0] = -1.0
@@ -3171,7 +3171,7 @@ A function name that starts with `@` is a hook: a function that the compiler cal
 | -- | -- |
 | [`@init`](#@init) | `T(...)` |
 | [`@init_sequence`](#@init_sequence) | `T{a, b}` |
-| [`@init_record`](#@init_record) | `T{k=v}` |
+| [`@init_record`](#@init_record) | `T{k: v}` |
 | `@deinit` | The value is [deinitialized](#deinitializers). |
 | `@copy` | The value is copied. |
 | `@clone` | `clone` |
@@ -3227,7 +3227,7 @@ fn (&&Bag) @set(%name EvalStr, value int):
 fn (&Bag) @get(%name EvalStr) -> int:
     return self.data[name]
 
-b := Bag{data={}}
+b := Bag{data: {}}
 b.apples = 3
 b.apples += 2
 print(b.apples)
@@ -3269,7 +3269,7 @@ var v Vec2 = {3, 4}
 
 Tuples can still be initialized with explicit field names:
 ```cy
-v := Vec2{x=3, y=4}
+v := Vec2{x: 3, y: 4}
 ```
 
 ### Newtypes.
@@ -3368,7 +3368,7 @@ type Node:
     next  ?^Node
 
 fn Node::@init() -> Self:
-    return Node{value=123, next=none}
+    return Node{value: 123, next: none}
 
 const Node::DefaultValue = 100
 
@@ -3384,7 +3384,7 @@ type Steps:
     swaps       int
 
 fn Steps::none() -> Steps:
-    return {comparisons=0, swaps=0}
+    return {comparisons: 0, swaps: 0}
 
 s := Steps.none()
 ```
@@ -3398,7 +3398,7 @@ type Vec2:
 
 type Pos2 = Vec2
 
-pos := Pos2{x=3, y=4}
+pos := Pos2{x: 3, y: 4}
 ```
 
 ## Enums.
@@ -3541,11 +3541,11 @@ type Triangle(base, height float)
 ### Initialize choice.
 A choice can be initialized with the case payload as an argument:
 ```cy
-rect := Rectangle{width=10, height=20}
+rect := Rectangle{width: 10, height: 20}
 s := Shape.rectangle(rect)
 
 -- Alternatively.
-s = Shape.rectangle({width=10, height=20})
+s = Shape.rectangle({width: 10, height: 20})
 
 s = Shape.line(20)
 ```
@@ -3730,7 +3730,7 @@ type Box:
 fn (&Box) push(x int):
     self.items.xs += x
 
-var g ^Dyn[Grow] = ^Box{items=^Items{xs={}}}
+var g ^Dyn[Grow] = ^Box{items: ^Items{xs: {}}}
 g.push(1)
 ```
 The compiler does not check a borrow that points into a value behind a `^T`. Do not keep such a borrow over a call that can resize the value.
@@ -3742,10 +3742,10 @@ A method that takes the receiver by value, as `^T` or as `sink T` implements the
 ### Dynamic dispatch.
 A trait is a generic type, so it needs to be wrapped in a `Dyn` container to become a dynamic dispatch value. Implementing types become assignable to a `Dyn` reference type:
 ```cy
-var s ^Dyn[Shape] = ^Circle{radius=2}
+var s ^Dyn[Shape] = ^Circle{radius: 2}
 print(s.area())       --> 12.56
 
-s = ^Rectangle{width=4, height=5}
+s = ^Rectangle{width: 4, height: 5}
 print(s.area())       --> 20.0
 ```
 
@@ -3753,7 +3753,7 @@ An optional `?^Dyn[Shape]` takes an implementing reference too, so a parser retu
 ```cy
 fn parse(text str) -> ?^Dyn[Shape]:
     r := float.parse(text) !else return none
-    return ^Circle{radius=r}
+    return ^Circle{radius: r}
 
 print(parse('x') == none)       --> true
 print(parse('1').?.area())      --> 3.14
@@ -3761,7 +3761,7 @@ print(parse('1').?.area())      --> 3.14
 
 Shapes of different types go in one list as `[]^Dyn[Shape]`. A call on an element, including in a key function, reaches the method of its own type:
 ```cy
-shapes := []^Dyn[Shape]{^Circle{radius=1}, ^Rectangle{width=4, height=5}}
+shapes := []^Dyn[Shape]{^Circle{radius: 1}, ^Rectangle{width: 4, height: 5}}
 shapes.sort_by_key(|s| s.area())
 for shapes |s|:
     print(s.area())
@@ -3787,10 +3787,10 @@ fn (&Circle) area() -> float:
 fn (&Circle) name() -> str:
     return 'circle'
 
-c := Circle{radius=2}
+c := Circle{radius: 2}
 print(c.describe())       --> circle with area 12.56
 
-var s ^Dyn[Shape] = ^Circle{radius=1}
+var s ^Dyn[Shape] = ^Circle{radius: 1}
 print(s.describe())       --> circle with area 3.14
 ```
 The default method can be called on the implementing type and through a `Dyn` value.
@@ -3810,7 +3810,7 @@ fn (&Square) name() -> str:
 fn (&Square) describe() -> str:
     return 'a square of %{self.width}'
 
-print(Square{width=2}.describe())       --> a square of 2.0
+print(Square{width: 2}.describe())       --> a square of 2.0
 ```
 A method of the type can have the same name as a default method. Its parameter types decide what happens:
 - With the same parameter types, it takes the place of the default method. If its return type is not the one from the trait, the type does not implement the trait: '`Square` does not implement `fn describe(Shape) -> str` from `Shape`.'
@@ -3857,17 +3857,17 @@ fn WinPath::sep() -> str:
     return '\\'
 
 fn (&UnixPath) join(name str) -> UnixPath:
-    return {text=self.text + UnixPath.sep() + name}
+    return {text: self.text + UnixPath.sep() + name}
 
 fn (&WinPath) join(name str) -> WinPath:
-    return {text=self.text + WinPath.sep() + name}
+    return {text: self.text + WinPath.sep() + name}
 
 type Path const:
     if meta.system() == .windows:
         return WinPath
     return UnixPath
 
-p := Path{text='home'}.join('notes.txt')
+p := Path{text: 'home'}.join('notes.txt')
 print(p.text)              --> home/notes.txt (on macOS and Linux)
 const Sep = Path.sep()     -- A constant: `Path` is known at compile time.
 print(type.name(Path))     --> UnixPath
@@ -3891,7 +3891,7 @@ fn (&MyContainer[]) get() -> T:
 
 Expanding the type template generates a variant of the type:
 ```cy
-a := MyContainer[str]{id=123, value='abc'}
+a := MyContainer[str]{id: 123, value: 'abc'}
 print(a.get())     --> abc
 ```
 Expanding the template with the same parameters returns the same generated type. The generated type is always memoized from the input parameters.
@@ -3904,7 +3904,7 @@ type Matrix[T Any]:
     data []T
 
 fn Matrix[]::zero(rows int, cols int) -> Self:
-    return {rows=rows, cols=cols, data=[]T(rows * cols, T(0))}
+    return {rows: rows, cols: cols, data: []T(rows * cols, T(0))}
 
 fn (&Matrix[]) @index(r int, c int) -> T:
     return self.data[r * self.cols + c]
@@ -3939,7 +3939,7 @@ fn (&Tag[]) name() -> str:
     #else:
         return S
 
-t := Tag['warn', .high]{v=1}
+t := Tag['warn', .high]{v: 1}
 print(t.name())               --> warn!
 print(type.name(Tag['warn', .high]))   --> Tag['warn', Lvl.high]
 ```
@@ -3955,12 +3955,12 @@ type Door[const S DoorState]:
     name str
 
 fn open(d Door[.closed]) -> Door[.open]:
-    return {name = d.name}
+    return {name: d.name}
 
 fn close(d Door[.open]) -> Door[.closed]:
-    return {name = d.name}
+    return {name: d.name}
 
-d := close(open(Door[.closed]{name = 'front'}))
+d := close(open(Door[.closed]{name: 'front'}))
 print(type.name(type.of(d)))    --> Door[DoorState.closed]
 ```
 Opening a door twice is a compile error:
@@ -4216,7 +4216,7 @@ The values come first and the name goes in `|_|`. `for n |{1, 2}|:` is a parse e
 
 Iterating a `Map` yields `MapEntry` values:
 ```cy
-map := Map[str, int]{a=123, b=234}
+map := Map[str, int]{a: 123, b: 234}
 
 for map |entry|:
     print(entry.key)
@@ -4247,7 +4247,7 @@ type Dir:
     path str
     bytes int
 
-dirs := []Dir{{path='/data/a', bytes=10}, {path='/data/b', bytes=20}}
+dirs := []Dir{{path: '/data/a', bytes: 10}, {path: '/data/b', bytes: 20}}
 for dirs |&&d|:
     d.path = d.path[6..]    -- 'a', 'b'
     d.bytes *= 2
@@ -4383,7 +4383,7 @@ for lines |line|:
         case 'ipv4' => first.add(size - 1) ?else continue
         case 'ipv6' => (first.prefix(size) !else continue).last()
         else => continue
-    ranges += Range{first=first, last=last}
+    ranges += Range{first: first, last: last}
 ```
 A block case of a `switch` expression that reaches its end is the compile error 'A case of a `switch` expression gives a value, `case {cond} => {expr}`, or leaves with `return`, `break`, `continue` or a call that does not return, such as `panic`.'
 
@@ -4715,7 +4715,7 @@ The same holds for a captured borrow `b &T`: `b.* = v` changes the place that it
 
 A [`NoCopy`](#copy-semantics) value (such as a `Map`) or a value that holds borrows cannot be copied. Borrow it before the lambda and capture the borrow, or declare it with `^T`:
 ```cy
-counts := Map[str, int]{app=7}
+counts := Map[str, int]{app: 7}
 f := fn() -> int => counts['app']
 --> error: A lambda captures a copy of a local, but `counts` of the type `Map[str, int]` cannot be copied (`NoCopy`). Declare it with `^T`, or borrow it before the lambda (`b := &counts`) and use `b` in the lambda.
 ```
@@ -4858,7 +4858,7 @@ weights := []int{30, 10, 20}
 order := []int{0, 1, 2}
 order.sort(|a, b| weights[a] < weights[b])    -- {1, 2, 0}
 
-counts := Map[str, int]{app=7, db=8, web=23}
+counts := Map[str, int]{app: 7, db: 8, web: 23}
 c := &counts
 names := counts.keys()
 names.sort(|a, b| c[a] > c[b])    -- {'web', 'db', 'app'}
@@ -4870,7 +4870,7 @@ type Count struct:
     name str
     n    int
 
-cs := []Count{{name='db', n=8}, {name='app', n=7}, {name='web', n=23}}
+cs := []Count{{name: 'db', n: 8}, {name: 'app', n: 7}, {name: 'web', n: 23}}
 cs.sort_by_key(|c| c.n)        -- app, db, web
 cs.sort_by_key(|c| -c.n)       -- web, db, app
 cs.sort_by_key(|c| c.name)     -- app, db, web
@@ -4885,7 +4885,7 @@ d := dist(100, 100, 200, 200)
 Named arguments are required for named parameters:
 > _Planned Feature_
 ```cy
-d := dist(x0=10, x1=20, y0=30, y1=40)
+d := dist(x0: 10, x1: 20, y0: 30, y1: 40)
 ```
 
 ## Function templates.
@@ -4981,9 +4981,9 @@ type Pair[T Any, U Any]:
 fn second(x %T, p Pair[T, %U]) -> U:
     return p.b
 
-print(second(1, Pair[int, str]{a=1, b='x'}))    --> x
+print(second(1, Pair[int, str]{a: 1, b: 'x'}))    --> x
 ```
-The parts of the type that are already known must match the argument: `second(1, Pair[str, str]{a='a', b='x'})` reports 'Expected type `Pair[int, str]`, found `Pair[str, str]`.'
+The parts of the type that are already known must match the argument: `second(1, Pair[str, str]{a: 'a', b: 'x'})` reports 'Expected type `Pair[int, str]`, found `Pair[str, str]`.'
 
 A template parameter that is declared in a function type is inferred from the function that is passed. The parameter types and the return type of the function type are matched with those of the function:
 ```cy
@@ -5243,7 +5243,7 @@ a := 123
 -- Deinit `a`.
 a = 234
 
-b := Foo{a=123}
+b := Foo{a: 123}
 
 -- Deinit `b.a`.
 b.a = 234
@@ -5278,9 +5278,9 @@ type Matrix:
     data []float
 
 fn (&Matrix) copy() -> Matrix:
-    return {cols=self.cols, data=self.data.clone()}
+    return {cols: self.cols, data: self.data.clone()}
 
-a := Matrix{cols=2, data={1, 2, 3, 4}}
+a := Matrix{cols: 2, data: {1, 2, 3, 4}}
 b := a              -- shares `data`
 b.data[0] = 9
 print(a.data[0])    --> 9.0
@@ -5301,7 +5301,7 @@ type MyArray:
 fn (&MyArray) @copy() -> Self:
     new_buf := alloc(byte, self.len)
     c.memcpy(new_buf.ptr, self.ptr, self.len)
-    return {ptr=new_buf.ptr, len=self.len}
+    return {ptr: new_buf.ptr, len: self.len}
 ```
 
 A type that implements the `NoCopy` trait prevents implicit copying. Where a copy would be made from a variable or a member of one, the value is [moved](#moving) instead, and the variable cannot be used after that:
@@ -5311,7 +5311,7 @@ type Foo:
 
     a int
 
-f := Foo{a=123}
+f := Foo{a: 123}
 
 g := f            -- Moves `f` into `g`.
 print(f.a)
@@ -5320,10 +5320,10 @@ print(f.a)
 
 An `Array` can hold elements that are not copyable. The elements are moved into the array, read by borrow and deinitialized once:
 ```cy
-a := Array[Foo]{Foo{a=1}, Foo{a=2}}   -- A literal moves its elements.
-f := Foo{a=3}
+a := Array[Foo]{Foo{a: 1}, Foo{a: 2}}   -- A literal moves its elements.
+f := Foo{a: 3}
 a << f                                -- A variable is moved.
-a[0] = Foo{a=4}                       -- The old element is deinitialized.
+a[0] = Foo{a: 4}                       -- The old element is deinitialized.
 
 print(a[1].a)       --> 2
 r := &a[0]          -- Borrow an element.
@@ -5358,7 +5358,7 @@ type Foo:
     a int
 
 fn (&Foo) clone() -> Foo:
-    return {a=self.a}
+    return {a: self.a}
 ```
 
 ### Moving.
@@ -5395,7 +5395,7 @@ In this case, the `Array` value is moved into the `compute_sum` function, so the
 
 Printing only reads a value. So `print`, `eprint`, `log`, `str(x)` and interpolation borrow a value that cannot be copied instead of moving it:
 ```cy
-m := Map[str, int]{a=1}
+m := Map[str, int]{a: 1}
 print(m)              --> {'a': 1}
 print('%{m} %{m}')    --> {'a': 1} {'a': 1}
 m['b'] = 2            -- `m` is still here.
@@ -5411,7 +5411,7 @@ keep(&m, move m)          -- error
 keep(&h.m, move h.m)      -- error
 keep(&h.m, move h.k)      -- `h.k` is another field.
 p == rebuilt(move p)      -- error
-V{r=&m, o=move m}         -- error
+V{r: &m, o: move m}         -- error
 l.all.append(move l.cur)  -- the receiver borrows `l.all`, not `l.cur`.
 ```
 The error of the first call is 'Cannot move `m`: `m` is borrowed earlier in the same call or expression, and the borrow is alive until it ends. Clone it, or move it in a statement of its own.'
@@ -5511,7 +5511,7 @@ type Foo:
     a int
     b str
 
-f := Foo{a=123, b='abc'}
+f := Foo{a: 123, b: 'abc'}
 b := move f.b
 print(f.a)
 --> 123
@@ -5526,7 +5526,7 @@ type Outer:
     inner Inner
     x str
 
-o := Outer{inner=Inner{s='s', t='t'}, x='x'}
+o := Outer{inner: Inner{s: 's', t: 't'}, x: 'x'}
 s := move o.inner.s
 print(o.inner.t)     -- Ok. Sibling member is still alive.
 ```
@@ -5540,14 +5540,14 @@ type Pair:
     a Res
     b Res
 
-p := Pair{a=Res{name='a'}, b=Res{name='b'}}
+p := Pair{a: Res{name: 'a'}, b: Res{name: 'b'}}
 a := move p.a           -- Ok.
 n := move p.b.name
 --> error: Cannot move a member out of `Res`. The type has a custom `@deinit`.
 ```
 A partially moved value cannot be used as a whole. Copying it, borrowing it, or moving it is a compile error until it is reassigned (in the same block):
 ```cy
-f := Foo{a=123, b='abc'}
+f := Foo{a: 123, b: 'abc'}
 b := move f.b
 g := f
 --> error: Cannot copy a partially moved value.
@@ -5555,7 +5555,7 @@ peek(&f)
 --> error: Cannot borrow a partially moved value.
 h := move f
 --> error: Cannot move a partially moved value.
-f = Foo{a=1, b='x'}     -- Ok. `f` is whole again.
+f = Foo{a: 1, b: 'x'}     -- Ok. `f` is whole again.
 ```
 A member is moved out of the variable that owns the value. Through a borrow the value belongs to another variable, so its members stay where they are:
 ```cy
@@ -5565,14 +5565,14 @@ fn take(f &&Foo) -> str:
 ```
 Assigning to a moved member revives that member. The old value is not deinitialized since it belongs to its new owner. Once every member is alive again, the value can be used as a whole:
 ```cy
-f := Foo{a=123, b='abc'}
+f := Foo{a: 123, b: 'abc'}
 b := move f.b
 f.b = 'xyz'             -- Ok. `f.b` is alive again.
 h := move f             -- Ok. `f` is whole again.
 ```
 A member can only be revived in the block that declared the variable. This way the state at the end of the block is known without runtime flags:
 ```cy
-f := Foo{a=123, b='abc'}
+f := Foo{a: 123, b: 'abc'}
 b := move f.b
 if cond:
     f.b = 'xyz'
@@ -5628,7 +5628,7 @@ How long a borrow lives depends on where it is kept:
 
 A statement names the variable when the name is in its code, also in a nested block, a lambda or an interpolation (`'%{r}'`). A name in a comment, in the literal part of a string or after a `.` (`h.r` is a member) does not count. The declarations of the top level (functions, types, `const`, `global`, `use`) are not statements of the block for this.
 
-A local that another live local points into keeps its borrows for as long as that other local lives, even after its own last statement. This is the case for a borrow of the local (`hr := &h`) and for a value that holds a borrow of a place in it (`g := H{b=&w.x}` keeps `w`). Other locals of the block still end after their last statement. After `&&h` is passed to a function, `h` can hold a borrow of a place in any local, so every local of the block stays while `h` lives.
+A local that another live local points into keeps its borrows for as long as that other local lives, even after its own last statement. This is the case for a borrow of the local (`hr := &h`) and for a value that holds a borrow of a place in it (`g := H{b: &w.x}` keeps `w`). Other locals of the block still end after their last statement. After `&&h` is passed to a function, `h` can hold a borrow of a place in any local, so every local of the block stays while `h` lives.
 
 A local declared before a loop can get a borrow of another owner in the loop only when the loop names the local nowhere else. The borrow checker goes through a loop body only once, with the borrows that the locals hold when the loop begins. The next iteration would begin with the new borrow, and a statement before the assignment could copy it (`q = t`) or read it after the owner changed:
 ```cy
@@ -5647,7 +5647,7 @@ For the same reason, the loop cannot name the new owner outside the assignment. 
 
 A read of the owner counts as well (`for 0..xs.len() |i|: if xs[i].len() > 3: best = &xs[i]`), because the check cannot tell it from a change such as `xs[0] << v`. Iterate the list instead (`for xs |&x|: if x.len() > 3: best = x`), or keep the index.
 
-The loop can name the owner when the loop itself borrows it (the list of `for ys |&y|:`). The same holds for a `scope` or `&self` owner that the loop's list borrows (`for self.items |&it|`), and for the capture of a loop around it. A name in a comment, in the literal part of a string or as a field of a literal (`P{hit=1}`) never counts, neither for the local nor for the owner.
+The loop can name the owner when the loop itself borrows it (the list of `for ys |&y|:`). The same holds for a `scope` or `&self` owner that the loop's list borrows (`for self.items |&it|`), and for the capture of a loop around it. A name in a comment, in the literal part of a string or as a field of a literal (`P{hit: 1}`) never counts, neither for the local nor for the owner.
 
 Whether a borrow in a loop is a new one is decided like this:
 * A borrow stored in a field (`h.b = &s2[0]`) counts for the local that has the field.
@@ -5681,7 +5681,7 @@ A local that holds a borrow can be borrowed again for one statement. The new bor
 type Foo:
     xs []int
 
-f := Foo{xs={1, 2, 3}}
+f := Foo{xs: {1, 2, 3}}
 r := &&f
 r.xs.append(4)      -- Reborrows `f` through `r` for this statement.
 print(r.xs.len())   --> 4
@@ -5700,7 +5700,7 @@ fn (&H) get() -> int:
 fn read(b &^H) -> int:
     return b.n + b.get()
 
-h := ^H{n=5}
+h := ^H{n: 5}
 print(read(&h))   --> 10
 ```
 An index (`xs[0]`), `.?` and `.!` take only one `.*` on their own. For `lr &^[]int`, write `lr.*[0]`.
@@ -5801,7 +5801,7 @@ fn reset(v &&V) -> int:
     v.n = 5
     return 3
 
-v := V{n=1}
+v := V{n: 1}
 v.add(reset(&&v))
 --> error: Cannot borrow `v` exclusively while the receiver `v` is still borrowed in this expression, because that borrow would see the change. Assign the inner call to a local first.
 
@@ -5865,10 +5865,10 @@ An assignment first evaluates the indexes and keys of its place, then the right 
 type Conf:
     n int
 
-global C ^Conf = ^Conf{n=1}
+global C ^Conf = ^Conf{n: 1}
 
 fn reload() -> int:
-    C = ^Conf{n=100}
+    C = ^Conf{n: 100}
     return 7
 
 C.n = reload()
@@ -5884,7 +5884,7 @@ An assignment that destructs the old value needs exclusive access too. This is t
 
 A borrow of the place itself (`&x`, `&g.xs`) stays valid and reads the new value, and so does a borrow of a value that is not managed. The first assignment below conflicts, the other two do not:
 ```cy
-g := Foo{xs={1, 2, 3}}
+g := Foo{xs: {1, 2, 3}}
 s := &g.xs[0]
 g.xs = {7}
 --> error: This needs exclusive access to `g`, but another borrow of it is alive.
@@ -5908,13 +5908,13 @@ A value that contains an exclusive borrow (a struct with an `&&T` field, `?&&T`)
 type Holder:
     r &&Foo
 
-f := Foo{xs={1, 2, 3}}
-h := Holder{r=&&f}
+f := Foo{xs: {1, 2, 3}}
+h := Holder{r: &&f}
 print(f.xs.len())
 --> error: Cannot borrow `f` while an exclusive borrow of it is alive.
 h.r.grow()
 ```
-A call cannot get such a value together with a borrow of the same place either. `show(&f, Holder{r=&&f})` is an error like `show(&f, &&f)`. Borrows of different fields are allowed (`emit(Out{p=&&d.buf}, &d.name)`). One value cannot hold both borrows: 'Cannot keep an exclusive borrow and another borrow of the same place in one value.' It cannot hold two borrows of one variable either when the compiler cannot tell their places apart: `P{a=&xs[0], b=&&xs[i]}`, a borrow that an `if` expression selects, or the result of a `scope` call. Different fields and different constant indexes are allowed.
+A call cannot get such a value together with a borrow of the same place either. `show(&f, Holder{r: &&f})` is an error like `show(&f, &&f)`. Borrows of different fields are allowed (`emit(Out{p: &&d.buf}, &d.name)`). One value cannot hold both borrows: 'Cannot keep an exclusive borrow and another borrow of the same place in one value.' It cannot hold two borrows of one variable either when the compiler cannot tell their places apart: `P{a: &xs[0], b: &&xs[i]}`, a borrow that an `if` expression selects, or the result of a `scope` call. Different fields and different constant indexes are allowed.
 
 A shared borrow gives no exclusive access to what is behind it. An exclusive borrow that is read through a shared borrow (`b.*` of `b := &r`, `self.r` in a `&Holder` method) cannot be passed on as `&&T`: 'Cannot use an exclusive borrow that is read through a shared borrow.'
 
@@ -5961,7 +5961,7 @@ A `&Foo` receiver writes the fields that are not managed (`int`, `float`, `bool`
 
 A method call automatically attempts to obtain the borrow type that the method specifies:
 ```cy
-f := Foo{a=1}
+f := Foo{a: 1}
 f.mutate()
 -- Obtain borrow to `f`.
 ```
@@ -6003,7 +6003,7 @@ fn first_of(scope w &W) -> scope &int:
 Return the reference (`^H`) instead, and borrow from it at the caller.
 
 The rule follows the borrow through the locals of the function, the way the borrow checker follows its owner. The same compile error is reported for:
-* a struct local that holds the borrow (`b := B{p=&hr.next.?.xs[0]}`, then `return b.p`)
+* a struct local that holds the borrow (`b := B{p: &hr.next.?.xs[0]}`, then `return b.p`)
 * an optional local (`o := hr.next.?.opt()`, then `return o.?` or `return o ?else &hr.xs[0]`)
 * the capture of a loop or an unwrap over such a place (`for hr.next.?.xs |&x|: return x`, `while o |y|`, `case .one |p|`)
 * a branch of an `if` or `switch` expression
@@ -6053,8 +6053,8 @@ type FooIterator:
 
 fn (scope &FooArray) iterator() -> scope FooIterator:
     return {
-        rec = self,
-        idx = 0,
+        rec: self,
+        idx: 0,
     }
 ```
 
@@ -6064,19 +6064,19 @@ type Ref:
     p &int
 
 z := 1
-var r Ref = Ref{p=&z}
+var r Ref = Ref{p: &z}
 begin:
     y := 2
-    r = Ref{p=&y}
+    r = Ref{p: &y}
 --> error: `r` cannot outlive `y`.
 ```
 
 The same holds in these cases:
 * The value is wrapped in an option (`var o ?Ref`).
 * The value comes from an `if` or `switch` expression or a `?else` or `!else` default.
-* The value is assigned to a field or an element (`o.r = Ref{p=&y}`).
+* The value is assigned to a field or an element (`o.r = Ref{p: &y}`).
 
-A function cannot store a borrow of one of its own locals, or of another parameter, behind a parameter: `self.r = Ref{p=&y}` is the compile error 'The value behind `self` cannot outlive `y`.' Only a `scope` parameter can be stored there (`fn (&&Outer) set(scope p &int): self.v = View{a=p}`). The caller then checks every other borrow argument as if the `scope` argument were assigned to a field of it: `o.set(&z)` is the compile error '`o` cannot outlive `z`.' when `z` ends first.
+A function cannot store a borrow of one of its own locals, or of another parameter, behind a parameter: `self.r = Ref{p: &y}` is the compile error 'The value behind `self` cannot outlive `y`.' Only a `scope` parameter can be stored there (`fn (&&Outer) set(scope p &int): self.v = View{a: p}`). The caller then checks every other borrow argument as if the `scope` argument were assigned to a field of it: `o.set(&z)` is the compile error '`o` cannot outlive `z`.' when `z` ends first.
 
 A borrow that can come from one of several branches (`if (c) &y else &a[0]`) borrows from the owner of each branch, so `a` cannot be modified while the borrow is in use. This holds even when the borrow is stored in a field or an element, or passed as an argument: `f(if (c) &y else &a[0], &&a)` is a compile error.
 
@@ -6086,7 +6086,7 @@ A borrow of a place in a borrow container (`&&r`, `&r.p`) points into the contai
 
 A copy of a borrow that is read out of a container (`p = r.p`, `p = xs[i]`, `p = r.inner.p`, an option field `r.o`) borrows what the container borrows instead. It can outlive the container, but not the locals that the container borrows, and it keeps all of them borrowed.
 
-There is an exception: when the container can hold a borrow of a place in another borrow container (`H{b=&w.x}`, `h.b = &w.x`, or after `&&h` was taken), the copy cannot outlive the container. The same holds for a borrow of a place that is read through a borrow of the container (`&hr.b` of `hr := &h`), and for a copy of a container that holds a borrow of a place in another container (`r = h` of `h := H{b=&w.x}`).
+There is an exception: when the container can hold a borrow of a place in another borrow container (`H{b: &w.x}`, `h.b = &w.x`, or after `&&h` was taken), the copy cannot outlive the container. The same holds for a borrow of a place that is read through a borrow of the container (`&hr.b` of `hr := &h`), and for a copy of a container that holds a borrow of a place in another container (`r = h` of `h := H{b: &w.x}`).
 
 An unwrap capture of `if` and `while` (`if o |q|:`) borrows what the option borrows, like a `switch` capture: `r = q` compiles when `r` does not outlive that owner. A borrow of a capture of a value (`r = &q`) cannot leave the branch.
 
@@ -6105,9 +6105,9 @@ fn (sink Array[]) as_buffer() -> Buffer[T]:
     cap := self.cap()
     meta.consume(self)    -- `self` ends here without its `@deinit`.
     return {
-        base   = buf,
-        length = length,
-        header = cap,
+        base: buf,
+        length: length,
+        header: cap,
     }
 ```
 
@@ -6135,7 +6135,7 @@ type Res:
 fn (&Res) @deinit():
     log.write('deinit %{self.name}')   -- `log` is still alive.
 
-r := Res{name='r'}
+r := Res{name: 'r'}
 -- End of program: `r.@deinit()`, then `log.@deinit()`.
 ```
 Locals of a function are deinitialized when the function returns, before the program ends.
@@ -6143,7 +6143,7 @@ Locals of a function are deinitialized when the function returns, before the pro
 The globals of a module are deinitialized in the reverse order of their declarations, and a module is deinitialized before the modules that it uses. So a `@deinit` can use the globals that are declared before the one that holds the value:
 ```cy
 global closed []str = {}
-global conn Conn = Conn{name='db'}
+global conn Conn = Conn{name: 'db'}
 
 type Conn:
     name str
@@ -6186,7 +6186,7 @@ exclusivity enforcement:
 type H:
     xs []str
 
-global g ^H = ^H{xs={'a', 'b'}}
+global g ^H = ^H{xs: {'a', 'b'}}
 
 fn reset():
     g.xs = {}
@@ -6214,14 +6214,14 @@ What a record covers depends on the borrow:
   of the span.
 
 A borrow inside an argument is recorded as well:
-- A borrow that a struct literal or an option argument holds: `usew(W{p=&h.*})` for `type W: p &H`, `usew(W{p=h})`, and
+- A borrow that a struct literal or an option argument holds: `usew(W{p: &h.*})` for `type W: p &H`, `usew(W{p: h})`, and
   `useo(&h.*)` for `n ?&H`.
-- A borrow field read out of a struct literal: `useh(W{p=&h.*}.p)` for `n &H`.
+- A borrow field read out of a struct literal: `useh(W{p: &h.*}.p)` for `n &H`.
 - The borrows of a literal that an argument reaches in one of these ways:
-  - Through an element: `useh([1]W{W{p=&h.*}}[0].p)`. An index that is not a constant records every element.
-  - Through an option payload: `useh(O{o=&h.*}.o.?)`, `useh((?&H(&h.*)).?)`.
-  - Through a method receiver: `W{p=&h.*}.walk()`.
-  - Through a borrow that the literal holds: `take(&W{p=&h.*}.p.xs)` and `take(VS{sp=h.xs.span()}.sp[..])`.
+  - Through an element: `useh([1]W{W{p: &h.*}}[0].p)`. An index that is not a constant records every element.
+  - Through an option payload: `useh(O{o: &h.*}.o.?)`, `useh((?&H(&h.*)).?)`.
+  - Through a method receiver: `W{p: &h.*}.walk()`.
+  - Through a borrow that the literal holds: `take(&W{p: &h.*}.p.xs)` and `take(VS{sp: h.xs.span()}.sp[..])`.
 
 The argument of a `scope` parameter also records the references whose target it borrows. `r := first(&h.m.*)` records
 `h.m` while `first` runs, so a `first` that assigns `G.m` (the same field) panics. Otherwise the borrow that `first`
@@ -6235,22 +6235,22 @@ returns would point into the old target, which is freed when the statement ends.
 
 Some arguments are compile errors because the call could not record or check their borrows:
 - A struct literal is kept for the statement before its field is read in these cases:
-  - Its borrow field is read (`W{p=&h.m.*}.p`, `O{o=&h.m.*}.o.?`).
-  - It is a borrow receiver (`W{p=&h.m.*}.walk()`).
-  - A `&` reaches into it (`&W{p=&G.*}.p.xs`).
-  - It owns memory (`V{w=W{p=&h.m.*}, s='x'}.w`).
+  - Its borrow field is read (`W{p: &h.m.*}.p`, `O{o: &h.m.*}.o.?`).
+  - It is a borrow receiver (`W{p: &h.m.*}.walk()`).
+  - A `&` reaches into it (`&W{p: &G.*}.p.xs`).
+  - It owns memory (`V{w: W{p: &h.m.*}, s: 'x'}.w`).
 
   A borrow in such a literal through a reference that is not a local (`&h.m.*`, `&G.*`) is the compile error '`h.m.*`
   borrows a place behind a reference inside a value of which only a field is passed, so the call cannot check the borrow
   while it runs. Keep the reference in a local first (`n := ...`), then borrow through it.'
 - Recording a borrow through such a reference reads the reference before the call. A call that comes before the borrow
-  in the same value (`two(W2{k=swap(), p=&h.m.*})`) is therefore the compile error '`h.m.*` borrows a place behind a
+  in the same value (`two(W2{k: swap(), p: &h.m.*})`) is therefore the compile error '`h.m.*` borrows a place behind a
   reference, but an earlier call in the same argument could change that reference. Keep the reference in a local first
   (`n := ...`), then borrow through it.'
 - The value of an `if` or `switch` expression or of `?else` cannot be recorded when its branches borrow such places.
-  This applies to the value itself (`usew(if (c) W{p=&h.*} else W{p=h})`), to a field of it
-  (`useh((if (c) W{p=&h.*} else W{p=h}).p)`) and to the value as a borrow receiver
-  (`(if (c) W{p=&h.*} else W{p=h}).walk()`). They are the compile error 'An argument borrows `h.*` behind a reference
+  This applies to the value itself (`usew(if (c) W{p: &h.*} else W{p: h})`), to a field of it
+  (`useh((if (c) W{p: &h.*} else W{p: h}).p)`) and to the value as a borrow receiver
+  (`(if (c) W{p: &h.*} else W{p: h}).walk()`). They are the compile error 'An argument borrows `h.*` behind a reference
   through an `if` or `switch` expression, `?else` or `!else`. The call cannot check such a borrow while it runs. Keep
   the value in a local first (`w := ...`), then pass it.' A local records it (see below).
 
@@ -6261,14 +6261,14 @@ Some arguments are compile errors because the call could not record or check the
   key, so the borrow cannot be checked while it is used. Keep the reference in a local first (`n := ...`), then borrow
   through it.' With `n := g.m[s]`, `one(&n.xs.span()[0])` works.
 - Code of the program that runs after an element of a span was borrowed, but before the call starts, could change the
-  place. `two(&g.xs.span()[0], m[K{k=1}])` with a `hash` in `K` is the compile error 'A value borrows `g.xs` behind a
+  place. `two(&g.xs.span()[0], m[K{k: 1}])` with a `hash` in `K` is the compile error 'A value borrows `g.xs` behind a
   reference, but a later index or argument could change the place before the borrow is used. Compute that index or
   argument in a statement before this one.' What the code really changes does not matter. Besides a call of a function,
   the code that counts is listed [below](#code-that-can-change-a-borrowed-place).
 
 A loop over such a branch value records what its branches borrow while the loop runs
 (`for (if (c) hh.items() else hh2.items()) |it|:`, including through `[0..]`, `.span()`, `.?` or `[0].tags`). A field of
-a struct literal branch (`for (if (c) Wp{s=hh.items()} else ...).s |x|:`) is not recorded, a known limit.
+a struct literal branch (`for (if (c) Wp{s: hh.items()} else ...).s |x|:`) is not recorded, a known limit.
 
 These changes and borrows conflict with a record:
 - Assigning a value that owns memory to an overlapping place panics: `g = v`, `h.xs = v`, `h.m[k] = v`, `g.append(v)`.
@@ -6307,7 +6307,7 @@ panics. Copy the future out first (`fut := G[0]`) when the list can change. `tim
 `Fiber.resume`, `Fiber.cancel` and the waits of `os` (a command, stdin, `Trap.wait`) are such calls.
 
 These rules apply to borrows that a local or a statement keeps:
-- A borrow kept in a local (`r := &h.xs[0]`, `w := W{p=&h.xs[0]}`, `f := first(&h.xs)`, `w.p = &h.xs[0]`) is recorded
+- A borrow kept in a local (`r := &h.xs[0]`, `w := W{p: &h.xs[0]}`, `f := first(&h.xs)`, `w.p = &h.xs[0]`) is recorded
   until the last use of every local that borrows `h`, or until the block ends. The borrow checker ends the borrow at the
   same last use. A change before that panics:
   ```cy
@@ -6320,10 +6320,10 @@ These rules apply to borrows that a local or a statement keeps:
   would point to freed memory. Change it after the last use of that local.' After `print(r.len())`, `h2.xs = {'zz'}`
   works.
   - The temporaries of the statement are released after the record is made, so a temporary whose `@deinit` changes the
-    place (`r := &h.xs[idx(^T{id=1})]`) panics too. In a branch of an `if` or `switch` expression such a temporary is a
+    place (`r := &h.xs[idx(^T{id: 1})]`) panics too. In a branch of an `if` or `switch` expression such a temporary is a
     compile error: keep it in a local first.
   - A `return` of a borrow (`return &h.xs[t.n]` of `scope h ^H`) records the place while the function releases its
-    locals. A later call in the same `return` that could change the place (`return P{p=&h.xs[0], k=f(h)}`) is a compile
+    locals. A later call in the same `return` that could change the place (`return P{p: &h.xs[0], k: f(h)}`) is a compile
     error.
   - The record lives in the block that takes the borrow, so a local of an outer block cannot keep the borrow.
     `if c: r = &h.xs[1]` with `r` declared before the `if` is the compile error '`r` would keep a borrow of a place
@@ -6331,7 +6331,7 @@ These rules apply to borrows that a local or a statement keeps:
     this block for the borrow, or keep a reference (`^T`) instead of a borrow.'
 
     The same goes for an option or a struct of the outer block that takes the borrow (`out = r` of `var out ?&str`,
-    `w = W{p=r}`, `out = if (c) r else r`). A loop that walks a list of `^Node` keeps the cursor as a reference:
+    `w = W{p: r}`, `out = if (c) r else r`). A loop that walks a list of `^Node` keeps the cursor as a reference:
     `var cur ^Node = n`, then `cur = cur.next.?`, not `cur = &cur.next.?.*`.
   - The record of a `for` loop ends with the loop. When the loop is over a place behind a reference, a local declared
     before the loop cannot keep the capture or a part of the capture:
@@ -6360,7 +6360,7 @@ These rules apply to borrows that a local or a statement keeps:
     `1`, found `0`.' when it is `none`. The same goes for a global option (`r := &G.?`, then `G = none`) and an option
     of a function (`&m.cb.?`).
   - The record starts after the statement, so a later call or assignment of the same statement could change the place
-    first. `r, k := &h.xs[0], grow(h2)`, `r, h2.xs = &h.xs[0], {}` and `W{p=&h.xs[0], k=grow(h2)}` are the compile error
+    first. `r, k := &h.xs[0], grow(h2)`, `r, h2.xs = &h.xs[0], {}` and `W{p: &h.xs[0], k: grow(h2)}` are the compile error
     '`h.xs[0]` borrows a place behind a reference, but a later call or change in this statement could change the place
     before the local that keeps the borrow is checked. Take the borrow in a statement of its own, or after that call.'
     - A `scope` call that borrows such a place counts like the borrow: `r, k := first(&h), grow(h2)` is the same error.
@@ -6375,7 +6375,7 @@ These rules apply to borrows that a local or a statement keeps:
     statement before this one.'
     - The same goes for the value of an `if` or `switch` expression or of `?else`
       (`take(if (c) &h.xs[0] else first(&h), grow(h2))`), and for a borrow inside a struct argument
-      (`takep(P{p=&h.xs[0], k=1}, grow(h2))`).
+      (`takep(P{p: &h.xs[0], k: 1}, grow(h2))`).
     - A borrow `&h.xs[0]` as an argument by itself is taken after the other arguments, so it does not have this problem.
     - Any later call that can run code of the program counts, even one that does not change the place
       (`cmp(first(&h), first(&h2))`): keep the first result in a local first.
@@ -6395,14 +6395,14 @@ loop ends.
 #### Code that can change a borrowed place.
 Some expressions run code of the program although they do not look like a call of a function. After a borrow in the same
 statement they are compile errors as described above, because that code could change the borrowed place:
-- A map lookup with a key type that has its own `hash` or `==`: `m[K{k=1}]`.
+- A map lookup with a key type that has its own `hash` or `==`: `m[K{k: 1}]`.
 - An `@init`, `@index` or `@index_addr` of the program: `C(5)`, `c[0]`.
 - `==` of an option, a choice or a struct that holds a type with its own `==`: `a == b` of two `?U`.
 - `str(x)` of a type that implements `Display`, and a `Set[K]{...}` whose elements have their own `hash`.
 - A copy of a value that has its own `@copy`, or that holds such a value in a field, in the payload of an option, a
   choice or a result, or in an element of a `[N]T`. A copy of a reference or a list does not run `@copy`.
 
-Move the value to a statement before the borrow: `n := m[K{k=1}]`, then `two(&g.xs.span()[0], n)`.
+Move the value to a statement before the borrow: `n := m[K{k: 1}]`, then `two(&g.xs.span()[0], n)`.
 
 ### Cycle detection.
 When shared references form a reference cycle, it is a runtime error. The cycle is found when the program ends. The
@@ -6412,8 +6412,8 @@ an object still on the heap is kept alive by another one on the heap. The eval t
 type Node:
     next ?^Node
 
-a := ^Node{next=none}
-b := ^Node{next=a}
+a := ^Node{next: none}
+b := ^Node{next: a}
 a.next = b
 -- End of program: panic: Reference cycle: 2 heap objects are still alive after the program ended: `Node` x2. ...
 ```
@@ -7018,7 +7018,7 @@ type Found:
 fn scan(ports []int) -> []Found:
     var res []Found = {}
     for ports |p|:
-        res += Found{port=p, name='port %{p}'}
+        res += Found{port: p, name: 'port %{p}'}
     return res
 
 print(spawn scan({22, 80}).await()[1].name)    --> port 80
@@ -7049,12 +7049,12 @@ type Point:
     y int
 
 fn (&Point) @send(dst Thread) -> Point:
-    return Point{x = self.x, y = self.y}
+    return Point{x: self.x, y: self.y}
 
 fn sum(p Point) -> int:
     return p.x + p.y
 
-print(spawn sum(Point{x = 1, y = 2}).await())    --> 3
+print(spawn sum(Point{x: 1, y: 2}).await())    --> 3
 ```
 The method can send its fields with their own `@send` (`self.name.@send(dst)`).
 
@@ -7337,7 +7337,7 @@ fn (^Job) work(by int):
     suspend
     self.n += by
 
-job := ^Job{n=0}
+job := ^Job{n: 0}
 f := fiber Job.work(job, 2)
 _ = f.resume()
 print(job.n)               --> 2
@@ -7746,7 +7746,7 @@ fn query(conn &Conn) -> int:
     return 1
 
 fn session(id int):
-    conn := Conn{id = id}
+    conn := Conn{id: id}
     print('rows: %{query(&conn)}')
 
 f := fiber session(7)
@@ -7775,8 +7775,8 @@ fn (&Res) @deinit():
     print('not reached while cancelled')
 
 fn work():
-    a := ^Res{id = 1}
-    b := ^Res{id = 2}
+    a := ^Res{id: 1}
+    b := ^Res{id: 2}
 
 fn start():
     f := fiber work()
@@ -7844,7 +7844,7 @@ generator fn (^Bag) items() -> int:
     for 0..self.n |i|:
         yield i
 
-b := ^Bag{n=3}
+b := ^Bag{n: 3}
 for b.items() |v|:
     print(v)
 ```
@@ -8056,9 +8056,9 @@ Locals and parameters are variables as at runtime. A parameter can be assigned (
 
 A string at compile time has the methods of a string literal, `len()` and indexing, even as a `str` parameter (`s.len()`, `s[1]`). `str` methods written in Cyber, such as `'abc'.last()`, therefore work. A method that has no compile-time body, such as `s.upper()`, is the compile error '`str.upper` cannot run at compile time.' A local that holds a text literal (`s := 'abc'`) is a `str` once it is borrowed.
 
-A borrow works as at runtime. `read(&n)` and `bump(&&p)` borrow the local, and `incr(&&o.n)` and `incr(&&a[1])` borrow a field or an element of it. `r := &p` sees a value that is assigned to `p` later. `id(&P{x=3}).x` borrows a temporary that lives to the end of the statement. `&&K` of a constant `K` is the compile error 'Cannot exclusively borrow the constant `K`. ...', as at runtime.
+A borrow works as at runtime. `read(&n)` and `bump(&&p)` borrow the local, and `incr(&&o.n)` and `incr(&&a[1])` borrow a field or an element of it. `r := &p` sees a value that is assigned to `p` later. `id(&P{x: 3}).x` borrows a temporary that lives to the end of the statement. `&&K` of a constant `K` is the compile error 'Cannot exclusively borrow the constant `K`. ...', as at runtime.
 
-A span literal for a `[&]T` or `[&const]T` parameter (`sum({1, 2, 3})`) borrows a temporary vector of its elements. A span literal in a local (`var xs [&]int = {1, 2}`) lives as long as the block. Indexing a span out of range is a compile error. So is indexing a span built from its fields (`{base=&n, length=100}`), which could read past `n`. Assigning to a span element is not supported yet.
+A span literal for a `[&]T` or `[&const]T` parameter (`sum({1, 2, 3})`) borrows a temporary vector of its elements. A span literal in a local (`var xs [&]int = {1, 2}`) lives as long as the block. Indexing a span out of range is a compile error. So is indexing a span built from its fields (`{base: &n, length: 100}`), which could read past `n`. Assigning to a span element is not supported yet.
 
 A `Ptr[T]` is not dereferenced at compile time (`p.*`, `p.* = v`), because its memory is the compiler's. A pointer made from an integer (`as[Ptr[int]] 4096`) or with pointer arithmetic would read or write anywhere in that memory. A dereference is therefore the compile error 'Cannot dereference `Ptr[int]` at compile time.', even as the receiver of a `&self` or `&&self` method. The `Ptr` that a compile-time builtin returns for an element, as `type.info(S)` does for the fields of `S`, can be read.
 
@@ -8069,14 +8069,14 @@ Inline evaluation can create types. Currently, only structs can be created, with
 ```cy
 type MyType[T Any] const: 
     struct_t := type.info(T).!struct
-    fields := [struct_t.fields.len()]meta.StructField({name='', type=void, offset=0, state_offset=0})
+    fields := [struct_t.fields.len()]meta.StructField({name: '', type: void, offset: 0, state_offset: 0})
     for 0..struct_t.fields.len() |i|:
         field := struct_t.fields[i]
         fields[i] = {
-            name = 'myfield' + str(i),
-            type = field.type,
-            offset = 0,
-            state_offset = 0,
+            name: 'myfield' + str(i),
+            type: field.type,
+            offset: 0,
+            state_offset: 0,
         }
     return meta.new_struct(fields, {})
 
@@ -8084,7 +8084,7 @@ type Foo:
     a int
     b str
 
-v := MyType[Foo]{myfield0=1, myfield1='x'}
+v := MyType[Foo]{myfield0: 1, myfield1: 'x'}
 print(v.myfield1)    --> x
 ```
 A text literal is an `EvalStr` at compile-time and `str(i)` is a `str`. `+` joins the two into an `EvalStr`, which is a `str` where one is expected.
@@ -8096,9 +8096,9 @@ use meta
 const FlagNames = [_]str{'verbose', 'color', 'dry_run'}
 
 type Flags const:
-    fields := [FlagNames.len()]meta.StructField({name='', type=void, offset=0, state_offset=0})
+    fields := [FlagNames.len()]meta.StructField({name: '', type: void, offset: 0, state_offset: 0})
     for 0..FlagNames.len() |i|:
-        fields[i] = {name=FlagNames[i], type=bool, offset=0, state_offset=0}
+        fields[i] = {name: FlagNames[i], type: bool, offset: 0, state_offset: 0}
     return meta.new_struct(fields, {})
 
 fn (&Flags) enabled() -> []str:
@@ -8109,9 +8109,9 @@ fn (&Flags) enabled() -> []str:
     return names
 
 fn Flags::all_off() -> Flags:
-    return {verbose=false, color=false, dry_run=false}
+    return {verbose: false, color: false, dry_run: false}
 
-f := Flags{verbose=true, color=false, dry_run=true}
+f := Flags{verbose: true, color: false, dry_run: true}
 print(f.enabled())                     --> {'verbose', 'dry_run'}
 print(Flags.all_off().enabled().len()) --> 0
 ```
@@ -8223,7 +8223,7 @@ use cli
 use cy
 
 vm := cli.new_vm()
-res := vm.eval('eval', "use os\nos.cwd()!", {persist_main=true})
+res := vm.eval('eval', "use os\nos.cwd()!", {persist_main: true})
 print(vm.value_desc(res.val_t, res.value))
 --> `str` '/home/user/project'
 ```
@@ -8356,7 +8356,7 @@ fn (&IntMap[]) get(key K) -> int:
 fn my_hash(s str) -> int:
     return s.len()
 
-m := IntMap[str, my_hash]{slots={10, 20, 30}}
+m := IntMap[str, my_hash]{slots: {10, 20, 30}}
 print(m.get('ab'))    --> 30
 ```
 An `fnsym` is not a run-time value. A function parameter or return type of `fnsym` is a compile error that suggests a `const` template parameter or a function type `fn(K) -> int`.
@@ -8735,7 +8735,7 @@ pid := os.cmd({'python3', '-m', 'http.server', '8000'}).stdout_file('out.log').s
 The older `os.exec(args)` runs one program and returns its `ExecResult`, like `os.cmd(args).run_status()`. It panics when the program cannot be started or run to its end, as when its output is too big.
 
 ### Terminal colors.
-The `term` module styles text for a terminal. It has `term.red(text)`, `green`, `yellow`, `blue`, `gray`, `bold` and `dim`, and `term.style(text, {fg=.cyan, bg=.black, bold=true, dim=false, italic=false, underline=false})` for the rest. A style is written only when the output goes to a terminal that shows it. `cyber app.cy > out.txt` and a pipe therefore get plain text, as with Node's `util.styleText`.
+The `term` module styles text for a terminal. It has `term.red(text)`, `green`, `yellow`, `blue`, `gray`, `bold` and `dim`, and `term.style(text, {fg: .cyan, bg: .black, bold: true, dim: false, italic: false, underline: false})` for the rest. A style is written only when the output goes to a terminal that shows it. `cyber app.cy > out.txt` and a pipe therefore get plain text, as with Node's `util.styleText`.
 
 Environment variables can change this. `NO_COLOR` (set and not empty) turns colors off, and `FORCE_COLOR` (set, not empty and not `0`) turns them on (no-color.org). `TERM=dumb` turns them off. `NO_COLOR` is looked at first, then `FORCE_COLOR`, then `TERM`.
 
@@ -8744,7 +8744,7 @@ For text that goes to `eprint`, ask about stderr:
 use term
 
 print('%{term.green('ok')}  build')
-eprint(term.style('warning:', {fg=.yellow, bold=true}, .stderr) + ' the cache is old')
+eprint(term.style('warning:', {fg: .yellow, bold: true}, .stderr) + ' the cache is old')
 ```
 Each part of a style is turned off on its own (`\x1b[39m` ends the color, not everything), so a styled word can sit in a line of another style. On Windows the console is asked to take the codes.
 
@@ -9061,13 +9061,13 @@ while:
     os.cmd({'make'}).run() !else |err|:
         eprint('build failed: %{err}')
 ```
-- A batch ends when no change came for 50 ms (`{debounce=time.millis(200)}` changes this time). When the changes go on, it ends a second after its first change. So an editor that saves a file, or a build that writes many, gives one batch, not one wait for each write.
+- A batch ends when no change came for 50 ms (`{debounce: time.millis(200)}` changes this time). When the changes go on, it ends a second after its first change. So an editor that saves a file, or a build that writes many, gives one batch, not one wait for each write.
 - In a batch a path comes once, with what happened to it in the end. A file that was made and written is `created`. One that was removed and made again is `modified`. One that was made and removed is left out on Linux and Windows, but on macOS it may come as `removed`.
 - A rename is `removed` for the old path and `created` for the new one. So an editor that saves by writing a new file and renaming it over the old one gives `created` for the file, and maybe `removed` for its temporary file. To act on a save, take `created` and `modified` alike.
 - `path` is the watched path joined with the name under it (`src/lib/a.cy`), so it is relative when the watched path is. When the watched directory itself is removed, its own path comes as `removed`.
 - The kind `rescan` means that the system lost changes, because too many came at once. Look at the watched path again.
 - `w.wait(timeout)` returns `none` when nothing changed for `timeout`, and `w.try_wait()` returns what came without waiting. In a fiber only the fiber waits.
-- `{recursive=false}` watches the directory without those under it. A path that is a file watches that file only, and its changes carry the path as it was given.
+- `{recursive: false}` watches the directory without those under it. A path that is a file watches that file only, and its changes carry the path as it was given.
 - A watch stops when its `Watcher` goes away. Changes that came before `os.watch` are not reported. After the watched directory is removed or moved away, `wait()` waits on without end. Use `wait(timeout)` where that can happen.
 - The systems differ in the details:
   - When a directory is removed or moved, macOS and Windows may tell only of the directory, not of each path under it.
@@ -9087,12 +9087,12 @@ A whois server answers a line with text and closes:
 use net
 use time
 
-conn := net.connect('whois.iana.org', 43, {timeout=time.seconds(5)})!
+conn := net.connect('whois.iana.org', 43, {timeout: time.seconds(5)})!
 conn.write('example.com\r\n')!
 print(str(conn.read_all()!))
 ```
 
-`{timeout=...}` limits the time to connect, for all the addresses together. `conn.set_timeout(d)` limits each `read` and `write` after that. Both start as `none`, which waits as long as it takes.
+`{timeout: ...}` limits the time to connect, for all the addresses together. `conn.set_timeout(d)` limits each `read` and `write` after that. Both start as `none`, which waits as long as it takes.
 
 When a name has several addresses, each gets an even share of the time, but at least 2 seconds when there is that much, as in Go. An IPv6 address without a route thus leaves time for the IPv4 one.
 
@@ -9103,7 +9103,7 @@ The errors are those of `os.Error`: `HostNotFound`, `TimedOut`, `AddressInUse`, 
 
 An empty name is `error.InvalidArgument`.
 
-`net.resolve(host)` returns the addresses of a name as text (`{'127.0.0.1', '::1'}`), in the order of the system, which often puts IPv6 first. `net.resolve(host, {family=.ipv4})` keeps the addresses of one version (`net.Family`), and a name without one is `error.HostNotFound`.
+`net.resolve(host)` returns the addresses of a name as text (`{'127.0.0.1', '::1'}`), in the order of the system, which often puts IPv6 first. `net.resolve(host, {family: .ipv4})` keeps the addresses of one version (`net.Family`), and a name without one is `error.HostNotFound`.
 
 `net.listen(host, port)` returns a `net.Listener`. The host `'127.0.0.1'` takes connections from this computer alone, and port 0 picks a free port that `port()` tells. `accept()` waits for the next client as long as it takes. After `l.set_timeout(d)` it waits up to that time, and then it is `error.TimedOut`.
 
@@ -9185,7 +9185,7 @@ print(str(conn.read_all()!))
 ```
 - `listen_unix` makes the file of the socket. It fails with `error.AddressInUse` when the file is already there, even when an earlier server left it. Closing the listener leaves the file: remove it with `os.remove_file(path)` when the server is done.
 - A path is at most 103 bytes on macOS and 107 on Linux and Windows. A longer one is `error.NameTooLong`. A file that is not a socket is `error.ConnectionRefused`.
-- `net.connect_unix(path, {timeout=d})` limits the wait for a server whose queue of connections is full: Linux waits for a place, macOS refuses at once.
+- `net.connect_unix(path, {timeout: d})` limits the wait for a server whose queue of connections is full: Linux waits for a place, macOS refuses at once.
 
 `net.udp_bind(host, port)` returns a `net.UdpSocket` for UDP. `send_to(data, host, port)` sends one datagram. `recv_from(buf)` waits for one and returns a `net.Datagram`: its `size` in `buf` and the `host` and `port` that sent it. A socket that only sends and reads the answers binds port 0 of every address:
 ```cy
@@ -9252,7 +9252,7 @@ The `http` module sends HTTP and HTTPS requests. `http.get(url)` returns an `htt
 use http
 use time
 
-res := http.get('https://example.com', {timeout=time.seconds(10)})!
+res := http.get('https://example.com', {timeout: time.seconds(10)})!
 print('%{res.status} %{res.reason}')               --> 200 OK
 print(res.header('Content-Type') ?else '?')        --> text/html; charset=utf-8
 print(res.text()!.len())
@@ -9295,9 +9295,9 @@ type Check:
 
 fn check(url str, timeout time.Duration) -> Check:
     start := time.monotonic()
-    res := http.get(url, {timeout=timeout}) !else |err|:
-        return Check{url=url, took=time.monotonic() - start, status=0, reason=str(err)}
-    return Check{url=url, took=time.monotonic() - start, status=res.status, reason=res.reason}
+    res := http.get(url, {timeout: timeout}) !else |err|:
+        return Check{url: url, took: time.monotonic() - start, status: 0, reason: str(err)}
+    return Check{url: url, took: time.monotonic() - start, status: res.status, reason: res.reason}
 
 var tasks []Future[Check] = {}
 for urls |url|:
@@ -9323,15 +9323,15 @@ for tasks |task|:
 `http.request(method, url, opts)` sends another method, with `headers` and a `body`:
 ```cy
 res := http.request('POST', 'https://httpbin.org/post', {
-    headers = {'Content-Type'='application/json'},
-    body = '{"name": "cyber"}',
+    headers: {'Content-Type': 'application/json'},
+    body: '{"name": "cyber"}',
 })!
 ```
 
 `http.download(url, path, opts)` gets a large file without holding it in memory. The body goes to the file as it arrives, and `res.size` tells its bytes. Only the body of a 2xx response is written. Another status leaves the file alone and returns its body in `res.body`, as `get` does, so check `res.ok()`:
 ```cy
 fn fetch_data() -> !int:
-    res := http.download('https://example.com/data.zip', 'data.zip', {timeout=time.minutes(10)})!
+    res := http.download('https://example.com/data.zip', 'data.zip', {timeout: time.minutes(10)})!
     if !res.ok():
         eprint('%{res.status}: %{res.text()!}')
         return error.Failed
@@ -9360,9 +9360,9 @@ In `no_proxy` an address matches only an address or a block, not as the end of a
 `proxy` in the options names a proxy for the request instead, which takes every host, even `localhost`. `proxy=''` sends the request without a proxy:
 ```cy
 -- The proxy of the office, with a user: `@` and `:` in them are percent-encoded.
-res := http.get('https://example.com', {proxy='http://me%40corp:pa%3Ass@proxy.corp:3128'})!
+res := http.get('https://example.com', {proxy: 'http://me%40corp:pa%3Ass@proxy.corp:3128'})!
 -- Without the proxy of the environment.
-res2 := http.get('http://intranet.corp/', {proxy=''})!
+res2 := http.get('http://intranet.corp/', {proxy: ''})!
 ```
 A proxy is `http://host:port`, or `host:port` for short. Its user and password go in `Proxy-Authorization` without their percent-encoding. A proxy with TLS (`https://`) or SOCKS (`socks5://`) is `error.Unsupported`, and one that does not parse is `error.InvalidArgument`.
 
@@ -9383,15 +9383,15 @@ print(str.from_utf8(bytes)!)                        --> hello
 print(encoding.hex_encode([]byte{0xca, 0xfe}))      --> cafe
 print(encoding.hex_decode('CA FE')!.len())          --> 2
 ```
-`{url=true}` uses the URL-safe alphabet (`-` and `_` for `+` and `/`). `{pad=false}` leaves off the `=` at the end, as a JWT or a token in a URL has them. `hex_encode(data, {upper=true})` writes `A` to `F`, and `hex_decode` reads either case:
+`{url: true}` uses the URL-safe alphabet (`-` and `_` for `+` and `/`). `{pad: false}` leaves off the `=` at the end, as a JWT or a token in a URL has them. `hex_encode(data, {upper: true})` writes `A` to `F`, and `hex_decode` reads either case:
 ```cy
 use random
 use json
 
-token := encoding.base64_encode(random.secure_bytes(16), {url=true, pad=false})   -- 22 characters
+token := encoding.base64_encode(random.secure_bytes(16), {url: true, pad: false})   -- 22 characters
 -- The claims of a JSON web token, `header.claims.signature`, without checking its signature.
 parts := jwt.split('.')
-claims := json.parse(str.from_utf8(encoding.base64_decode(parts[1], {url=true})!)!)!
+claims := json.parse(str.from_utf8(encoding.base64_decode(parts[1], {url: true})!)!)!
 ```
 Decoding takes the text with or without the padding, and skips ASCII white space: space, tab, the line breaks `\n` and `\r`, and `\v` and `\f`. So base64 broken into lines (PEM, MIME) and hex with spaces between the bytes (`xxd -p`) decode as they are.
 
@@ -9468,7 +9468,7 @@ A `url.Query` holds the name and value pairs of a query string in their order, a
 var q url.Query = {}
 q.add('q', 'rock & roll')
 q.add('page', '2')
-link := url.Url{scheme='https', host='example.com', path='/search', query=q.text()}
+link := url.Url{scheme: 'https', host: 'example.com', path: '/search', query: q.text()}
 print(link)                           --> https://example.com/search?q=rock+%26+roll&page=2
 ```
 `url.encode_component(s)` encodes one part of a URL, such as a segment of a path, with `%20` for a space (JavaScript's `encodeURIComponent`). `url.decode_component(s)` reads `%XX` back.
@@ -9504,12 +9504,12 @@ print(json.stringify(toon.decode('tags[2]: a,b')!))   --> {"tags":["a","b"]}
 - An integer beyond `int` or a number beyond the `float` range parses as `number`, which keeps its JSON text without loss.
 - Any other number parses as `float`.
 
-`json.parse(src, json.ParseOptions{exact=true})` also keeps every number with a fraction or an exponent as `number`:
+`json.parse(src, json.ParseOptions{exact: true})` also keeps every number with a fraction or an exponent as `number`:
 ```cy
 v := json.parse('[9223372036854775808, 0.1000000000000000055511151231257827]')!
 print(json.stringify(v))            --> [9223372036854775808,0.1]
 print(v[0].kind())                  --> number
-x := json.parse('[0.1000000000000000055511151231257827, 1.50]', json.ParseOptions{exact=true})!
+x := json.parse('[0.1000000000000000055511151231257827, 1.50]', json.ParseOptions{exact: true})!
 print(json.stringify(x))            --> [0.1000000000000000055511151231257827,1.50]
 print(x[1].number_text().?)         --> 1.5
 ```
@@ -9597,12 +9597,12 @@ print(check('[1,'))         --> not JSON
 
 `toon.EncodeOptions` sets `indent` (2 by default) and `delim` (`.comma`, `.tab` or `.pipe`). `toon.encode(v)` returns `toon.EncodeError`: `error.Unicode` for a string that is not UTF-8 and `error.Range` for an `indent` below 1.
 
-`toon.decode(src)` checks declared lengths, table widths, indentation and duplicate keys. `toon.DecodeOptions{strict=false}` applies the spec's non-strict recoveries. Decoding returns `toon.Error`:
+`toon.decode(src)` checks declared lengths, table widths, indentation and duplicate keys. `toon.DecodeOptions{strict: false}` applies the spec's non-strict recoveries. Decoding returns `toon.Error`:
 - `error.Syntax` with a `json.Diag` (line and column).
 - `error.Unicode` for text that is not UTF-8.
 - `error.Range` when `indent` in `toon.DecodeOptions` is below 1.
 
-An unquoted token that matches the JSON number grammar is a number. `true`, `false` and `null` have their JSON meaning, and others are strings (`05` stays `"05"`). Numbers decode as `json.parse` reads them, and `toon.DecodeOptions{exact=true}` keeps them as text like `json.ParseOptions`. A `number` encodes in the canonical form of `json.fmt_number`.
+An unquoted token that matches the JSON number grammar is a number. `true`, `false` and `null` have their JSON meaning, and others are strings (`05` stays `"05"`). Numbers decode as `json.parse` reads them, and `toon.DecodeOptions{exact: true}` keeps them as text like `json.ParseOptions`. A `number` encodes in the canonical form of `json.fmt_number`.
 
 `toon.from_json(src)` and `toon.to_json(src)` convert text directly. `toon.from_json` and `toon.to_json` return `toon.Error` too, so the names match those of `json.parse`.
 
@@ -10285,7 +10285,7 @@ print(d.add_months(1)!.format())        --> 2024-02-29
 print(d.add_days(30)!.format())         --> 2024-03-01
 print(time.date(2024, 12, 25)! - d)     --> 329
 print(d.weekday())                      --> Weekday.wednesday
-print(d.iso_week())                     --> IsoWeek{year=2024, week=5}
+print(d.iso_week())                     --> IsoWeek{year: 2024, week: 5}
 print(d.at(9, 30, 0)!.format())         --> 2024-01-31T09:30:00Z
 ```
 Three calls make a value from its fields: `time.date(y, m, d)`, `time.datetime(y, mo, d, h, mi, s)` (UTC) and `time.datetime(y, mo, d, h, mi, s, nsec, offset)`. They return `error.Range` for a date that does not exist. So do the methods that move a value out of the years 1 to 9999. The operators `+` and `-` with a `Duration` panic instead, so use `add(d)` when the input is not trusted.
@@ -10515,7 +10515,7 @@ policy := retry.exponential(time.millis(100))   -- 100 ms, 200 ms, 400 ms, ...
     .jitter(0.2)                                -- each wait 80% to 120% of that, at random
     .times(5)                                   -- at most 5 retries after the first try
 
-res := retry.run(policy, |_| http.get(url, {timeout=time.seconds(3)}))!
+res := retry.run(policy, |_| http.get(url, {timeout: time.seconds(3)}))!
 ```
 A policy is a value. These functions make one:
 
@@ -10529,7 +10529,7 @@ A policy is a value. These functions make one:
 These return a copy with a limit or a change, and can be chained in any order:
 
 * `times(n)`: at most `n` retries after the first try. `times(0)` does not retry.
-* `up_to(d)`: no retry that would start later than `d` after the first try. It does not stop a try that is running, so bound each try with a timeout of its own (`http.get(url, {timeout=...})`).
+* `up_to(d)`: no retry that would start later than `d` after the first try. It does not stop a try that is running, so bound each try with a timeout of its own (`http.get(url, {timeout: ...})`).
 * `cap(d)`: no wait longer than `d` before jitter.
 * `jitter(f)`: each wait is made shorter or longer at random by up to the fraction `f` (`0.0` to `1.0`), so that clients that failed together do not retry together. For `fixed`, `f` is a fraction of the period. The random numbers come from the generator of the thread (`random.seed`).
 
@@ -10554,7 +10554,7 @@ print('%{text!} after %{tries.*} tries')
 ```
 `retry.run_if` tries again only after an error for which its last argument, `when`, returns `true`. Another error is returned at once. The error is of the set of the function, so you can write `.TimedOut` for `error.TimedOut`, and a name that the function does not return is a compile error. A named function for `when` takes that set as its parameter (`fn(err os.Error) -> bool` here), not `error`:
 ```cy
-conn := retry.run_if(policy, |_| net.connect(host, 43, {timeout=time.seconds(2)}), |err|)!:
+conn := retry.run_if(policy, |_| net.connect(host, 43, {timeout: time.seconds(2)}), |err|)!:
     return err == .TimedOut or err == .ConnectionRefused
 ```
 `retry.repeat` calls the function, and calls it again after each wait while it succeeds. It returns the first error, or nothing when the policy stops. So `times(n)` calls the function `n + 1` times:
@@ -10834,7 +10834,7 @@ type Vec2 cstruct:
     x float
     y float
 
-v := Vec2{x=30, y=40}
+v := Vec2{x: 30, y: 40}
 ptr := *v
 print(ptr.x)   --> 30.0
 ```
@@ -11444,7 +11444,7 @@ Modules to keep from an untrusted script include:
 * `meta`: `meta.load` reads a file at compile time under the directory of the main source. `deny_ffi` rejects `meta.load`.
 
 ### Denying raw pointers.
-A host that runs untrusted scripts can set `deny_raw_ptrs` in `CLEvalConfig` or `CLCompileConfig`. Any expression of a raw pointer type is then a compile error in every chunk that is not a standard module. The raw pointer types are `Ptr[T]`, `PtrSpan[T]` and an option of them. The error covers `as[Ptr[int]] 8`, `Ptr[int](8)`, `as[Ptr[int]] &x`, `alloc(int)` and `PtrSpan[int]{length=4}`, so a script cannot read or write an arbitrary address.
+A host that runs untrusted scripts can set `deny_raw_ptrs` in `CLEvalConfig` or `CLCompileConfig`. Any expression of a raw pointer type is then a compile error in every chunk that is not a standard module. The raw pointer types are `Ptr[T]`, `PtrSpan[T]` and an option of them. The error covers `as[Ptr[int]] 8`, `Ptr[int](8)`, `as[Ptr[int]] &x`, `alloc(int)` and `PtrSpan[int]{length: 4}`, so a script cannot read or write an arbitrary address.
 
 The standard modules are `core`, `meta`, `math`, `cy`, `c`, `io`, `test`, `time`, `json`, `peg`, `regex`, `toon`, `path`, `random`, `retry`, `encoding`, `hash`, `url`, `term`, `glob`, `csv`, `binary`, `compress` and `toml`.
 
@@ -11736,7 +11736,7 @@ A type or a function can be declared again too. What earlier inputs made keeps t
     | x int
     | y int
     |
-> sum(P{x=1, y=2})
+> sum(P{x: 1, y: 2})
 CompileError: Expected argument `P`, found `P`, when calling `fn sum(P) -> int`. The expected `P` is from an earlier input. `P` was declared again since. Declare or make again what has the earlier one.
 ```
 
@@ -11800,7 +11800,7 @@ A panic frees the values of the variables and globals. The variables are gone, a
 > type Foo:
     | a int
     |
-> f = Foo{a=123}
+> f = Foo{a: 123}
 > f.a
 `int` 123
 ```
@@ -11811,7 +11811,7 @@ A later input can declare a method, a type function, a constant or a function te
     | return self.a * 2
     |
 > fn Foo::make() -> Foo:
-    | return Foo{a=1}
+    | return Foo{a: 1}
     |
 > f.twice() + Foo.make().twice()
 `int` 248
@@ -11827,10 +11827,10 @@ A later input can declare a method, a type function, a constant or a function te
 Records, slices, maps and optionals are shown with their contents. Nesting stops after a few levels and long containers are cut short:
 ```bash
 > f
-`Foo` {a=123}
+`Foo` {a: 123}
 > []str{'a', 'b'}
 `[]str` {'a', 'b'}
-> Map[str, int]{a=1}
+> Map[str, int]{a: 1}
 `Map[str, int]` {'a': 1}
 > ?int(none)
 `?int` none
@@ -11922,7 +11922,7 @@ for nouns |n|:
 * Blocks are indented by 4 spaces. Tabs and other widths are converted.
 * A line inside open brackets is indented 4 spaces from the line that opened the bracket. A line that starts with the closing bracket lines up with it. Other continuation lines, such as the right side of an operator, keep their indentation relative to the statement.
 * Binary operators, `:=`, `->`, `=>` and assignments have one space on each side. Unary operators have none after them. An operator inside a range bound is kept as written: `a[i..i+n]`.
-* `=` of a literal field has one space on each side like an assignment: `Vec2{x=1}` becomes `Vec2{x = 1}`. `=` inside an attribute is kept as written: `#[extern='puts']` stays.
+* A field default has one space on each side of `=` like an assignment: `x int=0` becomes `x int = 0`. `=` inside an attribute is kept as written: `#[extern='puts']` stays.
 * There is no space inside brackets and none before `,` and `:`. There is one space after `,` and `:`.
 * There is no space around `::`: `fn Email :: parse(s str)` becomes `fn Email::parse(s str)`.
 * Any other run of spaces becomes one space, so columns that were aligned by hand are not kept. The gap before a trailing comment is kept.

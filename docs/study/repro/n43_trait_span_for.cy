@@ -17,5 +17,5 @@ fn viadyn(d ^Dyn[Fst], h2 ^H3):
         h2.xs = {'zz'}
         print(x.len())
 
-h := ^H3{xs={'a'.repeat(30), 'b'.repeat(30)}}
+h := ^H3{xs: {'a'.repeat(30), 'b'.repeat(30)}}
 viadyn(h, h)

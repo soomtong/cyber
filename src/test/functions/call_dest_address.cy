@@ -15,16 +15,16 @@ fn (&Guard) @deinit():
     self.p.a = 100
 
 fn f(p &S) -> S:
-    g := Guard{p=p}
-    return S{a=8, b=9}
+    g := Guard{p: p}
+    return S{a: 8, b: 9}
 
-s := S{a=1, b=2}
+s := S{a: 1, b: 2}
 s = f(&s)
 test.eq(s.a, 8)
 test.eq(s.b, 9)
 
 fn inner() -> int:
-    t := S{a=1, b=2}
+    t := S{a: 1, b: 2}
     t = f(&t)
     return t.a * 10 + t.b
 

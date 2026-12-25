@@ -6,7 +6,7 @@ type H:
 fn run():
     y := 5
     a := Array[int]{1, 2}
-    var h H = H{a=&y, b=&y}
+    var h H = H{a: &y, b: &y}
     hr := &h
     h.b = &a[0]
     a << 4

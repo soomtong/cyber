@@ -12,7 +12,7 @@ fn pick(scope hr &H) -> scope &str:
         t = &s
     return q
 
-h := H{xs={'a'.repeat(30)}}
+h := H{xs: {'a'.repeat(30)}}
 print(pick(&h).*)
 
 --cytest: error

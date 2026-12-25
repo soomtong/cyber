@@ -13,10 +13,10 @@ type K:
 fn run():
     y := 5
     a := Array[int]{1, 2}
-    var w W = W{x=42, q=&y}
-    var g G = G{p=none}
+    var w W = W{x: 42, q: &y}
+    var g G = G{p: none}
     g.p = &w
-    var k K = K{p=none}
+    var k K = K{p: none}
     k.p = &g
     w.q = &a[0]
     print(w.x)

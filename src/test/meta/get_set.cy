@@ -10,7 +10,7 @@ fn (&Foo) @get(%name EvalStr) -> int:
 fn (&&Foo) @set(%name EvalStr, value int):
     self.data[name] = value
 
-f := Foo{a=123, data={}}
+f := Foo{a: 123, data: {}}
 
 -- @set was not called when initializing `Foo`.
 test.eq(false, f.data.contains('a'))

@@ -50,7 +50,7 @@ fn Big::of(n int) -> Big:
         limbs += rest % LimbBase
         rest /= LimbBase
         if rest == 0:
-            return {limbs=limbs}
+            return {limbs: limbs}
 
 -- Long multiplication. A limb times a limb, plus a limb and a carry, stays below 2 * 10^18.
 fn (&Big) times(other &Big) -> Big:
@@ -66,20 +66,20 @@ fn (&Big) times(other &Big) -> Big:
         limbs[i + other.limbs.len()] += carry
     while limbs.len() > 1 and limbs.last() == 0:
         _ = limbs.pop()
-    return {limbs=limbs}
+    return {limbs: limbs}
 
 fn (&Big) text() -> str:
     -- The highest limb as it is, each lower one with its leading zeros.
     var parts []str = {str(self.limbs.last())}
     for 1..self.limbs.len() |i|:
-        parts += self.limbs[self.limbs.len() - 1 - i].fmt(.dec, {pad='0', width=9})
+        parts += self.limbs[self.limbs.len() - 1 - i].fmt(.dec, {pad: '0', width: 9})
     return parts.join('')
 
 fn (&Big) digit_count() -> int:
     return str(self).len()
 
 fn grouped(n int) -> str:
-    return n.fmt(.dec, {sep=','})
+    return n.fmt(.dec, {sep: ','})
 
 -- `1 squaring`, `3 squarings`.
 fn times_text(n int, word str) -> str:

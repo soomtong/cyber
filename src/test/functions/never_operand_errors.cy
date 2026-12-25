@@ -4,7 +4,7 @@ use cy
 use test
 
 fn run(vm &cy.VM, src str) -> str:
-    res := vm.eval('eval', src, {persist_main=true})
+    res := vm.eval('eval', src, {persist_main: true})
     if res.code == cy.Success:
         return vm.value_desc(res.val_t, res.value)
     summary := vm.compile_error_summary()
@@ -48,7 +48,7 @@ type U cunion:
     case b float
 type H:
     u U
-h := H{u=U.a(1)}
+h := H{u: U.a(1)}
 _ = h == h
 """))
 

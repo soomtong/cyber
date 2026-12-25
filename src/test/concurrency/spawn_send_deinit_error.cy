@@ -5,7 +5,7 @@ fn (&Res) @deinit():
     pass
 
 fn mk() -> []Res:
-    return {Res{name='a'}}
+    return {Res{name: 'a'}}
 
 _ = spawn mk()
 

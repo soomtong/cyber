@@ -1,6 +1,6 @@
 use test
 
-s := S{a=123}
+s := S{a: 123}
 test.eq(123, s.foo())
 s.foo()
 

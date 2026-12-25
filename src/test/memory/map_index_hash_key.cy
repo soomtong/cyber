@@ -21,10 +21,10 @@ type V:
     in   ^Map[K, int]
 
 fn k(id int) -> K:
-    return K{id=id}
+    return K{id: id}
 
 fn v(n int) -> V:
-    return V{n=n, name='v%{n}', xs={n}, in=^Map[K, int]{}}
+    return V{n: n, name: 'v%{n}', xs: {n}, in: ^Map[K, int]{}}
 
 type H:
     with NoCopy
@@ -40,7 +40,7 @@ fn (&V) sum() -> int:
 fn first(scope m &H) -> scope &V:
     return &m.m[k(1)]
 
-global g H = {m={}}
+global g H = {m: {}}
 
 fn size_of_g() -> int:
     return g.m.size()
@@ -79,9 +79,9 @@ fn check(h &&H):
     t.eq(h.m[k(4)].xs, {4, 8})
     t.eq(if (h.m[k(1)].n > 3) h.m[k(1)].name else h.m[k(2)].name, 'xv3')
 
-l := H{m={}}
+l := H{m: {}}
 check(&&l)
-r := ^H{m={}}
+r := ^H{m: {}}
 check(&&r.*)
 r.m[k(1)].n = 1
 r.m[k(1)].xs.append(size_of_g())
@@ -97,11 +97,11 @@ g.m[k(2)].n = grow()
 t.eq(g.m[k(1)].xs, {1, 1, 32})
 t.eq(g.m[k(2)].n, 32)
 
-rk := ^K{id=3}
+rk := ^K{id: 3}
 refs := Map[^K, ^V]{}
-refs[rk] = ^V{n=1, name='r', xs={}, in=^Map[K, int]{}}
+refs[rk] = ^V{n: 1, name: 'r', xs: {}, in: ^Map[K, int]{}}
 refs[rk].n += 1
-refs.get_or_put(rk, ^V{n=9, name='s', xs={}, in=^Map[K, int]{}}).n += 1
+refs.get_or_put(rk, ^V{n: 9, name: 's', xs: {}, in: ^Map[K, int]{}}).n += 1
 t.eq(refs[rk].n, 3)
 byid := Map[int, V]{}
 byid.get_or_put(1, v(1)).n += 1

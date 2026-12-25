@@ -8,7 +8,7 @@ type Sq:
 fn (&Sq) area() -> float:
     return self.s * self.s
 
-var a ^Dyn[Shape] = ^Sq{s=1}
+var a ^Dyn[Shape] = ^Sq{s: 1}
 m := Map[str, ^Dyn[Shape]]{}
 m['a'] = a
 print(m == m)

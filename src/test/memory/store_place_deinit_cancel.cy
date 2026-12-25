@@ -13,7 +13,7 @@ type E:
 fn key(i int) -> str:
     return 'a%{i}'
 fn mkd(n int) -> D:
-    return D{n=n}
+    return D{n: n}
 
 global M Map[str, E] = {}
 global L Map[str, []D] = {}
@@ -25,9 +25,9 @@ fn elem():
 fn target():
     Q[key(1)].* = mkd(4)
 
-M['a1'] = E{d=mkd(5), v=0}
+M['a1'] = E{d: mkd(5), v: 0}
 L['a1'] = {mkd(6)}
-Q['a1'] = ^D{n=7}
+Q['a1'] = ^D{n: 7}
 M['a1'].d.n = 1
 L['a1'][0].n = 1
 Q['a1'].n = 1

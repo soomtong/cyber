@@ -4,7 +4,7 @@ type P:
 fn (&P) total() -> int:
     return self.gamma
 
-p := P{gamma=1}
+p := P{gamma: 1}
 pr := &p
 pr.gama = 3
 

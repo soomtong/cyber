@@ -7,7 +7,7 @@ type R struct:
 fn take(r R) -> int:
     return r.id
 
-a := R{id=1}
+a := R{id: 1}
 while take(a) == 2:
     break
 

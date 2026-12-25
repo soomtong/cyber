@@ -7,7 +7,7 @@ type W:
     p &str
 type WS:
     p [&]str
-fn mk(s str) -> ^E: return ^E{xs={s + 'aaaaaaaaaaaaaaaaaaaaaaaa', s + 'bbbbbbbbbbbbbbbbbbbbbbbb'}}
+fn mk(s str) -> ^E: return ^E{xs: {s + 'aaaaaaaaaaaaaaaaaaaaaaaa', s + 'bbbbbbbbbbbbbbbbbbbbbbbb'}}
 fn swap(p &&^E) -> int:
     p.* = mk('n')
     return 0

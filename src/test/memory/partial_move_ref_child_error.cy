@@ -1,7 +1,7 @@
 type Foo:
     a int
 
-foo := ^Foo{a=123}
+foo := ^Foo{a: 123}
 
 a := move foo.a
 

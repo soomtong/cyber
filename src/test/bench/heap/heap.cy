@@ -7,7 +7,7 @@ type Heap:
     nodes Array[Node]
 
 fn Heap::@init() -> Heap:
-    return {nodes={}}
+    return {nodes: {}}
 
 fn (&&Heap) insert(n Node):
     pos := self.nodes.len()
@@ -56,7 +56,7 @@ fn (&&Heap) pop() -> Node:
 fn run() -> str:
     h := Heap()
     for 1..20000 |i|:
-        h.insert(Node{value=i})
+        h.insert(Node{value: i})
     sum := 0
     for 1..20000:
         sum += h.pop().value

@@ -6,10 +6,10 @@ type Table:
     rows []It
 
 fn (&&Table) put(src &It, i int):
-    self.rows[i] = It{s='junk'.concat('!')}
+    self.rows[i] = It{s: 'junk'.concat('!')}
     print(src.s)
 
-t := Table{rows={It{s='a'.concat('!')}, It{s='b'.concat('!')}}}
+t := Table{rows: {It{s: 'a'.concat('!')}, It{s: 'b'.concat('!')}}}
 rows := t.rows
 t.put(&rows[1], 0)
 t.put(&rows[1], 1)
@@ -19,7 +19,7 @@ t.put(&rows[1], 1)
 --
 --[trace]
 --@MainPath():9:5 Table.put:
---    self.rows[i] = It{s='junk'.concat('!')}
+--    self.rows[i] = It{s: 'junk'.concat('!')}
 --    ^
 --@MainPath():15:1 main:
 --t.put(&rows[1], 1)

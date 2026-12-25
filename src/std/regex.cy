@@ -172,7 +172,7 @@ fn compile(pattern str, diag &&Diag) -> Error!Regex:
     if !str.is_utf8(pattern.span()):
         diag.msg = 'The pattern is not valid UTF-8.'
         return error.Syntax
-    b := Builder{src=pattern}
+    b := Builder{src: pattern}
     root := b.parse_alt() !else |err|:
         diag.msg = b.msg
         diag.pos = b.err_pos
@@ -189,7 +189,7 @@ fn compile(pattern str, diag &&Diag) -> Error!Regex:
         diag.msg = 'The pattern is too big: its %{b.names.len() - 1} groups and %{b.pc()} instructions need more than %{MaxSlotTable} capture slots. Use fewer groups, or write `(?:...)` for a group that needs no capture.'
         diag.pos = 0
         return error.TooBig
-    return Regex{prog=b.assemble(), names=b.names, source=pattern}
+    return Regex{prog: b.assemble(), names: b.names, source: pattern}
 
 --| Returns `s` with every character that has a meaning in a pattern escaped, so that it matches itself.
 fn escape(s str) -> str:
@@ -237,7 +237,7 @@ fn (&Regex) find(s str, start int) -> ?Match:
     var work []int = {}
     if !exec(self.prog.span(), s, start, false, slots.span(), work.span()):
         return none
-    return Match{start=slots[0], end=slots[1], text=s[slots[0]..slots[1]]}
+    return Match{start: slots[0], end: slots[1], text: s[slots[0]..slots[1]]}
 
 --| Returns every match in `s` from left to right. The matches do not overlap. An empty match that touches the end
 --| of the match before it is left out.
@@ -254,7 +254,7 @@ fn (&Regex) find_all(s str) -> []Match:
             -- Search again past the next code point.
             skip = true
             continue
-        res.append(Match{start=slots[0], end=slots[1], text=s[slots[0]..slots[1]]})
+        res.append(Match{start: slots[0], end: slots[1], text: s[slots[0]..slots[1]]})
         last_end = slots[1]
         at = slots[1]
     return res
@@ -269,7 +269,7 @@ fn (&Regex) captures(s str, start int) -> ?Captures:
     var work []int = {}
     if !exec(self.prog.span(), s, start, false, slots.span(), work.span()):
         return none
-    return Captures{hay=s, slots=slots, names=self.names}
+    return Captures{hay: s, slots: slots, names: self.names}
 
 --| Returns the groups of every match in `s`, see `find_all`.
 fn (&Regex) captures_all(s str) -> []Captures:
@@ -288,7 +288,7 @@ fn (&Regex) captures_all(s str) -> []Captures:
             continue
         last_end = slots[1]
         at = slots[1]
-        res.append(Captures{hay=s, slots=slots, names=self.names})
+        res.append(Captures{hay: s, slots: slots, names: self.names})
     return res
 
 --| Returns `s` with the leftmost match replaced by `repl`, see `replace_all`.
@@ -393,7 +393,7 @@ fn (&Captures) get(i int) -> ?Match:
     end := self.slots[i * 2 + 1]
     if start < 0 or end < 0:
         return none
-    return Match{start=start, end=end, text=self.hay[start..end]}
+    return Match{start: start, end: end, text: self.hay[start..end]}
 
 --| Returns the group named `name`, or `none` when it did not take part in the match or does not exist.
 fn (&Captures) get(name str) -> ?Match:
@@ -621,7 +621,7 @@ fn (&&Builder) join(kind int, items []int) -> Error!int:
             empty = empty and self.nodes[n].empty
         else:
             empty = empty or self.nodes[n].empty
-    return self.add(Node{kind=kind, a=start, b=items.len(), depth=depth + 1, empty=empty})
+    return self.add(Node{kind: kind, a: start, b: items.len(), depth: depth + 1, empty: empty})
 
 -- alt := cat ('|' cat)*. Stops at `)` and at the end.
 fn (&&Builder) parse_alt() -> Error!int:
@@ -660,7 +660,7 @@ fn (&&Builder) parse_cat() -> Error!int:
                 break
         items.append(node)
     if items.len() == 0:
-        return self.add(Node{kind=NEmpty, empty=true})
+        return self.add(Node{kind: NEmpty, empty: true})
     if items.len() == 1:
         return items[0]
     return self.join(NCat, items)
@@ -717,10 +717,10 @@ fn (&&Builder) parse_repeat(child int) -> Error!int:
     if greedy:
         g = 1
     cn := self.nodes[child]
-    return self.add(Node{kind=NRepeat, a=child, b=min, c=max, d=g, depth=cn.depth + 1, empty=min == 0 or cn.empty})
+    return self.add(Node{kind: NRepeat, a: child, b: min, c: max, d: g, depth: cn.depth + 1, empty: min == 0 or cn.empty})
 
 fn (&&Builder) assertion(kind int) -> Error!int:
-    return self.add(Node{kind=NAssert, a=kind, empty=true})
+    return self.add(Node{kind: NAssert, a: kind, empty: true})
 
 -- Returns a node, or -1 for `(?flags)`.
 fn (&&Builder) parse_atom() -> Error!int:
@@ -737,7 +737,7 @@ fn (&&Builder) parse_atom() -> Error!int:
             nl := 0
             if self.has(FlagS):
                 nl = 1
-            return self.add(Node{kind=NAny, a=nl})
+            return self.add(Node{kind: NAny, a: nl})
         case '^':
             self.pos += 1
             if self.has(FlagM):
@@ -758,7 +758,7 @@ fn (&&Builder) literal(cp int) -> Error!int:
         self.ops = {}
         self.leaf(SetRange, cp, cp)
         return self.finish_set(true)
-    return self.add(Node{kind=NChar, a=cp})
+    return self.add(Node{kind: NChar, a: cp})
 
 fn (&&Builder) leaf(op int, a int, b int):
     self.ops.append(op)
@@ -780,7 +780,7 @@ fn (&&Builder) finish_set(fold bool) -> Error!int:
     self.sets.append(ops.span())
     self.sets[off] = set_ascii(self.sets.span(), off, 0)
     self.sets[off + 1] = set_ascii(self.sets.span(), off, 1)
-    return self.add(Node{kind=NSet, a=off})
+    return self.add(Node{kind: NSet, a: off})
 
 fn (&&Builder) parse_group() -> Error!int:
     open := self.pos
@@ -829,7 +829,7 @@ fn (&&Builder) parse_group() -> Error!int:
     if group == -1:
         return child
     cn := self.nodes[child]
-    return self.add(Node{kind=NGroup, a=child, b=group, depth=cn.depth + 1, empty=cn.empty})
+    return self.add(Node{kind: NGroup, a: child, b: group, depth: cn.depth + 1, empty: cn.empty})
 
 fn (&&Builder) parse_name() -> Error!str:
     start := self.pos

@@ -26,7 +26,7 @@ fn addp(p &P, n int):
     p.x += n
 
 fn work(total &int) -> !void:
-    p := P{x = 0, y = 0}
+    p := P{x: 0, y: 0}
     scope |s|:
         s.start(add, {total, 1})
         s.start(addp, {&p, 5})

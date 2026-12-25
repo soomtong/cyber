@@ -27,7 +27,7 @@ fn opt() -> ?FsError:
 
 test.eq(opt().?, error.PermissionDenied)
 
-r := Rec{err=.PermissionDenied}
+r := Rec{err: .PermissionDenied}
 test.eq(r.err, error.PermissionDenied)
 
 -- `case .X` on a value of a set, also in a `switch` expression.

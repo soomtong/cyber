@@ -21,19 +21,19 @@ type Network:
     max_len int
 
 const Networks = [13]Network{
-    {name='American Express', low=34, high=34, min_len=15, max_len=15},
-    {name='American Express', low=37, high=37, min_len=15, max_len=15},
-    {name='Diners Club', low=300, high=305, min_len=14, max_len=19},
-    {name='Diners Club', low=36, high=36, min_len=14, max_len=19},
-    {name='Diners Club', low=38, high=39, min_len=14, max_len=19},
-    {name='JCB', low=3528, high=3589, min_len=16, max_len=19},
-    {name='Visa', low=4, high=4, min_len=13, max_len=19},
-    {name='Mastercard', low=51, high=55, min_len=16, max_len=16},
-    {name='Mastercard', low=2221, high=2720, min_len=16, max_len=16},
-    {name='Discover', low=6011, high=6011, min_len=16, max_len=19},
-    {name='Discover', low=644, high=649, min_len=16, max_len=19},
-    {name='Discover', low=65, high=65, min_len=16, max_len=19},
-    {name='UnionPay', low=62, high=62, min_len=16, max_len=19},
+    {name: 'American Express', low: 34, high: 34, min_len: 15, max_len: 15},
+    {name: 'American Express', low: 37, high: 37, min_len: 15, max_len: 15},
+    {name: 'Diners Club', low: 300, high: 305, min_len: 14, max_len: 19},
+    {name: 'Diners Club', low: 36, high: 36, min_len: 14, max_len: 19},
+    {name: 'Diners Club', low: 38, high: 39, min_len: 14, max_len: 19},
+    {name: 'JCB', low: 3528, high: 3589, min_len: 16, max_len: 19},
+    {name: 'Visa', low: 4, high: 4, min_len: 13, max_len: 19},
+    {name: 'Mastercard', low: 51, high: 55, min_len: 16, max_len: 16},
+    {name: 'Mastercard', low: 2221, high: 2720, min_len: 16, max_len: 16},
+    {name: 'Discover', low: 6011, high: 6011, min_len: 16, max_len: 19},
+    {name: 'Discover', low: 644, high: 649, min_len: 16, max_len: 19},
+    {name: 'Discover', low: 65, high: 65, min_len: 16, max_len: 19},
+    {name: 'UnionPay', low: 62, high: 62, min_len: 16, max_len: 19},
 }
 
 -- The digits of `text` without the spaces and dashes between them, or `none` after saying what is wrong with it.

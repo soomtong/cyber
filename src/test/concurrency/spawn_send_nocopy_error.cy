@@ -5,7 +5,7 @@ type Res:
 fn take(r Res) -> int:
     return 1
 
-_ = spawn take(Res{name='a'})
+_ = spawn take(Res{name: 'a'})
 
 --cytest: error
 --CompileError: Expected sendable: `Res`. `spawn` copies its arguments and its result to the other thread, which takes values without references, `str`, and slices, options and structs of those. A `NoCopy` struct or one with `@deinit` needs a method `@send(dst Thread) -> Self`; a box `^T` cannot be sent yet.
@@ -19,6 +19,6 @@ _ = spawn take(Res{name='a'})
 --        ^~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `@spawn[<FuncSig>]` here:
 --@MainPath():8:5:
---_ = spawn take(Res{name='a'})
---    ^~~~~~~~~~~~~~~~~~~~~~~~~
+--_ = spawn take(Res{name: 'a'})
+--    ^~~~~~~~~~~~~~~~~~~~~~~~~~
 --

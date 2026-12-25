@@ -8,7 +8,7 @@ fn (&Foo) @deinit():
     deinit = true
 
 fn foo() -> void:
-    local := Foo{a=123}
+    local := Foo{a: 123}
 
 test.eq(false, deinit)
 foo()

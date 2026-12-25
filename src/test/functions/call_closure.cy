@@ -54,7 +54,7 @@ type Foo:
     a int
 type Fn4 = fn() -> int
 f5 := fn() -> Func[Fn4]:
-    a := ^Foo{a=123}
+    a := ^Foo{a: 123}
     return |_| a.a
 fn4 := f5()
 t.eq(123, fn4())

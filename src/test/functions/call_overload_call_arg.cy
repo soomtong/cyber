@@ -48,10 +48,10 @@ fn m(x ?int) -> int:
     return 0
 a := 1
 b := 2
-w := View{a=&a, n=0}
+w := View{a: &a, n: 0}
 begin:
     z := 5
-    w = View{a=&a, n=m(id(if (a == 1) &z else &b))}
+    w = View{a: &a, n: m(id(if (a == 1) &z else &b))}
     test.eq(w.n, 5)
 test.eq(w.a.*, 1)
 

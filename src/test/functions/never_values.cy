@@ -25,14 +25,14 @@ fn read_param(x never) -> int:
     return x
 
 fn store_param(x never) -> int:
-    p := P{x=1, y=2}
+    p := P{x: 1, y: 2}
     p.x = x
     return p.x
 
 fn in_literal(x never) -> int:
     v := [2]int{1, x}
     w := [..3]int{1, x}
-    q := P{x=1, y=x}
+    q := P{x: 1, y: x}
     return v[0] + w[0] + q.x
 
 fn in_string(x never) -> str:
@@ -48,7 +48,7 @@ fn field_cond(n N) -> int:
     return n.y
 
 fn copy_field(n N) -> N:
-    return N{x=n.x, y=2}
+    return N{x: n.x, y: 2}
 
 fn deref_cond(p Ptr[never]) -> int:
     if p.*:

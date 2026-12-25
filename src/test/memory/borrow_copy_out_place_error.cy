@@ -9,8 +9,8 @@ type H:
 z := 1
 var r &int = &z
 if true:
-    w := W{x=2, q=&z}
-    h := H{b=&w.x}
+    w := W{x: 2, q: &z}
+    h := H{b: &w.x}
     r = h.b
 print(r.*)
 

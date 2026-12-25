@@ -6,7 +6,7 @@ type R struct:
 fn take(r R) -> bool:
     return r.id > 0
 
-a := R{id=1}
+a := R{id: 1}
 ok := take(a) or take(a)
 
 --cytest: error

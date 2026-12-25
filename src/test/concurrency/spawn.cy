@@ -55,7 +55,7 @@ test.eq(false, not spawn echo_bool(true).await())
 test.eq(10, 100 - spawn entry2(10).await() * 2)
 
 -- A method through its type, and a lambda in a local.
-test.eq(12, spawn Job.work(Job{n = 3}, 4).await())
+test.eq(12, spawn Job.work(Job{n: 3}, 4).await())
 inc := fn(n int) -> int => n + 1
 test.eq(4, spawn inc(3).await())
 
@@ -63,7 +63,7 @@ type Job:
     n int
 
 fn (&Job) @send(dst Thread) -> Job:
-    return Job{n = self.n}
+    return Job{n: self.n}
 
 fn (Job) work(k int) -> int:
     return self.n * k

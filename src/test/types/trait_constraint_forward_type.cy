@@ -12,7 +12,7 @@ type Holder:
     w Wrap[I]
 
 fn make(x int) -> Wrap[J]:
-    return Wrap[J]{inner=J{v=x}}
+    return Wrap[J]{inner: J{v: x}}
 
 type I:
     with Num
@@ -28,7 +28,7 @@ type J:
 fn (&J) val() -> int:
     return self.v * 2
 
-h := Holder{w=Wrap[I]{inner=I{v=3}}}
+h := Holder{w: Wrap[I]{inner: I{v: 3}}}
 test.eq(3, h.w.inner.val())
 test.eq(8, make(4).inner.val())
 

@@ -1,5 +1,5 @@
 use p 'test_mods/priv.cy'
-i := p.Info{a=1}
+i := p.Info{a: 1}
 i.b = 3
 
 --cytest: error

@@ -7,7 +7,7 @@ fn (&Handle) @deinit():
     print('release %{self.n}')
 
 fn open(n int) -> !Handle:
-    return Handle{n=n}
+    return Handle{n: n}
 
 fn fail() -> !int:
     if true: return error.Failed

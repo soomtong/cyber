@@ -1,4 +1,4 @@
-m := Map[str, int]{a = 1}
+m := Map[str, int]{a: 1}
 for m |&&e|:
     pass
 

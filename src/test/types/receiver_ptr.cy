@@ -13,13 +13,13 @@ type Box[T Any]:
 fn (Ptr[Box[]]) get() -> T:
     return self.x
 
-n := Node{value=1}
+n := Node{value: 1}
 p := *n
 p.inc(2)
 n.value += 10
 t.eq(13, n.value)
 
-b := Box[int]{x=5}
+b := Box[int]{x: 5}
 q := *b
 t.eq(5, q.get())
 

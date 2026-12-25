@@ -1,7 +1,7 @@
 type S:
     a int
 
-o := S{a=100}
+o := S{a: 100}
 o.b = 200
 
 --cytest: error

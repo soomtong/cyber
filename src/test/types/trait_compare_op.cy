@@ -11,8 +11,8 @@ type R:
 fn (&R) `<`(o &R) -> bool:
     return self.n < o.n
 
-a := R{n=1}
-b := R{n=2}
+a := R{n: 1}
+b := R{n: 2}
 test.eq(true, a < b)
 
 --cytest: pass

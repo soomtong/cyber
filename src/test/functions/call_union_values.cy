@@ -45,7 +45,7 @@ test.eq(unwrap_twice(4), 8)
 fn chain(n int) -> ?^Node:
     head := ?^Node(none)
     for 0..n |i|:
-        head = ^Node{val=i, next=head}
+        head = ^Node{val: i, next: head}
     return head
 
 fn sum(head ?^Node) -> int:
@@ -74,7 +74,7 @@ fn area(s Shape) -> float:
             return 0.0
 
 test.eq(area(.circle(2)), 12.0)
-test.eq(area(.rect({w=2, h=3})), 6.0)
+test.eq(area(.rect({w: 2, h: 3})), 6.0)
 test.eq(area(.dot), 0.0)
 
 fn make(k int) -> Shape:
@@ -82,7 +82,7 @@ fn make(k int) -> Shape:
         return .dot
     if k == 1:
         return .circle(1)
-    return .rect({w=k, h=k})
+    return .rect({w: k, h: k})
 
 test.eq(area(make(0)), 0.0)
 test.eq(area(make(1)), 3.0)
@@ -145,9 +145,9 @@ test.eq(next_color(next_color(.green)), .red)
 fn same(a ^Node, b ^Node) -> bool:
     return a == b
 
-n := ^Node{val=1, next=none}
+n := ^Node{val: 1, next: none}
 test.eq(same(n, n), true)
-test.eq(same(n, ^Node{val=1, next=none}), false)
+test.eq(same(n, ^Node{val: 1, next: none}), false)
 
 -- An `error`, a value of an error set, a `symbol` and a function pointer compare as one register.
 type Fault error:

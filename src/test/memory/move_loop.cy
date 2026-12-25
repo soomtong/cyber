@@ -20,7 +20,7 @@ fn takei(r R) -> int:
     return r.id
 
 fn loopReturn(n int) -> int:
-    a := R{id=1}
+    a := R{id: 1}
     xs := []int{0, 1, 2}
     for xs |x|:
         if x == n:
@@ -29,7 +29,7 @@ fn loopReturn(n int) -> int:
     return 0
 
 fn rangeBreak(n int):
-    a := R{id=1}
+    a := R{id: 1}
     for 0..3 |i|:
         if i == n:
             take(a)
@@ -37,7 +37,7 @@ fn rangeBreak(n int):
     log += 'after '
 
 fn whileBreak(n int):
-    a := R{id=1}
+    a := R{id: 1}
     i := 0
     while i < 3:
         if i == n:
@@ -49,10 +49,10 @@ fn whileBreak(n int):
     log += 'after '
 
 fn infBreak(n int):
-    a := R{id=1}
+    a := R{id: 1}
     i := 0
     while:
-        tmp := R{id=7}
+        tmp := R{id: 7}
         if i == n:
             take(a)
             break
@@ -60,7 +60,7 @@ fn infBreak(n int):
     log += 'after '
 
 fn iterBreak(n int):
-    a := R{id=1}
+    a := R{id: 1}
     xs := []int{0, 1, 2}
     for xs |x|:
         if x == n:
@@ -69,10 +69,10 @@ fn iterBreak(n int):
     log += 'after '
 
 fn twoLocals(n int):
-    a := R{id=1}
-    b := R{id=2}
+    a := R{id: 1}
+    b := R{id: 2}
     for 0..3 |i|:
-        c := R{id=3}
+        c := R{id: 3}
         if i == n:
             take(a)
             take(b)
@@ -82,7 +82,7 @@ fn twoLocals(n int):
     log += 'after '
 
 fn inBranch(n int):
-    a := R{id=1}
+    a := R{id: 1}
     if n > 0:
         for 0..3 |i|:
             if i == n:
@@ -94,7 +94,7 @@ fn inBranch(n int):
     log += 'after '
 
 fn nested(n int):
-    a := R{id=1}
+    a := R{id: 1}
     for 0..3 |i|:
         for 0..3 |j|:
             if j == n:
@@ -104,7 +104,7 @@ fn nested(n int):
     log += 'after '
 
 fn inBegin():
-    a := R{id=1}
+    a := R{id: 1}
     while:
         begin:
             take(a)
@@ -112,10 +112,10 @@ fn inBegin():
     log += 'after '
 
 fn refill():
-    a := R{id=1}
+    a := R{id: 1}
     for 0..2 |i|:
         take(a)
-        a = R{id=10 + i}
+        a = R{id: 10 + i}
     log += 'after '
 
 fn chk(exp str):
@@ -160,7 +160,7 @@ refill()
 chk('t1 d1 t10 d10 after d11 ')
 
 -- At the top level.
-g := R{id=5}
+g := R{id: 5}
 for 0..3 |i|:
     if i == 1:
         take(g)

@@ -37,7 +37,7 @@ type Tree:
     people Map[str, Person]
 
 fn Tree::parse(text str) -> ?Tree:
-    t := Tree{people=Map[str, Person]{}}
+    t := Tree{people: Map[str, Person]{}}
     for text.lines() |i, raw|:
         line := raw.trim()
         if line.len() == 0 or line.starts_with('#'):
@@ -65,7 +65,7 @@ fn Tree::parse(text str) -> ?Tree:
                 return none
             t.people[parent].children += name
             parents += parent
-        t.people[name] = Person{sex=sex, parents=parents, children={}}
+        t.people[name] = Person{sex: sex, parents: parents, children: {}}
     return t
 
 -- Each ancestor of `name`, with the number of generations up, `name` itself at 0. The nearest count wins.

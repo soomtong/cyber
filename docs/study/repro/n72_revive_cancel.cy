@@ -18,12 +18,12 @@ type O:
     k int
     in T2
 fn mk(i int) -> S:
-    return S{name='name-long-string-that-is-not-short-%{i}', r=^Res{id=i}, tail='tail-long-string-that-is-not-short-%{i}'}
+    return S{name: 'name-long-string-that-is-not-short-%{i}', r: ^Res{id: i}, tail: 'tail-long-string-that-is-not-short-%{i}'}
 fn w():
-    h := O{k=1, in=T2{a=mk(1), b=mk(2)}}
+    h := O{k: 1, in: T2{a: mk(1), b: mk(2)}}
     x := move h.in.a
     stop = true
-    h.in = T2{a=mk(3), b=mk(4)}
+    h.in = T2{a: mk(3), b: mk(4)}
     stop = false
     print(h.in.a.r.id)
 fn run(cancel bool):

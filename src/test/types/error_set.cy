@@ -206,7 +206,7 @@ type Disk:
 fn (&Disk) fetch(path str) -> FsError!str:
     return read(self.prefix + path)
 
-d := Disk{prefix='/'}
+d := Disk{prefix: '/'}
 test.eq(d.fetch('x')!, 'text of /x')
 
 -- Generic code sees `E!T` like `!T`.

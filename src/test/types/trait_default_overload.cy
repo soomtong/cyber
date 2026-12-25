@@ -13,11 +13,11 @@ type A:
 fn (&A) show(indent int) -> str:
     return 'A%{self.n}@%{indent}'
 
-a := A{n=1}
+a := A{n: 1}
 test.eq('A1@0', a.show())
 test.eq('A1@3', a.show(3))
 
-var fmt ^Dyn[Fmt] = ^A{n=2}
+var fmt ^Dyn[Fmt] = ^A{n: 2}
 test.eq('A2@0', fmt.show())
 test.eq('A2@5', fmt.show(5))
 
@@ -46,7 +46,7 @@ type Mid:
 fn (&Mid) show(indent int) -> str:
     return 'mid%{self.n}@%{indent}'
 
-mid := Mid{n=1}
+mid := Mid{n: 1}
 test.eq('mid1@0', mid.show())
 test.eq('mid1@3', mid.show(3))
 test.eq('mid1@5', mid.show(2, 3))
@@ -63,7 +63,7 @@ test.eq('show@1', first.show(1))
 test.eq('show@3', first.show(1, 2))
 
 -- Through `Dyn`.
-var show ^Dyn[Show] = ^Mid{n=2}
+var show ^Dyn[Show] = ^Mid{n: 2}
 test.eq('mid2@0', show.show())
 test.eq('mid2@9', show.show(4, 5))
 show = ^First{}
@@ -96,11 +96,11 @@ fn (&Wide) show(x %T, y T) -> str:
 type Later:
     n int
 
-wide := Wide{n=1}
+wide := Wide{n: 1}
 test.eq('wide@0', wide.show())
 test.eq('wide@2', wide.show(2))
-test.eq('wide+3', wide.show(Wide{n=3}))
-test.eq('wide+later4+0', wide.show(Later{n=4}, []Wide{}))
+test.eq('wide+3', wide.show(Wide{n: 3}))
+test.eq('wide+later4+0', wide.show(Later{n: 4}, []Wide{}))
 test.eq('pair', wide.show('a', 'b'))
 
 -- A template type.
@@ -111,9 +111,9 @@ type Box[T Any]:
 fn (&Box[]) show(indent int) -> str:
     return 'box@%{indent}'
 
-test.eq('box@0', Box[int]{inner=1}.show())
-test.eq('box@4', Box[int]{inner=1}.show(4))
-fmt = ^Box[str]{inner='a'}
+test.eq('box@0', Box[int]{inner: 1}.show())
+test.eq('box@4', Box[int]{inner: 1}.show(4))
+fmt = ^Box[str]{inner: 'a'}
 test.eq('box@0', fmt.show())
 
 -- Two traits give a default method with the same name and other parameters.

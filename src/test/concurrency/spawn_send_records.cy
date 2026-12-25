@@ -17,7 +17,7 @@ fn total(xs []int) -> int:
 fn find(from int, n int) -> []Found:
     var res []Found = {}
     for from..from + n |p|:
-        res += Found{port=p, name='p%{p}', notes={'a', 'é%{p}'}, seen=if (p % 2 == 0) []int{p, p} else none}
+        res += Found{port: p, name: 'p%{p}', notes: {'a', 'é%{p}'}, seen: if (p % 2 == 0) []int{p, p} else none}
     return res
 
 fn grid(n int) -> [][]str:
@@ -72,7 +72,7 @@ fn build(depth int) -> Tree:
     if depth > 0:
         kids += build(depth - 1)
         kids += build(depth - 1)
-    return Tree{name='d%{depth}', kids=kids}
+    return Tree{name: 'd%{depth}', kids: kids}
 
 fn count(t Tree) -> int:
     n := 1
@@ -90,7 +90,7 @@ type B:
     n  int
 
 fn mk_a() -> A:
-    return A{bs={B{all={}, n=5}}}
+    return A{bs: {B{all: {}, n: 5}}}
 t.eq(5, spawn mk_a().await().bs[0].n)
 
 -- Bytes go as one copy.

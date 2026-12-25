@@ -16,7 +16,7 @@ type Box struct:
 var f fn(int) -> int = twice
 t.eq(8, f(4))
 t.eq('abab', apply(twice, 'ab'))
-b := Box{f=twice}
+b := Box{f: twice}
 t.eq(6, b.f(3))
 var o ?fn(int) -> int = twice
 t.eq(10, o.?(5))

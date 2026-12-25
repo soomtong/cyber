@@ -120,7 +120,7 @@
         {"name": "**", "recv": "Int[]", "sig": "**(e Self) -> Self"},
         {"name": "fmt", "recv": "Int[]", "sig": "fmt() -> str"},
         {"name": "fmt", "recv": "Int[]", "sig": "fmt(format NumberFormat) -> str", "doc": "Formats the integer using a NumberFormat."},
-        {"name": "fmt", "recv": "Int[]", "sig": "fmt(format NumberFormat, config NumberFormatConfig) -> str", "doc": "Formats the integer using a NumberFormat and a NumberFormatConfig: `n.fmt(.dec, {sep=','})` is `1,234,567`."},
+        {"name": "fmt", "recv": "Int[]", "sig": "fmt(format NumberFormat, config NumberFormatConfig) -> str", "doc": "Formats the integer using a NumberFormat and a NumberFormatConfig: `n.fmt(.dec, {sep: ','})` is `1,234,567`."},
         {"name": "ufmt", "recv": "Int[]", "sig": "ufmt() -> str"},
         {"name": "ufmt", "recv": "Int[]", "sig": "ufmt(format NumberFormat) -> str", "doc": "Formats the integer (interpreted as unsigned) using a NumberFormat."}
       ],
@@ -173,7 +173,7 @@
         {"name": "**", "recv": "Float[]", "sig": "**(right Self) -> Self"},
         {"name": "abs", "recv": "Float[]", "sig": "abs() -> Self"},
         {"name": "fmt", "recv": "Float[]", "sig": "fmt() -> str", "doc": "Returns the text of the float, the same as `str(x)` and `print`. The text has the shortest digits that read back as the same value, in plain decimals. A finite value without a fraction gets `.0` (`3.0`, `-0.0`). Infinity and NaN are `inf`, `-inf` and `nan`."},
-        {"name": "fmt", "recv": "Float[]", "sig": "fmt(config FloatFormatConfig) -> str", "doc": "Formats the float using a FloatFormatConfig: `x.fmt({places=2, sep=','})` is `1,234.50` for `1234.5`. `places` rounds the digits that `fmt()` shows. A half is rounded away from zero, so `2.675` gives `2.68`."}
+        {"name": "fmt", "recv": "Float[]", "sig": "fmt(config FloatFormatConfig) -> str", "doc": "Formats the float using a FloatFormatConfig: `x.fmt({places: 2, sep: ','})` is `1,234.50` for `1234.5`. `places` rounds the digits that `fmt()` shows. A half is rounded away from zero, so `2.675` gives `2.68`."}
       ],
       "funcs": [
         {"name": "parse", "sig": "parse(s str) -> ParseFloatError!Self", "doc": "Parses a decimal number such as `'1.5'`, `'-2'`, `'1e3'`, `'inf'` or `'nan'`. Spaces around the number are not allowed. Fails with `error.InvalidCharacter` for a string that is not a number, where `float(s)` gives 0."}
@@ -219,7 +219,7 @@
       "methods": [],
       "funcs": [],
       "aliases": {}},
-    {"module": "core", "name": "Display", "syntax": "Display", "kind": "trait", "doc": "A type that gives its own text to `str(x)`, `print`, `%{x}` and `join`, in place of the record form `Point{x=1, y=2}`. The type must be declared with `with Display`. A `text()` method alone does not change the text. The REPL still shows the fields. ```cy type Point: with Display x int y int  fn (&Point) text() -> str: return '(%{self.x}, %{self.y})'  print(Point{x=1, y=2})     --> (1, 2) ```",
+    {"module": "core", "name": "Display", "syntax": "Display", "kind": "trait", "doc": "A type that gives its own text to `str(x)`, `print`, `%{x}` and `join`, in place of the record form `Point{x: 1, y: 2}`. The type must be declared with `with Display`. A `text()` method alone does not change the text. The REPL still shows the fields. ```cy type Point: with Display x int y int  fn (&Point) text() -> str: return '(%{self.x}, %{self.y})'  print(Point{x: 1, y: 2})     --> (1, 2) ```",
       "methods": [],
       "funcs": [],
       "aliases": {}},
@@ -552,7 +552,7 @@
         {"name": "try_remove", "recv": "&&Map[]", "sig": "try_remove(key K) -> bool"},
         {"name": "remove", "recv": "&&Map[]", "sig": "remove(key K)"},
         {"name": "contains", "recv": "&Map[]", "sig": "contains(key K) -> bool"},
-        {"name": "==", "recv": "&Map[]", "sig": "==(o &Self) -> bool", "doc": "Returns whether both maps have the same keys, each mapped to an equal value (`HashMap.==`). The order of insertion does not matter: `Map[str, int]{a=1, b=2} == {b=2, a=1}` is true."}
+        {"name": "==", "recv": "&Map[]", "sig": "==(o &Self) -> bool", "doc": "Returns whether both maps have the same keys, each mapped to an equal value (`HashMap.==`). The order of insertion does not matter: `Map[str, int]{a: 1, b: 2} == {b: 2, a: 1}` is true."}
       ],
       "funcs": [],
       "aliases": {"length": "size", "len": "size", "count": "size", "includes": "contains", "has": "contains"}},
@@ -1516,7 +1516,7 @@
       "methods": [],
       "funcs": [],
       "aliases": {}},
-    {"module": "json", "name": "Value", "syntax": "Value", "kind": "choice", "doc": "A JSON value. `parse` picks the case of a number: - A number without a fraction or an exponent is an `int` when it fits, and a `number` otherwise. - A number with a fraction or an exponent is a `float`. It is a `number` when it is beyond the `float` range or the parse asks for `ParseOptions{exact=true}`.",
+    {"module": "json", "name": "Value", "syntax": "Value", "kind": "choice", "doc": "A JSON value. `parse` picks the case of a number: - A number without a fraction or an exponent is an `int` when it fits, and a `number` otherwise. - A number with a fraction or an exponent is a `float`. It is a `number` when it is beyond the `float` range or the parse asks for `ParseOptions{exact: true}`.",
       "methods": [
         {"name": "get", "recv": "&Value", "sig": "get(key str) -> ?Value", "doc": "Returns the member `key` of an object."},
         {"name": "at", "recv": "&Value", "sig": "at(idx int) -> ?Value", "doc": "Returns the element at `idx` of an array."},
@@ -2241,7 +2241,7 @@
       "methods": [],
       "funcs": [],
       "aliases": {}},
-    {"module": "url", "name": "Url", "syntax": "Url", "kind": "struct", "doc": "A URL or a reference to one, in its parts: `scheme://user:password@host:port/path?query#fragment`. Each part but `scheme` and `port` is as the text has it, percent-encoded. A part that is not there is `none`, or `''` for `scheme` and `path`. So `text()` gives the same text back, except for `scheme` and `port`: `http://h/?` keeps its empty query. A struct literal makes a `Url`, and `print` or `text()` writes it: ```cy u := url.Url{scheme='https', host='example.com', path='/search', query='q=x'} print(u)                      --> https://example.com/search?q=x ```",
+    {"module": "url", "name": "Url", "syntax": "Url", "kind": "struct", "doc": "A URL or a reference to one, in its parts: `scheme://user:password@host:port/path?query#fragment`. Each part but `scheme` and `port` is as the text has it, percent-encoded. A part that is not there is `none`, or `''` for `scheme` and `path`. So `text()` gives the same text back, except for `scheme` and `port`: `http://h/?` keeps its empty query. A struct literal makes a `Url`, and `print` or `text()` writes it: ```cy u := url.Url{scheme: 'https', host: 'example.com', path: '/search', query: 'q=x'} print(u)                      --> https://example.com/search?q=x ```",
       "methods": [
         {"name": "text", "recv": "&Url", "sig": "text() -> str", "doc": "The URL as text. The text that `parse` read comes back, with the scheme in lower case, the port in its shortest form and without the `:` of an empty port. `HTTP://h:080/a` gives `http://h:80/a`, and `http://h:/a` gives `http://h/a`."},
         {"name": "port_or_default", "recv": "&Url", "sig": "port_or_default() -> ?int", "doc": "Returns the port, or the default port of the scheme when the URL has none: 80 for `http` and `ws`, 443 for `https` and `wss`, 21 for `ftp`. For another scheme without a port it returns `none`."},
@@ -2504,7 +2504,7 @@
     {"module": "json", "name": "array", "sig": "array(elems [&]Value) -> Value", "doc": "Returns `Value.array` from `elems`."},
     {"module": "json", "name": "parse", "sig": "parse(src str) -> ParseError!Value", "doc": "Parses a JSON text. Returns `error.Syntax` for malformed input and `error.Unicode` for input that is not UTF-8."},
     {"module": "json", "name": "parse", "sig": "parse(src str, diag &&Diag) -> ParseError!Value", "doc": "Parses a JSON text. On failure, `diag` tells where and why."},
-    {"module": "json", "name": "parse", "sig": "parse(src str, opts ParseOptions) -> ParseError!Value", "doc": "Parses a JSON text with options, such as `ParseOptions{exact=true}` to keep every number without loss."},
+    {"module": "json", "name": "parse", "sig": "parse(src str, opts ParseOptions) -> ParseError!Value", "doc": "Parses a JSON text with options, such as `ParseOptions{exact: true}` to keep every number without loss."},
     {"module": "json", "name": "parse", "sig": "parse(src str, opts ParseOptions, diag &&Diag) -> ParseError!Value"},
     {"module": "json", "name": "stringify", "sig": "stringify(v Value) -> str", "doc": "Returns compact JSON text. NaN and infinite floats become `null`."},
     {"module": "json", "name": "stringify", "sig": "stringify(v Value, indent int) -> str", "doc": "Returns JSON text with each nested element on its own line, indented by `indent` spaces. `indent` 0 gives compact text."},
@@ -2606,7 +2606,7 @@
     {"module": "os", "name": "trap", "sig": "trap(signals [&]Signal) -> Trap", "doc": "Catches `signals` while the returned `Trap` lives. The signals no longer end the process. The script asks for them with `try_wait` or waits for one with `wait`. When the `Trap` goes away, they act as before it. A shell's `trap`, Go's `signal.Notify` and Node's `process.on('SIGINT')` do the same. A loop that ends at a signal: ```cy trap := os.trap({.interrupt, .terminate}) while trap.try_wait() == none: work() save_state() ```"},
     {"module": "os", "name": "pid", "sig": "pid() -> int", "doc": "Returns the id of this process. Like Python's `os.getpid()` and Node's `process.pid`."},
     {"module": "os", "name": "send_signal", "sig": "send_signal(pid int, signal Signal) -> Error!void", "doc": "Sends `signal` to the process `pid`, like Python's `os.kill` and Go's `Process.Signal`. On Windows only `terminate` can be sent, and it ends the process at once (exit code 143). The others are `error.Unsupported`. Returns an error in these cases: - `error.NotFound` when there is no such process - `error.PermissionDenied` when it belongs to another user - `error.InvalidArgument` when `pid` is over 2^31 - 1, or is 0 or less (POSIX `kill` would send to a group of processes)"},
-    {"module": "os", "name": "watch", "sig": "watch(path str) -> Error!Watcher", "doc": "Watches the files at `path` for changes. `path` is a single file or a directory. Everything under a directory is watched too, unless `{recursive=false}` is given. `wait` returns the changes that came since, in a batch. Python's `watchfiles`, chokidar and Go's `fsnotify` are similar. A program that runs again when a file changes: ```cy w := os.watch('src')! for: changes := w.wait()! for changes |c|: print('%{c.kind} %{c.path}') rebuild() ``` A `path` that is not there is `error.NotFound`. Linux limits how many directories a user can watch (`/proc/sys/fs/inotify/max_user_watches`), and a large tree past the limit is `error.NoSpace`. On WebAssembly the result is `error.Unsupported`."},
+    {"module": "os", "name": "watch", "sig": "watch(path str) -> Error!Watcher", "doc": "Watches the files at `path` for changes. `path` is a single file or a directory. Everything under a directory is watched too, unless `{recursive: false}` is given. `wait` returns the changes that came since, in a batch. Python's `watchfiles`, chokidar and Go's `fsnotify` are similar. A program that runs again when a file changes: ```cy w := os.watch('src')! for: changes := w.wait()! for changes |c|: print('%{c.kind} %{c.path}') rebuild() ``` A `path` that is not there is `error.NotFound`. Linux limits how many directories a user can watch (`/proc/sys/fs/inotify/max_user_watches`), and a large tree past the limit is `error.NoSpace`. On WebAssembly the result is `error.Unsupported`."},
     {"module": "os", "name": "watch", "sig": "watch(path str, opts WatchOptions) -> Error!Watcher"},
     {"module": "os", "name": "home_dir", "sig": "home_dir() -> ?str", "doc": "Returns the home directory of the user: `HOME`, and on Windows `USERPROFILE`. Returns `none` when the variable is not set or, outside Windows, is not an absolute path. Like Go's `os.UserHomeDir` and Node's `os.homedir()`."},
     {"module": "os", "name": "num_cpus", "sig": "num_cpus() -> int", "doc": "Returns the number of CPU cores on the current machine."},
@@ -2643,7 +2643,7 @@
     {"module": "net", "name": "connect", "sig": "connect(host str, port int) -> os.Error!Conn", "doc": "Connects to `port` of `host`, which is a name, or an IPv4 or IPv6 address. The addresses of a name are tried one by one until one connects. When none connects, the error of the last one is returned."},
     {"module": "net", "name": "connect", "sig": "connect(host str, port int, opts ConnectOptions) -> os.Error!Conn"},
     {"module": "net", "name": "resolve", "sig": "resolve(host str) -> os.Error![]str", "doc": "Returns the IPv4 and IPv6 addresses of `host` as text: `'93.184.215.14'`, `'2606:2800:21f:cb07:6820:80da:af6b:8b2c'`. When `host` is an address, it is returned in its shortest form."},
-    {"module": "net", "name": "resolve", "sig": "resolve(host str, opts ResolveOptions) -> os.Error![]str", "doc": "Returns the addresses of `host` as `resolve(host)` does, or only those of `opts.family` when it is given. A host without an address of that version is `error.HostNotFound`. The system often puts IPv6 first. A scan or a probe of one address may not want that, and can ask for IPv4: `resolve(host, {family=.ipv4})`."},
+    {"module": "net", "name": "resolve", "sig": "resolve(host str, opts ResolveOptions) -> os.Error![]str", "doc": "Returns the addresses of `host` as `resolve(host)` does, or only those of `opts.family` when it is given. A host without an address of that version is `error.HostNotFound`. The system often puts IPv6 first. A scan or a probe of one address may not want that, and can ask for IPv4: `resolve(host, {family: .ipv4})`."},
     {"module": "net", "name": "listen", "sig": "listen(host str, port int) -> os.Error!Listener", "doc": "Listens for connections on `port` of `host`. Use `'127.0.0.1'` for this computer alone, and `'0.0.0.0'` or `'::'` for every network. Port 0 picks a free port, which `port()` tells."},
     {"module": "net", "name": "connect_unix", "sig": "connect_unix(path str) -> os.Error!Conn", "doc": "Connects to the Unix domain socket at `path`, such as `/var/run/docker.sock`. The connection is a `Conn`, as a TCP one is. It returns these errors, among others: - `error.NotFound` when there is no such file. - `error.ConnectionRefused` when nothing listens on it. - `error.NameTooLong` for a path over the limit of the system: 103 bytes on macOS, 107 on Linux and Windows."},
     {"module": "net", "name": "connect_unix", "sig": "connect_unix(path str, opts ConnectOptions) -> os.Error!Conn", "doc": "Connects as `connect_unix(path)` does. `opts.timeout` limits the wait when the server has too many connections waiting for `accept`. Without a timeout, Linux waits for a place as long as it takes. macOS refuses at once."},
@@ -2656,7 +2656,7 @@
     {"module": "net", "name": "parse_prefix", "sig": "parse_prefix(text str) -> os.Error!Prefix", "doc": "Reads a network as `address/bits`: `10.0.0.0/8`, `2001:db8::/32`. The bits of the address past the prefix are cleared (`10.1.2.3/8` is `10.0.0.0/8`). A bad address or a count of bits out of range is `error.InvalidArgument`."},
     {"module": "http", "name": "get", "sig": "get(url str) -> Error!Response", "doc": "Gets `url`."},
     {"module": "http", "name": "get", "sig": "get(url str, opts Options) -> Error!Response"},
-    {"module": "http", "name": "download", "sig": "download(url str, path str) -> Error!Response", "doc": "Gets `url` into the file at `path` without holding the body in memory, for a large download. Only the body of a 2xx response goes to the file, and `Response.size` tells its number of bytes. Another status (404, 500) and a 2xx without a body (204) leave the file alone. The body of a 404 is in `Response.body`, as `get` gives it, so check `ok()`. The body is written to a new file beside `path`, which replaces `path` once it is whole. So a download that fails or runs out of time leaves `path` as it was. `path` must be a regular file or not there yet. A directory is `error.IsADirectory`, and a device, a pipe or a symbolic link is `error.InvalidArgument`. Python has `urlretrieve` for this, and curl has `curl -o`. ```cy fn fetch_data() -> !int: res := http.download('https://example.com/data.zip', 'data.zip', {timeout=time.minutes(10)})! if !res.ok(): return error.Failed return res.size ```"},
+    {"module": "http", "name": "download", "sig": "download(url str, path str) -> Error!Response", "doc": "Gets `url` into the file at `path` without holding the body in memory, for a large download. Only the body of a 2xx response goes to the file, and `Response.size` tells its number of bytes. Another status (404, 500) and a 2xx without a body (204) leave the file alone. The body of a 404 is in `Response.body`, as `get` gives it, so check `ok()`. The body is written to a new file beside `path`, which replaces `path` once it is whole. So a download that fails or runs out of time leaves `path` as it was. `path` must be a regular file or not there yet. A directory is `error.IsADirectory`, and a device, a pipe or a symbolic link is `error.InvalidArgument`. Python has `urlretrieve` for this, and curl has `curl -o`. ```cy fn fetch_data() -> !int: res := http.download('https://example.com/data.zip', 'data.zip', {timeout: time.minutes(10)})! if !res.ok(): return error.Failed return res.size ```"},
     {"module": "http", "name": "download", "sig": "download(url str, path str, opts Options) -> Error!Response"},
     {"module": "http", "name": "request", "sig": "request(method str, url str, opts Options) -> Error!Response", "doc": "Sends a request with `method` (`'GET'`, `'POST'`, `'PUT'`, `'DELETE'`, `'HEAD'`, `'PATCH'`, `'OPTIONS'`) to `url`."},
     {"module": "peg", "name": "compile", "sig": "compile(grammar str) -> Error!Peg", "doc": "Compiles a grammar. Returns `error.Syntax` for a grammar that is malformed, calls a rule that is not defined, is left recursive or repeats something that can match nothing. Returns `error.TooBig` for a grammar that is over `MaxInsts` or repeats too many times."},
@@ -2757,9 +2757,9 @@
     {"module": "encoding", "name": "base64_encode", "sig": "base64_encode(s str, opts Base64Options) -> str"},
     {"module": "encoding", "name": "base64_encode", "sig": "base64_encode(data [&const]byte) -> str", "doc": "The base64 text of `data`."},
     {"module": "encoding", "name": "base64_encode", "sig": "base64_encode(data [&const]byte, opts Base64Options) -> str"},
-    {"module": "encoding", "name": "base64_decode", "sig": "base64_decode(text str) -> Error![]byte", "doc": "The bytes of base64 `text`, with or without its `=` padding. `{url=true}` reads the URL-safe alphabet."},
+    {"module": "encoding", "name": "base64_decode", "sig": "base64_decode(text str) -> Error![]byte", "doc": "The bytes of base64 `text`, with or without its `=` padding. `{url: true}` reads the URL-safe alphabet."},
     {"module": "encoding", "name": "base64_decode", "sig": "base64_decode(text str, opts Base64Options) -> Error![]byte"},
-    {"module": "encoding", "name": "hex_encode", "sig": "hex_encode(s str) -> str", "doc": "Two hex digits for each byte of `s`, lower-case unless `{upper=true}`: `hex_encode('hi')` is `6869`."},
+    {"module": "encoding", "name": "hex_encode", "sig": "hex_encode(s str) -> str", "doc": "Two hex digits for each byte of `s`, lower-case unless `{upper: true}`: `hex_encode('hi')` is `6869`."},
     {"module": "encoding", "name": "hex_encode", "sig": "hex_encode(s str, opts HexOptions) -> str"},
     {"module": "encoding", "name": "hex_encode", "sig": "hex_encode(data [&const]byte) -> str", "doc": "Two hex digits for each byte of `data`."},
     {"module": "encoding", "name": "hex_encode", "sig": "hex_encode(data [&const]byte, opts HexOptions) -> str"},

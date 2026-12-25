@@ -89,13 +89,13 @@ const probe_src =
     \\  a << i
     \\  m['k%{i}'] = i
     \\  s += 'x'
-    \\  head = ^Node{val=i, next=head}
+    \\  head = ^Node{val: i, next: head}
     \\test.eq(600, a.len())
     \\test.eq(600, m.size())
     \\test.eq(600, s.len())
-    \\test.eq(3, sum[int](Pair[int]{a=1, b=2}))
+    \\test.eq(3, sum[int](Pair[int]{a: 1, b: 2}))
     \\test.eq(12.0, area(Shape.circle(2.0)))
-    \\cnt := ^Node{val=600, next=none}
+    \\cnt := ^Node{val: 600, next: none}
     \\add := fn(x int) -> int:
     \\  return x + cnt.val
     \\test.eq(601, add(1))
@@ -115,7 +115,7 @@ const probe_src2 =
     \\b := Array[str]{}
     \\for 0..50 |i|:
     \\  b << str(twice(i))
-    \\q := P2{x=b.len()}
+    \\q := P2{x: b.len()}
     \\q.x + a.len()
 ;
 

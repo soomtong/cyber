@@ -1,4 +1,4 @@
-_ = 5.fmt(.dec, {sep=200})
+_ = 5.fmt(.dec, {sep: 200})
 
 --cytest: panic
 --panic: Invalid sep 200. Expected an ASCII rune.
@@ -8,5 +8,5 @@ _ = 5.fmt(.dec, {sep=200})
 --    return int_fmt_config(self, format, config)
 --           ^
 --@MainPath():1:5 main:
---_ = 5.fmt(.dec, {sep=200})
+--_ = 5.fmt(.dec, {sep: 200})
 --    ^

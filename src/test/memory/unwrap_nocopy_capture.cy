@@ -19,13 +19,13 @@ fn take(r R):
 fn mk(id int) -> ?R:
     if id == 0:
         return none
-    return R{id=id}
+    return R{id: id}
 
 fn next() -> ?R:
     n += 1
     if n > 2:
         return none
-    return R{id=n}
+    return R{id: n}
 
 fn f(id int):
     if mk(id) |v|:

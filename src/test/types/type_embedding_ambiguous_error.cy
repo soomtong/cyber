@@ -8,7 +8,7 @@ type S:
     a use A
     b use B
 
-s := S{a=A{x=1}, b=B{x=2}}
+s := S{a: A{x: 1}, b: B{x: 2}}
 print(s.x)
 
 --cytest: error

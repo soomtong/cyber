@@ -138,7 +138,7 @@ t.eq(-1, res)
 -- t.eq(varRes3, -1)
 
 -- Switch with nested rvalue.
-map := Map[str, str]{ a='foo' }
+map := Map[str, str]{ a: 'foo' }
 res = switch map['a']:
     case 'foo' => 1
     else => -1

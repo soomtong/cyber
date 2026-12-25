@@ -10,7 +10,7 @@ fn take(r &str, h ^H) -> int:
     h.xs = {'zz'}
     return r.len()
 
-h := ^H{xs={'a'.repeat(30)}}
+h := ^H{xs: {'a'.repeat(30)}}
 print(take(first(&h), h))
 
 --cytest: panic

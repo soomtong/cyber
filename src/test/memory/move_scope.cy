@@ -22,11 +22,11 @@ fn may(ok bool) -> !int:
 
 -- The body moves outer locals; a failing `!` leaves with the ones moved so far.
 fn run(n int) -> !void:
-    a := R{id=1}
-    b := R{id=2}
-    c := R{id=3}
+    a := R{id: 1}
+    b := R{id: 2}
+    c := R{id: 3}
     scope |s|:
-        k := R{id=9}
+        k := R{id: 9}
         _ = may(n != 0)!
         take(a)
         _ = may(n != 1)!
@@ -36,8 +36,8 @@ fn run(n int) -> !void:
 
 -- Inside a `try`: the handler sees the moved ones dead.
 fn run2(n int):
-    a := R{id=1}
-    b := R{id=2}
+    a := R{id: 1}
+    b := R{id: 2}
     try:
         scope |s|:
             _ = may(n != 0)!
@@ -52,7 +52,7 @@ fn run2(n int):
 
 -- In a loop: break after the move.
 fn run3(n int) -> !void:
-    a := R{id=1}
+    a := R{id: 1}
     for 0..3 |i|:
         scope |s|:
             if i == n:
@@ -67,8 +67,8 @@ fn bad(n int) -> !void:
         return error.Bad
 
 fn run4(n int):
-    a := R{id=1}
-    b := R{id=2}
+    a := R{id: 1}
+    b := R{id: 2}
     try:
         scope |s|:
             s.start(bad, {n})

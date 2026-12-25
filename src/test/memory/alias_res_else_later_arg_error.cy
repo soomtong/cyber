@@ -18,7 +18,7 @@ fn grow(h2 ^H) -> int:
 fn check(h ^H, h2 ^H):
     print(take(first_res(&h) !else |e|: return, grow(h2)))
 
-h := ^H{xs={'a'.repeat(30)}}
+h := ^H{xs: {'a'.repeat(30)}}
 check(h, h)
 
 --cytest: error

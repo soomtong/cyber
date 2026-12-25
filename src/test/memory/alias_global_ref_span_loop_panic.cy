@@ -1,7 +1,7 @@
 -- A loop over the span of an element that is read out of the span of a list behind a global reference.
 type H:
     rows [][]str
-global g ^H = ^H{rows={{'a', 'b'}}}
+global g ^H = ^H{rows: {{'a', 'b'}}}
 for g.rows.span()[0].span() |x|:
     g.rows = {}
 

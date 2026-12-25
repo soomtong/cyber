@@ -37,14 +37,14 @@ type Out:
 
 fn (&Out) @send(dst Thread) -> Out:
     f := os.create_file(self.path, false) !else panic('open failed')
-    return Out{path=self.path.@send(dst), f=f.@send(dst)}
+    return Out{path: self.path.@send(dst), f: f.@send(dst)}
 
 fn write_out(o Out) -> !void:
     time.sleep(time.millis(300))
     o.f.write_all('from out\n')!
 
 fn send_out_and_panic(path str) -> !int:
-    o := Out{path=path, f=os.create_file(path)!}
+    o := Out{path: path, f: os.create_file(path)!}
     _ = spawn write_out(move o)
     panic('the sender stops')
     return 0

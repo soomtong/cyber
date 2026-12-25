@@ -18,11 +18,11 @@ Notable examples will be listed here:
 - [fibonacci_sequence.cy](fibonacci_sequence.cy) - Prints the first N Fibonacci numbers, up to the 93 that fit in an `int` (one more overflows).
 - [prime_factors.cy](prime_factors.cy) - Factors a number up to 10^12 into primes by trial division and prints it as a product of powers.
 - [next_prime.cy](next_prime.cy) - Prints primes one at a time from a `generator fn` until you stop asking, or N of them from an argument.
-- [tile_cost.cy](tile_cost.cy) - Works out what the tile for a floor costs from its width, length and price per m², with money in cents (`float.fmt({places=2})`).
+- [tile_cost.cy](tile_cost.cy) - Works out what the tile for a floor costs from its width, length and price per m², with money in cents (`float.fmt({places: 2})`).
 - [mortgage.cy](mortgage.cy) - Works out the monthly payment of a mortgage, or how long a payment takes to pay it back, month by month in cents.
 - [change.cy](change.cy) - Works out the change for a purchase and the fewest US bills and coins that make it up, from a `const` table of pieces.
 - [binary.cy](binary.cy) - Converts whole numbers from binary to decimal and back with `int.parse(s, .bin)` and `n.fmt(.bin)`.
-- [units.cy](units.cy) - Converts a value between units of length, mass, volume, temperature and time from a `const` table, printed to 6 significant digits (`float.fmt({digits=6})`).
+- [units.cy](units.cy) - Converts a value between units of length, mass, volume, temperature and time from a `const` table, printed to 6 significant digits (`float.fmt({digits: 6})`).
 - [alarm.cy](alarm.cy) - Rings after a while (`time.parse_duration('25m')`) or at a time of the day on the local clock, with a countdown at a terminal.
 - [distance.cy](distance.cy) - Prints the great-circle distance between two cities or coordinates in km, mi or nmi by the haversine formula, and the bearing to set out on.
 - [card_check.cy](card_check.cy) - Checks credit card numbers with the Luhn checksum, names the network from a `const` table of prefixes and gives the right last digit of a wrong number.

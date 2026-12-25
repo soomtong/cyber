@@ -53,8 +53,8 @@ sema의 borrow 검사는 세 조각으로 나뉘어 있었고, 서로 맞물리�
 5. borrow를 담는 지역 변수 `L`에 부모가 `P`인 borrow를 대입할 때 `P`의 블록 깊이가 `L`의 블록 깊이보다 깊으면 오류
    '`ref` cannot outlive `b`.' 선언(`localDecl`)은 같은 블록이라 항상 통과한다. 기존 `temp` 검사('Cannot assign to local
    `ref` a value that has a shorter lifetime.')는 그대로 둔다.
-6. `scope` 반환이 아닌 함수 결과는 borrow가 아니다. 구조체 필드나 컨테이너에 들어간 borrow(`Holder{p=&a}`,
-   `o.v = View{a=&y}`)와 클로저가 잡은 borrow는, 그 값을 담은 지역 변수(borrow 컨테이너, pinned closure)가 주인을 빌린
+6. `scope` 반환이 아닌 함수 결과는 borrow가 아니다. 구조체 필드나 컨테이너에 들어간 borrow(`Holder{p: &a}`,
+   `o.v = View{a: &y}`)와 클로저가 잡은 borrow는, 그 값을 담은 지역 변수(borrow 컨테이너, pinned closure)가 주인을 빌린
    것으로 센다. 주인 하나는 `parent_local`에 적고 나머지는 대여로 적는다(`Chunk.borrow_loans`, 아래 "남은 구멍 조사"의
    R4).
 
@@ -130,7 +130,7 @@ sema의 borrow 검사는 세 조각으로 나뉘어 있었고, 서로 맞물리�
 
 - `fn foo(r &&Foo): s := &r.xs[0]; r.grow(); print(s.*)`, `for self.xs |x|: self.grow()`: `r` · `self`가 이미 `&&Foo`라
   수신자 변환이 없다.
-- `h := Holder{r=&&f}` 뒤 `s := &h.r.xs[0]`, `h.r.grow()`: 필드에서 꺼낸 `&&Foo`도 그대로 넘어간다.
+- `h := Holder{r: &&f}` 뒤 `s := &h.r.xs[0]`, `h.r.grow()`: 필드에서 꺼낸 `&&Foo`도 그대로 넘어간다.
 - `s := &g.xs[0]` 뒤 `g.xs = {7}`: 대입은 borrow를 만들지 않는다.
 
 ### 검토한 안
@@ -197,7 +197,7 @@ R6으로 닫았다.
 알고 둔 오탐(안전하지만 거절):
 
 - 같은 배열의 다른 원소: `e := &xs[0]` 뒤 `xs[1] = 'q'`(관리형 원소). Rust와 같다.
-- 컨테이너에 복사해 둔 borrow: `h := Holder{r=r}` 뒤 `r.grow()`. 컨테이너가 안쪽을 가리키는 borrow를 담을 수도 있어
+- 컨테이너에 복사해 둔 borrow: `h := Holder{r: r}` 뒤 `r.grow()`. 컨테이너가 안쪽을 가리키는 borrow를 담을 수도 있어
   구분하지 않는다.
 - borrow 지역 변수를 거친 `scope` 결과를 지역 변수에 담는 것: `x := q.add(2)`(`checkBindBorrow`, 0.4.15에서는 됐다).
 - 순회 중 `&&self` 메서드 호출: `for self.items |it|: self.note(it)`. 규칙 7 그대로다.
@@ -217,13 +217,13 @@ R6으로 닫았다.
 
 | 구멍 | 예 | 뿌리 |
 |---|---|---|
-| A. 컨테이너를 `&&`가 아닌 꼴로 넘김 | `go(h)`, `go(&h)`, `go(Holder{r=r})` 안의 `h.r.grow()` | R1 |
+| A. 컨테이너를 `&&`가 아닌 꼴로 넘김 | `go(h)`, `go(&h)`, `go(Holder{r: r})` 안의 `h.r.grow()` | R1 |
 | B2 · B3. option으로 감싼 배타 빌림 | `var o ?Holder`, `var o ?&&Foo` 뒤 `if o \|h\|: h.r.grow()` | R1 |
 | C2. 컨테이너를 캡처한 클로저 | `b := &h`, `g := fn() => b.r.grow()` | R1 |
 | B1. 배열 원소의 컨테이너 | `hs := []Holder{...}`, `hs[0].r.grow()` | R3 |
 | E. 빌림을 담은 배열의 탈출 | `fn mk() -> []&int: x := 41; return {&x}` | R3 |
 | B4. 필드만 바꾼 컨테이너 | `h.r = &&f` | R4 |
-| F. 주인이 둘인 컨테이너 | `p := Pair{a=&&x, b=&&y}`는 `x`만 센다 | R4 |
+| F. 주인이 둘인 컨테이너 | `p := Pair{a: &&x, b: &&y}`는 `x`만 센다 | R4 |
 | C1. 공유 빌림 뒤의 배타 빌림 | `b := &r`, `g := fn() => b.*.grow()` | R5 |
 | D1. `&self`로 관리형 필드 대입 | `fn (&Foo) reset(): self.xs = {7}` | R6 |
 
@@ -237,9 +237,9 @@ R6으로 닫았다.
 
 1. R1: 타입 플래그 `TypeInfo.ex_borrow`를 두고, `bindBorrowLocal`이 그 타입의 지역 변수를 exclusive로 센다. 이 플래그는
    exclusive borrow이거나 그것을 담은 타입에 붙고 struct · option · result · vector · choice로 전파된다. 넘기는 자리의
-   규칙 7도 이 플래그로 넓힌다(`go(Holder{r=r})`). 약 25줄. 추천.
+   규칙 7도 이 플래그로 넓힌다(`go(Holder{r: r})`). 약 25줄. 추천.
    - 닫히는 탐침: A 전부, B2, B3, C2(12개 중 8개).
-   - 깨지는 것: 컨테이너가 사는 동안 주인을 읽는 코드. `h := Holder{r=&&f}` 뒤 `f.items.len()`이 그렇다. `r := &&f` 뒤
+   - 깨지는 것: 컨테이너가 사는 동안 주인을 읽는 코드. `h := Holder{r: &&f}` 뒤 `f.items.len()`이 그렇다. `r := &&f` 뒤
      `f.xs.len()`이 이미 오류인 것과 같은 규칙이 된다. 저장소에서는 `types/method_mut_self_array_field.cy` 118행
      하나다(블록으로 감싸면 된다).
    - 앞의 "검토한 안 A"와 같은 방향이다. 그때는 둘째와 셋째 구멍을 못 닫아 기각했다. 쓰는 자리 검사가 들어간 지금은 남은
@@ -388,7 +388,7 @@ R6으로 닫았다.
   블록의 문장마다, 소스 텍스트에 이름이 단어로 나오는지 본다.
   - 문장 `k`의 범위는 `pos(k)`부터 다음 문장의 `pos`까지다. 마지막 문장은 `end()`의 줄 끝까지다.
   - 안쪽 블록 · 람다 · 보간 안의 언급도 잡힌다.
-  - 주석 · 문자열 · 구조체 리터럴의 필드 이름(`Holder{r=...}`)도 언급으로 센다. borrow가 길어지는 쪽이라 안전하다.
+  - 주석 · 문자열 · 구조체 리터럴의 필드 이름(`Holder{r: ...}`)도 언급으로 센다. borrow가 길어지는 쪽이라 안전하다.
   - `.` 하나 뒤의 이름(`h.r`, `a.len()`)은 멤버라 세지 않는다. `..` 뒤(`0..n`)는 센다.
   - 문장의 소스가 다르면(템플릿 노드) 끝내지 않는다.
 - 안전망: borrow를 끝낸 지역 변수에는 `Local.borrow_ended`를 단다. 그 뒤 이름 조회(`lookupIdent2` ·
@@ -449,7 +449,7 @@ R6으로 닫았다.
 
 | 꼴 | 원인 | 고친 것 |
 |---|---|---|
-| `h := H{b=&w.x}` · `h.b = &w.x` 뒤 바깥 `r = h`, 바깥 `h = H{b=&w.x}` | 복사(`value_local`)와 대기 목록의 자리 항목(`BorrowOwner.place`)에는 `w`를 보는 검사가 없었다 | 자리를 가리킬 수 있는 지역 변수의 복사는 그 변수보다 오래 살 수 없다(`placeStart` · `checkPlaces`). 자리 항목도 검사한다 |
+| `h := H{b: &w.x}` · `h.b = &w.x` 뒤 바깥 `r = h`, 바깥 `h = H{b: &w.x}` | 복사(`value_local`)와 대기 목록의 자리 항목(`BorrowOwner.place`)에는 `w`를 보는 검사가 없었다 | 자리를 가리킬 수 있는 지역 변수의 복사는 그 변수보다 오래 살 수 없다(`placeStart` · `checkPlaces`). 자리 항목도 검사한다 |
 | `hr := &h` 뒤 바깥 `pp = &hr.b`, `r = hr` | borrow 지역 변수를 거친 자리는 `checkViaOutlives`가 건너뛰었다 | borrow 지역 변수는 `borrow_via`를 따라 컨테이너까지 간다 |
 | `hr := &h`, `h.b = &z`, `r = hr.b`, 또는 `a << 4` 뒤 `hr.b.*` | 비어휘적 lifetime이 `h`를 이름이 마지막으로 나온 문장 뒤에 끝내서 `h`의 대여가 사라졌다 | 다른 살아 있는 지역 변수가 `h`를 가리키면(`borrow_via` 사슬, 또는 어딘가의 자리를 담음 `borrow_places`) 끝내지 않고 다음 문장에서 다시 본다(`isPointedInto`) |
 | `h.o = &w.x` 뒤 `if h.o \|q\|: r = q` | `semaWrapSome`이 결과의 주인을 뿌리 주인으로 바꾸며 자리 정보를 잃었다 | 감쌀 때 `noteBorrowValue`로 자리와 복사 대여를 적는다(`semaInitCunionCase`도) |
@@ -492,7 +492,7 @@ R6으로 닫았다.
 
 | 꼴 | 전 | 원인 | 고친 것 |
 |---|---|---|---|
-| `g := H{b=&w.x}`가 사는 동안 같은 블록의 `h := H{b=&a[0]}` 마지막 사용 뒤 `a << 3` | 'Expected exclusive access. There is another active borrow to `a`.' | `isPointedInto`가 자리를 담은 지역 변수가 하나라도 살아 있으면 모든 지역 변수를 끝내지 않았다 | 자리를 담은 지역 변수마다 가리킬 수 있는 지역 변수를 적는다(`Chunk.borrow_place_targets`). 그 변수(와 그 변수가 `borrow_via`로 가리키는 지역 변수)만 끝내지 않는다 |
+| `g := H{b: &w.x}`가 사는 동안 같은 블록의 `h := H{b: &a[0]}` 마지막 사용 뒤 `a << 3` | 'Expected exclusive access. There is another active borrow to `a`.' | `isPointedInto`가 자리를 담은 지역 변수가 하나라도 살아 있으면 모든 지역 변수를 끝내지 않았다 | 자리를 담은 지역 변수마다 가리킬 수 있는 지역 변수를 적는다(`Chunk.borrow_place_targets`). 그 변수(와 그 변수가 `borrow_via`로 가리키는 지역 변수)만 끝내지 않는다 |
 | `hr := &h`, `r := hr.b`(또는 `r = hr.b`) 뒤 `return r`(`h`는 자리를 담지 않음) | 'Expected to return a borrow from the same scope as `p`.' | borrow 지역 변수를 거쳐 꺼낸 복사를 자리를 담은 값으로 보고(`localPlaceFree(hr)`가 `borrow_via`만 보고 거짓), `r.borrow_via`를 `h`로 적었다 | borrow 지역 변수를 거친 복사는 `copyOutStart`가 닿는 컨테이너를 본다. 그 컨테이너가 자리를 담지 않으면 복사도 자리가 없고 `borrow_via`가 없다 |
 
 - 목록 항목은 `{local, target}`이다. `target`이 `cy.NullId`면 아무 지역 변수나 가리킬 수 있다는 뜻이다. `&&h`를 넘긴
@@ -537,8 +537,8 @@ R6으로 닫았다.
     `FuncSig`의 키라 함수 타입이 그것을 잃지 않는다.
 - 다음은 전처럼 보수적이다.
   - `matchGenericFuncRt`: 매개변수 타입이 인스턴스 전에는 정해지지 않는다.
-  - `p := &&h`처럼 지역 변수에 담거나 `Holder{r=&&h}`에 담은 것: 뒤에 무엇을 거쳐 넣을지 모르므로 아무 지역 변수로 본다.
-- 탐침에서 찾은 구멍 F-216: 처음에 borrow가 없는 컨테이너가 나중에 `w`를 가리키는 경우다. `g := G{p=none}`(`p ?&W`) 뒤
+  - `p := &&h`처럼 지역 변수에 담거나 `Holder{r: &&h}`에 담은 것: 뒤에 무엇을 거쳐 넣을지 모르므로 아무 지역 변수로 본다.
+- 탐침에서 찾은 구멍 F-216: 처음에 borrow가 없는 컨테이너가 나중에 `w`를 가리키는 경우다. `g := G{p: none}`(`p ?&W`) 뒤
   `g.p = &w`나 `g.set(&w)`가 그렇다. 이때 `w`의 마지막 사용 뒤에 `w`의 borrow가 끝났다. 그래서 `w.q = &a[0]` 뒤
   `a << 3`이 통과했고, `g.p.?.q.*`가 놓인 버퍼를 읽는다. 바뀌기 전 CLI에서도 같았다. 고친 것은 셋이다.
   - `isPointedInto`가 `parent_local`이 없는 지역 변수를 통째로 건너뛰었다. 이제 자리 항목(`borrow_places`)은
@@ -592,7 +592,7 @@ R6으로 닫았다.
     앞 문장이 복사하거나 읽는다.
   - 루프에서 대입 식 밖에 새 주인의 이름이 나오면 오류다. 앞 문장이 주인을 바꿀 수 있다(`if i == 1: s2 = {...}`). 바깥
     문장의 숨은 지역 변수(`for ys |&y|`의 `_iterable`)가 빌린 주인은 루프 안에서 바뀔 수 없어 예외다.
-  - 이름은 텍스트로 센다. 주석, 문자열의 글자 부분(보간 `%{}`은 셈), 리터럴 필드 이름(`P{hit=1}`)은 빼고
+  - 이름은 텍스트로 센다. 주석, 문자열의 글자 부분(보간 `%{}`은 셈), 리터럴 필드 이름(`P{hit: 1}`)은 빼고
     센다(`codeText`, `isLiteralFieldName`).
 - 2026-12-13 세션 3 완화(`loopKeepsHeldBorrow`): `var prev ?&str = none; for xs |&x|: ...prev...; prev = x`를 받는다.
   조건은 셋이다.

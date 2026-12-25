@@ -286,7 +286,7 @@ type P:
     name str
     age int
 
-a := P{name='kim', age=3}
+a := P{name: 'kim', age: 3}
 b := a              -- 필드 단위 복사
 b.age = 9
 print('%{a.age} %{b.age}')
@@ -363,8 +363,8 @@ fn eat(g Guard):
     print('eat %{g.name}')
 
 fn run(give bool):
-    g := Guard{name='g'}
-    keep := Guard{name='keep'}
+    g := Guard{name: 'g'}
+    keep := Guard{name: 'keep'}
     if give:
         eat(g)
     print('after if')
@@ -495,7 +495,7 @@ fn (&&Acc) note(s str):
 fn (scope &Acc) first() -> scope &str:
     return &self.log[0]
 
-a := Acc{hits=0, log={}}
+a := Acc{hits: 0, log: {}}
 a.bump()
 a.note('x')
 r := &a                     -- 공유 빌림 둘이 함께 산다
@@ -505,7 +505,7 @@ print('%{q.hits} %{a.first().*}')
 a.note('y')                 -- 앞의 두 빌림은 이미 끝났다
 print(a.log)
 
-h := ^Acc{hits=0, log={}}   -- 힙, ARC
+h := ^Acc{hits: 0, log: {}}   -- 힙, ARC
 h2 := h
 h2.hits = 7
 print(h.hits)
@@ -662,7 +662,7 @@ Rust NLL은 MIR CFG 위의 liveness로 region을 줄이므로 철자도 문장 �
 type H:
     xs []str
 
-global g ^H = ^H{xs={'a', 'b'}}
+global g ^H = ^H{xs: {'a', 'b'}}
 
 fn reset():
     g.xs = {}
@@ -728,8 +728,8 @@ while a local borrows `xs[0][0]`, which shares its memory, because ...'가 난�
 type Node:
     next ?^Node
 
-a := ^Node{next=none}
-b := ^Node{next=a}
+a := ^Node{next: none}
+b := ^Node{next: a}
 a.next = b
 print('end of main')
 ```
@@ -793,7 +793,7 @@ fn where(k str) -> str:
     else:
         return 'none'
 
-root := ^Node{name='a', next=^Node{name='b', next=none}}
+root := ^Node{name: 'a', next: ^Node{name: 'b', next: none}}
 var opt ?^Node = root
 print(opt?.next?.name)              -- ?str
 print(opt?.next?.next?.name)
@@ -854,8 +854,8 @@ fn dflt() -> str:
     print('dflt')
     return '?'
 
-top := ^User{name='kim', boss=none}
-sub := ^User{name='lee', boss=top}
+top := ^User{name: 'kim', boss: none}
+sub := ^User{name: 'lee', boss: top}
 print(sub.boss?.greet(arg()) ?else dflt())
 print(top.boss?.greet(arg()) ?else dflt())
 ```
@@ -1079,7 +1079,7 @@ fn step(n int) -> !int:
     return n
 
 try:
-    a := Res{n=1}
+    a := Res{n: 1}
     print(step(1)!)
     print(step(2)!)
     print(step(3)!)
@@ -1200,7 +1200,7 @@ fn (&Sq) name() -> str:
 fn (&Sq) describe() -> str:              -- 재정의
     return 'a square of %{self.w}'
 
-shapes := []^Dyn[Shape]{^Circle{r=1}, ^Sq{w=2}}
+shapes := []^Dyn[Shape]{^Circle{r: 1}, ^Sq{w: 2}}
 shapes.sort_by_key(|s| s.area())
 for shapes |s|:
     print(s.describe())
@@ -1210,7 +1210,7 @@ fn total[T Any](xs []T) -> float:        -- 제약 없는 템플릿: 인스턴�
     for xs |x|:
         sum += x.area()
     return sum
-print(total[Circle]({Circle{r=1}, Circle{r=2}}))
+print(total[Circle]({Circle{r: 1}, Circle{r: 2}}))
 ```
 
 ```text
@@ -1254,7 +1254,7 @@ type C:
 fn (&&C) bump():
     self.log.append(1)
 
-c := C{log={}}
+c := C{log: {}}
 c.bump()
 ```
 
@@ -1288,7 +1288,7 @@ fn (&C) bump():
     self.hits += 1                  -- 관리되지 않는 필드는 &C로 쓴다
     self.log.*.append(self.hits)    -- 관리되는 값은 ^T 뒤에 둔다
 
-c := ^C{hits=0, log=^[]int{}}
+c := ^C{hits: 0, log: ^[]int{}}
 var d ^Dyn[Counter] = c
 d.bump()
 d.bump()
@@ -1341,7 +1341,7 @@ fn (&Circle) radius() -> float:
 fn info[T Shape](x T) -> float:
     return x.area() + x.radius()      -- radius는 Shape에 없다
 
-print(info[Circle](Circle{r=1}))
+print(info[Circle](Circle{r: 1}))
 ```
 
 ```text
@@ -1649,7 +1649,7 @@ fn (&Lines) next(i &int) -> ReadError!?str:     -- 실패할 수 있는 iterator
     if s == '??': return .Corrupt
     return s
 
-for Lines{src={'a', 'b', '??', 'c'}} |line|:
+for Lines{src: {'a', 'b', '??', 'c'}} |line|:
     print(line)
 else |err|:
     print('stopped: %{err}')
@@ -1923,7 +1923,7 @@ fn (&Lock) @deinit():
     print('unlock %{self.name}')
 
 fn wait_forever(name str) -> !void:
-    l := Lock{name=name}
+    l := Lock{name: name}
     try:
         time.sleep(time.seconds(60))
         print('woke %{name}')
@@ -2036,7 +2036,7 @@ print(encoding.hex_encode('hi'))
 ```text
 SystemKind.macos
 a/b.cy
-Value.object(Object{entries={Entry{key='a', value=Value.array({Value.int(1), Value.int(2)})}}})
+Value.object(Object{entries: {Entry{key: 'a', value: Value.array({Value.int(1), Value.int(2)})}}})
 host
 100ms
 200ms
@@ -2064,7 +2064,7 @@ type Dir:
     path str
     n int
 
-dirs := []Dir{Dir{path='/root/a', n=1}, Dir{path='/root/b', n=2}}
+dirs := []Dir{Dir{path: '/root/a', n: 1}, Dir{path: '/root/b', n: 2}}
 for dirs |&&d|:                 -- 원소를 exclusive borrow로 받아 제자리에서 고친다
     d.path = d.path[6..]
     d.n *= 10
@@ -2091,7 +2091,7 @@ print(1 << 64)
 ```
 
 ```text
-{Dir{path='a', n=10}, Dir{path='b', n=21}}
+{Dir{path: 'a', n: 10}, Dir{path: 'b', n: 21}}
 2
 21
 none

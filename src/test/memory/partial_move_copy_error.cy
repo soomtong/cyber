@@ -2,7 +2,7 @@ type Foo:
     a int
     b str
 
-f := Foo{a=123, b='abc'}
+f := Foo{a: 123, b: 'abc'}
 b := move f.b
 g := f
 

@@ -17,7 +17,7 @@ type U cunion:
 global G U = U.w(3)
 
 fn make(n int) -> U:
-    return U.p(P{x=n, y=n + 1})
+    return U.p(P{x: n, y: n + 1})
 
 fn sum(u U) -> int:
     return u.p.x + u.p.y
@@ -69,8 +69,8 @@ test.eq('dot', d.name())
 var s ^Dyn[Shape] = d
 test.eq('dot', s.name())
 
-e := ^Empty{pass_none=note('a')}
-i := ^Inner{e=Empty{pass_none=note('b')}}
+e := ^Empty{pass_none: note('a')}
+i := ^Inner{e: Empty{pass_none: note('b')}}
 test.eq('ab', log)
 
 test.eq(1, tag(C.one(1)))

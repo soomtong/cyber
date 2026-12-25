@@ -62,14 +62,14 @@ fn (&Disk) fetch(path str) -> A!str:
     if path == 'x': return error.X
     return path + '%{self.n}'
 
-d := ^Disk{n = 1}
+d := ^Disk{n: 1}
 var src ^Dyn[Source] = d
 test.eq(src.fetch('p')!, 'p1')
 test.eq(src.fetch('x') !else 'e', 'e')
 fn fetch_all(s %T, path str) -> AB!str:
     return s.fetch(path)
-test.eq(fetch_all(Disk{n = 2}, 'q')!, 'q2')
-test.eq(type.name(type.of(Disk{n = 2}.fetch('q'))), 'A!str')
+test.eq(fetch_all(Disk{n: 2}, 'q')!, 'q2')
+test.eq(type.name(type.of(Disk{n: 2}.fetch('q'))), 'A!str')
 
 -- An expression lambda returns the type of its body, a closed set too.
 l := fn(s str) => int.parse(s)

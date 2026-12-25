@@ -1,7 +1,7 @@
 type S:
     a int
 
-o := S{a=1}
+o := S{a: 1}
 o.foo()
 
 --cytest: error

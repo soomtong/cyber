@@ -17,14 +17,14 @@ fn gcd(a int, b int) -> int:
     return if (b == 0) math.abs(a) else gcd(b, a % b)
 
 fn Frac::@init(n int) -> Frac:
-    return {num=n, den=1}
+    return {num: n, den: 1}
 
 fn Frac::of(num int, den int) -> Frac:
     if den == 0:
         panic('A fraction with the denominator 0.')
     g := gcd(num, den)
     sign := if (den < 0) -1 else 1
-    return {num=sign * num / g, den=sign * den / g}
+    return {num: sign * num / g, den: sign * den / g}
 
 fn (&Frac) `+`(o Frac) -> Frac:
     return Frac.of(self.num * o.den + o.num * self.den, self.den * o.den)
@@ -33,7 +33,7 @@ fn (&Frac) `-`(o Frac) -> Frac:
     return Frac.of(self.num * o.den - o.num * self.den, self.den * o.den)
 
 fn (&Frac) `-`() -> Frac:
-    return {num=-self.num, den=self.den}
+    return {num: -self.num, den: self.den}
 
 fn (&Frac) `*`(o Frac) -> Frac:
     return Frac.of(self.num * o.num, self.den * o.den)
@@ -64,7 +64,7 @@ type Matrix[T Any]:
     data []T
 
 fn Matrix[]::zero(rows int, cols int) -> Self:
-    return {rows=rows, cols=cols, data=[]T(rows * cols, T(0))}
+    return {rows: rows, cols: cols, data: []T(rows * cols, T(0))}
 
 fn Matrix[]::identity(n int) -> Self:
     m := Self.zero(n, n)
@@ -112,7 +112,7 @@ fn (&&Matrix[]) swap_rows(a int, b int):
 
 -- A copy with its own numbers. A copy of the struct (`self.*`) would share `data`, as a copy of a slice does.
 fn (&Matrix[]) copy() -> Self:
-    return {rows=self.rows, cols=self.cols, data=self.data.clone()}
+    return {rows: self.rows, cols: self.cols, data: self.data.clone()}
 
 -- Reduces `[self | rhs]` to `[I | x]` by Gauss-Jordan elimination, row operations on both. Returns the determinant
 -- of `self`, 0 when it is singular (then `rhs` is left part way).
@@ -162,7 +162,7 @@ fn (&Matrix[]) map(f fn(T) -> %U) -> Matrix[U]:
     data := []U{}
     for self.data |v|:
         data += f(v)
-    return {rows=self.rows, cols=self.cols, data=data}
+    return {rows: self.rows, cols: self.cols, data: data}
 
 -- The rows in brackets, the numbers right-aligned in columns of one width.
 fn (&Matrix[]) text() -> str:
@@ -186,7 +186,7 @@ fn parse_row(text str) -> ?[]Frac:
 
 -- Rows split by `;`, all of the same length: `2 1; -1 1/2`.
 fn parse_matrix(text str) -> ?Matrix[Frac]:
-    m := Matrix[Frac]{rows=0, cols=0, data={}}
+    m := Matrix[Frac]{rows: 0, cols: 0, data: {}}
     for text.split(';') |line|:
         row := parse_row(line) ?else return none
         if m.rows == 0:
@@ -200,7 +200,7 @@ fn parse_matrix(text str) -> ?Matrix[Frac]:
 -- A column of the numbers of a row: `8 -11 -3`.
 fn parse_column(text str) -> ?Matrix[Frac]:
     data := parse_row(text) ?else return none
-    return Matrix[Frac]{rows=data.len(), cols=1, data=data}
+    return Matrix[Frac]{rows: data.len(), cols: 1, data: data}
 
 fn report(a &Matrix[%T], b &Matrix[T]):
     print('A =\n%{a}')

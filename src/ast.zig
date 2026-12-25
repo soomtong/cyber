@@ -583,7 +583,7 @@ pub const InitLit = extern struct {
     pos: u32,
     end: u32,
 
-    /// Whether no argument is a `key=value` pair. True when `args` is empty.
+    /// Whether no argument is a `key: value` pair. True when `args` is empty.
     /// This only reflects the literal by itself.
     array_like: bool,
 };

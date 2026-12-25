@@ -7,7 +7,7 @@ fn take(r R) -> int:
     return r.id
 
 flag := true
-a := R{id=1}
+a := R{id: 1}
 n := if (flag) take(a) else 0
 print(a.id)
 

@@ -9,7 +9,7 @@ type Shape trait:
         return self.area(w * h)
 
 fn make(n int) -> b.Square:
-    return b.Square{n=n}
+    return b.Square{n: n}
 
 fn total(s &Dyn[Shape]) -> int:
     return s.area() + s.area(2, 3)

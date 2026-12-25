@@ -1,5 +1,5 @@
 use p 'test_mods/priv.cy'
-b := p.Box[int]{v=1}
+b := p.Box[int]{v: 1}
 _ = b.peek()
 
 --cytest: error

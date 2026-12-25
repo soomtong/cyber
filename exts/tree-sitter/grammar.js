@@ -837,12 +837,12 @@ module.exports = grammar({
     // `Foo[]`
     generic_expand: ($) => prec(PREC.call, seq($._primary, token.immediate('[]'))),
 
-    // `Foo{a=1}`
+    // `Foo{a: 1}`
     init_expression: ($) => prec(PREC.call, seq(field('type', $._primary), field('initializer', $.initializer))),
 
     initializer: ($) => seq('{', commaSepTrail(choice($._expression, $.pair)), '}'),
 
-    pair: ($) => seq(field('key', $._expression), '=', field('value', $._rhs)),
+    pair: ($) => seq(field('key', $._expression), ':', field('value', $._rhs)),
 
     // `res!`
     unwrap_expression: ($) => prec(PREC.postfix, seq($._primary, '!')),

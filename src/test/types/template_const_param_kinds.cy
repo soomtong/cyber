@@ -52,9 +52,9 @@ fn k[const L Lvl]() -> str:
         return 'high'
 
 -- bool
-f := Flag[true]{v=1}
+f := Flag[true]{v: 1}
 test.eq(1, f.pick(1, 2))
-f2 := Flag[false]{v=1}
+f2 := Flag[false]{v: 1}
 test.eq(2, f2.pick(1, 2))
 test.eq('Flag[true]', type.name(Flag[true]))
 test.eq('Flag[false]', type.name(Flag[false]))
@@ -62,16 +62,16 @@ test.eq(false, #{Flag[true] == Flag[false]})
 test.eq(true, #{Flag[true] == Flag[true]})
 
 -- EvalStr
-t := Tag['abc']{v=2}
+t := Tag['abc']{v: 2}
 test.eq('abc', t.name())
 test.eq("Tag['abc']", type.name(Tag['abc']))
 test.eq(false, #{Tag['a'] == Tag['b']})
 test.eq(true, #{Tag['a'] == Tag['a']})
 
 -- enum
-b := ByLvl[.high]{v=3}
+b := ByLvl[.high]{v: 3}
 test.eq(true, b.high())
-b2 := ByLvl[Lvl.low]{v=3}
+b2 := ByLvl[Lvl.low]{v: 3}
 test.eq(false, b2.high())
 test.eq('ByLvl[Lvl.high]', type.name(ByLvl[.high]))
 test.eq(false, #{ByLvl[.high] == ByLvl[.low]})

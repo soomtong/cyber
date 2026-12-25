@@ -68,7 +68,7 @@ type Server:
 fn start(replies str) -> !Server:
     l := net.listen('127.0.0.1', 0)!
     port := l.port()
-    return Server{port=port, task=spawn serve(move l, replies)}
+    return Server{port: port, task: spawn serve(move l, replies)}
 
 -- A response with any status, its headers by name in lower case, and the body.
 srv := start('HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nX-Twice: a\r\nX-Twice: b\r\nContent-Length: 5\r\n\r\nhello')!
@@ -126,7 +126,7 @@ srv = start('HTTP/1.1 500 \x1b[2KFake\r\nContent-Length: 0\r\n\r\n')!
 t.eq(error.BadResponse, http.get('http://127.0.0.1:%{srv.port}/').unwrap_error())
 _ = srv.task.await()!
 srv = start(moved)!
-res = http.get('http://127.0.0.1:%{srv.port}/old', {redirects=0})!
+res = http.get('http://127.0.0.1:%{srv.port}/old', {redirects: 0})!
 t.eq(302, res.status)
 t.eq('/next', res.header('location').?)
 t.eq('http://127.0.0.1:%{srv.port}/old', res.url)
@@ -142,12 +142,12 @@ _ = srv.task.await()!
 -- A redirect beyond `redirects`.
 loop := 'HTTP/1.1 302 Found\r\nLocation: /loop\r\nContent-Length: 0\r\n\r\n'
 srv = start(loop + '|' + loop + '|' + loop)!
-t.eq(error.TooManyRedirects, http.get('http://127.0.0.1:%{srv.port}/', {redirects=2}).unwrap_error())
+t.eq(error.TooManyRedirects, http.get('http://127.0.0.1:%{srv.port}/', {redirects: 2}).unwrap_error())
 _ = srv.task.await()!
 
 -- A request with a method, headers and a body.
 srv = start('HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n')!
-res = http.request('POST', 'http://127.0.0.1:%{srv.port}/items', {headers={'Content-Type'='application/json'}, body='{"a":1}'})!
+res = http.request('POST', 'http://127.0.0.1:%{srv.port}/items', {headers: {'Content-Type': 'application/json'}, body: '{"a":1}'})!
 t.eq(201, res.status)
 req = srv.task.await()!
 t.eq(true, req.starts_with('POST /items '))
@@ -161,7 +161,7 @@ l := net.listen('127.0.0.1', 0)!
 hold_port := l.port()
 held := spawn hold(move l)
 start_t := time.monotonic()
-t.eq(error.TimedOut, http.get('http://127.0.0.1:%{hold_port}/', {timeout=time.millis(300)}).unwrap_error())
+t.eq(error.TimedOut, http.get('http://127.0.0.1:%{hold_port}/', {timeout: time.millis(300)}).unwrap_error())
 t.eq(true, (time.monotonic() - start_t).millis() < 1500)
 held.await()!
 -- A body cut short of its `Content-Length`.
@@ -179,10 +179,10 @@ t.eq(error.InvalidUrl, http.get('ftp://example.com/').unwrap_error())
 t.eq(error.InvalidUrl, http.get('not a url').unwrap_error())
 t.eq(error.HostNotFound, http.get('http://no-such-host.invalid/').unwrap_error())
 t.eq(error.InvalidArgument, http.request('FETCH', 'http://127.0.0.1/', {}).unwrap_error())
-t.eq(error.InvalidArgument, http.get('http://127.0.0.1/', {headers={'X'='a\r\nb'}}).unwrap_error())
-t.eq(error.InvalidArgument, http.get('http://127.0.0.1/', {headers={''='v'}}).unwrap_error())
-t.eq(error.InvalidArgument, http.get('http://127.0.0.1/', {headers={'A B'='v'}}).unwrap_error())
-t.eq(error.InvalidArgument, http.get('http://127.0.0.1/', {headers={'Content-Length'='3'}}).unwrap_error())
+t.eq(error.InvalidArgument, http.get('http://127.0.0.1/', {headers: {'X': 'a\r\nb'}}).unwrap_error())
+t.eq(error.InvalidArgument, http.get('http://127.0.0.1/', {headers: {'': 'v'}}).unwrap_error())
+t.eq(error.InvalidArgument, http.get('http://127.0.0.1/', {headers: {'A B': 'v'}}).unwrap_error())
+t.eq(error.InvalidArgument, http.get('http://127.0.0.1/', {headers: {'Content-Length': '3'}}).unwrap_error())
 -- A space or a line break in the URL would start a header of its own.
 t.eq(error.InvalidUrl, http.get('http://127.0.0.1/x a\r\nX-Inj: 1').unwrap_error())
 
@@ -190,7 +190,7 @@ t.eq(error.InvalidUrl, http.get('http://127.0.0.1/x a\r\nX-Inj: 1').unwrap_error
 l2 := net.listen('127.0.0.1', 0)!
 slow_port := l2.port()
 slow := spawn trickle(move l2)
-t.eq(error.TimedOut, http.get('http://127.0.0.1:%{slow_port}/', {timeout=time.millis(300)}).unwrap_error())
+t.eq(error.TimedOut, http.get('http://127.0.0.1:%{slow_port}/', {timeout: time.millis(300)}).unwrap_error())
 slow.await()!
 
 -- A body in zstd is unpacked.
@@ -230,8 +230,8 @@ target := net.listen('127.0.0.1', 0)!
 target_port := target.port()
 to_target := spawn serve(move target, 'HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n')
 srv = start('HTTP/1.1 302 Found\r\nLocation: http://localhost:%{target_port}/\r\nContent-Length: 0\r\n\r\n')!
-res = http.get('http://127.0.0.1:%{srv.port}/', {headers={'Authorization'='Bearer x', 'Cookie'='a=1', 'X-Kept'='1',
-    'Host'='virtual.example'}, timeout=time.seconds(10)})!
+res = http.get('http://127.0.0.1:%{srv.port}/', {headers: {'Authorization': 'Bearer x', 'Cookie': 'a=1', 'X-Kept': '1',
+    'Host': 'virtual.example'}, timeout: time.seconds(10)})!
 t.eq(200, res.status)
 t.eq('http://localhost:%{target_port}/', res.url)
 first := srv.task.await()!.lower()
@@ -267,7 +267,7 @@ _ = srv.task.await()!
 l2 := net.listen('127.0.0.1', 0)!
 port2 := l2.port()
 cut := spawn trickle(move l2)
-t.eq(error.TimedOut, http.download('http://127.0.0.1:%{port2}/', file, {timeout=time.millis(300)}).unwrap_error())
+t.eq(error.TimedOut, http.download('http://127.0.0.1:%{port2}/', file, {timeout: time.millis(300)}).unwrap_error())
 t.eq(error.NotFound, os.file_info(file).unwrap_error())
 t.eq(error.NotFound, os.file_info(file + '.part').unwrap_error())
 cut.await()!

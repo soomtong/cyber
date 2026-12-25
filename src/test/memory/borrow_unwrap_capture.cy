@@ -30,7 +30,7 @@ fn run():
     test.eq(5, r.*)
 
     r = &x
-    h := H{o=&y}
+    h := H{o: &y}
     if h.o |q|:
         r = q
     test.eq(5, r.*)

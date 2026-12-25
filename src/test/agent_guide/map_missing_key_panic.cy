@@ -1,5 +1,5 @@
 -- docs/agent-guide.md: `m[k]` on a missing key panics. Use `m.get(k)`.
-m := Map[str, int]{a=1}
+m := Map[str, int]{a: 1}
 print(m['b'])
 
 --cytest: panic

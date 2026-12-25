@@ -7,7 +7,7 @@ use time
 --| ```cy
 --| use http
 --|
---| res := http.get('https://example.com', {timeout=time.seconds(10)})!
+--| res := http.get('https://example.com', {timeout: time.seconds(10)})!
 --| print('%{res.status} %{res.header('content-type') ?else '?'}')
 --| print(res.text()!)
 --| ```
@@ -126,7 +126,7 @@ fn get(url str, opts Options) -> Error!Response:
 --| Python has `urlretrieve` for this, and curl has `curl -o`.
 --| ```cy
 --| fn fetch_data() -> !int:
---|     res := http.download('https://example.com/data.zip', 'data.zip', {timeout=time.minutes(10)})!
+--|     res := http.download('https://example.com/data.zip', 'data.zip', {timeout: time.minutes(10)})!
 --|     if !res.ok():
 --|         return error.Failed
 --|     return res.size
@@ -169,7 +169,7 @@ fn request(method str, url str, opts Options) -> Error!Response:
         timeout_ns = if (t.secs() > 1000000000) 1000000000 * 1000000000 else t.secs() * 1000000000 + t.subsec_nanos()
     var proxies Proxies = {}
     if opts.proxy |p|:
-        proxies = {http=p, https=p, local=1}
+        proxies = {http: p, https: p, local: 1}
     else:
         proxies = env_proxies()
     for {proxies.http, proxies.https, proxies.no_proxy} |text|:
@@ -193,9 +193,9 @@ fn request(method str, url str, opts Options) -> Error!Response:
         parts := line.split('\t')
         if parts.len() != 3:
             continue
-        redirects += Redirect{status=int.parse(parts[0]) !else 0, url=parts[1], location=parts[2]}
-    return Response{status=raw.status, reason=raw.reason, headers=move headers, body=raw.body.to_bytes(), url=raw.url,
-        redirects=move redirects, size=raw.size}
+        redirects += Redirect{status: int.parse(parts[0]) !else 0, url: parts[1], location: parts[2]}
+    return Response{status: raw.status, reason: raw.reason, headers: move headers, body: raw.body.to_bytes(), url: raw.url,
+        redirects: move redirects, size: raw.size}
 
 -- The proxies of a request. `http` is the proxy of `http` URLs and `https` that of `https` URLs, `''` for none.
 -- `no_proxy` lists the hosts to reach without a proxy. `local` is 1 when `localhost` goes to the proxy too.
@@ -210,8 +210,8 @@ fn request(method str, url str, opts Options) -> Error!Response:
     all := env_first('all_proxy', 'ALL_PROXY')
     https := env_first('https_proxy', 'HTTPS_PROXY')
     http := os.get_env('http_proxy') ?else ''
-    return {http=if (http.len() > 0) http else all, https=if (https.len() > 0) https else all,
-        no_proxy=env_first('no_proxy', 'NO_PROXY'), local=0}
+    return {http: if (http.len() > 0) http else all, https: if (https.len() > 0) https else all,
+        no_proxy: env_first('no_proxy', 'NO_PROXY'), local: 0}
 
 -- The value of the environment variable `a` when it is not empty, or else the value of `b`, or `''`.
 -fn env_first(a str, b str) -> str:

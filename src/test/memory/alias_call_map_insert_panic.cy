@@ -1,4 +1,4 @@
-global g Map[str, int] = Map[str, int]{a=1}
+global g Map[str, int] = Map[str, int]{a: 1}
 
 fn f(m &Map[str, int]):
     for 0..200 |i|:

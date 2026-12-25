@@ -11,8 +11,8 @@ z := 2
 y := 5
 var r &int = &y
 if true:
-    w := W{x=42, q=&z}
-    var h H = H{a=&y, o=none}
+    w := W{x: 42, q: &z}
+    var h H = H{a: &y, o: none}
     h.o = &w.x
     if h.o |q|:
         r = q

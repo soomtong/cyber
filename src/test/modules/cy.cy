@@ -133,18 +133,18 @@ t.eq(false, repl.command('.red'))
 -- `VM()` is isolated: it has the modules of the library and none that the host's loader adds (`os`, `cli`).
 -- The host of this test is the CLI, which has `cli`.
 iso := cy.VM()
-t.eq(cy.Success, iso.eval('eval', 'use math', {persist_main=true}).code)
-t.eq(cy.ErrorCompile, iso.eval('eval', 'use cli', {persist_main=true}).code)
+t.eq(cy.Success, iso.eval('eval', 'use math', {persist_main: true}).code)
+t.eq(cy.ErrorCompile, iso.eval('eval', 'use cli', {persist_main: true}).code)
 t.assert(iso.compile_error_summary().starts_with('CompileError: Failed to load the module `cli`.'))
 -- The session goes on after the refused import.
-t.eq(cy.Success, iso.eval('eval', 'math.sqrt(4.0)', {persist_main=true}).code)
+t.eq(cy.Success, iso.eval('eval', 'math.sqrt(4.0)', {persist_main: true}).code)
 
 -- REPL.new() runs its session in such a VM, and REPL.new(vm) in the VM that the caller made.
-t.eq(cy.ErrorCompile, repl.vm.eval('eval', 'use cli', {persist_main=true}).code)
+t.eq(cy.ErrorCompile, repl.vm.eval('eval', 'use cli', {persist_main: true}).code)
 given := cy.VM()
-t.eq(cy.Success, given.eval('eval', 'marker := 41', {persist_main=true}).code)
+t.eq(cy.Success, given.eval('eval', 'marker := 41', {persist_main: true}).code)
 repl2 := cy.REPL.new(move given)
-check2 := repl2.vm.eval('eval', 'marker + 1', {persist_main=true})
+check2 := repl2.vm.eval('eval', 'marker + 1', {persist_main: true})
 t.eq(cy.Success, check2.code)
 t.eq('`int` 42', repl2.vm.value_desc(check2.val_t, check2.value))
 
@@ -152,7 +152,7 @@ t.eq('`int` 42', repl2.vm.value_desc(check2.val_t, check2.value))
 repl_lines = []str{'ran := 7', 'fn twice(n int) -> int:', 'return n * 2', '', 'ran = twice(ran)', '.exit'}
 repl_pos = 0
 repl2.run(repl_read)
-check2 = repl2.vm.eval('eval', 'ran', {persist_main=true})
+check2 = repl2.vm.eval('eval', 'ran', {persist_main: true})
 t.eq('`int` 14', repl2.vm.value_desc(check2.val_t, check2.value))
 
 -- VM.which(): the function that a call picks, without running it.
@@ -180,7 +180,7 @@ fn count() -> int:
 
 n := 3
 ```
-t.eq(cy.Success, vm.eval('eval', session, {persist_main=true}).code)
+t.eq(cy.Success, vm.eval('eval', session, {persist_main: true}).code)
 
 t.eq("fn sq(x int) -> int\n  at eval:2:1", vm.which('sq(n)'))
 -- The outermost call.
@@ -201,15 +201,15 @@ t.assert(vm.which('nosuch(1)').starts_with('CompileError: Undeclared variable `n
 t.assert(vm.which('sq(').starts_with('ParseError:'))
 
 -- Nothing ran, and the session goes on.
-check := vm.eval('eval', 'ran', {persist_main=true})
+check := vm.eval('eval', 'ran', {persist_main: true})
 t.eq(cy.Success, check.code)
 t.eq('`int` 0', vm.value_desc(check.val_t, check.value))
-t.eq(cy.Success, vm.eval('eval', 'm := sq(n) + count()', {persist_main=true}).code)
+t.eq(cy.Success, vm.eval('eval', 'm := sq(n) + count()', {persist_main: true}).code)
 t.eq("fn sq(x int) -> int\n  at eval:2:1", vm.which('sq(m)'))
 
 -- The place is counted in the source of the eval that declares the function. Every eval has the uri `eval`.
 later := "x2 := 1\n\nfn first_later():\n    pass\n\n--| Declared on line 7.\nfn second_later():\n    pass\n"
-t.eq(cy.Success, vm.eval('eval', later, {persist_main=true}).code)
+t.eq(cy.Success, vm.eval('eval', later, {persist_main: true}).code)
 t.eq("fn second_later()\n  at eval:7:1\n  Declared on line 7.", vm.which('second_later()'))
 t.eq("fn second_later()\n  at eval:7:1\n  Declared on line 7.", vm.which('second_later'))
 

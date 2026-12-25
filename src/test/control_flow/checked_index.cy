@@ -48,7 +48,7 @@ fn swap(p Pair) -> Pair:
 fn split(n int) -> ?Pair:
     if n < 0:
         return none
-    return Pair{a=n / 10, b=n % 10}
+    return Pair{a: n / 10, b: n % 10}
 
 fn digits(n int) -> int:
     if split(n) |p|:

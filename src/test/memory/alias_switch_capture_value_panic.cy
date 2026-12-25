@@ -16,7 +16,7 @@ fn f(b ^B, c ^B):
     c.c = Ch.n(5)
     print(y.*)
 
-b := ^B{c=Ch.s({7, 8})}
+b := ^B{c: Ch.s({7, 8})}
 f(b, b)
 
 --cytest: panic

@@ -3,7 +3,7 @@ type It:
     s str
 
 fn put(b &It, a &&It) -> int:
-    a.* = It{s=b.s.concat('w')}
+    a.* = It{s: b.s.concat('w')}
     return 1
 
 fn eat(o &It, r int):
@@ -14,9 +14,9 @@ fn first(scope o &It, k &&int) -> scope &It:
     return o
 
 fn main():
-    xs := []It{It{s='a'.concat('!')}, It{s='b'.concat('!')}}
+    xs := []It{It{s: 'a'.concat('!')}, It{s: 'b'.concat('!')}}
     ys := xs
-    other := It{s='c'}
+    other := It{s: 'c'}
     k := 7
     b := &&k
     o := &ys[0]

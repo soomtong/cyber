@@ -44,7 +44,7 @@ symbol은 id 대신 이름(`error.Oops`)을 보인다. 같이 고친 것도 있�
 - 정수 · raw · float은 비트 수대로 읽는다. enum은 `.case`, choice는 `.case(payload)`로 찍는다(void payload면 괄호 없음).
 - option은 `zero_union`이면 8바이트가 0일 때 `none`이다. 아니면 tag(i64, 오프셋 0)를 읽고, 그 뒤 오프셋 8에서 payload를
   읽는다.
-- struct는 `{a=1, b='x'}`(record 리터럴 모양)로 찍는다. `Slice`(`ptr` · `_len`) · `Array`(`buf` · `length`) · `Vector`는
+- struct는 `{a: 1, b: 'x'}`(record 리터럴 모양)로 찍는다. `Slice`(`ptr` · `_len`) · `Array`(`buf` · `length`) · `Vector`는
   `{1, 2, 3}`이다. `Map`은 `base` HashMap의 `meta`(1이면 값 있음) · `_keys` · `vals`를 걸어 `{'a': 1}`로 찍는다(해시
   순서). 10개 넘으면 `...N more`를 붙인다.
 - `^T`는 `^` 뒤에 가리키는 값, `Ptr[T]`는 주소를 찍는다. 중첩은 깊이 3에서 `...`로 끊어 순환 참조도 짧게 끝난다.

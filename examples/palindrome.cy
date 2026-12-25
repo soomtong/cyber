@@ -12,7 +12,7 @@ type Letters:
     at    []int
 
 fn letters(text str) -> Letters:
-    res := Letters{runes={}, at={}}
+    res := Letters{runes: {}, at: {}}
     pos := 0
     for text.runes() |r|:
         if r.is_letter() or r.is_digit():

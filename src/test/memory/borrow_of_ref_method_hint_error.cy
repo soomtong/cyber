@@ -5,7 +5,7 @@ type H:
 fn (&&H) set(v int):
     self.n = v
 
-h := ^H{n=1}
+h := ^H{n: 1}
 c := &&h
 c.set(3)
 

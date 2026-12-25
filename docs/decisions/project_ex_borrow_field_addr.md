@@ -57,7 +57,7 @@
 - 인라인 한도를 넘는 본문의 `&&self` 메서드(`push_many`, 앞 필드 · 뒤 필드 보존 확인).
 - `&&T` 일반 매개변수(`fill(d &&Items, x)`).
 - `&&self` 뒤의 중첩 필드(`self.inner.items`).
-- 구조체에 든 `&&T` 필드(`Holder{r=&&f}`의 `self.r.items`).
+- 구조체에 든 `&&T` 필드(`Holder{r: &&f}`의 `self.r.items`).
 
 이 테스트는 수정 전 바이너리(`aa642ed5` ReleaseSafe)에서는 무한 루프(20초 타임아웃)이고 수정 후 통과한다.
 

@@ -32,10 +32,10 @@ fn (&Check) up() -> bool:
 -- Gets `url` and keeps what the answer says, not the page.
 fn check(url str, timeout time.Duration) -> Check:
     start := time.monotonic()
-    res := http.get(url, {timeout=timeout}) !else |err|:
-        return Check{url=url, took=time.monotonic() - start, status=0, reason=failure(err), redirects={}}
-    return Check{url=url, took=time.monotonic() - start, status=res.status, reason=res.reason,
-        redirects=res.redirects}
+    res := http.get(url, {timeout: timeout}) !else |err|:
+        return Check{url: url, took: time.monotonic() - start, status: 0, reason: failure(err), redirects: {}}
+    return Check{url: url, took: time.monotonic() - start, status: res.status, reason: res.reason,
+        redirects: res.redirects}
 
 -- Why a request got no answer, in words.
 fn failure(err http.Error) -> str:

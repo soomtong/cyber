@@ -60,7 +60,7 @@ fn (&Foo[]) get() -> int:
 fr := apply(0, |a|):
     s := 0
     #for 1..4 |n|:
-        s += apply(a, |i| Foo[n]{a=i}).get()
+        s += apply(a, |i| Foo[n]{a: i}).get()
     return s
 t.eq(fr, 6)
 

@@ -13,11 +13,11 @@ fn same(scope o &It) -> scope &It:
     return o
 
 fn (&&It) set(b &It) -> int:
-    self.* = It{s=b.s.concat('w')}
+    self.* = It{s: b.s.concat('w')}
     return 1
 
 fn (&&DB) update(o &It, i int):
-    z := It{s='z'}
+    z := It{s: 'z'}
     _ = self.rows[i + 1].set(same(&z))
 
 fn step(i &&int) -> int:
@@ -25,7 +25,7 @@ fn step(i &&int) -> int:
     return 0
 
 fn (&&DB) next(o &It):
-    z := It{s='y'}
+    z := It{s: 'y'}
     i := 0
     _ = step(&&i) + self.rows[i].set(same(&z))
 
@@ -33,18 +33,18 @@ fn clear(p Ptr[int]):
     p.* = 0
 
 fn one(a &&It) -> int:
-    a.* = It{s='ne'.concat('w')}
+    a.* = It{s: 'ne'.concat('w')}
     return 1
 
 fn main():
-    db := DB{rows={It{s='a'.concat('!')}, It{s='b'.concat('!')}}}
+    db := DB{rows: {It{s: 'a'.concat('!')}, It{s: 'b'.concat('!')}}}
     rows := db.rows
     db.update(&rows[0], 0)
     print(db.rows[1].s)
     db.next(&rows[0])
     print(db.rows[1].s)
 
-    xs := []W{W{t={It{s='a'}, It{s='b'}}}, W{t={It{s='c'}, It{s='d'}}}}
+    xs := []W{W{t: {It{s: 'a'}, It{s: 'b'}}}, W{t: {It{s: 'c'}, It{s: 'd'}}}}
     ys := xs
     idx := []int{0, 1}
     k := 1

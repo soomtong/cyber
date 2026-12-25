@@ -10,7 +10,7 @@ fn (scope &H) opt() -> scope ?&str:
 fn pick(scope hr &^H) -> scope &str:
     return hr.next.?.opt() ?else &hr.xs[0]
 
-h := ^H{xs={'b'}, next=^H{xs={'a'}, next=none}}
+h := ^H{xs: {'b'}, next: ^H{xs: {'a'}, next: none}}
 print(pick(&h).*)
 
 --cytest: error

@@ -10,8 +10,8 @@ type G:
 fn run():
     y := 5
     a := Array[int]{1, 2}
-    var w W = W{x=42, q=&y}
-    var g G = G{p=&w}
+    var w W = W{x: 42, q: &y}
+    var g G = G{p: &w}
     gr := &g
     r := gr.p
     w.q = &a[0]

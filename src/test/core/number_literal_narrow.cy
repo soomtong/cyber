@@ -52,7 +52,7 @@ test.eq('five', r)
 type V:
     x int
 fn `*`(n int, v V) -> int: return n * v.x
-test.eq(12, (1 + 2) * V{x=4})
+test.eq(12, (1 + 2) * V{x: 4})
 -- `**` of an `f32`.
 var g f32 = 2.5
 const G f32 = 2.5

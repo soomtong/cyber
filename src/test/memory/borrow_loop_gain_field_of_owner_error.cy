@@ -4,7 +4,7 @@ type P:
     a []str
     b []str
 
-p := P{a={'a'.repeat(30)}, b={'b'.repeat(30)}}
+p := P{a: {'a'.repeat(30)}, b: {'b'.repeat(30)}}
 var t &str = &p.a[0]
 for 0..2 |i|:
     print(t.*)

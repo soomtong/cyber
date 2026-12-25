@@ -22,37 +22,37 @@ type Shape enum:
     case tri
 
 fn sameBranch(flag bool):
-    a := R{id=1}
+    a := R{id: 1}
     if flag:
         take(a)
-        a = R{id=2}
+        a = R{id: 2}
     log += '| '
 
 fn nestedAssign(flag bool):
-    a := R{id=1}
+    a := R{id: 1}
     if flag:
         if flag:
             take(a)
         else:
             log += 'e '
-        a = R{id=3}
+        a = R{id: 3}
     log += '| '
 
 fn beginBlock():
-    a := R{id=1}
+    a := R{id: 1}
     begin:
         take(a)
     log += '| '
 
 fn beginInBranch(flag bool):
-    a := R{id=1}
+    a := R{id: 1}
     if flag:
         begin:
             take(a)
     log += '| '
 
 fn unwrapBranch(o ?int):
-    a := R{id=1}
+    a := R{id: 1}
     if o |v|:
         take(a)
     else:
@@ -60,13 +60,13 @@ fn unwrapBranch(o ?int):
     log += '| '
 
 fn unwrapNoElse(o ?int):
-    a := R{id=1}
+    a := R{id: 1}
     if o |v|:
         take(a)
     log += '| '
 
 fn unwrapElse(o ?int, flag bool):
-    a := R{id=1}
+    a := R{id: 1}
     if o |v|:
         log += 'some '
     else flag:
@@ -76,19 +76,19 @@ fn unwrapElse(o ?int, flag bool):
     log += '| '
 
 fn switchBranch(s Shape):
-    a := R{id=1}
+    a := R{id: 1}
     switch s:
         case .circle:
             take(a)
         case .square:
             log += 'sq '
         else:
-            b := R{id=9}
+            b := R{id: 9}
             log += 'else '
     log += '| '
 
 fn switchAll(s Shape):
-    a := R{id=1}
+    a := R{id: 1}
     switch s:
         case .circle:
             take(a)

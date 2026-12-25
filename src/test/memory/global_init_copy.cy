@@ -4,8 +4,8 @@ type H:
     xs []int
 
 -- A global initialized from another global owns a copy of its value.
-global a ^H = ^H{xs={1}}
-global b ^H = ^H{xs={2}}
+global a ^H = ^H{xs: {1}}
+global b ^H = ^H{xs: {2}}
 global cur ^H = a
 cur = b
 cur = a

@@ -2,7 +2,7 @@ type R struct:
     with NoCopy
     id int
 
-a := Array[R]{R{id=1}}
+a := Array[R]{R{id: 1}}
 a.last()
 
 --cytest: error

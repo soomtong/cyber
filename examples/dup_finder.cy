@@ -123,7 +123,7 @@ fn (&&Finder) find(roots &[]str) -> []Dups:
         if entry.value.len() < 2:
             continue
         for self.same_contents(&entry.value) |group|:
-            found += Dups{size=entry.key, paths=group}
+            found += Dups{size: entry.key, paths: group}
     -- The most wasted space first, and the first path to break a tie, so that the order does not follow the map.
     found.sort(|a, b| a.wasted() > b.wasted() or (a.wasted() == b.wasted() and a.paths[0] < b.paths[0]))
     return found
@@ -155,7 +155,7 @@ fn demo() -> !void:
     os.write_file(dir + '/backup/notes.txt', 'remember the milk\n')!
     os.write_file(dir + '/empty.txt', '')!
     os.write_file(dir + '/backup/empty.txt', '')!
-    finder := Finder{min=0, seen={}, errors=0}
+    finder := Finder{min: 0, seen: {}, errors: 0}
     show(&finder.find(&[]str{dir}), dir + '/')
     os.remove_dir_all(dir)!
 
@@ -169,7 +169,7 @@ fn main() -> !void:
     if min < 0:
         eprint('`-min` takes a number of bytes.')
         os.exit(2)
-    finder := Finder{min=min, seen={}, errors=0}
+    finder := Finder{min: min, seen: {}, errors: 0}
     show(&finder.find(&roots), '')
     if finder.errors > 0:
         os.exit(1)

@@ -14,7 +14,7 @@ fn pick(scope hr &^H) -> scope &str:
         case .one |p| => p
         case .none => &hr.xs[0]
 
-h := ^H{xs={'b'}, next=^H{xs={'a'}, next=none}}
+h := ^H{xs: {'b'}, next: ^H{xs: {'a'}, next: none}}
 print(pick(&h).*)
 
 --cytest: error

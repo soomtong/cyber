@@ -8,12 +8,12 @@ fn (&Foo) @deinit():
     deinit = true
 
 -- rvalue from init literal.
-a := ^Foo{a=123}
+a := ^Foo{a: 123}
 test.eq(false, deinit)
 
 -- rvalue from function call.
 fn createFoo() -> Foo:
-    return Foo{a=123}
+    return Foo{a: 123}
 b := ^createFoo()
 test.eq(false, deinit)
 

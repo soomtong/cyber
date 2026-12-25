@@ -17,11 +17,11 @@ fn take(r R):
     log += 't%{r.id} '
 
 fn run(n int):
-    a := R{id=1}
-    b := R{id=2}
-    c := R{id=3}
+    a := R{id: 1}
+    b := R{id: 2}
+    c := R{id: 3}
     for 0..3 |i|:
-        k := R{id=9}
+        k := R{id: 9}
         if i == n:
             take(a)
             break
@@ -34,8 +34,8 @@ fn run(n int):
     log += 'end '
 
 fn run2(n int):
-    a := R{id=1}
-    b := R{id=2}
+    a := R{id: 1}
+    b := R{id: 2}
     while:
         if n == 0:
             take(a)

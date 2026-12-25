@@ -8,15 +8,15 @@ type Vec2:
     x int
     -secret int
 
-v := Vec2{x=1, secret=2}
-test.eq('%{v}', 'Vec2{x=1, secret=2}')
-test.eq(v == Vec2{x=1, secret=2}, true)
-test.eq(v == Vec2{x=1, secret=3}, false)
+v := Vec2{x: 1, secret: 2}
+test.eq('%{v}', 'Vec2{x: 1, secret: 2}')
+test.eq(v == Vec2{x: 1, secret: 2}, true)
+test.eq(v == Vec2{x: 1, secret: 3}, false)
 
 -- A type of another module with a private field.
-i := p.Info{a=3}
-j := p.Info{a=3}
-test.eq('%{i}', 'Info{a=3, b=0}')
+i := p.Info{a: 3}
+j := p.Info{a: 3}
+test.eq('%{i}', 'Info{a: 3, b: 0}')
 test.eq(i == j, true)
 test.eq(meta.access(i, 'b'), 0)
 

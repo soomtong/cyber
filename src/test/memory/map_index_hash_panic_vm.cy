@@ -13,15 +13,15 @@ type V:
 type H:
     with NoCopy
     m Map[K, V]
-global g H = {m={}}
+global g H = {m: {}}
 fn (&K) hash() -> int:
     if armed == 1:
         panic('boom')
     return self.id
 fn k(id int) -> K:
-    return K{id=id}
+    return K{id: id}
 fn v(n int) -> V:
-    return V{n=n, xs={n}}
+    return V{n: n, xs: {n}}
 fn grow() -> int:
     for 10..40 |i|:
         g.m[k(i)] = v(i)

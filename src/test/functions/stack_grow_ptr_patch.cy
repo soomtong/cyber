@@ -67,7 +67,7 @@ fn via_trait(d &Dyn[Deep], p &int) -> int:
     r := d.go()
     return r + p.* + z
 
-d := D{n=20000}
+d := D{n: 20000}
 test.eq(via_trait(&d, &x), 20043)
 
 --cytest: pass

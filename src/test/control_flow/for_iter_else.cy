@@ -18,7 +18,7 @@ fn (&Src) next(i &int) -> !?int:
 -- The error ends the loop in the `else` block.
 var seen []int = {}
 var failed ?error = none
-for Src{fail_at=3} |x|:
+for Src{fail_at: 3} |x|:
     seen += x
 else |err|:
     failed = err
@@ -27,7 +27,7 @@ t.eq(error.Bad, failed.?)
 
 -- Without an error the `else` block does not run. The index works as usual.
 sum := 0
-for Src{fail_at=0} |i, x|:
+for Src{fail_at: 0} |i, x|:
     sum += i * 10 + x
 else:
     sum = -1
@@ -41,12 +41,12 @@ fn first_even(s Src) -> !int:
     else |err|:
         return err
     return -1
-t.eq(2, first_even(Src{fail_at=9})!)
-t.eq(error.Bad, first_even(Src{fail_at=2}).unwrap_error())
+t.eq(2, first_even(Src{fail_at: 9})!)
+t.eq(error.Bad, first_even(Src{fail_at: 2}).unwrap_error())
 
 -- A loop in the `else` block may use `continue`, and the block may reach its end.
 inner := 0
-for Src{fail_at=1} |x|:
+for Src{fail_at: 1} |x|:
     inner = -1
 else:
     for {1, 2, 3} |y|:

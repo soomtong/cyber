@@ -32,7 +32,7 @@ fn counter() -> int:
 
 -- Copies of a struct and a `str`, made when the lambda is.
 fn copies() -> str:
-    pt := Point{x=1, y=2}
+    pt := Point{x: 1, y: 2}
     name := 'pt' + '1'
     show := fn() -> str => '%{name}=%{pt.x},%{pt.y}'
     pt.x = 9
@@ -62,7 +62,7 @@ fn args() -> int:
 
 -- The field of a captured `^T` struct, read and written.
 fn fields() -> int:
-    s := ^Point{x=3, y=4}
+    s := ^Point{x: 3, y: 4}
     swap := fn() -> int:
         t := s.x
         s.x = s.y

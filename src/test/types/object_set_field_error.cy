@@ -1,7 +1,7 @@
 type S:
     a float
 
-o := ^S{a=123}
+o := ^S{a: 123}
 o.a = 'abc'
 
 --cytest: error

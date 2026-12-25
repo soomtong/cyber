@@ -1,7 +1,7 @@
 -- The `==` of two options runs the `==` of the program for their payload.
 type H:
     xs []str
-global g ^H = ^H{xs={'v%{1}'}}
+global g ^H = ^H{xs: {'v%{1}'}}
 type U:
     k int
 fn (&U) `==`(o U) -> bool:
@@ -9,8 +9,8 @@ fn (&U) `==`(o U) -> bool:
     return self.k == o.k
 fn two(a &str, n int):
     print(a.*)
-a := ?U(U{k=1})
-b := ?U(U{k=1})
+a := ?U(U{k: 1})
+b := ?U(U{k: 1})
 two(&g.xs.span()[0], if (a == b) 1 else 2)
 
 --cytest: error

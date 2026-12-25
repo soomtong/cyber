@@ -12,9 +12,9 @@ fn (&&T) @deinit():
         armed = false
         g.?.xs = {}
 fn idx(t ^T) -> int: return t.id
-fn mk() -> ^T: return ^T{id=1}
+fn mk() -> ^T: return ^T{id: 1}
 fn new() -> ^H:
-    h := ^H{xs={}, ss={}}
+    h := ^H{xs: {}, ss: {}}
     for 0..64 |i|: h.xs.append(i)
     g = h
     return h

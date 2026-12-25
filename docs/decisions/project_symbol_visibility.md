@@ -7,7 +7,7 @@
 `type_const` · `use_alias` · 청크 심볼에만 `Sym.metadata.private`를 세웠다. 강제되는 곳은 `use *`가 `private` 심볼을
 건너뛰는 것 하나였다(`sema.declareUseImport`).
 
-- `use p 'mods/priv.cy'` 뒤에 쓴 `p.secret()`(`-fn`), `p.Info{a=1, b=2}.b`(`-b` 필드), `p.counter`(`-global`),
+- `use p 'mods/priv.cy'` 뒤에 쓴 `p.secret()`(`-fn`), `p.Info{a: 1, b: 2}.b`(`-b` 필드), `p.counter`(`-global`),
   `p.Hidden{}`(`-type`)이 모두 통과했다(옛 02장 §5.15 재현).
 - `type Foo:`(struct · cstruct) · `trait` · `cunion` 선언은 AST 노드에 `hidden` 필드 자체가 없어 `-type Foo:`의 `-`가
   버려졌다.
@@ -84,7 +84,7 @@
 - 값의 필드만 연다. `meta.access`의 받는 쪽이 모듈이나 타입일 때(`meta.access(mod, 'name')`)는 `mod.name`과 같이
   검사한다.
 - `v.secret`으로 직접 쓴 접근, 초기화 · 대입 · 주소 취하기는 그대로 오류다.
-- 출력은 private 필드를 다른 필드와 같이 보여 준다(`Vec2{x=1, secret=2}`). 출력은 디버깅 수단이고 값을 통째로 보여 주는
+- 출력은 private 필드를 다른 필드와 같이 보여 준다(`Vec2{x: 1, secret: 2}`). 출력은 디버깅 수단이고 값을 통째로 보여 주는
   것이 일이다. 감춰야 하는 값은 타입이 출력 방법을 직접 정한다.
 
 테스트 `modules/private_field_meta.cy`.

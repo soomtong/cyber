@@ -10,8 +10,8 @@ type H:
     with NoCopy
     xs []int
 fn pick(scope h ^H) -> scope &int:
-    v := ^W{n=0}
-    w := W{n=1}
+    v := ^W{n: 0}
+    w := W{n: 1}
     u := 'u'.repeat(50)
     return &h.xs[w.n]
 fn a(h ^H) -> !void: print(pick(h).*)
@@ -23,7 +23,7 @@ fn go(h ^H) -> !int:
         s.start(a, {h})
         s.start(b, {})
     return 1
-h := ^H{xs={1, 2}}
+h := ^H{xs: {1, 2}}
 print(go(h) !else 9)
 h.xs = {}
 print(h.xs.len())

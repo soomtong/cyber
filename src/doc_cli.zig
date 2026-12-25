@@ -1306,7 +1306,7 @@ const method_preludes = [_][]const u8{
     \\i := 0
     \\k := 'a'
     \\v := 1
-    \\m := Map[str, int]{a = 1}
+    \\m := Map[str, int]{a: 1}
     \\args := []str{'a'}
     \\x := 2
     \\xs := []int{1, 2, 3}
@@ -1327,7 +1327,7 @@ const method_preludes = [_][]const u8{
     \\i := 0
     \\k := 'a'
     \\v := 1
-    \\m := Map[str, int]{a = 1}
+    \\m := Map[str, int]{a: 1}
     \\args := []str{'a'}
     \\x := 'a'
     \\xs := []str{'a', 'b'}

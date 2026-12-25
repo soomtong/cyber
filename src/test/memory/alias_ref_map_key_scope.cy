@@ -26,12 +26,12 @@ type H:
     k Map[K, ^N]
     d Map[str, ^Dyn[Text]]
 fn chain(a int) -> ^N:
-    last := ^N{xs={'z%{a}'}, p=P{a='pz%{a}'}, next=none}
-    mid := ^N{xs={'y%{a}'}, p=P{a='py%{a}'}, next=last}
-    return ^N{xs={'x%{a}'}, p=P{a='px%{a}'}, next=mid}
-global g ^H = ^H{m={}, k={}, d={}}
+    last := ^N{xs: {'z%{a}'}, p: P{a: 'pz%{a}'}, next: none}
+    mid := ^N{xs: {'y%{a}'}, p: P{a: 'py%{a}'}, next: last}
+    return ^N{xs: {'x%{a}'}, p: P{a: 'px%{a}'}, next: mid}
+global g ^H = ^H{m: {}, k: {}, d: {}}
 g.m['a1'] = chain(1)
-g.k[K{s='a1'}] = chain(2)
+g.k[K{s: 'a1'}] = chain(2)
 g.d['a1'] = chain(3)
 
 fn one(s &str) -> str:
@@ -73,12 +73,12 @@ type W:
     p &P
 fn wname(scope w W) -> scope &str:
     return &w.p.a
-t.eq(one(wname(W{p=&g.m[s].next.?.next.?.p})), 'pz1')
+t.eq(one(wname(W{p: &g.m[s].next.?.next.?.p})), 'pz1')
 
 -- A key type with a `hash`.
-k := K{s='a%{1}'}
+k := K{s: 'a%{1}'}
 t.eq(one(via(&g.k[k])), 'x2')
-t.eq(one(via(&g.k[K{s='a%{1}'}])), 'x2')
+t.eq(one(via(&g.k[K{s: 'a%{1}'}])), 'x2')
 t.eq(one(first(g.k[k].next.?.next.?)), 'z2')
 for vias(&g.k[k].next.?) |x|:
     t.eq(x, 'y2')
@@ -96,8 +96,8 @@ type R:
     m Map[^P, ^N]
     d Map[^P, ^Dyn[Text]]
     xs Map[^P, []int]
-global e ^R = ^R{m={}, d={}, xs={}}
-p := ^P{a='k%{1}'}
+global e ^R = ^R{m: {}, d: {}, xs: {}}
+p := ^P{a: 'k%{1}'}
 e.m[p] = chain(5)
 e.d[p] = chain(6)
 e.xs[p] = {1}
@@ -122,7 +122,7 @@ type W3:
     p &P
 fn wname3(scope w W3) -> scope &str:
     return &w.p.a
-t.eq(one(wname3(W3{n=se('n%{1}'), p=&g.m[se(s)].next.?.p})), 'py1')
+t.eq(one(wname3(W3{n: se('n%{1}'), p: &g.m[se(s)].next.?.p})), 'py1')
 t.eq(order[0], 'n1')
 t.eq(order[1], 'a1')
 

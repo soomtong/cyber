@@ -2,7 +2,7 @@ type T:
     a int
 
 fn mk() -> T:
-    return T{a=1}
+    return T{a: 1}
 
 mk().a = 3
 

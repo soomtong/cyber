@@ -26,14 +26,14 @@ type K enum:
     case z
 
 fn run(n int):
-    a := R{id=1}
-    b := R{id=2}
+    a := R{id: 1}
+    b := R{id: 2}
     v := if (n == 0) take(a) else take(b)
     log += 'v%{v} '
 
 fn run2(k K):
-    a := R{id=1}
-    b := R{id=2}
+    a := R{id: 1}
+    b := R{id: 2}
     v := switch k:
         case .x => take(a)
         case .y => take(b)
@@ -41,13 +41,13 @@ fn run2(k K):
     log += 'v%{v} '
 
 fn run3(n int):
-    a := R{id=1}
-    r := if (n == 0) pass2(a) else R{id=5}
+    a := R{id: 1}
+    r := if (n == 0) pass2(a) else R{id: 5}
     log += 'r%{r.id} '
 
 fn run4(n int):
-    a := R{id=1}
-    b := R{id=2}
+    a := R{id: 1}
+    b := R{id: 2}
     v := 10 + (if (take(b) == n) take(a) else 0)
     log += 'v%{v} '
 

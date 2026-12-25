@@ -46,7 +46,7 @@
 | `Set.union` · `intersection` · `difference` (ES2025) | 없음 | `Set`에 셋 |
 | `String.normalize` · `localeCompare` | 유니코드 정규화 없음 | 뒤로(표 크기). 필요하면 NFC만 |
 | `split` 한 번 · 접두 떼기 | 없음 | `split_once` · `strip_prefix`(후보 목록) |
-| `Number.toFixed` · `toLocaleString` | 이미 있다: `n.fmt(.dec, {sep=','})`, `x.fmt({places=2, sep=','})`(처음 초안이 놓침) | `Intl` 전체는 범위 밖 |
+| `Number.toFixed` · `toLocaleString` | 이미 있다: `n.fmt(.dec, {sep: ','})`, `x.fmt({places: 2, sep: ','})`(처음 초안이 놓침) | `Intl` 전체는 범위 밖 |
 | `BigInt` | 없음 | 쓰임 드묾. 뒤로 |
 | `Promise.all` · `race` · `allSettled` · `any` · `AbortSignal.timeout` | `Future` 조합 함수 없음, 시간 제한 `await` 없음 | `Future`에 `await_timeout(d) -> ?T`, 모듈 함수 `await_all` · `await_any`. fiber와 스레드 `Future` 둘 다 |
 | `atob` · `btoa` · `Buffer.from(s, 'base64' | 'hex')` | base64 · hex 없음 | 새 모듈 `encoding`(또는 `base64` · `hex`): Zig `std.base64` 바인딩, 표준 · URL-safe · 패딩 없음 |
@@ -99,7 +99,7 @@
 | 원소별 | `+ - * / ** %`, 스칼라 broadcast, `np.sqrt` · `exp` · `log` · `abs` · `clip` · `where` | 연산자 + 모듈 함수. 커널은 Zig(SIMD) |
 | broadcast | 일반 N차원 규칙 | 스칼라 · 행 · 열 벡터만 먼저 |
 | 비교 | `a > 0` → bool 배열 | 연산자 반환 타입을 열지 `a.gt(0)` 메서드로 둘지 결정 |
-| 축약 | `sum` · `mean` · `std` · `var` · `min` · `max` · `argmin` · `argmax` · `cumsum`, `axis=` | 모두, `{axis=0}` 옵션 |
+| 축약 | `sum` · `mean` · `std` · `var` · `min` · `max` · `argmin` · `argmax` · `cumsum`, `axis=` | 모두, `{axis: 0}` 옵션 |
 | 모양 | `reshape` · `transpose` · `concatenate` · `stack` · `split` · `flatten` | 모두(뷰 또는 복사, 메모리 배치 결정에 따라) |
 | 정렬 · 집합 | `sort` · `argsort` · `unique` · `searchsorted` | `sort` · `argsort` 먼저 |
 | 선형대수 | `@` · `dot` · `linalg.inv` · `solve` · `det` · `norm` | `matmul`(블록 커널) · `dot` · `solve`(LU). `@` 연산자는 토큰이 이미 다른 데 쓰여 메서드 `a.matmul(b)` 또는 `*`와 다른 연산자 결정 |

@@ -22,7 +22,7 @@ fn walk(log ^ArrayStore[str]):
 
 log := ^ArrayStore[str]{}
 f := fiber walk(log)
-t := Tally{name='walk', steps=0, last=.suspended}
+t := Tally{name: 'walk', steps: 0, last: .suspended}
 while t.last != .done:
     t.last = f.resume()
     t.steps += 1
@@ -61,10 +61,10 @@ fn (&Res) @deinit():
     dropped += self.id
 
 fn hold():
-    a := Res{id=1}
+    a := Res{id: 1}
     b := 'held-' + 'long-padding-padding-padding'
     suspend
-    c := Res{id=10}
+    c := Res{id: 10}
     suspend
     _ = b.len() + a.id + c.id
 

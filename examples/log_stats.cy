@@ -55,15 +55,15 @@ fn (&Stats) parse(line str) -> ?Request:
     if m.get(8) |t|:
         took = float.parse(t.text) !else none
     return Request{
-        ip     = m[1],
-        at     = at,
-        method = m[3],
+        ip: m[1],
+        at: at,
+        method: m[3],
         -- The query is left out: `/search?q=a` and `/search?q=b` are one path.
-        path   = m[4].split('?')[0],
-        status = int.parse(m[5]) !else 0,
-        bytes  = int.parse(m[6]) !else 0,
-        agent  = m[7],
-        took   = took,
+        path: m[4].split('?')[0],
+        status: int.parse(m[5]) !else 0,
+        bytes: int.parse(m[6]) !else 0,
+        agent: m[7],
+        took: took,
     }
 
 fn (&Stats) key(r &Request) -> str:
@@ -88,7 +88,7 @@ fn (&&Stats) add(line str):
     self.hours[r.at.hour()] += 1
     self.class[r.status / 100] += 1
     key := self.key(&r)
-    g := self.groups.get_or_put(key, Group{name=key})
+    g := self.groups.get_or_put(key, Group{name: key})
     g.n += 1
     g.bytes += r.bytes
     if r.status >= 500:
@@ -105,12 +105,12 @@ fn size_text(n int) -> str:
     x := float(n)
     for {'B', 'KB', 'MB', 'GB'} |unit|:
         if x < 1000.0:
-            return if (unit == 'B') '%{n} B' else '%{x.fmt({places=1})} %{unit}'
+            return if (unit == 'B') '%{n} B' else '%{x.fmt({places: 1})} %{unit}'
         x /= 1000.0
-    return '%{x.fmt({places=1})} TB'
+    return '%{x.fmt({places: 1})} TB'
 
 fn percent(n int, total int) -> str:
-    return (100.0 * float(n) / float(total)).fmt({places=1}) + '%'
+    return (100.0 * float(n) / float(total)).fmt({places: 1}) + '%'
 
 fn (&Stats) report(top int):
     if self.bad > 0:
@@ -121,7 +121,7 @@ fn (&Stats) report(top int):
     print('%{self.n} requests, %{size_text(self.bytes)}')
     for self.class |i, n|:
         if n > 0:
-            print('  %{i}xx %{n.fmt(.dec, {width=8})} %{percent(n, self.n).pad_left(7)}')
+            print('  %{i}xx %{n.fmt(.dec, {width: 8})} %{percent(n, self.n).pad_left(7)}')
 
     print('\nBy hour')
     peak := 1
@@ -129,7 +129,7 @@ fn (&Stats) report(top int):
         peak = max(peak, n)
     for self.hours |h, n|:
         if n > 0:
-            print('  %{h.fmt(.dec, {width=2, pad='0'})} %{n.fmt(.dec, {width=8})} %{'#'.repeat(max(1, n * 40 / peak))}')
+            print('  %{h.fmt(.dec, {width: 2, pad: '0'})} %{n.fmt(.dec, {width: 8})} %{'#'.repeat(max(1, n * 40 / peak))}')
 
     groups := []Group{}
     for self.groups |e|:
@@ -145,8 +145,8 @@ fn (&Stats) report(top int):
             took.sort()
             times = ''
             for {0.5, 0.95} |p|:
-                times += (percentile(took, p).fmt({places=3}) + 's').pad_left(9)
-        print('  %{g.n.fmt(.dec, {width=8})}%{g.errors.fmt(.dec, {width=7})}%{size_text(g.bytes).pad_left(11)}%{times}  %{g.name}')
+                times += (percentile(took, p).fmt({places: 3}) + 's').pad_left(9)
+        print('  %{g.n.fmt(.dec, {width: 8})}%{g.errors.fmt(.dec, {width: 7})}%{size_text(g.bytes).pad_left(11)}%{times}  %{g.name}')
 
 -- A made up day of a small shop: busy around noon, with a slow search and a checkout that fails now and then.
 fn sample_log() -> !str:
@@ -162,7 +162,7 @@ fn sample_log() -> !str:
         status := if (path == '/old') 404 else if (path == '/checkout' and rng.chance(0.1)) 502 else 200
         took := rng.uniform(0.002, if (slow) 0.9 else 0.08)
         stamp := at.format('%d/%b/%Y:%H:%M:%S %z')!
-        out += '10.0.0.%{rng.int(1..30)} - - [%{stamp}] "GET %{path} HTTP/1.1" %{status} %{rng.int(200..20000)} "-" "Mozilla/5.0" %{took.fmt({places=3})}\n'
+        out += '10.0.0.%{rng.int(1..30)} - - [%{stamp}] "GET %{path} HTTP/1.1" %{status} %{rng.int(200..20000)} "-" "Mozilla/5.0" %{took.fmt({places: 3})}\n'
     return out
 
 fn main() -> !void:
@@ -175,7 +175,7 @@ fn main() -> !void:
     if top < 1:
         eprint('`-top=` takes a whole number from 1.')
         os.exit(2)
-    stats := Stats{by=by, status=args.get('status') ?else '', line=regex.compile(LinePattern)!}
+    stats := Stats{by: by, status: args.get('status') ?else '', line: regex.compile(LinePattern)!}
     files := args.rest[1..]
     if files.len() == 0:
         for sample_log()!.lines() |line|:

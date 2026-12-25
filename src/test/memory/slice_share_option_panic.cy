@@ -5,10 +5,10 @@ type P:
 type H:
     o ?P
 
-xs := []H{H{o=P{ys={'q%{1}'}}}}
+xs := []H{H{o: P{ys: {'q%{1}'}}}}
 v := xs[0..1]
 for xs[0].o.?.ys |&x|:
-    v[0] = H{o=P{ys={}}}
+    v[0] = H{o: P{ys: {}}}
     print(x.*)
 
 --cytest: panic
@@ -16,5 +16,5 @@ for xs[0].o.?.ys |&x|:
 --
 --[trace]
 --@MainPath():11:5 main:
---    v[0] = H{o=P{ys={}}}
+--    v[0] = H{o: P{ys: {}}}
 --    ^

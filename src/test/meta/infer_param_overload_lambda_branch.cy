@@ -54,7 +54,7 @@ fn (&Num) with(f fn(int) -> str) -> str:
 fn (&Num) with(f fn(int) -> int) -> str:
     return 'int %{f(self.n)}'
 
-num := Num{n=3}
+num := Num{n: 3}
 test.eq('int 4', num.with(|x| if (x > 0) x + 1 else 0))
 test.eq('str s3', num.with(|x| if (x > 0) 's%{x}' else 'none'))
 

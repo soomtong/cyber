@@ -86,12 +86,12 @@ type Hasher:
 fn Hasher::@init(alg Algorithm) -> Self:
     state := []int(state_words_(int(alg)), 0)
     init_(int(alg), state)
-    return Hasher{alg=alg, state=state}
+    return Hasher{alg: alg, state: state}
 
 --| Returns a new hasher with the state of this one. What is added to one does not change the other. It is like Python's
 --| `copy()`.
 fn (&Hasher) clone() -> Hasher:
-    return Hasher{alg=self.alg, state=self.state.clone()}
+    return Hasher{alg: self.alg, state: self.state.clone()}
 
 --| The algorithm of the hasher.
 fn (&Hasher) algorithm() -> Algorithm:
@@ -110,7 +110,7 @@ fn (&&Hasher) update(data [&const]byte):
 fn (&Hasher) finish() -> Digest:
     out := []byte(digest_len_(int(self.alg)), 0)
     final_(int(self.alg), self.state, out)
-    return Digest{bytes=out}
+    return Digest{bytes: out}
 
 --| The digest of the bytes of `data`.
 fn digest(alg Algorithm, data str) -> Digest:
@@ -197,4 +197,4 @@ fn hmac(alg Algorithm, key [&const]byte, msg [&const]byte) -> Digest:
         panic('HMAC is not defined for BLAKE3, which has a keyed mode of its own.')
     out := []byte(digest_len_(int(alg)), 0)
     hmac_(int(alg), key, msg, out)
-    return Digest{bytes=out}
+    return Digest{bytes: out}

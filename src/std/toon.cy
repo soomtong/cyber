@@ -75,7 +75,7 @@ fn encode(v json.Value) -> EncodeError!str:
 fn encode(v json.Value, opts EncodeOptions) -> EncodeError!str:
     if opts.indent < 1:
         return error.Range
-    e := Encoder{indent=opts.indent, delim=delim_byte(opts.delim), sym=delim_sym(opts.delim)}
+    e := Encoder{indent: opts.indent, delim: delim_byte(opts.delim), sym: delim_sym(opts.delim)}
     e.root(v)
     if e.bad_utf8:
         return error.Unicode
@@ -98,7 +98,7 @@ fn decode(src str, opts DecodeOptions, diag &&json.Diag) -> Error!json.Value:
     if !str.is_utf8(src.span()):
         diag.msg = 'The input is not valid UTF-8.'
         return error.Unicode
-    d := Decoder{strict=opts.strict, indent=opts.indent, exact=opts.exact}
+    d := Decoder{strict: opts.strict, indent: opts.indent, exact: opts.exact}
     res := d.run(src) !else |err|:
         diag.msg = d.msg
         diag.line = d.err_line
@@ -179,11 +179,11 @@ fn to_json(src str) -> Error!str:
                 else:
                     all_obj = false
         if all_prim:
-            cols.append(Col{name=e.key, sub={}})
+            cols.append(Col{name: e.key, sub: {}})
         else all_obj:
             sub := columns(subs) ?else:
                 return none
-            cols.append(Col{name=e.key, sub=sub})
+            cols.append(Col{name: e.key, sub: sub})
         else:
             return none
     return cols
@@ -510,7 +510,7 @@ fn (&&Encoder) item(v json.Value, depth int):
 --| Finds the first unquoted colon, `[` and `delim`. A quote opens a span to the next unescaped quote
 --| or the end of the line.
 -fn scan(s str, delim byte) -> Scan:
-    res := Scan{colon=-1, bracket=-1, delim=-1}
+    res := Scan{colon: -1, bracket: -1, delim: -1}
     in_quote := false
     i := 0
     n := s.len()
@@ -606,7 +606,7 @@ fn (&&Decoder) prepare(src str) -> Error!void:
             i += 1
         content := raw[i..]
         if raw.len() == 0 or (!self.strict and content.len() == 0):
-            self.lines.append(Line{depth=0, text='', num=num, col=1, blank=true})
+            self.lines.append(Line{depth: 0, text: '', num: num, col: 1, blank: true})
             continue
         if tabs == 0 and content[0] == '#':
             continue
@@ -619,7 +619,7 @@ fn (&&Decoder) prepare(src str) -> Error!void:
             depth = spaces / self.indent
         else:
             depth = tabs + spaces / self.indent
-        self.lines.append(Line{depth=depth, text=content, num=num, col=i + 1, blank=false})
+        self.lines.append(Line{depth: depth, text: content, num: num, col: i + 1, blank: false})
 
 fn (&Decoder) at_end() -> bool:
     return self.pos >= self.lines.len()
@@ -902,7 +902,7 @@ fn (&&Decoder) header(l Line, text str) -> Error!Header:
     rest := trim_spaces(text[i..])
     if has_fields and rest.len() > 0:
         return self.fail(l, 'A table header cannot have values after its colon.')
-    return Header{key=key, n=count, keyed=keyed, delim=delim, has_fields=has_fields, fields=fields, rest=rest}
+    return Header{key: key, n: count, keyed: keyed, delim: delim, has_fields: has_fields, fields: fields, rest: rest}
 
 --| Parses `{a,b{c}}` at `i.*`.
 fn (&&Decoder) field_list(l Line, text str, i &int, delim byte) -> Error![]Col:
@@ -945,7 +945,7 @@ fn (&&Decoder) field_list(l Line, text str, i &int, delim byte) -> Error![]Col:
             for cols |c|:
                 if c.name == name:
                     return self.fail(l, 'Duplicate field `%{name}` in the field list.')
-        cols.append(Col{name=name, sub=sub})
+        cols.append(Col{name: name, sub: sub})
         if i.* >= n:
             return self.fail(l, 'Expected `}` to close the field list.')
         c := text[i.*]

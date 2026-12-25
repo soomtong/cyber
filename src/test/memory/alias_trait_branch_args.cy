@@ -19,7 +19,7 @@ fn (&E) sel(scope o [&]str) -> scope [&]str: return o
 fn inc(n &&int) -> int:
     n.* += 1
     return n.*
-fn mk(s str) -> ^E: return ^E{xs={s + 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}}
+fn mk(s str) -> ^E: return ^E{xs: {s + 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}}
 fn swap(d &&^Dyn[T]) -> int:
     d.* = mk('z')
     return 1
@@ -55,7 +55,7 @@ fn if9(d ^Dyn[T], c bool):
 fn if10(d ^Dyn[T], c bool):
     print(d.i(d.i(if (c) d.i(if (c) d.a() else 1) else 2)))
 fn if11(d ^Dyn[T], c bool):
-    b := BX{d=d}
+    b := BX{d: d}
     print(b.d.i(if (c) swap(&&b.d) else 2))
 fn if14(d ^Dyn[T], c bool):
     print(d.p(if (c) d.its()[0] else 'x', 1))

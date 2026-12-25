@@ -3,7 +3,7 @@ type R:
     tags []str
 
 fn f(k int):
-    rows := [][]R{{R{tags={'a'.repeat(30)}}}, {R{tags={'b'}}}}
+    rows := [][]R{{R{tags: {'a'.repeat(30)}}}, {R{tags: {'b'}}}}
     t := &rows[0][0].tags[0]
     v := rows
     v[k - 1][0].tags = {'z'}

@@ -2,7 +2,7 @@
 type H:
     xs []int
 
-hs := []^H{^H{xs={1}}}
+hs := []^H{^H{xs: {1}}}
 r := &hs[0].xs[0]
 print(r.*)
 

@@ -5,15 +5,15 @@ type Item:
 type Box:
     m Map[str, Item]
 
-global g ^Box = ^Box{m=Map[str, Item]{}}
+global g ^Box = ^Box{m: Map[str, Item]{}}
 
 fn (&Item) text() -> str:
     for 0..200 |i|:
-        g.m[str(i)] = Item{n=i}
+        g.m[str(i)] = Item{n: i}
     return 'item'
 
 h := g
-h.m['a'] = Item{n=1}
+h.m['a'] = Item{n: 1}
 print(h.m)
 
 --cytest: panic

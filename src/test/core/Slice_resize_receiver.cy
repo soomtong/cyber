@@ -50,7 +50,7 @@ t.eq(1, lines.len())
 -- A field changes in place.
 type Log:
     lines []str
-log := Log{lines={}}
+log := Log{lines: {}}
 log.lines.append('l'.concat('1'))
 log.lines += 'l'.concat('2')
 log.lines.remove(0)

@@ -7,7 +7,7 @@ type B:
     p &str
 
 fn pick(scope hr &^H) -> scope &str:
-    b := B{p=&hr.xs[0]}
+    b := B{p: &hr.xs[0]}
     b.p = &hr.next.?.xs[0]
     return b.p
 

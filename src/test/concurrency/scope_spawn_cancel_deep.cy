@@ -77,7 +77,7 @@ fn quick() -> int:
 -- A fiber of a nested scope that an earlier result woke computes, and then awaits a thread that the cancel ended:
 -- its scope cancels it there.
 fn member(a Future[int], b Future[int], path str) -> !void:
-    m := Mark{path = path + '.deinit'}
+    m := Mark{path: path + '.deinit'}
     _ = a.await()
     busy(200)
     _ = b.await()
@@ -127,7 +127,7 @@ fn (&Guard) @deinit():
         panic('flush: %{err}')
 
 fn guarded(path str) -> !void:
-    g := Guard{path = path}
+    g := Guard{path: path}
     time.sleep(time.millis(5000))
 
 s5 := Scope.new()

@@ -60,12 +60,12 @@ fn fwd2(a Ptr[int], n int, b &&int) -> int:
 fn work(out ^int, k int) -> void:
     x := 42
     y := 1
-    v := V{x=1, y=2}
-    s := Sq{n=3}
+    v := V{x: 1, y: 2}
+    s := Sq{n: 3}
     d := 20000
     out.* = switch k:
         case 0 => ex(&&x, rec(d)) - d
-        case 1 => ex2(rec(d), &&v, &V{x=3, y=2}) - d
+        case 1 => ex2(rec(d), &&v, &V{x: 3, y: 2}) - d
         case 2 => dy(&s, rec(d)) - d
         case 3 => dy2(rec(d), &s, rec(d * 2)) - 3 * d
         case 4 => op(&x, rec(d)) - d

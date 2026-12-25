@@ -4,7 +4,7 @@ type Foo:
 fn (&Foo) @set(%name EvalStr, val int):
     panic('error')
 
-f := Foo{a=123}
+f := Foo{a: 123}
 f.foo = 234
 
 --cytest: panic

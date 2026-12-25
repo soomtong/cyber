@@ -5,10 +5,10 @@ type E:
     tags []str
 
 fn mkE() -> E:
-    return E{name='n'.repeat(30), tags={'t'.repeat(30)}}
+    return E{name: 'n'.repeat(30), tags: {'t'.repeat(30)}}
 
 fn tk(r &str, p ^[]E):
-    p[0] = E{name='x', tags={}}
+    p[0] = E{name: 'x', tags: {}}
     print(r.*)
 
 fn f():
@@ -22,7 +22,7 @@ f()
 --
 --[trace]
 --@MainPath():11:5 tk:
---    p[0] = E{name='x', tags={}}
+--    p[0] = E{name: 'x', tags: {}}
 --    ^
 --@MainPath():16:5 f:
 --    tk(&p[0].tags[0], p)

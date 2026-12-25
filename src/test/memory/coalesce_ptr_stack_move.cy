@@ -59,10 +59,10 @@ fn usewo(w WO, n int) -> int:
     return w.p.?.* + n
 #[inline]
 fn mkw(p Ptr[int]) -> WP:
-    return WP{p=p}
+    return WP{p: p}
 #[inline]
 fn mkwb(scope p &int) -> scope WB:
-    return WB{p=p}
+    return WB{p: p}
 
 fn b1(d int) -> int:
     x := 42
@@ -92,15 +92,15 @@ fn b8(d int) -> int:
 fn c1(d int) -> int:
     x := 42
     q := *x
-    w := WP{p=q}
+    w := WP{p: q}
     r := rec(d)
     return w.p.* + q.* + r - d
 fn c2(q Ptr[int], d int) -> int:
-    w := WP{p=q}
+    w := WP{p: q}
     r := rec(d)
     return w.p.* + r - d
 fn c3(p &int, d int) -> int:
-    w := WB{p=p}
+    w := WB{p: p}
     r := rec(d)
     return w.p.* + r - d
 fn c4(d int) -> int:
@@ -112,12 +112,12 @@ fn c5(d int) -> int:
 fn c6(p &int, d int) -> int:
     return usewb(mkwb(p), rec(d)) - d
 fn c7(p &int, d int) -> int:
-    w := WO{p=p}
+    w := WO{p: p}
     r := rec(d)
     return usewo(w, r) - d
 fn c8(w WP, d int) -> int:
     q := w.p
-    w2 := WP{p=q}
+    w2 := WP{p: q}
     r := rec(d)
     return w2.p.* + r - d
 fn c9(w WB, d int) -> int:
@@ -128,7 +128,7 @@ fn c9(w WB, d int) -> int:
 fn c10(d int) -> int:
     x := 42
     a := as[int] *x
-    w := WI{v=a}
+    w := WI{v: a}
     r := rec(d)
     return if (w.v == a) 1 else 0 + r - d
 
@@ -153,8 +153,8 @@ fn work(out ^int, k int) -> void:
         case 14 => c5(d)
         case 15 => c6(&x, d)
         case 16 => c7(&x, d)
-        case 17 => c8(WP{p=*x}, d)
-        case 18 => c9(WB{p=&x}, d)
+        case 17 => c8(WP{p: *x}, d)
+        case 18 => c9(WB{p: &x}, d)
         case 19 => c10(d)
         else => -1
 

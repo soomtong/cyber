@@ -36,7 +36,7 @@ type Error error:
 --| `http://h/?` keeps its empty query.
 --| A struct literal makes a `Url`, and `print` or `text()` writes it:
 --| ```cy
---| u := url.Url{scheme='https', host='example.com', path='/search', query='q=x'}
+--| u := url.Url{scheme: 'https', host: 'example.com', path: '/search', query: 'q=x'}
 --| print(u)                      --> https://example.com/search?q=x
 --| ```
 type Url:
@@ -304,7 +304,7 @@ fn parse_query(text str) -> Error!Query:
         name, value := pair, ''
         if pair.split_once('=') |s|:
             name, value = s.before, s.after
-        q.params += Param{name=decode_form(name)!, value=decode_form(value)!}
+        q.params += Param{name: decode_form(name)!, value: decode_form(value)!}
     return q
 
 --| The value of the first pair named `name`.
@@ -328,7 +328,7 @@ fn (&Query) has(name str) -> bool:
 
 --| Adds a pair at the end, even when `name` is there already.
 fn (&&Query) add(name str, value str):
-    self.params += Param{name=name, value=value}
+    self.params += Param{name: name, value: value}
 
 --| Sets `name` to `value`. The first pair of that name takes the value, and the other pairs of that name are removed.
 --| When no pair has the name, a new pair is added at the end.
@@ -339,10 +339,10 @@ fn (&&Query) set(name str, value str):
         if p.name != name:
             res += p
         else !found:
-            res += Param{name=name, value=value}
+            res += Param{name: name, value: value}
             found = true
     if !found:
-        res += Param{name=name, value=value}
+        res += Param{name: name, value: value}
     self.params = res
 
 --| Removes every pair named `name`.

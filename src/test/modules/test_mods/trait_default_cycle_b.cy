@@ -9,4 +9,4 @@ fn (&Square) area(scale int) -> int:
     return self.n * self.n * scale
 
 fn as_dyn(n int) -> ^Dyn[a.Shape]:
-    return ^Square{n=n}
+    return ^Square{n: n}

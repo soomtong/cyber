@@ -5,7 +5,7 @@ type M:
 fn one() -> int:
     return 1
 
-m := ^M{cb=one}
+m := ^M{cb: one}
 h2 := m
 c := &m.cb.?
 h2.cb = none

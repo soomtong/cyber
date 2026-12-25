@@ -355,13 +355,13 @@ type TypeInfo enum:
 
 type FnParamsTuple[Sig FuncSig] const:
     num_params := Sig.num_params()
-    fields := [num_params]meta.StructField({name='', type=void, offset=0, state_offset=0})
+    fields := [num_params]meta.StructField({name: '', type: void, offset: 0, state_offset: 0})
     for 0..Sig.num_params() |i|:
         param := Sig.param_at(i)
         fields[i] = {
-            name = 'p' + str(i),
-            type = param.type,
-            offset = 0,
-            state_offset = 0,
+            name: 'p' + str(i),
+            type: param.type,
+            offset: 0,
+            state_offset: 0,
         }
-    return meta.new_struct(fields, {tuple=true})
+    return meta.new_struct(fields, {tuple: true})

@@ -7,7 +7,7 @@ fn (&P) get() -> int:
     return self.x * 2
 
 fn (&P) reset():
-    self.* = P{x=0}
+    self.* = P{x: 0}
 
 fn (P) twice() -> int:
     return self.x * 2
@@ -26,13 +26,13 @@ fn plen(s str) -> int:
 
 -- `&self` changes the local, `self` gets a copy.
 fn reset() -> int:
-    p := P{x=5}
+    p := P{x: 5}
     n := p.get()
     p.reset()
     return n + p.x
 
 fn copies() -> int:
-    p := P{x=5}
+    p := P{x: 5}
     q := p
     return p.twice() + q.twice()
 
@@ -75,14 +75,14 @@ test.eq(10, C)
 test.eq(20, D)
 
 const E = add3(1)
-const F = bump(P{x=5})
+const F = bump(P{x: 5})
 const G = at('abc')
 const I = set1([3]int(0), 4)
 const J = sw(1, Tag.a(9), 1, 1, 1, 1)
 const H = 'abc'.last()
 test.eq(4, E)
 test.eq(0, F)
-test.eq(bump(P{x=5}), F)
+test.eq(bump(P{x: 5}), F)
 test.eq(byte('b'), G)
 test.eq(9, I)
 test.eq(14, J)

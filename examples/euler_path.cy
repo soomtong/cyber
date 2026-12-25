@@ -58,7 +58,7 @@ fn (&&Graph) id(name str) -> int:
 fn parse(text str) -> !Graph:
     -- A number after the edge, such as its weight, is left out.
     edge := regex.compile(`^\s*([\w.]+)\s*(->|-)\s*([\w.]+)(?:\s+\d+)?\s*$`)!
-    var g Graph = {names={}, ids={}, edges={}, directed=false, at={}}
+    var g Graph = {names: {}, ids: {}, edges: {}, directed: false, at: {}}
     var kinds []str = {}
     for text.split('\n') |i, line|:
         body := line[..(line.index('#') ?else line.len())]
@@ -69,7 +69,7 @@ fn parse(text str) -> !Graph:
             return error.InvalidArgument
         if !kinds.contains(c[2]):
             kinds += c[2]
-        e := Edge{from=g.id(c[1]), to=g.id(c[3])}
+        e := Edge{from: g.id(c[1]), to: g.id(c[3])}
         g.at[e.from] += g.edges.len()
         if c[2] == '-':
             g.at[e.to] += g.edges.len()
@@ -111,9 +111,9 @@ fn (&Graph) start() -> ?Start:
                 print('  %{self.names[node]} has %{out[node]} edges out and %{in[node]} in, but a walk leaves a node at most once more than it enters it, or the other way round.')
                 return none
         if starts.len() == 0 and ends.len() == 0:
-            return Start{node=self.edges[0].from, cycle=true}
+            return Start{node: self.edges[0].from, cycle: true}
         if starts.len() == 1 and ends.len() == 1:
-            return Start{node=starts[0], cycle=false}
+            return Start{node: starts[0], cycle: false}
         print('  %{starts.len()} nodes have one edge out more than in, and %{ends.len()} one in more than out: a path has at most one of each.')
         return none
     var odd []int = {}
@@ -121,9 +121,9 @@ fn (&Graph) start() -> ?Start:
         if self.at[node].len() % 2 == 1:
             odd += node
     if odd.len() == 0:
-        return Start{node=self.edges[0].from, cycle=true}
+        return Start{node: self.edges[0].from, cycle: true}
     if odd.len() == 2:
-        return Start{node=odd[0], cycle=false}
+        return Start{node: odd[0], cycle: false}
     var names []str = {}
     for odd |node|:
         names += '%{self.names[node]} (%{self.at[node].len()})'

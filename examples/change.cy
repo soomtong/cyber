@@ -18,21 +18,21 @@ type Piece:
 -- one, except the $50 bill (2.5 $20 bills) and the quarter (2.5 dimes). Those do not matter either: a $50 and a $10
 -- bill replace three $20 bills, and a quarter and a nickel replace three dimes.
 const Pieces = [10]Piece{
-    {name='$100 bill', plural='$100 bills', cents=10000},
-    {name='$50 bill', plural='$50 bills', cents=5000},
-    {name='$20 bill', plural='$20 bills', cents=2000},
-    {name='$10 bill', plural='$10 bills', cents=1000},
-    {name='$5 bill', plural='$5 bills', cents=500},
-    {name='$1 bill', plural='$1 bills', cents=100},
-    {name='quarter', plural='quarters', cents=25},
-    {name='dime', plural='dimes', cents=10},
-    {name='nickel', plural='nickels', cents=5},
-    {name='penny', plural='pennies', cents=1},
+    {name: '$100 bill', plural: '$100 bills', cents: 10000},
+    {name: '$50 bill', plural: '$50 bills', cents: 5000},
+    {name: '$20 bill', plural: '$20 bills', cents: 2000},
+    {name: '$10 bill', plural: '$10 bills', cents: 1000},
+    {name: '$5 bill', plural: '$5 bills', cents: 500},
+    {name: '$1 bill', plural: '$1 bills', cents: 100},
+    {name: 'quarter', plural: 'quarters', cents: 25},
+    {name: 'dime', plural: 'dimes', cents: 10},
+    {name: 'nickel', plural: 'nickels', cents: 5},
+    {name: 'penny', plural: 'pennies', cents: 1},
 }
 
 -- `c` cents as money with the digits in groups of three: 1,234.50.
 fn money(c int) -> str:
-    return (c / 100.0).fmt({places=2, sep=','})
+    return (c / 100.0).fmt({places: 2, sep: ','})
 
 -- The amount in `text` in cents, or `none` after saying what is wrong with it. 0 is allowed only when `zero_ok`.
 fn parse_money(name str, text str, zero_ok bool) -> ?int:
@@ -43,7 +43,7 @@ fn parse_money(name str, text str, zero_ok bool) -> ?int:
     -- Written so that NaN, which passes no comparison, is turned away too.
     if !(low_ok and x <= MaxMoney):
         bound := if (zero_ok) 'at least 0' else 'above 0'
-        eprint('%{name} must be %{bound} and at most %{MaxMoney.fmt({places=0, sep=','})}.')
+        eprint('%{name} must be %{bound} and at most %{MaxMoney.fmt({places: 0, sep: ','})}.')
         return none
     cents := math.round(x * 100)
     if math.abs(x * 100 - cents) > 0.001:

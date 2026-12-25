@@ -6,7 +6,7 @@ type H:
 fn first_of(scope hr &^H) -> scope &str:
     return &hr.xs[0]
 
-h := ^H{xs={'a'.repeat(30)}}
+h := ^H{xs: {'a'.repeat(30)}}
 h2 := h
 c := true
 var out ?&str = none

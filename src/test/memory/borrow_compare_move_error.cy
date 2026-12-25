@@ -5,8 +5,8 @@ type P:
 fn (&P) `==`(o &P) -> bool:
     return self.m.size() == o.m.size()
 fn re(p P) -> P:
-    return P{name='new', m=Map[str, int]{}}
-p := P{name='old', m=Map[str, int]{}}
+    return P{name: 'new', m: Map[str, int]{}}
+p := P{name: 'old', m: Map[str, int]{}}
 print(p == re(move p))
 
 --cytest: error

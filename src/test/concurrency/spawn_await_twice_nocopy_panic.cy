@@ -1,5 +1,5 @@
 fn make() -> Map[str, int]:
-    return {'a'=1}
+    return {'a': 1}
 
 f := spawn make()
 _ = f.await()

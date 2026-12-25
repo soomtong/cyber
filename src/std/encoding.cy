@@ -4,7 +4,7 @@
 --| use encoding
 --|
 --| encoding.base64_encode('hello')               --> aGVsbG8=
---| encoding.base64_encode('hi?', {url=true, pad=false})   --> aGk_
+--| encoding.base64_encode('hi?', {url: true, pad: false})   --> aGk_
 --| encoding.base64_decode('aGVsbG8=')!           -- the bytes of `hello`
 --| encoding.hex_encode('hi')                     --> 6869
 --| encoding.hex_decode('68 69')!                 -- {0x68, 0x69}
@@ -57,7 +57,7 @@ fn base64_encode(data [&const]byte) -> str:
 fn base64_encode(data [&const]byte, opts Base64Options) -> str:
     return b64_encode_bytes_(data, opts.url, opts.pad)
 
---| The bytes of base64 `text`, with or without its `=` padding. `{url=true}` reads the URL-safe alphabet.
+--| The bytes of base64 `text`, with or without its `=` padding. `{url: true}` reads the URL-safe alphabet.
 fn base64_decode(text str) -> Error![]byte:
     return base64_decode(text, {})
 
@@ -69,7 +69,7 @@ fn base64_decode(text str, opts Base64Options) -> Error![]byte:
     buf.size_down(n)
     return buf
 
---| Two hex digits for each byte of `s`, lower-case unless `{upper=true}`: `hex_encode('hi')` is `6869`.
+--| Two hex digits for each byte of `s`, lower-case unless `{upper: true}`: `hex_encode('hi')` is `6869`.
 fn hex_encode(s str) -> str:
     return hex_encode_str_(s, false)
 

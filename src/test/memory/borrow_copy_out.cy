@@ -19,11 +19,11 @@ fn run():
     y := 5
     x := 7
     var r &int = &x
-    var ri Inner = Inner{b=&x}
+    var ri Inner = Inner{b: &x}
     var ro ?&int = none
-    var o O = O{b=&x}
+    var o O = O{b: &x}
     if true:
-        h := H{a=&y, b=&y, inner=Inner{b=&y}, o=&y}
+        h := H{a: &y, b: &y, inner: Inner{b: &y}, o: &y}
         r = h.b
         test.eq(5, r.*)
         r = h.inner.b
@@ -47,20 +47,20 @@ fn run():
 
     -- A vector of containers.
     if true:
-        hs := [1]H{H{a=&z, b=&z, inner=Inner{b=&z}, o=none}}
+        hs := [1]H{H{a: &z, b: &z, inner: Inner{b: &z}, o: none}}
         r = hs[0].inner.b
     test.eq(9, r.*)
 
     -- A borrow that is stored in the container later is a loan of it, and the copy keeps it.
     if true:
-        var h H = H{a=&y, b=&y, inner=Inner{b=&y}, o=none}
+        var h H = H{a: &y, b: &y, inner: Inner{b: &y}, o: none}
         h.b = &z
         r = h.b
     test.eq(9, r.*)
 
     -- An unwrap capture of an option in a container borrows what the container borrows.
     if true:
-        h := H{a=&y, b=&y, inner=Inner{b=&y}, o=&z}
+        h := H{a: &y, b: &y, inner: Inner{b: &y}, o: &z}
         if h.o |q|:
             r = q
     test.eq(9, r.*)

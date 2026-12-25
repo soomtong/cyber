@@ -6,15 +6,15 @@ type H:
 type WH:
     p &H
 
-global G H = H{xs={'g'.repeat(30)}}
+global G H = H{xs: {'g'.repeat(30)}}
 
 fn setg(out &&WH):
     o := &&out.*
     o.p = &G
 
 fn f():
-    d := H{xs={'d'.repeat(30)}}
-    var w WH = WH{p=&d}
+    d := H{xs: {'d'.repeat(30)}}
+    var w WH = WH{p: &d}
     setg(&&w)
     print(w.p.xs[0])
 

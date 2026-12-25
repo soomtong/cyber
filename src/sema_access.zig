@@ -645,7 +645,7 @@ pub fn semaField(c: *cy.Chunk, rec: sema.ExprResult, rec_n: *ast.Node, idx: usiz
     var final_rec = rec;
     if (!rec.addressable) {
         final_rec = try sema_move.semaManage(c, rec, rec_n);
-        // A borrow field of a struct literal (`W{p=&m.*}.p`): the literal is kept for the statement, so that a local
+        // A borrow field of a struct literal (`W{p: &m.*}.p`): the literal is kept for the statement, so that a local
         // cannot keep what is read through the borrow (N-19).
         if (field_t.isRefLike() and final_rec.ir.code == .init) {
             final_rec = try sema_move.semaEnsureAddressable(c, final_rec, rec_n);
@@ -661,7 +661,7 @@ pub fn semaField(c: *cy.Chunk, rec: sema.ExprResult, rec_n: *ast.Node, idx: usiz
     var res = sema.ExprResult.initField(expr, parent_local);
 
     // final_rec is ensured to be addressable. A field behind a reference or a borrow lives where the reference or the
-    // borrow points, even when the borrow itself is a temporary value (`W{p=&m.*}.p.xs`, N-19). Copying the field into
+    // borrow points, even when the borrow itself is a temporary value (`W{p: &m.*}.p.xs`, N-19). Copying the field into
     // a hidden local would release it.
     res.addressable = final_rec.addressable or rec.type.isRefLike();
     if (rec.check_struct_field_access and rec.type.kind() == .struct_t) {
@@ -698,7 +698,7 @@ pub fn checkSymInitField(c: *cy.Chunk, type_sym: *cy.Sym, name: []const u8, node
     };
     try cy.module.check_sym_visible(c, sym, node);
     if (c.compiler.record_refs) {
-        // The name of a field in an initializer: `Vec2{x = 1.0}`.
+        // The name of a field in an initializer: `Vec2{x: 1.0}`.
         cy.refs.recordSym(c, node, name, sym);
     }
     if (sym.type != .field) {

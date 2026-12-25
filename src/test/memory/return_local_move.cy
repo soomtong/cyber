@@ -13,16 +13,16 @@ type W:
     n int
 
 fn ret_local(count ^int) -> R:
-    r := R{count = count}
+    r := R{count: count}
     return r
 
 fn ret_nested(count ^int) -> W:
-    w := W{r = R{count = count}, n = 0}
+    w := W{r: R{count: count}, n: 0}
     w.n += 1
     return w
 
 fn ret_branch(count ^int, early bool) -> R:
-    r := R{count = count}
+    r := R{count: count}
     if early:
         return r
     t.eq(0, r.count.*)
@@ -32,11 +32,11 @@ fn ret_param(r R) -> R:
     return r
 
 fn ret_option(count ^int) -> ?R:
-    r := R{count = count}
+    r := R{count: count}
     return r
 
 fn ret_result(count ^int) -> !R:
-    r := R{count = count}
+    r := R{count: count}
     return r
 
 count := ^int(0)
@@ -76,7 +76,7 @@ fn do_branch(count ^int, early bool):
     t.eq(0, count.*)
 
 fn do_param(count ^int):
-    r := ret_param(R{count = count})
+    r := ret_param(R{count: count})
     t.eq(0, count.*)
 
 fn do_option(count ^int):

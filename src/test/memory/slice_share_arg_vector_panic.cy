@@ -7,11 +7,11 @@ type Row:
     v [2]It
 
 fn put(a &&It, b &It):
-    a.* = It{s=b.s.concat('!')}
+    a.* = It{s: b.s.concat('!')}
 
-xs := []Row{Row{v={It{s='a'.concat('!')}, It{s='b'.concat('!')}}}}
+xs := []Row{Row{v: {It{s: 'a'.concat('!')}, It{s: 'b'.concat('!')}}}}
 ys := xs
-other := []It{It{s='c'}}
+other := []It{It{s: 'c'}}
 idx := []int{1, 0}
 k := 2
 put(&&xs[0].v[idx[k % 2]], &other[0])

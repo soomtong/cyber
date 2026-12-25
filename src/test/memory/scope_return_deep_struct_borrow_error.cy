@@ -8,11 +8,11 @@ type B:
     p &str
 
 fn pick(scope hr &^H) -> scope &str:
-    b := B{p=&hr.next.?.xs[0]}
+    b := B{p: &hr.next.?.xs[0]}
     bb := &b
     return bb.p
 
-h := ^H{xs={'b'}, next=^H{xs={'a'}, next=none}}
+h := ^H{xs: {'b'}, next: ^H{xs: {'a'}, next: none}}
 print(pick(&h).*)
 
 --cytest: error

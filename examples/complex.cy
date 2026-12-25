@@ -13,21 +13,21 @@ type Complex:
     im float
 
 fn add(a Complex, b Complex) -> Complex:
-    return {re=a.re + b.re, im=a.im + b.im}
+    return {re: a.re + b.re, im: a.im + b.im}
 
 -- (a + bi)(c + di) = (ac - bd) + (ad + bc)i, since i^2 = -1.
 fn mul(a Complex, b Complex) -> Complex:
-    return {re=a.re * b.re - a.im * b.im, im=a.re * b.im + a.im * b.re}
+    return {re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re}
 
 fn neg(a Complex) -> Complex:
-    return {re=-a.re, im=-a.im}
+    return {re: -a.re, im: -a.im}
 
 -- 1 / (a + bi) = (a - bi) / (a^2 + b^2). Zero has no inverse.
 fn inv(a Complex) -> ?Complex:
     d := a.re * a.re + a.im * a.im
     if d == 0.0:
         return none
-    return Complex{re=a.re / d, im=-a.im / d}
+    return Complex{re: a.re / d, im: -a.im / d}
 
 fn sub(a Complex, b Complex) -> Complex:
     return add(a, neg(b))
@@ -49,7 +49,7 @@ fn (Complex) `-`() -> Complex:
     return neg(self)
 
 fn (Complex) conj() -> Complex:
-    return {re=self.re, im=-self.im}
+    return {re: self.re, im: -self.im}
 
 -- The distance from 0 and the angle from the positive real axis, in degrees.
 fn (Complex) abs() -> float:
@@ -62,7 +62,7 @@ fn (Complex) arg() -> float:
 fn num_text(x float) -> str:
     if x == 0.0:
         return '0.0'
-    return x.fmt({digits=6})
+    return x.fmt({digits: 6})
 
 -- `3.0+4.0i`, `3.0-4.0i`, `-i`, `2.5`, `0.0`.
 fn (&Complex) text() -> str:
@@ -95,7 +95,7 @@ fn parse_complex(text str) -> ?Complex:
         re := float.parse(t) !else:
             eprint('`%{t}` is not a number.')
             return none
-        return Complex{re=re, im=0.0}
+        return Complex{re: re, im: 0.0}
     re_text := if (split >= 0) t[..split] else ''
     im_text := if (split >= 0) t[split..t.len() - 1] else t[..t.len() - 1]
     re := 0.0
@@ -110,7 +110,7 @@ fn parse_complex(text str) -> ?Complex:
         else => float.parse(im_text) !else:
             eprint('`%{im_text}` in `%{t}` is not a number.')
             return none
-    return Complex{re=re, im=im}
+    return Complex{re: re, im: im}
 
 -- The text of the result `c`, or the reason when it is `none` (the inverse of 0).
 fn or_none(c ?Complex) -> str:
@@ -134,11 +134,11 @@ fn show(a Complex, b Complex):
 fn main():
     args := os.args()[1..]
     if args.len() == 0:
-        show({re=3.0, im=4.0}, {re=1.0, im=-2.0})
+        show({re: 3.0, im: 4.0}, {re: 1.0, im: -2.0})
         print('')
-        show({re=0.0, im=1.0}, {re=0.0, im=1.0})
+        show({re: 0.0, im: 1.0}, {re: 0.0, im: 1.0})
         print('')
-        show({re=0.0, im=0.0}, {re=2.0, im=0.0})
+        show({re: 0.0, im: 0.0}, {re: 2.0, im: 0.0})
         return
     if args.len() != 2:
         eprint('Give two numbers such as `3+4i 1-2i`, or nothing for examples.')

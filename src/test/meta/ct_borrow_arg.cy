@@ -13,7 +13,7 @@ fn id(scope p &P) -> scope &P:
     return p
 
 fn bump(p &&P):
-    p.* = P{x=p.x + 1, s=p.s}
+    p.* = P{x: p.x + 1, s: p.s}
 
 fn incr(n &&int):
     n.* += 10
@@ -37,10 +37,10 @@ fn join(xs [&]str) -> str:
     return xs[0] + xs[1]
 
 fn temp() -> int:
-    return id(&P{x=3, s='abc'}).x
+    return id(&P{x: 3, s: 'abc'}).x
 
 fn local() -> int:
-    p := P{x=3, s='a'}
+    p := P{x: 3, s: 'a'}
     bump(&&p)
     bump(&&p)
     n := 5
@@ -48,13 +48,13 @@ fn local() -> int:
     return p.x * 100 + n + read(&7) + read(&n)
 
 fn field() -> int:
-    o := Wrap{p=P{x=1, s='b'}}
+    o := Wrap{p: P{x: 1, s: 'b'}}
     bump(&&o.p)
     return o.p.x
 
 fn temp_ex() -> int:
-    p := P{x=4, s='c'}
-    bump(&&P{x=4, s='c'})
+    p := P{x: 4, s: 'c'}
+    bump(&&P{x: 4, s: 'c'})
     return p.x
 
 fn spans() -> int:
@@ -69,7 +69,7 @@ type W:
 
 -- A borrow of a field or an element that is not boxed changes it in place.
 fn small_place() -> int:
-    o := W{n=1, p=P{x=2, s='a'}}
+    o := W{n: 1, p: P{x: 2, s: 'a'}}
     incr(&&o.n)
     incr(&&o.p.x)
     a := [3]int{1, 2, 3}
@@ -87,9 +87,9 @@ fn kept() -> int:
     r := &n
     a6 := 1
     a7 := 1
-    p := P{x=3, s='abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz'}
+    p := P{x: 3, s: 'abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz'}
     rp := &p
-    p = P{x=4, s='qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq'}
+    p = P{x: 4, s: 'qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq'}
     return r.* + a1 + a2 + a3 + a4 + a5 + a6 + a7 + rp.x * 100
 
 -- A span literal in a local lives as long as the block.
@@ -134,7 +134,7 @@ const C = field()
 const D = temp_ex()
 const E = spans()
 const F = text()
-const G = id(&P{x=8, s='abc'}).x
+const G = id(&P{x: 8, s: 'abc'}).x
 const H = sum({1, 2}) + read(&41)
 test.eq({A, B, C, D, E, G, H}, {3, 539, 2, 4, 77, 8, 45})
 test.eq(F, 'abcdefghijklmnopqrstuvwxyz1')

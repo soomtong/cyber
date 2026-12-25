@@ -3,7 +3,7 @@
 type H:
     xs []str
 
-global G H = H{xs={'g'.repeat(30)}}
+global G H = H{xs: {'g'.repeat(30)}}
 
 fn pick2(n int, scope a &str) -> scope &str:
     return a

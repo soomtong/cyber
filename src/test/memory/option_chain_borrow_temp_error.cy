@@ -5,7 +5,7 @@ fn (scope &Node) name_ref() -> scope &str:
     return &self.name
 
 fn mk(s str) -> ?Node:
-    return Node{name=s}
+    return Node{name: s}
 
 r := mk('ab')?.name_ref()
 

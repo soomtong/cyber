@@ -12,11 +12,11 @@ fn (&K) `==`(o K) -> bool:
         armed = false
         g.?.m = {}
     return self.id == o.id
-h := ^H{m={}}
+h := ^H{m: {}}
 g = h
-h.m[K{id=1}] = {'a'}
+h.m[K{id: 1}] = {'a'}
 armed = true
-h.m.get_or_put(K{id=1}, {}).append('b')
+h.m.get_or_put(K{id: 1}, {}).append('b')
 
 --cytest: panic
 --panic: Cannot change `g.?.m` while a call or a loop up the stack borrows `h.m`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
@@ -38,5 +38,5 @@ h.m.get_or_put(K{id=1}, {}).append('b')
 --        return self.base.get_or_put(key, val)
 --               ^
 --@MainPath():19:1 main:
---h.m.get_or_put(K{id=1}, {}).append('b')
+--h.m.get_or_put(K{id: 1}, {}).append('b')
 --^

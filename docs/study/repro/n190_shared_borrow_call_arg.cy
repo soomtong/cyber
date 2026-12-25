@@ -9,7 +9,7 @@ fn pick2(n int, scope h &H) -> scope &H:
 fn f(h &H):
     pick2(1, h).xs = {'zz%{3}'}
 
-h := H{xs={'aa%{1}', 'bb%{2}'}, n=1}
+h := H{xs: {'aa%{1}', 'bb%{2}'}, n: 1}
 s := &h.xs[0]
 f(&h)
 print(s.*)

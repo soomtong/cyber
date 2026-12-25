@@ -25,7 +25,7 @@ type Lru[K Any, V Any]:
 fn Lru[]::@init(cap int) -> Self:
     if cap < 1:
         panic('An `Lru` needs room for 1 key or more.')
-    return {index=Map[K, int]{}, slots={}, head=none, tail=none, cap=cap}
+    return {index: Map[K, int]{}, slots: {}, head: none, tail: none, cap: cap}
 
 -- Takes slot `i` out of the chain.
 fn (&&Lru[]) unlink(i int):
@@ -69,7 +69,7 @@ fn (&&Lru[]) put(key K, val V) -> ?K:
         return none
     if self.slots.len() < self.cap:
         i := self.slots.len()
-        self.slots += Slot[K, V]{key=key, val=val, prev=none, next=none}
+        self.slots += Slot[K, V]{key: key, val: val, prev: none, next: none}
         self.index[key] = i
         self.link_front(i)
         return none

@@ -12,7 +12,7 @@ fn may(ok bool) -> !int:
     return 1
 
 fn f():
-    a := R{id=1}
+    a := R{id: 1}
     for 0..3 |i|:
         try:
             take(a)

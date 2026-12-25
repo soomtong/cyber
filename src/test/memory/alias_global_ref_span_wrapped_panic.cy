@@ -3,10 +3,10 @@ type H:
     xs []str
 type W:
     p &str
-global g ^H = ^H{xs={'a', 'b'}}
+global g ^H = ^H{xs: {'a', 'b'}}
 fn usew(w W):
     g.xs = {}
-usew(W{p=&g.xs.span()[0]})
+usew(W{p: &g.xs.span()[0]})
 
 --cytest: panic
 --panic: Cannot change `g.xs` while a call or a loop up the stack borrows it, because the borrow would point to freed memory. Change it after that call or loop ends.
@@ -16,5 +16,5 @@ usew(W{p=&g.xs.span()[0]})
 --    g.xs = {}
 --    ^
 --@MainPath():9:1 main:
---usew(W{p=&g.xs.span()[0]})
+--usew(W{p: &g.xs.span()[0]})
 --^

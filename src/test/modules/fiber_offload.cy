@@ -73,7 +73,7 @@ fn (&Cleanup) @deinit():
     self.log << 'cleaned'
 
 fn cancelled(log ^ArrayStore[str]) -> !void:
-    c := Cleanup{log=log}
+    c := Cleanup{log: log}
     time.sleep(time.seconds(5))
     log << 'not cancelled'
 

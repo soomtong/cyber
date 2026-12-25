@@ -51,7 +51,7 @@ test.eq(0, o?.len() ?else 0)
 test.eq(0, o?.trim().len() ?else 0)
 
 -- Fields. A field that is an option is not wrapped again.
-var ob ?Box = Box{v=3, w=4}
+var ob ?Box = Box{v: 3, w: 4}
 var v ?int = ob?.v
 test.eq(3, v.?)
 test.eq(4, ob?.w ?else 0)
@@ -60,7 +60,7 @@ test.eq(true, ob?.v == none)
 test.eq(true, ob?.w == none)
 
 -- A chain through references.
-var nd ?^Node = ^Node{name='x', next=^Node{name='y', next=none}}
+var nd ?^Node = ^Node{name: 'x', next: ^Node{name: 'y', next: none}}
 test.eq('y', nd?.next?.name ?else '')
 test.eq('', nd?.next?.next?.name ?else '')
 nd = none
@@ -80,7 +80,7 @@ test.eq(4, mul3(1)?.checked_add(tick(1)) ?else 0)
 test.eq(1, calls)
 
 -- A method that returns nothing makes a statement. A `&&` method changes the option in place.
-var c ?Counter = Counter{n=1}
+var c ?Counter = Counter{n: 1}
 c?.bump()
 c?.bump()
 test.eq(3, c?.get() ?else 0)
@@ -110,7 +110,7 @@ type Named:
 fn (scope &Named) name_ref() -> scope &str:
     return &self.name
 
-var named ?Named = Named{name='ab'}
+var named ?Named = Named{name: 'ab'}
 nr := named?.name_ref()
 test.eq('ab', nr.?.*)
 
@@ -129,7 +129,7 @@ total := 0
 for opts |&o|:
     total += o?.len() ?else 100
 test.eq(105, total)
-var held ?Counter = Counter{n=1}
+var held ?Counter = Counter{n: 1}
 bump_in(&&held)
 test.eq(2, held?.get() ?else 0)
 

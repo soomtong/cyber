@@ -13,12 +13,12 @@ type Holder:
 fn (&&Holder) push(n int):
     self.r.xs.append(n)
 
-f := Foo{xs={1, 2, 3}}
-g := Foo{xs={7}}
-h0 := Holder{r=&&g}
+f := Foo{xs: {1, 2, 3}}
+g := Foo{xs: {7}}
+h0 := Holder{r: &&g}
 p := &&h0
 begin:
-    h := Holder{r=&&f}
+    h := Holder{r: &&f}
     p = &&h
 p.push(5)
 

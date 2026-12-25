@@ -7,7 +7,7 @@ type Pair:
     a Res
     b Res
 
-p := Pair{a=Res{name='a'}, b=Res{name='b'}}
+p := Pair{a: Res{name: 'a'}, b: Res{name: 'b'}}
 n := move p.a.name
 
 --cytest: error

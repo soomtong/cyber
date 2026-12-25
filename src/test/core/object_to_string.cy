@@ -37,7 +37,7 @@ test.eq(Object(^'abc').to_string(), 'abc')
 test.eq(Object(^('ab' + 'cd')).to_string(), 'abcd')
 
 -- Any other type.
-test.eq(Object(^Foo{a=1}).to_string(), 'Object')
+test.eq(Object(^Foo{a: 1}).to_string(), 'Object')
 
 -- The Object stays valid after the call.
 o := Object(^3.0)

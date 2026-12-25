@@ -16,7 +16,7 @@ use time
 --|     .jitter(0.2)                               -- each wait 20% shorter or longer at random
 --|     .times(5)                                  -- at most 5 retries after the first try
 --|
---| res := retry.run(policy, |_| http.get(url, {timeout=time.seconds(3)}))!
+--| res := retry.run(policy, |_| http.get(url, {timeout: time.seconds(3)}))!
 --|
 --| retry.repeat(retry.spaced(time.minutes(1)), |_|)!:
 --|     check_sites()!
@@ -43,7 +43,7 @@ type Policy:
 fn spaced(d time.Duration) -> Policy:
     if d.is_negative():
         panic('Expected a wait of 0 or more, found %{d}.')
-    return {first=d}
+    return {first: d}
 
 --| Returns a policy that waits `base` before the first retry, and twice the last wait before each next one.
 --| `exponential(time.millis(100))` waits 100 ms, then 200 ms, then 400 ms, and so on. Use `cap` to bound the wait.
@@ -57,7 +57,7 @@ fn exponential(base time.Duration, factor float) -> Policy:
         panic('Expected a wait of 0 or more, found %{base}.')
     if !(factor >= 1.0) or !math.is_finite(factor):
         panic('Expected a finite factor of 1.0 or more, found %{factor}.')
-    return {first=base, factor=factor}
+    return {first: base, factor: factor}
 
 --| Returns a policy whose tries start every `d`, counted from the first try. A try that takes 300 ms of a 1 s period
 --| is followed by a wait of 700 ms.
@@ -66,7 +66,7 @@ fn exponential(base time.Duration, factor float) -> Policy:
 fn fixed(d time.Duration) -> Policy:
     if d.is_negative() or d == time.nanos(0):
         panic('Expected a period of more than 0, found %{d}.')
-    return {first=d, from_start=true}
+    return {first: d, from_start: true}
 
 --| Returns a copy with at most `n` retries after the first try. `times(0)` does not retry.
 fn (&Policy) times(n int) -> Policy:
@@ -119,7 +119,7 @@ fn (&Policy) delay(n int) -> time.Duration:
 --| Returns a `Backoff` that counts the retries of this policy from now. Its `next` gives each wait.
 fn (&Policy) start() -> Backoff:
     now := time.monotonic()
-    return {policy=self.*, started=now, last_start=now}
+    return {policy: self.*, started: now, last_start: now}
 
 --| The retries of a `Policy`, counted from the call of `start`. Each `next` gives the wait before the next try, or
 --| `none` when the policy gives up. `next` counts on the caller to wait that long before the next try. Use it in a

@@ -74,7 +74,7 @@ type Calculator:
     history []Record
 
 fn Calculator::@init() -> Calculator:
-    c := Calculator{ops = {}, history = {}}
+    c := Calculator{ops: {}, history: {}}
     c.register(^Add{})
     c.register(^Sub{})
     c.register(^Mul{})
@@ -88,7 +88,7 @@ fn (&&Calculator) calc(a float, sym str, b float) -> !float:
     op := self.ops.get(sym) ?else:
         return error.UnknownOperator
     res := op.apply(a, b)!
-    self.history += Record{expr = '%{a} %{sym} %{b}', result = res}
+    self.history += Record{expr: '%{a} %{sym} %{b}', result: res}
     return res
 
 fn (&Calculator) describe(sym str) -> str:

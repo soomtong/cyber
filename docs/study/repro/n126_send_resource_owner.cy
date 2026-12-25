@@ -9,14 +9,14 @@ type H:
 fn open(path str) -> os.File:
     return os.create_file(path, false) !else panic('open failed')
 fn (&H) @send(dst Thread) -> H:
-    return H{f = open(self.path), path = self.path.@send(dst)}
+    return H{f: open(self.path), path: self.path.@send(dst)}
 fn child(h H) -> int:
     time.sleep(time.millis(300))
     n := h.f.write('from child\n') !else -1
     print('child wrote %{n}')
     return n
 fn parent(path str) -> int:
-    h := H{f = open(path), path = path}
+    h := H{f: open(path), path: path}
     _ = spawn child(move h)
     time.sleep(time.millis(50))
     panic('parent stops')

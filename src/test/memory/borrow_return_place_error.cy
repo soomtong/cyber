@@ -8,8 +8,8 @@ type H:
     b &int
 
 fn mk(scope p &int) -> scope H:
-    w := W{x=42, q=p}
-    h := H{a=p, b=&w.x}
+    w := W{x: 42, q: p}
+    h := H{a: p, b: &w.x}
     return h
 
 y := 5

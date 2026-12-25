@@ -18,7 +18,7 @@ fn note():
     Count += 1
 
 fn tick() -> Empty:
-    return Empty{nothing=note()}
+    return Empty{nothing: note()}
 
 fn pass_on(e Empty, n int, z [0]int) -> int:
     _ = e
@@ -41,7 +41,7 @@ fn empties(n int) -> int:
     return pass_on(f, n, keep(z)) + Count
 
 fn fields() -> int:
-    p := Pair{a=1, e=tick(), b=2}
+    p := Pair{a: 1, e: tick(), b: 2}
     p.e = tick()
     e := p.e
     _ = e

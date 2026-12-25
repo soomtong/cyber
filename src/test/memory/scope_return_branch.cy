@@ -30,7 +30,7 @@ fn by_res(scope p &[]int, k int) -> scope !&int:
     return &p[k]
 
 fn by_holder(scope p &[]int, k int) -> scope Holder:
-    return Holder{r=&p[k]}
+    return Holder{r: &p[k]}
 
 fn first(scope p &[]int, k int) -> scope &int:
     return &p[0]
@@ -54,7 +54,7 @@ test.eq(2, by_opt(&a, 1).?.*)
 test.eq(2, by_res(&a, 1)!.*)
 test.eq(2, by_holder(&a, 1).r.*)
 test.eq(1, by_call(&a, 0).*)
-f := Foo{a=5, b=6}
+f := Foo{a: 5, b: 6}
 test.eq(6, f.pick(1).*)
 
 --cytest: pass

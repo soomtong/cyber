@@ -8,7 +8,7 @@ fn set(dst &&W, scope p &int) -> bool:
 
 a := ^Array[int]{1, 2, 3}
 x := 1
-w := W{p=&x}
+w := W{p: &x}
 if set(&&w, &a.*[0]):
     print(w.p.*)
 

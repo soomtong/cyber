@@ -32,7 +32,7 @@ test.eq(3, c.len())
 d := Array[str]{'a', 'bc'}
 test.eq(3, lens(&d))
 
-m := Map[str, int]{a=1}
+m := Map[str, int]{a: 1}
 mb := &m
 n := 0
 for mb |e|:

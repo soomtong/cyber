@@ -45,7 +45,7 @@ type Index:
     part regex.Regex
 
 fn new_index() -> !Index:
-    return {docs={}, words={}, word=regex.compile(`\w+`)!, part=regex.compile(`"([^"]*)"|(?:^|\s)-(\w+)|(\w+)`)!}
+    return {docs: {}, words: {}, word: regex.compile(`\w+`)!, part: regex.compile(`"([^"]*)"|(?:^|\s)-(\w+)|(\w+)`)!}
 
 fn (&&Index) add(name str, text str):
     doc := self.docs.len()
@@ -54,9 +54,9 @@ fn (&&Index) add(name str, text str):
         starts += m.start
         postings := self.words.get_or_put(m.text.lower(), {})
         if postings.len() == 0 or postings.last().doc != doc:
-            postings.append(Posting{doc=doc, at={}})
+            postings.append(Posting{doc: doc, at: {}})
         postings[postings.len() - 1].at.append(i)
-    self.docs += Doc{name=name, text=text, starts=starts}
+    self.docs += Doc{name: name, text: text, starts: starts}
 
 -- The posting of `word` in document `doc`.
 fn (&Index) posting(word str, doc int) -> ?Posting:
@@ -88,7 +88,7 @@ type Query:
     without []str
 
 fn (&Index) parse(line str) -> Query:
-    var q Query = {phrases={}, without={}}
+    var q Query = {phrases: {}, without: {}}
     for self.part.captures_all(line) |c|:
         if c.get(1) |quoted|:
             var phrase []str = {}
@@ -130,7 +130,7 @@ fn (&Index) search(q &Query) -> []Hit:
             if self.posting(word, doc) != none:
                 score = -1.0
         if score >= 0:
-            hits += Hit{doc=doc, score=score, at=first[0]}
+            hits += Hit{doc: doc, score: score, at: first[0]}
     hits.sort_by_key(|h| -h.score)
     return hits
 
@@ -151,7 +151,7 @@ fn (&Index) show(line str):
     print('%{hits.len()} matching, best first:')
     for hits[..min(hits.len(), MaxShown)] |h|:
         doc := &self.docs[h.doc]
-        print('  %{doc.name} (%{h.score.fmt({digits=3})})  %{doc.line_of(h.at)}')
+        print('  %{doc.name} (%{h.score.fmt({digits: 3})})  %{doc.line_of(h.at)}')
 
 fn min(a int, b int) -> int:
     return if (a < b) a else b

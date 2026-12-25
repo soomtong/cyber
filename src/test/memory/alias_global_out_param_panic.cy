@@ -5,7 +5,7 @@ type H:
 type WH:
     p &H
 
-global G H = H{xs={'g'.repeat(30), 'k'.repeat(30)}}
+global G H = H{xs: {'g'.repeat(30), 'k'.repeat(30)}}
 
 fn take(r &str):
     G.xs = {}
@@ -15,8 +15,8 @@ fn setp(out &&WH, scope g &H):
     out.p = g
 
 fn pick():
-    d := H{xs={'d'.repeat(30)}}
-    var w WH = WH{p=&d}
+    d := H{xs: {'d'.repeat(30)}}
+    var w WH = WH{p: &d}
     setp(&&w, &G)
     take(&w.p.xs[0])
 

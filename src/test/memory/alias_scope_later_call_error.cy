@@ -10,7 +10,7 @@ fn grow(n ^H) -> int:
 fn first_of(scope hr &^H) -> scope &str:
     return &hr.xs[0]
 
-h := ^H{xs={'a'.repeat(30)}}
+h := ^H{xs: {'a'.repeat(30)}}
 h2 := h
 r, k := first_of(&h), grow(h2)
 print(r.len() + k)

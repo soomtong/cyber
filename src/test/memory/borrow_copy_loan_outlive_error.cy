@@ -6,11 +6,11 @@ type H:
 
 fn run():
     y := 5
-    var r H = H{a=&y, b=&y}
+    var r H = H{a: &y, b: &y}
     if true:
         z := 2
         if true:
-            var h H = H{a=&y, b=&y}
+            var h H = H{a: &y, b: &y}
             h.b = &z
             r = h
     print(r.b.*)

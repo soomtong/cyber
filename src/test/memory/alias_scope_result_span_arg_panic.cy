@@ -2,7 +2,7 @@
 type E:
     ls [][]str
     xs []str
-fn mk(s str) -> ^E: return ^E{ls={{s + 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}}, xs={s + 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'}}
+fn mk(s str) -> ^E: return ^E{ls: {{s + 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}}, xs: {s + 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'}}
 fn go(scope d ^E) -> scope [&][]str: return d.ls.span()
 fn gx(scope d ^E) -> scope [&]str: return d.xs.span()
 fn viar(scope d &^E) -> scope [&]str: return d.*.xs.span()
@@ -26,7 +26,7 @@ type W2:
     p &str
 type HD:
     m ^E
-global G HD = HD{m=mk('g')}
+global G HD = HD{m: mk('g')}
 fn swap() -> int:
     G.m = mk('n')
     return 1

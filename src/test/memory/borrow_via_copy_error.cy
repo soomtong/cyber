@@ -4,10 +4,10 @@ type H:
     b int
 
 y := 5
-h0 := H{a=&y, b=1}
+h0 := H{a: &y, b: 1}
 var r &H = &h0
 if true:
-    h := H{a=&y, b=42}
+    h := H{a: &y, b: 42}
     hr := &h
     r = hr
 print(r.b)

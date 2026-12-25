@@ -10,7 +10,7 @@ fn run():
     if true:
         z := 42
         if true:
-            var h H = H{a=&y, b=&y}
+            var h H = H{a: &y, b: &y}
             hr := &h
             h.b = &z
             r = hr.b

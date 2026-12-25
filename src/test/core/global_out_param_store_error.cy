@@ -10,9 +10,9 @@ type W2:
     a &H
     b &H
 
-global G H = H{xs={'g'.repeat(30)}}
+global G H = H{xs: {'g'.repeat(30)}}
 
-global K H = H{xs={'k'.repeat(30)}}
+global K H = H{xs: {'k'.repeat(30)}}
 
 fn take(r &str):
     G.xs = {}
@@ -22,8 +22,8 @@ fn setg(out &&WH):
     out.p = &G
 
 fn f():
-    d := H{xs={'d'.repeat(30)}}
-    var w WH = WH{p=&d}
+    d := H{xs: {'d'.repeat(30)}}
+    var w WH = WH{p: &d}
     setg(&&w)
     take(&w.p.xs[0])
 

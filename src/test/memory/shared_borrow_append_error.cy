@@ -6,7 +6,7 @@ fn (&Foo) grow():
     for 0..100 |i|:
         self.xs.append(i)
 
-f := Foo{xs={1, 2, 3}}
+f := Foo{xs: {1, 2, 3}}
 s := &f.xs[0]
 f.grow()
 print(s.*)

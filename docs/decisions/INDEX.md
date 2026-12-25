@@ -59,6 +59,7 @@
 
 ## 문법 · 제어 흐름
 
+- [colon_literals](project_colon_literals.md) — 맵과 구조체 리터럴의 짝을 `key: value`로(2026-12-25)
 - [chain_continuation](project_chain_continuation.md) — 다음 줄의 `.name`이 체인을 잇는다
 - [bang_else_spacing](project_bang_else_spacing.md) — `!else`는 붙여 쓴다
 - [else_capture](project_else_capture.md) — `else opt |x|:`

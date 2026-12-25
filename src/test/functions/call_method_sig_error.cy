@@ -4,7 +4,7 @@ type S:
 fn (&S) foo() -> int:
     return 123
 
-o := S{a=123}
+o := S{a: 123}
 o.foo(234)
 
 --cytest: error

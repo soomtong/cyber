@@ -11,7 +11,7 @@ type P:
     p &int
 
 fn mk(scope rs &[][]int) -> scope P:
-    return P{p=&rs[0][1]}
+    return P{p: &rs[0][1]}
 
 fn f(rs [][]int):
     r := mk(&rs).p

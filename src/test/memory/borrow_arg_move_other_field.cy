@@ -6,7 +6,7 @@ type L:
     cur Array[int]
     pending []str
     items Map[str, []str]
-l := L{all=Array[Array[int]]{}, cur=Array[int]{1}, pending=[]str{'a'}, items=Map[str, []str]{}}
+l := L{all: Array[Array[int]]{}, cur: Array[int]{1}, pending: []str{'a'}, items: Map[str, []str]{}}
 l.all.append(move l.cur)
 l.cur = Array[int]{}
 l.items.set('k', move l.pending)

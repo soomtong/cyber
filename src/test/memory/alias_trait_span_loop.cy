@@ -15,7 +15,7 @@ fn (&H) cnt() -> int:
     return self.xs.len()
 
 fn mk(c str) -> ^H:
-    return ^H{xs={c.repeat(30), c.repeat(20)}}
+    return ^H{xs: {c.repeat(30), c.repeat(20)}}
 
 type Box:
     d ^Dyn[Fst]
@@ -49,7 +49,7 @@ fn made() -> ^Dyn[Fst]:
 h := mk('a')
 each(h, h)
 replaced()
-b := ^Box{d=mk('d')}
+b := ^Box{d: mk('d')}
 field(b, b)
 for made().items()[1..] |x|:
     print(x)

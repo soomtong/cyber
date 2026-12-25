@@ -4189,12 +4189,12 @@ pub const Parser = struct {
 
     fn parseInitEntry(self: *Parser, is_pair: *bool) !*ast.Node {
         const arg = (try self.parseExpr(.{})) orelse {
-            return self.reportError("Expected an element or `key=value`.", &.{});
+            return self.reportError("Expected an element or `key: value`.", &.{});
         };
 
-        if (self.peek().tag() != .equal) {
-            if (self.peek().tag() == .colon) {
-                return self.reportError("Expected `=` between a key and a value. An initializer uses `key=value`, not `key: value`.", &.{});
+        if (self.peek().tag() != .colon) {
+            if (self.peek().tag() == .equal) {
+                return self.reportError("Expected `:` between a key and a value. An initializer uses `key: value`, not `key=value`.", &.{});
             }
             is_pair.* = false;
             return arg;
@@ -4202,7 +4202,7 @@ pub const Parser = struct {
         self.advance();
 
         if (!isRecordKeyNodeType(arg.type())) {
-            return self.reportError("Expected a key.", &.{});
+            return self.reportError("Expected a key. A key is a name, a single-quoted string (`'a'`), a number or an expression in parentheses (`(k)`).", &.{});
         }
 
         const val = (try self.parseExpr(.{})) orelse {
@@ -5952,7 +5952,7 @@ pub const Parser = struct {
         self.advance();
         const token = self.peek();
         switch (token.tag()) {
-            // A `return` without a value also ends an expression: `f(x ?else return)`, `{a=o ?else return}`.
+            // A `return` without a value also ends an expression: `f(x ?else return)`, `{a: o ?else return}`.
             .new_line,
             .null,
             .right_paren,
@@ -5984,7 +5984,7 @@ pub const Parser = struct {
     }
 
     /// Whether the `,` at `from` continues a one-line multiple assignment (`if c: a, b = b, a`) rather than ending a
-    /// one-line body inside a list (`run(fn(): f(), 2)`, `H{f=fn(): f(), n=1}`, `add(o ?else: panic('x'), 2)`).
+    /// one-line body inside a list (`run(fn(): f(), 2)`, `H{f: fn(): f(), n: 1}`, `add(o ?else: panic('x'), 2)`).
     /// The rest of the line must close no bracket it did not open and must hold a `=` or `:=` outside brackets.
     fn isMultiStmtOnLine(self: *Parser, from: u32) bool {
         var depth: u32 = 0;
@@ -6316,7 +6316,7 @@ fn isRecordKeyNodeType(node_t: ast.NodeType) bool {
         .binLit,
         .octLit,
         .hexLit,
-        // `(expr)=value` evaluates the key.
+        // `(expr): value` evaluates the key.
         .group => {
             return true;
         },

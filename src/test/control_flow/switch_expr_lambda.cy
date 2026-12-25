@@ -173,7 +173,7 @@ fn (&Num) name(base int) -> str:
             case 4 => 'four'
             else => 'other'
     return g(self.n + off)
-num := Num{n=3}
+num := Num{n: 3}
 test.eq('four', num.name(0))
 test.eq('other', num.name(1))
 

@@ -13,11 +13,11 @@ fn (&&K) @deinit():
         armed -= 1
         if armed > 0: return
         g.?.m = {}
-h := ^H{m={}}
+h := ^H{m: {}}
 g = h
-h.m[K{id=1}] = {'a'.repeat(40)}
+h.m[K{id: 1}] = {'a'.repeat(40)}
 armed = 5
-h.m.get_or_put(K{id=1}, {}).append("b".repeat(40))
+h.m.get_or_put(K{id: 1}, {}).append("b".repeat(40))
 
 --cytest: panic
 --panic: Cannot change `g.?.m` while a call or a loop up the stack borrows `h.m`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
@@ -36,5 +36,5 @@ h.m.get_or_put(K{id=1}, {}).append("b".repeat(40))
 --            return self.base.get_or_put(move key, val)
 --                   ^
 --@MainPath():20:1 main:
---h.m.get_or_put(K{id=1}, {}).append("b".repeat(40))
+--h.m.get_or_put(K{id: 1}, {}).append("b".repeat(40))
 --^

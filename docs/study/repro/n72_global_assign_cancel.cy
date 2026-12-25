@@ -3,7 +3,7 @@ global cnt int = 0
 global made int = 0
 fn mkr(i int) -> ^Res:
     made += 1
-    return ^Res{id=i}
+    return ^Res{id: i}
 global stop bool = false
 type Res:
     id int
@@ -24,25 +24,25 @@ type H:
     p ^S
     o ?S
 fn mk(i int) -> S:
-    return S{name='name-long-string-that-is-not-short-%{i}', r=mkr(i), tail='tail-long-string-that-is-not-short-%{i}'}
+    return S{name: 'name-long-string-that-is-not-short-%{i}', r: mkr(i), tail: 'tail-long-string-that-is-not-short-%{i}'}
 global GH ?^H = none
 fn w1():
-    c := ^Ctr{n=0}
+    c := ^Ctr{n: 0}
     v := [3]S{mk(1), mk(2), mk(3)}
     pp := *v[0]
     pp[n(c)] = mk(4)
 fn w2():
-    c := ^Ctr{n=0}
+    c := ^Ctr{n: 0}
     rv := [3]^S{^mk(1), ^mk(2), ^mk(3)}
     rv[n(c)].* = mk(4)
 fn w3():
-    c := ^Ctr{n=0}
-    hs := [2]H{H{p=^mk(1), o=mk(2)}, H{p=^mk(3), o=mk(4)}}
+    c := ^Ctr{n: 0}
+    hs := [2]H{H{p: ^mk(1), o: mk(2)}, H{p: ^mk(3), o: mk(4)}}
     hs[n(c)].p.* = mk(5)
     hs[n(c)].o.?.r = mkr(6)
     hs[n(c) - 2].o = mk(7)
 fn w4():
-    GH = ^H{p=^mk(1), o=mk(2)}
+    GH = ^H{p: ^mk(1), o: mk(2)}
     GH = none
 fn w5():
     m := Map[str, S]{}

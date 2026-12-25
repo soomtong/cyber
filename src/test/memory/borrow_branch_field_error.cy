@@ -4,7 +4,7 @@ type Holder:
 
 a := Array[int]{1, 2, 3}
 y := 7
-h := Holder{r=&y}
+h := Holder{r: &y}
 k := 1
 h.r = if (k == 2) &y else &a[0]
 a << 4

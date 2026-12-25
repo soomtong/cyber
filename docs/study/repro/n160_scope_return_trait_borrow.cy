@@ -25,7 +25,7 @@ fn (&H) cnt() -> int:
     return self.xs.len()
 
 fn mk(c str) -> ^H:
-    return ^H{xs={c.repeat(30), c.repeat(20)}}
+    return ^H{xs: {c.repeat(30), c.repeat(20)}}
 
 type Box:
     d ^Dyn[Fst]
@@ -36,4 +36,4 @@ fn each(b ^Box, h ^H):
         h.xs = {'z'}
         print(x)
 h := mk('a')
-each(^Box{d=h}, h)
+each(^Box{d: h}, h)

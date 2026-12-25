@@ -3,7 +3,7 @@ type T:
     xs []str
 type H:
     o ?T
-global g ^H = ^H{o=T{xs={'v%{1}'}}}
+global g ^H = ^H{o: T{xs: {'v%{1}'}}}
 fn change() -> int:
     g.o = none
     return 1

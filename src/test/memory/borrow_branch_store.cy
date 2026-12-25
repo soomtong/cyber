@@ -22,7 +22,7 @@ fn run(k int):
     y := 7
     z := 8
 
-    h := Holder{r=&y}
+    h := Holder{r: &y}
     h.r = if (k == 2) &y else &a[0]
     test.eq(1, h.r.*)
     -- `h` is not used after this, so `a` can grow.

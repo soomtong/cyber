@@ -25,7 +25,7 @@ fn rec(n int) -> int:
     return rec(n - 1) + k
 
 fn hold() -> int:
-    sq := Square{side=3}
+    sq := Square{side: 3}
     var s &Dyn[Shape] = &sq
     _ = rec(20000)
     s.grow(1)
@@ -40,12 +40,12 @@ fn passed(s &Dyn[Shape]) -> int:
     return s.area()
 
 fn caller() -> int:
-    sq := Square{side=4}
+    sq := Square{side: 4}
     return passed(&sq) * 100 + sq.side
 
 test.eq(2505, caller())
 
-sq := Square{side=2}
+sq := Square{side: 2}
 var s &Dyn[Shape] = &sq
 _ = rec(20000)
 s.grow(5)

@@ -3,7 +3,7 @@ type Holder:
     r &int
 
 f := fn(p &int) -> Holder:
-    return {r=p}
+    return {r: p}
 
 v := 1
 print(f(&v).r.*)

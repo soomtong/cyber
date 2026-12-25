@@ -7,7 +7,7 @@ fn use1(s [&]str, r ^R) -> str:
     return s[0]
 fn f(r ^R, q ^R):
     print(use1(r.rows.span()[0].span(), q))
-z := ^R{rows={{'a' + 'aaaaaaaaaaaaaaaaaaaaaaaa', 'b'}}}
+z := ^R{rows: {{'a' + 'aaaaaaaaaaaaaaaaaaaaaaaa', 'b'}}}
 f(z, z)
 
 --cytest: panic

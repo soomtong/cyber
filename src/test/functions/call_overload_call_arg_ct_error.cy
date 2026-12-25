@@ -16,7 +16,7 @@ fn f(foo Foo):
         #field := st.fields[i]
         print(h(meta.access(foo, #{field.name})))
 
-f(Foo{a=1, b=2})
+f(Foo{a: 1, b: 2})
 
 --cytest: error
 --CompileError: The call is ambiguous: both `fn h(?int) -> str` and `fn h(!int) -> str` match, and neither is more specific. Write `h(?int(meta.access(foo, #{field.name})))` or `h(as[!int] meta.access(foo, #{field.name}))`.

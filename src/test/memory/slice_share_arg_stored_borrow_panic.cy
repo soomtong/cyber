@@ -3,7 +3,7 @@ type It:
     s str
 
 fn put(b &It, a &&It) -> int:
-    a.* = It{s=b.s.concat('w')}
+    a.* = It{s: b.s.concat('w')}
     return 1
 
 type Holder:
@@ -21,15 +21,15 @@ fn first(scope o &It, p Pair) -> scope &It:
     return o
 
 fn main():
-    xs := []It{It{s='a'.concat('!')}, It{s='b'.concat('!')}}
+    xs := []It{It{s: 'a'.concat('!')}, It{s: 'b'.concat('!')}}
     ys := xs
-    zs := []It{It{s='c'}}
-    other := It{s='c'}
+    zs := []It{It{s: 'c'}}
+    other := It{s: 'c'}
     d := 0
     k := 7
-    h := Holder{k=&d}
+    h := Holder{k: &d}
     h.k = &k
-    p := Pair{a=&d, b=&h}
+    p := Pair{a: &d, b: &h}
     o := &ys[0]
     eat(first(&other, p), put(&other, &&xs[k]))
     print(o.s)

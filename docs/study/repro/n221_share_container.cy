@@ -3,7 +3,7 @@ type It:
     s str
 
 fn mk(s str) -> It:
-    return It{s=s.concat('!')}
+    return It{s: s.concat('!')}
 
 -- Crash: `t` points into the element that `p` replaces.
 fn show(o &[][]It, p &&[]It):

@@ -16,10 +16,10 @@ fn f(a int, b str) -> int:
 fn f(a int, b int) -> int:
     return 2
 
-y := R{id=1}
+y := R{id: 1}
 for 0..3 |i|:
     take(y)
-    x := R{id=10 + i}
+    x := R{id: 10 + i}
     k := f(if (i == 0) take1(x) else 0, 5)
 
 --cytest: error

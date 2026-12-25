@@ -15,7 +15,7 @@ fn (&View) @deinit():
 
 -- Starts, takes a view of the parent's value and waits.
 fn holder(x &int, f Future[int]):
-    v := View{r=x}
+    v := View{r: x}
     _ = f.await()
 
 fn fails() -> !void:

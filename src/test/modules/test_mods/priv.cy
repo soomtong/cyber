@@ -32,10 +32,10 @@ fn (&Box[]) tag_of() -> int:
     return 7
 
 fn reveal() -> int:
-    i := Info{a=1, b=2}
-    h := Hidden{v=counter}
-    ht := HiddenT[int]{v=1}
-    b := Box[int]{v=5, tag=1}
+    i := Info{a: 1, b: 2}
+    h := Hidden{v: counter}
+    ht := HiddenT[int]{v: 1}
+    b := Box[int]{v: 5, tag: 1}
     return secret() + i.b + i.hidden_sum() + h.v + ht.v + LIMIT + b.tag + b.peek()
 
 -- A field default that names a private declaration of this module.

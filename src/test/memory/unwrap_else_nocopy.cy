@@ -14,12 +14,12 @@ fn (&R) @deinit():
 fn opt(ok bool) -> ?R:
     if !ok:
         return none
-    return R{id=10}
+    return R{id: 10}
 
 fn step(r R, ok bool) -> ?R:
     if !ok:
         return none
-    return R{id=r.id + 1}
+    return R{id: r.id + 1}
 
 fn run():
     for 0..3 |i|:
@@ -27,11 +27,11 @@ fn run():
             log += 'none '
             continue
         log += 'b%{b.id} '
-    d := opt(false) ?else R{id=7}
+    d := opt(false) ?else R{id: 7}
     log += 'd%{d.id} '
-    e := opt(true) ?else R{id=8}
+    e := opt(true) ?else R{id: 8}
     log += 'e%{e.id} '
-    a := R{id=1}
+    a := R{id: 1}
     for 0..3 |i|:
         a = step(a, i < 2) ?else:
             log += 'return '

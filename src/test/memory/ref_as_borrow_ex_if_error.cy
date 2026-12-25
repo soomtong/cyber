@@ -6,7 +6,7 @@ type View:
     p &&^R
 
 fn mk(s str) -> ^R:
-    return ^R{s=s.concat('!')}
+    return ^R{s: s.concat('!')}
 
 fn show(o &R, v View) -> str:
     v.p.* = mk('new')
@@ -14,12 +14,12 @@ fn show(o &R, v View) -> str:
 
 r := mk('old')
 q := mk('q')
-_ = show(r, if (q.s.len() == 2) View{p=&&r} else View{p=&&q})
+_ = show(r, if (q.s.len() == 2) View{p: &&r} else View{p: &&q})
 
 --cytest: error
 --CompileError: Cannot pass an exclusive borrow of `r` together with another argument that borrows `r`.
 --
 --@MainPath():17:13:
---_ = show(r, if (q.s.len() == 2) View{p=&&r} else View{p=&&q})
---            ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+--_ = show(r, if (q.s.len() == 2) View{p: &&r} else View{p: &&q})
+--            ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --

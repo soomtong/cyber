@@ -5,14 +5,14 @@ type H:
 type WH:
     p &H
 
-global G H = H{xs={'g'.repeat(30), 'k'.repeat(30)}}
+global G H = H{xs: {'g'.repeat(30), 'k'.repeat(30)}}
 
 fn take(r &str):
     G.xs = {}
     print(r.*)
 
 fn pick():
-    d := H{xs={'d'.repeat(30)}}
+    d := H{xs: {'d'.repeat(30)}}
     dd := &d
     -- A borrow of a local is checked by the borrow checker: the capture is fine.
     show := fn():

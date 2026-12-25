@@ -14,9 +14,9 @@ fn (&&T) @deinit():
         g.?.xs = {}
 fn idx(t ^T) -> int:
     return t.id
-h := ^H{xs={}}
+h := ^H{xs: {}}
 g = h
 for 0..64 |i|: h.xs.append(i)
 armed = true
-r := &h.xs[idx(^T{id=1})]
+r := &h.xs[idx(^T{id: 1})]
 print(r.*)

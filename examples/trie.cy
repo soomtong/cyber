@@ -21,13 +21,13 @@ type Node:
     count    int
 
 fn Node::@init() -> Node:
-    return {children=Map[r32, ^Node]{}, word=false, count=0}
+    return {children: Map[r32, ^Node]{}, word: false, count: 0}
 
 type Trie:
     root ^Node
 
 fn Trie::@init() -> Trie:
-    return {root=^Node()}
+    return {root: ^Node()}
 
 fn (&Trie) add(word str):
     if self.contains(word):

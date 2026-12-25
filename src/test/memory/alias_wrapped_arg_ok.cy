@@ -2,7 +2,7 @@
 type M:
     xs []str
 
-global G ^M = ^M{xs={'a'.repeat(30)}}
+global G ^M = ^M{xs: {'a'.repeat(30)}}
 
 type W:
     p &M
@@ -26,16 +26,16 @@ fn useo(n ?&M) -> int:
     return 0
 
 m := G
-print(readw(W{p=&m.*}))
-print(readw(W{p=m}))
-print(readw(W{p=&G.*}))
-print(two(W{p=&m.*}, W{p=&m.*}))
+print(readw(W{p: &m.*}))
+print(readw(W{p: m}))
+print(readw(W{p: &G.*}))
+print(two(W{p: &m.*}, W{p: &m.*}))
 print(useo(&m.*))
 print(useo(none))
-print(usex(X{p=&&m.*}))
-lm := M{xs={'b'}}
-print(readw(W{p=&lm}))
-print(usex(X{p=&&lm}))
+print(usex(X{p: &&m.*}))
+lm := M{xs: {'b'}}
+print(readw(W{p: &lm}))
+print(usex(X{p: &&lm}))
 -- A call before the borrow is fine when the reference is a local.
 fn one() -> int:
     return 1
@@ -47,7 +47,7 @@ type W2:
 fn two(w W2) -> int:
     return w.p.xs.len() + w.k
 
-print(two(W2{k=one(), p=&m.*}))
+print(two(W2{k: one(), p: &m.*}))
 -- A raw pointer is not a borrow.
 fn usep(p Ptr[M]) -> int:
     G.xs = {'zz'}
@@ -56,7 +56,7 @@ fn usep(p Ptr[M]) -> int:
 print(usep(as[Ptr[M]] m))
 -- A branch value kept in a local first.
 c := true
-w := if (c) W{p=&m.*} else W{p=m}
+w := if (c) W{p: &m.*} else W{p: m}
 print(readw(w))
 
 --cytest: pass

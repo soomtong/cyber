@@ -1,8 +1,8 @@
--- A struct literal given as a borrow receiver (`W{p=&m.*}.first()`) lends the borrows it holds (N-20).
+-- A struct literal given as a borrow receiver (`W{p: &m.*}.first()`) lends the borrows it holds (N-20).
 type M:
     xs []str
 
-global G ^M = ^M{xs={'a'.repeat(30)}}
+global G ^M = ^M{xs: {'a'.repeat(30)}}
 
 fn grow() -> int:
     G.xs = {'zz'}
@@ -20,7 +20,7 @@ fn (&W) first() -> int:
     return usem(self.p)
 
 m := G
-print(W{p=&m.*}.first())
+print(W{p: &m.*}.first())
 
 --cytest: panic
 --panic: Cannot change `G.xs` while a call or a loop up the stack borrows `m.*`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
@@ -36,5 +36,5 @@ print(W{p=&m.*}.first())
 --    return usem(self.p)
 --           ^
 --@MainPath():23:7 main:
---print(W{p=&m.*}.first())
+--print(W{p: &m.*}.first())
 --      ^

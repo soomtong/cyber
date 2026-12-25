@@ -10,7 +10,7 @@ type Big:
     x int
 
 fn mk(x int) -> Big:
-    return Big{pad=undef, x=x}
+    return Big{pad: undef, x: x}
 
 fn idb(b Big) -> Big:
     return b

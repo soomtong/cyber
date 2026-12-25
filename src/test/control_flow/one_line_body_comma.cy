@@ -9,7 +9,7 @@ fn note(s str):
 type H:
     f fn() -> void
     n int
-h := H{f=fn(): note('h'), n=1}
+h := H{f: fn(): note('h'), n: 1}
 h.f()
 test.eq(1, h.n)
 fs := []Func[fn() -> void]{fn(): note('a'), fn(): note('b')}
@@ -39,7 +39,7 @@ test.eq('s', calls[4])
 
 -- In a literal that goes over lines, a field after the body on the same line is the next field.
 h2 := H{
-    f=fn(): note('t'), n=5,
+    f: fn(): note('t'), n: 5,
 }
 h2.f()
 test.eq(5, h2.n)

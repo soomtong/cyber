@@ -34,6 +34,6 @@ fn (scope &B) longest() -> scope &str:
         if x.len() > 2:
             res = x
     return res
-b := ^B{xs={'a%{1}', 'bb%{2}'}}
+b := ^B{xs: {'a%{1}', 'bb%{2}'}}
 test.eq(b.longest().*, 'bb2')
 --cytest: pass

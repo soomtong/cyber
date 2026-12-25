@@ -14,14 +14,14 @@ fn (&R) @deinit():
 fn opt(ok bool) -> ?R:
     if !ok:
         return none
-    return R{id=10}
+    return R{id: 10}
 
 fn run():
     o := opt(true)
-    a := o ?else R{id=7}
+    a := o ?else R{id: 7}
     log += 'a%{a.id} '
     p := opt(false)
-    b := p ?else R{id=8}
+    b := p ?else R{id: 8}
     log += 'b%{b.id} '
     q := opt(false)
     e := q ?else:

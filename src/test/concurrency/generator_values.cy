@@ -24,10 +24,10 @@ generator fn points(n int, tag str) -> Point:
     for 0..n |i|:
         label := prefix + '%{i}'
         if i % 2 == 0:
-            yield Point{x=i, y=i * i, tag=label}
+            yield Point{x: i, y: i * i, tag: label}
         else:
-            yield Point{x=-i, y=0, tag=label}
-    return Point{x=100, y=100, tag=prefix + 'end'}
+            yield Point{x: -i, y: 0, tag: label}
+    return Point{x: 100, y: 100, tag: prefix + 'end'}
 
 fn collect(n int) -> str:
     out := ''
@@ -60,13 +60,13 @@ test.eq(points(2, 'r').collect().len(), 3)
 -- before it and in the loop. Dropped before the first `next`: the deinit code at the start destructs the
 -- parameters.
 generator fn notes(first Note, n int) -> int:
-    second := Note{name='second'}
+    second := Note{name: 'second'}
     for 0..n |i|:
-        inner := Note{name='inner%{i}'}
+        inner := Note{name: 'inner%{i}'}
         yield i
 
 fn drop_after(k int) -> int:
-    g := notes(Note{name='first'}, 5)
+    g := notes(Note{name: 'first'}, 5)
     sum := 0
     for 0..k:
         sum += g.next().?
@@ -87,7 +87,7 @@ test.eq(Log[0], 'drop first')
 
 -- Run to the end: every local is destructed by the body.
 Log = ^{}
-g := notes(Note{name='first'}, 2)
+g := notes(Note{name: 'first'}, 2)
 test.eq(g.next().?, 0)
 test.eq(g.next().?, 1)
 test.eq(g.next(), ?int(none))

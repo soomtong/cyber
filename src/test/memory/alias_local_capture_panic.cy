@@ -10,7 +10,7 @@ fn f(n ^H, m ^H) -> int:
         return r.*
     return g()
 
-h := ^H{xs={7, 8}}
+h := ^H{xs: {7, 8}}
 print(f(h, h))
 
 --cytest: panic

@@ -11,16 +11,16 @@ fn first(scope o &It, k &&int) -> scope &It:
     return o
 
 fn put(b &It, a &&It) -> int:
-    a.* = It{s='ne'.concat('w')}
+    a.* = It{s: 'ne'.concat('w')}
     return 1
 
 fn eat(o &It, r int):
     _ = r
 
 fn main():
-    vs := []V{V{t=[]It{It{s='a'.concat('!')}}}, V{t=[]It{It{s='b'.concat('!')}}}}
+    vs := []V{V{t: []It{It{s: 'a'.concat('!')}}}, V{t: []It{It{s: 'b'.concat('!')}}}}
     ws := vs
-    other := It{s='c'}
+    other := It{s: 'c'}
     k := 1
     o := &ws[0].t[0]
     eat(first(&other, &&k), put(&other, &&vs[k].t[0]))

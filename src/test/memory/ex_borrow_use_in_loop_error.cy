@@ -10,7 +10,7 @@ fn (&&Foo) bad():
     for self.xs |x|:
         self.grow()
 
-f := Foo{xs={1, 2, 3}}
+f := Foo{xs: {1, 2, 3}}
 f.bad()
 
 --cytest: error

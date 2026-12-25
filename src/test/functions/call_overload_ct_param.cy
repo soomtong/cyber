@@ -46,7 +46,7 @@ fn (&P) add(%N int, x int) -> int:
 fn (&P) add(s str, x ?int) -> int:
     return self.a + s.len()
 const S = 'abc'
-p := P{a=10}
+p := P{a: 10}
 test.eq(17, p.add(3, 4))
 test.eq(12, p.add('ab', 4))
 test.eq(13, p.add(S, 4))
@@ -73,11 +73,11 @@ fn take(r R, %T type) -> int:
 fn take(r R, s ?str) -> int:
     return r.n + (s ?else '').len()
 fn take_local() -> int:
-    r := R{n=4}
+    r := R{n: 4}
     return take(move r, 'abc')
 test.eq(7, take_local())
 test.eq(1, drops)
-test.eq(8, take(R{n=5}, 'abc'))
+test.eq(8, take(R{n: 5}, 'abc'))
 test.eq(2, drops)
 
 fn cap(f Func[fn(int) -> int], %N int) -> int:

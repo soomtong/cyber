@@ -7,8 +7,8 @@ fn (&K) hash() -> int: return self.k
 global gm Map[K, ^N] = Map[K, ^N]{}
 fn one(a &str):
     print(a.*)
-k := K{k=1}
-gm[k] = ^N{xs={'v'}}
+k := K{k: 1}
+gm[k] = ^N{xs: {'v'}}
 one(&gm[k].xs.span()[0])
 
 --cytest: error

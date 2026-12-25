@@ -13,10 +13,10 @@ fn set(dst &&B, scope p &str) -> ?int:
     dst.p = p
     return none
 
-h := ^H{xs={'a'.repeat(30)}}
+h := ^H{xs: {'a'.repeat(30)}}
 h2 := h
 x := 'local'
-b := B{p=&x}
+b := B{p: &x}
 k := set(&&b, &h.xs[0]) ?else grow(h2)
 print(b.p.len() + k)
 

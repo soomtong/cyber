@@ -97,7 +97,7 @@ fn (&&Tables) add(name str, r int):
     if self.find(name) |i|:
         self.list[i].ranges.append(r)
     else:
-        self.list.append(Table{name=name, ranges={r}})
+        self.list.append(Table{name: name, ranges: {r}})
 
 fn (&Tables) get(name str) -> []int:
     i := self.find(name) ?else panic('No table `%{name}`.')
@@ -172,7 +172,7 @@ members := [][]str{
 for gc.list |t|:
     tables.append(t)
 for 0..groups.len() |i|:
-    tables.append(Table{name=groups[i], ranges=union_of(&gc, members[i])})
+    tables.append(Table{name: groups[i], ranges: union_of(&gc, members[i])})
 gc_end := tables.len()
 
 -- Scripts. Kind 1.
@@ -183,10 +183,10 @@ sc_end := tables.len()
 -- Binary properties. Kind 2.
 bin_names := []str{'Alphabetic', 'Lowercase', 'Uppercase', 'White_Space'}
 bin_aliases := []str{'Alpha', 'Lower', 'Upper', 'space'}
-tables.append(Table{name='Alphabetic', ranges=core.get('Alphabetic')})
-tables.append(Table{name='Lowercase', ranges=core.get('Lowercase')})
-tables.append(Table{name='Uppercase', ranges=core.get('Uppercase')})
-tables.append(Table{name='White_Space', ranges=prop.get('White_Space')})
+tables.append(Table{name: 'Alphabetic', ranges: core.get('Alphabetic')})
+tables.append(Table{name: 'Lowercase', ranges: core.get('Lowercase')})
+tables.append(Table{name: 'Uppercase', ranges: core.get('Uppercase')})
+tables.append(Table{name: 'White_Space', ranges: prop.get('White_Space')})
 
 -- `\w`: Alphabetic + M + Nd + Pc + Join_Control, as in the Rust `regex` crate (UTS#18 Annex C).
 var word []int = {}
@@ -197,7 +197,7 @@ for union_of(&gc, {'Mn', 'Mc', 'Me', 'Nd', 'Pc'}) |r|:
 for prop.get('Join_Control') |r|:
     word.append(r)
 word_id := tables.len()
-tables.append(Table{name='word', ranges=merge(word)})
+tables.append(Table{name: 'word', ranges: merge(word)})
 
 fn table_id(tables []Table, from int, to int, name str) -> ?int:
     for from..to |i|:
@@ -212,10 +212,10 @@ for 0..tables.len() - 1 |i|:
         kind = 0
     else i < sc_end:
         kind = 1
-    names.append(Name{name=loose(tables[i].name), kind=kind, table=i})
+    names.append(Name{name: loose(tables[i].name), kind: kind, table: i})
 for 0..bin_names.len() |i|:
-    names.append(Name{name=loose(bin_aliases[i]), kind=2, table=table_id(tables, sc_end, tables.len(), bin_names[i]).?})
-names.append(Name{name='wspace', kind=2, table=table_id(tables, sc_end, tables.len(), 'White_Space').?})
+    names.append(Name{name: loose(bin_aliases[i]), kind: 2, table: table_id(tables, sc_end, tables.len(), bin_names[i]).?})
+names.append(Name{name: 'wspace', kind: 2, table: table_id(tables, sc_end, tables.len(), 'White_Space').?})
 
 aliases := os.read_file(dir + '/PropertyValueAliases.txt')!
 for aliases.split('\n') |line|:
@@ -241,7 +241,7 @@ for aliases.split('\n') |line|:
                     dup = true
                     break
             if !dup:
-                names.append(Name{name=n, kind=kind, table=t})
+                names.append(Name{name: n, kind: kind, table: t})
 
 -- Simple case folding (statuses C and S). Each code point of an orbit points to the next larger one, the largest to
 -- the smallest (as Go's `unicode.SimpleFold`).

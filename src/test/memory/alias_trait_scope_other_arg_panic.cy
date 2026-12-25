@@ -18,7 +18,7 @@ fn (&E) sel(scope o [&]str) -> scope [&]str: return o
 fn inc(n &&int) -> int:
     n.* += 1
     return n.*
-fn mk(s str) -> ^E: return ^E{xs={s + 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}}
+fn mk(s str) -> ^E: return ^E{xs: {s + 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}}
 fn swap(d &&^Dyn[T]) -> int:
     d.* = mk('z')
     return 1

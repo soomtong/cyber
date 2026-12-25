@@ -15,7 +15,7 @@ fn len_of(hr &^H) -> int:
     r := first_of(hr)
     return r.len()
 
-h := ^H{xs={'abc'}}
+h := ^H{xs: {'abc'}}
 h2 := h
 hs := [](^H){h}
 

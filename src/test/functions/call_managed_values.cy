@@ -11,7 +11,7 @@ type Node:
 type Counter:
     n int
 
-drops := ^Counter{n=0}
+drops := ^Counter{n: 0}
 
 type Res:
     id    int
@@ -27,7 +27,7 @@ fn greet(name str, punct str) -> str:
 test.eq(greet('MIR', '!'), 'Hello, MIR!')
 
 fn node(val int) -> ^Node:
-    return ^Node{val=val, next=none}
+    return ^Node{val: val, next: none}
 
 fn sum2(a ^Node, b ^Node) -> int:
     -- A copy of a `^T` local is a `retain`, its end a `release`.
@@ -51,7 +51,7 @@ test.eq(n1.val, 10)
 
 -- The last release runs the destructor, which is script code.
 fn make_and_drop(c ^Counter, id int) -> int:
-    r := ^Res{id=id, count=c}
+    r := ^Res{id: id, count: c}
     r2 := r
     return r2.id
 
@@ -69,7 +69,7 @@ fn boxed(v int) -> int:
 test.eq(boxed(41), 42)
 
 fn lifted(c ^Counter) -> int:
-    r := Res{id=2, count=c}
+    r := Res{id: 2, count: c}
     b := ^r
     return b.id
 

@@ -157,7 +157,7 @@ test "The doc comment above a declaration." {
 }
 
 test "A type hint is left out when the initializer already names the type." {
-    try t.expect(typeIsWritten(" Vec2{x = 1}", "Vec2"));
+    try t.expect(typeIsWritten(" Vec2{x: 1}", "Vec2"));
     try t.expect(typeIsWritten("Vec2.zero()", "Vec2"));
     try t.expect(typeIsWritten("'abc'", "str"));
     try t.expect(typeIsWritten("10", "int"));

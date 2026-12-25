@@ -12,12 +12,12 @@ fn (&K) `==`(o &K) -> bool:
 type H:
     m Map[str, K]
 
-h := ^H{m={}}
-h.m['a'] = K{name='one'}
-h.m['a'] = K{name='two'}
+h := ^H{m: {}}
+h.m['a'] = K{name: 'one'}
+h.m['a'] = K{name: 'two'}
 global G Map[str, K] = {}
-G['b'] = K{name='three'}
-G['b'] = K{name='four'}
+G['b'] = K{name: 'three'}
+G['b'] = K{name: 'four'}
 test.eq('two', h.m['a'].name)
 test.eq('four', G['b'].name)
 

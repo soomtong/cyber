@@ -41,7 +41,7 @@ fn steps_below(limit int) -> []int:
     return steps
 
 fn grouped(n int) -> str:
-    return n.fmt(.dec, {sep=','})
+    return n.fmt(.dec, {sep: ','})
 
 -- `1 step`, `8 steps`.
 fn steps_text(n int) -> str:

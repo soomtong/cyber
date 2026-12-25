@@ -560,7 +560,7 @@ generator 본문), lib `Fibers that await host futures run interleaved, and the 
 제너레이터 본문 프레임의 취소(2026-11-12).
 
 - `sema_call.cancelPadApplies`가 generator proc을 더는 빼지 않는다. generator proc의 패드는 `.ret` 대신
-  `.yield{deinit_head=null, end=true}`로 끝난다(`yield`의 정리 블록과 같은 모양). `RET_Y`의 end 경로가 `gen->done`을
+  `.yield{deinit_head: null, end: true}`로 끝난다(`yield`의 정리 블록과 같은 모양). `RET_Y`의 end 경로가 `gen->done`을
   세우고, `base[1]`의 주소로, `gen->prev_fp`의 프레임으로 돌아간다.
 - 소비자 쪽 지점은 `GEN_NEXT`다. `core.zig`의 `gen_next` builtin이 `semaCancelHoist` · `semaCancelPad`를 부르고
   `bc_gen.gen_gen_next`가 `push_cancel_site`를 단다. `.gen` 프레임의 `prev_context`는 `base[1] - 4`(`GEN_NEXT` 명령)라

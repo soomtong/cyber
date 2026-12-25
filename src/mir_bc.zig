@@ -2289,7 +2289,7 @@ const Gen = struct {
     }
 
     /// Generates an `init` into the registers from `dst`. It reads every operand before it writes a field, since an
-    /// operand can be in the destination (`s = {x=s.y, y=s.x}`). Fields that cover whole registers are moved there.
+    /// operand can be in the destination (`s = {x: s.y, y: s.x}`). Fields that cover whole registers are moved there.
     /// Otherwise the fields are stored through the address of `dst` with the gaps zeroed.
     fn genInit(self: *Gen, t: *cy.Type, dst: Reg, ops: []const mir.Operand, node: *ast.Node) !void {
         const c = self.c;

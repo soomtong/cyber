@@ -7,7 +7,7 @@ fn grow(n ^H) -> int:
         n.xs << i
     return 0
 
-h := ^H{xs={1, 2}}
+h := ^H{xs: {1, 2}}
 h2 := h
 r, k := &h.xs[0], grow(h2)
 print(r.* + k)

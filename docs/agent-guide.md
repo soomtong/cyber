@@ -46,7 +46,7 @@ Habits from Python, Rust, JavaScript and older Cyber, each with the Cyber form. 
 - `a if c else b` and `c ? a : b` become `if (c) a else b` (`a if c else b`: 'Expected the end of the line or file, found ...'; `c ? a : b`: 'Expected `else`.').
 - `x in xs` becomes `xs.contains(x)` (in a call: 'Expected `)`.').
 - `len(xs)` becomes `xs.len()` ('Undeclared variable `len`.').
-- `[1, 2, 3]` becomes `{1, 2, 3}`, and an empty list `[]int{}`. `{'a': 1}` becomes `Map[str, int]{a=1}`.
+- `[1, 2, 3]` becomes `{1, 2, 3}`, and an empty list `[]int{}`. `{'a': 1}` becomes `Map[str, int]{a: 1}`.
 - `print(a, b)` becomes `print('%{a} %{b}')` ('Expected `1` arguments, found `2`, when calling the function `fn print(...)`').
 - `True`, `False`, `None` become `true`, `false`, `none` ('Undeclared variable `True`.').
 - `a && b`, `a || b` become `a and b`, `a or b` ('Cannot find the symbol `&&` for `bool`.'). `&&` and `||` are bitwise.
@@ -88,10 +88,10 @@ for 0..3 |i|:
     total += i
 test.eq(8, total)
 
-m := Map[str, int]{a=1}
+m := Map[str, int]{a: 1}
 test.eq(true, xs.contains(2) and m.contains('a'))
 test.eq(3, xs.len())
-p := P{name='Ann', age=3}
+p := P{name: 'Ann', age: 3}
 label := if (p.age > 2) 'old' else 'young'
 test.eq('Ann old B', '%{p.name} %{label} %{grade(85)}')
 
@@ -135,13 +135,13 @@ Syntax that "Write this, not that" does not cover. A line that starts with Pytho
 - `a // b` becomes `a / b`. Integer division truncates toward zero. `//` is an error. Power `**` is the same.
 - A function is declared only at the top level, not inside `if`, `for` or another function.
 - A method `fn (&P) m():` uses `self` inside. A method that changes the value is `fn (&&P) m():`. A `&P` method can write a number or bool field, but not a `str`, list or Map field: 'Cannot replace a managed value through a shared borrow.' or 'Cannot borrow exclusively through a shared borrow.' means that the method needs `&&P`.
-- `P(name='a', n=1)` becomes `P{name='a', n=1}`. A field is set with `=`, not `:`.
+- `P(name='a', n=1)` becomes `P{name: 'a', n: 1}`. A field is set with `:`, not `=`.
 - `print` takes exactly one argument. Join values with interpolation.
 - `xs.len()` is a method call. `xs.len` without the parentheses is an error.
 - `xs.append(1)` stays `xs.append(1)` (or `xs += 1`). It changes `xs` in place and returns nothing.
 - For a Map, `k in m` becomes `m.contains(k)`.
 - In `{1, 2, 3}`, the list takes the type of its first element (`[]int`), and every other element must have that type. An empty list needs the type: `[]int{}`. You can always write the type: `[]str{'a', 'b'}`.
-- In `Map[str, int]{a=1, b=2}`, a bare name is a string key. Put an expression key in parentheses: `Map[str, int]{(k)=1}`. An empty Map is `Map[str, int]{}`.
+- In `Map[str, int]{a: 1, b: 2}`, a bare name is a string key. Put an expression key in parentheses: `Map[str, int]{(k): 1}`. An empty Map is `Map[str, int]{}`.
 - The tuple `(1, 2)` becomes a named tuple `type Pt(x, y float)`, or a struct.
 - `none` is a value only of a `?T` type.
 - `assert` becomes `use test`, then `test.eq(expected, actual)`.
@@ -247,7 +247,7 @@ Cyber does not have these: list comprehensions, the `lambda` keyword (a lambda i
   Text files: `os.read_file(p)!` returns `str`, `os.write_file(p, s)!`. Bytes: `os.read_file_bytes`, `os.write_file_bytes`.
   Programs: `os.cmd({'git', 'status'}).read()!` returns the stdout as `str`, `.run()!` lets the output through, and `.run_status()!` returns `out`, `err` and `code` without an error for a failed exit. Chain `.pipe(os.cmd({...}))`, `.dir(path)`, `.env(name, value)`, `.stdin(text)`, `.stdin_file(path)`, `.stdout_file(path)`, `.stderr_file(path)` and `.timeout(time.seconds(5))` before it. A command that runs past its limit is stopped with `error.TimedOut`. To read the output while a program runs, write `p := cmd.start()!`, then `for p.lines() |line|: ... else |err|: ...`, and `p.wait()!` or `p.kill()` at the end. The `else` block is required for an iterator that can fail. There is no shell: pass every argument as its own string, and use `pipe` instead of `|`. A failed exit is `error.ExitStatus`, a missing program `error.NotFound`.
 - `json`, `toon`: parse and stringify, with a value tree.
-- `csv`: `csv.parse(text)! -> [][]str`, `csv.format(rows)`, `csv.decode(Row, text)! -> []Row` by the header, `csv.encode(rows)`. Options `{sep=';', comment='#', trim=true, crlf=true}`.
+- `csv`: `csv.parse(text)! -> [][]str`, `csv.format(rows)`, `csv.decode(Row, text)! -> []Row` by the header, `csv.encode(rows)`. Options `{sep: ';', comment: '#', trim: true, crlf: true}`.
 - `toml`: `toml.decode(Config, text)!` into a struct (fields with defaults or `?T` may be missing, and `diag.unknown` lists the keys that no field took), `toml.parse(text)! -> toml.Table`, `toml.encode(&cfg)!`. Dates: `time.DateTime`, `time.Date`, `toml.LocalDateTime`, `toml.LocalTime`. Comments are not kept when writing.
 - `binary`: `binary.read(r32, data, at, .big)`, `binary.write(data[..], at, value, .little)`, `binary.append(&&buf, i16(x), .little)`, cursor `r := binary.Reader(data)` with `r.read(r16, .big)!`, `r.take(n)!`, `r.skip(n)!`. Wrap an unsigned result in `int(...)` before printing or math.
 - `compress`: `compress.gzip(data) -> []byte`, `compress.gunzip(bytes)!`, `compress.unpack(bytes)!` (gzip, zlib, zstd or xz by the first bytes), `compress.pack(.zlib, bytes, 9)`. Text of the result: `str(bytes)`.
@@ -256,10 +256,10 @@ Cyber does not have these: list comprehensions, the `lambda` keyword (a lambda i
 - `time`: clocks, durations, dates and IANA time zones.
 - `random`: `random.int(1..=6)` (the range decides the bounds), `random.float()`, `random.choice(xs)` gives `?T`, `random.shuffle(&&xs)`, `random.seed(42)` for a run that repeats. For secrets: `random.secure_int(r)`, `random.token_hex(16)`, `random.uuid4()`.
 - `retry`: `retry.run(retry.exponential(time.millis(100)).times(5), |_| http.get(url))!` calls again after an error and waits as the policy says. When the policy gives up, the call returns the last error. Policies: `spaced`, `exponential`, `fixed`, with `times`, `up_to`, `cap`.
-- `encoding`: `encoding.base64_encode(x)`, `base64_decode(t)!` (bytes), `hex_encode` · `hex_decode`; `{url=true, pad=false}` for URL-safe base64.
+- `encoding`: `encoding.base64_encode(x)`, `base64_decode(t)!` (bytes), `hex_encode` · `hex_decode`; `{url: true, pad: false}` for URL-safe base64.
 - `hash`: `hash.sha256(x).hex()`, `hash.file(.sha256, path)!`, `hash.Hasher(.blake3)` with `update` and `finish`, `hash.hmac(.sha256, key, msg).matches(hex)`.
 - `url`: `url.parse(text)!` gives a `url.Url` (`scheme`, `host` (`?str`), `port` (`?int`), `path`, `query` (`?str`)), `u.join(href)!`, `u.params()!.get('q')`, `url.Query` (`add`, `text()`), `url.encode_component(s)`.
-- `term`: `term.red(s)`, `green`, `yellow`, `bold`, `term.style(s, {fg=.cyan, bold=true})` (plain when the output is not a terminal, or with `NO_COLOR`), `term.width()`.
+- `term`: `term.red(s)`, `green`, `yellow`, `bold`, `term.style(s, {fg: .cyan, bold: true})` (plain when the output is not a terminal, or with `NO_COLOR`), `term.width()`.
 - `path`: path strings with `/`: `path.join(a, b)`, `path.base(p)`, `path.dir(p)`, `path.ext(p)` (`'.txt'`), `path.stem(p)`, `path.normalize(p)`, `path.is_absolute(p)`, `path.relative(base, target)` (`?str`). It does not touch the file system.
 - `glob`: `glob.glob('src/**/*.{cy,zig}')` lists the files that fit, sorted; `glob.match(pattern, p)` tests a path string. `*` skips names that start with `.`.
 - Signals: `trap := os.trap({.interrupt, .terminate})`, then `if trap.try_wait() |sig|: break` in a loop, or `trap.wait(time.seconds(1))` as a sleep that wakes for a signal. Without a `Trap`, Ctrl-C ends the script at once and no `@deinit` runs. With one, leave the loop normally so that each `@deinit` runs. `os.pid()`, `os.send_signal(pid, .terminate)`.
@@ -268,7 +268,7 @@ Cyber does not have these: list comprehensions, the `lambda` keyword (a lambda i
 - Inside `scope |s|:` start CPU work with `fut := s.spawn(f, {args})`, not a bare `spawn`. The block waits for the thread on every way out, even for a dropped future (`_ = s.spawn(...)`). An `E!T` error of `f` fails the block, and `fut.await()` works after the block too. After an error or at a deadline the block cancels the thread where it waits (`await`, `time.sleep`, a nested `scope`). `await` of a cancelled thread's future panics, so take the results inside the block when a cancel can happen. The arguments are sent like `spawn`'s (no `&T`).
 - A spawned thread cannot use a global that holds heap values (`str`, `[]T`, `Array`, `Map`, `^T`): it panics 'A spawned thread cannot use the global ...'. Pass the value as an argument of `spawn` and return the result. Number globals are shared.
 - `net`: `net.connect_unix(path)` / `net.listen_unix(path)` give the TCP `Conn` / `Listener`. Remove the socket file yourself afterwards. UDP is `sock := net.udp_bind('0.0.0.0', 0)!`, `sock.send_to(data, host, port)!`, `d := sock.recv_from(buf.span())!` (`d.size`, `d.host`, `d.port`).
-- `http`: `res := http.get(url)!` returns a response for any status (`res.status`, `res.ok()`, `res.text()!`, `res.header(name)`). Its errors are those of the request: a name that does not resolve, a timeout, a bad URL. Options such as `{timeout=time.seconds(10)}`.
+- `http`: `res := http.get(url)!` returns a response for any status (`res.status`, `res.ok()`, `res.text()!`, `res.header(name)`). Its errors are those of the request: a name that does not resolve, a timeout, a bad URL. Options such as `{timeout: time.seconds(10)}`.
   Large downloads: `res := http.download(url, 'file.zip')!` writes a 2xx body straight to the file (`res.size` bytes). `path` must be a regular file or new, and a failure leaves it as it was. Check `res.ok()`: another status leaves the file alone, and its body is in `res.body`.
 - `meta`, `cy` (the Cyber parser), `cli` (the REPL and a VM with the modules of the CLI), `c` and `libc` (FFI) are for advanced use.
 
@@ -295,7 +295,7 @@ An embedding host can refuse a module. Then `use name` fails with 'Failed to loa
 ## Values, references, borrows
 
 - Struct assignment copies. It is not shared like a Python object. `q := p; q.age = 9` does not change p.
-- To share, lift the value to the heap with `^`: `p := ^P{name='a', age=3}`. Read and write fields as `p.age`, and use `p.*` for the whole value.
+- To share, lift the value to the heap with `^`: `p := ^P{name: 'a', age: 3}`. Read and write fields as `p.age`, and use `p.*` for the whole value.
 - An operator on a reference works on the value it points to only through `.*`: `n.* += 2`, `out.* += 'x'` for `out := ^[]str{}`.
 - To let a function modify an argument, declare `fn inc(p &int)` and call `inc(&a)`.
 - A struct or fixed-size vector `[N]T` is at most 65535 bytes (`[8191]int`, `[65535]byte`). For a large buffer use a slice: `buf := []byte(1 << 20, 0)`.
@@ -354,7 +354,7 @@ for 'the cat and the hat'.split(' ') |w|:
 
 rows := []WordCount{}
 for counts |e|:
-    rows += WordCount{word=e.key, n=e.value}
+    rows += WordCount{word: e.key, n: e.value}
 rows.sort(|a, b| a.n > b.n or (a.n == b.n and a.word < b.word))
 for rows |r|:
     print('%{r.word}: %{r.n}')
@@ -373,7 +373,7 @@ fn (&&Account) deposit(n int):
 fn (&Account) summary() -> str:
     return '%{self.name}: %{self.balance}'
 
-a := Account{name='kim'}
+a := Account{name: 'kim'}
 a.deposit(50)
 b := a
 b.deposit(1)

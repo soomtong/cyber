@@ -4,7 +4,7 @@ type R struct:
     id int
 
 fn mk() -> ?R:
-    return R{id=1}
+    return R{id: 1}
 
 fn f():
     o := mk()

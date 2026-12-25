@@ -12,12 +12,12 @@ fn (&Res) @deinit():
     dropped += self.id
 
 fn (&Res) @send(dst Thread) -> Res:
-    return Res{id=self.id * 10}
+    return Res{id: self.id * 10}
 
 fn take(r Res) -> int:
     return r.id
 
-r := Res{id=4}
+r := Res{id: 4}
 t.eq(40, spawn take(move r).await())
 t.eq(44, dropped)
 

@@ -4,7 +4,7 @@ type Box:
 fn entry(b ^Box):
     _ = b.f.?.resume()
 
-b := ^Box{f=none}
+b := ^Box{f: none}
 b.f = fiber entry(b)
 _ = b.f.?.resume()
 

@@ -13,9 +13,9 @@ t.eq(empty, csv.parse('')!)
 t.eq(empty, csv.parse('\n\n')!)
 
 -- Options: a separator, a comment, trim.
-t.eq({{'a', 'b;c'}}, csv.parse('a;"b;c"', {sep=';'})!)
-t.eq({{'a', 'b'}}, csv.parse('# note\na\tb\n', {sep='\t', comment='#'})!)
-t.eq({{'a', ' b ', 'c'}}, csv.parse(' a , " b " ,c', {trim=true})!)
+t.eq({{'a', 'b;c'}}, csv.parse('a;"b;c"', {sep: ';'})!)
+t.eq({{'a', 'b'}}, csv.parse('# note\na\tb\n', {sep: '\t', comment: '#'})!)
+t.eq({{'a', ' b ', 'c'}}, csv.parse(' a , " b " ,c', {trim: true})!)
 
 -- Syntax errors tell the line.
 var diag csv.Diag = {}
@@ -26,9 +26,9 @@ t.eq(1, diag.line)
 
 -- format: quotes what needs it; a row of one empty field is `""`.
 t.eq('a,"b,c","say ""hi"""\n"two\nlines"\n""\n', csv.format({{'a', 'b,c', 'say "hi"'}, {'two\nlines'}, {''}}))
-t.eq('a;b\r\n', csv.format({{'a', 'b'}}, {sep=';', crlf=true}))
-t.eq('" a",b', csv.format_row({' a', 'b'}, {trim=true}))
-t.eq('"#a",b', csv.format_row({'#a', 'b'}, {comment='#'}))
+t.eq('a;b\r\n', csv.format({{'a', 'b'}}, {sep: ';', crlf: true}))
+t.eq('" a",b', csv.format_row({' a', 'b'}, {trim: true}))
+t.eq('"#a",b', csv.format_row({'#a', 'b'}, {comment: '#'}))
 rows := [][]str{{'x', 'y,z'}, {'"q"', ''}, {'line\r\nbreak', ' s '}}
 t.eq(rows, csv.parse(csv.format(rows))!)
 
@@ -86,7 +86,7 @@ type City:
     area       ?float
     level      Level
 
-cities := []City{{name='Seoul, KR', population=9411000, area=605.2, level=.high}, {name='Busan', population=3329000, area=none, level=.low}}
+cities := []City{{name: 'Seoul, KR', population: 9411000, area: 605.2, level: .high}, {name: 'Busan', population: 3329000, area: none, level: .low}}
 text := csv.encode(cities)
 t.eq('name,population,area,level\n"Seoul, KR",9411000,605.2,high\nBusan,3329000,,low\n', text)
 back := csv.decode(City, text)!
@@ -94,9 +94,9 @@ t.eq('Seoul, KR', back[0].name)
 t.eq(true, back[1].area == none)
 
 -- trim does not eat a tab or space that is the separator.
-t.eq({{'a', '', 'b'}, {'', 'c'}}, csv.parse('a\t\tb\n\tc\n', {sep='\t', trim=true})!)
+t.eq({{'a', '', 'b'}, {'', 'c'}}, csv.parse('a\t\tb\n\tc\n', {sep: '\t', trim: true})!)
 tsv := [][]str{{'a\tb', '', 'c'}}
-t.eq(tsv, csv.parse(csv.format(tsv, {sep='\t', trim=true}), {sep='\t', trim=true})!)
+t.eq(tsv, csv.parse(csv.format(tsv, {sep: '\t', trim: true}), {sep: '\t', trim: true})!)
 
 -- Many `""` in one field, and a lone `\r` inside quotes counts as a line.
 t.eq({{'"'.repeat(1000)}}, csv.parse('"' + '""'.repeat(1000) + '"')!)
@@ -110,7 +110,7 @@ type Big:
     n     r64
     b     bool
     level Level
-bigs := []Big{{n=r64(0xffffffffffffffff), b=true, level=.low}}
+bigs := []Big{{n: r64(0xffffffffffffffff), b: true, level: .low}}
 back_big := csv.decode(Big, csv.encode(bigs))!
 t.eq(r64(0xffffffffffffffff), back_big[0].n)
 t.eq(error.Type, csv.decode(Big, 'n,b,level\n18446744073709551616,true,low\n', &&diag).unwrap_error())

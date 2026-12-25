@@ -19,7 +19,7 @@ fn elem(hh ^H, h2 ^H):
     test.eq('zz', hh.items()[0])
     test.eq(1, hh.items().len())
 
-h := ^H{xs={'a'.repeat(30)}}
+h := ^H{xs: {'a'.repeat(30)}}
 elem(h, h)
 
 --cytest: pass

@@ -51,7 +51,7 @@ fn (&&Graph) id(name str) -> int:
 -- Reads the roads of `text`. Blank lines and lines from `#` on are left out.
 fn parse(text str) -> !Graph:
     road := regex.compile(`^\s*([\w.]+)\s*(->|-)\s*([\w.]+)\s+(\d+)\s*$`)!
-    var g Graph = {names={}, ids={}, roads={}}
+    var g Graph = {names: {}, ids: {}, roads: {}}
     for text.split('\n') |i, line|:
         body := line[..(line.index('#') ?else line.len())]
         if body.trim().len() == 0:
@@ -61,9 +61,9 @@ fn parse(text str) -> !Graph:
             return error.InvalidArgument
         a, b := g.id(c[1]), g.id(c[3])
         length := int.parse(c[4])!
-        g.roads[a] += Road{to=b, length=length}
+        g.roads[a] += Road{to: b, length: length}
         if c[2] == '-':
-            g.roads[b] += Road{to=a, length=length}
+            g.roads[b] += Road{to: a, length: length}
     return g
 
 -- A place to settle and its distance from the start, in the queue. The least distance comes out first.
@@ -82,9 +82,9 @@ type Paths:
 
 fn (&Graph) paths_from(start int) -> Paths:
     n := self.names.len()
-    var p Paths = {dist=[]int(n, Unreachable), prev=[]int(n, -1)}
+    var p Paths = {dist: []int(n, Unreachable), prev: []int(n, -1)}
     p.dist[start] = 0
-    queue := Heap[Step]{{dist=0, place=start}}
+    queue := Heap[Step]{{dist: 0, place: start}}
     while queue.pop() |s|:
         -- A place can be in the queue more than once. Only the first time, at its least distance, counts.
         if s.dist > p.dist[s.place]:
@@ -94,7 +94,7 @@ fn (&Graph) paths_from(start int) -> Paths:
             if d < p.dist[r.to]:
                 p.dist[r.to] = d
                 p.prev[r.to] = s.place
-                queue.push({dist=d, place=r.to})
+                queue.push({dist: d, place: r.to})
     return p
 
 -- The way to `to` from the start, such as `Ashby -> Corley -> Fenwick`.

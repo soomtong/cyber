@@ -9,7 +9,7 @@ fn (&&Foo) grow():
 type Holder:
     r &&Foo
 
-f := Foo{xs={1, 2, 3}}
+f := Foo{xs: {1, 2, 3}}
 var o ?&&Foo = &&f
 s := &f.xs[0]
 if o |x|:

@@ -5,14 +5,14 @@ type Field:
     name str
     max  float
 
-const Width = Field{name='Width', max=10.0}
+const Width = Field{name: 'Width', max: 10.0}
 test.eq(Width.name, 'Width')
 test.eq(Width.max, 10.0)
 
 const Fields = [3]Field{
-    {name='Width', max=10.0},
-    {name='Length', max=10.0},
-    {name='Price', max=100.0},
+    {name: 'Width', max: 10.0},
+    {name: 'Length', max: 10.0},
+    {name: 'Price', max: 100.0},
 }
 test.eq(Fields.len(), 3)
 var names []str = {}

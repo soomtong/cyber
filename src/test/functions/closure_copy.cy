@@ -13,7 +13,7 @@ type Field:
     max  float
 
 name := 'wid' + 'th'
-field := Field{name=name, max=10.0}
+field := Field{name: name, max: 10.0}
 limit := ?float(2.5)
 check := fn(x float) -> str:
     low := limit ?else 0.0
@@ -59,7 +59,7 @@ fn (Counter) label() -> str:
     f := fn() -> str => 'n=%{self.n}'
     return f()
 
-t.eq(Counter{n=3}.label(), 'n=3')
+t.eq(Counter{n: 3}.label(), 'n=3')
 
 -- A comparator for `sort`.
 weights := []int{30, 10, 20}
@@ -77,7 +77,7 @@ t.eq(sum(), 19)
 
 -- Copies next to a borrow: the pinned closure owns the copies.
 fn rank(names []str) -> []str:
-    m := Map[str, int]{app=7, db=8, web=23}
+    m := Map[str, int]{app: 7, db: 8, web: 23}
     counts := &m
     tag := 'k' + 'ey'
     sorted := names[..]

@@ -24,7 +24,7 @@ fn (&R) first() -> ?int:
 fn mk(id int) -> ?R:
     if id == 0:
         return none
-    return R{id=id, data={id * 10}}
+    return R{id: id, data: {id * 10}}
 
 test.eq(1, mk(1)?.eat() ?else 0)
 test.eq('d1 ', log)
@@ -35,7 +35,7 @@ test.eq(3, mk(3)?.id ?else 0)
 test.eq('d1 d2 d3 ', log)
 
 log = ''
-var o ?R = R{id=4, data={}}
+var o ?R = R{id: 4, data: {}}
 test.eq(true, o?.first() == none)
 test.eq(4, o?.id ?else 0)
 test.eq(0, o?.data.len() ?else -1)

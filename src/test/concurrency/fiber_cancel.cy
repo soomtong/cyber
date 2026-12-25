@@ -10,7 +10,7 @@ fn (&Res) @deinit():
 
 -- One frame, at a `suspend`.
 fn one(log ^ArrayStore[str]):
-    r := Res{id = 1}
+    r := Res{id: 1}
     s := 'heap' + '-string-padding-padding-padding'
     log << 'before'
     suspend
@@ -32,18 +32,18 @@ test.eq(log.len(), 1)
 
 -- A chain of calls. Every frame destructs its own locals, and a value that a call returns is not made.
 fn leaf(log ^ArrayStore[str]) -> Res:
-    r := Res{id = 2}
+    r := Res{id: 2}
     suspend
     log << 'leaf after'
-    return Res{id = 20}
+    return Res{id: 20}
 fn mid(log ^ArrayStore[str]) -> int:
-    r := Res{id = 3}
+    r := Res{id: 3}
     t := 'mid' + '-string-padding-padding-padding'
     got := leaf(log)
     log << 'mid after %{t}'
     return got.id
 fn top(log ^ArrayStore[str]):
-    r := Res{id = 4}
+    r := Res{id: 4}
     x := mid(log) + 1
     log << 'top after %{x}'
 dropped = 0
@@ -55,11 +55,11 @@ test.eq(dropped, 3)
 
 -- Locals of nested blocks and loops, and a local that is assigned again.
 fn blocks(log ^ArrayStore[str]):
-    outer := Res{id = 5}
+    outer := Res{id: 5}
     for 0..3 |i|:
-        inner := Res{id = 6}
+        inner := Res{id: 6}
         if i == 1:
-            deepest := Res{id = 7}
+            deepest := Res{id: 7}
             suspend
             log << 'not reached %{deepest.id}'
         log << 'round %{i} %{inner.id}'
@@ -84,7 +84,7 @@ fn use_both(r Res, n int) -> int:
 fn make_text(n int) -> str:
     return 'text' + '-padding-padding-padding-%{n}'
 fn middle(log ^ArrayStore[str]):
-    a := use_both(Res{id = 8}, blocker(1))
+    a := use_both(Res{id: 8}, blocker(1))
     log << 'a %{a}'
     b := make_text(1) + make_text(blocker(2))
     log << b
@@ -102,11 +102,11 @@ test.eq(log.len(), 2)
 
 -- At an `await` and in `Future.wait_any`.
 fn waits(fut Future[int], log ^ArrayStore[str]):
-    r := Res{id = 9}
+    r := Res{id: 9}
     v := fut.await()
     log << 'got %{v} %{r.id}'
 fn waits_any(f1 Future[int], f2 Future[int], log ^ArrayStore[str]):
-    r := Res{id = 10}
+    r := Res{id: 10}
     futs := []Future[int]{f1, f2}
     k := Future.wait_any(futs.span())
     log << 'any %{k} %{r.id}'
@@ -135,34 +135,34 @@ type Box:
     with Shape
     side int
 fn (&Box) area(log ^ArrayStore[str]) -> int:
-    r := Res{id = 11}
+    r := Res{id: 11}
     suspend
     log << 'area'
     return self.side * self.side
 fn (&Box) twice(log ^ArrayStore[str]) -> int:
-    r := Res{id = 12}
+    r := Res{id: 12}
     return self.area(log) * 2
 type AreaFn = fn(^ArrayStore[str]) -> int
 fn by_ptr(log ^ArrayStore[str]) -> int:
-    r := Res{id = 13}
+    r := Res{id: 13}
     suspend
     return 1
 fn calls(kind int, log ^ArrayStore[str]):
-    r := Res{id = 14}
-    box := ^Box{side = 2}
+    r := Res{id: 14}
+    box := ^Box{side: 2}
     if kind == 0:
         log << 'twice %{box.twice(log)}'
     else kind == 1:
         ptr := by_ptr
         log << 'ptr %{ptr(log)}'
     else kind == 2:
-        held := ^Res{id = 15}
+        held := ^Res{id: 15}
         func := fn(log2 ^ArrayStore[str]) -> int:
             suspend
             return held.id
         log << 'closure %{func(log)}'
     else:
-        var shape ^Dyn[Shape] = ^Box{side = 3}
+        var shape ^Dyn[Shape] = ^Box{side: 3}
         log << 'trait %{shape.area(log)}'
 for 0..4 |kind|:
     dropped = 0
@@ -182,7 +182,7 @@ for 0..4 |kind|:
 dropped = 0
 count := ^0
 f9 := fiber:
-    r := Res{id = 16}
+    r := Res{id: 16}
     count.* += 1
     suspend
     count.* += 1
@@ -193,11 +193,11 @@ test.eq(dropped, 1)
 
 -- A fiber that is destructed while it is in progress is cancelled, and so is a fiber that it holds.
 fn inner_work(log ^ArrayStore[str]):
-    r := Res{id = 17}
+    r := Res{id: 17}
     suspend
     log << 'inner after'
 fn outer_work(log ^ArrayStore[str]):
-    r := Res{id = 18}
+    r := Res{id: 18}
     child := fiber inner_work(log)
     _ = child.resume()
     suspend
@@ -216,14 +216,14 @@ test.eq(log.len(), 0)
 fn pause(r &Res):
     suspend
 generator fn numbers() -> int:
-    r := Res{id = 1}
+    r := Res{id: 1}
     yield 1
     suspend
     yield 2
     pause(&r)
     yield 3
 fn consume(out ^int):
-    r := Res{id = 2}
+    r := Res{id: 2}
     for numbers() |n|:
         out.* += n
 total := ^0
@@ -247,7 +247,7 @@ test.eq(dropped, 2)
 
 -- A generator that consumes a generator.
 generator fn tens() -> int:
-    r := Res{id = 3}
+    r := Res{id: 3}
     for numbers() |n|:
         yield n * 10
 fn consume_tens(out ^int):
@@ -284,8 +284,8 @@ fn (&Slow) @deinit():
     if slow_drops == 1:
         suspend
 fn hold_slow():
-    a := Slow{id = 1}
-    b := Slow{id = 2}
+    a := Slow{id: 1}
+    b := Slow{id: 2}
 fn start_slow():
     f := fiber hold_slow()
     test.eq(f.resume(), .suspended)

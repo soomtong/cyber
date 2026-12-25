@@ -142,7 +142,7 @@ names.sort()
 t.eq_slice([]str{'app', 'db', 'web'}, names)
 
 -- A closure that captures `^T` or `&T` can be passed to `sort`.
-counts := Map[str, int]{app=7, db=8, web=23}
+counts := Map[str, int]{app: 7, db: 8, web: 23}
 counts_b := &counts
 by_count := counts.keys()
 by_count.sort(|x, y| counts_b[x] > counts_b[y])

@@ -11,7 +11,7 @@ type Unit:
 fn (Unit) size() -> int:
     return self.n
 
-print(Unit{n=4}.double())
+print(Unit{n: 4}.double())
 
 --cytest: error
 --CompileError: `Unit` cannot be used as `Dyn[Sized]`. The method `size` takes the receiver as `Unit`, but a call through `Dyn` passes a shared borrow `&Unit`. Declare the method as `fn (&Unit) size(...)`.

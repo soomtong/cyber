@@ -59,13 +59,13 @@ fn run():
     test.eq(10, a.len())
 
     -- A borrow container.
-    h := Holder{r=&&a}
+    h := Holder{r: &&a}
     h.r << 11
     test.eq(11, a.len())
 
     -- A struct of shared borrows.
     y := 5
-    w := View{p=&y}
+    w := View{p: &y}
     test.eq(5, w.p.*)
     q := &&y
     q.* = 6

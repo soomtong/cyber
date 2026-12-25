@@ -9,7 +9,7 @@ type S:
     y int
 
 global G int = 1
-global H S = S{x=1, y=2}
+global H S = S{x: 1, y: 2}
 global Name str = 'a'
 global Box ?^S = none
 global Ptr_h Ptr[S] = none
@@ -35,14 +35,14 @@ fn arg_order() -> int:
 fn setter(n int) -> void:
     G = n * 2
     H.y = n
-    H = S{x=H.y, y=H.x}
+    H = S{x: H.y, y: H.x}
 
 fn names() -> str:
     Name = Name + 'b'
     return Name
 
 fn boxed() -> int:
-    Box = ^S{x=5, y=6}
+    Box = ^S{x: 5, y: 6}
     if Box |b|:
         return b.x + b.y
     return 0
@@ -74,9 +74,9 @@ test.eq(through_ptr(), 10)
 type Holder:
     p Ptr[S]
 
-global A S = S{x=10, y=20}
-global B S = S{x=30, y=40}
-global HH Holder = Holder{p=none}
+global A S = S{x: 10, y: 20}
+global B S = S{x: 30, y: 40}
+global HH Holder = Holder{p: none}
 
 fn swap_p() -> int:
     HH.p = as[Ptr[S]] &B
@@ -86,7 +86,7 @@ fn store_through() -> int:
     HH.p = as[Ptr[S]] &A
     HH.p.x = swap_p()
     HH.p = as[Ptr[S]] &A
-    HH.p.* = S{x=swap_p() + 1, y=1}
+    HH.p.* = S{x: swap_p() + 1, y: 1}
     return A.x * 1000 + B.x
 
 -- A value behind a pointer is read before a call that changes it through an alias or a global.
@@ -96,11 +96,11 @@ type N:
 global NB ?^N = none
 
 fn setbox() -> int:
-    NB = ^N{v=50}
+    NB = ^N{v: 50}
     return 1
 
 fn unwrap_read() -> int:
-    NB = ^N{v=9}
+    NB = ^N{v: 9}
     return NB.?.v + setbox()
 
 fn chg() -> int:

@@ -7,5 +7,5 @@ fn (&&D) @deinit():
     DONE << self.id
 
 global DONE []int = {}
-global G D = D{id=1}
+global G D = D{id: 1}
 print('end')

@@ -12,7 +12,7 @@ fn (&Res) @deinit():
     log += 'd%{self.id} '
 
 fn mk(id int) -> ^Res:
-    return ^Res{id=id}
+    return ^Res{id: id}
 
 fn bad() -> !^Res:
     return error.Bad

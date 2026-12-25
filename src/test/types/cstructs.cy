@@ -4,11 +4,11 @@ type Foo cstruct:
     val int
 
 -- Initialize value.
-a := Foo{val=123}
+a := Foo{val: 123}
 test.eq(a.val, 123)
 
 -- Initialize with inferred type.
-var a2 Foo = {val=234}
+var a2 Foo = {val: 234}
 test.eq(a2.val, 234)
 
 -- C structs do not have required fields. They are zeroed.
@@ -38,7 +38,7 @@ test.eq(a.val, 123)
 type Bar cstruct:
     a int
     b Foo
-c := Bar{a=123, b={val=234}}
+c := Bar{a: 123, b: {val: 234}}
 test.eq(c.a, 123)
 test.eq(c.b.val, 234)
 c2 := c

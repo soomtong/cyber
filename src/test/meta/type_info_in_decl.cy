@@ -36,7 +36,7 @@ type H:
     e EnumOf[E]
     c ChoiceOf[Ch]
 
-h := H{s=3, e=2.5, c=true}
+h := H{s: 3, e: 2.5, c: true}
 t.eq(3, h.s)
 t.eq(2.5, h.e)
 t.eq(true, h.c)

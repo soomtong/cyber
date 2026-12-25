@@ -6,7 +6,7 @@ type Box:
 fn entry(b ^Box):
     b.f = none
 
-b := ^Box{f=none}
+b := ^Box{f: none}
 b.f = fiber entry(b)
 _ = b.f.?.resume()
 

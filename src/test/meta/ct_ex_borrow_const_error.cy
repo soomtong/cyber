@@ -2,10 +2,10 @@ type P:
     x int
 
 fn (&&P) bump() -> int:
-    self.* = P{x=self.x + 1}
+    self.* = P{x: self.x + 1}
     return self.x
 
-const K = P{x=7}
+const K = P{x: 7}
 
 -- A constant is copied at each use, also in a `const` initializer.
 const A = K.bump()

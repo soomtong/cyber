@@ -2,7 +2,7 @@
 type It:
     s str
 
-xs := [][]It{{It{s='a'}}, {It{s='b'}}}
+xs := [][]It{{It{s: 'a'}}, {It{s: 'b'}}}
 v := [..2]&&[]It{&&xs[0], &&xs[0]}
 
 --cytest: error

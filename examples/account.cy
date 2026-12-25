@@ -3,7 +3,7 @@ type Account:
     balance float
 
 fn Account::@init(name str) -> Account:
-    return {name=name, balance=0}
+    return {name: name, balance: 0}
 
 fn (&Account) deposit(amt float):
     self.balance += amt

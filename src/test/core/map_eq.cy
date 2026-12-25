@@ -2,8 +2,8 @@ use test
 
 -- `==` of maps compares the entries: the same keys, each mapped to an equal value, in any order.
 
-a := Map[str, int]{a=1, b=2}
-b := Map[str, int]{b=2, a=1}
+a := Map[str, int]{a: 1, b: 2}
+b := Map[str, int]{b: 2, a: 1}
 test.eq(true, a == b)
 test.eq(false, a != b)
 test.eq(true, a == a)
@@ -18,25 +18,25 @@ b.remove('c')
 test.eq(true, a == b)
 
 test.eq(true, Map[str, int]{} == Map[str, int]{})
-test.eq(false, Map[int, str]{1='a'} == Map[int, str]{2='a'})
+test.eq(false, Map[int, str]{1: 'a'} == Map[int, str]{2: 'a'})
 
 -- The values compare with their own `==`: a slice by its elements.
-test.eq(true, Map[str, []int]{x={1, 2}} == Map[str, []int]{x={1, 2}})
-test.eq(false, Map[str, []int]{x={1, 2}} == Map[str, []int]{x={2, 1}})
+test.eq(true, Map[str, []int]{x: {1, 2}} == Map[str, []int]{x: {1, 2}})
+test.eq(false, Map[str, []int]{x: {1, 2}} == Map[str, []int]{x: {2, 1}})
 
 -- A map inside a struct or an option.
 type P struct:
     m Map[str, int]
 
-test.eq(true, P{m={x=1}} == P{m={x=1}})
-test.eq(false, P{m={x=1}} == P{m={x=2}})
-var o1 ?Map[int, str] = Map[int, str]{1='a'}
-var o2 ?Map[int, str] = Map[int, str]{1='a'}
+test.eq(true, P{m: {x: 1}} == P{m: {x: 1}})
+test.eq(false, P{m: {x: 1}} == P{m: {x: 2}})
+var o1 ?Map[int, str] = Map[int, str]{1: 'a'}
+var o2 ?Map[int, str] = Map[int, str]{1: 'a'}
 test.eq(true, o1 == o2)
 
 -- `HashMap` looks up the keys with its own `EQ`.
-h := HashMap[str, int, AutoHash[str], AutoEq[str]]{a=1}
-g := HashMap[str, int, AutoHash[str], AutoEq[str]]{a=1}
+h := HashMap[str, int, AutoHash[str], AutoEq[str]]{a: 1}
+g := HashMap[str, int, AutoHash[str], AutoEq[str]]{a: 1}
 test.eq(true, h == g)
 g['a'] = 2
 test.eq(false, h == g)
@@ -60,7 +60,7 @@ m := Map[str, ^Dyn[Shape]]{}
 test.eq(0, m.size())
 
 -- A literal on the right takes the type of the left map.
-test.eq(true, Map[str, int]{a=1, b=2} == {b=2, a=1})
-test.eq(false, Map[str, int]{a=1} != {a=1})
+test.eq(true, Map[str, int]{a: 1, b: 2} == {b: 2, a: 1})
+test.eq(false, Map[str, int]{a: 1} != {a: 1})
 
 --cytest: pass

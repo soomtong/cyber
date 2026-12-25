@@ -17,7 +17,7 @@ b.* = |x| x * 100
 t.eq(a.*(2), 200)
 
 -- A field, a list and a map.
-h := Holder{f = mk(2)}
+h := Holder{f: mk(2)}
 t.eq(h.f.*(1), 3)
 xs := []^F{mk(3), mk(4)}
 t.eq(xs[1].*(1), 5)
@@ -42,7 +42,7 @@ aa := mk2(1)
 t.eq(aa.*.*(1), 2)
 type Holder2:
     f ^^F
-h2 := Holder2{f = mk2(2)}
+h2 := Holder2{f: mk2(2)}
 t.eq(h2.f.*.*(1), 3)
 
 fn box(x %T) -> ^T:

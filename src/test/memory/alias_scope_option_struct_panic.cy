@@ -10,11 +10,11 @@ fn (scope &H) fst() -> scope &str:
     return &self.xs[0]
 
 fn wrap(hh ^H, h2 ^H):
-    o := ?W(W{p=hh.fst()})
+    o := ?W(W{p: hh.fst()})
     h2.xs = {'zz'}
     print(o.?.p.*)
 
-h := ^H{xs={'a'.repeat(30)}}
+h := ^H{xs: {'a'.repeat(30)}}
 wrap(h, h)
 
 --cytest: panic

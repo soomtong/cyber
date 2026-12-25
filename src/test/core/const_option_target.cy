@@ -7,7 +7,7 @@ type Rec:
     tags [2]str
 
 const Timeout = time.seconds(10)
-const R = Rec{name='a', tags=[2]str{'x', 'y'}}
+const R = Rec{name: 'a', tags: [2]str{'x', 'y'}}
 const N = 7
 const S = 'text'
 
@@ -30,12 +30,12 @@ fn get() -> ?Rec:
 
 var d ?time.Duration = Timeout
 t.eq(10, d.?.secs())
-t.eq(10, secs({timeout=Timeout}))
+t.eq(10, secs({timeout: Timeout}))
 t.eq(-1, secs({}))
 t.eq('x', first(R))
 t.eq('-', first(none))
 t.eq('y', get().?.tags[1])
-o := Options{rec=R}
+o := Options{rec: R}
 t.eq('a', o.rec.?.name)
 var n ?int = N
 t.eq(7, n.?)
@@ -47,8 +47,8 @@ t.eq('text', s.?)
 type P:
     x int
     y ?int
-const P1 = P{x=1, y=2}
-const P2 = P{x=1, y=none}
+const P1 = P{x: 1, y: 2}
+const P2 = P{x: 1, y: none}
 const Maybes = [2]?int{1, none}
 t.eq(2, P1.y.?)
 t.eq(true, P2.y == none)

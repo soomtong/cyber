@@ -22,9 +22,9 @@ type Nest enum:
 -- A choice value can be a constant: a case with a payload, nested in a struct, a choice or an array.
 const A = Shape.mid(7)
 const B = Shape.big('hello')
-const C = Shape.pt(Pt{x=1, y=2})
+const C = Shape.pt(Pt{x: 1, y: 2})
 const D = Shape.none
-const E = Outer{tag=1, s=Shape.big('in')}
+const E = Outer{tag: 1, s: Shape.big('in')}
 const F = Nest.one(Shape.mid(3))
 const G = [2]Shape{Shape.mid(1), Shape.big('z')}
 const I = Shape.opt(none)
@@ -40,7 +40,7 @@ const K = mk(1)
 
 test.eq(true, A == Shape.mid(7))
 test.eq(true, B == Shape.big('hello'))
-test.eq(true, C == Shape.pt(Pt{x=1, y=2}))
+test.eq(true, C == Shape.pt(Pt{x: 1, y: 2}))
 test.eq(true, D == Shape.none)
 test.eq(1, E.tag)
 test.eq(true, E.s == Shape.big('in'))

@@ -32,13 +32,13 @@ type Box:
     name str
 
 fn (&Box) @send(dst Thread) -> Box:
-    return Box{n = self.n, name = self.name.@send(dst)}
+    return Box{n: self.n, name: self.name.@send(dst)}
 
 fn (&Box) @deinit():
     pass
 
 fn make_box(n int) -> Box:
-    return Box{n = n, name = 'box' + n.fmt()}
+    return Box{n: n, name: 'box' + n.fmt()}
 
 fn label(n int) -> str:
     return 'item-' + n.fmt() + '-' + n.fmt()

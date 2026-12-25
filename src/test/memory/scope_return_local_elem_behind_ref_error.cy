@@ -5,13 +5,13 @@ type E:
     with T
     xs []str
 fn (scope &E) its() -> scope [&]str: return self.xs.span()
-fn mk(s str) -> ^E: return ^E{xs={s + 'aaaaaaaaaaaaaaaaaaaaaaaa', s + 'bbbbbbbbbbbbbbbbbbbbbbbb'}}
+fn mk(s str) -> ^E: return ^E{xs: {s + 'aaaaaaaaaaaaaaaaaaaaaaaa', s + 'bbbbbbbbbbbbbbbbbbbbbbbb'}}
 type BX:
     h ^E
 fn (scope &BX) m() -> scope &str:
     k := self.h.its()
     return &k[0]
-b := BX{h=mk('q')}
+b := BX{h: mk('q')}
 print(b.m().*)
 
 --cytest: error

@@ -14,11 +14,11 @@ fn swp(p &&Point) -> int:
     return p.x
 
 fn direct() -> int:
-    s := ^Pair{a=Point{x=1, y=2}, b=Point{x=3, y=4}}
+    s := ^Pair{a: Point{x: 1, y: 2}, b: Point{x: 3, y: 4}}
     return swp(&&s.a)
 
 fn addr() -> int:
-    s := ^Pair{a=Point{x=1, y=2}, b=Point{x=3, y=4}}
+    s := ^Pair{a: Point{x: 1, y: 2}, b: Point{x: 3, y: 4}}
     f := fn() -> int:
         return swp(&&s.a)
     return f()

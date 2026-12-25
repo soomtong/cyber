@@ -37,17 +37,17 @@ fn from_statx(stat Ptr[linux_lc.statx_t]) -> os.FileInfo:
         else        => .unknown
 
     return {
-        inode = stat.ino,
-        device = makedev(as[int] stat.dev_major, as[int] stat.dev_minor),
-        size  = stat.size,
-        mode  = stat.mode,
-        kind  = kind,
-        atime_sec  = stat.atime.sec,
-        atime_nsec = stat.atime.nsec,
-        mtime_sec  = stat.mtime.sec,
-        mtime_nsec = stat.mtime.nsec,
-        ctime_sec  = stat.ctime.sec,
-        ctime_nsec = stat.ctime.nsec,
+        inode: stat.ino,
+        device: makedev(as[int] stat.dev_major, as[int] stat.dev_minor),
+        size: stat.size,
+        mode: stat.mode,
+        kind: kind,
+        atime_sec: stat.atime.sec,
+        atime_nsec: stat.atime.nsec,
+        mtime_sec: stat.mtime.sec,
+        mtime_nsec: stat.mtime.nsec,
+        ctime_sec: stat.ctime.sec,
+        ctime_nsec: stat.ctime.nsec,
     }
 
 type DirIteratorImpl:
@@ -58,10 +58,10 @@ type DirIteratorImpl:
 
 fn DirIteratorImpl::@init() -> DirIteratorImpl:
     return {
-        idx = 0,
-        end = 0,
-        buf = [1024]byte(0),
-        init = false,
+        idx: 0,
+        end: 0,
+        buf: [1024]byte(0),
+        init: false,
     }
 
 fn (&DirIteratorImpl) next(dir &os.Dir) -> os.Error!?os.DirEntry:
@@ -98,6 +98,6 @@ fn (&DirIteratorImpl) next(dir &os.Dir) -> os.Error!?os.DirEntry:
             else         => .unknown
 
         return os.DirEntry{
-            name = name,
-            kind = kind,
+            name: name,
+            kind: kind,
         }

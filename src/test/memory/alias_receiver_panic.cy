@@ -1,7 +1,7 @@
 type H:
     xs []str
 
-global g ^H = ^H{xs={'a', 'b'}}
+global g ^H = ^H{xs: {'a', 'b'}}
 
 fn (&H) walk():
     for self.xs |x|:

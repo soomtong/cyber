@@ -2,7 +2,7 @@
 type H:
     xs []int
 
-h := ^H{xs={1, 2}}
+h := ^H{xs: {1, 2}}
 h2 := h
 x := 1
 var r &int = &x

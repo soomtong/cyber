@@ -32,7 +32,7 @@ fn parse_count(text str) -> ?int:
         eprint('`%{text.trim()}` is not a whole number.')
         return none
     if n < 1 or n > MaxFlips:
-        eprint('Choose 1 to %{MaxFlips.fmt(.dec, {sep=','})} flips.')
+        eprint('Choose 1 to %{MaxFlips.fmt(.dec, {sep: ','})} flips.')
         return none
     return n
 
@@ -48,7 +48,7 @@ fn ask() -> !?int:
 -- `count` of `total`, with its share: `52 (52.0%)`.
 fn share(count int, total int) -> str:
     percent := float(count) * 100.0 / float(total)
-    return '%{count.fmt(.dec, {sep=','})} (%{percent.fmt({places=1})}%)'
+    return '%{count.fmt(.dec, {sep: ','})} (%{percent.fmt({places: 1})}%)'
 
 fn main() -> !void:
     args := os.args()[1..]
@@ -75,7 +75,7 @@ fn main() -> !void:
     if n <= ShownFlips:
         print(flips.join(' '))
     else:
-        print('%{flips[..ShownFlips].join(' ')} ... (%{(n - ShownFlips).fmt(.dec, {sep=','})} more)')
+        print('%{flips[..ShownFlips].join(' ')} ... (%{(n - ShownFlips).fmt(.dec, {sep: ','})} more)')
     print('Heads: %{share(heads, n)}')
     print('Tails: %{share(n - heads, n)}')
     print('Longest run: %{longest_side.count_text(longest)}')

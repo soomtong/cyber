@@ -29,7 +29,7 @@ os.create_dir(root + '/sub')!
 os.write_file(root + '/old.txt', 'old')!
 
 -- A batch spans 300 ms of quiet, so that two writes of one step are one batch also on a slow machine.
-w := os.watch(root, {debounce=time.millis(300)})!
+w := os.watch(root, {debounce: time.millis(300)})!
 t.eq(true, w.try_wait()! == none)
 t.eq(true, w.wait(time.millis(100))! == none)
 
@@ -63,7 +63,7 @@ t.eq(1, got.len())
 t.eq('created fiber.txt', got[0])
 
 -- Without `recursive` the directories under it are not watched.
-flat := os.watch(root, {recursive=false, debounce=time.millis(300)})!
+flat := os.watch(root, {recursive: false, debounce: time.millis(300)})!
 os.write_file(root + '/sub/deep.txt', 'x')!
 os.write_file(root + '/top.txt', 'x')!
 t.eq('created top.txt', lines(next(&flat)!, root))

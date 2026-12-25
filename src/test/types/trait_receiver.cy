@@ -20,7 +20,7 @@ fn (&Plain) inc(n int):
 fn (&Plain) total() -> int:
     return self.n
 
-p := Plain{n=1}
+p := Plain{n: 1}
 var dp &Dyn[Counter] = &p
 dp.inc(2)
 dp.inc_twice(3)
@@ -40,7 +40,7 @@ fn (&Logged) inc(n int):
 fn (&Logged) total() -> int:
     return self.log.xs.len()
 
-var dl ^Dyn[Counter] = ^Logged{log=^Log{xs={}}}
+var dl ^Dyn[Counter] = ^Logged{log: ^Log{xs: {}}}
 dl.inc(1)
 dl.inc_twice(2)
 test.eq(3, dl.total())
@@ -60,7 +60,7 @@ fn (&Both) inc(n int):
 fn (&Both) total() -> int:
     return self.n
 
-b := Both{xs={}, n=0}
+b := Both{xs: {}, n: 0}
 var db &Dyn[Counter] = &b
 db.inc(5)
 test.eq(5, b.total())
@@ -77,7 +77,7 @@ type Nums:
 fn (scope &Nums) first() -> scope &int:
     return &self.xs[0]
 
-nums := Nums{xs={7, 8}}
+nums := Nums{xs: {7, 8}}
 var df &Dyn[First] = &nums
 test.eq(7, df.first().*)
 
@@ -95,6 +95,6 @@ fn (Unit) size() -> int:
 fn size_of[T Sized](x T) -> int:
     return x.size()
 
-test.eq(4, size_of[Unit](Unit{n=4}))
+test.eq(4, size_of[Unit](Unit{n: 4}))
 
 --cytest: pass

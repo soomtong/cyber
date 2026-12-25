@@ -3,7 +3,7 @@ type It:
     s str
 
 fn mk(s str) -> It:
-    return It{s=s.concat('!')}
+    return It{s: s.concat('!')}
 
 fn show(o &It, p &&[]It):
     p.* = {}
@@ -22,7 +22,7 @@ fn via(l &&L, ys [][]It):
     go(&ys[1][0], l)
 
 xs := [][]It{{mk('a')}, {mk('b')}}
-l := L{p=&&xs[1]}
+l := L{p: &&xs[1]}
 via(&&l, xs)
 
 --cytest: panic

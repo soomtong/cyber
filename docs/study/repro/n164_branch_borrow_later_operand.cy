@@ -8,5 +8,5 @@ fn set(h ^H) -> int:
     return 0
 fn f(d ^H, h ^H, c bool):
     print((if (c) d.items() else d.items()[1..])[set(h)])
-h := ^H{xs={'a' + 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}}
+h := ^H{xs: {'a' + 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}}
 f(h, h, true)

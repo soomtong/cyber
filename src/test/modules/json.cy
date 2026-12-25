@@ -85,7 +85,7 @@ t.eq(true, obj.contains('y'))
 t.eq(true, obj.remove('y'))
 t.eq(false, obj.remove('y'))
 t.eq('{"x":false}', json.stringify(json.Value.object(obj)))
-t.eq('{"k":"v"}', json.stringify(json.object({{key='k', value=json.Value.str('v')}})))
+t.eq('{"k":"v"}', json.stringify(json.object({{key: 'k', value: json.Value.str('v')}})))
 
 -- Convert Cyber values.
 type Color enum:
@@ -105,10 +105,10 @@ type User:
     shape Shape
     b     byte
 
-u := User{id=1, name='Ada', tags={'a', 'b'}, score=none, color=.green, shape=Shape.circle(2.5), b=7}
+u := User{id: 1, name: 'Ada', tags: {'a', 'b'}, score: none, color: .green, shape: Shape.circle(2.5), b: 7}
 t.eq('{"id":1,"name":"Ada","tags":["a","b"],"score":null,"color":"green","shape":{"circle":2.5},"b":7}', json.encode(u))
 t.eq('"point"', json.encode(Shape.point))
-var m Map[str, int] = {b=2, a=1}
+var m Map[str, int] = {b: 2, a: 1}
 t.eq('{"a":1,"b":2}', json.encode(&m))
 t.eq('[1,2]', json.encode([]int{1, 2}))
 
@@ -156,7 +156,7 @@ type Conf:
     port  int = DEFAULT_PORT
     tags  []str = {'a', 'b'}
     debug ?bool = true
-    size  Size = {w=1, h=2}
+    size  Size = {w: 1, h: 2}
 conf := json.decode(Conf, '{"host": "h"}')!
 t.eq(8080, conf.port)
 t.eq('b', conf.tags[1])
@@ -225,7 +225,7 @@ t.eq(true, nums[4].as_float() == none)
 t.eq('number', nums[4].kind())
 t.eq('1.2345678901234567890123e+22', nums[3].number_text().?)
 -- `exact` keeps every number with a fraction or an exponent.
-ex := json.parse('[0.1000000000000000055511151231257827, 1.50, 1e2, -0.0, 1E-7, 123.456e5, 7]', json.ParseOptions{exact=true})!
+ex := json.parse('[0.1000000000000000055511151231257827, 1.50, 1e2, -0.0, 1E-7, 123.456e5, 7]', json.ParseOptions{exact: true})!
 t.eq('[0.1000000000000000055511151231257827,1.50,1e2,-0.0,1E-7,123.456e5,7]', json.stringify(ex))
 t.eq(7, ex[6].as_int().?)
 t.eq('1.5', ex[1].number_text().?)
@@ -235,7 +235,7 @@ t.eq('1e-7', ex[4].number_text().?)
 t.eq('12345600', ex[5].number_text().?)
 t.eq(1.5, ex[1].as_float().?)
 var exdiag json.Diag = {}
-t.eq(true, (json.parse('[1.0', json.ParseOptions{exact=true}, &&exdiag) !else json.Value.null).is_null())
+t.eq(true, (json.parse('[1.0', json.ParseOptions{exact: true}, &&exdiag) !else json.Value.null).is_null())
 t.eq('Expected `,` or `]` in an array, found the end of input.', exdiag.msg)
 -- `fmt_number` writes any number token in the form of `fmt_float`.
 t.eq('0', json.fmt_number('-0'))

@@ -24,7 +24,7 @@ type Vec:
     y int
 
 fn mk(x int, y int) -> Vec:
-    return Vec{x=x, y=y}
+    return Vec{x: x, y: y}
 
 fn (&Vec) bump(n int):
     self.x += n

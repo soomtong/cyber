@@ -1339,7 +1339,7 @@ fn (&Box[]) twice() -> T:
 fn never_called() -> int:
     return 'not an int'
 
-print(Box[int]{v=2}.v)
+print(Box[int]{v: 2}.v)
 ```
 
 ```
@@ -2116,7 +2116,7 @@ type Buf:
 fn take(b Buf) -> int:
     return b.data.len()
 
-b := Buf{data={1, 2}}
+b := Buf{data: {1, 2}}
 n := take(move b)
 print(b.data.len())
 

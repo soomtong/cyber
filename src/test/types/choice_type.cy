@@ -15,7 +15,7 @@ type Rectangle:
     height float
 
 -- Switch case on object payload.
-s := Shape.rectangle({width=123, height=234})
+s := Shape.rectangle({width: 123, height: 234})
 switch s:
     case .rectangle |r|:
         test.eq(123.0, r.width)
@@ -26,7 +26,7 @@ switch s:
 -- Switch case on object payload. Expr.
 var res Shape = switch s:
     case .rectangle |r| => Shape.rectangle(r)
-    else => Shape.rectangle({width=0, height=0})
+    else => Shape.rectangle({width: 0, height: 0})
 test.eq(123.0, res.!rectangle.width)
 test.eq(234.0, res.!rectangle.height)
 
@@ -74,7 +74,7 @@ res2 = switch s:
 test.eq(res2, 234)
 
 -- Unwrapping payload.
-rect := Rectangle{width=123, height=234}
+rect := Rectangle{width: 123, height: 234}
 s = Shape.rectangle(rect)
 test.eq(s.!rectangle.width, rect.width)
 test.eq(s.!rectangle.height, rect.height)

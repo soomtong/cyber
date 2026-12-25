@@ -12,17 +12,17 @@ type A:
 fn (&A) show(indent int) -> str:
     return 'A%{self.n}@%{indent}'
 
-a := A{n=1}
+a := A{n: 1}
 test.eq('A1@0', a.show())
 test.eq('A1@5', a.show(2, 3))
 test.eq('A1@0|A1@3', via(&a))
 
-far := Far{n=2}
+far := Far{n: 2}
 test.eq('far2@0', far.show())
 test.eq('far2@3', far.show(1, 2))
-var show ^Dyn[Show] = ^Far{n=3}
+var show ^Dyn[Show] = ^Far{n: 3}
 test.eq('far3@0', show.show())
-show = ^Local{n=4}
+show = ^Local{n: 4}
 test.eq('local4@7', show.show(3, 4))
 test.eq('far-tag1', FarTag{}.tag())
 

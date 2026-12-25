@@ -3,7 +3,7 @@ type View:
 
 fn main():
     x := 1
-    v := View{n=&x}
+    v := View{n: &x}
     f := fn() -> int => v.n.*
 
 --cytest: error

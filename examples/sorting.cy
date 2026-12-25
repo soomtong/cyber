@@ -24,7 +24,7 @@ type Steps:
     swaps       int
 
 fn Steps::none() -> Steps:
-    return {comparisons=0, swaps=0}
+    return {comparisons: 0, swaps: 0}
 
 -- The elements of `xs` in order, in a new slice. On a tie the left element goes first.
 fn merge_sort(xs []%T, less Func[fn(T, T) -> bool], steps &&Steps) -> []T:
@@ -76,7 +76,7 @@ fn sort_both(xs []%T, less Func[fn(T, T) -> bool]) -> Run[T]:
     bubbled := xs.clone()
     bubble_steps := Steps.none()
     bubble_sort(&&bubbled, less, &&bubble_steps)
-    return {merged=merged, merge_steps=merge_steps, bubbled=bubbled, bubble_steps=bubble_steps}
+    return {merged: merged, merge_steps: merge_steps, bubbled: bubbled, bubble_steps: bubble_steps}
 
 -- Stops the program when a sort does not give the order of `expected`, which a built-in sort gave.
 fn check(run &Run[%T], expected []T, builtin str):
@@ -85,7 +85,7 @@ fn check(run &Run[%T], expected []T, builtin str):
         os.exit(1)
 
 fn grouped(n int) -> str:
-    return n.fmt(.dec, {sep=','})
+    return n.fmt(.dec, {sep: ','})
 
 -- `1 comparison`, `45 comparisons`.
 fn count_text(n int, word str) -> str:

@@ -10,7 +10,7 @@ fn make_records() -> []Record:
     seed := 1
     for 0..20000 |i|:
         seed = seed * 16807 % 2147483647
-        res += Record{name='user%{seed}', score=seed % 100}
+        res += Record{name: 'user%{seed}', score: seed % 100}
     return res
 
 fn run(records &[]Record) -> str:

@@ -7,7 +7,7 @@ fn take(r R):
     pass
 
 fn f() -> !void:
-    a := R{id=1}
+    a := R{id: 1}
     scope |s|:
         take(a)
     take(a)

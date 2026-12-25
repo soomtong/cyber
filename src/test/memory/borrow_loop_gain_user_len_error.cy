@@ -5,7 +5,7 @@ fn (&&S) len() -> int:
     self.name = ''
     return 0
 fn main():
-    xs := []S{S{name='a'.repeat(30)}}
+    xs := []S{S{name: 'a'.repeat(30)}}
     ys := []str{'y'}
     var t &str = &ys[0]
     for 0..2 |i|:

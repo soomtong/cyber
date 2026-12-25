@@ -7,9 +7,9 @@ type H:
 fn (scope &H) items() -> scope [&]str:
     return self.xs.span()
 fn mk(c str) -> ^H:
-    return ^H{xs={c.repeat(30), c.repeat(20)}}
+    return ^H{xs: {c.repeat(30), c.repeat(20)}}
 fn f(scope o &H) -> scope [&]str:
-    a := H{xs={'z'.repeat(30)}}
+    a := H{xs: {'z'.repeat(30)}}
     var d &Dyn[Fst] = &a
     return d.items()
 h := mk('a')

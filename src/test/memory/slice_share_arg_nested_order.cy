@@ -14,7 +14,7 @@ fn bump(scope o &It, k &&int) -> scope &It:
     return o
 
 fn put(b &It, p &&[]It) -> int:
-    p.* = {It{s=b.s.concat('!')}}
+    p.* = {It{s: b.s.concat('!')}}
     return 1
 
 fn turn(b &It, p &&[]It, k &&int) -> int:
@@ -29,7 +29,7 @@ fn count() -> int:
     return n.len()
 
 fn link(o &It, row &&[]It, c int, b &It):
-    row.* << It{s=b.s}
+    row.* << It{s: b.s}
     print('%{o.s} %{c} %{row.len()}')
 
 type L:
@@ -39,10 +39,10 @@ fn join(o &It, c int, l L):
     l.p.s = o.s.concat('%{c}')
 
 fn main():
-    other := It{s='z'}
-    zs := []It{It{s='x'}, It{s='y'}}
+    other := It{s: 'z'}
+    zs := []It{It{s: 'x'}, It{s: 'y'}}
 
-    lists := [][]It{{It{s='a'}}, {It{s='b'}}}
+    lists := [][]It{{It{s: 'a'}}, {It{s: 'b'}}}
     eat(grow(&other), put(&zs[0], &&lists[n.len() - 1]))
     print('%{lists[0][0].s} %{lists[1][0].s}')
 
@@ -59,7 +59,7 @@ fn main():
     n = {0}
     row := []It{}
     link(grow(&other), &&row, count(), &zs[0])
-    join(grow(&other), count(), L{p=&&zs[0]})
+    join(grow(&other), count(), L{p: &&zs[0]})
     print(zs[0].s)
 
 --cytest: pass

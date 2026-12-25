@@ -8,7 +8,7 @@ fn (&Foo) @deinit():
     deinit = true
 
 fn createFoo() -> Foo:
-    local := Foo{a=123}
+    local := Foo{a: 123}
     return move local
 a := createFoo()
 test.eq(false, deinit)

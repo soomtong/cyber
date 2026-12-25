@@ -7,7 +7,7 @@ type Holder:
     p &It
 
 fn mk(s str) -> It:
-    return It{s=s.concat('!')}
+    return It{s: s.concat('!')}
 
 fn lists() -> [][]It:
     return {{mk('a'), mk('a2')}, {mk('b'), mk('b2')}, {mk('c')}}
@@ -89,12 +89,12 @@ fn main():
     c := true
     copy(if (c) &ys[0][0] else none, cell(&&xs[1], 0))
     print(xs[1][0].s)
-    hold(if (c) Holder{p=&ys[0][1]} else Holder{p=&ys[2][0]}, cell(&&xs[1], 1))
+    hold(if (c) Holder{p: &ys[0][1]} else Holder{p: &ys[2][0]}, cell(&&xs[1], 1))
     link(if (c) &&xs[1][0] else &&xs[2][0], if (c) &ys[0][0] else &ys[2][0])
     print(xs[1][0].s)
 
     -- A function can change another element of the list than the one that it borrows.
-    t := Table{rows={mk('a'), mk('b'), mk('c')}}
+    t := Table{rows: {mk('a'), mk('b'), mk('c')}}
     rows := t.rows
     for 0..rows.len() |i|:
         t.next(&rows[i], i)
@@ -107,7 +107,7 @@ fn main():
 
     -- A field of a literal fills the list that the next field reads.
     fresh := []It{}
-    join(Pair{p=&&its[add(&&fresh)], q=&fresh[0]})
+    join(Pair{p: &&its[add(&&fresh)], q: &fresh[0]})
     print(its[0].s)
 
     -- The last element.

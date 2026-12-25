@@ -6,7 +6,7 @@ fn (&&T) run():
         self.n = 3
     f()
 
-t := T{n=1}
+t := T{n: 1}
 t.run()
 
 --cytest: error

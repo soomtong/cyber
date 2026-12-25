@@ -26,7 +26,7 @@ type Ring[T Any]:
 fn Ring[]::@init(cap int) -> Self:
     if cap < 1:
         panic('A ring holds 1 item or more, found %{cap}.')
-    return {items={}, cap=cap, start=0}
+    return {items: {}, cap: cap, start: 0}
 
 fn (&Ring[]) len() -> int:
     return self.items.len()
@@ -64,7 +64,7 @@ type Tail:
     sum    float
 
 fn Tail::@init(n int) -> Tail:
-    return {lines=Ring[str](n), window=Ring[float](n), sum=0}
+    return {lines: Ring[str](n), window: Ring[float](n), sum: 0}
 
 fn (&&Tail) add(line str):
     _ = self.lines.push(line)
@@ -78,7 +78,7 @@ fn (&&Tail) add(line str):
         self.sum -= old
     self.sum += x
     n := self.window.len()
-    print('%{line.pad_right(20)} average of the last %{n}: %{(self.sum / float(n)).fmt({places=2})}')
+    print('%{line.pad_right(20)} average of the last %{n}: %{(self.sum / float(n)).fmt({places: 2})}')
 
 fn main() -> !void:
     n := 5

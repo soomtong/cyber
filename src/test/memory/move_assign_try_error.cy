@@ -9,10 +9,10 @@ fn take(r R):
 fn maybe(r R, ok bool) -> !R:
     if !ok:
         return error.Nope
-    return R{id=r.id + 10}
+    return R{id: r.id + 10}
 
 fn run() -> int:
-    a := R{id=1}
+    a := R{id: 1}
     try:
         a = maybe(a, false)!
     else |err|:

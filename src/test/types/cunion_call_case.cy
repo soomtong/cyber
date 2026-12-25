@@ -17,7 +17,7 @@ fn mku() -> U:
     return U.w(0x0003_0002_0001)
 
 fn mkp(x int) -> U:
-    return U.p(P{x=x, y=x * 2})
+    return U.p(P{x: x, y: x * 2})
 
 fn id(n i16) -> i16:
     return n

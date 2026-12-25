@@ -12,7 +12,7 @@ fn (&H) get() -> int:
 fn (&H) bump():
     self.n += 1
 
-h := ^H{xs={1, 2, 3}, n=5, o=none}
+h := ^H{xs: {1, 2, 3}, n: 5, o: none}
 
 hr := &h
 test.eq(5, hr.n)
@@ -62,7 +62,7 @@ global made int = 0
 
 fn mk() -> ^^F:
     made += 1
-    return ^(^F{f=inc})
+    return ^(^F{f: inc})
 
 test.eq(2, mk().f(1))
 test.eq(1, made)

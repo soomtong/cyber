@@ -9,10 +9,10 @@ type O:
     b ?&int
 
 x := 7
-var o O = O{b=&x}
+var o O = O{b: &x}
 if true:
     y := 5
-    h := H{inner=Inner{b=&y}}
+    h := H{inner: Inner{b: &y}}
     o.b = h.inner.b
 print(o.b.?.*)
 

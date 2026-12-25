@@ -145,7 +145,7 @@ ReleaseFast에서 1.5 MB JSON(객체 1만 개)의 파싱이 약 0.15초, 직렬�
 - 파서:
   - 소수부 · 지수 없는 정수가 `int`에 안 맞으면 언제나 `number`다(전에는 `float`으로 근사).
   - 소수 · 지수가 있는 수는 `float`이고, `float` 범위 밖(`1e999`, 전에는 `error.Syntax`)은 `number`다.
-  - `ParseOptions{exact=true}`면 소수 · 지수가 있는 수는 모두 `number`다. `int`에 맞는 정수는 `exact`여도
+  - `ParseOptions{exact: true}`면 소수 · 지수가 있는 수는 모두 `number`다. `int`에 맞는 정수는 `exact`여도
     `int`다(`as_int`가 그대로 쓰이게).
 - `fmt_number(text)`는 원문을 `fmt_float`과 같은 꼴(1e-6 <= |x| < 1e21은 지수 없는 소수, 밖은 `d.ddde+N`)로 모든
   자릿수와 함께 쓴다. 문자열 연산만 쓴다. `int`에 안 맞는 지수(`1e99999999999999999999`)는 원문 그대로 둔다. TOON

@@ -31,21 +31,21 @@ fn (&Noisy) @deinit():
     _ = rec(20000)
 
 fn asdyn(scope s &Square) -> scope &Dyn[Shape]:
-    n := ^Noisy{n=1}
+    n := ^Noisy{n: 1}
     return s
 
 fn asint(scope s &Square) -> scope &int:
-    n := ^Noisy{n=1}
+    n := ^Noisy{n: 1}
     return &s.side
 
 fn f_rs() -> int:
-    sq := Square{side=3}
+    sq := Square{side: 3}
     s := asdyn(&sq)
     s.grow(1)
     return sq.side * 100 + s.area()
 
 fn f_ri() -> int:
-    sq := Square{side=3}
+    sq := Square{side: 3}
     p := asint(&sq)
     sq.side = 4
     return p.*

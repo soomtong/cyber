@@ -1,6 +1,6 @@
 use csv
 
-_ = csv.parse('a"b"c\n', {sep='"'})
+_ = csv.parse('a"b"c\n', {sep: '"'})
 
 --cytest: panic
 --panic: `csv.Options` needs an ASCII `sep` and `quote` that differ and are not line breaks.
@@ -19,5 +19,5 @@ _ = csv.parse('a"b"c\n', {sep='"'})
 --    return parse(text, opts, &&diag)
 --           ^
 --@MainPath():3:5 main:
---_ = csv.parse('a"b"c\n', {sep='"'})
+--_ = csv.parse('a"b"c\n', {sep: '"'})
 --    ^

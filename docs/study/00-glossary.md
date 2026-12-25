@@ -1563,7 +1563,7 @@ fn rename(c &&Conn, name str):         -- exclusive borrow: 쓰는 동안 다른
 fn first(scope xs &[]str) -> scope &str: -- scope: 결과의 lifetime이 인자에 묶인다
     return &xs[0]
 
-a := Conn{name='a'}
+a := Conn{name: 'a'}
 print(peek(&a))
 rename(&&a, 'a2')
 eat(move a)                           -- move: 뒤에서 a를 쓰면 컴파일 오류
@@ -1571,7 +1571,7 @@ eat(move a)                           -- move: 뒤에서 a를 쓰면 컴파일 �
 names := []str{'x', 'y'}
 print(first(&names).*)
 
-n := ^Node{val=1}                     -- ARC: ^T는 참조 계수로 나눠 갖는다
+n := ^Node{val: 1}                     -- ARC: ^T는 참조 계수로 나눠 갖는다
 m := n
 m.val = 2
 print(n.val)
@@ -1640,7 +1640,7 @@ fn keep(op &OpaqueFunc[fn() -> %E!%T]) -> E!T:  -- %E!%T: 고차 함수가 인�
 
 print(type.size(UserId) == type.size(int))
 print(type.size(LoadError!int) == type.size(!int))
-print(twice(^Square{side=3}) + twice(^Rect{w=2, h=5}))
+print(twice(^Square{side: 3}) + twice(^Rect{w: 2, h: 5}))
 print(same(1, 1))
 print(same('a', 'b'))
 

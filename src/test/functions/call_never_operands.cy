@@ -35,7 +35,7 @@ fn set_deref(p Ptr[int], c bool) -> int:
 
 fn literal(c bool) -> int:
     if c:
-        q := Q{p=P{x=note('a'), y=panic('literal')}, z=note('b')}
+        q := Q{p: P{x: note('a'), y: panic('literal')}, z: note('b')}
         return q.z
     return 0
 
@@ -46,14 +46,14 @@ fn lift(c bool) -> int:
 
 fn lift_literal(c bool) -> int:
     if c:
-        r := ^Q{p=P{x=1, y=2}, z=panic('lift_literal')}
+        r := ^Q{p: P{x: 1, y: 2}, z: panic('lift_literal')}
         return r.z
     return 0
 
 fn lift_managed(c bool) -> ^Named:
     if c:
-        return ^Named{name='a%{note('c')}', n=panic('lift_managed')}
-    return ^Named{name='b', n=2}
+        return ^Named{name: 'a%{note('c')}', n: panic('lift_managed')}
+    return ^Named{name: 'b', n: 2}
 
 fn range_bound(c bool) -> int:
     s := 0
@@ -88,7 +88,7 @@ fn interpolate(c bool) -> str:
         return 'a%{panic('interpolate')}'
     return 'b'
 
-var p P = P{x=1, y=2}
+var p P = P{x: 1, y: 2}
 var n int = 3
 test.eq(set_field(&p, false), 1)
 test.eq(set_deref(&n, false), 3)
@@ -107,9 +107,9 @@ _ = literal(true)
 --panic: literal
 --
 --[trace]
---@MainPath():38:35 literal:
---        q := Q{p=P{x=note('a'), y=panic('literal')}, z=note('b')}
---                                  ^
+--@MainPath():38:38 literal:
+--        q := Q{p: P{x: note('a'), y: panic('literal')}, z: note('b')}
+--                                     ^
 --@MainPath():104:5 main:
 --_ = literal(true)
 --    ^

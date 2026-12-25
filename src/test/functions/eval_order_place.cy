@@ -32,10 +32,10 @@ fn via_field(p &K) -> int:
     return p.x + inc(&p.x)
 
 -- A local and a field of a local.
-k := K{x=7, s='a'}
+k := K{x: 7, s: 'a'}
 test.eq(k.x + k.bump(), 7)
 test.eq(k.x, 8)
-k = K{x=7, s='a'}
+k = K{x: 7, s: 'a'}
 test.eq(k.x + k.bump_shared(), 7)
 n := 7
 test.eq(n + inc(&n), 7)
@@ -49,11 +49,11 @@ test.eq(m + inc(p), 7)
 test.eq(m, 8)
 
 -- A place behind a borrow.
-k = K{x=7, s='a'}
+k = K{x: 7, s: 'a'}
 test.eq(k.via_self(), 7)
 n = 7
 test.eq(via_ptr(&n), 7)
-k = K{x=7, s='a'}
+k = K{x: 7, s: 'a'}
 test.eq(via_field(&k), 7)
 
 -- Elements of a literal and the start of a range.
@@ -68,7 +68,7 @@ st := 'a'
 xs := []str{st, put(&&st)}
 test.eq(xs[0], 'a')
 test.eq(st, 'zz')
-k = K{x=1, s='a'}
+k = K{x: 1, s: 'a'}
 ys := []str{k.s, put(&&k.s)}
 test.eq(ys[0], 'a')
 
@@ -110,10 +110,10 @@ fn (&R) `<`(o &R) -> bool:
     return self.n < o.n
 
 fn mk() -> R:
-    return R{n=5, xs={1}}
+    return R{n: 5, xs: {1}}
 
 fn less() -> bool:
-    a := R{n=1, xs={1, 2}}
+    a := R{n: 1, xs: {1, 2}}
     return a < mk()
 
 test.eq(less(), true)

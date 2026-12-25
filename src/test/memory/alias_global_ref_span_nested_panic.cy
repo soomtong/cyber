@@ -3,9 +3,9 @@ type N:
     xs []str
 type H:
     next ^N
-global g ^H = ^H{next=^N{xs={'a', 'b'}}}
+global g ^H = ^H{next: ^N{xs: {'a', 'b'}}}
 fn one(a &str):
-    g.next = ^N{xs={'c'}}
+    g.next = ^N{xs: {'c'}}
     if a.* != 'a': panic('The element was freed.')
 fn two(a &str):
     g.next.xs = {}

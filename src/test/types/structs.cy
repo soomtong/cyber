@@ -8,11 +8,11 @@ type Foo struct:
     val int
 
 -- Initialize value.
-a := Foo{val=123}
+a := Foo{val: 123}
 test.eq(a.val, 123)
 
 -- Initialize with inferred type.
-var a2 Foo = {val=234}
+var a2 Foo = {val: 234}
 test.eq(a2.val, 234)
 
 -- Set field.
@@ -38,7 +38,7 @@ test.eq(a.val, 123)
 type Bar struct:
     a int
     b Foo
-c := Bar{a=123, b={val=234}}
+c := Bar{a: 123, b: {val: 234}}
 test.eq(c.a, 123)
 test.eq(c.b.val, 234)
 c2 := c
@@ -58,8 +58,8 @@ type Node1:
 type Node2:
     b int
     a int
-na := Node1{a=1, b=2}
-nb := Node2{a=3, b=4}
+na := Node1{a: 1, b: 2}
+nb := Node2{a: 3, b: 4}
 test.eq(na.a, 1)
 test.eq(na.b, 2)
 test.eq(nb.a, 3)
@@ -83,15 +83,15 @@ type EqOuter:
     inner EqFields
     name  str
 
-eq1 := EqFields{flag=true, kind=.a, err=error.A, raw=3, opt=true, n=1}
-test.eq(true, eq1 == EqFields{flag=true, kind=.a, err=error.A, raw=3, opt=true, n=1})
-test.eq(false, eq1 == EqFields{flag=false, kind=.a, err=error.A, raw=3, opt=true, n=1})
-test.eq(false, eq1 == EqFields{flag=true, kind=.b, err=error.A, raw=3, opt=true, n=1})
-test.eq(false, eq1 == EqFields{flag=true, kind=.a, err=error.B, raw=3, opt=true, n=1})
-test.eq(false, eq1 == EqFields{flag=true, kind=.a, err=error.A, raw=4, opt=true, n=1})
-test.eq(false, eq1 == EqFields{flag=true, kind=.a, err=error.A, raw=3, opt=none, n=1})
-test.eq(true, eq1 != EqFields{flag=true, kind=.a, err=error.A, raw=3, opt=true, n=2})
-test.eq(true, EqOuter{inner=eq1, name='x'} == EqOuter{inner=eq1, name='x'})
-test.eq(false, EqOuter{inner=eq1, name='x'} == EqOuter{inner=eq1, name='y'})
+eq1 := EqFields{flag: true, kind: .a, err: error.A, raw: 3, opt: true, n: 1}
+test.eq(true, eq1 == EqFields{flag: true, kind: .a, err: error.A, raw: 3, opt: true, n: 1})
+test.eq(false, eq1 == EqFields{flag: false, kind: .a, err: error.A, raw: 3, opt: true, n: 1})
+test.eq(false, eq1 == EqFields{flag: true, kind: .b, err: error.A, raw: 3, opt: true, n: 1})
+test.eq(false, eq1 == EqFields{flag: true, kind: .a, err: error.B, raw: 3, opt: true, n: 1})
+test.eq(false, eq1 == EqFields{flag: true, kind: .a, err: error.A, raw: 4, opt: true, n: 1})
+test.eq(false, eq1 == EqFields{flag: true, kind: .a, err: error.A, raw: 3, opt: none, n: 1})
+test.eq(true, eq1 != EqFields{flag: true, kind: .a, err: error.A, raw: 3, opt: true, n: 2})
+test.eq(true, EqOuter{inner: eq1, name: 'x'} == EqOuter{inner: eq1, name: 'x'})
+test.eq(false, EqOuter{inner: eq1, name: 'x'} == EqOuter{inner: eq1, name: 'y'})
 
 --cytest: pass

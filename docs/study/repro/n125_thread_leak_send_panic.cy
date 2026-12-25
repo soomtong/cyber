@@ -6,4 +6,4 @@ fn (&Bad) @send(dst Thread) -> Bad:
     panic('bad send')
 fn child(b Bad) -> int:
     return b.n
-_ = spawn child(Bad{n=1})
+_ = spawn child(Bad{n: 1})

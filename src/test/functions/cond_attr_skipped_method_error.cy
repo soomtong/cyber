@@ -9,7 +9,7 @@ type Box[T Any] struct:
 fn (&Box[]) dup() -> T:
     return self.x
 
-r := Box[R]{x=R{id=7}}
+r := Box[R]{x: R{id: 7}}
 r.dup()
 
 --cytest: error

@@ -1,7 +1,7 @@
 type D:
     n int
 
-global G []D = {{n=1}}
+global G []D = {{n: 1}}
 for G |&&d|:
     d.n = 2
 

@@ -5,7 +5,7 @@ type H:
 
 fn pick(scope p &int) -> scope &int:
     y := 5
-    h := H{a=p, b=&y}
+    h := H{a: p, b: &y}
     return h.b
 
 x := 1

@@ -148,7 +148,7 @@ type Formatter:
     prefix str
 
 fn Formatter::@init(src str) -> Formatter:
-    return {src = src, tokens = {}, lines = {}, prefix = ''}
+    return {src: src, tokens: {}, lines: {}, prefix: ''}
 
 -- ---------------------------------------------------------------------------------------------------------
 -- Tokenizer.
@@ -206,7 +206,7 @@ fn (&&Formatter) tokenize():
             while is_space(src[end - 1]):
                 end -= 1
 
-        token := Token{kind = kind, text = src[start..end]}
+        token := Token{kind: kind, text: src[start..end]}
         if self.tokens.len() == 0 or newlines > 0:
             token.line_start = true
             if self.tokens.len() > 0:
@@ -215,9 +215,9 @@ fn (&&Formatter) tokenize():
                 -- The shebang line of the prefix ends with its own line break, so one more is a blank line.
                 token.blank_before = self.prefix.ends_with('\n') and newlines > 0
             self.lines += Line{
-                head = self.tokens.len(),
-                width = indent_of(src, start),
-                is_comment = kind == .comment,
+                head: self.tokens.len(),
+                width: indent_of(src, start),
+                is_comment: kind == .comment,
             }
         else:
             token.gap = start - ws_start
@@ -567,7 +567,7 @@ fn (&Formatter) indent():
                 base = b.outer_base
                 blocks.size_down(blocks.len() - 1)
 
-            block := Block{width = line.width, new_width = 0, depth = depth, outer_stmt = stmt, outer_base = base}
+            block := Block{width: line.width, new_width: 0, depth: depth, outer_stmt: stmt, outer_base: base}
             if in_block(blocks, depth):
                 if blocks.len() == 0:
                     -- The first top level statement.

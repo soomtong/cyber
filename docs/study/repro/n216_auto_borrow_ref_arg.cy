@@ -3,7 +3,7 @@ type R:
     s str
 
 fn mkr(s str) -> ^R:
-    return ^R{s=s.concat('!')}
+    return ^R{s: s.concat('!')}
 
 fn show(o &R, w &&^R) -> int:
     w.* = mkr('new')

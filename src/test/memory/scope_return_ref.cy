@@ -37,15 +37,15 @@ type It:
     cur ^H
 
 fn (scope &W) iter() -> scope It:
-    return It{w=self, cur=self.h}
+    return It{w: self, cur: self.h}
 
 -- A copy of the `scope` parameter points where the parameter does.
 fn first_copy(scope hr &^H) -> scope &int:
     hr2 := hr
     return &hr2.xs[0]
 
-h := ^H{xs={1, 2}, n=3}
-w := W{h=h}
+h := ^H{xs: {1, 2}, n: 3}
+w := W{h: h}
 test.eq(3, w.iter().cur.n)
 test.eq(1, first_copy(&h).*)
 h2 := h
@@ -72,7 +72,7 @@ fn (scope &H) opt() -> scope ?&int:
     return &self.xs[0]
 
 fn first_field(scope hr &^H) -> scope &int:
-    b := B{p=&hr.n}
+    b := B{p: &hr.n}
     b.p = &hr.xs[0]
     return b.p
 
@@ -114,7 +114,7 @@ fn (&H3) sel(scope x &int) -> scope &int:
 fn viadyn(d ^Dyn[Fst]) -> int:
     return d.fst().* + d.fst().*
 
-test.eq(8, viadyn(^H3{xs={4}}))
+test.eq(8, viadyn(^H3{xs: {4}}))
 
 -- A method whose result borrows another argument keeps only that argument.
 fn viasel(d ^Dyn[Fst]) -> int:
@@ -122,6 +122,6 @@ fn viasel(d ^Dyn[Fst]) -> int:
     q := d.sel(&k)
     return q.*
 
-test.eq(5, viasel(^H3{xs={4}}))
+test.eq(5, viasel(^H3{xs: {4}}))
 
 --cytest: pass

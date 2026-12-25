@@ -12,12 +12,12 @@ type A:
 fn (&A) show(indent int) -> str:
     return 'A%{self.n}@%{indent}'
 
-a := A{n=1}
+a := A{n: 1}
 test.eq('A1@0', a.show())
 test.eq('A1@3', a.show(3))
 test.eq('A1@5', a.show(2, 3))
 
-var show ^Dyn[td.Show] = ^A{n=2}
+var show ^Dyn[td.Show] = ^A{n: 2}
 test.eq('A2@0', show.show())
 test.eq('A2@9', show.show(4, 5))
 test.eq('A1@0|A1@3', td.via(&a))
@@ -41,14 +41,14 @@ test.eq('c:tag7', tag.tag())
 test.eq('tag4', tag.tag(4))
 
 -- The trait and the type are declared in the same module.
-local := td.Local{n=3}
+local := td.Local{n: 3}
 test.eq('local3@0', local.show())
 test.eq('local3@4', local.show(4))
 test.eq('local3@6', local.show(2, 4))
 test.eq('local3@0|local3@3', td.via(&local))
 
 -- The type is declared in a module that imports the trait from another module.
-far := impl.Far{n=4}
+far := impl.Far{n: 4}
 test.eq('far4@0', far.show())
 test.eq('far4@2', far.show(2))
 test.eq('far4@3', far.show(1, 2))
@@ -77,8 +77,8 @@ type Box[T Any]:
 fn (&Box[]) show(indent int) -> str:
     return 'box@%{indent}'
 
-test.eq('box@0', Box[int]{inner=1}.show())
-test.eq('box@5', Box[str]{inner='a'}.show(2, 3))
+test.eq('box@0', Box[int]{inner: 1}.show())
+test.eq('box@5', Box[str]{inner: 'a'}.show(2, 3))
 
 -- The module of the trait and the module of the type import each other.
 sq := ca.make(2)
@@ -99,7 +99,7 @@ type Rect:
 fn (&Rect) area(scale int) -> int:
     return self.w * self.h * scale
 
-rect := Rect{w=2, h=5}
+rect := Rect{w: 2, h: 5}
 test.eq(10, rect.area())
 test.eq(70, ca.total(&rect))
 

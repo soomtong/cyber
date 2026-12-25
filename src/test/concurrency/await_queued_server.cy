@@ -26,7 +26,7 @@ type Server:
 fn start() -> !Server:
     l := net.listen('127.0.0.1', 0)!
     port := l.port()
-    return Server{port=port, task=spawn serve(move l)}
+    return Server{port: port, task: spawn serve(move l)}
 
 fn finish(srv Server) -> !void:
     conn := net.connect('127.0.0.1', srv.port)!

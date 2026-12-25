@@ -9,7 +9,7 @@ fn (&Square) area() -> int:
     return self.side * scale
 
 fn make() -> int:
-    var shape ^Dyn[Shape] = ^Square{side=2}
+    var shape ^Dyn[Shape] = ^Square{side: 2}
     return shape.area()
 
 global a int = make()

@@ -7,12 +7,12 @@ type H:
 fn (scope &H) items() -> scope [&]str:
     return self.xs.span()
 fn mk(c str) -> ^H:
-    return ^H{xs={c.repeat(30), c.repeat(20)}}
+    return ^H{xs: {c.repeat(30), c.repeat(20)}}
 type Box:
     d ^Dyn[Fst]
 fn (scope &Box) its() -> scope [&]str:
     return self.d.items()
-print(^Box{d=mk('a')}.its()[0])
+print(^Box{d: mk('a')}.its()[0])
 
 --cytest: error
 --CompileError: Cannot return a borrow of a place behind `self.d`. A `scope` function can only return borrows of places in `self` or behind the reference that `self` is or points to, because the caller checks only those. Return the reference (`^T`) instead.

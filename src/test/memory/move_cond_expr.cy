@@ -23,7 +23,7 @@ fn chk(exp str):
 
 fn forCond():
     for 0..2 |i|:
-        x := R{id=i}
+        x := R{id: i}
         if (if (i == 0) take(x) else 0) == 1:
             log += 'y '
         log += 'z '
@@ -31,7 +31,7 @@ fn forCond():
 fn whileCond():
     i := 0
     while i < 2:
-        x := R{id=i}
+        x := R{id: i}
         if (if (i == 0) take(x) else 7) == 7:
             log += 'y '
         log += 'z '
@@ -39,20 +39,20 @@ fn whileCond():
 
 fn andLeft():
     for 0..2 |i|:
-        x := R{id=i}
+        x := R{id: i}
         if (if (i == 0) take(x) else 0) == 0 and i == 0:
             log += 'y '
         log += 'z '
 
 fn orLeft():
     for 0..2 |i|:
-        x := R{id=i}
+        x := R{id: i}
         b := (if (i == 1) take(x) else 0) == 1 or i == 5
         log += 'b%{b} '
 
 -- A local of a block further out is a move of the enclosing branch.
 fn outerLocal(n int):
-    a := R{id=5}
+    a := R{id: 5}
     if n < 2:
         if (if (n == 0) take(a) else 0) == 5:
             log += 'y '
@@ -60,7 +60,7 @@ fn outerLocal(n int):
     log += 'end '
 
 fn unwrapCond(n int):
-    x := R{id=n}
+    x := R{id: n}
     if (if (n == 0) ?int(take(x)) else none) |v|:
         log += 'v%{v} '
     log += 'end '

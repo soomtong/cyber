@@ -22,31 +22,31 @@ fn (scope &W) @index(i int) -> scope &P:
     return self.p.me()
 
 fn mk(x int) -> P:
-    return P{x=x, s='abcdefghijklmnopqrstuvwxyz' + str(x)}
+    return P{x: x, s: 'abcdefghijklmnopqrstuvwxyz' + str(x)}
 
 fn take(p &P) -> int:
     return p.x
 
 fn field() -> int:
-    return P{x=5, s='abc'}.me().me().x
+    return P{x: 5, s: 'abc'}.me().me().x
 
 fn arg() -> int:
-    return take(P{x=6, s='abc'}.me())
+    return take(P{x: 6, s: 'abc'}.me())
 
 fn method() -> int:
-    return P{x=7, s='abc'}.me().get()
+    return P{x: 7, s: 'abc'}.me().get()
 
 fn deref() -> int:
-    return P{x=8, s='abc'}.me().*.x
+    return P{x: 8, s: 'abc'}.me().*.x
 
 fn copy() -> int:
-    v := P{x=9, s='abc'}.me().*
+    v := P{x: 9, s: 'abc'}.me().*
     return v.x
 
 fn loop() -> int:
     t := 0
     for 0..4 |i|:
-        t += P{x=i, s='abc'}.me().x
+        t += P{x: i, s: 'abc'}.me().x
     return t
 
 fn text() -> str:
@@ -56,7 +56,7 @@ fn op() -> int:
     return (mk(11) + 1).x
 
 fn index() -> str:
-    return W{p=mk(12)}[0].s
+    return W{p: mk(12)}[0].s
 
 const A = field()
 const B = arg()
@@ -64,7 +64,7 @@ const C = method()
 const D = deref()
 const E = copy()
 const F = loop()
-const G = P{x=10, s='abc'}.me().x
+const G = P{x: 10, s: 'abc'}.me().x
 test.eq({A, B, C, D, E, F, G}, {5, 6, 7, 8, 9, 6, 10})
 test.eq({field(), arg(), method(), deref(), copy(), loop()}, {5, 6, 7, 8, 9, 6})
 

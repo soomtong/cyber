@@ -45,7 +45,7 @@ fn lookup(query str, first net.HostPort) -> !void:
 
 -- Sends the query to `server` and reads the answer. Some servers answer in Latin-1, whose bytes are kept as they are.
 fn ask(server &net.HostPort, query str) -> !str:
-    conn := net.connect(server.host, server.port, {timeout=Timeout})!
+    conn := net.connect(server.host, server.port, {timeout: Timeout})!
     conn.set_timeout(Timeout)!
     conn.write(query + '\r\n')!
     return str(conn.read_all()!)
@@ -85,7 +85,7 @@ fn demo() -> !void:
     a := spawn pretend(move registry, 'Domain Name: CYBER.EXAMPLE\r\nRegistrar: Pretend Names Ltd.\r\n' +
         'Creation Date: 2026-12-05T00:00:00Z\r\n')
     b := spawn pretend(move iana, 'domain:       EXAMPLE\n\nrefer:        whois://%{registry_at}\n\nsource:       IANA\n')
-    lookup('cyber.example', {host='127.0.0.1', port=iana_port})!
+    lookup('cyber.example', {host: '127.0.0.1', port: iana_port})!
     a.await()!
     b.await()!
 
@@ -98,6 +98,6 @@ fn main() -> !void:
     if queries.len() != 1:
         eprint('Usage: cyber whois.cy <domain, address or AS number>')
         os.exit(2)
-    lookup(queries[0], {host='whois.iana.org', port=Port}) !else |err|:
+    lookup(queries[0], {host: 'whois.iana.org', port: Port}) !else |err|:
         eprint('Could not ask `whois.iana.org` about `%{queries[0]}`: %{err}')
         os.exit(1)

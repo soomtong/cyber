@@ -35,13 +35,13 @@ src := os.read_file('%{curDir}/docs.md')!
 csrc := str.initz(src)
 
 parser := md.PARSER{
-    enter_block = enterBlock,
-    leave_block = leaveBlock,
-    enter_span = enterSpan,
-    leave_span = leaveSpan,
-    text = text,
-    abi_version = 0,
-    flags = md.FLAG_TABLES,
+    enter_block: enterBlock,
+    leave_block: leaveBlock,
+    enter_span: enterSpan,
+    leave_span: leaveSpan,
+    text: text,
+    abi_version: 0,
+    flags: md.FLAG_TABLES,
 }
 res := md.md_parse(csrc.ptr, as csrc.len(), &parser, none)
 if res != 0:
@@ -363,7 +363,7 @@ fn leaveBlock(block_t md.BLOCKTYPE, detail_p Ptr[void], userdata Ptr[void]) -> i
                 title := heading_title(htmlContent)
                 level := int(detail.level)
                 if level <= 2:
-                    navItems += {level=level, id=id, html=title}
+                    navItems += {level: level, id: id, html: title}
                 out += '<h%{level} id="%{id}"><a class="anchor" href="#%{id}" aria-hidden="true" tabindex="-1">#</a>%{title}</h%{level}>\n'
 
             resetState()
@@ -411,7 +411,7 @@ fn enterSpan(span_t md.SPANTYPE, detail_p Ptr[void], userdata Ptr[void]) -> i32:
             title := get_attr_text(detail.title)
 
             if parsing_toc:
-                tocLinks += {href=href, title=title, text=''}
+                tocLinks += {href: href, title: title, text: ''}
                 textContent = ''
                 bufContent = true
                 return 0
@@ -640,7 +640,7 @@ fn gen_mods_content(cur_dir str, mods []ModulePair) -> !str:
                         index_entries[entry_id].children += base_stmt
                         continue
 
-                    index_entries += {stmt=stmt, name=decl.name.name()}
+                    index_entries += {stmt: stmt, name: decl.name.name()}
 
                 case .const_decl |decl|:
                     if decl.hidden:
@@ -651,7 +651,7 @@ fn gen_mods_content(cur_dir str, mods []ModulePair) -> !str:
                             panic('Missing type entry. %{parent.name()}')
                         index_entries[entry_id].children += base_stmt
                         continue
-                    index_entries += {stmt=stmt, name=decl.name.name()}
+                    index_entries += {stmt: stmt, name: decl.name.name()}
 
                 case .global_decl |decl|:
                     if decl.parent |parent|:
@@ -660,7 +660,7 @@ fn gen_mods_content(cur_dir str, mods []ModulePair) -> !str:
                             panic('Missing type entry. %{parent.name()}')
                         index_entries[entry_id].children += base_stmt
                         continue
-                    index_entries += {stmt=stmt, name=decl.name.name()}
+                    index_entries += {stmt: stmt, name: decl.name.name()}
 
                 case .type_alias_decl |decl|:
                     if decl.parent |parent|:
@@ -669,36 +669,36 @@ fn gen_mods_content(cur_dir str, mods []ModulePair) -> !str:
                             panic('Missing type entry. %{parent.name()}')
                         index_entries[entry_id].children += base_stmt
                         continue
-                    index_entries += {stmt=stmt, name=decl.name.name()}
+                    index_entries += {stmt: stmt, name: decl.name.name()}
 
                 case .cunion_decl |decl|:
                     entry_id := index_entries.len()
-                    index_entries += {stmt=stmt, name=decl.name.name()}
+                    index_entries += {stmt: stmt, name: decl.name.name()}
                     type_to_entry[decl.name.name()] = entry_id
 
                 case .type_const_decl |decl|:
                     entry_id := index_entries.len()
-                    index_entries += {stmt=stmt, name=decl.name.name()}
+                    index_entries += {stmt: stmt, name: decl.name.name()}
                     type_to_entry[decl.name.name()] = entry_id
 
                 case .enum_decl |decl|:
                     entry_id := index_entries.len()
-                    index_entries += {stmt=stmt, name=decl.name.name()}
+                    index_entries += {stmt: stmt, name: decl.name.name()}
                     type_to_entry[decl.name.name()] = entry_id
 
                 case .trait_decl |decl|:
                     entry_id := index_entries.len()
-                    index_entries += {stmt=stmt, name=decl.name.name()}
+                    index_entries += {stmt: stmt, name: decl.name.name()}
                     type_to_entry[decl.name.name()] = entry_id
 
                 case .custom_type_decl |decl|:
                     entry_id := index_entries.len()
-                    index_entries += {stmt=stmt, name=decl.name.name()}
+                    index_entries += {stmt: stmt, name: decl.name.name()}
                     type_to_entry[decl.name.name()] = entry_id
 
                 case .struct_decl |decl|:
                     entry_id := index_entries.len()
-                    index_entries += {stmt=stmt, name=decl.name.name()}
+                    index_entries += {stmt: stmt, name: decl.name.name()}
                     type_to_entry[decl.name.name()] = entry_id
 
                 else:
@@ -781,35 +781,35 @@ fn gen_mods_content(cur_dir str, mods []ModulePair) -> !str:
 
 fn gen_api_docs(version str) -> !void:
     core_mods := []ModulePair{
-        {path='../src/builtins/core.cy', section='core'},
-        {path='../src/builtins/c.cy', section='c'},
-        {path='../src/builtins/cy.cy', section='cy'},
-        {path='../src/builtins/meta.cy', section='meta'},
+        {path: '../src/builtins/core.cy', section: 'core'},
+        {path: '../src/builtins/c.cy', section: 'c'},
+        {path: '../src/builtins/cy.cy', section: 'cy'},
+        {path: '../src/builtins/meta.cy', section: 'meta'},
     }
 
     std_mods := []ModulePair{
-        {path='../src/std/cli.cy', section='cli'},
-        {path='../src/std/libc.cy', section='libc'},
-        {path='../src/std/io.cy', section='io'},
-        {path='../src/std/json.cy', section='json'},
-        {path='../src/std/math.cy', section='math'},
-        {path='../src/std/os.cy', section='os'},
-        {path='../src/std/peg.cy', section='peg'},
-        {path='../src/std/regex.cy', section='regex'},
-        {path='../src/std/time.cy', section='time'},
-        {path='../src/std/test.cy', section='test'},
-        {path='../src/std/toon.cy', section='toon'},
-        {path='../src/std/path.cy', section='path'},
-        {path='../src/std/random.cy', section='random'},
-        {path='../src/std/retry.cy', section='retry'},
-        {path='../src/std/encoding.cy', section='encoding'},
-        {path='../src/std/hash.cy', section='hash'},
-        {path='../src/std/url.cy', section='url'},
-        {path='../src/std/term.cy', section='term'},
-        {path='../src/std/glob.cy', section='glob'},
-        {path='../src/std/csv.cy', section='csv'},
-        {path='../src/std/binary.cy', section='binary'},
-        {path='../src/std/compress.cy', section='compress'},
+        {path: '../src/std/cli.cy', section: 'cli'},
+        {path: '../src/std/libc.cy', section: 'libc'},
+        {path: '../src/std/io.cy', section: 'io'},
+        {path: '../src/std/json.cy', section: 'json'},
+        {path: '../src/std/math.cy', section: 'math'},
+        {path: '../src/std/os.cy', section: 'os'},
+        {path: '../src/std/peg.cy', section: 'peg'},
+        {path: '../src/std/regex.cy', section: 'regex'},
+        {path: '../src/std/time.cy', section: 'time'},
+        {path: '../src/std/test.cy', section: 'test'},
+        {path: '../src/std/toon.cy', section: 'toon'},
+        {path: '../src/std/path.cy', section: 'path'},
+        {path: '../src/std/random.cy', section: 'random'},
+        {path: '../src/std/retry.cy', section: 'retry'},
+        {path: '../src/std/encoding.cy', section: 'encoding'},
+        {path: '../src/std/hash.cy', section: 'hash'},
+        {path: '../src/std/url.cy', section: 'url'},
+        {path: '../src/std/term.cy', section: 'term'},
+        {path: '../src/std/glob.cy', section: 'glob'},
+        {path: '../src/std/csv.cy', section: 'csv'},
+        {path: '../src/std/binary.cy', section: 'binary'},
+        {path: '../src/std/compress.cy', section: 'compress'},
     }
 
     cur_dir := path.dir(meta.mod_uri())

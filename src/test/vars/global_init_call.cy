@@ -70,7 +70,7 @@ type Square:
 fn (&Square) area() -> int:
     return self.side * scale
 fn make_area() -> int:
-    var shape ^Dyn[Shape] = ^Square{side=2}
+    var shape ^Dyn[Shape] = ^Square{side: 2}
     return shape.area()
 global area int = make_area()
 t.eq(6, area)

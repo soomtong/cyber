@@ -26,7 +26,7 @@ fn query(re &regex.Regex, line str, n int, terminal bool) -> bool:
     matches := []regex.Match{}
     for all |c|:
         matches += c.get(0).?
-    print('%{n.fmt(.dec, {width=4})}: %{mark(line, matches, terminal)}')
+    print('%{n.fmt(.dec, {width: 4})}: %{mark(line, matches, terminal)}')
     names := re.capture_names()
     if names.len() == 1:
         return true

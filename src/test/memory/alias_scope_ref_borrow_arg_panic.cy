@@ -11,7 +11,7 @@ fn len_after(hr &^H, h2 ^H) -> int:
     h2.xs = {'zz'}
     return r.len()
 
-h := ^H{xs={'a'.repeat(30)}}
+h := ^H{xs: {'a'.repeat(30)}}
 print(len_after(&h, h))
 
 --cytest: panic

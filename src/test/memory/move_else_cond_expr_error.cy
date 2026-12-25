@@ -8,7 +8,7 @@ fn take(r R) -> int:
     return r.id
 
 fn run(i int, j int):
-    a := R{id=1}
+    a := R{id: 1}
     if i == 5:
         pass
     else (if (j == 0) take(a) else 0) == 7:

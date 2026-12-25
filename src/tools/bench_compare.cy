@@ -37,25 +37,25 @@ fn (&Bench) matches(name str) -> bool:
     return self.name == name or self.name.starts_with(name + '/')
 
 const Benches = [_]Bench{
-    {name='fib/fib', compute=true},
-    {name='for/for', compute=true},
-    {name='heap/heap', compute=true},
-    {name='struct/particles', compute=true},
-    {name='float/nbody', compute=true},
-    {name='branch/collatz', compute=true},
-    {name='trait/shapes', compute=true},
-    {name='call/closure', compute=true},
-    {name='fiber/fiber'},
-    {name='text/lines'},
-    {name='map/count'},
-    {name='sort/records'},
-    {name='json/roundtrip'},
-    {name='regex/log'},
-    {name='file/filter'},
-    {name='string/build'},
-    {name='string/append'},
-    {name='string/index'},
-    {name='string/index_rare'},
+    {name: 'fib/fib', compute: true},
+    {name: 'for/for', compute: true},
+    {name: 'heap/heap', compute: true},
+    {name: 'struct/particles', compute: true},
+    {name: 'float/nbody', compute: true},
+    {name: 'branch/collatz', compute: true},
+    {name: 'trait/shapes', compute: true},
+    {name: 'call/closure', compute: true},
+    {name: 'fiber/fiber'},
+    {name: 'text/lines'},
+    {name: 'map/count'},
+    {name: 'sort/records'},
+    {name: 'json/roundtrip'},
+    {name: 'regex/log'},
+    {name: 'file/filter'},
+    {name: 'string/build'},
+    {name: 'string/append'},
+    {name: 'string/index'},
+    {name: 'string/index_rare'},
 }
 
 type Runtime:
@@ -133,9 +133,9 @@ fn run(cmd []str) -> Output:
         else:
             result += line
     return Output{
-        first = first ?else fail('`%{cmd.join(' ')}` printed no `time: `.'),
-        best = best,
-        result = result.join('\n'),
+        first: first ?else fail('`%{cmd.join(' ')}` printed no `time: `.'),
+        best: best,
+        result: result.join('\n'),
     }
 
 -- The first line that a program prints, `none` when it does not run or prints nothing. LuaJIT and Lua differ in the
@@ -149,12 +149,12 @@ fn first_line(cmd []str) -> ?str:
 
 fn find_runtimes(cyber str) -> []Runtime:
     all := []Runtime{
-        {name='Cyber', cmd={cyber}, ext='cy'},
-        {name='Python', cmd={'python3'}, ext='py'},
-        {name='Lua', cmd={'lua'}, ext='lua'},
-        {name='LuaJIT, JIT off', cmd={'luajit', '-joff'}, ext='lua'},
-        {name='LuaJIT', cmd={'luajit'}, ext='lua'},
-        {name='Node', cmd={'node'}, ext='js'},
+        {name: 'Cyber', cmd: {cyber}, ext: 'cy'},
+        {name: 'Python', cmd: {'python3'}, ext: 'py'},
+        {name: 'Lua', cmd: {'lua'}, ext: 'lua'},
+        {name: 'LuaJIT, JIT off', cmd: {'luajit', '-joff'}, ext: 'lua'},
+        {name: 'LuaJIT', cmd: {'luajit'}, ext: 'lua'},
+        {name: 'Node', cmd: {'node'}, ext: 'js'},
     }
     found := []Runtime{}
     for all |&&rt|:
@@ -172,7 +172,7 @@ fn find_runtimes(cyber str) -> []Runtime:
     return found
 
 fn ms(x float) -> str:
-    return if (x < 10) x.fmt({places=2}) else x.fmt({places=1})
+    return if (x < 10) x.fmt({places: 2}) else x.fmt({places: 1})
 
 type Row:
     bench Bench
@@ -237,7 +237,7 @@ fn print_table(rows &[]Row, runtimes &[]Runtime, limit float):
                 n := float(counts[i])
                 f := math.exp(first_logs[i] / n)
                 b := math.exp(best_logs[i] / n)
-                ratios := 'first run %{f.fmt({places=2})}, fastest run %{b.fmt({places=2})}'
+                ratios := 'first run %{f.fmt({places: 2})}, fastest run %{b.fmt({places: 2})}'
                 print('- %{name}: %{ratios} (%{counts[i]} benches)')
 
     print('')
@@ -289,7 +289,7 @@ fn main():
         samples := [][]Sample{}
         for 0..runtimes.len():
             samples += []Sample{}
-        rows += Row{bench=b, samples=samples}
+        rows += Row{bench: b, samples: samples}
 
     -- Find a bad path before the measurements, not after them.
     if cfg.tsv != '':
@@ -325,7 +325,7 @@ fn main():
             fastest_probe = min(fastest_probe, min(before, after))
             for outs |i, out|:
                 if out |o|:
-                    row.samples[i] += Sample{first=o.first, best=o.best, probe=slowest}
+                    row.samples[i] += Sample{first: o.first, best: o.best, probe: slowest}
         if !pending:
             break
         eprint('round %{round + 1}: probe %{ms(fastest_probe)} ms')

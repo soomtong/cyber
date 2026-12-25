@@ -6,7 +6,7 @@ type Big:
     n int
 
 fn mk(n int) -> Big:
-    b := Big{a=undef, n=n}
+    b := Big{a: undef, n: n}
     for 0..3000 |i|:
         b.a[i] = i
     return b

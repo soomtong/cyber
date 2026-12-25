@@ -6,7 +6,7 @@ type M:
 fn first(scope n &M) -> scope &str:
     return &n.xs[0]
 
-m := ^M{xs={'a'.repeat(30)}}
+m := ^M{xs: {'a'.repeat(30)}}
 h2 := m
 r := first(m)
 h2.xs = {'zz'}

@@ -13,12 +13,12 @@ fn (&Res) @deinit():
 if true:
     a := Array[Res]{}
     for 0..9 |i|:
-        a.append(Res{name='r%{i}'})
+        a.append(Res{name: 'r%{i}'})
     -- The capacity grew at 8 (4 -> 8 -> 16) without destructing the moved elements.
     test.eq(0, deinits)
     test.eq(9, a.len())
-    a.insert(0, Res{name='first'})
-    a.insert(5, Res{name='middle'})
+    a.insert(0, Res{name: 'first'})
+    a.insert(5, Res{name: 'middle'})
     test.eq(0, deinits)
     test.eq(11, a.len())
 test.eq(11, deinits)
@@ -27,7 +27,7 @@ test.eq(11, deinits)
 deinits = 0
 if true:
     a := Array[Res]{}
-    r := Res{name='x'}
+    r := Res{name: 'x'}
     a.append(r)
     test.eq('x', r.name)
     a.append(move r)

@@ -46,7 +46,7 @@ fn (&&Graph) id(name str) -> int:
 -- Reads the edges of `text`. Blank lines and lines from `#` on are left out.
 fn parse(text str) -> !Graph:
     edge := regex.compile(`^\s*([\w.]+)\s*-\s*([\w.]+)\s+(\d+)\s*$`)!
-    var g Graph = {names={}, ids={}, edges={}}
+    var g Graph = {names: {}, ids: {}, edges: {}}
     for text.split('\n') |i, line|:
         body := line[..(line.index('#') ?else line.len())]
         if body.trim().len() == 0:
@@ -54,7 +54,7 @@ fn parse(text str) -> !Graph:
         c := edge.captures(body) ?else:
             eprint('Line %{i + 1}: expected `a - b weight`, found `%{line}`.')
             return error.InvalidArgument
-        g.edges += Edge{a=g.id(c[1]), b=g.id(c[2]), weight=int.parse(c[3])!}
+        g.edges += Edge{a: g.id(c[1]), b: g.id(c[2]), weight: int.parse(c[3])!}
     return g
 
 -- Disjoint groups of the numbers `0..n`, each named by its root.
@@ -63,7 +63,7 @@ type UnionFind:
     size   []int
 
 fn UnionFind::new(n int) -> UnionFind:
-    var uf UnionFind = {parent=[]int(n, 0), size=[]int(n, 1)}
+    var uf UnionFind = {parent: []int(n, 0), size: []int(n, 1)}
     for 0..n |i|:
         uf.parent[i] = i
     return uf
@@ -111,7 +111,7 @@ fn (&Graph) prim() -> []Edge:
     var edges_of [][]Edge = [][]Edge(n, {})
     for self.edges |e|:
         edges_of[e.a] += e
-        edges_of[e.b] += Edge{a=e.b, b=e.a, weight=e.weight}
+        edges_of[e.b] += Edge{a: e.b, b: e.a, weight: e.weight}
     in_tree := []bool(n, false)
     var tree []Edge = {}
     -- Each node that no tree has reached yet starts a new one.
@@ -121,7 +121,7 @@ fn (&Graph) prim() -> []Edge:
         in_tree[start] = true
         queue := Heap[Candidate]{}
         for edges_of[start] |e|:
-            queue.push({weight=e.weight, edge=e})
+            queue.push({weight: e.weight, edge: e})
         while queue.pop() |c|:
             if in_tree[c.edge.b]:
                 continue
@@ -129,7 +129,7 @@ fn (&Graph) prim() -> []Edge:
             tree += c.edge
             for edges_of[c.edge.b] |e|:
                 if !in_tree[e.b]:
-                    queue.push({weight=e.weight, edge=e})
+                    queue.push({weight: e.weight, edge: e})
     return tree
 
 fn total(tree []Edge) -> int:

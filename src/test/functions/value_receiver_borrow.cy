@@ -14,7 +14,7 @@ fn f(p &P) -> str:
 fn f2(p &&P) -> str:
     return p.val()
 
-q := P{x=3, s='a'}
+q := P{x: 3, s: 'a'}
 test.eq('3a', f(&q))
 test.eq('3a', f2(&&q))
 

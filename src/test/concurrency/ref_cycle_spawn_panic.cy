@@ -2,8 +2,8 @@ type Node:
     next ?^Node
 
 fn make() -> int:
-    a := ^Node{next=none}
-    b := ^Node{next=a}
+    a := ^Node{next: none}
+    b := ^Node{next: a}
     a.next = b
     return 7
 

@@ -45,7 +45,7 @@ type Named:
     name str
 
 var recs [..2]Named = {}
-recs.append({name='r'})
+recs.append({name: 'r'})
 recs2 := recs
 recs[0].name = 's'
 test.eq('r', recs2[0].name)
@@ -53,7 +53,7 @@ test.eq('r', recs2[0].name)
 -- Printing shows the elements up to the length.
 test.eq('{\'a\', \'bc\'}', '%{names2}')
 test.eq('{}', '%{empty2}')
-test.eq('{Named{name=\'r\'}}', '%{recs2}')
+test.eq('{Named{name: \'r\'}}', '%{recs2}')
 nums := [..4]int{1, 2}
 test.eq('{1, 2}', '%{nums}')
 

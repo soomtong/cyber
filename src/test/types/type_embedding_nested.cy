@@ -20,7 +20,7 @@ type Other:
 type H:
     m use Mid
 
-h := H{m=Mid{k=1, b=Base{a=3}}}
+h := H{m: Mid{k: 1, b: Base{a: 3}}}
 test.eq(3, h.a)
 test.eq(6, h.twice())
 test.eq(1, h.key())
@@ -42,7 +42,7 @@ type H2:
     m use Mid
     o use Other
 
-h2 := H2{m=Mid{k=1, b=Base{a=3}}, o=Other{a=100}}
+h2 := H2{m: Mid{k: 1, b: Base{a: 3}}, o: Other{a: 100}}
 test.eq(100, h2.a)
 test.eq(6, h2.twice())
 
@@ -50,7 +50,7 @@ test.eq(6, h2.twice())
 type Top:
     h use H
 
-top := Top{h=h}
+top := Top{h: h}
 test.eq(7, top.a)
 top.a = 8
 test.eq(16, top.twice())

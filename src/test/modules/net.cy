@@ -49,7 +49,7 @@ t.eq(error.AddressInUse, net.listen('127.0.0.1', server.port()).unwrap_error())
 t.eq(error.InvalidArgument, net.resolve('').unwrap_error())
 t.eq(error.InvalidArgument, net.connect('a\x00b', 80).unwrap_error())
 -- A time limit beyond what `poll` takes in one wait.
-t.eq(error.ConnectionRefused, net.connect('127.0.0.1', closed_port, {timeout=time.seconds(3000000)}).unwrap_error())
+t.eq(error.ConnectionRefused, net.connect('127.0.0.1', closed_port, {timeout: time.seconds(3000000)}).unwrap_error())
 
 -- A listener and a connection move to another thread, which gets its own handle to the socket.
 fn echo_once(l net.Listener) -> !int:
@@ -85,23 +85,23 @@ _ = l5.accept()!
 l5.set_timeout(none)!
 
 -- Hosts and ports.
-t.eq(net.HostPort{host='example.com', port=43}, net.split_host_port('example.com:43')!)
-t.eq(net.HostPort{host='::1', port=8080}, net.split_host_port('[::1]:8080')!)
-t.eq(net.HostPort{host='', port=80}, net.split_host_port(':80')!)
+t.eq(net.HostPort{host: 'example.com', port: 43}, net.split_host_port('example.com:43')!)
+t.eq(net.HostPort{host: '::1', port: 8080}, net.split_host_port('[::1]:8080')!)
+t.eq(net.HostPort{host: '', port: 80}, net.split_host_port(':80')!)
 -- A host in brackets may be any host, as in Go; leading zeros are kept out of the number.
-t.eq(net.HostPort{host='example.com', port=22}, net.split_host_port('[example.com]:22')!)
-t.eq(net.HostPort{host='', port=80}, net.split_host_port('[]:80')!)
-t.eq(net.HostPort{host='h', port=80}, net.split_host_port('h:0080')!)
-t.eq(net.HostPort{host='fe80::1%eth0', port=80}, net.split_host_port('[fe80::1%eth0]:80')!)
+t.eq(net.HostPort{host: 'example.com', port: 22}, net.split_host_port('[example.com]:22')!)
+t.eq(net.HostPort{host: '', port: 80}, net.split_host_port('[]:80')!)
+t.eq(net.HostPort{host: 'h', port: 80}, net.split_host_port('h:0080')!)
+t.eq(net.HostPort{host: 'fe80::1%eth0', port: 80}, net.split_host_port('[fe80::1%eth0]:80')!)
 for {'', 'example.com', '::1', '::1:80', '[::1]', '[::1]x', 'a]:1', '[::1[]:80', '[a:[b]:80', 'h:', '[::1]:', 'h:+1',
         'h:-1', 'h:65536', 'h:x', 'h:8_0', 'h: 80', '[::1', 'h:000000000000000000000065536'} |bad|:
     t.eq(error.InvalidArgument, net.split_host_port(bad).unwrap_error())
-t.eq(net.HostPort{host='whois.arin.net', port=43}, net.split_host_port('whois.arin.net', 43)!)
-t.eq(net.HostPort{host='rwhois.he.net', port=4321}, net.split_host_port('rwhois.he.net:4321', 43)!)
-t.eq(net.HostPort{host='2001:db8::1', port=43}, net.split_host_port('2001:db8::1', 43)!)
-t.eq(net.HostPort{host='::1', port=43}, net.split_host_port('[::1]', 43)!)
+t.eq(net.HostPort{host: 'whois.arin.net', port: 43}, net.split_host_port('whois.arin.net', 43)!)
+t.eq(net.HostPort{host: 'rwhois.he.net', port: 4321}, net.split_host_port('rwhois.he.net:4321', 43)!)
+t.eq(net.HostPort{host: '2001:db8::1', port: 43}, net.split_host_port('2001:db8::1', 43)!)
+t.eq(net.HostPort{host: '::1', port: 43}, net.split_host_port('[::1]', 43)!)
 t.eq(error.InvalidArgument, net.split_host_port('h', 70000).unwrap_error())
-t.eq(net.HostPort{host='fe80::1%eth0', port=43}, net.split_host_port('fe80::1%eth0', 43)!)
+t.eq(net.HostPort{host: 'fe80::1%eth0', port: 43}, net.split_host_port('fe80::1%eth0', 43)!)
 for {'::', '::1', '1::', '2001:db8::1', '1:2:3:4:5:6:7:8', '::ffff:192.0.2.1', '64:ff9b::1.2.3.4'} |ip|:
     t.eq(ip, net.split_host_port(ip, 43)!.host)
 -- Text with more than one colon that is no IPv6 address, such as a web address, and an empty text.
@@ -117,6 +117,6 @@ time.sleep(time.millis(50))
 _ = l6.accept()!
 t.eq(error.TimedOut, l6.accept().unwrap_error())
 t.eq('[::1]:8080', net.join_host_port('::1', 8080))
-t.eq('example.com:43', str(net.HostPort{host='example.com', port=43}))
+t.eq('example.com:43', str(net.HostPort{host: 'example.com', port: 43}))
 
 --cytest: pass

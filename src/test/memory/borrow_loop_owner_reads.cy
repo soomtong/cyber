@@ -37,7 +37,7 @@ fn longest(scope xs &[]str) -> scope ?&str:
             best = x
     return best
 
-p := P{name='p', items={It{name='a', tags={'x', 'yyy'}}, It{name='a', tags={'z'.repeat(20)}}}}
+p := P{name: 'p', items: {It{name: 'a', tags: {'x', 'yyy'}}, It{name: 'a', tags: {'z'.repeat(20)}}}}
 t.eq(p.same_runs(), 1)
 t.eq(p.longest_name().*, 'p')
 ws := []str{'a', 'bbb', 'cc'}

@@ -18,7 +18,7 @@ fn ok(out &int):
 fn ret_val() -> !int:
     total := 0
     scope |s|:
-        r := Res{id = 1}
+        r := Res{id: 1}
         s.start(ok, {&total})
         s.start(ok, {&total})
         return total * 10
@@ -31,7 +31,7 @@ fn nested(log ^ArrayStore[str]) -> !int:
     scope |a|:
         a.start(ok, {&total})
         scope |b|:
-            r := Res{id = 2}
+            r := Res{id: 2}
             b.start(fails, {error.Inner})
             return 1
     return 2

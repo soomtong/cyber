@@ -12,13 +12,13 @@ fn (&&Q) @deinit():
         armed = false
         g.?.xs = {}
 fn new() -> ^H:
-    h := ^H{xs={}}
+    h := ^H{xs: {}}
     for 0..64 |i|: h.xs.append(i)
     g = h
     return h
 h := new()
 fn qn(q ^Q) -> int: return q.n
-fn pick(scope h ^H) -> scope &int: return &h.xs[qn(^Q{n=1})]
+fn pick(scope h ^H) -> scope &int: return &h.xs[qn(^Q{n: 1})]
 armed = true
 r := pick(h)
 print(r.*)

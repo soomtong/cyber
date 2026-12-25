@@ -3,7 +3,7 @@ use test
 type A:
     a ^int
 
-a := ^A{a=^123}
+a := ^A{a: ^123}
 
 -- Since ref is an rvalue, need to own the ref (+1 rc).
 foo(a.a, a)

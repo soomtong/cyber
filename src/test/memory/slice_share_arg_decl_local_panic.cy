@@ -3,12 +3,12 @@ type It:
     s str
 
 fn put(a &&It) -> int:
-    a.* = It{s='new'.concat('!')}
+    a.* = It{s: 'new'.concat('!')}
     print('put')
     return 0
 
 fn main():
-    xs := []It{It{s='a'.concat('!')}, It{s='b'.concat('!')}}
+    xs := []It{It{s: 'a'.concat('!')}, It{s: 'b'.concat('!')}}
     ys := xs
     o := &ys[0]
     v := put(&&xs[0])

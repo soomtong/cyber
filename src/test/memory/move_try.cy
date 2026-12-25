@@ -25,11 +25,11 @@ fn may(ok bool) -> !int:
     return 1
 
 fn run(n int):
-    a := R{id=1}
-    b := R{id=2}
-    c := R{id=3}
+    a := R{id: 1}
+    b := R{id: 2}
+    c := R{id: 3}
     try:
-        k := R{id=9}
+        k := R{id: 9}
         _ = may(n != 0)!
         take(a)
         _ = may(n != 1)!
@@ -43,8 +43,8 @@ fn run(n int):
 
 -- Each way moves another local.
 fn run2(n int):
-    a := R{id=1}
-    b := R{id=2}
+    a := R{id: 1}
+    b := R{id: 2}
     try:
         _ = may(n != 0)!
         take(a)
@@ -55,7 +55,7 @@ fn run2(n int):
 
 -- In a loop: the body leaves the loop after the move, the `else` block returns.
 fn run3(n int):
-    a := R{id=1}
+    a := R{id: 1}
     for 0..3 |i|:
         try:
             _ = may(n != i)!
@@ -69,8 +69,8 @@ fn run3(n int):
 
 -- A `!` that fails in an argument after a moved argument, and a failing `!` of the `else` block of an inner `try`.
 fn run4(n int):
-    a := R{id=1}
-    b := R{id=2}
+    a := R{id: 1}
+    b := R{id: 2}
     try:
         take2(a, may(n != 0)!)
         try:

@@ -9,8 +9,8 @@ fn (&&Foo) grow():
 type Holder:
     r &&Foo
 
-f := Foo{xs={1, 2, 3}}
-h := Holder{r=&&f}
+f := Foo{xs: {1, 2, 3}}
+h := Holder{r: &&f}
 s := &f.xs[0]
 h.r.grow()
 print(s.*)

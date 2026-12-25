@@ -12,7 +12,7 @@ type Box:
 fn (&&Box) push(x int):
     self.xs += x
 
-b := Box{xs={1, 2, 3}}
+b := Box{xs: {1, 2, 3}}
 first := &b.xs[0]
 b.push_twice(4)
 print(first.*)

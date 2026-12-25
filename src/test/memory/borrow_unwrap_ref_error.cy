@@ -3,8 +3,8 @@ type H:
     xs []int
     next ?^H
 
-h := ^H{xs={7, 8}, next=none}
-h.next = ^H{xs={10}, next=none}
+h := ^H{xs: {7, 8}, next: none}
+h.next = ^H{xs: {10}, next: none}
 g := &h.next.?.xs[0]
 h.next = none
 print(g.*)

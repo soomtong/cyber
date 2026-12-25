@@ -45,7 +45,7 @@ fn parse_table(name str, text str) -> Table:
     for lines[1..] |i, line|:
         if line.len() != lines[0].len():
             fail('%{name}: row %{i + 1} has %{line.len()} fields, the header has %{lines[0].len()}.')
-    return {name=name, cols=lines[0], rows=lines[1..]}
+    return {name: name, cols: lines[0], rows: lines[1..]}
 
 fn read_table(file str) -> Table:
     text := os.read_file(file) !else |err|:
@@ -67,7 +67,7 @@ fn join(a &Table, a_col str, b &Table, b_col str, keep_left bool) -> Table:
         matches.get_or_put(row[b_key], {}).append(i)
 
     -- The key of `b` is left out: it is the same as that of `a`. A name that both have gets the name of its table.
-    res := Table{name='the joined table', cols=a.cols, rows={}}
+    res := Table{name: 'the joined table', cols: a.cols, rows: {}}
     for b.cols |i, name|:
         if i == b_key:
             continue
@@ -96,10 +96,10 @@ type Decimal:
     places int = 0
 
 fn parse_decimal(text str) -> ?Decimal:
-    parts := text.split_once('.') ?else {before=text, after=''}
+    parts := text.split_once('.') ?else {before: text, after: ''}
     units := int.parse(parts.before + parts.after) !else return none
     if parts.after.len() > 18: return none
-    return Decimal{units=units, places=parts.after.len()}
+    return Decimal{units: units, places: parts.after.len()}
 
 -- `none` when an `int` has no room for the units.
 fn (&Decimal) scaled(places int) -> ?int:
@@ -110,7 +110,7 @@ fn (&Decimal) add(o Decimal) -> ?Decimal:
     a := self.scaled(places) ?else return none
     b := o.scaled(places) ?else return none
     units := a.checked_add(b) ?else return none
-    return Decimal{units=units, places=places}
+    return Decimal{units: units, places: places}
 
 fn (&Decimal) text() -> str:
     if self.places == 0:
@@ -147,7 +147,7 @@ fn group_by(t &Table, by []str, sum []str) -> Table:
             key += row[i]
         at := places.get_or_put(csv.format_row(key), groups.len()).*
         if at == groups.len():
-            groups += Group{key=key, sums=[]Decimal(sum.len(), {}), counts=[]int(sum.len(), 0)}
+            groups += Group{key: key, sums: []Decimal(sum.len(), {}), counts: []int(sum.len(), 0)}
         g := &groups[at]
         g.n += 1
         for sum_at |j, i|:
@@ -157,13 +157,13 @@ fn group_by(t &Table, by []str, sum []str) -> Table:
             g.sums[j] = g.sums[j].add(n) ?else fail('The sum of the column `%{sum[j]}` does not fit in 64 bits.')
             g.counts[j] += 1
 
-    res := Table{name='the groups', cols=by + {'rows'}, rows={}}
+    res := Table{name: 'the groups', cols: by + {'rows'}, rows: {}}
     for sum |name|:
         res.cols += {'sum(%{name})', 'avg(%{name})'}
     for groups |g|:
         row := g.key + {str(g.n)}
         for g.sums |j, s|:
-            avg := if (g.counts[j] == 0) '' else (s.float() / float(g.counts[j])).fmt({places=s.places + 2})
+            avg := if (g.counts[j] == 0) '' else (s.float() / float(g.counts[j])).fmt({places: s.places + 2})
             row += {if (g.counts[j] == 0) '' else str(s), avg}
         res.rows += row
     return res
@@ -188,7 +188,7 @@ fn main() -> !void:
     if files.len() != 2 or on == '':
         eprint('Give two files and `-on=column` or `-on=column:column`.')
         os.exit(2)
-    keys := on.split_once(':') ?else {before=on, after=on}
+    keys := on.split_once(':') ?else {before: on, after: on}
     if args.contains('sum') and !args.contains('by'):
         eprint('`-sum=` needs the columns of the groups: `-by=column,...`.')
         os.exit(2)

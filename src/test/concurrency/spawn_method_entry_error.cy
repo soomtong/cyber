@@ -4,7 +4,7 @@ type J:
 fn (&J) w() -> int:
     return self.n
 
-j := J{n = 1}
+j := J{n: 1}
 x := spawn j.w()
 
 --cytest: error

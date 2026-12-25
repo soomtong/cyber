@@ -17,7 +17,7 @@ fn (&Sq) area() -> int:
 type Box[T Any]:
     v ^T
 
-""" + src, {persist_main=true})
+""" + src, {persist_main: true})
     if res.code == cy.Success:
         return 'ok'
     summary := vm.compile_error_summary()
@@ -48,7 +48,7 @@ test.eq(trait_s.replace('%', 'held by `[]Shape`') + '.', field('Map[str, []Shape
 test.eq(any_s.replace('%', 'held by `[]Any`'), field('^[]Any'))
 
 -- This used to crash the compiler.
-test.eq(trait_s.replace('%', 'held by `[]Shape`') + '.', run('xs := []Shape{Sq{w=1}}'))
+test.eq(trait_s.replace('%', 'held by `[]Shape`') + '.', run('xs := []Shape{Sq{w: 1}}'))
 
 -- Pointers. `Dyn[Shape]` is what a trait reference points to.
 test.eq(any_s.replace('%', 'the target of a reference'), field('^Any'))
@@ -70,10 +70,10 @@ test.eq('CompileError: The trait `Many` is not the type of a value. It cannot be
 
 -- A session reports the same input the same way each time, and goes on with the next one.
 vm := cy.VM()
-_ = vm.eval('eval', 'type Plain trait:\n    fn n() -> int\na := 1', {persist_main=true})
+_ = vm.eval('eval', 'type Plain trait:\n    fn n() -> int\na := 1', {persist_main: true})
 for {'fn g(x []Plain) -> int:\n    return 3', 'fn g(x []Plain) -> int:\n    return 3', 'fn Plain::mk(x []Plain) -> int:\n    return 3'} |src|:
-    test.eq(cy.ErrorCompile, vm.eval('eval', src, {persist_main=true}).code)
+    test.eq(cy.ErrorCompile, vm.eval('eval', src, {persist_main: true}).code)
     test.eq(true, vm.compile_error_summary().starts_with('CompileError: The trait `Plain` is not the type of a value. It cannot be held by `[]Plain`.'))
-    test.eq(cy.Success, vm.eval('eval', 'a + 1', {persist_main=true}).code)
+    test.eq(cy.Success, vm.eval('eval', 'a + 1', {persist_main: true}).code)
 
 --cytest: pass

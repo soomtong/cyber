@@ -21,9 +21,9 @@ type Bar[const FN Fn2]:
 fn (&Bar[]) run() -> str:
     return FN(self.s)
 
-f := Foo[twice]{a=21}
+f := Foo[twice]{a: 21}
 test.eq(f.run(), 42)
-b := Bar[twice]{s='ab'}
+b := Bar[twice]{s: 'ab'}
 test.eq(b.run(), 'abab')
 
 --cytest: pass

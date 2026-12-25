@@ -43,7 +43,7 @@ t.eq(notRes(false)!, true)
 t.eq((notResOpt(true)!).?, false)
 
 -- `!` overload.
-z := Zero{x=0}
+z := Zero{x: 0}
 var a5 ?bool = !z
 t.eq(a5.?, true)
 

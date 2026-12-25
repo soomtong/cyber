@@ -6,7 +6,7 @@ type H:
 fn first(scope hr &^H) -> scope &str:
     return &hr.xs[0]
 
-h := ^H{xs={'a'.repeat(30)}}
+h := ^H{xs: {'a'.repeat(30)}}
 h2 := h
 r := first(&h)
 h2.xs = {'zz'}

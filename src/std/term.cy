@@ -5,8 +5,8 @@ use os
 --| use term
 --|
 --| print(term.red('error:') + ' no such file')
---| print(term.style('done', {fg=.green, bold=true}))
---| eprint(term.style('warning', {fg=.yellow}, .stderr))
+--| print(term.style('done', {fg: .green, bold: true}))
+--| eprint(term.style('warning', {fg: .yellow}, .stderr))
 --| line := '-'.repeat(term.width())
 --| ```
 --| A style is written only when the stream goes to a terminal that shows it, so the output of `cyber app.cy > out.txt`
@@ -135,31 +135,31 @@ fn paint(text str, s Style) -> str:
 
 --| Returns `text` in red when stdout shows colors, and unchanged otherwise.
 fn red(text str) -> str:
-    return style(text, {fg=.red})
+    return style(text, {fg: .red})
 
 --| Returns `text` in green when stdout shows colors, and unchanged otherwise.
 fn green(text str) -> str:
-    return style(text, {fg=.green})
+    return style(text, {fg: .green})
 
 --| Returns `text` in yellow when stdout shows colors, and unchanged otherwise.
 fn yellow(text str) -> str:
-    return style(text, {fg=.yellow})
+    return style(text, {fg: .yellow})
 
 --| Returns `text` in blue when stdout shows colors, and unchanged otherwise.
 fn blue(text str) -> str:
-    return style(text, {fg=.blue})
+    return style(text, {fg: .blue})
 
 --| Returns `text` in gray when stdout shows colors, and unchanged otherwise.
 fn gray(text str) -> str:
-    return style(text, {fg=.gray})
+    return style(text, {fg: .gray})
 
 --| Returns `text` in bold when stdout shows colors, and unchanged otherwise.
 fn bold(text str) -> str:
-    return style(text, {bold=true})
+    return style(text, {bold: true})
 
 --| Returns `text` dimmed when stdout shows colors, and unchanged otherwise.
 fn dim(text str) -> str:
-    return style(text, {dim=true})
+    return style(text, {dim: true})
 
 --| Returns `text` without its escape codes. Use it for the length of what a line shows, or for text in a log file. It
 --| removes:
@@ -216,13 +216,13 @@ fn strip(text str) -> str:
 fn size() -> ?Size:
     cols, rows := env_int('COLUMNS'), env_int('LINES')
     if cols != none and rows != none:
-        return Size{columns=cols.?, rows=rows.?}
+        return Size{columns: cols.?, rows: rows.?}
     v := size_(0)
     if v == 0:
         v = size_(1)
     if v == 0:
         return none
-    return Size{columns=cols ?else v >> 16, rows=rows ?else v && 0xffff}
+    return Size{columns: cols ?else v >> 16, rows: rows ?else v && 0xffff}
 
 --| Returns the number of columns of the terminal, for lines that fill the width. Without a terminal it is `COLUMNS`, or
 --| 80 when that is not a whole number over 0.

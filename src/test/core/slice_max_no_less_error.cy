@@ -1,7 +1,7 @@
 type P:
     x int
 
-ps := []P{{x=1}}
+ps := []P{{x: 1}}
 print(ps.max_by_key(|p| p))
 
 --cytest: error

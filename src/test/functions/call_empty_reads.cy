@@ -18,9 +18,9 @@ type V cunion:
     case a Empty
     case b [0]int
 
-global GE Empty = Empty{nothing=note()}
-global GH Holder = Holder{e=Empty{nothing=note()}}
-global GV V = V.a(Empty{nothing=note()})
+global GE Empty = Empty{nothing: note()}
+global GH Holder = Holder{e: Empty{nothing: note()}}
+global GV V = V.a(Empty{nothing: note()})
 
 fn pass_e(e Empty) -> Empty:
     note()
@@ -37,18 +37,18 @@ fn reads() -> int:
     return 1
 
 fn boxed() -> int:
-    e := Empty{nothing=note()}
+    e := Empty{nothing: note()}
     r := ^e
     return 2
 
 fn captured() -> int:
-    e := Empty{nothing=note()}
+    e := Empty{nothing: note()}
     f := fn() => e
     g := f()
     return 3
 
 fn unions() -> int:
-    v := V.a(Empty{nothing=note()})
+    v := V.a(Empty{nothing: note()})
     w := pass_v(v)
     u := pass_v(GV)
     return 4

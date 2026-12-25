@@ -81,7 +81,7 @@ fn (&R) @deinit():
 fn consume(r R):
     pass
 fn moved_before() -> !void:
-    r := R{name='r'}
+    r := R{name: 'r'}
     try:
         consume(move r)
         h(inner(true)!) !else |err|:

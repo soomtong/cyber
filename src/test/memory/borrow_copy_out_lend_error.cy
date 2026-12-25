@@ -7,7 +7,7 @@ a := Array[int]{1, 2}
 y := 5
 var r &int = &y
 if true:
-    h := H{a=&a[0], b=&y}
+    h := H{a: &a[0], b: &y}
     r = h.b
 a << 4
 print(r.*)

@@ -4,7 +4,7 @@ type W:
 
 a := ^Array[int]{1, 2, 3}
 b := a
-w := W{p=&a.*[0]}
+w := W{p: &a.*[0]}
 for 0..100 |i|:
     b.* << i
 print(w.p.*)

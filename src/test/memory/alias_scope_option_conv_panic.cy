@@ -11,7 +11,7 @@ fn conv(hh ^H, h2 ^H):
     h2.xs = {'zz'}
     print(o.?.*)
 
-h := ^H{xs={'a'.repeat(30)}}
+h := ^H{xs: {'a'.repeat(30)}}
 conv(h, h)
 
 --cytest: panic

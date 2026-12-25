@@ -1,4 +1,4 @@
-global m Map[str, int] = Map[str, int]{a=1}
+global m Map[str, int] = Map[str, int]{a: 1}
 global n Map[str, int] = m
 
 --cytest: error

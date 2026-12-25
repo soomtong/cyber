@@ -3,7 +3,7 @@ use test
 type H:
     xs []int
 
-global g ^H = ^H{xs={1, 2}}
+global g ^H = ^H{xs: {1, 2}}
 
 fn plus(xs &[]int) -> []int:
     out := xs.*
@@ -51,7 +51,7 @@ h.xs = {8}
 type P:
     a []int
     b []int
-global p ^P = ^P{a={1}, b={2}}
+global p ^P = ^P{a: {1}, b: {2}}
 fn change_b():
     p.b = {3}
 q := p

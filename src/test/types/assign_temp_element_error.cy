@@ -3,7 +3,7 @@ type T:
     v [3]int
 
 fn mk() -> T:
-    return T{v=[3]int{1, 2, 3}}
+    return T{v: [3]int{1, 2, 3}}
 
 mk().v[1] = 5
 

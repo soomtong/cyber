@@ -104,7 +104,7 @@ fn parse_line(line str) -> !Route:
         return error.BadLine
     code := int.parse(parts[2])!
     ms := int.parse(parts[3])!
-    return Route{path=parts[1], hits=1, errors=if (code >= 500) 1 else 0, worst_ms=ms}
+    return Route{path: parts[1], hits: 1, errors: if (code >= 500) 1 else 0, worst_ms: ms}
 
 fn summarize(text str) -> Report:
     by_path := Map[str, Route]{}
@@ -113,16 +113,16 @@ fn summarize(text str) -> Report:
         r := parse_line(line) !else |err|:
             skipped.append(i + 1)
             continue
-        old := by_path.get(r.path) ?else Route{path=r.path, hits=0, errors=0, worst_ms=0}
+        old := by_path.get(r.path) ?else Route{path: r.path, hits: 0, errors: 0, worst_ms: 0}
         by_path[r.path] = Route{
-            path     = r.path,
-            hits     = old.hits + 1,
-            errors   = old.errors + r.errors,
-            worst_ms = max(old.worst_ms, r.worst_ms),
+            path: r.path,
+            hits: old.hits + 1,
+            errors: old.errors + r.errors,
+            worst_ms: max(old.worst_ms, r.worst_ms),
         }
     routes := by_path.values()
     routes.sort(|a, b| a.errors > b.errors or (a.errors == b.errors and a.path < b.path))
-    return Report{routes=routes, skipped=skipped}
+    return Report{routes: routes, skipped: skipped}
 
 -- 1. Make the input. A real script starts at step 2.
 dir := os.make_temp_dir('x09-')!
@@ -412,7 +412,7 @@ use cy
 
 vm := cy.VM()
 fn turn(vm &cy.VM, src str):
-    config := cy.EvalConfig{persist_main=true}
+    config := cy.EvalConfig{persist_main: true}
     res := vm.eval('main', src, config)
     head := switch res.code:
         case 0 => 'ok'

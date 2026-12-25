@@ -1,7 +1,7 @@
 -- The same for elements that are not managed, in the middle of the arguments.
 type H:
     xs []int
-global g ^H = ^H{xs={1, 2}}
+global g ^H = ^H{xs: {1, 2}}
 fn mid(n int, a &int, m int):
     g.xs = {}
 mid(1, &g.xs.span()[1..][0], 2)

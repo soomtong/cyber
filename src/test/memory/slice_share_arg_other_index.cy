@@ -3,7 +3,7 @@ type It:
     s str
 
 fn make(s str) -> It:
-    return It{s=s.concat('!')}
+    return It{s: s.concat('!')}
 
 fn show(o &It, a &&It) -> int:
     a.* = make('new')
@@ -63,14 +63,14 @@ fn main() -> !void:
     ys := xs
     zs := []It{make('c'), make('d')}
     i := 0
-    take(Named{p=&zs[0], n=five()}, show(&ys[i + 1], &&xs[i]))
-    run(Job{id=five(), o=&ys[i + 1], a=&&xs[i]})
-    db := DB{rows={make('a'), make('b')}}
+    take(Named{p: &zs[0], n: five()}, show(&ys[i + 1], &&xs[i]))
+    run(Job{id: five(), o: &ys[i + 1], a: &&xs[i]})
+    db := DB{rows: {make('a'), make('b')}}
     snap := db.rows
     print(db.sum(&snap)!)
     -- The `int` keeps none of the borrows of the arguments.
     r := 1
-    r = both(Two{o=same(&zs[0]), a=&&xs[0]})
+    r = both(Two{o: same(&zs[0]), a: &&xs[0]})
     r += show(same(&zs[1]), &&xs[0])
     print(r)
     -- The raw pointer reads its index before the next argument.

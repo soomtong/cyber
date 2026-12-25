@@ -59,10 +59,10 @@ fn locals(c bool):
 locals(true)
 
 fn places():
-    p := Pos{x=1, y=2}
+    p := Pos{x: 1, y: 2}
     test.eq('1 2 9', three(p.x, p.step(), opt(6) ?else 9))
     test.eq('2,2 3 9', at(p, p.step(), opt(6) ?else 9))
-    n := ^Node{pos=p, n=1}
+    n := ^Node{pos: p, n: 1}
     m := n
     test.eq('1 2 9', three(n.n, bump(n), opt(6) ?else 9))
     test.eq('2 3 9', three(n.n, bump(m), opt(6) ?else 9))
@@ -95,7 +95,7 @@ type Res:
     id int
 
 fn renew(r &&^Res) -> int:
-    r.* = ^Res{id=r.id + 1}
+    r.* = ^Res{id: r.id + 1}
     return r.id
 
 fn four(a int, b int, r ^Res, c int) -> str:
@@ -103,7 +103,7 @@ fn four(a int, b int, r ^Res, c int) -> str:
 
 fn mixed():
     y := 1
-    r := ^Res{id=1}
+    r := ^Res{id: 1}
     test.eq('1 2 1 2', four(y, inc(&y), r, renew(&&r)))
     test.eq('2 3 2 3', four(y, inc(&y), r, renew(&&r)))
 mixed()
@@ -137,8 +137,8 @@ fn (&Owner) go(q ^Node) -> str:
     return three(self.p.n, bump(q), opt(5) ?else 9)
 
 fn through():
-    q := ^Node{pos=Pos{x=1, y=1}, n=1}
-    o := Owner{p=q}
+    q := ^Node{pos: Pos{x: 1, y: 1}, n: 1}
+    o := Owner{p: q}
     test.eq('1 2 9', o.go(q))
 through()
 

@@ -1,7 +1,7 @@
 type P:
     x int
 
-const C = P{x=1}
+const C = P{x: 1}
 
 fn bump(p &&P):
     p.x += 1

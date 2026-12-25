@@ -41,7 +41,7 @@ fn (&W) @deinit():
 r := FutureResolver.new(int)
 
 fn mk(name str) -> E:
-    return E{s=name + '-long-padding-padding-padding', in=Inner{id=1}}
+    return E{s: name + '-long-padding-padding-padding', in: Inner{id: 1}}
 
 fn check(fb Fiber, want int):
     test.eq(fb.resume(), .suspended)
@@ -59,7 +59,7 @@ fn two():
 check(fiber two(), 22)
 
 fn one_await(f Future[int]):
-    w := W{fut=f, in=Inner{id=1}}
+    w := W{fut: f, in: Inner{id: 1}}
     e := mk('a')
     suspend
 check(fiber one_await(r.future()), 22)
@@ -72,7 +72,7 @@ check(fiber in_list(), 22)
 type R:
     e E
 fn at_release():
-    r := ^R{e=mk('a')}
+    r := ^R{e: mk('a')}
     suspend
 check(fiber at_release(), 11)
 
@@ -102,7 +102,7 @@ fn fails() -> !void:
     return error.Oops
 fn holds(f Future[int]) -> !void:
     a := mk('a')
-    w := W{fut=f, in=Inner{id=1}}
+    w := W{fut: f, in: Inner{id: 1}}
     while:
         suspend
 fn in_scope(f Future[int]) -> !void:
@@ -124,8 +124,8 @@ fn (&Res) @deinit():
     suspend
     num_res += 100
 fn work():
-    a := ^Res{id = 1}
-    b := ^Res{id = 2}
+    a := ^Res{id: 1}
+    b := ^Res{id: 2}
 fn start():
     f := fiber work()
     _ = f.resume()
@@ -142,7 +142,7 @@ fn (&F) @deinit():
     suspend
     num_frames += 100000
 fn nest(k int):
-    e := F{id = k}
+    e := F{id: k}
     if k == 0:
         suspend
         return
@@ -176,8 +176,8 @@ fn (&G[]) @deinit():
     stop_any(self.v)
     ways += 1000
 fn way_template():
-    g := G[int]{v=1}
-    h := G[float]{v=1.0}
+    g := G[int]{v: 1}
+    h := G[float]{v: 1.0}
     suspend
 cancel_ways(fiber way_template(), 4)
 
@@ -193,7 +193,7 @@ fn (&ViaPtr) @deinit():
     p()
     ways += 1000
 fn way_ptr():
-    v := ViaPtr{id=1}
+    v := ViaPtr{id: 1}
     suspend
 cancel_ways(fiber way_ptr(), 1)
 
@@ -208,7 +208,7 @@ fn (&ViaLambda) @deinit():
     f()
     ways += 1000
 fn way_lambda():
-    v := ViaLambda{id=1}
+    v := ViaLambda{id: 1}
     suspend
 cancel_ways(fiber way_lambda(), 1)
 
@@ -225,11 +225,11 @@ fn (&StopImpl) stop() -> void:
 type ViaTrait:
     id int
 fn (&ViaTrait) @deinit():
-    var t ^Dyn[Stopper] = ^StopImpl{id=1}
+    var t ^Dyn[Stopper] = ^StopImpl{id: 1}
     t.stop()
     ways += 1000
 fn way_trait():
-    v := ViaTrait{id=1}
+    v := ViaTrait{id: 1}
     suspend
 cancel_ways(fiber way_trait(), 1)
 
@@ -245,7 +245,7 @@ fn (&ViaGen) @deinit():
     _ = g.next()
     ways += 1000
 fn way_gen():
-    v := ViaGen{id=1}
+    v := ViaGen{id: 1}
     suspend
 cancel_ways(fiber way_gen(), 1)
 
@@ -277,9 +277,9 @@ fn (&ViaScope) @deinit():
         return
     ways += 1000
 fn way_wait(f Future[int]):
-    a := ViaAny{fut=f}
-    b := ViaReady{id=1}
-    c := ViaScope{fut=f}
+    a := ViaAny{fut: f}
+    b := ViaReady{id: 1}
+    c := ViaScope{fut: f}
     suspend
 -- Nothing completes it.
 way_never := FutureResolver.new(int)

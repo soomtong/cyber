@@ -3,7 +3,7 @@
 type M:
     xs []str
 
-global G ^M = ^M{xs={'a'.repeat(30)}}
+global G ^M = ^M{xs: {'a'.repeat(30)}}
 
 fn grow() -> int:
     G.xs = {'zz'}
@@ -22,12 +22,12 @@ fn (&W) first() -> int:
 
 m := G
 c := true
-print((if (c) W{p=&m.*} else W{p=&m.*}).first())
+print((if (c) W{p: &m.*} else W{p: &m.*}).first())
 
 --cytest: error
 --CompileError: An argument borrows `m.*` behind a reference through an `if` or `switch` expression, `?else` or `!else`. The call cannot check such a borrow while it runs. Keep the value in a local first (`w := ...`), then pass it.
 --
 --@MainPath():25:8:
---print((if (c) W{p=&m.*} else W{p=&m.*}).first())
---       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+--print((if (c) W{p: &m.*} else W{p: &m.*}).first())
+--       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --

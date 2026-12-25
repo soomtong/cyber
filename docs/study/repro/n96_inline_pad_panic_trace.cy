@@ -5,7 +5,7 @@ type R:
 fn (&&R) @deinit():
     panic('deinit %{self.id}')
 fn inner(n int) -> int:
-    r := R{id=n}
+    r := R{id: n}
     suspend
     return r.id
 fn outer() -> int:

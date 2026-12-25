@@ -9,9 +9,9 @@ fn (&K) hash() -> int:
         g = {}
     return self.id
 g.append({})
-g[0][K{id=1}] = {'a'}
+g[0][K{id: 1}] = {'a'}
 armed = true
-g[0][K{id=1}].append('b')
+g[0][K{id: 1}].append('b')
 
 --cytest: panic
 --panic: Cannot change `g` while a call or a loop up the stack borrows `g[0]`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
@@ -33,5 +33,5 @@ g[0][K{id=1}].append('b')
 --        return self.base.@index_addr(key)
 --               ^
 --@MainPath():14:1 main:
---g[0][K{id=1}].append('b')
+--g[0][K{id: 1}].append('b')
 --^

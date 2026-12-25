@@ -1,8 +1,8 @@
--- A struct literal that holds a borrow, passed by value (`usew(W{p=&m.*})`), is checked while the call runs.
+-- A struct literal that holds a borrow, passed by value (`usew(W{p: &m.*})`), is checked while the call runs.
 type M:
     xs []str
 
-global G ^M = ^M{xs={'a'.repeat(30)}}
+global G ^M = ^M{xs: {'a'.repeat(30)}}
 
 fn grow() -> int:
     G.xs = {'zz'}
@@ -17,7 +17,7 @@ fn usew(w W) -> int:
     return s.len() + k
 
 m := G
-print(usew(W{p=&m.*}))
+print(usew(W{p: &m.*}))
 
 --cytest: panic
 --panic: Cannot change `G.xs` while a call or a loop up the stack borrows `m.*`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
@@ -30,5 +30,5 @@ print(usew(W{p=&m.*}))
 --    k := grow()
 --         ^
 --@MainPath():20:7 main:
---print(usew(W{p=&m.*}))
+--print(usew(W{p: &m.*}))
 --      ^

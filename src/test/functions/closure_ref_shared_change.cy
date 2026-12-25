@@ -12,7 +12,7 @@ fn wr(p &&int):
 
 fn run() -> int:
     n := ^1
-    p := ^P{x=1}
+    p := ^P{x: 1}
     x := 3
     b := &x
     f := fn() -> int:

@@ -1211,7 +1211,7 @@ fn write_struct(vm: *cy.VM, w: *std.Io.Writer, type_: *cy.Type, ptr: [*]const u8
     try w.writeByte('{');
     for (fields, 0..) |field, i| {
         if (i > 0) try w.writeAll(", ");
-        try w.print("{s}=", .{field.sym.head.name()});
+        try w.print("{s}: ", .{field.sym.head.name()});
         try write_nested(vm, w, field.type, ptr + field.offset, depth);
     }
     try w.writeByte('}');

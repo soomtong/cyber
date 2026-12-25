@@ -3,7 +3,7 @@ type It:
     s str
 
 fn show(o &It, a &&It) -> int:
-    a.* = It{s='ne'.concat('w')}
+    a.* = It{s: 'ne'.concat('w')}
     print(o.s)
     return 1
 
@@ -21,17 +21,17 @@ fn zero() -> int:
     return 0
 
 fn main():
-    xs := []It{It{s='a'.concat('!')}, It{s='b'.concat('!')}}
+    xs := []It{It{s: 'a'.concat('!')}, It{s: 'b'.concat('!')}}
     ys := xs
-    zs := []It{It{s='c'}}
+    zs := []It{It{s: 'c'}}
     k := 0
-    _ = pair(P{o=&zs[0], n=k % 2}, zero() + show(&ys[0], &&xs[0]))
+    _ = pair(P{o: &zs[0], n: k % 2}, zero() + show(&ys[0], &&xs[0]))
 
 --cytest: panic
 --panic: Cannot pass an exclusive borrow of `xs[0]` together with a borrow of `ys[0]`, which shares its memory, because the function could free what the borrow points to.
 --
 --[trace]
---@MainPath():28:58 main:
---    _ = pair(P{o=&zs[0], n=k % 2}, zero() + show(&ys[0], &&xs[0]))
---                                                         ^
+--@MainPath():28:60 main:
+--    _ = pair(P{o: &zs[0], n: k % 2}, zero() + show(&ys[0], &&xs[0]))
+--                                                           ^
 --@MainPath(): main

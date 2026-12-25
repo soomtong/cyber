@@ -35,7 +35,7 @@ std만으로 쓸 수 있는 것이 없다.
    서버는 `NoCopy`이고 소멸자가 닫는다. wasm(wasi)은 지원하지 않는다(`os` 파일 함수와 같음).
    ```cy
    use net
-   conn := net.connect('whois.iana.org', 43, {timeout=time.seconds(5)})!   -- 이름 풀기 · 주소마다 시도
+   conn := net.connect('whois.iana.org', 43, {timeout: time.seconds(5)})!   -- 이름 풀기 · 주소마다 시도
    conn.write('example.com\r\n')!
    text := conn.read_all()!                     -- 상대가 닫을 때까지, `read(buf)`는 받은 바이트 수
    server := net.listen('127.0.0.1', 0)!        -- 포트 0은 빈 포트, `server.port()`
@@ -47,7 +47,7 @@ std만으로 쓸 수 있는 것이 없다.
    Nim처럼 4xx · 5xx는 오류가 아니다(연결 실패 · 시간 초과만 오류). `os.fetch_url`은 없앤다(1.0 전, 깨지는 변경).
    ```cy
    use http
-   res := http.get('https://example.com', {timeout=time.seconds(10)})!
+   res := http.get('https://example.com', {timeout: time.seconds(10)})!
    print('%{res.status} %{res.body.len()}')
    ```
 3. 예제 셋. 데모는 같은 프로그램에서 `spawn`한 스레드의 작은 서버를 상대로 돌아 인터넷 없이 끝난다.
@@ -139,7 +139,7 @@ std만으로 쓸 수 있는 것이 없다.
     `http://h:80`은 거부).
   - `join_host_port`는 포트를 검사하지 않는다.
   - Rust `SocketAddr`는 IP만 받고, Python은 `urllib`의 `hostname` · `port`를 쓴다. Zig std에는 없다.
-- 상수를 옵션 자리에 쓰지 못했다(`{timeout=Timeout}`가 'Unsupported expansion of compile-time value'). 이제
+- 상수를 옵션 자리에 쓰지 못했다(`{timeout: Timeout}`가 'Unsupported expansion of compile-time value'). 이제
   `ct_inline.value`가 옵션을 펼친다. 구조체 상수의 펼침은 owned다(구조체 리터럴과 같게).
   - 남은 것: `f(?T)`와 `f(T)` 오버로드에 상수를 넘기면 모호하다는 오류가 난다(전에는 펼침 오류). 그 문구가 권하는
     `Rec(R)`은 구조체에서 안 된다.
@@ -175,7 +175,7 @@ std만으로 쓸 수 있는 것이 없다.
     나머지는 다음 줄이 된다. Go `bufio.Scanner`는 `ErrTooLong` 오류이고, Rust는 `take(n).read_line`을 쓴다.
   - 이때 `io.Scanner`가 `os.File` · `Conn`에 컴파일되지 않던 결함이 드러났다(`error.EndOfFile` 비교가 닫힌
     `os.Error`에서 오류). 끝을 알리는 길은 `read`가 0을 돌려주는 것 하나로 했다.
-- `net.resolve('localhost')`가 `::1`을 먼저 주어 스캐너가 IPv6를 훑었다. `resolve(host, {family=.ipv4})`를 더했다(Go
+- `net.resolve('localhost')`가 `::1`을 먼저 주어 스캐너가 IPv6를 훑었다. `resolve(host, {family: .ipv4})`를 더했다(Go
   `LookupIP("ip4", ...)`, Python `getaddrinfo(family=AF_INET)`). 예제는 nmap처럼 기본이 IPv4이고 `-6`을 받는다.
 - 남은 것: `connect`가 숫자 주소에도 `getaddrinfo`를 부른다. `os.parse_args`가 모르는 옵션을 `rest`에 넣는다(2026-12-13
   고침: 종료 코드 2, `project_seq_access_args.md`).

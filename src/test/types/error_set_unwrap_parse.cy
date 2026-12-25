@@ -28,7 +28,7 @@ n := 2
 test.eq(r!%n, 1)
 type S:
     r !int
-s := S{r=5}
+s := S{r: 5}
 test.eq(s.r!%n, 1)
 test.eq((h())!%n, 1)
 odd := false

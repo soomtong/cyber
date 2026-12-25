@@ -15,7 +15,7 @@ fn (&&S) zap() -> int:
 fn (&&S) run() -> int:
     return self.v.add(self.zap())
 
-s := S{v=V{n=1}}
+s := S{v: V{n: 1}}
 print(s.run())
 
 --cytest: error

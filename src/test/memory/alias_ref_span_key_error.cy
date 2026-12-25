@@ -3,11 +3,11 @@ type N:
     xs []str
 type H:
     m Map[str, ^N]
-global g ^H = ^H{m=Map[str, ^N]{}}
+global g ^H = ^H{m: Map[str, ^N]{}}
 fn one(a &str):
     print(a.*)
 s := 'a%{1}'
-g.m['a1'] = ^N{xs={'v'}}
+g.m['a1'] = ^N{xs: {'v'}}
 one(&g.m[s].xs.span()[0])
 
 --cytest: error

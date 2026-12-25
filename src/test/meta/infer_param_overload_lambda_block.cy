@@ -79,7 +79,7 @@ fn (&Num) with(f fn(int) -> str) -> str:
 fn (&Num) with(f fn(int) -> int) -> str:
     return 'int %{f(self.n)}'
 
-num := Num{n=3}
+num := Num{n: 3}
 r = num.with(|x|):
     return x * 2
 test.eq('int 6', r)

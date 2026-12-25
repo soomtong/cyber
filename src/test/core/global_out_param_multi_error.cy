@@ -2,8 +2,8 @@
 type H:
     xs []str
     n int
-global G H = H{xs={'g'.repeat(30)}, n=1}
-global K H = H{xs={'k'.repeat(30)}, n=2}
+global G H = H{xs: {'g'.repeat(30)}, n: 1}
+global K H = H{xs: {'k'.repeat(30)}, n: 2}
 fn take(r &str):
     G.xs = {}
     print(r.*)
@@ -17,7 +17,7 @@ fn setp(out &&W):
     print(n)
 
 fn f():
-    w := W{p=none}
+    w := W{p: none}
     setp(&&w)
     G.xs = {}
     print(w.p.?.xs.len())

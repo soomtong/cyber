@@ -8,9 +8,9 @@ type L2:
     b ^L
 fn pick(c int) -> int:
     if c == 1:
-        w := L2{a=^L{n='wa'}, b=^L{n='wb'}}
+        w := L2{a: ^L{n: 'wa'}, b: ^L{n: 'wb'}}
         z := move w.a
-    w := L2{a=^L{n='wa'}, b=^L{n='wb'}}
+    w := L2{a: ^L{n: 'wa'}, b: ^L{n: 'wb'}}
     z := move w.b
     return 5
 _ = pick(4)

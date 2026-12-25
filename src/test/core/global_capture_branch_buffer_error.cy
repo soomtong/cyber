@@ -6,9 +6,9 @@ fn (scope &H) items() -> scope [&]str:
     return self.xs.span()
 
 fn mk() -> ^H:
-    return ^H{xs={'a'.repeat(30), 'b'.repeat(30)}}
+    return ^H{xs: {'a'.repeat(30), 'b'.repeat(30)}}
 
-global G H = H{xs={'g'.repeat(30), 'k'.repeat(30)}}
+global G H = H{xs: {'g'.repeat(30), 'k'.repeat(30)}}
 
 fn pick(c bool):
     if (if (c) ?&str(&G.xs[0]) else none) |v|:

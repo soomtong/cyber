@@ -14,7 +14,7 @@ fn (&H) cnt() -> int:
     return self.xs.len()
 
 fn mk(c str) -> ^H:
-    return ^H{xs={c.repeat(30), c.repeat(20)}}
+    return ^H{xs: {c.repeat(30), c.repeat(20)}}
 
 fn each(ds []^Dyn[Fst], i int, h2 ^H):
     for ds[i].items()[1..] |x|:

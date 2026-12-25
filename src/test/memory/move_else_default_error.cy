@@ -7,7 +7,7 @@ fn take(r R) -> int:
     return r.id
 
 var opt ?int = none
-a := R{id=1}
+a := R{id: 1}
 n := opt ?else take(a)
 
 --cytest: error

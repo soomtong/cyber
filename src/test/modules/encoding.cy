@@ -9,16 +9,16 @@ t.eq('', encoding.base64_encode(''))
 t.eq('Zg==', encoding.base64_encode('f'))
 t.eq('Zm8=', encoding.base64_encode('fo'))
 t.eq('Zm9vYmFy', encoding.base64_encode('foobar'))
-t.eq('Zg', encoding.base64_encode('f', {pad=false}))
-t.eq('Zm8', encoding.base64_encode('fo', {pad=false}))
+t.eq('Zg', encoding.base64_encode('f', {pad: false}))
+t.eq('Zm8', encoding.base64_encode('fo', {pad: false}))
 
 -- The URL-safe alphabet: `-` and `_` for `+` and `/`.
 data := []byte{0xfb, 0xff, 0xbf}
 t.eq('+/+/', encoding.base64_encode(data))
-t.eq('-_-_', encoding.base64_encode(data, {url=true}))
-t.eq(data, encoding.base64_decode('-_-_', {url=true})!)
+t.eq('-_-_', encoding.base64_encode(data, {url: true}))
+t.eq(data, encoding.base64_decode('-_-_', {url: true})!)
 t.eq(error.InvalidCharacter, encoding.base64_decode('-_-_').unwrap_error())
-t.eq(error.InvalidCharacter, encoding.base64_decode('+/+/', {url=true}).unwrap_error())
+t.eq(error.InvalidCharacter, encoding.base64_decode('+/+/', {url: true}).unwrap_error())
 
 -- Decoding: the padding is optional, white space is skipped.
 t.eq('hello', str.from_utf8(encoding.base64_decode('aGVsbG8')!)!)
@@ -43,7 +43,7 @@ t.eq(all, encoding.hex_decode(encoding.hex_encode(all))!)
 -- hex
 t.eq('6869', encoding.hex_encode('hi'))
 t.eq('00ff10', encoding.hex_encode([]byte{0, 255, 16}))
-t.eq('00FF10', encoding.hex_encode([]byte{0, 255, 16}, {upper=true}))
+t.eq('00FF10', encoding.hex_encode([]byte{0, 255, 16}, {upper: true}))
 t.eq('', encoding.hex_encode(''))
 t.eq([]byte{0xde, 0xad, 0xbe, 0xef}, encoding.hex_decode('DEADbeef')!)
 t.eq([]byte{0xde, 0xad, 0xbe, 0xef}, encoding.hex_decode('de ad\nbe ef')!)

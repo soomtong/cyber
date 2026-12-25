@@ -27,7 +27,7 @@ test.eq(2, r2.*)
 b.* << 5
 
 -- A struct that holds the borrow.
-w := W{p=&a.*[2]}
+w := W{p: &a.*[2]}
 test.eq(3, w.p.*)
 b.* << 6
 
@@ -39,14 +39,14 @@ for 0..3 |i|:
 test.eq(9, a.*.len())
 
 -- The borrow that a `scope` call returns.
-h := ^H{xs={7, 8}, next=none}
+h := ^H{xs: {7, 8}, next: none}
 h2 := h
 f := first(&h.xs)
 test.eq(7, f.*)
 h2.xs = {9}
 
 -- Behind an option of a reference, the local keeps the target alive.
-h.next = ^H{xs={10}, next=none}
+h.next = ^H{xs: {10}, next: none}
 g := &h.next.?.xs[0]
 test.eq(10, g.*)
 h2.next = none
@@ -65,14 +65,14 @@ type Box:
 fn (&Box) head() -> int:
     q := first(&self.h.xs)
     return q.*
-test.eq(1, Box{h=h}.head())
+test.eq(1, Box{h: h}.head())
 
 -- Behind an option that is not a reference.
 type I:
     xs []int
 type J:
     inner ?I
-j := ^J{inner=I{xs={1, 2}}}
+j := ^J{inner: I{xs: {1, 2}}}
 ji := &j.inner.?.xs[0]
 test.eq(1, ji.*)
 
@@ -95,7 +95,7 @@ test.eq(5, rv.*)
 
 -- An outer local can take a borrow whose mark is in its own block.
 c := 1
-w2 := W{p=&a.*[0]}
+w2 := W{p: &a.*[0]}
 var o &int = &a.*[1]
 if c == 1:
     e2 := &a.*[2]

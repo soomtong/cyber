@@ -60,7 +60,7 @@ type Library:
     fines Map[str, int]
 
 fn money(cents int) -> str:
-    return '$%{cents / 100}.%{(cents % 100).fmt(.dec, {pad='0', width=2})}'
+    return '$%{cents / 100}.%{(cents % 100).fmt(.dec, {pad: '0', width: 2})}'
 
 fn days(n int) -> str:
     return if (n == 1) '1 day' else '%{n} days'
@@ -96,7 +96,7 @@ fn (&&Library) borrow(day time.Date, member str, book str) -> LoanError!time.Dat
     if self.held(member) >= MaxLoans:
         return .TooMany
     due := day.add_days(LoanDays) !else panic('A date past the range of `time.Date`.')
-    self.loans += Loan{member=member, book=book, due=due, renewed=false}
+    self.loans += Loan{member: member, book: book, due: due, renewed: false}
     return due
 
 -- Ends the loan and returns the fine for the days it is late, 0 when it is not.
@@ -187,14 +187,14 @@ fn main() -> !void:
                 eprint('%{arg}: %{err}')
                 os.exit(1)
     lib := Library{
-        books = Map[str, Book]{
-            B1 = {title='The Hobbit', copies=2},
-            B2 = {title='Dune', copies=1},
-            B3 = {title='Beloved', copies=1},
-            B4 = {title='The Left Hand of Darkness', copies=1},
+        books: Map[str, Book]{
+            B1: {title: 'The Hobbit', copies: 2},
+            B2: {title: 'Dune', copies: 1},
+            B3: {title: 'Beloved', copies: 1},
+            B4: {title: 'The Left Hand of Darkness', copies: 1},
         },
-        loans = {},
-        fines = Map[str, int]{},
+        loans: {},
+        fines: Map[str, int]{},
     }
     var last ?time.Date = none
     for log.lines() |i, raw|:

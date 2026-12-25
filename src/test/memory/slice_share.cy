@@ -7,7 +7,7 @@ type H:
 
 -- A borrow of another field of the struct that holds the slice.
 fn other_field() -> int:
-    h := H{n=1, xs={{'a'.repeat(30), 'b'}, {'c'}}}
+    h := H{n: 1, xs: {{'a'.repeat(30), 'b'}, {'c'}}}
     n := &h.n
     w := h.xs
     w[0] = {'z'}

@@ -24,7 +24,7 @@ fn top_words(text str, n int) -> []WordCount:
         counts[w] = (counts.get(w) ?else 0) + 1
     rows := []WordCount{}
     for counts |e|:
-        rows += WordCount{word = e.key, n = e.value}
+        rows += WordCount{word: e.key, n: e.value}
     rows.sort(|a, b| a.n > b.n or (a.n == b.n and a.word < b.word))
     if rows.len() > n:
         return rows[..n]
@@ -91,7 +91,7 @@ fn plan_moves(dir str) -> ![]Move:
             return error.Clash
         seen[to] = e.name
         if to != e.name:
-            moves += Move{from = e.name, to = to}
+            moves += Move{from: e.name, to: to}
     return moves
 
 dir := os.make_temp_dir('rename')!
@@ -169,7 +169,7 @@ fn parse_config(args []str) -> !Config:
             return error.Usage
     if res.rest.len() < 2:
         return error.Usage
-    return Config{top = top, quiet = res.contains('quiet'), files = res.rest[1..]}
+    return Config{top: top, quiet: res.contains('quiet'), files: res.rest[1..]}
 
 fn run(args []str) -> int:
     cfg := parse_config(args) !else |e|:
@@ -268,7 +268,7 @@ type Total:
 text := 'region,amount\nwest,10\neast,5\nwest,7\n'
 totals := Map[str, Total]{}
 for csv.decode(Sale, text)! |s|:
-    t := totals.get(s.region) ?else Total{region = s.region, amount = 0, sales = 0}
+    t := totals.get(s.region) ?else Total{region: s.region, amount: 0, sales: 0}
     t.amount += s.amount
     t.sales += 1
     totals[s.region] = t
@@ -317,7 +317,7 @@ use time
 
 -- The title of the page at `url`, or `none` when it has none.
 fn page_title(url str) -> !?str:
-    res := http.get(url, {timeout = time.seconds(10)})!
+    res := http.get(url, {timeout: time.seconds(10)})!
     if !res.ok():
         eprint('%{url}: %{res.status} %{res.reason}')
         return error.HttpStatus

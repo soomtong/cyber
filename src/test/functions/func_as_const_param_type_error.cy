@@ -4,7 +4,7 @@ fn foo(a int) -> int:
 type W[const F foo] struct:
     a int
 
-w := W[foo]{a=3}
+w := W[foo]{a: 3}
 
 --cytest: error
 --CompileError: Expected a type, but `foo` is a `func`.

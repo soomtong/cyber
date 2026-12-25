@@ -4,7 +4,7 @@ type E:
 fn (&E) @deinit():
     log += 1
 fn mk(name str) -> E:
-    return E{s=name + '-long-padding-padding-padding'}
+    return E{s: name + '-long-padding-padding-padding'}
 fn tick() -> void:
     log += 100
 fn tickI() -> int:

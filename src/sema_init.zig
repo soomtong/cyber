@@ -33,7 +33,7 @@ pub fn semaTupleInit(c: *cy.Chunk, type_: *cy.Type, fields: []const cy.types.Fie
         defer c.literal_parts.items.len = parts_start;
         const record_borrows = c.scope_start_lit == @as(*ast.Node, @ptrCast(lit));
         for (fields, 0..) |field, i| {
-            // A positional value initializes the field as `T{name=...}` does, so a `-` field is private here too.
+            // A positional value initializes the field as `T{name: ...}` does, so a `-` field is private here too.
             try cy.module.check_sym_visible(c, @ptrCast(field.sym), lit.args.ptr[i]);
             const pending_start = c.borrow_pending.items.len;
             var arg = try c.semaExprCstr(lit.args.ptr[i], field.type);
@@ -205,7 +205,7 @@ pub fn semaInitStruct(c: *cy.Chunk, struct_t: *cy.types.Struct, initializer: *as
             var arg = try c.semaExprCstr(item.node.?, fieldT);
             const part_owner = sema_borrow.borrowOwner(c, arg);
             if (fieldT.info.borrow_only) {
-                // A later field cannot move what this one borrows (`V{r=&m, o=move m}`).
+                // A later field cannot move what this one borrows (`V{r: &m, o: move m}`).
                 try sema_borrow.holdIfBorrow(c, arg, item.node.?);
                 try sema_borrow.noteBorrowValue(c, arg);
                 owner = sema_borrow.shorterOwner(c, owner, sema_borrow.borrowOwner(c, arg));
@@ -648,7 +648,7 @@ fn sema_call_init_span(c: *cy.Chunk, init: *cy.sym.FuncSym, span_t: *cy.Type, bo
     var res = try c.semaCallFuncSym1(init, node, init_span, node);
     if (res.resType == .value and res.type.info.borrow_only and res.data.value.parent_local == null) {
         // A `[&]T` from `Span[T].init_sequence` borrows the temporary vector, which dies with the statement. A local
-        // cannot keep `H{c={1, 2}}` or `id({1, 2})`.
+        // cannot keep `H{c: {1, 2}}` or `id({1, 2})`.
         c.varStack.items[array_var.id].lifetime = .initTemp();
         res.data.value.parent_local = array_var.id;
     }
@@ -761,7 +761,7 @@ const LargeLit = struct {
     }
 
     /// Whether `node` is built only of literals, names, members, operators that do not branch, and initializer literals
-    /// of them (`v`, `.red`, `p.x * 60`, `P{name='a', n=k}`). Such a node adds no statement in the usual case. A wrong
+    /// of them (`v`, `.red`, `p.x * 60`, `P{name: 'a', n: k}`). Such a node adds no statement in the usual case. A wrong
     /// guess costs only time: `seqFlush` keeps the order.
     fn isPlainNode(node: *ast.Node) bool {
         return switch (node.type()) {

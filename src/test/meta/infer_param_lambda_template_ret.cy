@@ -25,19 +25,19 @@ fn conv(x %T, f fn(T) -> Map[%K, int]) -> Map[K, int]:
     return f(x)
 
 fn conv_fn(x int) -> Map[str, int]:
-    return Map[str, int]{a=x}
+    return Map[str, int]{a: x}
 test.eq(2, conv(2, conv_fn)['a'])
-test.eq(2, conv(2, |x| Map[str, int]{a=x})['a'])
-test.eq(3, conv(3, |x| Map[str, int]{b=x})['b'])
+test.eq(2, conv(2, |x| Map[str, int]{a: x})['a'])
+test.eq(3, conv(3, |x| Map[str, int]{b: x})['b'])
 
 -- A template with a constraint.
 fn wrap(x %T, f fn(T) -> Wrap[%U]) -> U:
     return f(x).inner
 
 fn wrap_fn(x int) -> Wrap[I]:
-    return Wrap[I]{inner=I{v=x}}
+    return Wrap[I]{inner: I{v: x}}
 test.eq(2, wrap(2, wrap_fn).v)
-test.eq(2, wrap(2, |x| Wrap[I]{inner=I{v=x}}).v)
+test.eq(2, wrap(2, |x| Wrap[I]{inner: I{v: x}}).v)
 
 -- A value parameter.
 fn vec(x %T, f fn(T) -> [%N]T) -> [N]T:
@@ -53,10 +53,10 @@ fn dup(x %T, f fn(T) -> Pair[%U, U]) -> U:
     return f(x).b
 
 fn dup_fn(x int) -> Pair[str, str]:
-    return Pair[str, str]{a='a', b='b'}
+    return Pair[str, str]{a: 'a', b: 'b'}
 test.eq('b', dup(1, dup_fn))
-test.eq('b', dup(1, |x| Pair[str, str]{a='a', b='b'}))
-test.eq(2.0, dup(1, |x| Pair[float, float]{a=1.0, b=2.0}))
+test.eq('b', dup(1, |x| Pair[str, str]{a: 'a', b: 'b'}))
+test.eq(2.0, dup(1, |x| Pair[float, float]{a: 1.0, b: 2.0}))
 
 -- Nested in another type form.
 fn opt_vec(x %T, f fn(T) -> ?[%N]T) -> T:
@@ -67,7 +67,7 @@ test.eq(7, opt_vec(7, |x| ?[2]int([2]int{x, x})))
 fn call_union(x %T, f Func[fn(T) -> Pair[%U, U]]) -> U:
     return f(x).b
 k := ^10
-test.eq(12, call_union(2, |x| Pair[int, int]{a=x, b=x + k.*}))
+test.eq(12, call_union(2, |x| Pair[int, int]{a: x, b: x + k.*}))
 
 -- A type alias template of such a function type.
 type MapOf[A Any, K Any] = fn(A) -> Map[K, int]
@@ -75,13 +75,13 @@ type MapOf[A Any, K Any] = fn(A) -> Map[K, int]
 fn conv_alias(x %T, f MapOf[T, %K]) -> Map[K, int]:
     return f(x)
 test.eq(2, conv_alias(2, conv_fn)['a'])
-test.eq(2, conv_alias(2, |x| Map[str, int]{a=x})['a'])
+test.eq(2, conv_alias(2, |x| Map[str, int]{a: x})['a'])
 
 -- A type alias template with a constraint.
 type NumFn[A Any, B Num] = fn(A) -> B
 
 fn num_alias(x %T, f NumFn[T, %U]) -> U:
     return f(x)
-test.eq(5, num_alias(5, |x| I{v=x}).v)
+test.eq(5, num_alias(5, |x| I{v: x}).v)
 
 --cytest: pass

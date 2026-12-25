@@ -6,7 +6,7 @@ type N:
 fn (&&N) set(s str):
     self.name = s
 
-global H N = {name='a'}
+global H N = {name: 'a'}
 H.set('b')
 
 --cytest: error

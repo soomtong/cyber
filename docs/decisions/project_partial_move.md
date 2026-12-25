@@ -89,11 +89,11 @@ if_unwrap_stmt'). 그 때문에 `str`처럼 구조체인 관리 필드를 둔 �
 
 ## 기대 동작
 
-- 매뉴얼 예제 `f := Foo{a=123, b='abc'}; b := move f.b; print(b); print(f.a)`가 `abc` · `123`을 낸다.
-- `o := Outer{inner=Inner{s, t, n}, x, k}; s := move o.inner.s` 뒤에 `o.inner.t` · `o.inner.n` · `o.x` · `o.k`는 읽을 수
+- 매뉴얼 예제 `f := Foo{a: 123, b: 'abc'}; b := move f.b; print(b); print(f.a)`가 `abc` · `123`을 낸다.
+- `o := Outer{inner: Inner{s, t, n}, x, k}; s := move o.inner.s` 뒤에 `o.inner.t` · `o.inner.n` · `o.x` · `o.k`는 읽을 수
   있고, `&o.inner` · `x := o.inner`는 오류다.
 - `a := move p.a`(`Res`에 `@deinit`) 뒤 함수가 끝나면 `deinit`이 `a`와 `p.b`에서 한 번씩 돈다(2회).
-- `a := move p.a; p.a = Res{name='a2'}` 뒤 `q := move p`가 되고, 함수가 끝나면 `deinit`이 `a` · `a2` · `b`에서 한 번씩
+- `a := move p.a; p.a = Res{name: 'a2'}` 뒤 `q := move p`가 되고, 함수가 끝나면 `deinit`이 `a` · `a2` · `b`에서 한 번씩
   돈다(3회). `s := move o.inner.s; o.inner = Inner{..}`는 옛 `t`만 파괴한다(누수 없음, Debug 누수 검사 통과).
 - `type Two: a Res, b Res; b := move t.b` 뒤 `t.a.name` 읽기와 `t.a.name = 'a2'` 대입이 된다(F-80).
 
@@ -110,13 +110,13 @@ moved value.')이고, 이유는 `b`의 타입이 `User`라는 데 있다. `User`
 | 빠진 멤버를 기본값으로 채워 옮기기(Rust `mem::take`) | 모든 타입에 기본값이 있지 않고(`@deinit`이 있는 자원 타입), 프로그램이 쓰지 않은 생성이 숨어서 일어난다 | 버림 |
 
 같은 이유로 복사와 borrow도 통째로는 거부한다. `b`가 `User` 전체를 가져가게 하려면 사용자가 먼저 `a`를 온전하게 만들어야
-하고, 현재 그 수단은 같은 블록에서의 통째 재대입뿐이다(`a = User{name='other', age=a.age}; b := move a`).
+하고, 현재 그 수단은 같은 블록에서의 통째 재대입뿐이다(`a = User{name: 'other', age: a.age}; b := move a`).
 
 Rust는 한 단계 더 허용한다. 옮겨 나간 필드에 `a.name = ...`로 다시 대입하면 그 필드만 되살아나고 그 뒤 `move a`가 된다.
 이 규칙은 상태 벡터 모델로 자연스럽게 확장된다. 죽은 멤버에 하는 `set_field`를 "기존 값 파괴 없이 초기화"로 내보내고
 해당 상태 칸을 true로 돌리면 된다.
 
-2026-11-08까지의 구현은 이 경로를 막지도 지원하지도 않았다(F-79). `a := move p.a; p.a = Res{name='a2'}`가 컴파일되는데,
+2026-11-08까지의 구현은 이 경로를 막지도 지원하지도 않았다(F-79). `a := move p.a; p.a = Res{name: 'a2'}`가 컴파일되는데,
 좌변 `p.a`는 `semaAssignToAccessStmt`의 필드 대입이라 상태 칸을 보지도 되돌리지도 않았다. 그 결과는 다음과 같았다.
 
 - `set_field` 앞의 옛 값 파괴가 이미 `a`로 옮겨 간 `Res`를 파괴해, `a`의 `@deinit`이 두 번 돌았다(재대입 시점과 `a`의

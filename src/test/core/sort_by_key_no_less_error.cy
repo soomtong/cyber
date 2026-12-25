@@ -1,7 +1,7 @@
 type C struct:
     n int
 
-cs := []C{C{n=2}, C{n=1}}
+cs := []C{C{n: 2}, C{n: 1}}
 cs.sort_by_key(|c| c)
 
 --cytest: error

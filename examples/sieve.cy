@@ -43,7 +43,7 @@ fn primes_up_to(n int) -> []int:
     return primes
 
 fn grouped(n int) -> str:
-    return n.fmt(.dec, {sep=','})
+    return n.fmt(.dec, {sep: ','})
 
 -- The bound in `text`, or `none` after saying what is wrong with it.
 fn parse_n(text str) -> ?int:

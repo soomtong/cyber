@@ -9,8 +9,8 @@ type H:
     b &int
 
 fn get(scope p &int) -> scope &int:
-    w := W{x=1, q=p}
-    h := H{a=p, b=&w.x}
+    w := W{x: 1, q: p}
+    h := H{a: p, b: &w.x}
     hr := &h
     r := hr.b
     return r

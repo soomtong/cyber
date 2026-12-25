@@ -95,7 +95,7 @@ t.eq(test_array(*arr[0]), 444.0)
 
 -- object arg and return type.
 cstr := c.to_strz('foo')
-res := test_struct({a=123.0, b=10, c=cstr, d=true})
+res := test_struct({a: 123.0, b: 10, c: cstr, d: true})
 t.eq(res.a, 123.0)
 t.eq(res.b, 10)
 t.eq(c.from_strz(res.c), 'foo')

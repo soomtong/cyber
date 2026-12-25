@@ -2,7 +2,7 @@
 -- so a local's `@deinit` can still read the globals. See `docs/decisions/project_program_deinit_order.md`.
 
 global order int = 0
-global log Log = Log{n=0}
+global log Log = Log{n: 0}
 
 type Local:
     n int
@@ -18,7 +18,7 @@ fn (&Log) @deinit():
         panic('Global destructed before the main locals.')
     order = 2
 
-a := Local{n=1}
-b := Local{n=2}
+a := Local{n: 1}
+b := Local{n: 2}
 
 --cytest: pass

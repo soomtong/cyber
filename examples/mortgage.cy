@@ -16,7 +16,7 @@ fn cents(x float) -> int:
 
 -- `c` cents as money with the digits in groups of three: 1,896.21.
 fn money(c int) -> str:
-    return (c / 100.0).fmt({places=2, sep=','})
+    return (c / 100.0).fmt({places: 2, sep: ','})
 
 -- A number that the program asks for. Only the interest rate can be 0.
 type Field:
@@ -24,10 +24,10 @@ type Field:
     max       float
     zero_ok   bool = false
 
-const Loan     = Field{name='Loan amount', max=MaxMoney}
-const Interest = Field{name='Yearly interest (%)', max=100.0, zero_ok=true}
-const Years    = Field{name='Years', max=float(MaxYears)}
-const Payment  = Field{name='Monthly payment', max=MaxMoney}
+const Loan     = Field{name: 'Loan amount', max: MaxMoney}
+const Interest = Field{name: 'Yearly interest (%)', max: 100.0, zero_ok: true}
+const Years    = Field{name: 'Years', max: float(MaxYears)}
+const Payment  = Field{name: 'Monthly payment', max: MaxMoney}
 
 type Mode enum:
     -- The monthly payment that pays the loan back in a number of years.
@@ -76,7 +76,7 @@ fn (&Mortgage) pay_off(payment int) -> ?Payoff:
         last = if (payment < balance) payment else balance
         balance -= last
         months += 1
-    return Payoff{months=months, last=last, interest=total}
+    return Payoff{months: months, last: last, interest: total}
 
 -- `n` of `word`: 1 year, 2 years.
 fn count(n int, word str) -> str:
@@ -108,7 +108,7 @@ fn parse_field(field Field, text str) -> ?float:
     -- Written so that NaN, which passes no comparison, is turned away too.
     if !(low_ok and x <= field.max):
         bound := if (field.zero_ok) 'at least 0' else 'above 0'
-        eprint('%{field.name} must be %{bound} and at most %{field.max.fmt({places=0, sep=','})}.')
+        eprint('%{field.name} must be %{bound} and at most %{field.max.fmt({places: 0, sep: ','})}.')
         return none
     return x
 
@@ -173,7 +173,7 @@ fn main() -> !void:
     mode := (if (args.len() > 1) parse_mode(args[1]) else ask(ModePrompt, parse_mode)!) ?else os.exit(1)
     texts := if (args.len() > 1) args[2..] else args[1..]
     numbers := read_numbers(mode.fields(), texts)! ?else os.exit(1)
-    loan := Mortgage{amount=cents(numbers[0]), rate=numbers[1] / 100 / 12}
+    loan := Mortgage{amount: cents(numbers[0]), rate: numbers[1] / 100 / 12}
     if mode == .payment:
         print_payment(loan, numbers[2])
     else !print_payoff(loan, cents(numbers[2])):

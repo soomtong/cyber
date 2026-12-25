@@ -5,7 +5,7 @@ fn (&K) hash() -> int:
     return self.s.len()
 global G Map[K, int] = {}
 for 0..5 |i|:
-    k := K{s='key%{i}'}
+    k := K{s: 'key%{i}'}
     G[k] = 1
     G[k] += 1
 print('ok')

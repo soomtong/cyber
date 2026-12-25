@@ -47,7 +47,7 @@ fn (scope &H) opt() -> scope ?[&]str:
     if self.xs.len() == 0: return none
     return self.xs.span()
 fn (&H) sel(scope o [&]str) -> scope [&]str: return o
-fn (&H) me() -> ^H: return ^H{xs=self.xs, log=self.log}
+fn (&H) me() -> ^H: return ^H{xs: self.xs, log: self.log}
 fn (&H) cb(f Func[fn() -> int]) -> int:
     n := f()
     return n + self.xs.len()
@@ -57,7 +57,7 @@ fn (&H) rec(n int) -> int:
     if n == 0: return self.xs.len()
     return self.rec(n - 1) + 1
 fn (&H) boom(): panic('boom')
-fn mk(c str) -> ^H: return ^H{xs={c.repeat(30), c.repeat(20)}, log=^L{xs={}}}
+fn mk(c str) -> ^H: return ^H{xs: {c.repeat(30), c.repeat(20)}, log: ^L{xs: {}}}
 fn grow(h ^H) -> int:
     h.xs += 'grown'.repeat(3)
     return h.xs.len()
@@ -90,7 +90,7 @@ fn ff(b ^BX, h ^H):
     _ = set(h)
     print(r.*)
 h := mk('a')
-ff(^BX{d=h, ds={h}}, h)
+ff(^BX{d: h, ds: {h}}, h)
 
 --cytest: error
 --CompileError: Cannot tell which value the returned borrow points into.

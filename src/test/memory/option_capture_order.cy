@@ -11,12 +11,12 @@ type It:
 fn (&&It) next() -> ?^R:
     if self.i == 3: return none
     self.i += 1
-    return ^R{n=self.i}
+    return ^R{n: self.i}
 
 type Box:
     n int
 fn (&Box) iterator() -> It:
-    return It{i=self.n}
+    return It{i: self.n}
 fn (&Box) next(cur &&It) -> ?^R:
     return cur.next()
 
@@ -33,16 +33,16 @@ fn (&A) @deinit():
 
 fn mk(n int) -> ?^Dyn[T]:
     if n > 2: return none
-    return ^A{n=n}
+    return ^A{n: n}
 
 fn f() -> int:
-    it := Box{n=0}
+    it := Box{n: 0}
     for it |x|:
-        y := ^R{n=10 + x.n}
+        y := ^R{n: 10 + x.n}
         if x.n == 2: continue
         print('body %{x.n} %{y.n}')
     if mk(1) |d|:
-        z := ^R{n=100}
+        z := ^R{n: 100}
         print(d.name(2))
     else:
         print('none')
@@ -61,7 +61,7 @@ fn f() -> int:
     return 0
 fn again():
     if mk(1) |d|:
-        d = ^A{n=2}
+        d = ^A{n: 2}
         print('after assign')
     if mk(1) |d|:
         begin:
@@ -72,19 +72,19 @@ fn again():
         show(r, set(&&r))
         print('after show')
     if mk1() |r|:
-        r = ^R{n=60}
+        r = ^R{n: 60}
         print('after ref assign')
     if mkf(1) |f|:
         print(f(setf(&&f)))
         print('after func %{f(0)}')
-fn mk1() -> ?^R: return ^R{n=1}
+fn mk1() -> ?^R: return ^R{n: 1}
 fn show(p ^R, k int):
     print('show %{p.n} %{k}')
 fn set(r &&^R) -> int:
-    r.* = ^R{n=50}
+    r.* = ^R{n: 50}
     return 1
 fn adder(n int) -> Func[fn(int) -> int]:
-    r := ^R{n=n}
+    r := ^R{n: n}
     return fn(x int) -> int => x + r.n
 fn mkf(n int) -> ?Func[fn(int) -> int]: return adder(n)
 fn setf(f &&Func[fn(int) -> int]) -> int:
@@ -92,7 +92,7 @@ fn setf(f &&Func[fn(int) -> int]) -> int:
     return 1
 print(f())
 again()
-xs := []^Dyn[T]{^A{n=7}, ^A{n=8}}
+xs := []^Dyn[T]{^A{n: 7}, ^A{n: 8}}
 keep := []^Dyn[T]{}
 for xs |x|:
     keep << x

@@ -4,14 +4,14 @@ type H:
     xs []str
     es [][]str
 
-global G H = H{xs={'g', 'k'}, es={{'a', 'b'}, {'c'}}}
+global G H = H{xs: {'g', 'k'}, es: {{'a', 'b'}, {'c'}}}
 
 type St:
     rows [][]str
     seen []str
     n int
 
-global S St = St{rows={{'a', 'b'}, {'c'}}, seen={}, n=0}
+global S St = St{rows: {{'a', 'b'}, {'c'}}, seen: {}, n: 0}
 
 -- A loop over an element of a global's list marks that list, not the whole global (N-49).
 fn rows():

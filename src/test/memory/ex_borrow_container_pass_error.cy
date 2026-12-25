@@ -15,16 +15,16 @@ fn go(x Holder):
 
 fn foo(r &&Foo):
     s := &r.xs[0]
-    go(Holder{r=r})
+    go(Holder{r: r})
     print(s.*)
 
-f := Foo{xs={1, 2, 3}}
+f := Foo{xs: {1, 2, 3}}
 foo(&&f)
 
 --cytest: error
 --CompileError: This needs exclusive access to `r`, but another borrow of it is alive.
 --
 --@MainPath():18:8:
---    go(Holder{r=r})
---       ^~~~~~~~~~~
+--    go(Holder{r: r})
+--       ^~~~~~~~~~~~
 --

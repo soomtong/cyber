@@ -131,8 +131,8 @@ type FiberBox:
 fn prober(box ^StatusBox, self_box ^FiberBox):
     p := fiber probe(box, self_box)
     test.eq(p.resume(), .done)
-sbox := ^StatusBox{status=.done}
-fbox := ^FiberBox{f=none}
+sbox := ^StatusBox{status: .done}
+fbox := ^FiberBox{f: none}
 fbox.f = fiber prober(sbox, fbox)
 test.eq(fbox.f.?.resume(), .done)
 test.eq(sbox.status, .running)
@@ -251,13 +251,13 @@ fn hold(r Res, s str):
     res_called += 1
     suspend
 fn never_started():
-    f := fiber hold(Res{id=1}, 'abc' + 'def')
+    f := fiber hold(Res{id: 1}, 'abc' + 'def')
     test.eq(f.status(), .suspended)
 never_started()
 test.eq(res_dropped, 1)
 test.eq(res_called, 0)
 fn never_started_block():
-    r := ^Res{id=2}
+    r := ^Res{id: 2}
     f := fiber:
         res_called += r.id
     test.eq(f.status(), .suspended)
@@ -272,7 +272,7 @@ fn (^Job) work(by int):
     self.n += by
     suspend
     self.n += by
-job := ^Job{n=0}
+job := ^Job{n: 0}
 f16 := fiber Job.work(job, 2)
 test.eq(f16.resume(), .suspended)
 test.eq(job.n, 2)

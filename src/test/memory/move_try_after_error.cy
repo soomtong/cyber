@@ -12,7 +12,7 @@ fn may(ok bool) -> !int:
     return 1
 
 fn f():
-    a := R{id=1}
+    a := R{id: 1}
     try:
         take(a)
         _ = may(true)!

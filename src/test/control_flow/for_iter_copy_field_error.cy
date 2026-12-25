@@ -1,7 +1,7 @@
 type Dir:
     path str
 
-dirs := []Dir{{path='a'}}
+dirs := []Dir{{path: 'a'}}
 for dirs |d|:
     d.path = 'b'
 

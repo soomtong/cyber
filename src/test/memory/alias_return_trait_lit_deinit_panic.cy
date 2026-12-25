@@ -15,9 +15,9 @@ fn (&&T) @deinit():
 type W:
     p &int
 fn pick(scope d ^Dyn[C]) -> scope W:
-    t := ^T{id=1}
-    return W{p=d.at(t.id)}
-h := ^HC{xs={5, 6}}
+    t := ^T{id: 1}
+    return W{p: d.at(t.id)}
+h := ^HC{xs: {5, 6}}
 g = h
 print(pick(h).p.*)
 armed = true
@@ -37,7 +37,7 @@ print(pick(h).p.*)
 --            @destruct(T, as obj)
 --            ^
 --@MainPath():19:5 pick:
---    return W{p=d.at(t.id)}
+--    return W{p: d.at(t.id)}
 --    ^
 --@MainPath():24:7 main:
 --print(pick(h).p.*)

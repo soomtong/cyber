@@ -1,7 +1,7 @@
 use t 'test'
 
 -- `m[k]` is a place, as an element of a slice is: a method or an assignment through it changes the value in the map.
-m := Map[str, []int]{a={}}
+m := Map[str, []int]{a: {}}
 m['a'].append(1)
 m['a'] += 2
 t.eq_slice({1, 2}, m['a'])
@@ -13,7 +13,7 @@ type Counter:
 fn (&&Counter) inc():
     self.n += 1
 
-cs := Map[str, Counter]{c=Counter{n=0, tags={}}}
+cs := Map[str, Counter]{c: Counter{n: 0, tags: {}}}
 cs['c'].inc()
 cs['c'].n += 5
 cs['c'].tags.append('x'.concat('y'))
@@ -26,7 +26,7 @@ copy.n = 100
 t.eq(6, cs['c'].n)
 
 -- `m[k] += v` reads and writes the place, also for a managed value.
-names := Map[int, str]{1='a'}
+names := Map[int, str]{1: 'a'}
 names[1] += 'b'.concat('c')
 t.eq('abc', names[1])
 

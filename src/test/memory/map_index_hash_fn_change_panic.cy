@@ -11,7 +11,7 @@ fn my_hash(k int) -> int:
     return k
 fn my_eq(a int, b int) -> bool:
     return a == b
-h := ^H{m={}}
+h := ^H{m: {}}
 g = h
 h.m[1] = {'a'.repeat(40)}
 armed = true

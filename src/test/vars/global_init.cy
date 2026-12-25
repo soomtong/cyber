@@ -34,7 +34,7 @@ t.eq(a3(123, 321), 444)
 -- -- Using object initializer.
 -- type Foo:
 --     foo Object
--- var .a5 = Foo{foo=123}
+-- var .a5 = Foo{foo: 123}
 -- t.eq(a5.foo, 123)
 
 -- Type specifier.

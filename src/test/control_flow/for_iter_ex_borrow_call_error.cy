@@ -2,7 +2,7 @@ type Dir:
     n int
 
 fn dirs() -> []Dir:
-    return {{n=1}}
+    return {{n: 1}}
 
 for dirs() |&&d|:
     d.n = 2

@@ -274,7 +274,7 @@ fn days_in_month(year int, month int) -> int:
     y := yoe + era * 400
     if m <= 2:
         y += 1
-    return {y=y, m=m, d=d}
+    return {y: y, m: m, d: d}
 
 -- Monday is 0. 1970-01-01 was a Thursday.
 -fn weekday_num(days int) -> int:
@@ -312,10 +312,10 @@ fn days_in_month(year int, month int) -> int:
     doy := days - days_from_civil(c.y, 1, 1) + 1
     week := (doy - (weekday_num(days) + 1) + 10) / 7
     if week < 1:
-        return {year=c.y - 1, week=weeks_in_year(c.y - 1)}
+        return {year: c.y - 1, week: weeks_in_year(c.y - 1)}
     if week == 53 and weeks_in_year(c.y) == 52:
-        return {year=c.y + 1, week=1}
-    return {year=c.y, week=week}
+        return {year: c.y + 1, week: 1}
+    return {year: c.y, week: week}
 
 -fn valid_offset(off int) -> bool:
     return off >= MinOffset and off <= MaxOffset
@@ -393,8 +393,8 @@ fn now() -> Time:
     ns := real_ns_()
     sec := floor_div(ns, NsPerSec)
     if sec < MinSec:
-        return {sec=MinSec, nsec=0}
-    return {sec=sec, nsec=floor_mod(ns, NsPerSec)}
+        return {sec: MinSec, nsec: 0}
+    return {sec: sec, nsec: floor_mod(ns, NsPerSec)}
 
 --| Returns the reading of a clock that never goes back. Only the difference of two readings has a meaning.
 fn monotonic() -> Duration:
@@ -517,13 +517,13 @@ fn unix(sec int, nsec int) -> RangeError!Time:
     s := sec + floor_div(nsec, NsPerSec)
     if !valid_instant(s):
         return error.Range
-    return {sec=s, nsec=floor_mod(nsec, NsPerSec)}
+    return {sec: s, nsec: floor_mod(nsec, NsPerSec)}
 
 fn unix_millis(ms int) -> RangeError!Time:
     s := floor_div(ms, 1000)
     if !valid_instant(s):
         return error.Range
-    return {sec=s, nsec=floor_mod(ms, 1000) * 1000000}
+    return {sec: s, nsec: floor_mod(ms, 1000) * 1000000}
 
 --| Returns the seconds since 1970-01-01T00:00:00Z, rounded down.
 fn (&Time) unix() -> int:
@@ -546,7 +546,7 @@ fn (&Time) add(d Duration) -> RangeError!Time:
         nsec -= NsPerSec
     if !valid_instant(sec):
         return error.Range
-    return {sec=sec, nsec=nsec}
+    return {sec: sec, nsec: nsec}
 
 fn (&Time) `+`(d Duration) -> Time:
     return self.add(d) !else:
@@ -578,13 +578,13 @@ fn (&Time) `>=`(o Time) -> bool:
 
 --| Returns the date and time of day in UTC.
 fn (&Time) utc() -> DateTime:
-    return {sec=self.sec, nsec=self.nsec, off=0}
+    return {sec: self.sec, nsec: self.nsec, off: 0}
 
 --| Returns the date and time of day at `offset` minutes east of UTC: 540 is +09:00, -210 is -03:30.
 fn (&Time) to_offset(offset int) -> RangeError!DateTime:
     if !valid_offset(offset):
         return error.Range
-    return {sec=self.sec, nsec=self.nsec, off=offset}
+    return {sec: self.sec, nsec: self.nsec, off: offset}
 
 --| Returns the date and time of day in a time zone.
 fn (&Time) to_zone(zone Zone) -> DateTime:
@@ -612,7 +612,7 @@ fn (&Time) format(fmt str) -> FormatError!str:
     sec := day * SecsPerDay + hour * 3600 + minute * 60 + second - offset * 60
     if !valid_instant(sec):
         return error.Range
-    return {sec=sec, nsec=nsec, off=offset}
+    return {sec: sec, nsec: nsec, off: offset}
 
 --| Returns a date and time of day in UTC. `error.Range` when a field is out of range or the day does not exist.
 fn datetime(year int, month int, day int, hour int, minute int, second int) -> RangeError!DateTime:
@@ -668,21 +668,21 @@ fn (&DateTime) day_of_year() -> int:
 
 --| Returns the calendar day at the offset of this value.
 fn (&DateTime) date() -> Date:
-    return {days=self.local_day()}
+    return {days: self.local_day()}
 
 --| Returns the instant.
 fn (&DateTime) time() -> Time:
-    return {sec=self.sec, nsec=self.nsec}
+    return {sec: self.sec, nsec: self.nsec}
 
 --| Returns the same instant in UTC.
 fn (&DateTime) utc() -> DateTime:
-    return {sec=self.sec, nsec=self.nsec, off=0}
+    return {sec: self.sec, nsec: self.nsec, off: 0}
 
 --| Returns the same instant at another offset: the date and the time of day change.
 fn (&DateTime) to_offset(offset int) -> RangeError!DateTime:
     if !valid_offset(offset):
         return error.Range
-    return {sec=self.sec, nsec=self.nsec, off=offset}
+    return {sec: self.sec, nsec: self.nsec, off: offset}
 
 --| Returns the same date and time of day at another offset: the instant changes.
 fn (&DateTime) replace_offset(offset int) -> RangeError!DateTime:
@@ -709,7 +709,7 @@ fn (&DateTime) add(d Duration) -> RangeError!DateTime:
     t := self.time().add(d)!
     if self.tz.kind != 0:
         return in_zone(t.sec, t.nsec, self.tz)
-    return {sec=t.sec, nsec=t.nsec, off=self.off}
+    return {sec: t.sec, nsec: t.nsec, off: self.off}
 
 fn (&DateTime) `+`(d Duration) -> DateTime:
     return self.add(d) !else:
@@ -742,7 +742,7 @@ fn (&DateTime) `>=`(o DateTime) -> bool:
     sec := day * SecsPerDay + self.day_sec() - self.off * 60
     if !valid_instant(sec):
         return error.Range
-    return {sec=sec, nsec=self.nsec, off=self.off}
+    return {sec: sec, nsec: self.nsec, off: self.off}
 
 --| Returns the value `n` days later, or earlier when `n` is negative. The time of day stays.
 --| In a time zone a day can be 23 or 25 hours long. A time of day that the new day does not have, or has twice, is
@@ -804,7 +804,7 @@ fn (&DateTime) format(fmt str) -> FormatError!str:
     if has_zone_spec(fmt):
         -- The abbreviation is looked up only when the format has `%Z`.
         abbr = self.abbr()
-    f := Formatter{day=self.local_day(), sod=self.day_sec(), nsec=self.nsec, off=self.off, unix=self.sec, date_only=false, abbr=abbr}
+    f := Formatter{day: self.local_day(), sod: self.day_sec(), nsec: self.nsec, off: self.off, unix: self.sec, date_only: false, abbr: abbr}
     return str(f.run({}, fmt)!)
 
 -fn (&DateTime) abbr() -> str:
@@ -835,7 +835,7 @@ fn date(year int, month int, day int) -> RangeError!Date:
         return error.Range
     if day < 1 or day > days_in_month(year, month):
         return error.Range
-    return {days=days_from_civil(year, month, day)}
+    return {days: days_from_civil(year, month, day)}
 
 fn (&Date) year() -> int:
     return civil_from_days(self.days).y
@@ -864,16 +864,16 @@ fn (&Date) iso_week() -> IsoWeek:
     return iso_week_of(self.days)
 
 fn (&Date) add_days(n int) -> RangeError!Date:
-    return {days=shift_days(self.days, n)!}
+    return {days: shift_days(self.days, n)!}
 
 --| Returns the date `n` months later. The day stays, or becomes the last day of a shorter month.
 fn (&Date) add_months(n int) -> RangeError!Date:
-    return {days=shift_months(self.days, n)!}
+    return {days: shift_months(self.days, n)!}
 
 fn (&Date) add_years(n int) -> RangeError!Date:
     if n < -10000 or n > 10000:
         return error.Range
-    return {days=shift_months(self.days, n * 12)!}
+    return {days: shift_months(self.days, n * 12)!}
 
 --| Returns the number of days from `o` to this date.
 fn (&Date) `-`(o Date) -> int:
@@ -923,7 +923,7 @@ fn (&Date) format() -> str:
 --| Returns the date in a `strftime` format. See `DateTime.format`. A specifier of the time of day or
 --| of the offset is `error.Format`.
 fn (&Date) format(fmt str) -> FormatError!str:
-    f := Formatter{day=self.days, sod=0, nsec=0, off=0, unix=0, date_only=true, abbr=''}
+    f := Formatter{day: self.days, sod: 0, nsec: 0, off: 0, unix: 0, date_only: true, abbr: ''}
     return str(f.run({}, fmt)!)
 
 -- Formatting.
@@ -1304,7 +1304,7 @@ fn (&Date) format(fmt str) -> FormatError!str:
         if !valid_instant(p.unix):
             self.fail(0, 'The time is out of range: years 1 to 9999.')
             return error.Range
-        return {sec=p.unix, nsec=p.nsec, off=off}
+        return {sec: p.unix, nsec: p.nsec, off: off}
     if p.month < 1 or p.month > 12:
         self.fail(0, 'A month is 1 to 12, found ' + str(p.month) + '.')
         return error.Range
@@ -1555,7 +1555,7 @@ fn (&Date) format(fmt str) -> FormatError!str:
         if p.month >= 1 and p.month <= 12 and p.year >= 1 and p.year <= 9999 and p.day >= 1 and p.day <= days_in_month(p.year, p.month):
             days := days_from_civil(p.year, p.month, p.day)
             if weekday_num(days) != p.wday:
-                self.fail(0, Date{days=days}.format() + ' is a ' + weekday_name(weekday_num(days)) + ', not a ' + weekday_name(p.wday) + '.')
+                self.fail(0, Date{days: days}.format() + ' is a ' + weekday_name(weekday_num(days)) + ', not a ' + weekday_name(p.wday) + '.')
                 return error.Range
     return self.finish(&p, default_off)
 
@@ -1631,7 +1631,7 @@ fn parse_duration(s str) -> ParseError!Duration:
 fn parse_duration(s str, diag &&Diag) -> ParseError!Duration:
     diag.msg = ''
     diag.pos = 0
-    sc := Scan{src=s}
+    sc := Scan{src: s}
     return sc.duration() !else |err|:
         report(&sc, diag)
         return err
@@ -1643,13 +1643,13 @@ fn parse_duration(s str, diag &&Diag) -> ParseError!Duration:
     secs  int
 
 -const DurUnits = [7]DurUnit{
-    {name='h', nanos=3600000000000, secs=3600},
-    {name='m', nanos=60000000000, secs=60},
-    {name='s', nanos=1000000000, secs=1},
-    {name='ms', nanos=1000000, secs=0},
-    {name='us', nanos=1000, secs=0},
-    {name='µs', nanos=1000, secs=0},
-    {name='ns', nanos=1, secs=0},
+    {name: 'h', nanos: 3600000000000, secs: 3600},
+    {name: 'm', nanos: 60000000000, secs: 60},
+    {name: 's', nanos: 1000000000, secs: 1},
+    {name: 'ms', nanos: 1000000, secs: 0},
+    {name: 'us', nanos: 1000, secs: 0},
+    {name: 'µs', nanos: 1000, secs: 0},
+    {name: 'ns', nanos: 1, secs: 0},
 }
 
 -fn (&&Scan) duration() -> ParseError!Duration:
@@ -1762,7 +1762,7 @@ fn parse(s str, offset int, diag &&Diag) -> ParseError!DateTime:
 -fn parse_at(s str, offset int, diag &&Diag) -> ParseError!DateTime:
     diag.msg = ''
     diag.pos = 0
-    sc := Scan{src=s}
+    sc := Scan{src: s}
     return sc.rfc3339(offset) !else |err|:
         report(&sc, diag)
         return err
@@ -1799,7 +1799,7 @@ fn parse_format(s str, fmt str, offset int, diag &&Diag) -> (ParseError || Forma
     if !valid_offset(offset):
         diag.msg = 'A UTC offset is -1439 to 1439 minutes.'
         return error.Range
-    sc := Scan{src=s}
+    sc := Scan{src: s}
     return sc.formatted(fmt, offset) !else |err|:
         report(&sc, diag)
         return err
@@ -1812,7 +1812,7 @@ fn parse_date(s str) -> ParseError!Date:
 fn parse_date(s str, diag &&Diag) -> ParseError!Date:
     diag.msg = ''
     diag.pos = 0
-    sc := Scan{src=s}
+    sc := Scan{src: s}
     var p Parts = {}
     sc.date_part(&p) !else |err|:
         report(&sc, diag)
@@ -1828,7 +1828,7 @@ fn parse_date(s str, diag &&Diag) -> ParseError!Date:
 
 --| Parses a UTC offset such as `+05:30`, `-0330`, `+09` or `Z` and returns the minutes east of UTC.
 fn parse_offset(s str) -> ParseError!int:
-    sc := Scan{src=s}
+    sc := Scan{src: s}
     off := sc.offset()!
     if !sc.at_end():
         return error.Syntax
@@ -1852,7 +1852,7 @@ fn format_offset(offset int) -> str:
 -fn tz_local_data_() -> str
 
 -fn utc_zone() -> Zone:
-    return {kind=2, name_='UTC', rule={has=true, std_abbr='UTC'}}
+    return {kind: 2, name_: 'UTC', rule: {has: true, std_abbr: 'UTC'}}
 
 --| Returns the time zone of an IANA name such as `Asia/Seoul` or `America/New_York`. It is read from the time zone
 --| database of the system: the directory in `TZDIR`, then `/usr/share/zoneinfo` and the like. `UTC` is always there.
@@ -1912,7 +1912,7 @@ fn zone_from_tzif(name str, data []byte) -> ZoneError!Zone:
 fn zone_from_posix(tz str) -> ZoneError!Zone:
     rule := parse_rule(tz) !else:
         return error.Syntax
-    return {kind=2, name_=tz, rule=rule}
+    return {kind: 2, name_: tz, rule: rule}
 
 --| Returns the name that the zone was made with.
 fn (&Zone) name() -> str:
@@ -1948,8 +1948,8 @@ fn (&Zone) datetime(year int, month int, day int, hour int, minute int, second i
 
 -fn in_zone(sec int, nsec int, zone Zone) -> DateTime:
     if zone.kind == 0:
-        return {sec=sec, nsec=nsec, off=0}
-    return {sec=sec, nsec=nsec, off=zone.info_at(sec).off, tz=zone}
+        return {sec: sec, nsec: nsec, off: 0}
+    return {sec: sec, nsec: nsec, off: zone.info_at(sec).off, tz: zone}
 
 -- `at_local` with `.compatible`, which never returns `Ambiguous` or `Skipped`.
 -fn (&Zone) at_compatible(local int, nsec int) -> RangeError!DateTime:
@@ -1994,7 +1994,7 @@ fn (&Zone) datetime(year int, month int, day int, hour int, minute int, second i
                     sec = first
     if !valid_instant(sec):
         return error.Range
-    return {sec=sec, nsec=nsec, off=self.info_at(sec).off, tz=self.*}
+    return {sec: sec, nsec: nsec, off: self.info_at(sec).off, tz: self.*}
 
 -fn (&Zone) info_at(sec int) -> ZoneInfo:
     if self.kind != 1:
@@ -2027,7 +2027,7 @@ fn (&Zone) datetime(year int, month int, day int, hour int, minute int, second i
     end := start
     while int(self.data[end]) != 0:
         end += 1
-    return {off=floor_div(read_be(self.data, p, 4) + 30, 60), dst=int(self.data[p + 4]) != 0, abbr=self.data[start..end]}
+    return {off: floor_div(read_be(self.data, p, 4) + 30, 60), dst: int(self.data[p + 4]) != 0, abbr: self.data[start..end]}
 
 -- Reads a big endian signed integer of `n` bytes, 4 or 8.
 -fn read_be(data str, pos int, n int) -> int:
@@ -2073,7 +2073,7 @@ fn (&Zone) datetime(year int, month int, day int, hour int, minute int, second i
         return error.Syntax
     if isut + isstd + leapcnt + timecnt + charcnt > data.len():
         return error.Syntax
-    z := Zone{kind=1, name_=name, data=data, wide=wide, ntrans=timecnt, ntypes=typecnt}
+    z := Zone{kind: 1, name_: name, data: data, wide: wide, ntrans: timecnt, ntypes: typecnt}
     z.p_trans = pos + 44
     z.p_idx = z.p_trans + timecnt * wide
     z.p_types = z.p_idx + timecnt
@@ -2110,7 +2110,7 @@ fn (&Zone) datetime(year int, month int, day int, hour int, minute int, second i
 
 -fn (&Rule) info_at(sec int) -> ZoneInfo:
     if !self.dst:
-        return {off=self.std_off, dst=false, abbr=self.std_abbr}
+        return {off: self.std_off, dst: false, abbr: self.std_abbr}
     year := civil_from_days(floor_div(sec + self.std_off * 60, SecsPerDay)).y
     -- The start is a reading of the clock in standard time, the end one in daylight saving time.
     start := rule_local(year, &self.start) - self.std_off * 60
@@ -2121,8 +2121,8 @@ fn (&Zone) datetime(year int, month int, day int, hour int, minute int, second i
     else:
         on = !(sec >= end and sec < start)
     if on:
-        return {off=self.dst_off, dst=true, abbr=self.dst_abbr}
-    return {off=self.std_off, dst=false, abbr=self.std_abbr}
+        return {off: self.dst_off, dst: true, abbr: self.dst_abbr}
+    return {off: self.std_off, dst: false, abbr: self.std_abbr}
 
 -- The clock reading of a rule day in a year, in seconds from 1970-01-01T00:00:00.
 -fn rule_local(year int, r &RuleDay) -> int:
@@ -2146,8 +2146,8 @@ fn (&Zone) datetime(year int, month int, day int, hour int, minute int, second i
 
 -- Parses a POSIX `TZ` string: `std offset [dst [offset] [,start[/time],end[/time]]]`.
 -fn parse_rule(tz str) -> ParseError!Rule:
-    sc := Scan{src=tz}
-    var r Rule = {has=true}
+    sc := Scan{src: tz}
+    var r Rule = {has: true}
     r.std_abbr = sc.tz_abbr()!
     r.std_off = -floor_div(sc.tz_secs(24)! + 30, 60)
     if sc.at_end():
@@ -2163,8 +2163,8 @@ fn (&Zone) datetime(year int, month int, day int, hour int, minute int, second i
         return error.Syntax
     if sc.at_end():
         -- Without days, the rule of the United States applies, as in the C libraries.
-        r.start = {kind=0, m=3, w=2, d=0}
-        r.end = {kind=0, m=11, w=1, d=0}
+        r.start = {kind: 0, m: 3, w: 2, d: 0}
+        r.end = {kind: 0, m: 11, w: 1, d: 0}
         return r
     sc.literal(',', '`,`')!
     r.start = sc.tz_day()!
@@ -2291,7 +2291,7 @@ fn parse_zoned(s str) -> ZonedParseError!DateTime:
 fn parse_zoned(s str, diag &&Diag) -> ZonedParseError!DateTime:
     diag.msg = ''
     diag.pos = 0
-    sc := Scan{src=s}
+    sc := Scan{src: s}
     return sc.rfc9557() !else |err|:
         report(&sc, diag)
         return err
@@ -2341,7 +2341,7 @@ fn parse_zoned(s str, diag &&Diag) -> ZonedParseError!DateTime:
         return self.finish(&p, 0)
     if name[0] == '+' or name[0] == '-':
         -- A fixed offset in the brackets.
-        sub := Scan{src=name}
+        sub := Scan{src: name}
         fixed := sub.offset() !else |err|:
             self.fail(name_pos, 'Expected an offset such as `+09:00` in the brackets.')
             return err

@@ -116,12 +116,12 @@ type Rng:
     -state [4]int
 
 fn Rng::@init(n int) -> Self:
-    rng := Rng{state=[4]int(0)}
+    rng := Rng{state: [4]int(0)}
     seed_(rng.state[..], n)
     return rng
 
 fn Rng::@init() -> Self:
-    rng := Rng{state=[4]int(0)}
+    rng := Rng{state: [4]int(0)}
     seed_os_(rng.state[..])
     return rng
 
@@ -211,7 +211,7 @@ fn uuid4() -> str:
     for 0..16 |i|:
         if i == 4 or i == 6 or i == 8 or i == 10:
             res += '-'
-        res += bytes[i].fmt(.hex, {pad='0', width=2})
+        res += bytes[i].fmt(.hex, {pad: '0', width: 2})
     return res
 
 --| Returns `n` secure random bytes as `2 * n` lowercase hex digits: `token_hex(16)` is a 32-digit token.
@@ -219,5 +219,5 @@ fn token_hex(n int) -> str:
     bytes := secure_bytes(n)
     res := ''
     for bytes |b|:
-        res += b.fmt(.hex, {pad='0', width=2})
+        res += b.fmt(.hex, {pad: '0', width: 2})
     return res

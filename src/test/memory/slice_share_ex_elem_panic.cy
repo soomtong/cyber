@@ -7,7 +7,7 @@ fn (&&E) reset():
     self.tags = {}
 
 fn f():
-    xs := []E{E{tags={'a'.repeat(30)}}}
+    xs := []E{E{tags: {'a'.repeat(30)}}}
     t := &xs[0].tags[0]
     ys := xs
     ys[0].reset()

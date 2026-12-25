@@ -13,7 +13,7 @@ fn f(b bool) -> E!void:
 fn z() -> Z!bool:
     return error.Zed
 fn g() -> !void:
-    r := R{name='r'}
+    r := R{name: 'r'}
     try:
         consume(move r)
         f(z()!) !else |err|:

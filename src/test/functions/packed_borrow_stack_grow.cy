@@ -22,8 +22,8 @@ type Three:
 fn check(depth int) -> int:
     x := 1
     y := 2
-    t := Two{a=&x, b=&y}
-    u := Three{n=0, a=&y, b=&x, c=&y}
+    t := Two{a: &x, b: &y}
+    u := Three{n: 0, a: &y, b: &x, c: &y}
     var v [3]&int = [3]&int{&x, &y, &x}
     test.eq(rec(depth), depth)
     x = 10
@@ -57,7 +57,7 @@ fn halves() -> int:
     -- On a 32-bit target this is the address of `y`.
     n := as[i32] ((as[int] *y) && 0x7fffffff)
     a := Half.one(&y)
-    b := Half.mix(Mix{n=n, p=*y})
+    b := Half.mix(Mix{n: n, p: *y})
     _ = rec(20000)
     y = 7
     var res int = 0

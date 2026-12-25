@@ -13,7 +13,7 @@ type Pair:
     r ^Res
     k int
 fn mkp(i int) -> Pair:
-    return Pair{r=^Res{id=i}, k=i}
+    return Pair{r: ^Res{id: i}, k: i}
 
 type Box:
     n int
@@ -38,14 +38,14 @@ fn refList():
     log << 'end %{q[0].k}'
 
 fn refBox():
-    b := ^Box{n=0, calls=0}
+    b := ^Box{n: 0, calls: 0}
     b[0] = 5
     t.eq(b.calls, 1)
     t.eq(b.n, 5)
 
 -- The `@set` hook through a reference (`g.*.x = v`) is called once too.
 fn refBag():
-    g := ^Bag{p=none, calls=0}
+    g := ^Bag{p: none, calls: 0}
     g.*.x = mkp(2)
     g.*.x = mkp(3)
     t.eq(g.calls, 2)

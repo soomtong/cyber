@@ -31,10 +31,10 @@ fn (&Vec) grow() -> int:
     return self.x * 2
 
 fn swap(v &Vec) -> Vec:
-    return Vec{x=v.y, y=v.x}
+    return Vec{x: v.y, y: v.x}
 
 fn rot(v &Vec) -> Vec:
-    return Vec{x=v.y, y=v.x + v.y}
+    return Vec{x: v.y, y: v.x + v.y}
 
 fn id_ptr(p Ptr[int]) -> Ptr[int]:
     return p
@@ -60,11 +60,11 @@ fn (&Flags) set():
     self.n = 3
 
 -- Fields of a value local.
-v := Vec{x=1, y=2}
+v := Vec{x: 1, y: 2}
 test.eq(3, v.x + v.y)
 v.x = 5
 test.eq(5, v.x)
-v = Vec{x=v.y, y=v.x}
+v = Vec{x: v.y, y: v.x}
 test.eq(2, v.x)
 test.eq(5, v.y)
 w := v
@@ -73,10 +73,10 @@ test.eq(5, v.y)
 test.eq(9, w.y)
 
 -- Nested fields.
-l := Line{a=Vec{x=1, y=2}, b=Vec{x=3, y=4}}
+l := Line{a: Vec{x: 1, y: 2}, b: Vec{x: 3, y: 4}}
 l.b.y = 40
 test.eq(40, l.b.y)
-l.a = Vec{x=l.b.y, y=l.b.x}
+l.a = Vec{x: l.b.y, y: l.b.x}
 test.eq(40, l.a.x)
 test.eq(3, l.a.y)
 test.eq(3, l.b.x)
@@ -106,7 +106,7 @@ test.eq(59, s.y)
 test.eq(22, v.x)
 
 -- An `init` with expression fields into a local being declared writes them directly too.
-d := Vec{x=v.y + 1, y=v.x * 2}
+d := Vec{x: v.y + 1, y: v.x * 2}
 test.eq(38, d.x)
 test.eq(44, d.y)
 test.eq(22, v.x)
@@ -134,7 +134,7 @@ test.eq(6, total)
 test.eq(4, i)
 
 -- Packed fields still go through memory.
-f := Flags{a=false, b=false, n=0}
+f := Flags{a: false, b: false, n: 0}
 f.set()
 test.eq(true, f.a)
 test.eq(false, f.b)

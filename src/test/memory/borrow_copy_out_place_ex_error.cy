@@ -15,8 +15,8 @@ fn run():
     u := 4
     var r &int = &u
     if true:
-        w := W{x=2, q=&x}
-        var h H = H{b=&z}
+        w := W{x: 2, q: &x}
+        var h H = H{b: &z}
         put(&&h, &w.x)
         r = h.b
     print(r.*)

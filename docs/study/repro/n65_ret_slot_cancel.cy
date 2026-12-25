@@ -4,7 +4,7 @@ type Res:
 fn (&Res) @deinit():
     suspend
 fn f1(a str) -> str:
-    r := ^Res{id=1}
+    r := ^Res{id: 1}
     return a + ' and a long string that does not fit in a short string slot'
 fn w():
     s := f1('head')

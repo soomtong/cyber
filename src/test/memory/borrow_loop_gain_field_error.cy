@@ -4,7 +4,7 @@ type H:
 
 s1 := []str{'a'.repeat(30)}
 s2 := []str{'b'.repeat(30)}
-h := H{b=&s1[0]}
+h := H{b: &s1[0]}
 var q &str = &s1[0]
 for 0..2 |i|:
     q = h.b

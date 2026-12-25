@@ -2,7 +2,7 @@
 type Foo:
     xs []int
 
-f := Foo{xs={1, 2, 3}}
+f := Foo{xs: {1, 2, 3}}
 for f.xs |x|:
     f.xs = {7, 8, 9, 10}
     print(x)

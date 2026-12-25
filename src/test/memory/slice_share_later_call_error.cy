@@ -16,7 +16,7 @@ fn chg() -> int:
     return 1
 
 fn f(rs [][]int):
-    p := P{p=&rs[0][1], k=chg()}
+    p := P{p: &rs[0][1], k: chg()}
     print(p.p.*)
 
 f(new())
@@ -24,7 +24,7 @@ f(new())
 --cytest: error
 --CompileError: `rs[0][1]` borrows into the elements of a list, which copies of the list share. A later call or change in this statement could replace the element before the borrow is checked. Take the borrow in a statement of its own, or after that call.
 --
---@MainPath():19:14:
---    p := P{p=&rs[0][1], k=chg()}
---             ^~~~~~~~~
+--@MainPath():19:15:
+--    p := P{p: &rs[0][1], k: chg()}
+--              ^~~~~~~~~
 --

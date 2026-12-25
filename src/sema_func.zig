@@ -852,7 +852,7 @@ const ArgBorrows = struct {
         if (self.ex[idx] and param_ex and sema_borrow.readThroughShared(arg_res.ir)) {
             return c.reportError("Cannot use an exclusive borrow that is read through a shared borrow.", node);
         }
-        // A value that contains an exclusive borrow (`Holder{r=&&f}`) gives the callee the same access.
+        // A value that contains an exclusive borrow (`Holder{r: &&f}`) gives the callee the same access.
         if ((self.ex[idx] and param_ex) or
             (arg_res.type.kind() != .ex_borrow and arg_res.type.info.ex_borrow))
         {
@@ -898,7 +898,7 @@ const ArgBorrows = struct {
 
     /// Makes the borrow containers behind the other borrow arguments borrow what the `scope` argument borrows. The
     /// function can store the borrow of its `scope` parameter behind another borrow parameter
-    /// (`fn (&&Outer) set(scope p &int): self.v = View{a=p}`, `sema_borrow.checkFieldOwner`). So the rules of a
+    /// (`fn (&&Outer) set(scope p &int): self.v = View{a: p}`, `sema_borrow.checkFieldOwner`). So the rules of a
     /// field assignment apply: the container cannot outlive the borrowed value, and it keeps the value borrowed.
     fn lendScopeArg(self: *const ArgBorrows, c: *cy.Chunk, scope_idx: u32, nargs: u32) !void {
         const scope_arg = self.results[scope_idx];
@@ -950,7 +950,7 @@ const ArgBorrows = struct {
         }
     }
 
-    /// Checks argument `i`, a value that holds an exclusive borrow (`show(r, W{p=&&r})`), against the borrows in the
+    /// Checks argument `i`, a value that holds an exclusive borrow (`show(r, W{p: &&r})`), against the borrows in the
     /// other arguments. It gives the function the same access as the borrow. A `^T` that is given by value is held for
     /// the call instead (`sema_move.seqPushPlaceArg`).
     fn checkMadeValue(self: *const ArgBorrows, c: *cy.Chunk, i: usize, nargs: u32) !void {

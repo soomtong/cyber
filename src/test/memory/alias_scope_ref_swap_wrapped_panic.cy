@@ -8,13 +8,13 @@ type H:
 type W:
     p &M
 
-global G ^M = ^M{xs={'a'.repeat(30)}}
+global G ^M = ^M{xs: {'a'.repeat(30)}}
 
 fn pickswap(scope w W) -> scope &M:
-    G = ^M{xs={'d'.repeat(40)}}
+    G = ^M{xs: {'d'.repeat(40)}}
     return w.p
 
-r := pickswap(W{p=&G.*})
+r := pickswap(W{p: &G.*})
 print(r.xs[0].len())
 
 --cytest: panic
@@ -22,8 +22,8 @@ print(r.xs[0].len())
 --
 --[trace]
 --@MainPath():14:5 pickswap:
---    G = ^M{xs={'d'.repeat(40)}}
+--    G = ^M{xs: {'d'.repeat(40)}}
 --    ^
 --@MainPath():17:6 main:
---r := pickswap(W{p=&G.*})
+--r := pickswap(W{p: &G.*})
 --     ^

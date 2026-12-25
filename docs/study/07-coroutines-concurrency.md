@@ -486,9 +486,9 @@ fn (&Res) @deinit():
     print('  close %{self.name}')
 
 generator fn rows(n int) -> int:
-    conn := Res{name = 'conn'}
+    conn := Res{name: 'conn'}
     for 0..n |i|:
-        row := Res{name = 'row%{i}'}
+        row := Res{name: 'row%{i}'}
         yield i
         print('  after yield %{i}')
     print('  body end')
@@ -585,7 +585,7 @@ generator fn again() -> int:
     yield q.*
 
 generator fn boxed() -> int:
-    acc := ^Acc{sum = 0}
+    acc := ^Acc{sum: 0}
     r := &acc.sum        -- 힙을 가리킨다: 프레임이 옮겨져도 그대로
     for 1..4 |i|:
         r.* += i
@@ -1162,17 +1162,17 @@ fn (&Res) @deinit():
     print('  close %{self.name}')
 
 fn hold(name str, f Future[int]) -> !void:
-    outer := Res{name = '%{name}.outer'}
+    outer := Res{name: '%{name}.outer'}
     print('  %{name}: wait')
     use_it(name, f)
     print('  %{name}: never')
 
 fn use_it(name str, f Future[int]):
-    inner := Res{name = '%{name}.inner'}
+    inner := Res{name: '%{name}.inner'}
     _ = f.await()
 
 fn fail(name str) -> !void:
-    r := Res{name = name}
+    r := Res{name: name}
     print('  %{name}: fail')
     return error.Boom
 
@@ -1263,11 +1263,11 @@ resume한다. 그러면 프레임들이 위에서부터 자기 패드를 실행�
 `.unwound`는 이미 패드의 시작으로 바뀐 반환 주소다. 다시 unwind할 때는 거기서 멈추므로, 몇 번을 멈추든 프레임을 한 번만
 걷는다. 깊이 4000에서 0.51 s가 걸리던 것이 0.01 s 미만으로 줄었다(0.4.13).
 
-generator 본문도 패드를 받는다. generator proc의 패드는 `.ret` 대신 `.yield{end=true}`(MIR의 `yield_end`)로 끝난다.
+generator 본문도 패드를 받는다. generator proc의 패드는 `.ret` 대신 `.yield{end: true}`(MIR의 `yield_end`)로 끝난다.
 그래서 `RET_Y`의 end 경로로 `gen->done`을 세우고 소비자 프레임으로 돌아간다. 실험 6.6의 (4)가 이 경우다.
 
 패드의 내용은 sema가 정하고 그 자리는 MIR이 정한다. 0.5.12는 이 분업을 MIR로 옮기며 취소 경로의 결함을 여럿 닫았다. N-64
-~ N-100 가운데 fiber를 cancel할 때 생기는 이중 해제와 누수가 그것이다. 예를 들어 `^Res{id=susp()}`처럼 필드를 계산하는
+~ N-100 가운데 fiber를 cancel할 때 생기는 이중 해제와 누수가 그것이다. 예를 들어 `^Res{id: susp()}`처럼 필드를 계산하는
 중에 취소되면 이미 만든 상자가 샜는데, 필드를 다 계산한 뒤에 상자를 만들게 했다(N-67). 0.5.13에 열려 있는 것은 8절 3에
 있다.
 
@@ -1308,12 +1308,12 @@ fn eat(r Res):
     print('  eat done')
 
 fn steps():
-    a := Res{name = 'a'}
+    a := Res{name: 'a'}
     suspend
     if true:
-        b := Res{name = 'b'}
+        b := Res{name: 'b'}
         suspend
-    c := Res{name = 'c'}
+    c := Res{name: 'c'}
     eat(move c)
     suspend
 
@@ -1805,7 +1805,7 @@ fn edit_shared(job ^Job):
     job.parts[0] = 100
     job.name += '!'
 
-job := Job{name = 'a', parts = {1, 2, 3}}
+job := Job{name: 'a', parts: {1, 2, 3}}
 fut := spawn edit(job)
 job.parts[1] = -1                    -- 보낸 뒤의 변경은 스레드에 보이지 않는다
 got := fut.await()
@@ -1815,7 +1815,7 @@ print('theirs %{got.name} %{got.parts}')
 got.parts[2] = 7                     -- 받은 뒤에는 내 힙의 보통 슬라이스다
 print('again  %{fut.await().parts}')
 
-box := ^Job{name = 'b', parts = {1, 2, 3}}
+box := ^Job{name: 'b', parts: {1, 2, 3}}
 f := fiber edit_shared(box)          -- fiber는 같은 힙: 공유한다
 _ = f.resume()
 print('fiber  %{box.name} %{box.parts}')
@@ -2422,7 +2422,7 @@ fn add(out &int, n int):
     out.* += n
 
 fn session(id int, rounds int) -> !void:
-    c := Conn{id = id}
+    c := Conn{id: id}
     for 0..rounds:
         suspend
     print('  session %{id} done')
@@ -2529,7 +2529,7 @@ fn (&Res) @deinit():
     print('  deinit %{self.id}: after suspend')
 
 fn inner(n int):
-    r := Res{id = n}
+    r := Res{id: n}
     if n == 0:
         suspend
         print('never')
@@ -2545,7 +2545,7 @@ print(f.status())
 
 -- (2) 정상 경로: @deinit 안의 suspend는 그대로 멈춘다
 fn normal():
-    r := Res{id = 9}
+    r := Res{id: 9}
 
 g := fiber normal()
 print('normal:')
@@ -2558,7 +2558,7 @@ print('cancel(never resumed): %{h.cancel()}')
 
 -- (4) 제너레이터 본문 안에서 멈춘 fiber의 취소
 generator fn gen() -> int:
-    r := Res{id = 42}
+    r := Res{id: 42}
     suspend
     yield 1
 
@@ -2597,7 +2597,7 @@ unwind하고, 'after suspend'가 찍히지 않은 채 다음 프레임으로 간
 
 (2)는 대조군이다. 같은 `@deinit`도 취소가 아닐 때는 끝까지 돈다.
 
-(4)는 generator proc의 패드(`.yield{end=true}`)가 generator를 끝내고 소비자 `consume`의 패드로 돌아가는 경로다.
+(4)는 generator proc의 패드(`.yield{end: true}`)가 generator를 끝내고 소비자 `consume`의 패드로 돌아가는 경로다.
 
 ### 6.7 panic은 `@deinit`을 부르지 않는다
 
@@ -2610,7 +2610,7 @@ fn (&Res) @deinit():
     print('deinit %{self.id}')
 
 fn hold(id int) -> !void:
-    r := Res{id = id}
+    r := Res{id: id}
     for 0..5:
         suspend
 
@@ -2841,9 +2841,9 @@ fn centroid(ps []Point) -> Point:
     for ps |p|:
         sx += p.x
         sy += p.y
-    return {x = sx / ps.len(), y = sy / ps.len()}
+    return {x: sx / ps.len(), y: sy / ps.len()}
 
-ps := []Point{{x=0, y=0}, {x=4, y=2}, {x=8, y=4}}
+ps := []Point{{x: 0, y: 0}, {x: 4, y: 2}, {x: 8, y: 4}}
 c := spawn centroid(ps).await()
 print('centroid %{c.x} %{c.y}')
 
@@ -2901,7 +2901,7 @@ type Node:
     v int
 fn get(n ^Node) -> int:
     return n.v
-print(spawn get(^Node{v=1}).await())
+print(spawn get(^Node{v: 1}).await())
 ```
 
 ```text
@@ -2916,8 +2916,8 @@ core:7272:9:
         ^~~~~~~~~~~~~~~~~~~~~~~~~~~
 While specializing `@spawn[<FuncSig>]` here:
 <ex>/p3_sendable.cy:6:7:
-print(spawn get(^Node{v=1}).await())
-      ^~~~~~~~~~~~~~~~~~~~~
+print(spawn get(^Node{v: 1}).await())
+      ^~~~~~~~~~~~~~~~~~~~~~
 ```
 
 오류 위치가 사용자 코드가 아니라 `core`의 템플릿 본문이다. 사용자 코드의 위치는 "While specializing" 사슬 끝에 있다. 이
@@ -3183,7 +3183,7 @@ fn bad(ms int) -> JobError!int:
     return error.Bad
 
 fn slow(id int) -> int:
-    r := Res{id = id}
+    r := Res{id: id}
     time.sleep(time.millis(5000))
     print('  never: slow %{id} woke')
     return id

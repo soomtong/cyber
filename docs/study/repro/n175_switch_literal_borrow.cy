@@ -5,7 +5,7 @@ type V enum:
 type H:
     with NoCopy
     xs []int
-global gh ^H = ^H{xs={7, 8}}
+global gh ^H = ^H{xs: {7, 8}}
 fn g(h ^H):
     switch V.r(&h.xs[0]):
         case .r |r|:

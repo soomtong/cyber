@@ -8,7 +8,7 @@ type Pt:
     x int
     y int
 
-global origin Pt = {x=1, y=2}
+global origin Pt = {x: 1, y: 2}
 
 fn work(n int) -> int:
     count += 10

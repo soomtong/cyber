@@ -1001,7 +1001,7 @@ const Lowerer = struct {
             .init => {
                 const data = expr.cast(.init);
                 const args = data.args[0..data.nargs];
-                // `P{x=1, y=panic()}`: the fields before the call run, and nothing is made.
+                // `P{x: 1, y: panic()}`: the fields before the call run, and nothing is made.
                 for (args) |arg| {
                     if (!isNever(arg)) continue;
                     try self.lowerUntilNever(args);
@@ -1144,7 +1144,7 @@ const Lowerer = struct {
             .lift => {
                 // A new heap box with the value moved in.
                 const child = expr.cast(.lift).child;
-                // `^panic()`, `^P{x=1, y=panic()}`: no box is made.
+                // `^panic()`, `^P{x: 1, y: panic()}`: no box is made.
                 if (isNever(child)) return .{ .use = try self.lowerNeverAs(child, expr.type) };
                 if (child.code == .init) {
                     const args = child.cast(.init).args[0..child.cast(.init).nargs];

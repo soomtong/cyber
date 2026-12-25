@@ -8,7 +8,7 @@ fn last(l ^[]S, m ^[]S):
         prev = &y.n
     m.* = {}
     print(prev.?.*)
-p := ^[]S{S{n='a%{1}'}}
+p := ^[]S{S{n: 'a%{1}'}}
 last(p, p)
 
 --cytest: error

@@ -12,7 +12,7 @@ fn foo(r &&Foo):
     r.grow()
     print(s.*)
 
-f := Foo{xs={1, 2, 3}}
+f := Foo{xs: {1, 2, 3}}
 foo(&&f)
 
 --cytest: error

@@ -9,7 +9,7 @@ type Res:
 
 fn mk(id int) -> ^Res:
     live += 1
-    return ^Res{id=id}
+    return ^Res{id: id}
 
 fn (&Res) @deinit():
     live -= 1
@@ -33,13 +33,13 @@ fn sus(k int) -> int:
 
 fn sets(s &&^Dyn[Shape], id int) -> int:
     suspend
-    s.* = ^Sq{r=mk(id)}
+    s.* = ^Sq{r: mk(id)}
     suspend
     return id
 
 fn seth(h ^Holder, id int) -> int:
     suspend
-    h.s = ^Sq{r=mk(id)}
+    h.s = ^Sq{r: mk(id)}
     suspend
     return id
 
@@ -72,13 +72,13 @@ fn setf(f &&Func[fn(int) -> int], id int) -> int:
 fn work(k int, out ^Holder2):
     switch k:
         case 0:
-            var s ^Dyn[Shape] = ^Sq{r=mk(1)}
+            var s ^Dyn[Shape] = ^Sq{r: mk(1)}
             out.n = s.go(sets(&&s, 2))
         case 1:
-            h := Holder{s=^Sq{r=mk(1)}}
+            h := Holder{s: ^Sq{r: mk(1)}}
             out.n = h.s.go(sets(&&h.s, 2))
         case 2:
-            h := ^Holder{s=^Sq{r=mk(1)}}
+            h := ^Holder{s: ^Sq{r: mk(1)}}
             out.n = h.s.go(seth(h, 2))
         case 3:
             r := mk(1)
@@ -91,7 +91,7 @@ fn work(k int, out ^Holder2):
             out.n = take(r, setr(&&r, 0), sus(2))
         case 6:
             r := mk(1)
-            o := Res{id=0}
+            o := Res{id: 0}
             live += 1
             out.n = takeb(r, near(&o), setr(&&r, 2))
         case 7:
@@ -101,11 +101,11 @@ fn work(k int, out ^Holder2):
             overloaded(k, out)
         case 9:
             r := mk(1)
-            v := View{p=&&r}
+            v := View{p: &&r}
             out.n = take(r, 0, v + 2)
         case 10:
             r := mk(1)
-            v := View{p=&&r}
+            v := View{p: &&r}
             out.n = take(r, 0, v.next)
         case 11:
             r := mk(1)
@@ -140,7 +140,7 @@ type Pair:
 
 fn overloaded(k int, out ^Holder2):
     r := mk(1)
-    p := Pair{r=mk(1), n=over(r, text(2))}
+    p := Pair{r: mk(1), n: over(r, text(2))}
     out.n = p.r.id * 100 + p.n
 
 type Holder2:
@@ -166,7 +166,7 @@ for 0..14 |k|:
     done := false
     steps := 0
     while !done:
-        out := ^Holder2{n=0}
+        out := ^Holder2{n: 0}
         f := fiber work(k, out)
         for 0..steps + 1:
             if f.status() != .done: _ = f.resume()

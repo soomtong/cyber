@@ -278,7 +278,7 @@ test "Compile errors are published as diagnostics." {
     try expectRange(get(related[0], &.{ "location", "range" }).?, 0, 0, 1, 7);
 
     // The call that expanded a template has no message of its own.
-    try s.change(main_uri, 3, "type Foo[T Any]:\n  a T.nope\n\nfn main():\n  f := Foo[int]{a = 1}\n");
+    try s.change(main_uri, 3, "type Foo[T Any]:\n  a T.nope\n\nfn main():\n  f := Foo[int]{a: 1}\n");
     out = try s.flush();
     diags = items(out[0], &.{ "params", "diagnostics" });
     try expectRange(get(diags[0], &.{"range"}).?, 1, 6, 1, 10);
@@ -930,13 +930,13 @@ test "Completion lists members and names for source that is being typed." {
         \\    y float
         \\
         \\fn (&Vec2) scale(by float) -> Vec2:
-        \\    return Vec2{x = self.x * by, y = self.y * by}
+        \\    return Vec2{x: self.x * by, y: self.y * by}
         \\
         \\fn add(first int, second int) -> int:
         \\    total := first + second
         \\    return total
         \\
-        \\v := Vec2{x = 1.0, y = 2.0}
+        \\v := Vec2{x: 1.0, y: 2.0}
         \\
     ;
     const S = struct {
@@ -1139,7 +1139,7 @@ test "Completion lists the members of embedded types." {
         \\type H:
         \\    m use Mid
         \\
-        \\h := H{m=Mid{k=1, b=Base{a=2}}}
+        \\h := H{m: Mid{k: 1, b: Base{a: 2}}}
         \\w := h.
     ;
     try s.open(main_uri, 1, src);
@@ -1170,7 +1170,7 @@ test "Completion lists the methods of a template instance." {
         \\type H:
         \\    b use Box[int]
         \\
-        \\h := H{b=Box[int]{val=1}}
+        \\h := H{b: Box[int]{val: 1}}
         \\xs := []int{1}
         \\w := xs.
     ;
@@ -1206,7 +1206,7 @@ test "Signature help shows the function that is being called." {
         \\fn add(first int, second int) -> int:
         \\    return first + second
         \\
-        \\v := Vec2{x = 1.0}
+        \\v := Vec2{x: 1.0}
         \\
     ;
     const S = struct {
@@ -1589,7 +1589,7 @@ test "Rename leaves the names of an alias as they are." {
         \\{{"jsonrpc":"2.0","id":0,"method":"initialize","params":{{"capabilities":{{}},
         \\"workspaceFolders":[{{"uri":"{s}","name":"ws"}}]}}}}
     , .{root_uri}));
-    try s.open(a_uri, 1, "use lib './lib.cy'\nuse tw = lib.twice\ntype Alias = lib.Foo\nprint(tw(2))\nprint(lib.twice(3))\na := Alias{n=1}\nb := lib.Foo{n=2}\nprint(a.n + b.n)\n");
+    try s.open(a_uri, 1, "use lib './lib.cy'\nuse tw = lib.twice\ntype Alias = lib.Foo\nprint(tw(2))\nprint(lib.twice(3))\na := Alias{n: 1}\nb := lib.Foo{n: 2}\nprint(a.n + b.n)\n");
     // `twice` at its call: the name in the alias declaration and the call are renamed. `tw(2)` keeps its name.
     var reply = try s.requestWith("textDocument/rename", a_uri, 4, 11, ",\"newName\":\"double\"");
     var here = items(reply, &.{ "result", "changes", a_uri });
@@ -1600,7 +1600,7 @@ test "Rename leaves the names of an alias as they are." {
     try t.expectEqual(@as(usize, 1), there.len);
     try expectRange(get(there[0], &.{"range"}).?, 0, 3, 0, 8);
 
-    // `Foo` at `lib.Foo{n=2}`: `Alias{n=1}` keeps its name.
+    // `Foo` at `lib.Foo{n: 2}`: `Alias{n: 1}` keeps its name.
     reply = try s.requestWith("textDocument/rename", a_uri, 6, 9, ",\"newName\":\"Bar\"");
     here = items(reply, &.{ "result", "changes", a_uri });
     try t.expectEqual(@as(usize, 2), here.len);
@@ -1755,7 +1755,7 @@ test "Semantic tokens name what the compiler resolved." {
         \\
         \\const limit = 10
         \\
-        \\v := Vec2{x = 1.0}
+        \\v := Vec2{x: 1.0}
         \\print('한글' + str(v.len() + float(limit)))
         \\
     );
@@ -1891,7 +1891,7 @@ test "Half-typed source never crashes the server." {
         \\        print('%{i}')
         \\    return a + b
         \\
-        \\v := Vec2{x = 1.0}
+        \\v := Vec2{x: 1.0}
         \\f := fn(n int) => n + 1
         \\print(v.len() + float(add[int](1, f(2))))
         \\
@@ -2309,7 +2309,7 @@ test "Inlay hints name the parameters at the arguments of a call." {
         \\    ws := self.xs.inserted(0, v)
         \\
         \\fn bags(v int):
-        \\    b := Bag{xs=[]int{1}}
+        \\    b := Bag{xs: []int{1}}
         \\    b.xs = b.xs.inserted(0, v)
         \\    b.put(1)
         \\

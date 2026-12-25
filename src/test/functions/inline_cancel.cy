@@ -17,19 +17,19 @@ fn stop():
 -- Inlined at every site (`#[inline]`): a local of its own and a call that suspends.
 #[inline]
 fn step(tag str) -> int:
-    r := Res{name=tag + '-inner'}
+    r := Res{name: tag + '-inner'}
     stop()
     return r.name.len()
 
 fn outer():
-    a := Res{name='outer'}
+    a := Res{name: 'outer'}
     n := step('s1')
     log << '%{n}'
     _ = a.name.len()
 
 -- The inlined body runs in a loop: each pass has its own locals.
 fn looped():
-    keep := Res{name='looped'}
+    keep := Res{name: 'looped'}
     for 0..3 |i|:
         _ = step('l%{i}')
 

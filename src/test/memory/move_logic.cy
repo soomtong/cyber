@@ -21,17 +21,17 @@ fn takeN(r R) -> int:
     return r.id
 
 fn run(flag bool):
-    a := R{id=1}
-    b := R{id=2}
+    a := R{id: 1}
+    b := R{id: 2}
     ok := take(a) and flag
     ok2 := take(b) or flag
     log += 'end%{ok}%{ok2} '
 
 -- Nested on the left: `(x and y) and z`, and inside the condition of an `if` statement, `while` exits.
 fn run2(flag bool):
-    a := R{id=1}
-    b := R{id=2}
-    c := R{id=3}
+    a := R{id: 1}
+    b := R{id: 2}
+    c := R{id: 3}
     if take(a) and flag and flag:
         log += 'then '
         _ = take(b)
@@ -42,7 +42,7 @@ fn run2(flag bool):
 
 -- In a branch and a loop body that leaves.
 fn run3(n int):
-    a := R{id=1}
+    a := R{id: 1}
     for 0..3 |i|:
         if i == n:
             if take(a) and i > 5:

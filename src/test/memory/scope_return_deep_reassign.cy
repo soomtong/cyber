@@ -16,7 +16,7 @@ fn pick_copy(scope hr &^H) -> scope &str:
         return y
     return &hr.xs[0]
 
-h := ^H{xs={'b'}, next=^H{xs={'a'}, next=none}}
+h := ^H{xs: {'b'}, next: ^H{xs: {'a'}, next: none}}
 print(pick(&h).*)
 print(pick_copy(&h).*)
 

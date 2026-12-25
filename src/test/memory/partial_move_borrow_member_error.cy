@@ -2,7 +2,7 @@ type Foo:
     a int
     b str
 
-f := Foo{a=1, b='x'}
+f := Foo{a: 1, b: 'x'}
 r := &f
 s := move r.b
 

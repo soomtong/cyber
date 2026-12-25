@@ -24,7 +24,7 @@ fn f(rs [][]int):
     r := pick(&rs)
     t.eq(2, r.*)
     gr[0] = {4, 5}
-    p := P{k=chg(), p=&rs[0][1]}
+    p := P{k: chg(), p: &rs[0][1]}
     t.eq(6, p.p.*)
     gr[0] = {}
     t.eq(0, rs[0].len())
@@ -45,13 +45,13 @@ fn elem_of(scope s S) -> scope &int:
     return if (s.s.len() > 1) r else s.p
 
 fn rest(scope s S) -> scope S:
-    n := S{s=s.s[1..], p=s.p}
+    n := S{s: s.s[1..], p: s.p}
     return n
 
 xs := []int{1, 2, 3}
 k := 9
 t.eq(2, elem(xs.span()).*)
-t.eq(2, elem_of(S{s=xs.span(), p=&k}).*)
-t.eq(2, rest(S{s=xs.span(), p=&k}).s[0])
+t.eq(2, elem_of(S{s: xs.span(), p: &k}).*)
+t.eq(2, rest(S{s: xs.span(), p: &k}).s[0])
 
 --cytest: pass

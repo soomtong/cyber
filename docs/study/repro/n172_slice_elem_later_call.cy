@@ -13,7 +13,7 @@ fn call(rs [][]int):
     gr[0] = {}
     print(r.*)
 fn lit(rs [][]int):
-    p := P{p=&rs[0][1], k=chg()}
+    p := P{p: &rs[0][1], k: chg()}
     print(p.p.*)
 fn new() -> [][]int:
     a := []int{}

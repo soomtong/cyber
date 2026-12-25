@@ -9,7 +9,7 @@ Classes 예제가 명령(`list`, `insert` ...), 도형 종류, 성별, 로그 �
 가는 길이 없어 각 예제가 `parse_action` 같은 표를 손으로 적었다. Fable 리뷰는 두 가지를 짚었다.
 
 - 문서는 `return`이 키워드라 `Action`의 case가 못 된다고 했다. 실제로는 선언은 되고 dot 리터럴 · `switch`에서만 막힌다.
-- `time.Date`가 `Date{days=20514}`로 찍혀 `.format()`이 여기저기 붙는다.
+- `time.Date`가 `Date{days: 20514}`로 찍혀 `.format()`이 여기저기 붙는다.
 
 ## 비교
 

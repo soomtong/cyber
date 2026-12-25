@@ -21,7 +21,7 @@ n := 123.0
 t.eq(staticPrim(n), true)
 
 -- Call static function with object access.
-o := PrimType{a=123.0}
+o := PrimType{a: 123.0}
 t.eq(staticPrim(o.a), true)
 
 --|
@@ -78,10 +78,10 @@ fn fooMap(a Map[str, int]) -> bool:
     return a['a'] == 123
 
 -- Literal.
-t.eq(fooMap({a=123}), true)
+t.eq(fooMap({a: 123}), true)
 
 -- From var.
-m := Map[str, int]{a=123}
+m := Map[str, int]{a: 123}
 t.eq(fooMap(move m), true)
 
 --|

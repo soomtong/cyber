@@ -4,7 +4,7 @@ type E:
     tags []str
 
 fn mkE() -> E:
-    return E{name='n'.repeat(30), tags={'t'.repeat(30)}}
+    return E{name: 'n'.repeat(30), tags: {'t'.repeat(30)}}
 
 fn f():
     p := ^[]E{mkE()}
@@ -14,7 +14,7 @@ fn f():
     -- `r` is done: the change is fine.
     q[0] = mkE()
     r2 := &p[0].tags[0]
-    q[0] = E{name='x', tags={}}
+    q[0] = E{name: 'x', tags: {}}
     print(r2.*)
 
 f()
@@ -24,7 +24,7 @@ f()
 --
 --[trace]
 --@MainPath():17:5 f:
---    q[0] = E{name='x', tags={}}
+--    q[0] = E{name: 'x', tags: {}}
 --    ^
 --@MainPath():20:1 main:
 --f()

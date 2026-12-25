@@ -3,7 +3,7 @@
 type M:
     xs []str
 
-global G ^M = ^M{xs={'a'.repeat(30)}}
+global G ^M = ^M{xs: {'a'.repeat(30)}}
 
 fn grow() -> int:
     G.xs = {'zz'}
@@ -22,7 +22,7 @@ fn usew(w W) -> int:
 
 m := G
 k := 1
-print(usew([2]W{W{p=&m.*}, W{p=&m.*}}[k]))
+print(usew([2]W{W{p: &m.*}, W{p: &m.*}}[k]))
 
 --cytest: panic
 --panic: Cannot change `G.xs` while a call or a loop up the stack borrows `m.*`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
@@ -38,5 +38,5 @@ print(usew([2]W{W{p=&m.*}, W{p=&m.*}}[k]))
 --    return usem(w.p)
 --           ^
 --@MainPath():25:7 main:
---print(usew([2]W{W{p=&m.*}, W{p=&m.*}}[k]))
+--print(usew([2]W{W{p: &m.*}, W{p: &m.*}}[k]))
 --      ^

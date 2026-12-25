@@ -6,10 +6,10 @@ type H:
     b &int
 
 y := 5
-x := H{a=&y, b=&y}
+x := H{a: &y, b: &y}
 var pp &RI = &x.b
 if true:
-    h := H{a=&y, b=&y}
+    h := H{a: &y, b: &y}
     pp = &h.b
 print(pp.*.*)
 

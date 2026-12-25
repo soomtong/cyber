@@ -3,8 +3,8 @@ type N:
     xs []str
 type H:
     m Map[str, ^N]
-global g ^H = ^H{m={}}
-g.m['a1'] = ^N{xs={'x%{1}'}}
+global g ^H = ^H{m: {}}
+g.m['a1'] = ^N{xs: {'x%{1}'}}
 fn via(scope n &^N) -> scope &str:
     return &n.xs[0]
 fn clear(s &str):

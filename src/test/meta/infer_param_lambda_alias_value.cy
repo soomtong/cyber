@@ -64,7 +64,7 @@ type BoxFn[const N int, T Any] = fn(T) -> Box[N]
 
 fn box(x %T, f BoxFn[%N, T]) -> int:
     return N
-test.eq(7, box(4, |x| Box[7]{v=x}))
+test.eq(7, box(4, |x| Box[7]{v: x}))
 
 -- A value parameter that is not an integer.
 type Flag[const B bool]:
@@ -74,7 +74,7 @@ type FlagFn[const B bool, T Any] = fn(T) -> Flag[B]
 
 fn flag(x %T, f FlagFn[%B, T]) -> bool:
     return B
-test.eq(true, flag(4, |x| Flag[true]{v=x}))
+test.eq(true, flag(4, |x| Flag[true]{v: x}))
 
 -- An alias of the vector type in the function type.
 type Arr[const N int, T Any] = [N]T

@@ -9,7 +9,7 @@ generator fn (^Bag) items() -> int:
     for 0..self.n |i|:
         yield i
 
-b := ^Bag{n=3, names=^{}}
+b := ^Bag{n: 3, names: ^{}}
 total := 0
 for b.items() |v|:
     total += v
@@ -31,9 +31,9 @@ test.eq('a!', b.names[1])
 
 -- The generator keeps the receiver alive.
 fn sum_kept() -> int:
-    tmp := ^Bag{n=4, names=^{}}
+    tmp := ^Bag{n: 4, names: ^{}}
     g := tmp.items()
-    tmp = ^Bag{n=0, names=^{}}
+    tmp = ^Bag{n: 0, names: ^{}}
     sum := 0
     for g |v|:
         sum += v
@@ -87,7 +87,7 @@ generator fn (^Box[]) twice() -> T:
     yield self.val
     yield self.val
 
-bx := ^Box[int]{val=21}
+bx := ^Box[int]{val: 21}
 total = 0
 for bx.twice() |v|:
     total += v

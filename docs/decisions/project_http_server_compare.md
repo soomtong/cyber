@@ -160,7 +160,7 @@ use http_server
 fn handle(req &http_server.Request) -> !http_server.Response:
     if req.method == 'GET' and req.path == '/health':
         return http_server.text('ok')
-    return http_server.json({ok=true})
+    return http_server.json({ok: true})
 
 l := net.listen('127.0.0.1', 8080)!
 http_server.serve(l, handle, {})!

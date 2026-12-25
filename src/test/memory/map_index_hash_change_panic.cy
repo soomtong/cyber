@@ -14,11 +14,11 @@ fn (&K) hash() -> int:
         g.?.m = {}
     return self.id
 
-h := ^H{m={}}
+h := ^H{m: {}}
 g = h
-h.m[K{id=1}] = {'a'}
+h.m[K{id: 1}] = {'a'}
 armed = true
-h.m[K{id=1}].append('b')
+h.m[K{id: 1}].append('b')
 
 --cytest: panic
 --panic: Cannot change `g.?.m` while a call or a loop up the stack borrows `h.m`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
@@ -40,5 +40,5 @@ h.m[K{id=1}].append('b')
 --        return self.base.@index_addr(key)
 --               ^
 --@MainPath():21:1 main:
---h.m[K{id=1}].append('b')
+--h.m[K{id: 1}].append('b')
 --^

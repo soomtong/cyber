@@ -15,13 +15,13 @@ fn (&&C) inc():
 fn bump(c &&C):
     c.n += 1
 
-global G C = {n=0}
+global G C = {n: 0}
 G.inc()
 bump(&&G)
 test.eq(2, G.n)
 
 -- A field and a `[N]T` element stored in the global.
-global H W = {c={n=0}, arr={{n=0}, {n=0}}}
+global H W = {c: {n: 0}, arr: {{n: 0}, {n: 0}}}
 H.c.inc()
 H.arr[1].inc()
 bump(&&H.arr[1])

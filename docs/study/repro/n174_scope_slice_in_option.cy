@@ -5,7 +5,7 @@ type T:
 fn (scope &T) fst() -> scope &int:
     return &self.rows.?[0][1]
 fn f(rs [][]int):
-    t := T{rows=rs}
+    t := T{rows: rs}
     r := t.fst()
     gr[0] = {}
     print(r.*)

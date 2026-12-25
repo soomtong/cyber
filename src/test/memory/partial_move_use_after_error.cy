@@ -2,7 +2,7 @@ type S:
     a int
     b int
 
-s := S{a=1, b=2}
+s := S{a: 1, b: 2}
 b := move s.b
 s.b
 

@@ -12,5 +12,5 @@ fn f(b BX, h ^H):
     k := b.go()
     h.xs = {'zz', 'y'}
     print(k[0])
-h := ^H{xs={'a' + 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}}
-f(BX{ds={h}}, h)
+h := ^H{xs: {'a' + 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}}
+f(BX{ds: {h}}, h)

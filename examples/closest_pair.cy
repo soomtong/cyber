@@ -27,7 +27,7 @@ type Point:
     y float
 
 fn (&Point) text() -> str:
-    return '(%{self.x.fmt({digits=6})}, %{self.y.fmt({digits=6})})'
+    return '(%{self.x.fmt({digits: 6})}, %{self.y.fmt({digits: 6})})'
 
 fn dist(a Point, b Point) -> float:
     return math.hypot(a.x - b.x, a.y - b.y)
@@ -40,12 +40,12 @@ type Pair:
 
 -- Measures every pair.
 fn brute_force(points []Point) -> Pair:
-    best := Pair{a=points[0], b=points[1], dist=dist(points[0], points[1])}
+    best := Pair{a: points[0], b: points[1], dist: dist(points[0], points[1])}
     for 0..points.len() |i|:
         for i+1..points.len() |j|:
             d := dist(points[i], points[j])
             if d < best.dist:
-                best = {a=points[i], b=points[j], dist=d}
+                best = {a: points[i], b: points[j], dist: d}
     return best
 
 -- The state of the divide and conquer search. `by_x` is sorted by x. Each call fills its part of `by_y` with the
@@ -61,7 +61,7 @@ fn (&&Search) measure(a Point, b Point):
     self.measured += 1
     d := dist(a, b)
     if d < self.best.dist:
-        self.best = {a=a, b=b, dist=d}
+        self.best = {a: a, b: b, dist: d}
 
 -- Puts the closest pair of `by_x[lo..hi]` in `best` if it is nearer than the pair there, and fills `by_y[lo..hi]` with
 -- the points sorted by y.
@@ -112,11 +112,11 @@ fn (&&Search) merge(lo int, mid int, hi int):
 fn divide_and_conquer(by_x []Point) -> Search:
     n := by_x.len()
     search := Search{
-        by_x = by_x,
-        by_y = []Point(n, by_x[0]),
-        tmp = []Point(n, by_x[0]),
-        best = {a=by_x[0], b=by_x[1], dist=math.inf},
-        measured = 0,
+        by_x: by_x,
+        by_y: []Point(n, by_x[0]),
+        tmp: []Point(n, by_x[0]),
+        best: {a: by_x[0], b: by_x[1], dist: math.inf},
+        measured: 0,
     }
     search.solve(0, n)
     return search
@@ -129,7 +129,7 @@ fn parse_point(text str) -> ?Point:
         y := float.parse(parts[1].trim()) !else math.nan
         -- `float.parse` takes `inf` and `nan` too.
         if math.is_finite(x) and math.is_finite(y) and math.abs(x) <= MaxCoord and math.abs(y) <= MaxCoord:
-            return Point{x=x, y=y}
+            return Point{x: x, y: y}
     eprint('`%{text.trim()}` is not a point `x,y` of two numbers up to 1e300 in size, such as `3,4` or `-1.5,2e3`.')
     return none
 
@@ -138,7 +138,7 @@ fn parse_int(text str, what str, lo int, hi int) -> ?int:
         eprint('`%{text.trim()}` is not a whole number.')
         return none
     if n < lo or n > hi:
-        eprint('Choose %{what} from %{lo.fmt(.dec, {sep=','})} to %{hi.fmt(.dec, {sep=','})}.')
+        eprint('Choose %{what} from %{lo.fmt(.dec, {sep: ','})} to %{hi.fmt(.dec, {sep: ','})}.')
         return none
     return n
 
@@ -146,7 +146,7 @@ fn random_points(count int, seed int) -> []Point:
     rng := random.Rng(seed)
     var points []Point = {}
     for 0..count:
-        points += Point{x=rng.uniform(0, RandomSide), y=rng.uniform(0, RandomSide)}
+        points += Point{x: rng.uniform(0, RandomSide), y: rng.uniform(0, RandomSide)}
     return points
 
 fn main() -> !void:
@@ -169,24 +169,24 @@ fn main() -> !void:
         count := if (args.len() > 0) parse_int(args[0], 'a count', 2, MaxPoints) ?else os.exit(1) else RandomCount
         seed := if (args.len() > 1) parse_int(args[1], 'a seed', 0, int.max) ?else os.exit(1) else RandomSeed
         points = random_points(count, seed)
-        print('%{count.fmt(.dec, {sep=','})} random points in the square from 0 to %{RandomSide.fmt({places=0})}, seed %{seed}.')
+        print('%{count.fmt(.dec, {sep: ','})} random points in the square from 0 to %{RandomSide.fmt({places: 0})}, seed %{seed}.')
     n := points.len()
     if n < 2 or n > MaxPoints:
-        eprint('Give from 2 to %{MaxPoints.fmt(.dec, {sep=','})} points, found %{n}.')
+        eprint('Give from 2 to %{MaxPoints.fmt(.dec, {sep: ','})} points, found %{n}.')
         os.exit(1)
 
     -- In place: the brute force does not mind the order.
     points.sort_by_key(|p| p.x)
     search := divide_and_conquer(points)
     best := search.best
-    print('Closest pair: %{best.a} and %{best.b}, %{best.dist.fmt({digits=6})} apart.')
+    print('Closest pair: %{best.a} and %{best.b}, %{best.dist.fmt({digits: 6})} apart.')
     pairs := n * (n - 1) / 2
-    print('Divide and conquer measured %{search.measured.fmt(.dec, {sep=','})} of the %{pairs.fmt(.dec, {sep=','})} pairs.')
+    print('Divide and conquer measured %{search.measured.fmt(.dec, {sep: ','})} of the %{pairs.fmt(.dec, {sep: ','})} pairs.')
     if n > MaxBrute:
-        print('Brute force skipped above %{MaxBrute.fmt(.dec, {sep=','})} points.')
+        print('Brute force skipped above %{MaxBrute.fmt(.dec, {sep: ','})} points.')
         return
     check := brute_force(points)
     if check.dist != best.dist:
-        eprint('Brute force found %{check.a} and %{check.b}, %{check.dist.fmt({digits=6})} apart.')
+        eprint('Brute force found %{check.a} and %{check.b}, %{check.dist.fmt({digits: 6})} apart.')
         os.exit(1)
     print('Brute force measured them all and agrees.')

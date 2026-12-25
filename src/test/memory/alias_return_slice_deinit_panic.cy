@@ -7,9 +7,9 @@ type Z:
     n int
 fn (&&Z) @deinit(): gr[0] = {}
 fn pick(scope h ^H) -> scope &int:
-    z := ^Z{n=1}
+    z := ^Z{n: 1}
     return &h.rows[0][1]
-h := ^H{rows={}}
+h := ^H{rows: {}}
 h.rows.append({1, 2, 3})
 gr = h.rows
 print(pick(h).*)

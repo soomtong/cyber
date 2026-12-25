@@ -7,7 +7,7 @@ type Both:
     p &&^R
 
 fn mk(s str) -> ^R:
-    return ^R{s=s.concat('!')}
+    return ^R{s: s.concat('!')}
 
 fn show(b Both):
     b.p.* = mk('new')
@@ -17,4 +17,4 @@ fn show(b Both):
 fn main():
     r := mk('old')
     q := mk('q')
-    show(Both{o=r, p=if (q.s.len() == 2) &&r else &&q})
+    show(Both{o: r, p: if (q.s.len() == 2) &&r else &&q})

@@ -7,11 +7,11 @@ type W:
     p &str
 type WS:
     p [&]str
-fn mk(s str) -> ^E: return ^E{xs={s + 'aaaaaaaaaaaaaaaaaaaaaaaa', s + 'bbbbbbbbbbbbbbbbbbbbbbbb'}}
+fn mk(s str) -> ^E: return ^E{xs: {s + 'aaaaaaaaaaaaaaaaaaaaaaaa', s + 'bbbbbbbbbbbbbbbbbbbbbbbb'}}
 fn set(h ^E) -> int:
     h.xs = {'zz', 'y'}
     return 0
-fn rs(scope d ^E) -> scope WS: return WS{p=d.its()}
+fn rs(scope d ^E) -> scope WS: return WS{p: d.its()}
 fn f(d ^E, h ^E):
     k := &rs(d).p[0]
     _ = set(h)

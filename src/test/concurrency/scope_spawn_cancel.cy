@@ -32,7 +32,7 @@ fn (&Mark) @deinit():
 
 -- Waits in `time.sleep`. The code after the sleep does not run when the thread is cancelled.
 fn sleeper(path str) -> int:
-    m := Mark{path = path + '.deinit'}
+    m := Mark{path: path + '.deinit'}
     mark(path + '.start')
     time.sleep(time.millis(5000))
     mark(path + '.after')
@@ -112,7 +112,7 @@ test.eq(b.await(), busy(dir + '/busy2', 3_000_000))
 
 -- The thread waits in a nested scope: its fibers are cancelled with it, with their `@deinit`.
 fn nested_fiber(path str) -> !void:
-    m := Mark{path = path + '.deinit'}
+    m := Mark{path: path + '.deinit'}
     mark(path + '.start')
     time.sleep(time.millis(5000))
 
@@ -140,7 +140,7 @@ fn nap(ms int) -> int:
     return ms
 
 fn awaits(path str) -> int:
-    m := Mark{path = path + '.deinit'}
+    m := Mark{path: path + '.deinit'}
     f := spawn nap(300)
     mark(path + '.start')
     v := f.await()

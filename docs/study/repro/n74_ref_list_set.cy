@@ -8,7 +8,7 @@ type Pair:
     r ^Res
     k int
 fn mkp(i int) -> Pair:
-    return Pair{r=^Res{id=i}, k=i}
+    return Pair{r: ^Res{id: i}, k: i}
 fn main2():
     q := ^[]Pair{mkp(1)}
     q[0] = mkp(9)

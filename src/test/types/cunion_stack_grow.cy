@@ -62,7 +62,7 @@ fn via_vector(n int) -> int:
 
 fn via_field(n int) -> int:
     x := 41
-    h := Holder{n=1, r=R.p(&x)}
+    h := Holder{n: 1, r: R.p(&x)}
     d := deep(n)
     x += h.n
     return h.r.p.* + d - n
@@ -78,7 +78,7 @@ fn keep_int(n int) -> int:
 
 fn mixed_case(n int) -> int:
     x := 41
-    m := M.s(S{w=7, q=&x})
+    m := M.s(S{w: 7, q: &x})
     d := deep(n)
     x += 1
     return m.s.q.* + m.s.w - 7 + d - n
@@ -100,7 +100,7 @@ fn in_option(n int) -> int:
 
 fn nested(n int) -> int:
     x := 41
-    o := Outer.i(Inner.s(S{w=1, q=&x}))
+    o := Outer.i(Inner.s(S{w: 1, q: &x}))
     d := deep(n)
     x += 1
     return o.i.s.q.* + d - n

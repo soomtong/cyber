@@ -1152,9 +1152,9 @@ fn (&Res) @deinit():
     print('drop %{self.id}')
 
 fn work():
-    a := Res{id=1}
+    a := Res{id: 1}
     suspend
-    b := Res{id=2}
+    b := Res{id: 2}
     suspend
     print(a.id + b.id)
 
@@ -1866,13 +1866,13 @@ fn (&Res) @deinit():
     print('drop %{self.id}')
 
 fn work(n int) -> int:
-    r := Res{id=n}
+    r := Res{id: n}
     s := 'n=%{n}'
     k := s.len()
     return r.id + k
 
 fn heap(n int) -> int:
-    p := ^Res{id=n}
+    p := ^Res{id: n}
     return p.id * 2
 
 print(work(7))
@@ -1884,7 +1884,7 @@ print(heap(8))
 ```
 --1 `fn work`
 0:357 .chk_stk: ret=1, frame=35
-0:360 .mov: %6 = %5                           # r := Res{id=n}: r은 %6
+0:360 .mov: %6 = %5                           # r := Res{id: n}: r은 %6
 0:363 .const_str: %16..%19 = 'n=' ascii=true
 0:370 .const_str: %19..%22 = '' ascii=true
 0:377 .mov_3: %10 = %16
@@ -2005,7 +2005,7 @@ print(rec(20000))
 print(p.*)
 print(via_ptr(rec, &x))
 print(via_union(rec, &x))
-d := D{n=20000}
+d := D{n: 20000}
 print(via_trait(&d, &x))
 ```
 
@@ -2110,10 +2110,10 @@ type Flag:
 fn sum(p &Pt) -> int:
     return p.x + p.y
 
-p := Pt{x=3, y=4}
+p := Pt{x: 3, y: 4}
 p.x = p.x + 10
-q := Pt{x=p.y, y=p.x}
-f := Flag{on=true, n=5}
+q := Pt{x: p.y, y: p.x}
+f := Flag{on: true, n: 5}
 var o ?int = 7
 if o |v|:
     print(v + sum(&q))

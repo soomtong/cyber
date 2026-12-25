@@ -14,7 +14,7 @@ fn (&Foo) size() -> int:
 fn take(r &&Foo):
     r.xs.append(9)
 
-f := Foo{xs={1, 2, 3}}
+f := Foo{xs: {1, 2, 3}}
 begin:
     r := &&f
     r.xs.append(1)
@@ -46,7 +46,7 @@ fn (&&Holder) push(n int):
     self.r.xs.append(n)
 
 begin:
-    h := Holder{r=&&f}
+    h := Holder{r: &&f}
     h.push(1)
     p := &&h
     p.push(2)

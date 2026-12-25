@@ -8,7 +8,7 @@ type E:
     with T
     xs []str
 fn (scope &E) its() -> scope [&]str: return self.xs.span()
-fn mk(s str) -> ^E: return ^E{xs={s + 'aaaaaaaaaaaaaaaaaaaaaaaa', s + 'bbbbbbbbbbbbbbbbbbbbbbbb'}}
+fn mk(s str) -> ^E: return ^E{xs: {s + 'aaaaaaaaaaaaaaaaaaaaaaaa', s + 'bbbbbbbbbbbbbbbbbbbbbbbb'}}
 type B:
     d ^Dyn[T]
 type P:
@@ -23,13 +23,13 @@ fn f(s ^Dyn[S]):
     for s.sel(mk('q')) |x|: print(x)
     print(s.sel(mk('r'))[1])
     -- The loop, then the method, replaces the only reference.
-    b := ^B{d=mk('s')}
+    b := ^B{d: mk('s')}
     for s.sel(b.d) |x|:
         b.d = mk('n')
         print(x)
     b.d = mk('t')
     for s.swap(b.d, b) |x|: print(x)
-f(^P{n=1})
+f(^P{n: 1})
 
 --cytest: pass
 --qaaaaaaaaaaaaaaaaaaaaaaaa

@@ -15,11 +15,11 @@ fn usebig(b Big) -> int:
     return b.x
 
 fn f(a Big, b Big, c Big, d Big, e Big, g Big, h Big) -> int:
-    w := ^Wrap{b=a, x=1}
+    w := ^Wrap{b: a, x: 1}
     return usebig(h) + w.x + w.b.x
 
 fn go() -> int:
-    b := Big{pad=undef, x=5}
+    b := Big{pad: undef, x: 5}
     return f(b, b, b, b, b, b, b)
 
 test.eq(go(), 11)
@@ -36,11 +36,11 @@ fn go2(b Big, c Big, d Big) -> int:
     return f2(b, c, d, one())
 
 fn wrap_one(a Big, b Big, c Big, d Big, e Big, g Big, h Big) -> int:
-    w := Wrap{b=a, x=one()}
+    w := Wrap{b: a, x: one()}
     return w.x + w.b.x
 
 fn go3() -> int:
-    b := Big{pad=undef, x=5}
+    b := Big{pad: undef, x: 5}
     return go2(b, b, b) + wrap_one(b, b, b, b, b, b, b)
 
 test.eq(go3(), 22)

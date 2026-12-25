@@ -351,7 +351,7 @@ fn create_file(path str, truncate bool) -> os.Error!os.File:
     if as[int] handle == -1:
         return open_error(path16.ptr)
     
-    return os.File{fd=handle}
+    return os.File{fd: handle}
 
 -- The error of a failed `CreateFileW` of `path16`. Windows refuses a directory with `ERROR_ACCESS_DENIED`, where POSIX
 -- gives `EISDIR`.
@@ -378,7 +378,7 @@ fn open_file(path str, mode os.OpenMode) -> os.Error!os.File:
     -- INVALID_HANDLE_VALUE is (HANDLE)-1, check by casting to int
     if as[int] handle == -1:
         return open_error(path16.ptr)
-    return {fd=handle}
+    return {fd: handle}
 
 -- Get current directory.
 fn cwd() -> os.Error!str:
@@ -564,8 +564,8 @@ fn (&DirIteratorImpl) next(dir &os.Dir) -> os.Error!?os.DirEntry:
     kind := fileKindFromAttributes(self.find_data.dwFileAttributes)
     
     return os.DirEntry{
-        name = name,
-        kind = kind,
+        name: name,
+        kind: kind,
     }
 
 --| Map Windows file attributes to FileKind enum.
@@ -594,8 +594,8 @@ fn openDirWindows(path str, iterable bool) -> os.Error!os.Dir:
     -- Return Dir with path stored for iterator
     -- Note: fd is void on Windows, use undef
     return os.Dir{
-        fd = undef,
-        path = path,
+        fd: undef,
+        path: path,
     }
 
 -- File info helper functions
@@ -608,17 +608,17 @@ fn fileInfoFromWin32Attr(data Ptr[kernel32.WIN32_FILE_ATTRIBUTE_DATA]) -> os.Fil
     atime_ns := fileTimeToNanos(&data.ftLastAccessTime)
     ctime_ns := fileTimeToNanos(&data.ftCreationTime)
     return os.FileInfo{
-        inode = 0,
-        device = 0,
-        size = size,
-        mode = modeFromAttributes(data.dwFileAttributes),
-        kind = kind,
-        atime_sec = atime_ns / 1000000000,
-        atime_nsec = atime_ns % 1000000000,
-        mtime_sec = mtime_ns / 1000000000,
-        mtime_nsec = mtime_ns % 1000000000,
-        ctime_sec = ctime_ns / 1000000000,
-        ctime_nsec = ctime_ns % 1000000000,
+        inode: 0,
+        device: 0,
+        size: size,
+        mode: modeFromAttributes(data.dwFileAttributes),
+        kind: kind,
+        atime_sec: atime_ns / 1000000000,
+        atime_nsec: atime_ns % 1000000000,
+        mtime_sec: mtime_ns / 1000000000,
+        mtime_nsec: mtime_ns % 1000000000,
+        ctime_sec: ctime_ns / 1000000000,
+        ctime_nsec: ctime_ns % 1000000000,
     }
 
 --| Returns the permission bits that the attributes stand for: `0o444` for a read-only file and `0o666` for any other.
@@ -644,17 +644,17 @@ fn fileInfoFromHandle(info Ptr[kernel32.BY_HANDLE_FILE_INFORMATION]) -> os.FileI
     atime_ns := fileTimeToNanos(&info.ftLastAccessTime)
     ctime_ns := fileTimeToNanos(&info.ftCreationTime)
     return os.FileInfo{
-        inode = (as[int] info.nFileIndexHigh << 32) || as[int] info.nFileIndexLow,
-        device = as[int] info.dwVolumeSerialNumber,
-        size = size,
-        mode = modeFromAttributes(info.dwFileAttributes),
-        kind = kind,
-        atime_sec = atime_ns / 1000000000,
-        atime_nsec = atime_ns % 1000000000,
-        mtime_sec = mtime_ns / 1000000000,
-        mtime_nsec = mtime_ns % 1000000000,
-        ctime_sec = ctime_ns / 1000000000,
-        ctime_nsec = ctime_ns % 1000000000,
+        inode: (as[int] info.nFileIndexHigh << 32) || as[int] info.nFileIndexLow,
+        device: as[int] info.dwVolumeSerialNumber,
+        size: size,
+        mode: modeFromAttributes(info.dwFileAttributes),
+        kind: kind,
+        atime_sec: atime_ns / 1000000000,
+        atime_nsec: atime_ns % 1000000000,
+        mtime_sec: mtime_ns / 1000000000,
+        mtime_nsec: mtime_ns % 1000000000,
+        ctime_sec: ctime_ns / 1000000000,
+        ctime_nsec: ctime_ns % 1000000000,
     }
 
 -- Environment variable functions
@@ -734,11 +734,11 @@ fn pathInfo(path str, follow bool) -> os.Error!os.FileInfo:
     handle := kernel32.CreateFileW(path16.ptr, 0, share, none, core.OPEN_EXISTING, flags, none)
     if as[int] handle != -1:
         info := kernel32.BY_HANDLE_FILE_INFORMATION{
-            dwFileAttributes=undef, ftCreationTime=undef,
-            ftLastAccessTime=undef, ftLastWriteTime=undef,
-            dwVolumeSerialNumber=undef, nFileSizeHigh=undef,
-            nFileSizeLow=undef, nNumberOfLinks=undef,
-            nFileIndexHigh=undef, nFileIndexLow=undef,
+            dwFileAttributes: undef, ftCreationTime: undef,
+            ftLastAccessTime: undef, ftLastWriteTime: undef,
+            dwVolumeSerialNumber: undef, nFileSizeHigh: undef,
+            nFileSizeLow: undef, nNumberOfLinks: undef,
+            nFileIndexHigh: undef, nFileIndexLow: undef,
         }
         ok := kernel32.GetFileInformationByHandle(handle, &info)
         _ = kernel32.CloseHandle(handle)
@@ -752,9 +752,9 @@ fn pathInfo(path str, follow bool) -> os.Error!os.FileInfo:
         if code != core.ERROR_ACCESS_DENIED and code != core.ERROR_SHARING_VIOLATION:
             return from_win32_error(int(code))
     data := kernel32.WIN32_FILE_ATTRIBUTE_DATA{
-        dwFileAttributes=undef, ftCreationTime=undef,
-        ftLastAccessTime=undef, ftLastWriteTime=undef,
-        nFileSizeHigh=undef, nFileSizeLow=undef,
+        dwFileAttributes: undef, ftCreationTime: undef,
+        ftLastAccessTime: undef, ftLastWriteTime: undef,
+        nFileSizeHigh: undef, nFileSizeLow: undef,
     }
     if kernel32.GetFileAttributesExW(path16.ptr, DWORD(kernel32.GetFileExInfoStandard), &data) == FALSE:
         return fromWin32Error()
@@ -844,11 +844,11 @@ fn setMode(path str, mode int) -> os.Error!void:
     if as[int] handle == -1:
         return fromWin32Error()
     info := kernel32.BY_HANDLE_FILE_INFORMATION{
-        dwFileAttributes=undef, ftCreationTime=undef,
-        ftLastAccessTime=undef, ftLastWriteTime=undef,
-        dwVolumeSerialNumber=undef, nFileSizeHigh=undef,
-        nFileSizeLow=undef, nNumberOfLinks=undef,
-        nFileIndexHigh=undef, nFileIndexLow=undef,
+        dwFileAttributes: undef, ftCreationTime: undef,
+        ftLastAccessTime: undef, ftLastWriteTime: undef,
+        dwVolumeSerialNumber: undef, nFileSizeHigh: undef,
+        nFileSizeLow: undef, nNumberOfLinks: undef,
+        nFileIndexHigh: undef, nFileIndexLow: undef,
     }
     if kernel32.GetFileInformationByHandle(handle, &info) == FALSE:
         err := fromWin32Error()
@@ -862,8 +862,8 @@ fn setMode(path str, mode int) -> os.Error!void:
         -- An attribute of 0 means "unchanged" here: a file that had only `READONLY` gets `NORMAL`.
         if next == 0:
             next = core.FILE_ATTRIBUTE_NORMAL
-        basic := kernel32.FILE_BASIC_INFO{CreationTime=0, LastAccessTime=0, LastWriteTime=0, ChangeTime=0,
-            FileAttributes=next, _pad=0}
+        basic := kernel32.FILE_BASIC_INFO{CreationTime: 0, LastAccessTime: 0, LastWriteTime: 0, ChangeTime: 0,
+            FileAttributes: next, _pad: 0}
         if kernel32.SetFileInformationByHandle(handle, kernel32.FileBasicInfo, as[Ptr[void]] *basic, 40) == FALSE:
             err := fromWin32Error()
             _ = kernel32.CloseHandle(handle)

@@ -15,11 +15,11 @@ fn (&&D) @deinit():
     done << self.id
 
 global done []int = {}
-global last End = End{n=0}
-global a D = D{id=1}
-global b ^D = ^D{id=2}
+global last End = End{n: 0}
+global a D = D{id: 1}
+global b ^D = ^D{id: 2}
 global c Array[D] = {}
 
-c << D{id=3}
+c << D{id: 3}
 
 --cytest: pass

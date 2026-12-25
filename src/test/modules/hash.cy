@@ -76,6 +76,6 @@ t.eq(hash.sha256('ab'), other.finish())
 t.eq(true, hash.equal([]byte{1, 2}, []byte{1, 2}))
 t.eq(false, hash.equal([]byte{1, 2}, []byte{1, 3}))
 t.eq(false, hash.equal([]byte{1, 2}, []byte{1}))
-t.eq(true, hash.Digest{bytes={1, 2}}.matches(' 01 02\n'))
+t.eq(true, hash.Digest{bytes: {1, 2}}.matches(' 01 02\n'))
 
 --cytest: pass

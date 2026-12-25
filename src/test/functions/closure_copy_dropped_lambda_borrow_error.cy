@@ -8,7 +8,7 @@ fn chk(n int) -> !int:
 
 fn first() -> !str:
     xs := []str{'a'}
-    h := H{r=&xs[0], pad={}}
+    h := H{r: &xs[0], pad: {}}
     f := fn(x int) => chk(x + xs.len())!
     xs = {}
     return h.r.*

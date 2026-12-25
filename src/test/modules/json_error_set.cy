@@ -73,7 +73,7 @@ t.eq(error.Unicode, parse_only(str([]byte{0x22, 0xff, 0x22})).unwrap_error())
 
 -- The toon sets: `toon.EncodeError` for `encode`, `toon.Error` for the rest.
 fn encode_kind(v json.Value, indent int) -> str:
-    _ = toon.encode(v, {indent=indent}) !else |err|:
+    _ = toon.encode(v, {indent: indent}) !else |err|:
         switch err:
             case error.Unicode: return 'unicode'
             case error.Range: return 'range'

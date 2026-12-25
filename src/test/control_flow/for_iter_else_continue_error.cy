@@ -7,7 +7,7 @@ fn (&Src) iterator() -> int:
 fn (&Src) next(i &int) -> !?int:
     return error.Bad
 
-for Src{n=0} |x|:
+for Src{n: 0} |x|:
     print(x)
 else:
     continue

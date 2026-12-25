@@ -34,8 +34,8 @@ test.eq(false, [][]int{{1}, {2, 3}} == {{1}, {2}})
 type Rec:
     name str
     xs   []int
-test.eq(true, Rec{name='a', xs={1, 2}} == Rec{name='a', xs={1, 2}})
-test.eq(false, Rec{name='a', xs={1, 2}} == Rec{name='a', xs={1}})
+test.eq(true, Rec{name: 'a', xs: {1, 2}} == Rec{name: 'a', xs: {1, 2}})
+test.eq(false, Rec{name: 'a', xs: {1, 2}} == Rec{name: 'a', xs: {1}})
 o := ?[]int([]int{1})
 test.eq(true, o == []int{1})
 type Shape enum:
@@ -47,9 +47,9 @@ test.eq(false, Shape.pts({1, 2}) == Shape.pts({2, 1}))
 -- References in a slice still compare by identity.
 type S:
     value int
-s := ^S{value=1}
+s := ^S{value: 1}
 test.eq(true, []^S{s} == {s})
-test.eq(false, []^S{s} == {^S{value=1}})
+test.eq(false, []^S{s} == {^S{value: 1}})
 
 -- Floats compare with `==` of `float`: NaN is not equal to itself.
 nan := []float{0.0 / 0.0}
@@ -80,13 +80,13 @@ type Name:
     note str
 fn (&Name) `==`(o &Name) -> bool:
     return self.text == o.text
-test.eq(true, Name{text='x', note='a'} == Name{text='x', note='b'})
-test.eq(false, Name{text='x', note='a'} != Name{text='x', note='b'})
-test.eq(true, []Name{{text='x', note='a'}} == []Name{{text='x', note='b'}})
+test.eq(true, Name{text: 'x', note: 'a'} == Name{text: 'x', note: 'b'})
+test.eq(false, Name{text: 'x', note: 'a'} != Name{text: 'x', note: 'b'})
+test.eq(true, []Name{{text: 'x', note: 'a'}} == []Name{{text: 'x', note: 'b'}})
 
 -- A literal on the right takes the type of the left slice, also through a borrow.
 test.eq(true, []i32{1, 2} == {1, 2})
-test.eq(true, []Name{{text='x', note='a'}} == {{text='x', note='b'}})
+test.eq(true, []Name{{text: 'x', note: 'a'}} == {{text: 'x', note: 'b'}})
 nums := []int{1, 2}
 nums_ref := &nums
 test.eq(true, nums_ref.* == {1, 2})

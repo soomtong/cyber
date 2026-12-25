@@ -1099,7 +1099,8 @@ const Formatter = struct {
         } else if (isSpacedOp(a.tag) or isSpacedOp(b.tag)) {
             want = 1;
         } else if (a.tag == .equal and !a.in_attr) {
-            // The `=` of a field in a literal is spaced like an assignment. Only an attribute keeps its `=` as written.
+            // Any other `=`, such as a field default (`x int = 0`), is spaced like an assignment. Only an attribute keeps its
+            // `=` as written.
             want = 1;
         } else if (b.tag == .equal and !b.in_attr) {
             want = 1;

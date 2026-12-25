@@ -80,15 +80,15 @@ type Door[const S DoorState]:
     name str
 
 fn open(d Door[.closed]) -> Door[.open]:
-    return {name = d.name}
+    return {name: d.name}
 
 fn close(d Door[.open]) -> Door[.closed]:
-    return {name = d.name}
+    return {name: d.name}
 
 fn lock(d Door[.closed], key str) -> Door[.locked]:
-    return {name = '%{d.name}#%{key}'}
+    return {name: '%{d.name}#%{key}'}
 
-door := lock(close(open(Door[.closed]{name = 'front'})), 'k1')
+door := lock(close(open(Door[.closed]{name: 'front'})), 'k1')
 print(type.name(type.of(door)))   --> Door[DoorState.locked]
 
 -- `Meters{1} + Seconds{2}` and `Meters{1} * Meters{2}` are compile errors.

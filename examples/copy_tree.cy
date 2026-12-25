@@ -33,7 +33,7 @@ fn size(n int) -> str:
     while v >= 1024 and i < units.len() - 1:
         v /= 1024
         i += 1
-    return if (i == 0) '%{n} B' else '%{v.fmt({places=1})} %{units[i]}'
+    return if (i == 0) '%{n} B' else '%{v.fmt({places: 1})} %{units[i]}'
 
 -- Whether `p` is `dir` or below it. `WalkEntry.path` joins with `\` on Windows.
 fn under(p str, dir str) -> bool:
@@ -150,17 +150,17 @@ fn demo() -> !void:
     os.write_file(src + '/2026/12/tree.jpg', 'and this one a tree')!
 
     print('First run, everything is new:')
-    print(sync(src, dst, {delete=true})!.summary())
+    print(sync(src, dst, {delete: true})!.summary())
 
     os.write_file(src + '/index.txt', 'photos by month, newest first\n')!
     os.remove_file(src + '/2026/12/tree.jpg')!
     os.create_dir_all(src + '/2027/01')!
     os.write_file(src + '/2027/01/fireworks.jpg', 'bang')!
     print('\nSecond run, after a change, a new month and a removal:')
-    print(sync(src, dst, {delete=true})!.summary())
+    print(sync(src, dst, {delete: true})!.summary())
 
     print('\nThird run, nothing to do:')
-    print(sync(src, dst, {delete=true})!.summary())
+    print(sync(src, dst, {delete: true})!.summary())
     os.remove_dir_all(root)!
 
 fn main() -> !void:
@@ -185,7 +185,7 @@ fn main() -> !void:
     if under(abs_dst, abs_src) or under(abs_src, abs_dst):
         eprint('`%{src}` and `%{dst}` must not be inside each other.')
         os.exit(1)
-    opts := Options{delete=args.contains('delete'), dry=args.contains('dry')}
+    opts := Options{delete: args.contains('delete'), dry: args.contains('dry')}
     report := sync(src, dst, opts)!
     print(if (opts.dry) 'Would do: ' + report.summary() else report.summary())
     if report.failed > 0:

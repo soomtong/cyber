@@ -2,7 +2,7 @@ type Point:
     x int
     y int
 
-p := Point{x=1, y=2}
+p := Point{x: 1, y: 2}
 move_x := fn():
     p.x = 3
 

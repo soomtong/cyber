@@ -4,7 +4,7 @@ use cy
 use test
 
 fn run(vm &cy.VM, src str) -> str:
-    res := vm.eval('eval', src, {persist_main=true})
+    res := vm.eval('eval', src, {persist_main: true})
     if res.code == cy.Success:
         return vm.value_desc(res.val_t, res.value)
     summary := vm.compile_error_summary()

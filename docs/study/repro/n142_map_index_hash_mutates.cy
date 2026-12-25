@@ -13,9 +13,9 @@ fn (&K) hash() -> int:
         g.?.m = {}
     return self.id
 
-h := ^H{m={}}
+h := ^H{m: {}}
 g = h
-h.m[K{id=1}] = {'a'.repeat(40)}
+h.m[K{id: 1}] = {'a'.repeat(40)}
 armed = 1
-h.m[K{id=1}].append('b'.repeat(40))
+h.m[K{id: 1}].append('b'.repeat(40))
 print(h.m.size())

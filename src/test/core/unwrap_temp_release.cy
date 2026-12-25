@@ -49,7 +49,7 @@ fn (&Res) @deinit():
 fn res_res(n int) -> !Res:
     if n < 0:
         return error.Neg
-    return Res{n=n}
+    return Res{n: n}
 
 fn run_else() -> !void:
     a := res_map(false) !else Map[str, int]{}
@@ -59,7 +59,7 @@ fn run_else() -> !void:
     c := res_map(false) !else |err|:
         return err
     t.eq(1, c['a'])
-    r := res_res(1) !else Res{n=9}
+    r := res_res(1) !else Res{n: 9}
     t.eq(1, r.n)
     var held !int = 5
     t.eq(5, held !else 0)

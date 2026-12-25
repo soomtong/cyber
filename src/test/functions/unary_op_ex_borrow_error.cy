@@ -5,7 +5,7 @@ fn (&&Ix) `!`() -> bool:
     self.v += 1
     return true
 
-x := Ix{v = 1}
+x := Ix{v: 1}
 b := &x
 print(!b)
 

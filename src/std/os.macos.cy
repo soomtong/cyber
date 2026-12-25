@@ -17,17 +17,17 @@ fn fromStat(cstat Ptr[lc.Stat]) -> os.FileInfo:
             else        => .unknown
 
         return {
-            inode = cstat.ino,
-            device = as[int] cstat.dev,
-            size  = cstat.size,
-            mode  = i32(cstat.mode),
-            kind  = kind,
-            atime_sec  = cstat.atimespec.sec,
-            atime_nsec = cstat.atimespec.nsec,
-            mtime_sec  = cstat.mtimespec.sec,
-            mtime_nsec = cstat.mtimespec.nsec,
-            ctime_sec  = cstat.ctimespec.sec,
-            ctime_nsec = cstat.ctimespec.nsec,
+            inode: cstat.ino,
+            device: as[int] cstat.dev,
+            size: cstat.size,
+            mode: i32(cstat.mode),
+            kind: kind,
+            atime_sec: cstat.atimespec.sec,
+            atime_nsec: cstat.atimespec.nsec,
+            mtime_sec: cstat.mtimespec.sec,
+            mtime_nsec: cstat.mtimespec.nsec,
+            ctime_sec: cstat.ctimespec.sec,
+            ctime_nsec: cstat.ctimespec.nsec,
         }
     #else:
         panic('`fromStat` is not supported on this platform.')
@@ -42,11 +42,11 @@ type DirIteratorImpl:
 fn DirIteratorImpl::@init() -> DirIteratorImpl:
     #if meta.system() == .macos:
         return {
-            idx = 0,
-            end = 0,
-            seek = 0,
-            buf = [1024]byte(0),
-            init = false,
+            idx: 0,
+            end: 0,
+            seek: 0,
+            buf: [1024]byte(0),
+            init: false,
         }
     #else:
         panic('`DirIteratorImpl` is not supported on this platform.')
@@ -92,8 +92,8 @@ fn (&DirIteratorImpl) next(dir &os.Dir) -> os.Error!?os.DirEntry:
                 else         => .unknown
 
             return os.DirEntry{
-                kind = kind,
-                name = name,
+                kind: kind,
+                name: name,
             }
     #else:
         panic('`DirIteratorImpl.next` is not supported on this platform.')

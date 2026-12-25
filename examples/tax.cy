@@ -18,40 +18,40 @@ type Region:
     rate int
 
 const Regions = [34]Region{
-    {code='KR', name='South Korea', rate=10000},
-    {code='JP', name='Japan', rate=10000},
-    {code='CN', name='China', rate=13000},
-    {code='IN', name='India', rate=18000},
-    {code='SG', name='Singapore', rate=9000},
-    {code='AU', name='Australia', rate=10000},
-    {code='NZ', name='New Zealand', rate=15000},
-    {code='GB', name='United Kingdom', rate=20000},
-    {code='DE', name='Germany', rate=19000},
-    {code='FR', name='France', rate=20000},
-    {code='IT', name='Italy', rate=22000},
-    {code='ES', name='Spain', rate=21000},
-    {code='NL', name='Netherlands', rate=21000},
-    {code='SE', name='Sweden', rate=25000},
-    {code='DK', name='Denmark', rate=25000},
-    {code='NO', name='Norway', rate=25000},
-    {code='HU', name='Hungary', rate=27000},
-    {code='CH', name='Switzerland', rate=8100},
-    {code='CA', name='Canada', rate=5000},
-    {code='MX', name='Mexico', rate=16000},
-    {code='US-CA', name='California', rate=7250},
-    {code='US-NY', name='New York', rate=4000},
-    {code='US-TX', name='Texas', rate=6250},
-    {code='US-FL', name='Florida', rate=6000},
-    {code='US-WA', name='Washington', rate=6500},
-    {code='US-IL', name='Illinois', rate=6250},
-    {code='US-PA', name='Pennsylvania', rate=6000},
-    {code='US-MA', name='Massachusetts', rate=6250},
-    {code='US-NJ', name='New Jersey', rate=6625},
-    {code='US-OR', name='Oregon', rate=0},
-    {code='US-DE', name='Delaware', rate=0},
-    {code='US-MT', name='Montana', rate=0},
-    {code='US-NH', name='New Hampshire', rate=0},
-    {code='US-AK', name='Alaska', rate=0},
+    {code: 'KR', name: 'South Korea', rate: 10000},
+    {code: 'JP', name: 'Japan', rate: 10000},
+    {code: 'CN', name: 'China', rate: 13000},
+    {code: 'IN', name: 'India', rate: 18000},
+    {code: 'SG', name: 'Singapore', rate: 9000},
+    {code: 'AU', name: 'Australia', rate: 10000},
+    {code: 'NZ', name: 'New Zealand', rate: 15000},
+    {code: 'GB', name: 'United Kingdom', rate: 20000},
+    {code: 'DE', name: 'Germany', rate: 19000},
+    {code: 'FR', name: 'France', rate: 20000},
+    {code: 'IT', name: 'Italy', rate: 22000},
+    {code: 'ES', name: 'Spain', rate: 21000},
+    {code: 'NL', name: 'Netherlands', rate: 21000},
+    {code: 'SE', name: 'Sweden', rate: 25000},
+    {code: 'DK', name: 'Denmark', rate: 25000},
+    {code: 'NO', name: 'Norway', rate: 25000},
+    {code: 'HU', name: 'Hungary', rate: 27000},
+    {code: 'CH', name: 'Switzerland', rate: 8100},
+    {code: 'CA', name: 'Canada', rate: 5000},
+    {code: 'MX', name: 'Mexico', rate: 16000},
+    {code: 'US-CA', name: 'California', rate: 7250},
+    {code: 'US-NY', name: 'New York', rate: 4000},
+    {code: 'US-TX', name: 'Texas', rate: 6250},
+    {code: 'US-FL', name: 'Florida', rate: 6000},
+    {code: 'US-WA', name: 'Washington', rate: 6500},
+    {code: 'US-IL', name: 'Illinois', rate: 6250},
+    {code: 'US-PA', name: 'Pennsylvania', rate: 6000},
+    {code: 'US-MA', name: 'Massachusetts', rate: 6250},
+    {code: 'US-NJ', name: 'New Jersey', rate: 6625},
+    {code: 'US-OR', name: 'Oregon', rate: 0},
+    {code: 'US-DE', name: 'Delaware', rate: 0},
+    {code: 'US-MT', name: 'Montana', rate: 0},
+    {code: 'US-NH', name: 'New Hampshire', rate: 0},
+    {code: 'US-AK', name: 'Alaska', rate: 0},
 }
 
 -- The number in `text` with at most `places` digits after the point, as a whole number of its smallest unit:
@@ -73,14 +73,14 @@ fn parse_fixed(text str, places int) -> ?int:
 
 -- `c` cents as money with the digits in groups of three: 1,234.50.
 fn money(c int) -> str:
-    return (c / 100.0).fmt({places=2, sep=','})
+    return (c / 100.0).fmt({places: 2, sep: ','})
 
 -- A rate in thousandths of a percent as a percent: 7250 is `7.25%`, 10000 is `10%`.
 fn percent(rate int) -> str:
     frac := rate % 1000
     if frac == 0:
         return '%{rate / 1000}%'
-    return '%{rate / 1000}.%{frac.fmt(.dec, {pad='0', width=3}).trim_right('0')}%'
+    return '%{rate / 1000}.%{frac.fmt(.dec, {pad: '0', width: 3}).trim_right('0')}%'
 
 fn parse_cost(text str) -> ?int:
     t := text.trim()
@@ -100,7 +100,7 @@ fn parse_region(text str) -> ?Region:
         if rate > 100_000:
             eprint('`%{t}` is not a rate from 0% to 100% with at most three digits after the point.')
             return none
-        return Region{code=t, name='Rate', rate=rate}
+        return Region{code: t, name: 'Rate', rate: rate}
     for Regions |region|:
         if region.code == t.upper():
             return region

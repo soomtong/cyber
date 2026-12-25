@@ -44,7 +44,7 @@ for files |f|:
         indent := opts['indentSize'].as_int() ?else 2
         var ok bool = false
         if f.starts_with('encode'):
-            var eo toon.EncodeOptions = {indent=indent}
+            var eo toon.EncodeOptions = {indent: indent}
             if delim == '\t':
                 eo.delim = .tab
             else delim == '|':
@@ -59,7 +59,7 @@ for files |f|:
             var diag json.Diag = {}
             strict := opts['strict'].as_bool() ?else true
             try:
-                got := toon.decode(test['input'].as_str().?, {indent=indent, strict=strict}, &&diag)!
+                got := toon.decode(test['input'].as_str().?, {indent: indent, strict: strict}, &&diag)!
                 ok = !should_err and same(got, test['expected'])
             else:
                 ok = should_err

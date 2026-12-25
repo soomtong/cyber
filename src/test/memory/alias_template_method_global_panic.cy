@@ -13,7 +13,7 @@ fn (&K) `<`(o &K) -> bool:
 global G [][]K = {}
 
 xs := []K{}
-for 0..8 |i|: xs << K{name='name %{i}'}
+for 0..8 |i|: xs << K{name: 'name %{i}'}
 G << xs
 xs = {}
 G[0].sort()

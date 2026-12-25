@@ -7,7 +7,7 @@ type H:
 y := 5
 var p &int = &y
 if true:
-    h := H{a=&y, b=42}
+    h := H{a: &y, b: 42}
     hr := &h
     p = &hr.b
 print(p.*)

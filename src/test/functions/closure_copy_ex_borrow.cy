@@ -16,8 +16,8 @@ fn (&&Acc) add(n int):
 fn bump(a &&Acc):
     a.total += 10
 
-acc := Acc{total=0, items={}}
-o := Outer{acc=Acc{total=100, items={}}, tag='t'}
+acc := Acc{total: 0, items: {}}
+o := Outer{acc: Acc{total: 100, items: {}}, tag: 't'}
 f := fn(x int) -> int:
     acc.add(x)
     bump(&&acc)

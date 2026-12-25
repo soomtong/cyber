@@ -14,14 +14,14 @@ fn (scope &H) elems() -> scope [&]E:
     return self.es.span()
 
 fn mk() -> ^H:
-    return ^H{xs={'a'.repeat(30), 'b'.repeat(30)}, es={E{name='n'.repeat(30), tags={'t'.repeat(30)}}}}
+    return ^H{xs: {'a'.repeat(30), 'b'.repeat(30)}, es: {E{name: 'n'.repeat(30), tags: {'t'.repeat(30)}}}}
 
-global G H = H{xs={'g'.repeat(30), 'k'.repeat(30)}, es={E{name='ge'.repeat(20), tags={'gt'.repeat(20)}}}}
+global G H = H{xs: {'g'.repeat(30), 'k'.repeat(30)}, es: {E{name: 'ge'.repeat(20), tags: {'gt'.repeat(20)}}}}
 
-global GV [2]H = [2]H{H{xs={'g'.repeat(30)}, es={}}, H{xs={'g'.repeat(30)}, es={}}}
+global GV [2]H = [2]H{H{xs: {'g'.repeat(30)}, es: {}}, H{xs: {'g'.repeat(30)}, es: {}}}
 
 fn tk(r &str):
-    GV[0] = H{xs={}, es={}}
+    GV[0] = H{xs: {}, es: {}}
     print(r.*)
 
 fn pick():
@@ -35,7 +35,7 @@ pick()
 --
 --[trace]
 --@MainPath():24:5 tk:
---    GV[0] = H{xs={}, es={}}
+--    GV[0] = H{xs: {}, es: {}}
 --    ^
 --@MainPath():29:5 pick:
 --    tk(&gg.xs[0])

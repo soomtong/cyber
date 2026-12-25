@@ -15,8 +15,8 @@ fn (&R) @deinit():
 -- Empty literal, `append`, `<<`.
 if true:
     a := Array[R]{}
-    a.append(R{id=1})
-    a << R{id=2}
+    a.append(R{id: 1})
+    a << R{id: 2}
     test.eq(2, a.len())
     test.eq(2, a[1].id)
     r := &a[0]
@@ -27,8 +27,8 @@ test.eq(2, deinits)
 -- A literal moves its elements. A variable is moved with `move`.
 deinits = 0
 if true:
-    x := R{id=20}
-    a := Array[R]{move x, R{id=21}, R{id=22}}
+    x := R{id: 20}
+    a := Array[R]{move x, R{id: 21}, R{id: 22}}
     test.eq(3, a.len())
     test.eq(20, a[0].id)
     test.eq(22, a[2].id)
@@ -38,13 +38,13 @@ test.eq(3, deinits)
 -- A literal in a loop.
 deinits = 0
 for 0..3 |i|:
-    a := Array[R]{R{id=i}}
+    a := Array[R]{R{id: i}}
     test.eq(i, a[0].id)
 test.eq(3, deinits)
 
 -- A literal as a return value, and a moved array.
 fn make(n int) -> Array[R]:
-    return {R{id=n}, R{id=n + 1}}
+    return {R{id: n}, R{id: n + 1}}
 
 deinits = 0
 if true:
@@ -58,8 +58,8 @@ test.eq(2, deinits)
 -- Assigning to an index destructs the old element and moves the new one in.
 deinits = 0
 if true:
-    a := Array[R]{R{id=1}, R{id=2}}
-    a[0] = R{id=5}
+    a := Array[R]{R{id: 1}, R{id: 2}}
+    a[0] = R{id: 5}
     test.eq(1, deinits)
     test.eq(5, a[0].id)
     a[1].id = 7
@@ -69,8 +69,8 @@ test.eq(3, deinits)
 -- `insert`, `remove`, `size_down`, `clear`.
 deinits = 0
 if true:
-    a := Array[R]{R{id=1}, R{id=2}, R{id=3}}
-    a.insert(0, R{id=9})
+    a := Array[R]{R{id: 1}, R{id: 2}, R{id: 3}}
+    a.insert(0, R{id: 9})
     test.eq(9, a[0].id)
     test.eq(0, deinits)
     a.remove(1)
@@ -88,7 +88,7 @@ deinits = 0
 if true:
     a := Array[R]{}
     for 0..20 |i|:
-        a << R{id=i}
+        a << R{id: i}
     test.eq(0, deinits)
     test.eq(19, a[19].id)
 test.eq(20, deinits)
@@ -96,7 +96,7 @@ test.eq(20, deinits)
 -- Iteration by borrow.
 deinits = 0
 if true:
-    a := Array[R]{R{id=1}, R{id=2}, R{id=3}}
+    a := Array[R]{R{id: 1}, R{id: 2}, R{id: 3}}
     sum := 0
     for a |&r|:
         sum += r.id
@@ -116,7 +116,7 @@ test.eq(3, deinits)
 
 -- A span of the array borrows the elements.
 if true:
-    a := Array[R]{R{id=1}, R{id=2}}
+    a := Array[R]{R{id: 1}, R{id: 2}}
     s := a[..]
     test.eq(2, s.len())
     test.eq(2, s[1].id)
@@ -128,8 +128,8 @@ type W struct:
 
 deinits = 0
 if true:
-    a := Array[W]{W{r=R{id=1}, n=2}}
-    a << W{r=R{id=3}, n=4}
+    a := Array[W]{W{r: R{id: 1}, n: 2}}
+    a << W{r: R{id: 3}, n: 4}
     test.eq(4, a[1].n)
     test.eq(3, a[1].r.id)
 test.eq(2, deinits)
@@ -158,8 +158,8 @@ fn (&C) @deinit():
 
 if true:
     a := Array[C]{}
-    a << C{n=1}
-    a << C{n=2}
+    a << C{n: 1}
+    a << C{n: 2}
     deinits = 0
     sum := 0
     for a |&c|:

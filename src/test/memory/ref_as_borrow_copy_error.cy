@@ -11,7 +11,7 @@ fn show(v View) -> str:
     return first(&v2.p[0], v)
 
 xs := []str{'old'}
-_ = show(View{p=&&xs})
+_ = show(View{p: &&xs})
 
 --cytest: error
 --CompileError: Cannot pass an exclusive borrow of `v` together with another argument that borrows `v`.

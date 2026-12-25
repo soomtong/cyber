@@ -5,7 +5,7 @@ type Box[T Any]:
 fn (&Box[]) area() -> int:
     return self.v.area()
 
-b := Box[int]{v=1}
+b := Box[int]{v: 1}
 print(b.area())
 
 --cytest: error
@@ -16,6 +16,6 @@ print(b.area())
 --                  ^~~~
 --While specializing `Box[int]` here:
 --@MainPath():8:6:
---b := Box[int]{v=1}
+--b := Box[int]{v: 1}
 --     ^~~~~~~~
 --

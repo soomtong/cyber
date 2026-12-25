@@ -8,7 +8,7 @@ type Unit:
 fn (^Unit) size() -> int:
     return self.n
 
-u := Unit{n=4}
+u := Unit{n: 4}
 var d &Dyn[Sized] = &u
 print(d.size())
 

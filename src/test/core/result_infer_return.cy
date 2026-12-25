@@ -39,7 +39,7 @@ test.eq(123, infer_some()!.?)
 -- type Foo:
 --     a int
 -- fn infer_some_lit() -> !?Foo:
---     return {a = 123}
+--     return {a: 123}
 -- test.eq(123, infer_some_lit()!.?)
 
 --cytest: pass

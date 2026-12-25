@@ -1,7 +1,7 @@
 type H:
     xs []str
 
-global g ^H = ^H{xs={'a', 'b', 'c'}}
+global g ^H = ^H{xs: {'a', 'b', 'c'}}
 
 fn reset():
     g.xs = {}

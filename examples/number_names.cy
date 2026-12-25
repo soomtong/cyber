@@ -52,7 +52,7 @@ fn number_name(text str) -> ?str:
     whole_text := t[..point]
     n := int.parse(whole_text) !else |err|:
         if err == error.Overflow:
-            eprint('`%{t}` is past the range of an `int`, %{int.min.fmt(.dec, {sep=','})} to %{int.max.fmt(.dec, {sep=','})}.')
+            eprint('`%{t}` is past the range of an `int`, %{int.min.fmt(.dec, {sep: ','})} to %{int.max.fmt(.dec, {sep: ','})}.')
         else:
             eprint('`%{t}` is not a number.')
         return none

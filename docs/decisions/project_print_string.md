@@ -14,13 +14,13 @@ core.cy에는 깊은 덤프용 `dump_str`가 있다. 하지만 여러 줄 형식
 
 ## 결정
 
-- struct(튜플 struct 포함)는 타입 이름을 붙인 레코드 리터럴 모양 `Point{x=1, y=2}`로 찍는다. 제네릭 인스턴스는
-  `Pair[str, int]{k='a', v=1}`이다. Python의 dataclass · Rust의 `Debug`처럼 타입 이름을 함께 보여 어떤 값인지 알 수 있게
+- struct(튜플 struct 포함)는 타입 이름을 붙인 레코드 리터럴 모양 `Point{x: 1, y: 2}`로 찍는다. 제네릭 인스턴스는
+  `Pair[str, int]{k: 'a', v: 1}`이다. Python의 dataclass · Rust의 `Debug`처럼 타입 이름을 함께 보여 어떤 값인지 알 수 있게
   했다.
-- choice는 `Shape.circle(5)` · `Shape.rect(Point{x=1, y=2})`로, payload가 `void`면 `Shape.empty`로 찍는다. REPL 포매터 ·
+- choice는 `Shape.circle(5)` · `Shape.rect(Point{x: 1, y: 2})`로, payload가 `void`면 `Shape.empty`로 찍는다. REPL 포매터 ·
   `dump_str`와 같은 모양이다. `Shape@circle{}` 형식은 버렸다(문서 · 테스트에 참조 없음).
 - Slice · Vector는 `{1, 2, 3}`으로 찍는다. 시퀀스는 다른 언어처럼 타입 이름을 생략한다. REPL 포매터와 같다.
-- 중첩된 문자열은 `{'a', 'b'}` · `Named{name='rex'}`처럼 따옴표를 유지한다. 최상위 `print('abc')`는 여전히 `abc`다. 이를
+- 중첩된 문자열은 `{'a', 'b'}` · `Named{name: 'rex'}`처럼 따옴표를 유지한다. 최상위 `print('abc')`는 여전히 `abc`다. 이를
   위해 `to_elem_string(x %T)`(비공개)을 두어 `str`과 `?str`만 따옴표를 붙이고 나머지는 `to_print_string`에 넘긴다.
 - `^T`는 `^Point`처럼 타입 이름을 그대로 찍는다. 순환 참조 · 중복 캐시 문제가 있고, 기존 테스트 `objects.cy`가 이 형식을
   기대하기 때문이다. `Ptr[T]`는 주소를 찍는다. `^T`를 타입 이름으로 찍는 규칙은 `Display`가 아닌 타입에만 해당한다.
@@ -82,7 +82,7 @@ core.cy에는 깊은 덤프용 `dump_str`가 있다. 하지만 여러 줄 형식
 
 - `Map` · `HashMap`은 `{'a': 1}`로 찍는다. REPL 포매터와 같은 모양이고, 키와 값에는 `to_elem_string`을 쓴다. `Array` ·
   `ArrayStore`는 `{1, 2}`로 찍는다(Slice와 같음). 그 밖의 borrow는 빌린 값을 그대로 찍는다(`print(&p)` →
-  `Point{x=1, y=2}`, `print(&s)` → `abc`).
+  `Point{x: 1, y: 2}`, `print(&s)` → `abc`).
 - `dump_str`은 `Map[str, int]{\n  'a': 1\n}` · `Array[int]{\n  1\n  2\n}`처럼 타입 이름을 붙이고 한 줄에 항목 하나를
   찍는다. 비어 있으면 `Map[str, int]{}`다.
 - 메서드 호출은 borrow를 한 단계만 벗긴다(`val &&Map`에서 `val.size()`는 'Can not find the symbol `size` in `&&Map`').

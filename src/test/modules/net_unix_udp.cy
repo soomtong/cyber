@@ -31,7 +31,7 @@ t.eq(error.InvalidArgument, net.listen_unix('').unwrap_error())
 plain := path.join(os.temp_dir(), 'cy-net-%{os.pid()}.txt')
 os.write_file(plain, 'x')!
 t.eq(error.ConnectionRefused, net.connect_unix(plain).unwrap_error())
-t.eq(error.ConnectionRefused, net.connect_unix(plain, {timeout=time.millis(50)}).unwrap_error())
+t.eq(error.ConnectionRefused, net.connect_unix(plain, {timeout: time.millis(50)}).unwrap_error())
 os.remove_file(plain)!
 
 -- UDP: a datagram each way, the address that sent it, a time limit, and a datagram cut to the buffer.

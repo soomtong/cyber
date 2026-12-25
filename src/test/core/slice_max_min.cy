@@ -13,7 +13,7 @@ type P:
     name str
     n    int
 
-ps := []P{{name='a', n=2}, {name='b', n=5}, {name='c', n=5}, {name='d', n=2}}
+ps := []P{{name: 'a', n: 2}, {name: 'b', n: 5}, {name: 'c', n: 5}, {name: 'd', n: 2}}
 test.eq('b', ps.max_by_key(|p| p.n).?.name)
 test.eq('a', ps.min_by_key(|p| p.n).?.name)
 test.eq(true, []P{}.max_by_key(|p| p.n) == none)

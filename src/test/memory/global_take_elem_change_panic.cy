@@ -9,10 +9,10 @@ global armed bool = false
 fn (&&T) @deinit():
     if armed:
         armed = false
-        g.?.t[1].append(T{id=5})
-g = ^G{t={}}
-g.?.t[1] = {T{id=1}}
-g.?.t[1].append(T{id=2})
+        g.?.t[1].append(T{id: 5})
+g = ^G{t: {}}
+g.?.t[1] = {T{id: 1}}
+g.?.t[1].append(T{id: 2})
 g.?.t[1].remove(0)
 print(g.?.t[1].len())
 armed = true

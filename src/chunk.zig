@@ -179,7 +179,7 @@ pub const Chunk = struct {
     /// (`sema_borrow.addLiteralPart`).
     literal_parts: std.ArrayList(cy.sema_borrow.LiteralPart) = .empty,
     /// The borrows of a local besides the one from its `parent_local`. A borrow container can borrow from more than one
-    /// local (`Pair{a=&&x, b=&&y}`, `h.r = &&f`).
+    /// local (`Pair{a: &&x, b: &&y}`, `h.r = &&f`).
     borrow_loans: std.ArrayList(cy.sema.BorrowLoan) = .empty,
     /// The locals that the borrows of places held by a local point into (`Local.borrow_places`).
     borrow_place_targets: std.ArrayList(cy.sema.BorrowPlace) = .empty,

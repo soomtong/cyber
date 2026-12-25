@@ -18,7 +18,7 @@ type U cunion:
 
 -- A C struct literal zeroes the field it leaves out, which has no size.
 fn literal() -> int:
-    c := C{a=7}
+    c := C{a: 7}
     return c.a
 
 -- A box of a value with no size: the value runs, the box holds nothing.

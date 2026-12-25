@@ -22,18 +22,18 @@ fn grow() -> int:
     for 10..40 |i|: g[i] = {i}
     return g.size()
 m := Map[K, int]{}
-m[K{id=1}] = 1
-m[K{id=1}] += 4
-m.get_or_put(K{id=2}, 7).* += 1
-m.get_or_put(K{id=2}, 9).* += 1
-t.eq(m[K{id=1}] * 100 + m[K{id=2}], 509)
+m[K{id: 1}] = 1
+m[K{id: 1}] += 4
+m.get_or_put(K{id: 2}, 7).* += 1
+m.get_or_put(K{id: 2}, 9).* += 1
+t.eq(m[K{id: 1}] * 100 + m[K{id: 2}], 509)
 mv := Map[K, V]{}
-mv.get_or_put(K{id=1}, V{n=1}).n += 1
-mv.get_or_put(K{id=1}, V{n=5}).n += 1
-t.eq(mv[K{id=1}].n, 3)
+mv.get_or_put(K{id: 1}, V{n: 1}).n += 1
+mv.get_or_put(K{id: 1}, V{n: 5}).n += 1
+t.eq(mv[K{id: 1}].n, 3)
 sv := Map[str, V]{}
-sv.get_or_put('a', V{n=1}).n += 1
-sv.get_or_put('a', V{n=5}).n += 1
+sv.get_or_put('a', V{n: 1}).n += 1
+sv.get_or_put('a', V{n: 5}).n += 1
 t.eq(sv['a'].n, 3)
 g[1] = {1}
 g[1].append(grow())
@@ -50,12 +50,12 @@ fn first(scope n &N) -> scope &int:
 
 fn sorted(n ^N) -> []int:
     ks := []int{1, 2, 3}
-    ks.sort_by_key(|r| -n.c[K{id=r}].n * first(n).*)
+    ks.sort_by_key(|r| -n.c[K{id: r}].n * first(n).*)
     return ks
 
-n := ^N{c={}, l={1}}
+n := ^N{c: {}, l: {1}}
 for {1, 2, 3} |i|:
-    n.c[K{id=i}] = V{n=i}
+    n.c[K{id: i}] = V{n: i}
 t.eq(sorted(n), {3, 2, 1})
 
 --cytest: pass

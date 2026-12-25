@@ -10,7 +10,7 @@
 - `Ptr[int](8).*`
 - `as[Ptr[int]] &x` 뒤 `p[100000000]`
 - `alloc(int)`로 받은 `Ptr[int]`의 인덱스
-- `PtrSpan[int]{length=4}`(`ptr`가 `none`)의 인덱스
+- `PtrSpan[int]{length: 4}`(`ptr`가 `none`)의 인덱스
 
 모듈 허용 목록 로더로는 막을 수 없다. `core`가 `Ptr` · `PtrSpan` · `alloc`을 제공하기 때문이다. `^T`(소유 포인터)와
 `&T`(borrow)는 정수에서 캐스트할 수 없어(`Cannot cast \`int\` to \`^int\`.`) 문제가 없다.
@@ -65,5 +65,5 @@ lib-test `deny_raw_ptrs rejects raw pointers in script chunks.`가 다음을 확
 
 `CLEvalConfig` · `CLCompileConfig`의 `deny_raw_ptrs`(기본 false)를 켜면 표준 모듈이 아닌 청크의 식이 `Ptr[T]` ·
 `PtrSpan[T]` · `?Ptr[T]` 타입일 때 컴파일 오류(`sema_expr.check_raw_ptr`, 판별은 노드의 청크 기준: 필드 기본값이 사용자
-문맥에서 평가됨). `use c` 없이도 `as[Ptr[int]] 8` · `alloc(int)` · `PtrSpan{length=4}`로 호스트를 죽이던
+문맥에서 평가됨). `use c` 없이도 `as[Ptr[int]] 8` · `alloc(int)` · `PtrSpan{length: 4}`로 호스트를 죽이던
 F-06(2026-11-08). 호스트 로더가 주는 Cyber 모듈도 제한됨, CLI 옵션 없음

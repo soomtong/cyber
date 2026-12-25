@@ -25,7 +25,7 @@ type Foo cstruct:
     a int
 
 -- Read dereferenced cstruct.
-f := Foo{a=123}
+f := Foo{a: 123}
 g := *f
 test.eq(123, g.a)
 test.eq(123, g.*.a)
@@ -34,12 +34,12 @@ test.eq(123, g.*.a)
 test.eq(123, g[0].a)
 
 -- pointer set index, cstruct.
-g[0] = Foo{a=234}
+g[0] = Foo{a: 234}
 test.eq(g[0].a, 234)
 test.eq(234, f.a)
 
 -- Write to cstruct pointer.
-g.* = Foo{a=345}
+g.* = Foo{a: 345}
 test.eq(345, g.a)
 
 -- Write to cstruct pointer member.
@@ -63,8 +63,8 @@ test.eq(123, a2_ptr.*)
 
 -- Pointer span of array.
 arr := [2]Foo{
-    {a=123},
-    {a=234},
+    {a: 123},
+    {a: 234},
 }
 foo_span := arr[0..]
 test.eq(2, foo_span.len())
@@ -76,7 +76,7 @@ test.eq(234, foo_span[1].a)
 type Named:
     name str
     n    int
-named := Named{name='abc', n=1}
+named := Named{name: 'abc', n: 1}
 named_addr := as[int] *named
 np := *(as[Ptr[Named]] named_addr)[0]
 test.eq(named_addr, as[int] np)

@@ -5,7 +5,7 @@ type Foo:
 fn (&Foo) reset():
     self.xs = {7}
 
-f := Foo{xs={1, 2, 3}}
+f := Foo{xs: {1, 2, 3}}
 s := &f.xs[0]
 f.reset()
 print(s.*)

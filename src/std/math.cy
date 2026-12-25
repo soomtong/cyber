@@ -579,12 +579,12 @@ type Mat4[T Any]:
 
 fn Mat4[]::@init(inner [16]T) -> Self:
     return {
-        inner = inner,
+        inner: inner,
     }
 
 fn Mat4[]::identity() -> Self:
     return {
-        inner = {
+        inner: {
             1, 0, 0, 0,
             0, 1, 0, 0,
             0, 0, 1, 0,
@@ -594,7 +594,7 @@ fn Mat4[]::identity() -> Self:
 
 fn Mat4[]::zero() -> Self:
     return {
-        inner = [16]T(0)
+        inner: [16]T(0)
     }
 
 fn (Mat4[]) `*`(m Self) -> Self:
@@ -778,24 +778,24 @@ type Transform3D[T Any]:
 
 fn Transform3D[]::@init(mat [16]T) -> Self:
     return {
-        mat = {
-            inner = mat
+        mat: {
+            inner: mat
         }
     }
 
 fn Transform3D[]::@init(mat Mat4[T]) -> Self:
     return {
-        mat = mat,
+        mat: mat,
     }
 
 fn Transform3D[]::identity() -> Self:
     return {
-        mat = Mat4[T].identity(),
+        mat: Mat4[T].identity(),
     }
 
 fn Transform3D[]::zero() -> Self:
     return {
-        mat = {},
+        mat: {},
     }
 
 fn Transform3D[]::translation(x, y T) -> Self:
@@ -891,7 +891,7 @@ fn Transform3D[]::scaling(x, y, z T) -> Self:
 
 fn (&Transform3D[]) `*`(x Self) -> Self:
     return {
-        mat = self.mat * x.mat
+        mat: self.mat * x.mat
     }
 
 --     pub fn invert(self: *Transform) bool {
@@ -905,17 +905,17 @@ fn (&Transform3D[]) `*`(x Self) -> Self:
 
 fn (&Transform3D[]) scale(x f32, y f32) -> Self:
     return {
-        mat = self.mat * Self.scaling(x, y).mat,
+        mat: self.mat * Self.scaling(x, y).mat,
     }
 
 fn (&Transform3D[]) scale(x f32, y f32, z f32) -> Self:
     return {
-        mat = self.mat * Self.scaling(x, y, z).mat
+        mat: self.mat * Self.scaling(x, y, z).mat
     }
 
 fn (&Transform3D[]) translate(x f32, y f32) -> Self:
     return {
-        mat = self.mat * Self.translation(x, y).mat
+        mat: self.mat * Self.translation(x, y).mat
     }
 
 -- test "Interpolate" {
@@ -1014,30 +1014,30 @@ const Vec2[]::unit_x = Self(1, 0)
 const Vec2[]::unit_y = Self(0, 1)
 
 fn Vec2[]::@init(x, y T) -> Self:
-    return {x = x, y = y}
+    return {x: x, y: y}
 
 fn (Vec2[]) `-`() -> Self:
-    return {x=-self.x, y=-self.y}
+    return {x: -self.x, y: -self.y}
 
 -- Component subtraction.
 fn (Vec2[]) `-`(v Self) -> Self:
-    return {x=self.x - v.x, y=self.y - v.y}
+    return {x: self.x - v.x, y: self.y - v.y}
 
 -- Component addition.
 fn (Vec2[]) `+`(v Self) -> Self:
-    return {x=self.x + v.x, y=self.y + v.y}
+    return {x: self.x + v.x, y: self.y + v.y}
 
 -- Scalar multiplication.
 fn (Vec2[]) `*`(scale T) -> Self:
-    return {x=self.x * scale, y=self.y * scale}
+    return {x: self.x * scale, y: self.y * scale}
 
 -- Component multiplication.
 fn (Vec2[]) `*`(v Self) -> Self:
-    return {x=self.x * v.x, y=self.y * v.y}
+    return {x: self.x * v.x, y: self.y * v.y}
 
 -- Scalar division.
 fn (Vec2[]) `/`(scale T) -> Self:
-    return {x=self.x / scale, y=self.y / scale}
+    return {x: self.x / scale, y: self.y / scale}
 
 -- Cross product.
 fn (Vec2[]) cross(v Self) -> T:
@@ -1055,11 +1055,11 @@ fn (Vec2[]) len_sq() -> T:
 
 fn (Vec2[]) normalize() -> T:
     length := self.len()
-    return {x=self.x/length, y=self.y/length}
+    return {x: self.x/length, y: self.y/length}
 
 fn (Vec2[]) scale_to(len T) -> Self:
     factor := len / self.len()
-    return {x=x*factor, y=y*factor}
+    return {x: x*factor, y: y*factor}
 
 type Vec3[T Any]:
     x T = 0
@@ -1071,25 +1071,25 @@ const Vec3[]::unit_y = Self(0, 1, 0)
 const Vec3[]::unit_z = Self(0, 0, 1)
 
 fn Vec3[]::@init(x, y, z T) -> Self:
-    return {x=x, y=y, z=z}
+    return {x: x, y: y, z: z}
 
 -- Scalar multiplication.
 fn (Vec3[]) `*`(s T) -> Self:
-    return {x=self.x*s, y=self.y*s, z=self.z*s}
+    return {x: self.x*s, y: self.y*s, z: self.z*s}
 
 -- Component addition.
 fn (Vec3[]) `+`(v Self) -> Self:
-    return {x=self.x+v.x, y=self.y+v.y, z=self.z+v.z}
+    return {x: self.x+v.x, y: self.y+v.y, z: self.z+v.z}
 
 -- Component addition.
 fn (Vec3[]) `+`(v Self, x, y, z T) -> Self:
-    return {x=self.x+x, y=self.y+y, z=self.z+z}
+    return {x: self.x+x, y: self.y+y, z: self.z+z}
 
 fn (Vec3[]) cross(v Self) -> Self:
     return {
-        x = self.y*v.z - self.z*v.y,
-        y = self.z*v.x - self.x*v.z,
-        z = self.x*v.y - self.y*v.x,
+        x: self.y*v.z - self.z*v.y,
+        y: self.z*v.x - self.x*v.z,
+        z: self.x*v.y - self.y*v.x,
     }
 
 fn (Vec3[]) dot(v Self) -> T:
@@ -1101,14 +1101,14 @@ fn (Vec3[]) len() -> T:
 -- Linear interpolation for t: [0,1]
 fn (Vec3[]) lerp(v Self, tt T) -> Self:
     return {
-        x = self.x + (v.x - self.x)*tt,
-        y = self.y + (v.y - self.y)*tt,
-        z = self.z + (v.z - self.z)*tt,
+        x: self.x + (v.x - self.x)*tt,
+        y: self.y + (v.y - self.y)*tt,
+        z: self.z + (v.z - self.z)*tt,
     }
 
 fn (Vec3[]) normalize() -> Self:
     length := self.len()
-    return {x=self.x/length, y=self.y/length, z=self.z/length}
+    return {x: self.x/length, y: self.y/length, z: self.z/length}
 
 -- Rotates the vector along an arbitrary axis. Assumes axis vector is normalized.
 fn (Vec3[]) rotate_axis(axis Self, rad T) -> Self:
@@ -1117,9 +1117,9 @@ fn (Vec3[]) rotate_axis(axis Self, rad T) -> Self:
     v_perp_term := v_perp*cos(rad)
     axv_term := axis.cross(self) * sin(rad)
     return {
-        x = v_para.x + v_perp_term.x + axv_term.x,
-        y = v_para.y + v_perp_term.y + axv_term.y,
-        z = v_para.z + v_perp_term.z + axv_term.z,
+        x: v_para.x + v_perp_term.x + axv_term.x,
+        y: v_para.y + v_perp_term.y + axv_term.y,
+        z: v_para.z + v_perp_term.z + axv_term.z,
     }
 
 -- Uses rotors to rotate the 3d vector around the y axis.
@@ -1167,22 +1167,22 @@ type Vec4[T Any]:
     w T = 0
 
 fn Vec4[]::@init(x, y, z, w T) -> Self:
-    return {x=x, y=y, z=z, w=w}
+    return {x: x, y: y, z: z, w: w}
 
 -- Component addition.
 fn (Vec4[]) `+`(v Self) -> Self:
-    return {x=self.x+v.x, y=self.y+v.y, z=self.z+v.z, w=self.w+v.w}
+    return {x: self.x+v.x, y: self.y+v.y, z: self.z+v.z, w: self.w+v.w}
 
 -- Scalar multiplication.
 fn (Vec4[]) `*`(s T) -> Self:
-    return {x=self.x*s, y=self.y*s, z=self.z*s, w=self.w*s}
+    return {x: self.x*s, y: self.y*s, z: self.z*s, w: self.w*s}
 
 -- Scalar division.
 fn (Vec4[]) `/`(s T) -> Self:
-    return {x=self.x/s, y=self.y/s, z=self.z/s, w=self.w/s}
+    return {x: self.x/s, y: self.y/s, z: self.z/s, w: self.w/s}
 
 fn (Vec4[]) div_w() -> Self:
-    return {x=self.x/self.w, y=self.y/self.w, z=self.z/self.w, 1}
+    return {x: self.x/self.w, y: self.y/self.w, z: self.z/self.w, 1}
 
 fn (Vec4[]) dot(v Self) -> T:
     return self.x*v.x + self.y*v.y + self.z*v.z + self.w*v.w

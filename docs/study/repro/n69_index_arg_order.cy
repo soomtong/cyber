@@ -12,7 +12,7 @@ fn (&Res) @deinit():
 fn nr(k int) -> ^Res:
     print('nr %{k}')
     tick()
-    return ^Res{id=k}
+    return ^Res{id: k}
 
 fn one(k int) -> int:
     print('one %{k}')

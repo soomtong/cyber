@@ -481,14 +481,14 @@ fn paint(c Color, at P, alpha ?float) -> str:
     return '%{c} %{at.x},%{at.y} %{alpha}'
 
 fn origin(c Color) -> P:
-    return if (c == .red) {x=0, y=0} else {x=9, y=9}   -- return -> 갈래 -> 레코드
+    return if (c == .red) {x: 0, y: 0} else {x: 9, y: 9}   -- return -> 갈래 -> 레코드
 
 fn main():
     var small i8 = 5                       -- 리터럴의 폭
     print(type.name(type.of(small)))
     var o ?int = none                      -- Option 타입
     print(o)
-    print(paint(.red, {x=1, y=2}, none))   -- 매개변수 타입이 인자로 내려간다
+    print(paint(.red, {x: 1, y: 2}, none))   -- 매개변수 타입이 인자로 내려간다
     print(paint(.blue, origin(.blue), 1))  -- ?float의 자식까지 내려가 1.0
 ```
 
@@ -500,7 +500,7 @@ Color.blue 9,9 1.0
 exit=0
 ```
 
-`paint(.red, {x=1, y=2}, none)`의 세 인자는 모두 합성할 타입이 없다. `matchArg`가 매개변수 타입을 `Cstr.target_t`에 넣어
+`paint(.red, {x: 1, y: 2}, none)`의 세 인자는 모두 합성할 타입이 없다. `matchArg`가 매개변수 타입을 `Cstr.target_t`에 넣어
 분석하므로 각각 `Color.red`, `P{...}`, `?float(none)`이 된다.
 
 마지막 줄의 `1`은 두 단계를 내려간다. `semaInferSignedLit`은 기대 타입이 `option`이면 자식 타입으로 다시
@@ -990,11 +990,11 @@ fn (&W) `==`(o W) -> bool:
     return self.n % 10 == o.n % 10
 
 fn main():
-    a := V{xs={1, 2, 3}}
-    b := V{xs={1, 0, 3}}
+    a := V{xs: {1, 2, 3}}
+    b := V{xs: {1, 0, 3}}
     print(a == b)
     print(a != b)
-    print(W{n=3} != W{n=13})    -- 선언하지 않은 !=는 ==의 부정
+    print(W{n: 3} != W{n: 13})    -- 선언하지 않은 !=는 ==의 부정
 ```
 
 ```
@@ -1004,13 +1004,13 @@ false
 exit=0
 ```
 
-`W`에는 `!=`가 없지만 `W{n=3} != W{n=13}`은 `false`다. `semaBinExpr`의 `.bang_equal` 분기가 `semaEq`를 부른 뒤, 결과가
+`W`에는 `!=`가 없지만 `W{n: 3} != W{n: 13}`은 `false`다. `semaBinExpr`의 `.bang_equal` 분기가 `semaEq`를 부른 뒤, 결과가
 `bool`이면 `lnot`을 씌운다. 그래서 "10으로 나눈 나머지가 같다"는 사용자 `==`의 뜻이 부정에도 그대로 간다. `V`의 `==`는
 `[]bool`이라 `lnot`을 씌울 수 없고, 선언한 `!=` 메서드를 부른다.
 
 `W`에 `bool`을 돌려주는 `!=`를 따로 선언하면 선언에서 멈춘다. 오류는 '`!=` is the negation of `==` when `==` returns
 `bool`. Declare `!=` only for an `==` that returns another type.'이다(실행 확인. `module.checkCompareMethod`,
-`src/module.zig:616`). 이 메서드를 받으면 `W{n=1} == W{n=1}`과 `W{n=1} != W{n=1}`이 동시에 참일 수 있다. Python은
+`src/module.zig:616`). 이 메서드를 받으면 `W{n: 1} == W{n: 1}`과 `W{n: 1} != W{n: 1}`이 동시에 참일 수 있다. Python은
 `__ne__`를 따로 정의하게 두고(기본 구현만 `__eq__`의 부정이다), Rust의 `PartialEq::ne`도 덮을 수 있다. 두 언어에서 두
 연산자의 일관성은 작성자의 책임으로 남는다. Cyber는 결과가 `bool`인 경우에 한해 그 자유를 없앴다.
 
@@ -1080,7 +1080,7 @@ fn main():
     print('call')
     _ = three(t('a', 1), t('b', 2), t('c', 3))
     print('init')
-    _ = P{y=t('y', 1), x=t('x', 2)}
+    _ = P{y: t('y', 1), x: t('x', 2)}
     xs := []int{0, 0, 0}
     print('assign')
     xs[t('key', 1)] = t('rhs', 5)
@@ -1124,7 +1124,7 @@ exit=0
 트리를 왼쪽부터 내려가는 순서다. 대입에서는 키가 우변보다 먼저 평가된다. 복합 대입의 키는 한 번만
 평가된다(`stabilizeOpAssignLeft`).
 
-예외는 `init`이다. 소스는 `P{y=..., x=...}`인데 `x`가 먼저 찍힌다. `sema_init.zig`가 이니셜라이저를 필드 번호 순의
+예외는 `init`이다. 소스는 `P{y: ..., x: ...}`인데 `x`가 먼저 찍힌다. `sema_init.zig`가 이니셜라이저를 필드 번호 순의
 배열에 옮긴 뒤 그 배열을 돌기 때문이다(`src/sema_init.zig:173`, 주석 "The order is the order of the fields in the
 type."). 0.4.8 릴리스 노트가 적은 동작이지만 docs.md의 평가 순서 절은 이 예외를 말하지 않는다. 같은 모양의 Rust
 코드(`P{y: t("y", 1), x: t("x", 2)}`)와 Python의 키워드 인자는 `y`, `x` 순으로 찍는다(실행 확인).
@@ -1178,7 +1178,7 @@ fn bump(v &&V) -> int:
     return v.n
 
 fn main():
-    v := V{n=10}
+    v := V{n: 10}
     print(v.add(bump(&&v)))
 ```
 
@@ -1204,10 +1204,10 @@ fn bump(v &&V) -> int:
     return v.n
 
 fn main():
-    v := V{n=10}
+    v := V{n: 10}
     x := bump(&&v)             -- 바꾸는 쪽을 먼저: 11 + 11
     print(v.add(x))
-    w := V{n=10}
+    w := V{n: 10}
     old := w                   -- 옛 값을 먼저 복사: 10 + 11
     print(old.add(bump(&&w)))
 ```
@@ -1432,7 +1432,7 @@ fn show_rt[T Any](x &T) -> str:
         return x.text()
     return 'value of %{type.name(T)}'
 
-t := Tag{n=7}
+t := Tag{n: 7}
 i := 3
 print(show[Tag](&t))
 print(show[int](&i))
@@ -2005,13 +2005,13 @@ type Vec2:
     y float
 
 fn (&Vec2) `*`(s float) -> Vec2:
-    return {x=self.x * s, y=self.y * s}
+    return {x: self.x * s, y: self.y * s}
 
 -- 모듈 수준 연산자 함수: 오른쪽 피연산자 타입의 모듈에서도 찾는다 (0.4.21)
 fn `*`(s float, v Vec2) -> Vec2:
-    return {x=v.x * s, y=v.y * s}
+    return {x: v.x * s, y: v.y * s}
 
-v := Vec2{x=1, y=2}
+v := Vec2{x: 1, y: 2}
 a := v * 2.0
 b := 2.0 * v
 c := 3 * v        -- 왼쪽 정수 리터럴은 매개변수 타입(float)을 따른다
@@ -2062,7 +2062,7 @@ fn (&Box) get() -> int:
 
 fn mk(n int) -> Box:
     print('mk %{n}')
-    return {n=n}
+    return {n: n}
 
 fn say(n int) -> int:
     print('say %{n}')
@@ -2106,10 +2106,10 @@ print(xs)
 type H:
     v int
 
-global R ^H = ^H{v=1}
+global R ^H = ^H{v: 1}
 
 fn swap() -> int:
-    R = ^H{v=100}
+    R = ^H{v: 100}
     return 5
 
 old := R
@@ -2397,10 +2397,10 @@ fn nfields() -> int:
 
 -- type X const: 본문을 cte가 실행해 새 타입을 만든다
 type Ints[const N int] const:
-    fields := [N]meta.StructField({name='', type=void, offset=0, state_offset=0})
+    fields := [N]meta.StructField({name: '', type: void, offset: 0, state_offset: 0})
     for 0..N |i|:
-        fields[i] = {name='p' + str(i), type=int, offset=0, state_offset=0}
-    return meta.new_struct(fields, {tuple=true})
+        fields[i] = {name: 'p' + str(i), type: int, offset: 0, state_offset: 0}
+    return meta.new_struct(fields, {tuple: true})
 
 print(nfields())
 v := Ints[3]{1, 2, 3}
@@ -2531,13 +2531,13 @@ fn eat(t Tok) -> int:
     return t.s.len()
 
 fn f(c bool) -> int:
-    t := Tok{s='abc'}
+    t := Tok{s: 'abc'}
     if c:
         return eat(move t)
     return t.s.len()        -- 갈래 안의 move는 그 갈래를 떠나지 않으므로 여기서 t는 살아 있다
 
 fn g(c bool) -> int:
-    t := Tok{s='abc'}
+    t := Tok{s: 'abc'}
     if c:
         _ = eat(move t)
     return t.s.len()        -- 한 갈래에서 move한 뒤 합류점: 오류 (런타임 drop flag 없음)
@@ -2611,7 +2611,7 @@ Cyber는 합류점에서 변수를 죽은 것으로 두고, move하지 않은 �
 3. 단일 전진 통과의 분석 상한. IR 위 liveness가 있으면 받아들일 수 있는 프로그램이 있다. 반복문 안의 borrow가 다음
    반복에서 쓰이지 않는 경우, 조건부 사용 뒤의 borrow, 텍스트 스캔이 이름 언급을 과대 계산하는 경우다. 마지막 것은
    `project_borrow_model.md` "비어휘적 수명"이 안전한 쪽이라고 적은 근사다. 0.5.11부터 주석과 문자열의 글자 부분은 빼고
-   센다(`sema_borrow.codeText`, 10장 S-5). 철자가 같은 리터럴 필드 이름(`P{elem=5}`)은 여전히 언급으로 센다. 0.5.12의
+   센다(`sema_borrow.codeText`, 10장 S-5). 철자가 같은 리터럴 필드 이름(`P{elem: 5}`)은 여전히 언급으로 센다. 0.5.12의
    MIR은 CFG와 지역 변수의 lifetime을 이미 계산하므로 그 위에 검사를 얹을 재료는 생겼다. 그러나 MIR은 sema 뒤에, 그것도
    닿은 함수에만 만들어진다. sema가 borrow 계수를 보며 내리는 결정(버퍼 재사용, 암시적 move)은 그보다 앞선다. 계획
    3단계는 MIR 위의 데이터 흐름으로 move와 drop을 정리하는데, 검사까지 옮길지는 정해지지

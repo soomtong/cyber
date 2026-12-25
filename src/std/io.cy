@@ -8,7 +8,7 @@ type Reader trait:
 
 fn Reader::@init(s str) -> StrReader:
     return {
-        val = s
+        val: s
     }
 
 type Scanner[T Reader]:
@@ -28,11 +28,11 @@ fn Scanner::@init(scope reader &%T) -> scope Scanner[T]:
 
 fn Scanner::@init(scope reader &%T, buf_size int) -> scope Scanner[T]:
     return {
-        reader = reader,
+        reader: reader,
         -- One spare byte that `read_more` never fills: `take` puts a byte back in front.
-        buf = []byte(buf_size + 1, 0),
-        cur = 0,
-        end = 0,
+        buf: []byte(buf_size + 1, 0),
+        cur: 0,
+        end: 0,
     }
 
 -- Reads into the free part of the buffer once. A reader returns 0 at the end of its input.
@@ -142,7 +142,7 @@ fn (&Scanner[]) next_line(limit int) -> !?[]byte:
                 return none
             if span[idx + 1] == '\n':
                 advance_end += 1
-        return NextRange{start=0, end=idx, advance_end=advance_end}
+        return NextRange{start: 0, end: idx, advance_end: advance_end}
     line := self.next(next, limit)! ?else:
         return none
     -- The input ended right after a `\r`.

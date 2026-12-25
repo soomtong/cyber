@@ -9,11 +9,11 @@ type H:
 fn run() -> int:
     xs := []int{1, 2, 3}
     f := fn() -> int:
-        h := H{r=&xs[0], pad={}}
+        h := H{r: &xs[0], pad: {}}
         return h.r.*
     g := fn() -> int:
         if xs.len() > 0:
-            h := H{r=&xs[0], pad={}}
+            h := H{r: &xs[0], pad: {}}
             return h.r.*
         return 0
     xs.append(4)

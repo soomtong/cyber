@@ -105,7 +105,8 @@ fn test_syntax(run: *Runner) void {
     run.case("syntax/python_slice_error.cy");
     run.case("syntax/for_placeholder_capture_error.cy");
     run.case("syntax/option_chain_assign_error.cy");
-    run.case("syntax/init_colon_error.cy");
+    run.case("syntax/init_equal_error.cy");
+    run.case("syntax/init_key_error.cy");
     run.case("syntax/init_infer_empty_error.cy");
     run.case("syntax/init_infer_pairs_error.cy");
     run.case("syntax/bracket_list_literal_error.cy");

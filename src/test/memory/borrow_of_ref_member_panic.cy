@@ -7,7 +7,7 @@ fn first(hr &^H, h2 ^H) -> int:
     h2.xs = {9}
     return r.*
 
-h := ^H{xs={1, 2}}
+h := ^H{xs: {1, 2}}
 print(first(&h, h))
 
 --cytest: panic

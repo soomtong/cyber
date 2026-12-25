@@ -6,7 +6,7 @@ use cy
 
 -- Evals `src` in the session. Returns the description of the result, or the first line of the compile error.
 fn run(vm &cy.VM, src str) -> str:
-    res := vm.eval('eval', src, {persist_main=true})
+    res := vm.eval('eval', src, {persist_main: true})
     if res.code == cy.Success:
         return vm.value_desc(res.val_t, res.value)
     summary := vm.compile_error_summary()
@@ -18,7 +18,7 @@ type V:
     x float
 fn helper(a float) -> float:
     return a + 100
-v := V{x=2}
+v := V{x: 2}
 '''))
 
 -- A method and a type function.
@@ -29,7 +29,7 @@ fn (&V) twice() -> float:
 t.eq('`float` 104.0', run(&vm, 'v.twice()'))
 t.eq('', run(&vm, '''
 fn V::make() -> V:
-    return V{x=1}
+    return V{x: 1}
 '''))
 t.eq('`float` 102.0', run(&vm, 'V.make().twice()'))
 
@@ -100,9 +100,9 @@ t.eq('', run(&vm, '''
 t.eq('`float` 2.0', run(&vm, 'v.hidden()'))
 
 -- A panic drops the locals and keeps the methods.
-t.assert(vm.eval('eval', "panic('boom')", {persist_main=true}).code == cy.ErrorPanic)
+t.assert(vm.eval('eval', "panic('boom')", {persist_main: true}).code == cy.ErrorPanic)
 t.eq('`float` 104.0', run(&vm, '''
-v := V{x=2}
+v := V{x: 2}
 v.twice()
 '''))
 
@@ -127,7 +127,7 @@ fn (&V) @deinit():
 '''))
 t.assert(run(&vm, '''
 fn (&V) @copy() -> V:
-    return V{x=0}
+    return V{x: 0}
 ''').starts_with('CompileError: Cannot declare `@copy` for `V` after the input that declares `V`.'))
 -- The other `@` methods are found where they are used.
 t.eq('', run(&vm, '''
@@ -169,7 +169,7 @@ type V:
     y int
 fn (&V) twice() -> int:
     return self.y * 2
-v2 := V{y=4}
+v2 := V{y: 4}
 '''))
 t.eq('', run(&vm, '''
 fn (&V) more() -> int:
@@ -214,7 +214,7 @@ type P:
     n int
 fn (&P) name() -> str:
     return 'p'
-p := P{n=1}
+p := P{n: 1}
 '''))
 t.eq('', run(&vm, '''
 fn (&P) loud() -> str:
@@ -234,7 +234,7 @@ vm = cy.VM()
 t.eq('', run(&vm, '''
 type Box[T Any]:
     val T
-b := Box[int]{val=3}
+b := Box[int]{val: 3}
 '''))
 -- A new method reaches the instance that an earlier input made.
 t.eq('', run(&vm, '''
@@ -249,7 +249,7 @@ fn (&Box[]) get(add T) -> T:
 '''))
 t.eq('`int` 10', run(&vm, 'b.get(4) + b.get()'))
 t.eq('`float` 4.0', run(&vm, '''
-f := Box[float]{val=1.5}
+f := Box[float]{val: 1.5}
 f.get(1.0) + f.get()
 '''))
 -- A failed input: the overload leaves the template and the instances that expanded it.
@@ -274,7 +274,7 @@ t.eq('`int` 3', run(&vm, 'b.get()'))
 -- A type function and a constant of the template.
 t.eq('', run(&vm, '''
 fn Box[]::make(v T) -> Box[T]:
-    return Box[T]{val=v}
+    return Box[T]{val: v}
 const Box[]::zero = 0
 '''))
 t.eq('`int` 9', run(&vm, 'Box[int].make(9).get() + Box[int].zero'))
@@ -302,14 +302,14 @@ fn dbl(x %T) -> float:
     return x.twice()
 fn outer(x %T) -> float:
     return dbl(x) + 1
-v := V{x=2, name='n'}
-b := Box[V]{val=v}
+v := V{x: 2, name: 'n'}
+b := Box[V]{val: v}
 '''))
 t.assert(!vm.which('''
 fn (&V) twice() -> float:
     return self.x * 2
 vs := []V{v}
-ws := vs + []V{V{x=1, name='m'}}
+ws := vs + []V{V{x: 1, name: 'm'}}
 _ = b.apply() + ws[0].twice()
 outer(v)''').contains('Error:'))
 t.eq('CompileError: Cannot find the symbol `twice` in `V`.', run(&vm, 'outer(v)'))
@@ -317,7 +317,7 @@ t.eq('CompileError: Cannot find the symbol `twice` in `V`.', run(&vm, 'b.apply()
 -- An instance that does not reach the method is kept and works: `[]V` and what destroys it.
 t.eq('`int` 2', run(&vm, '''
 vs := []V{v}
-ws := vs + []V{V{x=1, name='m'}}
+ws := vs + []V{V{x: 1, name: 'm'}}
 ws.len()
 '''))
 t.assert(!vm.which('''
@@ -343,10 +343,10 @@ vm3 := cy.VM()
 t.eq('', run(&vm3, """
 use meta
 type Gen const:
-    return meta.new_struct([1]meta.StructField({name='a', type=int, offset=0, state_offset=0}), {})
+    return meta.new_struct([1]meta.StructField({name: 'a', type: int, offset: 0, state_offset: 0}), {})
 fn (&Gen) m() -> int:
     return self.a
-g := Gen{a=5}
+g := Gen{a: 5}
 """))
 t.eq('`int` 5', run(&vm3, 'g.m()'))
 t.eq('CompileError: Field `zzz` does not exist in `Gen`.', run(&vm3, """

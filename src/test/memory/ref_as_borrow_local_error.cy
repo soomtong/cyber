@@ -3,7 +3,7 @@ type R:
     s str
 
 fn mk(s str) -> ^R:
-    return ^R{s=s.concat('!')}
+    return ^R{s: s.concat('!')}
 
 fn main():
     r := mk('old')

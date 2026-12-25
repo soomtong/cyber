@@ -8,7 +8,7 @@ var r &int = &y
 if true:
     z := 2
     if true:
-        var h H = H{a=&y, b=&y}
+        var h H = H{a: &y, b: &y}
         h.b = &z
         r = h.b
 print(r.*)

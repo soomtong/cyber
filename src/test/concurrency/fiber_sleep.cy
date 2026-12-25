@@ -47,7 +47,7 @@ fn (&Res) @deinit():
     self.log << 'closed %{self.id}'
 
 fn sleeper(log ^ArrayStore[str]) -> !void:
-    r := Res{id=1, log=log}
+    r := Res{id: 1, log: log}
     time.sleep(time.seconds(30))
     log << 'never'
 

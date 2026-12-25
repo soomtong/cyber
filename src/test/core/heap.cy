@@ -41,8 +41,8 @@ type Step:
 fn (&Step) `<`(o &Step) -> bool:
     return self.dist < o.dist
 
-q := Heap[Step]{{dist=7, place='b'}, {dist=9, place='c'}}
-q.push({dist=2, place='a'})
+q := Heap[Step]{{dist: 7, place: 'b'}, {dist: 9, place: 'c'}}
+q.push({dist: 2, place: 'a'})
 test.eq(q.pop().?.place, 'a')
 test.eq(q.pop().?.place, 'b')
 test.eq(q.pop().?.place, 'c')
@@ -53,7 +53,7 @@ type Big:
 fn (&Big) `<`(o &Big) -> bool:
     return self.n > o.n
 
-g := Heap[Big]{{n=1}, {n=5}, {n=3}}
+g := Heap[Big]{{n: 1}, {n: 5}, {n: 3}}
 test.eq(g.pop().?.n, 5)
 test.eq(g.pop().?.n, 3)
 

@@ -18,7 +18,7 @@ fn side() -> int:
 
 fn f(c bool) -> int:
     x := 5
-    #if type.of(if (c) R{x=1} else R{x=2}) == R:
+    #if type.of(if (c) R{x: 1} else R{x: 2}) == R:
         x += 1
     z := 3
     #if type.of(side() + (if (c) 1 else 2)) == int:

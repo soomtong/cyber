@@ -15,7 +15,7 @@ type L2:
     b ^L
 
 fn mk(s str) -> L2:
-    return L2{a=^L{n=s + 'a'}, b=^L{n=s + 'b'}}
+    return L2{a: ^L{n: s + 'a'}, b: ^L{n: s + 'b'}}
 
 fn blocks(c int):
     if c == 1:

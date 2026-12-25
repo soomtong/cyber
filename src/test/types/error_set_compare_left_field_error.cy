@@ -8,7 +8,7 @@ type B error:
 type S:
     a A
 
-s := S{a=error.X}
+s := S{a: error.X}
 print(error.Bad == s.a)
 
 --cytest: error

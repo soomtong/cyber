@@ -13,6 +13,6 @@ fn (scope &H) items() -> scope [&]str:
     return self.xs.span()
 fn (&H) wipe():
     g.xs = {'zz'}
-global g ^H = ^H{xs={'a'.repeat(30), 'b'.repeat(30)}}
+global g ^H = ^H{xs: {'a'.repeat(30), 'b'.repeat(30)}}
 fn go(d ^Dyn[Fst]): d.walk()
 go(g)

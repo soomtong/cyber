@@ -4,7 +4,7 @@ type E:
 fn go(scope d ^E) -> scope [&]str: return d.xs.span()
 fn first(scope xs &[]str) -> scope &str: return &xs[0]
 fn ap(f %F, d ^E) -> str: return f(d)[0]
-print(ap(go, ^E{xs={'a'}}))
+print(ap(go, ^E{xs: {'a'}}))
 
 --cytest: error
 --CompileError: A call of a function value cannot return a borrow container, because the result is not tied to an argument. Call the function by its name.
@@ -14,6 +14,6 @@ print(ap(go, ^E{xs={'a'}}))
 --                                 ^~~~
 --While specializing `ap[fn(scope ^E) -> scope [&]str]` here:
 --@MainPath():7:7:
---print(ap(go, ^E{xs={'a'}}))
---      ^~~~~~~~~~~~~~~~~~~~
+--print(ap(go, ^E{xs: {'a'}}))
+--      ^~~~~~~~~~~~~~~~~~~~~
 --

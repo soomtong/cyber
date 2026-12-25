@@ -39,11 +39,11 @@ type Named:
     tag  ?str
     xs   []int
 type Tup struct(a int, b str)
-t.eq(to_print_string(Point{x=1, y=2}), 'Point{x=1, y=2}')
-t.eq(to_print_string(Named{name='rex', tag=none, xs=[]int{1, 2}}), "Named{name='rex', tag=none, xs={1, 2}}")
-t.eq(to_print_string(Named{name='rex', tag='t', xs=[]int{}}), "Named{name='rex', tag='t', xs={}}")
-t.eq(to_print_string(Tup{1, 'x'}), "Tup{a=1, b='x'}")
-t.eq('%{Point{x=3, y=4}}', 'Point{x=3, y=4}')
+t.eq(to_print_string(Point{x: 1, y: 2}), 'Point{x: 1, y: 2}')
+t.eq(to_print_string(Named{name: 'rex', tag: none, xs: []int{1, 2}}), "Named{name: 'rex', tag: none, xs: {1, 2}}")
+t.eq(to_print_string(Named{name: 'rex', tag: 't', xs: []int{}}), "Named{name: 'rex', tag: 't', xs: {}}")
+t.eq(to_print_string(Tup{1, 'x'}), "Tup{a: 1, b: 'x'}")
+t.eq('%{Point{x: 3, y: 4}}', 'Point{x: 3, y: 4}')
 
 -- to_print_string(), choices render as the case with its payload.
 type Shape enum:
@@ -51,7 +51,7 @@ type Shape enum:
     case rect   Point
     case empty
 t.eq(to_print_string(Shape.circle(5)), 'Shape.circle(5)')
-t.eq(to_print_string(Shape.rect(Point{x=1, y=2})), 'Shape.rect(Point{x=1, y=2})')
+t.eq(to_print_string(Shape.rect(Point{x: 1, y: 2})), 'Shape.rect(Point{x: 1, y: 2})')
 t.eq(to_print_string(Shape.empty), 'Shape.empty')
 
 -- to_print_string(), slices and vectors render their elements.
@@ -59,7 +59,7 @@ t.eq(to_print_string([]int{1, 2, 3}), '{1, 2, 3}')
 t.eq(to_print_string([]str{'a', 'b'}), "{'a', 'b'}")
 t.eq(to_print_string([3]int{1, 2, 3}), '{1, 2, 3}')
 t.eq(to_print_string([](?int){1, none}), '{1, none}')
-t.eq(to_print_string([]Point{Point{x=1, y=2}}), '{Point{x=1, y=2}}')
+t.eq(to_print_string([]Point{Point{x: 1, y: 2}}), '{Point{x: 1, y: 2}}')
 
 -- to_print_string(), a borrowed Map or Array renders its entries, other borrows render the value.
 m := Map[str, int]{}
@@ -75,8 +75,8 @@ t.eq(to_print_string(&Array[str]{}), '{}')
 store := ArrayStore[int]{}
 store << 7
 t.eq(to_print_string(&store), '{7}')
-pt := Point{x=1, y=2}
-t.eq(to_print_string(&pt), 'Point{x=1, y=2}')
+pt := Point{x: 1, y: 2}
+t.eq(to_print_string(&pt), 'Point{x: 1, y: 2}')
 
 -- to_print_string(), a Map or Array passed by value (moved) renders like the borrow, also nested.
 fn map_a1() -> Map[str, int]:
@@ -105,9 +105,9 @@ hmap['h'] = 1
 t.eq(to_print_string(hmap), "{'h': 1}")
 m_v := map_a1()
 t.eq('%{m_v}', "{'a': 1}")
-bag := Bag{items=arr_12(), names=map_a1()}
-t.eq(to_print_string(&bag), "Bag{items={1, 2}, names={'a': 1}}")
-t.eq(to_print_string(bag), "Bag{items={1, 2}, names={'a': 1}}")
+bag := Bag{items: arr_12(), names: map_a1()}
+t.eq(to_print_string(&bag), "Bag{items: {1, 2}, names: {'a': 1}}")
+t.eq(to_print_string(bag), "Bag{items: {1, 2}, names: {'a': 1}}")
 maps := Array[Map[str, int]]{}
 maps << map_a1()
 t.eq(to_print_string(&maps), "{{'a': 1}}")
@@ -137,28 +137,28 @@ type Plain:
 fn (&Plain) text() -> str:
     return 'plain'
 
-half := Frac{num=1, den=2}
+half := Frac{num: 1, den: 2}
 t.eq(str(half), '1/2')
 t.eq(to_print_string(half), '1/2')
 t.eq('%{half}!', '1/2!')
-t.eq(to_print_string([]Frac{half, {num=3, den=4}}), '{1/2, 3/4}')
-t.eq([]Frac{half, {num=3, den=4}}.join(' + '), '1/2 + 3/4')
-t.eq(to_print_string(Mixed{whole=1, part=half}), 'Mixed{whole=1, part=1/2}')
+t.eq(to_print_string([]Frac{half, {num: 3, den: 4}}), '{1/2, 3/4}')
+t.eq([]Frac{half, {num: 3, den: 4}}.join(' + '), '1/2 + 3/4')
+t.eq(to_print_string(Mixed{whole: 1, part: half}), 'Mixed{whole: 1, part: 1/2}')
 var opt_half ?Frac = half
 t.eq(to_print_string(opt_half), '1/2')
 t.eq(to_print_string(&half), '1/2')
 t.eq(str(&half), '1/2')
-ref_half := ^Frac{num=1, den=3}
+ref_half := ^Frac{num: 1, den: 3}
 t.eq(to_print_string(ref_half), '1/3')
 t.eq(str(ref_half), '1/3')
 t.eq([]^Frac{ref_half}.join(''), '1/3')
-var dyn_half ^Dyn[Display] = ^Frac{num=2, den=3}
+var dyn_half ^Dyn[Display] = ^Frac{num: 2, den: 3}
 t.eq(to_print_string(dyn_half), '2/3')
 t.eq(str(dyn_half), '2/3')
 var dyn_borrow &Dyn[Display] = &half
 t.eq(to_print_string(dyn_borrow), '1/2')
-t.eq(to_print_string(Plain{x=1}), 'Plain{x=1}')
-t.eq(to_print_string(^Plain{x=1}), '^Plain')
+t.eq(to_print_string(Plain{x: 1}), 'Plain{x: 1}')
+t.eq(to_print_string(^Plain{x: 1}), '^Plain')
 
 -- dump_str(), scalars render like print and strings keep their quotes.
 t.eq(dump_str(123), '123')
@@ -169,14 +169,14 @@ t.eq(dump_str(?int(3)), '3')
 t.eq(dump_str(?int(none)), 'none')
 
 -- dump_str(), structs put each field on its own line with the field value.
-t.eq(dump_str(Point{x=1, y=2}), 'Point{\n  x: 1\n  y: 2\n}')
+t.eq(dump_str(Point{x: 1, y: 2}), 'Point{\n  x: 1\n  y: 2\n}')
 t.eq(dump_str(Tup{1, 'x'}), "Tup{\n  a: 1\n  b: 'x'\n}")
-t.eq(dump_str(Named{name='rex', tag=none, xs=[]int{1, 2}}), "Named{\n  name: 'rex'\n  tag: none\n  xs: []int{\n    1\n    2\n  }\n}")
-t.eq(dump_str(Named{name='rex', tag='t', xs=[]int{}}), "Named{\n  name: 'rex'\n  tag: 't'\n  xs: []int{}\n}")
+t.eq(dump_str(Named{name: 'rex', tag: none, xs: []int{1, 2}}), "Named{\n  name: 'rex'\n  tag: none\n  xs: []int{\n    1\n    2\n  }\n}")
+t.eq(dump_str(Named{name: 'rex', tag: 't', xs: []int{}}), "Named{\n  name: 'rex'\n  tag: 't'\n  xs: []int{}\n}")
 
 -- dump_str(), choices and enums render as the case, payloads nest with the current indent.
 t.eq(dump_str(Shape.circle(5)), 'Shape.circle(5)')
-t.eq(dump_str(Shape.rect(Point{x=1, y=2})), 'Shape.rect(Point{\n  x: 1\n  y: 2\n})')
+t.eq(dump_str(Shape.rect(Point{x: 1, y: 2})), 'Shape.rect(Point{\n  x: 1\n  y: 2\n})')
 t.eq(dump_str(Shape.empty), 'Shape.empty')
 type Color enum:
     case red
@@ -188,7 +188,7 @@ t.eq(dump_str([]str{'a', 'b'}), "[]str{\n  'a'\n  'b'\n}")
 t.eq(dump_str([](?int){1, none}), '[]?int{\n  1\n  none\n}')
 t.eq(dump_str([3]int{1, 2, 3}), '[3]int{\n  1\n  2\n  3\n}')
 t.eq(dump_str([0]int{}), '[0]int{}')
-t.eq(dump_str([]Point{Point{x=1, y=2}}), '[]Point{\n  Point{\n    x: 1\n    y: 2\n  }\n}')
+t.eq(dump_str([]Point{Point{x: 1, y: 2}}), '[]Point{\n  Point{\n    x: 1\n    y: 2\n  }\n}')
 
 -- dump_str(), a span dumps the elements that it views.
 dnums := []int{1, 2}
@@ -200,7 +200,7 @@ t.eq(dump_str(darrs.span()), '[&]Array[int]{\n  Array[int]{\n    1\n  }\n}')
 t.eq(dump_str(darrs.span().const_span()), '[&const]Array[int]{\n  Array[int]{\n    1\n  }\n}')
 
 -- dump_str(), references render as their type name.
-t.eq(dump_str(^Point{x=1, y=2}), '^Point')
+t.eq(dump_str(^Point{x: 1, y: 2}), '^Point')
 
 -- dump_str(), a borrowed Map or Array carries its type name, other borrows dump the value.
 t.eq(dump_str(&m), "Map[str, int]{\n  'a': 1\n}")
@@ -214,7 +214,7 @@ t.eq(dump_str(&pt), 'Point{\n  x: 1\n  y: 2\n}')
 t.eq(dump_str(map_a1()), "Map[str, int]{\n  'a': 1\n}")
 t.eq(dump_str(Map[str, int]{}), 'Map[str, int]{}')
 t.eq(dump_str(arr_12()), 'Array[int]{\n  1\n  2\n}')
-t.eq(dump_str(Bag{items=arr_12(), names=map_a1()}), "Bag{\n  items: Array[int]{\n    1\n    2\n  }\n  names: Map[str, int]{\n    'a': 1\n  }\n}")
+t.eq(dump_str(Bag{items: arr_12(), names: map_a1()}), "Bag{\n  items: Array[int]{\n    1\n    2\n  }\n  names: Map[str, int]{\n    'a': 1\n  }\n}")
 maps2 := Array[Map[str, int]]{}
 maps2 << map_a1()
 t.eq(dump_str(maps2), "Array[Map[str, int]]{\n  Map[str, int]{\n    'a': 1\n  }\n}")

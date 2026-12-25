@@ -7,7 +7,7 @@ fn (&Res) @deinit():
     dropped += 1
 
 fn step(name str, n int, log ^ArrayStore[str]):
-    held := Res{id = n}
+    held := Res{id: n}
     for 0..n |i|:
         log << '%{name}%{i}'
         suspend
@@ -128,7 +128,7 @@ check_try()
 -- A fiber that is inside a `scope` block of its own is cancelled with its fibers: they wait for futures that
 -- are never completed.
 fn waits(fut Future[int], name str, log ^ArrayStore[str]):
-    held := Res{id = 1}
+    held := Res{id: 1}
     log << ('wait ' + name)
     _ = fut.await()
     log << ('got ' + name)
@@ -183,8 +183,8 @@ fn never(r ^Res, out ^int):
 fn first_fails(out ^int) -> !void:
     scope |s|:
         s.start(fail_now, {})
-        s.start(never, {^Res{id = 2}, out})
-        s.start(never, {^Res{id = 3}, out})
+        s.start(never, {^Res{id: 2}, out})
+        s.start(never, {^Res{id: 3}, out})
 fn check_first_fails():
     out := ^0
     dropped = 0

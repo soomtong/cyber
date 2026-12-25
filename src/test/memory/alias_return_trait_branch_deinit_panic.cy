@@ -15,9 +15,9 @@ fn (&&T) @deinit():
 type W:
     p &int
 fn pick(scope d ^Dyn[C]) -> scope &int:
-    t := ^T{id=1}
+    t := ^T{id: 1}
     return if (t.id == 1) d.at(1) else d.at(0)
-h := ^HC{xs={5, 6}}
+h := ^HC{xs: {5, 6}}
 g = h
 print(pick(h).*)
 armed = true

@@ -13,7 +13,7 @@ type Hooks cstruct:
 fn twice(x int) -> int:
     return x * 2
 
-h := Hooks{id=3, on_a=twice}
+h := Hooks{id: 3, on_a: twice}
 test.eq(h.id, 3)
 test.eq(as[int] h.on_b, 0)
 

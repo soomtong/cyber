@@ -25,7 +25,7 @@ fn (&H) cnt() -> int:
     return self.xs.len()
 
 fn mk(c str) -> ^H:
-    return ^H{xs={c.repeat(30), c.repeat(20)}}
+    return ^H{xs: {c.repeat(30), c.repeat(20)}}
 
 fn swap(p &&^H) -> int:
     p.* = mk('n')

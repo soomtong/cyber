@@ -5,6 +5,19 @@
 발견 이슈 표는 `docs/study/10-findings-register.md`에, 컴파일러 한계의 결정은
 `docs/decisions/project_compiler_limits.md`에 있다.
 
+## 리터럴의 짝은 `key: value`
+
+- 맵과 구조체 리터럴의 짝을 `:`로 쓴다: `Point{x: 1, y: 2}`, `Map[str, int]{a: 1, (k): 2}`. 옛 표기 `P{x=1}`은 파스
+  오류 'Expected `:` between a key and a value. An initializer uses `key: value`, not `key=value`.'다. 이름 붙인
+  인자 `f(name: value)`와 모양이 같아지고, `=`는 대입과 필드 기본값(`x int = 0`), 속성에만 남는다
+  (`docs/decisions/project_colon_literals.md`).
+- `print`와 C API의 값 출력도 `Point{x: 1, y: 2}`로 쓴다.
+- JSON처럼 큰따옴표 키를 쓰면(`{"a": 1}`) 'Expected a key.' 뒤에 키로 쓸 수 있는 것(이름, 작은따옴표 문자열, 수,
+  괄호 안의 식)을 알려 준다.
+- `cyber fmt`는 `:` 앞을 붙이고 뒤를 한 칸 띄운다. 예제에 포매터를 돌리지 못하게 하던 이유(`x = 1`로 바꾸는 것)가
+  사라졌다.
+- tree-sitter 문법과 cyber.nvim도 같이 바꿨다. 기존 스크립트는 `P{x=1}`을 `P{x: 1}`로 고쳐야 한다.
+
 ## 언어 서버(`cyber-lsp`)
 
 - 완성 목록이 쓸 법한 이름부터 나온다. 전에는 이름순이라 `fn foo(s s`에서 `Scope`, `ScopeState`, `Slice_elem`이
@@ -49,7 +62,7 @@
   9`였다. 함수 포인터 변수를 부를 때도 함수를 인자보다 먼저 읽는다.
 - `t.go(rep(&&t))`처럼 인자가 `^Dyn[T]` 수신자를 바꾸는 호출의 인자 안에서 멈춘 fiber를 취소하면 객체가 샜다(N-213).
 - 리스트나 맵에서 꺼낸 함수 값을 바로 부를 때, 인자가 그 리스트를 바꾸면(`fs[0](set(&&fs))`) 프로그램이 죽었다.
-- `w := W{p=&&r}`처럼 `r`의 배타 빌림을 든 값을 `r`과 함께 넘기면(`show(r, w)`), 함수가 `w.p.*`에 대입한 뒤 해제된 `r`을
+- `w := W{p: &&r}`처럼 `r`의 배타 빌림을 든 값을 `r`과 함께 넘기면(`show(r, w)`), 함수가 `w.p.*`에 대입한 뒤 해제된 `r`을
   읽었다. 이제 함수가 받은 객체는 부르는 문장이 끝날 때까지 산다.
 - 전역 변수를 `?.`로 바꾸면서 인자로 다시 읽는 `g.xs?.append(g.xs.?.span())`은 이제 오류다: 'The method takes `g.xs` out
   while it runs, so this argument cannot read `g.xs`. Read it into a local first.' 전에는 빈 리스트가 넘어갔다.
@@ -59,15 +72,15 @@
 - 지역 변수 `r`에 든 `^T`를 `&T` 매개변수나 변수에 넘기면 이제 `&r.*`처럼 `r`의 빌림으로 센다(N-216). 빌림이 살아 있는
   동안 `r`을 바꾸는 `show(r, &&r)`, `var o &T = r` 뒤의 `r = ...`은 오류다. 전에는 컴파일됐고 해제된 객체를 읽었다.
   필드 · 원소 · 전역 변수에 든 `^T`는 호출 동안 참조를 쥐므로 그대로 된다.
-- 배타 빌림을 든 값을 만들면서 같은 자리의 빌림도 넘기는 `show(&f, Holder{r=&&f})`는 이제 오류다. 서로 다른 필드를
-  빌리는 `emit(Out{p=&&d.buf}, &d.name)`은 된다. `if` 식으로 고른 값은 어느 필드를 빌렸는지 모르므로 다른 필드의
+- 배타 빌림을 든 값을 만들면서 같은 자리의 빌림도 넘기는 `show(&f, Holder{r: &&f})`는 이제 오류다. 서로 다른 필드를
+  빌리는 `emit(Out{p: &&d.buf}, &d.name)`은 된다. `if` 식으로 고른 값은 어느 필드를 빌렸는지 모르므로 다른 필드의
   빌림과 함께 넘길 수 없다. 갈래마다 따로 부른다.
 - 값 하나가 같은 자리의 배타 빌림과 다른 빌림을 함께 들 수 없다: 'Cannot keep an exclusive borrow and another borrow of
   the same place in one value.'
 - 같은 변수의 자리이고 겹칠 수 있는지 모를 때도 오류다(N-217): 'Cannot keep an exclusive borrow and another borrow in
-  one value when both can point to the same place in `xs`.' `if` 식(`P{o=&r.*, p=if (c) &&r else &&q}`), 변수 인덱스
-  (`P{o=&xs[0], p=&&xs[i]}`), `scope` 호출의 결과가 그렇다. 전에는 컴파일됐고 해제된 메모리를 읽을 수 있었다.
-  `T{p=&&xs[i], q=&&xs[j]}`는 두 인덱스가 달라도 오류다. 이때는 리스트와 인덱스를 넘긴다.
+  one value when both can point to the same place in `xs`.' `if` 식(`P{o: &r.*, p: if (c) &&r else &&q}`), 변수 인덱스
+  (`P{o: &xs[0], p: &&xs[i]}`), `scope` 호출의 결과가 그렇다. 전에는 컴파일됐고 해제된 메모리를 읽을 수 있었다.
+  `T{p: &&xs[i], q: &&xs[j]}`는 두 인덱스가 달라도 오류다. 이때는 리스트와 인덱스를 넘긴다.
 - 버퍼를 나눠 가진 리스트를 한 호출에 넘길 때도 실행 중에 검사한다(N-218). `ys := xs` 뒤의 `show(&ys[1][0], &&xs[1])`은
   이제 'Cannot pass an exclusive borrow of `xs[1]` together with a borrow of `ys[1][0]`, which shares its memory,
   because the function could free what the borrow points to.'로 panic한다. 전에는 함수가 해제된 원소를 읽었다. 서로 다른

@@ -21,7 +21,7 @@ fn (&A) get() -> int:
 fn (&A) get(n int) -> int:
     return self.x + n
 
-a := A{x=1}
+a := A{x: 1}
 t.eq(a.get(4), 5)
 
 -- The condition of a template method can name the template parameters.
@@ -47,11 +47,11 @@ fn (&Box[]) sign(n int) -> int:
 fn (&Box[]) sign(n int) -> int:
     return -n
 
-b := Box[int]{x=3}
+b := Box[int]{x: 3}
 t.eq(b.dup(), 3)
 t.eq(b.sign(5), 5)
 
-r := Box[R]{x=R{id=7}}
+r := Box[R]{x: R{id: 7}}
 t.eq(r.one(), 1)
 t.eq(r.sign(5), -5)
 

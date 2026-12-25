@@ -166,7 +166,7 @@ fn holdPointer(c: *cy.Chunk, slot: **ir.Expr, lifetime: ?sema.Lifetime, node: *a
 /// the statement, when a read of the path releases a key. Each read then takes a copy of the key. This is needed
 /// because `@index_addr` takes the key by value, and the path is read before the call reads it: by the marks of the
 /// call and by the marks of the call that takes its result (`lastHopRef`, `ScopeReceiver.target`).
-/// The keys in the borrows that a literal holds (`W{p=&g.m[s].r.p}`) are held too.
+/// The keys in the borrows that a literal holds (`W{p: &g.m[s].r.p}`) are held too.
 fn holdScopeKeys(c: *cy.Chunk, slot: **ir.Expr, node: *ast.Node) anyerror!void {
     const arg = scopePath(c, slot.*);
     if (arg.code == .init) {
@@ -534,7 +534,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
                     try markReceiver(c, rec, node, key, i == scope_idx);
                     continue;
                 }
-                // Borrows that a struct literal or an option holds (`usew(W{p=&m.*})`, `&m.*` for `n ?&M`, N-18).
+                // Borrows that a struct literal or an option holds (`usew(W{p: &m.*})`, `&m.*` for `n ?&M`, N-18).
                 if (!script_) continue;
                 var w: Wrapped = .{};
                 defer w.places.deinit(c.alloc);
@@ -552,8 +552,8 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
         var ptr_slot: **ir.Expr = slot;
         if (arg.code == .bitcast and arg.cast(.bitcast).expr.type.isRefPointer()) ptr_slot = &arg.cast(.bitcast).expr;
         const from_ptr = ptr_slot.*.type.kind() == .pointer;
-        // A borrow can be read out of a literal (`usem(W{p=&m.*}.p)`, N-19). It can also borrow a place that a literal
-        // holds, or that the literal reaches through a borrow (`W{p=&m.*}.wfirst()`, `uses(&W{p=&m.*}.p.xs)`, N-20).
+        // A borrow can be read out of a literal (`usem(W{p: &m.*}.p)`, N-19). It can also borrow a place that a literal
+        // holds, or that the literal reaches through a borrow (`W{p: &m.*}.wfirst()`, `uses(&W{p: &m.*}.p.xs)`, N-20).
         // The borrows of the literal that the argument lends are marked.
         if (script_ and !from_ptr and arg.code != .local) {
             if (rootLocal(c, arg)) |root| try checkBranchArg(c, root);
@@ -852,7 +852,7 @@ fn collectArgBorrows(c: *cy.Chunk, set: *ArgBorrows, expr: *ir.Expr, node: *ast.
         .lift => return collectArgBorrows(c, set, expr.cast(.lift).child, node, early, depth + 1),
         .address_of => {
             const place = expr.cast(.address_of).expr;
-            // A borrow of a literal that holds borrows (`&P{o=&xs[0]}`), or of a place behind one of them.
+            // A borrow of a literal that holds borrows (`&P{o: &xs[0]}`), or of a place behind one of them.
             var w: Wrapped = .{};
             defer w.places.deinit(c.alloc);
             if (lentTempSlot(c, &expr.cast(.address_of).expr, &w)) |part| {
@@ -888,7 +888,7 @@ fn collectArgBorrows(c: *cy.Chunk, set: *ArgBorrows, expr: *ir.Expr, node: *ast.
             return set.add(c, &b);
         },
         .field, .deref, .unwrap_nz => {
-            // A borrow read out of a literal (`W{p=&xs[0]}.p`) or out of what a `scope` call returned (`mk(&xs).p`).
+            // A borrow read out of a literal (`W{p: &xs[0]}.p`) or out of what a `scope` call returned (`mk(&xs).p`).
             var w: Wrapped = .{};
             defer w.places.deinit(c.alloc);
             var slot = expr;
@@ -1338,7 +1338,7 @@ fn borrowsLocal2(c: *cy.Chunk, from: sema.LocalId, owner: sema.LocalId, steps: *
     for (c.borrow_loans.items) |loan| {
         if (loan.local == from and loan.owner != from and borrowsLocal2(c, loan.owner, owner, steps)) return true;
     }
-    // A borrow of a local that holds borrows itself (`Two{a=&d, b=&h}`).
+    // A borrow of a local that holds borrows itself (`Two{a: &d, b: &h}`).
     if (!local.borrow_places) return false;
     var known = false;
     for (c.borrow_place_targets.items) |p| {
@@ -1703,7 +1703,7 @@ const Wrapped = struct {
 };
 
 /// Collects in `w` the places that the value argument at `slot` borrows: `&p`, a reference converted to a borrow
-/// (`W{p=m}`) and the receiver of a `scope` call, in a struct literal or an option that holds them.
+/// (`W{p: m}`) and the receiver of a `scope` call, in a struct literal or an option that holds them.
 /// The pointer of the last hop is read into a hidden local before the call (`holdPointer`), so it is read before the
 /// parts of the value that come first. If one of those parts makes a call, which could change the pointer, the argument
 /// is rejected.
@@ -1716,20 +1716,20 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
         },
         .init_case => try wrappedPlaces(c, &expr.cast(.init_case).child, w),
         .field => {
-            // For a field of a struct literal (`usem(W{p=&m.*}.p)`), collect the borrows of that field's value (N-19).
+            // For a field of a struct literal (`usem(W{p: &m.*}.p)`), collect the borrows of that field's value (N-19).
             if (tempSlot(c, slot, w) orelse lentTempSlot(c, slot, w)) |part| return wrappedPlaces(c, part, w);
             if (rootLocal(c, expr)) |root| try checkBranchArg(c, root);
             if (!plainPath(c, expr)) w.after_call = true;
         },
         .deref, .unwrap_nz => {
-            // For an element or a payload of a literal (`[1]W{..}[0]`, `O{o=W{..}}.o.?`, N-20), collect the borrows of
+            // For an element or a payload of a literal (`[1]W{..}[0]`, `O{o: W{..}}.o.?`, N-20), collect the borrows of
             // that part. At an index that is not a constant, collect those of the whole literal (`lentTempSlot`).
             if (tempSlot(c, slot, w) orelse lentTempSlot(c, slot, w)) |part| return wrappedPlaces(c, part, w);
             if (rootLocal(c, expr)) |root| try checkBranchArg(c, root);
             if (!plainPath(c, expr)) w.after_call = true;
         },
         .lift => try wrappedPlaces(c, &expr.cast(.lift).child, w),
-        // A borrow given as a `&Dyn[T]` (`W{d=&h.*}` for `d &Dyn[T]`) borrows the same place.
+        // A borrow given as a `&Dyn[T]` (`W{d: &h.*}` for `d &Dyn[T]`) borrows the same place.
         .trait => if (expr.type.kind() == .borrow_trait) {
             try wrappedPlaces(c, &expr.cast(.trait).ref, w);
         } else {
@@ -1740,7 +1740,7 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
             // `@borrow_push` into every core template that passes one (`@destruct`, `HashMap`).
             const place = expr.cast(.address_of).expr;
             if (!isBorrowType(expr.type)) {
-                // A call in it still runs before the borrows after it (`W2{k=*swap().v, p=&h.m.*}`).
+                // A call in it still runs before the borrows after it (`W2{k: *swap().v, p: &h.m.*}`).
                 if (!plainPath(c, place)) w.after_call = true;
                 return;
             }
@@ -1752,8 +1752,8 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
             try w.places.append(c.alloc, .{ .place = place, .ex = ex, .node = expr.node });
         },
         .bitcast => {
-            // A reference converted to a borrow of its target (`W{p=m}` for `p &M`). A reference that a call returns
-            // (`W{p=getg()}`) is kept in a hidden local, which the argument then reads.
+            // A reference converted to a borrow of its target (`W{p: m}` for `p &M`). A reference that a call returns
+            // (`W{p: getg()}`) is kept in a hidden local, which the argument then reads.
             const ptr_slot = &expr.cast(.bitcast).expr;
             if (!ptr_slot.*.type.isRefPointer() or !isBorrowType(expr.type)) {
                 if (!plainPath(c, expr)) w.after_call = true;
@@ -1805,14 +1805,14 @@ fn wrappedPlacesUnder(c: *cy.Chunk, place: *ir.Expr, declared: bool, w: *Wrapped
     }
 }
 
-/// The slot of the part of a struct, array or option literal that the value at `slot` reads (`&m.*` of `W{p=&m.*}.p`).
-/// The path to the part can go through more fields, constant indexes (`[1]W{W{p=&m.*}}[0].p`) and unwraps
-/// (`O{o=&m.*}.o.?`). When the value is the literal itself, the result is its slot. Null when the value does not lead
+/// The slot of the part of a struct, array or option literal that the value at `slot` reads (`&m.*` of `W{p: &m.*}.p`).
+/// The path to the part can go through more fields, constant indexes (`[1]W{W{p: &m.*}}[0].p`) and unwraps
+/// (`O{o: &m.*}.o.?`). When the value is the literal itself, the result is its slot. Null when the value does not lead
 /// to a literal.
 ///
 /// A literal that owns memory, or one that is indexed or borrowed, is first kept in a hidden local (`semaManage`,
 /// `semaEnsureAddressable`). `w.in_local` is set for it. `w.after_call` is set when a part that the literal evaluates
-/// before the one that is read can run code of the program (`W2{k=swap(), p=&h.m.*}.p`).
+/// before the one that is read can run code of the program (`W2{k: swap(), p: &h.m.*}.p`).
 fn tempSlot(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) ?**ir.Expr {
     const expr = slot.*;
     switch (expr.code) {
@@ -1844,7 +1844,7 @@ fn tempSlot(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) ?**ir.Expr {
                     const vec_slot = tempSlot(c, &call.args[0].cast(.address_of).expr, w) orelse return null;
                     return partSlot(c, vec_slot.*, null, idx, w);
                 },
-                // The payload of an option (`O{o=&m.*}.o.?`).
+                // The payload of an option (`O{o: &m.*}.o.?`).
                 .unwrap_addr => {
                     const choice = inner.cast(.unwrap_addr).choice;
                     if (choice.code != .address_of) return null;
@@ -1922,8 +1922,8 @@ fn constIndex(expr: *ir.Expr) ?usize {
 }
 
 /// The slot of the part of a literal that lends the place at `slot`. This is the borrow in the literal that the place
-/// is reached through (`&m.*` of `&W{p=&m.*}.p.xs`), or the literal that holds the place (`W{p=&m.*}` of the receiver
-/// of `W{p=&m.*}.wfirst()`).
+/// is reached through (`&m.*` of `&W{p: &m.*}.p.xs`), or the literal that holds the place (`W{p: &m.*}` of the receiver
+/// of `W{p: &m.*}.wfirst()`).
 fn lentTempSlot(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) ?**ir.Expr {
     var cur = slot;
     while (true) {
@@ -2112,14 +2112,14 @@ fn reportWrappedAfterCall(c: *cy.Chunk, node: *ast.Node) anyerror {
     return c.reportErrorFmt("`{}` borrows a place behind a reference, but an earlier call in the same argument could change that reference. Keep the reference in a local first (`n := ...`), then borrow through it.", &.{v(placeText(c, node))}, node);
 }
 
-/// Reports a borrow in a field of a value that is kept in a hidden local (`usew(V{w=W{p=&h.m.*}, s='x'}.w)`). The marks
+/// Reports a borrow in a field of a value that is kept in a hidden local (`usew(V{w: W{p: &h.m.*}, s: 'x'}.w)`). The marks
 /// would read the last reference to the borrowed place again, after the statements that come before the call (N-19).
 fn reportWrappedInLocal(c: *cy.Chunk, node: *ast.Node) anyerror {
     return c.reportErrorFmt("`{}` borrows a place behind a reference inside a value of which only a field is passed, so the call cannot check the borrow while it runs. Keep the reference in a local first (`n := ...`), then borrow through it.", &.{v(placeText(c, node))}, node);
 }
 
 /// Rejects an argument that is the value of an `if` or `switch` expression or of `?else` whose branches borrow places
-/// behind a reference (`usew(if (c) W{p=&m.*} else ...)`). The call does not know which branch ran, so it cannot mark
+/// behind a reference (`usew(if (c) W{p: &m.*} else ...)`). The call does not know which branch ran, so it cannot mark
 /// the places. A local that keeps the value marks them (`keptPlaces`).
 fn checkBranchArg(c: *cy.Chunk, arg: *ir.Expr) !void {
     if (arg.code != .local) return;
@@ -2928,7 +2928,7 @@ fn mark3(c: *cy.Chunk, anchor: *ir.Expr, ex: bool, by_local: bool, node: *ast.No
     return local.id;
 }
 
-/// A mark of a place behind a reference that a local keeps a borrow of (`r := &a.*[0]`, `w := W{p=&a.*[0]}`). The
+/// A mark of a place behind a reference that a local keeps a borrow of (`r := &a.*[0]`, `w := W{p: &a.*[0]}`). The
 /// hidden locals from `first` to `end` are the mark and the copies of the references that `holdPointer` keeps. They
 /// live until no local borrows `owner`, or to the end of the block. `owner` is the local that the borrow checker counts
 /// the borrow on. Without an owner (a borrow through a captured reference) they live to the end of the block.
@@ -3014,7 +3014,7 @@ fn noteCallOfCreated(c: *cy.Chunk, callee: ?*cy.Func, scope_param: u8, args: []c
         const arg_only = if (callee != null or scope_param != cy.NullU8) scope_param != i else false;
         switch (arg.code) {
             .call, .local => clearCreated(c, arg.node, depth, script, arg_only),
-            // The borrows that a value argument holds (`pick(W{p=&m.*})`, `usem(W{p=&m.*}.p)`): the call marks them
+            // The borrows that a value argument holds (`pick(W{p: &m.*})`, `usem(W{p: &m.*}.p)`): the call marks them
             // while it runs too (`wrappedPlaces`, N-19, N-20).
             .init, .init_case, .lift, .field, .deref, .unwrap_nz, .address_of => clearWrapped(c, arg, depth, script, arg_only),
             else => {},
@@ -3068,8 +3068,8 @@ fn clearWrapped(c: *cy.Chunk, expr: *ir.Expr, depth: usize, script: bool, arg_on
         },
         .init_case => clearWrapped(c, expr.cast(.init_case).child, depth, script, arg_only),
         .lift => clearWrapped(c, expr.cast(.lift).child, depth, script, arg_only),
-        // A part of a literal, or a place reached through a borrow it holds (`W3{p=&m.*, q=&m.*}.p`, `[2]W{..}[k].p`,
-        // `&W{p=&m.*}.p.xs`): the borrows of the whole literal, which ends with the statement (N-20).
+        // A part of a literal, or a place reached through a borrow it holds (`W3{p: &m.*, q: &m.*}.p`, `[2]W{..}[k].p`,
+        // `&W{p: &m.*}.p.xs`): the borrows of the whole literal, which ends with the statement (N-20).
         .field, .deref, .unwrap_nz => if (tempRoot(c, expr)) |root| clearWrapped(c, root, depth, script, arg_only),
         .bitcast => {
             clearCreated(c, expr.node, depth, script, arg_only);
@@ -3077,7 +3077,7 @@ fn clearWrapped(c: *cy.Chunk, expr: *ir.Expr, depth: usize, script: bool, arg_on
         },
         .address_of => {
             clearCreated(c, expr.node, depth, script, arg_only);
-            // A place that a literal holds or reaches through a borrow it holds (`&W{p=&m.*}.p.xs`, N-20).
+            // A place that a literal holds or reaches through a borrow it holds (`&W{p: &m.*}.p.xs`, N-20).
             if (tempRoot(c, expr.cast(.address_of).expr)) |root| clearWrapped(c, root, depth, script, arg_only);
         },
         .call, .local => clearCreated(c, expr.node, depth, script, arg_only),
@@ -3203,7 +3203,7 @@ pub fn declOfIrLocal(c: *cy.Chunk, expr: *ir.Expr) ?*ir.Stmt {
 
 /// The place node of a borrow that the argument `expr` holds, when something after the borrow could change the place
 /// (`later`). The borrow is a `scope` call (`first_of(&h)`), a branch value, or `&p` inside a value that the argument
-/// builds (`P{p=&h.xs[0]}`). `&p` as the argument itself (`top`) does not count, because it is taken after the other
+/// builds (`P{p: &h.xs[0]}`). `&p` as the argument itself (`top`) does not count, because it is taken after the other
 /// arguments (F-260). The arguments of another call are checked for that call.
 fn laterIn(c: *cy.Chunk, expr: *ir.Expr, top: bool, place: bool) ?*ast.Node {
     return laterIn2(c, expr, top, place, top and expr.code == .address_of);
@@ -3569,7 +3569,7 @@ fn noteScopeValue(c: *cy.Chunk, res: sema.ExprResult, call_only: bool) !void {
         }
     }
     if (cur.code == .init or isOptionInit(c, cur)) {
-        // For a literal that a branch gives (`if (c) W{p=h.at(1)} else ...`), record the calls in it.
+        // For a literal that a branch gives (`if (c) W{p: h.at(1)} else ...`), record the calls in it.
         const init = if (cur.code == .init) cur.cast(.init) else cur.cast(.call).args[0].cast(.init);
         for (init.args[0..init.nargs]) |arg| {
             if (arg.type.info.borrow_only) try noteScopeValue(c, sema.ExprResult.init2(arg), call_only);
@@ -3734,7 +3734,7 @@ fn keptPlaces(c: *cy.Chunk, p: AliasPending, created: usize, global_created: usi
     // For a value read out of a hidden local of the statement, take what the branches borrowed. The value is a branch
     // value (`if (c) hh.fst() else ...`), or an element of a span that a branch gave
     // (`&(if (c) hh.items() else ...)[0]`, N-48).
-    // The same goes for a value that shows other places beside such a read (`W2{a=&K, b=if (c) &G else &G}`, N-53).
+    // The same goes for a value that shows other places beside such a read (`W2{a: &K, b: if (c) &G else &G}`, N-53).
     if ((places.items.len == 0 and sourceLocal(c, p.init) == null) or readsGoneLocal(c, p.init, 0)) {
         for (c.alias_created.items[@min(created, c.alias_created.items.len)..]) |e| {
             if (e.proc != p.proc or e.slice or e.arg_only or e.call_only) continue;
@@ -3751,7 +3751,7 @@ fn keptPlaces(c: *cy.Chunk, p: AliasPending, created: usize, global_created: usi
 }
 
 /// Whether the value `expr` reads a local that ended with the statement (the hidden local of a branch expression in
-/// `W2{a=&K, b=if (c) &G else &G}`).
+/// `W2{a: &K, b: if (c) &G else &G}`).
 fn readsGoneLocal(c: *cy.Chunk, expr: *ir.Expr, depth: usize) bool {
     if (depth > 16) return false;
     return switch (expr.code) {
@@ -3839,7 +3839,7 @@ fn holdPlace(c: *cy.Chunk, owner: sema.LocalId, p: BorrowedPlace) !?sema.LocalId
 }
 
 /// Rejects the borrow of `place` when a call of the statement after the borrow (`r, k := &h.xs[0], grow(h2)`,
-/// `W{p=&h.xs[0], k=grow(h2)}`) could change the place before the mark, which comes after the statement. A call that
+/// `W{p: &h.xs[0], k: grow(h2)}`) could change the place before the mark, which comes after the statement. A call that
 /// takes the borrow as an argument does not count, because it marks the place while it runs.
 fn checkNoLaterCall(c: *cy.Chunk, place: BorrowedPlace, proc: usize) !void {
     var found = false;
@@ -3982,7 +3982,7 @@ fn returnedLocal(c: *cy.Chunk, id: u8) ?sema.LocalId {
 }
 
 /// Adds to `out` the live locals that the value `expr` copies borrows from. These are the `valueLocal` of `expr`, and
-/// those of the values that a struct literal or an option holds (`w = W{p=r}`, `out = r` of `out ?&T`). An option `?&T`
+/// those of the values that a struct literal or an option holds (`w = W{p: r}`, `out = r` of `out ?&T`). An option `?&T`
 /// is built with `.init`.
 fn sourceLocals(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(sema.LocalId)) !void {
     return sourceLocals2(c, expr, out, true);
@@ -4010,12 +4010,12 @@ fn sourceLocals2(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(sema
         .init => {
             const init = expr.cast(.init);
             for (init.args[0..init.nargs]) |arg| {
-                // A value read out of a borrow (`P{p=r, k=s[1]}` with `k int`) holds none.
+                // A value read out of a borrow (`P{p: r, k: s[1]}` with `k int`) holds none.
                 if (!isBorrowType(arg.type) and !arg.type.info.borrow_only and arg.type.kind() != .pointer) continue;
                 try sourceLocals2(c, arg, out, branches);
             }
         },
-        // A conversion to an option (`?W(W{p=r})`).
+        // A conversion to an option (`?W(W{p: r})`).
         .call => if (isOptionInit(c, expr)) try sourceLocals2(c, expr.cast(.call).args[0], out, branches),
         .init_case => try sourceLocals2(c, expr.cast(.init_case).child, out, branches),
         .lift => try sourceLocals2(c, expr.cast(.lift).child, out, branches),
@@ -4051,7 +4051,7 @@ fn collectPlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(Borr
         },
         .call, .call_trait => {
             if (expr.code == .call) {
-                // For a conversion to an option (`?&str(&hh.items()[0])`, `?W(W{p=hh.fst()})`), add what the value
+                // For a conversion to an option (`?&str(&hh.items()[0])`, `?W(W{p: hh.fst()})`), add what the value
                 // borrows.
                 const call = expr.cast(.call);
                 if (call.numArgs == 1 and call.args[0].code == .init and call.args[0].type.kind() == .option and
@@ -4083,7 +4083,7 @@ fn collectPlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(Borr
         },
         .trait => if (expr.type.kind() == .borrow_trait) try collectPlaces(c, expr.cast(.trait).ref, out),
         .bitcast => {
-            // A reference converted to a borrow of its target (`var r &M = m`, `W{p=m}` for `p &M`, N-17).
+            // A reference converted to a borrow of its target (`var r &M = m`, `W{p: m}` for `p &M`, N-17).
             const inner = expr.cast(.bitcast).expr;
             if (inner.type.isRefPointer() and isBorrowType(expr.type) and plainPath(c, inner)) {
                 const place = try c.ir.newExpr(.deref, inner.type.cast(.pointer).child_t, expr.node, .{ .expr = inner });
@@ -4871,7 +4871,7 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
 }
 
 /// Adds to `out` the managed slices that a `scope` argument lends (`xs` of `pick(&xs)`, `w.rows` of `w.first()`, `rows`
-/// of `pickw(W{p=&rows})`) and from whose elements the result of type `ret_t` can borrow (N-172).
+/// of `pickw(W{p: &rows})`) and from whose elements the result of type `ret_t` can borrow (N-172).
 fn collectArgSlices(c: *cy.Chunk, arg_: *ir.Expr, ret_t: *cy.Type, out: *std.ArrayListUnmanaged(BorrowedPlace)) !void {
     var arg = copiedFrom(c, arg_);
     // A reference lent as a borrow of its target.
@@ -5101,7 +5101,7 @@ fn substOrig(c: *cy.Chunk, expr: *ir.Expr) *ir.Expr {
 
 /// The first reference that the borrows of the value `expr_` go through and that is not `isParamRef`, or null. `lent`
 /// is true when the value is given as a borrow. A reference given like that lends its target. A reference that a struct
-/// holds (`It{w=self, cur=self.h}`) is a copy that keeps its target alive, so it does not count.
+/// holds (`It{w: self, cur: self.h}`) is a copy that keeps its target alive, so it does not count.
 fn deepRef(c: *cy.Chunk, expr_: *ir.Expr, param: sema.LocalId, lent: bool, depth: usize) ?*ir.Expr {
     const expr = substOrig(c, expr_);
     // A value that is too deep to follow (`id(id(...))`) is rejected, not let through.
@@ -5141,7 +5141,7 @@ fn deepRef(c: *cy.Chunk, expr_: *ir.Expr, param: sema.LocalId, lent: bool, depth
             const id = liveLocalOfIr(c, expr.cast(.local).id) orelse return null;
             return if (isDeepLocal(c, id)) expr else null;
         },
-        // A borrow read out of a local that holds it (`b.p` of `b := B{p=&hr.next.?.xs[0]}`, `o.?` of
+        // A borrow read out of a local that holds it (`b.p` of `b := B{p: &hr.next.?.xs[0]}`, `o.?` of
         // `o := hr.next.?.opt()`).
         .field => {
             const rec = expr.cast(.field).rec;

@@ -28,13 +28,13 @@ fn (&RawView) @deinit():
 
 -- The borrow is in a frame under the one that grows the stack.
 fn upper():
-    d := Deep{id=1}
+    d := Deep{id: 1}
     suspend
 
 fn below():
     x := 40
-    v := View{r=&x}
-    w := RawView{r=*x, pad=0}
+    v := View{r: &x}
+    w := RawView{r: *x, pad: 0}
     upper()
 
 fn cancel_below():
@@ -49,9 +49,9 @@ test.eq(seen, 80)
 fn same(stop bool):
     x := 40
     if stop:
-        v := View{r=&x}
-        w := RawView{r=*x, pad=0}
-        d := Deep{id=1}
+        v := View{r: &x}
+        w := RawView{r: *x, pad: 0}
+        d := Deep{id: 1}
         suspend
     y := 5
     z := 6

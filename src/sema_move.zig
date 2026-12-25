@@ -242,7 +242,7 @@ const HolderCtx = struct {
     target_t: *cy.Type,
 };
 
-/// Whether the source of an operand names a local that holds a borrow (`b := &&r`, `w := W{p=&&r}`, see `holdsBorrow`).
+/// Whether the source of an operand names a local that holds a borrow (`b := &&r`, `w := W{p: &&r}`, see `holdsBorrow`).
 fn namesHolder(ctx: HolderCtx, node: *ast.Node) bool {
     const c = ctx.c;
     switch (node.type()) {
@@ -442,7 +442,7 @@ pub fn flushReorders(c: *cy.Chunk) bool {
 }
 
 /// Whether the late operand `expr` reads a value that can change before the consumer uses it: an index in the path of a
-/// borrow, a value in a literal that holds borrows (`k` of `P{o=&xs[0], n=k}`), or a plain local. A value behind a
+/// borrow, a value in a literal that holds borrows (`k` of `P{o: &xs[0], n: k}`), or a plain local. A value behind a
 /// borrow (`self.n`) is registered by `seqPushPlaceArg2` when that matters.
 fn readsValue(expr: *ir.Expr) bool {
     var cur = expr;
@@ -610,7 +610,7 @@ pub fn seqPushPlaceValue(c: *cy.Chunk, irs: []*ir.Expr, args: sema_func.CallArgs
 /// Registers an argument that is a place (a local, a field, an element, a global), the argument `idx` of `args`. It is
 /// the last one of `irs`, the arguments that are analyzed.
 /// - A `^T` or a function value in a local is passed without counting it (`sema_func.ownOrManageArg`). When a later
-///   argument or the function can replace it (`show(r, set(&&r))`, `show(r, w)` of `w := W{p=&&r}`), the call gets a
+///   argument or the function can replace it (`show(r, set(&&r))`, `show(r, w)` of `w := W{p: &&r}`), the call gets a
 ///   copy, which keeps the object alive (N-211).
 /// - A plain value is read in its order, unless a later argument adds a statement. It is then evaluated before that
 ///   statement when an argument in between can change it (`f(y, inc(&y), g() ?else 2)`, N-212).
@@ -647,7 +647,7 @@ fn seqPushPlaceArg2(c: *cy.Chunk, irs: []*ir.Expr, args: sema_func.CallArgs, idx
 }
 
 /// Whether an argument that is analyzed already holds an exclusive borrow of the reference in the last one of `irs`
-/// (`show(w, r)`, `show(W{p=&&r}, r)`), or a pointer to it (`show(*r, r)`). The function can then replace the reference
+/// (`show(w, r)`, `show(W{p: &&r}, r)`), or a pointer to it (`show(*r, r)`). The function can then replace the reference
 /// while it runs.
 fn earlierBorrows(c: *cy.Chunk, irs: []*ir.Expr, args: sema_func.CallArgs, idx: usize) bool {
     const expr = irs[irs.len - 1];
@@ -1207,7 +1207,7 @@ pub fn semaOwn(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) !sema.ExprR
 }
 
 /// Whether a `NoCopy` value that would be copied moves instead: it does when it is read from a local or a member path
-/// of one (`total(xs)`, `Box{v=s.xs}`). A later use of the local is an error that names this place. A value that `move`
+/// of one (`total(xs)`, `Box{v: s.xs}`). A later use of the local is an error that names this place. A value that `move`
 /// could not take is left to the copy error. See `docs/decisions/project_last_use.md`.
 fn canMoveImplicitly(c: *cy.Chunk, expr: sema.ExprResult) bool {
     var cur = expr.ir;

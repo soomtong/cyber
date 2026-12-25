@@ -3,7 +3,7 @@
 type M:
     xs []str
 
-global G ^M = ^M{xs={'a'.repeat(30)}}
+global G ^M = ^M{xs: {'a'.repeat(30)}}
 
 fn grow() -> int:
     G.xs = {'zz'}

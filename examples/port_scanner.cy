@@ -41,9 +41,9 @@ type Service:
     name str
 
 const Services = [10]Service{
-    {port=21, name='ftp'}, {port=22, name='ssh'}, {port=23, name='telnet'}, {port=25, name='smtp'},
-    {port=53, name='dns'}, {port=80, name='http'}, {port=110, name='pop3'}, {port=143, name='imap'},
-    {port=443, name='https'}, {port=3306, name='mysql'},
+    {port: 21, name: 'ftp'}, {port: 22, name: 'ssh'}, {port: 23, name: 'telnet'}, {port: 25, name: 'smtp'},
+    {port: 53, name: 'dns'}, {port: 80, name: 'http'}, {port: 110, name: 'pop3'}, {port: 143, name: 'imap'},
+    {port: 443, name: 'https'}, {port: 3306, name: 'mysql'},
 }
 
 -- The ports of `spec`: numbers and ranges joined by commas (`22,80,8000-8100`), in order and each once.
@@ -80,13 +80,13 @@ fn scan(address str, ports []int, timeout time.Duration) -> []Probe:
     return res
 
 fn probe(address str, port int, timeout time.Duration) -> Probe:
-    conn := net.connect(address, port, {timeout=timeout}) !else |err|:
+    conn := net.connect(address, port, {timeout: timeout}) !else |err|:
         state := switch err:
             case error.ConnectionRefused, error.ConnectionReset => State.closed
             case error.TimedOut, error.Unreachable => State.filtered
             else => State.failed
-        return Probe{port=port, state=state, note=if (state == .failed) str(err) else ''}
-    return Probe{port=port, state=.open, note=greeting(&conn)}
+        return Probe{port: port, state: state, note: if (state == .failed) str(err) else ''}
+    return Probe{port: port, state: .open, note: greeting(&conn)}
 
 -- The first line that the server sends by itself, or '' when it waits for the client. What the server sends is
 -- shown as text even when it is not UTF-8, and its control characters as escapes (`\e`), so that it cannot move
@@ -185,7 +185,7 @@ fn main() -> !void:
     ipv6 := args.get('6') != none or host.contains(':')
     family := if (ipv6) net.Family.ipv6 else net.Family.ipv4
     -- One address for all the ports, so the name is looked up once.
-    addresses := net.resolve(host, {family=family}) !else |err|:
+    addresses := net.resolve(host, {family: family}) !else |err|:
         eprint('Could not find an %{if (ipv6) 'IPv6' else 'IPv4'} address of `%{host}`: %{err}')
         os.exit(1)
     start := time.monotonic()

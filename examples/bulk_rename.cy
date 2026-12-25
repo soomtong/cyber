@@ -34,7 +34,7 @@ fn plan(dir str, pattern str, template str) -> ![]Rename:
         numbered := hashes.replace_all(template, |c| str(n).pad_left(c[0].len(), '0'))
         to := re.replace(e.name, numbered)
         if to != e.name:
-            renames += Rename{from=e.name, to=to}
+            renames += Rename{from: e.name, to: to}
     return renames
 
 fn is_name(s str) -> bool:

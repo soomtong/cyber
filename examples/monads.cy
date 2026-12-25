@@ -43,7 +43,7 @@ fn pure(x %T) -> []T:
 type Pair(a int, b int)
 
 ps := flat_map([]int{1, 2}, |x| flat_map([]int{10, 20}, |y| pure(Pair{x, y})))
-print(ps)   --> {Pair{a=1, b=10}, Pair{a=1, b=20}, Pair{a=2, b=10}, Pair{a=2, b=20}}
+print(ps)   --> {Pair{a: 1, b: 10}, Pair{a: 1, b: 20}, Pair{a: 2, b: 10}, Pair{a: 2, b: 20}}
 
 -- Writer: a type template with a `bind` method that infers the type of the next value from the lambda.
 
@@ -52,14 +52,14 @@ type Writer[T Any]:
     log []str
 
 fn Writer[]::pure(x T) -> Self:
-    return {value = x, log = {}}
+    return {value: x, log: {}}
 
 fn (&Writer[]) bind(f Func[fn(T) -> Writer[%U]]) -> Writer[U]:
     next := f(self.value)
-    return {value = next.value, log = self.log + next.log}
+    return {value: next.value, log: self.log + next.log}
 
 fn tell(x %T, msg str) -> Writer[T]:
-    return {value = x, log = {msg}}
+    return {value: x, log: {msg}}
 
 w := Writer[int].pure(3)
     .bind(|x| tell(x * 2, 'double %{x}'))

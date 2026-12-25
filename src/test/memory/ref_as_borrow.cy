@@ -14,7 +14,7 @@ type Out:
     p &&str
 
 fn mk(s str) -> ^R:
-    return ^R{s=s.concat('!'), n=1}
+    return ^R{s: s.concat('!'), n: 1}
 
 fn set(w &&^R, s str) -> int:
     w.* = mk(s)
@@ -82,7 +82,7 @@ type Job:
     name &str
 
 fn pass_on(out Out, name &str) -> int:
-    return emit(Out{p=out.p}, name)
+    return emit(Out{p: out.p}, name)
 
 fn run(job Job) -> int:
     return emit(job.out, job.name)
@@ -101,23 +101,23 @@ returned()
 
 -- A value that holds an exclusive borrow of something else, or of another field.
 fn values():
-    d := Doc{name='n', buf=''}
-    _ = emit(Out{p=&&d.buf}, &d.name)
+    d := Doc{name: 'n', buf: ''}
+    _ = emit(Out{p: &&d.buf}, &d.name)
     test.eq('n', d.buf)
-    b := Book{doc=^Doc{name='m', buf=''}, pages={Doc{name='p', buf=''}}, title='t'}
-    _ = emit(Out{p=&&b.doc.buf}, &b.doc.name)
+    b := Book{doc: ^Doc{name: 'm', buf: ''}, pages: {Doc{name: 'p', buf: ''}}, title: 't'}
+    _ = emit(Out{p: &&b.doc.buf}, &b.doc.name)
     test.eq('m', b.doc.buf)
-    _ = emit(Out{p=&&b.pages[0].buf}, &b.title)
+    _ = emit(Out{p: &&b.pages[0].buf}, &b.title)
     test.eq('t', b.pages[0].buf)
-    _ = emit(Out{p=&&b.pages[0].buf}, &b.pages[0].name)
+    _ = emit(Out{p: &&b.pages[0].buf}, &b.pages[0].name)
     test.eq('p', b.pages[0].buf)
-    test.eq(0, pass_on(Out{p=&&b.title}, &b.doc.name))
+    test.eq(0, pass_on(Out{p: &&b.title}, &b.doc.name))
     test.eq('m', b.title)
     r := mk('a')
     s := ''
-    _ = emit(Out{p=&&s}, &r.s)
+    _ = emit(Out{p: &&s}, &r.s)
     test.eq('a!', s)
-    _ = run(Job{out=Out{p=&&d.buf}, name=&d.name})
+    _ = run(Job{out: Out{p: &&d.buf}, name: &d.name})
 values()
 
 --cytest: pass

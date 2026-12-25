@@ -1,6 +1,6 @@
 type Box:
     xs ?[]int
-global g Box = {xs=none}
+global g Box = {xs: none}
 g.xs = {1}
 g.xs?.append(g.xs.?.span())
 

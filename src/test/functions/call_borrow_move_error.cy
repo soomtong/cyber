@@ -3,7 +3,7 @@ type H:
     m Map[str, int]
 fn two(x &Map[str, int], y Map[str, int]):
     print(x.size())
-h := H{m=Map[str, int]{a=1}}
+h := H{m: Map[str, int]{a: 1}}
 two(&h.m, move h.m)
 
 --cytest: error

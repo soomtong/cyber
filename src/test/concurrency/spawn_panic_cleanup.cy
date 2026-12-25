@@ -55,7 +55,7 @@ type Out:
     f ?os.File
 
 fn (&Out) @send(dst Thread) -> Out:
-    return {path=self.path.@send(dst), f=os.create_file(self.path, false) !else panic('open failed')}
+    return {path: self.path.@send(dst), f: os.create_file(self.path, false) !else panic('open failed')}
 
 fn write_later(o Out) -> int:
     time.sleep(time.millis(200))
@@ -65,7 +65,7 @@ fn write_later(o Out) -> int:
     return -2
 
 fn send_and_end(path str) -> int:
-    _ = spawn write_later(Out{path=path, f=none})
+    _ = spawn write_later(Out{path: path, f: none})
     return 1
 
 -- The same when the sending thread's result panics in its `@deinit` where another thread awaits it: the thread's
@@ -75,15 +75,15 @@ type Bomb:
     n int
 
 fn (&Bomb) @send(dst Thread) -> Bomb:
-    return {n=self.n + 1}
+    return {n: self.n + 1}
 
 fn (&Bomb) @deinit():
     if self.n == 1:
         panic('in the result')
 
 fn send_and_bomb(path str) -> Bomb:
-    _ = spawn write_later(Out{path=path, f=none})
-    return {n=1}
+    _ = spawn write_later(Out{path: path, f: none})
+    return {n: 1}
 
 fn await_bomb(path str) -> int:
     return spawn send_and_bomb(path).await().n

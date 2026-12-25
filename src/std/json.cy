@@ -49,7 +49,7 @@ type Error error:
 --| A JSON value. `parse` picks the case of a number:
 --| - A number without a fraction or an exponent is an `int` when it fits, and a `number` otherwise.
 --| - A number with a fraction or an exponent is a `float`. It is a `number` when it is beyond the `float` range or
---|   the parse asks for `ParseOptions{exact=true}`.
+--|   the parse asks for `ParseOptions{exact: true}`.
 type Value enum:
     case null
     case bool   bool
@@ -111,7 +111,7 @@ fn (&&Object) set(key str, value Value):
     if self.index_of(key) |i|:
         self.entries[i].value = value
         return
-    self.entries.append(Entry{key=key, value=value})
+    self.entries.append(Entry{key: key, value: value})
 
 --| Removes `key` and returns whether it was present.
 fn (&&Object) remove(key str) -> bool:
@@ -343,7 +343,7 @@ fn parse(src str) -> ParseError!Value:
 fn parse(src str, diag &&Diag) -> ParseError!Value:
     return parse(src, ParseOptions{}, diag)
 
---| Parses a JSON text with options, such as `ParseOptions{exact=true}` to keep every number without loss.
+--| Parses a JSON text with options, such as `ParseOptions{exact: true}` to keep every number without loss.
 fn parse(src str, opts ParseOptions) -> ParseError!Value:
     var diag Diag = {}
     return parse(src, opts, &&diag)
@@ -352,7 +352,7 @@ fn parse(src str, opts ParseOptions, diag &&Diag) -> ParseError!Value:
     if !str.is_utf8(src.span()):
         diag.msg = 'The input is not valid UTF-8.'
         return error.Unicode
-    p := Parser{src=src, exact=opts.exact}
+    p := Parser{src: src, exact: opts.exact}
     p.skip_ws()
     res := p.value() !else |err|:
         p.report(diag)
@@ -366,14 +366,14 @@ fn parse(src str, opts ParseOptions, diag &&Diag) -> ParseError!Value:
 
 --| Returns compact JSON text. NaN and infinite floats become `null`.
 fn stringify(v Value) -> str:
-    w := Writer{indent=0}
+    w := Writer{indent: 0}
     w.value(v, 0)
     return str(w.buf)
 
 --| Returns JSON text with each nested element on its own line, indented by `indent` spaces.
 --| `indent` 0 gives compact text.
 fn stringify(v Value, indent int) -> str:
-    w := Writer{indent=indent}
+    w := Writer{indent: indent}
     w.value(v, 0)
     return str(w.buf)
 
@@ -422,7 +422,7 @@ fn from(x %T) -> Value:
         var obj Object = {}
         for keys |k|:
             elem := x[k]
-            obj.entries.append(Entry{key=k, value=from_ref(&elem)})
+            obj.entries.append(Entry{key: k, value: from_ref(&elem)})
         return Value.object(obj)
     #else:
         #switch type.info(T):
@@ -437,7 +437,7 @@ fn from(x %T) -> Value:
                 var obj Object = {}
                 #for 0..info.fields.len() |i|:
                     #field := info.fields[i]
-                    obj.entries.append(Entry{key=#{field.name}, value=from_ref(&meta.access(x, field.name))})
+                    obj.entries.append(Entry{key: #{field.name}, value: from_ref(&meta.access(x, field.name))})
                 return Value.object(obj)
             #case .option:
                 if meta.is_none(x):
@@ -904,7 +904,7 @@ fn parse_number(text str) -> ?Value:
 
 --| Parses a number token. `exact` keeps a number with a fraction or an exponent as `Value.number`.
 fn parse_number(text str, exact bool) -> ?Value:
-    p := Parser{src=text, exact=exact}
+    p := Parser{src: text, exact: exact}
     v := p.number() !else:
         return none
     if p.pos != text.len():
@@ -1137,7 +1137,7 @@ fn (&&Parser) object() -> ParseError!Value:
                 obj.entries[i].value = val
             else:
                 index[key] = n
-                obj.entries.append(Entry{key=key, value=val})
+                obj.entries.append(Entry{key: key, value: val})
         self.skip_ws()
         c := self.peek()
         if c == ',':

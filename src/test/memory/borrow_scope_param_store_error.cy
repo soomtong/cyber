@@ -7,11 +7,11 @@ type Outer:
     v View
 
 fn (&&Outer) set(scope p &int):
-    self.v = View{a=p}
+    self.v = View{a: p}
 
 fn run():
     x := 1
-    o := Outer{v=View{a=&x}}
+    o := Outer{v: View{a: &x}}
     if true:
         z := 42
         o.set(&z)

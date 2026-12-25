@@ -2,7 +2,7 @@
 #[view]
 fn two(x %T, y Map[str, int]):
     print(x)
-m := Map[str, int]{a=1}
+m := Map[str, int]{a: 1}
 two(m, move m)
 
 --cytest: error

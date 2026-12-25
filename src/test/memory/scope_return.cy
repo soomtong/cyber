@@ -4,7 +4,7 @@ c := 123
 ret := ret_borrow_param(&c)
 test.eq(123, ret.*)
 
-s := S{inner=234}
+s := S{inner: 234}
 ret2 := ret_borrow_access(&s)
 test.eq(234, ret2.*)
 

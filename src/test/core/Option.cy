@@ -22,7 +22,7 @@ test.eq(c.?, 123)
 -- Wrap struct.
 type Foo:
     a int
-d := ?Foo({a=123})
+d := ?Foo({a: 123})
 test.eq(d.?.a, 123)
 
 -- Wrap none, implicitly.

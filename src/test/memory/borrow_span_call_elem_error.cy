@@ -6,7 +6,7 @@ fn (scope &H) items() -> scope [&]str:
     return self.xs.span()
 
 fn main():
-    h := H{xs={'a'.repeat(30)}}
+    h := H{xs: {'a'.repeat(30)}}
     r := &h.items()[0]
     h.xs = {'zz'}
     print(r.*)

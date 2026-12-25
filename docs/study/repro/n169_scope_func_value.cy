@@ -5,7 +5,7 @@ type E:
     with T
     xs []str
 fn (scope &E) its() -> scope [&]str: return self.xs.span()
-fn mk(s str) -> ^E: return ^E{xs={s + 'aaaaaaaaaaaaaaaaaaaaaaaa', s + 'bbbbbbbbbbbbbbbbbbbbbbbb'}}
+fn mk(s str) -> ^E: return ^E{xs: {s + 'aaaaaaaaaaaaaaaaaaaaaaaa', s + 'bbbbbbbbbbbbbbbbbbbbbbbb'}}
 fn set(h ^E) -> int:
     h.xs = {'zz', 'y'}
     return 0

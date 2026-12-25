@@ -10,7 +10,7 @@ type Mid:
 type H:
     m use Mid
 
-h := H{m=Mid{b=Base{a=1}}}
+h := H{m: Mid{b: Base{a: 1}}}
 print(h.twise())
 
 --cytest: error

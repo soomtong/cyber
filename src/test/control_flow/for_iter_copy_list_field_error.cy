@@ -1,7 +1,7 @@
 type T:
     items []int
 
-ts := []T{{items={1}}}
+ts := []T{{items: {1}}}
 for ts |t|:
     t.items = t.items + {3}
 

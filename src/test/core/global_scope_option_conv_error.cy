@@ -20,9 +20,9 @@ fn (scope &H) efst() -> scope &E:
     return &self.es[0]
 
 fn mk() -> ^H:
-    return ^H{xs={'a'.repeat(30), 'b'.repeat(30)}, es={E{name='n'.repeat(30), tags={'t'.repeat(30)}}}}
+    return ^H{xs: {'a'.repeat(30), 'b'.repeat(30)}, es: {E{name: 'n'.repeat(30), tags: {'t'.repeat(30)}}}}
 
-global G H = H{xs={'a'.repeat(30)}, es={}}
+global G H = H{xs: {'a'.repeat(30)}, es: {}}
 o := ?&str(G.fst())
 G.xs = {'zz'}
 print(o.?.*)

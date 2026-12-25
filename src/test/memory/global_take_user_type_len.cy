@@ -2,7 +2,7 @@
 type L:
     n int
     s str
-fn L::@init_sequence(init [&]int) -> L: return L{n=init.len(), s='a'.repeat(3)}
+fn L::@init_sequence(init [&]int) -> L: return L{n: init.len(), s: 'a'.repeat(3)}
 fn (&L) len(unit int) -> int: return self.n + unit
 fn (&&L) add(v int): self.n += v
 global G Map[int, L] = {}

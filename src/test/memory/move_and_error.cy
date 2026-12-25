@@ -8,7 +8,7 @@ fn take(r R) -> int:
     return r.id
 
 flag := true
-a := R{id=1}
+a := R{id: 1}
 ok := flag and take(a) > 0
 
 --cytest: error

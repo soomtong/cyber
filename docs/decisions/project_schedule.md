@@ -88,7 +88,7 @@ policy := schedule.exponential(time.millis(100))   -- 100, 200, 400 ms ...
     .times(5)                                      -- 첫 시도 뒤 최대 5번
     .up_to(time.seconds(30))                       -- 총 시간 상한
 
-res := schedule.retry(policy, || http.get(url, {timeout=time.seconds(3)}))!
+res := schedule.retry(policy, || http.get(url, {timeout: time.seconds(3)}))!
 res := schedule.retry_if(policy, || http.get(url), |err| err == error.TimedOut)!
 
 -- 주기 실행: 오류가 나거나 정책이 끝나면 멈춘다.

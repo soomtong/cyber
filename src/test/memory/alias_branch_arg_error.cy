@@ -3,7 +3,7 @@
 type M:
     xs []str
 
-global G ^M = ^M{xs={'a'.repeat(30)}}
+global G ^M = ^M{xs: {'a'.repeat(30)}}
 
 type W:
     p &M
@@ -13,12 +13,12 @@ fn usew(w W) -> int:
 
 m := G
 c := true
-print(usew(if (c) W{p=&m.*} else W{p=m}))
+print(usew(if (c) W{p: &m.*} else W{p: m}))
 
 --cytest: error
 --CompileError: An argument borrows `m.*` behind a reference through an `if` or `switch` expression, `?else` or `!else`. The call cannot check such a borrow while it runs. Keep the value in a local first (`w := ...`), then pass it.
 --
 --@MainPath():16:12:
---print(usew(if (c) W{p=&m.*} else W{p=m}))
---           ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+--print(usew(if (c) W{p: &m.*} else W{p: m}))
+--           ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --

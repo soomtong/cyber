@@ -24,8 +24,8 @@ fn alloc(%T type) -> Ptr[T]:
 fn alloc(%T type, n int) -> PtrSpan[T]:
     if n == 0:
         return {
-            ptr = none,
-            length = 0,
+            ptr: none,
+            length: 0,
         }
     if n < 0:
         panic('Invalid allocation length %{n}.')
@@ -300,7 +300,7 @@ fn to_print_string(x %T) -> str:
                         -- The unnamed field of a newtype `type Id(int)` prints as it is written, `Id{5}`.
                         parts += to_elem_string(meta.access(x, #{field.name}))
                     #else:
-                        parts += #{field.name} + '=' + to_elem_string(meta.access(x, #{field.name}))
+                        parts += #{field.name} + ': ' + to_elem_string(meta.access(x, #{field.name}))
                 return type.name(T) + '{' + parts.join(', ') + '}'
             #case .vector |info|:
                 parts := []str{}
@@ -412,7 +412,7 @@ fn to_print_string(x %T) -> str:
                         -- The unnamed field of a newtype `type Id(int)` prints as it is written, `Id{5}`.
                         parts += to_borrowed_elem_string(&meta.access(x, #{field.name}))
                     #else:
-                        parts += #{field.name} + '=' + to_borrowed_elem_string(&meta.access(x, #{field.name}))
+                        parts += #{field.name} + ': ' + to_borrowed_elem_string(&meta.access(x, #{field.name}))
                 return type.name(T) + '{' + parts.join(', ') + '}'
             #case .vector |info|:
                 parts := []str{}
@@ -1011,7 +1011,7 @@ fn (Int[]) fmt(format NumberFormat) -> str:
 
 #[bind] fn int_fmt(x int, format NumberFormat) -> str
 
---| Formats the integer using a NumberFormat and a NumberFormatConfig: `n.fmt(.dec, {sep=','})` is `1,234,567`.
+--| Formats the integer using a NumberFormat and a NumberFormatConfig: `n.fmt(.dec, {sep: ','})` is `1,234,567`.
 fn (Int[]) fmt(format NumberFormat, config NumberFormatConfig) -> str:
     return int_fmt_config(self, format, config)
 
@@ -1135,7 +1135,7 @@ fn (Float[]) fmt() -> str:
     #else:
         meta.unsupported()
 
---| Formats the float using a FloatFormatConfig: `x.fmt({places=2, sep=','})` is `1,234.50` for `1234.5`.
+--| Formats the float using a FloatFormatConfig: `x.fmt({places: 2, sep: ','})` is `1,234.50` for `1234.5`.
 --| `places` rounds the digits that `fmt()` shows. A half is rounded away from zero, so `2.675` gives `2.68`.
 fn (Float[]) fmt(config FloatFormatConfig) -> str:
     #if Self == float:
@@ -1160,12 +1160,12 @@ fn Object::@init(ref ^%T) -> Object:
     #else:
         _ = @deinitObject[T]
     @retain(as ref)
-    return {inner=as ref}
+    return {inner: as ref}
 
 fn (&Object) @copy() -> Self:
     @retain(self.inner)
     return {
-        inner = self.inner,
+        inner: self.inner,
     }
 
 fn (&Object) @deinit():
@@ -1280,7 +1280,7 @@ type NoCopy trait
 type Ops trait
 
 --| A type that gives its own text to `str(x)`, `print`, `%{x}` and `join`, in place of the record form
---| `Point{x=1, y=2}`. The type must be declared with `with Display`. A `text()` method alone does not change the text.
+--| `Point{x: 1, y: 2}`. The type must be declared with `with Display`. A `text()` method alone does not change the text.
 --| The REPL still shows the fields.
 --| ```cy
 --| type Point:
@@ -1291,7 +1291,7 @@ type Ops trait
 --| fn (&Point) text() -> str:
 --|     return '(%{self.x}, %{self.y})'
 --|
---| print(Point{x=1, y=2})     --> (1, 2)
+--| print(Point{x: 1, y: 2})     --> (1, 2)
 --| ```
 type Display trait:
     fn text() -> str
@@ -1332,27 +1332,27 @@ fn (&Ex[]) borrow() -> RtBorrow[T]:
                 panic('Cannot take a borrow.')
             case symbol.borrowed:
                 return {
-                    ptr = &self.inner,
-                    acquired = false,
+                    ptr: &self.inner,
+                    acquired: false,
                 }
             case symbol.acquired:
                 return {
-                    ptr = &self.inner,
-                    acquired = true,
+                    ptr: &self.inner,
+                    acquired: true,
                 }
     #else:
         if self.inner.ex_borrow:
             panic('Cannot take a borrow.')
         if self.inner.borrow:
             return {
-                ptr = &self.inner.child,
-                acquired = false,
+                ptr: &self.inner.child,
+                acquired: false,
             }
         else:
             self.inner.borrow = true
             return {
-                ptr = &self.inner.child,
-                acquired = true,
+                ptr: &self.inner.child,
+                acquired: true,
             }
 
 type AcquireBorrowKind enum:
@@ -1420,33 +1420,33 @@ type Buffer[T Any]:
 fn Buffer[]::@init_sequence(init [&]T) -> Self:
     if init.length == 0:
         return {
-            base   = none,
-            length = 0,
-            header = 0,
+            base: none,
+            length: 0,
+            header: 0,
         }
     base := alloc(T, init.length).ptr
     base[0..init.length].init(as init)
     return {
-        base   = base,
-        length = init.length,
-        header = init.length,
+        base: base,
+        length: init.length,
+        header: init.length,
     }
 
 fn Buffer[]::@init(nelems int) -> Self:
     base := alloc(T, nelems).ptr
     return {
-        base = base,
-        length = 0,
-        header = nelems,
+        base: base,
+        length: 0,
+        header: nelems,
     }
 
 fn Buffer[]::@init(n int, value T) -> Self:
     base := alloc(T, n).ptr
     base[0..n].init(value)
     return {
-        base = base,
-        length = n,
-        header = n,
+        base: base,
+        length: n,
+        header: n,
     } 
 
 fn (&Buffer[]) @acquire_ex_borrow() -> bool:
@@ -1485,16 +1485,16 @@ fn (scope &Buffer[]) span() -> scope [&]T:
 
 fn (scope &Buffer[]) @slice() -> scope [&]T:
     return {
-        base   = @scope_ptr_to_borrow('self', self.base),
-        length = self.length,
+        base: @scope_ptr_to_borrow('self', self.base),
+        length: self.length,
     }
 
 fn (scope &Buffer[]) @slice(start int) -> scope [&]T:
     if start.ugt(self.length):
         panic_oob(start)
     return {
-        base   = @scope_ptr_to_borrow('self', self.base + start),
-        length = self.length - start,
+        base: @scope_ptr_to_borrow('self', self.base + start),
+        length: self.length - start,
     }
 
 fn (scope &Buffer[]) @slice(start int, end int) -> scope [&]T:
@@ -1505,8 +1505,8 @@ fn (scope &Buffer[]) @slice(start int, end int) -> scope [&]T:
     if end < start:
         panic('Invalid argument.')
     return {
-        base   = @scope_ptr_to_borrow('self', self.base + start),
-        length = end - start,
+        base: @scope_ptr_to_borrow('self', self.base + start),
+        length: end - start,
     }
 
 fn (&Buffer[]) @deinit():
@@ -1573,10 +1573,10 @@ fn (&Slice[]) @send(dst Thread) -> Self:
     n := self.len()
     if n == 0:
         return {
-            buf    = none,
-            ptr    = none,
-            _len   = 0,
-            header = 1 << 63,
+            buf: none,
+            ptr: none,
+            _len: 0,
+            header: 1 << 63,
         }
     -- Like `new_slice_buffer`, but in the heap of `dst`. The buffer is held as a `Ptr`, because it is not in the heap
     -- of this thread.
@@ -1595,19 +1595,19 @@ fn (&Slice[]) @send(dst Thread) -> Self:
             @ptr_init(elems + i, @send(dst, self.ptr + i))
             count.* = i + 1
     return {
-        buf    = as raw,
-        ptr    = elems,
-        _len   = n,
-        header = n,
+        buf: as raw,
+        ptr: elems,
+        _len: n,
+        header: n,
     }
 
 fn Slice[]::@init_sequence(init [&]T) -> Self:
     if init.length == 0:
         return {
-            buf    = none,
-            ptr    = none,
-            _len   = 0,
-            header = 1 << 63,
+            buf: none,
+            ptr: none,
+            _len: 0,
+            header: 1 << 63,
         }
     cap := compute_new_cap(0, init.length)
     buf := new_slice_buffer(T, cap)
@@ -1616,10 +1616,10 @@ fn Slice[]::@init_sequence(init [&]T) -> Self:
     elems_ptr[0..init.length].init(as init)
     slice_buffer_count(raw).* = init.length
     return {
-        buf    = move buf,
-        ptr    = elems_ptr,
-        _len   = init.length,
-        header = cap,
+        buf: move buf,
+        ptr: elems_ptr,
+        _len: init.length,
+        header: cap,
     }
 
 --| Creates a `Slice` buffer with room for `cap` elements and a count of 0.
@@ -1654,10 +1654,10 @@ fn Slice[]::@init(n int, val T) -> Self:
     elems_ptr[0..n].init(val)
     slice_buffer_count(raw).* = n
     return {
-        buf    = buf,
-        ptr    = elems_ptr,
-        _len   = n,
-        header = n,
+        buf: buf,
+        ptr: elems_ptr,
+        _len: n,
+        header: n,
     }
 
 --| Creates an empty `Slice` with room for `cap` elements. The compiler uses it for a list literal that is too large for
@@ -1666,10 +1666,10 @@ fn Slice[]::@lit_new(cap int) -> Self:
     buf := new_slice_buffer(T, cap)
     elems_ptr := slice_buffer_elems(T, @unsafeCast(Ptr[RawBuffer[byte]], buf))
     return {
-        buf    = move buf,
-        ptr    = elems_ptr,
-        _len   = 0,
-        header = cap,
+        buf: move buf,
+        ptr: elems_ptr,
+        _len: 0,
+        header: cap,
     }
 
 --| Adds the next element of a large literal into the room that `@lit_new` made.
@@ -1727,18 +1727,18 @@ fn (&Slice[]) @slice() -> []T:
     if self.header >> 63 != 0:
         -- sub-slice, preserve parent slice length in `header`.
         return {
-            buf   = self.buf,
-            ptr   = self.ptr,
-            _len  = self._len,
-            header = self.header,
+            buf: self.buf,
+            ptr: self.ptr,
+            _len: self._len,
+            header: self.header,
         }
     else:
         -- slice, return with sub-slice flag.
         return {
-            buf   = self.buf,
-            ptr   = self.ptr,
-            _len  = self._len,
-            header = self._len || (1 << 63),
+            buf: self.buf,
+            ptr: self.ptr,
+            _len: self._len,
+            header: self._len || (1 << 63),
         }
 
 fn (&Slice[]) @slice(start int) -> []T:
@@ -1748,18 +1748,18 @@ fn (&Slice[]) @slice(start int) -> []T:
     if self.header >> 63 != 0:
         -- sub-slice, preserve parent slice length in `header`.
         return {
-            buf   = self.buf,
-            ptr   = self.ptr + start,
-            _len  = self._len - start,
-            header = self.header,
+            buf: self.buf,
+            ptr: self.ptr + start,
+            _len: self._len - start,
+            header: self.header,
         }
     else:
         -- slice, return with sub-slice flag.
         return {
-            buf   = self.buf,
-            ptr   = self.ptr + start,
-            _len  = self._len - start,
-            header = self._len || (1 << 63),
+            buf: self.buf,
+            ptr: self.ptr + start,
+            _len: self._len - start,
+            header: self._len || (1 << 63),
         }
 
 fn (&Slice[]) @slice(start int, end int) -> []T:
@@ -1772,18 +1772,18 @@ fn (&Slice[]) @slice(start int, end int) -> []T:
     if self.header >> 63 != 0:
         -- sub-slice, preserve parent slice length in `header`.
         return {
-            buf   = self.buf,
-            ptr   = self.ptr + start,
-            _len  = end - start,
-            header = self.header,
+            buf: self.buf,
+            ptr: self.ptr + start,
+            _len: end - start,
+            header: self.header,
         }
     else:
         -- slice, return with sub-slice flag.
         return {
-            buf   = self.buf,
-            ptr   = self.ptr + start,
-            _len  = end - start,
-            header = self._len || (1 << 63),
+            buf: self.buf,
+            ptr: self.ptr + start,
+            _len: end - start,
+            header: self._len || (1 << 63),
         }
 
 fn (&Slice[]) set(o Self):
@@ -1953,10 +1953,10 @@ fn (&Slice[]) clone_copy(new_cap int) -> Self:
     elems_ptr[0..self._len].init(self.ptr[0..self._len])
     slice_buffer_count(raw).* = self._len
     return {
-        buf = buf,
-        ptr = elems_ptr,
-        _len = self._len,
-        header = new_cap,
+        buf: buf,
+        ptr: elems_ptr,
+        _len: self._len,
+        header: new_cap,
     }
 
 --| Makes room for at least `new_cap` elements, so appends up to that length do not move the elements again.
@@ -2159,8 +2159,8 @@ fn (&Slice[]) reverse():
 
 fn (scope &Slice[]) span() -> scope [&]T:
     return {
-        base   = as self.ptr,
-        length = self._len,
+        base: as self.ptr,
+        length: self._len,
     }
 
 -- --| Returns the first index of any `bytes` in `set` or `none` if not found.
@@ -2194,7 +2194,7 @@ fn ConstSpan[]::@init_sequence(scope span [&]T) -> scope [&const]T:
 
 -- The elements as a `[&]T`, for the read only methods below.
 -fn (scope ConstSpan[]) view() -> scope [&]T:
-    return {base=self.base, length=self.length}
+    return {base: self.base, length: self.length}
 
 --| Returns a copy of the element at `idx`. A `[&const]T` has no `@index_addr`, because an element cannot be written
 --| through it.
@@ -2331,8 +2331,8 @@ fn (scope Span[]) @slice(start int, end int) -> scope [&]T:
     if end < start:
         panic('Invalid argument.')
     return {
-        base   = as ((as[Ptr[T]] self.base) + start),
-        length = end - start,
+        base: as ((as[Ptr[T]] self.base) + start),
+        length: end - start,
     }
 
 fn (scope Span[]) as_bytes() -> scope [&]byte:
@@ -2343,7 +2343,7 @@ fn (scope Span[]) span() -> scope [&]T:
 
 --| Returns the elements as a read only `[&const]T`. A `[&]T` argument for a `[&const]T` parameter is lent this way.
 fn (scope Span[]) const_span() -> scope [&const]T:
-    return {base=self.base, length=self.length}
+    return {base: self.base, length: self.length}
 
 fn (scope Span[]) vec(idx int, %size int) -> scope &[size]T:
     if idx.ugt(self.length) or size > self.length - idx:
@@ -2698,17 +2698,17 @@ type ArrayStore[T Any]:
 fn ArrayStore[]::@init_sequence(init [&]T) -> Self:
     if init.length == 0:
         return {
-            buf    = none,
-            length = 0,
-            cap    = 0,
+            buf: none,
+            length: 0,
+            cap: 0,
         }
     cap := compute_new_cap(0, init.length)
     buf := alloc(T, cap).ptr
     buf[0..init.length].init(as init)
     return {
-        buf    = buf,
-        length = init.length,
-        cap    = cap,
+        buf: buf,
+        length: init.length,
+        cap: cap,
     }
 
 fn (&ArrayStore[]) @deinit():
@@ -2815,9 +2815,9 @@ fn (&Array[]) @deinit():
 fn Array[]::@init_sequence(init [&]T) -> Self:
     if init.length == 0:
         return {
-            buf    = none,
-            length = 0,
-            header = 0,
+            buf: none,
+            length: 0,
+            header: 0,
         }
     cap := compute_new_cap(0, init.length)
     buf := alloc(T, cap).ptr
@@ -2828,9 +2828,9 @@ fn Array[]::@init_sequence(init [&]T) -> Self:
         -- Move them. The bytes carry the ownership.
         @memcpy(as buf, as init.base, init.length * type.size(T))
     return {
-        buf    = buf,
-        length = init.length,
-        header = cap,
+        buf: buf,
+        length: init.length,
+        header: cap,
     }
 
 --| Creates an array with initial length and capacity of `n` and values set to `val`.
@@ -2839,9 +2839,9 @@ fn Array[]::@init(n int, val T) -> Self:
     buf := alloc(T, n).ptr
     buf[0..n].init(val)
     return {
-        buf    = buf,
-        length = n,
-        header = n,
+        buf: buf,
+        length: n,
+        header: n,
     }
 
 fn (&Array[]) @acquire_ex_borrow() -> bool:
@@ -2891,16 +2891,16 @@ fn (scope &Array[]) span() -> scope [&]T:
 
 fn (scope &Array[]) @slice() -> scope [&]T:
     return {
-        base   = as self.buf,
-        length = self.length,
+        base: as self.buf,
+        length: self.length,
     }
 
 fn (scope &Array[]) @slice(start int) -> scope [&]T:
     if start.ugt(self.length):
         panic_oob(start)
     return {
-        base   = as (self.buf + start),
-        length = self.length - start,
+        base: as (self.buf + start),
+        length: self.length - start,
     }
 
 fn (scope &Array[]) @slice(start int, end int) -> scope [&]T:
@@ -2911,8 +2911,8 @@ fn (scope &Array[]) @slice(start int, end int) -> scope [&]T:
     if end < start:
         panic('Invalid argument.')
     return {
-        base   = as (self.buf + start),
-        length = end - start,
+        base: as (self.buf + start),
+        length: end - start,
     }
 
 --| Alias for `append`.
@@ -2990,16 +2990,16 @@ fn (&&Array[]) clear():
 fn (&Array[]) clone() -> Self:
     if self.length == 0:
         return {
-            buf    = none,
-            length = 0,
-            header = 0,
+            buf: none,
+            length: 0,
+            header: 0,
         }
     new_buf := alloc(T, self.length).ptr
     new_buf[0..self.length].init(self.buf[0..self.length])
     return {
-        buf    = new_buf,
-        length = self.length,
-        header = self.length,
+        buf: new_buf,
+        length: self.length,
+        header: self.length,
     }
 
 --| Whether both arrays have the same length and equal elements in the same order (`Span.==`).
@@ -3131,9 +3131,9 @@ fn (sink Array[]) as_buffer() -> Buffer[T]:
     cap := self.cap()
     @consume(self)
     return {
-        base   = buf,
-        length = length,
-        header = cap,
+        base: buf,
+        length: length,
+        header: cap,
     }
 
 fn (&Array[]) next(idx &int) -> ?T:
@@ -3302,15 +3302,15 @@ fn (FuncSig) param_at(i int) -> meta.FuncParam
 fn (FuncSig) ret() -> type
 
 type FnTuple[const Sig FuncSig] const:
-    fields := [Sig.num_params()]meta.StructField({name='', type=void, offset=0, state_offset=0})
+    fields := [Sig.num_params()]meta.StructField({name: '', type: void, offset: 0, state_offset: 0})
     for 0..Sig.num_params() |i|:
         fields[i] = {
-            name = 'p' + EvalStr(i),
-            type = Sig.param_at(i).type,
-            offset = 0,
-            state_offset = 0,
+            name: 'p' + EvalStr(i),
+            type: Sig.param_at(i).type,
+            offset: 0,
+            state_offset: 0,
         }
-    return meta.new_struct(fields, {tuple=true})
+    return meta.new_struct(fields, {tuple: true})
 
 --| Function pointer.
 #[bind] type funcptr_t[const SIG FuncSig] _
@@ -3368,7 +3368,7 @@ fn Heap[]::@init_sequence(init [&]T) -> Self:
         #name := type.name(T)
         #decl := 'fn (&' + name + ') `<`(o &' + name + ') -> bool'
         meta.error('`Heap` orders its elements with `<`, and `' + name + '` has none. Declare ``' + decl + '``.')
-    h := Self{items={}}
+    h := Self{items: {}}
     h.items.ensure_cap(init.len())
     for init |x|:
         h.items << x
@@ -3469,11 +3469,11 @@ fn StaticMap[]::init(pairs []Pair[K, V]) -> Self:
 fn StaticMap[]::init(nslots int, pairs []Pair[K, V]) -> Self:
     -- TODO: Alloc one contiguous array.
     new := Self{
-        vacs = alloc(bool, nslots),
-        keys = alloc(K, nslots),
-        vals = alloc(V, nslots),
-        len  = 0,
-        cap  = nslots,
+        vacs: alloc(bool, nslots),
+        keys: alloc(K, nslots),
+        vals: alloc(V, nslots),
+        len: 0,
+        cap: nslots,
     }
     new.vacs[0..nslots].set(true)
 
@@ -3569,7 +3569,7 @@ type Map[K Any, V Any]:
 with [K Copyable, V Copyable]
 fn Map[]::@init_record(pairs [&]Pair[K, V]) -> Self:
     new := HashMap[K, V, AutoHash[K], AutoEq[K]].@init_record(pairs)
-    return meta.init_type(Self, {base=move new}) 
+    return meta.init_type(Self, {base: move new}) 
 
 fn (&Map[]) @index(key K) -> V:
     return self.base.@index(key)
@@ -3630,7 +3630,7 @@ fn (&Map[]) contains(key K) -> bool:
     return self.base.contains(key)
 
 --| Returns whether both maps have the same keys, each mapped to an equal value (`HashMap.==`). The order of insertion
---| does not matter: `Map[str, int]{a=1, b=2} == {b=2, a=1}` is true.
+--| does not matter: `Map[str, int]{a: 1, b: 2} == {b: 2, a: 1}` is true.
 fn (&Map[]) `==`(o &Self) -> bool:
     return self.base == o.base
 
@@ -3651,7 +3651,7 @@ fn (&Set[]) text() -> str:
 
 with [T Copyable]
 fn Set[]::@init_sequence(init [&]T) -> Self:
-    new := Self{map={}}
+    new := Self{map: {}}
     for init |x|:
         new.map[x] = true
     return move new
@@ -3784,12 +3784,12 @@ const HashMap::LoadFactor = 75
 with [K Copyable, V Copyable]
 fn HashMap[]::@init_record(pairs [&]Pair[K, V]) -> Self:
     new := meta.init_type(Self, {
-        meta = none,
-        _keys = none,
-        vals = none,
-        nvac = 0,
-        len  = 0,
-        cap  = 0,
+        meta: none,
+        _keys: none,
+        vals: none,
+        nvac: 0,
+        len: 0,
+        cap: 0,
     })
     for 0..pairs.length |i|:
         pair := &pairs[i]
@@ -3964,8 +3964,8 @@ fn (&HashMap[]) next(idx &int) -> ?MapEntry[K, V]:
             continue
 
         res := MapEntry[K, V]{
-            key   = self._keys[idx.*],
-            value = self.vals[idx.*],
+            key: self._keys[idx.*],
+            value: self.vals[idx.*],
         }
         idx.* += 1
         return res
@@ -4065,7 +4065,7 @@ fn (&HashMap[]) @send(dst Thread) -> Self:
     @check_sendable(K)
     @check_sendable(V)
     if self.cap == 0:
-        return meta.init_type(Self, {meta=none, _keys=none, vals=none, len=0, nvac=0, cap=0})
+        return meta.init_type(Self, {meta: none, _keys: none, vals: none, len: 0, nvac: 0, cap: 0})
     -- Keeps the same slots, including the tombstones, so that a key is found where it was.
     meta_ := @alloc_in(dst, self.cap)
     @memcpy(as meta_, as self.meta, self.cap)
@@ -4075,7 +4075,7 @@ fn (&HashMap[]) @send(dst Thread) -> Self:
         if self.meta[i] == 1:
             @ptr_init(keys + i, @send(dst, self._keys + i))
             @ptr_init(vals + i, @send(dst, self.vals + i))
-    return meta.init_type(Self, {meta=meta_, _keys=keys, vals=vals, len=self.len, nvac=self.nvac, cap=self.cap})
+    return meta.init_type(Self, {meta: meta_, _keys: keys, vals: vals, len: self.len, nvac: self.nvac, cap: self.cap})
 
 fn (&HashMap[]) @deinit():
     if self.cap == 0:
@@ -4127,9 +4127,9 @@ fn @init_astr_undef(len int) -> str:
     -- The allocation sets `length`, as in `RawBuffer.@init`.
     buf := as[^StrBuffer] @new_buffer_undef(type.id(StrBuffer), 8 + len, len)
     return {
-        buf    = buf,
-        ptr    = as *buf.inner.data,
-        header = len || (1 << 63),
+        buf: buf,
+        ptr: as *buf.inner.data,
+        header: len || (1 << 63),
     }
 
 fn @init_astr_undef(thread Thread, len int) -> str:
@@ -4137,18 +4137,18 @@ fn @init_astr_undef(thread Thread, len int) -> str:
     buf := as[Ptr[StrBuffer]] @new_buffer_undef(thread, type.id(StrBuffer), 8 + len, len)
     var ptr Ptr[byte] = as *buf.inner.data
     return {
-        buf    = as buf,
-        ptr    = ptr,
-        header = len || (1 << 63),
+        buf: as buf,
+        ptr: ptr,
+        header: len || (1 << 63),
     }
 
 fn @init_ustr_undef(len int) -> str:
     -- The allocation sets `length`, as in `RawBuffer.@init`.
     buf := as[^StrBuffer] @new_buffer_undef(type.id(StrBuffer), 8 + len, len)
     return {
-        buf    = buf,
-        ptr    = as *buf.inner.data,
-        header = len,
+        buf: buf,
+        ptr: as *buf.inner.data,
+        header: len,
     }
 
 fn @init_ustr_undef(thread Thread, len int) -> str:
@@ -4158,9 +4158,9 @@ fn @init_ustr_undef(thread Thread, len int) -> str:
     buf := as[Ptr[StrBuffer]] @new_buffer_undef(thread, type.id(StrBuffer), 8 + len, len)
     var ptr Ptr[byte] = as *buf.inner.data
     return {
-        buf    = as buf,
-        ptr    = ptr,
-        header = len,
+        buf: as buf,
+        ptr: ptr,
+        header: len,
     }
 
 #[bind] fn @releaseOnly(obj Ptr[void]) -> bool
@@ -4200,12 +4200,12 @@ fn @memByteEqs(a PtrSpan[byte], b PtrSpan[byte]) -> bool:
 
 fn @memEqs(a PtrSpan[%T], b PtrSpan[T]) -> bool:
     a_bytes := PtrSpan{
-        ptr = a.ptr,
-        len = a.length * type.size(T),
+        ptr: a.ptr,
+        len: a.length * type.size(T),
     }
     b_bytes := PtrSpan{
-        ptr = b.ptr,
-        len = b.length * type.size(T),
+        ptr: b.ptr,
+        len: b.length * type.size(T),
     }
     return @memByteEqs(a_bytes, b_bytes)
 
@@ -4870,12 +4870,12 @@ global Wyhash::secret [4]int = {
 
 fn Wyhash::@init(seed int) -> Wyhash:
     new := Wyhash{
-        a       = 0,
-        b       = 0,
-        state   = {0} ** 3,
-        cur_len = 0,
-        buf     = {0} ** 48,
-        buf_len = 0,
+        a: 0,
+        b: 0,
+        state: {0} ** 3,
+        cur_len: 0,
+        buf: {0} ** 48,
+        buf_len: 0,
     }
     new.state[0] = seed ~ Wyhash.mix(seed ~ Wyhash.secret[0], Wyhash.secret[1])
     new.state[1] = new.state[0]
@@ -4957,12 +4957,12 @@ fn (&Wyhash) final() -> int:
 --| Copies the core wyhash state but not any internal buffers.
 fn (&Wyhash) shallow_copy() -> Self:
     return {
-        a       = self.a,
-        b       = self.b,
-        state   = self.state,
-        cur_len = self.cur_len,
-        buf     = {0} ** 48,
-        buf_len = 0,
+        a: self.a,
+        b: self.b,
+        state: self.state,
+        cur_len: self.cur_len,
+        buf: {0} ** 48,
+        buf_len: 0,
     }
 
 --@inline
@@ -5371,9 +5371,9 @@ fn (&str) @slice(start int, end int) -> str:
     if self.has_ascii_flag():
         new_len = new_len || (1 << 63)
     return {
-        buf    = self.buf,
-        ptr    = self.ptr + start,
-        header = new_len,
+        buf: self.buf,
+        ptr: self.ptr + start,
+        header: new_len,
     }
 
 fn (&str) to_bytes() -> []byte:
@@ -5386,8 +5386,8 @@ fn (&str) to_bytes() -> []byte:
 --| the span.
 fn (scope &str) span() -> scope [&const]byte:
     return {
-        base   = @scope_ptr_to_borrow('self', self.ptr),
-        length = self.len(),
+        base: @scope_ptr_to_borrow('self', self.ptr),
+        length: self.len(),
     }
 
 --| Returns the rune at byte index `idx`. The replacement character (0xFFFD) is returned for an invalid UTF-8 rune.
@@ -5816,7 +5816,7 @@ fn (&str) seek_pos(n int) -> int:
 --|     print(str.init_rune(r))    --> a, ñ, 🐶
 --| ```
 fn (&str) runes() -> StrRunes:
-    return {s=self.*, pos=0}
+    return {s: self.*, pos: 0}
 
 --| The runes of a string, from `str.runes`. After the last one, `next` keeps returning `none`.
 type StrRunes:
@@ -5888,11 +5888,11 @@ fn (&str) escape() -> str:
                 case 8 => '\\b'
                 case 0x1b => '\\e'
                 case '\\' => '\\\\'
-                else => if (b < 0x20 or b == 0x7f) '\\x' + b.fmt(.hex, {pad='0', width=2}) else none
+                else => if (b < 0x20 or b == 0x7f) '\\x' + b.fmt(.hex, {pad: '0', width: 2}) else none
         else:
             r := str_next_rune(self.*, &pos).?
             if r == 0xFFFD and pos == at + 1:
-                esc = '\\x' + b.fmt(.hex, {pad='0', width=2})
+                esc = '\\x' + b.fmt(.hex, {pad: '0', width: 2})
             else r >= 0x80 and r <= 0x9f:
                 esc = '\\u{' + int(r).fmt(.hex) + '}'
         if esc |e|:
@@ -6024,17 +6024,17 @@ type StrSplit:
 --| ```
 fn (&str) split_once(sep str) -> ?StrSplit:
     if sep.len() == 0:
-        return StrSplit{before='', after=self.*}
+        return StrSplit{before: '', after: self.*}
     i := self.index(sep) ?else return none
-    return StrSplit{before=self[0..i], after=self[i + sep.len()..]}
+    return StrSplit{before: self[0..i], after: self[i + sep.len()..]}
 
 --| Splits at the last `sep`, as `split_once` does at the first: `'a.tar.gz'.split_once_last('.')` is `a.tar` and `gz`.
 --| This is like Rust's `rsplit_once`. An empty `sep` splits after the last byte.
 fn (&str) split_once_last(sep str) -> ?StrSplit:
     if sep.len() == 0:
-        return StrSplit{before=self.*, after=''}
+        return StrSplit{before: self.*, after: ''}
     i := self.last_index(sep) ?else return none
-    return StrSplit{before=self[0..i], after=self[i + sep.len()..]}
+    return StrSplit{before: self[0..i], after: self[i + sep.len()..]}
 
 --| Returns the rest of the `str` after `prefix`, or `none` when the `str` does not start with `prefix`. This is like
 --| Rust's `strip_prefix`. In contrast, `trim_left(prefix)` removes every repeat of `prefix` at the start, and returns
@@ -6238,8 +6238,8 @@ fn (scope &Vector[]) @slice(start int, end int) -> scope [&]T:
         panic('Invalid argument.')
     -- Not `*self[start]`, which is out of bounds for the empty slice at the end (`v[N..N]`).
     return {
-        base   = as ((as[Ptr[T]] self) + start),
-        length = end - start,
+        base: as ((as[Ptr[T]] self) + start),
+        length: end - start,
     }
 
 --| Whether the elements are equal in order (`Span.==`).
@@ -6369,8 +6369,8 @@ fn (scope &Vector[]) next(idx &int) -> scope ?T:
 #[unsafe]
 fn (&Vector[]) as_ptr_span() -> PtrSpan[T]:
     return {
-        ptr = as[Ptr[T]] self,
-        length = N,
+        ptr: as[Ptr[T]] self,
+        length: N,
     }
 
 --| Unsafe pointer type.
@@ -6416,8 +6416,8 @@ fn @ref_addr(ref ^%T) -> int
 
 fn (Ptr[]) @slice(start int, end int) -> PtrSpan[T]:
     return {
-        ptr    = self + start,
-        length = end - start,
+        ptr: self + start,
+        length: end - start,
     }
 
 #[bind]
@@ -6459,7 +6459,7 @@ fn (Range) within(n int) -> Range:
         panic_oob(end)
     if end < self.start:
         panic('Invalid argument.')
-    return {start=self.start, end=end}
+    return {start: self.start, end: end}
 
 --| Returns every `k`th value of the range: `start`, `start + k`, `start + 2*k` and so on while the value is below
 --| `end`. Panics when `k` is below 1. In a `for` header, `(a..b).step_by(k)` also takes `..=`, `..>` and `..>=`. A
@@ -6469,7 +6469,7 @@ fn (Range) within(n int) -> Range:
 --|     print(i)    --> 0, 3, 6, 9
 --| ```
 fn (Range) step_by(k int) -> RangeStep:
-    return {start=self.start, end=self.end, step=@range_step(k)}
+    return {start: self.start, end: self.end, step: @range_step(k)}
 
 --| The values of a `Range` that are `step` apart, from `Range.step_by`.
 type RangeStep:
@@ -6638,25 +6638,25 @@ fn Future::await_all(futures [&]Future[%T]) -> []T:
 --| Returns a `Future[T]` that has a completed value.
 fn Future::complete(val %T) -> Future[T]:
     return {
-        inner = ^FutureValue[T]{
-            cont_head = NullId,
-            cont_tail = NullId,
-            completed = true,
-            shared_state = none,
-            tag = 0,
-            data = val,
+        inner: ^FutureValue[T]{
+            cont_head: NullId,
+            cont_tail: NullId,
+            completed: true,
+            shared_state: none,
+            tag: 0,
+            data: val,
         }
     }
     
 fn Future::@init(%T type) -> Future[T]:
     return {
-        inner = ^FutureValue[T]{
-            cont_head = NullId,
-            cont_tail = NullId,
-            shared_state = none,
-            completed = false,
-            tag = 0,
-            data = none,
+        inner: ^FutureValue[T]{
+            cont_head: NullId,
+            cont_tail: NullId,
+            shared_state: none,
+            completed: false,
+            tag: 0,
+            data: none,
         }
     }
 
@@ -6664,7 +6664,7 @@ type FutureResolver[T Any]:
     future_ Future[T]
 
 fn FutureResolver::new(%T type) -> FutureResolver[T]:
-    return {future_=Future(T)}
+    return {future_: Future(T)}
 
 fn (&FutureResolver[]) complete(val T):
     if self.future_.inner.completed:
@@ -6873,7 +6873,7 @@ fn @gen_next(gen Generator[%FnPtr]) -> ?(type.fn_ret(FnPtr))
 fn (^Generator[]) take(n int) -> GeneratorTake[FnPtr]:
     if n < 0:
         panic('Expected a count of 0 or more, found %{n}.')
-    return {gen=self, left=n}
+    return {gen: self, left: n}
 
 --| Resumes the generator until it ends and returns the values in a new slice. This does not return for a generator that
 --| never ends. Take the first values of such a generator with `take(n).collect()`.
@@ -7012,7 +7012,7 @@ fn @new_fiber(func funcptr_t[%Sig], args FnTuple[Sig]) -> Fiber:
     #if Sig.ret() != void:
         meta.error('The entry function of a fiber must return `void`.')
     args_size := type.size(FnTuple[Sig])
-    return Fiber{state=@start_fiber(@fiber_entry[Sig], func, args_size, move args)}
+    return Fiber{state: @start_fiber(@fiber_entry[Sig], func, args_size, move args)}
 
 #[bind]
 fn @start_fiber(entry funcptr_t[%EntrySig], func funcptr_t[%Sig], args_size int, args FnTuple[Sig]) -> Ptr[void]
@@ -7061,7 +7061,7 @@ type ScopeState:
 fn Scope::new() -> Scope:
     queue := @scope_queue_new()
     -- Inside a scope's thread, a scope above can cancel this scope. `run` looks for that as it does for a deadline.
-    return {queue = queue, state = ^ScopeState{err = none, taken = false, running = false, deadline = @scope_queue_stops(queue)}}
+    return {queue: queue, state: ^ScopeState{err: none, taken: false, running: false, deadline: @scope_queue_stops(queue)}}
 
 #[runs_script]
 fn (&&Scope) @deinit():
@@ -7207,7 +7207,7 @@ fn @scope_join(s &&Scope) -> !void:
     self.state.running = true
     -- Sets `running` back when `run` ends, even when the fiber that runs it is cancelled in the meantime. The locals of
     -- that fiber are destructed then, and a later `join` runs the fibers that are left.
-    _running := ScopeRunning{state = self.state}
+    _running := ScopeRunning{state: self.state}
     -- Whether the fibers were cancelled after an error.
     cancelled := false
     -- Whether a scope above cancelled the thread that runs this scope (mode 3 of `@scope_deadline_due`).
@@ -7393,7 +7393,7 @@ fn @start_scope_thread(thread Thread, entry funcptr_t[%EntrySig], drop funcptr_t
 -- `run` cancels the fiber where it waits. The result goes to the future only: the owner's scope does not take it.
 #[runs_script]
 fn @scope_thread_entry[const Sig FuncSig](func funcptr_t[Sig], state Ptr[byte], args FnTuple[Sig]) -> Sig.ret():
-    out := ^ScopeThreadOut[Sig.ret()]{res = none}
+    out := ^ScopeThreadOut[Sig.ret()]{res: none}
     s := Scope.new()
     @scope_link_cancel(s.queue, state)
     s.state.deadline = true
@@ -7475,7 +7475,7 @@ fn (&BorrowMark_) @deinit():
     @borrow_pop(self.id)
 
 -fn @borrow_mark(addr int, size int, ex bool, local bool, what str, entry bool, unchecked bool) -> BorrowMark_:
-    return {id=@borrow_push(addr, size, ex, local, what, entry, unchecked)}
+    return {id: @borrow_push(addr, size, ex, local, what, entry, unchecked)}
 
 -- The words of a `^Dyn[T]`: the vtable and the object, whose header names its type.
 -type DynRef_:
@@ -7484,12 +7484,12 @@ fn (&BorrowMark_) @deinit():
 
 -- A call of a trait method borrows the object that `d` refers to.
 -fn @borrow_mark_dyn(d DynRef_, what str) -> BorrowMark_:
-    return {id=@borrow_push(d.obj, @dyn_size(d.obj), false, false, what, false, false)}
+    return {id: @borrow_push(d.obj, @dyn_size(d.obj), false, false, what, false, false)}
 
 -- Held while a map looks for an entry with a `hash` or `==` of the program. The marks with `entry` hold during that
 -- time.
 -fn @mark_map_scan() -> BorrowMark_:
-    return {id=@borrow_push(0, 0, false, false, '', false, false)}
+    return {id: @borrow_push(0, 0, false, false, '', false, false)}
 
 -- Duration. The type belongs to `time` and is kept here so that a module that does not load `time` can take a duration,
 -- as `os.Trap.wait` does. Loading `time` would add 1.6 ms to the start of a script that uses `os`. The functions that
@@ -7522,7 +7522,7 @@ fn (&Duration) _nsec() -> int:
         panic('The nanoseconds of a duration are 0 to 999999999, not %{nsec}.')
     if sec < -DurMaxSec or sec > DurMaxSec or (sec == DurMaxSec and nsec > 0):
         panic('The duration is out of range.')
-    return {sec=sec, nsec=nsec}
+    return {sec: sec, nsec: nsec}
 
 -fn dur_abs_int(a int) -> int:
     if a < 0:
@@ -7580,7 +7580,7 @@ fn (&Duration) `-`(o Duration) -> Duration:
 
 fn (&Duration) `*`(n int) -> Duration:
     if n == 0:
-        return {sec=0, nsec=0}
+        return {sec: 0, nsec: 0}
     -- `-n` of the least `int` is not an `int`. Half of it is, and doubling the half is exact.
     if n == -9223372036854775807 - 1:
         return (self.* * (n / 2)) * 2
@@ -7621,7 +7621,7 @@ fn (&Duration) round(m Duration) -> Duration:
     r := dur_mod_(a, m)
     res := a - r
     if r >= m - r:
-        longest := Duration{sec=DurMaxSec, nsec=0}
+        longest := Duration{sec: DurMaxSec, nsec: 0}
         if res > longest - m:
             res = longest
         else:
@@ -7644,7 +7644,7 @@ fn (&Duration) round(m Duration) -> Duration:
             r = r - t
         if k == 0:
             return r
-        t = Duration{sec=t.sec / 2, nsec=t.sec % 2 * 500000000 + t.nsec / 2}
+        t = Duration{sec: t.sec / 2, nsec: t.sec % 2 * 500000000 + t.nsec / 2}
         k -= 1
 
 --| Returns the duration as text that `time.parse_duration` reads back. This is the text of `format()`, and `print(x)`

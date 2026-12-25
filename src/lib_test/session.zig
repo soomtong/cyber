@@ -35,7 +35,7 @@ test "The VM owns what main returns and releases it." {
         \\  name str
         \\  count ^int
         \\fn main() -> !?Pair:
-        \\  return Pair{name = 'pair' + '-padding-padding-padding-padding-padding', count = ^3}
+        \\  return Pair{name: 'pair' + '-padding-padding-padding-padding-padding', count: ^3}
     , &res));
     C.vm_release_result(vm);
     // Nothing left to release.
@@ -121,7 +121,7 @@ test "Evals after a failed first compile." {
     try zt.eq(C.ErrorCompile, C.vm_evalx(vm5, "repl", "fn broken() -> int:\n  return nope\ntype P:\n  a int", config, &res));
     try zt.eq(C.Success, C.vm_evalx(vm5, "repl", "use test\ntest.eq(6, x + ok())", config, &res));
     try zt.eq(C.ErrorCompile, C.vm_evalx(vm5, "repl", "_ = broken()", config, &res));
-    try zt.eq(C.ErrorCompile, C.vm_evalx(vm5, "repl", "_ = P{a=1}", config, &res));
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm5, "repl", "_ = P{a: 1}", config, &res));
     try zt.eq(C.Success, C.vm_evalx(vm5, "repl", "use test\ntest.eq(6, x + ok())", config, &res));
 }
 
@@ -256,15 +256,15 @@ test "cl_vm_validate checks against the session without resetting it." {
     try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use test\ntest.eq(5, x)", config, &res));
 
     // Declarations of a validated source are not kept: the next eval neither sees them nor fails on them.
-    try zt.eq(C.Success, C.vm_validate(vm, "fn v() -> int:\n  return 1\ntype Q:\n  a int\ny := 7\n_ = v() + Q{a=1}.a + y"));
+    try zt.eq(C.Success, C.vm_validate(vm, "fn v() -> int:\n  return 1\ntype Q:\n  a int\ny := 7\n_ = v() + Q{a: 1}.a + y"));
     try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "_ = v()", config, &res));
-    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "_ = Q{a=1}", config, &res));
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "_ = Q{a: 1}", config, &res));
     try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "_ = y", config, &res));
     try zt.eq(C.Success, C.vm_evalx(vm, "repl", "fn v() -> int:\n  return 2\ntype Q:\n  a int\ny := 8", config, &res));
-    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use test\ntest.eq(15, x + v() + Q{a=0}.a + y)", config, &res));
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use test\ntest.eq(15, x + v() + Q{a: 0}.a + y)", config, &res));
 
     // Declarations from earlier evals are still visible to a validate.
-    try zt.eq(C.Success, C.vm_validate(vm, "_ = v() + Q{a=x}.a + y"));
+    try zt.eq(C.Success, C.vm_validate(vm, "_ = v() + Q{a: x}.a + y"));
     try zt.eq(C.ErrorCompile, C.vm_validate(vm, "_ = v(1)"));
 
     // A validate on a fresh VM, then evals.
@@ -460,7 +460,7 @@ test "persist_main keeps main locals across evals." {
         \\  return if (n == 0) 0 else 1 + depth(n - 1)
         \\x := 5
         \\s := 'abcdefghijklmnopqrstuvwxyz' + '0123456789'
-        \\p := P{n=1, name=s + '!'}
+        \\p := P{n: 1, name: s + '!'}
         \\-- Grows the stack after the locals were declared.
         \\_ = depth(20000)
     , config, &res));
@@ -530,7 +530,7 @@ test "persist_main: a top level local moves with `move` only, and a moved one is
         \\fn long(n int) -> str:
         \\    return 'abcdefghijklmnopqrstuvwxyz' + str(n)
         \\a := Array[str]{long(1), long(2)}
-        \\bx := Box{xs=Array[str]{long(3)}, n=1}
+        \\bx := Box{xs: Array[str]{long(3)}, n: 1}
     , config, &res));
 
     // No implicit move of a top level local: as an argument, as an initializer, from a branch, of a member.
@@ -669,7 +669,7 @@ test "A compile that fails leaves no state that the next compile trips on." {
         \\    a int
         \\fn f() -> int:
         \\    return nope
-        \\ps := []P{P{a=1}}
+        \\ps := []P{P{a: 1}}
         \\o := ?[]str(none)
         \\_ = f()
         ,
@@ -703,7 +703,7 @@ test "A compile that fails leaves no state that the next compile trips on." {
         \\test.eq(o == none, true)
         \\type P:
         \\    a int
-        \\ps := []P{P{a=1}}
+        \\ps := []P{P{a: 1}}
         \\test.eq(ps[0].a, 1)
         ,
         \\use test
@@ -821,7 +821,7 @@ test "A carried template instance that does not compile is dropped without compi
         try zt.eq(C.Success, C.vm_evalx(vm, "main",
             \\use test
             \\use mymod
-            \\counts := Map[str, int]{a=1}
+            \\counts := Map[str, int]{a: 1}
             \\test.eq(mymod.two() + counts['a'], 3)
         , config, &res));
         try zt.eq(1, S.loads);
@@ -939,7 +939,7 @@ test "persist_main: the capture error suggests the borrow for a function only." 
     var config = C.defaultEvalConfig();
     config.persist_main = true;
     var res: C.EvalResult = undefined;
-    try zt.eq(C.Success, C.vm_evalx(vm, "main", "names := []str{'a', 'b'}\ncounts := Map[str, int]{a=1, b=2}", config, &res));
+    try zt.eq(C.Success, C.vm_evalx(vm, "main", "names := []str{'a', 'b'}\ncounts := Map[str, int]{a: 1, b: 2}", config, &res));
     try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "main", "names.sort(|a, b| counts[a] > counts[b])", config, &res));
     {
         const summary = C.vm_compile_error_summary(vm);
@@ -949,7 +949,7 @@ test "persist_main: the capture error suggests the borrow for a function only." 
     // Inside a function the borrow works, and the hint says so.
     try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "main",
         \\fn f():
-        \\    m := Map[str, int]{a=1, b=2}
+        \\    m := Map[str, int]{a: 1, b: 2}
         \\    xs := []str{'a', 'b'}
         \\    xs.sort(|a, b| m[a] > m[b])
     , config, &res));
@@ -959,7 +959,7 @@ test "persist_main: the capture error suggests the borrow for a function only." 
         try zt.expect(std.mem.indexOf(u8, summary, "Declare it with `^T`, or borrow it before the lambda (`b := &m`)") != null);
     }
     try zt.eq(C.Success, C.vm_evalx(vm, "main",
-        \\rc := ^Map[str, int]{a=1, b=2}
+        \\rc := ^Map[str, int]{a: 1, b: 2}
         \\names.sort(|a, b| rc[a] > rc[b])
         \\if names[0] != 'b': panic('sort')
     , config, &res));
@@ -1083,8 +1083,8 @@ test "A body of a template instance that failed does not break the next compile.
         \\    return self.get()
     ;
     const bad = [_][]const u8{
-        "w := Wrap[Array[int]]{b=Box[Array[int]]{v=Array[int]{1}}}\n_ = w.get2()",
-        "fn f():\n  w := Wrap[Array[int]]{b=Box[Array[int]]{v=Array[int]{1}}}\n  _ = w.get2()\nf()",
+        "w := Wrap[Array[int]]{b: Box[Array[int]]{v: Array[int]{1}}}\n_ = w.get2()",
+        "fn f():\n  w := Wrap[Array[int]]{b: Box[Array[int]]{v: Array[int]{1}}}\n  _ = w.get2()\nf()",
     };
     for (bad) |src| {
         for ([_]bool{ true, false }) |validate| {
@@ -1113,9 +1113,9 @@ test "A body of a template instance that failed does not break the next compile.
                 try zt.eq(C.Success, C.vm_evalx(vm, "repl", "test.eq(1, 1)", config, &res));
             }
             // Only that body failed. The instances are still good.
-            try zt.eq(C.Success, C.vm_evalx(vm, "repl", "bx := Box[Array[int]]{v=Array[int]{1}}\ntest.eq(1, bx.size())", config, &res));
+            try zt.eq(C.Success, C.vm_evalx(vm, "repl", "bx := Box[Array[int]]{v: Array[int]{1}}\ntest.eq(1, bx.size())", config, &res));
             try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "_ = bx.dup()", config, &res));
-            try zt.eq(C.Success, C.vm_evalx(vm, "repl", "test.eq(1, bx.size())\nbi := Box[int]{v=3}\ntest.eq(3, bi.dup())", config, &res));
+            try zt.eq(C.Success, C.vm_evalx(vm, "repl", "test.eq(1, bx.size())\nbi := Box[int]{v: 3}\ntest.eq(3, bi.dup())", config, &res));
         }
     }
 }
@@ -1181,7 +1181,7 @@ test "A function value of a body that failed does not break the next compile." {
         \\    return 1
     ;
     const box_first = [_][]const u8{
-        "bx := Box[Array[int]]{v=Array[int]{1}}\n_ = bx.dup()",
+        "bx := Box[Array[int]]{v: Array[int]{1}}\n_ = bx.dup()",
         "f := Box[Array[int]].dup",
     };
     for (box_first) |src| {
@@ -1208,7 +1208,7 @@ test "A function value of a body that failed does not break the next compile." {
                 try zt.expect(std.mem.indexOf(u8, summary, "return self.v") != null);
                 try zt.eq(C.Success, C.vm_validate(vm, "print(1)"));
             }
-            try zt.eq(C.Success, C.vm_evalx(vm, "repl", "sz := Box[Array[int]].size\nbi := Box[int]{v=3}\ntest.eq(3, bi.dup())", config, &res));
+            try zt.eq(C.Success, C.vm_evalx(vm, "repl", "sz := Box[Array[int]].size\nbi := Box[int]{v: 3}\ntest.eq(3, bi.dup())", config, &res));
         }
     }
 }
@@ -1288,15 +1288,15 @@ test "A later eval declares a method for a type of an earlier eval." {
         \\    return self.val.twice()
         \\fn dbl(x %T) -> float:
         \\    return x.twice()
-        \\v := V{x=2}
-        \\b := Box[V]{val=v}
+        \\v := V{x: 2}
+        \\b := Box[V]{val: v}
     , config, &res));
 
     const decl =
         \\fn (&V) twice() -> float:
         \\    return self.x * 2
         \\fn V::make() -> V:
-        \\    return V{x=1}
+        \\    return V{x: 1}
         \\use test
         \\test.eq(4.0, v.twice())
         \\test.eq(2.0, V.make().twice())
@@ -1372,7 +1372,7 @@ test "A later eval declares a method for a type of an earlier eval." {
     // The `@` methods that the resolution of the type has already read are refused, by the eval and by the validate.
     try zt.eq(C.ErrorCompile, C.vm_validate(vm, "fn (&V) @deinit():\n    pass"));
     try S.expectError(vm, "Cannot declare `@deinit` for `V` after the input that declares `V`.");
-    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "fn (&V) @copy() -> V:\n    return V{x=0}", config, &res));
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "fn (&V) @copy() -> V:\n    return V{x: 0}", config, &res));
     try S.expectError(vm, "Cannot declare `@copy` for `V` after the input that declares `V`.");
 
     // F-202. The main chunks of a session are one module under any uri: a validate (`main`) and an eval under

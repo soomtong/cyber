@@ -52,7 +52,6 @@
 - 예제는 `task test:behavior FILTER=<이름>.cy`로 확인한다. `Compile.`에 든 그 예제도 함께 컴파일하고,
   `FILTER=Compile.`은 전부 컴파일한다. 통과한 실행에도 붙는 `failed command:` 줄은 Zig 0.17.1 빌드 러너의 버그다.
   rc=0이면 통과다(`docs/build.md`).
-- `cyber fmt <파일>`은 구조체 리터럴을 `name = 'x'`로 바꾸므로 예제에 돌리지 않는다.
 - `random`이 같은 시드에 같은 수열을 내는 것은 매뉴얼의 약속이다. `src/std/random.zig`의 알고리즘을 바꾸면
   `src/test/modules/random.cy`의 기준값이 깨진다. 그래도 바꾼다면 릴리스 노트의 호환성 절에 적는다.
 

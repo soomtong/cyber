@@ -46,8 +46,8 @@ test "fmt: spacing between tokens." {
 
 test "fmt: `=` of a literal field has a space on each side, `=` of an attribute is kept as written." {
     try eqFormat(
-        \\a := Vec2{x = 1, y = 2}
-        \\b := foo({x = a.x * 2, inner = Vec2{x = 1, y = 2}}, [2]int{1, 2})
+        \\a := Vec2{x: 1, y: 2}
+        \\b := foo({x: a.x * 2, inner: Vec2{x: 1, y: 2}}, [2]int{1, 2})
         \\foo(1, name: 2)
         \\#[extern='puts']
         \\fn puts(s Ptr[byte]) -> int
@@ -55,8 +55,8 @@ test "fmt: `=` of a literal field has a space on each side, `=` of an attribute 
         \\fn copy(a T) -> T
         \\
     ,
-        \\a := Vec2{x=1,y  =  2}
-        \\b := foo({x=a.x*2, inner= Vec2{x =1, y=2}}, [2]int{1, 2})
+        \\a := Vec2{x: 1,y: 2}
+        \\b := foo({x: a.x*2, inner: Vec2{x: 1, y: 2}}, [2]int{1, 2})
         \\foo(1,name:2)
         \\#[extern='puts']
         \\fn puts(s Ptr[byte])->int
@@ -206,14 +206,14 @@ test "fmt: lines inside brackets follow the line that opened the bracket." {
 test "fmt: a line after a nested block does not join the block." {
     // The last line continues the call. At the indentation of `return 1` it would parse as a statement of the lambda.
     try eqFormat(
-        \\x := foo(a, {f = fn():
+        \\x := foo(a, {f: fn():
         \\    return 1
-        \\        , g = 2})
+        \\        , g: 2})
         \\
     ,
-        \\x := foo(a, {f = fn():
+        \\x := foo(a, {f: fn():
         \\  return 1
-        \\      , g = 2})
+        \\      , g: 2})
         \\
     );
 }

@@ -3,7 +3,7 @@ type K:
     id int
 global armed int = 0
 fn k(id int) -> K:
-    return K{id=id}
+    return K{id: id}
 type V:
     n int
 type R:
@@ -15,11 +15,11 @@ fn (&&V) @deinit():
     if armed == 1:
         armed = 0
         gr.?.m = {}
-h := ^R{m={}}
+h := ^R{m: {}}
 gr = h
-h.m[k(1)] = V{n=1}
+h.m[k(1)] = V{n: 1}
 armed = 1
-h.m.get_or_put(k(1), V{n=2}).n += 5
+h.m.get_or_put(k(1), V{n: 2}).n += 5
 
 --cytest: panic
 --panic: Cannot change `gr.?.m` while a call or a loop up the stack borrows `h.m`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
@@ -38,5 +38,5 @@ h.m.get_or_put(k(1), V{n=2}).n += 5
 --        return self.base.get_or_put(key, move val)
 --               ^
 --@MainPath():22:1 main:
---h.m.get_or_put(k(1), V{n=2}).n += 5
+--h.m.get_or_put(k(1), V{n: 2}).n += 5
 --^

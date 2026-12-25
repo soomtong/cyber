@@ -3,10 +3,10 @@ use t 'test'
 type Node:
     value int
 
-global snode ^Node = ^Node{value=123}
+global snode ^Node = ^Node{value: 123}
 
 -- Initialize.
-n1 := ^Node{value=123}
+n1 := ^Node{value: 123}
 
 -- Access member.
 t.eq(n1.value, 123)
@@ -17,14 +17,14 @@ t.eq_type(Node, type.of(dn))
 t.eq(dn.value, 123)
 
 -- -- Initialize, infer type.
--- left ^Node := {value=123}
+-- left ^Node := {value: 123}
 -- t.eq(left.value, 123)
 
 type NodeHeap:
     n ^Node
 
 -- Init with heap value.
-n3 := ^NodeHeap{n=^Node{value=123}}
+n3 := ^NodeHeap{n: ^Node{value: 123}}
 t.eq(n3.n.value, 123)
 
 -- Get field from declared static var.
@@ -34,22 +34,22 @@ f := fn() -> int:
 t.eq(f(), 123)
 
 -- Assign to object field.
-n1 = ^Node{value=123}
+n1 = ^Node{value: 123}
 n1.value = 234
 t.eq(n1.value, 234)
 
 -- Op assign to object field.
-nw := ^Node{value=123}
+nw := ^Node{value: 123}
 nw.value += 1
 t.eq(nw.value, 124)
 
 -- Assign to object field where the object comes from an expression.
-nodes := []^Node{ ^Node{value=123} }
+nodes := []^Node{ ^Node{value: 123} }
 nodes[0].value = 234
 t.eq(nodes[0].value, 234)
 
 -- Op assign to object field where the object comes from an expression.
-nodes = { ^Node{value=123} }
+nodes = { ^Node{value: 123} }
 nodes[0].value += 1
 t.eq(nodes[0].value, 124)
 
@@ -62,12 +62,12 @@ f2()
 t.eq(snode.value, 234)
 
 -- Set to field with heap value.
-n3 = ^NodeHeap{n=^Node{value=123}}
-n3.n = ^Node{value=234}
+n3 = ^NodeHeap{n: ^Node{value: 123}}
+n3.n = ^Node{value: 234}
 t.eq(n3.n.value, 234)
 
 -- To string returns struct's name. 
-n1 = ^Node{value=123}
+n1 = ^Node{value: 123}
 t.eq('^Node', to_print_string(n1))
 
 type W:
@@ -75,14 +75,14 @@ type W:
     b int
 
 -- Initialize fields with commas.
-w := ^W{a=1, b=2}
+w := ^W{a: 1, b: 2}
 t.eq(w.a, 1)
 t.eq(w.b, 2)
 
 -- Initialize fields with commas and newlines.
 w = ^W{
-  a = 1,
-  b = 2,
+  a: 1,
+  b: 2,
 }
 t.eq(w.a, 1)
 t.eq(w.b, 2)
@@ -94,7 +94,7 @@ type BigNode:
     c int
     d int
     e int
-n5 := ^BigNode{a=1, b=2, c=3, d=4, e=5}
+n5 := ^BigNode{a: 1, b: 2, c: 3, d: 4, e: 5}
 t.eq(n5.a, 1)
 t.eq(n5.b, 2)
 t.eq(n5.c, 3)
@@ -106,7 +106,7 @@ a := Object(^1)
 t.eq(1, a.downcast(^int).*)
 
 -- Downcast to struct type.
-a = Object(^Foo{a=123})
+a = Object(^Foo{a: 123})
 t.eq(123, a.downcast(^Foo).a)
 type Foo:
     a int

@@ -3,7 +3,7 @@
 type Scale[const F float]:
     v int
 
-s := Scale[1.5]{v=1}
+s := Scale[1.5]{v: 1}
 
 --cytest: error
 --CompileError: Unsupported `const` parameter type `float`. A `const` template parameter can be a type, an integer, a `bool`, an enum, an `EvalStr`, or a function symbol.

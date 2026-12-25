@@ -38,17 +38,17 @@ fn Node::getFn2(param int) -> int:
 fn Node::getFn3(param int, param2 int) -> int:
     return 123 + param - param2
 
-n := Node{value=123}
+n := Node{value: 123}
 
 -- Get.
 t.eq(n.get(), 123)
 
 -- Get with regular param.
-n = Node{value=123}
+n = Node{value: 123}
 t.eq(n.get2(321), 444)
 
 -- Get with many regular params.
-n = Node{value=123}
+n = Node{value: 123}
 t.eq(n.get3(321, 1), 443)
 
 -- Get, assign field to variable.
@@ -56,7 +56,7 @@ n.value = 123
 t.eq(n.get4(), 246)
 
 -- Get with closure.
-n2 := ^Node{value=123}
+n2 := ^Node{value: 123}
 t.eq(n2.get5(), 123)
 
 -- Set.
@@ -82,7 +82,7 @@ t.eq(Node.getFn2(321), 444)
 t.eq(Node.getFn3(321, 1), 443)
 
 -- Static variable method call.
-global sn Node = Node{value=123}
+global sn Node = Node{value: 123}
 sn.set()
 t.eq(sn.get(), 1)
 

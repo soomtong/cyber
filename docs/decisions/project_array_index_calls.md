@@ -80,7 +80,7 @@ ms(Lua 16 ms), heap이 47 → 39 ms(Lua 28.5 ms)이고, fib는 33 ms로 변화�
 
 ## 포인터 역참조의 주소 (2026-11-04)
 
-재현은 Debug(trace 켜짐) CLI로 `m := Map[str, int]{a=123}` 한 줄이면 된다. ReleaseSafe CLI는 trace가 꺼져 있어 헤더
+재현은 Debug(trace 켜짐) CLI로 `m := Map[str, int]{a: 123}` 한 줄이면 된다. ReleaseSafe CLI는 trace가 꺼져 있어 헤더
 검사가 없을 뿐, 같은 코드가 돈다. 덤프를 비교하니 인라인된 `Span.@index_addr`가 원소의 주소를 돌려주지 않았다.
 원소(`Pair[str, int]`, 32바이트)를 숨은 지역 변수 `_temp`에 `load_4w`로 복사하고, 그 임시의 주소를 돌려준 뒤 임시를
 `dtor_str`로 해제했다. retain 없는 복사를 해제하니 Map이 소유한 키 문자열이 풀려 헤더가 깨진다.

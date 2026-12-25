@@ -3,14 +3,14 @@ type Res:
     name str
 
 fn set(r &&^Res) -> int:
-    r.* = ^Res{name='b'}
+    r.* = ^Res{name: 'b'}
     return 1
 
 fn pick(scope r ^Res, k int) -> scope &str:
     return &r.name
 
 fn work():
-    r := ^Res{name='a'}
+    r := ^Res{name: 'a'}
     s := pick(r, set(&&r))
     print(s.*)
 work()

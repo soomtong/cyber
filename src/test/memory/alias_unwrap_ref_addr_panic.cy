@@ -4,7 +4,7 @@ type N:
     v int
     next ?^N
 
-n := ^N{v=1, next=^N{v=2, next=none}}
+n := ^N{v: 1, next: ^N{v: 2, next: none}}
 h2 := n
 nx := &n.next.?
 h2.next = none

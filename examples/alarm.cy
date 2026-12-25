@@ -27,7 +27,7 @@ fn parse_clock(text str) -> ?Clock:
         if part.len() == 0 or part.len() > 2:
             return none
         nums += int.parse(part) !else return none
-    clock := Clock{hour=nums[0], minute=nums[1], second=if (nums.len() == 3) nums[2] else 0}
+    clock := Clock{hour: nums[0], minute: nums[1], second: if (nums.len() == 3) nums[2] else 0}
     if clock.hour > 23 or clock.minute > 59 or clock.second > 59:
         return none
     return clock

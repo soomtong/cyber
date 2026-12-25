@@ -388,7 +388,7 @@ pub fn localDecl(c: *cy.Chunk, node: *ast.VarDecl) !void {
     }
     try sema_call.checkSliceInPlaceResult(c, right.type, node.right, null, true);
 
-    // A field read out of a temporary (`H{c={1, 2}}.c`) is checked like the temporary itself. `_` ends with the
+    // A field read out of a temporary (`H{c: {1, 2}}.c`) is checked like the temporary itself. `_` ends with the
     // statement, so it can hold a borrow of a temporary.
     if (right.type.info.borrow_only and node.name.type() != .void_lit and (right.resType == .value or right.resType == .value_field)) {
         if (right.recParentLocal()) |parent_local| {

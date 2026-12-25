@@ -18,7 +18,7 @@ fn dbl(x int) -> int:
     return x * 2
 
 fn swap(p Pair) -> Pair:
-    return {a=p.b, b=p.a}
+    return {a: p.b, b: p.a}
 
 fn even(x int) -> Fail!int:
     if x % 2 == 1:
@@ -38,11 +38,11 @@ test.eq(twice(pick(false), 3), 12)
 
 -- A struct result, and a result written to a field.
 fn swapped(f fn(Pair) -> Pair, a int, b int) -> Pair:
-    var p Pair = {a=0, b=0}
-    p = f({a=a, b=b})
-    var q Pair = {a=0, b=0}
+    var p Pair = {a: 0, b: 0}
+    p = f({a: a, b: b})
+    var q Pair = {a: 0, b: 0}
     q.a = f(p).a
-    return {a=p.a * 10 + p.b, b=q.a}
+    return {a: p.a * 10 + p.b, b: q.a}
 
 r := swapped(swap, 1, 2)
 test.eq(r.a, 21)

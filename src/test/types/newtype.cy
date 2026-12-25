@@ -99,6 +99,6 @@ test.eq((Small{1} + Small{2}).0, 3)
 type Secs(n float):
     with Ops[`+`]
 
-test.eq((Secs{n=1} + Secs{n=2}).n, 3.0)
+test.eq((Secs{n: 1} + Secs{n: 2}).n, 3.0)
 
 --cytest: pass

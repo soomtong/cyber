@@ -16,7 +16,7 @@ fn (&&S) add(v int) -> bool:
     return p == as[int] self.xs.ptr
 
 fn run():
-    s := S{xs=[]int{1, 2, 3}, n=0}
+    s := S{xs: []int{1, 2, 3}, n: 0}
     s.xs = s.xs.appended(4)
     s.xs = s.xs.appended(4)
     p := as[int] s.xs.ptr
@@ -34,7 +34,7 @@ fn run():
     test.eq(5, s.xs[7])
 
     -- A member of a member.
-    t := T{s=S{xs=[]int{1}, n=0}}
+    t := T{s: S{xs: []int{1}, n: 0}}
     t.s.xs = t.s.xs.appended(2)
     t.s.xs = t.s.xs.appended(2)
     q := as[int] t.s.xs.ptr

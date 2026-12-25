@@ -186,13 +186,13 @@ fn compile(grammar str, diag &&Diag) -> Error!Peg:
     if !str.is_utf8(grammar.span()):
         diag.msg = 'The grammar is not valid UTF-8.'
         return error.Syntax
-    b := Builder{src=grammar}
+    b := Builder{src: grammar}
     b.build() !else |err|:
         diag.msg = b.msg
         diag.pos = b.err_pos
         set_line_col(diag, grammar)
         return err
-    return Peg{prog=b.assemble(), names=b.names, strs=b.strs, exp_pc=b.exp_pc, exp_txt=b.exp_txt, src=grammar}
+    return Peg{prog: b.assemble(), names: b.names, strs: b.strs, exp_pc: b.exp_pc, exp_txt: b.exp_txt, src: grammar}
 
 -fn set_line_col(diag &&Diag, s str):
     line := 1
@@ -213,7 +213,7 @@ fn (&Peg) source() -> str:
     caps []int
 
 -fn new_run() -> Run:
-    return Run{out=[]int(OutLen, 0), caps=[]int(192, 0)}
+    return Run{out: []int(OutLen, 0), caps: []int(192, 0)}
 
 -- Runs the program. When the capture log does not fit in `r.caps`, `exec` returns the log in a bigger slice, which
 -- replaces `r.caps`.
@@ -446,7 +446,7 @@ fn (&Peg) split(s str) -> []str:
 -fn (&Peg) tree(s str, r &Run) -> Capture:
     start := r.out[OutStart]
     end := r.out[OutEnd]
-    var stack []Capture = {Capture{name='', start=start, end=end, text=s[start..end], kids={}}}
+    var stack []Capture = {Capture{name: '', start: start, end: end, text: s[start..end], kids: {}}}
     var kinds []int = {0}
     var auxs []int = {0}
     sp := 1
@@ -455,7 +455,7 @@ fn (&Peg) split(s str) -> []str:
         kind := r.caps[i * 3]
         pos := r.caps[i * 3 + 2]
         if kind != 0:
-            c := Capture{name='', start=pos, end=pos, text='', kids={}}
+            c := Capture{name: '', start: pos, end: pos, text: '', kids: {}}
             if kind == CapNamed:
                 c.name = self.names[r.caps[i * 3 + 1]]
             if sp < stack.len():
@@ -869,7 +869,7 @@ fn (&&Builder) join(kind int, items []int, from int) -> Error!int:
         self.kids.append(n)
         if self.nodes[n].depth > depth:
             depth = self.nodes[n].depth
-    return self.add(Node{kind=kind, a=start, b=items.len(), from=from, to=self.pos, depth=depth + 1})
+    return self.add(Node{kind: kind, a: start, b: items.len(), from: from, to: self.pos, depth: depth + 1})
 
 fn (&&Builder) parse_seq() -> Error!int:
     self.skip()
@@ -886,7 +886,7 @@ fn (&&Builder) parse_seq() -> Error!int:
             break
         items.append(self.parse_prefix()!)
     if items.len() == 0:
-        return self.add(Node{kind=NEmpty, from=from, to=from})
+        return self.add(Node{kind: NEmpty, from: from, to: from})
     if items.len() == 1:
         return items[0]
     return self.join(NSeq, items, from)
@@ -907,7 +907,7 @@ fn (&&Builder) parse_prefix() -> Error!int:
     kind := NAnd
     if c == '!':
         kind = NNot
-    return self.add(Node{kind=kind, a=child, from=from, to=self.pos, depth=self.nodes[child].depth + 1})
+    return self.add(Node{kind: kind, a: child, from: from, to: self.pos, depth: self.nodes[child].depth + 1})
 
 fn (&&Builder) parse_number(what str) -> Error!int:
     start := self.pos
@@ -926,7 +926,7 @@ fn (&&Builder) parse_number(what str) -> Error!int:
     return n
 
 fn (&&Builder) rep(child int, min int, max int, from int) -> Error!int:
-    return self.add(Node{kind=NRep, a=child, b=min, c=max, from=from, to=self.pos, depth=self.nodes[child].depth + 1})
+    return self.add(Node{kind: NRep, a: child, b: min, c: max, from: from, to: self.pos, depth: self.nodes[child].depth + 1})
 
 fn (&&Builder) parse_suffix() -> Error!int:
     from := self.pos
@@ -964,8 +964,8 @@ fn (&&Builder) parse_suffix() -> Error!int:
                 return self.fail_at(at, 'Only a string can follow `->`, as in `p -> \'text %1\'`. Functions, tables and capture numbers are not supported.')
             tmpl := self.parse_template()!
             self.strs.append(tmpl)
-            node = self.add(Node{kind=NCap, a=node, b=CapString, c=self.strs.len() - 1, from=from, to=self.pos,
-                depth=self.nodes[node].depth + 1})!
+            node = self.add(Node{kind: NCap, a: node, b: CapString, c: self.strs.len() - 1, from: from, to: self.pos,
+                depth: self.nodes[node].depth + 1})!
         else (c == '=' or c == '~') and self.peek_at(1) == '>':
             return self.fail('`%{str.init_rune(c)}>` calls a function, which is not supported. Check the capture after the match instead.')
         else c == '>' and self.peek_at(1) == '>':
@@ -1072,7 +1072,7 @@ fn (&&Builder) parse_literal() -> Error!Lit:
             continue
         self.lits.append(c)
         self.pos += 1
-    return Lit{a=start, b=self.lits.len() - start}
+    return Lit{a: start, b: self.lits.len() - start}
 
 -- Turns the bytes of `lit` into code points, for a literal `'..'i` that ignores case. `lit` must be the last literal in
 -- `lits`.
@@ -1087,7 +1087,7 @@ fn (&&Builder) fold_literal(lit Lit, from int) -> Error!int:
         cp := int(text.rune_at(i))
         self.lits.append(cp)
         i += rune_len(cp)
-    return self.add(Node{kind=NStr, a=lit.a, b=self.lits.len() - lit.a, c=1, from=from, to=self.pos})
+    return self.add(Node{kind: NStr, a: lit.a, b: self.lits.len() - lit.a, c: 1, from: from, to: self.pos})
 
 -- Adds a set of code point ranges to `sets` and returns its node.
 fn (&&Builder) set_node(ranges []int, negated bool, from int) -> Error!int:
@@ -1115,7 +1115,7 @@ fn (&&Builder) set_node(ranges []int, negated bool, from int) -> Error!int:
     self.sets.append(n)
     for ranges |v|:
         self.sets.append(v)
-    return self.add(Node{kind=NSet, a=off, from=from, to=self.pos})
+    return self.add(Node{kind: NSet, a: off, from: from, to: self.pos})
 
 -- Reads the letter of a `%x` class after the `%` and returns its ranges.
 fn (&&Builder) parse_percent(in_class bool) -> Error![]int:
@@ -1195,7 +1195,7 @@ fn (&&Builder) cap(child int, kind int, aux int, from int) -> Error!int:
     depth := 0
     if child >= 0:
         depth = self.nodes[child].depth + 1
-    return self.add(Node{kind=NCap, a=child, b=kind, c=aux, from=from, to=self.pos, depth=depth})
+    return self.add(Node{kind: NCap, a: child, b: kind, c: aux, from: from, to: self.pos, depth: depth})
 
 fn (&&Builder) parse_primary() -> Error!int:
     from := self.pos
@@ -1211,12 +1211,12 @@ fn (&&Builder) parse_primary() -> Error!int:
             if self.peek() == 'i' and !is_name_char(self.peek_at(1)):
                 self.pos += 1
                 return self.fold_literal(lit, from)
-            return self.add(Node{kind=NStr, a=lit.a, b=lit.b, from=from, to=self.pos})
+            return self.add(Node{kind: NStr, a: lit.a, b: lit.b, from: from, to: self.pos})
         case '[':
             return self.parse_class()
         case '.':
             self.pos += 1
-            return self.add(Node{kind=NAny, from=from, to=self.pos})
+            return self.add(Node{kind: NAny, from: from, to: self.pos})
         case '%':
             self.pos += 1
             self.negated = false
@@ -1227,7 +1227,7 @@ fn (&&Builder) parse_primary() -> Error!int:
             name := self.read_name()
             if name.len() == 0:
                 return self.fail_at(from, 'Expected the name of a capture after `=`, as in `=quote`.')
-            return self.add(Node{kind=NBackref, a=self.name_id(name), from=from, to=self.pos})
+            return self.add(Node{kind: NBackref, a: self.name_id(name), from: from, to: self.pos})
         case '<':
             return self.fail('Write the name of a rule without `<` and `>`.')
         case '{':
@@ -1236,7 +1236,7 @@ fn (&&Builder) parse_primary() -> Error!int:
             if is_name_start(c):
                 name := self.read_name()
                 self.calls.append(name)
-                return self.add(Node{kind=NCall, a=self.calls.len() - 1, from=from, to=self.pos})
+                return self.add(Node{kind: NCall, a: self.calls.len() - 1, from: from, to: self.pos})
             if c == '*' or c == '+' or c == '?' or c == '^':
                 return self.fail('The repetition %{show(c)} has nothing to repeat. Write `\'%{str.init_rune(c)}\'` to match the character.')
             if c == '\\':

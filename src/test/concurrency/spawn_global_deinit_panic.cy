@@ -8,10 +8,10 @@ fn (&Res) @deinit():
     log << 'drop'
 
 fn (&Res) @send(dst Thread) -> Res:
-    return Res{id=self.id * 10}
+    return Res{id: self.id * 10}
 
 fn make(n int) -> Res:
-    return Res{id=n}
+    return Res{id: n}
 
 f := spawn make(3)
 r := f.await()

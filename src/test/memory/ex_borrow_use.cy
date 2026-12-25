@@ -20,7 +20,7 @@ fn (&&Holder) push(n int):
 fn take(r &&Foo):
     r.xs.append(9)
 
-f := Foo{xs={1, 2, 3}}
+f := Foo{xs: {1, 2, 3}}
 begin:
     -- Copies of one borrow point to the same value.
     r := &&f
@@ -32,7 +32,7 @@ begin:
     test.eq(7, r.size())
 begin:
     -- A borrow read through a borrow container.
-    h := Holder{r=&&f}
+    h := Holder{r: &&f}
     h.push(1)
     h.r.grow()
     p := &&h
@@ -57,7 +57,7 @@ fn foo(r &&Foo):
         r.xs[0] = x
     test.eq(14 * 14, sum)
     r.xs = {1}
-    r.* = Foo{xs={5}}
+    r.* = Foo{xs: {5}}
 foo(&&f)
 test.eq(5, f.xs[0])
 
@@ -85,19 +85,19 @@ test.eq(7, c.*)
 type Pair:
     a int
     b int
-pr := Pair{a=1, b=2}
+pr := Pair{a: 1, b: 2}
 pa := &pr.a
 pr.a = 5
-pr = Pair{a=6, b=7}
+pr = Pair{a: 6, b: 7}
 test.eq(6, pa.*)
 
 -- A managed value can be assigned after the borrow ended.
-g := Foo{xs={1}}
+g := Foo{xs: {1}}
 begin:
     s := &g.xs[0]
     test.eq(1, s.*)
 g.xs = {7}
-g = Foo{xs={8}}
+g = Foo{xs: {8}}
 test.eq(8, g.xs[0])
 
 -- A borrow assigned to `_` ends with its statement.
@@ -109,7 +109,7 @@ fn build(r &&Foo):
     _ = r.add(1).add(2)
     _ = r.add(3)
     r.grow()
-bf := Foo{xs={}}
+bf := Foo{xs: {}}
 build(&&bf)
 test.eq(4, bf.xs.len())
 
@@ -125,7 +125,7 @@ fn (&&Reg) rename():
         self.name = 'y'
         self.names.append('z')
 
-reg := Reg{items={1, 2}, names={'a'}, name='a'}
+reg := Reg{items: {1, 2}, names: {'a'}, name: 'a'}
 begin:
     first := &reg.items[0]
     reg.name = 'b'

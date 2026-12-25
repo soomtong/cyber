@@ -29,14 +29,14 @@ fn got() -> str:
 
 -- A local of the same block, with branches that move another one.
 fn cond(flag int):
-    a := R{id=1}
-    b := R{id=2}
+    a := R{id: 1}
+    b := R{id: 2}
     if take(a) == flag:
         log += 'one '
     else flag == 2:
         _ = take(b)
     else flag == 3:
-        x := R{id=3}
+        x := R{id: 3}
         log += 'three '
     log += 'end '
 cond(1)
@@ -50,8 +50,8 @@ test.eq(got(), 't1 d1 d2 end ')
 
 -- The condition of a nested `if` statement moves a local of an outer block as a statement of the branch does.
 fn nestedCond(flag int):
-    a := R{id=4}
-    b := R{id=5}
+    a := R{id: 4}
+    b := R{id: 5}
     if flag < 3:
         if take(a) + take(b) == 8 + flag:
             log += 'in '
@@ -71,7 +71,7 @@ test.eq(got(), 'd4 d5 end ')
 
 -- In the `else` statements.
 fn elseCond(flag int):
-    a := R{id=6}
+    a := R{id: 6}
     if flag == 1:
         log += 'one '
     else:
@@ -85,7 +85,7 @@ test.eq(got(), 't6 d6 six end ')
 
 -- With `move`, and a branch that returns.
 fn explicit(flag int):
-    a := R{id=7}
+    a := R{id: 7}
     if take(move a) == flag:
         return
     log += 'end '
@@ -96,7 +96,7 @@ test.eq(got(), 't7 d7 end ')
 
 -- In the main block.
 log = ''
-m := R{id=8}
+m := R{id: 8}
 if take(m) == 8:
     log += 'eight '
 test.eq(log, 't8 d8 eight ')

@@ -82,7 +82,7 @@ fn (&Box) add_to(out &&[]str):
     out.append(self.arr)
     out += self.arr
 
-b := Box{arr=Array[str]{'x', 'y'}}
+b := Box{arr: Array[str]{'x', 'y'}}
 test.eq(b.joined(), 'x+y')
 out := []str{}
 b.add_to(&&out)

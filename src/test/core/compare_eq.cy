@@ -7,8 +7,8 @@ test.eq(true, 'foo' == 'foo')
 -- Reference equals.
 type S:
     value int
-s := ^S{value=123}
-a := ^S{value=123}
+s := ^S{value: 123}
+a := ^S{value: 123}
 test.eq(false, a == s)
 a = s
 test.eq(true, a == s)

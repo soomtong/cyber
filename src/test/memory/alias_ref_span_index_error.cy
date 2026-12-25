@@ -7,7 +7,7 @@ type H:
     es []E
 fn one(a &str):
     print(a.*)
-h := ^H{es={E{r=^N{xs={'a'}}}}}
+h := ^H{es: {E{r: ^N{xs: {'a'}}}}}
 i := 1
 one(&h.es[i - 1].r.xs.span()[0])
 

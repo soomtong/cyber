@@ -17,21 +17,21 @@ use time
 
 -- The statistics files of the registries, in the format of `delegated-*-extended-latest`.
 const Registries = [5]Source{
-    {name='afrinic', url='https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-latest'},
-    {name='apnic', url='https://ftp.apnic.net/stats/apnic/delegated-apnic-extended-latest'},
-    {name='arin', url='https://ftp.arin.net/pub/stats/arin/delegated-arin-extended-latest'},
-    {name='lacnic', url='https://ftp.lacnic.net/pub/stats/lacnic/delegated-lacnic-extended-latest'},
-    {name='ripencc', url='https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest'},
+    {name: 'afrinic', url: 'https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-latest'},
+    {name: 'apnic', url: 'https://ftp.apnic.net/stats/apnic/delegated-apnic-extended-latest'},
+    {name: 'arin', url: 'https://ftp.arin.net/pub/stats/arin/delegated-arin-extended-latest'},
+    {name: 'lacnic', url: 'https://ftp.lacnic.net/pub/stats/lacnic/delegated-lacnic-extended-latest'},
+    {name: 'ripencc', url: 'https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest'},
 }
 const MaxAge = time.hours(24 * 7)
 const Timeout = time.seconds(120)
 
 -- Networks that no registry gives out, by what they are for.
 const Special = [8]Use{
-    {prefix='10.0.0.0/8', name='private network'}, {prefix='172.16.0.0/12', name='private network'},
-    {prefix='192.168.0.0/16', name='private network'}, {prefix='127.0.0.0/8', name='this computer'},
-    {prefix='169.254.0.0/16', name='link-local'}, {prefix='::1/128', name='this computer'},
-    {prefix='fc00::/7', name='private network'}, {prefix='fe80::/10', name='link-local'},
+    {prefix: '10.0.0.0/8', name: 'private network'}, {prefix: '172.16.0.0/12', name: 'private network'},
+    {prefix: '192.168.0.0/16', name: 'private network'}, {prefix: '127.0.0.0/8', name: 'this computer'},
+    {prefix: '169.254.0.0/16', name: 'link-local'}, {prefix: '::1/128', name: 'this computer'},
+    {prefix: 'fc00::/7', name: 'private network'}, {prefix: 'fe80::/10', name: 'link-local'},
 }
 
 type Source:
@@ -57,7 +57,7 @@ type Table:
 fn special_networks() -> []Named:
     var res []Named = {}
     for Special |u|:
-        res += Named{prefix=net.parse_prefix(u.prefix).unwrap(), name=u.name}
+        res += Named{prefix: net.parse_prefix(u.prefix).unwrap(), name: u.name}
     return res
 
 -- A range of addresses that a registry gave out in a country.
@@ -86,7 +86,7 @@ fn parse_stats(registry str, text str) -> []Range:
             -- The size of an IPv6 range is the number of bits of its prefix.
             case 'ipv6' => (first.prefix(size) !else continue).last()
             else => continue
-        res += Range{first=first, last=last, country=f[1], registry=registry}
+        res += Range{first: first, last: last, country: f[1], registry: registry}
     return res
 
 -- A code of ISO 3166, two capital letters. The files come from the network: anything else, which could move the
@@ -113,7 +113,7 @@ fn join_neighbors(ranges []Range) -> []Range:
 fn download(sources [&]Source) -> ![]Range:
     var tasks []Future[http.Error!http.Response] = {}
     for sources |s|:
-        tasks += spawn http.get(s.url, {timeout=Timeout})
+        tasks += spawn http.get(s.url, {timeout: Timeout})
     var all []Range = {}
     for 0..sources.len() |i|:
         res := tasks[i].await()!
@@ -143,7 +143,7 @@ fn load(path str) -> ![]Range:
         f := line.split(' ')
         if f.len() != 4:
             continue
-        res += Range{first=net.parse_ip(f[0])!, last=net.parse_ip(f[1])!, country=f[2], registry=f[3]}
+        res += Range{first: net.parse_ip(f[0])!, last: net.parse_ip(f[1])!, country: f[2], registry: f[3]}
     return res
 
 -- The ranges from the cache in `dir`. They are downloaded first when the cache is missing, old or broken, or when
@@ -245,12 +245,12 @@ fn demo() -> !void:
     l := net.listen('127.0.0.1', 0)!
     base := 'http://127.0.0.1:%{l.port()}'
     server := spawn serve(move l, move files, 2)
-    sources := []Source{{name='east', url=base + '/east'}, {name='west', url=base + '/west'}}
+    sources := []Source{{name: 'east', url: base + '/east'}, {name: 'west', url: base + '/west'}}
     dir := os.make_temp_dir('ip_country')!
     found := ranges(dir, sources, true)
     server.await()!
     os.remove_dir_all(dir)!
-    table := Table{ranges=found!, special=special_networks()}
+    table := Table{ranges: found!, special: special_networks()}
     print('%{table.ranges.len()} ranges, joined where neighbors share a country.')
     for []str{'1.0.40.1', '193.0.10.9', '1.0.70.1', '2001:db8:42::1', '192.168.1.1'} |q|:
         _ = report(&table, q)
@@ -266,7 +266,7 @@ fn main() -> !void:
     found := ranges(base + '/cyber-ip-country', Registries[..], args.get('update') != none) !else |err|:
         eprint('Could not get the files of the registries: %{err}')
         os.exit(1)
-    table := Table{ranges=found, special=special_networks()}
+    table := Table{ranges: found, special: special_networks()}
     all := true
     for queries |q|:
         all = report(&table, q) and all

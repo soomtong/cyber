@@ -4,7 +4,7 @@ type Node:
 fn (scope &Node) name_ref() -> scope &str:
     return &self.name
 
-var n ?Node = Node{name='ab'}
+var n ?Node = Node{name: 'ab'}
 r := n?.name_ref()
 n = none
 print(r.?.*)

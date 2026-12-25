@@ -10,7 +10,7 @@ const MaxNumber = 1_000_000_000_000
 
 -- `n` with its digits in groups of three: 1,000,000.
 fn grouped(n int) -> str:
-    return n.fmt(.dec, {sep=','})
+    return n.fmt(.dec, {sep: ','})
 
 -- A prime that divides a number `power` times.
 type Factor:
@@ -36,10 +36,10 @@ fn prime_factors(n int) -> []Factor:
             rest /= d
             power += 1
         if power > 0:
-            factors += Factor{prime=d, power=power}
+            factors += Factor{prime: d, power: power}
         d += if (d == 2) 1 else 2
     if rest > 1:
-        factors += Factor{prime=rest, power=1}
+        factors += Factor{prime: rest, power: 1}
     return factors
 
 -- The number in `text`, or `none` after saying what is wrong with it.

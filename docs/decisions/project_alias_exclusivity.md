@@ -13,7 +13,7 @@
 두기(`sema_move.takeGlobal`)로 막혀 있었다.
 
 ```cy
-global g ^H = ^H{xs={'a', 'b'}}
+global g ^H = ^H{xs: {'a', 'b'}}
 fn bump():
     g.xs = {}
 h := g
@@ -131,7 +131,7 @@ Cyber의 `^T`는 Swift 클래스와, 전역 변수는 Swift 전역 변수와 같
 - 끝: 정적 검사가 그 borrow를 세는 주인 지역 변수(`parent_local`)를 열쇠로 한다(`AliasHold`). 문장마다 비어휘적 lifetime
   처리(`sema_stmt.endBorrowsAfter`) 뒤에 `endFreeHolds`가 돈다. 현재 블록의 표시 가운데, 주인을 빌린 지역
   변수(`active_borrows` · `active_ex_borrows` · `borrow_loans`)가 없어진 것을 소멸시킨다. 그래서 복사(`r2 := r`) ·
-  컨테이너(`W{p=r}`) · 대여도 정적 계수가 덮는다. 아니면 블록 끝의 지역 변수 정리가 지운다.
+  컨테이너(`W{p: r}`) · 대여도 정적 계수가 덮는다. 아니면 블록 끝의 지역 변수 정리가 지운다.
 - 바깥 블록의 지역 변수가 안쪽 블록에서 그런 borrow를 받으면(`if c: r = &a.*[1]`, `out = r`, `w.p = &a.*[0]`) 표시가
   먼저 끝나므로 컴파일 오류다(`checkHoldOutlives`). 경로를 다시 읽을 수 없어도(`&hs[0].xs[0]`) 컴파일 오류다.
 - 문구: 'Cannot change `b.*` while a local borrows `a.*[0]`, which shares its memory, because the borrow would point to
@@ -202,7 +202,7 @@ Cyber의 `^T`는 Swift 클래스와, 전역 변수는 Swift 전역 변수와 같
   보지 못한다(남은 구멍).
 - 기존 동작: `return hr.*`(`-> scope &H`)는 'Cannot tell which value the returned borrow points into.' 오류다.
 - Fable 리뷰(2026-12-09) 반영:
-  - 구조체에 담은 `^T` 복사(`It{w=self, cur=self.h}`)는 borrow가 아니다(`deepRef`의 `lent`).
+  - 구조체에 담은 `^T` 복사(`It{w: self, cur: self.h}`)는 borrow가 아니다(`deepRef`의 `lent`).
   - `scope` 매개변수를 복사한 borrow 지역 변수(`hr2 := hr`, 표시 없음)는 매개변수처럼 본다.
   - 따라갈 깊이(16)를 넘으면 오류다.
   - borrow 매개변수에 넘긴 `scope` 호출 결과(`take(first(&h), h)`)도 그 호출의 자리와 target을 표시한다.
@@ -262,14 +262,14 @@ Cyber의 `^T`는 Swift 클래스와, 전역 변수는 Swift 전역 변수와 같
   오탐을 피함).
 - 인자 순서: `scope` 호출 결과는 그 호출 때 만들어지고 뒤 인자가 그 뒤에 돈다. `&p` 인자 자체는 F-260대로 다른 인자 뒤에
   계산한다. 그래서 `noteCallOfCreated`가 인자마다 `laterIn`으로 그 안의 borrow 기록을 찾아 `later`면 컴파일 오류를 낸다.
-  - 찾는 기록은 `scope` 호출, 분기 값(`noteBranchResult`), 인자가 만드는 값 안의 `&p`(`P{p=&h.xs[0]}`)다.
+  - 찾는 기록은 `scope` 호출, 분기 값(`noteBranchResult`), 인자가 만드는 값 안의 `&p`(`P{p: &h.xs[0]}`)다.
   - 구조체 리터럴 · 옵션 · 필드 · `.*` · `.?`와, 주소를 얻으려 옮긴 숨은 지역 변수(`(if (c) opt_of(&h) else none).?`)의
     초기값까지 따라간다.
   - borrow를 담지 않는 값(`xs.insert(xs[0], bump())`의 `xs[0]`)은 이미 읽었으니 보지 않는다. `&p` 인자의 경로는 그 안의
     호출만 본다(전역 변수를 take한 숨은 지역 변수는 값 자체).
   - callee가 builtin이어도 받은 borrow를 읽으므로 같다.
 - 바깥 `?&T` 지역 변수: `checkHoldOutlives`가 출처 지역 변수를 `sourceLocal` 하나로 찾아, `?&T`의 `.init`(옵션 생성)이나
-  구조체 리터럴에 든 지역 변수를 못 봤다. 이제 `sourceLocals`가 `.init` 인자까지 내려간다. 캡처를 담는 `w = W{p=r}`도
+  구조체 리터럴에 든 지역 변수를 못 봤다. 이제 `sourceLocals`가 `.init` 인자까지 내려간다. 캡처를 담는 `w = W{p: r}`도
   같다. 분기 값(`out = if (c) r else r`)은 숨은 지역 변수에서 읽힌다. 그래서 문장의 분기가 준 출처 지역
   변수(`Chunk.alias_branch_srcs`, `joinBranchOwner`가 적음)를 모두 본다.
 - 분기 격리(기존 오탐): 한 분기의 스크립트 호출이 다른 분기의 borrow에 `later`를 켜
@@ -284,7 +284,7 @@ Cyber의 `^T`는 Swift 클래스와, 전역 변수는 Swift 전역 변수와 같
   F-260의 늦은 계산을 받지 못해 같은 구멍이었다. 이제 분기 식이 끝날 때 결과 읽기를 `call_only` · `branch_result`로
   적는다(`noteBranchResult`).
   - `branch_result`는 `checkNoLaterCall`의 AND에서 뺀다. 넣으면 분기 안에서 켜진 `later`를 늦게 만든 기록이 지우는
-    회귀가 있었다(`w := if (c) P{p=&h.xs[0], k=grow(h2)} else ...`).
+    회귀가 있었다(`w := if (c) P{p: &h.xs[0], k: grow(h2)} else ...`).
   - `!else |e|:` 블록(`semaUnwrapResElse`)은 결과 식 시작을 몰라 빠졌다(남은 꼴).
 - 보수적인 것(기존 `&p` 규칙과 같음): 뒤쪽 인자나 같은 문장 뒤쪽 호출이 스크립트 함수면, 빌린 자리를 바꾸지 않아도
   오류다. `cmp(first_of(&h), first_of(&h2))`, `take(first_of(&h), pure(1))`도 거절된다(HEAD에서는 통과, 깨지는 변경).
@@ -324,10 +324,10 @@ Cyber의 `^T`는 Swift 클래스와, 전역 변수는 Swift 전역 변수와 같
   - 소유하지 않는 값의 옵션(`?fn() -> int`)은 대입이 `checkWrite`를 부르지 않아 `&m.cb.?` 뒤 `h2.cb = none`이 VM null
     크래시를 냈다. 이제 zero union 옵션은 managed가 아니어도 필드 · 전역 변수 · `p.* =` 대입에서
     검사한다(`sema_assign.checkUnmanagedWrite`, 오른쪽을 숨은 지역 변수에 먼저 담음).
-  - N-17의 남은 꼴: 변환을 지역 변수나 필드에 담으면(`var r &M = m`, `W{p=m}`) `collectPlaces`가 `bitcast`를 몰랐다.
+  - N-17의 남은 꼴: 변환을 지역 변수나 필드에 담으면(`var r &M = m`, `W{p: m}`) `collectPlaces`가 `bitcast`를 몰랐다.
     이제 안의 `^` 대상을 자리로 준다.
   - `refAnchored`에 `unwrap_nz` 분기를 더했다(일관성).
-  - 남긴 기존 구멍(findings N-18): borrow를 감싼 값을 값 매개변수로 넘기면(`usew(W{p=&m.*})`, `usem(&m.*)` for `n ?&M`)
+  - 남긴 기존 구멍(findings N-18): borrow를 감싼 값을 값 매개변수로 넘기면(`usew(W{p: &m.*})`, `usem(&m.*)` for `n ?&M`)
     호출 동안 표시가 없다. `markCallArgs`의 값 매개변수 분기가 `scopeReceiver`만 보기 때문이다.
 - 테스트: `borrow_unwrap_ref_addr`, `borrow_unwrap_ref_addr_none_panic`, `alias_unwrap_ref_addr_panic`,
   `alias_unwrap_global_panic`, `alias_unwrap_fn_option_panic`, `alias_ref_conv_arg_panic`, `alias_ref_conv_local_panic`,
@@ -335,18 +335,18 @@ Cyber의 `^T`는 Swift 클래스와, 전역 변수는 Swift 전역 변수와 같
 
 ## 값 인자에 감싼 빌림 (2026-12-10, findings N-18)
 
-- 문제: `markCallArgs`의 값 매개변수 분기가 `scope` 호출 결과만 표시했다. 그래서 구조체 리터럴(`usew(W{p=&m.*})`), 그
-  안의 `^` 변환(`W{p=m}`), 옵션 매개변수(`n ?&M`에 `&m.*`)로 넘긴 borrow는 호출 동안 표시가 없었다. 호출 안에서 전역
+- 문제: `markCallArgs`의 값 매개변수 분기가 `scope` 호출 결과만 표시했다. 그래서 구조체 리터럴(`usew(W{p: &m.*})`), 그
+  안의 `^` 변환(`W{p: m}`), 옵션 매개변수(`n ?&M`에 `&m.*`)로 넘긴 borrow는 호출 동안 표시가 없었다. 호출 안에서 전역
   변수로 그 자리를 바꾸면 해제된 `str`을 읽었다.
 - 결정: `sema_alias.wrappedPlaces`가 값 인자의 `.init` · `init_case` · `lift`를 평가 순서대로 걸어 `&p`, borrow로의 `^`
   변환, `scope` 호출의 자리를 모으고, 호출 동안 표시한다(`call_marks`). 실행 코드를 부를 수 없는 호출이면 건너뛴다.
 - 표시는 마지막 `^`를 숨은 지역 변수에 먼저 읽는다(`holdPointer`). 값 안에서 그보다 앞선 부분이
-  호출이면(`W2{k=swap(), p=&h.m.*}`) 읽는 순서가 바뀐다. 그러면 결과가 달라지거나(`&p`) 표시와 인자가 다른 객체를
+  호출이면(`W2{k: swap(), p: &h.m.*}`) 읽는 순서가 바뀐다. 그러면 결과가 달라지거나(`&p`) 표시와 인자가 다른 객체를
   본다(변환). 이 꼴은 컴파일 오류 '`h.m.*` borrows a place behind a reference, but an earlier call in the same argument
   could change that reference. ...'다. 지역 변수의 `^`(`&m.*`)는 숨은 지역 변수가 필요 없어 괜찮다.
-- 변환의 `^`가 호출 결과면(`W{p=getg()}`) 그 `^`를 숨은 지역 변수에 담고 인자가 그것을 읽는다(전에는 `plainPath`가
+- 변환의 `^`가 호출 결과면(`W{p: getg()}`) 그 `^`를 숨은 지역 변수에 담고 인자가 그것을 읽는다(전에는 `plainPath`가
   아니면 조용히 버림).
-- 분기 식 값을 인자로 넘기면(`usew(if (c) W{p=&m.*} else ...)`, `usem(if (c) &m.* else &m.*)`) 어느 분기가 돌았는지 몰라
+- 분기 식 값을 인자로 넘기면(`usew(if (c) W{p: &m.*} else ...)`, `usem(if (c) &m.* else &m.*)`) 어느 분기가 돌았는지 몰라
   표시할 수 없다. 분기가 `^` 너머 자리를 빌렸으면 컴파일 오류 'An argument borrows `m.*` behind a reference through an
   `if` or `switch` expression, `?else` or `!else`. ...'다. 지역 변수에 먼저 담으면 지역 변수의 표시(`keptPlaces`)가
   맡는다.
@@ -360,31 +360,31 @@ Cyber의 `^T`는 Swift 클래스와, 전역 변수는 Swift 전역 변수와 같
 
 ## 임시 값 필드 인자와 호출 결과 `^` 변환 (2026-12-10, findings N-19)
 
-- 임시 값 필드: `usem(W{p=&m.*}.p)`처럼 구조체 리터럴에서 읽은 필드를 넘기면 borrow 분기(`address_of` · 포인터 · `scope`
+- 임시 값 필드: `usem(W{p: &m.*}.p)`처럼 구조체 리터럴에서 읽은 필드를 넘기면 borrow 분기(`address_of` · 포인터 · `scope`
   호출)에 걸리지 않아 표시가 없었다. 이제 `sema_alias.tempFieldSlot`이 필드 읽기를 따라 리터럴의 그 필드 값 자리로 가고,
   `wrappedPlaces`가 그 값만 걷는다(다른 필드의 borrow는 표시하지 않는다). 앞 필드가 실행 코드를 부를 수 있으면
   `after_call`이다(N-18의 규칙).
 - 메모리를 가진 리터럴은 `semaManage`가 숨은 `_temp` 지역 변수에 먼저 담는다. 필드는 그 변수의
   초기값(`declare_local.init`)을 따라간다(`hiddenLocalDecl`).
-  - 거기서 `holdPointer`가 필요한 자리(`&h.m.*`, `W{p=h.m}`)는 컴파일 오류다. 숨은 지역 변수는 표시보다 먼저 선언되어 그
+  - 거기서 `holdPointer`가 필요한 자리(`&h.m.*`, `W{p: h.m}`)는 컴파일 오류다. 숨은 지역 변수는 표시보다 먼저 선언되어 그
     초기값이 뒤에 선언되는 `_ref`를 읽을 수 없다. 표시가 경로를 다시 읽으면 사이의 문장이 참조를 바꿀 수 있다.
   - 지역 변수의 `^`(`&m.*`)는 괜찮다.
 - 호출 결과 `^` 변환: `sema_lit`의 `^T` → `&T` 암묵 변환이 소유한 값(호출 결과)을 `bitcast`로 덮기만 하고 해제하지
   않았다(누수). 이제 `semaManage`로 문장 동안 숨은 지역 변수에 담고 borrow의 부모를 그 변수로 한다. `&getg().*`와 같은
   꼴이라, 지역 변수에 담으면 'Cannot assign to local ... shorter lifetime.'이다. 인자 자리는 그대로 된다.
 - 오탐: `noteCallOfCreated`는 인자 자체가 `&p` · 호출 · 지역 변수일 때만 `later`를 지웠다. 그래서 구조체 리터럴 · 옵션 ·
-  임시 값 필드 안의 borrow는 그 호출이 표시하는데도 `later`로 남았다(`r := pick(W{p=&m.*})`). 이제 `clearWrapped`가
+  임시 값 필드 안의 borrow는 그 호출이 표시하는데도 `later`로 남았다(`r := pick(W{p: &m.*})`). 이제 `clearWrapped`가
   `wrappedPlaces`가 걷는 부분을 같이 지운다.
-- 오탐이 아니라고 본 것: `usex(X{p=&&m.*}, rd(W{p=&m.*}))`의 뒤 인자 오류. 리터럴 안의 borrow는 리터럴을 만들 때 잡히고
+- 오탐이 아니라고 본 것: `usex(X{p: &&m.*}, rd(W{p: &m.*}))`의 뒤 인자 오류. 리터럴 안의 borrow는 리터럴을 만들 때 잡히고
   그 뒤에 `rd`가 돈다(N-16 규칙). 최상위 `exm(&&m.*, rd(...))`가 되는 것은 `&p`를 다른 인자 뒤에 잡기 때문이다(F-260).
 - borrow 필드 너머 읽기: `semaField`가 수신자가 borrow나 포인터면 결과를 주소 있는 자리로 본다.
-  - 전에는 임시 수신자(`W{p=&m.*}.p`) 너머 `.xs`가 주소 없는 값이 됐다. 그래서 `semaEnsureAddressable`이 retain 없이
+  - 전에는 임시 수신자(`W{p: &m.*}.p`) 너머 `.xs`가 주소 없는 값이 됐다. 그래서 `semaEnsureAddressable`이 retain 없이
     숨은 지역 변수에 복사하고 문장 끝에 놓았다(원본 해제).
   - 리터럴의 borrow 필드를 읽으면 리터럴을 문장 동안의 숨은 지역 변수에 담는다. 그 너머를 지역 변수에 담으면 'shorter
-    lifetime' 오류다(`r := &W{p=&m.*}.p.xs[0]`, N-1 표시가 리터럴 안을 따라가지 못한다).
-  - 그래서 `rdm(W{p=&G.*}.p)` 같은, 지역 변수가 아닌 `^` 경로는 위 `reportWrappedInLocal` 오류가 된다.
+    lifetime' 오류다(`r := &W{p: &m.*}.p.xs[0]`, N-1 표시가 리터럴 안을 따라가지 못한다).
+  - 그래서 `rdm(W{p: &G.*}.p)` 같은, 지역 변수가 아닌 `^` 경로는 위 `reportWrappedInLocal` 오류가 된다.
 - 남긴 기존 구멍은 findings N-20이다. Fable 리뷰에서 다음을 반영했다.
-  - 숨은 지역 변수 안 builtin `scope` 호출(`VS{sp=h.m.xs.span(), ...}.sp`)이 `holdPointer`로 선언 전 지역 변수를 읽던
+  - 숨은 지역 변수 안 builtin `scope` 호출(`VS{sp: h.m.xs.span(), ...}.sp`)이 `holdPointer`로 선언 전 지역 변수를 읽던
     컴파일러 panic
   - 숨은 매개변수(`$self`)의 선언 없음
   - 위 borrow 필드 너머 읽기
@@ -397,7 +397,7 @@ Cyber의 `^T`는 Swift 클래스와, 전역 변수는 Swift 전역 변수와 같
   인덱스(`[1]W{..}[0]`, `@index_addr`) · 옵션 풀기(`deref(unwrap_addr)`, `unwrap_nz`) · 숨은 지역 변수의 초기값을 따라
   리터럴의 그 부분으로 간다.
   - `lentTempSlot`은 `&p` 자리와 borrow 매개변수 값에서 두 가지를 찾는다. 하나는 리터럴 안의 자리다(`&W{..}` 수신자는
-    리터럴 전체). 다른 하나는 리터럴이 든 borrow를 지나는 자리다(`&W{p=&m.*}.p.xs`는 `&m.*`).
+    리터럴 전체). 다른 하나는 리터럴이 든 borrow를 지나는 자리다(`&W{p: &m.*}.p.xs`는 `&m.*`).
   - 상수가 아닌 인덱스는 인덱스 부분에서 멈추고 컨테이너(리터럴 전체)로 올라가 모든 원소를 표시한다(덜 정밀하지만 안전).
 - `scope` 메서드를 값으로 거친 꼴(`VS{..}.sp[..]`)은 `scopeValueBase`로 끝 인자를 찾아 `wrappedPlaces`에 넘긴다.
 - 분기 값의 필드(`(if (c) W{..} else W{..}).p`)는 경로의 뿌리 지역 변수(`rootLocal`)에 `checkBranchArg`를 건다.
@@ -415,7 +415,7 @@ Cyber의 `^T`는 Swift 클래스와, 전역 변수는 Swift 전역 변수와 같
     `wrappedPlaces` · `lentTempSlot`이 리터럴 전체로 올라간다.
   - 변환한 옵션(`?&M(&m.*)`)은 builtin `@init` 호출과 옵션 리터럴 `{tag, payload}`를 따라간다.
   - 분기 값 수신자는 숨은 지역 변수가 분기 결과 지역 변수를 복사하므로 `rootLocal`이 그 복사를 따라간다.
-  - `clearWrapped`는 고른 부분이 아니라 리터럴 전체(`tempRoot`)의 `later`를 지운다(`t += rdm(W3{p=&m.*, q=&m.*}.p)`
+  - `clearWrapped`는 고른 부분이 아니라 리터럴 전체(`tempRoot`)의 `later`를 지운다(`t += rdm(W3{p: &m.*, q: &m.*}.p)`
     오탐).
   - 참조 표시 문구는 참조 이름(`h.m`)을 쓴다.
 - 남긴 것: 참조 표시는 공유 표시라, 그 참조를 든 객체를 callee가 exclusive하게 빌리면(`GC.*.touch()`) panic한다(기존
@@ -431,7 +431,7 @@ Cyber의 `^T`는 Swift 클래스와, 전역 변수는 Swift 전역 변수와 같
 
 - callee 지역 변수: `deepRef`가 지역 변수의 값 경로를 따라간다. `.field`(수신자가 포인터 · borrow가 아닌 값),
   `.unwrap_nz`, `.deref(.unwrap_addr(.address_of(x)))`(`o.?`)에서 바탕 지역 변수까지 내려가, 그 변수가 `AliasHold.deep`
-  표시의 holder인지 본다(`isDeepLocal`). 막는 꼴은 `b := B{p=&hr.next.?.xs[0]}; return b.p`, `b.p = ...` 대입,
+  표시의 holder인지 본다(`isDeepLocal`). 막는 꼴은 `b := B{p: &hr.next.?.xs[0]}; return b.p`, `b.p = ...` 대입,
   `o := hr.next.?.opt(); return o.?`다.
 - `for` 캡처: borrow 순회의 캡처는 hold를 만들지 않아(루프 표시가 맡음) holder가 아니다. 그래서 반복 대상이
   `deepIterable`(`scope` 매개변수 너머가 아닌 `^` 뒤 자리)이면 `for` 문이 캡처를 `Chunk.alias_deep_locals`에
@@ -504,7 +504,7 @@ Cyber의 `^T`는 Swift 클래스와, 전역 변수는 Swift 전역 변수와 같
 - 전역 리스트를 빌린 분기 값(`r := if (c) &G.xs[0] else &d`, `o ?else &G.xs[0]`): 이번 변경 전부터 있던 구멍이다.
   `noteBranchValue`가 `Chunk.alias_global_branch`에 (노드, `alias_created` 길이)를 적는다. 그 분기 식의
   `noteBranchResult`는 자기 분기의 항목을 거둬, 결과를 담는 숨은 지역 변수의 선언을 `global_take_res`에 올린다. 그래서
-  감싼 꼴(`?&str(if ...)`, `&(if ...).*`, `W{p=if ...}`)도 같은 규칙에 걸리고, 조건 안에서만 쓰인 안쪽 `if`는 바깥
+  감싼 꼴(`?&str(if ...)`, `&(if ...).*`, `W{p: if ...}`)도 같은 규칙에 걸리고, 조건 안에서만 쓰인 안쪽 `if`는 바깥
   결과로 새지 않는다. 첫 판은 문장 단위 플래그라 `r := if ((if (c) &G.xs[1] else &G.xs[0]).len() > 3) &a else &b`를
   거절했다(Fable 리뷰). `borrowsIntoGlobalBuffer`의 `.local` 분기는 죽은 지역 변수도 IR id로 찾는다(`declOfIrLocal`,
   이미 읽힌 분기 결과 지역 변수는 `.dead`이다).
@@ -558,14 +558,14 @@ Cyber의 `^T`는 Swift 클래스와, 전역 변수는 Swift 전역 변수와 같
     때만이 아니라 같은 전역 변수의 필드를 대입할 때도 지역 변수가 살아 있으면 panic한다(안전 쪽, 마지막 사용 뒤에는
     된다).
   - 남은 꼴: `take(&(if (c) ?[&]str(G.xs.span()) else none).?[0])`(옵션 분기의 `.?`, 세션 3의 N-53에서 고침), 구조체
-    리터럴 분기의 필드가 iterable인 `for (if (c) Wp{s=hh.items()} else ...).s`(`f15`).
+    리터럴 분기의 필드가 iterable인 `for (if (c) Wp{s: hh.items()} else ...).s`(`f15`).
   - 오탐(안전 쪽): 분기 안에서 길이만 읽은 안쪽 분기도 표시한다(`m05` · `m06`).
-    `w := W{p=&loc[(if ...).len()]}`(`h14`)와 `get_or_put` 결과에 프로그램 메서드를 부르는 것(`d04`)도 오탐이다.
+    `w := W{p: &loc[(if ...).len()]}`(`h14`)와 `get_or_put` 결과에 프로그램 메서드를 부르는 것(`d04`)도 오탐이다.
 - 테스트(리뷰 반영): `global_branch_span_elem_error`, `global_branch_place_arg_error`, `global_take_res_loop_error`,
   `alias_branch_span_path_loop_panic`, `alias_global_map_span_loop_panic`, `alias_global_local_borrow_panic`.
 - 재리뷰(Fable)와 자동 보안 리뷰 반영:
   - `globalBufferRoot`의 `root`는 참을 돌려주는 경로에서만 적는다. 전에는 `.init`의 앞 인자가 거짓이어도 `G`를 남겨,
-    `W2{a=&G.xs, s=M.get_or_put(...).span()}.s`에서 `M`을 표시하지 않았다.
+    `W2{a: &G.xs, s: M.get_or_put(...).span()}.s`에서 `M`을 표시하지 않았다.
   - 분기 iterable의 한 분기가 숨은 지역 변수(`get_or_put` 결과, 그런 안쪽 분기)로 전역 버퍼를 빌리면 표시할 수 없어
     오류를 낸다(`GlobalBranch.unmarked` → `Chunk.global_unmarked_res`, `borrowsIntoUnmarkedBranch`). 이름으로 빌린 안쪽
     분기는 표시를 물려받는다.
@@ -615,8 +615,8 @@ Cyber의 `^T`는 Swift 클래스와, 전역 변수는 Swift 전역 변수와 같
     `noteBranchValue`가 전역 자리를 빌린 분기 값만 적고, 시작점은 `alias_global_created` 자신의
     길이(`StmtMark.global_created`, `Chunk.alias_stmt_global_created`)로 거른다. 다중 선언은 `holdPending`이 살아 있는
     숨은 지역 변수(`_multi`)의 값도 되짚어 닫는다.
-  - 구멍: 값에 다른 자리가 보이면(`W2{a=&K, b=if ...}`) 되돌아가기를 건너뛰었다. 이제 값이 문장과 함께 끝난 지역 변수를
-    읽으면(`readsGoneLocal`) 되돌아간다. 참조 쪽(`W2{a=&h.*, b=if (c) &k.* else &k.*}`)도 같이 닫힌다.
+  - 구멍: 값에 다른 자리가 보이면(`W2{a: &K, b: if ...}`) 되돌아가기를 건너뛰었다. 이제 값이 문장과 함께 끝난 지역 변수를
+    읽으면(`readsGoneLocal`) 되돌아간다. 참조 쪽(`W2{a: &h.*, b: if (c) &k.* else &k.*}`)도 같이 닫힌다.
   - 구멍: callee가 `&&` 매개변수에 `&G`를 쓰면(`out.p = &G`) 호출자가 표시할 근거가 없다. 그래서 `return &G`처럼 callee
     쪽에서 컴파일 오류를 낸다. 지역 borrow(`o := &&w; o.p = &G`)는 그 borrow가 가리키는 지역 변수(`borrow_via` ·
     `parent_local`)가 표시를 지닌다.
@@ -681,7 +681,7 @@ borrow 마감 계획(세 세션)의 끝에서 남은 항목을 이렇게 정했�
   주인으로 한다. 원소는 span 지역 변수가 아니라 span이 빌린 메모리에 있기 때문이다. 첫 판은 span 지역 변수를 주인으로
   두어, 안쪽 블록의 `row := rows[i].span()`에서 `best = &row[j]`가 '`best` can not outlive `row`.'로 거절됐다(Fable
   리뷰).
-- 리뷰: 남은 구멍 · crash · 누수는 없었다. 함께 닫힌 꼴은 `&sp[1..][0]`, `B{r=&sp[0]}`, `if` 식 분기,
+- 리뷰: 남은 구멍 · crash · 누수는 없었다. 함께 닫힌 꼴은 `&sp[1..][0]`, `B{r: &sp[0]}`, `if` 식 분기,
   `for vv |s|: keep = &s[0]`, `if o |s|:` 캡처다. `fn fill(out &&B, scope s [&]str): out.r = &s[0]`은 그대로
   거절한다('The value behind `out` cannot outlive `s`.', `out.sp = s`와 같은 기존 규칙). `[&const]T`는 `@index_addr`가
   없어 `&cs[0]`부터 거절된다.
@@ -850,7 +850,7 @@ Fable이 19abbb92에서 새 구멍 일곱을 재현했다. 고친 것은 다섯�
 - 테스트 `memory/alias_trait_span_loop`, `alias_trait_span_loop_panic`, `alias_trait_span_elem_loop_panic`,
   `alias_trait_res_span_loop_panic`, `alias_trait_borrow_arg_panic`.
 - 커밋 뒤 보안 리뷰 반영: borrow 추적 전체(`wrappedPlaces` · `scopeReceiver` · `collectPlaces` · `sourceLocals2`)가
-  `&Dyn[T]` 변환(`.trait`)을 `&T`처럼 지나간다(`f(W{d=&h.*})`, `use(its(&h.*))`). 테스트 `alias_trait_struct_arg_panic`,
+  `&Dyn[T]` 변환(`.trait`)을 `&T`처럼 지나간다(`f(W{d: &h.*})`, `use(its(&h.*))`). 테스트 `alias_trait_struct_arg_panic`,
   `alias_trait_scope_arg_panic`, `alias_trait_struct_iter_panic`, `alias_trait_option_iter_panic`,
   `alias_trait_receiver_replaced`, `alias_trait_borrow_values`.
 - 리뷰가 찾은, 이 변경 전부터 있던 구멍은 N-158 ~ N-163으로 등록했다.
@@ -903,7 +903,7 @@ Fable이 19abbb92에서 새 구멍 일곱을 재현했다. 고친 것은 다섯�
   `alias_trait_scope_value_error`.
 - `scope` 호출 결과의 원소(2026-12-23, push 뒤 보안 리뷰): `go(d)`(`scope d ^E`)는 참조를 값으로 받으므로 스스로
   아무것도 표시하지 않는다. 그 결과의 원소나 원소의 span을 다른 호출이 받으면(`use(&go(d)[0], h)`,
-  `use(go(d)[0].span(), h)`, `W{p=&go(d)[0]}`) 그 호출이 대상을 표시한다(`unmarkedPlacesUnder`). 경로를 따라가는
+  `use(go(d)[0].span(), h)`, `W{p: &go(d)[0]}`) 그 호출이 대상을 표시한다(`unmarkedPlacesUnder`). 경로를 따라가는
   `tempCallUnder`는 깊이 제한이 없다. 제한이 있을 때는 거기에 걸리면 검사 없이 지나갔다(필드 33단). `isParamRef`는
   `scope` 매개변수와 타입이 다른 borrow 지역 변수(`p := &self.d`)를 매개변수로 보지 않는다.
 
@@ -947,7 +947,7 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
 
 ## 선언문의 임시가 해제될 때 (2026-12-23, finding N-148)
 
-지역 변수에 담은 borrow는 문장 끝(`endStmtHolds`)에 표시된다. `r := &h.xs[idx(^T{id=1})]`의 임시 `^T`는 선언의
+지역 변수에 담은 borrow는 문장 끝(`endStmtHolds`)에 표시된다. `r := &h.xs[idx(^T{id: 1})]`의 임시 `^T`는 선언의
 `popLocals`에서 그보다 먼저 해제되어, 그 `@deinit`이 `h.xs`를 바꿔도 걸리지 않았다.
 
 결정: 문장이 borrow를 지역 변수에 담고(`alias_pending`) 임시의 해제가 스크립트를 돌릴 수 있으면(`destructMayRunScript`),
@@ -962,7 +962,7 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
 - `for`가 도는 분기 식의 임시도 같은 오류다(`markLoopBranches`).
 - 대가: 미룬 임시는 블록이 끝날 때까지 지역 변수 번호를 차지한다. 그런 문장이 약 125개를 넘는 함수는 지역 변수 256개
   한도에 걸린다(전에는 약 250개).
-- `scope h ^H` 함수의 `return &h.xs[qn(^Q{n=1})]`는 아래 절(N-170)에서 다룬다.
+- `scope h ^H` 함수의 `return &h.xs[qn(^Q{n: 1})]`는 아래 절(N-170)에서 다룬다.
 - 테스트 `memory/alias_local_temp_*`, `memory/alias_loop_branch_temp_deinit_error.cy`.
 
 ## 빌림을 반환할 때의 해제 (2026-12-23, finding N-170)
@@ -977,13 +977,13 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
 2. 반환값이 기대는 표시만 다른 지역 변수를 모두 해제한 뒤에 푼다(`destructBeforeMarks`). 반환값이 기대는 표시는 새로
    만든 것, 값의 출처 지역 변수가 지닌 것(`return r`, `return &s[1]`), trait 메서드 호출이 만든 것이다.
 
-같은 `return`의 뒤 호출이 자리를 바꿀 수 있으면(`return P{p=&h.xs[0], k=wipe(h)}`) 선언문처럼 컴파일 오류다.
+같은 `return`의 뒤 호출이 자리를 바꿀 수 있으면(`return P{p: &h.xs[0], k: wipe(h)}`) 선언문처럼 컴파일 오류다.
 
 - 출처는 옮겨 나간 지역 변수(`return w`), 리터럴 · 옵션 · 분기 안의 값, span의 원소까지 따라간다(`valueLocal`,
   `sourceLocals2`). 지역 변수에 담은 `r := &s[1]`도 이제 `s`가 빌린 자리의 표시를 지닌다. 분기 안의 trait 메서드 호출은
   분기와 함께 표시가 끝나므로 객체를 다시 표시한다(`collectUnheld`).
-- 추적은 `return` 밖에서도 같다. 분기 안의 리터럴(`if (c) W{p=h.at(1)} else ..`), 옵션 변환(`?W(W{p=r})`), borrow를 담은
-  벡터의 복사 순회(`for v |x|`)를 따라간다. span에서 복사한 값(`P{p=r, k=s[1]}`의 `k int`)과 span의 원소인 원시 포인터는
+- 추적은 `return` 밖에서도 같다. 분기 안의 리터럴(`if (c) W{p: h.at(1)} else ..`), 옵션 변환(`?W(W{p: r})`), borrow를 담은
+  벡터의 복사 순회(`for v |x|`)를 따라간다. span에서 복사한 값(`P{p: r, k: s[1]}`의 `k int`)과 span의 원소인 원시 포인터는
   borrow로 치지 않는다.
 - 다른 표시는 지역 변수의 순서대로 풀린다. 첫 판은 모든 표시를 미뤘다. 그랬더니 함수가 자기 객체를 빌려 읽기만
   해도(`d := ^Db{..}`, `return &h.xs[d.first().*]`) 그 객체의 `@deinit`에서 panic했고, 해제된 주소가 다시 쓰이면
@@ -1009,7 +1009,7 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
 - 표시는 캡처를 마지막으로 적은 문장 뒤에 풀린다(`addCaptureEnd`). 본문에 적지 않은 캡처는 표시하지 않는다. `switch`
   식이 캡처의 borrow를 값으로 내면 받는 지역 변수가 payload를 다시 표시한다(`noteCaptureValue`).
 - `scope` 호출의 결과는 인자가 빌려 준 관리형 slice의 원소를 표시한다(`collectArgSlices`). 함수 안을 보지 않으므로 결과
-  타입이 들어 있을 수 있는 원소 타입만 고른다(`mayHold`). 리터럴 인자(`pick(W{p=&rs})`)와 순회(`for items(&rs)`)도 같다.
+  타입이 들어 있을 수 있는 원소 타입만 고른다(`mayHold`). 리터럴 인자(`pick(W{p: &rs})`)와 순회(`for items(&rs)`)도 같다.
 - 표시는 문장이 끝날 때 생긴다. 그래서 원소의 borrow 뒤에 호출이나 변경이 있는 문장은 컴파일 오류다. 참조 뒤 자리의
   규칙(`checkNoLaterCall`)을 그대로 쓴다.
 - 값으로 받은 `scope` 매개변수의 메모리를 가리키는 borrow는 반환할 수 없다. 전에는 직접 적은 필드(`return &w.x`)만
@@ -1066,7 +1066,7 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
     메모리가 해제된다. 지역 변수 `j`로 바꾸는 `j.n.xs = {}`는 컴파일 오류다. `n := j.n; r := via(&n)`은 대상을 표시한다.
   - N-181: `h.hm[k] += 1`은 `hash`를 정의하고 메모리를 소유하는 키의 복사를 실행마다 하나씩 해제하지 않는다('Memory
     leak: 1 heap object ...'). 값의 필드(`h.hm[k].n += 1`)도 같다. 맵이 참조 뒤나 전역 변수에 있을 때만 그렇고, 지역
-    변수인 맵, `str` 키, 문자열 리터럴로 만든 키(`K{s='a1'}`)는 괜찮다. `h.hm[k] = h.hm[k] + 1`은 새지 않는다.
+    변수인 맵, `str` 키, 문자열 리터럴로 만든 키(`K{s: 'a1'}`)는 괜찮다. `h.hm[k] = h.hm[k] + 1`은 새지 않는다.
 
 ## 지역 변수의 `^T`를 `&T`로 빌려 줄 때 (2026-12-25, finding N-216)
 
@@ -1077,19 +1077,19 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
   같은 오류가 난다.
 - 필드 · 원소 · 전역 변수 · 빌림 뒤의 `^T`는 그대로 둔다. 이 문서의 표시가 호출이나 변수의 수명 동안 참조를 쥐고 있어서,
   자리를 바꿔도 객체가 산다. 정적 규칙까지 걸면 되던 프로그램(`put(self.r, &&self.k)`)이 막힌다.
-- 배타 빌림을 든 값을 인자로 만들면(`show(&r.*, V{p=&&r})`) `&&r`을 바로 넘긴 것처럼 다른 인자의 빌림과 견준다
+- 배타 빌림을 든 값을 인자로 만들면(`show(&r.*, V{p: &&r})`) `&&r`을 바로 넘긴 것처럼 다른 인자의 빌림과 견준다
   (`ArgBorrows.checkMadeValue`, `sema_borrow.exOverlap`).
   - 두 자리의 경로(필드, 상수나 변수 인덱스)를 뿌리 변수부터 비교한다(`PlacePath`). 한쪽이 다른 쪽의 앞부분이면
     겹치고, 갈리면 겹치지 않는다. 갈린 뒤에 둘 다 `^T`를 지나면 같은 객체일 수 있어 겹친다고 본다.
     `HashMap`의 두 키는 비교 함수가 같다고 볼 수 있어 상수라도 겹친다고 본다.
   - 빌림의 복사본(`l2 := l`)은 원본과 같은 뿌리로 본다(`borrowAlias`).
-  - 변수에서 읽은 배타 빌림(`V{p=w}`)은 그 빌림을 거친 자리(`&w[0]`)하고만 겹친다. 다른 빌림과는 만들 때 견줬다.
+  - 변수에서 읽은 배타 빌림(`V{p: w}`)은 그 빌림을 거친 자리(`&w[0]`)하고만 겹친다. 다른 빌림과는 만들 때 견줬다.
   - `if` 식이나 `?else`의 결과는 숨은 지역 변수라 자리를 모른다. 주인이 같으면 거부한다.
-- 리터럴 하나가 같은 자리의 배타 빌림과 다른 빌림을 함께 들면(`P{o=r, p=&&r}`) 오류다(`addLiteralPart`). 겹치는지
+- 리터럴 하나가 같은 자리의 배타 빌림과 다른 빌림을 함께 들면(`P{o: r, p: &&r}`) 오류다(`addLiteralPart`). 겹치는지
   모르는 `if` 식, 변수 인덱스, `scope` 호출의 결과는 다음 절의 규칙으로 막는다.
-  `T{p=&xs[i], n=bump(&&i), q=&&xs[i]}`는 `i`가 사이에 바뀌어도 같은 원소로 보고 막는다.
-- `s.start(f, {r, V{p=&&r}})`의 배타 빌림도 센다.
-- 버린 안: 첫 필드 번호만 견주기. `emit(Out{p=&&self.bf.buf}, &self.bf.name)`처럼 맞는 프로그램을 막았다.
+  `T{p: &xs[i], n: bump(&&i), q: &&xs[i]}`는 `i`가 사이에 바뀌어도 같은 원소로 보고 막는다.
+- `s.start(f, {r, V{p: &&r}})`의 배타 빌림도 센다.
+- 버린 안: 첫 필드 번호만 견주기. `emit(Out{p: &&self.bf.buf}, &self.bf.name)`처럼 맞는 프로그램을 막았다.
 - 버린 안: 지역 변수의 참조도 실행 때 쥐기. `f(r)`은 가장 흔한 호출이라 부를 때마다 참조 계수와 표시가 붙는다.
 - 테스트 `memory/ref_as_borrow`, `memory/ref_as_borrow_arg_error`, `memory/ref_as_borrow_local_error`,
   `memory/ref_as_borrow_ex_value_error`, `memory/ref_as_borrow_ex_if_error`, `memory/ref_as_borrow_one_value_error`,
@@ -1097,13 +1097,13 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
 
 ## 리터럴에 든 두 빌림이 겹칠 수 있을 때 (2026-12-25, finding N-217)
 
-처음에는 확실히 겹칠 때만 막았다. 그래서 `P{o=r, p=if (c) &&r else &&q}` · `P{o=&xs[0][0], p=&&xs[i]}` ·
-`P{o=at(&xs), p=&&xs}`를 받은 함수가 `p`로 바꾼 뒤 `o`에서 해제된 메모리를 읽었다.
+처음에는 확실히 겹칠 때만 막았다. 그래서 `P{o: r, p: if (c) &&r else &&q}` · `P{o: &xs[0][0], p: &&xs[i]}` ·
+`P{o: at(&xs), p: &&xs}`를 받은 함수가 `p`로 바꾼 뒤 `o`에서 해제된 메모리를 읽었다.
 
 - 결정: 배타 빌림과 다른 빌림의 주인이 같고 자리가 겹치지 않는다고 말할 수 없으면 컴파일 오류다. 인자끼리 견주는
   `ArgBorrows.checkMadeValue`와 같은 규칙이다. 주인은 그 부분의 주인과, 그 부분을 분석하며 `borrow_pending`에 적은 다른
   주인들이다(`sema_borrow.LiteralPart`, `sharedOwner`).
-- 대가: 겹치지 않는 `O2{p=&&g[i], q=&&g[j]}`, `O2{p=&&m['a'], q=&&m['b']}`, 다른 필드를 돌려주는 `scope` 호출이 낀
+- 대가: 겹치지 않는 `O2{p: &&g[i], q: &&g[j]}`, `O2{p: &&m['a'], q: &&m['b']}`, 다른 필드를 돌려주는 `scope` 호출이 낀
   리터럴도 오류다. 서로 다른 필드, 서로 다른 상수 인덱스, 주인이 다른 빌림은 된다.
 - 튜플 · 벡터 · 부분 벡터 · 구조체 리터럴이 모두 같은 검사를 쓴다. 부분 벡터(`[..2]&&T{&&a, &&a}`)는 전에 아예 검사하지
   않았다.
@@ -1117,7 +1117,7 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
 
 - 결정: 배타 빌림을 주는 인자가 있는 호출에서만 인자들의 빌림을 모아 서로 견준다(`sema_alias.checkArgBorrows`). `&`
   인자를 늘 표시하는 안은 `xs[i].get()`을 3배 느리게 해서 버렸는데(위 절), 배타 인자가 있는 호출은 드물다.
-  1. 인자마다 빌림을 모은다(`ArgBorrow`). 리터럴의 필드(`L{p=&&xs[1]}`), `if` 식, `scope` 호출의 결과, 함수가 받은
+  1. 인자마다 빌림을 모은다(`ArgBorrow`). 리터럴의 필드(`L{p: &&xs[1]}`), `if` 식, `scope` 호출의 결과, 함수가 받은
      `&&T`와 그것을 든 구조체도 본다. 빌림마다 빌린 자리와 거기까지 가며 지난 slice의 칸을 적는다(`ArgRange`,
      `ys[1][0]`은 `ys[1][0]`과 `ys[1]`).
   2. 한쪽이 배타인 쌍을 호출 직전에 `@borrow_overlap`으로 견준다. 겹치면 'Cannot pass an exclusive borrow of `xs[1]`
@@ -1135,7 +1135,7 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
   벡터가 든 원소로 견준다. 처음에는 이 꼴의 검사를 건너뛰어 전에 막던 해제 후 읽기가 통과했다(커밋 보안 점검).
 - 버린 안: 빌린 자리를 전체 표시 표에 넣고 배타 인자를 그 표와 견주기. `scope` 결과가 자기 인자의 표시와 부딪치고
   (`c0(cell(&&ds[1], 0))`), 함수가 받은 `&&self.out`이 빌려준 쪽의 표시와 부딪쳐 되던 코드가 panic했다. 버퍼 전체를
-  표시하는 안은 `f(&xs[1], L{p=&&xs[0]})`까지 막았다.
+  표시하는 안은 `f(&xs[1], L{p: &&xs[0]})`까지 막았다.
 - 검사는 호출 앞의 문장이라, 빌림 인자 안의 호출(`f(slot(&&its, &&others), &others[0])`)보다 먼저 돈다. 앞 인자의 코드가
   바꿀 수 있는 경로는 인덱스를 다시 읽지 않고 버퍼로 견주며, 표시하지 않는다(`ArgBorrow.after_code`, `steadyPath`).
   처음에는 다시 읽다가 되던 코드가 'The index 0 is out of bounds.'로 panic했다.
@@ -1172,7 +1172,7 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
   넘겨준 빌림은 `move b`로 옮긴 변수, 나중에 담은 빌림(`h.k = &k`), 클로저가 잡은 빌림까지 따라간다(`borrowsLocal`).
   람다 안의 지역 변수는 바깥 변수와 번호가 겹치므로, 람다가 끝나면 그 기록을 지운다(`dropProcBorrows`).
 - 뒤 인자가 바꿀 수 있는 값은 검사를 버리지 않고 제 차례에 숨은 변수에 담는다(`sema_move.holdLateValues`). 제자리에
-  남는 빌림 인자(`&zs[k]`)의 인덱스와, 빌림을 든 리터럴의 값 필드(`P{o=&zs[0], n=k}`)가 대상이다. 처음에는 순서가
+  남는 빌림 인자(`&zs[k]`)의 인덱스와, 빌림을 든 리터럴의 값 필드(`P{o: &zs[0], n: k}`)가 대상이다. 처음에는 순서가
   걱정되면 검사를 뺐는데, 그러면 바뀌지 않는 `k % 2`가 앞에 있다는 까닭만으로 해제 후 읽기를 놓쳤다(리뷰). 검사를
   빼는 것은 앞에 코드를 돌리는 빌림 인자가 있을 때뿐이다(`flushReorders`, N-221). `if` 식 같은 블록 앞에서는 블록이
   무엇을 바꿀지 아직 모르므로 모두 담는다. 블록을 분석한 뒤에는 지역 변수 번호가 정해져 더할 수 없다.
@@ -1185,7 +1185,7 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
   담으므로 순서가 바뀌지 않는다. 처음에는 이것도 순서가 바뀌는 것으로 보고 검사를 뺐다. raw pointer 인자(`*zs[f(&&k)]`)의 인덱스도 제 차례에 계산한다.
 - `parse()!`가 결과에서 꺼낸 값은 새 값이라 먼저 담을 수 있다(`sema_move.isTempValue`). 자리로 보면 뒤
   인자를 코드가 도는 인자 뒤의 것으로 여겨 맞는 코드가 panic한다.
-- 빌림을 담지 않는 값의 대입(`r = both(Two{o=same(&zs[0]), a=&&xs[0]})`, `r int`)은 인자의 빌림을 변수에 남기지 않는다.
+- 빌림을 담지 않는 값의 대입(`r = both(Two{o: same(&zs[0]), a: &&xs[0]})`, `r int`)은 인자의 빌림을 변수에 남기지 않는다.
   전에는 'Take the borrow in a statement of its own'으로 끝나는 오류였다.
 - 바깥 호출의 앞 인자가 바깥 리스트의 인덱스를 바꾸면(`eat(first(&o, &&k), put(&o, &&vs[k].t[0]))`) `vs[k].t`가 아니라
   `vs`를 검사한다(N-224).

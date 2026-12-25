@@ -21,7 +21,7 @@ fn names(cs []C) -> str:
     return res
 
 -- A slice, with an `int` key. Equal keys keep their order.
-cs := []C{C{name='b', n=2}, C{name='a', n=1}, C{name='c', n=2}, C{name='d', n=0}}
+cs := []C{C{name: 'b', n: 2}, C{name: 'a', n: 1}, C{name: 'c', n: 2}, C{name: 'd', n: 0}}
 cs.sort_by_key(|c| c.n)
 test.eq('dabc', names(cs))
 
@@ -86,7 +86,7 @@ test.eq(3, arr[1])
 test.eq(9, arr[2])
 
 -- Elements that can not be copied: the key function receives a borrow.
-rs := Array[R]{R{id=2, tag=0}, R{id=1, tag=1}, R{id=3, tag=2}, R{id=1, tag=3}}
+rs := Array[R]{R{id: 2, tag: 0}, R{id: 1, tag: 1}, R{id: 3, tag: 2}, R{id: 1, tag: 3}}
 rs.sort_by_key(|r| r.id)
 tags := []int{}
 for rs |&r|:

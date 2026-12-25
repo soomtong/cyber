@@ -16,7 +16,7 @@ type Tree[K Any, V Any]:
     len  int
 
 fn Tree[]::@init() -> Self:
-    return {root=none, len=0}
+    return {root: none, len: 0}
 
 fn (&Tree[]) get(key K) -> ?V:
     cur := self.root
@@ -33,7 +33,7 @@ fn (&&Tree[]) set(key K, val V):
 fn (&&Tree[]) insert(node ?^Node[K, V], key K, val V) -> ?^Node[K, V]:
     n := node ?else:
         self.len += 1
-        return ^Node[K, V]{key=key, val=val, left=none, right=none}
+        return ^Node[K, V]{key: key, val: val, left: none, right: none}
     if key < n.key:
         n.left = self.insert(n.left, key, val)
     else key > n.key:
@@ -102,7 +102,7 @@ fn (&Tree[]) iterator() -> []^Node[K, V]:
 fn (&Tree[]) next(stack &&[]^Node[K, V]) -> ?MapEntry[K, V]:
     n := stack.pop() ?else return none
     push_left(stack, n.right)
-    return {key=n.key, value=n.val}
+    return {key: n.key, value: n.val}
 
 fn push_left(stack &&[]^Node[%K, %V], node ?^Node[K, V]):
     cur := node

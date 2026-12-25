@@ -6,7 +6,7 @@ fn (&Acc) `+=`(o int) -> int:
     self.n += o
     return self.n
 
-a := Acc{n=1}
+a := Acc{n: 1}
 a += 2
 print(a.n)
 

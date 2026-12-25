@@ -46,7 +46,7 @@ gr.b = 2
 test.eq(2, G.w)
 
 -- A field of a struct case is assigned in place.
-v := U.p(P{x=1, y=2})
+v := U.p(P{x: 1, y: 2})
 v.p.y = 9
 vr := &v
 vr.p.x += 10

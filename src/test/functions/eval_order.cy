@@ -6,7 +6,7 @@ type A:
     n int
 fn mk(log ^ArrayStore[str], n int) -> A:
     log << 'mk%{n}'
-    return A{n=n}
+    return A{n: n}
 fn (&A) get(log ^ArrayStore[str]) -> int:
     log << 'get%{self.n}'
     return self.n
@@ -76,7 +76,7 @@ arr := []int{say(log, 1), mk(log, 2).get(log)}
 test.eq(arr[0] + arr[1], 3)
 test.eq(joined(log), 'say1mk2get2')
 log = ^ArrayStore[str]{}
-p := P{a=say(log, 1), b=mk(log, 2).get(log)}
+p := P{a: say(log, 1), b: mk(log, 2).get(log)}
 test.eq(p.a + p.b, 3)
 test.eq(joined(log), 'say1mk2get2')
 log = ^ArrayStore[str]{}
@@ -107,7 +107,7 @@ fn getf(log ^ArrayStore[str]) -> IntFn:
 
 -- Map literal: the key before the value.
 log = ^ArrayStore[str]{}
-m := Map[int,int]{(say(log, 1))=sayr(log, 2)!, (say(log, 3))=say(log, 4)}
+m := Map[int,int]{(say(log, 1)): sayr(log, 2)!, (say(log, 3)): say(log, 4)}
 test.eq(m[1] + m[3], 6)
 test.eq(joined(log), 'say1r2say3say4')
 -- `..=` slice: the receiver and the start before the end.
@@ -158,7 +158,7 @@ type Box:
     xs []int
 fn mkbox(log ^ArrayStore[str]) -> Box:
     log << 'box'
-    return Box{xs=[]int{1, 2}}
+    return Box{xs: []int{1, 2}}
 
 log = ^ArrayStore[str]{}
 ia := []int{10, 20, 30}
@@ -171,7 +171,7 @@ geta(log, ha)[say(log, 1)] += 1
 test.eq(ha[1], 3)
 test.eq(joined(log), 'gsay1')
 log = ^ArrayStore[str]{}
-pa := P{a=1, b=2}
+pa := P{a: 1, b: 2}
 getr(log, &pa).a += 5
 test.eq(pa.a, 6)
 test.eq(joined(log), 'g')
@@ -195,7 +195,7 @@ grid[say(log, 1)][say(log, 0)] += 100
 test.eq(grid[1][0], 103)
 test.eq(joined(log), 'say1say0')
 log = ^ArrayStore[str]{}
-ps := []P{P{a=1, b=2}, P{a=3, b=4}}
+ps := []P{P{a: 1, b: 2}, P{a: 3, b: 4}}
 ps[say(log, 1)].b -= 1
 test.eq(ps[1].b, 3)
 test.eq(joined(log), 'say1')
@@ -250,12 +250,12 @@ fn (&Grid) @index(i int) -> ^[]int:
 
 log = ^ArrayStore[str]{}
 oa := []int{1, 2, 3, 4}
-oi := LIx{log=log, n=1}
+oi := LIx{log: log, n: 1}
 oa[oi + 1] += 10
 test.eq(oa[2], 13)
 test.eq(joined(log), 'plus')
 log = ^ArrayStore[str]{}
-on := LIx{log=log, n=-1}
+on := LIx{log: log, n: -1}
 oa[-on] *= say(log, 5)
 test.eq(oa[1], 10)
 test.eq(joined(log), 'negsay5')
@@ -265,7 +265,7 @@ oa[(oi + 1) - 1] -= 1
 test.eq(oa[1], 9)
 test.eq(joined(log), 'plus')
 log = ^ArrayStore[str]{}
-rows := Rows{log=log, xs=^[]int{1, 2}}
+rows := Rows{log: log, xs: ^[]int{1, 2}}
 rows.items[0] += 5
 test.eq(rows.xs[0], 6)
 test.eq(joined(log), 'get')
@@ -275,7 +275,7 @@ rows.log = log
 test.eq(rows.xs[1], 7)
 test.eq(joined(log), 'rplussay5')
 log = ^ArrayStore[str]{}
-grid2 := Grid{log=log, rows=[]^[]int{^[]int{1, 2}, ^[]int{3, 4}}}
+grid2 := Grid{log: log, rows: []^[]int{^[]int{1, 2}, ^[]int{3, 4}}}
 grid2[1][0] += 100
 test.eq(grid2.rows[1][0], 103)
 test.eq(joined(log), 'index')

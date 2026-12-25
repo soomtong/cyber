@@ -1,8 +1,8 @@
 global g_int int = 123
-global g_obj Object = Object(^Vec2{x=1, y=2})
+global g_obj Object = Object(^Vec2{x: 1, y: 2})
 global g_arr Array[int] = {1, 2, 3}
 global g_slice []int = {1, 2, 3}
-global g_map Map[str, int] = {a=1, b=2, c=3}
+global g_map Map[str, int] = {a: 1, b: 2, c: 3}
 
 type Fn1 = fn() -> int
 global varFunc Fn1 = |_|:
@@ -42,7 +42,7 @@ type Vec2:
     y float
 
 fn Vec2::new(x float, y float) -> Vec2:
-    return Vec2{x=x, y=y}
+    return Vec2{x: x, y: y}
 type Vec2Alias = Vec2
 
 type Bar:

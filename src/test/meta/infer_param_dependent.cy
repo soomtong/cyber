@@ -8,13 +8,13 @@ type Pair[T Any, U Any]:
 fn second(x %T, p Pair[T, %U]) -> U:
     return p.b
 
-test.eq('x', second(1, Pair[int, str]{a=1, b='x'}))
-test.eq(2.5, second('k', Pair[str, float]{a='k', b=2.5}))
+test.eq('x', second(1, Pair[int, str]{a: 1, b: 'x'}))
+test.eq(2.5, second('k', Pair[str, float]{a: 'k', b: 2.5}))
 
 fn value(key %K, m ^Map[K, %V]) -> V:
     return m[key]
 
-m := ^Map[str, int]{a=1, b=2}
+m := ^Map[str, int]{a: 1, b: 2}
 test.eq(2, value('b', m))
 
 -- An option.

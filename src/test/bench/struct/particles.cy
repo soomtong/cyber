@@ -11,7 +11,7 @@ fn make_particles() -> []Particle:
     res := []Particle{}
     for 0..1000 |i|:
         n := float(i)
-        res += Particle{x=n * 0.1, y=100.0 - n * 0.1, vx=n * 0.003 - 1.5, vy=1.5 - n * 0.003}
+        res += Particle{x: n * 0.1, y: 100.0 - n * 0.1, vx: n * 0.003 - 1.5, vy: 1.5 - n * 0.003}
     return res
 
 fn step(particles &&[]Particle):
@@ -30,7 +30,7 @@ fn run() -> str:
     sum := 0.0
     for particles |&p|:
         sum += p.x * p.y
-    return sum.fmt({places=3})
+    return sum.fmt({places: 3})
 
 var first float = 0
 var best float = 0

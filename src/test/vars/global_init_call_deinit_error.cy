@@ -5,7 +5,7 @@ fn (&Res) @deinit():
     dropped += 1
 
 fn make() -> int:
-    r := Res{x=1}
+    r := Res{x: 1}
     return r.x
 
 global a int = make()

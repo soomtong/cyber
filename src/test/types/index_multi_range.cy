@@ -12,7 +12,7 @@ fn Grid::new(rows int, cols int) -> Grid:
     var d []float = {}
     for 0..rows*cols |i|:
         d += float(i)
-    return {rows=rows, cols=cols, d=d}
+    return {rows: rows, cols: cols, d: d}
 
 fn (&Grid) @index(r int, c int) -> float:
     return self.d[r*self.cols + c]
@@ -84,10 +84,10 @@ fn main():
     r := ^Grid.new(2, 2)
     test.eq_slice({1.0, 3.0}, r[.., 1])
 
-    rows := Rows[str]{cols=2, d={'a', 'b', 'c', 'd'}}
+    rows := Rows[str]{cols: 2, d: {'a', 'b', 'c', 'd'}}
     test.eq_slice({'b', 'd'}, rows[.., 1])
 
-    var line Line = {d={0.0, 0.0, 0.0}}
+    var line Line = {d: {0.0, 0.0, 0.0}}
     line[1..] = 1.0
     test.eq_slice({0.0, 1.0, 1.0}, line.d)
     line[..1] = 2.0

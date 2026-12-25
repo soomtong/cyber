@@ -14,7 +14,7 @@ type M:
     x int
 
 global gi int = 2
-global gs S = S{a=1, b=2, c=3}
+global gs S = S{a: 1, b: 2, c: 3}
 global gm M = mkm(5)
 
 fn h1(a int) -> int:
@@ -41,19 +41,19 @@ fn hs(s S, v int) -> int:
     return r
 
 fn mks(a int) -> S:
-    r := S{a=a, b=a + 1, c=a + 2}
+    r := S{a: a, b: a + 1, c: a + 2}
     for 0..1 |i|:
         r.b = (r.b + i) % 9973
     return r
 
 fn hss(s S, t S, v int) -> S:
-    r := S{a=s.a, b=t.b, c=v}
+    r := S{a: s.a, b: t.b, c: v}
     for 0..1 |i|:
         r.a = (s.a + t.c + v + i) % 9973
     return r
 
 fn mkm(x int) -> M:
-    r := M{pad=undef, x=x}
+    r := M{pad: undef, x: x}
     for 0..1 |i|:
         r.x = (r.x + i) % 9973
     return r
@@ -130,8 +130,8 @@ fn t0(x int, s S, m M, o ?int) -> int:
     m18 := mkm(((((3 + 6) % 9973) + ((6 + 9) % 9973)) % 9973))
     m19 := idm(mkm(hs(mks(0), 4)))
     s20 := gs
-    i21 := h4(h4(i5, hss(mks(4), mks(7), 4), hs(mks(0), 5), s2), S{a=i14, b=small(5, 7), c=gs.c}, 2, hss(gs, s6, gi))
-    i4 = h4(hmm(mkm(3), S{a=2, b=8, c=3}, mkm(2), s15.c), s15, s7.b, mks(gi))
+    i21 := h4(h4(i5, hss(mks(4), mks(7), 4), hs(mks(0), 5), s2), S{a: i14, b: small(5, 7), c: gs.c}, 2, hss(gs, s6, gi))
+    i4 = h4(hmm(mkm(3), S{a: 2, b: 8, c: 3}, mkm(2), s15.c), s15, s7.b, mks(gi))
     s22 := mks(8)
     i8 = h1(hs(mks(0), x))
     s23 := s
@@ -162,7 +162,7 @@ fn t0(x int, s S, m M, o ?int) -> int:
     i36 := 9
     i14 = s.b
     i28 = hmm(gm, hss(gs, mks(7), o.?), m19, gi)
-    s37 := S{a=gi, b=a1[x % 4], c=i26}
+    s37 := S{a: gi, b: a1[x % 4], c: i26}
     p38 := &i3
     i39 := o.?
     i40 := a1[i14 % 4]
@@ -179,7 +179,7 @@ fn t0(x int, s S, m M, o ?int) -> int:
     i48 := p35.*
     s49 := s6
     s37 = s37
-    gi = h1(h4(((3 + 5) % 9973), S{a=4, b=0, c=9}, 9, mks(9)))
+    gi = h1(h4(((3 + 5) % 9973), S{a: 4, b: 0, c: 9}, 9, mks(9)))
     if h2(i29, h1(o.?)) % 2 == 0:
         for 0..2 |k50|:
             a51 := [4]int{hmm(mkm(2), s16, gm, 5), smalls(mks(9), 6), 3, 4}
@@ -268,7 +268,7 @@ fn t1(x int, s S, m M, o ?int) -> int:
     i57 := x
     s.a = x
     i57 = x
-    i57 = h4(hm(mkm(9), gs.a), mks(s.b), (o ?else 3), S{a=o.?, b=h2(1, 7), c=((6 + 0) % 9973)})
+    i57 = h4(hm(mkm(9), gs.a), mks(s.b), (o ?else 3), S{a: o.?, b: h2(1, 7), c: ((6 + 0) % 9973)})
     a58 := [4]int{3, hm(mkm(8), 3), 3, 4}
     i59 := hs(s, hm(m, s.b))
     i60 := smalls(mks(gi), s.a)
@@ -279,12 +279,12 @@ fn t1(x int, s S, m M, o ?int) -> int:
     for 0..1 |k63|:
         i60 = gi
         i59 = (x + k63) % 9973
-    s64 := hss(s, gs, h4(s.c, S{a=5, b=4, c=7}, a58[i60 % 4], gs))
+    s64 := hss(s, gs, h4(s.c, S{a: 5, b: 4, c: 7}, a58[i60 % 4], gs))
     s65 := s64
     s66 := hss(mks(gi), mks(s65.a), ((a58[i59 % 4] + a58[i59 % 4]) % 9973))
     i67 := hg(gs.a)
     s68 := s66
-    gi = h4(s68.a, S{a=o.?, b=gm.x, c=6}, gs.b, hss(s64, s, i67))
+    gi = h4(s68.a, S{a: o.?, b: gm.x, c: 6}, gs.b, hss(s64, s, i67))
     x = gs.b
     i69 := s66.b
     m70 := mkm(i69)
@@ -297,11 +297,11 @@ fn t1(x int, s S, m M, o ?int) -> int:
     i75 := hmm(m, hss(mks(9), s65, s.a), mkm(i72), i59)
     i76 := s66.b
     i77 := h1(x)
-    i76 = ((hs(S{a=8, b=8, c=9}, m70.x) + s68.b) % 9973)
+    i76 = ((hs(S{a: 8, b: 8, c: 9}, m70.x) + s68.b) % 9973)
     x = s64.a
     _ = bump(&i67)
     m78 := gm
-    s65 = hss(s65, S{a=8, b=i77, c=s64.a}, i69)
+    s65 = hss(s65, S{a: 8, b: i77, c: s64.a}, i69)
     m79 := gm
     for 0..2 |k80|:
         s81 := gs
@@ -318,9 +318,9 @@ fn t1(x int, s S, m M, o ?int) -> int:
         if 8 % 2 == 0:
             gi = hg(a58[x % 4])
         else:
-            gi = smalls(s, h4(hs(S{a=6, b=5, c=6}, 6), s68, i60, gs))
+            gi = smalls(s, h4(hs(S{a: 6, b: 5, c: 6}, 6), s68, i60, gs))
             i85 := hmm(m79, hss(mks(3), gs, i73), gm, gm.x)
-            i86 := ((m79.x + ((h4(7, mks(6), 2, s68) + hs(S{a=5, b=9, c=0}, 9)) % 9973)) % 9973)
+            i86 := ((m79.x + ((h4(7, mks(6), 2, s68) + hs(S{a: 5, b: 9, c: 0}, 9)) % 9973)) % 9973)
             gi = ((hmm(m, s, mkm(2), gi) + 7) % 9973)
     else:
         i69 = i76
@@ -339,18 +339,18 @@ fn t1(x int, s S, m M, o ?int) -> int:
             a91 := [4]int{h2(8, 6), gi, 3, 4}
             gi = 2
             s92 := s66
-        if h4(s68.a, S{a=((1 + 1) % 9973), b=hmm(mkm(5), s68, m70, 9), c=h1(7)}, i71, hss(mks(9), hss(S{a=4, b=3, c=0}, s65, 9), i60)) % 2 == 0:
+        if h4(s68.a, S{a: ((1 + 1) % 9973), b: hmm(mkm(5), s68, m70, 9), c: h1(7)}, i71, hss(mks(9), hss(S{a: 4, b: 3, c: 0}, s65, 9), i60)) % 2 == 0:
             i93 := gm.x
             s65 = mks(gs.c)
             p94 := &i93
-            s65 = S{a=i69, b=hg(h4(6, S{a=4, b=9, c=3}, 2, gs)), c=4}
+            s65 = S{a: i69, b: hg(h4(6, S{a: 4, b: 9, c: 3}, 2, gs)), c: 4}
         else:
             i95 := 2
             m78.x = 0
             _ = bump(&x)
     else:
         for 0..3 |k96|:
-            i97 := ((h4(gi, S{a=8, b=8, c=1}, h1(9), hss(s, s68, 0)) + gi) % 9973)
+            i97 := ((h4(gi, S{a: 8, b: 8, c: 1}, h1(9), hss(s, s68, 0)) + gi) % 9973)
             i57 = (i72 + k96) % 9973
     p98 := &i88
     i99 := h2(i72, 0)
@@ -360,7 +360,7 @@ fn t1(x int, s S, m M, o ?int) -> int:
     s65 = mks(i59)
     i74 = i75
     if 6 % 2 == 0:
-        i101 := h4(h1(s66.a), hss(S{a=3, b=9, c=3}, hss(S{a=7, b=3, c=5}, mks(0), 3), i57), smalls(S{a=5, b=5, c=4}, i69), S{a=hs(s68, 5), b=gm.x, c=hmm(m78, gs, gm, 8)})
+        i101 := h4(h1(s66.a), hss(S{a: 3, b: 9, c: 3}, hss(S{a: 7, b: 3, c: 5}, mks(0), 3), i57), smalls(S{a: 5, b: 5, c: 4}, i69), S{a: hs(s68, 5), b: gm.x, c: hmm(m78, gs, gm, 8)})
         s89.b = ((7 + a58[i74 % 4]) % 9973)
     i102 := s66.a
     for 0..3 |k103|:
@@ -368,14 +368,14 @@ fn t1(x int, s S, m M, o ?int) -> int:
             s.a = gi
         else:
             s104 := mks(o.?)
-        s64 = hss(S{a=hmm(gm, mks(5), mkm(9), 7), b=1, c=h2(6, 1)}, S{a=h4(2, s64, 8, s89), b=gm.x, c=4}, 0)
+        s64 = hss(S{a: hmm(gm, mks(5), mkm(9), 7), b: 1, c: h2(6, 1)}, S{a: h4(2, s64, 8, s89), b: gm.x, c: 4}, 0)
         s.b = s65.a
         i73 = h1((o ?else 3))
         i105 := h1(hmm(m79, s64, gm, p98.*))
         i73 = (gm.x + k103) % 9973
     i67 = h1(h1(gs.a))
     i59 = h1(i77)
-    s106 := hss(mks(h1(6)), S{a=gi, b=gs.c, c=6}, h2(i99, i72))
+    s106 := hss(mks(h1(6)), S{a: gi, b: gs.c, c: 6}, h2(i99, i72))
     i73 = 4
     i107 := ((i75 + hs(mks(3), gs.a)) % 9973)
     m70.x = h2(hs(gs, 9), 1)
@@ -518,7 +518,7 @@ fn t2(x int, s S, m M, o ?int) -> int:
             gi = i125
             gi = i135
             m.x = gs.b
-            s146 := S{a=hs(S{a=7, b=7, c=5}, p123.*), b=gm.x, c=s.a}
+            s146 := S{a: hs(S{a: 7, b: 7, c: 5}, p123.*), b: gm.x, c: s.a}
             i135 = (gs.a + k145) % 9973
     i147 := gi
     if 0 % 2 == 0:
@@ -543,15 +543,15 @@ fn t2(x int, s S, m M, o ?int) -> int:
     s153 := s
     p123.* = h1(h1(9))
     for 0..2 |k154|:
-        if hs(s, hmm(m129, hss(gs, S{a=3, b=6, c=9}, 8), mkm(9), i135)) % 2 == 0:
+        if hs(s, hmm(m129, hss(gs, S{a: 3, b: 6, c: 9}, 8), mkm(9), i135)) % 2 == 0:
             i155 := i124
-            i156 := h4(s136.a, S{a=h2(8, 9), b=i131, c=s.a}, hs(mks(3), 8), S{a=i149, b=hs(mks(4), 5), c=4})
+            i156 := h4(s136.a, S{a: h2(8, 9), b: i131, c: s.a}, hs(mks(3), 8), S{a: i149, b: hs(mks(4), 5), c: 4})
         i128 = (h1(small(i138, h1(9))) + k154) % 9973
     i126 = i124
     i157 := ((hs(s153, p123.*) + h2(x, p123.*)) % 9973)
     m.x = h4(m129.x, mks(((2 + 4) % 9973)), hmm(m, mks(8), m129, gi), s)
     i128 = h1(i121)
-    i158 := ((gi + ((hmm(mkm(3), mks(9), m129, 3) + hmm(gm, S{a=9, b=3, c=3}, mkm(1), 5)) % 9973)) % 9973)
+    i158 := ((gi + ((hmm(mkm(3), mks(9), m129, 3) + hmm(gm, S{a: 9, b: 3, c: 3}, mkm(1), 5)) % 9973)) % 9973)
     s153.c = i125
     i159 := i138
     if i157 % 2 == 0:
@@ -569,7 +569,7 @@ fn t2(x int, s S, m M, o ?int) -> int:
         for 0..3 |k165|:
             s166 := s
             s153.c = p123.*
-            gi = h4(gi, S{a=i137, b=h1(2), c=p123.*}, hmm(m129, s166, m151, hg(3)), mks((o ?else 3)))
+            gi = h4(gi, S{a: i137, b: h1(2), c: p123.*}, hmm(m129, s166, m151, hg(3)), mks((o ?else 3)))
             m151.x = 7
             i130 = (hmm(idm(mkm(7)), mks(((3 + 8) % 9973)), idm(mkm(2)), hm(gm, ((8 + 3) % 9973))) + k165) % 9973
         i167 := 0

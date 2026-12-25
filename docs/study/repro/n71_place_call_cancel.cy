@@ -8,7 +8,7 @@ type S:
     name str
     r ^Res
 fn mk(i int) -> S:
-    return S{name='name-long-string-that-is-not-short-%{i}', r=^Res{id=i}}
+    return S{name: 'name-long-string-that-is-not-short-%{i}', r: ^Res{id: i}}
 fn idx() -> int:
     suspend
     return 0

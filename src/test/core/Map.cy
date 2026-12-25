@@ -6,15 +6,15 @@ t.eq(0, a.size())
 
 -- Ignores last comma for multiline initializer.
 a = {
-    foo = 123,
-    bar = 234,
+    foo: 123,
+    bar: 234,
 }
 -- Get size.
 t.eq(2, a.size())
 
 -- String literal in initializer.
 a = {
-    'c' = 234
+    'c': 234
 }
 t.eq(a['c'], 234)
 
@@ -37,24 +37,24 @@ t.eq(2, float_key_m[1.02])
 
 -- Indexing ident key.
 a = {
-    b = 32
+    b: 32
 }
 t.eq(a['b'], 32)
 
 -- Nested `Map`.
 b := Map[str, ^Map[str,int]]{}
-b['a'] = ^Map[str, int]{b=5}
+b['a'] = ^Map[str, int]{b: 5}
 t.eq(5, b['a']['b'])
 
 -- Nested `Array`.
 c := Map[str, ^Array[int]]{
-    b = ^{1, 2}
+    b: ^{1, 2}
 }
 t.eq(2, c['b'][1])
 
 -- Nested `^ArrayStore`.
 d := Map[str, ^ArrayStore[int]]{
-    b = ^{1, 2}
+    b: ^{1, 2}
 }
 t.eq(2, d['b'][1])
 d['b'] = ^{}
@@ -62,12 +62,12 @@ t.eq(0, d['b'].len())
 
 -- str value.
 str_val_m := Map[str, str]{
-    b = 'hello'
+    b: 'hello'
 }
 t.eq('hello', str_val_m['b'])
 
 -- Iterator.
-m := Map[str, int]{a=2, b=3, c=4}
+m := Map[str, int]{a: 2, b: 3, c: 4}
 sum := 0
 codeSum := 0
 for m |entry|:
@@ -76,7 +76,7 @@ for m |entry|:
 t.eq(9, sum)
 
 -- Nested iteration.
-m = {a=1, b=2, c=3}
+m = {a: 1, b: 2, c: 3}
 res := 0
 codeSum = 0
 for m |e1|:
@@ -90,7 +90,7 @@ t.eq(36, res)
 t.eq(294*4, codeSum)
 
 -- Iterate rc values.
-span_m := Map[str, ^int]{a=^2, b=^3, c=^4}
+span_m := Map[str, ^int]{a: ^2, b: ^3, c: ^4}
 sum = 0
 codeSum = 0
 for span_m |e|:
@@ -100,7 +100,7 @@ t.eq(9, sum)
 t.eq(294, codeSum)
 
 -- Remove from map.
-m = {a=2, b=3, c=4}
+m = {a: 2, b: 3, c: 4}
 t.eq(m.get('a').?, 2)
 m.remove('a')
 t.eq(m.size(), 2)
@@ -116,12 +116,12 @@ m.remove('1')
 t.eq(m.size(), 0)
 
 -- contains()
-m = {a=123}
+m = {a: 123}
 t.eq(m.contains('a'), true)
 t.eq(m.contains('b'), false)
 
 -- get()
-m = {a=123}
+m = {a: 123}
 t.eq(m.get('a').?, 123)
 t.assert(m.get('b') == none)
 
@@ -131,7 +131,7 @@ type S:
     b int
 m2 := Map[str, S]{}
 for 0..10 |i|:
-    m2[str(i)] = S{a=str(i), b=i}
+    m2[str(i)] = S{a: str(i), b: i}
 for 0..10 |i|:
     t.eq(str(i), m2[str(i)].a)
     t.eq(i, m2[str(i)].b)
@@ -158,7 +158,7 @@ type Box:
     n int
 m5 := Map[str, Box]{}
 for 0..300 |i|:
-    m5['k%{i}'] = Box{s='v%{i}', n=i}
+    m5['k%{i}'] = Box{s: 'v%{i}', n: i}
     if i % 3 == 0:
         m5.remove('k%{i}')
 t.eq(200, m5.size())
@@ -174,7 +174,7 @@ for m5 |e|:
 t.eq(200, cnt)
 
 -- keys()
-km := Map[str, int]{a=1, b=2, c=3}
+km := Map[str, int]{a: 1, b: 2, c: 3}
 keys := km.keys()
 t.eq(3, keys.len())
 t.eq(true, keys.contains('a'))
@@ -240,16 +240,16 @@ t.eq(false, m_f32.contains(f32(2.5)))
 
 -- Expression keys: `(expr)=value` evaluates the key. A name without parentheses is a string key.
 k := 'z'
-m_expr := Map[str, int]{(k)=1, (k + 'y')=2, k=3}
+m_expr := Map[str, int]{(k): 1, (k + 'y'): 2, k: 3}
 t.eq(1, m_expr['z'])
 t.eq(2, m_expr['zy'])
 t.eq(3, m_expr['k'])
-m_int_expr := Map[int, str]{(1 + 1)='x', 3='y'}
+m_int_expr := Map[int, str]{(1 + 1): 'x', 3: 'y'}
 t.eq('x', m_int_expr[2])
 t.eq('y', m_int_expr[3])
 
 -- values() follows the order of keys().
-mv := Map[str, int]{b=2, a=1, c=3}
+mv := Map[str, int]{b: 2, a: 1, c: 3}
 mv_keys := mv.keys()
 mv_vals := mv.values()
 t.eq(mv_vals.len(), 3)
@@ -313,9 +313,9 @@ fn (&Folded) hash() -> int:
     return self.s.lower().len()
 
 fs := Map[Folded, int]{}
-fs[Folded{s='Ab'}] = 1
-fs[Folded{s='aB'}] = 2
+fs[Folded{s: 'Ab'}] = 1
+fs[Folded{s: 'aB'}] = 2
 t.eq(fs.size(), 1)
-t.eq(fs[Folded{s='ab'}], 2)
+t.eq(fs[Folded{s: 'ab'}], 2)
 
 --cytest: pass

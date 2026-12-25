@@ -3,7 +3,7 @@ type It:
     s str
 
 fn make(s str) -> It:
-    return It{s=s.concat('!')}
+    return It{s: s.concat('!')}
 
 fn show(o &It, a &&It) -> int:
     a.* = make('new')

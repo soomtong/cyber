@@ -44,7 +44,7 @@ fn mark(seen &&Seen, name str) -> bool:
         return false
     seen.names.add(name)
     return true
-seen := Seen{names={}}
+seen := Seen{names: {}}
 t.eq(true, mark(&&seen, 'x'))
 t.eq(false, mark(&&seen, 'x'))
 

@@ -13,15 +13,15 @@ use clang 'clang_bs.cy'
 POST_HEADER := '''
 '''
 
-global args os.ArgsResult = { opts={}, rest={} }
+global args os.ArgsResult = { opts: {}, rest: {} }
 global prefix str = ''
 global reserved_keywords Map[str, bool] = {}
 
 args = os.parse_args({'o', 'lib-path', 'strip-prefix', 'clang'})
 prefix = args.get('strip-prefix') ?else 'DONT_MATCH'
 reserved_keywords = {
-    type = true,
-    'Fn' = true,
+    type: true,
+    'Fn': true,
 }
 
 -- Record incomplete types in `fromCType` and visiting StructDecl.
@@ -554,7 +554,7 @@ fn evalVarInit(cursor clang.CXCursor) -> ?EvalResult:
                     return none
 
                 case clang.CXCursor_CXXNullPtrLiteralExpr:
-                    return {init_t='Ptr[void]', init='none'}
+                    return {init_t: 'Ptr[void]', init: 'none'}
 
                 case clang.CXCursor_CXXFunctionalCastExpr:
                     state := InitVarState{}
@@ -563,8 +563,8 @@ fn evalVarInit(cursor clang.CXCursor) -> ?EvalResult:
                     struct := getStruct(state.type).?
                     kvs := []str{}
                     for struct.fieldNames |i, fieldn|:
-                        kvs += '%{fieldn}=%{state.args[i]}'
-                    return {init_t='%{state.type}', init='{%{kvs.join(', ')}}'}
+                        kvs += '%{fieldn}: %{state.args[i]}'
+                    return {init_t: '%{state.type}', init: '{%{kvs.join(', ')}}'}
 
                 case clang.CXCursor_CStyleCastExpr:
                     return none
@@ -584,22 +584,22 @@ fn evalVarInit(cursor clang.CXCursor) -> ?EvalResult:
                 case clang.CXType_UInt
                 case clang.CXType_ULongLong
                 case clang.CXType_ULong:
-                    return {init_t=type_name, init='%{val.ufmt()}'}
+                    return {init_t: type_name, init: '%{val.ufmt()}'}
                 else:
-                    return {init_t=type_name, init='%{val}'}
+                    return {init_t: type_name, init: '%{val}'}
 
         case clang.CXEval_Float:
             val := clang.EvalResult_getAsDouble(eval)
             clang.EvalResult_dispose(eval)
             val_t := clang.getCursorType(cursor)
             val_t = clang.getCanonicalType(val_t)
-            return {init_t=fromCType(val_t), init='%{val}'}
+            return {init_t: fromCType(val_t), init: '%{val}'}
 
         case clang.CXEval_StrLiteral:
             strz := clang.EvalResult_getAsStr(eval)
             str := c.from_strz(strz)
             clang.EvalResult_dispose(eval)
-            return {init_t='EvalStr', init='"%{str}"' }
+            return {init_t: 'EvalStr', init: '"%{str}"' }
 
         else:
             clang.EvalResult_dispose(eval)

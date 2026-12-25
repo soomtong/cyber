@@ -21,7 +21,7 @@ fn (&T) sum(a, b, c int) -> int:
 fn (&T) compute(a, b int, c, d str) -> int:
     return self.i + a + b + c.len() + d.len()
 
-o := T{i=10}
+o := T{i: 10}
 test.eq(o.sum(1, 2, 3), 16)
 test.eq(o.compute(1, 2, 'abc', 'xyz'), 19)
 

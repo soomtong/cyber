@@ -16,7 +16,7 @@ type Struct:
     a int
 
 -- Borrow struct.
-s := Struct{a=234}
+s := Struct{a: 234}
 s_borrow := &s
 test.eq(234, s_borrow.a)
 

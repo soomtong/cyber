@@ -3,7 +3,7 @@ type D:
 fn (&&D) @deinit():
     done << self.id
 
-global d D = D{id=1}
+global d D = D{id: 1}
 global done []int = {}
 
 --cytest: panic
@@ -17,7 +17,7 @@ global done []int = {}
 --        val.@deinit()
 --        ^
 --@MainPath():6:1 @deinit:
---global d D = D{id=1}
+--global d D = D{id: 1}
 --^
 --@MainPath(): @program_deinit
 --@MainPath(): main

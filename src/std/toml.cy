@@ -157,7 +157,7 @@ fn (&OffsetDateTime) to_time() -> time.RangeError!time.DateTime:
 
 --| Returns the `OffsetDateTime` of a `time.DateTime`, at the same offset.
 fn offset_datetime(d time.DateTime) -> OffsetDateTime:
-    return {local={date=d.date(), time={hour=d.hour(), minute=d.minute(), second=d.second(), nsec=d.nanosecond()}}, offset=d.offset()}
+    return {local: {date: d.date(), time: {hour: d.hour(), minute: d.minute(), second: d.second(), nsec: d.nanosecond()}}, offset: d.offset()}
 
 --| Returns the number of entries.
 fn (&Table) len() -> int:
@@ -185,7 +185,7 @@ fn (&&Table) set(key str, value Value):
     if self.index_of(key) |i|:
         self.entries[i].value = value
         return
-    self.entries.append(Entry{key=key, value=value})
+    self.entries.append(Entry{key: key, value: value})
 
 --| Removes `key` and returns whether it was present.
 fn (&&Table) remove(key str) -> bool:
@@ -386,12 +386,12 @@ fn parse(src str) -> ParseError!Table:
 fn parse(src str, diag &&Diag) -> ParseError!Table:
     diag.* = {}
     if !str.is_utf8(src.span()):
-        p := Parser{src=src, pos=bad_utf8_at(src)}
+        p := Parser{src: src, pos: bad_utf8_at(src)}
         p.msg = 'The input is not valid UTF-8.'
         p.report(diag)
         return error.Unicode
     -- Skip a byte order mark at the start. Editors on Windows may write one.
-    p := Parser{src=src, pos=if (src.starts_with('\xef\xbb\xbf')) 3 else 0}
+    p := Parser{src: src, pos: if (src.starts_with('\xef\xbb\xbf')) 3 else 0}
     p.document() !else |err|:
         p.report(diag)
         return err
@@ -540,7 +540,7 @@ fn (&&Parser) end_line(what str) -> ParseError!void:
         return self.fail('Expected the end of the line after %{what}, found %{self.found()}.')
 
 fn (&&Parser) document() -> ParseError!void:
-    self.nodes.append(Node{kind=KTable, explicit=true})
+    self.nodes.append(Node{kind: KTable, explicit: true})
     cur := 0
     while:
         self.skip_ws()
@@ -649,7 +649,7 @@ fn (&&Parser) header() -> ParseError!int:
             else:
                 return self.fail_at(start, '`%{join_keys(keys[0..i+1])}` is %{self.what(idx)}, not a table.')
         else:
-            idx := self.add_node(Node{kind=KTable, pos=start})
+            idx := self.add_node(Node{kind: KTable, pos: start})
             self.add_kid(t, keys[i], idx)
             t = idx
     last := keys[keys.len() - 1]
@@ -657,12 +657,12 @@ fn (&&Parser) header() -> ParseError!int:
         if self.find(t, last) |idx|:
             if self.nodes[idx].kind != KArrayOfTables:
                 return self.fail_at(start, '`%{name}` is %{self.what(idx)}, not an array of tables.')
-            elem := self.add_node(Node{kind=KTable, explicit=true, pos=start})
+            elem := self.add_node(Node{kind: KTable, explicit: true, pos: start})
             self.nodes[idx].kids.append(elem)
             return elem
-        arr := self.add_node(Node{kind=KArrayOfTables, explicit=true, pos=start})
+        arr := self.add_node(Node{kind: KArrayOfTables, explicit: true, pos: start})
         self.add_kid(t, last, arr)
-        elem := self.add_node(Node{kind=KTable, explicit=true, pos=start})
+        elem := self.add_node(Node{kind: KTable, explicit: true, pos: start})
         self.nodes[arr].kids.append(elem)
         return elem
     if self.find(t, last) |idx|:
@@ -671,7 +671,7 @@ fn (&&Parser) header() -> ParseError!int:
         self.nodes[idx].explicit = true
         self.nodes[idx].pos = start
         return idx
-    idx := self.add_node(Node{kind=KTable, explicit=true, pos=start})
+    idx := self.add_node(Node{kind: KTable, explicit: true, pos: start})
     self.add_kid(t, last, idx)
     return idx
 
@@ -700,7 +700,7 @@ fn (&&Parser) keyval(t int, inline bool) -> ParseError!void:
                 self.pending.append(idx)
             cur = idx
         else:
-            idx := self.add_node(Node{kind=KTable, pos=start})
+            idx := self.add_node(Node{kind: KTable, pos: start})
             self.add_kid(cur, keys[i], idx)
             if !inline:
                 self.pending.append(idx)
@@ -743,7 +743,7 @@ fn (&&Parser) simple_key() -> ParseError!str:
 -- Values.
 
 fn (&&Parser) leaf(v Value) -> int:
-    return self.add_node(Node{kind=KLeaf, leaf=v})
+    return self.add_node(Node{kind: KLeaf, leaf: v})
 
 fn (&&Parser) value() -> ParseError!int:
     c := self.peek()
@@ -790,7 +790,7 @@ fn (&&Parser) enter() -> ParseError!void:
 
 fn (&&Parser) array() -> ParseError!int:
     self.enter()!
-    arr := self.add_node(Node{kind=KArray, pos=self.pos})
+    arr := self.add_node(Node{kind: KArray, pos: self.pos})
     self.pos += 1
     while:
         self.skip_space()!
@@ -813,7 +813,7 @@ fn (&&Parser) array() -> ParseError!int:
 
 fn (&&Parser) inline_table() -> ParseError!int:
     self.enter()!
-    t := self.add_node(Node{kind=KTable, pos=self.pos})
+    t := self.add_node(Node{kind: KTable, pos: self.pos})
     self.pos += 1
     while:
         self.skip_space()!
@@ -1017,11 +1017,11 @@ fn (&&Parser) date_value() -> ParseError!Value:
         return Value.local_date(date)
     self.pos += 1
     t := self.time_of_day()!
-    local := LocalDateTime{date=date, time=t}
+    local := LocalDateTime{date: date, time: t}
     c2 := self.peek()
     if c2 == 'Z' or c2 == 'z':
         self.pos += 1
-        return Value.datetime({local=local, offset=0})
+        return Value.datetime({local: local, offset: 0})
     if c2 == '+' or c2 == '-':
         off_start := self.pos
         self.pos += 1
@@ -1031,7 +1031,7 @@ fn (&&Parser) date_value() -> ParseError!Value:
         if h > 23 or m > 59:
             return self.fail_at(off_start, 'The offset `%{self.src[off_start..self.pos]}` is out of range.')
         off := h * 60 + m
-        return Value.datetime({local=local, offset=if (c2 == '-') -off else off})
+        return Value.datetime({local: local, offset: if (c2 == '-') -off else off})
     return Value.local_datetime(local)
 
 fn (&&Parser) time_of_day() -> ParseError!LocalTime:
@@ -1060,7 +1060,7 @@ fn (&&Parser) time_of_day() -> ParseError!LocalTime:
                 n += 1
     if hour > 23 or minute > 59 or second > 59:
         return self.fail_at(start, 'The time `%{self.src[start..self.pos]}` is out of range.')
-    return {hour=hour, minute=minute, second=second, nsec=nsec}
+    return {hour: hour, minute: minute, second: second, nsec: nsec}
 
 fn (&&Parser) number() -> ParseError!Value:
     start := self.pos
@@ -1227,7 +1227,7 @@ fn (&Parser) build_table(i int) -> Table:
     n := &self.nodes[i]
     var t Table = {}
     for 0..n.keys.len() |k|:
-        t.entries.append(Entry{key=n.keys[k], value=self.build(n.kids[k])})
+        t.entries.append(Entry{key: n.keys[k], value: self.build(n.kids[k])})
     return t
 
 -- Conversion to Cyber values.
@@ -1497,11 +1497,11 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
     #else T == time.Date:
         return epoch_date()
     #else T == LocalTime:
-        return LocalTime{hour=0, minute=0}
+        return LocalTime{hour: 0, minute: 0}
     #else T == LocalDateTime:
-        return LocalDateTime{date=epoch_date(), time={hour=0, minute=0}}
+        return LocalDateTime{date: epoch_date(), time: {hour: 0, minute: 0}}
     #else T == OffsetDateTime:
-        return OffsetDateTime{local={date=epoch_date(), time={hour=0, minute=0}}, offset=0}
+        return OffsetDateTime{local: {date: epoch_date(), time: {hour: 0, minute: 0}}, offset: 0}
     #else type.is_instance_of(T, Slice):
         var res T = {}
         return res
@@ -1615,7 +1615,7 @@ fn from(x %T) -> EncodeError!Value:
             #if type.is_instance_of(type.of(elem), Option):
                 if meta.is_none(&elem):
                     continue
-            t.entries.append(Entry{key=k, value=from_ref(&elem)!})
+            t.entries.append(Entry{key: k, value: from_ref(&elem)!})
         return Value.table(t)
     #else:
         #switch type.info(T):
@@ -1632,9 +1632,9 @@ fn from(x %T) -> EncodeError!Value:
                         #field := info.fields[i]
                         #if type.is_instance_of(field.type, Option):
                             if !meta.is_none(&meta.access(x, field.name)):
-                                t.entries.append(Entry{key=#{field.name}, value=from_ref(&meta.access(x, field.name))!})
+                                t.entries.append(Entry{key: #{field.name}, value: from_ref(&meta.access(x, field.name))!})
                         #else:
-                            t.entries.append(Entry{key=#{field.name}, value=from_ref(&meta.access(x, field.name))!})
+                            t.entries.append(Entry{key: #{field.name}, value: from_ref(&meta.access(x, field.name))!})
                 return Value.table(t)
             #case .option:
                 if meta.is_none(x):

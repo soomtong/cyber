@@ -94,7 +94,7 @@ fn taker(b ^Box):
 fn handed_over():
     r := FutureResolver.new(int)
     sum := ^0
-    b := ^Box{f = fiber waiter(r.future(), sum)}
+    b := ^Box{f: fiber waiter(r.future(), sum)}
     test.eq(b.f.?.resume(), .suspended)
     t := fiber taker(b)
     test.eq(t.resume(), .suspended)

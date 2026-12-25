@@ -14,7 +14,7 @@ test.eq(s2.d, 'xyz')
 
 -- A named field of an open result type. `f !int` is not the error union `f!int`.
 type R(f !int)
-r := R{f=5}
+r := R{f: 5}
 test.eq(5, r.f!)
 
 -- A newtype of a closed result type.

@@ -4,7 +4,7 @@ type Foo:
 fn (&Foo) @get(%name EvalStr):
     panic('error')
 
-f := Foo{a=123}
+f := Foo{a: 123}
 f.foo
 
 --cytest: panic

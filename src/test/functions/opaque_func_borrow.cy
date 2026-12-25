@@ -39,7 +39,7 @@ fn main():
     begin:
         var p &OpaqueFunc[fn(int) -> int] = f
         test.eq(6, p(4))
-    job := Job{f=adder(5), n=1}
+    job := Job{f: adder(5), n: 1}
     var q &OpaqueFunc[fn(int) -> int] = job.f
     job.n = 2
     test.eq(7, q(job.n))

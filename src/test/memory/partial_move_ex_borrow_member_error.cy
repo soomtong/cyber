@@ -5,7 +5,7 @@ type Foo:
 fn take(f &&Foo) -> str:
     return move f.b
 
-f := Foo{a=1, b='x'}
+f := Foo{a: 1, b: 'x'}
 print(take(&&f))
 
 --cytest: error

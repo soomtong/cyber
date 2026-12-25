@@ -12,9 +12,9 @@ type W2:
     a &H
     b &H
 
-global G H = H{xs={'g'.repeat(30)}}
+global G H = H{xs: {'g'.repeat(30)}}
 
-global K H = H{xs={'k'.repeat(30)}}
+global K H = H{xs: {'k'.repeat(30)}}
 
 fn take(r &str):
     G.xs = {}
@@ -24,8 +24,8 @@ fn cnt(h &H) -> int:
     return h.xs.len()
 
 fn f(c bool):
-    d := H{xs={'d'.repeat(30)}}
-    d2 := H{xs={'e'.repeat(30)}}
+    d := H{xs: {'d'.repeat(30)}}
+    d2 := H{xs: {'e'.repeat(30)}}
     x := if (cnt(&G) > 0) &d else &d2
     G.xs = {'g2'}
     t.eq(x.xs[0], 'd'.repeat(30))

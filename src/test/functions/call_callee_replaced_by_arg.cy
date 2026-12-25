@@ -29,7 +29,7 @@ fn (&Square) @deinit():
         log += '~' + self.name + ' '
 
 fn mk(n int) -> ^Dyn[Shape]:
-    return ^Square{side=n, name='sq%{n}'}
+    return ^Square{side: n, name: 'sq%{n}'}
 
 type H:
     s ^Dyn[Shape]
@@ -88,18 +88,18 @@ fn (&&W) repl() -> int:
     self.p.* = mk(33)
     return 3
 
-global GH ^H = ^H{s=mk(30)}
+global GH ^H = ^H{s: mk(30)}
 
 fn rg() -> int:
     GH.s = mk(80)
     return 5
 
 fn field_ref() -> int:
-    h := ^H{s=mk(1)}
+    h := ^H{s: mk(1)}
     return h.s.grow(replace(h))
 
 fn field_local() -> int:
-    h := H{s=mk(3)}
+    h := H{s: mk(3)}
     return h.s.grow(replace2(&&h))
 
 fn local() -> int:
@@ -108,7 +108,7 @@ fn local() -> int:
 
 -- The argument does not read `h` itself but an alias of it.
 fn field_ref_alias() -> int:
-    h := ^H{s=mk(1)}
+    h := ^H{s: mk(1)}
     h2 := h
     return h.s.grow(replace(h2))
 
@@ -124,7 +124,7 @@ fn local_borrowed() -> int:
 
 fn local_borrowed_in_struct() -> int:
     s := mk(4)
-    w := W{p=&&s}
+    w := W{p: &&s}
     return s.grow(w.repl())
 
 fn func_borrowed() -> int:
@@ -156,13 +156,13 @@ log = ''
 test.eq(7, local_borrowed_in_struct())
 test.eq('sq4 ~sq4 ~sq33 ', log)
 log = ''
-G = ^Grower{name='gr'}
+G = ^Grower{name: 'gr'}
 test.eq(1, G.area())
 test.eq('gr ~gr ', log)
 log = ''
 
 tag := 'tag'
-h := ^F{f=|n| n + tag.len()}
+h := ^F{f: |n| n + tag.len()}
 test.eq(8, h.f(rf(h)))
 test.eq(105, h.f(5))
 var f Func[Fn1] = |n| n + tag.len() + 1

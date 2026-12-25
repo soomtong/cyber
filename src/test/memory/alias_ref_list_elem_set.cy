@@ -7,12 +7,12 @@ type E:
     tags []str
 
 fn f():
-    xs := ^[]E{E{name='a', tags={'t'}}}
+    xs := ^[]E{E{name: 'a', tags: {'t'}}}
     g := fn():
-        xs[0] = E{name='cap', tags={}}
+        xs[0] = E{name: 'cap', tags: {}}
     g()
     t.eq(xs[0].name, 'cap')
-    xs[0] = E{name='ref', tags={}}
+    xs[0] = E{name: 'ref', tags: {}}
     t.eq(xs[0].name, 'ref')
 
 f()

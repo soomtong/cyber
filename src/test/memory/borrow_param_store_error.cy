@@ -7,7 +7,7 @@ fn store(h &&H, p &int):
     h.b = p
 
 y := 5
-var h H = H{b=&y}
+var h H = H{b: &y}
 if true:
     z := 42
     store(&&h, &z)

@@ -49,6 +49,6 @@ type H:
     c [&]int
 
 -- `_` ends with the statement, so it can hold a borrow of a temporary.
-_ = H{c={1, 2}}
+_ = H{c: {1, 2}}
 
 --cytest: pass

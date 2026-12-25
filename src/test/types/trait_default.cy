@@ -44,25 +44,25 @@ fn (&Square) describe() -> str:
     return 'a square of %{self.width}'
 
 -- Direct calls on the implementing type.
-c := Circle{radius=2}
+c := Circle{radius: 2}
 test.eq('circle with area 12.0', c.describe())
 test.eq('circle with area 12.0!!', c.shout(2))
 test.eq(true, c.is_big())
-test.eq('circle with area 3.0', Circle{radius=1}.describe())
-test.eq(false, Circle{radius=1}.is_big())
+test.eq('circle with area 3.0', Circle{radius: 1}.describe())
+test.eq(false, Circle{radius: 1}.is_big())
 
-sq := Square{width=2}
+sq := Square{width: 2}
 test.eq('a square of 2.0', sq.describe())
 -- A default method reaches the override.
 test.eq('a square of 2.0!', sq.shout(1))
 test.eq(false, sq.is_big())
 
 -- Through a `^Dyn` reference.
-var s ^Dyn[Shape] = ^Circle{radius=2}
+var s ^Dyn[Shape] = ^Circle{radius: 2}
 test.eq('circle with area 12.0', s.describe())
 test.eq('circle with area 12.0!!!', s.shout(3))
 test.eq(true, s.is_big())
-s = ^Square{width=4}
+s = ^Square{width: 4}
 test.eq('a square of 4.0', s.describe())
 test.eq('a square of 4.0!', s.shout(1))
 test.eq(true, s.is_big())
@@ -80,7 +80,7 @@ test.eq('circle with area 12.0!', shout_once(&c))
 test.eq('a square of 2.0!', shout_once(&sq))
 
 -- In a container. The results are managed values.
-shapes := []^Dyn[Shape]{^Circle{radius=1}, ^Square{width=3}}
+shapes := []^Dyn[Shape]{^Circle{radius: 1}, ^Square{width: 3}}
 lines := []str{}
 for shapes |shape|:
     lines += shape.shout(1)
@@ -103,8 +103,8 @@ type Box[T Any]:
 fn (&Box[]) name() -> str:
     return 'box of %{self.inner}'
 
-test.eq('hi, box of 3!', Box[int]{inner=3}.greet('hi'))
-var named ^Dyn[Named] = ^Box[str]{inner='abc'}
+test.eq('hi, box of 3!', Box[int]{inner: 3}.greet('hi'))
+var named ^Dyn[Named] = ^Box[str]{inner: 'abc'}
 test.eq('yo, box of abc!', named.greet('yo'))
 
 -- A template type overrides the default method.
@@ -118,8 +118,8 @@ fn (&Quiet[]) name() -> str:
 fn (&Quiet[]) greet(greeting str) -> str:
     return '...'
 
-test.eq('...', Quiet[int]{inner=1}.greet('hi'))
-named = ^Quiet[int]{inner=1}
+test.eq('...', Quiet[int]{inner: 1}.greet('hi'))
+named = ^Quiet[int]{inner: 1}
 test.eq('...', named.greet('hi'))
 
 -- A default method of a generic trait sees the template parameter.
@@ -143,8 +143,8 @@ fn (&Word) get() -> str:
     return self.word + '.'
 
 test.eq('{1, 1}', '%{One{}.pair()}')
-test.eq('ab., ab.', Word{word='ab'}.pair().join(', '))
-var src ^Dyn[Source[str]] = ^Word{word='cd'}
+test.eq('ab., ab.', Word{word: 'ab'}.pair().join(', '))
+var src ^Dyn[Source[str]] = ^Word{word: 'cd'}
 test.eq('cd., cd.', src.pair().join(', '))
 
 -- Two traits with a default method of the same name. The type declares the method.

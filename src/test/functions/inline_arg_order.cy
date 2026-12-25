@@ -35,7 +35,7 @@ fn sum(b Big, k int) -> int:
     return b.a + b.f + k
 
 fn big_order() -> int:
-    b := Big{a=1, b=2, c=3, d=4, e=5, f=6}
+    b := Big{a: 1, b: 2, c: 3, d: 4, e: 5, f: 6}
     return sum(b, setb(&&b)) * 1000 + b.a
 
 test.eq(big_order(), 8100)
@@ -55,7 +55,7 @@ type Wrap:
     v int
 
 fn wrap(v int) -> Wrap:
-    return Wrap{v=v}
+    return Wrap{v: v}
 
 fn unwrap(w Wrap) -> int:
     return w.v

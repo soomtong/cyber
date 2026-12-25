@@ -18,13 +18,13 @@ fn take(r R):
 
 fn run(flag int):
     -- No `else`.
-    a := R{id=1}
+    a := R{id: 1}
     if flag == 1:
         take(a)
     log += '| '
 
     -- With `else`.
-    b := R{id=2}
+    b := R{id: 2}
     if flag == 1:
         take(b)
     else:
@@ -32,7 +32,7 @@ fn run(flag int):
     log += '| '
 
     -- `else cond:` and `else`.
-    c := R{id=3}
+    c := R{id: 3}
     if flag == 1:
         log += 'one '
     else flag == 2:
@@ -42,14 +42,14 @@ fn run(flag int):
     log += '| '
 
     -- Nested.
-    d := R{id=4}
+    d := R{id: 4}
     if flag == 1:
         if flag == 1:
             take(d)
     log += '| '
 
     -- A branch that returns does not reach the join.
-    e := R{id=5}
+    e := R{id: 5}
     if flag == 2:
         take(e)
         return

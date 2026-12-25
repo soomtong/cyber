@@ -11,7 +11,7 @@ const MaxPrice = 1_000_000.0
 
 -- `x` rounded to cents with the digits in groups of three: 1,234.50.
 fn money(x float) -> str:
-    return x.fmt({places=2, sep=','})
+    return x.fmt({places: 2, sep: ','})
 
 -- A number that the program asks for.
 type Field:
@@ -19,9 +19,9 @@ type Field:
     max  float
 
 const Fields = [3]Field{
-    {name='Width (m)', max=MaxSide},
-    {name='Length (m)', max=MaxSide},
-    {name='Price per m²', max=MaxPrice},
+    {name: 'Width (m)', max: MaxSide},
+    {name: 'Length (m)', max: MaxSide},
+    {name: 'Price per m²', max: MaxPrice},
 }
 
 -- The number in `text` for `field`, or `none` after saying what is wrong with it.
@@ -31,7 +31,7 @@ fn parse_field(field Field, text str) -> ?float:
         return none
     -- Written so that NaN, which is neither above 0 nor at most the limit, is turned away too.
     if !(x > 0 and x <= field.max):
-        eprint('%{field.name} must be above 0 and at most %{field.max.fmt({places=0, sep=','})}.')
+        eprint('%{field.name} must be above 0 and at most %{field.max.fmt({places: 0, sep: ','})}.')
         return none
     return x
 
@@ -59,5 +59,5 @@ fn main() -> !void:
     numbers := read_numbers(os.args()[1..])! ?else os.exit(1)
     width, length, price := numbers[0], numbers[1], numbers[2]
     area := width * length
-    print('Area: %{area.fmt({places=2, sep=','})} m²')
+    print('Area: %{area.fmt({places: 2, sep: ','})} m²')
     print('Cost: %{money(area * price)}')

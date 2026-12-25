@@ -14,7 +14,7 @@ fn pick(scope w W) -> scope &int:
     return &w.p.*[0][1]
 
 fn f(rs [][]int):
-    r := pick(W{p=&rs})
+    r := pick(W{p: &rs})
     gr[0] = {}
     print(r.*)
 

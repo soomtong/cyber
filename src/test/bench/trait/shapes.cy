@@ -31,9 +31,9 @@ fn make_shapes() -> []^Dyn[Shape]:
     for 0..1000 |i|:
         n := float(i % 10)
         switch i % 3:
-            case 0: shapes += ^Square{side=n}
-            case 1: shapes += ^Rect{w=n, h=2}
-            else: shapes += ^Circle{r=n}
+            case 0: shapes += ^Square{side: n}
+            case 1: shapes += ^Rect{w: n, h: 2}
+            else: shapes += ^Circle{r: n}
     return shapes
 
 fn run(shapes &[]^Dyn[Shape]) -> str:
@@ -41,7 +41,7 @@ fn run(shapes &[]^Dyn[Shape]) -> str:
     for 0..300:
         for shapes |shape|:
             sum += shape.area()
-    return sum.fmt({places=1})
+    return sum.fmt({places: 1})
 
 shapes := make_shapes()
 

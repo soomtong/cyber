@@ -41,10 +41,10 @@ fn by_name(n int) -> int:
     return a * 100 + b
 
 fn by_field(n int) -> int:
-    s := Pair{a=n, b=n + 1}
+    s := Pair{a: n, b: n + 1}
     p := *s.b
     a := p.*
-    s = Pair{a=0, b=n + 7}
+    s = Pair{a: 0, b: n + 7}
     return a * 100 + p.*
 
 -- Two pointers to the same place.
@@ -87,7 +87,7 @@ fn (&&Outer) fill() -> int:
     self.out.* = self.list[0] + 1
     return before * 100 + self.out.*
 
-box := Box{nodes={4, 5, 6}, n=0}
+box := Box{nodes: {4, 5, 6}, n: 0}
 box.swap(0, 2)
 test.eq(box.nodes[0] * 100 + box.nodes[1] * 10 + box.nodes[2], 654)
 test.eq(box.ends(), 603)
@@ -100,12 +100,12 @@ fn aliases():
     test.eq(branch(*v, false), 808)
     test.eq(branch(*v, true), 816)
     test.eq(loop_(*v, 3), 1600 + 170 + 18)
-    c := Node{value=3, next=none}
-    b := Node{value=2, next=*c}
-    a := Node{value=1, next=*b}
+    c := Node{value: 3, next: none}
+    b := Node{value: 2, next: *c}
+    a := Node{value: 1, next: *b}
     test.eq(walk(*a), 123)
     n := 2
-    o := Outer{list={0}, out=&&n}
+    o := Outer{list: {0}, out: &&n}
     test.eq(o.fill(), 204)
 aliases()
 

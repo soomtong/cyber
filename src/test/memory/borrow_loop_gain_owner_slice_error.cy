@@ -4,7 +4,7 @@ type P:
     items []str
 fn main():
     xs := [][]str{{'a'.repeat(30)}, {'b'.repeat(30)}}
-    p := P{items={'p'.repeat(30)}}
+    p := P{items: {'p'.repeat(30)}}
     ys := []str{'y'.repeat(30)}
     var t &str = &ys[0]
     var u &str = &ys[0]

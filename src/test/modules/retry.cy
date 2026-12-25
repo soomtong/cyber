@@ -181,7 +181,7 @@ type Token:
     id int
 
 tok := retry.run(retry.spaced(time.millis(1)), |_|):
-    return Token{id=7}
+    return Token{id: 7}
 t.eq(tok!.id, 7)
 
 -- Inside the fibers of a scope the waits suspend only the fiber: two retries run at the same time. `a` tries at

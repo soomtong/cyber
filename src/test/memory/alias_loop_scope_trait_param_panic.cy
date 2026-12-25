@@ -10,7 +10,7 @@ type W:
     p &str
 type WS:
     p [&]str
-fn mk(s str) -> ^E: return ^E{xs={s + 'aaaaaaaaaaaaaaaaaaaaaaaa', s + 'bbbbbbbbbbbbbbbbbbbbbbbb'}}
+fn mk(s str) -> ^E: return ^E{xs: {s + 'aaaaaaaaaaaaaaaaaaaaaaaa', s + 'bbbbbbbbbbbbbbbbbbbbbbbb'}}
 fn set(h ^E) -> int:
     h.xs = {'zz', 'y'}
     return 0

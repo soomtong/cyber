@@ -30,7 +30,7 @@ fn (&Square) grow(n int):
     self.side += n
 
 fn (&Square) corner() -> Point:
-    return Point{x=self.side, y=-self.side}
+    return Point{x: self.side, y: -self.side}
 
 fn (&Square) name() -> str:
     return 'square'
@@ -53,7 +53,7 @@ fn (&Rect) grow(n int):
     self.h += n
 
 fn (&Rect) corner() -> Point:
-    return Point{x=self.w, y=self.h}
+    return Point{x: self.w, y: self.h}
 
 fn (&Rect) name() -> str:
     return 'rect'
@@ -63,7 +63,7 @@ fn (&Rect) half() -> !int:
 
 -- A borrow of a local as a trait object.
 fn borrowed() -> int:
-    sq := Square{side=3}
+    sq := Square{side: 3}
     var s &Dyn[Shape] = &sq
     s.grow(1)
     return s.area() * 100 + sq.side
@@ -75,13 +75,13 @@ fn measure(s &Dyn[Shape]) -> str:
     return '%{s.describe()} %{p.x},%{p.y} %{h}'
 
 fn measured() -> str:
-    sq := Square{side=4}
-    r := Rect{w=2, h=3}
+    sq := Square{side: 4}
+    r := Rect{w: 2, h: 3}
     return measure(&sq) + ' ' + measure(&r)
 
 -- `^Dyn[T]` of a reference: the trait object holds a count of it.
 fn counted() -> int:
-    r := ^Rect{w=1, h=2}
+    r := ^Rect{w: 1, h: 2}
     var s ^Dyn[Shape] = r
     s.grow(2)
     return s.area() * 10 + r.w
@@ -89,22 +89,22 @@ fn counted() -> int:
 -- A trait object returned, kept in a field and in a list.
 fn pick(big bool) -> ^Dyn[Shape]:
     if big:
-        return ^Rect{w=5, h=6}
-    return ^Square{side=2}
+        return ^Rect{w: 5, h: 6}
+    return ^Square{side: 2}
 
 type Holder:
     shape ^Dyn[Shape]
     n     int
 
 fn held() -> int:
-    h := Holder{shape=pick(true), n=1}
+    h := Holder{shape: pick(true), n: 1}
     h.shape.grow(h.n)
     total := h.shape.area()
     h.shape = pick(false)
     return total * 100 + h.shape.area()
 
 fn listed() -> str:
-    shapes := []^Dyn[Shape]{pick(true), pick(false), ^Rect{w=1, h=1}}
+    shapes := []^Dyn[Shape]{pick(true), pick(false), ^Rect{w: 1, h: 1}}
     out := ''
     for shapes |s|:
         out += s.describe() + ';'
@@ -112,7 +112,7 @@ fn listed() -> str:
 
 -- The result of a method that is an error.
 fn halves() -> str:
-    odd := ^Square{side=3}
+    odd := ^Square{side: 3}
     var s ^Dyn[Shape] = odd
     v := s.half() !else |err|:
         return 'error %{err}'
@@ -120,7 +120,7 @@ fn halves() -> str:
 
 -- The trait object is evaluated before the arguments.
 fn ordered() -> int:
-    sq := ^Square{side=1}
+    sq := ^Square{side: 1}
     var s ^Dyn[Shape] = sq
     s.grow(bump(sq))
     return sq.side

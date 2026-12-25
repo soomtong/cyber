@@ -129,7 +129,7 @@ type Out:
     server Server
     extra  Map[str, str]
 
-out := Out{name='a "b"', sizes={1, 2}, ratio=1.0, owner=none, server={host='h', port=1, tls=none}, extra={'two words'='x'}}
+out := Out{name: 'a "b"', sizes: {1, 2}, ratio: 1.0, owner: none, server: {host: 'h', port: 1, tls: none}, extra: {'two words': 'x'}}
 text := toml.encode(out)!
 t.eq('''name = "a \\"b\\""
 sizes = [1, 2]
@@ -156,13 +156,13 @@ t.eq('a = 1e+300\nb = -0.0\nc = inf\nd = nan\ne = 2.0\nf = 1e-7\n', toml.stringi
 
 -- A value made by hand that a document can not hold is refused.
 var bad toml.Table = {}
-bad.entries.append({key='t', value=toml.Value.local_time({hour=24, minute=0})})
+bad.entries.append({key: 't', value: toml.Value.local_time({hour: 24, minute: 0})})
 t.eq(error.Type, toml.stringify(bad).unwrap_error())
 var twice toml.Table = {}
-twice.entries.append({key='a', value=toml.Value.int(1)})
-twice.entries.append({key='a', value=toml.Value.int(2)})
+twice.entries.append({key: 'a', value: toml.Value.int(1)})
+twice.entries.append({key: 'a', value: toml.Value.int(2)})
 t.eq(error.Type, toml.stringify(twice).unwrap_error())
-t.eq('01:02:03+25:00', toml.OffsetDateTime{local={date=time.date(2026, 1, 1)!, time={hour=1, minute=2, second=3}}, offset=1500}.text()[11..])
+t.eq('01:02:03+25:00', toml.OffsetDateTime{local: {date: time.date(2026, 1, 1)!, time: {hour: 1, minute: 2, second: 3}}, offset: 1500}.text()[11..])
 
 -- TOML has no null: `none` in an array, and a document that is not a table, are refused.
 t.eq(error.Type, toml.encode(3).unwrap_error())

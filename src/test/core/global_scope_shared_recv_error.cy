@@ -3,7 +3,7 @@
 type H:
     xs []str
 
-global G H = H{xs={'g'.repeat(30)}}
+global G H = H{xs: {'g'.repeat(30)}}
 
 type W:
     p &str
@@ -13,7 +13,7 @@ fn (&W) set(scope s &str):
 
 fn f():
     x := 'x'.repeat(30)
-    var w W = W{p=&x}
+    var w W = W{p: &x}
     w.set(&G.xs[0])
     G.xs = {}
     print(w.p.*)

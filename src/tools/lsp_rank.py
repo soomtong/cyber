@@ -79,9 +79,16 @@ def names(text):
         if where is None:
             continue
         rest = text[pos + len(word):pos + len(word) + 4].lstrip(' ')
-        # `x := `, `x = ` and the field of an initializer declare or assign.
+        # `x := ` and `x = ` declare or assign.
         if rest.startswith(':=') or (rest.startswith('=') and not rest.startswith('==')):
             continue
+        # The key of an initializer (`{x: 1}`) is not a use.
+        if rest.startswith(':') and not rest.startswith('::'):
+            k = i - 1
+            while k >= 0 and (toks[k][1].isspace() or toks[k][1].startswith('--')):
+                k -= 1
+            if k >= 0 and toks[k][1] in ('{', ','):
+                continue
         out.append((pos, word, where))
     return out
 

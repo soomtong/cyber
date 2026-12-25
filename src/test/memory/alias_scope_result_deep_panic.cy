@@ -88,7 +88,7 @@ fn us(s &str, h ^DE) -> str:
     h.v.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.s = 'zz' + 'y'
     return s.*
 fn fd(d ^DE, h ^DE): print(us(&gd(d).a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.s, h))
-fn ini() -> ^DE: return ^DE{v=D40{a=D39{a=D38{a=D37{a=D36{a=D35{a=D34{a=D33{a=D32{a=D31{a=D30{a=D29{a=D28{a=D27{a=D26{a=D25{a=D24{a=D23{a=D22{a=D21{a=D20{a=D19{a=D18{a=D17{a=D16{a=D15{a=D14{a=D13{a=D12{a=D11{a=D10{a=D9{a=D8{a=D7{a=D6{a=D5{a=D4{a=D3{a=D2{a=D1{a=D0{s='q'+'ccccccccccccccccccccccccccccccc'}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+fn ini() -> ^DE: return ^DE{v: D40{a: D39{a: D38{a: D37{a: D36{a: D35{a: D34{a: D33{a: D32{a: D31{a: D30{a: D29{a: D28{a: D27{a: D26{a: D25{a: D24{a: D23{a: D22{a: D21{a: D20{a: D19{a: D18{a: D17{a: D16{a: D15{a: D14{a: D13{a: D12{a: D11{a: D10{a: D9{a: D8{a: D7{a: D6{a: D5{a: D4{a: D3{a: D2{a: D1{a: D0{s: 'q'+'ccccccccccccccccccccccccccccccc'}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
 h := ini()
 fd(h, h)
 

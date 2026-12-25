@@ -38,18 +38,18 @@ fn f(a int, e int, b int) -> int:
 
 -- The branch moved `y` before the call: the other path destructs it.
 fn run(c bool):
-    y := R{id=1}
+    y := R{id: 1}
     if c:
         take(y)
-        x := R{id=2}
+        x := R{id: 2}
         k := f(if (c) take1(x) else 0, 5)
         log += 'k%{k} '
     log += 'end '
 
 -- The argument moves the outer local itself.
 fn run3(c bool, d bool):
-    y := R{id=1}
-    z := R{id=3}
+    y := R{id: 1}
+    z := R{id: 3}
     if c:
         take(z)
         k := f(if (d) take1(y) else 0, 5)
@@ -58,14 +58,14 @@ fn run3(c bool, d bool):
 
 -- A loop body that leaves after the move.
 fn run4(n int):
-    y := R{id=1}
+    y := R{id: 1}
     for 0..3 |i|:
-        x := R{id=10 + i}
+        x := R{id: 10 + i}
         k := f(if (i == 0) take1(x) else 0, 5)
         log += 'k%{k} '
         if i == n:
             take(y)
-            x2 := R{id=20 + i}
+            x2 := R{id: 20 + i}
             k2 := f(if (i == 1) take1(x2) else 0, 5)
             log += 'k%{k2} '
             break
@@ -73,9 +73,9 @@ fn run4(n int):
 
 -- A failing `!` after the argument that moved.
 fn run5(n int):
-    y := R{id=1}
+    y := R{id: 1}
     for 0..2 |i|:
-        x := R{id=10 + i}
+        x := R{id: 10 + i}
         try:
             take(y)
             k := f(if (i == 0) take1(x) else 0, g(n)!, 5)

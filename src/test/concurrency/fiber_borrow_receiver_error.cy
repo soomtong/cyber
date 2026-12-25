@@ -4,7 +4,7 @@ type Job:
 fn (&Job) peek():
     suspend
 
-job := Job{n=1}
+job := Job{n: 1}
 f := fiber Job.peek(&job)
 
 --cytest: error

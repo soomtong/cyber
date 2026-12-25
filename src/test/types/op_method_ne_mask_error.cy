@@ -4,7 +4,7 @@ type V:
 fn (&V) `==`(o &V) -> []bool:
     return {false}
 
-v := V{d={1.0}}
+v := V{d: {1.0}}
 print(v != v)
 
 --cytest: error

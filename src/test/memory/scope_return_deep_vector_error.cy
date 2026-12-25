@@ -8,7 +8,7 @@ fn pick(scope hr &^H) -> scope &str:
     a := [2]&str{&hr.next.?.xs[0], &hr.xs[0]}
     return a[0]
 
-h := ^H{xs={'b'}, next=^H{xs={'a'}, next=none}}
+h := ^H{xs: {'b'}, next: ^H{xs: {'a'}, next: none}}
 print(pick(&h).*)
 
 --cytest: error

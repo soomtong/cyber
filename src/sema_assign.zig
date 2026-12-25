@@ -784,7 +784,7 @@ pub fn semaMultiStmt(c: *cy.Chunk, node: *ast.Node) !void {
         const right = if (multi.decl) stmt.cast(.var_decl).right else stmt.cast(.assign_stmt).right;
         if (isLiteralOperand(right)) continue;
         // The type of the place is a hint, like the target type of a single assignment (`i32` `a, b = b * 2, 1 + 1`,
-        // `p, q = {x=1, y=2}, p`). The assignment then checks the value as before.
+        // `p, q = {x: 1, y: 2}, p`). The assignment then checks the value as before.
         var cstr: sema.Cstr = .{};
         if (!multi.decl) {
             if (placeTypeHint(c, stmt.cast(.assign_stmt).left)) |place_t| {

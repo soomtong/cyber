@@ -47,7 +47,7 @@ type P:
     y int
 
 fn pts(n int) -> [2]P:
-    v := [2]P{{x=n, y=n * 2}, {x=-n, y=0}}
+    v := [2]P{{x: n, y: n * 2}, {x: -n, y: 0}}
     v[1].y = v[0].y + 1
     return v
 

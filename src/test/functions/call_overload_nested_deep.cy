@@ -40,7 +40,7 @@ type Box[T Any]:
     k int = g(foo2(T(0)))
 fn pair(a Box[float], b Box[int]) -> int:
     return a.k * 100 + b.k
-test.eq(2010, foo(pair(Box[float]{v=1.0}, Box[int]{v=1})) - 1)
+test.eq(2010, foo(pair(Box[float]{v: 1.0}, Box[int]{v: 1})) - 1)
 
 -- The same under an exact match that a picked conversion would hide: `Box2[int]` takes `foo3(int)`, not `foo3(?int)`.
 fn foo3(a ?int) -> int:

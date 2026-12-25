@@ -13,7 +13,7 @@ fn first_of(scope hr &^H) -> scope &str:
 fn take(s &str, k int) -> int:
     return s.len() + k
 
-h := ^H{xs={'a'.repeat(30)}}
+h := ^H{xs: {'a'.repeat(30)}}
 h2 := h
 print(take(first_of(&h), grow(h2)))
 

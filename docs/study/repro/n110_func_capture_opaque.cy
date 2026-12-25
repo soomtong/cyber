@@ -7,7 +7,7 @@ type Box:
     f F
 
 fn wrap_boxed(pred F) -> F:
-    b := Box{f = pred}
+    b := Box{f: pred}
     return |i| !b.f(i)
 
 fn wrap(pred F) -> F:

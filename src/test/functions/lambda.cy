@@ -10,7 +10,7 @@ t.eq(15, call(|a| a + 1))
 type F2 = fn() -> int
 type S:
     a F2
-s := S{a=|_| 4}
+s := S{a: |_| 4}
 t.eq((s.a)(), 4)
 
 -- Invoking lambda temp.

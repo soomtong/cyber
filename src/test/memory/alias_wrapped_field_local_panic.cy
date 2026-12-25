@@ -1,9 +1,9 @@
--- A struct literal that owns memory is kept in a hidden local before its field is read (`V{w=W{p=&m.*},
+-- A struct literal that owns memory is kept in a hidden local before its field is read (`V{w: W{p: &m.*},
 -- s='x'}.w`): the borrows of that field are checked while the call runs too (N-19).
 type M:
     xs []str
 
-global G ^M = ^M{xs={'a'.repeat(30)}}
+global G ^M = ^M{xs: {'a'.repeat(30)}}
 
 fn grow() -> int:
     G.xs = {'zz'}
@@ -22,7 +22,7 @@ fn usew(w W) -> int:
     return s.len() + k
 
 m := G
-print(usew(V{w=W{p=&m.*}, s='x'}.w))
+print(usew(V{w: W{p: &m.*}, s: 'x'}.w))
 
 --cytest: panic
 --panic: Cannot change `G.xs` while a call or a loop up the stack borrows `m.*`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
@@ -35,5 +35,5 @@ print(usew(V{w=W{p=&m.*}, s='x'}.w))
 --    k := grow()
 --         ^
 --@MainPath():25:7 main:
---print(usew(V{w=W{p=&m.*}, s='x'}.w))
+--print(usew(V{w: W{p: &m.*}, s: 'x'}.w))
 --      ^

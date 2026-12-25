@@ -5,7 +5,7 @@ type E:
 fn (&&E) incr():
     self.n += 1
 
-const V = [2]E{E{n=1}, E{n=2}}
+const V = [2]E{E{n: 1}, E{n: 2}}
 
 V[0].incr()
 

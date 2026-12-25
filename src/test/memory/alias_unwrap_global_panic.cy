@@ -3,7 +3,7 @@
 type N:
     s str
 
-global G ?^N = ^N{s='a'.repeat(30)}
+global G ?^N = ^N{s: 'a'.repeat(30)}
 
 fn clear():
     G = none

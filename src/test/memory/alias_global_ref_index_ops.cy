@@ -4,7 +4,7 @@ use t 'test'
 
 type H:
     xs []str
-global g ^H = ^H{xs={'q%{0}', 'q%{1}', 'q%{2}', 'q%{3}'}}
+global g ^H = ^H{xs: {'q%{0}', 'q%{1}', 'q%{2}', 'q%{3}'}}
 
 fn one(s &str) -> str:
     return s.*

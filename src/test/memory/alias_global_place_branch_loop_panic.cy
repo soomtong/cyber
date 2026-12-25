@@ -5,7 +5,7 @@ type H:
 type WH:
     p &H
 
-global G H = H{xs={'g'.repeat(30), 'k'.repeat(30)}}
+global G H = H{xs: {'g'.repeat(30), 'k'.repeat(30)}}
 
 fn take(r &str):
     G.xs = {}

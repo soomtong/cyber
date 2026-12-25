@@ -61,7 +61,7 @@
 7. BLAS: `#[extern]`과 TCC FFI로 부르는 길은 `deny_ffi` · `-Dffi=false`에서 막힌다. 순수 Zig를 권고한다.
 8. 난수: 이미 있는 `random` 모듈(`src/std/random.zig`, `project_std_random.md`)을 쓴다.
 9. 입출력: CSV와 `.npy`를 어디까지 다룰지 정한다.
-10. 출력: `Display`를 구현하고 `float.fmt({digits=...})`로 열을 맞춘다.
+10. 출력: `Display`를 구현하고 `float.fmt({digits: ...})`로 열을 맞춘다.
 
 ## 순서 제안
 

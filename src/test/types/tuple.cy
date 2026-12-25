@@ -10,11 +10,11 @@ s = {234, 'xyz'}
 test.eq(s.a, 234)
 test.eq(s.b, 'xyz')
 
-s = S{a=123, b='abc'}
+s = S{a: 123, b: 'abc'}
 test.eq(s.a, 123)
 test.eq(s.b, 'abc')
 
-s = {a=234, b='xyz'}
+s = {a: 234, b: 'xyz'}
 test.eq(s.a, 234)
 test.eq(s.b, 'xyz')
 
@@ -34,11 +34,11 @@ o = {234, 'xyz'}
 test.eq(o.a, 234)
 test.eq(o.b, 'xyz')
 
-o = O{a=123, b='abc'}
+o = O{a: 123, b: 'abc'}
 test.eq(o.a, 123)
 test.eq(o.b, 'abc')
 
-o = {a=234, b='xyz'}
+o = {a: 234, b: 'xyz'}
 test.eq(o.a, 234)
 test.eq(o.b, 'xyz')
 

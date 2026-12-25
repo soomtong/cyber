@@ -124,7 +124,7 @@ pub const BorrowOwner = struct {
     owner: LocalId,
     ex: bool,
     /// The part of the value can point into `owner` itself, not only into the owner at its root. `owner` is then a
-    /// local that holds borrows (`&w.x` of `w := W{q=&z}`). See `sema_borrow.valuePlaceFree`.
+    /// local that holds borrows (`&w.x` of `w := W{q: &z}`). See `sema_borrow.valuePlaceFree`.
     place: bool = false,
     /// With `place`, the part is a copy of a value read from or through `owner` (`h`, `h.b`). It points where the
     /// borrows of `owner` point, not into `owner`.
@@ -188,11 +188,11 @@ pub const Local = struct {
     parent_local: LocalId,
     /// Whether the borrow held by this local is exclusive (`&&T`).
     ex_borrow: bool = false,
-    /// The borrow container that the borrow of this local was read through (`p := &&h` of `h := Holder{r=&&f}`), or
+    /// The borrow container that the borrow of this local was read through (`p := &&h` of `h := Holder{r: &&f}`), or
     /// `cy.NullId`. The local cannot outlive that container (`checkViaOutlives`).
     borrow_via: LocalId = cy.NullId,
     /// Whether the value of this local can hold a borrow that points into a local that holds borrows itself
-    /// (`h := H{b=&w.x}`, `h.b = &w.x`). That can be this local (`h.b = &h.x`). It is also true when this is unknown
+    /// (`h := H{b: &w.x}`, `h.b = &w.x`). That can be this local (`h.b = &h.x`). It is also true when this is unknown
     /// (`&&h` was taken). Only then a copy of a borrow that is read out of the local (`h.b`) has to stay inside the
     /// local (`sema_borrow.copyOutOf`). `Chunk.borrow_place_targets` has the locals that those borrows point into.
     borrow_places: bool = false,

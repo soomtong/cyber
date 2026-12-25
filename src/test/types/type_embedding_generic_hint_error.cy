@@ -7,7 +7,7 @@ fn (&Box[]) fetch() -> T:
 type H:
     b use Box[int]
 
-h := H{b=Box[int]{val=1}}
+h := H{b: Box[int]{val: 1}}
 print(h.fetsh())
 
 --cytest: error

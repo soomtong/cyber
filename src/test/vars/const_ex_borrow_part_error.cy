@@ -4,7 +4,7 @@ type P:
 type Q:
     p P
 
-const D = Q{p=P{x=1}}
+const D = Q{p: P{x: 1}}
 
 fn (&&P) inc():
     self.x += 1

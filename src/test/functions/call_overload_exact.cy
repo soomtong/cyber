@@ -50,7 +50,7 @@ fn (&Box) add(x float) -> str:
     return 'float'
 fn (&Box) add(x int) -> str:
     return 'int'
-b := Box{v=1}
+b := Box{v: 1}
 test.eq('int', b.add(n))
 test.eq('float', b.add(f))
 test.eq('int', b.add(7))

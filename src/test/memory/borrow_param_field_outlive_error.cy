@@ -6,10 +6,10 @@ type Outer:
 
 fn (&&Outer) set():
     z := 4
-    self.v = View{a=&z}
+    self.v = View{a: &z}
 
 x := 1
-o := Outer{v=View{a=&x}}
+o := Outer{v: View{a: &x}}
 o.set()
 print(o.v.a.*)
 
@@ -17,6 +17,6 @@ print(o.v.a.*)
 --CompileError: The value behind `self` cannot outlive `z`.
 --
 --@MainPath():9:14:
---    self.v = View{a=&z}
---             ^~~~~~~~~~
+--    self.v = View{a: &z}
+--             ^~~~~~~~~~~
 --

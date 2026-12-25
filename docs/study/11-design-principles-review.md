@@ -261,7 +261,7 @@ borrow를 세고, 그 시점에는 CFG가 없다(`project_borrow_model.md`). 0.5
     안은 코드라 센다. 계기는 지역 변수가 메모리를 관리하는 전역 변수를 빌리면, 그 지역 변수가 사는 동안 전역 변수에
     런타임 표시를 두게 한 일이다(N-51). 그 뒤로 이 판정이 런타임 panic까지 좌우하게
     됐다(`project_alias_exclusivity.md`). 0.5.13에서 `nll_text.cy`는 통과한다(실행 확인).
-  - 남은 간극은 구조체 리터럴의 필드 이름이다. `P{elem=...}`의 `elem`은 여전히 지역 변수 `elem`의 언급으로 세어져 'This
+  - 남은 간극은 구조체 리터럴의 필드 이름이다. `P{elem: ...}`의 `elem`은 여전히 지역 변수 `elem`의 언급으로 세어져 'This
     needs exclusive access to `a`, but another borrow of it is alive.'가 된다(`nll_field.cy`, 실행 확인).
     `project_borrow_model.md`가 적은 동작이고 안전 쪽이다.
   - 같은 "이름 세기"가 두 자리에서 다른 규칙을 쓴다. 루프 back-edge 검사의 이름 세기는 필드 이름을
@@ -1222,12 +1222,12 @@ xs := Array[int]{1, 2, 3}
 print(total(xs))       -- last use: moves without `move`
 
 verbose := false
-a := R{name='a'}
+a := R{name: 'a'}
 if verbose:
     take(a)            -- moves an outer local inside a branch
 print('joined')        -- the implicit `else` destructed `a` before this line
 
-b := R{name='b'}
+b := R{name: 'b'}
 if not verbose:
     take(b)
 print('end')
@@ -1268,7 +1268,7 @@ a << 4
 print(a.len())            -- nll.cy
 -- nll_text.cy는 마지막 줄만 print('elem is gone')
 -- nll_field.cy는 맨 앞에 `type P:` / `    elem int`를 두고, 마지막 줄 대신
---   p := P{elem=a.len()}
+--   p := P{elem: a.len()}
 --   print(p.elem)
 ```
 
@@ -1309,7 +1309,7 @@ rc=1
 type H:
     xs []str
 
-global g ^H = ^H{xs={'a', 'b'}}
+global g ^H = ^H{xs: {'a', 'b'}}
 
 fn bump():
     g.xs = {}
@@ -1338,8 +1338,8 @@ type Node:
     name str
     next ?^Node
 
-a := ^Node{name='a', next=none}
-b := ^Node{name='b', next=a}
+a := ^Node{name: 'a', next: none}
+b := ^Node{name: 'b', next: a}
 a.next = b
 print('built')
 ```
@@ -1364,8 +1364,8 @@ generic_body_call.cy:12:19:
                   ^~~~~~~~~
 While specializing `describe[Circle]` here:
 generic_body_call.cy:14:7:
-print(describe(Circle{r=1}))
-      ^~~~~~~~~~~~~~~~~~~~~
+print(describe(Circle{r: 1}))
+      ^~~~~~~~~~~~~~~~~~~~~~
 rc=1
 ```
 
@@ -1655,7 +1655,7 @@ type Task:
     name str
     done bool
 
-tasks := []Task{{name='a', done=false}, {name='b', done=false}}
+tasks := []Task{{name: 'a', done: false}, {name: 'b', done: false}}
 for tasks |t|:
     t.done = true
 print(tasks[0].done)
@@ -1823,7 +1823,7 @@ a := Array[int]{1, 2}
 last := &a[1]
 print(last.*)
 a << 3
-p := P{last=a.len()}
+p := P{last: a.len()}
 print(p.last)
 ```
 
@@ -1847,7 +1847,7 @@ a := Array[int]{1, 2}
 tail := &a[1]
 print(tail.*)
 a << 3
-p := P{last=a.len()}
+p := P{last: a.len()}
 print(p.last)
 ```
 
@@ -1857,7 +1857,7 @@ print(p.last)
 exit=0
 ```
 
-9행의 `P{last=...}`가 borrow를 거기까지 늘렸는데, 오류는 8행을 가리키므로 두 줄의 관계는 문구에 없다. AST의 이름 해소
+9행의 `P{last: ...}`가 borrow를 거기까지 늘렸는데, 오류는 8행을 가리키므로 두 줄의 관계는 문구에 없다. AST의 이름 해소
 결과로 판정하면 두 파일이 같은 답을 낸다. CFG 위의 liveness까지 가지 않아도 이 오탐은 사라진다.
 
 이 짝은 두 가지를 보여 준다. 원칙 F의 비용은 표현력 손실(분기 · 반복문)과 예측 가능성 손실(이름) 둘로 나뉜다. 그리고
@@ -1923,7 +1923,7 @@ fn (&Sq) area() -> int:
 type Box:
     s ^Dyn[Shape]
 
-b := Box{s=^Sq{3}}
+b := Box{s: ^Sq{3}}
 print(b.s.area())
 ```
 

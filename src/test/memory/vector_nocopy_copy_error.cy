@@ -3,7 +3,7 @@ type R struct:
     id int
 
 fn main():
-    v := [2]R{R{id=1}, R{id=2}}
+    v := [2]R{R{id: 1}, R{id: 2}}
     w := v
     print(v[0].id)
     print(w[0].id)

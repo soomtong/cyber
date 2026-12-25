@@ -456,13 +456,13 @@ fn take(r R):
 -- 갈래마다 상태가 다르다: move / 그대로 / move 뒤 되살림 / 함수를 떠남
 fn run(k int):
     print('run(%{k})')
-    a := R{id=k}
+    a := R{id: k}
     switch k:
         case 0: take(a)
         case 1: print('    look %{a.id}')
         case 2:
             take(a)
-            a = R{id=20}
+            a = R{id: 20}
         else:
             return
     print('    join')
@@ -521,7 +521,7 @@ fn take(r R):
 
 -- 꼴 1: 쓰는 자리를 갈래 안으로 옮긴다
 fn split(cond bool):
-    a := R{id=1}
+    a := R{id: 1}
     if cond:
         take(a)
     else:
@@ -529,15 +529,15 @@ fn split(cond bool):
 
 -- 꼴 2: move한 갈래가 다시 채운다. 모든 갈래의 끝에서 살아 있으므로 합류 뒤에도 쓴다
 fn refill(cond bool):
-    b := R{id=2}
+    b := R{id: 2}
     if cond:
         take(b)
-        b = R{id=3}
+        b = R{id: 3}
     print(b.id)
 
 -- 꼴 3: 있을 수도 없을 수도 있음을 값으로 옮긴다(손으로 만든 drop flag)
 fn option(cond bool):
-    c := ?R(R{id=4})
+    c := ?R(R{id: 4})
     if cond:
         if move c |r|: take(r)
         c = none
@@ -587,16 +587,16 @@ fn peek(b &Buf) -> int:
     return b.xs.len()
 
 -- 되살림: 본문이 끝날 때 `buf`는 언제나 살아 있다
-buf := Buf{xs={}}
+buf := Buf{xs: {}}
 for 0..5 |i|:
     buf.xs << i
     if peek(&buf) == 2:
         send(buf)
-        buf = Buf{xs={}}
+        buf = Buf{xs: {}}
 print('rest %{buf.xs}')
 
 -- 떠남: move 뒤에 다음 반복이 없다
-one := Buf{xs={7}}
+one := Buf{xs: {7}}
 for 0..5 |i|:
     if i == 3:
         send(one)
@@ -654,7 +654,7 @@ fn (&&Conn) take_log() -> []str:
     self.log = {}
     return out
 
-c := Conn{name='db', log={'open'}}
+c := Conn{name: 'db', log: {'open'}}
 log := c.take_log()
 print(log)
 ```
@@ -729,7 +729,7 @@ Cyber는 그 표현력을 버렸다.
 변수는 255개가 상한이다. 256번째 borrow 지역 변수는 'Too many local variables. A function can have at most 256 locals,
 including hidden temporaries.'로 거절된다(6.11, 실행 확인).
 
-주인이 둘 이상인 값(`Pair{a=&&x, b=&&y}`, `if (c) &y else &a[0]`)은 하나를 `parent_local`에, 나머지를
+주인이 둘 이상인 값(`Pair{a: &&x, b: &&y}`, `if (c) &y else &a[0]`)은 하나를 `parent_local`에, 나머지를
 `Chunk.borrow_loans`(대여 목록)에 적는다(R4, 0.4.16). 분기마다 주인을 모으는
 `joinBranchOwner`(`src/sema_borrow.zig:346`)가 `if` · `switch` 식, `?else` · `!else`에 쓰인다(0.4.18).
 
@@ -783,7 +783,7 @@ type Doc:
 fn grow(d &&Doc):
     d.body << 9
 
-d := Doc{title='t', body={1, 2}}
+d := Doc{title: 't', body: {1, 2}}
 r := &d.body[0]        -- 공유 1
 r2 := r                -- 공유 2 (사본도 자기 몫을 센다)
 print(r.*)             -- r의 마지막 문장: 공유 1
@@ -893,7 +893,7 @@ fn endBorrowsAfter(c: *cy.Chunk, ends: *BorrowEnds, stmts: []const *ast.Node, i:
 마지막 사용을 판정하는 텍스트 일치가 컴파일 오류뿐 아니라 실행 시간 panic까지 좌우하게 됐고, 주석 한 줄이 맞는
 프로그램을 panic시켰다(`332715c5`, `docs/releases/0.5.11.md`).
 
-판정은 여전히 토큰이나 AST가 아니라 텍스트다. 구조체 리터럴의 필드 이름(`P{elem=5}`)은 지금도 사용으로 센다(6.2). 반복
+판정은 여전히 토큰이나 AST가 아니라 텍스트다. 구조체 리터럴의 필드 이름(`P{elem: 5}`)은 지금도 사용으로 센다(6.2). 반복
 규칙(4.3.3)에서 이름을 셀 때만 `isLiteralFieldName`으로 그것을 뺀다.
 
 안전망이 하나 있다. 끝낸 지역 변수에 `borrow_ended`를 달고, 그 뒤 이름 조회가 그 지역 변수에 닿으면 'Internal error: the
@@ -908,7 +908,7 @@ Rust NLL과의 차이를 메커니즘으로 적는다.
 | liveness | 역방향 dataflow, 경로마다 | 소스 텍스트에 이름이 나오는 마지막 문장 |
 | 조건부 사용 | `if c { use(r) } else { mutate(a) }` 수락 | `if` 문 전체가 이름을 말하므로 거절(6.2 `03_nll_branch`) |
 | 반복문 | 반복문의 back-edge를 따라 live | 이름이 나오는 마지막 문장이 반복문이면 그 반복문 끝까지 |
-| 주석 · 문자열 | 영향 없음 | 0.5.11부터 세지 않음(6.2). 보간 `%{elem}`은 코드라 셈. 리터럴 필드 이름 `P{elem=5}`는 여전히 사용으로 셈 |
+| 주석 · 문자열 | 영향 없음 | 0.5.11부터 세지 않음(6.2). 보간 `%{elem}`은 코드라 셈. 리터럴 필드 이름 `P{elem: 5}`는 여전히 사용으로 셈 |
 | 소멸자 있는 지역 | scope 끝의 drop이 사용으로 계산되어(drop-live) borrow가 거기까지 연장된다 | non-lexical 종료에서 제외, 블록 끝까지 |
 | 템플릿 · 매크로 노드 | 해당 없음 | 끝내지 않음 |
 | 비용 | 컴파일 시간에 CFG 구축 + 고정점 | 지역 변수마다 남은 문장 텍스트 스캔 O(블록 길이 × 텍스트), 고정점 없음 |
@@ -1032,7 +1032,7 @@ fn (scope &Both) longest() -> scope &Array[int]:
     if self.x.len() > self.y.len(): return &self.x
     return &self.y
 
-both := Both{x=a, y=b}
+both := Both{x: a, y: b}
 print(both.longest().len())
 ```
 
@@ -1155,7 +1155,7 @@ h := by_copy_state()
 print('%{g()} %{g()} %{h()}')
 
 -- borrow: NoCopy 값을 옮기지 않고 본다. 클로저가 사는 동안 `m`이 빌려진 상태다
-m := Map[str, int]{a=7}
+m := Map[str, int]{a: 7}
 b := &m
 look := fn() => b['a']
 print(look())
@@ -1178,7 +1178,7 @@ exit=0
 
 첫째, 함수 밖으로 나갈 수 없다. `Map` 지역 변수의 borrow `b`를 잡은 람다를 `Func[fn() -> int]`로 돌려주면 'Expected type
 `Func[fn() -> int]`, found `OpaqueFunc[fn() -> int]`. The lambda captures the borrow `b`, so it is a pinned closure,
-...'로 거절된다(`x06_capture_escape_err.cy`). 지역 변수를 `m := ^Map[str, int]{a=7}`로 선언하고 `fn() => m['a']`를
+...'로 거절된다(`x06_capture_escape_err.cy`). 지역 변수를 `m := ^Map[str, int]{a: 7}`로 선언하고 `fn() => m['a']`를
 돌려주면 된다(`x06_capture_escape_ok.cy`, `7`). ownership을 지역 변수에서 힙 객체로 옮긴 것이다.
 
 둘째, pinned closure는 소멸자가 있어 non-lexical 종료를 받지 못한다. 마지막 호출이 끝났어도 borrow는 블록 끝까지 산다.
@@ -1280,7 +1280,7 @@ fn named_later() -> bool:
     xs := []int{1, 2, 3}
     p := addr(xs)
     ys := xs.removed(0)
-    q := P{xs=1}
+    q := P{xs: 1}
     return p == addr(ys)
 
 fn shared() -> bool:
@@ -1308,7 +1308,7 @@ exit=0
 |---|---|---|---|
 | `last_use` | 뒤 문장이 `xs`를 부르지 않음: `_reuse := move xs` | 유일 | 제자리 |
 | `used_later` | 뒤 문장이 `xs`를 읽음: null을 돌려주고 평범한 `removed` | 보지 않음 | 복사 |
-| `named_later` | 필드 이름 `P{xs=1}`을 지역 변수 `xs`로 셈 | 보지 않음 | 복사(놓친 기회) |
+| `named_later` | 필드 이름 `P{xs: 1}`을 지역 변수 `xs`로 셈 | 보지 않음 | 복사(놓친 기회) |
 | `shared` | 마지막 사용으로 판정해 move | `keep`과 나눠 가짐 | 제자리 메서드가 먼저 복사 |
 
 `shared`가 안전의 근거를 보여 준다. 정적 판정은 "이름 `xs`가 끝났다"만 말하고 "버퍼의 주인이 하나다"는 말하지 않는다.
@@ -1367,7 +1367,7 @@ slice 표시는 상수나 지역 변수인 인덱스와 문자열 리터럴 키�
 꼴에 따라 컴파일 오류이거나(`&hs[0].xs[0]`), 표시 없이 지나간다(8.1).
 
 표시의 끝은 정적 검사의 주인 지역 변수를 열쇠로 한다(`AliasHold`, `:1341`). 4.4의 non-lexical 종료가 계수를 풀면 같은
-문장 끝에서 `endFreeHolds`가 표시를 소멸시킨다. 그래서 복사(`r2 := r`), 컨테이너(`W{p=r}`), 대여는 정적 계수가 덮는 만큼
+문장 끝에서 `endFreeHolds`가 표시를 소멸시킨다. 그래서 복사(`r2 := r`), 컨테이너(`W{p: r}`), 대여는 정적 계수가 덮는 만큼
 덮인다. 옛 판 8.1이 고치는 방향 (a)로 적은 것("표의 줄을 borrow 지역의 non-lexical 종료와 같은 시점에 지운다")이 이
 구현이다. 방향 (b)인 정적 거절은 너무 많은 코드를 막아서 버렸다(사용자 결정 2026-12-09).
 
@@ -1458,7 +1458,7 @@ type H:
 fn set(h ^H, v str):
     h.xs = {v}
 
-h := ^H{xs={'aa'}, n=0}
+h := ^H{xs: {'aa'}, n: 0}
 h2 := h
 
 h2.n = 1               -- 1. 표가 비어 있다
@@ -1512,7 +1512,7 @@ guard 값이 살아 있는 기간이 아니다. Cyber의 표시도 숨은 지역
 type H:
     xs []str
 
-global g ^H = ^H{xs={'a', 'b'}}
+global g ^H = ^H{xs: {'a', 'b'}}
 
 fn drop_all():
     g.xs = {}
@@ -1570,7 +1570,7 @@ type H:
     xs Array[int]
 
 fn first_local() -> int:
-    h := H{xs={1, 2}}
+    h := H{xs: {1, 2}}
     r := &h.xs[0]
     return r.*
 
@@ -1579,7 +1579,7 @@ fn first_ref(h ^H) -> int:
     return r.*
 
 print(first_local())
-print(first_ref(^H{xs={3}}))
+print(first_ref(^H{xs: {3}}))
 ```
 
 ```
@@ -1699,7 +1699,7 @@ type Tree:
 
 fn (&&Tree) add(name str, parent int) -> int:
     id := self.nodes.len()
-    self.nodes << Node{name=name, parent=parent, children={}}
+    self.nodes << Node{name: name, parent: parent, children: {}}
     if parent >= 0: self.nodes[parent].children << id
     return id
 
@@ -1708,7 +1708,7 @@ fn (&Tree) path(id int) -> str:
     if n.parent < 0: return n.name
     return self.path(n.parent) + '/' + n.name
 
-t := Tree{nodes={}}
+t := Tree{nodes: {}}
 root := t.add('root', -1)
 lib := t.add('lib', root)
 os := t.add('os', lib)
@@ -1806,10 +1806,10 @@ fn (&R) @deinit():
 fn take(r R):
     print('take %{r.id}')
 
-a := R{id=1}
+a := R{id: 1}
 take(a)          -- move 없이 옮긴다
 print('after take')
-b := R{id=2}
+b := R{id: 2}
 c := b           -- 초기값도 같은 자리
 print('c=%{c.id}')
 ```
@@ -1838,11 +1838,11 @@ exit=1
 
 ```cy
 fn run(flag bool):
-    a := R{id=1}
+    a := R{id: 1}
     if flag:
         take(a)
     print('  join')
-    b := R{id=2}
+    b := R{id: 2}
     print('  end of run')
 ```
 
@@ -1988,7 +1988,7 @@ alive.'다(3:1). 여기까지는 Rust NLL과 같다. 다른 점은 `append` 뒤�
 | `03_nll_string.cy` | `print('elem')` | 수락 | 거절 | 수락(`3`, `elem`) |
 | `03_nll_ok_trailing.cy` | `a.append(4)` 줄 끝의 주석 `-- elem 의 마지막 사용은 윗 문장` | 수락 | 거절 | 수락(`3`, `4`) |
 | `03_nll_interp.cy` | `print('last %{elem.*}')` (보간은 코드다) | 거절 | 거절 | 거절 |
-| `03_nll_member.cy` | `p := P{elem=5}` (구조체 필드 이름) | 수락 | 거절 | 거절 |
+| `03_nll_member.cy` | `p := P{elem: 5}` (구조체 필드 이름) | 수락 | 거절 | 거절 |
 | `03_nll_branch.cy` | `if c: print(elem.*) else: a.append(4)` (한 `if` 문 안) | 수락 | 거절 | 거절 |
 
 거절은 모두 `a.append(4)` 줄의 'This needs exclusive access to `a`, but another borrow of it is alive.'다. 0.5.10 열
@@ -2176,7 +2176,7 @@ borrow of it is alive.'다(4:1).
 type D:
     path str
 
-xs := []D{{path='a'}, {path='b'}}
+xs := []D{{path: 'a'}, {path: 'b'}}
 for xs |&&d|:
     d.path = d.path + '!'
 print(xs[0].path)
@@ -2240,7 +2240,7 @@ exit=0
 type H:
     xs []str
 
-global g ^H = ^H{xs={'a', 'b'}}
+global g ^H = ^H{xs: {'a', 'b'}}
 
 fn bump():
     g.xs = {}
@@ -2274,7 +2274,7 @@ use-after-free가 재현됐다. 옛 판이 8.1의 첫 구멍으로 꼽은 예제
 type H:
     xs []str
 
-h := ^H{xs={'a'.repeat(30)}}
+h := ^H{xs: {'a'.repeat(30)}}
 h2 := h
 r := &h.xs[0]
 h2.xs = {'zz'}
@@ -2382,7 +2382,7 @@ type Foo:
     a int
     b str
 
-f := Foo{a=123, b='abc'}
+f := Foo{a: 123, b: 'abc'}
 b := move f.b
 print(b)
 print(f.a)
@@ -2486,11 +2486,11 @@ fn (&K) hash() -> int:
         g.?.m = {}
     return self.id
 
-h := ^H{m={}}
+h := ^H{m: {}}
 g = h
-h.m[K{id=1}] = {'a'.repeat(40)}
+h.m[K{id: 1}] = {'a'.repeat(40)}
 armed = 1
-h.m[K{id=1}].append('b'.repeat(40))
+h.m[K{id: 1}].append('b'.repeat(40))
 print(h.m.size())
 ```
 

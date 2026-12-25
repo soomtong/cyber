@@ -43,7 +43,7 @@ fn (&Counter) add(x int):
     if x > 3:
         return
     self.n.* += x
-c := Counter{n=^0}
+c := Counter{n: ^0}
 c.add(5)
 c.add(2)
 t.eq(c.n.*, 2)

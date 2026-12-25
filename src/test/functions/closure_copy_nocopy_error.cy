@@ -3,7 +3,7 @@ type Res:
     id int
 
 fn main():
-    r := Res{id=1}
+    r := Res{id: 1}
     f := fn() -> int => r.id
 
 --cytest: error

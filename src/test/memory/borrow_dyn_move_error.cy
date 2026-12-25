@@ -9,7 +9,7 @@ fn (&P) name() -> str:
 fn drop(p P):
     pass
 fn f():
-    p := P{n='nm' + str(1)}
+    p := P{n: 'nm' + str(1)}
     var dp &Dyn[Named] = &p
     drop(move p)
     print(dp.name())

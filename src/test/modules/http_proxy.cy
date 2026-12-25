@@ -46,7 +46,7 @@ type Server:
 fn start(replies str) -> !Server:
     l := net.listen('127.0.0.1', 0)!
     port := l.port()
-    return Server{port=port, task=spawn serve(move l, replies)}
+    return Server{port: port, task: spawn serve(move l, replies)}
 
 fn line(head str, name str) -> str:
     for head.split('\r\n') |l|:
@@ -58,7 +58,7 @@ ok := 'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi'
 
 -- An `http` request goes to the proxy as it is, with the whole URL in its first line.
 srv := start(ok)!
-res := http.get('http://example.invalid/a?b=1', {proxy='127.0.0.1:%{srv.port}'})!
+res := http.get('http://example.invalid/a?b=1', {proxy: '127.0.0.1:%{srv.port}'})!
 t.eq(200, res.status)
 t.eq('hi', res.text()!)
 got := srv.task.await()!
@@ -69,7 +69,7 @@ t.eq('', line(got, 'proxy-authorization'))
 -- The user of the proxy, without its percent-encoding, in `Proxy-Authorization`. The user of the URL goes in
 -- `Authorization`, not in the first line.
 srv = start(ok)!
-_ = http.get('http://alice:pw@example.invalid/', {proxy='http://u%40x:p%3Ass@127.0.0.1:%{srv.port}'})!
+_ = http.get('http://alice:pw@example.invalid/', {proxy: 'http://u%40x:p%3Ass@127.0.0.1:%{srv.port}'})!
 got = srv.task.await()!
 t.eq('GET http://example.invalid/ HTTP/1.1', got.split('\r\n')[0])
 t.eq('Basic ' + encoding.base64_encode('u@x:p:ss'), line(got, 'proxy-authorization'))
@@ -77,7 +77,7 @@ t.eq('Basic ' + encoding.base64_encode('alice:pw'), line(got, 'authorization'))
 
 -- An `https` request asks for a tunnel. A refusal is `error.ProxyFailed`.
 srv = start('HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\n\r\n')!
-r := http.get('https://example.invalid:8443/x', {proxy='http://me:pw@127.0.0.1:%{srv.port}'})
+r := http.get('https://example.invalid:8443/x', {proxy: 'http://me:pw@127.0.0.1:%{srv.port}'})
 t.eq(error.ProxyFailed, r.unwrap_error())
 got = srv.task.await()!
 t.eq('CONNECT example.invalid:8443 HTTP/1.1', got.split('\r\n')[0])
@@ -86,14 +86,14 @@ t.eq('Basic ' + encoding.base64_encode('me:pw'), line(got, 'proxy-authorization'
 
 -- In the tunnel the TLS is with the server of the URL: here nothing answers it.
 srv = start('HTTP/1.1 200 Connection established\r\n\r\n')!
-r = http.get('https://example.invalid/', {proxy='127.0.0.1:%{srv.port}'})
+r = http.get('https://example.invalid/', {proxy: '127.0.0.1:%{srv.port}'})
 t.eq(error.TlsFailed, r.unwrap_error())
 _ = srv.task.await()!
 
 -- A proxy that is not `http://`, and one that does not parse.
-t.eq(error.Unsupported, http.get('http://example.invalid/', {proxy='socks5://127.0.0.1:1080'}).unwrap_error())
-t.eq(error.Unsupported, http.get('http://example.invalid/', {proxy='https://127.0.0.1:1'}).unwrap_error())
-t.eq(error.InvalidArgument, http.get('http://example.invalid/', {proxy='http://[bad'}).unwrap_error())
+t.eq(error.Unsupported, http.get('http://example.invalid/', {proxy: 'socks5://127.0.0.1:1080'}).unwrap_error())
+t.eq(error.Unsupported, http.get('http://example.invalid/', {proxy: 'https://127.0.0.1:1'}).unwrap_error())
+t.eq(error.InvalidArgument, http.get('http://example.invalid/', {proxy: 'http://[bad'}).unwrap_error())
 
 -- The proxy of the environment: `http_proxy` for `http` URLs, but never for `localhost` and the loopback addresses.
 direct := start(ok)!
@@ -108,12 +108,12 @@ t.eq('GET http://example.invalid/there HTTP/1.1', srv.task.await()!.split('\r\n'
 
 -- `''` sends a request without the proxy of the environment.
 direct = start(ok)!
-_ = http.get('http://localhost:%{direct.port}/plain', {proxy=''})!
+_ = http.get('http://localhost:%{direct.port}/plain', {proxy: ''})!
 t.eq('GET /plain HTTP/1.1', direct.task.await()!.split('\r\n')[0])
 
 -- A proxy given in `Options` takes `localhost` too.
 srv = start(ok)!
-_ = http.get('http://127.0.0.1:9/loop', {proxy='127.0.0.1:%{srv.port}'})!
+_ = http.get('http://127.0.0.1:9/loop', {proxy: '127.0.0.1:%{srv.port}'})!
 t.eq('GET http://127.0.0.1:9/loop HTTP/1.1', srv.task.await()!.split('\r\n')[0])
 
 -- A redirect picks the proxy again for its hop: here from the proxy to a loopback server, which is reached
@@ -142,7 +142,7 @@ os.unset_env('http_proxy')!
 
 -- A refusal with a page after its head is still `error.ProxyFailed`.
 srv = start('HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 6\r\n\r\n<html>')!
-t.eq(error.ProxyFailed, http.get('https://example.invalid/', {proxy='127.0.0.1:%{srv.port}'}).unwrap_error())
+t.eq(error.ProxyFailed, http.get('https://example.invalid/', {proxy: '127.0.0.1:%{srv.port}'}).unwrap_error())
 _ = srv.task.await()!
 
 -- A request that broke off midway does not leave its connection for the next request through the same proxy.
@@ -150,9 +150,9 @@ l := net.listen('127.0.0.1', 0)!
 port := l.port()
 stall := spawn stall_then_serve(move l)
 big := ' '.repeat(16 * 1024 * 1024)
-r = http.request('POST', 'http://a.invalid/up', {proxy='127.0.0.1:%{port}', body=big, timeout=time.millis(300)})
+r = http.request('POST', 'http://a.invalid/up', {proxy: '127.0.0.1:%{port}', body: big, timeout: time.millis(300)})
 t.eq(error.TimedOut, r.unwrap_error())
-res = http.get('http://b.invalid/second', {proxy='127.0.0.1:%{port}', timeout=time.seconds(5)})!
+res = http.get('http://b.invalid/second', {proxy: '127.0.0.1:%{port}', timeout: time.seconds(5)})!
 t.eq(200, res.status)
 t.eq('GET http://b.invalid/second HTTP/1.1', stall.await()!.split('\r\n')[0])
 
@@ -184,9 +184,9 @@ os.set_env('http_proxy', '127.0.0.1:9')!
 os.set_env('no_proxy', 'EXAMPLE.invalid.')!
 t.eq(error.HostNotFound, http.get('http://www.example.invalid./').unwrap_error())
 os.set_env('no_proxy', '0.0.1')!
-t.eq(error.ConnectionRefused, http.get('http://10.0.0.1/', {timeout=time.seconds(5)}).unwrap_error())
+t.eq(error.ConnectionRefused, http.get('http://10.0.0.1/', {timeout: time.seconds(5)}).unwrap_error())
 os.set_env('no_proxy', 'localhost, 192.0.2.0/24')!
-t.eq(true, http.get('http://192.0.2.1/', {timeout=time.millis(200)}).unwrap_error() != error.ConnectionRefused)
+t.eq(true, http.get('http://192.0.2.1/', {timeout: time.millis(200)}).unwrap_error() != error.ConnectionRefused)
 os.unset_env('no_proxy')!
 os.unset_env('http_proxy')!
 

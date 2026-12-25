@@ -6,7 +6,7 @@ type H:
 fn opt_of(scope hr &^H) -> scope ?&str:
     return &hr.xs[0]
 
-h := ^H{xs={'a'.repeat(30)}}
+h := ^H{xs: {'a'.repeat(30)}}
 h2 := h
 if (opt_of(&h)) |r|:
     h2.xs = {'zz'}

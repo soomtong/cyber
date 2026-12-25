@@ -176,8 +176,8 @@ type Node:
 fn (&Node) `==`(o &Node) -> bool:
     return self.name == o.name
 
-a := ^Node{name='a', n=1}
-b := ^Node{name='a', n=2}
+a := ^Node{name: 'a', n: 1}
+b := ^Node{name: 'a', n: 2}
 c := a
 print(a == b)        --> false   (`^T`는 같은 객체인가)
 print(a == c)        --> true

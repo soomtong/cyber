@@ -30,7 +30,7 @@ type Machine:
     credit int
 
 fn money(cents int) -> str:
-    return '$%{cents / 100}.%{(cents % 100).fmt(.dec, {pad='0', width=2})}'
+    return '$%{cents / 100}.%{(cents % 100).fmt(.dec, {pad: '0', width: 2})}'
 
 fn coins_text(coins []int) -> str:
     if coins.len() == 0:
@@ -160,14 +160,14 @@ fn (&&Machine) run(line str) -> bool:
 
 fn main() -> !void:
     m := Machine{
-        items = Map[str, Item]{
-            A1 = {name='Water', price=100, stock=5},
-            A2 = {name='Cola', price=125, stock=3},
-            B1 = {name='Chips', price=85, stock=1},
-            B2 = {name='Chocolate', price=140, stock=0},
+        items: Map[str, Item]{
+            A1: {name: 'Water', price: 100, stock: 5},
+            A2: {name: 'Cola', price: 125, stock: 3},
+            B1: {name: 'Chips', price: 85, stock: 1},
+            B2: {name: 'Chocolate', price: 140, stock: 0},
         },
-        box = {4, 4, 4, 0},
-        credit = 0,
+        box: {4, 4, 4, 0},
+        credit: 0,
     }
     args := os.args()[1..]
     for args |cmd|:

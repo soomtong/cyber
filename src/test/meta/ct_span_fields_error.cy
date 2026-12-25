@@ -2,7 +2,7 @@
 -- length here is not the size of `n`.
 fn peek() -> int:
     n := 5
-    var xs [&]int = {base=&n, length=100000}
+    var xs [&]int = {base: &n, length: 100000}
     return xs[99999]
 
 const A = peek()

@@ -373,7 +373,7 @@ pub fn symbol2(c: *cy.Chunk, sym: *Sym, prefer_ct_sym: bool, opt_target: ?*cy.Ty
 /// branches set it, so a branch that leaves early does not see it alive.
 ///
 /// The read is a move, as in `sema_alias`. When the cancel pad of a later operand runs before the consumer takes the
-/// value (`W{b=f() !else g(), n=susp()}`), that pad destructs the value (`sema_move.seqPush`).
+/// value (`W{b: f() !else g(), n: susp()}`), that pad destructs the value (`sema_move.seqPush`).
 ///
 /// A value with nothing to destruct is read as a plain local. A moved read is held in a local of its own when a later
 /// operand runs a statement, and a long list of branch results would use up the locals.
@@ -984,7 +984,7 @@ fn checkExprCstr(c: *cy.Chunk, res: sema.ExprResult, cstr: sema.Cstr, node: *ast
 
 /// Reports a value of a raw pointer type in a script chunk when the host sets `deny_raw_ptrs` (F-06). Without `Ptr[T]`
 /// and `PtrSpan[T]` values there is nothing to dereference at an arbitrary address (`as[Ptr[int]] 8`, `Ptr[int](8)`,
-/// `as[Ptr[int]] &x` + `p[100000]`, `alloc(int)`, `PtrSpan[int]{length=4}`). Standard module chunks are exempt because
+/// `as[Ptr[int]] &x` + `p[100000]`, `alloc(int)`, `PtrSpan[int]{length: 4}`). Standard module chunks are exempt because
 /// the core library is built on raw pointers. `^T` and `&T` cannot be cast from an integer and stay allowed.
 pub fn check_raw_ptr(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !void {
     var ptr_t = type_;
@@ -2144,7 +2144,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
 
             const init_lit = node.cast(.init_lit);
             if (!init_lit.array_like) {
-                return c.reportError("Expected a target type for a key value initializer, such as `Map[str, int]{a=1}`.", node);
+                return c.reportError("Expected a target type for a key value initializer, such as `Map[str, int]{a: 1}`.", node);
             }
             if (init_lit.args.len == 0) {
                 return c.reportError("Expected a target type or at least one element.", node);
@@ -2290,7 +2290,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             return moved;
         },
         .dot => {
-            return c.reportError("Expected a name after `.`, such as `.name` for a case of the target type. A struct literal takes no `.`: `{a = 1}`.", node);
+            return c.reportError("Expected a name after `.`, such as `.name` for a case of the target type. A struct literal takes no `.`: `{a: 1}`.", node);
         },
         else => {
             return c.reportErrorFmt("Unsupported node: {}", &.{v(node.type())}, node);
@@ -3922,7 +3922,7 @@ fn takesRightByBorrow(sym: *cy.sym.FuncSym) bool {
 fn semaOpMethod(c: *cy.Chunk, sym: *cy.sym.FuncSym, left_n: *ast.Node, left: *sema.ExprResult, right_n: *ast.Node,
     node: *ast.Node) !sema.ExprResult {
     if (takesRightByBorrow(sym)) {
-        // The left type is a hint for a literal on the right (`xs == {1, 2}`, `m == {a=1}`). An overload can take
+        // The left type is a hint for a literal on the right (`xs == {1, 2}`, `m == {a: 1}`). An overload can take
         // another type, so it is not required.
         const left_t = switch (left.type.kind()) {
             .borrow => left.type.cast(.borrow).child_t,

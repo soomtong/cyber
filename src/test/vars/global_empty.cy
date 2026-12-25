@@ -12,11 +12,11 @@ type Empty:
     nothing void
 
 global GV void = tick()
-global GE Empty = Empty{nothing=tick()}
+global GE Empty = Empty{nothing: tick()}
 global GZ [0]int = {}
 
 GV = tick()
-GE = Empty{nothing=tick()}
+GE = Empty{nothing: tick()}
 test.eq(Count, 4)
 test.eq(GZ.len(), 0)
 --cytest: pass

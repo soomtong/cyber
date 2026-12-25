@@ -10,16 +10,16 @@ type W2:
     a &H
     b &H
 
-global G H = H{xs={'g'.repeat(30)}}
+global G H = H{xs: {'g'.repeat(30)}}
 
-global K H = H{xs={'k'.repeat(30)}}
+global K H = H{xs: {'k'.repeat(30)}}
 
 fn take(r &str):
     G.xs = {}
     print(r.*)
 
 fn f(c bool):
-    w := W2{a=&K, b=if (c) &G else &G}
+    w := W2{a: &K, b: if (c) &G else &G}
     take(&w.b.xs[0])
 
 f(true)

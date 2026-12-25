@@ -73,7 +73,7 @@ Rust:
 타입이 준다.
 
 ```cy
-counts := Map[str, int]{app=7, db=8, web=23}
+counts := Map[str, int]{app: 7, db: 8, web: 23}
 names := counts.keys()
 names.sort(|a, b| counts[a] > counts[b])
 ```
@@ -98,7 +98,7 @@ names.sort(|a, b| counts[a] > counts[b])
 - 일반 지역 변수의 캡처 오류에 안내를 붙인다: "Declare `c := &counts` before the lambda and use `c`."
 
 ```cy
-counts := Map[str, int]{app=7, db=8, web=23}
+counts := Map[str, int]{app: 7, db: 8, web: 23}
 c := &counts
 names := counts.keys()
 names.sort(|a, b| c[a] > c[b])

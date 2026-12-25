@@ -37,7 +37,7 @@ fn parse_count(text str) -> ?int:
         eprint('`%{text.trim()}` is not a whole number.')
         return none
     if n < 1 or n > MaxCount:
-        eprint('Choose 1 to %{MaxCount.fmt(.dec, {sep=','})} primes.')
+        eprint('Choose 1 to %{MaxCount.fmt(.dec, {sep: ','})} primes.')
         return none
     return n
 

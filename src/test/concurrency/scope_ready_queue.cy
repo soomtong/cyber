@@ -119,7 +119,7 @@ fn (&Guard) @deinit():
     self.log.* << -1
 
 fn guarded(f Future[int], log ^Array[int]):
-    g := Guard{log=log}
+    g := Guard{log: log}
     _ = f.await()
     log.* << 99
 

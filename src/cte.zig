@@ -530,7 +530,7 @@ fn ctSpanElemPtr(c: *cy.Chunk, span: TypeValue, idx_n: *ast.Node) ![*]u8 {
     if (idx < 0 or idx >= len) {
         return c.reportErrorFmt("The index `{}` is out of bounds. It must be in the range `0..{}`.", &.{v(idx), v(len)}, idx_n);
     }
-    // A script can write the fields of a span (`{base=&n, length=100}`). The elements are therefore read only from a
+    // A script can write the fields of a span (`{base: &n, length: 100}`). The elements are therefore read only from a
     // vector that the evaluation holds: the elements of a span literal (`initSpanLit`) or another temporary vector.
     const elem_size = elem_t.size();
     const byte_len = std.math.mul(usize, @as(usize, @intCast(len)), elem_size) catch std.math.maxInt(usize);
@@ -1066,7 +1066,7 @@ fn checkExBorrowConst(c: *cy.Chunk, rec_n: *ast.Node) !void {
 }
 
 /// Evaluates `&x` or `&&x` as a value: a borrow of a compile-time local or parameter, of a field or an element of one,
-/// or of a temporary that lives to the end of the statement (`id(&P{x=3})`). Returns null when the operand is a type,
+/// or of a temporary that lives to the end of the statement (`id(&P{x: 3})`). Returns null when the operand is a type,
 /// since `&T` expands `Borrow[T]`. The expression is a value when the target is a borrow type, or when the operand is a
 /// local, a parameter, or a literal (N-40).
 fn evalBorrowValue(c: *cy.Chunk, child_n: *ast.Node, ex: bool, opt_target: ?*cy.Type) !?Expr {
@@ -1184,7 +1184,7 @@ fn evalCallExpr(c: *cy.Chunk, call: *ast.CallExpr) !Expr {
             else if (funcParamSlot(c, callee.left)) |param| Expr.initCtVar(param)
             else try evalExprInfer(c, callee.left);
         // A temporary receiver that a `scope` method borrows lives to the end of the statement, as at run time:
-        // `P{x=5}.me().x` reads the field after the call (N-36).
+        // `P{x: 5}.me().x` reads the field after the call (N-36).
         var keep_left = false;
         defer if (place == null) {
             if (keep_left) keepCtTemp(c, left.data.value) else deinitExpr(c, left);

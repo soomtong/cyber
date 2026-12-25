@@ -5,14 +5,14 @@ use meta
 -- (`'field' + str(i)`, an `EvalStr` and a `str`), and `X[T]{...}` initializes it.
 type Renamed[T Any] const:
     struct_t := type.info(T).!struct
-    fields := [struct_t.fields.len()]meta.StructField({name='', type=void, offset=0, state_offset=0})
+    fields := [struct_t.fields.len()]meta.StructField({name: '', type: void, offset: 0, state_offset: 0})
     for 0..struct_t.fields.len() |i|:
         field := struct_t.fields[i]
         fields[i] = {
-            name = 'field' + str(i),
-            type = field.type,
-            offset = 0,
-            state_offset = 0,
+            name: 'field' + str(i),
+            type: field.type,
+            offset: 0,
+            state_offset: 0,
         }
     return meta.new_struct(fields, {})
 
@@ -20,11 +20,11 @@ type Foo:
     a int
     b str
 
-v := Renamed[Foo]{field0=1, field1='x'}
+v := Renamed[Foo]{field0: 1, field1: 'x'}
 test.eq(v.field0, 1)
 test.eq(v.field1, 'x')
 
-var w Renamed[Foo] = {field0=2, field1='y'}
+var w Renamed[Foo] = {field0: 2, field1: 'y'}
 test.eq(w.field0 + v.field0, 3)
 
 const Label = str(7) + 'th'

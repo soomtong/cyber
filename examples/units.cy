@@ -33,39 +33,39 @@ type Unit:
     offset float = 0.0
 
 const Units = [33]Unit{
-    {symbol='mm', kind=.length, factor=0.001},
-    {symbol='cm', kind=.length, factor=0.01},
-    {symbol='m', kind=.length, factor=1.0},
-    {symbol='km', kind=.length, factor=1000.0},
-    {symbol='in', kind=.length, factor=0.0254},
-    {symbol='ft', kind=.length, factor=0.3048},
-    {symbol='yd', kind=.length, factor=0.9144},
-    {symbol='mi', kind=.length, factor=1609.344},
-    {symbol='mg', kind=.mass, factor=0.000001},
-    {symbol='g', kind=.mass, factor=0.001},
-    {symbol='kg', kind=.mass, factor=1.0},
-    {symbol='t', kind=.mass, factor=1000.0},
-    {symbol='oz', kind=.mass, factor=0.028349523125},
-    {symbol='lb', kind=.mass, factor=0.45359237},
-    {symbol='ml', kind=.volume, factor=0.001},
-    {symbol='l', kind=.volume, factor=1.0},
-    {symbol='m3', kind=.volume, factor=1000.0},
-    {symbol='tsp', kind=.volume, factor=0.00492892159375},
-    {symbol='tbsp', kind=.volume, factor=0.01478676478125},
-    {symbol='cup', kind=.volume, factor=0.2365882365},
-    {symbol='pt', kind=.volume, factor=0.473176473},
-    {symbol='qt', kind=.volume, factor=0.946352946},
-    {symbol='gal', kind=.volume, factor=3.785411784},
-    {symbol='K', kind=.temperature, factor=1.0},
-    {symbol='C', kind=.temperature, factor=1.0, offset=273.15},
-    {symbol='F', kind=.temperature, factor=5.0 / 9.0, offset=459.67},
-    {symbol='ms', kind=.time, factor=0.001},
-    {symbol='s', kind=.time, factor=1.0},
-    {symbol='min', kind=.time, factor=60.0},
-    {symbol='h', kind=.time, factor=3600.0},
-    {symbol='d', kind=.time, factor=86400.0},
-    {symbol='wk', kind=.time, factor=604800.0},
-    {symbol='yr', kind=.time, factor=31557600.0},
+    {symbol: 'mm', kind: .length, factor: 0.001},
+    {symbol: 'cm', kind: .length, factor: 0.01},
+    {symbol: 'm', kind: .length, factor: 1.0},
+    {symbol: 'km', kind: .length, factor: 1000.0},
+    {symbol: 'in', kind: .length, factor: 0.0254},
+    {symbol: 'ft', kind: .length, factor: 0.3048},
+    {symbol: 'yd', kind: .length, factor: 0.9144},
+    {symbol: 'mi', kind: .length, factor: 1609.344},
+    {symbol: 'mg', kind: .mass, factor: 0.000001},
+    {symbol: 'g', kind: .mass, factor: 0.001},
+    {symbol: 'kg', kind: .mass, factor: 1.0},
+    {symbol: 't', kind: .mass, factor: 1000.0},
+    {symbol: 'oz', kind: .mass, factor: 0.028349523125},
+    {symbol: 'lb', kind: .mass, factor: 0.45359237},
+    {symbol: 'ml', kind: .volume, factor: 0.001},
+    {symbol: 'l', kind: .volume, factor: 1.0},
+    {symbol: 'm3', kind: .volume, factor: 1000.0},
+    {symbol: 'tsp', kind: .volume, factor: 0.00492892159375},
+    {symbol: 'tbsp', kind: .volume, factor: 0.01478676478125},
+    {symbol: 'cup', kind: .volume, factor: 0.2365882365},
+    {symbol: 'pt', kind: .volume, factor: 0.473176473},
+    {symbol: 'qt', kind: .volume, factor: 0.946352946},
+    {symbol: 'gal', kind: .volume, factor: 3.785411784},
+    {symbol: 'K', kind: .temperature, factor: 1.0},
+    {symbol: 'C', kind: .temperature, factor: 1.0, offset: 273.15},
+    {symbol: 'F', kind: .temperature, factor: 5.0 / 9.0, offset: 459.67},
+    {symbol: 'ms', kind: .time, factor: 0.001},
+    {symbol: 's', kind: .time, factor: 1.0},
+    {symbol: 'min', kind: .time, factor: 60.0},
+    {symbol: 'h', kind: .time, factor: 3600.0},
+    {symbol: 'd', kind: .time, factor: 86400.0},
+    {symbol: 'wk', kind: .time, factor: 604800.0},
+    {symbol: 'yr', kind: .time, factor: 31557600.0},
 }
 
 -- The symbols of `kind`: `K, C, F`.
@@ -113,7 +113,7 @@ fn convert(x float, from Unit, to Unit) -> ?float:
         return none
     base := (x + from.offset) * from.factor
     if from.kind == .temperature and base < 0:
-        eprint('%{x.fmt({digits=6})} %{from.symbol} is below absolute zero.')
+        eprint('%{x.fmt({digits: 6})} %{from.symbol} is below absolute zero.')
         return none
     return base / to.factor - to.offset
 
@@ -128,4 +128,4 @@ fn main() -> !void:
     to := (if (asked) ask('To unit: ', parse_unit)! else parse_unit(args[2])) ?else os.exit(1)
     y := convert(x, from, to) ?else os.exit(1)
     -- Six significant digits keep a result like 3.10686 readable and are more than a measurement holds.
-    print('%{x.fmt({digits=6})} %{from.symbol} = %{y.fmt({digits=6})} %{to.symbol}')
+    print('%{x.fmt({digits: 6})} %{from.symbol} = %{y.fmt({digits: 6})} %{to.symbol}')

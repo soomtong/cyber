@@ -12,7 +12,7 @@ fn pick(scope hr &^H) -> scope &str:
         p = x
     return q
 
-h := ^H{xs={'b'}, next=^H{xs={'a', 'c'}, next=none}}
+h := ^H{xs: {'b'}, next: ^H{xs: {'a', 'c'}, next: none}}
 print(pick(&h).*)
 
 --cytest: error

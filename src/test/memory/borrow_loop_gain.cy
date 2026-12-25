@@ -25,7 +25,7 @@ ys := []str{'q', 'rr'}
 var hit &str = &xs[0]
 for ys |&y|:
     -- remember hit
-    p := P{hit=1}
+    p := P{hit: 1}
     if y.len() > p.hit:
         hit = y
         print('found hit')

@@ -6,7 +6,7 @@ fn (&&Bag) add_from(r %R) -> int:
     self.items << 4
     return r.*
 
-b := Bag{items=Array[int]{1, 2, 3}}
+b := Bag{items: Array[int]{1, 2, 3}}
 print(b.add_from(&b.items[0]))
 
 --cytest: error

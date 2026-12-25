@@ -26,7 +26,7 @@ fn deep(k int):
     deep(k - 1)
 
 fn mk(name str) -> E:
-    return E{s=name + '-long-padding-padding-padding', in=Inner{id=1}}
+    return E{s: name + '-long-padding-padding-padding', in: Inner{id: 1}}
 
 fn check(fb Fiber, want int):
     log = 0
@@ -45,7 +45,7 @@ check(fiber at_block_end(), 11)
 type R:
     e E
 fn at_release():
-    r := ^R{e=mk('a')}
+    r := ^R{e: mk('a')}
 check(fiber at_release(), 11)
 
 -- In the middle of a statement: the list literal drops the temporary values it copied. The other temporary and

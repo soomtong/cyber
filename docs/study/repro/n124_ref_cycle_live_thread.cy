@@ -14,8 +14,8 @@ fn wait_long(started str) -> !int:
     return 0
 
 fn leak():
-    a := ^Node{next=none}
-    b := ^Node{next=a}
+    a := ^Node{next: none}
+    b := ^Node{next: a}
     a.next = b
 
 fn main() -> !void:

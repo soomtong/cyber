@@ -16,13 +16,13 @@ type V:
     x int
 
 fn get(scope p &int) -> scope &int:
-    h := H{a=p, b=p}
+    h := H{a: p, b: p}
     hr := &h
     r := hr.b
     return r
 
 fn get2(scope p &int) -> scope &int:
-    var h H = H{a=p, b=p}
+    var h H = H{a: p, b: p}
     hr := &h
     var r &int = p
     r = hr.b
@@ -38,18 +38,18 @@ fn (&&H) touch():
 -- without one. `h` ends after its last use while `g` lives.
 fn calls():
     y := 5
-    w := V{x=42}
+    w := V{x: 42}
     a := Array[int]{1, 2}
-    g := H{a=&y, b=&y}
+    g := H{a: &y, b: &y}
     g.set(&w.x)
-    h := H{a=&y, b=&a[0]}
+    h := H{a: &y, b: &a[0]}
     test.eq(1, h.b.*)
     a << 3
     test.eq(42, g.b.*)
 
-    g2 := H{a=&y, b=&y}
+    g2 := H{a: &y, b: &y}
     g2.touch()
-    h2 := H{a=&y, b=&a[1]}
+    h2 := H{a: &y, b: &a[1]}
     test.eq(2, h2.b.*)
     a << 4
     test.eq(5, g2.b.*)
@@ -57,7 +57,7 @@ fn calls():
     -- `&&` of a value that holds no borrows leaves no place behind.
     xs := Array[int]{1}
     xs.append(2)
-    h3 := H{a=&y, b=&a[0]}
+    h3 := H{a: &y, b: &a[0]}
     test.eq(1, h3.b.*)
     a << 5
     test.eq(2, xs.len())
@@ -65,19 +65,19 @@ fn calls():
 fn run():
     y := 5
     z := 7
-    w := W{x=42, q=&z}
+    w := W{x: 42, q: &z}
 
     -- `g` points into `w` only. `h` ends after its last use while `g` lives.
-    g := H{a=&y, b=&w.x}
+    g := H{a: &y, b: &w.x}
     a := Array[int]{1, 2}
-    h := H{a=&y, b=&a[0]}
+    h := H{a: &y, b: &a[0]}
     test.eq(1, h.b.*)
     a << 3
     test.eq(3, a.len())
 
     -- A copy of `g` points into `w` too.
     g2 := g
-    h2 := H{a=&y, b=&a[1]}
+    h2 := H{a: &y, b: &a[1]}
     test.eq(2, h2.b.*)
     a << 4
     test.eq(4, a.len())

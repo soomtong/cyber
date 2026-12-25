@@ -4,7 +4,7 @@ type Grid:
 fn (&Grid) @index(r int, c int) -> int:
     return r + c
 
-g := Grid{cells={}}
+g := Grid{cells: {}}
 print(g[0..1, 2])
 
 --cytest: error

@@ -105,7 +105,7 @@ fn parse_function(grammar &peg.Peg, text str) -> ?Function:
     if unknown_name(&tree) |msg|:
         eprint(msg)
         return none
-    return Function{text=text, tree=tree}
+    return Function{text: text, tree: tree}
 
 -- Where x goes.
 type Point enum:
@@ -194,7 +194,7 @@ fn (&Approach) text() -> str:
     switch self.*:
         case .value |v|:
             -- 5 digits, which the steps get right, and no `-0.0` from the left of 0.
-            return if (math.abs(v) < 1e-7) '0.0' else v.fmt({digits=5})
+            return if (math.abs(v) < 1e-7) '0.0' else v.fmt({digits: 5})
         case .pos_inf: return 'inf'
         case .neg_inf: return '-inf'
         case .undefined: return 'not defined'
@@ -230,7 +230,7 @@ fn limit_text(f &Function, point Point) -> str:
 
 fn (&Point) text() -> str:
     switch self.*:
-        case .at |a|: return a.fmt({digits=6})
+        case .at |a|: return a.fmt({digits: 6})
         case .pos_inf: return 'inf'
         case .neg_inf: return '-inf'
 

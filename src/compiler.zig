@@ -95,7 +95,7 @@ pub const Compiler = struct {
     /// The MIR body and working lists that the generation of one function keeps for the next. Freed when
     /// the generation ends.
     mir_cache: mir_bc.Cache = .{},
-    /// Temporary receivers of compile-time `scope` method calls (`P{x=5}.me().x`). The result borrows them, so they
+    /// Temporary receivers of compile-time `scope` method calls (`P{x: 5}.me().x`). The result borrows them, so they
     /// live to the end of the statement that is evaluated (`cte.evalStmts`) or of the compile (N-36). Each is allocated
     /// on its own, so that a borrow of a value that is not boxed (`&3`) points into a slot that does not move (N-40).
     ct_temps: std.ArrayListUnmanaged(*cy.TypeValue) = .empty,

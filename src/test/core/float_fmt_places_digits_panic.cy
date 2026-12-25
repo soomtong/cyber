@@ -1,4 +1,4 @@
-_ = 1.5.fmt({places=2, digits=3})
+_ = 1.5.fmt({places: 2, digits: 3})
 
 --cytest: panic
 --panic: Give `places` or `digits`, not both.
@@ -8,5 +8,5 @@ _ = 1.5.fmt({places=2, digits=3})
 --        return f64_fmt_config(self, config)
 --               ^
 --@MainPath():1:5 main:
---_ = 1.5.fmt({places=2, digits=3})
+--_ = 1.5.fmt({places: 2, digits: 3})
 --    ^

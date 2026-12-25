@@ -23,7 +23,7 @@ use win32 'windows/windows.cy'
 --| use net
 --| use time
 --|
---| conn := net.connect('whois.iana.org', 43, {timeout=time.seconds(5)})!
+--| conn := net.connect('whois.iana.org', 43, {timeout: time.seconds(5)})!
 --| conn.write('example.com\r\n')!
 --| print(str(conn.read_all()!))
 --| ```
@@ -87,7 +87,7 @@ fn connect(host str, port int, opts ConnectOptions) -> os.Error!Conn:
         sock := connect_addr(&addrs[i], left) !else |err|:
             last = err
             continue
-        return Conn{sock=sock}
+        return Conn{sock: sock}
     return last
 
 --| Returns the IPv4 and IPv6 addresses of `host` as text: `'93.184.215.14'`,
@@ -97,7 +97,7 @@ fn resolve(host str) -> os.Error![]str:
 
 --| Returns the addresses of `host` as `resolve(host)` does, or only those of `opts.family` when it is given. A host
 --| without an address of that version is `error.HostNotFound`. The system often puts IPv6 first. A scan or a probe of
---| one address may not want that, and can ask for IPv4: `resolve(host, {family=.ipv4})`.
+--| one address may not want that, and can ask for IPv4: `resolve(host, {family: .ipv4})`.
 fn resolve(host str, opts ResolveOptions) -> os.Error![]str:
     var res []str = {}
     for lookup(host, 0, false)! |&a|:
@@ -130,7 +130,7 @@ fn listen(host str, port int) -> os.Error!Listener:
         sock := listen_addr(a) !else |err|:
             last = err
             continue
-        return Listener{sock=sock}
+        return Listener{sock: sock}
     return last
 
 --| Connects to the Unix domain socket at `path`, such as `/var/run/docker.sock`. The connection is a `Conn`, as a TCP
@@ -166,7 +166,7 @@ fn connect_unix(path str, opts ConnectOptions) -> os.Error!Conn:
                         err = error.NotFound
             return err
         win_nonblocking(s)
-        return Conn{sock=as[int] s}
+        return Conn{sock: as[int] s}
     #else meta.system() == .macos or meta.system() == .linux:
         fd := new_socket(int(lc.AF_UNIX))!
         flags := lc.fcntl(fd, lc.F_GETFL, lc.c_int(0))
@@ -182,7 +182,7 @@ fn connect_unix(path str, opts ConnectOptions) -> os.Error!Conn:
             c.blocking_end()
             if rc == 0:
                 nonblocking(int(fd))
-                return Conn{sock=int(fd)}
+                return Conn{sock: int(fd)}
             code := lc.errno()
             if code == lc.EINTR:
                 continue
@@ -215,7 +215,7 @@ fn listen_unix(path str) -> os.Error!Listener:
             _ = ws.closesocket(s)
             return os.from_win32_error(int(code))
         nonblocking(as[int] s)
-        return Listener{sock=as[int] s}
+        return Listener{sock: as[int] s}
     #else meta.system() == .macos or meta.system() == .linux:
         fd := new_socket(int(lc.AF_UNIX))!
         if lc.bind(fd, as *addr[0], lc.socklen_t(addr.len())) != 0:
@@ -228,7 +228,7 @@ fn listen_unix(path str) -> os.Error!Listener:
             _ = os.remove_file(path)
             return err
         nonblocking(int(fd))
-        return Listener{sock=int(fd)}
+        return Listener{sock: int(fd)}
     #else:
         return error.Unsupported
 
@@ -292,7 +292,7 @@ fn udp_bind(host str, port int) -> os.Error!UdpSocket:
             var on i32 = 1
             _ = ws.setsockopt(s, ws.SOL_SOCKET, ws.SO_BROADCAST, as *on, 4)
             win_nonblocking(s)
-            return UdpSocket{sock=as[int] s, family=a.family}
+            return UdpSocket{sock: as[int] s, family: a.family}
         #else meta.system() == .macos or meta.system() == .linux:
             fd := new_socket(a.family, lc.SOCK_DGRAM) !else |err|:
                 last = err
@@ -319,7 +319,7 @@ fn udp_bind(host str, port int) -> os.Error!UdpSocket:
             #else:
                 _ = lc.setsockopt(fd, lc.linux.SOL_SOCKET, lc.linux.SO_BROADCAST, as *on, 4)
             nonblocking(int(fd))
-            return UdpSocket{sock=int(fd), family=a.family}
+            return UdpSocket{sock: int(fd), family: a.family}
         #else:
             return error.Unsupported
     return last
@@ -431,7 +431,7 @@ fn (&UdpSocket) recv_from(buf [&]byte) -> os.Error!Datagram:
 -- The `Datagram` of `n` bytes from the `sockaddr` in `from`.
 -fn datagram(n int, from [128]byte, from_len int) -> Datagram:
     if from_len < 16:
-        return {size=n, host='', port=0}
+        return {size: n, host: '', port: 0}
     #if meta.system() == .macos:
         family := int(from[1])
     #else:
@@ -439,8 +439,8 @@ fn (&UdpSocket) recv_from(buf [&]byte) -> os.Error!Datagram:
     var bytes []byte = []byte(from_len, 0)
     for 0..from_len |i|:
         bytes[i] = from[i]
-    a := Addr{family=family, bytes=bytes}
-    return {size=n, host=a.text(), port=(int(from[2]) << 8) || int(from[3])}
+    a := Addr{family: family, bytes: bytes}
+    return {size: n, host: a.text(), port: (int(from[2]) << 8) || int(from[3])}
 
 --| The port that the socket is bound to, even when `udp_bind` was given 0.
 fn (&UdpSocket) port() -> int:
@@ -465,7 +465,7 @@ fn (&UdpSocket) @deinit():
 
 --| A socket is sent to another thread (`spawn`) as a new handle to the same socket, as a `Conn` is.
 fn (&UdpSocket) @send(dst Thread) -> UdpSocket:
-    return UdpSocket{sock=sock_dup(self.sock), family=self.family, timeout=self.timeout}
+    return UdpSocket{sock: sock_dup(self.sock), family: self.family, timeout: self.timeout}
 
 --| A host and a port: `example.com:43`, `[::1]:8080`.
 type HostPort:
@@ -525,7 +525,7 @@ fn split_host_port(s str, default_port int) -> os.Error!HostPort:
                 host = s
                 rest = ''
     if rest.len() == 0:
-        return HostPort{host=host, port=default_port ?else return error.InvalidArgument}
+        return HostPort{host: host, port: default_port ?else return error.InvalidArgument}
     digits := rest[1..]
     if digits.len() == 0:
         return error.InvalidArgument
@@ -538,7 +538,7 @@ fn split_host_port(s str, default_port int) -> os.Error!HostPort:
         return error.InvalidArgument
     port := if (significant.len() == 0) 0 else int.parse(significant) !else return error.InvalidArgument
     check_port(port)!
-    return HostPort{host=host, port=port}
+    return HostPort{host: host, port: port}
 
 -- Whether `s` is an IPv6 address without brackets: 8 groups of 1 to 4 hex digits, or fewer with one `::`. The last two
 -- groups may be an IPv4 address (`::ffff:1.2.3.4`), and a zone may follow after `%` (`fe80::1%eth0`).
@@ -607,7 +607,7 @@ type IpAddr:
 fn parse_ip(text str) -> os.Error!IpAddr:
     if text.contains(':'):
         return parse_ipv6(text)
-    return IpAddr{hi=0, lo=parse_ipv4_bits(text)!, v4=true}
+    return IpAddr{hi: 0, lo: parse_ipv4_bits(text)!, v4: true}
 
 -fn parse_ipv4_bits(text str) -> os.Error!r64:
     -- One pass over the bytes: this runs for each line of a large file of addresses.
@@ -701,7 +701,7 @@ fn parse_ip(text str) -> os.Error!IpAddr:
     for 0..4 |k|:
         hi = (hi << 16) || r64(groups[k])
         lo = (lo << 16) || r64(groups[k + 4])
-    return IpAddr{hi=hi, lo=lo, v4=false}
+    return IpAddr{hi: hi, lo: lo, v4: false}
 
 --| Whether this is an IPv4 address.
 fn (&IpAddr) is_ipv4() -> bool:
@@ -780,20 +780,20 @@ fn (&IpAddr) add(n int) -> ?IpAddr:
         v := int(self.lo) + n
         if v < 0 or v > 0xffffffff:
             return none
-        return IpAddr{hi=0, lo=r64(v), v4=true}
+        return IpAddr{hi: 0, lo: r64(v), v4: true}
     if n >= 0:
         lo := self.lo + r64(n)
         carry := lo < self.lo
         if carry and self.hi == ~r64(0):
             return none
-        return IpAddr{hi=if (carry) self.hi + 1 else self.hi, lo=lo, v4=false}
+        return IpAddr{hi: if (carry) self.hi + 1 else self.hi, lo: lo, v4: false}
     -- The magnitude of `n`, correct even for the smallest `int`.
     m := ~r64(n) + 1
     lo := self.lo - m
     borrow := lo > self.lo
     if borrow and self.hi == 0:
         return none
-    return IpAddr{hi=if (borrow) self.hi - 1 else self.hi, lo=lo, v4=false}
+    return IpAddr{hi: if (borrow) self.hi - 1 else self.hi, lo: lo, v4: false}
 
 --| Returns the network of the address with a prefix of `bits` bits. The other bits of the address are cleared:
 --| `ip.prefix(24)` of `192.0.2.7` is `192.0.2.0/24`. `bits` is from 0 to 32 for IPv4 and from 0 to 128 for IPv6. Any
@@ -803,10 +803,10 @@ fn (&IpAddr) prefix(bits int) -> os.Error!Prefix:
     if bits < 0 or bits > max:
         return error.InvalidArgument
     if self.v4:
-        return Prefix{addr=IpAddr{hi=0, lo=self.lo && top_bits(32 + bits), v4=true}, nbits=bits}
+        return Prefix{addr: IpAddr{hi: 0, lo: self.lo && top_bits(32 + bits), v4: true}, nbits: bits}
     hi_bits := if (bits > 64) 64 else bits
     lo_bits := if (bits > 64) bits - 64 else 0
-    return Prefix{addr=IpAddr{hi=self.hi && top_bits(hi_bits), lo=self.lo && top_bits(lo_bits), v4=false}, nbits=bits}
+    return Prefix{addr: IpAddr{hi: self.hi && top_bits(hi_bits), lo: self.lo && top_bits(lo_bits), v4: false}, nbits: bits}
 
 -- A 64-bit mask with the top `n` bits set.
 -fn top_bits(n int) -> r64:
@@ -848,10 +848,10 @@ fn (&Prefix) first() -> IpAddr:
 fn (&Prefix) last() -> IpAddr:
     a := self.addr
     if a.v4:
-        return IpAddr{hi=0, lo=a.lo || (~top_bits(32 + self.nbits) && 0xffffffff), v4=true}
+        return IpAddr{hi: 0, lo: a.lo || (~top_bits(32 + self.nbits) && 0xffffffff), v4: true}
     hi_bits := if (self.nbits > 64) 64 else self.nbits
     lo_bits := if (self.nbits > 64) self.nbits - 64 else 0
-    return IpAddr{hi=a.hi || ~top_bits(hi_bits), lo=a.lo || ~top_bits(lo_bits), v4=false}
+    return IpAddr{hi: a.hi || ~top_bits(hi_bits), lo: a.lo || ~top_bits(lo_bits), v4: false}
 
 --| Whether `ip` is in the network: of the same version, between `first()` and `last()`.
 fn (&Prefix) contains(ip IpAddr) -> bool:
@@ -929,7 +929,7 @@ fn (&Conn) @deinit():
 --| A connection is sent to another thread (`spawn`) as a new handle to the same socket: the thread that sent it
 --| closes its own handle as usual, and the connection stays open until the other thread closes its handle.
 fn (&Conn) @send(dst Thread) -> Conn:
-    return Conn{sock=sock_dup(self.sock), timeout=self.timeout}
+    return Conn{sock: sock_dup(self.sock), timeout: self.timeout}
 
 -- Listener.
 
@@ -941,7 +941,7 @@ fn (&Listener) port() -> int:
 fn (&Listener) accept() -> os.Error!Conn:
     if self.sock == -1:
         return error.InvalidArgument
-    return Conn{sock=sock_accept(self.sock, self.timeout)!}
+    return Conn{sock: sock_accept(self.sock, self.timeout)!}
 
 --| Limits the time that each `accept` waits for a client. `none` (the start) waits as long as it takes.
 fn (&Listener) set_timeout(timeout ?time.Duration) -> os.Error!void:
@@ -964,7 +964,7 @@ fn (&Listener) @deinit():
 
 --| A listener is sent to another thread (`spawn`) as a new handle to the same socket, as a `Conn` is.
 fn (&Listener) @send(dst Thread) -> Listener:
-    return Listener{sock=sock_dup(self.sock), timeout=self.timeout}
+    return Listener{sock: sock_dup(self.sock), timeout: self.timeout}
 
 -- An address from `getaddrinfo`, copied out of its list.
 -type Addr:
@@ -1011,8 +1011,8 @@ const AF_INET = 2
         win_startup()!
         chost := str.initz(host)
         cport := str.initz(str(port))
-        hints := ws.ADDRINFOA{flags=if (passive) ws.AI_PASSIVE else 0, family=ws.AF_UNSPEC, socktype=if (dgram) ws.SOCK_DGRAM else ws.SOCK_STREAM,
-            protocol=0, addrlen=0, canonname=none, addr=none, next=none}
+        hints := ws.ADDRINFOA{flags: if (passive) ws.AI_PASSIVE else 0, family: ws.AF_UNSPEC, socktype: if (dgram) ws.SOCK_DGRAM else ws.SOCK_STREAM,
+            protocol: 0, addrlen: 0, canonname: none, addr: none, next: none}
         var list Ptr[ws.ADDRINFOA] = none
         c.blocking_begin()
         rc := ws.getaddrinfo(chost.ptr, cport.ptr, &hints, &list)
@@ -1026,15 +1026,15 @@ const AF_INET = 2
             bytes := []byte(int(info.addrlen), 0)
             for 0..bytes.len() |i|:
                 bytes[i] = (as[Ptr[byte]] info.addr)[i]
-            res += Addr{family=int(info.family), bytes=bytes}
+            res += Addr{family: int(info.family), bytes: bytes}
             cur = info.next
         ws.freeaddrinfo(list)
         return res
     #else meta.system() == .macos or meta.system() == .linux:
         chost := str.initz(host)
         cport := str.initz(str(port))
-        hints := lc.addrinfo{flags=if (passive) lc.AI_PASSIVE else 0, family=lc.AF_UNSPEC, socktype=if (dgram) lc.SOCK_DGRAM else lc.SOCK_STREAM,
-            protocol=0, addrlen=0, canonname=none, addr=none, next=none}
+        hints := lc.addrinfo{flags: if (passive) lc.AI_PASSIVE else 0, family: lc.AF_UNSPEC, socktype: if (dgram) lc.SOCK_DGRAM else lc.SOCK_STREAM,
+            protocol: 0, addrlen: 0, canonname: none, addr: none, next: none}
         var list Ptr[lc.addrinfo] = none
         c.blocking_begin()
         rc := lc.getaddrinfo(chost.ptr, cport.ptr, &hints, &list)
@@ -1048,7 +1048,7 @@ const AF_INET = 2
             bytes := []byte(int(info.addrlen), 0)
             for 0..bytes.len() |i|:
                 bytes[i] = (as[Ptr[byte]] info.addr)[i]
-            res += Addr{family=int(info.family), bytes=bytes}
+            res += Addr{family: int(info.family), bytes: bytes}
             cur = info.next
         lc.freeaddrinfo(list)
         return res
@@ -1070,7 +1070,7 @@ const AF_INET = 2
     #if meta.system() == .windows:
         s := win_socket(a.family)!
         -- Held by a `Conn` while the fiber waits: a canceled fiber runs only destructors, which close it.
-        held := Conn{sock=as[int] s}
+        held := Conn{sock: as[int] s}
         var on r32 = 1
         _ = ws.ioctlsocket(s, ws.FIONBIO, &on)
         if ws.connect(s, as *a.bytes[0], i32(a.bytes.len())) != 0:
@@ -1089,7 +1089,7 @@ const AF_INET = 2
     #else meta.system() == .macos or meta.system() == .linux:
         fd := new_socket(a.family)!
         -- Held by a `Conn` while the fiber waits: a canceled fiber runs only destructors, which close it.
-        held := Conn{sock=int(fd)}
+        held := Conn{sock: int(fd)}
         flags := lc.fcntl(fd, lc.F_GETFL, lc.c_int(0))
         _ = lc.fcntl(fd, lc.F_SETFL, flags || as[lc.c_int] lc.O_NONBLOCK)
         if lc.connect(fd, as *a.bytes[0], lc.socklen_t(a.bytes.len())) != 0:
@@ -1170,7 +1170,7 @@ const AF_INET = 2
     if time._in_fiber():
         return time._await_socket(int(fd), int(events), end)
     while:
-        p := lc.pollfd{fd=fd, events=events, revents=0}
+        p := lc.pollfd{fd: fd, events: events, revents: 0}
         c.blocking_begin()
         n := lc.poll(&p, 1, lc.c_int(wait_part(end)))
         c.blocking_end()
@@ -1435,7 +1435,7 @@ const AF_INET = 2
     if time._in_fiber():
         return time._await_socket(int(s), int(events), end)
     while:
-        p := ws.WSAPOLLFD{fd=s, events=events, revents=0, _pad=0}
+        p := ws.WSAPOLLFD{fd: s, events: events, revents: 0, _pad: 0}
         c.blocking_begin()
         n := ws.WSAPoll(&p, 1, i32(wait_part(end)))
         c.blocking_end()

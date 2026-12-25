@@ -179,7 +179,7 @@ test "cl_vm_set_memory_limit turns runaway allocation into a panic." {
         \\  next ?^Node
         \\head := ?^Node(none)
         \\for 0..100000000 |i|:
-        \\  head = ^Node{value=i, next=head}
+        \\  head = ^Node{value: i, next: head}
         ,
         // Objects larger than a pool slot.
         \\type Big:
@@ -191,7 +191,7 @@ test "cl_vm_set_memory_limit turns runaway allocation into a panic." {
         \\  next ?^Big
         \\head := ?^Big(none)
         \\for 0..100000000 |i|:
-        \\  head = ^Big{a=i, b=i, c=i, d=i, e=i, next=head}
+        \\  head = ^Big{a: i, b: i, c: i, d: i, e: i, next: head}
         ,
         // The stack.
         \\fn f(n int) -> int:
@@ -1113,7 +1113,7 @@ test "A spawned function returns only what await can copy." {
         \\type P:
         \\  s ^int
         \\fn mk(n int) -> P:
-        \\  return P{s = ^n}
+        \\  return P{s: ^n}
         \\_ = spawn mk(1)
     , &res));
     {

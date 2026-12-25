@@ -22,21 +22,21 @@ fn sum(a R, b str) -> int:
 
 fn run():
     -- An argument.
-    a := R{id=1}
+    a := R{id: 1}
     test.eq(1, take(a))
 
     -- An initializer.
-    b := R{id=2}
+    b := R{id: 2}
     c := b
     test.eq(2, c.id)
 
     -- A field of a literal, then a member path.
-    box := Box{r=c, n=3}
+    box := Box{r: c, n: 3}
     test.eq(2, take(box.r))
     test.eq(3, box.n)
 
     -- An element of a literal.
-    d := R{id=4}
+    d := R{id: 4}
     arr := Array[R]{d}
     test.eq(4, arr[0].id)
 
@@ -46,9 +46,9 @@ fn run():
     test.eq(10, n + m)
 
     -- An overloaded function: the first candidate does not match, and the second one moves the local or the member.
-    e := R{id=6}
+    e := R{id: 6}
     test.eq(8, sum(e, 'ab'))
-    box2 := Box{r=R{id=7}, n=8}
+    box2 := Box{r: R{id: 7}, n: 8}
     test.eq(10, sum(box2.r, 'abc'))
     test.eq(8, box2.n)
 

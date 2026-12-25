@@ -8,7 +8,7 @@ fn opt(r R) -> ?int:
     return r.id
 
 fn run() -> int:
-    a := R{id=1}
+    a := R{id: 1}
     while opt(a) |v|:
         return v
     return 0

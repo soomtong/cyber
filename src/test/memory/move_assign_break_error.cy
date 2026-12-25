@@ -9,9 +9,9 @@ fn take(r R):
 fn maybe(r R, ok bool) -> !R:
     if !ok:
         return error.Nope
-    return R{id=r.id + 10}
+    return R{id: r.id + 10}
 
-a := R{id=1}
+a := R{id: 1}
 for 0..3 |i|:
     a = maybe(a, i < 1) !else:
         break

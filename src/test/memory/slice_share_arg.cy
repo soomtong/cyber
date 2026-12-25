@@ -3,7 +3,7 @@ type It:
     s str
 
 fn mk(s str) -> It:
-    return It{s=s.concat('!')}
+    return It{s: s.concat('!')}
 
 fn show(o &It, p &&[]It):
     p.* = {}
@@ -54,8 +54,8 @@ fn main():
     ys := xs
     show(&ys[0][0], &&xs[1])
     show(&xs[1..][1][0], &&ys[1])
-    showl(&ys[0][0], L{p=&&xs[0][1]})
-    showl(&xs[0][0], L{p=&&xs[2][0]})
+    showl(&ys[0][0], L{p: &&xs[0][1]})
+    showl(&xs[0][0], L{p: &&xs[2][0]})
     i := 0
     j := 2
     show(&ys[i][0], &&xs[j])
@@ -77,7 +77,7 @@ fn main():
     -- An exclusive borrow that a `scope` call returned, and one that the method got itself.
     zs := lists()
     print(rename(cell(&&zs[1], 0)))
-    ps := []Page{Page{out={}}}
+    ps := []Page{Page{out: {}}}
     for ps |&&q|:
         q.run(zs)
     print(ps[0].out.len())
@@ -85,7 +85,7 @@ fn main():
     -- Two elements of one vector.
     vs := [][2]It{{mk('a'), mk('b')}, {mk('c'), mk('d')}}
     ws := vs
-    showl(&ws[1][0], L{p=&&vs[1][1]})
+    showl(&ws[1][0], L{p: &&vs[1][1]})
 
     -- The marks end with the call.
     xs[0] = {}

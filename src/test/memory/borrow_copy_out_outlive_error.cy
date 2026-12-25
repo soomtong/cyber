@@ -8,7 +8,7 @@ var r &int = &x
 if true:
     y := 5
     if true:
-        h := H{a=&x, b=&y}
+        h := H{a: &x, b: &y}
         r = h.b
 print(r.*)
 

@@ -9,7 +9,7 @@ fn (&Foo) @deinit():
 
 -- rvalue from init literal.
 fn createFoo() -> Foo:
-    return Foo{a=123}
+    return Foo{a: 123}
 a := createFoo()
 test.eq(false, deinit)
 

@@ -4,7 +4,7 @@ type P:
 fn (&P) total() -> int:
     return self.gamma
 
-p := P{gamma=1}
+p := P{gamma: 1}
 p.total = 3
 
 --cytest: error

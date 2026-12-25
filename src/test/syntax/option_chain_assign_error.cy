@@ -1,7 +1,7 @@
 type Box:
     v int
 
-var b ?Box = Box{v=1}
+var b ?Box = Box{v: 1}
 b?.v = 2
 
 --cytest: error

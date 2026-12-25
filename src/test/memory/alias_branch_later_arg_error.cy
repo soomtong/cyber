@@ -10,7 +10,7 @@ fn grow(n ^H) -> int:
 fn take(s &str, k int) -> int:
     return s.len() + k
 
-h := ^H{xs={'a'.repeat(30)}}
+h := ^H{xs: {'a'.repeat(30)}}
 h2 := h
 c := true
 print(take(if (c) &h.xs[0] else &h.xs[0], grow(h2)))

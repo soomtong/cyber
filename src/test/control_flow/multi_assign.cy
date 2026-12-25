@@ -32,7 +32,7 @@ test.eq(i32(-1), i + j)
 type Pt:
     x int
     y int
-pt := Pt{x=1, y=2}
+pt := Pt{x: 1, y: 2}
 pt.x, pt.y = pt.y, pt.x
 test.eq(2, pt.x)
 test.eq(1, pt.y)
@@ -87,7 +87,7 @@ fn bag_num() -> int:
     return 3
 fn bag_str() -> str:
     return 'bag' + 'ged'
-bag := Bag{n=0, s=''}
+bag := Bag{n: 0, s: ''}
 bag[0], bag[1] = bag_num(), bag_str()
 test.eq(3, bag.n)
 test.eq('bagged', bag.s)
@@ -98,9 +98,9 @@ var k2 i32 = 2
 k1, k2 = k2 * 2, 10 + 1
 test.eq(i32(4), k1)
 test.eq(i32(11), k2)
-pa := Pt{x=1, y=2}
-pb := Pt{x=3, y=4}
-pa, pb = {x=9, y=8}, pa
+pa := Pt{x: 1, y: 2}
+pb := Pt{x: 3, y: 4}
+pa, pb = {x: 9, y: 8}, pa
 test.eq(9, pa.x)
 test.eq(1, pb.x)
 type Span:
@@ -108,7 +108,7 @@ type Span:
     hi i32
 fn (&&Span) flip():
     self.lo, self.hi = self.hi + 0, -self.lo
-sp := Span{lo=1, hi=5}
+sp := Span{lo: 1, hi: 5}
 sp.flip()
 test.eq(i32(5), sp.lo)
 test.eq(i32(-1), sp.hi)
@@ -128,7 +128,7 @@ test.eq(1, br.len())
 test.eq(2, bs.len())
 type BorrowHolder:
     r &[]int
-bh := BorrowHolder{r=&by}
+bh := BorrowHolder{r: &by}
 bh.r, bq = &bx, 2
 test.eq(2, bh.r.len())
 fn swap_ex():
@@ -149,7 +149,7 @@ global tick_count int = 0
 fn tick() -> []int:
     tick_count += 1
     return {tick_count}
-lh := ListHolder{xs={1}}
+lh := ListHolder{xs: {1}}
 ln := 5
 ln, lh.xs = 7, lh.xs + {ln}
 test.eq(2, lh.xs.len())

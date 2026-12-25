@@ -68,9 +68,9 @@ fn unbox(b Box[%E!%T]) -> str:
 fn unbox(b Box[?%T]) -> str:
     return 'option box'
 var r !int = 1
-test.eq('result box', unbox(Box[!int]{v=r}))
-test.eq('option box', unbox(Box[?int]{v=o}))
-test.eq('box', unbox(Box[int]{v=1}))
+test.eq('result box', unbox(Box[!int]{v: r}))
+test.eq('option box', unbox(Box[?int]{v: o}))
+test.eq('box', unbox(Box[int]{v: 1}))
 
 
 -- Three forms in any order: the narrowest that fits wins, at compile time too.

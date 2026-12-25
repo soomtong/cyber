@@ -3,7 +3,7 @@ type It:
     s str
 
 fn show(o &It, a &&It) -> int:
-    a.* = It{s='ne'.concat('w')}
+    a.* = It{s: 'ne'.concat('w')}
     print(o.s)
     return 1
 
@@ -11,9 +11,9 @@ fn (&It) with(r int) -> int:
     return r
 
 fn main():
-    xs := []It{It{s='a'.concat('!')}, It{s='b'.concat('!')}}
+    xs := []It{It{s: 'a'.concat('!')}, It{s: 'b'.concat('!')}}
     ys := xs
-    zs := []It{It{s='c'}}
+    zs := []It{It{s: 'c'}}
     k := 0
     b := &k
     _ = zs[k].with(show(&ys[0], &&xs[0]))

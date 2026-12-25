@@ -1,4 +1,4 @@
--- A container that gets a borrow of another container after it is made (`g.p = &w` of `g := G{p=none}`) keeps that
+-- A container that gets a borrow of another container after it is made (`g.p = &w` of `g := G{p: none}`) keeps that
 -- container from ending after its last use, so the borrows that it gets later (`w.q = &a[0]`) stay.
 type W:
     x int
@@ -10,8 +10,8 @@ type G:
 fn run():
     y := 5
     a := Array[int]{1, 2}
-    var w W = W{x=42, q=&y}
-    var g G = G{p=none}
+    var w W = W{x: 42, q: &y}
+    var g G = G{p: none}
     g.p = &w
     w.q = &a[0]
     print(w.x)

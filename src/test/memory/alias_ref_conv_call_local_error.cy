@@ -4,7 +4,7 @@ type M:
     xs []str
 
 fn mk() -> ^M:
-    return ^M{xs={'a'}}
+    return ^M{xs: {'a'}}
 
 var r &M = mk()
 print(r.xs.len())

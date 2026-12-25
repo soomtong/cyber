@@ -6,7 +6,7 @@ type R struct:
 fn take(r R):
     pass
 
-a := R{id=1}
+a := R{id: 1}
 for 0..2 |i|:
     if i == 1:
         take(a)

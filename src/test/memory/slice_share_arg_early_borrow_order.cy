@@ -29,7 +29,7 @@ fn borrowed(zs &[]It, lists &&[][]It):
 
 fn held(zs &[]It, lists &&[][]It):
     k := 0
-    h := H{k=&&k}
+    h := H{k: &&k}
     eat(&zs[k], turn(&zs[0], &&lists[0], &&h.k.*))
 
 fn pointer(zs &[]It, lists &&[][]It):
@@ -57,9 +57,9 @@ fn turnShared(b &It, p &&[]It, k &int) -> int:
 -- The value fields of a literal that holds a borrow are read in their order too.
 fn literal(zs &[]It, lists &&[][]It):
     k := 0
-    eatPair(P{o=&zs[0], n=k}, turn(&zs[0], &&lists[0], &&k))
-    box := Box{k=0}
-    eatPair(P{o=&zs[0], n=box.k + 1}, turn(&zs[0], &&lists[0], &&box.k))
+    eatPair(P{o: &zs[0], n: k}, turn(&zs[0], &&lists[0], &&k))
+    box := Box{k: 0}
+    eatPair(P{o: &zs[0], n: box.k + 1}, turn(&zs[0], &&lists[0], &&box.k))
 
 fn shared(zs &[]It, lists &&[][]It):
     k := 0
@@ -90,8 +90,8 @@ fn nested(zs &[]It, lists &&[][]It):
     eat(&zs[k], turn(&zs[bump(&k) - 2], &&lists[0], &&k))
 
 fn main():
-    zs := []It{It{s='x'}, It{s='y'}}
-    lists := [][]It{{It{s='a'}}, {It{s='b'}}}
+    zs := []It{It{s: 'x'}, It{s: 'y'}}
+    lists := [][]It{{It{s: 'a'}}, {It{s: 'b'}}}
     borrowed(&zs, &&lists)
     held(&zs, &&lists)
     pointer(&zs, &&lists)

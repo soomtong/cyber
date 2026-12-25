@@ -8,7 +8,7 @@ type Box:
 fn (&&Box) push(x int):
     self.xs += x
 
-b := Box{xs={1, 2, 3}}
+b := Box{xs: {1, 2, 3}}
 var d &Dyn[Grow] = &b
 first := &b.xs[0]
 d.push(4)

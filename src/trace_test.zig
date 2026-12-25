@@ -76,7 +76,7 @@ test "ARC assign ref to field." {
         \\type S:
         \\  value ^int
         \\begin:
-        \\  s := S{value=^123}
+        \\  s := S{value: ^123}
         \\  s.value = ^234
         \\  test.eq(234, s.value.*)
         \\test.eq(2, meta.trace_retains())
@@ -110,7 +110,7 @@ test "ARC doesn't retain reference local when passed as call arg." {
         \\fn foo(s ^S):
         \\  test.eq(123, s.a)
         \\begin:
-        \\  s := ^S{a=123}
+        \\  s := ^S{a: 123}
         \\  foo(s)
         \\test.eq(1, meta.trace_retains())
         \\test.eq(1, meta.trace_releases())
@@ -125,7 +125,7 @@ test "ARC releases temp call arg reference." {
         \\  a int
         \\fn foo(s ^S):
         \\  test.eq(123, s.a)
-        \\foo(^S{a=123})
+        \\foo(^S{a: 123})
         \\test.eq(1, meta.trace_retains())
         \\test.eq(1, meta.trace_releases())
     );
@@ -139,7 +139,7 @@ test "ARC for function return values." {
         \\type S:
         \\  value int
         \\fn foo() -> ^S:
-        \\  return ^S{value=123}
+        \\  return ^S{value: 123}
         \\begin:
         \\  f := foo()
         \\  test.eq(f.value, 123)
@@ -154,7 +154,7 @@ test "ARC for function return values." {
         \\type S:
         \\  value int
         \\fn foo() -> ^S:
-        \\  return ^S{value=123}
+        \\  return ^S{value: 123}
         \\begin:
         \\  _ = foo()
         \\test.eq(1, meta.trace_retains())
@@ -168,7 +168,7 @@ test "ARC releases temp ref after access expression." {
         \\use meta
         \\type S:
         \\  a int
-        \\res := (^S{a=123}).a
+        \\res := (^S{a: 123}).a
         \\test.eq(123, res)
         \\test.eq(1, meta.trace_retains())
         \\test.eq(1, meta.trace_releases())

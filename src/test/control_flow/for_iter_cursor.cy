@@ -16,7 +16,7 @@ fn (&List) next(cur &&?^Node) -> ?int:
     cur.* = n.next
     return n.value
 
-list := List{head=^Node{value=1, next=^Node{value=2, next=^Node{value=3, next=none}}}}
+list := List{head: ^Node{value: 1, next: ^Node{value: 2, next: ^Node{value: 3, next: none}}}}
 sum := 0
 for list |v|:
     sum += v

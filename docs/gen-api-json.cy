@@ -142,12 +142,12 @@ fn func_entry(res &cy.ParseResult, stmt ^cy.Node, decl cy.FuncDecl, tparams str)
     if decl.ret |ret|:
         sig += ' -> ' + res.node_text(ret)
     return {
-        name = name,
-        recv = recv,
-        sig = sig,
-        tparams = tparams,
-        cond = cond_text(res.src, stmt.pos()),
-        doc = res.stmt_docs(stmt) ?else '',
+        name: name,
+        recv: recv,
+        sig: sig,
+        tparams: tparams,
+        cond: cond_text(res.src, stmt.pos()),
+        doc: res.stmt_docs(stmt) ?else '',
     }
 
 -- The names of an error set (`type E error:`), as "`error.A`, `error.B`".
@@ -161,22 +161,22 @@ fn type_decl_info(stmt ^cy.Node) -> ?TypeEntry:
     switch stmt.*:
         case .struct_decl |decl|:
             if decl.hidden: return none
-            return TypeEntry{module='', name=decl.name.name(), kind='struct', tparams='', doc='', methods={}, funcs={}}
+            return TypeEntry{module: '', name: decl.name.name(), kind: 'struct', tparams: '', doc: '', methods: {}, funcs: {}}
         case .custom_type_decl |decl|:
             if decl.hidden: return none
-            return TypeEntry{module='', name=decl.name.name(), kind='builtin', tparams='', doc='', methods={}, funcs={}}
+            return TypeEntry{module: '', name: decl.name.name(), kind: 'builtin', tparams: '', doc: '', methods: {}, funcs: {}}
         case .cunion_decl |decl|:
             if decl.hidden: return none
-            return TypeEntry{module='', name=decl.name.name(), kind='cunion', tparams='', doc='', methods={}, funcs={}}
+            return TypeEntry{module: '', name: decl.name.name(), kind: 'cunion', tparams: '', doc: '', methods: {}, funcs: {}}
         case .enum_decl |decl|:
             if decl.hidden: return none
             kind := if (decl.is_error_set) 'error' else if (decl.isChoiceType) 'choice' else 'enum'
-            return TypeEntry{module='', name=decl.name.name(), kind=kind, tparams='', doc='', methods={}, funcs={}}
+            return TypeEntry{module: '', name: decl.name.name(), kind: kind, tparams: '', doc: '', methods: {}, funcs: {}}
         case .trait_decl |decl|:
-            return TypeEntry{module='', name=decl.name.name(), kind='trait', tparams='', doc='', methods={}, funcs={}}
+            return TypeEntry{module: '', name: decl.name.name(), kind: 'trait', tparams: '', doc: '', methods: {}, funcs: {}}
         case .type_const_decl |decl|:
             if decl.hidden: return none
-            return TypeEntry{module='', name=decl.name.name(), kind='const', tparams='', doc='', methods={}, funcs={}}
+            return TypeEntry{module: '', name: decl.name.name(), kind: 'const', tparams: '', doc: '', methods: {}, funcs: {}}
         else:
             return none
 
@@ -199,7 +199,7 @@ fn read_aliases(path str) -> ![]Alias:
             to_start := rest.index('"') ?else: break
             rest = rest[to_start+1..]
             to_end := rest.index('"') ?else: break
-            res += Alias{from=from, to=rest[..to_end]}
+            res += Alias{from: from, to: rest[..to_end]}
             rest = rest[to_end+1..]
     return res
 
@@ -243,35 +243,35 @@ fn aliases_json(t TypeEntry, aliases []Alias) -> str:
     return '{' + parts.join(', ') + '}'
 
 core_mods := []ModulePair{
-    {path='../src/builtins/core.cy', section='core'},
-    {path='../src/builtins/cy.cy', section='cy'},
-    {path='../src/builtins/meta.cy', section='meta'},
+    {path: '../src/builtins/core.cy', section: 'core'},
+    {path: '../src/builtins/cy.cy', section: 'cy'},
+    {path: '../src/builtins/meta.cy', section: 'meta'},
 }
 std_mods := []ModulePair{
-    {path='../src/std/cli.cy', section='cli'},
-    {path='../src/std/io.cy', section='io'},
-    {path='../src/std/json.cy', section='json'},
-    {path='../src/std/math.cy', section='math'},
-    {path='../src/std/os.cy', section='os'},
-    {path='../src/std/net.cy', section='net'},
-    {path='../src/std/http.cy', section='http'},
-    {path='../src/std/peg.cy', section='peg'},
-    {path='../src/std/regex.cy', section='regex'},
-    {path='../src/std/time.cy', section='time'},
-    {path='../src/std/test.cy', section='test'},
-    {path='../src/std/toon.cy', section='toon'},
-    {path='../src/std/path.cy', section='path'},
-    {path='../src/std/random.cy', section='random'},
-    {path='../src/std/retry.cy', section='retry'},
-    {path='../src/std/encoding.cy', section='encoding'},
-    {path='../src/std/hash.cy', section='hash'},
-    {path='../src/std/url.cy', section='url'},
-    {path='../src/std/term.cy', section='term'},
-    {path='../src/std/glob.cy', section='glob'},
-    {path='../src/std/csv.cy', section='csv'},
-    {path='../src/std/binary.cy', section='binary'},
-    {path='../src/std/compress.cy', section='compress'},
-    {path='../src/std/toml.cy', section='toml'},
+    {path: '../src/std/cli.cy', section: 'cli'},
+    {path: '../src/std/io.cy', section: 'io'},
+    {path: '../src/std/json.cy', section: 'json'},
+    {path: '../src/std/math.cy', section: 'math'},
+    {path: '../src/std/os.cy', section: 'os'},
+    {path: '../src/std/net.cy', section: 'net'},
+    {path: '../src/std/http.cy', section: 'http'},
+    {path: '../src/std/peg.cy', section: 'peg'},
+    {path: '../src/std/regex.cy', section: 'regex'},
+    {path: '../src/std/time.cy', section: 'time'},
+    {path: '../src/std/test.cy', section: 'test'},
+    {path: '../src/std/toon.cy', section: 'toon'},
+    {path: '../src/std/path.cy', section: 'path'},
+    {path: '../src/std/random.cy', section: 'random'},
+    {path: '../src/std/retry.cy', section: 'retry'},
+    {path: '../src/std/encoding.cy', section: 'encoding'},
+    {path: '../src/std/hash.cy', section: 'hash'},
+    {path: '../src/std/url.cy', section: 'url'},
+    {path: '../src/std/term.cy', section: 'term'},
+    {path: '../src/std/glob.cy', section: 'glob'},
+    {path: '../src/std/csv.cy', section: 'csv'},
+    {path: '../src/std/binary.cy', section: 'binary'},
+    {path: '../src/std/compress.cy', section: 'compress'},
+    {path: '../src/std/toml.cy', section: 'toml'},
 }
 
 types := []TypeEntry{}

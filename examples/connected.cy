@@ -52,7 +52,7 @@ fn (&&Graph) link(a int, b int):
 fn parse(text str) -> !Graph:
     -- A number after the link, such as the weight of an edge, is left out.
     link := regex.compile(`^\s*([\w.]+)\s*(->|-)\s*([\w.]+)(?:\s+\d+)?\s*$`)!
-    var g Graph = {names={}, ids={}, out={}, in={}, undirected=true}
+    var g Graph = {names: {}, ids: {}, out: {}, in: {}, undirected: true}
     for text.split('\n') |i, line|:
         body := line[..(line.index('#') ?else line.len())]
         if body.trim().len() == 0:

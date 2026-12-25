@@ -32,8 +32,8 @@ fn (&G[]) `!=`(o &G[T]) -> []bool:
     return {self.v != o.v}
 
 fn main():
-    a := V{d={1.0, 5.0, 3.0}}
-    b := V{d={1.0, 2.0, 3.0}}
+    a := V{d: {1.0, 5.0, 3.0}}
+    b := V{d: {1.0, 2.0, 3.0}}
     test.eq_slice({true, false, true}, a == b)
     test.eq_slice({false, true, false}, a != b)
 
@@ -42,11 +42,11 @@ fn main():
     test.eq_slice({false, true, false}, r != b)
 
     -- A type without `!=` still negates its `==`.
-    test.eq(true, P{x=1} != P{x=2})
-    test.eq(false, P{x=1} != P{x=1})
+    test.eq(true, P{x: 1} != P{x: 2})
+    test.eq(false, P{x: 1} != P{x: 1})
 
-    g1 := G[int]{v=1}
-    g2 := G[int]{v=2}
+    g1 := G[int]{v: 1}
+    g2 := G[int]{v: 2}
     test.eq_slice({false}, g1 == g2)
     test.eq_slice({true}, g1 != g2)
 

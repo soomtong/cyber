@@ -12,7 +12,7 @@ fn first(scope hr &^H) -> scope &str:
 fn href(scope w &W) -> scope &^H:
     return &w.h
 
-w := W{h=^H{xs={'a'.repeat(30)}}}
+w := W{h: ^H{xs: {'a'.repeat(30)}}}
 r := first(href(&w))
 print(r.len())
 

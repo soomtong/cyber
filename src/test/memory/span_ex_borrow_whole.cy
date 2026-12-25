@@ -18,7 +18,7 @@ fn clear_bytes(b &&[&]byte):
     b.* = {}
 
 bytes := []byte{1, 2, 3}
-r := Reader{buf=bytes.span()}
+r := Reader{buf: bytes.span()}
 clear_bytes(&&r.buf)
 test.eq(0, r.buf.len())
 
@@ -26,7 +26,7 @@ test.eq(0, r.buf.len())
 fn reset(rd &&Reader):
     clear_bytes(&&rd.buf)
 
-r2 := Reader{buf=bytes.span()}
+r2 := Reader{buf: bytes.span()}
 reset(&&r2)
 test.eq(0, r2.buf.len())
 test.eq(3, bytes.len())

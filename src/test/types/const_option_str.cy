@@ -15,11 +15,11 @@ fn pick(b bool) -> ?str:
     return none
 
 const X = Shape.opt('o')
-const Y = P{s='한글', n=3}
+const Y = P{s: '한글', n: 3}
 const Z ?str = 'z'
 const F = pick(true)
 const G = pick(false)
-const V = [2]P{P{s='a', n=none}, P{s=none, n=1}}
+const V = [2]P{P{s: 'a', n: none}, P{s: none, n: 1}}
 
 switch X:
     case .opt |s| => test.eq('o', s.?)

@@ -4,7 +4,7 @@ type Job:
 fn (^Job) work():
     suspend
 
-job := ^Job{n=0}
+job := ^Job{n: 0}
 f := fiber job.work()
 
 --cytest: error

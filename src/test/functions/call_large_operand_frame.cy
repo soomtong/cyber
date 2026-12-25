@@ -36,7 +36,7 @@ fn one() -> int:
     return 1
 
 fn mk(x int) -> Big:
-    return Big{pad=undef, x=x}
+    return Big{pad: undef, x: x}
 
 fn idb(b Big) -> Big:
     return b
@@ -95,9 +95,9 @@ fn useouter(o Outer, p Outer, q Outer) -> int:
     return o.y + o.w.x + o.w.b.x + p.y + q.w.b.x
 
 fn literals(a Big, b Big, c Big, d Big) -> int:
-    w := Outer{w=Wrap{b=a, x=one()}, y=one()}
-    return w.y + w.w.b.x + useouter(Outer{w=Wrap{b=a, x=one()}, y=one()}, Outer{w=Wrap{b=b, x=one()}, y=2},
-        Outer{w=Wrap{b=c, x=one()}, y=one()})
+    w := Outer{w: Wrap{b: a, x: one()}, y: one()}
+    return w.y + w.w.b.x + useouter(Outer{w: Wrap{b: a, x: one()}, y: one()}, Outer{w: Wrap{b: b, x: one()}, y: 2},
+        Outer{w: Wrap{b: c, x: one()}, y: one()})
 
 test.eq(literals(mk(5), mk(6), mk(7), mk(8)), 22)
 
@@ -108,8 +108,8 @@ fn useouters(o Outer, p Outer, q Outer) -> int:
 fn literals_looped(a Big, b Big, c Big) -> int:
     s := 0
     for 0..3 |i|:
-        s += useouters(Outer{w=Wrap{b=a, x=one()}, y=i}, Outer{w=Wrap{b=b, x=one()}, y=0},
-            Outer{w=Wrap{b=c, x=one()}, y=0})
+        s += useouters(Outer{w: Wrap{b: a, x: one()}, y: i}, Outer{w: Wrap{b: b, x: one()}, y: 0},
+            Outer{w: Wrap{b: c, x: one()}, y: 0})
     return s
 
 test.eq(literals_looped(mk(5), mk(6), mk(7)), 27)
@@ -130,8 +130,8 @@ test.eq(late_local(mk(3)), 231334)
 
 -- A function with large parameters is called, not inlined, when its parameters would make the frame too large.
 fn three(a Big, b Big, c Big) -> int:
-    return useouters(Outer{w=Wrap{b=a, x=one()}, y=1}, Outer{w=Wrap{b=b, x=one()}, y=0},
-        Outer{w=Wrap{b=c, x=one()}, y=0})
+    return useouters(Outer{w: Wrap{b: a, x: one()}, y: 1}, Outer{w: Wrap{b: b, x: one()}, y: 0},
+        Outer{w: Wrap{b: c, x: one()}, y: 0})
 
 fn calls_three() -> int:
     return three(mk(1), mk(2), mk(3))
@@ -155,7 +155,7 @@ fn dirty() -> int:
     return xs[89]
 
 fn padded(pad [70]int) -> [2]int:
-    m := LargeMixed{a=1, pad=pad, m=Mixed{a=4, b=5}}
+    m := LargeMixed{a: 1, pad: pad, m: Mixed{a: 4, b: 5}}
     p := as[Ptr[int]] &m
     return {p[0], p[71]}
 
@@ -165,7 +165,7 @@ test.eq(padded(pad), {1, 4})
 
 -- A value with a counted field is copied once (`_seq`). The copies share one `^Res`, released when the last goes.
 fn mkr(x int) -> BigR:
-    return BigR{pad=undef, r=^Res{id=x}, x=x}
+    return BigR{pad: undef, r: ^Res{id: x}, x: x}
 
 fn user(a BigR, b BigR, v int) -> int:
     return a.x + b.x + a.r.id + v

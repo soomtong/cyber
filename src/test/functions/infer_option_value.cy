@@ -9,7 +9,7 @@ fn count(n ?^Node[%T]) -> int:
     node := n ?else return 0
     return 1 + count(node.next)
 
-first := ^Node[str]{value='a', next=^Node[str]{value='b', next=none}}
+first := ^Node[str]{value: 'a', next: ^Node[str]{value: 'b', next: none}}
 test.eq(count(first), 2)
 test.eq(count(first.next), 1)
 

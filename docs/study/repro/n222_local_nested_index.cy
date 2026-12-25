@@ -4,11 +4,11 @@
 type It:
     s str
 
-xs := [][]It{{It{s='a'.concat('!')}}}
+xs := [][]It{{It{s: 'a'.concat('!')}}}
 ys := xs
 k := 0
 o := &ys[k + 0][0]
 fn put(a &&It):
-    a.* = It{s='ne'.concat('w')}
+    a.* = It{s: 'ne'.concat('w')}
 put(&&xs[0][0])
 print(o.s)

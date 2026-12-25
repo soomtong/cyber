@@ -8,7 +8,7 @@ fn mk(scope h H) -> scope &int:
     return &h.x
 
 y := 5
-r := mk(H{a=&y, x=42})
+r := mk(H{a: &y, x: 42})
 print(r.*)
 
 --cytest: error

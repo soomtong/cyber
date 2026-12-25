@@ -13,9 +13,9 @@ type Pair:
     a &&Foo
     b &&Foo
 
-x := Foo{xs={1}}
-y := Foo{xs={2}}
-p := Pair{a=&&x, b=&&y}
+x := Foo{xs: {1}}
+y := Foo{xs: {2}}
+p := Pair{a: &&x, b: &&y}
 t := &y.xs[0]
 p.b.grow()
 print(t.*)

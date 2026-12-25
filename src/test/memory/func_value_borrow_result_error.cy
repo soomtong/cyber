@@ -3,7 +3,7 @@ type E:
     xs []str
 fn go(scope d ^E) -> scope [&]str: return d.xs.span()
 fn first(scope xs &[]str) -> scope &str: return &xs[0]
-d := ^E{xs={'a'}}
+d := ^E{xs: {'a'}}
 g := go
 for g(d) |x|: print(x)
 

@@ -42,7 +42,7 @@ fn fail_later(log ^ArrayStore[str]) -> !void:
     return error.Failed
 
 fn slow(log ^ArrayStore[str]) -> !void:
-    held := Res{id = 2}
+    held := Res{id: 2}
     log << 'slow start'
     suspend
     suspend
@@ -77,7 +77,7 @@ fn run_dropping(log ^ArrayStore[str]) -> !void:
     s.start(fail_later, {log})
     s.join() !else |err|:
         -- Started after the failure: never entered, the arguments are released.
-        s.start(never, {Res{id = 1}, log})
+        s.start(never, {Res{id: 1}, log})
         s.start(second_fails, {})
         s.join()!
         return err

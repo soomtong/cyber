@@ -25,7 +25,7 @@ type U cunion:
     case big [3]int
     case i int
 
-const M = Mixed{a=1, b=2, c=3}
+const M = Mixed{a: 1, b: 2, c: 3}
 
 fn words(v &%T) -> [4]int:
     p := as[Ptr[int]] v
@@ -40,10 +40,10 @@ fn dirty() -> int:
     return xs[11]
 
 fn make(b int) -> Mixed:
-    return Mixed{a=1, b=b, c=3}
+    return Mixed{a: 1, b: b, c: 3}
 
 fn on_stack() -> [4]int:
-    m := Mixed{a=1, b=2, c=3}
+    m := Mixed{a: 1, b: 2, c: 3}
     return words(&m)
 
 fn returned() -> [4]int:
@@ -56,7 +56,7 @@ fn from_const() -> [4]int:
     return words(&m)
 
 fn packed() -> [4]int:
-    p := Packed{a=1, b=2, c=3, d=Mixed{a=4, b=5, c=6}}
+    p := Packed{a: 1, b: 2, c: 3, d: Mixed{a: 4, b: 5, c: 6}}
     return words(&p)
 
 fn option() -> [4]int:
@@ -124,7 +124,7 @@ test.eq(empty[2], 0)
 test.eq(empty[3], 0)
 
 -- A heap value.
-h := ^Mixed{a=1, b=2, c=3}
+h := ^Mixed{a: 1, b: 2, c: 3}
 q := as[Ptr[int]] h
 test.eq(q[0], 1)
 test.eq(q[2], 3)

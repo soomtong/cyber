@@ -6,7 +6,7 @@ type T:
     i I
 
 fn mk() -> T:
-    return T{i=I{a=1}}
+    return T{i: I{a: 1}}
 
 mk().i.a += 3
 

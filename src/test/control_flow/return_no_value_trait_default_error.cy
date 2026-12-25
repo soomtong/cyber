@@ -13,7 +13,7 @@ type Box:
 fn (&Box) area() -> int:
     return self.x
 
-b := Box{x=5}
+b := Box{x: 5}
 print(b.twice())
 
 --cytest: error

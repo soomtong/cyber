@@ -3,7 +3,7 @@ type S:
     y int
 
 fn (&&S) set():
-    self.* = S{x=1, y=2}
+    self.* = S{x: 1, y: 2}
 
 fn poke() -> int:
     p := as[Ptr[S]] 4096

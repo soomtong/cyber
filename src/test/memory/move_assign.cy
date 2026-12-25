@@ -14,7 +14,7 @@ fn (&R) @deinit():
     log += 'd%{self.id} '
 
 fn next(r R) -> R:
-    return R{id=r.id + 1}
+    return R{id: r.id + 1}
 
 fn take(r R):
     log += 't%{r.id} '
@@ -22,41 +22,41 @@ fn take(r R):
 fn maybe(r R, ok bool) -> !R:
     if !ok:
         return error.Nope
-    return R{id=r.id + 10}
+    return R{id: r.id + 10}
 
 fn pick(r R, n int) -> R:
-    return R{id=r.id + n}
+    return R{id: r.id + n}
 
 fn pick(r R, s str) -> R:
-    return R{id=r.id + s.len()}
+    return R{id: r.id + s.len()}
 
 type M struct:
     name str
     xs   []int
 
 fn grow(m M) -> M:
-    return M{name=m.name + '!', xs=m.xs.appended(1)}
+    return M{name: m.name + '!', xs: m.xs.appended(1)}
 
 fn run(flag int) -> !void:
     -- Moved by the right side, in the block of the local.
-    a := R{id=1}
+    a := R{id: 1}
     a = next(a)
     log += 'a%{a.id} | '
 
     -- Moved before the statement.
-    b := R{id=10}
+    b := R{id: 10}
     take(b)
-    b = R{id=11}
+    b = R{id: 11}
     log += 'b%{b.id} | '
 
     -- In a loop body, a local of an outer block.
-    c := R{id=20}
+    c := R{id: 20}
     for 0..3:
         c = next(c)
     log += 'c%{c.id} | '
 
     -- In a branch.
-    d := R{id=30}
+    d := R{id: 30}
     if flag == 1:
         d = next(d)
     else:
@@ -64,32 +64,32 @@ fn run(flag int) -> !void:
     log += 'd%{d.id} | '
 
     -- Moved in a branch: dead after the statement, then assigned.
-    e := R{id=40}
+    e := R{id: 40}
     if flag == 1:
         take(e)
-    e = R{id=41}
+    e = R{id: 41}
     log += 'e%{e.id} | '
 
     -- `!`: the function returns with the local moved.
-    f := R{id=50}
+    f := R{id: 50}
     f = maybe(f, flag == 1)!
     log += 'f%{f.id} | '
 
 fn run2():
     -- `g = g`.
-    g := R{id=60}
+    g := R{id: 60}
     g = g
     log += 'g%{g.id} | '
 
     -- With `move`, also in a `while` body.
-    h := R{id=70}
+    h := R{id: 70}
     h = next(move h)
     while h.id < 73:
         h = next(move h)
     log += 'h%{h.id} | '
 
     -- The second overload is matched after the first one moved the local.
-    i := R{id=80}
+    i := R{id: 80}
     for 0..2:
         i = pick(i, 'xx')
     log += 'i%{i.id} | '
@@ -97,7 +97,7 @@ fn run2():
 fn run3():
     -- An `!else` block that leaves the loop: the local is of the loop body.
     for 0..2 |n|:
-        j := R{id=90}
+        j := R{id: 90}
         j = maybe(j, n < 1) !else:
             log += 'break '
             break
@@ -105,7 +105,7 @@ fn run3():
 
 fn run4() -> !void:
     -- An `!else` block that returns: a local of an outer block is moved on that path.
-    k := R{id=1}
+    k := R{id: 1}
     for 0..3 |n|:
         k = maybe(k, n < 1) !else:
             log += 'return '
@@ -131,7 +131,7 @@ run4()!
 test.eq('d1 k11 d11 return ', log)
 
 -- A copyable struct with managed members through a loop.
-m := M{name='m', xs=[]int{}}
+m := M{name: 'm', xs: []int{}}
 for 0..3:
     m = grow(m)
 test.eq('m!!!', m.name)

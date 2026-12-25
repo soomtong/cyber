@@ -2,7 +2,7 @@ type C:
     n int
 fn (&&C) inc():
     self.n += 1
-global A Array[C] = {{n=0}}
+global A Array[C] = {{n: 0}}
 A[0].inc()
 print(A[0].n)
 

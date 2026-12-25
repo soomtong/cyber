@@ -3,7 +3,7 @@
 type H:
     xs []str
 
-h := ^H{xs={'a'.repeat(30)}}
+h := ^H{xs: {'a'.repeat(30)}}
 h2 := h
 if (?&str(&h.xs[0])) |r|:
     h2.xs = {'zz'}

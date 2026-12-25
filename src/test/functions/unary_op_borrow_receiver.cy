@@ -5,10 +5,10 @@ type Ix:
     v int
 
 fn (&Ix) `-`() -> Ix:
-    return Ix{v = -self.v}
+    return Ix{v: -self.v}
 
 fn (&Ix) `~`() -> Ix:
-    return Ix{v = ~self.v}
+    return Ix{v: ~self.v}
 
 fn (&&Ix) `!`() -> bool:
     self.v += 10
@@ -18,12 +18,12 @@ type P:
     ix Ix
 
 fn mk() -> Ix:
-    return Ix{v = 5}
+    return Ix{v: 5}
 
 fn neg_field(p &P) -> int:
     return (-p.ix).v
 
-x := Ix{v = 1}
+x := Ix{v: 1}
 y := -x
 t.eq(y.v, -1)
 t.eq(x.v, 1)
@@ -33,7 +33,7 @@ t.eq((~x).v, -2)
 t.eq((-mk()).v, -5)
 
 -- A field, and a field behind a borrow.
-p := P{ix = Ix{v = 7}}
+p := P{ix: Ix{v: 7}}
 t.eq((-p.ix).v, -7)
 t.eq(neg_field(&p), -7)
 
@@ -43,7 +43,7 @@ t.eq((-b).v, -1)
 t.eq((~b).v, -2)
 
 -- An exclusive borrow receiver changes the operand.
-m := Ix{v = 3}
+m := Ix{v: 3}
 t.eq(!m, true)
 t.eq(m.v, 13)
 t.eq(not m, true)

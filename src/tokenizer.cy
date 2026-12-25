@@ -206,14 +206,14 @@ type Token:
 
 fn Token::@init(token_t TokenType, start_pos i32, end_pos i32) -> Token:
     return {
-        head = (start_pos << 8) || i32(int(token_t)),
-        data = end_pos,
+        head: (start_pos << 8) || i32(int(token_t)),
+        data: end_pos,
     }
 
 fn Token::indent(start_pos i32, indent i32) -> Token:
     return {
-        head = (start_pos << 8) || i32(int(TokenType.indent)),
-        data = indent,
+        head: (start_pos << 8) || i32(int(TokenType.indent)),
+        data: indent,
     }
 
 fn (&Token) tag() -> TokenType:
@@ -275,60 +275,60 @@ type Tokenizer:
 
 fn Tokenizer::@init(src str) -> Tokenizer:
     keywords := Map[str, TokenType]{
-        'and'      = .and_k,
-        'as'       = .as_k,
-        'begin'    = .begin_k,
-        'break'    = .break_k,
-        'case'     = .case_k,
-        'const'    = .const_k,
-        'continue' = .continue_k,
-        'cstruct'  = .cstruct_k,
-        'cunion'   = .cunion_k,
-        'else'     = .else_k,
-        'enum'     = .enum_k,
-        'error'    = .error_k,
-        'false'    = .false_k,
-        'for'      = .for_k,
-        'fn'       = .fn_k,
-        'fnsym'    = .fnsym_k,
-        'global'   = .global_k,
-        'if'       = .if_k,
-        'move'     = .move_k,
-        'none'     = .none_k,
-        'not'      = .not_k,
-        'or'       = .or_k,
-        'pass'     = .pass_k,
-        'return'   = .return_k,
-        'scope'    = .scope_k,
-        'sink'     = .sink_k,
-        'struct'   = .struct_k,
-        'switch'   = .switch_k,
-        'trait'    = .trait_k,
-        'true'     = .true_k,
-        'try'      = .try_k,
-        'type'     = .type_k,
-        'undef'    = .undef_k,
-        'use'      = .use_k,
-        'var'      = .var_k,
-        'void'     = .void_k,
-        'while'    = .while_k,
-        'with'     = .with_k,
-        'yield'    = .yield_k,
-        'fiber'    = .fiber_k,
-        'suspend'  = .suspend_k,
-        'spawn'    = .spawn_k,
+        'and': .and_k,
+        'as': .as_k,
+        'begin': .begin_k,
+        'break': .break_k,
+        'case': .case_k,
+        'const': .const_k,
+        'continue': .continue_k,
+        'cstruct': .cstruct_k,
+        'cunion': .cunion_k,
+        'else': .else_k,
+        'enum': .enum_k,
+        'error': .error_k,
+        'false': .false_k,
+        'for': .for_k,
+        'fn': .fn_k,
+        'fnsym': .fnsym_k,
+        'global': .global_k,
+        'if': .if_k,
+        'move': .move_k,
+        'none': .none_k,
+        'not': .not_k,
+        'or': .or_k,
+        'pass': .pass_k,
+        'return': .return_k,
+        'scope': .scope_k,
+        'sink': .sink_k,
+        'struct': .struct_k,
+        'switch': .switch_k,
+        'trait': .trait_k,
+        'true': .true_k,
+        'try': .try_k,
+        'type': .type_k,
+        'undef': .undef_k,
+        'use': .use_k,
+        'var': .var_k,
+        'void': .void_k,
+        'while': .while_k,
+        'with': .with_k,
+        'yield': .yield_k,
+        'fiber': .fiber_k,
+        'suspend': .suspend_k,
+        'spawn': .spawn_k,
     }
     return {
-        src = src,
-        tokens = {},
-        next_pos = 0,
-        comments = {},
-        keywords = move keywords,
-        parse_comments = false,
-        ignore_errors = false,
-        has_error = false,
-        report_fn = defaultReportFn,
-        ctx = none
+        src: src,
+        tokens: {},
+        next_pos: 0,
+        comments: {},
+        keywords: move keywords,
+        parse_comments: false,
+        ignore_errors: false,
+        has_error: false,
+        report_fn: defaultReportFn,
+        ctx: none
     }
 
 fn (&Tokenizer) isAtEnd() -> bool:
@@ -369,7 +369,7 @@ fn (&&Tokenizer) tokenize() -> !void:
                 self.advance()
 
     state := TokenizeState{
-        tag = .whitespace,
+        tag: .whitespace,
     }
     while:
         switch state.tag:
@@ -402,7 +402,7 @@ fn (&&Tokenizer) tokenize() -> !void:
 -- Consumes the next token skipping whitespace and returns the next tokenizer state.
 fn (&&Tokenizer) tokenizeOne(state TokenizeState) -> !TokenizeState:
     if self.isAtEnd():
-        return {tag=.end}
+        return {tag: .end}
 
     start := self.next_pos
 
@@ -506,7 +506,7 @@ fn (&&Tokenizer) tokenizeOne(state TokenizeState) -> !TokenizeState:
 
                 if self.parse_comments:
                     self.comments += self.src[start..self.next_pos]
-                return {tag=.end}
+                return {tag: .end}
             else next == '>':
                 self.advance()
                 self.pushToken(.minus_right_angle, start)
@@ -608,11 +608,11 @@ fn (&&Tokenizer) tokenizeOne(state TokenizeState) -> !TokenizeState:
                         next.after_whitespace = true
                         return self.tokenizeOne(next)
 
-            return {tag=.end}
+            return {tag: .end}
 
         case '\n':
             self.pushToken(.new_line, start)
-            return {tag=.whitespace}
+            return {tag: .whitespace}
 
         case '`':
             if self.isNext('`', 0):
@@ -633,12 +633,12 @@ fn (&&Tokenizer) tokenizeOne(state TokenizeState) -> !TokenizeState:
                         self.advance()
                         self.advance()
                         return self.tokenizeStringOne(start, {
-                            tag = state.tag,
-                            string_delim = .triple,
+                            tag: state.tag,
+                            string_delim: .triple,
                         })
             return self.tokenizeStringOne(start, {
-                tag = state.tag,
-                string_delim = .single,
+                tag: state.tag,
+                string_delim: .single,
             })
 
         case '\'':
@@ -648,12 +648,12 @@ fn (&&Tokenizer) tokenizeOne(state TokenizeState) -> !TokenizeState:
                         self.advance()
                         self.advance()
                         return self.tokenizeStringOne(start, {
-                            tag = state.tag,
-                            string_delim = .sq_triple,
+                            tag: state.tag,
+                            string_delim: .sq_triple,
                         })
             return self.tokenizeStringOne(start, {
-                tag = state.tag,
-                string_delim = .sq_single,
+                tag: state.tag,
+                string_delim: .sq_single,
             })
 
         case '#': self.pushToken(.pound, start)
@@ -664,19 +664,19 @@ fn (&&Tokenizer) tokenizeOne(state TokenizeState) -> !TokenizeState:
             switch ch:
                 case 'A'..'Z', 'a'..'z':
                     self.tokenizeKeywordOrIdent(start)
-                    return {tag=.token}
+                    return {tag: .token}
 
                 case '0'..'9':
                     self.tokenizeNumber(start)!
-                    return {tag=.token}
+                    return {tag: .token}
 
                 else:
                     if self.ignore_errors:
                         self.pushToken(.err, start)
-                        return {tag=.token}
+                        return {tag: .token}
                     else:
                         return self.reportErrorAt('Unknown character %{ch.fmt(.ch)} (%{ch}) at %{start}.', start)
-    return {tag=.token}
+    return {tag: .token}
 
 -- Returns true if an indent or new line token was parsed.
 fn (&&Tokenizer) tokenizeIndentOne() -> bool:
@@ -745,7 +745,7 @@ fn (&&Tokenizer) tokenizeStringOne(start int, state TokenizeState) -> !TokenizeS
                         else:
                             self.advance()
                             self.pushToken(.string, start)
-                        return {tag=.token}
+                        return {tag: .token}
 
                     case .triple:
                         ch2 := self.peekAhead(1) ?else 0
@@ -764,7 +764,7 @@ fn (&&Tokenizer) tokenizeStringOne(start int, state TokenizeState) -> !TokenizeS
                                     self.advance()
                                     self.advance()
                                     self.pushToken(.string_multi, start)
-                                return {tag=.token}
+                                return {tag: .token}
                         self.advance()
                     else:
                         self.advance()
@@ -780,7 +780,7 @@ fn (&&Tokenizer) tokenizeStringOne(start int, state TokenizeState) -> !TokenizeS
                         else:
                             self.advance()
                             self.pushToken(.sq_string, start)
-                        return {tag=.token}
+                        return {tag: .token}
 
                     case .sq_triple:
                         ch2 := self.peekAhead(1) ?else 0
@@ -799,7 +799,7 @@ fn (&&Tokenizer) tokenizeStringOne(start int, state TokenizeState) -> !TokenizeS
                                     self.advance()
                                     self.advance()
                                     self.pushToken(.sq_string_multi, start)
-                                return {tag=.token}
+                                return {tag: .token}
                         self.advance()
                     else:
                         self.advance()
@@ -881,7 +881,7 @@ fn (&Tokenizer) consumeIdent():
 -- source, and tokenizing goes on after it. The new line is left for the next token.
 fn (&&Tokenizer) unterminatedString(start int) -> TokenizeState:
     self.pushToken(.err, start)
-    return {tag=.token}
+    return {tag: .token}
 
 -- Returns false if the string does not end and `ignore_errors` is set.
 fn (&Tokenizer) consumeRawStringMulti() -> !bool:

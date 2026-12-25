@@ -20,14 +20,14 @@ fn (&&Bag) push(x int):
     self.items << x
     self.tail = x
 
-a := Items{items=Array[int]{}}
+a := Items{items: Array[int]{}}
 a.push(1)
 a.push(2)
 a.push(3)
 test.eq(3, a.items.len())
 test.eq(2, a.items[1])
 
-b := Bag{n=7, items=Array[int]{}, tail=0}
+b := Bag{n: 7, items: Array[int]{}, tail: 0}
 b.push(10)
 b.push(20)
 b.push(30)
@@ -50,7 +50,7 @@ fn (&&Bag) push_many(x int):
     self.items << (x + 9)
     self.tail = x + 9
 
-c := Bag{n=7, items=Array[int]{}, tail=0}
+c := Bag{n: 7, items: Array[int]{}, tail: 0}
 c.push_many(1)
 c.push_many(11)
 c.push_many(21)
@@ -73,7 +73,7 @@ fn fill(d &&Items, x int):
     d.items << (x + 8)
     d.items << (x + 9)
 
-e := Items{items=Array[int]{}}
+e := Items{items: Array[int]{}}
 fill(&&e, 1)
 fill(&&e, 11)
 test.eq(20, e.items.len())
@@ -96,7 +96,7 @@ fn (&&Outer) push_many(x int):
     self.inner.items << (x + 8)
     self.inner.items << (x + 9)
 
-o := Outer{n=5, inner=Items{items=Array[int]{}}}
+o := Outer{n: 5, inner: Items{items: Array[int]{}}}
 o.push_many(1)
 o.push_many(11)
 test.eq(20, o.inner.items.len())
@@ -110,10 +110,10 @@ type Holder:
 fn (&&Holder) push(x int):
     self.r.items << x
 
-f := Items{items=Array[int]{}}
+f := Items{items: Array[int]{}}
 begin:
     -- `f` can not be read while `h` holds its exclusive borrow.
-    h := Holder{r=&&f}
+    h := Holder{r: &&f}
     h.push(1)
     h.push(2)
     h.push(3)

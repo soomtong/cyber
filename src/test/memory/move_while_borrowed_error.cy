@@ -2,7 +2,7 @@
 type Foo:
     xs []int
 
-g := Foo{xs={1, 2, 3}}
+g := Foo{xs: {1, 2, 3}}
 s := &g.xs[0]
 h := move g
 h.xs = {7}

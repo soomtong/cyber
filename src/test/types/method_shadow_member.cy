@@ -8,7 +8,7 @@ fn (&ShadowMembers) shadow() -> int:
     value := 100  -- OK: declares new local variable
     return value  -- Returns local, not field
 
-a := ShadowMembers{value=42}
+a := ShadowMembers{value: 42}
 t.eq(100, a.shadow())
 t.eq(42, a.value)  -- Field unchanged
 

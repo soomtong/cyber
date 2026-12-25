@@ -40,7 +40,7 @@ for {0, 1, 2, 15, 16, 17, 31, 32, 33, 100, 257} |len|:
 -- Stable: equal keys keep the order they had, across merged runs.
 var ps []P = {}
 for 0..1000 |i|:
-    ps += P{x=(i * 37) % 10, tag=i}
+    ps += P{x: (i * 37) % 10, tag: i}
 ps.sort_by_key(|p| p.x)
 for 1..ps.len() |i|:
     test.eq(true, ps[i-1].x < ps[i].x or (ps[i-1].x == ps[i].x and ps[i-1].tag < ps[i].tag))
@@ -62,7 +62,7 @@ test.eq(200, names.len())
 -- An `Array` of elements that can not be copied.
 rs := Array[R]{}
 for 0..300 |i|:
-    rs.append(R{id=(i * 101) % 300, tag=i % 4})
+    rs.append(R{id: (i * 101) % 300, tag: i % 4})
 rs.sort(|a, b| a.id < b.id)
 for 0..300 |i|:
     test.eq(i, rs[i].id)

@@ -10,7 +10,7 @@ type N:
     n ?^N
 
 fn mk(v int) -> ^N:
-    return ^N{v=v, s='n%{v}', xs={v, v}, o=none, n=none}
+    return ^N{v: v, s: 'n%{v}', xs: {v, v}, o: none, n: none}
 
 global R ^N = mk(1)
 
@@ -77,7 +77,7 @@ type E:
     s str
 
 fn es(v int) -> []E:
-    return []E{E{v=v, s='e%{v}'}, E{v=v + 1, s='f%{v}'}}
+    return []E{E{v: v, s: 'e%{v}'}, E{v: v + 1, s: 'f%{v}'}}
 
 fn grow(xs &&[]E) -> int:
     xs.* = es(70)
@@ -99,9 +99,9 @@ test.eq(p[0].v, 5)
 p[1].v += reset(q)
 test.eq(p[1].v, 86)
 
-global M Map[str, E] = {a=E{v=1, s='x'}}
+global M Map[str, E] = {a: E{v: 1, s: 'x'}}
 fn new_map() -> int:
-    M = {a=E{v=100, s='y%{1}'}}
+    M = {a: E{v: 100, s: 'y%{1}'}}
     return 7
 M['a'].v = new_map()
 test.eq(M['a'].v, 7)
@@ -109,9 +109,9 @@ test.eq(M['a'].s, 'y1')
 
 type V:
     a [2]int
-global W ^V = ^V{a={1, 2}}
+global W ^V = ^V{a: {1, 2}}
 fn new_vec() -> int:
-    W = ^V{a={8, 9}}
+    W = ^V{a: {8, 9}}
     return 1
 W.a[0] = new_vec()
 test.eq(W.a[0], 1)
@@ -132,7 +132,7 @@ test.eq(ys[1].s, 'v6')
 -- Through an option, with one evaluation of the key for `+=` (N-73).
 type D:
     o ?E
-ds := []D{D{o=E{v=1, s='d'}}}
+ds := []D{D{o: E{v: 1, s: 'd'}}}
 log = {}
 ds[note(&&log, 'key', 0)].o.?.v = note(&&log, 'right', 5)
 ds[note(&&log, 'key', 0)].o.?.s = 'v%{note(&&log, "right", 6)}'
@@ -147,7 +147,7 @@ type G:
     m Map[str, D]
     l []D
 fn mkg(v int) -> ^G:
-    return ^G{m={'a1'=D{o=E{v=v, s='m%{v}'}}}, l={D{o=E{v=v, s='l%{v}'}}}}
+    return ^G{m: {'a1': D{o: E{v: v, s: 'm%{v}'}}}, l: {D{o: E{v: v, s: 'l%{v}'}}}}
 global GG ^G = mkg(1)
 fn swapg(v int) -> int:
     GG = mkg(v)
@@ -174,7 +174,7 @@ type L:
     zs [2]int
 fn mkl(v int) -> ^Map[str, L]:
     m := Map[str, L]{}
-    m['a1'] = L{ys={v}, zs={v, v}}
+    m['a1'] = L{ys: {v}, zs: {v, v}}
     return ^m
 global LL ^Map[str, L] = mkl(1)
 fn swapl(v int) -> int:
@@ -192,14 +192,14 @@ LL.*[key(1)].ys << swapl(6)
 
 -- A managed value in an element of a list below such a key.
 fn elem_below_key():
-    var le Map[str, []E] = {a1={E{s='e%{1}', v=1}}}
+    var le Map[str, []E] = {a1: {E{s: 'e%{1}', v: 1}}}
     le[key(1)][0].s = 'q%{1}'
     test.eq(le['a1'][0].s, 'q1')
     le[key(1)][0].s += 'r%{2}'
     test.eq(le['a1'][0].s, 'q1r2')
     le[key(1)][0].v += 2
     test.eq(le['a1'][0].v, 3)
-    var ml Map[str, []str] = {a1={'l%{1}'}}
+    var ml Map[str, []str] = {a1: {'l%{1}'}}
     ml[key(1)][0] = 'v%{1}'
     ml[key(1)][zero()] += 'w%{2}'
     test.eq(ml['a1'][0], 'v1w2')

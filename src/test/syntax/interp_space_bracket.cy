@@ -1,6 +1,6 @@
 -- Whitespace before the `}` or after the `{` of an interpolation does not reach the next bracket (N-156).
 xs := []int{7, 8}
-m := Map[str, int]{'a'=3}
+m := Map[str, int]{'a': 3}
 a := 1
 print('%{a } %{xs[0]}')
 print('%{ a } %{ xs[1] } %{xs[0]}')

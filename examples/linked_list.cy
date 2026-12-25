@@ -15,10 +15,10 @@ type List[T Any]:
     len  int
 
 fn List[]::@init() -> Self:
-    return {head=none, len=0}
+    return {head: none, len: 0}
 
 fn (&&List[]) push(value T):
-    self.head = ^Node[T]{value=value, next=self.head}
+    self.head = ^Node[T]{value: value, next: self.head}
     self.len += 1
 
 fn (&&List[]) pop() -> ?T:

@@ -23,7 +23,7 @@ fn len(s str) -> int:
     return s.len()
 
 fn run():
-    xs := []S{S{id=1}, S{id=2}, S{id=3}}
+    xs := []S{S{id: 1}, S{id: 2}, S{id: 3}}
     log = ''
     -- Without a move: the capture and the hidden option of the iteration.
     for xs |x|:

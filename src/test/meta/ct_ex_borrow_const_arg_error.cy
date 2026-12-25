@@ -2,10 +2,10 @@ type P:
     x int
 
 fn bump(p &&P) -> int:
-    p.* = P{x=p.x + 1}
+    p.* = P{x: p.x + 1}
     return p.x
 
-const K = P{x=7}
+const K = P{x: 7}
 
 -- A constant is copied at each use: an exclusive borrow of it would change a copy.
 const A = bump(&&K)

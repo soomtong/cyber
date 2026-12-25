@@ -2,7 +2,7 @@
 -- hidden local that is declared before the mark.
 type H:
     xs []str
-global g ^H = ^H{xs={'a', 'b'}}
+global g ^H = ^H{xs: {'a', 'b'}}
 fn reset():
     g.xs = {}
 fn one(a &str):

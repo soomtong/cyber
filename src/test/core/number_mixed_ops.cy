@@ -94,7 +94,7 @@ test.eq(17.0, acc)
 type P:
     n int
     w float
-p := P{n=3, w=1.5}
+p := P{n: 3, w: 1.5}
 xs := []int{1, 2, 3}
 test.eq(4.5, p.n * p.w)
 test.eq(2.0, xs[2] / p.w)

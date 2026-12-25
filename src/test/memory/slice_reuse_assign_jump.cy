@@ -61,7 +61,7 @@ fn run5() -> int:
 
 -- A member: the in-place call does not change it when an argument fails.
 fn run6(ok bool) -> int:
-    s := S{xs=[]int{1}}
+    s := S{xs: []int{1}}
     try:
         s.xs = s.xs.appended(may(ok)!)
     else:

@@ -986,6 +986,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/slice_share_local_computed_index_panic.cy");
     run.case("memory/slice_share_local_computed_index_lit_panic.cy");
     run.case("memory/slice_share_local_computed_index_capture_panic.cy");
+    run.case("memory/slice_share_local_computed_index_two_panic.cy");
+    run.case("memory/slice_share_local_computed_index_after_code_error.cy");
     run.case("memory/try_payload_arg_release.cy");
     run.case("memory/slice_share_ex_elem_panic.cy");
     run.case("memory/slice_share_after_ex_panic.cy");

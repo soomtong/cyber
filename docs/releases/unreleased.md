@@ -114,6 +114,10 @@
   panic한다(N-222). 인덱스는 그 문장에서 한 번만, 쓴 순서대로 계산한다. 리터럴, 옵션, `scope` 호출의 결과, 다중
   선언, `if` · `while` 캡처에 담아도 같다. 이런 선언은 숨은 지역 변수를 블록 끝까지 쓰므로, 한 함수에 50개쯤 두면
   'Too many local variables'다.
+- 그런 빌림이 제자리에서 코드를 돌리는 피연산자 뒤에 있으면(`W2{a: elem(&ys[0][0]), b: &ys[k + 1][0]}`) 검사할 수
+  없어 컴파일 오류다: '`ys[k + 1][0]` borrows into the elements of a list at a computed index after an operand that
+  runs code, so the borrow cannot be checked while a local keeps it. Compute that operand or the index in a statement
+  before this one.'
 
 ## 옵션과 반복의 캡처
 

@@ -3418,34 +3418,53 @@ fn isKeptKey(local: sema.Local) bool {
 /// a statement that keeps the borrow `init` in a local. After the statement, `holdSliceBuffers` can then read the path
 /// again and mark the inner list too, whose elements a copy of the outer one can change (N-222). `init` must not be in
 /// a statement of the IR yet.
-/// The index is evaluated before the rest of `init`, so a borrow in a literal or a call is only followed when no
-/// operand before it runs code (`borrowOperand`).
+/// Each borrow in a literal or a call is followed, in the order of the program (`W2{a: &ys[k][0], b: &ys[k + 1][0]}`).
+/// Its indexes are evaluated before the rest of `init`, so an index after an operand that runs code would be evaluated
+/// too early. Such a borrow is an error, not left unmarked.
 pub fn holdElemIndexes(c: *cy.Chunk, init: *ir.Expr, node: *ast.Node) !void {
-    var cur = init;
-    while (true) {
-        switch (cur.code) {
-            .lift => cur = cur.cast(.lift).child,
-            .init_case => cur = cur.cast(.init_case).child,
-            .init => {
-                const data = cur.cast(.init);
-                cur = borrowOperand(c, data.args[0..data.nargs]) orelse return;
-            },
-            .call => {
-                const call = cur.cast(.call);
-                cur = borrowOperand(c, call.args[0..call.numArgs]) orelse return;
-            },
-            .address_of => break,
-            else => return,
-        }
+    var after_code = false;
+    try holdElemIndexesIn(c, init, &after_code, node);
+}
+
+/// `holdElemIndexes` for a part of the value. `after_code` tells whether an operand before `expr` runs code that is
+/// left in place.
+fn holdElemIndexesIn(c: *cy.Chunk, expr: *ir.Expr, after_code: *bool, node: *ast.Node) anyerror!void {
+    switch (expr.code) {
+        .lift => return holdElemIndexesIn(c, expr.cast(.lift).child, after_code, node),
+        .init_case => return holdElemIndexesIn(c, expr.cast(.init_case).child, after_code, node),
+        .init => {
+            const data = expr.cast(.init);
+            for (data.args[0..data.nargs]) |arg| try holdOperandIndexes(c, arg, after_code, node);
+        },
+        .call => {
+            const call = expr.cast(.call);
+            for (call.args[0..call.numArgs]) |arg| try holdOperandIndexes(c, arg, after_code, node);
+        },
+        .address_of => try holdPlaceIndexes(c, expr, after_code.*, node),
+        else => {},
     }
-    const place = cur.cast(.address_of).expr;
+}
+
+/// Follows an operand that holds a borrow (`holdElemIndexesIn`). An operand that runs code once its indexes are held
+/// (a call, an index that is not held) comes before the operands after it.
+fn holdOperandIndexes(c: *cy.Chunk, arg: *ir.Expr, after_code: *bool, node: *ast.Node) !void {
+    if (isBorrowType(arg.type) or arg.type.info.borrow_only) try holdElemIndexesIn(c, arg, after_code, node);
+    if (runsCode(c, arg)) after_code.* = true;
+}
+
+/// Holds the computed indexes of the borrow `addr` (`holdElemIndexes`).
+fn holdPlaceIndexes(c: *cy.Chunk, addr: *ir.Expr, after_code: bool, node: *ast.Node) !void {
+    const place = addr.cast(.address_of).expr;
     // An element of a managed slice, or such a slice itself, whose elements a `scope` call can borrow (`pick(&ys[k])`).
     if ((try sliceOfPlace(c, place)) == null and !isManagedSlice(c, place.type)) return;
     if (slicePath(c, place, null) or !indexesCanBeHeld(place)) return;
+    if (after_code) {
+        return c.reportErrorFmt("`{}` borrows into the elements of a list at a computed index after an operand that runs code, so the borrow cannot be checked while a local keeps it. Compute that operand or the index in a statement before this one.", &.{v(placeText(c, addr.node))}, addr.node);
+    }
     if (c.ir.seq_pending > 0) try sema_move.seqFlush(c);
     var calls: std.ArrayListUnmanaged(*ir.Call) = .empty;
     defer calls.deinit(c.alloc);
-    cur = place;
+    var cur = place;
     while (true) {
         switch (cur.code) {
             .field => cur = cur.cast(.field).rec,
@@ -3479,21 +3498,6 @@ pub fn holdElemIndexes(c: *cy.Chunk, init: *ir.Expr, node: *ast.Node) !void {
         c.varStack.items[held.id].lifetime = .initTemp();
         slot.* = (try sema_expr.semaLocal(c, held.id, node)).ir;
     }
-}
-
-/// The one operand among `args` that is a borrow or holds one, when no operand before it runs code. Evaluating its
-/// indexes first then keeps the order of the program (`W{p: &ys[k + 0][0], n: f()}`, not `W{n: f(), p: ...}`). Else
-/// null.
-fn borrowOperand(c: *cy.Chunk, args: []const *ir.Expr) ?*ir.Expr {
-    var res: ?*ir.Expr = null;
-    var code_before = false;
-    for (args) |arg| {
-        if (isBorrowType(arg.type) or arg.type.info.borrow_only) {
-            if (res != null or code_before) return null;
-            res = arg;
-        } else if (res == null and runsCode(c, arg)) code_before = true;
-    }
-    return res;
 }
 
 /// Whether the path `expr` is one of `slicePath` but for its indexes, and those own no memory. A map takes a key that

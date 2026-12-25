@@ -120,7 +120,8 @@ Homebrew `soomtong/tap/cyber`). 기록은
 - [ ] `if opt |f|`의 `^T` · 함수 값도 캡처로 옮긴다(`sema_stmt.movesToCapture`, `call/closure` 약 절반). 막고 있던
   N-211은 2026-12-25에 고쳤다(`project_eval_order.md` 끝 절). 함께 바꿀 것은 `project_vm_fast_calls.md`에 있다.
 - [ ] N-217(해제된 메모리 읽기, 전부터 있음): 리터럴 하나에 든 배타 빌림과 다른 빌림이 겹칠 수 있지만 확실하지
-  않으면(`if` 식, 변수 인덱스, `scope` 호출의 결과) `sema_borrow.checkLiteralPart`가 통과시킨다. 재현은 `docs/study/repro/n217_literal_if_borrow.cy`.
+  않으면(`if` 식, 변수 인덱스, `scope` 호출의 결과) `sema_borrow.checkLiteralPart`가 통과시킨다. 재현은
+  `docs/study/repro/n217_literal_if_borrow.cy`.
 - [ ] N-218(해제된 메모리 읽기, 전부터 있음): 리스트를 자른 결과를 거친 빌림(`&xs[1..2][0][0]`)은 주인이 `xs`가 아니라
   임시값이라 `&&xs[1]`과 함께 넘겨도 놓친다. 재현은 `docs/study/repro/n218_slice_shares_owner.cy`.
 - [ ] N-214: 오버로드 함수에 호출이 든 `if` 식을 넘기면 첫 후보의 타입으로 오류가 난다.

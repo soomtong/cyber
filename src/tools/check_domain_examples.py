@@ -255,6 +255,11 @@ CASES = {
             ['s.toml', 'good.csv'], ['s.toml', 'bad.csv'], ['-json', 's.toml', 'bad.csv'], ['-max=3', 's.toml', 'bad.csv'], ['-max=0', '-json', 's.toml', 'bad.csv'],
             ['s.toml', 'head.csv'], ['extra.toml', 'head.csv'], ['s.toml', 'empty.csv'], ['s.toml', 'broken.csv'], ['note.toml', 'note.csv'],
             ['note.toml', 'empty.csv'], ['s.toml'], ['none.toml', 'good.csv'], ['s.toml', 'none.csv'])],
+        # `pattern` and `one_of` on a number, after its bounds.
+        *[(['s.toml', 'n.csv'], '', files(('n.csv', 'a\n1\n7\n20\n300\nx\n1.5\n\n'), ('s.toml', '\n'.join(
+            ('[[columns]]', 'name = "a"', f'kind = "{kind}"', 'max = 100', *rules)) + '\n')))
+          for kind in ('int', 'float') for rules in (
+              ('one_of = ["1", "20"]',), ("pattern = '^[0-9]$'",), ('one_of = ["1", "20"]', "pattern = '^[0-9]$'"))],
         schema('columns = 3'), schema('x = ['), schema('extra_columns = true'), schema('a = 1', '[[columns]]', 'name = "a"', 'kinds = "int"'),
         schema('[[columns]]', 'name = ""'), column('[[columns]]', 'name = "a"'), column('kind = "text"'), column('min = 1'), column('kind = "date"', 'max = 1'),
         column('kind = "float"', 'min = inf'), column('kind = "int"', 'min = 0.5'), column('kind = "int"', 'max = 9007199254740992.0'),

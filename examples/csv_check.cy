@@ -191,13 +191,15 @@ fn check_cell(col &Column, text str) -> ?str:
     switch col.kind:
         case .int:
             n := int.parse(text) !else return 'is not a whole number'
-            return check_range(col, float(n))
+            if check_range(col, float(n)) |what|:
+                return what
         case .float:
             -- `float.parse` reads `inf` and `nan` too.
             f := float.parse(text) !else return 'is not a number'
             if !math.is_finite(f):
                 return 'is not a finite number'
-            return check_range(col, f)
+            if check_range(col, f) |what|:
+                return what
         case .bool:
             if text != 'true' and text != 'false':
                 return 'is not `true` or `false`'

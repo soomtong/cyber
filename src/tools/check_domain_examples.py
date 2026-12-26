@@ -11,6 +11,8 @@ import argparse, concurrent.futures, os, pathlib, re, stat, subprocess, sys, tem
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / 'examples'
+# As the input of a case: stdin is a terminal where nobody types.
+TERMINAL = None
 
 
 def state_of(path):
@@ -34,9 +36,14 @@ def run(cyber, script, args, stdin, tree, merged=False):
             path.write_text(text)
             os.utime(path, (mtime, mtime))
         # The directory is also the home, so that an example finds its cache there and not the one of the user.
-        env = {k: v for k, v in os.environ.items() if k != 'XDG_CACHE_HOME'} | {'HOME': str(cwd)}
-        p = subprocess.run([cyber, script, *args], env=env, input=stdin.encode(), stdout=subprocess.PIPE,
+        env = {k: v for k, v in os.environ.items() if k != 'XDG_CACHE_HOME'} | {
+            'HOME': str(cwd), 'LOCALAPPDATA': str(cwd / '.cache')}
+        terminal = os.openpty() if stdin is TERMINAL else ()
+        given = {'stdin': terminal[1]} if terminal else {'input': stdin.encode()}
+        p = subprocess.run([cyber, script, *args], env=env, **given, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT if merged else subprocess.PIPE, cwd=cwd, timeout=50)
+        for fd in terminal:
+            os.close(fd)
         left = {}
         for path in sorted(cwd.rglob('*')):
             left[str(path.relative_to(cwd))] = state_of(path)
@@ -252,7 +259,7 @@ CASES = {
         schema('[[columns]]', 'name = ""'), column('[[columns]]', 'name = "a"'), column('kind = "text"'), column('min = 1'), column('kind = "date"', 'max = 1'),
         column('kind = "float"', 'min = inf'), column('kind = "int"', 'min = 0.5'), column('kind = "int"', 'max = 9007199254740992.0'),
         column('kind = "int"', 'min = 2', 'max = 1'), column('kind = "int"', 'max_len = 1'), column('max_len = -1'), column("pattern = '('")],
-    'data/col_stats': [(['-tsv'], 'a\tb\n1\tx\n', {}), ([], 'a\n3\n1\n2\n', {}), ([], '', {}),
+    'data/col_stats': [([], TERMINAL, {}), (['-tsv'], 'a\tb\n1\tx\n', {}), ([], 'a\n3\n1\n2\n', {}), ([], '', {}),
         *[(a, '', NUMBERS) for a in (
             ['n.csv'], ['-cols=x,한글,t', 'n.csv'], ['-cols=x, 한글', '-by=g', 'n.csv'], ['-cols=t', 'n.csv'], ['-hist=x', 'n.csv'], ['-hist=x', '-bins=3', 'n.csv'],
             ['-hist=한글', '-bins=1000', 'n.csv'], ['-hist=x', '-bins=0', 'n.csv'], ['-hist=x', '-bins=1001', 'n.csv'], ['-hist=x', '-bins=q', 'n.csv'],

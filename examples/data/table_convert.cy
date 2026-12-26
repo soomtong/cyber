@@ -190,6 +190,12 @@ fn (&Mistake) text(name str) -> str:
         case .not_a_list |kind| => '%{name}: expected a list of objects, found %{kind}.'
         case .not_an_object |m| => '%{name}: row %{m.row} is not an object but %{m.kind}.'
 
+fn collision_text(key str) -> str:
+    return 'Two members of a row would both be the column `%{key}`.'
+
+fn (&Table) no_column(name str) -> str:
+    return 'There is no column `%{name}`. Columns: %{self.cols.join(', ')}'
+
 -- The text of a value in a CSV cell.
 fn cell_text(v json.Value) -> str:
     return switch v:
@@ -203,7 +209,7 @@ fn (&Table) to_json() -> json.Value:
         items += json.Value.object(row)
     return .array(items)
 
--- The table written in a format. Only TOON can fail, for text that is not UTF-8.
+-- The table written in a format. `toon.encode` is the one step that can fail.
 fn (&Table) text(f Format) -> toon.EncodeError!str:
     switch f:
         case .csv, .tsv:
@@ -244,7 +250,7 @@ fn read(name str, text str, f Format, keep_text bool) -> Table:
 fn flat(t &Table) -> Table:
     return switch t.flat():
         case .table |res| => res
-        case .collision |key| => fail('Two members of a row would both be the column `%{key}`.')
+        case .collision |key| => fail(collision_text(key))
 
 fn written(t &Table, f Format) -> str:
     return t.text(f) !else |err|:
@@ -277,6 +283,6 @@ fn main() -> !void:
     if args.get('cols') |names|:
         cols := names.split(',')
         if t.missing(cols) |col|:
-            fail('There is no column `%{col}`. Columns: %{t.cols.join(', ')}')
+            fail(t.no_column(col))
         t = t.pick(cols)
     os.stdout().write_all(written(&t, to))!

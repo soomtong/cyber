@@ -15,28 +15,11 @@ use path
 
 -- Domain
 
--- Every row has a cell for each column. Private: `Table.of` turns away other rows.
+-- Every row has a cell for each column. Private: `Table.parse` turns away other rows.
 type Table:
     -name str
     -cols []str
     -rows [][]str
-
-type TableError error:
-    -- There is not even a header.
-    case Empty
-    -- A row has more or fewer cells than the header.
-    case Uneven
-
-fn Table::of(name str, lines [][]str) -> TableError!Table:
-    if lines.len() == 0:
-        return .Empty
-    if first_uneven(lines) != none:
-        return .Uneven
-    return Table{name: name, cols: lines[0], rows: lines[1..]}
-
--- The first line that has not as many cells as the header, which is line 0.
-fn first_uneven(lines [][]str) -> ?int:
-    return lines.index_by(|line| line.len() != lines[0].len())
 
 -- The place of a column in the rows of its table.
 type Column(int)
@@ -165,23 +148,34 @@ fn Decimal::parse(text str) -> ?Decimal:
 
 type TableRead enum:
     case table Table
-    case mistake str
+    case mistake Mistake
 
-fn read_table(name str, text str) -> TableRead:
+type Mistake enum:
+    case bad_line BadLine
+    case empty
+    case uneven Uneven
+
+type BadLine(line int, why str)
+-- `row` counts from 1 for the first row after the header.
+type Uneven(row int, cells int, header int)
+
+fn Table::parse(name str, text str) -> TableRead:
     var diag csv.Diag = {}
-    lines := csv.parse(text, &&diag) !else return .mistake('%{name}:%{diag.line}: %{diag.msg}')
-    table := Table.of(name, lines) !else |err|:
-        return .mistake(table_mistake(name, lines, err))
-    return .table(table)
+    lines := csv.parse(text, &&diag) !else return .mistake(.bad_line({diag.line, diag.msg}))
+    if lines.len() == 0:
+        return .mistake(.empty)
+    if lines.index_by(|line| line.len() != lines[0].len()) |i|:
+        return .mistake(.uneven({i, lines[i].len(), lines[0].len()}))
+    return .table({name: name, cols: lines[0], rows: lines[1..]})
 
 -- Words
 
-fn table_mistake(name str, lines [][]str, err TableError) -> str:
-    switch err:
-        case .Empty: return '%{name} is empty.'
-        case .Uneven:
-            i := first_uneven(lines).?
-            return '%{name}: row %{i} has %{lines[i].len()} fields, the header has %{lines[0].len()}.'
+-- The mistake in the table `name`.
+fn (&Mistake) text(name str) -> str:
+    return switch self.*:
+        case .bad_line |m| => '%{name}:%{m.line}: %{m.why}'
+        case .empty => '%{name} is empty.'
+        case .uneven |m| => '%{name}: row %{m.row} has %{m.cells} fields, the header has %{m.header}.'
 
 fn (&Table) no_column(name str) -> str:
     return '%{self.name} has no column `%{name}`. Columns: %{self.cols.join(', ')}'
@@ -246,9 +240,9 @@ fn fail(msg str) -> never:
     os.exit(1)
 
 fn table_of(name str, text str) -> Table:
-    return switch read_table(name, text):
+    return switch Table.parse(name, text):
         case .table |t| => t
-        case .mistake |why| => fail(why)
+        case .mistake |m| => fail(m.text(name))
 
 fn open_table(file str) -> Table:
     text := os.read_file(file) !else |err|:

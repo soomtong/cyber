@@ -69,5 +69,9 @@ test.eq('private network', known.holder(ip('10.0.0.1')).text())
 -- The text of the cache reads back as the same ranges, and a broken one is none.
 test.eq(known.text(), ip_country.Registrations.parse(known.text()).?.text())
 test.eq(true, ip_country.Registrations.parse('1.0.0.0 1.0.0.x JP r') == none)
+test.eq(true, ip_country.Registrations.parse('1.0.0.0 1.0.0.9 jp r') == none)
 test.eq(true, ip_country.Registrations.parse('') == none)
+unsorted := '9.0.0.0 9.0.0.255 KR r\n1.0.1.0 1.0.1.255 JP r\n1.0.0.0 1.0.0.255 JP r'
+test.eq('1.0.0.0 1.0.1.255 JP r\n9.0.0.0 9.0.0.255 KR r', ip_country.Registrations.parse(unsorted).?.text())
+test.eq(true, ip_country.is_fresh(time.hours(1)))
 test.eq(false, ip_country.is_fresh(time.hours(24 * 7)))

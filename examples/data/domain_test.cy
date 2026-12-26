@@ -67,7 +67,7 @@ test.eq(true, id.fault('') == .empty)
 test.eq(true, id.fault('x') == .not_int)
 test.eq(true, id.fault('0') == .below(1))
 test.eq(true, id.fault('1') == none)
-ids := csv_check.Schema{extra_columns: true, columns: {id}}
+ids := read_schema('extra_columns = true\n[[columns]]\nname = "id"\nkind = "int"\nunique = true\n')
 test.eq('4: id: "1" is also on line 2, and the column is unique', problems(&ids, 'id,b\n1,x\n2,x\n1,x\n'))
 
 -- The list and the pattern apply to a number too.
@@ -86,7 +86,9 @@ test.eq(true, col_stats.Sample{values: {5}}.describe().stats.?.sd == none)
 test.eq(true, col_stats.Sample{missing: 2}.describe().stats == none)
 test.eq(true, col_stats.number('1_000') == none)
 test.eq(true, col_stats.number('inf') == none)
-fares := col_stats.Table{cols: {'city', 'fare', 'note'}, rows: {{'b', '1', ''}, {'a', '', ''}, {'b', '3', ''}}}
+fares := switch col_stats.Table.parse('city,fare,note\nb,1,\na,,\nb,3,\n', false):
+    case .table |t| => t
+    case .mistake |m| => panic(m.text('fares'))
 test.eq('{1}', '%{fares.number_cols()}')
 test.eq('a b', '%{fares.groups(0)[0].key} %{fares.groups(0)[1].key}')
 
@@ -108,8 +110,12 @@ test.eq('error.NotANumber', sum_error(&&sum, '1e3'))
 test.eq('error.TooBig', sum_error(&&sum, '9223372036854775807'))
 
 -- An empty key matches nothing, and a name that both tables have gets the name of its table.
-left := table_join.Table.of('a', {{'k', 'v'}, {'1', 'x'}, {'', 'y'}})!
-right := table_join.Table.of('b', {{'id', 'v'}, {'1', 'z'}, {'', 'w'}})!
+fn read_table(name str, text str) -> table_join.Table:
+    return switch table_join.Table.parse(name, text):
+        case .table |t| => t
+        case .mistake |m| => panic(m.text(name))
+left := read_table('a', 'k,v\n1,x\n,y\n')
+right := read_table('b', 'id,v\n1,z\n,w\n')
 k, key := left.column('k').?, right.column('id').?
 test.eq('k,v,b.v\n1,x,z\n', table_join.join(&left, k, &right, key, .drop).csv())
 test.eq('k,v,b.v\n1,x,z\n,y,\n', table_join.join(&left, k, &right, key, .keep).csv())

@@ -11087,7 +11087,7 @@ Pass in the current time, a random generator or the text of a file as a paramete
 ```cy
 use time
 
-fn is_fresh(written time.DateTime, now time.DateTime) -> bool:
+fn is_fresh(written time.Time, now time.Time) -> bool:
     return now - written < time.hours(24)
 
 fn free_name(name str, taken Func[fn(str) -> bool]) -> str:
@@ -11097,7 +11097,7 @@ fn free_name(name str, taken Func[fn(str) -> bool]) -> str:
         res = '%{name}-%{n}'
     return res
 
-noon := time.datetime(2026, 1, 2, 12, 0, 0)!
+noon := time.unix(1767355200, 0)!
 print(is_fresh(noon, noon + time.hours(30)))                      --> false
 print(free_name('log', |s| s == 'log' or s == 'log-2'))           --> log-3
 ```

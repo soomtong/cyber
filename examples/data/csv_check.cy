@@ -35,7 +35,7 @@ type Kind enum:
     case bool
     case date
 
--- Finite and in order, see `bounds_mistake`.
+-- In a `Schema` they are finite and in order.
 type Bounds:
     min ?float
     max ?float
@@ -49,9 +49,10 @@ type Column:
     -- The values that are allowed. Empty for any.
     one_of []str
 
+-- Private: only `Schema.parse` makes one, and it turns away names that repeat and checks that make no sense.
 type Schema:
-    extra_columns bool
-    columns []Column
+    -extra_columns bool
+    -columns []Column
 
 fn (&Schema) has(name str) -> bool:
     return self.columns.any(|c| c.name == name)

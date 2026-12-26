@@ -1,8 +1,8 @@
 -- Builds a family tree and names how two people are related: `grandmother`, `great-aunt`, `first cousin once removed`.
 -- The domain version of `examples/family_tree.cy`: a `Kinship` is worked out from generations alone, and the English
 -- word for it is chosen later, so another language needs only other words.
--- Each line of the tree is a person, `m` or `f`, and the parents after `:`. The tree comes from a file or a pipe, or
--- is a built-in family without them. The arguments are pairs of names:
+-- Each line of the tree is a person, `m` or `f`, and the parents after `:`. The tree comes from a file, or is a
+-- built-in family without one. The arguments are pairs of names:
 --   cyber examples/records/family_tree.cy Ivy Rose Rose Ivy Sam Leo
 --   cyber examples/records/family_tree.cy -tree=family.txt Ann Ben
 use math
@@ -53,7 +53,6 @@ fn (&&Tree) add(p Person) -> ?Refusal:
 -- What a person is to another by blood. The numbers count generations: a mother is an ancestor of 1, a great-aunt an
 -- aunt of 2.
 type Kinship enum:
-    case same
     case ancestor int
     case descendant int
     case sibling
@@ -65,9 +64,8 @@ type Kinship enum:
 type Cousin(degree int, removed int)
 
 -- What a person is to another when their nearest common ancestor is `up` generations above the first and `down` above
--- the second.
+-- the second. Not both are 0: that is one person.
 fn Kinship::of(up int, down int) -> Kinship:
-    if up == 0 and down == 0: return .same
     if up == 0: return .ancestor(down)
     if down == 0: return .descendant(up)
     if up == 1 and down == 1: return .sibling
@@ -81,6 +79,7 @@ type Relation:
     through []Name
 
 type Answer enum:
+    case same_person
     case related Relation
     case unrelated
     -- A name that is not in the tree.
@@ -91,6 +90,8 @@ fn (&Tree) relate(a Name, b Name) -> Answer:
     for {a, b} |name|:
         if !self.has(name):
             return .stranger(name)
+    if a == b:
+        return .same_person
     from_a := self.ancestors(a)
     from_b := self.ancestors(b)
     nearest := []Name{}
@@ -201,7 +202,6 @@ fn (Sex) pick(male str, female str) -> str:
 
 fn (&Kinship) word(sex Sex) -> str:
     return switch self.*:
-        case .same => 'same person'
         case .ancestor |n| => lineal(n, sex.pick('father', 'mother'))
         case .descendant |n| => lineal(n, sex.pick('son', 'daughter'))
         case .sibling => sex.pick('brother', 'sister')
@@ -212,7 +212,7 @@ fn (&Kinship) word(sex Sex) -> str:
 -- The common ancestors, where they are neither of the two people.
 fn (&Relation) via() -> str:
     switch self.kinship:
-        case .same, .ancestor, .descendant: return ''
+        case .ancestor, .descendant: return ''
         else:
             names := []str{}
             for self.through |name|:
@@ -223,9 +223,8 @@ fn (&Tree) describe(a Name, b Name) -> str:
     switch self.relate(a, b):
         case .stranger |name|: return '`%{name.0}` is not in the tree.'
         case .unrelated: return '%{a.0} and %{b.0} are not related by blood.'
+        case .same_person: return '%{a.0} is %{a.0}.'
         case .related |r|:
-            if a == b:
-                return '%{a.0} is %{a.0}.'
             return '%{a.0} is the %{r.kinship.word(self.people[a].sex)} of %{b.0}%{r.via()}.'
 
 -- Program

@@ -23,10 +23,10 @@ use term
 
 -- Domain
 
--- Every row has a cell for each column.
+-- Every row has a cell for each column. Private: `Table.parse` turns away other rows.
 type Table:
-    cols []str
-    rows [][]str
+    -cols []str
+    -rows [][]str
 
 -- A cell as a number: a decimal as `float.parse` reads it, so not `1_000` or `0x10`. `inf` and `nan` are out by the
 -- bound on the size, which keeps the squares of the differences that `Moments` sums within a `float`.
@@ -147,7 +147,7 @@ type Histogram:
 -- More bins than lines on a screen show little, and a huge count would only fill the memory.
 const MaxBins = 1000
 
--- The histogram of one value or more. Values that are all the same make one bin.
+-- The histogram of one value or more in 1 bin or more. Values that are all the same make one bin.
 fn Histogram::of(xs []float, bins int) -> Histogram:
     lo, hi := xs[0], xs[0]
     for xs |x|:

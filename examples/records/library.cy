@@ -82,10 +82,7 @@ fn (&Library) held_by(member MemberId) -> int:
     return self.loans.count(|l| l.member == member)
 
 fn (&Library) find(member MemberId, book BookId) -> ?int:
-    for self.loans |i, l|:
-        if l.member == member and l.book == book:
-            return i
-    return none
+    return self.loans.index_by(|l| l.member == member and l.book == book)
 
 fn (&&Library) borrow(day time.Date, member MemberId, book BookId) -> LoanError!time.Date:
     b := self.books.get(book) ?else return .NoSuchBook

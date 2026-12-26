@@ -57,9 +57,12 @@ stderr와 그 순서 · 종료 코드 · 남긴 파일(내용 · 수정 시각 �
 | 고정 소수점 읽기(`parse_fixed`, `Amount.parse`) | `money/tax` · `change` | `Decimal`의 parse로 바꾼다 |
 | 바이트 크기의 표기(`size`, `size_text`) | `files/copy_tree`(KiB), `data/log_stats`(KB) | 단위가 둘이라 둘 다 되는지 본다 |
 | 백분위수(`percentile`) | `data/log_stats` | nearest rank인지 확인한다. 보간하면 출력이 달라진다 |
-| 술어로 찾기(`find`, `count_down`) | `records/library`, `network/site_checker` | `index_by` · `any`류로 바꾼다 |
 | 오류를 모으는 디렉터리 순회 | `files/dup_finder` · `copy_tree` | 순회가 오류 뒤에 이어지는지 본다 |
 | 실패를 기대하는 `eq_err` | `domain_test.cy` 넷(`money` · `records` · `measure` · `network`) | `test`의 함수로 바꾼다 |
+
+PR 19(`project_example_friction_std.md`)는 병합했다. `records/library`의 `find`는 `index_by`로, `files/bulk_rename`의
+`is_name`은 `any`로 옮겼다. `float.parse`가 십진수만 읽게 된 것과 `float.fmt`의 지수는 원본과 새 버전에 같이 걸려 대조가
+그대로 통과한다. `units 1e10 m m`처럼 큰 값의 출력은 두 버전에서 함께 바뀐다.
 
 순서:
 

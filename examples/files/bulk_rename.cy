@@ -70,10 +70,7 @@ const Waiting = '.bulk-rename'
 fn is_name(s str) -> bool:
     if s.len() == 0 or s == '.' or s == '..':
         return false
-    for {'/', '\\', '\x00', '\n'} |bad|:
-        if s.contains(bad):
-            return false
-    return true
+    return ![]str{'/', '\\', '\x00', '\n'}.any(|bad| s.contains(bad))
 
 -- Reviews a plan against the directory `dir`, whose names `look` tells about. A name that a file has is taken, unless that
 -- file is itself one that moves. Its name or its inode tells whether it is, so that `a.txt` to `A.txt` passes where the

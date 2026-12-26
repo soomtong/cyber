@@ -56,11 +56,7 @@ fn (&Check) is_down() -> bool:
         else: return false
 
 fn count_down(checks &[]Check) -> int:
-    n := 0
-    for checks |&c|:
-        if c.is_down():
-            n += 1
-    return n
+    return checks.count(|c| c.is_down())
 
 -- The URL of a site: a name without `http://` or `https://` gets `https://`.
 fn site_url(text str) -> str:

@@ -161,6 +161,51 @@ Lean 4 · Koka처럼 함수마다 매개변수를 소비하는지 보고 +0을 �
 - `sort/records`는 그대로다. 복사는 `Record`(hook 없는 구조체)의 필드에서 나온다. '권하는 것' 3이 다룬다.
 - 시험: `src/test/memory/str_param_lent.cy`, `src/test/concurrency/fiber_cancel_lent_str.cy`.
 
+## 결과 (2026-12-27, 구조체)
+
+'권하는 것' 3을 했다. 옵션과 choice는 아직 +1이다.
+
+- 규칙: `Struct.lent()`(`src/types.zig`, 타입마다 한 번 셈). 관리형 구조체이고, 관리형 필드가 모두
+  `lentByCaller`(`str`, `^T`, 함수 값, 이 규칙의 구조체)이며, 그 구조체와 어느 깊이의 필드에도 프로그램의 `@copy`와
+  `@deinit`이 없고, `NoCopy` · 빌림 · cstruct가 아닐 것. 복사와 해제가 프로그램 코드를 돌리지 않으므로 누가 하는지가
+  보이지 않는다. `Type.lentValue()`는 그중 참조가 아닌 것(`str`과 이 구조체)이다.
+- 바꾸는 매개변수(`sema_move.changesValue`): 구조체는 멤버에 쓰는 것도 호출한 쪽의 값을 바꾼다. 대입 · `+=` · `&&` ·
+  `*` · `move`의 자리가 매개변수나 그 멤버 · 원소이거나(`meta.access(p, 'name')` 포함), `&&` 수신자를 받을 수 있는 메서드나
+  연산자(`p.bump()`, `p << x`, `!p`, `p[0]`)를 부르면 프롤로그에서 복사한다. 메서드는 이름으로 그 구조체와 필드 타입에서
+  찾고, 아직 정해지지 않은 메서드는 받는 것으로 본다.
+- 안전망: 예측이 놓친 쓰기는 조용한 해제 뒤 사용이 되므로 내부 컴파일 오류로 막는다. IR이 빌린 매개변수(`ir.Buffer.lent`)
+  의 관리형 멤버를 `&&`로 빌리거나 `set_field`로 쓰거나 멤버를 옮기면 'Internal error: a lent parameter is written.'이다.
+  관리형 데이터가 없는 멤버의 쓰기(`p.st.flip()`, enum)는 받은 함수의 비트 사본에만 닿으므로 허용한다.
+- 앞 인자로 빌려 준 구조체의 멤버를 뒤 인자가 `&&`로 바꾸면(`two(x, swap(&&x.name))`) 앞 인자를 복사해 쥔다(빌림 뿌리의
+  `replaces`). 같은 호출에서 수신자를 `&&`로 빌리며 그 값을 인자로 넘기는 것(`x.absorb(x)`)은 이제 컴파일 오류다
+  ('Cannot pass an exclusive borrow of `x` together with another argument that borrows `x`.'). `str`의 `app(&&x, x)`와
+  같다. 전에는 인자가 복사본이었다.
+- 원시 포인터 읽기: `Span.sort`의 비교 함수는 `buf[a]`(`Ptr[T]`)로 원소를 받는다. 원시 포인터로 읽은 값(`p.*`,
+  `buf[i]`)은 복사 없이 빌려 준다(`sema_func.isRawPointerRead`). 포인터가 가리키는 메모리는 원래 프로그램이 지킨다.
+  뒤 인자가 함수를 부르면 그 전에 복사해 쥔다(`two(p.*, replace(p))`). list · span의 인덱스는 내부에서 포인터를 거치지만
+  빌림으로 검사되는 자리라 전처럼 복사한다. `Ptr[T]`의 인덱스는 코드를 돌리지 않는 내장 인덱스로 본다
+  (`sema_move.builtinIndexType`).
+- fiber · 스레드를 시작하는 core 함수의 인자 묶음 `FnTuple[Sig]`에 `sink`를 달았다. 호스트가 묶음을 새 스택으로
+  memcpy하고 진입 함수가 소유하는데, `str`만 담은 묶음은 이제 빌려 주는 구조체이기 때문이다.
+- MIR: raw 읽기로 마지막 `copy_str`이 사라진 함수(`find_slot`)도 별칭 접기를 하도록 `mir_pair`가 관리형 지역 변수의 비트
+  사본이 있는 본문을 본다.
+- 측정(Debug Trace `-stats`, 실행된 `copy_str` · `dtor_str` 합과 `nops`를 뺀 명령 수):
+
+  | 벤치 | 복사 · 해제 전 | 후 | 명령 전 | 후 |
+  | --- | --- | --- | --- | --- |
+  | sort/records | 14,197,399 | 1,320,119 | 153.1M | 115.6M |
+  | map/count | 7,222,870 | 7,100,110 | 242.4M | 242.4M |
+  | text/lines, json/roundtrip | 그대로 | | 그대로 | |
+
+  ReleaseSafe 중앙값(번갈아 9회): `sort/records` 11.43 → 9.35 ms(−18.2%), `map/count` −1.1%. `struct/particles`가
+  3.20 → 3.47 ms였지만 바이트코드와 실행 명령 수가 같아 VM 바이너리의 배치에서 온 차이로 본다.
+- 리뷰가 찾은 것: `meta.access(p, ...)`의 멤버 이동이 두 번 해제한 것, 원시 포인터 읽기가 뒤 인자의 쓰기보다 늦게 읽힌
+  것, enum 필드의 `&&` 메서드 · `&&` 연산자 · `meta.access` 대입이 내부 오류가 된 것, 두 단계 아래 `@copy`를 놓친 것.
+  시험: `src/test/memory/struct_param_lent.cy`. 지난 단계의 `str_param_lent.cy`, `fiber_cancel_lent_str.cy`는
+  `src/behavior_test.zig`의 목록에 없어 돌지 않았다. 이번에 등록했다.
+- 리뷰가 함께 찾은 기존 결함: 지역 변수나 매개변수의 멤버를 `move` 없이 `sink` 매개변수에 넘기면(`b := a; eats(b.name)`)
+  두 번 해제한다. 이 단계 전부터 있었다.
+
 ## 관련
 
 - `docs/specs/2026-12-25-perf-next-plan.md` 4.2절, 2단계 5번, 9절 3번

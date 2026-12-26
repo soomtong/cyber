@@ -233,6 +233,8 @@ fn indexElemType(c: *cy.Chunk, t: *cy.Type) ?*cy.Type {
 fn builtinIndexType(c: *cy.Chunk, t: *cy.Type) bool {
     if (t.kind() == .vector) return true;
     if (t.id() == bt.Str) return true;
+    // `buf[i]` of a `Ptr[T]` adds to the address.
+    if (t.kind() == .pointer and !t.cast(.pointer).ref and t.sym().instance != null) return true;
     return t.isInstanceOf(c.sema.slice_tmpl) or t.isInstanceOf(c.sema.span_tmpl) or t.isInstanceOf(c.sema.const_span_tmpl);
 }
 
@@ -297,6 +299,100 @@ pub fn replacesVar(name: []const u8, node: *ast.Node) bool {
     while (root.type() == .group) root = root.cast(.group).child;
     if (root.type() == .ident and std.mem.eql(u8, root.cast(.ident).name.slice(), name)) return true;
     return cy.format.anyChild(node, name, replacesVar);
+}
+
+/// `replacesVar` for a parameter that holds its value (`Type.lentValue`): a write of a member of it (`p.name = s`,
+/// `&&p.inner`, `move p.name`) also changes the caller's value, and so does a method that borrows it with `&&` (`p.bump()`,
+/// `mayExBorrow`). `sema_local.lendParams` copies such a parameter.
+pub fn changesValue(ctx: ChangeCtx, node: *ast.Node) bool {
+    switch (node.type()) {
+        .ex_borrow => if (rootedAt(ctx.name, node.cast(.ex_borrow).child)) return true,
+        .ptr => if (rootedAt(ctx.name, node.cast(.ptr).child)) return true,
+        .assign_stmt => if (rootedAt(ctx.name, node.cast(.assign_stmt).left)) return true,
+        .op_assign_stmt => if (rootedAt(ctx.name, node.cast(.op_assign_stmt).left)) return true,
+        .move_expr => {
+            // A move of the whole parameter moves a copy (`semaMove`). A move of a member leaves the rest.
+            var child = node.cast(.move_expr).expr;
+            while (child.type() == .group) child = child.cast(.group).child;
+            if (child.type() != .ident and rootedAt(ctx.name, child)) return true;
+        },
+        // An operator of the program can take its operand as `&&T`.
+        .binExpr => {
+            const bin = node.cast(.binExpr);
+            if (rootedAt(ctx.name, bin.left) and mayExBorrow(ctx.t, bin.op.name(), 0)) return true;
+        },
+        .unary_expr => {
+            const unary = node.cast(.unary_expr);
+            if (rootedAt(ctx.name, unary.child) and mayExBorrow(ctx.t, unary.op.name(), 0)) return true;
+        },
+        .index_expr => {
+            const left = node.cast(.index_expr).left;
+            if (rootedAt(ctx.name, left) and (mayExBorrow(ctx.t, "@index", 0) or mayExBorrow(ctx.t, "@slice", 0))) return true;
+        },
+        .callExpr => {
+            const callee = node.cast(.callExpr).callee;
+            if (callee.type() == .accessExpr) {
+                const access = callee.cast(.accessExpr);
+                if (access.right.type() == .ident and rootedAt(ctx.name, access.left) and
+                    mayExBorrow(ctx.t, access.right.cast(.ident).name.slice(), 0)) return true;
+            }
+        },
+        else => {},
+    }
+    return cy.format.anyChild(node, ctx, changesValue);
+}
+
+pub const ChangeCtx = struct {
+    name: []const u8,
+    t: *cy.Type,
+};
+
+/// Whether the place is the local `name` or a member or an element of it.
+fn rootedAt(name: []const u8, place: *ast.Node) bool {
+    var root = place;
+    while (true) {
+        switch (root.type()) {
+            .group => root = root.cast(.group).child,
+            .accessExpr => root = root.cast(.accessExpr).left,
+            .index_expr => root = root.cast(.index_expr).left,
+            .deref => root = root.cast(.deref).left,
+            // `meta.access(p, 'name')` names a member of `p`.
+            .callExpr => {
+                const call = root.cast(.callExpr);
+                if (call.args.len == 0 or call.callee.type() != .accessExpr) return false;
+                const right = call.callee.cast(.accessExpr).right;
+                if (right.type() != .ident or !std.mem.eql(u8, right.cast(.ident).name.slice(), "access")) return false;
+                root = call.args.ptr[0];
+            },
+            .ident => return std.mem.eql(u8, root.cast(.ident).name.slice(), name),
+            else => return false,
+        }
+    }
+}
+
+/// Whether a method `name` of the type or of the type of a member can take its receiver as `&&T`. A method that is not
+/// resolved yet may.
+fn mayExBorrow(t: *cy.Type, name: []const u8, depth: u32) bool {
+    if (t.kind() != .struct_t or depth > 16) return false;
+    const type_sym = t.sym();
+    const mod = if (type_sym.instance) |variant| variant.getSymTemplate().getMod() else type_sym.getMod();
+    if (mod.getSym(name)) |sym| {
+        if (sym.type == .func) {
+            const func_sym = sym.cast(.func);
+            if (!func_sym.isResolved()) return true;
+            var cur: ?*cy.Func = func_sym.first;
+            while (cur) |func| : (cur = func.next) {
+                const params = func.sig.params();
+                if (params.len > 0 and params[0].get_type().kind() == .ex_borrow) return true;
+            }
+        } else if (sym.type != .field) {
+            return true;
+        }
+    }
+    for (t.cast(.struct_t).fields()) |field| {
+        if (mayExBorrow(field.type, name, depth + 1)) return true;
+    }
+    return false;
 }
 
 /// Whether the local can hold a borrow of a local of this function that can change its value of the type `target_t`.
@@ -760,7 +856,16 @@ pub fn seqPushPlaceArg(c: *cy.Chunk, irs: []*ir.Expr, args: sema_func.CallArgs, 
 fn seqPushPlaceArg2(c: *cy.Chunk, irs: []*ir.Expr, args: sema_func.CallArgs, idx: usize, node: *ast.Node) !void {
     const slot = &irs[irs.len - 1];
     const expr = slot.*;
-    if (expr.type.isManaged() and !isLocalRef(expr)) return;
+    if (expr.type.isManaged() and !isLocalRef(expr)) {
+        // A value read through a raw pointer is lent without a copy (`sema_func.isRawPointerRead`). It is copied when a
+        // later operand calls a function, which can write through the pointer (`two(p.*, replace(p))`).
+        if (sema_func.isRawPointerReadIr(expr)) {
+            const len = c.seq_pending.items.len;
+            try seqPushEntry(c, slot, false, true, node);
+            if (c.seq_pending.items.len > len) try seqHoldNow(c, args.after(idx), false);
+        }
+        return;
+    }
     const len = c.seq_pending.items.len;
     try seqPushTakeArg(c, slot, node);
     if (c.seq_pending.items.len > len) return;
@@ -1614,6 +1719,10 @@ pub fn semaMove(c: *cy.Chunk, res_: sema.ExprResult, child: *ast.Node) !sema.Exp
     }
 
     // move member.
+    if (lent) {
+        // `sema_local.lendParams` copies a parameter whose member the body moves (`changesValue`).
+        return c.reportError("Internal error: a lent parameter is written.", child);
+    }
     const state_res = try c.proc().var_active_struct_fields.getOrPut(c.alloc, c.temp_access_path.var_id);
     if (!state_res.found_existing) {
         const fields = try c.ir.allocArray(bool, local.decl_t.cast(.struct_t).field_state_len);

@@ -270,6 +270,9 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
 - `str` 인자를 복사하지 않고 빌려 준다(성능 계획 2단계 5번, `docs/decisions/project_param_borrow.md`). 실행된 문자열
   복사 · 해제가 `map/count`에서 11.2M에서 7.2M, `json/roundtrip`에서 4.9M에서 4.1M으로 줄었고, `map/count`가 3.6%,
   `text/lines`가 1.7% 빨라졌다. 인라인된 함수의 매개변수가 남기던 사본은 컴파일러가 지운다(`src/mir_pair.zig`).
+- `str` · `^T` · 함수 값과 그런 구조체만 담고 `@copy` · `@deinit`이 없는 구조체 인자도 빌려 준다. 원시 포인터로 읽은
+  값(`buf[i]` of `Ptr[T]`)도 복사하지 않아, 비교 함수를 부르는 `sort`가 원소를 복사하지 않는다. `sort/records`가 18%
+  빨라졌다.
 - `-> never`로 선언한 호스트 함수가 실수로 돌아오면 다음 코드로 흘러가지 않고 멈춘다.
 - 조건이 비교 하나인 루프의 본문은 이제 65535칸까지 된다. 전에는 32767칸이었다.
 
@@ -330,6 +333,10 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
 - `str` 매개변수를 호출한 쪽이 빌려 준다(`docs.md` 'Passing arguments'). 읽기만 하는 함수에는 복사가 없다. 함수가
   매개변수를 저장 · 캡처 · 반환하면 그 자리에서, 바꾸면(`s = s.trim()`, `&&s`) 시작할 때, 옮기면(`move s`) 그 자리에서
   복사한다. 호출한 쪽의 값은 전처럼 바뀌지 않는다. `meta.trace_retains()`의 수가 달라질 수 있다.
+- 그런 구조체 매개변수도 호출한 쪽이 빌려 준다. 멤버를 바꾸거나 옮기거나 `&&` 수신자 메서드 · 연산자를 부르는 함수는
+  시작할 때 복사한다. 같은 호출에서 수신자를 `&&`로 빌리며 그 값을 인자로 넘기는 것(`x.absorb(x)`, `fn (&&Rec)
+  absorb(o Rec)`)은 'Cannot pass an exclusive borrow of `x` together with another argument that borrows `x`.' 오류다. 전에는
+  인자가 복사본이라 통과했다. 인자를 따로 복사해 넘긴다(`y := x; x.absorb(y)`).
 - `^T`나 함수 값 매개변수에 새 값을 넣거나 옮길 수 있다. 전에는 'TODO: Write to a reference parameter.'와 'Cannot move
   a reference parameter.' 오류였다.
 

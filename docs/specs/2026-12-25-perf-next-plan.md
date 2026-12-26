@@ -432,6 +432,11 @@ ms이고 나머지는 오차 안이다. 계산 벤치 여덟도 오차 안이다
   가리킨 것. 모두 시험으로 남겼다.
 - 남은 것: hook 없는 구조체 · 옵션(`Record`), `^Dyn[T]`.
 
+진행 (2026-12-27): 5번의 둘째 단계(hook 없는 구조체)를 마쳤다. `str` · `^T` · 함수 값과 그런 구조체만 담고 `@copy` ·
+`@deinit`이 없는 구조체도 빌려 준다. `Span.sort`의 비교 함수가 받는 `buf[a]`처럼 원시 포인터로 읽은 값도 복사하지
+않는다. `sort/records`의 `copy_str` · `dtor_str`가 14.2M에서 1.32M, 명령이 153M에서 116M, ReleaseSafe 중앙값이 −18.2%다.
+자세한 것은 `docs/decisions/project_param_borrow.md` '결과 (구조체)'. 남은 것: 옵션 · choice, `^Dyn[T]`.
+
 ### 3단계: 컴파일 비용
 
 고치는 곳은 `src/mir_bc.zig`의 `optimize`와 패스의 시작 부분, `src/mir_lower.zig`다. 2단계와 같은 파일을 고치므로 둘은

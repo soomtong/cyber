@@ -427,6 +427,21 @@ pub const ForRangeStmt = extern struct {
 /// value that holds one can lead to a change of what the local points to, but not of the local. `replaces` is set when
 /// the local itself is borrowed with `&&x` or `*x`, and not a part of it or what it points to: only that can replace a
 /// reference. `shared` is set for a `&x` or `&x.a`, which cannot change a managed value.
+pub const LentSet = std.StaticBitSet(256);
+
+/// The local whose value holds the place: `x`, `x.a.b`. Null when the place is behind a reference.
+pub fn valueRoot(expr: *Expr) ?u8 {
+    var cur = expr;
+    while (cur.code == .field) cur = cur.cast(.field).rec;
+    return if (cur.code == .local) cur.cast(.local).id else null;
+}
+
+fn rootType(expr: *Expr) *cy.Type {
+    var cur = expr;
+    while (cur.code == .field) cur = cur.cast(.field).rec;
+    return cur.type;
+}
+
 pub const BorrowRoot = struct {
     id: u8,
     read: bool = false,
@@ -857,6 +872,12 @@ pub const Buffer = struct {
     /// path that is read again after the statement cannot trust such a local as an index (`sema_alias.slicePath`).
     local_writes: std.ArrayListUnmanaged(u8) = .empty,
 
+    /// The IR ids of the parameters of the current proc that the caller lends and that hold their value (a `str`, a
+    /// struct: `Type.lentValue`), and the first node that writes one of them or a member of it. `sema_local.lendParams`
+    /// copies a parameter whose body writes it, so such a node is an internal error (`sema_local.popProc2`).
+    lent: LentSet = .empty,
+    lent_write: ?*ast.Node = null,
+
     /// `Compiler.reached_funcs`, where a function goes when IR first refers to it (`FuncInfo.reached`).
     reached_funcs: ?*std.ArrayListUnmanaged(*cy.Func) = null,
     reached_alloc: std.mem.Allocator = undefined,
@@ -958,9 +979,20 @@ pub const Buffer = struct {
         switch (code) {
             .call, .func_ptr => try self.reach(data.func),
             .address_of => if (rootLocal(data.expr)) |id| {
+                // A member of a value that a parameter is lent (`str`, a struct) is the caller's value too.
+                const value = valueRoot(data.expr);
+                // A raw pointer is also made to read the value (`@copy` of a struct). A `*p` of the source is found by
+                // `sema_move.changesValue`. A member that owns no memory is written only in the function's own copy of
+                // the bits.
+                if (type_.kind() == .ex_borrow and value != null and self.lent.isSet(value.?) and
+                    data.expr.type.isManaged() and self.lent_write == null)
+                {
+                    self.lent_write = node;
+                }
+                const member_of_value = value != null and data.expr.code == .field and rootType(data.expr).lentValue();
                 try self.borrow_roots.append(self.alloc, .{
                     .id = id,
-                    .replaces = data.expr.code == .local and type_.kind() != .borrow,
+                    .replaces = (data.expr.code == .local or member_of_value) and type_.kind() != .borrow,
                     .shared = type_.kind() == .borrow,
                 });
                 if (type_.kind() == .ex_borrow) try self.local_writes.append(self.alloc, id);
@@ -981,6 +1013,11 @@ pub const Buffer = struct {
     pub fn newStmt(self: *Buffer, comptime code: StmtCode, node: *ast.Node, data: StmtImpl(code)) !*Stmt {
         if (code == .release) try self.reach(data.deinit_obj);
         if (code == .set_local) try self.local_writes.append(self.alloc, data.id);
+        if (code == .set_field and self.lent_write == null and data.field.type.isManaged()) {
+            if (valueRoot(data.field)) |id| {
+                if (self.lent.isSet(id)) self.lent_write = node;
+            }
+        }
         const new = try self.alloc.create(StmtImpl(code));
         log.tracev("ir stmt: {} {*}", .{code, new});
         new.* = data;

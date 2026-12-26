@@ -1961,6 +1961,26 @@ fn isLentParam(c: *cy.Chunk, id: sema.LocalId) bool {
     return local.type == .local and local.inner.local.isParam and local.inner.local.lent;
 }
 
+/// Whether the argument is read through a raw pointer of the program (`buf[i]` or `p.*` of a `Ptr[T]`). It is lent
+/// without a copy: what a raw pointer points to is kept alive by the program, as for any other use of it. An element
+/// of a list or a span is also read through a pointer (a call of `Span.@index_addr`), but it is checked like a borrow
+/// and copied.
+fn isRawPointerRead(arg: sema.ExprResult) bool {
+    return !arg.owned and isRawPointerReadIr(arg.ir);
+}
+
+pub fn isRawPointerReadIr(expr: *ir.Expr) bool {
+    if (expr.code != .deref) return false;
+    const ptr = expr.cast(.deref).expr;
+    if (!isRawPointer(ptr.type)) return false;
+    // `p.*`, or `buf[i]`, whose address `Ptr.@index_addr` computes.
+    return ptr.code == .local or (ptr.code == .bitcast and ptr.cast(.bitcast).expr.code == .add);
+}
+
+fn isRawPointer(t: *cy.Type) bool {
+    return t.kind() == .pointer and !t.cast(.pointer).ref;
+}
+
 pub fn ownOrManageArg(c: *cy.Chunk, arg: sema.ExprResult, sink: bool, node: *ast.Node) !sema.ExprResult {
     if (arg.resType == .infer_error) {
         return arg;
@@ -1970,7 +1990,7 @@ pub fn ownOrManageArg(c: *cy.Chunk, arg: sema.ExprResult, sink: bool, node: *ast
     if (arg.type.lentByCaller() and !sink) {
         // A string literal owns no memory (`ir.String`). A local whose value is taken (`semaPlaceSubst`) is managed
         // like a temporary.
-        if ((arg.resType == .value_local and !arg.owned) or arg.ir.code == .string) {
+        if ((arg.resType == .value_local and !arg.owned) or arg.ir.code == .string or isRawPointerRead(arg)) {
             return arg;
         } else {
             const res = try sema_move.semaOwn(c, arg, node);

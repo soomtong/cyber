@@ -366,9 +366,16 @@ pub const Type = extern struct {
 
     /// A parameter of this type is lent by the caller (+0): the caller keeps the value and destructs it after the call,
     /// and the function copies what it keeps (`sema_func.ownOrManageArg`, `sema_local.lendParams`). A `str` is lent
-    /// like a `^T` (`docs/decisions/project_param_borrow.md`).
+    /// like a `^T` (`docs/decisions/project_param_borrow.md`), and so is a struct of them (`Struct.lent`).
     pub fn lentByCaller(self: *Type) bool {
-        return self.isObjectLike() or self.id() == bt.Str;
+        if (self.isObjectLike() or self.id() == bt.Str) return true;
+        return self.kind() == .struct_t and self.cast(.struct_t).lent();
+    }
+
+    /// Whether the type is lent by the caller and is a value that the function holds itself, not a reference to one:
+    /// a `str` or a struct (`Struct.lent`). A write of a member of the parameter writes the caller's value.
+    pub fn lentValue(self: *Type) bool {
+        return self.lentByCaller() and !self.isObjectLike();
     }
 
     pub fn is_generic(self: *Type) bool {
@@ -1271,6 +1278,9 @@ pub const Struct = extern struct {
     opaque_t: bool,
     tuple: bool,
 
+    /// `lent`: 0 when it is not known yet, 1 when the struct is lent, 2 when it is not.
+    lent_state: u8 = 0,
+
     /// `with Ops[`+`, `<`]`: a bit for each `BinaryExprOp` that the struct takes from the type of its one field.
     /// The bit of `minus` also gives the unary `-`. See `sema_type.resolveOpsImpl`.
     field_ops: u32 = 0,
@@ -1302,6 +1312,46 @@ pub const Struct = extern struct {
 
     pub fn fields(self: *Struct) []Field {
         return self.fields_ptr[0..self.fields_len];
+    }
+
+    /// Whether a parameter of the struct is lent by the caller like a `str` (`Type.lentByCaller`): it has a member to
+    /// destruct, every such member is lent by the caller, and neither it nor a member runs a `@copy` or a `@deinit` of
+    /// the program. Copying or destructing it then runs no code of the program, so when the caller does it instead of
+    /// the function is not seen.
+    pub fn lent(self: *Struct) bool {
+        if (self.lent_state != 0) return self.lent_state == 1;
+        // Asked before the fields are known: not lent, and not kept.
+        if (!self.base.info.resolved or self.fields_len == cy.NullId) return false;
+        const res = self.findLent();
+        self.lent_state = if (res) 1 else 2;
+        return res;
+    }
+
+    /// Whether copying or destructing a value of the struct type that owns no memory runs a `@copy` or a `@deinit` of
+    /// the program, at any depth.
+    fn runsHook(type_: *Type, depth: u32) bool {
+        if (type_.kind() != .struct_t) return false;
+        if (type_.info.copy_user or type_.sym().has_decl("@deinit") or depth > 32) return true;
+        for (type_.cast(.struct_t).fields()) |field| {
+            if (runsHook(field.type, depth + 1)) return true;
+        }
+        return false;
+    }
+
+    fn findLent(self: *Struct) bool {
+        const info = self.base.info;
+        if (!info.managed or info.borrow_only or info.copy_user or info.no_copy) return false;
+        if (self.cstruct or self.opaque_t) return false;
+        if (self.base.sym().has_decl("@deinit")) return false;
+        for (self.fields()) |field| {
+            const ft = field.type;
+            if (ft.isManaged()) {
+                if (!ft.lentByCaller()) return false;
+            } else if (runsHook(ft, 0)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     pub fn impls(self: *Struct) []Impl {

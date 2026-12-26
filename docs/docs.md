@@ -4668,7 +4668,7 @@ A function is not a type. Any other function name in a type position is a compil
 To take a function as a template argument, name its signature with `fnsym`: `type Fn1 = fnsym(int) -> int`, then `type W[const F Fn1]`.
 
 ### Passing arguments.
-A `str`, a `^T` and a function value are lent to the function. The caller keeps the value and releases it after the call, so a call that only reads the parameter copies nothing:
+A `str`, a `^T`, a function value and a struct made of them are lent to the function. The caller keeps the value and releases it after the call, so a call that only reads the parameter copies nothing:
 ```cy
 fn count(s str) -> int:
     return s.len()
@@ -4676,9 +4676,25 @@ fn count(s str) -> int:
 name := read_name()
 print(count(name))      -- `name` is not copied.
 ```
-The function copies the parameter where it keeps it: a field of a returned value, an element of a list, a closure that captures it. A function that replaces the parameter (`s = s.trim()`, `&&s`) or moves it (`move s`) gets its own copy when it starts, and the caller's value does not change. A `generator fn` also copies such parameters, because it runs after the call returns.
+The function copies the parameter where it keeps it: a field of a returned value, an element of a list, a closure that captures it. A function that replaces the parameter or a member of it (`s = s.trim()`, `&&s`, `r.name = n`, `move r.name`, a method with a `&&Self` receiver such as `r.bump()`) gets its own copy when it starts. A move of the whole parameter (`move s`) moves a copy made there. Either way the caller's value does not change. A `generator fn` also copies such parameters, because it runs after the call returns.
 
-Other values that own memory, such as a list, a map or a struct with a `str` field, are copied into the function, which owns its copy. A [`sink` parameter](#sink-parameter) also owns its argument: an argument read from a local is moved into it.
+A struct is lent when every member that owns memory is a `str`, a `^T`, a function value or such a struct, and neither it nor a member has a `@copy` or a `@deinit` of the program. Copying it or releasing it then runs no code of the program, so who does it is not seen:
+```cy
+type Record:
+    name  str
+    score int
+
+fn better(a Record, b Record) -> bool:
+    return a.score > b.score
+
+a, b := records[0], records[1]
+print(better(a, b))     -- `a` and `b` are not copied.
+```
+A value read through a raw pointer (`buf[i]` of a `Ptr[T]`) is lent as it is: the program keeps the memory alive while the function runs, as for any other use of the pointer.
+
+Since the argument is the caller's value, a call cannot also borrow that value exclusively: `x.absorb(x)` with `fn (&&Rec) absorb(o Rec)` is the error 'Cannot pass an exclusive borrow of `x` together with another argument that borrows `x`.' Pass a copy instead (`y := x`, then `x.absorb(y)`).
+
+Other values that own memory, such as a list, a map, an option, or a struct with a list field or a `@deinit`, are copied into the function, which owns its copy. A [`sink` parameter](#sink-parameter) also owns its argument: an argument read from a local is moved into it.
 
 ### Function overloading.
 Functions can be overloaded by their type signature:

@@ -601,6 +601,9 @@ pub fn popProc(self: *cy.Chunk) !cy.ir.StmtBlock {
 
 pub fn popProc2(self: *cy.Chunk, destruct_locals: bool) !cy.ir.StmtBlock {
     const stmtBlock = try popBlock2(self, destruct_locals);
+    if (self.ir.lent_write) |write| {
+        return self.reportError("Internal error: a lent parameter is written.", write);
+    }
     const proc = self.proc();
     const var_start = proc.varStart;
     sema_borrow.truncateBorrowLoans(self, var_start);
@@ -621,6 +624,8 @@ pub fn popProc2(self: *cy.Chunk, destruct_locals: bool) !cy.ir.StmtBlock {
 pub fn dropProcBorrows(c: *cy.Chunk, proc: *const sema.Proc) void {
     c.ir.local_writes.items.len = @min(c.ir.local_writes.items.len, proc.local_writes_start);
     c.ir.borrow_roots.items.len = @min(c.ir.borrow_roots.items.len, proc.borrow_roots_start);
+    c.ir.lent = proc.saved_lent;
+    c.ir.lent_write = proc.saved_lent_write;
 }
 
 /// Restores the borrow counts that `sema_expr.semaCaptured` set aside, for the locals that the lambda `proc` captured a
@@ -751,6 +756,10 @@ pub fn pushProc(self: *cy.Chunk, func: ?*cy.Func) !sema.ProcId {
     var new = sema.Proc.init(node, func, @intCast(self.semaBlocks.items.len), isStaticFuncBlock, @intCast(self.varStack.items.len));
     new.local_writes_start = self.ir.local_writes.items.len;
     new.borrow_roots_start = self.ir.borrow_roots.items.len;
+    new.saved_lent = self.ir.lent;
+    new.saved_lent_write = self.ir.lent_write;
+    self.ir.lent = .empty;
+    self.ir.lent_write = null;
     const idx = self.semaProcs.items.len;
     try self.semaProcs.append(self.alloc, new);
     self.cur_sema_proc = &self.semaProcs.items[idx];
@@ -1120,11 +1129,16 @@ pub fn lendParams(c: *cy.Chunk, params: []const sema.FuncParam) !void {
         const local = &c.varStack.items[id];
         if (local.type != .local or !local.decl_t.lentByCaller()) continue;
         if (i < params.len and params[i].sink) continue;
-        if (sema_move.replacesVar(local.name(), node)) {
+        const changes = if (local.decl_t.lentValue())
+            sema_move.changesValue(.{ .name = local.name(), .t = local.decl_t }, node)
+        else
+            sema_move.replacesVar(local.name(), node);
+        if (changes) {
             replaced = true;
             continue;
         }
         local.inner.local.lent = true;
+        if (local.decl_t.lentValue()) c.ir.lent.set(local.inner.local.id);
     }
     if (!replaced) return;
     for (0..proc.numParams) |i| {

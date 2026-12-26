@@ -418,6 +418,10 @@ pub const Proc = struct {
     local_writes_start: usize = 0,
     borrow_roots_start: usize = 0,
 
+    /// `ir.Buffer.lent` and `lent_write` of the proc around this one, restored when it ends (`dropProcBorrows`).
+    saved_lent: ir.LentSet = .empty,
+    saved_lent_write: ?*ast.Node = null,
+
     /// Maps a name to a var.
     /// This is updated as blocks declare their own locals and restored
     /// when blocks end.

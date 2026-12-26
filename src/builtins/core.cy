@@ -7318,16 +7318,16 @@ fn Fiber::wait_ready() -> bool:
 
 --| Creates the fiber of `fiber func(args)`, which compiles to this call. The arguments are evaluated now, and the call
 --| of `func` happens at the first `resume`.
-fn @new_fiber(func funcptr_t[%Sig], args FnTuple[Sig]) -> Fiber:
+fn @new_fiber(func funcptr_t[%Sig], sink args FnTuple[Sig]) -> Fiber:
     #if Sig.ret() != void:
         meta.error('The entry function of a fiber must return `void`.')
     args_size := type.size(FnTuple[Sig])
     return Fiber{state: @start_fiber(@fiber_entry[Sig], func, args_size, move args)}
 
 #[bind]
-fn @start_fiber(entry funcptr_t[%EntrySig], func funcptr_t[%Sig], args_size int, args FnTuple[Sig]) -> Ptr[void]
+fn @start_fiber(entry funcptr_t[%EntrySig], func funcptr_t[%Sig], args_size int, sink args FnTuple[Sig]) -> Ptr[void]
 
-fn @fiber_entry[const Sig FuncSig](func funcptr_t[Sig], args FnTuple[Sig]):
+fn @fiber_entry[const Sig FuncSig](func funcptr_t[Sig], sink args FnTuple[Sig]):
     if @fiber_cancelled():
         return
     @call(func, &args)
@@ -7391,7 +7391,7 @@ fn (&&Scope) @deinit():
             panic_unwrap_error(err)
 
 --| Adds a fiber that calls `func(args)`. The arguments are evaluated now. The fiber starts in `join`.
-fn (&Scope) start(func funcptr_t[%Sig], args FnTuple[Sig]):
+fn (&Scope) start(func funcptr_t[%Sig], sink args FnTuple[Sig]):
     #if !@scope_fiber_ret(Sig.ret()):
         meta.error('A fiber of a scope must return `void`, `!void` or `E!void`.')
     -- The state takes one value slot, which is 8 bytes on every target. A reference is not.
@@ -7609,9 +7609,9 @@ fn (&ScopeRunning) @deinit():
 
 -- The same host function as `@start_fiber`. The state is the first of the copied arguments.
 #[bind]
-fn @start_scope_fiber(entry funcptr_t[%EntrySig], func funcptr_t[%Sig], args_size int, state ^ScopeState, args FnTuple[Sig]) -> Ptr[void]
+fn @start_scope_fiber(entry funcptr_t[%EntrySig], func funcptr_t[%Sig], args_size int, state ^ScopeState, sink args FnTuple[Sig]) -> Ptr[void]
 
-fn @scope_entry[const Sig FuncSig](func funcptr_t[Sig], state ^ScopeState, args FnTuple[Sig]):
+fn @scope_entry[const Sig FuncSig](func funcptr_t[Sig], state ^ScopeState, sink args FnTuple[Sig]):
     if @fiber_cancelled():
         return
     #if Sig.ret() == void:
@@ -7686,23 +7686,23 @@ fn @new_thread() -> Thread
 fn @cur_thread() -> Thread
 
 #[bind]
-fn @start_thread(thread Thread, entry funcptr_t[%EntrySig], drop funcptr_t[%DropSig], func funcptr_t[%Sig], args_size int, args FnTuple[Sig], shared_state Ptr[byte], ret_size int)
+fn @start_thread(thread Thread, entry funcptr_t[%EntrySig], drop funcptr_t[%DropSig], func funcptr_t[%Sig], args_size int, sink args FnTuple[Sig], shared_state Ptr[byte], ret_size int)
 
 -- The result stays in the spawned thread's heap. The owner of the future copies it out (`Future.await`)
 -- or drops it (`@thread_drop`).
-fn @thread_entry[const Sig FuncSig](func funcptr_t[Sig], args FnTuple[Sig]) -> Sig.ret():
+fn @thread_entry[const Sig FuncSig](func funcptr_t[Sig], sink args FnTuple[Sig]) -> Sig.ret():
     -- By value, so that a `NoCopy` argument (one with `@send`) moves into the call.
     return @call(func, args)
 
 -- The same host function as `@start_thread`. The state is also the first of the copied arguments, for the entry.
 #[bind]
-fn @start_scope_thread(thread Thread, entry funcptr_t[%EntrySig], drop funcptr_t[%DropSig], func funcptr_t[%Sig], args_size int, entry_state Ptr[byte], args FnTuple[Sig], shared_state Ptr[byte], ret_size int)
+fn @start_scope_thread(thread Thread, entry funcptr_t[%EntrySig], drop funcptr_t[%DropSig], func funcptr_t[%Sig], args_size int, entry_state Ptr[byte], sink args FnTuple[Sig], shared_state Ptr[byte], ret_size int)
 
 -- The entry of a scope's thread. It runs the call in a fiber of a scope on the thread, so that the owner's scope can
 -- cancel the call. A request to stop (`@scope_cancel_threads`) is due in this scope like a `cancel_after` deadline, and
 -- `run` cancels the fiber where it waits. The result goes to the future only: the owner's scope does not take it.
 #[runs_script]
-fn @scope_thread_entry[const Sig FuncSig](func funcptr_t[Sig], state Ptr[byte], args FnTuple[Sig]) -> Sig.ret():
+fn @scope_thread_entry[const Sig FuncSig](func funcptr_t[Sig], state Ptr[byte], sink args FnTuple[Sig]) -> Sig.ret():
     out := ^ScopeThreadOut[Sig.ret()]{res: none}
     s := Scope.new()
     @scope_link_cancel(s.queue, state)

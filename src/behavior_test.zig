@@ -114,6 +114,8 @@ fn test_syntax(run: *Runner) void {
     run.case("control_flow/checked_index.cy");
     run.case("memory/reused_reads.cy");
     run.case("memory/str_copy_elide.cy");
+    run.case("memory/str_param_lent.cy");
+    run.case("memory/struct_param_lent.cy");
     run.case("memory/elem_retain_elide.cy");
     run.case("memory/elem_reorder_loop_panic.cy");
     run.case("memory/alias_reorder_local_panic.cy");
@@ -1613,6 +1615,7 @@ fn test_concurrency(run: *Runner) void {
     run.case("concurrency/fiber_cancel_deinit.cy");
     run.case("concurrency/fiber_cancel_init_branch_result.cy");
     run.case("concurrency/fiber_cancel_replaced_arg.cy");
+    run.case("concurrency/fiber_cancel_lent_str.cy");
     run.case("concurrency/fiber_cancel_deinit_suspend.cy");
     run.case("concurrency/fiber_cancel_deinit_panic.cy");
     run.case("concurrency/fiber_cancel_deinit_panic_vm.cy");

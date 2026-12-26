@@ -121,13 +121,19 @@ pub fn elideStrCopies(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !voi
     }
 }
 
-/// Whether the body has a `copy_str`. Most bodies have none, and a round costs a pass over
-/// the body.
+/// Whether the body has a `copy_str`, or a bit copy of a managed local into another (`z = copy o`, the parameter of an
+/// inlined function that the caller lends), which the alias fold of `elideRound` takes. Most bodies have neither, and
+/// a round costs a pass over the body.
 fn hasStrCopy(body: *const mir.Body) bool {
     for (body.blocks.items) |*block| {
         if (block.dead) continue;
         for (block.stmts.items) |s| {
             if (s.kind == .intrinsic and s.kind.intrinsic.kind == .copy_str) return true;
+            if (s.kind != .assign) continue;
+            const a = s.kind.assign;
+            if (a.place.proj.len != 0 or a.rvalue != .use or a.rvalue.use != .copy) continue;
+            const src = a.rvalue.use.copy;
+            if (src.proj.len == 0 and body.locals.items[a.place.local].type.isManaged()) return true;
         }
     }
     return false;

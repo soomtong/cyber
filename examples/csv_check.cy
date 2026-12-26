@@ -4,14 +4,15 @@
 --   cyber examples/csv_check.cy -json users.schema.toml users.csv | cyber examples/json_query.cy -r '.column'
 --   cyber examples/csv_check.cy
 -- The schema lists the columns in `[[columns]]` tables. Each has a `name` and can have a `kind` (`str`, `int`, `float`,
--- `bool` or `date` as `2026-12-26`, `str` by default), `required = true` for a cell that must not be empty,
--- `unique = true`, `min` and `max` for a number, `max_len` for the characters of a string, a `pattern` (a regular
--- expression that must match somewhere in the cell, so anchor it with `^` and `$`) and `one_of = [...]`. The table
--- must have every column of the schema, and others only with `extra_columns = true` at the top. A mistake in the schema
--- is reported before the table is read. A row is counted as a spreadsheet counts it, with the header as row 1. The
+-- `bool` for `true` and `false`, or `date` as `2026-12-26`, `str` by default), `required = true` for a cell that must
+-- not be empty, `unique = true`, which compares the text of the cells, `min` and `max` for a number, `max_len` for the
+-- code points of a string, a `pattern` (a regular expression that must match somewhere in the cell, so anchor it with
+-- `^` and `$`) and `one_of = [...]`. `pattern` and `one_of` apply to any kind. The table must have every column of the
+-- schema, and others only with `extra_columns = true` at the top. A mistake in the schema is reported before the table
+-- is read. Rows are counted from the header as row 1, as a spreadsheet does, except that blank lines are not rows. The
 -- problems are printed one on a line, or as JSON Lines with `-json`, and at most `-max=` of them (50 by default). The
 -- exit status is 0 for a table without problems, 1 with problems and 2 on trouble. Without files it checks a small
--- table of its own.
+-- table of its own, and exits with 0.
 use csv
 use json
 use math
@@ -85,8 +86,8 @@ type Kind enum:
     case bool
     case date
 
--- A column with its checks made ready: the kind known, the pattern compiled and the bounds in order. A schema that
--- reads into these types has no mistakes left for the check to meet.
+-- A column with its checks made ready: the kind known, the pattern compiled and the bounds finite and in order. A
+-- schema that reads into these types has no mistakes left for the check to meet.
 type Column:
     name     str
     kind     Kind
@@ -101,10 +102,15 @@ type Column:
 type Schema:
     extra_columns bool
     columns       []Column
+    -- The names of the columns, in their order.
+    names         []str
+
+-- 2^53: the integers up to it are exact as a `float`.
+const MaxExact = 9007199254740992.0
 
 fn read_schema(name str, text str) -> Schema:
     var diag toml.Diag = {}
-    spec := toml.decode(SchemaSpec, text, &&diag) !else |err|:
+    spec := toml.decode(SchemaSpec, text, &&diag) !else:
         where := if (diag.path != '') diag.path else 'line %{diag.line}'
         fail('%{name}: %{where}: %{diag.msg}')
     -- A misspelled key would leave a check out without a word.
@@ -112,11 +118,14 @@ fn read_schema(name str, text str) -> Schema:
         fail('%{name}: unknown keys: %{diag.unknown.join(', ')}')
     if spec.columns.len() == 0:
         fail('%{name}: no `[[columns]]`.')
-    res := Schema{extra_columns: spec.extra_columns, columns: {}}
+    res := Schema{extra_columns: spec.extra_columns, columns: {}, names: {}}
     for spec.columns |c|:
-        if res.columns.count(|col| col.name == c.name) > 0:
+        if c.name == '':
+            fail('%{name}: a column has an empty name.')
+        if res.names.contains(c.name):
             fail('%{name}: the column `%{c.name}` is there twice.')
         res.columns += column(name, c)
+        res.names += c.name
     return res
 
 fn column(file str, spec ColumnSpec) -> Column:
@@ -131,12 +140,22 @@ fn column(file str, spec ColumnSpec) -> Column:
     is_number := kind == .int or kind == .float
     if (spec.min != none or spec.max != none) and !is_number:
         fail('%{where} has `min` or `max`, which are for the kinds int and float.')
+    for {spec.min, spec.max} |bound|:
+        b := bound ?else continue
+        if !math.is_finite(b):
+            fail('%{where} has a bound that is not a finite number.')
+        -- An `int` above 2^53 does not convert to a `float` exactly, so the comparison would be off.
+        if kind == .int and (b != math.floor(b) or math.abs(b) > MaxExact):
+            fail('%{where} has a bound that is not a whole number from -2^53 to 2^53.')
     if spec.min |lo|:
         if spec.max |hi|:
             if lo > hi:
                 fail('%{where} has `min` above `max`.')
-    if spec.max_len != none and kind != .str:
-        fail('%{where} has `max_len`, which is for the kind str.')
+    if spec.max_len |n|:
+        if kind != .str:
+            fail('%{where} has `max_len`, which is for the kind str.')
+        if n < 0:
+            fail('%{where} has a `max_len` below 0.')
     var pattern ?regex.Regex = none
     if spec.pattern |p|:
         var diag regex.Diag = {}
@@ -183,7 +202,7 @@ fn check_cell(col &Column, text str) -> ?str:
         case .str:
             if col.max_len |n|:
                 if text.count() > n:
-                    return 'is longer than %{n} characters'
+                    return 'is longer than %{count(n, 'code point')}'
     if col.pattern |re|:
         if !re.is_match(text):
             return 'does not match `%{re.pattern()}`'
@@ -202,7 +221,7 @@ fn check_range(col &Column, n float) -> ?str:
 
 -- A bound as the schema most likely wrote it: `1`, not `1.0`.
 fn show_bound(n float) -> str:
-    if n == float(int(n)):
+    if n == math.floor(n) and math.abs(n) <= MaxExact:
         return str(int(n))
     return str(n)
 
@@ -212,17 +231,19 @@ fn check_table(schema &Schema, rows [][]str) -> []Problem:
         res += Problem{row: 1, column: '', value: '', what: 'The table is empty: it has no header.'}
         return res
     header := rows[0]
-    -- The place of each column of the schema in the table.
-    places := []int{}
-    for schema.columns |col|:
-        at := header.index(col.name) ?else -1
-        if at < 0:
-            res += Problem{row: 1, column: col.name, value: '', what: 'The table has no such column.'}
+    -- The place of each column of the schema in the table, `none` when the table does not have it.
+    places := []?int{}
+    for schema.names |name|:
+        at := header.index(name)
+        if at == none:
+            res += Problem{row: 1, column: name, value: '', what: 'The table has no such column.'}
         places += at
     for header |i, name|:
-        if header[..i].contains(name):
+        if name == '':
+            res += Problem{row: 1, column: '', value: '', what: 'The header has an empty name in column %{i + 1}.'}
+        else header[..i].contains(name):
             res += Problem{row: 1, column: name, value: '', what: 'The header has this column twice.'}
-        else !schema.extra_columns and schema.columns.count(|c| c.name == name) == 0:
+        else !schema.extra_columns and !schema.names.contains(name):
             res += Problem{row: 1, column: name, value: '', what: 'The schema has no such column.'}
 
     -- The row where each value of a unique column was first seen, by the place of the column and the value.
@@ -233,9 +254,8 @@ fn check_table(schema &Schema, rows [][]str) -> []Problem:
             res += Problem{row: row, column: '', value: '', what: 'The row has %{cells.len()} cells, the header %{header.len()}.'}
             continue
         for schema.columns |c, col|:
-            if places[c] < 0:
-                continue
-            text := cells[places[c]]
+            at := places[c] ?else continue
+            text := cells[at]
             if check_cell(&col, text) |what|:
                 res += Problem{row: row, column: col.name, value: text, what: what}
                 continue
@@ -252,9 +272,8 @@ fn (&Problem) text() -> str:
         return 'row 1: `%{self.column}`: %{self.what}'
     if self.value == '':
         return 'row %{self.row}: %{self.column}: %{self.what}'
-    -- A cell can hold a line break, which would split the report.
-    value := self.value.replace('\r', '\\r').replace('\n', '\\n')
-    return 'row %{self.row}: %{self.column}: `%{value}` %{self.what}'
+    -- In quotes as JSON writes a string, so that a line break or a quote in the cell does not mix with the report.
+    return 'row %{self.row}: %{self.column}: %{json.stringify(json.Value.str(self.value))} %{self.what}'
 
 fn report(name str, problems []Problem, rows, most int, as_json bool) -> str:
     out := []str{}
@@ -263,13 +282,27 @@ fn report(name str, problems []Problem, rows, most int, as_json bool) -> str:
     if as_json:
         return out.join('\n')
     if problems.len() > most:
-        out += '... and %{count(problems.len() - most, 'more problem')}'
+        out += '%{name}: ... and %{count(problems.len() - most, 'more problem')}'
+    out += '%{name}: %{count(rows, 'row')}, %{summary(problems)}'
+    return out.join('\n')
+
+-- `3 problems in the header and 2 rows`, or `no problems`.
+fn summary(problems []Problem) -> str:
+    if problems.len() == 0:
+        return 'no problems'
+    in_header := false
     bad_rows := Map[int, bool]{}
     for problems |p|:
-        bad_rows[p.row] = true
-    summary := if (problems.len() == 0) 'no problems' else '%{count(problems.len(), 'problem')} in %{count(bad_rows.size(), 'row')}'
-    out += '%{name}: %{count(rows, 'row')}, %{summary}'
-    return out.join('\n')
+        if p.row == 1:
+            in_header = true
+        else:
+            bad_rows[p.row] = true
+    places := []str{}
+    if in_header:
+        places += 'the header'
+    if bad_rows.size() > 0:
+        places += count(bad_rows.size(), 'row')
+    return '%{count(problems.len(), 'problem')} in %{places.join(' and ')}'
 
 -- The schema and the table to check: the files, or the demo.
 type Input:

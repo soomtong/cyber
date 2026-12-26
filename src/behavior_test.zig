@@ -2380,6 +2380,10 @@ test "Compile." {
     try compileCase("../examples/table_convert.cy");
     try compileCase("../examples/log_stats.cy");
     try compileCase("../examples/table_join.cy");
+    try compileCase("../examples/text_diff.cy");
+    try compileCase("../examples/json_query.cy");
+    try compileCase("../examples/csv_check.cy");
+    try compileCase("../examples/col_stats.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

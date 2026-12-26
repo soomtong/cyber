@@ -36,7 +36,7 @@ string-comparison#1	CompileError: A value of the type `bool` is not used. Write 
 case-conversion#1	CompileError: A value of the type `str` is not used. Write `_ = 'NAÏVE Café'.lower()` to drop it.
 case-conversion#2	CompileError: A value of the type `bool` is not used. Write `_ = same_word('Café', 'CAFÉ')` to drop it.
 lines-and-padding#1	CompileError: A value of the type `[]str` is not used. Write `_ = 'a\r\nb\n\nc\n'.lines()` to drop it.
-lines-and-padding#2	CompileError: A value of the type `str` is not used. Write `_ = 'ab'.pad_left(4)` to drop it.
+lines-and-padding#3	CompileError: A value of the type `str` is not used. Write `_ = 'ab'.pad_left(4)` to drop it.
 string-interpolation#4	CompileError: Undeclared variable `Point`.
 string-interpolation#5	CompileError: Cannot find the symbol `Point`.
 string-formatting#2	CompileError: Undeclared variable `cond`.
@@ -75,8 +75,8 @@ type-embedding#4	CompileError: Cannot find the symbol `b` in `c`.
 methods#2	CompileError: The path `m.cy` does not exist.
 methods#3	CompileError: Undeclared symbol `Node`.
 methods#4	ParseError: Expected an indented statement in the block. Write `pass` for an empty block.
-choosing-a-receiver#2	CompileError: Undeclared symbol `Counter`.
-choosing-a-receiver#3	CompileError: Undeclared variable `Counter`.
+choosing-a-receiver#3	CompileError: Undeclared symbol `Counter`.
+choosing-a-receiver#4	CompileError: Undeclared variable `Counter`.
 operator-methods#2	CompileError: Cannot find the symbol `Vec2`.
 special-methods#1	CompileError: Undeclared symbol `Foo`.
 special-methods#2	CompileError: `@bitCast` is internal to the builtin modules and cannot be used in a script.
@@ -197,7 +197,7 @@ unwrap-or-default#5	CompileError: Undeclared variable `do_something`.
 unwrap-or-default#7	CompileError: Undeclared variable `do_something`.
 unwrap-or-default#8	CompileError: Undeclared variable `do_something`.
 unwrap-or-default#9	CompileError: Undeclared variable `s`.
-unwrap-or-default#10	CompileError: Undeclared variable `paths`.
+unwrap-or-default#11	CompileError: Undeclared variable `paths`.
 unwrap-or-guard#1	CompileError: Cannot find the symbol `Config`.
 unwrap-block#1	CompileError: Undeclared variable `do_something`.
 unwrap-block#2	CompileError: Undeclared variable `parse`.
@@ -252,7 +252,7 @@ http-requests#3	CompileError: Undeclared variable `urls`.
 http-requests#4	CompileError: Undeclared variable `urls`.
 base64-and-hex#2	CompileError: Undeclared variable `jwt`.
 hashes#2	CompileError: Undeclared variable `dir`.
-parsing-expression-grammars#4	CompileError: Undeclared variable `p`.
+parsing-expression-grammars#5	CompileError: Undeclared variable `p`.
 paths#1	CompileError: A value of the type `str` is not used. Write `_ = path.base(p)` to drop it.
 globs#1	CompileError: Undeclared variable `lines`.
 math#2	CompileError: Undeclared variable `points`.

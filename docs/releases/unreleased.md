@@ -227,3 +227,26 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
   자리에서 돈다. 전에는 블록 끝에서 돌았다. 평범한 지역 변수와 같아졌다.
 - 빌림 충돌 panic의 trace에서 `core`의 `@borrow_mark` 줄이, `^Dyn[T]`의 `@deinit` 안에서 난 panic의 trace에서 `core`의
   `@destruct` 줄이 빠진다.
+
+## 예제
+
+- `examples/text_diff.cy`: 두 텍스트 파일의 줄 차이를 `diff -u`처럼 보인다. Myers 알고리즘으로 가장 적은 지우기 ·
+  더하기를 찾고, `-U=` 문맥, `-b` · `-i`(공백 · 대소문자 무시), `-p`(hunk의 함수 줄), `\ No newline at end of file`,
+  `diff`의 종료 코드(0 같음, 1 다름, 2 문제)를 따른다. Data 범주. 매뉴얼에는 줄바꿈을 지키는 `split('\n')`, `%{`가 든
+  텍스트를 담는 여러 줄 raw 리터럴, 두 `!T` 호출을 고르는 `if` 식에 붙인 `!else` 하나를 더했다.
+- `examples/json_query.cy`: `jq`의 작은 부분집합. 경로(`.a.b`, `."키"`, `.[0]`, `.[-1]`, `.[2:4]`, `.[]`), `|`, `,`, 비교,
+  `and` · `or`, 배열 · 객체 만들기(`{name, (f): v}`), `length` · `keys` · `type` · `not` · `sort` · `add` · `select` ·
+  `map` · `sort_by` · `group_by` · `has` · `test`를 `peg` 문법으로 읽고 캡처 트리를 걸으며 평가한다. 입력은 JSON 하나나
+  JSON Lines, 종료 코드는 jq와 같다(2 인자 · 파일, 3 필터, 5 입력 · 실행). jq 1.8과 필터 400여 개의 출력을 대조했다.
+  매뉴얼에는 빈 부분의 캡처가 자리를 지키는 것, 우선순위 단계마다 이름 붙인 캡처를 두는 문법 짜기, 앞이 같은 두 선택을
+  한 규칙으로 합쳐 중첩에서 일이 두 배로 늘지 않게 하는 법을 더했다.
+- `examples/csv_check.cy`: CSV를 TOML 스키마로 검사한다. 열마다 종류(`str` · `int` · `float` · `bool` · `date`),
+  `required`, `unique`, `min` · `max`, `max_len`, `pattern`, `one_of`를 보고, 스키마에 없는 열과 빠진 열을 알린다. 스키마는
+  `toml.decode`로 읽은 뒤 검사가 준비된 타입(종류는 enum, 패턴은 컴파일한 `regex.Regex`)으로 바꾸므로 스키마의 실수는 표를
+  읽기 전에 나온다. 문제는 한 줄에 하나 또는 `-json`으로 JSON Lines. Python 참조 구현과 무작위 표 150개를 대조했다.
+  매뉴얼 TOML 절에 이 두 단계 읽기를 더했다.
+- `examples/col_stats.cy`: CSV · TSV 표의 수 열을 `datamash`나 pandas `describe`처럼 요약한다. 개수, 비었거나 수가 아닌
+  칸, 평균과 표본 표준편차(Welford), 사분위수(NumPy · R · `PERCENTILE.INC`처럼 보간), `-by=` 열의 값마다 같은 표,
+  `-hist=` 히스토그램(Sturges 규칙, 터미널 너비, 1/8 블록). Python `statistics`와 무작위 표 300개를 대조했다. 파일도
+  옵션도 없고 stdin이 터미널이면 데모를 보인다. 매뉴얼 "Choosing a receiver"에 수만 가진 타입은 바꾸는 메서드도 `&T`라는
+  예를 더했다.

@@ -60,6 +60,9 @@ Homebrew `soomtong/tap/cyber`). 기록은
   - PR 14(LSP rename · 위치 색인 · signatureHelp)와 PR 16(study 문서 예제)을 리뷰하고 고쳐 merge했다(2026-12-23).
   - N-142 · N-143(2026-12-23): 맵이 자리를 찾는 동안만 유효한 borrow 기록과, 취소 중 panic의 trace다. 내용은 등록부의
     행에 있다.
+  - Data 예제 2차(2026-12-26, 브랜치 `data-examples`): `text_diff.cy`(선형 공간 Myers) · `json_query.cy`(jq 부분집합,
+    peg) · `csv_check.cy`(TOML 스키마) · `col_stats.cy`(describe · 히스토그램). 컴파일러와 런타임은 고치지 않고(언어 세션이
+    따로 돌았다) 마찰만 모았다. 예제마다 Fable 리뷰를 받아 반영했다. 결정은 `project_data_examples.md`.
   - Data 예제 셋(2026-12-22): `table_convert.cy` · `log_stats.cy` · `table_join.cy`. 이 예제들이 끌어낸 언어 고침은
     둘이다. choice `switch`가 여러 case를 받는다(`case .int, .float:`, 캡처는 payload 타입이 같을 때). 본문 없는 case가
     다른 타입의 캡처로 이어지던 구멍을 막았다(`sema_switch.CasePayloads`).
@@ -167,7 +170,9 @@ Homebrew `soomtong/tap/cyber`). 기록은
 - [ ] 람다가 잡은 참조의 `m[k]`: `&&` 메서드를 부르면 'Expected parent local.'이다. panic 문구의 자리 이름도
   `n.inner.c.inner`로 틀린다.
 - [ ] 새 `.cy` 시험을 `behavior_test.zig`에 등록하지 않으면 조용히 빠진다(N-147). 목록에 없는 파일을 잡는 검사를 둔다.
-- [ ] Data 예제의 다음 후보를 정한다(`table_convert` · `log_stats` · `table_join`은 끝).
+- [ ] Data 예제 2차의 마찰을 언어 세션이 받아 고친다(`docs/decisions/project_data_examples.md`의 "마찰" 절: `case` 필드
+  오류 문구, 보간 상수, 같은 줄 `!else |err| fail()`, `csv.parse`의 줄 번호, `[]T`의 `any` · `index_by`, 표시 폭, 지수
+  표기, `float.parse`가 받는 리터럴 꼴). 예제 넷은 브랜치 `data-examples`에 있고 master에 병합하지 않았다.
 - [ ] 본문 없는 choice case가 든 함수를 `const`로 평가하면 'CompileError: Unsupported'다. 실행 시간에는 된다(`cte.zig`).
 - [ ] CI macOS x64 Debug 시험이 가끔 멈춘다. 0.5.9와 0.5.13 릴리스 run에서 30분 넘게 멈췄고, 재실행은 통과했다. 멈춘
   시험의 이름을 모른다. job에 `timeout-minutes`를 두고 시험 이름을 남기는 방법을 찾는다.

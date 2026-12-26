@@ -203,3 +203,4 @@
 - [os_watch](project_os_watch.md) — `os.watch`: 바뀜을 묶음(`[]Change`)으로 `wait`, 50 ms debounce, 재귀 기본, inotify · FSEvents(dlopen) · `ReadDirectoryChangesW`
 - [const_span](project_const_span.md) — 읽기 전용 span `[&const]T`(`ConstSpan[T]`), `str.span()`이 돌려줌, `[&]T` · 슬라이스에서 암묵 변환, findings N-3
 - [docs_site](project_docs_site.md) — 문서 사이트 개편: 첫 화면 · 옆 목차 · 검색 · 테마, 매뉴얼 예제 기준선 검사, 대화형 tour(`tour.md`, wasm 검사), 도메인 모델링 방식의 예제
+- [data_examples](project_data_examples.md) — Data 예제 2차(text_diff · json_query · csv_check · col_stats), 컴파일러 · 런타임은 고치지 않고 마찰을 모아 언어 세션에 넘김

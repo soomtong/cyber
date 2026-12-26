@@ -1013,6 +1013,14 @@ greet := ```Hello
 World```
 ```
 
+A multi-line raw literal suits a sample of text or code that has `%{` or backslashes in it, which a string literal would read as interpolation and escapes. A string constant can not interpolate, so a constant that holds `%{` as text is written raw. The line break right after the opening backticks belongs to the text. `trim_left()` drops it:
+~~~cy
+const Sample = ```
+print('total: %{total}')
+```
+src := Sample.trim_left()   --> "print('total: %{total}')\n"
+~~~
+
 ### String literal.
 A string literal allows escape sequences and string interpolation.
 
@@ -1317,6 +1325,14 @@ same_word('Café', 'CAFÉ')   --> true
 ```cy
 'a\r\nb\n\nc\n'.lines()   --> {'a', 'b', '', 'c'}
 ''.lines().len()          --> 0
+```
+
+`lines` forgets whether the text ended with a line break, and takes `\r` away. A program that must give the text back as it was, such as a diff, splits at `\n` itself. A last part of `''` means that the text ends with a line break (`examples/text_diff.cy`):
+```cy
+parts := 'a\r\nb\n'.split('\n')   --> {'a\r', 'b', ''}
+ends_nl := parts.last() == ''
+if ends_nl:
+    _ = parts.pop()
 ```
 
 `pad_left` and `pad_right` add spaces, or a given one-rune `fill`, until the string has `width` runes. A longer string is returned as it is:
@@ -2998,6 +3014,22 @@ fn (&&Counter) add(x int):
 c := Counter{n: 0, name: 'c', items: {}, tag: Tag{label: 't'}}
 c.inc()         --> 1
 c.add(5)        --> 3
+```
+
+A type of numbers alone takes `&T` in every method, also in one that changes it, such as a running mean by Welford's method (`examples/col_stats.cy`):
+```cy
+type Moments:
+    n    int = 0
+    mean float = 0.0
+
+fn (&Moments) add(x float):
+    self.n += 1
+    self.mean += (x - self.mean) / float(self.n)
+
+var m Moments = {}
+for {2.0, 4.0, 9.0} |x|:
+    m.add(x)
+print(m.mean)     --> 5.0
 ```
 
 A `&T` receiver that does one of these things is a compile error. Each error has its own message:
@@ -6808,6 +6840,14 @@ n := int.parse(s) !else return 0
 data := os.read_file(path) !else |err| return err
 ```
 
+An `if` expression that picks one of two calls with the same result type takes one `!else` for both. Put the `if` in parentheses (`examples/text_diff.cy`):
+```cy
+fn read(file str) -> str:
+    text := (if (file == '-') os.read_stdin() else os.read_file(file)) !else |err|:
+        panic('%{file}: %{err}')
+    return text
+```
+
 An `!else` block that gives a value cannot reach its end, since the code after it needs the value. The block must end with `return`, `panic`, `break` or `continue`.
 
 A call with no value (`!void`) on a line of its own is a statement, and there the block may reach its end. The program then goes on after the block, as after a `try` block. Such a block handles one failure and moves on:
@@ -9782,6 +9822,37 @@ print(toml.encode(&cfg)!)
 - For a key or a table defined twice, `diag.msg` tells where it was defined first, such as '`server` is already a table defined at line 3.', and `diag.line` and `diag.col` are the place of the second definition. Each call clears the `Diag` it is given.
 - `use toml` loads `time` too: it adds about 3 ms to the start of a script.
 
+A schema or a configuration reads best in two steps. `toml.decode` reads the file into types that mirror it, with a string where the file has a name. A function then makes the types that the program works with, where the name has become an enum case and a pattern a compiled `regex.Regex`. That step reports a mistake in the file before any work starts, and the code after it checks nothing again (`examples/csv_check.cy`):
+```cy
+use toml
+
+type Kind enum:
+    case str
+    case int
+
+type ColumnSpec:
+    name str
+    kind str = 'str'
+
+type Column:
+    name str
+    kind Kind
+
+fn column(spec ColumnSpec) -> !Column:
+    kind := switch spec.kind:
+        case 'str' => Kind.str
+        case 'int' => Kind.int
+        else       => return error.UnknownKind
+    return Column{name: spec.name, kind: kind}
+
+type Spec:
+    columns []ColumnSpec
+
+spec := toml.decode(Spec, '[[columns]]\nname = "id"\nkind = "int"\n')!
+print(column(spec.columns[0])!.kind)                       --> Kind.int
+print(column({name: 'x', kind: 'date'}).unwrap_error())    --> error.UnknownKind
+```
+
 ### Binary data.
 The `binary` module reads and writes numbers in bytes, as file formats and network protocols store them (Go's `encoding/binary`, Python's `struct`, Node's `Buffer.readUInt32LE`):
 - `binary.read(T, data, at, endian)` takes a number of type `T` out of `data` from the index `at`.
@@ -10109,6 +10180,26 @@ fn value(c &peg.Capture) -> int:
 
 m := sum.parse('1+(20+300)+4')!
 print(value(&m.kids[0]))   --> 325
+```
+
+A capture around an optional part is a kid even when the part matched nothing, with the text `''`. So the parts of a match keep their places, and a function can read them by position:
+```cy
+use peg
+
+slice := peg.compile("""'[' {:from: %d* :} ':' {:to: %d* :} ']'""")!
+m := slice.parse('[:7]')!
+print(m.len())                  --> 2
+print('[%{m[0]}] [%{m[1]}]')    --> [] [7]
+```
+For a language with operators, write one rule for each level of precedence, from the loosest to the tightest, and make each rule a named capture. `a or b and c` then parses as an `or` with two kids, and the second is an `and` with two. An operand without an operator gives a level with one kid, and the function that walks the tree takes such a level as its kid (`examples/json_query.cy`, a small `jq`). `!w` keeps a word operator from matching the start of a longer name, as `or` in `orb`:
+```
+or  <- {:or: and (s 'or' !w s and)* :}
+and <- {:and: cmp (s 'and' !w s cmp)* :}
+w   <- [_%w]
+```
+Two choices that start with the same long part read it twice when the first fails, and in a nested filter that doubles the work at each level. Read the shared part once and choose after it: `.[f]` and `.[a:b]` are one rule, which has one kid for `.[f]` and two for `.[a:b]`:
+```
+part <- {:part: {:from: pipe? :} s (':' s {:to: pipe? :} s)? ']' :}
 ```
 When `parse` fails it returns `error.NoMatch`. Pass a `peg.Diag` to see the farthest place that the match reached and what the grammar could have matched there:
 ```cy

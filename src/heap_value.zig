@@ -1083,9 +1083,10 @@ pub fn writeValue(self: *const cy.Heap, w: *std.Io.Writer, val_t: cy.TypeId, val
             }
 
             if (type_.kind() == .enum_t) {
-                const enumv = val.asInt();
-                const name = type_.cast(.enum_t).getCaseByTag(@intCast(enumv)).head.name();
-                try w.print("{s}.{s}", .{type_.name(), name});
+                const enumv: u64 = @bitCast(val.asInt());
+                if (type_.cast(.enum_t).findCaseByTag(enumv)) |case| {
+                    try w.print("{s}.{s}", .{type_.name(), case.head.name()});
+                } else try w.print("{s}.<invalid enum>", .{type_.name()});
                 return false;
             } else if (type_.kind() == .pointer) {
                 const pointer_t = type_.cast(.pointer);

@@ -1077,8 +1077,9 @@ fn write_value(vm: *cy.VM, w: *std.Io.Writer, type_: *cy.Type, ptr: [*]const u8,
             },
             .bool => try w.print("{}", .{ptr[0] != 0}),
             .enum_t => {
-                const tag: u32 = @truncate(read(u64, ptr));
-                try w.print(".{s}", .{type_.cast(.enum_t).getCaseByTag(tag).head.name()});
+                if (type_.cast(.enum_t).findCaseByTag(read(u64, ptr))) |case| {
+                    try w.print(".{s}", .{case.head.name()});
+                } else try w.writeAll(".<invalid enum>");
             },
             .option => {
                 const option_t = type_.cast(.option);

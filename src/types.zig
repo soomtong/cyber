@@ -1045,6 +1045,15 @@ pub const Enum = extern struct {
         return self.cases_ptr[idx];
     }
 
+    /// The case of `tag`, or null for bits that are no case of the enum. A borrow into a payload can read the bits of
+    /// another case (`isPlainData` counts an enum as plain), so a value read at runtime is looked up with this.
+    pub fn findCaseByTag(self: *Enum, tag: u64) ?*cy.sym.EnumCase {
+        for (self.cases()) |case| {
+            if (case.val == tag) return case;
+        }
+        return null;
+    }
+
     pub fn getCaseByTag(self: *Enum, tag: u32) *cy.sym.EnumCase {
         for (self.cases()) |case| {
             if (case.val == tag) {

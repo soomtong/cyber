@@ -16,8 +16,8 @@ test.eq(0.5, r.took.?)
 test.eq(true, request(&pattern, '/a', 200, '').took == none)
 test.eq(true, log_stats.Request.parse(&pattern, 'hello') == none)
 
-test.eq(true, log_stats.StatusPrefix{'5'}.covers(&request(&pattern, '/', 502, '')))
-test.eq(false, log_stats.StatusPrefix{'404'}.covers(&request(&pattern, '/', 400, '')))
+test.eq(true, request(&pattern, '/', 502, '').has_status('5'))
+test.eq(false, request(&pattern, '/', 400, '').has_status('404'))
 
 -- The busiest group comes first, and a tie goes by name.
 traffic := log_stats.Traffic{by: .path}

@@ -14,7 +14,8 @@ type AccountError error:
 
 type Account:
     name str
-    balance Cents
+    -- Private: only `open`, `deposit` and `withdraw` make an account, so none is overdrawn.
+    -balance Cents
 
 fn Account::open(name str) -> Account:
     return {name: name, balance: Cents{0}}

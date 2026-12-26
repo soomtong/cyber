@@ -30,16 +30,20 @@
 ## 원본과의 대조
 
 `task test:examples`(`src/tools/check_domain_examples.py`)가 원본과 새 버전을 같은 인자 · stdin · 파일로 돌려 stdout ·
-stderr · 종료 코드 · 남긴 파일(내용과 수정 시각)을 비교하고 `domain_test.cy`를 돌린다. 경우가 없는 새 예제는 실패로
+stderr와 그 순서 · 종료 코드 · 남긴 파일(내용 · 수정 시각 · 권한)을 비교하고 `domain_test.cy`를 돌린다. 경우가 없는 새 예제는 실패로
 친다. 포트와 걸린 시간, 알람의 시각은 지우고 비교한다. `task verify`에는 넣지 않았다. behavior test의 "Compile."은 새
 파일을 모두 컴파일한다.
 
 대조하지 못하는 것: 터미널에서 다시 묻는 흐름, 알람의 카운트다운, 실제 인터넷의 `whois` · 웹 사이트.
 
-원본과 일부러 다른 점은 둘이다.
+원본과 일부러 다른 점은 넷이다. 뒤의 둘은 원본의 결함이고, 원본은 고치지 않기로 했으므로 새 버전만 바르다.
 
 - `site_checker`와 `port_scanner`는 `spawn` 대신 `scope`의 fiber로 기다린다. 까닭은 아래 마찰의 choice 항목이다.
 - `dup_finder`는 읽지 못한 파일을 만날 때마다가 아니라 찾기가 끝난 뒤에 알린다. 도메인 함수가 출력하지 않기 때문이다.
+- `mortgage payment 5 100 50`처럼 작은 대출에 이자가 큰 경우 원본은 `.?`에서 panic한다. 새 버전은 갚지 못하는 까닭을
+  알리고 종료 코드 1로 끝난다.
+- `alarm -1:30`을 원본은 '`-1:30` does not happen on the local clock today or tomorrow.'라고 한다. 새 버전의 `Clock`은
+  음수를 받지 않아 시각의 꼴이 아니라고 한다.
 
 ## std를 병합할 때
 
@@ -73,7 +77,8 @@ stderr · 종료 코드 · 남긴 파일(내용과 수정 시각)을 비교하�
   supported: `init_expr`.'이고, `{5}`로 줄여 쓰면 `init_lit`이다. 그래서 `tax`의 세율 표와 `change`의 화폐 표는 `int`로
   두고 꺼낼 때 감싼다. 문구가 내부 이름을 그대로 내고, 표 안의 식이면 오류 뒤에 Debug 빌드가 누수를 알린다
   (`cte.initVector`가 만들던 배열).
-- payload가 있는 choice는 `spawn`의 인자나 결과가 되지 못한다('Expected sendable: `A`. ...'). 구조체와 옵션은 된다. 도메인
+- payload에 `str` · 슬라이스나 그것을 가진 구조체가 있는 choice는 `spawn`의 결과가 되지 못한다('Expected sendable: `A`.
+  ...'). `int` payload는 되고, 같은 값을 구조체나 옵션에 담으면 된다. 도메인
   값을 choice로 쓰면 스레드에서 돌려줄 수 없다. 네트워크 예제는 어차피 기다리는 일이라 fiber로 옮겼지만, CPU 일에는
   그 길이 없다.
 - `s.start`는 future를 돌려주지 않는다. 결과를 모으려면 `^[]T`에 직접 적어야 한다. `s.spawn`은 future를 준다.

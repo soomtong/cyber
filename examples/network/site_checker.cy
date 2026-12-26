@@ -23,7 +23,7 @@ const Slow = time.seconds(1)
 type Answer enum:
     case reply Reply
     -- No answer, and why.
-    case silence str
+    case silence http.Error
 
 type Reply:
     status int
@@ -39,16 +39,15 @@ type Check:
 type Health enum:
     case up
     case slow
-    -- The reason.
-    case down str
+    case down
 
 fn (&Check) health() -> Health:
     switch self.answer:
-        case .silence |why|:
-            return Health.down(why)
+        case .silence:
+            return .down
         case .reply |r|:
             if r.status < 200 or r.status >= 300:
-                return Health.down(r.reason)
+                return .down
             return if (self.took > Slow) .slow else .up
 
 fn (&Check) is_down() -> bool:
@@ -81,7 +80,13 @@ fn parse_sites(text str) -> []str:
 
 -- Words
 
--- Why a request got no answer.
+-- Why the site is down. The reason of a reply comes from the server, so its characters that are not plain text are shown
+-- as escapes (`\u{9b}`).
+fn (&Answer) reason() -> str:
+    return switch self.*:
+        case .silence |err| => explain(err)
+        case .reply |r| => r.reason.escape()
+
 fn explain(err http.Error) -> str:
     return switch err:
         case error.TimedOut => 'timed out'
@@ -99,13 +104,12 @@ fn explain(err http.Error) -> str:
 --      200    41 ms  http://example.com
 --                    301 -> https://example.com/
 --      503   102 ms  https://example.com/api  DOWN: Service Unavailable
--- The reason comes from the server, so its characters that are not plain text are shown as escapes (`\u{9b}`); `http`
--- gives the URLs of redirects in ASCII, percent-encoded.
+-- `http` gives the URLs of redirects in ASCII, percent-encoded.
 fn (&Check) text() -> str:
     mark := switch self.health():
         case .up => ''
         case .slow => '  slow'
-        case .down |why| => '  DOWN: ' + why.escape()
+        case .down => '  DOWN: ' + self.answer.reason()
     took := '%{self.took.millis()} ms'.pad_left(9)
     switch self.answer:
         case .silence:
@@ -130,7 +134,7 @@ fn report(checks &[]Check) -> str:
 fn check(url str, timeout time.Duration) -> Check:
     start := time.monotonic()
     res := http.get(url, {timeout: timeout}) !else |err|:
-        return Check{url: url, took: time.monotonic() - start, answer: Answer.silence(explain(err))}
+        return Check{url: url, took: time.monotonic() - start, answer: Answer.silence(err)}
     took := time.monotonic() - start
     return Check{url: url, took: took, answer: Answer.reply({status: res.status, reason: res.reason, redirects: res.redirects})}
 

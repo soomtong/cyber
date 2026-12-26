@@ -1,6 +1,6 @@
 -- Copies a directory tree to another place and keeps it in step, like `rsync -rt`. The domain version of
 -- `examples/copy_tree.cy`: `decide` compares an entry with its copy and names the `Step` to take, `Report.count` adds
--- it up, and `carry_out` is the one place that changes the disk, which `-dry` leaves out.
+-- it up, and `carry_out` takes it, which `-dry` leaves out.
 -- A file counts as unchanged when its copy has the same size and the same modification time, in whole seconds. Only the
 -- contents and the times are copied: not the permissions, and not links. `-delete` removes what the source does not
 -- have any more, and `-dry` only tells what a run would do:
@@ -37,6 +37,8 @@ type Step enum:
     -- A directory or a link that became a file.
     case replace_by_file int
     case skip
+    -- The source does not have it any more.
+    case remove
 
 fn decide(original Entry, copy ?Entry) -> Step:
     switch original:
@@ -75,6 +77,8 @@ fn (&Report) count(step Step):
         case .update_file, .replace_by_file |bytes|:
             self.updated += 1
             self.bytes += bytes
+        case .remove:
+            self.removed += 1
 
 -- Whether `p` is `dir` or below it. `WalkEntry.path` joins with `\` on Windows.
 fn under(p str, dir str) -> bool:
@@ -90,6 +94,7 @@ fn (Step) text(p str) -> ?str:
         case .add_file => '+ %{p}'
         case .update_file, .replace_by_file => '~ %{p}'
         case .replace_by_directory => '~ %{p}/'
+        case .remove => '- %{p}'
         else => none
 
 -- A size in bytes for people: `512 B`, `1.5 KiB`.
@@ -140,6 +145,9 @@ fn carry_out(step Step, from str, to str) -> !void:
             remove(to)!
             os.create_dir_all(to)!
             return
+        case .remove:
+            remove(to)!
+            return
         case .replace_by_file:
             remove(to)!
         case .add_file, .update_file:
@@ -176,17 +184,19 @@ fn absolute(p str) -> !str:
 
 -- Program
 
--- Takes the step that one entry of the walk needs. It is counted and told before it is carried out.
-fn sync_entry(r &&Report, e &os.WalkEntry, src str, dst str, dry bool) -> !void:
-    from, to := src + '/' + e.path, dst + '/' + e.path
-    step := decide(original_at(e, from)!, copy_at(to))
+-- Counts and tells the step for the entry `p`, and then carries it out.
+fn take(step Step, p str, r &&Report, src str, dst str, dry bool) -> !void:
     r.count(step)
-    if step.text(e.path) |line|:
+    if step.text(p) |line|:
         print(line)
     if step == .skip:
-        eprint('Skipped `%{e.path}`: not a file or a directory.')
+        eprint('Skipped `%{p}`: not a file or a directory.')
     if !dry:
-        carry_out(step, from, to)!
+        carry_out(step, src + '/' + p, dst + '/' + p)!
+
+fn sync_entry(e &os.WalkEntry, r &&Report, src str, dst str, dry bool) -> !void:
+    step := decide(original_at(e, src + '/' + e.path)!, copy_at(dst + '/' + e.path))
+    take(step, e.path, r, src, dst, dry)!
 
 fn sync(src str, dst str, opts Options) -> !Report:
     r := Report{}
@@ -205,7 +215,7 @@ fn sync(src str, dst str, opts Options) -> !Report:
             continue
         e := next ?else break
         seen.add(e.path)
-        sync_entry(&&r, &e, src, dst, opts.dry) !else |err|:
+        sync_entry(&e, &&r, src, dst, opts.dry) !else |err|:
             r.failed += 1
             eprint('Could not copy `%{e.path}`: %{err}')
     -- Without `-dry` the destination is there by now. With it, a destination that is not there has nothing to remove.
@@ -213,10 +223,7 @@ fn sync(src str, dst str, opts Options) -> !Report:
         eprint('Nothing removed, since the source was not read whole.')
     else opts.delete and os.file_exists(dst):
         for extras(dst, &seen)! |p|:
-            r.removed += 1
-            print('- %{p}')
-            if !opts.dry:
-                remove(dst + '/' + p)!
+            take(.remove, p, &&r, src, dst, opts.dry)!
     return r
 
 fn demo() -> !void:

@@ -58,10 +58,15 @@ fn (&Mortgage) payment_for(term Months) -> Cents:
     growth := (1 + self.rate) ** float(term.0)
     return Cents{int(math.ceil(self.amount.0 * self.rate * growth / (growth - 1)))}
 
--- Pays `payment` each month until nothing is owed.
+-- How `payment` pays the loan back.
 fn (&Mortgage) pay_off(payment Cents) -> PayoffError!Schedule:
     if payment <= self.interest(self.amount):
         return .NeverShrinks
+    return self.repay(payment)!
+
+-- Pays `payment` each month until nothing is owed. A payment that `payment_for` gives needs no check first. For a tiny
+-- loan at a high interest it can still be `TooLong`: in whole cents it is no more than the interest.
+fn (&Mortgage) repay(payment Cents) -> PayoffError!Schedule:
     balance, months, last, total := self.amount, Months{0}, Cents{0}, Cents{0}
     while balance > Cents{0}:
         if !(months < Months{MaxYears * 12}):
@@ -193,13 +198,14 @@ fn main() -> !void:
     answer := read_field(fields[2], args.get(3))! ?else os.exit(1)
 
     loan := Mortgage.at_yearly(Cents.of(amount), percent)
-    payment := if (mode == .payment) loan.payment_for(Months.of_years(answer)) else Cents.of(answer)
-    schedule := loan.pay_off(payment) !else |err|:
+    term := Months.of_years(answer)
+    payment := if (mode == .payment) loan.payment_for(term) else Cents.of(answer)
+    schedule := (if (mode == .payment) loan.repay(payment) else loan.pay_off(payment)) !else |err|:
         eprint(loan.explain(err, payment))
         os.exit(1)
     switch mode:
         case .payment:
-            print('Monthly payment:   %{payment.text()} for %{Months.of_years(answer).text()}')
+            print('Monthly payment:   %{payment.text()} for %{term.text()}')
         case .payoff:
             print('Paid off in:       %{schedule.months.text()}, %{count(schedule.months.0, 'payment')}')
     print(schedule.totals())

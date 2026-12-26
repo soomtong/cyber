@@ -20,9 +20,10 @@ fn replied(status int, took time.Duration) -> site_checker.Check:
 
 test.eq(true, replied(204, time.seconds(1)).health() == .up)
 test.eq(true, replied(200, time.millis(1001)).health() == .slow)
-test.eq(true, replied(404, time.millis(1)).health() == site_checker.Health.down('why'))
-silent := site_checker.Check{url: 'u', took: time.millis(1), answer: site_checker.Answer.silence('refused')}
+test.eq(true, replied(404, time.millis(1)).health() == .down)
+silent := site_checker.Check{url: 'u', took: time.millis(1), answer: site_checker.Answer.silence(error.ConnectionRefused)}
 test.eq(true, silent.is_down())
+test.eq('refused', silent.answer.reason())
 test.eq('https://a.b,http://c', site_checker.parse_sites('# list\n a.b \n\nhttp://c').join(','))
 
 -- Ports come in order and each once, and a bad one is refused.

@@ -51,11 +51,9 @@ fn (&Request) aspect(by Aspect) -> str:
 fn (&Request) is_server_error() -> bool:
     return self.status >= 500
 
--- The first digits of a status: `5` for every server error, `404` for one status, '' for all.
-type StatusPrefix(str)
-
-fn (&StatusPrefix) covers(r &Request) -> bool:
-    return str(r.status).starts_with(self.0)
+-- Whether the status starts with `digits`: `5` for every server error, `404` for one status, '' for all.
+fn (&Request) has_status(digits str) -> bool:
+    return str(self.status).starts_with(digits)
 
 type Group:
     name str
@@ -176,7 +174,8 @@ fn (&Traffic) report(top int) -> str:
 -- Reads lines into `traffic`, and counts the ones that are not requests.
 type Intake:
     pattern regex.Regex
-    only StatusPrefix
+    -- Keeps only the requests whose status starts with this.
+    status str
     traffic Traffic
     bad int = 0
 
@@ -186,7 +185,7 @@ fn (&&Intake) take(line str):
     r := Request.parse(&self.pattern, line) ?else:
         self.bad += 1
         return
-    if self.only.covers(&r):
+    if r.has_status(self.status):
         self.traffic.add(&r)
 
 -- A made up day of a small shop: busy around noon, with a slow search and a checkout that fails now and then.
@@ -217,7 +216,7 @@ fn main() -> !void:
         os.exit(2)
     intake := Intake{
         pattern: regex.compile(LinePattern)!,
-        only: StatusPrefix{args.get('status') ?else ''},
+        status: args.get('status') ?else '',
         traffic: Traffic{by: by},
     }
     files := args.rest[1..]

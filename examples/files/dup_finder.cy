@@ -34,8 +34,18 @@ type Contents:
     hash fn(str) -> !int
     same fn(str, str) -> !bool
 
+-- What could not be read.
+type Subject enum:
+    case path str
+    -- A directory somewhere under a root.
+    case below str
+    -- One of two files that were compared.
+    case pair Pair
+
+type Pair(a str, b str)
+
 type Unread:
-    what str
+    what Subject
     err error
 
 type Findings:
@@ -63,7 +73,7 @@ fn same_contents(paths &[]str, contents Contents, unread &&[]Unread) -> [][]str:
     by_hash := Map[int, []str]{}
     for paths |p|:
         h := contents.hash(p) !else |err|:
-            unread.append({what: '`%{p}`', err: err})
+            unread.append({what: Subject.path(p), err: err})
             continue
         by_hash.get_or_put(h, {}).append(p)
     groups := [][]str{}
@@ -75,7 +85,7 @@ fn same_contents(paths &[]str, contents Contents, unread &&[]Unread) -> [][]str:
             group, others := []str{first}, []str{}
             for rest[1..] |p|:
                 same := contents.same(first, p) !else |err|:
-                    unread.append({what: '`%{first}` or `%{p}`', err: err})
+                    unread.append({what: Subject.pair({first, p}), err: err})
                     others += p
                     continue
                 if same:
@@ -115,6 +125,13 @@ fn report(found &[]Copies, base str) -> str:
     lines += '%{total} bytes in copies.'
     return lines.join('\n')
 
+fn (&Unread) text() -> str:
+    what := switch self.what:
+        case .path |p| => '`%{p}`'
+        case .below |root| => 'a directory under `%{root}`'
+        case .pair |two| => '`%{two.a}` or `%{two.b}`'
+    return 'Could not read %{what}: %{self.err}'
+
 -- Disk
 
 const Piece = 64 * 1024
@@ -147,12 +164,12 @@ fn on_disk() -> Contents:
 -- Adds the files under `root` to `files`. Links are not followed.
 fn collect(root str, files &&[]File, unread &&[]Unread):
     dir := os.open_dir(root) !else |err|:
-        unread.append({what: '`%{root}`', err: err})
+        unread.append({what: Subject.path(root), err: err})
         return
     walker := dir.walk()
     while:
         next := walker.next() !else |err|:
-            unread.append({what: 'a directory under `%{root}`', err: err})
+            unread.append({what: Subject.below(root), err: err})
             continue
         e := next ?else break
         if e.kind != .file and e.kind != .unknown:
@@ -161,7 +178,7 @@ fn collect(root str, files &&[]File, unread &&[]Unread):
         -- `link_info` does not follow a link. An entry can still be a link here, when the file system does not tell
         -- the kind (`.unknown`).
         info := os.link_info(p) !else |err|:
-            unread.append({what: '`%{p}`', err: err})
+            unread.append({what: Subject.path(p), err: err})
             continue
         if info.kind == .file:
             id := if (info.inode != 0) ?FileId(FileId{info.device, info.inode}) else none
@@ -176,7 +193,7 @@ fn run(roots []str, min int, base str) -> bool:
         collect(root, &&files, &&unread)
     found := find_copies(&files, min, on_disk())
     for unread + found.unread |u|:
-        eprint('Could not read %{u.what}: %{u.err}')
+        eprint(u.text())
     print(report(&found.copies, base))
     return unread.len() + found.unread.len() == 0
 

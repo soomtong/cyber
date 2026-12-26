@@ -1,5 +1,5 @@
 -- Works out the change for a purchase and the bills and coins that make it up, the largest first. The domain version
--- of `examples/change.cy`: a payment that is short is a value that says by how much, and only `main` prints.
+-- of `examples/change.cy`: a payment that is short is a value that says by how much, and only the program prints.
 --   cyber examples/money/change.cy 12.34 20
 --   cyber examples/money/change.cy
 --   printf '12.34\n20\n' | cyber examples/money/change.cy

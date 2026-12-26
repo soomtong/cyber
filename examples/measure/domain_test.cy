@@ -35,4 +35,5 @@ zone := time.zone('UTC')!
 test.eq(time.minutes(30), clock.next(time.datetime(2026, 12, 26, 7, 0, 0)!, zone)!)
 test.eq(time.hours(24), clock.next(time.datetime(2026, 12, 26, 7, 30, 0)!, zone)!)
 test.eq(true, alarm.Clock.parse('24:00') == none)
+test.eq(true, alarm.Clock.parse('-1:30') == none)
 test.eq(time.seconds(2), alarm.whole_seconds(time.millis(1001)))

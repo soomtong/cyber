@@ -32,7 +32,7 @@ fn there(name str) -> ?rename.Inode:
         else => none
 
 fn is_safe(renames []rename.Rename) -> bool:
-    return switch rename.review(renames, there):
+    return switch rename.review('d', renames, there):
         case .safe => true
         case .refused => false
 
@@ -56,3 +56,8 @@ test.eq(true, copy_tree.decide(new, old) == copy_tree.Step.update_file(3))
 test.eq(true, copy_tree.decide(new, copy_tree.Entry.directory) == copy_tree.Step.replace_by_file(3))
 test.eq(true, copy_tree.decide(.directory, new) == .replace_by_directory)
 test.eq(true, copy_tree.decide(.other, old) == .skip)
+
+report := copy_tree.Report{}
+for {copy_tree.Step.add_file(3), copy_tree.Step.update_file(4), .keep_file, .remove} |step|:
+    report.count(step)
+test.eq('1 copied, 1 updated, 1 unchanged, 1 removed (7 B)', report.summary())

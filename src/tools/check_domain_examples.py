@@ -7,14 +7,25 @@ code, stdout, stderr and, for the examples that change files, the tree that they
 
     src/tools/check_domain_examples.py [--cyber zig-out/bin/cyber] [filter]
 """
-import argparse, concurrent.futures, os, pathlib, re, subprocess, sys, tempfile
+import argparse, concurrent.futures, os, pathlib, re, stat, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / 'examples'
 
 
-def run(cyber, script, args, stdin, tree):
-    """The result of one run in a directory of its own: what it printed, its exit code and the files that it left."""
+def state_of(path):
+    """The kind and the permissions of `path`, and what is in it. A link is not followed."""
+    st = path.lstat()
+    if stat.S_ISLNK(st.st_mode):
+        return ('link', os.readlink(path))
+    if stat.S_ISREG(st.st_mode):
+        return ('file', oct(st.st_mode), path.read_bytes(), int(st.st_mtime))
+    return (stat.filemode(st.st_mode),)
+
+
+def run(cyber, script, args, stdin, tree, merged=False):
+    """The result of one run in a directory of its own: what it printed, its exit code and the files that it left.
+    `merged` puts stdout and stderr together, to see their order."""
     with tempfile.TemporaryDirectory(prefix='domain-examples-') as tmp:
         cwd = pathlib.Path(tmp).resolve()
         for name, (text, mtime) in tree.items():
@@ -22,13 +33,15 @@ def run(cyber, script, args, stdin, tree):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
             os.utime(path, (mtime, mtime))
-        p = subprocess.run([cyber, script, *args], input=stdin.encode(), capture_output=True, cwd=cwd, timeout=50)
+        p = subprocess.run([cyber, script, *args], input=stdin.encode(), stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT if merged else subprocess.PIPE, cwd=cwd, timeout=50)
         left = {}
         for path in sorted(cwd.rglob('*')):
-            rel = str(path.relative_to(cwd))
-            left[rel] = (path.read_bytes(), int(path.stat().st_mtime)) if path.is_file() else None
+            left[str(path.relative_to(cwd))] = state_of(path)
         # The directory of a run has a random name.
-        out, err = (s.decode(errors='replace').replace(str(cwd), '<cwd>') for s in (p.stdout, p.stderr))
+        out, err = (s.decode(errors='replace').replace(str(cwd), '<cwd>') for s in (p.stdout, p.stderr or b''))
+        if merged:
+            return {'stdout and stderr together': out}
         return {'exit code': p.returncode, 'stdout': out, 'stderr': err, 'files': left}
 
 
@@ -36,11 +49,12 @@ def files(*pairs, mtime=1_700_000_000):
     return {name: (text, mtime) for name, text in pairs}
 
 
-# What differs on every run: the ports and times of the network examples, and the clock of the alarm.
-NETWORK = [(r'127\.0\.0\.1:\d+', '127.0.0.1:PORT'), (r'\b\d+/tcp', 'PORT/tcp'), (r' *\b\d+(\.\d+)?(ms|µs|us| ms)\b', ' TIME'),
-           (r'\((\d+)\)', '(PORT)')]
-
-BLANKS = {'network': NETWORK, 'measure': [(r'rings at \d\d:\d\d:\d\d', 'rings at TIME')]}
+# What differs on every run. The time in the column of `site_checker` keeps its width, so that the columns are compared.
+PORTS = [(r'127\.0\.0\.1:\d+', '127.0.0.1:PORT'), (r'\b\d+/tcp', 'PORT/tcp'), (r'\(\d+\)', '(PORT)')]
+BLANKS = {
+    'network': [(r' *\d+ ms(?=  )', lambda m: 'T' * len(m[0])), (r'(?<= in )[\d.]+(ms|s)(?=\.)', 'TIME')],
+    'measure': [(r'rings at \d\d:\d\d:\d\d', 'rings at TIME')],
+}
 
 LOG = '\n'.join([
     '10.0.0.1 - - [21/Dec/2026:09:00:00 +0000] "GET /a?q=1 HTTP/1.1" 200 1500 "-" "curl/8" 0.010',
@@ -77,7 +91,8 @@ CASES = {
         ['payment', '1000', '5', '0.01'], ['payoff', '300000', '6.5', '100'], ['payoff', '300000', '6.5', '1625.01'],
         ['payoff', '300000', '6.5', '1626'], ['payoff', '100', '0', '30'], ['payment', '1', '2'], ['payment', 'x', '1', '1'],
         ['payment', '0', '1', '1'], ['payment', '1', '-1', '1'], ['payment', '1', '1', '51'], ['payoff', '1', '1', '0'],
-        ['payment', 'nan', '1', '1'], ['rent'])]
+        ['payment', 'nan', '1', '1'], ['rent'],
+        ['payment', '0.004', '5', '1'], ['payoff', '0.004', '5', '1'], ['payoff', '0.004', '5', '0.004'])]
         + [([], 'payoff\n1000\n5\n100\n', {}), ([], 'payment\n1000\nx\n', {}), ([], '', {}), ([], 'payment\n', {})],
     'money/change': [(a, '', {}) for a in (
         ['12.34', '20'], ['0', '188.91'], ['20', '12.34'], ['x', '1'], ['-1', '1'], ['1', '0'], ['1.234', '2'], ['nan', '1'],
@@ -108,6 +123,7 @@ CASES = {
         (['-apply', 'd', r'(.+)\.JPG', '$1.jpg'], '', PHOTOS), (['-apply', 'd', r'scan-\d+\.png', 'scan-#.png'], '', SCANS),
         (['-apply', 'd', 'nothing', 'x'], '', PHOTOS), (['-apply', 'd', '(', 'x'], '', PHOTOS), (['none', 'a', 'b'], '', {}),
         (['-apply', 'd', r'IMG_1\.JPG', 'z'], '', {**PHOTOS, **files(('d/.bulk-rename/0', 'stuck'))}), (['d'], '', PHOTOS)],
+    # `dup_finder` reports the files that it cannot read later than the original, but still before the groups.
     'files/dup_finder': [([], '', {}), (['r'], '', DUPS), (['-min=100', 'r'], '', DUPS), (['r/', 'r/sub'], '', DUPS),
         (['-min=x', 'r'], '', DUPS), (['r', 'none'], '', DUPS), (['r/sub'], '', DUPS)],
     'files/copy_tree': [([], '', {}), (['s', 't'], '', COPY), (['-delete', 's', 't'], '', COPY), (['-delete', '-dry', 's', 't'], '', COPY),
@@ -132,7 +148,7 @@ def shorten(value):
 
 
 def blank(result, patterns):
-    for key in ('stdout', 'stderr'):
+    for key in result.keys() & {'stdout', 'stderr', 'stdout and stderr together'}:
         for pattern, text in patterns:
             result[key] = re.sub(pattern, text, result[key])
     return result
@@ -141,7 +157,9 @@ def blank(result, patterns):
 def compare(cyber, name, case):
     args, stdin, tree = case
     base = name.split('/')[1]
-    old, new = (blank(run(cyber, script, args, stdin, tree), BLANKS.get(name.split('/')[0], []))
+    # The demos of the network examples (no arguments) listen on ports that the system picks.
+    patterns = BLANKS.get(name.split('/')[0], []) + (PORTS if not args else [])
+    old, new = (blank({**run(cyber, script, args, stdin, tree), **run(cyber, script, args, stdin, tree, merged=True)}, patterns)
                 for script in (EXAMPLES / f'{base}.cy', EXAMPLES / f'{name}.cy'))
     diffs = [f'  {key}\n    original: {shorten(old[key])}\n    domain:   {shorten(new[key])}' for key in old if old[key] != new[key]]
     return f'{name} {args} stdin={stdin!r}\n' + '\n'.join(diffs) if diffs else None

@@ -1,6 +1,6 @@
 -- A vending machine: coins go in, a code picks an item, and the change comes back in coins from the cash box. The
 -- domain version of `examples/vending_machine.cy`. A command is read into a value first, the machine answers with a
--- value or a refusal, and only `serve` prints:
+-- value or a refusal, and only the program prints:
 --   cyber examples/money/vending_machine.cy 'insert 100 25' 'select B1' 'insert 25' 'select A1' refund
 --   cyber examples/money/vending_machine.cy
 -- Commands: `list`, `insert <coin>...`, `select <code>`, `refund`, `restock <code> <count>`, `quit`.
@@ -109,10 +109,14 @@ fn (&&Machine) refund() -> []Coin:
     self.credit = Cents{0}
     return coins
 
--- Adds `count` of the item and returns it, or none for a code that the machine does not have.
-fn (&&Machine) restock(code str, count int) -> ?Item:
-    if !self.items.contains(code):
-        return none
+type RestockError error:
+    -- A code that the machine does not have, or a count that is not above 0.
+    case BadDelivery
+
+-- Adds `count` of the item and returns it.
+fn (&&Machine) restock(code str, count int) -> RestockError!Item:
+    if count <= 0 or !self.items.contains(code):
+        return .BadDelivery
     self.items[code].stock += count
     return self.items[code]
 
@@ -120,8 +124,7 @@ fn (&&Machine) restock(code str, count int) -> ?Item:
 
 type Command enum:
     case list
-    -- Each word is a coin, or what the customer took for one.
-    case insert []str
+    case insert []Inserted
     case select str
     case refund
     case restock Delivery
@@ -129,17 +132,30 @@ type Command enum:
 
 type Delivery(code str, count int)
 
+-- What the customer puts into the slot.
+type Inserted enum:
+    case coin Coin
+    -- Something else: the machine does not take it.
+    case slug str
+
+fn Inserted::parse(word str) -> Inserted:
+    coin := Coin.of(int.parse(word) !else 0) ?else return Inserted.slug(word)
+    return Inserted.coin(coin)
+
 type CommandError error:
     case Unknown
     case SelectUsage
     case RestockUsage
-    case BadDelivery
 
 -- The command in the words of a line. There is at least one word.
 fn Command::parse(words []str) -> CommandError!Command:
     switch words[0].lower():
         case 'list': return .list
-        case 'insert': return Command.insert(words[1..])
+        case 'insert':
+            inserted := []Inserted{}
+            for words[1..] |word|:
+                inserted += Inserted.parse(word)
+            return Command.insert(inserted)
         case 'refund': return .refund
         case 'quit': return .quit
         case 'select':
@@ -149,10 +165,7 @@ fn Command::parse(words []str) -> CommandError!Command:
         case 'restock':
             if words.len() != 3:
                 return .RestockUsage
-            count := int.parse(words[2]) !else 0
-            if count <= 0:
-                return .BadDelivery
-            return Command.restock({words[1].upper(), count})
+            return Command.restock({words[1].upper(), int.parse(words[2]) !else 0})
         else: return .Unknown
 
 -- Words
@@ -201,7 +214,6 @@ fn usage(err CommandError) -> str:
         case .Unknown => 'Commands: list, insert <coin>..., select <code>, refund, restock <code> <count>, quit'
         case .SelectUsage => 'select <code>'
         case .RestockUsage => 'restock <code> <count>'
-        case .BadDelivery => 'restock <code> <count>: a code of the list and a count above 0'
 
 -- Program
 
@@ -216,12 +228,11 @@ fn serve(m &&Machine, line str) -> bool:
     switch command:
         case .list:
             print(m.shelf())
-        case .insert |given|:
-            for given |word|:
-                coin := Coin.of(int.parse(word) !else 0) ?else:
-                    print('`%{word}` is not a coin: the machine takes %{coin_values()}.')
-                    continue
-                m.insert(coin)
+        case .insert |inserted|:
+            for inserted |thing|:
+                switch thing:
+                    case .coin |coin|: m.insert(coin)
+                    case .slug |word|: print('`%{word}` is not a coin: the machine takes %{coin_values()}.')
             print('credit %{m.credit.text()}')
         case .select |code|:
             sale := m.sell(code) !else |err|:
@@ -231,8 +242,8 @@ fn serve(m &&Machine, line str) -> bool:
         case .refund:
             print('refund %{coins_text(m.refund())}')
         case .restock |delivery|:
-            item := m.restock(delivery.code, delivery.count) ?else:
-                print(usage(.BadDelivery))
+            item := m.restock(delivery.code, delivery.count) !else:
+                print('restock <code> <count>: a code of the list and a count above 0')
                 return true
             print('%{item.name}, %{item.stock} left')
         case .quit:

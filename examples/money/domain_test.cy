@@ -17,7 +17,7 @@ fn eq_err(exp error, res %E!%T):
 
 -- An account is never overdrawn, and a refused withdrawal has no next account.
 savings := account.Account.open('Savings').deposit(account.Cents{500})!
-test.eq(account.Cents{200}, savings.withdraw(account.Cents{300})!.balance)
+test.eq('Left, Savings, 2.0', savings.withdraw(account.Cents{300})!.statement('Left'))
 eq_err(error.InsufficientFunds, savings.withdraw(account.Cents{501}))
 eq_err(error.NotPositive, savings.deposit(account.Cents{0}))
 
@@ -55,6 +55,7 @@ payment := loan.payment_for(mortgage.Months{360})
 paid := loan.pay_off(payment)!
 test.eq(mortgage.Months{360}, paid.months)
 test.eq(loan.amount.0 + paid.interest.0, payment.0 * 359 + paid.last.0)
+test.eq(paid.interest, loan.repay(payment)!.interest)
 eq_err(error.NeverShrinks, loan.pay_off(loan.interest(loan.amount)))
 
 -- The machine pays 40c as four dimes when it has no nickels, and a refused sale changes nothing.
@@ -77,3 +78,5 @@ test.eq(vending.Cents{0}, m.credit)
 m.insert(.dollar)
 eq_err(error.SoldOut, m.sell('A1'))
 test.eq(1, m.refund().len())
+eq_err(error.BadDelivery, m.restock('A1', -1))
+eq_err(error.BadDelivery, m.restock('Z9', 1))

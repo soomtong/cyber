@@ -60,8 +60,12 @@ type Verdict enum:
     case safe SafePlan
     case refused Refusal
 
--- Renames that neither lose a file nor clash. Private: only `review` makes one.
-type SafePlan(-[]Rename)
+-- Renames in a directory that neither lose a file nor clash there. Private: only `review` makes one.
+type SafePlan(-dir str, -renames []Rename)
+
+-- The directory, inside the one being renamed, where the files wait on the way to their new names. While it is there,
+-- an earlier run is unfinished.
+const Waiting = '.bulk-rename'
 
 fn is_name(s str) -> bool:
     if s.len() == 0 or s == '.' or s == '..':
@@ -71,10 +75,10 @@ fn is_name(s str) -> bool:
             return false
     return true
 
--- Reviews a plan against the directory, which `look` tells about by name. A name that a file has is taken, unless that
+-- Reviews a plan against the directory `dir`, whose names `look` tells about. A name that a file has is taken, unless that
 -- file is itself one that moves. Its name or its inode tells whether it is, so that `a.txt` to `A.txt` passes where the
 -- file system takes the two for one name.
-fn review(renames []Rename, look Func[fn(str) -> ?Inode]) -> Verdict:
+fn review(dir str, renames []Rename, look Func[fn(str) -> ?Inode]) -> Verdict:
     moving := Set[Inode]{}
     froms := Set[str]{}
     for renames |r|:
@@ -94,7 +98,7 @@ fn review(renames []Rename, look Func[fn(str) -> ?Inode]) -> Verdict:
             return Verdict.refused(.taken(r))
     if look(Waiting) != none:
         return Verdict.refused(.unfinished)
-    return Verdict.safe(SafePlan{renames})
+    return Verdict.safe(SafePlan{dir, renames})
 
 -- Words
 
@@ -106,9 +110,6 @@ fn explain(r Refusal, dir str) -> str:
         case .unfinished => '`%{dir}/%{Waiting}` is there from a run that stopped: put back its files, whose old names that run printed.'
 
 -- Disk
-
--- The directory, inside the one being renamed, where the files wait between the two steps of `apply`.
-const Waiting = '.bulk-rename'
 
 fn file_names(dir str) -> ![]str:
     names := []str{}
@@ -127,8 +128,8 @@ type ApplyError error:
 -- Renames in two steps: every file into `Waiting`, then each to its new name. So a file can take the name that
 -- another one leaves (`3` to `2` while `2` goes to `1`). Neither step replaces a file: a name that the review could not
 -- see as taken (`A` and `a` on a file system that ignores case) stops the rename, and every file goes back.
-fn apply(dir str, plan SafePlan) -> !void:
-    renames := plan.0
+fn apply(plan SafePlan) -> !void:
+    dir, renames := plan.dir, plan.renames
     wait := dir + '/' + Waiting
     os.create_dir(wait) !else |err|:
         if err == error.AlreadyExists:
@@ -182,7 +183,7 @@ fn run(dir str, pattern str, template str, do_apply bool) -> !void:
         return
     for renames |r|:
         print('%{r.from} -> %{r.to}')
-    switch review(renames, |name| inode_of(dir + '/' + name)):
+    switch review(dir, renames, |name| inode_of(dir + '/' + name)):
         case .refused |why|:
             eprint(explain(why, dir))
             return error.Refused
@@ -190,7 +191,7 @@ fn run(dir str, pattern str, template str, do_apply bool) -> !void:
             if !do_apply:
                 print('Nothing renamed yet: add -apply.')
                 return
-            apply(dir, plan)!
+            apply(plan)!
             print('Renamed %{renames.len()}.')
 
 fn demo() -> !void:

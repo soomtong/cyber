@@ -47,8 +47,6 @@ type Mistake enum:
     case not_a_clock
     case not_a_duration str
     case out_of_range
-    case no_zone
-    case skipped_today
 
 type Reading enum:
     case alarm Alarm
@@ -63,7 +61,10 @@ fn Clock::parse(text str) -> ?Clock:
     for parts |part|:
         if part.len() == 0 or part.len() > 2:
             return none
-        nums += int.parse(part) !else return none
+        n := int.parse(part) !else return none
+        if n < 0:
+            return none
+        nums += n
     clock := Clock{hour: nums[0], minute: nums[1], second: nums.get(2) ?else 0}
     if clock.hour > 23 or clock.minute > 59 or clock.second > 59:
         return none
@@ -89,26 +90,25 @@ fn explain(m Mistake, text str) -> str:
         case .not_a_clock => '`%{t}` is not a time of the day such as `7:30` or `07:30:15`.'
         case .not_a_duration |why| => '`%{t}` is not a time to wait: %{why}'
         case .out_of_range => 'The wait must be from 0s to a week, found `%{t}`.'
-        case .no_zone => 'The local time zone is not known, so give how long to wait, such as `25m`.'
-        case .skipped_today => '`%{t}` does not happen on the local clock today or tomorrow.'
 
 -- Program
 
 type Wait enum:
     case wait time.Duration
-    case mistake Mistake
+    -- Why there is none.
+    case nothing str
 
 -- How long to wait from now for the alarm in `text`. Reads the clock and the local time zone.
 fn wait_in(text str) -> Wait:
     alarm := switch Alarm.parse(text):
-        case .mistake |m| => return Wait.mistake(m)
+        case .mistake |m| => return Wait.nothing(explain(m, text))
         case .alarm |a| => a
     switch alarm:
         case .after |wait|:
             return Wait.wait(wait)
         case .at |clock|:
-            zone := time.local() !else return Wait.mistake(.no_zone)
-            wait := clock.next(time.now().to_zone(zone), zone) !else return Wait.mistake(.skipped_today)
+            zone := time.local() !else return Wait.nothing('The local time zone is not known, so give how long to wait, such as `25m`.')
+            wait := clock.next(time.now().to_zone(zone), zone) !else return Wait.nothing('`%{text.trim()}` does not happen on the local clock today or tomorrow.')
             return Wait.wait(wait)
 
 -- The wait of `arg`, or asked for when there is none: at a terminal until it is good, from a pipe once.
@@ -118,8 +118,8 @@ fn read_wait(arg ?str) -> !?time.Duration:
         switch wait_in(text):
             case .wait |wait|:
                 return wait
-            case .mistake |m|:
-                eprint(explain(m, text))
+            case .nothing |why|:
+                eprint(why)
                 if arg != none or !os.stdin().is_terminal():
                     return none
 

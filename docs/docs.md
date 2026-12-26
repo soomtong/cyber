@@ -9760,6 +9760,37 @@ print(toml.encode(&cfg)!)
 - For a key or a table defined twice, `diag.msg` tells where it was defined first, such as '`server` is already a table defined at line 3.', and `diag.line` and `diag.col` are the place of the second definition. Each call clears the `Diag` it is given.
 - `use toml` loads `time` too: it adds about 3 ms to the start of a script.
 
+A schema or a configuration reads best in two steps. `toml.decode` reads the file into types that mirror it, with a string where the file has a name. A function then makes the types that the program works with, where the name has become an enum case and a pattern a compiled `regex.Regex`. That step reports a mistake in the file before any work starts, and the code after it checks nothing again (`examples/csv_check.cy`):
+```cy
+use toml
+
+type Kind enum:
+    case str
+    case int
+
+type ColumnSpec:
+    name str
+    kind str = 'str'
+
+type Column:
+    name str
+    kind Kind
+
+fn column(spec ColumnSpec) -> !Column:
+    kind := switch spec.kind:
+        case 'str' => Kind.str
+        case 'int' => Kind.int
+        else       => return error.UnknownKind
+    return Column{name: spec.name, kind: kind}
+
+type Spec:
+    columns []ColumnSpec
+
+spec := toml.decode(Spec, '[[columns]]\nname = "id"\nkind = "int"\n')!
+print(column(spec.columns[0])!.kind)                       --> Kind.int
+print(column({name: 'x', kind: 'date'}).unwrap_error())    --> error.UnknownKind
+```
+
 ### Binary data.
 The `binary` module reads and writes numbers in bytes, as file formats and network protocols store them (Go's `encoding/binary`, Python's `struct`, Node's `Buffer.readUInt32LE`):
 - `binary.read(T, data, at, endian)` takes a number of type `T` out of `data` from the index `at`.

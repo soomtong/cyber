@@ -205,3 +205,8 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
   `map` · `sort_by` · `group_by` · `has` · `test`를 `peg` 문법으로 읽고 캡처 트리를 걸으며 평가한다. 입력은 JSON 하나나
   JSON Lines, 종료 코드는 jq와 같다(2 인자 · 입력, 3 필터, 5 실행). jq 1.8과 필터 60여 개의 출력을 대조했다. 매뉴얼에는
   빈 부분의 캡처가 자리를 지키는 것과 우선순위 단계마다 이름 붙인 캡처를 두는 문법 짜기를 더했다.
+- `examples/csv_check.cy`: CSV를 TOML 스키마로 검사한다. 열마다 종류(`str` · `int` · `float` · `bool` · `date`),
+  `required`, `unique`, `min` · `max`, `max_len`, `pattern`, `one_of`를 보고, 스키마에 없는 열과 빠진 열을 알린다. 스키마는
+  `toml.decode`로 읽은 뒤 검사가 준비된 타입(종류는 enum, 패턴은 컴파일한 `regex.Regex`)으로 바꾸므로 스키마의 실수는 표를
+  읽기 전에 나온다. 문제는 한 줄에 하나 또는 `-json`으로 JSON Lines. Python 참조 구현과 무작위 표 150개를 대조했다.
+  매뉴얼 TOML 절에 이 두 단계 읽기를 더했다.

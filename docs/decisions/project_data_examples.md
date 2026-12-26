@@ -14,6 +14,7 @@ Data 범주의 1차(`table_convert` · `log_stats` · `table_join`, 2026-12-22) 
 | --- | --- | --- |
 | `text_diff.cy` | `diff -u`, Python `difflib.unified_diff` | 무작위 2,600쌍: 출력을 `patch`로 되돌려 새 파일과 같고, 바뀐 줄 수가 LCS로 센 최소와 같고, 바뀐 묶음마다 `-`가 `+`보다 앞이다. 손으로 만든 사례는 macOS `diff -u` · `-b -i -U1`과 같다 |
 | `json_query.cy` | `jq`의 부분집합 | jq 1.8.2와 필터 60여 개(경로 · 슬라이스 · 비교 · 객체 · 함수 · 오류)를 `-c`, 들여쓰기, `-r`로 대조해 출력과 성공 · 실패가 같다. 다른 것은 `1e3`을 jq가 `1E+3`으로 쓰는 것 하나 |
+| `csv_check.cy` | 스키마 검사기(Python `pandera` · `frictionless`의 작은 몫) | 같은 규칙의 Python 참조 구현과 무작위 표 150개에서 문제의 (행, 열) 목록과 종료 코드가 같다 |
 
 ### text_diff의 탐색
 
@@ -35,3 +36,10 @@ Data 범주의 1차(`table_convert` · `log_stats` · `table_join`, 2026-12-22) 
 - 보간이 든 문자열 상수: `const X = '''a %{y}'''`가 'This compile-time expression is not supported: `stringt_multi`.'다.
   상수는 보간할 수 없다는 것과 raw 리터럴(```` ``` ````)을 쓰라는 말이 있으면 좋다. 매뉴얼("Raw string literal")에 raw로
   쓰라고 적었다.
+- `!else |err| fail(...)`: 같은 줄에는 `return` · `break` · `continue`만 오고, `never`를 돌려주는 함수 호출은 오지 못한다
+  ('Expected `:`. `!else |e|` takes a block, ...'). `?else fail(...)`과 `!else fail(...)`(캡처 없이)은 되므로 캡처가 있을
+  때만 블록을 써야 하는 셈이다. `never` 호출도 같은 줄에 받으면 오류 처리 한 줄이 짧아진다.
+- `csv.parse`가 행마다 줄 번호를 주지 않는다. 안에서는 `read_rows`가 `lines`를 모으지만 밖에 내놓지 않는다. 빈 줄과 여러 줄
+  칸이 있으면 행 번호와 줄 번호가 달라서, 검사기는 스프레드시트처럼 행을 센다(머리 줄이 1). `parse`에 줄 번호를 돌려주는
+  판(`csv.parse_lines`나 `Diag`류 출력)이 있으면 편집기 위치로 바로 갈 수 있다.
+- `[]T`에 술어로 찾는 `index_by` · `any`가 없어 `count(|c| ...) > 0`으로 썼다. 끝까지 세므로 찾는 용도로는 낭비다.

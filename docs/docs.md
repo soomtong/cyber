@@ -10145,10 +10145,15 @@ m := slice.parse('[:7]')!
 print(m.len())                  --> 2
 print('[%{m[0]}] [%{m[1]}]')    --> [] [7]
 ```
-For a language with operators, write one rule for each level of precedence, from the loosest to the tightest, and make each rule a named capture. `a or b and c` then parses as an `or` with two kids, and the second is an `and` with two. A level with one kid stands for its kid alone (`examples/json_query.cy`, a small `jq`):
+For a language with operators, write one rule for each level of precedence, from the loosest to the tightest, and make each rule a named capture. `a or b and c` then parses as an `or` with two kids, and the second is an `and` with two. An operand without an operator gives a level with one kid, and the function that walks the tree takes such a level as its kid (`examples/json_query.cy`, a small `jq`). `!w` keeps a word operator from matching the start of a longer name, as `or` in `orb`:
 ```
-or  <- {:or: and (s 'or' s and)* :}
-and <- {:and: cmp (s 'and' s cmp)* :}
+or  <- {:or: and (s 'or' !w s and)* :}
+and <- {:and: cmp (s 'and' !w s cmp)* :}
+w   <- [_%w]
+```
+Two choices that start with the same long part read it twice when the first fails, and in a nested filter that doubles the work at each level. Read the shared part once and choose after it: `.[f]` and `.[a:b]` are one rule, which has one kid for `.[f]` and two for `.[a:b]`:
+```
+part <- {:part: {:from: pipe? :} s (':' s {:to: pipe? :} s)? ']' :}
 ```
 When `parse` fails it returns `error.NoMatch`. Pass a `peg.Diag` to see the farthest place that the match reached and what the grammar could have matched there:
 ```cy

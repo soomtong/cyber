@@ -4,13 +4,16 @@
 --   cyber examples/json_query.cy -c '.items | sort_by(.price) | map({name, price})' shop.json
 --   cyber examples/json_query.cy
 -- A filter takes a value and gives any number of values, and `a | b` runs `b` on each value of `a`. The filter can have
--- `.`, `.name`, `."any key"`, `.[0]`, `.[-1]`, `.[2:4]`, `.[]`, `|`, `,`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `and`,
+-- `.`, `.name`, `."any key"`, `.[0]`, `.[-1]`, `.[2:4]` (of an array or a string), `.[]`, `|`, `,`, `==`, `!=`, `<`,
+-- `<=`, `>`, `>=`, `and`,
 -- `or`, numbers, strings, `true`, `false`, `null`, `[...]`, `{name, key: value, (f): value}`, parentheses and the functions
 -- `length`, `keys`, `type`, `not`, `sort`, `add`, `select(f)`, `map(f)`, `sort_by(f)`, `group_by(f)`, `has(key)` and
 -- `test(regex)`. The input is a file or stdin, with one JSON value or one on each line (JSON Lines). Each result is
 -- printed indented, on one line with `-c`, and a string without quotes with `-r`. As with `jq`, the exit status is 2
--- for wrong arguments or input, 3 for a filter that does not parse and 5 for a filter that fails on the input.
--- Without arguments it runs a few filters on a list of books of its own.
+-- for wrong arguments or a file that does not open, 3 for a filter that does not parse and 5 for input that is not JSON
+-- or a filter that fails on it. The results of each input are printed once they are all made, so a filter that fails
+-- on an input prints none of its results for that input. Without arguments it runs a few filters on a list of books of
+-- its own.
 use json
 use math
 use os
@@ -18,7 +21,8 @@ use peg
 use regex
 
 -- The filter language from the loosest operator to the tightest, as in `jq`. Each level is a named capture, so the
--- match is a tree that `apply` walks.
+-- match is a tree that `apply` walks. `.[f]` and `.[a:b]` share the rule `part`, so that the filter after `[` is read
+-- once and not again for the second choice, which would double the work at each level of `.[.[.[0]]]`.
 const Grammar = ```
     main   <- s pipe s !.
     pipe   <- {:pipe: comma (s '|' s comma)* :}
@@ -28,15 +32,14 @@ const Grammar = ```
     cmp    <- {:cmp: path (s {:op: '==' / '!=' / '<=' / '>=' / '<' / '>' :} s path)? :}
     path   <- {:path: term suffix* :}
     term   <- {:lit: number / string / ('true' / 'false' / 'null') !w :}
-            / {:dot: '.' :} key?
+            / {:dot: '.' :} (key / !'.')
             / {:array: '[' s pipe? s ']' :}
             / {:object: '{' s (entry (s ',' s entry)*)? s '}' :}
             / '(' s pipe s ')'
             / {:call: {:fn: name :} (s '(' s pipe s ')')? :}
     suffix <- '.' key
-            / {:each: '[' s ']' :}
-            / {:slice: '[' s {:from: pipe? :} s ':' s {:to: pipe? :} s ']' :}
-            / {:index: '[' s pipe s ']' :}
+            / '.'? '[' s ({:each: ']' :} / part)
+    part   <- {:part: {:from: pipe? :} s (':' s {:to: pipe? :} s)? ']' :}
     entry  <- {:entry: {:computed: '(' s pipe s ')' :} s ':' s or / key (s ':' s or)? :}
     key    <- {:key: name / string :}
     name   <- [_%a] [_%w]*
@@ -72,19 +75,21 @@ fn compile_filter(grammar &peg.Peg, text str) -> peg.Capture:
     var diag peg.Diag = {}
     m := grammar.parse(text, &&diag) !else:
         fail(3, 'The filter does not parse here:\n  %{text}\n  %{' '.repeat(diag.pos)}^')
-    check_calls(&m)
+    check_filter(&m)
     return m
 
--- Unknown functions are found before the filter runs, as `jq` does.
-fn check_calls(c &peg.Capture):
+-- Unknown functions and strings or numbers that are not JSON are found before the filter runs, as `jq` does.
+fn check_filter(c &peg.Capture):
     if c.name == 'call':
         name := c.kids[0].text
         args := c.kids.len() - 1
         known := if (args == 0) NoArgs.contains(name) else OneArg.contains(name)
         if !known:
             fail(3, 'The function `%{name}` with %{args} arguments is not defined. Functions: %{(NoArgs + OneArg).join(', ')}')
+    if c.name == 'lit' or (c.name == 'key' and c.text.starts_with('"')):
+        _ = json.parse(c.text) !else fail(3, 'The filter has `%{c.text}`, which is not JSON.')
     for c.kids |&k|:
-        check_calls(k)
+        check_filter(k)
 
 -- The values that the filter `c` gives for the input `x`.
 fn apply(c &peg.Capture, x json.Value) -> []json.Value:
@@ -101,7 +106,7 @@ fn apply(c &peg.Capture, x json.Value) -> []json.Value:
         case 'cmp':
             return compare(c, x)
         case 'lit':
-            return {json.parse(c.text) !else fail_run('`%{c.text}` is not a JSON value.')}
+            return {json.parse(c.text) !else panic('`check_filter` lets only JSON through.')}
         case 'dot':
             return {x}
         case 'key':
@@ -126,11 +131,12 @@ fn chain(c &peg.Capture, x json.Value) -> []json.Value:
         out := []json.Value{}
         for vals |v|:
             switch k.name:
-                case 'index':
-                    for apply(&k.kids[0], x) |i|:
-                        out += index(v, i)
-                case 'slice':
-                    out += slice(v, bound(&k.kids[0], x), bound(&k.kids[1], x))
+                case 'part':
+                    if k.kids.len() == 1:
+                        for apply(&k.kids[0].kids[0], x) |i|:
+                            out += index(v, i)
+                    else:
+                        out += slice(v, bound(&k.kids[0], x, false), bound(&k.kids[1], x, true))
                 else:
                     out += apply(k, v)
         vals = out
@@ -138,7 +144,7 @@ fn chain(c &peg.Capture, x json.Value) -> []json.Value:
 
 fn key_text(c &peg.Capture) -> str:
     if c.text.starts_with('"'):
-        v := json.parse(c.text) !else fail_run('`%{c.text}` is not a JSON string.')
+        v := json.parse(c.text) !else panic('`check_filter` lets only JSON through.')
         return v.as_str().?
     return c.text
 
@@ -151,38 +157,70 @@ fn member(x json.Value, key str) -> json.Value:
 fn index(x json.Value, i json.Value) -> json.Value:
     if i.as_str() |key|:
         return member(x, key)
-    f := i.as_float() ?else fail_run('Cannot index %{type_name(x)} with %{type_name(i)}.')
+    f := to_float(i) ?else fail_run('Cannot index %{type_name(x)} with %{type_name(i)}.')
     switch x:
         case .null: return .null
         case .array |xs|:
+            -- A fraction goes toward 0, and then a negative index counts from the end, as in `jq`.
             n := float(xs.len())
-            if f >= n or f < -n:
+            t := math.trunc(f)
+            at := if (t < 0) n + t else t
+            if !(at >= 0 and at < n):
                 return .null
-            -- A negative index counts from the end, and a fraction goes down to a whole number, as in `jq`.
-            at := int(math.floor(if (f < 0) n + f else f))
-            return xs[at]
+            return xs[int(at)]
         else: fail_run('Cannot index %{type_name(x)} with a number.')
 
--- The start or the end of `.[a:b]`, `none` when it is left out.
-fn bound(c &peg.Capture, x json.Value) -> ?int:
+-- The start or the end of `.[a:b]`, `none` when it is left out or `null`.
+fn bound(c &peg.Capture, x json.Value, is_end bool) -> ?float:
     if c.text == '':
         return none
     vals := apply(&c.kids[0], x)
     if vals.len() != 1:
         fail_run('A slice bound must give one value.')
-    return vals[0].as_int() ?else fail_run('A slice bound must be a whole number.')
+    if vals[0].is_null():
+        return none
+    f := to_float(vals[0]) ?else fail_run('A slice bound must be a number, not %{type_name(vals[0])}.')
+    if math.is_nan(f):
+        return none
+    return f
 
--- `.[a:b]` of an array. A negative bound counts from the end, and bounds out of range stop at the ends.
-fn slice(x json.Value, from, to ?int) -> json.Value:
-    xs := x.as_array() ?else fail_run('Cannot slice %{type_name(x)}.')
-    n := xs.len()
-    a := clamp(from ?else 0, n)
-    b := max(a, clamp(to ?else n, n))
-    return json.Value.array(xs[a..b])
+-- `.[a:b]` of an array, or of a string by code points. `null` gives `null`.
+fn slice(x json.Value, from, to ?float) -> json.Value:
+    switch x:
+        case .null: return .null
+        case .array |xs|:
+            r := span(from, to, xs.len())
+            return json.Value.array(xs[r.start..r.end])
+        case .str |s|:
+            runes := []r32{}
+            for s.runes() |c|:
+                runes += c
+            r := span(from, to, runes.len())
+            return .str(str(runes[r.start..r.end]))
+        else: fail_run('Cannot slice %{type_name(x)}.')
 
-fn clamp(i, n int) -> int:
-    at := if (i < 0) n + i else i
-    return min(max(at, 0), n)
+type Span:
+    start int
+    end   int
+
+-- The part that `.[a:b]` takes of `n` elements. A negative bound counts from the end and a bound out of range stops at
+-- an end. Then a fraction moves the start down and the end up, as in `jq`.
+fn span(from, to ?float, n int) -> Span:
+    a := clamp(from ?else 0.0, float(n))
+    b := max(a, clamp(to ?else float(n), float(n)))
+    return {start: int(math.floor(a)), end: int(math.ceil(b))}
+
+fn clamp(f, n float) -> float:
+    at := if (f < 0) n + f else f
+    return min(max(at, 0.0), n)
+
+-- A number as a `float`. A number beyond the range of `float` is infinite, as in `jq`.
+fn to_float(v json.Value) -> ?float:
+    if v.as_float() |f|:
+        return f
+    if v.number_text() |text|:
+        return if (text.starts_with('-')) -math.inf else math.inf
+    return none
 
 fn elements(x json.Value) -> []json.Value:
     switch x:
@@ -226,14 +264,13 @@ fn compare(c &peg.Capture, x json.Value) -> []json.Value:
     res := []json.Value{}
     for apply(&c.kids[2], x) |b|:
         for apply(&c.kids[0], x) |a|:
-            d := order(a, b)
             holds := switch op:
                 case '==' => a.eq(b)
                 case '!=' => !a.eq(b)
-                case '<'  => d < 0
-                case '<=' => d <= 0
-                case '>'  => d > 0
-                else      => d >= 0
+                case '<'  => order(a, b) < 0
+                case '<=' => order(a, b) <= 0
+                case '>'  => order(a, b) > 0
+                else      => order(a, b) >= 0
             res += json.Value.bool(holds)
     return res
 
@@ -254,10 +291,11 @@ fn order(a, b json.Value) -> int:
         return rank(a) - rank(b)
     switch a:
         case .int, .float, .number:
+            -- Two `int`s compare as they are, since a `float` loses the last digits of a large one.
             if a.as_int() |i|:
                 if b.as_int() |j|:
-                    return sign(i - j)
-            fa, fb := a.as_float() ?else 0.0, b.as_float() ?else 0.0
+                    return if (i < j) -1 else if (i > j) 1 else 0
+            fa, fb := to_float(a).?, to_float(b).?
             return if (fa < fb) -1 else if (fa > fb) 1 else 0
         case .str |s|:
             t := b.as_str().?
@@ -276,6 +314,7 @@ fn order(a, b json.Value) -> int:
                     return d
             return 0
         else:
+            -- `null` and the two `bool`s have ranks of their own, so the ranks have decided them.
             return 0
 
 fn order_lists(xs, ys []json.Value) -> int:
@@ -284,9 +323,6 @@ fn order_lists(xs, ys []json.Value) -> int:
         if d != 0:
             return d
     return xs.len() - ys.len()
-
-fn sign(n int) -> int:
-    return if (n < 0) -1 else if (n > 0) 1 else 0
 
 fn sorted_keys(o json.Object) -> []json.Value:
     keys := o.keys()
@@ -376,8 +412,15 @@ fn call0(name str, x json.Value) -> json.Value:
                 case .str |s|: return .int(s.count())
                 case .array |xs|: return .int(xs.len())
                 case .object |o|: return .int(o.len())
-                case .int |n|: return .int(if (n < 0) -n else n)
-                case .float |f|: return .float(if (f < 0) -f else f)
+                case .int |n|:
+                    if n >= 0:
+                        return x
+                    -- `-n` of the least `int` does not fit in an `int`.
+                    if (0).checked_sub(n) |m|:
+                        return .int(m)
+                    return .float(-float(n))
+                case .float, .number:
+                    return .float(math.abs(to_float(x).?))
                 else: fail_run('%{type_name(x)} has no length.')
         case 'keys':
             switch x:
@@ -397,10 +440,7 @@ fn call0(name str, x json.Value) -> json.Value:
             xs.sort(|a, b| order(a, b) < 0)
             return json.Value.array(xs)
         case 'add':
-            sum := json.Value.null
-            for array_of(x, name) |v|:
-                sum = add(sum, v)
-            return sum
+            return add_all(elements(x))
         else:
             panic('`check_calls` lets only known functions through.')
 
@@ -434,12 +474,13 @@ fn group_by(sorted []Keyed) -> json.Value:
 
 fn has(x json.Value, key json.Value) -> bool:
     switch x:
+        case .null: return false
         case .object |o|:
             k := key.as_str() ?else fail_run('An object has only string keys, not %{type_name(key)}.')
             return o.contains(k)
         case .array |xs|:
-            i := key.as_int() ?else fail_run('An array has only number keys, not %{type_name(key)}.')
-            return i >= 0 and i < xs.len()
+            f := to_float(key) ?else fail_run('An array has only number keys, not %{type_name(key)}.')
+            return f >= 0 and f < float(xs.len())
         else: fail_run('Cannot check whether %{type_name(x)} has a key.')
 
 -- `+` of `jq`: numbers add, strings and arrays join, objects merge with the right side winning, and `null` adds
@@ -467,23 +508,73 @@ fn add(a, b json.Value) -> json.Value:
         else:
             pass
     if rank(a) == 3 and rank(b) == 3:
-        return .float((a.as_float() ?else 0.0) + (b.as_float() ?else 0.0))
+        return .float(to_float(a).? + to_float(b).?)
     fail_run('%{type_name(a)} and %{type_name(b)} cannot be added.')
 
+-- `add` of `jq`: `+` of the values from the first to the last. When they are all strings, all arrays or all objects
+-- (`null` adds nothing), they are joined at once, so that a long input is not copied again for each value.
+fn add_all(vals []json.Value) -> json.Value:
+    present := []json.Value{}
+    for vals |v|:
+        if !v.is_null():
+            present += v
+    if present.len() == 0:
+        return .null
+    kind := present[0].kind()
+    if present.count(|v| v.kind() == kind) == present.len():
+        switch present[0]:
+            case .str:
+                parts := []str{}
+                for present |v|:
+                    parts += v.as_str().?
+                return .str(parts.join(''))
+            case .array:
+                items := []json.Value{}
+                for present |v|:
+                    for v.as_array().? |item|:
+                        items += item
+                return json.Value.array(items)
+            case .object:
+                -- `Object.set` looks for the key from the start, so the places of the keys are kept in a map.
+                entries := []json.Entry{}
+                places := Map[str, int]{}
+                for present |v|:
+                    for v.as_object().?.entries |e|:
+                        if places.get(e.key) |at|:
+                            entries[at].value = e.value
+                        else:
+                            places[e.key] = entries.len()
+                            entries += e
+                return json.Value.object({entries: entries})
+            else:
+                pass
+    sum := json.Value.null
+    for present |v|:
+        sum = add(sum, v)
+    return sum
+
 -- One JSON value, or JSON Lines: one value on each line that is not blank. A text that is not one value is read as
--- JSON Lines, and an error then tells the line that is wrong.
-fn parse_input(name str, text str) -> []json.Value:
+-- JSON Lines when its first line that is not blank is a value by itself, and an error then tells the line that is
+-- wrong. Otherwise the error is that of the whole text.
+fn parse_input(name str, input str) -> []json.Value:
+    -- A byte order mark, which some editors on Windows write at the start.
+    text := input.strip_prefix('\u{FEFF}') ?else input
     if text.trim() == '':
         return {}
     var diag json.Diag = {}
     whole := json.parse(text, &&diag) !else:
-        if text.trim().lines().len() < 2:
-            fail(2, '%{name}:%{diag.line}:%{diag.col}: %{diag.msg}')
+        lines := text.lines()
+        first := lines.count(|line| line.trim() == '') 
         res := []json.Value{}
-        for text.lines() |i, line|:
+        for lines |i, line|:
             if line.trim() == '':
                 continue
-            res += json.parse(line, &&diag) !else fail(2, '%{name}:%{i + 1}:%{diag.col}: %{diag.msg}')
+            var line_diag json.Diag = {}
+            v := json.parse(line, &&line_diag) !else:
+                if res.len() == 0:
+                    fail(5, '%{name}:%{diag.line}:%{diag.col}: %{diag.msg}')
+                fail(5, '%{name}:%{i + 1}:%{line_diag.col}: %{line_diag.msg}')
+            res += v
         return res
     return {whole}
 
@@ -513,6 +604,8 @@ fn main() -> !void:
     grammar := peg.compile(Grammar)!
     args := os.parse_args({'c', 'r'})
     if args.rest.len() == 1:
+        if args.contains('c') or args.contains('r'):
+            fail(2, 'Give a filter.')
         demo(&grammar)!
         return
     if args.rest.len() > 3:
@@ -521,9 +614,9 @@ fn main() -> !void:
     file := args.rest.get(2) ?else '-'
     text := (if (file == '-') os.read_stdin() else os.read_file(file)) !else |err|:
         fail(2, '%{file}: %{err}')
-    out := []str{}
     for parse_input(file, text) |input|:
+        out := []str{}
         for apply(&filter, input) |v|:
             out += show(v, args.contains('c'), args.contains('r'))
-    if out.len() > 0:
-        os.stdout().write_all(out.join('\n') + '\n')!
+        if out.len() > 0:
+            os.stdout().write_all(out.join('\n') + '\n')!

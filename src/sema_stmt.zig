@@ -666,7 +666,9 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                     // or a reference (`markLoop`) covers the slice and not its buffer, which another global can share.
                     if (stmt.each != null) {
                         slice_marks[0] = @intCast(c.varStack.items.len);
-                        buffer_mark = try cy.sema_alias.markLoopSlice(c, iterable_expr.ir.cast(.address_of).expr, iterable_n);
+                        // A value capture of an element that is not managed is a copy (N-229).
+                        const by_value = stmt.each.?.type() != .borrow;
+                        buffer_mark = try cy.sema_alias.markLoopSlice(c, iterable_expr.ir.cast(.address_of).expr, by_value, iterable_n);
                         slice_marks[1] = @intCast(c.varStack.items.len);
                     }
                 }

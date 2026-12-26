@@ -70,10 +70,14 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
                 return;
             }
             if (res.ir.code == .call) {
-                // `@set_index` destructs the old element when it is managed.
+                // `@set_index` destructs the old element when it is managed. An element that holds a case in place
+                // takes away the payload that a borrow can point to (N-229).
                 const params = res.ir.cast(.call).func.sig.params();
-                if (params.len == args.len and params[params.len - 1].get_type().isManaged()) {
-                    try sema_borrow.checkWriteAccess(c, rec, node);
+                const elem_t = if (params.len == args.len) params[params.len - 1].get_type() else c.sema.void_t;
+                if (elem_t.isBorrowMarked()) {
+                    // An element that owns no memory is written in place: the runtime check below sees a borrow into
+                    // it, which is marked where it is taken (`project_case_payload_borrows.md`).
+                    if (elem_t.isManaged()) try sema_borrow.checkWriteAccess(c, rec, node);
                     // A call or a loop up the stack that borrows inside the old element (`&G.es[0].tags[0]`) marks
                     // the container, as the element place of `@index_addr` does (N-52). A reference receiver (`p[0]` of
                     // `p ^[]E`) checks its target (N-54). A captured value has no address to mark.
@@ -132,6 +136,16 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
     try sema_borrow.addFieldBorrowLoan(c, rec, val);
     val = try sema_move.semaOwn(c, val, right);
 
+    if (!target_t.isManaged() and target_t.holdsUnsafeCase(0)) {
+        // Another case takes away the payload that a borrow can point into (`switch cs[0]: case .f |&x|`, N-229,
+        // `project_case_payload_borrows.md`). Nothing is freed, so the value is stored as it is. An element of a span or
+        // a slice is checked at runtime only, against the borrows that marked it where they were taken.
+        const checked_ = try c.ir.newExpr(.deref, target_t, node, .{ .expr = ptr.ir });
+        try sema_borrow.checkCaseWriteAccess(c, rec, null, try cy.sema_alias.inMarkedBuffer(c, checked_), node);
+        const checked = try c.ir.newExpr(.deref, target_t, node, .{ .expr = ptr.ir });
+        try cy.sema_alias.checkWrite(c, checked, node);
+        ptr.ir = checked.cast(.deref).expr;
+    }
     if (target_t.isManaged()) {
         try sema_borrow.checkWriteAccess(c, rec, node);
         const res = try sema_local.declareHiddenLocal(c, "_res", target_t, val, right);
@@ -365,6 +379,10 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
     try sema_borrow.addFieldBorrowLoan(c, rec, right_res);
     if (field_s.type.isManaged()) {
         try sema_borrow.checkFieldWriteAccess(c, rec, @intCast(field_s.idx), node);
+    } else if (staticCaseCheck(field_s.type)) {
+        // Another case takes away the payload that a borrow can point into (N-231). In the elements of a slice the
+        // runtime check sees it.
+        try sema_borrow.checkCaseWriteAccess(c, rec, @intCast(field_s.idx), try cy.sema_alias.inMarkedBuffer(c, rec.ir), node);
     }
     right_res = try sema_move.semaOwn(c, right_res, right);
 
@@ -552,11 +570,23 @@ fn assignFix(c: *cy.Chunk, name: []const u8, node: *ast.Node) cy.compiler.Report
     return fix;
 }
 
-/// Checks a write of a value that owns no memory to `place` and returns what to write. A zero union option
-/// (`?fn() -> int`) can be borrowed past its unwrap (`&m.cb.?`), so the runtime exclusivity check has to see the write.
+/// Whether the borrow checker needs exclusive access to replace a value of type `t`: the old value is destructed
+/// (`isManaged`), or another case takes away the payload that a borrow can point into (`holdsUnsafeCase`, N-231). An
+/// option or a choice of borrows (`?&int`) is left out: the borrow checker sees a local of it as the borrow that it
+/// holds, and a capture of it (`while w |q|`) as a copy of that borrow, so the check would ask for its lender. A borrow
+/// into its payload (`&w.?`) is a known hole (N-232).
+fn staticCaseCheck(t: *cy.Type) bool {
+    if (t.isManaged()) return true;
+    if (t.info.borrow_only and t.kind() != .struct_t) return false;
+    return t.holdsUnsafeCase(0);
+}
+
+/// Checks a write of a value that owns no memory to `place` and returns what to write. A value that holds a case with a
+/// payload that is not plain data (`Type.holdsUnsafeCase`: `?fn() -> int`, `case f fn() -> int`) can be borrowed past
+/// its unwrap (`&m.cb.?`, `switch c: case .f |&x|`), so the runtime exclusivity check has to see the write (N-231).
 /// Its right side is held in a hidden local first, like a managed value.
 fn checkUnmanagedWrite(c: *cy.Chunk, place: *ir.Expr, t: *cy.Type, right: sema.ExprResult, right_n: *ast.Node, node: *ast.Node) !*ir.Expr {
-    if (t.kind() != .option or !t.cast(.option).zero_union) return right.ir;
+    if (!t.holdsUnsafeCase(0)) return right.ir;
     const res = try sema_local.declareHiddenLocal(c, "_res", t, right, right_n);
     const read = try sema_expr.semaLocal(c, res.id, right_n);
     try cy.sema_alias.checkWrite(c, place, node);
@@ -1087,6 +1117,7 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                 ptr_held.ir = checked.cast(.deref).expr;
                 try replaceManaged(c, store, ptr_held, child_t, res.id, res_local.ir, left_n, left_n);
             } else {
+                if (staticCaseCheck(child_t)) try sema_borrow.checkCaseWriteAccess(c, ptr, null, false, node);
                 const place = try c.ir.newExpr(.deref, child_t, left_n, .{ .expr = ptr.ir });
                 right_res.ir = try store.value(c, right_res.ir, right);
                 const right_ir = try checkUnmanagedWrite(c, place, child_t, right_res, right, left_n);
@@ -1154,8 +1185,9 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                     }
                     try sema_borrow.checkBorrowOutlives(c, id, right_res, right);
                     // `svar` can be stale here: the right side can add locals.
-                    if (c.varStack.items[id].decl_t.isManaged() and c.varStack.items[id].type != .dead) {
-                        // The old value is destructed.
+                    if (staticCaseCheck(c.varStack.items[id].decl_t) and c.varStack.items[id].type != .dead) {
+                        // The old value is destructed, or another case takes away the payload that a borrow can
+                        // point into (`staticCaseCheck`).
                         try sema_borrow.checkExclusiveBorrowOfField(c, id, sema.borrow_field_whole, true, node);
                     }
                     borrow_init = right_res;
@@ -1232,6 +1264,8 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                 try sema_borrow.addFieldBorrowLoan(c, leftRes, right_res);
                 if (leftT.isManaged()) {
                     try sema_borrow.checkWriteAccess(c, leftRes, node);
+                } else if (staticCaseCheck(leftT)) {
+                    try sema_borrow.checkCaseWriteAccess(c, leftRes, null, try cy.sema_alias.inMarkedBuffer(c, leftRes.ir), node);
                 }
                 right_res = try sema_move.semaOwn(c, right_res, right);
                 _ = try c.ir.pushStmt(.set_field, left_n, .{

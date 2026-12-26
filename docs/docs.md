@@ -2050,6 +2050,49 @@ When the element type holds a payload in place (an `enum` with payloads, an opti
 a field, as in `Pair[str, C]`), a
 reorder panics while any borrow holds its elements: a borrow capture such as `switch xs[0]: case .s |&x|` points into the
 payload of a slot, and another case could move into the slot.
+
+A value that owns no memory is checked the same way when another case would make a borrow into its payload unsafe to
+read: an `enum` with payloads, an option or a result whose payload holds a function, a pointer, a borrow or another
+case (`case f fn() -> int`, `?fn() -> int`, `?Ptr[T]`). Assigning another case to a local or a field while such a
+borrow is alive is a compile error like the assignment of a managed value. Replacing it through a shared borrow
+(`p.* = v` for `p &C`, `self.c = v` in a `&` method) is a compile error: 'Cannot replace a value that holds a case
+through a shared borrow'. A local cannot take `&&G` of a global that holds one ('Cannot exclusively borrow the global
+...'), and a function that assigns the global while a local borrows it panics. A write of an element through another
+name panics with 'Cannot change `ys[0]` while a local borrows `xs[0]`, which shares its memory, because
+the borrow would point to the payload of another case. ...':
+```cy
+type C enum:
+    case f fn() -> int
+    case n int
+
+xs := []C{C.f(one), C.n(1)}
+ys := xs
+switch xs[0]:
+    case .f |&x|:
+        ys[0] = C.n(2)    --> panic: Cannot change `ys[0]` while a local borrows `xs[0]`, ...
+        print(x.*())
+    else: pass
+```
+A payload of plain data (`?int`, `?float`, `!int`, `?bool`, `?error`, `?symbol`, an `enum` without payloads, a struct
+of numbers) is not checked: another case gives a borrow a value of the same size that is safe to read. A value capture
+of an element that owns no memory (`for xs |i, x|`) is a copy and marks nothing, so the loop can replace the element
+(`xs[i] = none`). A borrow into such an element is marked where it is taken, and the write is checked at runtime.
+
+A span parameter (`cs [&]C`) lends the elements of the caller's slice. A borrow that the function takes into an element
+of the span (`switch cs[0]: case .s |&x|`, `t := &cs[0][0]`) marks that element like a borrow into a slice element, so
+writing or reordering it through a copy of the slice panics. A `scope` function that returns such a borrow
+(`fn pick(scope cs [&]C) -> scope &C`), or any other value made from the elements (a span of an inner slice, an option
+of a borrow), marks the elements for the local or the call that takes it. This holds for a span of the elements too
+(`ini(id(cs))` for `fn id(scope cs [&]T) -> scope [&]T`, or a local `t := id(cs)` and `t.init(v)`): the compiler
+does not see that the function returns the elements themselves, so a write through it panics. Slice with `cs[1..]`
+directly to write through the span. A local cannot keep a
+borrow into a span that its statement makes ('`cs[0..][0]` keeps a borrow into an element of a span that the statement
+makes, ...'): declare the span as a local first. A span local (`s := xs.span()`) or a span given to a call
+(`ini(cs[1..])`) that builtin slicing made from the slice marks no element itself, so writes through it (`s.init(v)`, `s.reverse()`) pass while no borrow holds
+an element. Replacing managed elements with `Span.set` stays a compile error: a local `[N]T` lends its elements to a
+span and to borrows that are not marked. A span of a slice that is itself an element
+(`f(xs[0], xs)`) marks that outer element while the call runs: replacing it through `ys[0] = ...` would free the
+buffer that the span points into.
 A call that borrows one element marks only that element, so a method of an element that sorts its own list
 (`h.ps[0].rank(h.ps)` with `all.sort(...)` inside) panics the same way. A write through a `PtrSpan` (`p[0..3][1] = v`
 for `p := *ys[0]`) is checked like a write through a `Ptr`. `reverse` moves managed elements and elements with a `@copy` as bytes
@@ -2359,7 +2402,7 @@ The same holds for a span that a call returns (`G.es.span()[0] = e`, `h.elems()[
 
 A `[]T` parameter is a copy, and a copy of a slice shares the elements until one of them is resized (see [Sub-slices](#sub-slices)). The caller sees it when the function writes an element of the parameter in place (`xs[0] = 9`, `xs.sort(...)`). Growing the parameter (`append`) gives it its own elements first.
 
-A function that does not resize the slice or replace a managed element takes `[&]T`, and one that does says so with `&&[]T`. `[&]T` is not read-only: it writes the elements that are not managed in place.
+A function that does not resize the slice or replace a managed element takes `[&]T`, and one that does says so with `&&[]T`. `[&]T` is not read-only: it writes in place the elements that are not managed and hold no case that a borrow could point into (see the payload rules above). Replacing such an element (`cs[0] = C.n(1)` for a choice with a function payload) needs `&&[]T` too.
 
 ## Maps.
 A `Map` type is a dynamic data structure that stores key value pairs in a lookup table governed by hashing functions (key hash and equality functions).

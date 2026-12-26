@@ -2173,7 +2173,7 @@ fn (&&Slice[]) size_up(new_len int, init T):
         (as[Ptr[int]] self.ptr)[-1] = self._len
 
 fn (&Slice[]) set_last(val T) -> void:
-    self[self._len-1] = val
+    self.ptr[0..self._len].set_elem(self._len-1, val)
 
 --| Sorts in ascending order with `<`. The element type needs a `<` operator.
 #[cond=meta.has_decl(T, '<')]
@@ -2593,10 +2593,10 @@ fn (scope &Span[]) next(idx &int) -> scope ?T:
 
 fn (&Span[]) init(o_ [&const]T):
     o := o_.view()
-    @unsafeCast(&PtrSpan[T], self).init(as[PtrSpan[T]] o)
+    self.init_from(as[PtrSpan[T]] o)
 
 fn (&Span[]) init(val T):
-    @unsafeCast(&PtrSpan[T], self).init(val)
+    self.init_val(val)
 
 fn (&Span[]) set(o_ [&const]T):
     o := o_.view()
@@ -7053,14 +7053,14 @@ fn (&PtrSpan[]) init(val T):
 fn (&PtrSpan[]) set(o Self):
     if o.length != self.length:
         panic('The lengths differ.')
-    #if type.managed(T):
+    #if type.borrow_marked(T):
         for 0..self.length |i|:
-            self[i] = o[i]
+            self.set_from(i, o[i])
     #else:
         @memmove(as self.ptr, as o.ptr, type.size(T) * self.length)
 
 fn (&PtrSpan[]) set(val T):
-    #if type.managed(T):
+    #if type.borrow_marked(T):
         for 0..self.length |i|:
             self.set_elem(i, val)
     #else:
@@ -8019,7 +8019,7 @@ fn @fiber_sleep(ns int):
 -- that the borrow does not mark, where a change would free it. A value capture loop holds its element without a
 -- reference of its own (`mir_elem.zig`).
 -fn (&Span[]) reorder_buf() -> Ptr[T]:
-    #if type.managed(T):
+    #if type.borrow_marked(T):
         if self.length > 1:
             @borrow_check_reorder(@unsafeCast(int, self.base), self.length * type.size(T), 'the order of the elements', type.id(T))
     return as[Ptr[T]] self.base
@@ -8034,6 +8034,9 @@ fn @fiber_sleep(ns int):
 -fn (&PtrSpan[]) elem_to_set(idx int) -> Ptr[T]:
     #if type.managed(T):
         @borrow_check(@unsafeCast(int, self.ptr + idx), type.size(T), 'a PtrSpan element')
+    #else type.borrow_marked(T):
+        -- The byte 1 says that the element owns no memory and holds a case (`core.zig` `borrowCheck2`).
+        @borrow_check(@unsafeCast(int, self.ptr + idx), type.size(T), '\x01a PtrSpan element')
     return self.ptr + idx
 
 -- Writes `val` to the element `idx`. The value is copied, which can run a `@copy` of the program, before the check of
@@ -8087,3 +8090,30 @@ fn @fiber_sleep(ns int):
     a int
     b int
     c int
+
+-- `Span.init` writes over the elements without destroying them. A borrow into an element (a mark) would then see
+-- another value: a freed one, or the payload of another case (`project_case_payload_borrows.md`).
+-fn (&Span[]) check_init():
+    #if type.managed(T):
+        if self.length > 0:
+            @borrow_check(@unsafeCast(int, self.base), self.length * type.size(T), 'the elements')
+    #else type.borrow_marked(T):
+        if self.length > 0:
+            @borrow_check(@unsafeCast(int, self.base), self.length * type.size(T), '\x01the elements')
+
+-fn (&Span[]) init_val(val T):
+    self.check_init()
+    @unsafeCast(&PtrSpan[T], self).init(val)
+
+-fn (&Span[]) init_from(o PtrSpan[T]):
+    self.check_init()
+    @unsafeCast(&PtrSpan[T], self).init(o)
+
+-- A write of `PtrSpan.set(o)`. A managed element cannot be replaced through the shared borrow of a span: a local
+-- `[N]T` lends its elements to the span and to borrows of them, which are not marked. An element that holds a case is
+-- checked against the marks (`elem_to_set`).
+-fn (&PtrSpan[]) set_from(idx int, val T):
+    #if type.managed(T):
+        self[idx] = val
+    #else:
+        self.set_elem(idx, val)

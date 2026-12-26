@@ -1701,7 +1701,7 @@ fn writeNativeErrSetPanic(s: *cy.Sema, w: *std.Io.Writer, func_opt: ?*cy.Func, e
         // A call through a function value or a trait: only a `#[bind]` function can break the set.
         try w.writeAll("A native function called through a function value or a trait");
         if (err < s.symbols.items.len) {
-            try w.print(" returned `error.{s}`, which is not in `", .{s.symbols.items[@intCast(err)]});
+            try w.print(" returned `error.{s}`, which is not in `", .{symbolNameOf(s, err)});
         } else {
             try w.print(" returned the unknown symbol {}, which is not in `", .{err});
         }
@@ -1721,7 +1721,7 @@ fn writeNativeErrSetPanic(s: *cy.Sema, w: *std.Io.Writer, func_opt: ?*cy.Func, e
     }
     try cy.sym.writeFuncName(s, w, func, .{});
     if (err < s.symbols.items.len) {
-        try w.print("` returned `error.{s}`, which is not in `", .{s.symbols.items[@intCast(err)]});
+        try w.print("` returned `error.{s}`, which is not in `", .{symbolNameOf(s, err)});
     } else {
         try w.print("` returned the unknown symbol {}, which is not in `", .{err});
     }
@@ -1955,4 +1955,11 @@ pub fn writeStderr(s: []const u8) void {
         logger.tracev("{}", .{e});
         cy.fatal();
     };
+}
+
+/// The name of the symbol `id`, or a placeholder for bits that name no symbol.
+fn symbolNameOf(s: *const cy.Sema, id: anytype) []const u8 {
+    const idx: u64 = @intCast(id);
+    if (idx >= s.symbols.items.len) return "<invalid symbol>";
+    return s.symbols.items[@intCast(idx)];
 }

@@ -393,6 +393,67 @@ pub const Type = extern struct {
         return self.info.managed;
     }
 
+    /// Whether a borrow into a value of this type is marked while it lives, and a write of such a value is checked against
+    /// the marks: the value owns memory that the write frees (`isManaged`), or it holds a case in place whose payload a
+    /// write of another case would give a value of a type that is not safe to read as the old one (`holdsUnsafeCase`,
+    /// N-229, `project_case_payload_borrows.md`).
+    pub fn isBorrowMarked(self: *Type) bool {
+        return self.isManaged() or self.holdsUnsafeCase(0);
+    }
+
+    /// Whether a value of this type holds in place (also in a field of a struct or an element of a fixed-size array) a
+    /// choice, an option, a result or a C union with a payload that is not plain data (`isPlainData`): a function
+    /// pointer, a pointer, a borrow, an `enum` tag or another case. A deep type counts as holding one.
+    pub fn holdsUnsafeCase(self: *Type, depth: u32) bool {
+        if (depth > 32) return true;
+        switch (self.kind()) {
+            .choice => {
+                for (self.cast(.choice).cases()) |case| {
+                    if (!case.payload_t.isPlainData(depth + 1)) return true;
+                }
+                return false;
+            },
+            .c_union => {
+                for (self.cast(.c_union).cases()) |case| {
+                    if (!case.payload_t.isPlainData(depth + 1)) return true;
+                }
+                return false;
+            },
+            .option => return !self.cast(.option).child_t.isPlainData(depth + 1),
+            // The error of a result cannot be borrowed past its unwrap, and a borrow into the value reads an error as a
+            // number of its size.
+            .result => return !self.cast(.result).child_t.isPlainData(depth + 1),
+            .struct_t => {
+                for (self.cast(.struct_t).fields()) |f| {
+                    if (f.type.holdsUnsafeCase(depth + 1)) return true;
+                }
+                return false;
+            },
+            .vector => return self.cast(.vector).elem_t.holdsUnsafeCase(depth + 1),
+            .partial_vector => return self.cast(.partial_vector).elem_t.holdsUnsafeCase(depth + 1),
+            else => return false,
+        }
+    }
+
+    /// Whether the bits of another value read as a value of this type without reaching memory: a number, a `bool`, an
+    /// `enum` (a `switch` compares its tag, the VM has no jump table), an `error` or a `symbol` (an index of a name whose
+    /// lookups check the range, `Heap.getSymbolName`), `void`, or a struct or a fixed-size array of them.
+    fn isPlainData(self: *Type, depth: u32) bool {
+        if (depth > 32) return false;
+        switch (self.kind()) {
+            .int, .float, .raw, .bool, .enum_t, .void, .null => return true,
+            .struct_t => {
+                if (self.isManaged()) return false;
+                for (self.cast(.struct_t).fields()) |f| {
+                    if (!f.type.isPlainData(depth + 1)) return false;
+                }
+                return true;
+            },
+            .vector => return self.cast(.vector).elem_t.isPlainData(depth + 1),
+            else => return false,
+        }
+    }
+
     pub fn has_copy_ctor(self: *Type) bool {
         if (cy.Trace) {
             if (!self.info.resolved) {

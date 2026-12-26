@@ -139,6 +139,29 @@
   `str`과 `Slice`의 내부 필드 `buf`는 비공개가 됐다. `&xs[0].buf.?`를 든 채 순서를 바꾸면 `buf`가 없는 원소가 칸에 들어와
   null을 읽었다. 이제 'Cannot access the private ...' 컴파일 오류다.
 - `PtrSpan`으로 관리형 원소를 쓰는 것(`p[0..3][1] = v`)도 `Ptr`처럼 표시와 견준다.
+- 관리형이 아닌 값도 case가 바뀌면 payload 안의 borrow가 위험해지는 타입이면 같은 검사를 받는다(N-229 · N-231).
+  payload에 함수, 포인터, borrow, `error`, `symbol`, 다른 case를 가진 `enum` · 옵션 · result다(`case f fn() -> int`,
+  `?fn() -> int`). `switch c: case .f |&x|` 안에서 `c = C.n(1)`로 다른 case를 대입하면 함수 포인터 자리의 정수를
+  불렀다. 이제 지역 변수 · 필드 대입은 관리형 값처럼 컴파일 오류이고, 다른 이름으로 바꾸면 'Cannot change `ys[0]`
+  while a local borrows `xs[0]`, ..., because the borrow would point to the payload of another case. ...'로 panic한다.
+  `?int` · `?float` · `!int` · `?error` · payload 없는 `enum` 옵션처럼 payload가 평범한 데이터인 타입은 그대로다.
+  깨지는 변경: 공유 borrow로 그런 값을 바꾸는 것(`&` 메서드의 `self.cb = none`, `p &C`의 `p.* = v`)은 'Cannot replace
+  a value that holds a case through a shared borrow' 컴파일 오류다. `&&self`로 받는다. 그런 전역 변수를 지역 변수가
+  `&&G`로 빌리는 것도 관리형 전역처럼 컴파일 오류이고, `p := &G`를 든 채 함수가 `G = ...`를 하면 panic한다. 원소가
+  관리되지 않으면 값 캡처 루프 안의 `xs[i] = none`은 전처럼 된다.
+- `[&]T` 매개변수로 받은 span의 원소를 빌리면(`switch cs[0]: case .s |&x|`, `t := &cs[0][0]`) 그 원소를 표시한다
+  (N-230). 함수가 사본으로 원소를 바꾸거나 순서를 바꾸면 해제된 메모리나 다른 case를 읽었다. 원소인 목록을 span으로
+  넘기면(`f(xs[0], xs)`) 호출 동안 그 원소를 표시한다. `[][]int`에서도 `ys[0] = ...`가 span이 가리키는 버퍼를 해제했다.
+  공유 span(`[&]T`)으로 그런 원소를 바꾸는 것(`cs[0] = v`)은 관리형 원소처럼 컴파일 오류다. `scope` 함수가 span
+  원소의 borrow를 돌려주면(`fn pick(scope cs [&]C) -> scope &C`) 받는 지역 변수나 호출 동안 원소를 표시한다. 문장이
+  만든 span의 원소를 지역 변수에 두는 것(`t := &cs[0..][0]`)은 컴파일 오류다. span을 먼저 지역 변수로 둔다. span
+  지역 변수(`s := xs.span()`)와 내장 slicing으로 만들어 넘긴 span(`ini(cs[1..])`)은 원소를 표시하지 않아서
+  `s.init(v)` · `s.reverse()`가 자기 표시에 걸리지 않는다. `scope` 함수가 돌려준 값을 바로 넘기면(`g(first(xs), xs)`,
+  `ini(id(cs))`) 호출 동안, 지역 변수에 두면(`t := id(cs)`) 그 지역 변수가 사는 동안 원소를 표시한다. 그 사이에
+  원소를 바꾸면(`t.init(v)`) 전에는 돌던 코드도 panic한다. span으로 쓰려면 `cs[1..]`처럼 직접 자른다.
+- `[]str`의 `set_last`가 'Cannot replace a managed value through a shared borrow' 컴파일 오류였다. 이제 동작한다.
+  `Span.init`은 표시된 원소를 덮어쓰면 panic한다. 관리형 원소의 `Span.set`은 전처럼 컴파일 오류다. 지역 `[N]T`가
+  span과 원소 borrow를 함께 빌려 주는데, 그 borrow에는 표시가 없다.
 - `reverse`는 관리형 원소와 사용자 `@copy`가 있는 원소를 바이트로 옮긴다. 사용자 `@copy`가 있는 원소를 복사한 뒤 옛 원소를 파괴해서, 원소 안을 빌린
   것(`t := &ws[0].items[0]` 뒤의 `ws.reverse()`)이 해제된 메모리를 읽었다. 이제 `@copy` · `@deinit`을 부르지 않는다.
   참조 계수 증감도 없어져 `[]str`의 `reverse`가 약 3분의 1 빨라졌다.

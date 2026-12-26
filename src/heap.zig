@@ -264,6 +264,8 @@ pub const Heap = struct {
     }
 
     pub fn getSymbolName(self: *const Heap, id: u64) []const u8 {
+        // Bits of another value read as a symbol (a case that changed under a borrow) name no symbol.
+        if (id >= self.sema.symbols.items.len) return "<invalid symbol>";
         return self.sema.symbols.items[@intCast(id)];
     }
 

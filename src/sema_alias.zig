@@ -447,6 +447,21 @@ fn tempSrc(c: *cy.Chunk, local: *ir.Expr) ?*ir.Expr {
 }
 
 /// The text of a place for a message: the source without a `&` or `&&`.
+/// The text of a write for `@borrow_check`: `placeText`, after a byte 1 when the written value owns no memory, so the
+/// panic says that a borrow would point to the payload of another case rather than to freed memory (`isBorrowMarked`,
+/// `core.zig` `borrowCheck2`).
+fn writeText(c: *cy.Chunk, t: *cy.Type, node: *ast.Node) ![]const u8 {
+    const text = placeText(c, node);
+    if (t.isManaged()) return text;
+    // The string literal points into it (`ast.strs` is freed with the source).
+    const marked = try std.mem.concat(c.alloc, u8, &.{ "\x01", text });
+    c.parser.ast.strs.append(c.alloc, marked) catch |err| {
+        c.alloc.free(marked);
+        return err;
+    };
+    return marked;
+}
+
 fn placeText(c: *cy.Chunk, node_: *ast.Node) []const u8 {
     const node = switch (node_.type()) {
         .assign_stmt => node_.cast(.assign_stmt).left,
@@ -535,7 +550,8 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
                     if (script == null) script = callMayRunScript(c, callee, args, skip);
                     if (!script.?) continue;
                     if (rec.unheld) return reportUnheldRef(c, rec);
-                    try markReceiver(c, rec, node, key, i == scope_idx);
+                    try markReceiver(c, rec, arg, node, key, i == scope_idx);
+                    try addSpanSource(c, rec, arg, node, key, i, &slice_args);
                     continue;
                 }
                 // Borrows that a struct literal or an option holds (`usew(W{p: &m.*})`, `&m.*` for `n ?&M`, N-18).
@@ -577,7 +593,8 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
                 if (script == null) script = callMayRunScript(c, callee, args, skip);
                 if (!script.?) continue;
                 if (rec.unheld) return reportUnheldRef(c, rec);
-                try markReceiver(c, rec, node, key, i == scope_idx);
+                try markReceiver(c, rec, arg, node, key, i == scope_idx);
+                try addSpanSource(c, rec, arg, node, key, i, &slice_args);
             }
             continue;
         }
@@ -1538,13 +1555,45 @@ fn holdScopeRef(c: *cy.Chunk, slot: **ir.Expr, param_t: *cy.Type, node: *ast.Nod
     try holdPointer(c, &flushed.cast(.deref).expr, .initTemp(), node);
 }
 
+/// Adds to `slice_args` the receiver of a `scope` call that lends the elements of a slice in an element of a managed
+/// slice (`f(xs[0], xs)` for `cs [&]C`, `xs [][]C`). Replacing the outer element through a copy (`ys[0] = ...`)
+/// would free the buffer that the span points into, so the element is marked while the call runs (`markArgSlices`).
+/// A borrow into an element of the span is marked where the callee takes it (`isMarkedSpan`).
+fn addSpanSource(c: *cy.Chunk, rec: ScopeReceiver, arg: *ir.Expr, node: *ast.Node, key: usize, idx: usize, slice_args: anytype) !void {
+    const place = rec.place orelse return;
+    // The span points into the buffer of the inner slice whatever its elements are (`f(xs[0], xs)` for `cs [&]int`).
+    if (!place.type.isInstanceOf(c.sema.slice_tmpl)) return;
+    if ((try sliceOfPlace(c, place)) == null) {
+        // A `scope` call gave the slice (`g(id(&xs).*, xs)` for `scope a &[][]T -> scope &[]T`). It can be in an element
+        // of a slice that the call borrows, and which element is not known, so all of them are marked while the call
+        // runs.
+        if (!arg.type.isInstanceOf(c.sema.span_tmpl) and !arg.type.isInstanceOf(c.sema.const_span_tmpl)) return;
+        const call = tempCallUnder(c, place) orelse return;
+        const call_rec = (try scopeReceiver(c, call)) orelse return;
+        const outer = call_rec.place orelse return;
+        if (!isManagedSlice(c, outer.type) or !elemType(outer).isInstanceOf(c.sema.slice_tmpl)) return;
+        if (!slicePath(c, outer, null) or !liveSlicePath(c, outer)) return;
+        const id = try markSliceBuffer(c, outer, false, false, false, node, .initTemp());
+        if (id != cy.NullId) try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
+        return;
+    }
+    try slice_args.append(c.alloc, .{ .place = place, .node = node, .idx = idx });
+}
+
 /// Marks what the value of a `scope` call borrows (`scopeReceiver`), for the call that takes the value.
-fn markReceiver(c: *cy.Chunk, rec: ScopeReceiver, node: *ast.Node, key: usize, scope_arg: bool) !void {
+fn markReceiver(c: *cy.Chunk, rec: ScopeReceiver, val: *ir.Expr, node: *ast.Node, key: usize, scope_arg: bool) !void {
     // The receiver can itself be read out of another `scope` call (`go(d)[0].span()`).
     if (rec.place) |place| try markPlacesUnder2(c, place, rec.declared, node, key, scope_arg);
     for ([2]?*ir.Expr{ rec.place, rec.target }) |opt_place| {
         const place = opt_place orelse continue;
         try markArg(c, .{ .place = place, .ex = rec.ex, .node = node, .declared = rec.declared }, node, key, scope_arg);
+        // What a `scope` call took from the elements of a span or a slice (`show(pick(cs), ys)`, `g(inner(xs), ys)`) is
+        // marked for the call that takes it (N-230). A span of the elements themselves that builtin slicing made
+        // (`ini(cs[1..])`, `f(xs)`) marks none, as a span local does: the callee can write through it.
+        if ((isMarkedSpan(c, place.type) or isManagedSlice(c, place.type)) and !spanOfElems(c, val, place) and slicePath(c, place, null)) {
+            const id = try markSliceBuffer(c, place, rec.ex, false, false, node, .initTemp());
+            if (id != cy.NullId) try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
+        }
     }
 }
 
@@ -2304,6 +2353,11 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
                 }
             },
             else => {},
+        }
+        // A span local given to a `scope` parameter (`pick(cs)` of `scope cs [&]C`): the result can borrow its elements,
+        // which the call that takes the result marks (`markReceiver`, N-230).
+        if (arg.code == .local and isMarkedSpan(c, arg.type)) {
+            return .{ .place = arg, .target = null, .ex = ex, .node = arg.node, .declared = declared };
         }
         // A `scope` argument passed by value (`self[a..b]` of `scope Span`) points where its borrows point.
         cur = arg;
@@ -3945,7 +3999,8 @@ fn readsGoneLocal(c: *cy.Chunk, expr: *ir.Expr, depth: usize) bool {
 /// local lives.
 fn keptAnchor(place: *ir.Expr) ?*ir.Expr {
     if (findAnchor(place)) |anchor| return anchor;
-    if (!place.type.isManaged()) return null;
+    // A value that holds a case is marked too: a write of another case takes away the payload (N-231).
+    if (!place.type.isBorrowMarked()) return null;
     // Follow fields and the elements of a `[N]T` (`&GV[0].xs`), whose anchor is the vector. Such a path can be read
     // again (`clonePlace`).
     var cur = place;
@@ -4704,8 +4759,9 @@ fn checkHoldOutlives(c: *cy.Chunk, p: AliasPending, made: []const sema.LocalId) 
 }
 
 /// Checks before an assignment to `place` that no call or loop up the stack borrows it. A value that owns memory is
-/// checked, because the assignment frees what the value held. A zero union option is checked too, because `none`
-/// takes away the payload that a borrow can point to. Any other value is not checked.
+/// checked, because the assignment frees what the value held. A value that holds a case in place is checked too, because
+/// another case (`none`) takes away the payload that a borrow can point to (`Type.isBorrowMarked`). Any other value is
+/// not checked.
 pub fn checkWrite(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
     return checkWriteAfter(c, place, node, c.alias_created.items.len);
 }
@@ -4715,9 +4771,9 @@ pub fn checkWrite(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
 /// receiver out (`sema_move.finishGlobalTake`), which uses them while it runs.
 pub fn checkWriteAfter(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, created: usize) !void {
     // A zero union option (`?fn() -> int`) can be borrowed past its unwrap (`&m.cb.?`). Assigning `none` would leave
-    // the borrow pointing at nothing.
-    const nz_option = place.type.kind() == .option and place.type.cast(.option).zero_union;
-    if (!place.type.isManaged() and !nz_option) return;
+    // the borrow pointing at nothing. A write of another case would leave a borrow into the payload (`switch xs[0]: case .f |&x|`) at a payload of
+    // another type (N-229).
+    if (!place.type.isBorrowMarked()) return;
     try checkSliceElemWrite(c, place, null, node);
     // A builtin module writes the elements of a buffer through a raw pointer (`buf[i] = buf[j]` of `reverse`, the
     // `self.ptr[idx] = val` of `Slice.@set_index`). A mark of the buffer (`holdSliceBuffers`) would see that as a
@@ -4729,7 +4785,7 @@ pub fn checkWriteAfter(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, created: 
     markCreatedLaterTo(c, created);
     if (c.ir.seq_pending > 0) try cy.sema_move.seqFlush(c);
     const range = try rangeArgs(c, anchor, node);
-    const what = try sema_lit.semaString(c, placeText(c, node), node);
+    const what = try sema_lit.semaString(c, try writeText(c, place.type, node), node);
     const args = try c.ir.allocArray(*ir.Expr, 3);
     args[0] = range[0];
     args[1] = range[1];
@@ -4754,11 +4810,80 @@ fn rawPointerPlace(place: *ir.Expr) bool {
 }
 
 /// Whether `t` is a `[]T` of managed elements. Copies of a slice share its element buffer (`project_slice_append_aliasing.md`
-/// decision 4), and writing an element frees what a borrow into the old element points to. An element that is not
-/// managed is written in place.
+/// decision 4), and writing an element frees what a borrow into the old element points to. An element that holds a case
+/// in place counts too: writing another case leaves a borrow into the payload at a payload of another type (N-229,
+/// `Type.isBorrowMarked`). Any other element is written in place.
 fn isManagedSlice(c: *cy.Chunk, t: *cy.Type) bool {
     if (!t.isInstanceOf(c.sema.slice_tmpl)) return false;
-    return t.sym().instance.?.params[0].asPtr(*cy.Type).isManaged();
+    return t.sym().instance.?.params[0].asPtr(*cy.Type).isBorrowMarked();
+}
+
+/// A local keeps a borrow into an element of a span that its statement made (`t := &cs[0..][0]`). The span ends with the
+/// statement, so the borrow cannot be marked through it (N-230).
+fn reportTempSpan(c: *cy.Chunk, node: *ast.Node) anyerror {
+    return c.reportErrorFmt("`{}` keeps a borrow into an element of a span that the statement makes, so the element cannot be checked after it. Declare the span as a local first (`ds := cs[0..]`).", &.{v(placeText(c, node))}, node);
+}
+
+/// Whether the place is in the elements of a managed slice or a span whose borrows are marked (`elemOfPlace`). A write
+/// there is checked against the marks at runtime.
+pub fn inMarkedBuffer(c: *cy.Chunk, place: *ir.Expr) !bool {
+    return (try elemOfPlace(c, place)) != null;
+}
+
+/// Whether `expr` is a span of the elements of the slice or span `place` that builtin slicing made from it
+/// (`xs.span()`, `cs[1..]`, `xs` given as `[&]T`), with no element or field on the way. A span inside an element
+/// (`xs[0].kids.span()`) or one that a function of the program returned is not, whatever its type.
+fn spanOfElems(c: *cy.Chunk, expr: *ir.Expr, place: *ir.Expr) bool {
+    if (!expr.type.isInstanceOf(c.sema.span_tmpl) and !expr.type.isInstanceOf(c.sema.const_span_tmpl)) return false;
+    const want = plainRef(place);
+    var cur = expr;
+    // The loop ends: each step goes into a part of the expression.
+    while (true) {
+        cur = plainRef(copiedFrom(c, cur));
+        if (samePath(cur, want)) return true;
+        switch (cur.code) {
+            .address_of => cur = cur.cast(.address_of).expr,
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs == 0 or builtinIndex(c, call.func)) return false;
+                const decl = call.func.decl orelse return false;
+                if (!c.compiler.chunks.items[decl.src()].is_builtin) return false;
+                const t = cur.type;
+                if (!t.isInstanceOf(c.sema.span_tmpl) and !t.isInstanceOf(c.sema.const_span_tmpl) and !isManagedSlice(c, t)) return false;
+                cur = call.args[0];
+            },
+            .local => cur = tempSrc(c, cur) orelse return false,
+            else => return false,
+        }
+    }
+}
+
+/// `place` without a borrow taken and read back (`(&xs).*`).
+fn plainRef(place: *ir.Expr) *ir.Expr {
+    var cur = place;
+    while (cur.code == .deref and cur.cast(.deref).expr.code == .address_of) cur = cur.cast(.deref).expr.cast(.address_of).expr;
+    return cur;
+}
+
+/// A span that a builtin slicing of another span made (`cs[0..]`, also read out of a hidden local of the statement).
+/// No path reaches its elements again, unlike a span that a `scope` call returned (`rs(d).p`, `hh.items()`), whose
+/// receiver is marked.
+fn spanOfSpan(c: *cy.Chunk, slice: *ir.Expr) bool {
+    var cur = slice;
+    if (cur.code == .local) cur = tempSrc(c, cur) orelse return false;
+    if (cur.code != .call or !isMarkedSpan(c, cur.type)) return false;
+    const call = cur.cast(.call);
+    return call.numArgs > 0 and isMarkedSpan(c, call.args[0].type);
+}
+
+/// Whether `t` is a span (`[&]T`, `[&const]T`) of elements that `isManagedSlice` would mark. A span lends the elements of
+/// a slice to a call (`f(xs)` for `cs [&]C`), and a copy of the slice can replace them while a borrow into one is alive
+/// (`switch cs[0]: case .s |&x|`, N-230). A borrow into an element of the span is marked like one of the slice
+/// (`elemOfPlace`), and so is the caller's slice not: the caller does nothing for the call
+/// (`project_case_payload_borrows.md`).
+fn isMarkedSpan(c: *cy.Chunk, t: *cy.Type) bool {
+    if (!t.isInstanceOf(c.sema.span_tmpl) and !t.isInstanceOf(c.sema.const_span_tmpl)) return false;
+    return t.sym().instance.?.params[0].asPtr(*cy.Type).isBorrowMarked();
 }
 
 /// The nearest `[]T` of managed elements whose buffer holds `place` (`xs[0]` of `xs[0][0]`, `h.xs` of
@@ -4786,7 +4911,7 @@ fn elemOfPlace(c: *cy.Chunk, place: *ir.Expr) !?struct { slice: *ir.Expr, index:
                 }
                 const call = inner.cast(.call);
                 const slice = (try sliceOfElem(c, call)) orelse return null;
-                if (isManagedSlice(c, slice.type)) return .{ .slice = slice, .index = if (call.numArgs == 2) call.args[1] else null };
+                if (isManagedSlice(c, slice.type) or isMarkedSpan(c, slice.type)) return .{ .slice = slice, .index = if (call.numArgs == 2) call.args[1] else null };
                 cur = slice;
             },
             else => return null,
@@ -4813,8 +4938,9 @@ fn sliceBufferArgs(c: *cy.Chunk, slice: *ir.Expr, unsubst: bool, node: *ast.Node
     var len_idx: u8 = 0;
     for (fields, 0..) |f, i| {
         const name = f.sym.head.name();
-        if (std.mem.eql(u8, name, "ptr")) ptr_idx = @intCast(i);
-        if (std.mem.eql(u8, name, "_len")) len_idx = @intCast(i);
+        // A slice (`ptr`, `_len`) or a span (`base`, `length`, `isMarkedSpan`).
+        if (std.mem.eql(u8, name, "ptr") or std.mem.eql(u8, name, "base")) ptr_idx = @intCast(i);
+        if (std.mem.eql(u8, name, "_len") or std.mem.eql(u8, name, "length")) len_idx = @intCast(i);
     }
     const elem_t = slice.type.sym().instance.?.params[0].asPtr(*cy.Type);
     const ptr = try c.ir.newExpr(.field, fields[ptr_idx].type, node, .{ .rec = try cloneSlicePath(c, slice, unsubst), .idx = ptr_idx });
@@ -5039,7 +5165,7 @@ pub fn checkSliceIndexWrite(c: *cy.Chunk, slice_: *ir.Expr, index: ?*ir.Expr, no
             range[1] = (try sema_lit.semaConst(c, @max(elemType(slice).size(), 1), c.sema.i64_t, node)).ir;
         }
     }
-    const what = try sema_lit.semaString(c, placeText(c, node), node);
+    const what = try sema_lit.semaString(c, try writeText(c, elemType(slice), node), node);
     const args = try c.ir.allocArray(*ir.Expr, 3);
     args[0] = range[0];
     args[1] = range[1];
@@ -5218,8 +5344,11 @@ fn borrowedSlot(c: *cy.Chunk, slice: *ir.Expr, node: *ast.Node) !?[2]*ir.Expr {
 /// Marks the elements of a managed slice while a loop that borrows them runs (`for xs |&x|`). A write through a copy of
 /// the slice would free the element that the capture points to. Returns the mark of the buffer of `place` itself, under
 /// which no element of it is replaced while the loop runs (`ir.DeclareLocal.elem_mark`), or null.
-pub fn markLoopSlice(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !?sema.LocalId {
+pub fn markLoopSlice(c: *cy.Chunk, place: *ir.Expr, by_value: bool, node: *ast.Node) !?sema.LocalId {
     if (!isManagedSlice(c, place.type)) return null;
+    // A value capture copies an element that is not managed, and only the elements of a managed slice share memory
+    // with it (`project_case_payload_borrows.md`).
+    if (by_value and !elemType(place).isManaged()) return null;
     // For a slice that cannot be read again (`for rows[k - 1] |&r|`), the outer ones that can be are still marked
     // (`rows`).
     var marked: ?sema.LocalId = null;
@@ -5342,14 +5471,27 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
         if (c.alias_return == .plain) continue;
         var cur = place.place;
         var elems = place.elems;
+        // A local span of the elements themselves (`s := xs.span()`) reads them in place, and a borrow into one of them
+        // is marked where it is taken (`isMarkedSpan`). Marking the elements for the span would make a write through
+        // the span itself panic (`s.set(v)`, `project_case_payload_borrows.md`). A span inside an element
+        // (`s := xs[0].span()`) still marks the elements: a write of that element frees what the span reads.
+        if (elems and spanOfElems(c, p.init, cur)) continue;
         while (if (elems) cur else try sliceOfPlace(c, cur)) |slice| {
             elems = false;
             cur = slice;
-            if (!slicePath(c, slice, null)) continue;
+            if (!slicePath(c, slice, null)) {
+                // A span that is not a local (`cs[0..]`) lends the elements of a slice that no other path reaches.
+                if (spanOfSpan(c, slice)) return reportTempSpan(c, place.node);
+                continue;
+            }
             if (!slicePath(c, slice, writes)) {
                 return c.reportErrorFmt("`{}` keeps a borrow into the elements of a list at an index that the same statement changes, so the list cannot be checked after it. Change the index in another statement.", &.{v(placeText(c, place.node))}, place.node);
             }
-            if (!liveSlicePath(c, slice)) continue;
+            if (!liveSlicePath(c, slice)) {
+                // A span that the statement made (`cs[0..]` in a hidden local) ends with it.
+                if (spanOfSpan(c, slice)) return reportTempSpan(c, place.node);
+                continue;
+            }
             if (loopMarksSlice(c, slice, p.target)) continue;
             if (hold_slot != null) {
                 try group.append(c.alloc, .{ .range = try sliceBufferArgs(c, slice, true, place.node), .ex = place.ex, .node = place.node });
@@ -5461,7 +5603,8 @@ fn collectArgSlices(c: *cy.Chunk, arg_: *ir.Expr, ret_t: *cy.Type, out: *std.Arr
 /// Adds to `out` the managed slices in the memory of `place`: `place` itself, or the fields of a struct. A borrow in a
 /// field is followed too. Only slices whose elements can hold a `target_t` are added (`mayHold`).
 fn collectHeldSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, target_t: *cy.Type, out: *std.ArrayListUnmanaged(BorrowedPlace), depth: usize) !void {
-    if (isManagedSlice(c, place.type)) {
+    // A span argument lends the elements of a slice too (`pick(cs)` for `scope cs [&]C`, N-230).
+    if (isManagedSlice(c, place.type) or isMarkedSpan(c, place.type)) {
         const elem_t = place.type.sym().instance.?.params[0].asPtr(*cy.Type);
         if (!mayHold(c, elem_t, target_t, 0)) return;
         return out.append(c.alloc, .{ .place = place, .ex = false, .node = node, .slice = true, .elems = true });

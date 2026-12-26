@@ -166,8 +166,8 @@ Homebrew `soomtong/tap/cyber`). 기록은
   - 먼저 볼 것(N-190은 2026-12-25에 닫음): N-191(기본 resolver의
     스택 넘침, C 호스트), N-189(`%S str` · `%F float` · `%N ?int`의 컴파일러 중단), N-192(`math.mul32` · `clz32`의
     프로세스 중단)
-  - 그다음은 N-193 ~ N-200이다. N-195(Linux `os.num_cpus`)는 그 플랫폼에서 확인한다. N-196(Windows
-    `os.get_env`)은 2026-12-27에 닫았다.
+  - 그다음은 N-193 · N-194, N-197 ~ N-200과 N-235(`error`가 `int` 자리에 조용히 들어감)다. N-195(Linux `os.num_cpus`)와
+    N-196(Windows `os.get_env`)은 2026-12-27에 닫았다.
 - [ ] N-186: `%T type` · `%N int` 오버로드에 실행 시간 값을 넘기면 다음 오버로드로 가지 않는다(`sema_func.evalCtArg`).
 - [ ] N-187: `src/tokenizer.cy`에 N-156의 고침(보간 중괄호 뒤 `after_whitespace` 지우기)을 옮긴다.
 - [ ] N-188: 템플릿 안에서 타입 매개변수를 오버로드된 템플릿에 넘기는 호출이 컴파일 오류다.

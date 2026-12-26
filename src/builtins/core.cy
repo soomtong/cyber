@@ -1580,7 +1580,7 @@ type Slice[T Any]:
     -- Elements stored as byte buffer to override destruction logic.
     -- The buffer starts with the number of initialized elements (see `new_slice_buffer`).
     -- TODO: Should just be managed as a rc pointer.
-    buf     ?^RawBuffer[byte]
+    -buf    ?^RawBuffer[byte]
     ptr     Ptr[T]
     _len    int
 
@@ -5305,7 +5305,7 @@ type Str:
 #[bind]
 type str:
     -- When `buf` is none, the string is a slice of a static string.
-    buf ?^StrBuffer
+    -buf ?^StrBuffer
     ptr Ptr[byte]
 
     --| Contains the byte length and whether the string is ASCII.

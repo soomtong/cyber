@@ -132,7 +132,10 @@ fn run(steps &[]Func[fn(int) -> int]) -> int:
   - 커밋 뒤 보안 리뷰: 포함 규칙은 칸의 payload 안을 빌린 것(`switch xs[0]: case .s |&x|`)을 지키지 못했다. 다른 case가
     칸에 들어와 type confusion이 난다(master에도 있음). payload를 칸 안에 가진 원소 타입은 포함 예외 없이 panic한다.
     `str`과 `Slice`(옵션 필드 `buf`)만 안을 보지 않는다. 처음에 내장 모듈의 구조체를 모두 뺐다가 `Pair[str, C]`가 새는
-    것을 보안 리뷰가 찾았다. 모르는 타입 종류는 payload가 있는 것으로 본다.
+    것을 보안 리뷰가 찾았다. 모르는 타입 종류와 partial vector는 payload가 있는 것으로 본다.
+  - `str` · `Slice`를 빼는 것이 건전하려면 프로그램이 `buf`의 안(`&xs[0].buf.?`)을 빌리지 못해야 한다. 두 타입의 `buf`를
+    비공개(`-buf`)로 바꿨다. Zig 쪽은 필드를 이름으로 찾으므로 영향이 없다.
+  - 리뷰가 찾은 전부터 있던 구멍 둘은 따로 연다: 관리되지 않는 payload 원소(N-229), `[&]T` 인자의 원소 표시(N-230).
   - propagation이 참조를 가진 지역 변수를 사본으로 바꾼 꼴(`d := x.own()`)의 `drop`을 지워 누수가 났다. 이제 한 길에서
     지울 `drop`을 둘 이상 지나면 하지 않는다. 지울 `drop`이 없는 길은 원래 참조가 새던 길이라 허용한다(`[]^T`의
     `is_zero` 분기).

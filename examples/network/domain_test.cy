@@ -73,5 +73,7 @@ test.eq(true, ip_country.Registrations.parse('1.0.0.0 1.0.0.9 jp r') == none)
 test.eq(true, ip_country.Registrations.parse('') == none)
 unsorted := '9.0.0.0 9.0.0.255 KR r\n1.0.1.0 1.0.1.255 JP r\n1.0.0.0 1.0.0.255 JP r'
 test.eq('1.0.0.0 1.0.1.255 JP r\n9.0.0.0 9.0.0.255 KR r', ip_country.Registrations.parse(unsorted).?.text())
+-- A refused file is told in text that cannot move the cursor.
+test.eq('404 Not\\e[2J', ip_country.Refusal{404, 'Not\e[2J'}.text())
 test.eq(true, ip_country.is_fresh(time.hours(1)))
 test.eq(false, ip_country.is_fresh(time.hours(24 * 7)))

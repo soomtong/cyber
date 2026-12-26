@@ -100,6 +100,16 @@ fn (&Registrations) holder(ip net.IpAddr) -> Holder:
         return .special(what)
     return .nobody
 
+-- What came of asking a registry for its file.
+type Delivery enum:
+    case ranges []Range
+    case refused Refusal
+    -- A page that is not a statistics file, such as an error page with status 200.
+    case no_ranges
+    case failed error
+
+type Refusal(status int, reason str)
+
 const MaxAge = time.hours(24 * 7)
 
 fn is_fresh(age time.Duration) -> bool:
@@ -161,6 +171,10 @@ fn (&Holder) text() -> str:
         case .special |what| => what
         case .nobody => 'not given out'
 
+-- The reason comes from the network, so its control characters are shown as escapes.
+fn (&Refusal) text() -> str:
+    return '%{self.status} %{self.reason.escape()}'
+
 -- Disk
 
 fn cache_file(dir str) -> str:
@@ -199,24 +213,36 @@ type Source:
     name str
     url str
 
--- Downloads the files of `sources` at once. A file that is not there, or holds no range, is told and ends in
--- `error.NotFound`.
+-- Downloads the file of `source` and reads its ranges.
+fn fetch(source Source) -> Delivery:
+    res := http.get(source.url, {timeout: Timeout}) !else |err|:
+        return .failed(err)
+    if !res.ok():
+        return .refused({res.status, res.reason})
+    text := res.text() !else |err|:
+        return .failed(err)
+    ranges := parse_stats(source.name, text)
+    return if (ranges.len() == 0) .no_ranges else .ranges(ranges)
+
+-- Downloads the files of `sources` at once, each on a thread that also reads it: they have many thousands of lines. A
+-- file that is not there, or holds no range, is told and ends in `error.NotFound`.
 fn download(sources [&]Source) -> !Registrations:
-    var tasks []Future[http.Error!http.Response] = {}
+    var tasks []Future[Delivery] = {}
     for sources |s|:
-        tasks += spawn http.get(s.url, {timeout: Timeout})
+        tasks += spawn fetch(s)
     all := []Range{}
-    for 0..sources.len() |i|:
-        res := tasks[i].await()!
-        if !res.ok():
-            eprint('%{sources[i].url}: %{res.status} %{res.reason.escape()}')
-            return error.NotFound
-        found := parse_stats(sources[i].name, res.text()!)
-        -- A page that is not a statistics file, such as an error page with status 200.
-        if found.len() == 0:
-            eprint('%{sources[i].url}: no ranges')
-            return error.NotFound
-        all += found
+    for sources |i, s|:
+        switch tasks[i].await():
+            case .ranges |ranges|:
+                all += ranges
+            case .refused |refusal|:
+                eprint('%{s.url}: %{refusal.text()}')
+                return error.NotFound
+            case .no_ranges:
+                eprint('%{s.url}: no ranges')
+                return error.NotFound
+            case .failed |err|:
+                return err
     return Registrations.of(all)
 
 -- The registrations from the cache in `dir`. They are downloaded first when the cache is missing, old or broken, or

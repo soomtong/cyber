@@ -24,6 +24,7 @@ fn Months::of_years(years float) -> Months:
     return Months{int(math.ceil(years * 12))}
 
 const MaxYears = 50
+const MaxTerm = Months{MaxYears * 12}
 
 type Mortgage:
     amount Cents
@@ -69,7 +70,7 @@ fn (&Mortgage) pay_off(payment Cents) -> PayoffError!Schedule:
 fn (&Mortgage) repay(payment Cents) -> PayoffError!Schedule:
     balance, months, last, total := self.amount, Months{0}, Cents{0}, Cents{0}
     while balance > Cents{0}:
-        if !(months < Months{MaxYears * 12}):
+        if !(months < MaxTerm):
             return .TooLong
         interest := self.interest(balance)
         total = total + interest

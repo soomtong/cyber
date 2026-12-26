@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.16-dev 852-4a05f37</span>
+    <span class="version">v0.5.16-dev 865-76a943d</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -1626,6 +1626,12 @@ s := `abc`xyz`
 greet := ```Hello
 World```
 </code></pre>
+<p>A multi-line raw literal suits a sample of text or code that has <code>%{</code> or backslashes in it, which a string literal would read as interpolation and escapes. A string constant can not interpolate, so a constant that holds <code>%{</code> as text is written raw. The line break right after the opening backticks belongs to the text. <code>trim_left()</code> drops it:</p>
+<pre><code class="language-cy">const Sample = ```
+print('total: %{total}')
+```
+src := Sample.trim_left()   --&gt; "print('total: %{total}')\n"
+</code></pre>
 <h3 id="string-literal"><a class="anchor" href="#string-literal" aria-hidden="true" tabindex="-1">#</a>String literal</h3>
 <p>A string literal allows escape sequences and string interpolation.</p>
 <p>Single or double quotes delimit a single line literal:</p>
@@ -1859,6 +1865,12 @@ same_word('Café', 'CAFÉ')   --&gt; true
 <p><code>lines</code> splits a string at <code>\n</code> and <code>\r\n</code> and drops the line breaks. A line break at the end does not start another line, and an empty string has no lines:</p>
 <pre><code class="language-cy">'a\r\nb\n\nc\n'.lines()   --&gt; {'a', 'b', '', 'c'}
 ''.lines().len()          --&gt; 0
+</code></pre>
+<p><code>lines</code> forgets whether the text ended with a line break, and takes <code>\r</code> away. A program that must give the text back as it was, such as a diff, splits at <code>\n</code> itself. A last part of <code>''</code> means that the text ends with a line break (<code>examples/text_diff.cy</code>):</p>
+<pre><code class="language-cy">parts := 'a\r\nb\n'.split('\n')   --&gt; {'a\r', 'b', ''}
+ends_nl := parts.last() == ''
+if ends_nl:
+    _ = parts.pop()
 </code></pre>
 <p><code>pad_left</code> and <code>pad_right</code> add spaces, or a given one-rune <code>fill</code>, until the string has <code>width</code> runes. A longer string is returned as it is:</p>
 <pre><code class="language-cy">'ab'.pad_left(4)         --&gt; '  ab'
@@ -2377,11 +2389,17 @@ also holds (<code>ys := xs</code>, a sub-slice) first copies the buffer, so the 
 Writing an element (<code>xs[0] = v</code>, <code>sort</code>, <code>reverse</code>) does not copy: every value that shares the buffer sees it.</p>
 <p>Replacing an element frees what a borrow into the old one points to, even when the borrow was taken through another
 copy. The compiler checks the borrows of one name. The copies are checked at runtime.</p>
-<p>For the runtime check, the elements that a slice sees are marked while a borrow into them is in use. That is the case
-while a variable keeps a borrow into the elements of a slice whose elements are managed (<code>t := &amp;xs[0][0]</code>), and while a
-<code>for xs |&amp;x|</code> loop runs. Writing an element of a slice that sees marked elements then panics (<code>ys[0] = v</code> of <code>ys := xs</code>,
-<code>v[0] = v</code> of <code>v := xs[0..1]</code>, <code>es[0] = v</code> in a function that got <code>xs</code>). So does passing one to a <code>&amp;&amp;</code> parameter
-(<code>ys[0].reset()</code>):</p>
+<p>For the runtime check, the elements that a slice sees are marked while a borrow into them is in use. This is only done
+for a slice whose elements are managed. The cases are:</p>
+<ul>
+<li>A variable keeps a borrow into the elements (<code>t := &amp;xs[0][0]</code>). This includes a variable of an outer block that an
+inner block assigns (<code>if c: best = &amp;xs[i][0]</code>) and a copy of such a variable (<code>other := best</code>).</li>
+<li>A <code>for xs |x|</code> or <code>for xs |&amp;x|</code> loop runs.</li>
+<li>A call runs that got a borrow into an element as an argument (<code>go(&amp;xs[0][0], xs)</code>).</li>
+</ul>
+<p>Writing an element of a slice that sees marked elements then panics (<code>ys[0] = v</code> of <code>ys := xs</code>, <code>v[0] = v</code> of
+<code>v := xs[0..1]</code>, <code>es[0] = v</code> in a function that got <code>xs</code>). So does a write into a slice that a call or a map returns
+(<code>id(xs)[0] = v</code>, <code>m[key][0] = v</code>), and passing an element to a <code>&amp;&amp;</code> parameter (<code>ys[0].reset()</code>):</p>
 <pre><code class="language-cy">xs := [][]str{{'a', 'b'}, {'c'}}
 t := &amp;xs[0][0]
 v := xs[0..1]
@@ -2389,8 +2407,31 @@ v[0] = {'z'}   --&gt; panic: Cannot change `v[0]` while a local borrows `xs[0][0
 </code></pre>
 <p>A local or a loop that borrows an element holds all the elements that its slice sees. Writing another element of the
 copy panics too, just as writing another element through the same name is a compile error. A <code>&amp;&amp;</code> call panics even when
-the method changes nothing that is managed. Reordering (<code>sort</code>, <code>reverse</code>), resizing (a shared buffer is copied first)
-and replacing the whole variable (<code>xs = {...}</code>) free no element and pass.</p>
+the method changes nothing that is managed. Reordering (<code>sort</code>, <code>reverse</code>), resizing (a shared buffer is copied first,
+so <code>ys.clear()</code>, <code>ys.remove(0)</code> and <code>ys &lt;&lt; v</code> leave the elements of <code>xs</code> alone) and replacing the whole variable
+(<code>xs = {...}</code>) free no element and pass.</p>
+<p>A value capture is marked too, so changing the list that a <code>for</code> loop runs over through another name panics, even
+when the loop only reads the element:</p>
+<pre><code class="language-cy">global G []Func[fn(int) -&gt; int] = {}
+
+fn run(steps &amp;[]Func[fn(int) -&gt; int]) -&gt; int:
+    x := 0
+    for steps |step|:
+        x = step(x)   -- a step that does `G[0] = ...` panics
+    return x
+</code></pre>
+<p>With <code>ys := G</code> and <code>run(&amp;ys)</code>, a step that assigns <code>G[0]</code> panics with 'Cannot change <code>G[0]</code> while a call or a loop up
+the stack borrows <code>steps</code>, ...'. Change the list after the loop, or loop over a copy of the elements.</p>
+<p>A borrow argument marks the element that it borrows while the call runs. The function can write the other elements
+of a copy (<code>v[1] = w</code> in <code>go(&amp;xs[0][0], xs)</code>), but not the borrowed one:</p>
+<pre><code class="language-cy">fn go(s &amp;str, v [][]str):
+    v[0] = {'c'}   --&gt; panic: Cannot change `v[0]` while a call or a loop up the stack borrows `xs[0][0]`, ...
+    print(s)
+
+xs := [][]str{{'a'}, {'b'}}
+go(&amp;xs[0][0], xs)
+</code></pre>
+<p>When there is no mark, the check of a write is one branch.</p>
 <p>A statement that keeps a borrow and changes its index local (<code>t, i = &amp;rows[i][0], 1</code>) is a compile error. Change the
 index in another statement.</p>
 <p>A call that gets a borrow into the elements of a slice together with a <code>&amp;&amp;</code> borrow (<code>show(&amp;ys[1][0], &amp;&amp;xs[1])</code> of
@@ -2402,18 +2443,27 @@ code that could change the list.</p>
 held while the call runs. The function can write another element (<code>self.rows[i + 1] = v</code>). Writing the same element or
 another element of the same inner list (<code>self.grid[0][1] = v</code> while <code>grid[0][0]</code> is held), or borrowing the whole list
 with <code>&amp;&amp;</code> (<code>for self.rows |&amp;&amp;r|:</code>), panics.</p>
+<p>A variable of an outer block that an inner block assigns a borrow keeps its marks in a hidden local of its own block.
+The compiler adds one when a later statement with a block assigns the variable, so the marks last until the borrow
+ends. A variable of an outer block that keeps such a borrow without that hidden local is the compile error '<code>best</code>
+would keep a borrow into the elements of a list after this block ends, but the list is checked only while the block
+runs. Declare a new local in this block for the borrow.' A parameter and a capture (<code>if o |p|:</code>) get the hidden
+local the same way.</p>
+<p>A write to an element of a list that is found through a borrow or a map (<code>pick(&amp;&amp;h).xs[0] = v</code>, <code>m[key][0] += v</code>) is
+checked too. The key, the index and the value are computed first, then the list. A list that cannot be found again
+this way is the compile error 'Cannot change an element of <code>...</code>: the list cannot be found again to check the change
+against the borrows of its copies. Keep the list in a local first (<code>v := ...</code>), then change <code>v[i]</code>.'</p>
 <p>The check does not cover these cases:</p>
 <ul>
-<li>A slice reached through an index that is not a constant or a variable, or through a map key that is not a string
-literal. <code>t := &amp;xs[f()][0][0]</code> and <code>t := &amp;m[key][0][0]</code> mark only the outer slices.</li>
-<li>A write into a slice that a call or a map at such a key returned (<code>id(xs)[0] = v</code>, <code>m[key][0] = v</code>).</li>
-<li>A borrow assigned in an inner block to a variable declared outside it. The mark ends with the block.</li>
-<li>A borrow passed to a call with <code>&amp;</code> while the callee writes through another copy that it got by value, from a global or
-through a reference.</li>
-<li>A call whose earlier argument runs code that could change the path of a later one
-(<code>show(&amp;&amp;xs[link(&amp;&amp;ys, xs)], &amp;ys[1][0])</code>).</li>
+<li>A slice reached through a map key that is not a string literal or a local. <code>t := &amp;m[f()][0][0]</code> marks only the
+outer slices.</li>
+<li>A call whose earlier argument is a call that returns a borrow (<code>show(pick(&amp;&amp;ns), &amp;xs[0][0], xs)</code>). The later
+borrow argument is then not marked. When the code of the earlier argument is only in an index
+(<code>show(&amp;&amp;xs[link(&amp;&amp;ys, xs)], &amp;ys[1][0])</code>), the index is computed first and the later argument is marked.</li>
+<li>A list element changed with <code>+=</code> through a map with a key that is a <code>str</code> local (<code>m[key][0] += {...}</code>).</li>
 <li>A call that gets the outer list and an element of a copy (<code>show(&amp;ys, &amp;&amp;xs[1])</code>), or that passes on a borrow that
 the calling function got itself.</li>
+<li>A callback that a builtin method calls (<code>xs.sort(cmp)</code>) does not mark the elements that it gets.</li>
 </ul>
 <p>The result of a <code>scope</code> call (<code>r := first(&amp;rows)</code> returning <code>&amp;rows[0][0]</code>, <code>for items(&amp;rows) |x|:</code>) marks elements too.
 It marks the elements of the slices that its argument lends, by the types that the result can point into. A slice inside
@@ -3141,6 +3191,20 @@ fn (&amp;&amp;Counter) add(x int):
 c := Counter{n: 0, name: 'c', items: {}, tag: Tag{label: 't'}}
 c.inc()         --&gt; 1
 c.add(5)        --&gt; 3
+</code></pre>
+<p>A type of numbers alone takes <code>&amp;T</code> in every method, also in one that changes it, such as a running mean by Welford's method (<code>examples/col_stats.cy</code>):</p>
+<pre><code class="language-cy">type Moments:
+    n    int = 0
+    mean float = 0.0
+
+fn (&amp;Moments) add(x float):
+    self.n += 1
+    self.mean += (x - self.mean) / float(self.n)
+
+var m Moments = {}
+for {2.0, 4.0, 9.0} |x|:
+    m.add(x)
+print(m.mean)     --&gt; 5.0
 </code></pre>
 <p>A <code>&amp;T</code> receiver that does one of these things is a compile error. Each error has its own message:</p>
 <pre><code class="language-cy">fn (&amp;Counter) push(x int):
@@ -5814,6 +5878,8 @@ for h.xs |x|:
 <li>A borrow argument is recorded while the call runs. Borrow arguments are <code>&amp;</code>, <code>&amp;&amp;</code>, a method receiver and the view that
 <code>print</code> takes.</li>
 <li>The place of a <code>for</code> loop is recorded until the loop ends.</li>
+<li>A list whose elements own memory shares them with its copies, so a loop over a local list and a borrow argument
+into one are recorded too (<a href="#slice-operations" title="">Slice operations</a>).</li>
 <li>The payload that a <code>switch</code> case captures with <code>|&amp;x|</code> is recorded until the last statement of the case that names <code>x</code>.
 Compute what the change needs first (<code>n := x[0]</code>, then <code>h.c = Ch.n(n)</code>). A lambda in the case cannot capture such an
 <code>x</code>.</li>
@@ -6317,6 +6383,12 @@ port := int.parse('80') !else none   -- `?int`
 <p>Like <code>?else</code>, one <code>return</code>, <code>break</code> or <code>continue</code> can follow on the same line without <code>:</code>:</p>
 <pre><code class="language-cy">n := int.parse(s) !else return 0
 data := os.read_file(path) !else |err| return err
+</code></pre>
+<p>An <code>if</code> expression that picks one of two calls with the same result type takes one <code>!else</code> for both. Put the <code>if</code> in parentheses (<code>examples/text_diff.cy</code>):</p>
+<pre><code class="language-cy">fn read(file str) -&gt; str:
+    text := (if (file == '-') os.read_stdin() else os.read_file(file)) !else |err|:
+        panic('%{file}: %{err}')
+    return text
 </code></pre>
 <p>An <code>!else</code> block that gives a value cannot reach its end, since the code after it needs the value. The block must end with <code>return</code>, <code>panic</code>, <code>break</code> or <code>continue</code>.</p>
 <p>A call with no value (<code>!void</code>) on a line of its own is a statement, and there the block may reach its end. The program then goes on after the block, as after a <code>try</code> block. Such a block handles one failure and moves on:</p>
@@ -8800,6 +8872,35 @@ print(toml.encode(&amp;cfg)!)
 <li>For a key or a table defined twice, <code>diag.msg</code> tells where it was defined first, such as '<code>server</code> is already a table defined at line 3.', and <code>diag.line</code> and <code>diag.col</code> are the place of the second definition. Each call clears the <code>Diag</code> it is given.</li>
 <li><code>use toml</code> loads <code>time</code> too: it adds about 3 ms to the start of a script.</li>
 </ul>
+<p>A schema or a configuration reads best in two steps. <code>toml.decode</code> reads the file into types that mirror it, with a string where the file has a name. A function then makes the types that the program works with, where the name has become an enum case and a pattern a compiled <code>regex.Regex</code>. That step reports a mistake in the file before any work starts, and the code after it checks nothing again (<code>examples/csv_check.cy</code>):</p>
+<pre><code class="language-cy">use toml
+
+type Kind enum:
+    case str
+    case int
+
+type ColumnSpec:
+    name str
+    kind str = 'str'
+
+type Column:
+    name str
+    kind Kind
+
+fn column(spec ColumnSpec) -&gt; !Column:
+    kind := switch spec.kind:
+        case 'str' =&gt; Kind.str
+        case 'int' =&gt; Kind.int
+        else       =&gt; return error.UnknownKind
+    return Column{name: spec.name, kind: kind}
+
+type Spec:
+    columns []ColumnSpec
+
+spec := toml.decode(Spec, '[[columns]]\nname = "id"\nkind = "int"\n')!
+print(column(spec.columns[0])!.kind)                       --&gt; Kind.int
+print(column({name: 'x', kind: 'date'}).unwrap_error())    --&gt; error.UnknownKind
+</code></pre>
 <h3 id="binary-data"><a class="anchor" href="#binary-data" aria-hidden="true" tabindex="-1">#</a>Binary data</h3>
 <p>The <code>binary</code> module reads and writes numbers in bytes, as file formats and network protocols store them (Go's <code>encoding/binary</code>, Python's <code>struct</code>, Node's <code>Buffer.readUInt32LE</code>):</p>
 <ul>
@@ -9069,6 +9170,22 @@ fn value(c &amp;peg.Capture) -&gt; int:
 
 m := sum.parse('1+(20+300)+4')!
 print(value(&amp;m.kids[0]))   --&gt; 325
+</code></pre>
+<p>A capture around an optional part is a kid even when the part matched nothing, with the text <code>''</code>. So the parts of a match keep their places, and a function can read them by position:</p>
+<pre><code class="language-cy">use peg
+
+slice := peg.compile("""'[' {:from: %d* :} ':' {:to: %d* :} ']'""")!
+m := slice.parse('[:7]')!
+print(m.len())                  --&gt; 2
+print('[%{m[0]}] [%{m[1]}]')    --&gt; [] [7]
+</code></pre>
+<p>For a language with operators, write one rule for each level of precedence, from the loosest to the tightest, and make each rule a named capture. <code>a or b and c</code> then parses as an <code>or</code> with two kids, and the second is an <code>and</code> with two. An operand without an operator gives a level with one kid, and the function that walks the tree takes such a level as its kid (<code>examples/json_query.cy</code>, a small <code>jq</code>). <code>!w</code> keeps a word operator from matching the start of a longer name, as <code>or</code> in <code>orb</code>:</p>
+<pre><code class="language-">or  &lt;- {:or: and (s 'or' !w s and)* :}
+and &lt;- {:and: cmp (s 'and' !w s cmp)* :}
+w   &lt;- [_%w]
+</code></pre>
+<p>Two choices that start with the same long part read it twice when the first fails, and in a nested filter that doubles the work at each level. Read the shared part once and choose after it: <code>.[f]</code> and <code>.[a:b]</code> are one rule, which has one kid for <code>.[f]</code> and two for <code>.[a:b]</code>:</p>
+<pre><code class="language-">part &lt;- {:part: {:from: pipe? :} s (':' s {:to: pipe? :} s)? ']' :}
 </code></pre>
 <p>When <code>parse</code> fails it returns <code>error.NoMatch</code>. Pass a <code>peg.Diag</code> to see the farthest place that the match reached and what the grammar could have matched there:</p>
 <pre><code class="language-cy">var diag peg.Diag = {}

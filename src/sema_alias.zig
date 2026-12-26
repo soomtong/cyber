@@ -5216,13 +5216,19 @@ fn borrowedSlot(c: *cy.Chunk, slice: *ir.Expr, node: *ast.Node) !?[2]*ir.Expr {
 }
 
 /// Marks the elements of a managed slice while a loop that borrows them runs (`for xs |&x|`). A write through a copy of
-/// the slice would free the element that the capture points to.
-pub fn markLoopSlice(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
-    if (!isManagedSlice(c, place.type)) return;
+/// the slice would free the element that the capture points to. Returns the mark of the buffer of `place` itself, under
+/// which no element of it is replaced while the loop runs (`ir.DeclareLocal.elem_mark`), or null.
+pub fn markLoopSlice(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !?sema.LocalId {
+    if (!isManagedSlice(c, place.type)) return null;
     // For a slice that cannot be read again (`for rows[k - 1] |&r|`), the outer ones that can be are still marked
     // (`rows`).
-    if (slicePath(c, place, null)) _ = try markSliceBuffer(c, place, false, false, false, node, null);
+    var marked: ?sema.LocalId = null;
+    if (slicePath(c, place, null)) {
+        const id = try markSliceBuffer(c, place, false, false, false, node, null);
+        if (id != cy.NullId) marked = id;
+    }
     try markOuterSlices(c, place, node);
+    return marked;
 }
 
 /// Marks the managed slices whose elements hold the slice `place` (`rows` of `for rows[0] |&r|`), for a loop over

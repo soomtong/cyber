@@ -656,14 +656,17 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                 // A place reached through a global or a reference can be changed by another name in the loop.
                 var loop_mark: ?sema.LocalId = null;
                 var slice_marks: [2]sema.LocalId = .{ 0, 0 };
+                // The mark under which no element of the iterated buffer is replaced while the loop runs.
+                var buffer_mark: ?sema.LocalId = null;
                 if (iterable_expr.ir.code == .address_of) {
                     loop_mark = try cy.sema_alias.markLoop(c, iterable_expr.ir.cast(.address_of).expr, iterable_n);
                     // A capture that borrows an element (`for xs |&x|`) points into the buffer that copies of the
                     // slice share. So does the element of a value capture (`for xs |x|`) while the body runs: writing
-                    // an element through a copy of the slice is checked against the mark (N-56).
-                    if (stmt.each != null and (stmt.each.?.type() == .borrow or loop_mark == null)) {
+                    // an element through a copy of the slice is checked against the mark (N-56). The mark of a global
+                    // or a reference (`markLoop`) covers the slice and not its buffer, which another global can share.
+                    if (stmt.each != null) {
                         slice_marks[0] = @intCast(c.varStack.items.len);
-                        try cy.sema_alias.markLoopSlice(c, iterable_expr.ir.cast(.address_of).expr, iterable_n);
+                        buffer_mark = try cy.sema_alias.markLoopSlice(c, iterable_expr.ir.cast(.address_of).expr, iterable_n);
                         slice_marks[1] = @intCast(c.varStack.items.len);
                     }
                 }
@@ -709,6 +712,9 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                     deep_capture: ?[]const u8 = null,
                     /// The name of the capture when it copies an element of a list (`Local.elem_copy`).
                     elem_capture: ?[]const u8 = null,
+                    /// The mark of the buffer of the list whose elements `elem_capture` copies
+                    /// (`ir.DeclareLocal.elem_mark`).
+                    elem_mark: ?sema.LocalId = null,
                     /// The mark of the iterable, when the capture `borrow_capture` borrows an element of it. The capture
                     /// can also copy an element that is a borrow, without this mark.
                     loop_mark: ?sema.LocalId = null,
@@ -745,6 +751,10 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                                     id -= 1;
                                     if (std.mem.eql(u8, c_.varStack.items[id].name(), name)) {
                                         c_.varStack.items[id].elem_copy = true;
+                                        if (data.elem_mark) |m| {
+                                            const decl = c_.varStack.items[id].inner.local.declIrStart.cast(.declare_local);
+                                            decl.elem_mark = c_.varStack.items[m].inner.local.id;
+                                        }
                                         break;
                                     }
                                 }
@@ -905,6 +915,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                         (copies or iterable_init.type.isInstanceOf(c.sema.slice_tmpl) or iterable_init.type.isInstanceOf(c.sema.array_tmpl)))
                     {
                         closure_data.elem_capture = c.nodeString(each_n.?);
+                        if (iterable_init.type.isInstanceOf(c.sema.slice_tmpl)) closure_data.elem_mark = buffer_mark;
                     }
                     _ = try semaIfUnwrapBlock2(c, next, node, each_n, elem_of, S.body, &closure_data, outer, true, @ptrCast(stmt));
                 }

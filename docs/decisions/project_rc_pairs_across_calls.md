@@ -2,7 +2,8 @@
 
 상태: [결정] 2를 골랐다(2026-12-26). 성능 계획 2단계 3번(`docs/specs/2026-12-25-perf-next-plan.md`)이다. 2의 앞 두
 단계(지역 목록의 루프와 borrow 인자 기록, 지역 변수 · 매개변수를 거친 쓰기 검사)를 마쳤고 N-56을 닫았다
-(`project_alias_exclusivity.md` '지역 목록의 루프 · 인자 기록' 절). 루프 원소 사본의 `retain` · `drop` 지우기는 다음 일이다.
+(`project_alias_exclusivity.md` '지역 목록의 루프 · 인자 기록' 절). 루프 원소 사본의 `retain` · `drop` 지우기도 마쳤다
+(아래 '원소 쌍 지우기의 결과' 절, `src/mir_elem.zig`).
 
 ## 물음
 
@@ -108,3 +109,38 @@ fn run(steps &[]Func[fn(int) -> int]) -> int:
 - 호출 인자 꼴(`go(&xs[0][0], xs)`)도 같은 기록으로 닫혔다. 인자가 빌린 원소를 호출 동안 표시하고, 쓰기가 그 표시와
   견준다. 등록부 '빌림의 열린 구멍'의 N-56 재현 여섯이 모두 panic한다.
 - 원소 쓰기가 많은 벤치(`sort/records`, `heap/heap`)는 느려지지 않았다. 숫자는 `project_alias_exclusivity.md`의 같은 절.
+
+## 원소 쌍 지우기의 결과 (2026-12-26)
+
+- 값 캡처 루프는 이제 전역 · 참조 경로도 버퍼를 표시한다. 표시 지역 변수를 캡처에 적고(`ir.DeclareLocal.elem_mark`),
+  `mir_elem.elideElemRetains`가 캡처와 그 사본의 `retain` · `drop`을 지운다. 조건은 `project_mir_opt.md` 8번이다.
+- 명령 수(`-stats`): `call/closure` 7,000만 → 6,200만(−11.4%, `retain` · `release` 800만 → 19), `trait/shapes`
+  6,012만 → 4,812만(−20%). 다른 벤치는 같다.
+- 시간(ReleaseSafe, 다섯 번 번갈아 돈 가장 빠른 실행): `call/closure` 5.32 → 4.68 ms(−12.0%), `trait/shapes` 4.65 →
+  4.06 ms(−12.7%), `struct/particles` 3.89 → 3.58 ms(−7.9%), `for/for` −5.0%. 나머지는 ±1.6% 안이다.
+- 컴파일 CPU 시간: `table_convert` +1.4%, `word_count` +1.2%.
+- 리뷰가 찾아 고친 것:
+  - 버퍼를 나눠 쓰는 더 긴 목록의 순서 바꾸기(`reverse` · `sort`)가 캡처의 원소를 표시 밖 칸으로 옮긴 뒤 그 칸을 바꾸면
+    원소가 풀렸다. 같은 구멍이 master에도 있었다(`t := &xs[0][0]`, 원소 하나를 빌린 인자). 이제 순서 바꾸기는 옮기는
+    원소의 일부만 덮는 표시가 있으면 panic한다(`@borrow_check_reorder`). 모두 덮는 표시는 원소가 그 안에 머물므로
+    통과한다(`memory/slice_share.cy`). 비교 함수가 멈춘 fiber를 깨워 새 표시가 생길 수 있으므로, 원소를 옮기기 직전에
+    한 번 더 검사한다.
+  - `PtrSpan`의 원소 쓰기는 검사가 없었다. 전에는 캡처가 참조를 가져 안전했다. 이제 `Ptr` 쓰기처럼 검사한다.
+  - 사용자 `@copy`가 있는 원소의 `reverse`가 복사한 뒤 옛 원소를 파괴해 원소 안의 빌림이 풀렸다(master에도 있음). 이제
+    관리형 원소는 바이트로 옮긴다(`reverse_moves`, 8 · 16 · 24바이트는 같은 크기의 정수 구조체 값으로). `[]str`의
+    `reverse`는 약 3분의 1 빨라졌다.
+  - 커밋 뒤 보안 리뷰: 포함 규칙은 칸의 payload 안을 빌린 것(`switch xs[0]: case .s |&x|`)을 지키지 못했다. 다른 case가
+    칸에 들어와 type confusion이 난다(master에도 있음). payload를 칸 안에 가진 원소 타입은 포함 예외 없이 panic한다.
+    `str`과 `Slice`(옵션 필드 `buf`)만 안을 보지 않는다. 처음에 내장 모듈의 구조체를 모두 뺐다가 `Pair[str, C]`가 새는
+    것을 보안 리뷰가 찾았다. 모르는 타입 종류와 partial vector는 payload가 있는 것으로 본다.
+  - `str` · `Slice`를 빼는 것이 건전하려면 프로그램이 `buf`의 안(`&xs[0].buf.?`)을 빌리지 못해야 한다. 두 타입의 `buf`를
+    비공개(`-buf`)로 바꿨다. Zig 쪽은 필드를 이름으로 찾으므로 영향이 없다.
+  - 리뷰가 찾은 전부터 있던 구멍 둘은 따로 연다: 관리되지 않는 payload 원소(N-229), `[&]T` 인자의 원소 표시(N-230).
+  - propagation이 참조를 가진 지역 변수를 사본으로 바꾼 꼴(`d := x.own()`)의 `drop`을 지워 누수가 났다. 이제 한 길에서
+    지울 `drop`을 둘 이상 지나면 하지 않는다. 지울 `drop`이 없는 길은 원래 참조가 새던 길이라 허용한다(`[]^T`의
+    `is_zero` 분기).
+- 확인: behavior 시험, 무작위 프로그램 1,500개(Debug)와 6,000개(ReleaseSafe, `own()` · `reverse` · `sort_by_key`
+  포함)를 master와 대조해 실질 차이 0, Fable 리뷰 네 번.
+- 동작 변화: 버퍼를 나눠 쓰는 다른 이름으로 전역 루프의 원소를 바꾸면 panic한다. 원소를 수신자로 받은 메서드가 그
+  목록을 정렬하면 panic한다(수신자가 원소 하나를 빌린다).
+

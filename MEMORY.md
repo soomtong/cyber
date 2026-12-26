@@ -80,7 +80,7 @@
 - [레지스터 레코드 필드](docs/decisions/project_bc_register_fields.md) — 필드를 레지스터로, `and_64` opcode
 - [MIR 최적화 패스](docs/decisions/project_mir_opt.md) — 값 전달 · 다시 읽기 · 분기 잇기. fuel과 panic 순서를 지킨다
 - [VM 빠른 길](docs/decisions/project_vm_fast_calls.md) — trait · 함수 값 호출, 참조 계수, 빌림 표시를 명령으로
-- [다음 성능 계획](docs/specs/2026-12-25-perf-next-plan.md) — JIT 전에 std 기본 연산 → 참조 계수 쌍 지우기 → 컴파일 비용. 느린 벤치는 84 ~ 98%가 std 바이트코드. 1단계 끝(2026-12-25, 네 벤치 0.61배): 네이티브 str 비교 · int.parse · split · join, 슬라이스 grow는 바이트 이동. 2단계 1번 끝: `len()` · `s[i]` · `str_order`가 VM 명령(`gen_intrinsic`), scalar 아닌 인자(`^str`)는 호스트로, panic하는 명령은 `pushFCode`. 2단계 2번 끝(2026-12-26): `mir_pair.elideStrCopies`가 `copy_str` · `dtor_str` 짝을 읽기 · 옮기기 · 힙 읽기 세 규칙으로 지움(네 벤치 명령 0.44배), 남은 쌍은 5번(매개변수 borrow)의 몫
+- [다음 성능 계획](docs/specs/2026-12-25-perf-next-plan.md) — JIT 전에 std 기본 연산 → 참조 계수 쌍 지우기 → 컴파일 비용. 느린 벤치는 84 ~ 98%가 std 바이트코드. 1단계 끝(2026-12-25, 네 벤치 0.61배): 네이티브 str 비교 · int.parse · split · join, 슬라이스 grow는 바이트 이동. 2단계 1번 끝: `len()` · `s[i]` · `str_order`가 VM 명령(`gen_intrinsic`), scalar 아닌 인자(`^str`)는 호스트로, panic하는 명령은 `pushFCode`. 2단계 2번 끝(2026-12-26): `mir_pair.elideStrCopies`가 `copy_str` · `dtor_str` 짝을 읽기 · 옮기기 · 힙 읽기 세 규칙으로 지움(네 벤치 명령 0.44배), 남은 쌍은 5번(매개변수 borrow)의 몫. 2단계 3번 끝(2026-12-26): 값 캡처 루프가 버퍼를 표시하므로 `mir_elem.elideElemRetains`가 원소 사본의 `retain` · `drop`을 지움(closure · shapes −12%), 순서 바꾸기는 일부만 덮는 표시가 있으면 panic(`@borrow_check_reorder`)
 - [미리 컴파일한 바이트코드](docs/decisions/project_precompiled_bytecode.md) — [검토] 시작 시간만 이득, 1순위는 core · std 스냅숏
 
 ## 컬렉션 · 문자열 · 출력 · REPL

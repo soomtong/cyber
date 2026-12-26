@@ -129,7 +129,7 @@
 - [map_str_hash](project_map_str_hash.md) — Map[str] 키 해시를 네이티브로
 - [string_index_simd](project_string_index_simd.md) — 문자열 탐색(`str.index`) SIMD 개선
 - [string_interpolation](project_string_interpolation.md) — 문자열 보간 성능
-- [rc_pairs_across_calls](project_rc_pairs_across_calls.md) [결정] — 참조 계수 쌍을 호출 너머로 지울 조건: 2를 골라 N-56을 루프 · 인자 기록으로 먼저 닫음(2026-12-26), 루프 원소 쌍 지우기는 다음 일
+- [rc_pairs_across_calls](project_rc_pairs_across_calls.md) [결정] — 참조 계수 쌍을 호출 너머로 지울 조건: 2를 골라 N-56을 루프 · 인자 기록으로 먼저 닫음(2026-12-26), 루프 원소 쌍 지우기도 마침(`mir_elem.zig`, closure · shapes −12%)
 - [merge_sort](project_merge_sort.md) — `sort` · `sort_by_key`를 안정 병합 정렬로
 - [precompiled_bytecode](project_precompiled_bytecode.md) — [검토] 미리 컴파일한 바이트코드 · 단일 실행 파일, 나중에 다시 논의
 - [jit_gate](project_jit_gate.md) [검토] — JIT 컴파일러: 구현 전, 준비 단계 계획은 `docs/specs/2026-12-24-jit-plan.md`(MIR 최적화 먼저, 관문 뒤 MIR 입력 JIT). 관문 앞의 다음 일은 `docs/specs/2026-12-25-perf-next-plan.md`(std 기본 연산, 참조 계수 쌍, 컴파일 비용)

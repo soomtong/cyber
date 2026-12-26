@@ -1580,7 +1580,7 @@ type Slice[T Any]:
     -- Elements stored as byte buffer to override destruction logic.
     -- The buffer starts with the number of initialized elements (see `new_slice_buffer`).
     -- TODO: Should just be managed as a rc pointer.
-    buf     ?^RawBuffer[byte]
+    -buf    ?^RawBuffer[byte]
     ptr     Ptr[T]
     _len    int
 
@@ -2618,8 +2618,8 @@ fn (&Span[]) sort():
 fn (&Span[]) sort(less &OpaqueFunc[LessFn[T]]):
     if self.length < 2:
         return
-    buf := as[Ptr[T]] self.base
-    sort_apply(T, buf, sort_order_less(T, buf, self.length, less))
+    buf := self.reorder_buf()
+    self.reorder_apply(sort_order_less(T, buf, self.length, less))
 
 --| Sorts in ascending order of the key that `key` returns for an element: `xs.sort_by_key(|c| c.n)`.
 --| The key type needs a `<` operator. `key` is called once for each element, and elements with the same key
@@ -2630,11 +2630,11 @@ fn (&Span[]) sort_by_key(key &OpaqueFunc[fn(T) -> %K]):
         meta.error('The key type `' + type.name(K) + '` of `sort_by_key` has no `<` operator.')
     if self.length < 2:
         return
-    buf := as[Ptr[T]] self.base
+    buf := self.reorder_buf()
     keys := []K{}
     for 0..self.length |i|:
         keys += key.*(buf[i])
-    sort_apply(T, buf, sort_order(self.length, |a, b| keys[a] < keys[b]))
+    self.reorder_apply(sort_order(self.length, |a, b| keys[a] < keys[b]))
 
 --| Sorts in ascending order of the key that `key` returns for an element, for elements that cannot be copied.
 --| `key` receives a borrow: `fn(&T) -> K`.
@@ -2644,11 +2644,11 @@ fn (&Span[]) sort_by_key(key &OpaqueFunc[fn(&T) -> %K]):
         meta.error('The key type `' + type.name(K) + '` of `sort_by_key` has no `<` operator.')
     if self.length < 2:
         return
-    buf := as[Ptr[T]] self.base
+    buf := self.reorder_buf()
     keys := []K{}
     for 0..self.length |i|:
         keys += key.*(&buf[i])
-    sort_apply(T, buf, sort_order(self.length, |a, b| keys[a] < keys[b]))
+    self.reorder_apply(sort_order(self.length, |a, b| keys[a] < keys[b]))
 
 --| Returns the largest element by `<`, or `none` when the span is empty. Of equal elements, the first is returned.
 #[cond=type.is_copyable(T)]
@@ -2836,10 +2836,10 @@ fn (&Span[]) min_by_key(key &OpaqueFunc[fn(&T) -> %K]) -> ?T:
 
 --| Reverses the order of the elements in place.
 fn (&Span[]) reverse():
-    buf := as[Ptr[T]] self.base
+    buf := self.reorder_buf()
     i := 0
     j := self.length - 1
-    #if type.is_copyable(T):
+    #if type.is_copyable(T) and !type.managed(T) and !type.runs_script(T):
         while i < j:
             tmp := buf[i]
             buf[i] = buf[j]
@@ -2847,10 +2847,10 @@ fn (&Span[]) reverse():
             i += 1
             j -= 1
     #else:
-        while i < j:
-            swap_bytes(as (buf + i), as (buf + j), type.size(T))
-            i += 1
-            j -= 1
+        -- Moves as bytes: an element with a `@copy` of the program must not be copied and destructed while a borrow
+        -- into it is alive.
+        reverse_moves(T, buf, self.length)
+        return
 
 -- Swaps the `n` bytes at `a` and `b`. This moves elements that cannot be copied.
 -fn swap_bytes(a Ptr[byte], b Ptr[byte], n int):
@@ -5305,7 +5305,7 @@ type Str:
 #[bind]
 type str:
     -- When `buf` is none, the string is a slice of a static string.
-    buf ?^StrBuffer
+    -buf ?^StrBuffer
     ptr Ptr[byte]
 
     --| Contains the byte length and whether the string is ASCII.
@@ -6988,7 +6988,7 @@ fn (&PtrSpan[]) span() -> [&]T:
     return as self.*
 
 fn (&PtrSpan[]) @set_index(idx int, val T):
-    self.ptr[idx] = val
+    self.elem_to_set(idx).* = val
 
 fn (&PtrSpan[]) to_bytes() -> PtrSpan[byte]:
     return (as[Ptr[byte]] self.ptr)[0..self.length * type.size(T)]
@@ -7062,7 +7062,7 @@ fn (&PtrSpan[]) set(o Self):
 fn (&PtrSpan[]) set(val T):
     #if type.managed(T):
         for 0..self.length |i|:
-            self.ptr[i] = val
+            self.set_elem(i, val)
     #else:
         @memset(as self.ptr, as *val, type.size(T), self.length)
 
@@ -7070,7 +7070,7 @@ fn (&PtrSpan[]) set_backwards(o Self):
     if o.length != self.length:
         panic('The lengths differ.')
     for self.length-1..>=0 |i|:
-        self.ptr[i] = o[i]
+        self.set_elem(i, o[i])
 
 -- --| Returns a slice with ends trimmed from `delims`. `mode` can be @left, @right, or @ends.
 -- #[bind] fn PtrSpan[].trim(self, mode symbol, delims PtrSpan[T]) PtrSpan[T]
@@ -8011,3 +8011,79 @@ fn @fiber_sleep(ns int):
 -fn @taken_check(n int, what str):
     if n != 0:
         panic("Cannot change `%{what}` while a call up the stack borrows it, because the change would be lost. Change it after that call ends.")
+
+#[bind] fn @borrow_check_reorder(addr int, size int, what str, elem int)
+
+-- The elements of a span that `reverse` or `sort` reorders. For two or more elements, it panics when a call, a loop
+-- or a local borrows some of the elements but not all of them. The reorder could move a borrowed element to a slot
+-- that the borrow does not mark, where a change would free it. A value capture loop holds its element without a
+-- reference of its own (`mir_elem.zig`).
+-fn (&Span[]) reorder_buf() -> Ptr[T]:
+    #if type.managed(T):
+        if self.length > 1:
+            @borrow_check_reorder(@unsafeCast(int, self.base), self.length * type.size(T), 'the order of the elements', type.id(T))
+    return as[Ptr[T]] self.base
+
+-- Reorders the elements by `order`, which the callbacks of `sort` computed. It checks the borrows again, because a
+-- callback can resume a fiber that stops inside a loop over the elements.
+-fn (&Span[]) reorder_apply(order []int):
+    sort_apply(T, self.reorder_buf(), order)
+
+-- The element `idx` that a write of `PtrSpan` replaces. A managed element is checked against the borrows, as a write
+-- through a `Ptr` is: a value capture loop holds its element without a reference of its own (`mir_elem.zig`).
+-fn (&PtrSpan[]) elem_to_set(idx int) -> Ptr[T]:
+    #if type.managed(T):
+        @borrow_check(@unsafeCast(int, self.ptr + idx), type.size(T), 'a PtrSpan element')
+    return self.ptr + idx
+
+-- Writes `val` to the element `idx`. The value is copied, which can run a `@copy` of the program, before the check of
+-- `elem_to_set`.
+-fn (&PtrSpan[]) set_elem(idx int, val T):
+    self.elem_to_set(idx).* = val
+
+-- Reverses `n` elements at `buf` by swapping their bytes. This moves them: no `@copy` or `@deinit` runs, so a
+-- managed element that a borrow holds stays alive (`Span.reverse`). Elements of 8, 16 or 24 bytes are swapped as
+-- values of a plain type of that size.
+-fn reverse_moves(%T type, buf Ptr[T], n int):
+    #if type.size(T) == 8:
+        reverse_plain(int, as buf, n)
+    #else:
+        #if type.size(T) == 16:
+            reverse_plain(Words2_, as buf, n)
+        #else:
+            #if type.size(T) == 24:
+                reverse_plain(Words3_, as buf, n)
+            #else:
+                i := 0
+                j := n - 1
+                while i < j:
+                    #if type.size(T) % 8 == 0:
+                        a := as[Ptr[int]] (buf + i)
+                        b := as[Ptr[int]] (buf + j)
+                        for 0..type.size(T) / 8 |k|:
+                            tmp := a[k]
+                            a[k] = b[k]
+                            b[k] = tmp
+                    #else:
+                        swap_bytes(as (buf + i), as (buf + j), type.size(T))
+                    i += 1
+                    j -= 1
+
+-fn reverse_plain(%T type, buf Ptr[T], n int):
+    i := 0
+    j := n - 1
+    while i < j:
+        tmp := buf[i]
+        buf[i] = buf[j]
+        buf[j] = tmp
+        i += 1
+        j -= 1
+
+-type Words2_:
+    a int
+    b int
+
+-type Words3_:
+    a int
+    b int
+    c int

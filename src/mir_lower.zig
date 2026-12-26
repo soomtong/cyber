@@ -308,6 +308,7 @@ const Lowerer = struct {
                     .type = data.decl_t,
                     .kind = .user,
                     .flags = .{ .seq = data.seq },
+                    .elem_mark = if (data.elem_mark == cy.NullU8) mir.no_local else try self.irLocal(data.elem_mark),
                     .name = data.name(),
                     .node = node,
                 });

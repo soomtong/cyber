@@ -1,7 +1,7 @@
 # MIR 최적화 패스: 무엇을 하고 무엇을 하지 않는가 (2026-12-25)
 
 상태: 구현됨. JIT 계획(`docs/specs/2026-12-24-jit-plan.md`) 2단계다. 코드는 `src/mir_flow.zig`(블록 정리),
-`src/mir_prop.zig`(값 전달), `src/mir_load.zig`(다시 읽기), `src/mir_pair.zig`(문자열 복사 짝), 순서는 `src/mir_bc.zig`의 `optimize`에 있다.
+`src/mir_prop.zig`(값 전달), `src/mir_load.zig`(다시 읽기), `src/mir_pair.zig`(문자열 복사 짝), `src/mir_elem.zig`(루프 원소 사본 짝), 순서는 `src/mir_bc.zig`의 `optimize`에 있다.
 
 ## 하는 일
 
@@ -32,7 +32,21 @@
    돌아오면 하지 않는다. 짝이 겹치지 않게 한 라운드에 지역 변수 하나는 한 번만 쓴다. 겹쳐서 미룬 후보나 실패한 힙 읽기가
    있을 때만 다음 라운드를 돈다(8라운드까지). 시험은 `memory/str_copy_elide.cy`다.
 7. `mir_prop.removeDead`: 아무도 읽지 않는 대입과 지역 변수를 지운다.
-8. `mir_flow.exitsLast`: 루프의 출구를 루프 본문 뒤로 보낸다.
+8. `mir_elem.elideElemRetains`(2026-12-26, 성능 계획 2단계 3번): 값 캡처 루프(`for xs |x|`)의 원소 사본에서 `retain`과
+   그 `drop`들을 지운다. sema가 루프 동안 버퍼를 표시하고 그 표시의 지역 변수를 캡처에 적는다(`Local.elem_mark`).
+   표시가 원소 쓰기를 막으므로 원소는 표시가 끝날 때까지 풀리지 않는다. 조건은 다음과 같다.
+   - 표시가 기록하는 표시다(`check_only`로 줄지 않았다).
+   - 캡처에서 출처 사슬(`copy` · `move` · `bitcast` · 필드)을 거슬러 `copy q.*` 힙 읽기까지 간다. 고리는 한 번만 쓰이는
+     본문의 지역 변수이고, 뿌리의 `retain`은 하나이며 같은 블록에서 읽기 뒤에 있다.
+   - 사본은 읽기(비교 · 읽기 intrinsic), 호출되는 함수, 공유 빌림 인자로만 쓰인다. `move`나 값 인자로 넘기거나 저장하면
+     하지 않는다.
+   - 표시가 끝나는 자리마다 사본이 살아 있지 않다.
+   - `retain`에서 나가는 어떤 길도 지울 `drop`을 둘 이상 지나지 않는다. propagation이 다른 참조를 가진 지역 변수를 사본으로
+     바꾼 꼴(`d := x.own()`)은 한 길에 `drop`이 둘이라 걸러진다. 지울 `drop`이 없는 길은 원래 참조가 새던 길이다(none일 수
+     없는 `?^T`의 `is_zero` 분기). 참조를 가져가는 사용은 사본에 허용하지 않기 때문이다.
+   `removeDead` 뒤에 돈다. 그 전에는 사본의 쓰기가 둘(`undef`를 옮기는 쓰기)이다. 바뀌면 `mir_flow.sweep`과 `simplify`,
+   `removeDead`를 다시 돈다. 제너레이터 본문은 건너뛴다. 시험은 `memory/elem_retain_elide.cy`다.
+9. `mir_flow.exitsLast`: 루프의 출구를 루프 본문 뒤로 보낸다.
 
 ## 지키는 것
 
@@ -61,7 +75,8 @@
 작업 목록에는 상한이 있다. 아는 비교(`Less`)와 값(`Fact`)은 블록마다 32개까지만 들고 다닌다. 상한이 없으면
 `if x >= k: return`이 길게 이어진 함수에서 메모리가 가지 수의 제곱으로 늘었다(6,000가지에 3 GB).
 
-문자열 복사 짝(6)은 `table_convert` 컴파일에 3.1%, `word_count`에 1.7%를 더한다. 짝을 지운 라운드마다 다음 라운드를
+문자열 복사 짝(6)은 `table_convert` 컴파일에 3.1%, `word_count`에 1.7%를 더한다. 루프 원소 사본 짝(8)은 `table_convert`에
+1.4%, `word_count`에 1.2%를 더한다(실행 명령 수로는 0.35%, 0.57%). 짝을 지운 라운드마다 다음 라운드를
 돌면 5.5%였다.
 
 다시 읽기(5)는 여기에 0.6 ~ 4.9%를 더한다. 대부분은 두 번째 `propagate`다. 루프가 없는 함수에서 건너뛰면 1.5%쯤

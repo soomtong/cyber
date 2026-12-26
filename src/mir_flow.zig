@@ -217,7 +217,7 @@ pub fn exitsLast(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void {
 }
 
 /// Empties the blocks that the entry does not reach.
-fn sweep(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void {
+pub fn sweep(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void {
     const blocks = body.blocks.items;
     try l.reached.resize(alloc, blocks.len);
     const reached = l.reached.items;

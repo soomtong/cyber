@@ -119,6 +119,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@borrow_dup",    zErrFunc(borrow_dup)},
     .{"@dyn_size",      zErrFunc(dyn_size)},
     .{"@borrow_check",  zErrFunc(borrow_check)},
+    .{"@borrow_check_reorder", zErrFunc(borrow_check_reorder)},
     .{"@borrow_overlap", zErrFunc(borrow_overlap)},
     .{"@global_end",    zErrFunc(global_end)},
     .{"@unsafeCast",    zErrBuiltinFunc(unsafeCast, null)},
@@ -1636,10 +1637,55 @@ pub fn borrow_check(t: *cy.Thread) anyerror!C.Ret {
     return borrowCheck(t, addr, size, what);
 }
 
+/// Panics when the elements at `addr`, which `reverse` or `sort` reorders, overlap a borrowed place that does not hold
+/// all of them. Elements then stay inside each borrowed place that holds all of them, where a change is checked.
+/// An element type `elem` with a payload in place (a choice, an option, a result) panics for any overlap: a borrow
+/// into the payload of a slot (`switch xs[0]: case .s |&x|`) would then see the payload of another case.
+pub fn borrow_check_reorder(t: *cy.Thread) anyerror!C.Ret {
+    _ = t.ret(void);
+    const addr: usize = @truncate(@as(u64, @bitCast(t.param(i64))));
+    const size: usize = @truncate(@as(u64, @bitCast(t.param(i64))));
+    const str = t.param(cy.heap.Str);
+    const elem_id: cy.TypeId = @intCast(t.param(i64));
+    const what = borrowWhat(t, &str);
+    const within_ok = !holdsPayloadInPlace(t.heap.sema, t.heap.getType(elem_id), 0);
+    return borrowCheck2(t, addr, size, what, within_ok);
+}
+
+/// Whether a value of `type_` holds a payload of a case in place: a choice, an option, a result, a C union, a trait
+/// value or a partial vector, also as a field of a struct or an element of a fixed-size array. A kind that is not known
+/// to hold none counts as holding one. `str` and `Slice` are left out: their option field (`buf`) is not borrowed by a
+/// program, and the elements of a `Slice` are behind a pointer.
+fn holdsPayloadInPlace(s: *cy.Sema, type_: *cy.Type, depth: u32) bool {
+    if (depth > 64) return true;
+    switch (type_.kind()) {
+        .choice, .option, .result, .c_union, .dyn_trait => return true,
+        .struct_t => {
+            if (type_ == s.str_t or type_.isInstanceOf(s.slice_tmpl)) return false;
+            for (type_.cast(.struct_t).fields()) |f| {
+                if (holdsPayloadInPlace(s, f.type, depth + 1)) return true;
+            }
+            return false;
+        },
+        .vector => return holdsPayloadInPlace(s, type_.cast(.vector).elem_t, depth + 1),
+        // Which elements are alive depends on the length in the slot.
+        .partial_vector => return true,
+        .null, .bool, .int, .raw, .float, .enum_t, .func_ptr, .func, .func_sym, .pointer, .borrow, .ex_borrow,
+        .ref_trait, .borrow_trait, .eval_ref, .eval_int, .void, .never => return false,
+        .generic_trait, .bare, .generic, .generic_vector, .c_variadic => return true,
+    }
+}
+
 /// `borrow_check`, also for `BORROW_CHECK` of `vm.c`.
 pub fn borrowCheck(t: *cy.Thread, addr: usize, size: usize, what: []const u8) C.Ret {
+    return borrowCheck2(t, addr, size, what, false);
+}
+
+/// `within_ok`: a mark that holds all of the place passes (`borrow_check_reorder`).
+fn borrowCheck2(t: *cy.Thread, addr: usize, size: usize, what: []const u8, within_ok: bool) C.Ret {
     for (t.borrowMarks()) |m| {
         if (!borrowOverlap(m, addr, size)) continue;
+        if (within_ok and m.addr <= addr and addr + size <= m.addr + m.size) continue;
         if (m.entry and !mapScans(t)) continue;
         const m_what = m.what();
         if (m.local) {

@@ -209,8 +209,9 @@ test "ARC in loops." {
         \\  test.eq(2, meta.trace_releases())
         \\  for a |ref|:
         \\    b := ref.*
-        \\-- Returning a local moves it, and so does the capture of the loop. Each element is retained once.
-        \\test.eq(7, meta.trace_retains())
-        \\test.eq(7, meta.trace_releases())
+        \\-- The loop marks the buffer of the list, so the capture holds each element without a reference of its own
+        \\-- (`mir_elem.zig`).
+        \\test.eq(5, meta.trace_retains())
+        \\test.eq(5, meta.trace_releases())
     );
 }

@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.16-dev 868-6deed4e</span>
+    <span class="version">v0.5.16-dev 871-418f4fa</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -2435,7 +2435,11 @@ _ = xs.pop()     -- `xs` sees the first two elements of the buffer of `all`
 t := &amp;xs[0][0]
 all.reverse()    --&gt; panic: Cannot change `the order of the elements` while a local borrows `xs[0][0]`, ...
 </code></pre>
-<p>A call that borrows one element marks only that element, so a method of an element that sorts its own list
+<p>When the element type holds a payload in place (an <code>enum</code> with payloads, an option, a result or a trait value, also as
+a field, as in <code>Pair[str, C]</code>), a
+reorder panics while any borrow holds its elements: a borrow capture such as <code>switch xs[0]: case .s |&amp;x|</code> points into the
+payload of a slot, and another case could move into the slot.
+A call that borrows one element marks only that element, so a method of an element that sorts its own list
 (<code>h.ps[0].rank(h.ps)</code> with <code>all.sort(...)</code> inside) panics the same way. A write through a <code>PtrSpan</code> (<code>p[0..3][1] = v</code>
 for <code>p := *ys[0]</code>) is checked like a write through a <code>Ptr</code>. <code>reverse</code> moves managed elements and elements with a <code>@copy</code> as bytes
 and calls no <code>@copy</code> or <code>@deinit</code>, so a borrow into an element stays valid.</p>

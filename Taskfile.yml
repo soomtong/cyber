@@ -141,6 +141,11 @@ tasks:
       - task: zig:build
         vars: { STEP: behavior-test, OPT: '{{.OPT}}', TARGET: '{{.TARGET}}', FILTER: '{{.FILTER}}', CLI_ARGS: '{{.CLI_ARGS}}' }
 
+  test:examples:
+    desc: 'Compare the domain examples (examples/<category>/) with the originals beside them and run their domain tests. Needs zig-out/bin/cyber. `-- money/tax` filters.'
+    cmds:
+      - python3 src/tools/check_domain_examples.py {{.CLI_ARGS}}
+
   test:lib:
     desc: 'Run the lib unit tests.'
     cmds:

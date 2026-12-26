@@ -62,6 +62,7 @@ VM 하나다(C · LLVM · JIT 없음, `docs/decisions/project_direction.md`). Zi
 - 새 결정은 `docs/decisions/project_<주제>.md`로 쓰고 `decisions/INDEX.md`에 한 줄을 더한다
 - 1.0 전이라 깨지는 변경을 허용한다. 구멍은 경고 단계 없이 바로 오류로
 - 예제에서 마찰이 나면 우회하지 말고 spec · std를 고친다
+- 예제의 구역과 코드 취향은 `examples/CLAUDE.md`를 따른다
 - 새 표준 모듈은 Rust · Zig · Nim · Python을 비교한 뒤 구현한다
 - 구현 하나마다 서브에이전트 코드 리뷰를 받고 반영한다
 - 사용자 영향 변경은 tars-agent 프롬프트 · 스펙 문서와 cyber.nvim(tree-sitter 문법은 `exts/tree-sitter`)에도 반영한다

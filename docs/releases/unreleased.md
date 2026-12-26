@@ -292,3 +292,9 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
   `-hist=` 히스토그램(Sturges 규칙, 터미널 너비, 1/8 블록). Python `statistics`와 무작위 표 300개를 대조했다. 파일도
   옵션도 없고 stdin이 터미널이면 데모를 보인다. 매뉴얼 "Choosing a receiver"에 수만 가진 타입은 바꾸는 메서드도 `&T`라는
   예를 더했다.
+
+## 도메인 예제
+
+- 예제 17개의 도메인 버전을 `examples/money` · `records` · `measure` · `files` · `network` · `data`에 더했다. 원본은
+  그대로다. 규칙은 타입과 순수한 함수로 쓰고, 화면 · 디스크 · 네트워크 · 시계는 파일의 끝에서만 쓴다. `task test:examples`가
+  원본과 같은 입력으로 돌려 출력 · 종료 코드 · 남긴 파일을 대조한다(`docs/decisions/project_domain_examples.md`).

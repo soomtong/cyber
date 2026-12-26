@@ -2396,6 +2396,30 @@ test "Compile." {
     try compileCase("../examples/json_query.cy");
     try compileCase("../examples/csv_check.cy");
     try compileCase("../examples/col_stats.cy");
+    // The domain versions. `task test:examples` compares what they do with the originals.
+    try compileCase("../examples/data/domain_test.cy");
+    try compileCase("../examples/data/log_stats.cy");
+    try compileCase("../examples/files/bulk_rename.cy");
+    try compileCase("../examples/files/copy_tree.cy");
+    try compileCase("../examples/files/domain_test.cy");
+    try compileCase("../examples/files/dup_finder.cy");
+    try compileCase("../examples/measure/alarm.cy");
+    try compileCase("../examples/measure/distance.cy");
+    try compileCase("../examples/measure/domain_test.cy");
+    try compileCase("../examples/measure/units.cy");
+    try compileCase("../examples/money/account.cy");
+    try compileCase("../examples/money/card_check.cy");
+    try compileCase("../examples/money/change.cy");
+    try compileCase("../examples/money/domain_test.cy");
+    try compileCase("../examples/money/mortgage.cy");
+    try compileCase("../examples/money/tax.cy");
+    try compileCase("../examples/money/vending_machine.cy");
+    try compileCase("../examples/network/domain_test.cy");
+    try compileCase("../examples/network/port_scanner.cy");
+    try compileCase("../examples/network/site_checker.cy");
+    try compileCase("../examples/network/whois.cy");
+    try compileCase("../examples/records/domain_test.cy");
+    try compileCase("../examples/records/library.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

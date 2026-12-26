@@ -98,6 +98,7 @@ The directories below hold second versions of some of the examples above. They d
 | money | [change.cy](money/change.cy) ([original](change.cy)) | `settle` ends in change or in what is short. |
 | money | [card_check.cy](money/card_check.cy) ([original](card_check.cy)) | A `CardNumber` is private, so only `CardNumber.parse` makes one. |
 | records | [library.cy](records/library.cy) ([original](library.cy)) | A log line is a `Request`, and the library answers with a `Receipt` or a `LoanError`. |
+| records | [family_tree.cy](records/family_tree.cy) ([original](family_tree.cy)) | A `Kinship` is worked out from generations, and the word for it is chosen later. |
 | measure | [units.cy](measure/units.cy) ([original](units.cy)) | A `Quantity` goes to another unit, or fails with `OtherDimension` or `BelowAbsoluteZero`. |
 | measure | [distance.cy](measure/distance.cy) ([original](distance.cy)) | A `Point` is on the Earth, and a `Journey` that stays has no heading. |
 | measure | [alarm.cy](measure/alarm.cy) ([original](alarm.cy)) | How long to wait is worked out from a time that is an argument, so it is tested without a clock. |
@@ -107,4 +108,9 @@ The directories below hold second versions of some of the examples above. They d
 | network | [site_checker.cy](network/site_checker.cy) ([original](site_checker.cy)) | `health` judges an `Answer`: up, slow or down. |
 | network | [port_scanner.cy](network/port_scanner.cy) ([original](port_scanner.cy)) | A `State` holds what goes with it, and `judge` says what a failed connection means. |
 | network | [whois.cy](network/whois.cy) ([original](whois.cy)) | A `Trail` decides whether to follow a referral. |
+| network | [ip_country.cy](network/ip_country.cy) ([original](ip_country.cy)) | `Registrations` are always sorted and joined, so the search can rely on it. Each thread reads its file and returns a `Delivery`. |
 | data | [log_stats.cy](data/log_stats.cy) ([original](log_stats.cy)) | `Traffic` adds up `Request` values, wherever the lines come from. |
+| data | [csv_check.cy](data/csv_check.cy) ([original](csv_check.cy)) | A `Kind` holds only the checks that make sense for it, and a cell breaks one with a `Fault`. |
+| data | [col_stats.cy](data/col_stats.cy) ([original](col_stats.cy)) | A `Sample` gives a `Summary` or a `Histogram`, and what is not known is `none`. |
+| data | [table_join.cy](data/table_join.cy) ([original](table_join.cy)) | Columns are looked up first, so `join` cannot fail, and a `Sum` is exact or refused. |
+| data | [table_convert.cy](data/table_convert.cy) ([original](table_convert.cy)) | Every `Format` is read into one `Table` and written from it. |

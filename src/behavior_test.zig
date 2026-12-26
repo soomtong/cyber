@@ -2424,8 +2424,12 @@ test "Compile." {
     try compileCase("../examples/csv_check.cy");
     try compileCase("../examples/col_stats.cy");
     // The domain versions. `task test:examples` compares what they do with the originals.
+    try compileCase("../examples/data/col_stats.cy");
+    try compileCase("../examples/data/csv_check.cy");
     try compileCase("../examples/data/domain_test.cy");
     try compileCase("../examples/data/log_stats.cy");
+    try compileCase("../examples/data/table_convert.cy");
+    try compileCase("../examples/data/table_join.cy");
     try compileCase("../examples/files/bulk_rename.cy");
     try compileCase("../examples/files/copy_tree.cy");
     try compileCase("../examples/files/domain_test.cy");
@@ -2442,10 +2446,12 @@ test "Compile." {
     try compileCase("../examples/money/tax.cy");
     try compileCase("../examples/money/vending_machine.cy");
     try compileCase("../examples/network/domain_test.cy");
+    try compileCase("../examples/network/ip_country.cy");
     try compileCase("../examples/network/port_scanner.cy");
     try compileCase("../examples/network/site_checker.cy");
     try compileCase("../examples/network/whois.cy");
     try compileCase("../examples/records/domain_test.cy");
+    try compileCase("../examples/records/family_tree.cy");
     try compileCase("../examples/records/library.cy");
 
     // tools.

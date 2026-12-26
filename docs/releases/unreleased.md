@@ -337,3 +337,8 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
 - 예제 17개의 도메인 버전을 `examples/money` · `records` · `measure` · `files` · `network` · `data`에 더했다. 원본은
   그대로다. 규칙은 타입과 순수한 함수로 쓰고, 화면 · 디스크 · 네트워크 · 시계는 파일의 끝에서만 쓴다. `task test:examples`가
   원본과 같은 입력으로 돌려 출력 · 종료 코드 · 남긴 파일을 대조한다(`docs/decisions/project_domain_examples.md`).
+- 6개를 더했다: `data/csv_check` · `col_stats` · `table_join` · `table_convert`, `records/family_tree`, `network/ip_country`.
+- `examples/csv_check.cy`가 `int`와 `float` 열에서도 `pattern`과 `one_of`를 검사한다. 전에는 범위만 보고 넘어가서
+  `one_of = ["1", "2"]`인 열의 7을 받아들였다.
+- 매뉴얼에 "Structuring a script" 절을 더했다. 규칙과 입출력을 나누는 순서, 규칙을 담는 타입, 값으로 돌려주는 실패,
+  정하기와 실행의 분리를 짧은 예로 적었다.

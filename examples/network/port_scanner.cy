@@ -16,7 +16,8 @@ use time
 
 -- Domain
 
--- A TCP port, from 1 to 65535. Private: `Port.of` turns away the other numbers.
+-- A TCP port, from 1 to 65535. Private: `Port.of` turns away the other numbers. The table of
+-- services and a range between two checked ports are known to be right and do without it.
 type Port(-int):
     with Ops[`<`]
 
@@ -54,18 +55,19 @@ fn deal(ports []Port, hands int) -> [][]Port:
     return shares
 
 type Service:
-    port int
+    port Port
     name str
 
 const Services = [10]Service{
-    {port: 21, name: 'ftp'}, {port: 22, name: 'ssh'}, {port: 23, name: 'telnet'}, {port: 25, name: 'smtp'},
-    {port: 53, name: 'dns'}, {port: 80, name: 'http'}, {port: 110, name: 'pop3'}, {port: 143, name: 'imap'},
-    {port: 443, name: 'https'}, {port: 3306, name: 'mysql'},
+    {port: Port{21}, name: 'ftp'}, {port: Port{22}, name: 'ssh'}, {port: Port{23}, name: 'telnet'},
+    {port: Port{25}, name: 'smtp'}, {port: Port{53}, name: 'dns'}, {port: Port{80}, name: 'http'},
+    {port: Port{110}, name: 'pop3'}, {port: Port{143}, name: 'imap'}, {port: Port{443}, name: 'https'},
+    {port: Port{3306}, name: 'mysql'},
 }
 
 fn (Port) service() -> ?str:
     for Services |s|:
-        if s.port == self.0:
+        if s.port == self:
             return s.name
     return none
 

@@ -19,7 +19,7 @@ type MemberId(str)
 type BookId(str)
 
 const LoanDays = 14
-const FinePerDay = 25
+const FinePerDay = Cents{25}
 const MaxLoans = 3
 
 type Book:
@@ -67,7 +67,7 @@ type Receipt enum:
     case renewed time.Date
 
 fn fine(days_late int) -> Cents:
-    return Cents{days_late * FinePerDay}
+    return Cents{days_late * FinePerDay.0}
 
 fn (&Loan) days_late(day time.Date) -> int:
     return max(0, day - self.due)

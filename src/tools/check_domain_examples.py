@@ -7,10 +7,12 @@ code, stdout, stderr and, for the examples that change files, the tree that they
 
     src/tools/check_domain_examples.py [--cyber zig-out/bin/cyber] [filter]
 """
-import argparse, concurrent.futures, os, pathlib, re, stat, subprocess, sys, tempfile
+import argparse, concurrent.futures, os, pathlib, re, stat, subprocess, sys, tempfile, time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / 'examples'
+# As the input of a case: stdin is a terminal where nobody types.
+TERMINAL = None
 
 
 def state_of(path):
@@ -33,8 +35,15 @@ def run(cyber, script, args, stdin, tree, merged=False):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
             os.utime(path, (mtime, mtime))
-        p = subprocess.run([cyber, script, *args], input=stdin.encode(), stdout=subprocess.PIPE,
+        # The directory is also the home, so that an example finds its cache there and not the one of the user.
+        env = {k: v for k, v in os.environ.items() if k != 'XDG_CACHE_HOME'} | {
+            'HOME': str(cwd), 'LOCALAPPDATA': str(cwd / '.cache')}
+        terminal = os.openpty() if stdin is TERMINAL else ()
+        given = {'stdin': terminal[1]} if terminal else {'input': stdin.encode()}
+        p = subprocess.run([cyber, script, *args], env=env, **given, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT if merged else subprocess.PIPE, cwd=cwd, timeout=50)
+        for fd in terminal:
+            os.close(fd)
         left = {}
         for path in sorted(cwd.rglob('*')):
             left[str(path.relative_to(cwd))] = state_of(path)
@@ -71,6 +80,82 @@ DUPS = files(('r/a.txt', 'same text'), ('r/b.txt', 'same text'), ('r/c.txt', 'ot
 LIBRARY_LOG = '\n'.join(['# a comment', '2026-01-01 ann borrow B1', '2026-01-01 ann borrow B9', '2026-01-02 ann borrow B1',
                          '2026-01-02 ben renew B1', '2026-01-03 ann renew B1', '2026-01-04 ann renew B1',
                          '2026-03-04 ann return B1', '2026-03-04 ann return B1']) + '\n'
+
+FAMILY = """# Ann married twice.
+Ann f
+Bob m
+Cid m
+Dan m: Ann, Bob
+Eve f: Ann, Cid
+Fay f: Dan
+Gus m: Eve
+Hal m: Fay
+Ida f: Hal
+Joe m: Gus , ,
+"""
+SALES = files(('orders.csv', 'order,customer,amount,name\n1,c1,19.90,x\n2,c2,5.00,y\n3,c1,0.10,z\n4,,1,w\n5,c9,-7.255,v\n6,c2,,u\n'),
+              ('customers.csv', 'id,name,country\nc1,Ada,UK\nc2,"Hopper, Inc.",US\nc2,Second,FR\n,Nobody,XX\n'),
+              ('big.csv', 'k,n\na,9223372036854775807\na,1\n'), ('places.csv', 'k,n\na,0.1234567890123456789\n'), ('empty.csv', ''),
+              ('uneven.csv', 'id,b\n1,2\n3\n'), ('broken.csv', 'id\n"x\n'), ('same.csv', 'order,order,customer\n1,2,c1\n'))
+TABLES = files(('a.csv', 'n,t,z\n1,x,007\n,true,1.50\n-2.5,"a,b",\n'), ('twice.csv', 'a,a\n1,2\n'), ('uneven.csv', 'a,b\n1\n'),
+               ('broken.csv', 'a\n"x\n'), ('empty.csv', ''), ('head.csv', 'a,b\n'), ('a.tsv', 'a\tb\n1\t2\n'),
+               ('a.json', '[{"a": {"b": 1, "c": {}}, "l": [1, "x"]}, {"a": null, "d": "é"}]'), ('one.json', '{"a": 1}'),
+               ('clash.json', '[{"a": {"b": 1}, "a.b": 2}]'), ('number.json', '3'), ('mixed.json', '[{"a": 1}, 2]'),
+               ('bad.json', '[{"a": }]'), ('none.json', '[]'), ('a.jsonl', '{"a": 1}\n\n{"b": 2}\n'), ('bad.jsonl', '{"a": 1}\n{"b"\n'),
+               ('a.toon', 'a: 1\nb: x\n'), ('bad.toon', 'a[2]: 1\n'), ('a.xml', '<a/>'))
+NUMBERS = files(('n.csv', 'g,x,한글,t\nb,1,10,x\na,2.5,,y\nb,-3e20,1_000,z\na,4, 7 ,\n"c\nd",0.0001,8,w\n'), ('n.tsv', 'a\tb\n1\tx\n2\ty\n'),
+                ('same.csv', 'x\n5\n5\n5\n'), ('empty.csv', ''), ('head.csv', 'a,b\n'), ('uneven.csv', 'a,b\n1,2\n3\n'),
+                ('broken.csv', 'a\n"x\n'), ('text.csv', 'a\nx\n'), ('odd.csv', 'a\n1\ninf\nnan\n0x10\n1e151\n-0.0\n'))
+CHECKED = """extra_columns = %s
+[[columns]]
+name = "id"
+kind = "int"
+required = true
+unique = true
+min = 1
+max = 9.0
+[[columns]]
+name = "x"
+kind = "float"
+min = -1.5
+[[columns]]
+name = "ok"
+kind = "bool"
+one_of = ["true"]
+[[columns]]
+name = "day"
+kind = "date"
+pattern = '^2026'
+[[columns]]
+name = "note"
+max_len = 3
+pattern = '^[a-z한글]*$'
+one_of = ["abc", "한글", "ABC", "abcd"]
+"""
+CELLS = files(
+    ('s.toml', CHECKED % 'false'), ('extra.toml', CHECKED % 'true'), ('note.toml', '[[columns]]\nname = "note"\nrequired = true\n'),
+    ('good.csv', 'id,x,ok,day,note\n1,0.5,true,2026-12-26,abc\n\n2,,,,\n'),
+    ('bad.csv', 'id,x,ok,day,note\n0,-2,false,2025-01-01,ABC\n10,inf,yes,2026-02-30,abcd\nx,y,true,2026-01-01,"a\nb"\n1,1\n5,1,,,\n5,2,,,zz\n,,,,\n'),
+    ('head.csv', 'id,,x,x,more\n1,2,3,4,5\n'), ('empty.csv', ''), ('broken.csv', 'id\n"x\n'),
+    ('note.csv', '\n\nnote\na\n\n""\nb\n\n'))
+
+
+def schema(*lines):
+    """A run of `csv_check` with a schema that has a mistake."""
+    return (['s.toml', 'good.csv'], '', {**CELLS, **files(('s.toml', '\n'.join(lines) + '\n'))})
+
+
+def column(*lines):
+    return schema('[[columns]]', 'name = "a"', *lines)
+
+
+# The cache of `ip_country` at the places that macOS and Linux have for it, fresh so that nothing is downloaded.
+RANGES = """1.0.16.0 1.0.31.255 JP east
+1.0.32.0 1.0.63.255 JP west
+193.0.0.0 193.0.11.255 NL west
+not a range
+2001:db8:: 2001:db8:ffff:ffff:ffff:ffff:ffff:ffff AU east"""
+CACHE = files(*((f'{d}/cyber-ip-country/ranges.txt', RANGES) for d in ('Library/Caches', '.cache')), mtime=int(time.time()) - 3600)
 
 # For each example: the runs, each as (arguments, stdin, files). The network examples also have what to blank out.
 CASES = {
@@ -136,6 +221,56 @@ CASES = {
         (['127.0.0.1', '+5'], '', {}), (['127.0.0.1', '0'], '', {}), (['-workers=0', '127.0.0.1', '1'], '', {}),
         (['-timeout=x', '127.0.0.1', '1'], '', {}), (['127.0.0.1'], '', {})],
     'network/whois': [([], '', {}), (['a', 'b'], '', {})],
+    'network/ip_country': [([], '', {}), (['1.0.40.1', '1.0.15.255', '1.0.16.0', '1.0.63.255', '1.0.64.0'], '', CACHE),
+        (['193.0.0.1', '2001:db8::1'], '', CACHE), (['10.1.2.3', '::1', 'fe80::1', '172.32.0.1', '255.255.255.255'], '', CACHE),
+        (['localhost', 'no such host'], '', CACHE)],
+    'records/family_tree': [([], '', {}), (['Ivy', 'Rose', 'Rose', 'Ivy', 'Sam', 'Leo'], '', {}), (['Ivy'], '', {}),
+        (['Ivy', 'Zoe', 'Zoe', 'Yan', 'Ivy', 'Ivy', 'Zoe', 'Zoe'], '', {}), (['-tree=none', 'a', 'b'], '', {}),
+        *[([f'-tree=f', *(n for a in names for b in names for n in (a, b))], '', files(('f', FAMILY)))
+          for names in (('Ann', 'Bob', 'Cid', 'Dan', 'Eve'), ('Fay', 'Gus', 'Hal', 'Ida', 'Joe'), ('Ann', 'Eve', 'Ida', 'Joe'))],
+        *[(['-tree=f', 'A', 'A'], '', files(('f', text))) for text in (
+            'A', 'A x', 'A m: B: C', 'A m\nA f', '\n# c\nA m: B', 'B f\nA m: B, B', 'B f\nC m\nD m\nA m: B, C, D', 'A m: A', '',
+            'A m:', 'B f\nA m: B, B, Z')]],
+    'data/table_join': [([], '', {}), *[(a, '', SALES) for a in (
+        ['-on=customer:id', 'orders.csv', 'customers.csv'], ['-on=customer:id', '-left', 'orders.csv', 'customers.csv'],
+        ['-on=customer:id', '-left', '-by=country,customer', '-sum=amount,order', 'orders.csv', 'customers.csv'],
+        ['-on=customer:id', '-by=country', 'orders.csv', 'customers.csv'], ['-on=customer', 'orders.csv', 'orders.csv'],
+        ['-on=customer', 'orders.csv', 'same.csv'], ['-on=customer:id', '-by=country', '-sum=name', 'orders.csv', 'customers.csv'],
+        ['-on=k', '-by=k', '-sum=n', 'big.csv', 'big.csv'], ['-on=k', '-by=k', '-sum=n', 'places.csv', 'places.csv'],
+        ['-on=x', 'orders.csv', 'customers.csv'], ['-on=customer:x', 'orders.csv', 'customers.csv'],
+        ['-on=customer:id', '-by=x', 'orders.csv', 'customers.csv'], ['-on=customer:id', '-by=country', '-sum=x', 'orders.csv', 'customers.csv'],
+        ['-on=customer:id', '-sum=amount', 'orders.csv', 'customers.csv'], ['orders.csv', 'customers.csv'], ['-on=id', 'orders.csv'],
+        ['-on=id', 'none.csv', 'empty.csv'], ['-on=id', 'empty.csv', 'none.csv'], ['-on=id', 'uneven.csv', 'none.csv'],
+        ['-on=id', 'broken.csv', 'none.csv'], ['-on=customer:id', 'orders.csv', 'uneven.csv'])]],
+    'data/table_convert': [([], '', {}), (['-from=json', '-to=csv'], '[{"a": {"b": 1}}]', {}), (['-from=csv'], 'a\n1\n', {}),
+        *[([f'-to={to}', name], '', TABLES) for to in ('csv', 'tsv', 'json', 'jsonl', 'toon')
+          for name in ('a.csv', 'a.json', 'a.jsonl', 'head.csv', 'none.json')],
+        *[(a, '', TABLES) for a in (
+            ['-text', 'a.csv'], ['-cols=t,n', 'a.csv'], ['-cols=t,q', 'a.csv'], ['-cols=a.b,d', 'a.json'], ['-to=csv', 'clash.json'],
+            ['clash.json'], ['twice.csv'], ['uneven.csv'], ['broken.csv'], ['empty.csv'], ['a.tsv'], ['one.json'], ['number.json'],
+            ['mixed.json'], ['bad.json'], ['bad.jsonl'], ['a.toon'], ['bad.toon'], ['a.xml'], ['-from=ndjson', 'a.jsonl'], ['-to=xml', 'a.csv'],
+            ['none.csv'], ['a.csv', 'a.tsv'])]],
+    'data/csv_check': [([], '', {}), (['-json'], '', {}), (['-max=2'], '', {}), (['-max=x'], '', {}), (['-max=-1'], '', {}),
+        *[(a, '', CELLS) for a in (
+            ['s.toml', 'good.csv'], ['s.toml', 'bad.csv'], ['-json', 's.toml', 'bad.csv'], ['-max=3', 's.toml', 'bad.csv'], ['-max=0', '-json', 's.toml', 'bad.csv'],
+            ['s.toml', 'head.csv'], ['extra.toml', 'head.csv'], ['s.toml', 'empty.csv'], ['s.toml', 'broken.csv'], ['note.toml', 'note.csv'],
+            ['note.toml', 'empty.csv'], ['s.toml'], ['none.toml', 'good.csv'], ['s.toml', 'none.csv'])],
+        # `pattern` and `one_of` on a number, after its bounds.
+        *[(['s.toml', 'n.csv'], '', files(('n.csv', 'a\n1\n7\n20\n300\nx\n1.5\n\n'), ('s.toml', '\n'.join(
+            ('[[columns]]', 'name = "a"', f'kind = "{kind}"', 'max = 100', *rules)) + '\n')))
+          for kind in ('int', 'float') for rules in (
+              ('one_of = ["1", "20"]',), ("pattern = '^[0-9]$'",), ('one_of = ["1", "20"]', "pattern = '^[0-9]$'"))],
+        schema('columns = 3'), schema('x = ['), schema('extra_columns = true'), schema('a = 1', '[[columns]]', 'name = "a"', 'kinds = "int"'),
+        schema('[[columns]]', 'name = ""'), column('[[columns]]', 'name = "a"'), column('kind = "text"'), column('min = 1'), column('kind = "date"', 'max = 1'),
+        column('kind = "float"', 'min = inf'), column('kind = "int"', 'min = 0.5'), column('kind = "int"', 'max = 9007199254740992.0'),
+        column('kind = "int"', 'min = 2', 'max = 1'), column('kind = "int"', 'max_len = 1'), column('max_len = -1'), column("pattern = '('")],
+    'data/col_stats': [([], TERMINAL, {}), (['-tsv'], 'a\tb\n1\tx\n', {}), ([], 'a\n3\n1\n2\n', {}), ([], '', {}),
+        *[(a, '', NUMBERS) for a in (
+            ['n.csv'], ['-cols=x,한글,t', 'n.csv'], ['-cols=x, 한글', '-by=g', 'n.csv'], ['-cols=t', 'n.csv'], ['-hist=x', 'n.csv'], ['-hist=x', '-bins=3', 'n.csv'],
+            ['-hist=한글', '-bins=1000', 'n.csv'], ['-hist=x', '-bins=0', 'n.csv'], ['-hist=x', '-bins=1001', 'n.csv'], ['-hist=x', '-bins=q', 'n.csv'],
+            ['-hist=t', '-bins=q', 'n.csv'], ['-hist=q', 'n.csv'], ['-hist=x', '-by=g', 'n.csv'], ['-bins=2', 'n.csv'], ['-by=q', 'n.csv'], ['-cols=q', 'n.csv'],
+            ['n.tsv'], ['same.csv'], ['-hist=x', 'same.csv'], ['empty.csv'], ['head.csv'], ['-cols=a', 'head.csv'], ['-cols=a', '-by=b', 'head.csv'],
+            ['uneven.csv'], ['broken.csv'], ['text.csv'], ['-cols=a', 'odd.csv'], ['none.csv'], ['n.csv', 'n.tsv'])]],
     'data/log_stats': [([], '', {}), *[([f'-by={b}', 'l'], '', files(('l', LOG))) for b in ('path', 'ip', 'status', 'method', 'agent', 'day', 'x')],
         (['-status=5', 'l'], '', files(('l', LOG))), (['-status=404', 'l'], '', files(('l', LOG))), (['-status=9', 'l'], '', files(('l', LOG))),
         (['-top=1', 'l', 'none', '-'], LOG, files(('l', LOG))), (['-top=0', 'l'], '', {}), (['-'], '', {})],

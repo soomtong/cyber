@@ -6,16 +6,16 @@ _ = csv.parse('a"b"c\n', {sep: '"'})
 --panic: `csv.Options` needs an ASCII `sep` and `quote` that differ and are not line breaks.
 --
 --[trace]
---csv:224:9 check_options:
+--csv:262:9 check_options:
 --        panic('`csv.Options` needs an ASCII `sep` and `quote` that differ and are not line breaks.')
 --        ^
---csv:84:5 read_rows:
+--csv:119:5 read_rows:
 --    check_options(opts)
 --    ^
---csv:80:12 parse:
+--csv:90:12 parse:
 --    return read_rows(text, &opts, diag, &&lines)
 --           ^
---csv:75:12 parse:
+--csv:85:12 parse:
 --    return parse(text, opts, &&diag)
 --           ^
 --@MainPath():3:5 main:

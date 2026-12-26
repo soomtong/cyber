@@ -218,6 +218,28 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
 - `-> never`로 선언한 호스트 함수가 실수로 돌아오면 다음 코드로 흘러가지 않고 멈춘다.
 - 조건이 비교 하나인 루프의 본문은 이제 65535칸까지 된다. 전에는 32767칸이었다.
 
+## 예제가 찾은 std의 마찰
+
+데이터 예제(`project_data_examples.md` "마찰")가 우회한 것을 std에서 고쳤다(`project_example_friction_std.md`).
+
+- 목록(`[]T`, `Array`, `[&]T`, `[&const]T`)에 `any(pred)`, `all(pred)`, `index_by(pred)`가 생겼다. 처음 결과를 정하는
+  원소에서 멈춘다. 빈 목록의 `all`은 참이다. 전에는 `count(pred) > 0`으로 끝까지 셌다.
+- 깨지는 변경: `float.parse`와 `float(s)`가 10진 수만 읽는다. 숫자 사이의 `_`(`'1_000'`)와 16진(`'0x10'`, `'0x1p3'`)은 이제
+  수가 아니다(`float.parse`는 `error.InvalidCharacter`, `float(s)`는 0). 데이터를 읽는 함수라 Cyber 리터럴 꼴을 받지 않는다.
+  `int.parse`와 같고, Rust `f64::from_str`과 같다. `inf` · `infinity` · `nan`은 대소문자 없이 받는다.
+- `float.fmt`에 `exp`가 생겼다. `true`면 늘 지수(`1.5e20`, `2.5e-7`, `+`와 앞 0이 없어 Cyber 리터럴로 다시 읽힌다),
+  `false`면 쓰지 않는다. 깨지는 변경: `exp`를 주지 않으면 `digits`가 Python `g`처럼 고른다. 소수점 앞 자리가 `digits`보다
+  많거나 첫 자리가 소수점 뒤 5자리 이상이면 지수다(`1200.0.fmt({digits: 2})`가 `1200.0`에서 `1.2e3`,
+  `0.000000621371192.fmt({digits: 6})`이 `6.21371e-7`). 전처럼 쓰려면 `exp: false`. `digits` 없는 `fmt()`와 `places`는
+  그대로다.
+- `csv.parse_rows(text)`가 행마다 시작 줄(`Row.line`)과 칸(`Row.fields`)을 준다. 여러 줄 칸, 건너뛴 빈 줄 · 주석 줄이
+  있어도 편집기의 줄 번호와 같다. `csv.Options.keep_blank`가 참이면 빈 줄을 빈 칸 하나인 행(`{''}`)으로 읽어, 열이 하나인
+  표의 빈 칸이 사라지지 않는다.
+- `term.display_width(text)`: 터미널에서 차지하는 칸 수. 전각 문자(East Asian Width `W` · `F`, 한글 · CJK · 대부분의
+  이모지)는 2, 결합 문자 · 서식 문자 · 제어 문자 · 이스케이프 시퀀스와 풀어 쓴 한글의 중성 · 종성(macOS 파일 이름)은 0이다. 전각
+  글자 뒤의 피부색 수식자는 0, 1칸 글자 뒤의 VS16(U+FE0F)은 그 글자를 2로 넓힌다.
+  표가 한글 칸에서 어긋나지 않는다. 데이터는 Unicode 18.0.0이고, 표는 `src/tools/gen_term_width.cy`가 만든다.
+
 ## 동작이 조금 바뀐 것
 
 - 슬라이스가 커질 때 원소를 복사하지 않고 옮기므로, 복사할 수 있는 원소 타입의 `@deinit`이 그만큼 덜 돈다. 전에는 커질

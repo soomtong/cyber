@@ -95,13 +95,10 @@ fn describe(s Sample) -> Stats:
         max: xs.last(),
     }
 
--- A cell as a number. `float.parse` reads Cyber's own forms too (`1_000`, `0x10`, `inf`, `nan`), which a table does not
--- mean as numbers. The bound on the size keeps the squares of the differences that `Moments` sums within a `float`.
+-- A cell as a number: a decimal as `float.parse` reads it, so not `1_000` or `0x10`. `inf` and `nan` are out by the
+-- bound on the size, which keeps the squares of the differences that `Moments` sums within a `float`.
 fn number(cell str) -> ?float:
-    text := cell.trim()
-    if text.contains('_') or text.contains('x') or text.contains('X'):
-        return none
-    f := float.parse(text) !else return none
+    f := float.parse(cell.trim()) !else return none
     return if (math.abs(f) <= 1e150) f else none
 
 fn sample(t &Table, col int, rows []int) -> Sample:
@@ -130,27 +127,14 @@ fn number_cols(t &Table) -> []int:
 fn col_at(t &Table, name str) -> int:
     return t.cols.index(name) ?else fail('There is no column `%{name}`. Columns: %{t.cols.join(', ')}')
 
--- A statistic with up to 10 significant digits and without `.0` at the end of a whole number. `fmt` writes no exponent,
--- so a number far from 1 gets one here, as `1.5e+20` and `2.5e-7`. From 10^10 up, 10 digits no longer reach the point,
--- and the zeros that would fill the rest would look like digits.
+-- A statistic with up to 10 significant digits and without `.0` at the end of a whole number. A number far from 1 gets
+-- an exponent, as `1.5e20` and `2.5e-7`: from 10^10 up, 10 digits no longer reach the point, and the zeros that would
+-- fill the rest would look like digits.
 fn fmt(x float) -> str:
     if math.is_nan(x):
         return '-'
-    size := math.abs(x)
-    if size < 1e10 and (size >= 1e-5 or size == 0):
-        return plain(x)
-    e := int(math.floor(math.log10(size)))
-    mantissa := plain(x / 10.0 ** float(e))
-    -- Rounding can carry `9.9999999999` up to `10`.
-    if mantissa.trim_left('-').starts_with('10'):
-        e += 1
-        mantissa = plain(x / 10.0 ** float(e))
-    sign := if (e < 0) '' else '+'
-    return '%{mantissa}e%{sign}%{e}'
-
-fn plain(x float) -> str:
     -- `+ 0.0` turns `-0.0` into `0.0`.
-    text := (x + 0.0).fmt({digits: 10})
+    text := (x + 0.0).fmt({digits: 10}).replace('.0e', 'e')
     return text.strip_suffix('.0') ?else text
 
 -- Rows of cells as columns that line up: text to the left, numbers to the right. A quoted cell of the table can hold
@@ -165,12 +149,14 @@ fn layout(rows [][]str, numeric []bool) -> str:
     widths := []int(rows[0].len(), 0)
     for shown |row|:
         for row |i, cell|:
-            widths[i] = max(widths[i], cell.count())
+            widths[i] = max(widths[i], term.display_width(cell))
     lines := []str{}
     for shown |row|:
         cells := []str{}
         for row |i, cell|:
-            cells += if (numeric[i]) cell.pad_left(widths[i]) else cell.pad_right(widths[i])
+            -- Hangul and CJK take two columns each, so the padding goes by the columns, not the code points.
+            pad := ' '.repeat(widths[i] - term.display_width(cell))
+            cells += if (numeric[i]) pad + cell else cell + pad
         lines += cells.join('  ').trim_right()
     return lines.join('\n')
 

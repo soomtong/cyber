@@ -9,9 +9,10 @@
 -- code points of a string, a `pattern` (a regular expression that must match somewhere in the cell, so anchor it with
 -- `^` and `$`) and `one_of = [...]`. `pattern` and `one_of` apply to any kind. The table must have every column of the
 -- schema, and others only with `extra_columns = true` at the top. A mistake in the schema is reported before the table
--- is read. Rows are counted from the header as row 1, as a spreadsheet does, except that blank lines are not rows. The
--- problems are printed one on a line, or as JSON Lines with `-json`, and at most `-max=` of them (50 by default). The
--- exit status is 0 for a table without problems, 1 with problems and 2 on trouble. Without files it checks a small
+-- is read. Each problem names the line where its row starts, as an editor shows it (`users.csv:4: ...`), even past a
+-- cell with a line break. A blank line is skipped, but between the rows of a table of one column it is an empty cell.
+-- The problems are printed one on a line, or as JSON Lines with `-json`, and at most `-max=` of them (50 by default).
+-- The exit status is 0 for a table without problems, 1 with problems and 2 on trouble. Without files it checks a small
 -- table of its own, and exits with 0.
 use csv
 use json
@@ -174,8 +175,10 @@ fn column(file str, spec ColumnSpec) -> Column:
         one_of: spec.one_of,
     }
 
--- A cell, or the header, that breaks the schema. `row` is 1 for the header.
+-- A cell, or the header, that breaks the schema. `line` is where the row starts in the file, and `row` counts the rows
+-- from 1 for the header, without the blank lines that were skipped.
 type Problem:
+    line   int
     row    int
     column str
     value  str
@@ -190,9 +193,7 @@ fn check_cell(col &Column, text str) -> ?str:
             n := int.parse(text) !else return 'is not a whole number'
             return check_range(col, float(n))
         case .float:
-            -- `float.parse` reads Cyber's own forms too, such as `1_000` and `0x10`, and `inf` and `nan`.
-            if text.contains('_') or text.contains('x') or text.contains('X'):
-                return 'is not a number'
+            -- `float.parse` reads `inf` and `nan` too.
             f := float.parse(text) !else return 'is not a number'
             if !math.is_finite(f):
                 return 'is not a finite number'
@@ -228,60 +229,74 @@ fn show_bound(n float) -> str:
         return str(int(n))
     return str(n)
 
-fn check_table(schema &Schema, rows [][]str) -> []Problem:
+-- A table of one column read again with `keep_blank`, since a blank line in it is an empty cell. `rows` is the table
+-- read without it: the blank lines before its header and after its last row are skipped, as in a wider table. A row
+-- written `""` is a row of one cell in any table.
+fn one_column(text str, rows []csv.Row) -> []csv.Row:
+    -- The text was read once without `keep_blank`, and reading blank lines too cannot fail.
+    kept := csv.parse_rows(text, {keep_blank: true}) !else panic('unreachable')
+    first, last := rows[0].line, rows[rows.len() - 1].line
+    res := []csv.Row{}
+    for kept |row|:
+        if row.line >= first and row.line <= last:
+            res += row
+    return res
+
+fn check_table(schema &Schema, rows []csv.Row) -> []Problem:
     res := []Problem{}
     if rows.len() == 0:
-        res += Problem{row: 1, column: '', value: '', what: 'The table is empty: it has no header.'}
+        res += Problem{line: 1, row: 1, column: '', value: '', what: 'The table is empty: it has no header.'}
         return res
-    header := rows[0]
+    header := rows[0].fields
+    head_line := rows[0].line
     -- The place of each column of the schema in the table, `none` when the table does not have it.
     places := []?int{}
     for schema.names |name|:
         at := header.index(name)
         if at == none:
-            res += Problem{row: 1, column: name, value: '', what: 'The table has no such column.'}
+            res += Problem{line: head_line, row: 1, column: name, value: '', what: 'The table has no such column.'}
         places += at
     for header |i, name|:
         if name == '':
-            res += Problem{row: 1, column: '', value: '', what: 'The header has an empty name in column %{i + 1}.'}
+            res += Problem{line: head_line, row: 1, column: '', value: '', what: 'The header has an empty name in column %{i + 1}.'}
         else header[..i].contains(name):
-            res += Problem{row: 1, column: name, value: '', what: 'The header has this column twice.'}
+            res += Problem{line: head_line, row: 1, column: name, value: '', what: 'The header has this column twice.'}
         else !schema.extra_columns and !schema.names.contains(name):
-            res += Problem{row: 1, column: name, value: '', what: 'The schema has no such column.'}
+            res += Problem{line: head_line, row: 1, column: name, value: '', what: 'The schema has no such column.'}
 
-    -- The row where each value of a unique column was first seen, by the place of the column and the value.
+    -- The line where each value of a unique column was first seen, by the place of the column and the value.
     seen := Map[str, int]{}
-    for rows[1..] |r, cells|:
-        row := r + 2
+    for rows[1..] |r, at_row|:
+        row, line, cells := r + 2, at_row.line, at_row.fields
         if cells.len() != header.len():
-            res += Problem{row: row, column: '', value: '', what: 'The row has %{cells.len()} cells, the header %{header.len()}.'}
+            res += Problem{line: line, row: row, column: '', value: '', what: 'The row has %{cells.len()} cells, the header %{header.len()}.'}
             continue
         for schema.columns |c, col|:
             at := places[c] ?else continue
             text := cells[at]
             if check_cell(&col, text) |what|:
-                res += Problem{row: row, column: col.name, value: text, what: what}
+                res += Problem{line: line, row: row, column: col.name, value: text, what: what}
                 continue
             if col.unique and text != '':
-                first := seen.get_or_put('%{c} %{text}', row).*
-                if first != row:
-                    res += Problem{row: row, column: col.name, value: text, what: 'is also in row %{first}, and the column is unique'}
+                first := seen.get_or_put('%{c} %{text}', line).*
+                if first != line:
+                    res += Problem{line: line, row: row, column: col.name, value: text, what: 'is also on line %{first}, and the column is unique'}
     return res
 
 fn (&Problem) text() -> str:
     if self.column == '':
-        return 'row %{self.row}: %{self.what}'
+        return self.what
     if self.row == 1:
-        return 'row 1: `%{self.column}`: %{self.what}'
+        return 'header: `%{self.column}`: %{self.what}'
     if self.value == '':
-        return 'row %{self.row}: %{self.column}: %{self.what}'
+        return '%{self.column}: %{self.what}'
     -- In quotes as JSON writes a string, so that a line break or a quote in the cell does not mix with the report.
-    return 'row %{self.row}: %{self.column}: %{json.stringify(json.Value.str(self.value))} %{self.what}'
+    return '%{self.column}: %{json.stringify(json.Value.str(self.value))} %{self.what}'
 
 fn report(name str, problems []Problem, rows, most int, as_json bool) -> str:
     out := []str{}
     for problems[..min(most, problems.len())] |p|:
-        out += if (as_json) json.encode(p) else '%{name}: %{p.text()}'
+        out += if (as_json) json.encode(p) else '%{name}:%{p.line}: %{p.text()}'
     if as_json:
         return out.join('\n')
     if problems.len() > most:
@@ -315,7 +330,8 @@ type Input:
 
 fn read_input(files []str) -> Input:
     if files.len() == 0:
-        return {schema: read_schema('schema', DemoSchema), table_name: 'users.csv', table_text: DemoTable}
+        -- Without the line break after `'''`, so that the lines are those of a file that starts with the header.
+        return {schema: read_schema('schema', DemoSchema), table_name: 'users.csv', table_text: DemoTable[1..]}
     if files.len() != 2:
         fail('Give the schema file and the CSV file.')
     schema_text := os.read_file(files[0]) !else |err|:
@@ -337,7 +353,9 @@ fn main():
             fail('`-max=` takes 0 or more.')
     input := read_input(files)
     var diag csv.Diag = {}
-    rows := csv.parse(input.table_text, &&diag) !else fail('%{input.table_name}:%{diag.line}: %{diag.msg}')
+    rows := csv.parse_rows(input.table_text, &&diag) !else fail('%{input.table_name}:%{diag.line}: %{diag.msg}')
+    if rows.len() > 0 and rows[0].fields.len() == 1:
+        rows = one_column(input.table_text, rows)
     problems := check_table(&input.schema, rows)
     text := report(input.table_name, problems, max(rows.len() - 1, 0), most, args.contains('json'))
     if text != '':

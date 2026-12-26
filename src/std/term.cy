@@ -51,6 +51,7 @@ type Size:
 
 #[bind] -fn ansi_(stream int) -> bool
 #[bind] -fn size_(stream int) -> int
+#[bind] -fn display_width_(text str) -> int
 
 --| Returns whether `style` writes escape codes for the stream. The first of these that applies decides:
 --| - `NO_COLOR` says no.
@@ -209,6 +210,27 @@ fn strip(text str) -> str:
         out += b
         i += 1
     return str.from_utf8(out) !else text
+
+--| Returns the number of columns that `text` takes in a terminal, for text that lines up in columns. `str.count()`
+--| counts code points, which is wrong for wide characters:
+--| - A wide or fullwidth character (East Asian Width `W` or `F`: Hangul, CJK, most emoji) takes 2.
+--| - A combining mark, a format character such as a zero-width space, a control character, a line or paragraph
+--|   separator, and a Hangul vowel or final consonant that joins the syllable before it (the decomposed form of macOS
+--|   file names) take 0. The soft hyphen and the signs that go before digits (U+0600 to U+0605) show, and take 1.
+--| - A skin tone (U+1F3FB to U+1F3FF) after a wide character takes 0. The variation selector 16 (U+FE0F) asks for the
+--|   emoji form of the character of 1 column before it, which takes 2 (`'1\u{fe0f}\u{20e3}'` is 2).
+--| - An escape sequence, as `strip` removes it, takes 0, so styled text measures as it shows.
+--| - Any other character takes 1, and so does a byte that is not valid UTF-8.
+--|
+--| An emoji sequence joined with ZWJ counts each of its emoji. The data is Unicode 18.0.0. It is like Rust's
+--| `unicode-width` and Python's `wcwidth`.
+--| ```cy
+--| print(term.display_width('abc'))     --> 3
+--| print(term.display_width('한글'))    --> 4
+--| print(term.display_width(term.red('ok'))) --> 2
+--| ```
+fn display_width(text str) -> int:
+    return display_width_(text)
 
 --| Returns the size of the terminal of stdout, or of stderr when stdout is not a terminal. The environment variables
 --| `COLUMNS` and `LINES` (whole numbers over 0) come first, as in Python's `shutil.get_terminal_size`. When neither

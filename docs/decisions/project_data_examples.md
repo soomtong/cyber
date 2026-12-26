@@ -43,10 +43,13 @@ Data 범주의 1차(`table_convert` · `log_stats` · `table_join`, 2026-12-22) 
 - `csv.parse`가 행마다 줄 번호를 주지 않는다. 안에서는 `read_rows`가 `lines`를 모으지만 밖에 내놓지 않는다. 여러 줄 칸이
   있으면 행 번호와 줄 번호가 다르고, 빈 줄은 건너뛰므로 스프레드시트의 행 번호와도 다르다. 검사기는 머리 줄을 1로 두고
   빈 줄을 세지 않는다. 열이 하나인 표에서는 빈 줄이 빈 칸인데 건너뛰므로 `required`가 잡지 못한다(Fable 리뷰). `parse`에 줄
-  번호를 돌려주는 판(`csv.parse_lines`나 `Diag`류 출력)이 있으면 편집기 위치로 바로 갈 수 있다.
-- `[]T`에 술어로 찾는 `index_by` · `any`가 없어 `count(|c| ...) > 0`으로 썼다. 끝까지 세므로 찾는 용도로는 낭비다.
+  번호를 돌려주는 판(`csv.parse_lines`나 `Diag`류 출력)이 있으면 편집기 위치로 바로 갈 수 있다. 해결: `csv.parse_rows`와
+  `Options.keep_blank`(`project_example_friction_std.md`). csv_check는 줄 번호로 알리고 열이 하나면 빈 줄을 빈 칸으로 본다.
+- `[]T`에 술어로 찾는 `index_by` · `any`가 없어 `count(|c| ...) > 0`으로 썼다. 끝까지 세므로 찾는 용도로는 낭비다. 해결: `any` · `all` · `index_by`.
 - 표시 폭을 재는 함수가 std에 없다. `str.count()`는 코드 포인트를 세므로 한글 같은 전각 문자가 든 칸은 표에서 열이 어긋난다
-  (col_stats, Fable 리뷰). `term`에 `display_width`(East Asian Width) 같은 것이 있으면 표를 그리는 예제가 모두 쓸 수 있다.
+  (col_stats, Fable 리뷰). `term`에 `display_width`(East Asian Width) 같은 것이 있으면 표를 그리는 예제가 모두 쓸 수 있다. 해결:
+  `term.display_width`, col_stats가 쓴다.
 - `float.fmt({digits: n})`에 지수 표기가 없어 아주 큰 수가 수백 자리로 찍힌다. col_stats는 10^15 이상을 손으로 `1.5e+20`처럼
-  쓴다. `float.parse`가 Cyber 리터럴 꼴(`1_000`, `0x10`, `0x1p3`)도 받아서, 표의 칸을 읽을 때는 `_`와 `x`를 따로 걸러야 한다.
+  쓴다. `float.parse`가 Cyber 리터럴 꼴(`1_000`, `0x10`, `0x1p3`)도 받아서, 표의 칸을 읽을 때는 `_`와 `x`를 따로 걸러야 한다. 해결: `fmt`의 `exp`와 `digits`의 자동 지수, `float.parse`는 10진만
+  받는다. 두 예제의 우회를 걷었다.
 - `str.trim(delim str)`은 문자 집합이 아니라 문자열 하나를 벗긴다. Python의 `strip('0123456789')`처럼 쓰려다 틀렸다.

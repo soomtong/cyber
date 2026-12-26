@@ -173,9 +173,10 @@ Homebrew `soomtong/tap/cyber`). 기록은
 - [ ] 람다가 잡은 참조의 `m[k]`: `&&` 메서드를 부르면 'Expected parent local.'이다. panic 문구의 자리 이름도
   `n.inner.c.inner`로 틀린다.
 - [ ] 새 `.cy` 시험을 `behavior_test.zig`에 등록하지 않으면 조용히 빠진다(N-147). 목록에 없는 파일을 잡는 검사를 둔다.
-- [ ] Data 예제 2차의 마찰을 언어 세션이 받아 고친다(`docs/decisions/project_data_examples.md`의 "마찰" 절: `case` 필드
-  오류 문구, 보간 상수, 같은 줄 `!else |err| fail()`, `csv.parse`의 줄 번호, `[]T`의 `any` · `index_by`, 표시 폭, 지수
-  표기, `float.parse`가 받는 리터럴 꼴). 예제 넷은 브랜치 `data-examples`에 있고 master에 병합하지 않았다.
+- [ ] Data 예제 2차 마찰의 남은 것(`docs/decisions/project_data_examples.md`의 "마찰" 절): `case` 필드 오류 문구, 보간
+  상수, 같은 줄 `!else |err| fail()`, `str.trim`의 문자 집합. std 쪽 다섯(`csv.parse_rows` · `keep_blank`, `any` · `all` ·
+  `index_by`, `term.display_width`, `fmt`의 `exp`와 `digits` 자동 지수, 10진만 받는 `float.parse`)은 브랜치
+  `std-example-friction`에서 고쳤다(2026-12-26, `project_example_friction_std.md`).
 - [ ] 본문 없는 choice case가 든 함수를 `const`로 평가하면 'CompileError: Unsupported'다. 실행 시간에는 된다(`cte.zig`).
 - [ ] CI macOS x64 Debug 시험이 가끔 멈춘다. 0.5.9와 0.5.13 릴리스 run에서 30분 넘게 멈췄고, 재실행은 통과했다. 멈춘
   시험의 이름을 모른다. job에 `timeout-minutes`를 두고 시험 이름을 남기는 방법을 찾는다.

@@ -3557,6 +3557,48 @@ fn renderSignificant(buf: *[cy.fmt.float_buf_size + max_float_places]u8, val: an
     return buf[0..i];
 }
 
+/// Returns `val` with an exponent: `1.5e20`, `2.5e-7`. With `precision`, the mantissa has that many digits after the
+/// point, else the shortest digits that read back. With `trim`, the zeros at the end of the mantissa are dropped down to
+/// `.0`, and a mantissa without a point gets `.0`, the form of `fmt()`.
+fn renderExp(buf: *[cy.fmt.float_buf_size + max_float_places]u8, val: anytype, precision: ?usize, trim: bool) []const u8 {
+    var sci_buf: [cy.fmt.float_buf_size + max_float_places]u8 = undefined;
+    const sci = std.fmt.float.render(&sci_buf, val, .{ .mode = .scientific, .precision = precision }) catch unreachable;
+    if (!std.math.isFinite(val)) {
+        @memcpy(buf[0..sci.len], sci);
+        return buf[0..sci.len];
+    }
+    const e_idx = std.mem.indexOfScalar(u8, sci, 'e').?;
+    var mant = sci[0..e_idx];
+    var i: usize = 0;
+    if (trim) {
+        if (std.mem.indexOfScalar(u8, mant, '.') != null) {
+            while (mant[mant.len - 1] == '0' and mant[mant.len - 2] != '.') mant = mant[0 .. mant.len - 1];
+            @memcpy(buf[0..mant.len], mant);
+            i = mant.len;
+        } else {
+            @memcpy(buf[0..mant.len], mant);
+            @memcpy(buf[mant.len..][0..2], ".0");
+            i = mant.len + 2;
+        }
+    } else {
+        @memcpy(buf[0..mant.len], mant);
+        i = mant.len;
+    }
+    const exp_part = sci[e_idx..];
+    @memcpy(buf[i..][0..exp_part.len], exp_part);
+    return buf[0 .. i + exp_part.len];
+}
+
+/// The exponent of the first digit of `val` rounded to `n` significant digits: 2 for `123.4`, -7 for `2.5e-7`. 0 for a
+/// value that is not finite or is 0.
+fn significantExp(val: anytype, n: usize) i32 {
+    if (!std.math.isFinite(val) or val == 0) return 0;
+    var sci_buf: [64]u8 = undefined;
+    const sci = std.fmt.float.render(&sci_buf, val, .{ .mode = .scientific, .precision = n - 1 }) catch unreachable;
+    const e_idx = std.mem.indexOfScalar(u8, sci, 'e').?;
+    return std.fmt.parseInt(i32, sci[e_idx + 1 ..], 10) catch unreachable;
+}
+
 fn floatFmtConfig(t: *cy.Thread, comptime F: type) anyerror!C.Ret {
     const ret = t.ret(cy.heap.Str);
     const val = t.param(F);
@@ -3571,18 +3613,56 @@ fn floatFmtConfig(t: *cy.Thread, comptime F: type) anyerror!C.Ret {
         if (n < 1 or n > max_float_digits) {
             return t.ret_panic_fmt("Invalid digits {}. Expected 1 to {}.", &.{ cy.fmt.v(n), cy.fmt.v(max_float_digits) });
         }
-        digits = renderSignificant(&buf, val, @intCast(n));
+        const nd: usize = @intCast(n);
+        // Without `exp`, as Python's `g`: an exponent when the zeros that fill the place of digits would look like digits.
+        const use_exp = config.exp.from() orelse blk: {
+            const e = significantExp(val, nd);
+            break :blk e <= -5 or e >= n;
+        };
+        digits = if (use_exp) renderExp(&buf, val, nd - 1, true) else renderSignificant(&buf, val, nd);
     } else if (config.places.from()) |places| {
         if (places < 0 or places > max_float_places) {
             return t.ret_panic_fmt("Invalid places {}. Expected 0 to {}.", &.{ cy.fmt.v(places), cy.fmt.v(max_float_places) });
         }
-        // Zig rounds the shortest digits half away from zero, so `2.675` gives `2.68`, as it reads.
-        digits = std.fmt.float.render(&buf, val, .{ .mode = .decimal, .precision = @intCast(places) }) catch unreachable;
+        if (config.exp.from() orelse false) {
+            digits = renderExp(&buf, val, @intCast(places), false);
+        } else {
+            // Zig rounds the shortest digits half away from zero, so `2.675` gives `2.68`, as it reads.
+            digits = std.fmt.float.render(&buf, val, .{ .mode = .decimal, .precision = @intCast(places) }) catch unreachable;
+        }
+    } else if (config.exp.from() orelse false) {
+        digits = renderExp(&buf, val, null, true);
     } else {
         digits = cy.fmt.renderFloat(buf[0..cy.fmt.float_buf_size], val);
     }
-    ret.* = try initPaddedDigits(&t.heap, digits, 3, config.number());
+    ret.* = try initPaddedDigits(&t.heap, digits, 3, true, config.number());
     return C.RetOk;
+}
+
+/// Whether `s` is a decimal number that `float.parse` reads: an optional sign, digits with an optional point (at least one
+/// digit), and an optional exponent (`e`, an optional sign and digits), or `inf`, `infinity` or `nan` in any case. Zig's
+/// `parseFloat` also reads `_` between digits and hex (`0x1p3`), which are Cyber literals, not data.
+pub fn isDecimalFloat(s: []const u8) bool {
+    var i: usize = 0;
+    if (i < s.len and (s[i] == '+' or s[i] == '-')) i += 1;
+    const word = s[i..];
+    if (std.ascii.eqlIgnoreCase(word, "inf") or std.ascii.eqlIgnoreCase(word, "infinity") or
+        std.ascii.eqlIgnoreCase(word, "nan")) return true;
+    var digits: usize = 0;
+    while (i < s.len and std.ascii.isDigit(s[i])) : (i += 1) digits += 1;
+    if (i < s.len and s[i] == '.') {
+        i += 1;
+        while (i < s.len and std.ascii.isDigit(s[i])) : (i += 1) digits += 1;
+    }
+    if (digits == 0) return false;
+    if (i < s.len and (s[i] == 'e' or s[i] == 'E')) {
+        i += 1;
+        if (i < s.len and (s[i] == '+' or s[i] == '-')) i += 1;
+        const start = i;
+        while (i < s.len and std.ascii.isDigit(s[i])) i += 1;
+        if (i == start) return false;
+    }
+    return i == s.len;
 }
 
 fn atof(t: *cy.Thread) !C.Ret {
@@ -3590,6 +3670,10 @@ fn atof(t: *cy.Thread) !C.Ret {
     const s = t.param(cy.heap.Str);
     defer t.heap.destructStr(&s);
     const str = s.slice();
+    if (!isDecimalFloat(str)) {
+        ret.* = 0;
+        return C.RetOk;
+    }
     const res = std.fmt.parseFloat(f64, str) catch {
         ret.* = 0;
         return C.RetOk;
@@ -3603,6 +3687,10 @@ fn is_float_str(t: *cy.Thread) !C.Ret {
     const ret = t.ret(bool);
     const s = t.param(cy.heap.Str);
     defer t.heap.destructStr(&s);
+    if (!isDecimalFloat(s.slice())) {
+        ret.* = false;
+        return C.RetOk;
+    }
     _ = std.fmt.parseFloat(f64, s.slice()) catch {
         ret.* = false;
         return C.RetOk;
@@ -3616,6 +3704,10 @@ fn atof32(t: *cy.Thread) !C.Ret {
     const s = t.param(cy.heap.Str);
     defer t.heap.destructStr(&s);
     const str = s.slice();
+    if (!isDecimalFloat(str)) {
+        ret.* = 0;
+        return C.RetOk;
+    }
     const res = std.fmt.parseFloat(f32, str) catch {
         ret.* = 0;
         return C.RetOk;
@@ -3701,7 +3793,8 @@ fn validFormatPad(pad: u8) bool {
 /// `opts.width` with `opts.pad`. A leading `-` stays in front of a `0` pad. The padding goes straight to the result,
 /// so a width can be larger than the digits buffer. An invalid width, pad or separator gives `error.InvalidArgument`.
 /// A caller for a script checks them first (`checkFormatConfig`) to panic with a message.
-fn initPaddedDigits(heap: *cy.Heap, digits: []const u8, group: usize, opts: cy.heap.NumberFormatConfig) !cy.heap.Str {
+/// `float` tells that `digits` is a float, whose mantissa can end at an exponent. In hex digits an `e` is a digit.
+fn initPaddedDigits(heap: *cy.Heap, digits: []const u8, group: usize, float: bool, opts: cy.heap.NumberFormatConfig) !cy.heap.Str {
     var width: usize = 0;
     if (opts.width.from()) |w| {
         if (!validFormatWidth(w)) return error.InvalidArgument;
@@ -3716,8 +3809,8 @@ fn initPaddedDigits(heap: *cy.Heap, digits: []const u8, group: usize, opts: cy.h
 
     const sign: []const u8 = if (digits.len > 0 and digits[0] == '-') digits[0..1] else "";
     const body = digits[sign.len..];
-    // Only the whole part is grouped: `1,234.5678`.
-    const whole = std.mem.indexOfScalar(u8, body, '.') orelse body.len;
+    // Only the whole part is grouped: `1,234.5678`. A mantissa ends at its exponent (`2e20`).
+    const whole = std.mem.indexOfAny(u8, body, if (float) ".e" else ".") orelse body.len;
     const nseps = if (sep != null and whole > 0) (whole - 1) / group else 0;
     const n = sign.len + body.len + nseps;
     const res = try heap.init_astr_undef(@max(width, n));
@@ -3771,7 +3864,7 @@ pub fn intFmtExt(heap: *cy.Heap, val: i64, format: NumberFormat, opts: cy.heap.N
         const sign: usize = if (val < 0) 1 else 0;
         buf[0] = '-';
         const n = sign + std.fmt.printInt(buf[sign..], @abs(val), base, .lower, .{});
-        return initPaddedDigits(heap, buf[0..n], digitGroup(base), opts);
+        return initPaddedDigits(heap, buf[0..n], digitGroup(base), false, opts);
     }
 }
 
@@ -3793,7 +3886,7 @@ pub fn rawFmtExt(t: *cy.Thread, val: u64, format: NumberFormat, opts: cy.heap.Nu
         // 64 digits hold any `u64` in base 2.
         var buf: [64]u8 = undefined;
         const n = std.fmt.printInt(&buf, val, base, .lower, .{});
-        return initPaddedDigits(&t.heap, buf[0..n], digitGroup(base), opts);
+        return initPaddedDigits(&t.heap, buf[0..n], digitGroup(base), false, opts);
     }
 }
 

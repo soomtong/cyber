@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.16-dev 886-5a8fe0d</span>
+    <span class="version">v0.5.16-dev 894-52a8863</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -799,6 +799,7 @@ main.api table.index-table a:hover {
 <li><a href="#exporting">Exporting</a></li>
 <li><a href="#symbol-visibility">Symbol visibility</a></li>
 <li><a href="#symbol-alias">Symbol alias</a></li>
+<li><a href="#structuring-a-script">Structuring a script</a></li>
 </ul></li>
 <li><a href="#ffi">FFI</a><ul>
 <li><a href="#c-primitives">C primitives</a></li>
@@ -7892,6 +7893,13 @@ fn (&amp;Box[]) dup() -&gt; T:
 <li><a href="#exporting" title="">Exporting.</a></li>
 <li><a href="#symbol-visibility" title="">Symbol visibility.</a></li>
 <li><a href="#symbol-alias" title="">Symbol alias.</a></li>
+<li><a href="#structuring-a-script" title="">Structuring a script.</a><ul>
+<li><a href="#types-that-hold-the-rules" title="">Types that hold the rules.</a></li>
+<li><a href="#failures-as-values" title="">Failures as values.</a></li>
+<li><a href="#decide-then-act" title="">Decide, then act.</a></li>
+<li><a href="#when-to-leave-it-out" title="">When to leave it out.</a></li>
+</ul>
+</li>
 </ul>
 </td><td valign="top">
 </td>
@@ -9851,6 +9859,112 @@ This only allows the source module to access the symbol:</p>
 
 use Vec2 = eng.Vector2
 </code></pre>
+<h2 id="structuring-a-script"><a class="anchor" href="#structuring-a-script" aria-hidden="true" tabindex="-1">#</a>Structuring a script</h2>
+<p>A short script can read, decide and print in one place. When a script has rules worth testing, keep them apart from the parts that touch the outside. The directories in <a href="https://github.com/soomtong/cyber/tree/master/examples#domain-versions-by-category" title=""><code>examples/</code></a> hold whole scripts written this way, each beside a plain version. Their files have this order:</p>
+<table><thead><tr><th>Part</th><th>Holds</th><th>Prints, reads or waits</th></tr></thead><tbody><tr><td>Domain</td><td>The types and the rules</td><td>No</td></tr><tr><td>Reading</td><td>Text to domain values</td><td>No</td></tr><tr><td>Words</td><td>Domain values and failures to text</td><td>No</td></tr><tr><td>Disk, Network</td><td>The functions that touch the outside</td><td>Yes</td></tr><tr><td>Program</td><td><code>main</code>, which joins the parts</td><td>Yes</td></tr></tbody></table><p>The compiler does not check this order. A signature shows most of it: a function that takes every input as a parameter and returns every result can be tested without files or a clock.</p>
+<h3 id="types-that-hold-the-rules"><a class="anchor" href="#types-that-hold-the-rules" aria-hidden="true" tabindex="-1">#</a>Types that hold the rules</h3>
+<p>Give a value that must not be mixed up with another a <a href="#newtypes" title="">newtype</a>, and a value that is one of several things a <a href="#choices" title="">choice</a>. A case holds only what makes sense for it, so there is no combination of fields to check later:</p>
+<pre><code class="language-cy">type Bounds:
+    min ?float
+    max ?float
+
+-- A length limit on a number, or bounds on a date, cannot be written.
+type Kind enum:
+    case text ?int
+    case number Bounds
+    case date
+
+fn (&amp;Kind) accepts(cell str) -&gt; bool:
+    switch self.*:
+        case .text |limit|:
+            return limit == none or cell.count() &lt;= limit.?
+        case .number |b|:
+            x := float.parse(cell) !else return false
+            return (b.min == none or x &gt;= b.min.?) and (b.max == none or x &lt;= b.max.?)
+        case .date:
+            return cell.len() == 10
+
+age := Kind.number({min: 0, max: 150})
+print(age.accepts('36'))     --&gt; true
+print(age.accepts('-4'))     --&gt; false
+</code></pre>
+<p>A value that needs a check gets one function that makes it, <code>parse</code> or <code>of</code>, and <a href="#field-visibility" title="">private fields</a>. The rest of the script takes the type and does not check again. The fields are private to the file, so inside the file that declares the type the <code>-</code> is a note to the reader.</p>
+<h3 id="failures-as-values"><a class="anchor" href="#failures-as-values" aria-hidden="true" tabindex="-1">#</a>Failures as values</h3>
+<p>A function that exits the script on a mistake cannot be tested or used again. Return the failure, and let <code>main</code> decide what to print and which status to exit with.</p>
+<p>When the name of the failure says enough, use an <a href="#error-set-type" title="">error set</a>. An error holds no values. When the message needs some, such as the line and the cell, return a choice of the result and the mistake:</p>
+<pre><code class="language-cy">type Entry(name str, amount int)
+
+type Mistake enum:
+    case no_amount int
+    case bad_amount BadAmount
+
+type BadAmount(line int, text str)
+
+type Ledger enum:
+    case entries []Entry
+    case mistake Mistake
+
+fn read_ledger(text str) -&gt; Ledger:
+    res := []Entry{}
+    for text.lines() |i, line|:
+        words := line.split()
+        if words.len() != 2:
+            return .mistake(.no_amount(i + 1))
+        amount := int.parse(words[1]) !else return .mistake(.bad_amount({i + 1, words[1]}))
+        res += Entry{words[0], amount}
+    return .entries(res)
+
+fn (&amp;Mistake) text() -&gt; str:
+    return switch self.*:
+        case .no_amount |line| =&gt; 'line %{line}: expected a name and an amount'
+        case .bad_amount |m| =&gt; 'line %{m.line}: `%{m.text}` is not an amount'
+
+switch read_ledger('tea 3\nmug x'):
+    case .entries |entries|: print(entries.len())
+    case .mistake |m|: print(m.text())     --&gt; line 2: `x` is not an amount
+</code></pre>
+<p>The sentence is made in one place, so a test can compare the mistake itself, and another output such as JSON does not take a sentence apart. <code>!</code> does not pass such a mistake on. The caller handles it with <code>switch</code>.</p>
+<p>A payload that cannot be copied, such as a <code>Map</code>, is captured by borrow: <code>case .index |&amp;m|:</code>.</p>
+<h3 id="decide,-then-act"><a class="anchor" href="#decide,-then-act" aria-hidden="true" tabindex="-1">#</a>Decide, then act</h3>
+<p>Split a change to the outside in two. One function decides what to do and returns it as a value, and another does it. Printing the plan is then a dry run, and a test compares the plan:</p>
+<pre><code class="language-cy">type Step enum:
+    case copy str
+    case remove str
+
+-- What makes the directory with `there` hold the names `wanted`.
+fn plan(wanted []str, there []str) -&gt; []Step:
+    steps := []Step{}
+    for wanted |name|:
+        if !there.contains(name):
+            steps += Step.copy(name)
+    for there |name|:
+        if !wanted.contains(name):
+            steps += Step.remove(name)
+    return steps
+
+steps := plan({'a', 'b'}, {'b', 'c'})
+print(steps == []Step{.copy('a'), .remove('c')})     --&gt; true
+</code></pre>
+<p>Pass in the current time, a random generator or the text of a file as a parameter. A rule that must ask while it runs, such as whether a name is taken, takes a function:</p>
+<pre><code class="language-cy">use time
+
+fn is_fresh(written time.Time, now time.Time) -&gt; bool:
+    return now - written &lt; time.hours(24)
+
+fn free_name(name str, taken Func[fn(str) -&gt; bool]) -&gt; str:
+    res, n := name, 1
+    while taken(res):
+        n += 1
+        res = '%{name}-%{n}'
+    return res
+
+noon := time.unix(1767355200, 0)!
+print(is_fresh(noon, noon + time.hours(30)))                      --&gt; false
+print(free_name('log', |s| s == 'log' or s == 'log-2'))           --&gt; log-3
+</code></pre>
+<p><code>main</code> passes <code>time.now()</code> and <code>|s| os.file_exists(s)</code>.</p>
+<h3 id="when-to-leave-it-out"><a class="anchor" href="#when-to-leave-it-out" aria-hidden="true" tabindex="-1">#</a>When to leave it out</h3>
+<p>Do not wrap a value that nothing can be mixed up with, or add a type that checks nothing. A script that shows one algorithm, or runs three commands in order, is clearer as plain functions.</p>
 <h1 id="ffi"><a class="anchor" href="#ffi" aria-hidden="true" tabindex="-1">#</a>FFI</h1>
 <table><tr>
 <td valign="top">

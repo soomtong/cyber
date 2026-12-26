@@ -1477,7 +1477,8 @@
         {"name": "drops_script", "sig": "drops_script(T type) -> bool", "doc": "Returns whether a function that takes a `T` by value runs code of the program (`@deinit`) when it drops the value. Returns false for a reference (`^T`), because the caller keeps it."},
         {"name": "name", "sig": "name(T type) -> EvalStr"},
         {"name": "name_rt", "sig": "name_rt(id int) -> str", "doc": "Returns the runtime type name. This is only available in trace mode."},
-        {"name": "size", "sig": "size(T type) -> int", "doc": "Returns the number of bytes that the type occupies."}
+        {"name": "size", "sig": "size(T type) -> int", "doc": "Returns the number of bytes that the type occupies."},
+        {"name": "borrow_marked", "sig": "borrow_marked(T type) -> bool", "doc": "Returns whether a borrow into a `T` is marked at runtime and a write of a `T` is checked against the marks. A managed type is, and so is a type that holds in place an enum with payloads, an option or a result whose payload is not plain data: a function, a pointer, a borrow or another case."}
       ],
       "aliases": {"length": "size", "len": "size", "count": "size"}},
     {"module": "meta", "name": "PartialStructLayout", "syntax": "PartialStructLayout", "kind": "builtin",

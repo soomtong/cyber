@@ -105,6 +105,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"type.fn_ret",       zErrConstEvalFunc(type_fn_ret)},
     .{"type.struct_state_len", zErrConstEvalFunc(type_struct_state_len)},
     .{"type.managed",      zErrConstEvalFunc(type_managed)},
+    .{"type.borrow_marked", zErrConstEvalFunc(type_borrow_marked)},
     .{"type.runs_script",  zErrConstEvalFunc(type_runs_script)},
     .{"type.drops_script", zErrConstEvalFunc(type_drops_script)},
     .{"type.field",        zErrConstEvalFunc(type_field)},
@@ -845,6 +846,12 @@ pub fn type_managed(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     const type_ = ctx.args[0].asPtr(*cy.Type);
     const managed = type_.isManaged();
     return cy.TypeValue.init(ctx.func.sig.ret, cy.Value.initBool(managed));
+}
+
+pub fn type_borrow_marked(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
+    _ = c;
+    const marked = ctx.args[0].asPtr(*cy.Type).isBorrowMarked();
+    return cy.TypeValue.init(ctx.func.sig.ret, cy.Value.initBool(marked));
 }
 
 pub fn type_runs_script(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {

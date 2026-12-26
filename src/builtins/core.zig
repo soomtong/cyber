@@ -1648,7 +1648,15 @@ pub fn borrow_check_reorder(t: *cy.Thread) anyerror!C.Ret {
     const str = t.param(cy.heap.Str);
     const elem_id: cy.TypeId = @intCast(t.param(i64));
     const what = borrowWhat(t, &str);
-    const within_ok = !holdsPayloadInPlace(t.heap.sema, t.heap.getType(elem_id), 0);
+    const elem_t = t.heap.getType(elem_id);
+    const within_ok = !holdsPayloadInPlace(t.heap.sema, elem_t, 0);
+    if (!elem_t.isManaged()) {
+        var buf: [128]u8 = undefined;
+        const n = @min(what.len, buf.len - 1);
+        buf[0] = 1;
+        @memcpy(buf[1 .. n + 1], what[0..n]);
+        return borrowCheck2(t, addr, size, buf[0 .. n + 1], within_ok);
+    }
     return borrowCheck2(t, addr, size, what, within_ok);
 }
 
@@ -1682,7 +1690,12 @@ pub fn borrowCheck(t: *cy.Thread, addr: usize, size: usize, what: []const u8) C.
 }
 
 /// `within_ok`: a mark that holds all of the place passes (`borrow_check_reorder`).
-fn borrowCheck2(t: *cy.Thread, addr: usize, size: usize, what: []const u8, within_ok: bool) C.Ret {
+/// A `what` that starts with a byte 1 is the change of a value that owns no memory, whose borrow would point to the
+/// payload of another case (`sema_alias.writeText`).
+fn borrowCheck2(t: *cy.Thread, addr: usize, size: usize, what_: []const u8, within_ok: bool) C.Ret {
+    const case_change = what_.len > 0 and what_[0] == 1;
+    const what = if (case_change) what_[1..] else what_;
+    const why = if (case_change) "to the payload of another case" else "to freed memory";
     for (t.borrowMarks()) |m| {
         if (!borrowOverlap(m, addr, size)) continue;
         if (within_ok and m.addr <= addr and addr + size <= m.addr + m.size) continue;
@@ -1690,14 +1703,14 @@ fn borrowCheck2(t: *cy.Thread, addr: usize, size: usize, what: []const u8, withi
         const m_what = m.what();
         if (m.local) {
             if (std.mem.eql(u8, what, m_what)) {
-                return t.ret_panic_fmt("Cannot change `{}` while a local borrows it, because the borrow would point to freed memory. Change it after the last use of that local.", &.{v(what)});
+                return t.ret_panic_fmt("Cannot change `{}` while a local borrows it, because the borrow would point {}. Change it after the last use of that local.", &.{v(what), v(why)});
             }
-            return t.ret_panic_fmt("Cannot change `{}` while a local borrows `{}`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.", &.{v(what), v(m_what)});
+            return t.ret_panic_fmt("Cannot change `{}` while a local borrows `{}`, which shares its memory, because the borrow would point {}. Change it after the last use of that local.", &.{v(what), v(m_what), v(why)});
         }
         if (std.mem.eql(u8, what, m_what)) {
-            return t.ret_panic_fmt("Cannot change `{}` while a call or a loop up the stack borrows it, because the borrow would point to freed memory. Change it after that call or loop ends.", &.{v(what)});
+            return t.ret_panic_fmt("Cannot change `{}` while a call or a loop up the stack borrows it, because the borrow would point {}. Change it after that call or loop ends.", &.{v(what), v(why)});
         }
-        return t.ret_panic_fmt("Cannot change `{}` while a call or a loop up the stack borrows `{}`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.", &.{v(what), v(m_what)});
+        return t.ret_panic_fmt("Cannot change `{}` while a call or a loop up the stack borrows `{}`, which shares its memory, because the borrow would point {}. Change it after that call or loop ends.", &.{v(what), v(m_what), v(why)});
     }
     return C.RetOk;
 }

@@ -12,7 +12,7 @@ h2.cb = none
 print(c.*())
 
 --cytest: panic
---panic: Cannot change `h2.cb` while a local borrows `m.cb.?`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
+--panic: Cannot change `h2.cb` while a local borrows `m.cb.?`, which shares its memory, because the borrow would point to the payload of another case. Change it after the last use of that local.
 --
 --[trace]
 --@MainPath():11:1 main:

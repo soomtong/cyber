@@ -365,3 +365,9 @@ type FnParamsTuple[Sig FuncSig] const:
             state_offset: 0,
         }
     return meta.new_struct(fields, {tuple: true})
+
+--| Returns whether a borrow into a `T` is marked at runtime and a write of a `T` is checked against the marks. A
+--| managed type is, and so is a type that holds in place an enum with payloads, an option or a result whose payload is
+--| not plain data: a function, a pointer, a borrow or another case.
+#[bind]
+fn type::borrow_marked(T type) -> bool

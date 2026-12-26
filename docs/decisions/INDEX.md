@@ -206,3 +206,4 @@
 - [data_examples](project_data_examples.md) — Data 예제 2차(text_diff · json_query · csv_check · col_stats), 컴파일러 · 런타임은 고치지 않고 마찰을 모아 언어 세션에 넘김
 - [domain_examples](project_domain_examples.md) — 범주별 도메인 예제(`examples/<범주>/`): 원본은 그대로 두고 같은 동작을 도메인 중심으로 다시 씀, 원본 대조 스크립트, std 병합 때 바꿀 자리 표
 - [example_friction_std](project_example_friction_std.md) [완료] — 데이터 예제의 std 마찰: 목록 `any` · `all` · `index_by`, 10진만 읽는 `float.parse`, `fmt`의 `exp`, `term.display_width`, `csv.parse_rows`
+- [case_payload_borrows](project_case_payload_borrows.md) — case payload를 빌린 채 case 바꾸기(N-229 · N-230 · N-231): 대상은 payload에 숫자 아닌 값을 가진 case 타입, span 원소는 빌리는 순간 표시

@@ -1909,6 +1909,21 @@ pub fn checkWriteAccess(c: *cy.Chunk, left: sema.ExprResult, node: *ast.Node) !v
     return checkFieldWriteAccess(c, left, null, node);
 }
 
+/// The check of `checkFieldWriteAccess` for a value that owns no memory but holds a case whose payload a borrow can
+/// point into (`Type.holdsUnsafeCase`, N-231, `project_case_payload_borrows.md`). A write through a shared borrow is an
+/// error, as for a managed value. In the elements of a slice or a span (`in_buffer`) a borrow is marked where it is
+/// taken and the runtime check sees the write, so a borrow of the slice (`for xs |i, x|`) does not stop it.
+pub fn checkCaseWriteAccess(c: *cy.Chunk, left: sema.ExprResult, field_idx: ?u16, in_buffer: bool, node: *ast.Node) !void {
+    try checkNoAccessThroughShared(c, left.ir, .container, "replace a value that holds a case", node);
+    if (in_buffer) return;
+    const local = left.recParentLocal() orelse return;
+    var field = borrowField(c, left);
+    if (field == sema.borrow_field_whole) {
+        if (field_idx) |idx| field = idx;
+    }
+    return checkExclusiveBorrowOfField(c, local, field, true, node);
+}
+
 /// `checkWriteAccess` for an assignment to the field `field_idx` of `left`.
 pub fn checkFieldWriteAccess(c: *cy.Chunk, left: sema.ExprResult, field_idx: ?u16, node: *ast.Node) !void {
     try checkNoAccessThroughShared(c, left.ir, .container, "replace a managed value", node);
@@ -2205,8 +2220,9 @@ pub fn sema_ex_borrow2(c: *cy.Chunk, child: sema.ExprResult, ex_borrow_t: *cy.Ty
         if (globalPlaceRoot(eff_child.ir)) |global_ir| {
             // A global lives until the program ends, so a borrow of a place in its own memory cannot dangle. A
             // function that holds the borrow can still reach the global by its name, so only a value that owns no
-            // memory is lent: an assignment to the global then frees nothing that the borrow points into.
-            if (!eff_child.type.isManaged() and !eff_child.type.info.borrow_only) {
+            // memory is lent: an assignment to the global then frees nothing that the borrow points into. A value that
+            // holds a case (`Type.holdsUnsafeCase`) is not either: another case takes away the payload (N-231).
+            if (!eff_child.type.isBorrowMarked() and !eff_child.type.info.borrow_only) {
                 const addr_of = try c.ir.newExpr(.address_of, ex_borrow_t, node, .{
                     .expr = eff_child.ir,
                 });
@@ -2535,6 +2551,10 @@ fn reportGlobalExBorrow(c: *cy.Chunk, global_ir: *ir.Expr, type_: *cy.Type, node
     const name = global_ir.cast(.global).sym.name();
     const type_name = try c.sema.allocTypeName(type_);
     defer c.alloc.free(type_name);
+    if (!type_.isManaged()) {
+        // A value that holds a case (`Type.holdsUnsafeCase`, N-231).
+        return c.reportErrorFmt("Cannot exclusively borrow the global `{}`. A function could reach it by its name while it holds the borrow, and an assignment to it would put another case under a borrow into the payload of `{}`. Copy it into a local and assign it back: `g := {}`, change `g`, `{} = g`.", &.{v(name), v(type_name), v(name), v(name)}, node);
+    }
     return c.reportErrorFmt("Cannot exclusively borrow the global `{}`. A function could reach it by its name while it holds the borrow, and an assignment to it frees the memory that `{}` owns. Copy it into a local and assign it back: `g := {}`, change `g`, `{} = g`.", &.{v(name), v(type_name), v(name), v(name)}, node);
 }
 

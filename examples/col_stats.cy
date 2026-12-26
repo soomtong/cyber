@@ -9,8 +9,10 @@
 -- whose cells are all numbers or empty. `-by=` gives the same for each value of a column, and `-hist=` draws a
 -- histogram of one column in `-bins=` bins of the same width (by Sturges' rule when left out) as wide as the terminal.
 -- The quartiles are interpolated between the two values around them, as in pandas, NumPy, R and `PERCENTILE.INC` of a
--- spreadsheet, not the nearest value of `log_stats.cy`. The input is a file or stdin, and TSV with `-tsv` or a name
--- that ends in `.tsv`. Without input it sums up trips of a pretend taxi company from a seeded `random`.
+-- spreadsheet, not the nearest value of `log_stats.cy`. A cell is a number as a table writes one: `1_000`, `0x10`,
+-- `inf` and `nan` are not, and neither is a number above 10^150 in size. The input is a file or stdin, and TSV with
+-- `-tsv` or a name that ends in `.tsv`. Without a file and options, and with stdin a terminal, it sums up trips of a
+-- pretend taxi company from a seeded `random`.
 use csv
 use math
 use os
@@ -72,14 +74,15 @@ fn quantile(xs []float, p float) -> float:
     return xs[i] + (at - float(i)) * (xs[i + 1] - xs[i])
 
 fn describe(s Sample) -> Stats:
-    xs := s.values.clone()
-    xs.sort()
-    var m Moments = {}
-    for xs |x|:
-        m.add(x)
-    if xs.len() == 0:
+    if s.values.len() == 0:
         return {count: 0, missing: s.missing, mean: math.nan, sd: math.nan, min: math.nan, q1: math.nan,
             median: math.nan, q3: math.nan, max: math.nan}
+    var m Moments = {}
+    for s.values |x|:
+        m.add(x)
+    -- Only the quartiles need the values in order.
+    xs := s.values.clone()
+    xs.sort()
     return Stats{
         count: xs.len(),
         missing: s.missing,
@@ -92,10 +95,14 @@ fn describe(s Sample) -> Stats:
         max: xs.last(),
     }
 
--- A cell as a number. `float.parse` reads `inf` and `nan`, which are no data here.
+-- A cell as a number. `float.parse` reads Cyber's own forms too (`1_000`, `0x10`, `inf`, `nan`), which a table does not
+-- mean as numbers. The bound on the size keeps the squares of the differences that `Moments` sums within a `float`.
 fn number(cell str) -> ?float:
-    f := float.parse(cell.trim()) !else return none
-    return if (math.is_finite(f)) f else none
+    text := cell.trim()
+    if text.contains('_') or text.contains('x') or text.contains('X'):
+        return none
+    f := float.parse(text) !else return none
+    return if (math.abs(f) <= 1e150) f else none
 
 fn sample(t &Table, col int, rows []int) -> Sample:
     var s Sample = {}
@@ -123,10 +130,17 @@ fn number_cols(t &Table) -> []int:
 fn col_at(t &Table, name str) -> int:
     return t.cols.index(name) ?else fail('There is no column `%{name}`. Columns: %{t.cols.join(', ')}')
 
+-- A statistic with up to 10 significant digits and without `.0` at the end of a whole number. `fmt` writes no exponent,
+-- so a large number gets one here, as `1.5e+20`.
 fn fmt(x float) -> str:
     if math.is_nan(x):
         return '-'
-    return x.fmt({digits: 6})
+    if math.abs(x) >= 1e15:
+        e := int(math.floor(math.log10(math.abs(x))))
+        return '%{(x / 10.0 ** float(e)).fmt({digits: 6})}e+%{e}'
+    -- `+ 0.0` turns `-0.0` into `0.0`.
+    text := (x + 0.0).fmt({digits: 10})
+    return text.strip_suffix('.0') ?else text
 
 -- Rows of cells as columns that line up: text to the left, numbers to the right.
 fn layout(rows [][]str, numeric []bool) -> str:
@@ -160,22 +174,20 @@ fn stats_table(t &Table, cols []int, by ?int) -> str:
         for cols |c|:
             row := []str{}
             if by != none:
-                row += g.key
+                -- A quoted cell can hold a line break, which would split the table.
+                row += g.key.replace('\r', '\\r').replace('\n', '\\n')
             row += t.cols[c]
             rows += row + stat_cells(describe(sample(t, c, g.rows)))
     return layout(rows, numeric)
 
--- The rows that have the same value in the column `by`, in the order of the values. Without `by`, all rows.
+-- The rows that have the same value in a column.
 type Group:
     key  str
     rows []int
 
+-- The groups of the column `by`, in the order of their values. Without `by`, one group of all rows.
 fn groups(t &Table, by ?int) -> []Group:
-    b := by ?else:
-        all := []int{}
-        for 0..t.rows.len() |r|:
-            all += r
-        return {Group{key: '', rows: all}}
+    b := by ?else return {Group{key: '', rows: all_rows(t)}}
     places := Map[str, int]{}
     res := []Group{}
     for t.rows |r, row|:
@@ -186,7 +198,14 @@ fn groups(t &Table, by ?int) -> []Group:
     res.sort(|x, y| x.key < y.key)
     return res
 
--- The bars of a histogram, a line for each bin from `lo` to `hi`. The last bin takes its upper end too. A bar is made
+fn all_rows(t &Table) -> []int:
+    res := []int{}
+    for 0..t.rows.len() |r|:
+        res += r
+    return res
+
+-- The bars of a histogram, a line for each bin from the least value to the greatest. The last bin takes its upper end
+-- too. A bar is made
 -- of whole blocks and an eighth block at its end, so that close counts look different.
 fn histogram(xs []float, bins int, width int) -> str:
     lo, hi := xs[0], xs[0]
@@ -218,6 +237,9 @@ fn histogram(xs []float, bins int, width int) -> str:
         lines += '%{labels[i].pad_right(label_width)}  %{str(n).pad_left(str(most).len())} %{bar}'.trim_right()
     return lines.join('\n')
 
+-- More bins than lines on a screen show little, and a huge count would only fill the memory.
+const MaxBins = 1000
+
 -- Sturges' rule: about `log2(n) + 1` bins.
 fn sturges(n int) -> int:
     return max(1, int(math.ceil(math.log2(float(n)))) + 1)
@@ -248,36 +270,45 @@ fn demo_table() -> Table:
         rows += {city, km.fmt({places: 1}), minutes.fmt({places: 0}), str(fare), tip}
     return {cols: {'city', 'km', 'minutes', 'fare', 'tip'}, rows: rows}
 
+-- The whole table, the fares of each city and a histogram of the distances.
+fn demo():
+    table := demo_table()
+    print(stats_table(&table, number_cols(&table), none))
+    print('')
+    print(stats_table(&table, {col_at(&table, 'fare')}, col_at(&table, 'city')))
+    print('')
+    print(histogram(sample(&table, col_at(&table, 'km'), all_rows(&table)).values, 12, 72))
+
 fn main():
     args := os.parse_args({'cols', 'by', 'hist', 'bins', 'tsv'})
     files := args.rest[1..]
     if files.len() > 1:
         fail('Give at most one file. Without a file the table is read from stdin.')
-    table := if (files.len() == 0 and args.opts.len() == 0) demo_table() else read_input(files, args.contains('tsv'))
-    if files.len() == 0 and args.opts.len() == 0:
-        print(stats_table(&table, number_cols(&table), none))
-        print('')
-        print(stats_table(&table, {col_at(&table, 'fare')}, col_at(&table, 'city')))
-        print('')
-        print(histogram(sample(&table, col_at(&table, 'km'), groups(&table, none)[0].rows).values, 12, 72))
+    if files.len() == 0 and args.opts.len() == 0 and os.stdin().is_terminal():
+        demo()
         return
+    table := read_input(files, args.contains('tsv'))
 
     if args.get('hist') |name|:
-        xs := sample(&table, col_at(&table, name), groups(&table, none)[0].rows).values
+        if args.contains('cols') or args.contains('by'):
+            fail('`-hist=` draws one column, without `-cols=` and `-by=`.')
+        xs := sample(&table, col_at(&table, name), all_rows(&table)).values
         if xs.len() == 0:
             fail('The column `%{name}` has no numbers.')
         bins := sturges(xs.len())
         if args.get('bins') |v|:
             bins = int.parse(v) !else fail('`-bins=%{v}` is not a number.')
-            if bins < 1:
-                fail('`-bins=` takes 1 or more.')
+            if bins < 1 or bins > MaxBins:
+                fail('`-bins=` takes 1 to %{MaxBins}.')
         print(histogram(xs, bins, term.width()))
         return
+    if args.contains('bins'):
+        fail('`-bins=` goes with `-hist=`.')
 
     cols := []int{}
     if args.get('cols') |names|:
         for names.split(',') |name|:
-            cols += col_at(&table, name)
+            cols += col_at(&table, name.trim())
     else:
         cols = number_cols(&table)
         if cols.len() == 0:

@@ -213,5 +213,5 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
   매뉴얼 TOML 절에 이 두 단계 읽기를 더했다.
 - `examples/col_stats.cy`: CSV · TSV 표의 수 열을 `datamash`나 pandas `describe`처럼 요약한다. 개수, 비었거나 수가 아닌
   칸, 평균과 표본 표준편차(Welford), 사분위수(NumPy · R · `PERCENTILE.INC`처럼 보간), `-by=` 열의 값마다 같은 표,
-  `-hist=` 히스토그램(Sturges 규칙, 터미널 너비, 1/8 블록). Python `statistics`와 무작위 표 360개를 대조했다. 매뉴얼
+  `-hist=` 히스토그램(Sturges 규칙, 터미널 너비, 1/8 블록). Python `statistics`와 무작위 표 300개를 대조했다. 파일도 옵션도 없고 stdin이 터미널이면 데모를 보인다. 매뉴얼
   "Choosing a receiver"에 수만 가진 타입은 바꾸는 메서드도 `&T`라는 예를 더했다.

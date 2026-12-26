@@ -15,7 +15,7 @@ Data 범주의 1차(`table_convert` · `log_stats` · `table_join`, 2026-12-22) 
 | `text_diff.cy` | `diff -u`, Python `difflib.unified_diff` | 무작위 2,600쌍: 출력을 `patch`로 되돌려 새 파일과 같고, 바뀐 줄 수가 LCS로 센 최소와 같고, 바뀐 묶음마다 `-`가 `+`보다 앞이다. 손으로 만든 사례는 macOS `diff -u` · `-b -i -U1`과 같다 |
 | `json_query.cy` | `jq`의 부분집합 | jq 1.8.2와 필터 60여 개(경로 · 슬라이스 · 비교 · 객체 · 함수 · 오류)를 `-c`, 들여쓰기, `-r`로 대조해 출력과 성공 · 실패가 같다. Fable 리뷰의 필터 약 400개에서 남은 차이는 지원하지 않는 문법(`//`, `?`, `as`, `..`, `+`, 끝 쉼표, 보간 등)과 수의 표기다. jq 1.8은 수의 원문을 지켜 `1e3`을 `1E+3`, `1.0`을 `1.0`으로 쓰고 `1.0`과 `1`을 정렬에서 가르지만, 예제는 `json`이 읽은 값으로 쓴다 |
 | `csv_check.cy` | 스키마 검사기(Python `pandera` · `frictionless`의 작은 몫) | 같은 규칙의 Python 참조 구현과 무작위 표 150개에서 문제의 (행, 열) 목록과 종료 코드가 같다 |
-| `col_stats.cy` | `datamash`, pandas `describe` | Python `statistics`(`fmean` · `stdev` · `quantiles(method='inclusive')`)와 무작위 표 360개에서 개수 · 빈 칸 · 통계가 6자리 안에서 같다. 히스토그램의 칸별 개수는 같은 규칙의 Python 계산과 같다 |
+| `col_stats.cy` | `datamash`, pandas `describe` | Python `statistics`(`fmean` · `stdev` · `quantiles(method='inclusive')`)와 무작위 표 300개에서 개수 · 빈 칸 · 통계가 같다(유효 숫자 10자리로 찍고 상대 오차 1e-8로 비교). 히스토그램의 칸별 개수는 같은 규칙의 Python 계산과 같다 |
 
 ### text_diff의 탐색
 
@@ -45,3 +45,8 @@ Data 범주의 1차(`table_convert` · `log_stats` · `table_join`, 2026-12-22) 
   빈 줄을 세지 않는다. 열이 하나인 표에서는 빈 줄이 빈 칸인데 건너뛰므로 `required`가 잡지 못한다(Fable 리뷰). `parse`에 줄
   번호를 돌려주는 판(`csv.parse_lines`나 `Diag`류 출력)이 있으면 편집기 위치로 바로 갈 수 있다.
 - `[]T`에 술어로 찾는 `index_by` · `any`가 없어 `count(|c| ...) > 0`으로 썼다. 끝까지 세므로 찾는 용도로는 낭비다.
+- 표시 폭을 재는 함수가 std에 없다. `str.count()`는 코드 포인트를 세므로 한글 같은 전각 문자가 든 칸은 표에서 열이 어긋난다
+  (col_stats, Fable 리뷰). `term`에 `display_width`(East Asian Width) 같은 것이 있으면 표를 그리는 예제가 모두 쓸 수 있다.
+- `float.fmt({digits: n})`에 지수 표기가 없어 아주 큰 수가 수백 자리로 찍힌다. col_stats는 10^15 이상을 손으로 `1.5e+20`처럼
+  쓴다. `float.parse`가 Cyber 리터럴 꼴(`1_000`, `0x10`, `0x1p3`)도 받아서, 표의 칸을 읽을 때는 `_`와 `x`를 따로 걸러야 한다.
+- `str.trim(delim str)`은 문자 집합이 아니라 문자열 하나를 벗긴다. Python의 `strip('0123456789')`처럼 쓰려다 틀렸다.

@@ -132,6 +132,7 @@ fn test_syntax(run: *Runner) void {
     run.case("memory/span_recursive_elem_panic.cy");
     run.case("memory/span_inner_call_arg_panic.cy");
     run.case("memory/index_copy_runs_program.cy");
+    run.case("memory/index_panic_hold_copies.cy");
     run.case("memory/span_temp_elem_error.cy");
     run.case("memory/alias_reverse_copy_elem.cy");
     run.case("core/slice_reverse_moves.cy");

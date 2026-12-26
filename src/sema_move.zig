@@ -929,8 +929,10 @@ fn seqFlushEntries(c: *cy.Chunk, end: usize, block: bool) !void {
             continue;
         }
         if (!seqPendingHere(c, e)) continue;
-        if (e.weak and !e.panics and !seqMayChange(c, e)) {
-            if (!block or !seqHoldsForBlock(c, e)) continue;
+        if (e.weak and !seqMayChange(c, e)) {
+            // Held for its panic before the later operands are analyzed, one of which can still change the place
+            // (`gs[i] == cs[0] + 1` with a user `+`): a managed value is copied.
+            if (!e.panics and (!block or !seqHoldsForBlock(c, e))) continue;
             e.early = true;
         }
         if (!seqCanHold(c, e)) continue;

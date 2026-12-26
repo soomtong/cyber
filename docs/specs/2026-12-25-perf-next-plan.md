@@ -411,7 +411,9 @@ ms이고 나머지는 오차 안이다. 계산 벤치 여덟도 오차 안이다
   바뀐 것은 `json/roundtrip` 하나로, `Object.index_of`의 비용이 줄어 `set`에 인라인되었다. 번갈아 7회의 중앙값이 34.27에서
   34.47 ms다. 나머지 벤치의 ±5 ~ 20% 차이는 바이트코드가 같은(포인터 상수만 다른) 실행에서 나온 잡음이다.
 - 리뷰 다섯 번에서 재현된 것은 위의 해제 뒤 쓰기, panic 순서 차이 열 가지(대입, 이항 연산, 인자, receiver), 숨은 지역
-  변수 이름에 걸리는 타입 판정, receiver 키의 이중 사용이다. 시험은 `src/test/core/index_*_panic_order.cy`,
+  변수 이름에 걸리는 타입 판정, receiver 키의 이중 사용이다. 커밋 뒤 보안 리뷰가 하나를 더 찾았다. `panics`로 먼저 잡은
+  관리형 값을 복사하지 않아, 뒤 피연산자의 사용자 `+`가 목록을 바꾸면 해제된 원소를 읽었다(`gs[i] == cs[0] + 1`). 이제
+  `early`로 표시해 복사한다(`src/test/memory/index_panic_hold_copies.cy`). 시험은 `src/test/core/index_*_panic_order.cy`,
   `index_receiver_keys_arg.cy`에 있다. master가 내부 컴파일 오류를 내던 `xs[i].fmt(.dec, {width: opt(ys[j]) ?else 0})`
   같은 식(값 receiver와 문장을 더하는 인자)도 이제 컴파일된다.
 - 바뀐 동작: `ss[xs[i]..(ys[j] + (opt(k) ?else 0))]`와 `ps[i].nm(xs[j], ys[j])`의 panic이 소스 순서를 따른다.

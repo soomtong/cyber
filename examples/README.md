@@ -78,3 +78,33 @@ Notable examples will be listed here:
 - [json_query.cy](json_query.cy) - Picks out and reshapes parts of JSON with a small part of the language of `jq`: paths, `.[]`, slices, `|`, `,`, comparisons, objects and arrays built from the input, and `select`, `map`, `sort_by`, `group_by` and other functions, read by a `peg` grammar whose named captures are the tree that it walks. It reads one value or JSON Lines and gives `jq`'s exit status.
 - [csv_check.cy](csv_check.cy) - Checks a CSV table against a schema in TOML: the kind of each column, required and unique cells, bounds, lengths, a pattern and a list of allowed values. The schema is read into ready checks first, so a mistake in it is reported before the table is read, and the problems come one on a line or as JSON Lines.
 - [col_stats.cy](col_stats.cy) - Sums up the number columns of a CSV or TSV table like `datamash` or the `describe` of pandas: count, missing cells, mean and standard deviation by Welford's method, quartiles interpolated as NumPy does, the same for each value of a `-by=` column, and a histogram as wide as the terminal with eighth blocks at the ends of the bars.
+
+## Domain versions by category
+
+The directories below hold second versions of some of the examples above. They do the same as the originals, but are written around the domain:
+
+- The types and functions of the domain come first and say its rules. They do not print, read or wait. What can go wrong is an error set or a choice with a name for each case.
+- Reading (text to domain values) and words (domain values to text) are functions without effects too.
+- The disk, the network, the clock and the terminal are used in the last sections of a file, by a program that joins the parts.
+
+`task test:examples` runs each version beside its original on the same input and compares what they print and leave behind. The `domain_test.cy` of a category tests the rules without any input or output.
+
+| Category | Example | What the domain says |
+| --- | --- | --- |
+| money | [account.cy](money/account.cy) ([original](account.cy)) | A withdrawal takes an account and gives the next one, or `InsufficientFunds`. |
+| money | [vending_machine.cy](money/vending_machine.cy) ([original](vending_machine.cy)) | `Coin` · `CashBox` · `Machine`: a command is read into a choice, and the machine answers with a `Sale` or a `SaleError`. |
+| money | [tax.cy](money/tax.cy) ([original](tax.cy)) | `Cents` and `Rate` cannot be mixed up, and a `Region` makes a `Bill`. |
+| money | [mortgage.cy](money/mortgage.cy) ([original](mortgage.cy)) | A `Mortgage` gives a `Schedule`, or says that it `NeverShrinks`. |
+| money | [change.cy](money/change.cy) ([original](change.cy)) | `settle` ends in change or in what is short. |
+| money | [card_check.cy](money/card_check.cy) ([original](card_check.cy)) | A `CardNumber` is private, so only `CardNumber.parse` makes one. |
+| records | [library.cy](records/library.cy) ([original](library.cy)) | A log line is a `Request`, and the library answers with a `Receipt` or a `LoanError`. |
+| measure | [units.cy](measure/units.cy) ([original](units.cy)) | A `Quantity` goes to another unit, or fails with `OtherDimension` or `BelowAbsoluteZero`. |
+| measure | [distance.cy](measure/distance.cy) ([original](distance.cy)) | A `Point` is on the Earth, and a `Journey` that stays has no heading. |
+| measure | [alarm.cy](measure/alarm.cy) ([original](alarm.cy)) | How long to wait is worked out from a time that is an argument, so it is tested without a clock. |
+| files | [bulk_rename.cy](files/bulk_rename.cy) ([original](bulk_rename.cy)) | `review` turns a plan into a `SafePlan`, the only thing that `apply` takes. |
+| files | [dup_finder.cy](files/dup_finder.cy) ([original](dup_finder.cy)) | The questions to the disk come in as functions, so a test answers them from memory. |
+| files | [copy_tree.cy](files/copy_tree.cy) ([original](copy_tree.cy)) | `decide` names the `Step` for each entry, and `carry_out` is left out with `-dry`. |
+| network | [site_checker.cy](network/site_checker.cy) ([original](site_checker.cy)) | `health` judges an `Answer`: up, slow or down. |
+| network | [port_scanner.cy](network/port_scanner.cy) ([original](port_scanner.cy)) | A `State` holds what goes with it, and `judge` says what a failed connection means. |
+| network | [whois.cy](network/whois.cy) ([original](whois.cy)) | A `Trail` decides whether to follow a referral. |
+| data | [log_stats.cy](data/log_stats.cy) ([original](log_stats.cy)) | `Traffic` adds up `Request` values, wherever the lines come from. |

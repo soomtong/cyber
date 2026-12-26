@@ -4582,6 +4582,19 @@ fn @send(dst Thread, src Ptr[%T]) -> T:
                     return @send(dst, payload)
             #else:
                 return @send_bytes(T, src)
+        #case .choice:
+            #if meta.has_decl(T, '@send'):
+                return src.@send(dst)
+            #else type.managed(T):
+                -- Sent case by case (see `@sendable_cases`). Checked here for the same reason as a record.
+                @check_sendable(T)
+                switch meta.choice_tag(src.*):
+                    #for meta.enum_values(T.Tag) |Tag|:
+                        case Tag:
+                            payload := *meta.access_choice_case(src.*, Tag)
+                            return meta.init_choice(T, Tag, @send(dst, payload))
+            #else:
+                return @send_bytes(T, src)
         #else:
             return @send_bytes(T, src)
 
@@ -4597,6 +4610,21 @@ fn @sendable_fields(T type, a type, b type) -> bool:
             #for 0..struct_t.fields.len() |i|:
                 #field := struct_t.fields[i]
                 #if !@sendable(field.type, T, a, b):
+                    return false
+            return true
+        #else:
+            return false
+
+-- A choice of references that has no `@send` is sent case by case, under the rules of a plain record: it is not
+-- declared `NoCopy`, has no `@deinit`, and the payload of each case can be sent.
+#[consteval]
+fn @sendable_cases(T type, a type, b type) -> bool:
+    #if type.implements(T, NoCopy) or meta.has_decl(T, '@deinit'):
+        return false
+    #switch type.info(T):
+        #case .choice |choice_t|:
+            #for 0..choice_t.cases.len() |i|:
+                #if !@sendable(choice_t.cases[i].type, T, a, b):
                     return false
             return true
         #else:
@@ -4627,12 +4655,13 @@ fn @send_bytes(%T type, src Ptr[T]) -> T:
 --| - a struct with a `@send` method
 --| - a slice of values that can be sent
 --| - a struct whose fields can all be sent, when it is not declared `NoCopy` and has no `@deinit`
+--| - a choice with a `@send` method, or whose case payloads can all be sent under the rules of such a struct
 --| - an option or a result whose payload can be sent
 #[consteval]
 fn @sendable(T type) -> bool:
     return @sendable(T, void, void, void)
 
--- `a`, `b` and `c` are the last records on the way down, the nearest first (`void` for none). A type that holds itself
+-- `a`, `b` and `c` are the last records or choices on the way down, the nearest first (`void` for none). A type that holds itself
 -- through a slice (`Tree{kids []Tree}`, or `A{bs []B}` and `B{as []A}`) comes back to one of them. It is taken as
 -- sendable there, because the check of that record higher up looks at its other fields.
 #[consteval]
@@ -4653,6 +4682,14 @@ fn @sendable(T type, a type, b type, c type) -> bool:
         #case .result |result_t|:
             #if type.managed(T):
                 return @sendable(result_t.child, a, b, c)
+        #case .choice:
+            #if meta.has_decl(T, '@send'):
+                return true
+            #if type.managed(T):
+                return @sendable_cases(T, a, b)
+            -- A choice of values with `@deinit` owns a resource too, as a record with `@deinit` does.
+            #if meta.has_decl(T, '@deinit'):
+                return false
     return !type.managed(T) and type.is_copyable(T)
 
 --| Generic copy for any type.
@@ -7634,9 +7671,9 @@ fn @spawn(func funcptr_t[%Sig], args FnTuple[Sig]) -> Future[Sig.ret()]:
 fn @check_sendable(%T type):
     #if !@sendable(T):
         meta.error('Expected sendable: `' + type.name(T) + '`. `spawn` copies its arguments and its result to the ' +
-            'other thread, which takes values without references, `str`, and slices, options and structs of those. ' +
-            'A `NoCopy` struct or one with `@deinit` needs a method `@send(dst Thread) -> Self`; a box `^T` ' +
-            'cannot be sent yet.')
+            'other thread, which takes values without references, `str`, and slices, options, choices and structs ' +
+            'of those. A `NoCopy` struct or choice, or one with `@deinit`, needs a method `@send(dst Thread) -> ' +
+            'Self`; a box `^T` cannot be sent yet.')
 
 #[bind]
 fn @new_shared_state() -> Ptr[byte]

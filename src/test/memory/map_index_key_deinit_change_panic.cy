@@ -26,7 +26,7 @@ h.m[K{id: 1}].append('b'.repeat(40))
 --@MainPath():15:9 K.@deinit:
 --        g.?.m = {}
 --        ^
---core:4894:9 @destruct[K]:
+--core:4931:9 @destruct[K]:
 --        val.@deinit()
 --        ^
 --core:4030:1 HashMap.@index_addr:

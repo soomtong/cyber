@@ -291,6 +291,12 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
   필드면 'Cannot access the private field `0` ...'이다. 필드 이름이 있는 구조체를 위치로 만들면(`const A = Pt{1, 2}`)
   'Expected an initializer with fields.'다. `@init_sequence`를 가진 타입의 리터럴은 실행 시간처럼 그 함수가 먼저이고, 컴파일
   타임에는 아직 'Cannot make a `L` from this initializer at compile time.'이다(전에는 'TODO'나 FormatError).
+- payload에 `str` · 슬라이스 · 그것을 가진 구조체가 있는 choice를 `spawn` · `s.spawn`의 인자와 결과로 보낼 수 있다. case마다
+  payload를 `@send`로 보내고, 규칙은 구조체와 같다(`NoCopy`이거나 `@deinit`이 있으면 choice의 `@send`가 필요하다). choice가
+  `@send`를 선언하면 그것으로 보낸다. 전에는 payload가 값뿐인 choice만 됐고 나머지는 'Expected sendable: `A`. ...'였다. 이
+  문구의 보낼 수 있는 목록에 choice가 더해졌다.
+- 깨지는 변경: payload가 값뿐이라도 `@deinit`을 가진 choice는 `@send` 없이 보낼 수 없다. 같은 구조체와 같다. 전에는 바이트로
+  복사됐다.
 - 컴파일 타임의 고정 배열이 원소를 먼저 평가하고 배열을 만든다. 원소 하나가 오류이면 전에는 만들던 배열이 남았다.
 
 ## 동작이 조금 바뀐 것

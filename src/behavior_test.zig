@@ -1676,6 +1676,11 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/spawn_global_plain.cy");
         run.case("concurrency/spawn_global_deinit_panic.cy");
         run.case("concurrency/spawn_send_option.cy");
+        run.case("concurrency/spawn_send_choice.cy");
+        run.case("concurrency/spawn_send_choice_box_error.cy");
+        run.case("concurrency/spawn_send_choice_deinit_error.cy");
+        run.case("concurrency/spawn_send_choice_nocopy_error.cy");
+        run.case("concurrency/spawn_send_choice_value_deinit_error.cy");
         run.case("types/error_set_spawn.cy");
         run.case("functions/call_empty_spawn.cy");
     }

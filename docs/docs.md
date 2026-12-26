@@ -7227,6 +7227,19 @@ The thread gets a new handle to the same open file at the same position, and clo
 
 Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: `Node`. ...' for a struct with a box `^Node` field. The arguments and the result follow the same rules. A type that holds itself through a slice (`Tree{kids []Tree}`) can be sent. A box `^T` cannot be sent yet.
 
+A choice is sent case by case under the rules of a struct: each case payload must be sendable, and a choice with `@deinit` or `NoCopy` needs its own `@send`. Such a `@send` borrows the payload (`case .name |&s| => Kind.name(s.@send(dst))`): a copy of a received result would retain a string in the heap of the other thread. A result type such as `Check` below carries a string out of the thread:
+```cy
+type Check enum:
+    case up str
+    case down int
+
+fn check(n int) -> Check:
+    if n > 0: return .up('site-%{n}')
+    return .down(-n)
+
+print(spawn check(1).await())   --> Check.up('site-1')
+```
+
 A struct with a `@send` method is sent with that method. This is the way for a `NoCopy` type or a type with `@deinit` that owns a resource. The method receives the thread that the value is sent to and returns the value for that thread:
 ```cy
 type Point:

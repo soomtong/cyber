@@ -2,7 +2,8 @@ use meta
 
 --| Reads and writes CSV (RFC 4180): rows of fields split by `,`. A field is put in `"` when it holds a `,`, a `"`
 --| (written `""`) or a line break.
---| - `parse` reads a text into rows of strings, and `format` writes them.
+--| - `parse` reads a text into rows of strings, and `format` writes them. `parse_rows` also gives the line where each
+--|   row starts.
 --| - `decode` reads the rows into records of a struct by the names of the header row, and `encode` writes records with
 --|   their header.
 --|
@@ -55,6 +56,15 @@ type Options:
     trim    bool = false
     --| When writing, ends lines with `\r\n` instead of `\n`, as RFC 4180 and Python's `csv` do.
     crlf    bool = false
+    --| When reading, a blank line is a row of one empty field (`{''}`) instead of being skipped. In a table of one
+    --| column, a blank line is an empty cell.
+    keep_blank bool = false
+
+--| A row of `parse_rows` and the line, from 1, where it starts. A field with a line break makes the next row start
+--| more than one line later, and a skipped blank or comment line counts too, so `line` is where an editor shows it.
+type Row:
+    line   int
+    fields []str
 
 --| Returns the rows of `text`. The rows can have different numbers of fields.
 --| - Lines end with `\n`, `\r\n` or `\r`.
@@ -79,6 +89,31 @@ fn parse(text str, opts Options, diag &&Diag) -> Error![][]str:
     var lines []int = {}
     return read_rows(text, &opts, diag, &&lines)
 
+--| Returns the rows of `text` with the line where each starts, for messages that point into the file
+--| (`data.csv:12: ...`). Reads as `parse` does.
+fn parse_rows(text str) -> Error![]Row:
+    var diag Diag = {}
+    return parse_rows(text, {}, &&diag)
+
+--| Returns the rows of `text` with their lines. On failure, `diag` tells where and why.
+fn parse_rows(text str, diag &&Diag) -> Error![]Row:
+    return parse_rows(text, {}, diag)
+
+--| Returns the rows of `text` with their lines, read with `opts`.
+fn parse_rows(text str, opts Options) -> Error![]Row:
+    var diag Diag = {}
+    return parse_rows(text, opts, &&diag)
+
+--| Returns the rows of `text` with their lines, read with `opts`. On failure, `diag` tells where and why.
+fn parse_rows(text str, opts Options, diag &&Diag) -> Error![]Row:
+    var lines []int = {}
+    rows := read_rows(text, &opts, diag, &&lines)!
+    var res []Row = {}
+    res.ensure_cap(rows.len())
+    for 0..rows.len() |i|:
+        res += Row{line: lines[i], fields: rows[i]}
+    return res
+
 -- Returns the rows of `text`, and adds the line where each row starts to `lines`.
 -fn read_rows(text str, opts &Options, diag &&Diag, lines &&[]int) -> Error![][]str:
     check_options(opts)
@@ -92,6 +127,9 @@ fn parse(text str, opts Options, diag &&Diag) -> Error![][]str:
     while i < n:
         b := text[i]
         if b == '\n' or b == '\r':
+            if opts.keep_blank:
+                rows += []str{''}
+                lines.* += line
             i = line_end(text, i)
             line += 1
             continue
@@ -236,7 +274,8 @@ fn format_row(fields [&const]str, opts Options) -> str:
 --|
 --| The errors are:
 --| - `error.MissingField`: a field has no column, no default value and is not an optional.
---| - `error.FieldCount`: a row has another number of fields than the header.
+--| - `error.FieldCount`: a row has another number of fields than the header. With `keep_blank`, a blank line is a
+--|   row of one field, so it is this error in a table of more than one column.
 --| - `error.Type`: a cell does not convert.
 fn decode(%T type, text str) -> Error![]T:
     var diag Diag = {}

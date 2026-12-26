@@ -354,7 +354,7 @@ fn edits_of(a, b &Text, rules Rules) -> []Edit:
     return edit_script(line_keys(a, b, rules))
 
 fn differ(edits []Edit) -> bool:
-    return edits.count(|e| e.op != .same) > 0
+    return edits.any(|e| e.op != .same)
 
 fn parse_rules(args &os.ArgsResult) -> Rules:
     rules := Rules{

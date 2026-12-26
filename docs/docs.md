@@ -938,9 +938,12 @@ a := '12.3'
 b := float(a) 
 ```
 `float(s)` also gives 0 for a string that is not a number. `float.parse` returns `!float` (`f32.parse` returns `!f32`) and gives
-`error.InvalidCharacter` instead. It reads `'1.5'`, `'-2'`, `'1e3'`, `'inf'` and `'nan'`, and does not allow spaces around the number:
+`error.InvalidCharacter` instead. It reads `'1.5'`, `'-2'`, `'.5'`, `'1e3'`, `'inf'`, `'infinity'` and `'nan'` (the words in any case),
+and does not allow spaces around the number. It reads data, not Cyber literals, so `'1_000'` and `'0x10'` are not numbers here, and
+`float(s)` gives 0 for them, as `int.parse` does:
 ```cy
 x := float.parse('1.5') !else 0.0
+y := float.parse('1_000') !else -1.0   -- -1.0
 ```
 
 A float always converts to text that reads back as a float. `print`, `str(x)`, string interpolation and `x.fmt()` use the shortest
@@ -1447,11 +1450,19 @@ print(2.675.fmt({places: 2}))                --> 2.68
 print(4.5.fmt({places: 2, width: 8}))         -->     4.50
 ```
 
-For values whose size is not known ahead, use `digits` instead. It keeps the most significant digits, from 1 to 17. It rounds the same way, writes no exponent and drops the zeros at the end of the fraction down to `.0`. `digits` cannot be given with `places`, and either one out of its range panics:
+For values whose size is not known ahead, use `digits` instead. It keeps the most significant digits, from 1 to 17. It rounds the same way and drops the zeros at the end of the fraction down to `.0`. A number with more than `digits` digits before the point, or whose first digit is 5 or more places after it, gets an exponent, as Python's `g` does, since the zeros that would fill those places look like digits: `120.0` with 2 digits is `1.2e2`, and `12.0` stays. `digits` cannot be given with `places`, and either one out of its range panics:
 ```cy
 print(3.1068559611866697.fmt({digits: 6}))   --> 3.10686
-print(0.000000621371192.fmt({digits: 6}))    --> 0.000000621371
+print(0.000000621371192.fmt({digits: 6}))    --> 6.21371e-7
+print(1.5e20.fmt({digits: 6}))               --> 1.5e20
 print(37.0.fmt({digits: 6}))                 --> 37.0
+```
+
+`exp: true` always writes an exponent, and `exp: false` never does. The exponent has no `+` and no leading zeros, so the text reads back as a Cyber literal. With `places`, that many digits follow the point of the mantissa. Without `exp` and `digits`, `fmt` writes no exponent:
+```cy
+print(1.5e20.fmt({exp: true}))               --> 1.5e20
+print(2.5e-7.fmt({places: 2, exp: true}))    --> 2.50e-7
+print(1e21.fmt({digits: 1, exp: false}))     --> 1000000000000000000000.0
 ```
 
 ## Symbols.
@@ -1951,12 +1962,19 @@ copy of an element, and the element type `Array[int]` cannot be copied.').
 `first()` and `last()` read the ends and panic on an empty slice, like `xs[0]`. `get(i)` reads an element, or gives
 `none` when `i` is out of range (negative or not less than `len()`). With it you can read an optional argument, or the
 first element of a list that can be empty, without a length check. `count(pred)` counts the elements for which `pred` is
-true (Rust `filter().count()`, Nim `countIt`). These four methods are also on `Array`, `[&]T` and `[&const]T`:
+true (Rust `filter().count()`, Nim `countIt`). `any(pred)` tells whether `pred` is true for an element, `all(pred)`
+whether it is true for every element (true for an empty list), and `index_by(pred)` gives the index of the first such
+element or `none` (Rust `any`, `all`, `position`). These three stop at the first element that decides the result, and
+`index(x)` finds a value instead. All of these methods are also on `Array`, `[&]T` and `[&const]T`, and an element that
+cannot be copied is passed by borrow:
 ```cy
 xs := []int{3, 1, 4, 1, 5}
 print(xs.first())                --> 3
 print(xs.get(9) ?else -1)        --> -1
 print(xs.count(|x| x > 2))       --> 3
+print(xs.any(|x| x > 4))         --> true
+print(xs.all(|x| x > 1))         --> false
+print(xs.index_by(|x| x > 3))    --> 2
 ```
 
 `append`, `insert`, `remove`, `clear`, `size_down`, `size_up` and `+=` change the slice in place and return nothing.
@@ -8845,6 +8863,21 @@ Three more functions work with the codes:
 print('-'.repeat(term.width()))
 ```
 
+`term.display_width(text)` returns the columns that text takes, for text that lines up in columns. `str.count()` counts
+code points, so a cell with Hangul or CJK characters would shift a table. A wide or fullwidth character (East Asian Width
+`W` or `F`, most emoji too) takes 2. A combining mark, a format character such as a zero-width space, a control character
+and an escape sequence take 0, and so do the vowel and final consonant of a decomposed Hangul syllable (the form of
+macOS file names). A skin tone after an emoji takes 0, and the variation selector 16 (U+FE0F) widens the character of 1
+column before it to 2, as in `1️⃣`. An emoji sequence joined with ZWJ counts each of its emoji. The data is Unicode
+18.0.0:
+```cy
+use term
+
+cell := '한글'
+print(term.display_width(cell))                         --> 4
+print(cell + ' '.repeat(8 - term.display_width(cell)) + '|')  -- pads to 8 columns
+```
+
 ### Signals.
 A Ctrl-C (SIGINT) or a `kill` (SIGTERM) ends a script at once. To finish the work first, for example to save state or remove a temporary file, catch the signals with `os.trap`. While the `Trap` lives, its signals do not end the process. `trap.try_wait()` returns the next signal that came, or `none`, without waiting, and `trap.wait()` waits for one. When the `Trap` goes away, the signals act as before it, even when a panic ends the eval or the spawned thread that made it.
 ```cy
@@ -9760,8 +9793,22 @@ for orders |row|:
   - A line that starts with `comment` is skipped.
   - With `trim`, spaces around a field are dropped when reading, and a field that has them is quoted when writing.
   - With `crlf`, lines end with `\r\n` when writing. The default is `\n`.
+  - With `keep_blank`, a blank line is a row of one empty field (`{''}`) when reading, so a table of one column keeps
+    its empty cells. `format` writes such a row as `""`. `decode` reads the same rows, so a blank line in a table of
+    more columns is a `FieldCount` error.
 - The separator, quote and comment are ASCII bytes that differ and are not line breaks. Other `Options` panic.
 - `csv.format_row(fields)` writes one line without its line break, for a file written row by row.
+- `csv.parse_rows(text)` gives a `[]csv.Row`, each with the `line` where the row starts and its `fields`, for messages
+  that point into the file. A field with a line break, a skipped blank line or a comment makes the line differ from the
+  row number:
+  ```cy
+  for csv.parse_rows('name\n"Ada\nL."\n\nBob\n')! |row|:
+      print('%{row.line}: %{row.fields[0]}')
+  --> 1: name
+  --> 2: Ada
+  --> L.
+  --> 5: Bob
+  ```
 - A `csv.Diag` tells the line, the column and why of an error: `csv.parse(text, &&diag)`. The errors are `csv.Error`:
   - `Syntax`: a quoted field that does not end, or text after its closing `"`.
   - `FieldCount`, for `decode`: a row with another number of fields than the header.

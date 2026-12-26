@@ -1448,6 +1448,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/os_watch.cy");
             run.case("modules/hash_file.cy");
             run.case("modules/term.cy");
+            run.case("modules/term_display_width.cy");
             run.case("modules/glob_files.cy");
             run.case("modules/net.cy");
             run.case("modules/net_ip.cy");
@@ -1765,6 +1766,7 @@ fn test_core(run: *Runner) void {
     run.case("core/slice_eq_no_eq_error.cy");
     run.case("core/slice_max_min.cy");
     run.case("core/slice_first_get_count.cy");
+    run.case("core/slice_any_all_index_by.cy");
     run.case("core/slice_max_no_less_error.cy");
     run.case("core/slice_max_no_copy_error.cy");
     run.case("core/append_aliases.cy");

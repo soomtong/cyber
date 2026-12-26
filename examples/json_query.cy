@@ -536,7 +536,7 @@ fn add_all(vals []json.Value) -> json.Value:
     if present.len() == 0:
         return .null
     kind := present[0].kind()
-    if present.count(|v| v.kind() == kind) == present.len():
+    if present.all(|v| v.kind() == kind):
         switch present[0]:
             case .str:
                 parts := []str{}

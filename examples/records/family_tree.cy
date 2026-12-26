@@ -21,8 +21,7 @@ type Person:
     sex Sex
     parents []Name
 
--- People by name. A person comes after their parents, so nobody is their own ancestor. Private: only `add` puts a person
--- in.
+-- People by name. A person comes after their parents, so nobody is their own ancestor. Private: only `add` puts one in.
 type Tree(-people Map[Name, Person])
 
 -- Why a person cannot be in the tree.

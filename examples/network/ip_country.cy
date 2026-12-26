@@ -4,8 +4,8 @@
 -- The five regional internet registries (AFRINIC, APNIC, ARIN, LACNIC, RIPE NCC) publish every day which ranges of
 -- addresses they gave to whom, with the country of each: `registry|cc|ipv4|start|count|date|status` for IPv4 and
 -- `...|ipv6|prefix|bits|...` for IPv6. The first run downloads the five files at the same time (`spawn`), keeps the
--- ranges that were given out, joins neighbors of the same country, and caches them. When the cache is older than a week,
--- or with `-update`, the files are downloaded again. A host name is looked up by each of its addresses.
+-- ranges that were given out, joins neighbors of the same country, and caches them. When the cache is older than a
+-- week, or with `-update`, the files are downloaded again. A host name is looked up by each of its addresses.
 --   cyber examples/network/ip_country.cy 8.8.8.8 2001:67c:2e8::1 example.com
 --   cyber examples/network/ip_country.cy -update
 --   cyber examples/network/ip_country.cy

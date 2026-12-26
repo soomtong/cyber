@@ -1,4 +1,4 @@
--- Converts a table between CSV, TSV, JSON, JSON Lines and TOON. The domain version of `examples/table_convert.cy`: every
+-- Converts a table between CSV, TSV, JSON, JSON Lines and TOON. The domain version of `examples/table_convert.cy`: each
 -- format is read into one `Table`, which is flattened and cut down there, and written from it, so no format knows of
 -- another. The format comes from the extension of the file, or from `-from=`, and the result goes to stdout in the
 -- format of `-to=` (JSON by default):

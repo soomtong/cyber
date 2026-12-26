@@ -1,6 +1,6 @@
--- Sums up the number columns of a CSV or TSV table, as `datamash` and the `describe` of pandas do. The domain version of
--- `examples/col_stats.cy`: a `Sample` gives a `Summary` or a `Histogram` as numbers, and lining them up or drawing them
--- comes after.
+-- Sums up the number columns of a CSV or TSV table, as `datamash` and the `describe` of pandas do. The domain version
+-- of `examples/col_stats.cy`: a `Sample` gives a `Summary` or a `Histogram` as numbers, and lining them up or drawing
+-- them comes after.
 --   cyber examples/data/col_stats.cy trips.csv
 --   cyber examples/data/col_stats.cy -cols=distance,fare -by=city trips.csv
 --   cyber examples/data/col_stats.cy -hist=fare -bins=12 trips.csv

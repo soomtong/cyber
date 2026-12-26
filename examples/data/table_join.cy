@@ -1,14 +1,14 @@
--- Joins two CSV tables on a column and sums up the rows by group, as `JOIN` and `GROUP BY` of SQL do. The domain version
--- of `examples/table_join.cy`: the columns are looked up first, so `join` works on columns that are there and cannot
--- fail, and a `Sum` that is not exact is refused.
+-- Joins two CSV tables on a column and sums up the rows by group, as `JOIN` and `GROUP BY` of SQL do. The domain
+-- version of `examples/table_join.cy`: the columns are looked up first, so `join` works on columns that are there and
+-- cannot fail, and a `Sum` that is not exact is refused.
 --   cyber examples/data/table_join.cy -on=customer:id orders.csv customers.csv
 --   cyber examples/data/table_join.cy -on=customer:id -by=country,plan -sum=amount orders.csv customers.csv
 --   cyber examples/data/table_join.cy -on=id -left orders.csv refunds.csv
 --   cyber examples/data/table_join.cy
 -- `-on=a:b` matches the column `a` of the first table with `b` of the second, and `-on=id` is for the same name in
--- both. Rows without a match are left out, or kept with empty cells with `-left`. Without `-by=` the joined rows are the
--- result. With it there is a row for each group with the number of rows and, for each column of `-sum=`, the sum and
--- the average. Sums are exact: `0.10` and `0.20` are `0.30`. Without files it joins two small tables of its own.
+-- both. Rows without a match are left out, or kept with empty cells with `-left`. Without `-by=` the joined rows are
+-- the result. With it there is a row for each group with the number of rows and, for each column of `-sum=`, the sum
+-- and the average. Sums are exact: `0.10` and `0.20` are `0.30`. Without files it joins two small tables of its own.
 use csv
 use os
 use path

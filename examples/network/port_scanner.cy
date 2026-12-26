@@ -16,7 +16,8 @@ use time
 
 -- Domain
 
--- A TCP port, from 1 to 65535. Private: `Port.of` turns away the other numbers.
+-- A TCP port, from 1 to 65535. Private: `Port.of` turns away the other numbers. The table of
+-- services and a range between two checked ports are known to be right and do without it.
 type Port(-int):
     with Ops[`<`]
 

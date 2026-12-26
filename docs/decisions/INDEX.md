@@ -207,3 +207,4 @@
 - [domain_examples](project_domain_examples.md) — 범주별 도메인 예제(`examples/<범주>/`): 원본은 그대로 두고 같은 동작을 도메인 중심으로 다시 씀, 원본 대조 스크립트, std 병합 때 바꿀 자리 표
 - [example_friction_std](project_example_friction_std.md) [완료] — 데이터 예제의 std 마찰: 목록 `any` · `all` · `index_by`, 10진만 읽는 `float.parse`, `fmt`의 `exp`, `term.display_width`, `csv.parse_rows`
 - [case_payload_borrows](project_case_payload_borrows.md) — case payload를 빌린 채 case 바꾸기(N-229 · N-230 · N-231): 대상은 payload에 숫자 아닌 값을 가진 case 타입, span 원소는 빌리는 순간 표시
+- [param_borrow](project_param_borrow.md) [제안] — 관리형 매개변수를 +0으로 받을지(성능 계획 2단계 5번): `^T`처럼 타입으로 정하기(권함) · 본문으로 추론 · `&str` 선언, `#[bind]` 계약, `sink`

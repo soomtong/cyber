@@ -216,4 +216,24 @@ c0 := copies
 test.eq(hook_read(hr[0]), 3)
 test.eq(copies - c0, 1)
 
+-- An exclusive borrow of a member that another argument holds, before or after the lent value.
+type View:
+    p &&str
+fn vshow(v View, r Rec) -> str:
+    v.p.* = big(5, 'W')
+    u := big(40, 'Q')
+    return r.name
+fn vshow2(r Rec, v View) -> str:
+    v.p.* = big(5, 'W')
+    u := big(40, 'Q')
+    return r.name
+fn view_first() -> str:
+    x := Rec{name: big(3, 'ab'), score: 1}
+    return vshow(View{p: &&x.name}, x)
+fn view_last() -> str:
+    x := Rec{name: big(3, 'ab'), score: 1}
+    return vshow2(x, View{p: &&x.name})
+test.eq(view_first(), 'ababab')
+test.eq(view_last(), 'ababab')
+
 --cytest: pass

@@ -470,7 +470,7 @@ fn laterMayChange(c: *cy.Chunk, expr: *ir.Expr, root: PlaceRoot, later: []const 
         if (borrowed and laterUsesBorrow(c, root.local, expr.type, later)) return true;
         const name = seqLocal(c, root.local).name();
         for (later) |n| {
-            if (replacesVar(name, n)) return true;
+            if (replacesLocal(name, expr.type, n)) return true;
         }
         return false;
     }
@@ -910,18 +910,25 @@ fn earlierBorrows(c: *cy.Chunk, irs: []*ir.Expr, args: sema_func.CallArgs, idx: 
     const name = seqLocal(c, id).name();
     const holders = if (borrowedBefore(c, id, true)) HolderCtx{ .c = c, .target_t = expr.type } else null;
     for (args.pre, 0..) |arg, i| {
-        if (i != idx and earlierBorrowsIn(holders, name, arg.node)) return true;
+        if (i != idx and earlierBorrowsIn(holders, name, expr.type, arg.node)) return true;
     }
     for (args.end[0..@min(idx -| args.pre.len, args.end.len)]) |n| {
-        if (earlierBorrowsIn(holders, name, n)) return true;
+        if (earlierBorrowsIn(holders, name, expr.type, n)) return true;
     }
     return false;
 }
 
-fn earlierBorrowsIn(holders: ?HolderCtx, name: []const u8, node: *ast.Node) bool {
+fn earlierBorrowsIn(holders: ?HolderCtx, name: []const u8, t: *cy.Type, node: *ast.Node) bool {
     if (holders) |ctx| {
         if (namesHolder(ctx, node)) return true;
     }
+    return replacesLocal(name, t, node);
+}
+
+/// `replacesVar` for a local of the type `t`. A member of a `str` or a struct that the caller lends (`Type.lentValue`)
+/// is part of the value that is lent (`changesValue`): `show(x, View{p: &&x.name})`.
+fn replacesLocal(name: []const u8, t: *cy.Type, node: *ast.Node) bool {
+    if (t.lentValue()) return changesValue(.{ .name = name, .t = t }, node);
     return replacesVar(name, node);
 }
 

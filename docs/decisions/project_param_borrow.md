@@ -201,6 +201,9 @@ Lean 4 · Koka처럼 함수마다 매개변수를 소비하는지 보고 +0을 �
   3.20 → 3.47 ms였지만 바이트코드와 실행 명령 수가 같아 VM 바이너리의 배치에서 온 차이로 본다.
 - 리뷰가 찾은 것: `meta.access(p, ...)`의 멤버 이동이 두 번 해제한 것, 원시 포인터 읽기가 뒤 인자의 쓰기보다 늦게 읽힌
   것, enum 필드의 `&&` 메서드 · `&&` 연산자 · `meta.access` 대입이 내부 오류가 된 것, 두 단계 아래 `@copy`를 놓친 것.
+  커밋 뒤 보안 리뷰가 하나를 더 찾았다. 다른 인자의 묶음이 쥔 멤버 빌림(`vshow(View{p: &&x.name}, x)`)을 앞뒤 인자 검사가
+  멤버 단위로 보지 않아 해제된 문자열을 읽었다(`sema_move.replacesLocal`). 같은 리뷰의 둘째 지적(`HashMap`의 `EQ` ·
+  `sort`의 비교 함수가 받은 원소를 해제하는 재진입)은 런타임 빌림 검사가 맵 · 목록의 변경을 panic으로 막아 해당하지 않는다.
   시험: `src/test/memory/struct_param_lent.cy`. 지난 단계의 `str_param_lent.cy`, `fiber_cancel_lent_str.cy`는
   `src/behavior_test.zig`의 목록에 없어 돌지 않았다. 이번에 등록했다.
 - 리뷰가 함께 찾은 기존 결함: 지역 변수나 매개변수의 멤버를 `move` 없이 `sink` 매개변수에 넘기면(`b := a; eats(b.name)`)

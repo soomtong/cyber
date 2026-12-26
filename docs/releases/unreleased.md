@@ -38,6 +38,9 @@
   다시 컴파일한다.
 - `cl_vm_members_at`이 값에 대해서는 그 값을 받지 않는 타입 함수(수신자가 없고 첫 매개변수도 그 값을 받지 않는
   것), 타입, 상수, enum과 choice의 case를 주지 않는다. 타입 이름에 물으면 전처럼 준다.
+- 깨지는 변경: 호스트 함수는 `str` 매개변수(`cl_thread_str`)를 놓지 않는다. 호출한 쪽이 빌려 주고 호출 뒤에 놓는다.
+  `cl_str_deinit(t, &s)`를 부르던 호스트는 그 줄을 지운다. 그대로 두면 문자열을 두 번 놓는다. 함수가 돌아온 뒤에도
+  쓸 문자열은 `cl_str_init`으로 바이트를 복사한다. `[]T` 매개변수는 전처럼 함수가 `cl_slice_deinit`으로 놓는다.
 
 ## 컴파일러
 
@@ -264,6 +267,9 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
   `[&const]T`의 인덱스는 전처럼 호출로 본다. 두 인덱스가 모두 범위를 벗어날 때 어느 쪽이 먼저 panic하는지는 그대로다.
   값으로 받는 receiver의 인덱스와 문장을 더하는 인자(`xs[i].fmt(.dec, {width: opt(ys[j]) ?else 0})`)는 'Internal error:
   the code generator does not cover `call` ...'였고 이제 컴파일된다.
+- `str` 인자를 복사하지 않고 빌려 준다(성능 계획 2단계 5번, `docs/decisions/project_param_borrow.md`). 실행된 문자열
+  복사 · 해제가 `map/count`에서 11.2M에서 7.2M, `json/roundtrip`에서 4.9M에서 4.1M으로 줄었고, `map/count`가 3.6%,
+  `text/lines`가 1.7% 빨라졌다. 인라인된 함수의 매개변수가 남기던 사본은 컴파일러가 지운다(`src/mir_pair.zig`).
 - `-> never`로 선언한 호스트 함수가 실수로 돌아오면 다음 코드로 흘러가지 않고 멈춘다.
 - 조건이 비교 하나인 루프의 본문은 이제 65535칸까지 된다. 전에는 32767칸이었다.
 
@@ -319,6 +325,11 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
   call or a loop up the stack borrows ...' panic이 났다. 이제 왼쪽 값을 `f` 전에 복사해 두고 비교한다.
 - 빌림 충돌 panic의 trace에서 `core`의 `@borrow_mark` 줄이, `^Dyn[T]`의 `@deinit` 안에서 난 panic의 trace에서 `core`의
   `@destruct` 줄이 빠진다.
+- `str` 매개변수를 호출한 쪽이 빌려 준다(`docs.md` 'Passing arguments'). 읽기만 하는 함수에는 복사가 없다. 함수가
+  매개변수를 저장 · 캡처 · 반환하면 그 자리에서, 바꾸면(`s = s.trim()`, `&&s`) 시작할 때, 옮기면(`move s`) 그 자리에서
+  복사한다. 호출한 쪽의 값은 전처럼 바뀌지 않는다. `meta.trace_retains()`의 수가 달라질 수 있다.
+- `^T`나 함수 값 매개변수에 새 값을 넣거나 옮길 수 있다. 전에는 'TODO: Write to a reference parameter.'와 'Cannot move
+  a reference parameter.' 오류였다.
 
 ## 예제
 

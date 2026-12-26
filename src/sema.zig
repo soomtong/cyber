@@ -54,6 +54,10 @@ const LocalVarS = struct {
     /// If var is hidden, user code cannot reference it.
     hidden: bool,
 
+    /// A parameter that the caller lends (`sema_local.lendParams`). The function does not destruct it and copies it
+    /// where it keeps it. A `move` of it moves a copy (`sema_move.semaMove`).
+    lent: bool = false,
+
     /// For persisted REPL locals.
     allow_redeclare: bool = false,
 

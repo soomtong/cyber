@@ -123,7 +123,6 @@ pub fn UserVM_which(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(cy.heap.Str);
     const uvm = t.param(*UserVM);
     const code_s = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&code_s);
 
     const text = try cy.refs.which(uvm.vm, code_s.slice());
     defer uvm.vm.alloc.free(text);
@@ -135,7 +134,6 @@ pub fn UserVM_bytecode(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(cy.heap.Str);
     const uvm = t.param(*UserVM);
     const name_s = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&name_s);
 
     const text = try cy.debug.allocFuncBytecode(uvm.vm, name_s.slice());
     defer uvm.vm.alloc.free(text);
@@ -183,9 +181,7 @@ pub fn UserVM_eval(t: *cy.Thread) !C.Ret {
 
     const uvm = t.param(*UserVM);
     const uri_s = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&uri_s);
     const src_s = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&src_s);
     const uri = uri_s.slice();
     const src = src_s.slice();
     const config = t.param(UserEvalConfig);
@@ -322,7 +318,6 @@ pub fn parse(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(?*anyopaque);
     const parser = t.param(*cy.Parser);
     const src = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&src);
 
     var ctx: ParseCtx = .{ .t = t, .parser = parser };
     parser.reportFn = parserReportFn;

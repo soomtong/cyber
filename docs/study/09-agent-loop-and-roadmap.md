@@ -687,7 +687,6 @@ static CLRet ask_async(CLThread* t) {
     CLType* future_t = cl_find_type(cl_thread_vm(t), CL_BYTES("Future[!str]"));
     snprintf(asked[num_asked % 8], sizeof asked[0], "%.*s", (int)b.len, b.ptr);
     *ret = (CLValue)(uintptr_t)cl_future_new(t, future_t, ++num_asked);
-    cl_str_deinit(t, &what);
     return CL_RET_OK;
 }
 

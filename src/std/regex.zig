@@ -451,7 +451,6 @@ fn exec(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(i64);
     const prog: []const i64 = spanWords(t.param(cy.heap.Span));
     const hay_str = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&hay_str);
     const start_arg = t.param(i64);
     const skip = t.param(bool);
     const out = spanWords(t.param(cy.heap.Span));
@@ -602,7 +601,6 @@ fn setAscii(t: *cy.Thread) anyerror!C.Ret {
 fn uniTable(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(i64);
     const name_str = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&name_str);
     const kind = t.param(i64);
     const name = name_str.slice();
     ret.* = -1;

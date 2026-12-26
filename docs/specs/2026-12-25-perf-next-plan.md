@@ -420,6 +420,18 @@ ms이고 나머지는 오차 안이다. 계산 벤치 여덟도 오차 안이다
   master에서 인자가 하나일 때는 receiver가 먼저였고 둘일 때는 인자가 먼저였다. `h.xs[0] == h.xs[f()]`에서 `f`가
   `h.xs`를 바꾸면 빌림 충돌 panic 대신 왼쪽 사본으로 비교한다.
 
+진행 (2026-12-27): 5번의 첫 단계(`str`)를 마쳤다. 추론 대신 타입으로 정했다(`docs/decisions/project_param_borrow.md`
+안 1). `str` 매개변수는 `^T`처럼 호출한 쪽이 빌려 주고, 본문이 바꾸는 매개변수는 프롤로그에서, 옮기는 매개변수는 그
+자리에서 복사한다. C API 계약도 +0으로 바꿨다(호스트는 `cl_str_deinit`을 부르지 않는다).
+- 실행된 `copy_str` · `dtor_str`: `map/count` 11.2M → 7.2M, `text/lines` 2.52M → 2.32M, `json/roundtrip` 4.92M →
+  4.10M. `sort/records`는 그대로다(`Record` 필드의 복사, 5번의 다음 단계).
+- ReleaseSafe 중앙값: `map/count` −3.6%, `text/lines` −1.7%, `json/roundtrip` −0.8%. 인라인된 매개변수가 남기는 비트
+  사본(`mov_3`)을 `mir_pair`가 접지 않으면 `map/count`는 오히려 2.7% 느렸다.
+- 리뷰가 찾은 것: 바꾸는 매개변수의 복사가 만든 cancel pad가 뒤 매개변수를 소멸시킨 것, 별칭을 옮긴 뒤 별칭을 다시
+  읽은 것, 앞 인자로 빌려 준 지역 변수를 뒤 인자가 옮긴 것(`^T`에도 있던 구멍), 별칭을 접은 뒤 `&z[1]`이 원래 값을
+  가리킨 것. 모두 시험으로 남겼다.
+- 남은 것: hook 없는 구조체 · 옵션(`Record`), `^Dyn[T]`.
+
 ### 3단계: 컴파일 비용
 
 고치는 곳은 `src/mir_bc.zig`의 `optimize`와 패스의 시작 부분, `src/mir_lower.zig`다. 2단계와 같은 파일을 고치므로 둘은

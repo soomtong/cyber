@@ -30,7 +30,7 @@ static int num_written = 0;
 CLRet write_async(CLThread* t) {
     CLValue* ret = cl_thread_ret(t, sizeof(CLValue));
     CLstr path_s = cl_thread_str(t);
-    CLstr text_s = cl_thread_str(t);
+    (void)cl_thread_str(t);  // `text`, which this example does not keep. The caller releases both strings.
     CLBytes path = cl_str_bytes(path_s);
 
     CLRet res = CL_RET_OK;
@@ -48,8 +48,6 @@ CLRet write_async(CLThread* t) {
         // The return slot owns the future.
         *ret = (CLValue)(uintptr_t)f;
     }
-    cl_str_deinit(t, &path_s);
-    cl_str_deinit(t, &text_s);
     return res;
 }
 

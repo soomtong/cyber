@@ -4667,6 +4667,19 @@ A function is not a type. Any other function name in a type position is a compil
 
 To take a function as a template argument, name its signature with `fnsym`: `type Fn1 = fnsym(int) -> int`, then `type W[const F Fn1]`.
 
+### Passing arguments.
+A `str`, a `^T` and a function value are lent to the function. The caller keeps the value and releases it after the call, so a call that only reads the parameter copies nothing:
+```cy
+fn count(s str) -> int:
+    return s.len()
+
+name := read_name()
+print(count(name))      -- `name` is not copied.
+```
+The function copies the parameter where it keeps it: a field of a returned value, an element of a list, a closure that captures it. A function that replaces the parameter (`s = s.trim()`, `&&s`) or moves it (`move s`) gets its own copy when it starts, and the caller's value does not change. A `generator fn` also copies such parameters, because it runs after the call returns.
+
+Other values that own memory, such as a list, a map or a struct with a `str` field, are copied into the function, which owns its copy. A [`sink` parameter](#sink-parameter) also owns its argument: an argument read from a local is moved into it.
+
 ### Function overloading.
 Functions can be overloaded by their type signature:
 ```cy
@@ -5555,8 +5568,8 @@ This differs from Rust, where a `Copy` type is always copied and has no move. Mo
 type has a custom `@deinit` and a copy would deinitialize the resource twice. It is also useful in generic code that must
 handle copyable and `NoCopy` element types with the same statement (`Array.append` stores its argument with `move val`).
 
-Reference types `^T` are shared and reference counted, so a reference parameter cannot be moved
-(`Cannot move a reference parameter.`).
+A `^T` or a `str` parameter is lent by the caller ([Passing arguments](#passing-arguments)). Moving it (`move p`)
+moves a copy made where it is moved, and the parameter cannot be used after that.
 
 Some types such as `Array` cannot be passed around by default without moving (or cloning) the value. A `NoCopy` value that is read from a variable or a member of one is moved without `move` where a copy would be made (an argument, an initializer, an assignment, a field or an element of a literal):
 ```cy
@@ -6599,8 +6612,8 @@ a.next = b
 - The check counts the objects on the heap once at the end. It costs nothing while the program runs, and it does not say
   where the cycle was made: look for a `^T` field that points back to an owner.
 - When only strings or the buffers of lists are left, the message is 'Memory leak: 1 heap object is still alive after
-  the program ended: `StrBuffer` x1. ...'. Either a host function did not release a value that it owns, such as a `str`
-  parameter (`cl_str_deinit`), or a list or a closure holds itself.
+  the program ended: `StrBuffer` x1. ...'. Either a host function did not release a value that it owns, such as a `[]T`
+  parameter (`cl_slice_deinit`), or a list or a closure holds itself.
 - A spawned thread is checked after its result is destructed. `await` on its `Future` panics with 'Spawned thread
   panicked: Reference cycle: ... after the thread ended: ...'. When the `Future` is dropped without `await`, the cycle
   is freed without a report.
@@ -11957,6 +11970,8 @@ CLRet add(CLThread* t) {
 ```
 The parameters are read one by one in the order they are declared, each with the function of its type (`cl_thread_int`, `cl_thread_str`, ..., or `cl_thread_param` with a size). Each call moves on to the next parameter. `cl_thread_ret` may come before or after the parameters, but not in between, because it starts the parameters over from the first.
 
+A `str` parameter is lent by the caller, like a `^T`: it is valid until the function returns, and the function does not release it. A string that the host keeps after it returns is copied with `cl_str_init` of its bytes. A `[]T` parameter is owned by the function, which releases it with `cl_slice_deinit`.
+
 ### Suspending an eval.
 A host function that cannot answer at once returns a pending `Future` instead of blocking inside the call. Examples are a function that needs the user's approval and one that calls a slow tool. When the script awaits the future, the eval returns `CL_AWAIT`. The script is suspended with its stack, its locals and its remaining fuel intact. The host completes the future and calls `cl_vm_resume`:
 ```c
@@ -11968,8 +11983,6 @@ CLRet write_async(CLThread* t) {
     // ... remember the request as number `id` ...
     CLFuture* f = cl_future_new(t, cl_find_type(cl_thread_vm(t), CL_BYTES("Future[!void]")), id);
     *ret = (CLValue)(uintptr_t)f;
-    cl_str_deinit(t, &path);
-    cl_str_deinit(t, &text);
     return CL_RET_OK;
 }
 

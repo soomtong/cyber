@@ -1002,6 +1002,8 @@ pub fn semaCancelPad(c: *cy.Chunk, key: usize, node: *ast.Node) anyerror!void {
         std.hash.autoHash(&hasher, i);
         std.hash.autoHash(&hasher, @intFromPtr(local.decl_t));
         std.hash.autoHash(&hasher, local.inner.local.id);
+        // A lent parameter is not destructed (`sema_local.lendParams`).
+        std.hash.autoHash(&hasher, local.inner.local.lent);
         // A pad destructs the members of a partly moved local that are alive (`move h.a`, `h.a = v`).
         if (local.has_inactive_struct_fields) {
             if (proc.var_active_struct_fields.get(@intCast(i))) |fields| {

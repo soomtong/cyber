@@ -62,6 +62,12 @@ pub const Lists = struct {
     stack: std.ArrayList(BlockId) = .empty,
     /// The ends of `x` that a walk of `move_x` got to.
     found: std.ArrayList(Site) = .empty,
+    /// For each local: the whole local that `z = copy o` or `z = move o` writes it with, `none` or `conflict`.
+    from: std.ArrayList(LocalId) = .empty,
+    /// For each local: how many of its whole reads give it to a local that nothing else mentions (`moveFromAlias`).
+    dead_reads: std.ArrayList(u32) = .empty,
+    /// The locals that an alias was folded into in this round.
+    target: std.ArrayList(bool) = .empty,
 
     pub fn deinit(self: *Lists, alloc: std.mem.Allocator) void {
         self.addr.deinit(alloc);
@@ -73,6 +79,9 @@ pub const Lists = struct {
         self.entered.deinit(alloc);
         self.stack.deinit(alloc);
         self.found.deinit(alloc);
+        self.from.deinit(alloc);
+        self.dead_reads.deinit(alloc);
+        self.target.deinit(alloc);
     }
 };
 
@@ -224,6 +233,8 @@ const Scan = struct {
                     .copy, .move => |p| if (p.proj.len == 0) {
                         const info = &self.info[p.local];
                         info.to = if (info.to == none) a.place.local else conflict;
+                        const from = &self.l.from.items[a.place.local];
+                        from.* = if (from.* == none) p.local else conflict;
                     },
                     .constant => {},
                 };
@@ -347,6 +358,7 @@ fn elideRound(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !bool {
 
     // How each local is used.
     l.dtors.items.len = 0;
+    _ = try take(LocalId, alloc, &l.from, nl, none);
     const bad = try take(bool, alloc, &l.touched, nl, false);
     var scan: Scan = .{ .alloc = alloc, .l = l, .addr = addr, .raw = raw, .info = info, .bad = bad };
     for (blocks) |*block| {
@@ -366,6 +378,11 @@ fn elideRound(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !bool {
         if (target < conflict and info[a].escaped) info[target].escaped = true;
     }
     std.sort.pdq(Dtor, l.dtors.items, {}, Dtor.less);
+    const from = l.from.items;
+    const dead_reads = try take(u32, alloc, &l.dead_reads, nl, 0);
+    for (from, 0..) |o, z| {
+        if (o < conflict and info[z].writes == 1 and info[z].mentions == 1) dead_reads[o] += 1;
+    }
 
     // The pairs. `touched` is reused from `bad`, which is not needed any more.
     const touched = bad;
@@ -388,7 +405,7 @@ fn elideRound(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !bool {
             }
             const at: Site = .{ .b = @intCast(bi), .si = @intCast(si) };
             // The local that ends the copy: `y`, or the end of a chain `z = copy y` that only hands it on.
-            const owner = ownerOf(body, info, touched, y, first, &put_off);
+            const owner = ownerOf(body, info, l.dtors.items, touched, y, first, &put_off);
             if (addrOperand(x_.args[0], addr)) |x| {
                 if (touched[x]) {
                     put_off = true;
@@ -397,7 +414,21 @@ fn elideRound(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !bool {
                 if (x == y or info[x].escaped) continue;
                 // `x` owns its reference: the body ends it. A bit copy of another string that does not own one could
                 // lose its buffer when the owner is ended.
-                if (dtorsOf(l.dtors.items, x).len == 0) continue;
+                if (dtorsOf(l.dtors.items, x).len == 0) {
+                    const r = from[x];
+                    if (r < conflict and touched[r]) {
+                        put_off = true;
+                        continue;
+                    }
+                    if (!try moveFromAlias(alloc, body, l, info, dead_reads, at, x_.args[0], x, r, y, first)) continue;
+                    s.kind = .{ .assign = .{ .place = dest, .rvalue = .{ .use = .{ .move = .of(x) } } } };
+                    for (l.found.items) |f| body.blocks.items[f.b].stmts.items[f.si].kind = .{ .nop = "dtor_str elided" };
+                    touched[r] = true;
+                    touched[x] = true;
+                    touched[y] = true;
+                    any = true;
+                    continue;
+                }
                 if (body.locals.items[y].type != body.locals.items[x].type) continue;
                 if (owner != none and try walk(alloc, body, l, at, .read_x, x, owner)) {
                     // `y` reads `x`, and the chain after it holds bit copies of `x`.
@@ -438,6 +469,31 @@ fn elideRound(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !bool {
             touched[y] = true;
             any = true;
         }
+    }
+    // Bit copies that only stand in for their source (`z = copy o`): the parameters of an inlined function that the
+    // caller lends (`EQ(self._keys[slot], key)`). `z` reads `o` instead.
+    // Several aliases can read the same `o`, but one that is folded is not itself read by another.
+    const target = try take(bool, alloc, &l.target, nl, false);
+    for (from, 0..) |o, z_| {
+        const z: LocalId = @intCast(z_);
+        if (o >= conflict or target[z] or rename[o] != none) continue;
+        if (!aliasOf(body, info, l.dtors.items, o, z, first) or info[o].escaped) continue;
+        // A call that takes the address of `z` can return a pointer into it (`@index_addr`, a `scope` return), which
+        // would reach `o` after the fold.
+        if (info[z].called) continue;
+        // A pair of this round changed `z` or `o`: the next round sees the body as it is now.
+        if (touched[z] or touched[o]) {
+            put_off = true;
+            continue;
+        }
+        const w = foldableAlias(body, addr, z, o) orelse continue;
+        w.kind = .{ .nop = "alias folded" };
+        // A borrow of `z` becomes one of `o`, which `mir_prop` does not list as addressed. It is safe since every use of
+        // `z` comes after the write of `o` that it copied.
+        rename[z] = o;
+        touched[z] = true;
+        target[o] = true;
+        any = true;
     }
     if (!any) return false;
 
@@ -483,9 +539,10 @@ fn ownLocal(body: *const mir.Body, info: []const Info, y: LocalId, first: LocalI
 
 /// The local that holds the copy written to `y` until it is ended, or `none`: `y` itself when no operand reads it
 /// whole, or the end of a chain `z = copy y` where each link is only written and handed on. The holder is only read
-/// (its address goes to reads), so a bit copy that owns nothing can stand in for it.
-fn ownerOf(body: *const mir.Body, info: []const Info, touched: []const bool, y: LocalId, first: LocalId,
-    put_off: *bool) LocalId {
+/// (its address goes to reads), so a bit copy that owns nothing can stand in for it. A holder can also give its bits to
+/// one alias that it outlives (`aliasOf`).
+fn ownerOf(body: *const mir.Body, info: []const Info, dtors: []const Dtor, touched: []const bool, y: LocalId,
+    first: LocalId, put_off: *bool) LocalId {
     var o = y;
     var steps: u32 = 0;
     while (steps < 4) : (steps += 1) {
@@ -496,12 +553,148 @@ fn ownerOf(body: *const mir.Body, info: []const Info, touched: []const bool, y: 
         if (!ownLocal(body, info, o, first)) return none;
         const i = info[o];
         if (i.reads == 0) return if (i.escaped) none else o;
+        if (i.reads == 1 and !i.escaped and aliasOf(body, info, dtors, o, i.to, first)) return o;
         // A link: written once, read once as a whole by `z = copy o`, and nothing else.
         if (i.reads != 1 or i.mentions != 2 or i.to >= conflict) return none;
         if (body.locals.items[i.to].type != body.locals.items[o].type) return none;
         o = i.to;
     }
     return none;
+}
+
+/// Whether `y = copy_str(&x)` can take the reference of `r` instead, where `x` is a bit alias of `r` (`aliasOf`): the
+/// parameter of an inlined function that the caller lends, whose argument is a temporary that the caller ends after the
+/// call (`res += self[i..found]` gives the slice to `append`, which stores a copy). Neither `r` nor `x` is used again
+/// before `r` ends, so `y = move x` and the ends of `r` that the walk finds go.
+fn moveFromAlias(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists, info: []const Info, dead_reads: []const u32,
+    at: Site, arg: mir.Operand, x: LocalId, r: LocalId, y: LocalId, first: LocalId) !bool {
+    if (r >= conflict or r == y) return false;
+    if (!ownLocal(body, info, r, first) or !aliasOf(body, info, l.dtors.items, r, x, first)) return false;
+    const ir_ = info[r];
+    // Other whole reads of `r` only write locals that nothing reads (an inlined parameter whose uses were propagated
+    // to `r`, `mir_prop.propagate`).
+    if (ir_.reads != 1 + dead_reads[r] or ir_.projected or ir_.called or ir_.escaped) return false;
+    if (info[x].projected or info[x].called) return false;
+    if (dtorsOf(l.dtors.items, r).len == 0) return false;
+    // `x` is written and borrowed once, and that address goes to this copy alone, so `x` is not read after it.
+    if (info[x].mentions != 2) return false;
+    const a = switch (arg) {
+        .copy, .move => |p| p.local,
+        .constant => return false,
+    };
+    if (info[a].mentions != 2) return false;
+    if (!try walk(alloc, body, l, at, .move_x, r, y)) return false;
+    return !try reachesWithout(alloc, body, l, at);
+}
+
+/// The statement `z = copy o` when `z` can read `o` instead: `z` and every local that holds its address are used only in
+/// the block of that statement and after it, and nothing writes or ends `o` there before the last use of `z`.
+fn foldableAlias(body: *mir.Body, addr: []const LocalId, z: LocalId, o: LocalId) ?*mir.Stmt {
+    var write: ?*mir.Stmt = null;
+    var write_b: usize = 0;
+    for (body.blocks.items, 0..) |*block, bi| {
+        if (block.dead) continue;
+        for (block.stmts.items) |*s| {
+            if (s.kind != .assign) continue;
+            const a = s.kind.assign;
+            if (a.place.local != z or a.place.proj.len != 0 or a.rvalue != .use or !readsWhole(a.rvalue.use, o)) continue;
+            write = s;
+            write_b = bi;
+        }
+    }
+    const w = write orelse return null;
+    for (body.blocks.items, 0..) |*block, bi| {
+        if (block.dead) continue;
+        var after = false;
+        var changed = false;
+        var wi: usize = 0;
+        for (block.stmts.items, 0..) |*s, si| {
+            if (s == w) {
+                after = true;
+                wi = si;
+                continue;
+            }
+            // The storage of `o` ends here.
+            if (after and storageEnds(block, o, wi, si)) changed = true;
+            if (stmtUses(s.kind, addr, z)) {
+                if (bi != write_b or !after or changed) return null;
+                // `Renamer` does not rename an index of a place.
+                if (indexUses(s.kind, z)) return null;
+            }
+            if (after and changesLocal(s.kind, addr, o)) changed = true;
+        }
+        if (after and storageEnds(block, o, wi, block.stmts.items.len)) changed = true;
+        if (block.term) |*t| {
+            var v: UseFinder = .{ .addr = addr, .x = z };
+            mir_opt.termPlaces(t, &v) catch unreachable;
+            if (v.found and (bi != write_b or changed)) return null;
+            var iv: IndexFinder = .{ .x = z };
+            mir_opt.termPlaces(t, &iv) catch unreachable;
+            if (iv.found) return null;
+        }
+    }
+    return w;
+}
+
+/// Whether a marker in `block` after the statement `from` and at or before `at` ends the storage of `o`.
+fn storageEnds(block: *const mir.Block, o: LocalId, from: usize, at: usize) bool {
+    for (block.marks.items) |m| {
+        if (m.local == o and !m.live and m.at > from and m.at <= at) return true;
+    }
+    return false;
+}
+
+/// Whether the statement writes `o`, a place under it or behind an address of it, or ends it (`dtor_str`).
+fn changesLocal(kind: mir.Stmt.Kind, addr: []const LocalId, o: LocalId) bool {
+    var v: WriteFinder = .{ .addr = addr, .x = o };
+    var s: mir.Stmt = .{ .kind = kind, .node = undefined };
+    mir_opt.stmtPlaces(&s, &v) catch unreachable;
+    if (v.found) return true;
+    if (kind == .intrinsic and kind.intrinsic.kind == .dtor_str) {
+        if (addrOperand(kind.intrinsic.args[0], addr)) |target| return target == o;
+    }
+    return false;
+}
+
+fn indexUses(kind: mir.Stmt.Kind, z: LocalId) bool {
+    var v: IndexFinder = .{ .x = z };
+    var s: mir.Stmt = .{ .kind = kind, .node = undefined };
+    mir_opt.stmtPlaces(&s, &v) catch unreachable;
+    return v.found;
+}
+
+const IndexFinder = struct {
+    x: LocalId,
+    found: bool = false,
+
+    pub fn use(self: *IndexFinder, p: *mir.Place, _: anytype) !void {
+        for (p.proj) |proj| {
+            if (proj == .index and proj.index == self.x) self.found = true;
+        }
+    }
+};
+
+const WriteFinder = struct {
+    addr: []const LocalId,
+    x: LocalId,
+    found: bool = false,
+
+    pub fn use(self: *WriteFinder, p: *mir.Place, access: anytype) !void {
+        if (access == .write and placeUses(p.*, self.addr, self.x)) self.found = true;
+    }
+};
+
+/// Whether `z = copy o` only makes a bit copy `z` of `o` that is read while `o` holds its reference: the parameter of an
+/// inlined function that the caller lends (`Type.lentByCaller`), whose argument is a temporary (`EQ(self._keys[slot],
+/// key)`). `z` is written once, owns nothing (no `dtor_str` ends it) and is only read through fields and shared
+/// borrows, so it cannot be read after `o` ends without a use after free in the source.
+fn aliasOf(body: *const mir.Body, info: []const Info, dtors: []const Dtor, o: LocalId, z: LocalId, first: LocalId) bool {
+    if (z >= conflict or z == o) return false;
+    if (!ownLocal(body, info, z, first)) return false;
+    const iz = info[z];
+    if (iz.reads != 0 or iz.escaped) return false;
+    if (body.locals.items[z].type != body.locals.items[o].type) return false;
+    return dtorsOf(dtors, z).len == 0;
 }
 
 fn markChain(info: []const Info, touched: []bool, y: LocalId, owner: LocalId) void {

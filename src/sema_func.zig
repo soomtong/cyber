@@ -1956,14 +1956,21 @@ fn matchOverloadedFunc(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument,
     }
 }
 
-pub fn ownOrManageArg(c: *cy.Chunk, arg: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
+fn isLentParam(c: *cy.Chunk, id: sema.LocalId) bool {
+    const local = c.varStack.items[id];
+    return local.type == .local and local.inner.local.isParam and local.inner.local.lent;
+}
+
+pub fn ownOrManageArg(c: *cy.Chunk, arg: sema.ExprResult, sink: bool, node: *ast.Node) !sema.ExprResult {
     if (arg.resType == .infer_error) {
         return arg;
     }
-    // Object types are managed from the caller side.
-    // Other types are copied and managed from the callee side.
-    if (arg.type.isObjectLike()) {
-        if (arg.resType == .value_local) {
+    // A type that the caller lends (`Type.lentByCaller`: `^T`, a function, `str`) is managed from the caller side.
+    // Other types, and an argument of a `sink` param, are copied and managed from the callee side.
+    if (arg.type.lentByCaller() and !sink) {
+        // A string literal owns no memory (`ir.String`). A local whose value is taken (`semaPlaceSubst`) is managed
+        // like a temporary.
+        if ((arg.resType == .value_local and !arg.owned) or arg.ir.code == .string) {
             return arg;
         } else {
             const res = try sema_move.semaOwn(c, arg, node);
@@ -2052,7 +2059,10 @@ fn resolveRtArg(c: *cy.Chunk, arg: Argument, node: *ast.Node, opt_target: ?sema.
 
                 if (target.sink) {
                     if (res.resType == .value_local) {
+                        // A param that the caller lends is copied (`ownOrManageArg`).
+                        if (isLentParam(c, res.data.value_local)) return res;
                         // move owner.
+                        try sema_move.noteMovedRef(c, res.data.value_local);
                         try sema_move.noteMove(c, res.data.value_local);
                         c.varStack.items[res.data.value_local].type = .dead;
                     }
@@ -2085,8 +2095,12 @@ fn resolveRtArg(c: *cy.Chunk, arg: Argument, node: *ast.Node, opt_target: ?sema.
             if (opt_target) |target| {
                 if (target.sink) {
                     if (arg.data.receiver.type.id() == target.get_type().id()) {
+                        if (arg.data.receiver.resType == .value_local and isLentParam(c, arg.data.receiver.data.value_local)) {
+                            return arg.data.receiver;
+                        }
                         if (arg.data.receiver.resType == .value_local) {
                             // move owner.
+                            try sema_move.noteMovedRef(c, arg.data.receiver.data.value_local);
                             try sema_move.noteMove(c, arg.data.receiver.data.value_local);
                             c.varStack.items[arg.data.receiver.data.value_local].type = .dead;
                         }
@@ -2707,7 +2721,7 @@ fn matchTemplateArg(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, template
         if (overloaded and res.resType != .infer_error and sema_move.ownCopiesNoCopy(c, res)) {
             return incompatArg(arg);
         }
-        res = try ownOrManageArg(c, res, arg.node);
+        res = try ownOrManageArg(c, res, param.sink, arg.node);
     }
 
     if (param_t.is_generic()) {
@@ -2961,7 +2975,7 @@ fn matchArg(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, overloaded: bool
         out_match.* = false;
         return res;
     }
-    res = try ownOrManageArg(c, res, arg.node);
+    res = try ownOrManageArg(c, res, param.sink, arg.node);
 
     const ct_compat = cy.types.isTypeCompat(c.compiler, res.type, param.get_type());
     if (!ct_compat) {

@@ -114,7 +114,6 @@ fn updateStr(t: *cy.Thread) anyerror!C.Ret {
     const alg = t.param(i64);
     const span = t.param(cy.heap.Span);
     const data = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&data);
     try update(alg, span, data.slice());
     return C.RetOk;
 }

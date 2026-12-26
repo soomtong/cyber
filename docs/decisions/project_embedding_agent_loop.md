@@ -59,6 +59,8 @@
 
 - 호스트 함수는 모듈 로더에서 `#[bind] fn` 선언 소스와 `cl_mod_add_func`로 묶는다. 인자는 `cl_thread_str` 등으로 꺼내고
   반환값은 `cl_thread_ret`로 받은 슬롯에 쓴다. `str` 반환은 `cl_str_init`로 만든다.
+- (2026-12-27에 바뀌었다: `str` 매개변수는 호출한 쪽이 빌려 주고 놓는다. 호스트는 `cl_str_deinit`을 부르지 않는다.
+  `project_param_borrow.md`. 아래는 그 전의 규약이고 `[]T`에는 지금도 맞다.)
 - 호스트 함수는 값으로 받은 매개변수(`str`, `[]T` 등)를 소유한다. 다 쓰면 `cl_str_deinit` 등으로 해제해야 하고, 빠뜨리면
   힙 문자열을 넘길 때마다 샌다(리터럴은 버퍼가 없어 드러나지 않음). 빌리기만 하려면 매개변수를 `[&]T` span으로 선언한다.
   - 2026-11-01에 이 규약을 어긴 내장 함수 `atof` · `atof32` · `str.index` · `str.insert` · `cy.VM.eval` · `os.fetchUrl`

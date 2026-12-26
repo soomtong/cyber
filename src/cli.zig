@@ -535,8 +535,7 @@ pub var doc_hook: ?*const fn (alloc: std.mem.Allocator, args: []const []const u8
 pub fn replDoc(t: *C.Thread) anyerror!C.Ret {
     _ = C.thread_ret(t, void);
     const alloc = C.thread_allocator(t);
-    var query = C.thread_param(t, C.str);
-    defer C.str_deinit(t, &query);
+    const query = C.thread_param(t, C.str);
 
     const hook = doc_hook orelse {
         std.debug.print("The manual is not available here.\n", .{});
@@ -555,8 +554,7 @@ pub fn replReadLine(t: *C.Thread) anyerror!C.Ret {
 
     const alloc = C.thread_allocator(t);
 
-    var prefix = C.thread_param(t, C.str);
-    defer C.str_deinit(t, &prefix);
+    const prefix = C.thread_param(t, C.str);
     const prefix_dup = try alloc.dupeSentinel(u8, C.str_bytes(prefix), 0);
     defer alloc.free(prefix_dup);
     if (use_ln) {

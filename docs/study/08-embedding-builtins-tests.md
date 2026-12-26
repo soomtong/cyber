@@ -420,10 +420,11 @@ pub fn resolveHostBindFunc(c: *cy.Chunk, func: *cy.Func, host_attr: *ast.Attribu
   component model은 WIT로 경계의 타입을 기계로 검사한다. 반면 Cyber의 경계 타입 정보는 소스 문자열(`#[bind]` 선언)에
   있고, 그 문자열과 C 코드를 맞추는 것은 사람의 책임이다.
 
-소유 규약은 06장의 `ownOrManageArg`(`src/sema_func.zig:1888-1904`) 하나로 정해진다. object 계열(`^T`)은 호출자가
-관리하고, 그 밖(`str`, `[]T`, 관리 필드가 있는 struct)은 복사본을 피호출자가 소유한다. 호스트 함수도 피호출자이므로
-값으로 받은 `str`은 `cl_str_deinit`, `[]T`는 `cl_slice_deinit`로 놓는다. 빌리기만 하려면 매개변수를 `[&]T`(span)로
-선언한다.
+소유 규약은 06장의 `ownOrManageArg`(`src/sema_func.zig`) 하나로 정해진다. 호출자가 빌려 주는 타입
+(`Type.lentByCaller`: `^T`, 함수 값, `str`)은 호출자가 관리하고, 그 밖(`[]T`, 관리 필드가 있는 struct)은 복사본을
+피호출자가 소유한다. 호스트 함수도 피호출자이므로 값으로 받은 `str`은 놓지 않고, `[]T`는 `cl_slice_deinit`로 놓는다.
+`str`이 빌려 주는 타입이 된 것은 0.5.17 개발 중이다(`docs/decisions/project_param_borrow.md`). 그 전에는 `str`도
+`cl_str_deinit`로 놓았다. 빌리기만 하려면 매개변수를 `[&]T`(span)로 선언한다.
 
 CPython C API에서는 함수마다 문서가 인자와 반환을 borrowed reference · new(strong) reference · stolen reference 가운데
 하나로 정하고, 호스트가 그 문서를 따른다. Cyber에서는 `#[bind]` 선언의 매개변수 타입이 같은 구분을 정한다. 정본이
@@ -522,7 +523,8 @@ static CLRet total(CLThread* t) {
     return CL_RET_OK;
 }
 
-// Owns `s`: a by-value `str` belongs to the callee.
+// Before 0.5.17 the callee owned a by-value `str` and released it. Now the caller lends it, and this line is a double
+// free.
 static CLRet size_of(CLThread* t) {
     int64_t* ret = cl_thread_ret(t, sizeof(int64_t));
     CLstr s = cl_thread_str(t);
@@ -654,7 +656,8 @@ exit=0
 - main에 쓴 `#[bind] fn total`은 'Failed to load the host function `total`. The host does not provide it.'다. 같은
   이름의 C 함수가 등록돼 있어도 `host` chunk의 표에 있을 뿐이고 main chunk의 표는 비어 있다(위 "호스트 함수 표는 선언된
   chunk의 것이다").
-- `size_leak`은 값 `6`을 제대로 돌려준 뒤 eval이 panic으로 끝난다. 문구는 `^T` 순환을 말하지만 원인은 C 쪽의 빠진
+- (0.5.17 전의 동작. 지금은 `str`을 호출자가 놓으므로 `size_leak`이 맞고 `size_of`가 두 번 놓는다.) `size_leak`은
+  값 `6`을 제대로 돌려준 뒤 eval이 panic으로 끝난다. 문구는 `^T` 순환을 말하지만 원인은 C 쪽의 빠진
   `cl_str_deinit`이다. `checkCycles`(`src/vm.zig:709`)는 "프로그램이 끝났는데 객체가 남았다"만 알고, 순환과 호스트의
   누수를 구별하지 못한다. 0.5.14 뒤에는 `StrBuffer`처럼 참조를 담지 않는 객체만 남으면 'Memory leak: ...'으로
   말한다(N-154). 그 검사는 `persist_main`이나 `single_run`에서는 돌지 않는다(같은 함수의 첫 줄, 코드 판독). 그래서 세션
@@ -1892,7 +1895,7 @@ CLRet check(CLThread* t) {          // "gone"이면 집합 밖 이름 Gone
     CLstr s = cl_thread_str(t);
     ...
     *ret = cl_error(cl_thread_vm(t), CL_BYTES((char*)name));
-    cl_str_deinit(t, &s);           // 값으로 받은 str은 피호출자 소유
+    // 값으로 받은 str은 호출자가 빌려 준다. 0.5.17 전에는 여기서 cl_str_deinit으로 놓았다.
     return CL_RET_OK;
 }
 CLRet open_(CLThread* t) { ...; open_handles++; *ret = (int64_t)cl_vm_add_cleanup(cl_thread_vm(t), close_handle, NULL); ... }

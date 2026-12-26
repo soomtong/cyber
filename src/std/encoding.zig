@@ -94,7 +94,6 @@ fn b64Encode(t: *cy.Thread, ret: *cy.heap.Str, src: []const u8, url: bool, pad: 
 fn b64EncodeStr(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(cy.heap.Str);
     const src = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&src);
     const url = t.param(bool);
     const pad = t.param(bool);
     try b64Encode(t, ret, src.slice(), url, pad);
@@ -182,7 +181,6 @@ pub fn b64DecodeSlice(src: []const u8, dst: []u8, url: bool) i64 {
 fn b64Decode(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(i64);
     const src = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&src);
     const dst = t.param(cy.heap.Span);
     const url = t.param(bool);
     const s = src.slice();
@@ -210,7 +208,6 @@ fn hexEncode(t: *cy.Thread, ret: *cy.heap.Str, src: []const u8, upper: bool) !vo
 fn hexEncodeStr(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(cy.heap.Str);
     const src = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&src);
     const upper = t.param(bool);
     try hexEncode(t, ret, src.slice(), upper);
     return C.RetOk;
@@ -261,7 +258,6 @@ pub fn hexDecodeSlice(src: []const u8, dst: []u8) i64 {
 fn hexDecode(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(i64);
     const src = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&src);
     const dst = t.param(cy.heap.Span);
     const s = src.slice();
     const out = dst.items(u8);

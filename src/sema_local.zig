@@ -87,6 +87,7 @@ pub fn semaMethodBody2(c: *cy.Chunk, func: *cy.Func) !void {
         c.semaProcs.items[blockId].isMethodBlock = true;
         try pushMethodParamVars(c, parent_t, func);
     }
+    try lendParams(c, func.sig.params());
     if (func.info.generator) {
         try semaGeneratorPrologue(c, func);
     }
@@ -101,11 +102,11 @@ fn semaGeneratorPrologue(c: *cy.Chunk, func: *cy.Func) !void {
     const node = func.decl.?.cast(.funcDecl);
     const proc = c.proc();
 
-    // Retain object-like params (a `^T`, a `Func`). The regular call convention lends them, but a generator releases
-    // them when it is done (`semaDestructLocal`). Other params are already owned (N-111). An `OpaqueFunc` is a borrow
-    // type, which `resolveGeneratorSig` rejects.
-    for (c.varStack.items[proc.varStart..]) |param| {
-        if (param.decl_t.isObjectLike()) {
+    // Retain the params that the caller lends (a `^T`, a `Func`, a `str`). A generator releases them when it is done
+    // (`semaDestructLocal`). Other params are already owned (N-111). An `OpaqueFunc` is a borrow type, which
+    // `resolveGeneratorSig` rejects. A `sink` param is owned too.
+    for (c.varStack.items[proc.varStart..], 0..) |param, i| {
+        if (i < proc.numParams and param.decl_t.lentByCaller() and !func.sig.params()[i].sink) {
             var copy = try sema_expr.semaLocal(c, param.stack_idx, @ptrCast(node));
             copy = try sema_move.semaOwn(c, copy, @ptrCast(node));
             _ = try c.ir.pushStmt(.set_local, @ptrCast(node), .{
@@ -834,15 +835,8 @@ pub fn semaDestructLocal(c: *cy.Chunk, local: *sema.Local, node: *ast.Node) !voi
         c.cancel_pad_skip_proc = c.semaProcs.items.len;
     }
 
-    if (local.inner.local.isParam) {
-        if (proc.func != null and !proc.func.?.info.generator) {
-            // Reference types are not managed for regular func parameters (only generator func parameters).
-            if (local.decl_t.isObjectLike()) {
-                return;
-            }
-        }
-        // Params are managed by generator functions.
-    }
+    // The caller destructs a param that it lends (`lendParams`).
+    if (local.inner.local.isParam and local.inner.local.lent) return;
 
     if (!local.decl_t.isManaged()) {
         return;
@@ -1105,6 +1099,45 @@ pub fn appendFuncParamVars(c: *cy.Chunk, ast_params: []const *ast.FuncParam, par
             try declareParam(c, param, false, rt_param_idx, params[rt_param_idx].get_type());
             rt_param_idx += 1;
         }
+    }
+    try lendParams(c, params);
+}
+
+/// Marks the parameters that the caller lends (`Type.lentByCaller`), after they are declared. A parameter that the
+/// function replaces (`s = s.trim()`, `&&s`) is copied here instead and is owned like a local. A `move s` of a lent one
+/// moves a copy (`sema_move.semaMove`), so that a move in a `#if` branch that is not compiled copies nothing. A
+/// generator owns its parameters (`semaGeneratorPrologue`), and so does a `sink` parameter.
+pub fn lendParams(c: *cy.Chunk, params: []const sema.FuncParam) !void {
+    const proc = c.proc();
+    const func = proc.func orelse return;
+    if (func.info.generator) return;
+    const node = proc.node;
+    // All the lent parameters are marked before a copy is made: the copy is a call (`@copy`), whose cancel pad must not
+    // destruct them.
+    var replaced = false;
+    for (0..proc.numParams) |i| {
+        const id: sema.LocalId = @intCast(proc.varStart + i);
+        const local = &c.varStack.items[id];
+        if (local.type != .local or !local.decl_t.lentByCaller()) continue;
+        if (i < params.len and params[i].sink) continue;
+        if (sema_move.replacesVar(local.name(), node)) {
+            replaced = true;
+            continue;
+        }
+        local.inner.local.lent = true;
+    }
+    if (!replaced) return;
+    for (0..proc.numParams) |i| {
+        const id: sema.LocalId = @intCast(proc.varStart + i);
+        const local = c.varStack.items[id];
+        if (local.type != .local or !local.decl_t.lentByCaller() or local.inner.local.lent) continue;
+        if (i < params.len and params[i].sink) continue;
+        // Owned from here, so the cancel pad of the copy destructs it.
+        const copy = try sema_move.semaOwn(c, try sema_expr.semaLocal(c, id, node), node);
+        _ = try c.ir.pushStmt(.set_local, node, .{
+            .id = @intCast(c.varStack.items[id].inner.local.id),
+            .right = copy.ir,
+        });
     }
 }
 

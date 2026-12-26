@@ -113,8 +113,7 @@ fn cacheUrl(t: *C.Thread) anyerror!C.Ret {
     const alloc = C.thread_allocator(t);
 
     const ret = C.thread_ret(t, C.str);
-    var url_s = C.thread_str(t);
-    defer C.str_deinit(t, &url_s);
+    const url_s = C.thread_str(t);
     const url = C.str_bytes(url_s);
     const app: *cli.App = @ptrCast(@alignCast(C.vm_user_data(vm)));
     const file = switch (try cli.fetchUrl(app, alloc, url)) {

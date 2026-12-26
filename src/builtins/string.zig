@@ -57,7 +57,6 @@ pub fn concat(t: *cy.Thread) !Ret {
     const ret = t.ret(cy.heap.Str);
     const str = t.param(*cy.heap.Str);
     const str2 = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&str2);
     ret.* = try concat2(&t.heap, str, &str2);
     return RetOk;
 }
@@ -233,7 +232,6 @@ pub fn insertFn(t: *cy.Thread) anyerror!Ret {
     const str = obj.slice();
     const idx = t.param(i64);
     const insert = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&insert);
     if (idx < 0 or idx > str.len) {
         return error.OutOfBounds;
     }
@@ -289,7 +287,6 @@ pub fn index(t: *cy.Thread) !Ret {
     const obj = t.param(*cy.heap.Str);
     const str = obj.slice();
     const needle_s = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&needle_s);
     const needle = needle_s.slice();
     if (needle.len > 0 and needle.len <= str.len) {
         // For one byte, `indexOfChar` needs no second search when it finds nothing.
@@ -307,7 +304,6 @@ pub fn starts_with(t: *cy.Thread) callconv(.c) Ret {
     const ret = t.ret(bool);
     const str = t.param(*cy.heap.Str).slice();
     const needle = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&needle);
 
     ret.* = std.mem.startsWith(u8, str, needle.slice());
     return RetOk;
@@ -317,7 +313,6 @@ pub fn ends_with(t: *cy.Thread) callconv(.c) Ret {
     const ret = t.ret(bool);
     const str = t.param(*cy.heap.Str).slice();
     const needle = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&needle);
 
     ret.* = std.mem.endsWith(u8, str, needle.slice());
     return RetOk;
@@ -594,9 +589,7 @@ fn casedAfter(s: []const u8) bool {
 pub fn less(t: *cy.Thread) callconv(.c) Ret {
     const ret = t.ret(bool);
     const str = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&str);
     const right = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&right);
     ret.* = std.mem.lessThan(u8, str.slice(), right.slice());
     return RetOk;
 }
@@ -724,10 +717,8 @@ pub fn stringReplace(t: *cy.Thread) !Ret {
     const str = obj.slice();
 
     const needle = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&needle);
 
     const replace = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&replace);
 
     if (obj.ascii()) {
         if (try astringReplace(t, str, needle, replace)) |val| {

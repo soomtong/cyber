@@ -96,25 +96,17 @@ const Out = struct {
 /// - The proxies are those of `Proxies`.
 fn fetch(t: *C.Thread) anyerror!C.Ret {
     const ret = C.thread_ret(t, FetchRaw);
-    var method_s = C.thread_param(t, C.str);
-    defer C.str_deinit(t, &method_s);
-    var url_s = C.thread_param(t, C.str);
-    defer C.str_deinit(t, &url_s);
-    var headers_s = C.thread_param(t, C.str);
-    defer C.str_deinit(t, &headers_s);
-    var body_s = C.thread_param(t, C.str);
-    defer C.str_deinit(t, &body_s);
+    const method_s = C.thread_param(t, C.str);
+    const url_s = C.thread_param(t, C.str);
+    const headers_s = C.thread_param(t, C.str);
+    const body_s = C.thread_param(t, C.str);
     const has_body = C.thread_int(t) != 0;
     const timeout_ns = C.thread_int(t);
     const redirects = C.thread_int(t);
-    var path_s = C.thread_param(t, C.str);
-    defer C.str_deinit(t, &path_s);
-    var proxy_http_s = C.thread_param(t, C.str);
-    defer C.str_deinit(t, &proxy_http_s);
-    var proxy_https_s = C.thread_param(t, C.str);
-    defer C.str_deinit(t, &proxy_https_s);
-    var no_proxy_s = C.thread_param(t, C.str);
-    defer C.str_deinit(t, &no_proxy_s);
+    const path_s = C.thread_param(t, C.str);
+    const proxy_http_s = C.thread_param(t, C.str);
+    const proxy_https_s = C.thread_param(t, C.str);
+    const no_proxy_s = C.thread_param(t, C.str);
     const proxy_local = C.thread_int(t) != 0;
 
     if (comptime is_wasm) {

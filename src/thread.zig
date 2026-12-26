@@ -1826,7 +1826,7 @@ pub const Thread = struct {
         const them = if (total == 1) "it" else "them";
         if (!has_ref) {
             try w.writer.print(". No cycle of `^T` references keeps {s} alive. A host function did not release a value that it " ++
-                "owns, such as a `str` parameter (`cl_str_deinit`), or this is a bug of Cyber.", .{them});
+                "owns, such as a `[]T` parameter (`cl_slice_deinit`), or this is a bug of Cyber.", .{them});
             return w.toOwnedSlice();
         }
         if (only_core) {

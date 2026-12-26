@@ -144,7 +144,7 @@ fn borrowedBefore(c: *cy.Chunk, id: u8, managed: bool) bool {
 /// Whether the operand is a reference (`^T`, a function value, `^Dyn[T]`) read from a local. A change of the object
 /// does not change it. Only a borrow of the local itself can replace it.
 fn isLocalRef(expr: *ir.Expr) bool {
-    return expr.code == .local and (expr.type.isObjectLike() or expr.type.kind() == .ref_trait);
+    return expr.code == .local and (expr.type.lentByCaller() or expr.type.kind() == .ref_trait);
 }
 
 /// Whether the local holds a `^T` or a raw pointer: other references can reach what is behind it.
@@ -284,7 +284,8 @@ fn namesVar(name: []const u8, node: *ast.Node) bool {
 
 /// Whether the source of an operand can replace the variable `name` itself: it takes `&&r` or `*r`, or it assigns to it
 /// in a block (`f() ?else: ...`). `&&r.x` borrows a part of the variable or of the object that it refers to.
-fn replacesVar(name: []const u8, node: *ast.Node) bool {
+/// `sema_local.lendParams` copies a parameter that its body replaces.
+pub fn replacesVar(name: []const u8, node: *ast.Node) bool {
     const place = switch (node.type()) {
         .ex_borrow => node.cast(.ex_borrow).child,
         .ptr => node.cast(.ptr).child,
@@ -1246,13 +1247,21 @@ pub fn holdPlaceKeys(c: *cy.Chunk, expr: *ir.Expr, node: *ast.Node) !void {
             const slot: **ir.Expr = @constCast(&call.args[k]);
             const key = slot.*;
             // A managed key in a local is one that the call takes (`_seq`, a moved local). The place is found more than
-            // once, so it would take the key twice. A `^T` or a function is not taken: the caller releases it
+            // once, so it would take the key twice. A `^T`, a function or a `str` is not taken: the caller releases it
             // (`sema_func.ownOrManageArg`).
-            const taken = key.type.isManaged() and !key.type.isObjectLike();
-            if (seqOrderFree(key) and !(key.code == .local and taken)) continue;
+            const taken = key.type.isManaged() and !key.type.lentByCaller();
+            // A `str` key in a local is lent to the call. A later read of the place finds it again from a copy that
+            // no write of the local changes (`r := via(&g.m[s])`, `sema_alias.livePlace`).
+            const lent_str = lentKeyToHold(c, key);
+            if (seqOrderFree(key) and !(key.code == .local and (taken or lent_str))) continue;
             if (key.type.kind() == .borrow or key.type.kind() == .ex_borrow or key.type.info.borrow_only) continue;
             if (c.move_undo_depth > 0) try c.slot_undo.append(c.alloc, .{ .slot = slot, .orig = key });
-            const held = try sema_local.declareHiddenLocal(c, "_key", key.type, sema.ExprResult.init2(key), node);
+            var init = sema.ExprResult.init2(key);
+            if (lent_str) {
+                const id = cy.sema_alias.liveLocalOfIr(c, key.cast(.local).id).?;
+                init = try sema_expr.sema_copy(c, try sema_expr.semaLocal(c, id, node), node);
+            }
+            const held = try sema_local.declareHiddenLocal(c, "_key", key.type, init, node);
             c.varStack.items[held.id].lifetime = .initTemp();
             var read = try sema_expr.semaLocal(c, held.id, node);
             // Each use of the place takes its own copy of a key that the call takes.
@@ -1260,6 +1269,13 @@ pub fn holdPlaceKeys(c: *cy.Chunk, expr: *ir.Expr, node: *ast.Node) !void {
             slot.* = read.ir;
         }
     }
+}
+
+/// Whether `key` is a `str` key in a local that is lent to an index call and is not yet held (`holdPlaceKeys`).
+pub fn lentKeyToHold(c: *cy.Chunk, key: *ir.Expr) bool {
+    if (key.type.id() != bt.Str or key.code != .local) return false;
+    const id = cy.sema_alias.liveLocalOfIr(c, key.cast(.local).id) orelse return false;
+    return !cy.sema_alias.isKeptKey(c.varStack.items[id]);
 }
 
 /// Ends the registrations since `start`. The consumer now owns the values held for it.
@@ -1370,7 +1386,7 @@ fn canMoveImplicitly(c: *cy.Chunk, expr: sema.ExprResult) bool {
     const local = c.varStack.items[id];
     if (local.type != .local or local.inner.local.hidden) return false;
     if (local.inner.local.id != cur.cast(.local).id) return false;
-    if (local.inner.local.isParam and local.decl_t.isObjectLike()) return false;
+    if (local.inner.local.isParam and local.inner.local.lent) return false;
     if (local.decl_t.info.borrow_only) return false;
     if (id < c.block().varStart and (cur != expr.ir or !(canMoveAcross(c, id) or sema_assign.movesIntoAssign(c, id)))) return false;
     if (cur == expr.ir and local.has_inactive_struct_fields) return false;
@@ -1556,9 +1572,8 @@ pub fn semaMove(c: *cy.Chunk, res_: sema.ExprResult, child: *ast.Node) !sema.Exp
     }
 
     const local = &c.varStack.items[c.temp_access_path.var_id];
-    if (local.inner.local.isParam and local.decl_t.isObjectLike()) {
-        return c.reportError("Cannot move a reference parameter.", child);
-    }
+    // The caller destructs a lent parameter, so a move of it moves a copy. The parameter ends here all the same.
+    const lent = local.inner.local.isParam and local.inner.local.lent;
     if (res.type.isManaged() and (local.active_borrows > 0 or local.active_ex_borrows > 0)) {
         // The new owner can free what the borrow points to.
         return c.reportErrorFmt("Cannot move `{}` while a borrow of it is alive.", &.{v(local.name())}, child);
@@ -1583,9 +1598,14 @@ pub fn semaMove(c: *cy.Chunk, res_: sema.ExprResult, child: *ast.Node) !sema.Exp
             });
         }
         try cy.sema_alias.noteMovedBorrows(c, c.temp_access_path.var_id);
-        local.type = .dead;
+        const moved_id = c.temp_access_path.var_id;
+        try noteMovedRef(c, moved_id);
+        const copy: ?sema.ExprResult = if (lent) try semaOwn(c, res, child) else null;
+        c.temp_access_path.var_id = moved_id;
+        c.varStack.items[moved_id].type = .dead;
         try c.moved_sites.put(c.alloc, c.temp_access_path.var_id, child);
         if (cross) try c.branch_moves.append(c.alloc, c.temp_access_path.var_id);
+        if (copy) |cp| return cp;
         if (res.ir.code == .local) {
             res.ir.cast(.local).moved = true;
         }
@@ -1635,6 +1655,16 @@ pub const MoveUndo = struct {
 };
 
 /// Records that the local `id` is about to be made dead by a move that `semaMove` does not make.
+/// A move of the local `id` replaces it for the operands before it, which read a `^T`, a function value or a `str` from
+/// it without a copy (`isLocalRef`, `replacedSince`): `two(x, eat(move x))` holds a copy of the first `x` before the
+/// move.
+pub fn noteMovedRef(c: *cy.Chunk, id: sema.LocalId) !void {
+    const local = c.varStack.items[id];
+    if (local.type != .local or local.inner.local.id > std.math.maxInt(u8)) return;
+    if (!local.decl_t.lentByCaller() and local.decl_t.kind() != .ref_trait) return;
+    try c.ir.noteBorrow(.{ .id = @intCast(local.inner.local.id), .replaces = true });
+}
+
 pub fn noteMove(c: *cy.Chunk, id: sema.LocalId) !void {
     if (c.move_undo_depth == 0) return;
     if (c.varStack.items[id].type != .local) return;

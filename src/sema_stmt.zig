@@ -1691,8 +1691,8 @@ fn implicitReturnMoveLocal(c: *cy.Chunk, expr: sema.ExprResult) ?sema.LocalId {
     if (!local.decl_t.isManaged()) {
         return null;
     }
-    // Reference params are not owned by regular functions.
-    if (local.inner.local.isParam and local.decl_t.isObjectLike()) {
+    // The caller owns a param that it lends (`sema_local.lendParams`).
+    if (local.inner.local.isParam and local.inner.local.lent) {
         return null;
     }
     return local_id;

@@ -1454,8 +1454,9 @@ pub fn isUniqueRef(t: *cy.Thread) anyerror!C.Ret {
 
 /// Returns the text of a place for a borrow mark. Only a string literal is returned as it is, because it lives as long
 /// as the program. For any other string the text is empty.
+/// The caller lends `str` (`Type.lentByCaller`), so it stays valid while the host function runs.
 fn borrowWhat(t: *cy.Thread, str: *const cy.heap.Str) []const u8 {
-    defer t.heap.destructStr(str);
+    _ = t;
     if (str.buf != null) return "";
     return str.slice();
 }
@@ -1731,7 +1732,6 @@ pub fn borrow_overlap(t: *cy.Thread) anyerror!C.Ret {
 pub fn log(t: *cy.Thread) callconv(.c) C.Ret {
     _ = t.ret(void);
     const str = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&str);
     t.c.vm.log(str.slice());
     return C.RetOk;
 }
@@ -1739,7 +1739,6 @@ pub fn log(t: *cy.Thread) callconv(.c) C.Ret {
 pub fn eprints(t: *cy.Thread) callconv(.c) C.Ret {
     _ = t.ret(void);
     const str = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&str);
     t.c.vm.print_err.?(@ptrCast(t), C.to_bytes(str.slice()));
     return C.RetOk;
 }
@@ -1747,7 +1746,6 @@ pub fn eprints(t: *cy.Thread) callconv(.c) C.Ret {
 pub fn prints(t: *cy.Thread) callconv(.c) C.Ret {
     _ = t.ret(void);
     const str = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&str);
     t.c.vm.print.?(@ptrCast(t), C.to_bytes(str.slice()));
     return C.RetOk;
 }
@@ -1988,7 +1986,7 @@ pub fn call(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResult) !void 
     const ir_args = try c.ir.allocArray(*ir.Expr, sig.params_len);
     for (sig.params(), 0..) |param, i| {
         var arg = try sema_access.semaField(c, args, ctx.node, i, param.get_type(), ctx.node);
-        arg = try cy.sema_func.ownOrManageArg(c, arg, ctx.node);
+        arg = try cy.sema_func.ownOrManageArg(c, arg, param.sink, ctx.node);
         // arg = try sema_move.semaOwn(c, arg, ctx.node);
         ir_args[i] = arg.ir;
     }
@@ -2295,7 +2293,6 @@ pub fn mainResult(t: *cy.Thread) !C.Ret {
 pub fn untrackMainLocal(t: *cy.Thread) !C.Ret {
     _ = t.ret(void);
     const name_s = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&name_s);
     const vm = t.c.vm;
     const removed = vm.env_local_saves_map.fetchRemove(name_s.slice()) orelse return C.RetOk;
     vm.env_local_saves.orderedRemove(removed.value).deinit(t.alloc);
@@ -2310,7 +2307,6 @@ pub fn untrackMainLocal(t: *cy.Thread) !C.Ret {
 pub fn trackMainLocal(t: *cy.Thread) !C.Ret {
     _ = t.ret(void);
     const name_s = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&name_s);
     const name = name_s.slice();
     const type_id = t.param(i64);
     const val = t.param([*]Value);
@@ -3727,7 +3723,6 @@ pub fn isDecimalFloat(s: []const u8) bool {
 fn atof(t: *cy.Thread) !C.Ret {
     const ret = t.ret(f64);
     const s = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&s);
     const str = s.slice();
     if (!isDecimalFloat(str)) {
         ret.* = 0;
@@ -3745,7 +3740,6 @@ fn atof(t: *cy.Thread) !C.Ret {
 fn is_float_str(t: *cy.Thread) !C.Ret {
     const ret = t.ret(bool);
     const s = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&s);
     if (!isDecimalFloat(s.slice())) {
         ret.* = false;
         return C.RetOk;
@@ -3761,7 +3755,6 @@ fn is_float_str(t: *cy.Thread) !C.Ret {
 fn atof32(t: *cy.Thread) !C.Ret {
     const ret = t.ret(f32);
     const s = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&s);
     const str = s.slice();
     if (!isDecimalFloat(str)) {
         ret.* = 0;

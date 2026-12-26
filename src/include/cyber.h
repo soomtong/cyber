@@ -1070,6 +1070,8 @@ CLBytes cl_thread_panic_summary(CLThread* t);
 void* cl_thread_ret(CLThread* t, size_t size);
 CLRet cl_thread_ret_panic(CLThread* t, CLBytes msg);
 void* cl_thread_param(CLThread* t, size_t size);
+// Reads a `str` parameter. The caller lends it: it stays valid until the host function returns, and the host function
+// does not release it. A string that the host keeps longer is copied (`cl_str_init` of its bytes).
 CLstr cl_thread_str(CLThread* t);
 void* cl_thread_ptr(CLThread* t);
 double cl_thread_float(CLThread* t);

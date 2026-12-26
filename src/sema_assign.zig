@@ -1152,11 +1152,9 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                 const svar = &c.varStack.items[id];
                 // A value assigned as a whole is no copy of an element (`checkElemCopyWrite`).
                 svar.elem_copy = false;
-                if (svar.inner.local.isParam and svar.decl_t.isObjectLike()) {
-                    // TODO: Ref types are not managed until the param is mutated.
-                    //       The existing ref should not be released. Instead register a param copy alias.
-                    //       The function prelude would copy the param and manage it .
-                    return c.reportError("TODO: Write to a reference parameter.", node);
+                if (svar.inner.local.isParam and svar.inner.local.lent) {
+                    // `sema_local.lendParams` copies a param that the source replaces, so a lent one is not written.
+                    return c.reportError("Internal error: a lent parameter is written.", node);
                 }
 
                 if (svar.type == .dead and id < c.block().varStart and !movedInBlock(c, id) and !opts.moved_by_right) {

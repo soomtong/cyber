@@ -151,7 +151,6 @@ fn readZone(alloc: std.mem.Allocator, name: []const u8) ?[]u8 {
 fn tzRead(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(cy.heap.Str);
     const name_str = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&name_str);
     const alloc = t.alloc;
     const data = readZone(alloc, name_str.slice()) orelse {
         ret.* = try t.heap.init_empty_str();

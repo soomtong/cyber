@@ -592,7 +592,6 @@ fn to_strz(t: *cy.Thread) !C.Ret {
     if (cy.isWasm) return t.ret_panic("This is not supported.");
     const ret = t.ret([*]u8);
     const str = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&str);
     const slice = str.slice();
     const new: [*]u8 = @ptrCast(std.c.malloc(slice.len + 1));
     @memcpy(new[0..slice.len], slice);

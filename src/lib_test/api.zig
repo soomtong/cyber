@@ -404,10 +404,9 @@ test "A host function can read its parameters before it takes the return slot." 
     const S = struct {
         fn mod_test(t_: *C.Thread) callconv(.c) C.Ret {
             const a = C.thread_int(t_);
-            var s = C.thread_str(t_);
+            const s = C.thread_str(t_);
             const b = C.thread_int(t_);
             const len: i64 = @intCast(C.str_bytes(s).len);
-            C.str_deinit(t_, &s);
             const ret: *i64 = C.thread_ret(t_, i64);
             ret.* = a * 100 + len * 10 + b;
             return C.RetOk;
@@ -445,17 +444,14 @@ test "A host function called through a function value reads its parameters first
 
     const S = struct {
         fn first(t_: *C.Thread) callconv(.c) C.Ret {
-            var s = C.thread_str(t_);
+            const s = C.thread_str(t_);
             const len: i64 = @intCast(C.str_bytes(s).len);
-            C.str_deinit(t_, &s);
             C.thread_ret(t_, i64).* = len;
             return C.RetOk;
         }
         fn less(t_: *C.Thread) callconv(.c) C.Ret {
-            var a = C.thread_str(t_);
-            defer C.str_deinit(t_, &a);
-            var b = C.thread_str(t_);
-            defer C.str_deinit(t_, &b);
+            const a = C.thread_str(t_);
+            const b = C.thread_str(t_);
             const res = std.mem.order(u8, C.str_bytes(a), C.str_bytes(b)) == .lt;
             C.thread_ret(t_, bool).* = res;
             return C.RetOk;
@@ -508,17 +504,17 @@ test "A host function called through a function value reads its parameters first
     , &res));
 }
 
-test "Host functions release their owned str params." {
-    // Leak-checking allocator: a host function that skips `str_deinit` leaks the heap string.
-    // The strings are longer than 32 bytes so they are big objects allocated outside the heap pages.
+test "The caller releases the str params of a host function." {
+    // Leak-checking allocator: the caller lends a `str` argument and releases it after the call, so a host function
+    // that only reads it leaks nothing. The strings are longer than 32 bytes so they are big objects allocated
+    // outside the heap pages.
     const vm = C.vm_initx(zt.alloc);
     defer C.vm_deinit(vm);
 
     const S = struct {
         fn mod_len(t_: *C.Thread) callconv(.c) C.Ret {
             const ret: *i64 = C.thread_ret(t_, i64);
-            var s = C.thread_str(t_);
-            defer C.str_deinit(t_, &s);
+            const s = C.thread_str(t_);
             ret.* = @intCast(C.str_bytes(s).len);
             return C.RetOk;
         }
@@ -589,12 +585,6 @@ test "Host functions read span params." {
 
 test "A value that a host function does not release is not called a reference cycle." {
     const S = struct {
-        fn mod_len(t_: *C.Thread) callconv(.c) C.Ret {
-            const ret: *i64 = C.thread_ret(t_, i64);
-            const s = C.thread_str(t_);
-            ret.* = @intCast(C.str_bytes(s).len);
-            return C.RetOk;
-        }
         fn mod_count(t_: *C.Thread) callconv(.c) C.Ret {
             const ret: *i64 = C.thread_ret(t_, i64);
             const s = C.thread_slice(t_);
@@ -603,12 +593,8 @@ test "A value that a host function does not release is not called a reference cy
         }
         fn loader(vm_: *C.VM, mod: *C.Sym, uri: C.Bytes, res: [*c]C.LoaderResult) callconv(.c) bool {
             if (!std.mem.eql(u8, C.from_bytes(uri), "mod")) return C.default_loader(vm_, mod, uri, res);
-            C.mod_add_func(mod, "len", C.BIND_FUNC(&mod_len));
             C.mod_add_func(mod, "count", C.BIND_FUNC(&mod_count));
-            res[0].src = C.to_bytes(
-                \\#[bind] fn len(s str) -> int
-                \\#[bind] fn count(s []int) -> int
-            );
+            res[0].src = C.to_bytes("#[bind] fn count(s []int) -> int");
             return true;
         }
         fn expectPanic(src: []const u8, exp: []const u8) !void {
@@ -625,8 +611,6 @@ test "A value that a host function does not release is not called a reference cy
             }
         }
     };
-    try S.expectPanic("use mod\n_ = mod.len('abcdefghijklmnopqrstuvwxyz'.repeat(3))\n",
-        "Memory leak: 1 heap object is still alive after the program ended: `StrBuffer` x1. No cycle of `^T` references keeps it alive. A host function did not release");
     try S.expectPanic("use mod\n_ = mod.count([]int{1, 2, 3})\n",
         "Memory leak: 1 heap object is still alive after the program ended: `RawBuffer` x1. Either a cycle of references keeps it alive");
 }

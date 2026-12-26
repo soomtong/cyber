@@ -111,8 +111,7 @@ fn cleanup(ctx: ?*anyopaque) callconv(.c) void {
 /// the negative `Fail`.
 pub fn watchNew(t: *C.Thread) anyerror!C.Ret {
     const ret = C.thread_ret(t, i64);
-    var path_s = C.thread_param(t, C.str);
-    defer C.str_deinit(t, &path_s);
+    const path_s = C.thread_param(t, C.str);
     const recursive = C.thread_int(t) != 0;
     var fail: Fail = .unknown;
     ret.* = newWatch(t, C.str_bytes(path_s), recursive, &fail) catch -@intFromEnum(fail);

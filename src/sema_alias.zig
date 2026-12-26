@@ -220,7 +220,8 @@ fn takesKey(c: *cy.Chunk, expr: *ir.Expr) bool {
                 if (call.numArgs == 0 or call.func.sig.scope_param_idx != 0) return false;
                 if (through_ref and builtinIndex(c, call.func)) {
                     for (call.args[1..call.numArgs]) |key| {
-                        if (key.type.isManaged() and !key.type.isObjectLike() and !isConst(key) and copiedKey(key) == null) return true;
+                        if (key.type.isManaged() and !key.type.lentByCaller() and !isConst(key) and copiedKey(key) == null) return true;
+                        if (sema_move.lentKeyToHold(c, key)) return true;
                     }
                 }
                 cur = call.args[0];
@@ -3411,8 +3412,8 @@ pub fn holdReturn(c: *cy.Chunk, expr: *ir.Expr, var_start: usize, stmt_start: us
     defer c.alias_return = saved;
     c.alias_return_trait = false;
     c.alias_return = for (c.varStack.items[var_start..]) |local| {
-        // The caller owns a reference that a function takes.
-        if (local.type == .local and local.inner.local.isParam and local.decl_t.isObjectLike()) continue;
+        // The caller owns a param that it lends (`sema_local.lendParams`).
+        if (local.type == .local and local.inner.local.isParam and local.inner.local.lent) continue;
         if (releaseMayChange(c, local) and !isMark(local)) break .releases;
     } else .plain;
     const made_start = c.varStack.items.len;
@@ -3502,7 +3503,7 @@ const held_index_name = "_index";
 
 /// Whether `local` is a hidden local that a mark after the statement reads: an index of `holdElemIndexes`, or a key
 /// that each read of a path copies (`copiedKey`, `sema_move.holdPlaceKeys`).
-fn isKeptKey(local: sema.Local) bool {
+pub fn isKeptKey(local: sema.Local) bool {
     if (local.type != .local or !local.inner.local.hidden) return false;
     return std.mem.eql(u8, local.name(), held_index_name) or std.mem.eql(u8, local.name(), "_key");
 }
@@ -4105,7 +4106,7 @@ fn reportUnheldPlace(c: *cy.Chunk, node: *ast.Node) anyerror {
 }
 
 /// The live local of the current function whose IR id is `id`.
-fn liveLocalOfIr(c: *cy.Chunk, id: u8) ?sema.LocalId {
+pub fn liveLocalOfIr(c: *cy.Chunk, id: u8) ?sema.LocalId {
     var k = c.varStack.items.len;
     while (k > c.proc().varStart) {
         k -= 1;
@@ -4137,7 +4138,8 @@ fn livePlace(c: *cy.Chunk, expr: *ir.Expr) bool {
                 if (isConst(arg)) continue;
                 const key = copiedKey(arg) orelse arg;
                 if (key.code != .local or !livePlace(c, key)) break :blk false;
-                if (copiedKey(arg) != null) kept = true;
+                // A `str` key is lent to the call, so its hidden local is read without a copy (`holdPlaceKeys`).
+                if (copiedKey(arg) != null or isHeldStrKey(c, key)) kept = true;
             }
             break :blk kept;
         },
@@ -4149,6 +4151,12 @@ fn livePlace(c: *cy.Chunk, expr: *ir.Expr) bool {
         .address_of => livePlace(c, expr.cast(.address_of).expr),
         else => false,
     };
+}
+
+fn isHeldStrKey(c: *cy.Chunk, key: *ir.Expr) bool {
+    if (key.type.id() != bt.Str) return false;
+    const id = liveLocalOfIr(c, key.cast(.local).id) orelse return false;
+    return isKeptKey(c.varStack.items[id]);
 }
 
 /// Whether the local `id` is one that `keepTemps` kept past the statement.

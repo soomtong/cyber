@@ -831,8 +831,8 @@ const LargeLit = struct {
     }
 
     fn pushOne(self: *LargeLit, c: *cy.Chunk, elem: *ir.Expr, node: *ast.Node) !void {
-        // An object is managed from the caller side (`sema_func.ownOrManageArg`): the callee retains what it keeps.
-        const arg = if (self.elem_t.isObjectLike())
+        // A lent type is managed from the caller side (`sema_func.ownOrManageArg`): the callee copies what it keeps.
+        const arg = if (self.elem_t.lentByCaller())
             (try sema_move.semaManage(c, sema.ExprResult.initOwned(elem), node)).ir
         else
             elem;

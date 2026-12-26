@@ -364,6 +364,13 @@ pub const Type = extern struct {
         }
     }
 
+    /// A parameter of this type is lent by the caller (+0): the caller keeps the value and destructs it after the call,
+    /// and the function copies what it keeps (`sema_func.ownOrManageArg`, `sema_local.lendParams`). A `str` is lent
+    /// like a `^T` (`docs/decisions/project_param_borrow.md`).
+    pub fn lentByCaller(self: *Type) bool {
+        return self.isObjectLike() or self.id() == bt.Str;
+    }
+
     pub fn is_generic(self: *Type) bool {
         return self.info.generic;
     }

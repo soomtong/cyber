@@ -48,8 +48,8 @@ void host_free(void* ctx, void* ptr, size_t size, size_t align) {
 }
 
 // Host implementation of `agent.tool`. Both params arrive as `str`, the result is a new `str`.
-// A host function owns its by-value params, so it releases them with `cl_str_deinit`.
-// (Declare a `[&]T` span param instead when the host only needs to borrow.)
+// The caller lends `str` params: they are valid until the function returns, and the host does not release them.
+// (A `[]T` param is owned by the host, which releases it with `cl_slice_deinit`.)
 CLRet tool(CLThread* t) {
     CLstr* ret = cl_thread_ret(t, sizeof(CLstr));
     CLstr name_s = cl_thread_str(t);
@@ -61,9 +61,6 @@ CLRet tool(CLThread* t) {
     int n = snprintf(buf, sizeof buf, "{\"tool\":\"%.*s\",\"args\":%.*s,\"ok\":true}",
         (int)name.len, name.ptr, (int)args.len, args.ptr);
     *ret = cl_str_init(t, (CLBytes){ buf, (size_t)n });
-
-    cl_str_deinit(t, &name_s);
-    cl_str_deinit(t, &args_s);
     return CL_RET_OK;
 }
 

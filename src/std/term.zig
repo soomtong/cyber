@@ -172,7 +172,6 @@ pub fn textWidth(s: []const u8) usize {
 fn displayWidth(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(i64);
     const text = t.param(cy.heap.Str);
-    defer t.heap.destructStr(&text);
     ret.* = @intCast(textWidth(text.slice()));
     return C.RetOk;
 }

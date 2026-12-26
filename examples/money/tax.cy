@@ -16,9 +16,9 @@ type Rate(int):
     with Ops[`>`]
 
 -- 1,000,000,000.00
-const MaxCost = 100_000_000_000
+const MaxCost = Cents{100_000_000_000}
 -- 100%
-const MaxRate = 100_000
+const MaxRate = Rate{100_000}
 
 -- A place that taxes a sale, or a rate that the user gives.
 type Region:
@@ -42,43 +42,43 @@ fn (&Bill) total() -> Cents:
 type Listed:
     code str
     name str
-    rate int
+    rate Rate
 
 const Regions = [34]Listed{
-    {code: 'KR', name: 'South Korea', rate: 10000},
-    {code: 'JP', name: 'Japan', rate: 10000},
-    {code: 'CN', name: 'China', rate: 13000},
-    {code: 'IN', name: 'India', rate: 18000},
-    {code: 'SG', name: 'Singapore', rate: 9000},
-    {code: 'AU', name: 'Australia', rate: 10000},
-    {code: 'NZ', name: 'New Zealand', rate: 15000},
-    {code: 'GB', name: 'United Kingdom', rate: 20000},
-    {code: 'DE', name: 'Germany', rate: 19000},
-    {code: 'FR', name: 'France', rate: 20000},
-    {code: 'IT', name: 'Italy', rate: 22000},
-    {code: 'ES', name: 'Spain', rate: 21000},
-    {code: 'NL', name: 'Netherlands', rate: 21000},
-    {code: 'SE', name: 'Sweden', rate: 25000},
-    {code: 'DK', name: 'Denmark', rate: 25000},
-    {code: 'NO', name: 'Norway', rate: 25000},
-    {code: 'HU', name: 'Hungary', rate: 27000},
-    {code: 'CH', name: 'Switzerland', rate: 8100},
-    {code: 'CA', name: 'Canada', rate: 5000},
-    {code: 'MX', name: 'Mexico', rate: 16000},
-    {code: 'US-CA', name: 'California', rate: 7250},
-    {code: 'US-NY', name: 'New York', rate: 4000},
-    {code: 'US-TX', name: 'Texas', rate: 6250},
-    {code: 'US-FL', name: 'Florida', rate: 6000},
-    {code: 'US-WA', name: 'Washington', rate: 6500},
-    {code: 'US-IL', name: 'Illinois', rate: 6250},
-    {code: 'US-PA', name: 'Pennsylvania', rate: 6000},
-    {code: 'US-MA', name: 'Massachusetts', rate: 6250},
-    {code: 'US-NJ', name: 'New Jersey', rate: 6625},
-    {code: 'US-OR', name: 'Oregon', rate: 0},
-    {code: 'US-DE', name: 'Delaware', rate: 0},
-    {code: 'US-MT', name: 'Montana', rate: 0},
-    {code: 'US-NH', name: 'New Hampshire', rate: 0},
-    {code: 'US-AK', name: 'Alaska', rate: 0},
+    {code: 'KR', name: 'South Korea', rate: Rate{10000}},
+    {code: 'JP', name: 'Japan', rate: Rate{10000}},
+    {code: 'CN', name: 'China', rate: Rate{13000}},
+    {code: 'IN', name: 'India', rate: Rate{18000}},
+    {code: 'SG', name: 'Singapore', rate: Rate{9000}},
+    {code: 'AU', name: 'Australia', rate: Rate{10000}},
+    {code: 'NZ', name: 'New Zealand', rate: Rate{15000}},
+    {code: 'GB', name: 'United Kingdom', rate: Rate{20000}},
+    {code: 'DE', name: 'Germany', rate: Rate{19000}},
+    {code: 'FR', name: 'France', rate: Rate{20000}},
+    {code: 'IT', name: 'Italy', rate: Rate{22000}},
+    {code: 'ES', name: 'Spain', rate: Rate{21000}},
+    {code: 'NL', name: 'Netherlands', rate: Rate{21000}},
+    {code: 'SE', name: 'Sweden', rate: Rate{25000}},
+    {code: 'DK', name: 'Denmark', rate: Rate{25000}},
+    {code: 'NO', name: 'Norway', rate: Rate{25000}},
+    {code: 'HU', name: 'Hungary', rate: Rate{27000}},
+    {code: 'CH', name: 'Switzerland', rate: Rate{8100}},
+    {code: 'CA', name: 'Canada', rate: Rate{5000}},
+    {code: 'MX', name: 'Mexico', rate: Rate{16000}},
+    {code: 'US-CA', name: 'California', rate: Rate{7250}},
+    {code: 'US-NY', name: 'New York', rate: Rate{4000}},
+    {code: 'US-TX', name: 'Texas', rate: Rate{6250}},
+    {code: 'US-FL', name: 'Florida', rate: Rate{6000}},
+    {code: 'US-WA', name: 'Washington', rate: Rate{6500}},
+    {code: 'US-IL', name: 'Illinois', rate: Rate{6250}},
+    {code: 'US-PA', name: 'Pennsylvania', rate: Rate{6000}},
+    {code: 'US-MA', name: 'Massachusetts', rate: Rate{6250}},
+    {code: 'US-NJ', name: 'New Jersey', rate: Rate{6625}},
+    {code: 'US-OR', name: 'Oregon', rate: Rate{0}},
+    {code: 'US-DE', name: 'Delaware', rate: Rate{0}},
+    {code: 'US-MT', name: 'Montana', rate: Rate{0}},
+    {code: 'US-NH', name: 'New Hampshire', rate: Rate{0}},
+    {code: 'US-AK', name: 'Alaska', rate: Rate{0}},
 }
 
 -- Reading
@@ -106,13 +106,13 @@ fn parse_fixed(text str, places int) -> ?int:
 
 fn Cents::parse(text str) -> InputError!Cents:
     cost := Cents{parse_fixed(text.trim(), 2) ?else return .NotAnAmount}
-    if cost > Cents{MaxCost}:
+    if cost > MaxCost:
         return .TooExpensive
     return cost
 
 fn Rate::parse(text str) -> InputError!Rate:
     rate := Rate{parse_fixed(text, 3) ?else return .NotARate}
-    if rate > Rate{MaxRate}:
+    if rate > MaxRate:
         return .NotARate
     return rate
 
@@ -123,7 +123,7 @@ fn Region::parse(text str) -> InputError!Region:
         return Region{name: 'Rate', rate: Rate.parse(t[..t.len() - 1])!}
     for Regions |listed|:
         if listed.code == t.upper():
-            return Region{name: listed.name, rate: Rate{listed.rate}}
+            return Region{name: listed.name, rate: listed.rate}
     return .UnknownPlace
 
 -- Words
@@ -158,7 +158,7 @@ fn explain(err InputError, text str) -> str:
     t := text.trim()
     return switch err:
         case .NotAnAmount => '`%{t}` is not an amount such as `19.99`, with at most two digits after the point.'
-        case .TooExpensive => 'The cost must be at most %{Cents{MaxCost}.text()}.'
+        case .TooExpensive => 'The cost must be at most %{MaxCost.text()}.'
         case .NotARate => '`%{t}` is not a rate from 0% to 100% with at most three digits after the point.'
         case .UnknownPlace => '`%{t}` is not a place I know. Give a rate such as `8.875%`, or one of: %{region_codes()}.'
 

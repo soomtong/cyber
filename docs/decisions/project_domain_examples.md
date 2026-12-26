@@ -38,7 +38,8 @@ stderr와 그 순서 · 종료 코드 · 남긴 파일(내용 · 수정 시각 �
 
 원본과 일부러 다른 점은 넷이다. 뒤의 둘은 원본의 결함이고, 원본은 고치지 않기로 했으므로 새 버전만 바르다.
 
-- `site_checker`와 `port_scanner`는 `spawn` 대신 `scope`의 fiber로 기다린다. 까닭은 아래 마찰의 choice 항목이다.
+- `site_checker`와 `port_scanner`는 `spawn` 대신 `scope`의 fiber로 기다린다. 처음에는 아래 마찰의 choice 항목
+  때문이었고, 고친 뒤에도 기다리는 일이라 fiber가 맞다.
 - `dup_finder`는 읽지 못한 파일을 만날 때마다가 아니라 찾기가 끝난 뒤에 알린다. 도메인 함수가 출력하지 않기 때문이다.
 - `mortgage payment 5 100 50`처럼 작은 대출에 이자가 큰 경우 원본은 `.?`에서 panic한다. 새 버전은 갚지 못하는 까닭을
   알리고 종료 코드 1로 끝난다.
@@ -76,14 +77,13 @@ PR 19(`project_example_friction_std.md`)는 병합했다. `records/library`의 `
 
 ## 마찰 (언어 · std 세션에 넘김)
 
-- `const` 안에 newtype을 쓸 수 없다. `const One = Cents{5}`와 표의 `c: Cents{5}`는 'This compile-time expression is not
-  supported: `init_expr`.'이고, `{5}`로 줄여 쓰면 `init_lit`이다. 그래서 `tax`의 세율 표와 `change`의 화폐 표는 `int`로
-  두고 꺼낼 때 감싼다. 문구가 내부 이름을 그대로 내고, 표 안의 식이면 오류 뒤에 Debug 빌드가 누수를 알린다
-  (`cte.initVector`가 만들던 배열).
-- payload에 `str` · 슬라이스나 그것을 가진 구조체가 있는 choice는 `spawn`의 결과가 되지 못한다('Expected sendable: `A`.
-  ...'). `int` payload는 되고, 같은 값을 구조체나 옵션에 담으면 된다. 도메인
-  값을 choice로 쓰면 스레드에서 돌려줄 수 없다. 네트워크 예제는 어차피 기다리는 일이라 fiber로 옮겼지만, CPU 일에는
-  그 길이 없다.
+- (2026-12-26 고침) `const` 안에 newtype을 쓸 수 없었다. `const One = Cents{5}`와 표의 `c: Cents{5}`는 'This
+  compile-time expression is not supported: `init_expr`.', `{5}`는 `init_lit`이었다. `cte.evalInitTuple`이 tuple을 만들고,
+  고정 배열은 원소를 먼저 평가해 오류 뒤에 배열이 남지 않는다. `tax`의 세율 표와 `change`의 화폐 표가 이제 `Rate` ·
+  `Cents`를 담는다.
+- (2026-12-26 고침) payload에 `str` · 슬라이스나 그것을 가진 구조체가 있는 choice는 `spawn`의 결과가 되지 못했다
+  ('Expected sendable: `A`. ...'). `core.cy`의 `@sendable`이 choice를 case마다(`@sendable_cases`), `@send`가 payload마다
+  보낸다. `site_checker`와 `port_scanner`는 기다리는 일이라 fiber를 그대로 둔다.
 - `s.start`는 future를 돌려주지 않는다. 결과를 모으려면 `^[]T`에 직접 적어야 한다. `s.spawn`은 future를 준다.
 - `test`에 오류를 기대하는 함수가 없다.
 - 초기화 리터럴의 필드 값에 `x() !else return none`을 쓰고 쉼표를 붙이면 'A function returns one value. ...'다. 쉼표가

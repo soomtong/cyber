@@ -527,9 +527,15 @@ type FloatFormatConfig:
     places ?int = none
 
     --| `digits` is the maximum number of significant digits, from 1 to 17: `3.1068559611866697` with 6 is `3.10686`.
-    --| Zeros at the end of the fraction are dropped down to `.0`. There is no exponent. `digits` cannot be given with
-    --| `places`.
+    --| Zeros at the end of the fraction are dropped down to `.0`. `digits` cannot be given with `places`. Without `exp`,
+    --| a number with more than `digits` digits before the point, or whose first digit is 5 or more places after it, is
+    --| written with an exponent (`1.5e20`, `2.5e-7`), as Python's `g` does.
     digits ?int = none
+
+    --| `exp` writes the number with an exponent (`true`) or without one (`false`): `1.5e20`, `2.5e-7`. The exponent has
+    --| no `+` and no leading zeros, so it reads back as a Cyber literal. Without it, only `digits` picks an exponent.
+    --| With `places`, that many digits follow the point of the mantissa (`1.50e20`).
+    exp    ?bool = none
 
 type byte = Raw[8]
 type r8  = Raw[8]
@@ -1100,8 +1106,9 @@ fn Float[]::@init(x %T) -> Self:
     #else:
         meta.error('Cannot convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
 
---| Parses a decimal number such as `'1.5'`, `'-2'`, `'1e3'`, `'inf'` or `'nan'`. Spaces around the number are not
---| allowed. Fails with `error.InvalidCharacter` for a string that is not a number, where `float(s)` gives 0.
+--| Parses a decimal number such as `'1.5'`, `'-2'`, `'.5'`, `'1e3'`, `'inf'` or `'nan'` (`inf`, `infinity` and `nan` in
+--| any case). Spaces around the number, `_` between digits and hex (`'0x10'`) are not allowed: it reads data, not Cyber
+--| literals. Fails with `error.InvalidCharacter` for a string that is not a number, where `float(s)` gives 0.
 fn Float[]::parse(s str) -> ParseFloatError!Self:
     if !is_float_str(s):
         return error.InvalidCharacter
@@ -2024,6 +2031,20 @@ fn (&Slice[]) get(idx int) -> ?T:
 fn (&Slice[]) count(pred &OpaqueFunc[fn(T) -> bool]) -> int:
     return self.span().count(pred)
 
+--| Whether `pred` is true for an element: `xs.any(|x| x > 2)`. Stops at the first such element.
+fn (&Slice[]) any(pred &OpaqueFunc[fn(T) -> bool]) -> bool:
+    return self.span().any(pred)
+
+--| Whether `pred` is true for every element. Stops at the first element for which it is false. True for an empty
+--| slice.
+fn (&Slice[]) all(pred &OpaqueFunc[fn(T) -> bool]) -> bool:
+    return self.span().all(pred)
+
+--| The index of the first element for which `pred` is true, or `none`: `xs.index_by(|x| x > 2)`. `index` finds a
+--| value instead.
+fn (&Slice[]) index_by(pred &OpaqueFunc[fn(T) -> bool]) -> ?int:
+    return self.span().index_by(pred)
+
 --| Inserts a value at index `idx` in place.
 fn (&&Slice[]) insert(idx int, val T):
     if idx.ugt(self._len):
@@ -2313,6 +2334,42 @@ fn (&ConstSpan[]) get(idx int) -> ?T:
 fn (&ConstSpan[]) count(pred &OpaqueFunc[fn(T) -> bool]) -> int:
     return self.view().count(pred)
 
+--| Whether `pred` is true for an element. Stops at the first such element.
+#[cond=type.is_copyable(T)]
+fn (&ConstSpan[]) any(pred &OpaqueFunc[fn(T) -> bool]) -> bool:
+    return self.view().any(pred)
+
+--| Whether `pred` is true for every element. True for an empty span.
+#[cond=type.is_copyable(T)]
+fn (&ConstSpan[]) all(pred &OpaqueFunc[fn(T) -> bool]) -> bool:
+    return self.view().all(pred)
+
+--| The index of the first element for which `pred` is true, or `none`.
+#[cond=type.is_copyable(T)]
+fn (&ConstSpan[]) index_by(pred &OpaqueFunc[fn(T) -> bool]) -> ?int:
+    return self.view().index_by(pred)
+
+--| The number of elements for which `pred` is true. An element that cannot be copied is passed by borrow.
+#[cond=!type.is_copyable(T)]
+fn (&ConstSpan[]) count(pred &OpaqueFunc[fn(&T) -> bool]) -> int:
+    return self.view().count(pred)
+
+--| Whether `pred` is true for an element. An element that cannot be copied is passed by borrow.
+#[cond=!type.is_copyable(T)]
+fn (&ConstSpan[]) any(pred &OpaqueFunc[fn(&T) -> bool]) -> bool:
+    return self.view().any(pred)
+
+--| Whether `pred` is true for every element. An element that cannot be copied is passed by borrow.
+#[cond=!type.is_copyable(T)]
+fn (&ConstSpan[]) all(pred &OpaqueFunc[fn(&T) -> bool]) -> bool:
+    return self.view().all(pred)
+
+--| The index of the first element for which `pred` is true, or `none`. An element that cannot be copied is passed by
+--| borrow.
+#[cond=!type.is_copyable(T)]
+fn (&ConstSpan[]) index_by(pred &OpaqueFunc[fn(&T) -> bool]) -> ?int:
+    return self.view().index_by(pred)
+
 --| Returns a new string that joins the elements with `sep` between them. Each element is written as `str(x)` gives it.
 fn (&ConstSpan[]) join(sep str) -> str:
     return self.view().join(sep)
@@ -2470,6 +2527,54 @@ fn (&Span[]) count(pred &OpaqueFunc[fn(&T) -> bool]) -> int:
         if pred.*(&buf[i]):
             n += 1
     return n
+
+--| Whether `pred` is true for an element: `xs.any(|x| x > 2)`. Stops at the first such element.
+#[cond=type.is_copyable(T)]
+fn (&Span[]) any(pred &OpaqueFunc[fn(T) -> bool]) -> bool:
+    return self.index_by(pred) != none
+
+--| Whether `pred` is true for an element. An element that cannot be copied is passed by borrow.
+#[cond=!type.is_copyable(T)]
+fn (&Span[]) any(pred &OpaqueFunc[fn(&T) -> bool]) -> bool:
+    return self.index_by(pred) != none
+
+--| Whether `pred` is true for every element. Stops at the first element for which it is false. True for an empty
+--| span.
+#[cond=type.is_copyable(T)]
+fn (&Span[]) all(pred &OpaqueFunc[fn(T) -> bool]) -> bool:
+    buf := as[Ptr[T]] self.base
+    for 0..self.length |i|:
+        if !pred.*(buf[i]):
+            return false
+    return true
+
+--| Whether `pred` is true for every element. An element that cannot be copied is passed by borrow.
+#[cond=!type.is_copyable(T)]
+fn (&Span[]) all(pred &OpaqueFunc[fn(&T) -> bool]) -> bool:
+    buf := as[Ptr[T]] self.base
+    for 0..self.length |i|:
+        if !pred.*(&buf[i]):
+            return false
+    return true
+
+--| The index of the first element for which `pred` is true, or `none`: `xs.index_by(|x| x > 2)`.
+#[cond=type.is_copyable(T)]
+fn (&Span[]) index_by(pred &OpaqueFunc[fn(T) -> bool]) -> ?int:
+    buf := as[Ptr[T]] self.base
+    for 0..self.length |i|:
+        if pred.*(buf[i]):
+            return i
+    return none
+
+--| The index of the first element for which `pred` is true, or `none`. An element that cannot be copied is passed by
+--| borrow.
+#[cond=!type.is_copyable(T)]
+fn (&Span[]) index_by(pred &OpaqueFunc[fn(&T) -> bool]) -> ?int:
+    buf := as[Ptr[T]] self.base
+    for 0..self.length |i|:
+        if pred.*(&buf[i]):
+            return i
+    return none
 
 fn (&Span[]) iterator() -> int:
     return 0
@@ -3165,6 +3270,37 @@ fn (&Array[]) count(pred &OpaqueFunc[fn(T) -> bool]) -> int:
 #[cond=!type.is_copyable(T)]
 fn (&Array[]) count(pred &OpaqueFunc[fn(&T) -> bool]) -> int:
     return self[..].count(pred)
+
+--| Whether `pred` is true for an element. Stops at the first such element.
+#[cond=type.is_copyable(T)]
+fn (&Array[]) any(pred &OpaqueFunc[fn(T) -> bool]) -> bool:
+    return self[..].any(pred)
+
+--| Whether `pred` is true for an element. An element that cannot be copied is passed by borrow.
+#[cond=!type.is_copyable(T)]
+fn (&Array[]) any(pred &OpaqueFunc[fn(&T) -> bool]) -> bool:
+    return self[..].any(pred)
+
+--| Whether `pred` is true for every element. True for an empty array.
+#[cond=type.is_copyable(T)]
+fn (&Array[]) all(pred &OpaqueFunc[fn(T) -> bool]) -> bool:
+    return self[..].all(pred)
+
+--| Whether `pred` is true for every element. An element that cannot be copied is passed by borrow.
+#[cond=!type.is_copyable(T)]
+fn (&Array[]) all(pred &OpaqueFunc[fn(&T) -> bool]) -> bool:
+    return self[..].all(pred)
+
+--| The index of the first element for which `pred` is true, or `none`.
+#[cond=type.is_copyable(T)]
+fn (&Array[]) index_by(pred &OpaqueFunc[fn(T) -> bool]) -> ?int:
+    return self[..].index_by(pred)
+
+--| The index of the first element for which `pred` is true, or `none`. An element that cannot be copied is passed by
+--| borrow.
+#[cond=!type.is_copyable(T)]
+fn (&Array[]) index_by(pred &OpaqueFunc[fn(&T) -> bool]) -> ?int:
+    return self[..].index_by(pred)
 
 --| Inserts a value at index `idx`.
 fn (&&Array[]) insert(idx int, val T):

@@ -116,4 +116,31 @@ t.eq(r64(0xffffffffffffffff), back_big[0].n)
 t.eq(error.Type, csv.decode(Big, 'n,b,level\n18446744073709551616,true,low\n', &&diag).unwrap_error())
 t.eq(true, csv.decode(Big, 'n,b,level\n1, true , high\n')![0].b)
 
+
+-- parse_rows: the line where each row starts, past a field with a line break and a skipped blank or comment line.
+lined := csv.parse_rows('name,note\nAda,"two\nlines"\n\n# c\nBob,x\n', {comment: '#'})!
+t.eq(3, lined.len())
+t.eq(1, lined[0].line)
+t.eq(2, lined[1].line)
+t.eq({'Ada', 'two\nlines'}, lined[1].fields)
+t.eq(6, lined[2].line)
+t.eq(1, csv.parse_rows('\xef\xbb\xbfa\r\nb')![0].line)
+t.eq(2, csv.parse_rows('\xef\xbb\xbfa\r\nb')![1].line)
+t.eq(0, csv.parse_rows('')!.len())
+var rows_diag csv.Diag = {}
+t.eq(error.Syntax, csv.parse_rows('a\n"b', &&rows_diag).unwrap_error())
+t.eq(2, rows_diag.line)
+
+-- keep_blank: a blank line is a row of one empty field, so a table of one column keeps its empty cells.
+t.eq({{'a'}, {''}, {'b'}}, csv.parse('a\n\nb\n', {keep_blank: true})!)
+t.eq({{'a'}, {''}}, csv.parse('a\r\n\r\n', {keep_blank: true})!)
+t.eq({{'a'}, {'b'}}, csv.parse('a\n\nb\n')!)
+kept := csv.parse_rows('a\n\n# c\nb\n', {keep_blank: true, comment: '#'})!
+t.eq(3, kept.len())
+t.eq(2, kept[1].line)
+t.eq({''}, kept[1].fields)
+t.eq(4, kept[2].line)
+-- `format` writes a row of one empty field as `""`, so it reads back the same.
+t.eq('x\n""\ny\n', csv.format(csv.parse('x\n\ny\n', {keep_blank: true})!))
+
 --cytest: pass

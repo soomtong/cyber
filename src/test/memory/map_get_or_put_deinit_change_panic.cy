@@ -28,13 +28,13 @@ h.m.get_or_put(k(1), V{n: 2}).n += 5
 --@MainPath():17:9 V.@deinit:
 --        gr.?.m = {}
 --        ^
---core:4758:9 @destruct[V]:
+--core:4894:9 @destruct[V]:
 --        val.@deinit()
 --        ^
---core:3906:1 HashMap.get_or_put:
+--core:4042:1 HashMap.get_or_put:
 --fn (scope &&HashMap[]) get_or_put(key K, val V) -> scope &&V:
 --^
---core:3680:16 Map.get_or_put:
+--core:3816:16 Map.get_or_put:
 --        return self.base.get_or_put(key, move val)
 --               ^
 --@MainPath():22:1 main:

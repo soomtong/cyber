@@ -189,7 +189,7 @@ str (strings do not change; every method returns a new value):
 []T:
 
 - `xs.len()`, `xs.contains(x)`, `xs.index(x)` gives `?int`, `xs.first()` and `xs.last()` (panic when empty)
-- `xs.get(i)` gives `?T`, `none` when `i` is out of range: `args.get(1) ?else 'default'`. `xs.count(|x| x > 2)` counts the elements that match.
+- `xs.get(i)` gives `?T`, `none` when `i` is out of range: `args.get(1) ?else 'default'`. `xs.count(|x| x > 2)` counts the elements that match. `xs.any(|x| x > 2)`, `xs.all(|x| x > 2)` and `xs.index_by(|x| x > 2)` (gives `?int`) stop at the first element that decides; use them instead of `count(...) > 0`.
 - `xs.join(sep)` for `[]str`, gives `str`
 - `xs.append(x)`, `xs.insert(i, x)`, `xs.remove(i)`, `xs.clear()`, `xs.pop()` gives `?T`: each changes `xs` in place. `xs = xs.remove(0)` is a compile error
 - `xs.appended(x)`, `xs.inserted(i, x)`, `xs.removed(i)`, `xs + x`: each gives a new list and leaves `xs` as it was
@@ -248,7 +248,7 @@ Cyber does not have these: list comprehensions, the `lambda` keyword (a lambda i
   Text files: `os.read_file(p)!` returns `str`, `os.write_file(p, s)!`. Bytes: `os.read_file_bytes`, `os.write_file_bytes`.
   Programs: `os.cmd({'git', 'status'}).read()!` returns the stdout as `str`, `.run()!` lets the output through, and `.run_status()!` returns `out`, `err` and `code` without an error for a failed exit. Chain `.pipe(os.cmd({...}))`, `.dir(path)`, `.env(name, value)`, `.stdin(text)`, `.stdin_file(path)`, `.stdout_file(path)`, `.stderr_file(path)` and `.timeout(time.seconds(5))` before it. A command that runs past its limit is stopped with `error.TimedOut`. To read the output while a program runs, write `p := cmd.start()!`, then `for p.lines() |line|: ... else |err|: ...`, and `p.wait()!` or `p.kill()` at the end. The `else` block is required for an iterator that can fail. There is no shell: pass every argument as its own string, and use `pipe` instead of `|`. A failed exit is `error.ExitStatus`, a missing program `error.NotFound`.
 - `json`, `toon`: parse and stringify, with a value tree.
-- `csv`: `csv.parse(text)! -> [][]str`, `csv.format(rows)`, `csv.decode(Row, text)! -> []Row` by the header, `csv.encode(rows)`. Options `{sep: ';', comment: '#', trim: true, crlf: true}`.
+- `csv`: `csv.parse(text)! -> [][]str`, `csv.format(rows)`, `csv.decode(Row, text)! -> []Row` by the header, `csv.encode(rows)`. `csv.parse_rows(text)!` gives each row's `line` and `fields`, for `file:line:` messages. Options `{sep: ';', comment: '#', trim: true, crlf: true, keep_blank: true}`.
 - `toml`: `toml.decode(Config, text)!` into a struct (fields with defaults or `?T` may be missing, and `diag.unknown` lists the keys that no field took), `toml.parse(text)! -> toml.Table`, `toml.encode(&cfg)!`. Dates: `time.DateTime`, `time.Date`, `toml.LocalDateTime`, `toml.LocalTime`. Comments are not kept when writing.
 - `binary`: `binary.read(r32, data, at, .big)`, `binary.write(data[..], at, value, .little)`, `binary.append(&&buf, i16(x), .little)`, cursor `r := binary.Reader(data)` with `r.read(r16, .big)!`, `r.take(n)!`, `r.skip(n)!`. Wrap an unsigned result in `int(...)` before printing or math.
 - `compress`: `compress.gzip(data) -> []byte`, `compress.gunzip(bytes)!`, `compress.unpack(bytes)!` (gzip, zlib, zstd or xz by the first bytes), `compress.pack(.zlib, bytes, 9)`. Text of the result: `str(bytes)`.
@@ -260,7 +260,7 @@ Cyber does not have these: list comprehensions, the `lambda` keyword (a lambda i
 - `encoding`: `encoding.base64_encode(x)`, `base64_decode(t)!` (bytes), `hex_encode` · `hex_decode`; `{url: true, pad: false}` for URL-safe base64.
 - `hash`: `hash.sha256(x).hex()`, `hash.file(.sha256, path)!`, `hash.Hasher(.blake3)` with `update` and `finish`, `hash.hmac(.sha256, key, msg).matches(hex)`.
 - `url`: `url.parse(text)!` gives a `url.Url` (`scheme`, `host` (`?str`), `port` (`?int`), `path`, `query` (`?str`)), `u.join(href)!`, `u.params()!.get('q')`, `url.Query` (`add`, `text()`), `url.encode_component(s)`.
-- `term`: `term.red(s)`, `green`, `yellow`, `bold`, `term.style(s, {fg: .cyan, bold: true})` (plain when the output is not a terminal, or with `NO_COLOR`), `term.width()`.
+- `term`: `term.red(s)`, `green`, `yellow`, `bold`, `term.style(s, {fg: .cyan, bold: true})` (plain when the output is not a terminal, or with `NO_COLOR`), `term.width()`. `term.display_width(s)` counts terminal columns (Hangul, CJK and emoji take 2), for padding table cells instead of `s.count()`.
 - `path`: path strings with `/`: `path.join(a, b)`, `path.base(p)`, `path.dir(p)`, `path.ext(p)` (`'.txt'`), `path.stem(p)`, `path.normalize(p)`, `path.is_absolute(p)`, `path.relative(base, target)` (`?str`). It does not touch the file system.
 - `glob`: `glob.glob('src/**/*.{cy,zig}')` lists the files that fit, sorted; `glob.match(pattern, p)` tests a path string. `*` skips names that start with `.`.
 - Signals: `trap := os.trap({.interrupt, .terminate})`, then `if trap.try_wait() |sig|: break` in a loop, or `trap.wait(time.seconds(1))` as a sleep that wakes for a signal. Without a `Trap`, Ctrl-C ends the script at once and no `@deinit` runs. With one, leave the loop normally so that each `@deinit` runs. `os.pid()`, `os.send_signal(pid, .terminate)`.

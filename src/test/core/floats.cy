@@ -74,4 +74,17 @@ test.eq(float.parse(' 1') !else -1.0, -1.0)
 test.eq(float.parse('1.5x') !else -1.0, -1.0)
 test.eq(float('abc'), 0.0)
 
+-- Only decimal numbers are read: data, not Cyber literals. `_` between digits and hex are not numbers here.
+test.eq(float.parse('.5')!, 0.5)
+test.eq(float.parse('5.')!, 5.0)
+test.eq(float.parse('+1.5E-2')!, 0.015)
+test.eq(true, math.is_inf(float.parse('-Infinity')!))
+test.eq(true, math.is_nan(float.parse('NaN')!))
+for {'1_000', '0x10', '0x1p3', '1e', '1e+', '.', '-', 'e3', '1.5.2', 'in', 'nan1', '1 '} |text|:
+    test.eq(-1.0, float.parse(text) !else -1.0)
+test.eq(-1.0, f32.parse('1_0') !else -1.0)
+test.eq(0.0, float('0x10'))
+test.eq(0.0, float('1_000'))
+test.eq(0.0, f32('0x10'))
+
 --cytest: pass

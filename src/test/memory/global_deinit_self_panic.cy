@@ -12,7 +12,7 @@ global d D = D{name: 'a'}
 --@MainPath():4:11 D.@deinit:
 --    print(d.name)
 --          ^
---core:4894:9 @destruct[D]:
+--core:4931:9 @destruct[D]:
 --        val.@deinit()
 --        ^
 --@MainPath():6:1 @deinit:

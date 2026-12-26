@@ -28,7 +28,7 @@ eq_err(error.TooPrecise, change.Amount.cost.parse('1.234'))
 stacks := change.hand_out(change.Cents{8041})
 total := 0
 for stacks |s|:
-    total += s.count * s.piece.cents
+    total += s.count * s.piece.cents.0
 test.eq(8041, total)
 test.eq(7, stacks.len())
 

@@ -377,6 +377,22 @@ for Fields |f|:
 Fields[0].name = 'x'  --> error: Cannot assign to a part of the constant `Fields`. ...
 ```
 
+A newtype and other tuples can be constants too, including in a table. The short `{...}` form takes the type of the field, also when the field is an option:
+```cy
+type Cents(int)
+
+type Coin:
+    name str
+    cents Cents
+
+const Dime = Cents{10}
+const Coins = [2]Coin{
+    {name: 'quarter', cents: Cents{25}},
+    {name: 'nickel', cents: {5}},
+}
+```
+A struct with named fields takes them by name here too: `const A = Pt{1, 2}` is 'Expected an initializer with fields.' A type whose literal runs its `@init_sequence` cannot be made at compile time yet: 'Cannot make a `L` from this initializer at compile time.'
+
 A choice value can be a constant too, alone or as a field or an element. A `cunion` value cannot: 'A `cunion` value cannot be made at compile time.'
 ```cy
 type Shape enum:
@@ -7210,6 +7226,19 @@ The thread gets a new handle to the same open file at the same position, and clo
 `s.spawn(func, {args})` of a `scope` block copies its arguments, so it does not take a `NoCopy` value such as a file or a `Map` ('Cannot copy `File`: the type implements `NoCopy`.'). Its result can be such a value.
 
 Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: `Node`. ...' for a struct with a box `^Node` field. The arguments and the result follow the same rules. A type that holds itself through a slice (`Tree{kids []Tree}`) can be sent. A box `^T` cannot be sent yet.
+
+A choice is sent case by case under the rules of a struct: each case payload must be sendable, and a choice with `@deinit` or `NoCopy` needs its own `@send`. Such a `@send` borrows the payload (`case .name |&s| => Kind.name(s.@send(dst))`): a copy of a received result would retain a string in the heap of the other thread. A result type such as `Check` below carries a string out of the thread:
+```cy
+type Check enum:
+    case up str
+    case down int
+
+fn check(n int) -> Check:
+    if n > 0: return .up('site-%{n}')
+    return .down(-n)
+
+print(spawn check(1).await())   --> Check.up('site-1')
+```
 
 A struct with a `@send` method is sent with that method. This is the way for a `NoCopy` type or a type with `@deinit` that owns a resource. The method receives the thread that the value is sent to and returns the value for that thread:
 ```cy

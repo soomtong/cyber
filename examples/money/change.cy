@@ -48,22 +48,22 @@ fn settle(cost Cents, given Cents) -> Settlement:
 type Piece:
     name str
     plural str
-    cents int
+    cents Cents
 
 -- Largest first. Taking as many of each as fit gives the fewest pieces. Each one is worth a whole number of the next
 -- one, except the $50 bill (2.5 $20 bills) and the quarter (2.5 dimes). Those do not matter either: a $50 and a $10
 -- bill replace three $20 bills, and a quarter and a nickel replace three dimes.
 const Pieces = [10]Piece{
-    {name: '$100 bill', plural: '$100 bills', cents: 10000},
-    {name: '$50 bill', plural: '$50 bills', cents: 5000},
-    {name: '$20 bill', plural: '$20 bills', cents: 2000},
-    {name: '$10 bill', plural: '$10 bills', cents: 1000},
-    {name: '$5 bill', plural: '$5 bills', cents: 500},
-    {name: '$1 bill', plural: '$1 bills', cents: 100},
-    {name: 'quarter', plural: 'quarters', cents: 25},
-    {name: 'dime', plural: 'dimes', cents: 10},
-    {name: 'nickel', plural: 'nickels', cents: 5},
-    {name: 'penny', plural: 'pennies', cents: 1},
+    {name: '$100 bill', plural: '$100 bills', cents: Cents{10000}},
+    {name: '$50 bill', plural: '$50 bills', cents: Cents{5000}},
+    {name: '$20 bill', plural: '$20 bills', cents: Cents{2000}},
+    {name: '$10 bill', plural: '$10 bills', cents: Cents{1000}},
+    {name: '$5 bill', plural: '$5 bills', cents: Cents{500}},
+    {name: '$1 bill', plural: '$1 bills', cents: Cents{100}},
+    {name: 'quarter', plural: 'quarters', cents: Cents{25}},
+    {name: 'dime', plural: 'dimes', cents: Cents{10}},
+    {name: 'nickel', plural: 'nickels', cents: Cents{5}},
+    {name: 'penny', plural: 'pennies', cents: Cents{1}},
 }
 
 type Stack:
@@ -75,10 +75,10 @@ fn hand_out(change Cents) -> []Stack:
     stacks := []Stack{}
     left := change.0
     for Pieces |piece|:
-        count := left / piece.cents
+        count := left / piece.cents.0
         if count > 0:
             stacks += Stack{piece: piece, count: count}
-            left -= count * piece.cents
+            left -= count * piece.cents.0
     return stacks
 
 -- Words

@@ -10088,6 +10088,21 @@ fn value(c &peg.Capture) -> int:
 m := sum.parse('1+(20+300)+4')!
 print(value(&m.kids[0]))   --> 325
 ```
+
+A capture around an optional part is a kid even when the part matched nothing, with the text `''`. So the parts of a match keep their places, and a function can read them by position:
+```cy
+use peg
+
+slice := peg.compile("""'[' {:from: %d* :} ':' {:to: %d* :} ']'""")!
+m := slice.parse('[:7]')!
+print(m.len())                  --> 2
+print('[%{m[0]}] [%{m[1]}]')    --> [] [7]
+```
+For a language with operators, write one rule for each level of precedence, from the loosest to the tightest, and make each rule a named capture. `a or b and c` then parses as an `or` with two kids, and the second is an `and` with two. A level with one kid stands for its kid alone (`examples/json_query.cy`, a small `jq`):
+```
+or  <- {:or: and (s 'or' s and)* :}
+and <- {:and: cmp (s 'and' s cmp)* :}
+```
 When `parse` fails it returns `error.NoMatch`. Pass a `peg.Diag` to see the farthest place that the match reached and what the grammar could have matched there:
 ```cy
 var diag peg.Diag = {}

@@ -27,7 +27,7 @@ h.m[K{id: 1}].append('b')
 --@MainPath():14:9 K.hash:
 --        g.?.m = {}
 --        ^
---core:5043:28 AutoHash[K]:
+--core:5080:28 AutoHash[K]:
 --                    return key.hash()
 --                           ^
 --core:4154:13 HashMap.find_slot:

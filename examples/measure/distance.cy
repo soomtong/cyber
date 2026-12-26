@@ -18,7 +18,8 @@ type Km(float):
 -- Degrees clockwise from north, from 0 up to 360.
 type Bearing(float)
 
--- A point on the Earth in degrees. Private: `Point.at` turns away the ones that are not on it.
+-- A point on the Earth in degrees. Private: `Point.at` turns away the ones that are not on it. Only the table of
+-- cities, whose points are known to be right, does without it.
 type Point(-lat float, -lon float)
 
 fn Point::at(lat float, lon float) -> ?Point:
@@ -28,7 +29,7 @@ fn Point::at(lat float, lon float) -> ?Point:
     return none
 
 -- The mean radius of the Earth (IUGG). As a sphere, the distances are within about 0.5% of those on the ellipsoid.
-const EarthRadiusKm = 6371.0088
+const EarthRadius = Km{6371.0088}
 
 -- The distance by the haversine formula, which keeps its digits for places that are close together.
 fn (&Point) distance_to(b Point) -> Km:
@@ -36,7 +37,7 @@ fn (&Point) distance_to(b Point) -> Km:
     dlat := lat2 - lat1
     dlon := math.deg_to_rad(b.lon - self.lon)
     h := math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
-    return Km{2 * math.asin(math.sqrt(min(1.0, h))) * EarthRadiusKm}
+    return Km{2 * math.asin(math.sqrt(min(1.0, h))) * EarthRadius.0}
 
 -- The direction to set out in to go to `b` the shortest way.
 fn (&Point) bearing_to(b Point) -> Bearing:
@@ -71,52 +72,51 @@ fn plan(from Place, to Place) -> Journey:
 
 type City:
     name str
-    lat float
-    lon float
+    at Point
 
 const Cities = [32]City{
-    {name: 'Seoul', lat: 37.5665, lon: 126.9780},
-    {name: 'Busan', lat: 35.1796, lon: 129.0756},
-    {name: 'Tokyo', lat: 35.6762, lon: 139.6503},
-    {name: 'Osaka', lat: 34.6937, lon: 135.5023},
-    {name: 'Beijing', lat: 39.9042, lon: 116.4074},
-    {name: 'Shanghai', lat: 31.2304, lon: 121.4737},
-    {name: 'Hong Kong', lat: 22.3193, lon: 114.1694},
-    {name: 'Singapore', lat: 1.3521, lon: 103.8198},
-    {name: 'Bangkok', lat: 13.7563, lon: 100.5018},
-    {name: 'Delhi', lat: 28.6139, lon: 77.2090},
-    {name: 'Mumbai', lat: 19.0760, lon: 72.8777},
-    {name: 'Dubai', lat: 25.2048, lon: 55.2708},
-    {name: 'Istanbul', lat: 41.0082, lon: 28.9784},
-    {name: 'Moscow', lat: 55.7558, lon: 37.6173},
-    {name: 'Cairo', lat: 30.0444, lon: 31.2357},
-    {name: 'Nairobi', lat: -1.2921, lon: 36.8219},
-    {name: 'Johannesburg', lat: -26.2041, lon: 28.0473},
-    {name: 'Paris', lat: 48.8566, lon: 2.3522},
-    {name: 'London', lat: 51.5074, lon: -0.1278},
-    {name: 'Berlin', lat: 52.5200, lon: 13.4050},
-    {name: 'Madrid', lat: 40.4168, lon: -3.7038},
-    {name: 'Rome', lat: 41.9028, lon: 12.4964},
-    {name: 'New York', lat: 40.7128, lon: -74.0060},
-    {name: 'Chicago', lat: 41.8781, lon: -87.6298},
-    {name: 'Los Angeles', lat: 34.0522, lon: -118.2437},
-    {name: 'San Francisco', lat: 37.7749, lon: -122.4194},
-    {name: 'Toronto', lat: 43.6532, lon: -79.3832},
-    {name: 'Mexico City', lat: 19.4326, lon: -99.1332},
-    {name: 'Sao Paulo', lat: -23.5505, lon: -46.6333},
-    {name: 'Buenos Aires', lat: -34.6037, lon: -58.3816},
-    {name: 'Sydney', lat: -33.8688, lon: 151.2093},
-    {name: 'Auckland', lat: -36.8485, lon: 174.7633},
+    {name: 'Seoul', at: Point{37.5665, 126.9780}},
+    {name: 'Busan', at: Point{35.1796, 129.0756}},
+    {name: 'Tokyo', at: Point{35.6762, 139.6503}},
+    {name: 'Osaka', at: Point{34.6937, 135.5023}},
+    {name: 'Beijing', at: Point{39.9042, 116.4074}},
+    {name: 'Shanghai', at: Point{31.2304, 121.4737}},
+    {name: 'Hong Kong', at: Point{22.3193, 114.1694}},
+    {name: 'Singapore', at: Point{1.3521, 103.8198}},
+    {name: 'Bangkok', at: Point{13.7563, 100.5018}},
+    {name: 'Delhi', at: Point{28.6139, 77.2090}},
+    {name: 'Mumbai', at: Point{19.0760, 72.8777}},
+    {name: 'Dubai', at: Point{25.2048, 55.2708}},
+    {name: 'Istanbul', at: Point{41.0082, 28.9784}},
+    {name: 'Moscow', at: Point{55.7558, 37.6173}},
+    {name: 'Cairo', at: Point{30.0444, 31.2357}},
+    {name: 'Nairobi', at: Point{-1.2921, 36.8219}},
+    {name: 'Johannesburg', at: Point{-26.2041, 28.0473}},
+    {name: 'Paris', at: Point{48.8566, 2.3522}},
+    {name: 'London', at: Point{51.5074, -0.1278}},
+    {name: 'Berlin', at: Point{52.5200, 13.4050}},
+    {name: 'Madrid', at: Point{40.4168, -3.7038}},
+    {name: 'Rome', at: Point{41.9028, 12.4964}},
+    {name: 'New York', at: Point{40.7128, -74.0060}},
+    {name: 'Chicago', at: Point{41.8781, -87.6298}},
+    {name: 'Los Angeles', at: Point{34.0522, -118.2437}},
+    {name: 'San Francisco', at: Point{37.7749, -122.4194}},
+    {name: 'Toronto', at: Point{43.6532, -79.3832}},
+    {name: 'Mexico City', at: Point{19.4326, -99.1332}},
+    {name: 'Sao Paulo', at: Point{-23.5505, -46.6333}},
+    {name: 'Buenos Aires', at: Point{-34.6037, -58.3816}},
+    {name: 'Sydney', at: Point{-33.8688, 151.2093}},
+    {name: 'Auckland', at: Point{-36.8485, 174.7633}},
 }
 
 type Unit:
     symbol str
-    km float
+    km Km
 
 const Units = [3]Unit{
-    {symbol: 'km', km: 1.0},
-    {symbol: 'mi', km: 1.609344},
-    {symbol: 'nmi', km: 1.852},
+    {symbol: 'km', km: Km{1.0}},
+    {symbol: 'mi', km: Km{1.609344}},
+    {symbol: 'nmi', km: Km{1.852}},
 }
 
 -- Reading
@@ -133,7 +133,7 @@ fn Place::parse(text str) -> InputError!Place:
         return Place{name: t, at: parse_point(t) ?else return .NotOnEarth}
     for Cities |city|:
         if city.name.lower() == t.lower():
-            return Place{name: city.name, at: Point.at(city.lat, city.lon).?}
+            return Place{name: city.name, at: city.at}
     return .UnknownCity
 
 fn parse_point(text str) -> ?Point:
@@ -156,7 +156,7 @@ fn Unit::parse(text str) -> InputError!Unit:
 -- Words
 
 fn (&Journey) text(unit Unit) -> str:
-    line := '%{self.from.name} to %{self.to.name}: %{(self.distance.0 / unit.km).fmt({places: 0, sep: ','})} %{unit.symbol}'
+    line := '%{self.from.name} to %{self.to.name}: %{(self.distance.0 / unit.km.0).fmt({places: 0, sep: ','})} %{unit.symbol}'
     heading := self.heading ?else return line
     return '%{line}\nSet out heading %{heading.0.fmt({places: 0})}° (%{heading.compass()}).'
 

@@ -289,6 +289,22 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
   글자 뒤의 피부색 수식자는 0, 1칸 글자 뒤의 VS16(U+FE0F)은 그 글자를 2로 넓힌다.
   표가 한글 칸에서 어긋나지 않는다. 데이터는 Unicode 18.0.0이고, 표는 `src/tools/gen_term_width.cy`가 만든다.
 
+## 도메인 예제가 찾은 마찰
+
+- newtype과 다른 tuple을 `const`로 만들 수 있다. 홀로(`const Dime = Cents{10}`), 표의 필드와 원소로, 줄여 쓴 `{10}`으로,
+  옵션 필드(`c ?Cents`의 `c: {10}`)로 된다. 전에는 'This compile-time expression is not supported: `init_expr`.'(`{10}`은
+  `init_lit`)였다. 필드 수가 틀리면(`Cents{}` 포함) 실행 시간과 같은 'Expected 1 arguments, found 0.', 다른 모듈의 private
+  필드면 'Cannot access the private field `0` ...'이다. 필드 이름이 있는 구조체를 위치로 만들면(`const A = Pt{1, 2}`)
+  'Expected an initializer with fields.'다. `@init_sequence`를 가진 타입의 리터럴은 실행 시간처럼 그 함수가 먼저이고, 컴파일
+  타임에는 아직 'Cannot make a `L` from this initializer at compile time.'이다(전에는 'TODO'나 FormatError).
+- payload에 `str` · 슬라이스 · 그것을 가진 구조체가 있는 choice를 `spawn` · `s.spawn`의 인자와 결과로 보낼 수 있다. case마다
+  payload를 `@send`로 보내고, 규칙은 구조체와 같다(`NoCopy`이거나 `@deinit`이 있으면 choice의 `@send`가 필요하다). choice가
+  `@send`를 선언하면 그것으로 보낸다. 전에는 payload가 값뿐인 choice만 됐고 나머지는 'Expected sendable: `A`. ...'였다. 이
+  문구의 보낼 수 있는 목록에 choice가 더해졌다.
+- 깨지는 변경: payload가 값뿐이라도 `@deinit`을 가진 choice는 `@send` 없이 보낼 수 없다. 같은 구조체와 같다. 전에는 바이트로
+  복사됐다.
+- 컴파일 타임의 고정 배열이 원소를 먼저 평가하고 배열을 만든다. 원소 하나가 오류이면 전에는 만들던 배열이 남았다.
+
 ## 동작이 조금 바뀐 것
 
 - 슬라이스가 커질 때 원소를 복사하지 않고 옮기므로, 복사할 수 있는 원소 타입의 `@deinit`이 그만큼 덜 돈다. 전에는 커질
@@ -332,3 +348,8 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
 - 예제 17개의 도메인 버전을 `examples/money` · `records` · `measure` · `files` · `network` · `data`에 더했다. 원본은
   그대로다. 규칙은 타입과 순수한 함수로 쓰고, 화면 · 디스크 · 네트워크 · 시계는 파일의 끝에서만 쓴다. `task test:examples`가
   원본과 같은 입력으로 돌려 출력 · 종료 코드 · 남긴 파일을 대조한다(`docs/decisions/project_domain_examples.md`).
+- 6개를 더했다: `data/csv_check` · `col_stats` · `table_join` · `table_convert`, `records/family_tree`, `network/ip_country`.
+- `examples/csv_check.cy`가 `int`와 `float` 열에서도 `pattern`과 `one_of`를 검사한다. 전에는 범위만 보고 넘어가서
+  `one_of = ["1", "2"]`인 열의 7을 받아들였다.
+- 매뉴얼에 "Structuring a script" 절을 더했다. 규칙과 입출력을 나누는 순서, 규칙을 담는 타입, 값으로 돌려주는 실패,
+  정하기와 실행의 분리를 짧은 예로 적었다.

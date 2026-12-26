@@ -18,14 +18,15 @@
 
 ## 고른 기준
 
-도메인 규칙이 있고 효과가 섞여 있던 17개를 골랐다. 나머지는 다음 까닭으로 두었다.
+도메인 규칙이 있고 효과가 섞여 있던 17개를 먼저 옮겼고(PR 20), Data 예제의 std 개선(PR 19)이 들어온 뒤 6개를 더
+옮겼다(`csv_check`, `col_stats`, `table_join`, `table_convert`, `family_tree`, `ip_country`). 나머지는 다음 까닭으로
+두었다.
 
 - 바꿀 것이 거의 없다: 순수한 알고리즘과 자료 구조(`sorting`, `sieve`, `lru_cache` 등), 언어 기능 하나를 보이는 예제
   (`hello`, `ffi`, `commands`, `stream_lines`, `monads`, `typed_errors` 등). 여기에 도메인 타입을 씌우면 기계적인 적용이
   된다.
-- 다음 묶음의 후보: `family_tree`, `ip_country`, `tree_size`, `table_join`, `csv_check`, `col_stats`, `table_convert`,
-  `json_query`, `text_diff`, `inverted_index`, `coin_flip`, `ciphers`, `shortest_path`. Data 예제는 다른 세션의 std 개선이
-  겨냥하는 것이라 그 병합 뒤에 옮긴다.
+- 알고리즘이나 파서가 중심이다: `json_query`, `text_diff`, `ciphers`, `shortest_path`. 같은 까닭으로 옮기지 않는다.
+- 아직 정하지 않았다: `tree_size`(재귀 `s.spawn`을 보이는 것이 핵심이다), `inverted_index`, `coin_flip`(규칙이 적다).
 
 ## 원본과의 대조
 
@@ -36,14 +37,23 @@ stderr와 그 순서 · 종료 코드 · 남긴 파일(내용 · 수정 시각 �
 
 대조하지 못하는 것: 터미널에서 다시 묻는 흐름, 알람의 카운트다운, 실제 인터넷의 `whois` · 웹 사이트.
 
-원본과 일부러 다른 점은 넷이다. 뒤의 둘은 원본의 결함이고, 원본은 고치지 않기로 했으므로 새 버전만 바르다.
+원본과 일부러 다른 점은 다섯이다. `mortgage`와 `alarm`은 원본의 결함이고, 원본은 고치지 않기로 했으므로 새 버전만 바르다.
+`csv_check`의 원본이 `int`와 `float` 열에서 `pattern`과 `one_of`를 건너뛰던 결함은 원본을 고쳤다(2026-12-26, 사용자 결정).
 
-- `site_checker`와 `port_scanner`는 `spawn` 대신 `scope`의 fiber로 기다린다. 까닭은 아래 마찰의 choice 항목이다.
+- `site_checker`와 `port_scanner`는 `spawn` 대신 `scope`의 fiber로 기다린다. 처음에는 아래 마찰의 choice 항목
+  때문이었고, 고친 뒤에도 기다리는 일이라 fiber가 맞다.
 - `dup_finder`는 읽지 못한 파일을 만날 때마다가 아니라 찾기가 끝난 뒤에 알린다. 도메인 함수가 출력하지 않기 때문이다.
 - `mortgage payment 5 100 50`처럼 작은 대출에 이자가 큰 경우 원본은 `.?`에서 panic한다. 새 버전은 갚지 못하는 까닭을
   알리고 종료 코드 1로 끝난다.
 - `alarm -1:30`을 원본은 '`-1:30` does not happen on the local clock today or tomorrow.'라고 한다. 새 버전의 `Clock`은
   음수를 받지 않아 시각의 꼴이 아니라고 한다.
+- `ip_country`는 캐시에서 읽은 범위도 정렬하고 이웃을 합치며 나라 코드를 검사한다. `Registrations`가 언제나 정렬되어
+  있다는 약속을 지키기 위해서다. 원본이 쓴 캐시에서는 결과가 같다. 손으로 고친 캐시에서만 달라진다. 틀린 나라 코드가 있으면
+  원본은 그대로 쓰고 새 버전은 다시 내려받는다. 범위 13만 개의 캐시에서 조회가 0.23초에서 0.36초가 된다.
+
+대조할 때 `HOME`을 실행마다의 디렉터리로 바꿔 사용자의 캐시를 읽지 않는다. `ip_country`의 다운로드가 실패하는 경로는
+네트워크를 막고 손으로 견주었다(2026-12-26). `Delivery`로 옮긴 뒤에는 로컬 서버로 성공 · 404 · 범위 없는 파일 ·
+UTF-8이 아닌 파일 · 연결 거절을 견주었고 출력과 캐시가 원본과 같았다.
 
 ## std를 병합할 때
 
@@ -76,15 +86,22 @@ PR 19(`project_example_friction_std.md`)는 병합했다. `records/library`의 `
 
 ## 마찰 (언어 · std 세션에 넘김)
 
-- `const` 안에 newtype을 쓸 수 없다. `const One = Cents{5}`와 표의 `c: Cents{5}`는 'This compile-time expression is not
-  supported: `init_expr`.'이고, `{5}`로 줄여 쓰면 `init_lit`이다. 그래서 `tax`의 세율 표와 `change`의 화폐 표는 `int`로
-  두고 꺼낼 때 감싼다. 문구가 내부 이름을 그대로 내고, 표 안의 식이면 오류 뒤에 Debug 빌드가 누수를 알린다
-  (`cte.initVector`가 만들던 배열).
-- payload에 `str` · 슬라이스나 그것을 가진 구조체가 있는 choice는 `spawn`의 결과가 되지 못한다('Expected sendable: `A`.
-  ...'). `int` payload는 되고, 같은 값을 구조체나 옵션에 담으면 된다. 도메인
-  값을 choice로 쓰면 스레드에서 돌려줄 수 없다. 네트워크 예제는 어차피 기다리는 일이라 fiber로 옮겼지만, CPU 일에는
-  그 길이 없다.
+- (2026-12-26 고침) `const` 안에 newtype을 쓸 수 없었다. `const One = Cents{5}`와 표의 `c: Cents{5}`는 'This
+  compile-time expression is not supported: `init_expr`.', `{5}`는 `init_lit`이었다. `cte.evalInitTuple`이 tuple을 만들고,
+  고정 배열은 원소를 먼저 평가해 오류 뒤에 배열이 남지 않는다. `tax`의 세율 표와 `change`의 화폐 표가 이제 `Rate` ·
+  `Cents`를 담는다. `library`의 연체료, `mortgage`의 최장 기간, `port_scanner`의 서비스 표, `distance`의 지구 반지름 ·
+  도시 · 단위 표도 같다. 표의 리터럴은 `Port.of`나 `Point.at`의 검사를 거치지 않으므로 표를 쓰는 사람이 맞춘다.
+- (2026-12-26 고침) payload에 `str` · 슬라이스나 그것을 가진 구조체가 있는 choice는 `spawn`의 결과가 되지 못했다
+  ('Expected sendable: `A`. ...'). `core.cy`의 `@sendable`이 choice를 case마다(`@sendable_cases`), `@send`가 payload마다
+  보낸다. `site_checker`와 `port_scanner`는 기다리는 일이라 fiber를 그대로 둔다. `ip_country`는 내려받은 파일을 그
+  스레드에서 읽고 결과를 `Delivery`로 돌려준다. 파일 다섯에 범위 30만 개를 로컬 서버에서 받을 때 1.20초(원본)가
+  0.79초다(한 번 잰 값).
 - `s.start`는 future를 돌려주지 않는다. 결과를 모으려면 `^[]T`에 직접 적어야 한다. `s.spawn`은 future를 준다.
 - `test`에 오류를 기대하는 함수가 없다.
+- 오류 집합에는 값이 딸리지 않는다. 줄 번호나 셀을 알려야 하는 실패는 `TableRead`, `SchemaRead`처럼 결과와 실수를 case로
+  둔 choice를 예제마다 새로 만들고, `!`로 넘길 수 없어 `switch`로 받는다. 둘째 묶음 6개 가운데 5개가 그렇다.
+- `NoCopy` payload(`Map`을 가진 구조체 등)는 choice에서 꺼낼 수 없다. 임시 값의 `switch`에서 `case .tree |t|`도 'Cannot
+  copy `Tree`: ...'다. 옵션의 `if` 캡처는 옮겨 준다. `|&t|`로 빌려 쓰면 되지만 함수가 돌려줄 수는 없다.
+- `if` 식에는 캡처가 없다(`if (o |x|) f(x) else y`는 'Expected `)`.'). 문장으로 풀어 쓴다.
 - 초기화 리터럴의 필드 값에 `x() !else return none`을 쓰고 쉼표를 붙이면 'A function returns one value. ...'다. 쉼표가
   `return`의 두 번째 값으로 읽힌다. 괄호로 싸거나 먼저 변수에 담는다.

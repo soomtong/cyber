@@ -38,10 +38,10 @@ f(h, ^Box{q: ^T{id: 1}})
 --@MainPath():14:9 T.@deinit:
 --        g.?.xs = {}
 --        ^
---core:4894:9 @destruct[T]:
+--core:4931:9 @destruct[T]:
 --        val.@deinit()
 --        ^
---core:4832:13 @deinitObject[T]:
+--core:4869:13 @deinitObject[T]:
 --            @destruct(T, as obj)
 --            ^
 --@MainPath():28:5 f:

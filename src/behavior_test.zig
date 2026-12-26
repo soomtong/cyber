@@ -1346,6 +1346,13 @@ fn test_types(run: *Runner) void {
     run.case("types/type_embedding_nested.cy");
     run.case("types/type_embedding_ref.cy");
     run.case("types/newtype.cy");
+    run.case("types/newtype_const.cy");
+    run.case("types/newtype_const_count_error.cy");
+    run.case("types/newtype_const_elem_error.cy");
+    run.case("types/newtype_const_empty_error.cy");
+    run.case("types/newtype_const_init_sequence_error.cy");
+    run.case("types/const_record_positional_error.cy");
+    run.case("types/const_record_positional_lit_error.cy");
     run.case("types/newtype_ops_declared_error.cy");
     run.case("types/newtype_ops_eq_error.cy");
     run.case("types/newtype_ops_fields_error.cy");
@@ -1406,6 +1413,8 @@ fn test_modules(run: *Runner) void {
         run.case("modules/newtype_import.cy");
         run.case("modules/newtype_private_field_error.cy");
         run.case("modules/newtype_private_init_error.cy");
+        run.case("modules/newtype_private_const_error.cy");
+        run.case("modules/newtype_private_const_lit_error.cy");
         run.case("modules/private_field_assign_error.cy");
         run.case("modules/private_field_borrow_error.cy");
         run.case("modules/private_type_error.cy");
@@ -1675,6 +1684,11 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/spawn_global_plain.cy");
         run.case("concurrency/spawn_global_deinit_panic.cy");
         run.case("concurrency/spawn_send_option.cy");
+        run.case("concurrency/spawn_send_choice.cy");
+        run.case("concurrency/spawn_send_choice_box_error.cy");
+        run.case("concurrency/spawn_send_choice_deinit_error.cy");
+        run.case("concurrency/spawn_send_choice_nocopy_error.cy");
+        run.case("concurrency/spawn_send_choice_value_deinit_error.cy");
         run.case("types/error_set_spawn.cy");
         run.case("functions/call_empty_spawn.cy");
     }
@@ -2418,8 +2432,12 @@ test "Compile." {
     try compileCase("../examples/csv_check.cy");
     try compileCase("../examples/col_stats.cy");
     // The domain versions. `task test:examples` compares what they do with the originals.
+    try compileCase("../examples/data/col_stats.cy");
+    try compileCase("../examples/data/csv_check.cy");
     try compileCase("../examples/data/domain_test.cy");
     try compileCase("../examples/data/log_stats.cy");
+    try compileCase("../examples/data/table_convert.cy");
+    try compileCase("../examples/data/table_join.cy");
     try compileCase("../examples/files/bulk_rename.cy");
     try compileCase("../examples/files/copy_tree.cy");
     try compileCase("../examples/files/domain_test.cy");
@@ -2436,10 +2454,12 @@ test "Compile." {
     try compileCase("../examples/money/tax.cy");
     try compileCase("../examples/money/vending_machine.cy");
     try compileCase("../examples/network/domain_test.cy");
+    try compileCase("../examples/network/ip_country.cy");
     try compileCase("../examples/network/port_scanner.cy");
     try compileCase("../examples/network/site_checker.cy");
     try compileCase("../examples/network/whois.cy");
     try compileCase("../examples/records/domain_test.cy");
+    try compileCase("../examples/records/family_tree.cy");
     try compileCase("../examples/records/library.cy");
 
     // tools.

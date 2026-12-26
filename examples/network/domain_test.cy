@@ -1,4 +1,5 @@
 -- Tests of the domain rules of this directory. No connection is made.
+use ip_country './ip_country.cy'
 use net
 use port_scanner './port_scanner.cy'
 use site_checker './site_checker.cy'
@@ -48,3 +49,25 @@ for 0..whois.MaxHops |i|:
     test.eq(true, trail.go_on(&net.HostPort{host: 'S%{i}', port: 43}) == .ask)
 test.eq(true, trail.go_on(&net.HostPort{host: 's0', port: 43}) == .circle)
 test.eq(true, trail.go_on(&net.HostPort{host: 'new', port: 43}) == .too_far)
+
+-- Registrations are sorted, and neighbors of one country and registry become one range.
+fn ip(text str) -> net.IpAddr:
+    return net.parse_ip(text) !else panic('not an address')
+
+stats := 'r|JP|ipv4|1.0.32.0|8192|20110412|allocated|A\n' +
+    'r|JP|ipv4|1.0.16.0|4096|20110412|assigned|A\n' +
+    'r|KR|ipv4|1.0.64.0|256|20110412|allocated|A\n' +
+    'r||ipv4|1.0.80.0|256||available|\n' +
+    'r|\x1b[|ipv4|1.0.96.0|256|20110412|allocated|A\n'
+known := ip_country.Registrations.of(ip_country.parse_stats('r', stats))
+test.eq(2, known.len())
+test.eq('JP, r, 1.0.16.0 - 1.0.63.255', known.holder(ip('1.0.40.1')).text())
+test.eq('KR, r, 1.0.64.0 - 1.0.64.255', known.holder(ip('1.0.64.255')).text())
+test.eq(true, known.holder(ip('1.0.65.0')) == .nobody)
+test.eq('private network', known.holder(ip('10.0.0.1')).text())
+
+-- The text of the cache reads back as the same ranges, and a broken one is none.
+test.eq(known.text(), ip_country.Registrations.parse(known.text()).?.text())
+test.eq(true, ip_country.Registrations.parse('1.0.0.0 1.0.0.x JP r') == none)
+test.eq(true, ip_country.Registrations.parse('') == none)
+test.eq(false, ip_country.is_fresh(time.hours(24 * 7)))

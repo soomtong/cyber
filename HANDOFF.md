@@ -112,10 +112,9 @@ Homebrew `soomtong/tap/cyber`). 기록은
 3. 맞는 프로그램이 panic하거나 거부되는 것: N-220, N-214.
 4. 오류 문구와 세션: N-209(타입 오류 대신 'Internal error'), N-210(다시 선언한 타입이 실패하면 앞 타입이 사라짐).
 
-- [ ] 도메인 예제(브랜치 `domain-examples`, worktree `.claude/worktrees/domain-examples`). 17개를 `examples/<범주>/`에 더했다.
-  PR 19의 std 개선은 병합해 반영했다. 남은 것: master에 병합, 표에 남은 helper(std에 생기면), 다음 묶음, 매뉴얼에 패턴 절
-  더하기.
-  순서와 표는 `docs/decisions/project_domain_examples.md`에 있다.
+- [ ] 도메인 예제. 17개는 PR 20으로 병합했다. 브랜치 `domain-examples-2`에서 6개와 매뉴얼의 "Structuring a script" 절을 더했다.
+  남은 것: 표에 남은 helper(std에 생기면), 정하지 않은 후보 셋, 마찰 목록, 원본 `csv_check.cy`가 숫자 열에서 `pattern` ·
+  `one_of`를 건너뛰는 결함. `docs/decisions/project_domain_examples.md`에 있다.
 - [ ] 문서 사이트 개편의 마무리. 배포는 끝났다(2026-12-24). 내용은 `docs/decisions/project_docs_site.md`에 있다. 로컬에서
   `task docs:site`(wasm이 있으면 playground · tour 포함) 뒤 `task docs:serve`로 본다. master를 push하면
   `gen-docs.yml`이 tour를 검사하고 배포한다. 남은 것: README의 Homepage · Playground 링크(지금은

@@ -8622,6 +8622,11 @@ fn (&Box[]) dup() -> T:
 * [Exporting.](#exporting)
 * [Symbol visibility.](#symbol-visibility)
 * [Symbol alias.](#symbol-alias)
+* [Structuring a script.](#structuring-a-script)
+  * [Types that hold the rules.](#types-that-hold-the-rules)
+  * [Failures as values.](#failures-as-values)
+  * [Decide, then act.](#decide-then-act)
+  * [When to leave it out.](#when-to-leave-it-out)
 
 </td><td valign="top">
 
@@ -10972,6 +10977,134 @@ use eng 'lib/engine.cy'
 
 use Vec2 = eng.Vector2
 ```
+
+## Structuring a script.
+A short script can read, decide and print in one place. When a script has rules worth testing, keep them apart from the parts that touch the outside. The directories in [`examples/`](https://github.com/soomtong/cyber/tree/master/examples#domain-versions-by-category) hold whole scripts written this way, each beside a plain version. Their files have this order:
+
+| Part | Holds | Prints, reads or waits |
+| --- | --- | --- |
+| Domain | The types and the rules | No |
+| Reading | Text to domain values | No |
+| Words | Domain values and failures to text | No |
+| Disk, Network | The functions that touch the outside | Yes |
+| Program | `main`, which joins the parts | Yes |
+
+The compiler does not check this order. A signature shows most of it: a function that takes every input as a parameter and returns every result can be tested without files or a clock.
+
+### Types that hold the rules.
+Give a value that must not be mixed up with another a [newtype](#newtypes), and a value that is one of several things a [choice](#choices). A case holds only what makes sense for it, so there is no combination of fields to check later:
+```cy
+type Bounds:
+    min ?float
+    max ?float
+
+-- A length limit on a number, or bounds on a date, cannot be written.
+type Kind enum:
+    case text ?int
+    case number Bounds
+    case date
+
+fn (&Kind) accepts(cell str) -> bool:
+    switch self.*:
+        case .text |limit|:
+            return limit == none or cell.count() <= limit.?
+        case .number |b|:
+            x := float.parse(cell) !else return false
+            return (b.min == none or x >= b.min.?) and (b.max == none or x <= b.max.?)
+        case .date:
+            return cell.len() == 10
+
+age := Kind.number({min: 0, max: 150})
+print(age.accepts('36'))     --> true
+print(age.accepts('-4'))     --> false
+```
+
+A value that needs a check gets one function that makes it, `parse` or `of`, and [private fields](#field-visibility). The rest of the script takes the type and does not check again. The fields are private to the file, so inside the file that declares the type the `-` is a note to the reader.
+
+### Failures as values.
+A function that exits the script on a mistake cannot be tested or used again. Return the failure, and let `main` decide what to print and which status to exit with.
+
+When the name of the failure says enough, use an [error set](#error-set-type). An error holds no values. When the message needs some, such as the line and the cell, return a choice of the result and the mistake:
+```cy
+type Entry(name str, amount int)
+
+type Mistake enum:
+    case no_amount int
+    case bad_amount BadAmount
+
+type BadAmount(line int, text str)
+
+type Ledger enum:
+    case entries []Entry
+    case mistake Mistake
+
+fn read_ledger(text str) -> Ledger:
+    res := []Entry{}
+    for text.lines() |i, line|:
+        words := line.split()
+        if words.len() != 2:
+            return .mistake(.no_amount(i + 1))
+        amount := int.parse(words[1]) !else return .mistake(.bad_amount({i + 1, words[1]}))
+        res += Entry{words[0], amount}
+    return .entries(res)
+
+fn (&Mistake) text() -> str:
+    return switch self.*:
+        case .no_amount |line| => 'line %{line}: expected a name and an amount'
+        case .bad_amount |m| => 'line %{m.line}: `%{m.text}` is not an amount'
+
+switch read_ledger('tea 3\nmug x'):
+    case .entries |entries|: print(entries.len())
+    case .mistake |m|: print(m.text())     --> line 2: `x` is not an amount
+```
+The sentence is made in one place, so a test can compare the mistake itself, and another output such as JSON does not take a sentence apart. `!` does not pass such a mistake on. The caller handles it with `switch`.
+
+A payload that cannot be copied, such as a `Map`, is captured by borrow: `case .index |&m|:`.
+
+### Decide, then act.
+Split a change to the outside in two. One function decides what to do and returns it as a value, and another does it. Printing the plan is then a dry run, and a test compares the plan:
+```cy
+type Step enum:
+    case copy str
+    case remove str
+
+-- What makes the directory with `there` hold the names `wanted`.
+fn plan(wanted []str, there []str) -> []Step:
+    steps := []Step{}
+    for wanted |name|:
+        if !there.contains(name):
+            steps += Step.copy(name)
+    for there |name|:
+        if !wanted.contains(name):
+            steps += Step.remove(name)
+    return steps
+
+steps := plan({'a', 'b'}, {'b', 'c'})
+print(steps == []Step{.copy('a'), .remove('c')})     --> true
+```
+
+Pass in the current time, a random generator or the text of a file as a parameter. A rule that must ask while it runs, such as whether a name is taken, takes a function:
+```cy
+use time
+
+fn is_fresh(written time.DateTime, now time.DateTime) -> bool:
+    return now - written < time.hours(24)
+
+fn free_name(name str, taken Func[fn(str) -> bool]) -> str:
+    res, n := name, 1
+    while taken(res):
+        n += 1
+        res = '%{name}-%{n}'
+    return res
+
+noon := time.datetime(2026, 1, 2, 12, 0, 0)!
+print(is_fresh(noon, noon + time.hours(30)))                      --> false
+print(free_name('log', |s| s == 'log' or s == 'log-2'))           --> log-3
+```
+`main` passes `time.now()` and `|s| os.file_exists(s)`.
+
+### When to leave it out.
+Do not wrap a value that nothing can be mixed up with, or add a type that checks nothing. A script that shows one algorithm, or runs three commands in order, is clearer as plain functions.
 
 # FFI.
 

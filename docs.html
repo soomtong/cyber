@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.16-dev 867-7eddfe3</span>
+    <span class="version">v0.5.16-dev 868-6deed4e</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -2423,9 +2423,22 @@ v[0] = {'z'}   --&gt; panic: Cannot change `v[0]` while a local borrows `xs[0][0
 </code></pre>
 <p>A local or a loop that borrows an element holds all the elements that its slice sees. Writing another element of the
 copy panics too, just as writing another element through the same name is a compile error. A <code>&amp;&amp;</code> call panics even when
-the method changes nothing that is managed. Reordering (<code>sort</code>, <code>reverse</code>), resizing (a shared buffer is copied first,
-so <code>ys.clear()</code>, <code>ys.remove(0)</code> and <code>ys &lt;&lt; v</code> leave the elements of <code>xs</code> alone) and replacing the whole variable
-(<code>xs = {...}</code>) free no element and pass.</p>
+the method changes nothing that is managed. Resizing (a shared buffer is copied first, so <code>ys.clear()</code>, <code>ys.remove(0)</code>
+and <code>ys &lt;&lt; v</code> leave the elements of <code>xs</code> alone) and replacing the whole variable (<code>xs = {...}</code>) free no element and
+pass. Reordering (<code>sort</code>, <code>sort_by_key</code>, <code>reverse</code>) passes when a borrow holds all the elements that it moves, or none
+of them, since the elements then stay where writes are checked. When a borrow holds only some of them, it panics with
+'Cannot change <code>the order of the elements</code> while ...': a longer slice that shares the buffer could move a borrowed
+element to a slot that the borrow does not mark, where a write would free it:</p>
+<pre><code class="language-cy">all := [][]str{{'a'}, {'b'}, {'c'}}
+xs := all
+_ = xs.pop()     -- `xs` sees the first two elements of the buffer of `all`
+t := &amp;xs[0][0]
+all.reverse()    --&gt; panic: Cannot change `the order of the elements` while a local borrows `xs[0][0]`, ...
+</code></pre>
+<p>A call that borrows one element marks only that element, so a method of an element that sorts its own list
+(<code>h.ps[0].rank(h.ps)</code> with <code>all.sort(...)</code> inside) panics the same way. A write through a <code>PtrSpan</code> (<code>p[0..3][1] = v</code>
+for <code>p := *ys[0]</code>) is checked like a write through a <code>Ptr</code>. <code>reverse</code> moves managed elements and elements with a <code>@copy</code> as bytes
+and calls no <code>@copy</code> or <code>@deinit</code>, so a borrow into an element stays valid.</p>
 <p>A value capture is marked too, so changing the list that a <code>for</code> loop runs over through another name panics, even
 when the loop only reads the element:</p>
 <pre><code class="language-cy">global G []Func[fn(int) -&gt; int] = {}
@@ -2437,7 +2450,10 @@ fn run(steps &amp;[]Func[fn(int) -&gt; int]) -&gt; int:
     return x
 </code></pre>
 <p>With <code>ys := G</code> and <code>run(&amp;ys)</code>, a step that assigns <code>G[0]</code> panics with 'Cannot change <code>G[0]</code> while a call or a loop up
-the stack borrows <code>steps</code>, ...'. Change the list after the loop, or loop over a copy of the elements.</p>
+the stack borrows <code>steps</code>, ...'. The same holds for a loop over a global (<code>for G |step|</code>) while another global or a local
+that shares the buffer is changed. Change the list after the loop, or loop over a copy of the elements. Because of the
+mark, the capture does not take a reference of its own to the element: a loop that only reads, calls or borrows the
+element does no reference counting for it.</p>
 <p>A borrow argument marks the element that it borrows while the call runs. The function can write the other elements
 of a copy (<code>v[1] = w</code> in <code>go(&amp;xs[0][0], xs)</code>), but not the borrowed one:</p>
 <pre><code class="language-cy">fn go(s &amp;str, v [][]str):

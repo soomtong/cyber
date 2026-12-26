@@ -1013,6 +1013,14 @@ greet := ```Hello
 World```
 ```
 
+A multi-line raw literal suits a sample of text or code that has `%{` or backslashes in it, which a string literal would read as interpolation and escapes. A string constant can not interpolate, so a constant that holds `%{` as text is written raw. The line break right after the opening backticks belongs to the text. `trim_left()` drops it:
+~~~cy
+const Sample = ```
+print('total: %{total}')
+```
+src := Sample.trim_left()   --> "print('total: %{total}')\n"
+~~~
+
 ### String literal.
 A string literal allows escape sequences and string interpolation.
 
@@ -1317,6 +1325,14 @@ same_word('Café', 'CAFÉ')   --> true
 ```cy
 'a\r\nb\n\nc\n'.lines()   --> {'a', 'b', '', 'c'}
 ''.lines().len()          --> 0
+```
+
+`lines` forgets whether the text ended with a line break, and takes `\r` away. A program that must give the text back as it was, such as a diff, splits at `\n` itself. A last part of `''` means that the text ends with a line break (`examples/text_diff.cy`):
+```cy
+parts := 'a\r\nb\n'.split('\n')   --> {'a\r', 'b', ''}
+ends_nl := parts.last() == ''
+if ends_nl:
+    _ = parts.pop()
 ```
 
 `pad_left` and `pad_right` add spaces, or a given one-rune `fill`, until the string has `width` runes. A longer string is returned as it is:
@@ -6760,6 +6776,14 @@ Like `?else`, one `return`, `break` or `continue` can follow on the same line wi
 ```cy
 n := int.parse(s) !else return 0
 data := os.read_file(path) !else |err| return err
+```
+
+An `if` expression that picks one of two calls with the same result type takes one `!else` for both. Put the `if` in parentheses (`examples/text_diff.cy`):
+```cy
+fn read(file str) -> str:
+    text := (if (file == '-') os.read_stdin() else os.read_file(file)) !else |err|:
+        panic('%{file}: %{err}')
+    return text
 ```
 
 An `!else` block that gives a value cannot reach its end, since the code after it needs the value. The block must end with `return`, `panic`, `break` or `continue`.

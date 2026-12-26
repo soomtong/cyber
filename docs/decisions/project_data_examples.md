@@ -1,0 +1,36 @@
+# Data 예제 2차 (2026-12-26)
+
+Data 범주의 1차(`table_convert` · `log_stats` · `table_join`, 2026-12-22) 뒤에 넷을 더한다. 사용자 결정(2026-12-26):
+`text_diff` · `json_query` · `csv_check` · `col_stats`를 모두 만들고, 컴파일러와 런타임은 고치지 않는다. 언어 개선은 다른
+세션이 하고 있어서다. 예제를 쓰다 걸린 곳은 우회하고 아래 "마찰"에 모아 그 세션에 넘긴다. 등록부의 N 번호는 두 세션이
+겹치지 않도록 여기서 매기지 않는다.
+
+작업은 worktree `.claude/worktrees/data-examples`(브랜치 `data-examples`)에서 한다. 예제마다 매뉴얼 절,
+`behavior_test.zig`의 `compileCase`, `examples/README.md` 한 줄, `unreleased.md` 항목, Fable 리뷰를 함께 한다.
+
+## 예제
+
+| 예제 | 대신하는 것 | 확인 |
+| --- | --- | --- |
+| `text_diff.cy` | `diff -u`, Python `difflib.unified_diff` | 무작위 2,600쌍: 출력을 `patch`로 되돌려 새 파일과 같고, 바뀐 줄 수가 LCS로 센 최소와 같고, 바뀐 묶음마다 `-`가 `+`보다 앞이다. 손으로 만든 사례는 macOS `diff -u` · `-b -i -U1`과 같다 |
+
+### text_diff의 탐색
+
+처음에는 Myers의 기본형(라운드마다 `v`를 `trace`에 복사)으로 썼다. Fable 리뷰가 빈 파일 대 20,000줄에서 13초 · 5 GB,
+전혀 다른 8,000줄 둘에서 10초 · 3.2 GB를 쟀다. d² 메모리가 원인이다. 두 가지로 고쳤다.
+
+- 논문 4b절의 선형 공간 변형(양쪽 끝에서 탐색해 가운데 snake를 찾고 앞뒤 상자를 재귀로): 메모리가 줄 수에 비례한다.
+- 다른 파일에 없는 줄은 남을 수 없으므로 탐색 전에 뺀다(GNU diff의 discard와 같은 생각). LCS가 그대로라 최소성은
+  지킨다. 남는 줄끼리의 짝만 탐색이 주고, 짝 사이는 지우기 뒤에 더하기로 채우므로 `diff`처럼 `-`가 앞에 온다.
+
+결과(ReleaseSafe, M 시리즈 Mac): 빈 파일 대 20,000줄 0.06초, 전혀 다른 8,000줄 둘 0.05초, 50,000줄 중 300줄 변경
+0.09초, 모두 30 MB 아래. 같은 줄을 다른 순서로 가진 파일은 여전히 O((n + m) · d)라 4,000줄과 그 역순이 3초다. GNU diff는
+이런 경우 비용 한도를 넘으면 최소성을 포기하는 경험칙을 쓴다. 예제는 최소성을 지키고 주석에 한계를 적었다.
+
+## 마찰 (언어 세션에 넘김)
+
+- 필드 이름 `case`: `type R:` 안의 `case bool = false`가 'Expected the end of the line or file, found case_k.'다. 예약어라는
+  말이 없고 토큰 이름(`case_k`)이 그대로 나온다. `ignore_case`로 피했다.
+- 보간이 든 문자열 상수: `const X = '''a %{y}'''`가 'This compile-time expression is not supported: `stringt_multi`.'다.
+  상수는 보간할 수 없다는 것과 raw 리터럴(```` ``` ````)을 쓰라는 말이 있으면 좋다. 매뉴얼("Raw string literal")에 raw로
+  쓰라고 적었다.

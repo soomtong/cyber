@@ -2356,6 +2356,7 @@ test "Compile." {
     try compileCase("../examples/table_convert.cy");
     try compileCase("../examples/log_stats.cy");
     try compileCase("../examples/table_join.cy");
+    try compileCase("../examples/text_diff.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

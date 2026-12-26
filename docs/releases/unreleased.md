@@ -193,3 +193,10 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
   자리에서 돈다. 전에는 블록 끝에서 돌았다. 평범한 지역 변수와 같아졌다.
 - 빌림 충돌 panic의 trace에서 `core`의 `@borrow_mark` 줄이, `^Dyn[T]`의 `@deinit` 안에서 난 panic의 trace에서 `core`의
   `@destruct` 줄이 빠진다.
+
+## 예제
+
+- `examples/text_diff.cy`: 두 텍스트 파일의 줄 차이를 `diff -u`처럼 보인다. Myers 알고리즘으로 가장 적은 지우기 ·
+  더하기를 찾고, `-U=` 문맥, `-b` · `-i`(공백 · 대소문자 무시), `-p`(hunk의 함수 줄), `\ No newline at end of file`,
+  `diff`의 종료 코드(0 같음, 1 다름, 2 문제)를 따른다. Data 범주. 매뉴얼에는 줄바꿈을 지키는 `split('\n')`, `%{`가 든
+  텍스트를 담는 여러 줄 raw 리터럴, 두 `!T` 호출을 고르는 `if` 식에 붙인 `!else` 하나를 더했다.

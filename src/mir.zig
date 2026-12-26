@@ -61,7 +61,12 @@ pub const Local = struct {
     flags: LocalFlags = .{},
     name: []const u8 = "",
     node: ?*ast.Node = null,
+    /// For the capture of a loop over a list (`ir.DeclareLocal.elem_mark`): the local of the mark of the list's buffer,
+    /// or `no_local`.
+    elem_mark: LocalId = no_local,
 };
+
+pub const no_local: LocalId = std.math.maxInt(LocalId);
 
 pub const Proj = union(enum) {
     /// A field at a byte offset of the value.

@@ -114,6 +114,13 @@ fn test_syntax(run: *Runner) void {
     run.case("control_flow/checked_index.cy");
     run.case("memory/reused_reads.cy");
     run.case("memory/str_copy_elide.cy");
+    run.case("memory/elem_retain_elide.cy");
+    run.case("memory/elem_reorder_loop_panic.cy");
+    run.case("memory/alias_reorder_local_panic.cy");
+    run.case("memory/alias_reverse_copy_elem.cy");
+    run.case("core/slice_reverse_moves.cy");
+    run.case("memory/elem_ptr_span_loop_panic.cy");
+    run.case("concurrency/fiber_sort_callback_loop_panic.cy");
     run.case("control_flow/for_step_jump.cy");
     run.case("control_flow/checked_index_negative_panic.cy");
     run.case("control_flow/cmp_jump.cy");

@@ -539,6 +539,10 @@ pub const DeclareLocal = extern struct {
     /// Whether the local holds an operand's value until the operation reads it (`sema_move.seqFlush`, `_seq`). Such a
     /// local is read once, and nothing writes it in between.
     seq: bool = false,
+    /// For the capture of `for xs |x|` that copies an element of a `[]T`: the local of the mark of the buffer
+    /// (`sema_alias.markLoopSlice`), or `cy.NullU8`. No element of the buffer is replaced while the mark holds, so the
+    /// copy can stand in for the element without a reference of its own (`mir_elem.elideElemRetains`).
+    elem_mark: u8 = cy.NullU8,
 
     // If null, only reserve the local.
     init: ?*Expr,

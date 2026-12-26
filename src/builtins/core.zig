@@ -119,6 +119,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@borrow_dup",    zErrFunc(borrow_dup)},
     .{"@dyn_size",      zErrFunc(dyn_size)},
     .{"@borrow_check",  zErrFunc(borrow_check)},
+    .{"@borrow_check_reorder", zErrFunc(borrow_check_reorder)},
     .{"@borrow_overlap", zErrFunc(borrow_overlap)},
     .{"@global_end",    zErrFunc(global_end)},
     .{"@unsafeCast",    zErrBuiltinFunc(unsafeCast, null)},
@@ -1636,10 +1637,26 @@ pub fn borrow_check(t: *cy.Thread) anyerror!C.Ret {
     return borrowCheck(t, addr, size, what);
 }
 
+/// Panics when the elements at `addr`, which `reverse` or `sort` reorders, overlap a borrowed place that does not hold
+/// all of them. Elements then stay inside each borrowed place that holds all of them, where a change is checked.
+pub fn borrow_check_reorder(t: *cy.Thread) anyerror!C.Ret {
+    _ = t.ret(void);
+    const addr: usize = @truncate(@as(u64, @bitCast(t.param(i64))));
+    const size: usize = @truncate(@as(u64, @bitCast(t.param(i64))));
+    const str = t.param(cy.heap.Str);
+    const what = borrowWhat(t, &str);
+    return borrowCheck2(t, addr, size, what, true);
+}
+
 /// `borrow_check`, also for `BORROW_CHECK` of `vm.c`.
 pub fn borrowCheck(t: *cy.Thread, addr: usize, size: usize, what: []const u8) C.Ret {
+    return borrowCheck2(t, addr, size, what, false);
+}
+
+fn borrowCheck2(t: *cy.Thread, addr: usize, size: usize, what: []const u8, reorder: bool) C.Ret {
     for (t.borrowMarks()) |m| {
         if (!borrowOverlap(m, addr, size)) continue;
+        if (reorder and m.addr <= addr and addr + size <= m.addr + m.size) continue;
         if (m.entry and !mapScans(t)) continue;
         const m_what = m.what();
         if (m.local) {

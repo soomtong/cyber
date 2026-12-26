@@ -24,6 +24,7 @@ const mir_flow = @import("mir_flow.zig");
 const mir_load = @import("mir_load.zig");
 const mir_prop = @import("mir_prop.zig");
 const mir_pair = @import("mir_pair.zig");
+const mir_elem = @import("mir_elem.zig");
 const inline_policy = @import("inline_policy.zig");
 const log = cy.log.scoped(.mir_bc);
 
@@ -86,6 +87,16 @@ fn optimize(alloc: std.mem.Allocator, body: *mir.Body, cache: *Cache) !void {
     }
     try mir_pair.elideStrCopies(alloc, body, &cache.pair);
     try mir_prop.removeDead(alloc, body, &cache.prop);
+    // After `removeDead`, which leaves one write of a capture's copies: a move of a local that holds no value becomes
+    // `undef`.
+    if (try mir_elem.elideElemRetains(alloc, body, &cache.elem)) {
+        // A drop that became a `goto` can leave its cancel pad with no way to it.
+        try mir_flow.sweep(alloc, body, &cache.flow);
+        try body.buildSuccs();
+        if (try mir_flow.simplify(alloc, body, cache.prop.addressed.items, &cache.flow)) try body.buildSuccs();
+        // The local that held the object for the `retain`.
+        try mir_prop.removeDead(alloc, body, &cache.prop);
+    }
     try mir_flow.exitsLast(alloc, body, &cache.flow);
 }
 
@@ -266,6 +277,7 @@ pub const Cache = struct {
     prop: mir_prop.Lists = .{},
     load: mir_load.Lists = .{},
     pair: mir_pair.Lists = .{},
+    elem: mir_elem.Lists = .{},
     eligible: std.ArrayList(bool) = .empty,
     group: std.ArrayList(LocalId) = .empty,
     lead: std.ArrayList(LocalId) = .empty,
@@ -290,6 +302,7 @@ pub const Cache = struct {
         self.prop.deinit(alloc);
         self.load.deinit(alloc);
         self.pair.deinit(alloc);
+        self.elem.deinit(alloc);
         self.eligible.deinit(alloc);
         self.group.deinit(alloc);
         self.lead.deinit(alloc);

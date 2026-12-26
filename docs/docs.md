@@ -2033,9 +2033,23 @@ v[0] = {'z'}   --> panic: Cannot change `v[0]` while a local borrows `xs[0][0]`,
 ```
 A local or a loop that borrows an element holds all the elements that its slice sees. Writing another element of the
 copy panics too, just as writing another element through the same name is a compile error. A `&&` call panics even when
-the method changes nothing that is managed. Reordering (`sort`, `reverse`), resizing (a shared buffer is copied first,
-so `ys.clear()`, `ys.remove(0)` and `ys << v` leave the elements of `xs` alone) and replacing the whole variable
-(`xs = {...}`) free no element and pass.
+the method changes nothing that is managed. Resizing (a shared buffer is copied first, so `ys.clear()`, `ys.remove(0)`
+and `ys << v` leave the elements of `xs` alone) and replacing the whole variable (`xs = {...}`) free no element and
+pass. Reordering (`sort`, `sort_by_key`, `reverse`) passes when a borrow holds all the elements that it moves, or none
+of them, since the elements then stay where writes are checked. When a borrow holds only some of them, it panics with
+'Cannot change `the order of the elements` while ...': a longer slice that shares the buffer could move a borrowed
+element to a slot that the borrow does not mark, where a write would free it:
+```cy
+all := [][]str{{'a'}, {'b'}, {'c'}}
+xs := all
+_ = xs.pop()     -- `xs` sees the first two elements of the buffer of `all`
+t := &xs[0][0]
+all.reverse()    --> panic: Cannot change `the order of the elements` while a local borrows `xs[0][0]`, ...
+```
+A call that borrows one element marks only that element, so a method of an element that sorts its own list
+(`h.ps[0].rank(h.ps)` with `all.sort(...)` inside) panics the same way. A write through a `PtrSpan` (`p[0..3][1] = v`
+for `p := *ys[0]`) is checked like a write through a `Ptr`. `reverse` moves managed elements and elements with a `@copy` as bytes
+and calls no `@copy` or `@deinit`, so a borrow into an element stays valid.
 
 A value capture is marked too, so changing the list that a `for` loop runs over through another name panics, even
 when the loop only reads the element:
@@ -2049,7 +2063,10 @@ fn run(steps &[]Func[fn(int) -> int]) -> int:
     return x
 ```
 With `ys := G` and `run(&ys)`, a step that assigns `G[0]` panics with 'Cannot change `G[0]` while a call or a loop up
-the stack borrows `steps`, ...'. Change the list after the loop, or loop over a copy of the elements.
+the stack borrows `steps`, ...'. The same holds for a loop over a global (`for G |step|`) while another global or a local
+that shares the buffer is changed. Change the list after the loop, or loop over a copy of the elements. Because of the
+mark, the capture does not take a reference of its own to the element: a loop that only reads, calls or borrows the
+element does no reference counting for it.
 
 A borrow argument marks the element that it borrows while the call runs. The function can write the other elements
 of a copy (`v[1] = w` in `go(&xs[0][0], xs)`), but not the borrowed one:

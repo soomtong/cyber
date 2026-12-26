@@ -94,7 +94,8 @@ fn line_key(t &Text, i int, rules Rules) -> str:
         words := key.split()
         lead := if (key.len() > 0 and (key[0] == ' ' or key[0] == '\t')) ' ' else ''
         key = if (words.len() == 0) '' else lead + words.join(' ')
-    else i == t.lines.len() - 1 and !t.ends_nl:
+        return key
+    if i == t.lines.len() - 1 and !t.ends_nl:
         key += '\n'
     return key
 
@@ -150,7 +151,7 @@ fn (&Box) width() -> int:
 fn (&Box) height() -> int:
     return self.bottom - self.top
 
--- A move right or down followed by diagonal steps, from `from` to `to`.
+-- A part of a path from `from` to `to`: diagonal steps, at most one move right or down, and diagonal steps again.
 type Snake:
     from Point
     to   Point
@@ -166,29 +167,26 @@ fn edit_script(keys Keys) -> []Edit:
         in_a[k] = true
     for keys.b |k|:
         in_b[k] = true
-    -- The places of the lines that may be kept, and those lines.
+    -- The lines that may be kept, and their places.
+    may_a, may_b := []int{}, []int{}
     at_a, at_b := []int{}, []int{}
     for keys.a |i, k|:
         if in_b[k]:
+            may_a += k
             at_a += i
     for keys.b |j, k|:
         if in_a[k]:
+            may_b += k
             at_b += j
     edits := []Edit{}
     x, y := 0, 0
-    for kept_lines(pick(keys.a, at_a), pick(keys.b, at_b)) |p|:
+    for kept_lines(may_a, may_b) |p|:
         i, j := at_a[p.x], at_b[p.y]
         add_changes(&&edits, x, i, y, j)
         edits += Edit{op: .same, a: i, b: j}
         x, y = i + 1, j + 1
     add_changes(&&edits, x, keys.a.len(), y, keys.b.len())
     return edits
-
-fn pick(xs, at []int) -> []int:
-    res := []int{}
-    for at |i|:
-        res += xs[i]
-    return res
 
 -- Removes the lines `x..to_x` of `a` and adds the lines `y..to_y` of `b`.
 fn add_changes(edits &&[]Edit, x, to_x, y, to_y int):
@@ -201,8 +199,8 @@ fn add_changes(edits &&[]Edit, x, to_x, y, to_y int):
 -- O(ND) Difference Algorithm and Its Variations", 1986) in the variant of its section 4b that needs memory only for
 -- the lines. A search from both corners of the grid finds a snake in the middle of a shortest path, and the boxes
 -- before and after it are searched the same way, until the path is whole. It takes O((n + m) · d) time for `d`
--- changes, so files that share many lines in another order are slow: 4,000 lines and the same lines reversed take a
--- few seconds.
+-- changes. That is slow for files that share many lines in another order, such as 4,000 lines and the same lines
+-- reversed, and for long files made of a few kinds of line in any order: both take seconds.
 fn kept_lines(a, b []int) -> []Point:
     res := []Point{}
     path := find_path(a, b, {left: 0, top: 0, right: a.len(), bottom: b.len()}) ?else return res
@@ -229,6 +227,7 @@ fn middle_snake(a, b []int, box Box) -> ?Snake:
     off := rounds + 1
     ahead := []int(2 * off + 1, 0)
     back := []int(2 * off + 1, 0)
+    -- So that round 0 starts at the top left and at the bottom right.
     ahead[off + 1] = box.left
     back[off + 1] = box.bottom
     delta := box.width() - box.height()
@@ -239,6 +238,7 @@ fn middle_snake(a, b []int, box Box) -> ?Snake:
             px := if (down) ahead[off + k + 1] else ahead[off + k - 1]
             x := if (down) px else px + 1
             y := box.top + (x - box.left) - k
+            -- The point before the move, one line up when the move was down.
             py := if (d == 0 or x != px) y else y - 1
             while x < box.right and y < box.bottom and a[x] == b[y]:
                 x, y = x + 1, y + 1
@@ -252,16 +252,17 @@ fn middle_snake(a, b []int, box Box) -> ?Snake:
             y := if (up) py else py - 1
             k := c + delta
             x := box.left + (y - box.top) + k
+            -- The point before the move, one line to the right when the move was up.
             px := if (d == 0 or y != py) x else x + 1
             while x > box.left and y > box.top and a[x - 1] == b[y - 1]:
                 x, y = x - 1, y - 1
             back[off + c] = y
             if delta % 2 == 0 and k >= -d and k <= d and x <= ahead[off + k]:
                 return Snake{from: {x: x, y: y}, to: {x: px, y: py}}
-    panic('The two searches meet by the last round.')
+    panic('unreachable: the two searches meet by the last round.')
 
--- The diagonal steps from one corner of the path to the next, which are diagonal steps, at most one move right or
--- down, and diagonal steps again.
+-- Adds the lines kept between one corner of the path and the next: diagonal steps, at most one move right or down,
+-- and diagonal steps again. Taking the diagonal first keeps as many lines as the snake did.
 fn walk(a, b []int, from, to Point, kept &&[]Point):
     x, y := from.x, from.y
     while x < to.x and y < to.y and a[x] == b[y]:
@@ -392,7 +393,8 @@ fn main() -> !void:
     if files.len() == 0:
         old := split_text('area.cy', Old.trim_left())
         new := split_text('area.cy', New.trim_left())
-        print(diff_lines(&old, &new, edits_of(&old, &new, {}), {heading: true}).join('\n'))
+        rules := Rules{heading: true}
+        print(diff_lines(&old, &new, edits_of(&old, &new, rules), rules).join('\n'))
         return
     if files.len() != 2:
         fail('Give the old file and the new file, or `-` for stdin, after the options: `-U=1 -b old.txt new.txt`.')

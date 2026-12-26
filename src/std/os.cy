@@ -383,7 +383,8 @@ fn temp_dir() -> str:
             if get_env(name) |dir|:
                 if dir.len() > 0:
                     return trim_seps(dir)
-        return trim_seps(get_env('SystemRoot') ?else 'C:\\Windows')
+        root := get_env('SystemRoot') ?else ''
+        return if (root.len() == 0) 'C:\\Windows' else trim_seps(root)
     #else:
         dir := get_env('TMPDIR') ?else '/tmp'
         if dir.len() == 0:
@@ -1050,7 +1051,8 @@ fn from_errno(code int) -> Error:
             if e == lc.linux.ENOSYS or e == lc.linux.ENOTSUP: return error.Unsupported
         return error.Unknown
 
---| Returns an environment variable by key.
+--| Returns an environment variable by key, or `none` when it is not set. A variable that is set to nothing is `''`.
+--| On Windows a value that is not valid UTF-16 is `none` too.
 fn get_env(key str) -> ?str:
     #if meta.system() == .windows:
         return windows.getEnvWindows(key)

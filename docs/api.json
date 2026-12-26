@@ -2626,7 +2626,7 @@
     {"module": "os", "name": "last_os_error", "sig": "last_os_error() -> int", "doc": "Returns the code of the last failed OS call: `errno` (POSIX) or `GetLastError` (Windows)."},
     {"module": "os", "name": "from_win32_error", "sig": "from_win32_error(code int) -> Error", "doc": "Converts a Windows error code (`GetLastError`) to the standard error name. See `from_errno`. On other platforms it returns `error.Unknown`."},
     {"module": "os", "name": "from_errno", "sig": "from_errno(code int) -> Error", "doc": "Converts an `errno` code to the standard error name. A code without a name gives `error.Unknown`, and so does every code on Windows. The names are those of `os.Error`, the same on every platform. Use `from_win32_error` for Windows codes."},
-    {"module": "os", "name": "get_env", "sig": "get_env(key str) -> ?str", "doc": "Returns an environment variable by key."},
+    {"module": "os", "name": "get_env", "sig": "get_env(key str) -> ?str", "doc": "Returns an environment variable by key, or `none` when it is not set. A variable that is set to nothing is `''`. On Windows a value that is not valid UTF-16 is `none` too."},
     {"module": "os", "name": "get_env_all", "sig": "get_env_all() -> ^Map[str, str]", "doc": "Returns all environment variables as a map. It works only on Windows and panics on the other platforms."},
     {"module": "os", "name": "malloc", "sig": "malloc(size int) -> Error!Ptr[void]", "doc": "Allocates `size` bytes of memory and returns a pointer."},
     {"module": "os", "name": "hostname", "sig": "hostname() -> str", "doc": "Returns the name of this computer, as `hostname` prints it (`COMPUTERNAME` on Windows), or `''` when the system does not tell. Like Node's `os.hostname()` and Python's `socket.gethostname()`."},

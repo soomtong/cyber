@@ -2972,6 +2972,22 @@ c.inc()         --> 1
 c.add(5)        --> 3
 ```
 
+A type of numbers alone takes `&T` in every method, also in one that changes it, such as a running mean by Welford's method (`examples/col_stats.cy`):
+```cy
+type Moments:
+    n    int = 0
+    mean float = 0.0
+
+fn (&Moments) add(x float):
+    self.n += 1
+    self.mean += (x - self.mean) / float(self.n)
+
+var m Moments = {}
+for {2.0, 4.0, 9.0} |x|:
+    m.add(x)
+print(m.mean)     --> 5.0
+```
+
 A `&T` receiver that does one of these things is a compile error. Each error has its own message:
 ```cy
 fn (&Counter) push(x int):

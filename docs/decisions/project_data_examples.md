@@ -15,6 +15,7 @@ Data 범주의 1차(`table_convert` · `log_stats` · `table_join`, 2026-12-22) 
 | `text_diff.cy` | `diff -u`, Python `difflib.unified_diff` | 무작위 2,600쌍: 출력을 `patch`로 되돌려 새 파일과 같고, 바뀐 줄 수가 LCS로 센 최소와 같고, 바뀐 묶음마다 `-`가 `+`보다 앞이다. 손으로 만든 사례는 macOS `diff -u` · `-b -i -U1`과 같다 |
 | `json_query.cy` | `jq`의 부분집합 | jq 1.8.2와 필터 60여 개(경로 · 슬라이스 · 비교 · 객체 · 함수 · 오류)를 `-c`, 들여쓰기, `-r`로 대조해 출력과 성공 · 실패가 같다. 다른 것은 `1e3`을 jq가 `1E+3`으로 쓰는 것 하나 |
 | `csv_check.cy` | 스키마 검사기(Python `pandera` · `frictionless`의 작은 몫) | 같은 규칙의 Python 참조 구현과 무작위 표 150개에서 문제의 (행, 열) 목록과 종료 코드가 같다 |
+| `col_stats.cy` | `datamash`, pandas `describe` | Python `statistics`(`fmean` · `stdev` · `quantiles(method='inclusive')`)와 무작위 표 360개에서 개수 · 빈 칸 · 통계가 6자리 안에서 같다. 히스토그램의 칸별 개수는 같은 규칙의 Python 계산과 같다 |
 
 ### text_diff의 탐색
 

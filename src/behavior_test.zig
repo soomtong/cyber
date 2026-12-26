@@ -2359,6 +2359,7 @@ test "Compile." {
     try compileCase("../examples/text_diff.cy");
     try compileCase("../examples/json_query.cy");
     try compileCase("../examples/csv_check.cy");
+    try compileCase("../examples/col_stats.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

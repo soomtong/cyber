@@ -75,8 +75,8 @@ type-embedding#4	CompileError: Cannot find the symbol `b` in `c`.
 methods#2	CompileError: The path `m.cy` does not exist.
 methods#3	CompileError: Undeclared symbol `Node`.
 methods#4	ParseError: Expected an indented statement in the block. Write `pass` for an empty block.
-choosing-a-receiver#2	CompileError: Undeclared symbol `Counter`.
-choosing-a-receiver#3	CompileError: Undeclared variable `Counter`.
+choosing-a-receiver#3	CompileError: Undeclared symbol `Counter`.
+choosing-a-receiver#4	CompileError: Undeclared variable `Counter`.
 operator-methods#2	CompileError: Cannot find the symbol `Vec2`.
 special-methods#1	CompileError: Undeclared symbol `Foo`.
 special-methods#2	CompileError: `@bitCast` is internal to the builtin modules and cannot be used in a script.

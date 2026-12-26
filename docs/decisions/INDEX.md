@@ -1,6 +1,6 @@
 # 결정 문서 색인
 
-`docs/decisions/`의 결정 158개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
+`docs/decisions/`의 결정 159개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
 `상태:` 줄이 구현 여부와 사용자 결정을 적는다.
 
 - 표시: [기각] 하지 않기로 함, [미착수] 조사만 함, [검토] 결정 전 검토. 표시가 없으면 결정 · 구현된 것
@@ -129,6 +129,7 @@
 - [map_str_hash](project_map_str_hash.md) — Map[str] 키 해시를 네이티브로
 - [string_index_simd](project_string_index_simd.md) — 문자열 탐색(`str.index`) SIMD 개선
 - [string_interpolation](project_string_interpolation.md) — 문자열 보간 성능
+- [rc_pairs_across_calls](project_rc_pairs_across_calls.md) [검토] — 참조 계수 쌍을 호출 너머로 지울 조건: 루프 원소는 N-56(버퍼를 나눠 쓰는 지역 목록) 때문에 지금은 건전하지 않음, 고를 것 셋
 - [merge_sort](project_merge_sort.md) — `sort` · `sort_by_key`를 안정 병합 정렬로
 - [precompiled_bytecode](project_precompiled_bytecode.md) — [검토] 미리 컴파일한 바이트코드 · 단일 실행 파일, 나중에 다시 논의
 - [jit_gate](project_jit_gate.md) [검토] — JIT 컴파일러: 구현 전, 준비 단계 계획은 `docs/specs/2026-12-24-jit-plan.md`(MIR 최적화 먼저, 관문 뒤 MIR 입력 JIT). 관문 앞의 다음 일은 `docs/specs/2026-12-25-perf-next-plan.md`(std 기본 연산, 참조 계수 쌍, 컴파일 비용)

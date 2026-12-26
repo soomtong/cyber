@@ -212,6 +212,77 @@ pub fn lastNamingStmt(c: *cy.Chunk, stmts: []const *ast.Node, i: usize, name: []
     return last;
 }
 
+/// Whether a statement after `i` that has a block of its own (`if`, a loop, `switch`, ...) can assign the local `name`
+/// (`if c: best = &xs[0][0]`, `w.p = &xs[0][0]`, `best, k = ...`). True when it cannot be told.
+pub fn laterBlockNames(c: *cy.Chunk, stmts: []const *ast.Node, i: usize, name: []const u8, whole: bool) bool {
+    const src_id = stmts[i].src();
+    var k = i + 1;
+    while (k < stmts.len) : (k += 1) {
+        if (stmts[k].src() != src_id) return true;
+        if (isStaticDecl(stmts[k])) continue;
+        switch (stmts[k].type()) {
+            .assign_stmt, .op_assign_stmt, .var_decl, .returnStmt, .returnExprStmt, .breakStmt, .continueStmt,
+            .passStmt => continue,
+            else => {},
+        }
+        // A statement that the parser made (the capture of `|&&x|`) can sit before the one it follows.
+        const text = stmtText(c, stmts, k) orelse ownText(c, stmts[k]) orelse return true;
+        if (!namesWord(text, name)) continue;
+        const code = c.alloc.dupe(u8, text) catch return true;
+        defer c.alloc.free(code);
+        sema_borrow.codeText(code);
+        if (assignsWord(code, name, whole)) return true;
+    }
+    return false;
+}
+
+/// The source text of `stmt` from its start to the end of its last line.
+fn ownText(c: *cy.Chunk, stmt: *ast.Node) ?[]const u8 {
+    const src = c.compiler.chunks.items[stmt.src()].src;
+    const start = stmt.pos();
+    var end = stmt.end();
+    if (start == cy.NullId or end == cy.NullId or start > end or end > src.len) return null;
+    while (end < src.len and src[end] != '\n') end += 1;
+    return src[start..end];
+}
+
+/// Whether a line of `code` names `name` as a word before a `=` that assigns. With `whole`, only an assignment of the
+/// whole local counts (`best = v`, `best, k = v`, `k, best = v`). Otherwise a write through it (`w.p = v`) counts too.
+fn assignsWord(code: []const u8, name: []const u8, whole: bool) bool {
+    var pos: usize = 0;
+    while (std.mem.indexOfPos(u8, code, pos, name)) |idx| {
+        pos = idx + 1;
+        const after = idx + name.len;
+        if (after < code.len and sema_move.isIdentChar(code[after])) continue;
+        if (idx > 0) {
+            const prev = code[idx - 1];
+            if (sema_move.isIdentChar(prev)) continue;
+            if (prev == '.' and !(idx > 1 and code[idx - 2] == '.')) continue;
+        }
+        if (whole) {
+            var a = after;
+            while (a < code.len and code[a] == ' ') a += 1;
+            var b = idx;
+            while (b > 0 and code[b - 1] == ' ') b -= 1;
+            const in_list = (a < code.len and code[a] == ',') or (b > 0 and code[b - 1] == ',');
+            const assigns_here = a < code.len and code[a] == '=' and isAssignAt(code, a);
+            if (!assigns_here and !in_list) continue;
+            if (assigns_here) return true;
+        }
+        var k = after;
+        while (k < code.len and code[k] != '\n') : (k += 1) {
+            if (code[k] == '=' and isAssignAt(code, k)) return true;
+        }
+    }
+    return false;
+}
+
+fn isAssignAt(code: []const u8, k: usize) bool {
+    const before: u8 = if (k > 0) code[k - 1] else ' ';
+    const next: u8 = if (k + 1 < code.len) code[k + 1] else ' ';
+    return !(before == '=' or before == '!' or before == '<' or before == '>' or next == '=' or next == '>');
+}
+
 /// Whether a statement is a declaration of the top level that cannot read the locals of the main block. A function
 /// does not capture them, and a type, a `const`, a `global` or an import is evaluated apart from them. Without this
 /// check, `fn later(): r := 5` after `r := &h.xs[0]` would keep the borrow of `r` to the end (N-44).
@@ -576,12 +647,16 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                 }
                 // A place reached through a global or a reference can be changed by another name in the loop.
                 var loop_mark: ?sema.LocalId = null;
+                var slice_marks: [2]sema.LocalId = .{ 0, 0 };
                 if (iterable_expr.ir.code == .address_of) {
                     loop_mark = try cy.sema_alias.markLoop(c, iterable_expr.ir.cast(.address_of).expr, iterable_n);
                     // A capture that borrows an element (`for xs |&x|`) points into the buffer that copies of the
-                    // slice share.
-                    if (stmt.each != null and stmt.each.?.type() == .borrow) {
+                    // slice share. So does the element of a value capture (`for xs |x|`) while the body runs: writing
+                    // an element through a copy of the slice is checked against the mark (N-56).
+                    if (stmt.each != null and (stmt.each.?.type() == .borrow or loop_mark == null)) {
+                        slice_marks[0] = @intCast(c.varStack.items.len);
                         try cy.sema_alias.markLoopSlice(c, iterable_expr.ir.cast(.address_of).expr, iterable_n);
+                        slice_marks[1] = @intCast(c.varStack.items.len);
                     }
                 }
                 const deep_iter = if (iterable_init.type.isRefPointer())
@@ -631,6 +706,8 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                     loop_mark: ?sema.LocalId = null,
                     iterable: *ir.Expr,
                     borrow_capture: ?[]const u8 = null,
+                    /// The marks of the elements of a managed slice that the capture borrows (`markLoopSlice`).
+                    slice_marks: [2]sema.LocalId = .{ 0, 0 },
                 };
 
                 // Loop block.
@@ -670,6 +747,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                                     id -= 1;
                                     if (std.mem.eql(u8, c_.varStack.items[id].name(), name)) {
                                         try cy.sema_alias.noteLoopCapture(c_, @intCast(id), data.iterable, data.loop_mark);
+                                        try cy.sema_alias.noteSliceMarks(c_, @intCast(id), data.slice_marks[0], data.slice_marks[1]);
                                         break;
                                     }
                                 }
@@ -811,6 +889,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                         // A copied element (`for v |x|` of `v [1]&int`) holds what the vector holds, not a place in it.
                         if (!copies) closure_data.loop_mark = loop_mark;
                         closure_data.borrow_capture = c.nodeString(each_n.?);
+                        closure_data.slice_marks = slice_marks;
                     }
                     // The capture of `|x|` is a copy of the element, so a write to one of its fields is a mistake.
                     // `|&&x|` changes the elements of a list or of a vector in place.

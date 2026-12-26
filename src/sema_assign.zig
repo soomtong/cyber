@@ -29,6 +29,7 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
     }
     // rec = try semaManage(c, rec, left.left);
     try sema_access.checkRangeIndexes(c, left, rec.type, node);
+    const written = try cy.sema_alias.holdWrittenSlice(c, &rec, left, right, op_assign, left.left);
     const saved_range_index = c.range_index_expr;
     c.range_index_expr = left;
     defer c.range_index_expr = saved_range_index;
@@ -44,7 +45,12 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
             const func_sym = try sema_call.requireFuncSym(c, set_index_sym, @ptrCast(left));
             try sema_access.checkIndexArity(c, func_sym, rec.type, left.args.len, 1, @ptrCast(left));
             var args_buf: [sema_access.MaxIndexArgs + 2]sema_func.Argument = undefined;
-            const args = sema_access.indexCallArgs(&args_buf, left.left, rec, left, right);
+            var args = sema_access.indexCallArgs(&args_buf, left.left, rec, left, right);
+            if (written) |w| {
+                args_buf[1] = sema_func.Argument.initPreResolved(left.args.ptr[0], w.index);
+                args_buf[2] = sema_func.Argument.initPreResolved(right, w.value);
+                args = args_buf[0..3];
+            }
             // A `&&` receiver of a global (`G[k] = v` of a global `Map`) takes the global for the call and puts it
             // back after it, as a method call does (`sema_call.semaCallFuncSymRec`).
             const saved_rec = c.global_take_rec;

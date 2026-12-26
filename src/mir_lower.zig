@@ -1793,6 +1793,7 @@ const Lowerer = struct {
             .release_only => .release_only,
             .free_object => .free_object,
             .borrow_end => .borrow_end,
+            .borrow_check => .borrow_check,
             .borrow_mark => .borrow_mark,
             .borrow_mark_dyn => .borrow_mark_dyn,
             .str_len => .str_len,
@@ -1803,6 +1804,12 @@ const Lowerer = struct {
         if (dest != null and (!isValue(ret_t) or call.base.type != ret_t)) return error.MirUnsupported;
         const args = call.args[0..call.numArgs];
         if (kind == .borrow_mark or kind == .borrow_mark_dyn) return self.lowerMark(call, kind, dest);
+        if (kind == .borrow_check) {
+            if (dest != null or args[2].code != .string) return error.MirUnsupported;
+            const ops = try self.lowerArgs(args[0..2]);
+            try self.push(.{ .intrinsic = .{ .dest = null, .kind = kind, .args = ops, .text = args[2].cast(.string).raw() } }, call.base.node);
+            return;
+        }
         for (args) |arg| {
             if (!isScalar(arg.type)) return error.MirUnsupported;
         }

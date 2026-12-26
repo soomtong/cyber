@@ -501,6 +501,10 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
     var script: ?bool = script_;
     const key = @intFromPtr(args.ptr);
     const args_checked = script_ and try checkArgBorrows(c, params, args, nodes, seqs, skip, key);
+    // The shared borrows into the elements of managed slices, marked after the checks of the exclusive arguments. The
+    // arguments are compared with each other by `checkArgBorrows`.
+    var slice_args: std.ArrayListUnmanaged(struct { place: *ir.Expr, node: *ast.Node, idx: usize }) = .empty;
+    defer slice_args.deinit(c.alloc);
     // The index comes from the signature, since a call of a function value (`f := id`, `f(&h.m.*)`) has no callee.
     const scope_idx: usize = scope_param;
     for (args, nodes, 0..) |*arg_slot, node, i| {
@@ -607,10 +611,12 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             if (ex and !args_checked) try checkSliceElemWrite(c, place, null, node);
             if (!from_ptr) try markPlacesUnder(c, place, node, key, i == scope_idx);
             try markArg(c, .{ .place = place, .ex = ex, .node = node }, node, key, i == scope_idx);
+            if (!ex and !from_ptr and (try sliceOfPlace(c, place)) != null) try slice_args.append(c.alloc, .{ .place = place, .node = node, .idx = i });
         } else {
             try checkWrite(c, place, node);
         }
     }
+    for (slice_args.items) |a| try markArgSlices(c, args[0..a.idx], a.place, a.node, key);
     if (!script_ and scope_idx < args.len and scope_idx < nodes.len) {
         if (callee) |func| {
             if (cy.sema_call.mapEntryRunsScript(func)) try markMapEntry(c, &args[scope_idx], nodes[scope_idx], key);
@@ -1644,6 +1650,28 @@ fn markArg(c: *cy.Chunk, p: BorrowedPlace, node: *ast.Node, key: usize, scope_ar
     const anchor = (try anchorOf2(c, p.place, p.declared, .initTemp(), node)) orelse return;
     const id = try mark(c, anchor, p.ex, p.node, .initTemp());
     try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
+}
+
+/// Marks the elements of the managed slices that the shared borrow argument `place` points into, while the call runs
+/// (`xs[0]` and `xs` of `go(&xs[0][0], v)`). The callee can get a copy of such a slice by value, from a global or through
+/// a reference, and replacing an element through it would free what the borrow points to (N-56). Each mark is of the
+/// element on the way when its index can be read again, so the callee can write the other elements
+/// (`db.update(&rows[0], 0)` writing `self.rows[1]`). A slice whose path cannot be read again is skipped for the nearest
+/// outer one that can.
+/// The other arguments are evaluated before the mark, and the borrow is taken after them (`go(&xs[0][0], f(&&ys))`). An
+/// earlier argument whose code stays in the call (`show(&&xs[change(&&ys)], &ys[1][0])`) would run while the mark holds,
+/// so the borrow is then not marked, a known limit.
+fn markArgSlices(c: *cy.Chunk, before: []const *ir.Expr, place: *ir.Expr, node: *ast.Node, key: usize) !void {
+    if ((try sliceOfPlace(c, place)) == null) return;
+    if (c.ir.seq_pending > 0) try sema_move.seqFlush(c);
+    for (before) |arg| if (runsCode(c, arg)) return;
+    var cur = place;
+    while (try elemOfPlace(c, cur)) |elem| {
+        cur = elem.slice;
+        if (!slicePath(c, elem.slice, null)) continue;
+        const id = try markSliceBufferAt(c, elem.slice, elem.index, false, false, false, node, .initTemp());
+        if (id != cy.NullId) try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
+    }
 }
 
 /// A copy of the reference (`^T`) of the last hop to `place` (`h.m` of `h.m.xs[0]`, `G` of `G.*`). If `holdPointer`
@@ -3611,6 +3639,7 @@ pub fn stmtMark(c: *cy.Chunk) StmtMark {
 
 /// Drops what a statement or a discarded overload candidate recorded after `m`.
 pub fn resetStmt(c: *cy.Chunk, m: StmtMark) void {
+    c.alias_slot_requests.clearRetainingCapacity();
     c.alias_pending.items.len = @min(c.alias_pending.items.len, m.pending);
     c.alias_created.items.len = @min(c.alias_created.items.len, m.created);
     c.alias_ptr_subst.items.len = @min(c.alias_ptr_subst.items.len, m.subst);
@@ -3770,6 +3799,7 @@ pub fn endStmtHolds(c: *cy.Chunk, m: StmtMark) !void {
     defer resetStmt(c, m);
     try holdPending(c, m.pending, m.created, m.global_created, m.local_writes);
     try releaseKeptTemps(c, m.kept_temps);
+    try addHoldSlots(c);
 }
 
 /// Marks the places behind a reference that the capture `target` of `if (e) |r|:` or `while (e) |r|:` borrows
@@ -4391,8 +4421,187 @@ fn ownerBorrowed(c: *cy.Chunk, owner: sema.LocalId) bool {
     return false;
 }
 
+/// The hidden `_hold` local `slot` of the local `target`, which a later block of statements can give a borrow into the
+/// elements of a managed slice (`var best ?&str = none`, then `if c: best = &xs[0][0]`). A mark of such a borrow cannot
+/// be a local of the inner block, which ends before `target` does. So the marks are pushed as one group, whose last id
+/// and size `slot` keeps (`core.zig` `borrowEnd`). The group ends with `slot`: when no local borrows the owner any more
+/// (`endFreeHolds`), or when the block of `target` ends. The next borrow that a block gives `target` ends the group
+/// before (N-56).
+pub const HoldSlot = struct {
+    target: sema.LocalId,
+    slot: sema.LocalId,
+};
+
+/// Asks for the `_hold` local of `target` (`HoldSlot`) when its type can hold a borrow and a later statement with a
+/// block can name it. It is declared when the statement ends, after the marks and the temporaries of the statement.
+pub fn requestHoldSlot(c: *cy.Chunk, target: sema.LocalId) !void {
+    const local = c.varStack.items[target];
+    if (local.type != .local) return;
+    if (!isBorrowType(local.decl_t) and !local.decl_t.info.borrow_only) return;
+    const ctx = c.stmt_ctx;
+    if (ctx.block != c.semaBlocks.items.len - 1 or ctx.idx >= ctx.stmts.len) return;
+    if (!cy.sema_stmt.laterBlockNames(c, ctx.stmts, ctx.idx, local.name(), isBorrowType(local.decl_t))) return;
+    try c.alias_slot_requests.append(c.alloc, target);
+}
+
+fn addHoldSlots(c: *cy.Chunk) !void {
+    for (c.alias_slot_requests.items) |target| try addHoldSlot(c, target);
+    c.alias_slot_requests.clearRetainingCapacity();
+}
+
+fn addHoldSlot(c: *cy.Chunk, target: sema.LocalId) !void {
+    if (target >= c.varStack.items.len or c.varStack.items[target].type != .local) return;
+    const node = c.varStack.items[target].inner.local.declIrStart.node;
+    const slot = try declareMarkSlot(c, node);
+    try c.alias_hold_slots.append(c.alloc, .{ .target = target, .slot = slot });
+}
+
+/// Declares a `_hold` local with no marks yet (id 0).
+fn declareMarkSlot(c: *cy.Chunk, node: *ast.Node) !sema.LocalId {
+    const mark_t = c.sema.borrow_mark_fn.sig.ret;
+    const args = try c.ir.allocArray(*ir.Expr, 1);
+    args[0] = (try sema_lit.semaConst(c, 0, c.sema.i64_t, node)).ir;
+    const init = try c.ir.newExpr(.init, mark_t, node, .{ .nargs = 1, .args = args.ptr });
+    const slot = try sema_local.declareHiddenLocal(c, "_hold", mark_t, sema.ExprResult.init(init, mark_t), node);
+    return slot.id;
+}
+
+/// Adds to `out` the `_hold` locals of the locals that `init` copies (`other := best`). A later assignment to `best` ends
+/// its group, so the copy gets copies of the marks.
+fn copiedSlotMarks(c: *cy.Chunk, target: sema.LocalId, init: *ir.Expr, out: *std.ArrayListUnmanaged(sema.LocalId)) !void {
+    if (c.alias_hold_slots.items.len == 0) return;
+    var srcs: std.ArrayListUnmanaged(sema.LocalId) = .empty;
+    defer srcs.deinit(c.alloc);
+    try sourceLocals(c, init, &srcs);
+    for (srcs.items) |src| {
+        if (src == target) continue;
+        for (c.alias_hold_slots.items) |e| {
+            if (e.target == src and c.varStack.items[e.slot].type == .local) try out.append(c.alloc, e.slot);
+        }
+    }
+}
+
+/// The `_hold` local of `target` when `target` belongs to an outer block, or null.
+fn holdSlotOf(c: *cy.Chunk, target: sema.LocalId) ?sema.LocalId {
+    if (blockOf(c, target) == c.semaBlocks.items.len - 1) return null;
+    var i = c.alias_hold_slots.items.len;
+    while (i > 0) {
+        i -= 1;
+        const e = c.alias_hold_slots.items[i];
+        if (e.target == target) return e.slot;
+    }
+    return null;
+}
+
+/// Pushes the marks of `ranges`, and copies of the marks in the locals `dups`, as the group of the `_hold` local `slot`
+/// (`HoldSlot`), after ending its group before.
+fn pushHoldGroup(c: *cy.Chunk, slot: sema.LocalId, owner: sema.LocalId, target: sema.LocalId, ranges: []const SlotRange, dups: []const sema.LocalId, node: *ast.Node) !void {
+    if (ranges.len == 0 and dups.len == 0) return;
+    const mark_t = c.sema.borrow_mark_fn.sig.ret;
+    const ir_id = c.varStack.items[slot].inner.local.id;
+    if (c.varStack.items[slot].type == .local) {
+        const pop_args = try c.ir.allocArray(*ir.Expr, 1);
+        pop_args[0] = try markIdOf(c, ir_id, node);
+        const pop = try sema_call.sema_call_ir(c, c.sema.borrow_pop_fn, pop_args, node);
+        _ = try c.ir.pushStmt(.discard, node, .{ .expr = pop.ir });
+    }
+    // The group starts at the next id. Its marks follow each other.
+    const next = try sema_call.sema_call_ir(c, c.sema.borrow_next_fn, &.{}, node);
+    _ = try c.ir.pushStmt(.set_field, node, .{ .field = try markIdOf(c, ir_id, node), .right = next.ir });
+    for (ranges) |r| {
+        const args = try c.ir.allocArray(*ir.Expr, 7);
+        args[0] = r.range[0];
+        args[1] = r.range[1];
+        args[2] = (if (r.ex) try sema_lit.semaTrue(c, r.node) else try sema_lit.semaFalse(c, r.node)).ir;
+        args[3] = (try sema_lit.semaTrue(c, r.node)).ir;
+        args[4] = (try sema_lit.semaString(c, placeText(c, r.node), r.node)).ir;
+        args[5] = (try sema_lit.semaFalse(c, r.node)).ir;
+        args[6] = (try sema_lit.semaFalse(c, r.node)).ir;
+        const push = try sema_call.sema_call_ir(c, c.sema.borrow_push_fn, args, r.node);
+        _ = try c.ir.pushStmt(.discard, r.node, .{ .expr = push.ir });
+    }
+    for (dups) |dup| {
+        const args = try c.ir.allocArray(*ir.Expr, 1);
+        args[0] = try markIdOf(c, c.varStack.items[dup].inner.local.id, node);
+        const call = try sema_call.sema_call_ir(c, c.sema.borrow_dup_fn, args, node);
+        _ = try c.ir.pushStmt(.discard, node, .{ .expr = call.ir });
+    }
+    const group_args = try c.ir.allocArray(*ir.Expr, 1);
+    group_args[0] = try markIdOf(c, ir_id, node);
+    const group = try sema_call.sema_call_ir(c, c.sema.borrow_group_fn, group_args, node);
+    _ = try c.ir.pushStmt(.set_field, node, .{ .field = try markIdOf(c, ir_id, node), .right = group.ir });
+    _ = mark_t;
+    // The group ends with the borrow, as the marks of a local of this block do. A group that ended can start again.
+    c.varStack.items[slot].type = .local;
+    try c.alias_holds.append(c.alloc, .{ .owner = owner, .first = slot, .end = slot + 1 });
+    try c.alias_slice_marks.append(c.alloc, .{ .holder = target, .first = slot, .end = slot + 1 });
+}
+
+/// The `id` field of the mark local with the IR id `ir_id`.
+fn markIdOf(c: *cy.Chunk, ir_id: u8, node: *ast.Node) !*ir.Expr {
+    const mark_t = c.sema.borrow_mark_fn.sig.ret;
+    const local = try c.ir.newExpr(.local, mark_t, node, .{ .id = ir_id });
+    return c.ir.newExpr(.field, c.sema.i64_t, node, .{ .rec = local, .idx = 0 });
+}
+
+/// The mark locals `first` to `end` of the borrows into the elements of managed slices that the local `holder` keeps.
+/// A local of an outer block that copies the borrow (`best = r`, `best = x` of `for xs |&x|`) gets copies of them in its
+/// `_hold` local, since these end with the block of `holder` (N-56).
+pub const SliceMarks = struct {
+    holder: sema.LocalId,
+    first: sema.LocalId,
+    end: sema.LocalId,
+};
+
+/// Records the marks that a loop made for the capture `holder` (`SliceMarks`).
+pub fn noteSliceMarks(c: *cy.Chunk, holder: sema.LocalId, first: sema.LocalId, end: sema.LocalId) !void {
+    if (end > first) try c.alias_slice_marks.append(c.alloc, .{ .holder = holder, .first = first, .end = end });
+}
+
+/// Adds to `out` the mark locals of the borrows that `init` copies from locals of blocks inside the block of `target`
+/// (`SliceMarks`).
+fn copiedSliceMarks(c: *cy.Chunk, target: sema.LocalId, init: *ir.Expr, out: *std.ArrayListUnmanaged(sema.LocalId)) !void {
+    if (c.alias_slice_marks.items.len == 0) return;
+    var srcs: std.ArrayListUnmanaged(sema.LocalId) = .empty;
+    defer srcs.deinit(c.alloc);
+    try sourceLocals(c, init, &srcs);
+    const target_block = blockOf(c, target);
+    const mark_t = c.sema.borrow_mark_fn.sig.ret;
+    for (srcs.items) |src| {
+        if (src == target) continue;
+        for (c.alias_slice_marks.items) |e| {
+            if (e.holder != src or blockOf(c, e.first) <= target_block) continue;
+            var id = e.first;
+            while (id < e.end) : (id += 1) {
+                const local = c.varStack.items[id];
+                if (local.type == .local and local.decl_t == mark_t) try out.append(c.alloc, id);
+            }
+        }
+    }
+}
+
+/// A range of memory that a `_hold` local marks (`pushHoldGroup`).
+const SlotRange = struct {
+    range: [2]*ir.Expr,
+    ex: bool,
+    node: *ast.Node,
+};
+
 /// Drops the marks whose hidden locals were popped (`sema_local.popLocals2`), and the holders that were popped.
 pub fn dropHolds(c: *cy.Chunk, var_start: usize) void {
+    var k: usize = 0;
+    while (k < c.alias_hold_slots.items.len) {
+        if (c.alias_hold_slots.items[k].slot >= var_start) {
+            _ = c.alias_hold_slots.swapRemove(k);
+        } else k += 1;
+    }
+    k = 0;
+    while (k < c.alias_slice_marks.items.len) {
+        const e = c.alias_slice_marks.items[k];
+        if (e.end > var_start or e.holder >= var_start) {
+            _ = c.alias_slice_marks.swapRemove(k);
+        } else k += 1;
+    }
     var i: usize = 0;
     while (i < c.alias_holds.items.len) {
         if (c.alias_holds.items[i].end > var_start) {
@@ -4701,6 +4910,62 @@ pub fn checkSliceWrite(c: *cy.Chunk, slice_: *ir.Expr, node: *ast.Node) !void {
     return checkSliceIndexWrite(c, slice_, null, node);
 }
 
+/// The index and the value of `v[i] = x` that `holdWrittenSlice` computed before the slice (`initPreResolved`).
+pub const WrittenArgs = struct {
+    index: sema.ExprResult,
+    value: sema.ExprResult,
+};
+
+/// Keeps the managed slice `rec` whose element an assignment writes (`id(xs)[0] = v`, `m[key][0] = v`) in a hidden
+/// local of the statement, when neither it nor a slice that holds it can be read again. `checkSliceIndexWrite` can then
+/// check its elements, which copies of the slice share (N-56). A value is copied into the local. A place is reached
+/// through a pointer that the local holds. The place is found after the index and the value, as the write would find
+/// it (`m[k][0] = grow(&&m)`), so they are computed first and returned.
+/// A place reached through a shared borrow (`lookup(h).*[0] = v` of `h &H`) is left to the borrow checker, which
+/// reports the write. So is `m[k][0] += v`, whose right side reads the place.
+pub fn holdWrittenSlice(c: *cy.Chunk, rec: *sema.ExprResult, left: *ast.IndexExpr, right: *ast.Node, op_assign: bool, node: *ast.Node) !?WrittenArgs {
+    if (!isManagedSlice(c, rec.type)) return null;
+    var slice = rec.ir;
+    while (!slicePath(c, slice, null)) {
+        slice = (try sliceOfPlace(c, slice)) orelse break;
+    } else return null;
+    if (rec.ir.code == .deref) {
+        const slot = &rec.ir.cast(.deref).expr;
+        if (slot.*.type.kind() == .pointer or isBorrowType(slot.*.type)) {
+            if (op_assign or left.args.len != 1) return null;
+            if (sema_borrow.placeThroughShared(c, rec.ir, .target) != .none) return null;
+            if (c.ir.seq_pending > 0) try cy.sema_move.seqFlush(c);
+            // The keys of the place (`key()` of `m[key()][0] = v`) are computed before the index and the value.
+            try sema_move.holdPlaceKeys(c, rec.ir, node);
+            const index = try c.semaExprCstr(left.args.ptr[0], c.sema.i64_t);
+            const index_v = try sema_local.declareHiddenLocal(c, "_index", index.type, index, left.args.ptr[0]);
+            c.varStack.items[index_v.id].lifetime = .initTemp();
+            var value = try c.semaExprCstr(right, elemType(rec.ir));
+            value = try sema_move.semaOwn(c, value, right);
+            const value_v = try sema_local.declareHiddenLocal(c, "_val", value.type, value, right);
+            c.varStack.items[value_v.id].lifetime = .initTemp();
+            if (isBorrowType(slot.*.type)) {
+                // A map gives its value as a shared borrow (`m[key]`). The write replaces the element in the value, as
+                // it did through the map, so the local holds a raw pointer.
+                const ptr_t = try sema.getPtrType(c, rec.type);
+                slot.* = (try sema_expr.sema_bitcast_nocheck(c, sema.ExprResult.init2(slot.*), ptr_t, node)).ir;
+            }
+            try holdPointer(c, slot, .initTemp(), node);
+            return .{
+                .index = try sema_expr.semaLocal(c, index_v.id, left.args.ptr[0]),
+                .value = try sema_expr.semaLocal(c, value_v.id, right),
+            };
+        }
+    }
+    if (c.ir.seq_pending > 0) try cy.sema_move.seqFlush(c);
+    if (rec.addressable) return null;
+    const owned = try sema_move.semaOwn(c, rec.*, node);
+    const local = try sema_local.declareHiddenLocal(c, "_slice", owned.type, owned, node);
+    c.varStack.items[local.id].lifetime = .initTemp();
+    rec.* = try sema_expr.semaLocal(c, local.id, node);
+    return null;
+}
+
 /// `checkSliceWrite` for a write to the element `index` of the slice, when that index can be read twice. A mark can be of
 /// one element (`checkArgBorrows`), and `db.put(&rows[i], i + 1)` can write another one.
 pub fn checkSliceIndexWrite(c: *cy.Chunk, slice_: *ir.Expr, index: ?*ir.Expr, node: *ast.Node) !void {
@@ -4839,11 +5104,30 @@ pub fn isPlainLen(c: *cy.Chunk, call: *ir.Call) bool {
 
 /// Marks the elements that the managed slice `slice` sees, with a hidden `_mark` local.
 fn markSliceBuffer(c: *cy.Chunk, slice: *ir.Expr, ex: bool, by_local: bool, unsubst: bool, node: *ast.Node, lifetime: ?sema.Lifetime) !sema.LocalId {
+    return markSliceBufferAt(c, slice, null, ex, by_local, unsubst, node, lifetime);
+}
+
+/// `markSliceBuffer` for the element `index` alone, when the index can be read again (`cloneIndex`).
+fn markSliceBufferAt(c: *cy.Chunk, slice: *ir.Expr, index: ?*ir.Expr, ex: bool, by_local: bool, unsubst: bool, node: *ast.Node, lifetime: ?sema.Lifetime) !sema.LocalId {
     if (c.alias_mark_sink) |sink| {
         try sink.append(c.alloc, .{ .slice = .{ .slice = slice, .node = node } });
         return cy.NullId;
     }
-    const range = try sliceBufferArgs(c, slice, unsubst, node);
+    var range = try sliceBufferArgs(c, slice, unsubst, node);
+    if (index) |index_| {
+        if (try cloneIndex(c, index_)) |idx| {
+            const elem_size = @max(elemType(slice).size(), 1);
+            const size = try sema_lit.semaConst(c, elem_size, c.sema.i64_t, node);
+            const offset = try c.ir.newExpr(.mul, c.sema.i64_t, node, .{ .left = idx, .right = size.ir });
+            range[0] = try c.ir.newExpr(.add, c.sema.i64_t, node, .{ .left = range[0], .right = offset });
+            range[1] = (try sema_lit.semaConst(c, elem_size, c.sema.i64_t, node)).ir;
+        }
+    }
+    return markRange(c, range, ex, by_local, node, lifetime);
+}
+
+/// Marks the memory `range` (an address and a size) with a hidden `_mark` local.
+fn markRange(c: *cy.Chunk, range: [2]*ir.Expr, ex: bool, by_local: bool, node: *ast.Node, lifetime: ?sema.Lifetime) !sema.LocalId {
     const ex_res = if (ex) try sema_lit.semaTrue(c, node) else try sema_lit.semaFalse(c, node);
     const local_res = if (by_local) try sema_lit.semaTrue(c, node) else try sema_lit.semaFalse(c, node);
     const what = try sema_lit.semaString(c, placeText(c, node), node);
@@ -4862,6 +5146,20 @@ fn markSliceBuffer(c: *cy.Chunk, slice: *ir.Expr, ex: bool, by_local: bool, unsu
     const local = try sema_local.declareHiddenLocal(c, "_mark", func.sig.ret, call, node);
     if (lifetime) |l| c.varStack.items[local.id].lifetime = l;
     return local.id;
+}
+
+/// The memory of the managed slice `slice` itself, its pointer and length, when the path to it starts at an exclusive
+/// borrow (`row.*` of `row &&[]str`). That memory can be an element of another slice (`go(&&xs[0], v)`), which the
+/// caller checks but does not mark. Replacing the element through a copy (`v[0] = {...}`) would free the elements that a
+/// mark of `slice` covers (N-56). A shared borrow of an element is marked by the caller (`markArgSlices`).
+fn borrowedSlot(c: *cy.Chunk, slice: *ir.Expr, node: *ast.Node) !?[2]*ir.Expr {
+    if (slice.code != .deref or !isManagedSlice(c, slice.type)) return null;
+    const ptr = slice.cast(.deref).expr;
+    if (ptr.code != .local or ptr.type.kind() != .ex_borrow) return null;
+    const copy = try c.ir.newExpr(.local, ptr.type, node, .{ .id = ptr.cast(.local).id });
+    const addr = try sema_expr.sema_bitcast_nocheck(c, sema.ExprResult.init2(copy), c.sema.i64_t, node);
+    const size = try sema_lit.semaConst(c, @max(slice.type.size(), 1), c.sema.i64_t, node);
+    return .{ addr.ir, size.ir };
 }
 
 /// Marks the elements of a managed slice while a loop that borrows them runs (`for xs |&x|`). A write through a copy of
@@ -4883,6 +5181,9 @@ fn markOuterSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
         cur = slice;
         if (!slicePath(c, slice, null)) continue;
         _ = try markSliceBuffer(c, slice, false, false, false, node, null);
+    }
+    if (c.alias_mark_sink == null) {
+        if (try borrowedSlot(c, cur, node)) |range| _ = try markRange(c, range, false, false, node, null);
     }
 }
 
@@ -4963,6 +5264,16 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
             try collectSlicePlaces(c, e.expr, &places);
         }
     }
+    // A local of an outer block keeps the marks in its `_hold` local.
+    const hold_slot = if (c.alias_mark_sink == null) holdSlotOf(c, p.target) else null;
+    var group: std.ArrayListUnmanaged(SlotRange) = .empty;
+    defer group.deinit(c.alloc);
+    var dups: std.ArrayListUnmanaged(sema.LocalId) = .empty;
+    defer dups.deinit(c.alloc);
+    if (c.alias_return != .plain and c.alias_mark_sink == null) {
+        if (blockOf(c, p.target) < c.semaBlocks.items.len - 1) try copiedSliceMarks(c, p.target, p.init, &dups);
+        try copiedSlotMarks(c, p.target, p.init, &dups);
+    }
     for (places.items) |place| {
         try checkNoLaterCall(c, place, p.proc);
         if (c.alias_return == .plain) continue;
@@ -4977,10 +5288,38 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
             }
             if (!liveSlicePath(c, slice)) continue;
             if (loopMarksSlice(c, slice, p.target)) continue;
+            if (hold_slot != null) {
+                try group.append(c.alloc, .{ .range = try sliceBufferArgs(c, slice, true, place.node), .ex = place.ex, .node = place.node });
+                continue;
+            }
             const first: sema.LocalId = @intCast(c.varStack.items.len);
             _ = try markSliceBuffer(c, slice, place.ex, true, true, place.node, null);
             try c.alias_holds.append(c.alloc, .{ .owner = p.owner, .first = first, .end = @intCast(c.varStack.items.len) });
+            try c.alias_slice_marks.append(c.alloc, .{ .holder = p.target, .first = first, .end = @intCast(c.varStack.items.len) });
         }
+        if (c.alias_mark_sink == null and slicePath(c, cur, null) and liveSlicePath(c, cur)) {
+            if (try borrowedSlot(c, cur, place.node)) |range| {
+                if (hold_slot != null) {
+                    try group.append(c.alloc, .{ .range = range, .ex = false, .node = place.node });
+                } else {
+                    const first: sema.LocalId = @intCast(c.varStack.items.len);
+                    _ = try markRange(c, range, false, true, place.node, null);
+                    try c.alias_holds.append(c.alloc, .{ .owner = p.owner, .first = first, .end = @intCast(c.varStack.items.len) });
+                    try c.alias_slice_marks.append(c.alloc, .{ .holder = p.target, .first = first, .end = @intCast(c.varStack.items.len) });
+                }
+            }
+        }
+    }
+    if (hold_slot) |slot| {
+        try pushHoldGroup(c, slot, p.owner, p.target, group.items, dups.items, p.init.node);
+    } else if (blockOf(c, p.target) == c.semaBlocks.items.len - 1 and dups.items.len > 0) {
+        // A local of this block that copies the borrow of a `_hold` local keeps copies of its marks in its own.
+        const slot = try declareMarkSlot(c, p.init.node);
+        try pushHoldGroup(c, slot, p.owner, p.target, &.{}, dups.items, p.init.node);
+    } else if (dups.items.len > 0 or group.items.len > 0) {
+        // `holdSlotOf` gives no `_hold` local to a local of an outer block that the statements after it seemed not to
+        // assign in a block (`laterBlockNames`).
+        return c.reportErrorFmt("`{}` would keep a borrow into the elements of a list after this block ends, but the list is checked only while the block runs. Declare a new local in this block for the borrow.", &.{v(c.varStack.items[p.target].name())}, p.init.node);
     }
 }
 

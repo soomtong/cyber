@@ -1981,11 +1981,16 @@ Writing an element (`xs[0] = v`, `sort`, `reverse`) does not copy: every value t
 Replacing an element frees what a borrow into the old one points to, even when the borrow was taken through another
 copy. The compiler checks the borrows of one name. The copies are checked at runtime.
 
-For the runtime check, the elements that a slice sees are marked while a borrow into them is in use. That is the case
-while a variable keeps a borrow into the elements of a slice whose elements are managed (`t := &xs[0][0]`), and while a
-`for xs |&x|` loop runs. Writing an element of a slice that sees marked elements then panics (`ys[0] = v` of `ys := xs`,
-`v[0] = v` of `v := xs[0..1]`, `es[0] = v` in a function that got `xs`). So does passing one to a `&&` parameter
-(`ys[0].reset()`):
+For the runtime check, the elements that a slice sees are marked while a borrow into them is in use. This is only done
+for a slice whose elements are managed. The cases are:
+- A variable keeps a borrow into the elements (`t := &xs[0][0]`). This includes a variable of an outer block that an
+  inner block assigns (`if c: best = &xs[i][0]`) and a copy of such a variable (`other := best`).
+- A `for xs |x|` or `for xs |&x|` loop runs.
+- A call runs that got a borrow into an element as an argument (`go(&xs[0][0], xs)`).
+
+Writing an element of a slice that sees marked elements then panics (`ys[0] = v` of `ys := xs`, `v[0] = v` of
+`v := xs[0..1]`, `es[0] = v` in a function that got `xs`). So does a write into a slice that a call or a map returns
+(`id(xs)[0] = v`, `m[key][0] = v`), and passing an element to a `&&` parameter (`ys[0].reset()`):
 ```cy
 xs := [][]str{{'a', 'b'}, {'c'}}
 t := &xs[0][0]
@@ -1994,8 +1999,36 @@ v[0] = {'z'}   --> panic: Cannot change `v[0]` while a local borrows `xs[0][0]`,
 ```
 A local or a loop that borrows an element holds all the elements that its slice sees. Writing another element of the
 copy panics too, just as writing another element through the same name is a compile error. A `&&` call panics even when
-the method changes nothing that is managed. Reordering (`sort`, `reverse`), resizing (a shared buffer is copied first)
-and replacing the whole variable (`xs = {...}`) free no element and pass.
+the method changes nothing that is managed. Reordering (`sort`, `reverse`), resizing (a shared buffer is copied first,
+so `ys.clear()`, `ys.remove(0)` and `ys << v` leave the elements of `xs` alone) and replacing the whole variable
+(`xs = {...}`) free no element and pass.
+
+A value capture is marked too, so changing the list that a `for` loop runs over through another name panics, even
+when the loop only reads the element:
+```cy
+global G []Func[fn(int) -> int] = {}
+
+fn run(steps &[]Func[fn(int) -> int]) -> int:
+    x := 0
+    for steps |step|:
+        x = step(x)   -- a step that does `G[0] = ...` panics
+    return x
+```
+With `ys := G` and `run(&ys)`, a step that assigns `G[0]` panics with 'Cannot change `G[0]` while a call or a loop up
+the stack borrows `steps`, ...'. Change the list after the loop, or loop over a copy of the elements.
+
+A borrow argument marks the element that it borrows while the call runs. The function can write the other elements
+of a copy (`v[1] = w` in `go(&xs[0][0], xs)`), but not the borrowed one:
+```cy
+fn go(s &str, v [][]str):
+    v[0] = {'c'}   --> panic: Cannot change `v[0]` while a call or a loop up the stack borrows `xs[0][0]`, ...
+    print(s)
+
+xs := [][]str{{'a'}, {'b'}}
+go(&xs[0][0], xs)
+```
+
+When there is no mark, the check of a write is one branch.
 
 A statement that keeps a borrow and changes its index local (`t, i = &rows[i][0], 1`) is a compile error. Change the
 index in another statement.
@@ -2011,17 +2044,20 @@ held while the call runs. The function can write another element (`self.rows[i +
 another element of the same inner list (`self.grid[0][1] = v` while `grid[0][0]` is held), or borrowing the whole list
 with `&&` (`for self.rows |&&r|:`), panics.
 
+A variable of an outer block that an inner block assigns a borrow keeps its marks in a hidden local of its own block.
+The compiler adds one when a later statement with a block assigns the variable, so the marks last until the borrow
+ends. A variable of an outer block that keeps such a borrow without that hidden local is the compile error '`best`
+would keep a borrow into the elements of a list after this block ends, but the list is checked only while the block
+runs. Declare a new local in this block for the borrow.'
+
 The check does not cover these cases:
-- A slice reached through an index that is not a constant or a variable, or through a map key that is not a string
-  literal. `t := &xs[f()][0][0]` and `t := &m[key][0][0]` mark only the outer slices.
-- A write into a slice that a call or a map at such a key returned (`id(xs)[0] = v`, `m[key][0] = v`).
-- A borrow assigned in an inner block to a variable declared outside it. The mark ends with the block.
-- A borrow passed to a call with `&` while the callee writes through another copy that it got by value, from a global or
-  through a reference.
+- A slice reached through a map key that is not a string literal or a local. `t := &m[f()][0][0]` marks only the
+  outer slices.
 - A call whose earlier argument runs code that could change the path of a later one
-  (`show(&&xs[link(&&ys, xs)], &ys[1][0])`).
+  (`show(&&xs[link(&&ys, xs)], &ys[1][0])`). The later borrow argument is then not marked.
 - A call that gets the outer list and an element of a copy (`show(&ys, &&xs[1])`), or that passes on a borrow that
   the calling function got itself.
+- A callback that a builtin method calls (`xs.sort(cmp)`) does not mark the elements that it gets.
 
 The result of a `scope` call (`r := first(&rows)` returning `&rows[0][0]`, `for items(&rows) |x|:`) marks elements too.
 It marks the elements of the slices that its argument lends, by the types that the result can point into. A slice inside
@@ -6201,6 +6237,8 @@ To check this, the runtime records the borrows of such places:
 - A borrow argument is recorded while the call runs. Borrow arguments are `&`, `&&`, a method receiver and the view that
   `print` takes.
 - The place of a `for` loop is recorded until the loop ends.
+- A list whose elements own memory shares them with its copies, so a loop over a local list and a borrow argument
+  into one are recorded too ([Slice operations](#slice-operations)).
 - The payload that a `switch` case captures with `|&x|` is recorded until the last statement of the case that names `x`.
   Compute what the change needs first (`n := x[0]`, then `h.c = Ch.n(n)`). A lambda in the case cannot capture such an
   `x`.

@@ -753,8 +753,8 @@ borrow 마감 계획(세 세션)의 끝에서 남은 항목을 이렇게 정했�
   - 표시의 끝은 기존 `AliasHold`와 같다. 주인을 빌린 지역 변수가 없어지면 끝나고, 아니면 블록 끝에서 끝난다.
 - 루프: `for xs |&x|`는 루프 동안 공유 표시 하나를 둔다(`markLoopSlice`). `for xs |&&x|`는 파서가 `x := &&xs[i]`로
   푸는데, 반복마다 표시하면 ReleaseFast에서 2.8배 느려진다. 그래서 루프 앞에 독점 표시 하나를 두고(`markExLoopSlice`)
-  루프 안의 같은 경로 표시는 건너뛴다(`Chunk.alias_loop_slices`). 복사 캡처(`for xs |x|`)는 표시하지 않는다(캡처가
-  사본이라 안전).
+  루프 안의 같은 경로 표시는 건너뛴다(`Chunk.alias_loop_slices`). 복사 캡처(`for xs |x|`)는 표시하지 않았다(캡처가
+  사본이라 안전). 2026-12-26부터는 표시한다('지역 목록의 루프 · 인자 기록' 절).
 - 검사: 원소 쓰기는 그 원소를 담은 slice(잎에 가장 가까운 것)가 보는 범위로 `@borrow_check`를 한다. `@set_index` 경로는
   수신자 slice로 검사하고(`checkSliceWrite`), `@index_addr` · 필드 · `p.*` 쓰기는 `checkWrite` 안에서
   검사한다(`checkSliceElemWrite`).
@@ -801,7 +801,8 @@ Fable이 19abbb92에서 새 구멍 일곱을 재현했다. 고친 것은 다섯�
   panic이다.
 - 비용 추가(두 번째 리뷰 측정): 루프 안에서 원소 borrow를 지역 변수에 담으면 반복당 약 25 ns(표시 push/pop)가 든다. 짧은
   `|&x|` 루프를 여러 번 시작하면 루프당 약 25 ns가 든다.
-- 구멍은 다음과 같다.
+- 구멍은 다음과 같다. 2026-12-26에 맵 키 아래의 slice(N-226으로 옮김)를 빼고 모두 닫았다('지역 목록의 루프 · 인자
+  기록' 절).
   - 호출이나 계산 키의 맵이 돌려준 slice에 쓰기(`id(xs)[0] = v`, `m[key][0] = v`). 바깥 slice가 없다.
   - 문자열 리터럴이 아닌 맵 키 아래의 slice(`&m[key][0][0]`). 키가 문장의 숨은 사본 지역 변수라 다시 읽을 수 없다.
   - `scope` 함수가 인자 아래에서 돌려준 borrow(`first(&rows)`가 `&rows[0][0]`을 돌려줌). 2026-12-23 N-172에서 고쳤다.
@@ -1238,3 +1239,95 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
   `alias_scope_computed_index`, `alias_scope_computed_index_panic`, `alias_scope_ref_target_local_panic`,
   `slice_share_local_computed_index`, `slice_share_local_computed_index_panic`,
   `slice_share_local_computed_index_lit_panic`.
+
+## 지역 목록의 루프 · 인자 기록 (2026-12-26, finding N-56)
+
+`project_rc_pairs_across_calls.md`의 "고를 것" 2를 골랐다. 루프 원소의 참조 계수 쌍을 지우려면 먼저 N-56이 루프에서
+닫혀야 한다. 이 절은 그 앞부분, 곧 기록과 검사를 넓힌 것이다. 같은 일로 N-56의 남은 꼴도 모두 닫았다.
+
+### 결정
+
+- 값 캡처 루프: `for xs |x|`도 `|&x|`처럼 순회 대상 slice가 보는 원소를 공유로 표시한다(`markLoopSlice`). 전역 · 참조
+  경로는 이미 `markLoop`가 표시하므로 그 표시가 없을 때만 더한다. 결정 문서의 `G` 예제는 'Cannot change `G[0]` while a
+  call or a loop up the stack borrows `steps`, ...'로 panic한다.
+- borrow 인자: 인자 하나가 지역 목록의 원소를 빌리면(`go(&xs[0][0], xs)`) 호출 동안 그 원소 하나를 표시한다
+  (`markArgSlices`, 인덱스를 다시 읽을 수 없으면 slice 전체). 같은 호출의 다른 인자 검사(N-218의 `&&` 인자)와 부딪치지
+  않도록 인자를 모두 본 뒤에 표시한다.
+  - 앞 인자가 코드를 돌리면(`show(&&xs[link(&&ys, xs)], &ys[1][0])`) 뒤 인자의 경로를 앞당겨 읽을 수 없어 표시하지
+    않는다. 알려진 한계다.
+- `&&` 매개변수 안의 borrow: `row &&[]str`인 함수가 `r := &row.*[0]`을 담으면, `row`가 가리키는 slice 자리 자체를
+  표시한다(`borrowedSlot`). 호출자가 가진 다른 사본으로 그 원소(`v[0]`)를 바꾸면 겹친다.
+- 호출 · 계산 키 맵이 돌려준 slice에 쓰기(`id(xs)[0] = v`, `m[key][0] = v`): 그 slice를 숨은 지역 변수 `_slice`나 포인터
+  `_ref`에 담아 검사한다(`holdWrittenSlice`).
+  - 맵 값처럼 자리를 찾아야 하는 경우, 자리를 찾는 시점이 전과 같도록 자리의 키, 쓰는 인덱스, 값을 먼저 계산한다
+    (`holdPlaceKeys`, `_index`, `_val`). 처음 구현은 자리를 값보다 먼저 찾아, 값이 맵을 키우면(`m[k][0] = grow(&&m)`)
+    포인터가 해제된 메모리를 가리켰다(리뷰).
+  - 공유 빌림을 거친 자리(`lookup(h).*[0] = v`, `h &H`)는 담지 않는다. 담으면 포인터로 바뀌어 'Cannot replace a managed
+    value through a shared borrow.' 검사가 빠졌다(리뷰). `m[k][0] += v`도 담지 않는다.
+- 안쪽 블록에서 바깥 지역 변수에 담은 borrow: 그 변수에 숨은 `_hold` 지역 변수를 둔다(`HoldSlot`). 안쪽 블록은 표시를
+  묶음으로 `_hold`에 넣고, 다음 대입은 앞 묶음을 끝내고 새 묶음을 넣는다. 묶음은 기존 `AliasHold`처럼 그 변수의 빌림이
+  끝날 때 끝난다.
+  - `_hold`는 뒤 문장 가운데 블록을 가진 것이 그 변수에 대입할 수 있을 때만 둔다(`laterBlockNames`, 코드 글자로 본다).
+    borrow 타입 변수는 통째 대입(`best = v`)만, 구조체는 필드 대입(`w.p = v`)도 센다. 처음에는 이름만 보아
+    `struct/particles`의 `p.vx = ...`에도 `_hold`를 두었다.
+  - 묶음의 id는 마지막 id에 앞선 표시 수를 윗 바이트로 얹은 것이다(`@borrow_group`, 127개까지). `borrowEnd`는 그 범위를
+    모두 지운다.
+  - 안쪽 블록 지역 변수의 borrow를 복사하면(`best = r`, 루프 캡처의 `best = x`) 그 표시를 복제한다(`@borrow_dup`,
+    `SliceMarks`). `_hold`를 가진 변수를 복사한 변수(`other := best`)도 복제한 표시를 자기 `_hold`에 둔다. 처음에는
+    복사본이 `best`의 묶음에 기댔는데, `best`에 다시 대입하면 그 묶음이 끝나 해제된 메모리를 읽었다(리뷰).
+  - `_hold`가 없는 바깥 변수에 그런 borrow를 담으면 컴파일 오류다: '`best` would keep a borrow into the elements of a
+    list after this block ends, ...'. 코드 글자 판정이 대입을 놓친 경우에만 닿는다.
+- 쓰기 검사: `@borrow_check`를 명령 `BORROW_CHECK`로 바꿨다. 표시가 하나도 없으면 분기 하나로 지나간다. 표시 스택은
+  `ThreadC`로 옮겨(`marks`, `marks_len`, `marks_ex`) VM이 직접 읽는다. 공유 표시(`BORROW_MARK`, `BORROW_MARK_DYN`)는
+  독점 표시가 없을 때 검사 없이 넣고, `BORROW_END`는 맨 위 표시를 바로 뺀다.
+- 한가한 표시 줄이기(`mir_opt.dropIdleMarks`): 공유 표시는 쓰기 검사와 독점 표시만 본다. 표시부터 끝까지의 모든 경로에
+  호출 · drop · 쓰기 검사 · 독점 표시가 없으면(돌아오지 않는 `panic_oob`는 괜찮다) 끝을 지우고, 표시는 기록하지 않는 검사로
+  바꾼다(`MarkFlags.check_only`). 인라인된 `xs[i].get()`의 인자 표시가 이 꼴이다.
+  - 표시를 넣을 때도 이미 있는 독점 표시와 견주므로(`for xs |&&row|` 안의 `n(&ys[0][0])`) 통째로 지우면 그 panic이
+    인라인 여부에 따라 사라졌다(리뷰). 검사 전용 표시는 독점 표시가 없으면 분기 하나로 지나가고, 있으면 기록 없이 견준다.
+  - `borrow_mark_dyn`은 다루지 않는다. 플래그가 없고, trait 호출이 끝까지 가는 경로의 호출이라 어차피 남는다.
+- 크기 변경: 버퍼를 나눠 쓰는 slice의 제자리 크기 변경(`clear`, `remove`, `<<`)은 먼저 버퍼를 복사하므로(결정 4) 다른
+  사본의 원소를 해제하지 않는다. 검사가 필요 없다.
+
+### 남은 것
+
+- `str` 지역 변수 키로 맵 안 slice의 원소를 빌린 것(`t := &m[key][0][0]`)은 맵의 바깥만 표시한다(N-226). 호출이 키를
+  숨은 사본으로 가져가 경로를 다시 읽지 못한다.
+- 앞 인자가 코드를 돌리는 호출의 뒤 borrow 인자, 다중 선언 대상, 매개변수 대상의 `_hold`, builtin 콜백(`xs.sort(cmp)`)의
+  원소는 표시하지 않는다.
+- 루프 원소의 `retain` · `release` 쌍 지우기("고를 것" 2의 셋째 단계)는 아직이다.
+
+### 비용 (ReleaseSafe, 기준 4a05f37a, 번갈아 11회의 중앙값, ms)
+
+| 벤치 | 전 | 후 | 차이 |
+| --- | --- | --- | --- |
+| `call/closure` | 4.63 | 4.95 | +7.0% |
+| `trait/shapes` | 5.28 | 4.56 | -13.6% |
+| `sort/records` | 11.41 | 11.29 | -1.1% |
+| `heap/heap` | 4.83 | 4.84 | +0.2% |
+| `struct/particles` | 3.33 | 3.38 | +1.5% |
+| `json/roundtrip` | 23.10 | 23.16 | +0.3% |
+| `text/lines` | 7.95 | 7.90 | -0.6% |
+| `map/count` | 20.64 | 20.69 | +0.2% |
+
+| 꼴 (3백만 회) | 전 | 후 |
+| --- | --- | --- |
+| `xs[i % 4] = s` (관리형 원소 쓰기) | 29.6 | 21.9 |
+| `n += xs[i % 4].get()` (인라인된 `&` 원소 수신자) | 10.8 | 15.3 |
+| `for xs \|x\|`, 4원소를 백만 번 | 22.7 | 23.7 |
+
+- `call/closure`는 원소 4개짜리 값 캡처 루프를 10만 번 시작한다. 루프마다 표시 하나(명령 6개)가 들어 원소당 몫이 크다.
+  원소마다 도는 명령은 그대로다. "고를 것" 2의 셋째 단계(원소의 `retain` · `release` 지우기)가 같은 루프에서 원소마다
+  명령 둘을 덜어 낸다.
+- 인라인된 `&` 원소 수신자는 표시를 넣고 빼면 18.6이었다. 검사 전용 표시로 줄여 15.3이다. 남은 몫은 주소 계산과 분기다.
+- `trait/shapes`가 빨라진 것은 `BORROW_MARK_DYN`의 빠른 경로 덕이다. 원소마다 돌던 Zig 쪽 호출이 크기 조회 하나로
+  줄었다.
+- 바이트코드가 같아도 배치만으로 10% 안팎이 흔들린다(`struct/particles`에서 13%를 본 적이 있다). 그래서 기준과 번갈아
+  쟀다.
+
+- 테스트: `memory/slice_share_loop_value_panic`, `slice_share_loop_global_panic`, `slice_share_arg_by_value_panic`,
+  `slice_share_arg_by_value`, `slice_share_ex_param_panic`, `slice_share_call_result_panic`,
+  `slice_share_map_key_write_panic`, `slice_share_inner_block_panic`, `slice_share_inner_block_loop_panic`,
+  `slice_share_inner_block`, `slice_share_inner_block_copy_panic`, `slice_share_loop_capture_copy_panic`,
+  `slice_share_hold_copy_panic`, `slice_share_hold_copy_inner_panic`, `slice_share_hold_copy`,
+  `slice_share_map_write_order`, `scope_call_shared_slice_write_error`, `slice_share_ex_loop_inline_arg_panic`.

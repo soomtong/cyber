@@ -1328,10 +1328,10 @@ pub fn readThroughShared(expr: *ir.Expr) bool {
 /// - `span`: an element of a span (`xs[0]` of `xs [&]T`), which is reached through the shared borrow that the span is.
 /// - `none`: any other place, also one behind a pointer (`self.node.xs` of `node ^Node`), which is reached through the
 ///   pointer and not through a borrow.
-const SharedPlace = enum { none, borrow, span };
+pub const SharedPlace = enum { none, borrow, span };
 
 /// What the place passed to `placeThroughShared` is.
-const PlaceRole = enum {
+pub const PlaceRole = enum {
     /// The value that is borrowed or replaced: a span there is the span value itself (`&&sp`, `&&r.buf`), whose
     /// elements are not touched.
     target,
@@ -1342,7 +1342,7 @@ const PlaceRole = enum {
 /// Returns how the place `expr` is reached (`SharedPlace`). The path is followed from the place toward its root and
 /// ends at the first shared borrow, span or pointer. `role` tells whether a span at `expr` itself counts. At a call
 /// that returns a borrow, the path goes on with the argument that the borrow comes from (`borrowSource`).
-fn placeThroughShared(c: *cy.Chunk, expr: *ir.Expr, role: PlaceRole) SharedPlace {
+pub fn placeThroughShared(c: *cy.Chunk, expr: *ir.Expr, role: PlaceRole) SharedPlace {
     var cur = expr;
     // Whether `cur` is a value that the place is inside of, not the place itself.
     var inside = role == .container;

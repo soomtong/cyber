@@ -70,6 +70,7 @@ pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !void {
 fn optimize(alloc: std.mem.Allocator, body: *mir.Body, cache: *Cache) !void {
     try body.buildSuccs();
     try mir_opt.forwardAddrs(alloc, body, &cache.opt);
+    try mir_opt.dropIdleMarks(alloc, body, &cache.opt);
     try mir_prop.scalarize(alloc, body, &cache.prop);
     if (try mir_flow.simplify(alloc, body, cache.prop.addressed.items, &cache.flow)) try body.buildSuccs();
     var decided = try mir_prop.propagate(alloc, body, &cache.prop);
@@ -1962,6 +1963,12 @@ const Gen = struct {
                 c.buf.setOpArgU64(c.buf.ops.items.len - 4, bits);
             },
             .borrow_end => try c.pushCode(.borrow_end, &.{regs[0]}, node),
+            .borrow_check => {
+                const what = try c.buf.getOrPushConstString(text[0..@min(text.len, emit.max_str_literal_len)]);
+                try c.pushFCode(.borrow_check, &.{ regs[0], regs[1], 0, 0, 0, 0 }, node);
+                const bits = (@as(u64, @intFromPtr(what.slice.ptr)) & 0xffffffffffff) | (@as(u64, what.slice.len) << 48);
+                c.buf.setOpArgU64(c.buf.ops.items.len - 4, bits);
+            },
             .str_len => try c.pushCode(.str_len, &.{ self.placeReg(dest.?), regs[0] }, node),
             .str_byte => {
                 // Only for the bounds check when the byte is not used. It can panic, so it has a debug sym in every

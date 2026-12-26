@@ -232,6 +232,7 @@ pub const Intrinsic = enum {
     borrow_mark,
     borrow_mark_dyn,
     borrow_end,
+    borrow_check,
     // `str.len`, `str.@index` and `str_order` of `core`, also set when `core` is resolved.
     str_len,
     str_byte,

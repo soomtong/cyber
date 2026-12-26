@@ -1605,6 +1605,10 @@ fn zBorrowMark(t: *cy.Thread, addr: u64, size: u64, flags: u16, what: [*]const u
     return borrowMark(t, @truncate(addr), @truncate(size), @bitCast(flags), what[0..what_len]);
 }
 
+fn zDynSize(t: *cy.Thread, obj: *cy.HeapObject) callconv(.c) usize {
+    return core.dynSize(t, obj);
+}
+
 fn zBorrowMarkDyn(t: *cy.Thread, obj: *cy.HeapObject, what: [*]const u8, what_len: usize) callconv(.c) i64 {
     const size = core.dynSize(t, obj);
     return borrowMark(t, @intFromPtr(obj), size, .{ .ex = false, .local = false, .entry = false }, what[0..what_len]);
@@ -1620,6 +1624,10 @@ inline fn borrowMark(t: *cy.Thread, addr: usize, size: usize, flags: cy.mir.Mark
 
 fn zBorrowEnd(t: *cy.Thread, id: i64) callconv(.c) void {
     core.borrowEnd(t, id);
+}
+
+fn zBorrowCheck(t: *cy.Thread, addr: u64, size: u64, what: [*]const u8, what_len: usize) callconv(.c) bool {
+    return core.borrowCheck(t, @truncate(addr), @truncate(size), what[0..what_len]) == C.RetOk;
 }
 
 fn z_panic_unexpected_choice(t: *cy.Thread, exp: i64, act: i64) callconv(.c) void {
@@ -1735,7 +1743,9 @@ comptime {
     @export(&zAllocBigObject, .{ .name = "zAllocBigObject", .linkage = .strong });
     @export(&zBorrowMark, .{ .name = "zBorrowMark", .linkage = .strong });
     @export(&zBorrowMarkDyn, .{ .name = "zBorrowMarkDyn", .linkage = .strong });
+    @export(&zDynSize, .{ .name = "zDynSize", .linkage = .strong });
     @export(&zBorrowEnd, .{ .name = "zBorrowEnd", .linkage = .strong });
+    @export(&zBorrowCheck, .{ .name = "zBorrowCheck", .linkage = .strong });
     @export(&zAllocPoolObject, .{ .name = "zAllocPoolObject", .linkage = .strong });
     @export(&z_ret_generator, .{ .name = "z_ret_generator", .linkage = .strong });
     @export(&zAllocClosure, .{ .name = "zAllocClosure", .linkage = .strong });

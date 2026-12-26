@@ -80,7 +80,7 @@ pub fn panic(t: *Thread, err: cy.Value) !void {
     _ = try freeHeapPages(t);
     // The frames that hold the borrow marks are gone without the `@deinit` of their marks. A host can use the thread
     // again, and the mark of a map lookup (`core.zig` `mapScans`) would hold for every later statement.
-    t.borrow_marks.clearRetainingCapacity();
+    t.clearBorrowMarks();
     // The values that the host cleanups stand in for are gone without their `@deinit`. A spawned thread runs only
     // its own: the other threads still hold theirs (N-59).
     if (t == t.c.vm.main_thread) {
@@ -429,23 +429,38 @@ pub const ThreadC = extern struct {
     host_depth: u32,
     root_has_started: bool,
 
+    /// The places that calls, loops and locals up the stack borrow (`builtins/core.zig` `borrowMark`). An assignment to
+    /// a place that overlaps one panics. `BORROW_MARK` of `vm.c` pushes a shared mark itself when no mark is exclusive
+    /// and there is room, and `BORROW_END` pops the last one. `Thread` manages the memory.
+    marks: [*]BorrowMark,
+    marks_len: u32,
+    marks_cap: u32,
+    /// How many of the marks are exclusive.
+    marks_ex: u32,
+    next_mark: i64,
+
     pub fn stack(self: *ThreadC) []Value {
         return self.stack_ptr[0..self.stack_len];
     }
 };
 
-/// A place that a call, a loop or a local borrows (`Thread.borrow_marks`).
-pub const BorrowMark = struct {
+/// A place that a call, a loop or a local borrows (`ThreadC.marks`). Mirrors `BorrowMark` in `vm.h`.
+pub const BorrowMark = extern struct {
     id: i64,
     addr: usize,
     size: usize,
+    /// The source text of the place, a string literal of the program.
+    what_ptr: [*]const u8,
+    what_len: usize,
     ex: bool,
     /// Whether a local keeps the borrow (`r := &a.*[0]`), not a call or a loop.
     local: bool,
     /// Holds only while a map of the thread looks for an entry (`core.zig` `mapScans`).
     entry: bool = false,
-    /// The source text of the place, a string literal of the program.
-    what: []const u8,
+
+    pub fn what(self: *const BorrowMark) []const u8 {
+        return self.what_ptr[0..self.what_len];
+    }
 };
 
 pub const Thread = struct {
@@ -501,10 +516,38 @@ pub const Thread = struct {
     /// The state of the thread's generator for the functions of the `random` module, seeded on first use
     /// (`std/random.zig`). Each thread has its own, so spawned threads do not share one.
     rng: ?[4]u64 = null,
-    /// The places that calls and loops up the stack borrow, reached through a global or a reference
-    /// (`builtins/core.zig` `borrow_push`). An assignment to a place that overlaps one panics.
-    borrow_marks: std.ArrayList(BorrowMark) = .empty,
-    next_borrow_mark: i64 = 1,
+
+    /// The marks of borrows that are alive (`ThreadC.marks`).
+    pub fn borrowMarks(self: *Thread) []BorrowMark {
+        return self.c.marks[0..self.c.marks_len];
+    }
+
+    pub fn pushBorrowMark(self: *Thread, m: BorrowMark) !void {
+        if (self.c.marks_len == self.c.marks_cap) {
+            const cap: u32 = @max(16, self.c.marks_cap * 2);
+            const mem = if (self.c.marks_cap == 0)
+                try self.alloc.alloc(BorrowMark, cap)
+            else
+                try self.alloc.realloc(self.c.marks[0..self.c.marks_cap], cap);
+            self.c.marks = mem.ptr;
+            self.c.marks_cap = cap;
+        }
+        self.c.marks[self.c.marks_len] = m;
+        self.c.marks_len += 1;
+        if (m.ex) self.c.marks_ex += 1;
+    }
+
+    pub fn removeBorrowMark(self: *Thread, idx: usize) void {
+        const marks = self.borrowMarks();
+        if (marks[idx].ex) self.c.marks_ex -= 1;
+        std.mem.copyForwards(BorrowMark, marks[idx .. marks.len - 1], marks[idx + 1 ..]);
+        self.c.marks_len -= 1;
+    }
+
+    pub fn clearBorrowMarks(self: *Thread) void {
+        self.c.marks_len = 0;
+        self.c.marks_ex = 0;
+    }
 
     /// Leaves nothing allocated when it fails.
     pub fn init(self: *Thread, id: usize, alloc: std.mem.Allocator, vm: *cy.VM) !void {
@@ -536,6 +579,11 @@ pub const Thread = struct {
                 .root_has_started = false,
                 .fibers = null,
                 .host_depth = 0,
+                .marks = undefined,
+                .marks_len = 0,
+                .marks_cap = 0,
+                .marks_ex = 0,
+                .next_mark = 1,
             },
 
             .unwinding = false,
@@ -573,10 +621,12 @@ pub const Thread = struct {
             // The next program seeds from the system again.
             self.rng = null;
             self.compact_trace.clearRetainingCapacity();
-            self.borrow_marks.clearRetainingCapacity();
+            self.clearBorrowMarks();
         } else {
             self.compact_trace.deinit(self.alloc);
-            self.borrow_marks.deinit(self.alloc);
+            if (self.c.marks_cap > 0) self.alloc.free(self.c.marks[0..self.c.marks_cap]);
+            self.c.marks_cap = 0;
+            self.clearBorrowMarks();
         }
 
         if (cy.Trace) {

@@ -10,6 +10,7 @@
 const std = @import("std");
 const cy = @import("cyber.zig");
 const mir = cy.mir;
+const mir_flow = @import("mir_flow.zig");
 const LocalId = mir.LocalId;
 
 const none = std.math.maxInt(u32);
@@ -32,6 +33,9 @@ pub const Lists = struct {
     fill: std.ArrayList(u32) = .empty,
     queue: std.ArrayList(mir.BlockId) = .empty,
     queued: std.ArrayList(bool) = .empty,
+    /// `dropIdleMarks`: the writes and the other reads of each local.
+    mark_writes: std.ArrayList(u32) = .empty,
+    mark_reads: std.ArrayList(u32) = .empty,
 
     pub fn deinit(self: *Lists, alloc: std.mem.Allocator) void {
         self.addr.deinit(alloc);
@@ -46,8 +50,182 @@ pub const Lists = struct {
         self.fill.deinit(alloc);
         self.queue.deinit(alloc);
         self.queued.deinit(alloc);
+        self.mark_writes.deinit(alloc);
+        self.mark_reads.deinit(alloc);
     }
 };
+
+/// Keeps only the check of a shared mark of a borrow (`borrow_mark`) and removes its ends when nothing that runs while it
+/// lives can see it. Only a check of a write (`borrow_check`) or an exclusive mark looks at a shared mark, and only
+/// a call or a drop runs other code that could do so. The common case is a borrow argument of a call that was inlined
+/// (`xs[i].get()`): its mark and end are a few loads apart.
+/// Pushing the mark also checks it against the exclusive marks that are there (`for xs |&&r|` up the stack), so the mark
+/// stays as a check that records nothing (`MarkFlags.check_only`). Without an exclusive mark that is one branch.
+/// The mark's local must be written by the mark alone and read by its ends alone. From the mark, every path must reach
+/// an end or a panic through statements and jumps that look at no mark.
+pub fn dropIdleMarks(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void {
+    const blocks = body.blocks.items;
+    var any = false;
+    for (blocks) |*block| {
+        for (block.stmts.items) |*stmt| {
+            if (stmt.kind == .intrinsic and isIdleCandidate(stmt.kind.intrinsic)) any = true;
+        }
+    }
+    if (!any) return;
+    const nl = body.locals.items.len;
+    const writes = try take(u32, alloc, &l.mark_writes, nl);
+    @memset(writes, 0);
+    const reads = try take(u32, alloc, &l.mark_reads, nl);
+    @memset(reads, 0);
+    var counter: UseCounter = .{ .writes = writes, .reads = reads };
+    for (blocks) |*block| {
+        for (block.stmts.items) |*stmt| {
+            if (endOf(stmt) != null) continue;
+            try stmtPlaces(stmt, &counter);
+        }
+        if (block.term) |*t| {
+            if (dropOf(t) == null) try termPlaces(t, &counter);
+        }
+    }
+    const queued = try take(bool, alloc, &l.queued, blocks.len);
+    var changed = false;
+    for (blocks, 0..) |*block, b| {
+        for (block.stmts.items, 0..) |*stmt, si| {
+            if (stmt.kind != .intrinsic or !isIdleCandidate(stmt.kind.intrinsic)) continue;
+            const dest = stmt.kind.intrinsic.dest orelse continue;
+            if (dest.proj.len != 0 or writes[dest.local] != 1 or reads[dest.local] != 0) continue;
+            @memset(queued, false);
+            if (!try idleFrom(alloc, body, l, queued, @intCast(b), si + 1, dest.local)) continue;
+            // The operand lists are in the body's arena.
+            const flags = &@constCast(stmt.kind.intrinsic.args)[2].constant.bits;
+            var f: mir.MarkFlags = @bitCast(@as(u16, @truncate(flags.*)));
+            f.check_only = true;
+            flags.* = @as(u16, @bitCast(f));
+            changed = true;
+            for (blocks) |*other| {
+                for (other.stmts.items) |*end| {
+                    if (endOf(end) == dest.local) end.kind = .{ .nop = "" };
+                }
+                if (other.term) |*t| {
+                    if (dropOf(t) == dest.local) t.kind = .{ .goto = t.kind.drop.next };
+                }
+            }
+        }
+    }
+    // A drop that became a jump has no cancel edge.
+    if (changed) try body.buildSuccs();
+}
+
+/// A shared mark with flags that can be changed (`dropIdleMarks`).
+fn isIdleCandidate(x: anytype) bool {
+    return x.kind == .borrow_mark and isSharedMark(x) and
+        !@as(mir.MarkFlags, @bitCast(@as(u16, @truncate(x.args[2].constant.bits)))).check_only;
+}
+
+fn isSharedMark(x: anytype) bool {
+    return switch (x.kind) {
+        .borrow_mark_dyn => true,
+        .borrow_mark => x.args.len == 3 and x.args[2] == .constant and !@as(mir.MarkFlags, @bitCast(@as(u16, @truncate(x.args[2].constant.bits)))).ex,
+        else => false,
+    };
+}
+
+/// The local that a `drop` terminator ends, when it is a whole local. The `@deinit` of a mark ends it.
+fn dropOf(t: *const mir.Terminator) ?LocalId {
+    if (t.kind != .drop) return null;
+    const d = t.kind.drop;
+    if (d.place.proj.len != 0 or d.optional) return null;
+    return d.place.local;
+}
+
+/// The local of the mark that `stmt` ends, when it is a `borrow_end` of a local (or of its `id` field).
+fn endOf(stmt: *const mir.Stmt) ?LocalId {
+    if (stmt.kind != .intrinsic) return null;
+    const x = stmt.kind.intrinsic;
+    if (x.kind != .borrow_end or x.args.len != 1) return null;
+    return switch (x.args[0]) {
+        .copy, .move => |p| if (hasDeref(p)) null else p.local,
+        .constant => null,
+    };
+}
+
+const UseCounter = struct {
+    writes: []u32,
+    reads: []u32,
+
+    pub fn use(self: *UseCounter, place: *mir.Place, kind: UseKind) !void {
+        if (kind == .write and place.proj.len == 0) {
+            self.writes[place.local] += 1;
+        } else {
+            // A write of a part counts as a read: the local is not the mark's alone.
+            self.reads[place.local] += 1;
+        }
+    }
+};
+
+/// Whether block `b` only traps, maybe after jumps through empty blocks: what leads to it does not return.
+fn noReturn(blocks: []const mir.Block, b: mir.BlockId) bool {
+    var cur = b;
+    for (0..8) |_| {
+        const block = &blocks[cur];
+        for (block.stmts.items) |stmt| {
+            if (stmt.kind != .nop) return false;
+        }
+        const term = block.term orelse return false;
+        switch (term.kind) {
+            .unreachable_ => return true,
+            .goto => |next| cur = next,
+            else => return false,
+        }
+    }
+    return false;
+}
+
+/// Whether every path from statement `start` of block `b` reaches an end of `local` or a panic without looking at a
+/// mark (`dropIdleMarks`).
+fn idleFrom(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists, queued: []bool, b: mir.BlockId, start: usize, local: LocalId) !bool {
+    const blocks = body.blocks.items;
+    l.queue.items.len = 0;
+    try l.queue.append(alloc, b);
+    var first = true;
+    while (l.queue.pop()) |cur| {
+        const block = &blocks[cur];
+        const from = if (first) start else 0;
+        first = false;
+        var ended = false;
+        for (block.stmts.items[from..]) |*stmt| {
+            if (endOf(stmt) == local) {
+                ended = true;
+                break;
+            }
+            if (stmt.kind != .intrinsic) continue;
+            const x = stmt.kind.intrinsic;
+            switch (x.kind) {
+                .borrow_check => return false,
+                .borrow_mark => if (!isSharedMark(x)) return false,
+                else => {},
+            }
+        }
+        if (ended) continue;
+        const term = block.term orelse return false;
+        if (dropOf(&term) == local) continue;
+        switch (term.kind) {
+            .goto, .switch_ => {},
+            .panic, .unreachable_ => continue,
+            // A call that does not return (`panic_oob`) ends the program's run of this path.
+            .call => |c| if (mir_flow.neverReturns(c.callee) or noReturn(blocks, c.next)) continue else return false,
+            else => return false,
+        }
+        for (body.succs(cur)) |succ| {
+            // A path back to the mark would see it again.
+            if (succ == b) return false;
+            if (queued[succ]) continue;
+            queued[succ] = true;
+            try l.queue.append(alloc, succ);
+        }
+    }
+    return true;
+}
 
 /// Replaces places behind a pointer to a local with places of that local (see the file comment). Needs the successors
 /// of the body (`Body.buildSuccs`).

@@ -1,7 +1,8 @@
 # 참조 계수 쌍을 호출 너머로 지울 조건 (2026-12-26)
 
-상태: [검토]. 성능 계획 2단계 3번(`docs/specs/2026-12-25-perf-next-plan.md`)의 결정 전 검토다. 구현은 아래 "고를 것"을
-사용자가 정한 뒤에 한다.
+상태: [결정] 2를 골랐다(2026-12-26). 성능 계획 2단계 3번(`docs/specs/2026-12-25-perf-next-plan.md`)이다. 2의 앞 두
+단계(지역 목록의 루프와 borrow 인자 기록, 지역 변수 · 매개변수를 거친 쓰기 검사)를 마쳤고 N-56을 닫았다
+(`project_alias_exclusivity.md` '지역 목록의 루프 · 인자 기록' 절). 루프 원소 사본의 `retain` · `drop` 지우기는 다음 일이다.
 
 ## 물음
 
@@ -99,3 +100,11 @@ fn run(steps &[]Func[fn(int) -> int]) -> int:
 권하는 것은 2다. 1의 이득은 재는 오차에 가깝고, 2는 남은 큰 쌍을 지우면서 열린 구멍 하나를 함께 닫는다. 다만 2는 runtime
 검사와 동작을 바꾸므로 사용자가 정한다. 2를 고르면 N-56의 다른 꼴(호출 인자 `go(&xs[0][0], xs)`)도 같은 검사로 닫히는지
 먼저 본다.
+
+## 결과 (2026-12-26)
+
+- `G` 예제는 이제 'Cannot change `G[0]` while a call or a loop up the stack borrows `steps`, which shares its memory,
+  ...'로 panic한다. 값 캡처가 원소를 붙잡지 않아도 건전하다.
+- 호출 인자 꼴(`go(&xs[0][0], xs)`)도 같은 기록으로 닫혔다. 인자가 빌린 원소를 호출 동안 표시하고, 쓰기가 그 표시와
+  견준다. 등록부 '빌림의 열린 구멍'의 N-56 재현 여섯이 모두 panic한다.
+- 원소 쓰기가 많은 벤치(`sort/records`, `heap/heap`)는 느려지지 않았다. 숫자는 `project_alias_exclusivity.md`의 같은 절.

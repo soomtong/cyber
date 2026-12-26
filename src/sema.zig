@@ -1193,6 +1193,12 @@ pub const Sema = struct {
     borrow_mark_fn: *cy.Func = undefined,
     borrow_mark_dyn_fn: *cy.Func = undefined,
     borrow_check_fn: *cy.Func = undefined,
+    /// `@borrow_push` and `@borrow_pop`, for a group of marks that a `_hold` local keeps (`sema_alias.HoldSlot`).
+    borrow_push_fn: *cy.Func = undefined,
+    borrow_pop_fn: *cy.Func = undefined,
+    borrow_next_fn: *cy.Func = undefined,
+    borrow_group_fn: *cy.Func = undefined,
+    borrow_dup_fn: *cy.Func = undefined,
     /// `@borrow_overlap` of two arguments of one call (`sema_alias.checkArgBorrows`).
     borrow_overlap_fn: *cy.Func = undefined,
     /// `@taken_check`, after a call that took the value of a place out (`sema_move.checkTakenEmpty`).

@@ -119,6 +119,27 @@
   runs code, so the borrow cannot be checked while a local keeps it. Compute that operand or the index in a statement
   before this one.'
 
+## 버퍼를 나눠 쓰는 지역 목록 (N-56)
+
+`[]T` 사본은 버퍼를 나눠 쓰는데, 원소가 메모리를 소유하는 목록에서 다른 이름으로 원소를 바꾸면 빌린 쪽이 해제된 메모리를
+읽던 남은 꼴을 닫았다. 모두 0.5.16에도 있던 결함이다. 이제 panic한다.
+
+- 값 캡처 루프(`for xs |x|`)도 도는 동안 원소를 표시한다. 버퍼를 나눠 쓰는 다른 이름(전역 변수, 사본, 값으로 받은
+  인자)으로 도는 중인 목록의 원소를 바꾸면 'Cannot change `G[0]` while a call or a loop up the stack borrows `steps`,
+  ...'로 panic한다. 전에는 캡처가 원소를 붙잡아 동작했다. 바꾸는 것은 루프 뒤로 미루거나 원소의 사본을 돈다.
+- 원소를 빌린 인자(`go(&xs[0][0], xs)`)는 호출 동안 그 원소를 표시한다. 함수가 받은 사본으로 그 원소를 바꾸면 panic하고,
+  다른 원소는 바꿀 수 있다.
+- `&&`로 원소를 받은 함수가 그 안을 빌린 채 다른 사본으로 원소를 바꾸면(`r := &row.*[0]` 뒤의 `v[0] = ...`) panic한다.
+- 호출이나 계산한 키의 맵이 돌려준 slice에 쓰는 것(`id(xs)[0] = v`, `m[key][0] = v`)도 검사한다. 자리는 전처럼 키,
+  인덱스, 값을 계산한 뒤에 찾는다.
+- 안쪽 블록에서 바깥 지역 변수에 담은 빌림(`if c: best = &xs[i][0]`)은 그 변수의 빌림이 끝날 때까지 표시한다. 루프가
+  앞 반복에서 담은 빌림도 다음 반복까지 간다. 그 변수를 복사한 지역 변수(`other := best`)도 표시를 따로 갖는다. 그런
+  변수에 표시를 둘 수 없으면 컴파일 오류다: '`best` would keep a borrow into the elements of a list after this block
+  ends, but the list is checked only while the block runs. Declare a new local in this block for the borrow.'
+- 원소 쓰기의 검사는 표시가 하나도 없을 때 분기 하나로 지나간다(새 명령 `borrow_check`). 아무 코드도 돌지 않는 구간의
+  표시(인라인된 `xs[i].get()`)는 기록하지 않는 검사로 줄인다.
+- 남은 꼴: `str` 지역 변수 키로 맵 안 slice의 원소를 빌린 것(`t := &m[key][0][0]`)은 맵의 바깥만 표시한다(N-226).
+
 ## 옵션과 반복의 캡처
 
 - `if opt |x|`, `while opt |x|`, `for xs |x|`가 `^T`와 함수 값을 복사하지 않고 `x`로 옮긴다. 리스트에 든 클로저를 부르는

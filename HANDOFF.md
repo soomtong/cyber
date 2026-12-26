@@ -103,8 +103,8 @@ Homebrew `soomtong/tap/cyber`). 기록은
 최적화(JIT 앞의 VM 1 ~ 3단계)가 만든 것으로 알려진 버그는 남아 있지 않다. 최적화를 리뷰하다가 찾은 N-211 ~ N-224는 모두
 전부터 있던 것이고, 사용자가 2026-12-25에 남은 것을 다음 세션으로 넘겼다. 다음 순서로 본다.
 
-1. 해제된 메모리를 읽는 것: N-221, N-225와 등록부 '빌림의 열린 구멍' 절의 남은 항목들(N-181, N-174, N-175, N-56,
-   N-54).
+1. 해제된 메모리를 읽는 것: N-221, N-225와 등록부 '빌림의 열린 구멍' 절의 남은 항목들(N-181, N-174, N-175, N-226,
+   N-54). N-56은 2026-12-26에 닫았다.
 2. 조용히 틀리는 것: N-223(평가 순서).
 3. 맞는 프로그램이 panic하거나 거부되는 것: N-220, N-214.
 4. 오류 문구와 세션: N-209(타입 오류 대신 'Internal error'), N-210(다시 선언한 타입이 실패하면 앞 타입이 사라짐).
@@ -151,7 +151,7 @@ Homebrew `soomtong/tap/cyber`). 기록은
     원인은 아직 모른다. `hash`가 없는 키는 새지 않는다. `src/sema_assign.zig` `semaAssignToIndexStmt`의 `op_place`
     분기와 `markMapEntry`부터 본다. `G[k].n += 1`도 샌다.
   - 그다음은 옵션 · choice · 벡터 · 맵 안의 관리형 slice를 빌려 준 `scope` 호출(N-174), borrow를 담은 리터럴을 바로
-    `switch`하거나 도는 것(N-175), 버퍼를 나눠 가진 `[]T` 사본으로 하는 원소 대입(N-56)과 참조가 가리키는 리스트의
+    `switch`하거나 도는 것(N-175), `str` 지역 변수 키의 맵 안 slice 원소 빌림(N-226)과 참조가 가리키는 리스트의
     원소(N-54)에 남은 꼴이다.
   - 닫을 때는 `src/test/memory`에 시험을 넣고(`behavior_test.zig`에 등록), 등록부의 표와 행,
     `docs/releases/unreleased.md`를 고친다.
@@ -279,6 +279,11 @@ borrow 마감은 끝났다. 시험 케이스의 기대값은 `cyber`의 stderr�
 분기에서 나는 오탐이 남았다.
 
 ## 성능 점검 남은 것
+
+- [ ] 루프 원소 사본의 `retain` · `release` 지우기(`project_rc_pairs_across_calls.md` "고를 것" 2의 셋째 단계). 앞 단계인
+  N-56 닫기는 2026-12-26에 끝났다(`project_alias_exclusivity.md` '지역 목록의 루프 · 인자 기록'). 값 캡처 루프가 이제
+  원소를 표시하므로 몸체 안에서 옮기지도 저장하지도 않는 원소 사본의 쌍을 지울 수 있다. 표시 때문에 `call/closure`가
+  7% 느려진 것(원소 4개짜리 루프를 10만 번 시작)을 이 단계가 되찾는다.
 
 결정은 `docs/decisions/project_startup_compile_cost.md`에 있다. `use os` + `print(1)`이 17.8 → 8.6 ms까지 왔다. 아래의
 컴파일 시간과 `memset` 항목은 `docs/specs/2026-12-25-perf-next-plan.md` 3단계에 들어갔다.

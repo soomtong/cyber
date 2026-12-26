@@ -114,6 +114,9 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@isUniqueRef",   zErrFunc(isUniqueRef)},
     .{"@borrow_push",   zErrFunc(borrow_push)},
     .{"@borrow_pop",    zErrFunc(borrow_pop)},
+    .{"@borrow_next",   zErrFunc(borrow_next)},
+    .{"@borrow_group",  zErrFunc(borrow_group)},
+    .{"@borrow_dup",    zErrFunc(borrow_dup)},
     .{"@dyn_size",      zErrFunc(dyn_size)},
     .{"@borrow_check",  zErrFunc(borrow_check)},
     .{"@borrow_overlap", zErrFunc(borrow_overlap)},
@@ -1463,7 +1466,7 @@ fn borrowOverlap(m: cy.thread.BorrowMark, addr: usize, size: usize) bool {
 /// Whether a map of the thread is looking for an entry with a `hash` or `==` of the program. During such a search the
 /// map holds a mark of size 0 (`core.cy` `@mark_map_scan`).
 fn mapScans(t: *cy.Thread) bool {
-    for (t.borrow_marks.items) |m| {
+    for (t.borrowMarks()) |m| {
         if (m.size == 0) return true;
     }
     return false;
@@ -1472,21 +1475,22 @@ fn mapScans(t: *cy.Thread) bool {
 /// Panics for a borrow of `what` that cannot be with the mark `m`.
 fn borrowConflict(t: *cy.Thread, m: *const cy.thread.BorrowMark, ex: bool, what: []const u8) C.Ret {
     @branchHint(.cold);
-    const same = std.mem.eql(u8, what, m.what);
+    const m_what = m.what();
+    const same = std.mem.eql(u8, what, m_what);
     if (ex) {
         if (m.local) {
             if (same) return t.ret_panic_fmt("Cannot borrow `{}` exclusively while a local borrows it. Borrow it after the last use of that local.", &.{v(what)});
-            return t.ret_panic_fmt("Cannot borrow `{}` exclusively while a local borrows `{}`, which shares its memory. Borrow it after the last use of that local.", &.{v(what), v(m.what)});
+            return t.ret_panic_fmt("Cannot borrow `{}` exclusively while a local borrows `{}`, which shares its memory. Borrow it after the last use of that local.", &.{v(what), v(m_what)});
         }
         if (same) return t.ret_panic_fmt("Cannot borrow `{}` exclusively while a call or a loop up the stack borrows it. Read what that one needs into a local first.", &.{v(what)});
-        return t.ret_panic_fmt("Cannot borrow `{}` exclusively while a call or a loop up the stack borrows `{}`, which shares its memory. Read what that one needs into a local first.", &.{v(what), v(m.what)});
+        return t.ret_panic_fmt("Cannot borrow `{}` exclusively while a call or a loop up the stack borrows `{}`, which shares its memory. Read what that one needs into a local first.", &.{v(what), v(m_what)});
     }
     if (m.local) {
         if (same) return t.ret_panic_fmt("Cannot borrow `{}` while a local borrows it exclusively.", &.{v(what)});
-        return t.ret_panic_fmt("Cannot borrow `{}` while a local borrows `{}` exclusively, which shares its memory.", &.{v(what), v(m.what)});
+        return t.ret_panic_fmt("Cannot borrow `{}` while a local borrows `{}` exclusively, which shares its memory.", &.{v(what), v(m_what)});
     }
     if (same) return t.ret_panic_fmt("Cannot borrow `{}` while a call or a loop up the stack borrows it exclusively.", &.{v(what)});
-    return t.ret_panic_fmt("Cannot borrow `{}` while a call or a loop up the stack borrows `{}` exclusively, which shares its memory.", &.{v(what), v(m.what)});
+    return t.ret_panic_fmt("Cannot borrow `{}` while a call or a loop up the stack borrows `{}` exclusively, which shares its memory.", &.{v(what), v(m_what)});
 }
 
 /// Records that a call, a loop or a local borrows the place at `addr`, reached through a global or a reference. An
@@ -1497,16 +1501,18 @@ pub fn borrowMark(t: *cy.Thread, addr: usize, size: usize, flags: cy.mir.MarkFla
     const entry = flags.entry;
     // A mark for the lookup of an entry (`m[k]`) is recorded but not checked against the other marks. The statement
     // did no such check before the mark was added (N-142, where the `hash` of a key changes the map).
-    for (if (entry or flags.unchecked or size == 0) t.borrow_marks.items[0..0] else t.borrow_marks.items) |m| {
+    const marks = t.borrowMarks();
+    for (if (entry or flags.unchecked or size == 0) marks[0..0] else marks) |m| {
         if (!ex and !m.ex) continue;
         if (!borrowOverlap(m, addr, size)) continue;
         if (m.entry and !mapScans(t)) continue;
         _ = borrowConflict(t, &m, ex, what);
         return null;
     }
-    const id = t.next_borrow_mark;
-    t.next_borrow_mark += 1;
-    try t.borrow_marks.append(t.alloc, .{ .id = id, .addr = addr, .size = size, .ex = ex, .local = flags.local, .entry = entry, .what = what });
+    if (flags.check_only) return -1;
+    const id = t.c.next_mark;
+    t.c.next_mark += 1;
+    try t.pushBorrowMark(.{ .id = id, .addr = addr, .size = size, .ex = ex, .local = flags.local, .entry = entry, .what_ptr = what.ptr, .what_len = what.len });
     return id;
 }
 
@@ -1530,14 +1536,69 @@ pub fn borrow_pop(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
+pub fn borrow_next(t: *cy.Thread) anyerror!C.Ret {
+    const ret = t.ret(i64);
+    ret.* = t.c.next_mark;
+    return C.RetOk;
+}
+
+/// The id of the group of the marks that were pushed since the next id was `first` (`borrow_next`): the last id, and
+/// in the top byte how many came before it. 0 when there are none.
+pub fn borrow_group(t: *cy.Thread) anyerror!C.Ret {
+    const ret = t.ret(i64);
+    const first = t.param(i64);
+    const last = t.c.next_mark - 1;
+    if (last < first) {
+        ret.* = 0;
+    } else {
+        // The count sits in the top byte, below the sign bit.
+        if (last - first > 0x7f) return t.ret_panic("Too many borrow marks in one group.");
+        ret.* = last | ((last - first) << 56);
+    }
+    return C.RetOk;
+}
+
+/// Pushes a copy of each mark of `id` (a mark or a group, `borrowEnd`) that is still there, as a mark of a local.
+pub fn borrow_dup(t: *cy.Thread) anyerror!C.Ret {
+    _ = t.ret(void);
+    const id = t.param(i64);
+    if (id == 0) return C.RetOk;
+    const last = id & ((1 << 56) - 1);
+    const first = last - (id >> 56);
+    const n = t.borrowMarks().len;
+    for (0..n) |k| {
+        var m = t.borrowMarks()[k];
+        if (m.id < first or m.id > last) continue;
+        m.id = t.c.next_mark;
+        t.c.next_mark += 1;
+        m.local = true;
+        try t.pushBorrowMark(m);
+    }
+    return C.RetOk;
+}
+
 /// Ends the borrow with the mark `id`.
 pub fn borrowEnd(t: *cy.Thread, id: i64) void {
-    var i = t.borrow_marks.items.len;
+    if (id == 0) return;
+    if (id >> 56 != 0) {
+        // The group of a `_hold` local (`sema_alias.HoldSlot`): the last id, and how many marks came before it.
+        const last = id & ((1 << 56) - 1);
+        const first = last - (id >> 56);
+        var k = t.borrowMarks().len;
+        while (k > 0) {
+            k -= 1;
+            const m_id = t.borrowMarks()[k].id;
+            if (m_id >= first and m_id <= last) t.removeBorrowMark(k);
+        }
+        return;
+    }
+    const marks = t.borrowMarks();
+    var i = marks.len;
     // The newest mark is usually the last.
     while (i > 0) {
         i -= 1;
-        if (t.borrow_marks.items[i].id == id) {
-            _ = t.borrow_marks.orderedRemove(i);
+        if (marks[i].id == id) {
+            t.removeBorrowMark(i);
             break;
         }
     }
@@ -1572,19 +1633,25 @@ pub fn borrow_check(t: *cy.Thread) anyerror!C.Ret {
     const size: usize = @truncate(@as(u64, @bitCast(t.param(i64))));
     const str = t.param(cy.heap.Str);
     const what = borrowWhat(t, &str);
-    for (t.borrow_marks.items) |m| {
+    return borrowCheck(t, addr, size, what);
+}
+
+/// `borrow_check`, also for `BORROW_CHECK` of `vm.c`.
+pub fn borrowCheck(t: *cy.Thread, addr: usize, size: usize, what: []const u8) C.Ret {
+    for (t.borrowMarks()) |m| {
         if (!borrowOverlap(m, addr, size)) continue;
         if (m.entry and !mapScans(t)) continue;
+        const m_what = m.what();
         if (m.local) {
-            if (std.mem.eql(u8, what, m.what)) {
+            if (std.mem.eql(u8, what, m_what)) {
                 return t.ret_panic_fmt("Cannot change `{}` while a local borrows it, because the borrow would point to freed memory. Change it after the last use of that local.", &.{v(what)});
             }
-            return t.ret_panic_fmt("Cannot change `{}` while a local borrows `{}`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.", &.{v(what), v(m.what)});
+            return t.ret_panic_fmt("Cannot change `{}` while a local borrows `{}`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.", &.{v(what), v(m_what)});
         }
-        if (std.mem.eql(u8, what, m.what)) {
+        if (std.mem.eql(u8, what, m_what)) {
             return t.ret_panic_fmt("Cannot change `{}` while a call or a loop up the stack borrows it, because the borrow would point to freed memory. Change it after that call or loop ends.", &.{v(what)});
         }
-        return t.ret_panic_fmt("Cannot change `{}` while a call or a loop up the stack borrows `{}`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.", &.{v(what), v(m.what)});
+        return t.ret_panic_fmt("Cannot change `{}` while a call or a loop up the stack borrows `{}`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.", &.{v(what), v(m_what)});
     }
     return C.RetOk;
 }

@@ -466,10 +466,10 @@ pub fn localDecl(c: *cy.Chunk, node: *ast.VarDecl) !void {
         svar.undef_init = true;
         try c.moved_sites.put(c.alloc, @intCast(var_idx), node.right);
     }
-
     if (cy.Trace) {
         try sema_stmt.check_locals(c, var_start, @ptrCast(node));
     }
+    if (node.name.type() != .void_lit) try cy.sema_alias.requestHoldSlot(c, @intCast(var_idx));
 }
 
 fn isUndefLit(node: *ast.Node) bool {

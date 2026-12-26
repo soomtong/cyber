@@ -298,6 +298,7 @@ typedef enum {
     CodeBORROW_MARK,
     CodeBORROW_MARK_DYN,
     CodeBORROW_END,
+    CodeBORROW_CHECK,
     CodeNOP32,
     CodeNOPS,
     CodeTRAP,
@@ -868,6 +869,18 @@ typedef struct ZHeap {
     Heap c;
 } ZHeap;
 
+// A borrowed place (`thread.zig` `BorrowMark`).
+typedef struct BorrowMark {
+    i64 id;
+    size_t addr;
+    size_t size;
+    const u8* what_ptr;
+    size_t what_len;
+    bool ex;
+    bool local;
+    bool entry;
+} BorrowMark;
+
 typedef struct Thread {
     size_t id;
     ZVM* vm;
@@ -929,6 +942,14 @@ typedef struct Thread {
     u32 host_depth;
     // The root context started a fiber (`Fiber.has_started`).
     bool root_has_started;
+
+    // The places that calls, loops and locals up the stack borrow (`thread.zig` `ThreadC.marks`). `BORROW_MARK` pushes
+    // a shared mark itself when `marks_ex` is 0 and there is room. `BORROW_END` pops the last one.
+    BorrowMark* marks;
+    u32 marks_len;
+    u32 marks_cap;
+    u32 marks_ex;
+    i64 next_mark;
 } Thread;
 
 typedef struct ZThread {
@@ -1032,7 +1053,10 @@ HeapObjectResult zAllocPoolObject(ZThread* t, TypeId id);
 // Returns the id of the mark, or 0 after a panic.
 i64 zBorrowMark(ZThread* t, u64 addr, u64 size, u16 flags, u8* what, size_t what_len);
 i64 zBorrowMarkDyn(ZThread* t, HeapObject* obj, u8* what, size_t what_len);
+size_t zDynSize(ZThread* t, HeapObject* obj);
 void zBorrowEnd(ZThread* t, i64 id);
+// Returns false after a panic.
+bool zBorrowCheck(ZThread* t, u64 addr, u64 size, u8* what, size_t what_len);
 HeapObjectResult zAllocBigObject(ZThread* t, TypeId id, size_t size);
 ValueResult zAllocClosure(ZThread* t, Value* fp, Inst* func_pc, TypeId ptr_t, Inst* captures, u16 ncaptures, bool stack_func);
 ValueResult zAllocFuncUnion(ZThread* t, TypeId id, Value func_ptr);

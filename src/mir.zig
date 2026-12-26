@@ -270,6 +270,9 @@ pub const Intrinsic = enum(u8) {
     borrow_mark_dyn,
     /// `@borrow_pop(id)`.
     borrow_end,
+    /// `@borrow_check(addr, size, what)`: panics when the place overlaps a mark. The operands are the address and the
+    /// size. `text` is `what`.
+    borrow_check,
     /// `s.len()` of the string behind the pointer: an `int`.
     str_len,
     /// `s[i]` of the string behind the pointer: a `byte`. It panics with 'Out of bounds.' as the host function does.
@@ -285,7 +288,10 @@ pub const MarkFlags = packed struct(u16) {
     entry: bool,
     /// Not checked against the marks that are there.
     unchecked: bool = false,
-    pad: u12 = 0,
+    /// Only checked against the exclusive marks that are there, and not recorded (`mir_opt.dropIdleMarks`). The id is
+    /// not a mark's.
+    check_only: bool = false,
+    pad: u11 = 0,
 };
 
 pub const SwitchCase = struct {

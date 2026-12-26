@@ -7598,6 +7598,11 @@ fn @call(func funcptr_t[%Sig], args &FnTuple[Sig]) -> Sig.ret()
 -- project_alias_exclusivity.md`). The compiler adds the calls.
 #[bind] fn @borrow_push(addr int, size int, ex bool, local bool, what str, entry bool, unchecked bool) -> int
 #[bind] fn @borrow_pop(id int)
+-- The id that the next mark gets, and the group of the marks from `first` on (`sema_alias.HoldSlot`).
+#[bind] fn @borrow_next() -> int
+#[bind] fn @borrow_group(first int) -> int
+-- Pushes a copy of the marks of `id`, a mark or a group, for a local that copies the borrow.
+#[bind] fn @borrow_dup(id int)
 #[bind] fn @dyn_size(obj int) -> int
 #[bind] fn @borrow_check(addr int, size int, what str)
 #[bind] fn @borrow_overlap(addr int, size int, addr2 int, size2 int, ex str, other str)

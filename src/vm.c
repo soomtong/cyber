@@ -756,6 +756,7 @@ ResultCode execBytecode(ZThread* t) {
         JENTRY(BORROW_MARK),
         JENTRY(BORROW_MARK_DYN),
         JENTRY(BORROW_END),
+        JENTRY(BORROW_CHECK),
         JENTRY(NOP32),
         JENTRY(NOPS),
         JENTRY(TRAP),
@@ -1136,6 +1137,31 @@ beginSwitch:
     }
     CASE(BORROW_MARK): {
         u64 what = READ_U64(5);
+        u16 flags = pc[4];
+        // A mark that is only checked (`mir.MarkFlags.check_only`) has nothing to check without an exclusive mark.
+        if (LIKELY((flags & 16) != 0 && t->c.marks_ex == 0)) {
+            stack[pc[1]] = 0;
+            pc += 9;
+            NEXT();
+        }
+        // A shared mark can only conflict with an exclusive one.
+        if (LIKELY((flags & 1) == 0 && t->c.marks_ex == 0 && t->c.marks_len < t->c.marks_cap)) {
+            BorrowMark* m = &t->c.marks[t->c.marks_len];
+            t->c.marks_len += 1;
+            i64 id = t->c.next_mark;
+            t->c.next_mark += 1;
+            m->id = id;
+            m->addr = (size_t)stack[pc[2]];
+            m->size = (size_t)stack[pc[3]];
+            m->what_ptr = (const u8*)(size_t)(what & 0xffffffffffff);
+            m->what_len = what >> 48;
+            m->ex = false;
+            m->local = (flags & 2) != 0;
+            m->entry = (flags & 4) != 0;
+            stack[pc[1]] = BITCAST(u64, id);
+            pc += 9;
+            NEXT();
+        }
         i64 id = zBorrowMark(t, stack[pc[2]], stack[pc[3]], pc[4], (u8*)(size_t)(what & 0xffffffffffff), what >> 48);
         if (UNLIKELY(id == 0)) {
             RETURN(RES_PANIC);
@@ -1146,6 +1172,26 @@ beginSwitch:
     }
     CASE(BORROW_MARK_DYN): {
         u64 what = READ_U64(3);
+        // A shared mark, as in BORROW_MARK.
+        if (LIKELY(t->c.marks_ex == 0 && t->c.marks_len < t->c.marks_cap)) {
+            HeapObject* obj = (HeapObject*)(size_t)stack[pc[2]];
+            size_t size = zDynSize(t, obj);
+            BorrowMark* m = &t->c.marks[t->c.marks_len];
+            t->c.marks_len += 1;
+            i64 id = t->c.next_mark;
+            t->c.next_mark += 1;
+            m->id = id;
+            m->addr = (size_t)obj;
+            m->size = size;
+            m->what_ptr = (const u8*)(size_t)(what & 0xffffffffffff);
+            m->what_len = what >> 48;
+            m->ex = false;
+            m->local = false;
+            m->entry = false;
+            stack[pc[1]] = BITCAST(u64, id);
+            pc += 7;
+            NEXT();
+        }
         i64 id = zBorrowMarkDyn(t, (HeapObject*)(size_t)stack[pc[2]], (u8*)(size_t)(what & 0xffffffffffff), what >> 48);
         if (UNLIKELY(id == 0)) {
             RETURN(RES_PANIC);
@@ -1155,8 +1201,25 @@ beginSwitch:
         NEXT();
     }
     CASE(BORROW_END): {
-        zBorrowEnd(t, VALUE_AS_INTEGER(stack[pc[1]]));
+        i64 id = VALUE_AS_INTEGER(stack[pc[1]]);
+        u32 len = t->c.marks_len;
+        if (LIKELY(len > 0 && t->c.marks[len - 1].id == id)) {
+            if (t->c.marks[len - 1].ex) t->c.marks_ex -= 1;
+            t->c.marks_len = len - 1;
+        } else if (id != 0) {
+            zBorrowEnd(t, id);
+        }
         pc += 2;
+        NEXT();
+    }
+    CASE(BORROW_CHECK): {
+        if (UNLIKELY(t->c.marks_len != 0)) {
+            u64 what = READ_U64(3);
+            if (!zBorrowCheck(t, stack[pc[1]], stack[pc[2]], (u8*)(size_t)(what & 0xffffffffffff), what >> 48)) {
+                RETURN(RES_PANIC);
+            }
+        }
+        pc += 7;
         NEXT();
     }
     CASE(DTOR_STR): {

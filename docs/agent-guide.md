@@ -128,6 +128,7 @@ Syntax that "Write this, not that" does not cover. A line that starts with Pytho
 - Declaring the same name with `:=` again in the same block is an error.
 - Parameters of the same type are grouped: `fn f(a, b int, s str) -> int:`.
 - In `for xs |x|:`, `x` is a copy: `x.field = v` is a compile error. To change the elements in place write `for xs |&&x|: x.field = v` (`x.* += 1` for numbers). There `xs` must be a variable or a field path, not a call or a global.
+- While a `for` loop runs over a list of strings, lists or objects, replacing one of its elements through another name that shares the buffer (`ys := xs`, a global, a parameter) panics: 'Cannot change `ys[0]` while a call or a loop up the stack borrows `xs`, ...'. Collect the changes and apply them after the loop.
 - `for x in ['a', 'b']:` becomes `for {'a', 'b'} |x|:`.
 - `for 0..n |i|:` excludes the end. `0..=n` includes the end. `n..>0` counts down.
 - Interpolation takes expressions: `'%{a + b}'`.

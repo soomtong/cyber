@@ -234,6 +234,14 @@ pub const Chunk = struct {
     alias_pending: std.ArrayList(cy.sema_alias.AliasPending) = .empty,
     /// The locals that hold the borrows that `alias_holds` mark.
     alias_holders: std.ArrayList(cy.sema_alias.AliasHolder) = .empty,
+    /// The `_hold` locals of the locals that a later block can give a borrow into the elements of a managed slice
+    /// (`sema_alias.HoldSlot`).
+    alias_hold_slots: std.ArrayList(cy.sema_alias.HoldSlot) = .empty,
+    /// The locals of the statement being analyzed that get a `_hold` local when it ends.
+    alias_slot_requests: std.ArrayList(cy.sema.LocalId) = .empty,
+    /// The marks of borrows into the elements of managed slices, with the local that keeps each borrow
+    /// (`sema_alias.SliceMarks`).
+    alias_slice_marks: std.ArrayList(cy.sema_alias.SliceMarks) = .empty,
     /// The borrows of places behind a reference, and of places in the elements of a managed slice
     /// (`sema_alias.CreatedBorrow.slice`), that the statement being analyzed wrote (`&p`).
     alias_created: std.ArrayList(cy.sema_alias.CreatedBorrow) = .empty,
@@ -650,6 +658,9 @@ pub const Chunk = struct {
         self.alias_pending.deinit(self.alloc);
         self.alias_kept_temps.deinit(self.alloc);
         self.alias_holders.deinit(self.alloc);
+        self.alias_hold_slots.deinit(self.alloc);
+        self.alias_slot_requests.deinit(self.alloc);
+        self.alias_slice_marks.deinit(self.alloc);
         self.alias_created.deinit(self.alloc);
         self.alias_ptr_subst.deinit(self.alloc);
         self.alias_temp_src.deinit(self.alloc);

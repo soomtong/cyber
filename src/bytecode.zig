@@ -607,6 +607,9 @@ pub fn write_inst(vm: *cy.VM, w: *std.Io.Writer, code: OpCode, chunk_id: ?usize,
         .borrow_end => {
             try w.print("%{}", .{pc[1].val});
         },
+        .borrow_check => {
+            try w.print("%{}..+%{}", .{pc[1].val, pc[2].val});
+        },
         .dtor_str => {
             const reg = @as(*const align(1) u16, @ptrCast(pc + 1)).*;
             try w.print("destruct [%{}]", .{reg});
@@ -1220,6 +1223,7 @@ pub fn getInstLenAt(pc: [*]const Inst) u8 {
         },
         .and_64,
         .borrow_mark_dyn,
+        .borrow_check,
         .const_str => {
             return 7;
         },
@@ -1490,6 +1494,7 @@ pub const OpCode = enum(u8) {
     /// The same for a trait object, whose header gives the size: the object, the text of the place (4 words).
     borrow_mark_dyn = vmc.CodeBORROW_MARK_DYN,
     borrow_end = vmc.CodeBORROW_END,
+    borrow_check = vmc.CodeBORROW_CHECK,
     /// `const_64` for the address of a global that holds heap values: panics in a spawned thread.
     /// [dst] [address u64] [*cy.Sym u48]
     global_addr = vmc.CodeGLOBAL_ADDR,
@@ -1509,7 +1514,7 @@ pub const OpCode = enum(u8) {
 };
 
 test "bytecode internals." {
-    try t.eq(211, std.enums.values(OpCode).len);
+    try t.eq(212, std.enums.values(OpCode).len);
     try t.eq(@sizeOf(Inst), 2);
     try t.eq(@sizeOf(DebugSym), 16);
 }

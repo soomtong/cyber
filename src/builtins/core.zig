@@ -1648,26 +1648,31 @@ pub fn borrow_check_reorder(t: *cy.Thread) anyerror!C.Ret {
     const str = t.param(cy.heap.Str);
     const elem_id: cy.TypeId = @intCast(t.param(i64));
     const what = borrowWhat(t, &str);
-    const within_ok = !holdsPayloadInPlace(t.heap.getType(elem_id), 0);
+    const within_ok = !holdsPayloadInPlace(t.heap.sema, t.heap.getType(elem_id), 0);
     return borrowCheck2(t, addr, size, what, within_ok);
 }
 
-/// Whether a value of `type_` holds a payload of a case in place: a choice, an option, a result or a C union, also as a
-/// field of a struct or an element of a fixed-size array. The fields of a struct of a builtin module (the `buf` of a
-/// `Slice`) are not borrowed by a program.
-fn holdsPayloadInPlace(type_: *cy.Type, depth: u32) bool {
+/// Whether a value of `type_` holds a payload of a case in place: a choice, an option, a result, a C union, a trait
+/// value or a partial vector, also as a field of a struct or an element of a fixed-size array. A kind that is not known
+/// to hold none counts as holding one. `str` and `Slice` are left out: their option field (`buf`) is not borrowed by a
+/// program, and the elements of a `Slice` are behind a pointer.
+fn holdsPayloadInPlace(s: *cy.Sema, type_: *cy.Type, depth: u32) bool {
     if (depth > 64) return true;
     switch (type_.kind()) {
-        .choice, .option, .result, .c_union => return true,
+        .choice, .option, .result, .c_union, .dyn_trait => return true,
         .struct_t => {
-            if (type_.sym().head.getRootChunk().is_builtin) return false;
+            if (type_ == s.str_t or type_.isInstanceOf(s.slice_tmpl)) return false;
             for (type_.cast(.struct_t).fields()) |f| {
-                if (holdsPayloadInPlace(f.type, depth + 1)) return true;
+                if (holdsPayloadInPlace(s, f.type, depth + 1)) return true;
             }
             return false;
         },
-        .vector => return holdsPayloadInPlace(type_.cast(.vector).elem_t, depth + 1),
-        else => return false,
+        .vector => return holdsPayloadInPlace(s, type_.cast(.vector).elem_t, depth + 1),
+        // Which elements are alive depends on the length in the slot.
+        .partial_vector => return true,
+        .null, .bool, .int, .raw, .float, .enum_t, .func_ptr, .func, .func_sym, .pointer, .borrow, .ex_borrow,
+        .ref_trait, .borrow_trait, .eval_ref, .eval_int, .void, .never => return false,
+        .generic_trait, .bare, .generic, .generic_vector, .c_variadic => return true,
     }
 }
 

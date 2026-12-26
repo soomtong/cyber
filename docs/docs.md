@@ -2046,7 +2046,8 @@ _ = xs.pop()     -- `xs` sees the first two elements of the buffer of `all`
 t := &xs[0][0]
 all.reverse()    --> panic: Cannot change `the order of the elements` while a local borrows `xs[0][0]`, ...
 ```
-When the element type holds a payload in place (an `enum` with payloads, an option or a result, also as a field), a
+When the element type holds a payload in place (an `enum` with payloads, an option, a result or a trait value, also as
+a field, as in `Pair[str, C]`), a
 reorder panics while any borrow holds its elements: a borrow capture such as `switch xs[0]: case .s |&x|` points into the
 payload of a slot, and another case could move into the slot.
 A call that borrows one element marks only that element, so a method of an element that sorts its own list

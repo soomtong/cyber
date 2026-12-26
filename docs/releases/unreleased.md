@@ -283,6 +283,16 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
   글자 뒤의 피부색 수식자는 0, 1칸 글자 뒤의 VS16(U+FE0F)은 그 글자를 2로 넓힌다.
   표가 한글 칸에서 어긋나지 않는다. 데이터는 Unicode 18.0.0이고, 표는 `src/tools/gen_term_width.cy`가 만든다.
 
+## 도메인 예제가 찾은 마찰
+
+- newtype과 다른 tuple을 `const`로 만들 수 있다. 홀로(`const Dime = Cents{10}`), 표의 필드와 원소로, 줄여 쓴 `{10}`으로,
+  옵션 필드(`c ?Cents`의 `c: {10}`)로 된다. 전에는 'This compile-time expression is not supported: `init_expr`.'(`{10}`은
+  `init_lit`)였다. 필드 수가 틀리면(`Cents{}` 포함) 실행 시간과 같은 'Expected 1 arguments, found 0.', 다른 모듈의 private
+  필드면 'Cannot access the private field `0` ...'이다. 필드 이름이 있는 구조체를 위치로 만들면(`const A = Pt{1, 2}`)
+  'Expected an initializer with fields.'다. `@init_sequence`를 가진 타입의 리터럴은 실행 시간처럼 그 함수가 먼저이고, 컴파일
+  타임에는 아직 'Cannot make a `L` from this initializer at compile time.'이다(전에는 'TODO'나 FormatError).
+- 컴파일 타임의 고정 배열이 원소를 먼저 평가하고 배열을 만든다. 원소 하나가 오류이면 전에는 만들던 배열이 남았다.
+
 ## 동작이 조금 바뀐 것
 
 - 슬라이스가 커질 때 원소를 복사하지 않고 옮기므로, 복사할 수 있는 원소 타입의 `@deinit`이 그만큼 덜 돈다. 전에는 커질

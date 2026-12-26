@@ -377,6 +377,22 @@ for Fields |f|:
 Fields[0].name = 'x'  --> error: Cannot assign to a part of the constant `Fields`. ...
 ```
 
+A newtype and other tuples can be constants too, including in a table. The short `{...}` form takes the type of the field, also when the field is an option:
+```cy
+type Cents(int)
+
+type Coin:
+    name str
+    cents Cents
+
+const Dime = Cents{10}
+const Coins = [2]Coin{
+    {name: 'quarter', cents: Cents{25}},
+    {name: 'nickel', cents: {5}},
+}
+```
+A struct with named fields takes them by name here too: `const A = Pt{1, 2}` is 'Expected an initializer with fields.' A type whose literal runs its `@init_sequence` cannot be made at compile time yet: 'Cannot make a `L` from this initializer at compile time.'
+
 A choice value can be a constant too, alone or as a field or an element. A `cunion` value cannot: 'A `cunion` value cannot be made at compile time.'
 ```cy
 type Shape enum:

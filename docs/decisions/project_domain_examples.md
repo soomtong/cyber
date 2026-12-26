@@ -76,10 +76,10 @@ PR 19(`project_example_friction_std.md`)는 병합했다. `records/library`의 `
 
 ## 마찰 (언어 · std 세션에 넘김)
 
-- `const` 안에 newtype을 쓸 수 없다. `const One = Cents{5}`와 표의 `c: Cents{5}`는 'This compile-time expression is not
-  supported: `init_expr`.'이고, `{5}`로 줄여 쓰면 `init_lit`이다. 그래서 `tax`의 세율 표와 `change`의 화폐 표는 `int`로
-  두고 꺼낼 때 감싼다. 문구가 내부 이름을 그대로 내고, 표 안의 식이면 오류 뒤에 Debug 빌드가 누수를 알린다
-  (`cte.initVector`가 만들던 배열).
+- (2026-12-26 고침) `const` 안에 newtype을 쓸 수 없었다. `const One = Cents{5}`와 표의 `c: Cents{5}`는 'This
+  compile-time expression is not supported: `init_expr`.', `{5}`는 `init_lit`이었다. `cte.evalInitTuple`이 tuple을 만들고,
+  고정 배열은 원소를 먼저 평가해 오류 뒤에 배열이 남지 않는다. `tax`의 세율 표와 `change`의 화폐 표가 이제 `Rate` ·
+  `Cents`를 담는다.
 - payload에 `str` · 슬라이스나 그것을 가진 구조체가 있는 choice는 `spawn`의 결과가 되지 못한다('Expected sendable: `A`.
   ...'). `int` payload는 되고, 같은 값을 구조체나 옵션에 담으면 된다. 도메인
   값을 choice로 쓰면 스레드에서 돌려줄 수 없다. 네트워크 예제는 어차피 기다리는 일이라 fiber로 옮겼지만, CPU 일에는

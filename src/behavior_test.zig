@@ -1338,6 +1338,13 @@ fn test_types(run: *Runner) void {
     run.case("types/type_embedding_nested.cy");
     run.case("types/type_embedding_ref.cy");
     run.case("types/newtype.cy");
+    run.case("types/newtype_const.cy");
+    run.case("types/newtype_const_count_error.cy");
+    run.case("types/newtype_const_elem_error.cy");
+    run.case("types/newtype_const_empty_error.cy");
+    run.case("types/newtype_const_init_sequence_error.cy");
+    run.case("types/const_record_positional_error.cy");
+    run.case("types/const_record_positional_lit_error.cy");
     run.case("types/newtype_ops_declared_error.cy");
     run.case("types/newtype_ops_eq_error.cy");
     run.case("types/newtype_ops_fields_error.cy");
@@ -1398,6 +1405,8 @@ fn test_modules(run: *Runner) void {
         run.case("modules/newtype_import.cy");
         run.case("modules/newtype_private_field_error.cy");
         run.case("modules/newtype_private_init_error.cy");
+        run.case("modules/newtype_private_const_error.cy");
+        run.case("modules/newtype_private_const_lit_error.cy");
         run.case("modules/private_field_assign_error.cy");
         run.case("modules/private_field_borrow_error.cy");
         run.case("modules/private_type_error.cy");

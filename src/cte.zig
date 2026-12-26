@@ -2002,19 +2002,62 @@ pub fn evalInitStruct(c: *cy.Chunk, struct_t: *cy.types.Struct, init_lit: *ast.I
     return Expr.initValue2(@ptrCast(struct_t), Value.initPtr(new));
 }
 
+fn reportInitUnsupported(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) anyerror!Expr {
+    const type_name = try c.sema.allocTypeName(type_);
+    defer c.alloc.free(type_name);
+    return c.reportErrorFmt("Cannot make a `{}` from this initializer at compile time.", &.{v(type_name)}, node);
+}
+
+/// Mimics `sema_init.semaTupleInit`: `T{a, b}` of a tuple type, such as the newtype `Cents{5}`.
+fn evalInitTuple(c: *cy.Chunk, struct_t: *cy.types.Struct, init_lit: *ast.InitLit) !Expr {
+    const node: *ast.Node = @ptrCast(init_lit);
+    try sema_type.ensure_resolved_type(c, &struct_t.base, node);
+
+    const fields = struct_t.fields();
+    if (init_lit.args.len != fields.len) {
+        return c.reportErrorFmt("Expected {} arguments, found {}.", &.{v(fields.len), v(init_lit.args.len)}, node);
+    }
+
+    const arg_start = c.valueStack.items.len;
+    defer {
+        for (c.valueStack.items[arg_start..], 0..) |arg, i| {
+            c.heap.destructValue2(fields[i].type, arg);
+        }
+        c.valueStack.items.len = arg_start;
+    }
+    for (fields, 0..) |field, i| {
+        // A positional value initializes the field as `T{name: ...}` does, so a `-` field is private here too.
+        try cy.module.check_sym_visible(c, @ptrCast(field.sym), init_lit.args.ptr[i]);
+        const arg = try evalCheck(c, init_lit.args.ptr[i], field.type);
+        c.valueStack.append(c.alloc, arg.value) catch |err| {
+            c.heap.destructValue(arg);
+            return err;
+        };
+    }
+
+    const new = try c.heap.new_object_undef(struct_t.base.id(), struct_t.size);
+    const dst = new.object.getBytePtr();
+    for (fields, 0..) |field, i| {
+        try c.heap.copyValueTo2(field.type, dst + field.offset, c.valueStack.items[arg_start + i]);
+    }
+    return Expr.initValue2(@ptrCast(struct_t), Value.initPtr(new));
+}
+
 pub fn initPartialVector(c: *cy.Chunk, vector_t: *cy.types.PartialVector, init_n: *ast.InitLit) !Expr {
     const nargs = init_n.args.len;
     if (nargs > vector_t.n) {
         return c.reportErrorFmt("Expected at most `{}` elements, found `{}`.", &.{v(vector_t.n), v(nargs)}, @ptrCast(init_n));
     }
 
+    // The elements are evaluated before the vector is made, so an element that fails leaves nothing behind.
+    const arg_start = try evalElems(c, vector_t.elem_t, init_n);
+    defer dropElems(c, vector_t.elem_t, arg_start);
+
     const arr = try c.heap.new_object_undef(vector_t.base.id(), vector_t.size);
     arr.object.firstValue = Value.initInt(@intCast(nargs));
     const dst: [*]u8 = arr.object.getBytePtr() + 8;
-    for (init_n.args.slice(), 0..) |arg, i| {
-        const res = try evalCheck(c, arg, vector_t.elem_t);
-        defer c.heap.destructValue(res);
-        try c.heap.copyValueTo2(vector_t.elem_t, dst + vector_t.elem_t.size() * i, res.value);
+    for (c.valueStack.items[arg_start..], 0..) |elem, i| {
+        try c.heap.copyValueTo2(vector_t.elem_t, dst + vector_t.elem_t.size() * i, elem);
     }
 
     return Expr.initValue2(&vector_t.base, Value.initPtr(arr));
@@ -2040,15 +2083,38 @@ pub fn initVector(c: *cy.Chunk, vector_t: *cy.types.Vector, init_n: *ast.InitLit
         return c.reportErrorFmt("Expected `{}` elements, found `{}`.", &.{v(vector_t.n), v(nargs)}, @ptrCast(init_n));
     }
 
+    // The elements are evaluated before the vector is made, so an element that fails leaves nothing behind.
+    const arg_start = try evalElems(c, vector_t.elem_t, init_n);
+    defer dropElems(c, vector_t.elem_t, arg_start);
+
     const arr = try c.heap.new_object_undef(vector_t.base.id(), vector_t.size);
     const dst: [*]u8 = @ptrCast(arr);
-    for (init_n.args.slice(), 0..) |arg, i| {
-        const res = try evalCheck(c, arg, vector_t.elem_t);
-        defer c.heap.destructValue(res);
-        try c.heap.copyValueTo2(vector_t.elem_t, dst + vector_t.elem_t.size() * i, res.value);
+    for (c.valueStack.items[arg_start..], 0..) |elem, i| {
+        try c.heap.copyValueTo2(vector_t.elem_t, dst + vector_t.elem_t.size() * i, elem);
     }
 
     return Expr.initValue2(&vector_t.base, Value.initPtr(arr));
+}
+
+/// Evaluates the elements of `init_n` onto `c.valueStack` and returns where they start. `dropElems` frees them.
+fn evalElems(c: *cy.Chunk, elem_t: *cy.Type, init_n: *ast.InitLit) !usize {
+    const arg_start = c.valueStack.items.len;
+    errdefer dropElems(c, elem_t, arg_start);
+    for (init_n.args.slice()) |arg| {
+        const res = try evalCheck(c, arg, elem_t);
+        c.valueStack.append(c.alloc, res.value) catch |err| {
+            c.heap.destructValue(res);
+            return err;
+        };
+    }
+    return arg_start;
+}
+
+fn dropElems(c: *cy.Chunk, elem_t: *cy.Type, arg_start: usize) void {
+    for (c.valueStack.items[arg_start..]) |elem| {
+        c.heap.destructValue2(elem_t, elem);
+    }
+    c.valueStack.items.len = arg_start;
 }
 
 pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!Expr {
@@ -2179,13 +2245,10 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
                     try sema_type.ensure_eval_eligible_type(c, type_, node);
 
                     if (init_expr.lit.array_like) {
-                        if (try c.getResolvedSym(sym, "@init_sequence", node)) |init_elems| {
-                            _ = init_elems;
-
-                            return c.reportErrorFmt("TODO {}", &.{}, node);
-                            // return evalInitArray(c, init_elems, node.lit);
+                        if (try c.getResolvedSym(sym, "@init_sequence", node) != null) {
+                            return reportInitUnsupported(c, type_, node);
                         }
-                    } 
+                    }
 
                     switch (type_.kind()) {
                         .partial_vector => {
@@ -2195,9 +2258,15 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
                             return initVector(c, type_.cast(.vector), init_expr.lit);
                         },
                         .struct_t => {
-                            if (!init_expr.lit.array_like or init_expr.lit.args.len == 0) {
-                                return evalInitStruct(c, type_.cast(.struct_t), init_expr.lit);
+                            // As in `semaInitLitTarget`: a tuple takes its fields by position, even none (`Cents{}`).
+                            const struct_t = type_.cast(.struct_t);
+                            if (init_expr.lit.array_like and struct_t.tuple) {
+                                return evalInitTuple(c, struct_t, init_expr.lit);
                             }
+                            if (!init_expr.lit.array_like or init_expr.lit.args.len == 0) {
+                                return evalInitStruct(c, struct_t, init_expr.lit);
+                            }
+                            return c.reportError("Expected an initializer with fields.", @ptrCast(init_expr.lit));
                         },
                         .generic_vector => {
                             const vector_t = type_.cast(.generic_vector);
@@ -2205,7 +2274,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
                             return initVector(c, array_t.cast(.vector), init_expr.lit);
                         },
                         else => {
-                            return c.reportErrorFmt("TODO: {}", &.{v(type_.kind())}, node);
+                            return reportInitUnsupported(c, type_, node);
                         },
                     }
                 },
@@ -2216,6 +2285,13 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
             const init_lit = node.cast(.init_lit);
 
             if (opt_target) |target_t| {
+                if (target_t.kind() == .option) {
+                    // As at run time, the literal makes the payload (`const B ?Cents = {5}`). The check of the caller
+                    // wraps it in the option (`evalFitTarget`).
+                    var child_cstr = cstr;
+                    child_cstr.type = target_t.cast(.option).child_t;
+                    return evalExprNoCheck(c, node, child_cstr);
+                }
                 try sema_type.ensure_eval_eligible_type(c, target_t, node);
 
                 if (target_t.kind() == .struct_t) {
@@ -2272,19 +2348,27 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
                             return Expr.initValue2(target_t, new);
                         }
                     }
-                    if (!init_lit.array_like or init_lit.args.len == 0) {
-                        return evalInitStruct(c, target_t.cast(.struct_t), init_lit);
+                    const struct_t = target_t.cast(.struct_t);
+                    if (init_lit.array_like and (init_lit.args.len > 0 or struct_t.tuple)) {
+                        if (init_lit.args.len > 0 and cy.sema.isSpanLike(c, target_t)) {
+                            return initSpanLit(c, target_t, init_lit);
+                        }
+                        // As in `semaInitLitTarget`: `@init_sequence` comes before the fields of a tuple.
+                        if (try c.getResolvedSym(@ptrCast(target_t.sym()), "@init_sequence", node) != null) {
+                            return reportInitUnsupported(c, target_t, node);
+                        }
+                        if (struct_t.tuple) {
+                            return evalInitTuple(c, struct_t, init_lit);
+                        }
+                        return c.reportError("Expected an initializer with fields.", node);
                     }
-                    if (cy.sema.isSpanLike(c, target_t)) {
-                        return initSpanLit(c, target_t, init_lit);
-                    }
+                    return evalInitStruct(c, struct_t, init_lit);
                 } else if (target_t.kind() == .partial_vector) {
                     return initPartialVector(c, target_t.cast(.partial_vector), init_lit);
                 } else if (target_t.kind() == .vector) {
                     return initVector(c, target_t.cast(.vector), init_lit);
-                } else {
-                    // TODO.
                 }
+                return reportInitUnsupported(c, target_t, node);
             }
         },
         .sq_string_lit => {

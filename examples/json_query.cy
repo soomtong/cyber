@@ -5,14 +5,13 @@
 --   cyber examples/json_query.cy
 -- A filter takes a value and gives any number of values, and `a | b` runs `b` on each value of `a`. The filter can have
 -- `.`, `.name`, `."any key"`, `.[0]`, `.[-1]`, `.[2:4]` (of an array or a string), `.[]`, `|`, `,`, `==`, `!=`, `<`,
--- `<=`, `>`, `>=`, `and`,
--- `or`, numbers, strings, `true`, `false`, `null`, `[...]`, `{name, key: value, (f): value}`, parentheses and the functions
--- `length`, `keys`, `type`, `not`, `sort`, `add`, `select(f)`, `map(f)`, `sort_by(f)`, `group_by(f)`, `has(key)` and
--- `test(regex)`. The input is a file or stdin, with one JSON value or one on each line (JSON Lines). Each result is
+-- `<=`, `>`, `>=`, `and`, `or`, numbers, strings, `true`, `false`, `null`, `[...]`, `{name, key: value, (f): value}`,
+-- parentheses and the functions `length`, `keys`, `type`, `not`, `sort`, `add`, `select(f)`, `map(f)`, `sort_by(f)`,
+-- `group_by(f)`, `has(key)` and `test(regex)`. The input is a file or stdin, with one JSON value or one on each line (JSON Lines). Each result is
 -- printed indented, on one line with `-c`, and a string without quotes with `-r`. As with `jq`, the exit status is 2
 -- for wrong arguments or a file that does not open, 3 for a filter that does not parse and 5 for input that is not JSON
--- or a filter that fails on it. The results of each input are printed once they are all made, so a filter that fails
--- on an input prints none of its results for that input. Without arguments it runs a few filters on a list of books of
+-- or a filter that fails on it. Unlike `jq`, the first error stops the run: the input is read whole before the filter
+-- runs, and the results of an input are printed once they are all made, so an input that fails prints none of them. Without arguments it runs a few filters on a list of books of
 -- its own.
 use json
 use math
@@ -86,6 +85,8 @@ fn check_filter(c &peg.Capture):
         known := if (args == 0) NoArgs.contains(name) else OneArg.contains(name)
         if !known:
             fail(3, 'The function `%{name}` with %{args} arguments is not defined. Functions: %{(NoArgs + OneArg).join(', ')}')
+    if c.name == 'part' and c.kids.len() == 2 and c.kids[0].text == '' and c.kids[1].text == '':
+        fail(3, 'The slice `[:]` needs a start or an end.')
     if c.name == 'lit' or (c.name == 'key' and c.text.starts_with('"')):
         _ = json.parse(c.text) !else fail(3, 'The filter has `%{c.text}`, which is not JSON.')
     for c.kids |&k|:
@@ -136,7 +137,10 @@ fn chain(c &peg.Capture, x json.Value) -> []json.Value:
                         for apply(&k.kids[0].kids[0], x) |i|:
                             out += index(v, i)
                     else:
-                        out += slice(v, bound(&k.kids[0], x, false), bound(&k.kids[1], x, true))
+                        -- Each start with each end, as in `jq`.
+                        for bounds(&k.kids[0], x) |from|:
+                            for bounds(&k.kids[1], x) |to|:
+                                out += slice(v, from, to)
                 else:
                     out += apply(k, v)
         vals = out
@@ -170,19 +174,18 @@ fn index(x json.Value, i json.Value) -> json.Value:
             return xs[int(at)]
         else: fail_run('Cannot index %{type_name(x)} with a number.')
 
--- The start or the end of `.[a:b]`, `none` when it is left out or `null`.
-fn bound(c &peg.Capture, x json.Value, is_end bool) -> ?float:
+-- The starts or the ends of `.[a:b]` that a bound gives, `none` for one that is left out or `null`.
+fn bounds(c &peg.Capture, x json.Value) -> []?float:
     if c.text == '':
-        return none
-    vals := apply(&c.kids[0], x)
-    if vals.len() != 1:
-        fail_run('A slice bound must give one value.')
-    if vals[0].is_null():
-        return none
-    f := to_float(vals[0]) ?else fail_run('A slice bound must be a number, not %{type_name(vals[0])}.')
-    if math.is_nan(f):
-        return none
-    return f
+        return {none}
+    res := []?float{}
+    for apply(&c.kids[0], x) |v|:
+        if v.is_null():
+            res += none
+            continue
+        f := to_float(v) ?else fail_run('A slice bound must be a number, not %{type_name(v)}.')
+        res += if (math.is_nan(f)) none else f
+    return res
 
 -- `.[a:b]` of an array, or of a string by code points. `null` gives `null`.
 fn slice(x json.Value, from, to ?float) -> json.Value:
@@ -214,7 +217,7 @@ fn clamp(f, n float) -> float:
     at := if (f < 0) n + f else f
     return min(max(at, 0.0), n)
 
--- A number as a `float`. A number beyond the range of `float` is infinite, as in `jq`.
+-- A number as a `float` to compute with. A number beyond the range of `float` is infinite, as in `jq`.
 fn to_float(v json.Value) -> ?float:
     if v.as_float() |f|:
         return f
@@ -402,7 +405,7 @@ fn call(c &peg.Capture, x json.Value) -> []json.Value:
                 res += json.Value.bool(re.is_match(s))
             return res
         else:
-            panic('`check_calls` lets only known functions through.')
+            panic('`check_filter` lets only known functions through.')
 
 fn call0(name str, x json.Value) -> json.Value:
     switch name:
@@ -419,8 +422,11 @@ fn call0(name str, x json.Value) -> json.Value:
                     if (0).checked_sub(n) |m|:
                         return .int(m)
                     return .float(-float(n))
-                case .float, .number:
-                    return .float(math.abs(to_float(x).?))
+                case .float |f|:
+                    return .float(math.abs(f))
+                case .number |text|:
+                    -- A number that `json` keeps as its text, such as one beyond `float`.
+                    return .number(text.strip_prefix('-') ?else text)
                 else: fail_run('%{type_name(x)} has no length.')
         case 'keys':
             switch x:
@@ -442,7 +448,7 @@ fn call0(name str, x json.Value) -> json.Value:
         case 'add':
             return add_all(elements(x))
         else:
-            panic('`check_calls` lets only known functions through.')
+            panic('`check_filter` lets only known functions through.')
 
 fn array_of(x json.Value, fn_name str) -> []json.Value:
     return x.as_array() ?else fail_run('`%{fn_name}` takes an array, not %{type_name(x)}.')
@@ -480,7 +486,8 @@ fn has(x json.Value, key json.Value) -> bool:
             return o.contains(k)
         case .array |xs|:
             f := to_float(key) ?else fail_run('An array has only number keys, not %{type_name(key)}.')
-            return f >= 0 and f < float(xs.len())
+            t := math.trunc(f)
+            return t >= 0 and t < float(xs.len())
         else: fail_run('Cannot check whether %{type_name(x)} has a key.')
 
 -- `+` of `jq`: numbers add, strings and arrays join, objects merge with the right side winning, and `null` adds
@@ -508,8 +515,16 @@ fn add(a, b json.Value) -> json.Value:
         else:
             pass
     if rank(a) == 3 and rank(b) == 3:
-        return .float(to_float(a).? + to_float(b).?)
+        return finite(to_float(a).? + to_float(b).?)
     fail_run('%{type_name(a)} and %{type_name(b)} cannot be added.')
+
+-- JSON has no infinity, so the result of an operation goes to the greatest `float` of its sign, as in `jq`.
+fn finite(f float) -> json.Value:
+    if math.is_finite(f) or math.is_nan(f):
+        return .float(f)
+    return .float(if (f > 0) MaxFloat else -MaxFloat)
+
+const MaxFloat = 1.7976931348623157e308
 
 -- `add` of `jq`: `+` of the values from the first to the last. When they are all strings, all arrays or all objects
 -- (`null` adds nothing), they are joined at once, so that a long input is not copied again for each value.
@@ -564,7 +579,6 @@ fn parse_input(name str, input str) -> []json.Value:
     var diag json.Diag = {}
     whole := json.parse(text, &&diag) !else:
         lines := text.lines()
-        first := lines.count(|line| line.trim() == '') 
         res := []json.Value{}
         for lines |i, line|:
             if line.trim() == '':

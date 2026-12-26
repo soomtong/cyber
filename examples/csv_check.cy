@@ -144,9 +144,10 @@ fn column(file str, spec ColumnSpec) -> Column:
         b := bound ?else continue
         if !math.is_finite(b):
             fail('%{where} has a bound that is not a finite number.')
-        -- An `int` above 2^53 does not convert to a `float` exactly, so the comparison would be off.
-        if kind == .int and (b != math.floor(b) or math.abs(b) > MaxExact):
-            fail('%{where} has a bound that is not a whole number from -2^53 to 2^53.')
+        -- An `int` from 2^53 up does not convert to a `float` exactly, so the comparison would be off. Below it, a cell
+        -- out of range still converts to a value out of range.
+        if kind == .int and (b != math.floor(b) or math.abs(b) >= MaxExact):
+            fail('%{where} has a bound that is not a whole number from -(2^53 - 1) to 2^53 - 1.')
     if spec.min |lo|:
         if spec.max |hi|:
             if lo > hi:
@@ -189,8 +190,10 @@ fn check_cell(col &Column, text str) -> ?str:
             n := int.parse(text) !else return 'is not a whole number'
             return check_range(col, float(n))
         case .float:
+            -- `float.parse` reads Cyber's own forms too, such as `1_000` and `0x10`, and `inf` and `nan`.
+            if text.contains('_') or text.contains('x') or text.contains('X'):
+                return 'is not a number'
             f := float.parse(text) !else return 'is not a number'
-            -- `float.parse` reads `inf` and `nan` too.
             if !math.is_finite(f):
                 return 'is not a finite number'
             return check_range(col, f)

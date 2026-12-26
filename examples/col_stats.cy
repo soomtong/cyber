@@ -131,25 +131,43 @@ fn col_at(t &Table, name str) -> int:
     return t.cols.index(name) ?else fail('There is no column `%{name}`. Columns: %{t.cols.join(', ')}')
 
 -- A statistic with up to 10 significant digits and without `.0` at the end of a whole number. `fmt` writes no exponent,
--- so a large number gets one here, as `1.5e+20`.
+-- so a number far from 1 gets one here, as `1.5e+20` and `2.5e-7`. From 10^10 up, 10 digits no longer reach the point,
+-- and the zeros that would fill the rest would look like digits.
 fn fmt(x float) -> str:
     if math.is_nan(x):
         return '-'
-    if math.abs(x) >= 1e15:
-        e := int(math.floor(math.log10(math.abs(x))))
-        return '%{(x / 10.0 ** float(e)).fmt({digits: 6})}e+%{e}'
+    size := math.abs(x)
+    if size < 1e10 and (size >= 1e-5 or size == 0):
+        return plain(x)
+    e := int(math.floor(math.log10(size)))
+    mantissa := plain(x / 10.0 ** float(e))
+    -- Rounding can carry `9.9999999999` up to `10`.
+    if mantissa.trim_left('-').starts_with('10'):
+        e += 1
+        mantissa = plain(x / 10.0 ** float(e))
+    sign := if (e < 0) '' else '+'
+    return '%{mantissa}e%{sign}%{e}'
+
+fn plain(x float) -> str:
     -- `+ 0.0` turns `-0.0` into `0.0`.
     text := (x + 0.0).fmt({digits: 10})
     return text.strip_suffix('.0') ?else text
 
--- Rows of cells as columns that line up: text to the left, numbers to the right.
+-- Rows of cells as columns that line up: text to the left, numbers to the right. A quoted cell of the table can hold
+-- a line break or a tab, which would break the lines, so they are written as `\n`, `\r` and `\t`.
 fn layout(rows [][]str, numeric []bool) -> str:
-    widths := []int(rows[0].len(), 0)
+    shown := [][]str{}
     for rows |row|:
+        cells := []str{}
+        for row |cell|:
+            cells += cell.replace('\n', '\\n').replace('\r', '\\r').replace('\t', '\\t')
+        shown += cells
+    widths := []int(rows[0].len(), 0)
+    for shown |row|:
         for row |i, cell|:
             widths[i] = max(widths[i], cell.count())
     lines := []str{}
-    for rows |row|:
+    for shown |row|:
         cells := []str{}
         for row |i, cell|:
             cells += if (numeric[i]) cell.pad_left(widths[i]) else cell.pad_right(widths[i])
@@ -174,8 +192,7 @@ fn stats_table(t &Table, cols []int, by ?int) -> str:
         for cols |c|:
             row := []str{}
             if by != none:
-                -- A quoted cell can hold a line break, which would split the table.
-                row += g.key.replace('\r', '\\r').replace('\n', '\\n')
+                row += g.key
             row += t.cols[c]
             rows += row + stat_cells(describe(sample(t, c, g.rows)))
     return layout(rows, numeric)
@@ -205,8 +222,7 @@ fn all_rows(t &Table) -> []int:
     return res
 
 -- The bars of a histogram, a line for each bin from the least value to the greatest. The last bin takes its upper end
--- too. A bar is made
--- of whole blocks and an eighth block at its end, so that close counts look different.
+-- too. A bar is made of whole blocks and an eighth block at its end, so that close counts look different.
 fn histogram(xs []float, bins int, width int) -> str:
     lo, hi := xs[0], xs[0]
     for xs |x|:
@@ -284,14 +300,16 @@ fn main():
     files := args.rest[1..]
     if files.len() > 1:
         fail('Give at most one file. Without a file the table is read from stdin.')
+    if args.contains('hist') and (args.contains('cols') or args.contains('by')):
+        fail('`-hist=` draws one column, without `-cols=` and `-by=`.')
+    if args.contains('bins') and !args.contains('hist'):
+        fail('`-bins=` goes with `-hist=`.')
     if files.len() == 0 and args.opts.len() == 0 and os.stdin().is_terminal():
         demo()
         return
     table := read_input(files, args.contains('tsv'))
 
     if args.get('hist') |name|:
-        if args.contains('cols') or args.contains('by'):
-            fail('`-hist=` draws one column, without `-cols=` and `-by=`.')
         xs := sample(&table, col_at(&table, name), all_rows(&table)).values
         if xs.len() == 0:
             fail('The column `%{name}` has no numbers.')
@@ -302,8 +320,6 @@ fn main():
                 fail('`-bins=` takes 1 to %{MaxBins}.')
         print(histogram(xs, bins, term.width()))
         return
-    if args.contains('bins'):
-        fail('`-bins=` goes with `-hist=`.')
 
     cols := []int{}
     if args.get('cols') |names|:

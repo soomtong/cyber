@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.16-dev 902-03f21f3</span>
+    <span class="version">v0.5.16-dev 904-948b3d9</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -4558,6 +4558,16 @@ xs := [2]float{float(), 2.0}
 </code></pre>
 <p>A function is not a type. Any other function name in a type position is a compile error: <code>fn foo() -&gt; foo</code> and <code>fn g(x foo)</code> report 'Expected a type, but <code>foo</code> is a <code>func</code>.'</p>
 <p>To take a function as a template argument, name its signature with <code>fnsym</code>: <code>type Fn1 = fnsym(int) -&gt; int</code>, then <code>type W[const F Fn1]</code>.</p>
+<h3 id="passing-arguments"><a class="anchor" href="#passing-arguments" aria-hidden="true" tabindex="-1">#</a>Passing arguments</h3>
+<p>A <code>str</code>, a <code>^T</code> and a function value are lent to the function. The caller keeps the value and releases it after the call, so a call that only reads the parameter copies nothing:</p>
+<pre><code class="language-cy">fn count(s str) -&gt; int:
+    return s.len()
+
+name := read_name()
+print(count(name))      -- `name` is not copied.
+</code></pre>
+<p>The function copies the parameter where it keeps it: a field of a returned value, an element of a list, a closure that captures it. A function that replaces the parameter (<code>s = s.trim()</code>, <code>&amp;&amp;s</code>) or moves it (<code>move s</code>) gets its own copy when it starts, and the caller's value does not change. A <code>generator fn</code> also copies such parameters, because it runs after the call returns.</p>
+<p>Other values that own memory, such as a list, a map or a struct with a <code>str</code> field, are copied into the function, which owns its copy. A <a href="#sink-parameter" title=""><code>sink</code> parameter</a> also owns its argument: an argument read from a local is moved into it.</p>
 <h3 id="function-overloading"><a class="anchor" href="#function-overloading" aria-hidden="true" tabindex="-1">#</a>Function overloading</h3>
 <p>Functions can be overloaded by their type signature:</p>
 <pre><code class="language-cy">fn foo() -&gt; int:
@@ -5293,8 +5303,8 @@ and whether it can be moved are independent: a copyable type can be copied (<cod
 <p>This differs from Rust, where a <code>Copy</code> type is always copied and has no move. Moving a copyable value is useful when the
 type has a custom <code>@deinit</code> and a copy would deinitialize the resource twice. It is also useful in generic code that must
 handle copyable and <code>NoCopy</code> element types with the same statement (<code>Array.append</code> stores its argument with <code>move val</code>).</p>
-<p>Reference types <code>^T</code> are shared and reference counted, so a reference parameter cannot be moved
-(<code>Cannot move a reference parameter.</code>).</p>
+<p>A <code>^T</code> or a <code>str</code> parameter is lent by the caller (<a href="#passing-arguments" title="">Passing arguments</a>). Moving it (<code>move p</code>)
+moves a copy made where it is moved, and the parameter cannot be used after that.</p>
 <p>Some types such as <code>Array</code> cannot be passed around by default without moving (or cloning) the value. A <code>NoCopy</code> value that is read from a variable or a member of one is moved without <code>move</code> where a copy would be made (an argument, an initializer, an assignment, a field or an element of a literal):</p>
 <pre><code class="language-cy">a := Array[int]{1, 2, 3}
 
@@ -6217,8 +6227,8 @@ CLI exits with status 1.</li>
 <li>The check counts the objects on the heap once at the end. It costs nothing while the program runs, and it does not say
 where the cycle was made: look for a <code>^T</code> field that points back to an owner.</li>
 <li>When only strings or the buffers of lists are left, the message is 'Memory leak: 1 heap object is still alive after
-the program ended: <code>StrBuffer</code> x1. ...'. Either a host function did not release a value that it owns, such as a <code>str</code>
-parameter (<code>cl_str_deinit</code>), or a list or a closure holds itself.</li>
+the program ended: <code>StrBuffer</code> x1. ...'. Either a host function did not release a value that it owns, such as a <code>[]T</code>
+parameter (<code>cl_slice_deinit</code>), or a list or a closure holds itself.</li>
 <li>A spawned thread is checked after its result is destructed. <code>await</code> on its <code>Future</code> panics with 'Spawned thread
 panicked: Reference cycle: ... after the thread ended: ...'. When the <code>Future</code> is dropped without <code>await</code>, the cycle
 is freed without a report.</li>
@@ -10606,6 +10616,7 @@ cl_mod_add_func(mod, CL_BYTES("add"), CL_BIND_FUNC(add));
 }
 </code></pre>
 <p>The parameters are read one by one in the order they are declared, each with the function of its type (<code>cl_thread_int</code>, <code>cl_thread_str</code>, ..., or <code>cl_thread_param</code> with a size). Each call moves on to the next parameter. <code>cl_thread_ret</code> may come before or after the parameters, but not in between, because it starts the parameters over from the first.</p>
+<p>A <code>str</code> parameter is lent by the caller, like a <code>^T</code>: it is valid until the function returns, and the function does not release it. A string that the host keeps after it returns is copied with <code>cl_str_init</code> of its bytes. A <code>[]T</code> parameter is owned by the function, which releases it with <code>cl_slice_deinit</code>.</p>
 <h3 id="suspending-an-eval"><a class="anchor" href="#suspending-an-eval" aria-hidden="true" tabindex="-1">#</a>Suspending an eval</h3>
 <p>A host function that cannot answer at once returns a pending <code>Future</code> instead of blocking inside the call. Examples are a function that needs the user's approval and one that calls a slow tool. When the script awaits the future, the eval returns <code>CL_AWAIT</code>. The script is suspended with its stack, its locals and its remaining fuel intact. The host completes the future and calls <code>cl_vm_resume</code>:</p>
 <pre><code class="language-c">// #[bind] fn write_async(path str, text str) -&gt; Future[!void]
@@ -10616,8 +10627,6 @@ CLRet write_async(CLThread* t) {
     // ... remember the request as number `id` ...
     CLFuture* f = cl_future_new(t, cl_find_type(cl_thread_vm(t), CL_BYTES("Future[!void]")), id);
     *ret = (CLValue)(uintptr_t)f;
-    cl_str_deinit(t, &amp;path);
-    cl_str_deinit(t, &amp;text);
     return CL_RET_OK;
 }
 

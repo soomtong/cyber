@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.16-dev 880-529d674</span>
+    <span class="version">v0.5.16-dev 882-dc2f1f7</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -2438,7 +2438,47 @@ all.reverse()    --&gt; panic: Cannot change `the order of the elements` while a
 <p>When the element type holds a payload in place (an <code>enum</code> with payloads, an option, a result or a trait value, also as
 a field, as in <code>Pair[str, C]</code>), a
 reorder panics while any borrow holds its elements: a borrow capture such as <code>switch xs[0]: case .s |&amp;x|</code> points into the
-payload of a slot, and another case could move into the slot.
+payload of a slot, and another case could move into the slot.</p>
+<p>A value that owns no memory is checked the same way when another case would make a borrow into its payload unsafe to
+read: an <code>enum</code> with payloads, an option or a result whose payload holds a function, a pointer, a borrow or another
+case (<code>case f fn() -&gt; int</code>, <code>?fn() -&gt; int</code>, <code>?Ptr[T]</code>). Assigning another case to a local or a field while such a
+borrow is alive is a compile error like the assignment of a managed value. Replacing it through a shared borrow
+(<code>p.* = v</code> for <code>p &amp;C</code>, <code>self.c = v</code> in a <code>&amp;</code> method) is a compile error: 'Cannot replace a value that holds a case
+through a shared borrow'. A local cannot take <code>&amp;&amp;G</code> of a global that holds one ('Cannot exclusively borrow the global
+...'), and a function that assigns the global while a local borrows it panics. A write of an element through another
+name panics with 'Cannot change <code>ys[0]</code> while a local borrows <code>xs[0]</code>, which shares its memory, because
+the borrow would point to the payload of another case. ...':</p>
+<pre><code class="language-cy">type C enum:
+    case f fn() -&gt; int
+    case n int
+
+xs := []C{C.f(one), C.n(1)}
+ys := xs
+switch xs[0]:
+    case .f |&amp;x|:
+        ys[0] = C.n(2)    --&gt; panic: Cannot change `ys[0]` while a local borrows `xs[0]`, ...
+        print(x.*())
+    else: pass
+</code></pre>
+<p>A payload of plain data (<code>?int</code>, <code>?float</code>, <code>!int</code>, <code>?bool</code>, <code>?error</code>, <code>?symbol</code>, an <code>enum</code> without payloads, a struct
+of numbers) is not checked: another case gives a borrow a value of the same size that is safe to read. A value capture
+of an element that owns no memory (<code>for xs |i, x|</code>) is a copy and marks nothing, so the loop can replace the element
+(<code>xs[i] = none</code>). A borrow into such an element is marked where it is taken, and the write is checked at runtime.</p>
+<p>A span parameter (<code>cs [&amp;]C</code>) lends the elements of the caller's slice. A borrow that the function takes into an element
+of the span (<code>switch cs[0]: case .s |&amp;x|</code>, <code>t := &amp;cs[0][0]</code>) marks that element like a borrow into a slice element, so
+writing or reordering it through a copy of the slice panics. A <code>scope</code> function that returns such a borrow
+(<code>fn pick(scope cs [&amp;]C) -&gt; scope &amp;C</code>), or any other value made from the elements (a span of an inner slice, an option
+of a borrow), marks the elements for the local or the call that takes it. This holds for a span of the elements too
+(<code>ini(id(cs))</code> for <code>fn id(scope cs [&amp;]T) -&gt; scope [&amp;]T</code>, or a local <code>t := id(cs)</code> and <code>t.init(v)</code>): the compiler
+does not see that the function returns the elements themselves, so a write through it panics. Slice with <code>cs[1..]</code>
+directly to write through the span. A local cannot keep a
+borrow into a span that its statement makes ('<code>cs[0..][0]</code> keeps a borrow into an element of a span that the statement
+makes, ...'): declare the span as a local first. A span local (<code>s := xs.span()</code>) or a span given to a call
+(<code>ini(cs[1..])</code>) that builtin slicing made from the slice marks no element itself, so writes through it (<code>s.init(v)</code>, <code>s.reverse()</code>) pass while no borrow holds
+an element. Replacing managed elements with <code>Span.set</code> stays a compile error: a local <code>[N]T</code> lends its elements to a
+span and to borrows that are not marked. A span of a slice that is itself an element
+(<code>f(xs[0], xs)</code>) marks that outer element while the call runs: replacing it through <code>ys[0] = ...</code> would free the
+buffer that the span points into.
 A call that borrows one element marks only that element, so a method of an element that sorts its own list
 (<code>h.ps[0].rank(h.ps)</code> with <code>all.sort(...)</code> inside) panics the same way. A write through a <code>PtrSpan</code> (<code>p[0..3][1] = v</code>
 for <code>p := *ys[0]</code>) is checked like a write through a <code>Ptr</code>. <code>reverse</code> moves managed elements and elements with a <code>@copy</code> as bytes
@@ -2687,7 +2727,7 @@ method called on an element (<code>c[0].bump()</code>) changes the copy.</p>
 </code></pre>
 <p>The same holds for a span that a call returns (<code>G.es.span()[0] = e</code>, <code>h.elems()[0] = e</code>).</p>
 <p>A <code>[]T</code> parameter is a copy, and a copy of a slice shares the elements until one of them is resized (see <a href="#sub-slices" title="">Sub-slices</a>). The caller sees it when the function writes an element of the parameter in place (<code>xs[0] = 9</code>, <code>xs.sort(...)</code>). Growing the parameter (<code>append</code>) gives it its own elements first.</p>
-<p>A function that does not resize the slice or replace a managed element takes <code>[&amp;]T</code>, and one that does says so with <code>&amp;&amp;[]T</code>. <code>[&amp;]T</code> is not read-only: it writes the elements that are not managed in place.</p>
+<p>A function that does not resize the slice or replace a managed element takes <code>[&amp;]T</code>, and one that does says so with <code>&amp;&amp;[]T</code>. <code>[&amp;]T</code> is not read-only: it writes in place the elements that are not managed and hold no case that a borrow could point into (see the payload rules above). Replacing such an element (<code>cs[0] = C.n(1)</code> for a choice with a function payload) needs <code>&amp;&amp;[]T</code> too.</p>
 <h2 id="maps"><a class="anchor" href="#maps" aria-hidden="true" tabindex="-1">#</a>Maps</h2>
 <p>A <code>Map</code> type is a dynamic data structure that stores key value pairs in a lookup table governed by hashing functions (key hash and equality functions).
 <code>Map</code> provides default hashing functions while <code>HashMap</code> requires custom hash functions.</p>

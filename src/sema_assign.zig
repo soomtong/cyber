@@ -489,7 +489,9 @@ const StorePlace = struct {
         const self = StorePlace{
             .seq_start = c.seq_pending.items.len,
             .early = sema_move.placeFoundEarly(place),
-            .calls = c.ir.call_count,
+            // A builtin index (`xs[j]`) changes nothing but can panic, so it counts here: the place keeps its order
+            // after the value (`ps[i].v = xs[j]`).
+            .calls = c.ir.any_call_count,
         };
         if (self.early) try sema_move.seqPushPlaceKeys(c, place, node);
         return self;
@@ -498,7 +500,7 @@ const StorePlace = struct {
     /// Returns the value to store in a place that owns nothing. It is `right`, or a read of the hidden local that
     /// `right` is evaluated into when it calls and the place would be found before it.
     fn value(self: StorePlace, c: *cy.Chunk, right: *ir.Expr, right_n: *ast.Node) !*ir.Expr {
-        if (!self.early or c.ir.call_count == self.calls or right.code == .local) return right;
+        if (!self.early or c.ir.any_call_count == self.calls or right.code == .local) return right;
         const res = try sema_local.declareHiddenLocal(c, "_res", right.type, sema.ExprResult.init(right, right.type), right_n);
         const read = try sema_expr.semaLocal(c, res.id, right_n);
         c.varStack.items[res.id].type = .dead;

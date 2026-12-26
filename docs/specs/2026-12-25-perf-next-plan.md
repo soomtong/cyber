@@ -388,6 +388,36 @@ ms이고 나머지는 오차 안이다. 계산 벤치 여덟도 오차 안이다
   빌드와 대조해 출력과 panic이 모두 같았고, 6천 개를 더 대조해도 같았다(앞 4천 개 가운데 약 1,750개가 범위 밖 panic).
 - 남은 틈: `&str`끼리 `==`는 아직 컴파일되지 않는다('`&str` has no `==` operator.'). 대소 연산자는 1단계부터 된다.
 
+진행 (2026-12-26): 4번을 마쳤다. core에 표시를 더하지 않고 컴파일러가 내장 인덱스를 알아본다. 내장 chunk에 선언된
+`@index_addr` · `@index` · `@slice`이고 수신자가 벡터 · `str` · slice · span · const span이면 아무것도 바꾸지 않는 호출이다.
+`@index`가 원소를 값으로 돌려주며 사용자 `@copy`를 부르면(`[&const]U`) 호출로 본다. 리뷰에서 이것이 해제 뒤 쓰기로
+재현되었다(`src/test/memory/index_copy_runs_program.cy`).
+
+- IR: `ir.Buffer.call_count`가 내장 인덱스를 세지 않는다(`ir.Buffer.pureCall`). 평가 순서의 판정(`seqMayChange`)이 이
+  수를 보므로 `xs[i] == xs[j]`의 왼쪽을 숨은 지역 변수에 복사하지 않는다. 모든 호출을 세는 `any_call_count`를 따로 두어,
+  대입의 자리를 값보다 먼저 찾을지(`sema_assign.StorePlace`)는 전처럼 정한다.
+- 소스로 보는 판정(`sema_move.runsCode`): `xs[i]`가 내장 인덱스이고 인덱스 식이 코드를 돌리지 않으면 코드를 돌리지 않는
+  것으로 본다. 타입은 지역 변수와 구조체 필드의 선언으로 찾는다(`syntaxType`). 숨은 지역 변수(`_seq`)는 건너뛴다.
+- 빌림 표시: `str`의 `==`는 제네릭 `@eq` 인스턴스로 불린다. 이 인스턴스가 프로그램 코드를 돌리지 않으면
+  (`builtinInstanceRunsNone`) 인자를 표시하지 않는다(`sema_alias.callMayRunScript`).
+- panic의 순서: 내장 인덱스는 아무것도 바꾸지 않지만 panic할 수 있다. 값으로 읽는 피연산자와 인자(값으로 받는 receiver
+  포함)는 `SeqEntry.panics`를 달고, 뒤 피연산자가 문장을 더하면 그 앞에서 평가한다(`xs[i] == cs[j].v`,
+  `xs[i].fmt(.dec, {width: ys[j]})`). 인자 분석이 끝나면 지운다(`seqDropPanics`). 호출이 인자 뒤에 더하는 receiver의
+  빌림 표시가 인자를 앞당기지 않게 하려는 것이다. receiver를 통째로 잡으면 그 자리의 키를 따로 등록하지 않는다
+  (`heldForPanic`). 둘이 같은 IR을 두 번 쓰면 내부 컴파일 오류였다(`examples/factorial.cy`). 뒤에 아직 잡힐 인자가
+  있으면(`ps[i].set2(xs[j], ss[k])`의 `str` 인자) 앞 인자는 `panics`를 지우지 않는다. 그 인자와 함께 잡혀야 순서가 맞다.
+- 결과: `xs[i] == xs[i-1]`(`[]str`)의 루프 본문이 25에서 11 명령이고 `copy_str` · `dtor_str_l` · `borrow_mark`가 없다.
+  이 비교를 되풀이하는 미세 측정(ReleaseSafe, 번갈아 5회)이 0.15에서 0.10초다. 묶음 벤치는 오차 안이다. 바이트코드가
+  바뀐 것은 `json/roundtrip` 하나로, `Object.index_of`의 비용이 줄어 `set`에 인라인되었다. 번갈아 7회의 중앙값이 34.27에서
+  34.47 ms다. 나머지 벤치의 ±5 ~ 20% 차이는 바이트코드가 같은(포인터 상수만 다른) 실행에서 나온 잡음이다.
+- 리뷰 다섯 번에서 재현된 것은 위의 해제 뒤 쓰기, panic 순서 차이 열 가지(대입, 이항 연산, 인자, receiver), 숨은 지역
+  변수 이름에 걸리는 타입 판정, receiver 키의 이중 사용이다. 시험은 `src/test/core/index_*_panic_order.cy`,
+  `index_receiver_keys_arg.cy`에 있다. master가 내부 컴파일 오류를 내던 `xs[i].fmt(.dec, {width: opt(ys[j]) ?else 0})`
+  같은 식(값 receiver와 문장을 더하는 인자)도 이제 컴파일된다.
+- 바뀐 동작: `ss[xs[i]..(ys[j] + (opt(k) ?else 0))]`와 `ps[i].nm(xs[j], ys[j])`의 panic이 소스 순서를 따른다.
+  master에서 인자가 하나일 때는 receiver가 먼저였고 둘일 때는 인자가 먼저였다. `h.xs[0] == h.xs[f()]`에서 `f`가
+  `h.xs`를 바꾸면 빌림 충돌 panic 대신 왼쪽 사본으로 비교한다.
+
 ### 3단계: 컴파일 비용
 
 고치는 곳은 `src/mir_bc.zig`의 `optimize`와 패스의 시작 부분, `src/mir_lower.zig`다. 2단계와 같은 파일을 고치므로 둘은

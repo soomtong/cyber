@@ -574,6 +574,7 @@ pub const Chunk = struct {
         self.encoder.c = c;
         self.ir.init(c.alloc);
         self.ir.reached_funcs = &c.reached_funcs;
+        self.ir.compiler = c;
         self.ir.reached_alloc = c.alloc;
         try self.parser.init(c.alloc);
     }

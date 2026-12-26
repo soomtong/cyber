@@ -258,6 +258,12 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
   내보내지 않을 때다. 함수 값 · `^T` · `^Dyn[T]` 원소가 대상이다.
   `call/closure`는 5.32에서 4.68 ms, `trait/shapes`는 4.65에서 4.06 ms, `struct/particles`는 3.89에서 3.58 ms가 되었다
   (가장 빠른 실행). 참조 계수 추적(`trace_retains`)의 수가 그만큼 줄 수 있다. 컴파일은 1.2 ~ 1.4% 느려진다.
+- 내장 목록 · span · `str`의 인덱스(`xs[j]`)는 아무것도 바꾸지 않는 호출로 본다(성능 계획 2단계 4번). `xs[i] == xs[j]`
+  (`[]str`)의 왼쪽 값을 숨은 지역 변수에 복사하지 않고 빌림 표시도 하지 않는다. 루프 본문이 25에서 11 명령이 되었고,
+  이 비교를 되풀이하는 미세 측정이 0.15에서 0.10초가 되었다. 원소를 값으로 꺼내며 사용자 `@copy`를 부르는
+  `[&const]T`의 인덱스는 전처럼 호출로 본다. 두 인덱스가 모두 범위를 벗어날 때 어느 쪽이 먼저 panic하는지는 그대로다.
+  값으로 받는 receiver의 인덱스와 문장을 더하는 인자(`xs[i].fmt(.dec, {width: opt(ys[j]) ?else 0})`)는 'Internal error:
+  the code generator does not cover `call` ...'였고 이제 컴파일된다.
 - `-> never`로 선언한 호스트 함수가 실수로 돌아오면 다음 코드로 흘러가지 않고 멈춘다.
 - 조건이 비교 하나인 루프의 본문은 이제 65535칸까지 된다. 전에는 32767칸이었다.
 
@@ -290,6 +296,11 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
 
 - 옵션에서 꺼낸 `x`(`if opt |x|`)가 `^Dyn[T]`일 때, 본문에서 `x`에 새 값을 넣거나 `x`를 옮기면 옛 값의 `@deinit`이 그
   자리에서 돈다. 전에는 블록 끝에서 돌았다. 평범한 지역 변수와 같아졌다.
+- 인덱스의 범위 panic이 소스 순서를 따른다. `ss[xs[i]..(ys[j] + (opt(k) ?else 0))]`처럼 뒤쪽 범위 끝이 문장을 더하면
+  전에는 `ys[j]`가 먼저 panic했고, 이제 `xs[i]`가 먼저다. 빌려 주는 receiver와 인덱스 인자 둘(`ps[i].nm(xs[j], ys[j])`)도
+  전에는 인자가 먼저였고, 이제 인자가 하나일 때처럼 receiver `ps[i]`가 먼저다.
+- `h.xs[0] == h.xs[f()]`에서 `f`가 `h.xs`를 바꾸면, 전에는 왼쪽 원소의 빌림 표시 때문에 'Cannot change `gh.xs` while a
+  call or a loop up the stack borrows ...' panic이 났다. 이제 왼쪽 값을 `f` 전에 복사해 두고 비교한다.
 - 빌림 충돌 panic의 trace에서 `core`의 `@borrow_mark` 줄이, `^Dyn[T]`의 `@deinit` 안에서 난 panic의 trace에서 `core`의
   `@destruct` 줄이 빠진다.
 

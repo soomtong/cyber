@@ -2592,7 +2592,10 @@ pub fn endCallMarks(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !sema.E
 /// (`#[runs_script]`).
 fn callMayRunScript(c: *cy.Chunk, callee: ?*cy.Func, args: []const *ir.Expr, skip: []const bool) bool {
     const func = callee orelse return true;
-    if (func.type == .userLambda or func.instance != null) return true;
+    if (func.type == .userLambda) return true;
+    // `==` of a type that carries no code of the program (`xs[i] == xs[j]` of `[]str`) is builtin code, so the
+    // elements that it borrows need no marks for the call.
+    if (func.instance != null and !(std.mem.eql(u8, func.name(), "@eq") and cy.sema_call.builtinInstanceRunsNone(c, func))) return true;
     const decl = func.decl orelse return true;
     if (!c.compiler.chunks.items[decl.src()].is_builtin) return true;
     if (cy.sema_call.funcRunsScript(func) or cy.sema_call.instanceRunsScript(func)) return true;

@@ -131,10 +131,18 @@ fn test_syntax(run: *Runner) void {
     run.case("memory/span_scope_pick_slice_panic.cy");
     run.case("memory/span_recursive_elem_panic.cy");
     run.case("memory/span_inner_call_arg_panic.cy");
+    run.case("memory/index_copy_runs_program.cy");
     run.case("memory/span_temp_elem_error.cy");
     run.case("memory/alias_reverse_copy_elem.cy");
     run.case("core/slice_reverse_moves.cy");
     run.case("core/slice_set_last_span_set.cy");
+    run.case("core/index_store_panic_order.cy");
+    run.case("core/index_operand_panic_order.cy");
+    run.case("core/index_receiver_keys_arg.cy");
+    run.case("core/index_receiver_panic_order.cy");
+    run.case("core/index_value_receiver_panic_order.cy");
+    run.case("core/index_args_panic_order.cy");
+    run.case("core/index_lent_receiver_panic_order.cy");
     run.case("memory/elem_ptr_span_loop_panic.cy");
     run.case("concurrency/fiber_sort_callback_loop_panic.cy");
     run.case("control_flow/for_step_jump.cy");

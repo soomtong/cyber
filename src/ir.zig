@@ -840,8 +840,12 @@ pub const Buffer = struct {
     seq_pending: usize = 0,
 
     /// Number of call expressions created so far. Tells whether analyzing an expression produced a call
-    /// (`sema_assign.holdOperand`).
+    /// (`sema_assign.holdOperand`). A call of a builtin index (`pureCall`) is not counted: it changes no place.
     call_count: u32 = 0,
+
+    /// Number of call expressions created so far, a builtin index included. It can panic, so a place that a statement
+    /// finds before its value keeps its order to it (`sema_assign.StorePlace`).
+    any_call_count: u32 = 0,
 
     /// The locals (IR ids) that an expression can change a place through, in order. An entry is added for the local at
     /// the root of a place whose address is taken (`&x`, `&x.a`, `&p.*`, a `&self` receiver) and for each read of a
@@ -857,6 +861,9 @@ pub const Buffer = struct {
     reached_funcs: ?*std.ArrayListUnmanaged(*cy.Func) = null,
     reached_alloc: std.mem.Allocator = undefined,
 
+    /// Tells a call of a builtin index from other calls (`pureCall`).
+    compiler: ?*cy.Compiler = null,
+
     pub fn init(self: *Buffer, alloc: std.mem.Allocator) void {
         self.* = .{
             .arena = .{ .child_allocator = alloc, .state = .{} },
@@ -866,6 +873,30 @@ pub const Buffer = struct {
             .buf = .empty,
         };
         self.alloc = self.arena.allocator();
+    }
+
+    /// Whether `func` is the index of a builtin list, a span, a string or a fixed-size array (`xs[j]`, `xs[a..b]`). It
+    /// changes nothing and calls no code of the program, so a call of it does not count in `call_count`: a place read
+    /// before it cannot have changed (`sema_move.seqMayChange`, `xs[i] == xs[j]`). It can still panic, in its order. An
+    /// `@index` that returns a copy is not one when the copy runs code of the program (a `@copy` of `[&const]U`).
+    pub fn pureCall(self: *Buffer, func: *cy.Func) bool {
+        const name = func.name();
+        const by_value = std.mem.eql(u8, name, "@index");
+        if (!std.mem.eql(u8, name, "@index_addr") and !by_value and !std.mem.eql(u8, name, "@slice")) return false;
+        if (by_value) {
+            var path: cy.sema_call.TypePath = .{};
+            if (cy.sema_call.copyRunsProgram(func.sig.ret, &path)) return false;
+        }
+        const comp = self.compiler orelse return false;
+        const decl = func.decl orelse return false;
+        if (!comp.chunks.items[decl.src()].is_builtin) return false;
+        const params = func.sig.params();
+        if (params.len == 0) return false;
+        const rec_t = params[0].get_type();
+        const t = rec_t.getRefLikeChild() orelse rec_t;
+        if (t.kind() == .vector or t.id() == cy.types.BuiltinTypes.Str) return true;
+        const s = comp.sema;
+        return t.isInstanceOf(s.slice_tmpl) or t.isInstanceOf(s.span_tmpl) or t.isInstanceOf(s.const_span_tmpl);
     }
 
     pub fn reach(self: *Buffer, func: *cy.Func) !void {
@@ -913,7 +944,14 @@ pub const Buffer = struct {
     pub fn newExpr(self: *Buffer, comptime code: ExprCode, type_: *cy.Type, node: *ast.Node, data: ExprImpl(code)) !*Expr {
         log.tracev("ir expr: {} {s}", .{code, type_.name()});
         switch (code) {
-            .call, .call_ptr, .call_union, .call_trait, .gen_next, .fiber_resume => self.call_count +%= 1,
+            .call => {
+                self.any_call_count +%= 1;
+                if (!self.pureCall(data.func)) self.call_count +%= 1;
+            },
+            .call_ptr, .call_union, .call_trait, .gen_next, .fiber_resume => {
+                self.any_call_count +%= 1;
+                self.call_count +%= 1;
+            },
             else => {},
         }
         // A body that is checked only when it is reached (`Chunk.lazy_bodies`) is reached here.

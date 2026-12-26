@@ -58,6 +58,14 @@ pub const SeqEntry = struct {
     late: bool = false,
     /// The keys of the place are pending operands of their own (`seqPushPlaceKeys`).
     keys: bool = false,
+    /// The path of the place calls a builtin index (`xs[i]`, `ir.Buffer.pureCall`), which can panic. A later operand
+    /// that adds a statement cannot change the place, but the operand is still evaluated before that statement so that
+    /// the panics keep their order (`xs[i] == cs[j].v`).
+    panics: bool = false,
+    /// It is registered only for `panics`, which `seqDropPanics` ended before it was held. It is then as if it were
+    /// never registered (`seqInBlock`).
+    for_panic: bool = false,
+    dropped: bool = false,
     /// The length of `ir.Buffer.local_writes` at registration.
     writes: u32 = 0,
 };
@@ -175,23 +183,95 @@ fn seqReadLate(c: *cy.Chunk, e: *const SeqEntry) bool {
 }
 
 /// Whether evaluating `node` can run a function. An operator of two operands and a field access count with `ops`, since a
-/// type of the program can define them (`` `+` ``, `@get`).
-fn runsCode(node: *ast.Node, ops: bool) bool {
+/// type of the program can define them (`` `+` ``, `@get`). An index of a builtin list (`xs[j]`, `pureIndex`) runs none.
+fn runsCode(c: *cy.Chunk, node: *ast.Node, ops: bool) bool {
     return switch (node.type()) {
         .ident, .decLit, .hexLit, .octLit, .binLit, .floatLit, .trueLit, .falseLit, .noneLit, .raw_string_lit,
         .raw_string_multi_lit, .sq_string_lit, .sq_string_multi_lit, .string_lit, .string_multi_lit, .dot_lit,
         .error_lit, .lambda_expr, .lambda_multi, .lambda_cont, .lambda_cont_expr => false,
-        .accessExpr => ops or runsCode(node.cast(.accessExpr).left, ops),
-        .group => runsCode(node.cast(.group).child, ops),
-        .borrow => runsCode(node.cast(.borrow).child, ops),
-        .ex_borrow => runsCode(node.cast(.ex_borrow).child, ops),
-        .deref => runsCode(node.cast(.deref).left, ops),
-        .move_expr => runsCode(node.cast(.move_expr).expr, ops),
-        .binExpr => ops or runsCode(node.cast(.binExpr).left, ops) or runsCode(node.cast(.binExpr).right, ops),
+        .accessExpr => (ops and syntaxType(c, node) == null) or runsCode(c, node.cast(.accessExpr).left, ops),
+        .group => runsCode(c, node.cast(.group).child, ops),
+        .borrow => runsCode(c, node.cast(.borrow).child, ops),
+        .ex_borrow => runsCode(c, node.cast(.ex_borrow).child, ops),
+        .deref => runsCode(c, node.cast(.deref).left, ops),
+        .move_expr => runsCode(c, node.cast(.move_expr).expr, ops),
+        .binExpr => ops or runsCode(c, node.cast(.binExpr).left, ops) or runsCode(c, node.cast(.binExpr).right, ops),
+        .index_expr => !pureIndex(c, node, ops),
         else => true,
     };
 }
 
+/// Whether the index `node` (`xs[j]`, `xs[a..b]`) reads a builtin list, a span, a string or a fixed-size array, whose
+/// `@index` · `@index_addr` · `@slice` change nothing and call no code of the program, and its parts run no code either.
+/// It can still panic, in its order. The type of the list is known from its source (`syntaxType`), since the operand is
+/// not analyzed yet.
+fn pureIndex(c: *cy.Chunk, node: *ast.Node, ops: bool) bool {
+    const index = node.cast(.index_expr);
+    const list_t = syntaxType(c, index.left) orelse return false;
+    if (!builtinIndexType(c, list_t)) return false;
+    // Reading an element by value copies it, which can run a `@copy` of the program.
+    if (indexElemType(c, list_t)) |elem_t| {
+        var path: cy.sema_call.TypePath = .{};
+        if (cy.sema_call.copyRunsProgram(elem_t, &path)) return false;
+    }
+    if (runsCode(c, index.left, ops)) return false;
+    for (index.args.slice()) |arg| {
+        if (runsCode(c, arg, ops)) return false;
+    }
+    return true;
+}
+
+/// The element type of a builtin list, span or fixed-size array (`builtinIndexType`). Null for `str`.
+fn indexElemType(c: *cy.Chunk, t: *cy.Type) ?*cy.Type {
+    _ = c;
+    if (t.kind() == .vector) return t.cast(.vector).elem_t;
+    if (t.id() == bt.Str) return null;
+    return t.sym().instance.?.params[0].asPtr(*cy.Type);
+}
+
+/// Whether indexing a value of the type `t` runs only builtin code that changes nothing.
+fn builtinIndexType(c: *cy.Chunk, t: *cy.Type) bool {
+    if (t.kind() == .vector) return true;
+    if (t.id() == bt.Str) return true;
+    return t.isInstanceOf(c.sema.slice_tmpl) or t.isInstanceOf(c.sema.span_tmpl) or t.isInstanceOf(c.sema.const_span_tmpl);
+}
+
+/// The type of a local of this function (`xs`) or a field path from one (`self.items`, `h.xs`), from the source of an
+/// operand that is not analyzed yet. A borrow is seen through. Null for anything else, or a field that a type of the
+/// program could compute (`@get`).
+fn syntaxType(c: *cy.Chunk, node: *ast.Node) ?*cy.Type {
+    const t = switch (node.type()) {
+        .ident => b: {
+            const name = node.cast(.ident).name.slice();
+            const locals = c.varStack.items[c.proc().varStart..];
+            var i = locals.len;
+            while (i > 0) {
+                i -= 1;
+                const local = locals[i];
+                if (local.type == .dead or local.inner.local.hidden or !std.mem.eql(u8, local.name(), name)) continue;
+                break :b local.decl_t;
+            }
+            return null;
+        },
+        .accessExpr => b: {
+            const access = node.cast(.accessExpr);
+            if (access.right.type() != .ident) return null;
+            const rec_t = syntaxType(c, access.left) orelse return null;
+            if (rec_t.kind() != .struct_t) return null;
+            const name = access.right.cast(.ident).name.slice();
+            for (rec_t.cast(.struct_t).fields()) |field| {
+                if (std.mem.eql(u8, field.sym.head.name(), name)) break :b field.type;
+            }
+            return null;
+        },
+        .group => return syntaxType(c, node.cast(.group).child),
+        else => return null,
+    };
+    return switch (t.kind()) {
+        .borrow, .ex_borrow => t.getRefLikeChild(),
+        else => t,
+    };
+}
 /// Whether the source of an operand names the variable `name`. A field (`x.name`) is not the variable.
 fn namesVar(name: []const u8, node: *ast.Node) bool {
     return switch (node.type()) {
@@ -298,7 +378,7 @@ fn laterMayChange(c: *cy.Chunk, expr: *ir.Expr, root: PlaceRoot, later: []const 
         return false;
     }
     const runs = for (later) |n| {
-        if (runsCode(n, !managed or borrowed)) break true;
+        if (runsCode(c, n, !managed or borrowed)) break true;
     } else false;
     if (!runs) return false;
     const id = switch (root) {
@@ -379,6 +459,56 @@ fn seqPushEntry(c: *cy.Chunk, slot: **ir.Expr, owned: bool, weak: bool, node: *a
     c.ir.seq_pending = c.seq_pending.items.len;
 }
 
+/// Lets the pending operands from `start` on stay where they are when nothing can change them, though they can panic
+/// (`SeqEntry.panics`). Called when the arguments of a call are analyzed: what the call adds after them (the borrow mark
+/// of a receiver) is after every panic of the arguments anyway.
+/// An operand before one that can still be held keeps `panics`, so that it is held before that one
+/// (`ps[i].set(xs[j], ss[k])` with `ss[k]` a `str`).
+pub fn seqDropPanics(c: *cy.Chunk, start: usize) void {
+    if (start >= c.seq_pending.items.len) return;
+    var i = c.seq_pending.items.len;
+    while (i > start) {
+        i -= 1;
+        const e = &c.seq_pending.items[i];
+        seqValidate(c, e);
+        if (e.dropped) continue;
+        if (e.panics and e.for_panic and e.var_id == cy.NullId) {
+            e.panics = false;
+            e.dropped = true;
+            continue;
+        }
+        // This one can be held, or is: the operands before it keep their order to it.
+        if (e.var_id != cy.NullId or seqPendingHere(c, e)) return;
+    }
+}
+
+/// Whether the receiver that was registered from the pending operand `start` on is held for its panic
+/// (`SeqEntry.panics`). Its place is then not found after the arguments (`seqPushPlaceKeys`).
+pub fn heldForPanic(c: *cy.Chunk, start: usize) bool {
+    return c.seq_pending.items.len > start and c.seq_pending.items[start].panics;
+}
+
+/// Whether the path of the place `expr` calls a builtin index (`ir.Buffer.pureCall`).
+fn pathIndexes(c: *cy.Chunk, expr: *ir.Expr) bool {
+    var cur = expr;
+    while (true) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .call => {
+                const call = cur.cast(.call);
+                if (c.ir.pureCall(call.func)) return true;
+                if (call.numArgs == 0) return false;
+                cur = call.args[0];
+            },
+            else => return false,
+        }
+    }
+}
+
 fn isBorrowValue(type_: *cy.Type) bool {
     return type_.kind() == .borrow or type_.kind() == .ex_borrow or type_.info.borrow_only;
 }
@@ -436,7 +566,7 @@ pub fn flushReorders(c: *cy.Chunk) bool {
     for (c.seq_pending.items) |*e| {
         if (e.late) {
             if (e.runs and seqInBlock(c, e)) late = true;
-        } else if (late and seqPendingHere(c, e) and (!e.weak or seqMayChange(c, e))) return true;
+        } else if (late and seqPendingHere(c, e) and (!e.weak or e.panics or seqMayChange(c, e))) return true;
     }
     return false;
 }
@@ -621,7 +751,7 @@ pub fn seqPushPlaceArg(c: *cy.Chunk, irs: []*ir.Expr, args: sema_func.CallArgs, 
     const slot = &irs[irs.len - 1];
     // A plain value matters only when a later argument runs code.
     if (!isBorrowValue(slot.*.type)) for (args.after(idx)) |n| {
-        if (runsCode(n, false)) break;
+        if (runsCode(c, n, false)) break;
     } else return;
     try seqPushLate(c, slot, node);
 }
@@ -641,8 +771,20 @@ fn seqPushPlaceArg2(c: *cy.Chunk, irs: []*ir.Expr, args: sema_func.CallArgs, idx
         if (later.len == 0 and !borrows and !borrowedBefore(c, root.local, true)) return;
         try seqPushEntry(c, slot, false, true, node);
         if (c.seq_pending.items.len > len) try seqHoldNow(c, later, borrows);
-    } else if (laterMayChange(c, expr, root, later)) {
+    } else {
+        // A value read through a builtin index keeps the order of its panic to an argument that adds a statement
+        // (`f(xs[i], ys[j..][0])`, `xs[i].fmt(.dec, {width: ys[j]})`, `SeqEntry.panics`).
+        // A receiver that is passed by value is held as a whole, and the keys of its place are then not pending operands
+        // of their own (`heldForPanic`). One that is lent stays a place that is found after the arguments.
+        const receiver = idx < args.pre.len and args.pre[idx].type == .receiver;
+        const panics = !c.place_trial and pathIndexes(c, expr) and !(receiver and (isBorrowValue(expr.type) or holdsRawPtr(expr.type)));
+        const changes = laterMayChange(c, expr, root, later);
+        if (!panics and !changes) return;
         try seqPushEntry(c, slot, false, true, node);
+        if (c.seq_pending.items.len > len) {
+            c.seq_pending.items[len].panics = panics;
+            c.seq_pending.items[len].for_panic = !changes;
+        }
     }
 }
 
@@ -723,7 +865,11 @@ pub fn seqPushValue(c: *cy.Chunk, res: *sema.ExprResult, later: []const *ast.Nod
     if (placeRoot(res.ir) == .none) return seqPushLate(c, &res.ir, node);
     const len = c.seq_pending.items.len;
     try seqPushEntry(c, &res.ir, res.owned, true, node);
-    if (c.seq_pending.items.len > len) try seqHoldNow(c, later, false);
+    if (c.seq_pending.items.len > len) {
+        // A value read through a builtin index keeps the order of its panic (`xs[i] == cs[j].v`, `SeqEntry.panics`).
+        c.seq_pending.items[len].panics = !res.owned and pathIndexes(c, res.ir);
+        try seqHoldNow(c, later, false);
+    }
 }
 
 /// Resets the entry `e` when the local that was declared for it is gone. An overload candidate that does not match
@@ -783,7 +929,7 @@ fn seqFlushEntries(c: *cy.Chunk, end: usize, block: bool) !void {
             continue;
         }
         if (!seqPendingHere(c, e)) continue;
-        if (e.weak and !seqMayChange(c, e)) {
+        if (e.weak and !e.panics and !seqMayChange(c, e)) {
             if (!block or !seqHoldsForBlock(c, e)) continue;
             e.early = true;
         }
@@ -839,7 +985,7 @@ fn seqPendingHere(c: *cy.Chunk, e: *const SeqEntry) bool {
 }
 
 fn seqInBlock(c: *cy.Chunk, e: *const SeqEntry) bool {
-    return e.depth == c.ir.stmtBlockStack.items.len and e.proc_depth == c.semaProcs.items.len;
+    return !e.dropped and e.depth == c.ir.stmtBlockStack.items.len and e.proc_depth == c.semaProcs.items.len;
 }
 
 /// Whether the operand is held as a copy (`seqHold`): a managed value that a later operand can replace. A `NoCopy`

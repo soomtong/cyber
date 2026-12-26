@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.16-dev 882-dc2f1f7</span>
+    <span class="version">v0.5.16-dev 886-5a8fe0d</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -1124,6 +1124,20 @@ for Fields |f|:
     print(f.name)
 Fields[0].name = 'x'  --&gt; error: Cannot assign to a part of the constant `Fields`. ...
 </code></pre>
+<p>A newtype and other tuples can be constants too, including in a table. The short <code>{...}</code> form takes the type of the field, also when the field is an option:</p>
+<pre><code class="language-cy">type Cents(int)
+
+type Coin:
+    name str
+    cents Cents
+
+const Dime = Cents{10}
+const Coins = [2]Coin{
+    {name: 'quarter', cents: Cents{25}},
+    {name: 'nickel', cents: {5}},
+}
+</code></pre>
+<p>A struct with named fields takes them by name here too: <code>const A = Pt{1, 2}</code> is 'Expected an initializer with fields.' A type whose literal runs its <code>@init_sequence</code> cannot be made at compile time yet: 'Cannot make a <code>L</code> from this initializer at compile time.'</p>
 <p>A choice value can be a constant too, alone or as a field or an element. A <code>cunion</code> value cannot: 'A <code>cunion</code> value cannot be made at compile time.'</p>
 <pre><code class="language-cy">type Shape enum:
     case none
@@ -6704,6 +6718,17 @@ done.await()!
 <p>The thread gets a new handle to the same open file at the same position, and closes that handle when it is done or panics. The thread that sent the file cannot use it afterwards. A panic of the sending thread leaves the file open for the other thread.</p>
 <p><code>s.spawn(func, {args})</code> of a <code>scope</code> block copies its arguments, so it does not take a <code>NoCopy</code> value such as a file or a <code>Map</code> ('Cannot copy <code>File</code>: the type implements <code>NoCopy</code>.'). Its result can be such a value.</p>
 <p>Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: <code>Node</code>. ...' for a struct with a box <code>^Node</code> field. The arguments and the result follow the same rules. A type that holds itself through a slice (<code>Tree{kids []Tree}</code>) can be sent. A box <code>^T</code> cannot be sent yet.</p>
+<p>A choice is sent case by case under the rules of a struct: each case payload must be sendable, and a choice with <code>@deinit</code> or <code>NoCopy</code> needs its own <code>@send</code>. Such a <code>@send</code> borrows the payload (<code>case .name |&amp;s| =&gt; Kind.name(s.@send(dst))</code>): a copy of a received result would retain a string in the heap of the other thread. A result type such as <code>Check</code> below carries a string out of the thread:</p>
+<pre><code class="language-cy">type Check enum:
+    case up str
+    case down int
+
+fn check(n int) -&gt; Check:
+    if n &gt; 0: return .up('site-%{n}')
+    return .down(-n)
+
+print(spawn check(1).await())   --&gt; Check.up('site-1')
+</code></pre>
 <p>A struct with a <code>@send</code> method is sent with that method. This is the way for a <code>NoCopy</code> type or a type with <code>@deinit</code> that owns a resource. The method receives the thread that the value is sent to and returns the value for that thread:</p>
 <pre><code class="language-cy">type Point:
     x int

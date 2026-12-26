@@ -1639,13 +1639,36 @@ pub fn borrow_check(t: *cy.Thread) anyerror!C.Ret {
 
 /// Panics when the elements at `addr`, which `reverse` or `sort` reorders, overlap a borrowed place that does not hold
 /// all of them. Elements then stay inside each borrowed place that holds all of them, where a change is checked.
+/// An element type `elem` with a payload in place (a choice, an option, a result) panics for any overlap: a borrow
+/// into the payload of a slot (`switch xs[0]: case .s |&x|`) would then see the payload of another case.
 pub fn borrow_check_reorder(t: *cy.Thread) anyerror!C.Ret {
     _ = t.ret(void);
     const addr: usize = @truncate(@as(u64, @bitCast(t.param(i64))));
     const size: usize = @truncate(@as(u64, @bitCast(t.param(i64))));
     const str = t.param(cy.heap.Str);
+    const elem_id: cy.TypeId = @intCast(t.param(i64));
     const what = borrowWhat(t, &str);
-    return borrowCheck2(t, addr, size, what, true);
+    const within_ok = !holdsPayloadInPlace(t.heap.getType(elem_id), 0);
+    return borrowCheck2(t, addr, size, what, within_ok);
+}
+
+/// Whether a value of `type_` holds a payload of a case in place: a choice, an option, a result or a C union, also as a
+/// field of a struct or an element of a fixed-size array. The fields of a struct of a builtin module (the `buf` of a
+/// `Slice`) are not borrowed by a program.
+fn holdsPayloadInPlace(type_: *cy.Type, depth: u32) bool {
+    if (depth > 64) return true;
+    switch (type_.kind()) {
+        .choice, .option, .result, .c_union => return true,
+        .struct_t => {
+            if (type_.sym().head.getRootChunk().is_builtin) return false;
+            for (type_.cast(.struct_t).fields()) |f| {
+                if (holdsPayloadInPlace(f.type, depth + 1)) return true;
+            }
+            return false;
+        },
+        .vector => return holdsPayloadInPlace(type_.cast(.vector).elem_t, depth + 1),
+        else => return false,
+    }
 }
 
 /// `borrow_check`, also for `BORROW_CHECK` of `vm.c`.
@@ -1653,10 +1676,11 @@ pub fn borrowCheck(t: *cy.Thread, addr: usize, size: usize, what: []const u8) C.
     return borrowCheck2(t, addr, size, what, false);
 }
 
-fn borrowCheck2(t: *cy.Thread, addr: usize, size: usize, what: []const u8, reorder: bool) C.Ret {
+/// `within_ok`: a mark that holds all of the place passes (`borrow_check_reorder`).
+fn borrowCheck2(t: *cy.Thread, addr: usize, size: usize, what: []const u8, within_ok: bool) C.Ret {
     for (t.borrowMarks()) |m| {
         if (!borrowOverlap(m, addr, size)) continue;
-        if (reorder and m.addr <= addr and addr + size <= m.addr + m.size) continue;
+        if (within_ok and m.addr <= addr and addr + size <= m.addr + m.size) continue;
         if (m.entry and !mapScans(t)) continue;
         const m_what = m.what();
         if (m.local) {

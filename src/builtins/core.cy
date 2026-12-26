@@ -8012,7 +8012,7 @@ fn @fiber_sleep(ns int):
     if n != 0:
         panic("Cannot change `%{what}` while a call up the stack borrows it, because the change would be lost. Change it after that call ends.")
 
-#[bind] fn @borrow_check_reorder(addr int, size int, what str)
+#[bind] fn @borrow_check_reorder(addr int, size int, what str, elem int)
 
 -- The elements of a span that `reverse` or `sort` reorders. For two or more elements, it panics when a call, a loop
 -- or a local borrows some of the elements but not all of them. The reorder could move a borrowed element to a slot
@@ -8021,7 +8021,7 @@ fn @fiber_sleep(ns int):
 -fn (&Span[]) reorder_buf() -> Ptr[T]:
     #if type.managed(T):
         if self.length > 1:
-            @borrow_check_reorder(@unsafeCast(int, self.base), self.length * type.size(T), 'the order of the elements')
+            @borrow_check_reorder(@unsafeCast(int, self.base), self.length * type.size(T), 'the order of the elements', type.id(T))
     return as[Ptr[T]] self.base
 
 -- Reorders the elements by `order`, which the callbacks of `sort` computed. It checks the borrows again, because a

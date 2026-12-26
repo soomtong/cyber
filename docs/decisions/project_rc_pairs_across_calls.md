@@ -129,6 +129,9 @@ fn run(steps &[]Func[fn(int) -> int]) -> int:
   - 사용자 `@copy`가 있는 원소의 `reverse`가 복사한 뒤 옛 원소를 파괴해 원소 안의 빌림이 풀렸다(master에도 있음). 이제
     관리형 원소는 바이트로 옮긴다(`reverse_moves`, 8 · 16 · 24바이트는 같은 크기의 정수 구조체 값으로). `[]str`의
     `reverse`는 약 3분의 1 빨라졌다.
+  - 커밋 뒤 보안 리뷰: 포함 규칙은 칸의 payload 안을 빌린 것(`switch xs[0]: case .s |&x|`)을 지키지 못했다. 다른 case가
+    칸에 들어와 type confusion이 난다(master에도 있음). payload를 칸 안에 가진 원소 타입은 포함 예외 없이 panic한다.
+    내장 모듈의 구조체(`Slice`의 `buf`)는 안을 보지 않는다.
   - propagation이 참조를 가진 지역 변수를 사본으로 바꾼 꼴(`d := x.own()`)의 `drop`을 지워 누수가 났다. 이제 한 길에서
     지울 `drop`을 둘 이상 지나면 하지 않는다. 지울 `drop`이 없는 길은 원래 참조가 새던 길이라 허용한다(`[]^T`의
     `is_zero` 분기).

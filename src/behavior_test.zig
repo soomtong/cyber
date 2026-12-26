@@ -117,6 +117,7 @@ fn test_syntax(run: *Runner) void {
     run.case("memory/elem_retain_elide.cy");
     run.case("memory/elem_reorder_loop_panic.cy");
     run.case("memory/alias_reorder_local_panic.cy");
+    run.case("memory/alias_reorder_payload_panic.cy");
     run.case("memory/alias_reverse_copy_elem.cy");
     run.case("core/slice_reverse_moves.cy");
     run.case("memory/elem_ptr_span_loop_panic.cy");

@@ -241,6 +241,9 @@ borrow 마감은 끝났다. 시험 케이스의 기대값은 `cyber`의 stderr�
 
 ## 열린 구멍 · 작은 할 일
 
+- N-229 · N-230(열림, 전부터 있음, 2026-12-26 N-228 수정의 리뷰가 찾음): 관리되지 않는 payload 원소(함수 포인터 case)와
+  `[&]T` 인자로 넘긴 slice의 원소는 빌림 표시가 없어 사본의 쓰기나 순서 바꾸기가 type confusion을 낸다. 재현은
+  `docs/study/repro/n229_*` · `n230_*`. 표시 조건(`sema_alias`)을 payload 원소와 `[&]T` 인자로 넓힌다.
 - borrow: 제네릭 함수의 borrow가 남았다(`project_borrow_model.md`). 지역 변수에 담은 borrow의 실행 시간 표시는 N-1로
   끝났다.
 - partial vector의 `==`는 막혀 있다(문서화함). 넣는다면 `.vector`처럼 통째로 비교하지 않고 길이와 원소별로 비교한다.

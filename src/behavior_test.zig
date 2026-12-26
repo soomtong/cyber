@@ -991,6 +991,11 @@ fn test_memory(run: *Runner) void {
     run.case("memory/slice_share_hold_copy_panic.cy");
     run.case("memory/slice_share_map_write_order.cy");
     run.case("memory/slice_share_ex_loop_inline_arg_panic.cy");
+    run.case("memory/slice_share_param_hold_panic.cy");
+    run.case("memory/slice_share_param_hold.cy");
+    run.case("memory/slice_share_arg_index_code_panic.cy");
+    run.case("memory/slice_share_field_borrow_write_panic.cy");
+    run.case("memory/slice_share_map_op_assign_panic.cy");
     run.case("memory/slice_share_arg_moved_borrow_panic.cy");
     run.case("memory/slice_share_arg_outer_index_panic.cy");
     run.case("memory/slice_share_arg_outer_panic.cy");

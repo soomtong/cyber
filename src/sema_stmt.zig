@@ -32,6 +32,7 @@ pub fn semaStmts(c: *cy.Chunk, stmts: []const *ast.Node) anyerror!void {
             var ends: BorrowEnds = .empty;
             defer ends.deinit(c.alloc);
             if (stmts.len > 0) try addCaptureEnd(c, &ends, stmts);
+            try cy.sema_alias.addBlockHoldSlots(c, stmts);
             for (stmts, 0..) |stmt, i| {
                 const var_start = c.varStack.items.len;
                 c.stmt_ctx = .{ .stmts = stmts, .idx = i, .block = c.semaBlocks.items.len - 1 };
@@ -46,6 +47,7 @@ pub fn semaStmts(c: *cy.Chunk, stmts: []const *ast.Node) anyerror!void {
     var ends: BorrowEnds = .empty;
     defer ends.deinit(c.alloc);
     if (stmts.len > 0) try addCaptureEnd(c, &ends, stmts);
+    try cy.sema_alias.addBlockHoldSlots(c, stmts);
     for (stmts, 0..) |stmt, i| {
         const var_start = c.varStack.items.len;
         c.stmt_ctx = .{ .stmts = stmts, .idx = i, .block = c.semaBlocks.items.len - 1 };
@@ -215,8 +217,14 @@ pub fn lastNamingStmt(c: *cy.Chunk, stmts: []const *ast.Node, i: usize, name: []
 /// Whether a statement after `i` that has a block of its own (`if`, a loop, `switch`, ...) can assign the local `name`
 /// (`if c: best = &xs[0][0]`, `w.p = &xs[0][0]`, `best, k = ...`). True when it cannot be told.
 pub fn laterBlockNames(c: *cy.Chunk, stmts: []const *ast.Node, i: usize, name: []const u8, whole: bool) bool {
-    const src_id = stmts[i].src();
-    var k = i + 1;
+    return blockNamesFrom(c, stmts, i + 1, name, whole);
+}
+
+/// `laterBlockNames` for the statements from `first` on.
+pub fn blockNamesFrom(c: *cy.Chunk, stmts: []const *ast.Node, first: usize, name: []const u8, whole: bool) bool {
+    if (first >= stmts.len) return false;
+    const src_id = stmts[first].src();
+    var k = first;
     while (k < stmts.len) : (k += 1) {
         if (stmts[k].src() != src_id) return true;
         if (isStaticDecl(stmts[k])) continue;

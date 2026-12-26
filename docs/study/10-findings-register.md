@@ -921,7 +921,8 @@ N-140 ~ N-147는 8개다. borrow 쪽의 지금 상태는 이 절의 '빌림의 �
 | N-223(2026-12-25, N-218 회귀의 순서 시험) | (0.5.16 뒤 등록, 열림, 전부터 있음) 빌림을 돌려주는 인자가 뒤 인자보다 늦게 실행된다. 호출이 빌림을 표시하면 `xs[1].join(first(&other), second())`가 `second`를 먼저 부른다. 인덱스도 같다. `set(&&xs[1 - k], &ys[k][next(&&k)])`는 바뀐 `k`를 읽는다. 코드를 돌리는 필드가 있는 리터럴(`P2{p: &zs[k], r: next(&&k)}`), 관리되는 맵 키(`mm[q]`), 호출 결과의 필드 뒤의 값(`two(mkr(&&k).r, k + 0)`), 범위의 시작(`zs[k..next(&&k)]`), 선언 순서로 도는 리터럴의 필드(`DF{b: v(1), a: v(2)}`가 `a`를 먼저 계산)도 같은 부류다 `^N` 원소를 빌려 주는 `scope` 인자의 인덱스도 늦다: `twor(&rs[pr(0)], pr(1))`(`scope n &^N`)가 `pr 1`을 먼저 찍는다(2026-12-25 N-179 리뷰, `repro/n223_ref_elem_index_order.cy`. `[]N`은 맞다) | 평가 순서(조용한 오답) | 표시는 호출 앞의 문장이라 값 인자를 먼저 계산하는데(`sema_move.seqFlush`), 빌림은 지역 변수에 담지 못해 호출 자리에 남는다 | 열림 | 실행 확인(0.5.16 뒤 빌드), `repro/n223_borrow_arg_order.cy` |
 | N-224(2026-12-25, 커밋 보안 점검을 확인하던 시험) | (0.5.16 뒤 등록, 전부터 있음. 2026-12-25 고침) 바깥 호출의 앞 인자가 바꾸는 인덱스를 거쳐 안쪽 호출이 원소를 배타로 빌리면(`eat(first(&o, &&k), put(&o, &&vs[k].t[0]))`) 검사가 바뀌기 전의 `vs[k].t`를 견준다. 바뀐 뒤의 원소를 빌린 지역 변수는 해제된 메모리를 읽는다. 한 호출의 인자끼리(`put(first(&o, &&k), &&vs[k].t[0])`)는 막는다 | 건전성 구멍 · use-after-free | `sema_alias.checkSliceIndexWrite`가 slice의 경로를 바로 읽는다고 보고(`slicePath`의 `writes`가 null) 그 안의 인덱스가 바뀌는지 보지 않았다. 이제 바뀔 수 있는 인덱스 위의 slice를 검사한다(`checkSliceElemWrite`). 시험 `memory/slice_share_arg_outer_index_panic` | 고침(2026-12-25) | 실행 확인(0.5.16 뒤 빌드) |
 | N-225(2026-12-25, N-190 작업의 리뷰) | (0.5.16 뒤 등록, 열림, 전부터 있음) 공유 빌림을 구조체 리터럴에 싸서 `scope` 인자로 넘기면 그 결과로 쓰는 것을 막지 않는다. `type W: p &H`, `fn pw2(n int, scope w W) -> scope &H`일 때 `f(h &H)` 안의 `pw2(1, W{p: h}).xs = {...}`가 컴파일되고, 앞에서 만든 `s := &h.xs[0]`이 해제된 메모리를 읽는다. `scope` 인자가 첫째여도 같다 | 건전성 구멍 · use-after-free | `sema_borrow.placeThroughShared`가 `scope` 인자(`borrowSource`)까지 따라가지만 리터럴(`.init`) 안의 빌림은 보지 않는다 | 열림 | 실행 확인(macOS Debug 'Retaining untracked heap object'), `repro/n225_scope_arg_in_literal.cy` |
-| N-226(2026-12-26, N-56 작업) | (등록, 열림, 전부터 있음) `str` 지역 변수 키로 맵 안의 관리형 slice 원소를 빌리면 맵의 바깥만 표시한다. `t := &m[key][0][0]` 뒤에 `v := m['a']; v[0] = {...}`가 통과하고 `t`가 해제된 메모리를 읽는다. 문자열 리터럴 키(`&m['a'][0][0]`)는 표시된다 | 건전성 구멍 · use-after-free | 호출이 관리형 키를 숨은 사본(`_seq`)으로 가져가서 `slicePath`가 그 경로를 다시 읽지 못한다(N-180의 `copiedKey`는 이 경로에 쓰이지 않는다) | 열림 | 실행 확인(macOS Debug 'Retaining untracked heap object'), `repro/n226_map_key_borrow.cy` |
+| N-226(2026-12-26, N-56 작업) | (등록, 열림, 전부터 있음) `str` 지역 변수 키로 맵 안의 관리형 slice 원소를 빌리면 맵의 바깥만 표시한다. `t := &m[key][0][0]` 뒤에 `v := m['a']; v[0] = {...}`가 통과하고 `t`가 해제된 메모리를 읽는다. 문자열 리터럴 키(`&m['a'][0][0]`)는 표시된다. 같은 키로 원소에 `+=`를 하는 꼴(`m[key][0] += {...}`, `Slice.+=`가 제자리에서 키운다)도 다른 사본의 borrow와 견주지 않는다(커밋 뒤 보안 리뷰) | 건전성 구멍 · use-after-free | 호출이 관리형 키를 숨은 사본(`_seq`)으로 가져가서 `slicePath`가 그 경로를 다시 읽지 못한다(N-180의 `copiedKey`는 이 경로에 쓰이지 않는다) | 열림 | 실행 확인(macOS Debug 'Retaining untracked heap object'), `repro/n226_map_key_borrow.cy` · `n226_map_key_op_assign.cy` |
+| N-227(2026-12-26, N-56 커밋 뒤 보안 리뷰) | (등록, 열림, 전부터 있음) 앞 인자가 borrow를 돌려주는 호출이면(`show(pick(&&ns), &xs[0][0], xs)`) 뒤의 원소 borrow 인자를 표시하지 않는다. callee가 받은 사본으로 그 원소를 바꾸면 해제된 메모리를 읽는다. 앞 인자의 코드가 인덱스에만 있으면(`&&ns[change(&&ms)]`) 그 코드를 숨은 지역 변수로 먼저 계산하고 표시한다 | 건전성 구멍 · use-after-free | 표시는 호출 앞의 문장이라 인자보다 먼저 넣는다. borrow를 돌려주는 호출은 숨은 지역 변수로 옮기지 않고 호출 안에서 돌므로(N-218), 표시가 그 코드 동안 걸려 맞는 프로그램이 panic할 수 있어 건너뛴다. 컴파일 오류로 하면 `link(grow(&other), &&row, count(), &zs[0])` 같은 맞는 꼴(N-218 시험)이 막힌다 | 열림 | 실행 확인(macOS Debug 'Retaining untracked heap object'), `repro/n227_scope_call_arg.cy` |
 
 표의 번호 없는 세 행(06장 `17_alias_direct`, F-273 확장, O-14)은 0.5.10 판이 O 항목의 재현으로 실은 것이고, 셋 다
 0.5.13에서 닫혀 있다. 0.5.10 판이 이 표 끝에 붙였던 O-15 ~ O-23의 두 플랫폼 요약 행은 뺐다. 그 항목들의 0.5.13 판정과
@@ -949,7 +950,7 @@ spawned thread cannot use the global …'을 낸다. 힙 값이 아닌 전역 �
 ### 빌림의 열린 구멍 (2026-12-24)
 
 결정 문서와 이 등록부에 흩어져 있던 것을 모았다. 87c46964의 macOS Debug 빌드로 모두 다시 돌렸다(N-221 · N-225는 0.5.16 뒤).
-2026-12-25에 N-179 · N-180 · N-190 · N-222를 닫아 표에서 뺐다. 2026-12-26에 N-56의 여섯 꼴을 닫아 빼고 N-226을 더했다. N-181은 누수이고 나머지는 해제된 메모리를 읽는다. 구멍을
+2026-12-25에 N-179 · N-180 · N-190 · N-222를 닫아 표에서 뺐다. 2026-12-26에 N-56의 여섯 꼴을 닫아 빼고 N-226 · N-227을 더했다. N-181은 누수이고 나머지는 해제된 메모리를 읽는다. 구멍을
 닫거나 새로 찾으면 이 표와 해당 행을 고친다. 재현 파일은 `docs/study/repro/`에 있다.
 
 | 항목 | 꼴 | 재현 |
@@ -959,7 +960,8 @@ spawned thread cannot use the global …'을 낸다. 힙 값이 아닌 전역 �
 | N-225 | 리터럴에 싼 공유 빌림을 `scope` 인자로 넘긴 호출로 쓰기: `pw2(1, W{p: h}).xs = v` | `n225_scope_arg_in_literal.cy` |
 | N-174 | 옵션 · choice · 벡터 · 맵 안의 관리형 slice를 빌려 준 `scope` 호출 | `n174_scope_slice_in_option.cy` |
 | N-175 | borrow를 담은 리터럴을 바로 `switch`하거나 도는 것 | `n175_switch_literal_borrow.cy` |
-| N-226 | `str` 지역 변수 키의 맵 안 slice 원소를 빌린 것: `t := &m[key][0][0]` | `n226_map_key_borrow.cy` |
+| N-226 | `str` 지역 변수 키의 맵 안 slice 원소를 빌린 것: `t := &m[key][0][0]`, `m[key][0] += {...}` | `n226_map_key_borrow.cy` · `n226_map_key_op_assign.cy` |
+| N-227 | 앞 인자가 borrow를 돌려주는 호출일 때 뒤의 원소 borrow 인자: `show(pick(&&ns), &xs[0][0], xs)` | `n227_scope_call_arg.cy` |
 | N-54 | 호출이 돌려준 참조로 원소를 통째로 대입: `getRef()[0] = E{...}` | `n54_call_ref_elem_set.cy` |
 
 ### Linux x86_64에서 0.5.13과 0.5.14 견주기

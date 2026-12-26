@@ -138,7 +138,16 @@
   ends, but the list is checked only while the block runs. Declare a new local in this block for the borrow.'
 - 원소 쓰기의 검사는 표시가 하나도 없을 때 분기 하나로 지나간다(새 명령 `borrow_check`). 아무 코드도 돌지 않는 구간의
   표시(인라인된 `xs[i].get()`)는 기록하지 않는 검사로 줄인다.
-- 남은 꼴: `str` 지역 변수 키로 맵 안 slice의 원소를 빌린 것(`t := &m[key][0][0]`)은 맵의 바깥만 표시한다(N-226).
+- 매개변수와 캡처(`if o |p|:`)도 안쪽 블록이 원소 borrow를 담으면 숨은 지역 변수에 표시를 둔다. 전에는 표시가 블록
+  끝에서 끝나 해제된 메모리를 읽을 수 있었다.
+- borrow나 맵을 거쳐 찾는 목록의 원소 쓰기(`pick(&&h).xs[0] = v`, `m[key][0] += v`)도 검사한다. 다시 찾을 수 없는 목록의
+  원소 쓰기는 컴파일 오류다: 'Cannot change an element of `...`: the list cannot be found again to check the change against
+  the borrows of its copies. ...'.
+- 앞 인자의 인덱스가 코드를 돌리는 호출(`show(&&xs[change(&&ys)], &ys[1][0])`)은 그 인덱스를 먼저 계산하고 뒤의 원소
+  borrow 인자를 표시한다.
+- 남은 꼴: `str` 지역 변수 키로 맵 안 slice의 원소를 빌리거나 `+=`로 키우는 것(`t := &m[key][0][0]`,
+  `m[key][0] += {...}`)은 맵의 바깥만 본다(N-226). 앞 인자가 borrow를 돌려주는 호출이면(`show(pick(&&ns), &xs[0][0], xs)`)
+  뒤의 원소 borrow 인자를 표시하지 않는다(N-227).
 
 ## 옵션과 반복의 캡처
 

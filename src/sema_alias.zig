@@ -1659,12 +1659,20 @@ fn markArg(c: *cy.Chunk, p: BorrowedPlace, node: *ast.Node, key: usize, scope_ar
 /// (`db.update(&rows[0], 0)` writing `self.rows[1]`). A slice whose path cannot be read again is skipped for the nearest
 /// outer one that can.
 /// The other arguments are evaluated before the mark, and the borrow is taken after them (`go(&xs[0][0], f(&&ys))`). An
-/// earlier argument whose code stays in the call (`show(&&xs[change(&&ys)], &ys[1][0])`) would run while the mark holds,
-/// so the borrow is then not marked, a known limit.
+/// earlier argument whose code is an index (`show(&&xs[change(&&ys)], &ys[1][0])`) runs into a hidden local first. A call
+/// that gives a borrow stays in the call, so the borrow after it is not marked, a known hole (N-227).
 fn markArgSlices(c: *cy.Chunk, before: []const *ir.Expr, place: *ir.Expr, node: *ast.Node, key: usize) !void {
     if ((try sliceOfPlace(c, place)) == null) return;
     if (c.ir.seq_pending > 0) try sema_move.seqFlush(c);
-    for (before) |arg| if (runsCode(c, arg)) return;
+    for (before) |arg| if (runsCode(c, arg)) {
+        // A call that gives a borrow (`go(pick(&&ys), &xs[0])`) stays in the call and would run while the mark holds,
+        // so the borrow is not marked (N-227). Its keys are not moved either: they would run before the call.
+        if (runsCodeBesidesKeys(c, arg)) return;
+        // The code of an index (`&&its[add(&&others)]`) runs into a hidden local before the mark. The arguments before
+        // it that the code could change were read into hidden locals already (`seqFlush`).
+        try sema_move.holdPlaceKeys(c, arg, node);
+        if (runsCode(c, arg)) return;
+    };
     var cur = place;
     while (try elemOfPlace(c, cur)) |elem| {
         cur = elem.slice;
@@ -4444,6 +4452,23 @@ pub fn requestHoldSlot(c: *cy.Chunk, target: sema.LocalId) !void {
     try c.alias_slot_requests.append(c.alloc, target);
 }
 
+/// `requestHoldSlot` for the locals that a block has before its statements: the parameters of a function and the
+/// captures of `if opt |p|`, `switch` and loops. Their `_hold` locals are declared before the first statement.
+pub fn addBlockHoldSlots(c: *cy.Chunk, stmts: []const *ast.Node) !void {
+    if (c.semaBlocks.items.len == 0 or c.semaProcs.items.len == 0) return;
+    const start = c.semaBlocks.items[c.semaBlocks.items.len - 1].varStart;
+    const end = c.varStack.items.len;
+    var id: usize = start;
+    while (id < end) : (id += 1) {
+        const local = c.varStack.items[id];
+        if (local.type != .local) continue;
+        if (!isBorrowType(local.decl_t) and !local.decl_t.info.borrow_only) continue;
+        if (!cy.sema_stmt.blockNamesFrom(c, stmts, 0, local.name(), isBorrowType(local.decl_t))) continue;
+        const slot = try declareMarkSlot(c, stmts[0]);
+        try c.alias_hold_slots.append(c.alloc, .{ .target = @intCast(id), .slot = slot });
+    }
+}
+
 fn addHoldSlots(c: *cy.Chunk) !void {
     for (c.alias_slot_requests.items) |target| try addHoldSlot(c, target);
     c.alias_slot_requests.clearRetainingCapacity();
@@ -4922,18 +4947,44 @@ pub const WrittenArgs = struct {
 /// through a pointer that the local holds. The place is found after the index and the value, as the write would find
 /// it (`m[k][0] = grow(&&m)`), so they are computed first and returned.
 /// A place reached through a shared borrow (`lookup(h).*[0] = v` of `h &H`) is left to the borrow checker, which
-/// reports the write. So is `m[k][0] += v`, whose right side reads the place.
-pub fn holdWrittenSlice(c: *cy.Chunk, rec: *sema.ExprResult, left: *ast.IndexExpr, right: *ast.Node, op_assign: bool, node: *ast.Node) !?WrittenArgs {
+/// reports the write. `m[k][0] += v` reads the place in its value, which is computed before the place is held. A list
+/// behind a field of a pointer or a borrow (`pick(&&h).xs[0]`) holds that pointer. A list that cannot be found again is
+/// an error.
+pub fn holdWrittenSlice(c: *cy.Chunk, rec: *sema.ExprResult, left: *ast.IndexExpr, right: *ast.Node, node: *ast.Node) !?WrittenArgs {
     if (!isManagedSlice(c, rec.type)) return null;
     var slice = rec.ir;
     while (!slicePath(c, slice, null)) {
         slice = (try sliceOfPlace(c, slice)) orelse break;
     } else return null;
-    if (rec.ir.code == .deref) {
-        const slot = &rec.ir.cast(.deref).expr;
+    // The place behind a pointer or a borrow that holds the slice (`m[key]`, `pick(&&h).xs`).
+    var held: ?**ir.Expr = null;
+    var cur = rec.ir;
+    while (true) {
+        switch (cur.code) {
+            .deref => {
+                held = &cur.cast(.deref).expr;
+                break;
+            },
+            .field => {
+                const field = cur.cast(.field);
+                if (field.rec.type.kind() == .pointer or isBorrowType(field.rec.type)) {
+                    held = &field.rec;
+                    break;
+                }
+                cur = field.rec;
+            },
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            else => break,
+        }
+    }
+    if (held) |slot| {
         if (slot.*.type.kind() == .pointer or isBorrowType(slot.*.type)) {
-            if (op_assign or left.args.len != 1) return null;
             if (sema_borrow.placeThroughShared(c, rec.ir, .target) != .none) return null;
+            // The pointer is found after the keys, the index and the value (`m[k][0] + v` of `m[k][0] += v`), so code in
+            // them cannot move the place. A list has one index.
+            if (left.args.len != 1) {
+                return c.reportErrorFmt("Cannot change an element of `{}` with more than one index.", &.{v(placeText(c, left.left))}, node);
+            }
             if (c.ir.seq_pending > 0) try cy.sema_move.seqFlush(c);
             // The keys of the place (`key()` of `m[key()][0] = v`) are computed before the index and the value.
             try sema_move.holdPlaceKeys(c, rec.ir, node);
@@ -4947,7 +4998,7 @@ pub fn holdWrittenSlice(c: *cy.Chunk, rec: *sema.ExprResult, left: *ast.IndexExp
             if (isBorrowType(slot.*.type)) {
                 // A map gives its value as a shared borrow (`m[key]`). The write replaces the element in the value, as
                 // it did through the map, so the local holds a raw pointer.
-                const ptr_t = try sema.getPtrType(c, rec.type);
+                const ptr_t = try sema.getPtrType(c, slot.*.type.getRefLikeChild().?);
                 slot.* = (try sema_expr.sema_bitcast_nocheck(c, sema.ExprResult.init2(slot.*), ptr_t, node)).ir;
             }
             try holdPointer(c, slot, .initTemp(), node);
@@ -4958,7 +5009,9 @@ pub fn holdWrittenSlice(c: *cy.Chunk, rec: *sema.ExprResult, left: *ast.IndexExp
         }
     }
     if (c.ir.seq_pending > 0) try cy.sema_move.seqFlush(c);
-    if (rec.addressable) return null;
+    if (rec.addressable) {
+        return c.reportErrorFmt("Cannot change an element of `{}`: the list cannot be found again to check the change against the borrows of its copies. Keep the list in a local first (`v := ...`), then change `v[i]`.", &.{v(placeText(c, left.left))}, node);
+    }
     const owned = try sema_move.semaOwn(c, rec.*, node);
     const local = try sema_local.declareHiddenLocal(c, "_slice", owned.type, owned, node);
     c.varStack.items[local.id].lifetime = .initTemp();
@@ -5274,6 +5327,10 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
         if (blockOf(c, p.target) < c.semaBlocks.items.len - 1) try copiedSliceMarks(c, p.target, p.init, &dups);
         try copiedSlotMarks(c, p.target, p.init, &dups);
     }
+    // A local of an outer block without a `_hold` local (`laterBlockNames` saw no assignment) cannot keep marks past
+    // this block. Marking in the block would end them too early, so the statement is an error.
+    const unslotted = hold_slot == null and c.alias_mark_sink == null and blockOf(c, p.target) < c.semaBlocks.items.len - 1;
+    var would_mark = false;
     for (places.items) |place| {
         try checkNoLaterCall(c, place, p.proc);
         if (c.alias_return == .plain) continue;
@@ -5292,6 +5349,10 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
                 try group.append(c.alloc, .{ .range = try sliceBufferArgs(c, slice, true, place.node), .ex = place.ex, .node = place.node });
                 continue;
             }
+            if (unslotted) {
+                would_mark = true;
+                continue;
+            }
             const first: sema.LocalId = @intCast(c.varStack.items.len);
             _ = try markSliceBuffer(c, slice, place.ex, true, true, place.node, null);
             try c.alias_holds.append(c.alloc, .{ .owner = p.owner, .first = first, .end = @intCast(c.varStack.items.len) });
@@ -5301,6 +5362,8 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
             if (try borrowedSlot(c, cur, place.node)) |range| {
                 if (hold_slot != null) {
                     try group.append(c.alloc, .{ .range = range, .ex = false, .node = place.node });
+                } else if (unslotted) {
+                    would_mark = true;
                 } else {
                     const first: sema.LocalId = @intCast(c.varStack.items.len);
                     _ = try markRange(c, range, false, true, place.node, null);
@@ -5316,7 +5379,7 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
         // A local of this block that copies the borrow of a `_hold` local keeps copies of its marks in its own.
         const slot = try declareMarkSlot(c, p.init.node);
         try pushHoldGroup(c, slot, p.owner, p.target, &.{}, dups.items, p.init.node);
-    } else if (dups.items.len > 0 or group.items.len > 0) {
+    } else if (dups.items.len > 0 or group.items.len > 0 or would_mark) {
         // `holdSlotOf` gives no `_hold` local to a local of an outer block that the statements after it seemed not to
         // assign in a block (`laterBlockNames`).
         return c.reportErrorFmt("`{}` would keep a borrow into the elements of a list after this block ends, but the list is checked only while the block runs. Declare a new local in this block for the borrow.", &.{v(c.varStack.items[p.target].name())}, p.init.node);

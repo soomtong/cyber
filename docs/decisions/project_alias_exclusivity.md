@@ -1263,7 +1263,11 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
     (`holdPlaceKeys`, `_index`, `_val`). 처음 구현은 자리를 값보다 먼저 찾아, 값이 맵을 키우면(`m[k][0] = grow(&&m)`)
     포인터가 해제된 메모리를 가리켰다(리뷰).
   - 공유 빌림을 거친 자리(`lookup(h).*[0] = v`, `h &H`)는 담지 않는다. 담으면 포인터로 바뀌어 'Cannot replace a managed
-    value through a shared borrow.' 검사가 빠졌다(리뷰). `m[k][0] += v`도 담지 않는다.
+    value through a shared borrow.' 검사가 빠졌다(리뷰).
+  - 커밋 뒤 보안 리뷰: 처음에는 `m[k][0] += v`와 deref가 아닌 주소 있는 수신자(`pick(&&h).xs[0] = v`)를 담지 않고 그냥
+    지나가 검사가 빠졌다. 이제 수신자를 필드 · 옵션 풀기를 따라 포인터나 borrow까지 내려가 담고, `+=`도 같은 순서(키,
+    인덱스, 값, 자리)로 담는다. `op_place` 경로는 미리 계산한 인덱스와 값을 쓴다. 그래도 다시 찾을 수 없는 목록은 컴파일
+    오류다.
 - 안쪽 블록에서 바깥 지역 변수에 담은 borrow: 그 변수에 숨은 `_hold` 지역 변수를 둔다(`HoldSlot`). 안쪽 블록은 표시를
   묶음으로 `_hold`에 넣고, 다음 대입은 앞 묶음을 끝내고 새 묶음을 넣는다. 묶음은 기존 `AliasHold`처럼 그 변수의 빌림이
   끝날 때 끝난다.
@@ -1276,7 +1280,8 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
     `SliceMarks`). `_hold`를 가진 변수를 복사한 변수(`other := best`)도 복제한 표시를 자기 `_hold`에 둔다. 처음에는
     복사본이 `best`의 묶음에 기댔는데, `best`에 다시 대입하면 그 묶음이 끝나 해제된 메모리를 읽었다(리뷰).
   - `_hold`가 없는 바깥 변수에 그런 borrow를 담으면 컴파일 오류다: '`best` would keep a borrow into the elements of a
-    list after this block ends, ...'. 코드 글자 판정이 대입을 놓친 경우에만 닿는다.
+    list after this block ends, ...'. 코드 글자 판정이 대입을 놓친 경우와 매개변수에 닿는다. 처음에는 오류를 복제나
+    묶음이 있을 때만 냈고, 매개변수에 담은 borrow는 블록의 표시로 끝나 해제된 메모리를 읽었다(커밋 뒤 보안 리뷰).
 - 쓰기 검사: `@borrow_check`를 명령 `BORROW_CHECK`로 바꿨다. 표시가 하나도 없으면 분기 하나로 지나간다. 표시 스택은
   `ThreadC`로 옮겨(`marks`, `marks_len`, `marks_ex`) VM이 직접 읽는다. 공유 표시(`BORROW_MARK`, `BORROW_MARK_DYN`)는
   독점 표시가 없을 때 검사 없이 넣고, `BORROW_END`는 맨 위 표시를 바로 뺀다.
@@ -1293,8 +1298,10 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
 
 - `str` 지역 변수 키로 맵 안 slice의 원소를 빌린 것(`t := &m[key][0][0]`)은 맵의 바깥만 표시한다(N-226). 호출이 키를
   숨은 사본으로 가져가 경로를 다시 읽지 못한다.
-- 앞 인자가 코드를 돌리는 호출의 뒤 borrow 인자, 다중 선언 대상, 매개변수 대상의 `_hold`, builtin 콜백(`xs.sort(cmp)`)의
-  원소는 표시하지 않는다.
+- 앞 인자가 borrow를 돌려주는 호출이면 뒤의 원소 borrow 인자를 표시하지 않는다(N-227). 표시는 인자보다 먼저 넣는 문장이고
+  그런 호출은 숨은 지역 변수로 옮기지 않는다(N-218). 컴파일 오류로 하면 N-218 시험의 맞는 꼴이 막혀 등록만 했다. 앞 인자의
+  코드가 인덱스뿐이면 `holdPlaceKeys`로 먼저 계산하고 표시한다(커밋 뒤 보안 리뷰).
+- builtin 콜백(`xs.sort(cmp)`)의 원소는 표시하지 않는다.
 - 루프 원소의 `retain` · `release` 쌍 지우기("고를 것" 2의 셋째 단계)는 아직이다.
 
 ### 비용 (ReleaseSafe, 기준 4a05f37a, 번갈아 11회의 중앙값, ms)
@@ -1330,4 +1337,5 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
   `slice_share_map_key_write_panic`, `slice_share_inner_block_panic`, `slice_share_inner_block_loop_panic`,
   `slice_share_inner_block`, `slice_share_inner_block_copy_panic`, `slice_share_loop_capture_copy_panic`,
   `slice_share_hold_copy_panic`, `slice_share_hold_copy_inner_panic`, `slice_share_hold_copy`,
-  `slice_share_map_write_order`, `scope_call_shared_slice_write_error`, `slice_share_ex_loop_inline_arg_panic`.
+  `slice_share_map_write_order`, `scope_call_shared_slice_write_error`, `slice_share_ex_loop_inline_arg_panic`, `slice_share_param_hold_error`, `slice_share_field_borrow_write_panic`,
+  `slice_share_map_op_assign_panic`, `slice_share_arg_index_code_panic`.

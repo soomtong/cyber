@@ -29,7 +29,7 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
     }
     // rec = try semaManage(c, rec, left.left);
     try sema_access.checkRangeIndexes(c, left, rec.type, node);
-    const written = try cy.sema_alias.holdWrittenSlice(c, &rec, left, right, op_assign, left.left);
+    const written = try cy.sema_alias.holdWrittenSlice(c, &rec, left, right, left.left);
     const saved_range_index = c.range_index_expr;
     c.range_index_expr = left;
     defer c.range_index_expr = saved_range_index;
@@ -111,6 +111,7 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
         try sema_access.checkIndexArity(c, index_addr_fsym, rec.type, left.args.len, 0, @ptrCast(left));
         var args_buf: [sema_access.MaxIndexArgs + 2]sema_func.Argument = undefined;
         const args = sema_access.indexCallArgs(&args_buf, left.left, rec, left, null);
+        if (written) |w| args_buf[1] = sema_func.Argument.initPreResolved(left.args.ptr[0], w.index);
         ptr = try c.semaCallFuncSymRec2(index_addr_fsym, args, node);
     } else {
         const name = try c.sema.allocTypeName(rec.type);
@@ -125,7 +126,8 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
     const target_t = ptr_t.getRefLikeChild().?;
     const store = try StorePlace.begin(c, ptr.ir, node);
     defer store.end(c);
-    var val = try c.semaExprCstr(right, target_t);
+    // `holdWrittenSlice` computed the value before it held the slice (`m[k][0] += v`).
+    var val = if (written) |w| w.value else try c.semaExprCstr(right, target_t);
     try sema_borrow.checkFieldBorrowOutlives(c, rec, val, right);
     try sema_borrow.addFieldBorrowLoan(c, rec, val);
     val = try sema_move.semaOwn(c, val, right);

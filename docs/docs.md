@@ -2048,13 +2048,21 @@ A variable of an outer block that an inner block assigns a borrow keeps its mark
 The compiler adds one when a later statement with a block assigns the variable, so the marks last until the borrow
 ends. A variable of an outer block that keeps such a borrow without that hidden local is the compile error '`best`
 would keep a borrow into the elements of a list after this block ends, but the list is checked only while the block
-runs. Declare a new local in this block for the borrow.'
+runs. Declare a new local in this block for the borrow.' A parameter and a capture (`if o |p|:`) get the hidden
+local the same way.
+
+A write to an element of a list that is found through a borrow or a map (`pick(&&h).xs[0] = v`, `m[key][0] += v`) is
+checked too. The key, the index and the value are computed first, then the list. A list that cannot be found again
+this way is the compile error 'Cannot change an element of `...`: the list cannot be found again to check the change
+against the borrows of its copies. Keep the list in a local first (`v := ...`), then change `v[i]`.'
 
 The check does not cover these cases:
 - A slice reached through a map key that is not a string literal or a local. `t := &m[f()][0][0]` marks only the
   outer slices.
-- A call whose earlier argument runs code that could change the path of a later one
-  (`show(&&xs[link(&&ys, xs)], &ys[1][0])`). The later borrow argument is then not marked.
+- A call whose earlier argument is a call that returns a borrow (`show(pick(&&ns), &xs[0][0], xs)`). The later
+  borrow argument is then not marked. When the code of the earlier argument is only in an index
+  (`show(&&xs[link(&&ys, xs)], &ys[1][0])`), the index is computed first and the later argument is marked.
+- A list element changed with `+=` through a map with a key that is a `str` local (`m[key][0] += {...}`).
 - A call that gets the outer list and an element of a copy (`show(&ys, &&xs[1])`), or that passes on a borrow that
   the calling function got itself.
 - A callback that a builtin method calls (`xs.sort(cmp)`) does not mark the elements that it gets.

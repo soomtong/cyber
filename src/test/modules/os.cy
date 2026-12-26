@@ -9,6 +9,12 @@ os.set_env('testfoo', 'testbar')!
 t.eq(os.get_env('testfoo').?, 'testbar')
 os.unset_env('testfoo')!
 t.assert(os.get_env('testfoo') == none)
+-- Names and values outside ASCII, and an empty value, which is not a missing one (N-196).
+for {'값é', '😀', 'a값😀z', ''} |val|:
+    os.set_env('test_이름é', val)!
+    t.eq(os.get_env('test_이름é').?, val)
+os.unset_env('test_이름é')!
+t.assert(os.get_env('test_이름é') == none)
 
 -- access_file()
 t.eq(error.NotFound, os.access_file('src/test/assets/missing.txt', os.AccessExists).unwrap_error())

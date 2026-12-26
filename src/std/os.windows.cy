@@ -658,30 +658,23 @@ fn fileInfoFromHandle(info Ptr[kernel32.BY_HANDLE_FILE_INFORMATION]) -> os.FileI
     }
 
 -- Environment variable functions
+--| Returns the value of `key`, or `none` when it is not set. A value that is not valid UTF-16 is `none` too, as
+--| `getEnvAllWindows` leaves it out.
 fn getEnvWindows(key str) -> ?str:
-    key_len := key.len()
-    key_bytes := []byte((key_len + 1) * 2, 0)
-    for 0..key_len |i|:
-        key_bytes[i * 2] = key[i]
-        key_bytes[i * 2 + 1] = 0
-    
-    size := kernel32.GetEnvironmentVariableW(as key_bytes.ptr, none, 0)
-    if size == 0:
+    key16 := utf8ToUtf16Le(key) !else:
         return none
-    
-    val_bytes := []byte(size * 2, 0)
-    result := kernel32.GetEnvironmentVariableW(as key_bytes.ptr, as val_bytes.ptr, size)
-    if result == 0:
-        return none
-    
-    var val_len int = 0
-    while val_len < size and (val_bytes[val_len * 2] != 0 or val_bytes[val_len * 2 + 1] != 0):
-        val_len += 1
-    
-    result_bytes := []byte(val_len, 0)
-    for 0..val_len |i|:
-        result_bytes[i] = val_bytes[i * 2]
-    return str(result_bytes)
+    while:
+        -- The size counts the null at the end, so an empty value has size 1 and only a missing one has 0.
+        size := kernel32.GetEnvironmentVariableW(key16.ptr, none, 0)
+        if size == 0:
+            return none
+        if size == 1:
+            return ''
+        buf := []WCHAR(size, 0)
+        len := kernel32.GetEnvironmentVariableW(key16.ptr, buf.ptr, size)
+        -- Another thread can change the variable between the calls. Then ask for the size again.
+        if len > 0 and len < size:
+            return utf16LeToUtf8(buf) !else none
 
 fn getEnvAllWindows() -> ^Map[str, str]:
     env_block := kernel32.GetEnvironmentStringsW()

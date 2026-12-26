@@ -1458,24 +1458,29 @@ fn home_dir() -> ?str:
         home := get_env('HOME') ?else return none
         return if (!home.starts_with('/')) none else trim_seps(home)
 
---| Returns the number of CPU cores on the current machine.
+--| Returns the number of logical CPUs. On Linux it is the number that this process may run on, so `taskset` and a
+--| container's `--cpuset-cpus` lower it, but a CPU quota (`--cpus`) does not. It is 1 when the system does not tell.
 fn num_cpus() -> int:
     #if meta.system() == .macos:
         var count c.c_int = 0
         var count_len c.size_t = type.size(c.c_int)
         res := lc.macos.sysctlbyname('hw.logicalcpu', &count, &count_len, none, 0)
         if res == -1:
-            return last_error()
+            return 1
         return count
     #else meta.system() == .linux:
         var cpu_set lc.cpu_set_t = undef
         if lc.linux.sched_getaffinity(0, type.size(lc.cpu_set_t), *cpu_set) != 0:
-            return last_error()
-        sum := 0
-        for cpu_set |x|:
-            --sum += @pop_count(x)
-            panic('TODO: pop_count')
-        return sum
+            return 1
+        -- The set has one bit per CPU.
+        count := 0
+        for cpu_set |word|:
+            rest := word
+            while rest != 0:
+                -- Clears the lowest bit that is set.
+                rest = rest && (rest - 1)
+                count += 1
+        return count
     #else meta.system() == .windows:
         info := kernel32.SYSTEM_INFO{
             wProcessorArchitecture: undef, wReserved: undef, dwPageSize: undef,

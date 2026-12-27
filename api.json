@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.17-dev 929-4a47448",
+  "version": "v0.5.17-dev 930-356262d",
   "types": [
     {"module": "core", "name": "void", "syntax": "void", "kind": "builtin",
       "methods": [],

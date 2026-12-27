@@ -52,6 +52,7 @@ pub fn evalFunc(c: *cy.Chunk, func: *cy.Func, args: []const Value, node: *ast.No
         try ctx.ct_locals.append(c.alloc, name);
     }
 
+    try cy.compiler.ensureFuncBody(c.compiler, func.decl.?);
     const stmts = func.decl.?.cast(.funcDecl).stmts.slice();
     return evalFuncBody(c, stmts, func.sig.ret, @ptrCast(func.decl.?));
 }

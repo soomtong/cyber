@@ -1340,13 +1340,30 @@ pub fn performChunkParse(self: *Compiler, chunk: *cy.Chunk) !void {
     chunk.parser.ctx = chunk;
 
     // With recovery every syntax error of the chunk is reported. A chunk with one is still not checked further.
-    const res = try chunk.parser.parse(chunk.src, chunk.id, .{ .recover = chunk.compiler.recover });
+    // A builtin module checks a body only when the program reaches it (`Chunk.lazy_bodies`), so the body is parsed only
+    // then too (`ensureFuncBody`). Recovery checks all of them.
+    const res = try chunk.parser.parse(chunk.src, chunk.id, .{
+        .recover = chunk.compiler.recover,
+        .defer_bodies = chunk.is_builtin and chunk.lazy_bodies,
+    });
     tt.endPrintVerbose("parse");
     // Update buffer pointers so success/error paths can access them.
     chunk.updateAstView(res.ast);
     if (res.has_error) {
         return error.CompileError;
     }
+}
+
+/// Parses the body of `decl` if the parse of its module skipped it (`ParseOptions.defer_bodies`). A syntax error in it is
+/// reported for its module.
+pub fn ensureFuncBody(compiler: *Compiler, decl: *ast.Node) !void {
+    const func_decl = decl.cast(.funcDecl);
+    if (!func_decl.body_deferred) return;
+    const chunk = compiler.chunks.items[decl.src()];
+    chunk.parser.parseDeferredBody(func_decl) catch |err| switch (err) {
+        error.ParseError, error.TokenError => return error.CompileError,
+        else => return err,
+    };
 }
 
 /// Sema pass.
@@ -2612,6 +2629,11 @@ const mods = std.StaticStringMap(ModuleEntry).initComptime(.{
     .{"compress", ModuleEntry{.bind = &compress_mod.bind}},
     .{"toml", ModuleEntry{.bind = &toml_mod.bind}},
 });
+
+/// The names of the standard modules of the default loader.
+pub fn std_module_names() []const []const u8 {
+    return mods.keys();
+}
 
 /// Whether `uri` names a standard module (`core`, `meta`, ...). `deny_raw_ptrs` exempts these chunks: the core
 /// library implements `Span`, `Map` and friends with raw pointers.

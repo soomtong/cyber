@@ -48,6 +48,20 @@ const ParseOptions = struct {
     /// parsing resumes at the next line that is not indented deeper than that statement. The result still has
     /// `has_error`.
     recover: bool = false,
+
+    /// Skip the indented bodies of functions and keep where they are (`Parser.deferred`). `Parser.parseDeferredBody`
+    /// parses one when it is reached. Only for a builtin module, whose bodies are checked only when reached: most of
+    /// them never are, and parsing them was about 10% of the start of a small script.
+    defer_bodies: bool = false,
+};
+
+/// Where a skipped function body is (`ParseOptions.defer_bodies`).
+const DeferredBody = struct {
+    /// The source from the line after the `:` up to the new line after the last line of the body.
+    start: u32,
+    end: u32,
+    /// `Parser.cur_indent` at the declaration.
+    indent: u32,
 };
 
 /// The number of syntax errors after which recovery stops.
@@ -113,6 +127,17 @@ pub const Parser = struct {
     /// With recovery: the tokens after a statement of a body that no surrounding syntax takes. The body reports them.
     body_ends: std.ArrayList(u32) = .empty,
 
+    /// `ParseOptions.defer_bodies`.
+    defer_bodies: bool = false,
+    /// The bodies that the parse skipped and that were not parsed since.
+    deferred: std.AutoHashMapUnmanaged(*ast.FuncDecl, DeferredBody) = .empty,
+    /// The nodes of the bodies parsed later. The node arena of the parse grows by half of what it holds, so one small
+    /// body parsed into it could take hundreds of KiB.
+    deferred_arena: std.heap.ArenaAllocator,
+    /// Where the tokens end in the source. The parse of a skipped body has only the tokens of the body, and a syntax
+    /// error at their end is at the end of the body, where the parse of the module would report it.
+    end_pos: ?u32 = null,
+
     /// For custom functions.
     user: struct {
         ctx: *anyopaque,
@@ -147,6 +172,7 @@ pub const Parser = struct {
             .error_count = 0,
             .last_error_pos = 0,
             .has_top_ct_stmt = false,
+            .deferred_arena = std.heap.ArenaAllocator.init(alloc),
         };
         try self.ast.init(alloc, "", 0);
     }
@@ -157,6 +183,8 @@ pub const Parser = struct {
         self.node_stack.deinit(self.alloc);
         self.error_positions.deinit(self.alloc);
         self.body_ends.deinit(self.alloc);
+        self.deferred.deinit(self.alloc);
+        self.deferred_arena.deinit();
     }
 
     pub fn parse(self: *Parser, src: []const u8, src_id: u32, opts: ParseOptions) !ResultView {
@@ -172,6 +200,10 @@ pub const Parser = struct {
         self.error_positions.clearRetainingCapacity();
         self.body_rest = null;
         self.body_ends.clearRetainingCapacity();
+        self.defer_bodies = opts.defer_bodies and !opts.recover and !opts.parseComments;
+        self.deferred.clearRetainingCapacity();
+        // The nodes of the last parse go with it (`clearNodes`).
+        _ = self.deferred_arena.reset(.free_all);
 
         var tokenizer = cy.Tokenizer.init(self.alloc, src);
         defer tokenizer.deinit();
@@ -2120,11 +2152,15 @@ pub const Parser = struct {
             const ret = try self.parseFuncReturn(.{});
 
             var stmts: []*ast.Node = undefined;
+            var deferred: ?DeferredBody = null;
             if (self.peek().tag() == .colon) {
                 self.advance();
-                try self.pushBlock();
-                stmts = try self.parseSingleOrIndentedBodyStmts();
-                _ = self.popBlock();
+                deferred = self.skipBody();
+                if (deferred == null) {
+                    try self.pushBlock();
+                    stmts = try self.parseSingleOrIndentedBodyStmts();
+                    _ = self.popBlock();
+                } else stmts = &.{};
             } else {
                 // Just a declaration, no body.
                 stmts = &.{};
@@ -2148,6 +2184,7 @@ pub const Parser = struct {
                 decl.ret = unwrap.ret;
                 decl.scope_ret = unwrap.scope_ret;
             }
+            try self.keepDeferred(decl, deferred);
             return @ptrCast(decl);
         }
 
@@ -2187,11 +2224,15 @@ pub const Parser = struct {
         const ret = try self.parseFuncReturn(.{});
 
         var stmts: []*ast.Node = undefined;
+        var deferred: ?DeferredBody = null;
         if (self.peek().tag() == .colon) {
             self.advance();
-            try self.pushBlock();
-            stmts = try self.parseSingleOrIndentedBodyStmts();
-            _ = self.popBlock();
+            deferred = self.skipBody();
+            if (deferred == null) {
+                try self.pushBlock();
+                stmts = try self.parseSingleOrIndentedBodyStmts();
+                _ = self.popBlock();
+            } else stmts = &.{};
         } else {
             // Just a declaration, no body.
             stmts = &.{};
@@ -2214,6 +2255,7 @@ pub const Parser = struct {
             decl.ret = unwrap.ret;
             decl.scope_ret = unwrap.scope_ret;
         }
+        try self.keepDeferred(decl, deferred);
 
         if (opt_template) |template| {
             template.child_decl = @ptrCast(decl);
@@ -2221,6 +2263,107 @@ pub const Parser = struct {
         } else {
             return @ptrCast(decl);
         }
+    }
+
+    /// With `defer_bodies`, skips an indented function body: the lines after the `:` that are indented deeper than the
+    /// declaration. Leaves the tokens where parsing the body would have left them, the new line after its last line.
+    /// Returns `null` and moves nothing for a body that is parsed now: one on the same line as the `:`, or one with no
+    /// deeper line, which the parse reports.
+    fn skipBody(self: *Parser) ?DeferredBody {
+        if (!self.defer_bodies) return null;
+        const first = self.next_pos;
+        if (self.peek().tag() != .new_line) return null;
+        const line_start = self.tokens[first].pos() + 1;
+        const outer = self.cur_indent;
+        var i = first;
+        // The new line after the last line of the body.
+        var end: ?u32 = null;
+        // Open `(`, `[` and `{` (a `%{` of a string too). A line inside them continues the line before, whatever its
+        // indent. The parse also continues a line after a binary operator or before an `else` of an `if` expression
+        // at any indent; a body of a builtin module does not do that at or below the indent of its declaration.
+        var depth: u32 = 0;
+        while (i < self.tokens.len) {
+            // `i` is a new line token: the next line starts after it.
+            i += 1;
+            var indent: u32 = 0;
+            if (i < self.tokens.len and self.tokens[i].tag() == .indent) {
+                indent = self.tokens[i].data.indent & 0x7fffffff;
+                i += 1;
+            }
+            if (i >= self.tokens.len) break;
+            const tag = self.tokens[i].tag();
+            if (tag == .new_line) {
+                // A blank or comment line.
+                continue;
+            }
+            if (indent <= (outer & 0x7fffffff)) break;
+            // A line of the body: to its new line, past the lines that its brackets continue.
+            while (i < self.tokens.len) : (i += 1) {
+                switch (self.tokens[i].tag()) {
+                    .left_paren, .left_bracket, .space_left_bracket, .left_brace, .stringt_expr => depth += 1,
+                    .right_paren, .right_bracket, .right_brace => depth -|= 1,
+                    .new_line => if (depth == 0) break,
+                    else => {},
+                }
+            }
+            // A bracket that is not closed: the parse reports it.
+            if (depth > 0) return null;
+            end = i;
+            if (i >= self.tokens.len) break;
+        }
+        const last = end orelse return null;
+        self.next_pos = last;
+        // With the new line, so that the parse of the body ends at the same token as the parse of the module.
+        const end_pos: u32 = if (last < self.tokens.len) self.tokens[last].pos() + 1 else @intCast(self.ast.src.len);
+        return .{ .start = line_start, .end = end_pos, .indent = outer };
+    }
+
+    fn keepDeferred(self: *Parser, decl: *ast.FuncDecl, deferred: ?DeferredBody) !void {
+        const d = deferred orelse return;
+        decl.body_deferred = true;
+        try self.deferred.put(self.alloc, decl, d);
+    }
+
+    /// Parses a body that the parse skipped (`ParseOptions.defer_bodies`) into `decl.stmts`. Tokenizes only the body.
+    /// Reports a syntax error like the parse does and returns `error.ParseError` or `error.TokenError`. The body stays
+    /// deferred then, so a later compile that reaches it reports the error again.
+    pub fn parseDeferredBody(self: *Parser, decl: *ast.FuncDecl) !void {
+        // `body_deferred` is set only with an entry.
+        const d = self.deferred.get(decl).?;
+
+        var tokenizer = cy.Tokenizer.init(self.alloc, self.ast.src[0..d.end]);
+        defer tokenizer.deinit();
+        tokenizer.reportFn = self.tokenizerReportFn;
+        tokenizer.ctx = self.ctx;
+        try tokenizer.tokenizeFrom(d.start);
+
+        // The tokens are freed with the tokenizer.
+        defer self.tokens = &.{};
+        self.end_pos = d.end;
+        defer self.end_pos = null;
+        const node_alloc = self.ast.node_alloc;
+        defer self.ast.node_alloc = node_alloc;
+        self.ast.node_alloc = self.deferred_arena.allocator();
+        self.tokens = tokenizer.tokens.items;
+        self.next_pos = 0;
+        self.cur_indent = d.indent;
+        self.case_indent = 0;
+        self.list_depth = 0;
+        self.nest = 0;
+        self.in_type_args = false;
+        self.parse_func_types = false;
+        // As inside the declarations of the module: not a top level statement.
+        const blocks = self.blockStack.items.len;
+        defer self.blockStack.items.len = blocks;
+        try self.pushBlock();
+        try self.pushBlock();
+        const stmts = try self.parseIndentedBodyStatements(.{});
+        // The body is every line deeper than the declaration. One that is not as deep as the first, or deeper than a
+        // statement that takes no body, is not a statement of it.
+        try self.consumeRootEnd();
+        decl.stmts = .{ .ptr = stmts.ptr, .len = stmts.len };
+        decl.body_deferred = false;
+        _ = self.deferred.remove(decl);
     }
 
     fn parseElseStmts(self: *Parser) ![]*ast.Node {
@@ -3828,7 +3971,7 @@ pub const Parser = struct {
     fn reportErrorAt(self: *Parser, format: []const u8, args: []const fmt.FmtValue, token_pos: u32) anyerror {
         var srcPos: u32 = undefined;
         if (token_pos >= self.tokens.len) {
-            srcPos = @intCast(self.ast.src.len);
+            srcPos = self.end_pos orelse @intCast(self.ast.src.len);
         } else {
             srcPos = self.tokens[token_pos].pos();
         }
@@ -6178,7 +6321,7 @@ pub const Parser = struct {
         if (!self.isAtEnd()) {
             return self.tokens[self.next_pos];
         } else {
-            return Token.init(.null, @intCast(self.ast.src.len), 0);
+            return Token.init(.null, self.end_pos orelse @intCast(self.ast.src.len), 0);
         }
     }
 

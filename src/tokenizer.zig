@@ -706,6 +706,15 @@ pub const Tokenizer = struct {
         }
     }
 
+    /// Tokenizes `src` from `start`, the start of a line, as if the lines before were not there. The positions stay
+    /// those in `src`.
+    pub fn tokenizeFrom(t: *Tokenizer, start: u32) !void {
+        t.tokens.clearRetainingCapacity();
+        try t.tokens.ensureTotalCapacityPrecise(t.alloc, @max(63, (t.src.len - start) / 3));
+        t.nextPos = start;
+        try t.tokenizeRest();
+    }
+
     pub fn tokenize(t: *Tokenizer) !void {
         t.tokens.clearRetainingCapacity();
         if (t.src.len > MaxSrcLen) {
@@ -739,6 +748,10 @@ pub const Tokenizer = struct {
             }
         }
 
+        try t.tokenizeRest();
+    }
+
+    fn tokenizeRest(t: *Tokenizer) !void {
         var state = TokenizeState{
             .stateT = .whitespace,
         };

@@ -1164,7 +1164,10 @@ void cl_mod_lazy_bodies(CLSym* mod);
 // - `deny_spawn` and `deny_ffi` do not check its source.
 // - The compiler assumes that its calls run no code of the script, so the borrows that they take are not marked at
 //   run time.
-// The bodies of the module are also checked lazily (`cl_mod_lazy_bodies`).
+// The bodies of the module are also checked lazily (`cl_mod_lazy_bodies`), and parsed only when they are reached: a
+// syntax error in a body that the program does not reach is reported only with error recovery. A body is the lines
+// deeper than its declaration, with the lines inside open brackets: a line that continues an expression (after a
+// binary operator, before an `else`) is not part of it at or below the indent of the declaration.
 void cl_mod_std(CLSym* mod);
 
 // Each module binding registers the relevant functions and returns the source that should be returned to the module loader.

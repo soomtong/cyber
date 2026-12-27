@@ -711,9 +711,26 @@ pub const FuncDecl = extern struct {
     hidden: bool,
     /// Declared with `generator fn`.
     generator: bool,
+    /// The body was skipped by the parse (`ParseOptions.defer_bodies`). `stmts` is empty until
+    /// `compiler.ensureFuncBody` parses it.
+    /// In the padding after `generator`, so the layout stays that of `FuncDecl` in `cy.cy` (`cy.parse`), also on a 32-bit
+    /// target. Until the body is parsed, `Node.end` gives the end of the signature.
+    body_deferred: bool = false,
     stmts: Slice(*Node),
     sig_t: FuncSigType,
     pos: u32,
+
+    /// Whether the declaration has a body, parsed or not.
+    pub fn hasBody(self: *const FuncDecl) bool {
+        return self.stmts.len > 0 or self.body_deferred;
+    }
+
+    comptime {
+        // `body_deferred` takes no room of its own (see above).
+        std.debug.assert(@offsetOf(FuncDecl, "stmts") == std.mem.alignForward(usize, @offsetOf(FuncDecl, "generator") + 1, @alignOf(Slice(*Node))));
+        // The bools after `ret` fit the padding of a 32-bit target too, whatever the target of this build.
+        std.debug.assert(@offsetOf(FuncDecl, "body_deferred") + 1 - @offsetOf(FuncDecl, "scope_ret") <= 4);
+    }
 };
 
 // TODO: Consider splitting into FuncParam and TemplateParam.

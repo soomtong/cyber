@@ -78,6 +78,8 @@ pub fn semaMethodBody(c: *cy.Chunk, func: *cy.Func) !void {
 }
 
 pub fn semaMethodBody2(c: *cy.Chunk, func: *cy.Func) !void {
+    // Before anything reads the body (`lendParams`).
+    try cy.compiler.ensureFuncBody(c.compiler, func.decl.?);
     // Object method.
     const blockId = try pushFuncProc(c, func);
     const parent_t = func.sig.params()[0].get_type();
@@ -153,6 +155,8 @@ pub fn semaFuncBody(c: *cy.Chunk, func: *cy.Func) !void {
 }
 
 pub fn semaFuncBody2(c: *cy.Chunk, func: *cy.Func) !void {
+    // Before anything reads the body (`lendParams`).
+    try cy.compiler.ensureFuncBody(c.compiler, func.decl.?);
     const node = func.decl.?.cast(.funcDecl);
     _ = try pushFuncProc(c, func);
     try appendFuncParamVars(c, node.params.slice(), @ptrCast(func.sig.params()));

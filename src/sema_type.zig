@@ -1451,7 +1451,7 @@ fn reserveDefaultMethods(c: *cy.Chunk, type_: *cy.Type, trait_t: *cy.types.Gener
     const trait_decl = trait_t.base.sym().decl orelse return;
     if (trait_decl.type() != .trait_decl) return;
     const has_default = for (trait_decl.cast(.trait_decl).funcs.slice()) |func_decl| {
-        if (func_decl.stmts.len > 0) break true;
+        if (func_decl.hasBody()) break true;
     } else false;
     if (!has_default) return;
 
@@ -1459,7 +1459,7 @@ fn reserveDefaultMethods(c: *cy.Chunk, type_: *cy.Type, trait_t: *cy.types.Gener
     const sym = type_.sym();
     for (trait_t.members()) |member| {
         const decl = member.func.decl.?.cast(.funcDecl);
-        if (decl.stmts.len == 0) continue;
+        if (!decl.hasBody()) continue;
         // A method with a template parameter was resolved as a function template. It has no signature to copy.
         if (member.func.type != .trait) {
             return c.reportError("A default method of a trait cannot have a template parameter.", @ptrCast(decl));

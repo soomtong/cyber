@@ -736,8 +736,8 @@ test "cl_vm_interrupt stops a running os.cmd and its programs." {
 }
 
 test "Every body of the standard modules compiles." {
-    // A script checks only the bodies that it reaches (`Chunk.lazy_bodies`). Error recovery checks them all, so
-    // a body that no test reaches still has to compile.
+    // A script parses and checks only the bodies that it reaches (`Chunk.lazy_bodies`, `ParseOptions.defer_bodies`).
+    // Error recovery parses and checks them all, so a body that no test reaches still has to parse and compile.
     if (is_wasm) return;
     const vm = C.vm_initx(zt.alloc);
     defer C.vm_deinit(vm);

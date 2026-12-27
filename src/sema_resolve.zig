@@ -843,7 +843,7 @@ pub fn ensure_resolved_func(c: *cy.Chunk, func: *cy.Func, resolve_new_types: boo
                 .name_ptr = extern_name.ptr,
                 .name_len = @intCast(extern_name.len),
                 .vm_variadic = false,
-                .has_impl = decl.stmts.len > 0,
+                .has_impl = decl.hasBody(),
                 .ir = undefined,
             };
             try c.resolveUserFunc(func, sig);
@@ -860,7 +860,7 @@ pub fn ensure_resolved_func(c: *cy.Chunk, func: *cy.Func, resolve_new_types: boo
         if (func.type == .trait) {
             try c.resolveUserFunc(func, sig);
         } else {
-            if (decl.stmts.len == 0) {
+            if (!decl.hasBody()) {
                 return c.reportError("Expected a function body.", @ptrCast(decl));
             }
             func.type = .userFunc;
@@ -979,7 +979,7 @@ pub fn resolveUserFuncVariant(c: *cy.Chunk, func: *cy.Func, resolve_new_types: b
 pub fn reserveImplicitTraitMethod(c: *cy.Chunk, parent: *cy.Sym, decl: *ast.FuncDecl, vtable_idx: usize) !*cy.Func {
     // A method with a body is a default method. Each implementing type that does not define the method gets
     // its own copy (`sema_type.reserveDefaultMethods`).
-    if (decl.stmts.len > 0 and decl.generator) {
+    if (decl.hasBody() and decl.generator) {
         return c.reportErrorFmt("A default method of a trait cannot be a generator.", &.{}, @ptrCast(decl));
     }
     const func = try c.reserveTraitFunc(parent, decl.name.declName(), decl, vtable_idx);

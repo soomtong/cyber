@@ -2836,3 +2836,190 @@ test "An instance of a template of a lazy module is checked when it is reached, 
         try zt.expect(std.mem.indexOf(u8, summary2, "Cannot find the symbol `-` for `str`.") != null);
     }
 }
+
+test "A builtin module parses the body of a function when the program reaches it." {
+    // `ParseOptions.defer_bodies`: the run skips the bodies at the parse, so the syntax errors in `bad*` are reported
+    // only by a script that calls one, at the same place as the parse of the whole module with error recovery.
+    // `twice` is a default method, indented in its trait, with a statement over two lines and a comment less indented
+    // than its body.
+    const S = struct {
+        fn loader(vm_: *C.VM, mod: *C.Sym, uri: C.Bytes, res: [*c]C.LoaderResult) callconv(.c) bool {
+            if (std.mem.eql(u8, C.from_bytes(uri), "defermod")) {
+                C.mod_std(mod);
+                res[0].src = C.to_bytes(
+                    \\fn one() -> int: return 1
+                    \\fn bad1() -> int:
+                    \\    x := )
+                    \\    return x
+                    \\
+                    \\-- A comment between the declarations.
+                    \\type Sized trait:
+                    \\    fn size() -> int
+                    \\
+                    \\    fn twice() -> int:
+                    \\        if self.size() > 0:
+                    \\            return add(self.size(),
+                    \\                self.size())
+                    \\
+                    \\    -- A comment at the indent of the method.
+                    \\        return 0
+                    \\
+                    \\type T:
+                    \\    with Sized
+                    \\    n int
+                    \\
+                    \\fn (&T) size() -> int:
+                    \\    return self.n
+                    \\
+                    \\fn add(a int, b int) -> int:
+                    \\    return a + b
+                    \\
+                    \\fn bad2() -> int:
+                    \\    x := 1
+                    \\    return x.
+                    \\fn bad3() -> int:
+                    \\    x := 1
+                    \\        return x
+                    \\fn bad4():
+                    \\    if true:
+                    \\fn last() -> int:
+                    \\    return 2
+                );
+                return true;
+            }
+            if (std.mem.eql(u8, C.from_bytes(uri), "unclosed")) {
+                // A bracket that is not closed takes the rest of the module: the parse reports it, as without the
+                // skip.
+                C.mod_std(mod);
+                res[0].src = C.to_bytes(
+                    \\fn bad() -> int:
+                    \\    return add(1,
+                    \\fn add(a int, b int) -> int:
+                    \\    return a + b
+                );
+                return true;
+            }
+            return C.default_loader(vm_, mod, uri, res);
+        }
+    };
+    C.setSilent(true);
+    defer C.setSilent(false);
+
+    const ok = "use defermod\nuse test\ntest.eq(1, defermod.one())\nt := defermod.T{n: 2}\ntest.eq(4, t.twice())\ntest.eq(2, defermod.last())";
+    var res: C.EvalResult = undefined;
+    var rep: C.Report = undefined;
+
+    // Error recovery parses every body.
+    const vm2 = C.vm_initx(zt.alloc);
+    defer C.vm_deinit(vm2);
+    C.vm_set_loader(vm2, @ptrCast(&S.loader));
+    C.vm_set_error_recovery(vm2, true);
+    try zt.eq(C.ErrorCompile, C.vm_eval(vm2, ok, &res));
+    try zt.eq(4, C.vm_compile_report_count(vm2));
+    var whole: [4]C.Report = undefined;
+    for (&whole, 0..) |*r, i| try zt.expect(C.vm_compile_report(vm2, i, r));
+
+    const vm = C.vm_initx(zt.alloc);
+    defer C.vm_deinit(vm);
+    C.vm_set_loader(vm, @ptrCast(&S.loader));
+    try zt.eq(C.Success, C.vm_eval(vm, ok, &res));
+    var buf: [64]u8 = undefined;
+    for (whole, 1..) |exp, n| {
+        const bad = try std.fmt.bufPrint(&buf, "use defermod\n_ = defermod.bad{}()", .{n});
+        // A second compile that reaches the body reports the error again.
+        for (0..2) |_| {
+            try zt.eq(C.ErrorCompile, C.vm_eval(vm, bad, &res));
+            try zt.expect(C.vm_compile_report(vm, 0, &rep));
+            try zt.eq(C.ReportParseError, rep.kind);
+            try zt.eqStr(C.from_bytes(exp.msg), C.from_bytes(rep.msg));
+            try zt.eq(exp.line, rep.line);
+            try zt.eq(exp.col, rep.col);
+        }
+    }
+
+    try zt.eq(C.ErrorCompile, C.vm_eval(vm, "use unclosed", &res));
+    try zt.expect(C.vm_compile_report(vm, 0, &rep));
+    try zt.eq(C.ReportParseError, rep.kind);
+}
+
+test "A deferred body parses as the parse of its whole module does." {
+    // Each standard module of the default loader is parsed with its bodies skipped, as a run does. Every skipped body
+    // is parsed and compared with the parse of the whole module: the same statements, at the same places.
+    C.setSilent(true);
+    defer C.setSilent(false);
+    // The uris of the chunks already compared, copied: a chunk goes with its VM.
+    var seen: std.StringHashMapUnmanaged(void) = .empty;
+    defer {
+        var keys = seen.keyIterator();
+        while (keys.next()) |k| zt.alloc.free(k.*);
+        seen.deinit(zt.alloc);
+    }
+    var res: C.EvalResult = undefined;
+    var buf: [64]u8 = undefined;
+    var checked: usize = 0;
+    for (cy.compiler.std_module_names()) |name| {
+        const vm = C.vm_initx(zt.alloc);
+        defer C.vm_deinit(vm);
+        // A module that `use`s a module of the CLI (`os`) does not load here, but it is parsed.
+        _ = C.vm_eval(vm, try std.fmt.bufPrint(&buf, "use {s}\n", .{name}), &res);
+        const zvm: *cy.VM = @ptrCast(@alignCast(vm));
+        for (zvm.compiler.chunks.items) |chunk| {
+            if (chunk.parser.deferred.count() == 0) continue;
+            if (seen.contains(chunk.srcUri)) continue;
+            try seen.put(zt.alloc, try zt.alloc.dupe(u8, chunk.srcUri), {});
+            checked += try compareDeferred(chunk);
+        }
+    }
+    // `core` alone has hundreds.
+    try zt.expect(checked > 500);
+}
+
+const BodyInfo = struct { len: usize, first: u32, last_end: u32 };
+
+fn bodyInfo(decl: *cy.ast.FuncDecl) BodyInfo {
+    const stmts = decl.stmts.slice();
+    return .{ .len = stmts.len, .first = stmts[0].pos(), .last_end = stmts[stmts.len - 1].end() };
+}
+
+fn compareDeferred(chunk: *cy.Chunk) !usize {
+    var lazy: std.AutoHashMapUnmanaged(u32, BodyInfo) = .empty;
+    defer lazy.deinit(zt.alloc);
+    var decls: std.ArrayList(*cy.ast.FuncDecl) = .empty;
+    defer decls.deinit(zt.alloc);
+    var it = chunk.parser.deferred.keyIterator();
+    while (it.next()) |decl| try decls.append(zt.alloc, decl.*);
+    for (decls.items) |decl| {
+        try chunk.parser.parseDeferredBody(decl);
+        try zt.expect(!decl.body_deferred);
+        try lazy.put(zt.alloc, decl.pos, bodyInfo(decl));
+    }
+
+    var p: cy.Parser = undefined;
+    try p.init(zt.alloc);
+    defer p.deinit();
+    const whole = try p.parse(chunk.src, chunk.id, .{});
+    try zt.expect(!whole.has_error);
+    var matched: usize = 0;
+    for (whole.root.?.stmts.slice()) |stmt| try matchDecl(&lazy, stmt, &matched);
+    if (matched != lazy.count()) std.debug.print("{s}: {} of {} bodies matched\n", .{ chunk.srcUri, matched, lazy.count() });
+    try zt.eq(lazy.count(), matched);
+    return matched;
+}
+
+fn matchDecl(lazy: *std.AutoHashMapUnmanaged(u32, BodyInfo), node: *cy.ast.Node, matched: *usize) !void {
+    switch (node.type()) {
+        .funcDecl => {
+            const decl = node.cast(.funcDecl);
+            const exp = lazy.get(decl.pos) orelse return;
+            const got = bodyInfo(decl);
+            if (got.len != exp.len or got.first != exp.first or got.last_end != exp.last_end) {
+                std.debug.print("body at {}: whole {} {} {}, deferred {} {} {}\n", .{ decl.pos, got.len, got.first, got.last_end, exp.len, exp.first, exp.last_end });
+                return error.TestUnexpectedResult;
+            }
+            matched.* += 1;
+        },
+        .template => try matchDecl(lazy, node.cast(.template).child_decl, matched),
+        .trait_decl => for (node.cast(.trait_decl).funcs.slice()) |f| try matchDecl(lazy, @ptrCast(f), matched),
+        else => {},
+    }
+}

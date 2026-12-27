@@ -148,7 +148,8 @@ test "cl_vm_set_memory_limit turns runaway allocation into a panic." {
     // The first eval loads `core`. The limit is set on top of what the VM holds after it.
     try zt.eq(C.Success, C.vm_eval(vm, "a := 1", &res));
     // The count is what the host allocator holds, less the `VM` object and the counter itself.
-    try zt.expect(C.vm_memory_used(vm) > 1024 * 1024);
+    // `core` parses its function bodies only when they are reached: about 0.8 MiB on wasm32.
+    try zt.expect(C.vm_memory_used(vm) > 512 * 1024);
     try zt.expect(C.vm_memory_used(vm) < host.held.load(.monotonic));
     try zt.expect(host.held.load(.monotonic) - C.vm_memory_used(vm) < 64 * 1024);
 

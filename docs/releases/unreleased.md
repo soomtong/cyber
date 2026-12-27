@@ -7,6 +7,11 @@
 
 ## 성능
 
+- 내장 · 표준 모듈은 함수 본문을 프로그램이 닿을 때만 파싱한다(`docs/decisions/project_lazy_body_parse.md`). 시작 CPU
+  시간이 `print(1)` 10.2%, `use os` + `print(1)` 11.9%, `examples/fmt.cy` 2.1%, `examples/word_count.cy` 1.9% 줄었고,
+  최대 메모리가 약 1 MiB 줄었다.
+  - 닿지 않은 본문의 구문 오류는 실행에서 보고되지 않는다. `cyber check`와 LSP(오류 복구)는 그대로 모든 본문을 파싱한다.
+  - C API: `cl_mod_std`로 표시한 모듈도 같다. `cl_mod_lazy_bodies`만 부른 모듈은 전처럼 모든 본문을 파싱한다.
 - 릴리스 빌드(ReleaseSafe)가 32바이트보다 큰 객체와 리스트 버퍼를 잡거나 놓을 때 메모리를 `undefined` 값으로 채우지 않는다.
   `+=`로 문자열을 5만 번 늘리는 벤치(`string/append`)가 60%, 정수 백만 개를 리스트에 넣는 `for/for`가 8% 빨라졌다.
   Debug 빌드와 trace 빌드는 해제한 메모리를 다시 쓰는 결함이 드러나도록 그대로 채운다.

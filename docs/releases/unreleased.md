@@ -316,6 +316,13 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
 
 ## 동작이 조금 바뀐 것
 
+- 깨지는 변경: `error`와 `symbol` 값이 `int` 자리에 조용히 들어가지 않는다(N-235). `var x int = error.Foo`, `fn f() -> int`의
+  `return error.Foo`, `n ?else error.Foo`는 이제 'Expected type `int`, found `error`.'다. 전에는 컴파일되고 이름의
+  번호(`53`)가 나왔다. 오류를 돌려주는 함수의 반환 타입은 `!int`로 쓴다. 번호가 필요하면 `int(x)`나 `as[int] x`로 쓴다.
+  `switch`의 `case`도 `==`처럼 종류가 다르면 오류다: 정수에 `case error.Foo`, `symbol`에 `case 54`나 범위, `error`에
+  `case symbol.Foo`. 전에는 번호가 같으면 맞았다. `Ptr[int]`와 `Ptr[error]` · `Ptr[symbol]` 사이도 `as`로만 바뀐다.
+- `fn f(x int)`와 `fn f(x error)`가 있을 때 error set의 값을 넘긴 호출이 `error` 쪽을 고른다. 전에는 'The call is
+  ambiguous: ...'였다.
 - Linux에서 `os.num_cpus()`가 된다. 전에는 늘 'TODO: pop_count' panic이었다(N-195). 이 프로세스가 쓸 수 있는 CPU의 수라서
   `taskset`과 컨테이너의 `--cpuset-cpus`를 따른다. CPU 시간 제한(`--cpus`)은 보지 않는다. 시스템이 알려 주지 않으면 1이다.
   전에는 macOS에서도 그때 오류 번호가 CPU 수로 나왔다.

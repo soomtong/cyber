@@ -225,6 +225,10 @@ fn test_syntax(run: *Runner) void {
     run.case("control_flow/switch_range_negative.cy");
     run.case("control_flow/switch_range_after_locals.cy");
     run.case("control_flow/switch_range_bound_fit_error.cy");
+    run.case("control_flow/switch_int_error_case_error.cy");
+    run.case("control_flow/switch_symbol_int_case_error.cy");
+    run.case("control_flow/switch_error_symbol_case_error.cy");
+    run.case("control_flow/switch_symbol_range_error.cy");
     run.case("syntax/block_no_child_error.cy");
     run.case("syntax/change_to_spaces_error.cy");
     run.case("syntax/change_to_tabs_error.cy");
@@ -295,6 +299,11 @@ fn test_functions(run: *Runner) void {
     run.case("functions/intrinsic_call_error.cy");
     run.case("meta/script_api.cy");
     run.case("core/symbol_at_lit_error.cy");
+    run.case("core/error_to_int_error.cy");
+    run.case("core/error_default_int_error.cy");
+    run.case("core/symbol_to_int_error.cy");
+    run.case("core/error_ptr_to_int_error.cy");
+    run.case("core/int_ptr_to_symbol_error.cy");
     run.case("functions/call_block.cy");
     run.case("functions/call_incompat_param_error.cy");
     run.case("functions/call_closure.cy");

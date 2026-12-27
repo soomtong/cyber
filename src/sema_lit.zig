@@ -697,13 +697,13 @@ pub fn semaFitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, no
             if (expr.type.isPointer()) {
                 const expr_ptr = expr.type.cast(.pointer);
                 // Ptr[Int[Bits]] -> Ptr[Raw[Bits]] (mimics unsafe C)
-                if (expr_ptr.child_t.kind() == .int and target_ptr.child_t.kind() == .raw) {
+                if (expr_ptr.child_t.kind() == .int and target_ptr.child_t.kind() == .raw and !cy.types.isNameType(target_ptr.child_t)) {
                     if (expr_ptr.child_t.cast(.int).bits == target_ptr.child_t.cast(.raw).bits) {
                         return try sema_expr.semaBitcast(c, expr, target_t, node);
                     }
                 }
                 // Ptr[Raw[Bits]] -> Ptr[Int[Bits]] (mimics unsafe C)
-                if (expr_ptr.child_t.kind() == .raw and target_ptr.child_t.kind() == .int) {
+                if (expr_ptr.child_t.kind() == .raw and target_ptr.child_t.kind() == .int and !cy.types.isNameType(expr_ptr.child_t)) {
                     if (expr_ptr.child_t.cast(.raw).bits == target_ptr.child_t.cast(.int).bits) {
                         return try sema_expr.semaBitcast(c, expr, target_t, node);
                     }
@@ -718,14 +718,14 @@ pub fn semaFitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, no
                 }
 
                 // &Int[Bits] -> Ptr[Raw[Bits]]
-                if (target_ptr.child_t.kind() == .raw and borrow_t.child_t.kind() == .int) {
+                if (target_ptr.child_t.kind() == .raw and borrow_t.child_t.kind() == .int and !cy.types.isNameType(target_ptr.child_t)) {
                     if (borrow_t.child_t.cast(.int).bits == target_ptr.child_t.cast(.raw).bits) {
                         return try sema_expr.semaBitcast(c, expr, target_t, node);
                     }
                 }
 
                 // &Raw[Bits] -> Ptr[Int[Bits]]
-                if (target_ptr.child_t.kind() == .int and borrow_t.child_t.kind() == .raw) {
+                if (target_ptr.child_t.kind() == .int and borrow_t.child_t.kind() == .raw and !cy.types.isNameType(borrow_t.child_t)) {
                     if (borrow_t.child_t.cast(.raw).bits == target_ptr.child_t.cast(.int).bits) {
                         return try sema_expr.semaBitcast(c, expr, target_t, node);
                     }
@@ -791,7 +791,8 @@ pub fn semaFitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, no
                     return try semaSext(c, target_t, int_t.bits, expr, node);
                 }
             }
-            if (expr.type.kind() == .raw) {
+            // Raw[] -> Int[]. A distinct raw type (`symbol`, `error`) is a name, not a number.
+            if (expr.type.kind() == .raw and !cy.types.isNameType(expr.type)) {
                 const raw_t = expr.type.cast(.raw);
                 const target_int_t = target_t.cast(.int);
                 if (raw_t.bits == target_int_t.bits) {

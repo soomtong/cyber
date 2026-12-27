@@ -13,11 +13,11 @@ global-variables#4	CompileError: Undeclared variable `load_a`.
 global-variables#5	CompileError: The initializer of `a` can reach `load_a`, which accesses the global `b`. `b` is initialized after `a`.
 global-variables#6	CompileError: The initializer of `a` accesses the global `b`. `b` is initialized after `a`.
 constants#3	CompileError: Cannot assign to a part of the constant `Fields`, which is copied at each use. Declare it with `global` to change it.
-constants#5	CompileError: Undeclared variable `host`.
-constants#6	CompileError: Undeclared variable `Fields`.
-constants#7	CompileError: A slice cannot be a constant, because its copies share one buffer. Use a fixed array `[2]str`, or `global` for a value that changes.
-constants#8	CompileError: Undeclared variable `Words`.
-constants#10	CompileError: A path through this function ends without a `return`. Return a value on every path.
+constants#6	CompileError: Undeclared variable `host`.
+constants#7	CompileError: Undeclared variable `Fields`.
+constants#8	CompileError: A slice cannot be a constant, because its copies share one buffer. Use a fixed array `[2]str`, or `global` for a value that changes.
+constants#9	CompileError: Undeclared variable `Words`.
+constants#11	CompileError: A path through this function ends without a `return`. Return a value on every path.
 arithmetic-operators#1	CompileError: A value of the type `int` is not used. Write `_ = 1 + 2` to drop it.
 arithmetic-operators#3	CompileError: Undeclared variable `i`.
 arithmetic-operators#4	CompileError: A value of the type `byte` is not used. Write `_ = n + 2 * 8` to drop it.
@@ -56,7 +56,8 @@ partial-vectors#2	CompileError: Undeclared variable `elems`.
 slices#4	CompileError: A slice `[]Array[int]` copies its elements, so the element type `Array[int]` cannot be `NoCopy`. Use `Array[Array[int]]`, which moves them.
 slices#5	CompileError: Undeclared variable `arr`.
 slices#6	CompileError: Undeclared variable `digit_square_sum`.
-slice-operations#8	CompileError: Undeclared variable `left`.
+slice-operations#7	CompileError: Undeclared variable `one`.
+slice-operations#12	CompileError: Undeclared variable `left`.
 spans#2	CompileError: Undeclared variable `nums`.
 passing-a-slice-to-a-function#2	CompileError: Cannot write an element of `[&const]int`, a read-only span. Take `[&]T` to write the elements.
 passing-a-slice-to-a-function#3	CompileError: Cannot replace a managed value through a span `[&]T`, which is a shared borrow of its elements. Take the slice as `&&[]T`.
@@ -122,6 +123,8 @@ switch-expression#1	CompileError: Undeclared variable `pepper`.
 switch-expression#2	CompileError: Undeclared variable `lines`.
 function-declaration#2	CompileError: Undeclared variable `a`.
 function-declaration#3	CompileError: Expected a return value of type `int`. A `return` without a value is for a function that returns `void` or `!void`.
+passing-arguments#1	CompileError: Undeclared variable `read_name`.
+passing-arguments#2	CompileError: Undeclared variable `records`.
 function-overloading#4	CompileError: The call is ambiguous: both `fn tag(?str) -> str` and `fn tag(?int) -> str` match, and neither is more specific. Write `tag(?str(none))` or `tag(?int(none))`.
 inferred-lambdas#1	CompileError: Undeclared variable `do`.
 inferred-lambdas#2	CompileError: Undeclared variable `queue_task`.
@@ -133,7 +136,7 @@ function-pointer-types#5	CompileError: Expected type `fn(int) -> int`, found `Fu
 function-pointer-types#6	ParseError: Expected a method name.
 function-union-types#1	CompileError: A value of the type `int` is not used. Write `_ = func(10, 20)` to drop it.
 function-calls#1	CompileError: Undeclared variable `dist`.
-function-calls#2	ParseError: Expected `)`.
+function-calls#2	CompileError: A call cannot have named arguments.
 function-templates#2	CompileError: Undeclared variable `add`.
 function-templates#3	CompileError: Undeclared variable `add`.
 generic-functions#2	CompileError: Undeclared variable `add`.
@@ -163,26 +166,28 @@ borrows#3	CompileError: `t` gets a borrow of `s2` in this loop that it did not h
 borrows#5	CompileError: Cannot borrow `f` while an exclusive borrow of it is alive.
 exclusive-borrows#1	CompileError: Undeclared variable `a`.
 exclusive-borrows#2	CompileError: This needs exclusive access to `a`, but another borrow of it is alive.
-exclusive-borrows#3	CompileError: This needs exclusive access to `xs`, but another borrow of it is alive.
-exclusive-borrows#4	CompileError: Cannot borrow `v` exclusively while the receiver `v` is still borrowed in this expression, because that borrow would see the change. Assign the inner call to a local first.
-exclusive-borrows#5	CompileError: Cannot borrow `a` while an exclusive borrow of it is alive.
-exclusive-borrows#6	CompileError: This needs exclusive access to `self`, but another borrow of it is alive.
-exclusive-borrows#8	CompileError: Undeclared variable `Foo`.
-exclusive-borrows#9	CompileError: Cannot find the symbol `Foo`.
-exclusive-borrows#10	CompileError: Cannot borrow exclusively through a shared borrow. Declare the borrow as `&&T`.
-exclusive-borrows#11	CompileError: Undeclared variable `g`.
+exclusive-borrows#3	CompileError: Cannot find the symbol `Foo`.
+exclusive-borrows#4	CompileError: This needs exclusive access to `xs`, but another borrow of it is alive.
+exclusive-borrows#5	CompileError: Cannot borrow `v` exclusively while the receiver `v` is still borrowed in this expression, because that borrow would see the change. Assign the inner call to a local first.
+exclusive-borrows#6	CompileError: Cannot borrow `a` while an exclusive borrow of it is alive.
+exclusive-borrows#7	CompileError: This needs exclusive access to `self`, but another borrow of it is alive.
+exclusive-borrows#9	CompileError: Undeclared variable `Foo`.
+exclusive-borrows#10	CompileError: Cannot find the symbol `Foo`.
+exclusive-borrows#11	CompileError: Cannot borrow exclusively through a shared borrow. Declare the borrow as `&&T`.
+exclusive-borrows#12	CompileError: Undeclared variable `g`.
 self-borrow#2	CompileError: Undeclared variable `Foo`.
 scope-parameter#1	CompileError: Undeclared symbol `FooArray`.
 scope-parameter#2	CompileError: Undeclared variable `items`.
 scope-parameter#3	CompileError: Cannot return a borrow of a place behind `w.h`. A `scope` function can only return borrows of places in `w` or behind the reference that `w` is or points to, because the caller checks only those. Return the reference (`^T`) instead.
 scope-parameter#4	CompileError: Undeclared symbol `FooArray`.
 scope-parameter#5	CompileError: `r` cannot outlive `y`.
-sink-parameter#1	CompileError: Undeclared symbol `Array`.
+sink-parameter#2	CompileError: Undeclared symbol `Array`.
 deinitializers#1	CompileError: Undeclared variable `C`.
 deinitializers#2	CompileError: Cannot find the symbol `Log`.
 changing-a-borrowed-place-through-another-name#2	CompileError: Undeclared variable `h`.
 changing-a-borrowed-place-through-another-name#3	CompileError: `best` would keep a borrow of a loop capture after the loop ends, but the place behind a reference is checked only while the loop runs. Borrow the place before the loop and iterate that (`l := &p.*`, then `for l |&x|:`), or keep a copy of the value.
 error-literal#2	CompileError: Undeclared variable `err`.
+error-literal#3	CompileError: Expected type `int`, found `error`.
 error-set-type#2	CompileError: Cannot find the symbol `FsError`.
 error-set-type#3	CompileError: Cannot find the symbol `LoadError`.
 error-set-type#4	CompileError: Cannot find the symbol `FsError`.

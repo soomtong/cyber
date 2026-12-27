@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 918-62a705e</span>
+    <span class="version">v0.5.17-dev 922-60486a9</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -10586,7 +10586,7 @@ int main() {
 </code></pre>
 <p>The example above loads <code>my_mod</code>: it sets the function and global bindings of the module and returns its source code. Other modules are delegated to the default loader <code>cl_default_loader</code>, which knows how to load the builtin modules such as <code>core</code>.</p>
 <h3 id="checking-bodies-on-use"><a class="anchor" href="#checking-bodies-on-use" aria-hidden="true" tabindex="-1">#</a>Checking bodies on use</h3>
-<p>The standard modules check and generate the body of a function only when the program reaches it: through a call, a function value, a trait implementation or a destructor. A script that uses one function of <code>os</code> does not pay for the rest of the module, and an error in a body that the program does not reach is not reported.</p>
+<p>The standard modules check and generate the body of a function only when the program reaches it: through a call, a function value, a trait implementation or a destructor. A script that uses one function of <code>os</code> does not pay for the rest of the module, and an error in a body that the program does not reach is not reported. The same holds for the hooks of a type (<code>@init</code>, <code>@deinit</code>, <code>@copy</code>) and the functions that support a feature (fibers, scopes, borrow checks): a script that never starts a scope does not compile <code>Scope.@deinit</code>. Trait implementations and the instances of templates are checked when they are made.</p>
 <p>A loader can load its own module the same way with <code>cl_mod_lazy_bodies(mod)</code>. This suits a large library that is tested on its own. The script that the host evaluates and the modules without the call are checked whole. Error recovery (<code>cl_vm_set_error_recovery</code>) checks every body, so an editor still reports the errors of a module that is loaded this way.</p>
 <h3 id="allowing-modules"><a class="anchor" href="#allowing-modules" aria-hidden="true" tabindex="-1">#</a>Allowing modules</h3>
 <p>A host that runs untrusted scripts decides which modules a script may import with a resolver, not with the loader. The loader is called once per module, when the module is first loaded, and gets only the module's name. <code>core</code> has already loaded <code>meta</code> before the script runs, and a refused <code>c</code> would also break <code>math</code>, which imports <code>c</code> itself.</p>

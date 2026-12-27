@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.16-dev 904-948b3d9</span>
+    <span class="version">v0.5.16-dev 906-6b07f15</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -4559,15 +4559,28 @@ xs := [2]float{float(), 2.0}
 <p>A function is not a type. Any other function name in a type position is a compile error: <code>fn foo() -&gt; foo</code> and <code>fn g(x foo)</code> report 'Expected a type, but <code>foo</code> is a <code>func</code>.'</p>
 <p>To take a function as a template argument, name its signature with <code>fnsym</code>: <code>type Fn1 = fnsym(int) -&gt; int</code>, then <code>type W[const F Fn1]</code>.</p>
 <h3 id="passing-arguments"><a class="anchor" href="#passing-arguments" aria-hidden="true" tabindex="-1">#</a>Passing arguments</h3>
-<p>A <code>str</code>, a <code>^T</code> and a function value are lent to the function. The caller keeps the value and releases it after the call, so a call that only reads the parameter copies nothing:</p>
+<p>A <code>str</code>, a <code>^T</code>, a function value and a struct made of them are lent to the function. The caller keeps the value and releases it after the call, so a call that only reads the parameter copies nothing:</p>
 <pre><code class="language-cy">fn count(s str) -&gt; int:
     return s.len()
 
 name := read_name()
 print(count(name))      -- `name` is not copied.
 </code></pre>
-<p>The function copies the parameter where it keeps it: a field of a returned value, an element of a list, a closure that captures it. A function that replaces the parameter (<code>s = s.trim()</code>, <code>&amp;&amp;s</code>) or moves it (<code>move s</code>) gets its own copy when it starts, and the caller's value does not change. A <code>generator fn</code> also copies such parameters, because it runs after the call returns.</p>
-<p>Other values that own memory, such as a list, a map or a struct with a <code>str</code> field, are copied into the function, which owns its copy. A <a href="#sink-parameter" title=""><code>sink</code> parameter</a> also owns its argument: an argument read from a local is moved into it.</p>
+<p>The function copies the parameter where it keeps it: a field of a returned value, an element of a list, a closure that captures it. A function that replaces the parameter or a member of it (<code>s = s.trim()</code>, <code>&amp;&amp;s</code>, <code>r.name = n</code>, <code>move r.name</code>, a method with a <code>&amp;&amp;Self</code> receiver such as <code>r.bump()</code>) gets its own copy when it starts. A move of the whole parameter (<code>move s</code>) moves a copy made there. Either way the caller's value does not change. A <code>generator fn</code> also copies such parameters, because it runs after the call returns.</p>
+<p>A struct is lent when every member that owns memory is a <code>str</code>, a <code>^T</code>, a function value or such a struct, and neither it nor a member has a <code>@copy</code> or a <code>@deinit</code> of the program. Copying it or releasing it then runs no code of the program, so who does it is not seen:</p>
+<pre><code class="language-cy">type Record:
+    name  str
+    score int
+
+fn better(a Record, b Record) -&gt; bool:
+    return a.score &gt; b.score
+
+a, b := records[0], records[1]
+print(better(a, b))     -- `a` and `b` are not copied.
+</code></pre>
+<p>A value read through a raw pointer (<code>buf[i]</code> of a <code>Ptr[T]</code>) is lent as it is: the program keeps the memory alive while the function runs, as for any other use of the pointer.</p>
+<p>Since the argument is the caller's value, a call cannot also borrow that value exclusively: <code>x.absorb(x)</code> with <code>fn (&amp;&amp;Rec) absorb(o Rec)</code> is the error 'Cannot pass an exclusive borrow of <code>x</code> together with another argument that borrows <code>x</code>.' Pass a copy instead (<code>y := x</code>, then <code>x.absorb(y)</code>).</p>
+<p>Other values that own memory, such as a list, a map, an option, or a struct with a list field or a <code>@deinit</code>, are copied into the function, which owns its copy. A <a href="#sink-parameter" title=""><code>sink</code> parameter</a> also owns its argument: an argument read from a local is moved into it.</p>
 <h3 id="function-overloading"><a class="anchor" href="#function-overloading" aria-hidden="true" tabindex="-1">#</a>Function overloading</h3>
 <p>Functions can be overloaded by their type signature:</p>
 <pre><code class="language-cy">fn foo() -&gt; int:

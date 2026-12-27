@@ -168,9 +168,10 @@ fn ptr_slot_tags_hold(stack: [*]cy.Value, idx: usize, slot: cy.bytecode.PtrSlot)
 /// old stack.
 /// `stack` is the new copy of the moved stack, or the stack of a suspended fiber that borrows from it
 /// (`Thread.patchFiberPtrs`).
-pub fn patch_frame_ptrs(stack: [*]cy.Value, fp: usize, layout: []const cy.bytecode.PtrSlot, old_start: usize, old_bytes: usize, new_start: usize) void {
-    for (layout, 0..) |slot, i| {
-        if (!slot.any()) continue;
+pub fn patch_frame_ptrs(stack: [*]cy.Value, fp: usize, layout: []const cy.bytecode.PtrEntry, old_start: usize, old_bytes: usize, new_start: usize) void {
+    for (layout) |entry| {
+        const slot = entry.slot;
+        const i: usize = entry.reg;
         // A register inside a result, a choice or an option holds the pointer only in its case. The halves of
         // a `split` register have a case each.
         var lo = slot.ptr;
@@ -288,7 +289,7 @@ fn get_unwind_target(vm: *cy.VM, pc: [*]cy.Inst) ?UnwindTarget {
     return null;
 }
 
-pub fn get_ptr_layout(vm: *cy.VM, pc: [*]cy.Inst) ?[]const cy.bytecode.PtrSlot {
+pub fn get_ptr_layout(vm: *cy.VM, pc: [*]cy.Inst) ?[]const cy.bytecode.PtrEntry {
     const table_idx = cy.debug.indexOfTableEntry(vm.debug_tables, pc) orelse return null;
     const entry = vm.debug_tables[table_idx];
     const table = entry.chunk.buf.ptr_table.items;

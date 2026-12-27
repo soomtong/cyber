@@ -940,10 +940,15 @@ pub const ptr_bytes = @sizeOf(usize);
 /// `mark_stack_ptr_regs` for a value at byte offset `byte` of the frame. On a 32-bit target a struct packs 4 byte
 /// fields, so a pointer can be the upper half of a register (`PtrSlot.ptr_hi`).
 pub fn mark_stack_ptr_bytes(c: *Chunk, type_: *cy.Type, byte: usize, conds: PtrConds) usize {
+    return mark_stack_ptr_into(c.buf.ptr_layout_builder.items, type_, byte, conds);
+}
+
+/// `mark_stack_ptr_bytes` into `layout`, the registers of a frame from 0.
+pub fn mark_stack_ptr_into(layout: []cy.bytecode.PtrSlot, type_: *cy.Type, byte: usize, conds: PtrConds) usize {
     const reg = byte / 8;
     if (type_.is_stack_ptr() or type_.kind() == .ex_borrow) {
         const new = conds.slot(reg, byte % 8 != 0);
-        const cur = &c.buf.ptr_layout_builder.items[reg];
+        const cur = &layout[reg];
         if (cur.any()) {
             // The cases of a choice can mark the same register, and so can the two halves of one. Count it once:
             // `Proc.num_ptr_locals` counts registers.
@@ -960,7 +965,7 @@ pub fn mark_stack_ptr_bytes(c: *Chunk, type_: *cy.Type, byte: usize, conds: PtrC
             for (struct_t.fields()) |field| {
                 // A pointer field is aligned to its size. Smaller fields hold no pointer.
                 if ((byte + field.offset) % ptr_bytes != 0) continue;
-                count += mark_stack_ptr_bytes(c, field.type, byte + field.offset, conds);
+                count += mark_stack_ptr_into(layout, field.type, byte + field.offset, conds);
             }
         },
         // A tag is 8 bytes, so these start a register and the payload starts the next one.
@@ -968,32 +973,32 @@ pub fn mark_stack_ptr_bytes(c: *Chunk, type_: *cy.Type, byte: usize, conds: PtrC
             const option_t = type_.cast(.option);
             // A zero union is the payload itself. Otherwise the payload follows the tag, which is 1 for some.
             if (option_t.zero_union) {
-                count += mark_stack_ptr_bytes(c, option_t.child_t, byte, conds);
+                count += mark_stack_ptr_into(layout, option_t.child_t, byte, conds);
             } else {
-                count += mark_stack_ptr_bytes(c, option_t.child_t, byte + 8, conds.with(reg, 1));
+                count += mark_stack_ptr_into(layout, option_t.child_t, byte + 8, conds.with(reg, 1));
             }
         },
         .result => {
             // The payload follows the tag, which is 1 for the value. The error case holds no pointer.
-            count += mark_stack_ptr_bytes(c, type_.cast(.result).child_t, byte + 8, conds.with(reg, 1));
+            count += mark_stack_ptr_into(layout, type_.cast(.result).child_t, byte + 8, conds.with(reg, 1));
         },
         .choice => {
             // The payload follows the tag. A register that two cases mark is a pointer in either one.
             for (type_.cast(.choice).cases()) |case| {
-                count += mark_stack_ptr_bytes(c, case.payload_t, byte + 8, conds.with(reg, case.val));
+                count += mark_stack_ptr_into(layout, case.payload_t, byte + 8, conds.with(reg, case.val));
             }
         },
         // A C union has no tag: each case is at the start, and a register that any case marks is marked in all of
         // them. A value is changed only when it is in the moved range, as for every mark (N-89).
         .c_union => {
             for (type_.cast(.c_union).cases()) |case| {
-                count += mark_stack_ptr_bytes(c, case.payload_t, byte, conds);
+                count += mark_stack_ptr_into(layout, case.payload_t, byte, conds);
             }
         },
         // `&Dyn[T]`: the vtable, then the receiver, a borrow that can point into the stack (N-86).
         .borrow_trait => {
             const new = conds.slot(reg + 1, false);
-            const cur = &c.buf.ptr_layout_builder.items[reg + 1];
+            const cur = &layout[reg + 1];
             if (cur.any()) {
                 cur.* = merge_ptr_slots(cur.*, new);
             } else {
@@ -1008,7 +1013,7 @@ pub fn mark_stack_ptr_bytes(c: *Chunk, type_: *cy.Type, byte: usize, conds: PtrC
             // another case of a choice marked that register before. So the type is asked, once.
             if (elem_size > 0 and elem_size % ptr_bytes == 0 and may_hold_stack_ptr(vector_t.elem_t)) {
                 for (0..vector_t.n) |i| {
-                    count += mark_stack_ptr_bytes(c, vector_t.elem_t, byte + i * elem_size, conds);
+                    count += mark_stack_ptr_into(layout, vector_t.elem_t, byte + i * elem_size, conds);
                 }
             }
         },
@@ -1018,7 +1023,7 @@ pub fn mark_stack_ptr_bytes(c: *Chunk, type_: *cy.Type, byte: usize, conds: PtrC
             const elem_size = vector_t.elem_t.size();
             if (elem_size > 0 and elem_size % ptr_bytes == 0 and may_hold_stack_ptr(vector_t.elem_t)) {
                 for (0..vector_t.n) |i| {
-                    count += mark_stack_ptr_bytes(c, vector_t.elem_t, byte + 8 + i * elem_size, conds);
+                    count += mark_stack_ptr_into(layout, vector_t.elem_t, byte + 8 + i * elem_size, conds);
                 }
             }
         },
@@ -1363,7 +1368,7 @@ pub const Block = struct {
 
     saved_num_ptr_locals: usize,
 
-    last_ptr_layout: []const cy.bytecode.PtrSlot = &.{},
+    last_ptr_layout: []const cy.bytecode.PtrEntry = &.{},
     last_ptr_layout_id: usize = 0,
 };
 
@@ -1413,7 +1418,7 @@ pub fn genConstInt(c: *Chunk, val: i64, dst: GenValue, node: *ast.Node) !void {
     try genConst64_(c, @bitCast(val), dst.reg, node);
 }
 
-pub fn get_uniq_ptr_layout(c: *cy.Chunk, layout: []const cy.bytecode.PtrSlot) !usize {
+pub fn get_uniq_ptr_layout(c: *cy.Chunk, layout: []const cy.bytecode.PtrEntry) !usize {
     const b = c.genBlock();
     if (cy.bytecode.PtrLayoutContext.eql(.{}, b.last_ptr_layout, layout)) {
         return b.last_ptr_layout_id;
@@ -1424,7 +1429,7 @@ pub fn get_uniq_ptr_layout(c: *cy.Chunk, layout: []const cy.bytecode.PtrSlot) !u
         // The new entry's key still points at the caller's `layout`.
         errdefer c.buf.ptr_layout_map.removeByPtr(res.key_ptr);
         try c.buf.ptr_layouts.ensureUnusedCapacity(c.alloc, 1);
-        const dupe = try c.alloc.dupe(cy.bytecode.PtrSlot, layout);
+        const dupe = try c.alloc.dupe(cy.bytecode.PtrEntry, layout);
         const id = c.buf.ptr_layouts.items.len;
         c.buf.ptr_layouts.appendAssumeCapacity(dupe);
         res.key_ptr.* = dupe;
@@ -1475,7 +1480,16 @@ pub fn pushCall(c: *cy.Chunk, base: Reg, func: *cy.Func, node: *ast.Node) !void 
 /// at have a layout as well: `suspend` (the inst after it), `await` and the function entry.
 pub fn push_site_ptr_layout(c: *cy.Chunk, pc: usize) !void {
     if (c.cur_proc.num_ptr_locals > 0) {
-        const layout = try get_uniq_ptr_layout(c, c.buf.ptr_layout_builder.items);
+        const entries = &c.buf.ptr_entry_builder;
+        entries.items.len = 0;
+        for (c.buf.ptr_layout_builder.items, 0..) |slot, reg| {
+            if (slot.any()) try entries.append(c.alloc, .{ .slot = slot, .reg = @intCast(reg) });
+        }
+        // `num_ptr_locals` counts the marked registers. An empty list would match the `last_ptr_layout` of no site.
+        std.debug.assert(entries.items.len == c.cur_proc.num_ptr_locals);
+        const layout = try get_uniq_ptr_layout(c, entries.items);
+        // The layout keeps a copy.
+        entries.items.len = 0;
         const table = c.buf.ptr_table.items;
         if (table.len > 0 and table[table.len - 1].pc == pc) {
             // The inst after a `suspend` is a site itself. Nothing was generated in between.

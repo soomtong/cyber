@@ -604,7 +604,7 @@ pub const Chunk = struct {
             &self.valueStack,       &self.expr_stack,       &self.func_param_stack,
             &self.varStack,         &self.varShadowStack,   &self.resolve_stack,  &self.proc_stack,
             &self.blocks,           &self.bc_local_map,   &self.ir.stmtBlockStack,
-            &self.buf.ptr_layout_builder,
+            &self.buf.ptr_layout_builder, &self.buf.ptr_entry_builder,
         }) |list| {
             if (list.items.len == 0) list.clearAndFree(self.alloc);
         }

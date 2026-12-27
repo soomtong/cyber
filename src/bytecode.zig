@@ -55,10 +55,15 @@ pub const ByteCodeBuffer = struct {
     /// Where a frame at a call, a `suspend` or an `await` goes on when its fiber is cancelled. Ordered by `pc`.
     cancel_table: std.ArrayList(PcCancelPad),
 
-    ptr_layouts: std.ArrayList([]PtrSlot),
-    ptr_layout_map: std.HashMapUnmanaged([]const PtrSlot, usize, PtrLayoutContext, 80),
+    /// The registers of each layout that hold a pointer, in order. Most registers of a frame hold none, so a layout
+    /// is shorter as a list of them, quicker to hash and share (`bc_emit.get_uniq_ptr_layout`).
+    ptr_layouts: std.ArrayList([]PtrEntry),
+    ptr_layout_map: std.HashMapUnmanaged([]const PtrEntry, usize, PtrLayoutContext, 80),
 
+    /// The layout of the frame being generated, one slot for each register.
     ptr_layout_builder: std.ArrayList(PtrSlot),
+    /// `ptr_layout_builder` as a list of the registers that hold a pointer (`bc_emit.push_site_ptr_layout`).
+    ptr_entry_builder: std.ArrayList(PtrEntry),
 
     /// Pc ranges of inlined callee bodies, ordered by `start`. See `mir_bc.enterSite`.
     inline_sites: std.ArrayList(InlineSite),
@@ -86,6 +91,7 @@ pub const ByteCodeBuffer = struct {
             .ptr_layouts = .empty,
             .ptr_layout_map = .empty,
             .ptr_layout_builder = .empty,
+            .ptr_entry_builder = .empty,
             .inline_sites = .empty,
             .markers = .empty,
         };
@@ -113,6 +119,7 @@ pub const ByteCodeBuffer = struct {
         self.ptr_layouts.deinit(self.alloc);
         self.ptr_layout_map.deinit(self.alloc);
         self.ptr_layout_builder.deinit(self.alloc);
+        self.ptr_entry_builder.deinit(self.alloc);
         self.inline_sites.deinit(self.alloc);
         self.markers.deinit(self.alloc);
     }
@@ -1520,13 +1527,25 @@ test "bytecode internals." {
 }
 
 pub const PtrLayoutContext = struct {
-    pub fn hash(_: @This(), key: []const PtrSlot) u64 {
+    pub fn hash(_: @This(), key: []const PtrEntry) u64 {
         var c = std.hash.Wyhash.init(0);
         c.update(std.mem.sliceAsBytes(key));
         return c.final();
     }
-    pub fn eql(_: @This(), a: []const PtrSlot, b: []const PtrSlot) bool {
+    pub fn eql(_: @This(), a: []const PtrEntry, b: []const PtrEntry) bool {
         return std.mem.eql(u8, std.mem.sliceAsBytes(a), std.mem.sliceAsBytes(b));
+    }
+};
+
+/// A register of a frame that holds a pointer in its layout (`ByteCodeBuffer.ptr_layouts`). Hashed as bytes, so it
+/// has no padding.
+pub const PtrEntry = extern struct {
+    slot: PtrSlot,
+    reg: u32,
+    pad: u32 = 0,
+
+    comptime {
+        std.debug.assert(@sizeOf(PtrEntry) == 16);
     }
 };
 

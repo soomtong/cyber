@@ -249,6 +249,19 @@ fn verifyBody(c: *Chunk, body: *const mir.Body, name: []const u8) !void {
     }
 }
 
+/// A register that a type marks in the pointer layout (`emit.mark_stack_ptr_bytes`), counted from the type's first
+/// register (`Gen.siteMarks`).
+const SiteMark = struct {
+    reg: u32,
+    slot: cy.bytecode.PtrSlot,
+};
+
+/// The marks of a local in `Cache.site_marks`.
+const MarkRange = struct {
+    start: u32 = 0,
+    len: u32 = std.math.maxInt(u32),
+};
+
 /// What generating a function keeps for the next one (`Compiler.mir_cache`, freed when the generation ends): the
 /// body and the working lists. Allocating and freeing them for each function cost as much as lowering it.
 pub const Cache = struct {
@@ -257,6 +270,9 @@ pub const Cache = struct {
     regs: std.ArrayList(Reg) = .empty,
     sizes: std.ArrayList(u32) = .empty,
     stack_ptrs: std.ArrayList(bool) = .empty,
+    marks_of: std.ArrayList(MarkRange) = .empty,
+    site_marks: std.ArrayList(SiteMark) = .empty,
+    mark_scratch: std.ArrayList(cy.bytecode.PtrSlot) = .empty,
     order: std.ArrayList(BlockId) = .empty,
     side_locals: std.ArrayList(bool) = .empty,
     block_pc: std.ArrayList(u32) = .empty,
@@ -296,6 +312,9 @@ pub const Cache = struct {
     pred_counts: std.ArrayList(u8) = .empty,
 
     pub fn deinit(self: *Cache, alloc: std.mem.Allocator) void {
+        self.marks_of.deinit(alloc);
+        self.site_marks.deinit(alloc);
+        self.mark_scratch.deinit(alloc);
         self.coalesce.deinit(alloc);
         self.opt.deinit(alloc);
         self.flow.deinit(alloc);
@@ -598,6 +617,10 @@ const Gen = struct {
     live: std.DynamicBitSetUnmanaged = .{},
     /// `stack_ptrs` as a set.
     sp_set: std.DynamicBitSetUnmanaged = .{},
+    /// The registers that each local of `sp_set` marks, from its first register (`siteMarks`): its type marks the
+    /// same ones wherever it is, so a site copies them in place of walking the type again. `marks_of[x].len` is
+    /// `maxInt(u32)` until the local's first site.
+    marks_of: []MarkRange = &.{},
     /// The parameter registers that `beginFunc` marked in the frame's pointer layout.
     param_ptrs: usize,
     init_fields: std.ArrayList(cy.types.Field) = .empty,
@@ -992,6 +1015,9 @@ const Gen = struct {
         self.regs = try take(Reg, alloc, &cache.regs, nl);
         self.sizes = try take(u32, alloc, &cache.sizes, nl);
         self.stack_ptrs = try take(bool, alloc, &cache.stack_ptrs, nl);
+        self.marks_of = try take(MarkRange, alloc, &cache.marks_of, nl);
+        @memset(self.marks_of, .{});
+        cache.site_marks.items.len = 0;
         for (body.locals.items, 0..) |local, x| {
             self.sizes[x] = @intCast(emit.type_reg_size(local.type));
             self.stack_ptrs[x] = emit.may_hold_stack_ptr(local.type);
@@ -2838,7 +2864,7 @@ const Gen = struct {
             while (w != 0) : (w &= w - 1) {
                 const x = wi * @bitSizeOf(usize) + @ctz(w);
                 if (frame) |f| if (self.regs[x] + self.sizes[x] > f) continue;
-                n += emit.mark_stack_ptr_regs(c, self.body.locals.items[x].type, self.regs[x], .{});
+                n += try self.markLocal(@intCast(x));
             }
         }
         if (trait_obj) |op| n += emit.mark_stack_ptr_regs(c, self.body.operandType(op).?, args_reg - 2, .{});
@@ -2853,10 +2879,43 @@ const Gen = struct {
             reg += emit.type_reg_size(t);
         }
         c.cur_proc.num_ptr_locals = n;
-        // The layout ends at its last pointer (`thread.patch_frame_ptrs` walks it): a shorter key to hash and share.
+        // The layout ends at its last pointer: `push_site_ptr_layout` lists its pointer registers from it.
         var end = builder.items.len;
         while (end > base and !builder.items[end - 1].any()) end -= 1;
         builder.items.len = end;
+    }
+
+    /// Marks the registers of the local `x` in the layout that `setSiteLayout` makes, and returns how many it marked
+    /// (`emit.mark_stack_ptr_regs`). Copying the local's marks gives the same layout as marking its type when its
+    /// registers are not marked yet. Otherwise (two locals that share registers in the side code) the type is marked
+    /// again, which merges the slots.
+    fn markLocal(self: *Gen, x: LocalId) !usize {
+        const marks = try self.siteMarks(x);
+        const items = self.c.buf.ptr_layout_builder.items;
+        const reg = self.regs[x];
+        for (marks) |m| {
+            if (items[reg + m.reg].any()) return emit.mark_stack_ptr_regs(self.c, self.body.locals.items[x].type, reg, .{});
+        }
+        for (marks) |m| items[reg + m.reg] = m.slot;
+        return marks.len;
+    }
+
+    /// The registers that the type of the local `x` marks, from its first register. Made at the local's first site.
+    fn siteMarks(self: *Gen, x: LocalId) ![]const SiteMark {
+        const cache = self.cache;
+        const range = &self.marks_of[x];
+        if (range.len == std.math.maxInt(u32)) {
+            const alloc = self.c.alloc;
+            const scratch = try take(cy.bytecode.PtrSlot, alloc, &cache.mark_scratch, self.sizes[x]);
+            @memset(scratch, .{});
+            _ = emit.mark_stack_ptr_into(scratch, self.body.locals.items[x].type, 0, .{});
+            range.start = @intCast(cache.site_marks.items.len);
+            for (scratch, 0..) |slot, i| {
+                if (slot.any()) try cache.site_marks.append(alloc, .{ .reg = @intCast(i), .slot = slot });
+            }
+            range.len = @intCast(cache.site_marks.items.len - range.start);
+        }
+        return cache.site_marks.items[range.start..][0..range.len];
     }
 
     /// Adds a value of `t` at `reg` to the layout that `setSiteLayout` made.

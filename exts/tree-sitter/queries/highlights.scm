@@ -191,7 +191,6 @@
 [
   "if"
   "else"
-  "#else"
   "switch"
   "case"
 ] @keyword.conditional
@@ -216,8 +215,22 @@
 
 (visibility) @keyword.modifier
 
+; Compile-time syntax: `#` and the keyword it opens (`#if`, `#for`, `#switch`, `#case`) and `#else`
+; share one color, apart from the runtime keywords.
+
 (comptime_statement
   "#" @keyword.directive)
+
+(comptime_statement
+  [
+    (if_statement "if" @keyword.directive)
+    (while_statement "while" @keyword.directive)
+    (for_statement "for" @keyword.directive)
+    (switch_statement "switch" @keyword.directive)
+    (case_clause "case" @keyword.directive)
+  ])
+
+"#else" @keyword.directive
 
 (comptime_expression
   ["#{" "}"] @keyword.directive)

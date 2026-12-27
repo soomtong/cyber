@@ -9,6 +9,9 @@
 (type_declaration
   name: (_) @name) @definition.class
 
+(field_declaration
+  name: (_) @name) @definition.field
+
 (type_alias
   name: (_) @name) @definition.type
 

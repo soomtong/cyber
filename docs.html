@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.16-dev 912-3cec3f1</span>
+    <span class="version">v0.5.16-dev 913-afc8733</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -4620,6 +4620,7 @@ print(f(4))          --&gt; 8
 </code></pre>
 <p><code>g := twice</code> reports '<code>twice</code> names 2 overloaded functions, so it cannot be used as a value without a function type. ...'.</p>
 <p>An <code>fnsym</code> template argument picks the same way: with <code>type W[const F fnsym(int) -&gt; int]</code>, <code>W[twice]</code> takes <code>fn twice(n int) -&gt; int</code>.</p>
+<p>A parameter type of a function type can be <code>sink</code>: <code>fn(sink str) -&gt; int</code> is the type of <code>fn eats(sink s str) -&gt; int</code>. The function owns the argument, while a <code>fn(str) -&gt; int</code> borrows it, so the two types are different. Passing <code>eat</code> with a <code>str</code> parameter to <code>fn(sink str) -&gt; int</code> reports 'Expected argument <code>fn(sink str) -&gt; int</code>, found <code>fn(str) -&gt; int</code>, ...'.</p>
 <p>A function name is already a value, so pass the name itself to a function type parameter. Borrowing it is a compile error. <code>&amp;twice</code> reports 'Cannot borrow the function <code>twice</code>. A function is already a value: <code>f := twice</code>.', and <code>&amp;&amp;twice</code> reports 'Cannot exclusively borrow the function <code>twice</code>. ...'.</p>
 <p>Some arguments take their type from the parameter. Such an argument does not match an overload when it cannot be made for the parameter, and the call goes on to the next overload:</p>
 <ul>
@@ -5917,7 +5918,7 @@ begin:
         header: cap,
     }
 </code></pre>
-<p>A local passed to a <code>sink</code> parameter is moved into it, so the local cannot be used after the call. A member, an element or a value behind a pointer (<code>b.name</code>, <code>xs[0]</code>, <code>p.name</code>) is copied, and the place keeps its value. To give the member away instead, write <code>move b.name</code>. A <code>NoCopy</code> member of a local moves without <code>move</code>; behind a pointer it cannot be copied: 'Cannot copy <code>Foo</code>: the type implements <code>NoCopy</code>.'</p>
+<p>A local passed to a <code>sink</code> parameter is moved into it, so the local cannot be used after the call. This holds for a template parameter too (<code>sink x %T</code>). The move is checked as a <a href="#moving" title=""><code>move</code></a>: a loop cannot pass a local declared outside it, and a local cannot be passed while a borrow of it is alive ('Cannot move <code>a</code> while a borrow of it is alive.'). A member, an element or a value behind a pointer (<code>b.name</code>, <code>xs[0]</code>, <code>p.name</code>) is copied, and the place keeps its value. To give the member away instead, write <code>move b.name</code>. A <code>NoCopy</code> member of a local moves without <code>move</code>; behind a pointer it cannot be copied: 'Cannot copy <code>Foo</code>: the type implements <code>NoCopy</code>.'</p>
 <h3 id="deinitializers"><a class="anchor" href="#deinitializers" aria-hidden="true" tabindex="-1">#</a>Deinitializers</h3>
 <p>When a value is no longer alive, its deinitializer is invoked.
 Under normal conditions, the procedure follows these steps:</p>

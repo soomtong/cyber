@@ -13,3 +13,11 @@
   `examples/word_count.cy` 2.3% 줄었다.
 - 토큰화가 주석을 한 번에 건너뛰고, 키워드일 수 없는 이름은 키워드 표를 찾지 않는다. 내장 모듈을 읽는 시간이 줄어
   `print(1)`만 하는 스크립트도 1 ~ 2% 빨리 시작한다.
+- 내장 · 표준 모듈의 hook과 런타임 지원 함수(이름이 `@`로 시작하는 것: `Scope.@deinit`, `@scope_new`, 빌림 표시 등)도
+  프로그램이 닿을 때만 검사하고 만든다. 전에는 쓰지 않아도 모두 만들어 `print(1)` 하나에 함수 141개를 만들었고, 이제
+  37개다. 시작 CPU 시간이 `print(1)` 23.5%, `use os` + `print(1)` 18.8%, `examples/word_count.cy` 5.8%,
+  `examples/fmt.cy` 3.7%, `examples/table_convert.cy` 3.3% 줄었다(`docs/decisions/project_lazy_hook_bodies.md`).
+  - C API: `cl_mod_lazy_bodies`로 불러온 모듈의 `@`로 시작하는 함수도 이제 닿을 때만 검사한다. 쓰지 않는 hook의 본문
+    오류는 보고되지 않는다. 오류 복구(`cl_vm_set_error_recovery`)는 그대로 모든 본문을 검사한다.
+  - 코드가 만들어지지 않은 함수를 코드가 부르면, 엉뚱한 주소로 뛰지 않고 컴파일이 'Internal error: no code was
+    generated for ...' 오류로 실패한다. 컴파일러 결함을 드러내는 검사다.

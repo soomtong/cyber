@@ -11918,7 +11918,7 @@ int main() {
 The example above loads `my_mod`: it sets the function and global bindings of the module and returns its source code. Other modules are delegated to the default loader `cl_default_loader`, which knows how to load the builtin modules such as `core`.
 
 ### Checking bodies on use.
-The standard modules check and generate the body of a function only when the program reaches it: through a call, a function value, a trait implementation or a destructor. A script that uses one function of `os` does not pay for the rest of the module, and an error in a body that the program does not reach is not reported.
+The standard modules check and generate the body of a function only when the program reaches it: through a call, a function value, a trait implementation or a destructor. A script that uses one function of `os` does not pay for the rest of the module, and an error in a body that the program does not reach is not reported. The same holds for the hooks of a type (`@init`, `@deinit`, `@copy`) and the functions that support a feature (fibers, scopes, borrow checks): a script that never starts a scope does not compile `Scope.@deinit`. Trait implementations and the instances of templates are checked when they are made.
 
 A loader can load its own module the same way with `cl_mod_lazy_bodies(mod)`. This suits a large library that is tested on its own. The script that the host evaluates and the modules without the call are checked whole. Error recovery (`cl_vm_set_error_recovery`) checks every body, so an editor still reports the errors of a module that is loaded this way.
 

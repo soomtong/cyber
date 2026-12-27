@@ -2,8 +2,9 @@
 
 작성일 2026-12-27. 기준 HEAD `a6eb0916`.
 
-상태: [검토] 사용자는 "런타임 지원 함수를 필요할 때만 만드는" 쪽(3단계에서 고른 1번)이 유력하다고 했다. 이 문서는 그
-일이 실행 중 지연 생성이 아니라 `needsBody`의 규칙을 좁히는 일이라는 것을 밝히고, 범위와 위험을 정한다.
+상태: 구현(2026-12-27). 사용자는 "런타임 지원 함수를 필요할 때만 만드는" 쪽(3단계에서 고른 1번)이 유력하다고 했고, 아래
+'권하는 것'의 1 ~ 4번으로 구현을 승인했다. 이 일은 실행 중 지연 생성이 아니라 `needsBody`의 규칙을 좁히는 일이다. 결과는
+'한 것'.
 
 ## 배경
 
@@ -89,6 +90,28 @@ again and again with one VM does not grow its memory."의 `after_40 < base + 64 
 - REPL · `persist_main`에서 앞 eval이 쓰지 않은 `@` 함수를 뒤 eval이 처음 쓰는 경우(`carry_funcs` 경로)를 시험으로 둔다.
 - 실패한 컴파일 뒤 다음 컴파일(`unreachFailed`)에서 `@` 함수의 `reached`가 새지 않는지.
 - 측정: 위 다섯 대상과 계획 목표 3.
+
+## 한 것 (2026-12-27)
+
+- `needsBody`에서 `@` 규칙을 지웠다. 인스턴스 규칙이 남아 `@destruct[T]` · `@deinitObject[T]`는 그대로 바로 검사된다.
+  Fable 리뷰가 IR 없이 함수를 쓰는 곳을 다시 훑었다(IR 노드 중 `*cy.Func`를 담는 것, 호스트 → 스크립트 호출, `fillVtables`,
+  `@program_init` 류, intrinsic). 구멍은 없었다.
+- `bc_emit.Sym.func.static_pc`를 `?[*]cy.Inst`로 바꿨다. 코드가 없는 함수로 가는 relocation은 `finishAll`이 'Internal
+  error: no code was generated for ...' 컴파일 오류로 막는다(panic이 아니라 실패한 컴파일 경로라 세션이 산다).
+  `forgetCode`가 null로 되돌리고, `getTypeDtor` · `getDeinitObject`는 null이면 panic한다.
+- `bc_emit.zig`의 `@destruct[str]` 가정은 그대로 두고 주석을 고쳤다. intrinsic 등록이 컴파일마다 `str_t.dtor`가 있을 때만
+  하므로, 없는 컴파일 뒤에 만들어지면 그 컴파일이 등록한다. `getEqFunc(str)`는 sema가 끝난 뒤 인스턴스를 펼칠 수 있고,
+  그 본문은 검사되지 않지만 호출은 `cmp_str` 명령이 되고 IR이 닿으면 다음 컴파일이 검사한다.
+- 메모리 테스트: 원인은 기준점이었다. 오류 복구는 내장 모듈의 모든 본문을 검사해 reset을 넘어 남는 버퍼가 크다. 일반
+  컴파일이 그만큼 키우지 않게 되어 기준이 124856에서 78029바이트로 내려갔다. 기준을 잡기 전에 복구 컴파일을 한 번 한다.
+  "되풀이해도 늘지 않는다"는 그대로 지킨다.
+- 시험: `lib_test/session.zig` "A later eval of a session can first use the hooks that no earlier eval reached.". main에서
+  실패한 eval과 `global_init.check`에서 실패한 eval(본문을 검사한 뒤 버림, `unreachFailed`) 뒤에 scope · spawn을 처음 쓴다.
+- 바이트코드: 시험과 예제 2287개에서 사라진 함수를 빼면 남은 함수의 명령이 같다. 다른 것은 타입 id(`type=` ·
+  `union_t=`, 만들어지는 타입이 줄어서)와 덤프 표시뿐이다. 덤프는 host 함수의 이름을 구현 포인터로 찾는데
+  `@start_fiber` · `@start_scope_fiber`가 한 구현을 써서 이름이 섞여 찍힌다.
+- 측정(ReleaseSafe, 이 변경만): `print(1)` −23.5%, `use os` + `print(1)` −18.8%, `word_count` −5.8%, `fmt` −3.7%,
+  `table_convert` −3.3%. 3단계 기준선(`62a705e8`)에서는 `table_convert` −11.3%, `word_count` −8.9%, `fmt` −10.7%다.
 
 ## 관련
 

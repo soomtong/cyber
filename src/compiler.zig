@@ -947,9 +947,14 @@ pub const Compiler = struct {
     /// (a later chunk failed to generate). That code went with the failed main chunk. The next compile generates the
     /// body again and expects an empty slot.
     fn forgetCode(self: *Compiler, func: *cy.Func) void {
-        const entry = self.genSymMap.get(func) orelse return;
+        const entry = self.genSymMap.getPtr(func) orelse return;
         const id = switch (func.type) {
-            .userFunc => entry.func.id,
+            .userFunc => id: {
+                // The code went with the failed main chunk: a relocation to the function or a lookup by the type
+                // must not find it (`bc_emit.finishAll`, `getTypeDtor`).
+                entry.func.static_pc = null;
+                break :id entry.func.id;
+            },
             .extern_ => if (func.data.extern_.has_impl) entry.extern_func.vm_id else return,
             else => return,
         };
@@ -1480,13 +1485,13 @@ fn needsBody(self: *Compiler, func: *cy.Func) bool {
     const src = decl.src();
     if (src >= self.chunks.items.len or !self.chunks.items[src].lazy_bodies) return true;
     // Made for a use: an instance of a function template, or a method of an instance of a type template. A failed
-    // compile carries the instance's bodies, and they are checked or dropped together (`semaCarriedFuncs`).
-    if (ownerInstance(func) != null) return true;
-    // Hooks and intrinsics (`@init`, `@deinit`, `@copy`, `@destruct`) are called by the compiler and the runtime by
-    // the type or the name, not through IR.
-    const name = func.name();
-    if (name.len > 0 and name[0] == '@') return true;
-    return false;
+    // compile carries the instance's bodies, and they are checked or dropped together (`semaCarriedFuncs`). The
+    // runtime finds the instances `@destruct[T]` and `@deinitObject[T]` by the type (`getTypeDtor`,
+    // `getDeinitObject`), not through IR.
+    // A hook that is not an instance (`Scope.@deinit`, `@scope_new`, `@borrow_mark`) waits like any other function:
+    // the IR that the compiler makes for a feature calls it (`sema_call_ir`), which reaches it
+    // (`docs/decisions/project_lazy_hook_bodies.md`).
+    return ownerInstance(func) != null;
 }
 
 /// Checks the bodies that were reached after the pass over their chunk, and the bodies that those reach in turn,

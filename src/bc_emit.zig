@@ -69,7 +69,8 @@ pub fn prepareAll(c: *cy.Compiler) !void {
     }
 
     // Register intrinsics.
-    // Made by the first body that destroys a `str`. Every compile so far has one, in core.
+    // Made by the first body that destroys a `str`. The bodies of core that are always checked (trait impls such as
+    // `Duration.text`) have one. A compile without it sets the intrinsic when a later compile makes it.
     if (c.sema.str_t.dtor) |dtor| dtor.info.gen_intrinsic = @backingInt(Intrinsic.dtor_str);
     (try sema.getEqFunc(c.main_chunk, c.sema.str_t, null)).info.gen_intrinsic = @backingInt(Intrinsic.cmp_str);
     if (c.sema.str_t.copy_ctor) |copy_ctor| {
@@ -166,7 +167,12 @@ pub fn finishAll(c: *cy.Compiler) !void {
                         std.mem.writeInt(u48, ptr, addr, .little);
                         continue;
                     }
-                    const addr: u48 = @intCast(@intFromPtr(c.genSymMap.get(func).?.func.static_pc));
+                    // A function whose body was not checked has no code (`Compiler.needsBody`). A call to it would jump
+                    // to no code: IR referred to it without reaching it. The compile fails and the session goes on.
+                    const pc = c.genSymMap.get(func).?.func.static_pc orelse {
+                        return c.main_chunk.reportErrorFmt("Internal error: no code was generated for `{}`, which the code calls.", &.{cy.fmt.v(func.name())}, null);
+                    };
+                    const addr: u48 = @intCast(@intFromPtr(pc));
                     std.mem.writeInt(u48, ptr, addr, .little);
                 },
                 .global => {
@@ -406,7 +412,7 @@ pub fn ensureFunc(c: *cy.Compiler, func: *cy.Func) !u32 {
     const res = try c.genSymMap.getOrPut(c.alloc, func);
     if (!res.found_existing) {
         const id = try c.vm.addFunc(func, func.name(), func.sig, cy.vm.FuncSymbol.initNull());
-        res.value_ptr.* = .{ .func = .{ .static_pc = undefined, .id = id, .pc = 0, .end_pc = 0 }};
+        res.value_ptr.* = .{ .func = .{ .static_pc = null, .id = id, .pc = 0, .end_pc = 0 }};
     }
     return res.value_ptr.func.id;
 }
@@ -415,7 +421,7 @@ pub fn ensureExternFuncPtrDispatch(c: *cy.Compiler, func_ptr: *cy.types.FuncPtr)
     const res = try c.genSymMap.getOrPut(c.alloc, func_ptr);
     if (!res.found_existing) {
         const id = try c.vm.addFunc(null, "extern_func_ptr", func_ptr.sig, cy.vm.FuncSymbol.initNull());
-        res.value_ptr.* = .{ .func = .{ .static_pc = undefined, .id = id, .pc = 0, .end_pc = 0 }};
+        res.value_ptr.* = .{ .func = .{ .static_pc = null, .id = id, .pc = 0, .end_pc = 0 }};
     }
     return res.value_ptr.func.id;
 }
@@ -1095,7 +1101,8 @@ pub const Sym = union {
         id: u32,
     },
     func: struct {
-        static_pc: [*]cy.Inst,
+        /// Set by `finishChunk` once the code is final. Null while the code of the function was not generated.
+        static_pc: ?[*]cy.Inst,
 
         id: u32,
         // Offset from chunk's buffer to be used afterwards for relocation.

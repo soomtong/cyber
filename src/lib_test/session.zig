@@ -2,6 +2,7 @@ const std = @import("std");
 const stdx = @import("stdx");
 const C = @import("../capi.zig");
 const zt = stdx.testing;
+const is_wasm = @import("util.zig").is_wasm;
 
 test "Return from main." {
     const vm = C.vm_init();
@@ -123,6 +124,60 @@ test "Evals after a failed first compile." {
     try zt.eq(C.ErrorCompile, C.vm_evalx(vm5, "repl", "_ = broken()", config, &res));
     try zt.eq(C.ErrorCompile, C.vm_evalx(vm5, "repl", "_ = P{a: 1}", config, &res));
     try zt.eq(C.Success, C.vm_evalx(vm5, "repl", "use test\ntest.eq(6, x + ok())", config, &res));
+}
+
+test "A later eval of a session can first use the hooks that no earlier eval reached." {
+    // The bodies of `@scope_new`, `Scope.@deinit` and the other hooks of builtin modules are checked only when IR
+    // reaches them (`Compiler.needsBody`). A first eval reaches none of them. A failed eval can stop before it checks
+    // the bodies (an error in the main block), or after it checked and dropped them (an error of the global
+    // initializers, `global_init.check`, after `semaReachedFuncs`). The eval after it checks and generates them again.
+    // wasm32-wasi has no threads for `spawn` and the scope.
+    if (is_wasm) return;
+    C.setSilent(true);
+    defer C.setSilent(false);
+
+    const vm = C.vm_initx(zt.alloc);
+    defer C.vm_deinit(vm);
+    var res: C.EvalResult = undefined;
+    var config = C.defaultEvalConfig();
+    config.persist_main = true;
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "x := 1", config, &res));
+    const uses =
+        \\fn rd(p &[]int, out ^ArrayStore[int]) -> !void:
+        \\    out.append(p[0])
+        \\fn go() -> !int:
+        \\    xs := []int{7}
+        \\    out := ^ArrayStore[int]{}
+        \\    scope |s|:
+        \\        s.start(rd, {&xs, out})
+        \\    return out[0]
+        \\fn add(a int, b int) -> int:
+        \\    return a + b
+        \\t := spawn add(40, 2)
+        \\use test
+    ;
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", uses ++ "\nnope()", config, &res));
+    const late_fail =
+        \\
+        \\global ga int = fa()
+        \\global gb int = 1
+        \\fn fa() -> int:
+        \\    return gb + 1
+        \\_ = go()!
+    ;
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", uses ++ late_fail, config, &res));
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", uses ++ "\ntest.eq(7, go()!)\ntest.eq(42, t.await() + x - 1)", config, &res));
+    // A scope in the main block of the next eval, after one more failure that checked the bodies.
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", late_fail, config, &res));
+    const main_scope =
+        \\xs2 := []int{8}
+        \\out2 := ^ArrayStore[int]{}
+        \\scope |s|:
+        \\    s.start(rd, {&xs2, out2})
+        \\test.eq(8, out2[0])
+        \\test.eq(7, go()!)
+    ;
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", main_scope, config, &res));
 }
 
 test "Private symbols of an earlier eval stay visible to the next eval of the same session." {

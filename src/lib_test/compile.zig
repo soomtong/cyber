@@ -2007,6 +2007,12 @@ test "Compiling again and again with one VM does not grow its memory." {
 
     try zt.eq(C.Success, C.vm_compile(vm, "main", src, config));
     C.vm_reset(vm);
+    // Error recovery checks every body of the builtin modules, which a plain compile leaves until they are reached
+    // (`Compiler.needsBody`). Its buffers, kept across a reset, are larger: take them in before the base.
+    C.vm_set_error_recovery(vm, true);
+    try zt.eq(C.Success, C.vm_compile(vm, "main", src, config));
+    C.vm_set_error_recovery(vm, false);
+    C.vm_reset(vm);
     const base = da.total_requested_bytes;
     try zt.eq(@as(usize, 0), cvm.compiler.heap.count_objects());
 

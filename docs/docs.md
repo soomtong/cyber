@@ -1493,6 +1493,8 @@ print(int(currency))            --> <unique ID>
 ```
 A symbol does not need a declaration. The same name is the same value everywhere in the program.
 
+A symbol is a name and not a number, so it does not convert to `int` by itself: `var n int = symbol.usd` is the error 'Expected type `int`, found `symbol`.' `int(currency)` gives the ID. The ID can differ from one version of a program to the next, so do not store it.
+
 Earlier versions wrote a symbol literal as `@usd`. That is a compile error that names the replacement: 'Undeclared `@usd`. A symbol literal is written `symbol.usd`.'
 
 ## References.
@@ -6705,6 +6707,14 @@ err := error.Oops
 ```cy
 if err == error.Oops:
     handle_oops()
+```
+
+An `error` is not a number and does not convert to `int` by itself. A function that can fail needs `!int` (or `E!int`) as its return type. With a plain `int` the `return` is a compile error:
+```cy
+fn port(s str) -> int:
+    if s == '':
+        return error.Empty      -- error: Expected type `int`, found `error`.
+    return 80
 ```
 
 An `error` value holds only its name, and it does not carry a payload. To return details with a failure, return a struct or a choice type that describes it. You can also fill a value that the caller passes in, as the standard modules do with a `Diag` (`json.parse(s, &&diag)`).

@@ -1026,6 +1026,12 @@ pub fn isErrorValueType(type_: *Type) bool {
     return type_.id() == bt.Error or errSetOf(type_) != null;
 }
 
+/// Whether the value is a name that is kept as a number: `symbol`, `error` and error sets. Such a value does not convert
+/// to or match a number by itself (N-235).
+pub fn isNameType(type_: *Type) bool {
+    return type_.kind() == .raw and type_.cast(.raw).distinct;
+}
+
 /// The error set of a result type (`E!T`). `null` for an open `!T`.
 pub fn resultErrSet(type_: *Type) ?*ErrorSet {
     if (type_.kind() != .result) return null;

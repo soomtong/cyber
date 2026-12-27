@@ -325,6 +325,18 @@ if meta.system() == .macos:
 if meta.system() == .linux:
     t.eq(error.DirectoryNotEmpty, os.from_errno(39))
     t.eq(error.TimedOut, os.from_errno(110))
+-- num_cpus()
+if meta.cpu() != 'wasm32':
+    t.assert(os.num_cpus() >= 1)
+if meta.system() == .linux:
+    -- The CPUs that this process may run on, which the kernel lists as `0-3,8` (N-195).
+    allowed := 0
+    for os.read_file('/proc/self/status')!.lines() |line|:
+        if line.starts_with('Cpus_allowed_list:'):
+            for line['Cpus_allowed_list:'.len()..].trim().split(',') |part|:
+                ends := part.split('-')
+                allowed += int.parse(ends[ends.len() - 1])! - int.parse(ends[0])! + 1
+    t.eq(allowed, os.num_cpus())
 if meta.cpu() != 'wasm32':
     try:
         os.create_dir('src')!

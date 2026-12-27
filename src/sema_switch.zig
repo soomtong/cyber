@@ -757,7 +757,7 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
         // try conds_buf.append(c.alloc, cond_expr);
     } else {
         if (cond.type() == .range) {
-            if (info.control_t.kind() != .int and info.control_t.kind() != .raw) {
+            if ((info.control_t.kind() != .int and info.control_t.kind() != .raw) or cy.types.isNameType(info.control_t)) {
                 return c.reportError("A range in a `case` only matches an integer.", cond);
             }
             const range = cond.cast(.range);
@@ -827,6 +827,12 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
                     }
                 } else if (info.control_t.kind() == .enum_t) {
                     return sema_lit.reportExpectedType(c, info.control_t, right.type, cond);
+                } else if (cy.types.isNameType(info.control_t) or cy.types.isNameType(right.type)) {
+                    // A name does not match a number or a name of the other kind by its id, as with `==` (N-235). An
+                    // `error` matches a value of an error set.
+                    if (!cy.types.isErrorValueType(info.control_t) or !cy.types.isErrorValueType(right.type)) {
+                        return sema_lit.reportExpectedType(c, info.control_t, right.type, cond);
+                    }
                 }
             }
             const right_ir = if (cy.types.errSetOf(info.control_t) != null)

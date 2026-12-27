@@ -9,5 +9,7 @@
 
 - 컴파일이 빨라졌다(성능 계획 3단계). 문자열 복사 쌍을 지우는 패스(`src/mir_pair.zig`)가 인라인된 매개변수의 별칭을 접을
   때마다 함수 몸 전체를 훑었다. 이제 지역 변수마다 그것을 쓰는 블록을 한 번 모아 두고 그 블록만 본다. 만들어지는
-  바이트코드는 같다. `cyber compile`의 CPU 시간이 `examples/table_convert.cy` 7.8%, `examples/fmt.cy` 6.8%,
-  `examples/word_count.cy` 2.9% 줄었다.
+  바이트코드는 같다. 스크립트가 시작하기까지의 CPU 시간이 `examples/table_convert.cy` 9.2%, `examples/fmt.cy` 6.7%,
+  `examples/word_count.cy` 2.3% 줄었다.
+- 토큰화가 주석을 한 번에 건너뛰고, 키워드일 수 없는 이름은 키워드 표를 찾지 않는다. 내장 모듈을 읽는 시간이 줄어
+  `print(1)`만 하는 스크립트도 1 ~ 2% 빨리 시작한다.

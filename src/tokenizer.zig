@@ -49,6 +49,18 @@ const keywords = std.StaticStringMap(TokenType).initComptime(.{
     .{ "spawn", .spawn_k },
 });
 
+/// The shortest and the longest keyword, and that every keyword starts with a lower case letter (checked at comptime).
+const keyword_len = blk: {
+    var min: usize = std.math.maxInt(usize);
+    var max: usize = 0;
+    for (keywords.keys()) |k| {
+        if (k[0] < 'a' or k[0] > 'z') @compileError("A keyword starts with a lower case letter.");
+        min = @min(min, k.len);
+        max = @max(max, k.len);
+    }
+    break :blk .{ .min = min, .max = max };
+};
+
 /// Whether `name` is a keyword. A keyword cannot be used as a name.
 pub fn isKeyword(name: []const u8) bool {
     return keywords.has(name);
@@ -425,16 +437,15 @@ pub const Tokenizer = struct {
                 if (next == '-') {
                     advance(t);
                     // Single line comment. Ignore chars until eol.
-                    while (!isAtEnd(t)) {
-                        if (peek(t) == '\n') {
-                            if (t.parseComments) {
-                                try t.comments.append(t.alloc, cy.IndexSlice(u32).init(start, t.nextPos));
-                            }
-                            // Don't consume new line or the current indentation could augment with the next line.
-                            return tokenizeOne(t, state);
+                    if (std.mem.findScalarPos(u8, t.src, t.nextPos, '\n')) |eol| {
+                        t.nextPos = @intCast(eol);
+                        if (t.parseComments) {
+                            try t.comments.append(t.alloc, cy.IndexSlice(u32).init(start, t.nextPos));
                         }
-                        advance(t);
+                        // Don't consume new line or the current indentation could augment with the next line.
+                        return tokenizeOne(t, state);
                     }
+                    t.nextPos = @intCast(t.src.len);
                     if (t.parseComments) {
                         try t.comments.append(t.alloc, cy.IndexSlice(u32).init(start, t.nextPos));
                     }
@@ -935,19 +946,15 @@ pub const Tokenizer = struct {
 
     /// Assume first character is consumed already.
     fn consumeIdent(t: *Tokenizer) void {
-        while (true) {
-            if (isAtEnd(t)) {
-                return;
-            }
-            const ch = peek(t);
-            switch (ch) {
-                '0'...'9', 'A'...'Z', 'a'...'z', '_' => {
-                    advance(t);
-                    continue;
-                },
-                else => return,
+        const src = t.src;
+        var i: usize = t.nextPos;
+        while (i < src.len) : (i += 1) {
+            switch (src[i]) {
+                '0'...'9', 'A'...'Z', 'a'...'z', '_' => {},
+                else => break,
             }
         }
+        t.nextPos = @intCast(i);
     }
 
     /// Returns false if the string does not end and `ignoreErrors` is set.
@@ -1002,7 +1009,10 @@ pub const Tokenizer = struct {
 
     fn tokenizeKeywordOrIdent(t: *Tokenizer, start: u32) !void {
         consumeIdent(t);
-        if (keywords.get(getSubStrFrom(t, start))) |token_t| {
+        const name = getSubStrFrom(t, start);
+        // Every keyword starts with a lower case letter, and its length is in `keyword_len`.
+        const maybe_keyword = name.len >= keyword_len.min and name.len <= keyword_len.max and name[0] >= 'a' and name[0] <= 'z';
+        if (if (maybe_keyword) keywords.get(name) else null) |token_t| {
             try t.pushToken(token_t, start);
         } else {
             try t.pushToken(.ident, start);

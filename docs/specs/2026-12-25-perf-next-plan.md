@@ -452,7 +452,18 @@ ms이고 나머지는 오차 안이다. 계산 벤치 여덟도 오차 안이다
   `loadBuiltinChunk`가 14%다. 목표 3의 0.9배는 이 몫을 건드리지 않으면 `word_count`가 고유하게 쓰는 8 ms의 17%를 줄여야
   닿는다.
 - `cyber compile`이 찍는 바이트코드 덤프(`debug.dumpBytecode`)가 5.7 ~ 6.7%다. 스크립트 실행에는 없는 일이라 목표의
-  측정에서 빼는 것이 맞다.
+  측정에서 뺀다(사용자 결정, 2026-12-27). 대신 스크립트를 곧바로 끝나게 실행해 잰다: `table_convert.cy --help`(옵션 오류로
+  끝남), 빈 입력의 `word_count.cy`, 인자 없는 `fmt.cy`. 이 방식의 기준선은 `table_convert` 42.2 ms, `word_count` 13.0 ms,
+  `fmt` 22.5 ms, `print(1)` 5.4 ms, `use os` + `print(1)` 7.7 ms다. 위 첫 항목까지 넣으면 `table_convert` −9.2%,
+  `word_count` −2.3%, `fmt` −6.7%다.
+- 토큰화: 주석을 `indexOfScalarPos`로 건너뛰고(내장 모듈 344 KB 가운데 152 KB가 주석), 이름을 지역 인덱스로 훑고, 소문자로
+  시작하지 않거나 길이가 맞지 않는 이름은 키워드 표를 찾지 않는다. 시작 시간이 1 ~ 2% 줄었다(토큰화는 `print(1)`의 13%).
+- 2번(만들어지는 `@destruct[T]` · `@copy[T]`)은 하지 않는다. 그 함수의 `optimize`를 통째로 건너뛰어도 명령 수가 0.3 ~ 0.7%만
+  준다.
+- `print(1)`(5.7 ms)의 나머지: 내장 모듈 파싱 29%, dyld 22%, 코드 생성 17%. dyld의 몫은 `--version`만 찍어도 1.7 ms로
+  `/usr/bin/true`보다 1 ms 긴 것이고, 대부분 fixup 적용(가져온 심볼 222개, rebase 약 4900개, `LC_DYLD_INFO_ONLY`)이다. 코드
+  생성은 `print(1)` 하나에 함수 141개를 만드는 데서 온다. fiber · scope · 빌림 표시 같은 런타임 지원 함수를 쓰지 않아도
+  만든다. 필요한 것만 만들려면 VM이 그 함수를 찾는 길부터 바꿔야 해서 따로 정한다.
 - `assignRegs`(5 ~ 8%, 그 가운데 `mir_coalesce.coalesce` 3%)는 이미 비트 집합과 밀집 인덱스로 짜여 있어, 남은 것은 알고리즘을
   바꾸는 일이다. `memset`은 여러 곳에 퍼져 있고 대부분 ReleaseSafe의 해제 채우기다.
 

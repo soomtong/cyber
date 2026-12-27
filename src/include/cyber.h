@@ -776,6 +776,13 @@ typedef struct CLReport {
 /// the first error, `cl_vm_compile_report` gives all of them.
 void cl_vm_set_error_recovery(CLVM* vm, bool enabled);
 
+// Checks every function of an instance of a template of a module with `cl_mod_lazy_bodies` as soon as a compile
+// makes it, instead of when the program reaches it. A method of a type instance is made when it is looked up, with
+// the other overloads of its name; a method that implements a trait is made with the type. For the tests of such a
+// module: a source that makes the usual instances checks what they make, which no test has to call. Kept across
+// `cl_vm_reset`.
+void cl_vm_set_check_instances(CLVM* vm, bool enabled);
+
 /// The number of compile errors of the last `cl_vm_eval`, `cl_vm_compile` or `cl_vm_validate`.
 /// 0 if the last result was not `CL_ERROR_COMPILE`. At most 1 unless `cl_vm_set_error_recovery` is on.
 size_t cl_vm_compile_report_count(CLVM* vm);
@@ -1145,8 +1152,10 @@ void cl_mod_on_destroy(CLSym* mod, CLModuleOnDestroyFn on_destroy);
 void cl_mod_on_load(CLSym* mod, CLModuleOnLoadFn on_load);
 void cl_mod_set_fallback_func(CLSym* mod, CLBindFunc binding);
 // Makes the compiler check and generate the body of a function of the module only when the program reaches the
-// function (a call, a function value, a trait implementation). A large library then costs only what a script uses. An
-// error in a body that the program does not reach is not reported. The standard modules are loaded this way.
+// function (a call, a function value, a trait object of the type that implements it). This holds for the instances
+// of the module's templates too, also with error recovery (`cl_vm_set_error_recovery`), which checks every other
+// body. A large library then costs only what a script uses. An error in a body that the program does not reach is not
+// reported. The standard modules are loaded this way.
 void cl_mod_lazy_bodies(CLSym* mod);
 // Marks the module as part of the standard library, like the modules of the CLI. Do not use it for a script's own
 // modules, because the compiler trusts such a module as it trusts core:

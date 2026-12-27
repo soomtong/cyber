@@ -138,7 +138,8 @@ again and again with one VM does not grow its memory."의 `after_40 < base + 64 
 - 측정(ReleaseSafe, 이 변경만): `use os` + `print(1)` −12.2%, `fmt` −2.2%, `word_count` −2.0%, `print(1)` −1.2%,
   `table_convert` −0.9%. 3단계 기준선(`62a705e8`)에서는 `table_convert` −12.4%, `word_count` −11.8%, `fmt` −13.1%,
   `print(1)` −24.6%, `use os` + `print(1)` −29.7%로 계획의 목표 3에 닿았다.
-- 남은 후보: 인스턴스 규칙. 이 변경 위에서 규칙을 통째로 빼면(시험은 돌리지 않음) `print(1)`의 함수가 35개에서 16개로 줄고
+- 남은 후보: 인스턴스 규칙(뒤이어 했다, `project_lazy_instance_bodies.md`. 해제 hook은 이제 인스턴스 규칙이 아니라
+  `getDtorFunc` · `getDeinitObjFunc`가 닿게 해서 지킨다). 이 변경 위에서 규칙을 통째로 빼면(시험은 돌리지 않음) `print(1)`의 함수가 35개에서 16개로 줄고
   `word_count` −5.4%, `fmt` −4.1%, `table_convert` −3.1%다. 실패 복구 설계(`semaCarriedFuncs`)와 타입으로 찾는 해제
   hook(`@destruct[T]` · `@deinitObject[T]`)을 따로 지켜야 하므로 별도로 정한다.
 

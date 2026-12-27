@@ -2,8 +2,7 @@
 
 작성일 2026-12-27. 기준 HEAD `c5c2d73f`.
 
-상태: [검토] 사용자가 결정 문서를 먼저 쓰라고 했다. 아래 '권하는 것'을 구현할지, '정할 것'의 `cyber check` 판정을 어느
-쪽으로 할지 사용자가 정한다.
+상태: 구현(2026-12-27). 사용자가 '권하는 것'과 '정할 것'의 안 B(편집기 판정도 실행과 맞춤)를 골랐다. 결과는 '한 것'.
 
 ## 배경
 
@@ -104,6 +103,11 @@ return ownerInstance(func) != null;
 
 ## 바뀌는 것 (사용자에게 보이는 것)
 
+구현하며 고친 이해: 타입 템플릿 인스턴스의 메서드는 원래 찾을 때 만들어진다(`getResolvedSym`). 그래서 이 규칙이 바로 검사하던
+것은 만들어졌지만 부르지 않은 것, 곧 찾은 메서드와 한 이름의 다른 오버로드(한 이름을 찾으면 묶음 전체가 생긴다)와 trait 구현
+메서드(타입을 풀 때 만든다)다. 아래 "메서드 본문 오류"는 그 범위다. 함수 템플릿 인스턴스는 호출할 때 만들어지므로 거의 언제나
+닿는다.
+
 - core · std 템플릿 인스턴스의 메서드 본문 오류, 그리고 함수 템플릿 인스턴스(`sort[T]` 등)의 본문 오류는 그것에 닿을 때만
   보고된다. C++의 멤버 함수 인스턴스화와 같다. 예를
   들어 어떤 `T`로는 컴파일되지 않는 `Map[K, V]`의 메서드가 있어도 그 메서드를 부르지 않으면 오류가 없다. 타입 몸의
@@ -133,6 +137,60 @@ return ownerInstance(func) != null;
   trait 객체를 만들다 인스턴스 본문 오류로 실패한 뒤 같은 eval을 다시 하는 것(권하는 것 4).
 - 오류 복구 시험: 권하는 것 6과, '정할 것'에서 고른 판정.
 - 측정: 3단계의 다섯 대상.
+
+## 한 것 (2026-12-27)
+
+- `needsBody`: 인스턴스는 `check_all_instances`일 때만 바로, 오류 복구는 인스턴스가 아닌 본문만 바로 검사한다(안 B).
+  `semaChunkFuncsRecover`도 `needsBody`를 본다.
+- `sema.getDtorFunc` · `getDeinitObjFunc`는 돌려줄 때마다 닿게 한다(캐시 적중 포함).
+- `bc_emit.prepareAll`: `@destruct[str]` · `@copy[str]`을 템플릿에서 얻어(닿게 하지 않음) intrinsic을 붙이고 필드를 채운다.
+- `semaReachedFuncs`: 닿았는데 `body_failed`인 함수를 `recheck_funcs`로 다시 검사한다. `bc_emit.finishAll`은
+  `recheck_funcs`의 메서드도 그 타입의 vtable을 다시 채운다. 이 처리를 빼면 아래 세션 시험의 두 번째 실패 eval이 컴파일을
+  통과하고 실행 중 panic(코드 3)한다.
+- C API `cl_vm_set_check_instances`(`Compiler.check_all_instances`): 인스턴스에 만들어진 함수를 바로 검사한다(예전 동작).
+  메서드는 찾을 때 만들어지므로 아무도 찾지 않는 메서드는 이것으로도 검사되지 않는다(예전에도 그랬다). 모든 메서드를 강제로
+  펼치면 `with` 제약이 맞지 않는 메서드까지 오류가 되므로 하지 않았다.
+  cli 시험 "Every body of the standard modules compiles."가 대표 인스턴스(`Map[str, int]`, `Map[int, Pt]`, `Set[str]`,
+  `^ArrayStore[...]`, `[]str` · `[]Pt` · `[]int` · `[]byte`, `Array[int]` · `Array[str]`, 옵션, 결과)를 이것으로 검사한다.
+- 시험:
+  - `lib_test/compile.zig` "An instance of a template of a lazy module is checked when it is reached, also with error
+    recovery.": 지연 모듈의 `Box[str].get(int)`이 컴파일되지 않아도 `get()`만 부르면 실행과 오류 복구가 모두 성공하고,
+    `get(1)`을 부르면 둘 다 같은 오류다. `cl_vm_set_check_instances`를 켜면 오류다. HEAD에서는 첫 단언부터 실패한다.
+  - `lib_test/session.zig` "A later eval of a session can first reach the methods of an instance that an earlier eval
+    made.": 앞 eval이 만든 인스턴스의 메서드를 뒤 eval이 처음 부르고, 처음 trait 객체로 쓴다(모듈 청크와 main 청크).
+    본문 오류로 실패한 eval을 두 번 해도 두 번 다 같은 컴파일 오류다.
+- `semaCarriedFuncs`: carry된 본문이 검사되며 닿은 것 가운데 버려진 본문(`body_failed`)의 닿음 표시를 끝에 거둔다. 그러지
+  않으면 위 재검사가 그것을 이 소스의 오류로 보고했다(세션 시험 "A template instance that a failed compile left behind and
+  that does not compile fails no later compile." 등 둘이 잡았다).
+- 리뷰(Fable)로 더 고친 것:
+  - `semaCarriedFuncs`: carry된 본문이 닿게 한 옛 청크의 인스턴스 본문(앞선 성공 컴파일이 만들고 검사하지 않은 것)도
+    carry 검사 안에서 검사하고, 실패하면 carry된 본문처럼 버린다(`nextOldInstanceBody`). 성공한 것은 `main`과 함께 코드를
+    만든다(`carry_funcs` · `late_old_funcs`). 되돌린 pass가 닿게 한 것은 pass를 다시 시작할 때 닿음 표시를 거둔다. 전에는
+    그 본문의 오류가 무관한 다음 eval의 오류로 보고됐다. 세션 시험 "An instance body that only a dropped carried body
+    reaches fails no later compile."(고침을 끄면 실패).
+  - `sema_call.checkCallee`: 오류 복구여도 앞선 컴파일에서 실패한 본문을 부르면 본문을 다시 검사해 실제 오류를 보고한다.
+    전에는 두 번째부터 'The template could not be expanded with these arguments because of an earlier error.'였고, 호출이
+    아닌 닿음(재검사)과 어긋났다. 다른 오류가 있으면 이 본문은 그것을 고친 뒤에 검사된다(`semaReachedFuncs`가 그렇다).
+    LSP는 검사마다 VM을 reset하므로 세션에서만 드러난다. 세션 시험 "Error recovery reports the error of a body that failed
+    in an earlier eval of a session again."(고침을 끄면 실패).
+  - 후속 리뷰: carry된 인스턴스 본문이 버려진 본문에 호출이 아닌 길(trait 객체, 타입으로 찾는 소멸자)로 닿으면 그 본문도
+    실패로 버린다(`reachesDropped`, 호출은 `checkCallee`가 막는다). 전에는 통과해 코드를 얻었고, 그것을 부르는 eval이
+    'Internal error: a trait method was called whose code was not generated.'로 panic했다. 세션 시험 "A carried body that
+    makes a trait object of a type with a dropped method is dropped."(고침을 끄면 실패). carry 검사가 오류로 나가면
+    `old_checked`의 `emitted`를 되돌린다.
+  - 남긴 한계: carry된 본문이 검사되지 않은 지연 모듈의 일반 함수(인스턴스가 아닌 것)를 거쳐 실패하는 인스턴스 본문에
+    닿으면, 그 일반 함수는 소스와 함께 검사되므로 오류가 소스의 것으로 보고되고 carry가 풀리지 않는다. 그 일반 함수는 어떤
+    프로그램에서도 컴파일되지 않으므로 깨진 지연 모듈에서만 생긴다. 표준 모듈은 "Every body of the standard modules
+    compiles."가 막는다.
+  - `core.getTypeDtor` · `getDeinitObject`: 코드가 없는 함수를 `genSymMap.get(..).?`로 풀지 않고 panic 문구로 끝낸다.
+    `str_t.dtor`가 닿지 않아도 채워지게 됐기 때문이다(지금 `@getTypeDtor`를 부르는 곳은 없다).
+- 바이트코드: 시험과 예제 2287개 가운데 45개에서 `@destruct[str]` · `@copy[str]` 함수 자신의 본문만 달랐다. 그 안의
+  `@destruct[?^StrBuffer]`를 전에는 인라인했고 이제 부른다. 이 함수에 대한 호출은 intrinsic 명령이 되므로 본문은 거의 실행되지
+  않는다. 호출 쪽(`@destruct[[1]str]` 등)의 `dtor_str`은 권하는 것 3으로 그대로다.
+- 측정(ReleaseSafe, 이 변경만): `word_count` −4.9%, `fmt` −4.2%, `table_convert` −3.1%, `print(1)` −3.5%, `use os` +
+  `print(1)` −6.5%. 3단계 기준선(`62a705e8`)에서 `table_convert` −14.5%, `word_count` −15.5%, `fmt` −16.3%, `print(1)`
+  −27.8%, `use os` + `print(1)` −34.6%. 실행 벤치(`src/test/bench` 20개)는 명령 수가 모두 줄고(컴파일 몫) CPU 시간은 잡음
+  범위(±2.5%)다.
 
 ## 관련
 

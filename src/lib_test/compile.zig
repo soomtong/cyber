@@ -2785,3 +2785,54 @@ test "A chunk whose code is done keeps no room it does not use." {
     // The function of the earlier eval still runs from its buffer.
     try zt.eq(C.Success, C.vm_evalx(vm, "main", "use test\ntest.eq(10, f(5))\ntest.eq(6, x)", config, &res));
 }
+
+test "An instance of a template of a lazy module is checked when it is reached, also with error recovery." {
+    // `Box[str].get(int)` does not compile. A script that calls only `get()` makes the overloads of `get` and runs.
+    // Error recovery (`cyber check`, the language server) reports the same as the run: nothing, until the script
+    // calls `get(int)` (`docs/decisions/project_lazy_instance_bodies.md`).
+    const S = struct {
+        fn loader(vm_: *C.VM, mod: *C.Sym, uri: C.Bytes, res: [*c]C.LoaderResult) callconv(.c) bool {
+            if (std.mem.eql(u8, C.from_bytes(uri), "lazymod")) {
+                C.mod_lazy_bodies(mod);
+                res[0].src = C.to_bytes(
+                    \\type Box[T Any]:
+                    \\    v T
+                    \\fn (&Box[]) get() -> T:
+                    \\    return self.v
+                    \\fn (&Box[]) get(n int) -> T:
+                    \\    return -self.v
+                );
+                return true;
+            }
+            return C.default_loader(vm_, mod, uri, res);
+        }
+    };
+    C.setSilent(true);
+    defer C.setSilent(false);
+
+    const ok = "use lazymod\nuse test\nb := lazymod.Box[str]{v: 'a'}\ntest.eq('a', b.get())";
+    const bad = "use lazymod\nb := lazymod.Box[str]{v: 'a'}\n_ = b.get(1)";
+    var res: C.EvalResult = undefined;
+    for ([_]bool{ false, true }) |recover| {
+        const vm = C.vm_initx(zt.alloc);
+        defer C.vm_deinit(vm);
+        C.vm_set_loader(vm, @ptrCast(&S.loader));
+        C.vm_set_error_recovery(vm, recover);
+        try zt.eq(C.Success, C.vm_eval(vm, ok, &res));
+        try zt.eq(C.ErrorCompile, C.vm_eval(vm, bad, &res));
+        const summary = C.vm_compile_error_summary(vm);
+        defer C.vm_freeb(vm, summary);
+        try zt.expect(std.mem.indexOf(u8, summary, "Cannot find the symbol `-` for `str`.") != null);
+
+        // The tests of such a module check every method that a compile makes, here `get(int)` with `get()`.
+        const vm2 = C.vm_initx(zt.alloc);
+        defer C.vm_deinit(vm2);
+        C.vm_set_loader(vm2, @ptrCast(&S.loader));
+        C.vm_set_error_recovery(vm2, recover);
+        C.vm_set_check_instances(vm2, true);
+        try zt.eq(C.ErrorCompile, C.vm_eval(vm2, ok, &res));
+        const summary2 = C.vm_compile_error_summary(vm2);
+        defer C.vm_freeb(vm2, summary2);
+        try zt.expect(std.mem.indexOf(u8, summary2, "Cannot find the symbol `-` for `str`.") != null);
+    }
+}

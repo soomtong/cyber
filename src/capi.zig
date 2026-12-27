@@ -307,6 +307,7 @@ pub const vm_compile_error = c.cl_vm_compile_error;
 pub const Report = c.CLReport;
 pub const ReportNote: ReportKind = c.CL_REPORT_NOTE;
 pub const vm_set_error_recovery = c.cl_vm_set_error_recovery;
+pub const vm_set_check_instances = c.cl_vm_set_check_instances;
 pub const SymbolInfo = c.CLSymbolInfo;
 pub const vm_set_symbol_info = c.cl_vm_set_symbol_info;
 pub const vm_symbol_at = c.cl_vm_symbol_at;

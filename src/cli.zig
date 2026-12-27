@@ -753,7 +753,33 @@ test "Every body of the standard modules compiles." {
         if (builtin.os.tag == .windows and std.mem.eql(u8, mod[0], "libc")) continue;
         try src.print(zt.alloc, "use {s}\n", .{mod[0]});
     }
-    try src.appendSlice(zt.alloc, "_ = 1");
+    // The instances that scripts use most, with the methods that they make checked: the trait methods and the
+    // methods that the instances look up themselves, each with the other overloads of its name. Error recovery
+    // checks an instance only when it is reached, like a run (`docs/decisions/project_lazy_instance_bodies.md`), so
+    // such a method that no test calls is checked here.
+    try src.appendSlice(zt.alloc,
+        \\type Pt:
+        \\    x int
+        \\    name str
+        \\_ = Map[str, int]{}
+        \\_ = Map[int, Pt]{}
+        \\_ = Set[str]{}
+        \\_ = ^ArrayStore[str]{}
+        \\_ = ^ArrayStore[Pt]{}
+        \\_ = []str{}
+        \\_ = []Pt{}
+        \\_ = []int{}
+        \\_ = []byte{}
+        \\_ = Array[int]{}
+        \\_ = Array[str]{}
+        \\o := ?str(none)
+        \\_ = o
+        \\fn f() -> !int:
+        \\    return 1
+        \\_ = f
+        \\
+    );
+    C.vm_set_check_instances(vm, true);
     var res: C.EvalResult = undefined;
     const code = C.vm_evalx(vm, "./src/test/main.cy", src.items, C.defaultEvalConfig(), &res);
     if (code != C.Success) {

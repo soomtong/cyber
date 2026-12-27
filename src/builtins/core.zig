@@ -3994,7 +3994,10 @@ pub fn getDeinitObject(t: *cy.Thread) anyerror!C.Ret {
     const func_ = type_.deinit_obj orelse {
         return t.ret_panic("Missing deinitObject.");
     };
-    const pc = t.c.vm.compiler.genSymMap.get(func_).?.func.static_pc orelse {
+    const sym = t.c.vm.compiler.genSymMap.get(func_) orelse {
+        return t.ret_panic("No code was generated for deinitObject.");
+    };
+    const pc = sym.func.static_pc orelse {
         return t.ret_panic("No code was generated for deinitObject.");
     };
     ret.* = @intFromPtr(pc);
@@ -4009,7 +4012,11 @@ pub fn getTypeDtor(t: *cy.Thread) anyerror!C.Ret {
         ret.* = null;
         return C.RetOk;
     };
-    const pc = t.c.vm.compiler.genSymMap.get(dtor).?.func.static_pc orelse {
+    // A destructor that the program does not reach has no code (`str_t.dtor` is set by `bc_emit.prepareAll`).
+    const sym = t.c.vm.compiler.genSymMap.get(dtor) orelse {
+        return t.ret_panic("No code was generated for the destructor.");
+    };
+    const pc = sym.func.static_pc orelse {
         return t.ret_panic("No code was generated for the destructor.");
     };
     ret.* = pc;

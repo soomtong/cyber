@@ -69,15 +69,20 @@ pub fn prepareAll(c: *cy.Compiler) !void {
         }
     }
 
-    // Register intrinsics.
-    // Made by the first body that destroys a `str`. A compile without one has no call to it, and the compile that makes
-    // it sets the intrinsic here, after its sema.
-    if (c.sema.str_t.dtor) |dtor| dtor.info.gen_intrinsic = @backingInt(Intrinsic.dtor_str);
+    // Register intrinsics. They go on the instances of the templates, which a body can also ask for without
+    // `sema.getDtorFunc` (`@destruct(T, ptr)` in core). Taken from the template, not reached: after sema nothing checks
+    // a body, and a call to them is lowered to the intrinsic (`mir_lower.lowerCall`). A body that the program
+    // reaches in a later compile is checked then.
+    const str_param = [_]cy.Value{cy.Value.initType(c.sema.str_t)};
+    const type_param = [_]*cy.Type{c.sema.type_t};
+    const str_dtor = try cy.template.expandFuncTemplate(c.main_chunk, c.sema.dtor_fn.data.generic, &type_param, &str_param, null);
+    c.sema.str_t.dtor = str_dtor;
+    str_dtor.info.gen_intrinsic = @backingInt(Intrinsic.dtor_str);
     (try sema.getEqFunc(c.main_chunk, c.sema.str_t, null)).info.gen_intrinsic = @backingInt(Intrinsic.cmp_str);
-    if (c.sema.str_t.copy_ctor) |copy_ctor| {
-        if (!c.sema.str_t.info.copy_user) {
-            copy_ctor.info.gen_intrinsic = @backingInt(Intrinsic.copy_str);
-        }
+    if (!c.sema.str_t.info.copy_user) {
+        const str_copy = try cy.template.expandFuncTemplate(c.main_chunk, c.sema.copy_fn.data.generic, &type_param, &str_param, null);
+        c.sema.str_t.copy_ctor = str_copy;
+        str_copy.info.gen_intrinsic = @backingInt(Intrinsic.copy_str);
     }
 
     for (c.newChunks()) |chunk| {
@@ -192,16 +197,9 @@ pub fn finishAll(c: *cy.Compiler) !void {
     }
     // A method of a type of an earlier compile that this compile reached first (a trait object made only now), or that
     // a failed compile left without code, was generated in the main chunk (`Compiler.carry_funcs`).
-    for (c.carry_funcs.items) |func| {
-        // A method's parent is its overloads (`.func`), whose parent is the type.
-        var cur: ?*cy.Sym = func.parent;
-        while (cur) |sym| : (cur = sym.parent) {
-            if (sym.type == .type) {
-                fillVtables(c, sym);
-                break;
-            }
-        }
-    }
+    // So was a body that failed in an earlier compile and was checked again (`Compiler.recheck_funcs`).
+    for (c.carry_funcs.items) |func| fillOwnerVtables(c, func);
+    for (c.recheck_funcs.items) |func| fillOwnerVtables(c, func);
 
     // Update runtime type info.
     if (cy.Trace) {
@@ -293,6 +291,18 @@ pub fn fillVtables(c: *cy.Compiler, sym: *cy.Sym) void {
             // entry panics instead of jumping to no code.
             const pc = if (c.genSymMap.get(func)) |entry| entry.func.static_pc else null;
             vtable.ptr[i] = if (pc) |p| @intFromPtr(p) else hostEntry(@ptrCast(@constCast(&noTraitCode)));
+        }
+    }
+}
+
+/// Fills the vtables of the type that `func` is a method of. A method's parent is its overloads (`.func`), whose parent
+/// is the type.
+fn fillOwnerVtables(c: *cy.Compiler, func: *cy.Func) void {
+    var cur: ?*cy.Sym = func.parent;
+    while (cur) |sym| : (cur = sym.parent) {
+        if (sym.type == .type) {
+            fillVtables(c, sym);
+            return;
         }
     }
 }

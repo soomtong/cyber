@@ -976,8 +976,10 @@ const FuncInfo = packed struct {
     /// Scratch mark of `Compiler.discardLateDecls`: the body refers to a declaration that is taken out.
     late_taint: bool = false,
 
-    /// IR refers to the function (a call, a function value, a release). A function declared in a source with
-    /// `Chunk.lazy_bodies` gets its body checked only once this is set (`compiler.needsBody`).
+    /// IR refers to the function (a call, a function value, a release, a trait object of its type), or the runtime
+    /// can find it by a type (`sema.getDeinitObjFunc`). A function declared in a source with `Chunk.lazy_bodies`,
+    /// also an instance of a template of such a source, gets its body checked only once this is set
+    /// (`compiler.needsBody`).
     reached: bool = false,
 };
 

@@ -116,6 +116,12 @@ pub const Compiler = struct {
     ///
     /// The compile still fails, with every report in `reports`. Kept across `cl_vm_reset` like `report_color`.
     recover: bool = false,
+    /// Checks every function of a template instance of a module with `Chunk.lazy_bodies` as soon as it is made, as
+    /// compiles did before 2026-12-27 (`needsBody`). A method of a type instance is made when it is looked up, with
+    /// the other overloads of its name, and a method that implements a trait when the type is resolved; the methods
+    /// that nothing looks up are not made, so neither checked. For tests: "Every body of the standard modules
+    /// compiles." makes the usual instances and checks what they make, which no program has to reach.
+    check_all_instances: bool = false,
     /// The statements that the body being checked with recovery skips: each failed in an earlier pass.
     recover_skip: std.AutoHashMapUnmanaged(*ast.Node, void) = .empty,
     /// The chunk of that body. Null outside of one.
@@ -1479,27 +1485,31 @@ fn semaChunkFuncs(c: *cy.Chunk) !void {
 /// Whether the body of `func` is checked now. A function declared in a source with `Chunk.lazy_bodies` waits until
 /// IR refers to it (`FuncInfo.reached`). Its body is then checked by `semaReachedFuncs`. Measured with
 /// `use os` and `print(1)`: 696 bodies were checked and about 120 reached (`docs/decisions/project_startup_compile_cost.md`).
+///
+/// Every function waits, also a hook (`Scope.@deinit`, reached by the IR that the compiler makes for a feature,
+/// `sema_call_ir`), a method that implements a trait (reached when IR makes a trait object, `Impl.as_object`) and an
+/// instance of a template. The runtime finds `@deinitObject[T]` and `@destruct[T]` by the type, so
+/// `sema.getDeinitObjFunc` and `getDtorFunc` reach them (`docs/decisions/project_lazy_hook_bodies.md`,
+/// `project_lazy_instance_bodies.md`).
 fn needsBody(self: *Compiler, func: *cy.Func) bool {
-    if (func.info.reached or self.recover) return true;
+    if (func.info.reached) return true;
     const decl = func.decl orelse return true;
     const src = decl.src();
     if (src >= self.chunks.items.len or !self.chunks.items[src].lazy_bodies) return true;
-    // Made for a use: an instance of a function template, or a method of an instance of a type template. A failed
-    // compile carries the instance's bodies, and they are checked or dropped together (`semaCarriedFuncs`). The
-    // runtime finds the instances `@destruct[T]` and `@deinitObject[T]` by the type (`getTypeDtor`,
-    // `getDeinitObject`), not through IR.
-    // A hook that is not an instance (`Scope.@deinit`, `@scope_new`, `@borrow_mark`) waits like any other function:
-    // the IR that the compiler makes for a feature calls it (`sema_call_ir`), which reaches it
-    // (`docs/decisions/project_lazy_hook_bodies.md`).
-    return ownerInstance(func) != null;
+    // Error recovery (`cyber check`, the language server) checks every body of the module to report its errors, but
+    // not an instance of its templates: the instance waits as it does in a run, so both report the same errors. A
+    // method of `Map[K, V]` that does not compile for some `K` is an error only where it is called.
+    if (ownerInstance(func) != null) return self.check_all_instances;
+    return self.recover;
 }
 
 /// Checks the bodies that were reached after the pass over their chunk, and the bodies that those reach in turn,
-/// until none is left. A new chunk also gets the template instances that a body checked here expands
-/// (`@destruct[T]`, which the runtime finds by the type). A body declared in a chunk of an earlier compile of the
-/// session is checked with `main`, and its code is generated with `main` (`carry_funcs`), like a body that a failed
-/// compile left without code. `types_start` is the first type whose trait methods are not resolved yet
-/// (`resolveImplFuncs`).
+/// until none is left. A new chunk also gets the template instances that a body checked here expands; they are
+/// checked here once reached. A body declared in a chunk of an earlier compile of the session is checked with
+/// `main`, and its code is generated with `main` (`carry_funcs`), like a body that a failed compile left without code.
+/// So is an instance that a new chunk holds when its template is declared in an earlier chunk and it is reached after
+/// the first loop went by. A reached body that failed in an earlier compile is checked again (`recheck_funcs`).
+/// `types_start` is the first type whose trait methods are not resolved yet (`resolveImplFuncs`).
 fn semaReachedFuncs(self: *Compiler, main: *cy.Chunk, types_start: usize) !void {
     var type_idx = types_start;
     while (true) {
@@ -1518,7 +1528,19 @@ fn semaReachedFuncs(self: *Compiler, main: *cy.Chunk, types_start: usize) !void 
             const func = self.reached_funcs.items[self.reached_next];
             self.reached_next += 1;
             if (func.type != .userFunc or func.info.const_eval_only or func.info.emitted) continue;
-            if (func.info.body_failed or !func.isResolved()) continue;
+            if (!func.isResolved()) continue;
+            // A body that did not compile in an earlier compile, reached here other than by a call (a trait object,
+            // a destructor that the runtime finds by the type): checked again like a call to it
+            // (`sema_call.checkCallee`), so that its error is reported. Without code the program would stop where it
+            // runs it.
+            if (func.info.body_failed) {
+                if (std.mem.indexOfScalar(*cy.Func, self.recheck_funcs.items, func) == null) {
+                    func.info.bc_inline = 0;
+                    try self.recheck_funcs.append(self.alloc, func);
+                }
+                progress = true;
+                continue;
+            }
             // A new chunk's functions are checked above.
             const decl = func.decl orelse continue;
             const src = decl.src();
@@ -1553,7 +1575,8 @@ fn semaReachedFuncs(self: *Compiler, main: *cy.Chunk, types_start: usize) !void 
 }
 
 fn semaLateBody(c: *cy.Chunk, func: *cy.Func) !void {
-    // A body of a template instance that does not compile is not carried to the next compile.
+    // A body of a template instance that does not compile is not carried to the next compile. A later compile that
+    // reaches it checks it again (`semaReachedFuncs`, `sema_call.checkCallee`) and reports its error.
     errdefer if (ownerInstance(func) != null) {
         func.info.body_failed = true;
     };
@@ -1576,6 +1599,10 @@ fn semaChunkFuncsRecover(c: *cy.Chunk) !void {
             else => false,
         };
         if (!has_body or func.info.emitted) {
+            continue;
+        }
+        // An instance of a template of a module with `Chunk.lazy_bodies`, which waits until it is reached.
+        if (!needsBody(self, func)) {
             continue;
         }
         // An instance of a function template whose signature failed to resolve. The error is reported already.
@@ -2925,8 +2952,27 @@ fn semaCarriedFuncs(self: *Compiler, main: *cy.Chunk) !void {
     // with the carried bodies. If they were checked with the source, a call from one of them to a dropped body would
     // count as the source's and report the error of that body.
     const funcs_start = main.funcs.items.len;
+    // The instance bodies of earlier chunks that the carried bodies reach are checked here too (`old_checked`), and
+    // what fails is dropped like a carried body. Checked with the source, an error of such a body (made by an
+    // earlier compile, not checked, since an instance waits until it is reached) would count as the source's.
+    const reach_start = self.reached_funcs.items.len;
+    var old_checked: std.ArrayListUnmanaged(*cy.Func) = .empty;
+    defer old_checked.deinit(self.alloc);
+    // Left on an error, they are not carried, and so not unchecked again by `unreachFailed`.
+    errdefer for (old_checked.items) |func| {
+        func.info.emitted = false;
+        func.info.bc_inline = 0;
+    };
     var passes: u32 = 0;
     pass: while (true) {
+        // What a pass that was taken back reached is not reached (its IR is gone).
+        for (self.reached_funcs.items[reach_start..]) |func| func.info.reached = false;
+        self.reached_funcs.items.len = reach_start;
+        for (old_checked.items) |func| {
+            func.info.emitted = false;
+            func.info.bc_inline = 0;
+        }
+        old_checked.clearRetainingCapacity();
         for (self.carry_funcs.items) |func| {
             func.info.emitted = false;
             func.info.bc_inline = 0;
@@ -2940,13 +2986,20 @@ fn semaCarriedFuncs(self: *Compiler, main: *cy.Chunk) !void {
         defer marks.deinit(self);
         const report_start = self.reports.items.len;
         const num_carried = self.carry_funcs.items.len;
+        var reach_next = reach_start;
         var i: usize = 0;
-        while (true) : (i += 1) {
+        var next_func: usize = funcs_start;
+        while (true) {
             var func: *cy.Func = undefined;
             if (i < num_carried) {
                 func = self.carry_funcs.items[i];
-            } else if (funcs_start + (i - num_carried) < main.funcs.items.len) {
-                func = main.funcs.items[funcs_start + (i - num_carried)];
+                i += 1;
+            } else if (next_func < main.funcs.items.len) {
+                func = main.funcs.items[next_func];
+                next_func += 1;
+            } else if (nextOldInstanceBody(self, &reach_next)) |old| {
+                func = old;
+                try old_checked.append(self.alloc, func);
             } else break;
             const has_body = switch (func.type) {
                 .userFunc => !func.info.const_eval_only,
@@ -2956,10 +3009,17 @@ fn semaCarriedFuncs(self: *Compiler, main: *cy.Chunk) !void {
             if (!has_body or func.info.emitted or func.info.body_failed or !func.isResolved()) {
                 continue;
             }
-            const res = if (func.type == .userFunc and func.isMethod())
+            const body_reach = self.reached_funcs.items.len;
+            const body_res = if (func.type == .userFunc and func.isMethod())
                 sema_local.semaMethodBody(main, func)
             else
                 sema_local.semaFuncBody(main, func);
+            // A body that reaches a dropped one other than by a call (a trait object, a destructor that the runtime
+            // finds by the type) fails like one that calls it (`sema_call.checkCallee`): the dropped body has no code.
+            // Whatever reaches it first in a pass reaches it here, since a pass that fails starts over unreached.
+            const res: anyerror!void = if (body_res) |_|
+                (if (ownerInstance(func) != null and reachesDropped(self, body_reach)) error.CompileError else {})
+            else |err| err;
             res catch |err| {
                 // A function that belongs to no instance cannot be dropped. Its error is reported.
                 if (ownerInstance(func) == null) return err;
@@ -3004,8 +3064,53 @@ fn semaCarriedFuncs(self: *Compiler, main: *cy.Chunk) !void {
             self.dropFailedCarries();
             continue :pass;
         }
+        // The instance bodies of earlier chunks that were checked here get their code with `main`, and lose it with a
+        // failed compile (`unreachFailed`).
+        for (old_checked.items) |func| {
+            try self.late_old_funcs.append(self.alloc, func);
+            try self.carry_funcs.append(self.alloc, func);
+        }
+        // A dropped body that the carried bodies reached is no use of this source: the reached mark is taken back, so
+        // that `semaReachedFuncs` checks it again (and reports its error) only when this source reaches it.
+        var keep = reach_start;
+        for (self.reached_funcs.items[reach_start..]) |func| {
+            if (func.info.body_failed) {
+                func.info.reached = false;
+                continue;
+            }
+            self.reached_funcs.items[keep] = func;
+            keep += 1;
+        }
+        self.reached_funcs.items.len = keep;
         return;
     }
+}
+
+/// Whether a function from `reached_funcs[start..]` has a body that did not compile (`FuncInfo.body_failed`).
+fn reachesDropped(self: *Compiler, start: usize) bool {
+    for (self.reached_funcs.items[start..]) |func| {
+        if (func.info.body_failed) return true;
+    }
+    return false;
+}
+
+/// The next function from `reached_funcs[next.*..]` that is an instance body of an earlier chunk and not checked yet
+/// (`semaCarriedFuncs`).
+fn nextOldInstanceBody(self: *Compiler, next: *usize) ?*cy.Func {
+    while (next.* < self.reached_funcs.items.len) {
+        const func = self.reached_funcs.items[next.*];
+        next.* += 1;
+        if (func.type != .userFunc or func.info.const_eval_only or func.info.emitted) continue;
+        if (func.info.body_failed or !func.isResolved() or ownerInstance(func) == null) continue;
+        const decl = func.decl orelse continue;
+        const src = decl.src();
+        if (src >= self.chunk_start) continue;
+        const owner = self.chunks.items[src];
+        // `semaReachedFuncs` reports it.
+        if (owner.evicted or !owner.rt_ready) continue;
+        return func;
+    }
+    return null;
 }
 
 /// Whether a function of `type_` that implements a trait has a failed body (`FuncInfo.body_failed`).

@@ -22,5 +22,13 @@
   - trait 구현 메서드도 프로그램이 그 타입의 trait 객체(`^Dyn[Trait]`)를 만들 때만 검사하고 만든다. 시작 CPU 시간이
     `use os` + `print(1)` 12.2%, `examples/fmt.cy` 2.2%, `examples/word_count.cy` 2.0% 더 줄었다. 3단계 전(0.5.17)과
     견주면 `table_convert` 12.4%, `word_count` 11.8%, `fmt` 13.1%, `print(1)` 24.6% 줄었다.
+  - 내장 · 표준 모듈 템플릿의 인스턴스도 닿을 때만 검사하고 만든다. `print(1)`이 만드는 함수가 35개에서 16개로 줄었고, 시작
+    CPU 시간이 `word_count` 4.9%, `fmt` 4.2%, `table_convert` 3.1% 더 줄었다. 0.5.17과 견주면 `table_convert` 14.5%,
+    `word_count` 15.5%, `fmt` 16.3%, `print(1)` 27.8% 줄었다(`docs/decisions/project_lazy_instance_bodies.md`).
+    - 찾은 메서드와 한 이름의 다른 오버로드, 인스턴스 타입의 trait 구현 메서드에 그 타입 인자로는 컴파일되지 않는 본문이
+      있어도, 프로그램이 닿지 않으면 오류가 아니다. `cyber check`와 LSP도 같은 판정을 한다(전에는 둘 다 오류).
+    - C API: `cl_vm_set_check_instances(vm, true)`는 컴파일이 인스턴스에 만드는 메서드(찾은 이름의 오버로드, trait 구현)를
+      모두 바로 검사한다(전 동작). 아무도 찾지 않는 메서드는 만들어지지 않으므로 검사되지도 않는다. `cl_mod_lazy_bodies`로
+      불러오는 모듈의 시험에 쓴다.
   - 코드가 만들어지지 않은 함수를 코드가 부르면, 엉뚱한 주소로 뛰지 않고 컴파일이 'Internal error: no code was
     generated for ...' 오류로 실패한다. 컴파일러 결함을 드러내는 검사다.

@@ -598,13 +598,15 @@ pub fn markHotCall(c: *cy.Chunk, func: *cy.Func) void {
 /// already has, and so can this source. The function has no IR, so code cannot be generated for the call
 /// (SIGSEGV in the inline check of the tree generator before 2026-11-22).
 /// - From this source: the body is checked again with this compile (`Compiler.recheck_funcs`), which reports the
-///   error at its place in the body. With error recovery the body is not checked again and the call is the error.
+///   error at its place in the body. So does error recovery, which reports the same error as a run
+///   (`docs/decisions/project_lazy_instance_bodies.md`). It checks the body only when no other error is reported, like
+///   the other bodies that the program reaches after the pass over their chunk (`Compiler.semaReachedFuncs`).
 /// - From a carried body: the error does not belong to this source. The carried body fails and is dropped in turn.
 pub fn checkCallee(c: *cy.Chunk, func: *cy.Func, node: *ast.Node) !void {
     try c.compiler.noteLateRef(c, func);
     if (func.info.body_failed) {
         const compiler = c.compiler;
-        if (compiler.checking_carried or compiler.recover) return cy.template.failedInstance(c, node);
+        if (compiler.checking_carried) return cy.template.failedInstance(c, node);
         // The mark stays until the body compiles (`sema_local`): this compile can fail before it gets there.
         if (std.mem.indexOfScalar(*cy.Func, compiler.recheck_funcs.items, func) == null) {
             func.info.emitted = false;

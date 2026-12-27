@@ -1802,22 +1802,31 @@ pub fn getMembersDtorFunc(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !*cy.F
     return cy.template.expandFuncTemplate(c, c.sema.members_dtor_fn.data.generic, &.{c.sema.type_t}, &.{param}, node);
 }
 
+/// The destructor of `type_`, which the runtime can also find by the type (`core.getTypeDtor`). It is reached every
+/// time it is asked for, also when it is cached: a failed compile takes back the reached mark of what it reached.
 pub fn getDtorFunc(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !*cy.Func {
-    return type_.dtor orelse {
+    const func = type_.dtor orelse b: {
         const param = cy.Value.initType(type_);
         const func = try cy.template.expandFuncTemplate(c, c.sema.dtor_fn.data.generic, &.{c.sema.type_t}, &.{param}, node);
         type_.dtor = func;
-        return func;
+        break :b func;
     };
+    try c.ir.reach(func);
+    return func;
 }
 
+/// The function that destroys a heap object of `type_`. The runtime finds it by the type of the object
+/// (`core.getDeinitObject`: a boxed value, the captures of a closure, a trait object), so it is reached like
+/// `getDtorFunc`.
 pub fn getDeinitObjFunc(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !*cy.Func {
-    return type_.deinit_obj orelse {
+    const func = type_.deinit_obj orelse b: {
         const param = cy.Value.initType(type_);
         const func = try cy.template.expandFuncTemplate(c, c.sema.deinit_obj_tmpl, &.{c.sema.type_t}, &.{param}, node);
         type_.deinit_obj = func;
-        return func;
+        break :b func;
     };
+    try c.ir.reach(func);
+    return func;
 }
 
 pub fn getToPrintStringFunc(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !*cy.Func {

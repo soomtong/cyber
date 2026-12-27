@@ -241,6 +241,220 @@ test "A later eval of a session can first make a trait object of a type of an ea
     try zt.eq(C.Success, C.vm_evalx(vm, "repl", "test.eq(total(&shapes), 13)\ntest.eq(show(^time.millis(2)), '2ms')", config, &res));
 }
 
+test "A later eval of a session can first reach the methods of an instance that an earlier eval made." {
+    // The methods of an instance of a template of a lazy module are checked when they are reached
+    // (`docs/decisions/project_lazy_instance_bodies.md`). `Box[int].show` does not compile. A trait object of
+    // `Box[int]` reaches it: the eval fails, and so does the same eval again (the body is checked again, not skipped
+    // as a failed body, which would leave the vtable entry without code).
+    const S = struct {
+        fn loader(vm_: *C.VM, mod: *C.Sym, uri: C.Bytes, res: [*c]C.LoaderResult) callconv(.c) bool {
+            if (std.mem.eql(u8, C.from_bytes(uri), "boxmod")) {
+                C.mod_lazy_bodies(mod);
+                res[0].src = C.to_bytes(
+                    \\type Show trait:
+                    \\    fn show() -> str
+                    \\type Box[T Any]:
+                    \\    with Show
+                    \\    v T
+                    \\fn (&Box[]) show() -> str:
+                    \\    return 'box:' + self.v
+                    \\fn (&Box[]) get() -> T:
+                    \\    return self.v
+                    \\fn show_all(xs &[]^Dyn[Show]) -> str:
+                    \\    out := ''
+                    \\    for xs |x|:
+                    \\        out += x.show()
+                    \\    return out
+                );
+                return true;
+            }
+            return C.default_loader(vm_, mod, uri, res);
+        }
+    };
+    C.setSilent(true);
+    defer C.setSilent(false);
+
+    const vm = C.vm_initx(zt.alloc);
+    defer C.vm_deinit(vm);
+    C.vm_set_loader(vm, @ptrCast(&S.loader));
+    var res: C.EvalResult = undefined;
+    var config = C.defaultEvalConfig();
+    config.persist_main = true;
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use boxmod\nuse test\nbi := boxmod.Box[int]{v: 1}\nbs := boxmod.Box[str]{v: 'a'}\ntest.eq(1, bi.get())", config, &res));
+    // A method that the earlier eval made but did not call.
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "test.eq('a', bs.get())", config, &res));
+    // The first trait object of `Box[str]`, made by a module chunk of this eval and by the main chunk.
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "xs := []^Dyn[boxmod.Show]{^bs}\ntest.eq('box:a', boxmod.show_all(&xs))", config, &res));
+    const bad = "ys := []^Dyn[boxmod.Show]{^bi}\n_ = boxmod.show_all(&ys)";
+    for (0..2) |_| {
+        try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", bad, config, &res));
+        const summary = C.vm_compile_error_summary(vm);
+        defer C.vm_freeb(vm, summary);
+        try zt.expect(std.mem.indexOf(u8, summary, "Cannot apply `+` to `str` and `int`.") != null);
+    }
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "test.eq('box:abox:a', boxmod.show_all(&{^bs, ^bs}))\ntest.eq(1, bi.get())", config, &res));
+}
+
+test "An instance body that only a dropped carried body reaches fails no later compile." {
+    // `W[str].get(&Box[str])` calls `Box[str].get(int)`, which does not compile. The first is left behind by a failed
+    // eval and carried to the next one, which reaches the second through it. Neither is used by the next eval, so
+    // their error is not its error, also when the carried body fails itself after the call.
+    const S = struct {
+        fn loader(vm_: *C.VM, mod: *C.Sym, uri: C.Bytes, res: [*c]C.LoaderResult) callconv(.c) bool {
+            if (std.mem.eql(u8, C.from_bytes(uri), "wmod")) {
+                C.mod_lazy_bodies(mod);
+                res[0].src = C.to_bytes(
+                    \\type Box[T Any]:
+                    \\    v T
+                    \\fn (&Box[]) get() -> T:
+                    \\    return self.v
+                    \\fn (&Box[]) get(n int) -> T:
+                    \\    return -self.v
+                    \\type W[T Any]:
+                    \\    v T
+                    \\fn (&W[]) get() -> T:
+                    \\    return self.v
+                    \\fn (&W[]) get(b &Box[str]) -> T:
+                    \\    return b.get(1)
+                    \\type V[T Any]:
+                    \\    v T
+                    \\fn (&V[]) get() -> T:
+                    \\    return self.v
+                    \\fn (&V[]) get(b &Box[str]) -> T:
+                    \\    _ = b.get(1)
+                    \\    return -self.v
+                );
+                return true;
+            }
+            return C.default_loader(vm_, mod, uri, res);
+        }
+    };
+    C.setSilent(true);
+    defer C.setSilent(false);
+
+    var res: C.EvalResult = undefined;
+    var config = C.defaultEvalConfig();
+    config.persist_main = true;
+    for ([_][]const u8{ "W", "V" }) |name| {
+        const vm = C.vm_initx(zt.alloc);
+        defer C.vm_deinit(vm);
+        C.vm_set_loader(vm, @ptrCast(&S.loader));
+        try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use wmod\nb := wmod.Box[str]{v: 'a'}\n_ = b.get()", config, &res));
+        var buf: [128]u8 = undefined;
+        const src = try std.fmt.bufPrint(&buf, "w := wmod.{s}[str]{{v: 'a'}}\n_ = w.get()\n_ = nope", .{name});
+        try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", src, config, &res));
+        try zt.eq(C.Success, C.vm_evalx(vm, "repl", "_ = 2", config, &res));
+        // A use of this eval checks the body and reports its error.
+        try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "_ = b.get(1)", config, &res));
+        const summary = C.vm_compile_error_summary(vm);
+        defer C.vm_freeb(vm, summary);
+        try zt.expect(std.mem.indexOf(u8, summary, "Cannot find the symbol `-` for `str`.") != null);
+        try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use test\ntest.eq('a', b.get())", config, &res));
+    }
+}
+
+test "A carried body that makes a trait object of a type with a dropped method is dropped." {
+    // `W[str].get(Box[int])` makes a trait object of `Box[int]`, whose `show` does not compile. A failed eval leaves
+    // the first behind, and the next compile drops `show` and so the carried body too. The eval that calls it then
+    // gets the error of `show`; it once ran without code for `show` and panicked.
+    const S = struct {
+        fn loader(vm_: *C.VM, mod: *C.Sym, uri: C.Bytes, res: [*c]C.LoaderResult) callconv(.c) bool {
+            if (std.mem.eql(u8, C.from_bytes(uri), "tmod")) {
+                C.mod_lazy_bodies(mod);
+                res[0].src = C.to_bytes(
+                    \\type Show trait:
+                    \\    fn show() -> str
+                    \\type Box[T Any]:
+                    \\    with Show
+                    \\    v T
+                    \\fn (&Box[]) show() -> str:
+                    \\    return 'box:' + self.v
+                    \\fn (&Box[]) get() -> T:
+                    \\    return self.v
+                    \\fn show_all(xs &[]^Dyn[Show]) -> str:
+                    \\    out := ''
+                    \\    for xs |x|:
+                    \\        out += x.show()
+                    \\    return out
+                    \\type W[T Any]:
+                    \\    v T
+                    \\fn (&W[]) get() -> T:
+                    \\    return self.v
+                    \\fn (&W[]) get(b Box[int]) -> str:
+                    \\    xs := []^Dyn[Show]{^b}
+                    \\    return show_all(&xs)
+                );
+                return true;
+            }
+            return C.default_loader(vm_, mod, uri, res);
+        }
+    };
+    C.setSilent(true);
+    defer C.setSilent(false);
+
+    var res: C.EvalResult = undefined;
+    var config = C.defaultEvalConfig();
+    config.persist_main = true;
+    // `show` fails first in the compile after the failed eval, or in an eval before it.
+    const befores = [_][]const u8{ "", "_ = 2", "xs := []^Dyn[tmod.Show]{^bi}" };
+    for (befores, 0..) |before, i| {
+        const vm = C.vm_initx(zt.alloc);
+        defer C.vm_deinit(vm);
+        C.vm_set_loader(vm, @ptrCast(&S.loader));
+        try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use tmod\nbi := tmod.Box[int]{v: 1}\n_ = bi.get()", config, &res));
+        if (i == 2) try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", before, config, &res));
+        try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "w := tmod.W[str]{v: 'a'}\n_ = w.get()\n_ = nope", config, &res));
+        if (i == 1) try zt.eq(C.Success, C.vm_evalx(vm, "repl", before, config, &res));
+        for (0..2) |_| {
+            try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "w2 := tmod.W[str]{v: 'a'}\n_ = w2.get(bi)", config, &res));
+            const summary = C.vm_compile_error_summary(vm);
+            defer C.vm_freeb(vm, summary);
+            try zt.expect(std.mem.indexOf(u8, summary, "Cannot apply `+` to `str` and `int`.") != null);
+        }
+        try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use test\ntest.eq(1, bi.get())", config, &res));
+    }
+}
+
+test "Error recovery reports the error of a body that failed in an earlier eval of a session again." {
+    // A run checks a failed instance body again where it is called and reports its error. So does error recovery.
+    const S = struct {
+        fn loader(vm_: *C.VM, mod: *C.Sym, uri: C.Bytes, res: [*c]C.LoaderResult) callconv(.c) bool {
+            if (std.mem.eql(u8, C.from_bytes(uri), "rmod")) {
+                C.mod_lazy_bodies(mod);
+                res[0].src = C.to_bytes(
+                    \\type Box[T Any]:
+                    \\    v T
+                    \\fn (&Box[]) get() -> T:
+                    \\    return self.v
+                    \\fn (&Box[]) get(n int) -> T:
+                    \\    return -self.v
+                );
+                return true;
+            }
+            return C.default_loader(vm_, mod, uri, res);
+        }
+    };
+    C.setSilent(true);
+    defer C.setSilent(false);
+
+    var res: C.EvalResult = undefined;
+    var config = C.defaultEvalConfig();
+    config.persist_main = true;
+    for ([_]bool{ false, true }) |recover| {
+        const vm = C.vm_initx(zt.alloc);
+        defer C.vm_deinit(vm);
+        C.vm_set_loader(vm, @ptrCast(&S.loader));
+        C.vm_set_error_recovery(vm, recover);
+        try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use rmod\nb := rmod.Box[str]{v: 'a'}", config, &res));
+        for (0..2) |_| {
+            try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "_ = b.get(1)", config, &res));
+            const summary = C.vm_compile_error_summary(vm);
+            defer C.vm_freeb(vm, summary);
+            try zt.expect(std.mem.indexOf(u8, summary, "Cannot find the symbol `-` for `str`.") != null);
+        }
+    }
+}
+
 test "Private symbols of an earlier eval stay visible to the next eval of the same session." {
     // F-30. `-` symbols are visible to the chunk that declares them. The main chunks of a `persist_main` session
     // share one `srcUri`, so a method or field declared private in one eval is still reachable from the next one.

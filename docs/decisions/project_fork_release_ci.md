@@ -554,4 +554,14 @@ Latest Build 세 번을 견줬다(전 `44236296335`, 후 `44329139922` · `44522
      설치를 확인했다.
 
   - 위의 결정(미배정이면 로컬 자산)을 따르지 않고 재시도해 오래 걸렸다. 다음에는 첫 미배정에서 로컬 자산으로 낸다.
+- 0.5.17은 2026-12-27에 `48c04e8c`로 찍었다(`build-917-48c04e8`, 에셋 15개). 순서는 다음과 같다.
+  1. 2026-12-26 13시 뒤 master의 Latest Build는 모두 arm64 cli job만 러너 미배정으로 취소됐다. 릴리스 커밋의 run
+     52059461224도 같았고 `--failed` 재시도도 미배정이었다. 로컬 18단계가 rc=0이어서 annotated 태그를 push했다.
+  2. 태그 run 52063723345도 arm64만 미배정(steps=0)이라 Release job이 skipped였다. 재시도하지 않았다. 위 명령으로 arm64
+     번들과 `libcyber-macos-arm64.a`를 이 머신에서 만들고(`-Dbuild=917`), `gh run download -p 'bin-*'`로 받은 13개와 함께
+     `gh release create 0.5.17 --verify-tag --notes-file --latest`로 냈다. CI 산출물의 버전 문자열이 로컬과 같은지 먼저 봤다.
+  3. `install.sh 0.5.17`로 설치해 버전, LSP `initialize`, 예제, `cyber check`, `doc --skill`, `P{x: 1}` 출력을 확인했다.
+  4. Homebrew formula를 올렸다(`soomtong/homebrew-tap` `513bd7f`). 이 머신에 brew로 설치된 cyber가 있어 시험은
+     `brew upgrade`로 하고 지우지 않았다. tap 클론의 remote가 https라 push는 ssh 주소로 했다.
+  5. 리터럴 문법과 언어 서버가 바뀌어 cyber.nvim `min_lsp_version`을 0.5.17로 올렸다(`e5e2b77`).
   - 결론이 `cancelled`인 run은 다른 run에 밀린 것일 수 있다. 재시도하면 그 run을 취소하므로 먼저 `gh run list`를 본다.

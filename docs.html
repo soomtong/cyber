@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.16-dev 910-232d2de</span>
+    <span class="version">v0.5.16-dev 912-3cec3f1</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -5917,6 +5917,7 @@ begin:
         header: cap,
     }
 </code></pre>
+<p>A local passed to a <code>sink</code> parameter is moved into it, so the local cannot be used after the call. A member, an element or a value behind a pointer (<code>b.name</code>, <code>xs[0]</code>, <code>p.name</code>) is copied, and the place keeps its value. To give the member away instead, write <code>move b.name</code>. A <code>NoCopy</code> member of a local moves without <code>move</code>; behind a pointer it cannot be copied: 'Cannot copy <code>Foo</code>: the type implements <code>NoCopy</code>.'</p>
 <h3 id="deinitializers"><a class="anchor" href="#deinitializers" aria-hidden="true" tabindex="-1">#</a>Deinitializers</h3>
 <p>When a value is no longer alive, its deinitializer is invoked.
 Under normal conditions, the procedure follows these steps:</p>

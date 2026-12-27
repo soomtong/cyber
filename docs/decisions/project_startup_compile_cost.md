@@ -92,7 +92,8 @@ core와 std가 커지는 만큼 쓰지 않는 본문의 sema와 코드 생성이
     `default_loader`가 `cl_mod_lazy_bodies`로 켠다.
   - 닿음: IR이 함수를 처음 가리킬 때(`ir.Buffer.newExpr`의 `.call` · `.func_ptr`, `newStmt`의 `.release`)
     `FuncInfo.reached`를 켜고 `Compiler.reached_funcs`에 넣는다. vtable은 IR에 없으므로 trait 구현 메서드는
-    `resolveImplFuncs`가 켠다.
+    `resolveImplFuncs`가 켠다. 0.5.17 뒤로는 IR이 그 타입의 trait 객체를 만들 때만 켠다
+    (`project_lazy_hook_bodies.md` '한 것 (trait 구현)').
   - 다음 본문은 언제나 바로 검사한다(`needsBody`).
     - 이미 닿은 것.
     - 오류 복구 모드의 모든 본문.

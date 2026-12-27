@@ -180,6 +180,67 @@ test "A later eval of a session can first use the hooks that no earlier eval rea
     try zt.eq(C.Success, C.vm_evalx(vm, "repl", main_scope, config, &res));
 }
 
+test "A later eval of a session can first make a trait object of a type of an earlier eval." {
+    // The methods that implement a trait are checked and generated only when IR makes a trait object of the type
+    // (`Impl.as_object`). A type of an earlier eval, of the eval's own source or of a builtin module, then has its
+    // methods generated with the main chunk of the later eval, and its vtable is filled again (`bc_emit.finishAll`).
+    // A failed eval that made the trait object first leaves the methods without code. The bodies of the eval's own
+    // source are all checked, so `Display` of `Duration` (core) is the method that is generated late.
+    C.setSilent(true);
+    defer C.setSilent(false);
+
+    const vm = C.vm_initx(zt.alloc);
+    defer C.vm_deinit(vm);
+    var res: C.EvalResult = undefined;
+    var config = C.defaultEvalConfig();
+    config.persist_main = true;
+    const decls =
+        \\use time
+        \\use test
+        \\type Shape trait:
+        \\    fn area() -> int
+        \\    fn name() -> str
+        \\type Sq:
+        \\    with Shape
+        \\    side int
+        \\fn (&Sq) area() -> int:
+        \\    return self.side * self.side
+        \\fn (&Sq) name() -> str:
+        \\    return 'sq'
+        \\sq := Sq{side: 3}
+        \\test.eq(sq.side, 3)
+        \\d := time.millis(1500)
+    ;
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", decls, config, &res));
+    const uses =
+        \\fn total(xs &[]^Dyn[Shape]) -> int:
+        \\    n := 0
+        \\    for xs |x|:
+        \\        n += x.area()
+        \\    return n
+        \\fn show(o ^Dyn[Display]) -> str:
+        \\    return o.text()
+        \\shapes := []^Dyn[Shape]{^Sq{side: 2}, ^Sq{side: sq.side}}
+        \\
+    ;
+    // Fails in the main block, before the late bodies are checked.
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", uses ++ "_ = show(^d)\nnope()", config, &res));
+    // Fails after the late bodies were checked (`global_init.check`): `Duration.text` is checked and dropped.
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", uses ++
+        \\_ = show(^d)
+        \\global aa int = g1()
+        \\fn g1() -> int:
+        \\    return bb + 1
+        \\global bb int = 2
+    , config, &res));
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", uses ++
+        \\test.eq(total(&shapes), 13)
+        \\test.eq(shapes[0].name(), 'sq')
+        \\test.eq(show(^d), '1.5s')
+    , config, &res));
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "test.eq(total(&shapes), 13)\ntest.eq(show(^time.millis(2)), '2ms')", config, &res));
+}
+
 test "Private symbols of an earlier eval stay visible to the next eval of the same session." {
     // F-30. `-` symbols are visible to the chunk that declares them. The main chunks of a `persist_main` session
     // share one `srcUri`, so a method or field declared private in one eval is still reachable from the next one.

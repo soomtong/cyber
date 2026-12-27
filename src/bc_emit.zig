@@ -5,6 +5,7 @@
 
 const std = @import("std");
 const cy = @import("cyber.zig");
+const C = @import("capi.zig");
 const log = cy.log.scoped(.bc_emit);
 const ir = cy.ir;
 const sema = cy.sema;
@@ -69,8 +70,8 @@ pub fn prepareAll(c: *cy.Compiler) !void {
     }
 
     // Register intrinsics.
-    // Made by the first body that destroys a `str`. The bodies of core that are always checked (trait impls such as
-    // `Duration.text`) have one. A compile without it sets the intrinsic when a later compile makes it.
+    // Made by the first body that destroys a `str`. A compile without one has no call to it, and the compile that makes
+    // it sets the intrinsic here, after its sema.
     if (c.sema.str_t.dtor) |dtor| dtor.info.gen_intrinsic = @backingInt(Intrinsic.dtor_str);
     (try sema.getEqFunc(c.main_chunk, c.sema.str_t, null)).info.gen_intrinsic = @backingInt(Intrinsic.cmp_str);
     if (c.sema.str_t.copy_ctor) |copy_ctor| {
@@ -183,12 +184,23 @@ pub fn finishAll(c: *cy.Compiler) !void {
         }
 
         for (chunk.syms.items) |sym| {
-            fillVtables(c, chunk, sym);
+            fillVtables(c, sym);
         }
     }
-    // The carried methods were generated in the main chunk.
     for (c.carry_syms.items) |sym| {
-        fillVtables(c, c.main_chunk, sym);
+        fillVtables(c, sym);
+    }
+    // A method of a type of an earlier compile that this compile reached first (a trait object made only now), or that
+    // a failed compile left without code, was generated in the main chunk (`Compiler.carry_funcs`).
+    for (c.carry_funcs.items) |func| {
+        // A method's parent is its overloads (`.func`), whose parent is the type.
+        var cur: ?*cy.Sym = func.parent;
+        while (cur) |sym| : (cur = sym.parent) {
+            if (sym.type == .type) {
+                fillVtables(c, sym);
+                break;
+            }
+        }
     }
 
     // Update runtime type info.
@@ -263,22 +275,34 @@ pub fn reserveVtables(c: *cy.Compiler, sym: *cy.Sym) !void {
     }
 }
 
-/// Fills the vtables of the type `sym`. `chunk` is the chunk whose code holds the methods.
-pub fn fillVtables(c: *cy.Compiler, chunk: *cy.Chunk, sym: *cy.Sym) void {
+/// Fills the vtables of the type `sym` with the code of its methods, wherever it was generated.
+pub fn fillVtables(c: *cy.Compiler, sym: *cy.Sym) void {
     if (sym.type != .type) return;
     const type_sym = sym.cast(.type);
     const impl_t = type_sym.type;
     for (impl_t.impls()) |impl| {
-        const vtable_idx = c.gen_vtables.get(VtableKey{ .type = impl_t.id(), .trait = impl.trait.base.id() }).?;
+        const vtable_idx = c.gen_vtables.get(VtableKey{ .type = impl_t.id(), .trait = impl.trait.base.id() }) orelse continue;
         const vtable = c.vm.vtables.items[vtable_idx];
         for (impl.funcs, 0..) |func, i| {
             // A host function has no bytecode: the entry is the function pointer with the top bit set (`zCallTrait`).
-            vtable.ptr[i] = if (func.type == .hostFunc)
-                @as(u64, @intFromPtr(func.data.hostFunc.ptr)) | (@as(u64, 1) << 63)
-            else
-                @intFromPtr(&chunk.buf.ops.items[c.genSymMap.get(func).?.func.pc]);
+            if (func.type == .hostFunc) {
+                vtable.ptr[i] = hostEntry(func.data.hostFunc.ptr);
+                continue;
+            }
+            // A method is generated only when IR made a trait object of the type (`Impl.as_object`). Until then its
+            // entry panics instead of jumping to no code.
+            const pc = if (c.genSymMap.get(func)) |entry| entry.func.static_pc else null;
+            vtable.ptr[i] = if (pc) |p| @intFromPtr(p) else hostEntry(@ptrCast(@constCast(&noTraitCode)));
         }
     }
+}
+
+fn hostEntry(ptr: ?*const anyopaque) u64 {
+    return @as(u64, @intFromPtr(ptr)) | (@as(u64, 1) << 63);
+}
+
+fn noTraitCode(t: *cy.Thread) callconv(.c) C.Ret {
+    return t.ret_panic("Internal error: a trait method was called whose code was not generated.");
 }
 
 pub fn prepareSym(c: *cy.Compiler, sym: *cy.Sym) !void {

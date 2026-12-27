@@ -1431,6 +1431,10 @@ pub const Impl = struct {
 
     funcs: []*cy.Func,
 
+    /// Whether IR made a trait object of the type for this trait (`ir.Buffer.reachImpl`). Its methods are then called
+    /// through the vtable, which IR does not name, and their bodies are checked (`Chunk.lazy_bodies`).
+    as_object: bool = false,
+
     fn deinit(self: Impl, alloc: std.mem.Allocator) void {
         alloc.free(self.funcs);
     }

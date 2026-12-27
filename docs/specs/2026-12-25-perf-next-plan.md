@@ -465,8 +465,9 @@ ms이고 나머지는 오차 안이다. 계산 벤치 여덟도 오차 안이다
   생성은 `print(1)` 하나에 함수 141개를 만드는 데서 온다. fiber · scope · 빌림 표시 같은 런타임 지원 함수를 쓰지 않아도
   만든다. 조사해 보니 VM이 찾는 길을 바꿀 필요 없이 `needsBody`의 `@` 규칙을 지우면 됐다
   (`docs/decisions/project_lazy_hook_bodies.md`). 141개가 37개가 되고 시작 CPU 시간이 `print(1)` 23.5%, `word_count` 5.8%,
-  `fmt` 3.7%, `table_convert` 3.3% 줄었다. 기준선에서는 `table_convert` −11.3%, `word_count` −8.9%, `fmt` −10.7%다. 남은
-  후보는 trait 구현(약 17개, vtable을 지연으로 채워야 함)이다.
+  `fmt` 3.7%, `table_convert` 3.3% 줄었다. 이어서 trait 구현 메서드도 trait 객체를 만들 때만 닿게 했다(같은 문서
+  '한 것 (trait 구현)'). 기준선에서 `table_convert` −12.4%, `word_count` −11.8%, `fmt` −13.1%로 목표 3에 닿았다. 남은
+  후보는 인스턴스 규칙(`word_count` −5.4% 상한)이다.
 - `assignRegs`(5 ~ 8%, 그 가운데 `mir_coalesce.coalesce` 3%)는 이미 비트 집합과 밀집 인덱스로 짜여 있어, 남은 것은 알고리즘을
   바꾸는 일이다. `memset`은 여러 곳에 퍼져 있고 대부분 ReleaseSafe의 해제 채우기다.
 

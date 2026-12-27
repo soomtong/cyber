@@ -74,7 +74,7 @@ again and again with one VM does not grow its memory."의 `after_40 < base + 64 
    assert와 ReleaseSafe 검사 중 비용을 보고 고른다). 규칙을 좁히면 놓친 길이 쓰레기 주소로 뛰는 결함이 되므로, 조용히
    틀리지 않게 하는 것이 먼저다.
 3. 위 메모리 테스트의 실패 원인을 가린다.
-4. 둘째 규칙(인스턴스)과 셋째 규칙(trait 구현)은 이번에 두지 않는다. 인스턴스는 실패 복구 설계(`semaCarriedFuncs`,
+4. 둘째 규칙(인스턴스)과 셋째 규칙(trait 구현)은 이번에 두지 않는다(trait 구현은 뒤이어 했다, '한 것 (trait 구현)'). 인스턴스는 실패 복구 설계(`semaCarriedFuncs`,
    `unreachFailed`)에 묶여 있고, 실험에서 더 줄지도 않았다. trait 구현은 vtable을 지연으로 채우거나 trait 관점으로 쓰이는
    타입만 채우는 설계가 필요하다(약 17개, 다음 후보).
 5. 이번에 하지 않는 것: 실행 중 지연 생성. 청크 버퍼의 고정된 절대 pc, `debug_tables`, spawn 스레드가 실행 중 읽는
@@ -112,6 +112,35 @@ again and again with one VM does not grow its memory."의 `after_40 < base + 64 
   `@start_fiber` · `@start_scope_fiber`가 한 구현을 써서 이름이 섞여 찍힌다.
 - 측정(ReleaseSafe, 이 변경만): `print(1)` −23.5%, `use os` + `print(1)` −18.8%, `word_count` −5.8%, `fmt` −3.7%,
   `table_convert` −3.3%. 3단계 기준선(`62a705e8`)에서는 `table_convert` −11.3%, `word_count` −8.9%, `fmt` −10.7%다.
+
+## 한 것 (trait 구현, 2026-12-27)
+
+사용자 지시로 이어서 했다. trait 구현 메서드는 vtable로만 불리므로 IR에 이름이 없다. 그러나 vtable을 쓰려면 trait
+객체가 있어야 하고, trait 객체는 IR `.trait` 한 가지로만 만들어진다(`sema_lit.zig`의 `^T` → `^Dyn[T]` 두 곳과
+`sema_local.zig`의 default method `self`). 그래서 "trait 객체를 만들 때 그 구현을 닿게 한다"로 바꿨다.
+
+- `types.Impl.as_object`: `ir.Buffer.newExpr`가 `.trait`를 만들면 `reachImpl`이 그 impl에 표시하고, 이미 풀린
+  `impl.funcs`를 닿게 한다. 이번 컴파일에서 풀리는 타입은 본문 검사 때 `impl.funcs`가 비어 있으므로
+  `resolveImplFuncs`가 `as_object`를 보고 닿게 한다(`reached_funcs`에 넣어 실패 시 `unreachFailed`가 되돌린다).
+- `fillVtables`는 청크 대신 `static_pc`로 채운다. 코드가 없는 메서드의 칸은 panic하는 host 함수(`noTraitCode`, 'Internal
+  error: a trait method was called whose code was not generated.')를 가리켜, `CALL_TRAIT`의 빠른 경로에 검사를 더하지 않고
+  주소 0으로 뛰지 않는다.
+- 앞 컴파일의 타입을 이번 컴파일이 처음 trait 객체로 쓰면 그 메서드는 main 청크에서 생성된다(`carry_funcs`).
+  `finishAll`이 `carry_funcs`의 메서드마다 그 타입의 vtable을 다시 채운다. 메서드의 `parent`는 오버로드 묶음(`.func`)이고
+  그 위가 타입이다. 첫 구현은 이것을 놓쳤고, 새 세션 시험이 위 panic으로 잡았다.
+- 범위: 지연 청크(core · std)의 템플릿이 아닌 타입뿐이다. 템플릿 인스턴스의 메서드(`[]int.span` 등 `AsSpan` 11개)는
+  인스턴스 규칙으로, 사용자 소스는 모두 검사하므로 그대로다.
+- 시험: `lib_test/session.zig` "A later eval of a session can first make a trait object of a type of an earlier eval.".
+  사용자 소스의 본문은 언제나 검사되므로 core `Duration`의 `Display`가 늦게 생성되는 경로를 밟는다. main에서 실패한 eval,
+  늦은 본문을 검사한 뒤 실패한 eval(전역 초기화 순서) 다음에 성공한다.
+- 바이트코드: 2287개 가운데 1개만 남은 함수가 달랐다. `src/test/modules/http.cy`의 `@destruct[[]int]`가 전에는
+  `RawBuffer`의 해제를 인라인했고 이제 `@destruct`를 부른다. 본문이 검사되는 차례가 바뀌어 인라인 판단이 달라졌다.
+- 측정(ReleaseSafe, 이 변경만): `use os` + `print(1)` −12.2%, `fmt` −2.2%, `word_count` −2.0%, `print(1)` −1.2%,
+  `table_convert` −0.9%. 3단계 기준선(`62a705e8`)에서는 `table_convert` −12.4%, `word_count` −11.8%, `fmt` −13.1%,
+  `print(1)` −24.6%, `use os` + `print(1)` −29.7%로 계획의 목표 3에 닿았다.
+- 남은 후보: 인스턴스 규칙. 이 변경 위에서 규칙을 통째로 빼면(시험은 돌리지 않음) `print(1)`의 함수가 35개에서 16개로 줄고
+  `word_count` −5.4%, `fmt` −4.1%, `table_convert` −3.1%다. 실패 복구 설계(`semaCarriedFuncs`)와 타입으로 찾는 해제
+  hook(`@destruct[T]` · `@deinitObject[T]`)을 따로 지켜야 하므로 별도로 정한다.
 
 ## 관련
 

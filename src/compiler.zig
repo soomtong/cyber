@@ -2790,8 +2790,12 @@ fn resolveImplFuncs(self: *Compiler, type_: *cy.Type) !void {
                     }, implTraitNode(sym.decl.?, j));
                 }
             }
-            // Called through a vtable, which IR does not name (`Chunk.lazy_bodies`).
-            func.info.reached = true;
+            // Called through a vtable, which IR does not name: reached when IR made a trait object of the type
+            // (`ir.Buffer.reachImpl`). The vtable entry of a method without code panics (`bc_emit.fillVtables`).
+            if (impl.as_object and !func.info.reached) {
+                func.info.reached = true;
+                try self.reached_funcs.append(self.alloc, func);
+            }
             funcs[i] = func;
         }
 

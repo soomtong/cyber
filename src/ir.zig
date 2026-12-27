@@ -943,6 +943,16 @@ pub const Buffer = struct {
         if (self.reached_funcs) |list| try list.append(self.reached_alloc, func);
     }
 
+    /// A trait object of `impl_t` calls the methods that implement `trait` through its vtable. The methods of a type
+    /// that is resolved in this compile are not known yet: `Compiler.resolveImplFuncs` reaches them by `as_object`.
+    fn reachImpl(self: *Buffer, impl_t: *cy.Type, trait: *cy.types.GenericTrait) !void {
+        for (impl_t.impls()) |*impl| {
+            if (impl.trait != trait) continue;
+            impl.as_object = true;
+            for (impl.funcs) |func| try self.reach(func);
+        }
+    }
+
     pub fn deinit(self: *Buffer, alloc: std.mem.Allocator) void {
         self.stmtBlockStack.deinit(alloc);
         self.func_blocks.deinit(alloc);
@@ -995,6 +1005,7 @@ pub const Buffer = struct {
         // A body that is checked only when it is reached (`Chunk.lazy_bodies`) is reached here.
         switch (code) {
             .call, .func_ptr => try self.reach(data.func),
+            .trait => try self.reachImpl(data.impl_t, data.generic_t),
             .address_of => {
                 // A member of a value that a parameter is lent (`str`, a struct), or of its payload (`t.!pair`), is the
                 // caller's value too. A raw pointer is also made to read the value (`@copy` of a struct). A `*p` of the

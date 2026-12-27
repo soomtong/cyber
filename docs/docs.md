@@ -6309,7 +6309,26 @@ A vector of borrows (`[2]&int`) is a borrow container. Its elements can borrow s
 A copy of a borrow container (`r = h`) keeps all the owners of `h` borrowed, and it cannot outlive any of them. This includes the owner of a borrow that was stored in `h` after `h` was declared (`h.b = &z`). A borrow stored through a borrow (`pp.* = &z`) is checked like one stored in a field.
 
 ### `sink` parameter.
-The `sink` modifier accepts and consumes a value argument. *This is not much different from a `move` operation, so this feature may be removed.*
+The `sink` modifier declares that a function takes ownership of an argument. It transfers ownership as [`move`](#moving) does, but another side decides: with `move x` the caller gives the value away in one call, and with `sink` the function takes it in every call, so the caller does not write `move`:
+```cy
+fn total(xs []int) -> int:
+    return xs.len()
+
+fn eats(sink xs []int) -> int:
+    return xs.len()
+
+a := []int{1, 2, 3}
+print(total(a))         -- `a` is copied and can still be used.
+print(total(move a))    -- The caller gives `a` away.
+
+b := []int{1, 2, 3}
+print(eats(b))          -- `b` is moved without `move`.
+```
+Use `sink` for a function that ends or converts its argument, such as a method that takes the buffer out of its receiver. A function that only stores its argument, such as `append`, does not need it: take a plain parameter and let the caller write `move`. To keep a value that is passed to a `sink` parameter, copy it first (`c := b`, then `eats(c)`).
+
+A `str`, a `^T` or another parameter that the caller lends ([Passing arguments](#passing-arguments)) is not owned by the function, even when the caller writes `move`. With `sink` the function owns it.
+
+This method gives the buffer of an array away:
 ```cy
 fn (sink Array[]) as_buffer() -> Buffer[T]:
     buf := self.buf
@@ -6322,6 +6341,35 @@ fn (sink Array[]) as_buffer() -> Buffer[T]:
         header: cap,
     }
 ```
+The function owns `self`, so `self` would be deinitialized when the function returns. The `@deinit` of `Array` frees the buffer, and the returned `Buffer` would point to freed memory. `meta.consume(x)` ends the local `x` without calling the `@deinit` of its type. The members of `x` are still deinitialized; those of `Array` are a raw pointer and numbers, so nothing runs here. The local is checked as if it was [moved](#moving): it cannot be used after that, and it cannot be consumed while a borrow of it is alive.
+
+`consume` is not implied by `sink`, because most functions that own an argument should deinitialize it:
+```cy
+use meta
+
+type Res:
+    id   int
+    name str
+
+fn (&&Res) @deinit():
+    print('deinit %{self.id}')
+
+fn (sink Res) finish() -> int:
+    return self.id        -- `self` is deinitialized here.
+
+fn (sink Res) release() -> str:
+    name := self.name
+    meta.consume(self)    -- `@deinit` is not called. `self.name` is released.
+    return name
+
+a := Res{id: 1, name: 'one'}
+print(a.finish())         --> deinit 1
+                          --> 1
+b := Res{id: 2, name: 'two'}
+print(b.release())        --> two
+```
+Call `consume` only when the function has taken over what the `@deinit` would release, such as a raw pointer or a handle: nothing else releases it. A member that owns memory needs no care. `name := self.name` keeps a copy of the `str`, and `consume` releases the one in `self`. A list has a `@deinit` too: `consume` of a local `[]T` itself leaks its buffer and elements, while a list member is released. A value of a type without a `@deinit` is deinitialized as usual.
+
 A local passed to a `sink` parameter is moved into it, so the local cannot be used after the call. This holds for a template parameter too (`sink x %T`). The move is checked as a [`move`](#moving): a loop cannot pass a local declared outside it, and a local cannot be passed while a borrow of it is alive ('Cannot move `a` while a borrow of it is alive.'). A member, an element or a value behind a pointer (`b.name`, `xs[0]`, `p.name`) is copied, and the place keeps its value. To give the member away instead, write `move b.name`. A `NoCopy` member of a local moves without `move`; behind a pointer it cannot be copied: 'Cannot copy `Foo`: the type implements `NoCopy`.'
 
 ### Deinitializers.

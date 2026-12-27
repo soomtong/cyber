@@ -40,8 +40,8 @@ fn enum_name(enum_value %T) -> str:
 
 #[bind] fn enum_values(%T type) -> EvalBuffer[T]
 
---| Ends the lifetime of a local without running its destructor. For a `sink` method that takes over
---| the fields of `self`.
+--| Ends a local without calling the `@deinit` of its type. Its members are deinitialized. For a `sink` method
+--| that takes over what `self` manages by hand, such as a raw pointer or a handle.
 #[bind] fn consume(a Code)
 
 --| Returns the case of the enum `T` that has the integer value `val`, or an error when there is none.

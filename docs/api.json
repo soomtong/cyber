@@ -2490,7 +2490,7 @@
     {"module": "meta", "name": "enum_name_eval", "sig": "enum_name_eval(enum_value %T) -> EvalStr"},
     {"module": "meta", "name": "enum_name", "sig": "enum_name(enum_value %T) -> str"},
     {"module": "meta", "name": "enum_values", "sig": "enum_values(T type) -> EvalBuffer[T]"},
-    {"module": "meta", "name": "consume", "sig": "consume(a Code)", "doc": "Ends the lifetime of a local without running its destructor. For a `sink` method that takes over the fields of `self`."},
+    {"module": "meta", "name": "consume", "sig": "consume(a Code)", "doc": "Ends a local without calling the `@deinit` of its type. Its members are deinitialized. For a `sink` method that takes over what `self` manages by hand, such as a raw pointer or a handle."},
     {"module": "meta", "name": "enum_from_int", "sig": "enum_from_int(T type, val int) -> EnumValueError!T", "doc": "Returns the case of the enum `T` that has the integer value `val`, or an error when there is none."},
     {"module": "meta", "name": "error", "sig": "error(msg EvalStr) -> never", "doc": "Raises a compile error with the message `msg`."},
     {"module": "meta", "name": "eval", "sig": "eval(code Code) -> Any", "doc": "Equivalent to the compile-time expression `#{}`."},

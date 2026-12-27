@@ -1138,8 +1138,7 @@ pub fn consume(c: *cy.Chunk, ctx: *cy.BuiltinContext, res: *sema.ExprResult) !vo
     if (expr.resType != .value_local) {
         return c.reportError("Expected a local variable.", expr_n);
     }
-    const local = expr.data.value_local;
-    c.varStack.items[local].type = .dead;
+    try cy.sema_local.semaConsumeLocal(c, expr, expr_n);
     res.* = sema.ExprResult.initVoid(c.sema.void_t);
 }
 

@@ -119,6 +119,9 @@ fn test_syntax(run: *Runner) void {
     run.case("memory/option_choice_param_lent.cy");
     run.case("memory/move_payload_member_error.cy");
     run.case("memory/sink_place_copy.cy");
+    run.case("memory/consume_members.cy");
+    run.case("memory/consume_borrow_alive_error.cy");
+    run.case("memory/consume_use_after_error.cy");
     run.case("memory/sink_nocopy_ptr_error.cy");
     run.case("memory/sink_template_fn_type.cy");
     run.case("memory/sink_template_moved_error.cy");

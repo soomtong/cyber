@@ -4431,7 +4431,7 @@ type ClosureData:
     numCaptured int
     captured    void
 
---| Consumes a local. Does not invoke destructor.
+--| Ends a local without calling the `@deinit` of its type. Its members are destructed.
 #[bind] fn @consume(a Code)
 
 --| Compares like a primitive.
@@ -5042,6 +5042,28 @@ fn @destruct(%T type, val Ptr[T]):
                         @deinitObject[T](obj)
                 #else:
                     panic('Unsupported')
+        #else:
+            panic('Unsupported destructor for type: ' + type.name(T))
+
+--| Destructs what a value with a custom `@deinit` owns, without calling that `@deinit`. For `@consume`.
+--| Only a struct and a choice can declare a `@deinit`.
+fn @destruct_members(%T type, val Ptr[T]):
+    @nop('destruct members: ' + type.name(T))
+
+    #switch type.info(T):
+        #case .struct |struct_t|:
+            #for 0..struct_t.fields.len() |i|:
+                #field := struct_t.fields[i]
+                #if type.managed(field.type):
+                    @destruct(field.type, *meta.access(val, field.name))
+
+        #case .choice:
+            switch meta.choice_tag(val.*):
+                #for meta.enum_values(T.Tag) |Tag|:
+                    case Tag:
+                        payload := *meta.access_choice_case(val.*, Tag)
+                        @destruct(meta.CasePayload[T, Tag], payload)
+
         #else:
             panic('Unsupported destructor for type: ' + type.name(T))
 

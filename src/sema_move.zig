@@ -1702,7 +1702,17 @@ fn semaLiftToObject(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) !sema.
 }
 
 /// `move child` of the value `res` read from a local or a member of one.
-pub fn semaMove(c: *cy.Chunk, res_: sema.ExprResult, child: *ast.Node) !sema.ExprResult {
+pub fn semaMove(c: *cy.Chunk, res: sema.ExprResult, child: *ast.Node) !sema.ExprResult {
+    return semaMove2(c, res, true, child);
+}
+
+/// Ends the local that `res` reads as a move does, but nothing takes its value (`sema_local.semaConsumeLocal`).
+pub fn semaEndLocal(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !void {
+    _ = try semaMove2(c, res, false, node);
+}
+
+/// `copy_lent`: a move of a parameter that the caller lends returns a copy of it.
+fn semaMove2(c: *cy.Chunk, res_: sema.ExprResult, copy_lent: bool, child: *ast.Node) !sema.ExprResult {
     var res = res_;
     const field_access = try sema_access.build_move_access_path(c, res, child);
 
@@ -1749,7 +1759,7 @@ pub fn semaMove(c: *cy.Chunk, res_: sema.ExprResult, child: *ast.Node) !sema.Exp
         try cy.sema_alias.noteMovedBorrows(c, c.temp_access_path.var_id);
         const moved_id = c.temp_access_path.var_id;
         try noteMovedRef(c, moved_id);
-        const copy: ?sema.ExprResult = if (lent) try semaOwn(c, res, child) else null;
+        const copy: ?sema.ExprResult = if (lent and copy_lent) try semaOwn(c, res, child) else null;
         c.temp_access_path.var_id = moved_id;
         c.varStack.items[moved_id].type = .dead;
         try c.moved_sites.put(c.alloc, c.temp_access_path.var_id, child);

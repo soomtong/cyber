@@ -872,7 +872,9 @@ fn computeCancelKeep(compiler: *cy.Compiler, func: *cy.Func) bool {
     if (func.instance) |inst| {
         if (inst.type == .func) {
             const tmpl = inst.data.func.template;
-            if (tmpl == s.dtor_fn.data.generic or tmpl == s.partial_dtor_fn.data.generic or tmpl == s.deinit_obj_tmpl) {
+            if (tmpl == s.dtor_fn.data.generic or tmpl == s.members_dtor_fn.data.generic or
+                tmpl == s.partial_dtor_fn.data.generic or tmpl == s.deinit_obj_tmpl)
+            {
                 return true;
             }
         }

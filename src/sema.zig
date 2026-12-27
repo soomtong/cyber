@@ -1194,6 +1194,7 @@ pub const Sema = struct {
     copy_fn: *cy.Func = undefined,
     partial_dtor_fn: *cy.Func = undefined,
     dtor_fn: *cy.Func = undefined,
+    members_dtor_fn: *cy.Func = undefined,
     eq_fn: *cy.Func = undefined,
     deinit_obj_tmpl: *cy.sym.FuncTemplate = undefined,
     destruct_box_fn: ?*cy.Func = null,
@@ -1793,6 +1794,12 @@ pub fn get_partial_dtor(c: *cy.Chunk, type_: *cy.Type, layout: *PartialStructLay
     const arg1 = cy.Value.initPtr(layout);
     const func = try cy.template.expandFuncTemplate(c, c.sema.partial_dtor_fn.data.generic, &.{c.sema.type_t, c.sema.partial_struct_layout_t}, &.{arg0, arg1}, node);
     return func;
+}
+
+/// Destructs the members of a `type_` without calling its custom `@deinit` (`sema_local.semaConsumeLocal`).
+pub fn getMembersDtorFunc(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !*cy.Func {
+    const param = cy.Value.initType(type_);
+    return cy.template.expandFuncTemplate(c, c.sema.members_dtor_fn.data.generic, &.{c.sema.type_t}, &.{param}, node);
 }
 
 pub fn getDtorFunc(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !*cy.Func {

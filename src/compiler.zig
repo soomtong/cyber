@@ -2008,6 +2008,7 @@ fn loadBuiltinChunk(c: *cy.Chunk) !void {
 
     c.sema.copy_fn = try resolveFirstFunc(c, mod, "@copy");
     c.sema.dtor_fn = try resolveFirstFunc(c, mod, "@destruct");
+    c.sema.members_dtor_fn = try resolveFirstFunc(c, mod, "@destruct_members");
     c.sema.partial_dtor_fn = try resolveFirstFunc(c, mod, "@partial_destruct");
     c.sema.deinit_obj_tmpl = core.getSym("@deinitObject").?.cast(.func_template);
     c.sema.destruct_box_fn = try resolveFirstFunc(c, mod, "@destructBox");

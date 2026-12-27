@@ -785,10 +785,16 @@ fn sema_call_partial_destruct_local(c: *cy.Chunk, local: *sema.Local, node: *ast
 }
 
 fn semaDestructLocalCall(c: *cy.Chunk, local: *sema.Local, node: *ast.Node) !void {
-    const ptr_t = try sema.getPtrType(c, local.decl_t);
-    const local_v = try sema_expr.semaLocal(c, local.stack_idx, node);
+    // Expanding the destructor can grow `varStack`, so `local` is not read after it.
+    const type_ = local.decl_t;
+    const id = local.stack_idx;
+    return semaDestructLocalWith(c, id, type_, try sema.getDtorFunc(c, type_, node), node);
+}
+
+fn semaDestructLocalWith(c: *cy.Chunk, id: u32, type_: *cy.Type, dtor: *cy.Func, node: *ast.Node) !void {
+    const ptr_t = try sema.getPtrType(c, type_);
+    const local_v = try sema_expr.semaLocal(c, id, node);
     const addr = try sema_expr.semaAddressOf(c, local_v, ptr_t, node);
-    const dtor = try sema.getDtorFunc(c, local.decl_t, node);
     const arg = Argument.initPreResolved(node, addr);
     const call = try c.semaCallFunc2(dtor, &.{arg}, &.{}, node);
     _ = try c.ir.pushStmt(.discard, node, .{ .expr = call.ir });
@@ -917,6 +923,48 @@ pub fn semaDestructLocal(c: *cy.Chunk, local: *sema.Local, node: *ast.Node) !voi
             }
         },
     }
+}
+
+/// Ends the local that `res` reads (`@consume`). Only the custom `@deinit` of its own type is skipped: its members are
+/// destructed, and a value of a type without a `@deinit` is destructed as usual. The local ends as by `move`, with the
+/// same checks, because a borrow of a member would point to freed memory.
+pub fn semaConsumeLocal(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !void {
+    const id = res.data.value_local;
+    const type_ = c.varStack.items[id].decl_t;
+    if (!type_.isManaged() or !type_.sym().has_decl("@deinit")) {
+        try semaDestructLocal(c, &c.varStack.items[id], node);
+    } else if (hasManagedMember(type_)) {
+        const borrow_roots_len = c.ir.borrow_roots.items.len;
+        defer c.ir.borrow_roots.items.len = borrow_roots_len;
+        // As in `semaDestructLocal`: a fiber cancelled inside this destructor must not destruct the local again.
+        const saved_skip = c.cancel_pad_skip;
+        const saved_skip_proc = c.cancel_pad_skip_proc;
+        defer {
+            c.cancel_pad_skip = saved_skip;
+            c.cancel_pad_skip_proc = saved_skip_proc;
+        }
+        c.cancel_pad_skip = id;
+        c.cancel_pad_skip_proc = c.semaProcs.items.len;
+        try semaDestructLocalWith(c, @intCast(id), type_, try sema.getMembersDtorFunc(c, type_, node), node);
+    }
+    try sema_move.semaEndLocal(c, res, node);
+}
+
+fn hasManagedMember(type_: *cy.Type) bool {
+    switch (type_.kind()) {
+        .struct_t => {
+            for (type_.cast(.struct_t).fields()) |field| {
+                if (field.type.isManaged()) return true;
+            }
+        },
+        .choice => {
+            for (type_.cast(.choice).cases()) |case| {
+                if (case.payload_t.isManaged()) return true;
+            }
+        },
+        else => {},
+    }
+    return false;
 }
 
 pub fn semaDestructBlock(c: *cy.Chunk) !void {

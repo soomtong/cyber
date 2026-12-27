@@ -759,6 +759,9 @@ fn Int[]::@init(x %T) -> Self:
         meta.error(why + 'Convert its field, `x.0`.')
     #else T == bool:
         return if (x) 1 else 0
+    #else Bits == 64 and (T == symbol or T == error):
+        -- The id of a name. Only this and `as` give it: a name does not convert to `int` by itself.
+        return as[Self] x
     #else T == float:
         i_64 := @floatToInt(float, x)
         return Self(i_64)
@@ -778,6 +781,11 @@ fn Int[]::@init(x %T) -> Self:
                     return x
             #case .enum:
                 return Self(@enumToInt(x))
+            #case .error:
+                #if Bits == 64:
+                    return as[Self] x
+                #else:
+                    meta.error('Cannot convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
             #else:
                 meta.error('Cannot convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
 

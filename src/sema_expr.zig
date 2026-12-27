@@ -1542,6 +1542,10 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                         if (child.type.kind() == .enum_t) {
                             return semaBitcast(c, child, target_t, node);
                         }
+                        // The id of a `symbol` or an `error`, which does not convert by itself (`sema_lit.semaFitTarget`).
+                        if (cy.types.isNameType(child.type) and child.type.cast(.raw).bits == 64) {
+                            return semaBitcast(c, child, target_t, node);
+                        }
                     }
 
                     if (child.type.kind() == .int) {

@@ -366,10 +366,16 @@ pub const Type = extern struct {
 
     /// A parameter of this type is lent by the caller (+0): the caller keeps the value and destructs it after the call,
     /// and the function copies what it keeps (`sema_func.ownOrManageArg`, `sema_local.lendParams`). A `str` is lent
-    /// like a `^T` (`docs/decisions/project_param_borrow.md`), and so is a struct of them (`Struct.lent`).
+    /// like a `^T` (`docs/decisions/project_param_borrow.md`), and so are a struct (`Struct.lent`), an option and a choice
+    /// (`Choice.lent`) of them.
     pub fn lentByCaller(self: *Type) bool {
         if (self.isObjectLike() or self.id() == bt.Str) return true;
-        return self.kind() == .struct_t and self.cast(.struct_t).lent();
+        return switch (self.kind()) {
+            .struct_t => self.cast(.struct_t).lent(),
+            .option => self.cast(.option).child_t.lentByCaller(),
+            .choice => self.cast(.choice).lent(),
+            else => false,
+        };
     }
 
     /// Whether the type is lent by the caller and is a value that the function holds itself, not a reference to one:
@@ -1189,6 +1195,9 @@ pub const Choice = extern struct {
 
     fields_arr: [2]Field = undefined,
 
+    /// `lent`: 0 not known yet, 1 lent, 2 not lent.
+    lent_state: u8 = 0,
+
     /// The traits of `with`. Set when the choice is resolved.
     impls_ptr: [*]Impl = undefined,
     impls_len: u32 = 0,
@@ -1200,6 +1209,26 @@ pub const Choice = extern struct {
 
     pub fn impls(self: *Choice) []Impl {
         return self.impls_ptr[0..self.impls_len];
+    }
+
+    /// Whether a parameter of the choice type is lent by the caller (`Type.lentByCaller`): it owns memory, every payload is
+    /// lent or owns nothing (`Struct.lentPart`), and no copy or destruction runs code of the program.
+    pub fn lent(self: *Choice) bool {
+        if (self.lent_state != 0) return self.lent_state == 1;
+        if (!self.base.info.resolved) return false;
+        const res = self.findLent();
+        self.lent_state = if (res) 1 else 2;
+        return res;
+    }
+
+    fn findLent(self: *Choice) bool {
+        const info = self.base.info;
+        if (!info.managed or info.borrow_only or info.copy_user or info.no_copy) return false;
+        if (self.base.sym().has_decl("@deinit")) return false;
+        for (self.cases()) |case| {
+            if (!Struct.lentPart(case.payload_t)) return false;
+        }
+        return true;
     }
 
     pub fn cases(self: *Choice) []Case {
@@ -1333,15 +1362,35 @@ pub const Struct = extern struct {
         return res;
     }
 
-    /// Whether copying or destructing a value of the struct type that owns no memory runs a `@copy` or a `@deinit` of
-    /// the program, at any depth.
-    fn runsHook(type_: *Type, depth: u32) bool {
-        if (type_.kind() != .struct_t) return false;
-        if (type_.info.copy_user or type_.sym().has_decl("@deinit") or depth > 32) return true;
-        for (type_.cast(.struct_t).fields()) |field| {
-            if (runsHook(field.type, depth + 1)) return true;
+    /// Whether copying or destructing a value of the type that owns no memory runs a `@copy` or a `@deinit` of the
+    /// program, at any depth: in a field of a struct, the payload of an option or a case of a choice.
+    pub fn runsHook(type_: *Type, depth: u32) bool {
+        if (depth > 32) return true;
+        switch (type_.kind()) {
+            .struct_t => {
+                if (type_.info.copy_user or type_.sym().has_decl("@deinit")) return true;
+                for (type_.cast(.struct_t).fields()) |field| {
+                    if (runsHook(field.type, depth + 1)) return true;
+                }
+                return false;
+            },
+            .option => return runsHook(type_.cast(.option).child_t, depth + 1),
+            .choice => {
+                if (type_.info.copy_user or type_.sym().has_decl("@deinit")) return true;
+                for (type_.cast(.choice).cases()) |case| {
+                    if (runsHook(case.payload_t, depth + 1)) return true;
+                }
+                return false;
+            },
+            else => return false,
         }
-        return false;
+    }
+
+    /// Whether a value of the type is lent by the caller as a part of a struct or a choice: a managed part is lent itself,
+    /// and a part that owns nothing runs no hook of the program.
+    pub fn lentPart(type_: *Type) bool {
+        if (type_.isManaged()) return type_.lentByCaller();
+        return !runsHook(type_, 0);
     }
 
     fn findLent(self: *Struct) bool {
@@ -1350,12 +1399,7 @@ pub const Struct = extern struct {
         if (self.cstruct or self.opaque_t) return false;
         if (self.base.sym().has_decl("@deinit")) return false;
         for (self.fields()) |field| {
-            const ft = field.type;
-            if (ft.isManaged()) {
-                if (!ft.lentByCaller()) return false;
-            } else if (runsHook(ft, 0)) {
-                return false;
-            }
+            if (!lentPart(field.type)) return false;
         }
         return true;
     }

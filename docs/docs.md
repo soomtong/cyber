@@ -4670,7 +4670,7 @@ A function is not a type. Any other function name in a type position is a compil
 To take a function as a template argument, name its signature with `fnsym`: `type Fn1 = fnsym(int) -> int`, then `type W[const F Fn1]`.
 
 ### Passing arguments.
-A `str`, a `^T`, a function value and a struct made of them are lent to the function. The caller keeps the value and releases it after the call, so a call that only reads the parameter copies nothing:
+A `str`, a `^T`, a function value, and a struct, an option or a choice made of them are lent to the function. The caller keeps the value and releases it after the call, so a call that only reads the parameter copies nothing:
 ```cy
 fn count(s str) -> int:
     return s.len()
@@ -4692,11 +4692,13 @@ fn better(a Record, b Record) -> bool:
 a, b := records[0], records[1]
 print(better(a, b))     -- `a` and `b` are not copied.
 ```
+An option is lent when its payload is lent (`?str`, `?Record`, `?^Node`). A choice is lent the same way as a struct: every payload that owns memory is lent, and no payload runs a `@copy` or a `@deinit` of the program. Writing a payload or a member of one (`t = .word(s)`, `t.!pair.a = s`, `o?.bump()`, a `&&Self` method of the choice) makes the function copy the parameter when it starts, as for a struct.
+
 A value read through a raw pointer (`buf[i]` of a `Ptr[T]`) is lent as it is: the program keeps the memory alive while the function runs, as for any other use of the pointer.
 
 Since the argument is the caller's value, a call cannot also borrow that value exclusively: `x.absorb(x)` with `fn (&&Rec) absorb(o Rec)` is the error 'Cannot pass an exclusive borrow of `x` together with another argument that borrows `x`.' Pass a copy instead (`y := x`, then `x.absorb(y)`).
 
-Other values that own memory, such as a list, a map, an option, or a struct with a list field or a `@deinit`, are copied into the function, which owns its copy. A [`sink` parameter](#sink-parameter) also owns its argument: an argument read from a local is moved into it.
+Other values that own memory, such as a list, a map, an option of a list, or a struct with a list field or a `@deinit`, are copied into the function, which owns its copy. A [`sink` parameter](#sink-parameter) also owns its argument: an argument read from a local is moved into it.
 
 ### Function overloading.
 Functions can be overloaded by their type signature:
@@ -5771,6 +5773,8 @@ fn take(f &&Foo) -> str:
     return move f.b
 --> error: Cannot move a member from a borrow. Move it from the variable that owns the value.
 ```
+The payload of a choice or an option moves whole. A member of a payload cannot be moved: `move t.!pair.a` is the error 'Cannot move a member out of the payload of a choice or an option. Move the whole payload, or copy the member.' Write `p := move t.!pair`, then use `p.a`.
+
 Assigning to a moved member revives that member. The old value is not deinitialized since it belongs to its new owner. Once every member is alive again, the value can be used as a whole:
 ```cy
 f := Foo{a: 123, b: 'abc'}
@@ -11999,7 +12003,7 @@ CLRet add(CLThread* t) {
 ```
 The parameters are read one by one in the order they are declared, each with the function of its type (`cl_thread_int`, `cl_thread_str`, ..., or `cl_thread_param` with a size). Each call moves on to the next parameter. `cl_thread_ret` may come before or after the parameters, but not in between, because it starts the parameters over from the first.
 
-A `str` parameter is lent by the caller, like a `^T`: it is valid until the function returns, and the function does not release it. A string that the host keeps after it returns is copied with `cl_str_init` of its bytes. A `[]T` parameter is owned by the function, which releases it with `cl_slice_deinit`.
+A `str` parameter is lent by the caller, like a `^T`: it is valid until the function returns, and the function does not release it. A string that the host keeps after it returns is copied with `cl_str_init` of its bytes. An option, a choice or a struct that holds only such values (`?str`, a struct of `str` fields) is lent the same way ([Passing arguments](#passing-arguments)). A `[]T` parameter is owned by the function, which releases it with `cl_slice_deinit`.
 
 ### Suspending an eval.
 A host function that cannot answer at once returns a pending `Future` instead of blocking inside the call. Examples are a function that needs the user's approval and one that calls a slow tool. When the script awaits the future, the eval returns `CL_AWAIT`. The script is suspended with its stack, its locals and its remaining fuel intact. The host completes the future and calls `cl_vm_resume`:

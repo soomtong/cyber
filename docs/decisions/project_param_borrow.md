@@ -210,6 +210,31 @@ Lean 4 · Koka처럼 함수마다 매개변수를 소비하는지 보고 +0을 �
   두 번 해제한다. 이 단계 전부터 있었다. 고쳤다: `sink` 인자는 지역 변수 자체일 때만 옮기고, 다른 자리는
   `ownOrManageArg`가 복사한다(`sema_func.zig`, 시험 `memory/sink_place_copy.cy`).
 
+## 결과 (2026-12-27, 옵션 · choice)
+
+'권하는 것' 3의 나머지를 했다. 남은 것은 `^Dyn[T]`다.
+
+- 규칙: 옵션은 payload가 `lentByCaller`일 때, choice는 관리형이고 모든 payload가 `Struct.lentPart`(관리형이면 빌려 주는
+  타입, 아니면 훅이 없음)이며 `@copy` · `@deinit` · `NoCopy`가 없을 때다(`Choice.lent`, 타입마다 한 번 셈). 구조체도 필드를
+  `lentPart`로 보므로 `?str`이나 그런 choice 필드를 가진 구조체도 빌려 준다. `runsHook`은 옵션 payload와 choice의 case로도
+  내려간다.
+- 바꾸는 매개변수: `rootedAt`이 `o.?`, `t.!pair`, `o?.`(`opt_chain_ref`), `meta.access_option_payload` ·
+  `meta.access_choice_case`를 따라간다. `mayExBorrow`가 choice의 메서드와 옵션 payload · choice case의 타입을 본다. 필드 읽기도
+  `&&` 수신자의 `@get`이면, 인덱스도 `&&` 수신자의 `@index_addr`이면 바꾸는 것으로 본다. 옵션 · choice payload에는 대입(`o.? =`,
+  `t.!word =`)과 `|&&x|` 캡처가 원래 없어 경로가 적다.
+- 안전망: `valueRoot`가 `unwrap_nz`와 `deref(unwrap_addr(address_of(x)))`를 따라간다. `address_of`의 검사를 `rootLocal`
+  앞으로 옮겨, payload를 거친 `&&` 빌림(`t.!pair.bump()`)도 막는다.
+- 기존 결함 둘을 막았다. payload의 멤버를 옮기면(`move t.!pair.a`, `move o.?.a`) 컴파일러가 panic했다. 이동 상태에 payload
+  멤버의 칸이 없으므로 컴파일 오류로 한다. `meta.access_option_payload(o).a` 같은 자리를 옮겨도 panic이었고 이제 'Only a local
+  variable or a member of one can be moved.'다.
+- 측정: 네 벤치의 뜨거운 경로에 옵션 · choice 매개변수가 없어 실행된 `copy_str` · `dtor_str`와 명령 수가 그대로다. 이 단계는
+  규칙을 타입 전반에 맞춘 것이다.
+- 호스트: 트리 안의 `#[bind]` 가운데 관리형 옵션 · choice · 구조체를 값으로 받는 것은 없다(설정 구조체는 관리형이 아님).
+  임베더의 계약은 `docs.md` C API 절에 적었다.
+- 리뷰가 찾은 것: payload 타입의 `&&` `@get` · `@index_addr`를 놓쳐 두 번 해제한 것, 안전망이 payload를 거친 `&&` 빌림을 못
+  본 것, `meta.access_option_payload` 뿌리. 시험: `src/test/memory/option_choice_param_lent.cy`,
+  `move_payload_member_error.cy`.
+
 ## 관련
 
 - `docs/specs/2026-12-25-perf-next-plan.md` 4.2절, 2단계 5번, 9절 3번

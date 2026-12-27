@@ -431,15 +431,32 @@ pub const LentSet = std.StaticBitSet(256);
 
 /// The local whose value holds the place: `x`, `x.a.b`. Null when the place is behind a reference.
 pub fn valueRoot(expr: *Expr) ?u8 {
-    var cur = expr;
-    while (cur.code == .field) cur = cur.cast(.field).rec;
+    const cur = valueBase(expr);
     return if (cur.code == .local) cur.cast(.local).id else null;
 }
 
 fn rootType(expr: *Expr) *cy.Type {
+    return valueBase(expr).type;
+}
+
+/// Follows the parts of a value held in place: fields, the payload of an option (`o.?`) and of a case of a choice held by
+/// value (`t.!pair`, a `deref` of an `unwrap_addr` of an `address_of`). A choice behind a pointer is not followed.
+fn valueBase(expr: *Expr) *Expr {
     var cur = expr;
-    while (cur.code == .field) cur = cur.cast(.field).rec;
-    return cur.type;
+    while (true) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .deref => {
+                const ptr = cur.cast(.deref).expr;
+                if (ptr.code != .unwrap_addr) return cur;
+                const choice = ptr.cast(.unwrap_addr).choice;
+                if (choice.code != .address_of) return cur;
+                cur = choice.cast(.address_of).expr;
+            },
+            else => return cur,
+        }
+    }
 }
 
 pub const BorrowRoot = struct {
@@ -978,24 +995,26 @@ pub const Buffer = struct {
         // A body that is checked only when it is reached (`Chunk.lazy_bodies`) is reached here.
         switch (code) {
             .call, .func_ptr => try self.reach(data.func),
-            .address_of => if (rootLocal(data.expr)) |id| {
-                // A member of a value that a parameter is lent (`str`, a struct) is the caller's value too.
+            .address_of => {
+                // A member of a value that a parameter is lent (`str`, a struct), or of its payload (`t.!pair`), is the
+                // caller's value too. A raw pointer is also made to read the value (`@copy` of a struct). A `*p` of the
+                // source is found by `sema_move.changesValue`. A member that owns no memory is written only in the
+                // function's own copy of the bits.
                 const value = valueRoot(data.expr);
-                // A raw pointer is also made to read the value (`@copy` of a struct). A `*p` of the source is found by
-                // `sema_move.changesValue`. A member that owns no memory is written only in the function's own copy of
-                // the bits.
                 if (type_.kind() == .ex_borrow and value != null and self.lent.isSet(value.?) and
                     data.expr.type.isManaged() and self.lent_write == null)
                 {
                     self.lent_write = node;
                 }
-                const member_of_value = value != null and data.expr.code == .field and rootType(data.expr).lentValue();
-                try self.borrow_roots.append(self.alloc, .{
-                    .id = id,
-                    .replaces = (data.expr.code == .local or member_of_value) and type_.kind() != .borrow,
-                    .shared = type_.kind() == .borrow,
-                });
-                if (type_.kind() == .ex_borrow) try self.local_writes.append(self.alloc, id);
+                if (rootLocal(data.expr)) |id| {
+                    const member_of_value = value != null and data.expr.code == .field and rootType(data.expr).lentValue();
+                    try self.borrow_roots.append(self.alloc, .{
+                        .id = id,
+                        .replaces = (data.expr.code == .local or member_of_value) and type_.kind() != .borrow,
+                        .shared = type_.kind() == .borrow,
+                    });
+                    if (type_.kind() == .ex_borrow) try self.local_writes.append(self.alloc, id);
+                }
             },
             .local => if (!isPlainType(type_)) try self.borrow_roots.append(self.alloc, .{ .id = data.id, .read = true }),
             else => {},

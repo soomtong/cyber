@@ -610,6 +610,9 @@ pub fn build_move_access_path(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Nod
                     .pointer => return c.reportError("Cannot move a member from a pointer.", node),
                     else => {},
                 }
+                if (expr.type.kind() != .struct_t) {
+                    return c.reportError("Only a local variable or a member of one can be moved.", node);
+                }
                 const rec_struct = expr.type.cast(.struct_t);
                 if (rec_struct.base.sym().has_decl("@deinit")) {
                     return c.reportErrorFmt("Cannot move a member out of `{}`. The type has a custom `@deinit`.", &.{v(expr.type.name())}, node);
@@ -626,6 +629,10 @@ pub fn build_move_access_path(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Nod
                 expr = expr.cast(.deref).expr;
             },
             .unwrap_addr => {
+                // The move state has no slot for a member of a payload: the payload moves whole or not at all.
+                if (field_access) {
+                    return c.reportError("Cannot move a member out of the payload of a choice or an option. Move the whole payload, or copy the member.", node);
+                }
                 expr = expr.cast(.unwrap_addr).choice;
                 c.temp_access_path.struct_field_offset = 0;
                 moved_member_known = false;

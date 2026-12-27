@@ -437,6 +437,8 @@ ms이고 나머지는 오차 안이다. 계산 벤치 여덟도 오차 안이다
 않는다. `sort/records`의 `copy_str` · `dtor_str`가 14.2M에서 1.32M, 명령이 153M에서 116M, ReleaseSafe 중앙값이 −18.2%다.
 자세한 것은 `docs/decisions/project_param_borrow.md` '결과 (구조체)'. 남은 것: 옵션 · choice, `^Dyn[T]`.
 
+진행 (2026-12-27): 옵션 · choice도 빌려 준다('결과 (옵션 · choice)'). 네 벤치의 수치는 그대로다. 남은 것: `^Dyn[T]`.
+
 ### 3단계: 컴파일 비용
 
 고치는 곳은 `src/mir_bc.zig`의 `optimize`와 패스의 시작 부분, `src/mir_lower.zig`다. 2단계와 같은 파일을 고치므로 둘은

@@ -306,35 +306,49 @@ pub fn replacesVar(name: []const u8, node: *ast.Node) bool {
 /// `mayExBorrow`). `sema_local.lendParams` copies such a parameter.
 pub fn changesValue(ctx: ChangeCtx, node: *ast.Node) bool {
     switch (node.type()) {
-        .ex_borrow => if (rootedAt(ctx.name, node.cast(.ex_borrow).child)) return true,
-        .ptr => if (rootedAt(ctx.name, node.cast(.ptr).child)) return true,
-        .assign_stmt => if (rootedAt(ctx.name, node.cast(.assign_stmt).left)) return true,
-        .op_assign_stmt => if (rootedAt(ctx.name, node.cast(.op_assign_stmt).left)) return true,
+        .ex_borrow => if (rootedAt(ctx, node.cast(.ex_borrow).child)) return true,
+        .ptr => if (rootedAt(ctx, node.cast(.ptr).child)) return true,
+        .assign_stmt => if (rootedAt(ctx, node.cast(.assign_stmt).left)) return true,
+        .op_assign_stmt => if (rootedAt(ctx, node.cast(.op_assign_stmt).left)) return true,
         .move_expr => {
             // A move of the whole parameter moves a copy (`semaMove`). A move of a member leaves the rest.
             var child = node.cast(.move_expr).expr;
             while (child.type() == .group) child = child.cast(.group).child;
-            if (child.type() != .ident and rootedAt(ctx.name, child)) return true;
+            if (child.type() != .ident and rootedAt(ctx, child)) return true;
         },
         // An operator of the program can take its operand as `&&T`.
         .binExpr => {
             const bin = node.cast(.binExpr);
-            if (rootedAt(ctx.name, bin.left) and mayExBorrow(ctx.t, bin.op.name(), 0)) return true;
+            if (rootedAt(ctx, bin.left) and mayExBorrow(ctx.t, bin.op.name(), 0)) return true;
         },
         .unary_expr => {
             const unary = node.cast(.unary_expr);
-            if (rootedAt(ctx.name, unary.child) and mayExBorrow(ctx.t, unary.op.name(), 0)) return true;
+            if (rootedAt(ctx, unary.child) and mayExBorrow(ctx.t, unary.op.name(), 0)) return true;
         },
         .index_expr => {
             const left = node.cast(.index_expr).left;
-            if (rootedAt(ctx.name, left) and (mayExBorrow(ctx.t, "@index", 0) or mayExBorrow(ctx.t, "@slice", 0))) return true;
+            if (rootedAt(ctx, left) and (mayExBorrow(ctx.t, "@index", 0) or mayExBorrow(ctx.t, "@index_addr", 0) or
+                mayExBorrow(ctx.t, "@slice", 0))) return true;
+        },
+        // A field that a type of the program computes (`@get`) can take its receiver as `&&T`.
+        .accessExpr => {
+            if (rootedAt(ctx, node.cast(.accessExpr).left) and mayExBorrow(ctx.t, "@get", 0)) return true;
         },
         .callExpr => {
             const callee = node.cast(.callExpr).callee;
             if (callee.type() == .accessExpr) {
                 const access = callee.cast(.accessExpr);
-                if (access.right.type() == .ident and rootedAt(ctx.name, access.left) and
+                if (access.right.type() == .ident and rootedAt(ctx, access.left) and
                     mayExBorrow(ctx.t, access.right.cast(.ident).name.slice(), 0)) return true;
+            }
+        },
+        // `p.o?.bump()`: the body works on the payload of `p.o` (`opt_chain_ref`).
+        .opt_chain => {
+            const chain = node.cast(.opt_chain);
+            if (!ctx.chain and rootedAt(ctx, chain.opt)) {
+                var inner = ctx;
+                inner.chain = true;
+                if (changesValue(inner, chain.body)) return true;
             }
         },
         else => {},
@@ -345,10 +359,13 @@ pub fn changesValue(ctx: ChangeCtx, node: *ast.Node) bool {
 pub const ChangeCtx = struct {
     name: []const u8,
     t: *cy.Type,
+    /// Inside the body of an optional chain on the parameter, whose `opt_chain_ref` is then a part of the parameter.
+    chain: bool = false,
 };
 
 /// Whether the place is the local `name` or a member or an element of it.
-fn rootedAt(name: []const u8, place: *ast.Node) bool {
+fn rootedAt(ctx: ChangeCtx, place: *ast.Node) bool {
+    const name = ctx.name;
     var root = place;
     while (true) {
         switch (root.type()) {
@@ -356,12 +373,21 @@ fn rootedAt(name: []const u8, place: *ast.Node) bool {
             .accessExpr => root = root.cast(.accessExpr).left,
             .index_expr => root = root.cast(.index_expr).left,
             .deref => root = root.cast(.deref).left,
-            // `meta.access(p, 'name')` names a member of `p`.
+            // The payload of an option or a case of a choice (`p.o.?`, `t.!pair.a`).
+            .unwrap => root = root.cast(.unwrap).opt,
+            .unwrap_choice => root = root.cast(.unwrap_choice).left,
+            .opt_chain => root = root.cast(.opt_chain).opt,
+            .opt_chain_ref => return ctx.chain,
+            // `meta.access(p, 'name')` names a member of `p`, and `meta.access_option_payload(p)` and
+            // `meta.access_choice_case(p, ...)` its payload.
             .callExpr => {
                 const call = root.cast(.callExpr);
                 if (call.args.len == 0 or call.callee.type() != .accessExpr) return false;
                 const right = call.callee.cast(.accessExpr).right;
-                if (right.type() != .ident or !std.mem.eql(u8, right.cast(.ident).name.slice(), "access")) return false;
+                if (right.type() != .ident) return false;
+                const fname = right.cast(.ident).name.slice();
+                if (!std.mem.eql(u8, fname, "access") and !std.mem.eql(u8, fname, "access_option_payload") and
+                    !std.mem.eql(u8, fname, "access_choice_case")) return false;
                 root = call.args.ptr[0];
             },
             .ident => return std.mem.eql(u8, root.cast(.ident).name.slice(), name),
@@ -370,10 +396,15 @@ fn rootedAt(name: []const u8, place: *ast.Node) bool {
     }
 }
 
-/// Whether a method `name` of the type or of the type of a member can take its receiver as `&&T`. A method that is not
-/// resolved yet may.
+/// Whether a method `name` of the type or of the type of a part (a field, the payload of an option, a case of a choice)
+/// can take its receiver as `&&T`. A method that is not resolved yet may.
 fn mayExBorrow(t: *cy.Type, name: []const u8, depth: u32) bool {
-    if (t.kind() != .struct_t or depth > 16) return false;
+    if (depth > 16) return false;
+    switch (t.kind()) {
+        .struct_t, .choice => {},
+        .option => return mayExBorrow(t.cast(.option).child_t, name, depth + 1),
+        else => return false,
+    }
     const type_sym = t.sym();
     const mod = if (type_sym.instance) |variant| variant.getSymTemplate().getMod() else type_sym.getMod();
     if (mod.getSym(name)) |sym| {
@@ -388,6 +419,12 @@ fn mayExBorrow(t: *cy.Type, name: []const u8, depth: u32) bool {
         } else if (sym.type != .field) {
             return true;
         }
+    }
+    if (t.kind() == .choice) {
+        for (t.cast(.choice).cases()) |case| {
+            if (mayExBorrow(case.payload_t, name, depth + 1)) return true;
+        }
+        return false;
     }
     for (t.cast(.struct_t).fields()) |field| {
         if (mayExBorrow(field.type, name, depth + 1)) return true;

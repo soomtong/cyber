@@ -273,6 +273,8 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
 - `str` · `^T` · 함수 값과 그런 구조체만 담고 `@copy` · `@deinit`이 없는 구조체 인자도 빌려 준다. 원시 포인터로 읽은
   값(`buf[i]` of `Ptr[T]`)도 복사하지 않아, 비교 함수를 부르는 `sort`가 원소를 복사하지 않는다. `sort/records`가 18%
   빨라졌다.
+- 옵션과 choice 매개변수도 빌려 준다. 옵션은 payload가 빌려 주는 타입일 때(`?str`, `?Record`, `?^Node`), choice는 관리형
+  payload가 모두 빌려 주는 타입이고 프로그램의 `@copy` · `@deinit`이 없을 때다. 그런 필드를 가진 구조체도 빌려 준다.
 - `-> never`로 선언한 호스트 함수가 실수로 돌아오면 다음 코드로 흘러가지 않고 멈춘다.
 - 조건이 비교 하나인 루프의 본문은 이제 65535칸까지 된다. 전에는 32767칸이었다.
 
@@ -362,6 +364,12 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
   뒤에서 쓰면 나는 오류도 'is no longer alive' 대신 옮긴 자리를 알려 준다('`s` was moved at 4:10. ...').
 - 함수 타입이 `sink`를 지닌다. `fn(sink str) -> int`는 전에는 `fn(str) -> int`가 되어 `sink` 함수를 넘길 수 없었다.
   이제 `fn eats(sink s str)`를 그 타입에 넘길 수 있고, `fn(str) -> int`와는 다른 타입이다.
+- 옵션 · choice 매개변수도 호출한 쪽이 빌려 준다. 값이나 payload의 멤버를 바꾸거나(`t = .word(s)`, `t.!pair.a = s`,
+  `o?.bump()`) `&&` 수신자 메서드를 부르는 함수는 시작할 때 복사한다. 같은 호출에서 그 값을 `&&`로 빌리면 구조체와 같은
+  'Cannot pass an exclusive borrow ...' 오류다.
+- choice나 옵션의 payload 멤버를 옮기는 것(`move t.!pair.a`, `move o.?.a`)은 'Cannot move a member out of the payload of a
+  choice or an option. ...' 오류다. 전에는 컴파일러가 panic('Expected .struct_t, found .choice.')했다. payload 전체는 전처럼
+  옮길 수 있다(`move t.!pair`).
 - `^T`나 함수 값 매개변수에 새 값을 넣거나 옮길 수 있다. 전에는 'TODO: Write to a reference parameter.'와 'Cannot move
   a reference parameter.' 오류였다.
 

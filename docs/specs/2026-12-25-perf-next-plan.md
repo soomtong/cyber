@@ -441,6 +441,21 @@ ms이고 나머지는 오차 안이다. 계산 벤치 여덟도 오차 안이다
 
 ### 3단계: 컴파일 비용
 
+진행 (2026-12-27). 기준선은 0.5.17 뒤 master(`62a705e8`)의 ReleaseSafe, `cyber compile`의 CPU 시간 중앙값이다.
+`table_convert` 45.5 ms, `word_count` 13.4 ms, `fmt` 24.1 ms, `print(1)` 5.6 ms, `use os` + `print(1)` 7.5 ms. 두 빌드를
+번갈아 재고(hyperfine 10회 × 4) cycle과 명령 수를 같이 본다. 다시 잰 분해는 다음과 같다.
+
+- 2단계 2번의 `mir_pair.elideStrCopies`가 `table_convert` 컴파일의 13%였다. 거의 모두 `foldableAlias`가 후보마다 몸 전체를
+  훑은 몫이다. 지역 변수마다 쓰는 블록을 모아 그 블록만 보게 했다(`buildUseBlocks`). 바이트코드는 시험과 예제 2287개에서
+  같고, CPU 시간이 `table_convert` 7.8%, `fmt` 6.8%, `word_count` 2.9% 줄었다.
+- `word_count`(14 ms)에서 `print(1)`의 몫이 5.6 ms다. 내장 모듈을 실행마다 다시 읽는 비용으로, 파싱이 17%(토큰화 8%),
+  `loadBuiltinChunk`가 14%다. 목표 3의 0.9배는 이 몫을 건드리지 않으면 `word_count`가 고유하게 쓰는 8 ms의 17%를 줄여야
+  닿는다.
+- `cyber compile`이 찍는 바이트코드 덤프(`debug.dumpBytecode`)가 5.7 ~ 6.7%다. 스크립트 실행에는 없는 일이라 목표의
+  측정에서 빼는 것이 맞다.
+- `assignRegs`(5 ~ 8%, 그 가운데 `mir_coalesce.coalesce` 3%)는 이미 비트 집합과 밀집 인덱스로 짜여 있어, 남은 것은 알고리즘을
+  바꾸는 일이다. `memset`은 여러 곳에 퍼져 있고 대부분 ReleaseSafe의 해제 채우기다.
+
 고치는 곳은 `src/mir_bc.zig`의 `optimize`와 패스의 시작 부분, `src/mir_lower.zig`다. 2단계와 같은 파일을 고치므로 둘은
 차례로 한다(7절).
 

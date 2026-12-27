@@ -68,6 +68,12 @@ pub const Lists = struct {
     dead_reads: std.ArrayList(u32) = .empty,
     /// The locals that an alias was folded into in this round.
     target: std.ArrayList(bool) = .empty,
+    /// For each local, the blocks that use it (`buildUseBlocks`): `use_blocks[use_start[x]..use_start[x + 1]]`.
+    use_start: std.ArrayList(u32) = .empty,
+    use_blocks: std.ArrayList(BlockId) = .empty,
+    use_pairs: std.ArrayList(UsePair) = .empty,
+    /// For each local: the last block that `buildUseBlocks` listed it for, then where its next block goes.
+    use_stamp: std.ArrayList(u32) = .empty,
 
     pub fn deinit(self: *Lists, alloc: std.mem.Allocator) void {
         self.addr.deinit(alloc);
@@ -82,7 +88,16 @@ pub const Lists = struct {
         self.from.deinit(alloc);
         self.dead_reads.deinit(alloc);
         self.target.deinit(alloc);
+        self.use_start.deinit(alloc);
+        self.use_blocks.deinit(alloc);
+        self.use_pairs.deinit(alloc);
+        self.use_stamp.deinit(alloc);
     }
+};
+
+const UsePair = struct {
+    local: LocalId,
+    block: BlockId,
 };
 
 const Info = struct {
@@ -480,6 +495,7 @@ fn elideRound(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !bool {
     // caller lends (`EQ(self._keys[slot], key)`). `z` reads `o` instead.
     // Several aliases can read the same `o`, but one that is folded is not itself read by another.
     const target = try take(bool, alloc, &l.target, nl, false);
+    var use_built = false;
     for (from, 0..) |o, z_| {
         const z: LocalId = @intCast(z_);
         if (o >= conflict or target[z] or rename[o] != none) continue;
@@ -492,7 +508,13 @@ fn elideRound(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !bool {
             put_off = true;
             continue;
         }
-        const w = foldableAlias(body, addr, z, o) orelse continue;
+        if (!use_built) {
+            try buildUseBlocks(alloc, body, addr, l);
+            use_built = true;
+        }
+        const zb = l.use_blocks.items[l.use_start.items[z]..l.use_start.items[z + 1]];
+        const w = foldableAlias(body, addr, zb, z, o) orelse continue;
+        // Only a `nop` here: the use lists of `buildUseBlocks` have to stay a superset of the uses.
         w.kind = .{ .nop = "alias folded" };
         // A borrow of `z` becomes one of `o`, which `mir_prop` does not list as addressed. It is safe since every use of
         // `z` comes after the write of `o` that it copied.
@@ -593,12 +615,65 @@ fn moveFromAlias(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists, info: []c
     return !try reachesWithout(alloc, body, l, at);
 }
 
+/// For each local, the blocks whose statements or terminator have a place that `placeUses` counts for it, in block
+/// order. Built after the pairs of a round and before its folds: a fold only turns a statement into a `nop`, so the
+/// lists stay a superset of the blocks that use a local.
+fn buildUseBlocks(alloc: std.mem.Allocator, body: *mir.Body, addr: []const LocalId, l: *Lists) !void {
+    const nl = addr.len;
+    const stamp = try take(u32, alloc, &l.use_stamp, nl, none);
+    l.use_pairs.items.len = 0;
+    var c: UseCollect = .{ .alloc = alloc, .addr = addr, .stamp = stamp, .pairs = &l.use_pairs, .b = 0 };
+    for (body.blocks.items, 0..) |*block, bi| {
+        if (block.dead) continue;
+        c.b = @intCast(bi);
+        for (block.stmts.items) |*s| try mir_opt.stmtPlaces(s, &c);
+        if (block.term) |*t| try mir_opt.termPlaces(t, &c);
+    }
+    // Sorted by local with a counting sort, so the blocks of each local stay in order.
+    const start = try take(u32, alloc, &l.use_start, nl + 1, 0);
+    for (l.use_pairs.items) |u| start[u.local + 1] += 1;
+    for (1..nl + 1) |x| start[x] += start[x - 1];
+    try l.use_blocks.resize(alloc, l.use_pairs.items.len);
+    @memcpy(stamp, start[0..nl]);
+    for (l.use_pairs.items) |u| {
+        l.use_blocks.items[stamp[u.local]] = u.block;
+        stamp[u.local] += 1;
+    }
+}
+
+const UseCollect = struct {
+    alloc: std.mem.Allocator,
+    addr: []const LocalId,
+    stamp: []u32,
+    pairs: *std.ArrayList(UsePair),
+    b: BlockId,
+
+    fn add(self: *UseCollect, x: LocalId) !void {
+        if (x >= conflict or self.stamp[x] == self.b) return;
+        self.stamp[x] = self.b;
+        try self.pairs.append(self.alloc, .{ .local = x, .block = self.b });
+    }
+
+    /// Lists every local that `placeUses` can find in the place.
+    pub fn use(self: *UseCollect, p: *mir.Place, _: anytype) !void {
+        try self.add(p.local);
+        try self.add(self.addr[p.local]);
+        for (p.proj) |proj| {
+            if (proj != .index) continue;
+            try self.add(proj.index);
+            try self.add(self.addr[proj.index]);
+        }
+    }
+};
+
 /// The statement `z = copy o` when `z` can read `o` instead: `z` and every local that holds its address are used only in
-/// the block of that statement and after it, and nothing writes or ends `o` there before the last use of `z`.
-fn foldableAlias(body: *mir.Body, addr: []const LocalId, z: LocalId, o: LocalId) ?*mir.Stmt {
+/// the block of that statement and after it, and nothing writes or ends `o` there before the last use of `z`. `zb` are
+/// the blocks that use `z` (`buildUseBlocks`); `z` is not used in the others.
+fn foldableAlias(body: *mir.Body, addr: []const LocalId, zb: []const BlockId, z: LocalId, o: LocalId) ?*mir.Stmt {
     var write: ?*mir.Stmt = null;
     var write_b: usize = 0;
-    for (body.blocks.items, 0..) |*block, bi| {
+    for (zb) |bi| {
+        const block = &body.blocks.items[bi];
         if (block.dead) continue;
         for (block.stmts.items) |*s| {
             if (s.kind != .assign) continue;
@@ -609,7 +684,8 @@ fn foldableAlias(body: *mir.Body, addr: []const LocalId, z: LocalId, o: LocalId)
         }
     }
     const w = write orelse return null;
-    for (body.blocks.items, 0..) |*block, bi| {
+    for (zb) |bi| {
+        const block = &body.blocks.items[bi];
         if (block.dead) continue;
         var after = false;
         var changed = false;

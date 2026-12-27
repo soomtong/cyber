@@ -527,6 +527,10 @@ ms이고 나머지는 오차 안이다. 계산 벤치 여덟도 오차 안이다
    - 잃는 것: 해제할 때 채우는 값은 해제한 메모리를 다시 쓰는 결함을 드러낸다. Debug 빌드는 그대로 채우는지 확인하고,
      빼는 범위를 큰 객체로 한정한다.
    - 메모리 한도 계측(`mem_account`)이 같은 값을 세는지 확인한다.
+   - 결과 (2026-12-27): `src/heap.zig`의 큰 객체(`allocBigObject` · `freeBigObject`)와 바이트 버퍼(`new_byte_buffer` ·
+     `free_byte_buffer` · `freeAllBuffers`)가 `rawAlloc` · `rawFree`를 부른다(`allocBig` · `freeBig`). Debug와
+     trace 빌드(`fill_big`)는 그대로 채운다. `mem_account`는 vtable을 감싸므로 같은 바이트를 센다. ReleaseSafe 벤치에서
+     `string/append` 29.6 → 11.9ms(−60%), `for/for` −8.2%, `text/lines` −3.8%, `call/closure` −4.7%였고 나머지는 ±2% 안이다.
 6. 실행을 넘는 캐시를 설계만 검토한다. 템플릿 인스턴스가 대부분이므로 "core와 std의 결과를 굽는" 안(`project_precompiled_bytecode.md`
    후보 1)의 이득이 생각보다 작을 수 있다. 사용자 스크립트를 통째로 캐시하는 안(`.pyc` 방식, 후보 2)과 견준다.
    필요한 것은 안정된 이름으로 된 재배치 형식(4.3절)이다. 결과는 `project_precompiled_bytecode.md`에 덧붙인다.

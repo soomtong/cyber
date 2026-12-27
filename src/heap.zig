@@ -172,7 +172,7 @@ pub const Heap = struct {
     pub fn freeAllBuffers(self: *Heap) void {
         var iter = self.buffers.iterator();
         while (iter.next()) |e| {
-            self.alloc.free(e.key_ptr.*[0..e.value_ptr.*]);
+            freeBig(self.alloc, e.key_ptr.*[0..e.value_ptr.*]);
         }
         self.buffers.clearRetainingCapacity();
         // The sweep that follows frees the pinned closures without the free path that unregisters them.
@@ -283,9 +283,7 @@ pub const Heap = struct {
         }
         const HeaderSize = 8 + 8;
         const slice: []align(8) u8 = @alignCast(@as([*]u8, @ptrCast(header))[0..len+HeaderSize]);
-
-        // Allocator should automatically zero the memory for trace mode.
-        self.alloc.free(slice);
+        freeBig(self.alloc, slice);
     }
 
     // Free the object given its byte size.
@@ -1154,6 +1152,29 @@ const HeapObjectList = struct {
 
 pub const BigObjectPtrType = cy.NullId - 1;
 
+/// Whether big objects and byte buffers are filled with `undefined` when they are allocated and freed, as
+/// `std.mem.Allocator` does in a safe build. The fill shows a use after free, but ReleaseSafe spent about 2/3 of the time
+/// of a string built with `+=` on it. Debug and trace builds keep it.
+const fill_big = builtin.mode == .debug or cy.Trace;
+/// The alignment of big objects and byte buffers: 8, the alignment of `HeapObject`.
+const big_align = std.mem.Alignment.@"8";
+comptime {
+    std.debug.assert(@alignOf(HeapObject) == big_align.toByteUnits());
+}
+
+/// `alloc.alignedAlloc`, without the fill unless `fill_big`.
+fn allocBig(alloc: std.mem.Allocator, len: usize) ![]align(8) u8 {
+    if (fill_big or len == 0) return alloc.alignedAlloc(u8, big_align, len);
+    const ptr = alloc.rawAlloc(len, big_align, @returnAddress()) orelse return error.OutOfMemory;
+    return @alignCast(ptr[0..len]);
+}
+
+/// Frees what `allocBig` allocated.
+fn freeBig(alloc: std.mem.Allocator, slice: []align(8) u8) void {
+    if (fill_big or slice.len == 0) return alloc.free(slice);
+    alloc.rawFree(slice, big_align, @returnAddress());
+}
+
 pub fn allocBigObject(self: *Heap, type_id: cy.TypeId, size: usize) !*HeapObject {
     // Meta type field, rc field, and a pointer to the pointer object.
     const HeaderSize = 8 + 8;
@@ -1164,7 +1185,7 @@ pub fn allocBigObject(self: *Heap, type_id: cy.TypeId, size: usize) !*HeapObject
     const ptr_obj = try allocBigObjectPtr(self);
 
     // Align with HeapObject so it can be casted.
-    const slice = self.alloc.alignedAlloc(u8, std.mem.Alignment.fromByteUnits(@alignOf(HeapObject)), size + HeaderSize) catch |err| {
+    const slice = allocBig(self.alloc, size + HeaderSize) catch |err| {
         // The slot has no object to point at. If it stayed allocated, the sweep after a panic would follow its pointer.
         self.freePoolObject(ptr_obj);
         return err;
@@ -1181,7 +1202,7 @@ pub fn allocBigObject(self: *Heap, type_id: cy.TypeId, size: usize) !*HeapObject
     log.tracevIf(log_mem, "0 +1 alloc big object: {*} type={} size={} evt={}", .{obj, type_id, size, cy.event_id});
     if (cy.Trace) {
         traceAlloc(self, obj) catch |err| {
-            self.alloc.free(slice);
+            freeBig(self.alloc, slice);
             self.freePoolObject(ptr_obj);
             return err;
         };
@@ -1421,8 +1442,8 @@ pub fn newStringBufferUndef(self: *Heap, nbytes: usize) !*cy.HeapObject {
 /// Allocates a raw byte buffer. Does not have reference counting unlike `RawBuffer`.
 pub fn new_byte_buffer(self: *Heap, size: usize) ![*]align(8) u8 {
     try self.reserve(size);
-    const slice = try self.alloc.alignedAlloc(u8, .@"8", size);
-    errdefer self.alloc.free(slice);
+    const slice = try allocBig(self.alloc, size);
+    errdefer freeBig(self.alloc, slice);
     // @as(*u64, @ptrCast(slice.ptr)).* = size;
     // self.num_ex_buffers += 1;
     // return slice.ptr + 8;
@@ -1440,7 +1461,7 @@ pub fn free_byte_buffer(self: *Heap, opt_ptr: ?[*]align(8) u8) void {
     // self.num_ex_buffers -= 1;
     // self.alloc.free(header[0..8+size]);
     const e = self.buffers.fetchRemove(ptr).?;
-    self.alloc.free(ptr[0..e.value]);
+    freeBig(self.alloc, ptr[0..e.value]);
 }
 
 pub fn allocArrayUndef(heap: *Heap, type_id: cy.TypeId, size: usize) !*cy.HeapObject {

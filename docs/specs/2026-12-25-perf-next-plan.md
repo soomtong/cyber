@@ -482,6 +482,15 @@ ms이고 나머지는 오차 안이다. 계산 벤치 여덟도 오차 안이다
      돈다.
    - "루프가 없다"는 조건으로 쓰지 않는다. `project_mir_opt.md` "비용"에 따르면 루프 없는 함수에서 다시 읽기를 건너뛰자
      `shapes`가 15% 느려졌다. 루프 안에서 불리는 짧은 메서드에 그 패스가 듣기 때문이다.
+   - 결과 (2026-12-27): 하지 않는다. 대부분의 패스가 이미 할 일이 없으면 일찍 끝난다(`scalarize`는 나눌 것이 없으면 첫 훑기
+     뒤, `elideStrCopies`는 `hasStrCopy`, `forwardAddrs`는 `local_addrs`, `dropIdleMarks` · `elideElemRetains`는 후보 훑기,
+     `simplify`는 블록이 둘 미만일 때, 두 번째 `propagate` · `simplify`는 앞 패스가 무언가를 바꿨을 때만). 패스 전후로 몸의
+     지문을 비교해 재 보니 `table_convert`에서 바꾸는 것이 없는 호출에 드는 시간은 `optimize`의 19%(컴파일의 약 5%)였고, 그
+     가운데 `scalarize`의 몫은 뒤 패스가 쓰는 `addressed`를 모으는 일이라 건너뛸 수 없다. 나머지에서 가장 큰
+     `reuseLoads`(실행당 약 0.4 ms)를 "같은 지역 변수 너머의 읽기가 둘 이상"으로 거르게 해 보니 명령 수가 0.2 ~ 0.3% 줄고
+     CPU 시간은 잡음 범위였다. 시간은 무언가를 바꾸는 호출에 든다(`elideStrCopies` 23%, `propagate` 16%, `simplify` 11%,
+     `removeDead` 10%). 프로파일(`table_convert`, 300회)에서 `optimize`는 컴파일의 26%, `genBody`는 28%(`assignRegs` 13%),
+     `_platform_memset`은 3.3%다.
 2. 만들어지는 `@destruct[T]` · `@copy[T]`(`word_count`에서 46개)를 일반 MIR 경로보다 가볍게 만든다. 모양이 정해져 있으므로
    최적화 패스가 필요 없을 수 있다.
 3. 패스가 지역 변수와 블록마다 배열을 다시 잡고 채우는 비용(`memset` 3 ~ 4%)을 줄인다. 함수 크기만큼만 지운다.

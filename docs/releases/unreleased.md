@@ -337,6 +337,9 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
   시작할 때 복사한다. 같은 호출에서 수신자를 `&&`로 빌리며 그 값을 인자로 넘기는 것(`x.absorb(x)`, `fn (&&Rec)
   absorb(o Rec)`)은 'Cannot pass an exclusive borrow of `x` together with another argument that borrows `x`.' 오류다. 전에는
   인자가 복사본이라 통과했다. 인자를 따로 복사해 넘긴다(`y := x; x.absorb(y)`).
+- 지역 변수의 멤버 · 원소나 포인터 뒤의 값(`b.name`, `xs[0]`, `p.name`)을 `sink` 매개변수나 `fn (sink T)` 메서드에
+  넘기면 복사한다. 전에는 복사 없이 넘겨 받은 함수와 원래 자리가 같은 값을 두 번 해제했다. 지역 변수 자체는 전처럼
+  옮겨진다. 멤버를 넘겨 주려면 `move b.name`을 쓴다.
 - `^T`나 함수 값 매개변수에 새 값을 넣거나 옮길 수 있다. 전에는 'TODO: Write to a reference parameter.'와 'Cannot move
   a reference parameter.' 오류였다.
 

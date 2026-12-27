@@ -6314,6 +6314,7 @@ fn (sink Array[]) as_buffer() -> Buffer[T]:
         header: cap,
     }
 ```
+A local passed to a `sink` parameter is moved into it, so the local cannot be used after the call. A member, an element or a value behind a pointer (`b.name`, `xs[0]`, `p.name`) is copied, and the place keeps its value. To give the member away instead, write `move b.name`. A `NoCopy` member of a local moves without `move`; behind a pointer it cannot be copied: 'Cannot copy `Foo`: the type implements `NoCopy`.'
 
 ### Deinitializers.
 When a value is no longer alive, its deinitializer is invoked.

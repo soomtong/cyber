@@ -2085,8 +2085,9 @@ fn resolveRtArg(c: *cy.Chunk, arg: Argument, node: *ast.Node, opt_target: ?sema.
                         try sema_move.noteMovedRef(c, res.data.value_local);
                         try sema_move.noteMove(c, res.data.value_local);
                         c.varStack.items[res.data.value_local].type = .dead;
+                        res.owned = true;
                     }
-                    res.owned = true;
+                    // Another place (`b.name`, `xs[0]`) stays where it is: `ownOrManageArg` copies it.
                     return res;
                 }
                 return res;
@@ -2118,14 +2119,15 @@ fn resolveRtArg(c: *cy.Chunk, arg: Argument, node: *ast.Node, opt_target: ?sema.
                         if (arg.data.receiver.resType == .value_local and isLentParam(c, arg.data.receiver.data.value_local)) {
                             return arg.data.receiver;
                         }
-                        if (arg.data.receiver.resType == .value_local) {
-                            // move owner.
-                            try sema_move.noteMovedRef(c, arg.data.receiver.data.value_local);
-                            try sema_move.noteMove(c, arg.data.receiver.data.value_local);
-                            c.varStack.items[arg.data.receiver.data.value_local].type = .dead;
-                        }
                         var res = arg.data.receiver;
-                        res.owned = true;
+                        if (res.resType == .value_local) {
+                            // move owner.
+                            try sema_move.noteMovedRef(c, res.data.value_local);
+                            try sema_move.noteMove(c, res.data.value_local);
+                            c.varStack.items[res.data.value_local].type = .dead;
+                            res.owned = true;
+                        }
+                        // Another place (`b.in.eat()`) stays where it is: `ownOrManageArg` copies it.
                         return res;
                     }
                 }

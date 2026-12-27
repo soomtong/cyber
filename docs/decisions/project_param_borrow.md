@@ -207,7 +207,8 @@ Lean 4 · Koka처럼 함수마다 매개변수를 소비하는지 보고 +0을 �
   시험: `src/test/memory/struct_param_lent.cy`. 지난 단계의 `str_param_lent.cy`, `fiber_cancel_lent_str.cy`는
   `src/behavior_test.zig`의 목록에 없어 돌지 않았다. 이번에 등록했다.
 - 리뷰가 함께 찾은 기존 결함: 지역 변수나 매개변수의 멤버를 `move` 없이 `sink` 매개변수에 넘기면(`b := a; eats(b.name)`)
-  두 번 해제한다. 이 단계 전부터 있었다.
+  두 번 해제한다. 이 단계 전부터 있었다. 고쳤다: `sink` 인자는 지역 변수 자체일 때만 옮기고, 다른 자리는
+  `ownOrManageArg`가 복사한다(`sema_func.zig`, 시험 `memory/sink_place_copy.cy`).
 
 ## 관련
 

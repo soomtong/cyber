@@ -1,6 +1,6 @@
 # 결정 문서 색인
 
-`docs/decisions/`의 결정 159개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
+`docs/decisions/`의 결정 160개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
 `상태:` 줄이 구현 여부와 사용자 결정을 적는다.
 
 - 표시: [기각] 하지 않기로 함, [미착수] 조사만 함, [검토] 결정 전 검토. 표시가 없으면 결정 · 구현된 것
@@ -123,6 +123,7 @@
 ## 성능
 
 - [startup_compile_cost](project_startup_compile_cost.md) — 시작 · 컴파일 비용 점검 (0.4.3 → 0.5.9 뒤)
+- [lazy_hook_bodies](project_lazy_hook_bodies.md) [검토] — `@` 함수 본문도 닿을 때만 검사하고 생성하기(성능 계획 3단계): `needsBody`의 `@` 규칙을 지우고 IR 없이 찾는 것만 따로 지킨다
 - [bc_inline](project_bc_inline.md) — 바이트코드 생성 단계의 작은 함수 인라인 (1단계: leaf 함수)
 - [bc_register_fields](project_bc_register_fields.md) — 레지스터에 있는 레코드의 필드 접근과 인라인 `&지역` 인자 묶기
 - [array_index_calls](project_array_index_calls.md) — 배열 인덱스 · 순회 · append의 내부 호출 줄이기

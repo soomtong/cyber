@@ -1,0 +1,97 @@
+# `@` 함수 본문도 닿을 때만 검사하고 생성하기 (성능 계획 3단계)
+
+작성일 2026-12-27. 기준 HEAD `a6eb0916`.
+
+상태: [검토] 사용자는 "런타임 지원 함수를 필요할 때만 만드는" 쪽(3단계에서 고른 1번)이 유력하다고 했다. 이 문서는 그
+일이 실행 중 지연 생성이 아니라 `needsBody`의 규칙을 좁히는 일이라는 것을 밝히고, 범위와 위험을 정한다.
+
+## 배경
+
+성능 계획 3단계(`docs/specs/2026-12-25-perf-next-plan.md`)의 목표는 `table_convert`와 `word_count`의 시작 시간을 0.9배로
+줄이는 것이다. 두 커밋(`d7295a5f`, `a6eb0916`)으로 `table_convert`는 약 −10%, `word_count`는 약 −3%다. `word_count`
+13 ms 가운데 5.4 ms가 모든 스크립트가 내는 몫(`print(1)`)이고, 그 가운데 코드 생성이 17%다. `print(1)` 하나에 함수
+141개를 만든다.
+
+## 사실
+
+본문을 닿을 때만 검사하는 장치는 0.5.10에서 들어왔다(`project_startup_compile_cost.md` '한 것'). builtin과 표준 모듈은
+`Chunk.lazy_bodies`이고, IR이 함수를 처음 가리키면 `FuncInfo.reached`를 켜며, `semaReachedFuncs`가 고정점까지 돈다.
+코드 생성은 sema가 본문을 검사한 집합과 같다(`codegen.genAll`이 `c.ir.func_blocks`를 모두 생성). 그래서 141개가
+나오는 까닭은 `compiler.needsBody`가 다음을 언제나 바로 검사하는 데 있다.
+
+| 규칙 | `print(1)`에서 | 근거로 적힌 것 |
+| --- | --- | --- |
+| 이름이 `@`로 시작 | 34개, 그 몸이 IR로 끌고 오는 함수가 더 있다(`Scope.run` 225 명령, `Wyhash.*`, `fiber_cancel` 등) | "런타임이 타입이나 이름으로 찾는다" |
+| 템플릿 인스턴스와 그 메서드(`ownerInstance`) | 약 60개. 대부분 위 `@` 몸이 펼친 것 | 실패한 컴파일이 함께 carry하고 함께 버린다 |
+| trait 구현(`resolveImplFuncs`가 `reached`를 켬) | 약 17개(`AsSpan`의 `.span` 11개 등) | vtable을 컴파일 끝에 모두 채운다(`fillVtables`) |
+
+실제로 IR 없이 찾는 길은 다음뿐이다(조사: `bc_emit.zig`, `core.zig`, `vm.c`).
+
+- vtable: `fillVtables`가 모든 impl의 pc를 즉시 채운다. 셋째 규칙이 이것을 지킨다.
+- 타입으로 찾는 해제 hook: `core.zig`의 `getDeinitObject` · `getTypeDtor`가 `type_.deinit_obj` · `type_.dtor`를 꺼내
+  `genSymMap`에서 pc를 읽는다(`@destructBox`, 캡처 해제). 이 함수들은 `sema.getDtorFunc` · `getDeinitObjFunc`가 펼친
+  템플릿 인스턴스라 둘째 규칙이 지킨다.
+- `bc_emit.zig` 72 ~ 79행은 `getEqFunc(str)`를 부르고 `str_t.dtor`에 intrinsic을 붙인다. core의 바로 검사되는 본문이
+  `@destruct[str]`를 먼저 만든다고 가정한다.
+- VM에는 고정 함수 id 필드가 없다. fiber · scope · 빌림 표시 · `@await_fd` · `@taken_check`는 컴파일러가 만든 IR이
+  `sema_call_ir`로 부르므로 그 기능을 쓰는 코드가 있을 때 IR로 닿는다. `@borrow_mark` 등은 `gen_intrinsic`이라 호출이
+  VM 명령으로 바뀌어 본문은 쓰이지 않는다.
+- 직접 호출 · 함수 값 · 클로저는 `Chunk.relocations`를 `finishAll`이 채운다. 생성되지 않은 함수를 가리키면
+  `ensureFunc`가 둔 `static_pc = undefined`가 그대로 들어가고 검사가 없다.
+
+C API에는 이름으로 스크립트 함수를 찾는 길이 없고, `meta`에도 실행 중 이름으로 함수 값을 얻는 기능이 없다. REPL과
+`persist_main`은 앞 eval의 본문을 뒤 eval이 처음 닿는 경우를 이미 처리한다(`carry_funcs`). LSP와 오류 복구는 모든
+본문을 검사한다(`recover`).
+
+## 실험 (되돌림)
+
+`needsBody`에서 `@` 규칙만 빼고 ReleaseSafe로 잰 시작 시간(두 빌드를 번갈아, hyperfine 10회 × 3):
+
+| 대상 | 함수 수 | CPU 시간 |
+| --- | --- | --- |
+| `print(1)` | 141 → 37 | −23.5% |
+| `use os` + `print(1)` | | −19.1% |
+| `word_count` | 418 → 351 | −6.2% |
+| `fmt` | | −3.7% |
+| `table_convert` | | −3.0% |
+
+인스턴스 규칙까지 빼도 함수 수가 더 줄지 않는다. 인스턴스 대부분을 `@` 몸이 펼치기 때문이다.
+
+같은 변경으로 `task test`: behavior 534 × 4와 cli 43 · 84는 통과했다. 실패는 하나다. `lib_test/compile.zig` "Compiling
+again and again with one VM does not grow its memory."의 `after_40 < base + 64 * 1024`가 깨졌다. 같은 테스트의 "되풀이해도
+늘지 않는다"(`after_40 == total_requested_bytes`)는 통과했으므로, 컴파일마다 쌓이는 것이 아니라 기준점(`base`)이
+작아졌거나 한 번 커지는 버퍼가 64 KiB를 넘은 것으로 보인다. 원인을 가린 뒤 정한다.
+
+## 권하는 것
+
+1. `@` 규칙을 지운다. 대신 IR 없이 찾는 것을 이름으로 따로 지킨다.
+   - 해제 hook(`@destruct[T]` · `@deinitObject[T]`)은 인스턴스 규칙으로 계속 바로 검사된다. 확인만 한다.
+   - `bc_emit.zig` 72 ~ 79행의 가정(`@destruct[str]`이 있다)을 그 자리에서 직접 펼치거나 닿게 해서 없앤다.
+   - `@init` · `@deinit` · `@copy` 같은 메서드 hook을 sema가 IR 없이 쓰는 곳이 있는지 찾는다. 있으면 그 자리에서
+     `reach`를 부른다.
+2. relocation이 생성되지 않은 함수를 가리키면 실패하게 한다. `finishAll`에서 `static_pc`가 채워졌는지 확인한다(Debug
+   assert와 ReleaseSafe 검사 중 비용을 보고 고른다). 규칙을 좁히면 놓친 길이 쓰레기 주소로 뛰는 결함이 되므로, 조용히
+   틀리지 않게 하는 것이 먼저다.
+3. 위 메모리 테스트의 실패 원인을 가린다.
+4. 둘째 규칙(인스턴스)과 셋째 규칙(trait 구현)은 이번에 두지 않는다. 인스턴스는 실패 복구 설계(`semaCarriedFuncs`,
+   `unreachFailed`)에 묶여 있고, 실험에서 더 줄지도 않았다. trait 구현은 vtable을 지연으로 채우거나 trait 관점으로 쓰이는
+   타입만 채우는 설계가 필요하다(약 17개, 다음 후보).
+5. 이번에 하지 않는 것: 실행 중 지연 생성. 청크 버퍼의 고정된 절대 pc, `debug_tables`, spawn 스레드가 실행 중 읽는
+   `genSymMap`과 부딪힌다.
+
+## 확인할 것
+
+- 바이트코드가 달라진다(생성되는 함수가 준다). 대조는 "남은 함수의 명령이 같다"로 한다: `bc_norm.py diff`에서 사라진
+  함수만 있고 바뀐 함수는 없어야 한다.
+- 오류 문구와 trace: `@` 함수의 본문 오류가 이제 그 함수를 쓰는 프로그램에서만 보인다. 표준 모듈과 builtin은 "Every
+  body of the standard modules compiles."와 오류 복구 검사가 지킨다. builtin(core)도 같은 검사를 받는지 확인한다.
+- fiber · scope · spawn · 빌림 표시 · `Object` 박스 해제 · trait 객체를 쓰는 behavior 시험이 모두 통과해야 한다.
+- REPL · `persist_main`에서 앞 eval이 쓰지 않은 `@` 함수를 뒤 eval이 처음 쓰는 경우(`carry_funcs` 경로)를 시험으로 둔다.
+- 실패한 컴파일 뒤 다음 컴파일(`unreachFailed`)에서 `@` 함수의 `reached`가 새지 않는지.
+- 측정: 위 다섯 대상과 계획 목표 3.
+
+## 관련
+
+- `project_startup_compile_cost.md`: 본문을 닿을 때만 검사하는 장치(0.5.10)와 그때 둔 예외
+- `project_precompiled_bytecode.md`: 실행을 넘는 캐시(계획 3단계 6번)
+- `docs/specs/2026-12-25-perf-next-plan.md` 3단계

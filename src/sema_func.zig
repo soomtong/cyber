@@ -1956,6 +1956,15 @@ fn matchOverloadedFunc(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument,
     }
 }
 
+/// An argument of a `sink` param that is a whole local moves into the call. Another place (`b.name`, `xs[0]`) stays
+/// where it is: `ownOrManageArg` copies it. So does a param that the caller lends.
+/// The move is checked as `move x` (`sema_move.semaMove`): not out of a loop, not while a borrow of the local is alive.
+fn sinkLocal(c: *cy.Chunk, arg: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
+    if (arg.resType != .value_local or arg.owned) return arg;
+    if (isLentParam(c, arg.data.value_local)) return arg;
+    return sema_move.semaMove(c, arg, node);
+}
+
 fn isLentParam(c: *cy.Chunk, id: sema.LocalId) bool {
     const local = c.varStack.items[id];
     return local.type == .local and local.inner.local.isParam and local.inner.local.lent;
@@ -2077,19 +2086,7 @@ fn resolveRtArg(c: *cy.Chunk, arg: Argument, node: *ast.Node, opt_target: ?sema.
                     if (try spanArg(c, res, target_t, node)) |span| res = span;
                 }
 
-                if (target.sink) {
-                    if (res.resType == .value_local) {
-                        // A param that the caller lends is copied (`ownOrManageArg`).
-                        if (isLentParam(c, res.data.value_local)) return res;
-                        // move owner.
-                        try sema_move.noteMovedRef(c, res.data.value_local);
-                        try sema_move.noteMove(c, res.data.value_local);
-                        c.varStack.items[res.data.value_local].type = .dead;
-                        res.owned = true;
-                    }
-                    // Another place (`b.name`, `xs[0]`) stays where it is: `ownOrManageArg` copies it.
-                    return res;
-                }
+                if (target.sink) return sinkLocal(c, res, node);
                 return res;
             } else {
                 const res = try c.semaExpr(node, .{
@@ -2116,19 +2113,7 @@ fn resolveRtArg(c: *cy.Chunk, arg: Argument, node: *ast.Node, opt_target: ?sema.
             if (opt_target) |target| {
                 if (target.sink) {
                     if (arg.data.receiver.type.id() == target.get_type().id()) {
-                        if (arg.data.receiver.resType == .value_local and isLentParam(c, arg.data.receiver.data.value_local)) {
-                            return arg.data.receiver;
-                        }
-                        var res = arg.data.receiver;
-                        if (res.resType == .value_local) {
-                            // move owner.
-                            try sema_move.noteMovedRef(c, res.data.value_local);
-                            try sema_move.noteMove(c, res.data.value_local);
-                            c.varStack.items[res.data.value_local].type = .dead;
-                            res.owned = true;
-                        }
-                        // Another place (`b.in.eat()`) stays where it is: `ownOrManageArg` copies it.
-                        return res;
+                        return sinkLocal(c, arg.data.receiver, node);
                     }
                 }
                 const target_t = target.get_type();
@@ -2743,6 +2728,8 @@ fn matchTemplateArg(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, template
         if (overloaded and res.resType != .infer_error and sema_move.ownCopiesNoCopy(c, res)) {
             return incompatArg(arg);
         }
+        // A parameter whose type is inferred (`sink x %T`) or computed (`sink x T`) has no target above.
+        if (param.sink) res = try sinkLocal(c, res, arg.node);
         res = try ownOrManageArg(c, res, param.sink, arg.node);
     }
 

@@ -4742,6 +4742,8 @@ print(f(4))          --> 8
 
 An `fnsym` template argument picks the same way: with `type W[const F fnsym(int) -> int]`, `W[twice]` takes `fn twice(n int) -> int`.
 
+A parameter type of a function type can be `sink`: `fn(sink str) -> int` is the type of `fn eats(sink s str) -> int`. The function owns the argument, while a `fn(str) -> int` borrows it, so the two types are different. Passing `eat` with a `str` parameter to `fn(sink str) -> int` reports 'Expected argument `fn(sink str) -> int`, found `fn(str) -> int`, ...'.
+
 A function name is already a value, so pass the name itself to a function type parameter. Borrowing it is a compile error. `&twice` reports 'Cannot borrow the function `twice`. A function is already a value: `f := twice`.', and `&&twice` reports 'Cannot exclusively borrow the function `twice`. ...'.
 
 Some arguments take their type from the parameter. Such an argument does not match an overload when it cannot be made for the parameter, and the call goes on to the next overload:
@@ -6316,7 +6318,7 @@ fn (sink Array[]) as_buffer() -> Buffer[T]:
         header: cap,
     }
 ```
-A local passed to a `sink` parameter is moved into it, so the local cannot be used after the call. A member, an element or a value behind a pointer (`b.name`, `xs[0]`, `p.name`) is copied, and the place keeps its value. To give the member away instead, write `move b.name`. A `NoCopy` member of a local moves without `move`; behind a pointer it cannot be copied: 'Cannot copy `Foo`: the type implements `NoCopy`.'
+A local passed to a `sink` parameter is moved into it, so the local cannot be used after the call. This holds for a template parameter too (`sink x %T`). The move is checked as a [`move`](#moving): a loop cannot pass a local declared outside it, and a local cannot be passed while a borrow of it is alive ('Cannot move `a` while a borrow of it is alive.'). A member, an element or a value behind a pointer (`b.name`, `xs[0]`, `p.name`) is copied, and the place keeps its value. To give the member away instead, write `move b.name`. A `NoCopy` member of a local moves without `move`; behind a pointer it cannot be copied: 'Cannot copy `Foo`: the type implements `NoCopy`.'
 
 ### Deinitializers.
 When a value is no longer alive, its deinitializer is invoked.

@@ -351,6 +351,17 @@ Python의 0.32배, Lua의 0.70배 시간이다. 컴파일은 0.5.16보다 6 ~ 13
 - 지역 변수의 멤버 · 원소나 포인터 뒤의 값(`b.name`, `xs[0]`, `p.name`)을 `sink` 매개변수나 `fn (sink T)` 메서드에
   넘기면 복사한다. 전에는 복사 없이 넘겨 받은 함수와 원래 자리가 같은 값을 두 번 해제했다. 지역 변수 자체는 전처럼
   옮겨진다. 멤버를 넘겨 주려면 `move b.name`을 쓴다.
+- 템플릿의 `sink` 매개변수(`sink x %T`, 계산된 타입)에 넘긴 지역 변수도 옮겨진다. 전에는 복사되어 호출 뒤에도 쓸 수
+  있었다. 이제 뒤에서 쓰면 '`s` was moved at 4:10. ...' 오류다.
+- 지역 변수를 `sink` 매개변수에 넘기는 것이 `move x`와 같은 검사를 받는다. 전에는 검사 없이 지역 변수를 끝내, 루프 밖
+  지역 변수를 루프 안에서 넘기면 두 번 해제했고, 빌림이 살아 있으면 해제된 값을 읽었고, 한 분기에서만 넘기면 새었다. 이제
+  'Cannot move `u` here: it is declared outside the loop, ...', 'Cannot move `a` while a borrow of it is alive.' 같은
+  오류이고, 한 분기에서 넘기는 것은 다른 분기가 해제한다. `and` · `or`의 오른쪽에서 넘기는 것도 `move`처럼 오류다.
+  해제할 것이 없는 값(`int`, 참조 없는 구조체)도 `sink`로 넘기면 전처럼 옮겨지므로, 루프 밖 지역 변수를 루프 안에서
+  넘기면 이제 같은 오류다. 전에는 통과했다. 값을 복사해 넘기거나(`n2 := n`) 매개변수에서 `sink`를 뺀다.
+  뒤에서 쓰면 나는 오류도 'is no longer alive' 대신 옮긴 자리를 알려 준다('`s` was moved at 4:10. ...').
+- 함수 타입이 `sink`를 지닌다. `fn(sink str) -> int`는 전에는 `fn(str) -> int`가 되어 `sink` 함수를 넘길 수 없었다.
+  이제 `fn eats(sink s str)`를 그 타입에 넘길 수 있고, `fn(str) -> int`와는 다른 타입이다.
 - `^T`나 함수 값 매개변수에 새 값을 넣거나 옮길 수 있다. 전에는 'TODO: Write to a reference parameter.'와 'Cannot move
   a reference parameter.' 오류였다.
 

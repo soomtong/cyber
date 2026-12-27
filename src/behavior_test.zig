@@ -118,6 +118,11 @@ fn test_syntax(run: *Runner) void {
     run.case("memory/struct_param_lent.cy");
     run.case("memory/sink_place_copy.cy");
     run.case("memory/sink_nocopy_ptr_error.cy");
+    run.case("memory/sink_template_fn_type.cy");
+    run.case("memory/sink_template_moved_error.cy");
+    run.case("memory/sink_loop_move_error.cy");
+    run.case("memory/sink_borrow_alive_error.cy");
+    run.case("types/fn_type_sink_mismatch_error.cy");
     run.case("memory/elem_retain_elide.cy");
     run.case("memory/elem_reorder_loop_panic.cy");
     run.case("memory/alias_reorder_local_panic.cy");

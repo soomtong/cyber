@@ -1541,7 +1541,8 @@ pub fn resolveFuncType(c: *cy.Chunk, func_type: *ast.FuncType) !*cy.FuncSig {
         }
         try requireValueType(c, param_t, param_type_what, param.type orelse param.name_type);
 
-        try c.func_param_stack.append(c.alloc, .init(param_t));
+        // `fn(sink str) -> int`: the function owns the argument, so its value has another type than `fn(str) -> int`.
+        try c.func_param_stack.append(c.alloc, .init2(param_t, param.sink_param));
     }
 
     // Get return type. A return type may name a template parameter that is not bound yet (`op fn() -> T` after

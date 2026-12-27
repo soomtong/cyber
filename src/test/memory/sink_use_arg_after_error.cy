@@ -8,7 +8,7 @@ fn foo(sink a int) -> int:
     return a
 
 --cytest: error
---CompileError: `a` is no longer alive in this scope.
+--CompileError: `a` was moved at 4:18. Borrow it with `&a` or clone it to use it here.
 --
 --@MainPath():5:1:
 --a

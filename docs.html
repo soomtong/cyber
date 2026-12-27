@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.16-dev 908-0e5bee4</span>
+    <span class="version">v0.5.16-dev 910-232d2de</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -1998,6 +1998,7 @@ print(currency.name())          --&gt; usd
 print(int(currency))            --&gt; &lt;unique ID&gt;
 </code></pre>
 <p>A symbol does not need a declaration. The same name is the same value everywhere in the program.</p>
+<p>A symbol is a name and not a number, so it does not convert to <code>int</code> by itself: <code>var n int = symbol.usd</code> is the error 'Expected type <code>int</code>, found <code>symbol</code>.' <code>int(currency)</code> gives the ID. The ID can differ from one version of a program to the next, so do not store it.</p>
 <p>Earlier versions wrote a symbol literal as <code>@usd</code>. That is a compile error that names the replacement: 'Undeclared <code>@usd</code>. A symbol literal is written <code>symbol.usd</code>.'</p>
 <h2 id="references"><a class="anchor" href="#references" aria-hidden="true" tabindex="-1">#</a>References</h2>
 <p>A reference type is written <code>^T</code>, where <code>T</code> is the type of the value that the reference points to.
@@ -6309,6 +6310,12 @@ free(s.ptr)
 <p><code>error</code> values can be compared using the <code>==</code> operator:</p>
 <pre><code class="language-cy">if err == error.Oops:
     handle_oops()
+</code></pre>
+<p>An <code>error</code> is not a number and does not convert to <code>int</code> by itself. A function that can fail needs <code>!int</code> (or <code>E!int</code>) as its return type. With a plain <code>int</code> the <code>return</code> is a compile error:</p>
+<pre><code class="language-cy">fn port(s str) -&gt; int:
+    if s == '':
+        return error.Empty      -- error: Expected type `int`, found `error`.
+    return 80
 </code></pre>
 <p>An <code>error</code> value holds only its name, and it does not carry a payload. To return details with a failure, return a struct or a choice type that describes it. You can also fill a value that the caller passes in, as the standard modules do with a <code>Diag</code> (<code>json.parse(s, &amp;&amp;diag)</code>).</p>
 <h3 id="error-set-type"><a class="anchor" href="#error-set-type" aria-hidden="true" tabindex="-1">#</a><code>error</code> set type</h3>

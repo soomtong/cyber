@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.16-dev 914-a3c6fd5</span>
+    <span class="version">v0.5.16-dev 916-acfcaba</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -5908,7 +5908,23 @@ begin:
 <p>A vector of borrows (<code>[2]&amp;int</code>) is a borrow container. Its elements can borrow several locals. The vector keeps all of them borrowed, and it lives only as long as the shortest lived one. It can be iterated, including through a span (<code>for xs[1..] |p|:</code>), and a capture borrows what the vector borrows.</p>
 <p>A copy of a borrow container (<code>r = h</code>) keeps all the owners of <code>h</code> borrowed, and it cannot outlive any of them. This includes the owner of a borrow that was stored in <code>h</code> after <code>h</code> was declared (<code>h.b = &amp;z</code>). A borrow stored through a borrow (<code>pp.* = &amp;z</code>) is checked like one stored in a field.</p>
 <h3 id="sink-parameter"><a class="anchor" href="#sink-parameter" aria-hidden="true" tabindex="-1">#</a><code>sink</code> parameter</h3>
-<p>The <code>sink</code> modifier accepts and consumes a value argument. <em>This is not much different from a <code>move</code> operation, so this feature may be removed.</em></p>
+<p>The <code>sink</code> modifier declares that a function takes ownership of an argument. It transfers ownership as <a href="#moving" title=""><code>move</code></a> does, but another side decides: with <code>move x</code> the caller gives the value away in one call, and with <code>sink</code> the function takes it in every call, so the caller does not write <code>move</code>:</p>
+<pre><code class="language-cy">fn total(xs []int) -&gt; int:
+    return xs.len()
+
+fn eats(sink xs []int) -&gt; int:
+    return xs.len()
+
+a := []int{1, 2, 3}
+print(total(a))         -- `a` is copied and can still be used.
+print(total(move a))    -- The caller gives `a` away.
+
+b := []int{1, 2, 3}
+print(eats(b))          -- `b` is moved without `move`.
+</code></pre>
+<p>Use <code>sink</code> for a function that ends or converts its argument, such as a method that takes the buffer out of its receiver. A function that only stores its argument, such as <code>append</code>, does not need it: take a plain parameter and let the caller write <code>move</code>. To keep a value that is passed to a <code>sink</code> parameter, copy it first (<code>c := b</code>, then <code>eats(c)</code>).</p>
+<p>A <code>str</code>, a <code>^T</code> or another parameter that the caller lends (<a href="#passing-arguments" title="">Passing arguments</a>) is not owned by the function, even when the caller writes <code>move</code>. With <code>sink</code> the function owns it.</p>
+<p>This method gives the buffer of an array away:</p>
 <pre><code class="language-cy">fn (sink Array[]) as_buffer() -&gt; Buffer[T]:
     buf := self.buf
     length := self.length
@@ -5920,6 +5936,32 @@ begin:
         header: cap,
     }
 </code></pre>
+<p>The function owns <code>self</code>, so <code>self</code> would be deinitialized when the function returns. The <code>@deinit</code> of <code>Array</code> frees the buffer, and the returned <code>Buffer</code> would point to freed memory. <code>meta.consume(x)</code> ends the local <code>x</code> without calling the <code>@deinit</code> of its type. The members of <code>x</code> are still deinitialized; those of <code>Array</code> are a raw pointer and numbers, so nothing runs here. The local is checked as if it was <a href="#moving" title="">moved</a>: it cannot be used after that, and it cannot be consumed while a borrow of it is alive.</p>
+<p><code>consume</code> is not implied by <code>sink</code>, because most functions that own an argument should deinitialize it:</p>
+<pre><code class="language-cy">use meta
+
+type Res:
+    id   int
+    name str
+
+fn (&amp;&amp;Res) @deinit():
+    print('deinit %{self.id}')
+
+fn (sink Res) finish() -&gt; int:
+    return self.id        -- `self` is deinitialized here.
+
+fn (sink Res) release() -&gt; str:
+    name := self.name
+    meta.consume(self)    -- `@deinit` is not called. `self.name` is released.
+    return name
+
+a := Res{id: 1, name: 'one'}
+print(a.finish())         --&gt; deinit 1
+                          --&gt; 1
+b := Res{id: 2, name: 'two'}
+print(b.release())        --&gt; two
+</code></pre>
+<p>Call <code>consume</code> only when the function has taken over what the <code>@deinit</code> would release, such as a raw pointer or a handle: nothing else releases it. A member that owns memory needs no care. <code>name := self.name</code> keeps a copy of the <code>str</code>, and <code>consume</code> releases the one in <code>self</code>. A list has a <code>@deinit</code> too: <code>consume</code> of a local <code>[]T</code> itself leaks its buffer and elements, while a list member is released. A value of a type without a <code>@deinit</code> is deinitialized as usual.</p>
 <p>A local passed to a <code>sink</code> parameter is moved into it, so the local cannot be used after the call. This holds for a template parameter too (<code>sink x %T</code>). The move is checked as a <a href="#moving" title=""><code>move</code></a>: a loop cannot pass a local declared outside it, and a local cannot be passed while a borrow of it is alive ('Cannot move <code>a</code> while a borrow of it is alive.'). A member, an element or a value behind a pointer (<code>b.name</code>, <code>xs[0]</code>, <code>p.name</code>) is copied, and the place keeps its value. To give the member away instead, write <code>move b.name</code>. A <code>NoCopy</code> member of a local moves without <code>move</code>; behind a pointer it cannot be copied: 'Cannot copy <code>Foo</code>: the type implements <code>NoCopy</code>.'</p>
 <h3 id="deinitializers"><a class="anchor" href="#deinitializers" aria-hidden="true" tabindex="-1">#</a>Deinitializers</h3>
 <p>When a value is no longer alive, its deinitializer is invoked.

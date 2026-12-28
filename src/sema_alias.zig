@@ -153,6 +153,9 @@ fn readsTwice(c: *cy.Chunk, expr: *ir.Expr) bool {
 fn holdPointer(c: *cy.Chunk, slot: **ir.Expr, lifetime: ?sema.Lifetime, node: *ast.Node) !void {
     const ptr = slot.*;
     if (ptr.code == .local) return;
+    // The pointer is found here, after the operands that the statement held since its place was analyzed (`_val` of
+    // `holdWrittenSlice`): a fiber cancelled in a call of the place destructs them (N-250).
+    try sema_call.semaPlacePads(c, ptr);
     var init = sema.ExprResult.init(ptr, ptr.type);
     if (ptr.type.isManaged()) init = try sema_expr.sema_copy(c, init, node);
     const local = try sema_local.declareHiddenLocal(c, "_ref", ptr.type, init, node);

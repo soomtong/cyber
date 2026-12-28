@@ -36,6 +36,9 @@ fn smk(n int) -> str:
     suspend
     return 'x%{n}y'
 
+fn idx(i int) -> int:
+    return i
+
 fn box() -> Box:
     return Box{w: {It{xs: {'a%{1}', 'b%{2}'}, rs: {mkR(1), mkR(2)}, o: {'o%{1}'}, c: Ch.l({'c%{1}'})}}}
 
@@ -47,7 +50,10 @@ fn elems():
     -- A list in an option and in the payload of a choice.
     b[0].o.?[0] = smk(4)
     b[0].c.!l[0] = smk(5)
-    test.eq('x2y', b.w[0].xs[1])
+    -- A computed index: the place is found after the right side, which a cancel destructs (N-250).
+    b[idx(0)].rs[1] = mkR(6)
+    b[idx(0)].xs[1] = 'q%{1}'
+    test.eq('q1', b.w[0].xs[1])
     test.eq('x5y', b.w[0].c.!l[0])
 
 -- The write through a reference or a global is emitted before its check: the right side is not alive in the pads of the

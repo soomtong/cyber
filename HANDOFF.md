@@ -6,7 +6,7 @@
   2026-12-21 ~ 28의 끝낸 일, 성능 작업, 빌림 마감)
 - 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정: `docs/dev-notes.md`
 - 결정: `docs/decisions/INDEX.md`
-- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-246, 머리에 열린 항목 현황, '빌림의 열린 구멍' 절)
+- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-249, 머리에 열린 항목 현황, '빌림의 열린 구멍' 절)
 
 ## 목표
 
@@ -37,7 +37,10 @@ Homebrew `soomtong/tap/cyber`). 기록은
     `@no_suspend_scope()`, `vm.c`의 `Fiber.no_suspend`. std의 대기는 그 안에서 스레드를 막는다. 이로써 N-238 · N-245와
     N-237의 맵 꼴이 닫혔다. 훅이 있는 원소 타입의 리스트 연산이 ReleaseSafe에서 op당 약 14 ns 느려졌다(가드가
     `append` → `reserve_own` → `move_grow`로 겹친다. 안쪽 메서드를 가드 없는 내부 구현으로 나누면 줄어든다).
-  - 새로 등록: N-239 ~ N-246. 결정은 `docs/decisions/project_alias_exclusivity.md` 끝 절들, 사용자 영향은
+  - N-246(리스트가 `@copy`만 있는 원소를 복제할 때 `@copy`를 부름, 복사는 필요한 만큼만, `core.cy` `PtrSpan.init` ·
+    `init_lit`), N-237(자리를 나중에 찾는 호출의 취소 정리를 그 자리에서 다시 만듦, `sema_call.semaPlacePads` ·
+    `semaOperandPads` · `clonePlace`. 전역 take의 through_call 경로는 N-249 때문에 취소로 실행해 보지 못했다)
+  - 새로 등록: N-239 ~ N-249. 결정은 `docs/decisions/project_alias_exclusivity.md` 끝 절들, 사용자 영향은
     `docs/releases/unreleased.md`에 있다.
 - 일하는 방식(사용자 지시, 2026-12-28): 빌림 표시를 넓히는 고침은 리뷰마다 후속 구멍이 나왔다. 사용자가 "고치는 것보다
   생기는 이슈가 많다"며 중요도와 고치기 난이도로 골라 몇 건씩 착수하고, 한 건마다 멈춰 보고하라고 했다. 서브에이전트를
@@ -171,7 +174,8 @@ Homebrew `soomtong/tap/cyber`). 기록은
 
 바로 시작하려면: 등록부 `docs/study/10-findings-register.md`에서 아래 "다음 할 일" 1 ~ 4의 후보 행을 읽고, 중요도와
 고치기 난이도로 몇 건을 골라 사용자에게 순서를 보인 뒤 착수한다. 비교적 작은 후보는 N-244(N-243과 같은 자리),
-N-193 · N-194, N-197 ~ N-200이다. N-237 · N-238의 남은 꼴은 사용자 결정이 먼저다(아래 "사용자 결정 대기"). 표시 장치를 넓히는 빌림 구멍(N-227, N-239, N-241,
+N-193 · N-194, N-197 ~ N-200이다. N-237 계열로 N-247(사용자 `@index_addr`의 취소 불가) · N-249(전역 위 사용자
+`@index_addr` 대입 panic)가 남았고, N-249를 고치면 전역 take의 through_call 취소 시험을 더한다. 표시 장치를 넓히는 빌림 구멍(N-227, N-239, N-241,
 N-220)은 후속 구멍이 잘 나므로 사용자와 범위를 먼저 정한다.
 
 한 건의 흐름: 재현 → 원인(넓으면 Explore 서브에이전트) → 고침 → `src/test`에 시험(`behavior_test.zig`에 `run.case`
@@ -198,11 +202,12 @@ N-220)은 후속 구멍이 잘 나므로 사용자와 범위를 먼저 정한다
 - N-239(2026-12-28, N-221 작업 중, 전부터 있음): 평범한 데이터 원소의 빌림(`t := &o.*[1][0]`, `[][]int`)은 바깥 버퍼만
   표시해서, 빌림을 거친 안쪽 slice 교체(`p.* = {}`)가 해제한 메모리를 읽는다. 재현은
   `docs/study/repro/n239_plain_elem_buffer_free.cy`.
-- N-237(2026-12-28 조사, 전부터 있음): 맵 꼴은 suspend 금지로 막혔다. 남은 것은 사용자 `@index_addr`가 suspend하는
-  꼴이다(`b[0] = mk(3)`에서 취소하면 새 값이 샌다). 자리를 나중에 찾는 호출의 취소 정리가 호출 IR을 만든 순간의 지역
-  변수로 고정된다(`sema_call.semaCancelPad`, `sema_assign.StorePlace` · `replaceManaged`, `sema_move.takeAddr`).
-  고치려면 사용처마다 정리를 다시 만들거나 정리를 MIR 낮추기에서 만든다. 누수만 있고 메모리 손상은 없다.
-- N-246(리뷰, 전부터 있음): `@copy`만 있는 원소 타입은 리스트 복제에서 `@copy`가 불리지 않는다.
+- N-247 · N-248 · N-249(2026-12-28, N-237 조사, 전부터 있음): 사용자 `@index_addr`를 거친 리스트 원소 대입과 `for`
+  자리에서 suspend하면 취소할 수 없다(N-247, 루프 자리 복제가 취소 정리를 잃는 것으로 추정). `x := b[0] + mk(3)`에서
+  `@index_addr`가 뒤에 돈다(N-248). 전역 위 사용자 `@index_addr` 대입 · 메서드 호출이 suspend 없이 panic한다(N-249).
+  재현은 `docs/study/repro/n247_*` · `n248_*` · `n249_*`.
+- N-246 남은 것(성능): `HashMap.set`이 키를 값으로 넘겨 `Set.add`가 키를 세 번 복사한다. `Slice.@send`는 `@copy`만 있는
+  원소를 바이트로 복사한다.
 - N-232(열림, 전부터 있음): borrow만 담는 옵션 · choice의 payload borrow(`p := &w.?; w = none` for `w ?&int`).
   `sema_assign.staticCaseCheck`가 struct가 아닌 borrow_only 타입을 뺀다. 칸을 가리키는 borrow에 loan을 따로 걸어야
   한다. N-233(열림, 전부터 있음): 지역 `[N]C`의 span과 원소 borrow가 함께 산다(표시 없음). N-229 · N-230 · N-231은

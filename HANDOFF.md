@@ -6,7 +6,7 @@
   2026-12-21 ~ 28의 끝낸 일, 성능 작업, 빌림 마감)
 - 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정: `docs/dev-notes.md`
 - 결정: `docs/decisions/INDEX.md`
-- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-250, 머리에 열린 항목 현황, '빌림의 열린 구멍' 절)
+- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-251, 머리에 열린 항목 현황, '빌림의 열린 구멍' 절)
 
 ## 목표
 
@@ -204,6 +204,8 @@ N-220)은 후속 구멍이 잘 나므로 사용자와 범위를 먼저 정한다
 - N-239(2026-12-28, N-221 작업 중, 전부터 있음): 평범한 데이터 원소의 빌림(`t := &o.*[1][0]`, `[][]int`)은 바깥 버퍼만
   표시해서, 빌림을 거친 안쪽 slice 교체(`p.* = {}`)가 해제한 메모리를 읽는다. 재현은
   `docs/study/repro/n239_plain_elem_buffer_free.cy`.
+- N-251(2026-12-29, N-250 리뷰, 전부터 있음): `@copy` 없이 `@deinit`만 있는 타입을 리스트 리터럴에 넣으면 `@deinit`이 두
+  번 돈다(`core.cy` `init_lit`의 가정). 재현은 `docs/study/repro/n251_*`.
 - N-246 남은 것(성능): `HashMap.set`이 키를 값으로 넘겨 `Set.add`가 키를 세 번 복사한다. `Slice.@send`는 `@copy`만 있는
   원소를 바이트로 복사한다.
 - N-232(열림, 전부터 있음): borrow만 담는 옵션 · choice의 payload borrow(`p := &w.?; w = none` for `w ?&int`).

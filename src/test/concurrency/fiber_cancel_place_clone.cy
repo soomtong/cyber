@@ -81,11 +81,22 @@ fn (scope &HB) @index_addr(i int) -> scope &^H:
 fn take(scope xs &[]R, r R) -> int:
     return xs.len()
 
+type W:
+    a R
+    b R
+    c R
+
 fn args():
     b := HB{w: {^H{rs: {mkR(1)}}}}
     r := mkR(4)
     test.eq(1, take(&b[idx(0)].rs, move r))
     test.eq(1, take(&b[idx(0)].rs, mkR(5)))
+    -- A moved member is alive until the call takes it.
+    w := W{a: mkR(6), b: mkR(7), c: mkR(8)}
+    test.eq(1, take(&b[idx(0)].rs, move w.a))
+    b[0].rs.append(move w.b)
+    v := box()
+    v[0].rs[0] = move w.c
 
 fn loops():
     b := box()

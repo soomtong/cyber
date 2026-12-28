@@ -397,6 +397,9 @@ pub const Chunk = struct {
     /// consumer. The pads of the calls in the operand are older than the locals of that statement, so the next call
     /// that is built builds the pads of its operands again (`sema_call.semaOperandPads`).
     cancel_pads_passed: bool = false,
+    /// The member moves (`move w.a`) by the IR of the moved member. A pad that is built again before the consumer of the
+    /// member runs destructs the member (`sema_call.semaPlacePadsBefore`, N-250).
+    member_moves: std.AutoHashMapUnmanaged(usize, cy.sema_move.MemberMove) = .empty,
     /// Whether a pad is being analyzed. Its own calls (destructors) get no pad.
     cancel_pad_building: bool = false,
     /// The index of the local that is destructed now, and the proc depth it belongs to. Set while the locals of a
@@ -694,6 +697,7 @@ pub const Chunk = struct {
         self.scope_borrows.deinit(self.alloc);
         self.scope_blocks.deinit(self.alloc);
         self.cancel_pads.deinit(self.alloc);
+        self.member_moves.deinit(self.alloc);
         self.varStack.deinit(self.alloc);
 
         self.typeStack.deinit(self.alloc);

@@ -151,13 +151,15 @@ fn readsTwice(c: *cy.Chunk, expr: *ir.Expr) bool {
 /// Evaluates the pointer in `slot` into a hidden local unless it is a local. The local lives for the statement, or
 /// with `lifetime` null to the end of the block.
 fn holdPointer(c: *cy.Chunk, slot: **ir.Expr, lifetime: ?sema.Lifetime, node: *ast.Node) !void {
-    const ptr = slot.*;
-    if (ptr.code == .local) return;
+    if (slot.*.code == .local) return;
     // The pointer is found here, after the operands that the statement held since its place was analyzed (`_val` of
     // `holdWrittenSlice`): a fiber cancelled in a call of the place destructs them (N-250). The arguments of the call
     // that the pointer is held for are evaluated after it (`move r` of `take(&b[i()].rs, move r)`, `markCallArgs`). The
     // pending operands get their locals before it (`sema_local.reserveLocalName`), so they are held first.
     if (c.ir.seq_pending > 0) try sema_move.seqFlush(c);
+    // The flush can hold the pointer itself.
+    const ptr = slot.*;
+    if (ptr.code == .local) return;
     var init = sema.ExprResult.init(ptr, ptr.type);
     if (ptr.type.isManaged()) init = try sema_expr.sema_copy(c, init, node);
     try sema_call.semaPlacePadsBefore(c, ptr, c.alias_pad_consumer);

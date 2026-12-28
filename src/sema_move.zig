@@ -1805,10 +1805,22 @@ fn semaMove2(c: *cy.Chunk, res_: sema.ExprResult, copy_lent: bool, child: *ast.N
         });
     }
     @memset(state_res.value_ptr.*[start..start + c.temp_access_path.state_len], false);
+    try c.member_moves.put(c.alloc, @intFromPtr(res.ir), .{
+        .var_id = c.temp_access_path.var_id,
+        .offset = @intCast(start),
+        .len = @intCast(c.temp_access_path.state_len),
+    });
 
     res.owned = true;
     return res;
 }
+
+/// A member that a move made inactive in the state of its local (`Chunk.member_moves`).
+pub const MemberMove = struct {
+    var_id: sema.LocalId,
+    offset: u32,
+    len: u32,
+};
 
 /// A move made while an overload candidate is matched (`Chunk.move_undo`).
 pub const MoveUndo = struct {

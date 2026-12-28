@@ -1090,9 +1090,13 @@ pub fn semaPlacePads(c: *cy.Chunk, place: *ir.Expr) anyerror!void {
 
     var pp = PlacePads{};
     defer pp.held.deinit(c.alloc);
+    defer pp.members.deinit(c.alloc);
     if (!try pp.scan(c, place)) return;
     if (!pp.has_site) return;
 
+    var members = RevivedMembers{};
+    defer members.restore(c);
+    try members.revive(c, pp.members.items);
     // Each held operand is alive until its consumer.
     for (pp.held.items) |h| c.varStack.items[h.var_id].type = .local;
     defer for (pp.held.items) |h| {
@@ -1109,17 +1113,24 @@ pub fn semaPlacePadsBefore(c: *cy.Chunk, place: *ir.Expr, consumer: ?*ir.Expr) a
 
     var pp = PlacePads{};
     defer pp.held.deinit(c.alloc);
+    defer pp.members.deinit(c.alloc);
     if (!try pp.scan(c, place)) return;
     if (!pp.has_site) return;
+    // The members that the consumer moves (`move w.a`) are alive until it runs.
+    var members = RevivedMembers{};
+    defer members.restore(c);
+    try members.revive(c, pp.members.items);
     if (consumer) |con| {
         var later = PlacePads{};
         defer later.held.deinit(c.alloc);
+        defer later.members.deinit(c.alloc);
         if (try later.scan(c, con)) {
             for (later.held.items) |h| {
                 for (pp.held.items) |p| {
                     if (p.var_id == h.var_id) break;
                 } else try pp.held.append(c.alloc, h);
             }
+            try members.revive(c, later.members.items);
         }
     }
 
@@ -1173,8 +1184,36 @@ pub fn clonePlace(c: *cy.Chunk, expr: *ir.Expr) anyerror!*ir.Expr {
     }
 }
 
+/// The states of moved members (`Chunk.member_moves`) that are made active while the pads are built, and put back after.
+const RevivedMembers = struct {
+    saved: std.ArrayListUnmanaged(struct { state: []bool, offset: u32, old: []bool }) = .empty,
+
+    fn revive(self: *RevivedMembers, c: *cy.Chunk, moves: []const cy.sema_move.MemberMove) !void {
+        for (moves) |m| {
+            const state = c.proc().var_active_struct_fields.get(m.var_id) orelse continue;
+            const range = state[m.offset..][0..m.len];
+            try self.saved.append(c.alloc, .{ .state = state, .offset = m.offset, .old = try c.alloc.dupe(bool, range) });
+            @memset(range, true);
+        }
+    }
+
+    /// In reverse, so that a range saved twice gets its first state.
+    fn restore(self: *RevivedMembers, c: *cy.Chunk) void {
+        var i = self.saved.items.len;
+        while (i > 0) {
+            i -= 1;
+            const m = self.saved.items[i];
+            @memcpy(m.state[m.offset..][0..m.old.len], m.old);
+            c.alloc.free(m.old);
+        }
+        self.saved.deinit(c.alloc);
+    }
+};
+
 const PlacePads = struct {
     held: std.ArrayListUnmanaged(Held) = .empty,
+    /// The member moves in the expression (`Chunk.member_moves`).
+    members: std.ArrayListUnmanaged(cy.sema_move.MemberMove) = .empty,
     /// Whether a call in the place has a pad.
     has_site: bool = false,
 
@@ -1279,6 +1318,9 @@ const PlacePads = struct {
                     if (h.var_id == var_id) return false;
                 }
                 try self.held.append(c.alloc, .{ .var_id = var_id, .type = c.varStack.items[var_id].type });
+            } else if (c.member_moves.get(@intFromPtr(op))) |m| {
+                // A moved member (`move w.a`) is held for its consumer like a local.
+                try self.members.append(c.alloc, m);
             } else if (!try self.scan(c, op)) return false;
         }
         if (c.cancel_pads.contains(@intFromPtr(expr))) self.has_site = true;
@@ -1289,10 +1331,14 @@ const PlacePads = struct {
         var buf: [max_children]*ir.Expr = undefined;
         const ops = children(expr, &buf).?;
         for (ops) |op| {
-            if (heldLocal(c, op) == null) try self.build(c, op);
+            if (heldLocal(c, op) == null and !c.member_moves.contains(@intFromPtr(op))) try self.build(c, op);
         }
         // The consumer takes its operands.
         for (ops) |op| {
+            if (c.member_moves.get(@intFromPtr(op))) |m| {
+                if (c.proc().var_active_struct_fields.get(m.var_id)) |state| @memset(state[m.offset..][0..m.len], false);
+                continue;
+            }
             if (op.code != .local) continue;
             const var_id = c.proc().varStart + op.cast(.local).id;
             for (self.held.items) |h| {

@@ -124,7 +124,7 @@
 
 - [startup_compile_cost](project_startup_compile_cost.md) — 시작 · 컴파일 비용 점검 (0.4.3 → 0.5.9 뒤)
 - [lazy_hook_bodies](project_lazy_hook_bodies.md) — `@` 함수 본문도 닿을 때만 검사하고 생성하기(성능 계획 3단계): `needsBody`의 `@` 규칙을 지우고 IR 없이 찾는 것만 따로 지킨다. trait 구현은 trait 객체를 만들 때 닿게 한다
-- [lazy_codegen](project_lazy_codegen.md) — [검토] 함수 코드를 첫 호출 때 만들기: 인라인을 줄이면 실행이 더 잃어 접고, 형식마다 갈리는 파서처럼 실행이 쓰지 않는 함수의 코드 생성을 미루는 안. 바이트코드 절대 주소와 스레드가 걸림돌
+- [lazy_codegen](project_lazy_codegen.md) — [미착수] 함수 코드를 첫 호출 때 만들기: 인라인을 줄이면 실행이 더 잃어 접고, 형식마다 갈리는 파서처럼 실행이 쓰지 않는 함수의 코드 생성을 미루는 안. 바이트코드 절대 주소와 스레드가 걸림돌
 - [lazy_body_parse](project_lazy_body_parse.md) — 내장 모듈 함수 본문의 파싱도 닿을 때로 미루기: 토큰화는 전부, 들여쓴 본문은 범위만 남기고 닿으면 그 범위만 다시 토큰화해 파싱한다. 오류 복구는 전부 파싱
 - [lazy_instance_bodies](project_lazy_instance_bodies.md) — 템플릿 인스턴스 본문도 닿을 때만 검사하고 생성하기: `needsBody`의 인스턴스 규칙을 지우고 타입으로 찾는 해제 함수와 `str` intrinsic만 따로 지킨다
 - [bc_inline](project_bc_inline.md) — 바이트코드 생성 단계의 작은 함수 인라인 (1단계: leaf 함수)

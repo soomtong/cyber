@@ -295,23 +295,15 @@ borrow 마감은 끝났다. 시험 케이스의 기대값은 `cyber`의 stderr�
 마감 계획은 끝났고 N-58도 닫았다. 열린 구멍은 등록부의 '빌림의 열린 구멍' 절에 있다. 안전 쪽으로는 조건 인자의 안쪽
 분기에서 나는 오탐이 남았다.
 
-## 성능 점검 남은 것
+## 성능 작업 (2026-12-28 끝남)
 
-- [ ] 루프 원소 사본의 `retain` · `release` 지우기(`project_rc_pairs_across_calls.md` "고를 것" 2의 셋째 단계). 앞 단계인
-  N-56 닫기는 2026-12-26에 끝났다(`project_alias_exclusivity.md` '지역 목록의 루프 · 인자 기록'). 값 캡처 루프가 이제
-  원소를 표시하므로 몸체 안에서 옮기지도 저장하지도 않는 원소 사본의 쌍을 지울 수 있다. 표시 때문에 `call/closure`가
-  7% 느려진 것(원소 4개짜리 루프를 10만 번 시작)을 이 단계가 되찾는다.
+`docs/specs/2026-12-25-perf-next-plan.md`의 0 ~ 3단계를 마쳤다. 사용자가 2026-12-28에 할 일은 끝났다고 보았다.
 
-결정은 `docs/decisions/project_startup_compile_cost.md`에 있다. `use os` + `print(1)`이 17.8 → 8.6 ms까지 왔다. 아래의
-컴파일 시간과 `memset` 항목은 `docs/specs/2026-12-25-perf-next-plan.md` 3단계에 들어갔다.
-
-- [ ] core · std의 파싱 캐시, `semaCancelPad` · `ct_inline.evalStmts`
-- [ ] 컴파일 시간. 1 ~ 3단계가 6 ~ 13%(1 ~ 3 ms)를 더했다. 실제 입력의 예제 15개 가운데 7개가 시간의 30% 넘게 컴파일에
-  쓴다. MIR 패스 가운데는 두 번째 `propagate`가 크고(`project_mir_opt.md` "비용"), `get_uniq_ptr_layout`의 비교와
-  해시가 약 5%다.
-- [ ] ReleaseSafe의 큰 할당과 해제에서 `undefined` 채우기(`memset`)를 뺀다(`src/heap.zig`, JIT 계획의 0단계
-  진행 상황 3번).
-- [ ] 벤치에 시작 비용과 `spawn`을 추가한다. `Map` · `json` · `regex` · 파일 · 정렬은 넣었다.
+- 끝난 것: std 기본 연산, 문자열 intrinsic, 참조 계수 쌍(루프 원소 사본 포함, `6deed4ee`), 할 일 없는 패스 건너뛰기,
+  레지스터 배정, `memset`과 큰 객체 채우기 빼기(`019930c1`), builtin 본문 파싱 미루기(`1576f70e`)
+- 하지 않기로 한 것: 파싱 · 바이트코드 캐시(`project_precompiled_bytecode.md`), 인라인 줄이기와 첫 호출 코드 생성
+  (`project_lazy_codegen.md`), JIT 관문 다시 재기(계획 6절 끝)
+- `1576f70e` · `da96ca74`와 이 정리는 아직 push하지 않았다
 
 ## 시도했으나 실패한 / 피할 접근
 

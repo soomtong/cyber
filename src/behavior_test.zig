@@ -517,6 +517,12 @@ fn test_memory(run: *Runner) void {
     run.case("memory/arc_cases.cy");
     run.case("memory/borrow.cy");
     run.case("memory/borrow_index_addr_error.cy");
+    run.case("memory/alias_scope_place_write.cy");
+    run.case("memory/alias_scope_place_write_loop_panic.cy");
+    run.case("memory/alias_scope_place_write_call_panic.cy");
+    run.case("memory/alias_scope_place_write_fiber_panic.cy");
+    run.case("memory/alias_scope_place_write_self_panic.cy");
+    run.case("memory/alias_scope_place_write_rhs_panic.cy");
     run.case("memory/call_with_ref_local.cy");
     run.case("memory/call_with_ref_rvalue.cy");
     run.case("memory/custom_deinit.cy");
@@ -1689,6 +1695,7 @@ fn test_concurrency(run: *Runner) void {
     run.case("concurrency/fiber_cancel_replaced_arg.cy");
     run.case("concurrency/fiber_cancel_lent_str.cy");
     run.case("concurrency/fiber_cancel_place_late.cy");
+    run.case("concurrency/fiber_cancel_place_global.cy");
     run.case("concurrency/fiber_cancel_deinit_suspend.cy");
     run.case("concurrency/fiber_cancel_deinit_panic.cy");
     run.case("concurrency/fiber_cancel_deinit_panic_vm.cy");

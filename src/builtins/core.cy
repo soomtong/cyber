@@ -8000,6 +8000,8 @@ fn @call(func funcptr_t[%Sig], args &FnTuple[Sig]) -> Sig.ret()
 #[bind] fn @borrow_group(first int) -> int
 -- Pushes a copy of the marks of `id`, a mark or a group, for a local that copies the borrow.
 #[bind] fn @borrow_dup(id int)
+-- A check of a write passes the mark `id` while `on` is set: the write goes through the borrow that the mark is for.
+#[bind] fn @borrow_own(id int, on bool)
 #[bind] fn @dyn_size(obj int) -> int
 #[bind] fn @borrow_check(addr int, size int, what str)
 #[bind] fn @borrow_overlap(addr int, size int, addr2 int, size2 int, ex str, other str)

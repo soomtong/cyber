@@ -1158,6 +1158,7 @@ beginSwitch:
             m->ex = false;
             m->local = (flags & 2) != 0;
             m->entry = (flags & 4) != 0;
+            m->own = false;
             stack[pc[1]] = BITCAST(u64, id);
             pc += 9;
             NEXT();
@@ -1188,6 +1189,7 @@ beginSwitch:
             m->ex = false;
             m->local = false;
             m->entry = false;
+            m->own = false;
             stack[pc[1]] = BITCAST(u64, id);
             pc += 7;
             NEXT();

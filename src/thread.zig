@@ -460,6 +460,9 @@ pub const BorrowMark = extern struct {
     local: bool,
     /// Holds only while a map of the thread looks for an entry (`core.zig` `mapScans`).
     entry: bool = false,
+    /// Set while the statement that made the mark checks a write through the borrow that the mark is for
+    /// (`core.zig` `borrow_own`). The check passes the mark.
+    own: bool = false,
 
     pub fn what(self: *const BorrowMark) []const u8 {
         return self.what_ptr[0..self.what_len];

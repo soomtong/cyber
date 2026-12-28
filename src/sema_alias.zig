@@ -631,7 +631,9 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             try markArg(c, .{ .place = place, .ex = ex, .node = node }, node, key, i == scope_idx);
             if (!ex and !from_ptr and (try sliceOfPlace(c, place)) != null) try slice_args.append(c.alloc, .{ .place = place, .node = node, .idx = i });
         } else {
-            try checkWrite(c, place, node);
+            // The builtin runs with its other arguments after the check, so only the marks on the way to the place
+            // are passed (`OwnMarks`).
+            try checkWriteAfter(c, place, node, c.alias_created.items.len);
         }
     }
     for (slice_args.items) |a| try markArgSlices(c, args[0..a.idx], a.place, a.node, key);
@@ -2552,9 +2554,9 @@ pub fn endCallMarks(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !sema.E
     c.call_marks.items.len = start;
 
     if (res.resType != .value) return res;
-    if (res.type.info.borrow_only or (res.type.isPointer() and !res.type.isRefPointer())) return res;
+    if (res.type.info.borrow_only or (res.type.isPointer() and !res.type.isRefPointer())) return noteScopeMarks(c, res, key, ids.items);
     switch (res.type.kind()) {
-        .borrow, .ex_borrow, .borrow_trait => return res,
+        .borrow, .ex_borrow, .borrow_trait => return noteScopeMarks(c, res, key, ids.items),
         else => {},
     }
     if (res.type.id() == bt.Never) return res;
@@ -2587,6 +2589,102 @@ pub fn endCallMarks(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !sema.E
     }
     return out;
 }
+
+/// Records the marks `ids` of the call with the argument array `key`, which hold until the statement ends because the
+/// call returned a borrow (`Chunk.alias_scope_marks`).
+fn noteScopeMarks(c: *cy.Chunk, res: sema.ExprResult, key: usize, ids: []const sema.LocalId) !sema.ExprResult {
+    for (ids) |id| {
+        if (id == cy.NullId) continue;
+        try c.alias_scope_marks.append(c.alloc, .{ .key = key, .id = id });
+    }
+    return res;
+}
+
+/// The marks of the statement that the checks of a write pass at runtime (`core.zig` `borrow_own`), from `begin` to
+/// `end`. Nothing of the program runs in between.
+///
+/// The statement holds a mark for each `scope` call that returned a borrow, until it ends (`endCallMarks`). A write
+/// that the statement makes after such a call would meet these marks, though no call or loop up the stack borrows the
+/// place (N-249):
+/// - The place of the write is reached through such calls (`GB[0] = v` with an `@index_addr` of the program marks `GB`,
+///   `p.b[k].s = v` marks `p.b`, `first(&G).* = v` marks `G`). The write is the use of the borrows that they returned.
+/// - With `all`, the write is the last step of an assignment. The right side was evaluated into a value that owns its
+///   memory, so every borrow that a `scope` call of the statement returned was used up (`GB[0] = GB[1]`,
+///   `q.b[0].s += 'z'`, which reads the place first).
+/// Without `all`, a call still runs with its arguments after the check (`sema_move.finishGlobalTake`, a builtin that
+/// gets the place exclusively), and only the marks of the calls on the way to the place are passed.
+///
+/// The checks still meet every other mark: a call or a loop up the stack, a local, another fiber. The marks stay in
+/// place, so a change of the place by the code that the statement runs (the right side, the `@index_addr` itself) still
+/// panics there.
+const OwnMarks = struct {
+    ids: std.ArrayListUnmanaged(sema.LocalId) = .empty,
+
+    fn begin(c: *cy.Chunk, place: *ir.Expr, all: bool, node: *ast.Node) !OwnMarks {
+        var self: OwnMarks = .{};
+        errdefer self.ids.deinit(c.alloc);
+        const marks = c.alias_scope_marks.items[@min(c.alias_stmt_scope_marks, c.alias_scope_marks.items.len)..];
+        if (marks.len == 0) return self;
+        if (all) {
+            for (marks) |m| try self.add(c, m.id);
+        } else {
+            var cur = place;
+            // The loop ends: each step goes into a part of the expression.
+            while (true) {
+                switch (cur.code) {
+                    .field => cur = cur.cast(.field).rec,
+                    .deref => cur = cur.cast(.deref).expr,
+                    .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+                    .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+                    .address_of => cur = cur.cast(.address_of).expr,
+                    .bitcast => cur = cur.cast(.bitcast).expr,
+                    .local => cur = tempSrc(c, cur) orelse break,
+                    .call => {
+                        const call = cur.cast(.call);
+                        const key = @intFromPtr(call.args);
+                        for (marks) |m| {
+                            if (m.key == key) try self.add(c, m.id);
+                        }
+                        // The result borrows the `scope` argument, or the receiver of a builtin access.
+                        var idx: usize = call.func.sig.scope_param_idx;
+                        if (idx == cy.NullU8) idx = 0;
+                        if (idx >= call.numArgs) break;
+                        cur = call.args[idx];
+                    },
+                    else => break,
+                }
+            }
+        }
+        if (self.ids.items.len == 0) return self;
+        // The operands that wait run code of the program. They are evaluated before the marks are passed.
+        if (c.ir.seq_pending > 0) try cy.sema_move.seqFlush(c);
+        try self.emit(c, true, node);
+        return self;
+    }
+
+    fn add(self: *OwnMarks, c: *cy.Chunk, id: sema.LocalId) !void {
+        // A local that a probe of an overload declared is gone (`checkAmbiguousCall`).
+        if (id >= c.varStack.items.len or c.varStack.items[id].type != .local) return;
+        if (c.varStack.items[id].decl_t != c.sema.borrow_mark_fn.sig.ret) return;
+        if (std.mem.indexOfScalar(sema.LocalId, self.ids.items, id) != null) return;
+        try self.ids.append(c.alloc, id);
+    }
+
+    fn end(self: *OwnMarks, c: *cy.Chunk, node: *ast.Node) !void {
+        defer self.ids.deinit(c.alloc);
+        try self.emit(c, false, node);
+    }
+
+    fn emit(self: *OwnMarks, c: *cy.Chunk, on: bool, node: *ast.Node) !void {
+        for (self.ids.items) |id| {
+            const args = try c.ir.allocArray(*ir.Expr, 2);
+            args[0] = try markIdOf(c, c.varStack.items[id].inner.local.id, node);
+            args[1] = (if (on) try sema_lit.semaTrue(c, node) else try sema_lit.semaFalse(c, node)).ir;
+            const call = try sema_call.sema_call_ir(c, c.sema.borrow_own_fn, args, node);
+            _ = try c.ir.pushStmt(.discard, node, .{ .expr = call.ir });
+        }
+    }
+};
 
 /// Whether a call of `callee` can run code of the program. Like `sema_move.mayRunScript`, and a function value or a
 /// trait object argument can be called back. A call that suspends a fiber or resumes one runs code of the program
@@ -3814,6 +3912,7 @@ pub const StmtMark = struct {
     local_writes: usize,
     borrow_roots: usize,
     kept_temps: usize,
+    scope_marks: usize,
 };
 
 /// A branch value that borrows a place of a global itself (`Chunk.alias_global_created`).
@@ -3834,6 +3933,7 @@ pub fn stmtMark(c: *cy.Chunk) StmtMark {
         .local_writes = c.ir.local_writes.items.len,
         .borrow_roots = c.ir.borrow_roots.items.len,
         .kept_temps = c.alias_kept_temps.items.len,
+        .scope_marks = c.alias_scope_marks.items.len,
     };
 }
 
@@ -3842,6 +3942,7 @@ pub fn resetStmt(c: *cy.Chunk, m: StmtMark) void {
     c.alias_slot_requests.clearRetainingCapacity();
     c.alias_pending.items.len = @min(c.alias_pending.items.len, m.pending);
     c.alias_created.items.len = @min(c.alias_created.items.len, m.created);
+    c.alias_scope_marks.items.len = @min(c.alias_scope_marks.items.len, m.scope_marks);
     c.alias_ptr_subst.items.len = @min(c.alias_ptr_subst.items.len, m.subst);
     c.alias_temp_src.items.len = @min(c.alias_temp_src.items.len, m.temp_src);
     c.alias_branch_srcs.items.len = @min(c.alias_branch_srcs.items.len, m.branch_srcs);
@@ -4908,13 +5009,27 @@ fn checkHoldOutlives(c: *cy.Chunk, p: AliasPending, made: []const sema.LocalId) 
 /// another case (`none`) takes away the payload that a borrow can point to (`Type.isBorrowMarked`). Any other value is
 /// not checked.
 pub fn checkWrite(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
-    return checkWriteAfter(c, place, node, c.alias_created.items.len);
+    return checkWriteOwn(c, place, node, c.alias_created.items.len, true);
 }
 
 /// `checkWrite` for a write that comes after the first `created` borrows of the statement (`Chunk.alias_created`). The
 /// write counts as a later change only for those. The borrows after them are the arguments of a call that takes its
 /// receiver out (`sema_move.finishGlobalTake`), which uses them while it runs.
 pub fn checkWriteAfter(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, created: usize) !void {
+    return checkWriteOwn(c, place, node, created, false);
+}
+
+/// `checkWriteAfter` that passes the marks that the statement itself holds for its `scope` calls (`OwnMarks`). `all`:
+/// the write is the last step of an assignment.
+fn checkWriteOwn(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, created: usize, all: bool) !void {
+    if (!place.type.isBorrowMarked()) return;
+    var own = try OwnMarks.begin(c, place, all, node);
+    errdefer own.ids.deinit(c.alloc);
+    try checkWriteAfter2(c, place, node, created);
+    try own.end(c, node);
+}
+
+fn checkWriteAfter2(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, created: usize) !void {
     // A zero union option (`?fn() -> int`) can be borrowed past its unwrap (`&m.cb.?`). Assigning `none` would leave
     // the borrow pointing at nothing. A write of another case would leave a borrow into the payload (`switch xs[0]: case .f |&x|`) at a payload of
     // another type (N-229).
@@ -5456,6 +5571,16 @@ pub fn holdWrittenSlice(c: *cy.Chunk, rec: *sema.ExprResult, left: *ast.IndexExp
     c.varStack.items[local.id].lifetime = .initTemp();
     rec.* = try sema_expr.semaLocal(c, local.id, node);
     return null;
+}
+
+/// `checkSliceIndexWrite` for the element that an assignment replaces (`xs[i] = v`), which passes the marks that the
+/// statement itself holds for its `scope` calls (`OwnMarks`).
+pub fn checkSliceIndexAssign(c: *cy.Chunk, slice: *ir.Expr, index: ?*ir.Expr, node: *ast.Node) !void {
+    if (!isManagedSlice(c, slice.type)) return;
+    var own = try OwnMarks.begin(c, slice, true, node);
+    errdefer own.ids.deinit(c.alloc);
+    try checkSliceIndexWrite(c, slice, index, node);
+    try own.end(c, node);
 }
 
 /// `checkSliceWrite` for a write to the element `index` of the slice, when that index can be read twice. A mark can be of

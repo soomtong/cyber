@@ -118,6 +118,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@borrow_next",   zErrFunc(borrow_next)},
     .{"@borrow_group",  zErrFunc(borrow_group)},
     .{"@borrow_dup",    zErrFunc(borrow_dup)},
+    .{"@borrow_own",    zErrFunc(borrow_own)},
     .{"@dyn_size",      zErrFunc(dyn_size)},
     .{"@borrow_check",  zErrFunc(borrow_check)},
     .{"@borrow_check_reorder", zErrFunc(borrow_check_reorder)},
@@ -1584,7 +1585,29 @@ pub fn borrow_dup(t: *cy.Thread) anyerror!C.Ret {
         m.id = t.c.next_mark;
         t.c.next_mark += 1;
         m.local = true;
+        m.own = false;
         try t.pushBorrowMark(m);
+    }
+    return C.RetOk;
+}
+
+/// Sets or clears `BorrowMark.own` of the mark `id`. The statement that made the mark for a `scope` call sets it around
+/// the check of a write through the borrow that the call returned (`sema_alias.checkWriteAfter`). The write is the use
+/// of that borrow, so the check passes the mark, and still meets the marks of the calls and loops up the stack and of
+/// the other fibers. Nothing of the program runs between the two calls.
+pub fn borrow_own(t: *cy.Thread) anyerror!C.Ret {
+    _ = t.ret(void);
+    const id = t.param(i64);
+    const on = t.param(bool);
+    if (id == 0) return C.RetOk;
+    const marks = t.borrowMarks();
+    var i = marks.len;
+    while (i > 0) {
+        i -= 1;
+        if (marks[i].id == id) {
+            marks[i].own = on;
+            break;
+        }
     }
     return C.RetOk;
 }
@@ -1708,9 +1731,12 @@ fn borrowCheck2(t: *cy.Thread, addr: usize, size: usize, what_: []const u8, with
     const what = if (case_change) what_[1..] else what_;
     const why = if (case_change) "to the payload of another case" else "to freed memory";
     for (t.borrowMarks()) |m| {
+        if (m.own) continue;
         if (!borrowOverlap(m, addr, size)) continue;
         if (within_ok and m.addr <= addr and addr + size <= m.addr + m.size) continue;
         if (m.entry and !mapScans(t)) continue;
+        // The statement does not get to clear the marks that it passed (`borrow_own`).
+        for (t.borrowMarks()) |*o| o.own = false;
         const m_what = m.what();
         if (m.local) {
             if (std.mem.eql(u8, what, m_what)) {

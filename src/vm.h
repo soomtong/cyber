@@ -882,6 +882,7 @@ typedef struct BorrowMark {
     bool ex;
     bool local;
     bool entry;
+    bool own;
 } BorrowMark;
 
 typedef struct Thread {

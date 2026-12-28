@@ -84,6 +84,10 @@
 
 ## 그 밖의 고침
 
+- 전역에 사용자 `scope` 호출로 쓰면(`GB[0] = 'x'`, `GL[k].append(v)`, `first(&GB).* = v`, `^Box`의 `p[0] = v`)
+  suspend 없이도 'Cannot change `GB[0]` while a call or a loop up the stack borrows `GB` ...'로 panic하던 것을
+  고쳤다(N-249). 문장의 쓰기 검사가 그 문장 자신의 빌림 표시에 걸렸다. 스택 위의 루프 · 호출이나 다른 fiber가
+  빌린 동안의 쓰기는 여전히 panic한다.
 - 사용자 `@index_addr`가 `suspend`한 동안 fiber를 취소하면 대입할 값(`b[0] = mk(3)`, `b[0].s += 'x'`)이나 문장의 임시값이
   새던 것을 고쳤다(N-237). 취소 정리가 자리를 실제로 찾는 순간의 지역 변수로 다시 만들어진다.
 - `@deinit` 없이 `@copy`만 있는 원소 타입은 리스트를 복제할 때(`clone`, `+`, 공유 버퍼에 `append`) `@copy`가 불리지 않던

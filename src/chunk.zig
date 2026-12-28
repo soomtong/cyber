@@ -227,6 +227,11 @@ pub const Chunk = struct {
     mark_unchecked: bool = false,
     /// The hidden locals of the marks of the call that is being analyzed (`sema_alias.endCallMarks`).
     call_marks: std.ArrayList(cy.sema_alias.CallMark) = .empty,
+    /// The marks of the `scope` calls of the statement that returned a borrow. They hold until the statement ends
+    /// (`sema_alias.endCallMarks`), and a write through such a borrow passes them (`sema_alias.checkWriteAfter`).
+    alias_scope_marks: std.ArrayList(cy.sema_alias.CallMark) = .empty,
+    /// The length of `alias_scope_marks` when the statement that is being analyzed started.
+    alias_stmt_scope_marks: usize = 0,
     /// The marks of places behind a reference that a local keeps a borrow of (`r := &a.*[0]`). A mark lasts until no
     /// local borrows its owner (`sema_alias.endFreeHolds`).
     alias_holds: std.ArrayList(cy.sema_alias.AliasHold) = .empty,
@@ -659,6 +664,7 @@ pub const Chunk = struct {
         self.call_arg_borrows.deinit(self.alloc);
         self.slot_undo.deinit(self.alloc);
         self.call_marks.deinit(self.alloc);
+        self.alias_scope_marks.deinit(self.alloc);
         self.alias_holds.deinit(self.alloc);
         self.alias_pending.deinit(self.alloc);
         self.alias_kept_temps.deinit(self.alloc);

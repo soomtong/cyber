@@ -84,8 +84,8 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
                     // Copies of a slice share its elements (N-61).
                     const index = if (params.len == 3) res.ir.cast(.call).args[1] else null;
                     if (rec.type.getRefLikeChild()) |child_t| {
-                        try cy.sema_alias.checkSliceIndexWrite(c, try c.ir.newExpr(.deref, child_t, node, .{ .expr = rec.ir }), index, node);
-                    } else try cy.sema_alias.checkSliceIndexWrite(c, rec.ir, index, node);
+                        try cy.sema_alias.checkSliceIndexAssign(c, try c.ir.newExpr(.deref, child_t, node, .{ .expr = rec.ir }), index, node);
+                    } else try cy.sema_alias.checkSliceIndexAssign(c, rec.ir, index, node);
                     if (rec.type.isRefPointer()) {
                         const target_t = rec.type.cast(.pointer).child_t;
                         try cy.sema_alias.checkWrite(c, try c.ir.newExpr(.deref, target_t, node, .{ .expr = rec.ir }), node);

@@ -84,6 +84,9 @@
 
 ## 그 밖의 고침
 
+- 사용자 `@index_addr`를 거친 리스트 원소 대입(`b[0].xs[0] = v`)이나 루프(`for b[0].xs |e|:`)에서 그 `@index_addr` 안에
+  suspend한 fiber를 `cancel()`이 false로 거절하고, Fiber가 사라질 때 'The fiber is still in progress.'로 panic하던 것을
+  고쳤다(N-247).
 - 전역에 사용자 `scope` 호출로 쓰면(`GB[0] = 'x'`, `GL[k].append(v)`, `first(&GB).* = v`, `^Box`의 `p[0] = v`)
   suspend 없이도 'Cannot change `GB[0]` while a call or a loop up the stack borrows `GB` ...'로 panic하던 것을
   고쳤다(N-249). 문장의 쓰기 검사가 그 문장 자신의 빌림 표시에 걸렸다. 스택 위의 루프 · 호출이나 다른 fiber가

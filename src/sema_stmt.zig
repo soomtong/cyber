@@ -369,6 +369,9 @@ pub fn semaStmt(c: *cy.Chunk, node: *ast.Node) !void {
     const saved_own = c.alias_own;
     c.alias_own = &.{};
     defer c.alias_own = saved_own;
+    const saved_consumer = c.alias_pad_consumer;
+    c.alias_pad_consumer = null;
+    defer c.alias_pad_consumer = saved_consumer;
     const mark = cy.sema_alias.stmtMark(c);
     errdefer cy.sema_alias.resetStmt(c, mark);
     try cy.sema_alias.checkHeadHolds(c, mark);
@@ -690,6 +693,10 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                     cy.sema_alias.deepIterable(c, iterable_init.ir)
                 else
                     iterable_expr.ir.code == .address_of and cy.sema_alias.deepIterable(c, iterable_expr.ir);
+                // The marks of the loop were declared since the calls of the iterable were analyzed, and the iterable is
+                // evaluated after them. A fiber cancelled in such a call (an `@index_addr` of the program) ends the marks
+                // before it destructs what they mark (N-247).
+                try cy.sema_call.semaPlacePads(c, iterable_expr.ir);
                 const iterable_v = try sema_local.declareHiddenLocal(c, "_iterable", iterable_expr.type, iterable_expr, iterable_n);
                 if (!branch_iter) try cy.sema_alias.markLoopCalls(c, iter_ir, true);
                 try cy.sema_alias.markLiteralBorrows(c, iter_ir, true);

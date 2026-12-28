@@ -5251,10 +5251,14 @@ fn sliceBufferArgs(c: *cy.Chunk, slice: *ir.Expr, unsubst: bool, node: *ast.Node
     // A path that reads a pointer or an element below a payload keeps the check of the case: for another case it would
     // follow any bytes (`g.c.!w.q.rows`, whose write is checked before the program reads the path).
     const unchecked = uncheckedSafe(slice);
-    const ptr_rec = try maybeUnchecked(c, try cloneSlicePath(c, slice, unsubst), unchecked);
+    const ptr_path = try cloneSlicePath(c, slice, unsubst);
+    try sema_call.semaPlacePadsBefore(c, ptr_path, c.alias_pad_consumer);
+    const ptr_rec = try maybeUnchecked(c, ptr_path, unchecked);
     const ptr = try c.ir.newExpr(.field, fields[ptr_idx].type, node, .{ .rec = ptr_rec, .idx = ptr_idx });
     var addr = (try sema_expr.sema_bitcast_nocheck(c, sema.ExprResult.init2(ptr), c.sema.i64_t, node)).ir;
-    const len_rec = try maybeUnchecked(c, try cloneSlicePath(c, slice, unsubst), unchecked);
+    const len_path = try cloneSlicePath(c, slice, unsubst);
+    try sema_call.semaPlacePadsBefore(c, len_path, c.alias_pad_consumer);
+    const len_rec = try maybeUnchecked(c, len_path, unchecked);
     const len = try c.ir.newExpr(.field, fields[len_idx].type, node, .{ .rec = len_rec, .idx = len_idx });
     const elem_size = try sema_lit.semaConst(c, @max(elem_t.size(), 1), c.sema.i64_t, node);
     var size = try c.ir.newExpr(.mul, c.sema.i64_t, node, .{ .left = len, .right = elem_size.ir });
@@ -5456,7 +5460,12 @@ fn cloneSlicePath(c: *cy.Chunk, expr: *ir.Expr, unsubst: bool) anyerror!*ir.Expr
                 .call => try cloneCopiedKey(c, idx),
                 else => try c.ir.newExpr(.local, idx.type, idx.node, .{ .id = idx.cast(.local).id }),
             };
-            return c.ir.newExpr(.call, expr.type, node, .{ .func = call.func, .numArgs = 2, .args = args.ptr });
+            const new = try c.ir.newExpr(.call, expr.type, node, .{ .func = call.func, .numArgs = 2, .args = args.ptr });
+            // The copy is another call site: a fiber that suspends in it (an `@index_addr` of the program) can be
+            // cancelled there, with the pad of the call it copies (N-247). The caller builds the pads again where the
+            // copy runs (`sema_call.semaPlacePads`).
+            if (c.cancel_pads.get(@intFromPtr(expr))) |pad| try c.cancel_pads.put(c.alloc, @intFromPtr(new), pad);
+            return new;
         },
         .field => {
             var data = expr.cast(.field).*;

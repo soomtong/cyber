@@ -1698,6 +1698,7 @@ fn test_concurrency(run: *Runner) void {
     run.case("concurrency/fiber_cancel_place_late.cy");
     run.case("concurrency/fiber_cancel_place_global.cy");
     run.case("concurrency/global_refind_suspend_panic.cy");
+    run.case("concurrency/fiber_cancel_place_clone.cy");
     run.case("concurrency/fiber_cancel_deinit_suspend.cy");
     run.case("concurrency/fiber_cancel_deinit_panic.cy");
     run.case("concurrency/fiber_cancel_deinit_panic_vm.cy");

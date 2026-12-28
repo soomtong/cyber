@@ -1,0 +1,74 @@
+-- A fiber that suspends in an `@index_addr` of the program can be cancelled where the statement finds the place again:
+-- the check of a list element that an assignment replaces (`b[0].xs[0] = v`), and the iterable of a loop, which is
+-- found after the mark of the loop. The cancel ends the marks and releases every local once (N-247).
+use test
+
+global live int = 0
+
+type R:
+    n int
+fn (&R) @deinit():
+    live -= 1
+fn (&R) @copy() -> R:
+    live += 1
+    return R{n: self.n}
+fn mkR(n int) -> R:
+    live += 1
+    return R{n: n}
+
+type It:
+    xs []str
+    rs []R
+
+type Box:
+    w [1]It
+fn (scope &Box) @index_addr(i int) -> scope &It:
+    suspend
+    return &self.w[0]
+
+fn smk(n int) -> str:
+    suspend
+    return 'x%{n}y'
+
+fn box() -> Box:
+    return Box{w: {It{xs: {'a%{1}', 'b%{2}'}, rs: {mkR(1), mkR(2)}}}}
+
+fn elems():
+    b := box()
+    b[0].xs[0] = 'x%{1}'
+    b[0].xs[1] = smk(2)
+    b[0].rs[0] = mkR(3)
+    test.eq('x2y', b.w[0].xs[1])
+
+fn loops():
+    b := box()
+    for b[0].xs |s|:
+        x := s + smk(1)
+    for b[0].rs |&r|:
+        r.n += 1
+    n := 0
+    for b[1].xs |s|:
+        n += s.len()
+    test.eq(4, n)
+
+fn work(n int):
+    switch n:
+        case 0: elems()
+        else: loops()
+
+-- Cancels each function at each of its suspends.
+for 0..2 |n|:
+    done := false
+    steps := 0
+    while !done:
+        f := fiber work(n)
+        for 0..steps + 1:
+            if f.status() != .done: _ = f.resume()
+        if f.status() == .done:
+            done = true
+        else:
+            test.eq(true, f.cancel())
+        test.eq(0, live)
+        steps += 1
+
+--cytest: pass

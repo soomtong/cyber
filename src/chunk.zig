@@ -231,6 +231,10 @@ pub const Chunk = struct {
     /// (`sema_alias.endCallMarks`), and a write through such a borrow passes them (`sema_alias.checkWriteAfter`).
     /// The marks that the runtime checks of the write that is being analyzed pass (`sema_alias.OwnMarks`). Each check
     /// passes them only while it runs (`sema_alias.pushCheck`).
+    /// The consumer of the write whose checks are being analyzed (`@set_index` with its operands). The calls that
+    /// the checks copy run before it, so the operands that it holds are alive in their cancel pads
+    /// (`sema_call.semaPlacePadsBefore`, N-247).
+    alias_pad_consumer: ?*cy.ir.Expr = null,
     alias_own: []const cy.sema.LocalId = &.{},
     alias_scope_marks: std.ArrayList(cy.sema_alias.CallMark) = .empty,
     /// The length of `alias_scope_marks` when the statement that is being analyzed started.

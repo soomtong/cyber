@@ -1101,6 +1101,35 @@ pub fn semaPlacePads(c: *cy.Chunk, place: *ir.Expr) anyerror!void {
     try pp.build(c, place);
 }
 
+/// `semaPlacePads` for a copy of a place that runs before `consumer`, which is not part of it (the check of a write,
+/// `sema_alias.sliceBufferArgs`). The operands that `consumer` holds are alive in the pads of the copy (N-247).
+pub fn semaPlacePadsBefore(c: *cy.Chunk, place: *ir.Expr, consumer: ?*ir.Expr) anyerror!void {
+    if (!cancelPadApplies(c)) return;
+    if (isCancelKeepFunc(c.compiler, c.proc().func.?)) return;
+
+    var pp = PlacePads{};
+    defer pp.held.deinit(c.alloc);
+    if (!try pp.scan(c, place)) return;
+    if (!pp.has_site) return;
+    if (consumer) |con| {
+        var later = PlacePads{};
+        defer later.held.deinit(c.alloc);
+        if (try later.scan(c, con)) {
+            for (later.held.items) |h| {
+                for (pp.held.items) |p| {
+                    if (p.var_id == h.var_id) break;
+                } else try pp.held.append(c.alloc, h);
+            }
+        }
+    }
+
+    for (pp.held.items) |h| c.varStack.items[h.var_id].type = .local;
+    defer for (pp.held.items) |h| {
+        c.varStack.items[h.var_id].type = h.type;
+    };
+    try pp.build(c, place);
+}
+
 /// `semaPlacePads` for the operands of the call `call` that was just built, when one of them stayed where it is while
 /// a later operand added a statement (`Chunk.cancel_pads_passed`): the place of a receiver, which is found after the
 /// arguments (`b[k].xs.append(f())`), or a place that is read where it is used (`b[k].s + f()`).

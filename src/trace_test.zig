@@ -204,14 +204,15 @@ test "ARC in loops." {
         \\use test
         \\use meta
         \\begin:
+        \\  -- The literal moves its elements into the list (N-251): the two objects and the buffer.
         \\  a := []^int{^123, ^234}
-        \\  test.eq(5, meta.trace_retains())
-        \\  test.eq(2, meta.trace_releases())
+        \\  test.eq(3, meta.trace_retains())
+        \\  test.eq(0, meta.trace_releases())
         \\  for a |ref|:
         \\    b := ref.*
         \\-- The loop marks the buffer of the list, so the capture holds each element without a reference of its own
         \\-- (`mir_elem.zig`).
-        \\test.eq(5, meta.trace_retains())
-        \\test.eq(5, meta.trace_releases())
+        \\test.eq(3, meta.trace_retains())
+        \\test.eq(3, meta.trace_releases())
     );
 }

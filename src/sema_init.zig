@@ -634,6 +634,18 @@ fn sema_call_init_span(c: *cy.Chunk, init: *cy.sym.FuncSym, span_t: *cy.Type, bo
         }
         return large.end(c, init, node);
     }
+    // A builtin list takes the bytes of the elements (`@lit_sequence`). Its `@init_sequence` copies them, for a span
+    // that the program keeps (N-251).
+    var init_fn = init;
+    var moves = false;
+    if (std.mem.eql(u8, init.head.name(), "@init_sequence")) {
+        if (try cy.module.getCompilerSym(c, init.head.parent.?, "@lit_sequence", node)) |lit_sym| {
+            if (lit_sym.type == .func) {
+                init_fn = lit_sym.cast(.func);
+                moves = true;
+            }
+        }
+    }
     const vec_t = try sema.getVectorType(c, elem_t, @intCast(args.len));
     const loc = try c.ir.newExpr(.init, vec_t, node, .{
         .nargs = @intCast(args.len), .args = args.ptr,
@@ -645,16 +657,17 @@ fn sema_call_init_span(c: *cy.Chunk, init: *cy.sym.FuncSym, span_t: *cy.Type, bo
     });
     const borrow = sema.ExprResult.init2(addr_of);
     const init_span = try sema_span(c, span_t, borrow, @intCast(args.len), node);
-    var res = try c.semaCallFuncSym1(init, node, init_span, node);
+    var res = try c.semaCallFuncSym1(init_fn, node, init_span, node);
     if (res.resType == .value and res.type.info.borrow_only and res.data.value.parent_local == null) {
         // A `[&]T` from `Span[T].init_sequence` borrows the temporary vector, which dies with the statement. A local
         // cannot keep `H{c: {1, 2}}` or `id({1, 2})`.
         c.varStack.items[array_var.id].lifetime = .initTemp();
         res.data.value.parent_local = array_var.id;
     }
-    if (!elem_t.is_copyable()) {
-        // Elements that cannot be copied are moved. The initializer takes the bytes of the elements (`@memcpy`), so the
-        // temporary vector is dead after the call and its elements are not destructed.
+    if (moves or !elem_t.is_copyable()) {
+        // Elements that cannot be copied are moved, and so are those that `@lit_sequence` gets. The initializer takes
+        // the bytes of the elements (`@memcpy`), so the temporary vector is dead after the call and its elements are
+        // not destructed.
         c.varStack.items[array_var.id].type = .dead;
     }
     return res;
@@ -713,9 +726,9 @@ const LargeLit = struct {
         const slice_t = try sema.get_slice_type(c, elem_t);
         const slice_sym: *cy.Sym = @ptrCast(slice_t.sym());
         const slice_init = try sema_call.requireFuncSym(c, (try c.getResolvedSym(slice_sym, "@init_sequence", node)).?, node);
-        const new_fn = (try sema_call.requireFuncSym(c, (try c.getResolvedSym(slice_sym, "@lit_new", node)).?, node)).first;
-        const push_fn = (try sema_call.requireFuncSym(c, (try c.getResolvedSym(slice_sym, "@lit_push", node)).?, node)).first;
-        const push_span_fn = (try sema_call.requireFuncSym(c, (try c.getResolvedSym(slice_sym, "@lit_push_span", node)).?, node)).first;
+        const new_fn = (try sema_call.requireFuncSym(c, (try cy.module.getCompilerSym(c, slice_sym, "@lit_new", node)).?, node)).first;
+        const push_fn = (try sema_call.requireFuncSym(c, (try cy.module.getCompilerSym(c, slice_sym, "@lit_push", node)).?, node)).first;
+        const push_span_fn = (try sema_call.requireFuncSym(c, (try cy.module.getCompilerSym(c, slice_sym, "@lit_push_span", node)).?, node)).first;
         const cap = try c.semaConst(@bitCast(@as(i64, @intCast(n))), c.sema.i64_t, node);
         const new_args = try c.ir.allocArray(*ir.Expr, 1);
         new_args[0] = cap.ir;

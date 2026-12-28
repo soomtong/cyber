@@ -15,7 +15,7 @@ t({1, 2}, ps.span().const_span(), 5, 7)
 --core:217:5 panic_oob:
 --    panic('The index %{x} is out of bounds.')
 --    ^
---core:1753:9 Slice.@index_addr:
+--core:1767:9 Slice.@index_addr:
 --        panic_oob(idx)
 --        ^
 --@MainPath():7:11 t:

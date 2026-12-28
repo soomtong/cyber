@@ -1428,6 +1428,8 @@ fn test_types(run: *Runner) void {
     run.case("types/newtype_const_elem_error.cy");
     run.case("types/newtype_const_empty_error.cy");
     run.case("types/newtype_const_init_sequence_error.cy");
+    run.case("types/list_literal_moves_elems.cy");
+    run.case("types/list_lit_fn_private_error.cy");
     run.case("types/const_record_positional_error.cy");
     run.case("types/const_record_positional_lit_error.cy");
     run.case("types/newtype_ops_declared_error.cy");

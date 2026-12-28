@@ -53,6 +53,8 @@ pub const Chunk = struct {
     /// function. Only these modules declare `@` functions other than the hooks and use the attributes reserved for
     /// the compiler.
     is_builtin: bool = false,
+    /// The compiler looks up a symbol that the program cannot name (`module.getCompilerSym`).
+    compiler_lookup: bool = false,
 
     /// Whether the bodies of the functions declared in this source are checked only once the program reaches them
     /// (`Func.info.reached`, `compiler.semaReachedFuncs`). Set for the standard modules (`cl_mod_lazy_bodies`).

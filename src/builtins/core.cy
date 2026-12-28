@@ -1447,6 +1447,13 @@ type Buffer[T Any]:
     header int
 
 fn Buffer[]::@init_sequence(init [&]T) -> Self:
+    return Self.from_seq(init, false)
+
+--| `@init_sequence` for a literal: the elements move (`init_lit`).
+-fn Buffer[]::@lit_sequence(init [&]T) -> Self:
+    return Self.from_seq(init, true)
+
+-fn Buffer[]::from_seq(init [&]T, %moves bool) -> Self:
     if init.length == 0:
         return {
             base: none,
@@ -1454,7 +1461,7 @@ fn Buffer[]::@init_sequence(init [&]T) -> Self:
             header: 0,
         }
     base := alloc(T, init.length).ptr
-    init_lit(T, base, init)
+    init_lit(T, base, init, moves)
     return {
         base: base,
         length: init.length,
@@ -1630,16 +1637,23 @@ fn (&Slice[]) @send(dst Thread) -> Self:
         header: n,
     }
 
--- Initializes `dst` with the elements of a literal that `@init_sequence` gets. The compiler destructs them after the
--- call, which runs nothing for an element that is not managed. So its bytes move, and a `@copy` of the program does not
--- run again for a value that the literal already made (N-246).
--fn init_lit(%T type, dst Ptr[T], init [&]T):
-    #if type.managed(T):
+-- Initializes `dst` with the elements of `init`. `@lit_sequence` gets the elements of a literal, which the compiler
+-- does not destruct after the call: their bytes move, and neither `@copy` nor `@deinit` of the program runs again for a
+-- value that the literal made (N-246, N-251). `@init_sequence` copies the elements of a span that the caller keeps.
+-fn init_lit(%T type, dst Ptr[T], init [&]T, %moves bool):
+    #if !moves and (type.managed(T) or type.runs_script(T)):
         dst[0..init.length].init(as init)
     #else:
         @memcpy(as dst, as init.base, init.length * type.size(T))
 
 fn Slice[]::@init_sequence(init [&]T) -> Self:
+    return Self.from_seq(init, false)
+
+--| `@init_sequence` for a literal: the elements move (`init_lit`).
+-fn Slice[]::@lit_sequence(init [&]T) -> Self:
+    return Self.from_seq(init, true)
+
+-fn Slice[]::from_seq(init [&]T, %moves bool) -> Self:
     if init.length == 0:
         return {
             buf: none,
@@ -1651,7 +1665,7 @@ fn Slice[]::@init_sequence(init [&]T) -> Self:
     buf := new_slice_buffer(T, cap)
     raw := @unsafeCast(Ptr[RawBuffer[byte]], buf)
     elems_ptr := slice_buffer_elems(T, raw)
-    init_lit(T, elems_ptr, init)
+    init_lit(T, elems_ptr, init, moves)
     slice_buffer_count(raw).* = init.length
     return {
         buf: move buf,
@@ -1700,7 +1714,7 @@ fn Slice[]::@init(n int, val T) -> Self:
 
 --| Creates an empty `Slice` with room for `cap` elements. The compiler uses it for a list literal that is too large for
 --| a function frame, and adds the elements with `@lit_push`.
-fn Slice[]::@lit_new(cap int) -> Self:
+-fn Slice[]::@lit_new(cap int) -> Self:
     buf := new_slice_buffer(T, cap)
     elems_ptr := slice_buffer_elems(T, @unsafeCast(Ptr[RawBuffer[byte]], buf))
     return {
@@ -1711,7 +1725,7 @@ fn Slice[]::@lit_new(cap int) -> Self:
     }
 
 --| Adds the next element of a large literal into the room that `@lit_new` made.
-fn (&&Slice[]) @lit_push(val T):
+-fn (&&Slice[]) @lit_push(val T):
     #if type.runs_script(T):
         _ns := @no_suspend_scope()
     @ptr_init(self.ptr + self._len, move val)
@@ -1721,7 +1735,7 @@ fn (&&Slice[]) @lit_push(val T):
 
 --| Moves the next part of a large literal into the room that `@lit_new` made. The compiler does not destruct the
 --| elements of `span` afterwards.
-fn (&&Slice[]) @lit_push_span(span [&]T):
+-fn (&&Slice[]) @lit_push_span(span [&]T):
     #if type.runs_script(T):
         _ns := @no_suspend_scope()
     n := self._len + span.length
@@ -3002,6 +3016,13 @@ type ArrayStore[T Any]:
     cap    int
 
 fn ArrayStore[]::@init_sequence(init [&]T) -> Self:
+    return Self.from_seq(init, false)
+
+--| `@init_sequence` for a literal: the elements move (`init_lit`).
+-fn ArrayStore[]::@lit_sequence(init [&]T) -> Self:
+    return Self.from_seq(init, true)
+
+-fn ArrayStore[]::from_seq(init [&]T, %moves bool) -> Self:
     if init.length == 0:
         return {
             buf: none,
@@ -3010,7 +3031,7 @@ fn ArrayStore[]::@init_sequence(init [&]T) -> Self:
         }
     cap := compute_new_cap(0, init.length)
     buf := alloc(T, cap).ptr
-    init_lit(T, buf, init)
+    init_lit(T, buf, init, moves)
     return {
         buf: buf,
         length: init.length,
@@ -3119,6 +3140,13 @@ fn (&Array[]) @deinit():
     free(self.buf)
 
 fn Array[]::@init_sequence(init [&]T) -> Self:
+    return Self.from_seq(init, false)
+
+--| `@init_sequence` for a literal: the elements move (`init_lit`).
+-fn Array[]::@lit_sequence(init [&]T) -> Self:
+    return Self.from_seq(init, true)
+
+-fn Array[]::from_seq(init [&]T, %moves bool) -> Self:
     if init.length == 0:
         return {
             buf: none,
@@ -3128,7 +3156,7 @@ fn Array[]::@init_sequence(init [&]T) -> Self:
     cap := compute_new_cap(0, init.length)
     buf := alloc(T, cap).ptr
     #if type.is_copyable(T):
-        init_lit(T, buf, init)
+        init_lit(T, buf, init, moves)
     #else:
         -- The compiler passes the elements of the literal and does not destruct them after this call.
         -- Move them. The bytes carry the ownership.

@@ -48,11 +48,11 @@ fn at_release():
     r := ^R{e: mk('a')}
 check(fiber at_release(), 11)
 
--- In the middle of a statement: the list literal drops the temporary values it copied. The other temporary and
--- the list's elements are destructed after the cancel.
+-- An element of a list: the list literal moves its values (N-251), and the first element suspends at the end of the
+-- block. The other element is destructed after the cancel.
 fn in_list():
     xs := []E{mk('a'), mk('b')}
-check(fiber in_list(), 44)
+check(fiber in_list(), 22)
 
 -- A generator that is dropped: its frame is destructed by `Generator.end`.
 generator fn gen() -> int:

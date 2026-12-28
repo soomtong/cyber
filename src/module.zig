@@ -830,7 +830,7 @@ pub fn sameModule(a: *cy.Chunk, b: *cy.Chunk) bool {
 /// Whether the code at `node` can access `sym`. A `-` symbol is visible only to the module that declares it
 /// (`sameModule`).
 pub fn is_sym_visible(c: *cy.Chunk, sym: *cy.Sym, node: *ast.Node) bool {
-    if (!sym.getMetadata().private) {
+    if (!sym.getMetadata().private or c.compiler_lookup) {
         return true;
     }
     // A `use` alias is always private so that `use *` does not re-export it, but the qualified path through it
@@ -855,6 +855,16 @@ pub fn check_sym_visible(c: *cy.Chunk, sym: *cy.Sym, node: *ast.Node) !void {
 }
 
 /// Note that resolved refers to a resolved symbol path and not the underlying symbol content.
+/// `getResolvedSym` for a private symbol of a builtin module that the compiler calls itself: the `@lit_` functions of a
+/// list, which move the elements of a literal (`sema_init`). A program that called them would move elements that it
+/// keeps (N-251).
+pub fn getCompilerSym(c: *cy.Chunk, modSym: *cy.Sym, name: []const u8, node: *ast.Node) anyerror!?*cy.Sym {
+    const saved = c.compiler_lookup;
+    c.compiler_lookup = true;
+    defer c.compiler_lookup = saved;
+    return getResolvedSym(c, modSym, name, node);
+}
+
 pub fn getResolvedSym(c: *cy.Chunk, modSym: *cy.Sym, name: []const u8, node: *ast.Node) anyerror!?*cy.Sym {
     const res = try getResolvedSym2(c, modSym, name, node);
     if (c.compiler.record_refs) {

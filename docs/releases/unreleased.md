@@ -84,6 +84,10 @@
 
 ## 그 밖의 고침
 
+- `@copy` 없이 `@deinit`만 있는 원소를 리스트 리터럴에 넣으면(`[]R{mkR(1)}`) `@deinit`이 두 번 돌던 것을 고쳤다. 내장
+  리스트(`[]T`, `Array[T]`)의 리터럴은 이제 원소를 옮긴다. `@copy`가 있는 원소도 복사가 한 번 줄었다. 프로그램이 부른
+  `Slice[T].@init_sequence(span)`은 원소의 `@copy`를 돌려 복사한다. 리터럴 전용 `@lit_*` 함수는 프로그램이 부를 수
+  없다('Cannot access the private symbol ...', 전에는 `xs.@lit_push_span(span)`이 해제된 메모리를 썼다)(N-251).
 - 사용자 `@index_addr`를 거친 리스트 원소 대입(`b[0].xs[0] = v`)이나 루프(`for b[0].xs |e|:`)에서 그 `@index_addr` 안에
   suspend한 fiber를 `cancel()`이 false로 거절하고, Fiber가 사라질 때 'The fiber is still in progress.'로 panic하던 것을
   고쳤다(N-247). 인덱스를 계산하는 자리(`b[idx(0)].xs[1] = v`, `take(&b[idx(0)].rs, mkR(5))`)에서 취소하면 오른쪽 값이나 뒤

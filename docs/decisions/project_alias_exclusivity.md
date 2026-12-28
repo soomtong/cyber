@@ -1442,3 +1442,26 @@ N-218 절)는 함수가 `o` 안을 빌릴지 모르므로 그릇 전체(`&ys`)�
   `scope_slice_nested_struct_panic`, `scope_slice_case_borrow`, `map_scan_empty_mark`,
   `write_check_case_payload_pointer_panic`.
 - 리뷰가 찾은 전부터 있던 것: 결과를 바로 인자로 넘기거나 전역 참조를 인자로 준 `scope` 호출은 표시하지 않는다(N-241).
+
+## 빌림을 담은 리터럴을 바로 `switch`하거나 돌 때 (2026-12-28, finding N-175)
+
+전부터 있던 해제 후 읽기다. `switch` 제어식과 반복문은 자리(`markLoop`), `scope` 호출(`markScopeCalls`), 분기 식
+(`markLoopBranches`)만 따라가고, 리터럴의 인자는 보지 않았다. `switch V.r(&h.xs[0]):`의 케이스나
+`for HP{s: h.xs.span()}.s |x|:`의 본문이 다른 참조로 `gh.xs = {}`를 해도 막지 않았다.
+
+- 결정: 제어식이나 반복 대상이 필드, payload, 내장 그릇의 원소 · span 호출을 거쳐 리터럴(`init` · `init_case` ·
+  `lift`, 옵션 변환, 주소를 얻으려고 숨은 지역 변수에 둔 리터럴)을 읽으면(`literalRoot`), 리터럴이 담은 값마다
+  (`literalLeaves`) 지역 변수가 그 리터럴을 담을 때와 같은 자리를 표시한다(`markLiteralBorrows`).
+  - 빌림(`&h.xs[0]`)은 평가 전에 표시한다. 참조 뒤의 자리와 전역의 자리는 `markLoopPlaces`로, 리스트 원소는 바깥
+    리스트의 버퍼로 표시한다.
+  - `scope` 호출은 반복 대상과 같이 `markScopeCalls`로 평가 전과 후에 표시한다. 프로그램의 코드를 돌리는 호출은 문장이
+    도는 동안 받는 쪽을 스스로 표시하므로 다시 표시하지 않는다. 처음에는 평가 전에 표시해서, 배타 `scope` 호출
+    (`X.r(h.*.firstm())`)이 그 표시와 부딪혀 맞는 프로그램이 panic했다(리뷰).
+  - `switch`에서는 빌리는 케이스만 표시한다(mark sink).
+- 바뀐 것: 리터럴이 호출이나 인덱스로 읽은 참조 뒤의 자리를 빌리면(`switch V.r(&nxt(h).xs[0]):`) 지역 변수에 담을 때와
+  같이 컴파일 오류가 난다.
+- 리터럴 안의 trait 객체 메서드 호출(`S{s: d.items()}`)은 호출이 문장 끝까지 객체를 표시하므로(`markTraitReceiver`)
+  건너뛴다. `collectPlaces`가 그런 받는 쪽을 오류로 보고하지 않도록 `alias_return`을 잠시 `.plain`으로 둔다.
+- 테스트 `memory/literal_borrow_ok`, `switch_literal_borrow_panic`, `switch_literal_slice_elem_panic`,
+  `loop_literal_borrow_panic`, `loop_literal_vector_borrow_panic`, `switch_literal_global_elem_panic`,
+  `loop_literal_span_panic`.

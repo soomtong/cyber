@@ -2749,6 +2749,7 @@ pub fn collectCaptureMarks(c: *cy.Chunk, control: *SwitchControl, place: *ir.Exp
         return;
     }
     try markScopeCalls(c, control.expr, evaluated);
+    try markLiteralBorrows(c, control.expr, evaluated);
     if (evaluated) return;
     if (globalOfPlace(place) == null) _ = try markLoopGlobalCall(c, control.expr, control.node);
     // The slices are marked first, because `markLoop` moves a pointer of the path into a hidden local.
@@ -2969,7 +2970,13 @@ pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize, global
         if (e.proc != proc) continue;
         try collectPlaces(c, e.expr, &places);
     }
-    for (places.items) |p| {
+    try markLoopPlaces(c, places.items);
+    return true;
+}
+
+/// Marks for a loop, or for the cases of a `switch` that borrow from the control, the places that the iterable borrows.
+fn markLoopPlaces(c: *cy.Chunk, places: []const BorrowedPlace) !void {
+    for (places) |p| {
         // For a place in a global (`G` of `G.items()`, `G.es[0].tags`), mark what holds it in the global. There is no
         // pointer on the way that would have to be read into a hidden local.
         if (findAnchor(p.place) == null) {
@@ -2987,7 +2994,122 @@ pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize, global
         const held = (try anchorOf(c, copy, null, p.node)) orelse continue;
         _ = try mark(c, held, p.ex, p.node, null);
     }
-    return true;
+}
+
+/// The literal that `expr` reads, through fields, payloads and the calls of builtin containers
+/// (`V.r(&h.xs[0])`, `HP{s: h.xs.span()}.s`, `HP{..}.s[0..]`).
+fn literalRoot(c: *cy.Chunk, expr: *ir.Expr) ?*ir.Expr {
+    var cur = expr;
+    var steps: usize = 0;
+    while (steps < 64) : (steps += 1) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .deref => cur = cur.cast(.deref).expr,
+            .init, .init_case, .lift => return cur,
+            // A literal kept in a hidden local of the statement to be addressed (`[1]W{..}[0..]`).
+            .local => {
+                if (tempSrc(c, cur)) |src| {
+                    cur = src;
+                    continue;
+                }
+                const id = liveLocalOfIr(c, cur.cast(.local).id) orelse return null;
+                const local = c.varStack.items[id];
+                if (!local.inner.local.hidden) return null;
+                const init = local.inner.local.declIrStart.cast(.declare_local).init orelse return null;
+                if (init.code != .init and init.code != .init_case and init.code != .lift) return null;
+                return init;
+            },
+            .call => {
+                const call = cur.cast(.call);
+                // A conversion to an option (`?W(W{p: &h.xs[0]})`).
+                if (call.numArgs == 1 and call.args[0].code == .init and call.args[0].type.kind() == .option and
+                    builtinFunc(c, call.func, "@init")) return cur;
+                // An element or a span of a builtin container (`[1]W{..}[0..]`).
+                if (call.numArgs > 0 and !definedByProgram(c, call.func) and (builtinIndex(c, call.func) or call.func.sig.scope_param_idx == 0)) {
+                    cur = call.args[0];
+                    continue;
+                }
+                return null;
+            },
+            else => return null,
+        }
+    }
+    return null;
+}
+
+/// Adds to `out` the values that the literal `expr` holds, through literals inside it and conversions to an option.
+fn literalLeaves(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(*ir.Expr), depth: usize) !void {
+    if (depth > 16) return;
+    switch (expr.code) {
+        .init => {
+            const init = expr.cast(.init);
+            for (init.args[0..init.nargs]) |arg| try literalLeaves(c, arg, out, depth + 1);
+        },
+        .init_case => try literalLeaves(c, expr.cast(.init_case).child, out, depth + 1),
+        .lift => try literalLeaves(c, expr.cast(.lift).child, out, depth + 1),
+        .call => {
+            const call = expr.cast(.call);
+            if (call.numArgs == 1 and call.args[0].code == .init and call.args[0].type.kind() == .option and
+                builtinFunc(c, call.func, "@init"))
+            {
+                return literalLeaves(c, call.args[0], out, depth + 1);
+            }
+            try out.append(c.alloc, expr);
+        },
+        else => try out.append(c.alloc, expr),
+    }
+}
+
+/// Marks what a literal that the control of a `switch` or the iterable of a loop reads borrows (`switch V.r(&h.xs[0]):`,
+/// `for HP{s: h.xs.span()}.s |x|:`, N-175). A local that keeps such a literal marks the same (`keptPlaces`,
+/// `holdSliceBuffers`). Called before the value is evaluated into its hidden local (`evaluated` false) and after it,
+/// like `markLoopCalls`.
+/// - A borrow (`&h.xs[0]`) is marked before, as the place of a loop is (`markLoop`), with the slices that hold it.
+/// - A `scope` call (`h.xs.span()`, `h.*.firstm()`) is marked as the iterable of a loop (`markScopeCalls`). A call that
+///   marks its receiver while the statement runs is not marked again: an exclusive receiver would meet its own mark.
+pub fn markLiteralBorrows(c: *cy.Chunk, expr: *ir.Expr, evaluated: bool) !void {
+    const root = literalRoot(c, expr) orelse return;
+    var leaves: std.ArrayListUnmanaged(*ir.Expr) = .empty;
+    defer leaves.deinit(c.alloc);
+    try literalLeaves(c, root, &leaves, 0);
+    for (leaves.items) |leaf| {
+        const call = leaf.code == .call or leaf.code == .call_trait;
+        if (call) try markScopeCalls(c, leaf, evaluated);
+        if (evaluated) continue;
+        // The slices of a builtin call (`rs[0].span()`) are marked below. A call that runs code of the program marks its
+        // arguments while it runs, and an exclusive one would meet a mark made before it.
+        if (call and marksReceiver(c, leaf)) continue;
+        var places: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
+        defer places.deinit(c.alloc);
+        {
+            // The object of a trait method (`&d.items()[0]`) is marked by the call to the end of the statement, which
+            // is the loop or the `switch` (`markTraitReceiver`). `plain` leaves it out of `places`.
+            const saved = c.alias_return;
+            defer c.alias_return = saved;
+            c.alias_return = .plain;
+            try collectPlaces(c, leaf, &places);
+        }
+        // A place of a global (`&G.xs[0]`) has no anchor. `markLoopPlaces` marks what holds it in the global. The
+        // receiver of a builtin call is marked by `markScopeCalls`.
+        if (!call) try markLoopPlaces(c, places.items);
+        var slices: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
+        defer slices.deinit(c.alloc);
+        try collectSlicePlaces(c, leaf, &slices);
+        for (slices.items) |sp| {
+            var cur = sp.place;
+            var elems = sp.elems;
+            while (if (elems) cur else try sliceOfPlace(c, cur)) |slice| {
+                if (!elems and try behindRef(c, cur)) break;
+                elems = false;
+                cur = slice;
+                if (!slicePath(c, slice, null)) continue;
+                _ = try markSliceBuffer(c, slice, false, false, false, sp.node, null);
+            }
+        }
+    }
 }
 
 fn mark(c: *cy.Chunk, anchor: *ir.Expr, ex: bool, node: *ast.Node, lifetime: ?sema.Lifetime) !sema.LocalId {

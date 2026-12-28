@@ -1083,6 +1083,13 @@ fn test_memory(run: *Runner) void {
     run.case("memory/scope_slice_case_borrow.cy");
     run.case("memory/map_scan_empty_mark.cy");
     run.case("memory/write_check_case_payload_pointer_panic.cy");
+    run.case("memory/literal_borrow_ok.cy");
+    run.case("memory/switch_literal_borrow_panic.cy");
+    run.case("memory/switch_literal_slice_elem_panic.cy");
+    run.case("memory/loop_literal_borrow_panic.cy");
+    run.case("memory/loop_literal_vector_borrow_panic.cy");
+    run.case("memory/switch_literal_global_elem_panic.cy");
+    run.case("memory/loop_literal_span_panic.cy");
     run.case("memory/slice_share_local_computed_index.cy");
     run.case("memory/slice_share_local_computed_index_panic.cy");
     run.case("memory/slice_share_local_computed_index_lit_panic.cy");

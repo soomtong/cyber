@@ -630,6 +630,8 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                     }
                 }
                 if (!branch_iter) try cy.sema_alias.markLoopCalls(c, iter_ir, false);
+                // A literal that the loop reads (`for HP{s: h.xs.span()}.s |x|:`, N-175).
+                if (!branch_iter) try cy.sema_alias.markLiteralBorrows(c, iter_ir, false);
                 if (iterable_init.type.kind() == .borrow or iterable_init.type.kind() == .ex_borrow) {
                     // A borrowed iterable (`a &[]int`) is iterated in place, like `for a.* |x|:`. A borrow of the
                     // borrow would ask for `iterator(&&[]int)`.
@@ -678,6 +680,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                     iterable_expr.ir.code == .address_of and cy.sema_alias.deepIterable(c, iterable_expr.ir);
                 const iterable_v = try sema_local.declareHiddenLocal(c, "_iterable", iterable_expr.type, iterable_expr, iterable_n);
                 if (!branch_iter) try cy.sema_alias.markLoopCalls(c, iter_ir, true);
+                if (!branch_iter) try cy.sema_alias.markLiteralBorrows(c, iter_ir, true);
                 if (iterable_init.type.isRefPointer()) {
                     // The target of a reference (`for l |x|` of `l ^[]str`) can be changed by another name in the loop.
                     const ref = try sema_expr.semaLocal(c, iterable_v.id, iterable_n);

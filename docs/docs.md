@@ -2567,6 +2567,25 @@ m['a'] += add_more(&&m)
 print(m['a'])             --> 2
 ```
 
+An `@index_addr` of the program finds its place at the same point, so its code runs after the arguments. A method of the element, `+` of a `str` included, finds it after its arguments too. `+=` finds the place twice: to read the value after the right side, and to write the result:
+```cy
+type Box:
+    v [1]str
+
+fn (scope &Box) @index_addr(i int) -> scope &str:
+    print('find')
+    return &self.v[0]
+
+fn mk(n int) -> str:
+    print('mk')
+    return 'x%{n}'
+
+b := Box{v: {'a'}}
+x := b[0] + mk(1)   -- mk, find
+b[0] += mk(2)       -- mk, find, find
+print(b.v[0])       --> ax2
+```
+
 A global map or list changes in place in the same ways (`G[k] += 1`, `G[k].append(v)`, `G.get_or_put(k, {}).append(v)`). A borrow of a value inside it cannot be kept in a local, though. Any function can change the global by its name and move the value, so the borrow is used in the statement that takes it.
 
 An argument of a call on `G.get_or_put(...)` that runs a function of the program (not a builtin method such as `k.concat('!')` or `G.size()`) is read into a local first:

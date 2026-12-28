@@ -1762,6 +1762,38 @@ fn undoProbe(c: *cy.Chunk, mark: sema_move.UndoMark, var_start: usize, saved_tak
     }
 }
 
+/// An analysis whose result may be dropped: the left side of `op=` analyzed to look for an `op=` method
+/// (`sema_call.semaOpAssignMethodOn`), or a path analyzed to see whether it is a place (`sema_assign.holdOperand`).
+/// `discard` takes back the statements, locals and moves that it generated, as for an overload candidate that does not
+/// match. A statement left behind can hold a value that nothing takes, such as the copy of a key that a map with a
+/// user `hash` holds while it looks for the entry (`sema_alias.markMapEntry`, N-181). `keep` keeps them.
+pub const Probe = struct {
+    start_stmt: ?*ir.Stmt,
+    var_start: usize,
+    saved_take: ?sema_move.GlobalTake,
+    alias_mark: cy.sema_alias.StmtMark,
+    undo_mark: sema_move.UndoMark,
+
+    pub fn begin(c: *cy.Chunk) !Probe {
+        return .{
+            .start_stmt = c.ir.curBlock().last,
+            .var_start = c.varStack.items.len,
+            .saved_take = c.global_take,
+            .alias_mark = cy.sema_alias.stmtMark(c),
+            .undo_mark = try sema_move.beginUndo(c),
+        };
+    }
+
+    pub fn discard(self: Probe, c: *cy.Chunk) void {
+        undoProbe(c, self.undo_mark, self.var_start, self.saved_take, self.start_stmt, self.alias_mark);
+        sema_move.endUndo(c, self.undo_mark);
+    }
+
+    pub fn keep(self: Probe, c: *cy.Chunk) void {
+        sema_move.endUndo(c, self.undo_mark);
+    }
+};
+
 /// Tries one runtime overload candidate and discards what it generated on a mismatch. With `probe`, that is discarded
 /// whether the candidate matches or not, and also on an error. The result then only tells whether it matched.
 fn tryRtOverload(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument, end_args: []const *ast.Node,

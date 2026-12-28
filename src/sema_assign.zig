@@ -943,18 +943,31 @@ fn holdPath(c: *cy.Chunk, node: *ast.Node) !void {
 /// Evaluates `node` into a hidden local that lives until the statement ends, when its evaluation calls a function:
 /// a call, a user operator (`` `+` ``, `@index`, `@get`) or a builtin one that is a function (`str` `+`). An
 /// expression without a call (a field, `i + 1` of `int`, `p.*`) is analyzed again by the read and the write, so its
-/// IR does not change. The IR of this analysis is then not used.
+/// IR does not change. The IR of this analysis is then not used, and what it generated is discarded
+/// (`sema_func.Probe`, N-181).
 fn holdOperand(c: *cy.Chunk, node: *ast.Node) !void {
     const calls_before = c.ir.call_count;
-    const res = try c.semaExprSkipSym(node, .{});
-    if (c.ir.call_count == calls_before) return;
-    // `.value_field`: what `@get` gives.
-    if (res.resType != .value and res.resType != .value_field) return;
-    // A place is read again like a variable.
-    if (res.addressable) return;
-    if (res.type.kind() == .void or res.type.kind() == .never) return;
-    // A managed value that is not owned has no local to own it.
-    if (res.type.isManaged() and !res.owned) return;
+    const probe = try sema_func.Probe.begin(c);
+    const res = c.semaExprSkipSym(node, .{}) catch |err| {
+        probe.keep(c);
+        return err;
+    };
+    const held = held: {
+        if (c.ir.call_count == calls_before) break :held false;
+        // `.value_field`: what `@get` gives.
+        if (res.resType != .value and res.resType != .value_field) break :held false;
+        // A place is read again like a variable.
+        if (res.addressable) break :held false;
+        if (res.type.kind() == .void or res.type.kind() == .never) break :held false;
+        // A managed value that is not owned has no local to own it.
+        if (res.type.isManaged() and !res.owned) break :held false;
+        break :held true;
+    };
+    if (!held) {
+        probe.discard(c);
+        return;
+    }
+    probe.keep(c);
     const temp = try sema_local.declareHiddenLocal(c, "_place", res.type, res, node);
     c.varStack.items[temp.id].lifetime = .initTemp();
     try c.place_subst.append(c.alloc, .{ .node = node, .id = temp.id });

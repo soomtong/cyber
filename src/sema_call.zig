@@ -161,20 +161,33 @@ pub fn semaOpAssignMethodOn(c: *cy.Chunk, node: *ast.Node, need_place: bool) !bo
     var name_buf: [8]u8 = undefined;
     const name = std.fmt.bufPrint(&name_buf, "{s}=", .{stmt.op.name()}) catch return false;
     const var_start = c.varStack.items.len;
+    // When the type has no such method, what the analysis of the left side generated is discarded (`sema_func.Probe`),
+    // and the caller analyzes the left side again.
+    const probe = try sema_func.Probe.begin(c);
+    var probe_open = true;
+    defer if (probe_open) probe.keep(c);
     // The IR is dropped when the type has no such method (`Chunk.place_trial`).
     const saved_trial = c.place_trial;
     c.place_trial = true;
     const left_res = c.semaExprSkipSym(stmt.left, .{});
     c.place_trial = saved_trial;
     const left = try left_res;
-    if (left.resType == .sym) return false;
-    if (need_place and !left.addressable) return false;
-    switch (left.type.kind()) {
-        // A reference keeps the guided error of `x = x op y` (`checkRefOperand`).
-        .int, .raw, .float, .pointer => return false,
-        else => {},
-    }
-    const sym = (try c.accessResolvedSym(left.type, name, node)) orelse return false;
+    const has_method = has: {
+        if (left.resType == .sym) break :has null;
+        if (need_place and !left.addressable) break :has null;
+        switch (left.type.kind()) {
+            // A reference keeps the guided error of `x = x op y` (`checkRefOperand`).
+            .int, .raw, .float, .pointer => break :has null,
+            else => {},
+        }
+        break :has try c.accessResolvedSym(left.type, name, node);
+    };
+    probe_open = false;
+    const sym = has_method orelse {
+        probe.discard(c);
+        return false;
+    };
+    probe.keep(c);
     const func_sym = try requireFuncSym(c, sym, node);
     const res = try c.semaCallFuncSymRec(func_sym, stmt.left, left, &.{ stmt.right }, false, node);
     const is_void = res.resType == .ct_value and res.data.ct_value.type.id() == bt.Void;

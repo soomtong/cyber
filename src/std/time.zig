@@ -77,7 +77,7 @@ fn timerAdd(t: *cy.Thread) anyerror!C.Ret {
 /// inside a host call that a fiber made, because the C frame of the call cannot be suspended.
 fn inFiber(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(bool);
-    ret.* = if (t.c.cur_fiber) |fiber| fiber.host_depth == t.c.host_depth else false;
+    ret.* = if (t.c.cur_fiber) |fiber| fiber.host_depth == t.c.host_depth and fiber.no_suspend == t.c.no_suspend else false;
     return C.RetOk;
 }
 

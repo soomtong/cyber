@@ -2111,7 +2111,10 @@ pub fn future_drop(t: *cy.Thread) !C.Ret {
 ///   end at the `await`. Instead, the call blocks the thread until the call is done.
 pub fn in_fiber(t: *cy.Thread) !C.Ret {
     const ret = t.ret(bool);
-    ret.* = if (t.c.cur_fiber) |fiber| fiber.host_depth == t.c.host_depth and !fiber.cancelled else false;
+    // A map that runs a key's `hash` cannot let the fiber suspend (`vm.h` `no_suspend`), so a wait blocks the thread
+    // there, as in a host call.
+    ret.* = if (t.c.cur_fiber) |fiber| fiber.host_depth == t.c.host_depth and fiber.no_suspend == t.c.no_suspend and
+        !fiber.cancelled else false;
     return C.RetOk;
 }
 
@@ -2126,7 +2129,7 @@ pub fn offload_blocking(t: *cy.Thread) !C.Ret {
         return C.RetOk;
     };
     const entry = if (ScopeQueue.of(fiber)) |q| q.entry_state != null else false;
-    ret.* = fiber.host_depth == t.c.host_depth and !fiber.cancelled and !entry;
+    ret.* = fiber.host_depth == t.c.host_depth and fiber.no_suspend == t.c.no_suspend and !fiber.cancelled and !entry;
     return C.RetOk;
 }
 
@@ -2217,6 +2220,9 @@ pub fn await_any(t: *cy.Thread) anyerror!C.Ret {
             // A fiber gives control back instead of waiting. The call runs again at the next `resume`.
             if (fiber.host_depth != t.c.host_depth) {
                 return t.ret_panic("Cannot await across a host call.");
+            }
+            if (fiber.no_suspend != t.c.no_suspend) {
+                return t.ret_panic("Cannot await while a map runs the `hash`, `==` or `@deinit` of a key.");
             }
             if (fiber.await_owned) {
                 return vmc.RET_FIBER_AWAIT;
@@ -3002,6 +3008,9 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
             if (fiber.host_depth != t.c.host_depth) {
                 return t.ret_panic("Cannot await across a host call.");
             }
+            if (fiber.no_suspend != t.c.no_suspend) {
+                return t.ret_panic("Cannot await while a map runs the `hash`, `==` or `@deinit` of a key.");
+            }
             fiber.await_fibers = true;
             fiber.await_yielded = true;
             return vmc.RET_FIBER_AWAIT;
@@ -3369,6 +3378,9 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
             if (fiber.cancelled and q.threads.items.len > 0) break :suspend_;
             if (fiber.host_depth != t.c.host_depth) {
                 return t.ret_panic("Cannot await across a host call.");
+            }
+            if (fiber.no_suspend != t.c.no_suspend) {
+                return t.ret_panic("Cannot await while a map runs the `hash`, `==` or `@deinit` of a key.");
             }
             fiber.await_fibers = true;
             fiber.await_yielded = true;

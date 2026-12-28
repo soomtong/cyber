@@ -2449,7 +2449,7 @@ A slice key is a compile error, since its `==` compares elements that can change
 
 The hash of a struct key mixes the hashes of its fields, as `==` compares them. A struct that declares its own `==` also declares `fn (&T) hash() -> int`, which the map then uses. With `==` alone the key is a compile error, since two equal keys could hash apart.
 
-The `hash` and `==` of a key cannot `suspend` or `await` in a fiber: 'Cannot suspend in the `hash` or `==` of a map key.' A fiber cancelled while the map runs them would leave the map half changed. A fiber that they start and resume themselves can suspend.
+The `hash`, `==` and `@deinit` of a key cannot `suspend` or `await` in a fiber while a map runs them: 'Cannot suspend while a map runs the `hash`, `==` or `@deinit` of a key.' A fiber cancelled there would leave the map half changed. A fiber that they start and resume themselves can suspend, and a wait of a standard module (`time.sleep`, `os.cmd`) blocks the thread there, as in a host call.
 ```cy
 type Pt(x int, y int)
 seen := Map[Pt, str]{}

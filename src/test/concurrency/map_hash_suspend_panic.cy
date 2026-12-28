@@ -15,7 +15,7 @@ f := fiber work()
 _ = f.resume()
 
 --cytest: panic
---panic: Cannot suspend in the `hash` or `==` of a map key.
+--panic: Cannot suspend while a map runs the `hash`, `==` or `@deinit` of a key.
 --
 --[trace]
 --@MainPath():12:5 work:

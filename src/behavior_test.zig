@@ -1076,6 +1076,13 @@ fn test_memory(run: *Runner) void {
     run.case("memory/slice_free_receiver_field_panic.cy");
     run.case("memory/slice_remove_through_borrow_panic.cy");
     run.case("memory/slice_shrink_case_through_borrow_panic.cy");
+    run.case("memory/scope_slice_in_option.cy");
+    run.case("memory/scope_slice_in_option_panic.cy");
+    run.case("memory/scope_slice_in_choice_panic.cy");
+    run.case("memory/scope_slice_nested_struct_panic.cy");
+    run.case("memory/scope_slice_case_borrow.cy");
+    run.case("memory/map_scan_empty_mark.cy");
+    run.case("memory/write_check_case_payload_pointer_panic.cy");
     run.case("memory/slice_share_local_computed_index.cy");
     run.case("memory/slice_share_local_computed_index_panic.cy");
     run.case("memory/slice_share_local_computed_index_lit_panic.cy");

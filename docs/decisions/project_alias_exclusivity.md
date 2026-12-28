@@ -1412,3 +1412,33 @@ N-218 절)는 함수가 `o` 안을 빌릴지 모르므로 그릇 전체(`&ys`)�
 - 테스트 `memory/slice_free_through_borrow`, `slice_free_through_borrow_panic`, `slice_free_if_arg_panic`,
   `slice_grow_through_borrow_panic`, `slice_free_receiver_field_panic`, `slice_remove_through_borrow_panic`,
   `slice_shrink_case_through_borrow_panic`.
+
+## `scope` 호출의 인자 안 옵션 · choice에 든 리스트 (2026-12-28, finding N-174)
+
+전부터 있던 해제 후 읽기다. `scope` 호출의 결과는 인자가 빌려 주는 리스트의 원소를 표시하는데(`collectHeldSlices`),
+구조체 필드만 네 겹까지 따라갔다. `rows ?[][]int` 필드에서 `t.fst()`가 `&self.rows.?[0][1]`을 돌려주면, 사본으로
+`gr[0] = {}`을 해도 막지 않았다.
+
+- 결정: 옵션의 payload와 choice · result의 케이스마다 payload를 `.?`처럼 따라간다(`payloadPlace`). 값이 그 케이스를
+  들고 있는지는 표시할 때에야 알 수 있으므로, 버퍼 범위를 계산할 때(`sliceBufferArgs`) payload를 케이스 검사 없이
+  읽고(`uncheckedPath`, payload는 offset 8) 범위에 (태그 == 케이스)를 곱한다(`caseFactor`). 다른 케이스면 범위가 비어
+  아무것과도 겹치지 않는다. 케이스를 검사하는 `unwrap_addr`를 그대로 쓰면 `none`인 옵션을 넘긴 맞는 호출이 표시하다가
+  panic한다.
+- 이 계산은 모든 버퍼 범위에 쓰인다. 프로그램이 쓴 경로(`t.rows.?[0]`)도 전에는 표시할 때 케이스가 다르면 panic했고,
+  이제는 빈 범위가 된다. 그 경로는 프로그램이 먼저 읽으므로 거기서 panic한다.
+- payload 안의 빌림은 따라가지 않는다. 다른 케이스면 그 자리의 바이트가 수(`C.n(4096)`)나 쓰레기라, 처음에는 그것을
+  포인터로 읽어 맞는 프로그램이 segfault했다(리뷰).
+- 빈 표시(빈 리스트, 다른 케이스의 payload)는 맵이 항목을 찾는 중이라는 표시(`@mark_map_scan`)가 아니다. 그 표시는
+  크기 0으로 알아봤는데, 빈 표시가 있으면 항목 표시가 살아나 `g.m[k].xs.append(size_of_g())`처럼 맞는 코드가
+  panic했다. 빈 리스트에서는 전부터 있었고 이번 변경으로 흔해졌다(리뷰). 이제 이름이 없는 크기 0 표시만 그것으로 본다.
+- 검사 없이 읽는 것은 첫 payload 뒤로 필드와 payload만 지나는 경로뿐이다(`uncheckedSafe`). 쓰기 검사는 프로그램보다
+  먼저 경로를 읽으므로, `g.c.!w.q.rows[0] = {}`(`q ^Q`)처럼 payload 아래에서 포인터나 원소를 읽는 경로를 검사 없이 읽자
+  `C.n(4096)`의 수를 주소로 따라가 segfault했다(재리뷰). 그런 경로는 전처럼 케이스를 검사한다.
+- 깊이 제한을 4에서 16으로 올렸다. 값은 자기를 담을 수 없고 빌림은 옵션 뒤에서 멈추므로(`?&T`는 관리형이 아니다) 깊이는
+  선언의 깊이다.
+- 남은 것(N-240): 벡터(`rows [2][][]int`)와 맵 안의 리스트, payload에 든 빌림 너머의 리스트. 벡터는 원소마다 `@index_addr` 호출을 만들어야 하고, 맵은
+  값의 수를 컴파일 때 모른다.
+- 테스트 `memory/scope_slice_in_option`, `scope_slice_in_option_panic`, `scope_slice_in_choice_panic`,
+  `scope_slice_nested_struct_panic`, `scope_slice_case_borrow`, `map_scan_empty_mark`,
+  `write_check_case_payload_pointer_panic`.
+- 리뷰가 찾은 전부터 있던 것: 결과를 바로 인자로 넘기거나 전역 참조를 인자로 준 `scope` 호출은 표시하지 않는다(N-241).

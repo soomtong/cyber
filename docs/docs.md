@@ -2197,8 +2197,9 @@ The check does not cover these cases:
 - A callback that a builtin method calls (`xs.sort(cmp)`) does not mark the elements that it gets.
 
 The result of a `scope` call (`r := first(&rows)` returning `&rows[0][0]`, `for items(&rows) |x|:`) marks elements too.
-It marks the elements of the slices that its argument lends, by the types that the result can point into. A slice inside
-an option, a choice, a vector or a map of the argument (`rows ?[][]int` in a struct) is not marked.
+It marks the elements of the slices that its argument lends, by the types that the result can point into. A slice in an
+option or a choice of the argument (`rows ?[][]int` in a struct) is marked while the value holds that case. A slice
+inside a vector or a map of the argument (`rows [2][][]int`) is not marked.
 
 Since the mark is by type, a change can panic even when the result points into another list. With `r := t.count()` and
 `t.rows` in the same struct, changing an element of a copy of `t.rows` panics while `r` is in use.

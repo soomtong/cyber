@@ -4983,13 +4983,127 @@ fn sliceBufferArgs(c: *cy.Chunk, slice: *ir.Expr, unsubst: bool, node: *ast.Node
         if (std.mem.eql(u8, name, "_len") or std.mem.eql(u8, name, "length")) len_idx = @intCast(i);
     }
     const elem_t = slice.type.sym().instance.?.params[0].asPtr(*cy.Type);
-    const ptr = try c.ir.newExpr(.field, fields[ptr_idx].type, node, .{ .rec = try cloneSlicePath(c, slice, unsubst), .idx = ptr_idx });
-    const addr = try sema_expr.sema_bitcast_nocheck(c, sema.ExprResult.init2(ptr), c.sema.i64_t, node);
-    const len = try c.ir.newExpr(.field, fields[len_idx].type, node, .{ .rec = try cloneSlicePath(c, slice, unsubst), .idx = len_idx });
+    // A path that reads a pointer or an element below a payload keeps the check of the case: for another case it would
+    // follow any bytes (`g.c.!w.q.rows`, whose write is checked before the program reads the path).
+    const unchecked = uncheckedSafe(slice);
+    const ptr_rec = try maybeUnchecked(c, try cloneSlicePath(c, slice, unsubst), unchecked);
+    const ptr = try c.ir.newExpr(.field, fields[ptr_idx].type, node, .{ .rec = ptr_rec, .idx = ptr_idx });
+    var addr = (try sema_expr.sema_bitcast_nocheck(c, sema.ExprResult.init2(ptr), c.sema.i64_t, node)).ir;
+    const len_rec = try maybeUnchecked(c, try cloneSlicePath(c, slice, unsubst), unchecked);
+    const len = try c.ir.newExpr(.field, fields[len_idx].type, node, .{ .rec = len_rec, .idx = len_idx });
     const elem_size = try sema_lit.semaConst(c, @max(elem_t.size(), 1), c.sema.i64_t, node);
-    const size = try c.ir.newExpr(.mul, c.sema.i64_t, node, .{ .left = len, .right = elem_size.ir });
-    return .{ addr.ir, size };
+    var size = try c.ir.newExpr(.mul, c.sema.i64_t, node, .{ .left = len, .right = elem_size.ir });
+    // A slice in the payload of an option or a choice (`t.rows.?` of `rows ?[][]int`, N-174) is there only for its
+    // case. For another case the range is empty, and the payload is read without the check of the case.
+    if (!unchecked) return .{ addr, size };
+    if (try caseFactor(c, slice, unsubst, node)) |factor| {
+        addr = try c.ir.newExpr(.mul, c.sema.i64_t, node, .{ .left = addr, .right = factor });
+        size = try c.ir.newExpr(.mul, c.sema.i64_t, node, .{ .left = size, .right = (try caseFactor(c, slice, unsubst, node)).? });
+    }
+    return .{ addr, size };
 }
+
+fn maybeUnchecked(c: *cy.Chunk, path: *ir.Expr, unchecked: bool) !*ir.Expr {
+    return if (unchecked) uncheckedPath(c, path) else path;
+}
+
+/// Whether the path `slice` reads only fields and payloads after its first payload (`unwrap_addr`), as the paths of
+/// `collectHeldSlices` do. Only such a path can be read without the check of the case.
+fn uncheckedSafe(slice: *ir.Expr) bool {
+    var risky = false;
+    var cur = slice;
+    while (true) {
+        switch (cur.code) {
+            .field => {
+                cur = cur.cast(.field).rec;
+                // A field read through a pointer (`q.rows` of `q ^Q`).
+                if (cur.type.kind() == .pointer or isBorrowType(cur.type)) risky = true;
+            },
+            .address_of => cur = cur.cast(.address_of).expr,
+            .deref => {
+                const inner = cur.cast(.deref).expr;
+                if (inner.code != .unwrap_addr) risky = true;
+                cur = inner;
+            },
+            .unwrap_nz => {
+                risky = true;
+                cur = cur.cast(.unwrap_nz).option;
+            },
+            .call => {
+                const call = cur.cast(.call);
+                risky = true;
+                if (call.numArgs == 0) return true;
+                cur = call.args[0];
+            },
+            .unwrap_addr => {
+                if (risky) return false;
+                cur = cur.cast(.unwrap_addr).choice;
+            },
+            else => return true,
+        }
+    }
+}
+
+/// `path`, a copy made by `cloneSlicePath`, with the payloads of options and choices (`unwrap_addr`) read without the
+/// check of the case. `sliceBufferArgs` multiplies the range by `caseFactor`.
+fn uncheckedPath(c: *cy.Chunk, path: *ir.Expr) !*ir.Expr {
+    switch (path.code) {
+        .field => path.cast(.field).rec = try uncheckedPath(c, path.cast(.field).rec),
+        .deref => path.cast(.deref).expr = try uncheckedPath(c, path.cast(.deref).expr),
+        .address_of => path.cast(.address_of).expr = try uncheckedPath(c, path.cast(.address_of).expr),
+        .unwrap_nz => path.cast(.unwrap_nz).option = try uncheckedPath(c, path.cast(.unwrap_nz).option),
+        .call => {
+            const call = path.cast(.call);
+            if (call.numArgs > 0) @constCast(call.args)[0] = try uncheckedPath(c, call.args[0]);
+        },
+        .unwrap_addr => {
+            // The payload is at offset 8 (`mir_bc` `unwrap_addr`).
+            const choice = try uncheckedPath(c, path.cast(.unwrap_addr).choice);
+            const addr = try sema_expr.sema_bitcast_nocheck(c, sema.ExprResult.init2(choice), c.sema.i64_t, path.node);
+            const offset = try sema_lit.semaConst(c, 8, c.sema.i64_t, path.node);
+            const sum = try c.ir.newExpr(.add, c.sema.i64_t, path.node, .{ .left = addr.ir, .right = offset.ir });
+            return (try sema_expr.sema_bitcast_nocheck(c, sema.ExprResult.init2(sum), path.type, path.node)).ir;
+        },
+        else => {},
+    }
+    return path;
+}
+
+/// 1 when each option and choice on the path `slice` holds the case that the path reads, otherwise 0. Null when the
+/// path reads no payload.
+fn caseFactor(c: *cy.Chunk, slice: *ir.Expr, unsubst: bool, node: *ast.Node) !?*ir.Expr {
+    var factor: ?*ir.Expr = null;
+    var cur = slice;
+    while (true) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs == 0) break;
+                cur = call.args[0];
+            },
+            .unwrap_addr => {
+                const unwrap = cur.cast(.unwrap_addr);
+                const choice = try uncheckedPath(c, try cloneSlicePath(c, unwrap.choice, unsubst));
+                const tag_ptr = try sema_expr.sema_bitcast_nocheck(c, sema.ExprResult.init2(choice), c.sema.ptr_int_t, node);
+                const tag = try c.ir.newExpr(.deref, c.sema.i64_t, node, .{ .expr = tag_ptr.ir });
+                const want = try sema_lit.semaConst(c, unwrap.tag, c.sema.i64_t, node);
+                const diff = try c.ir.newExpr(.sub, c.sema.i64_t, node, .{ .left = tag, .right = want.ir });
+                const same = try c.ir.newExpr(.is_zero, c.sema.bool_t, node, .{ .child = diff });
+                const byte = try sema_expr.sema_bitcast_nocheck(c, sema.ExprResult.init2(same), c.sema.r8_t, node);
+                const one = (try sema_lit.semaZext(c, c.sema.i64_t, 8, byte, node)).ir;
+                factor = if (factor) |f| try c.ir.newExpr(.mul, c.sema.i64_t, node, .{ .left = f, .right = one }) else one;
+                cur = unwrap.choice;
+            },
+            else => break,
+        }
+    }
+    return factor;
+}
+
 
 /// Whether `expr` is a path that `cloneSlicePath` can copy and that reads the same place again. The path consists of
 /// fields, dereferences, unwraps, elements of slices and values of maps (`@index_addr`). The index must be a constant,
@@ -5641,30 +5755,59 @@ fn collectArgSlices(c: *cy.Chunk, arg_: *ir.Expr, ret_t: *cy.Type, out: *std.Arr
     // A path that cannot be read again after the statement is not marked, like the one of `&xs[f()][0]`.
     if (!slicePath(c, arg, null)) return;
     const target_t = ret_t.getRefLikeChild() orelse ret_t;
-    try collectHeldSlices(c, arg, node, target_t, out, 0);
+    try collectHeldSlices(c, arg, node, target_t, out, 0, false);
 }
 
 /// Adds to `out` the managed slices in the memory of `place`: `place` itself, or the fields of a struct. A borrow in a
 /// field is followed too. Only slices whose elements can hold a `target_t` are added (`mayHold`).
-fn collectHeldSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, target_t: *cy.Type, out: *std.ArrayListUnmanaged(BorrowedPlace), depth: usize) !void {
+/// With `in_case`, `place` is in the payload of an option or a choice, which the mark reads without checking the case
+/// (`uncheckedPath`). A borrow there is not followed: for another case its pointer would be any bytes.
+fn collectHeldSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, target_t: *cy.Type, out: *std.ArrayListUnmanaged(BorrowedPlace), depth: usize, in_case: bool) !void {
     // A span argument lends the elements of a slice too (`pick(cs)` for `scope cs [&]C`, N-230).
     if (isManagedSlice(c, place.type) or isMarkedSpan(c, place.type)) {
         const elem_t = place.type.sym().instance.?.params[0].asPtr(*cy.Type);
         if (!mayHold(c, elem_t, target_t, 0)) return;
         return out.append(c.alloc, .{ .place = place, .ex = false, .node = node, .slice = true, .elems = true });
     }
-    if (depth > 4) return;
+    // A value cannot hold itself, and a borrow that it holds behind an option stops here (`?&T` is not managed), so the
+    // depth is that of the declarations. Past it a slice is not marked (N-174 had 4, which missed 6 nested structs).
+    if (depth > 16) return;
     if (isBorrowType(place.type)) {
+        if (in_case) return;
         const child_t = place.type.getRefLikeChild() orelse return;
-        return collectHeldSlices(c, try c.ir.newExpr(.deref, child_t, node, .{ .expr = place }), node, target_t, out, depth + 1);
+        return collectHeldSlices(c, try c.ir.newExpr(.deref, child_t, node, .{ .expr = place }), node, target_t, out, depth + 1, in_case);
     }
-    if (place.type.kind() != .struct_t) return;
+    switch (place.type.kind()) {
+        .struct_t => {},
+        // The payload of an option or a choice (`rows ?[][]int`, N-174). The mark reads it only for its case
+        // (`caseFactor`).
+        .option => {
+            const option = place.type.cast(.option);
+            if (option.zero_union or !option.child_t.isManaged()) return;
+            return collectHeldSlices(c, try payloadPlace(c, place, option.child_t, 1, node), node, target_t, out, depth + 1, true);
+        },
+        .choice, .result => {
+            for (place.type.cases().?) |case| {
+                if (!case.payload_t.isManaged()) continue;
+                try collectHeldSlices(c, try payloadPlace(c, place, case.payload_t, @intCast(case.val), node), node, target_t, out, depth + 1, true);
+            }
+            return;
+        },
+        else => return,
+    }
     const fields = place.type.fields() orelse return;
     for (fields, 0..) |f, i| {
         if (!f.type.isManaged() and !f.type.info.borrow_only) continue;
         const field = try c.ir.newExpr(.field, f.type, node, .{ .rec = place, .idx = @intCast(i) });
-        try collectHeldSlices(c, field, node, target_t, out, depth + 1);
+        try collectHeldSlices(c, field, node, target_t, out, depth + 1, in_case);
     }
+}
+
+/// The payload of the case `tag` of the option or choice at `place`, as `.?` reads it (`unwrap_addr`).
+fn payloadPlace(c: *cy.Chunk, place: *ir.Expr, payload_t: *cy.Type, tag: u8, node: *ast.Node) !*ir.Expr {
+    const addr = try c.ir.newExpr(.address_of, try sema.getPtrType(c, place.type), node, .{ .expr = place });
+    const ptr = try c.ir.newExpr(.unwrap_addr, try sema.getPtrType(c, payload_t), node, .{ .choice = addr, .tag = tag });
+    return c.ir.newExpr(.deref, payload_t, node, .{ .expr = ptr });
 }
 
 /// Whether a borrow of a `target_t` can point into the memory of a value of type `t`, or behind it. Also true when the

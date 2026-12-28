@@ -1468,7 +1468,9 @@ fn borrowOverlap(m: cy.thread.BorrowMark, addr: usize, size: usize) bool {
 /// map holds a mark of size 0 (`core.cy` `@mark_map_scan`).
 fn mapScans(t: *cy.Thread) bool {
     for (t.borrowMarks()) |m| {
-        if (m.size == 0) return true;
+        // `@mark_map_scan` names no place. Another mark can be empty too: an empty slice, or a slice in an option that
+        // holds another case (`sema_alias.caseFactor`).
+        if (m.size == 0 and m.what_len == 0) return true;
     }
     return false;
 }

@@ -869,7 +869,7 @@ N-140 ~ N-147는 8개다. borrow 쪽의 지금 상태는 이 절의 '빌림의 �
 | N-171(2026-12-23, N-170 리뷰) | (0.5.14 뒤 등록, 전부터 있음. 2026-12-23 고침) `switch b.c: case .s \|&x\|:`가 참조로 잡은 payload를 case 본문이나 `return` 때의 `@deinit`이 다른 참조로 바꿔도(`c.c = Ch.n(5)`) 막지 않아 해제된 메모리를 읽는다. payload가 `str`이면 중단된다. 고친 뒤에는 borrow 캡처가 있는 case가 payload의 자리를 표시하고, 캡처를 마지막으로 쓴 문장 뒤에 푼다 | 건전성 구멍 | 참조 뒤 자리를 잡는 `\|&x\|` 캡처를 순회에서는 표시하지만(`noteLoopCapture`) `switch`에서는 표시하지 않는다 | 고침(2026-12-23, 시험 `memory/alias_switch_capture_*`) | 실행 확인(`repro/n171_switch_ref_capture.cy`: `7` 대신 `-6148914691236517206`) |
 | N-172(2026-12-23, N-170 리뷰) | (0.5.14 뒤 등록, 전부터 있음. 2026-12-23 고침) 관리형 slice 원소의 borrow를 `scope` 호출의 결과로 받거나(`r := pick(rs)`) 뒤 호출이 있는 리터럴에 담으면(`P{p: &rs[0][1], k: chg()}`, `return`에서도 같다), slice의 복사본으로 원소를 바꿔도(`gr[0] = {}`) 막지 않는다. 고친 뒤에는 `scope` 호출의 인자가 빌려 준 slice를 표시한다. borrow 뒤의 호출과 값 매개변수 원소의 반환은 컴파일 오류다 | 건전성 구멍 | `holdSliceBuffers`는 문장이 끝난 뒤에 표시하고, `checkNoLaterCall`은 참조 뒤 자리만 본다. 값으로 넘긴 slice에서 `scope` 함수가 무엇을 빌렸는지 부르는 쪽은 모른다 | 고침(2026-12-23, 시험 `memory/slice_share_scope_*` · `slice_share_later_call_*` · `scope_return_value_*`). 원소를 `&` 인자로 직접 넘기는 동안은 표시하지 않는다(문서화된 한계) | 실행 확인(`repro/n172_slice_elem_later_call.cy`) |
 | N-173(2026-12-23, N-170 리뷰) | (0.5.14 뒤 등록, 전부터 있음. 2026-12-23 고침: 옮긴 필드 기록을 지역 변수마다 따로 두고, 지역 변수를 선언할 때 지운다) 블록 안에서 구조체 지역 변수의 필드를 옮긴 뒤(`z := move w.a`), 블록 밖에서 같은 스택 자리를 쓰는 구조체 지역 변수가 다른 필드를 옮기면(`z := move w.b`) 이중 해제가 일어나 VM이 'integer overflow'로 중단된다 | 크래시 | 옮긴 필드 기록(`proc.var_active_struct_fields`)이 스택 번호로 남아 다음 지역 변수가 이어받았다. 기록의 버퍼가 커지면 앞 지역 변수의 기록도 옛 메모리를 가리켰다 | 고침(2026-12-23, 시험 `memory/partial_move_slot_reuse.cy`) | 실행 확인(`repro/n173_moved_field_slot_reuse.cy`) |
-| N-174(2026-12-23, N-172 리뷰) | (0.5.14 뒤 등록, 열림, 전부터 있음) 관리형 slice(`rows ?[][]int`)가 구조체 필드의 옵션 · choice · 벡터 · 맵 안에 있거나 구조체 6겹 아래에 있을 때의 일이다. `scope` 메서드가 그 원소를 빌려 주면(`r := t.fst()`) 복사본으로 원소를 바꿔도(`gr[0] = {}`) 막지 않는다 | 건전성 구멍 | `collectHeldSlices`가 구조체 필드만 따라간다. 옵션과 choice는 표시할 때 payload가 있는지 실행 시간에 봐야 한다 | 열림(`docs/docs.md`에 한계로 적음) | 실행 확인(`repro/n174_scope_slice_in_option.cy`: `2` 대신 `-6148914691236517206`) |
+| N-174(2026-12-23, N-172 리뷰) | (0.5.14 뒤 등록, 전부터 있음. 2026-12-28 고침, `project_alias_exclusivity.md` 끝 절) 관리형 slice(`rows ?[][]int`)가 구조체 필드의 옵션 · choice · 벡터 · 맵 안에 있거나 구조체 6겹 아래에 있을 때의 일이다. `scope` 메서드가 그 원소를 빌려 주면(`r := t.fst()`) 복사본으로 원소를 바꿔도(`gr[0] = {}`) 막지 않는다 | 건전성 구멍 | `collectHeldSlices`가 구조체 필드만 따라간다. 옵션과 choice는 표시할 때 payload가 있는지 실행 시간에 봐야 한다 | 고침(옵션 · choice · result와 깊은 구조체. 벡터 · 맵은 N-240) | 실행 확인(`repro/n174_scope_slice_in_option.cy`: `2` 대신 `-6148914691236517206`) |
 | N-175(2026-12-23, N-171 리뷰) | (0.5.14 뒤 등록, 열림, 전부터 있음) borrow를 담은 리터럴을 지역 변수에 담지 않고 바로 `switch`하거나(`switch V.r(&h.xs[0]):`) 돌면(`for HP{s: h.xs.span()}.s \|x\|:`), 본문이 다른 참조로 자리를 바꿔도 막지 않는다 | 건전성 구멍 | `collectCaptureMarks`와 `markLoopCalls`가 자리와 `scope` 호출만 따라가고 리터럴의 인자는 보지 않는다. 지역 변수에 담은 리터럴(`v := V.r(..)`)은 표시된다 | 열림 | 실행 확인(`repro/n175_switch_literal_borrow.cy`) |
 | N-176(2026-12-23, Windows PC 점검) | (닫힘 2026-12-23, `CmdRelay` · `CmdSink`, 시험 `modules/os_cmd_pipe.cy`. `detach`와 함께면 `error.Unsupported`, 사용자 결정) Windows에서 `os.cmd(..).stdout_append(p)`가 파일 끝이 아니라 처음부터 덮어쓴다. 'old1', 'old2'가 든 파일에 'new'를 더하면 'new', '', 'old2'가 된다. `stdout_file(p).stderr_to_stdout()`은 두 스트림이 서로 덮어쓰고, `stderr_to_stdout().read()`는 `error.Unknown`이다 | 데이터 손실 | Zig 0.17.1 `processSpawnWindows`가 `.file` 핸들을 물려주지 않고 다시 연다. 그래서 위치가 0이 되고 파이프는 열지 못한다. `pipe`는 `CmdRelay`로 고쳤다(`src/std/os.zig`). 나머지도 같은 길로 고쳤다 | 닫힘 | 실행 확인(x86_64 Windows PC, ReleaseSafe) |
 | N-177(2026-12-23, Windows PC 점검) | (닫힘 2026-12-23, `cmdCancelReads`, 시험 `modules/os_cmd_pipe.cy`) Windows에서 `os.cmd({'sh', '-c', 'exec sleep 12'}).timeout(time.millis(300)).read()`가 `error.TimedOut`을 12초 뒤에 줬다. 남은 것이 하나 있다. 손자 프로세스가 읽지 않는 stdin을 쥐고 있고 파이프가 차 있으면, 쓰는 스레드(`cmdFeedInput`, Windows `CmdRelay`)는 여전히 기다린다(`finish` · `destroy`) | 시간 제한 지연 | Zig 0.17.1 `batchCancel`이 Windows에서 읽기를 취소하기 전에 APC를 무한정 기다린다 | 닫힘 | 실행 확인(x86_64 Windows PC) |
@@ -935,6 +935,8 @@ N-140 ~ N-147는 8개다. borrow 쪽의 지금 상태는 이 절의 '빌림의 �
 | N-237(2026-12-28, N-181 작업의 리뷰) | (열림, 전부터 있음) 맵의 사용자 `hash`가 `suspend`한 동안 fiber를 취소하면, 맵 원소에 하는 대입과 제자리 연산이 값을 흘린다. `GV[k].s = 'x%{sus(1)}'`은 `StrBuffer` 2개, `GL[k].append(sus(3))` · `GL[k] += {3}`은 10개, `GV[k].s += 'x'`는 1개(N-181 전 7개) | cancel 누수 | 확인하지 않았다. `G[k] += 1` · `GV[k].n += 1`은 새지 않는다 | 열림 | 실행 확인(`repro/n237_cancel_in_hash_leak.cy`) |
 | N-238(2026-12-28, N-181 작업의 리뷰) | (열림, 전부터 있음) 같은 취소 반복에서 `G[k] = G[k] + 1`과 `GL[k] = GL[k] + {sus(3)}`이 'The map does not have this key.'로 panic한다. 취소 없이 끝까지 돌리면 정상이다 | cancel · 맞는 프로그램의 panic | 확인하지 않았다. 취소된 탐색이 맵의 상태나 키를 바꾼 채로 남는 것으로 추정한다 | 열림 | 실행 확인(`repro/n238_cancel_in_hash_key_lost.cy`) |
 | N-239(2026-12-28, N-221 작업 중) | (열림, 전부터 있음) 평범한 데이터 원소의 빌림(`t := &o.*[1][0]`, `o &[][]int`)이 빌림을 거친 안쪽 slice의 교체(`p.* = {}`, `p &&[]int`, `show(&ys, &&xs[1])`) 뒤에 해제된 메모리를 읽는다 | 건전성 구멍 · use-after-free | 그런 빌림은 바깥 버퍼만 표시해서 안쪽 버퍼를 해제하는 검사(`check_drop`)가 보지 못한다. 칸(`p.*`)을 검사하면 반복문이 표시한 버퍼 안의 맞는 쓰기(`for xs \|&&x\|: x.* = {}`)가 panic한다 | 열림 | 실행 확인(Debug에서 6148914691236517205 출력), `repro/n239_plain_elem_buffer_free.cy` |
+| N-240(2026-12-28, N-174 작업 중) | (열림, 전부터 있음) `scope` 호출이 인자의 벡터(`rows [2][][]int`)나 맵 값 안, 또는 옵션 · choice payload에 든 빌림 너머의 관리형 리스트 원소를 빌려 주면 그 원소를 표시하지 않아, 사본으로 바꾸면(`gr[0] = {}`) 해제된 메모리를 읽는다 | 건전성 구멍 · use-after-free | `collectHeldSlices`가 벡터 원소의 경로(`@index_addr` 호출)를 만들지 않고, 맵은 값의 수를 컴파일 때 모른다 | 열림 | 실행 확인(`repro/n240_scope_slice_in_vector.cy`: `2` 대신 6148914691236517205) |
+| N-241(2026-12-28, N-174 작업의 리뷰) | (열림, 전부터 있음) `scope` 호출의 결과를 지역 변수에 담지 않고 바로 인자로 넘기거나(`h(1, t.fm())`, `h`가 `gr[0] = {}`), 전역 참조를 `scope` 인자로 넘기면(`r := fstp(gp)`, `gp ^P`) 결과가 빌린 원소를 표시하지 않아 해제된 메모리를 읽는다. 앞 인자의 호출이 리스트를 바꾸는 `pickp(setsome(), gp)`도 같은 원인일 수 있다 | 건전성 구멍 · use-after-free | 지역 변수의 초기값만 `scope` 결과의 원소를 표시한다. 전역 참조 인자는 경로를 다시 읽지 못하는 것으로 보인다(확인하지 않음) | 열림 | 실행 확인(`repro/n241_scope_result_unmarked.cy`) |
 
 표의 번호 없는 세 행(06장 `17_alias_direct`, F-273 확장, O-14)은 0.5.10 판이 O 항목의 재현으로 실은 것이고, 셋 다
 0.5.13에서 닫혀 있다. 0.5.10 판이 이 표 끝에 붙였던 O-15 ~ O-23의 두 플랫폼 요약 행은 뺐다. 그 항목들의 0.5.13 판정과
@@ -962,12 +964,11 @@ spawned thread cannot use the global …'을 낸다. 힙 값이 아닌 전역 �
 ### 빌림의 열린 구멍 (2026-12-24)
 
 결정 문서와 이 등록부에 흩어져 있던 것을 모았다. 87c46964의 macOS Debug 빌드로 모두 다시 돌렸다(N-221 · N-225는 0.5.16 뒤).
-2026-12-25에 N-179 · N-180 · N-190 · N-222를 닫아 표에서 뺐다. 2026-12-26에 N-56의 여섯 꼴을 닫아 빼고 N-226 · N-227을 더했다. 2026-12-28에 N-225 · N-181 · N-221을 닫아 빼고 N-239를 더했다. 남은 것은 모두 해제된 메모리를 읽는다. 구멍을
+2026-12-25에 N-179 · N-180 · N-190 · N-222를 닫아 표에서 뺐다. 2026-12-26에 N-56의 여섯 꼴을 닫아 빼고 N-226 · N-227을 더했다. 2026-12-28에 N-225 · N-181 · N-221 · N-174를 닫아 빼고 N-239 ~ N-241을 더했다. 남은 것은 모두 해제된 메모리를 읽는다. 구멍을
 닫거나 새로 찾으면 이 표와 해당 행을 고친다. 재현 파일은 `docs/study/repro/`에 있다.
 
 | 항목 | 꼴 | 재현 |
 | --- | --- | --- |
-| N-174 | 옵션 · choice · 벡터 · 맵 안의 관리형 slice를 빌려 준 `scope` 호출 | `n174_scope_slice_in_option.cy` |
 | N-175 | borrow를 담은 리터럴을 바로 `switch`하거나 도는 것 | `n175_switch_literal_borrow.cy` |
 | N-226 | `str` 지역 변수 키의 맵 안 slice 원소를 빌린 것: `t := &m[key][0][0]`, `m[key][0] += {...}` | `n226_map_key_borrow.cy` · `n226_map_key_op_assign.cy` |
 | N-227 | 앞 인자가 borrow를 돌려주는 호출일 때 뒤의 원소 borrow 인자: `show(pick(&&ns), &xs[0][0], xs)` | `n227_scope_call_arg.cy` |
@@ -975,6 +976,8 @@ spawned thread cannot use the global …'을 낸다. 힙 값이 아닌 전역 �
 | N-230 | `[&]T` 인자의 원소를 피호출자가 빌린 채 사본으로 바꾸기: `f(xs, xs)` | `n230_span_param_elems.cy` |
 | N-231 | 지역 변수의 `switch` 캡처 뒤 다른 case 대입: `c = C.n(1)` | `n231_local_case_write.cy` |
 | N-54 | 호출이 돌려준 참조로 원소를 통째로 대입: `getRef()[0] = E{...}` | `n54_call_ref_elem_set.cy` |
+| N-240 | 벡터 · 맵 안의 관리형 slice를 빌려 준 `scope` 호출 | `n240_scope_slice_in_vector.cy` |
+| N-241 | `scope` 호출의 결과를 바로 인자로 넘기거나 전역 참조를 인자로 준 것: `h(1, t.fm())`, `fstp(gp)` | `n241_scope_result_unmarked.cy` |
 | N-239 | 평범한 데이터 원소를 빌린 채 빌림으로 안쪽 slice 교체: `t := &o.*[1][0]`, `p.* = {}` | `n239_plain_elem_buffer_free.cy` |
 
 ### Linux x86_64에서 0.5.13과 0.5.14 견주기

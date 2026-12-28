@@ -9,11 +9,11 @@ m := Map[P, int]{}
 --cytest: error
 --CompileError: `P` declares `==` but not `hash`, so two equal keys could hash apart. Declare `fn (&P) hash() -> int` too.
 --
---core:5156:21:
+--core:5220:21:
 --                    meta.error(why + fix)
 --                    ^~~~~~~~~~~~~~~~~~~~~
 --While specializing `AutoHash[P]` here:
---core:3835:24:
+--core:3887:24:
 --    base HashMap[K, V, AutoHash[K], AutoEq[K]]
 --                       ^~~~~~~~~~~
 --While specializing `Map[P, int]` here:

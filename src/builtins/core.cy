@@ -1703,6 +1703,8 @@ fn Slice[]::@lit_new(cap int) -> Self:
 
 --| Adds the next element of a large literal into the room that `@lit_new` made.
 fn (&&Slice[]) @lit_push(val T):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     @ptr_init(self.ptr + self._len, val)
     self._len += 1
     #if type.managed(T):
@@ -1711,6 +1713,8 @@ fn (&&Slice[]) @lit_push(val T):
 --| Moves the next part of a large literal into the room that `@lit_new` made. The compiler does not destruct the
 --| elements of `span` afterwards.
 fn (&&Slice[]) @lit_push_span(span [&]T):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     n := self._len + span.length
     @memcpy(as (self.ptr + self._len), as span.base, type.size(T) * span.length)
     self._len = n
@@ -1863,6 +1867,8 @@ fn (&&Slice[]) `<<`(arr AsSpan[T]):
 
 --| Appends a value to the end of the `Slice` in place.
 fn (&&Slice[]) append(val T):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     self.reserve_own(self._len + 1)
     @ptr_init(self.ptr + self._len, val)
     self._len += 1
@@ -1871,6 +1877,8 @@ fn (&&Slice[]) append(val T):
 
 --| Appends the elements of a `Span` to the end of this `Slice` in place.
 fn (&&Slice[]) append(span_ [&const]T):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     span := span_.view()
     if span.len() == 0:
         return
@@ -1892,6 +1900,8 @@ fn (&&Slice[]) append(span_ [&const]T):
 
 --| Appends the elements of an `AsSpan` to the end of this `Slice` in place.
 fn (&&Slice[]) append(arr AsSpan[T]):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     self.append(arr.span().const_span())
 
 --| A new `Slice` with `val` at the end. The receiver is unchanged.
@@ -1915,6 +1925,8 @@ fn (&Slice[]) appended(arr AsSpan[T]) -> Self:
 
 --| Removes all elements in place.
 fn (&&Slice[]) clear():
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     self.size_down(0)
 
 --| Returns a copy of the slice in a new buffer that only the result holds. A plain copy of a slice (`ys := xs`) shares
@@ -1977,6 +1989,8 @@ fn (&Slice[]) drop_tail():
 --| already owns one with room. Otherwise a copy replaces it, and other values that shared the old buffer keep the old
 --| one.
 fn (&&Slice[]) reserve_own(new_cap int):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     if self.owns_buffer():
         self.drop_tail()
         if new_cap <= self.header:
@@ -1989,6 +2003,8 @@ fn (&&Slice[]) reserve_own(new_cap int):
 -- byte. Only for a `Slice` that owns its buffer, after `drop_tail`: no other value sees the elements, so they need no
 -- copy (a retain for each) here and no destruct when the old buffer goes. The old buffer's count becomes 0.
 -fn (&&Slice[]) move_grow(new_cap int) -> Self:
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     check_drop(T, self.ptr, self._len)
     new_cap = compute_new_cap(self.header, new_cap)
     buf := new_slice_buffer(T, new_cap)
@@ -2008,6 +2024,8 @@ fn (&&Slice[]) reserve_own(new_cap int):
 
 --| Makes this `Slice` hold its buffer alone. A buffer that another value shares is replaced with a copy.
 fn (&&Slice[]) own_buffer():
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     self.reserve_own(self._len)
 
 --| Returns a copy of this view in a new buffer that only the result holds, with room for at least `new_cap` elements.
@@ -2043,6 +2061,8 @@ fn (&Slice[]) clone_copy(new_cap int) -> Self:
 --| Like `Array.ensure_cap`, `new_cap` is the whole length, not the number of elements to add. A `Slice` that shares
 --| its buffer gets a copy that it holds alone. The length and the elements do not change.
 fn (&&Slice[]) ensure_cap(new_cap int):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     self.reserve_own(new_cap)
 
 -- fn (&&Slice[]) ensure_unused_cap(unused int):
@@ -2083,6 +2103,8 @@ fn (&Slice[]) index_by(pred &OpaqueFunc[fn(T) -> bool]) -> ?int:
 
 --| Inserts a value at index `idx` in place.
 fn (&&Slice[]) insert(idx int, val T):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     if idx.ugt(self._len):
         panic_oob(idx)
 
@@ -2150,6 +2172,8 @@ fn (scope &Slice[]) next_borrow(idx &int) -> scope ?&T:
 
 --| Removes the element at index `idx` in place.
 fn (&&Slice[]) remove(idx int):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     if (as[r64] idx) >= (as[r64] self._len):
         panic_oob(idx)
     if idx == self._len - 1:
@@ -2170,6 +2194,8 @@ fn (&&Slice[]) remove(idx int):
 --| Removes the last element and returns it, or returns `none` when the slice is empty.
 #[cond=type.is_copyable(T)]
 fn (&&Slice[]) pop() -> ?T:
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     n := self._len
     if n == 0:
         return none
@@ -2188,6 +2214,8 @@ fn (&Slice[]) removed(idx int) -> Self:
 --| Decreases the size of the `Slice` to `new_len` elements in place. The elements past `new_len` are removed.
 --| The buffer is not copied. When another value shares the buffer, the elements stay alive for that value.
 fn (&&Slice[]) size_down(new_len int):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     if new_len.ugt(self._len):
         panic('Invalid argument.')
     if new_len == self._len:
@@ -2204,6 +2232,8 @@ fn (&&Slice[]) size_down(new_len int):
 
 --| Increases the size of the `Slice` to `new_len` elements in place. The new elements are `init`.
 fn (&&Slice[]) size_up(new_len int, init T):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     if new_len < self._len:
         panic('Invalid argument.')
     if new_len == self._len:
@@ -3189,6 +3219,8 @@ fn (&&Array[]) `+=`(arr AsSpan[T]):
 --| The value is moved into the buffer. A reference element (`^T`, function value) is retained instead,
 --| because a reference parameter is managed by the caller and cannot be moved.
 fn (&&Array[]) append(val T):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     if self.length >= (self.header && ~(3 << 62)):
         self.ensure_cap(self.length + 1)
     #switch type.info(T):
@@ -3203,6 +3235,8 @@ fn (&&Array[]) append(val T):
 --| Appends the elements of a span to the end of this array.
 #[cond=type.is_copyable(T)]
 fn (&&Array[]) append(span_ [&const]T):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     span := span_.view()
     if span.len() == 0:
         return
@@ -3213,12 +3247,16 @@ fn (&&Array[]) append(span_ [&const]T):
 --| Appends the elements of an `AsSpan` to the end of this array.
 #[cond=type.is_copyable(T)]
 fn (&&Array[]) append(arr AsSpan[T]):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     self.append(arr.span().const_span())
 
 fn (&Array[]) cap() -> int:
     return self.header && ~(3 << 62)
 
 fn (&&Array[]) clear():
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     self.size_down(0)
 
 #[cond=type.is_copyable(T)]
@@ -3265,6 +3303,8 @@ fn (&Array[]) contains(needle T) -> bool:
 --     self.ptr = new_ptr
 
 fn (&&Array[]) ensure_cap(new_cap int):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     cap := self.cap()
     if cap >= new_cap:
         return
@@ -3285,6 +3325,8 @@ fn (&&Array[]) ensure_cap(new_cap int):
         self.header = self.own_msb() || final_cap
 
 fn (&&Array[]) ensure_unused_cap(unused int):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     cap := self.cap()
     if cap - self.length < unused:
         self.ensure_cap(cap + 1)
@@ -3347,6 +3389,8 @@ fn (&Array[]) index_by(pred &OpaqueFunc[fn(&T) -> bool]) -> ?int:
 
 --| Inserts a value at index `idx`.
 fn (&&Array[]) insert(idx int, val T):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     if idx.ugt(self.length):
         panic_oob(idx)
 
@@ -3424,6 +3468,8 @@ fn (scope &Array[]) next_borrow(idx &int) -> scope ?&T:
 --| Removes the last element and returns it, or returns `none` when the array is empty.
 #[cond=type.is_copyable(T)]
 fn (&&Array[]) pop() -> ?T:
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     if self.length == 0:
         return none
     val := self.buf[self.length-1]
@@ -3432,6 +3478,8 @@ fn (&&Array[]) pop() -> ?T:
 
 --| Removes an element at index `idx`.
 fn (&&Array[]) remove(idx int):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     if (as[r64] idx) >= (as[r64] self.length):
         panic_oob(idx)
     @destruct(T, self.buf + idx)
@@ -3443,6 +3491,8 @@ fn (&&Array[]) remove(idx int):
 --| Decreases the size of the array to `new_len` elements.
 --| If the new size is smaller, elements at the end of the array are removed.
 fn (&&Array[]) size_down(new_len int):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     if new_len.ugt(self.length):
         panic('Invalid argument.')
     if new_len == self.length:
@@ -3457,6 +3507,8 @@ fn (&&Array[]) size_down(new_len int):
 --| are appended to the array.
 #[cond=type.is_copyable(T)]
 fn (&&Array[]) size_up(new_len int, init T):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     if new_len < self.length:
         panic('Invalid argument.')
     if new_len == self.length:
@@ -4112,9 +4164,13 @@ fn (scope &&HashMap[]) get_or_put(key K, val V) -> scope &&V:
     return @scope_ptr_to_ex_borrow('self', *self.vals[slot])
 
 fn (&&HashMap[]) @set_index(key K, val V):
+    #if type.runs_script(Self):
+        _ns := @no_suspend_scope()
     self.set(key, val)
 
 fn (&&HashMap[]) clear():
+    #if type.runs_script(Self):
+        _ns := @no_suspend_scope()
     for 0..self.cap |i|:
         if self.meta[i] == 1:
             #if type.managed(K):
@@ -4153,6 +4209,8 @@ fn (&HashMap[]) get(key K) -> ?V:
     return self.vals[slot]
 
 fn (&&HashMap[]) grow():
+    #if type.runs_script(Self):
+        _ns := @no_suspend_scope()
     if self.cap == 0:
         self.resize(8)
     else:
@@ -4260,6 +4318,8 @@ fn (&HashMap[]) next(idx &int) -> ?MapEntry[K, V]:
 
 --| Removes the element with the key `key` and returns whether it was in the map.
 fn (&&HashMap[]) try_remove(key K) -> bool:
+    #if type.runs_script(Self):
+        _ns := @no_suspend_scope()
     slot := self.find_slot(key)
     if slot == -1:
         return false
@@ -4281,11 +4341,15 @@ fn (&&HashMap[]) try_remove(key K) -> bool:
 
 --| Removes the element with the key `key`. Panics when the map does not have it.
 fn (&&HashMap[]) remove(key K):
+    #if type.runs_script(Self):
+        _ns := @no_suspend_scope()
     if !self.try_remove(key):
         panic('The map does not have the key %{key}.')
 
 --| Rehashes the entries into a table of `new_cap` slots.
 fn (&&HashMap[]) resize(new_cap int):
+    #if type.runs_script(Self):
+        _ns := @no_suspend_scope()
     old_meta := self.meta
     old_keys := self._keys
     old_vals := self.vals
@@ -4304,8 +4368,6 @@ fn (&&HashMap[]) resize(new_cap int):
 
     -- Keys are distinct and the new table has no tombstones, so only probe for a vacant slot.
     -- Entries are moved, so the old buffers are freed without destructing them.
-    #if type.runs_script(HashMap[K, bool, HASH, EQ]):
-        _ns := @no_suspend_scope()
     mask := new_cap - 1
     for 0..old_cap |i|:
         if old_meta[i] != 1:
@@ -4328,6 +4390,8 @@ fn (&&HashMap[]) resize(new_cap int):
 
 #[inline]
 fn (&&HashMap[]) set(key K, val V):
+    #if type.runs_script(Self):
+        _ns := @no_suspend_scope()
     if self.nvac == 0:
         self.grow()
 
@@ -7874,9 +7938,10 @@ fn (&BorrowMark_) @deinit():
 -fn @borrow_mark_dyn(d DynRef_, what str) -> BorrowMark_:
     return {id: @borrow_push(d.obj, @dyn_size(d.obj), false, false, what, false, false)}
 
--- Held while a map runs a `hash` or `==` of the program. A fiber that is cancelled in them would leave the map half
--- changed: an entry that `resize` did not move yet, or a global map that an assignment took out (N-237, N-238, N-245).
--- So they cannot suspend.
+-- Held while a list or a map runs code of the program for its keys or elements: `hash`, `==`, `@copy` and `@deinit`. A
+-- fiber that is cancelled there would leave the collection half changed: an entry that `resize` did not move yet, an
+-- element that `remove` destructed but did not take out, or a global that an assignment took out (N-237, N-238,
+-- N-245). So that code cannot suspend.
 -type NoSuspend_:
     with NoCopy
     pad int

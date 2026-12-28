@@ -15,16 +15,16 @@ f := fiber work()
 _ = f.resume()
 
 --cytest: panic
---panic: Cannot suspend while a map runs the `hash`, `==` or `@deinit` of a key.
+--panic: Cannot suspend while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element.
 --
 --[trace]
 --@MainPath():12:5 work:
 --    m[K{s: 'a'}] = 1
 --    ^
---core:7404:5 @fiber_entry[<FuncSig>]:
+--core:7468:5 @fiber_entry[<FuncSig>]:
 --    @call(func, &args)
 --    ^
---core:7343:34 Fiber.resume:
+--core:7407:34 Fiber.resume:
 --    return @bitCast(FiberStatus, @fiber_resume(self.state))
 --                                 ^
 --@MainPath():15:5 main:

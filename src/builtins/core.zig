@@ -2222,7 +2222,7 @@ pub fn await_any(t: *cy.Thread) anyerror!C.Ret {
                 return t.ret_panic("Cannot await across a host call.");
             }
             if (fiber.no_suspend != t.c.no_suspend) {
-                return t.ret_panic("Cannot await while a map runs the `hash`, `==` or `@deinit` of a key.");
+                return t.ret_panic("Cannot await while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element.");
             }
             if (fiber.await_owned) {
                 return vmc.RET_FIBER_AWAIT;
@@ -3009,7 +3009,7 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
                 return t.ret_panic("Cannot await across a host call.");
             }
             if (fiber.no_suspend != t.c.no_suspend) {
-                return t.ret_panic("Cannot await while a map runs the `hash`, `==` or `@deinit` of a key.");
+                return t.ret_panic("Cannot await while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element.");
             }
             fiber.await_fibers = true;
             fiber.await_yielded = true;
@@ -3380,7 +3380,7 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
                 return t.ret_panic("Cannot await across a host call.");
             }
             if (fiber.no_suspend != t.c.no_suspend) {
-                return t.ret_panic("Cannot await while a map runs the `hash`, `==` or `@deinit` of a key.");
+                return t.ret_panic("Cannot await while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element.");
             }
             fiber.await_fibers = true;
             fiber.await_yielded = true;

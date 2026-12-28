@@ -16,9 +16,15 @@ fn mkR(n int) -> R:
     live += 1
     return R{n: n}
 
+type Ch enum:
+    case l []str
+    case n int
+
 type It:
     xs []str
     rs []R
+    o ?[]str
+    c Ch
 
 type Box:
     w [1]It
@@ -31,14 +37,18 @@ fn smk(n int) -> str:
     return 'x%{n}y'
 
 fn box() -> Box:
-    return Box{w: {It{xs: {'a%{1}', 'b%{2}'}, rs: {mkR(1), mkR(2)}}}}
+    return Box{w: {It{xs: {'a%{1}', 'b%{2}'}, rs: {mkR(1), mkR(2)}, o: {'o%{1}'}, c: Ch.l({'c%{1}'})}}}
 
 fn elems():
     b := box()
     b[0].xs[0] = 'x%{1}'
     b[0].xs[1] = smk(2)
     b[0].rs[0] = mkR(3)
+    -- A list in an option and in the payload of a choice.
+    b[0].o.?[0] = smk(4)
+    b[0].c.!l[0] = smk(5)
     test.eq('x2y', b.w[0].xs[1])
+    test.eq('x5y', b.w[0].c.!l[0])
 
 fn loops():
     b := box()

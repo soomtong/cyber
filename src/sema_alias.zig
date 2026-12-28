@@ -5251,14 +5251,10 @@ fn sliceBufferArgs(c: *cy.Chunk, slice: *ir.Expr, unsubst: bool, node: *ast.Node
     // A path that reads a pointer or an element below a payload keeps the check of the case: for another case it would
     // follow any bytes (`g.c.!w.q.rows`, whose write is checked before the program reads the path).
     const unchecked = uncheckedSafe(slice);
-    const ptr_path = try cloneSlicePath(c, slice, unsubst);
-    try sema_call.semaPlacePadsBefore(c, ptr_path, c.alias_pad_consumer);
-    const ptr_rec = try maybeUnchecked(c, ptr_path, unchecked);
+    const ptr_rec = try maybeUnchecked(c, try clonePathHere(c, slice, unsubst), unchecked);
     const ptr = try c.ir.newExpr(.field, fields[ptr_idx].type, node, .{ .rec = ptr_rec, .idx = ptr_idx });
     var addr = (try sema_expr.sema_bitcast_nocheck(c, sema.ExprResult.init2(ptr), c.sema.i64_t, node)).ir;
-    const len_path = try cloneSlicePath(c, slice, unsubst);
-    try sema_call.semaPlacePadsBefore(c, len_path, c.alias_pad_consumer);
-    const len_rec = try maybeUnchecked(c, len_path, unchecked);
+    const len_rec = try maybeUnchecked(c, try clonePathHere(c, slice, unsubst), unchecked);
     const len = try c.ir.newExpr(.field, fields[len_idx].type, node, .{ .rec = len_rec, .idx = len_idx });
     const elem_size = try sema_lit.semaConst(c, @max(elem_t.size(), 1), c.sema.i64_t, node);
     var size = try c.ir.newExpr(.mul, c.sema.i64_t, node, .{ .left = len, .right = elem_size.ir });
@@ -5356,7 +5352,7 @@ fn caseFactor(c: *cy.Chunk, slice: *ir.Expr, unsubst: bool, node: *ast.Node) !?*
             },
             .unwrap_addr => {
                 const unwrap = cur.cast(.unwrap_addr);
-                const choice = try uncheckedPath(c, try cloneSlicePath(c, unwrap.choice, unsubst));
+                const choice = try uncheckedPath(c, try clonePathHere(c, unwrap.choice, unsubst));
                 const tag_ptr = try sema_expr.sema_bitcast_nocheck(c, sema.ExprResult.init2(choice), c.sema.ptr_int_t, node);
                 const tag = try c.ir.newExpr(.deref, c.sema.i64_t, node, .{ .expr = tag_ptr.ir });
                 const want = try sema_lit.semaConst(c, unwrap.tag, c.sema.i64_t, node);
@@ -5443,6 +5439,14 @@ fn lentKeyPath(slice: *ir.Expr) bool {
 
 /// A copy of the path `expr` (`slicePath`). With `unsubst`, a pointer that `holdPointer` moved into a hidden local of
 /// the statement is read from its original place instead of from that local.
+/// `cloneSlicePath` for a copy that is evaluated where it is built. The calls of the copy get cancel pads for the locals
+/// that are alive here (N-247): the pads that `cloneSlicePath` copies are of the calls it copies.
+fn clonePathHere(c: *cy.Chunk, expr: *ir.Expr, unsubst: bool) !*ir.Expr {
+    const path = try cloneSlicePath(c, expr, unsubst);
+    try sema_call.semaPlacePadsBefore(c, path, c.alias_pad_consumer);
+    return path;
+}
+
 fn cloneSlicePath(c: *cy.Chunk, expr: *ir.Expr, unsubst: bool) anyerror!*ir.Expr {
     const node = expr.node;
     switch (expr.code) {

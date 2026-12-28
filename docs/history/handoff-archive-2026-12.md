@@ -1410,3 +1410,111 @@ ip_country) 모두 끝.
   핸들은 상속되지 않고, 열린 파일은 지울 수 없어(`error.PermissionDenied`) `all_closed` 검사가 유효하다
 - [x] Windows `cli_test` 실패 둘(2026-12-23, 고침): `os.cmd` `pipe`(`CmdRelay`), `path.relative`, `cyber check` 중복 경로
 - [x] N-176(2026-12-23, 고침): Windows의 `stdout_append` · `stderr_to_stdout`은 `CmdRelay`가 쓰고, `detach`와 함께면 `error.Unsupported`
+
+## 2026-12-28 HANDOFF 정리 때 옮긴 항목
+
+### 최근 끝낸 일 (2026-12-21 ~ 2026-12-28)
+
+- N-175(2026-12-28): 빌림을 담은 리터럴을 바로 `switch`하거나 돌면(`switch V.r(&h.xs[0]):`,
+  `for HP{s: h.xs.span()}.s |x|:`) 지역 변수에 담은 리터럴처럼 빌린 자리와 리스트 원소를 표시한다
+  (`sema_alias.markLiteralBorrows`).
+- N-174(2026-12-28): `scope` 호출이 인자의 옵션 · choice · result 안 리스트 원소를 빌려 주면 표시한다. 케이스는
+  표시할 때 보고, 다른 케이스면 범위가 빈다(`sema_alias.caseFactor` · `uncheckedPath`). 구조체 깊이 제한은 16.
+  벡터 · 맵은 N-240으로 남겼다.
+- N-221(2026-12-28): 빌림을 거쳐 혼자 가진 리스트 버퍼를 해제하는 것(`p.* = {}`, 자리를 넘는 append, `clear`,
+  `remove`)을 그 순간 표시와 견준다(`core.cy`의 `check_drop`). `show(&ys, &&xs[1])`과 맵 원소를 `if` 식으로 고른
+  인자가 잡힌다. 반복문 · `switch`의 바깥 slice 표시는 참조에서 멈춘다(`markOuterSlices`의 `behindRef`). 평범한
+  데이터 원소는 N-239로 남겼다. 결정은 `project_alias_exclusivity.md` 끝 절.
+- N-181(2026-12-28): `hash`를 정의한 맵의 `m[k] op= v`가 키 사본을 흘리던 누수. `op=` 왼쪽의 시험 분석이 버려질 때
+  그동안 낸 문장을 오버로드 후보처럼 되돌린다(`sema_func.Probe`). 12d265af 뒤로 `str` 키는 가려져 있었고 `[]int`
+  필드 키로 재현된다. 결정은 `project_alias_exclusivity.md` 끝 절.
+- N-225(2026-12-28): 공유 빌림을 든 값을 `scope` 인자로 넘긴 호출의 결과로 관리형 값을 쓰는 것을 막는다. 리터럴은
+  부분마다, 그 밖의 값은 타입으로 본다(`sema_borrow.walkShared` · `sharedInType`). 빌린 값(`peek(&&p)`)도 타입으로
+  보므로 공유 빌림 필드를 가진 구조체에서 `&T`를 돌려받아 쓰는 맞는 코드가 오류가 됐다(깨지는 변경, `&&T` 반환으로
+  우회). 결정은 `project_alias_exclusivity.md` 끝 절. 리뷰의 미확인 의심: 클로저 · `Dyn` 등 `sharedInType`이 모르는
+  타입은 공유로 본다(오탐 가능). 문법 변경이 없어 tars-agent · cyber.nvim에 옮길 것은 없다.
+- 빌림의 열린 구멍 넷(2026-12-25, N-179 · N-180 · N-190 · N-222): `scope` 인자가 첫째가 아닌 호출의 공유 빌림 쓰기,
+  지역 변수에 담은 `scope` 결과의 대상, 계산한 인덱스로 `^T` 원소를 빌려 준 `scope` 호출, 계산한 인덱스를 거친 안쪽
+  원소 빌림. 결정은 `project_alias_exclusivity.md` 끝 절이다. 리뷰가 찾은 전부터 있던 것은 N-225(리터럴에 싼 `scope`
+  인자)로 등록했고 N-223 행에 꼴 하나를 더했다. 사용자에게 보이는 문법 변경이 없어 tars-agent · cyber.nvim에 옮길 것은
+  없다.
+- 리터럴의 짝을 `key: value`로(2026-12-25, `project_colon_literals.md`): 맵과 구조체 모두 `P{x: 1}`이고 `P{x=1}`은
+  파스 오류다. 저장소의 `.cy` · 문서 · tree-sitter · cyber.nvim을 함께 바꿨다. tars-agent는 안내와
+  스파이크 의존을 `90807512`로 옮겼다. 다음 릴리스 때 의존을 태그로 옮긴다.
+- URL 캐시(2026-12-24, N-201 ~ N-206): `~/.cyber/url`에 SHA-256 이름으로 두고 읽을 때 내용을 대조한다. loopback이 아닌
+  `http://` import는 컴파일 오류다. 결정은 `project_flix_seven_questions.md`에 있다.
+- 완성 순위 · 결정성 시험 · 오류 문구(2026-12-24, 위 문서의 2 ~ 4단계, N-207 · N-208): `cyber-lsp`가 `sortText`를
+  보낸다. C API의 `CLItem`에 `origin`이 생겼다. verify가 17단계가 됐다. `//` · `/*`와 REPL의 다시 선언한 타입에 고치는
+  법을 말한다. cyber.nvim에는 옮길 것이 없다(순서는 서버가 정한다). tars-agent의 프롬프트에 `//` 문구가 있으면 다음
+  릴리스 때 고친다.
+- 문서 · 소스 주석 · 오류 문구 다듬기(2026-12-24): 기준은 `docs/writing-guide.md`다. 찾은 버그는 등록부에
+  적었고(N-179 ~ N-200) N-182 ~ N-185만 고쳤다.
+- 로컬 VM 시험(2026-12-22 ~ 23, PR #15 merge): `task vm:test OS=ubuntu|fedora|windows`가 VMPal 골든 VM의 복제본에서 CI
+  단계를 돌린다 (`src/tools/vm-test.sh`, `project_local_vm_test.md`). VMPal은 메인 PC에만 있고 원격 CI를 대신하지
+  않는다. Ubuntu · Fedora arm64는 전부 통과했다. Fedora는 `-Dselinux`가 필요하고, arm64 Linux는 `test_lib.so`를 VM
+  안에서 다시 빌드한다. Windows x64(Prism 에뮬레이션)도 2026-12-23에 전부 통과했다(7분 30초, 골든 VM에 `sh`용
+  PortableGit).
+- `File.@send`(2026-12-22, N-126): 핸들을 복제해 받는 스레드의 소유로 등록한다(`project_os_cmd.md`). 등록부의 N-126
+  행은 `File`만 닫혔고 `Trap`은 열려 있다.
+- study 문서 전체를 0.5.13 기준으로 다시 판정해 병합했다(2026-12-23). 새 항목은 N-140 ~ N-147이다.
+- trait 객체의 borrow 검사(2026-12-23, N-43 · N-158 ~ N-160): `^Dyn[T]`에 부르는 모든 메서드가 객체를
+  표시한다(`sema_alias.markTraitReceiver`). `&Dyn[T]` 인자도 표시한다. trait 객체의 borrow를 반환하는 `scope` 함수는
+  컴파일 오류다.
+- PR 14(LSP rename · 위치 색인 · signatureHelp)와 PR 16(study 문서 예제)을 리뷰하고 고쳐 merge했다(2026-12-23).
+- N-142 · N-143(2026-12-23): 맵이 자리를 찾는 동안만 유효한 borrow 기록과, 취소 중 panic의 trace다. 내용은 등록부의
+  행에 있다.
+- Data 예제 2차(2026-12-26, 브랜치 `data-examples`): `text_diff.cy`(선형 공간 Myers) · `json_query.cy`(jq 부분집합,
+  peg) · `csv_check.cy`(TOML 스키마) · `col_stats.cy`(describe · 히스토그램). 컴파일러와 런타임은 고치지 않고(언어 세션이
+  따로 돌았다) 마찰만 모았다. 예제마다 Fable 리뷰를 받아 반영했다. 결정은 `project_data_examples.md`.
+- Data 예제 셋(2026-12-22): `table_convert.cy` · `log_stats.cy` · `table_join.cy`. 이 예제들이 끌어낸 언어 고침은
+  둘이다. choice `switch`가 여러 case를 받는다(`case .int, .float:`, 캡처는 payload 타입이 같을 때). 본문 없는 case가
+  다른 타입의 캡처로 이어지던 구멍을 막았다(`sema_switch.CasePayloads`).
+- N-124(2026-12-22): 프로그램 끝의 순환 panic이 spawn 스레드를 멈춘 뒤에 힙과 자원을 정리한다(`VM.checkCycles`).
+- N-133 · N-134(2026-12-22): 제자리 호출(`R.xs << f()`)이 인자를 계산한 뒤에 자리를
+  찾는다(`sema_move.finishGlobalTake`). 전역 변수를 선언의 역순으로 소멸하고, 소멸한 전역 변수를 쓰면
+  panic한다(`vm.zCheckGlobal`). REPL의 힙 값 전역 변수는 세션 끝까지 산다(전에는 'Double free').
+- 클로저 타입 오류 문구(2026-12-22): `Closure[F]`로 이름을 바꾸는 안은 검토 끝에 버렸다. `Func[F]`는 클로저 전용이
+  아니라 함수 · 람다 · 클로저를 담는 union이기 때문이다(`fn` ⊂ `Func` ⊂ `OpaqueFunc`). 대신 클로저가 `fn(...)` ·
+  `Func` 자리에 맞지 않을 때 캡처한 지역 변수의 이름과 쓸 타입을 오류에 붙인다(`sema_hint.funcValueHint`,
+  `Chunk.last_closure`). 호출 · 템플릿 인자 · 대입 · 반환 · 필드 · 원소 · `as`에 적용했다. 테스트 9개를
+  추가했다(`behavior_test.zig`에 등록해야 돈다). tars-agent · cyber.nvim 반영은 사용자가 취소했다. 다음 릴리스
+  프롬프트를 갱신할 때 문구 변경만 참고한다.
+- 2026-12-22 등록부 재판정: 열린 N 항목을 HEAD Debug로 다시 돌렸다. N-76 · N-78 · N-84는 이미 닫혀 있었고(갱신 누락),
+  N-70은 재현되지 않았다. 그때 열린 것은 10개였다(6절 머리 현황). 큰 리터럴을 N-127, 산술 체인을 N-128로 등록했다. 둘
+  다 일부가 닫혔고 남은 것은 행에 있다.
+- N-101 · N-102(2026-12-22): `Dyn[T]` · `Any` · trait을 값 자리에 쓰면 선언에서 컴파일
+  오류다(`sema_type.requireValueType`).
+- N-129 · N-130(2026-12-22): 함수 타입이 아닌 `Generator[int]` · `Func[int]`와 이름이 아닌 타입의 수신자를 문구 있는
+  오류로 바꿨다. `fn (Ptr[Node])` 수신자가 동작한다.
+- N-103 · N-131(2026-12-22): `never` 피연산자와 변환의 문구를 고쳤다. `if (c) panic('x') else 값`이 다른 가지의 타입을
+  따른다. 세션에서 실패한 템플릿 확장이 다음 입력을 실패시키지 않는다(`compiler.dropFailedExpansions`).
+- N-132(2026-12-22): `[]Any` · `Map[str, Shape]` · `^Shape`처럼 값이 없는 타입의 인자를 선언에서
+  거부한다(`sema_type.requireHeldTypes` · `requirePointee`).
+- N-57 · N-79 · N-64 · N-73(2026-12-22): 대입은 키 → 우변 → 자리 순서로 계산한다(`sema_assign.StorePlace`). `^T` 뒤
+  리스트의 `|&x|` 캡처를 루프 밖 지역 변수에 담으면 컴파일 오류다(`sema_alias.noteLoopCapture`).
+- N-61(2026-12-22): 관리형 원소 slice의 원소 borrow를 실행 시간 표에 적고 쓰기를 검사한다. 순회 대상이 계산한 인덱스
+  아래에 있을 때도 바깥 slice를 표시한다(ac63d6e1). 남은 구멍은 등록부 '빌림의 열린 구멍' 절에 있다.
+- 큰 리스트 · 맵 리터럴(65535바이트 넘음)은 힙 `[]T`로 만들고(N-127), 산술 체인은 sema와 MIR이 반복으로
+  처리한다(N-128).
+- `s.spawn`(scope 스레드) 1 · 2단계와 조상 취소 체인(N-122): `project_scope_spawn.md`
+- N-120: `var x T = undef`(관리 타입)는 첫 대입 전까지 값이 없다. N-121: 버퍼를 할당할 때 길이도 함께
+  써서, 할당 직후에 멈춰도 길이 없는 버퍼가 남지 않는다.
+- 예제 `examples/tree_size.cy`(재귀 `s.spawn` 디렉터리 크기)
+- N-123: `for xs |&&x|`를 파서가 색인 반복으로 푼다. 리스트 복사 캡처의 필드에 대입하면 컴파일 오류다.
+- 0.6 배열 모듈 준비(2026-12-21): `==`가 마스크를 돌려주는 타입의 `!=`, `Range` 값으로 받는 `g[0..2, 1]` · `g[.., j]`,
+  `Range.within`
+
+### 성능 작업 (2026-12-28 끝남)
+
+`docs/specs/2026-12-25-perf-next-plan.md`의 0 ~ 3단계를 마쳤다. 사용자가 2026-12-28에 할 일은 끝났다고 보았다.
+
+- 끝난 것: std 기본 연산, 문자열 intrinsic, 참조 계수 쌍(루프 원소 사본 포함, `6deed4ee`), 할 일 없는 패스 건너뛰기,
+  레지스터 배정, `memset`과 큰 객체 채우기 빼기(`019930c1`), builtin 본문 파싱 미루기(`1576f70e`)
+- 하지 않기로 한 것: 파싱 · 바이트코드 캐시(`project_precompiled_bytecode.md`), 인라인 줄이기와 첫 호출 코드 생성
+  (`project_lazy_codegen.md`), JIT 관문 다시 재기(계획 6절 끝)
+- `1576f70e` · `da96ca74`와 이 정리는 아직 push하지 않았다
+
+### 빌림 다음 할 일
+
+마감 계획은 끝났고 N-58도 닫았다. 열린 구멍은 등록부의 '빌림의 열린 구멍' 절에 있다. 안전 쪽으로는 조건 인자의 안쪽
+분기에서 나는 오탐이 남았다.

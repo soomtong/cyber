@@ -229,6 +229,9 @@ pub const Chunk = struct {
     call_marks: std.ArrayList(cy.sema_alias.CallMark) = .empty,
     /// The marks of the `scope` calls of the statement that returned a borrow. They hold until the statement ends
     /// (`sema_alias.endCallMarks`), and a write through such a borrow passes them (`sema_alias.checkWriteAfter`).
+    /// The marks that the runtime checks of the write that is being analyzed pass (`sema_alias.OwnMarks`). Each check
+    /// passes them only while it runs (`sema_alias.pushCheck`).
+    alias_own: []const cy.sema.LocalId = &.{},
     alias_scope_marks: std.ArrayList(cy.sema_alias.CallMark) = .empty,
     /// The length of `alias_scope_marks` when the statement that is being analyzed started.
     alias_stmt_scope_marks: usize = 0,

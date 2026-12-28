@@ -1843,26 +1843,38 @@ fn (&Slice[]) `+`(arr AsSpan[T]) -> Self:
 
 --| Alias for `append`: `xs += v` appends in place.
 fn (&&Slice[]) `+=`(val T):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     Self.append[0](self, val)
 
 --| Alias for `append`: `xs += v` appends in place.
 fn (&&Slice[]) `+=`(slice [&const]T):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     Self.append[1](self, slice)
 
 --| Alias for `append`: `xs += v` appends in place.
 fn (&&Slice[]) `+=`(arr AsSpan[T]):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     Self.append[2](self, arr)
 
 --| Alias for `append`, as for `Array`: `xs << v` appends in place.
 fn (&&Slice[]) `<<`(val T):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     Self.append[0](self, val)
 
 --| Alias for `append`, as for `Array`: `xs << v` appends in place.
 fn (&&Slice[]) `<<`(slice [&const]T):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     Self.append[1](self, slice)
 
 --| Alias for `append`, as for `Array`: `xs << v` appends in place.
 fn (&&Slice[]) `<<`(arr AsSpan[T]):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     Self.append[2](self, arr)
 
 --| Appends a value to the end of the `Slice` in place.
@@ -3182,6 +3194,8 @@ fn (scope &Array[]) @slice(start int, end int) -> scope [&]T:
 
 --| Alias for `append`.
 fn (&&Array[]) `<<`(val T):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     #if type.is_copyable(T):
         Self.append[0](self, move val)
     #else:
@@ -3191,15 +3205,21 @@ fn (&&Array[]) `<<`(val T):
 --| Alias for `append`.
 #[cond=type.is_copyable(T)]
 fn (&&Array[]) `<<`(span [&const]T):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     Self.append[1](self, span)
 
 --| Alias for `append`.
 #[cond=type.is_copyable(T)]
 fn (&&Array[]) `<<`(arr AsSpan[T]):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     Self.append[2](self, move arr)
 
 --| Alias for `append`, as for `Slice`: `xs += v` appends in place.
 fn (&&Array[]) `+=`(val T):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     #if type.is_copyable(T):
         Self.append[0](self, move val)
     #else:
@@ -3208,11 +3228,15 @@ fn (&&Array[]) `+=`(val T):
 --| Alias for `append`, as for `Slice`: `xs += v` appends in place.
 #[cond=type.is_copyable(T)]
 fn (&&Array[]) `+=`(span [&const]T):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     Self.append[1](self, span)
 
 --| Alias for `append`, as for `Slice`: `xs += v` appends in place.
 #[cond=type.is_copyable(T)]
 fn (&&Array[]) `+=`(arr AsSpan[T]):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     Self.append[2](self, move arr)
 
 --| Appends a value to the end of the array.
@@ -3699,6 +3723,8 @@ fn Heap[]::@init_sequence(init [&]T) -> Self:
 
 --| Adds `val`.
 fn (&&Heap[]) push(val T):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     #if !type.is_copyable(T):
         meta.error('`Heap` needs elements that can be copied, and `' + type.name(T) + '` is `NoCopy`.')
     #if !meta.has_decl(T, '<'):
@@ -3716,6 +3742,8 @@ fn (&&Heap[]) push(val T):
 
 --| Removes the least element and returns it, or returns `none` when the heap is empty.
 fn (&&Heap[]) pop() -> ?T:
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     if self.items.len() == 0:
         return none
     top := self.items[0]
@@ -3737,10 +3765,14 @@ fn (&Heap[]) len() -> int:
 
 --| Removes every element.
 fn (&&Heap[]) clear():
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     self.items.clear()
 
 -- Moves the element at `i` down below its smaller child while that child is less.
 -fn (&&Heap[]) sift_down(i int):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     n := self.items.len()
     at := i
     while true:
@@ -3756,6 +3788,8 @@ fn (&&Heap[]) clear():
         at = least
 
 -fn (&&Heap[]) swap(i int, j int):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     tmp := self.items[i]
     self.items[i] = self.items[j]
     self.items[j] = tmp
@@ -3902,6 +3936,8 @@ fn (scope &Map[]) @index_addr(key K) -> scope &V:
 
 --| Returns the value of `key`. When `key` is not in the map yet, it is first mapped to `val`.
 fn (scope &&Map[]) get_or_put(key K, val V) -> scope &&V:
+    #if type.runs_script(Self):
+        _ns := @no_suspend_scope()
     #if type.drops_script(K):
         #if type.drops_script(V):
             return self.base.get_or_put(move key, move val)
@@ -3913,9 +3949,13 @@ fn (scope &&Map[]) get_or_put(key K, val V) -> scope &&V:
         return self.base.get_or_put(key, val)
 
 fn (&&Map[]) @set_index(key K, val V):
+    #if type.runs_script(Self):
+        _ns := @no_suspend_scope()
     self.base.set(key, val)
 
 fn (&&Map[]) clear():
+    #if type.runs_script(Self):
+        _ns := @no_suspend_scope()
     self.base.clear()
 
 fn (&Map[]) get(key K) -> ?V:
@@ -3935,15 +3975,21 @@ fn (&Map[]) next(idx &int) -> ?MapEntry[K, V]:
     return self.base.next(idx)
 
 fn (&&Map[]) set(key K, val V):
+    #if type.runs_script(Self):
+        _ns := @no_suspend_scope()
     self.base.set(key, val)
 
 fn (&Map[]) size() -> int:
     return self.base.size()
 
 fn (&&Map[]) try_remove(key K) -> bool:
+    #if type.runs_script(Self):
+        _ns := @no_suspend_scope()
     return self.base.try_remove(key)
 
 fn (&&Map[]) remove(key K):
+    #if type.runs_script(Self):
+        _ns := @no_suspend_scope()
     self.base.remove(key)
 
 fn (&Map[]) contains(key K) -> bool:
@@ -3978,6 +4024,8 @@ fn Set[]::@init_sequence(init [&]T) -> Self:
 
 --| Adds `x`, which may be in the set already.
 fn (&&Set[]) add(x T):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     self.map[x] = true
 
 --| Whether `x` is in the set.
@@ -3986,11 +4034,15 @@ fn (&Set[]) contains(x T) -> bool:
 
 --| Removes `x`. Panics when `x` is not in the set. `try_remove` does not panic and returns whether `x` was there.
 fn (&&Set[]) remove(x T):
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     if !self.map.try_remove(x):
         panic('The set does not have the value %{x}.')
 
 --| Removes `x` and returns whether it was in the set.
 fn (&&Set[]) try_remove(x T) -> bool:
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     return self.map.try_remove(x)
 
 --| The number of values.
@@ -3999,6 +4051,8 @@ fn (&Set[]) size() -> int:
 
 --| Removes every value.
 fn (&&Set[]) clear():
+    #if type.runs_script(T):
+        _ns := @no_suspend_scope()
     self.map.clear()
 
 --| The values, in the order of `for`.
@@ -4135,6 +4189,8 @@ fn (scope &HashMap[]) @index_addr(key K) -> scope &V:
 
 --| Returns the value of `key`. When `key` is not in the map yet, it is first mapped to `val`.
 fn (scope &&HashMap[]) get_or_put(key K, val V) -> scope &&V:
+    #if type.runs_script(Self):
+        _ns := @no_suspend_scope()
     #if type.runs_script(Self):
         _scan := @mark_map_scan()
     slot := self.find_slot(key)

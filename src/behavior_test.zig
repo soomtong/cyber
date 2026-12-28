@@ -1655,6 +1655,7 @@ fn test_concurrency(run: *Runner) void {
     run.case("concurrency/map_eq_suspend_panic.cy");
     run.case("concurrency/map_hash_fiber_ok.cy");
     run.case("concurrency/list_deinit_suspend_panic.cy");
+    run.case("concurrency/map_copy_suspend_panic.cy");
     run.case("concurrency/generator.cy");
     run.case("concurrency/generator_func_param.cy");
     run.case("concurrency/generator_method.cy");

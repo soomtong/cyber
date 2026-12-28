@@ -2449,7 +2449,7 @@ A slice key is a compile error, since its `==` compares elements that can change
 
 The hash of a struct key mixes the hashes of its fields, as `==` compares them. A struct that declares its own `==` also declares `fn (&T) hash() -> int`, which the map then uses. With `==` alone the key is a compile error, since two equal keys could hash apart.
 
-The `hash`, `==`, `@copy` and `@deinit` of a key or an element cannot `suspend` or `await` in a fiber while a list or a map runs them (`remove`, `clear`, `append`, a lookup): 'Cannot suspend while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element.' A fiber cancelled there would leave the collection half changed. A `@deinit` that runs when a local goes out of scope can still suspend. A fiber that they start and resume themselves can suspend, and a wait of a standard module (`time.sleep`, `os.cmd`) blocks the thread there, as in a host call.
+The `hash`, `==`, `@copy` and `@deinit` of a key or an element cannot `suspend` or `await` in a fiber while a list, a map, a `Set` or a `Heap` runs them (`remove`, `clear`, `append`, `+=`, `push`, a map lookup): 'Cannot suspend while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element.' A fiber cancelled there would leave the collection half changed. A `@deinit` that runs when a local goes out of scope can still suspend. A fiber that they start and resume themselves can suspend, and a wait of a standard module (`time.sleep`, `os.cmd`) blocks the thread there, as in a host call.
 ```cy
 type Pt(x int, y int)
 seen := Map[Pt, str]{}

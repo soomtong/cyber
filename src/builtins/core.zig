@@ -1556,7 +1556,14 @@ fn noSuspendAwaitMsg(t: *cy.Thread, fiber: anytype) []const u8 {
 pub fn no_suspend(t: *cy.Thread) anyerror!C.Ret {
     _ = t.ret(void);
     const delta = t.param(i64);
-    t.c.no_suspend = @intCast(@as(i64, t.c.no_suspend) + delta);
+    // A list or a map adds 1 and a global that is put back adds `no_suspend_global`, so the parts stay apart while
+    // the low part is below `no_suspend_global`. Deeper nesting is a panic, not a count that wraps.
+    const next = @as(i64, t.c.no_suspend) + delta;
+    const low = @as(i64, t.c.no_suspend & (no_suspend_global - 1)) + (if (delta == 1 or delta == -1) delta else 0);
+    if (next < 0 or next > std.math.maxInt(u32) or low < 0 or low >= no_suspend_global) {
+        return t.ret_panic("Too many calls that cannot suspend are nested.");
+    }
+    t.c.no_suspend = @intCast(next);
     return C.RetOk;
 }
 

@@ -3059,6 +3059,10 @@ fn literalLeaves(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(*ir.
                 return literalLeaves(c, call.args[0], out, depth + 1);
             }
             try out.append(c.alloc, expr);
+            // A span or an element of a literal inside the literal (`V.s(HP{s: h.xs.span()}.s[0..])`).
+            if (literalRoot(c, expr)) |inner| {
+                if (inner != expr) try literalLeaves(c, inner, out, depth + 1);
+            }
         },
         else => {
             try out.append(c.alloc, expr);

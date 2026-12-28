@@ -1094,6 +1094,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/loop_literal_two_globals_panic.cy");
     run.case("memory/switch_literal_nested_panic.cy");
     run.case("memory/switch_literal_beside_branch_panic.cy");
+    run.case("memory/switch_literal_inner_span_panic.cy");
+    run.case("memory/loop_literal_inner_span_panic.cy");
     run.case("memory/slice_share_local_computed_index.cy");
     run.case("memory/slice_share_local_computed_index_panic.cy");
     run.case("memory/slice_share_local_computed_index_lit_panic.cy");

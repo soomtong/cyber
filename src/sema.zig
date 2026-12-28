@@ -1542,8 +1542,9 @@ test "sema internals." {
     // two `LocalId`, a `u16` and a `bool` in 2026-11.
     // `borrow_deep` (a borrow of a `scope` function behind another reference, N-42) added a word in 2026-12.
     // `LocalVarS.branch_created` (the borrows of the branches of an `if` expression, N-218) added two `u32` in 2026-12.
+    // `seq_owned` (an operand held for its consumer, N-237) added a word on 32-bit in 2026-12. 64-bit had room for it.
     if (cy.is32Bit) {
-        try t.eq(if (std.debug.runtime_safety) 72 else 68, @sizeOf(Local));
+        try t.eq(if (std.debug.runtime_safety) 76 else 72, @sizeOf(Local));
         try t.eq(16, @sizeOf(FuncSig));
     } else {
         try t.eq(if (std.debug.runtime_safety) 96 else 88, @sizeOf(Local));

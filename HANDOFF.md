@@ -140,6 +140,8 @@ Homebrew `soomtong/tap/cyber`). 기록은
 ## 사용자 결정 대기
 
 
+- [ ] 네트워크(HTTP/1.1 서버 두 모델, CoAP 클라이언트 · 서버): 계획 `docs/specs/2026-12-28-networking-plan.md`. 7절의 셋을
+  정하면 0단계(소켓의 `_fd_guard`, panic을 값으로 받는 `Future`)부터 한다.
 - [ ] 백엔드 서버(세 번째 용도, `project_backend_server.md`): 시작 시점, `http` 서버 모듈의 위치, netpoller 시기, DB
   순서
 - [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보"의 남은 것: 바이트 크기 포매터, `main` 오류의 trace 위치, wasi의

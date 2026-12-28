@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 951-7ce43e6</span>
+    <span class="version">v0.5.17-dev 961-c0cb2c3</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -2767,6 +2767,7 @@ method called on an element (<code>c[0].bump()</code>) changes the copy.</p>
 </ul>
 <p>A slice key is a compile error, since its <code>==</code> compares elements that can change. Any other key type is a compile error too.</p>
 <p>The hash of a struct key mixes the hashes of its fields, as <code>==</code> compares them. A struct that declares its own <code>==</code> also declares <code>fn (&amp;T) hash() -&gt; int</code>, which the map then uses. With <code>==</code> alone the key is a compile error, since two equal keys could hash apart.</p>
+<p>The <code>hash</code>, <code>==</code>, <code>@copy</code> and <code>@deinit</code> of a key or an element cannot <code>suspend</code> or <code>await</code> in a fiber while a list, a map, a <code>Set</code> or a <code>Heap</code> runs them (<code>remove</code>, <code>clear</code>, <code>append</code>, <code>+=</code>, <code>push</code>, a map lookup): 'Cannot suspend while a list or a map runs the <code>hash</code>, <code>==</code>, <code>@copy</code> or <code>@deinit</code> of an element.' A fiber cancelled there would leave the collection half changed. A <code>@deinit</code> that runs when a local goes out of scope can still suspend. A fiber that they start and resume themselves can suspend, and a wait of a standard module (<code>time.sleep</code>, <code>os.cmd</code>) blocks the thread there, as in a host call.</p>
 <pre><code class="language-cy">type Pt(x int, y int)
 seen := Map[Pt, str]{}
 seen[Pt{1, 2}] = 'start'
@@ -4936,6 +4937,7 @@ The template parameter(s) are used to generate the appropriate function:</p>
 print(add(float, 1, 2)) --&gt; 3.0
 </code></pre>
 <p>Invoking the function again with the same template parameter(s) uses the same generated function. The generated function is always memoized from the template parameters.</p>
+<p>Because the template parameters key the generated functions, a template parameter can be a type, an integer, a <code>bool</code>, an enum, or an <code>EvalStr</code>. <code>fn h(%S str)</code>, <code>%F float</code> and <code>%N ?int</code> are 'Unsupported compile-time parameter type <code>str</code>. ...' at the declaration, and so is a type that depends on another parameter (<code>fn h(%T type, %V T)</code>) at a call with <code>str</code>. Use <code>%S EvalStr</code> for a compile-time string.</p>
 <p>A function value parameter can use the type parameter, so a lambda is checked against the type argument:</p>
 <pre><code class="language-cy">fn power[T Any](base T, exp int, mul Func[fn(T, T) -&gt; T]) -&gt; T:
     res := base

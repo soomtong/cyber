@@ -763,10 +763,10 @@ fn stabilizeOpAssignLeft(c: *cy.Chunk, node: *ast.Node, top: bool) !void {
                 if (arg.type() == .range) {
                     // `m[f()..g(), j] += v` reads the bounds once.
                     const range = arg.cast(.range);
-                    if (range.start) |start| if (!isConstOperand(start)) try holdOperand(c, start);
-                    if (range.end) |end| if (!isConstOperand(end)) try holdOperand(c, end);
+                    if (range.start) |start| if (!isConstOperand(start)) try holdOperand(c, start, true);
+                    if (range.end) |end| if (!isConstOperand(end)) try holdOperand(c, end, true);
                 } else if (!isConstOperand(arg)) {
-                    try holdOperand(c, arg);
+                    try holdOperand(c, arg, true);
                 }
             }
             // A receiver `m[k]` that a user `@index` gives.
@@ -779,10 +779,10 @@ fn stabilizeOpAssignLeft(c: *cy.Chunk, node: *ast.Node, top: bool) !void {
                 if (call.args.len == 2) try stabilizeOpAssignLeft(c, call.args.ptr[0], false);
                 return;
             }
-            try holdOperand(c, node);
+            try holdOperand(c, node, false);
         },
         else => {
-            if (!isConstOperand(node)) try holdOperand(c, node);
+            if (!isConstOperand(node)) try holdOperand(c, node, false);
         },
     }
 }
@@ -937,7 +937,7 @@ fn holdPath(c: *cy.Chunk, node: *ast.Node) !void {
     const saved = c.place_trial;
     c.place_trial = true;
     defer c.place_trial = saved;
-    try holdOperand(c, node);
+    try holdOperand(c, node, false);
 }
 
 /// Evaluates `node` into a hidden local that lives until the statement ends, when its evaluation calls a function:
@@ -945,8 +945,13 @@ fn holdPath(c: *cy.Chunk, node: *ast.Node) !void {
 /// expression without a call (a field, `i + 1` of `int`, `p.*`) is analyzed again by the read and the write, so its
 /// IR does not change. The IR of this analysis is then not used, and what it generated is discarded
 /// (`sema_func.Probe`, N-181).
-fn holdOperand(c: *cy.Chunk, node: *ast.Node) !void {
+///
+/// A `key` (an index or a bound of `m[k] op= y`) that is a place and calls a function (`M[pick(&ss).*]`, `M[ss[f()]]`,
+/// `xs[get(p).n]`) is copied into the local, so that the read and the write call it once (N-236). A place on the path
+/// to the write is not copied: the write would go to the copy.
+fn holdOperand(c: *cy.Chunk, node: *ast.Node, key: bool) !void {
     const calls_before = c.ir.call_count;
+    const key_calls_before = c.ir.key_call_count;
     const probe = try sema_func.Probe.begin(c);
     const res = c.semaExprSkipSym(node, .{}) catch |err| {
         probe.keep(c);
@@ -956,8 +961,14 @@ fn holdOperand(c: *cy.Chunk, node: *ast.Node) !void {
         if (c.ir.call_count == calls_before) break :held false;
         // `.value_field`: what `@get` gives.
         if (res.resType != .value and res.resType != .value_field) break :held false;
-        // A place is read again like a variable.
-        if (res.addressable) break :held false;
+        // A place is read again like a variable, except a key.
+        if (res.addressable) {
+            // The release of a temporary (`@destruct`) is not a call of the key.
+            if (!key or c.ir.key_call_count == key_calls_before) break :held false;
+            if (res.type.kind() == .borrow or res.type.kind() == .ex_borrow or res.type.info.borrow_only or res.type.info.no_copy) break :held false;
+            if (res.type.kind() == .void or res.type.kind() == .never) break :held false;
+            break :held true;
+        }
         if (res.type.kind() == .void or res.type.kind() == .never) break :held false;
         // A managed value that is not owned has no local to own it.
         if (res.type.isManaged() and !res.owned) break :held false;
@@ -968,7 +979,9 @@ fn holdOperand(c: *cy.Chunk, node: *ast.Node) !void {
         return;
     }
     probe.keep(c);
-    const temp = try sema_local.declareHiddenLocal(c, "_place", res.type, res, node);
+    // A copied key is owned by the local, as `sema_move.holdPlaceKeys` copies a lent key.
+    const init = if (res.addressable) try sema_expr.sema_copy(c, res, node) else res;
+    const temp = try sema_local.declareHiddenLocal(c, "_place", res.type, init, node);
     c.varStack.items[temp.id].lifetime = .initTemp();
     try c.place_subst.append(c.alloc, .{ .node = node, .id = temp.id });
 }

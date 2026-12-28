@@ -79,6 +79,10 @@
 
 ## 그 밖의 고침
 
+- 제자리 연산의 키가 함수를 부르는 자리면(`M[pick(&ss).*] += 1`, `M[ss[f()]] -= 1`, `xs[get(&ps).n] *= 3`) 그 함수를 두 번
+  부르던 것을 고쳤다(N-236, 전부터 있던 결함). 이제 키를 한 번 계산해 복사해 두고, 읽기와 쓰기가 같은 키를 쓴다.
+  오른쪽이 키를 읽은 곳을 바꿔도(`m[pick(&ss).*] += grow(&&ss)`) 키는 바뀌지 않는다.
+
 - 자체 resolver가 없는 C 호스트에서 4,096바이트를 넘는 `use` 경로를 만나면 기본 resolver가 스택 버퍼 밖에 쓰던 것을
   고쳤다(N-191, 0.5.15에도 있던 결함). 이제 'Failed to resolve the module ...' 컴파일 오류다. 호스트의 resolver가
   버퍼보다 긴 길이를 돌려주면 'The resolved URI of the module ... does not fit in the buffer of the resolver.' 오류다.

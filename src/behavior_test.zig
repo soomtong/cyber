@@ -1364,6 +1364,7 @@ fn test_types(run: *Runner) void {
     run.case("core/const_option_target.cy");
     run.case("core/str_escape_lossy.cy");
     run.case("core/op_assign_element_in_place.cy");
+    run.case("core/op_assign_place_key_once.cy");
     run.case("core/const_local.cy");
     run.case("core/const_local_reads_local_error.cy");
     run.case("core/const_local_scope_error.cy");

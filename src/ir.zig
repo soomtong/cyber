@@ -879,6 +879,10 @@ pub const Buffer = struct {
     /// finds before its value keeps its order to it (`sema_assign.StorePlace`).
     any_call_count: u32 = 0,
 
+    /// `call_count` without the release of a temporary (`@destruct`). A key of `m[k] op= y` that is a place is held only
+    /// when it calls a function itself (`sema_assign.holdOperand`, N-236).
+    key_call_count: u32 = 0,
+
     /// The locals (IR ids) that an expression can change a place through, in order. An entry is added for the local at
     /// the root of a place whose address is taken (`&x`, `&x.a`, `&p.*`, a `&self` receiver) and for each read of a
     /// local that holds a borrow or a pointer. Tells whether a later operand can change a place
@@ -994,11 +998,15 @@ pub const Buffer = struct {
         switch (code) {
             .call => {
                 self.any_call_count +%= 1;
-                if (!self.pureCall(data.func)) self.call_count +%= 1;
+                if (!self.pureCall(data.func)) {
+                    self.call_count +%= 1;
+                    if (!std.mem.eql(u8, data.func.name(), "@destruct")) self.key_call_count +%= 1;
+                }
             },
             .call_ptr, .call_union, .call_trait, .gen_next, .fiber_resume => {
                 self.any_call_count +%= 1;
                 self.call_count +%= 1;
+                self.key_call_count +%= 1;
             },
             else => {},
         }

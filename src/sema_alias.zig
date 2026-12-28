@@ -5262,8 +5262,10 @@ fn slicePath(c: *cy.Chunk, expr: *ir.Expr, writes: ?usize) bool {
                 switch (idx.code) {
                     .const64, .const8, .string => {},
                     .local => {
-                        // The call takes a managed key (`_seq`), so a second read would find it freed.
-                        if (idx.type.isManaged()) return false;
+                        // A managed key that the call takes (`_seq`) is freed by the first read. A key that the
+                        // caller lends (`str`) stays in its local, unless the map runs a `hash` or `==` of the
+                        // program to find it (N-226).
+                        if (idx.type.isManaged() and (!idx.type.lentByCaller() or cy.sema_call.mapEntryRunsScript(call.func))) return false;
                         const id = idx.cast(.local).id;
                         if (liveLocalOfIr(c, id) == null) return false;
                         if (writes) |start| {
@@ -5274,6 +5276,29 @@ fn slicePath(c: *cy.Chunk, expr: *ir.Expr, writes: ?usize) bool {
                     },
                     else => return false,
                 }
+                cur = call.args[0];
+            },
+            else => return false,
+        }
+    }
+}
+
+/// Whether the path `slice` (`slicePath`) reads an element with a managed key that the caller lends (`m[key]` of a `str`
+/// local).
+fn lentKeyPath(slice: *ir.Expr) bool {
+    var cur = slice;
+    while (true) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs != 2) return false;
+                const idx = call.args[1];
+                if (idx.code == .local and idx.type.isManaged()) return true;
                 cur = call.args[0];
             },
             else => return false,
@@ -5736,7 +5761,10 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
     var places: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     defer places.deinit(c.alloc);
     try collectSlicePlaces(c, p.init, &places);
+    // The places from the branches start here.
+    var branch_start: usize = std.math.maxInt(usize);
     if (places.items.len == 0 or readsGoneLocal(c, p.init, 0)) {
+        branch_start = places.items.len;
         // For a value read out of a hidden local of the statement (`if (c) &xs[0] else &ys[0]`), take what its branches
         // borrowed.
         for (c.alias_created.items[@min(created, c.alias_created.items.len)..]) |e| {
@@ -5758,7 +5786,7 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
     // this block. Marking in the block would end them too early, so the statement is an error.
     const unslotted = hold_slot == null and c.alias_mark_sink == null and blockOf(c, p.target) < c.semaBlocks.items.len - 1;
     var would_mark = false;
-    for (places.items) |place| {
+    for (places.items, 0..) |place, place_idx| {
         try checkNoLaterCall(c, place, p.proc);
         if (c.alias_return == .plain) continue;
         var cur = place.place;
@@ -5784,6 +5812,10 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
                 if (spanOfSpan(c, slice)) return reportTempSpan(c, place.node);
                 continue;
             }
+            // The mark reads the path of a branch again whichever branch ran (N-220). A map entry with a `str` key is
+            // often looked up in the branch that checked it (`if (m.contains(key)) &m[key][0] else ...`), so such a
+            // path is not marked rather than panic with 'The map does not have this key.' (N-226).
+            if (place_idx >= branch_start and lentKeyPath(slice)) continue;
             if (loopMarksSlice(c, slice, p.target)) continue;
             if (hold_slot != null) {
                 try group.append(c.alloc, .{ .range = try sliceBufferArgs(c, slice, true, place.node), .ex = place.ex, .node = place.node });

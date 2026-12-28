@@ -1471,3 +1471,21 @@ N-218 절)는 함수가 `o` 안을 빌릴지 모르므로 그릇 전체(`&ys`)�
   `loop_literal_span_panic`, `switch_literal_global_span_panic`, `loop_literal_two_globals_panic`,
   `switch_literal_nested_panic`, `switch_literal_beside_branch_panic`,
   `switch_literal_inner_span_panic`, `loop_literal_inner_span_panic`.
+
+## `str` 지역 변수 키의 맵 안 리스트 원소 (2026-12-28, finding N-226)
+
+전부터 있던 해제 후 읽기다. `holdSliceBuffers`는 문장 뒤에 경로(`m[key][0]`)를 다시 읽어 버퍼를 표시하는데,
+`slicePath`가 관리형 인덱스 지역 변수를 모두 거부했다. 호출이 관리형 키를 가져가면(`_seq`) 첫 읽기가 키를 해제하므로
+두 번째 읽기가 해제된 키를 쓰기 때문이다.
+
+- 결정: 부르는 쪽이 빌려 주는 키(`lentByCaller`: `str`, 빌려 주는 필드만 가진 구조체)는 지역 변수에 그대로 남으므로
+  받아들인다. 맵이 프로그램의 `hash`나 `==`를 불러 항목을 찾는 키(`mapEntryRunsScript`)는 다시 읽으면 그 코드가 다시
+  돌므로 전처럼 거부한다. 표시 범위는 문장 직후에 한 번 계산하므로, 그 뒤에 키를 바꿔도(`key = 'b'`) 표시는 옛 항목에
+  남는다.
+- 분기 안의 빌림(`if (m.contains(key)) &m[key][0][0] else &d[0][0]`)은 표시하지 않는다. 표시는 어느 분기가 돌았든 경로를
+  다시 읽으므로(N-220), 키가 없는 쪽에서 'The map does not have this key.'로 맞는 프로그램이 panic했다(리뷰). 정수 키는
+  전부터 그렇게 panic하며 N-220에 남는다(`lentKeyPath`).
+- 같은 문장에서 키를 바꾸는 꼴(`t, key = &m[key][0][0], 'b'`)은 정수 키처럼 컴파일 오류가 된다.
+- 남은 것(N-242): 지역 변수가 아닌 `str` 키(호출 `&m[k()][0][0]`, 필드 `&m[h.k][0][0]`, 전역, `key.*`).
+- 테스트 `memory/map_str_key_elem`, `map_str_key_elem_panic`, `map_str_key_loop_panic`, `map_str_key_scope_panic`,
+  `map_str_field_key_panic`, `map_str_key_branch`.

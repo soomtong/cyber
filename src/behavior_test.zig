@@ -1096,6 +1096,12 @@ fn test_memory(run: *Runner) void {
     run.case("memory/switch_literal_beside_branch_panic.cy");
     run.case("memory/switch_literal_inner_span_panic.cy");
     run.case("memory/loop_literal_inner_span_panic.cy");
+    run.case("memory/map_str_key_elem.cy");
+    run.case("memory/map_str_key_elem_panic.cy");
+    run.case("memory/map_str_key_loop_panic.cy");
+    run.case("memory/map_str_key_scope_panic.cy");
+    run.case("memory/map_str_field_key_panic.cy");
+    run.case("memory/map_str_key_branch.cy");
     run.case("memory/slice_share_local_computed_index.cy");
     run.case("memory/slice_share_local_computed_index_panic.cy");
     run.case("memory/slice_share_local_computed_index_lit_panic.cy");

@@ -622,6 +622,17 @@ pub fn check_const_param_type(c: *cy.Chunk, param_t: *cy.Type, node: *ast.Node) 
     return c.reportErrorFmt("Unsupported `const` parameter type `{}`. A `const` template parameter can be a type, an integer, a `bool`, an enum, an `EvalStr`, or a function symbol.", &.{v(name)}, node);
 }
 
+/// `check_const_param_type` for a compile-time parameter of a function (`fn h(%N int)`), whose arguments key the instances
+/// of the function in the same cache (N-189: `%S str`, `%F float` and `%N ?int` panicked there).
+pub fn check_ct_param_type(c: *cy.Chunk, param_t: *cy.Type, node: *ast.Node) !void {
+    if (is_const_param_type(param_t)) {
+        return;
+    }
+    const name = try c.sema.allocTypeName(param_t);
+    defer c.alloc.free(name);
+    return c.reportErrorFmt("Unsupported compile-time parameter type `{}`. A compile-time parameter can be a type, an integer, a `bool`, an enum, or an `EvalStr`.", &.{v(name)}, node);
+}
+
 pub fn evalParamValueCheck(c: *cy.Chunk, node: *ast.Node, target_t: *cy.Type, const_param: bool) !cy.TypeValue {
     return evalParamValue(c, node, target_t, const_param, false);
 }

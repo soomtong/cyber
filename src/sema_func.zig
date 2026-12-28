@@ -2543,7 +2543,10 @@ fn matchTemplateArgCt(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, templa
             try sema_resolve.pushSavedResolveContext(c, template_ctx.*);
             defer template_ctx.* = sema_resolve.saveResolveContext(c);
             const type_idx = sema_resolve.indexOfTypedParam(template.func_params, param_idx).?;
-            tparam_t = try cte.eval_type2(c, false, template.func_params[type_idx].type.?);
+            const type_node = template.func_params[type_idx].type.?;
+            tparam_t = try cte.eval_type2(c, false, type_node);
+            // The instance cache can only hash some types (N-189).
+            try cy.template.check_ct_param_type(c, tparam_t, type_node);
         }
 
         const ct_value = (try evalCtArg(c, arg.node, tparam_t, overloaded)) orelse return incompatArg(arg);
@@ -2665,7 +2668,10 @@ fn matchTemplateArg(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, template
             try sema_resolve.pushSavedResolveContext(c, template_ctx.*);
             defer template_ctx.* = sema_resolve.saveResolveContext(c);
             const type_idx = sema_resolve.indexOfTypedParam(template.func_params, param_idx).?;
-            tparam_t = try cte.eval_type2(c, false, template.func_params[type_idx].type.?);
+            const type_node = template.func_params[type_idx].type.?;
+            tparam_t = try cte.eval_type2(c, false, type_node);
+            // The instance cache can only hash some types (N-189).
+            try cy.template.check_ct_param_type(c, tparam_t, type_node);
         }
 
         var ct_value: cy.TypeValue = undefined;

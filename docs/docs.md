@@ -5147,6 +5147,8 @@ print(add(float, 1, 2)) --> 3.0
 
 Invoking the function again with the same template parameter(s) uses the same generated function. The generated function is always memoized from the template parameters.
 
+Because the template parameters key the generated functions, a template parameter can be a type, an integer, a `bool`, an enum, or an `EvalStr`. `fn h(%S str)`, `%F float` and `%N ?int` are 'Unsupported compile-time parameter type `str`. ...' at the declaration, and so is a type that depends on another parameter (`fn h(%T type, %V T)`) at a call with `str`. Use `%S EvalStr` for a compile-time string.
+
 A function value parameter can use the type parameter, so a lambda is checked against the type argument:
 ```cy
 fn power[T Any](base T, exp int, mul Func[fn(T, T) -> T]) -> T:

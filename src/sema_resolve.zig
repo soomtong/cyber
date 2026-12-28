@@ -1481,6 +1481,13 @@ fn resolveFuncSig(c: *cy.Chunk, func: *cy.Func, resolve_new_types: bool, out_gen
 
         if (param.template_param) {
             if (!variant) {
+                // A type that does not depend on another parameter is checked at the declaration, so an overload with
+                // `%S str` is an error whichever candidate a call reaches first (N-189). `matchTemplateArg` checks the
+                // others.
+                if (type_.id() != bt.Dependent and type_.id() != bt.Infer) {
+                    const type_node = if (param.type) |n| n else params[param_group_end].type.?;
+                    try cy.template.check_ct_param_type(c, type_, type_node);
+                }
                 const ctx = getResolveContext(c);
                 const value = TypeValue.init(c.sema.type_t, Value.initPtr(c.sema.dependent_t));
                 try ctx.initCtParam(c.alloc, paramName, value);

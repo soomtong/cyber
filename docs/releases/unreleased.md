@@ -84,6 +84,11 @@
 
 ## 그 밖의 고침
 
+- 함수의 템플릿 매개변수가 `%S str`, `%F float`, `%N ?int`이면 부를 때 컴파일러가 'Unsupported value hash'로
+  중단되던 것을 선언의 컴파일 오류 'Unsupported compile-time parameter type `str`. ...'로 바꿨다(N-189). 맞는 다른
+  오버로드가 있어도, 부르지 않아도 오류다. 다른 매개변수에 따르는 타입(`fn h(%T type, %V T)`)은 부를 때 검사한다.
+  컴파일 시간 문자열은 `%S EvalStr`로 받는다.
+
 - 오버로드 함수에 호출이 든 `if` 식을 넘기면(`pick(1, if (c) g(2) else 3)`) 첫 후보의 타입으로 'Expected type `str`,
   found `int`.'가 나던 것을 고쳤다(N-214, 0.5.16에도 있던 결함). 분기가 맞지 않는 후보는 건너뛰고 다음 후보를 본다.
 

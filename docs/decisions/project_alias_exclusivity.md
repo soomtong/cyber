@@ -1382,3 +1382,33 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
 - 처음 재현(`str` 필드 하나짜리 키)은 12d265af부터 키를 매개변수에 빌려 주어 사본이 없어져 드러나지 않았다. `[]int`
   필드가 있는 키로 재현을 바꿨다.
 - 테스트 `memory/map_key_op_assign_hash`.
+
+## 빌림을 거쳐 혼자 가진 버퍼를 해제할 때 (2026-12-28, finding N-221)
+
+전부터 있던 해제 후 읽기다. `ys := xs`, `show(&ys, &&xs[1])`에서 `xs`와 `ys`는 바깥 버퍼를 나눠 가지므로 `p`는
+`ys[1]`과 같은 칸을 가리킨다. 함수가 `t := &o.*[1][0].s` 뒤에 `p.* = {}`를 하면 안쪽 버퍼가 해제되고 `t`가 해제된
+메모리를 읽었다. 빌림을 거친 쓰기(`p.* = v`)는 빌려 준 쪽이 표시했다고 보고 검사하지 않는다. 호출하는 쪽의 검사(위
+N-218 절)는 함수가 `o` 안을 빌릴지 모르므로 그릇 전체(`&ys`)와 원소(`&&xs[1]`)를 견주면 `self.update(&&items[i])`
+(`items := self.items`) 같은 흔한 코드가 panic한다.
+
+- 결정: 버퍼가 해제되거나 원소가 옮겨지는 그 순간에 표시와 견준다(`core.cy`의 `check_drop`). 혼자 가진 버퍼일 때만
+  해제되므로 `Slice.@deinit`은 `@isUniqueRef`일 때, `move_grow`(자리를 넘는 append), `drop_tail`(`clear` · `pop` ·
+  `size_down`), `remove`가 그 원소 범위를 `@borrow_check`한다. 문구는 'Cannot change `the elements of a list` while
+  ...'다. 관리되지 않지만 케이스를 담는 원소(`fn` payload의 `enum`)는 해제되지 않아도 `remove`와 `size_down`(`clear` ·
+  `pop`) 뒤의 append가 다른 케이스를 쓰므로 그 범위를 'the payload of another case' 문구로 검사한다(`check_reuse`,
+  리뷰가 찾음). 함수 안의 지역 변수 `t`는 원소를 표시하므로 첫째 꼴이 잡힌다. 맵의 원소를 `if` 식으로 고른 인자는 호출이
+  공유 인자를 표시하므로(`exclusiveLeads`) 함께 잡힌다.
+- 다른 값이 버퍼를 함께 가지면 해제되지 않으므로 검사하지 않는다. `snap := l.items`를 돌며 `l.reset()`을 부르는 코드는
+  그대로 된다. 컴파일 타임에 `p.* = v`마다 검사를 넣는 안은 버렸다. 공유 여부를 알 수 없어 위 코드가 panic하고, 버퍼를
+  해제하는 내장 연산(append · `remove` · `clear`)은 따로 다 찾아야 한다.
+- 반복문과 `switch` 캡처가 바깥 slice를 표시할 때(`markOuterSlices`) 참조를 지나면 멈춘다(`behindRef`). `switch
+  bs[i].c: case .s |&x|: bs = {}`(`bs []^B`)는 객체를 붙잡고 있어 안전한데, `bs` 버퍼의 표시 때문에 해제 검사가
+  panic했다(전체 테스트 `alias_switch_capture_ok`). 호출 인자는 전부터 참조에서 멈췄다(`nextSliceHop`). 지역 변수는
+  참조를 지나 빌릴 수 없다('Keep the reference in a local first').
+- 남은 것(N-239): 평범한 데이터 원소의 빌림(`&o.*[1][0]`, `[][]int`)은 바깥 버퍼만 표시하므로 안쪽 버퍼의 해제를
+  잡지 못한다. 칸 자체(`p.*`)를 검사하면 `for xs |&&x|: x.* = {}`처럼 반복문이 표시한 버퍼 안을 쓰는 맞는 코드가
+  panic한다.
+- 비용: `[]T`(관리형 `T`)의 해제마다 표시가 없을 때 끝나는 `@borrow_check` 하나가 는다.
+- 테스트 `memory/slice_free_through_borrow`, `slice_free_through_borrow_panic`, `slice_free_if_arg_panic`,
+  `slice_grow_through_borrow_panic`, `slice_free_receiver_field_panic`, `slice_remove_through_borrow_panic`,
+  `slice_shrink_case_through_borrow_panic`.

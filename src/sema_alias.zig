@@ -4930,6 +4930,35 @@ fn elemOfPlace(c: *cy.Chunk, place: *ir.Expr) !?struct { slice: *ir.Expr, index:
     }
 }
 
+/// Whether the path from `place` up to the element of the managed slice that holds it (`elemOfPlace`) reads through a
+/// reference (`^T`).
+fn behindRef(c: *cy.Chunk, place: *ir.Expr) !bool {
+    var cur = place;
+    while (true) {
+        switch (cur.code) {
+            .field => {
+                cur = cur.cast(.field).rec;
+                if (cur.type.isRefPointer()) return true;
+            },
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .deref => {
+                const inner = cur.cast(.deref).expr;
+                if (inner.code != .call) {
+                    if (inner.type.isRefPointer()) return true;
+                    cur = inner;
+                    continue;
+                }
+                const slice = (try sliceOfElem(c, inner.cast(.call))) orelse return false;
+                if (isManagedSlice(c, slice.type) or isMarkedSpan(c, slice.type)) return false;
+                cur = slice;
+            },
+            else => return false,
+        }
+    }
+}
+
 /// The container that the `@index_addr` call `call` takes an element of, or null.
 fn sliceOfElem(c: *cy.Chunk, call: *ir.Call) !?*ir.Expr {
     if (call.numArgs == 0 or !std.mem.eql(u8, call.func.name(), "@index_addr")) return null;
@@ -5374,9 +5403,13 @@ pub fn markLoopSlice(c: *cy.Chunk, place: *ir.Expr, by_value: bool, node: *ast.N
 /// Marks the managed slices whose elements hold the slice `place` (`rows` of `for rows[0] |&r|`), for a loop over
 /// `place`. The marks are shared. Replacing the element through a copy (`v := rows`, `v[0] = {...}`) would free the
 /// slice that the loop goes over.
+/// A place behind a reference (`bs[0].items` of `bs []^B`) is not in the elements of `bs`, and the loop holds that
+/// reference (`markLoop`), as a call does (`nextSliceHop`). A mark of `bs` would make freeing its buffer panic
+/// (`Slice.check_drop` in `core.cy`, N-221) although the object stays alive.
 fn markOuterSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
     var cur = place;
     while (try sliceOfPlace(c, cur)) |slice| {
+        if (try behindRef(c, cur)) break;
         cur = slice;
         if (!slicePath(c, slice, null)) continue;
         _ = try markSliceBuffer(c, slice, false, false, false, node, null);

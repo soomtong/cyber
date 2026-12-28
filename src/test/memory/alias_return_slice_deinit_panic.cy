@@ -21,10 +21,10 @@ print(pick(h).*)
 --@MainPath():8:21 Z.@deinit:
 --fn (&&Z) @deinit(): gr[0] = {}
 --                    ^
---core:4939:9 @destruct[Z]:
+--core:4974:9 @destruct[Z]:
 --        val.@deinit()
 --        ^
---core:4877:13 @deinitObject[Z]:
+--core:4912:13 @deinitObject[Z]:
 --            @destruct(T, as obj)
 --            ^
 --@MainPath():11:5 pick:

@@ -24,16 +24,16 @@ scope |s|:
 --@MainPath():13:5 clearer:
 --    G = {}
 --    ^
---core:7651:13 @scope_entry[<FuncSig>]:
+--core:7686:13 @scope_entry[<FuncSig>]:
 --            @call(func, &args)!
 --            ^
---core:7596:34 Scope.run:
+--core:7631:34 Scope.run:
 --        if @bitCast(FiberStatus, @fiber_resume(child)) == .done:
 --                                 ^
---core:7486:5 Scope.join:
+--core:7521:5 Scope.join:
 --    self.run()
 --    ^
---core:7541:12 @scope_join:
+--core:7576:12 @scope_join:
 --    return s.join()
 --           ^
 --@MainPath():16:1 main:

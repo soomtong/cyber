@@ -2064,6 +2064,21 @@ _ = xs.pop()     -- `xs` sees the first two elements of the buffer of `all`
 t := &xs[0][0]
 all.reverse()    --> panic: Cannot change `the order of the elements` while a local borrows `xs[0][0]`, ...
 ```
+A slice that holds its buffer alone frees or moves its elements when it is replaced (`p.* = {}`) or resized past its
+room (`p.* << v`, `clear`, `remove`, `pop`). Through a borrow (`p &&[]T`, `self.items = {}` in a `&&` method) the
+compiler does not know what else points into that buffer: the caller can have lent an element of a copy that shares an
+outer buffer (`ys := xs`, `show(&ys, &&xs[1])`). So the free itself is checked, and it panics with 'Cannot change `the
+elements of a list` while ...' when a local, a loop or a call borrows one of the elements:
+```cy
+type It:
+    s str
+
+fn show(o &[][]It, p &&[]It):
+    t := &o.*[1][0].s
+    p.* = {}         --> panic: Cannot change `the elements of a list` while a local borrows `o.*[1][0].s`, ...
+    print(t.*)
+```
+A buffer that another value shares stays alive, so replacing or resizing such a slice passes.
 When the element type holds a payload in place (an `enum` with payloads, an option, a result or a trait value, also as
 a field, as in `Pair[str, C]`), a
 reorder panics while any borrow holds its elements: a borrow capture such as `switch xs[0]: case .s |&x|` points into the
@@ -2179,8 +2194,6 @@ The check does not cover these cases:
   borrow argument is then not marked. When the code of the earlier argument is only in an index
   (`show(&&xs[link(&&ys, xs)], &ys[1][0])`), the index is computed first and the later argument is marked.
 - A list element changed with `+=` through a map with a key that is a `str` local (`m[key][0] += {...}`).
-- A call that gets the outer list and an element of a copy (`show(&ys, &&xs[1])`), or that passes on a borrow that
-  the calling function got itself.
 - A callback that a builtin method calls (`xs.sort(cmp)`) does not mark the elements that it gets.
 
 The result of a `scope` call (`r := first(&rows)` returning `&rows[0][0]`, `for items(&rows) |x|:`) marks elements too.

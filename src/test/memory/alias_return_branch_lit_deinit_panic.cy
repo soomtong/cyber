@@ -41,10 +41,10 @@ print(pick(h).p.*)
 --@MainPath():13:9 T.@deinit:
 --        g.?.xs = {}
 --        ^
---core:4939:9 @destruct[T]:
+--core:4974:9 @destruct[T]:
 --        val.@deinit()
 --        ^
---core:4877:13 @deinitObject[T]:
+--core:4912:13 @deinitObject[T]:
 --            @destruct(T, as obj)
 --            ^
 --@MainPath():30:5 pick:

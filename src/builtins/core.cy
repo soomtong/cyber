@@ -1725,8 +1725,15 @@ fn (&Slice[]) @deinit():
 
         -- Use the buffer's count, not `_len`, because another slice that shared the buffer may have been longer.
         base := slice_buffer_elems(T, buf)
-        for 0..slice_buffer_count(buf).* |i|:
+        count := slice_buffer_count(buf).*
+        check_drop(T, base, count)
+        for 0..count |i|:
             @destruct(T, base + i)
+    #else type.borrow_marked(T):
+        buf := @unsafeCast(Ptr[RawBuffer[byte]], self.buf)
+        if buf == none: return
+        if !@isUniqueRef(buf): return
+        check_drop(T, slice_buffer_elems(T, buf), slice_buffer_count(buf).*)
 
 fn (scope &Slice[]) @index_addr(idx int) -> scope &T:
     if (as[r64] idx) >= (as[r64] self._len):
@@ -1942,9 +1949,29 @@ fn (&Slice[]) drop_tail():
     #if type.managed(T):
         count := (as[Ptr[int]] self.ptr)[-1]
         if count != self._len:
+            check_drop(T, self.ptr + self._len, count - self._len)
             for self._len..count |i|:
                 @destruct(T, self.ptr + i)
             (as[Ptr[int]] self.ptr)[-1] = self._len
+
+-- Checks before a buffer that a `Slice` holds alone frees or moves the `n` elements at `ptr` (`@deinit`, `move_grow`,
+-- `drop_tail`, `remove`) that no call, loop or local borrows into them. The slice can be reached through a borrow
+-- (`p.* = {}` of `p &&[]T`), where the compiler does not know what else points into the buffer (N-221). A buffer that
+-- another value shares stays alive, so it needs no check.
+-fn check_drop(%T type, ptr Ptr[T], n int):
+    #if type.borrow_marked(T):
+        if n > 0:
+            @borrow_check(@unsafeCast(int, ptr), n * type.size(T), 'the elements of a list')
+
+-- `check_drop` for elements that stay in the buffer, where other values move in or are written later (`remove`,
+-- `size_down`). An element that owns no memory is not freed, but a borrow into its payload would see another case
+-- (`core.zig` `borrowCheck2`).
+-fn check_reuse(%T type, ptr Ptr[T], n int):
+    #if type.managed(T):
+        check_drop(T, ptr, n)
+    #else type.borrow_marked(T):
+        if n > 0:
+            @borrow_check(@unsafeCast(int, ptr), n * type.size(T), '\x01the elements of a list')
 
 --| Makes this `Slice` own a buffer with room for `new_cap` elements. The buffer stays in place when this `Slice`
 --| already owns one with room. Otherwise a copy replaces it, and other values that shared the old buffer keep the old
@@ -1962,6 +1989,7 @@ fn (&&Slice[]) reserve_own(new_cap int):
 -- byte. Only for a `Slice` that owns its buffer, after `drop_tail`: no other value sees the elements, so they need no
 -- copy (a retain for each) here and no destruct when the old buffer goes. The old buffer's count becomes 0.
 -fn (&&Slice[]) move_grow(new_cap int) -> Self:
+    check_drop(T, self.ptr, self._len)
     new_cap = compute_new_cap(self.header, new_cap)
     buf := new_slice_buffer(T, new_cap)
     raw := @unsafeCast(Ptr[RawBuffer[byte]], buf)
@@ -2129,6 +2157,8 @@ fn (&&Slice[]) remove(idx int):
         return
     n := self._len
     self.reserve_own(n)
+    -- The elements after `idx` move to the left.
+    check_reuse(T, self.ptr + idx, n - idx)
     @destruct(T, self.ptr + idx)
     -- Move rest to the left.
     size := type.size(T) * (self._len-idx-1)
@@ -2162,10 +2192,15 @@ fn (&&Slice[]) size_down(new_len int):
         panic('Invalid argument.')
     if new_len == self._len:
         return
+    old_len := self._len
     self._len = new_len
     #if type.managed(T):
         if self.owns_buffer():
             self.drop_tail()
+    #else type.borrow_marked(T):
+        -- A later append writes another case over the elements past `new_len`.
+        if self.owns_buffer():
+            check_reuse(T, self.ptr + new_len, old_len - new_len)
 
 --| Increases the size of the `Slice` to `new_len` elements in place. The new elements are `init`.
 fn (&&Slice[]) size_up(new_len int, init T):

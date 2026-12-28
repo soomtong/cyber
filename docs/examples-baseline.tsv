@@ -62,7 +62,7 @@ spans#2	CompileError: Undeclared variable `nums`.
 passing-a-slice-to-a-function#2	CompileError: Cannot write an element of `[&const]int`, a read-only span. Take `[&]T` to write the elements.
 passing-a-slice-to-a-function#3	CompileError: Cannot replace a managed value through a span `[&]T`, which is a shared borrow of its elements. Take the slice as `&&[]T`.
 changing-a-value-in-place#3	CompileError: This needs exclusive access to `m`, but another borrow of it is alive.
-changing-a-value-in-place#6	CompileError: `&G[k]` borrows into a list or a map that a global holds, but a call can change the global and move what the borrow points to. Use the borrow in the statement that takes it (`G[k] += v`, `G.get_or_put(k, v).* += 1`), or copy the value.
+changing-a-value-in-place#7	CompileError: `&G[k]` borrows into a list or a map that a global holds, but a call can change the global and move what the borrow points to. Use the borrow in the statement that takes it (`G[k] += v`, `G.get_or_put(k, v).* += 1`), or copy the value.
 type-casts#3	CompileError: Undeclared variable `small`. To declare a new variable, write `small := ...`.
 structs#1	CompileError: `Vec2` has already been declared as a `type`.
 initialize-struct#1	CompileError: Undeclared variable `Vec2`.

@@ -88,6 +88,9 @@
   suspend 없이도 'Cannot change `GB[0]` while a call or a loop up the stack borrows `GB` ...'로 panic하던 것을
   고쳤다(N-249). 문장의 쓰기 검사가 그 문장 자신의 빌림 표시에 걸렸다. 스택 위의 루프 · 호출이나 다른 fiber가
   빌린 동안의 쓰기는 여전히 panic한다.
+  그런 전역 원소를 제자리에서 바꾸는 메서드(`GL[k].append(v)`)는 값을 되돌리려고 자리를 한 번 더 찾는데, 그
+  `@index_addr` 안에서 suspend하면 'Cannot suspend while a call finds the place of a global again to put its value
+  back.'로 panic한다(사용자 결정, 깨지는 변경). 그 사이에 fiber를 취소하면 전역 원소의 값이 사라졌다.
 - 사용자 `@index_addr`가 `suspend`한 동안 fiber를 취소하면 대입할 값(`b[0] = mk(3)`, `b[0].s += 'x'`)이나 문장의 임시값이
   새던 것을 고쳤다(N-237). 취소 정리가 자리를 실제로 찾는 순간의 지역 변수로 다시 만들어진다.
 - `@deinit` 없이 `@copy`만 있는 원소 타입은 리스트를 복제할 때(`clone`, `+`, 공유 버퍼에 `append`) `@copy`가 불리지 않던

@@ -1541,6 +1541,17 @@ pub fn borrow_pop(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
+/// The part of `ThreadC.no_suspend` that a call adds while it finds the place of a global again to put its value back
+/// (`sema_move.restoreGlobal`). A list or a map adds 1. Like `vm.c` `NO_SUSPEND_GLOBAL`.
+pub const no_suspend_global: u32 = 1 << 20;
+
+/// The message for an `await` of `fiber` that cannot suspend. Like `vm.c` `noSuspendMsg`.
+fn noSuspendAwaitMsg(t: *cy.Thread, fiber: anytype) []const u8 {
+    const diff = t.c.no_suspend -% fiber.no_suspend;
+    if (diff & (no_suspend_global - 1) == 0) return "Cannot await while a call finds the place of a global again to put its value back.";
+    return "Cannot await while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element.";
+}
+
 /// Counts the calls up the stack that the running fiber cannot suspend in (`vm.h` `ThreadC.no_suspend`).
 pub fn no_suspend(t: *cy.Thread) anyerror!C.Ret {
     _ = t.ret(void);
@@ -2249,7 +2260,7 @@ pub fn await_any(t: *cy.Thread) anyerror!C.Ret {
                 return t.ret_panic("Cannot await across a host call.");
             }
             if (fiber.no_suspend != t.c.no_suspend) {
-                return t.ret_panic("Cannot await while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element.");
+                return t.ret_panic(noSuspendAwaitMsg(t, fiber));
             }
             if (fiber.await_owned) {
                 return vmc.RET_FIBER_AWAIT;
@@ -3036,7 +3047,7 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
                 return t.ret_panic("Cannot await across a host call.");
             }
             if (fiber.no_suspend != t.c.no_suspend) {
-                return t.ret_panic("Cannot await while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element.");
+                return t.ret_panic(noSuspendAwaitMsg(t, fiber));
             }
             fiber.await_fibers = true;
             fiber.await_yielded = true;
@@ -3407,7 +3418,7 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
                 return t.ret_panic("Cannot await across a host call.");
             }
             if (fiber.no_suspend != t.c.no_suspend) {
-                return t.ret_panic("Cannot await while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element.");
+                return t.ret_panic(noSuspendAwaitMsg(t, fiber));
             }
             fiber.await_fibers = true;
             fiber.await_yielded = true;

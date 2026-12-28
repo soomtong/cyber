@@ -2,11 +2,18 @@
 -- reference or a list element, releases every local once and ends the marks of its statement. The statement marks the
 -- receiver of the `@index_addr`, and its write passes that mark (N-249). A method that changes the element in place
 -- takes the value out of the global, finds the place once more to move it back, and that call has cancel pads of its
--- own (N-237).
+-- own (N-237). The fiber cannot suspend in that second call: a `suspend` there panics. So a statement that finds its
+-- place twice sets `finds` to 2, and `@index_addr` suspends only in the first.
 use test
 
 type K:
     s str
+
+global finds int = 0
+
+fn maySuspend():
+    if finds != 1: suspend
+    if finds > 0: finds -= 1
 
 type It:
     s str
@@ -17,31 +24,31 @@ type It:
 type BoxI:
     w [1]It
 fn (scope &BoxI) @index_addr(i int) -> scope &It:
-    suspend
+    maySuspend()
     return &self.w[0]
 
 type BoxK:
     w [1]It
 fn (scope &BoxK) @index_addr(k str) -> scope &It:
-    suspend
+    maySuspend()
     return &self.w[0]
 
 type BoxM:
     w [1]It
 fn (scope &BoxM) @index_addr(k K) -> scope &It:
-    suspend
+    maySuspend()
     return &self.w[0]
 
 type BoxO:
     v [1]BoxM
 fn (scope &BoxO) @index_addr(k K) -> scope &BoxM:
-    suspend
+    maySuspend()
     return &self.v[0]
 
 type BoxL:
     v [1][]str
 fn (scope &BoxL) @index_addr(k str) -> scope &[]str:
-    suspend
+    maySuspend()
     return &self.v[0]
 
 type W:
@@ -103,14 +110,23 @@ fn opAssign():
 
 fn take():
     s := mk(1)
+    finds = 2
     GL[mk(7)].append(mk(2))
+    finds = 2
     GL[smk(7)].append(smk(2))
+    finds = 2
     GL[mk(1)] += {mk(3)}
+    finds = 2
     GL[smk(1)] += {smk(3)}
+    finds = 2
     GI[0].xs.append(smk(1))
+    finds = 2
     GLB[0][mk(1)].append(mk(3))
+    finds = 2
     GLB[0][smk(1)] += {smk(3)}
+    finds = 2
     GMB[1][mk(1)] += {mk(3)}
+    finds = 2
     GMB[1][smk(1)].append(smk(3))
     test.eq('x1y', s)
 
@@ -134,6 +150,7 @@ fn work(n int):
 
 -- Assigns each global as a whole, which panics if a cancelled statement left a mark behind.
 fn reset():
+    finds = 0
     GI = BoxI{w: {it()}}
     GK = BoxK{w: {it()}}
     GM = BoxM{w: {it()}}

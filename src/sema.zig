@@ -1214,6 +1214,7 @@ pub const Sema = struct {
     borrow_mark_dyn_fn: *cy.Func = undefined,
     borrow_check_fn: *cy.Func = undefined,
     borrow_own_fn: *cy.Func = undefined,
+    no_suspend_fn: *cy.Func = undefined,
     /// `@borrow_push` and `@borrow_pop`, for a group of marks that a `_hold` local keeps (`sema_alias.HoldSlot`).
     borrow_push_fn: *cy.Func = undefined,
     borrow_pop_fn: *cy.Func = undefined,

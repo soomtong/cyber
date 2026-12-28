@@ -331,6 +331,19 @@ static inline bool fitsBits(i64 v, u16 bits) {
     return v >= -lim && v < lim;
 }
 
+// The message for a `suspend` (`await` false) or an `await` of the fiber `f` that cannot suspend (`ThreadC.no_suspend`).
+// A global that a call put back adds `NO_SUSPEND_GLOBAL`, a list or a map adds 1 (`core.cy` `@no_suspend`).
+#define NO_SUSPEND_GLOBAL (1u << 20)
+static const char* noSuspendMsg(ZThread* t, Fiber* f, bool await) {
+    u32 diff = t->c.no_suspend - f->no_suspend;
+    if ((diff & (NO_SUSPEND_GLOBAL - 1)) == 0) {
+        return await ? "Cannot await while a call finds the place of a global again to put its value back."
+            : "Cannot suspend while a call finds the place of a global again to put its value back.";
+    }
+    return await ? "Cannot await while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element."
+        : "Cannot suspend while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element.";
+}
+
 static void panicStaticMsg(ZThread* t, const char* msg) {
     t->c.panic_payload = (u64)msg | (((u64)(strlen(msg))) << 48);
     t->c.panic_type = PANIC_STATIC_MSG;
@@ -1331,7 +1344,7 @@ beginSwitch:
                 // A builtin suspended the running fiber. It recorded what the fiber waits for.
                 Fiber* f = t->c.cur_fiber;
                 if (f->no_suspend != t->c.no_suspend) {
-                    panicStaticMsg(t, "Cannot await while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element.");
+                    panicStaticMsg(t, noSuspendMsg(t, f, true));
                     RETURN(RES_PANIC);
                 }
                 if (f->await_len > 0) {
@@ -1985,7 +1998,7 @@ beginSwitch:
         }
         if (f->no_suspend != t->c.no_suspend) {
             // A fiber cancelled there would leave the map half changed (N-237, N-238, N-245).
-            panicStaticMsg(t, "Cannot suspend while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element.");
+            panicStaticMsg(t, noSuspendMsg(t, f, false));
             RETURN(RES_PANIC);
         }
         f->pc = pc + 1;
@@ -2005,7 +2018,7 @@ beginSwitch:
         Fiber* f = t->c.cur_fiber;
         if (f != NULL && f->no_suspend != t->c.no_suspend) {
             // Checked before the future is ready, so the panic does not depend on when the other thread ends.
-            panicStaticMsg(t, "Cannot await while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element.");
+            panicStaticMsg(t, noSuspendMsg(t, f, true));
             RETURN(RES_PANIC);
         }
         if (f != NULL && f->host_depth == t->c.host_depth && zAwaitWaitsForCancel(t, future)) {

@@ -2259,6 +2259,17 @@ fn takeAddr(c: *cy.Chunk, take: GlobalTake, node: *ast.Node) !*ir.Expr {
     return (try sema_expr.semaLocal(c, take.ptr, node)).ir;
 }
 
+/// Adds the statement of `@no_suspend` that starts (`on`) or ends the part of a statement where the fiber cannot
+/// suspend while a global is put back (`core.zig` `no_suspend_global`).
+fn noSuspend(c: *cy.Chunk, on: bool, node: *ast.Node) !void {
+    const delta: i64 = @as(i64, cy.core.no_suspend_global);
+    const arg = try cy.sema_lit.semaConst(c, @bitCast(if (on) delta else -delta), c.sema.i64_t, node);
+    const args = try c.ir.allocArray(*ir.Expr, 1);
+    args[0] = arg.ir;
+    const call = try cy.sema_call.sema_call_ir(c, c.sema.no_suspend_fn, args, node);
+    _ = try c.ir.pushStmt(.discard, node, .{ .expr = call.ir });
+}
+
 /// Runs the call `res` that took a place (`takeGlobal`) and moves the value back. The result of the call is kept in a
 /// hidden local, so the place holds its value again when the result is used.
 pub fn restoreGlobal(c: *cy.Chunk, take_: GlobalTake, res: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
@@ -2287,9 +2298,14 @@ pub fn restoreGlobal(c: *cy.Chunk, take_: GlobalTake, res: sema.ExprResult, node
         // place holds is destructed after the taken value is back. This use of the place has its own calls: their
         // cancel pads destruct the locals that are alive here (the result, the taken value), not those of the first
         // use (N-237).
+        //
+        // The fiber cannot suspend while the place is found again (`core.zig` `no_suspend_global`): a fiber cancelled
+        // there would destruct the taken value and leave the place empty, so the global would lose it.
         const again = try cy.sema_call.clonePlace(c, addr);
         try cy.sema_call.semaPlacePads(c, again);
+        try noSuspend(c, true, node);
         take.ptr = (try sema_local.declareHiddenLocal(c, "_place", again.type, sema.ExprResult.init(again, again.type), node)).id;
+        try noSuspend(c, false, node);
     }
     if (take.check) try checkTakenEmpty(c, take, node);
     // Move the empty value out and the taken value back, then destruct the empty value. Its destruction is last, so code

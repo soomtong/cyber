@@ -2070,6 +2070,7 @@ fn loadBuiltinChunk(c: *cy.Chunk) !void {
     c.sema.borrow_group_fn = try resolveFirstFunc(c, mod, "@borrow_group");
     c.sema.borrow_dup_fn = try resolveFirstFunc(c, mod, "@borrow_dup");
     c.sema.borrow_own_fn = try resolveFirstFunc(c, mod, "@borrow_own");
+    c.sema.no_suspend_fn = try resolveFirstFunc(c, mod, "@no_suspend");
     c.sema.borrow_overlap_fn = try resolveFirstFunc(c, mod, "@borrow_overlap");
     c.sema.borrow_mark_fn.info.gen_intrinsic = @backingInt(bc_emit.Intrinsic.borrow_mark);
     c.sema.borrow_mark_dyn_fn.info.gen_intrinsic = @backingInt(bc_emit.Intrinsic.borrow_mark_dyn);

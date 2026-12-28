@@ -30,6 +30,9 @@ Homebrew `soomtong/tap/cyber`). 기록은
 - tars-agent는 0.5.16으로 올려 push했다(`a310628`, 안내의 오류 표 · 스파이크 · 명세, s1 56개 통과). cyber.nvim은
   `min_lsp_version`을 0.5.16으로 올려 push했다(`ac0f525`, 2026-12-24).
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
+  - N-181(2026-12-28): `hash`를 정의한 맵의 `m[k] op= v`가 키 사본을 흘리던 누수. `op=` 왼쪽의 시험 분석이 버려질 때
+    그동안 낸 문장을 오버로드 후보처럼 되돌린다(`sema_func.Probe`). 12d265af 뒤로 `str` 키는 가려져 있었고 `[]int`
+    필드 키로 재현된다. 결정은 `project_alias_exclusivity.md` 끝 절.
   - N-225(2026-12-28): 공유 빌림을 든 값을 `scope` 인자로 넘긴 호출의 결과로 관리형 값을 쓰는 것을 막는다. 리터럴은
     부분마다, 그 밖의 값은 타입으로 본다(`sema_borrow.walkShared` · `sharedInType`). 빌린 값(`peek(&&p)`)도 타입으로
     보므로 공유 빌림 필드를 가진 구조체에서 `&T`를 돌려받아 쓰는 맞는 코드가 오류가 됐다(깨지는 변경, `&&T` 반환으로
@@ -111,7 +114,7 @@ Homebrew `soomtong/tap/cyber`). 기록은
 최적화(JIT 앞의 VM 1 ~ 3단계)가 만든 것으로 알려진 버그는 남아 있지 않다. 최적화를 리뷰하다가 찾은 N-211 ~ N-224는 모두
 전부터 있던 것이고, 사용자가 2026-12-25에 남은 것을 다음 세션으로 넘겼다. 다음 순서로 본다.
 
-1. 해제된 메모리를 읽는 것: N-221과 등록부 '빌림의 열린 구멍' 절의 남은 항목들(N-181, N-174, N-175, N-226, N-227,
+1. 해제된 메모리를 읽는 것: N-221과 등록부 '빌림의 열린 구멍' 절의 남은 항목들(N-174, N-175, N-226, N-227,
    N-54). N-56은 2026-12-26에 닫았다.
 2. 조용히 틀리는 것: N-223(평가 순서).
 3. 맞는 프로그램이 panic하거나 거부되는 것: N-220, N-214.
@@ -154,11 +157,9 @@ Homebrew `soomtong/tap/cyber`). 기록은
   `docs/study/repro/n223_borrow_arg_order.cy`.
 - [ ] N-214: 오버로드 함수에 호출이 든 `if` 식을 넘기면 첫 후보의 타입으로 오류가 난다.
 - [ ] borrow의 열린 구멍을 고친다. 목록과 재현 파일은 등록부
-  `docs/study/10-findings-register.md`의 '빌림의 열린 구멍' 절에 있다. N-179 · N-180은 2026-12-25에 닫았다.
-  - N-181(전역 변수나 참조 뒤의 맵에 `hash`를 정의하고 메모리를 소유하는 키로 `G[k] += 1`을 하면 키의 복사가 새는 누수):
-    원인은 아직 모른다. `hash`가 없는 키는 새지 않는다. `src/sema_assign.zig` `semaAssignToIndexStmt`의 `op_place`
-    분기와 `markMapEntry`부터 본다. `G[k].n += 1`도 샌다.
-  - 그다음은 옵션 · choice · 벡터 · 맵 안의 관리형 slice를 빌려 준 `scope` 호출(N-174), borrow를 담은 리터럴을 바로
+  `docs/study/10-findings-register.md`의 '빌림의 열린 구멍' 절에 있다. N-179 · N-180은 2026-12-25에, N-225 · N-181은
+  2026-12-28에 닫았다.
+  - 남은 것은 옵션 · choice · 벡터 · 맵 안의 관리형 slice를 빌려 준 `scope` 호출(N-174), borrow를 담은 리터럴을 바로
     `switch`하거나 도는 것(N-175), `str` 지역 변수 키의 맵 안 slice 원소 빌림(N-226)과 참조가 가리키는 리스트의
     원소(N-54)에 남은 꼴이다.
   - 닫을 때는 `src/test/memory`에 시험을 넣고(`behavior_test.zig`에 등록), 등록부의 표와 행,
@@ -247,6 +248,9 @@ borrow 마감은 끝났다. 시험 케이스의 기대값은 `cyber`의 stderr�
 
 ## 열린 구멍 · 작은 할 일
 
+- N-236 ~ N-238(2026-12-28, N-181 리뷰가 찾음, 모두 전부터 있음): 키를 돌려주는 호출을 키로 쓴 제자리 연산이 그 호출을
+  두 번 부른다(N-236). 사용자 `hash`가 `suspend`한 동안 취소하면 맵 원소 대입이 새고(N-237), `G[k] = G[k] + 1`이 키를
+  찾지 못해 panic한다(N-238). 재현은 `docs/study/repro/n236_*` ~ `n238_*`.
 - N-232(열림, 전부터 있음): borrow만 담는 옵션 · choice의 payload borrow(`p := &w.?; w = none` for `w ?&int`).
   `sema_assign.staticCaseCheck`가 struct가 아닌 borrow_only 타입을 뺀다. 칸을 가리키는 borrow에 loan을 따로 걸어야
   한다. N-233(열림, 전부터 있음): 지역 `[N]C`의 span과 원소 borrow가 함께 산다(표시 없음). N-229 · N-230 · N-231은

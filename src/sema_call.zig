@@ -166,7 +166,7 @@ pub fn semaOpAssignMethodOn(c: *cy.Chunk, node: *ast.Node, need_place: bool) !bo
     const probe = try sema_func.Probe.begin(c);
     var probe_open = true;
     defer if (probe_open) probe.keep(c);
-    // The IR is dropped when the type has no such method (`Chunk.place_trial`).
+    // `place_trial` keeps the keys of the path out of statements where it can (`Chunk.place_trial`).
     const saved_trial = c.place_trial;
     c.place_trial = true;
     const left_res = c.semaExprSkipSym(stmt.left, .{});

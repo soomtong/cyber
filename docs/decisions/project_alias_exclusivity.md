@@ -1366,3 +1366,19 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
 - 테스트 `memory/scope_arg_literal_shared_write_error`, `scope_arg_local_value_shared_write_error`,
   `scope_arg_option_shared_write_error`, `scope_arg_borrowed_value_shared_write_error`,
   `scope_arg_call_value_shared_write_error`, `scope_arg_ex_borrow_holder_shared_write_error`, `scope_arg_literal_ex_write`.
+
+## `op=`의 왼쪽을 시험 분석한 문장 (2026-12-28, finding N-181)
+
+전부터 있던 누수다. `m[k] op= v`의 왼쪽은 두 번 시험 삼아 분석된다. `sema_call.semaOpAssignMethodOn`은 원소에 `op=`
+메서드가 있는지 보려고, `sema_assign.holdOperand`는 경로가 자리인지 보려고(`GV[k].n += 1`의 `GV[k]`) 분석하고, 쓰지
+않으면 결과를 버린다. 이 분석이 문장을 내지 않는다는 가정은 `Chunk.place_trial`로 몇 곳만 지켰다. 맵의 `hash`가
+사용자 함수면 자리를 찾는 동안의 표시(`markMapEntry` → `semaCancelHoist` → `seqFlush`)가 키 사본을 숨은 지역 변수
+`_seq`에 담는 문장을 냈고, 그 사본을 가져갈 호출이 버려져 사본이 샜다.
+
+- 결정: 버릴 수 있는 분석은 오버로드 후보처럼 감싼다(`sema_func.Probe`). 쓰지 않으면 `discard`가 그동안 생긴 문장 ·
+  지역 변수 · 이동 · 표시 기록을 되돌리고(`undoProbe`), 쓰면 `keep`한다. 문장을 내는 자리마다 `place_trial`을 보게
+  하는 안은 버렸다. 메서드가 있으면 시험 분석의 결과를 그대로 쓰므로 그때는 표시와 키가 있어야 하고, 내는 자리가
+  여럿이라 빠뜨리기 쉽다.
+- 처음 재현(`str` 필드 하나짜리 키)은 12d265af부터 키를 매개변수에 빌려 주어 사본이 없어져 드러나지 않았다. `[]int`
+  필드가 있는 키로 재현을 바꿨다.
+- 테스트 `memory/map_key_op_assign_hash`.

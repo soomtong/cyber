@@ -7,7 +7,7 @@ fn f(x Set[Any]):
 --@MainPath():1:8:
 --fn f(x Set[Any]):
 --       ^~~~~~~~
---core:4025:1:
+--core:4036:1:
 --type Set[T Any]:
 --^~~~~~~~~~~~~~~~
 --

@@ -1714,7 +1714,7 @@ fn Slice[]::@lit_new(cap int) -> Self:
 fn (&&Slice[]) @lit_push(val T):
     #if type.runs_script(T):
         _ns := @no_suspend_scope()
-    @ptr_init(self.ptr + self._len, val)
+    @ptr_init(self.ptr + self._len, move val)
     self._len += 1
     #if type.managed(T):
         (as[Ptr[int]] self.ptr)[-1] = self._len
@@ -1893,7 +1893,7 @@ fn (&&Slice[]) append(val T):
     #if type.runs_script(T):
         _ns := @no_suspend_scope()
     self.reserve_own(self._len + 1)
-    @ptr_init(self.ptr + self._len, val)
+    @ptr_init(self.ptr + self._len, move val)
     self._len += 1
     #if type.managed(T):
         (as[Ptr[int]] self.ptr)[-1] = self._len
@@ -1914,6 +1914,17 @@ fn (&&Slice[]) append(span_ [&const]T):
             (as[Ptr[int]] self.ptr)[-1] = n
         return
     -- `span` can view this buffer, so copy from it before the old buffer is released.
+    if self.owns_buffer():
+        -- The elements move to the new buffer as bytes, as in `reserve_own`. The old buffer keeps its bytes until
+        -- `self` takes `res`, so `span` can still read them.
+        self.drop_tail()
+        grown := self.move_grow(n)
+        grown.ptr[grown._len..n].init(as span)
+        grown._len = n
+        #if type.managed(T):
+            (as[Ptr[int]] grown.ptr)[-1] = n
+        self.* = move grown
+        return
     res := self.clone_copy(n)
     res.ptr[res._len..n].init(as span)
     res._len = n
@@ -2132,7 +2143,7 @@ fn (&&Slice[]) insert(idx int, val T):
         panic_oob(idx)
 
     if idx == self._len:
-        self.append(val)
+        self.append(move val)
         return
 
     n := self._len
@@ -2141,7 +2152,7 @@ fn (&&Slice[]) insert(idx int, val T):
     -- or `@deinit` runs for them.
     check_reuse(T, self.ptr + idx, n - idx)
     @memmove(as (self.ptr + idx + 1), as (self.ptr + idx), type.size(T) * (n - idx))
-    @ptr_init(self.ptr + idx, val)
+    @ptr_init(self.ptr + idx, move val)
     self._len += 1
     #if type.managed(T):
         (as[Ptr[int]] self.ptr)[-1] = self._len
@@ -3132,7 +3143,7 @@ fn Array[]::@init_sequence(init [&]T) -> Self:
 #[cond=type.is_copyable(T)]
 fn Array[]::@init(n int, val T) -> Self:
     buf := alloc(T, n).ptr
-    buf[0..n].init(val)
+    buf[0..n].init(move val)
     return {
         buf: buf,
         length: n,
@@ -7300,14 +7311,15 @@ fn (&PtrSpan[]) init(val T):
 fn (&PtrSpan[]) set(o Self):
     if o.length != self.length:
         panic('The lengths differ.')
-    #if type.borrow_marked(T):
+    -- An element with a `@copy` of the program is copied by it (N-246).
+    #if type.borrow_marked(T) or type.runs_script(T):
         for 0..self.length |i|:
             self.set_from(i, o[i])
     #else:
         @memmove(as self.ptr, as o.ptr, type.size(T) * self.length)
 
 fn (&PtrSpan[]) set(val T):
-    #if type.borrow_marked(T):
+    #if type.borrow_marked(T) or type.runs_script(T):
         for 0..self.length |i|:
             self.set_elem(i, val)
     #else:
@@ -8306,7 +8318,7 @@ fn @fiber_sleep(ns int):
 -- Writes `val` to the element `idx`. The value is copied, which can run a `@copy` of the program, before the check of
 -- `elem_to_set`.
 -fn (&PtrSpan[]) set_elem(idx int, val T):
-    self.elem_to_set(idx).* = val
+    self.elem_to_set(idx).* = move val
 
 -- Reverses `n` elements at `buf` by swapping their bytes. This moves them: no `@copy` or `@deinit` runs, so a
 -- managed element that a borrow holds stays alive (`Span.reverse`). Elements of 8, 16 or 24 bytes are swapped as
@@ -8378,6 +8390,6 @@ fn @fiber_sleep(ns int):
 -- checked against the marks (`elem_to_set`).
 -fn (&PtrSpan[]) set_from(idx int, val T):
     #if type.managed(T):
-        self[idx] = val
+        self[idx] = move val
     #else:
-        self.set_elem(idx, val)
+        self.set_elem(idx, move val)

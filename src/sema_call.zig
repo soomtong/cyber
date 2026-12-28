@@ -1084,22 +1084,6 @@ pub fn semaCancelPad(c: *cy.Chunk, key: usize, node: *ast.Node) anyerror!void {
 /// its consumer (`Local.seq_owned`, the read of a `move x`): such a local holds the value until the consumer runs, so
 /// it is alive in the pads of the calls that run before the consumer and dead in the pad of the consumer, which takes
 /// the value. The calls keep their old pads when `place` has an expression that this function does not see through.
-/// `semaPlacePads` for the operands of the call `call` that was just built, when one of them stayed where it is while
-/// a later operand added a statement (`Chunk.cancel_pads_passed`): the place of a receiver, which is found after the
-/// arguments (`b[k].xs.append(f())`), or a place that is read where it is used (`b[k].s + f()`).
-pub fn semaOperandPads(c: *cy.Chunk, call: *ir.Expr) !void {
-    // A destructor call of a pad is not the consumer.
-    if (!cancelPadApplies(c)) return;
-    if (!c.cancel_pads_passed) {
-        // The operand can still be registered: the consumer ends it after the call is built.
-        for (c.seq_pending.items) |*e| {
-            if (e.passed and e.var_id == cy.NullId and e.proc_depth == c.semaProcs.items.len) break;
-        } else return;
-    }
-    c.cancel_pads_passed = false;
-    return semaPlacePads(c, call);
-}
-
 pub fn semaPlacePads(c: *cy.Chunk, place: *ir.Expr) anyerror!void {
     if (!cancelPadApplies(c)) return;
     if (isCancelKeepFunc(c.compiler, c.proc().func.?)) return;
@@ -1115,6 +1099,22 @@ pub fn semaPlacePads(c: *cy.Chunk, place: *ir.Expr) anyerror!void {
         c.varStack.items[h.var_id].type = h.type;
     };
     try pp.build(c, place);
+}
+
+/// `semaPlacePads` for the operands of the call `call` that was just built, when one of them stayed where it is while
+/// a later operand added a statement (`Chunk.cancel_pads_passed`): the place of a receiver, which is found after the
+/// arguments (`b[k].xs.append(f())`), or a place that is read where it is used (`b[k].s + f()`).
+pub fn semaOperandPads(c: *cy.Chunk, call: *ir.Expr) !void {
+    // A destructor call of a pad is not the consumer.
+    if (!cancelPadApplies(c)) return;
+    if (!c.cancel_pads_passed) {
+        // The operand can still be registered: the consumer ends it after the call is built.
+        for (c.seq_pending.items) |*e| {
+            if (e.passed and e.var_id == cy.NullId and e.proc_depth == c.semaProcs.items.len) break;
+        } else return;
+    }
+    c.cancel_pads_passed = false;
+    return semaPlacePads(c, call);
 }
 
 /// Copies the expression of a place for another use of it. The copy has its own calls, so that each use has its own

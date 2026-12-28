@@ -2283,7 +2283,9 @@ pub fn restoreGlobal(c: *cy.Chunk, take_: GlobalTake, res: sema.ExprResult, node
     }
     if (take.place_addr) |addr| {
         // The call can have moved a place in the memory of another value, so it is found again, once for the
-        // statements here, which run nothing of the program in between. This use of the place has its own calls: their
+        // statements here, which run nothing of the program in between. That holds while a take is only of a list or
+        // a map of the core: a taken value whose `@deinit` runs code of the program could move the place again before
+        // `_place` is used. This use of the place has its own calls: their
         // cancel pads destruct the locals that are alive here (the result, the taken value), not those of the first
         // use (N-237).
         const again = try cy.sema_call.clonePlace(c, addr);

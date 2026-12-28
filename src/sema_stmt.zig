@@ -360,6 +360,11 @@ fn declaresLocal(stmt: *ast.Node) bool {
 pub fn semaStmt(c: *cy.Chunk, node: *ast.Node) !void {
     try sema.enterNest(c, node);
     defer c.compiler.sema_nest -= 1;
+    // A statement starts without the mark of an operand that an earlier statement left, and a nested statement (in a
+    // lambda) does not take the mark of the statement around it (`sema_call.semaOperandPads`).
+    const saved_pads_passed = c.cancel_pads_passed;
+    c.cancel_pads_passed = false;
+    defer c.cancel_pads_passed = saved_pads_passed;
     const mark = cy.sema_alias.stmtMark(c);
     errdefer cy.sema_alias.resetStmt(c, mark);
     try cy.sema_alias.checkHeadHolds(c, mark);

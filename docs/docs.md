@@ -6151,6 +6151,8 @@ Declare the receiver or the parameter as `&&T` instead (`fn (&&Foo) grow()`, `fn
 
 The rule for shared borrows also holds for an element (`self.items[i].name = 'x'`) and for a dereference (`p.* = {}` of `p &[]int`). It does not hold behind a reference or a pointer (`self.node.xs.append(1)` of `node ^Node`). It does not hold in `@deinit` either, which has the only access to the value that it ends.
 
+The rule also holds for the borrow that a `scope` call returns, which is reached the way its `scope` argument is. `pick(h).xs = {}` of `fn pick(scope h &H) -> scope &H` and `h &H` is an error. So is a `scope` argument that holds a shared borrow, as a literal (`pw(W{p: h}).xs = {}` of `type W: p &H`), as an option (`?&H`), in a variable (`w := W{p: h}`) or as the result of a call (`pw(mk(h))`), because the returned borrow can be the one it holds. When the argument borrows a value of such a type (`peek(&&p)`, `peek(&p)` or a `q &&P` passed on, of `fn peek(scope p &&P) -> scope &Tok` where `P` has a `&T` field), the result can be that borrow or point into the value, so it is an error too. An index of a list, vector or map (`ws[1].tag = {}`) is a place in it and is not affected. Return `&&Tok` instead: an exclusive borrow cannot come from the shared one.
+
 A borrow cannot be an element of a type that keeps its elements in a buffer (`[]&int`, `Array[Holder]`, a `Map` of borrows), because its lifetime is not checked there. Use an owned type, `^T` or a vector `[N]T`.
 
 A managed value cannot be moved while a local borrows from it:

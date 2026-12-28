@@ -923,6 +923,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/scope_arg_local_value_shared_write_error.cy");
     run.case("memory/scope_arg_option_shared_write_error.cy");
     run.case("memory/scope_arg_borrowed_value_shared_write_error.cy");
+    run.case("memory/scope_arg_call_value_shared_write_error.cy");
+    run.case("memory/scope_arg_ex_borrow_holder_shared_write_error.cy");
     run.case("memory/scope_arg_literal_ex_write.cy");
     run.case("memory/alias_scope_call_valid.cy");
     run.case("memory/alias_loop_scope_trait_held.cy");

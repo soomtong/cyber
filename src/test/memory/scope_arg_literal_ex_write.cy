@@ -21,6 +21,17 @@ type P:
     toks []Tok
     names &[]str
 
+type V:
+    p &H
+    tag []str
+
+type L:
+    next ?&&L
+    a &&H
+
+fn pl(scope x L) -> scope &&H:
+    return &&x.a.*
+
 fn pw2(n int, scope w W) -> scope &H:
     return w.p
 
@@ -49,5 +60,18 @@ ns := {'a'}
 p := P{toks: {Tok{s: {'q%{1}'}, n: 1}}, names: &ns}
 cur(&&p).s = {'w%{2}'}
 t.eq(p.toks[0].s[0], 'w2')
+
+-- An element of a vector is a place in the vector, not a borrow that it holds.
+ws := [2]V{V{p: &h, tag: {}}, V{p: &h, tag: {}}}
+ws[1].tag = {'v%{3}'}
+ws[0].tag.append('q')
+t.eq(ws[1].tag[0], 'v3')
+t.eq(ws[0].tag.len(), 1)
+
+-- A type that holds itself.
+h2 := H{xs: {}, n: 0}
+l := L{next: none, a: &&h2}
+pl(l).xs = {'l%{5}'}
+t.eq(h2.xs[0], 'l5')
 
 --cytest: pass

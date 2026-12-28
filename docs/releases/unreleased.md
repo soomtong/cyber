@@ -42,3 +42,13 @@
     포인터 칸의 목록으로 둔다. 시작 명령 수가 `table_convert` 5.2%, `fmt` 1.5%, `word_count` 1.3% 줄었다.
   - 코드가 만들어지지 않은 함수를 코드가 부르면, 엉뚱한 주소로 뛰지 않고 컴파일이 'Internal error: no code was
     generated for ...' 오류로 실패한다. 컴파일러 결함을 드러내는 검사다.
+
+## 빌림
+
+- 공유 빌림을 든 값을 `scope` 인자로 넘긴 호출의 결과로 관리형 값을 쓰는 것을 막는다(N-225, 0.5.16에도 있던 결함).
+  `type W: p &H`, `fn pw(scope w W) -> scope &H`, `h &H`일 때 `pw(W{p: h}).xs = v`가 컴파일되고 같은 주인의 다른 빌림이
+  해제된 메모리를 읽었다. 이제 'Cannot replace a managed value through a shared borrow. Declare the borrow as `&&T`.'다.
+  리터럴, 옵션(`?&H`), 지역 변수(`w := W{p: h}`), 값을 돌려주는 호출(`pw(mk(h))`)에 든 것 모두 같다.
+  - 깨지는 변경: 인자가 그런 타입의 값을 빌린 것이면(`peek(&&p)`, `peek(&p)`, 매개변수 `q &&P`를 넘긴 `peek(q)`,
+    `fn peek(scope p &&P) -> scope &Tok`, `P`에 `&T` 필드) 결과가 그 빌림인지 값 안을 가리키는지 알 수 없어 같은
+    오류다. 결과를 `&&Tok`으로 돌려주면 된다. 리스트 · 벡터 · 맵의 원소(`ws[1].tag = v`)는 그대로 된다.

@@ -1339,3 +1339,30 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
   `slice_share_hold_copy_panic`, `slice_share_hold_copy_inner_panic`, `slice_share_hold_copy`,
   `slice_share_map_write_order`, `scope_call_shared_slice_write_error`, `slice_share_ex_loop_inline_arg_panic`, `slice_share_param_hold_error`, `slice_share_field_borrow_write_panic`,
   `slice_share_map_op_assign_panic`, `slice_share_arg_index_code_panic`.
+
+## 값으로 넘긴 `scope` 인자가 든 공유 빌림 (2026-12-28, finding N-225)
+
+전부터 있던 구멍이다. `placeThroughShared`는 빌림을 돌려주는 호출에서 `scope` 인자를 따라가는데(N-190), 인자가 공유
+빌림을 든 값이면 거기서 `.none`으로 끝났다. `pw2(1, W{p: h}).xs = v`(`type W: p &H`, `h &H`)가 컴파일되고 같은 주인의
+다른 빌림 `s := &h.xs[0]`이 해제된 메모리를 읽었다.
+
+- 결정: 인자가 빌림이 아니면서 빌림을 든 값이면 그 안을 본다(`sema_borrow.walkShared`).
+  - 리터럴(`.init`)은 빌림을 든 부분마다 따라가고, 가장 나쁜 결과를 고른다. `.init_case` · `.lift`(옵션 감싸기)는 안의
+    값으로 간다.
+  - 그 밖의 값(`w := W{p: h}`의 `w`, 필드, 값을 돌려주는 호출 `mk(h)`, 빌린 값 `&&p` · `&p`, `&&W` 매개변수)은
+    부분을 볼 수 없으므로 타입으로 정한다(`sharedInType`). 포인터 뒤가 아닌 곳에 공유 빌림이나 span을 들면
+    `.borrow` · `.span`이다. 공유 빌림 자체는 전처럼 자리로 따라간다. 타입으로 정하지 못하면 다음 경로를 그대로
+    따라간다(값 자체가 공유 빌림 뒤일 수 있다). 자기를 든 타입(`next ?&&L`)은 두 번째 방문에서 멈춘다(`TypeStack`).
+  - 내장 `@index_addr`(리스트 · 벡터 · 맵의 `ws[1]`)는 수신자 안의 자리를 돌려주므로 수신자를 타입으로 보지 않는다.
+    처음에는 이것을 빼지 않아 `[2]W`의 `ws[1].tag = v`가 오류였다(리뷰).
+  - 호출이 배타 빌림(`&&T`)을 돌려주면 그 결과는 공유 빌림에서 나올 수 없으므로, 배타 빌림을 든 부분과 필드만
+    본다(`ex_only`). `px(X{a: h, b: k})`(`a &&H`, `b &H`, 결과 `&&H`)는 된다.
+- 버린 것: 빌린 값(`peek(&&p)`)은 보지 않고 전처럼 두는 안. 그러면 `scope p &&P`가 `P`에 든 공유 빌림 `p.names`를
+  돌려줄 때 같은 구멍이 남는다. 함수가 무엇을 돌려주는지는 호출에서 알 수 없다. 그래서 `P`에 공유 빌림이 있으면 값
+  안의 자리를 돌려주는 맞는 프로그램도 오류다(깨지는 변경). 결과를 `&&Tok`으로 돌려주면 `ex_only`로 통과한다. 값으로
+  넘긴 `scope` 인자는 자기 안의 자리를 돌려줄 수 없으므로(`scope_return_value_*_error`) 이 오탐이 없다.
+- 리뷰와 커밋 보안 점검이 찾은 것: 값을 돌려주는 호출 인자(`pw2(1, mk(h))`)와 `&&W` 매개변수를 그대로 넘긴 인자가
+  빠졌고, `ex_only`에서 자기를 든 타입이 깊이 제한에 걸려 오류였다. 모두 고쳤다.
+- 테스트 `memory/scope_arg_literal_shared_write_error`, `scope_arg_local_value_shared_write_error`,
+  `scope_arg_option_shared_write_error`, `scope_arg_borrowed_value_shared_write_error`,
+  `scope_arg_call_value_shared_write_error`, `scope_arg_ex_borrow_holder_shared_write_error`, `scope_arg_literal_ex_write`.

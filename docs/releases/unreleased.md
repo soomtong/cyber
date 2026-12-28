@@ -76,3 +76,12 @@
 - 빈 리스트를 든 값을 `scope` 호출에 넘겨 결과를 지역 변수에 둔 동안, 사용자 `hash` 키의 맵 항목을 쓰는 문장 안에서
   맵을 바꾸면(`g.m[k].xs.append(size_of_g())`) 'Cannot change `g.m` while a call or a loop up the stack borrows it'로
   panic하던 것을 고쳤다(0.5.16에도 있던 결함). 빈 표시를 맵이 항목을 찾는 중이라는 표시로 잘못 봤다.
+
+## 그 밖의 고침
+
+- 자체 resolver가 없는 C 호스트에서 4,096바이트를 넘는 `use` 경로를 만나면 기본 resolver가 스택 버퍼 밖에 쓰던 것을
+  고쳤다(N-191, 0.5.15에도 있던 결함). 이제 'Failed to resolve the module ...' 컴파일 오류다. 호스트의 resolver가
+  버퍼보다 긴 길이를 돌려주면 'The resolved URI of the module ... does not fit in the buffer of the resolver.' 오류다.
+- `math.mul32`와 `math.clz32`가 32비트 범위 밖의 값에서 프로세스를 끝내던 것을 고쳤다(N-192). JavaScript의
+  `Math.imul` · `Math.clz32`처럼 2^32로 나눈 나머지를 쓰고, NaN과 무한대는 0으로 본다(`math.mul32(4294967295, 5)`는
+  `-5`).

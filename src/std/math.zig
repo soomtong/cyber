@@ -130,10 +130,18 @@ pub fn ceil(t: *cy.Thread) callconv(.c) C.Ret {
     return C.RetOk;
 }
 
+/// `x` as a 32-bit integer, as JavaScript's ToInt32 converts it: truncated toward 0, then taken modulo 2^32. NaN and
+/// the infinities are 0 (N-192).
+fn toInt32(x: f64) i32 {
+    if (!std.math.isFinite(x)) return 0;
+    const m = @mod(@trunc(x), 0x1p32);
+    return @bitCast(@as(u32, @intFromFloat(m)));
+}
+
 /// Returns the number of leading zero bits of the 32-bit integer x.
 pub fn clz32(t: *cy.Thread) callconv(.c) C.Ret {
     const ret = t.ret(f64);
-    ret.* = std.math.ceil(@as(f64, @floatFromInt(@clz(@as(i32, @intFromFloat(t.param(f64)))))));
+    ret.* = @floatFromInt(@clz(toInt32(t.param(f64))));
     return C.RetOk;
 }
 
@@ -261,7 +269,9 @@ pub fn min_f64(t: *cy.Thread) callconv(.c) C.Ret {
 /// Returns the result of the 32-bit integer multiplication of x and y. Integer overflow is allowed.
 pub fn mul32(t: *cy.Thread) callconv(.c) C.Ret {
     const ret = t.ret(f64);
-    ret.* = @floatFromInt(@as(i32, @intFromFloat(t.param(f64))) *% @as(i32, @intFromFloat(t.param(f64))));
+    const x = toInt32(t.param(f64));
+    const y = toInt32(t.param(f64));
+    ret.* = @floatFromInt(x *% y);
     return C.RetOk;
 }
 

@@ -2593,7 +2593,9 @@ pub fn default_dl_resolver(vm: ?*C.VM, uri: C.Bytes, out: [*c]C.Bytes) callconv(
     return true;
 }
 
+/// Copies `params.uri` to `params.buf`. A URI that does not fit in the buffer is not resolved (N-191).
 pub fn default_resolver(_: ?*C.VM, params: C.ResolverParams, res_uri_len: ?*usize) callconv(.c) bool {
+    if (params.uri.len > params.bufLen) return false;
     @memcpy(params.buf[0..params.uri.len], params.uri.ptr[0..params.uri.len]);
     res_uri_len.?.* = params.uri.len;
     return true;
@@ -2673,6 +2675,10 @@ pub fn resolveModuleUriFrom(self: *cy.Chunk, buf: []u8, uri: []const u8, node: ?
             return self.reportErrorFmt("Failed to resolve the module `{}`.", &.{v(uri)}, node);
         }
     }
+    // A resolver of the host can return a length past the buffer.
+    if (res_uri_len > buf.len) {
+        return self.reportErrorFmt("The resolved URI of the module `{}` does not fit in the buffer of the resolver.", &.{v(uri)}, node);
+    }
     return buf[0..res_uri_len];
 }
 
@@ -2696,6 +2702,12 @@ pub fn resolveModuleUri(self: *cy.Compiler, buf: []u8, uri: []const u8) ![]const
             _ = try self.addReportConsume(.compile_err, msg, null, 0);
             return error.CompileError;
         }
+    }
+    // A resolver of the host can return a length past the buffer.
+    if (res_uri_len > buf.len) {
+        const msg = try std.fmt.allocPrint(self.alloc, "The resolved URI of the module `{s}` does not fit in the buffer of the resolver.", .{uri});
+        _ = try self.addReportConsume(.compile_err, msg, null, 0);
+        return error.CompileError;
     }
     return params.buf[0..res_uri_len];
 }

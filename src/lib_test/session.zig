@@ -1363,6 +1363,46 @@ test "A host resolver gates the `use` of the script, and the compiler's own buil
     try zt.eq(4.0, @as(*f64, @ptrCast(@alignCast(res.res))).*);
 }
 
+test "A `use` path longer than the resolver's buffer is a compile error, not a write past the buffer." {
+    // The default resolver copied the path into the 4096-byte buffer without checking its length (N-191). A host
+    // resolver that reports a length past the buffer is refused too.
+    const S = struct {
+        fn liar(vm_: ?*C.VM, params: C.ResolverParams, res_uri_len: [*c]usize) callconv(.c) bool {
+            // Only the `use` of the script, so that the main URI resolves.
+            if (!std.mem.eql(u8, C.from_bytes(params.uri), "a")) return C.default_resolver(vm_, params, res_uri_len);
+            res_uri_len.* = params.bufLen + 1;
+            return true;
+        }
+    };
+    C.setSilent(true);
+    defer C.setSilent(false);
+    const src = try zt.alloc.alloc(u8, 5000 + 32);
+    defer zt.alloc.free(src);
+    @memcpy(src[0..7], "use x '");
+    @memset(src[7 .. 7 + 5000], 'A');
+    const tail = "'\nprint(1)";
+    @memcpy(src[7 + 5000 ..][0..tail.len], tail);
+    const code = src[0 .. 7 + 5000 + tail.len];
+    var res: C.EvalResult = undefined;
+    {
+        const vm = C.vm_initx(zt.alloc);
+        defer C.vm_deinit(vm);
+        try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "main", code, C.defaultEvalConfig(), &res));
+        const summary = C.vm_compile_error_summary(vm);
+        defer C.vm_freeb(vm, summary);
+        try zt.expect(std.mem.indexOf(u8, summary, "Failed to resolve the module") != null);
+    }
+    {
+        const vm = C.vm_initx(zt.alloc);
+        defer C.vm_deinit(vm);
+        C.vm_set_resolver(vm, S.liar);
+        try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "main", "use x 'a'\nprint(1)", C.defaultEvalConfig(), &res));
+        const summary = C.vm_compile_error_summary(vm);
+        defer C.vm_freeb(vm, summary);
+        try zt.expect(std.mem.indexOf(u8, summary, "The resolved URI of the module `a` does not fit in the buffer of the resolver.") != null);
+    }
+}
+
 test "An `#[extern]` function without the `c` module is a compile error, not a crash." {
     // The program init looked up `c` for `@initBindLib` and unwrapped a null when the script had no `use c`.
     const vm = C.vm_initx(zt.alloc);

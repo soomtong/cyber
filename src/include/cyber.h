@@ -423,7 +423,8 @@ CLBytes cl_vm_resolve(CLVM* vm, CLBytes uri);
 // This is only relevant for binding dynamic libs.
 void cl_vm_set_dl_resolver(CLVM* vm, CLDlResolverFn resolver);
 
-// The default module resolver. It copies `params.uri` to `params.buf` and does not check `params.bufLen`.
+// The default module resolver. It copies `params.uri` to `params.buf`, and returns false when the URI is longer than
+// `params.bufLen`.
 bool cl_default_resolver(CLVM* vm, CLResolverParams params, size_t* res_uri_len);
 
 CLModuleLoaderFn cl_vm_get_loader(CLVM* vm);

@@ -51,6 +51,14 @@ if meta.is_vm_target():
     t.eq(0.0, m.clz32(-2))
     t.eq(6.0, m.mul32(2, 3))
     t.eq(-2.0, m.mul32(2147483647, 2))
+    -- Out of the 32-bit range, as JavaScript's ToInt32 (N-192).
+    t.eq(-5.0, m.mul32(4294967295, 5))
+    t.eq(-5.0, m.mul32(-4294967297, 5))
+    t.eq(32.0, m.clz32(-0.5))
+    t.eq(0.0, m.mul32(0.0/0.0, 3))
+    t.eq(0.0, m.clz32(4294967295))
+    t.eq(32.0, m.clz32(4294967296))
+    t.eq(32.0, m.clz32(1.0/0.0))
 
 t.eq(1.0, m.exp(0))
 t.eq_near(2.7182818, m.exp(1))

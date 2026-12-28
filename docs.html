@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 967-5cef340</span>
+    <span class="version">v0.5.17-dev 973-81af4a4</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -2767,7 +2767,7 @@ method called on an element (<code>c[0].bump()</code>) changes the copy.</p>
 </ul>
 <p>A slice key is a compile error, since its <code>==</code> compares elements that can change. Any other key type is a compile error too.</p>
 <p>The hash of a struct key mixes the hashes of its fields, as <code>==</code> compares them. A struct that declares its own <code>==</code> also declares <code>fn (&amp;T) hash() -&gt; int</code>, which the map then uses. With <code>==</code> alone the key is a compile error, since two equal keys could hash apart.</p>
-<p>The <code>hash</code>, <code>==</code>, <code>@copy</code> and <code>@deinit</code> of a key or an element cannot <code>suspend</code> or <code>await</code> in a fiber while a list, a map, a <code>Set</code> or a <code>Heap</code> runs them (<code>remove</code>, <code>clear</code>, <code>append</code>, <code>+=</code>, <code>push</code>, a map lookup): 'Cannot suspend while a list or a map runs the <code>hash</code>, <code>==</code>, <code>@copy</code> or <code>@deinit</code> of an element.' A fiber cancelled there would leave the collection half changed. A <code>@deinit</code> that runs when a local goes out of scope can still suspend. A fiber that they start and resume themselves can suspend, and a wait of a standard module (<code>time.sleep</code>, <code>os.cmd</code>) blocks the thread there, as in a host call.</p>
+<p>The <code>hash</code>, <code>==</code>, <code>@copy</code> and <code>@deinit</code> of a key or an element cannot <code>suspend</code> or <code>await</code> in a fiber while a list, a map, a <code>Set</code> or a <code>Heap</code> runs them (<code>remove</code>, <code>clear</code>, <code>append</code>, <code>+=</code>, <code>push</code>, a map lookup): 'Cannot suspend while a list or a map runs the <code>hash</code>, <code>==</code>, <code>@copy</code> or <code>@deinit</code> of an element.' A fiber cancelled there would leave the collection half changed. A <code>@deinit</code> that runs when a local goes out of scope can still suspend. Likewise, a method that changes an element of a global in place (<code>GL[k].append(v)</code> with an <code>@index_addr</code> of the program) finds the place again after the call to put the value back, and the <code>@index_addr</code> cannot suspend there: 'Cannot suspend while a call finds the place of a global again to put its value back.' A fiber that they start and resume themselves can suspend, and a wait of a standard module (<code>time.sleep</code>, <code>os.cmd</code>) blocks the thread there, as in a host call.</p>
 <pre><code class="language-cy">type Pt(x int, y int)
 seen := Map[Pt, str]{}
 seen[Pt{1, 2}] = 'start'

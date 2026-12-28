@@ -84,7 +84,8 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
                     // Copies of a slice share its elements (N-61).
                     const index = if (params.len == 3) res.ir.cast(.call).args[1] else null;
                     const saved_consumer = c.alias_pad_consumer;
-                    c.alias_pad_consumer = res.ir;
+                    // A call that `sema_alias.endCallMarks` emitted already ran: its operands are not alive after it.
+                    c.alias_pad_consumer = if (res.resType == .ct_value) null else res.ir;
                     defer c.alias_pad_consumer = saved_consumer;
                     if (rec.type.getRefLikeChild()) |child_t| {
                         try cy.sema_alias.checkSliceIndexAssign(c, try c.ir.newExpr(.deref, child_t, node, .{ .expr = rec.ir }), index, node);

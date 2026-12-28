@@ -50,6 +50,19 @@ fn elems():
     test.eq('x2y', b.w[0].xs[1])
     test.eq('x5y', b.w[0].c.!l[0])
 
+-- The write through a reference or a global is emitted before its check: the right side is not alive in the pads of the
+-- check.
+global GB Box = Box{w: {It{xs: {}, rs: {}, o: none, c: Ch.n(0)}}}
+
+fn refs():
+    p := ^box()
+    p[0].rs[0] = mkR(3)
+    r := mkR(4)
+    p[0].rs[1] = move r
+    GB = box()
+    GB[0].rs[0] = mkR(5)
+    GB = Box{w: {It{xs: {}, rs: {}, o: none, c: Ch.n(0)}}}
+
 fn loops():
     b := box()
     for b[0].xs |s|:
@@ -64,10 +77,11 @@ fn loops():
 fn work(n int):
     switch n:
         case 0: elems()
+        case 1: refs()
         else: loops()
 
 -- Cancels each function at each of its suspends.
-for 0..2 |n|:
+for 0..3 |n|:
     done := false
     steps := 0
     while !done:
@@ -78,6 +92,8 @@ for 0..2 |n|:
             done = true
         else:
             test.eq(true, f.cancel())
+        -- A cancel of `refs` can leave values in the global.
+        GB = Box{w: {It{xs: {}, rs: {}, o: none, c: Ch.n(0)}}}
         test.eq(0, live)
         steps += 1
 

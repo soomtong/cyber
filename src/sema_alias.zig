@@ -5437,8 +5437,6 @@ fn lentKeyPath(slice: *ir.Expr) bool {
     }
 }
 
-/// A copy of the path `expr` (`slicePath`). With `unsubst`, a pointer that `holdPointer` moved into a hidden local of
-/// the statement is read from its original place instead of from that local.
 /// `cloneSlicePath` for a copy that is evaluated where it is built. The calls of the copy get cancel pads for the locals
 /// that are alive here (N-247): the pads that `cloneSlicePath` copies are of the calls it copies.
 fn clonePathHere(c: *cy.Chunk, expr: *ir.Expr, unsubst: bool) !*ir.Expr {
@@ -5447,6 +5445,8 @@ fn clonePathHere(c: *cy.Chunk, expr: *ir.Expr, unsubst: bool) !*ir.Expr {
     return path;
 }
 
+/// A copy of the path `expr` (`slicePath`). With `unsubst`, a pointer that `holdPointer` moved into a hidden local of
+/// the statement is read from its original place instead of from that local.
 fn cloneSlicePath(c: *cy.Chunk, expr: *ir.Expr, unsubst: bool) anyerror!*ir.Expr {
     const node = expr.node;
     switch (expr.code) {
@@ -5732,6 +5732,8 @@ fn cloneIndex(c: *cy.Chunk, expr: *ir.Expr) !?*ir.Expr {
             const call = expr.cast(.call);
             if (!isPlainLen(c, call)) return null;
             const args = try c.ir.allocArray(*ir.Expr, 1);
+            // `isPlainLen` leaves out a place that calls the program, so the copy has no call to give a cancel pad
+            // (`clonePathHere`).
             args[0] = try cloneSlicePath(c, call.args[0], false);
             return try c.ir.newExpr(.call, expr.type, expr.node, .{ .func = call.func, .numArgs = 1, .args = args.ptr });
         },

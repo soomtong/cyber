@@ -84,6 +84,9 @@
 
 ## 그 밖의 고침
 
+- `@deinit` 없이 `@copy`만 있는 원소 타입은 리스트를 복제할 때(`clone`, `+`, 공유 버퍼에 `append`) `@copy`가 불리지 않던
+  것을 고쳤다(N-246). `xs += v` · `xs << v`는 `@copy`를 두 번 부르던 것을 한 번으로, `insert` · `inserted` · `removed` ·
+  `appended` · `[]T(n, v)`도 필요한 만큼만 부르게 했다.
 - 리스트 · 맵이 부르는 키 · 원소의 `hash` · `==` · `@copy` · `@deinit`(`remove`, `clear`, `append`, 찾기)이 fiber
   안에서 `suspend` · `await`하면 'Cannot suspend while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an
   element.'로 panic한다(깨지는 변경). 그 사이에 fiber를 취소하면 대입이 전역 맵을 비우거나(N-238), 값이 새거나(N-237),

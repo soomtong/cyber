@@ -128,6 +128,7 @@ fn test_syntax(run: *Runner) void {
     run.case("memory/sink_loop_move_error.cy");
     run.case("memory/sink_borrow_alive_error.cy");
     run.case("types/fn_type_sink_mismatch_error.cy");
+    run.case("types/list_elem_copy_hook.cy");
     run.case("memory/elem_retain_elide.cy");
     run.case("memory/elem_reorder_loop_panic.cy");
     run.case("memory/alias_reorder_local_panic.cy");

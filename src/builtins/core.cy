@@ -1454,7 +1454,7 @@ fn Buffer[]::@init_sequence(init [&]T) -> Self:
             header: 0,
         }
     base := alloc(T, init.length).ptr
-    base[0..init.length].init(as init)
+    init_lit(T, base, init)
     return {
         base: base,
         length: init.length,
@@ -1630,6 +1630,15 @@ fn (&Slice[]) @send(dst Thread) -> Self:
         header: n,
     }
 
+-- Initializes `dst` with the elements of a literal that `@init_sequence` gets. The compiler destructs them after the
+-- call, which runs nothing for an element that is not managed. So its bytes move, and a `@copy` of the program does not
+-- run again for a value that the literal already made (N-246).
+-fn init_lit(%T type, dst Ptr[T], init [&]T):
+    #if type.managed(T):
+        dst[0..init.length].init(as init)
+    #else:
+        @memcpy(as dst, as init.base, init.length * type.size(T))
+
 fn Slice[]::@init_sequence(init [&]T) -> Self:
     if init.length == 0:
         return {
@@ -1642,7 +1651,7 @@ fn Slice[]::@init_sequence(init [&]T) -> Self:
     buf := new_slice_buffer(T, cap)
     raw := @unsafeCast(Ptr[RawBuffer[byte]], buf)
     elems_ptr := slice_buffer_elems(T, raw)
-    elems_ptr[0..init.length].init(as init)
+    init_lit(T, elems_ptr, init)
     slice_buffer_count(raw).* = init.length
     return {
         buf: move buf,
@@ -1680,7 +1689,7 @@ fn Slice[]::@init(n int, val T) -> Self:
     buf := new_slice_buffer(T, n)
     raw := @unsafeCast(Ptr[RawBuffer[byte]], buf)
     elems_ptr := slice_buffer_elems(T, raw)
-    elems_ptr[0..n].init(val)
+    elems_ptr[0..n].init(move val)
     slice_buffer_count(raw).* = n
     return {
         buf: buf,
@@ -1845,7 +1854,8 @@ fn (&Slice[]) `+`(arr AsSpan[T]) -> Self:
 fn (&&Slice[]) `+=`(val T):
     #if type.runs_script(T):
         _ns := @no_suspend_scope()
-    Self.append[0](self, val)
+    -- Moved, so a value with a `@copy` is copied once, as by `append` (N-246).
+    Self.append[0](self, move val)
 
 --| Alias for `append`: `xs += v` appends in place.
 fn (&&Slice[]) `+=`(slice [&const]T):
@@ -1863,7 +1873,8 @@ fn (&&Slice[]) `+=`(arr AsSpan[T]):
 fn (&&Slice[]) `<<`(val T):
     #if type.runs_script(T):
         _ns := @no_suspend_scope()
-    Self.append[0](self, val)
+    -- Moved, so a value with a `@copy` is copied once, as by `append` (N-246).
+    Self.append[0](self, move val)
 
 --| Alias for `append`, as for `Array`: `xs << v` appends in place.
 fn (&&Slice[]) `<<`(slice [&const]T):
@@ -1919,7 +1930,7 @@ fn (&&Slice[]) append(arr AsSpan[T]):
 --| A new `Slice` with `val` at the end. The receiver is unchanged.
 fn (&Slice[]) appended(val T) -> Self:
     res := self.clone_copy(self._len + 1)
-    res.append(val)
+    res.append(move val)
     return res
 
 --| A new `Slice` with the elements of `span` at the end. The receiver is unchanged.
@@ -2124,11 +2135,13 @@ fn (&&Slice[]) insert(idx int, val T):
         self.append(val)
         return
 
-    self.reserve_own(self._len + 1)
-    @ptr_init(self.ptr + self._len, self.ptr[self._len-1])
-    if idx + 1 < self._len:
-        self.ptr[idx+1..self._len].set_backwards(self.ptr[idx..self._len-1])
-    self.ptr[idx] = val
+    n := self._len
+    self.reserve_own(n + 1)
+    -- The elements from `idx` move to the right as bytes, as in `remove`: the bytes carry the ownership, so no `@copy`
+    -- or `@deinit` runs for them.
+    check_reuse(T, self.ptr + idx, n - idx)
+    @memmove(as (self.ptr + idx + 1), as (self.ptr + idx), type.size(T) * (n - idx))
+    @ptr_init(self.ptr + idx, val)
     self._len += 1
     #if type.managed(T):
         (as[Ptr[int]] self.ptr)[-1] = self._len
@@ -2138,7 +2151,7 @@ fn (&Slice[]) inserted(idx int, val T) -> Self:
     if idx.ugt(self._len):
         panic_oob(idx)
     res := self.clone_copy(self._len + 1)
-    res.insert(idx, val)
+    res.insert(idx, move val)
     return res
 
 --| Returns the start state for a `for` loop over the elements.
@@ -2219,8 +2232,13 @@ fn (&&Slice[]) pop() -> ?T:
 fn (&Slice[]) removed(idx int) -> Self:
     if (as[r64] idx) >= (as[r64] self._len):
         panic_oob(idx)
-    res := self.clone_copy(0)
-    res.remove(idx)
+    -- Copies only the elements that stay, so none is copied and destructed again.
+    n := self._len - 1
+    res := self[0..idx].clone_copy(n)
+    res.ptr[idx..n].init(self.ptr[idx+1..self._len])
+    res._len = n
+    #if type.managed(T):
+        (as[Ptr[int]] res.ptr)[-1] = n
     return res
 
 --| Decreases the size of the `Slice` to `new_len` elements in place. The elements past `new_len` are removed.
@@ -2981,7 +2999,7 @@ fn ArrayStore[]::@init_sequence(init [&]T) -> Self:
         }
     cap := compute_new_cap(0, init.length)
     buf := alloc(T, cap).ptr
-    buf[0..init.length].init(as init)
+    init_lit(T, buf, init)
     return {
         buf: buf,
         length: init.length,
@@ -3099,7 +3117,7 @@ fn Array[]::@init_sequence(init [&]T) -> Self:
     cap := compute_new_cap(0, init.length)
     buf := alloc(T, cap).ptr
     #if type.is_copyable(T):
-        buf[0..init.length].init(as init)
+        init_lit(T, buf, init)
     #else:
         -- The compiler passes the elements of the literal and does not destruct them after this call.
         -- Move them. The bytes carry the ownership.
@@ -3731,7 +3749,7 @@ fn (&&Heap[]) push(val T):
         #name := type.name(T)
         #decl := 'fn (&' + name + ') `<`(o &' + name + ') -> bool'
         meta.error('`Heap` orders its elements with `<`, and `' + name + '` has none. Declare ``' + decl + '``.')
-    self.items << val
+    self.items << move val
     i := self.items.len() - 1
     while i > 0:
         parent := (i - 1) / 2
@@ -3951,7 +3969,7 @@ fn (scope &&Map[]) get_or_put(key K, val V) -> scope &&V:
 fn (&&Map[]) @set_index(key K, val V):
     #if type.runs_script(Self):
         _ns := @no_suspend_scope()
-    self.base.set(key, val)
+    self.base.set(move key, move val)
 
 fn (&&Map[]) clear():
     #if type.runs_script(Self):
@@ -3977,7 +3995,7 @@ fn (&Map[]) next(idx &int) -> ?MapEntry[K, V]:
 fn (&&Map[]) set(key K, val V):
     #if type.runs_script(Self):
         _ns := @no_suspend_scope()
-    self.base.set(key, val)
+    self.base.set(move key, move val)
 
 fn (&Map[]) size() -> int:
     return self.base.size()
@@ -4026,7 +4044,7 @@ fn Set[]::@init_sequence(init [&]T) -> Self:
 fn (&&Set[]) add(x T):
     #if type.runs_script(T):
         _ns := @no_suspend_scope()
-    self.map[x] = true
+    self.map.set(move x, true)
 
 --| Whether `x` is in the set.
 fn (&Set[]) contains(x T) -> bool:
@@ -7268,7 +7286,8 @@ fn (&PtrSpan[]) init(o Self):
     if o.length != self.length:
         panic('The lengths differ.')
 
-    #if type.managed(T):
+    -- An element with a `@copy` of the program is copied by it even when it owns no memory (N-246).
+    #if type.managed(T) or type.runs_script(T):
         for 0..self.length |i|:
             @ptr_init(self.ptr + i, o[i])
     #else:

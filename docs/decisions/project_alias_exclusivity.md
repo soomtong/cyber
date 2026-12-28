@@ -1458,10 +1458,15 @@ N-218 절)는 함수가 `o` 안을 빌릴지 모르므로 그릇 전체(`&ys`)�
     도는 동안 받는 쪽을 스스로 표시하므로 다시 표시하지 않는다. 처음에는 평가 전에 표시해서, 배타 `scope` 호출
     (`X.r(h.*.firstm())`)이 그 표시와 부딪혀 맞는 프로그램이 panic했다(리뷰).
   - `switch`에서는 빌리는 케이스만 표시한다(mark sink).
+  - 커밋 뒤 자동 보안 리뷰가 찾은 세 꼴도 막았다. 전역의 리스트를 받는 내장 호출(`HP{s: G.xs.span()}`)은 그 전역을
+    표시한다(`markLoopGlobalCall`). 반복문의 전역 표시는 첫 전역만 보므로, 둘째 전역도 이렇게 표시된다. 리터럴 안
+    리터럴에서 읽은 값(`V.r(W{p: &h.xs[0]}.p)`)도 따라간다. 분기 값과 나란히 놓인 값(`Q{a: if (c) &k else &j,
+    b: &rs[0][1]}`)도 표시한다. 전에는 분기 값이 있으면 분기가 빌린 것만 표시했다.
 - 바뀐 것: 리터럴이 호출이나 인덱스로 읽은 참조 뒤의 자리를 빌리면(`switch V.r(&nxt(h).xs[0]):`) 지역 변수에 담을 때와
   같이 컴파일 오류가 난다.
 - 리터럴 안의 trait 객체 메서드 호출(`S{s: d.items()}`)은 호출이 문장 끝까지 객체를 표시하므로(`markTraitReceiver`)
   건너뛴다. `collectPlaces`가 그런 받는 쪽을 오류로 보고하지 않도록 `alias_return`을 잠시 `.plain`으로 둔다.
 - 테스트 `memory/literal_borrow_ok`, `switch_literal_borrow_panic`, `switch_literal_slice_elem_panic`,
   `loop_literal_borrow_panic`, `loop_literal_vector_borrow_panic`, `switch_literal_global_elem_panic`,
-  `loop_literal_span_panic`.
+  `loop_literal_span_panic`, `switch_literal_global_span_panic`, `loop_literal_two_globals_panic`,
+  `switch_literal_nested_panic`, `switch_literal_beside_branch_panic`.

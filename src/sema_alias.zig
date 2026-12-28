@@ -2744,12 +2744,13 @@ pub fn collectCaptureMarks(c: *cy.Chunk, control: *SwitchControl, place: *ir.Exp
     const saved = c.alias_mark_sink;
     c.alias_mark_sink = &control.marks;
     defer c.alias_mark_sink = saved;
+    // The other values of a literal beside a branch value (`Q{a: if (c) &k else &j, b: &h.xs[0]}`).
+    try markLiteralBorrows(c, control.expr, evaluated);
     if (readsBranchResult(c, control.expr, created, 0)) {
         if (!evaluated) _ = try markLoopBranches(c, control.expr, created, global_created);
         return;
     }
     try markScopeCalls(c, control.expr, evaluated);
-    try markLiteralBorrows(c, control.expr, evaluated);
     if (evaluated) return;
     if (globalOfPlace(place) == null) _ = try markLoopGlobalCall(c, control.expr, control.node);
     // The slices are marked first, because `markLoop` moves a pointer of the path into a hidden local.
@@ -3059,7 +3060,11 @@ fn literalLeaves(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(*ir.
             }
             try out.append(c.alloc, expr);
         },
-        else => try out.append(c.alloc, expr),
+        else => {
+            try out.append(c.alloc, expr);
+            // A value read out of a literal inside the literal (`V.r(W{p: &h.xs[0]}.p)`).
+            if (literalRoot(c, expr)) |inner| try literalLeaves(c, inner, out, depth + 1);
+        },
     }
 }
 
@@ -3082,6 +3087,9 @@ pub fn markLiteralBorrows(c: *cy.Chunk, expr: *ir.Expr, evaluated: bool) !void {
         // The slices of a builtin call (`rs[0].span()`) are marked below. A call that runs code of the program marks its
         // arguments while it runs, and an exclusive one would meet a mark made before it.
         if (call and marksReceiver(c, leaf)) continue;
+        // The receiver of a builtin call in a global (`G.xs.span()`), which `markScopeCalls` leaves to
+        // `markLoopGlobalCall`.
+        if (call) _ = try markLoopGlobalCall(c, leaf, leaf.node);
         var places: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
         defer places.deinit(c.alloc);
         {

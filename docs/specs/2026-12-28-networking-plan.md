@@ -1,6 +1,6 @@
-# 네트워크 계획: HTTP/1.1 서버와 CoAP
+# 네트워크 계획: HTTP/1.1 서버, CoAP, CBOR
 
-작성일 2026-12-28. 상태: 결정됨(7절), 구현 전. 사용자가 시작하라고 하면 0단계부터 한다.
+작성일 2026-12-28. 상태: 결정됨(8절), 구현 전. 사용자가 시작하라고 하면 0단계부터 한다.
 
 ## 1. 목표와 정해진 것
 
@@ -9,8 +9,9 @@ UDP 위의 CoAP와 TCP 위의 HTTP/1.1을 std로 지원한다. 사용자가 정�
 - 신뢰하는 내부망이 우선이다. CoAP는 NoSec만 하고, DTLS · OSCORE · TLS 서버는 범위 밖이다.
 - CoAP는 클라이언트와 서버를 모두 구현한다.
 - HTTP 서버는 두 동시성 모델을 모두 지원하고, 각 모델의 장점이 드러나게 설계한다. 두 모델은 `serve`(fiber)와
-  `serve_parallel`(요청마다 스레드)이다(7절).
+  `serve_parallel`(요청마다 스레드)이다(8절).
 - HTTP를 먼저 구현하고 CoAP로 간다. 둘의 중요도는 같다.
+- CoAP를 구현할 때 CBOR(RFC 8949)도 std 모듈로 함께 구현한다.
 
 RFC 7252 9절은 NoSec과 RawPublicKey를 모두 필수로 둔다. 따라서 이 구현은 표준을 다 따르지 않으며, 매뉴얼에 적는다.
 
@@ -135,7 +136,28 @@ coap.serve(&sock, handle, {})!
 - ICMP 오류는 무시한다. 원래 데이터그램을 확인할 수 없으면 무시하라는 것이 RFC 4.2절이다.
 - 병렬 핸들러(`serve_parallel`)는 HTTP에서 먼저 굳힌 뒤 필요하면 더한다.
 
-## 6. 단계
+## 6. CBOR 설계
+
+모듈은 `cbor`다(RFC 8949). CoAP에서 흔한 payload 형식이지만 `coap`에 묶지 않고 혼자서도 쓴다. 소켓을 모르는 순수
+함수이고, `coap`이 `cbor`를 부른다. 아래는 초안이고, 구현 전에 Rust · Zig · Nim · Python의 CBOR 라이브러리와 비교해
+굳힌다.
+
+- API는 `json`과 같은 꼴로 맞춘다: `parse` · `encode` · `decode[T]` · `from` · `to`와 `Diag`. `Diag`는 줄 · 칸 대신
+  바이트 위치를 준다. 구조체를 옮기는 규칙(기본값, 옵션, enum, choice)도 `json`과 같게 한다.
+- `Value`는 `json.Value`를 함께 쓰지 않고 따로 둔다. JSON에 없는 바이트열, 태그, `undefined`, simple 값이 있고, 맵의
+  키가 문자열이 아닐 수 있다. 센서 쪽 형식은 정수 키를 흔히 쓴다(SenML의 CBOR 표현, RFC 8428).
+- 정수는 -2^64 ~ 2^64-1이라 `int`를 넘는다. 넘는 값을 잃지 않고 담을 case를 두고, 조용히 `float`으로 바꾸지 않는다.
+- 읽기: 길이를 미리 적지 않은(indefinite-length) 문자열 · 배열 · 맵과 반정밀도 실수도 읽는다. Cyber에 `f16`
+  타입이 없으므로 비트에서 `float`으로 직접 바꾼다. 모르는 태그는 버리지 않고 번호와 값을 돌려준다.
+- 쓰기: 항상 가장 짧은 꼴과 정해진 길이로 쓴다. 맵의 키까지 정렬하는 결정적 인코딩(RFC 8949 4.2절)은 옵션으로 둔다.
+- 믿지 않는 입력: 중첩 깊이를 제한하고, 머리에 적힌 길이를 남은 입력과 견준 뒤에만 메모리를 잡는다. 몇 바이트짜리
+  입력이 큰 할당을 일으키면 안 된다. 잘린 입력, 뒤에 남은 바이트, 겹친 키, UTF-8이 아닌 문자열은 오류다.
+- CoAP와 잇기: `res.cbor[T]()`처럼 응답을 바로 읽고, 보낼 때 Content-Format 60(`application/cbor`)을 붙이는 도우미를
+  둔다. 이름은 구현 때 정한다.
+- 1차에서 뺀다: CDDL(RFC 8610), COSE(RFC 9052), CBOR Sequence(RFC 8742), SenML 전용 타입. 날짜 · bignum 태그는 번호와
+  값으로만 준다.
+
+## 7. 단계
 
 | 단계 | 하는 일 | 앞선 단계 |
 | --- | --- | --- |
@@ -143,12 +165,14 @@ coap.serve(&sock, handle, {})!
 | 1. HTTP `serve` | 파서, 연결 층, 한도, 종료, fiber 모델 | 0 |
 | 2. HTTP `serve_parallel` | 요청마다 `spawn`, panic을 500으로, 동시 요청 한도 | 1 |
 | 3. `net` UDP | 4절의 나머지 | 없음 |
-| 4. CoAP 코덱 · 클라이언트 | 코덱, 재전송, `get` · `request` · `Client` | 없음 |
-| 5. CoAP 서버 | 중복 제거, 따로 보내는 응답, 멀티캐스트, `/.well-known/core`(RFC 6690) | 3, 4 |
-| 6. CoAP 확장 | Observe(RFC 7641), Block1 · Block2(RFC 7959) | 5 |
-| 7. 묶는 예제 | CoAP 센서 값을 모아 HTTP로 내는 게이트웨이. `serve`의 공유 상태를 보여 준다 | 2, 5 |
+| 4. CBOR | 6절의 `cbor` 모듈 | 없음 |
+| 5. CoAP 코덱 · 클라이언트 | 코덱, 재전송, `get` · `request` · `Client`, CBOR payload 도우미 | 4 |
+| 6. CoAP 서버 | 중복 제거, 따로 보내는 응답, 멀티캐스트, `/.well-known/core`(RFC 6690) | 3, 5 |
+| 7. CoAP 확장 | Observe(RFC 7641), Block1 · Block2(RFC 7959) | 6 |
+| 8. 묶는 예제 | CoAP 센서 값(CBOR)을 모아 HTTP(JSON)로 내는 게이트웨이. `serve`의 공유 상태를 보여 준다 | 2, 6 |
 
-표의 순서대로 한다. HTTP(0 → 1 → 2)를 마친 뒤 CoAP(3 → 4 → 5 → 6)로 가고, 7단계에서 둘을 잇는다. HTTP에서 굳힌
+표의 순서대로 한다. HTTP(0 → 1 → 2)를 마친 뒤 CoAP와 CBOR(3 → 4 → 5 → 6 → 7)로 가고, 8단계에서 둘을
+잇는다. HTTP에서 굳힌
 한도, 종료, 핸들러의 꼴을 CoAP 서버가 따른다.
 
 단계마다 하는 검증:
@@ -158,16 +182,18 @@ coap.serve(&sock, handle, {})!
   뒤에서 확인한다. 구현한 `serve` · `serve_parallel`을 같은 벤치에 더해 프로토타입과 견준다.
 - CoAP: 코덱 왕복과 잘린 입력 퍼징, 데이터그램을 버리고 겹치고 순서를 바꾸는 가짜 상대, 다른 구현(libcoap 또는
   aiocoap)과의 상호 운용.
+- CBOR: RFC 8949 부록 A의 예제 전부와 부록 F의 잘못된 입력, 왕복과 잘린 입력 퍼징, 다른 구현(Python `cbor2`)과의 비교.
 - 멀티캐스트 · zone · 소켓 옵션은 플랫폼마다 달라 Linux와 Windows에서도 돌린다(`task vm:test`).
 - 다른 프로젝트 규칙(서브에이전트 리뷰, `task verify`, 매뉴얼 · 릴리스 노트, tars-agent 문서)은 `CLAUDE.md`를 따른다.
-- 새 모듈 `coap`은 구현 전에 Rust · Zig · Nim · Python의 CoAP 라이브러리와 비교한다.
+- 새 모듈 `coap`과 `cbor`는 구현 전에 Rust · Zig · Nim · Python의 라이브러리와 비교한다.
 
-## 7. 결정 (2026-12-28, 사용자)
+## 8. 결정 (2026-12-28, 사용자)
 
 - [x] HTTP의 두 모델은 A(연결마다 fiber)와 C(연결은 fiber, 요청마다 `spawn`)다. B(연결마다 `spawn`)는 하지 않는다.
   유휴 연결이 많을 때 새 연결에 답하지 못하는 것은 지금의 웹에서 치명적이다.
 - [x] 이름은 `http_server.serve`(A)와 `http_server.serve_parallel`(C)이다.
 - [x] HTTP를 먼저 하고 CoAP로 간다. 중요도의 차이가 아니라 순서일 뿐이다. 둘 다 중요하고, CoAP 클라이언트와 서버까지가
   이 계획의 범위다.
+- [x] CoAP를 구현할 때 CBOR도 함께 구현한다.
 
 구현하며 정할 것: 한도의 기본 숫자, panic을 값으로 받는 `Future` API의 이름과 꼴, 라우터를 std에 둘지.

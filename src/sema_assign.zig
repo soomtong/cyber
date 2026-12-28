@@ -150,6 +150,7 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
         try sema_borrow.checkWriteAccess(c, rec, node);
         const res = try sema_local.declareHiddenLocal(c, "_res", target_t, val, right);
         const res_local = try sema_expr.semaLocal(c, res.id, right);
+        try sema_call.semaPlacePads(c, ptr.ir);
         // The check can hold the pointer in a hidden local (`sema_alias.holdPointer`): the write uses that one.
         const checked = try c.ir.newExpr(.deref, target_t, node, .{ .expr = ptr.ir });
         try cy.sema_alias.checkWrite(c, checked, node);
@@ -159,6 +160,7 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
         // `m[k] += f()`: the place is found after the right side, which can change `m` and move the place.
         const res = try sema_local.declareHiddenLocal(c, "_res", target_t, val, right);
         const res_local = try sema_expr.semaLocal(c, res.id, right);
+        try sema_call.semaPlacePads(c, ptr.ir);
         _ = try c.ir.pushStmt(.set_deref, node, .{
             .ptr = ptr.ir,
             .right = res_local.ir,
@@ -166,6 +168,7 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
         c.varStack.items[res.id].type = .dead;
     } else {
         const right_ir = try store.value(c, val.ir, right);
+        try sema_call.semaPlacePads(c, ptr.ir);
         _ = try c.ir.pushStmt(.set_deref, node, .{
             .ptr = ptr.ir,
             .right = right_ir,
@@ -317,6 +320,7 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
         defer store.end(c);
         var right_res = try c.semaExprOrOpAssignBinExpr(right, sema.Cstr.initRequire(case.payload_t), opts.rhsOpAssignBinExpr);
         right_res.ir = try store.value(c, right_res.ir, right);
+        try sema_call.semaPlacePads(c, loc);
         const right_ir = try checkUnmanagedWrite(c, loc, case.payload_t, right_res, right, node);
         _ = try c.ir.pushStmt(.set_field, node, .{
             .field = loc,
@@ -445,6 +449,7 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
         // Store new value.
         const res = try sema_local.declareHiddenLocal(c, "_res", field_s.type, right_res, right);
         const res_local = try sema_expr.semaLocal(c, res.id, right);
+        try sema_call.semaPlacePads(c, loc);
         try cy.sema_alias.checkWrite(c, loc, node);
 
         if (placeHasCall(loc)) {
@@ -469,6 +474,7 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
         }
     } else {
         right_res.ir = try store.value(c, right_res.ir, right);
+        try sema_call.semaPlacePads(c, loc);
         const right_ir = try checkUnmanagedWrite(c, loc, field_s.type, right_res, right, node);
         _ = try c.ir.pushStmt(.set_field, node, .{
             .field = loc,
@@ -523,6 +529,8 @@ fn replaceManaged(c: *cy.Chunk, store: StorePlace, ptr: sema.ExprResult, t: *cy.
     var ptr_ir = ptr.ir;
     var place_id: ?sema.LocalId = null;
     if (ptr.ir.code != .local) {
+        // The place is found here, after the right side: a cancel inside it destructs `_res` too.
+        try sema_call.semaPlacePads(c, ptr.ir);
         const ptr_t = try sema.getPtrType(c, t);
         var addr = ptr;
         if (ptr.type != ptr_t) {
@@ -1138,6 +1146,7 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                 try sema_borrow.checkWriteAccess(c, ptr, node);
                 const res = try sema_local.declareHiddenLocal(c, "_res", child_t, right_res, right);
                 const res_local = try sema_expr.semaLocal(c, res.id, right);
+                try sema_call.semaPlacePads(c, ptr.ir);
                 // The check can hold the pointer in a hidden local (`sema_alias.holdPointer`): the write uses that one.
                 const checked = try c.ir.newExpr(.deref, child_t, left_n, .{ .expr = ptr.ir });
                 try cy.sema_alias.checkWrite(c, checked, left_n);
@@ -1148,6 +1157,7 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                 if (staticCaseCheck(child_t)) try sema_borrow.checkCaseWriteAccess(c, ptr, null, false, node);
                 const place = try c.ir.newExpr(.deref, child_t, left_n, .{ .expr = ptr.ir });
                 right_res.ir = try store.value(c, right_res.ir, right);
+                try sema_call.semaPlacePads(c, ptr.ir);
                 const right_ir = try checkUnmanagedWrite(c, place, child_t, right_res, right, left_n);
                 _ = try c.ir.pushStmt(.set_deref, left_n, .{
                     .ptr = ptr.ir,

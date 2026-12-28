@@ -66,6 +66,9 @@ pub const SeqEntry = struct {
     /// never registered (`seqInBlock`).
     for_panic: bool = false,
     dropped: bool = false,
+    /// `seqFlush` left the operand where it is, so a statement that was added then runs before it. The cancel pads of
+    /// its calls are built again when its consumer is built (`Chunk.cancel_pads_passed`, N-237).
+    passed: bool = false,
     /// The length of `ir.Buffer.local_writes` at registration.
     writes: u32 = 0,
 };
@@ -1088,6 +1091,9 @@ fn seqFlushEntries(c: *cy.Chunk, end: usize, block: bool) !void {
         if (!seqCanHold(c, e)) continue;
         try seqHold(c, i);
     }
+    for (c.seq_pending.items[0..end]) |*e| {
+        if (e.var_id == cy.NullId and seqInBlock(c, e)) e.passed = true;
+    }
 }
 
 /// Evaluates a place that a later operand can have changed (`seqMayChange`) into a local, since code generation would
@@ -1165,6 +1171,7 @@ fn seqHold(c: *cy.Chunk, idx: usize) !void {
         const local = &c.varStack.items[var_id];
         if (local.type == .dead and local.branch_result) {
             local.type = .local;
+            local.seq_owned = true;
             const read = try c.ir.newExpr(.local, e.orig.type, e.node, .{ .id = local.inner.local.id });
             const entry = &c.seq_pending.items[idx];
             entry.slot.* = read;
@@ -1188,6 +1195,8 @@ fn seqHold(c: *cy.Chunk, idx: usize) !void {
         // Nothing to destruct. An owned value stays alive until `seqPop`, so that a return in between
         // (the error branch of a later `!`) destructs it.
         local.type = .dead;
+    } else {
+        local.seq_owned = true;
     }
     const read = try c.ir.newExpr(.local, e.orig.type, e.node, .{ .id = local.inner.local.id });
     const entry = &c.seq_pending.items[idx];
@@ -1434,6 +1443,7 @@ pub fn seqPop(c: *cy.Chunk, start: usize) void {
         if (e.var_id != cy.NullId and !e.copied) {
             c.varStack.items[e.var_id].type = .dead;
         }
+        if (e.passed and e.var_id == cy.NullId) c.cancel_pads_passed = true;
     }
     c.seq_pending.items.len = start;
     c.ir.seq_pending = start;
@@ -1937,8 +1947,9 @@ pub fn undoMoves(c: *cy.Chunk, mark: UndoMark, var_start: usize) void {
 pub const GlobalTake = struct {
     place: sema.ExprResult,
     ptr: sema.LocalId = cy.NullId,
-    /// The address of a place in the memory of another value (`G[k]`, `holdPlaceKeys`), found again each time it is
-    /// used, since the arguments and the call can change that value. `ptr` is not used then.
+    /// The address of a place in the memory of another value (`G[k]`, `holdPlaceKeys`). It is found once after the
+    /// arguments and again after the call, since the arguments and the call can change that value, each time into a
+    /// hidden local (`ptr`) and from its own copy of this expression (`sema_call.clonePlace`).
     place_addr: ?*ir.Expr = null,
     /// Whether the place is in the memory of another value.
     through_call: bool,
@@ -2145,12 +2156,14 @@ pub fn finishGlobalTake(c: *cy.Chunk, args: []const *ir.Expr, nodes: []const *as
     try cy.sema_alias.checkWriteAfter(c, take.place.ir, node, take.created);
     const ptr_t = try sema.getPtrType(c, take.type);
     const addr = try sema_expr.semaAddressOf(c, take.place, ptr_t, node);
-    if (take.through_call) {
-        take.place_addr = addr.ir;
-    } else {
-        // The address is taken once, so the call and the way back use the same place.
-        take.ptr = (try sema_local.declareHiddenLocal(c, "_place", ptr_t, addr, node)).id;
-    }
+    // The place was analyzed before the arguments and is found here, after them: a cancel inside a call that finds it
+    // destructs the locals of the arguments too (N-237).
+    try cy.sema_call.semaPlacePads(c, addr.ir);
+    // `restoreGlobal` finds a place in the memory of another value again.
+    if (take.through_call) take.place_addr = addr.ir;
+    // The address is taken once for the statements here, which run nothing in between. For another place the way back
+    // uses it too.
+    take.ptr = (try sema_local.declareHiddenLocal(c, "_place", ptr_t, addr, node)).id;
     // Like `_temp` in `semaAssignToGlobal`: a local gets the value without a copy, and the place gets a new value
     // without a release.
     const read = try c.ir.newExpr(.deref, take.type, node, .{ .expr = try takeAddr(c, take, node) });
@@ -2241,15 +2254,15 @@ pub fn checkGlobalTakeResArgs(c: *cy.Chunk, rec: *ir.Expr, args: []const *ir.Exp
     }
 }
 
-/// The address of the place that `take` took.
+/// The address of the place that `take` took: a read of the hidden local that holds it.
 fn takeAddr(c: *cy.Chunk, take: GlobalTake, node: *ast.Node) !*ir.Expr {
-    if (take.place_addr) |addr| return addr;
     return (try sema_expr.semaLocal(c, take.ptr, node)).ir;
 }
 
 /// Runs the call `res` that took a place (`takeGlobal`) and moves the value back. The result of the call is kept in a
 /// hidden local, so the place holds its value again when the result is used.
-pub fn restoreGlobal(c: *cy.Chunk, take: GlobalTake, res: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
+pub fn restoreGlobal(c: *cy.Chunk, take_: GlobalTake, res: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
+    var take = take_;
     if (!take.done) {
         // The hidden local would hold the empty value, and the call would change that.
         return c.reportError("This call cannot change a global in place. Change a local and assign it to the global.", node);
@@ -2267,6 +2280,15 @@ pub fn restoreGlobal(c: *cy.Chunk, take: GlobalTake, res: sema.ExprResult, node:
             try c.global_take_res.append(c.alloc, @ptrCast(c.varStack.items[tmp.id].inner.local.declIrStart));
         }
         out = try sema_expr.semaLocal(c, tmp.id, node);
+    }
+    if (take.place_addr) |addr| {
+        // The call can have moved a place in the memory of another value, so it is found again, once for the
+        // statements here, which run nothing of the program in between. This use of the place has its own calls: their
+        // cancel pads destruct the locals that are alive here (the result, the taken value), not those of the first
+        // use (N-237).
+        const again = try cy.sema_call.clonePlace(c, addr);
+        try cy.sema_call.semaPlacePads(c, again);
+        take.ptr = (try sema_local.declareHiddenLocal(c, "_place", again.type, sema.ExprResult.init(again, again.type), node)).id;
     }
     if (take.check) try checkTakenEmpty(c, take, node);
     // Destruct the empty value, then move the taken value back.

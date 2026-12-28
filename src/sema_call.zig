@@ -848,6 +848,7 @@ pub fn sema_call_ir(c: *cy.Chunk, func: *cy.Func, args: []const *ir.Expr, node: 
         .func = func, .numArgs = @intCast(args.len), .args = args.ptr,
     });
     try semaCancelPad(c, @intFromPtr(expr), node);
+    try semaOperandPads(c, expr);
     return sema.ExprResult.initOwned(expr);
 }
 
@@ -1071,6 +1072,208 @@ pub fn semaCancelPad(c: *cy.Chunk, key: usize, node: *ast.Node) anyerror!void {
     cur.cancel_pad_sig = sig;
     try c.cancel_pads.put(c.alloc, key, .{ .pad = block.first.? });
 }
+
+/// Builds the cancel pads of the calls in `place` again, for the point where the place is found. `place` is the
+/// expression of a place that was analyzed earlier and is evaluated in the statement that is added next: the left side
+/// of an assignment, which is found after the right side (`sema_assign.StorePlace`). The pad of a call is built when
+/// the call is analyzed (`semaCancelPad`), from the locals that are alive then. The locals that were declared since
+/// (`_res`, the temporaries of the right side) are alive when the place is found, and a local that the right side
+/// moved is not (N-237).
+///
+/// The pads are built from the locals that are alive now, with the operands in `place` that a hidden local holds for
+/// its consumer (`Local.seq_owned`, the read of a `move x`): such a local holds the value until the consumer runs, so
+/// it is alive in the pads of the calls that run before the consumer and dead in the pad of the consumer, which takes
+/// the value. The calls keep their old pads when `place` has an expression that this function does not see through.
+/// `semaPlacePads` for the operands of the call `call` that was just built, when one of them stayed where it is while
+/// a later operand added a statement (`Chunk.cancel_pads_passed`): the place of a receiver, which is found after the
+/// arguments (`b[k].xs.append(f())`), or a place that is read where it is used (`b[k].s + f()`).
+pub fn semaOperandPads(c: *cy.Chunk, call: *ir.Expr) !void {
+    // A destructor call of a pad is not the consumer.
+    if (!cancelPadApplies(c)) return;
+    if (!c.cancel_pads_passed) {
+        // The operand can still be registered: the consumer ends it after the call is built.
+        for (c.seq_pending.items) |*e| {
+            if (e.passed and e.var_id == cy.NullId and e.proc_depth == c.semaProcs.items.len) break;
+        } else return;
+    }
+    c.cancel_pads_passed = false;
+    return semaPlacePads(c, call);
+}
+
+pub fn semaPlacePads(c: *cy.Chunk, place: *ir.Expr) anyerror!void {
+    if (!cancelPadApplies(c)) return;
+    if (isCancelKeepFunc(c.compiler, c.proc().func.?)) return;
+
+    var pp = PlacePads{};
+    defer pp.held.deinit(c.alloc);
+    if (!try pp.scan(c, place)) return;
+    if (!pp.has_site) return;
+
+    // Each held operand is alive until its consumer.
+    for (pp.held.items) |h| c.varStack.items[h.var_id].type = .local;
+    defer for (pp.held.items) |h| {
+        c.varStack.items[h.var_id].type = h.type;
+    };
+    try pp.build(c, place);
+}
+
+/// Copies the expression of a place for another use of it. The copy has its own calls, so that each use has its own
+/// cancel pads (`semaPlacePads`). An expression that is not on the way to the place or one of its keys is shared.
+pub fn clonePlace(c: *cy.Chunk, expr: *ir.Expr) anyerror!*ir.Expr {
+    switch (expr.code) {
+        inline .field, .deref, .address_of, .bitcast, .cast, .retain, .unwrap_addr, .unwrap_nz, .case, .call => |code| {
+            const new = try c.ir.alloc.create(ir.ExprImpl(code));
+            new.* = expr.cast(code).*;
+            switch (code) {
+                .field => new.rec = try clonePlace(c, new.rec),
+                .deref, .address_of, .bitcast, .cast, .retain => new.expr = try clonePlace(c, new.expr),
+                .unwrap_addr => new.choice = try clonePlace(c, new.choice),
+                .unwrap_nz => new.option = try clonePlace(c, new.option),
+                .case => new.child = try clonePlace(c, new.child),
+                .call => {
+                    const args = try c.ir.allocArray(*ir.Expr, new.numArgs);
+                    for (args, new.args[0..new.numArgs]) |*dst, arg| dst.* = try clonePlace(c, arg);
+                    new.args = args.ptr;
+                    if (c.cancel_pads.get(@intFromPtr(expr))) |pad| try c.cancel_pads.put(c.alloc, @intFromPtr(new), pad);
+                },
+                else => unreachable,
+            }
+            return @ptrCast(new);
+        },
+        else => return expr,
+    }
+}
+
+const PlacePads = struct {
+    held: std.ArrayListUnmanaged(Held) = .empty,
+    /// Whether a call in the place has a pad.
+    has_site: bool = false,
+
+    const Held = struct {
+        var_id: sema.LocalId,
+        type: sema.LocalVarType,
+    };
+
+    const max_children = 4;
+
+    /// The operands of `expr` in the order they are evaluated, or `null` for an expression that is not seen through.
+    /// `buf` holds the operands of an expression with a fixed number of them.
+    fn children(expr: *ir.Expr, buf: *[max_children]*ir.Expr) ?[]const *ir.Expr {
+        switch (expr.code) {
+            .captured, .const8, .const16, .const32, .const64, .falsev, .truev, .func, .func_ptr, .init_zero, .local,
+            .global, .string, .undef, .voidv => return buf[0..0],
+            .field => buf[0] = expr.cast(.field).rec,
+            .deref => buf[0] = expr.cast(.deref).expr,
+            .address_of => buf[0] = expr.cast(.address_of).expr,
+            .bitcast => buf[0] = expr.cast(.bitcast).expr,
+            .cast => buf[0] = expr.cast(.cast).expr,
+            .trunc => buf[0] = expr.cast(.trunc).expr,
+            .retain => buf[0] = expr.cast(.retain).expr,
+            .sext, .zext => buf[0] = @as(*ir.Widen, @ptrCast(@alignCast(expr))).expr,
+            .f2i, .i2f, .fabs, .fneg, .neg, .not => buf[0] = @as(*ir.UnOp2, @ptrCast(@alignCast(expr))).expr,
+            .unary_op => buf[0] = expr.cast(.unary_op).expr,
+            .is_zero => buf[0] = expr.cast(.is_zero).child,
+            .lift => buf[0] = expr.cast(.lift).child,
+            .init_case => buf[0] = expr.cast(.init_case).child,
+            .trait => buf[0] = expr.cast(.trait).ref,
+            .unwrap_addr => buf[0] = expr.cast(.unwrap_addr).choice,
+            .unwrap_nz => buf[0] = expr.cast(.unwrap_nz).option,
+            .case => buf[0] = expr.cast(.case).child,
+            .binary_op => {
+                buf[0] = expr.cast(.binary_op).left;
+                buf[1] = expr.cast(.binary_op).right;
+                return buf[0..2];
+            },
+            .cmp => {
+                buf[0] = expr.cast(.cmp).left;
+                buf[1] = expr.cast(.cmp).right;
+                return buf[0..2];
+            },
+            .fadd, .fsub, .fmod, .fmul, .fdiv, .asr, .lsr, .lsl, .xor, .add, .sub, .imul, .mul, .idiv, .div, .imod,
+            .mod => {
+                const op: *ir.BinOp2 = @ptrCast(@alignCast(expr));
+                buf[0] = op.left;
+                buf[1] = op.right;
+                return buf[0..2];
+            },
+            .init => {
+                const init = expr.cast(.init);
+                return init.args[0..init.nargs];
+            },
+            .call => {
+                const call = expr.cast(.call);
+                return call.args[0..call.numArgs];
+            },
+            // The trait object is the first argument.
+            .call_trait => {
+                const call = expr.cast(.call_trait);
+                return call.args[0..call.nargs];
+            },
+            // The right side of `and` and `or` does not always run, and a call of a function value evaluates the
+            // callee and the arguments in an order that is not read here.
+            else => return null,
+        }
+        return buf[0..1];
+    }
+
+    /// The local that holds the operand `expr` for its consumer, or `null`.
+    fn heldLocal(c: *cy.Chunk, expr: *ir.Expr) ?sema.LocalId {
+        if (expr.code != .local or !expr.type.isManaged()) return null;
+        const var_id = c.proc().varStart + expr.cast(.local).id;
+        if (var_id >= c.varStack.items.len) return null;
+        const local = &c.varStack.items[var_id];
+        switch (local.type) {
+            .dead => if (!local.seq_owned and !expr.cast(.local).moved) return null,
+            // A key that the place owns again until it is found (`sema_move.seqPushHeldKey`).
+            .local => if (!local.seq_owned) return null,
+        }
+        return @intCast(var_id);
+    }
+
+    /// Whether `expr` reads a managed local that is dead and is not known to hold the value for its consumer.
+    fn deadRead(c: *cy.Chunk, expr: *ir.Expr) bool {
+        if (expr.code != .local or !expr.type.isManaged()) return false;
+        const var_id = c.proc().varStart + expr.cast(.local).id;
+        if (var_id >= c.varStack.items.len) return true;
+        return c.varStack.items[var_id].type == .dead and heldLocal(c, expr) == null;
+    }
+
+    /// Collects the held operands. Returns false when the place is not seen through.
+    fn scan(self: *PlacePads, c: *cy.Chunk, expr: *ir.Expr) !bool {
+        var buf: [max_children]*ir.Expr = undefined;
+        const ops = children(expr, &buf) orelse return false;
+        for (ops) |op| {
+            if (deadRead(c, op)) return false;
+            if (heldLocal(c, op)) |var_id| {
+                for (self.held.items) |h| {
+                    // Two consumers of one local: not an operand that is held for one of them.
+                    if (h.var_id == var_id) return false;
+                }
+                try self.held.append(c.alloc, .{ .var_id = var_id, .type = c.varStack.items[var_id].type });
+            } else if (!try self.scan(c, op)) return false;
+        }
+        if (c.cancel_pads.contains(@intFromPtr(expr))) self.has_site = true;
+        return true;
+    }
+
+    fn build(self: *PlacePads, c: *cy.Chunk, expr: *ir.Expr) !void {
+        var buf: [max_children]*ir.Expr = undefined;
+        const ops = children(expr, &buf).?;
+        for (ops) |op| {
+            if (heldLocal(c, op) == null) try self.build(c, op);
+        }
+        // The consumer takes its operands.
+        for (ops) |op| {
+            if (op.code != .local) continue;
+            const var_id = c.proc().varStart + op.cast(.local).id;
+            for (self.held.items) |h| {
+                if (h.var_id == var_id) c.varStack.items[var_id].type = .dead;
+            }
+        }
+        const key = @intFromPtr(expr);
+        if (c.cancel_pads.contains(key)) try semaCancelPad(c, key, expr.node);
+    }
+};
 
 pub fn semaCallFuncResult(c: *cy.Chunk, res: sema_func.FuncResult, node: *ast.Node) !sema.ExprResult {
     // try referenceSym(c, @ptrCast(matcher.sym), node);

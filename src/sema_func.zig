@@ -1059,6 +1059,7 @@ pub fn matchFuncSym2(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const 
                 .args = res.data.rt.args,
             });
             try sema_call.semaCancelPad(c, @intFromPtr(expr), node);
+            try sema_call.semaOperandPads(c, expr);
             var expr_res = sema.ExprResult.initOwned(expr);
             expr_res.data.value.parent_local = res.data.rt.ret_parent_scope_local;
             return cy.sema_alias.endCallMarks(c, expr_res, node);

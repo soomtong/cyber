@@ -381,6 +381,10 @@ pub const Chunk = struct {
     /// returns. A fiber that is cancelled while one of its frames is at the node continues there.
     /// See `sema_call.semaCancelPad` and `mir_lower` (its pads).
     cancel_pads: std.AutoHashMapUnmanaged(usize, cy.sema_call.CancelPad) = .empty,
+    /// An operand that stayed where it is while a statement was added before it (`SeqEntry.passed`) has got its
+    /// consumer. The pads of the calls in the operand are older than the locals of that statement, so the next call
+    /// that is built builds the pads of its operands again (`sema_call.semaOperandPads`).
+    cancel_pads_passed: bool = false,
     /// Whether a pad is being analyzed. Its own calls (destructors) get no pad.
     cancel_pad_building: bool = false,
     /// The index of the local that is destructed now, and the proc depth it belongs to. Set while the locals of a

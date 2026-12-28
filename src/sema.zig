@@ -220,6 +220,10 @@ pub const Local = struct {
     /// (`sema_expr.takeHiddenResult`). While that read is pending, `sema_move.seqHold` can keep the value in this local
     /// instead of a second one.
     branch_result: bool = false,
+    /// Set on a hidden local that holds a managed operand until its consumer takes the value (`sema_move.seqHold`): a
+    /// `_seq` that owns the value, or a branch result that is kept in its local. The local is dead once the consumer is
+    /// built, but it holds the value until the consumer runs (`sema_call.semaPlacePads`).
+    seq_owned: bool = false,
 
     stack_idx: u32,
 

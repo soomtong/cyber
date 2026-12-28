@@ -69,6 +69,24 @@ fn refs():
     GB[0].rs[0] = mkR(5)
     GB = Box{w: {It{xs: {}, rs: {}, o: none, c: Ch.n(0)}}}
 
+-- A place behind a reference that a call borrows is found before the arguments after it (`move r`, `mkR(5)`), which a
+-- cancel destructs (N-250).
+type H:
+    rs []R
+type HB:
+    w [1]^H
+fn (scope &HB) @index_addr(i int) -> scope &^H:
+    suspend
+    return &self.w[0]
+fn take(scope xs &[]R, r R) -> int:
+    return xs.len()
+
+fn args():
+    b := HB{w: {^H{rs: {mkR(1)}}}}
+    r := mkR(4)
+    test.eq(1, take(&b[idx(0)].rs, move r))
+    test.eq(1, take(&b[idx(0)].rs, mkR(5)))
+
 fn loops():
     b := box()
     for b[0].xs |s|:
@@ -84,10 +102,11 @@ fn work(n int):
     switch n:
         case 0: elems()
         case 1: refs()
+        case 2: args()
         else: loops()
 
 -- Cancels each function at each of its suspends.
-for 0..3 |n|:
+for 0..4 |n|:
     done := false
     steps := 0
     while !done:

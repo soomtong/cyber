@@ -154,10 +154,13 @@ fn holdPointer(c: *cy.Chunk, slot: **ir.Expr, lifetime: ?sema.Lifetime, node: *a
     const ptr = slot.*;
     if (ptr.code == .local) return;
     // The pointer is found here, after the operands that the statement held since its place was analyzed (`_val` of
-    // `holdWrittenSlice`): a fiber cancelled in a call of the place destructs them (N-250).
-    try sema_call.semaPlacePads(c, ptr);
+    // `holdWrittenSlice`): a fiber cancelled in a call of the place destructs them (N-250). The arguments of the call
+    // that the pointer is held for are evaluated after it (`move r` of `take(&b[i()].rs, move r)`, `markCallArgs`). The
+    // pending operands get their locals before it (`sema_local.reserveLocalName`), so they are held first.
+    if (c.ir.seq_pending > 0) try sema_move.seqFlush(c);
     var init = sema.ExprResult.init(ptr, ptr.type);
     if (ptr.type.isManaged()) init = try sema_expr.sema_copy(c, init, node);
+    try sema_call.semaPlacePadsBefore(c, ptr, c.alias_pad_consumer);
     const local = try sema_local.declareHiddenLocal(c, "_ref", ptr.type, init, node);
     if (lifetime) |l| c.varStack.items[local.id].lifetime = l;
     if (c.move_undo_depth > 0) try c.slot_undo.append(c.alloc, .{ .slot = slot, .orig = ptr });
@@ -508,6 +511,11 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             if (entry or builtinHookRunsScript(c, callee.?, args)) try noteScriptCall(c, args, skip);
         }
     }
+    // The pointers that `holdScopeRef` and the marks below hold (`holdPointer`) are found before the arguments, which are alive in the
+    // cancel pads of their calls (N-250).
+    const saved_pad_consumer = c.alias_pad_consumer;
+    if (args.len > 0) c.alias_pad_consumer = try c.ir.newExpr(.init, c.sema.void_t, nodes[0], .{ .nargs = @intCast(args.len), .args = args.ptr });
+    defer c.alias_pad_consumer = saved_pad_consumer;
     if (script_ and scope_param < args.len and !(scope_param < skip.len and skip[scope_param])) {
         try holdScopeKeys(c, &args[scope_param], nodes[scope_param]);
     }

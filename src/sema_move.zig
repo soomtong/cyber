@@ -2283,9 +2283,8 @@ pub fn restoreGlobal(c: *cy.Chunk, take_: GlobalTake, res: sema.ExprResult, node
     }
     if (take.place_addr) |addr| {
         // The call can have moved a place in the memory of another value, so it is found again, once for the
-        // statements here, which run nothing of the program in between. That holds while a take is only of a list or
-        // a map of the core: a taken value whose `@deinit` runs code of the program could move the place again before
-        // `_place` is used. This use of the place has its own calls: their
+        // statements here, which run nothing of the program before `_place` is written: the empty value that the
+        // place holds is destructed after the taken value is back. This use of the place has its own calls: their
         // cancel pads destruct the locals that are alive here (the result, the taken value), not those of the first
         // use (N-237).
         const again = try cy.sema_call.clonePlace(c, addr);
@@ -2293,14 +2292,15 @@ pub fn restoreGlobal(c: *cy.Chunk, take_: GlobalTake, res: sema.ExprResult, node
         take.ptr = (try sema_local.declareHiddenLocal(c, "_place", again.type, sema.ExprResult.init(again, again.type), node)).id;
     }
     if (take.check) try checkTakenEmpty(c, take, node);
-    // Destruct the empty value, then move the taken value back.
+    // Move the empty value out and the taken value back, then destruct the empty value. Its destruction is last, so code
+    // that it could run does not move the place between the two writes.
     const read = try c.ir.newExpr(.deref, take.type, node, .{ .expr = try takeAddr(c, take, node) });
     const cur = try sema_local.declareHiddenLocal(c, "_temp", take.type, sema.ExprResult.init(read, take.type), node);
-    try sema_local.semaDestructLocal(c, &c.varStack.items[cur.id], node);
-    c.varStack.items[cur.id].type = .dead;
     const taken = try sema_expr.semaLocal(c, take.local, node);
     _ = try c.ir.pushStmt(.set_deref, node, .{ .ptr = try takeAddr(c, take, node), .right = taken.ir });
     c.varStack.items[take.local].type = .dead;
+    try sema_local.semaDestructLocal(c, &c.varStack.items[cur.id], node);
+    c.varStack.items[cur.id].type = .dead;
     if (take.mark) |id| {
         if (c.varStack.items[id].type == .local) {
             try sema_local.semaDestructLocal(c, &c.varStack.items[id], node);

@@ -495,7 +495,7 @@ pub fn sema_init_seq2(c: *cy.Chunk, init_seq: *cy.Sym, args: []*ir.Expr, node: *
     if (args.len == 0) {
         const ptr = try c.semaConst(0, borrow_t, node);
         const init_span = try sema_span(c, init_span_t, ptr, 0, node);
-        return c.semaCallFuncSym1(func_sym, node, init_span, node);
+        return c.semaCallFuncSym1(try litInit(c, func_sym, node), node, init_span, node);
     } else {
         return sema_call_init_span(c, func_sym, init_span_t, borrow_t, elem_t, args, node);
     }
@@ -591,7 +591,7 @@ fn semaInitSequence(c: *cy.Chunk, init_seq: *cy.Sym, lit: *ast.InitLit) !sema.Ex
     if (lit.args.len == 0) {
         const ptr = try c.semaConst(0, borrow_t, node);
         const init_span = try sema_span(c, span_t, ptr, 0, node);
-        return c.semaCallFuncSym1(func_sym, node, init_span, node);
+        return c.semaCallFuncSym1(try litInit(c, func_sym, node), node, init_span, node);
     } else if (isLargeLit(elem_t, lit.args.len)) {
         var large: LargeLit = undefined;
         try large.begin(c, func_sym, elem_t, lit.args.len, node);
@@ -621,6 +621,16 @@ fn semaInitSequence(c: *cy.Chunk, init_seq: *cy.Sym, lit: *ast.InitLit) !sema.Ex
     }
 }
 
+/// The initializer of a literal: a builtin list takes the bytes of the elements (`@lit_sequence`). Its
+/// `@init_sequence` copies them, for a span that the program keeps (N-251). An empty literal calls it too, so that the
+/// copying `@init_sequence` is made only for a program that calls it.
+fn litInit(c: *cy.Chunk, init: *cy.sym.FuncSym, node: *ast.Node) !*cy.sym.FuncSym {
+    if (!std.mem.eql(u8, init.head.name(), "@init_sequence")) return init;
+    const lit_sym = (try cy.module.getCompilerSym(c, init.head.parent.?, "@lit_sequence", node)) orelse return init;
+    if (lit_sym.type != .func) return init;
+    return lit_sym.cast(.func);
+}
+
 /// init_record or init_sequence.
 fn sema_call_init_span(c: *cy.Chunk, init: *cy.sym.FuncSym, span_t: *cy.Type, borrow_t: *cy.Type, elem_t: *cy.Type, args: []*ir.Expr, node: *ast.Node) !sema.ExprResult {
     // The elements first go into a temporary vector `[N]T` in the frame, which holds at most 65535 bytes.
@@ -634,18 +644,8 @@ fn sema_call_init_span(c: *cy.Chunk, init: *cy.sym.FuncSym, span_t: *cy.Type, bo
         }
         return large.end(c, init, node);
     }
-    // A builtin list takes the bytes of the elements (`@lit_sequence`). Its `@init_sequence` copies them, for a span
-    // that the program keeps (N-251).
-    var init_fn = init;
-    var moves = false;
-    if (std.mem.eql(u8, init.head.name(), "@init_sequence")) {
-        if (try cy.module.getCompilerSym(c, init.head.parent.?, "@lit_sequence", node)) |lit_sym| {
-            if (lit_sym.type == .func) {
-                init_fn = lit_sym.cast(.func);
-                moves = true;
-            }
-        }
-    }
+    const init_fn = try litInit(c, init, node);
+    const moves = init_fn != init;
     const vec_t = try sema.getVectorType(c, elem_t, @intCast(args.len));
     const loc = try c.ir.newExpr(.init, vec_t, node, .{
         .nargs = @intCast(args.len), .args = args.ptr,

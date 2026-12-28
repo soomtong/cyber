@@ -3030,7 +3030,7 @@ arr := MyArray{1, 2, 3}
 print(arr.count)    --> 3
 ```
 
-The elements of the literal are in a temporary span that `@init_sequence` borrows. A type of the program copies what it keeps from the span, and the elements are destructed after the call. A builtin list (`[]T`, `Array[T]`) moves the elements of its literal instead, so `@copy` and `@deinit` of an element run once for a value that the literal makes. Its `@init_sequence` called by the program (`Slice[T].@init_sequence(xs.span())`) copies the elements of the span.
+The elements of the literal are in a temporary span that `@init_sequence` borrows. A type of the program copies what it keeps from the span, and the elements are destructed after the call. So it can keep an element whose type has a `@deinit` only through a `@copy` that makes a value of its own. A builtin list (`[]T`, `Array[T]`) moves the elements of its literal instead, so `@copy` and `@deinit` of an element run once for a value that the literal makes. Its `@init_sequence` called by the program (`Slice[T].@init_sequence(xs.span())`) copies the elements of the span.
 
 ### `@init_record`.
 `@init_record` overrides the record literal `T{_: _, _: _, ...}`, which can contain a varying number of record pairs:

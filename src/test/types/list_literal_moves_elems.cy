@@ -33,11 +33,19 @@ fn lists():
     test.eq(0, copied)
     test.eq(0, gone)
     test.eq(5, cs[1].n + xs[1].n + ys[0].n - 5)
+    bs := Buffer[D]{mkD(6)}
+    ns := [][]D{{mkD(7)}, {}}
+    is := {mkD(8)}
+    test.eq(0, gone)
+    test.eq(8, is[0].n + ns[0][0].n + bs[0].n - 13)
+
+global GD []D = {mkD(9)}
 
 made = 0
 lists()
-test.eq(5, made)
-test.eq(5, gone)
+test.eq(8, made)
+test.eq(8, gone)
+test.eq(9, GD[0].n)
 
 -- `@init_sequence` called by the program copies the elements.
 fn copies():

@@ -4162,6 +4162,8 @@ fn (&&HashMap[]) grow():
 --| If the entry already exists, the sign bit is set on the result.
 --| If the key is missing, this returns the first tombstone slot, unlike `find_slot`.
 -fn (&HashMap[]) findSetSlot(key K) -> int:
+    #if type.runs_script(HashMap[K, bool, HASH, EQ]):
+        _ns := @no_suspend_scope()
     mask := self.cap - 1
     hash := HASH(key)
     slot := hash && mask
@@ -4191,6 +4193,8 @@ fn (&&HashMap[]) grow():
 
 --| Returns the slot of `key`, or -1 if not found.
 fn (&HashMap[]) find_slot(key K) -> int:
+    #if type.runs_script(HashMap[K, bool, HASH, EQ]):
+        _ns := @no_suspend_scope()
     if self.cap == 0:
         return -1
     mask := self.cap - 1
@@ -4300,6 +4304,8 @@ fn (&&HashMap[]) resize(new_cap int):
 
     -- Keys are distinct and the new table has no tombstones, so only probe for a vacant slot.
     -- Entries are moved, so the old buffers are freed without destructing them.
+    #if type.runs_script(HashMap[K, bool, HASH, EQ]):
+        _ns := @no_suspend_scope()
     mask := new_cap - 1
     for 0..old_cap |i|:
         if old_meta[i] != 1:
@@ -7836,6 +7842,8 @@ fn @call(func funcptr_t[%Sig], args &FnTuple[Sig]) -> Sig.ret()
 -- project_alias_exclusivity.md`). The compiler adds the calls.
 #[bind] fn @borrow_push(addr int, size int, ex bool, local bool, what str, entry bool, unchecked bool) -> int
 #[bind] fn @borrow_pop(id int)
+-- Counts the calls that the running fiber cannot suspend in. A `suspend` or `await` there panics.
+#[bind] fn @no_suspend(delta int)
 -- The id that the next mark gets, and the group of the marks from `first` on (`sema_alias.HoldSlot`).
 #[bind] fn @borrow_next() -> int
 #[bind] fn @borrow_group(first int) -> int
@@ -7865,6 +7873,20 @@ fn (&BorrowMark_) @deinit():
 -- A call of a trait method borrows the object that `d` refers to.
 -fn @borrow_mark_dyn(d DynRef_, what str) -> BorrowMark_:
     return {id: @borrow_push(d.obj, @dyn_size(d.obj), false, false, what, false, false)}
+
+-- Held while a map runs a `hash` or `==` of the program. A fiber that is cancelled in them would leave the map half
+-- changed: an entry that `resize` did not move yet, or a global map that an assignment took out (N-237, N-238, N-245).
+-- So they cannot suspend.
+-type NoSuspend_:
+    with NoCopy
+    pad int
+
+fn (&NoSuspend_) @deinit():
+    @no_suspend(-1)
+
+-fn @no_suspend_scope() -> NoSuspend_:
+    @no_suspend(1)
+    return {pad: 0}
 
 -- Held while a map looks for an entry with a `hash` or `==` of the program. The marks with `entry` hold during that
 -- time.

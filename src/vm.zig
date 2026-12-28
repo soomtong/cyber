@@ -926,6 +926,7 @@ pub const VM = struct {
 
         self.main_thread.exitFibers();
         self.main_thread.c.host_depth = 0;
+        self.main_thread.c.no_suspend = 0;
         try self.main_thread.stackEnsureTotalCapacity(buf.mainStackSize);
         self.main_thread.c.fp = @ptrCast(self.main_thread.c.stack_ptr);
     }

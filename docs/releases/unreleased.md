@@ -84,6 +84,10 @@
 
 ## 그 밖의 고침
 
+- 맵 키의 `hash` · `==`이 fiber 안에서 `suspend` · `await`하면 'Cannot suspend in the `hash` or `==` of a map key.'로
+  panic한다(깨지는 변경). 그 사이에 fiber를 취소하면 대입이 전역 맵을 비우거나(N-238), 값이 새거나(N-237), 자라던 맵이
+  원소를 잃었다(N-245). 그 안에서 새로 띄워 돌리는 fiber는 suspend할 수 있다.
+
 - 함수의 템플릿 매개변수가 `%S str`, `%F float`, `%N ?int`이면 부를 때 컴파일러가 'Unsupported value hash'로
   중단되던 것을 선언의 컴파일 오류 'Unsupported compile-time parameter type `str`. ...'로 바꿨다(N-189). 맞는 다른
   오버로드가 있어도, 부르지 않아도 오류다. 다른 매개변수에 따르는 타입(`fn h(%T type, %V T)`)은 부를 때 검사한다.

@@ -2448,6 +2448,8 @@ The default functions accept these key types:
 A slice key is a compile error, since its `==` compares elements that can change. Any other key type is a compile error too.
 
 The hash of a struct key mixes the hashes of its fields, as `==` compares them. A struct that declares its own `==` also declares `fn (&T) hash() -> int`, which the map then uses. With `==` alone the key is a compile error, since two equal keys could hash apart.
+
+The `hash` and `==` of a key cannot `suspend` or `await` in a fiber: 'Cannot suspend in the `hash` or `==` of a map key.' A fiber cancelled while the map runs them would leave the map half changed. A fiber that they start and resume themselves can suspend.
 ```cy
 type Pt(x int, y int)
 seen := Map[Pt, str]{}

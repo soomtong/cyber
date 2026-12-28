@@ -428,6 +428,8 @@ pub const ThreadC = extern struct {
     cur_fiber: ?*vmc.Fiber,
     fibers: ?*vmc.Fiber,
     host_depth: u32,
+    /// `core.cy` `@no_suspend`, mirrored from `vm.h`.
+    no_suspend: u32,
     root_has_started: bool,
 
     /// The places that calls, loops and locals up the stack borrow (`builtins/core.zig` `borrowMark`). An assignment to
@@ -580,6 +582,7 @@ pub const Thread = struct {
                 .root_has_started = false,
                 .fibers = null,
                 .host_depth = 0,
+                .no_suspend = 0,
                 .marks = undefined,
                 .marks_len = 0,
                 .marks_cap = 0,
@@ -678,6 +681,7 @@ pub const Thread = struct {
             .list_prev = null,
             .list_next = self.c.fibers,
             .host_depth = 0,
+            .no_suspend = 0,
             .prev_dst = 0,
             .state = vmc.FIBER_SUSPENDED,
             .started = false,

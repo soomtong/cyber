@@ -26,10 +26,10 @@ g.?.c.get_or_put(K{id: 1}, {}).append('b'.repeat(40))
 --@MainPath():12:9 K.hash:
 --        g.?.c[K{id: 7}] = {'z'.repeat(40)}
 --        ^
---core:5145:28 AutoHash[K]:
+--core:5151:28 AutoHash[K]:
 --                    return key.hash()
 --                           ^
---core:4197:13 HashMap.find_slot:
+--core:4201:13 HashMap.find_slot:
 --    hash := HASH(key)
 --            ^
 --core:4088:13 HashMap.get_or_put:

@@ -114,6 +114,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@isUniqueRef",   zErrFunc(isUniqueRef)},
     .{"@borrow_push",   zErrFunc(borrow_push)},
     .{"@borrow_pop",    zErrFunc(borrow_pop)},
+    .{"@no_suspend",    zErrFunc(no_suspend)},
     .{"@borrow_next",   zErrFunc(borrow_next)},
     .{"@borrow_group",  zErrFunc(borrow_group)},
     .{"@borrow_dup",    zErrFunc(borrow_dup)},
@@ -1536,6 +1537,14 @@ pub fn borrow_push(t: *cy.Thread) anyerror!C.Ret {
 pub fn borrow_pop(t: *cy.Thread) anyerror!C.Ret {
     _ = t.ret(void);
     borrowEnd(t, t.param(i64));
+    return C.RetOk;
+}
+
+/// Counts the calls up the stack that the running fiber cannot suspend in (`vm.h` `ThreadC.no_suspend`).
+pub fn no_suspend(t: *cy.Thread) anyerror!C.Ret {
+    _ = t.ret(void);
+    const delta = t.param(i64);
+    t.c.no_suspend = @intCast(@as(i64, t.c.no_suspend) + delta);
     return C.RetOk;
 }
 

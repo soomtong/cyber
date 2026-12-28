@@ -1328,6 +1328,10 @@ beginSwitch:
             if (res == RET_FIBER_AWAIT) {
                 // A builtin suspended the running fiber. It recorded what the fiber waits for.
                 Fiber* f = t->c.cur_fiber;
+                if (f->no_suspend != t->c.no_suspend) {
+                    panicStaticMsg(t, "Cannot await in the `hash` or `==` of a map key.");
+                    RETURN(RES_PANIC);
+                }
                 if (f->await_len > 0) {
                     ResultCode code = zFiberRegisterWait(t, f);
                     if (code != RES_SUCCESS) {
@@ -1945,6 +1949,7 @@ beginSwitch:
             zFiberSetOwner(f, t->c.cur_fiber);
         }
         f->host_depth = t->c.host_depth;
+        f->no_suspend = t->c.no_suspend;
         f->state = FIBER_RUNNING;
         f->started = true;
         if (f->wait_registered) {
@@ -1976,6 +1981,11 @@ beginSwitch:
             panicStaticMsg(t, "Cannot suspend across a host call.");
             RETURN(RES_PANIC);
         }
+        if (f->no_suspend != t->c.no_suspend) {
+            // A fiber cancelled there would leave the map half changed (N-237, N-238, N-245).
+            panicStaticMsg(t, "Cannot suspend in the `hash` or `==` of a map key.");
+            RETURN(RES_PANIC);
+        }
         f->pc = pc + 1;
         f->fp = stack;
         FIBER_SWITCH_OUT(f, FIBER_SUSPENDED);
@@ -1991,7 +2001,8 @@ beginSwitch:
     CASE(AWAIT): {
         Value future = stack[pc[1]];
         Fiber* f = t->c.cur_fiber;
-        if (f != NULL && f->host_depth == t->c.host_depth && zAwaitWaitsForCancel(t, future)) {
+        if (f != NULL && f->host_depth == t->c.host_depth && f->no_suspend == t->c.no_suspend &&
+                zAwaitWaitsForCancel(t, future)) {
             // A scope above both threads cancels the awaited thread and this one. The fiber waits at this inst, where
             // the scope cancels it, like a `suspend` that runs this inst again.
             f->pc = pc;
@@ -2003,6 +2014,10 @@ beginSwitch:
             // A fiber gives control back instead of waiting. A resume runs this inst again.
             if (f->host_depth != t->c.host_depth) {
                 panicStaticMsg(t, "Cannot await across a host call.");
+                RETURN(RES_PANIC);
+            }
+            if (f->no_suspend != t->c.no_suspend) {
+                panicStaticMsg(t, "Cannot await in the `hash` or `==` of a map key.");
                 RETURN(RES_PANIC);
             }
             f->await_single = (void*)future;

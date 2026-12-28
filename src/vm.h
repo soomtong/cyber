@@ -542,6 +542,9 @@ typedef struct Fiber {
 
     // `Thread.host_depth` at the resume. A `suspend` at a different depth has a host frame in between.
     u32 host_depth;
+    // `Thread.no_suspend` at the resume. A `suspend` or `await` with a different count is inside a call that cannot
+    // suspend.
+    u32 no_suspend;
     // Register of the resumer that receives the status.
     u16 prev_dst;
     u8 state;
@@ -940,6 +943,9 @@ typedef struct Thread {
     Fiber* fibers;
     // Number of host calls that are running bytecode on top of this context (`Thread.callFunc2`).
     u32 host_depth;
+    // Number of calls up the stack that the running fiber cannot suspend in: the `hash` and `==` of a map key
+    // (`core.cy` `@no_suspend`).
+    u32 no_suspend;
     // The root context started a fiber (`Fiber.has_started`).
     bool root_has_started;
 

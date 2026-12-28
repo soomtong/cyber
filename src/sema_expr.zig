@@ -1021,6 +1021,20 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
         log.tracev("expr.{s}: \"{s}\"", .{@tagName(node.type()), nodeStr});
     }
 
+    // The argument of an overload (`pick(1, if (c) g(2) else 3)`): a branch that does not fit the parameter makes the
+    // candidate not match, instead of a report, so that the next candidate is tried (N-214). The overload match
+    // discards what the expression generated (`sema_func.tryRtOverload`).
+    if ((node.type() == .if_expr or node.type() == .switchExpr) and cstr.return_infer_error and cstr.target_t != null and
+        cstr.soft_fits == null and !cstr.join_hint)
+    {
+        var fits = true;
+        var soft = cstr;
+        soft.soft_fits = &fits;
+        const res = try semaExprNoCheck2(c, node, soft);
+        if (!fits) return sema.ExprResult.initInferError(error.BranchTarget);
+        return res;
+    }
+
     c.curNode = node;
 
     if (c.place_subst.items.len > 0) {

@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 936-3589e1a</span>
+    <span class="version">v0.5.17-dev 950-b212367</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -2451,7 +2451,20 @@ _ = xs.pop()     -- `xs` sees the first two elements of the buffer of `all`
 t := &amp;xs[0][0]
 all.reverse()    --&gt; panic: Cannot change `the order of the elements` while a local borrows `xs[0][0]`, ...
 </code></pre>
-<p>When the element type holds a payload in place (an <code>enum</code> with payloads, an option, a result or a trait value, also as
+<p>A slice that holds its buffer alone frees or moves its elements when it is replaced (<code>p.* = {}</code>) or resized past its
+room (<code>p.* &lt;&lt; v</code>, <code>clear</code>, <code>remove</code>, <code>pop</code>). Through a borrow (<code>p &amp;&amp;[]T</code>, <code>self.items = {}</code> in a <code>&amp;&amp;</code> method) the
+compiler does not know what else points into that buffer: the caller can have lent an element of a copy that shares an
+outer buffer (<code>ys := xs</code>, <code>show(&amp;ys, &amp;&amp;xs[1])</code>). So the free itself is checked, and it panics with 'Cannot change <code>the elements of a list</code> while ...' when a local, a loop or a call borrows one of the elements:</p>
+<pre><code class="language-cy">type It:
+    s str
+
+fn show(o &amp;[][]It, p &amp;&amp;[]It):
+    t := &amp;o.*[1][0].s
+    p.* = {}         --&gt; panic: Cannot change `the elements of a list` while a local borrows `o.*[1][0].s`, ...
+    print(t.*)
+</code></pre>
+<p>A buffer that another value shares stays alive, so replacing or resizing such a slice passes.
+When the element type holds a payload in place (an <code>enum</code> with payloads, an option, a result or a trait value, also as
 a field, as in <code>Pair[str, C]</code>), a
 reorder panics while any borrow holds its elements: a borrow capture such as <code>switch xs[0]: case .s |&amp;x|</code> points into the
 payload of a slot, and another case could move into the slot.</p>
@@ -2553,13 +2566,12 @@ outer slices.</li>
 borrow argument is then not marked. When the code of the earlier argument is only in an index
 (<code>show(&amp;&amp;xs[link(&amp;&amp;ys, xs)], &amp;ys[1][0])</code>), the index is computed first and the later argument is marked.</li>
 <li>A list element changed with <code>+=</code> through a map with a key that is a <code>str</code> local (<code>m[key][0] += {...}</code>).</li>
-<li>A call that gets the outer list and an element of a copy (<code>show(&amp;ys, &amp;&amp;xs[1])</code>), or that passes on a borrow that
-the calling function got itself.</li>
 <li>A callback that a builtin method calls (<code>xs.sort(cmp)</code>) does not mark the elements that it gets.</li>
 </ul>
 <p>The result of a <code>scope</code> call (<code>r := first(&amp;rows)</code> returning <code>&amp;rows[0][0]</code>, <code>for items(&amp;rows) |x|:</code>) marks elements too.
-It marks the elements of the slices that its argument lends, by the types that the result can point into. A slice inside
-an option, a choice, a vector or a map of the argument (<code>rows ?[][]int</code> in a struct) is not marked.</p>
+It marks the elements of the slices that its argument lends, by the types that the result can point into. A slice in an
+option or a choice of the argument (<code>rows ?[][]int</code> in a struct) is marked while the value holds that case. A slice
+inside a vector or a map of the argument (<code>rows [2][][]int</code>) is not marked.</p>
 <p>Since the mark is by type, a change can panic even when the result points into another list. With <code>r := t.count()</code> and
 <code>t.rows</code> in the same struct, changing an element of a copy of <code>t.rows</code> panics while <code>r</code> is in use.</p>
 <p>The mark is made when the statement ends. A call or a change after the borrow in the same statement
@@ -5787,6 +5799,7 @@ fn (&amp;Foo) count():
 </code></pre>
 <p>Declare the receiver or the parameter as <code>&amp;&amp;T</code> instead (<code>fn (&amp;&amp;Foo) grow()</code>, <code>fn fill(out &amp;&amp;[]int)</code>). The call then needs exclusive access: <code>s := &amp;f.xs[0]</code> followed by <code>f.grow()</code> and a later use of <code>s</code> is the error 'This needs exclusive access to <code>f</code>, but another borrow of it is alive.'</p>
 <p>The rule for shared borrows also holds for an element (<code>self.items[i].name = 'x'</code>) and for a dereference (<code>p.* = {}</code> of <code>p &amp;[]int</code>). It does not hold behind a reference or a pointer (<code>self.node.xs.append(1)</code> of <code>node ^Node</code>). It does not hold in <code>@deinit</code> either, which has the only access to the value that it ends.</p>
+<p>The rule also holds for the borrow that a <code>scope</code> call returns, which is reached the way its <code>scope</code> argument is. <code>pick(h).xs = {}</code> of <code>fn pick(scope h &amp;H) -&gt; scope &amp;H</code> and <code>h &amp;H</code> is an error. So is a <code>scope</code> argument that holds a shared borrow, as a literal (<code>pw(W{p: h}).xs = {}</code> of <code>type W: p &amp;H</code>), as an option (<code>?&amp;H</code>), in a variable (<code>w := W{p: h}</code>) or as the result of a call (<code>pw(mk(h))</code>), because the returned borrow can be the one it holds. When the argument borrows a value of such a type (<code>peek(&amp;&amp;p)</code>, <code>peek(&amp;p)</code> or a <code>q &amp;&amp;P</code> passed on, of <code>fn peek(scope p &amp;&amp;P) -&gt; scope &amp;Tok</code> where <code>P</code> has a <code>&amp;T</code> field), the result can be that borrow or point into the value, so it is an error too. An index of a list, vector or map (<code>ws[1].tag = {}</code>) is a place in it and is not affected. Return <code>&amp;&amp;Tok</code> instead: an exclusive borrow cannot come from the shared one.</p>
 <p>A borrow cannot be an element of a type that keeps its elements in a buffer (<code>[]&amp;int</code>, <code>Array[Holder]</code>, a <code>Map</code> of borrows), because its lifetime is not checked there. Use an owned type, <code>^T</code> or a vector <code>[N]T</code>.</p>
 <p>A managed value cannot be moved while a local borrows from it:</p>
 <pre><code class="language-cy">h := move g

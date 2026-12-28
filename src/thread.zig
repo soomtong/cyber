@@ -539,6 +539,8 @@ pub const Thread = struct {
             self.c.marks_cap = cap;
         }
         self.c.marks[self.c.marks_len] = m;
+        // Only `core.zig` `borrow_own` passes a mark, for one check. A copied mark starts checked.
+        self.c.marks[self.c.marks_len].own = false;
         self.c.marks_len += 1;
         if (m.ex) self.c.marks_ex += 1;
     }

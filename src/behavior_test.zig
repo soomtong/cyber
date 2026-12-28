@@ -522,6 +522,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_scope_place_write_call_panic.cy");
     run.case("memory/alias_scope_place_write_fiber_panic.cy");
     run.case("memory/alias_scope_place_write_self_panic.cy");
+    run.case("memory/alias_scope_place_write_nested_panic.cy");
     run.case("memory/alias_scope_place_write_rhs_panic.cy");
     run.case("memory/call_with_ref_local.cy");
     run.case("memory/call_with_ref_rvalue.cy");

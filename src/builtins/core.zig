@@ -1591,10 +1591,11 @@ pub fn borrow_dup(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// Sets or clears `BorrowMark.own` of the mark `id`. The statement that made the mark for a `scope` call sets it around
-/// the check of a write through the borrow that the call returned (`sema_alias.checkWriteAfter`). The write is the use
-/// of that borrow, so the check passes the mark, and still meets the marks of the calls and loops up the stack and of
-/// the other fibers. Nothing of the program runs between the two calls.
+/// Sets or clears `BorrowMark.own` of the mark `id`. The statement that made the mark for a `scope` call sets it right
+/// before the check of a write through the borrow that the call returned and clears it right after
+/// (`sema_alias.pushCheck`). The write is the use of that borrow, so the check passes the mark, and still meets the marks
+/// of the calls and loops up the stack and of the other fibers. Only the check runs between the two calls: its address
+/// and size were read into locals before.
 pub fn borrow_own(t: *cy.Thread) anyerror!C.Ret {
     _ = t.ret(void);
     const id = t.param(i64);

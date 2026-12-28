@@ -365,6 +365,10 @@ pub fn semaStmt(c: *cy.Chunk, node: *ast.Node) !void {
     const saved_pads_passed = c.cancel_pads_passed;
     c.cancel_pads_passed = false;
     defer c.cancel_pads_passed = saved_pads_passed;
+    // The marks that a write of an outer statement passes are not of this statement (`sema_alias.pushCheck`).
+    const saved_own = c.alias_own;
+    c.alias_own = &.{};
+    defer c.alias_own = saved_own;
     const mark = cy.sema_alias.stmtMark(c);
     errdefer cy.sema_alias.resetStmt(c, mark);
     try cy.sema_alias.checkHeadHolds(c, mark);

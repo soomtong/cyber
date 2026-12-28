@@ -1343,13 +1343,44 @@ pub const PlaceRole = enum {
 /// ends at the first shared borrow, span or pointer. `role` tells whether a span at `expr` itself counts. At a call
 /// that returns a borrow, the path goes on with the argument that the borrow comes from (`borrowSource`).
 pub fn placeThroughShared(c: *cy.Chunk, expr: *ir.Expr, role: PlaceRole) SharedPlace {
+    return walkShared(c, expr, role == .container, false, 0);
+}
+
+/// `placeThroughShared` from `expr`. `inside` tells whether `expr` is a value that the place is inside of. A value that
+/// holds the borrow that the place is reached through (the `scope` argument `W{p: h}` of a call that returns a borrow,
+/// N-225) is looked into: a literal by its parts, any other value by its type (`sharedInType`). `ex_only` limits that to
+/// the exclusive borrows it holds, since a call that returns an exclusive borrow returns one of those.
+fn walkShared(c: *cy.Chunk, expr: *ir.Expr, inside_: bool, ex_only_: bool, depth: u32) SharedPlace {
     var cur = expr;
     // Whether `cur` is a value that the place is inside of, not the place itself.
-    var inside = role == .container;
+    var inside = inside_;
+    var ex_only = ex_only_;
+    // Whether `cur` is the source of a borrow (`borrowSource`, a part of a literal), where a value that holds borrows is
+    // looked into before the path goes on toward its root.
+    var source = depth > 0;
     while (true) {
         switch (cur.code) {
             .address_of => {
                 cur = cur.cast(.address_of).expr;
+                continue;
+            },
+            // A literal that holds the borrow (`W{p: h}`, `?&H(h)`): any part that holds a borrow can be the one.
+            .init => {
+                if (depth >= 8) return .borrow;
+                const init = cur.cast(.init);
+                var res: SharedPlace = .none;
+                for (init.args[0..init.nargs]) |part| {
+                    if (!heldBorrowPart(part.type, ex_only)) continue;
+                    res = worseShared(res, walkShared(c, part, true, ex_only, depth + 1));
+                }
+                return res;
+            },
+            .init_case => {
+                cur = cur.cast(.init_case).child;
+                continue;
+            },
+            .lift => {
+                cur = cur.cast(.lift).child;
                 continue;
             },
             .call => {
@@ -1362,11 +1393,22 @@ pub fn placeThroughShared(c: *cy.Chunk, expr: *ir.Expr, role: PlaceRole) SharedP
                     const span = std.mem.eql(u8, call.func.name(), "@index_addr") and isSpanType(c, receiverType(call.args[0]));
                     return if (span) .span else .none;
                 }
+                ex_only = cur.type.kind() == .ex_borrow;
                 cur = borrowSource(call);
                 inside = true;
+                source = true;
                 continue;
             },
             else => {},
+        }
+        // A value that holds the borrow but whose parts are not seen (`w` of `w := W{p: h}`): its type tells whether
+        // one of them can be shared. Otherwise the path goes on, since the value can still be behind a shared borrow.
+        if (source) {
+            source = false;
+            if (!isBorrowType(cur.type) and cur.type.kind() != .pointer and cur.type.info.borrow_only) {
+                const held = sharedInType(c, cur.type, ex_only, 0);
+                if (held != .none) return held;
+            }
         }
         // The elements of a span are behind the shared borrow that the span is. The span value itself is not, and
         // neither is an exclusive borrow of it (`s` of `s &&[&]T`), but the elements behind that are (`s[0] = v`).
@@ -1435,6 +1477,60 @@ fn isSpanType(c: *cy.Chunk, type_: *cy.Type) bool {
 fn borrowSource(call: *ir.Call) *ir.Expr {
     const idx = call.func.sig.scope_param_idx;
     return call.args[if (idx < call.numArgs) idx else 0];
+}
+
+/// Whether a part of a literal of type `t` can hold the borrow that a call returns: any borrow, or with `ex_only` an
+/// exclusive one.
+fn heldBorrowPart(t: *cy.Type, ex_only: bool) bool {
+    if (ex_only) return t.info.ex_borrow;
+    return isHeldBorrowType(t);
+}
+
+fn worseShared(a: SharedPlace, b: SharedPlace) SharedPlace {
+    // A shared borrow names the fix (`&&T`) of both.
+    if (a == .borrow or b == .borrow) return .borrow;
+    if (a == .span or b == .span) return .span;
+    return .none;
+}
+
+/// Whether a value of type `t` can hold, not behind a pointer, a shared borrow or a span (`SharedPlace`) that a borrow
+/// returned from it is reached through. With `ex_only` only a shared borrow or span that leads to an exclusive borrow
+/// counts (`&W` of `W{p: &&H}`). A deep type counts as holding one.
+fn sharedInType(c: *cy.Chunk, t: *cy.Type, ex_only: bool, depth: u32) SharedPlace {
+    if (depth > 16) return .borrow;
+    if (!t.info.borrow_only) return .none;
+    switch (t.kind()) {
+        .borrow => {
+            const child_t = t.cast(.borrow).child_t;
+            return if (!ex_only or child_t.info.ex_borrow) .borrow else .none;
+        },
+        .borrow_trait => return if (ex_only) .none else .borrow,
+        .ex_borrow => return sharedInType(c, t.cast(.ex_borrow).child_t, ex_only, depth + 1),
+        .pointer => return .none,
+        else => {},
+    }
+    if (isSpanType(c, t)) return if (ex_only) .none else .span;
+    switch (t.kind()) {
+        .struct_t => {
+            var res: SharedPlace = .none;
+            for (t.cast(.struct_t).fields()) |f| {
+                res = worseShared(res, sharedInType(c, f.type, ex_only, depth + 1));
+            }
+            return res;
+        },
+        .option => return sharedInType(c, t.cast(.option).child_t, ex_only, depth + 1),
+        .choice => {
+            var res: SharedPlace = .none;
+            for (t.cast(.choice).cases()) |case| {
+                res = worseShared(res, sharedInType(c, case.payload_t, ex_only, depth + 1));
+            }
+            return res;
+        },
+        .vector => return sharedInType(c, t.cast(.vector).elem_t, ex_only, depth + 1),
+        .partial_vector => return sharedInType(c, t.cast(.partial_vector).elem_t, ex_only, depth + 1),
+        // A type whose borrows are not seen here.
+        else => return if (ex_only) .none else .borrow,
+    }
 }
 
 fn isBorrowType(type_: *cy.Type) bool {

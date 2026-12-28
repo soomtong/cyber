@@ -919,6 +919,11 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_scope_ref_target_local_panic.cy");
     run.case("memory/scope_arg_not_first_shared_write_error.cy");
     run.case("memory/scope_arg_not_first_shared_append_error.cy");
+    run.case("memory/scope_arg_literal_shared_write_error.cy");
+    run.case("memory/scope_arg_local_value_shared_write_error.cy");
+    run.case("memory/scope_arg_option_shared_write_error.cy");
+    run.case("memory/scope_arg_borrowed_value_shared_write_error.cy");
+    run.case("memory/scope_arg_literal_ex_write.cy");
     run.case("memory/alias_scope_call_valid.cy");
     run.case("memory/alias_loop_scope_trait_held.cy");
     run.case("memory/alias_loop_scope_trait_method_held.cy");

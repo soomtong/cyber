@@ -175,6 +175,10 @@ for 0..5 |n|:
             done = true
         else:
             test.eq(true, f.cancel())
+            -- A fiber cancelled where it can suspend loses no element: the values only grow from `reset`.
+            test.eq(true, GL.v[0].len() >= 1)
+            test.eq(true, GLB[0].v[0].len() >= 1)
+            test.eq(true, GMB[1].v[0].len() >= 1)
         steps += 1
 reset()
 

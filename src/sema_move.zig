@@ -2300,7 +2300,9 @@ pub fn restoreGlobal(c: *cy.Chunk, take_: GlobalTake, res: sema.ExprResult, node
         // use (N-237).
         //
         // The fiber cannot suspend while the place is found again (`core.zig` `no_suspend_global`): a fiber cancelled
-        // there would destruct the taken value and leave the place empty, so the global would lose it.
+        // there would destruct the taken value and leave the place empty, so the global would lose it. The two
+        // `@no_suspend` statements are a plain pair: the place is found by a call that returns a pointer or panics, so
+        // nothing leaves between them but a panic, which ends the thread.
         const again = try cy.sema_call.clonePlace(c, addr);
         try cy.sema_call.semaPlacePads(c, again);
         try noSuspend(c, true, node);

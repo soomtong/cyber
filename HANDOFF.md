@@ -6,7 +6,7 @@
   2026-12-21 ~ 28의 끝낸 일, 성능 작업, 빌림 마감)
 - 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정: `docs/dev-notes.md`
 - 결정: `docs/decisions/INDEX.md`
-- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-245, 머리에 열린 항목 현황, '빌림의 열린 구멍' 절)
+- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-246, 머리에 열린 항목 현황, '빌림의 열린 구멍' 절)
 
 ## 목표
 
@@ -32,10 +32,12 @@ Homebrew `soomtong/tap/cyber`). 기록은
     키를 한 번만 계산, `sema_assign.holdOperand`), N-214(오버로드 인자의 `if` 식 분기가 맞지 않으면 다음 후보,
     `sema_expr.semaExprNoCheck2`), N-189(함수의 `%S str` 같은 컴파일 시간 매개변수는 선언에서 컴파일 오류,
     `template.check_ct_param_type`), N-243(오버로드 인자인 `if` 식의 첫 분기를 정확 일치로, `Cstr.soft_exact`)
-  - 맵 키의 `hash` · `==` · `@deinit` 안에서 fiber가 `suspend` · `await`하면 panic한다(사용자 결정, 깨지는 변경,
-    `core.cy` `@no_suspend_scope`, `vm.c` `Fiber.no_suspend`). std의 대기는 그 안에서 스레드를 막는다. 이로써 N-245와
-    N-237 · N-238의 맵 꼴이 닫혔다.
-  - 새로 등록: N-239 ~ N-245. 결정은 `docs/decisions/project_alias_exclusivity.md` 끝 절들, 사용자 영향은
+  - 리스트 · 맵 · `Set` · `Heap`이 키 · 원소의 `hash` · `==` · `@copy` · `@deinit`을 부르는 동안 fiber가 `suspend` ·
+    `await`하면 panic한다(사용자 결정 둘, 깨지는 변경). `core.cy`의 `&&` 메서드마다 `#if type.runs_script(..)` 아래
+    `@no_suspend_scope()`, `vm.c`의 `Fiber.no_suspend`. std의 대기는 그 안에서 스레드를 막는다. 이로써 N-238 · N-245와
+    N-237의 맵 꼴이 닫혔다. 훅이 있는 원소 타입의 리스트 연산이 ReleaseSafe에서 op당 약 14 ns 느려졌다(가드가
+    `append` → `reserve_own` → `move_grow`로 겹친다. 안쪽 메서드를 가드 없는 내부 구현으로 나누면 줄어든다).
+  - 새로 등록: N-239 ~ N-246. 결정은 `docs/decisions/project_alias_exclusivity.md` 끝 절들, 사용자 영향은
     `docs/releases/unreleased.md`에 있다.
 - 일하는 방식(사용자 지시, 2026-12-28): 빌림 표시를 넓히는 고침은 리뷰마다 후속 구멍이 나왔다. 사용자가 "고치는 것보다
   생기는 이슈가 많다"며 중요도와 고치기 난이도로 골라 몇 건씩 착수하고, 한 건마다 멈춰 보고하라고 했다. 서브에이전트를
@@ -134,8 +136,6 @@ Homebrew `soomtong/tap/cyber`). 기록은
 
 ## 사용자 결정 대기
 
-- [ ] N-238의 남은 꼴: 리스트 · 맵 메서드가 부르는 원소의 `@deinit` · `@copy`에도 `suspend` 금지(`@no_suspend_scope`)를
-  넓힐지, 그런 메서드를 취소 때 끝까지 돌게(keep) 할지. 그다음에 N-237(취소 정리를 사용처마다 다시 만들기)을 본다.
 
 - [ ] 백엔드 서버(세 번째 용도, `project_backend_server.md`): 시작 시점, `http` 서버 모듈의 위치, netpoller 시기, DB
   순서
@@ -198,11 +198,11 @@ N-220)은 후속 구멍이 잘 나므로 사용자와 범위를 먼저 정한다
 - N-239(2026-12-28, N-221 작업 중, 전부터 있음): 평범한 데이터 원소의 빌림(`t := &o.*[1][0]`, `[][]int`)은 바깥 버퍼만
   표시해서, 빌림을 거친 안쪽 slice 교체(`p.* = {}`)가 해제한 메모리를 읽는다. 재현은
   `docs/study/repro/n239_plain_elem_buffer_free.cy`.
-- N-237 · N-238(2026-12-28 조사, 전부터 있음): 맵 꼴은 `hash`의 `suspend` 금지로 막혔다. 남은 것은 hash 없는 꼴이다.
-  N-237은 자리를 나중에 찾는 호출의 취소 정리가 호출 IR을 만든 순간의 지역 변수로 고정되어 새는 것(사용자
-  `@index_addr`가 suspend할 때, `sema_call.semaCancelPad`), N-238은 리스트 · 맵 메서드 안의 원소 `@deinit` ·
-  `@copy`가 suspend한 동안 취소하면 원소가 반쯤 소멸한 채 남는 것이다(`repro/n238_deinit_suspend_in_remove.cy`).
-  취소 정리가 빼 둔 전역을 되돌리는 안은 시도했으나 원소가 반쯤 소멸해 있어 닫히지 않았다(등록부 N-238 행).
+- N-237(2026-12-28 조사, 전부터 있음): 맵 꼴은 suspend 금지로 막혔다. 남은 것은 사용자 `@index_addr`가 suspend하는
+  꼴이다(`b[0] = mk(3)`에서 취소하면 새 값이 샌다). 자리를 나중에 찾는 호출의 취소 정리가 호출 IR을 만든 순간의 지역
+  변수로 고정된다(`sema_call.semaCancelPad`, `sema_assign.StorePlace` · `replaceManaged`, `sema_move.takeAddr`).
+  고치려면 사용처마다 정리를 다시 만들거나 정리를 MIR 낮추기에서 만든다. 누수만 있고 메모리 손상은 없다.
+- N-246(리뷰, 전부터 있음): `@copy`만 있는 원소 타입은 리스트 복제에서 `@copy`가 불리지 않는다.
 - N-232(열림, 전부터 있음): borrow만 담는 옵션 · choice의 payload borrow(`p := &w.?; w = none` for `w ?&int`).
   `sema_assign.staticCaseCheck`가 struct가 아닌 borrow_only 타입을 뺀다. 칸을 가리키는 borrow에 loan을 따로 걸어야
   한다. N-233(열림, 전부터 있음): 지역 `[N]C`의 span과 원소 borrow가 함께 산다(표시 없음). N-229 · N-230 · N-231은

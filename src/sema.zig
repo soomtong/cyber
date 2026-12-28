@@ -755,6 +755,13 @@ pub const Cstr = struct {
     /// reporting the branch. It is never set back to true.
     soft_fits: ?*bool = null,
 
+    /// With `soft_fits`, for the exact pass of an overload match (`sema_func.matchArg`): a branch fits only as an
+    /// argument does in that pass. A literal must be of the kind of `target_t` (`sema_func.literal_fits_exact`) and a
+    /// value is not converted (`fit_target`), so `h(if (c) 1 else 2)` takes `fn h(a int)` over `fn h(a float)` like
+    /// `h(1)` does (N-243). Only the first branch is exact: it gives the type of the expression without a target, so
+    /// `h(if (c) 1.5 else 2)` is `h(1.5)`, and the other branches are converted to it.
+    soft_exact: bool = false,
+
     allow_ct_sym: bool = false,
 
     /// For an `if` expression that is the `else` of another one (`sema_expr.semaElseJoin`). `target_t` is then the type

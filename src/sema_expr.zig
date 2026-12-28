@@ -892,17 +892,27 @@ pub fn semaExprCstr(c: *cy.Chunk, node: *ast.Node, target_t: *cy.Type) !sema.Exp
 /// the same way (`Cstr.soft_fits`). When a branch does not fit, the whole expression is returned with the type
 /// `target_t` and `fits` is false.
 pub fn semaExprCstrSoft(c: *cy.Chunk, node_: *ast.Node, target_t: *cy.Type, fits: *bool) !sema.ExprResult {
+    return semaExprCstrSoftExact(c, node_, target_t, fits, false);
+}
+
+/// `semaExprCstrSoft`, with `exact` for `Cstr.soft_exact`.
+pub fn semaExprCstrSoftExact(c: *cy.Chunk, node_: *ast.Node, target_t: *cy.Type, fits: *bool, exact: bool) !sema.ExprResult {
     // A group hands its constraint to the child, which would report.
     var node = node_;
     while (node.type() == .group) {
         node = node.cast(.group).child;
     }
+    if (exact and !sema_func.literal_fits_exact(node, target_t)) {
+        fits.* = false;
+        return sema_lit.semaVoid(c, node);
+    }
     const res = try semaExprUnchecked(c, node, .{
         .target_t = target_t,
         .reqTypeCstr = true,
-        .fit_target = true,
+        .fit_target = !exact,
         .return_infer_error = true,
         .soft_fits = fits,
+        .soft_exact = exact,
     });
     if (res.resType == .infer_error) {
         // A literal that cannot be made for `target_t` (`{1, 2}` for `str`), or an inferred lambda whose body does not
@@ -915,8 +925,10 @@ pub fn semaExprCstrSoft(c: *cy.Chunk, node_: *ast.Node, target_t: *cy.Type, fits
     if (res.type == target_t) {
         return res;
     }
-    if (try sema_lit.semaFitTarget(c, res, target_t, node)) |new| {
-        return new;
+    if (!exact) {
+        if (try sema_lit.semaFitTarget(c, res, target_t, node)) |new| {
+            return new;
+        }
     }
     if (res.type.id() != bt.Never) {
         fits.* = false;
@@ -925,9 +937,9 @@ pub fn semaExprCstrSoft(c: *cy.Chunk, node_: *ast.Node, target_t: *cy.Type, fits
 }
 
 /// `semaExprCstr`, or `semaExprCstrSoft` with `opt_fits`.
-pub fn semaExprCstrOptSoft(c: *cy.Chunk, node: *ast.Node, target_t: *cy.Type, opt_fits: ?*bool) !sema.ExprResult {
+pub fn semaExprCstrOptSoft(c: *cy.Chunk, node: *ast.Node, target_t: *cy.Type, opt_fits: ?*bool, exact: bool) !sema.ExprResult {
     if (opt_fits) |fits| {
-        return semaExprCstrSoft(c, node, target_t, fits);
+        return semaExprCstrSoftExact(c, node, target_t, fits, exact);
     }
     return semaExprCstr(c, node, target_t);
 }
@@ -1030,6 +1042,8 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
         var fits = true;
         var soft = cstr;
         soft.soft_fits = &fits;
+        // The exact pass of the match does not convert (N-243).
+        soft.soft_exact = !cstr.fit_target;
         const res = try semaExprNoCheck2(c, node, soft);
         if (!fits) return sema.ExprResult.initInferError(error.BranchTarget);
         return res;
@@ -1342,7 +1356,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                     var body: sema.ExprResult = undefined;
                     if (cstr.target_t != null and !cstr.join_hint) {
                         const cstr_target_t = cstr.target_t.?;
-                        body = try semaExprCstrOptSoft(c, if_expr.body, cstr_target_t, cstr.soft_fits);
+                        body = try semaExprCstrOptSoft(c, if_expr.body, cstr_target_t, cstr.soft_fits, cstr.soft_exact);
                         target_t = cstr_target_t;
                     } else if (cstr.join_hint) {
                         body = try semaJoinBranch(c, if_expr.body, cstr.target_t.?);
@@ -1397,7 +1411,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                     c.varStack.items[res_local.id].decl_t = target_t;
                     break :b res;
                 } else
-                    try semaExprCstrOptSoft(c, if_expr.else_expr, target_t, else_fits);
+                    try semaExprCstrOptSoft(c, if_expr.else_expr, target_t, else_fits, false);
                 if_owner = try sema_borrow.joinBranchBodyOwner(c, if_owner, else_body, outer_start, if_expr.else_expr);
                 else_body = try sema_move.semaOwn(c, else_body, if_expr.else_expr);
                 _ = try c.ir.pushStmt(.set_local, if_expr.else_expr, .{
@@ -2287,6 +2301,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                 .target_t = cstr.target_t,
                 .reqTypeCstr = cstr.reqTypeCstr,
                 .soft_fits = if (cstr.target_t != null) cstr.soft_fits else null,
+                .soft_exact = cstr.soft_exact,
             });
         },
         .fiber_expr => {

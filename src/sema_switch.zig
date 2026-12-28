@@ -484,9 +484,11 @@ fn semaSwitchElseCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt) !*ir
         const saved = hideResult(c, info);
         // `opts.soft_fits` is only set with a target type (`sema_expr.semaExprCstrSoft`).
         var expr = if (info.opts.soft_fits) |fits|
-            try sema_expr.semaExprCstrSoft(c, body, info.opts.target_t.?, fits)
+            try sema_expr.semaExprCstrSoftExact(c, body, info.opts.target_t.?, fits, info.opts.soft_exact)
         else
             try c.semaExpr(body, info.opts);
+        // Only the first case is exact (`Cstr.soft_exact`).
+        info.opts.soft_exact = false;
         info.borrow_owner = try sema_borrow.joinCaseOwner(c, info.borrow_owner, expr, c.block().varStart, body);
         expr = try sema_move.semaOwn(c, expr, body);
         showResult(c, info, saved);
@@ -619,7 +621,8 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
             body_expr = try c.semaExpr(body, info.opts);
             info.inferTargetType(c, body_expr.type);
         } else {
-            body_expr = try sema_expr.semaExprCstrOptSoft(c, body, info.opts.target_t.?, info.opts.soft_fits);
+            body_expr = try sema_expr.semaExprCstrOptSoft(c, body, info.opts.target_t.?, info.opts.soft_fits, info.opts.soft_exact);
+            info.opts.soft_exact = false;
         }
         info.borrow_owner = try sema_borrow.joinCaseOwner(c, info.borrow_owner, body_expr, c.block().varStart, body);
         if (borrow_capture) |id| {

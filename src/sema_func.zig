@@ -3035,8 +3035,11 @@ fn matchArg(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, overloaded: bool
     return res;
 }
 
-fn literal_fits_exact(node: *ast.Node, param_t: *cy.Type) bool {
+pub fn literal_fits_exact(node: *ast.Node, param_t: *cy.Type) bool {
     switch (node.type()) {
+        // The first branch gives the type of an `if` expression without a target, so it is the one that must fit
+        // exactly: `h(if (c) 1 else 2)` is `h(1)`, and `h(if (c) 1.5 else 2)` is `h(1.5)` (N-243).
+        .if_expr => return literal_fits_exact(node.cast(.if_expr).body, param_t),
         .decLit, .binLit, .octLit, .hexLit => {
             return param_t.kind() == .int or param_t.kind() == .raw;
         },
@@ -3045,6 +3048,9 @@ fn literal_fits_exact(node: *ast.Node, param_t: *cy.Type) bool {
         },
         // `7 / 2` is an integer first, like `7`.
         .group, .unary_expr, .binExpr => {
+            if (node.type() == .group and node.cast(.group).child.type() == .if_expr) {
+                return literal_fits_exact(node.cast(.group).child, param_t);
+            }
             if (sema_lit.numberLit(node) != .int) return true;
             return param_t.kind() == .int or param_t.kind() == .raw;
         },

@@ -2235,7 +2235,8 @@ copies the slice every time.
 
 `ensure_cap(n)` makes room for `n` elements in all (not `n` more), so appends up to that length do not move the elements
 again. The length and the elements stay as they were. A slice that shares its buffer gets its own copy, as the first
-append would give it. `Array` has the same `ensure_cap(n)` and `cap()`:
+append would give it. `Array` has the same `ensure_cap(n)` and `cap()`, and `ensure_unused_cap(n)` makes room for
+`n` more:
 ```cy
 var merged []int = {}
 merged.ensure_cap(left.len() + right.len())

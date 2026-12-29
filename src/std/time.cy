@@ -1666,13 +1666,16 @@ fn parse_duration(s str, diag &&Diag) -> ParseError!Duration:
     sec, nsec := 0, 0
     while !self.at_end():
         start := self.pos
-        -- The whole part, up to 18 digits. Only `ns` could be in range with more.
-        whole := 0
+        -- The whole part as `hi * NsPerSec + lo`, with `lo` below `NsPerSec`. A count of `ns` up to the 21 digits of
+        -- `MaxDurSec` seconds is in range, more than an `int` holds (N-194). No unit is in range with more.
+        hi, lo := 0, 0
         while !self.at_end() and str.is_ascii_digit(self.peek()):
-            if whole >= 100000000000000000:
+            lo = lo * 10 + int(self.peek() - '0')
+            hi = hi * 10 + lo / NsPerSec
+            lo = lo % NsPerSec
+            if hi > MaxDurSec:
                 self.fail(start, DurRangeMsg)
                 return error.Range
-            whole = whole * 10 + int(self.peek() - '0')
             self.pos += 1
         has_digits := self.pos > start
         -- The fraction. Only its place is kept here, and its digits are read again once the unit is known.
@@ -1689,14 +1692,16 @@ fn parse_duration(s str, diag &&Diag) -> ParseError!Duration:
         unit := self.dur_unit()!
         -- Add the whole part, then the fraction in whole nanoseconds, which is less than one unit.
         if unit.secs > 0:
-            if whole > MaxDurSec / unit.secs:
+            -- `hi` is at most `MaxDurSec`, so `hi > max / NsPerSec` keeps the product below an overflow.
+            if hi > MaxDurSec / unit.secs / NsPerSec or hi * NsPerSec + lo > MaxDurSec / unit.secs:
                 self.fail(start, DurRangeMsg)
                 return error.Range
-            sec += whole * unit.secs
+            sec += (hi * NsPerSec + lo) * unit.secs
         else:
+            -- `NsPerSec` is a multiple of `per_sec`: the whole units of `hi * NsPerSec` are `hi * nanos` seconds.
             per_sec := NsPerSec / unit.nanos
-            sec += whole / per_sec
-            nsec += whole % per_sec * unit.nanos
+            sec += hi * unit.nanos + lo / per_sec
+            nsec += lo % per_sec * unit.nanos
         -- The whole nanoseconds of `0.d1 d2 ... dn` of the unit, from the last digit: `f = (d * nanos + f) / 10`.
         -- Each step keeps the floor exactly, since `(a + x) / 10` and `(a + floor(x)) / 10` have the same floor for
         -- an integer `a`, and `f` stays below `nanos`.

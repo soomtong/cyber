@@ -81,6 +81,17 @@ for 0..template_cases.len() / 2 |i|:
     if names != want:
         panic('Tokens of `%{template_cases[i * 2]}`: %{names}')
 
+-- A space before the `}` of an expression is not before the next token: `[` after it is `left_bracket` (N-187).
+space_names := tokenNames("'" + pct + "{a } " + pct + "{xs[0]}'")!
+space_want := 'stringt stringt_part stringt_expr ident right_brace stringt_part stringt_expr ident left_bracket dec right_bracket right_brace stringt_part stringt '
+if space_names != space_want:
+    panic('Tokens after a space before `}`: %{space_names}')
+-- The same after a space before a `{` inside an expression.
+brace_names := tokenNames("'" + pct + "{ {[1]} }'")!
+brace_want := 'stringt stringt_part stringt_expr left_brace left_bracket dec right_bracket right_brace right_brace stringt_part stringt '
+if brace_names != brace_want:
+    panic('Tokens after a space before `{`: %{brace_names}')
+
 type TokenType enum:
     -- Used to indicate no token.
     case null
@@ -420,12 +431,15 @@ fn (&&Tokenizer) tokenizeOne(state TokenizeState) -> !TokenizeState:
             if state.tag == .stringt_expr:
                 next := state
                 next.open_braces += 1
+                -- The whitespace was before this brace, not before the next token (N-156, N-187).
+                next.after_whitespace = false
                 return next
 
         case '}':
             self.pushToken(.right_brace, start)
             if state.tag == .stringt_expr:
                 next := state
+                next.after_whitespace = false
                 if state.open_braces == 0:
                     next.tag = .stringt_part
                 else:

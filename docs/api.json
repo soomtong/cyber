@@ -456,7 +456,7 @@
         {"name": "==", "recv": "&Array[]", "sig": "==(o &Self) -> bool", "doc": "Whether both arrays have the same length and equal elements in the same order (`Span.==`)."},
         {"name": "contains", "recv": "&Array[]", "sig": "contains(needle T) -> bool", "cond": "type.is_copyable(T)"},
         {"name": "ensure_cap", "recv": "&&Array[]", "sig": "ensure_cap(new_cap int)"},
-        {"name": "ensure_unused_cap", "recv": "&&Array[]", "sig": "ensure_unused_cap(unused int)"},
+        {"name": "ensure_unused_cap", "recv": "&&Array[]", "sig": "ensure_unused_cap(unused int)", "doc": "Makes room for `unused` more elements after the current ones, so that many appends do not move the elements again. A count of zero or less does nothing."},
         {"name": "index", "recv": "&Array[]", "sig": "index(needle T) -> ?int", "cond": "type.is_copyable(T)", "doc": "Returns the first index of `needle` in the array or `none` if not found."},
         {"name": "first", "recv": "&Array[]", "sig": "first() -> T", "cond": "type.is_copyable(T)", "doc": "The first element. Panics when the array is empty. `xs.get(0)` gives `none` instead."},
         {"name": "get", "recv": "&Array[]", "sig": "get(idx int) -> ?T", "cond": "type.is_copyable(T)", "doc": "The element at `idx`, or `none` when `idx` is out of range (negative or not less than `len()`)."},

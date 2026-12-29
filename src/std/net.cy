@@ -1190,7 +1190,7 @@ fn (&Conn) read(buf [&]byte) -> os.Error!int:
         return error.InvalidArgument
     if buf.length == 0:
         return 0
-    return sock_recv(self.sock, buf, self.timeout)
+    return sock_recv(&self.sock, buf, self.timeout)
 
 --| Reads until the other side closes the connection.
 fn (&Conn) read_all() -> os.Error![]byte:
@@ -1211,7 +1211,7 @@ fn (&Conn) write(buf [&const]byte) -> os.Error!void:
         return error.InvalidArgument
     i := 0
     while i < buf.len():
-        i += sock_send(self.sock, buf[i..], self.timeout)!
+        i += sock_send(&self.sock, buf[i..], self.timeout)!
 
 --| Sets the longest time that a `read` or a `write` waits. A big `write` can take several `send`s, and the time starts
 --| anew for each. `none`, the value at the start, waits as long as it takes.
@@ -1272,7 +1272,7 @@ fn (&Listener) port() -> int:
 fn (&Listener) accept() -> os.Error!Conn:
     if self.sock == -1:
         return error.InvalidArgument
-    return new_conn(sock_accept(self.sock, self.timeout)!)
+    return new_conn(sock_accept(&self.sock, self.timeout)!)
 
 --| Limits the time that each `accept` waits for a client. `none` (the start) waits as long as it takes.
 fn (&Listener) set_timeout(timeout ?time.Duration) -> os.Error!void:
@@ -1606,21 +1606,29 @@ const AF_INET = 2
     #else:
         return error.Unsupported
 
--fn sock_accept(sock Socket, timeout ?time.Duration) -> os.Error!Socket:
+-- `sock_accept`, `sock_recv` and `sock_send` take the field of the handle, not its value. While a fiber waits, another
+-- one can close the handle, and the next socket can get the same number: a call with the old number would take the data
+-- of that socket. So they look at the field again after each wait.
+-fn check_open(sock &Socket) -> os.Error!void:
+    if sock.* == -1:
+        return error.InvalidArgument
+
+-fn sock_accept(sock &Socket, timeout ?time.Duration) -> os.Error!Socket:
     end := deadline(timeout)
     #if meta.system() == .windows:
         while:
-            s := ws.accept(ws.SOCKET(sock), none, none)
+            s := ws.accept(ws.SOCKET(sock.*), none, none)
             if s != ws.INVALID_SOCKET:
                 -- The new socket takes the non-blocking mode of the listener.
                 _ = kernel32.SetHandleInformation(as s, kernel32.HANDLE_FLAG_INHERIT, 0)
                 return as[int] s
             if !win_would_block():
                 return os.from_win32_error(int(ws.WSAGetLastError()))
-            win_wait_until(ws.SOCKET(sock), ws.POLLRDNORM, end)!
+            win_wait_until(ws.SOCKET(sock.*), ws.POLLRDNORM, end)!
+            check_open(sock)!
     #else meta.system() == .macos or meta.system() == .linux:
         while:
-            fd := lc.accept(lc.c_int(sock), none, none)
+            fd := lc.accept(lc.c_int(sock.*), none, none)
             if fd != -1:
                 _ = lc.fcntl(fd, lc.F_SETFD, lc.FD_CLOEXEC)
                 -- macOS gives the new socket the mode of the listener, Linux does not.
@@ -1632,48 +1640,52 @@ const AF_INET = 2
                 return int(fd)
             code := lc.errno()
             if would_block(code):
-                wait_until(lc.c_int(sock), lc.POLLIN, end)!
+                wait_until(lc.c_int(sock.*), lc.POLLIN, end)!
+                check_open(sock)!
             else code != lc.EINTR:
                 return os.last_error()
     #else:
         return error.Unsupported
 
--fn sock_recv(sock Socket, buf [&]byte, timeout ?time.Duration) -> os.Error!int:
+-fn sock_recv(sock &Socket, buf [&]byte, timeout ?time.Duration) -> os.Error!int:
     #if meta.system() == .windows:
         len := if (buf.length > 0x7fffffff) 0x7fffffff else buf.length
         end := deadline(timeout)
         while:
-            n := ws.recv(ws.SOCKET(sock), as buf.base, i32(len), 0)
+            n := ws.recv(ws.SOCKET(sock.*), as buf.base, i32(len), 0)
             if n != ws.SOCKET_ERROR:
                 return int(n)
             if !win_would_block():
                 return os.from_win32_error(int(ws.WSAGetLastError()))
-            win_wait_until(ws.SOCKET(sock), ws.POLLRDNORM, end)!
+            win_wait_until(ws.SOCKET(sock.*), ws.POLLRDNORM, end)!
+            check_open(sock)!
     #else meta.system() == .macos or meta.system() == .linux:
         end := deadline(timeout)
         while:
-            n := lc.recv(lc.c_int(sock), as buf.base, lc.size_t(buf.length), dontwait())
+            n := lc.recv(lc.c_int(sock.*), as buf.base, lc.size_t(buf.length), dontwait())
             if n >= 0:
                 return int(n)
             code := lc.errno()
             if would_block(code):
-                wait_until(lc.c_int(sock), lc.POLLIN, end)!
+                wait_until(lc.c_int(sock.*), lc.POLLIN, end)!
+                check_open(sock)!
             else code != lc.EINTR:
                 return os.last_error()
     #else:
         return error.Unsupported
 
--fn sock_send(sock Socket, buf [&const]byte, timeout ?time.Duration) -> os.Error!int:
+-fn sock_send(sock &Socket, buf [&const]byte, timeout ?time.Duration) -> os.Error!int:
     #if meta.system() == .windows:
         len := if (buf.len() > 0x7fffffff) 0x7fffffff else buf.len()
         end := deadline(timeout)
         while:
-            n := ws.send(ws.SOCKET(sock), as buf.ptr(), i32(len), 0)
+            n := ws.send(ws.SOCKET(sock.*), as buf.ptr(), i32(len), 0)
             if n != ws.SOCKET_ERROR:
                 return int(n)
             if !win_would_block():
                 return os.from_win32_error(int(ws.WSAGetLastError()))
-            win_wait_until(ws.SOCKET(sock), ws.POLLWRNORM, end)!
+            win_wait_until(ws.SOCKET(sock.*), ws.POLLWRNORM, end)!
+            check_open(sock)!
     #else meta.system() == .macos or meta.system() == .linux:
         #if meta.system() == .linux:
             flags := lc.linux.MSG_NOSIGNAL || dontwait()
@@ -1681,12 +1693,13 @@ const AF_INET = 2
             flags := dontwait()
         end := deadline(timeout)
         while:
-            n := lc.send(lc.c_int(sock), as buf.ptr(), lc.size_t(buf.len()), flags)
+            n := lc.send(lc.c_int(sock.*), as buf.ptr(), lc.size_t(buf.len()), flags)
             if n >= 0:
                 return int(n)
             code := lc.errno()
             if would_block(code):
-                wait_until(lc.c_int(sock), lc.POLLOUT, end)!
+                wait_until(lc.c_int(sock.*), lc.POLLOUT, end)!
+                check_open(sock)!
             else code != lc.EINTR:
                 return os.last_error()
     #else:
@@ -1767,7 +1780,7 @@ const AF_INET = 2
         return error.Unsupported
 
 -fn sock_close(sock Socket):
-    -- A fiber of this thread that waits for the socket goes on before another socket can get its number.
+    -- A fiber of this thread that waits for the socket goes on, and sees that the handle is closed (`check_open`).
     time._socket_closed(int(sock))
     #if meta.system() == .windows:
         _ = ws.closesocket(ws.SOCKET(sock))

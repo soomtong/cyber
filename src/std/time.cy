@@ -486,8 +486,8 @@ fn _await_socket(fd int, events int, end ?Duration) -> TimeoutError!void:
         return await_timeout(fut, e - monotonic())
     fut.await()
 
--- For `net`: the socket `fd` is closed. A fiber of this thread that waits for it goes on, and its call fails on the
--- closed socket instead of waiting for another socket that gets the same number.
+-- For `net`: the socket `fd` is closed. A fiber of this thread that waits for it goes on instead of waiting for
+-- another socket that gets the same number. It must look at its handle again, which can be closed (`net.check_open`).
 fn _socket_closed(fd int):
     @fd_wake(fd)
 

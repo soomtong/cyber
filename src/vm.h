@@ -908,7 +908,10 @@ typedef struct Thread {
 
     // bool unwinding;
 
+    // The error of `PANIC_ERROR`, or the address of the message of `PANIC_MSG` and `PANIC_STATIC_MSG`.
     u64 panic_payload;
+    // The length of the message. It has its own field, because a message can be longer than 16 bits can tell.
+    u64 panic_len;
     u8 panic_type;
     // Set by a value-creating C API function (`cl_str_init`, `cl_array_empty`, ...) whose allocation failed.
     // The host call that was running then ends with `panic: OutOfMemory` (`zHostCallResult`).

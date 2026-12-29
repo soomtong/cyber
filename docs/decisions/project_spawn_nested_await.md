@@ -60,7 +60,7 @@ continuation 큐에 넣고 `RES_AWAIT`를 돌려주려던 코드가 전부 주�
 - `src/worker.zig`의 실패 경로: `Thread.panic_msg()`로 메시지를 `pool.alloc`에 복사해 공유 상태에 적은 뒤
   `cmpxchg 0 → 3`을 한다. 이것이 실패하면 소유자가 이미 future를 버린 것(상태 6)이다. 아무도 읽지 않으므로 메시지를
   되돌리고 해제한다.
-- `src/thread.zig`: `panic_msg()`(payload의 ptr 48비트 · len 16비트 해독, `free_panic`이 이를 씀), `ret_panic_fmt`.
+- `src/thread.zig`: `panic_msg()`(`panic_payload`의 주소와 `panic_len`의 길이, `free_panic`이 이를 씀), `ret_panic_fmt`.
 - `src/builtins/core.zig` `new_shared_state`: 구조체를 할당하고 `.state = 0`으로 둔다. `src/vm.zig` deinit은 메시지도
   해제한다.
 - `src/worker.zig` `Pool.deinit` · `Worker.run`의 `shutdown` 검사, `wait_idle`의 `run_queued_task`. `src/vm.zig`

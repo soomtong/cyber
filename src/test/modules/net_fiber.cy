@@ -154,4 +154,69 @@ fn closed_wait() -> !void:
     t.eq('error.InvalidArgument', got[0])
 closed_wait()!
 
+-- The next connection can get the number of a socket that was closed. A fiber that waited for the closed one does not
+-- take its data (N-268).
+fn read_into(c ^net.Conn, out ^ArrayStore[str]) -> !void:
+    buf := [64]byte(0)
+    n := c.read(buf[..]) !else |err|:
+        out << '%{err}'
+        return
+    out << str(buf[0..n])
+
+fn swap_conn(l ^net.Listener, x ^net.Conn, x_client ^net.Conn, y_client ^net.Conn, ready bool, out ^ArrayStore[str]) -> !void:
+    time.sleep(time.millis(30))
+    if ready:
+        -- The socket is ready before it closes, so the wait can be over while its fiber has not run yet.
+        x_client.write('for X')!
+    x.close()
+    y := ^(l.accept()!)
+    y_client.write('for Y')!
+    -- Lets the reader of X run while the data of Y waits.
+    time.sleep(time.millis(30))
+    y.set_timeout(time.seconds(5))!
+    read_into(y, out)!
+
+fn reuse(ready bool) -> !void:
+    l := ^(net.listen('127.0.0.1', 0)!)
+    x_client := ^(net.connect('127.0.0.1', l.port())!)
+    x := ^(l.accept()!)
+    y_client := ^(net.connect('127.0.0.1', l.port())!)
+    of_x := ^ArrayStore[str]{}
+    of_y := ^ArrayStore[str]{}
+    scope |s|:
+        s.start(read_into, {x, of_x})
+        s.start(swap_conn, {l, x, x_client, y_client, ready, of_y})
+    t.eq('error.InvalidArgument', of_x[0])
+    t.eq('for Y', of_y[0])
+reuse(false)!
+reuse(true)!
+
+-- The same for a listener.
+fn accept_into(l ^net.Listener, out ^ArrayStore[str]) -> !void:
+    _ = l.accept() !else |err|:
+        out << '%{err}'
+        return
+    out << 'accepted'
+
+fn swap_listener(l ^net.Listener, out ^ArrayStore[str]) -> !void:
+    time.sleep(time.millis(30))
+    l.close()
+    l2 := ^(net.listen('127.0.0.1', 0)!)
+    l2.set_timeout(time.seconds(5))!
+    c := net.connect('127.0.0.1', l2.port())!
+    -- Lets the old `accept` run while the client waits.
+    time.sleep(time.millis(30))
+    accept_into(l2, out)!
+
+fn reuse_listener() -> !void:
+    l := ^(net.listen('127.0.0.1', 0)!)
+    old := ^ArrayStore[str]{}
+    new := ^ArrayStore[str]{}
+    scope |s|:
+        s.start(accept_into, {l, old})
+        s.start(swap_listener, {l, new})
+    t.eq('error.InvalidArgument', old[0])
+    t.eq('accepted', new[0])
+reuse_listener()!
+
 --cytest: pass

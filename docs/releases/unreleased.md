@@ -164,6 +164,11 @@
   copy `Conn`: the type implements `NoCopy`.'로 컴파일되지 않았다.
 - spawn 스레드의 panic 문구가 0으로 나누기처럼 런타임이 정해 둔 것이어도 `await`와 `outcome`에 온다(N-259): 'Spawned
   thread panicked: Division by zero.' 전에는 'Spawned thread did not finish.'만 보였다.
+- 64 KiB 이상의 panic 문구가 잘리고, 그 메모리를 틀린 길이로 해제하던 것을 고쳤다(N-267). Debug 빌드에서는 프로그램이 죽었다.
+  `http_server.serve_parallel`의 핸들러가 요청 본문을 panic 문구에 넣으면 요청 하나가 서버를 끝낼 수 있었다. 이제 문구가
+  길이와 상관없이 그대로 온다.
+- fiber가 기다리던 소켓을 다른 fiber가 닫고 바로 새 소켓을 열면, 기다리던 `read` · `accept`가 번호가 같은 새 소켓의 데이터나
+  연결을 가져가던 것을 고쳤다(N-268). `write`도 같았다. 이제 닫힌 핸들의 `error.InvalidArgument`로 끝난다.
 - fiber가 spawn 스레드의 결과를 받는 동안 그 결과의 `@send`는 `suspend`나 `await`를 할 수 없다. 'Cannot await while a list
   or a map runs ..., or while `await` runs the `@send` of a result.'로 panic한다. 전에는 같은 future를 기다리던 다른 fiber가
   결과를 한 번 더 꺼내 해제된 메모리를 읽었다.

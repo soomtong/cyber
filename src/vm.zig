@@ -739,12 +739,10 @@ pub const VM = struct {
         self.stopSpawnedThreads();
 
         if (t.allocCycleMsg(t.alloc, "after the program ended")) |msg| {
-            t.c.panic_payload = (@as(u64, @intCast(@intFromPtr(msg.ptr))) & 0xffffffffffff) | (@as(u64, msg.len) << 48);
-            t.c.panic_type = vmc.PANIC_MSG;
+            t.setPanicMsg(msg);
         } else |_| {
             const msg: []const u8 = "OutOfMemory";
-            t.c.panic_payload = (@as(u64, @intCast(@intFromPtr(msg.ptr))) & 0xffffffffffff) | (@as(u64, msg.len) << 48);
-            t.c.panic_type = vmc.PANIC_STATIC_MSG;
+            t.setPanicStaticMsg(msg);
         }
         // The program ended, so the panic has no frames.
         t.stack_trace.deinit(t.alloc);
@@ -1650,15 +1648,13 @@ fn z_panic_unexpected_choice(t: *cy.Thread, exp: i64, act: i64) callconv(.c) voi
         if (err == error.OutOfMemory) {
             // No memory for the message. A static one takes its place, as in `Thread.ret_panic_fmt`.
             const oom: []const u8 = "OutOfMemory";
-            t.c.panic_payload = @as(u64, @intFromPtr(oom.ptr)) | (@as(u64, oom.len) << 48);
-            t.c.panic_type = vmc.PANIC_STATIC_MSG;
+            t.setPanicStaticMsg(oom);
             return;
         } else {
             cy.panic("unexpected");
         }
     };        
-    t.c.panic_payload = @as(u64, @intFromPtr(msg.ptr)) | (@as(u64, msg.len) << 48);
-    t.c.panic_type = vmc.PANIC_MSG;
+    t.setPanicMsg(msg);
     t.log_tracev("{s}", .{msg});
 }
 

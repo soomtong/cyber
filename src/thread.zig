@@ -416,6 +416,8 @@ pub const ThreadC = extern struct {
     stack_limit: usize,
 
     panic_payload: u64,
+    /// Mirrors `panic_len` of `Thread` in `vm.h`.
+    panic_len: u64,
     panic_type: u8,
     host_alloc_failed: u8,
     /// Mirrors `check_globals` of `Thread` in `vm.h`.
@@ -581,6 +583,7 @@ pub const Thread = struct {
                 .stack_end = undefined,
                 .stack_limit = default_stack_limit,
                 .panic_payload = undefined,
+                .panic_len = 0,
                 .panic_type = vmc.PANIC_NONE,
                 .host_alloc_failed = 0,
                 .check_globals = @intFromBool(id != 0),
@@ -988,8 +991,7 @@ pub const Thread = struct {
     fn panic(self: *Thread, msg: []const u8) error{Panic, OutOfMemory} {
         @branchHint(.cold);
         const dupe = try self.alloc.dupe(u8, msg);
-        self.c.panic_payload = @as(u64, @intFromPtr(dupe.ptr)) | (@as(u64, dupe.len) << 48);
-        self.c.panic_type = vmc.PANIC_MSG;
+        self.setPanicMsg(dupe);
         logger.tracev("{s}", .{dupe});
         return error.Panic;
     }
@@ -1004,8 +1006,7 @@ pub const Thread = struct {
                 cy.panic("unexpected");
             }
         };
-        self.panic_payload = @as(u64, @intFromPtr(msg.ptr)) | (@as(u64, msg.len) << 48);
-        self.panic_type = vmc.PANIC_MSG;
+        self.setPanicMsg(msg);
         logger.tracev("{s}", .{msg});
         return error.Panic;
     }
@@ -1408,13 +1409,30 @@ pub const Thread = struct {
         }
     }
 
+    /// Panics with `msg`, which `alloc` of the thread allocated. `free_panic` frees it.
+    pub fn setPanicMsg(self: *Thread, msg: []const u8) void {
+        self.c.panic_payload = @intFromPtr(msg.ptr);
+        self.c.panic_len = msg.len;
+        self.c.panic_type = vmc.PANIC_MSG;
+    }
+
+    /// Panics with `msg`, a constant that is not freed.
+    pub fn setPanicStaticMsg(self: *Thread, msg: []const u8) void {
+        self.c.panic_payload = @intFromPtr(msg.ptr);
+        self.c.panic_len = msg.len;
+        self.c.panic_type = vmc.PANIC_STATIC_MSG;
+    }
+
+    fn panicBytes(self: *const Thread) []const u8 {
+        const ptr: [*]const u8 = @ptrFromInt(@as(usize, @intCast(self.c.panic_payload)));
+        return ptr[0..@intCast(self.c.panic_len)];
+    }
+
     /// The current panic message, when the panic carries one.
     pub fn panic_msg(self: *const Thread) ?[]const u8 {
         const panicT: PanicType = @fromBackingInt(@intCast(self.c.panic_type));
         if (panicT != .msg) return null;
-        const ptr: usize = @intCast(self.c.panic_payload & ((1 << 48) - 1));
-        const len: usize = @intCast(self.c.panic_payload >> 48);
-        return @as([*]const u8, @ptrFromInt(ptr))[0..len];
+        return self.panicBytes();
     }
 
     /// The message of the panic, also one that is a constant and not allocated (`ret_panic`, such as a division by
@@ -1423,9 +1441,7 @@ pub const Thread = struct {
         const panicT: PanicType = @fromBackingInt(@intCast(self.c.panic_type));
         if (panicT == .inflightOom) return "OutOfMemory";
         if (panicT != .msg and panicT != .staticMsg) return null;
-        const ptr: usize = @intCast(self.c.panic_payload & ((1 << 48) - 1));
-        const len: usize = @intCast(self.c.panic_payload >> 48);
-        return @as([*]const u8, @ptrFromInt(ptr))[0..len];
+        return self.panicBytes();
     }
 
     /// Frees the message of the panic and forgets the panic, so that a `deinit` after a reset does not free the
@@ -1440,8 +1456,7 @@ pub const Thread = struct {
     pub fn ret_panic_fmt(self: *cy.Thread, format: []const u8, args: []const fmt.FmtValue) c.Ret {
         @branchHint(.cold);
         const msg = fmt.allocFormat(self.alloc, format, args) catch return self.ret_panic_no_msg();
-        self.c.panic_payload = (@as(u64, @intCast(@intFromPtr(msg.ptr))) & 0xffffffffffff) | (@as(u64, msg.len) << 48);
-        self.c.panic_type = vmc.PANIC_MSG;
+        self.setPanicMsg(msg);
         return c.RetInterrupt;
     }
 
@@ -1464,16 +1479,14 @@ pub const Thread = struct {
     /// a panic, which it masks, or when a C API function could not allocate (`hostCallResult`).
     fn ret_panic_no_msg(self: *cy.Thread) c.Ret {
         const msg: []const u8 = "OutOfMemory";
-        self.c.panic_payload = (@as(u64, @intCast(@intFromPtr(msg.ptr))) & 0xffffffffffff) | (@as(u64, msg.len) << 48);
-        self.c.panic_type = vmc.PANIC_STATIC_MSG;
+        self.setPanicStaticMsg(msg);
         return c.RetInterrupt;
     }
 
     pub fn ret_panic(self: *cy.Thread, msg: []const u8) c.Ret {
         @branchHint(.cold);
         const dupe = self.alloc.dupe(u8, msg) catch return self.ret_panic_no_msg();
-        self.c.panic_payload = (@as(u64, @intCast(@intFromPtr(dupe.ptr))) & 0xffffffffffff) | (@as(u64, dupe.len) << 48);
-        self.c.panic_type = vmc.PANIC_MSG;
+        self.setPanicMsg(dupe);
         return c.RetInterrupt;
     }
 

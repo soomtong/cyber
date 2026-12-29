@@ -345,7 +345,8 @@ static const char* noSuspendMsg(ZThread* t, Fiber* f, bool await) {
 }
 
 static void panicStaticMsg(ZThread* t, const char* msg) {
-    t->c.panic_payload = (u64)msg | (((u64)(strlen(msg))) << 48);
+    t->c.panic_payload = (u64)(size_t)msg;
+    t->c.panic_len = strlen(msg);
     t->c.panic_type = PANIC_STATIC_MSG;
     TRACEV(
         size_t len = strlen(msg);

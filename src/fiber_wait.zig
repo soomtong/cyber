@@ -136,7 +136,8 @@ pub fn addFdWait(t: *cy.Thread, future: *FutureValue, fd: i64, events: i16) !voi
 }
 
 /// Ends the waits for the socket `fd` because the socket is closed (`net`). Otherwise a fiber would go on waiting for
-/// another socket that gets the same number. The fiber goes on, and its call fails on the closed socket.
+/// another socket that gets the same number. The fiber goes on, maybe after the number went to another
+/// socket, so its call looks at the handle again (`net.check_open`).
 pub fn wakeFd(t: *cy.Thread, fd: i64) void {
     var i = t.fd_waits.count();
     while (i > 0) {

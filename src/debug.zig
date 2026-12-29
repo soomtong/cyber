@@ -528,13 +528,11 @@ pub fn allocPanicMsg(t: *cy.Thread) ![]const u8 {
             return try fmt.allocFormat(t.alloc, "{}", &.{v(str)});
         },
         .msg => {
-            const ptr: usize = @intCast(t.c.panic_payload & ((1 << 48) - 1));
-            const len: usize = @intCast(t.c.panic_payload >> 48);
             // Check for zero delimited.
-            const str = @as([*]const u8, @ptrFromInt(ptr))[0..len];
-            if (len > 0) {
-                if (str[len-1] == 0) {
-                    return t.alloc.dupe(u8, str[0..len-1]);
+            const str = t.panic_text().?;
+            if (str.len > 0) {
+                if (str[str.len-1] == 0) {
+                    return t.alloc.dupe(u8, str[0..str.len-1]);
                 } else {
                     return t.alloc.dupe(u8, str);
                 }
@@ -543,9 +541,7 @@ pub fn allocPanicMsg(t: *cy.Thread) ![]const u8 {
             }
         },
         .staticMsg => {
-            const ptr: usize = @intCast(t.c.panic_payload & ((1 << 48) - 1));
-            const len: usize = @intCast(t.c.panic_payload >> 48);
-            return t.alloc.dupe(u8, @as([*]const u8, @ptrFromInt(ptr))[0..len]);
+            return t.alloc.dupe(u8, t.panic_text().?);
         },
         .inflightOom => {
             // The message could not be allocated when the panic was raised.

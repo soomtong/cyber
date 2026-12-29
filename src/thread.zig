@@ -1417,6 +1417,17 @@ pub const Thread = struct {
         return @as([*]const u8, @ptrFromInt(ptr))[0..len];
     }
 
+    /// The message of the panic, also one that is a constant and not allocated (`ret_panic`, such as a division by
+    /// zero). Unlike that of `panic_msg` it must not be freed.
+    pub fn panic_text(self: *const Thread) ?[]const u8 {
+        const panicT: PanicType = @fromBackingInt(@intCast(self.c.panic_type));
+        if (panicT == .inflightOom) return "OutOfMemory";
+        if (panicT != .msg and panicT != .staticMsg) return null;
+        const ptr: usize = @intCast(self.c.panic_payload & ((1 << 48) - 1));
+        const len: usize = @intCast(self.c.panic_payload >> 48);
+        return @as([*]const u8, @ptrFromInt(ptr))[0..len];
+    }
+
     /// Frees the message of the panic and forgets the panic, so that a `deinit` after a reset does not free the
     /// message again.
     pub fn free_panic(self: *Thread) void {

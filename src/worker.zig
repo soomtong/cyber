@@ -351,7 +351,7 @@ pub const Pool = struct {
                     const failed: u8 = if (sync_state.cancelled != 0) 7 else if (err == error.Interrupted) 4 else 3;
                     var msg: ?[]const u8 = null;
                     if (failed == 3) {
-                        if (thread.panic_msg()) |thread_msg| {
+                        if (thread.panic_text()) |thread_msg| {
                             msg = pool.alloc.dupe(u8, thread_msg) catch null;
                         }
                     }
@@ -466,7 +466,7 @@ pub const Pool = struct {
             // A destructor panicked, such as a `@deinit` that used a global of the main thread (`global_addr`). The
             // thread already unwound and freed its heap. The awaiting thread panics with the message.
             log.tracev("thread result drop failed: {}", .{err});
-            const msg = thread.panic_msg() orelse "Unknown panic.";
+            const msg = thread.panic_text() orelse "Unknown panic.";
             cycle_msg = std.fmt.allocPrint(pool.alloc, "The result's destructor panicked: {s}", .{msg}) catch null;
         }
         if (result) |ptr| {

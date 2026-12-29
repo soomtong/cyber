@@ -245,8 +245,6 @@ N-220)은 후속 구멍이 잘 나므로 사용자와 범위를 먼저 정한다
 
 - 한도 아래의 리터럴에서 원소마다 호출이 있으면 약 250개부터 'Too many local variables'다. 큰 리터럴은 2026-12-22에
   풀었다(N-127, `project_compiler_limits.md` 끝 절).
-- N-258 `s.spawn`이 `@deinit` 있는 `NoCopy` 인자(`net.Conn`)를 거절한다(컴파일 오류, 전부터 있음). 네트워크 작업에 걸린다
-- N-259 spawn 스레드의 정적 문구 panic(0으로 나누기 등)이 'Spawned thread did not finish.'로만 온다(전부터 있음)
 - N-126 `@send`가 만든 자원의 소유(`Trap`에 owner를 옮기는 `@send`. `File`은 끝)
 - 과부하에서 `http.get`이 가끔 `error.Unknown`을 낸다(재현 불안정, `waitConnected`의 errno 매핑 의심).
 - Linux `connectIp`의 `SOCK_CLOEXEC` 원자성

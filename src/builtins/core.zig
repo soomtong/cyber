@@ -2045,6 +2045,11 @@ pub fn call(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResult) !void 
     const ir_args = try c.ir.allocArray(*ir.Expr, sig.params_len);
     for (sig.params(), 0..) |param, i| {
         var arg = try sema_access.semaField(c, args, ctx.node, i, param.get_type(), ctx.node);
+        // The arguments of a scope's thread are a tuple inside this one (`@scope_thread_body`). That tuple moves as a
+        // `NoCopy` field does, because it can hold one. The type is made by `meta.new_struct` and is not marked.
+        if (!arg.owned and arg.type.isInstanceOf(c.sema.fn_tuple_tmpl) and sema_move.canMoveImplicitly(c, arg)) {
+            arg = try sema_move.semaMove(c, arg, ctx.node);
+        }
         arg = try cy.sema_func.ownOrManageArg(c, arg, param.sink, ctx.node);
         // arg = try sema_move.semaOwn(c, arg, ctx.node);
         ir_args[i] = arg.ir;

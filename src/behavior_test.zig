@@ -1577,6 +1577,8 @@ fn test_modules(run: *Runner) void {
             run.case("modules/net_fiber.cy");
             run.case("modules/fiber_offload.cy");
             run.case("concurrency/future_outcome.cy");
+            run.case("concurrency/spawn_static_panic_msg.cy");
+            run.case("concurrency/scope_spawn_nocopy.cy");
             run.case("concurrency/fiber_move_nocopy.cy");
             run.case("concurrency/scope_spawn_cancel_cmd.cy");
             run.case("modules/http.cy");

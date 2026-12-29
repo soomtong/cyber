@@ -1532,7 +1532,7 @@ pub fn semaOwn(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) !sema.ExprR
 /// Whether a `NoCopy` value that would be copied moves instead: it does when it is read from a local or a member path
 /// of one (`total(xs)`, `Box{v: s.xs}`). A later use of the local is an error that names this place. A value that `move`
 /// could not take is left to the copy error. See `docs/decisions/project_last_use.md`.
-fn canMoveImplicitly(c: *cy.Chunk, expr: sema.ExprResult) bool {
+pub fn canMoveImplicitly(c: *cy.Chunk, expr: sema.ExprResult) bool {
     var cur = expr.ir;
     while (cur.code == .field) {
         const rec = cur.cast(.field).rec;

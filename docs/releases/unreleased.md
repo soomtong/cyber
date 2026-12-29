@@ -92,6 +92,10 @@
 
 ## 그 밖의 고침
 
+- `s.spawn(f, {move conn})`이 `@deinit`이 있는 `NoCopy` 값(`net.Conn`, `os.File`, `Map`)을 받는다(N-258). 전에는 'Cannot
+  copy `Conn`: the type implements `NoCopy`.'로 컴파일되지 않았다.
+- spawn 스레드의 panic 문구가 0으로 나누기처럼 런타임이 정해 둔 것이어도 `await`와 `outcome`에 온다(N-259): 'Spawned
+  thread panicked: Division by zero.' 전에는 'Spawned thread did not finish.'만 보였다.
 - fiber가 spawn 스레드의 결과를 받는 동안 그 결과의 `@send`는 `suspend`나 `await`를 할 수 없다. 'Cannot await while a list
   or a map runs ..., or while `await` runs the `@send` of a result.'로 panic한다. 전에는 같은 future를 기다리던 다른 fiber가
   결과를 한 번 더 꺼내 해제된 메모리를 읽었다.

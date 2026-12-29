@@ -8033,11 +8033,11 @@ fn @scope_thread_entry[const Sig FuncSig](func funcptr_t[Sig], state Ptr[byte], 
     return res
 
 -- The fiber of a scope's thread.
-fn @scope_thread_body[const Sig FuncSig](func funcptr_t[Sig], state Ptr[byte], out ^ScopeThreadOut[Sig.ret()], args FnTuple[Sig]):
-    out.res = @scope_thread_call(func, state, args)
+fn @scope_thread_body[const Sig FuncSig](func funcptr_t[Sig], state Ptr[byte], out ^ScopeThreadOut[Sig.ret()], sink args FnTuple[Sig]):
+    out.res = @scope_thread_call(func, state, move args)
 
 -- Makes the call and tells the owner's scope when the result is an error (`E!T`).
-fn @scope_thread_call(func funcptr_t[%Sig], state Ptr[byte], args FnTuple[Sig]) -> Sig.ret():
+fn @scope_thread_call(func funcptr_t[%Sig], state Ptr[byte], sink args FnTuple[Sig]) -> Sig.ret():
     #switch type.info(Sig.ret()):
         #case .result |result_t|:
             #if result_t.child == void:
@@ -8050,7 +8050,8 @@ fn @scope_thread_call(func funcptr_t[%Sig], state Ptr[byte], args FnTuple[Sig]) 
                     @thread_set_err(state, err)
                     return err
                 return val
-    return @call(func, args)
+        #else:
+            return @call(func, args)
 
 -- Runs on the spawned thread once its result was received or dropped. Destructs the result in its heap.
 fn @thread_drop[const Sig FuncSig](res Ptr[Sig.ret()]):

@@ -105,6 +105,14 @@
 - `sink` · `scope` · `const` 파라미터의 타입이 `!`로 시작하면(`fn a(sink x !int)`) 'Expected a parameter name.'으로
   파싱되지 않던 것을 고쳤다(N-263). 수식어가 없을 때처럼 이름 뒤의 스페이스에서 이름이 끝난다. 함수 · 메서드 · 람다의
   파라미터와 함수 타입(`fn(sink !int) -> int`)이 모두 같다.
+- 람다의 `sink` 파라미터가 람다의 함수 타입에서 빠지던 것을 고쳤다(N-265). `var h fn(sink ?int) -> int = fn(sink x ?int)
+  => 1`이 'Expected type `fn(sink ?int) -> int`, found `fn(?int) -> int`.'로 거절되었다. 깨지는 변경이 둘 있다. 람다는
+  이제 같은 꼴로 선언한 함수와 타입이 같아서, `sink` 람다를 `sink` 없는 함수 타입(`fn(int) -> int`)에 넣으면 컴파일
+  오류다. 그리고 `sink` 람다에 넘긴 지역 변수는 복사되지 않고 옮겨지므로 호출 뒤에 쓸 수 없다.
+- `Func[...]` 파라미터가 있는 람다를 람다 인자로 부르면(`h := fn(k Func[fn(int) -> int]) -> int: ...` 뒤
+  `h(|n| n + 1)`) Debug 빌드의 컴파일러가 'Expected resolved type Func.'로 panic하고 릴리스 빌드는 그 `Func`를
+  누수하던 것을 고쳤다(N-266). 같은 원인으로 람다 파라미터에서 처음 쓴 템플릿 인스턴스의 필드를 찾지 못했다
+  (`fn(k Wrap[int]) => k.x`가 'Field `x` does not exist in `Wrap[int]`.').
 - 페이로드가 메모리를 갖지 않는 choice(`case id int`, `case none`)의 `@deinit`과 `@copy`가 돌지 않던 것을 고쳤다(N-264).
   페이로드가 메모리를 갖는 choice도 `@copy`는 무시되고 페이로드가 그대로 복사되었다. 이제 구조체처럼 프로그램의
   `@copy`와 `@deinit`이 돈다.

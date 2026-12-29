@@ -4781,7 +4781,7 @@ print(f(4))          --> 8
 
 An `fnsym` template argument picks the same way: with `type W[const F fnsym(int) -> int]`, `W[twice]` takes `fn twice(n int) -> int`.
 
-A parameter type of a function type can be `sink`: `fn(sink str) -> int` is the type of `fn eats(sink s str) -> int`. The function owns the argument, while a `fn(str) -> int` borrows it, so the two types are different. Passing `eat` with a `str` parameter to `fn(sink str) -> int` reports 'Expected argument `fn(sink str) -> int`, found `fn(str) -> int`, ...'.
+A parameter type of a function type can be `sink`: `fn(sink str) -> int` is the type of `fn eats(sink s str) -> int`. The function owns the argument, while a `fn(str) -> int` borrows it, so the two types are different. Passing `eat` with a `str` parameter to `fn(sink str) -> int` reports 'Expected argument `fn(sink str) -> int`, found `fn(str) -> int`, ...'. A lambda with a `sink` parameter has the same type as such a function: `fn(sink s str) => s.len()` is a `fn(sink str) -> int`, and a local passed to it moves in. An [inferred lambda](#inferred-lambdas) (`|s| s.len()`) takes `sink` from the target type.
 
 A function name is already a value, so pass the name itself to a function type parameter. Borrowing it is a compile error. `&twice` reports 'Cannot borrow the function `twice`. A function is already a value: `f := twice`.', and `&&twice` reports 'Cannot exclusively borrow the function `twice`. ...'.
 

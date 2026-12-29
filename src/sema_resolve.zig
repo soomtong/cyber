@@ -1580,16 +1580,19 @@ pub fn pushLambdaFuncParams(c: *cy.Chunk, params: []const *ast.FuncParam) !void 
                 param_group_end = indexOfTypedParam(params, i + 1) orelse {
                     return c.reportError("Expected a type for the parameter.", @ptrCast(param));
                 };
-                param_group_t = try cte.eval_type2(c, false, params[param_group_end].type.?);
+                param_group_t = try cte.eval_type2(c, true, params[param_group_end].type.?);
             }
             type_ = param_group_t.?;
         } else {
-            type_ = try cte.eval_type2(c, false, param.type.?);
+            // A lambda is checked in a body, so a type that is first named here is resolved as for a local
+            // (`fn(k Func[fn(int) -> int])` called with a lambda, N-266).
+            type_ = try cte.eval_type2(c, true, param.type.?);
         }
         const type_n = param.type orelse params[param_group_end].type.?;
         try sema_type.checkSigType(c, type_, false, type_n);
         try sema_type.requireValueType(c, type_, sema_type.param_type_what, type_n);
-        try c.func_param_stack.append(c.alloc, .init(type_));
+        // `sink` is part of the function type, as for a declared function (N-265).
+        try c.func_param_stack.append(c.alloc, .init2(type_, param.sink_param));
     }
     if (params.len > sema_local.max_func_params) {
         try sema_local.checkParamLimit(c, params.len, @ptrCast(params[sema_local.max_func_params]));

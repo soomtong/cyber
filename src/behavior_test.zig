@@ -340,6 +340,13 @@ fn test_functions(run: *Runner) void {
     run.case("functions/call_overload_call_arg_ct_error.cy");
     run.case("functions/call_overload_ct_param.cy");
     run.case("functions/param_modifier_result_type.cy");
+    run.case("functions/lambda_sink_param.cy");
+    run.case("functions/lambda_sink_param_moved_error.cy");
+    run.case("functions/lambda_sink_param_mismatch_error.cy");
+    run.case("functions/lambda_sink_param_lent.cy");
+    run.case("functions/lambda_func_param.cy");
+    run.case("functions/lambda_sink_param_closure.cy");
+    run.case("functions/lambda_sink_param_generic.cy");
     run.case("functions/call_overload_if_expr_arg.cy");
     run.case("functions/func_ct_param_type_error.cy");
     run.case("functions/func_ct_param_dep_type_error.cy");

@@ -157,6 +157,9 @@ pub const Compiler = struct {
     /// Every step of compile-time evaluation taken in this compile. Unlike `ct_eval_steps`, it keeps the steps of an
     /// analysis that overload matching discards. It never goes down, so repeated probes stay bounded.
     ct_eval_work: u32 = 0,
+    /// The steps that evaluating the call arguments of overloaded compile-time calls took (`sema_func.CtOnceSlot`).
+    /// The value is kept when the candidate that evaluated it is discarded, so its steps are kept too.
+    ct_once_steps: u32 = 0,
     /// The template instances (types and functions) that this compile created (`sema_resolve.countTemplateInstance`).
     template_instances: u32 = 0,
     /// A compile-time limit was reported in this compile: the recovery stops (`canGoOn`), since every later
@@ -627,6 +630,7 @@ pub const Compiler = struct {
     pub fn resetCtLimits(self: *Compiler) void {
         self.ct_eval_steps = 0;
         self.ct_eval_work = 0;
+        self.ct_once_steps = 0;
         self.template_instances = 0;
         self.ct_limit_reached = false;
         self.heap.eval_used_start = self.eval_account.used.load(.monotonic);

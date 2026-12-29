@@ -1684,7 +1684,7 @@ pub fn evalFitTarget(c: *cy.Chunk, tval: TypeValue, target_t: *cy.Type, node: *a
 /// (N-152). In the exact pass of an overloaded call, the argument itself is not converted. A constant that is expanded
 /// in runtime code (`ct_inline.value`) is not cast here. It keeps its type for the overload and the operator that it is
 /// given to.
-fn evalFitNumber(c: *cy.Chunk, tval: TypeValue, target_t: *cy.Type, node: *ast.Node) !?Value {
+pub fn evalFitNumber(c: *cy.Chunk, tval: TypeValue, target_t: *cy.Type, node: *ast.Node) !?Value {
     if (try evalFitTarget(c, tval, target_t, node)) |new| return new;
     if (c.ct_exact_arg == node) return null;
     return evalNumberCast(tval, target_t, true);

@@ -63,6 +63,9 @@ const ArgType = enum {
     /// An argument analyzed once without a target (`checkAmbiguousCall`): each candidate only fits the result to its
     /// parameter.
     probe_resolved,
+    /// A call argument of an overloaded compile-time call (`ctOnceArgs`). The first concrete candidate that matches it
+    /// evaluates it, and the others fit that value (N-274).
+    ct_once,
     skip,
 };
 
@@ -82,6 +85,7 @@ pub const Argument = struct {
     data: union {
         pre_resolved: sema.ExprResult,
         receiver: sema.ExprResult,
+        once: *CtOnceSlot,
     },
     resolve_t: ResolvedArgType,
     res: union {
@@ -1214,9 +1218,21 @@ fn matchFuncSymAll(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Ar
     var best_match_err = FuncMatchError.init(undefined, 0, undefined);
     var best_span = false;
 
+    // A call argument of a compile-time call is evaluated once, by the first concrete candidate that gets to it, and
+    // the other concrete candidates fit that value to their parameter. Evaluating it for each candidate ran its effects
+    // again (N-274). A template candidate infers from the argument, so it is given the argument as written.
+    var ct_pre = pre_args;
+    var ct_end = end_args;
+    const ct_once = if (req_value and func_sym.numFuncs > 1) try ctOnceArgs(c, pre_args, end_args) else null;
+    defer if (ct_once) |once| once.deinit(c);
+    if (ct_once) |once| {
+        ct_pre = once.args;
+        ct_end = &.{};
+    }
+
     if (func_sym.numFuncs > 1) {
         if (req_value) {
-            try checkAmbiguousCtCall(c, func_sym, pre_args, end_args, node);
+            try checkAmbiguousCtCall(c, func_sym, ct_pre, ct_end, node);
         } else {
             try checkAmbiguousCall(c, func_sym, pre_args, end_args, nargs, node);
         }
@@ -1255,13 +1271,14 @@ fn matchFuncSymAll(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Ar
             if (func.type == .generic) continue;
             const saved_exact = c.ct_exact_pass;
             const saved_steps = c.compiler.ct_eval_steps;
+            const saved_once = c.compiler.ct_once_steps;
             c.ct_exact_pass = true;
             defer c.ct_exact_pass = saved_exact;
             var match_err: FuncMatchError = undefined;
-            if (try matchOverloadedFuncCt(c, func, pre_args, end_args, req_value, &match_err, node)) |res| {
+            if (try matchOverloadedFuncCt(c, func, ct_pre, ct_end, req_value, &match_err, node)) |res| {
                 return .{ .func = func, .kind = res.kind, .data = res.data };
             }
-            c.compiler.ct_eval_steps = saved_steps;
+            c.compiler.ct_eval_steps = saved_steps + (c.compiler.ct_once_steps - saved_once);
         }
     }
 
@@ -1296,7 +1313,8 @@ fn matchFuncSymAll(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Ar
 
             const ct_call = req_value or func.info.const_eval_only;
             if (ct_call) {
-                if (try matchOverloadedFuncCt(c, func, pre_args, end_args, req_value, &match_err, node)) |res| {
+                const once = req_value and func.type != .generic;
+                if (try matchOverloadedFuncCt(c, func, if (once) ct_pre else pre_args, if (once) ct_end else end_args, req_value, &match_err, node)) |res| {
                     return .{
                         .func = func,
                         .kind = res.kind,
@@ -1342,6 +1360,71 @@ fn matchFuncSymAll(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Ar
         }
     }
     return reportCallFuncMismatch2(c, pre_args, end_args, best_func, best_match_err, node);
+}
+
+/// The value of a `.ct_once` argument, once a candidate evaluated it. `failed` when the evaluation failed: the error
+/// is the error of the call, also from the ambiguity check, so the argument is not evaluated again in this call. A call does not
+/// use the type of its target (`cte.evalCallExpr`), so it evaluates the same without one.
+pub const CtOnceSlot = struct {
+    val: ?cy.TypeValue = null,
+    failed: bool = false,
+};
+
+const CtOnceArgs = struct {
+    args: []Argument,
+    slots: []CtOnceSlot,
+
+    fn deinit(self: CtOnceArgs, c: *cy.Chunk) void {
+        for (self.slots) |slot| {
+            if (slot.val) |val| c.heap.destructValue(val);
+        }
+        c.alloc.free(self.slots);
+        c.alloc.free(self.args);
+    }
+};
+
+/// Whether the evaluation of a call argument failed.
+fn hasFailedOnceArg(args: []const Argument) bool {
+    for (args) |arg| {
+        if (arg.type == .ct_once and arg.data.once.failed) return true;
+    }
+    return false;
+}
+
+fn isCtOnceArg(node: *ast.Node) bool {
+    return switch (node.type()) {
+        .callExpr => true,
+        .group => isCtOnceArg(node.cast(.group).child),
+        else => false,
+    };
+}
+
+/// The arguments of an overloaded compile-time call, with each call argument (`f(g())`, `f((g()))`) as `.ct_once`.
+/// Null when no argument is a call.
+fn ctOnceArgs(c: *cy.Chunk, pre_args: []const Argument, end_args: []const *ast.Node) !?CtOnceArgs {
+    var num_calls: usize = 0;
+    for (pre_args) |arg| {
+        if (arg.type == .standard and isCtOnceArg(arg.node)) num_calls += 1;
+    }
+    for (end_args) |arg| {
+        if (isCtOnceArg(arg)) num_calls += 1;
+    }
+    if (num_calls == 0) return null;
+
+    const args = try c.alloc.alloc(Argument, pre_args.len + end_args.len);
+    errdefer c.alloc.free(args);
+    const slots = try c.alloc.alloc(CtOnceSlot, num_calls);
+    @memset(slots, .{});
+    var slot_idx: usize = 0;
+    for (0..args.len) |i| {
+        const arg = if (i < pre_args.len) pre_args[i] else Argument.init(end_args[i - pre_args.len]);
+        args[i] = arg;
+        if (arg.type != .standard or !isCtOnceArg(arg.node)) continue;
+        args[i] = .{ .type = .ct_once, .data = .{ .once = &slots[slot_idx] }, .resolve_t = .null, .res = undefined,
+            .node = arg.node };
+        slot_idx += 1;
+    }
+    return .{ .args = args, .slots = slots };
 }
 
 /// Matches the template overloads that are a narrower form of `func`, the narrowest first. Returns the first one that
@@ -1578,8 +1661,9 @@ fn checkAmbiguousCall(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const
 /// (`const N = f('x')` with `fn f(a ?[N]int)` after `fn f(a str)`).
 fn checkAmbiguousCtCall(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Argument, end_args: []const *ast.Node,
     node: *ast.Node) !void {
-    // Matching a candidate evaluates the arguments. A call could change a local of the compile-time function that
-    // makes the call (`h(bump(&&n))`), so an argument with a call is not evaluated here, and the call is not checked.
+    // Matching a candidate evaluates the arguments. An argument with a call inside could change a local of the
+    // compile-time function that makes the call (`h(if (bump(&&n) > 0) 1 else 2)`), so such a call is not checked. A
+    // call argument (`h(bump(&&n))`) is a `.ct_once` argument here, evaluated once (`ctOnceArgs`).
     for (pre_args) |arg| {
         if (arg.type != .standard or isCtProbeSafeArg(arg.node)) continue;
         return;
@@ -1594,8 +1678,10 @@ fn checkAmbiguousCtCall(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []con
 
     const saved_exact = c.ct_exact_pass;
     defer c.ct_exact_pass = saved_exact;
+    // The steps of a call argument that a candidate evaluated count, since the call uses that value (`CtOnceSlot`).
     const saved_steps = c.compiler.ct_eval_steps;
-    defer c.compiler.ct_eval_steps = saved_steps;
+    const saved_once = c.compiler.ct_once_steps;
+    defer c.compiler.ct_eval_steps = saved_steps + (c.compiler.ct_once_steps - saved_once);
     var matched: [8]*cy.Func = undefined;
     var num_matched: usize = 0;
     for ([_]bool{ true, false }) |exact| {
@@ -1612,9 +1698,10 @@ fn checkAmbiguousCtCall(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []con
             const report_start = c.compiler.reports.items.len;
             var match_err: FuncMatchError = undefined;
             // Like the exact pass of the call, a candidate's evaluation of the arguments does not count.
-            defer c.compiler.ct_eval_steps = saved_steps;
+            // The error of a call argument is the error of the call (`CtOnceSlot`).
+            defer c.compiler.ct_eval_steps = saved_steps + (c.compiler.ct_once_steps - saved_once);
             const res = matchFuncSigCt(c, func.sig, pre_args, end_args, .{ .req_value = true }, &match_err, node) catch |err| {
-                if (err != error.CompileError or c.compiler.ct_limit_reached) return err;
+                if (err != error.CompileError or c.compiler.ct_limit_reached or hasFailedOnceArg(pre_args)) return err;
                 for (c.compiler.reports.items[report_start..]) |*report| {
                     report.deinit(c.alloc);
                 }
@@ -2255,6 +2342,10 @@ fn resolveRtArg(c: *cy.Chunk, arg: Argument, node: *ast.Node, opt_target: ?sema.
         },
         .pre_resolved => {
             return arg.data.pre_resolved;
+        },
+        .ct_once => {
+            // Only compile-time matching sees one. As written, if another path gets it.
+            return resolveRtArg(c, Argument.init(node), node, opt_target, overloaded, fit_target);
         },
         .probe_resolved => {
             var res = arg.data.pre_resolved;
@@ -3045,19 +3136,51 @@ fn matchPreArgCt(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, req_value: 
             return arg.data.pre_resolved.data.ct_value;
         }
         ct_value = try c.heap.copy_value(arg.data.pre_resolved.data.ct_value);
+    } else if (arg.type == .ct_once) {
+        // A call argument evaluated once (`ctOnceArgs`). It fits the parameter as the result of the call fits its
+        // target, also only exactly in the exact pass. A `Code` parameter takes the expression without evaluating it.
+        if (param_t == c.sema.code_t) {
+            out_match.* = true;
+            return cy.TypeValue.init(c.sema.code_t, cy.Value.initPtr(arg.node));
+        }
+        const slot = arg.data.once;
+        // Its error was reported, and the call stops with it.
+        if (slot.failed) return error.CompileError;
+        if (slot.val == null) {
+            // The calls inside the argument match as usual, as in `evalCtCallArg`.
+            const saved_exact = c.ct_exact_pass;
+            const saved_arg = c.ct_exact_arg;
+            c.ct_exact_pass = false;
+            c.ct_exact_arg = null;
+            defer {
+                c.ct_exact_pass = saved_exact;
+                c.ct_exact_arg = saved_arg;
+            }
+            // The steps of the slots of a nested call are in the steps of this one.
+            const start_steps = c.compiler.ct_eval_steps;
+            const start_once = c.compiler.ct_once_steps;
+            defer c.compiler.ct_once_steps = start_once + (c.compiler.ct_eval_steps -| start_steps);
+            errdefer slot.failed = true;
+            slot.val = try cte.evalTarget(c, arg.node, null);
+        }
+        const tval = slot.val.?;
+        if (tval.type.id() == param_t.id()) {
+            ct_value = try c.heap.copy_value(tval);
+        } else {
+            const saved_arg = c.ct_exact_arg;
+            c.ct_exact_arg = if (c.ct_exact_pass) arg.node else null;
+            defer c.ct_exact_arg = saved_arg;
+            const fit = (try cte.evalFitNumber(c, tval, param_t, arg.node)) orelse {
+                out_match.* = false;
+                return cy.TypeValue.init(tval.type, undefined);
+            };
+            ct_value = cy.TypeValue.init(param_t, fit);
+        }
     } else if (arg.type == .standard) {
         if (req_value) {
-            const res = (try evalCtCallArg(c, arg.node, param_t)) orelse {
-                out_match.* = false;
-                return cy.TypeValue.init(param_t, undefined);
-            };
-            if (param_t.id() != res.type.id()) {
-                // The value is not passed on, so it is released here.
-                c.heap.destructValue(res);
-                out_match.* = false;
-                return cy.TypeValue.init(param_t, undefined);
-            }
-            ct_value = res;
+            // As an argument after the receiver, also for one that `ctOnceArgs` moved to the front: a `Code`
+            // parameter takes the expression, and a mismatch keeps the type of the argument for the error.
+            return matchArgCt(c, arg.node, param, req_value, out_match);
         } else {
             const res = try c.semaExprTarget(arg.node, param_t);
             if (res.type.id() != param_t.id()) {

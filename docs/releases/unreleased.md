@@ -102,6 +102,12 @@
 
 ## 그 밖의 고침
 
+- 같은 지역에서 다른 필드를 먼저 옮긴 뒤 옮긴 필드의 부분을 읽거나 빌리면(`x := move w.a` 다음 `(move w.b).n`,
+  `&(move w.b)`, 인덱스나 뒤 인자 안의 `(move w.b).n`) 'This member was moved and is no longer alive.'로 잘못 거절하던 것을
+  고쳤다(N-254). 그 필드는 옮긴 뒤 온전한 값이다.
+  - 안쪽 필드를 옮긴 필드를 통째로 옮기는 `move o.inner`(`move o.inner.s` 뒤)는 컴파일되고 옮긴 부분을 한 번 더
+    소멸시켰다. 이제 'Cannot move a partially moved value.'다(깨지는 변경). `NoCopy` 필드가 `move` 없이 옮겨지는 경우도
+    같다(`x := o.inner.a` 다음 `y := o.inner`, `f(o.inner)`). 옮긴 안쪽 필드에 다시 대입한 뒤에는 통째로 옮길 수 있다.
 - 깨지는 변경: `@copy` 없이 `@deinit`만 있는 프로그램의 타입은 `NoCopy`다(N-260). 전에는 그 값이 바이트로 복사되고
   두 값이 모두 소멸되어 같은 자원을 두 번 놓았다(`z := x`, `z := x.r`, `^r`, `(move w.nc).r`, 값으로 잡는 루프
   `for xs |r|:`(N-256), 맵 리터럴(N-255)). 이제 지역 변수와 그 필드는 `move` 없이 옮겨지고, 포인터 뒤의 값처럼 옮길 수

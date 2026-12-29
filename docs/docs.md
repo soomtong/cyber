@@ -5826,6 +5826,7 @@ h := move f
 --> error: Cannot move a partially moved value.
 f = Foo{a: 1, b: 'x'}     -- Ok. `f` is whole again.
 ```
+The same holds for a nested member whose own member was moved: after `s := move o.inner.s`, `move o.inner` is 'Cannot move a partially moved value.' A member that is moved whole is a whole value, also when other members of the variable were moved before: `x := move p.a`, then `n := (move p.b).name` or `peek(&(move p.b))`.
 A member is moved out of the variable that owns the value. Through a borrow the value belongs to another variable, so its members stay where they are:
 ```cy
 fn take(f &&Foo) -> str:

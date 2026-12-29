@@ -1787,6 +1787,9 @@ fn semaMove2(c: *cy.Chunk, res_: sema.ExprResult, copy_lent: bool, child: *ast.N
         // `sema_local.lendParams` copies a parameter whose member the body moves (`changesValue`).
         return c.reportError("Internal error: a lent parameter is written.", child);
     }
+    // A member whose own member moved is moved whole only as the rest of it (`move w.in` after `move w.in.a`): the
+    // moved part would be destructed again (N-254).
+    try cy.sema_access.checkPartialMoveWhole(c, res, "move", child);
     const state_res = try c.proc().var_active_struct_fields.getOrPut(c.alloc, c.temp_access_path.var_id);
     if (!state_res.found_existing) {
         const fields = try c.ir.allocArray(bool, local.decl_t.cast(.struct_t).field_state_len);
@@ -1815,6 +1818,9 @@ fn semaMove2(c: *cy.Chunk, res_: sema.ExprResult, copy_lent: bool, child: *ast.N
     // Not a place any more: the member is inactive in its local, so a use that reads it in place (`(move w.a).n`) would
     // leave it to nobody. Like a moved local, it is a value that its consumer takes or a temporary destructs (N-253).
     res.addressable = false;
+    // The moved value is whole: the access path of its local, where the member is now inactive, does not apply to its
+    // parts (`(move w.b).n` after `move w.a`, N-254).
+    res.check_struct_field_access = false;
     return res;
 }
 

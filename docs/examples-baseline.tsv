@@ -147,6 +147,7 @@ value-ownership#4	CompileError: Undeclared variable `Foo`.
 copy-semantics#2	CompileError: A compile-time type cannot be used here. Use the `MetaType` initializer.
 copy-semantics#5	CompileError: `f` was moved at 8:6. Borrow it with `&f` or clone it to use it here.
 copy-semantics#6	CompileError: Cannot find the symbol `Foo`.
+copy-semantics#7	CompileError: Cannot copy `Conn`: the type has a `@deinit` and no `@copy`. Move the value with `move`, or give the type a `@copy`.
 moving#1	CompileError: `a` was moved at 2:11. Borrow it with `&a` or clone it to use it here.
 moving#2	CompileError: Undeclared variable `compute_sum`.
 moving#4	CompileError: Undeclared variable `m`.

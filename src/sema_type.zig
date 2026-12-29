@@ -1051,7 +1051,46 @@ fn reportNoCopyInSlice(c: *cy.Chunk, inst_t: *cy.Type, arg_t: *cy.Type, fallback
     defer c.alloc.free(name);
     const arg_name = try c.sema.allocTypeName(arg_t);
     defer c.alloc.free(arg_name);
+    if (deinitWithoutCopyIn(c, arg_t)) |cause| {
+        const cause_name = try c.sema.allocTypeName(cause);
+        defer c.alloc.free(cause_name);
+        return c.reportErrorFmt("A slice `{}` copies its elements, so the element type `{}` cannot be `NoCopy`. `{}` has a `@deinit` and no `@copy`: give it a `@copy`, or use `Array[{}]`, which moves the elements.", &.{cy.fmt.v(name), cy.fmt.v(arg_name), cy.fmt.v(cause_name), cy.fmt.v(arg_name)}, at);
+    }
     return c.reportErrorFmt("A slice `{}` copies its elements, so the element type `{}` cannot be `NoCopy`. Use `Array[{}]`, which moves them.", &.{cy.fmt.v(name), cy.fmt.v(arg_name), cy.fmt.v(arg_name)}, at);
+}
+
+/// Whether `type_` is `NoCopy` only because it has a `@deinit` and no `@copy` (`resolve_type_info`, N-260). Not a type
+/// that implements `NoCopy` or has a `NoCopy` member besides: a `@copy` would not make it copyable.
+pub fn deinitWithoutCopy(type_: *cy.Type) bool {
+    return type_.info.no_copy_deinit;
+}
+
+/// The type in `type_` or its members (fields, payloads, elements of a fixed array) that has a `@deinit` and no `@copy`,
+/// for the message of a copy that `NoCopy` rejects. `null` when a `@copy` there would not make `type_` copyable: the
+/// type or another member is `NoCopy` for another reason.
+pub fn deinitWithoutCopyIn(c: *cy.Chunk, type_: *cy.Type) ?*cy.Type {
+    return deinitWithoutCopyIn2(c.sema.types.items[bt.NoCopy].cast(.generic_trait), type_, 0);
+}
+
+fn deinitWithoutCopyIn2(no_copy: *cy.types.GenericTrait, type_: *cy.Type, depth: u32) ?*cy.Type {
+    if (depth > 16 or !type_.info.no_copy) return null;
+    if (deinitWithoutCopy(type_)) return type_;
+    // A type with a `@deinit` of its own is `NoCopy` through its members, and its own `@copy` is the way out.
+    if (type_.sym().has_decl("@deinit") or type_.sym().has_decl("@copy")) return null;
+    var cause: ?*cy.Type = null;
+    if (type_.kind() == .vector) return deinitWithoutCopyIn2(no_copy, type_.cast(.vector).elem_t, depth + 1);
+    if (type_.implementsTrait(no_copy)) return null;
+    if (type_.fields()) |fields| for (fields) |field| {
+        if (!field.type.info.no_copy) continue;
+        const t = deinitWithoutCopyIn2(no_copy, field.type, depth + 1) orelse return null;
+        if (cause == null) cause = t;
+    };
+    if (type_.cases()) |cases| for (cases) |case| {
+        if (!case.payload_t.info.no_copy) continue;
+        const t = deinitWithoutCopyIn2(no_copy, case.payload_t, depth + 1) orelse return null;
+        if (cause == null) cause = t;
+    };
+    return cause;
 }
 
 /// Resolves the fields of `struct_t` from its declaration `decl`, which must belong to `c`. Sets the layout of the
@@ -1279,6 +1318,13 @@ fn resolve_type_info(c: *cy.Chunk, sym: *cy.sym.TypeSym, info: *cy.types.TypeInf
         }
     } else {
         if (has_no_copy_child) {
+            info.no_copy = true;
+        }
+        // A copy byte for byte would destruct the same resource twice: a type of the program with a `@deinit` copies only
+        // with its own `@copy`, and without one it moves like a `NoCopy` type (N-260). The types of the builtin modules
+        // (`Slice`, `Buffer`) copy their members and their `@deinit` releases what each copy holds.
+        if (!has_user_copy and sym.has_decl("@deinit") and !sym.head.getRootChunk().is_builtin) {
+            info.no_copy_deinit = !info.no_copy;
             info.no_copy = true;
         }
     }

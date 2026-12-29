@@ -11,6 +11,8 @@ type Inner:
     id int
 fn (&Inner) @deinit():
     log += 1
+fn (&Inner) @copy() -> Inner:
+    return Inner{id: self.id}
 
 -- Stops in its `@deinit` every time, also while it is cancelled.
 type E:
@@ -21,6 +23,8 @@ fn (&E) @deinit():
     if stopping:
         deep(3)
     log += 1000
+fn (&E) @copy() -> E:
+    return E{s: self.s, in: self.in}
 fn deep(k int):
     if k == 0:
         suspend

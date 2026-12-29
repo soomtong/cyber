@@ -4,18 +4,18 @@ type Res:
 fn (&Res) @deinit():
     pass
 
-fn mk() -> []Res:
-    return {Res{name: 'a'}}
+fn mk() -> Res:
+    return Res{name: 'a'}
 
 _ = spawn mk()
 
 --cytest: error
---CompileError: Expected sendable: `[]Res`. `spawn` copies its arguments and its result to the other thread, which takes values without references, `str`, and slices, options, choices and structs of those. A `NoCopy` struct or choice, or one with `@deinit`, needs a method `@send(dst Thread) -> Self`; a box `^T` cannot be sent yet.
+--CompileError: Expected sendable: `Res`. `spawn` copies its arguments and its result to the other thread, which takes values without references, `str`, and slices, options, choices and structs of those. A `NoCopy` struct or choice, or one with `@deinit`, needs a method `@send(dst Thread) -> Self`; a box `^T` cannot be sent yet.
 --
 --core:7992:9:
 --        meta.error('Expected sendable: `' + type.name(T) + '`. `spawn` copies its arguments and its result to the ' +
 --        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
---While specializing `@check_sendable[[]Res]` here:
+--While specializing `@check_sendable[Res]` here:
 --core:7967:5:
 --    @check_sendable(Sig.ret())
 --    ^~~~~~~~~~~~~~~~~~~~~~~~~~

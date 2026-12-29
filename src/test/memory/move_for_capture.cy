@@ -10,6 +10,8 @@ type S struct:
 
 fn (&S) @deinit():
     log += 'd%{self.id} '
+fn (&S) @copy() -> S:
+    return S{id: self.id}
 
 fn eat(s S) -> int:
     log += 'e%{s.id} '

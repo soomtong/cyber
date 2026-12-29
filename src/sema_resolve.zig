@@ -158,6 +158,14 @@ pub fn check_instance_func_cstr(c: *cy.Chunk, instance: *cy.Instance, decl: *cy.
             defer c.alloc.free(impl_name);
             const trait_name = try c.sema.allocTypeName(cstr.cstr_t);
             defer c.alloc.free(trait_name);
+            // The `Copyable` of core, which has no builtin type id.
+            if (cstr.cstr_t.sym().head.getRootChunk().is_builtin and std.mem.eql(u8, cstr.cstr_t.name(), "Copyable")) {
+                if (sema_type.deinitWithoutCopyIn(c, impl_t)) |cause| {
+                    const cause_name = try c.sema.allocTypeName(cause);
+                    defer c.alloc.free(cause_name);
+                    return c.reportErrorFmt("Expected `{}` to implement `{}`. `{}` has a `@deinit` and no `@copy`: give it a `@copy`.", &.{v(impl_name), v(trait_name), v(cause_name)}, node);
+                }
+            }
             return c.reportErrorFmt("Expected `{}` to implement `{}`.", &.{v(impl_name), v(trait_name)}, node);
         }
     }

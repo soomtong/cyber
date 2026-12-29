@@ -1,5 +1,6 @@
--- A list literal moves the values that it makes into the list: `@copy` and `@deinit` of the program run for them once,
--- for a type with `@copy` or with `@deinit` alone (N-251). A list made from a span that the program keeps copies it.
+-- A list literal moves the values that it makes into the list: `@copy` and `@deinit` of the program run for them once
+-- (N-251). A type with `@deinit` alone is `NoCopy` (N-260): it goes into an `Array` or a `Buffer`, which move it. A list
+-- made from a span that the program keeps copies it.
 use test
 
 global made int = 0
@@ -26,7 +27,7 @@ fn mkC(n int) -> C:
     return C{n: n}
 
 fn lists():
-    xs := []D{mkD(1), mkD(2)}
+    xs := Array[D]{mkD(1), mkD(2)}
     test.eq(0, gone)
     ys := Array[D]{mkD(3)}
     cs := []C{mkC(4), mkC(5)}
@@ -34,12 +35,12 @@ fn lists():
     test.eq(0, gone)
     test.eq(5, cs[1].n + xs[1].n + ys[0].n - 5)
     bs := Buffer[D]{mkD(6)}
-    ns := [][]D{{mkD(7)}, {}}
-    is := {mkD(8)}
+    ns := [][]C{{mkC(7)}, {}}
+    is := {mkC(8)}
     test.eq(0, gone)
     test.eq(8, is[0].n + ns[0][0].n + bs[0].n - 13)
 
-global GD []D = {mkD(9)}
+global GD Array[D] = {mkD(9)}
 
 made = 0
 lists()

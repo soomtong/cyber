@@ -99,6 +99,15 @@
 
 ## 그 밖의 고침
 
+- 깨지는 변경: `@copy` 없이 `@deinit`만 있는 프로그램의 타입은 `NoCopy`다(N-260). 전에는 그 값이 바이트로 복사되고
+  두 값이 모두 소멸되어 같은 자원을 두 번 놓았다(`z := x`, `z := x.r`, `^r`, `(move w.nc).r`, 값으로 잡는 루프
+  `for xs |r|:`(N-256), 맵 리터럴(N-255)). 이제 지역 변수와 그 필드는 `move` 없이 옮겨지고, 포인터 뒤의 값처럼 옮길 수
+  없는 복사는 'Cannot copy `R`: the type has a `@deinit` and no `@copy`. Move the value with `move`, or give the type a
+  `@copy`.' 컴파일 오류다. 그런 필드 · 페이로드를 가진 타입도 `NoCopy`다.
+  - 원소를 복사하는 리스트(`[]R`)와 맵(`Map[K, R]`)은 그 타입을 담을 수 없다: 'A slice `[]R` copies its elements, so the
+    element type `R` cannot be `NoCopy`. `R` has a `@deinit` and no `@copy`: give it a `@copy`, or use `Array[R]`, which
+    moves the elements.' 원소를 옮기는 `Array[R]`을 쓰거나 타입에 `@copy`를 준다.
+  - 내장 모듈의 타입(`[]T`, `Buffer[T]`)은 선언대로 복사된다.
 - `s.spawn(f, {move conn})`이 `@deinit`이 있는 `NoCopy` 값(`net.Conn`, `os.File`, `Map`)을 받는다(N-258). 전에는 'Cannot
   copy `Conn`: the type implements `NoCopy`.'로 컴파일되지 않았다.
 - spawn 스레드의 panic 문구가 0으로 나누기처럼 런타임이 정해 둔 것이어도 `await`와 `outcome`에 온다(N-259): 'Spawned

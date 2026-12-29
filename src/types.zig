@@ -78,7 +78,10 @@ pub const TypeInfo = packed struct(u16) {
     /// Type is an exclusive borrow or contains one.
     ex_borrow: bool = false,
 
-    padding: u7 = 0,
+    /// `no_copy` only because the type has a `@deinit` and no `@copy` (N-260): a `@copy` would make it copyable.
+    no_copy_deinit: bool = false,
+
+    padding: u6 = 0,
 };
 
 pub const Type = extern struct {

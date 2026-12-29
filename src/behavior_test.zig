@@ -200,6 +200,9 @@ fn test_syntax(run: *Runner) void {
     run.case("syntax/foreign_throw_error.cy");
     // The errors that docs/agent-guide.md quotes. The cli test `doc: every error that the guide quotes has a case.` needs a case here for each.
     run.case("agent_guide/array_nocopy_error.cy");
+    run.case("agent_guide/deinit_copy_error.cy");
+    run.case("agent_guide/deinit_slice_error.cy");
+    run.case("agent_guide/deinit_map_error.cy");
     run.case("agent_guide/comprehension_error.cy");
     run.case("agent_guide/default_param_error.cy");
     run.case("agent_guide/empty_list_error.cy");
@@ -550,6 +553,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/move_implicit.cy");
     run.case("memory/move_branch.cy");
     run.case("memory/move_member_value.cy");
+    run.case("memory/deinit_no_copy_moves.cy");
     run.case("memory/move_branch_use_after_error.cy");
     run.case("memory/undef_local.cy");
     run.case("memory/undef_local_read_error.cy");
@@ -1247,6 +1251,10 @@ fn test_memory(run: *Runner) void {
     run.case("memory/global_ex_borrow_managed_error.cy");
     run.case("memory/global_init_copy.cy");
     run.case("memory/global_init_nocopy_error.cy");
+    run.case("memory/deinit_no_copy_error.cy");
+    run.case("memory/deinit_no_copy_slice_error.cy");
+    run.case("memory/deinit_no_copy_map_error.cy");
+    run.case("memory/deinit_no_copy_explicit_error.cy");
     run.case("memory/ref_target_ex_borrow.cy");
     run.case("memory/ex_borrow_deref.cy");
     run.case("functions/value_receiver_borrow.cy");

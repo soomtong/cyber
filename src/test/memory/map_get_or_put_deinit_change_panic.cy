@@ -15,6 +15,8 @@ fn (&&V) @deinit():
     if armed == 1:
         armed = 0
         gr.?.m = {}
+fn (&V) @copy() -> V:
+    return V{n: self.n}
 h := ^R{m: {}}
 gr = h
 h.m[k(1)] = V{n: 1}
@@ -37,6 +39,6 @@ h.m.get_or_put(k(1), V{n: 2}).n += 5
 --core:4004:16 Map.get_or_put:
 --        return self.base.get_or_put(key, move val)
 --               ^
---@MainPath():22:1 main:
+--@MainPath():24:1 main:
 --h.m.get_or_put(k(1), V{n: 2}).n += 5
 --^

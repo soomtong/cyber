@@ -13,6 +13,8 @@ fn (&&K) @deinit():
         armed -= 1
         if armed > 0: return
         g.?.m = {}
+fn (&K) @copy() -> K:
+    return K{id: self.id}
 h := ^H{m: {}}
 g = h
 h.m[K{id: 1}] = {'a'.repeat(40)}
@@ -35,6 +37,6 @@ h.m.get_or_put(K{id: 1}, {}).append("b".repeat(40))
 --core:4002:20 Map.get_or_put:
 --            return self.base.get_or_put(move key, val)
 --                   ^
---@MainPath():20:1 main:
+--@MainPath():22:1 main:
 --h.m.get_or_put(K{id: 1}, {}).append("b".repeat(40))
 --^

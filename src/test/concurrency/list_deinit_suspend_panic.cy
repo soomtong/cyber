@@ -5,6 +5,8 @@ type D:
 
 fn (&D) @deinit():
     suspend
+fn (&D) @copy() -> D:
+    return D{n: self.n}
 
 global L []D = {}
 
@@ -21,7 +23,16 @@ _ = f.resume()
 --panic: Cannot suspend while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element, or while `spawn` or `await` runs a `@send`.
 --
 --[trace]
---@MainPath():12:5 work:
+--@MainPath():7:5 D.@deinit:
+--    suspend
+--    ^
+--core:5157:9 @destruct[D]:
+--        val.@deinit()
+--        ^
+--core:2236:5 Slice.remove:
+--    @destruct(T, self.ptr + idx)
+--    ^
+--@MainPath():14:5 work:
 --    L.remove(0)
 --    ^
 --core:7649:5 @fiber_entry[<FuncSig>]:
@@ -30,6 +41,6 @@ _ = f.resume()
 --core:7587:34 Fiber.resume:
 --    return @bitCast(FiberStatus, @fiber_resume(self.state))
 --                                 ^
---@MainPath():18:5 main:
+--@MainPath():20:5 main:
 --_ = f.resume()
 --    ^

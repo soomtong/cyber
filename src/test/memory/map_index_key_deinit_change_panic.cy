@@ -13,6 +13,8 @@ fn (&&K) @deinit():
         armed -= 1
         if armed > 0: return
         g.?.m = {}
+fn (&K) @copy() -> K:
+    return K{id: self.id}
 h := ^H{m: {}}
 g = h
 h.m[K{id: 1}] = {'a'.repeat(40)}
@@ -35,6 +37,6 @@ h.m[K{id: 1}].append('b'.repeat(40))
 --core:3990:16 Map.@index_addr:
 --        return self.base.@index_addr(move key)
 --               ^
---@MainPath():20:1 main:
+--@MainPath():22:1 main:
 --h.m[K{id: 1}].append('b'.repeat(40))
 --^

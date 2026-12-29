@@ -10,6 +10,8 @@ type Inner:
     id int
 fn (&Inner) @deinit():
     log += 1
+fn (&Inner) @copy() -> Inner:
+    return Inner{id: self.id}
 
 type E:
     s str
@@ -19,6 +21,8 @@ fn (&E) @deinit():
     if stop:
         stop = false
         deep(3)
+fn (&E) @copy() -> E:
+    return E{s: self.s, in: self.in}
 fn deep(k int):
     if k == 0:
         suspend

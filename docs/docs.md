@@ -4735,7 +4735,7 @@ A value read through a raw pointer (`buf[i]` of a `Ptr[T]`) is lent as it is: th
 
 Since the argument is the caller's value, a call cannot also borrow that value exclusively: `x.absorb(x)` with `fn (&&Rec) absorb(o Rec)` is the error 'Cannot pass an exclusive borrow of `x` together with another argument that borrows `x`.' Pass a copy instead (`y := x`, then `x.absorb(y)`).
 
-Other values that own memory, such as a list, a map, an option of a list, or a struct with a list field or a `@deinit`, are copied into the function, which owns its copy. A [`sink` parameter](#sink-parameter) also owns its argument: an argument read from a local is moved into it.
+Other values that own memory, such as a list, an option of a list, or a struct with a list field or a `@copy`, are copied into the function, which owns its copy. A `NoCopy` value (a map, an `Array`, a struct with a `@deinit` and no `@copy`) read from a local is moved into it. A [`sink` parameter](#sink-parameter) also owns its argument: an argument read from a local is moved into it.
 
 ### Function overloading.
 Functions can be overloaded by their type signature:
@@ -5592,6 +5592,26 @@ All of this applies to an array of arrays too: `Array[Array[int]]{{1}, {2, 3}}`.
 
 A vector of such elements (`[2]Foo`) cannot be copied either. It moves like its elements: after `w := v`, `v` cannot be used.
 
+A type of the program with a `@deinit` and no `@copy` is `NoCopy` too. A copy byte for byte would deinitialize the same resource twice, so it copies only with a `@copy` of its own, and without one it moves as above. A type with such a member (a field, a payload, an element of a vector) is `NoCopy` as well, and a list (`[]T`) or a map cannot hold it, since they copy their elements; an `Array` moves them:
+```cy
+type Conn:
+    fd int
+
+fn (&Conn) @deinit():
+    print('close %{self.fd}')
+
+a := Conn{fd: 3}
+b := a              -- Moves `a` into `b`. One `@deinit` runs, at the end of `b`.
+
+p := &b
+c := p.*
+--> error: Cannot copy `Conn`: the type has a `@deinit` and no `@copy`. Move the value with `move`, or give the type a `@copy`.
+
+xs := []Conn{}
+--> error: A slice `[]Conn` copies its elements, so the element type `Conn` cannot be `NoCopy`. `Conn` has a `@deinit` and no `@copy`: give it a `@copy`, or use `Array[Conn]`, which moves the elements.
+```
+A `@copy` that makes a value of its own lets the type be copied again, with one `@deinit` for each copy. The types of the builtin modules (`[]T`, `Buffer[T]`) copy as they are declared.
+
 Some types such as `Array` disallow copying but can still be [cloned](#cloning) or [moved](#moving).
 
 ### Cloning.
@@ -5625,9 +5645,9 @@ Moving a copyable value such as an `int` is allowed and still ends the source va
 and whether it can be moved are independent: a copyable type can be copied (`b := a`) or moved (`b := move a`), and a
 `NoCopy` type can only be moved or [cloned](#cloning).
 
-This differs from Rust, where a `Copy` type is always copied and has no move. Moving a copyable value is useful when the
-type has a custom `@deinit` and a copy would deinitialize the resource twice. It is also useful in generic code that must
-handle copyable and `NoCopy` element types with the same statement (`Array.append` stores its argument with `move val`).
+This differs from Rust, where a `Copy` type is always copied and has no move. Moving a copyable value saves the copy of
+a type with a `@copy`. It is also useful in generic code that must handle copyable and `NoCopy` element types with the
+same statement (`Array.append` stores its argument with `move val`).
 
 A `^T` or a `str` parameter is lent by the caller ([Passing arguments](#passing-arguments)). Moving it (`move p`)
 moves a copy made where it is moved, and the parameter cannot be used after that.

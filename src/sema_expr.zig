@@ -670,6 +670,14 @@ pub fn reportNoCopy(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) anyerror {
     const no_copy = c.sema.types.items[bt.NoCopy].cast(.generic_trait);
     if (try sema_type.implements(c, type_, no_copy, node)) {
         return c.reportErrorFmt("Cannot copy `{}`: the type implements `NoCopy`.", &.{v(name)}, node);
+    } else if (sema_type.deinitWithoutCopyIn(c, type_)) |cause| {
+        // A `@deinit` without a `@copy` makes the type `NoCopy` (`sema_type.resolve_type_info`, N-260).
+        if (cause == type_) {
+            return c.reportErrorFmt("Cannot copy `{}`: the type has a `@deinit` and no `@copy`. Move the value with `move`, or give the type a `@copy`.", &.{v(name)}, node);
+        }
+        const cause_name = try c.sema.allocTypeName(cause);
+        defer c.alloc.free(cause_name);
+        return c.reportErrorFmt("Cannot copy `{}`: its member type `{}` has a `@deinit` and no `@copy`. Move the value with `move`, or give `{}` a `@copy`.", &.{v(name), v(cause_name), v(cause_name)}, node);
     } else {
         return c.reportErrorFmt("Cannot copy `{}`: a member of the type implements `NoCopy`.", &.{v(name)}, node);
     }

@@ -23,14 +23,14 @@ if true:
     test.eq(11, a.len())
 test.eq(11, deinits)
 
--- A local passed by value is copied, so it stays usable.
+-- `Res` has a `@deinit` and no `@copy`, so it is `NoCopy` and a local passed by value moves (N-260).
 deinits = 0
 if true:
     a := Array[Res]{}
     r := Res{name: 'x'}
     a.append(r)
-    test.eq('x', r.name)
-    a.append(move r)
+    test.eq(0, deinits)
+    a.append(Res{name: 'y'})
     test.eq(2, a.len())
 test.eq(2, deinits)
 

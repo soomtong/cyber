@@ -7,6 +7,9 @@ type R:
     n int
 fn (&R) @deinit():
     live -= 1
+fn (&R) @copy() -> R:
+    live += 1
+    return R{n: self.n}
 fn mkR(n int) -> R:
     live += 1
     return R{n: n}

@@ -7,6 +7,8 @@ type D:
 fn (&D) @deinit():
     if self.n == 1:
         suspend
+fn (&D) @copy() -> D:
+    return D{n: self.n}
 type E:
     d D
     v int

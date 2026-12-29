@@ -509,6 +509,7 @@ Most compile errors say how to fix the code, for example 'Did you mean starts_wi
 - 'Expected `1` arguments, found `2`, when calling the function `fn print(...)`': write `print('%{a} %{b}')`.
 - 'Cannot find the symbol `&&` for `bool`.': logical AND. Write `and`.
 - 'Cannot copy ...: the type implements `NoCopy`.': copying a `NoCopy` element out of an `Array` (`x := a[0]`). Borrow it with `&a[0]`, or use `[]T`.
+- 'Cannot copy `R`: the type has a `@deinit` and no `@copy`.' (also 'A slice `[]R` copies its elements ...', 'Expected `R` to implement `Copyable`. `R` has a `@deinit` and no `@copy` ...'): a type with `@deinit` is `NoCopy` unless it has a `@copy`. Move it (`move x`), keep it in an `Array[R]` instead of `[]R`, or add `fn (&R) @copy() -> R` when a copy should own its own resource.
 - 'The main block cannot return.': a top-level return. Wrap the code in `fn main():`.
 - 'A path through this function ends without a `return`. Return a value on every path.': some path has no return. Add a return at the end.
 - '`fn` declarations are not allowed here.': a function inside a block. Declare it at the top level.

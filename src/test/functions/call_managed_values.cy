@@ -73,9 +73,9 @@ fn lifted(c ^Counter) -> int:
     b := ^r
     return b.id
 
--- `^r` copies `r`: both run the destructor.
+-- `Res` has a `@deinit` and no `@copy`, so `^r` moves `r` and the destructor runs once (N-260).
 test.eq(lifted(drops), 2)
-test.eq(drops.n, 16)
+test.eq(drops.n, 14)
 
 -- Slices: built, passed and returned.
 fn squares(n int) -> []int:

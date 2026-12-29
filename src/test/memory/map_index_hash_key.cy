@@ -13,6 +13,8 @@ fn (&K) `==`(o K) -> bool:
 
 fn (&K) @deinit():
     pass
+fn (&K) @copy() -> K:
+    return K{id: self.id}
 
 type V:
     n    int

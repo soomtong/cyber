@@ -11,8 +11,12 @@ fn (&K) hash() -> int:
     return self.id
 fn (&&K) @deinit():
     drops += 1
+fn (&K) @copy() -> K:
+    return K{id: self.id}
 fn (&&V) @deinit():
     drops += 1
+fn (&V) @copy() -> V:
+    return V{n: self.n}
 fn my_hash(k int) -> int:
     return k % 3
 fn my_eq(a int, b int) -> bool:

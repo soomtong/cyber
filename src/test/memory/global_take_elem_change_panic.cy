@@ -10,6 +10,8 @@ fn (&&T) @deinit():
     if armed:
         armed = false
         g.?.t[1].append(T{id: 5})
+fn (&T) @copy() -> T:
+    return T{id: self.id}
 g = ^G{t: {}}
 g.?.t[1] = {T{id: 1}}
 g.?.t[1].append(T{id: 2})
@@ -25,6 +27,6 @@ g.?.t[1].clear()
 --core:8405:9 @taken_check:
 --        panic("Cannot change `%{what}` while a call up the stack borrows it, because the change would be lost. Change it after that call ends.")
 --        ^
---@MainPath():19:1 main:
+--@MainPath():21:1 main:
 --g.?.t[1].clear()
 --^

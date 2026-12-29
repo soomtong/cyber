@@ -7,6 +7,8 @@ type Res:
 global dropped int = 0
 fn (&Res) @deinit():
     dropped += 1
+fn (&Res) @copy() -> Res:
+    return Res{id: self.id}
 fn sus() -> int:
     suspend
     return 0

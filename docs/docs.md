@@ -8821,6 +8821,7 @@ fn (&Box[]) dup() -> T:
   * [TCP connections.](#tcp-connections)
   * [Unix sockets and UDP.](#unix-sockets-and-udp)
   * [HTTP requests.](#http-requests)
+  * [HTTP server.](#http-server)
   * [Base64 and hex.](#base64-and-hex)
   * [Hashes.](#hashes)
   * [URLs.](#urls)
@@ -9586,6 +9587,8 @@ fn scan_all(address str, ports []int, workers int, timeout time.Duration) -> []P
     return res
 ```
 
+`conn.close_write()` ends only the writing side. The other side reads to the end and can still answer, as with `shutdown(SHUT_WR)` in Python. A `close` while bytes from the other side are unread resets the connection, which can cut off what was written last. To avoid that, call `close_write` and read until the other side closes.
+
 ### Unix sockets and UDP.
 `net.connect_unix(path)` connects to a Unix domain socket, such as the one that a local service like Docker offers. `net.listen_unix(path)` listens on one. They give the same `Conn` and `Listener` as TCP, so `read`, `write`, `set_timeout`, `accept` and `spawn` work as above:
 ```cy
@@ -9785,6 +9788,84 @@ An `http` request goes to the proxy as it is. Its answer is the `Response`, even
 A proxy that is not there gives the errors of a server that is not there (`ConnectionRefused`, `HostNotFound`, `TimedOut`), so the error does not tell the proxy from the server.
 
 WebAssembly has no HTTP.
+
+### HTTP server.
+The `http_server` module answers HTTP/1.1 requests. `http_server.serve(listener, handler, opts)` calls the handler with a `&Request` for each request, and sends the `Response` that it returns:
+```cy
+use http_server
+use net
+
+fn handle(req &http_server.Request) -> !http_server.Response:
+    switch req.path:
+        case '/health': return http_server.text('ok')
+        case '/echo':   return http_server.text(req.text()!)
+        else:           return http_server.text('not found', 404)
+
+http_server.serve(net.listen('127.0.0.1', 8080)!, handle, {signals: {.interrupt, .terminate}})!
+```
+A `Request` has the `method`, the `path`, the `query` after the `?`, the `headers` by name in lower case, and the `body` as bytes. `header(name)` finds a header whatever its case, and `text()` reads the body as UTF-8. The path is not decoded. Split it at `/` first and decode the parts with `url.decode_component`, so that a `%2F` in a name does not become a separator. `url.parse_query(req.query)` reads the query.
+
+These functions make a `Response`:
+- `text(body, status)` and `json(value, status)`, where the status is 200 when it is left out. `json` encodes a value as `json.encode` does.
+- `redirect(location, status)`, with 302 when the status is left out.
+- For anything else, fill in the `status`, `headers` and `body` of a `Response` yourself. The server adds `Date`, `Content-Length` and `Connection`.
+
+An error that the handler returns is written to stderr, and the client gets a 500 that does not name it. For an expected failure, return a response with its status. A response with a line break in a header is a 500 too, so a value from outside cannot add headers.
+
+Each connection has a [fiber](#fibers) on the thread that called `serve`. While a handler waits for a socket, a request, a command or a timer, the other connections go on. So a handler can be a closure over state that all requests share, without a lock:
+```cy
+type Counter:
+    n int = 0
+
+fn count_hits(hits ^Counter) -> http_server.Handler:
+    return fn(req &http_server.Request) -> !http_server.Response:
+        hits.n += 1
+        return http_server.text('%{hits.n}')
+```
+The other side of this is that a handler that computes for long keeps every connection waiting, and that a panic in a handler ends the server. Run such work on another thread. The other requests go on while the handler waits for it, and [`outcome`](#how-a-future-ended) turns a panic into a value:
+```cy
+-- Panics when the bytes are not an image.
+fn shrink(image []byte) -> []byte:
+    return image[0..image.len() / 2]
+
+fn resize(req &http_server.Request) -> !http_server.Response:
+    switch (spawn shrink(req.body)).outcome():
+        case .done |image|:   return http_server.Response{body: image}
+        case .panicked |msg|: return http_server.text('cannot read the image', 422)
+        case .cancelled:      return http_server.text('stopped', 503)
+```
+
+The server runs until something stops it: one of the `signals`, or the end of the future `stop`. It then takes no new connections, closes those without a request, waits up to `shutdown_timeout` for the requests in progress, and `serve` returns. Handlers that are still waiting after that are cancelled. A second signal in that time ends the program at once.
+
+A handler stops the server through a `FutureResolver[void]`. Two requests can ask for it, and a second `complete()` panics, so ask `is_done()` first:
+```cy
+fn stoppable(stop ^FutureResolver[void]) -> http_server.Handler:
+    return fn(req &http_server.Request) -> !http_server.Response:
+        if req.path == '/quit':
+            if !stop.is_done():
+                stop.complete()
+            return http_server.text('bye')
+        return http_server.text('ok')
+
+stop := ^FutureResolver.new(void)
+http_server.serve(net.listen('127.0.0.1', 8080)!, stoppable(stop), {stop: stop.future()})!
+```
+When `stop` is the future of a `spawn`, a panic of that thread comes out of `serve`. When the fiber that runs `serve` is cancelled, the listener and the connections close.
+
+The limits are on from the start. Set the options to change them:
+
+| Option | Default | Past it |
+| --- | --- | --- |
+| `max_head_bytes` | 16 KiB | 431 |
+| `max_body_bytes` | 1 MiB | 413 |
+| `max_connections` | 1024 | the next ones wait to be accepted |
+| `head_timeout` | 10 s | 408 |
+| `body_timeout` | 30 s | 408 |
+| `write_timeout` | 30 s without progress | the connection closes |
+| `idle_timeout` | 75 s | the connection closes |
+| `shutdown_timeout` | 10 s | the handlers are cancelled |
+
+The server is meant for a trusted network, or to run behind a proxy that does TLS, such as nginx. Keep `idle_timeout` longer than that of the proxy (60 seconds in nginx), so that the proxy does not send a request on a connection that the server is closing. A request that two servers could read differently is refused with 400: two lengths, a length together with `Transfer-Encoding`, a space before the colon of a header, a `Host` that is not one. A chunked request body is a 501. nginx turns it into one with a length by default. Streamed responses, `Upgrade` and a router are not there yet. `headers` is a map, so a response has one `Set-Cookie`.
 
 ### Base64 and hex.
 The `encoding` module writes bytes as text and reads them back. It has base64 of RFC 4648 and hex, as Python's `base64` and `bytes.hex`, Go's `encoding/base64` and `encoding/hex`, and JavaScript's `Uint8Array.toBase64` and `toHex`. Encoding takes a `str` or bytes (`[]byte`, `[&]byte`, `[&const]byte`) and gives a `str`. Decoding gives `[]byte`, and `str.from_utf8` reads them as text:

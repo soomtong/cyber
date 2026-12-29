@@ -30,16 +30,16 @@ print('end')
 --core:4781:24 @send[W]:
 --                return src.@send(dst)
 --                       ^
---core:7965:58 @spawn[<FuncSig>]:
+--core:7978:58 @spawn[<FuncSig>]:
 --        @ptr_init(*meta.access(thread_args, param_name), @send(thread, *meta.access(args, param_name)))
 --                                                         ^
 --@MainPath():14:12 go:
 --    print((spawn take(W{n: 1})).await())
 --           ^
---core:7636:5 @fiber_entry[<FuncSig>]:
+--core:7649:5 @fiber_entry[<FuncSig>]:
 --    @call(func, args)
 --    ^
---core:7574:34 Fiber.resume:
+--core:7587:34 Fiber.resume:
 --    return @bitCast(FiberStatus, @fiber_resume(self.state))
 --                                 ^
 --@MainPath():16:7 main:

@@ -253,6 +253,9 @@ fn listen(fd c_int, backlog c_int) -> c_int
 fn accept(fd c_int, addr Ptr[void], len Ptr[socklen_t]) -> c_int
 
 #[extern]
+fn shutdown(fd c_int, how c_int) -> c_int
+
+#[extern]
 fn send(fd c_int, buf Ptr[void], len size_t, flags c_int) -> ssize_t
 
 #[extern]

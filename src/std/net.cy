@@ -929,6 +929,14 @@ fn (&Conn) set_timeout(timeout ?time.Duration) -> os.Error!void:
     check_timeout(timeout)!
     self.timeout = timeout
 
+--| Ends the writing side: the other side reads what was written and then the end, as after `close`. This side can still
+--| read what the other one sends. A `write` after it is an error.
+--| Python calls this `shutdown(SHUT_WR)`, Go `CloseWrite`.
+fn (&Conn) close_write() -> os.Error!void:
+    if self.sock == -1:
+        return error.InvalidArgument
+    sock_close_write(self.sock)!
+
 --| Closes the connection. Closing it again does nothing.
 fn (&Conn) close():
     if self.sock != -1:
@@ -1449,6 +1457,17 @@ const AF_INET = 2
         return int(fd)
     #else:
         return -1
+
+-fn sock_close_write(sock Socket) -> os.Error!void:
+    -- 1 is `SHUT_WR` and `SD_SEND`.
+    #if meta.system() == .windows:
+        if ws.shutdown(ws.SOCKET(sock), 1) == ws.SOCKET_ERROR:
+            return os.from_win32_error(int(ws.WSAGetLastError()))
+    #else meta.system() == .macos or meta.system() == .linux:
+        if lc.shutdown(lc.c_int(sock), 1) != 0:
+            return os.last_error()
+    #else:
+        return error.Unsupported
 
 -fn sock_close(sock Socket):
     -- A fiber of this thread that waits for the socket goes on before another socket can get its number.

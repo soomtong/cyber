@@ -78,6 +78,7 @@ const named_std_mods = [_]StdEntry{
     .{ "os", .{ .src = os_mod.Src, .bind_fn = &os_mod.bind } },
     .{ "net", .{ .src = @embedFile("std/net.cy") } },
     .{ "http", .{ .src = http_mod.Src, .bind_fn = &http_mod.bind } },
+    .{ "http_server", .{ .src = @embedFile("std/http_server.cy") } },
     .{ "cli", .{ .src = Src, .bind_fn = &bind } },
 };
 

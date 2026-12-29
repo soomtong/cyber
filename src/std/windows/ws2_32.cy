@@ -89,6 +89,9 @@ fn listen(s SOCKET, backlog i32) -> i32
 fn accept(s SOCKET, addr Ptr[void], len Ptr[i32]) -> SOCKET
 
 #[extern]
+fn shutdown(s SOCKET, how i32) -> i32
+
+#[extern]
 fn send(s SOCKET, buf Ptr[void], len i32, flags i32) -> i32
 
 #[extern]

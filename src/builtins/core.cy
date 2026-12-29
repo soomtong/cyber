@@ -7284,6 +7284,19 @@ fn (&FutureResolver[]) complete(val T):
     self.future_.inner.data = val
     @notifyFutureComplete(as[&FutureValue[T]] self.future_.inner)
 
+--| Completes a `Future[void]`, which has no value.
+fn (&FutureResolver[]) complete():
+    #if T != void:
+        meta.error('Expected the value of the future: `complete(val)`.')
+    if self.future_.inner.completed:
+        panic('The future is already completed.')
+    self.future_.inner.completed = true
+    @notifyFutureComplete(as[&FutureValue[T]] self.future_.inner)
+
+--| Whether `complete` was called. A second `complete` panics, so code that can run twice asks first.
+fn (&FutureResolver[]) is_done() -> bool:
+    return self.future_.inner.completed
+
 fn (&FutureResolver[]) future() -> Future[T]:
     return self.future_
 

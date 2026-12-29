@@ -1,0 +1,638 @@
+use json_ 'json'
+use net
+use os
+use time
+
+--| An HTTP/1.1 server on top of `net`. `serve` answers the requests of a listener with a function from a `Request` to a
+--| `Response`.
+--|
+--| ```cy
+--| use http_server
+--| use net
+--|
+--| fn handle(req &http_server.Request) -> !http_server.Response:
+--|     if req.path == '/health':
+--|         return http_server.text('ok')
+--|     return http_server.text('not found', 404)
+--|
+--| http_server.serve(net.listen('127.0.0.1', 8080)!, handle, {signals: {.interrupt, .terminate}})!
+--| ```
+--|
+--| The server is meant to run in a trusted network or behind a proxy such as nginx, which does TLS and HTTP/2. It has
+--| limits on sizes, times and connections, and rejects requests that a proxy and the server could read differently.
+--| It does not have chunked request bodies (501), streamed responses, `Upgrade` or a router.
+
+--| The limits of a server, and how it stops.
+type Options:
+    --| The most bytes of the request line and the headers together. A longer head is answered with 431.
+    max_head_bytes int = 16 * 1024
+    --| The most bytes of a request body. A longer one is answered with 413 and is not read.
+    max_body_bytes int = 1024 * 1024
+    --| The most connections at a time. The next ones wait in the queue of the listener until one ends.
+    max_connections int = 1024
+    --| The time for a whole head to arrive, from its first byte. For the first request of a connection it starts when
+    --| the client connects. A late head is answered with 408.
+    head_timeout time.Duration = time.seconds(10)
+    --| The time for a whole body to arrive. A late one is answered with 408.
+    body_timeout time.Duration = time.seconds(30)
+    --| The longest that a client may take no more bytes of a response. The connection is closed then.
+    write_timeout time.Duration = time.seconds(30)
+    --| How long a connection stays open without a request after a response. Keep it longer than that of a proxy in
+    --| front (60 seconds in nginx), so that the proxy closes the connection first.
+    idle_timeout time.Duration = time.seconds(75)
+    --| The signals that stop the server, such as `{.interrupt, .terminate}`. They are caught only while the server
+    --| waits for them, so a second one ends the program at once.
+    signals []os.Signal = {}
+    --| A future that stops the server when it completes.
+    stop ?Future[void] = none
+    --| When the server stops, how long it waits for the requests that are being answered.
+    shutdown_timeout time.Duration = time.seconds(10)
+
+--| A request of a client.
+type Request:
+    --| `GET`, `POST`, ... as it was sent.
+    method  str
+    --| The path of the target without the query, such as `/items/a%20b`. It is not decoded: split it at `/` first, and
+    --| then use `url.decode_component` for a part.
+    path    str
+    --| The part of the target after `?`, or `''`. `url.parse_query` reads it.
+    query   str
+    --| The headers, by name in lower case. A header that came more than once has its values joined with `, `, and
+    --| `cookie` with `; `.
+    headers Map[str, str]
+    body    []byte = {}
+
+--| The value of the header `name`, whatever its case.
+fn (&Request) header(name str) -> ?str:
+    return self.headers.get(name.lower())
+
+--| The body as text, or `error.Unicode` when it is not UTF-8.
+fn (&Request) text() -> Utf8Error!str:
+    return str.from_utf8(self.body)
+
+--| What a handler answers. The server adds `Date`, `Content-Length` and `Connection`.
+type Response:
+    status  int = 200
+    --| The headers to send. A name that is not a token, a value with a line break, and the headers that the server
+    --| sets itself (`Content-Length`, `Transfer-Encoding`, `Connection`) make the response an error of the handler
+    --| (500).
+    headers Map[str, str] = {}
+    body    []byte = {}
+
+--| A response with a text (`text/plain`).
+fn text(body str) -> Response:
+    return text(body, 200)
+
+fn text(body str, status int) -> Response:
+    return with_type('text/plain; charset=utf-8', body, status)
+
+--| A response with `value` as JSON, encoded by `json.encode`.
+fn json(value %T) -> Response:
+    return json(value, 200)
+
+fn json(value %T, status int) -> Response:
+    return with_type('application/json', json_.encode(value), status)
+
+--| A response that sends the client to `location`, with status 302 or another 3xx status. After a 303 the client sends
+--| a `GET`. With 307 and 308 it repeats the request.
+fn redirect(location str) -> Response:
+    return redirect(location, 302)
+
+fn redirect(location str, status int) -> Response:
+    var headers Map[str, str] = {}
+    headers['Location'] = location
+    return Response{status: status, headers: move headers}
+
+-fn with_type(content_type str, body str, status int) -> Response:
+    var headers Map[str, str] = {}
+    headers['Content-Type'] = content_type
+    return Response{status: status, headers: move headers, body: body.to_bytes()}
+
+--| What answers a request. A function, or a closure that captures the state of the server.
+type Handler = Func[fn(&Request) -> !Response]
+
+--| Answers the requests that come to `listener` with `handler` until the server is stopped (`Options.signals`,
+--| `Options.stop`). Without either it runs on.
+--|
+--| Each connection has a fiber on this thread, and the handler runs in it. So handlers share the memory of the program
+--| without locks. While a handler waits (`net`, `http`, `os.cmd`, `time.sleep`, the `await` of a `spawn`), the others
+--| go on. A handler that computes keeps all of them waiting, and a panic in a handler ends the server.
+--|
+--| An error that a handler returns is written to stderr and answered with 500, without its name.
+--|
+--| To stop, the server closes the listener and the connections without a request, waits up to
+--| `Options.shutdown_timeout` for the requests being answered, and returns. Handlers that are not done by then are
+--| cancelled where they wait.
+--|
+--| The errors are `error.InvalidArgument` for a limit that is not positive, and those of the listener.
+fn serve(listener net.Listener, handler Handler, opts Options) -> !void:
+    check(&opts)!
+    signals := opts.signals
+    group := ^Scope.new()
+    server := ^Server{listener: move listener, handler: handler, opts: move opts, group: group}
+    server.group.start(accept_all, {server})
+    if signals.len() > 0 or server.opts.stop != none:
+        server.group.start(wait_stop, {server})
+    _ending := Ending{server: server}
+    server.group.join()!
+
+-- Ends the server when `serve` returns, and also when the fiber that runs `serve` is cancelled: the listener and the
+-- connections close, and a trap is freed.
+-type Ending:
+    with NoCopy
+    server ^Server
+
+fn (&Ending) @deinit():
+    s := self.server
+    s.stopping = true
+    s.group.abort()
+    s.listener.close()
+    for s.clients.values() |c|:
+        c.conn.close()
+    s.clients = {}
+    s.slot = none
+    -- The scope and its fibers refer to the server and the server to the scope.
+    s.group = ^Scope.new()
+
+-fn check(opts &Options) -> !void:
+    if opts.max_head_bytes <= 0 or opts.max_body_bytes < 0 or opts.max_connections <= 0:
+        return error.InvalidArgument
+    zero := time.millis(0)
+    for {opts.head_timeout, opts.body_timeout, opts.write_timeout, opts.idle_timeout} |d|:
+        if d <= zero:
+            return error.InvalidArgument
+    if opts.shutdown_timeout < zero:
+        return error.InvalidArgument
+
+-- The connections.
+
+-type Server:
+    listener net.Listener
+    handler  Handler
+    opts     Options
+    group    ^Scope
+    stopping bool = false
+    clients  Map[int, ^Client] = {}
+    next_id  int = 0
+    -- Set while `accept_all` waits for a connection to end.
+    slot     ?FutureResolver[void] = none
+    -- The `Date` header of the second `date_sec`.
+    date     str = ''
+    date_sec int = -1
+
+-type Client:
+    conn net.Conn
+    -- The bytes that arrived and were not read as a request yet.
+    pending []byte = {}
+    -- From the first byte of a request to the end of its response.
+    busy bool = false
+
+-fn accept_all(s ^Server) -> !void:
+    while !s.stopping:
+        if s.clients.size() >= s.opts.max_connections:
+            slot := FutureResolver.new(void)
+            s.slot = slot
+            slot.future().await()
+            continue
+        conn := s.listener.accept() !else |err|:
+            if s.stopping:
+                return
+            if err == error.InvalidArgument or err == error.Unsupported:
+                return err
+            -- Such as too many open files, or a client that left before it was accepted. The server goes on.
+            log('accept: %{err}')
+            time.sleep(time.millis(100))
+            continue
+        id := s.next_id
+        s.next_id += 1
+        client := ^Client{conn: move conn}
+        s.clients[id] = client
+        s.group.start(serve_client, {s, client, id})
+
+-fn serve_client(s ^Server, c ^Client, id int):
+    -- An error of the socket ends this connection only.
+    answer_all(s, c) !else |err|:
+        pass
+    c.conn.close()
+    _ = s.clients.remove(id)
+    if s.slot |slot|:
+        s.slot = none
+        slot.complete()
+
+-- Waits for a signal or for the future, and stops the server.
+-fn wait_stop(s ^Server) -> void:
+    wait_reason(s)
+    s.stopping = true
+    s.listener.close()
+    for s.clients.values() |c|:
+        if !c.busy:
+            c.conn.close()
+    if s.slot |slot|:
+        s.slot = none
+        slot.complete()
+    s.group.cancel_after(s.opts.shutdown_timeout)
+
+-fn wait_reason(s ^Server):
+    if s.opts.signals.len() == 0:
+        if s.opts.stop |stop|:
+            stop.await()
+        return
+    trap := os.trap(s.opts.signals)
+    stop := s.opts.stop ?else:
+        _ = trap.wait()
+        return
+    while trap.try_wait() == none:
+        time.await_timeout(stop, time.millis(20)) !else:
+            continue
+        return
+
+-- Answers the requests of a connection until it ends.
+-fn answer_all(s ^Server, c ^Client) -> !void:
+    first := true
+    while !s.stopping:
+        head := read_head(s, c, first) !else |err|:
+            refuse(s, c, err)!
+            return
+        first = false
+        body := read_body(s, c, &head) !else |err|:
+            refuse(s, c, err)!
+            return
+        keep := head.keep
+        is_head := head.method == 'HEAD'
+        req := Request{method: head.method, path: head.path, query: head.query, headers: move head.headers, body: body}
+        res := run(s, &req)
+        -- A client that sends requests without a pause would keep the other fibers waiting, because its socket is
+        -- always ready. This also lets a handler that stopped the server see it stop here.
+        suspend
+        keep = keep and !s.stopping
+        send(s, c, &res, is_head, keep)!
+        -- The server may have been stopped while the response was sent.
+        if !keep or s.stopping:
+            finish(c)!
+            return
+        c.busy = false
+
+-- Reads up to the empty line that ends a head and parses it. The bytes after it stay in `c.pending`.
+-fn read_head(s ^Server, c ^Client, first bool) -> !Head:
+    c.busy = false
+    idle_end := time.monotonic() + (if (first) s.opts.head_timeout else s.opts.idle_timeout)
+    deadline := idle_end
+    -- Where the search for the end of the head goes on.
+    from := 0
+    while:
+        -- An empty line before the request line is skipped (RFC 9112, 2.2). It does not begin a request.
+        while c.pending.len() >= 2 and c.pending[0] == '\r' and c.pending[1] == '\n':
+            drop(c, 2)
+            from = 0
+        busy := c.pending.len() > 0
+        if busy != c.busy:
+            c.busy = busy
+            deadline = if (busy and !first) time.monotonic() + s.opts.head_timeout else idle_end
+        if head_end(&c.pending, from) |end|:
+            if end > s.opts.max_head_bytes:
+                return error.HeadTooLarge
+            text := str.from_utf8(c.pending[0..end]) !else:
+                return error.BadRequest
+            drop(c, end + 4)
+            return parse_head(text)
+        if c.pending.len() > s.opts.max_head_bytes:
+            return error.HeadTooLarge
+        from = max(0, c.pending.len() - 3)
+        fill(c, deadline)!
+
+-- The index of the empty line that ends the head.
+-fn head_end(buf &[]byte, from int) -> ?int:
+    i := from
+    n := buf.len()
+    while i + 3 < n:
+        at := buf[i..].span().index('\r') ?else return none
+        i += at
+        if i + 3 < n and buf[i + 1] == '\n' and buf[i + 2] == '\r' and buf[i + 3] == '\n':
+            return i
+        i += 1
+    return none
+
+-- Takes `n` bytes off the front. An empty slice would still hold the buffer, such as that of a large body, while the
+-- connection is idle.
+-fn drop(c ^Client, n int):
+    c.pending = if (n == c.pending.len()) []byte{} else c.pending[n..]
+
+-- Reads more bytes into `c.pending`, up to `deadline` of the monotonic clock.
+-fn fill(c ^Client, deadline time.Duration) -> !void:
+    -- A client that sends without a pause has a socket that is always ready, so `read` alone would never let another
+    -- fiber run. This comes before the read, so that a stop finds `busy` set for all bytes that were read.
+    suspend
+    left := deadline - time.monotonic()
+    if left <= time.millis(0):
+        return error.TimedOut
+    c.conn.set_timeout(left)!
+    buf := [4096]byte(0)
+    n := c.conn.read(buf[..])!
+    if n == 0:
+        return error.Closed
+    c.pending += buf[0..n]
+
+-fn read_body(s ^Server, c ^Client, head &Head) -> ![]byte:
+    if head.length > s.opts.max_body_bytes:
+        return error.BodyTooLarge
+    if head.length == 0:
+        return {}
+    if head.expects and c.pending.len() < head.length:
+        c.conn.set_timeout(s.opts.write_timeout)!
+        c.conn.write('HTTP/1.1 100 Continue\r\n\r\n')!
+    deadline := time.monotonic() + s.opts.body_timeout
+    while c.pending.len() < head.length:
+        fill(c, deadline)!
+    body := c.pending[0..head.length]
+    drop(c, head.length)
+    return body
+
+-- Runs the handler. Its error is logged, and the client gets a 500 that does not tell what went wrong.
+-fn run(s ^Server, req &Request) -> Response:
+    res := s.handler(req) !else |err|:
+        log('%{req.method} %{req.path}: %{err}')
+        return text('Internal Server Error', 500)
+    if bad_response(&res) |why|:
+        log('%{req.method} %{req.path}: %{why}')
+        return text('Internal Server Error', 500)
+    return res
+
+-- Why a response cannot be sent. A line break in a header would let a value from outside write a response of its own.
+-fn bad_response(res &Response) -> ?str:
+    if res.status < 200 or res.status > 599:
+        return 'the status %{res.status} is not one of a response'
+    var names Set[str] = {}
+    for res.headers |e|:
+        if !is_token(e.key):
+            return 'a header name is not a token'
+        if names.contains(e.key.lower()):
+            return 'the header `%{e.key}` is there twice, in upper and lower case'
+        names.add(e.key.lower())
+        if has_control(e.value):
+            return 'the value of the header `%{e.key}` has a control character'
+        switch e.key.lower():
+            case 'content-length', 'transfer-encoding', 'connection':
+                return 'the server sets the header `%{e.key}`'
+            else:
+                pass
+    return none
+
+-fn send(s ^Server, c ^Client, res &Response, is_head bool, keep bool) -> !void:
+    var head []str = {'HTTP/1.1 %{res.status} %{reason(res.status)}\r\n'}
+    has_date := false
+    for res.headers |e|:
+        if e.key.lower() == 'date':
+            has_date = true
+        head << '%{e.key}: %{e.value}\r\n'
+    if !has_date:
+        head << 'Date: %{now_date(s)}\r\n'
+    -- A 204, a 205 and a 304 have no body. Only the 205 tells its length then (RFC 9110, 8.6 and 15.3.6).
+    empty := res.status == 204 or res.status == 205 or res.status == 304
+    if res.status == 205:
+        head << 'Content-Length: 0\r\n'
+    else !empty:
+        head << 'Content-Length: %{res.body.len()}\r\n'
+    head << if (keep) 'Connection: keep-alive\r\n\r\n' else 'Connection: close\r\n\r\n'
+    out := head.join('').to_bytes()
+    if !empty and !is_head:
+        out += res.body
+    c.conn.set_timeout(s.opts.write_timeout)!
+    c.conn.write(out.span())!
+
+-- Answers a request that could not be read, and ends the connection. A connection that closed, or that had no request
+-- when its time was up, gets no answer.
+-fn refuse(s ^Server, c ^Client, err error) -> !void:
+    status := switch err:
+        case error.BadRequest => 400
+        case error.BodyTooLarge => 413
+        case error.HeadTooLarge => 431
+        case error.NotSupported => 501
+        case error.BadVersion => 505
+        case error.TimedOut => 408
+        else => return
+    if !c.busy:
+        return
+    res := text(reason(status), status)
+    send(s, c, &res, false, false)!
+    finish(c)!
+
+-- Ends a connection after its last response. What the client still sends is read until it closes, for a moment at most.
+-- If the socket closed with bytes that were not read, the client would get a reset, which can cut off the response.
+-fn finish(c ^Client) -> !void:
+    c.conn.close_write()!
+    deadline := time.monotonic() + time.seconds(1)
+    read := 0
+    while read < 1024 * 1024:
+        c.pending = {}
+        fill(c, deadline)!
+        read += c.pending.len()
+
+-- The text of the `Date` header, made once a second.
+-fn now_date(s ^Server) -> str:
+    now := time.now()
+    sec := now.unix()
+    if sec != s.date_sec:
+        s.date = now.utc().format('%a, %d %b %Y %H:%M:%S GMT') !else ''
+        s.date_sec = sec
+    return s.date
+
+-fn log(msg str):
+    _ = os.stderr().write('http_server: %{msg}\n')
+
+-- The head of a request.
+
+-type HeadError error:
+    case BadRequest
+    case NotSupported
+    case BadVersion
+
+-type Head:
+    method  str
+    path    str
+    query   str
+    headers Map[str, str]
+    -- Whether the connection stays open after the response.
+    keep    bool
+    -- The length of the body.
+    length  int
+    -- Whether the client waits for `100 Continue` before it sends the body.
+    expects bool
+
+-- Reads the text of a head without the empty line at its end. What a proxy could read in another way is refused, so
+-- that no request hides in the body of another one (request smuggling, RFC 9112 11.2).
+-fn parse_head(text_ str) -> HeadError!Head:
+    lines := text_.split('\r\n')
+    words := lines[0].split(' ')
+    if words.len() != 3 or !is_token(words[0]):
+        return error.BadRequest
+    version := words[2]
+    if version != 'HTTP/1.1' and version != 'HTTP/1.0':
+        if version.len() == 8 and version.starts_with('HTTP/') and version[6] == '.':
+            return error.BadVersion
+        return error.BadRequest
+    target := read_target(words[0], words[1])!
+
+    var headers Map[str, str] = {}
+    for lines[1..] |line|:
+        colon := line.index(':') ?else:
+            return error.BadRequest
+        name := line[0..colon]
+        -- This also refuses a space before the colon and a line that continues the one before.
+        if !is_token(name) or has_control(line):
+            return error.BadRequest
+        name = name.lower()
+        value := line[colon + 1..].trim()
+        if headers.get(name) |before|:
+            if name == 'content-length' or name == 'host' or name == 'transfer-encoding':
+                return error.BadRequest
+            value = before + (if (name == 'cookie') '; ' else ', ') + value
+        headers[name] = value
+
+    is_11 := version == 'HTTP/1.1'
+    if headers.get('host') |host|:
+        if host != '' and !is_host(host):
+            return error.BadRequest
+    else is_11:
+        return error.BadRequest
+    -- The host of a whole URL counts, and not that of the header (RFC 9112, 3.2.2).
+    if target.host |host|:
+        headers['host'] = host
+    length := 0
+    if headers.get('content-length') |text|:
+        length = read_length(text)!
+    if headers.contains('transfer-encoding'):
+        if !is_11 or headers.contains('content-length'):
+            return error.BadRequest
+        return error.NotSupported
+    options := (headers.get('connection') ?else '').lower().split(',')
+    close := false
+    keep_alive := false
+    for options |opt|:
+        switch opt.trim():
+            case 'close': close = true
+            case 'keep-alive': keep_alive = true
+            else: pass
+    expects := is_11 and (headers.get('expect') ?else '').lower() == '100-continue'
+    return Head{
+        method: words[0],
+        path: target.path,
+        query: target.query,
+        headers: move headers,
+        -- HTTP/1.0 closes the connection unless the client asks to keep it.
+        keep: !close and (is_11 or keep_alive),
+        length: length,
+        expects: expects,
+    }
+
+-type Target:
+    path  str
+    query str
+    -- The host of a whole URL.
+    host  ?str = none
+
+-- The target is a path, `*` for `OPTIONS`, or a whole URL as a proxy gets it.
+-fn read_target(method str, text str) -> HeadError!Target:
+    if has_control(text) or text.contains('\t') or text.contains('#'):
+        return error.BadRequest
+    if text == '*' and method == 'OPTIONS':
+        return Target{path: '*', query: ''}
+    rest := text
+    var host ?str = none
+    if text.lower().starts_with('http://'):
+        rest = text[7..]
+        at := min(rest.index('/') ?else rest.len(), rest.index('?') ?else rest.len())
+        if !is_host(rest[0..at]):
+            return error.BadRequest
+        host = rest[0..at]
+        rest = rest[at..]
+        if rest == '' or rest[0] == '?':
+            rest = '/' + rest
+    if rest == '' or rest[0] != '/':
+        return error.BadRequest
+    at := rest.index('?') ?else:
+        return Target{path: rest, query: '', host: host}
+    return Target{path: rest[0..at], query: rest[at + 1..], host: host}
+
+-- Whether `text` is a host with or without a port: a name, an IPv4 address or an IPv6 address in brackets.
+-fn is_host(text str) -> bool:
+    if !text.is_ascii() or has_control(text) or text.index_any(NotHost.span()) != none:
+        return false
+    name := text
+    port := ''
+    -- The colons of an IPv6 address are inside its brackets.
+    if text.last_index(':') |at|:
+        if at > (text.last_index(']') ?else -1):
+            name = text[0..at]
+            port = text[at + 1..]
+    if name == '' or port.len() > 5:
+        return false
+    if port != '':
+        n := read_length(port) !else 65536
+        if n > 65535:
+            return false
+    if name[0] == '[':
+        return name.index(']') == name.len() - 1 and name.last_index('[') == 0 and name.count(':') >= 2
+    return !name.contains(':') and !name.contains('[') and !name.contains(']')
+
+-const NotHost = "\t \"#,/<>?@\\^`{|}"
+
+-- A `Content-Length` is digits only: no sign, no list.
+-fn read_length(text str) -> HeadError!int:
+    if text == '':
+        return error.BadRequest
+    n := 0
+    for text.to_bytes() |b|:
+        if b < '0' or b > '9':
+            return error.BadRequest
+        -- A length that does not fit stays larger than any limit.
+        n = if (n > MaxLength) n else n * 10 + int(b - '0')
+    return n
+
+-const MaxLength = 1_000_000_000_000_000
+
+-- The control characters but the tab.
+-const Controls = '\x00\x01\x02\x03\x04\x05\x06\x07\x08\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x7f'
+-- With the characters above, the ASCII characters that a token does not have.
+-const Separators = "\t \"(),/:;<=>?@[\\]{}"
+
+-fn has_control(text str) -> bool:
+    return text.index_any(Controls.span()) != none
+
+-- Whether `s` is a token of RFC 9110, such as a method or the name of a header.
+-fn is_token(s str) -> bool:
+    return s.len() > 0 and s.is_ascii() and !has_control(s) and s.index_any(Separators.span()) == none
+
+-- The text after the status code (RFC 9110, 15).
+-fn reason(status int) -> str:
+    return switch status:
+        case 200 => 'OK'
+        case 201 => 'Created'
+        case 202 => 'Accepted'
+        case 204 => 'No Content'
+        case 206 => 'Partial Content'
+        case 301 => 'Moved Permanently'
+        case 302 => 'Found'
+        case 303 => 'See Other'
+        case 304 => 'Not Modified'
+        case 307 => 'Temporary Redirect'
+        case 308 => 'Permanent Redirect'
+        case 400 => 'Bad Request'
+        case 401 => 'Unauthorized'
+        case 403 => 'Forbidden'
+        case 404 => 'Not Found'
+        case 405 => 'Method Not Allowed'
+        case 408 => 'Request Timeout'
+        case 409 => 'Conflict'
+        case 410 => 'Gone'
+        case 413 => 'Content Too Large'
+        case 415 => 'Unsupported Media Type'
+        case 422 => 'Unprocessable Content'
+        case 429 => 'Too Many Requests'
+        case 431 => 'Request Header Fields Too Large'
+        case 500 => 'Internal Server Error'
+        case 501 => 'Not Implemented'
+        case 502 => 'Bad Gateway'
+        case 503 => 'Service Unavailable'
+        case 504 => 'Gateway Timeout'
+        case 505 => 'HTTP Version Not Supported'
+        else => ''

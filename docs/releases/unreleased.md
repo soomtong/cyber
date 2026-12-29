@@ -90,6 +90,13 @@
 - `NoCopy` 값을 fiber로 옮길 수 있다: `fiber serve(move conn)`, `s.start(serve, {move conn})`. 전에는 'Cannot copy
   `Conn`: the type implements `NoCopy`.'라서 `^Conn`으로 감싸야 했다.
 
+- 새 표준 모듈 `http_server`: `http_server.serve(listener, handler, opts)!`가 HTTP/1.1 요청에 답한다. 연결마다 fiber 하나를
+  쓰고, 핸들러는 `fn(&Request) -> !Response` 함수나 상태를 캡처한 클로저다. 크기 · 시간 · 연결 수의 한도가 처음부터 켜져
+  있고, 신호나 future로 멈추면 진행 중인 요청을 마치고 돌아온다. chunked 요청 본문, 스트리밍 응답, 라우터는 아직 없다.
+- `FutureResolver[void]`에 인자 없는 `complete()`가 생겼다. 전에는 `void` 값을 달라고 해서 쓸 수 없었다. `is_done()`은 이미
+  끝냈는지 알려 준다(두 번째 `complete`는 panic이다).
+- `net.Conn.close_write()`는 쓰는 쪽만 끝낸다(`shutdown(SHUT_WR)`). 상대는 끝까지 읽고 답할 수 있다.
+
 ## 그 밖의 고침
 
 - `s.spawn(f, {move conn})`이 `@deinit`이 있는 `NoCopy` 값(`net.Conn`, `os.File`, `Map`)을 받는다(N-258). 전에는 'Cannot

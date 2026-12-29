@@ -1,14 +1,15 @@
 # HTTP server concurrency bench
 
-Compares three ways to run the handlers of an HTTP/1.1 server. The servers share `common.cy`, which reads the requests and holds the handlers. They differ only in where a connection and its handler run.
+Compares three ways to run the handlers of an HTTP/1.1 server. The first three servers share `common.cy`, which reads the requests and holds the handlers. They differ only in where a connection and its handler run.
 
 | File | Connection | Handler | In the plan |
 | --- | --- | --- | --- |
 | `fiber.cy` | a fiber | in the fiber, all on one thread | model A, `serve` |
 | `thread.cy` | a thread (`spawn`) | on that thread | model B, not taken |
 | `fiber_spawn.cy` | a fiber | a thread for each request | model C, `serve_parallel` |
+| `serve.cy` | a fiber | in the fiber | `http_server.serve` itself, which is model A with limits and checks |
 
-The plan is `docs/specs/2026-12-28-networking-plan.md`. These are not servers to use: they read no request bodies and have no time limits.
+The plan is `docs/specs/2026-12-28-networking-plan.md`. The three models are not servers to use: they read no request bodies and have no time limits.
 
 ## Running
 
@@ -39,7 +40,7 @@ python3 src/test/bench/http_server/run.py -runs=5
 ## What it does not tell
 
 - Client and server share the machine, over loopback. The numbers compare the models, and are not what a service gets.
-- The parser is minimal. `http_server` will do more for each request, which makes the differences on the `fast` load smaller.
+- The parser of the three models is minimal. `http_server` does more for each request, as the row of `serve` shows, which makes the differences on the `fast` load smaller.
 - 400 idle connections are more than the workers of the pool, which are 256 more than the CPUs. That is why `thread` stops answering. With fewer connections than workers it answers.
 - On the `cpu` load, `thread` can compute for all its connections at once, while `fiber_spawn` queues the requests past the number of CPUs. So their p99 differs with the same rate.
 - `ab` speaks HTTP/1.0 with keep-alive. Connections that open and close are not measured.
@@ -47,26 +48,32 @@ python3 src/test/bench/http_server/run.py -runs=5
 
 ## Results
 
-2026-12-28, macOS, 10 CPUs, Cyber 0.5.17 (`c0cb2c3f`):
+2026-12-29, macOS, 10 CPUs, Cyber after 0.5.17 with the first `http_server`. The load average was not that of an idle machine, so compare the rows with each other:
 
-Load average 2.2 at the start, 10 CPUs, 5 runs. Median (fastest to slowest run).
+Load average 4.0 at the start, 10 CPUs, 5 runs. Median (fastest to slowest run).
 
 | Load | Model | Requests/s | p50 ms | p99 ms | Server CPU us/request |
 | --- | --- | --- | --- | --- | --- |
-| fast | `fiber` | 91,156 (96,366 to 85,492) | 0.32 | 1.10 | 9.7 (9.4 to 10.7) |
-| fast | `fiber_spawn` | 49,960 (50,461 to 49,166) | 0.61 | 1.15 | 25.3 (24.2 to 25.4) |
-| fast | `thread` | 81,307* (82,726 to 79,682) | 0.36 | 1.48 | 22.8 (22.5 to 23.6) |
-| cpu | `fiber` | 641 (642 to 638) | 49.73 | 51.41 | 1553.1 (1552.4 to 1565.5) |
-| cpu | `fiber_spawn` | 5,182 (5,236 to 4,369) | 5.27 | 45.69 | 1796.6 (1783.6 to 1813.5) |
-| cpu | `thread` | 5,294 (5,356 to 4,988) | 4.99 | 25.45 | 1749.6 (1743.6 to 1751.3) |
-| wait | `fiber` | 4,931 (5,123 to 4,898) | 12.08 | 16.11 | 32.7 (18.6 to 38.1) |
-| wait | `fiber_spawn` | 4,503 (4,813 to 4,436) | 13.11 | 19.59 | 82.8 (60.5 to 87.8) |
-| wait | `thread` | 4,651 (4,697 to 4,487) | 12.93 | 17.81 | 70.0 (60.7 to 81.2) |
+| fast | `fiber` | 95,359 (96,156 to 91,853) | 0.31 | 1.11 | 9.1 (8.6 to 9.5) |
+| fast | `fiber_spawn` | 49,219 (49,375 to 48,619) | 0.62 | 1.11 | 25.5 (25.3 to 26.2) |
+| fast | `thread` | 79,970* (85,444 to 79,384) | 0.37 | 1.19 | 23.1 (22.8 to 23.5) |
+| fast | `serve` | 40,259 (42,195 to 39,351) | 0.78 | 1.10 | 23.4 (22.0 to 23.8) |
+| cpu | `fiber` | 642 (643 to 642) | 49.74 | 51.34 | 1546.8 (1545.6 to 1556.1) |
+| cpu | `fiber_spawn` | 5,330 (5,343 to 5,260) | 4.89 | 35.01 | 1799.7 (1787.3 to 1810.1) |
+| cpu | `thread` | 5,409 (5,423 to 5,356) | 4.78 | 16.67 | 1751.5 (1746.4 to 1757.7) |
+| cpu | `serve` | 632 (633 to 631) | 50.50 | 52.66 | 1560.8 (1557.9 to 1564.9) |
+| wait | `fiber` | 4,540 (4,727 to 4,499) | 12.87 | 20.19 | 42.9 (38.3 to 47.4) |
+| wait | `fiber_spawn` | 3,955 (4,205 to 3,835) | 15.46 | 22.90 | 95.1 (91.7 to 110.4) |
+| wait | `thread` | 3,817 (4,039 to 3,750) | 15.75 | 32.34 | 87.1 (77.7 to 88.1) |
+| wait | `serve` | 4,565 (4,741 to 4,290) | 13.23 | 16.83 | 61.5 (60.4 to 66.2) |
 
 `*`: `ab` used over 85% of a core, so the rate may be its limit. Compare the CPU.
 
 | Model | A request alone, ms | Beside 400 idle connections, ms |
 | --- | --- | --- |
-| `fiber` | 0.22 | 0.45 |
-| `fiber_spawn` | 0.28 | 0.90 |
-| `thread` | 0.27 | none within 1000 (5 of 5 runs) |
+| `fiber` | 0.37 | 1.14 |
+| `fiber_spawn` | 0.40 | 1.59 |
+| `thread` | 0.33 | none within 1000 (5 of 5 runs) |
+| `serve` | 0.29 | 1.52 |
+
+On the `fast` load `serve` takes about 14 us more CPU for each request than `fiber`. That pays for the checks of the head, the time limits and the full response head. On the loads where the handler does something, the two are alike.

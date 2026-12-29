@@ -119,4 +119,23 @@ t.eq(error.TimedOut, l6.accept().unwrap_error())
 t.eq('[::1]:8080', net.join_host_port('::1', 8080))
 t.eq('example.com:43', str(net.HostPort{host: 'example.com', port: 43}))
 
+-- `close_write` ends one direction: the other side reads to the end and can still answer.
+fn count_bytes(l net.Listener) -> !int:
+    conn := l.accept()!
+    n := conn.read_all()!.len()
+    conn.write('got %{n}')!
+    return n
+
+fn half_close() -> !void:
+    l := net.listen('127.0.0.1', 0)!
+    conn := net.connect('127.0.0.1', l.port())!
+    n := spawn count_bytes(move l)
+    conn.write('hello')!
+    conn.close_write()!
+    t.eq('got 5', str(conn.read_all()!))
+    t.eq(5, n.await()!)
+    conn.close()
+    t.eq(error.InvalidArgument, conn.close_write().unwrap_error())
+half_close()!
+
 --cytest: pass

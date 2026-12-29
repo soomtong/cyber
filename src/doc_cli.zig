@@ -1429,7 +1429,7 @@ test "doc: the guide names every module, and each name it gives is a module." {
         for (spans) |sp| {
             if (sp.text.len == 0 or !std.ascii.isLower(sp.text[0])) break;
             for (sp.text) |ch| {
-                if (!std.ascii.isLower(ch)) break;
+                if (!std.ascii.isLower(ch) and ch != '_') break;
             } else {
                 try heads.append(t.allocator, sp.text);
                 // The CLI does not load `libc` on Windows.

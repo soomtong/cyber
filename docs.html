@@ -684,9 +684,10 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 1020-2e0a21e</span>
+    <span class="version">v0.5.17-dev 1021-d04ba8f</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
+        <a href="std/index.html">Modules</a>
         <a href="play/tour.html">Tour</a>
         <a href="play/">Playground</a>
         <a href="api.html">API</a>
@@ -8157,7 +8158,7 @@ options.</li>
 ends the program with status 2, like Python <code>argparse</code> and Go <code>flag</code>. This happens before the script can print its own
 usage. <code>--min=3</code> gets the hint 'Write <code>-min</code> with one hyphen.'</p>
 <h2 id="builtin-modules"><a class="anchor" href="#builtin-modules" aria-hidden="true" tabindex="-1">#</a>Builtin modules</h2>
-<p>Builtin and std modules come with Cyber. See the <a href="api.html" title="">API docs</a>.</p>
+<p>Builtin and std modules come with Cyber. See the <a href="api.html" title="">API docs</a>, and the <a href="std/index.html" title="">module pages</a> for what each standard module is for and what goes wrong.</p>
 <h3 id="reading-input"><a class="anchor" href="#reading-input" aria-hidden="true" tabindex="-1">#</a>Reading input</h3>
 <p>The <code>os</code> module reads stdin, whether it is a terminal where someone types or a pipe (<code>cat data.txt | cyber app.cy</code>). <code>os.input(prompt)</code> prints the prompt without a line break and reads a line. Like <code>read -p</code> of a shell, it prints the prompt only when stdin is a terminal. A pipe is not asked, and the output stays clean for the next program.</p>
 <p><code>os.read_line()</code> reads a line without a prompt. Both functions return the line without its line break (<code>\n</code> or <code>\r\n</code>), and <code>none</code> at the end of the input. The input ends when a pipe or a file runs out, or after Ctrl-D (Ctrl-Z and Enter on Windows) at a terminal:</p>
@@ -11291,7 +11292,7 @@ hello!
 </code></pre>
 <h3 id="repl-commands"><a class="anchor" href="#repl-commands" aria-hidden="true" tabindex="-1">#</a>REPL commands</h3>
 <p>A line that starts with <code>.</code> and a command name is a command of the REPL. It is not Cyber code and is not evaluated. A command is read where an input starts, not inside a block:</p>
-<table><thead><tr><th>Command</th><th></th></tr></thead><tbody><tr><td><code>.exit</code></td><td>Leaves the REPL.</td></tr><tr><td><code>.help</code></td><td>Prints this list.</td></tr><tr><td><code>.doc [topic]</code></td><td>Prints a section of the manual, like <a href="#documentation" title=""><code>cyber doc</code></a>. <code>.doc</code> alone prints the topics, <code>.doc --api os</code> the functions of a module.</td></tr><tr><td><code>.which &lt;expr&gt;</code></td><td>Shows the function that a call picks, or what a name is.</td></tr><tr><td><code>.bc &lt;function&gt;</code></td><td>Prints the bytecode of a function.</td></tr></tbody></table><p><code>.which</code> compiles the expression against the session and does not run it. It shows the function that the outermost call picks out of the overloads:</p>
+<table><thead><tr><th>Command</th><th></th></tr></thead><tbody><tr><td><code>.exit</code></td><td>Leaves the REPL.</td></tr><tr><td><code>.help</code></td><td>Prints this list.</td></tr><tr><td><code>.doc [topic]</code></td><td>Prints a section of the manual, like <a href="#documentation" title=""><code>cyber doc</code></a>. <code>.doc</code> alone prints the topics, <code>.doc --api os</code> the functions of a module, <code>.doc --std os</code> its page.</td></tr><tr><td><code>.which &lt;expr&gt;</code></td><td>Shows the function that a call picks, or what a name is.</td></tr><tr><td><code>.bc &lt;function&gt;</code></td><td>Prints the bytecode of a function.</td></tr></tbody></table><p><code>.which</code> compiles the expression against the session and does not run it. It shows the function that the outermost call picks out of the overloads:</p>
 <ul>
 <li>the first line of its declaration</li>
 <li>the instance, when it comes from a template</li>
@@ -11384,6 +11385,7 @@ cyber doc unwrap-or-panic
 cyber doc --list          # Print every section id, indented by level.
 cyber doc --for-agents    # Print a short guide for coding agents and the topic index.
 cyber doc --api json      # Print the functions and types of the json module.
+cyber doc --std json      # Print what the json module is for, its gotchas and programs that use it.
 cyber doc --skill .claude/skills  # Write the guide as the agent skill `cyber-lang`.
 </code></pre>
 <p>A section id is the anchor of the section on the docs site: the heading text in lower case, with spaces replaced by <code>-</code> and with <code>.</code>, <code>/</code>, <code>$</code>, <code>[</code>, <code>]</code> and <code>#</code> removed. A repeated heading gets <code>-1</code>, <code>-2</code> and so on.</p>
@@ -11400,6 +11402,7 @@ cyber doc --skill .claude/skills  # Write the guide as the agent skill `cyber-la
 <p>The repository has the <code>SKILL.md</code> of the source in <code>skills/cyber-lang/</code> (<code>cyber doc --skill --source</code>), for an agent that reads the repository before Cyber is installed. It has no version and no <code>references/</code>.</p>
 <p><code>cyber doc --api &lt;module&gt;</code> prints the functions of a module, then its types with their methods (<code>fn (&amp;T) m(...)</code>) and type functions (<code>fn T::f(...)</code>). Each is printed with its signature and the first line of its doc. <code>cyber doc --api</code> lists the modules.</p>
 <p>The source is <code>docs/api.json</code>, which <code>docs/gen-api-json.cy</code> makes from the module sources. The file is in the source tree and in the Zig package, so a host that embeds Cyber can read it at build time. Every entry has a <code>module</code> field to filter by. The docs site has the same API as <code>api.html</code>.</p>
+<p><code>cyber doc --std &lt;module&gt;</code> prints the page of a standard module from <code>docs/std</code>: what the module is for, what goes wrong and which <a href="https://github.com/soomtong/cyber/tree/master/examples" title="">examples</a> use it. <code>cyber doc --std</code> lists the modules. The docs site has the same pages under <a href="std/index.html" title="">Modules</a>.</p>
 <p>Since <code>doc</code> is a command, a script file named <code>doc</code> without an extension is run as <code>cyber ./doc</code>.</p>
 <h2 id="jit-compiler"><a class="anchor" href="#jit-compiler" aria-hidden="true" tabindex="-1">#</a>JIT compiler</h2>
 <p>The JIT compiler is not supported. Passing <code>-jit</code> (or <code>CL_JIT</code> through the embedding API) fails with a compile error. Use the default bytecode VM.</p>
@@ -11776,7 +11779,8 @@ begin:e.IDENT_RE+"::",keywords:u},{className:"class",
 beginKeywords:"enum class struct union",end:/[{;:<>=]/,contains:[{
 beginKeywords:"final class struct"},e.TITLE_MODE]}]),exports:{preprocessor:c,
 strings:l,keywords:u}}}})();hljs.registerLanguage("c",e)})();</script>
-<script>
+<script>// Registers Cyber with highlight.js and highlights the code blocks. gen-docs.cy embeds it in the manual and the
+// module pages.
 hljs.registerLanguage('cy', function() {
     return {
     keywords: {

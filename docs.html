@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 991-3e6b49f</span>
+    <span class="version">v0.5.17-dev 994-cee7b6e</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -2767,7 +2767,7 @@ method called on an element (<code>c[0].bump()</code>) changes the copy.</p>
 </ul>
 <p>A slice key is a compile error, since its <code>==</code> compares elements that can change. Any other key type is a compile error too.</p>
 <p>The hash of a struct key mixes the hashes of its fields, as <code>==</code> compares them. A struct that declares its own <code>==</code> also declares <code>fn (&amp;T) hash() -&gt; int</code>, which the map then uses. With <code>==</code> alone the key is a compile error, since two equal keys could hash apart.</p>
-<p>The <code>hash</code>, <code>==</code>, <code>@copy</code> and <code>@deinit</code> of a key or an element cannot <code>suspend</code> or <code>await</code> in a fiber while a list, a map, a <code>Set</code> or a <code>Heap</code> runs them (<code>remove</code>, <code>clear</code>, <code>append</code>, <code>+=</code>, <code>push</code>, a map lookup): 'Cannot suspend while a list or a map runs the <code>hash</code>, <code>==</code>, <code>@copy</code> or <code>@deinit</code> of an element, or while <code>await</code> runs the <code>@send</code> of a result.' A fiber cancelled there would leave the collection half changed. A <code>@deinit</code> that runs when a local goes out of scope can still suspend. Likewise, a method that changes an element of a global in place (<code>GL[k].append(v)</code> with an <code>@index_addr</code> of the program) finds the place again after the call to put the value back, and the <code>@index_addr</code> cannot suspend there: 'Cannot suspend while a call finds the place of a global again to put its value back.' A fiber that they start and resume themselves can suspend, and a wait of a standard module (<code>time.sleep</code>, <code>os.cmd</code>) blocks the thread there, as in a host call.</p>
+<p>The <code>hash</code>, <code>==</code>, <code>@copy</code> and <code>@deinit</code> of a key or an element cannot <code>suspend</code> or <code>await</code> in a fiber while a list, a map, a <code>Set</code> or a <code>Heap</code> runs them (<code>remove</code>, <code>clear</code>, <code>append</code>, <code>+=</code>, <code>push</code>, a map lookup): 'Cannot suspend while a list or a map runs the <code>hash</code>, <code>==</code>, <code>@copy</code> or <code>@deinit</code> of an element, or while <code>spawn</code> or <code>await</code> runs a <code>@send</code>.' A fiber cancelled there would leave the collection half changed. A <code>@deinit</code> that runs when a local goes out of scope can still suspend. Likewise, a method that changes an element of a global in place (<code>GL[k].append(v)</code> with an <code>@index_addr</code> of the program) finds the place again after the call to put the value back, and the <code>@index_addr</code> cannot suspend there: 'Cannot suspend while a call finds the place of a global again to put its value back.' A fiber that they start and resume themselves can suspend, and a wait of a standard module (<code>time.sleep</code>, <code>os.cmd</code>) blocks the thread there, as in a host call.</p>
 <pre><code class="language-cy">type Pt(x int, y int)
 seen := Map[Pt, str]{}
 seen[Pt{1, 2}] = 'start'
@@ -6853,8 +6853,9 @@ fn sum(p Point) -&gt; int:
 
 print(spawn sum(Point{x: 1, y: 2}).await())    --&gt; 3
 </code></pre>
-<p>The method can send its fields with their own <code>@send</code> (<code>self.name.@send(dst)</code>). It cannot <code>suspend</code> or <code>await</code> when a <a href="#fibers" title="">fiber</a> receives the value as the result of a thread, because another fiber could then take the same result. That is a panic.</p>
+<p>The method can send its fields with their own <code>@send</code> (<code>self.name.@send(dst)</code>). It cannot <code>suspend</code> or <code>await</code> in a <a href="#fibers" title="">fiber</a>, which is a panic. When a fiber receives the value as the result of a thread, another fiber could then take the same result. When <code>spawn</code> sends an argument, the new thread has not started, and a fiber that stopped there would keep it.</p>
 <p>A resource that the method makes is counted to the thread that runs the method, which is the sending thread. A panic of that thread releases the resource, even though the other thread holds it. So a file or a socket of <code>net</code> that the method opens goes on with its own <code>@send</code> (<code>f.@send(dst)</code>), which counts it to <code>dst</code>. An <code>os.trap</code> has no such method. When a value makes a trap as it is sent, send it from a thread that does not panic afterwards.</p>
+<p>When a panic or a stop comes before the new thread starts, such as a panic of the <code>@send</code> of a later argument or the end of the program while a thread is in a <code>@send</code>, the values that were already sent are released with the new thread: a file or a socket that they hold is closed.</p>
 <p>These types are not <code>Sendable</code> yet: <em>Planned Feature</em></p>
 <ul>
 <li><code>Array[T]</code> if <code>T</code> is <code>Sendable</code></li>

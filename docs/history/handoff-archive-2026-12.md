@@ -1518,3 +1518,42 @@ ip_country) 모두 끝.
 
 마감 계획은 끝났고 N-58도 닫았다. 열린 구멍은 등록부의 '빌림의 열린 구멍' 절에 있다. 안전 쪽으로는 조건 인자의 안쪽
 분기에서 나는 오탐이 남았다.
+
+## 2026-12-29 HANDOFF 정리 때 옮긴 항목
+
+HANDOFF의 2026-12-28 묶음 기록과 그 뒤 끝난 항목이다. 원문 그대로 옮긴다. 닫힌 N 항목의 상세는 등록부 6절의 각 행에 있다.
+
+현재 브랜치(옛): `master`. 작업 트리는 깨끗하고 origin과 같다(2026-12-28 `b212367c`까지 push).
+
+현재 상태(2026-12-28 묶음):
+- 2026-12-28에 등록부의 버그를 차례로 고쳤다. 마지막 묶음 뒤 `task verify` 18단계가 통과했다.
+  - 빌림: N-225(`scope` 인자의 공유 빌림), N-181(`hash` 맵 `op=` 키 누수), N-221(빌림을 거친 버퍼 해제, `core.cy`의
+    `check_drop`), N-174(`scope` 호출의 옵션 · choice 안 원소), N-175(빌림을 담은 리터럴을 바로 `switch` · `for`,
+    `sema_alias.markLiteralBorrows`), N-226(`str` 지역 변수 키의 맵 안 리스트 원소, `slicePath`의 `lentByCaller`)
+  - 그 밖: N-191 · N-192(resolver 버퍼 길이, `math.mul32` · `clz32`의 32비트 변환), N-236(함수를 부르는 제자리 연산
+    키를 한 번만 계산, `sema_assign.holdOperand`), N-214(오버로드 인자의 `if` 식 분기가 맞지 않으면 다음 후보,
+    `sema_expr.semaExprNoCheck2`), N-189(함수의 `%S str` 같은 컴파일 시간 매개변수는 선언에서 컴파일 오류,
+    `template.check_ct_param_type`), N-243(오버로드 인자인 `if` 식의 첫 분기를 정확 일치로, `Cstr.soft_exact`)
+  - 리스트 · 맵 · `Set` · `Heap`이 키 · 원소의 `hash` · `==` · `@copy` · `@deinit`을 부르는 동안 fiber가 `suspend` ·
+    `await`하면 panic한다(사용자 결정 둘, 깨지는 변경). `core.cy`의 `&&` 메서드마다 `#if type.runs_script(..)` 아래
+    `@no_suspend_scope()`, `vm.c`의 `Fiber.no_suspend`. std의 대기는 그 안에서 스레드를 막는다. 이로써 N-238 · N-245와
+    N-237의 맵 꼴이 닫혔다. 훅이 있는 원소 타입의 리스트 연산이 ReleaseSafe에서 op당 약 14 ns 느려졌다(가드가
+    `append` → `reserve_own` → `move_grow`로 겹친다. 안쪽 메서드를 가드 없는 내부 구현으로 나누면 줄어든다).
+  - N-246(리스트가 `@copy`만 있는 원소를 복제할 때 `@copy`를 부름, 복사는 필요한 만큼만, `core.cy` `PtrSpan.init` ·
+    `init_lit`), N-237(자리를 나중에 찾는 호출의 취소 정리를 그 자리에서 다시 만듦, `sema_call.semaPlacePads` ·
+    `semaOperandPads` · `clonePlace`. 전역 take의 through_call 경로는 N-249 때문에 취소로 실행해 보지 못했다)
+  - 새로 등록: N-239 ~ N-249. 결정은 `docs/decisions/project_alias_exclusivity.md` 끝 절들, 사용자 영향은
+    `docs/releases/unreleased.md`에 있다.
+
+다음 에이전트에게(옛 첫 문단):
+바로 시작하려면: 등록부 `docs/study/10-findings-register.md`에서 아래 "다음 할 일" 1 ~ 4의 후보 행을 읽고, 중요도와
+고치기 난이도로 몇 건을 골라 사용자에게 순서를 보인 뒤 착수한다. 비교적 작은 후보는 N-244(N-243과 같은 자리),
+N-193 · N-194, N-197 ~ N-200이다. N-237 계열의 N-247은 고쳤고(복제한 자리의 호출과 루프 반복 대상에 취소 정리),
+N-248은 규칙대로의 동작으로 닫았다(원소 수신자의 자리는 인자 뒤, 사용자 결정). N-249는
+고쳤다(문장 자신의 scope 표시를 쓰기 검사에서 뺀다, `own`). 전역 메서드 호출에서 값을 되돌리려 자리를 두 번째로
+찾는 `@index_addr` 안의 suspend는 금지했다(사용자 결정). 표시 장치를 넓히는 빌림 구멍(N-227, N-239, N-241,
+N-220)은 후속 구멍이 잘 나므로 사용자와 범위를 먼저 정한다.
+
+다음 할 일 목록에서 지운 닫힌 항목: N-54(빌림의 열린 구멍), N-56 · N-221 · N-174 · N-175 · N-226 · N-179 · N-180 · N-225 ·
+N-181(같은 절의 닫힌 내력), N-214 · N-263 · N-265 · N-266(맞는 프로그램이 거부됨), N-189 · N-190 · N-191 · N-192 · N-195 ·
+N-196 · N-235(문서를 다듬다 찾은 버그), N-125(시작 안 된 `Thread`).

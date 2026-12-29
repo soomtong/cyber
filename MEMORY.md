@@ -89,6 +89,7 @@
 - [Slice.append 버퍼 공유](docs/decisions/project_slice_append_aliasing.md) — 제자리 API(결정 3), `[]T` 복사의 Go 꼴 공유(결정 4)
 - [Array.append 이동](docs/decisions/project_array_append_move.md) — 매개변수를 옮김(F-26)
 - [Array의 NoCopy 원소](docs/decisions/project_array_nocopy_elem.md) — 순회는 `for a |&r|`(F-91)
+- [`@deinit`만 있으면 NoCopy](docs/decisions/project_deinit_nocopy.md) — `@copy` 없는 타입은 옮겨짐, core만 예외(N-260)
 - [REPL 결과 출력](docs/decisions/project_repl_result.md) — `_main_res`, 입력 묶기, 결과 포매터
 - [복합 값 표시](docs/decisions/project_print_string.md) — `to_print_string`, `dump`
 - [`str.from_utf8`](docs/decisions/project_str_from_utf8.md) — `str(bytes)`는 검증 안 함

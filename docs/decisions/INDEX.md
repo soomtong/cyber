@@ -34,6 +34,7 @@
 - [span_arg](project_span_arg.md) — 인자 자리의 `[]T` · `Array[T]` · `[N]T` → `[&]T`
 - [array_append_move](project_array_append_move.md) — `Array.append`는 값을 옮긴다, 성장은 복사 대신 이동한다
 - [array_nocopy_elem](project_array_nocopy_elem.md) — `Array`는 복사할 수 없는 원소를 담는다: 옮겨 넣고, 빌려 읽고, 빌려 순회한다
+- [deinit_nocopy](project_deinit_nocopy.md) — `@copy` 없이 `@deinit`만 있는 타입은 `NoCopy`다(core 타입만 예외)
 - [slice_append_aliasing](project_slice_append_aliasing.md) — Slice.append의 버퍼 공유와 누수
 - [closure_copy_capture](project_closure_copy_capture.md) — 람다의 값 캡처
 - [ref_cycles](project_ref_cycles.md) — `^T` 순환을 프로그램 끝에서 찾아 panic한다

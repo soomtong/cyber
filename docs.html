@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 973-81af4a4</span>
+    <span class="version">v0.5.17-dev 985-46c122b</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -2864,6 +2864,23 @@ m := Map[str, int]{a: 1}
 m['a'] += add_more(&amp;&amp;m)
 print(m['a'])             --&gt; 2
 </code></pre>
+<p>An <code>@index_addr</code> of the program finds its place at the same point, so its code runs after the arguments. A method of the element, <code>+</code> of a <code>str</code> included, finds it after its arguments too. <code>+=</code> finds the place twice: to read the value after the right side, and to write the result:</p>
+<pre><code class="language-cy">type Box:
+    v [1]str
+
+fn (scope &amp;Box) @index_addr(i int) -&gt; scope &amp;str:
+    print('find')
+    return &amp;self.v[0]
+
+fn mk(n int) -&gt; str:
+    print('mk')
+    return 'x%{n}'
+
+b := Box{v: {'a'}}
+x := b[0] + mk(1)   -- mk, find
+b[0] += mk(2)       -- mk, find, find
+print(b.v[0])       --&gt; ax2
+</code></pre>
 <p>A global map or list changes in place in the same ways (<code>G[k] += 1</code>, <code>G[k].append(v)</code>, <code>G.get_or_put(k, {}).append(v)</code>). A borrow of a value inside it cannot be kept in a local, though. Any function can change the global by its name and move the value, so the borrow is used in the statement that takes it.</p>
 <p>An argument of a call on <code>G.get_or_put(...)</code> that runs a function of the program (not a builtin method such as <code>k.concat('!')</code> or <code>G.size()</code>) is read into a local first:</p>
 <pre><code class="language-cy">global G Map[str, []int] = {}
@@ -3192,6 +3209,7 @@ fn MyArray::@init_sequence(init [&amp;]int) -&gt; Self:
 arr := MyArray{1, 2, 3}
 print(arr.count)    --&gt; 3
 </code></pre>
+<p>The elements of the literal are in a temporary span that <code>@init_sequence</code> borrows. A type of the program copies what it keeps from the span, and the elements are destructed after the call. So it can keep an element whose type has a <code>@deinit</code> only through a <code>@copy</code> that makes a value of its own. A builtin list (<code>[]T</code>, <code>Array[T]</code>) moves the elements of its literal instead, so <code>@copy</code> and <code>@deinit</code> of an element run once for a value that the literal makes. Its <code>@init_sequence</code> called by the program (<code>Slice[T].@init_sequence(xs.span())</code>) copies the elements of the span.</p>
 <h3 id="@init_record"><a class="anchor" href="#@init_record" aria-hidden="true" tabindex="-1">#</a><code>@init_record</code></h3>
 <p><code>@init_record</code> overrides the record literal <code>T{_: _, _: _, ...}</code>, which can contain a varying number of record pairs:</p>
 <pre><code class="language-cy">use meta

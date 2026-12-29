@@ -857,13 +857,16 @@ test "cl_vm_interrupt stops a matrix product." {
             while (!started.load(.acquire)) {
                 std.atomic.spinLoopHint();
             }
+            // The script is in the kernel by then.
+            std.Io.sleep(stdx.io(), .fromMilliseconds(50), .awake) catch {};
             C.vm_interrupt(vm_);
         }
     };
     C.vm_set_loader(vm, @ptrCast(&S.loader));
 
-    // The product takes seconds, and minutes in a Debug build. The kernel looks at the request between blocks, and the script never goes on with the
-    // numbers that it has so far.
+    // The whole product takes 5 seconds in a release build and minutes in a Debug build. The kernel looks at the
+    // request between blocks. Without that, the eval would stop too, but only after the product.
+    const start = std.Io.Timestamp.now(stdx.io(), .awake).toNanoseconds();
     const thread = try std.Thread.spawn(.{}, S.interrupter, .{vm});
     var res: C.EvalResult = undefined;
     try zt.eq(C.ErrorInterrupt, C.vm_eval(vm,
@@ -876,6 +879,32 @@ test "cl_vm_interrupt stops a matrix product." {
     , &res));
     thread.join();
     try zt.eq(false, S.ended);
+    const ns = std.Io.Timestamp.now(stdx.io(), .awake).toNanoseconds() - start;
+    try zt.eq(true, ns < 2500 * std.time.ns_per_ms);
+}
+
+test "cl_vm_set_fuel counts the work of a matrix product." {
+    const vm = C.vm_initx(zt.alloc);
+    defer C.vm_deinit(vm);
+    C.setSilent(true);
+    defer C.setSilent(false);
+
+    const src =
+        \\use nd
+        \\a := nd.ones(200, 200)
+        \\_ = a.matmul(a)
+    ;
+    var res: C.EvalResult = undefined;
+    // 8,000,000 multiplications are 62,500 checkpoints.
+    C.vm_set_fuel(vm, 60000);
+    try zt.eq(C.ErrorInterrupt, C.vm_eval(vm, src, &res));
+    {
+        const report = C.vm_error_summary(vm);
+        defer C.vm_freeb(vm, report);
+        try zt.eq(true, std.mem.startsWith(u8, report, "panic: Out of fuel."));
+    }
+    C.vm_set_fuel(vm, 70000);
+    try zt.eq(C.Success, C.vm_eval(vm, src, &res));
 }
 
 test "cl_vm_interrupt stops time.sleep." {

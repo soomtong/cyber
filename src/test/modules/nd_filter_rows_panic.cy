@@ -6,7 +6,7 @@ _ = m.filter_rows(m[0, ..] > 1)
 --panic: The mask has 2 elements, the matrix 3 rows.
 --
 --[trace]
---nd:1232:9 Nd.filter_rows:
+--nd:1233:9 Nd.filter_rows:
 --        panic('The mask has %{mask.dims[0]} elements, the matrix %{self.dims[0]} rows.')
 --        ^
 --@MainPath():3:5 main:

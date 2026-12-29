@@ -12367,7 +12367,7 @@ if (code == CL_ERROR_COMPILE) {
 A host that runs scripts it does not trust bounds the time, the stack and the memory of an eval:
 
 * `cl_vm_interrupt(vm)` asks the running eval to stop at its next checkpoint (a loop back edge or a call). It is safe to call from another thread, for example from a wall clock timer. The eval returns `CL_ERROR_INTERRUPT` after unwinding like a panic, and the VM can be used again. Each eval clears an earlier request when it starts.
-* `cl_vm_set_fuel(vm, fuel)` limits each following eval to `fuel` checkpoints. An eval that runs out returns `CL_ERROR_INTERRUPT`. Zero or less removes the limit. Unlike a timer, fuel gives the same result on every run.
+* `cl_vm_set_fuel(vm, fuel)` limits each following eval to `fuel` checkpoints. An eval that runs out returns `CL_ERROR_INTERRUPT`. Zero or less removes the limit. Unlike a timer, fuel gives the same result on every run. A native function of a standard module counts as the one call, however long it takes, except `matmul` of `nd`, which takes one more checkpoint for each 128 multiplications.
 * `cl_vm_set_stack_limit(vm, bytes)` caps the stack of the main thread and of the threads it spawns. The default is 128 MiB. A call that needs more panics with `Stack overflow.`
 * `cl_vm_set_memory_limit(vm, bytes)` limits the memory that the VM holds through its allocator. An allocation of the script that does not fit panics with `OutOfMemory`. `cl_vm_memory_used(vm)` returns what the VM holds now. To give a script N bytes, a host sets the limit to `cl_vm_memory_used(vm) + N`.
 

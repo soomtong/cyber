@@ -3,7 +3,7 @@
 //! inside the buffer before it touches an element, so a mistake in `nd.cy` cannot read or write outside of it.
 //!
 //! The kernels take time in proportion to the elements that the script allocated, so they do not look at the interrupt
-//! request of the VM. `matmul` can take much longer than that, and does.
+//! request of the VM. `matmul` can take much longer than that. It looks, and counts fuel.
 
 const std = @import("std");
 const cy = @import("../cyber.zig");
@@ -555,9 +555,12 @@ const BlockInner = 256;
 const BlockRows = 96;
 const BlockCols = 512;
 
+/// The multiplications that count as one checkpoint of the fuel. They take about as long as a small loop body.
+const MulsPerFuel = 128;
+
 /// `fn matmul_(rows int, inner int, cols int, a..., b..., tmp [&]float, out [&]float) -> bool`: the matrix product.
 /// `out` has its numbers side by side and overlaps nothing. Returns `false` without a result when the host asked the VM
-/// to stop. The caller loops, so that its checkpoint stops the VM.
+/// to stop or the fuel ran out. The caller loops, so that its checkpoint stops the VM.
 fn matmul(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(bool);
     const rows = try index(t.param(i64));
@@ -586,11 +589,13 @@ fn matmul(t: *cy.Thread) anyerror!C.Ret {
             pack(Lanes, pack_b, b.ptr + k * b.row_step + c * b.col_step, nc, b.col_step, nk, b.row_step);
             var r: usize = 0;
             while (r < rows) : (r += BlockRows) {
-                if (@atomicLoad(u8, t.c.interrupt, .acquire) != 0) {
+                const nr = @min(rows - r, BlockRows);
+                // `@min` gives a narrow type, in which the product does not fit.
+                t.c.fuel -= @intCast(@as(usize, nr) * nk * nc / MulsPerFuel);
+                if (t.c.fuel < 0 or @atomicLoad(u8, t.c.interrupt, .acquire) != 0) {
                     ret.* = false;
                     return C.RetOk;
                 }
-                const nr = @min(rows - r, BlockRows);
                 pack(TileRows, pack_a, a.ptr + r * a.row_step + k * a.col_step, nr, a.row_step, nk, a.col_step);
                 multiplyBlock(pack_a, pack_b, nr, nk, nc, out.ptr + r * cols + c, cols);
             }

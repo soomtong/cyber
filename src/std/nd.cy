@@ -1000,7 +1000,8 @@ fn (&Nd[]) dot(o Vector) -> float:
     dot_(1, self.dims[0], self.data, self.offset, 0, self.steps[0], o.data, o.offset, 0, o.steps[0], res)
     return res[0]
 
---| The matrix product. The number at a row and a column is the `dot` of that row of `self` and that column of `o`.
+--| The matrix product. The number at a row and a column is the `dot` of that row of `self` and that column of `o`, up to
+--| rounding.
 --| Panics when `self` does not have as many columns as `o` has rows.
 #[cond=N == 2 and T == float]
 fn (&Nd[]) matmul(o Self) -> Self:
@@ -1010,7 +1011,7 @@ fn (&Nd[]) matmul(o Self) -> Self:
     res := zeros(rows, cols)
     depth := min(inner, BlockInner)
     tmp := []float(depth * (round_up(min(cols, BlockCols), TileCols) + round_up(min(rows, BlockRows), TileRows)), 0.0)
-    -- It ends early only when the host asks the VM to stop, and the loop is where the VM stops.
+    -- It ends early only when the host asks the VM to stop or the fuel ran out, and the loop is where the VM stops.
     while !matmul_(rows, inner, cols, self.data, self.offset, self.steps[0], self.steps[1], o.data, o.offset,
             o.steps[0], o.steps[1], tmp, res.data):
         pass

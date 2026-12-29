@@ -31,42 +31,67 @@ const funcs = [_]struct { []const u8, C.BindFunc }{
     .{ "ramp_", zErrFunc(ramp) },
     .{ "overlaps_", zErrFunc(overlaps) },
     .{ "sum_", zErrFunc(sum) },
-    .{ "sum_axis_", zErrFunc(sumAxis) },
-    .{ "text_", zErrFunc(text) },
+    .{ "reduce_axis_", zErrFunc(reduceAxis) },
+    .{ "variance_", zErrFunc(varianceAll) },
+    .{ "extreme_", zErrFunc(extremeAll) },
+    .{ "arg_extreme_", zErrFunc(argExtreme) },
+    .{ "cumsum_", zErrFunc(cumsum) },
+    .{ "sort_", zErrFunc(sort) },
+    .{ "argsort_", zErrFunc(argsort) },
+    .{ "quantile_", zErrFunc(quantile) },
+    .{ "compare_", zErrFunc(compare) },
+    .{ "compare_scalar_", zErrFunc(compareScalar) },
+    .{ "logic_", zErrFunc(logic) },
+    .{ "count_", zErrFunc(countTrue) },
+    .{ "select_", zErrFunc(select) },
+    .{ "where_", zErrFunc(where) },
+    .{ "unary_", zErrFunc(unary) },
+    .{ "text_", zErrFunc(text(f64)) },
+    .{ "text_mask_", zErrFunc(text(u8)) },
 };
 
 /// The width of the vectors. It is the same on every target, so that a sum has the same last digit everywhere.
 const Lanes = 8;
 const V = @Vector(Lanes, f64);
 
-/// An array of `rows` x `cols` numbers.
-const View = struct {
-    ptr: [*]f64,
-    rows: usize,
-    cols: usize,
-    row_step: usize,
-    col_step: usize,
+/// An array of numbers.
+const View = ViewOf(f64);
 
-    /// Reads the buffer, the offset and the two steps from the parameters.
-    fn param(t: *cy.Thread, rows: usize, cols: usize) !View {
-        const buf = t.param(cy.heap.Span).items(f64);
-        const offset = try index(t.param(i64));
-        const row_step = try index(t.param(i64));
-        const col_step = try index(t.param(i64));
-        if (rows != 0 and cols != 0) {
-            const down = try std.math.mul(usize, rows - 1, row_step);
-            const right = try std.math.mul(usize, cols - 1, col_step);
-            const last = try std.math.add(usize, offset, try std.math.add(usize, down, right));
-            if (last >= buf.len) return error.OutOfBounds;
-            return .{ .ptr = buf.ptr + offset, .rows = rows, .cols = cols, .row_step = row_step, .col_step = col_step };
+/// A mask. An element is a `bool` of the script, 0 or 1.
+const Mask = ViewOf(u8);
+
+/// An array of `rows` x `cols` elements.
+fn ViewOf(comptime T: type) type {
+    return struct {
+        const Self = @This();
+
+        ptr: [*]T,
+        rows: usize,
+        cols: usize,
+        row_step: usize,
+        col_step: usize,
+
+        /// Reads the buffer, the offset and the two steps from the parameters.
+        fn param(t: *cy.Thread, rows: usize, cols: usize) !Self {
+            const buf = t.param(cy.heap.Span).items(T);
+            const offset = try index(t.param(i64));
+            const row_step = try index(t.param(i64));
+            const col_step = try index(t.param(i64));
+            if (rows != 0 and cols != 0) {
+                const down = try std.math.mul(usize, rows - 1, row_step);
+                const right = try std.math.mul(usize, cols - 1, col_step);
+                const last = try std.math.add(usize, offset, try std.math.add(usize, down, right));
+                if (last >= buf.len) return error.OutOfBounds;
+                return .{ .ptr = buf.ptr + offset, .rows = rows, .cols = cols, .row_step = row_step, .col_step = col_step };
+            }
+            return .{ .ptr = buf.ptr, .rows = rows, .cols = cols, .row_step = 0, .col_step = 0 };
         }
-        return .{ .ptr = buf.ptr, .rows = rows, .cols = cols, .row_step = 0, .col_step = 0 };
-    }
 
-    fn row(self: View, r: usize) [*]f64 {
-        return self.ptr + r * self.row_step;
-    }
-};
+        fn row(self: Self, r: usize) [*]T {
+            return self.ptr + r * self.row_step;
+        }
+    };
+}
 
 fn index(n: i64) !usize {
     return std.math.cast(usize, n) orelse error.InvalidArgument;
@@ -211,32 +236,58 @@ inline fn gather(p: [*]const f64, step: usize) V {
 /// rounding error of a sum small.
 const SumBlock = 256;
 
-fn sumRow(p: [*]const f64, n: usize, step: usize) f64 {
+/// What a sum adds for each number.
+const Term = struct {
+    /// NaN counts as 0.
+    skip_nan: bool = false,
+    /// The square of the distance from the mean.
+    square_dev: bool = false,
+
+    inline fn of(comptime self: Term, x: V, mean: f64) V {
+        const m: V = @splat(mean);
+        const y = if (self.square_dev) (x - m) * (x - m) else x;
+        return if (self.skip_nan) @select(f64, x == x, y, @as(V, @splat(0))) else y;
+    }
+};
+
+/// The length of the left part of a sum that is split. It is whole vectors.
+fn half(n: usize) usize {
+    return n / 2 / Lanes * Lanes;
+}
+
+fn sumLine(comptime term: Term, p: [*]const f64, n: usize, step: usize, mean: f64) f64 {
     if (n > SumBlock) {
-        // The left half is whole vectors.
-        const half = n / 2 / Lanes * Lanes;
-        return sumRow(p, half, step) + sumRow(p + half * step, n - half, step);
+        const h = half(n);
+        return sumLine(term, p, h, step, mean) + sumLine(term, p + h * step, n - h, step, mean);
     }
     var acc: V = @splat(0);
     var i: usize = 0;
     while (i + Lanes <= n) : (i += Lanes) {
-        if (step == 1) {
-            acc += p[i..][0..Lanes].*;
-        } else {
-            acc += gather(p + i * step, step);
-        }
+        const x: V = if (step == 1) p[i..][0..Lanes].* else gather(p + i * step, step);
+        acc += term.of(x, mean);
     }
-    var res = @reduce(.Add, acc);
-    while (i < n) : (i += 1) res += p[i * step];
+    var res = addLanes(acc);
+    while (i < n) : (i += 1) res += term.of(@splat(p[i * step]), mean)[0];
     return res;
 }
 
-/// The sums of the rows are added in halves too. The result does not depend on the steps, so a view and its copy have
-/// the same sum.
-fn sumRows(a: View, from: usize, to: usize) f64 {
-    if (to - from == 1) return sumRow(a.row(from), a.cols, a.col_step);
+fn addLanes(acc: V) f64 {
+    const xs: [Lanes]f64 = acc;
+    var res = xs[0];
+    for (xs[1..]) |x| res += x;
+    return res;
+}
+
+/// The sums of the rows are added in halves too. No sum depends on the steps, so a view and its copy have the same
+/// sum, and so have a column and the sum of the axis at that column.
+fn sumRows(comptime term: Term, a: View, from: usize, to: usize, mean: f64) f64 {
+    if (to - from == 1) return sumLine(term, a.row(from), a.cols, a.col_step, mean);
     const mid = from + (to - from) / 2;
-    return sumRows(a, from, mid) + sumRows(a, mid, to);
+    return sumRows(term, a, from, mid, mean) + sumRows(term, a, mid, to, mean);
+}
+
+fn isEmpty(a: View) bool {
+    return a.rows == 0 or a.cols == 0;
 }
 
 /// `fn sum_(rows int, cols int, a...) -> float`
@@ -245,59 +296,514 @@ fn sum(t: *cy.Thread) anyerror!C.Ret {
     const rows = try index(t.param(i64));
     const cols = try index(t.param(i64));
     const a = try View.param(t, rows, cols);
-    ret.* = if (rows == 0 or cols == 0) 0 else sumRows(a, 0, rows);
+    ret.* = if (isEmpty(a)) 0 else sumRows(.{}, a, 0, rows, 0);
     return C.RetOk;
 }
 
-/// Adds up `Lanes` columns at once, which reads each cache line one time.
+/// Adds up `Lanes` columns at once, which reads each cache line one time. Each column is added in the order of
+/// `sumLine`.
 fn sumColumns(p: [*]const f64, n: usize, row_step: usize, col_step: usize) V {
     if (n > SumBlock) {
-        const half = n / 2;
-        return sumColumns(p, half, row_step, col_step) + sumColumns(p + half * row_step, n - half, row_step, col_step);
+        const h = half(n);
+        return sumColumns(p, h, row_step, col_step) + sumColumns(p + h * row_step, n - h, row_step, col_step);
     }
-    var acc: V = @splat(0);
-    for (0..n) |r| {
-        const row = p + r * row_step;
-        if (col_step == 1) {
-            acc += row[0..Lanes].*;
-        } else {
-            acc += gather(row, col_step);
+    // `acc[i]` holds lane `i` of each column.
+    var acc: [Lanes]V = @splat(@splat(0));
+    var r: usize = 0;
+    while (r + Lanes <= n) : (r += Lanes) {
+        for (&acc, 0..) |*lane, i| lane.* += loadRow(p + (r + i) * row_step, col_step);
+    }
+    var res = acc[0];
+    for (acc[1..]) |lane| res += lane;
+    while (r < n) : (r += 1) res += loadRow(p + r * row_step, col_step);
+    return res;
+}
+
+inline fn loadRow(p: [*]const f64, step: usize) V {
+    return if (step == 1) p[0..Lanes].* else gather(p, step);
+}
+
+/// The rows or the columns of an array, one after another. An axis is 0 for the columns, 1 for the rows.
+const Lines = struct {
+    a: View,
+    axis: i64,
+
+    /// The number of lines.
+    fn count(self: Lines) usize {
+        return if (self.axis == 0) self.a.cols else self.a.rows;
+    }
+
+    /// The length of a line.
+    fn len(self: Lines) usize {
+        return if (self.axis == 0) self.a.rows else self.a.cols;
+    }
+
+    fn line(self: Lines, i: usize) [*]const f64 {
+        return self.a.ptr + i * (if (self.axis == 0) self.a.col_step else self.a.row_step);
+    }
+
+    fn step(self: Lines) usize {
+        return if (self.axis == 0) self.a.row_step else self.a.col_step;
+    }
+};
+
+/// The operations of `reduce_` in the order of `Reduce` in `nd.cy`.
+const Reduce = enum(i64) { sum, mean, variance, min, max };
+
+/// The number of elements that a reduction takes.
+fn countLine(skip_nan: bool, p: [*]const f64, n: usize, step: usize) usize {
+    if (!skip_nan) return n;
+    var res: usize = 0;
+    for (0..n) |i| res += @intFromBool(!std.math.isNan(p[i * step]));
+    return res;
+}
+
+/// The least or the greatest number. A NaN gives NaN unless it is skipped. NaN when there is no number.
+fn extreme(comptime greatest: bool, skip_nan: bool, p: [*]const f64, n: usize, step: usize) f64 {
+    var res = std.math.nan(f64);
+    var i: usize = 0;
+    if (step == 1 and n >= Lanes) {
+        // `@min` and `@max` give the other operand for a NaN.
+        var acc: V = @splat(res);
+        var has_nan: @Vector(Lanes, bool) = @splat(false);
+        while (i + Lanes <= n) : (i += Lanes) {
+            const x: V = p[i..][0..Lanes].*;
+            has_nan = @select(bool, x != x, x != x, has_nan);
+            acc = if (greatest) @max(acc, x) else @min(acc, x);
         }
+        if (!skip_nan and @reduce(.Or, has_nan)) return res;
+        res = if (greatest) @reduce(.Max, acc) else @reduce(.Min, acc);
     }
-    return acc;
+    while (i < n) : (i += 1) {
+        const x = p[i * step];
+        if (std.math.isNan(x)) {
+            if (skip_nan) continue;
+            return x;
+        }
+        if (std.math.isNan(res) or (if (greatest) x > res else x < res)) res = x;
+    }
+    return res;
 }
 
-fn sumColumn(p: [*]const f64, n: usize, row_step: usize) f64 {
-    if (n > SumBlock) {
-        const half = n / 2;
-        return sumColumn(p, half, row_step) + sumColumn(p + half * row_step, n - half, row_step);
+fn reduceLine(op: Reduce, ddof: f64, skip_nan: bool, p: [*]const f64, n: usize, step: usize) f64 {
+    switch (op) {
+        .min => return extreme(false, skip_nan, p, n, step),
+        .max => return extreme(true, skip_nan, p, n, step),
+        else => {},
     }
-    var acc: f64 = 0;
-    for (0..n) |r| acc += p[r * row_step];
-    return acc;
+    const total = if (skip_nan) sumLine(.{ .skip_nan = true }, p, n, step, 0) else sumLine(.{}, p, n, step, 0);
+    if (op == .sum) return total;
+    const num: f64 = @floatFromInt(countLine(skip_nan, p, n, step));
+    const mean = total / num;
+    if (op == .mean) return mean;
+    const squares = if (skip_nan)
+        sumLine(.{ .skip_nan = true, .square_dev = true }, p, n, step, mean)
+    else
+        sumLine(.{ .square_dev = true }, p, n, step, mean);
+    return variance(squares, num, ddof);
 }
 
-/// `fn sum_axis_(axis int, rows int, cols int, a..., out [&]float)`: the sum of each column (axis 0) or row (axis 1).
-fn sumAxis(t: *cy.Thread) anyerror!C.Ret {
+fn variance(squares: f64, num: f64, ddof: f64) f64 {
+    return if (num - ddof <= 0) std.math.nan(f64) else squares / (num - ddof);
+}
+
+/// `fn reduce_axis_(op int, axis int, ddof int, skip_nan bool, rows int, cols int, a..., out [&]float)`: a number for each
+/// column (axis 0) or row (axis 1).
+fn reduceAxis(t: *cy.Thread) anyerror!C.Ret {
+    const op = std.enums.fromInt(Reduce, t.param(i64)) orelse return error.InvalidArgument;
     const axis = t.param(i64);
+    const ddof: f64 = @floatFromInt(t.param(i64));
+    const skip_nan = t.param(bool);
     const rows = try index(t.param(i64));
     const cols = try index(t.param(i64));
     const a = try View.param(t, rows, cols);
     const out = t.param(cy.heap.Span).items(f64);
-    if (out.len != if (axis == 0) cols else rows) return error.InvalidArgument;
-    if (rows == 0 or cols == 0) {
-        @memset(out, 0);
+    const lines: Lines = .{ .a = a, .axis = axis };
+    if (out.len != lines.count()) return error.InvalidArgument;
+    if (isEmpty(a)) {
+        @memset(out, if (op == .sum) 0 else std.math.nan(f64));
         return C.RetOk;
     }
-    if (axis != 0) {
-        for (out, 0..) |*x, r| x.* = sumRow(a.row(r), cols, a.col_step);
+    var i: usize = 0;
+    if (axis == 0 and !skip_nan and (op == .sum or op == .mean)) {
+        const num: V = @splat(if (op == .mean) @floatFromInt(rows) else 1);
+        while (i + Lanes <= cols) : (i += Lanes) {
+            out[i..][0..Lanes].* = sumColumns(a.ptr + i * a.col_step, rows, a.row_step, a.col_step) / num;
+        }
+    }
+    while (i < out.len) : (i += 1) {
+        out[i] = reduceLine(op, ddof, skip_nan, lines.line(i), lines.len(), lines.step());
+    }
+    return C.RetOk;
+}
+
+/// `fn variance_(ddof int, rows int, cols int, a...) -> float`: the variance of all numbers.
+fn varianceAll(t: *cy.Thread) anyerror!C.Ret {
+    const ret = t.ret(f64);
+    const ddof: f64 = @floatFromInt(t.param(i64));
+    const rows = try index(t.param(i64));
+    const cols = try index(t.param(i64));
+    const a = try View.param(t, rows, cols);
+    ret.* = std.math.nan(f64);
+    if (isEmpty(a)) return C.RetOk;
+    const num = @as(f64, @floatFromInt(rows)) * @as(f64, @floatFromInt(cols));
+    const mean = sumRows(.{}, a, 0, rows, 0) / num;
+    ret.* = variance(sumRows(.{ .square_dev = true }, a, 0, rows, mean), num, ddof);
+    return C.RetOk;
+}
+
+/// `fn extreme_(greatest bool, rows int, cols int, a...) -> float`: NaN when one of the numbers is.
+fn extremeAll(t: *cy.Thread) anyerror!C.Ret {
+    const ret = t.ret(f64);
+    const greatest = t.param(bool);
+    const rows = try index(t.param(i64));
+    const cols = try index(t.param(i64));
+    const a = try View.param(t, rows, cols);
+    var res = std.math.nan(f64);
+    if (!isEmpty(a)) {
+        for (0..rows) |r| {
+            const x = if (greatest)
+                extreme(true, false, a.row(r), cols, a.col_step)
+            else
+                extreme(false, false, a.row(r), cols, a.col_step);
+            if (std.math.isNan(x)) {
+                res = x;
+                break;
+            }
+            if (r == 0 or (if (greatest) x > res else x < res)) res = x;
+        }
+    }
+    ret.* = res;
+    return C.RetOk;
+}
+
+/// `fn arg_extreme_(greatest bool, n int, a...) -> int`: the index of the first such number, or of the first NaN.
+fn argExtreme(t: *cy.Thread) anyerror!C.Ret {
+    const ret = t.ret(i64);
+    const greatest = t.param(bool);
+    const n = try index(t.param(i64));
+    const a = try View.param(t, 1, n);
+    var best: usize = 0;
+    for (0..n) |i| {
+        const x = a.ptr[i * a.col_step];
+        if (std.math.isNan(x)) {
+            best = i;
+            break;
+        }
+        const y = a.ptr[best * a.col_step];
+        if (if (greatest) x > y else x < y) best = i;
+    }
+    ret.* = @intCast(best);
+    return C.RetOk;
+}
+
+/// `fn cumsum_(n int, a..., out [&]float)`
+fn cumsum(t: *cy.Thread) anyerror!C.Ret {
+    const n = try index(t.param(i64));
+    const a = try View.param(t, 1, n);
+    const out = t.param(cy.heap.Span).items(f64);
+    if (out.len != n) return error.InvalidArgument;
+    var acc: f64 = 0;
+    for (out, 0..) |*x, i| {
+        acc += a.ptr[i * a.col_step];
+        x.* = acc;
+    }
+    return C.RetOk;
+}
+
+/// The order of `sorted` and `argsort`: NaN is after every number.
+fn before(_: void, a: f64, b: f64) bool {
+    if (std.math.isNan(b)) return !std.math.isNan(a);
+    return a < b;
+}
+
+/// `fn sort_(xs [&]float)`
+fn sort(t: *cy.Thread) anyerror!C.Ret {
+    std.sort.pdq(f64, t.param(cy.heap.Span).items(f64), {}, before);
+    return C.RetOk;
+}
+
+/// `fn argsort_(xs [&]float, out [&]int)`: the indexes of equal numbers stay in order.
+fn argsort(t: *cy.Thread) anyerror!C.Ret {
+    const xs = t.param(cy.heap.Span).items(f64);
+    const out = t.param(cy.heap.Span).items(i64);
+    if (out.len != xs.len) return error.InvalidArgument;
+    for (out, 0..) |*x, i| x.* = @intCast(i);
+    const S = struct {
+        fn less(nums: []const f64, a: i64, b: i64) bool {
+            const x = nums[@intCast(a)];
+            const y = nums[@intCast(b)];
+            // The index decides between equal numbers, which makes the order stable.
+            return if (before({}, x, y)) true else if (before({}, y, x)) false else a < b;
+        }
+    };
+    std.sort.pdq(i64, out, @as([]const f64, xs), S.less);
+    return C.RetOk;
+}
+
+/// Moves the number that is at index `k` in sorted order there, with no greater number before it and no smaller one after
+/// it. It takes time in proportion to the length. `xs` has no NaN.
+fn placeNth(xs: []f64, k: usize) void {
+    var part = xs;
+    var at = k;
+    // An unlucky input stops making progress, and sorting what is left bounds the time.
+    var rounds: usize = 2 * std.math.log2_int(usize, xs.len) + 1;
+    while (part.len > 32 and rounds > 0) : (rounds -= 1) {
+        const a = part[0];
+        const b = part[part.len / 2];
+        const c = part[part.len - 1];
+        const pivot = @max(@min(a, b), @min(@max(a, b), c));
+        // Smaller than the pivot, equal to it, not looked at, greater.
+        var lt: usize = 0;
+        var i: usize = 0;
+        var gt: usize = part.len;
+        while (i < gt) {
+            const x = part[i];
+            if (x < pivot) {
+                part[i] = part[lt];
+                part[lt] = x;
+                lt += 1;
+                i += 1;
+            } else if (x > pivot) {
+                gt -= 1;
+                part[i] = part[gt];
+                part[gt] = x;
+            } else i += 1;
+        }
+        if (at < lt) {
+            part = part[0..lt];
+        } else if (at >= gt) {
+            part = part[gt..];
+            at -= gt;
+        } else return;
+    }
+    std.sort.pdq(f64, part, {}, before);
+}
+
+/// `fn quantile_(p float, axis int, skip_nan bool, rows int, cols int, a..., tmp [&]float, out [&]float)`: the value at
+/// the share `p` of each sorted line, between the two numbers around it. `tmp` holds one line.
+fn quantile(t: *cy.Thread) anyerror!C.Ret {
+    const p = t.param(f64);
+    const axis = t.param(i64);
+    const skip_nan = t.param(bool);
+    const rows = try index(t.param(i64));
+    const cols = try index(t.param(i64));
+    const a = try View.param(t, rows, cols);
+    const tmp = t.param(cy.heap.Span).items(f64);
+    const out = t.param(cy.heap.Span).items(f64);
+    const lines: Lines = .{ .a = a, .axis = axis };
+    if (!(p >= 0 and p <= 1) or out.len != lines.count() or tmp.len < lines.len()) return error.InvalidArgument;
+    if (isEmpty(a)) {
+        @memset(out, std.math.nan(f64));
         return C.RetOk;
     }
-    var c: usize = 0;
-    while (c + Lanes <= cols) : (c += Lanes) {
-        out[c..][0..Lanes].* = sumColumns(a.ptr + c * a.col_step, rows, a.row_step, a.col_step);
+    for (out, 0..) |*res, i| {
+        const line = lines.line(i);
+        var n: usize = 0;
+        var has_nan = false;
+        for (0..lines.len()) |j| {
+            const x = line[j * lines.step()];
+            if (std.math.isNan(x)) {
+                has_nan = true;
+                continue;
+            }
+            tmp[n] = x;
+            n += 1;
+        }
+        if (n == 0 or (has_nan and !skip_nan)) {
+            res.* = std.math.nan(f64);
+            continue;
+        }
+        const at = p * @as(f64, @floatFromInt(n - 1));
+        const low: usize = @min(@as(usize, @intFromFloat(at)), n - 1);
+        placeNth(tmp[0..n], low);
+        // The next number in order is the least one after it.
+        var next = tmp[low];
+        if (low + 1 < n) next = std.mem.min(f64, tmp[low + 1 .. n]);
+        // Two infinities of the same sign have no difference.
+        res.* = if (tmp[low] == next) next else tmp[low] + (at - @floor(at)) * (next - tmp[low]);
     }
-    while (c < cols) : (c += 1) out[c] = sumColumn(a.ptr + c * a.col_step, rows, a.row_step);
+    return C.RetOk;
+}
+
+/// The comparisons in the order of `Cmp` in `nd.cy`.
+const Cmp = enum(i64) { lt, le, gt, ge, eq, ne };
+
+inline fn holds(comptime op: Cmp, a: anytype, b: @TypeOf(a)) if (@TypeOf(a) == V) @Vector(Lanes, bool) else bool {
+    return switch (op) {
+        .lt => a < b,
+        .le => a <= b,
+        .gt => a > b,
+        .ge => a >= b,
+        .eq => a == b,
+        .ne => a != b,
+    };
+}
+
+fn compareWith(op: Cmp, a: View, b: View, out: Mask) void {
+    switch (op) {
+        inline else => |o| for (0..out.rows) |r| {
+            const x = a.row(r);
+            const y = b.row(r);
+            const z = out.row(r);
+            var c: usize = 0;
+            if (a.col_step == 1 and b.col_step <= 1 and out.col_step == 1) {
+                while (c + Lanes <= out.cols) : (c += Lanes) {
+                    const j = if (b.col_step == 0) load(y, true) else load(y + c, false);
+                    z[c..][0..Lanes].* = @as(@Vector(Lanes, u8), @intFromBool(holds(o, load(x + c, false), j)));
+                }
+            }
+            while (c < out.cols) : (c += 1) {
+                z[c * out.col_step] = @intFromBool(holds(o, x[c * a.col_step], y[c * b.col_step]));
+            }
+        },
+    }
+}
+
+/// `fn compare_(op int, rows int, cols int, a..., b..., out mask...)`
+fn compare(t: *cy.Thread) anyerror!C.Ret {
+    const op = std.enums.fromInt(Cmp, t.param(i64)) orelse return error.InvalidArgument;
+    const rows = try index(t.param(i64));
+    const cols = try index(t.param(i64));
+    const a = try View.param(t, rows, cols);
+    const b = try View.param(t, rows, cols);
+    compareWith(op, a, b, try Mask.param(t, rows, cols));
+    return C.RetOk;
+}
+
+/// `fn compare_scalar_(op int, rows int, cols int, a..., k float, out mask...)`
+fn compareScalar(t: *cy.Thread) anyerror!C.Ret {
+    const op = std.enums.fromInt(Cmp, t.param(i64)) orelse return error.InvalidArgument;
+    const rows = try index(t.param(i64));
+    const cols = try index(t.param(i64));
+    const a = try View.param(t, rows, cols);
+    var num = t.param(f64);
+    const k: View = .{ .ptr = @ptrCast(&num), .rows = rows, .cols = cols, .row_step = 0, .col_step = 0 };
+    compareWith(op, a, k, try Mask.param(t, rows, cols));
+    return C.RetOk;
+}
+
+/// The operations of two masks in the order of `Logic` in `nd.cy`. `second` gives the right operand, for copies.
+const Logic = enum(i64) { both, either, same, differ, second };
+
+/// `fn logic_(op int, rows int, cols int, a mask..., b mask..., out mask...)`
+fn logic(t: *cy.Thread) anyerror!C.Ret {
+    const op = std.enums.fromInt(Logic, t.param(i64)) orelse return error.InvalidArgument;
+    const rows = try index(t.param(i64));
+    const cols = try index(t.param(i64));
+    const a = try Mask.param(t, rows, cols);
+    const b = try Mask.param(t, rows, cols);
+    const out = try Mask.param(t, rows, cols);
+    switch (op) {
+        inline else => |o| for (0..rows) |r| {
+            for (0..cols) |c| {
+                const x = a.row(r)[c * a.col_step];
+                const y = b.row(r)[c * b.col_step];
+                out.row(r)[c * out.col_step] = switch (o) {
+                    .both => x & y,
+                    .either => x | y,
+                    .same => @intFromBool(x == y),
+                    .differ => x ^ y,
+                    .second => y,
+                };
+            }
+        },
+    }
+    return C.RetOk;
+}
+
+/// `fn count_(rows int, cols int, mask...) -> int`: how many elements are true.
+fn countTrue(t: *cy.Thread) anyerror!C.Ret {
+    const ret = t.ret(i64);
+    const rows = try index(t.param(i64));
+    const cols = try index(t.param(i64));
+    const a = try Mask.param(t, rows, cols);
+    var res: i64 = 0;
+    for (0..rows) |r| {
+        for (0..cols) |c| res += a.row(r)[c * a.col_step];
+    }
+    ret.* = res;
+    return C.RetOk;
+}
+
+/// `fn select_(rows int, cols int, mask..., a..., out [&]float)`: the numbers where the mask is true, row by row. `out`
+/// has room for exactly these.
+fn select(t: *cy.Thread) anyerror!C.Ret {
+    const rows = try index(t.param(i64));
+    const cols = try index(t.param(i64));
+    const mask = try Mask.param(t, rows, cols);
+    const a = try View.param(t, rows, cols);
+    const out = t.param(cy.heap.Span).items(f64);
+    var n: usize = 0;
+    for (0..rows) |r| {
+        for (0..cols) |c| {
+            if (mask.row(r)[c * mask.col_step] == 0) continue;
+            if (n == out.len) return error.OutOfBounds;
+            out[n] = a.row(r)[c * a.col_step];
+            n += 1;
+        }
+    }
+    if (n != out.len) return error.InvalidArgument;
+    return C.RetOk;
+}
+
+/// `fn where_(rows int, cols int, mask..., a..., b..., out...)`: `a` where the mask is true, else `b`.
+fn where(t: *cy.Thread) anyerror!C.Ret {
+    const rows = try index(t.param(i64));
+    const cols = try index(t.param(i64));
+    const mask = try Mask.param(t, rows, cols);
+    const a = try View.param(t, rows, cols);
+    const b = try View.param(t, rows, cols);
+    const out = try View.param(t, rows, cols);
+    for (0..rows) |r| {
+        const m = mask.row(r);
+        const x = a.row(r);
+        const y = b.row(r);
+        const z = out.row(r);
+        var c: usize = 0;
+        if (mask.col_step == 1 and a.col_step <= 1 and b.col_step <= 1 and out.col_step == 1) {
+            while (c + Lanes <= cols) : (c += Lanes) {
+                const yes = @as(@Vector(Lanes, u8), m[c..][0..Lanes].*) != @as(@Vector(Lanes, u8), @splat(0));
+                const i = if (a.col_step == 0) load(x, true) else load(x + c, false);
+                const j = if (b.col_step == 0) load(y, true) else load(y + c, false);
+                z[c..][0..Lanes].* = @select(f64, yes, i, j);
+            }
+        }
+        while (c < cols) : (c += 1) {
+            z[c * out.col_step] = if (m[c * mask.col_step] != 0) x[c * a.col_step] else y[c * b.col_step];
+        }
+    }
+    return C.RetOk;
+}
+
+/// The functions of one number in the order of `Unary` in `nd.cy`.
+const Unary = enum(i64) { sqrt, exp, ln, abs, round, floor, ceil };
+
+/// `fn unary_(op int, rows int, cols int, a..., out...)`
+fn unary(t: *cy.Thread) anyerror!C.Ret {
+    const op = std.enums.fromInt(Unary, t.param(i64)) orelse return error.InvalidArgument;
+    const rows = try index(t.param(i64));
+    const cols = try index(t.param(i64));
+    const a = try View.param(t, rows, cols);
+    const out = try View.param(t, rows, cols);
+    switch (op) {
+        inline else => |o| for (0..rows) |r| {
+            const x = a.row(r);
+            const y = out.row(r);
+            for (0..cols) |c| {
+                const n = x[c * a.col_step];
+                y[c * out.col_step] = switch (o) {
+                    .sqrt => @sqrt(n),
+                    .exp => @exp(n),
+                    .ln => @log(n),
+                    .abs => @abs(n),
+                    .round => @round(n),
+                    .floor => @floor(n),
+                    .ceil => @ceil(n),
+                };
+            }
+        },
+    }
     return C.RetOk;
 }
 
@@ -325,47 +831,55 @@ const Cell = struct {
     len: usize,
 };
 
-/// `fn text_(rows int, cols int, a...) -> str`: a line for each row, with the numbers of a column aligned to the right.
-fn text(t: *cy.Thread) anyerror!C.Ret {
-    const ret = t.ret(cy.heap.Str);
-    const n_rows = try index(t.param(i64));
-    const n_cols = try index(t.param(i64));
-    const a = try View.param(t, n_rows, n_cols);
+/// `fn text_(rows int, cols int, a...) -> str` and `text_mask_`: a line for each row, with the numbers of a column aligned to the right.
+fn text(comptime T: type) fn (*cy.Thread) anyerror!C.Ret {
+    return struct {
+        fn run(t: *cy.Thread) anyerror!C.Ret {
+            const ret = t.ret(cy.heap.Str);
+            const n_rows = try index(t.param(i64));
+            const n_cols = try index(t.param(i64));
+            const a = try ViewOf(T).param(t, n_rows, n_cols);
 
-    var row_buf: [MaxShown]?usize = undefined;
-    var col_buf: [MaxShown]?usize = undefined;
-    const rows = shown(&row_buf, n_rows);
-    const cols = shown(&col_buf, n_cols);
-    var cells: [MaxShown][MaxShown]Cell = undefined;
-    var widths: [MaxShown]usize = @splat(0);
-    for (rows, 0..) |opt_r, i| {
-        const r = opt_r orelse continue;
-        for (cols, 0..) |opt_c, j| {
-            var float_buf: cy.core.FloatBuf = undefined;
-            const s = if (opt_c) |c| cy.core.renderDigits(&float_buf, a.row(r)[c * a.col_step], 6) else "...";
-            cells[i][j].len = s.len;
-            @memcpy(cells[i][j].buf[0..s.len], s);
-            widths[j] = @max(widths[j], s.len);
-        }
-    }
+            var row_buf: [MaxShown]?usize = undefined;
+            var col_buf: [MaxShown]?usize = undefined;
+            const rows = shown(&row_buf, n_rows);
+            const cols = shown(&col_buf, n_cols);
+            var cells: [MaxShown][MaxShown]Cell = undefined;
+            var widths: [MaxShown]usize = @splat(0);
+            for (rows, 0..) |opt_r, i| {
+                const r = opt_r orelse continue;
+                for (cols, 0..) |opt_c, j| {
+                    var float_buf: cy.core.FloatBuf = undefined;
+                    const s = if (opt_c) |c| blk: {
+                        const x = a.row(r)[c * a.col_step];
+                        if (T == u8) break :blk if (x != 0) "true" else "false";
+                        break :blk cy.core.renderDigits(&float_buf, x, 6);
+                    } else "...";
+                    cells[i][j].len = s.len;
+                    @memcpy(cells[i][j].buf[0..s.len], s);
+                    widths[j] = @max(widths[j], s.len);
+                }
+            }
 
-    // A number, the padding before it and two spaces take at most the size of a cell and 2.
-    var out: [MaxShown * (MaxShown * (@sizeOf(@FieldType(Cell, "buf")) + 2) + 3)]u8 = undefined;
-    var w: std.Io.Writer = .fixed(&out);
-    for (rows, 0..) |opt_r, i| {
-        if (i != 0) try w.writeByte('\n');
-        if (opt_r == null) {
-            try w.writeAll("...");
-            continue;
+            // A number, the padding before it and two spaces take at most the size of a cell and 2.
+            var out: [MaxShown * (MaxShown * (@sizeOf(@FieldType(Cell, "buf")) + 2) + 3)]u8 = undefined;
+            var w: std.Io.Writer = .fixed(&out);
+            for (rows, 0..) |opt_r, i| {
+                if (i != 0) try w.writeByte('\n');
+                if (opt_r == null) {
+                    try w.writeAll("...");
+                    continue;
+                }
+                try w.writeByte('[');
+                for (cells[i][0..cols.len], 0..) |*cell, j| {
+                    if (j != 0) try w.writeAll("  ");
+                    try w.splatByteAll(' ', widths[j] - cell.len);
+                    try w.writeAll(cell.buf[0..cell.len]);
+                }
+                try w.writeByte(']');
+            }
+            ret.* = try t.heap.init_astr(w.buffered());
+            return C.RetOk;
         }
-        try w.writeByte('[');
-        for (cells[i][0..cols.len], 0..) |*cell, j| {
-            if (j != 0) try w.writeAll("  ");
-            try w.splatByteAll(' ', widths[j] - cell.len);
-            try w.writeAll(cell.buf[0..cell.len]);
-        }
-        try w.writeByte(']');
-    }
-    ret.* = try t.heap.init_astr(w.buffered());
-    return C.RetOk;
+    }.run;
 }

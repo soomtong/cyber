@@ -1571,6 +1571,12 @@ fn test_modules(run: *Runner) void {
     run.case("modules/cbor.cy");
     run.case("modules/cbor_rfc.cy");
     run.case("modules/nd.cy");
+    run.case("modules/nd_filter_rows_panic.cy");
+    run.case("modules/nd_mask_bool_error.cy");
+    run.case("modules/nd_mask_shape_panic.cy");
+    run.case("modules/nd_min_empty_panic.cy");
+    run.case("modules/nd_quantile_panic.cy");
+    run.case("modules/nd_stats.cy");
     run.case("modules/nd_axis_panic.cy");
     run.case("modules/nd_index_panic.cy");
     run.case("modules/nd_negative_index_panic.cy");

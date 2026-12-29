@@ -3,9 +3,9 @@ m := nd.zeros(2, 3)
 print(m[1])
 
 --cytest: error
---CompileError: `Nd[float, 2]` takes 2 indexes in `[]`, found 1.
+--CompileError: An index must be `Nd[bool, 2]`, found `int`.
 --
---@MainPath():3:7:
+--@MainPath():3:9:
 --print(m[1])
---      ^~~~
+--        ^
 --

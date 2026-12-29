@@ -24,7 +24,14 @@ test.eq('[2.5  3.5  4.5]', m.mean({axis: 0}).text())
 | `row(r)`, `col(c)`, `t()`, `reshape(...)` | Views: a row, a column, the transpose, another shape. |
 | `copy()`, `to_slice()` | An array with its own numbers, and a `[]float`. |
 | `+ - * / **`, `-a`, `+= -= *= /=` | Element by element, with an array of the same shape or a number. |
-| `sum()`, `mean()`, `sum({axis: 0})` | Of all numbers, of each column (0) or of each row (1). |
+| `sum`, `mean`, `min`, `max`, `variance`, `std`, `median`, `quantile(p)` | Of all numbers, or with `{axis: 0}` of each column and `{axis: 1}` of each row. |
+| `argmin`, `argmax`, `cumsum`, `sorted`, `argsort` | Of a vector. |
+| `a > 1`, `a == b`, ... | A mask: a `bool` for each number. |
+| `any`, `all`, `count`, `both`, `either`, `negate` | Of a mask. |
+| `v[mask]`, `v[mask] = 0`, `m.filter_rows(mask)`, `nd.where(mask, a, b)` | Pick or change what a mask selects. |
+| `is_nan`, `drop_nan`, `fill_nan(x)`, `{axis: 0, skip_nan: true}` | Missing numbers, which are NaN. |
+| `sqrt`, `exp`, `ln`, `abs`, `round`, `floor`, `ceil`, `clip(lo, hi)`, `map(f)` | A function of each number. |
+| `equal(b)`, `close_to(b, tolerance)` | One `bool` for two arrays. |
 | `shape()`, `rows()`, `cols()`, `len()` | The size. `len` is the number of elements. |
 | `fill(v)`, `assign(a)` | Write to every place. |
 
@@ -55,6 +62,20 @@ A view keeps the whole array in memory. Copy a small part of a large array when 
 
 `*` multiplies element by element. It is not the product of matrices.
 
+`==` gives a mask, so `if a == b:` is a compile error. Use `a.equal(b)`. Join masks with `both` and `either`, since
+`and` and `or` take one `bool` on each side.
+
+```cy
+use nd
+use test
+
+v := nd.vector({3, 1, 4, 1, 5})
+test.eq('[3.0  4.0]', v[(v > 1).both(v < 5)].text())
+test.eq(true, v.equal(v.copy()))
+```
+
+`std` and `variance` divide by `n - 1`, as pandas and R do. NumPy divides by `n`: pass `{ddof: 0}` for that.
+
 The number of dimensions is part of the type, so `m[1]` on a matrix is a compile error. Write `m[1, ..]` for a row.
 Arrays of different shapes do not stretch to fit: `m + v` is a compile error, and two matrices of different shapes panic.
 
@@ -69,6 +90,10 @@ use test
 
 test.eq(true, math.is_nan(nd.zeros(0).mean()))
 test.eq(true, math.is_nan(nd.vector({1, math.nan}).sum()))
+
+m := nd.matrix({{1, 10}, {math.nan, 20}})
+test.eq('[1.0  15.0]', m.mean({axis: 0, skip_nan: true}).text())
+test.eq(1.0, m[.., 0].drop_nan().mean())
 ```
 
 A loop such as `for 0..m.rows() |r|:` that reads `m[r, c]` is slower than one over a `[][]float`. Use whole-array

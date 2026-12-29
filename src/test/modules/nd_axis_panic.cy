@@ -5,12 +5,12 @@ _ = nd.zeros(4, 3).sum({axis: 2})
 --panic: The axis of a matrix is 0 or 1, not 2.
 --
 --[trace]
---nd:612:9 check_axis:
---        panic('The axis of a matrix is 0 or 1, not %{opts.axis}.')
+--nd:695:9 Nd.reduce:
+--        panic('The axis of a matrix is 0 or 1, not %{axis}.')
 --        ^
---nd:606:22 Nd.sum:
---    res := zeros(if (check_axis(opts) == 0) self.dims[1] else self.dims[0])
---                     ^
+--nd:706:12 Nd.sum:
+--    return self.reduce(ReduceSum, opts.axis, 0, opts.skip_nan)
+--           ^
 --@MainPath():2:5 main:
 --_ = nd.zeros(4, 3).sum({axis: 2})
 --    ^

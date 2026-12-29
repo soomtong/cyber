@@ -10583,6 +10583,9 @@ print(fares.sum())                     --> 19200.0
 - An index with a range is a view that shares the numbers: `m[1, ..]` is a row, `m[.., 0]` a column, `m[0..2, 1..]` a block. `m.t()`, `reshape` and `b := a` share them too. A write to a view changes the original. `a.copy()` has its own numbers.
 - `+ - * / **` work element by element on two arrays of the same shape, or on an array and a number on either side. `+= -= *= /=` change the array in place, also through a view: `m[.., 1] += 10`. Different shapes panic with 'Cannot add arrays of shapes [2, 3] and [3, 2].'
 - `{axis: 0}` goes down the rows and gives a number for each column. `{axis: 1}` gives one for each row.
+- `sum`, `mean`, `min`, `max`, `variance`, `std`, `median` and `quantile(p)` take all numbers or an axis. `std` and `variance` are of a sample, with `n - 1` below, unless `{ddof: 0}` says otherwise.
+- A comparison gives a mask, an array of `bool`. `v[v > 1]` picks numbers, `v[v < 0] = 0` changes them, `m.filter_rows(m[.., 0] > 1)` picks rows, and `nd.where(mask, a, b)` chooses between two. Join masks with `both`, `either` and `negate`. `==` gives a mask too, so two arrays are the same when `a.equal(b)`.
+- NaN stands for a missing number. It spreads through every operation, unless `drop_nan`, `fill_nan(x)` or `{axis: 0, skip_nan: true}` leaves it out.
 
 ```cy
 use nd
@@ -10593,6 +10596,16 @@ m[.., 2] = nd.vector({7, 8})
 print(m)
 --> [1.0  1.0  7.0]
 --> [0.0  0.0  8.0]
+```
+
+```cy
+use nd
+
+fares := nd.vector({5200, 7900, 6100, 31000})
+print(fares.median())                       --> 7000.0
+usual := fares[fares < fares.quantile(0.9)]
+print(usual)                                --> [5200.0  7900.0  6100.0]
+print((usual - usual.mean()) / usual.std()) --> [-0.872872  1.09109  -0.218218]
 ```
 
 ### Compression.

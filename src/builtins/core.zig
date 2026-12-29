@@ -2527,7 +2527,8 @@ pub fn memmove(t: *cy.Thread) !C.Ret {
 pub fn new_buffer_undef(t: *cy.Thread) !C.Ret {
     const ret = t.ret(*cy.HeapObject);
     const type_id: cy.TypeId = @intCast(t.param(i64));
-    const size: usize = @intCast(t.param(u64));
+    // More than the address space of a 32-bit target.
+    const size = std.math.cast(usize, t.param(u64)) orelse return error.OutOfMemory;
     const len = t.param(i64);
     ret.* = try newBufferUndef(&t.heap, type_id, size, len);
     return C.RetOk;
@@ -2538,7 +2539,8 @@ pub fn new_buffer_undef2(t: *cy.Thread) !C.Ret {
     const ret = t.ret(*cy.HeapObject);
     const thread = t.param(*cy.Thread);
     const type_id: cy.TypeId = @intCast(t.param(i64));
-    const size: usize = @intCast(t.param(u64));
+    // More than the address space of a 32-bit target.
+    const size = std.math.cast(usize, t.param(u64)) orelse return error.OutOfMemory;
     const len = t.param(i64);
     ret.* = try newBufferUndef(&thread.heap, type_id, size, len);
     return C.RetOk;

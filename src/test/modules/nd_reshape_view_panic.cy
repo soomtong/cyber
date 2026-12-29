@@ -5,10 +5,10 @@ _ = nd.zeros(4, 3)[.., 1].reshape(2, 2)
 --panic: Cannot reshape a view whose elements are not side by side. Call `copy()` first.
 --
 --[trace]
---nd:381:9 Nd.check_reshape:
+--nd:458:9 Nd.check_reshape:
 --        panic('Cannot reshape a view whose elements are not side by side. Call `copy()` first.')
 --        ^
---nd:391:5 Nd.reshape:
+--nd:468:5 Nd.reshape:
 --    self.check_reshape(count(rows, cols), '[%{rows}, %{cols}]')
 --    ^
 --@MainPath():2:5 main:

@@ -1,6 +1,6 @@
 # `nd` 배열 모듈 설계
 
-작성일 2026-12-29. 상태: 7절을 사용자가 권고대로 확정했다(2026-12-29). 1단계를 구현했고(8절), 다음은 2단계다.
+작성일 2026-12-29. 상태: 7절을 사용자가 권고대로 확정했다(2026-12-29). 1 · 2단계를 구현했고(8 · 9절), 다음은 3단계다.
 
 앞선 문서: `docs/decisions/project_std_ndarray_todo.md`(조사), `project_std_ndarray_survey.md`(numpy · Rust `ndarray` ·
 Arraymancer · Zig 비교), `project_index_multi.md`(여러 인덱스).
@@ -115,10 +115,10 @@ numpy처럼 인덱스는 버퍼를 나누는 뷰다. `[]T`의 복사가 버퍼�
 | 모양 | `shape` · `rows` · `cols` · `len` · `t` · `row` · `col` · `reshape` · `copy` · `to_slice` |
 | 합치기 | `nd.stack_rows` · `stack_cols` |
 | 산술 | `+ - * / **`와 `-a`, 스칼라 양쪽, `+= -= *= /=` |
-| 비교 | `< <= > >= == !=` -> 마스크. 마스크의 `any` · `all` · `count` · `not` · `both` · `either` |
+| 비교 | `< <= > >= == !=` -> 마스크. 마스크의 `any` · `all` · `count` · `negate` · `both` · `either` |
 | 고르기 | `v[mask]`, `m.filter_rows(mask)`, `nd.where(mask, a, b)` |
 | 함수 | `sqrt` · `exp` · `ln` · `abs` · `round` · `clip`(메서드), 그 밖은 `map(f)` |
-| 축약 | `sum` · `mean` · `min` · `max` · `var` · `std` · `argmin` · `argmax` · `cumsum` |
+| 축약 | `sum` · `mean` · `min` · `max` · `variance` · `std` · `argmin` · `argmax` · `cumsum` |
 | 순서 | `median` · `quantile(p)` · `sorted` · `argsort` · `histogram(bins)` |
 | 결측 | `is_nan` · `drop_nan` · `fill_nan(v)` |
 | 행 · 열 broadcast | `m.add_row(v)` · `sub_row` · `mul_row` · `div_row`와 `_col` 꼴 |
@@ -199,3 +199,34 @@ numpy처럼 인덱스는 버퍼를 나누는 뷰다. `[]T`의 복사가 버퍼�
 줄였다. 시작 비용은 `print(1)` 6.1 ms에 견줘 `nd.zeros(2, 3)`가 6.8 ms, 산술 · 축 평균 · 출력을 함께 쓰면 8.3 ms다.
 
 아직 못 한 것: numpy와의 속도 비교(이 기기에 numpy가 없다). 배열끼리의 `==`는 2단계에서 마스크가 된다.
+
+## 9. 2단계 기록 (2026-12-30)
+
+1단계 리뷰에서 나온 것: 배열끼리의 `==`가 필드를 비교해 수가 같은 뷰를 다르다고 했다(마스크로 바꾸며 해결). 축별 합이 그 열만의
+합과 끝자리에서 달랐다(더하는 순서를 하나로 맞춤, `sumColumns`). wasm32에서 4 GiB를 넘는 할당이 프로세스를 멈췄다(panic으로).
+
+설계와 달라진 것:
+
+- `not`은 예약어라 `negate`다. `var`도 선언 키워드라 `variance`로 했다.
+- 옵션 구조체로는 오버로드할 수 없다(`f({ddof: 0})`이 첫 후보의 'Field `ddof` does not exist'로 실패). 그래서 행렬의
+  `std` · `variance`는 `SpreadOptions`(축 필수), 벡터는 `DdofOptions` 하나씩만 받는다. 행렬 전체를 `ddof: 0`으로 구하려면
+  `reshape`로 벡터를 만든다.
+- 연산자가 아닌 메서드의 배열 인자는 값으로 받는다. `&Self`는 `both(v < 5)` 같은 임시값을 받지 못한다.
+- `argmin` · `argmax` · `cumsum` · `sorted` · `argsort`는 벡터에만 있다.
+- `min` · `max`는 빈 배열에서 panic이고, `skip_nan`으로 남는 수가 없는 줄은 NaN이다.
+- `histogram`은 3단계에 있다.
+
+numpy 2.6.0과의 차분 시험: 무작위 배열 240개(NaN · 같은 값 · 전치 뷰 포함)의 21,120건이 상대 오차 1e-10 안에서 모두 같다.
+
+측정(원소 100만 개, 5회 중 최소, 할당 포함, ms):
+
+| 일 | `nd` | numpy |
+| --- | --- | --- |
+| `a + b` · `a += b` | 0.62 · 0.25 | 0.36 · 0.26 |
+| `a * 2 + 1` | 1.05 | 0.33 |
+| `sum` · 축별 `sum` | 0.12 · 0.19 | 0.19 · 0.17 |
+| `std` · 축별 `std` | 0.25 · 0.64 | 0.71 · 0.73 |
+| `a > k` · `a[a > k]` · `where` | 0.22 · 1.68 · 0.73 | 0.35 · 3.38 · 0.81 |
+| `max` · `median` · `sorted` | 0.14 · 5.8 · 23 | 0.11 · 7.1 · 25 |
+
+새 배열을 만드는 연산이 numpy보다 느린 것은 결과 버퍼를 먼저 0으로 채우기 때문이다.

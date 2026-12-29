@@ -116,8 +116,9 @@
 - `coap`의 요청 payload가 1024바이트를 넘으면 블록으로 나눠 보내고(RFC 7959 Block1), 서버는 `max_payload`(1 MiB)까지 모은다.
 - 새 예제 `examples/sensor_gateway.cy`: CoAP 센서의 값을 관찰해 HTTP로 JSON을 낸다.
 - 새 표준 모듈 `nd`: 1 · 2차원 `float` 배열. `nd.vector`, `nd.matrix`, `nd.zeros` 등으로 만들고 `a + b`, `a * 2`, `m[.., 1] += 10`,
-  `m.mean({axis: 0})`처럼 배열 전체를 네이티브 코드로 계산한다. 범위 인덱스는 원본과 수를 나누는 뷰다. 비교 · 마스크, 순서
-  통계, 행렬곱은 아직 없다(`docs/specs/2026-12-29-nd-array-design.md`).
+  `m.mean({axis: 0})`처럼 배열 전체를 네이티브 코드로 계산한다. 범위 인덱스는 원본과 수를 나누는 뷰다.
+  비교는 마스크를 주고(`v[v > 1]`, `m.filter_rows(m[.., 0] > 1)`), `median` · `quantile` · `std`(표본) 등의 통계와 NaN으로 적은
+  결측(`drop_nan`, `skip_nan`)을 다룬다. 행렬곱은 아직 없다(`docs/specs/2026-12-29-nd-array-design.md`).
 - 새 표준 모듈 `cbor`(RFC 8949): `cbor.encode(x)!`, `cbor.decode(T, data)!`, `cbor.parse(data)!`가 `json`과 같은 규칙으로
   값을 옮긴다. `[]byte`는 바이트열로 싣고, 맵의 키는 정수일 수 있다(`v[2]`, `Map[int, T]`). 태그는 번호와 값으로 준다.
   `{deterministic: true}`는 키를 정렬한다. 읽기는 엄격하다: 뒤에 남은 바이트, 겹친 키, 256단계보다 깊은 값은
@@ -134,6 +135,7 @@
 
 ## 그 밖의 고침
 
+- wasm32에서 4 GiB를 넘는 리스트를 만들면 프로세스가 죽는 대신 'OutOfMemory' panic이 난다(N-275).
 - `sink` · `scope` · `const` 파라미터의 타입이 `!`로 시작하면(`fn a(sink x !int)`) 'Expected a parameter name.'으로
   파싱되지 않던 것을 고쳤다(N-263). 수식어가 없을 때처럼 이름 뒤의 스페이스에서 이름이 끝난다. 함수 · 메서드 · 람다의
   파라미터와 함수 타입(`fn(sink !int) -> int`)이 모두 같다.

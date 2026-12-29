@@ -485,8 +485,10 @@ fn expand_tmpl_macros(main_path: []const u8, tmpl: []const u8) ![]const u8 {
     while (true) {
         if (std.mem.find(u8, cur, "@AbsPath(")) |idx| {
             if (std.mem.findScalarPos(u8, cur, idx, ')')) |endIdx| {
-                var buf: [1024]u8 = undefined;
-                var w = std.Io.Writer.fixed(&buf);
+                // Allocating: an expected report with a long trace is longer than any fixed buffer.
+                var aw = std.Io.Writer.Allocating.init(t.alloc);
+                defer aw.deinit();
+                const w = &aw.writer;
 
                 _ = try w.writeAll(cur[0..idx]);
                 const basePath = try std.Io.Dir.cwd().realPathFileAlloc(stdx.io(), ".", t.alloc);
@@ -494,27 +496,28 @@ fn expand_tmpl_macros(main_path: []const u8, tmpl: []const u8) ![]const u8 {
                 _ = try w.writeAll(basePath);
                 try w.writeByte(std.Io.Dir.path.sep);
 
-                const relPathStart = w.buffered().len;
+                const relPathStart = aw.written().len;
                 _ = try w.writeAll(cur[idx+9..endIdx]);
                 if (builtin.target.os.tag == .windows) {
-                    _ = std.mem.replaceScalar(u8, w.buffered()[relPathStart..], '/', '\\');
+                    _ = std.mem.replaceScalar(u8, aw.written()[relPathStart..], '/', '\\');
                 }
 
                 _ = try w.writeAll(cur[endIdx+1..]);
                 t.alloc.free(cur);
-                cur = try t.alloc.dupe(u8, w.buffered());
+                cur = try t.alloc.dupe(u8, aw.written());
                 continue;
             }
         }
         if (std.mem.find(u8, cur, "@MainPath()")) |idx| {
-            var buf: [1024]u8 = undefined;
-            var w = std.Io.Writer.fixed(&buf);
+            var aw = std.Io.Writer.Allocating.init(t.alloc);
+            defer aw.deinit();
+            const w = &aw.writer;
 
             _ = try w.writeAll(cur[0..idx]);
             _ = try w.writeAll(main_path);
             _ = try w.writeAll(cur[idx+11..]);
             t.alloc.free(cur);
-            cur = try t.alloc.dupe(u8, w.buffered());
+            cur = try t.alloc.dupe(u8, aw.written());
             continue;
         }
         break;

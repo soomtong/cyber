@@ -48,15 +48,15 @@ test.assert(missing == none)
 `eq` on floats is exact: `test.eq(0.3, 0.1 + 0.2)` fails. Use `eq_near`, whose `eps` is an absolute difference, not a
 relative one.
 
-`eq_near` passes when a value is `nan`, because no comparison with `nan` is true. Check a result that can be `nan`
-with `math.is_finite` first.
+`eq_near` fails when a value is `nan`, even for two `nan`s, as Python's `math.isclose` does. An infinity is near
+the same infinity only. Check that a result is `nan` with `math.is_nan`.
 
 ```cy
 use math
 use test
 
-test.eq_near(1.0, math.nan)     -- passes
-test.assert(!math.is_finite(math.nan))
+test.eq_near(math.inf, math.inf)
+test.assert(math.is_nan(0.0 / 0.0))
 ```
 
 To check that a call fails, compare `unwrap_error()`. It panics when the call succeeds. A panic cannot be caught, so

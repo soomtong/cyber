@@ -1552,6 +1552,8 @@ fn test_modules(run: *Runner) void {
     run.case("modules/math_abs_int_min_panic.cy");
     run.case("modules/meta.cy");
     run.case("modules/test_eq_panic.cy");
+    run.case("modules/test_eq_near_nan_panic.cy");
+    run.case("modules/test_eq_near_nan_nan_panic.cy");
     run.case("modules/test.cy");
     run.case("modules/json.cy");
     run.case("modules/json_scan_edges.cy");

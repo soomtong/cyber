@@ -35,12 +35,17 @@ fn eq_span(exp [&const]%T, act [&const]T):
         if elem != act[i]:
             fail('Expected %{elem}, found %{act[i]}.\nAt element %{i}.')
 
---| Panics if the two numbers differ by 1e-5 or more.
+--| Panics if the two numbers differ by 1e-5 or more. A NaN is near no number, not even a NaN, as in Python's
+--| `math.isclose`. An infinity is near the same infinity only. Two equal numbers pass whatever the `epsilon`.
 fn eq_near(exp float, act float):
     eq_near(exp, act, 1e-5)
 
+--| `eq_near` with the difference `epsilon`.
 fn eq_near(exp float, act float, epsilon float):
-    if (exp - act).abs() >= epsilon:
+    if exp == act:
+        return
+    -- A NaN difference is not less than `epsilon` (N-270).
+    if !((exp - act).abs() < epsilon):
         fail('Expected `%{exp}` within `%{epsilon}`, found `%{act}`.')
 
 fn fail():

@@ -59,7 +59,8 @@ fn largest[float](float, float) -> float  (eval)
 5. 가장 바깥 호출은 기록된 호출 가운데 범위가 가장 넓은 것이다. `sq(count())`는 `sq`다.
 6. `.bc`는 이름이 같은 컴파일된 함수를 모두 찍는다(오버로드, 템플릿의 인스턴스들). 이름으로는 함수 이름만(`len2`) 쓰거나
    전체 덤프가 찍는 이름(`Vec2.len2`)을 쓴다. 호출이 인스턴스를 만들기 전의 템플릿은 바이트코드가 없다.
-7. `.doc`은 CLI의 REPL에만 있다. 매뉴얼은 CLI 실행 파일에 들어 있고 라이브러리에는 없다. `cy.repl(read_line)`로 띄운
+7. `.doc`은 CLI가 띄운 REPL에만 있다(`cyber`의 REPL과, 2026-12-29부터 스크립트의 `cli.repl()`, N-271). 매뉴얼은 CLI
+   실행 파일에 들어 있고 라이브러리에는 없다. `cy.repl(read_line)`로 띄운
    REPL은 'The manual is not available here.'라고 답한다. 호스트는 `cy.repl(read_line, doc)`로 자기 문서 함수를 줄 수
    있다.
 
@@ -86,7 +87,7 @@ fn largest[float](float, float) -> float  (eval)
 - `src/debug.zig` `allocFuncBytecode`: 청크마다 `buf.markers`(함수 시작 pc)를 정렬해 이름이 맞는 함수의 구간만
   `bytecode.write_inst`로 쓴다. 구간의 끝은 다음 marker 또는 main 청크의 `main_pc`다.
 - `.doc`: `src/std/cli.cy`의 `repl_doc` bind → `src/cli.zig` `replDoc`이 질의를 공백으로 나눠 `cli.doc_hook`을 부른다.
-  hook은 `src/main.zig`가 REPL을 띄울 때 `doc_cli.main`으로 건다. 라이브러리는 CLI 모듈을 import하지 못하므로
+  hook은 `src/main.zig`의 `main`이 시작할 때 `doc_cli.main`으로 건다(N-271 전에는 REPL을 띄울 때만 걸었다). 라이브러리는 CLI 모듈을 import하지 못하므로
   `os.process_args`와 같은 방식을 썼다.
 
 ## PR 리뷰에서 고친 것 (2026-11-24, soomtong/cyber#12)

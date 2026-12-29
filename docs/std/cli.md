@@ -22,7 +22,7 @@ test.eq('`int` 3', str(vm.value_desc(res.val_t, res.value)))
 | `repl()` | Runs a REPL on the terminal, in a new VM. |
 | `new_vm()` | A `cy.VM` that imports what a script run by `cyber` imports, `os` and files included. |
 | `repl_read_line(prefix)` | Reads a line with a prompt. |
-| `repl_doc(query)` | Prints the manual, only inside the REPL of `cyber`. |
+| `repl_doc(query)` | Prints what `cyber doc <query>` prints. An error goes to stderr and the script goes on. |
 
 `cyber doc --api cli` prints every signature. See [REPL commands](../docs.md#repl-commands) and
 [Runtime execution](../docs.md#runtime-execution).
@@ -72,7 +72,8 @@ test.assert(vm.panic_summary().contains('boom'))
 
 `os.exit` in evaluated code ends the whole program, not only the session.
 
-In a session that `cli.repl()` starts from a script, the command `.doc` prints 'The manual is not available here.'.
+In a session that `cli.repl()` starts from a script, the command `.doc` prints the manual as in the REPL of `cyber`.
+A program that embeds the library has no manual: there `.doc` prints 'The manual is not available here.'.
 
 Only the `cyber` program has this module. A VM of `cy.VM()` cannot import it.
 

@@ -129,6 +129,13 @@
 
 ## 그 밖의 고침
 
+- macOS에서 `os.file_info(p)!.mode`가 일반 파일 · 심볼릭 링크 · 소켓에 음수이던 것을 고쳤다(N-269). `0o100644`인 파일에서 `mode.fmt(.oct)`가
+  `-77134`였다. `mode_t`를 `i16`으로 읽어 부호가 늘었다. 이제 Linux처럼 `0o100644`다.
+- `test.eq_near`가 NaN을 어떤 값과도 가깝다고 보던 것을 고쳤다(N-270). 깨지는 변경: `test.eq_near(1.0, math.nan)`과
+  `test.eq_near(math.nan, math.nan)`은 이제 실패한다(Python `math.isclose`와 같다). 무한대는 같은 무한대와만 가깝다.
+  같은 두 값은 `epsilon`이 0이나 음수여도 통과한다.
+- 스크립트가 부른 `cli.repl()`의 `.doc`과 `cli.repl_doc(...)`이 'The manual is not available here.'를 내던 것을
+  고쳤다(N-271). 이제 `cyber doc`이 내는 것을 낸다. 라이브러리를 넣은 프로그램에는 매뉴얼이 없어 그대로다.
 - `sink` · `scope` · `const` 파라미터의 타입이 `!`로 시작하면(`fn a(sink x !int)`) 'Expected a parameter name.'으로
   파싱되지 않던 것을 고쳤다(N-263). 수식어가 없을 때처럼 이름 뒤의 스페이스에서 이름이 끝난다. 함수 · 메서드 · 람다의
   파라미터와 함수 타입(`fn(sink !int) -> int`)이 모두 같다.

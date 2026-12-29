@@ -2102,6 +2102,8 @@ pub fn start_thread(t: *cy.Thread) !C.Ret {
         t.c.vm.releaseProducer(sync_state);
         return err;
     };
+    // A failure above leaves the thread in `unstarted`, and the panic frees it.
+    t.startedThread(thread);
 
     return C.RetOk;
 }
@@ -2483,8 +2485,12 @@ pub fn new_thread(t: *cy.Thread) !C.Ret {
         return t.ret_panic("`spawn` is not allowed. The host disabled threads (`deny_spawn`).");
     }
     var thread = try t.alloc.create(cy.Thread);
+    errdefer t.alloc.destroy(thread);
     const id = t.c.vm.next_thread_id;
     try thread.init(id, t.alloc, t.c.vm);
+    errdefer thread.deinit(false);
+    // Until `@start_thread`, the thread goes with this thread when a panic or a stop comes first (N-125).
+    try t.unstarted.append(t.alloc, thread);
     // The host's interrupt, fuel limit and stack limit reach spawned threads too.
     thread.c.interrupt = t.c.vm.main_thread.c.interrupt;
     thread.c.fuel_limit = t.c.vm.main_thread.c.fuel_limit;

@@ -7394,6 +7394,8 @@ The method can send its fields with their own `@send` (`self.name.@send(dst)`). 
 
 A resource that the method makes is counted to the thread that runs the method, which is the sending thread. A panic of that thread releases the resource, even though the other thread holds it. So a file or a socket of `net` that the method opens goes on with its own `@send` (`f.@send(dst)`), which counts it to `dst`. An `os.trap` has no such method. When a value makes a trap as it is sent, send it from a thread that does not panic afterwards.
 
+When a panic comes before the new thread starts, such as a panic of the `@send` of a later argument, the values that were already sent are released with the new thread: a file or a socket that they hold is closed.
+
 These types are not `Sendable` yet: *Planned Feature*
 * `Array[T]` if `T` is `Sendable`
 * `[N]T` and `[..N]T` with references, if `T` is `Sendable`

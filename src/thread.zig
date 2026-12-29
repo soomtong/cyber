@@ -323,6 +323,9 @@ pub fn freeHeapPages(t: *cy.Thread) !FreeHeapResult {
         .num_freed = 0,
     };
 
+    // The threads that a `spawn` made and did not start go with the heap of the thread that made them.
+    t.dropUnstarted();
+
     // The `Fiber` values go away with the heap without their `@deinit`.
     t.exitFibers();
     t.freeAllFibers();
@@ -524,6 +527,9 @@ pub const Thread = struct {
     /// The state of the thread's generator for the functions of the `random` module, seeded on first use
     /// (`std/random.zig`). Each thread has its own, so spawned threads do not share one.
     rng: ?[4]u64 = null,
+    /// The threads that a `spawn` of this thread made (`@new_thread`) and has not started yet (`@start_thread`).
+    /// Nobody else frees them before they start (N-125).
+    unstarted: std.ArrayListUnmanaged(*Thread) = .empty,
 
     /// The marks of borrows that are alive (`ThreadC.marks`).
     pub fn borrowMarks(self: *Thread) []BorrowMark {
@@ -619,6 +625,9 @@ pub const Thread = struct {
     }
 
     pub fn deinit(self: *Thread, reset: bool) void {
+        self.dropUnstarted();
+        self.unstarted.deinit(self.alloc);
+        self.unstarted = .empty;
         // A cleanup that the thread registered and did not remove stands for a value that another thread may hold:
         // a user `@send` can make a `File` or a `Trap` on this thread for the thread that it sends to. So the VM takes
         // over the cleanup and runs it at a panic of the main thread or at the end of the VM. If the cleanup stayed
@@ -654,6 +663,25 @@ pub const Thread = struct {
             self.alloc.free(self.c.stack());
             self.c.stack_len = 0;
         }
+    }
+
+    /// Frees the threads that a `spawn` of this thread made and did not start: a panic or a stop of this thread came
+    /// between `@new_thread` and `@start_thread`, such as a panic of an argument's `@send` (N-125). Nothing ran on
+    /// them. What they hold are the arguments that `@send` made for them, and their cleanups (the handle of a `File`
+    /// or a `Conn`) run now: no thread will take these values.
+    pub fn dropUnstarted(self: *Thread) void {
+        while (self.unstarted.pop()) |thread| {
+            _ = freeHeapPages(thread) catch {};
+            self.c.vm.runThreadCleanups(thread);
+            thread.deinit(false);
+            self.alloc.destroy(thread);
+        }
+    }
+
+    /// Removes a thread that started from `unstarted`. The worker pool frees it from here on.
+    pub fn startedThread(self: *Thread, thread: *Thread) void {
+        const i = std.mem.lastIndexOfScalar(*Thread, self.unstarted.items, thread) orelse return;
+        _ = self.unstarted.orderedRemove(i);
     }
 
     /// Creates a suspended fiber whose first `resume` enters `entry` (a bytecode function that returns `void`).

@@ -98,6 +98,10 @@
 - panic한 스레드의 `net` 소켓(`Conn`, `Listener`, `UdpSocket`)이 닫히지 않던 것을 고쳤다(N-257). `spawn` 스레드가
   panic하면 상대는 EOF를 받지 못하고 시간 제한까지 기다렸고, 포트는 프로그램이 끝날 때까지 잡혀 있었다. 이제
   `os.File`처럼 닫힌다. 멈춘 스레드(`cl_vm_interrupt`)의 소켓도 닫힌다.
+- `spawn`이 스레드를 만든 뒤 시작하기 전에 panic이나 멈춤이 오면 그 스레드가 새던 것을 고쳤다(N-125). 인자의
+  `@send`가 panic할 때(소켓 복제가 핸들 한도로 실패할 때 등), 그리고 `spawn`을 되풀이하던 스레드가 프로그램 끝이나 main의
+  panic으로 멈출 때다. 먼저 보낸 인자가 새 스레드 몫으로 만든 핸들(`net.Conn`, `os.File`)도 전에는 프로그램이 끝날 때까지
+  열려 있었고, 이제 그 자리에서 닫힌다.
 - main이 panic할 때, 끝난 `spawn` 스레드의 `await`하지 않은 결과가 쥔 `os.File`을 두 번 닫던 것을 고쳤다. VM을 계속 쓰는
   호스트에서는 그 사이 같은 번호를 받은 다른 파일이 닫힐 수 있었다. 이제 panic 때 결과의 `@deinit`이 돌아 한 번 닫는다.
 - link-local IPv6 주소에서 받은 `net.Datagram`의 `host`에 zone이 붙는다(`fe80::1%en0`, Windows는 `fe80::1%12`). 전에는

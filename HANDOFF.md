@@ -133,7 +133,7 @@ Homebrew `soomtong/tap/cyber`). 기록은
   메서드의 값 유실(N-137). 한계는 불러온 모듈의 힙 값 전역 변수를 세션의 panic 뒤나, 세션이 아닌 VM의 다음 eval에서
   쓰기(N-135), 사용자가 정의한 인덱스 연산자가 돌려준 자리의 제자리 호출(N-138), 스레드를 멈추는 중에 온 호스트 중단
   요청의 유실(N-139). cancel 누수는 반환 칸의 값(N-65), 원소 읽기 인자(N-69), 자리 호출(N-71). 그 밖의 누수는 pinned
-  클로저의 함수 포인터 사본(N-83)과 시작 안 된 `Thread`(N-125).
+  클로저의 함수 포인터 사본(N-83). 시작 안 된 `Thread`(N-125)는 2026-12-29에 고쳤다.
 - [ ] 후보(미재현, N-100 리뷰): `callFunc`가 `ensureTotalStackCapacity` → `growStackPrecise`를 부르면 pc가
   `unreachable`에 닿을 수 있다.
 
@@ -245,7 +245,7 @@ N-220)은 후속 구멍이 잘 나므로 사용자와 범위를 먼저 정한다
 
 - 한도 아래의 리터럴에서 원소마다 호출이 있으면 약 250개부터 'Too many local variables'다. 큰 리터럴은 2026-12-22에
   풀었다(N-127, `project_compiler_limits.md` 끝 절).
-- N-125 시작 안 된 `Thread`의 누수, N-126 `@send`가 만든 자원의 소유(`Trap`에 owner를 옮기는 `@send`. `File`은 끝)
+- N-126 `@send`가 만든 자원의 소유(`Trap`에 owner를 옮기는 `@send`. `File`은 끝)
 - 과부하에서 `http.get`이 가끔 `error.Unknown`을 낸다(재현 불안정, `waitConnected`의 errno 매핑 의심).
 - Linux `connectIp`의 `SOCK_CLOEXEC` 원자성
 - O-21의 `memsetz`가 작은 구조체 생성을 ~40% 느리게 한다(빈칸만 지우는 안). cte의 `=> return`이 'Unsupported'다.

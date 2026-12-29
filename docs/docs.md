@@ -10443,7 +10443,7 @@ fn read_sensor() -> !str:
 ```
 - `res.status` is written as in HTTP: 205 for 2.05 (Content), 404 for 4.04. A response with any status is a `Response`. An error means that no response came, or one that cannot be used.
 - `res.payload` is the data as bytes, `res.text()!` reads it as text and `res.cbor(T)!` as CBOR. `res.content_format()` tells the format, and `res.option(coap.ETag)` gives another option.
-- `coap.request(method, url, opts)` sends another method, with `opts.payload` of up to 1024 bytes and its `content_format`. The methods are `'GET'`, `'POST'`, `'PUT'`, `'DELETE'`, `'FETCH'`, `'PATCH'` and `'IPATCH'`.
+- `coap.request(method, url, opts)` sends another method, with `opts.payload` and its `content_format`. A payload of more than 1024 bytes goes in blocks. The methods are `'GET'`, `'POST'`, `'PUT'`, `'DELETE'`, `'FETCH'`, `'PATCH'` and `'IPATCH'`.
 
 A `Client` sends more than one request to a server from one socket, which saves looking up the host each time:
 ```cy
@@ -10499,7 +10499,56 @@ fn main() -> !void:
 - A `GET` or `FETCH` whose `Accept` is another format than that of the response is answered with 4.06.
 - A request to a multicast group is answered after a random time of up to 5 seconds (`leisure`), and only when the answer is a 2.xx with a payload. `req.multicast` tells such a request.
 - A request with an option that must be understood is answered with 4.02. List an option in `critical` when the handler looks at it itself, such as `coap.IfMatch`.
-- Requests with a payload in blocks and observing a resource (RFC 7641) are not there yet.
+- A payload that comes in blocks is joined before the handler runs, up to 1 MiB (`max_payload`). A larger one is answered with 4.13. At most 64 payloads wait for more blocks at a time, 16 of one address, and a further one is answered with 5.03.
+
+`coap.observe(url)` follows a resource (RFC 7641). The server sends its state now and each time that it changes, so the program does not have to ask again and again:
+```cy
+use coap
+
+fn watch() -> !void:
+    obs := coap.observe('coap://192.168.1.20/temp')!
+    while obs.next()! |res|:
+        print(res.text()!)
+```
+- `next` waits for the next state. When the resource changes faster than the program reads, states in between are left out. After a pause, the first state can be an older one, and the last one follows at once.
+- It returns `none` when no more states come: the server does not let the resource be observed, or the last response was an error, such as 4.04.
+- After the time for which a state counts (`Max-Age`, 60 seconds when the server does not say), `next` asks the server again and returns the answer. So a server that is gone is `error.TimedOut`, and the program does not wait for ever.
+- `obs.close()` tells the server to stop. An observation that goes out of scope does the same.
+
+A server lets clients observe with a `coap.Notifier`. It has the paths, and the program calls `changed` when one of them changes. The server then runs the handler again for each client that observes the path:
+```cy
+use coap
+use net
+use time
+
+type Room:
+    temp float = 21.5
+
+fn handler(room ^Room) -> coap.Handler:
+    return fn(req &coap.Request) -> !coap.Response:
+        if req.path == '/temp':
+            return coap.text('%{room.temp}')
+        return coap.Response{status: 404}
+
+fn measure(room ^Room, news coap.Notifier):
+    while:
+        time.sleep(time.seconds(10))
+        room.temp += 0.1
+        news.changed('/temp')
+
+fn answer(room ^Room, news coap.Notifier) -> !void:
+    coap.serve(net.udp_bind('0.0.0.0', coap.Port)!, handler(room), {notifier: news})!
+
+fn main() -> !void:
+    room := ^Room{}
+    news := coap.Notifier.new({'/temp'})     -- `'/rooms/*'` stands for all paths that begin like it.
+    scope |s|:
+        s.start(measure, {room, news})
+        s.start(answer, {room, news})
+```
+- Start the server with `s.start` too. The fibers of a `scope` run when its body ends, so a `coap.serve` in the body would keep `measure` from running.
+- Each client acknowledges a state before it gets the next one. Changes in between are sent as one, with the last state. A client that does not acknowledge, or rejects, is forgotten.
+- A handler that sets `coap.MaxAge` decides how long a state counts. At most 1024 observations are open at a time, 256 of one address. A further client gets the state once.
 
 `coap.Message` with `encode()` and `coap.decode(data)` are the messages alone, for a program with its own socket:
 ```cy

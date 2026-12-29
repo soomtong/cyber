@@ -7,7 +7,7 @@ use time
 use url
 
 --| CoAP (RFC 7252), the HTTP of small devices, over UDP: `get` a resource, or send a `request` with a method and a
---| payload. A `Client` sends many requests to one server, and `serve` is a server.
+--| payload. A `Client` sends many requests to one server, `observe` follows a resource, and `serve` is a server.
 --|
 --| ```cy
 --| use coap
@@ -17,7 +17,7 @@ use url
 --| ```
 --|
 --| A response with any status is a `Response`, even 4.04 and 5.00. Only a request that gets no response is an error.
---| A large response that comes in blocks (RFC 7959) is joined.
+--| A payload that is too large for one message goes in blocks (RFC 7959), and a response in blocks is joined.
 --|
 --| There is no encryption (`coaps`): use it in a network that you trust. WebAssembly has no UDP: requests are
 --| `error.Unsupported` there.
@@ -25,7 +25,7 @@ use url
 --| The port of `coap` URLs without one.
 const Port = 5683
 
---| The largest payload of a request, and of one message that RFC 7252 advises.
+--| The largest payload of one message that RFC 7252 advises. A larger one goes in blocks of this size.
 const MaxPayload = 1024
 
 --| Common values of `content_format` and `accept`. All of them are at
@@ -65,7 +65,7 @@ type CoapError error:
     case Reset
     --| The server answered with an option that must be understood and is not, or with blocks that do not fit together.
     case BadResponse
-    --| The payload of the request is larger than `MaxPayload`, or that of the response than `Options.max_payload`.
+    --| The payload of the response is larger than `Options.max_payload`, or that of the request than 64 MiB.
     case TooLarge
 
 type Error = os.Error || CoapError
@@ -106,7 +106,8 @@ type Options:
     --| does not cut it short. The default is the time that RFC 7252
     --| gives a request with all of its retransmissions. `none` waits as long as it takes.
     timeout        ?time.Duration = time.seconds(93)
-    --| The data to send, up to `MaxPayload` bytes. For text use `text.to_bytes()`, and for data `cbor.encode(x)!`.
+    --| The data to send. More than `MaxPayload` bytes go in blocks. For text use `text.to_bytes()`,
+    --| and for data `cbor.encode(x)!`.
     payload        []byte = {}
     --| The format of `payload`, such as `coap.Cbor`.
     content_format ?int = none
@@ -337,6 +338,12 @@ type Client:
     -buf     []byte
     -- The IDs of the last confirmable messages that were answered, to acknowledge a copy again.
     -seen    []int = {}
+    -- For `Observation`: the token of its request, the last notification that was not read yet, and the number of the
+    -- newest one with the time when it came.
+    -watch   []byte = {}
+    -news    ?Response = none
+    -news_no int = -1
+    -news_at time.Duration = time.nanos(0)
 
 --| Returns a client for the server of `url` (`coap://host` or `coap://host:port`). It sends nothing yet.
 --| A name uses the first of its addresses, as `net.resolve` orders them.
@@ -449,11 +456,8 @@ fn (&Client) close():
     t := opts.timeout ?else return none
     return time.monotonic() + t
 
--- Sends the request and joins the blocks of the response (RFC 7959, 2.4).
--fn (&&Client) send(method str, target []Option, opts Options, end ?time.Duration) -> Error!Response:
-    code := method_code(method) ?else return error.InvalidArgument
-    if opts.payload.len() > MaxPayload:
-        return error.TooLarge
+-- The options of a request, after a check of `opts`.
+-fn all_options(target []Option, opts &Options) -> Error![]Option:
     if opts.ack_timeout < time.millis(1) or opts.ack_timeout > time.hours(24) or opts.max_retransmit < 0:
         return error.InvalidArgument
     options := target + opts.options
@@ -465,11 +469,60 @@ fn (&Client) close():
         if n < 0 or n > 65535:
             return error.InvalidArgument
         options.append(uint_option(Accept, n))
-    res := self.exchange(code, options, opts.payload, opts, end)!
+    return options
+
+-fn (&&Client) send(method str, target []Option, opts Options, end ?time.Duration) -> Error!Response:
+    code := method_code(method) ?else return error.InvalidArgument
+    options := all_options(target, &opts)!
+    -- With a `Block1` of its own, the program sends the blocks one by one.
+    if opts.payload.len() > MaxPayload and find(options, Block1) == none:
+        res := self.upload(code, options, opts, end)!
+        return self.join_blocks(code, options, res, opts, end)
+    res := self.exchange(code, options, opts.payload, opts, end, random.secure_bytes(8))!
+    return self.join_blocks(code, options, res, opts, end)
+
+-- Sends the payload in blocks and returns the response to the last one, or the first that is an error (RFC 7959, 2.5).
+-fn (&&Client) upload(code int, options []Option, opts Options, end ?time.Duration) -> Error!Response:
+    total := opts.payload.len()
+    -- The server joins the blocks of one port, and a port has 65536 message IDs.
+    if self.used + total / MaxPayload + 1 > 65536:
+        self.new_port()!
+    szx := 6
+    at := 0
+    while:
+        size := 16 << szx
+        num := at / size
+        if total / size >= 65536:
+            return error.TooLarge
+        more := at + size < total
+        stop := if (more) at + size else total
+        sent := options + {uint_option(Block1, (num << 4) || (if (more) 8 else 0) || szx)}
+        if at == 0:
+            sent.append(uint_option(Size1, total))
+        res := self.exchange(code, sent, opts.payload[at..stop], opts, end, random.secure_bytes(8))!
+        got := block_of(&res, Block1)!
+        if !res.ok():
+            -- The server wants smaller blocks (RFC 7959, 2.9.3).
+            if res.status == 413 and at == 0 and got != none and got.?.szx < szx:
+                szx = got.?.szx
+                continue
+            return res
+        if !more:
+            return res
+        block := got ?else return error.BadResponse
+        if block.num != num:
+            return error.BadResponse
+        at = stop
+        if block.szx < szx:
+            szx = block.szx
+
+-- Asks for the other blocks when `res` is the first one, and joins them (RFC 7959, 2.4).
+-fn (&&Client) join_blocks(code int, options []Option, res Response, opts Options,
+        end ?time.Duration) -> Error!Response:
     -- With a `Block2` of its own, the program reads the blocks one by one.
     if find(options, Block2) != none:
         return res
-    block := block_of(&res)! ?else:
+    block := block_of(&res, Block2)! ?else:
         if res.payload.len() > opts.max_payload:
             return error.TooLarge
         return res
@@ -490,11 +543,11 @@ fn (&Client) close():
             return error.TooLarge
         num := body.len() / block.size
         next := again + {uint_option(Block2, (num << 4) || block.szx)}
-        part := self.exchange(code, next, {}, opts, end)!
+        part := self.exchange(code, next, {}, opts, end, random.secure_bytes(8))!
         -- Such as 4.04 when the resource went away. A response that is an error itself can have blocks too.
         if !part.ok() and part.status != res.status:
             return part
-        b := block_of(&part)! ?else return error.BadResponse
+        b := block_of(&part, Block2)! ?else return error.BadResponse
         -- Another tag means that the resource changed, and the blocks belong to two versions of it.
         same := part.status == res.status and same_tag(tag, find(part.options, ETag))
         if !same or b.num * b.size != body.len() or part.payload.len() > b.size:
@@ -506,7 +559,7 @@ fn (&Client) close():
         return error.TooLarge
     var kept []Option = {}
     for res.options |o|:
-        if o.number != Block2:
+        if o.number != Block2 and o.number != Block1:
             kept.append(o)
     return Response{status: res.status, options: kept, payload: body}
 
@@ -521,27 +574,32 @@ fn (&Client) close():
     szx  int
     size int
 
--- The `Block2` option of a response.
--fn block_of(res &Response) -> Error!?Block:
-    value := find(res.options, Block2) ?else return none
+-- The option `Block1` or `Block2` of a response.
+-fn block_of(res &Response, number int) -> Error!?Block:
+    value := find(res.options, number) ?else return none
     n := uint_value(value) ?else return error.BadResponse
     szx := n && 7
     if value.len() > 3 or szx == 7:
         return error.BadResponse
     return Block{num: n >> 4, more: n && 8 != 0, szx: szx, size: 16 << szx}
 
--- Sends one message and waits for its response (RFC 7252, 4.2 and 5.2).
--fn (&&Client) exchange(code int, options []Option, payload []byte, opts Options,
-        end ?time.Duration) -> Error!Response:
-    -- A server takes a message with an ID of the last minutes for a copy (RFC 7252, 4.4). A new port starts over.
-    if self.used == 65536 and self.sock.port() != 0:
+-- A server takes a message with an ID of the last minutes for a copy (RFC 7252, 4.4). A new port starts over.
+-fn (&&Client) new_port() -> os.Error!void:
+    -- A client that is closed stays so.
+    if self.sock.port() != 0:
         self.sock = any_port(!self.host.contains(':'))!
         self.used = 0
         self.seen = {}
+
+-- Sends one message and waits for its response (RFC 7252, 4.2 and 5.2).
+-fn (&&Client) exchange(code int, options []Option, payload []byte, opts Options,
+        end ?time.Duration, token []byte) -> Error!Response:
+    -- The server knows an observer by its port, so that one stays.
+    if self.used == 65536 and self.watch.len() == 0:
+        self.new_port()!
     self.used += 1
     id := self.next_id
     self.next_id = (id + 1) && 65535
-    token := random.secure_bytes(8)
     kind := if (opts.confirmable) Kind.confirmable else Kind.non_confirmable
     msg := Message{kind: kind, code: code, id: id, token: token, options: options, payload: payload}
     data := msg.encode()!
@@ -570,6 +628,10 @@ fn (&Client) close():
             wait = wait * 2
             resend = now + wait
             continue
+        -- Until the server has the request, a message with the token of an observation is a notification from before.
+        is_ack := m.kind == .acknowledgement and m.id == id
+        if (token != self.watch or (opts.confirmable and resend != none and !is_ack)) and self.take_news(&m):
+            continue
         if m.kind == .reset:
             if m.id == id:
                 return error.Reset
@@ -579,6 +641,10 @@ fn (&Client) close():
         -- The server has the request and answers later.
         if m.code == 0 and m.kind == .acknowledgement:
             resend = none
+            -- The answer can come before this acknowledgement, and was taken for a notification.
+            if token == self.watch:
+                if self.news |res|:
+                    return res
             continue
         is_response := m.code >= 200 and m.code < 600 and m.token == token
         if m.kind == .confirmable:
@@ -598,6 +664,30 @@ fn (&Client) close():
         if !understood(&m, options):
             return error.BadResponse
         return Response{status: m.code, options: m.options, payload: m.payload}
+
+-- Keeps `m` when it is a notification for the `Observation` of this client. Returns false for another message.
+-fn (&&Client) take_news(m &Message) -> bool:
+    if self.watch.len() == 0 or m.token != self.watch or m.code < 200 or m.code >= 600:
+        return false
+    if !understood(m, {}):
+        if m.kind == .confirmable:
+            self.reply(.reset, m.id)
+        return true
+    if m.kind == .confirmable:
+        self.reply(.acknowledgement, m.id)
+    self.keep_news(Response{status: m.code, options: m.options, payload: m.payload})
+    return true
+
+-- Keeps a notification unless it is older than the last one, which UDP can deliver later (RFC 7641, 3.4).
+-fn (&&Client) keep_news(res Response):
+    now := time.monotonic()
+    if find_uint(res.options, Observe, 3) |no|:
+        ahead := (no - self.news_no) && 0xffffff
+        if self.news_no >= 0 and (ahead == 0 or ahead >= 1 << 23) and now - self.news_at < time.seconds(128):
+            return
+        self.news_no = no
+    self.news_at = now
+    self.news = res
 
 -fn (&Client) send_again(data []byte):
     self.sock.send_to(data, self.host, self.port) !else return
@@ -634,23 +724,156 @@ fn (&Client) close():
 -- Whether each option that must be understood, which has an odd number, is known (RFC 7252, 5.4.1). Those that the
 -- request sent are known to the program: libcoap repeats the ones that it rejects in its 4.02.
 -fn understood(m &Message, sent []Option) -> bool:
-    blocks := 0
-    for m.options |&o|:
-        if o.number == Block2:
-            blocks += 1
-        else o.number && 1 == 1 and o.number != Block1 and find(sent, o.number) == none:
+    for m.options |i, &o|:
+        if o.number == Block1 or o.number == Block2:
+            if i > 0 and m.options[i - 1].number == o.number:
+                return false
+        else o.number && 1 == 1 and find(sent, o.number) == none:
             return false
-    return blocks < 2
+    return true
+
+--| Follows the resource at `url` (RFC 7641): the server sends its state now and each time that it changes.
+--| ```cy
+--| obs := coap.observe('coap://192.168.1.20/sensors/temp')!
+--| while obs.next()! |res|:
+--|     print(res.text()!)
+--| ```
+--| The options are those of `get`. Each observation has a socket of its own.
+fn observe(url str) -> Error!Observation:
+    return observe(url, {})
+
+fn observe(url str, opts Options) -> Error!Observation:
+    if opts.payload.len() > 0 or find(opts.options, Observe) != none or find(opts.options, Block2) != none:
+        return error.InvalidArgument
+    target := parse_target(url)!
+    options := all_options(target.options, &opts)!
+    cl := open(target)!
+    cl.watch = random.secure_bytes(8)
+    obs := Observation{cl: move cl, options: options, opts: opts}
+    -- That the server is there and knows the resource shows here, and `next` returns this state first.
+    obs.register()!
+    return obs
+
+--| A resource that `observe` follows.
+type Observation:
+    with NoCopy
+    -cl      Client
+    -options []Option
+    -opts    Options
+    -- Whether the server sends more.
+    -open    bool = true
+    -- For how many seconds the last state counts.
+    -max_age int = 60
+    -- When `next` last read from the socket, and whether it must ask the server again because of an error.
+    -read_at time.Duration = time.nanos(0)
+    -again   bool = false
+
+--| Returns the state of the resource: first the one when `observe` was called, and then waits for the next change.
+--| When the resource changes faster than the program reads, states in between are left out. The program acknowledges a
+--| state only in `next`, and the server sends the following one after that. So after a pause the first state can be an
+--| older one, and the last one follows at once. After a pause of more than 30 seconds `next` asks the server again.
+--|
+--| It returns `none` after the last state: when the server does not let this resource be observed, or after a response
+--| that is an error, such as 4.04 when the resource went away.
+--|
+--| It waits as long as nothing changes. When the time passed for which the last state counts (its `MaxAge` option, or
+--| 60 seconds), it asks the server again and returns the answer, also when it is the same. So a server that is gone is
+--| `error.TimedOut`, after `Options.timeout` at most. A later `next` tries again.
+fn (&&Observation) next() -> Error!?Response:
+    tries := 0
+    if self.open and (self.again or self.read_at != time.nanos(0)):
+        self.catch_up()!
+    while:
+        res := self.cl.news ?else:
+            if !self.open:
+                return none
+            self.wait_news()!
+            continue
+        self.cl.news = none
+        if !res.ok() or find(res.options, Observe) == none:
+            self.open = false
+        self.max_age = find_uint(res.options, MaxAge, 4) ?else 60
+        full := self.cl.join_blocks(1, self.options, res, self.opts, end_of(&self.opts)) !else |err|:
+            -- The resource changed between two blocks, and its new state is there or can be asked for.
+            tries += 1
+            if err != error.BadResponse or tries > 3 or !self.open:
+                -- The state is lost, so the next call asks for it.
+                self.open = true
+                self.again = true
+                return err
+            if self.cl.news == none:
+                self.register()!
+            continue
+        self.read_at = time.monotonic()
+        return full
+
+--| Tells the server to send no more, and closes the socket. An observation that goes out of scope does the same.
+fn (&&Observation) close():
+    if self.cl.sock.port() == 0:
+        return
+    if self.open:
+        self.open = false
+        -- Nobody waits for the answer. When it is lost, the server stops as nobody acknowledges its next message.
+        bye := Message{kind: .non_confirmable, code: 1, id: self.cl.next_id, token: self.cl.watch,
+            options: self.options + {uint_option(Observe, 1)}}
+        data := bye.encode() !else {}
+        if data.len() > 0:
+            self.cl.send_again(data)
+    self.cl.news = none
+    self.cl.close()
+
+fn (&&Observation) @deinit():
+    self.close()
+
+-- Reads what came since the last call.
+-fn (&&Observation) catch_up() -> Error!void:
+    now := time.monotonic()
+    -- The server gives up on a client that acknowledges nothing for a minute.
+    if self.again or now - self.read_at > time.seconds(30):
+        self.register()!
+        return
+    for 0..1000:
+        m := self.cl.receive(time.monotonic() + time.millis(1))! ?else return
+        self.take(&m)
+
+-fn (&&Observation) take(m &Message):
+    if !self.cl.take_news(m) and m.kind == .confirmable:
+        self.cl.reply(.reset, m.id)
+
+-- Asks for the state and for the next ones. The token stays, so the server knows that it is the same observer.
+-fn (&&Observation) register() -> Error!void:
+    self.again = true
+    res := self.cl.exchange(1, self.options + {uint_option(Observe, 0)}, {}, self.opts, end_of(&self.opts),
+        self.cl.watch)!
+    -- The answer counts whatever its number is: a server that started again counts from the beginning.
+    self.cl.news_no = -1
+    self.cl.keep_news(res)
+    self.again = false
+
+-- Waits for a notification, and asks again when the last state is too old (RFC 7641, 3.3.1).
+-fn (&&Observation) wait_news() -> Error!void:
+    -- Some more time for a notification that is on its way.
+    grace := self.opts.ack_timeout * 2 + time.millis(random.secure_int(0..self.opts.ack_timeout.millis() * 2 + 1))
+    until := self.cl.news_at + time.seconds(self.max_age) + grace
+    while self.cl.news == none:
+        m := self.cl.receive(until)! ?else:
+            self.register()!
+            return
+        self.take(&m)
 
 -- The server.
 
 --| The limits of a server, and how it stops.
 type ServeOptions:
-    --| The most handlers at a time. A request past it is answered with 5.03.
+    --| The most handlers at a time. A request past it is answered with 5.03. Those that run for a `Notifier` wait
+    --| instead, and leave a quarter of the places to requests.
     max_requests int = 256
     --| How many requests the server remembers, for up to 247 seconds, to answer a copy of a request without running the
     --| handler again. When there are more, it forgets the oldest ones.
     max_remembered int = 4096
+    --| The largest payload of a request, whose blocks the server joins (RFC 7959). A larger one is answered with 4.13.
+    --| At most 64 payloads wait for more blocks at a time, 16 of one address. A further one is answered with 5.03.
+    max_payload int = 1048576
     --| How long a handler may take before the server tells the client that it has the request and answers later.
     ack_delay time.Duration = time.seconds(1)
     --| How long to wait for the acknowledgement of a late answer before it is sent again. The wait doubles each time.
@@ -666,6 +889,8 @@ type ServeOptions:
     --| What the server lists at `/.well-known/core` (RFC 6690), where clients look for resources. Without links the
     --| handler gets such a request.
     links []Link = {}
+    --| Tells the clients that observe a resource when it changes, see `Notifier`.
+    notifier ?Notifier = none
     --| The signals that stop the server, such as `{.interrupt, .terminate}`. They are caught only while the server
     --| waits for them, so a second one ends the program at once.
     signals []os.Signal = {}
@@ -674,7 +899,54 @@ type ServeOptions:
     --| When the server stops, how long it waits for the requests that are being answered.
     shutdown_timeout time.Duration = time.seconds(10)
 
---| A resource in the list at `/.well-known/core`.
+--| Lets clients observe the resources of a server (RFC 7641). When one changes, call `changed` with its path. The
+--| server then runs the handler again for each client that observes it, as for a `GET`, and sends the response.
+--| ```cy
+--| news := coap.Notifier.new({'/temp', '/rooms/*'})
+--| -- In the program:
+--| room.temp = 22.5
+--| news.changed('/temp')
+--| -- And for the server:
+--| coap.serve(move sock, handler, {notifier: news})!
+--| ```
+--| It belongs to one server and to the thread of it. A copy is the same notifier.
+type Notifier:
+    -state ^NotifierState
+
+-type NotifierState:
+    paths  []str
+    -- The paths that changed since the server looked.
+    dirty  Map[str, bool] = {}
+    -- Set while the server waits for a change.
+    wake   ?FutureResolver[void] = none
+    in_use bool = false
+
+--| `paths` are the resources that clients can observe. One that ends in `*` stands for all that begin like it.
+fn Notifier::new(paths []str) -> Notifier:
+    return Notifier{state: ^NotifierState{paths: paths}}
+
+--| Tells that the resource at `path` changed. Paths are written as in `Request.path`. Changes that come faster than a
+--| client acknowledges them are sent as one, with the last state. It panics for a path that is not one of `paths`.
+fn (&Notifier) changed(path str):
+    n := self.state
+    if !n.covers(path):
+        panic('`%{path}` is not a path of this `Notifier`.')
+    if n.in_use:
+        n.dirty[path] = true
+        wake_up(n)
+
+-fn wake_up(n ^NotifierState):
+    if n.wake |wake|:
+        n.wake = none
+        wake.complete()
+
+-fn (&NotifierState) covers(path str) -> bool:
+    for self.paths |p|:
+        if fits(path, p):
+            return true
+    return false
+
+--| A resource in the list at `/.well-known/core`. One that a `Notifier` covers is marked there as `obs`.
 type Link:
     --| Its path, such as `/sensors/temp`.
     path  str
@@ -769,6 +1041,7 @@ type Handler = Func[fn(&Request) -> !Response]
 --| - It answers a copy of a request with the first answer. The handler runs once.
 --| - It sends the payload of a `GET` in blocks when it is larger than `MaxPayload` or the client asks for blocks. The
 --|   handler runs for each block. An answer of that size to another method is an error of the handler.
+--| - It joins a payload that comes in blocks, up to `ServeOptions.max_payload` bytes, before the handler runs.
 --| - It answers a `GET` or `FETCH` with 4.06 when the client accepts only another content format than that of the
 --|   response.
 --| - It answers a multicast request late, and only with a 2.xx that has a payload. To get such requests, let the socket
@@ -779,9 +1052,14 @@ type Handler = Func[fn(&Request) -> !Response]
 --| To stop, the server takes no more requests, waits up to `ServeOptions.shutdown_timeout` for those being answered,
 --| and returns. Handlers that are not done by then are cancelled where they wait.
 --|
---| The errors are `error.InvalidArgument` for a limit that is not positive, and those of the socket.
+--| The errors are `error.InvalidArgument` for a limit that is not positive and for a `Notifier` that another server
+--| uses, and those of the socket.
 fn serve(sock net.UdpSocket, handler Handler, opts ServeOptions) -> !void:
     check(&opts)!
+    if opts.notifier |n|:
+        if n.state.in_use:
+            return error.InvalidArgument
+        n.state.in_use = true
     has_stop := opts.signals.len() > 0 or opts.stop != none
     group := ^Scope.new()
     server := ^Server{sock: move sock, handler: handler, opts: move opts, group: group,
@@ -789,6 +1067,8 @@ fn serve(sock net.UdpSocket, handler Handler, opts ServeOptions) -> !void:
     server.group.start(read_all, {server})
     if has_stop:
         server.group.start(wait_stop, {server})
+    if server.opts.notifier |n|:
+        server.group.start(watch_changes, {server, n.state})
     _ending := Ending{server: server}
     server.group.join()!
 
@@ -806,11 +1086,19 @@ fn (&Ending) @deinit():
     s.order = {}
     s.late = {}
     s.waiting = {}
+    s.uploads = {}
+    s.observers = {}
+    s.queue = {}
+    if s.opts.notifier |n|:
+        n.state.in_use = false
+        n.state.wake = none
+        n.state.dirty = {}
     -- The scope and its fibers refer to the server and the server to the scope.
     s.group = ^Scope.new()
 
 -fn check(opts &ServeOptions) -> !void:
-    if opts.max_requests <= 0 or opts.max_remembered <= 0 or opts.max_retransmit < 0:
+    if opts.max_requests <= 0 or opts.max_remembered <= 0 or opts.max_retransmit < 0 or
+        opts.max_payload < 0:
         return error.InvalidArgument
     if opts.ack_delay <= time.millis(0) or opts.ack_timeout < time.millis(1) or opts.ack_timeout > time.hours(24):
         return error.InvalidArgument
@@ -836,7 +1124,37 @@ fn (&Ending) @deinit():
     -- The confirmable requests without an answer yet, by the time when they get an acknowledgement.
     late     []^Exchange = {}
     -- The late answers that wait for their acknowledgement, by the client and the message ID.
-    waiting  Map[str, FutureResolver[void]] = {}
+    waiting  Map[str, ^Waiter] = {}
+    -- The payloads whose blocks are not all there, by the client and the resource.
+    uploads  Map[str, ^Upload] = {}
+    -- The clients that observe a resource, by the client and the token.
+    observers Map[str, ^Observer] = {}
+    -- The notifications that are being sent.
+    notifying int = 0
+    -- The notifications that wait for the place of a handler.
+    queue    []FutureResolver[void] = {}
+    -- The number of the next notification, 24 bits.
+    news_no  int = 0
+
+-type Waiter:
+    done  FutureResolver[void]
+    -- Whether the client rejected the answer.
+    reset bool = false
+
+-type Upload:
+    host    str
+    body    []byte
+    expires time.Duration
+
+-type Observer:
+    -- Its request, which the handler answers again for each change.
+    m    Message
+    path str
+    ex   ^Exchange
+    -- Whether an answer to it is on its way, and whether the resource changed since that was made.
+    busy  bool = true
+    dirty bool = false
+    gone  bool = false
 
 -type Exchange:
     host    str
@@ -852,12 +1170,22 @@ fn (&Ending) @deinit():
     acked   bool = false
     -- What a copy of the request gets.
     reply   []byte = {}
+    -- Set while a late answer waits for its acknowledgement.
+    waiter  ?^Waiter = none
 
 -const Lifetime = 247
 -- The most answers that wait. They hold no place of a handler, so a client that acknowledges nothing keeps nobody out.
 -const MaxPending = 1024
 -- The most parts of a query for the list of the resources. RFC 6690 has one.
 -const MaxFilters = 8
+-- The most payloads that wait for more blocks, and for how many seconds one waits for the next block: as long as the
+-- client sends it again.
+-const MaxUploads = 64
+-const MaxHostUploads = 16
+-const UploadTime = 93
+-- The most clients that observe. A further one gets an answer without `Observe`, so it knows that no more come.
+-const MaxObservers = 1024
+-const MaxHostObservers = 256
 
 -fn key_of(host str, port int, id int) -> str:
     return '%{host} %{port} %{id}'
@@ -918,8 +1246,9 @@ fn (&Ending) @deinit():
         return
     if m.kind == .acknowledgement or m.kind == .reset:
         if s.waiting.get(key_of(d.host, d.port, m.id)) |waiter|:
-            if !waiter.is_done():
-                waiter.complete()
+            if !waiter.done.is_done():
+                waiter.reset = m.kind == .reset
+                waiter.done.complete()
         return
     -- A ping, or a response that nobody asked for. A multicast request is never confirmable (RFC 7252, 8.1).
     if m.code == 0 or m.code >= 100 or (d.multicast and m.kind == .confirmable):
@@ -965,7 +1294,7 @@ fn (&Ending) @deinit():
             break
         s.first += 1
         if ex.done:
-            _ = s.seen.remove(key)
+            _ = s.seen.try_remove(key)
         else:
             s.order.append(key)
     if s.first > 1024 and s.first * 2 > s.order.len():
@@ -974,25 +1303,152 @@ fn (&Ending) @deinit():
 
 -- Answers one request.
 -fn run(s ^Server, ex ^Exchange, m Message, multicast bool):
+    -- Before the handler runs, so that no change after it is missed.
+    ob := observer_of(s, ex, &m, multicast)
     res := respond(s, ex, &m, multicast)
+    if ob |o|:
+        if res.ok():
+            res = numbered(s, res)
+        else:
+            forget_observer(s, o)
     ex.done = true
-    s.running -= 1
+    leave(s)
     s.pending += 1
     if multicast:
         if res.status < 300 and res.payload.len() > 0 and s.pending <= MaxPending:
             time.sleep(time.millis(random.secure_int(0..s.opts.leisure.millis() + 1)))
             answer_now(s, ex, &m, &res)
     else ex.acked:
-        answer_late(s, ex, &m, &res)
+        if !answer_late(s, ex, &m, &res):
+            if ob |o|:
+                forget_observer(s, o)
     else:
         answer_now(s, ex, &m, &res)
     s.pending -= 1
+    if ob |o|:
+        o.busy = false
+        if o.dirty:
+            start_notify(s, o)
     close_when_idle(s)
 
 -- The socket of a server that stops stays open for the last answers and their acknowledgements.
 -fn close_when_idle(s ^Server):
-    if s.stopping and s.running + s.pending == 0:
+    if s.stopping and s.running + s.pending + s.notifying == 0:
         s.sock.close()
+
+-- Returns the new observer when `m` asks to observe a resource, and forgets it when `m` asks for no more.
+-fn observer_of(s ^Server, ex ^Exchange, m &Message, multicast bool) -> ?^Observer:
+    n := s.opts.notifier ?else return none
+    want := find_uint(m.options, Observe, 3) ?else return none
+    if m.code != 1 or multicast:
+        return none
+    key := observer_key(ex, m)
+    if s.observers.get(key) |old|:
+        forget_observer(s, old)
+    req := read_request(ex, m, false) ?else return none
+    if want != 0 or !n.state.covers(req.path) or s.observers.size() >= MaxObservers or s.stopping:
+        return none
+    of_host := 0
+    for s.observers.values() |o|:
+        of_host += int(o.ex.host == ex.host)
+    -- The request is kept, so a large one is not.
+    size := 0
+    for m.options |&o|:
+        size += o.value.len() + 16
+    if of_host >= MaxHostObservers or size > 2048:
+        return none
+    -- A later block of the state is no request to observe.
+    if (find_uint(m.options, Block2, 3) ?else 0) >> 4 != 0:
+        return none
+    kept := Message{kind: m.kind, code: m.code, id: m.id, token: m.token, options: m.options}
+    ob := ^Observer{m: kept, path: req.path, ex: ex}
+    s.observers[key] = ob
+    return ob
+
+-fn observer_key(ex ^Exchange, m &Message) -> str:
+    return '%{ex.host} %{ex.port} %{m.token}'
+
+-fn forget_observer(s ^Server, ob ^Observer):
+    if !ob.gone:
+        ob.gone = true
+        _ = s.observers.try_remove(observer_key(ob.ex, &ob.m))
+        -- Ends the answer that waits for its acknowledgement.
+        if ob.ex.waiter |waiter|:
+            if !waiter.done.is_done():
+                waiter.reset = true
+                waiter.done.complete()
+
+-- The response with the number of a notification. Numbers grow, so that the client sees which one is the last.
+-fn numbered(s ^Server, res Response) -> Response:
+    no := s.news_no
+    s.news_no = (no + 1) && 0xffffff
+    return Response{status: res.status, options: res.options + {uint_option(Observe, no)}, payload: res.payload}
+
+-- Starts to notify the observers of the paths that changed.
+-fn watch_changes(s ^Server, n ^NotifierState):
+    while !s.stopping:
+        if n.dirty.size() == 0:
+            wake := FutureResolver.new(void)
+            n.wake = wake
+            wake.future().await()
+            continue
+        paths := n.dirty.keys()
+        n.dirty = {}
+        for s.observers.values() |ob|:
+            if paths.contains(ob.path):
+                ob.dirty = true
+                if !ob.busy:
+                    start_notify(s, ob)
+
+-fn start_notify(s ^Server, ob ^Observer):
+    if ob.gone or s.stopping:
+        return
+    ob.busy = true
+    s.notifying += 1
+    s.group.start(notify, {s, ob})
+
+-- Waits for the place of a handler. Returns false when the server stops. Requests can take the last quarter.
+-fn enter(s ^Server) -> bool:
+    while !s.stopping:
+        if s.running < places(s):
+            s.running += 1
+            return true
+        turn := FutureResolver.new(void)
+        s.queue.append(turn)
+        turn.future().await()
+    return false
+
+-fn places(s ^Server) -> int:
+    return s.opts.max_requests - s.opts.max_requests / 4
+
+-fn leave(s ^Server):
+    s.running -= 1
+    if s.running < places(s) and s.queue.len() > 0:
+        turn := s.queue[0]
+        s.queue.remove(0)
+        turn.complete()
+
+-- Sends the state until it is the last one. The client acknowledges each before the next, so a slow client gets fewer.
+-fn notify(s ^Server, ob ^Observer):
+    while ob.dirty and !ob.gone and !s.stopping:
+        if !enter(s):
+            break
+        if ob.gone:
+            leave(s)
+            break
+        ob.dirty = false
+        res := respond(s, ob.ex, &ob.m, false)
+        leave(s)
+        if ob.gone:
+            break
+        ok := res.ok()
+        if ok:
+            res = numbered(s, res)
+        if !answer_late(s, ob.ex, &ob.m, &res) or !ok:
+            forget_observer(s, ob)
+    ob.busy = false
+    s.notifying -= 1
+    close_when_idle(s)
 
 -- The message that answers `m`. A response that cannot be sent becomes a 5.00.
 -fn message_for(m &Message, kind Kind, id int, res &Response) -> []byte:
@@ -1014,24 +1470,29 @@ fn (&Ending) @deinit():
     send_raw(s, ex.host, ex.port, ex.reply)
 
 -- Answers after the acknowledgement, until the client acknowledges the answer. When too many answers wait, it is sent
--- only once.
--fn answer_late(s ^Server, ex ^Exchange, m &Message, res &Response):
+-- only once. Returns false when the client rejected the answer or did not acknowledge it.
+-fn answer_late(s ^Server, ex ^Exchange, m &Message, res &Response) -> bool:
     id := next_id(s)
     data := message_for(m, .confirmable, id, res)
     if s.pending > MaxPending:
         send_raw(s, ex.host, ex.port, data)
-        return
+        return true
     key := key_of(ex.host, ex.port, id)
-    waiter := FutureResolver.new(void)
+    waiter := ^Waiter{done: FutureResolver.new(void)}
+    got := false
     s.waiting[key] = waiter
+    ex.waiter = waiter
     wait := s.opts.ack_timeout + time.millis(random.secure_int(0..s.opts.ack_timeout.millis() / 2 + 1))
     for 0..s.opts.max_retransmit + 1:
         send_raw(s, ex.host, ex.port, data)
-        time.await_timeout(waiter.future(), wait) !else:
+        time.await_timeout(waiter.done.future(), wait) !else:
             wait = wait * 2
             continue
+        got = !waiter.reset
         break
-    _ = s.waiting.remove(key)
+    _ = s.waiting.try_remove(key)
+    ex.waiter = none
+    return got
 
 -- Runs the handler and makes its response one that can be sent.
 -fn respond(s ^Server, ex ^Exchange, m &Message, multicast bool) -> Response:
@@ -1041,6 +1502,18 @@ fn (&Ending) @deinit():
         return Response{status: 400}
     if m.code > 7:
         return Response{status: 405}
+    var last ?Option = none
+    if req.option(Block1) |value|:
+        if join_upload(s, &&req, uint_value(value) ?else 7) |early|:
+            return early
+        last = Option{number: Block1, value: value}
+        var kept []Option = {}
+        for req.options |o|:
+            if o.number != Block1:
+                kept.append(o)
+        req.options = kept
+    else req.payload.len() > s.opts.max_payload:
+        return too_long(s)
     var res Response = {}
     if s.opts.links.len() > 0 and req.path == '/.well-known/core':
         if req.method != 'GET':
@@ -1048,7 +1521,7 @@ fn (&Ending) @deinit():
         if req.query.len() > MaxFilters:
             return Response{status: 400}
         res = Response{options: {uint_option(ContentFormat, LinkFormat)},
-            payload: link_text(s.opts.links, req.query).to_bytes()}
+            payload: link_text(s, req.query).to_bytes()}
     else:
         res = s.handler(&req) !else |err|:
             log('%{req.method} %{req.path.escape()}: %{err}')
@@ -1062,7 +1535,53 @@ fn (&Ending) @deinit():
             if res.content_format() |format|:
                 if format != accept:
                     return Response{status: 406}
-    return in_blocks(&req, res)
+    res = in_blocks(&req, res)
+    if last |block|:
+        -- Tells the client which block this answers.
+        res = Response{status: res.status, options: res.options + {block}, payload: res.payload}
+    return res
+
+-fn too_long(s ^Server) -> Response:
+    return Response{status: 413, options: {uint_option(Size1, s.opts.max_payload)}}
+
+-- Adds a block to its payload. Returns the answer when more blocks come or this one does not fit, and `none` when
+-- `req.payload` is whole (RFC 7959, 2.5).
+-fn join_upload(s ^Server, req &&Request, block int) -> ?Response:
+    szx := block && 7
+    more := block && 8 != 0
+    size := 16 << szx
+    at := (block >> 4) * size
+    if szx == 7 or req.payload.len() > size or (more and req.payload.len() != size):
+        return Response{status: 400}
+    now := time.monotonic()
+    key := '%{req.host} %{req.port} %{req.method} %{req.path} %{req.query}'
+    if at == 0:
+        _ = s.uploads.try_remove(key)
+        if !more:
+            return if (req.payload.len() > s.opts.max_payload) too_long(s) else none
+        of_host := 0
+        for s.uploads.keys() |k|:
+            if s.uploads[k].expires <= now:
+                _ = s.uploads.try_remove(k)
+            else s.uploads[k].host == req.host:
+                of_host += 1
+        if s.uploads.size() >= MaxUploads or of_host >= MaxHostUploads:
+            return Response{status: 503}
+        s.uploads[key] = ^Upload{host: req.host, body: {}, expires: now}
+    up := s.uploads.get(key) ?else return Response{status: 408}
+    if up.body.len() != at or (at > 0 and up.expires <= now):
+        _ = s.uploads.try_remove(key)
+        return Response{status: 408}
+    if at + req.payload.len() > s.opts.max_payload:
+        _ = s.uploads.try_remove(key)
+        return too_long(s)
+    up.body.append(req.payload)
+    up.expires = now + time.seconds(UploadTime)
+    if more:
+        return Response{status: 231, options: {uint_option(Block1, block)}}
+    _ = s.uploads.try_remove(key)
+    req.payload = up.body
+    return none
 
 -- The status for a request with options that the server cannot follow.
 -fn refusal(s ^Server, m &Message) -> ?int:
@@ -1073,10 +1592,12 @@ fn (&Ending) @deinit():
             return 505
         if o.number == UriPath or o.number == UriQuery:
             continue
-        if o.number != UriHost and o.number != UriPort and o.number != Accept and o.number != Block2:
+        if o.number != UriHost and o.number != UriPort and o.number != Accept and o.number != Block2 and
+            o.number != Block1:
             return 402
         -- A value of a wrong length makes the option one that is not understood (RFC 7252, 5.4.3).
-        if (o.number == Accept and o.value.len() > 2) or (o.number == Block2 and o.value.len() > 3):
+        if (o.number == Accept and o.value.len() > 2) or
+            ((o.number == Block2 or o.number == Block1) and o.value.len() > 3):
             return 402
         -- These cannot be repeated. The options are in the order of their numbers.
         if i > 0 and m.options[i - 1].number == o.number:
@@ -1133,19 +1654,19 @@ fn (&Ending) @deinit():
     return Response{status: 500}
 
 -- The list of the resources that match each part of the query (RFC 6690, 4.1).
--fn link_text(links []Link, query []str) -> str:
+-fn link_text(s ^Server, query []str) -> str:
     var out []str = {}
-    for links |&l|:
+    for s.opts.links |&l|:
         ct := if (l.ct == none) '' else '%{l.ct.?}'
         matches := true
         for query |q|:
-            s := q.split_once('=') ?else continue
-            found := switch s.before:
-                case 'href' => fits(l.path, s.after)
-                case 'rt' => any_fits(l.rt, s.after)
-                case 'if' => any_fits(l.iface, s.after)
-                case 'title' => fits(l.title, s.after)
-                case 'ct' => fits(ct, s.after)
+            arg := q.split_once('=') ?else continue
+            found := switch arg.before:
+                case 'href' => fits(l.path, arg.after)
+                case 'rt' => any_fits(l.rt, arg.after)
+                case 'if' => any_fits(l.iface, arg.after)
+                case 'title' => fits(l.title, arg.after)
+                case 'ct' => fits(ct, arg.after)
                 else => false
             matches = matches and found
         if !matches:
@@ -1156,6 +1677,9 @@ fn (&Ending) @deinit():
                 text += ';%{pair[0]}="%{pair[1].replace('\\', '\\\\').replace('"', '\\"')}"'
         if ct != '':
             text += ';ct=' + ct
+        if s.opts.notifier |n|:
+            if n.state.covers(l.path):
+                text += ';obs'
         out.append(text)
     return out.join(',')
 
@@ -1178,6 +1702,11 @@ fn (&Ending) @deinit():
 -fn wait_stop(s ^Server) -> void:
     wait_reason(s)
     s.stopping = true
+    if s.opts.notifier |n|:
+        wake_up(n.state)
+    for s.queue |turn|:
+        turn.complete()
+    s.queue = {}
     close_when_idle(s)
     s.group.cancel_after(s.opts.shutdown_timeout)
 

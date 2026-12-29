@@ -189,7 +189,8 @@ t.eq('Kind.confirmable 4 4=v 11=echo 17= 0', coap.request('DELETE', base + '/ech
     {accept: coap.TextPlain, options: {opt(coap.ETag, 'v')}})!.text()!)
 t.eq(error.InvalidArgument, cl.request('HEAD', '/echo', {}).unwrap_error())
 t.eq(error.InvalidArgument, cl.get('/echo', {ack_timeout: time.millis(0)}).unwrap_error())
-t.eq(error.TooLarge, cl.request('PUT', '/echo', {payload: 'x'.repeat(1025).to_bytes()}).unwrap_error())
+-- The server answers the first block as if it was all.
+t.eq(error.BadResponse, cl.request('PUT', '/echo', {payload: 'x'.repeat(1025).to_bytes()}).unwrap_error())
 t.eq(error.InvalidUrl, cl.get('echo').unwrap_error())
 t.eq(error.InvalidUrl, coap.connect(base + '/echo').unwrap_error())
 

@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.17-dev 994-cee7b6e",
+  "version": "v0.5.17-dev 996-3c3887b",
   "types": [
     {"module": "core", "name": "void", "syntax": "void", "kind": "builtin",
       "methods": [],
@@ -875,6 +875,8 @@
     {"module": "core", "name": "FutureResolver", "syntax": "FutureResolver[T]", "kind": "struct", "tparams": "[T Any]",
       "methods": [
         {"name": "complete", "recv": "&FutureResolver[]", "sig": "complete(val T)"},
+        {"name": "complete", "recv": "&FutureResolver[]", "sig": "complete()", "doc": "Completes a `Future[void]`, which has no value."},
+        {"name": "is_done", "recv": "&FutureResolver[]", "sig": "is_done() -> bool", "doc": "Whether `complete` was called. A second `complete` panics, so code that can run twice asks first."},
         {"name": "future", "recv": "&FutureResolver[]", "sig": "future() -> Future[T]"}
       ],
       "funcs": [
@@ -1874,6 +1876,7 @@
         {"name": "write", "recv": "&Conn", "sig": "write(data str) -> os.Error!void", "doc": "Writes all of `data`."},
         {"name": "write", "recv": "&Conn", "sig": "write(buf [&const]byte) -> os.Error!void"},
         {"name": "set_timeout", "recv": "&Conn", "sig": "set_timeout(timeout ?time.Duration) -> os.Error!void", "doc": "Sets the longest time that a `read` or a `write` waits. A big `write` can take several `send`s, and the time starts anew for each. `none`, the value at the start, waits as long as it takes. The time belongs to this handle: a connection that `spawn` moved keeps the time it had."},
+        {"name": "close_write", "recv": "&Conn", "sig": "close_write() -> os.Error!void", "doc": "Ends the writing side: the other side reads what was written and then the end, as after `close`. This side can still read what the other one sends. A `write` after it is an error. Python calls this `shutdown(SHUT_WR)`, Go `CloseWrite`."},
         {"name": "close", "recv": "&Conn", "sig": "close()", "doc": "Closes the connection. Closing it again does nothing."}
       ],
       "funcs": [],
@@ -1957,6 +1960,21 @@
       "funcs": [],
       "aliases": {}},
     {"module": "http", "name": "Redirect", "syntax": "Redirect", "kind": "struct", "doc": "A redirect that a request followed. `url` is the URL that answered with a 3xx `status`. `location` is the URL that its `Location` header led to, which is the `url` of the next redirect or of the response.",
+      "methods": [],
+      "funcs": [],
+      "aliases": {}},
+    {"module": "http_server", "name": "Options", "syntax": "Options", "kind": "struct", "doc": "The limits of a server, and how it stops.",
+      "methods": [],
+      "funcs": [],
+      "aliases": {}},
+    {"module": "http_server", "name": "Request", "syntax": "Request", "kind": "struct", "doc": "A request of a client.",
+      "methods": [
+        {"name": "header", "recv": "&Request", "sig": "header(name str) -> ?str", "doc": "The value of the header `name`, whatever its case."},
+        {"name": "text", "recv": "&Request", "sig": "text() -> Utf8Error!str", "doc": "The body as text, or `error.Unicode` when it is not UTF-8."}
+      ],
+      "funcs": [],
+      "aliases": {}},
+    {"module": "http_server", "name": "Response", "syntax": "Response", "kind": "struct", "doc": "What a handler answers. The server adds `Date`, `Content-Length` and `Connection`.",
       "methods": [],
       "funcs": [],
       "aliases": {}},
@@ -2691,6 +2709,13 @@
     {"module": "http", "name": "download", "sig": "download(url str, path str) -> Error!Response", "doc": "Gets `url` into the file at `path` without holding the body in memory, for a large download. Only the body of a 2xx response goes to the file, and `Response.size` tells its number of bytes. Another status (404, 500) and a 2xx without a body (204) leave the file alone. The body of a 404 is in `Response.body`, as `get` gives it, so check `ok()`. The body is written to a new file beside `path`, which replaces `path` once it is whole. So a download that fails or runs out of time leaves `path` as it was. `path` must be a regular file or not there yet. A directory is `error.IsADirectory`, and a device, a pipe or a symbolic link is `error.InvalidArgument`. Python has `urlretrieve` for this, and curl has `curl -o`. ```cy fn fetch_data() -> !int: res := http.download('https://example.com/data.zip', 'data.zip', {timeout: time.minutes(10)})! if !res.ok(): return error.Failed return res.size ```"},
     {"module": "http", "name": "download", "sig": "download(url str, path str, opts Options) -> Error!Response"},
     {"module": "http", "name": "request", "sig": "request(method str, url str, opts Options) -> Error!Response", "doc": "Sends a request with `method` (`'GET'`, `'POST'`, `'PUT'`, `'DELETE'`, `'HEAD'`, `'PATCH'`, `'OPTIONS'`) to `url`."},
+    {"module": "http_server", "name": "text", "sig": "text(body str) -> Response", "doc": "A response with a text (`text/plain`)."},
+    {"module": "http_server", "name": "text", "sig": "text(body str, status int) -> Response"},
+    {"module": "http_server", "name": "json", "sig": "json(value %T) -> Response", "doc": "A response with `value` as JSON, encoded by `json.encode`."},
+    {"module": "http_server", "name": "json", "sig": "json(value %T, status int) -> Response"},
+    {"module": "http_server", "name": "redirect", "sig": "redirect(location str) -> Response", "doc": "A response that sends the client to `location`, with status 302 or another 3xx status. After a 303 the client sends a `GET`. With 307 and 308 it repeats the request."},
+    {"module": "http_server", "name": "redirect", "sig": "redirect(location str, status int) -> Response"},
+    {"module": "http_server", "name": "serve", "sig": "serve(listener net.Listener, handler Handler, opts Options) -> !void", "doc": "Answers the requests that come to `listener` with `handler` until the server is stopped (`Options.signals`, `Options.stop`). Without either it runs on.  Each connection has a fiber on this thread, and the handler runs in it. So handlers share the memory of the program without locks. While a handler waits (`net`, `http`, `os.cmd`, `time.sleep`, the `await` of a `spawn`), the others go on. A handler that computes keeps all of them waiting, and a panic in a handler ends the server.  An error that a handler returns is written to stderr and answered with 500, without its name.  To stop, the server closes the listener and the connections without a request, waits up to `Options.shutdown_timeout` for the requests being answered, and returns. Handlers that are not done by then are cancelled where they wait.  The errors are `error.InvalidArgument` for a limit that is not positive, and those of the listener."},
     {"module": "peg", "name": "compile", "sig": "compile(grammar str) -> Error!Peg", "doc": "Compiles a grammar. Returns `error.Syntax` for a grammar that is malformed, calls a rule that is not defined, is left recursive or repeats something that can match nothing. Returns `error.TooBig` for a grammar that is over `MaxInsts` or repeats too many times."},
     {"module": "peg", "name": "compile", "sig": "compile(grammar str, diag &&Diag) -> Error!Peg", "doc": "Compiles a grammar. On failure, `diag` tells where and why."},
     {"module": "regex", "name": "unicode_version", "sig": "unicode_version() -> str", "doc": "Returns the version of the Unicode Character Database that the classes come from, such as `18.0.0`."},

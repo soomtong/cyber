@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 994-cee7b6e</span>
+    <span class="version">v0.5.17-dev 996-3c3887b</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -6827,7 +6827,7 @@ done := spawn write_log(move f, {'one', 'two'})
 done.await()!
 </code></pre>
 <p>The thread gets a new handle to the same open file at the same position, and closes that handle when it is done or panics. The thread that sent the file cannot use it afterwards. A panic of the sending thread leaves the file open for the other thread.</p>
-<p><code>s.spawn(func, {args})</code> of a <code>scope</code> block copies its arguments, so it does not take a <code>NoCopy</code> value such as a file or a <code>Map</code> ('Cannot copy <code>File</code>: the type implements <code>NoCopy</code>.'). Its result can be such a value.</p>
+<p><code>s.spawn(func, {args})</code> of a <code>scope</code> block takes and returns the same values. A <code>NoCopy</code> value is moved into the tuple: <code>s.spawn(serve, {move conn})</code>.</p>
 <p>Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: <code>Node</code>. ...' for a struct with a box <code>^Node</code> field. The arguments and the result follow the same rules. A type that holds itself through a slice (<code>Tree{kids []Tree}</code>) can be sent. A box <code>^T</code> cannot be sent yet.</p>
 <p>A choice is sent case by case under the rules of a struct: each case payload must be sendable, and a choice with <code>@deinit</code> or <code>NoCopy</code> needs its own <code>@send</code>. Such a <code>@send</code> borrows the payload (<code>case .name |&amp;s| =&gt; Kind.name(s.@send(dst))</code>): a copy of a received result would retain a string in the heap of the other thread. A result type such as <code>Check</code> below carries a string out of the thread:</p>
 <pre><code class="language-cy">type Check enum:
@@ -8028,6 +8028,7 @@ fn (&amp;Box[]) dup() -&gt; T:
 <li><a href="#tcp-connections" title="">TCP connections.</a></li>
 <li><a href="#unix-sockets-and-udp" title="">Unix sockets and UDP.</a></li>
 <li><a href="#http-requests" title="">HTTP requests.</a></li>
+<li><a href="#http-server" title="">HTTP server.</a></li>
 <li><a href="#base64-and-hex" title="">Base64 and hex.</a></li>
 <li><a href="#hashes" title="">Hashes.</a></li>
 <li><a href="#urls" title="">URLs.</a></li>
@@ -8656,6 +8657,7 @@ done.await()!
     res.sort_by_key(|p| p.port)
     return res
 </code></pre>
+<p><code>conn.close_write()</code> ends only the writing side. The other side reads to the end and can still answer, as with <code>shutdown(SHUT_WR)</code> in Python. A <code>close</code> while bytes from the other side are unread resets the connection, which can cut off what was written last. To avoid that, call <code>close_write</code> and read until the other side closes.</p>
 <h3 id="unix-sockets-and-udp"><a class="anchor" href="#unix-sockets-and-udp" aria-hidden="true" tabindex="-1">#</a>Unix sockets and UDP</h3>
 <p><code>net.connect_unix(path)</code> connects to a Unix domain socket, such as the one that a local service like Docker offers. <code>net.listen_unix(path)</code> listens on one. They give the same <code>Conn</code> and <code>Listener</code> as TCP, so <code>read</code>, <code>write</code>, <code>set_timeout</code>, <code>accept</code> and <code>spawn</code> work as above:</p>
 <pre><code class="language-cy">use net
@@ -8820,6 +8822,63 @@ res2 := http.get('http://intranet.corp/', {proxy: ''})!
 <p>An <code>http</code> request goes to the proxy as it is. Its answer is the <code>Response</code>, even a 407 or a 502 of the proxy. An <code>https</code> request asks the proxy for a <code>CONNECT</code> tunnel and makes its TLS with the server of the URL through it. A proxy that refuses the tunnel is <code>error.ProxyFailed</code> (407 when it wants a user, 403, 502). Each hop of a redirect picks its proxy again.</p>
 <p>A proxy that is not there gives the errors of a server that is not there (<code>ConnectionRefused</code>, <code>HostNotFound</code>, <code>TimedOut</code>), so the error does not tell the proxy from the server.</p>
 <p>WebAssembly has no HTTP.</p>
+<h3 id="http-server"><a class="anchor" href="#http-server" aria-hidden="true" tabindex="-1">#</a>HTTP server</h3>
+<p>The <code>http_server</code> module answers HTTP/1.1 requests. <code>http_server.serve(listener, handler, opts)</code> calls the handler with a <code>&amp;Request</code> for each request, and sends the <code>Response</code> that it returns:</p>
+<pre><code class="language-cy">use http_server
+use net
+
+fn handle(req &amp;http_server.Request) -&gt; !http_server.Response:
+    switch req.path:
+        case '/health': return http_server.text('ok')
+        case '/echo':   return http_server.text(req.text()!)
+        else:           return http_server.text('not found', 404)
+
+http_server.serve(net.listen('127.0.0.1', 8080)!, handle, {signals: {.interrupt, .terminate}})!
+</code></pre>
+<p>A <code>Request</code> has the <code>method</code>, the <code>path</code>, the <code>query</code> after the <code>?</code>, the <code>headers</code> by name in lower case, and the <code>body</code> as bytes. <code>header(name)</code> finds a header whatever its case, and <code>text()</code> reads the body as UTF-8. The path is not decoded. Split it at <code>/</code> first and decode the parts with <code>url.decode_component</code>, so that a <code>%2F</code> in a name does not become a separator. <code>url.parse_query(req.query)</code> reads the query.</p>
+<p>These functions make a <code>Response</code>:</p>
+<ul>
+<li><code>text(body, status)</code> and <code>json(value, status)</code>, where the status is 200 when it is left out. <code>json</code> encodes a value as <code>json.encode</code> does.</li>
+<li><code>redirect(location, status)</code>, with 302 when the status is left out.</li>
+<li>For anything else, fill in the <code>status</code>, <code>headers</code> and <code>body</code> of a <code>Response</code> yourself. The server adds <code>Date</code>, <code>Content-Length</code> and <code>Connection</code>.</li>
+</ul>
+<p>An error that the handler returns is written to stderr, and the client gets a 500 that does not name it. For an expected failure, return a response with its status. A response with a line break in a header is a 500 too, so a value from outside cannot add headers.</p>
+<p>Each connection has a <a href="#fibers" title="">fiber</a> on the thread that called <code>serve</code>. While a handler waits for a socket, a request, a command or a timer, the other connections go on. So a handler can be a closure over state that all requests share, without a lock:</p>
+<pre><code class="language-cy">type Counter:
+    n int = 0
+
+fn count_hits(hits ^Counter) -&gt; http_server.Handler:
+    return fn(req &amp;http_server.Request) -&gt; !http_server.Response:
+        hits.n += 1
+        return http_server.text('%{hits.n}')
+</code></pre>
+<p>The other side of this is that a handler that computes for long keeps every connection waiting, and that a panic in a handler ends the server. Run such work on another thread. The other requests go on while the handler waits for it, and <a href="#how-a-future-ended" title=""><code>outcome</code></a> turns a panic into a value:</p>
+<pre><code class="language-cy">-- Panics when the bytes are not an image.
+fn shrink(image []byte) -&gt; []byte:
+    return image[0..image.len() / 2]
+
+fn resize(req &amp;http_server.Request) -&gt; !http_server.Response:
+    switch (spawn shrink(req.body)).outcome():
+        case .done |image|:   return http_server.Response{body: image}
+        case .panicked |msg|: return http_server.text('cannot read the image', 422)
+        case .cancelled:      return http_server.text('stopped', 503)
+</code></pre>
+<p>The server runs until something stops it: one of the <code>signals</code>, or the end of the future <code>stop</code>. It then takes no new connections, closes those without a request, waits up to <code>shutdown_timeout</code> for the requests in progress, and <code>serve</code> returns. Handlers that are still waiting after that are cancelled. A second signal in that time ends the program at once.</p>
+<p>A handler stops the server through a <code>FutureResolver[void]</code>. Two requests can ask for it, and a second <code>complete()</code> panics, so ask <code>is_done()</code> first:</p>
+<pre><code class="language-cy">fn stoppable(stop ^FutureResolver[void]) -&gt; http_server.Handler:
+    return fn(req &amp;http_server.Request) -&gt; !http_server.Response:
+        if req.path == '/quit':
+            if !stop.is_done():
+                stop.complete()
+            return http_server.text('bye')
+        return http_server.text('ok')
+
+stop := ^FutureResolver.new(void)
+http_server.serve(net.listen('127.0.0.1', 8080)!, stoppable(stop), {stop: stop.future()})!
+</code></pre>
+<p>When <code>stop</code> is the future of a <code>spawn</code>, a panic of that thread comes out of <code>serve</code>. When the fiber that runs <code>serve</code> is cancelled, the listener and the connections close.</p>
+<p>The limits are on from the start. Set the options to change them:</p>
+<table><thead><tr><th>Option</th><th>Default</th><th>Past it</th></tr></thead><tbody><tr><td><code>max_head_bytes</code></td><td>16 KiB</td><td>431</td></tr><tr><td><code>max_body_bytes</code></td><td>1 MiB</td><td>413</td></tr><tr><td><code>max_connections</code></td><td>1024</td><td>the next ones wait to be accepted</td></tr><tr><td><code>head_timeout</code></td><td>10 s</td><td>408</td></tr><tr><td><code>body_timeout</code></td><td>30 s</td><td>408</td></tr><tr><td><code>write_timeout</code></td><td>30 s without progress</td><td>the connection closes</td></tr><tr><td><code>idle_timeout</code></td><td>75 s</td><td>the connection closes</td></tr><tr><td><code>shutdown_timeout</code></td><td>10 s</td><td>the handlers are cancelled</td></tr></tbody></table><p>The server is meant for a trusted network, or to run behind a proxy that does TLS, such as nginx. Keep <code>idle_timeout</code> longer than that of the proxy (60 seconds in nginx), so that the proxy does not send a request on a connection that the server is closing. A request that two servers could read differently is refused with 400: two lengths, a length together with <code>Transfer-Encoding</code>, a space before the colon of a header, a <code>Host</code> that is not one. A chunked request body is a 501. nginx turns it into one with a length by default. Streamed responses, <code>Upgrade</code> and a router are not there yet. <code>headers</code> is a map, so a response has one <code>Set-Cookie</code>.</p>
 <h3 id="base64-and-hex"><a class="anchor" href="#base64-and-hex" aria-hidden="true" tabindex="-1">#</a>Base64 and hex</h3>
 <p>The <code>encoding</code> module writes bytes as text and reads them back. It has base64 of RFC 4648 and hex, as Python's <code>base64</code> and <code>bytes.hex</code>, Go's <code>encoding/base64</code> and <code>encoding/hex</code>, and JavaScript's <code>Uint8Array.toBase64</code> and <code>toHex</code>. Encoding takes a <code>str</code> or bytes (<code>[]byte</code>, <code>[&amp;]byte</code>, <code>[&amp;const]byte</code>) and gives a <code>str</code>. Decoding gives <code>[]byte</code>, and <code>str.from_utf8</code> reads them as text:</p>
 <pre><code class="language-cy">use encoding

@@ -1612,6 +1612,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/net_stop_blocked.cy");
             run.case("modules/net_fiber.cy");
             run.case("modules/coap_client.cy");
+            run.case("modules/coap_server.cy");
             run.case("modules/fiber_offload.cy");
             run.case("concurrency/future_outcome.cy");
             run.case("concurrency/future_resolver_void.cy");

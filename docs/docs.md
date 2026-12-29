@@ -10465,6 +10465,42 @@ fn update(host str) -> !Reading:
 - A name uses the first of its addresses. Give an address in the URL to choose another one. A link-local IPv6 address has its network interface after `%25`: `coap://[fe80::1%25en0]/temp`.
 - The messages are not encrypted, and anyone in the network can answer in the name of the server. Use CoAP in a network that you trust. `coaps` and multicast addresses are `error.Unsupported`.
 
+`coap.serve(sock, handler, opts)` is a server. It works like [`http_server.serve`](#http-server): a function from a `Request` to a `Response`, on one thread, with a fiber for each request.
+```cy
+use coap
+use net
+
+type Room:
+    temp float = 21.5
+    led  bool = false
+
+fn handler(room ^Room) -> coap.Handler:
+    return fn(req &coap.Request) -> !coap.Response:
+        switch '%{req.method} %{req.path}':
+            case 'GET /temp': return coap.text('%{room.temp}')
+            case 'PUT /led':
+                room.led = req.text()! == 'on'
+                return coap.Response{status: 204}
+            else: return coap.Response{status: 404}
+
+fn main() -> !void:
+    sock := net.udp_bind('0.0.0.0', coap.Port)!
+    sock.join_group('224.0.1.187')!      -- To be found: `GET coap://224.0.1.187/.well-known/core`.
+    coap.serve(move sock, handler(^Room{}), {
+        signals: {.interrupt, .terminate},
+        links: {{path: '/temp', rt: 'temperature-c'}, {path: '/led'}},
+    })!
+```
+- `coap.text(text)` and `coap.cbor(value)!` make responses with their content format. `coap.Response{status: 204}` has none.
+- A client repeats a request when it hears nothing. The server answers the copy with the first answer, and the handler runs once. It remembers the last 4096 requests (`max_remembered`), each for up to 247 seconds.
+- When a handler takes longer than a second (`ack_delay`), the client is told to wait, and the answer is sent until the client acknowledges it. A handler that computes keeps the server from that, so give long work to a thread: `(spawn work(x)).await()`.
+- The payload of a `GET` that is larger than 1024 bytes goes out in blocks, and the handler runs for each block. The client sees by an `ETag` that the payload changed between two blocks.
+- Clients look for resources at `/.well-known/core` (RFC 6690). The server answers from `links`, also when the query filters them (`?rt=temperature*`).
+- A `GET` or `FETCH` whose `Accept` is another format than that of the response is answered with 4.06.
+- A request to a multicast group is answered after a random time of up to 5 seconds (`leisure`), and only when the answer is a 2.xx with a payload. `req.multicast` tells such a request.
+- A request with an option that must be understood is answered with 4.02. List an option in `critical` when the handler looks at it itself, such as `coap.IfMatch`.
+- Requests with a payload in blocks and observing a resource (RFC 7641) are not there yet.
+
 `coap.Message` with `encode()` and `coap.decode(data)` are the messages alone, for a program with its own socket:
 ```cy
 use coap

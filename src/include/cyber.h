@@ -1197,7 +1197,6 @@ CLBytes cl_mod_bind_glob(CLVM* vm, CLSym* mod);
 CLBytes cl_mod_bind_csv(CLVM* vm, CLSym* mod);
 CLBytes cl_mod_bind_binary(CLVM* vm, CLSym* mod);
 CLBytes cl_mod_bind_cbor(CLVM* vm, CLSym* mod);
-CLBytes cl_mod_bind_coap(CLVM* vm, CLSym* mod);
 CLBytes cl_mod_bind_compress(CLVM* vm, CLSym* mod);
 CLBytes cl_mod_bind_toml(CLVM* vm, CLSym* mod);
 

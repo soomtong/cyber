@@ -1000,7 +1000,6 @@ void cl_vm_free(CLVM* vm, void* ptr, size_t size);
 // Frees bytes from `cl_vm_allocb` or from a function that returns bytes to free. `len` must be the length that was
 // returned.
 void cl_vm_freeb(CLVM* vm, CLBytes bytes);
-void cl_vm_freez(CLVM* vm, const char* str);
 
 /// Some API callbacks use this to report errors. The VM copies `msg`. Without memory for the copy, the error is
 /// reported with an empty message.

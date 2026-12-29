@@ -106,7 +106,7 @@ JavaScript의 `try/catch`와는 하는 일이 다르다. JS에서는 어느 줄�
 
 sema와 파서만 바뀐다. 새 IR · 바이트코드는 없다.
 
-- `sema.Proc.try_ctx: ?TryCtx{body_block, err_local, track_moves}`. `sema_try_stmt`가 다음으로 낮춘다.
+- `sema.Proc.try_ctx: ?TryCtx{body_block, err_local, ...}`. `sema_try_stmt`가 다음으로 낮춘다.
 
       block outer:
           _try_err: error      -- 숨은 지역, dead 표시(파괴자 없음)
@@ -120,7 +120,8 @@ sema와 파서만 바뀐다. 새 IR · 바이트코드는 없다.
   `semaDestructBlock2`는 `body.varStart`까지만 파괴한다. `outer`가 끝나면 varStack에서 빠져 문 단위 `check_locals`(Trace
   빌드의 `Expected var_start` 검사)를 통과한다.
 - `unwrap_res`의 오류 분기: `proc.try_ctx`가 있으면 `semaUnwrapResultErrorNoCheck` → `set_local(_try_err)` → 이탈의
-  순서로 간다. 이탈은 `track_moves`가 참이면(`try` 문은 항상 참) `semaTryExit`, 아니면 `semaBreakTo(body)`다.
+  순서로 간다. 이탈은 `semaTryExit`다(전에는 `track_moves`가 거짓이면 `semaBreakTo(body)`였다. 그 분기는 쓰이지
+  않아 없앴다, N-200).
   `proc.try_ctx`가 없으면 이전과 같이 함수면 `return`, main이면 `panic_unwrap_error_fn`이다.
 - move 추적(`docs/decisions/project_last_use.md` "try 블록" 참조): 본문과 `else`가 바깥 지역 변수를 옮길 수 있다. 그래서
   런타임 플래그 없이 경로마다 그 지역 변수의 상태를 하나로 맞춘다.

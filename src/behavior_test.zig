@@ -1446,6 +1446,8 @@ fn test_types(run: *Runner) void {
     run.case("types/trait_value_receiver_default_error.cy");
     run.case("types/tuple.cy");
     run.case("types/type_alias.cy");
+    run.case("types/type_alias_member_template.cy");
+    run.case("types/type_alias_member_template_dup_error.cy");
     run.case("types/type_alias_path_decl_error.cy");
     run.case("types/field_assign_hint_error.cy");
     run.case("types/field_assign_method_error.cy");

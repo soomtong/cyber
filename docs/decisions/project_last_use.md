@@ -208,8 +208,8 @@ E · B 절의 "남은 것" 가운데 "이동한 지역에 다시 대입"과 `xs 
   적는다(`Chunk.moved_breaks`, `Chunk.break_moves`의 구간). `popLoopWrap`이 합집합 U를 구해, 각 자리에 U에서 그
   `break`의 집합을 뺀 것의 소멸을 채운다. 반복이 끝나서 나오는 길과 옮기지 않은 `break`는 전처럼 L 뒤에서 U를
   소멸시킨다. 집합이 다를 때의 오류는 없앴다.
-- `try` 문(`sema_try_stmt`, `semaTryExit`): 본문 B, handler H, 감싸는 O가 모두 `.plain`이다. `TryCtx.track_moves`는
-  `try` 문만 켠다(`scope` 문은 같은 `try_ctx`를 쓰지만 `.none`으로 남겼다).
+- `try` 문(`sema_try_stmt`, `semaTryExit`): 본문 B, handler H, 감싸는 O가 모두 `.plain`이다. 처음에는
+  `TryCtx.track_moves`를 `try` 문만 켰다. `scope` 블록도 켜게 되어 항상 참이 된 뒤 필드를 없앴다(N-200).
   - 실패한 `!`마다, 그 시점에 B가 옮긴 바깥 지역 변수 집합 M_i를 적고 자리를 둔다(`Chunk.try_exits` · `try_moves`). B가
     끝나면 U_fail(M_i의 합집합)을 구한다. H에서는 U_fail이 죽어 있고, 각 자리에는 U_fail에서 M_i를 뺀 것의 소멸을
     채운다.
@@ -241,7 +241,7 @@ E · B 절의 "남은 것" 가운데 "이동한 지역에 다시 대입"과 `xs 
   오른쪽)이 있으면 거기서 멈춰 막힌다.
   - 평가 순서: 왼쪽의 move는 오른쪽보다 먼저라, 오른쪽에서 그 변수를 읽으면 move 뒤 사용 오류다.
   - 왼쪽을 블록 밖에서 먼저 검사하는 방법은 왼쪽의 임시 지역 변수가 소멸하는 시점을 바꾸므로 쓰지 않았다.
-- `scope` 블록: 바깥 S(`s`를 선언) · 가운데 mid(`_try_err`) · 본문 B가 모두 `.plain`이고 `TryCtx.track_moves`를 켠다.
+- `scope` 블록: 바깥 S(`s`를 선언) · 가운데 mid(`_try_err`) · 본문 B가 모두 `.plain`이다.
   `try` 문의 본문과 같은 수단(`semaTryExit`의 자리, `Chunk.try_exits` · `try_moves`)을 쓴다. `try` 문과 다른 점은 실패한
   길이 끝에 닿지 않는다는 것이다(abort 뒤 오류가 나간다).
   - B가 끝나면 U_fail(실패한 `!`마다의 집합 M_i의 합집합)을 구하고, 각 자리에 U_fail에서 M_i를 뺀 것의 소멸을 채운다.

@@ -133,6 +133,12 @@
   효과가 없었다. 이제 `len() + n`까지 늘린다. 0 이하는 아무것도 하지 않는다.
 - `time.parse_duration`이 범위 안의 19자리 `ns`(`'1000000000000000000ns'`)를 `error.Range`로 거절하던 것을
   고쳤다(N-194). 이제 어느 단위든 `87649416h`까지 읽는다. `ns`로는 21자리다.
+- 타입 아래에 선언한 타입 매개변수 별칭(`type P::Two[K Any] = [2]K`)을 쓸 수 없던 것을 고쳤다(N-197). `P.Two[int]`가
+  'Cannot find the symbol `Two` in `P`.'였다. 별칭이 모듈 맨 위에 선언되어 있었다. 깨지는 변경: 이제 그 타입의 멤버라
+  같은 이름의 멤버(`type P::Two = int`, `fn P::Two()`, enum case)와 겹치면 오류이고, 부모 타입보다 앞에 선언하면
+  매개변수 없는 별칭처럼 'Undeclared symbol `P`.'다. 별칭의 대상에서 `Self`는 그 타입이다.
+- C API: 쓰이지 않던 `cl_vm_freez`를 없앴다(N-199). 0으로 끝나는 문자열을 돌려주는 함수가 없고, 끝의 0을 빼고
+  해제해 크기가 맞지 않았다. 바이트는 `cl_vm_freeb`로 해제한다.
 - Cyber로 쓴 예제 tokenizer(`src/tokenizer.cy`)가 보간의 `}` 앞 공백을 다음 토큰 앞의 공백으로 보던 것을 고쳤다(N-187).
   `'%{a } %{xs[0]}'`의 `[`가 `space_left_bracket`이었다. 컴파일러는 N-156에서 고쳤다.
 - macOS에서 `os.file_info(p)!.mode`가 일반 파일 · 심볼릭 링크 · 소켓에 음수이던 것을 고쳤다(N-269). `0o100644`인 파일에서 `mode.fmt(.oct)`가

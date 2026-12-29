@@ -3576,7 +3576,7 @@ What a newtype needs depends on its use:
 At the edge of a program (input, JSON, a database), make the newtype from the plain value once, with `UserId{n}` or the checking function. Inside the program, pass the newtype. Read the plain value with `.0` or `int(u)` only where it leaves the program again.
 
 ## Type namespace.
-Functions, constants, globals and type aliases can be declared within the type's namespace. Write the type, `::` and the name without spaces, `fn Node::@init()`. Spaces around `::` are allowed, and `cyber fmt` removes them. `Self` is an alias for the parent type:
+Functions, constants, globals and type aliases can be declared within the type's namespace. Write the type, `::` and the name without spaces, `fn Node::@init()`. Spaces around `::` are allowed, and `cyber fmt` removes them. A type alias in the namespace can have type parameters (`type Node::Pair[K Any] = [2]K`, used as `Node.Pair[int]`). `Self` is an alias for the parent type:
 ```cy
 type Node:
     value int

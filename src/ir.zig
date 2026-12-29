@@ -381,9 +381,6 @@ pub const Field = extern struct {
 
     /// Field index of receiver.
     idx: u8,
-
-    /// Whether there is a followup member access.
-    member_cont: bool = false,
 };
 
 pub const SetField = extern struct {

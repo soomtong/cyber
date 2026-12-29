@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.17-dev 1024-6eba2ea",
+  "version": "v0.5.17-dev 1026-461c53f",
   "types": [
     {"module": "core", "name": "void", "syntax": "void", "kind": "builtin",
       "methods": [],
@@ -456,7 +456,7 @@
         {"name": "==", "recv": "&Array[]", "sig": "==(o &Self) -> bool", "doc": "Whether both arrays have the same length and equal elements in the same order (`Span.==`)."},
         {"name": "contains", "recv": "&Array[]", "sig": "contains(needle T) -> bool", "cond": "type.is_copyable(T)"},
         {"name": "ensure_cap", "recv": "&&Array[]", "sig": "ensure_cap(new_cap int)"},
-        {"name": "ensure_unused_cap", "recv": "&&Array[]", "sig": "ensure_unused_cap(unused int)"},
+        {"name": "ensure_unused_cap", "recv": "&&Array[]", "sig": "ensure_unused_cap(unused int)", "doc": "Makes room for `unused` more elements after the current ones, so that many appends do not move the elements again. A count of zero or less does nothing."},
         {"name": "index", "recv": "&Array[]", "sig": "index(needle T) -> ?int", "cond": "type.is_copyable(T)", "doc": "Returns the first index of `needle` in the array or `none` if not found."},
         {"name": "first", "recv": "&Array[]", "sig": "first() -> T", "cond": "type.is_copyable(T)", "doc": "The first element. Panics when the array is empty. `xs.get(0)` gives `none` instead."},
         {"name": "get", "recv": "&Array[]", "sig": "get(idx int) -> ?T", "cond": "type.is_copyable(T)", "doc": "The element at `idx`, or `none` when `idx` is out of range (negative or not less than `len()`)."},
@@ -2930,8 +2930,8 @@
     {"module": "test", "name": "eq_type", "sig": "eq_type(exp type, act type)"},
     {"module": "test", "name": "eq_slice", "sig": "eq_slice(exp []%T, act []T)", "doc": "This will be deprecated once `eq_span` can accept `AsSpan[%T]`."},
     {"module": "test", "name": "eq_span", "sig": "eq_span(exp [&const]%T, act [&const]T)", "doc": "Panics unless the two spans have the same length and equal elements."},
-    {"module": "test", "name": "eq_near", "sig": "eq_near(exp float, act float)", "doc": "Panics if the two numbers differ by 1e-5 or more."},
-    {"module": "test", "name": "eq_near", "sig": "eq_near(exp float, act float, epsilon float)"},
+    {"module": "test", "name": "eq_near", "sig": "eq_near(exp float, act float)", "doc": "Panics if the two numbers differ by 1e-5 or more. A NaN is near no number, not even a NaN, as in Python's `math.isclose`. An infinity is near the same infinity only. Two equal numbers pass whatever the `epsilon`."},
+    {"module": "test", "name": "eq_near", "sig": "eq_near(exp float, act float, epsilon float)", "doc": "`eq_near` with the difference `epsilon`."},
     {"module": "test", "name": "fail", "sig": "fail()"},
     {"module": "test", "name": "fail", "sig": "fail(msg str)"},
     {"module": "toon", "name": "encode", "sig": "encode(v json.Value) -> EncodeError!str", "doc": "Encodes a value as TOON text. Returns `error.Unicode` when a string or key is not valid UTF-8 and `error.Range` when `indent` is less than 1."},

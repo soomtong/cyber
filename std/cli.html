@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="../index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 1024-6eba2ea</span>
+    <span class="version">v0.5.17-dev 1026-461c53f</span>
     <nav aria-label="Site">
         <a href="../docs.html">Manual</a>
         <a href="../std/index.html" class="current">Modules</a>
@@ -750,7 +750,7 @@ res = vm.eval('eval', 'x', {persist_main: true})
 test.eq('`int` 3', str(vm.value_desc(res.val_t, res.value)))
 </code></pre>
 <h2 id="api"><a class="anchor" href="#api" aria-hidden="true" tabindex="-1">#</a>API</h2>
-<table><thead><tr><th>Name</th><th>What it does</th></tr></thead><tbody><tr><td><code>repl()</code></td><td>Runs a REPL on the terminal, in a new VM.</td></tr><tr><td><code>new_vm()</code></td><td>A <code>cy.VM</code> that imports what a script run by <code>cyber</code> imports, <code>os</code> and files included.</td></tr><tr><td><code>repl_read_line(prefix)</code></td><td>Reads a line with a prompt.</td></tr><tr><td><code>repl_doc(query)</code></td><td>Prints the manual, only inside the REPL of <code>cyber</code>.</td></tr></tbody></table><p><code>cyber doc --api cli</code> prints every signature. See <a href="../docs.html#repl-commands" title="">REPL commands</a> and
+<table><thead><tr><th>Name</th><th>What it does</th></tr></thead><tbody><tr><td><code>repl()</code></td><td>Runs a REPL on the terminal, in a new VM.</td></tr><tr><td><code>new_vm()</code></td><td>A <code>cy.VM</code> that imports what a script run by <code>cyber</code> imports, <code>os</code> and files included.</td></tr><tr><td><code>repl_read_line(prefix)</code></td><td>Reads a line with a prompt.</td></tr><tr><td><code>repl_doc(query)</code></td><td>Prints what <code>cyber doc &lt;query&gt;</code> prints. An error goes to stderr and the script goes on.</td></tr></tbody></table><p><code>cyber doc --api cli</code> prints every signature. See <a href="../docs.html#repl-commands" title="">REPL commands</a> and
 <a href="../docs.html#runtime-execution" title="">Runtime execution</a>.</p>
 <h2 id="gotchas"><a class="anchor" href="#gotchas" aria-hidden="true" tabindex="-1">#</a>Gotchas</h2>
 <p><code>new_vm()</code> is not a sandbox. Code that it evaluates can read and write files, run programs and call C, with the rights
@@ -785,7 +785,8 @@ test.eq(cy.ErrorPanic, res.code)
 test.assert(vm.panic_summary().contains('boom'))
 </code></pre>
 <p><code>os.exit</code> in evaluated code ends the whole program, not only the session.</p>
-<p>In a session that <code>cli.repl()</code> starts from a script, the command <code>.doc</code> prints 'The manual is not available here.'.</p>
+<p>In a session that <code>cli.repl()</code> starts from a script, the command <code>.doc</code> prints the manual as in the REPL of <code>cyber</code>.
+A program that embeds the library has no manual: there <code>.doc</code> prints 'The manual is not available here.'.</p>
 <p>Only the <code>cyber</code> program has this module. A VM of <code>cy.VM()</code> cannot import it.</p>
 <h2 id="real-programs"><a class="anchor" href="#real-programs" aria-hidden="true" tabindex="-1">#</a>Real programs</h2>
 <p>No program in <a href="https://github.com/soomtong/cyber/blob/master/examples" title="">examples</a> uses <code>cli</code> yet.</p>

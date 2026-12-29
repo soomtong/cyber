@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 1024-6eba2ea</span>
+    <span class="version">v0.5.17-dev 1026-461c53f</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -2600,7 +2600,8 @@ time per element, and so does <code>xs = xs + v</code> when <code>xs</code> is a
 copies the slice every time.</p>
 <p><code>ensure_cap(n)</code> makes room for <code>n</code> elements in all (not <code>n</code> more), so appends up to that length do not move the elements
 again. The length and the elements stay as they were. A slice that shares its buffer gets its own copy, as the first
-append would give it. <code>Array</code> has the same <code>ensure_cap(n)</code> and <code>cap()</code>:</p>
+append would give it. <code>Array</code> has the same <code>ensure_cap(n)</code> and <code>cap()</code>, and <code>ensure_unused_cap(n)</code> makes room for
+<code>n</code> more:</p>
 <pre><code class="language-cy">var merged []int = {}
 merged.ensure_cap(left.len() + right.len())
 </code></pre>

@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="../index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 1024-6eba2ea</span>
+    <span class="version">v0.5.17-dev 1026-461c53f</span>
     <nav aria-label="Site">
         <a href="../docs.html">Manual</a>
         <a href="../std/index.html" class="current">Modules</a>
@@ -764,13 +764,13 @@ test.assert(missing == none)
 </code></pre>
 <p><code>eq</code> on floats is exact: <code>test.eq(0.3, 0.1 + 0.2)</code> fails. Use <code>eq_near</code>, whose <code>eps</code> is an absolute difference, not a
 relative one.</p>
-<p><code>eq_near</code> passes when a value is <code>nan</code>, because no comparison with <code>nan</code> is true. Check a result that can be <code>nan</code>
-with <code>math.is_finite</code> first.</p>
+<p><code>eq_near</code> fails when a value is <code>nan</code>, even for two <code>nan</code>s, as Python's <code>math.isclose</code> does. An infinity is near
+the same infinity only. Check that a result is <code>nan</code> with <code>math.is_nan</code>.</p>
 <pre><code class="language-cy">use math
 use test
 
-test.eq_near(1.0, math.nan)     -- passes
-test.assert(!math.is_finite(math.nan))
+test.eq_near(math.inf, math.inf)
+test.assert(math.is_nan(0.0 / 0.0))
 </code></pre>
 <p>To check that a call fails, compare <code>unwrap_error()</code>. It panics when the call succeeds. A panic cannot be caught, so
 a call that is meant to panic cannot be tested in the same program.</p>

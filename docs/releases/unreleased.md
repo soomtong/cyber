@@ -95,6 +95,10 @@
   `ip.is_multicast()`. `net.Datagram`에 `truncated`(버퍼보다 길어 잘림)와 `multicast`(그룹으로 온 것)가 생겼다.
   Linux의 UDP 소켓은 이제 자신이 가입한 그룹의 데이터그램만 받는다. 전에는 같은 컴퓨터의 다른 소켓이 가입한 그룹의 것도 받았다.
 - `net.listen`과 `listen_unix`의 대기 줄이 128에서 4096으로 늘었다(시스템의 한도가 더 낮으면 그 값이다).
+- `net.resolve(host, {zone: true})`는 link-local IPv6 주소의 zone을 `Datagram.host`와 같은 꼴(`fe80::1%en0`)로 남긴다.
+- 새 표준 모듈 `coap`(RFC 7252): `coap.get(url, opts)!`, `coap.request(method, url, opts)!`와 소켓 하나를 다시 쓰는
+  `coap.connect(url)!`. 답이 없으면 다시 보내고, 블록으로 오는 큰 응답(RFC 7959 Block2)을 모은다. `res.status`는 4.04를
+  404로 준다. 암호화(`coaps`)와 서버는 아직 없다(`docs/decisions/project_coap.md`).
 - 새 표준 모듈 `cbor`(RFC 8949): `cbor.encode(x)!`, `cbor.decode(T, data)!`, `cbor.parse(data)!`가 `json`과 같은 규칙으로
   값을 옮긴다. `[]byte`는 바이트열로 싣고, 맵의 키는 정수일 수 있다(`v[2]`, `Map[int, T]`). 태그는 번호와 값으로 준다.
   `{deterministic: true}`는 키를 정렬한다. 읽기는 엄격하다: 뒤에 남은 바이트, 겹친 키, 256단계보다 깊은 값은

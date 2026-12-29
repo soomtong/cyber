@@ -1563,6 +1563,7 @@ fn test_modules(run: *Runner) void {
     run.case("modules/time_error_set_typo_error.cy");
     run.case("modules/time.cy");
     run.case("modules/toon.cy");
+    run.case("modules/coap.cy");
     run.case("modules/cbor.cy");
     run.case("modules/cbor_rfc.cy");
     run.case("modules/encoding.cy");
@@ -1610,6 +1611,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/net_thread_panic.cy");
             run.case("modules/net_stop_blocked.cy");
             run.case("modules/net_fiber.cy");
+            run.case("modules/coap_client.cy");
             run.case("modules/fiber_offload.cy");
             run.case("concurrency/future_outcome.cy");
             run.case("concurrency/future_resolver_void.cy");

@@ -8852,6 +8852,7 @@ fn (&Box[]) dup() -> T:
   * [CSV.](#csv)
   * [Binary data.](#binary-data)
   * [CBOR.](#cbor)
+  * [CoAP.](#coap)
   * [Compression.](#compression)
   * [Regular expressions.](#regular-expressions)
   * [Parsing expression grammars.](#parsing-expression-grammars)
@@ -10426,6 +10427,52 @@ try:
     _ = cbor.parse({0x82, 0x01, 0x61, 0xff}, &&diag)!
 else |err|:
     print('%{err} at %{diag.pos}: %{diag.msg}')    --> error.Unicode at 2: The string is not valid UTF-8.
+```
+
+### CoAP.
+The `coap` module asks small devices for data, as `http` asks web servers. CoAP (RFC 7252) is like HTTP in small UDP messages (Python's `aiocoap`, C's `libcoap`):
+```cy
+use coap
+use time
+
+fn read_sensor() -> !str:
+    res := coap.get('coap://192.168.1.20/sensors/temp', {timeout: time.seconds(10)})!
+    if !res.ok():
+        return error.Failed
+    return res.text()
+```
+- `res.status` is written as in HTTP: 205 for 2.05 (Content), 404 for 4.04. A response with any status is a `Response`. An error means that no response came, or one that cannot be used.
+- `res.payload` is the data as bytes, `res.text()!` reads it as text and `res.cbor(T)!` as CBOR. `res.content_format()` tells the format, and `res.option(coap.ETag)` gives another option.
+- `coap.request(method, url, opts)` sends another method, with `opts.payload` of up to 1024 bytes and its `content_format`. The methods are `'GET'`, `'POST'`, `'PUT'`, `'DELETE'`, `'FETCH'`, `'PATCH'` and `'IPATCH'`.
+
+A `Client` sends more than one request to a server from one socket, which saves looking up the host each time:
+```cy
+use cbor
+use coap
+
+type Reading:
+    name str
+    temp float
+
+fn update(host str) -> !Reading:
+    cl := coap.connect('coap://' + host)!
+    _ = cl.request('PUT', '/led', {payload: 'on'.to_bytes(), content_format: coap.TextPlain})!
+    return cl.get('/reading', {accept: coap.Cbor})!.cbor(Reading)
+```
+- A request that gets no answer is sent again after 2 to 3 seconds, and then after twice as long each time, up to 4 times. `ack_timeout` and `max_retransmit` change that. `error.TimedOut` comes after `timeout`, which is 93 seconds when it is not given, or when the last wait ends. UDP does not tell that nobody listens on a port, so that is `error.TimedOut` too. With `confirmable: false` the request is sent once.
+- `error.Reset` means that the server rejected the message.
+- A large response comes in blocks (RFC 7959), and `get` joins them. More than `max_payload` bytes (1 MiB) are `error.TooLarge`. Blocks that do not fit together, as when the resource changes meanwhile, are `error.BadResponse`: ask again.
+- A name uses the first of its addresses. Give an address in the URL to choose another one. A link-local IPv6 address has its network interface after `%25`: `coap://[fe80::1%25en0]/temp`.
+- The messages are not encrypted, and anyone in the network can answer in the name of the server. Use CoAP in a network that you trust. `coaps` and multicast addresses are `error.Unsupported`.
+
+`coap.Message` with `encode()` and `coap.decode(data)` are the messages alone, for a program with its own socket:
+```cy
+use coap
+
+m := coap.Message{code: 1, id: 7, options: {{number: coap.UriPath, value: 'temp'.to_bytes()}}}
+data := m.encode()!
+print(data.len())                                              --> 9
+print(str(coap.decode(data)!.option(coap.UriPath).?))          --> temp
 ```
 
 ### Compression.

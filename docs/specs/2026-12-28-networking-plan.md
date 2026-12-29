@@ -1,6 +1,6 @@
 # 네트워크 계획: HTTP/1.1 서버, CoAP, CBOR
 
-작성일 2026-12-28. 상태: 결정됨(8절), 구현 중. 0단계는 끝났다(2026-12-29). 1단계 `serve`도 끝났다(2026-12-29, `docs/decisions/project_http_server.md`). 2단계 `serve_parallel`과 3단계 `net` UDP도 끝났다(3단계는 Windows 실행 확인이 남음). 4단계 CBOR도 끝났다(`docs/decisions/project_cbor.md`). 다음은 5단계 CoAP 코덱 · 클라이언트다.
+작성일 2026-12-28. 상태: 결정됨(8절), 구현 중. 0단계는 끝났다(2026-12-29). 1단계 `serve`도 끝났다(2026-12-29, `docs/decisions/project_http_server.md`). 2단계 `serve_parallel`과 3단계 `net` UDP도 끝났다(3단계는 Windows 실행 확인이 남음). 4단계 CBOR도 끝났다(`docs/decisions/project_cbor.md`). 5단계 CoAP 코덱 · 클라이언트도 끝났다(`docs/decisions/project_coap.md`). 다음은 6단계 CoAP 서버다.
 
 ## 1. 목표와 정해진 것
 
@@ -166,9 +166,9 @@ coap.serve(&sock, handle, {})!
 | 2. HTTP `serve_parallel`(끝남, 2026-12-29) | 요청마다 `spawn`, panic을 500으로, 동시 요청 한도 | 1 |
 | 3. `net` UDP(끝남, 2026-12-29, Windows 실행 확인 남음) | 4절의 나머지 | 없음 |
 | 4. CBOR(끝남, 2026-12-29) | 6절의 `cbor` 모듈 | 없음 |
-| 5. CoAP 코덱 · 클라이언트 | 코덱, 재전송, `get` · `request` · `Client`, CBOR payload 도우미 | 4 |
+| 5. CoAP 코덱 · 클라이언트(끝남, 2026-12-29, Block2 받기 포함) | 코덱, 재전송, `get` · `request` · `Client`, CBOR payload 도우미 | 4 |
 | 6. CoAP 서버 | 중복 제거, 따로 보내는 응답, 멀티캐스트, `/.well-known/core`(RFC 6690) | 3, 5 |
-| 7. CoAP 확장 | Observe(RFC 7641), Block1 · Block2(RFC 7959) | 6 |
+| 7. CoAP 확장 | Observe(RFC 7641), Block1과 서버의 Block2(RFC 7959) | 6 |
 | 8. 묶는 예제 | CoAP 센서 값(CBOR)을 모아 HTTP(JSON)로 내는 게이트웨이. `serve`의 공유 상태를 보여 준다 | 2, 6 |
 
 표의 순서대로 한다. HTTP(0 → 1 → 2)를 마친 뒤 CoAP와 CBOR(3 → 4 → 5 → 6 → 7)로 가고, 8단계에서 둘을

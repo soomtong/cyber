@@ -105,7 +105,8 @@ fn connect(host str, port int, opts ConnectOptions) -> os.Error!Conn:
 
 --| Returns the IPv4 and IPv6 addresses of `host` as text: `'93.184.215.14'`,
 --| `'2606:2800:21f:cb07:6820:80da:af6b:8b2c'`. When `host` is an address, it is returned in its shortest form.
---| `parse_ip` reads the results: a link-local IPv6 address comes without its zone (`%eth0`).
+--| `parse_ip` reads the results: a link-local IPv6 address comes without its zone (`%eth0`), unless `opts.zone` asks
+--| for it.
 fn resolve(host str) -> os.Error![]str:
     return resolve(host, {})
 
@@ -119,6 +120,8 @@ fn resolve(host str, opts ResolveOptions) -> os.Error![]str:
         if opts.family |f|:
             if is_ipv4(text) != (f == .ipv4):
                 continue
+        if opts.zone:
+            text = a.host()
         if !res.contains(text):
             res += text
     if res.len() == 0:
@@ -133,6 +136,8 @@ type Family enum:
 type ResolveOptions:
     --| Only the addresses of this version. `none` gives both.
     family ?Family = none
+    --| Keeps the zone of a link-local IPv6 address, written as in `Datagram.host`: `fe80::1%en0`.
+    zone   bool = false
 
 --| Listens for connections on `port` of `host`. Use `'127.0.0.1'` for this computer alone, and `'0.0.0.0'` or `'::'`
 --| for every network. Port 0 picks a free port, which `port()` tells.

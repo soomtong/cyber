@@ -86,9 +86,9 @@ fn join_any(sock &net.UdpSocket) -> !void:
     t.eq(error.Unreachable, sock.leave_group('224.0.0.1').unwrap_error())
 any4 := bind('0.0.0.0', 0, false)!
 join_any(&any4)!
+t.eq(error.NotFound, any4.join_group('224.0.0.1', '99999').unwrap_error())
+t.eq(error.NotFound, any4.set_multicast({iface: '99999'}).unwrap_error())
 if meta.system() != .windows:
-    t.eq(error.NotFound, any4.join_group('224.0.0.1', '99999').unwrap_error())
-    t.eq(error.NotFound, any4.set_multicast({iface: '99999'}).unwrap_error())
     t.eq(error.NotFound, z.join_group('ff02::1%no-such-if0').unwrap_error())
 t.eq(error.InvalidArgument, z.join_group('ff02::1%' + Lo, Lo).unwrap_error())
 t.eq(error.InvalidArgument, z.join_group('ff02::1%').unwrap_error())

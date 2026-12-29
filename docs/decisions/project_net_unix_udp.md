@@ -54,6 +54,8 @@ statsd, 장치 탐색처럼 한 번 보내고 받는 일에 쓴다.
 - 가입은 `MCAST_JOIN_GROUP` · `MCAST_LEAVE_GROUP`(`group_req`)으로 한다. 세 플랫폼과 IPv4 · IPv6이 같은 꼴이고 인터페이스를 번호로 받는다.
   `IP_ADD_MEMBERSHIP`은 플랫폼마다 구조체가 다르다. macOS의 `group_req`는 4바이트로 묶여 주소가 4번째 바이트에서 시작한다.
   macOS는 이 호출에서 인터페이스를 고르지 않아(번호 0은 `EADDRNOTAVAIL`), 인터페이스가 없으면 `IP_ADD_MEMBERSHIP` · `IPV6_JOIN_GROUP`을 쓴다.
+- Windows의 오류를 맞췄다(실제 PC에서 확인, 2026-12-29). 이미 든 그룹의 `WSAEINVAL`은 `AddressInUse`로 바꾸고, 없는 인터페이스는
+  `iphlpapi.dll`의 `if_indextoname`으로 먼저 봐 `NotFound`로 준다. 기다리는 중에 닫힌 소켓의 `WSAENOTSOCK`은 `InvalidArgument`다.
 - 인터페이스는 이름이나 번호(글자)로 받는다. Python은 IPv4에서 인터페이스의 주소를 받지만, 주소 없는 인터페이스를 가리킬 수 없고 IPv6과
   달라 따르지 않았다. Windows는 zone과 같이 번호만 받는다.
 - `recv_from`은 `recvmsg`(Windows는 `WSARecvMsg`)로 읽는다. 잘렸는지와 목적지(`IP_PKTINFO` · `IPV6_PKTINFO`)를 함께 안다. CoAP 서버가

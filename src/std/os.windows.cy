@@ -56,7 +56,7 @@ fn from_win32_error(code int) -> os.Error:
         case core.ERROR_NOT_SUPPORTED, core.ERROR_CALL_NOT_IMPLEMENTED => error.Unsupported
         case core.WSAEINTR => error.Interrupted
         case core.WSAEACCES => error.PermissionDenied
-        case core.WSAEINVAL => error.InvalidArgument
+        case core.WSAEINVAL, core.WSAENOTSOCK => error.InvalidArgument
         case core.WSAEMFILE => error.TooManyOpenFiles
         case core.WSAEWOULDBLOCK => error.WouldBlock
         case core.WSAEADDRINUSE => error.AddressInUse

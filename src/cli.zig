@@ -73,7 +73,6 @@ const named_std_mods = [_]StdEntry{
     .{ "csv", .{ .bind_fn = C.mod_bind_csv } },
     .{ "binary", .{ .bind_fn = C.mod_bind_binary } },
     .{ "cbor", .{ .bind_fn = C.mod_bind_cbor } },
-    .{ "coap", .{ .bind_fn = C.mod_bind_coap } },
     .{ "compress", .{ .bind_fn = C.mod_bind_compress } },
     .{ "toml", .{ .bind_fn = C.mod_bind_toml } },
     .{ "libc", .{ .src = @embedFile("std/libc.cy") } },
@@ -81,6 +80,7 @@ const named_std_mods = [_]StdEntry{
     .{ "net", .{ .src = @embedFile("std/net.cy") } },
     .{ "http", .{ .src = http_mod.Src, .bind_fn = &http_mod.bind } },
     .{ "http_server", .{ .src = @embedFile("std/http_server.cy") } },
+    .{ "coap", .{ .src = @embedFile("std/coap.cy") } },
     .{ "cli", .{ .src = Src, .bind_fn = &bind } },
 };
 
@@ -100,6 +100,7 @@ const platform_std_mods: []const StdEntry = switch (builtin.target.os.tag) {
         .{ "windows/windows.cy", .{ .src = @embedFile("std/windows/windows.cy") } },
         .{ "windows/kernel32.cy", .{ .src = @embedFile("std/windows/kernel32.cy") } },
         .{ "windows/ws2_32.cy", .{ .src = @embedFile("std/windows/ws2_32.cy") } },
+        .{ "windows/iphlpapi.cy", .{ .src = @embedFile("std/windows/iphlpapi.cy") } },
     },
     else => &.{},
 };

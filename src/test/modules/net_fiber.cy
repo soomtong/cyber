@@ -136,4 +136,22 @@ t.eq(3, (spawn echo_spawned()).await()!)
 -- (128), past which macOS resets a connection.
 t.eq(100, echo(100)!)
 
+-- A socket that closes while a fiber waits on it ends the wait, with the same error on every platform.
+fn wait_datagram(sock &net.UdpSocket, got ^ArrayStore[str]) -> !void:
+    buf := [8]byte(0)
+    got << '%{sock.recv_from(buf[..]).unwrap_error()}'
+
+fn close_soon(sock &net.UdpSocket) -> !void:
+    time.sleep(time.millis(30))
+    sock.close()
+
+fn closed_wait() -> !void:
+    sock := net.udp_bind('127.0.0.1', 0)!
+    got := ^ArrayStore[str]{}
+    scope |s|:
+        s.start(wait_datagram, {&sock, got})
+        s.start(close_soon, {&sock})
+    t.eq('error.InvalidArgument', got[0])
+closed_wait()!
+
 --cytest: pass

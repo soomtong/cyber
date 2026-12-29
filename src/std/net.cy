@@ -18,6 +18,9 @@ use sys 'libc.linux.cy'
 use ws 'windows/ws2_32.cy'
 
 #[cond=meta.system() == .windows]
+use iph 'windows/iphlpapi.cy'
+
+#[cond=meta.system() == .windows]
 use kernel32 'windows/kernel32.cy'
 
 #[cond=meta.system() == .windows]
@@ -634,7 +637,11 @@ fn (&UdpSocket) leave_group(group str, iface str) -> os.Error!void:
         for 0..a.bytes.len() |i|:
             req[8 + i] = a.bytes[i]
         opt := if (join) ws.MCAST_JOIN_GROUP else ws.MCAST_LEAVE_GROUP
-        self.set_option(int(if (ip6) ws.IPPROTO_IPV6 else ws.IPPROTO_IP), int(opt), *req[0], 136)!
+        self.set_option(int(if (ip6) ws.IPPROTO_IPV6 else ws.IPPROTO_IP), int(opt), *req[0], 136) !else |err|:
+            -- `WSAEINVAL`: the arguments were checked above, so the socket is in the group already.
+            if join and err == error.InvalidArgument:
+                return error.AddressInUse
+            return err
     #else meta.system() == .macos or meta.system() == .linux:
         #if meta.system() == .macos:
             -- `MCAST_JOIN_GROUP` of macOS does not pick an interface. The older options do: they take the address (at 4
@@ -715,6 +722,10 @@ fn (&UdpSocket) set_multicast(opts MulticastOptions) -> os.Error!void:
         #if meta.system() == .macos or meta.system() == .linux:
             found := [16]byte(0)
             if lc.if_indextoname(r32(n), *found[0]) == none:
+                return error.NotFound
+        #else meta.system() == .windows:
+            found := [iph.NameSize]byte(0)
+            if iph.if_indextoname(r32(n), *found[0]) == none:
                 return error.NotFound
         return r32(n)
     if iface.contains('\x00'):

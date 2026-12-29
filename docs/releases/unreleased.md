@@ -90,6 +90,11 @@
 - `NoCopy` 값을 fiber로 옮길 수 있다: `fiber serve(move conn)`, `s.start(serve, {move conn})`. 전에는 'Cannot copy
   `Conn`: the type implements `NoCopy`.'라서 `^Conn`으로 감싸야 했다.
 
+- `net`의 UDP가 멀티캐스트를 한다: `sock.join_group(group[, iface])`, `leave_group`, 보내는 인터페이스 · hop 수 · loopback을 정하는
+  `sock.set_multicast({...})`, 여러 소켓이 포트를 나누는 `net.udp_bind(host, port, {reuse_port: true})`, 주소가 그룹인지 보는
+  `ip.is_multicast()`. `net.Datagram`에 `truncated`(버퍼보다 길어 잘림)와 `multicast`(그룹으로 온 것)가 생겼다.
+  Linux의 UDP 소켓은 이제 자신이 가입한 그룹의 데이터그램만 받는다. 전에는 같은 컴퓨터의 다른 소켓이 가입한 그룹의 것도 받았다.
+- `net.listen`과 `listen_unix`의 대기 줄이 128에서 4096으로 늘었다(시스템의 한도가 더 낮으면 그 값이다).
 - 새 표준 모듈 `http_server`: `http_server.serve(listener, handler, opts)!`가 HTTP/1.1 요청에 답한다. 연결마다 fiber 하나를
   쓰고, 핸들러는 `fn(&Request) -> !Response` 함수나 상태를 캡처한 클로저다. 크기 · 시간 · 연결 수의 한도가 처음부터 켜져
   있고, 신호나 future로 멈추면 진행 중인 요청을 마치고 돌아온다. chunked 요청 본문, 스트리밍 응답, 라우터는 아직 없다.

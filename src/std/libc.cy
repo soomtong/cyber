@@ -177,6 +177,7 @@ const EFAULT = c_int(14)
 const EBUSY  = c_int(16)
 const EEXIST = c_int(17)
 const EXDEV  = c_int(18)
+const ENODEV = c_int(19)
 const ENOTDIR = c_int(20)
 const EISDIR = c_int(21)
 const EINVAL = c_int(22)
@@ -267,6 +268,14 @@ fn sendto(fd c_int, buf Ptr[void], len size_t, flags c_int, addr Ptr[void], addr
 #[extern]
 fn recvfrom(fd c_int, buf Ptr[void], len size_t, flags c_int, addr Ptr[void], addrlen Ptr[socklen_t]) -> ssize_t
 
+type iovec cstruct:
+    base Ptr[void]
+    len  size_t
+
+-- `msg` is the `msghdr` of `libc.linux.cy` or `libc.macos.cy`.
+#[extern]
+fn recvmsg(fd c_int, msg Ptr[void], flags c_int) -> ssize_t
+
 #[extern]
 fn setsockopt(fd c_int, level c_int, name c_int, val Ptr[void], len socklen_t) -> c_int
 
@@ -287,6 +296,9 @@ fn poll(fds Ptr[pollfd], n nfds_t, timeout c_int) -> c_int
 
 #[extern]
 fn inet_ntop(af c_int, src Ptr[void], dst Ptr[byte], size socklen_t) -> Ptr[byte]
+
+#[extern]
+fn if_nametoindex(name Ptr[byte]) -> r32
 
 #[extern]
 fn if_indextoname(index r32, name Ptr[byte]) -> Ptr[byte]

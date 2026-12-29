@@ -48,3 +48,20 @@ statsd, 장치 탐색처럼 한 번 보내고 받는 일에 쓴다.
   - 재현은 `/private/tmp/claude-501/s/311177575853/scratchpad/w2.cy`다(`net_unix_udp.cy`의 앞 24줄).
 - 풀림(2026-12-07): `net`의 대기를 `WSAPoll`로 끊은 뒤 같은 재현이 0/60이다(HEAD 11/60). `project_net_stop_waits.md`에
   적었다.
+
+## 멀티캐스트와 목적지 (2026-12-29, 네트워크 계획 3단계)
+
+- 가입은 `MCAST_JOIN_GROUP` · `MCAST_LEAVE_GROUP`(`group_req`)으로 한다. 세 플랫폼과 IPv4 · IPv6이 같은 꼴이고 인터페이스를 번호로 받는다.
+  `IP_ADD_MEMBERSHIP`은 플랫폼마다 구조체가 다르다. macOS의 `group_req`는 4바이트로 묶여 주소가 4번째 바이트에서 시작한다.
+  macOS는 이 호출에서 인터페이스를 고르지 않아(번호 0은 `EADDRNOTAVAIL`), 인터페이스가 없으면 `IP_ADD_MEMBERSHIP` · `IPV6_JOIN_GROUP`을 쓴다.
+- 인터페이스는 이름이나 번호(글자)로 받는다. Python은 IPv4에서 인터페이스의 주소를 받지만, 주소 없는 인터페이스를 가리킬 수 없고 IPv6과
+  달라 따르지 않았다. Windows는 zone과 같이 번호만 받는다.
+- `recv_from`은 `recvmsg`(Windows는 `WSARecvMsg`)로 읽는다. 잘렸는지와 목적지(`IP_PKTINFO` · `IPV6_PKTINFO`)를 함께 안다. CoAP 서버가
+  멀티캐스트 요청에 RST를 보내지 않으려면 목적지를 알아야 한다(RFC 7252 8.1). 목적지 주소 자체는 아직 주지 않는다.
+- `reuse_port`는 Linux에서 `SO_REUSEADDR`만 켠다(Go와 같다). `SO_REUSEPORT`는 이 컴퓨터로 온 데이터그램을 소켓에 나누어 준다. macOS는 둘 다
+  필요하다.
+- Linux는 `IP_MULTICAST_ALL` · `IPV6_MULTICAST_ALL`을 끈다. 켜진 채(기본)면 같은 컴퓨터의 다른 소켓이 가입한 그룹의 데이터그램도 받는다.
+- Apple silicon에서 도는 amd64 컨테이너는 `MCAST_JOIN_GROUP`을 지원하지 않는다('Protocol not available'). 시험은 arm64 컨테이너나
+  실제 Linux에서 한다.
+- 보내는 설정은 `set_multicast` 하나로 셋을 함께 정한다. 유니캐스트 TTL은 쓸 곳이 없어 두지 않았다.
+- 상수와 구조체 배치는 각 플랫폼의 C 헤더로 컴파일해 확인했다.

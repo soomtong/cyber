@@ -199,7 +199,7 @@
 - [compress](project_compress.md) — `compress` 모듈: gzip · zlib · deflate 양방향, zstd · xz 풀기, 매직 바이트로 찾기
 - [signal](project_signal.md) — `os.trap`: 신호를 적어 두고 `try_wait` · `wait`로 받는다, `os.pid` · `send_signal`
 - [future_timeout](project_future_timeout.md) — `time.await_timeout`(시간 제한 `await`, `error.TimedOut`)와 `Future.await_all`
-- [net_unix_udp](project_net_unix_udp.md) — `net.connect_unix` · `listen_unix`(파일은 남김), `net.udp_bind` · `send_to` · `recv_from`
+- [net_unix_udp](project_net_unix_udp.md) — `net.connect_unix` · `listen_unix`(파일은 남김), `net.udp_bind` · `send_to` · `recv_from`, 멀티캐스트(`join_group` · `set_multicast` · `reuse_port`)와 `recvmsg`
 - [net_stop_waits](project_net_stop_waits.md) — `net`의 대기를 100 ms씩 끊어, 막힌 spawn 스레드가 프로그램 끝 · interrupt에 멈춤
 - [http_download](project_http_download.md) — `http.download`: 2xx 본문을 `.part`를 거쳐 파일로, `io.Reader` 스트리밍은 미룸
 - [io_blocking_model](project_io_blocking_model.md) — 동기 꼴 함수 하나, 동시성은 부르는 쪽이, `try_` · `Duration` 이름 규칙, `Duration`을 core로

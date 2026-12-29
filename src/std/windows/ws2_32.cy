@@ -30,6 +30,22 @@ const SO_ERROR = i32(0x1007)
 const SO_BROADCAST = i32(0x20)
 const IPPROTO_IPV6 = i32(41)
 const IPV6_V6ONLY = i32(27)
+const SO_REUSEADDR = i32(4)
+const IPPROTO_IP = i32(0)
+const IP_PKTINFO = i32(19)
+const IP_MULTICAST_IF = i32(9)
+const IP_MULTICAST_TTL = i32(10)
+const IP_MULTICAST_LOOP = i32(11)
+const IPV6_PKTINFO = i32(19)
+const IPV6_MULTICAST_IF = i32(9)
+const IPV6_MULTICAST_HOPS = i32(10)
+const IPV6_MULTICAST_LOOP = i32(11)
+const MCAST_JOIN_GROUP = i32(41)
+const MCAST_LEAVE_GROUP = i32(42)
+const SOMAXCONN = i32(0x7fffffff)
+const MSG_TRUNC = DWORD(0x100)
+-- `_WSAIORW(IOC_WS2, 6)`.
+const SIO_GET_EXTENSION_FUNCTION_POINTER = DWORD(0xc8000006)
 const SO_RCVTIMEO = i32(0x1006)
 const SO_SNDTIMEO = i32(0x1005)
 -- `_IOW('f', 126, u_long)`, a negative `long`.
@@ -60,6 +76,24 @@ type WSAPOLLFD cstruct:
     events  i16
     revents i16
     _pad    i32
+
+type WSABUF cstruct:
+    len r32
+    buf Ptr[void]
+
+type WSAMSG cstruct:
+    name         Ptr[void]
+    namelen      i32
+    buffers      Ptr[WSABUF]
+    buffer_count DWORD
+    control      WSABUF
+    flags        DWORD
+
+-- `WSARecvMsg` is in no library. `WSAIoctl` gives its address for a socket.
+type RecvMsgFn = #[extern] fn(s SOCKET, msg Ptr[WSAMSG], received Ptr[DWORD], overlapped Ptr[void], completion Ptr[void]) -> i32
+
+#[extern]
+fn WSAIoctl(s SOCKET, code DWORD, input Ptr[void], input_len DWORD, output Ptr[void], output_len DWORD, returned Ptr[DWORD], overlapped Ptr[void], completion Ptr[void]) -> i32
 
 #[extern]
 fn WSAStartup(version r16, data Ptr[void]) -> i32

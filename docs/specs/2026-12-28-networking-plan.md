@@ -1,6 +1,6 @@
 # 네트워크 계획: HTTP/1.1 서버, CoAP, CBOR
 
-작성일 2026-12-28. 상태: 결정됨(8절), 구현 중. 0단계는 끝났다(2026-12-29). 1단계 `serve`도 끝났다(2026-12-29, `docs/decisions/project_http_server.md`). 2단계 `serve_parallel`도 끝났다. 다음은 3단계다.
+작성일 2026-12-28. 상태: 결정됨(8절), 구현 중. 0단계는 끝났다(2026-12-29). 1단계 `serve`도 끝났다(2026-12-29, `docs/decisions/project_http_server.md`). 2단계 `serve_parallel`과 3단계 `net` UDP도 끝났다(3단계는 Windows 실행 확인이 남음). 다음은 4단계 CBOR다.
 
 ## 1. 목표와 정해진 것
 
@@ -94,12 +94,12 @@ http_server.serve_parallel(l, resize_image, {})!
 
 - (됨, 2026-12-29, `os._socket_guard`) `net.Conn` · `Listener` · `UdpSocket`에 `_fd_guard`를 단다. `@send`는 `_fd_guard_for`를 쓴다. Windows의 `SOCKET`은
   `closesocket`으로 닫아야 하므로 guard에 종류가 필요하다.
-- `udp_bind(host, port, opts)`: 포트 공유 옵션을 둔다.
-- `sock.join_group(group, iface)` · `leave_group`. 보낼 인터페이스 · TTL(hop limit) · loopback 설정을 둔다.
-- `Datagram`에 `truncated`와 받은 목적지가 멀티캐스트인지를 더한다. CoAP 서버는 멀티캐스트 요청에 RST를 보내면 안
+- (됨, 2026-12-29) `udp_bind(host, port, opts)`: 포트 공유 옵션을 둔다.
+- (됨, 2026-12-29, 보내는 설정은 `set_multicast`) `sock.join_group(group, iface)` · `leave_group`. 보낼 인터페이스 · TTL(hop limit) · loopback 설정을 둔다.
+- (됨, 2026-12-29) `Datagram`에 `truncated`와 받은 목적지가 멀티캐스트인지를 더한다. CoAP 서버는 멀티캐스트 요청에 RST를 보내면 안
   되므로(RFC 7252 8.1) 목적지를 알아야 한다. `recvmsg` · `WSARecvMsg`로 바꾸는 일이다.
 - (됨, 2026-12-29) `Datagram.host`에 zone을 붙인다. `is_name`이 `fe80::1%en0`을 이름으로 보아 fiber에서 작업자로 넘기는 것도 고친다.
-- `listen`의 backlog 128을 키운다.
+- (됨, 2026-12-29) `listen`의 backlog 128을 키운다.
 
 ## 5. CoAP 설계
 
@@ -164,7 +164,7 @@ coap.serve(&sock, handle, {})!
 | 0. 기반(끝남, 2026-12-29) | 소켓의 `_fd_guard`(2절 4번), panic을 값으로 받는 `Future` API, `Scope.start`의 `NoCopy` `move`, 문서 셋 정정 | 없음 |
 | 1. HTTP `serve`(끝남, 2026-12-29) | 파서, 연결 층, 한도, 종료, fiber 모델 | 0 |
 | 2. HTTP `serve_parallel`(끝남, 2026-12-29) | 요청마다 `spawn`, panic을 500으로, 동시 요청 한도 | 1 |
-| 3. `net` UDP | 4절의 나머지 | 없음 |
+| 3. `net` UDP(끝남, 2026-12-29, Windows 실행 확인 남음) | 4절의 나머지 | 없음 |
 | 4. CBOR | 6절의 `cbor` 모듈 | 없음 |
 | 5. CoAP 코덱 · 클라이언트 | 코덱, 재전송, `get` · `request` · `Client`, CBOR payload 도우미 | 4 |
 | 6. CoAP 서버 | 중복 제거, 따로 보내는 응답, 멀티캐스트, `/.well-known/core`(RFC 6690) | 3, 5 |

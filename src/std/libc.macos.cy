@@ -136,6 +136,38 @@ const SO_REUSEADDR = c_int(0x4)
 const SO_BROADCAST = c_int(0x20)
 const IPPROTO_IPV6 = c_int(41)
 const IPV6_V6ONLY = c_int(27)
+const SO_REUSEPORT = c_int(0x200)
+const IPPROTO_IP = c_int(0)
+const IP_PKTINFO = c_int(26)
+const IP_MULTICAST_IF = c_int(9)
+const IP_MULTICAST_TTL = c_int(10)
+const IP_MULTICAST_LOOP = c_int(11)
+const IPV6_PKTINFO = c_int(46)
+const IPV6_RECVPKTINFO = c_int(61)
+const IPV6_MULTICAST_IF = c_int(9)
+const IPV6_MULTICAST_HOPS = c_int(10)
+const IPV6_MULTICAST_LOOP = c_int(11)
+const IP_ADD_MEMBERSHIP = c_int(12)
+const IP_DROP_MEMBERSHIP = c_int(13)
+const IPV6_JOIN_GROUP = c_int(12)
+const IPV6_LEAVE_GROUP = c_int(13)
+const MCAST_JOIN_GROUP = c_int(80)
+const MCAST_LEAVE_GROUP = c_int(81)
+const MSG_TRUNC = c_int(0x10)
+-- The bytes before the data of a `cmsghdr`, the alignment of the next one, and where the group starts in a `group_req`,
+-- which is packed to 4 bytes here.
+const CMSG_HEAD = 12
+const CMSG_ALIGN = 4
+const GROUP_REQ_ADDR = 4
+
+type msghdr cstruct:
+    name       Ptr[void]
+    namelen    r32
+    iov        Ptr[void]
+    iovlen     c_int
+    control    Ptr[void]
+    controllen r32
+    flags      c_int
 const SO_SNDBUF = c_int(0x1001)
 const ENOTSOCK = c_int(38)
 const EMSGSIZE = c_int(40)

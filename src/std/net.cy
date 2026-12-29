@@ -7,6 +7,13 @@ use time
 #[cond=meta.system() != .windows]
 use lc 'libc'
 
+-- The numbers and layouts that differ between the two, by one name.
+#[cond=meta.system() == .macos]
+use sys 'libc.macos.cy'
+
+#[cond=meta.system() == .linux]
+use sys 'libc.linux.cy'
+
 #[cond=meta.system() == .windows]
 use ws 'windows/ws2_32.cy'
 
@@ -216,7 +223,7 @@ fn listen_unix(path str) -> os.Error!Listener:
     addr := unix_addr(path)!
     #if meta.system() == .windows:
         s := win_socket(int(ws.AF_UNIX), ws.SOCK_STREAM, 0)!
-        if ws.bind(s, as *addr[0], i32(addr.len())) != 0 or ws.listen(s, 128) != 0:
+        if ws.bind(s, as *addr[0], i32(addr.len())) != 0 or ws.listen(s, ws.SOMAXCONN) != 0:
             code := ws.WSAGetLastError()
             _ = ws.closesocket(s)
             return os.from_win32_error(int(code))
@@ -228,7 +235,7 @@ fn listen_unix(path str) -> os.Error!Listener:
             err := os.last_error()
             _ = lc.close(fd)
             return err
-        if lc.listen(fd, 128) != 0:
+        if lc.listen(fd, lc.c_int(Backlog)) != 0:
             err := os.last_error()
             _ = lc.close(fd)
             _ = os.remove_file(path)
@@ -269,13 +276,36 @@ type UdpSocket:
     -- The id of the cleanup that closes `sock` when the value is swept without `@deinit` (a panic, an interrupt or the
     -- end of the VM). 0 for none.
     -guard   int = 0
+    -- On Windows, the address of `WSARecvMsg` once `recv_from` asked for it.
+    -recv_msg int = 0
 
 --| A datagram that `recv_from` received: its `size` in the buffer and the address that sent it. A link-local IPv6
 --| address has its zone (`fe80::1%en0`, or `fe80::1%12` on Windows), so `send_to` can answer to `host`.
 type Datagram:
-    size int
-    host str
-    port int
+    size      int
+    host      str
+    port      int
+    --| Whether the datagram was longer than the buffer, which holds its first `size` bytes.
+    truncated bool = false
+    --| Whether it was sent to a multicast group. False for a broadcast. Some protocols answer such a request
+    --| differently or not at all (CoAP).
+    multicast bool = false
+
+--| The options of `udp_bind`.
+type UdpOptions:
+    --| Lets other sockets that ask for it too bind the same port. So several programs of one computer can be in the
+    --| same multicast group. Each of them gets a datagram to the group, and only one gets a datagram to the computer.
+    reuse_port bool = false
+
+--| How a socket sends to a multicast group (`UdpSocket.set_multicast`).
+type MulticastOptions:
+    --| The network interface to send from: its name (`en0`), or its number as text, the only way on Windows. With `''`
+    --| the system picks one.
+    iface    str = ''
+    --| How many routers may pass the datagram on, 0 to 255. With 1 it stays in the local network.
+    hops     int = 1
+    --| Whether the members on this computer get the datagram too. On Windows this counts on the socket that receives.
+    loopback bool = true
 
 --| Returns a UDP socket bound to `port` of `host`. Use `'127.0.0.1'` for this computer alone, and `'0.0.0.0'` or `'::'`
 --| for every network. Port 0 picks a free port, which `port()` tells. A socket that only sends and reads the answers is
@@ -283,6 +313,9 @@ type Datagram:
 --| is often `::1`, which a datagram to `127.0.0.1` does not reach. Broadcast is allowed. It is like Rust's
 --| `UdpSocket::bind` and Go's `net.ListenPacket`.
 fn udp_bind(host str, port int) -> os.Error!UdpSocket:
+    return udp_bind(host, port, {})!
+
+fn udp_bind(host str, port int, opts UdpOptions) -> os.Error!UdpSocket:
     check_port(port)!
     addrs := lookup(host, port, true, true)!
     var last os.Error = error.HostNotFound
@@ -295,12 +328,18 @@ fn udp_bind(host str, port int) -> os.Error!UdpSocket:
             var off i32 = 0
             if a.family == int(ws.AF_INET6):
                 _ = ws.setsockopt(s, ws.IPPROTO_IPV6, ws.IPV6_V6ONLY, as *off, 4)
+            var on i32 = 1
+            if opts.reuse_port:
+                _ = ws.setsockopt(s, ws.SOL_SOCKET, ws.SO_REUSEADDR, as *on, 4)
             if ws.bind(s, as *a.bytes[0], i32(a.bytes.len())) != 0:
                 last = os.from_win32_error(int(ws.WSAGetLastError()))
                 _ = ws.closesocket(s)
                 continue
-            var on i32 = 1
             _ = ws.setsockopt(s, ws.SOL_SOCKET, ws.SO_BROADCAST, as *on, 4)
+            -- `recv_from` learns the destination of a datagram.
+            if a.family == int(ws.AF_INET6):
+                _ = ws.setsockopt(s, ws.IPPROTO_IPV6, ws.IPV6_PKTINFO, as *on, 4)
+            _ = ws.setsockopt(s, ws.IPPROTO_IP, ws.IP_PKTINFO, as *on, 4)
             win_nonblocking(s)
             return new_udp(as[int] s, a.family)
         #else meta.system() == .macos or meta.system() == .linux:
@@ -315,19 +354,46 @@ fn udp_bind(host str, port int) -> os.Error!UdpSocket:
             #else:
                 if a.family == int(lc.linux.AF_INET6):
                     _ = lc.setsockopt(fd, lc.linux.IPPROTO_IPV6, lc.linux.IPV6_V6ONLY, as *off, 4)
+            var on lc.c_int = 1
+            if opts.reuse_port:
+                -- As Go does for a multicast socket. macOS needs both. On Linux `SO_REUSEPORT` would spread the
+                -- datagrams to this computer over the sockets, and a socket without it could not share the port.
+                #if meta.system() == .macos:
+                    _ = lc.setsockopt(fd, lc.macos.SOL_SOCKET, lc.macos.SO_REUSEADDR, as *on, 4)
+                    _ = lc.setsockopt(fd, lc.macos.SOL_SOCKET, lc.macos.SO_REUSEPORT, as *on, 4)
+                #else:
+                    -- For port 0 it comes after the bind: before it, Linux can pick a port that a socket shares.
+                    if port != 0:
+                        _ = lc.setsockopt(fd, lc.linux.SOL_SOCKET, lc.linux.SO_REUSEADDR, as *on, 4)
             if lc.bind(fd, as *a.bytes[0], lc.socklen_t(a.bytes.len())) != 0:
                 last = os.last_error()
                 _ = lc.close(fd)
                 continue
             -- Allows broadcast, as Go does. On macOS it also makes room for the largest datagram, which macOS otherwise
             -- limits to 9216 bytes.
-            var on lc.c_int = 1
             var room lc.c_int = 65535
             #if meta.system() == .macos:
                 _ = lc.setsockopt(fd, lc.macos.SOL_SOCKET, lc.macos.SO_BROADCAST, as *on, 4)
                 _ = lc.setsockopt(fd, lc.macos.SOL_SOCKET, lc.macos.SO_SNDBUF, as *room, 4)
             #else:
                 _ = lc.setsockopt(fd, lc.linux.SOL_SOCKET, lc.linux.SO_BROADCAST, as *on, 4)
+            -- `recv_from` learns the destination of a datagram.
+            #if meta.system() == .macos:
+                if a.family == int(lc.macos.AF_INET6):
+                    _ = lc.setsockopt(fd, lc.macos.IPPROTO_IPV6, lc.macos.IPV6_RECVPKTINFO, as *on, 4)
+                else:
+                    _ = lc.setsockopt(fd, lc.macos.IPPROTO_IP, lc.macos.IP_PKTINFO, as *on, 4)
+            #else:
+                if a.family == int(lc.linux.AF_INET6):
+                    _ = lc.setsockopt(fd, lc.linux.IPPROTO_IPV6, lc.linux.IPV6_RECVPKTINFO, as *on, 4)
+                else:
+                    _ = lc.setsockopt(fd, lc.linux.IPPROTO_IP, lc.linux.IP_PKTINFO, as *on, 4)
+                if opts.reuse_port and port == 0:
+                    _ = lc.setsockopt(fd, lc.linux.SOL_SOCKET, lc.linux.SO_REUSEADDR, as *on, 4)
+                -- Without this, Linux also gives a socket the datagrams to groups that only other sockets joined.
+                _ = lc.setsockopt(fd, lc.linux.IPPROTO_IP, lc.linux.IP_MULTICAST_ALL, as *off, 4)
+                if a.family == int(lc.linux.AF_INET6):
+                    _ = lc.setsockopt(fd, lc.linux.IPPROTO_IPV6, lc.linux.IPV6_MULTICAST_ALL, as *off, 4)
             nonblocking(int(fd))
             return new_udp(int(fd), a.family)
         #else:
@@ -397,20 +463,25 @@ fn (&UdpSocket) send_to(data [&const]byte, host str, port int) -> os.Error!void:
         return error.Unsupported
 
 --| Waits for one datagram, puts it into `buf` and returns its length and the address that sent it. A datagram
---| longer than `buf` is cut to fit, and a `buf` of 65535 bytes holds any datagram. When the time of `set_timeout` is
+--| longer than `buf` is cut to fit (`Datagram.truncated`), and a `buf` of 65535 bytes holds any datagram. When the time of `set_timeout` is
 --| up, it returns `error.TimedOut`.
 fn (&UdpSocket) recv_from(buf [&]byte) -> os.Error!Datagram:
     if self.sock == -1:
         return error.InvalidArgument
     from := [128]byte(0)
+    -- Room for the destination, the one thing that the socket asked for.
+    control := [128]byte(0)
     #if meta.system() == .windows:
+        recv := self.recv_msg_fn()!
         len := if (buf.length > 0x7fffffff) 0x7fffffff else buf.length
         end := deadline(self.timeout)
         while:
-            var from_len i32 = 128
-            n := ws.recvfrom(ws.SOCKET(self.sock), as buf.base, i32(len), 0, as *from[0], &from_len)
-            var got int = int(n)
-            if n == ws.SOCKET_ERROR:
+            data := ws.WSABUF{len: r32(len), buf: as buf.base}
+            msg := ws.WSAMSG{name: as *from[0], namelen: 128, buffers: &data, buffer_count: 1,
+                control: ws.WSABUF{len: 128, buf: as *control[0]}, flags: 0}
+            var got DWORD = 0
+            truncated := false
+            if recv(ws.SOCKET(self.sock), &msg, &got, none, none) == ws.SOCKET_ERROR:
                 code := int(ws.WSAGetLastError())
                 -- WSAECONNRESET: an earlier `send_to` reached a closed port. Not an error of this datagram.
                 if code == 10054:
@@ -421,15 +492,24 @@ fn (&UdpSocket) recv_from(buf [&]byte) -> os.Error!Datagram:
                 -- WSAEMSGSIZE: the datagram was longer than `buf`, which holds its start.
                 if code != 10040:
                     return os.from_win32_error(code)
-                got = len
-            return datagram(got, from, int(from_len))
+                got = DWORD(len)
+                truncated = true
+            d := datagram(int(got), from, int(msg.namelen))
+            d.truncated = truncated or (msg.flags && ws.MSG_TRUNC) != 0
+            d.multicast = to_multicast(control, int(msg.control.len))
+            return d
     #else meta.system() == .macos or meta.system() == .linux:
         end := deadline(self.timeout)
         while:
-            var from_len lc.socklen_t = 128
-            n := lc.recvfrom(lc.c_int(self.sock), as buf.base, lc.size_t(buf.length), dontwait(), as *from[0], &from_len)
+            data := lc.iovec{base: as buf.base, len: lc.size_t(buf.length)}
+            msg := sys.msghdr{name: as *from[0], namelen: 128, iov: as *data, iovlen: 1,
+                control: as *control[0], controllen: 128, flags: 0}
+            n := lc.recvmsg(lc.c_int(self.sock), as *msg, dontwait())
             if n >= 0:
-                return datagram(int(n), from, int(from_len))
+                d := datagram(int(n), from, int(msg.namelen))
+                d.truncated = (msg.flags && sys.MSG_TRUNC) != 0
+                d.multicast = to_multicast(control, int(msg.controllen))
+                return d
             code := lc.errno()
             if would_block(code):
                 wait_until(lc.c_int(self.sock), lc.POLLIN, end)!
@@ -437,6 +517,57 @@ fn (&UdpSocket) recv_from(buf [&]byte) -> os.Error!Datagram:
                 return os.last_error()
     #else:
         return error.Unsupported
+
+-- The address of `WSARecvMsg`, the only call of Winsock that tells the destination of a datagram.
+#[cond=meta.system() == .windows]
+-fn (&UdpSocket) recv_msg_fn() -> os.Error!ws.RecvMsgFn:
+    if self.recv_msg == 0:
+        -- `WSAID_WSARECVMSG`: f689d7c8-6f1f-436b-8a53-e54fe351c322.
+        id := [16]byte{0xc8, 0xd7, 0x89, 0xf6, 0x1f, 0x6f, 0x6b, 0x43, 0x8a, 0x53, 0xe5, 0x4f, 0xe3, 0x51, 0xc3, 0x22}
+        var got DWORD = 0
+        var found Ptr[void] = none
+        if ws.WSAIoctl(ws.SOCKET(self.sock), ws.SIO_GET_EXTENSION_FUNCTION_POINTER, as *id[0], 16, as *found, 8, &got, none, none) != 0:
+            return os.from_win32_error(int(ws.WSAGetLastError()))
+        self.recv_msg = as[int] found
+    return as[ws.RecvMsgFn] as[Ptr[void]] self.recv_msg
+
+-- Whether the control messages in the first `len` bytes of `control` name a multicast destination (`IP_PKTINFO`,
+-- `IPV6_PKTINFO`).
+#[cond=meta.system() == .windows or meta.system() == .macos or meta.system() == .linux]
+-fn to_multicast(control [128]byte, len int) -> bool:
+    -- `head` is the size of the head of a control message, and `ip4` the offset of the address in `IP_PKTINFO`.
+    #if meta.system() == .windows:
+        head, align, ip4 := 16, 8, 0
+        kind4, kind6 := int(ws.IP_PKTINFO), int(ws.IPV6_PKTINFO)
+        level6 := int(ws.IPPROTO_IPV6)
+    #else:
+        head, align, ip4 := sys.CMSG_HEAD, sys.CMSG_ALIGN, 8
+        kind4, kind6 := int(sys.IP_PKTINFO), int(sys.IPV6_PKTINFO)
+        level6 := int(sys.IPPROTO_IPV6)
+    at := 0
+    while at + head <= len:
+        -- The length with the head is the first number, and the level and the type are the last two.
+        size := int((as[Ptr[r32]] *control[at]).*)
+        level := int((as[Ptr[i32]] *control[at + head - 8]).*)
+        kind := int((as[Ptr[i32]] *control[at + head - 4]).*)
+        if size < head or at + size > len:
+            return false
+        data := at + head
+        if level == level6 and kind == kind6 and size >= head + 16:
+            return is_group6(*control[data])
+        if level == 0 and kind == kind4 and size >= head + ip4 + 4:
+            return (control[data + ip4] && 0xf0) == 0xe0
+        at += (size + align - 1) / align * align
+    return false
+
+-- Whether the 16 bytes at `ip` are a multicast address: `ff00::/8`, or `224.0.0.0/4` as `::ffff:a.b.c.d`.
+-fn is_group6(ip Ptr[byte]) -> bool:
+    if ip[0] == 0xff:
+        return true
+    for 0..10 |i|:
+        if ip[i] != 0:
+            return false
+    return ip[10] == 0xff and ip[11] == 0xff and (ip[12] && 0xf0) == 0xe0
 
 -- The `Datagram` of `n` bytes from the `sockaddr` in `from`.
 -fn datagram(n int, from [128]byte, from_len int) -> Datagram:
@@ -451,6 +582,146 @@ fn (&UdpSocket) recv_from(buf [&]byte) -> os.Error!Datagram:
         bytes[i] = from[i]
     a := Addr{family: family, bytes: bytes}
     return {size: n, host: a.host(), port: (int(from[2]) << 8) || int(from[3])}
+
+--| Joins the multicast group `group`, such as `224.0.1.187` or `ff02::fd`: `recv_from` then gets the datagrams that are
+--| sent to the group and the port of the socket. The network interface `iface` is a name (`en0`), or a number as text,
+--| the only way on Windows. Without it, or with `''`, the system picks one. A group with a zone (`ff02::fd%en0`) names
+--| its interface itself.
+--|
+--| Bind the socket to every address of the version of the group: `'0.0.0.0'` for IPv4 and `'::'` for IPv6. A group of
+--| the other version and an address that is not a group are `error.InvalidArgument`. An interface that is not there is
+--| `error.NotFound`. A group that the socket is in already is `error.AddressInUse`. The socket leaves its groups when it
+--| closes.
+fn (&UdpSocket) join_group(group str) -> os.Error!void:
+    self.change_group(group, '', true)!
+
+fn (&UdpSocket) join_group(group str, iface str) -> os.Error!void:
+    self.change_group(group, iface, true)!
+
+--| Leaves a group that `join_group` joined, with the same arguments. A group that it is not in is `error.Unreachable`.
+fn (&UdpSocket) leave_group(group str) -> os.Error!void:
+    self.change_group(group, '', false)!
+
+fn (&UdpSocket) leave_group(group str, iface str) -> os.Error!void:
+    self.change_group(group, iface, false)!
+
+-fn (&UdpSocket) change_group(group str, iface str, join bool) -> os.Error!void:
+    if self.sock == -1 or is_name(group):
+        return error.InvalidArgument
+    name := iface
+    ip := group
+    if group.index('%') |at|:
+        name = group[at + 1..]
+        if iface != '' or name == '':
+            return error.InvalidArgument
+        ip = group[..at]
+    a := look_up(ip, 0, false, true)![0]
+    ip6 := self.family != int(AF_INET)
+    is_group := if (ip6) a.bytes.len() >= 28 and a.bytes[8] == 0xff else (a.bytes[4] && 0xf0) == 0xe0
+    if a.family != self.family or !is_group:
+        return error.InvalidArgument
+    index := iface_index(name)!
+    -- A `group_req`: the interface, and the address in the room of a `sockaddr_storage`. It is the same for both
+    -- versions on every platform.
+    req := [136]byte(0)
+    (as[Ptr[r32]] *req[0]).* = index
+    #if meta.system() == .windows:
+        for 0..a.bytes.len() |i|:
+            req[8 + i] = a.bytes[i]
+        opt := if (join) ws.MCAST_JOIN_GROUP else ws.MCAST_LEAVE_GROUP
+        self.set_option(int(if (ip6) ws.IPPROTO_IPV6 else ws.IPPROTO_IP), int(opt), *req[0], 136)!
+    #else meta.system() == .macos or meta.system() == .linux:
+        #if meta.system() == .macos:
+            -- `MCAST_JOIN_GROUP` of macOS does not pick an interface. The older options do: they take the address (at 4
+            -- in a `sockaddr_in`, at 8 in a `sockaddr_in6`) with a zero after it.
+            if index == 0:
+                old := [20]byte(0)
+                n := if (ip6) 16 else 4
+                for 0..n |i|:
+                    old[i] = a.bytes[(if (ip6) 8 else 4) + i]
+                if ip6:
+                    opt := if (join) sys.IPV6_JOIN_GROUP else sys.IPV6_LEAVE_GROUP
+                    self.set_option(int(sys.IPPROTO_IPV6), int(opt), *old[0], 20)!
+                else:
+                    opt := if (join) sys.IP_ADD_MEMBERSHIP else sys.IP_DROP_MEMBERSHIP
+                    self.set_option(int(sys.IPPROTO_IP), int(opt), *old[0], 8)!
+                return
+        for 0..a.bytes.len() |i|:
+            req[sys.GROUP_REQ_ADDR + i] = a.bytes[i]
+        opt := if (join) sys.MCAST_JOIN_GROUP else sys.MCAST_LEAVE_GROUP
+        self.set_option(int(if (ip6) sys.IPPROTO_IPV6 else sys.IPPROTO_IP), int(opt), *req[0], sys.GROUP_REQ_ADDR + 128)!
+    #else:
+        return error.Unsupported
+
+--| Sets how `send_to` sends to a multicast group: the interface, the number of hops and whether this computer gets the
+--| datagrams too. It sets all three, so an option that is left out goes back to its default. It counts for groups of the
+--| version of the socket: send to an IPv4 group from a socket on `'0.0.0.0'`, not on `'::'`.
+fn (&UdpSocket) set_multicast(opts MulticastOptions) -> os.Error!void:
+    if self.sock == -1 or opts.hops < 0 or opts.hops > 255:
+        return error.InvalidArgument
+    index := iface_index(opts.iface)!
+    ip6 := self.family != int(AF_INET)
+    var hops i32 = i32(opts.hops)
+    var loopback i32 = if (opts.loopback) 1 else 0
+    #if meta.system() == .windows:
+        level := int(if (ip6) ws.IPPROTO_IPV6 else ws.IPPROTO_IP)
+        if ip6:
+            self.set_option(level, int(ws.IPV6_MULTICAST_IF), as *index, 4)!
+            self.set_option(level, int(ws.IPV6_MULTICAST_HOPS), as *hops, 4)!
+            self.set_option(level, int(ws.IPV6_MULTICAST_LOOP), as *loopback, 4)!
+        else:
+            -- An interface is the address `0.0.0.0` plus its number, in network order.
+            at := [4]byte{byte(int(index) >> 24 && 0xff), byte(int(index) >> 16 && 0xff), byte(int(index) >> 8 && 0xff), byte(int(index) && 0xff)}
+            self.set_option(level, int(ws.IP_MULTICAST_IF), *at[0], 4)!
+            self.set_option(level, int(ws.IP_MULTICAST_TTL), as *hops, 4)!
+            self.set_option(level, int(ws.IP_MULTICAST_LOOP), as *loopback, 4)!
+    #else meta.system() == .macos or meta.system() == .linux:
+        level := int(if (ip6) sys.IPPROTO_IPV6 else sys.IPPROTO_IP)
+        if ip6:
+            self.set_option(level, int(sys.IPV6_MULTICAST_IF), as *index, 4)!
+            self.set_option(level, int(sys.IPV6_MULTICAST_HOPS), as *hops, 4)!
+            self.set_option(level, int(sys.IPV6_MULTICAST_LOOP), as *loopback, 4)!
+        else:
+            -- An `ip_mreqn`: a group and an address, which do not count here, and the interface.
+            req := [3]r32{0, 0, index}
+            self.set_option(level, int(sys.IP_MULTICAST_IF), as *req[0], 12)!
+            self.set_option(level, int(sys.IP_MULTICAST_TTL), as *hops, 4)!
+            self.set_option(level, int(sys.IP_MULTICAST_LOOP), as *loopback, 4)!
+    #else:
+        return error.Unsupported
+
+-fn (&UdpSocket) set_option(level int, name int, val Ptr[void], len int) -> os.Error!void:
+    #if meta.system() == .windows:
+        if ws.setsockopt(ws.SOCKET(self.sock), i32(level), i32(name), val, i32(len)) != 0:
+            return os.from_win32_error(int(ws.WSAGetLastError()))
+    #else meta.system() == .macos or meta.system() == .linux:
+        if lc.setsockopt(lc.c_int(self.sock), lc.c_int(level), lc.c_int(name), val, lc.socklen_t(len)) != 0:
+            -- Linux has no interface to pick, on a computer without a network.
+            if lc.errno() == lc.ENODEV:
+                return error.Unreachable
+            return os.last_error()
+
+-- The number of the interface `iface`, a name or a number as text. 0 for `''`, which leaves the choice to the system.
+-fn iface_index(iface str) -> os.Error!r32:
+    if iface == '':
+        return 0
+    n := int.parse(iface) !else -1
+    if n > 0 and n <= 0xffffffff:
+        #if meta.system() == .macos or meta.system() == .linux:
+            found := [16]byte(0)
+            if lc.if_indextoname(r32(n), *found[0]) == none:
+                return error.NotFound
+        return r32(n)
+    if iface.contains('\x00'):
+        return error.InvalidArgument
+    #if meta.system() == .macos or meta.system() == .linux:
+        name := str.initz(iface)
+        index := lc.if_nametoindex(name.ptr)
+        if index == 0:
+            return error.NotFound
+        return index
+    #else:
+        return error.InvalidArgument
 
 --| The port that the socket is bound to, even when `udp_bind` was given 0.
 fn (&UdpSocket) port() -> int:
@@ -722,6 +993,12 @@ fn (&IpAddr) is_ipv4() -> bool:
 --| The version of the address.
 fn (&IpAddr) family() -> Family:
     return if (self.v4) .ipv4 else .ipv6
+
+--| Whether it is a multicast group: `224.0.0.0/4`, also as `::ffff:a.b.c.d`, or `ff00::/8`.
+fn (&IpAddr) is_multicast() -> bool:
+    if self.v4 or (self.hi == 0 and self.lo >> 32 == 0xffff):
+        return (self.lo >> 28 && 0xf) == 0xe
+    return self.hi >> 56 == 0xff
 
 --| Returns the address as text, such as `192.0.2.1` or `2001:db8::1`. An IPv6 address is in the short form of RFC 5952:
 --| in lower case, with the longest run of zero groups as `::`. An IPv4-mapped one is `::ffff:192.0.2.1`.
@@ -1046,6 +1323,10 @@ fn (&Addr) host() -> str:
             return c.from_strz(*buf[0])
     return str(int(index))
 
+-- The most connections that wait for `accept`. The system lowers it to its own limit (`kern.ipc.somaxconn` on macOS,
+-- `net.core.somaxconn` on Linux), as with the backlog of Go.
+-const Backlog = 4096
+
 -- `AF_INET` on every platform.
 const AF_INET = 2
 
@@ -1286,7 +1567,7 @@ const AF_INET = 2
         -- Without `SO_REUSEADDR`, which on Windows lets a second socket bind the port that this one listens on.
         -- Go does the same.
         s := win_socket(a.family)!
-        if ws.bind(s, as *a.bytes[0], i32(a.bytes.len())) != 0 or ws.listen(s, 128) != 0:
+        if ws.bind(s, as *a.bytes[0], i32(a.bytes.len())) != 0 or ws.listen(s, ws.SOMAXCONN) != 0:
             code := ws.WSAGetLastError()
             _ = ws.closesocket(s)
             return os.from_win32_error(int(code))
@@ -1300,7 +1581,7 @@ const AF_INET = 2
             _ = lc.setsockopt(fd, lc.macos.SOL_SOCKET, lc.macos.SO_REUSEADDR, as *on, 4)
         #else:
             _ = lc.setsockopt(fd, lc.linux.SOL_SOCKET, lc.linux.SO_REUSEADDR, as *on, 4)
-        if lc.bind(fd, as *a.bytes[0], lc.socklen_t(a.bytes.len())) != 0 or lc.listen(fd, 128) != 0:
+        if lc.bind(fd, as *a.bytes[0], lc.socklen_t(a.bytes.len())) != 0 or lc.listen(fd, lc.c_int(Backlog)) != 0:
             err := os.last_error()
             _ = lc.close(fd)
             return err

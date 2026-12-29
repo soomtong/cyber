@@ -9634,13 +9634,28 @@ buf := []byte(65535, 0)
 d := sock.recv_from(buf.span())!
 print('%{d.size} bytes from %{d.host}:%{d.port}')
 ```
-A datagram longer than `buf` is cut to it, and 65535 bytes hold any. Over IPv4 one of more than 65507 bytes cannot be sent (`error.InvalidArgument`).
+A datagram longer than `buf` is cut to it, which `d.truncated` tells, and 65535 bytes hold any. Over IPv4 one of more than 65507 bytes cannot be sent (`error.InvalidArgument`).
 
 `send_to` uses the first address of a name that has the version of the socket (IPv4 or IPv6). An IPv6 socket sends to an IPv4 address as `::ffff:a.b.c.d`. An IPv4 socket has no way to an IPv6 address (`error.HostNotFound`). Broadcast to `255.255.255.255` is allowed.
 
 The `host` of a datagram from a link-local IPv6 address has its zone, the interface that the address belongs to: `fe80::1%en0`, or `fe80::1%12` on Windows. So `send_to(data, d.host, d.port)` answers it. `net.parse_ip` takes no zone.
 
 A name in `udp_bind` binds only the first of its addresses that can be bound. `'localhost'` is often `::1`, which a datagram to `127.0.0.1` does not reach, so bind `'127.0.0.1'`.
+
+A datagram to a multicast group reaches every socket that joined it. Devices in a local network find each other this way. `join_group(group, iface)` joins on a network interface, and `leave_group` with the same arguments leaves. `d.multicast` tells whether a datagram was sent to a group:
+```cy
+sock := net.udp_bind('0.0.0.0', 5683, {reuse_port: true})!
+sock.join_group('224.0.1.187', 'en0')!
+buf := []byte(1500, 0)
+while:
+    d := sock.recv_from(buf.span())!
+    print('%{d.host} asked %{if (d.multicast) 'everyone' else 'this computer'}')
+```
+- The interface is a name (`en0`, `eth0`), or its number as text (`'12'`), the only way on Windows. Without it, the system picks one. That can be the wrong one on a computer with several networks. An interface that is not there is `error.NotFound`. On macOS an IPv6 group without an interface can be `error.Unreachable`, so name one.
+- An IPv4 group needs a socket on `'0.0.0.0'`, and an IPv6 group one on `'::'`. An address that is not a group of the version of the socket is `error.InvalidArgument`. An IPv6 group can name its interface as a zone: `ff02::fd%en0`.
+- `{reuse_port: true}` lets several programs of one computer bind the port of a group. Each of them gets a datagram to the group, but only one gets a datagram to the computer.
+- `sock.set_multicast({iface: 'en0', hops: 4, loopback: false})` sets how the socket sends to groups: from which interface, how many routers may pass the datagram on (1 by default, which stays in the local network), and whether this computer gets it too. An option that is left out goes back to its default. These settings are for groups of the version of the socket, so send to an IPv4 group from a socket on `'0.0.0.0'`. On Windows `loopback` counts on the socket that receives.
+- `ip.is_multicast()` of an [`IpAddr`](#ip-addresses) tells whether an address is a group.
 
 ### IP addresses.
 `net.parse_ip(text)` reads an IPv4 address (`192.0.2.1`) or an IPv6 address (`2001:db8::1`, `::ffff:192.0.2.1`) into a `net.IpAddr`, as Go's `netip.ParseAddr` and Python's `ipaddress.ip_address`. A part with a leading zero (`01.2.3.4`), a zone (`fe80::1%eth0`) and anything else are `error.InvalidArgument`. `text()` and `str(ip)` write the address back in the short form of RFC 5952: lower case, with the longest run of zero groups as `::`.

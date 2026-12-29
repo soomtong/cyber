@@ -5610,7 +5610,7 @@ c := p.*
 xs := []Conn{}
 --> error: A slice `[]Conn` copies its elements, so the element type `Conn` cannot be `NoCopy`. `Conn` has a `@deinit` and no `@copy`: give it a `@copy`, or use `Array[Conn]`, which moves the elements.
 ```
-A `@copy` that makes a value of its own lets the type be copied again, with one `@deinit` for each copy. The types of the builtin modules (`[]T`, `Buffer[T]`) copy as they are declared.
+A `@copy` that makes a value of its own lets the type be copied again, with one `@deinit` for each copy. The types of core (`[]T`, `Buffer[T]`) copy as they are declared. `cy.VM` and the other types of the builtin modules follow the rule.
 
 Some types such as `Array` disallow copying but can still be [cloned](#cloning) or [moved](#moving).
 

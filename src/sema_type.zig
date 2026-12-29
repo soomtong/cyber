@@ -1320,10 +1320,11 @@ fn resolve_type_info(c: *cy.Chunk, sym: *cy.sym.TypeSym, info: *cy.types.TypeInf
         if (has_no_copy_child) {
             info.no_copy = true;
         }
-        // A copy byte for byte would destruct the same resource twice: a type of the program with a `@deinit` copies only
-        // with its own `@copy`, and without one it moves like a `NoCopy` type (N-260). The types of the builtin modules
-        // (`Slice`, `Buffer`) copy their members and their `@deinit` releases what each copy holds.
-        if (!has_user_copy and sym.has_decl("@deinit") and !sym.head.getRootChunk().is_builtin) {
+        // A copy byte for byte would destruct the same resource twice: a type with a `@deinit` copies only with its own
+        // `@copy`, and without one it moves like a `NoCopy` type (N-260). The types of core (`Slice`, `RtBorrow`) copy
+        // their members by design and their `@deinit` releases what each copy holds. Other builtin modules get the rule
+        // (`cy.VM`, whose copy freed the VM twice).
+        if (!has_user_copy and sym.has_decl("@deinit") and sym.head.getRootChunk() != c.compiler.builtins_chunk) {
             info.no_copy_deinit = !info.no_copy;
             info.no_copy = true;
         }

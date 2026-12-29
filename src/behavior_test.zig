@@ -1520,6 +1520,7 @@ fn test_modules(run: *Runner) void {
     run.case("modules/cy.cy");
     run.case("modules/cy_session_methods.cy");
     run.case("modules/cy_session_failed_template.cy");
+    run.case("modules/cy_vm_moves.cy");
     run.case("modules/cli.cy");
     run.case("modules/path_basename_error.cy");
 

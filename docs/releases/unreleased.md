@@ -107,7 +107,8 @@
   - 원소를 복사하는 리스트(`[]R`)와 맵(`Map[K, R]`)은 그 타입을 담을 수 없다: 'A slice `[]R` copies its elements, so the
     element type `R` cannot be `NoCopy`. `R` has a `@deinit` and no `@copy`: give it a `@copy`, or use `Array[R]`, which
     moves the elements.' 원소를 옮기는 `Array[R]`을 쓰거나 타입에 `@copy`를 준다.
-  - 내장 모듈의 타입(`[]T`, `Buffer[T]`)은 선언대로 복사된다.
+  - core의 타입(`[]T`, `Buffer[T]`)은 선언대로 복사된다. 다른 내장 모듈의 타입도 이 규칙을 따른다: `cy.VM`을
+    복사하면 VM을 두 번 해제해 segfault가 났고, 이제 옮겨진다.
 - `s.spawn(f, {move conn})`이 `@deinit`이 있는 `NoCopy` 값(`net.Conn`, `os.File`, `Map`)을 받는다(N-258). 전에는 'Cannot
   copy `Conn`: the type implements `NoCopy`.'로 컴파일되지 않았다.
 - spawn 스레드의 panic 문구가 0으로 나누기처럼 런타임이 정해 둔 것이어도 `await`와 `outcome`에 온다(N-259): 'Spawned

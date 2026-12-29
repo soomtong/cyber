@@ -4817,13 +4817,13 @@ The declaration order does not decide what a call means. Two cases are not ambig
 
 An overload that would take the literal as a rune is tried after the others, including inside `?T` and `!T`. So `f('a')` takes `fn f(a ?str)` over `fn f(a int)` or `fn f(a ?int)`, and `bool('1')` is `bool(str)`, which is `false`. The literal is passed as a rune only where no string overload takes it. With both `fn f(a ?str)` and `fn f(a !str)`, `f('a')` is ambiguous.
 
-A compile-time call (`const x = f('a')`) picks the same way among overloads with concrete parameters. An argument that must be wrapped in an option is not an exact match at compile time either. In a `const`, `f('x')` and `k(3)` take `fn f(a str)` and `fn k(a int)` over `fn f(a ?str)` and `fn k(a ?int)`, as at runtime. A constant (`const S = 'abc'`, `const T str = 'x'`) goes to the overload that its literal goes to.
+A compile-time call (`const x = f('a')`) picks the same way among overloads with concrete parameters. An argument that must be wrapped in an option is not an exact match at compile time either. In a `const`, `f('x')` and `k(3)` take `fn f(a str)` and `fn k(a int)` over `fn f(a ?str)` and `fn k(a ?int)`, as at runtime. A constant (`const S = 'abc'`, `const T str = 'x'`) goes to the overload that its literal goes to. A compile-time call is checked for an ambiguous call too: with `fn p(a float)` and `fn p(a ?int)`, `const E = p(1)` is ambiguous like `p(1)`. A literal that both `fn f(a ??str)` and `fn f(a ?str)` take at compile time is ambiguous when `??str` is declared first.
 
 A literal in parentheses (`f(('a'))`, `f(-1)`) and an `if` expression whose branches are names and literals (`f(if (n > 0) 'a' else 'b')`) are checked and picked like the literal of the first branch. So with `fn p(a float)` and `fn p(a ?int)`, `p(if (c) 1 else 2)` is ambiguous like `p(1)`.
 
 The first declared overload that takes the arguments still decides in these cases:
 * One of the overloads is a template (`fn f(a %T)`) or a compile-time one (`fn f(a type)`), and no overload takes the literal exactly.
-* The choice is between two options (`fn f(a ??str)` and `fn f(a ?str)` in a `const`).
+* A top-level `const` whose call matches an overload exactly. An overload declared after it that nothing has used yet is not checked, because its parameters can name the constant (`const N = f('x')` with `fn f(a ?[N]int)`). In a function body every overload is checked.
 
 An argument that is a call has a type of its own, and is checked by that type. With `fn get() -> int`, `tag2(get())` to `fn tag2(x ?int)` and `fn tag2(x !int)` is ambiguous in either declaration order ('... Write `tag2(?int(get()))` or `tag2(as[!int] get())`.'). A `fn tag2(x int)` beside `?int` takes it exactly.
 
@@ -7779,6 +7779,8 @@ scope |s|:
     s.start(nap, {20, log})
 -- The block took about 30 ms. The log is 10, 20, 30.
 ```
+The fibers of one `scope` wake in the order of their times. That order does not hold between a `scope` and a `scope` inside one of its fibers. Once the inner scope runs, it runs every fiber of its own that is due before the outer scope goes on. So an inner fiber with a later time can run before an outer fiber with an earlier time, when both are due by then.
+
 A fiber that is [cancelled](#cancellation) while it sleeps ends there. Outside a fiber, `time.sleep` pauses the thread.
 
 `time.after(d)` returns a `Future[void]` that the thread completes after `d`: `time.sleep` in a fiber is `time.after(d).await()`. A timer future works where any future does. `Future.wait_any` of timers returns the first that is due. In the root context, the `await` of a timer sleeps until the timer is due. A timer that is dropped before it is due is forgotten.

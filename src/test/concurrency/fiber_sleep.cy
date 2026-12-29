@@ -32,11 +32,11 @@ fn nap(ms int, log ^ArrayStore[str]) -> !void:
 
 log = ^ArrayStore[str]{}
 scope |s|:
-    s.start(nap, {30, log})
-    s.start(nap, {10, log})
+    s.start(nap, {60, log})
     s.start(nap, {20, log})
+    s.start(nap, {40, log})
     s.start(nap, {0, log})
-t.eq(joined(log, ' '), '0 10 20 30')
+t.eq(joined(log, ' '), '0 20 40 60')
 
 -- A fiber that is cancelled while it sleeps ends there.
 type Res:
@@ -67,17 +67,18 @@ else |err|:
 t.eq(joined(log, ' '), 'closed 1')
 t.eq(time.monotonic() - start < time.seconds(20), true)
 
--- A scope in a fiber.
+-- A scope in a fiber. The times of the two scopes are far apart: the inner scope runs its own fibers first, so a thread
+-- that wakes late, with both of them due, logs the inner one first.
 fn inner(log ^ArrayStore[str]) -> !void:
     scope |s|:
-        s.start(nap, {20, log})
+        s.start(nap, {200, log})
         s.start(nap, {5, log})
 
 log = ^ArrayStore[str]{}
 scope |s|:
     s.start(inner, {log})
     s.start(nap, {10, log})
-t.eq(joined(log, ' '), '5 10 20')
+t.eq(joined(log, ' '), '5 10 200')
 
 -- Many fibers.
 fn count(n ^int) -> !void:
@@ -96,7 +97,7 @@ time.after(time.millis(20)).await()
 t.eq(time.monotonic() - start >= time.millis(20), true)
 
 -- `Future.wait_any` with timers.
-t.eq(Future.wait_any({time.after(time.millis(30)), time.after(time.millis(1))}), 1)
+t.eq(Future.wait_any({time.after(time.millis(300)), time.after(time.millis(1))}), 1)
 
 -- A zero or negative sleep returns at once, and a timer that is dropped is forgotten.
 time.sleep(time.nanos(0))

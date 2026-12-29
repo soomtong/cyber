@@ -21,7 +21,7 @@ fn serve(l net.Listener, stop Future[void]) -> !void:
     http_server.serve(move l, handle, {stop: stop})!
 
 fn client(base str, stop FutureResolver[void]) -> !void:
-    -- The path arrives as it was sent. The query is one string.
+    -- The path arrives as it was sent: %20 is the URL encoding of a space. The query is one string.
     test.eq('GET /a%20b Ada L', http.get(base + '/a%20b?name=Ada+L')!.text()!)
     -- An error of the handler is logged to stderr and answered with 500.
     test.eq(500, http.get(base + '/fail')!.status)

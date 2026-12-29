@@ -372,7 +372,10 @@ fn extreme(comptime greatest: bool, skip_nan: bool, p: [*]const f64, n: usize, s
             acc = if (greatest) @max(acc, x) else @min(acc, x);
         }
         if (!skip_nan and @reduce(.Or, has_nan)) return res;
-        res = if (greatest) @reduce(.Max, acc) else @reduce(.Min, acc);
+        // A lane without a number is still NaN.
+        for (@as([Lanes]f64, acc)) |x| {
+            if (std.math.isNan(res) or (if (greatest) x > res else x < res)) res = x;
+        }
     }
     while (i < n) : (i += 1) {
         const x = p[i * step];
@@ -547,12 +550,14 @@ fn placeNth(xs: []f64, k: usize) void {
     var part = xs;
     var at = k;
     // An unlucky input stops making progress, and sorting what is left bounds the time.
-    var rounds: usize = 2 * std.math.log2_int(usize, xs.len) + 1;
+    var rounds: usize = 2 * @as(usize, std.math.log2_int(usize, xs.len)) + 1;
     while (part.len > 32 and rounds > 0) : (rounds -= 1) {
-        const a = part[0];
-        const b = part[part.len / 2];
-        const c = part[part.len - 1];
-        const pivot = @max(@min(a, b), @min(@max(a, b), c));
+        // The median of nine numbers across the part. The partition below leaves the greater numbers of a sorted input in
+        // reverse with one out of place, so the first, middle and last alone would be a bad choice.
+        var picks: [9]f64 = undefined;
+        for (&picks, 0..) |*x, j| x.* = part[(part.len - 1) / 10 * (j + 1)];
+        std.sort.insertion(f64, &picks, {}, before);
+        const pivot = picks[4];
         // Smaller than the pivot, equal to it, not looked at, greater.
         var lt: usize = 0;
         var i: usize = 0;
@@ -617,11 +622,15 @@ fn quantile(t: *cy.Thread) anyerror!C.Ret {
         const at = p * @as(f64, @floatFromInt(n - 1));
         const low: usize = @min(@as(usize, @intFromFloat(at)), n - 1);
         placeNth(tmp[0..n], low);
+        const share = at - @floor(at);
+        res.* = tmp[low];
+        if (share == 0 or low + 1 == n) continue;
         // The next number in order is the least one after it.
-        var next = tmp[low];
-        if (low + 1 < n) next = std.mem.min(f64, tmp[low + 1 .. n]);
-        // Two infinities of the same sign have no difference.
-        res.* = if (tmp[low] == next) next else tmp[low] + (at - @floor(at)) * (next - tmp[low]);
+        const next = std.mem.min(f64, tmp[low + 1 .. n]);
+        if (next == tmp[low]) continue;
+        const diff = next - tmp[low];
+        // The difference of two finite numbers can be too large for a float.
+        res.* = if (std.math.isFinite(diff)) tmp[low] + share * diff else tmp[low] * (1 - share) + next * share;
     }
     return C.RetOk;
 }

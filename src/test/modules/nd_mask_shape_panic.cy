@@ -9,10 +9,10 @@ _ = v[nd.zeros(2) > 1]
 --nd:489:9 Nd.check_shape:
 --        panic('Cannot %{verb} arrays of shapes %{self.shape_text()} and %{o.shape_text()}.')
 --        ^
---nd:988:5 Nd.select:
+--nd:989:5 Nd.select:
 --    self.check_shape('select from', &mask)
 --    ^
---nd:997:12 Nd.@index:
+--nd:998:12 Nd.@index:
 --    return self.select(mask)
 --           ^
 --@MainPath():3:5 main:

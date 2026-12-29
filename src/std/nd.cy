@@ -732,7 +732,8 @@ fn (&Nd[]) variance(opts SpreadOptions) -> Vector:
     return self.reduce(ReduceVar, opts.axis, opts.ddof, opts.skip_nan)
 
 --| The standard deviation of all numbers as a sample, with `n - 1` below. NumPy divides by `n`: use `{ddof: 0}` for
---| that.
+--| that. A matrix takes `{ddof: 0}` only with an axis, so for all of its numbers write
+--| `m.copy().reshape(m.len()).std({ddof: 0})`.
 #[cond=T == float]
 fn (&Nd[]) std() -> float:
     return math.sqrt(self.variance())

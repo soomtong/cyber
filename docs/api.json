@@ -2491,7 +2491,7 @@
         {"name": "variance", "recv": "&Nd[]", "sig": "variance() -> float", "cond": "T == float", "doc": "The variance of all numbers as a sample: the sum of the squared distances from the mean, divided by `n - 1`. NaN for fewer than two numbers."},
         {"name": "variance", "recv": "&Nd[]", "sig": "variance(opts DdofOptions) -> float", "cond": "N == 1 and T == float", "doc": "The variance with another divisor: `v.variance({ddof: 0})` divides by `n`."},
         {"name": "variance", "recv": "&Nd[]", "sig": "variance(opts SpreadOptions) -> Vector", "cond": "N == 2 and T == float", "doc": "The variance of each column or row."},
-        {"name": "std", "recv": "&Nd[]", "sig": "std() -> float", "cond": "T == float", "doc": "The standard deviation of all numbers as a sample, with `n - 1` below. NumPy divides by `n`: use `{ddof: 0}` for that."},
+        {"name": "std", "recv": "&Nd[]", "sig": "std() -> float", "cond": "T == float", "doc": "The standard deviation of all numbers as a sample, with `n - 1` below. NumPy divides by `n`: use `{ddof: 0}` for that. A matrix takes `{ddof: 0}` only with an axis, so for all of its numbers write `m.copy().reshape(m.len()).std({ddof: 0})`."},
         {"name": "std", "recv": "&Nd[]", "sig": "std(opts DdofOptions) -> float", "cond": "N == 1 and T == float"},
         {"name": "std", "recv": "&Nd[]", "sig": "std(opts SpreadOptions) -> Vector", "cond": "N == 2 and T == float", "doc": "The standard deviation of each column or row."},
         {"name": "min", "recv": "&Nd[]", "sig": "min() -> float", "cond": "T == float", "doc": "The least number, NaN when one of them is NaN. Panics for an empty array."},

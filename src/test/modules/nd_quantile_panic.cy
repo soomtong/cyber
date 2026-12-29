@@ -5,10 +5,10 @@ _ = nd.zeros(3).quantile(50)
 --panic: A quantile is for a share from 0 to 1, not 50.0.
 --
 --[trace]
---nd:832:9 check_share:
+--nd:833:9 check_share:
 --        panic('A quantile is for a share from 0 to 1, not %{p}.')
 --        ^
---nd:816:15 Nd.quantile:
+--nd:817:15 Nd.quantile:
 --    quantile_(check_share(p), 1, false, 1, self.len(), all.data, 0, 0, 1, all.data, res)
 --              ^
 --@MainPath():2:5 main:

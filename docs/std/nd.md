@@ -31,6 +31,7 @@ test.eq('[2.5  3.5  4.5]', m.mean({axis: 0}).text())
 | `add_row(v)`, `sub_col(v)`, ... | `+ - * /` of each row or column with a vector: `add`, `sub`, `mul`, `div`. |
 | `stack_rows(vs)`, `stack_cols(vs)` | A matrix of vectors. |
 | `histogram(bins)` | The `counts` and `edges` of ranges of the same width. |
+| `v.dot(w)`, `m.matmul(m2)`, `m.matmul(v)` | The product of vectors, matrices, or a matrix and a vector. |
 | `any`, `all`, `count`, `both`, `either`, `negate` | Of a mask. |
 | `v[mask]`, `v[mask] = 0`, `m.filter_rows(mask)`, `nd.where(mask, a, b)` | Pick or change what a mask selects. |
 | `is_nan`, `drop_nan`, `fill_nan(x)`, `{axis: 0, skip_nan: true}` | Missing numbers, which are NaN. |
@@ -64,7 +65,7 @@ test.eq(5.0, m[0, 1])
 
 A view keeps the whole array in memory. Copy a small part of a large array when the rest is no longer needed.
 
-`*` multiplies element by element. It is not the product of matrices.
+`*` multiplies element by element. The product of matrices is `a.matmul(b)`.
 
 `==` gives a mask, so `if a == b:` is a compile error, and so is all else that needs one `bool` from `==`: `test.eq(a, b)`,
 `contains` of a list of arrays, `==` of a struct with an array in it. Use `a.equal(b)`, as in

@@ -10609,6 +10609,16 @@ print(usual)                                --> [5200.0  7900.0  6100.0]
 print((usual - usual.mean()) / usual.std()) --> [-0.872872  1.09109  -0.218218]
 ```
 
+`*` multiplies the numbers at the same place. `v.dot(w)` is the sum of those products, and `matmul` is the product of a matrix with a matrix or a vector:
+```cy
+use nd
+
+prices := nd.matrix({{1200, 800}, {1500, 700}})
+amounts := nd.vector({2, 3})
+print(prices.matmul(amounts))     --> [4800.0  5100.0]
+print(prices.row(0).dot(amounts)) --> 4800.0
+```
+
 A table of text, as `csv.parse` gives it, becomes a matrix with `from_rows`. `cols` picks columns by their index and `blank` is the number for an empty cell. A cell that is not a number is `error.Type`, and `nd.Diag` tells the row, the cell and the reason. `sub_row(v)` and its like take a vector with a number for each column, and `sub_col(v)` one with a number for each row:
 ```cy
 use math

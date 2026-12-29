@@ -5,7 +5,7 @@ print(nd.zeros(0).histogram(3).counts)
 --panic: A histogram needs at least one number.
 --
 --[trace]
---nd:987:9 Nd.histogram:
+--nd:1037:9 Nd.histogram:
 --        panic('A histogram needs at least one number.')
 --        ^
 --@MainPath():2:7 main:

@@ -1573,6 +1573,9 @@ fn test_modules(run: *Runner) void {
     run.case("modules/cbor.cy");
     run.case("modules/cbor_rfc.cy");
     run.case("modules/nd.cy");
+    run.case("modules/nd_dot_shape_panic.cy");
+    run.case("modules/nd_matmul.cy");
+    run.case("modules/nd_matmul_shape_panic.cy");
     run.case("modules/nd_col_shape_panic.cy");
     run.case("modules/nd_histogram_panic.cy");
     run.case("modules/nd_row_shape_panic.cy");

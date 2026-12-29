@@ -3,7 +3,7 @@
 //! inside the buffer before it touches an element, so a mistake in `nd.cy` cannot read or write outside of it.
 //!
 //! The kernels take time in proportion to the elements that the script allocated, so they do not look at the interrupt
-//! request of the VM.
+//! request of the VM. `matmul` can take much longer than that, and does.
 
 const std = @import("std");
 const cy = @import("../cyber.zig");
@@ -35,6 +35,8 @@ const funcs = [_]struct { []const u8, C.BindFunc }{
     .{ "variance_", zErrFunc(varianceAll) },
     .{ "extreme_", zErrFunc(extremeAll) },
     .{ "arg_extreme_", zErrFunc(argExtreme) },
+    .{ "dot_", zErrFunc(dot) },
+    .{ "matmul_", zErrFunc(matmul) },
     .{ "cumsum_", zErrFunc(cumsum) },
     .{ "histogram_", zErrFunc(histogram) },
     .{ "sort_", zErrFunc(sort) },
@@ -513,6 +515,136 @@ fn cumsum(t: *cy.Thread) anyerror!C.Ret {
         x.* = acc;
     }
     return C.RetOk;
+}
+
+/// `fn dot_(rows int, cols int, a..., b..., out [&]float)`: the sum of the products of each row of `a` with the row of
+/// `b`. `b` is one row that repeats, with a step of 0 between rows.
+fn dot(t: *cy.Thread) anyerror!C.Ret {
+    const rows = try index(t.param(i64));
+    const cols = try index(t.param(i64));
+    const a = try View.param(t, rows, cols);
+    const b = try View.param(t, rows, cols);
+    const out = t.param(cy.heap.Span).items(f64);
+    if (out.len != rows) return error.InvalidArgument;
+    for (out, 0..) |*x, r| x.* = dotLine(a.row(r), a.col_step, b.row(r), b.col_step, cols);
+    return C.RetOk;
+}
+
+/// Adds in halves like `sumLine`.
+fn dotLine(p: [*]const f64, p_step: usize, q: [*]const f64, q_step: usize, n: usize) f64 {
+    if (n > SumBlock) {
+        const h = half(n);
+        return dotLine(p, p_step, q, q_step, h) + dotLine(p + h * p_step, p_step, q + h * q_step, q_step, n - h);
+    }
+    var acc: V = @splat(0);
+    var i: usize = 0;
+    while (i + Lanes <= n) : (i += Lanes) {
+        const x: V = if (p_step == 1) p[i..][0..Lanes].* else gather(p + i * p_step, p_step);
+        const y: V = if (q_step == 1) q[i..][0..Lanes].* else gather(q + i * q_step, q_step);
+        acc += x * y;
+    }
+    var res = addLanes(acc);
+    while (i < n) : (i += 1) res += p[i * p_step] * q[i * q_step];
+    return res;
+}
+
+/// The blocks of `matmul`: `TileRows` x `Lanes` numbers of the result stay in registers, and the parts of `a` and `b`
+/// that they need are copied side by side to stay in the cache. `nd.cy` has the same values for the size of `tmp`.
+const TileRows = 4;
+const BlockInner = 256;
+const BlockRows = 96;
+const BlockCols = 512;
+
+/// `fn matmul_(rows int, inner int, cols int, a..., b..., tmp [&]float, out [&]float) -> bool`: the matrix product.
+/// `out` has its numbers side by side and overlaps nothing. Returns `false` without a result when the host asked the VM
+/// to stop. The caller loops, so that its checkpoint stops the VM.
+fn matmul(t: *cy.Thread) anyerror!C.Ret {
+    const ret = t.ret(bool);
+    const rows = try index(t.param(i64));
+    const inner = try index(t.param(i64));
+    const cols = try index(t.param(i64));
+    const a = try View.param(t, rows, inner);
+    const b = try View.param(t, inner, cols);
+    const tmp = t.param(cy.heap.Span).items(f64);
+    const out = t.param(cy.heap.Span).items(f64);
+    if (out.len != try std.math.mul(usize, rows, cols)) return error.InvalidArgument;
+    @memset(out, 0);
+    ret.* = true;
+    if (out.len == 0 or inner == 0) return C.RetOk;
+    const b_len = @min(inner, BlockInner) * std.mem.alignForward(usize, @min(cols, BlockCols), Lanes);
+    const a_len = @min(inner, BlockInner) * std.mem.alignForward(usize, @min(rows, BlockRows), TileRows);
+    if (tmp.len < a_len + b_len) return error.InvalidArgument;
+    const pack_b = tmp[0..b_len];
+    const pack_a = tmp[b_len..][0..a_len];
+
+    var c: usize = 0;
+    while (c < cols) : (c += BlockCols) {
+        const nc = @min(cols - c, BlockCols);
+        var k: usize = 0;
+        while (k < inner) : (k += BlockInner) {
+            const nk = @min(inner - k, BlockInner);
+            pack(Lanes, pack_b, b.ptr + k * b.row_step + c * b.col_step, nc, b.col_step, nk, b.row_step);
+            var r: usize = 0;
+            while (r < rows) : (r += BlockRows) {
+                if (@atomicLoad(u8, t.c.interrupt, .acquire) != 0) {
+                    ret.* = false;
+                    return C.RetOk;
+                }
+                const nr = @min(rows - r, BlockRows);
+                pack(TileRows, pack_a, a.ptr + r * a.row_step + k * a.col_step, nr, a.row_step, nk, a.col_step);
+                multiplyBlock(pack_a, pack_b, nr, nk, nc, out.ptr + r * cols + c, cols);
+            }
+        }
+    }
+    return C.RetOk;
+}
+
+/// Copies `n` lines of `depth` numbers in groups of `width` lines. The numbers of a group at the same depth lie side by
+/// side. The last group is filled up with zeros.
+fn pack(comptime width: usize, dst: []f64, src: [*]const f64, n: usize, line_step: usize, depth: usize, step: usize) void {
+    var at: usize = 0;
+    var i: usize = 0;
+    while (i < n) : (i += width) {
+        const num = @min(n - i, width);
+        for (0..depth) |k| {
+            const from = src + i * line_step + k * step;
+            const to = dst[at..][0..width];
+            for (0..num) |j| to[j] = from[j * line_step];
+            for (num..width) |j| to[j] = 0;
+            at += width;
+        }
+    }
+}
+
+/// Adds the product of two packed blocks to the numbers at `out`.
+fn multiplyBlock(a: []const f64, b: []const f64, rows: usize, depth: usize, cols: usize, out: [*]f64, out_step: usize) void {
+    var c: usize = 0;
+    while (c < cols) : (c += Lanes) {
+        const right = b[c * depth ..][0 .. depth * Lanes];
+        var r: usize = 0;
+        while (r < rows) : (r += TileRows) {
+            const tile = multiplyTile(a[r * depth ..][0 .. depth * TileRows], right, depth);
+            for (0..@min(rows - r, TileRows)) |i| {
+                const to = out + (r + i) * out_step + c;
+                if (cols - c >= Lanes) {
+                    to[0..Lanes].* = @as(V, to[0..Lanes].*) + tile[i];
+                } else {
+                    const xs: [Lanes]f64 = tile[i];
+                    for (0..cols - c) |j| to[j] += xs[j];
+                }
+            }
+        }
+    }
+}
+
+/// Multiplies and adds in two steps on every target, so that the last digits are the same everywhere.
+inline fn multiplyTile(a: []const f64, b: []const f64, depth: usize) [TileRows]V {
+    var acc: [TileRows]V = @splat(@splat(0));
+    for (0..depth) |k| {
+        const y: V = b[k * Lanes ..][0..Lanes].*;
+        inline for (0..TileRows) |i| acc[i] += @as(V, @splat(a[k * TileRows + i])) * y;
+    }
+    return acc;
 }
 
 /// `fn histogram_(xs [&]float, edges [&]float, counts [&]int)`: `edges` is sorted, and holds every number between its ends.

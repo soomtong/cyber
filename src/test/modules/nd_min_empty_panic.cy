@@ -5,10 +5,10 @@ _ = nd.zeros(0).min()
 --panic: An empty array has no least or greatest number.
 --
 --[trace]
---nd:916:9 Nd.extreme:
+--nd:931:9 Nd.extreme:
 --        panic('An empty array has no least or greatest number.')
 --        ^
---nd:896:12 Nd.min:
+--nd:911:12 Nd.min:
 --    return self.extreme(false)
 --           ^
 --@MainPath():2:5 main:

@@ -127,6 +127,13 @@ const Round = 4
 const Floor = 5
 const Ceil = 6
 
+-- The blocks of `matmul_`, as in `nd.zig`.
+const TileRows = 4
+const TileCols = 8
+const BlockInner = 256
+const BlockRows = 96
+const BlockCols = 512
+
 -- An array comes as its buffer, its offset, and the steps between rows and between columns.
 #[bind] -fn binary_(op int, rows int, cols int, a [&]float, ao int, ar int, ac int, b [&]float, bo int, br int,
     bc int, out [&]float, oo int, or_ int, oc int)
@@ -144,6 +151,10 @@ const Ceil = 6
 #[bind] -fn extreme_(greatest bool, rows int, cols int, a [&]float, ao int, ar int, ac int) -> float
 #[bind] -fn arg_extreme_(greatest bool, n int, a [&]float, ao int, ar int, ac int) -> int
 #[bind] -fn cumsum_(n int, a [&]float, ao int, ar int, ac int, out [&]float)
+#[bind] -fn dot_(rows int, cols int, a [&]float, ao int, ar int, ac int, b [&]float, bo int, br int, bc int,
+    out [&]float)
+#[bind] -fn matmul_(rows int, inner int, cols int, a [&]float, ao int, ar int, ac int, b [&]float, bo int, br int,
+    bc int, tmp [&]float, out [&]float) -> bool
 #[bind] -fn histogram_(xs [&]float, edges [&]float, counts [&]int)
 #[bind] -fn sort_(xs [&]float)
 #[bind] -fn argsort_(xs [&]float, out [&]int)
@@ -233,6 +244,10 @@ fn from_rows(rows [][]str, opts RowOptions, diag &&Diag) -> Error!Matrix:
                     return error.Type
             at += 1
     return wrap(data, rows.len(), cols.len())
+
+-- The first multiple of `m` from `n` up.
+-fn round_up(n int, m int) -> int:
+    return (n + m - 1) / m * m
 
 -fn all_cols(n int) -> []int:
     res := []int(n, 0)
@@ -975,6 +990,41 @@ fn (&Nd[]) quantile(p float, opts AxisOptions) -> Vector:
     if !(p >= 0.0 and p <= 1.0):
         panic('A quantile is for a share from 0 to 1, not %{p}.')
     return p
+
+--| The sum of the products of the numbers at the same place. Panics when the lengths differ.
+#[cond=N == 1 and T == float]
+fn (&Nd[]) dot(o Vector) -> float:
+    if o.dims[0] != self.dims[0]:
+        panic('`dot` needs vectors of the same length, not %{self.dims[0]} and %{o.dims[0]}.')
+    res := []float{0}
+    dot_(1, self.dims[0], self.data, self.offset, 0, self.steps[0], o.data, o.offset, 0, o.steps[0], res)
+    return res[0]
+
+--| The matrix product. The number at a row and a column is the `dot` of that row of `self` and that column of `o`.
+--| Panics when `self` does not have as many columns as `o` has rows.
+#[cond=N == 2 and T == float]
+fn (&Nd[]) matmul(o Self) -> Self:
+    rows, inner, cols := self.dims[0], self.dims[1], o.dims[1]
+    if o.dims[0] != inner:
+        panic('`matmul` needs as many columns as the other matrix has rows, not %{inner} and %{o.dims[0]}.')
+    res := zeros(rows, cols)
+    depth := min(inner, BlockInner)
+    tmp := []float(depth * (round_up(min(cols, BlockCols), TileCols) + round_up(min(rows, BlockRows), TileRows)), 0.0)
+    -- It ends early only when the host asks the VM to stop, and the loop is where the VM stops.
+    while !matmul_(rows, inner, cols, self.data, self.offset, self.steps[0], self.steps[1], o.data, o.offset,
+            o.steps[0], o.steps[1], tmp, res.data):
+        pass
+    return res
+
+--| The product of the matrix and a vector: the `dot` of each row with `v`.
+#[cond=N == 2 and T == float]
+fn (&Nd[]) matmul(v Vector) -> Vector:
+    if v.dims[0] != self.dims[1]:
+        panic('`matmul` needs as many columns as the vector has numbers, not %{self.dims[1]} and %{v.dims[0]}.')
+    res := zeros(self.dims[0])
+    dot_(self.dims[0], self.dims[1], self.data, self.offset, self.steps[0], self.steps[1], v.data, v.offset, 0,
+        v.steps[0], res.data)
+    return res
 
 --| Counts the numbers in `bins` ranges of the same width from the least number to the greatest. NaN is left out. When all
 --| numbers are the same, the ranges cover one half below and above it. Panics without a number, and for an infinite one.

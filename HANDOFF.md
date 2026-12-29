@@ -161,9 +161,9 @@ Homebrew `soomtong/tap/cyber`). 기록은
   `project_rc_pairs_across_calls.md` 끝 절). 다음 후보는 2단계 4번(평가 순서의 숨은 복사)과 5번(매개변수 borrow 추론,
   결정 문서 먼저)이다. 남은 쌍의 대부분이 5번에 걸려 있다. `&str`끼리 `==`가 아직 안 되는 틈도
   계획 문서에 적었다.
-- [ ] numpy 같은 배열 모듈 `nd`: 1 ~ 3단계(타입 · 뷰 · 산술, 마스크 · 통계 · 결측, CSV 행 읽기 · 행/열 벡터 산술 · `histogram` ·
-  `random` 추가분)를 구현했다(2026-12-30). 설계 · 결정 · 측정은 `docs/specs/2026-12-29-nd-array-design.md`. 다음은 4단계
-  (`dot` · `matmul`, 비교 벤치, tars-agent · cyber.nvim 반영)다. 다른 PC의 버그 수정을 단계마다 origin에서 받아 병합한다.
+- [ ] numpy 같은 배열 모듈 `nd`: 네 단계를 모두 구현했다(2026-12-30). 설계 · 결정 · 측정은
+  `docs/specs/2026-12-29-nd-array-design.md`. 남은 것: 3 · 4단계 리뷰 반영, 릴리스 노트로 옮기기. 다른 PC의 버그 수정을 단계마다
+  origin에서 받아 병합한다.
 - [ ] tars-agent: 능력 결과를 닫힌 error set으로 할지 정한다(그쪽 `docs/TODO.md` 60행).
 - [ ] `toml.decode(F, 'x = 1e400')`의 `float` 필드가 `inf`가 된다. `json`과 `csv`는 같은 수에 오류를 낸다. Python의
   `tomllib`은 `inf`다. 오류로 바꿀지 정한다.

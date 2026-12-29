@@ -5,7 +5,7 @@ _ = nd.matrix({{1, 2}, {3}})
 --panic: Row 1 has 1 numbers, row 0 has 2.
 --
 --[trace]
---nd:194:13 matrix:
+--nd:205:13 matrix:
 --            panic('Row %{r} has %{xs.len()} numbers, row 0 has %{cols}.')
 --            ^
 --@MainPath():2:5 main:

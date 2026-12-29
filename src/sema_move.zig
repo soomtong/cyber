@@ -558,8 +558,9 @@ pub fn isTempValue(res: sema.ExprResult) bool {
 }
 
 /// Whether the operand is a member that it moves out of a local (`move w.a`, `Chunk.member_moves`). The member is
-/// inactive in the state of its local, so until the consumer takes the value it is owned like a call result: a cancel
-/// pad of a later operand's call destructs it once it is held (`sema_call.semaCancelHoist`, N-252).
+/// inactive in the state of its local, so until the consumer takes the value it is owned like a call result: once it is
+/// held, a cancel pad of a later operand's call (`sema_call.semaCancelHoist`) or the error return of a later `f()!`
+/// destructs it (N-252).
 pub fn isMovedMember(c: *cy.Chunk, res: sema.ExprResult) bool {
     return res.owned and c.member_moves.contains(@intFromPtr(res.ir));
 }

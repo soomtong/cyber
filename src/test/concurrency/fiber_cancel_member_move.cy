@@ -84,6 +84,19 @@ fn work(n int):
         case 7: c7()
         case 8: c8()
         else: c9()
+-- The error return of a later argument destructs the member too.
+fn bad(n int) -> !int:
+    if n > 0: return error.Bad
+    return n
+fn err_arg(n int) -> !int:
+    w := mkw()
+    x := outer(move w.a, bad(n)!)
+    return x
+_ = err_arg(1) !else 0
+test.eq(0, live)
+test.eq(1, err_arg(0)!)
+test.eq(0, live)
+
 for 0..10 |n|:
     done := false
     steps := 0

@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 1018-d48539e</span>
+    <span class="version">v0.5.17-dev 1020-2e0a21e</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -9405,7 +9405,7 @@ fn read_sensor() -&gt; !str:
 <ul>
 <li><code>res.status</code> is written as in HTTP: 205 for 2.05 (Content), 404 for 4.04. A response with any status is a <code>Response</code>. An error means that no response came, or one that cannot be used.</li>
 <li><code>res.payload</code> is the data as bytes, <code>res.text()!</code> reads it as text and <code>res.cbor(T)!</code> as CBOR. <code>res.content_format()</code> tells the format, and <code>res.option(coap.ETag)</code> gives another option.</li>
-<li><code>coap.request(method, url, opts)</code> sends another method, with <code>opts.payload</code> and its <code>content_format</code>. A payload of more than 1024 bytes goes in blocks. The methods are <code>'GET'</code>, <code>'POST'</code>, <code>'PUT'</code>, <code>'DELETE'</code>, <code>'FETCH'</code>, <code>'PATCH'</code> and <code>'IPATCH'</code>.</li>
+<li><code>coap.request(method, url, opts)</code> sends another method, with <code>opts.payload</code> and its <code>content_format</code>. A payload of more than 1024 bytes goes in blocks, up to 64 MiB, or less when the server wants smaller blocks. The methods are <code>'GET'</code>, <code>'POST'</code>, <code>'PUT'</code>, <code>'DELETE'</code>, <code>'FETCH'</code>, <code>'PATCH'</code> and <code>'IPATCH'</code>.</li>
 </ul>
 <p>A <code>Client</code> sends more than one request to a server from one socket, which saves looking up the host each time:</p>
 <pre><code class="language-cy">use cbor
@@ -9425,7 +9425,7 @@ fn update(host str) -&gt; !Reading:
 <li><code>error.Reset</code> means that the server rejected the message.</li>
 <li>A large response comes in blocks (RFC 7959), and <code>get</code> joins them. More than <code>max_payload</code> bytes (1 MiB) are <code>error.TooLarge</code>. Blocks that do not fit together, as when the resource changes meanwhile, are <code>error.BadResponse</code>: ask again.</li>
 <li>A name uses the first of its addresses. Give an address in the URL to choose another one. A link-local IPv6 address has its network interface after <code>%25</code>: <code>coap://[fe80::1%25en0]/temp</code>.</li>
-<li>The messages are not encrypted, and anyone in the network can answer in the name of the server. Use CoAP in a network that you trust. <code>coaps</code> and multicast addresses are <code>error.Unsupported</code>.</li>
+<li>The messages are not encrypted, and anyone in the network can answer in the name of the server. Use CoAP in a network that you trust. <code>coaps</code>, multicast addresses and <code>255.255.255.255</code> are <code>error.Unsupported</code>.</li>
 </ul>
 <p><code>coap.serve(sock, handler, opts)</code> is a server. It works like <a href="#http-server" title=""><code>http_server.serve</code></a>: a function from a <code>Request</code> to a <code>Response</code>, on one thread, with a fiber for each request.</p>
 <pre><code class="language-cy">use coap
@@ -9460,7 +9460,7 @@ fn main() -&gt; !void:
 <li>Clients look for resources at <code>/.well-known/core</code> (RFC 6690). The server answers from <code>links</code>, also when the query filters them (<code>?rt=temperature*</code>).</li>
 <li>A <code>GET</code> or <code>FETCH</code> whose <code>Accept</code> is another format than that of the response is answered with 4.06.</li>
 <li>A request to a multicast group is answered after a random time of up to 5 seconds (<code>leisure</code>), and only when the answer is a 2.xx with a payload. <code>req.multicast</code> tells such a request.</li>
-<li>A request with an option that must be understood is answered with 4.02. List an option in <code>critical</code> when the handler looks at it itself, such as <code>coap.IfMatch</code>.</li>
+<li>A request with an option that must be understood is answered with 4.02. List an option in <code>critical</code> when the handler looks at it itself, such as <code>coap.IfMatch</code>. A request with more than 256 options is rejected with a reset, or dropped when it is not confirmable.</li>
 <li>A payload that comes in blocks is joined before the handler runs, up to 1 MiB (<code>max_payload</code>). A larger one is answered with 4.13. At most 64 payloads wait for more blocks at a time, 16 of one address, and a further one is answered with 5.03.</li>
 </ul>
 <p><code>coap.observe(url)</code> follows a resource (RFC 7641). The server sends its state now and each time that it changes, so the program does not have to ask again and again:</p>
@@ -9472,7 +9472,7 @@ fn watch() -&gt; !void:
         print(res.text()!)
 </code></pre>
 <ul>
-<li><code>next</code> waits for the next state. When the resource changes faster than the program reads, states in between are left out. After a pause, the first state can be an older one, and the last one follows at once.</li>
+<li><code>next</code> waits for the next state. When the resource changes faster than the program reads, states in between are left out. After a pause, the first state can be an older one, and the last one follows at once. After a pause of more than 30 seconds, <code>next</code> asks the server again.</li>
 <li>It returns <code>none</code> when no more states come: the server does not let the resource be observed, or the last response was an error, such as 4.04.</li>
 <li>After the time for which a state counts (<code>Max-Age</code>, 60 seconds when the server does not say), <code>next</code> asks the server again and returns the answer. So a server that is gone is <code>error.TimedOut</code>, and the program does not wait for ever.</li>
 <li><code>obs.close()</code> tells the server to stop. An observation that goes out of scope does the same.</li>

@@ -17,7 +17,7 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MODELS = ['fiber', 'fiber_spawn', 'thread', 'serve']
+MODELS = ['fiber', 'fiber_spawn', 'thread', 'serve', 'serve_parallel']
 # Name, path, requests, connections. The counts keep each sample between about 0.2 and 3 seconds.
 LOADS = [
     ('fast', '/', 20000, 32),

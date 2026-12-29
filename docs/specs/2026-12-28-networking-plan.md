@@ -1,6 +1,6 @@
 # 네트워크 계획: HTTP/1.1 서버, CoAP, CBOR
 
-작성일 2026-12-28. 상태: 결정됨(8절), 구현 중. 0단계는 끝났다(2026-12-29). 1단계 `serve`도 끝났다(2026-12-29, `docs/decisions/project_http_server.md`). 다음은 2단계다.
+작성일 2026-12-28. 상태: 결정됨(8절), 구현 중. 0단계는 끝났다(2026-12-29). 1단계 `serve`도 끝났다(2026-12-29, `docs/decisions/project_http_server.md`). 2단계 `serve_parallel`도 끝났다. 다음은 3단계다.
 
 ## 1. 목표와 정해진 것
 
@@ -163,7 +163,7 @@ coap.serve(&sock, handle, {})!
 | --- | --- | --- |
 | 0. 기반(끝남, 2026-12-29) | 소켓의 `_fd_guard`(2절 4번), panic을 값으로 받는 `Future` API, `Scope.start`의 `NoCopy` `move`, 문서 셋 정정 | 없음 |
 | 1. HTTP `serve`(끝남, 2026-12-29) | 파서, 연결 층, 한도, 종료, fiber 모델 | 0 |
-| 2. HTTP `serve_parallel` | 요청마다 `spawn`, panic을 500으로, 동시 요청 한도 | 1 |
+| 2. HTTP `serve_parallel`(끝남, 2026-12-29) | 요청마다 `spawn`, panic을 500으로, 동시 요청 한도 | 1 |
 | 3. `net` UDP | 4절의 나머지 | 없음 |
 | 4. CBOR | 6절의 `cbor` 모듈 | 없음 |
 | 5. CoAP 코덱 · 클라이언트 | 코덱, 재전송, `get` · `request` · `Client`, CBOR payload 도우미 | 4 |

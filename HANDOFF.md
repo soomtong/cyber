@@ -6,7 +6,7 @@
   2026-12-21 ~ 28의 끝낸 일, 성능 작업, 빌림 마감)
 - 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정: `docs/dev-notes.md`
 - 결정: `docs/decisions/INDEX.md`
-- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-262, 머리에 열린 항목 현황, '빌림의 열린 구멍' 절)
+- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-263, 머리에 열린 항목 현황, '빌림의 열린 구멍' 절)
 
 ## 목표
 
@@ -142,7 +142,7 @@ Homebrew `soomtong/tap/cyber`). 기록은
 
 - [ ] 네트워크(HTTP/1.1 서버 두 모델, CoAP 클라이언트 · 서버, CBOR): 계획 `docs/specs/2026-12-28-networking-plan.md`.
   0단계는 2026-12-29에 끝났다(소켓 cleanup N-257, `Datagram.host`의 zone, `Future.outcome()`, fiber로 `NoCopy` 옮기기).
-  1단계 `http_server.serve`도 끝났다(`docs/decisions/project_http_server.md`). 다음은 2단계 `serve_parallel`, 그 뒤 CoAP다.
+  1단계 `http_server.serve`도 끝났다(`docs/decisions/project_http_server.md`). 2단계 `serve_parallel`도 끝났다. 다음은 3단계 `net` UDP, 그 뒤 CBOR · CoAP다.
 - [ ] 백엔드 서버(세 번째 용도, `project_backend_server.md`): 시작 시점, `http` 서버 모듈의 위치, netpoller 시기, DB
   순서
 - [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보"의 남은 것: 바이트 크기 포매터, `main` 오류의 trace 위치, wasi의

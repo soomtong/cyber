@@ -1,6 +1,6 @@
 # http_server 모듈 (2026-12-29)
 
-상태: 1단계 `serve` 구현. 계획은 `docs/specs/2026-12-28-networking-plan.md` 3절, 다른 언어와의 비교는
+상태: 1단계 `serve`와 2단계 `serve_parallel` 구현. 계획은 `docs/specs/2026-12-28-networking-plan.md` 3절, 다른 언어와의 비교는
 `project_http_server_compare.md`에 있다. 여기에는 구현하며 정한 것만 적는다.
 
 ## 사용자가 정한 것
@@ -29,10 +29,23 @@
 - 핸들러의 오류와 보낼 수 없는 응답(헤더의 줄바꿈, 서버가 쓰는 헤더)은 stderr에 적고 500으로 답한다.
 - 응답의 헤더가 맵이라 `Set-Cookie`는 하나만 보낼 수 있다. 필요해지면 필드를 더한다.
 
+## serve_parallel (2단계)
+
+- 연결 층은 `serve`와 같고 핸들러를 부르는 자리(`run`)만 다르다. 핸들러 타입은 `fn(&Request) -> !Response`라 상태를 캡처한
+  클로저는 컴파일 오류다.
+- 핸들러는 `Scope.spawn`이 아니라 `spawn`으로 돌린다. scope의 스레드는 `outcome()`으로 읽어도 panic이 join에서 다시 나와 서버를
+  끝내고, 끝나지 않는 핸들러가 있으면 서버도 멈추지 못한다. 대신 `shutdown_timeout`이 지난 핸들러의 스레드는 프로그램이 끝날
+  때까지 남을 수 있고, 차례를 기다리던 핸들러는 그 뒤에 시작할 수도 있다.
+- 핸들러의 시간 한도는 두지 않았다. 스레드를 밖에서 멈출 수 없어 답만 먼저 보낼 수 있고 CPU는 그대로 잡힌다. 끝나지 않는 핸들러가
+  CPU 수만큼 있으면 새 요청도 기다린다(리뷰 확인).
+- `max_requests`의 기본값은 256이다. 기다리는 스레드에 더 주는 worker 수(`worker.zig` `MaxBlockedWorkers`)와 같다. 넘은 요청은 줄에
+  세우지 않고 503으로 답한다.
+
 ## 확인 (macOS, ReleaseSafe)
 
 - behavior 시험 `modules/http_server.cy`, curl, `ab`, nginx 1.31 뒤(keepalive, chunked 요청 본문 포함).
 - 벤치(`src/test/bench/http_server`, 5회 중앙값): 바로 답하는 요청은 `serve`가 초당 4.0만, 검사와 한도가 없는 프로토타입이 9.5만이다.
   요청당 CPU는 23 us와 9 us로, 차이 14 us가 머리 검사 · 시간 한도 · 응답 머리의 값이다. 계산하거나 기다리는 핸들러에서는 둘이 비슷하다.
+- `serve_parallel`은 약 1.5 ms 계산하는 핸들러에서 초당 4,975(`serve`는 632), 바로 답하는 핸들러에서 2.5만(`serve`는 4.3만)이다.
 - 요청 25만여 개 뒤에도 RSS는 약 41 MB로 늘지 않았다.
 - `use http_server`와 `serve`까지 더한 시작 시간은 약 37 ms(빈 스크립트 7 ms)다.

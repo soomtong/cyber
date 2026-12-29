@@ -1583,6 +1583,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/net_ip.cy");
             run.case("modules/net_unix_udp.cy");
             run.case("modules/http_server.cy");
+            run.case("modules/http_server_parallel.cy");
             run.case("modules/net_thread_panic.cy");
             run.case("modules/net_stop_blocked.cy");
             run.case("modules/net_fiber.cy");

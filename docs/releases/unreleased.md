@@ -93,6 +93,9 @@
 - 새 표준 모듈 `http_server`: `http_server.serve(listener, handler, opts)!`가 HTTP/1.1 요청에 답한다. 연결마다 fiber 하나를
   쓰고, 핸들러는 `fn(&Request) -> !Response` 함수나 상태를 캡처한 클로저다. 크기 · 시간 · 연결 수의 한도가 처음부터 켜져
   있고, 신호나 future로 멈추면 진행 중인 요청을 마치고 돌아온다. chunked 요청 본문, 스트리밍 응답, 라우터는 아직 없다.
+- `http_server.serve_parallel(listener, handler, opts)!`은 요청마다 핸들러를 스레드에서 돌린다. 여러 코어를 쓰고, 핸들러의
+  panic은 그 요청의 500으로 끝난다. 핸들러는 캡처가 없는 함수여야 한다. 동시에 도는 핸들러가 `max_requests`(256)를 넘으면
+  503이다.
 - `FutureResolver[void]`에 인자 없는 `complete()`가 생겼다. 전에는 `void` 값을 달라고 해서 쓸 수 없었다. `is_done()`은 이미
   끝냈는지 알려 준다(두 번째 `complete`는 panic이다).
 - `net.Conn.close_write()`는 쓰는 쪽만 끝낸다(`shutdown(SHUT_WR)`). 상대는 끝까지 읽고 답할 수 있다.

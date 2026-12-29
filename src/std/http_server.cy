@@ -3,8 +3,9 @@ use net
 use os
 use time
 
---| An HTTP/1.1 server on top of `net`. `serve` answers the requests of a listener with a function from a `Request` to a
---| `Response`.
+--| An HTTP/1.1 server on top of `net`. `serve` and `serve_parallel` answer the requests of a listener with a function
+--| from a `Request` to a `Response`. `serve` runs all handlers on one thread, where they share memory. `serve_parallel`
+--| runs each on a thread of its own, for handlers that compute or may panic.
 --|
 --| ```cy
 --| use http_server
@@ -30,6 +31,8 @@ type Options:
     max_body_bytes int = 1024 * 1024
     --| The most connections at a time. The next ones wait in the queue of the listener until one ends.
     max_connections int = 1024
+    --| For `serve_parallel`, the most handlers at a time. A request past it is answered with 503.
+    max_requests int = 256
     --| The time for a whole head to arrive, from its first byte. For the first request of a connection it starts when
     --| the client connects. A late head is answered with 408.
     head_timeout time.Duration = time.seconds(10)
@@ -108,8 +111,11 @@ fn redirect(location str, status int) -> Response:
     headers['Content-Type'] = content_type
     return Response{status: status, headers: move headers, body: body.to_bytes()}
 
---| What answers a request. A function, or a closure that captures the state of the server.
+--| What answers a request in `serve`. A function, or a closure that captures the state of the server.
 type Handler = Func[fn(&Request) -> !Response]
+
+--| What answers a request in `serve_parallel`. A function without captures, because the threads share no memory.
+type ParallelHandler = fn(&Request) -> !Response
 
 --| Answers the requests that come to `listener` with `handler` until the server is stopped (`Options.signals`,
 --| `Options.stop`). Without either it runs on.
@@ -126,10 +132,36 @@ type Handler = Func[fn(&Request) -> !Response]
 --|
 --| The errors are `error.InvalidArgument` for a limit that is not positive, and those of the listener.
 fn serve(listener net.Listener, handler Handler, opts Options) -> !void:
+    serve_with(move listener, Runner.shared(handler), move opts)!
+
+--| Answers the requests that come to `listener` like `serve`, but runs `handler` on a thread of its own for each
+--| request (`spawn`). So handlers that compute use all CPUs. A panic of a handler is written to stderr and answered
+--| with 500, and the server goes on.
+--|
+--| About as many handlers compute at a time as there are CPUs, and the next ones wait for their turn. Handlers that
+--| wait do not count. There is no time limit for a handler: one that never ends keeps its CPU until the program ends.
+--|
+--| The request and the response are copied between the threads, which costs more than the call of `serve` for a
+--| handler that answers at once. The handlers share no lists, strings or maps, also not through a `global`. Use
+--| `serve` for those.
+--|
+--| At most `Options.max_requests` handlers run at a time. The next requests are answered with 503.
+--|
+--| To stop, it does the same as `serve`. A handler that is not done after `Options.shutdown_timeout` loses its
+--| connection. Its thread is not stopped before the program ends, and one that had no turn yet can still start.
+fn serve_parallel(listener net.Listener, handler ParallelHandler, opts Options) -> !void:
+    serve_with(move listener, Runner.parallel(handler), move opts)!
+
+-- Where a handler runs. The rest of the server is the same for both.
+-type Runner enum:
+    case shared   Handler
+    case parallel ParallelHandler
+
+-fn serve_with(listener net.Listener, runner Runner, opts Options) -> !void:
     check(&opts)!
     signals := opts.signals
     group := ^Scope.new()
-    server := ^Server{listener: move listener, handler: handler, opts: move opts, group: group}
+    server := ^Server{listener: move listener, runner: runner, opts: move opts, group: group}
     server.group.start(accept_all, {server})
     if signals.len() > 0 or server.opts.stop != none:
         server.group.start(wait_stop, {server})
@@ -155,7 +187,8 @@ fn (&Ending) @deinit():
     s.group = ^Scope.new()
 
 -fn check(opts &Options) -> !void:
-    if opts.max_head_bytes <= 0 or opts.max_body_bytes < 0 or opts.max_connections <= 0:
+    if opts.max_head_bytes <= 0 or opts.max_body_bytes < 0 or opts.max_connections <= 0 or
+        opts.max_requests <= 0:
         return error.InvalidArgument
     zero := time.millis(0)
     for {opts.head_timeout, opts.body_timeout, opts.write_timeout, opts.idle_timeout} |d|:
@@ -168,12 +201,14 @@ fn (&Ending) @deinit():
 
 -type Server:
     listener net.Listener
-    handler  Handler
+    runner   Runner
     opts     Options
     group    ^Scope
     stopping bool = false
     clients  Map[int, ^Client] = {}
     next_id  int = 0
+    -- The handlers of `serve_parallel` that run now.
+    running  int = 0
     -- Set while `accept_all` waits for a connection to end.
     slot     ?FutureResolver[void] = none
     -- The `Date` header of the second `date_sec`.
@@ -260,7 +295,7 @@ fn (&Ending) @deinit():
         keep := head.keep
         is_head := head.method == 'HEAD'
         req := Request{method: head.method, path: head.path, query: head.query, headers: move head.headers, body: body}
-        res := run(s, &req)
+        res := run(s, move req)
         -- A client that sends requests without a pause would keep the other fibers waiting, because its socket is
         -- always ready. This also lets a handler that stopped the server see it stop here.
         suspend
@@ -348,14 +383,42 @@ fn (&Ending) @deinit():
     return body
 
 -- Runs the handler. Its error is logged, and the client gets a 500 that does not tell what went wrong.
--fn run(s ^Server, req &Request) -> Response:
-    res := s.handler(req) !else |err|:
-        log('%{req.method} %{req.path}: %{err}')
-        return text('Internal Server Error', 500)
+-fn run(s ^Server, req Request) -> Response:
+    name := '%{req.method} %{req.path}'
+    switch s.runner:
+        case .shared |handler|:
+            return checked(name, handler(&req))
+        case .parallel |handler|:
+            if s.running >= s.opts.max_requests:
+                return text('Service Unavailable', 503)
+            s.running += 1
+            -- Not a thread of the scope: its panic would end the server where the scope joins, and a handler that never
+            -- ends would keep the server from stopping.
+            how := (spawn call(handler, move req)).outcome()
+            s.running -= 1
+            switch how:
+                case .done:
+                    return checked(name, move how.!done)
+                case .panicked |msg|:
+                    return failed(name, 'panic: %{msg}')
+                case .cancelled:
+                    return failed(name, 'the thread was cancelled')
+
+-- The thread of a request.
+-fn call(handler ParallelHandler, req Request) -> !Response:
+    return handler(&req)
+
+-fn checked(name str, answer !Response) -> Response:
+    res := (move answer) !else |err|:
+        return failed(name, str(err))
     if bad_response(&res) |why|:
-        log('%{req.method} %{req.path}: %{why}')
-        return text('Internal Server Error', 500)
+        return failed(name, why)
     return res
+
+-fn failed(name str, why str) -> Response:
+    -- A panic message can have bytes of the request. Escaped, it stays on its line of the log.
+    log('%{name}: %{why.escape()}')
+    return text('Internal Server Error', 500)
 
 -- Why a response cannot be sent. A line break in a header would let a value from outside write a response of its own.
 -fn bad_response(res &Response) -> ?str:

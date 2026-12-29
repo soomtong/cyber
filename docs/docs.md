@@ -9844,7 +9844,34 @@ fn count_hits(hits ^Counter) -> http_server.Handler:
         hits.n += 1
         return http_server.text('%{hits.n}')
 ```
-The other side of this is that a handler that computes for long keeps every connection waiting, and that a panic in a handler ends the server. Run such work on another thread. The other requests go on while the handler waits for it, and [`outcome`](#how-a-future-ended) turns a panic into a value:
+The other side of this is that a handler that computes for long keeps every connection waiting, and that a panic in a handler ends the server. `http_server.serve_parallel(listener, handler, opts)` runs the handler of each request on a [thread](#threads) of its own instead:
+```cy
+fn count_words(req &http_server.Request) -> !http_server.Response:
+    var counts Map[str, int] = {}
+    for req.text()!.split(' ') |word|:
+        counts[word] = (counts.get(word) ?else 0) + 1
+    return http_server.json(counts)
+
+http_server.serve_parallel(net.listen('127.0.0.1', 8080)!, count_words, {signals: {.interrupt, .terminate}})!
+```
+The requests, the limits and the way to stop are the same, so a plain function that uses no managed global works with both:
+
+| | `serve` | `serve_parallel` |
+| --- | --- | --- |
+| Handlers run | in turn, on the thread of the server | on threads, on all CPUs |
+| Handler | a function or a closure | a function without captures |
+| Shared state | a captured `^T`, without a lock | no managed values: use a file or a database |
+| A panic in a handler | ends the server | is a 500 for that request |
+| Cost of a request | the call | a thread, and a copy of the request and the response |
+| Use it for | gateways, caches, counters, handlers that wait | computing, converting, code that may panic |
+
+A handler of `serve_parallel` that reads a managed `global`, such as a list of routes, panics, so its request gets a 500. Build such a table in the handler. A text or a number can be a `const`. A `global` number is shared by all threads without a lock, so counting in it can lose a count ([globals and threads](#globals-and-threads)).
+
+About as many handlers compute at a time as there are CPUs. The next ones wait for their turn, while handlers that wait for a socket or a timer do not count. A handler has no time limit, and one that never ends keeps its CPU. When that happens on every CPU, no request is answered any more. At most `max_requests` handlers run or wait for their turn, and the next request gets a 503.
+
+A handler that is not done after `shutdown_timeout` loses its connection, and `serve_parallel` returns. The thread cannot be stopped before the program ends, and a handler that had no turn yet can still start.
+
+In `serve`, a single heavy handler can also start its own thread. The other requests go on while it waits, and [`outcome`](#how-a-future-ended) turns a panic into a value:
 ```cy
 -- Panics when the bytes are not an image.
 fn shrink(image []byte) -> []byte:
@@ -9857,7 +9884,7 @@ fn resize(req &http_server.Request) -> !http_server.Response:
         case .cancelled:      return http_server.text('stopped', 503)
 ```
 
-The server runs until something stops it: one of the `signals`, or the end of the future `stop`. It then takes no new connections, closes those without a request, waits up to `shutdown_timeout` for the requests in progress, and `serve` returns. Handlers that are still waiting after that are cancelled. A second signal in that time ends the program at once.
+The server runs until something stops it: one of the `signals`, or the end of the future `stop`. It then takes no new connections, closes those without a request, waits up to `shutdown_timeout` for the requests in progress, and `serve` returns. Handlers of `serve` that are still waiting after that are cancelled. A second signal in that time ends the program at once.
 
 A handler stops the server through a `FutureResolver[void]`. Two requests can ask for it, and a second `complete()` panics, so ask `is_done()` first:
 ```cy
@@ -9885,7 +9912,8 @@ The limits are on from the start. Set the options to change them:
 | `body_timeout` | 30 s | 408 |
 | `write_timeout` | 30 s without progress | the connection closes |
 | `idle_timeout` | 75 s | the connection closes |
-| `shutdown_timeout` | 10 s | the handlers are cancelled |
+| `max_requests` | 256 (`serve_parallel` only) | 503 |
+| `shutdown_timeout` | 10 s | the handlers are cancelled (`serve`) or left behind (`serve_parallel`) |
 
 The server is meant for a trusted network, or to run behind a proxy that does TLS, such as nginx. Keep `idle_timeout` longer than that of the proxy (60 seconds in nginx), so that the proxy does not send a request on a connection that the server is closing. A request that two servers could read differently is refused with 400: two lengths, a length together with `Transfer-Encoding`, a space before the colon of a header, a `Host` that is not one. A chunked request body is a 501. nginx turns it into one with a length by default. Streamed responses, `Upgrade` and a router are not there yet. `headers` is a map, so a response has one `Set-Cookie`.
 

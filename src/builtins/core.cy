@@ -4980,11 +4980,15 @@ fn @copy(src Ptr[%T]) -> T:
                 return payload.*
 
         #case .choice |choice_t|:
-            switch meta.choice_tag(src.*):
-                #for meta.enum_values(T.Tag) |Tag|:
-                    case Tag:
-                        payload := *meta.access_choice_case(src.*, Tag)
-                        return meta.init_choice(T, Tag, payload.*)
+            -- A `@copy` of the program, as for a struct (N-264).
+            #if meta.has_decl(T, '@copy'):
+                return src.@copy()
+            #else:
+                switch meta.choice_tag(src.*):
+                    #for meta.enum_values(T.Tag) |Tag|:
+                        case Tag:
+                            payload := *meta.access_choice_case(src.*, Tag)
+                            return meta.init_choice(T, Tag, payload.*)
 
         #case .ref_trait:
             -- The copy shares the impl object, so it needs its own reference.

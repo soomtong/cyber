@@ -2877,7 +2877,7 @@ print(w.x)     --> 30.0
 print(v.x)     --> 100.0
 ```
 
-A field is assigned in a place: a variable, a field or an element of one, or a value behind a reference. A field of a temporary value, such as the struct that a call returns, is not a place, since the write would be lost with the value. So `mk().x = 1`, `mk().x += 1` and `mk().inner.x = 1` are the compile error 'Cannot assign to a field of a temporary value. Assign the value to a variable first.' For an element of an array in a temporary value (`mk().v[1] = 5` for `v [3]int`), the error is 'Cannot assign to an element of a temporary value. Assign the value to a variable first.'
+A field is assigned in a place: a variable, a field or an element of one, or a value behind a reference. A field of a temporary value, such as the struct that a call returns, is not a place, since the write would be lost with the value. So `mk().x = 1`, `mk().x += 1` and `mk().inner.x = 1` are the compile error 'Cannot assign to a field of a temporary value. Assign the value to a variable first.' For an element of an array in a temporary value (`mk().v[1] = 5` for `v [3]int`), the error is 'Cannot assign to an element of a temporary value. Assign the value to a variable first.' This holds for a temporary of a type with a `@deinit` or with members that own memory too, for the payload of a choice or an element of a vector in a temporary (`mk().!one.n = 3`, `mk_pair()[0].n = 3`) and for a [moved member](#moving) (`(move w.a).n = 3`).
 
 Through a reference the write stays, so `get_ref().x = 1` is valid for a `^Vec2` or a `&&Vec2` result.
 
@@ -3907,7 +3907,7 @@ fn (&Side) text() -> str:
 
 print([]Side{.heads, .tails}.join(' '))     --> H T
 ```
-The `Tag` of a choice has the cases only, not the traits. An enum without payloads cannot implement `NoCopy`, since each use of a case copies it.
+The `Tag` of a choice has the cases only, not the traits. An enum without payloads cannot implement `NoCopy`, since each use of a case copies it. For the same reason it cannot have a `@deinit` or a `@copy`: 'An enum without payloads cannot have a `@deinit`: its values are copied as bits and never destructed.' A `cunion` and an error set cannot have them either.
 
 It is a compile error when a type is declared to implement a trait but does not satisfy the trait's interface. The implementing method must have the same number of parameters, the same parameter types and the same return type as the trait method. Implicit conversions such as `int` to `float` do not count, so `fn (&Circle) scale(k int)` does not implement `fn scale(k float)`.
 

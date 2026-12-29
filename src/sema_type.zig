@@ -423,6 +423,29 @@ pub fn reserve_error_set(c: *cy.Chunk, decl: *ast.EnumDecl) !*cy.sym.TypeSym {
     return sym;
 }
 
+/// Reports a `@deinit` or a `@copy` of a type whose values are copied as bits and never destructed: an enum without
+/// payloads (each use of a case copies it) and a `cunion` (N-262). The hook would never run, or crash the compiler.
+/// An error set is checked where the hook is declared (`sema_resolve.ensureDeclNamePath`).
+fn checkNoValueHooks(c: *cy.Chunk, sym: *cy.sym.TypeSym, what: []const u8, node: *ast.Node) !void {
+    const mod = if (sym.instance) |inst| inst.getSymTemplate().getMod() else sym.getMod();
+    for ([_][]const u8{ "@deinit", "@copy" }) |hook| {
+        const hook_sym = mod.getSym(hook) orelse continue;
+        var at = node;
+        switch (hook_sym.type) {
+            .func => if (hook_sym.cast(.func).first.decl) |decl| {
+                at = @ptrCast(decl);
+            },
+            .func_template => at = hook_sym.cast(.func_template).decl,
+            else => {},
+        }
+        return c.reportErrorFmt("{} cannot have a `{}`: {}", &.{v(what), v(hook), v(noValueHookReason(hook))}, at);
+    }
+}
+
+pub fn noValueHookReason(hook: []const u8) []const u8 {
+    return if (std.mem.eql(u8, hook, "@copy")) "its values are copied as bits." else "its values are copied as bits and never destructed.";
+}
+
 pub fn resolve_enum_type(c: *cy.Chunk, enum_t: *cy.types.Enum, node: *ast.Node) !void {
     const sym = enum_t.base.sym();
     try sema_resolve.pushSymResolveContext(c, @ptrCast(sym), node);
@@ -430,6 +453,7 @@ pub fn resolve_enum_type(c: *cy.Chunk, enum_t: *cy.types.Enum, node: *ast.Node) 
 
     const decl = sym.decl.?.cast(.enumDecl);
     if (!enum_t.base.isResolved()) {
+        try checkNoValueHooks(c, sym, "An enum without payloads", node);
         try resolve_type_impls(c, &enum_t.base, decl.impls.slice());
         // A case of an enum is a constant that each use copies (`Side.heads`), so `NoCopy` would refuse every use.
         if (enum_t.base.info.no_copy) {
@@ -500,6 +524,7 @@ pub fn resolve_cunion_type(c: *cy.Chunk, c_union: *cy.types.CUnion, node: *ast.N
     const sym = c_union.base.sym();
     try sema_resolve.pushSymResolveContext(c, @ptrCast(sym), node);
     defer sema_resolve.popResolveContext(c);
+    try checkNoValueHooks(c, sym, "A `cunion`", node);
 
     var alignment: u8 = 1;
     var max_payload_size: usize = 0;
@@ -680,7 +705,8 @@ pub fn declare_choice_cases(c: *cy.Chunk, choice_t: *cy.types.Choice, decl: *ast
     choice_t.fields_arr[0] = .{ .sym = undefined, .type = c.sema.i64_t, .offset = 0 };
     choice_t.fields_arr[1] = .{ .sym = undefined, .type = c.sema.void_t, .offset = 8 };
 
-    choice_t.base.info.managed = has_managed_payload;
+    // A `@deinit` of the program runs also when no payload owns memory (`case id int`), as for a struct (N-264).
+    choice_t.base.info.managed = has_managed_payload or sym.has_decl("@deinit");
     choice_t.base.info.borrow_only = has_borrow_payload;
     choice_t.base.info.ex_borrow = has_ex_borrow_payload;
 

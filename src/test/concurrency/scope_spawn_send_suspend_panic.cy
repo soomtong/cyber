@@ -27,22 +27,22 @@ run()!
 --core:4781:24 @send[W]:
 --                return src.@send(dst)
 --                       ^
---core:7737:58 Scope.spawn:
+--core:7741:58 Scope.spawn:
 --        @ptr_init(*meta.access(thread_args, param_name), @send(thread, *meta.access(args, param_name)))
 --                                                         ^
 --@MainPath():13:14 member:
 --        f := s.spawn(take, {W{n: 1}})
 --             ^
---core:7939:9 @scope_entry[<FuncSig>]:
+--core:7943:9 @scope_entry[<FuncSig>]:
 --        @call(func, args) !else |err|:
 --        ^
---core:7884:34 Scope.run:
+--core:7888:34 Scope.run:
 --        if @bitCast(FiberStatus, @fiber_resume(child)) == .done:
 --                                 ^
---core:7774:5 Scope.join:
+--core:7778:5 Scope.join:
 --    self.run()
 --    ^
---core:7829:12 @scope_join:
+--core:7833:12 @scope_join:
 --    return s.join()
 --           ^
 --@MainPath():16:5 run:

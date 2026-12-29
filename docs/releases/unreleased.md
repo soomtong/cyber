@@ -102,6 +102,17 @@
 
 ## 그 밖의 고침
 
+- 페이로드가 메모리를 갖지 않는 choice(`case id int`, `case none`)의 `@deinit`과 `@copy`가 돌지 않던 것을 고쳤다(N-264).
+  페이로드가 메모리를 갖는 choice도 `@copy`는 무시되고 페이로드가 그대로 복사되었다. 이제 구조체처럼 프로그램의
+  `@copy`와 `@deinit`이 돈다.
+- `@deinit`이나 관리 필드가 있는 임시값의 필드 · 원소에 대입하면 컴파일되고 아무 효과가 없던 것을 고쳤다(N-261):
+  `mkR(1).n = 4`, `mkW().a.n = 4`, `mkC().!one.n = 3`, `mkR().v[1] = 5`, `(move w.a).n = 3`. 임시 고정 배열의 원소를
+  거친 대입(`mkArr()[0].n = 4`)은 평범한 구조체여도 같았다. 이제 평범한 구조체처럼
+  'Cannot assign to a field of a temporary value. Assign the value to a variable first.'(원소는 'Cannot assign to an
+  element of a temporary value. ...')다.
+- 페이로드 없는 enum에 `@deinit`을 선언하면 컴파일러가 'TODO: E'로 죽던 것을 고쳤다(N-262). 그런 enum과 `cunion`은
+  `@deinit`도 `@copy`도 가질 수 없다(error set도 같다. 그 `@deinit`도 컴파일러를 죽였다): 'An enum without payloads cannot have a `@deinit`: its values are copied as bits and
+  never destructed.' 전에는 enum의 `@copy`와 `cunion`의 `@deinit`이 컴파일되고 한 번도 돌지 않았다(깨지는 변경).
 - 같은 지역에서 다른 필드를 먼저 옮긴 뒤 옮긴 필드의 부분을 읽거나 빌리면(`x := move w.a` 다음 `(move w.b).n`,
   `&(move w.b)`, 인덱스나 뒤 인자 안의 `(move w.b).n`) 'This member was moved and is no longer alive.'로 잘못 거절하던 것을
   고쳤다(N-254). 그 필드는 옮긴 뒤 온전한 값이다.

@@ -30,7 +30,7 @@ h.m.get_or_put(k(1), V{n: 2}).n += 5
 --@MainPath():17:9 V.@deinit:
 --        gr.?.m = {}
 --        ^
---core:5157:9 @destruct[V]:
+--core:5161:9 @destruct[V]:
 --        val.@deinit()
 --        ^
 --core:4248:1 HashMap.get_or_put:

@@ -554,6 +554,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/move_branch.cy");
     run.case("memory/move_member_value.cy");
     run.case("memory/move_member_after_move.cy");
+    run.case("memory/choice_hooks_plain_payload.cy");
     run.case("memory/move_member_partial_error.cy");
     run.case("memory/move_member_partial_implicit_error.cy");
     run.case("memory/deinit_no_copy_moves.cy");
@@ -1313,6 +1314,10 @@ fn test_types(run: *Runner) void {
     run.case("types/cunion_borrow_case_error.cy");
     run.case("types/cunion_case_assign_type_error.cy");
     run.case("types/cunion_dup_case_error.cy");
+    run.case("types/cunion_deinit_error.cy");
+    run.case("types/enum_deinit_error.cy");
+    run.case("types/enum_copy_error.cy");
+    run.case("types/error_set_deinit_error.cy");
     run.case("types/cunion_eq_error.cy");
     run.case("types/partial_vector_eq_error.cy");
     run.case("types/partial_vector_ptr.cy");
@@ -1323,6 +1328,10 @@ fn test_types(run: *Runner) void {
     run.case("types/cunion_stack_grow.cy");
     run.case("types/partial_vector_stack_grow.cy");
     run.case("types/assign_temp_struct_field_error.cy");
+    run.case("types/assign_temp_deinit_field_error.cy");
+    run.case("types/assign_temp_managed_part_error.cy");
+    run.case("types/assign_temp_vector_elem_error.cy");
+    run.case("memory/assign_moved_member_field_error.cy");
     run.case("types/assign_temp_nested_field_error.cy");
     run.case("types/assign_temp_element_error.cy");
     run.case("types/assign_temp_cunion_field_error.cy");

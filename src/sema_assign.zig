@@ -24,7 +24,7 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
     // `d.items[0] = 1` changes the element's list.
     if (rec.type.kind() == .vector) try checkElemCopyWriteNode(c, left.left, node);
     // An element of an array value that is not a place (`mk().v[1] = 5`, a call result): the write would be lost.
-    if (rec.type.kind() == .vector and (!rec.addressable or isHeldOperand(c, rec))) {
+    if (rec.type.kind() == .vector and (!rec.addressable or isHeldOperand(c, rec) or isTempPart(c, rec))) {
         return c.reportErrorFmt("Cannot assign to an element of a temporary value. Assign the value to a variable first.", &.{}, left.left);
     }
     // rec = try semaManage(c, rec, left.left);
@@ -310,7 +310,7 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
 
     try cy.module.check_sym_visible(c, sym, access_right_n);
     // A field or a case of a value that is not a place (`mk().a = 3`, a call result): the write would be lost.
-    if ((sym.type == .field or sym.type == .union_case) and !rec.type.isRefLike() and (!rec.addressable or isHeldOperand(c, rec))) {
+    if ((sym.type == .field or sym.type == .union_case) and !rec.type.isRefLike() and (!rec.addressable or isHeldOperand(c, rec) or isTempPart(c, rec))) {
         return c.reportErrorFmt("Cannot assign to a field of a temporary value. Assign the value to a variable first.", &.{}, rec_n);
     }
     if (sym.type == .union_case and type_.kind() == .c_union) {
@@ -684,6 +684,42 @@ fn isPlaceSubst(c: *cy.Chunk, node: *ast.Node) bool {
         if (e.node == node) return true;
     }
     return false;
+}
+
+/// Whether `res` is a hidden local that holds a temporary (`sema_move.semaManage`) or a part of one, reached without a
+/// reference: `mk().n` of a type with `@deinit`, `mkW().a.n`, `(move w.a).n`, `mkC().!one.n`. A write there is lost when
+/// the temporary is destructed (N-261).
+fn isTempPart(c: *cy.Chunk, res: sema.ExprResult) bool {
+    var cur = res.ir;
+    while (true) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .case => cur = cur.cast(.case).child,
+            .deref => {
+                // A part in place of the value: the payload of a choice (`mkC().!one`, `*unwrap_addr(&value, tag)`) or
+                // an element of a vector (`mkArr()[0]`, `*value.@index_addr(i)`). Any other pointer or borrow is memory
+                // that outlives the statement.
+                const inner = cur.cast(.deref).expr;
+                const addr = switch (inner.code) {
+                    .unwrap_addr => inner.cast(.unwrap_addr).choice,
+                    .call => b: {
+                        const call = inner.cast(.call);
+                        if (call.numArgs == 0 or !std.mem.eql(u8, call.func.name(), "@index_addr")) return false;
+                        break :b call.args[0];
+                    },
+                    else => return false,
+                };
+                if (addr.code != .address_of) return false;
+                cur = addr.cast(.address_of).expr;
+                if (inner.code == .call and cur.type.kind() != .vector and cur.type.kind() != .partial_vector) return false;
+            },
+            .local => break,
+            else => return false,
+        }
+        if (cur.type.isRefLike()) return false;
+    }
+    const id = cy.sema_alias.liveLocalOfIr(c, cur.cast(.local).id) orelse return false;
+    return c.varStack.items[id].lifetime.kind == .temp;
 }
 
 /// Whether `res` is a value made for the statement, not a place. It is one when it reads a hidden local that

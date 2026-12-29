@@ -1,4 +1,4 @@
--- N-262: an enum without payloads that declares a `@deinit` crashes the compiler ('TODO: E' in `semaDestructLocal`).
+-- N-262 (fixed): an enum without payloads that declared a `@deinit` crashed the compiler ('TODO: E' in `semaDestructLocal`).
 type E enum:
     case a
     case b

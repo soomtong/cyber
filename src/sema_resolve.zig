@@ -1731,6 +1731,14 @@ pub fn ensureDeclNamePath(c: *cy.Chunk, mod: *cy.Sym, parent_opt: ?*ast.Node, na
             sym = @ptrCast(type_const.type.sym());
         }
     }
+    if (sym.type == .type and (std.mem.eql(u8, name.name, "@deinit") or std.mem.eql(u8, name.name, "@copy"))) {
+        // An error value is copied as bits and never destructed, like a case of an enum without payloads
+        // (`sema_type.checkNoValueHooks`, N-262).
+        const type_ = sym.cast(.type).type;
+        if (type_.kind() == .raw and type_.cast(.raw).err_set != null) {
+            return c.reportErrorFmt("An error set cannot have a `{}`: {}", &.{v(name.name), v(sema_type.noValueHookReason(name.name))}, name_n);
+        }
+    }
     if (sym.getMod() == null) {
         // A function, a global or a constant. The callers take the module of the parent (F-199).
         return c.reportErrorFmt("Cannot declare `{}` for `{}`: `{}` is not a type. A method `fn (&T) name()` or a member `fn T::name()` is declared for a type of this module.", &.{v(name.name), v(parent_name), v(parent_name)}, parent);

@@ -2449,7 +2449,7 @@ A slice key is a compile error, since its `==` compares elements that can change
 
 The hash of a struct key mixes the hashes of its fields, as `==` compares them. A struct that declares its own `==` also declares `fn (&T) hash() -> int`, which the map then uses. With `==` alone the key is a compile error, since two equal keys could hash apart.
 
-The `hash`, `==`, `@copy` and `@deinit` of a key or an element cannot `suspend` or `await` in a fiber while a list, a map, a `Set` or a `Heap` runs them (`remove`, `clear`, `append`, `+=`, `push`, a map lookup): 'Cannot suspend while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element.' A fiber cancelled there would leave the collection half changed. A `@deinit` that runs when a local goes out of scope can still suspend. Likewise, a method that changes an element of a global in place (`GL[k].append(v)` with an `@index_addr` of the program) finds the place again after the call to put the value back, and the `@index_addr` cannot suspend there: 'Cannot suspend while a call finds the place of a global again to put its value back.' A fiber that they start and resume themselves can suspend, and a wait of a standard module (`time.sleep`, `os.cmd`) blocks the thread there, as in a host call.
+The `hash`, `==`, `@copy` and `@deinit` of a key or an element cannot `suspend` or `await` in a fiber while a list, a map, a `Set` or a `Heap` runs them (`remove`, `clear`, `append`, `+=`, `push`, a map lookup): 'Cannot suspend while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element, or while `await` runs the `@send` of a result.' A fiber cancelled there would leave the collection half changed. A `@deinit` that runs when a local goes out of scope can still suspend. Likewise, a method that changes an element of a global in place (`GL[k].append(v)` with an `@index_addr` of the program) finds the place again after the call to put the value back, and the `@index_addr` cannot suspend there: 'Cannot suspend while a call finds the place of a global again to put its value back.' A fiber that they start and resume themselves can suspend, and a wait of a standard module (`time.sleep`, `os.cmd`) blocks the thread there, as in a host call.
 ```cy
 type Pt(x int, y int)
 seen := Map[Pt, str]{}
@@ -7159,7 +7159,7 @@ panic('oops')
 Panics cannot be caught. Once `panic` is invoked, the current thread stops execution and begins to unwind its call stack. Afterwards, the thread cannot be used and transitions to a panic state.
 If the main thread panics, the program aborts without unwinding other child threads.
 
-A panic of a spawned thread reaches the thread that awaits its `Future`: `await` panics with `Spawned thread panicked: <message>`. A parent thread cannot query the status of a child thread in another way.
+A panic of a spawned thread reaches the thread that awaits its `Future`: `await` panics with 'Spawned thread panicked: <message>'. [`outcome`](#how-a-future-ended) gives the panic as a value instead.
 
 A panic reports the [stack trace](#stack-traces) automatically to the console.
 
@@ -7190,6 +7190,7 @@ fn some_nested_func():
   * [Fuel and interrupts.](#fuel-and-interrupts)
 * [Futures.](#futures)
   * [Future `await`.](#future-await)
+  * [How a future ended.](#how-a-future-ended)
   * [Waiting for the first future.](#waiting-for-the-first-future)
   * [Waiting for all futures.](#waiting-for-all-futures)
   * [Waiting with a time limit.](#waiting-with-a-time-limit)
@@ -7287,7 +7288,7 @@ A method is named through its type, with the receiver as the first argument: `sp
 
 `spawn` returns a `Future[T]`, where `T` is the return type of the entry function. The `Future` contains the asynchronous result of the new thread. If the runtime could not dispatch the thread, a panic is raised.
 
-The `Future` is the only handle to a thread of `spawn`. The script cannot stop the thread or query its status. To keep a thread inside a block, start it with [`s.spawn`](#threads-in-a-scope). The block then waits for the thread. After an error or at a deadline, the block cancels the thread at a point where the thread waits.
+The `Future` is the only handle to a thread of `spawn`. The script cannot stop the thread. How the thread ended is told by [`outcome`](#how-a-future-ended). To keep a thread inside a block, start it with [`s.spawn`](#threads-in-a-scope). The block then waits for the thread. After an error or at a deadline, the block cancels the thread at a point where the thread waits.
 
 The result stays in the heap of the spawned thread until `await` copies it to the awaiting thread. When a `Future` is dropped without `await`, the spawned thread and its result are freed when the thread ends. The thread still runs to its end, even when it had not started yet: `_ = spawn log(msg)` runs `log`. Threads that are still running or queued when the program ends are stopped.
 
@@ -7389,7 +7390,7 @@ fn sum(p Point) -> int:
 
 print(spawn sum(Point{x: 1, y: 2}).await())    --> 3
 ```
-The method can send its fields with their own `@send` (`self.name.@send(dst)`).
+The method can send its fields with their own `@send` (`self.name.@send(dst)`). It cannot `suspend` or `await` when a [fiber](#fibers) receives the value as the result of a thread, because another fiber could then take the same result. That is a panic.
 
 A resource that the method makes is counted to the thread that runs the method, which is the sending thread. A panic of that thread releases the resource, even though the other thread holds it. So a file or a socket of `net` that the method opens goes on with its own `@send` (`f.@send(dst)`), which counts it to `dst`. An `os.trap` has no such method. When a value makes a trap as it is sent, send it from a thread that does not panic afterwards.
 
@@ -7453,7 +7454,7 @@ A `Future` is a reference to a shared result. A copy of it waits for the same re
 
 `await` blocks the current thread until the `Future` completes. It can be called from the main thread and from spawned threads.
 
-A result that can be copied comes back from each `await`. A `NoCopy` result, such as a `Map`, an `http.Response` or a record that holds one, moves out of the future. A second `await` of that future panics with 'The result of this future was taken by an earlier `await`.'
+A result that can be copied comes back from each `await`. A `NoCopy` result, such as a `Map`, an `http.Response` or a record that holds one, moves out of the future. A second `await` of that future panics with 'The result of this future was taken by an earlier `await` or `outcome`.'
 ```cy
 fn count(words []str) -> Map[str, int]:
     var res Map[str, int] = {}
@@ -7505,6 +7506,45 @@ print(a.await() + b.await())    --> 81790
 ```
 
 `await` can be used in any function, which makes asynchronous functions **colorless**: they do not need a special function modifier. This means that asynchronous work can be wrapped in a synchronous API.
+
+### How a future ended.
+`Future.outcome()` waits as `await` does, and returns an `Outcome[T]`: how the work ended. A panic of the spawned thread is a value here, so the thread that waits goes on. Use it for work that must not take the program down with it, such as a request of a server or a job of a queue:
+```cy
+fn half(n int) -> int:
+    if n % 2 != 0:
+        panic('odd: %{n}')
+    return n / 2
+
+for {4, 3} |n|:
+    switch (spawn half(n)).outcome():
+        case .done |res|:       print('half is %{res}')
+        case .panicked |msg|:   print('failed: %{msg}')
+        case .cancelled:        print('cancelled')
+--> half is 2
+--> failed: odd: 3
+```
+* `.done` has the result. An error that the function returned (`!T`) is a result too, so an expected failure and a panic stay apart: `case .done |res|: n := res !else |err|: ...`. The case has no payload for a function that returns nothing.
+* A `NoCopy` result of `!T` cannot be copied out of `res`. Move it out of the outcome instead:
+  ```cy
+  fn index(words []str) -> !Map[str, int]:
+      if words.len() == 0: return error.Empty
+      var res Map[str, int] = {}
+      for words |w|: res[w] = w.len()
+      return res
+
+  o := (spawn index({'a', 'bcd'})).outcome()
+  switch o:
+      case .done:
+          m := (move o.!done) !else |err|:
+              panic('%{err}')
+          print(m['bcd'])    --> 3
+      case .panicked |msg|: print(msg)
+      case .cancelled: pass
+  ```
+* `.panicked` has the message of the panic, without its stack trace. A thread that left a [reference cycle](#cycle-detection) and a result whose `@deinit` panicked are this case too.
+* `.cancelled` is a thread that its [scope](#threads-in-a-scope) cancelled.
+
+A thread that was interrupted or ran out of fuel stops the waiting thread too, as with `await`. A `NoCopy` result moves out, so either `await` or `outcome` gets it, once. The panic of a thread that was started with `s.spawn` still panics where the scope joins, also after `outcome` returned it. Start the thread with `spawn` when its panic should end there.
 
 ### Waiting for the first future.
 `Future.wait_any` waits for the first of several futures and returns its index in the list. When several are done, it returns the index of the one that comes first in the list. The future at that index does not wait when it is awaited:
@@ -7658,7 +7698,7 @@ f := fiber bump(&n)        --> CompileError: Cannot borrow a stack value across 
 
 suspend 1                  --> ParseError: `suspend` takes no value. Use `yield` in a generator.
 ```
-The arguments are copied into the call at the first `resume`, so a parameter of a fiber entry cannot have a `NoCopy` type.
+The arguments are owned by the fiber until its first `resume` passes them to the call. A `NoCopy` value moves into the fiber: `fiber serve(move conn)`, or `s.start(serve, {move conn})` in a [scope](#scope-block). It is destructed when the function returns, or when the fiber is cancelled or destructed.
 
 A method is a fiber entry through its type, with the receiver as the first argument. A method call on a value is not an entry:
 ```cy
@@ -7741,6 +7781,23 @@ fn serve(l &net.Listener, fibers int) -> !void:
         for 0..fibers |i|:
             s.start(worker, {l})
 ```
+To start a fiber for each connection as it comes, give the fiber that accepts a [`Scope`](#scope-type) of its own. The fibers of a `scope` block run after its body, so the body cannot wait for the clients:
+```cy
+fn accept_all(l ^net.Listener, s ^Scope) -> !void:
+    while:
+        conn := l.accept()!
+        s.start(echo, {move conn})
+
+fn echo(conn net.Conn) -> !void:
+    conn.write(conn.read_all()!.span())!
+
+l := ^net.listen('127.0.0.1', 8080)!
+s := ^Scope.new()
+s.start(accept_all, {l, s})
+s.join()!
+```
+An error that `echo` returns ends the scope with all of its connections. A server handles the error in the function of the connection instead.
+
 The time limit of `set_timeout` works in a fiber too. A fiber that is [cancelled](#cancellation) while it waits ends there. A socket that another fiber closes ends the wait with an error.
 
 A fiber that computes without waiting does not keep the others from their sockets: the thread looks at the sockets at least every millisecond while it has fibers to run.
@@ -8033,7 +8090,7 @@ A `scope` block inside a thread waits the same way. A fiber that waits for the t
 The block is built on the `Scope` type, which can be used directly when the group does not fit a block:
 
 * `Scope.new()` returns an empty scope.
-* `start(func, {args})` adds a fiber whose function returns `void`, `!void` or `E!void`. It does not take borrows.
+* `start(func, {args})` adds a fiber whose function returns `void`, `!void` or `E!void`. It does not take borrows. A `NoCopy` argument moves in: `s.start(f, {move x})`.
 * `spawn(func, {args}) -> Future[T]` starts a [thread of the scope](#threads-in-a-scope).
 * `join() -> !void` runs the fibers until all are done and waits for the threads. It returns the first error after cancelling the fibers.
 * `abort()` cancels the fibers that are not done and the threads, and waits for the threads.

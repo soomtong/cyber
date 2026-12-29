@@ -1382,7 +1382,12 @@ fn zFiberAwaitReady(_: *cy.Thread, fut_value_bits: u64) callconv(.c) bool {
 /// result woke goes on to the next `await`).
 fn zAwaitWaitsForCancel(t: *cy.Thread, fut_value_bits: u64) callconv(.c) bool {
     const fut_value_ptr: Value = .{ .val = fut_value_bits };
-    const shared_state = fut_value_ptr.asPtr(*cy.heap.FutureValue).shared_state orelse return false;
+    return awaitWaitsForCancel(t, fut_value_ptr.asPtr(*cy.heap.FutureValue));
+}
+
+/// `zAwaitWaitsForCancel`, also for `Future.outcome`.
+pub fn awaitWaitsForCancel(t: *cy.Thread, future: *cy.heap.FutureValue) bool {
+    const shared_state = future.shared_state orelse return false;
     if (@atomicLoad(u8, &shared_state.state, .acquire) != 7) return false;
     // Only a fiber of a scope waits, because the scope cancels it at this inst. Any other fiber (`fiber f()`) panics as
     // before: its resumer would run it again and again.

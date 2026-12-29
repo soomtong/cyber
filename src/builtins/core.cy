@@ -7110,7 +7110,53 @@ fn (&Future[]) await() -> T:
         var res ?T = undef
         @memcpy(as *res, as slot, type.size(?T))
         @ptr_init(slot, as[?T] none)
-        return res ?else panic('The result of this future was taken by an earlier `await`.')
+        return res ?else panic('The result of this future was taken by an earlier `await` or `outcome`.')
+
+--| How the work behind a future ended (`Future.outcome`).
+type Outcome[T Any] enum:
+    --| The work is done, with its result. An error that the function returned (`!T`) is a result too.
+    case done T
+    --| The spawned thread panicked. The payload is the message of the panic.
+    case panicked str
+    --| A `Scope` cancelled the thread before it had a result.
+    case cancelled
+
+--| Waits for the future as `await` does, and returns how the work ended. A panic of the spawned thread is the case
+--| `.panicked` here, where `await` panics too. So a server can answer for a request whose thread panicked, and go on.
+--| A `NoCopy` result moves out as it does with `await`, so only one call of the two gets it.
+#[runs_script]
+fn (&Future[]) outcome() -> Outcome[T]:
+    state := self.inner.shared_state
+    if self.inner.completed or state == none:
+        return self.@done_outcome()
+    while @await_any(as[Ptr[void]] *self.inner, 1) < 0:
+        pass
+    switch @thread_state(state):
+        case 2:
+            self.@take_result()
+            if !@thread_result_try_done(state):
+                -- The thread left a `^T` cycle, or the `@deinit` of its result panicked. An `await` panics for that.
+                self.inner.data = none
+                return Outcome[T].panicked(@thread_panic_msg(state))
+            self.inner.completed = true
+        case 3:
+            return Outcome[T].panicked(@thread_panic_msg(state))
+        case 7:
+            -- When a scope above cancelled this fiber too, the `await` below waits for that cancel.
+            if !@await_waits_cancel(as[Ptr[void]] *self.inner):
+                return Outcome[T].cancelled
+        else:
+            -- 4: the thread was stopped with the program, and `await` stops here too.
+            pass
+    return self.@done_outcome()
+
+#[runs_script]
+fn (&Future[]) @done_outcome() -> Outcome[T]:
+    #if T == void:
+        self.await()
+        return Outcome[T].done
+    #else:
+        return Outcome[T].done(self.await())
 
 -- Called when a spawned thread is done and its result is still in the heap of that thread. Copies the result into this
 -- thread's heap, and then frees the spawned thread. `@send` runs on this thread, so it allocates only in the heap of
@@ -7118,13 +7164,19 @@ fn (&Future[]) await() -> T:
 -- Only a spawned thread's future gets here, and `spawn` takes only the results that `@send` can copy
 -- (`@check_sendable`). The branch for other types keeps `await` compiling for the futures that the host completes.
 fn (&Future[]) @receive():
+    self.@take_result()
+    self.inner.completed = true
+    @thread_result_done(self.inner.shared_state)
+
+fn (&Future[]) @take_result():
     res := as[Ptr[T]] @thread_result(self.inner.shared_state)
+    -- A `@send` of the program cannot suspend: another fiber that awaits this future would take the result again, and
+    -- free it under the first one.
+    _hold := @no_suspend_scope()
     #if @sendable(T):
         self.inner.data = @send(@cur_thread(), res)
     #else:
         panic('Unexpected spawned result: ' + type.name(T))
-    self.inner.completed = true
-    @thread_result_done(self.inner.shared_state)
 
 type FutureValue[T Any]:
     cont_head int -- index to `vm.task_nodes` or NullId
@@ -7580,7 +7632,8 @@ fn @start_fiber(entry funcptr_t[%EntrySig], func funcptr_t[%Sig], args_size int,
 fn @fiber_entry[const Sig FuncSig](func funcptr_t[Sig], sink args FnTuple[Sig]):
     if @fiber_cancelled():
         return
-    @call(func, &args)
+    -- By value, so that a `NoCopy` argument moves into the call, as in `@thread_entry`.
+    @call(func, args)
 
 -type FiberBlockFn = fn()
 
@@ -7864,12 +7917,11 @@ fn @start_scope_fiber(entry funcptr_t[%EntrySig], func funcptr_t[%Sig], args_siz
 fn @scope_entry[const Sig FuncSig](func funcptr_t[Sig], state ^ScopeState, sink args FnTuple[Sig]):
     if @fiber_cancelled():
         return
+    -- By value, as in `@fiber_entry`.
     #if Sig.ret() == void:
-        @call(func, &args)
+        @call(func, args)
     #else:
-        try:
-            @call(func, &args)!
-        else |err|:
+        @call(func, args) !else |err|:
             if state.err == none:
                 state.err = err
 
@@ -8007,6 +8059,22 @@ fn @thread_result(shared_state Ptr[byte]) -> Ptr[void]
 -- Called after the owner took the result. Drops the result in the spawned thread's heap and frees the thread.
 #[bind]
 fn @thread_result_done(shared_state Ptr[byte])
+
+-- `@thread_result_done` that returns false where that one panics. The state is that of a thread that panicked then.
+#[bind]
+fn @thread_result_try_done(shared_state Ptr[byte]) -> bool
+
+-- How a thread ended (`sync.FutureSyncState.state`): 2 done, 3 panicked, 4 stopped, 5 its result was taken, 7 cancelled.
+#[bind]
+fn @thread_state(shared_state Ptr[byte]) -> int
+
+-- Whether an `await` of this cancelled thread waits for the cancel of the running fiber (`vm.zig` `awaitWaitsForCancel`).
+#[bind]
+fn @await_waits_cancel(fut Ptr[void]) -> bool
+
+-- The panic message of a thread in state 3.
+#[bind]
+fn @thread_panic_msg(shared_state Ptr[byte]) -> str
 
 -- Called when the owner destructs a spawned thread's future. When the thread is done, frees the thread and its result.
 -- Otherwise, tells the thread to free them itself when it ends. Does nothing for a future without a shared state.

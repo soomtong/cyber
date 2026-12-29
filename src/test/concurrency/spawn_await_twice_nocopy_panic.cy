@@ -6,6 +6,6 @@ _ = f.await()
 _ = f.await()
 
 --cytest: panic
---panic: The result of this future was taken by an earlier `await`.
+--panic: The result of this future was taken by an earlier `await` or `outcome`.
 --
 --[trace]

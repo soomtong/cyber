@@ -812,7 +812,7 @@ N개가 각자 한 번씩 스택을 키우면 N²이다. 0.5.13에서는 fiber �
 
 `await()`(`core.cy:6475`)는 컴파일 시간 builtin `@await_`로 VM 명령 `AWAIT` 하나를 낸다. 0.5.11부터 복사할 수 없는
 결과(`NoCopy`, `Map`이나 그것을 가진 레코드)는 `await`가 옮겨 꺼낸다. 이때 같은 future의 두 번째 `await`는 'The result
-of this future was taken by an earlier `await`.' panic이다. `AWAIT` 명령은 맥락에 따라 세 가지로 갈린다.
+of this future was taken by an earlier `await` or `outcome`.' panic이다. `AWAIT` 명령은 맥락에 따라 세 가지로 갈린다.
 
 ```text
                          AWAIT  (src/vm.c:1633)

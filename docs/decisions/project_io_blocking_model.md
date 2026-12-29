@@ -97,8 +97,9 @@
 - 한계:
   - `poll` 배열을 대기마다 새로 만든다(O(n)). 1만 연결이면 kqueue나 epoll이 필요하다(`project_c10k_server_todo.md`).
   - 다른 스레드가 같은 fd를 닫으면 그 스레드는 이 스레드의 대기를 깨우지 못한다(다음 poll의 `POLLNVAL`로 깬다).
-  - `scope` 본문의 fiber는 본문이 끝난 뒤 돈다. 그래서 연결마다 fiber를 더하는 서버는 아직 쓸 수 없고, 같은 listener에서
-    `accept`하는 fiber N개로 쓴다.
+  - `scope` 본문의 fiber는 본문이 끝난 뒤 돈다. 그래서 이 블록으로는 같은 listener에서 `accept`하는 fiber N개로
+    쓴다. 연결마다 fiber를 더하려면 `s := ^Scope.new()`를 accept하는 fiber에 넘겨 `s.start(f, {move conn})`를 부른다(2026-12-29
+    정정, `docs/specs/2026-12-28-networking-plan.md` 2절).
 
 ## 규칙 4 구현 (2026-12-08)
 

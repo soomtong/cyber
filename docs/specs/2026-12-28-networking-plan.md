@@ -1,6 +1,6 @@
 # 네트워크 계획: HTTP/1.1 서버, CoAP, CBOR
 
-작성일 2026-12-28. 상태: 결정됨(8절), 구현 전. 사용자가 시작하라고 하면 0단계부터 한다. 0단계 진행 중(2026-12-29 시작, 버그 먼저).
+작성일 2026-12-28. 상태: 결정됨(8절), 구현 중. 0단계는 끝났다(2026-12-29). 다음은 1단계다.
 
 ## 1. 목표와 정해진 것
 
@@ -37,9 +37,9 @@ B가 유휴 연결에 막히는 것은 연결마다 작업자를 하나 쥐고, 
 1. 연결마다 fiber를 더하는 길이 이미 있다. `s := ^Scope.new()`를 fiber에 넘기면 도는 scope에 `start`할 수 있다. 안 된다고
    적은 문서 셋(`project_http_server_compare.md` 제약 6, `project_c10k_server_todo.md`, `project_io_blocking_model.md`)은
    `scope |s|` 블록만 본 것이다.
-2. `Scope.start`는 `NoCopy` 인자를 `move`로 받지 못한다('Cannot copy `Conn`: the type implements `NoCopy`.'). `^Conn`으로
+2. (2026-12-29 고침) `Scope.start`는 `NoCopy` 인자를 `move`로 받지 못한다('Cannot copy `Conn`: the type implements `NoCopy`.'). `^Conn`으로
    감싸면 된다.
-3. spawn 스레드의 panic은 `await`한 쪽도 panic시킨다. future를 버리면 서버는 살지만 panic이 흔적 없이 사라진다. 상태를
+3. (2026-12-29 풀림, `Future.outcome()`) spawn 스레드의 panic은 `await`한 쪽도 panic시킨다. future를 버리면 서버는 살지만 panic이 흔적 없이 사라진다. 상태를
    묻는 API가 없어, 지금은 panic을 500으로 바꾸거나 로그할 수 없다.
 4. 버그(2026-12-29 고침): 스레드가 panic하면 그 스레드의 `net.Conn`이 닫히지 않는다. 상대는 EOF를 받지 못한다. `os.File`은
    `_fd_guard`로 이것을 막지만 `net`은 쓰지 않는다(N-257, `docs/study/repro/n257_conn_panic_leak.cy`).
@@ -161,7 +161,7 @@ coap.serve(&sock, handle, {})!
 
 | 단계 | 하는 일 | 앞선 단계 |
 | --- | --- | --- |
-| 0. 기반 | 소켓의 `_fd_guard`(2절 4번, 됨), panic을 값으로 받는 `Future` API, `Scope.start`의 `NoCopy` `move`, 문서 셋 정정 | 없음 |
+| 0. 기반(끝남, 2026-12-29) | 소켓의 `_fd_guard`(2절 4번), panic을 값으로 받는 `Future` API, `Scope.start`의 `NoCopy` `move`, 문서 셋 정정 | 없음 |
 | 1. HTTP `serve` | 파서, 연결 층, 한도, 종료, fiber 모델 | 0 |
 | 2. HTTP `serve_parallel` | 요청마다 `spawn`, panic을 500으로, 동시 요청 한도 | 1 |
 | 3. `net` UDP | 4절의 나머지 | 없음 |
@@ -195,5 +195,7 @@ coap.serve(&sock, handle, {})!
 - [x] HTTP를 먼저 하고 CoAP로 간다. 중요도의 차이가 아니라 순서일 뿐이다. 둘 다 중요하고, CoAP 클라이언트와 서버까지가
   이 계획의 범위다.
 - [x] CoAP를 구현할 때 CBOR도 함께 구현한다.
+- [x] panic을 값으로 받는 API는 `fut.outcome() -> Outcome[T]`(`.done` · `.panicked` · `.cancelled`)다(2026-12-29).
+  오류 꼴(`await_catch`)은 panic 문구를 잃고 `!T` 함수에서 `!!`가 겹쳐 버렸다.
 
-구현하며 정할 것: 한도의 기본 숫자, panic을 값으로 받는 `Future` API의 이름과 꼴, 라우터를 std에 둘지.
+구현하며 정할 것: 한도의 기본 숫자, 라우터를 std에 둘지.

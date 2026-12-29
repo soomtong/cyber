@@ -82,8 +82,19 @@
   맵을 바꾸면(`g.m[k].xs.append(size_of_g())`) 'Cannot change `g.m` while a call or a loop up the stack borrows it'로
   panic하던 것을 고쳤다(0.5.16에도 있던 결함). 빈 표시를 맵이 항목을 찾는 중이라는 표시로 잘못 봤다.
 
+## 새 기능
+
+- `Future.outcome() -> Outcome[T]`는 `await`처럼 기다린 뒤 일이 어떻게 끝났는지를 값으로 준다: `.done`(결과),
+  `.panicked`(panic 문구), `.cancelled`(scope가 취소). `await`는 spawn 스레드의 panic을 이어받아 함께 panic하지만,
+  `outcome`은 부른 쪽이 계속 돈다. 함수가 돌려준 오류(`!T`)는 `.done`의 결과다. `Outcome`은 core의 새 타입이다.
+- `NoCopy` 값을 fiber로 옮길 수 있다: `fiber serve(move conn)`, `s.start(serve, {move conn})`. 전에는 'Cannot copy
+  `Conn`: the type implements `NoCopy`.'라서 `^Conn`으로 감싸야 했다.
+
 ## 그 밖의 고침
 
+- fiber가 spawn 스레드의 결과를 받는 동안 그 결과의 `@send`는 `suspend`나 `await`를 할 수 없다. 'Cannot await while a list
+  or a map runs ..., or while `await` runs the `@send` of a result.'로 panic한다. 전에는 같은 future를 기다리던 다른 fiber가
+  결과를 한 번 더 꺼내 해제된 메모리를 읽었다.
 - panic한 스레드의 `net` 소켓(`Conn`, `Listener`, `UdpSocket`)이 닫히지 않던 것을 고쳤다(N-257). `spawn` 스레드가
   panic하면 상대는 EOF를 받지 못하고 시간 제한까지 기다렸고, 포트는 프로그램이 끝날 때까지 잡혀 있었다. 이제
   `os.File`처럼 닫힌다. 멈춘 스레드(`cl_vm_interrupt`)의 소켓도 닫힌다.
@@ -114,7 +125,7 @@
   `appended` · `[]T(n, v)`도 필요한 만큼만 부르게 했다.
 - 리스트 · 맵이 부르는 키 · 원소의 `hash` · `==` · `@copy` · `@deinit`(`remove`, `clear`, `append`, 찾기)이 fiber
   안에서 `suspend` · `await`하면 'Cannot suspend while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an
-  element.'로 panic한다(깨지는 변경). 그 사이에 fiber를 취소하면 대입이 전역 맵을 비우거나(N-238), 값이 새거나(N-237),
+  element, or while `await` runs the `@send` of a result.'로 panic한다(깨지는 변경). 그 사이에 fiber를 취소하면 대입이 전역 맵을 비우거나(N-238), 값이 새거나(N-237),
   자라던 맵이 원소를 잃거나(N-245), 소멸한 원소가 리스트에 남았다. std의 대기(`time.sleep`, `os.cmd`)는 그 안에서
   스레드를 막고 기다리고, 그 안에서 새로 띄워 돌리는 fiber와 지역 변수가 사라질 때의 `@deinit`은 suspend할 수 있다.
 - 함수의 템플릿 매개변수가 `%S str`, `%F float`, `%N ?int`이면 부를 때 컴파일러가 'Unsupported value hash'로

@@ -33,7 +33,8 @@
 
 ## 정할 것
 
-- 연결마다 fiber 하나를 두는 길. `scope` 블록의 fiber는 본문이 끝난 뒤 돌고, 도는 scope를 fiber에 `&&s`로 넘기면 borrow
+- (2026-12-29 풀림: `s := ^Scope.new()`를 accept하는 fiber에 넘기고 `s.start(f, {move conn})`로 더한다. 서버 API는
+  `docs/specs/2026-12-28-networking-plan.md` 3절) 연결마다 fiber 하나를 두는 길. `scope` 블록의 fiber는 본문이 끝난 뒤 돌고, 도는 scope를 fiber에 `&&s`로 넘기면 borrow
   오류다('This needs exclusive access to `s`, but another borrow of it is alive.'). 지금 되는 꼴은 같은 listener에서
   `accept`하는 fiber N개(동시 N 연결)다(docs.md "Sockets in a fiber"). 도는 scope에 fiber를 더하는 길(`Scope`의 핸들,
   nursery를 fiber에 넘기는 Trio 꼴)을 서버 API와 함께 정한다.

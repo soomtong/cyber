@@ -515,7 +515,9 @@ pub const Pool = struct {
     /// while the compiled code still exists.
     pub fn dropUnclaimedResults(pool: *Pool) void {
         // The `@deinit` of a result can add and remove states. So the list is read again for each state, until a pass
-        // finds nothing to free.
+        // finds nothing to free. It can also spawn a thread that runs on after it. That thread is stopped before the
+        // list is read again: it would await its own threads while their results are taken here.
+        pool.vm.stopSpawnedThreads();
         var found = true;
         while (found) {
             found = false;
@@ -527,6 +529,7 @@ pub const Pool = struct {
                     log.tracev("{s}", .{msg});
                     pool.alloc.free(msg);
                 }
+                pool.vm.stopSpawnedThreads();
             }
         }
     }

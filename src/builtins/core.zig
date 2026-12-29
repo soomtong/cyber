@@ -150,6 +150,10 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@cur_thread",    zErrFunc(cur_thread)},
     .{"@thread_result", zErrFunc(thread_result)},
     .{"@thread_result_done", zErrFunc(thread_result_done)},
+    .{"@thread_result_try_done", zErrFunc(thread_result_try_done)},
+    .{"@thread_state", zErrFunc(thread_state)},
+    .{"@await_waits_cancel", zErrFunc(await_waits_cancel)},
+    .{"@thread_panic_msg", zErrFunc(thread_panic_msg)},
     .{"@future_drop",   zErrFunc(future_drop)},
     .{"@timer_forget",  zErrFunc(timer_forget)},
     .{"@fd_wait",       zErrFunc(fd_wait)},
@@ -1549,7 +1553,7 @@ pub const no_suspend_global: u32 = 1 << 20;
 fn noSuspendAwaitMsg(t: *cy.Thread, fiber: anytype) []const u8 {
     const diff = t.c.no_suspend -% fiber.no_suspend;
     if (diff & (no_suspend_global - 1) == 0) return "Cannot await while a call finds the place of a global again to put its value back.";
-    return "Cannot await while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element.";
+    return "Cannot await while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element, or while `await` runs the `@send` of a result.";
 }
 
 /// Counts the calls up the stack that the running fiber cannot suspend in (`vm.h` `ThreadC.no_suspend`).
@@ -2138,6 +2142,47 @@ pub fn thread_result_done(t: *cy.Thread) !C.Ret {
         defer t.c.vm.worker_pool.alloc.free(msg);
         return t.ret_panic_fmt("Spawned thread panicked: {}", &.{cy.fmt.v(msg)});
     }
+    return C.RetOk;
+}
+
+/// `thread_result_done` for `Future.outcome`. The message of a cycle or of a destructor that panicked becomes that of the
+/// state, as if the thread had panicked with it, so that a later `await` or `outcome` reports it too.
+pub fn thread_result_try_done(t: *cy.Thread) !C.Ret {
+    const ret = t.ret(bool);
+    const sync_state = t.param(*cy.sync.FutureSyncState);
+    const msg = t.c.vm.worker_pool.claimThreadResult(sync_state) orelse {
+        ret.* = true;
+        return C.RetOk;
+    };
+    // Freed with the state (`VM.releaseSharedState`).
+    sync_state.panic_msg_ptr = msg.ptr;
+    sync_state.panic_msg_len = msg.len;
+    // Only the owner reads the state from here on: the producer ended at 2.
+    @atomicStore(u8, &sync_state.state, 3, .release);
+    ret.* = false;
+    return C.RetOk;
+}
+
+pub fn thread_state(t: *cy.Thread) !C.Ret {
+    const ret = t.ret(i64);
+    const sync_state = t.param(*cy.sync.FutureSyncState);
+    ret.* = @atomicLoad(u8, &sync_state.state, .acquire);
+    return C.RetOk;
+}
+
+pub fn await_waits_cancel(t: *cy.Thread) !C.Ret {
+    const ret = t.ret(bool);
+    // A `*FutureValue`, as in `await_any`.
+    const future = t.param(*const *cy.heap.FutureValue).*;
+    ret.* = cy.vm.awaitWaitsForCancel(t, future);
+    return C.RetOk;
+}
+
+pub fn thread_panic_msg(t: *cy.Thread) !C.Ret {
+    const ret = t.ret(cy.heap.Str);
+    const sync_state = t.param(*cy.sync.FutureSyncState);
+    // There is no message when there was no memory for it.
+    ret.* = try t.heap.init_str(sync_state.panic_msg() orelse "Spawned thread did not finish.");
     return C.RetOk;
 }
 

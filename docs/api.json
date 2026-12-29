@@ -855,13 +855,18 @@
       "aliases": {}},
     {"module": "core", "name": "Future", "syntax": "Future[T]", "kind": "struct", "tparams": "[T Any]",
       "methods": [
-        {"name": "await", "recv": "&Future[]", "sig": "await() -> T", "doc": "Waits for the future and returns its result. A result that cannot be copied (`NoCopy`, such as a `Map` or a record that holds one) moves out, so a second `await` of the same future panics."}
+        {"name": "await", "recv": "&Future[]", "sig": "await() -> T", "doc": "Waits for the future and returns its result. A result that cannot be copied (`NoCopy`, such as a `Map` or a record that holds one) moves out, so a second `await` of the same future panics."},
+        {"name": "outcome", "recv": "&Future[]", "sig": "outcome() -> Outcome[T]", "doc": "Waits for the future as `await` does, and returns how the work ended. A panic of the spawned thread is the case `.panicked` here, where `await` panics too. So a server can answer for a request whose thread panicked, and go on. A `NoCopy` result moves out as it does with `await`, so only one call of the two gets it."}
       ],
       "funcs": [
         {"name": "wait_any", "sig": "wait_any(futures [&]Future[%T]) -> int", "doc": "Waits until one of `futures` is done and returns its index. When several are done, it returns the index of the first of them in the list. An `await` of the future at that index does not wait. Futures of spawned threads are waited for as `await` does. Timers (`time.after`) and socket waits are waited for here too. When the list has no future of a spawned thread, but has one that is neither a timer nor a socket wait, the host is asked to complete it (see `cl_vm_pending_futures`)."},
         {"name": "await_all", "sig": "await_all(futures [&]Future[%T]) -> []T", "doc": "Waits for every future and returns their results in the order of the list, like JavaScript's `Promise.all`. When a spawned thread panicked, this panics as the `await` of its future does, and the futures after it are not waited for."},
         {"name": "complete", "sig": "complete(val %T) -> Future[T]", "doc": "Returns a `Future[T]` that has a completed value."}
       ],
+      "aliases": {}},
+    {"module": "core", "name": "Outcome", "syntax": "Outcome[T]", "kind": "choice", "tparams": "[T Any]", "doc": "How the work behind a future ended (`Future.outcome`).",
+      "methods": [],
+      "funcs": [],
       "aliases": {}},
     {"module": "core", "name": "FutureValue", "syntax": "FutureValue[T]", "kind": "struct", "tparams": "[T Any]",
       "methods": [],

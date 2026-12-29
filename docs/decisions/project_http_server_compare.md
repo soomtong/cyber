@@ -34,8 +34,9 @@
    DB)와 맞는다.
 5. 요청마다 스레드를 쓰면 워커마다 스택 16 MiB를 쓰고, 동시 처리는 CPU 수 + 최대 256이다(`project_c10k_server_todo.md`).
    프로세스당 동시 연결이 수십 개인 배치 전제에서는 문제가 되지 않는다.
-6. 연결마다 fiber를 띄우는 방식은 아직 못 쓴다. `scope` 본문의 fiber는 본문이 끝난 뒤에 돌기 때문이다. 지금 되는 꼴은
-   같은 listener에서 `accept`하는 fiber N개이고, 동시에 N개 연결을 받는다(`docs.md` "Sockets in a fiber").
+6. (2026-12-29 정정) 연결마다 fiber를 띄울 수 있다. `scope` 블록의 fiber는 본문이 끝난 뒤에 돌지만, `^Scope.new()`를
+   accept하는 fiber에 넘기면 도는 scope에 `s.start(f, {move conn})`로 더한다(`docs.md` "Sockets in a fiber"). 처음에는 못
+   한다고 적었다.
 7. 이름 규칙(`project_io_blocking_model.md` 규칙 5): 동기 꼴 함수는 하나만 두고, 기다리지 않는 것은 `try_`를 붙이며,
    시간 제한은 `Duration`으로 받는다.
 8. wasm에는 소켓이 없다. 서버 모듈도 `error.Unsupported`다.

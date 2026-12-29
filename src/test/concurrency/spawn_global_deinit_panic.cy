@@ -21,7 +21,7 @@ print(r.id)
 --panic: Spawned thread panicked: The result's destructor panicked: A spawned thread cannot use the global `log`. A global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.
 --
 --[trace]
---core:7127:5 Future.@receive:
+--core:7169:5 Future.@receive:
 --    @thread_result_done(self.inner.shared_state)
 --    ^
 --core:7104:9 Future.await:

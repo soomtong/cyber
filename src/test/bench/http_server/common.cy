@@ -86,9 +86,7 @@ fn serve_fibers(handler Handler) -> !void:
 -fn accept_fibers(l ^net.Listener, s ^Scope, handler Handler) -> !void:
     while:
         conn := l.accept()!
-        -- `Scope.start` cannot move a `NoCopy` value into the fiber, so the connection goes behind a reference.
-        shared := ^(move conn)
-        s.start(serve_shared, {shared, handler})
+        s.start(serve_owned, {move conn, handler})
 
--fn serve_shared(conn ^net.Conn, handler Handler) -> void:
-    serve(conn, handler)
+-fn serve_owned(conn net.Conn, handler Handler) -> void:
+    serve(&conn, handler)

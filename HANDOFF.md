@@ -15,9 +15,8 @@ Cyber fork를 Python · Perl · Shell을 대신하는 스크립트 CLI로 다듬
 
 ## 현재 브랜치
 
-`master`. 작업 트리는 깨끗하고 origin과 같다(2026-12-29 `f21380b1`). 마지막 `task verify` 통과는 `d9ce3adf`(N-263)다.
-그 뒤의 `f3f7fde0`(N-265 · N-266)은 사용자 지시로 verify 없이 push했고, 네트워크 세션의 커밋 7개(CBOR, CoAP, UDP
-멀티캐스트)를 받은 `f21380b1`에서 이 세션은 전체 시험만 돌렸다(통과). 다음 push 전에 `task verify`를 돌린다.
+`master`. 작업 트리는 깨끗하고 origin과 같다(2026-12-29). 네트워크 세션의 커밋(CBOR, CoAP, UDP 멀티캐스트,
+게이트웨이 예제)을 받은 뒤 `task verify`를 돌려 push했다.
 버그 수정은 워크트리 없이 master에서 바로 한다. 릴리스 run이 도는 동안에는 master push가 그 run을 취소하므로(`concurrency: latest`) 릴리스가 끝난 뒤에
 push한다. 최근 릴리스는 0.5.16이다(2026-12-24, 태그 `14595a39`, `build-800-14595a3`, Latest,
 Homebrew `soomtong/tap/cyber`). 기록은
@@ -33,8 +32,9 @@ Homebrew `soomtong/tap/cyber`). 기록은
     타입만 예외. N-255 · N-256도 이것으로 닫힘), N-261(임시값의 필드 · 페이로드 · 고정 배열 원소에 쓰기 거절),
     N-262(페이로드 없는 enum · `cunion` · error set의 hook 거절), N-264(메모리 없는 페이로드의 choice hook과 choice의
     `@copy`), N-263(`sink x !int` 파싱), N-265(람다의 `sink` 파라미터, 깨지는 변경), N-266(람다의 `Func` 파라미터 panic)
-- 네트워크(HTTP/1.1 서버, CoAP, CBOR)는 다른 기기의 세션이 진행한다. 7단계까지 master에 들어왔다(아래 "사용자 결정
-  대기"의 네트워크 항목은 그 세션이 고친다). 그 세션이 등록한 버그는 그 세션이 처리한다.
+- 네트워크(HTTP/1.1 서버, CoAP, CBOR)는 다른 기기의 세션이 했다. 8단계 게이트웨이 예제(`examples/sensor_gateway.cy`)까지
+  계획을 모두 마쳐 master에 들어왔다(2026-12-29 `53f0c1f2`, 아래 "사용자 결정 대기"의 네트워크 항목). 그 세션이 등록한
+  버그는 그 세션이 처리한다.
 - 일하는 방식(사용자 지시, 2026-12-28): 빌림 표시를 넓히는 고침은 리뷰마다 후속 구멍이 나왔다. 사용자가 "고치는 것보다
   생기는 이슈가 많다"며 중요도와 고치기 난이도로 골라 몇 건씩 착수하고, 한 건마다 멈춰 보고하라고 했다. 서브에이전트를
   적극 쓴다(원인 조사, Fable 리뷰).

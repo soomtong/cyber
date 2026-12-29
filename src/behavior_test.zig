@@ -2573,6 +2573,9 @@ test "Compile." {
     try compileCase("test/bench/float/nbody.cy");
     try compileCase("test/bench/for/for.cy");
     try compileCase("test/bench/heap/heap.cy");
+    try compileCase("test/bench/http_server/fiber.cy");
+    try compileCase("test/bench/http_server/fiber_spawn.cy");
+    try compileCase("test/bench/http_server/thread.cy");
     try compileCase("test/bench/json/roundtrip.cy");
     try compileCase("test/bench/map/count.cy");
     try compileCase("test/bench/regex/log.cy");

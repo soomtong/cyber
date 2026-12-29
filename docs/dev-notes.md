@@ -158,6 +158,7 @@
   `src/test/bench/<주제>/<이름>`에 언어별 짝을 두고, `src/tools/bench_compare.cy`의 `Benches`와
   `src/behavior_test.zig`의 "Compile."에 더한다. 첫 실행은 `time:`, 가장 빠른 실행은 `best:`로 찍고, 결과는 모든
   언어에서 같아야 한다.
+- HTTP 서버의 동시성 모델(fiber · 스레드)은 `src/test/bench/http_server/run.py`로 견준다.
 - 한 스크립트의 시간을 컴파일, 바이트코드, 할당, 네이티브 std, I/O로 나누려면 `src/tools/time_split/time_split.py`를
   쓴다(arm64 macOS). 심볼을 남긴 빌드(`-Doptimize=ReleaseSafe -Dstrip=false`)가 필요하고, 저장소의 `zig-out`을 덮지
   않게 `-p`로 다른 곳에 만든다.

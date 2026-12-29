@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 999-70910ae</span>
+    <span class="version">v0.5.17-dev 1003-75876da</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -4613,7 +4613,7 @@ print(better(a, b))     -- `a` and `b` are not copied.
 <p>An option is lent when its payload is lent (<code>?str</code>, <code>?Record</code>, <code>?^Node</code>). A choice is lent the same way as a struct: every payload that owns memory is lent, and no payload runs a <code>@copy</code> or a <code>@deinit</code> of the program. Writing a payload or a member of one (<code>t = .word(s)</code>, <code>t.!pair.a = s</code>, <code>o?.bump()</code>, a <code>&amp;&amp;Self</code> method of the choice) makes the function copy the parameter when it starts, as for a struct.</p>
 <p>A value read through a raw pointer (<code>buf[i]</code> of a <code>Ptr[T]</code>) is lent as it is: the program keeps the memory alive while the function runs, as for any other use of the pointer.</p>
 <p>Since the argument is the caller's value, a call cannot also borrow that value exclusively: <code>x.absorb(x)</code> with <code>fn (&amp;&amp;Rec) absorb(o Rec)</code> is the error 'Cannot pass an exclusive borrow of <code>x</code> together with another argument that borrows <code>x</code>.' Pass a copy instead (<code>y := x</code>, then <code>x.absorb(y)</code>).</p>
-<p>Other values that own memory, such as a list, a map, an option of a list, or a struct with a list field or a <code>@deinit</code>, are copied into the function, which owns its copy. A <a href="#sink-parameter" title=""><code>sink</code> parameter</a> also owns its argument: an argument read from a local is moved into it.</p>
+<p>Other values that own memory, such as a list, an option of a list, or a struct with a list field or a <code>@copy</code>, are copied into the function, which owns its copy. A <code>NoCopy</code> value (a map, an <code>Array</code>, a struct with a <code>@deinit</code> and no <code>@copy</code>) read from a local is moved into it. A <a href="#sink-parameter" title=""><code>sink</code> parameter</a> also owns its argument: an argument read from a local is moved into it.</p>
 <h3 id="function-overloading"><a class="anchor" href="#function-overloading" aria-hidden="true" tabindex="-1">#</a>Function overloading</h3>
 <p>Functions can be overloaded by their type signature:</p>
 <pre><code class="language-cy">fn foo() -&gt; int:
@@ -5323,6 +5323,24 @@ x := a[0]
 </ul>
 <p>All of this applies to an array of arrays too: <code>Array[Array[int]]{{1}, {2, 3}}</code>.</p>
 <p>A vector of such elements (<code>[2]Foo</code>) cannot be copied either. It moves like its elements: after <code>w := v</code>, <code>v</code> cannot be used.</p>
+<p>A type of the program with a <code>@deinit</code> and no <code>@copy</code> is <code>NoCopy</code> too. A copy byte for byte would deinitialize the same resource twice, so it copies only with a <code>@copy</code> of its own, and without one it moves as above. A type with such a member (a field, a payload, an element of a vector) is <code>NoCopy</code> as well, and a list (<code>[]T</code>) or a map cannot hold it, since they copy their elements; an <code>Array</code> moves them:</p>
+<pre><code class="language-cy">type Conn:
+    fd int
+
+fn (&amp;Conn) @deinit():
+    print('close %{self.fd}')
+
+a := Conn{fd: 3}
+b := a              -- Moves `a` into `b`. One `@deinit` runs, at the end of `b`.
+
+p := &amp;b
+c := p.*
+--&gt; error: Cannot copy `Conn`: the type has a `@deinit` and no `@copy`. Move the value with `move`, or give the type a `@copy`.
+
+xs := []Conn{}
+--&gt; error: A slice `[]Conn` copies its elements, so the element type `Conn` cannot be `NoCopy`. `Conn` has a `@deinit` and no `@copy`: give it a `@copy`, or use `Array[Conn]`, which moves the elements.
+</code></pre>
+<p>A <code>@copy</code> that makes a value of its own lets the type be copied again, with one <code>@deinit</code> for each copy. The types of core (<code>[]T</code>, <code>Buffer[T]</code>) copy as they are declared. <code>cy.VM</code> and the other types of the builtin modules follow the rule.</p>
 <p>Some types such as <code>Array</code> disallow copying but can still be <a href="#cloning" title="">cloned</a> or <a href="#moving" title="">moved</a>.</p>
 <h3 id="cloning"><a class="anchor" href="#cloning" aria-hidden="true" tabindex="-1">#</a>Cloning</h3>
 <p>Some value types cannot be implicitly copied but can be explicitly cloned. A type that can be cloned provides a <code>clone</code> method, such as <code>Array.clone</code>:</p>
@@ -5348,9 +5366,9 @@ print(a)
 Moving a copyable value such as an <code>int</code> is allowed and still ends the source variable. So whether a type is copyable
 and whether it can be moved are independent: a copyable type can be copied (<code>b := a</code>) or moved (<code>b := move a</code>), and a
 <code>NoCopy</code> type can only be moved or <a href="#cloning" title="">cloned</a>.</p>
-<p>This differs from Rust, where a <code>Copy</code> type is always copied and has no move. Moving a copyable value is useful when the
-type has a custom <code>@deinit</code> and a copy would deinitialize the resource twice. It is also useful in generic code that must
-handle copyable and <code>NoCopy</code> element types with the same statement (<code>Array.append</code> stores its argument with <code>move val</code>).</p>
+<p>This differs from Rust, where a <code>Copy</code> type is always copied and has no move. Moving a copyable value saves the copy of
+a type with a <code>@copy</code>. It is also useful in generic code that must handle copyable and <code>NoCopy</code> element types with the
+same statement (<code>Array.append</code> stores its argument with <code>move val</code>).</p>
 <p>A <code>^T</code> or a <code>str</code> parameter is lent by the caller (<a href="#passing-arguments" title="">Passing arguments</a>). Moving it (<code>move p</code>)
 moves a copy made where it is moved, and the parameter cannot be used after that.</p>
 <p>Some types such as <code>Array</code> cannot be passed around by default without moving (or cloning) the value. A <code>NoCopy</code> value that is read from a variable or a member of one is moved without <code>move</code> where a copy would be made (an argument, an initializer, an assignment, a field or an element of a literal):</p>
@@ -5502,6 +5520,7 @@ f = Foo{a: 1, b: 'x'}     -- Ok. `f` is whole again.
 --&gt; error: Cannot move a member from a borrow. Move it from the variable that owns the value.
 </code></pre>
 <p>The payload of a choice or an option moves whole. A member of a payload cannot be moved: <code>move t.!pair.a</code> is the error 'Cannot move a member out of the payload of a choice or an option. Move the whole payload, or copy the member.' Write <code>p := move t.!pair</code>, then use <code>p.a</code>.</p>
+<p>A moved member is a value like the result of a call, not a place in its variable. A use that reads part of it (<code>(move p.a).name</code>, <code>(move w.o).?</code>, an argument <code>&amp;(move p.a)</code>) destructs it after the read. A borrow of it cannot be kept in a local: <code>r := &amp;(move p.a)</code> is the error 'Cannot borrow a temporary value.'</p>
 <p>Assigning to a moved member revives that member. The old value is not deinitialized since it belongs to its new owner. Once every member is alive again, the value can be used as a whole:</p>
 <pre><code class="language-cy">f := Foo{a: 123, b: 'abc'}
 b := move f.b

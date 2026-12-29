@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 1015-f21380b</span>
+    <span class="version">v0.5.17-dev 1016-53f0c1f</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -9512,6 +9512,7 @@ fn main() -&gt; !void:
 <li>Each client acknowledges a state before it gets the next one. Changes in between are sent as one, with the last state. A client that does not acknowledge, or rejects, is forgotten.</li>
 <li>A handler that sets <code>coap.MaxAge</code> decides how long a state counts. At most 1024 observations are open at a time, 256 of one address. A further client gets the state once.</li>
 </ul>
+<p><code>examples/sensor_gateway.cy</code> puts this together with <a href="#http-server" title=""><code>http_server</code></a>: a fiber for each sensor writes its last state into a <code>^Board</code>, and the HTTP handler answers from it as JSON. All of them run on one thread, so the board needs no lock. The fiber of the HTTP server returns an error when the server stops, which cancels the fibers that follow the sensors.</p>
 <p><code>coap.Message</code> with <code>encode()</code> and <code>coap.decode(data)</code> are the messages alone, for a program with its own socket:</p>
 <pre><code class="language-cy">use coap
 

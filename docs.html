@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 1004-92d9d62</span>
+    <span class="version">v0.5.17-dev 1006-27442a8</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -3088,7 +3088,7 @@ v.x = 100
 print(w.x)     --&gt; 30.0
 print(v.x)     --&gt; 100.0
 </code></pre>
-<p>A field is assigned in a place: a variable, a field or an element of one, or a value behind a reference. A field of a temporary value, such as the struct that a call returns, is not a place, since the write would be lost with the value. So <code>mk().x = 1</code>, <code>mk().x += 1</code> and <code>mk().inner.x = 1</code> are the compile error 'Cannot assign to a field of a temporary value. Assign the value to a variable first.' For an element of an array in a temporary value (<code>mk().v[1] = 5</code> for <code>v [3]int</code>), the error is 'Cannot assign to an element of a temporary value. Assign the value to a variable first.'</p>
+<p>A field is assigned in a place: a variable, a field or an element of one, or a value behind a reference. A field of a temporary value, such as the struct that a call returns, is not a place, since the write would be lost with the value. So <code>mk().x = 1</code>, <code>mk().x += 1</code> and <code>mk().inner.x = 1</code> are the compile error 'Cannot assign to a field of a temporary value. Assign the value to a variable first.' For an element of an array in a temporary value (<code>mk().v[1] = 5</code> for <code>v [3]int</code>), the error is 'Cannot assign to an element of a temporary value. Assign the value to a variable first.' This holds for a temporary of a type with a <code>@deinit</code> or with members that own memory too, for the payload of a choice or an element of a vector in a temporary (<code>mk().!one.n = 3</code>, <code>mk_pair()[0].n = 3</code>) and for a <a href="#moving" title="">moved member</a> (<code>(move w.a).n = 3</code>).</p>
 <p>Through a reference the write stays, so <code>get_ref().x = 1</code> is valid for a <code>^Vec2</code> or a <code>&amp;&amp;Vec2</code> result.</p>
 <h3 id="default-field-values"><a class="anchor" href="#default-field-values" aria-hidden="true" tabindex="-1">#</a>Default field values</h3>
 <p>Struct initialization requires all fields to be specified, unless a default value was declared. A default field value is an expression that is evaluated for each initializer that leaves the field out:</p>
@@ -3906,7 +3906,7 @@ fn (&amp;Side) text() -&gt; str:
 
 print([]Side{.heads, .tails}.join(' '))     --&gt; H T
 </code></pre>
-<p>The <code>Tag</code> of a choice has the cases only, not the traits. An enum without payloads cannot implement <code>NoCopy</code>, since each use of a case copies it.</p>
+<p>The <code>Tag</code> of a choice has the cases only, not the traits. An enum without payloads cannot implement <code>NoCopy</code>, since each use of a case copies it. For the same reason it cannot have a <code>@deinit</code> or a <code>@copy</code>: 'An enum without payloads cannot have a <code>@deinit</code>: its values are copied as bits and never destructed.' A <code>cunion</code> and an error set cannot have them either.</p>
 <p>It is a compile error when a type is declared to implement a trait but does not satisfy the trait's interface. The implementing method must have the same number of parameters, the same parameter types and the same return type as the trait method. Implicit conversions such as <code>int</code> to <code>float</code> do not count, so <code>fn (&amp;Circle) scale(k int)</code> does not implement <code>fn scale(k float)</code>.</p>
 <p>A trait method without a body is a required method. A trait method with a body is a <a href="#default-methods" title="">default method</a>.</p>
 <blockquote><p><em>Background.</em> A trait is nominal: a type implements it only when it says so with <code>with</code>. Go interfaces work the other way, where any type with the right methods fits. With the nominal rule, a method that happens to have the name of a trait method never changes what a type does, for example how it prints.</p>
@@ -5514,7 +5514,8 @@ h := move f
 --&gt; error: Cannot move a partially moved value.
 f = Foo{a: 1, b: 'x'}     -- Ok. `f` is whole again.
 </code></pre>
-<p>A member is moved out of the variable that owns the value. Through a borrow the value belongs to another variable, so its members stay where they are:</p>
+<p>The same holds for a nested member whose own member was moved: after <code>s := move o.inner.s</code>, <code>move o.inner</code> is 'Cannot move a partially moved value.' A member that is moved whole is a whole value, also when other members of the variable were moved before: <code>x := move p.a</code>, then <code>n := (move p.b).name</code> or <code>peek(&amp;(move p.b))</code>.
+A member is moved out of the variable that owns the value. Through a borrow the value belongs to another variable, so its members stay where they are:</p>
 <pre><code class="language-cy">fn take(f &amp;&amp;Foo) -&gt; str:
     return move f.b
 --&gt; error: Cannot move a member from a borrow. Move it from the variable that owns the value.

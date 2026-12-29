@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 1008-f3f7fde</span>
+    <span class="version">v0.5.17-dev 1013-eb94be7</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -8055,6 +8055,8 @@ fn (&amp;Box[]) dup() -&gt; T:
 <li><a href="#json-and-toon" title="">JSON and TOON.</a></li>
 <li><a href="#csv" title="">CSV.</a></li>
 <li><a href="#binary-data" title="">Binary data.</a></li>
+<li><a href="#cbor" title="">CBOR.</a></li>
+<li><a href="#coap" title="">CoAP.</a></li>
 <li><a href="#compression" title="">Compression.</a></li>
 <li><a href="#regular-expressions" title="">Regular expressions.</a></li>
 <li><a href="#parsing-expression-grammars" title="">Parsing expression grammars.</a></li>
@@ -8699,10 +8701,25 @@ buf := []byte(65535, 0)
 d := sock.recv_from(buf.span())!
 print('%{d.size} bytes from %{d.host}:%{d.port}')
 </code></pre>
-<p>A datagram longer than <code>buf</code> is cut to it, and 65535 bytes hold any. Over IPv4 one of more than 65507 bytes cannot be sent (<code>error.InvalidArgument</code>).</p>
+<p>A datagram longer than <code>buf</code> is cut to it, which <code>d.truncated</code> tells, and 65535 bytes hold any. Over IPv4 one of more than 65507 bytes cannot be sent (<code>error.InvalidArgument</code>).</p>
 <p><code>send_to</code> uses the first address of a name that has the version of the socket (IPv4 or IPv6). An IPv6 socket sends to an IPv4 address as <code>::ffff:a.b.c.d</code>. An IPv4 socket has no way to an IPv6 address (<code>error.HostNotFound</code>). Broadcast to <code>255.255.255.255</code> is allowed.</p>
 <p>The <code>host</code> of a datagram from a link-local IPv6 address has its zone, the interface that the address belongs to: <code>fe80::1%en0</code>, or <code>fe80::1%12</code> on Windows. So <code>send_to(data, d.host, d.port)</code> answers it. <code>net.parse_ip</code> takes no zone.</p>
 <p>A name in <code>udp_bind</code> binds only the first of its addresses that can be bound. <code>'localhost'</code> is often <code>::1</code>, which a datagram to <code>127.0.0.1</code> does not reach, so bind <code>'127.0.0.1'</code>.</p>
+<p>A datagram to a multicast group reaches every socket that joined it. Devices in a local network find each other this way. <code>join_group(group, iface)</code> joins on a network interface, and <code>leave_group</code> with the same arguments leaves. <code>d.multicast</code> tells whether a datagram was sent to a group:</p>
+<pre><code class="language-cy">sock := net.udp_bind('0.0.0.0', 5683, {reuse_port: true})!
+sock.join_group('224.0.1.187', 'en0')!
+buf := []byte(1500, 0)
+while:
+    d := sock.recv_from(buf.span())!
+    print('%{d.host} asked %{if (d.multicast) 'everyone' else 'this computer'}')
+</code></pre>
+<ul>
+<li>The interface is a name (<code>en0</code>, <code>eth0</code>), or its number as text (<code>'12'</code>), the only way on Windows. Without it, the system picks one. That can be the wrong one on a computer with several networks. An interface that is not there is <code>error.NotFound</code>. On macOS an IPv6 group without an interface can be <code>error.Unreachable</code>, so name one.</li>
+<li>An IPv4 group needs a socket on <code>'0.0.0.0'</code>, and an IPv6 group one on <code>'::'</code>. An address that is not a group of the version of the socket is <code>error.InvalidArgument</code>. An IPv6 group can name its interface as a zone: <code>ff02::fd%en0</code>.</li>
+<li><code>{reuse_port: true}</code> lets several programs of one computer bind the port of a group. Each of them gets a datagram to the group, but only one gets a datagram to the computer.</li>
+<li><code>sock.set_multicast({iface: 'en0', hops: 4, loopback: false})</code> sets how the socket sends to groups: from which interface, how many routers may pass the datagram on (1 by default, which stays in the local network), and whether this computer gets it too. An option that is left out goes back to its default. These settings are for groups of the version of the socket, so send to an IPv4 group from a socket on <code>'0.0.0.0'</code>. On Windows <code>loopback</code> counts on the socket that receives.</li>
+<li><code>ip.is_multicast()</code> of an <a href="#ip-addresses" title=""><code>IpAddr</code></a> tells whether an address is a group.</li>
+</ul>
 <h3 id="ip-addresses"><a class="anchor" href="#ip-addresses" aria-hidden="true" tabindex="-1">#</a>IP addresses</h3>
 <p><code>net.parse_ip(text)</code> reads an IPv4 address (<code>192.0.2.1</code>) or an IPv6 address (<code>2001:db8::1</code>, <code>::ffff:192.0.2.1</code>) into a <code>net.IpAddr</code>, as Go's <code>netip.ParseAddr</code> and Python's <code>ipaddress.ip_address</code>. A part with a leading zero (<code>01.2.3.4</code>), a zone (<code>fe80::1%eth0</code>) and anything else are <code>error.InvalidArgument</code>. <code>text()</code> and <code>str(ip)</code> write the address back in the short form of RFC 5952: lower case, with the longest run of zero groups as <code>::</code>.</p>
 <p>Addresses compare with <code>&lt;</code>, <code>&lt;=</code>, <code>==</code> and the others. Every IPv4 address comes before every IPv6 one, so a list of them sorts in address order. <code>add(n)</code> steps <code>n</code> addresses on or back, and is <code>none</code> past the first or the last address:</p>
@@ -9327,6 +9344,132 @@ fn png_header(path str) -&gt; !str:
     length := int(r.read(r32, .big)!)   -- 13
     kind := str(r.take(4)!)             -- IHDR
     return '%{kind} %{length}'
+</code></pre>
+<h3 id="cbor"><a class="anchor" href="#cbor" aria-hidden="true" tabindex="-1">#</a>CBOR</h3>
+<p>The <code>cbor</code> module reads and writes CBOR (RFC 8949), a compact binary form of data like that of JSON. Small devices use it, often as the payload of CoAP (Python's <code>cbor2</code>, Rust's <code>ciborium</code>). Its functions follow those of <code>json</code>:</p>
+<ul>
+<li><code>cbor.encode(x)</code> turns a Cyber value into bytes, and <code>cbor.decode(T, data)</code> turns the bytes into a <code>T</code>.</li>
+<li><code>cbor.parse(data)</code> gives a <code>cbor.Value</code>, for data whose shape is not known.</li>
+</ul>
+<pre><code class="language-cy">use cbor
+
+type Reading:
+    name str
+    temp float
+
+data := cbor.encode(Reading{name: 'attic', temp: 21.5})!
+print(data.len())                          --&gt; 20
+print(cbor.decode(Reading, data)!.temp)    --&gt; 21.5
+print(cbor.parse(data)!['name'])           --&gt; Value.str('attic')
+</code></pre>
+<p>Structs, optionals, enums, choices and default values convert as they do in <code>json</code>. A number does not convert to <code>str</code>. CBOR has more kinds of data than JSON:</p>
+<ul>
+<li><code>[]byte</code> is written as bytes, and not as an array of numbers.</li>
+<li>The keys of a map can be numbers, which devices use to save space. <code>v[2]</code> reads the member with the key 2, and a <code>Map[int, T]</code> converts too. The fields of a struct are always written with their names.</li>
+<li>A tag is a number that gives a value a meaning, such as 1 for a time. <code>cbor.tag(1, value)</code> makes one, and <code>v.as_tag()</code> gives its <code>number</code> and <code>value()</code>. Nothing is converted by its tag. A tagged value converts to <code>T</code> as the value in the tag, so a tagged time reads as an <code>int</code>. A tag number must fit <code>int</code>.</li>
+<li>An integer beyond <code>int</code> is a <code>Value.uint</code> or <code>Value.nint</code>, and is not rounded to a float.</li>
+</ul>
+<pre><code class="language-cy">use cbor
+
+v := cbor.parse({0xa2, 0x00, 0x63, 't', 'm', 'p', 0x02, 0xf9, 0x4d, 0x60})!    -- {0: "tmp", 2: 21.5}
+print(v[0])                                                  --&gt; Value.str('tmp')
+print(v[2].as_float().?)                                     --&gt; 21.5
+print(cbor.parse(cbor.encode(cbor.tag(1, cbor.Value.int(1700000000)))!)!.as_tag().?.number)    --&gt; 1
+</code></pre>
+<ul>
+<li><code>encode</code> writes each number and length in its shortest form. A float takes 2, 4 or 8 bytes, whichever is the first to keep its value. <code>cbor.encode(x, {deterministic: true})</code> also sorts the keys of maps by their bytes, for data that is signed or compared.</li>
+<li><code>encode</code> returns <code>error.Unicode</code> for a <code>str</code> that is not UTF-8. Use <code>[]byte</code> for such data.</li>
+<li>Reading is strict, for input that you do not trust. Bytes after the value, a key that is in a map twice, and values that nest deeper than 256 levels (16 in the key of a map) are <code>error.Syntax</code>. Text that is not UTF-8 is <code>error.Unicode</code>. A length that goes past the end of the input fails before it takes memory. The value can still take a few hundred times the memory of the input, so limit the size of what you read from a network.</li>
+<li>Keys that differ in CBOR can be the same in a <code>Map</code>: <code>1</code> and <code>1.0</code> both convert to the <code>int</code> 1. That is <code>error.Type</code>.</li>
+<li>A <code>cbor.Diag</code> tells why and where: <code>pos</code> is the offset of the byte, and <code>path</code> the place of a value that did not convert.</li>
+</ul>
+<pre><code class="language-cy">use cbor
+
+var diag cbor.Diag = {}
+try:
+    _ = cbor.parse({0x82, 0x01, 0x61, 0xff}, &amp;&amp;diag)!
+else |err|:
+    print('%{err} at %{diag.pos}: %{diag.msg}')    --&gt; error.Unicode at 2: The string is not valid UTF-8.
+</code></pre>
+<h3 id="coap"><a class="anchor" href="#coap" aria-hidden="true" tabindex="-1">#</a>CoAP</h3>
+<p>The <code>coap</code> module asks small devices for data, as <code>http</code> asks web servers. CoAP (RFC 7252) is like HTTP in small UDP messages (Python's <code>aiocoap</code>, C's <code>libcoap</code>):</p>
+<pre><code class="language-cy">use coap
+use time
+
+fn read_sensor() -&gt; !str:
+    res := coap.get('coap://192.168.1.20/sensors/temp', {timeout: time.seconds(10)})!
+    if !res.ok():
+        return error.Failed
+    return res.text()
+</code></pre>
+<ul>
+<li><code>res.status</code> is written as in HTTP: 205 for 2.05 (Content), 404 for 4.04. A response with any status is a <code>Response</code>. An error means that no response came, or one that cannot be used.</li>
+<li><code>res.payload</code> is the data as bytes, <code>res.text()!</code> reads it as text and <code>res.cbor(T)!</code> as CBOR. <code>res.content_format()</code> tells the format, and <code>res.option(coap.ETag)</code> gives another option.</li>
+<li><code>coap.request(method, url, opts)</code> sends another method, with <code>opts.payload</code> of up to 1024 bytes and its <code>content_format</code>. The methods are <code>'GET'</code>, <code>'POST'</code>, <code>'PUT'</code>, <code>'DELETE'</code>, <code>'FETCH'</code>, <code>'PATCH'</code> and <code>'IPATCH'</code>.</li>
+</ul>
+<p>A <code>Client</code> sends more than one request to a server from one socket, which saves looking up the host each time:</p>
+<pre><code class="language-cy">use cbor
+use coap
+
+type Reading:
+    name str
+    temp float
+
+fn update(host str) -&gt; !Reading:
+    cl := coap.connect('coap://' + host)!
+    _ = cl.request('PUT', '/led', {payload: 'on'.to_bytes(), content_format: coap.TextPlain})!
+    return cl.get('/reading', {accept: coap.Cbor})!.cbor(Reading)
+</code></pre>
+<ul>
+<li>A request that gets no answer is sent again after 2 to 3 seconds, and then after twice as long each time, up to 4 times. <code>ack_timeout</code> and <code>max_retransmit</code> change that. <code>error.TimedOut</code> comes after <code>timeout</code>, which is 93 seconds when it is not given, or when the last wait ends. UDP does not tell that nobody listens on a port, so that is <code>error.TimedOut</code> too. With <code>confirmable: false</code> the request is sent once.</li>
+<li><code>error.Reset</code> means that the server rejected the message.</li>
+<li>A large response comes in blocks (RFC 7959), and <code>get</code> joins them. More than <code>max_payload</code> bytes (1 MiB) are <code>error.TooLarge</code>. Blocks that do not fit together, as when the resource changes meanwhile, are <code>error.BadResponse</code>: ask again.</li>
+<li>A name uses the first of its addresses. Give an address in the URL to choose another one. A link-local IPv6 address has its network interface after <code>%25</code>: <code>coap://[fe80::1%25en0]/temp</code>.</li>
+<li>The messages are not encrypted, and anyone in the network can answer in the name of the server. Use CoAP in a network that you trust. <code>coaps</code> and multicast addresses are <code>error.Unsupported</code>.</li>
+</ul>
+<p><code>coap.serve(sock, handler, opts)</code> is a server. It works like <a href="#http-server" title=""><code>http_server.serve</code></a>: a function from a <code>Request</code> to a <code>Response</code>, on one thread, with a fiber for each request.</p>
+<pre><code class="language-cy">use coap
+use net
+
+type Room:
+    temp float = 21.5
+    led  bool = false
+
+fn handler(room ^Room) -&gt; coap.Handler:
+    return fn(req &amp;coap.Request) -&gt; !coap.Response:
+        switch '%{req.method} %{req.path}':
+            case 'GET /temp': return coap.text('%{room.temp}')
+            case 'PUT /led':
+                room.led = req.text()! == 'on'
+                return coap.Response{status: 204}
+            else: return coap.Response{status: 404}
+
+fn main() -&gt; !void:
+    sock := net.udp_bind('0.0.0.0', coap.Port)!
+    sock.join_group('224.0.1.187')!      -- To be found: `GET coap://224.0.1.187/.well-known/core`.
+    coap.serve(move sock, handler(^Room{}), {
+        signals: {.interrupt, .terminate},
+        links: {{path: '/temp', rt: 'temperature-c'}, {path: '/led'}},
+    })!
+</code></pre>
+<ul>
+<li><code>coap.text(text)</code> and <code>coap.cbor(value)!</code> make responses with their content format. <code>coap.Response{status: 204}</code> has none.</li>
+<li>A client repeats a request when it hears nothing. The server answers the copy with the first answer, and the handler runs once. It remembers the last 4096 requests (<code>max_remembered</code>), each for up to 247 seconds.</li>
+<li>When a handler takes longer than a second (<code>ack_delay</code>), the client is told to wait, and the answer is sent until the client acknowledges it. A handler that computes keeps the server from that, so give long work to a thread: <code>(spawn work(x)).await()</code>.</li>
+<li>The payload of a <code>GET</code> that is larger than 1024 bytes goes out in blocks, and the handler runs for each block. The client sees by an <code>ETag</code> that the payload changed between two blocks.</li>
+<li>Clients look for resources at <code>/.well-known/core</code> (RFC 6690). The server answers from <code>links</code>, also when the query filters them (<code>?rt=temperature*</code>).</li>
+<li>A <code>GET</code> or <code>FETCH</code> whose <code>Accept</code> is another format than that of the response is answered with 4.06.</li>
+<li>A request to a multicast group is answered after a random time of up to 5 seconds (<code>leisure</code>), and only when the answer is a 2.xx with a payload. <code>req.multicast</code> tells such a request.</li>
+<li>A request with an option that must be understood is answered with 4.02. List an option in <code>critical</code> when the handler looks at it itself, such as <code>coap.IfMatch</code>.</li>
+<li>Requests with a payload in blocks and observing a resource (RFC 7641) are not there yet.</li>
+</ul>
+<p><code>coap.Message</code> with <code>encode()</code> and <code>coap.decode(data)</code> are the messages alone, for a program with its own socket:</p>
+<pre><code class="language-cy">use coap
+
+m := coap.Message{code: 1, id: 7, options: {{number: coap.UriPath, value: 'temp'.to_bytes()}}}
+data := m.encode()!
+print(data.len())                                              --&gt; 9
+print(str(coap.decode(data)!.option(coap.UriPath).?))          --&gt; temp
 </code></pre>
 <h3 id="compression"><a class="anchor" href="#compression" aria-hidden="true" tabindex="-1">#</a>Compression</h3>
 <p>The <code>compress</code> module packs and unpacks data in memory. It does gzip, zlib and raw deflate both ways, and unpacks zstd and xz (Python's <code>gzip</code> and <code>zlib</code>, Node's <code>zlib.gzipSync</code>, Bun's <code>Bun.gzipSync</code>).</p>

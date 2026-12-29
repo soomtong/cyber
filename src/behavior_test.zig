@@ -549,6 +549,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_last_use_copy_error.cy");
     run.case("memory/move_implicit.cy");
     run.case("memory/move_branch.cy");
+    run.case("memory/move_member_value.cy");
     run.case("memory/move_branch_use_after_error.cy");
     run.case("memory/undef_local.cy");
     run.case("memory/undef_local_read_error.cy");

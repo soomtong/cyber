@@ -5814,6 +5814,8 @@ fn take(f &&Foo) -> str:
 ```
 The payload of a choice or an option moves whole. A member of a payload cannot be moved: `move t.!pair.a` is the error 'Cannot move a member out of the payload of a choice or an option. Move the whole payload, or copy the member.' Write `p := move t.!pair`, then use `p.a`.
 
+A moved member is a value like the result of a call, not a place in its variable. A use that reads part of it (`(move p.a).name`, `(move w.o).?`, `&(move p.a)`) destructs it after the read, and assigning into it is the error 'Cannot assign to a field of a temporary value. Assign the value to a variable first.'
+
 Assigning to a moved member revives that member. The old value is not deinitialized since it belongs to its new owner. Once every member is alive again, the value can be used as a whole:
 ```cy
 f := Foo{a: 123, b: 'abc'}

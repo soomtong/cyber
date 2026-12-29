@@ -557,14 +557,6 @@ pub fn isTempValue(res: sema.ExprResult) bool {
     return res.resType == .value or (res.resType == .value_field and res.owned);
 }
 
-/// Whether the operand is a member that it moves out of a local (`move w.a`, `Chunk.member_moves`). The member is
-/// inactive in the state of its local, so until the consumer takes the value it is owned like a call result: once it is
-/// held, a cancel pad of a later operand's call (`sema_call.semaCancelHoist`) or the error return of a later `f()!`
-/// destructs it (N-252).
-pub fn isMovedMember(c: *cy.Chunk, res: sema.ExprResult) bool {
-    return res.owned and c.member_moves.contains(@intFromPtr(res.ir));
-}
-
 /// Registers the IR slot of an operand that is done. The caller pops with `seqPop` once the operands after it
 /// are analyzed, on every path (`defer`).
 pub fn seqPush(c: *cy.Chunk, slot: **ir.Expr, owned: bool, node: *ast.Node) !void {
@@ -1820,6 +1812,9 @@ fn semaMove2(c: *cy.Chunk, res_: sema.ExprResult, copy_lent: bool, child: *ast.N
     });
 
     res.owned = true;
+    // Not a place any more: the member is inactive in its local, so a use that reads it in place (`(move w.a).n`) would
+    // leave it to nobody. Like a moved local, it is a value that its consumer takes or a temporary destructs (N-253).
+    res.addressable = false;
     return res;
 }
 

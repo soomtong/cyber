@@ -1,0 +1,174 @@
+# `nd` 배열 모듈 설계
+
+작성일 2026-12-29. 상태: 설계 초안, 구현 전. 7절의 결정을 사용자가 확인하면 1단계를 시작한다.
+
+앞선 문서: `docs/decisions/project_std_ndarray_todo.md`(조사), `project_std_ndarray_survey.md`(numpy · Rust `ndarray` ·
+Arraymancer · Zig 비교), `project_index_multi.md`(여러 인덱스).
+
+## 1. 목표와 정해진 것
+
+사용자가 정한 것(2026-12-29):
+
+- 용도는 데이터 처리 스크립트다. CSV를 읽어 열별 통계와 변환을 하는 일이 먼저이고, 행렬곱은 기본만 둔다.
+- 차원은 1 · 2차원이고, 나중에 N차원으로 넓힐 수 있게 rank를 타입에 둔다.
+- 커널은 순수 Zig로만 쓴다. 외부 BLAS는 쓰지 않는다.
+- 모듈 이름은 `nd`다.
+
+1차 범위 밖: N차원, rank가 다른 암시적 broadcast, 정수 배열로 고르기(fancy 인덱스), `f32` · `int` 원소의 산술, 분해(LU ·
+QR · SVD), 이름 있는 열(데이터프레임), `.npy`, 커널 안의 스레드.
+
+쓰는 모습(목표 코드, 아직 돌지 않는다):
+
+```cy
+use csv
+use nd
+
+rows := csv.parse(text)!
+m := nd.from_rows(rows[1..], {blank: nd.nan})!   -- 빈 칸은 NaN
+km := m[.., 1]
+print(m.mean({axis: 0}))                         -- 열마다의 평균
+print(km[km > 5.0].median())
+z := (km - km.mean()) / km.std()
+```
+
+## 2. 확인한 것 (2026-12-29)
+
+Cyber만으로 쓴 프로토타입을 Debug CLI(`521a22ac`)로 돌렸다.
+
+| 가정 | 결과 |
+| --- | --- |
+| `Nd[T Any, const N int]`, `[N]int` 필드, `#[cond=N == 2]` 메서드, 반환 타입 `Nd[T, N - 1]` | 됨 |
+| `type Matrix = Nd[float, 2]` alias, `&nd.Nd[%T, 2]` 추론 | 됨 |
+| `m[r, c]`, `m[.., 1]`, `m[1, 1..]`, `m[0, ..] = 9.0`, `m[0, 1] += 3.0`, `v[..2] = 7.0` | 됨 |
+| 뷰에 쓰면 원본이 바뀜(`c := m[.., 1]` 뒤 `c += 1.0`) | 됨 |
+| `{{1, 2}, {3, 4}}` 리터럴(`@init_sequence`, 정수 리터럴도 `float`로) | 됨 |
+| `v > 1.0`이 `Nd[bool, 1]`, `v[v > 1.0]` | 됨 |
+| `if m[.., 0] > 0.0:` | 컴파일 오류 'Expected type `bool`, found `Nd[bool, 1]`.' numpy의 실행 시간 오류보다 낫다 |
+| `spawn`으로 넘기기 | 됨(인자로 넘긴 `Matrix`의 합) |
+| rank가 틀린 `m[1]` | 컴파일 오류 '`Nd[float, 2]` takes 2 indexes in `[]`, found 1.' |
+
+설계를 바꾸는 사실:
+
+1. `*`의 오버로드가 `T`와 `&Self` 둘이면 `v * 2`가 'Cannot apply `*` to `Nd[float, 1]` and `int`.' 오류다. `int` 변수도
+   같다. `int`를 받는 오버로드를 하나 더 두면 `v * 2` · `v * k` · `v * 2.5` · `v * v`가 모두 된다.
+2. 왼쪽 스칼라(`2 * v`)의 제네릭 함수는 배열을 값으로 받아야 한다(`` fn `*`(k float, a Nd[float, %N]) ``). `&Nd[float, %N]`은
+   'Expected the template `Borrow`, found `Nd`.' 오류다. 값으로 받아도 버퍼를 공유하므로 원소는 복사하지 않는다.
+3. 뷰를 slice를 잘라(`data[start..]`) 만들면 빈 배열이나 끝에서 시작하는 뷰(`m[2.., 1]`)가 범위 밖 panic을 낸다. 그래서
+   `offset`을 필드로 둔다.
+4. `Range` 값은 `for`로 순회할 수 없다. 모듈 안에서는 `w.start..w.end`로 쓴다.
+
+커널 후보의 시간(같은 기기, ReleaseSafe, 15회 중 최소, 한 스레드, f64):
+
+| 일 | 시간 |
+| --- | --- |
+| 원소 100만 개 덧셈(`@Vector(4)`) | 0.32 ms |
+| 100만 개 합(pairwise, `@Vector(8)`) | 0.14 ms |
+| 1000 x 1000을 열 순서로 합 | 1.12 ms |
+| 200 x 200 행렬곱(i-k-j 순서, 블록 없음) | 1.48 ms |
+
+Cyber 루프는 원소당 약 16 ns이므로(2026-11-28 측정) 100만 개에 약 16 ms다. 커널은 그 수십 분의 1이다. 이 기기에는
+numpy가 없어 견주지 못했다. 비교는 1단계 끝에서 한다.
+
+## 3. 타입
+
+```cy
+type Nd[T Any, const N int]:
+    with Display
+    -data    []T
+    -offset  int
+    -dims    [N]int
+    -strides [N]int      -- 원소 단위
+
+type Vector = Nd[float, 1]
+type Matrix = Nd[float, 2]
+```
+
+- 필드는 감춘다. 모양과 stride가 어긋나면 커널이 범위 밖을 읽기 때문이다. 읽기는 `shape()` · `rows()` · `cols()` · `len()`로
+  한다.
+- 커널은 스스로도 `offset + Σ (dims - 1) * strides`가 버퍼 안인지 호출마다 한 번 검사한다. 메모리 안전을 Cyber 쪽 코드의
+  정확성에만 맡기지 않는다.
+- `N`은 1과 2만 받는다. 다른 값은 컴파일 오류로 막는다. 지금은 `Nd[float, 3]`이 메서드 없이 만들어진다.
+- 원소는 산술에 `float`, 마스크에 `bool`이다. 다른 `T`도 컴파일 오류로 막고, `int`와 `f32`는 다음에 연다.
+- 새로 만든 배열은 행 순서(C order)로 이어진다. 이어진 배열은 SIMD 경로로, 아니면 안쪽 축을 도는 stride 경로로 간다.
+
+## 4. 뷰와 복사
+
+numpy처럼 인덱스는 버퍼를 나누는 뷰다. `[]T`의 복사가 버퍼를 나누는 것과 같은 규칙이라 새로 배울 것이 없다.
+
+| 식 | 결과 |
+| --- | --- |
+| `b := a`, `m[.., 1]`, `m[1..3, ..]`, `m.t()`, `m.row(i)` · `m.col(j)` | 뷰. 쓰면 원본도 바뀐다 |
+| `a.copy()`, 산술, 비교, `a[mask]`, `sorted()` | 새 배열 |
+| `reshape` | 이어진 배열이면 뷰, 아니면 panic하고 `.copy()`를 권한다 |
+
+- numpy의 `reshape`는 뷰일 때도 복사일 때도 있다. 쓰기가 원본에 닿는지 읽어서 알 수 없으므로 따르지 않는다.
+- 제자리 연산의 입력과 출력이 겹칠 수 있다(`m += m.t()`). 같은 배치로 완전히 겹치면 그대로 돌고, 어긋나게 겹치면 커널이
+  입력을 먼저 복사한다. 시험에 이 꼴을 넣는다.
+- 작은 뷰가 큰 버퍼를 붙든다. 매뉴얼에 `.copy()`로 푸는 법을 적는다.
+
+## 5. 1차 API
+
+| 묶음 | 이름 |
+| --- | --- |
+| 만들기 | `nd.array(xs)` · 중첩 리터럴, `zeros` · `ones` · `full`, `range(0..n)`, `linspace(a, b, n)`, `identity(n)` |
+| 표에서 | `nd.from_rows(rows [][]str, opts)` -> `nd.Error!Matrix`, 실패한 행 · 열은 `Diag`에 |
+| 모양 | `shape` · `rows` · `cols` · `len` · `t` · `row` · `col` · `reshape` · `copy` · `to_slice` |
+| 합치기 | `nd.stack_rows` · `stack_cols` |
+| 산술 | `+ - * / **`와 `-a`, 스칼라 양쪽, `+= -= *= /=` |
+| 비교 | `< <= > >= == !=` -> 마스크. 마스크의 `any` · `all` · `count` · `not` · `both` · `either` |
+| 고르기 | `v[mask]`, `m.filter_rows(mask)`, `nd.where(mask, a, b)` |
+| 함수 | `sqrt` · `exp` · `ln` · `abs` · `round` · `clip`(메서드), 그 밖은 `map(f)` |
+| 축약 | `sum` · `mean` · `min` · `max` · `var` · `std` · `argmin` · `argmax` · `cumsum` |
+| 순서 | `median` · `quantile(p)` · `sorted` · `argsort` · `histogram(bins)` |
+| 결측 | `is_nan` · `drop_nan` · `fill_nan(v)` |
+| 행 · 열 broadcast | `m.add_row(v)` · `sub_row` · `mul_row` · `div_row`와 `_col` 꼴 |
+| 선형대수 | `dot` · `matmul` |
+
+규칙:
+
+- 축은 `{axis: 0}`으로 적는다. 0은 행을 따라 줄여 열마다 하나, 1은 행마다 하나다(numpy와 같다). 축이 없으면 전체를 줄여
+  `float`를 돌려준다.
+- 모양이 다르면 두 모양을 적어 panic한다: 'Cannot add arrays of shapes [2, 3] and [3, 2].' 프로그램의 잘못이기 때문이다.
+  `from_rows`처럼 데이터가 원인인 실패는 `Error!T`다.
+- `std`와 `var`는 표본(`n - 1`)이 기본이고 `{ddof: 0}`으로 바꾼다. pandas · R · `examples/col_stats.cy`와 같고 numpy(`n`)와
+  다르다. 매뉴얼에 밝힌다.
+- NaN은 전파한다. 결측을 빼려면 `drop_nan()`을 부른다. `nanmean` 같은 짝 함수는 두지 않는다. 2차원 축약에는
+  `{axis: 0, skip_nan: true}`를 둔다. 열마다 빠지는 칸이 달라 `drop_nan`으로는 안 되기 때문이다.
+- 빈 배열의 `sum`은 0, `mean` · `median`은 NaN, `min` · `max` · `argmin`은 panic이다.
+- `sum`은 pairwise로 더한다. SIMD 폭은 플랫폼과 관계없이 8로 고정해 어디서나 같은 끝자리를 낸다.
+- `==`는 마스크다. 전체 비교는 `a.equal(b)`, 오차를 둔 비교는 `a.close_to(b)`다.
+- 원소별 `*`와 행렬곱을 헷갈리지 않게 행렬곱은 `matmul`로만 쓴다.
+- 출력은 열을 맞추고 유효 숫자 6자리, 행이나 열이 많으면 가운데를 `...`로 줄인다.
+- 난수로 채우기와 가중치 선택 · 비복원 추출은 `random`에 둔다. `random`이 `nd`를 끌어오면 시작이 느려지므로 `[]float`를
+  돌려주고 `nd.array`로 감싼다.
+
+## 6. 구현
+
+- `src/std/nd.cy`: 타입, 인덱스, 모양 검사, 오류 문구. 바인딩은 `#[bind] -fn`과 `[&]float` span을 쓴다.
+- `src/std/nd.zig`: 커널. 연산을 enum으로 받는 함수 몇 개(`binary_` · `scalar_` · `unary_` · `compare_` · `reduce_` ·
+  `matmul_`)로 묶어 바인딩과 바이너리 크기를 줄인다.
+- 결과 버퍼는 Cyber 쪽이 `[]float`로 잡는다. 그래서 메모리 한도(`MemAccount`)가 그대로 걸린다.
+- 긴 커널은 `peg.zig`처럼 중단 요청을 일정 원소마다 본다. fuel은 원소 수에 비례해 줄일지 1단계에서 정한다. 줄이지 않으면
+  행렬곱 한 번이 fuel을 비켜 간다.
+- 행 곱하기 열의 넘침은 할당 전에 검사한다.
+
+단계마다 시험 · 매뉴얼 · `unreleased.md` · 코드 리뷰를 함께 끝낸다.
+
+| 단계 | 내용 | 끝난 기준 |
+| --- | --- | --- |
+| 1 | 타입, 만들기, 인덱스 · 뷰, 산술, 출력, `sum` · `mean` | 100만 개 덧셈이 Cyber 루프의 1/10 이하, `use nd` 시작 비용을 재서 기록 |
+| 2 | 비교 · 마스크, 고르기, 나머지 축약, 순서 통계, 결측 | 축약과 순서 통계가 numpy와 차분 시험에서 일치(끝자리 오차 허용) |
+| 3 | `from_rows`, 행 · 열 broadcast, `histogram`, `random` 추가분 | `examples/col_stats.cy`의 계산을 `nd`로 옮긴 예제가 같은 출력을 냄 |
+| 4 | `dot` · `matmul`(블록), 비교 벤치, `docs/std/nd.md`, 에이전트 안내, tars-agent · cyber.nvim 반영 | `task verify` 통과 |
+
+등록할 자리(`cbor` 기준): `src/compiler.zig`, `src/cli.zig`, `src/capi.zig`, `src/behavior_test.zig`, `src/doc_cli.zig`,
+`docs/gen-docs.cy`, `docs/gen-api-json.cy`, `docs/agent-guide.md`의 "Modules".
+
+차분 시험에는 numpy가 필요하다. 이 기기에는 없으므로 scratchpad의 가상 환경에 두고, 저장소에는 결과값만 넣는다.
+
+## 7. 확인받을 것 (사용자)
+
+1. 뷰: 인덱스가 버퍼를 나눈다(4절, 권고). 다른 안은 늘 복사하는 것이다. 안전하지만 `m[.., 1] += 1.0`이 원본을 바꾸지 못한다.
+2. `==`가 마스크를 돌려준다(권고). 다른 안은 `==`만 `bool`로 두고 `eq(b)`로 마스크를 만드는 것이다.
+3. `std` · `var`의 기본이 표본(`n - 1`)이다(권고). 다른 안은 numpy처럼 `n`이다.
+4. `Range` step(`m[(0..10).step_by(2), 0]`)은 1차에서 뺀다(권고). stride가 있어 나중에 더해도 깨지지 않는다.

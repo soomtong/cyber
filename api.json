@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.17-dev 989-e78606f",
+  "version": "v0.5.17-dev 991-3e6b49f",
   "types": [
     {"module": "core", "name": "void", "syntax": "void", "kind": "builtin",
       "methods": [],
@@ -855,13 +855,18 @@
       "aliases": {}},
     {"module": "core", "name": "Future", "syntax": "Future[T]", "kind": "struct", "tparams": "[T Any]",
       "methods": [
-        {"name": "await", "recv": "&Future[]", "sig": "await() -> T", "doc": "Waits for the future and returns its result. A result that cannot be copied (`NoCopy`, such as a `Map` or a record that holds one) moves out, so a second `await` of the same future panics."}
+        {"name": "await", "recv": "&Future[]", "sig": "await() -> T", "doc": "Waits for the future and returns its result. A result that cannot be copied (`NoCopy`, such as a `Map` or a record that holds one) moves out, so a second `await` of the same future panics."},
+        {"name": "outcome", "recv": "&Future[]", "sig": "outcome() -> Outcome[T]", "doc": "Waits for the future as `await` does, and returns how the work ended. A panic of the spawned thread is the case `.panicked` here, where `await` panics too. So a server can answer for a request whose thread panicked, and go on. A `NoCopy` result moves out as it does with `await`, so only one call of the two gets it."}
       ],
       "funcs": [
         {"name": "wait_any", "sig": "wait_any(futures [&]Future[%T]) -> int", "doc": "Waits until one of `futures` is done and returns its index. When several are done, it returns the index of the first of them in the list. An `await` of the future at that index does not wait. Futures of spawned threads are waited for as `await` does. Timers (`time.after`) and socket waits are waited for here too. When the list has no future of a spawned thread, but has one that is neither a timer nor a socket wait, the host is asked to complete it (see `cl_vm_pending_futures`)."},
         {"name": "await_all", "sig": "await_all(futures [&]Future[%T]) -> []T", "doc": "Waits for every future and returns their results in the order of the list, like JavaScript's `Promise.all`. When a spawned thread panicked, this panics as the `await` of its future does, and the futures after it are not waited for."},
         {"name": "complete", "sig": "complete(val %T) -> Future[T]", "doc": "Returns a `Future[T]` that has a completed value."}
       ],
+      "aliases": {}},
+    {"module": "core", "name": "Outcome", "syntax": "Outcome[T]", "kind": "choice", "tparams": "[T Any]", "doc": "How the work behind a future ended (`Future.outcome`).",
+      "methods": [],
+      "funcs": [],
       "aliases": {}},
     {"module": "core", "name": "FutureValue", "syntax": "FutureValue[T]", "kind": "struct", "tparams": "[T Any]",
       "methods": [],
@@ -1901,7 +1906,7 @@
       ],
       "funcs": [],
       "aliases": {}},
-    {"module": "net", "name": "Datagram", "syntax": "Datagram", "kind": "struct", "doc": "A datagram that `recv_from` received: its `size` in the buffer and the address that sent it.",
+    {"module": "net", "name": "Datagram", "syntax": "Datagram", "kind": "struct", "doc": "A datagram that `recv_from` received: its `size` in the buffer and the address that sent it. A link-local IPv6 address has its zone (`fe80::1%en0`, or `fe80::1%12` on Windows), so `send_to` can answer to `host`.",
       "methods": [],
       "funcs": [],
       "aliases": {}},
@@ -2669,7 +2674,7 @@
     {"module": "os", "name": "write_file_bytes", "sig": "write_file_bytes(path str, contents []byte) -> Error!void", "doc": "Writes the bytes `contents` to a file."},
     {"module": "net", "name": "connect", "sig": "connect(host str, port int) -> os.Error!Conn", "doc": "Connects to `port` of `host`, which is a name, or an IPv4 or IPv6 address. The addresses of a name are tried one by one until one connects. When none connects, the error of the last one is returned."},
     {"module": "net", "name": "connect", "sig": "connect(host str, port int, opts ConnectOptions) -> os.Error!Conn"},
-    {"module": "net", "name": "resolve", "sig": "resolve(host str) -> os.Error![]str", "doc": "Returns the IPv4 and IPv6 addresses of `host` as text: `'93.184.215.14'`, `'2606:2800:21f:cb07:6820:80da:af6b:8b2c'`. When `host` is an address, it is returned in its shortest form."},
+    {"module": "net", "name": "resolve", "sig": "resolve(host str) -> os.Error![]str", "doc": "Returns the IPv4 and IPv6 addresses of `host` as text: `'93.184.215.14'`, `'2606:2800:21f:cb07:6820:80da:af6b:8b2c'`. When `host` is an address, it is returned in its shortest form. `parse_ip` reads the results: a link-local IPv6 address comes without its zone (`%eth0`)."},
     {"module": "net", "name": "resolve", "sig": "resolve(host str, opts ResolveOptions) -> os.Error![]str", "doc": "Returns the addresses of `host` as `resolve(host)` does, or only those of `opts.family` when it is given. A host without an address of that version is `error.HostNotFound`. The system often puts IPv6 first. A scan or a probe of one address may not want that, and can ask for IPv4: `resolve(host, {family: .ipv4})`."},
     {"module": "net", "name": "listen", "sig": "listen(host str, port int) -> os.Error!Listener", "doc": "Listens for connections on `port` of `host`. Use `'127.0.0.1'` for this computer alone, and `'0.0.0.0'` or `'::'` for every network. Port 0 picks a free port, which `port()` tells."},
     {"module": "net", "name": "connect_unix", "sig": "connect_unix(path str) -> os.Error!Conn", "doc": "Connects to the Unix domain socket at `path`, such as `/var/run/docker.sock`. The connection is a `Conn`, as a TCP one is. It returns these errors, among others: - `error.NotFound` when there is no such file. - `error.ConnectionRefused` when nothing listens on it. - `error.NameTooLong` for a path over the limit of the system: 103 bytes on macOS, 107 on Linux and Windows."},

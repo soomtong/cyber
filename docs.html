@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 1021-d04ba8f</span>
+    <span class="version">v0.5.17-dev 1022-d059d00</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -4688,14 +4688,14 @@ print(tag(none))
 </ul>
 <p>An overload that would take the literal as a rune is tried after the others, including inside <code>?T</code> and <code>!T</code>. So <code>f('a')</code> takes <code>fn f(a ?str)</code> over <code>fn f(a int)</code> or <code>fn f(a ?int)</code>, and <code>bool('1')</code> is <code>bool(str)</code>, which is <code>false</code>. The literal is passed as a rune only where no string overload takes it. With both <code>fn f(a ?str)</code> and <code>fn f(a !str)</code>, <code>f('a')</code> is ambiguous.</p>
 <p>A compile-time call (<code>const x = f('a')</code>) picks the same way among overloads with concrete parameters. An argument that must be wrapped in an option is not an exact match at compile time either. In a <code>const</code>, <code>f('x')</code> and <code>k(3)</code> take <code>fn f(a str)</code> and <code>fn k(a int)</code> over <code>fn f(a ?str)</code> and <code>fn k(a ?int)</code>, as at runtime. A constant (<code>const S = 'abc'</code>, <code>const T str = 'x'</code>) goes to the overload that its literal goes to.</p>
+<p>A literal in parentheses (<code>f(('a'))</code>, <code>f(-1)</code>) and an <code>if</code> expression whose branches are names and literals (<code>f(if (n &gt; 0) 'a' else 'b')</code>) are checked and picked like the literal of the first branch. So with <code>fn p(a float)</code> and <code>fn p(a ?int)</code>, <code>p(if (c) 1 else 2)</code> is ambiguous like <code>p(1)</code>.</p>
 <p>The first declared overload that takes the arguments still decides in these cases:</p>
 <ul>
-<li>The literal is in parentheses (<code>f(('a'))</code>).</li>
 <li>One of the overloads is a template (<code>fn f(a %T)</code>) or a compile-time one (<code>fn f(a type)</code>), and no overload takes the literal exactly.</li>
 <li>The choice is between two options (<code>fn f(a ??str)</code> and <code>fn f(a ?str)</code> in a <code>const</code>).</li>
 </ul>
 <p>An argument that is a call has a type of its own, and is checked by that type. With <code>fn get() -&gt; int</code>, <code>tag2(get())</code> to <code>fn tag2(x ?int)</code> and <code>fn tag2(x !int)</code> is ambiguous in either declaration order ('... Write <code>tag2(?int(get()))</code> or <code>tag2(as[!int] get())</code>.'). A <code>fn tag2(x int)</code> beside <code>?int</code> takes it exactly.</p>
-<p>A call whose type comes from the parameter (<code>.circle(2.0)</code>) and an argument that is a lambda, a block or another expression are not checked. The first overload in the declaration order that takes them is used.</p>
+<p>A call whose type comes from the parameter (<code>.circle(2.0)</code>) and an argument that is a lambda, a block or another expression (an <code>if</code> expression with a call in a branch) are not checked. The first overload in the declaration order that takes them is used.</p>
 <p>When no overload takes the arguments, the call reports the error of the overload that got the furthest through the arguments. If several got as far, it is the error of the first declared one among those. For a literal, that is the error of that overload alone, such as '<code>none</code> needs a <code>?T</code> type here, found <code>Int</code>.' A closure that is passed to overloads that only take a function pointer reports 'Expected argument <code>fn(int) -&gt; int</code>, found <code>Func[fn(int) -&gt; int]</code>, when calling <code>fn m(int, fn(int) -&gt; int) -&gt; int</code>. The lambda captures <code>k</code>, so it is a closure, which <code>fn(int) -&gt; int</code> cannot hold. ...'</p>
 <p>Overloads must differ in their parameter types. Declaring two functions with the same parameters and only a different return type is a compile error.</p>
 <h2 id="parameter-groups"><a class="anchor" href="#parameter-groups" aria-hidden="true" tabindex="-1">#</a>Parameter groups</h2>

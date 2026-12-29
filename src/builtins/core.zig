@@ -2455,12 +2455,17 @@ pub fn memset(t: *cy.Thread) !C.Ret {
     const val = t.param([*]u8);
     const val_len: usize = @intCast(t.param(u64));
     const n: usize = @intCast(t.param(u64));
-    if (val_len == 1) {
-        @memset(dst[0..n], val[0]);
-    } else {
-        for (0..n) |i| {
+    switch (val_len) {
+        1 => @memset(dst[0..n], val[0]),
+        // An element of a known size is stored without a call for each.
+        inline 2, 4, 8 => |size| {
+            const Elem = [size]u8;
+            const elems: [*]Elem = @ptrCast(dst);
+            @memset(elems[0..n], val[0..size].*);
+        },
+        else => for (0..n) |i| {
             @memcpy(dst[i*val_len..(i+1)*val_len], val[0..val_len]);
-        }
+        },
     }
     return C.RetOk;
 }
@@ -3778,6 +3783,15 @@ fn significantExp(val: anytype, n: usize) i32 {
     return std.fmt.parseInt(i32, sci[e_idx + 1 ..], 10) catch unreachable;
 }
 
+pub const FloatBuf = [cy.fmt.float_buf_size + max_float_places]u8;
+
+/// `val` with up to `n` significant digits, as Python's `g`: with an exponent when the zeros that fill the place of
+/// digits would look like digits.
+pub fn renderDigits(buf: *FloatBuf, val: anytype, n: usize) []const u8 {
+    const e = significantExp(val, n);
+    return if (e <= -5 or e >= n) renderExp(buf, val, n - 1, true) else renderSignificant(buf, val, n);
+}
+
 fn floatFmtConfig(t: *cy.Thread, comptime F: type) anyerror!C.Ret {
     const ret = t.ret(cy.heap.Str);
     const val = t.param(F);
@@ -3793,12 +3807,10 @@ fn floatFmtConfig(t: *cy.Thread, comptime F: type) anyerror!C.Ret {
             return t.ret_panic_fmt("Invalid digits {}. Expected 1 to {}.", &.{ cy.fmt.v(n), cy.fmt.v(max_float_digits) });
         }
         const nd: usize = @intCast(n);
-        // Without `exp`, as Python's `g`: an exponent when the zeros that fill the place of digits would look like digits.
-        const use_exp = config.exp.from() orelse blk: {
-            const e = significantExp(val, nd);
-            break :blk e <= -5 or e >= n;
-        };
-        digits = if (use_exp) renderExp(&buf, val, nd - 1, true) else renderSignificant(&buf, val, nd);
+        digits = if (config.exp.from()) |use_exp|
+            (if (use_exp) renderExp(&buf, val, nd - 1, true) else renderSignificant(&buf, val, nd))
+        else
+            renderDigits(&buf, val, nd);
     } else if (config.places.from()) |places| {
         if (places < 0 or places > max_float_places) {
             return t.ret_panic_fmt("Invalid places {}. Expected 0 to {}.", &.{ cy.fmt.v(places), cy.fmt.v(max_float_places) });

@@ -1,0 +1,646 @@
+--| Arrays of numbers in one or two dimensions. A whole array is added, scaled or summed at once in native code, which
+--| is many times faster than a loop over a `[]float`.
+--| - `Vector` has one dimension and `Matrix` has rows and columns.
+--| - An index with a range gives a view: it shares the numbers, so writing to it changes the original.
+--|
+--| ```cy
+--| use nd
+--|
+--| m := nd.matrix({{1, 2, 3}, {4, 5, 6}})
+--| print(m[1, 2])                     --> 6.0
+--| print(m[.., 0] * 10)               --> [10.0  40.0]
+--| print(m.mean({axis: 0}))           --> [2.5  3.5  4.5]
+--| ```
+--| Similar modules are Python's `numpy`, Rust's `ndarray` and Nim's `Arraymancer`.
+
+--| An array of `N` dimensions, 1 or 2. Make one with `vector`, `matrix`, `zeros` and the like. `b := a` shares the
+--| numbers, as with a slice, and `a.copy()` has its own.
+type Nd[T Any, const N int]:
+    with Display
+    -data   []T
+
+    -- The index in `data` of the first element.
+    -offset int
+    -dims   [N]int
+
+    -- The distance in `data` between neighbors in each dimension.
+    -steps  [N]int
+
+--| An array of one dimension.
+type Vector = Nd[float, 1]
+
+--| An array of rows and columns.
+type Matrix = Nd[float, 2]
+
+--| The dimension that a `sum` or a `mean` takes away.
+type AxisOptions:
+    --| 0 goes down the rows and gives a number for each column. 1 goes along the columns and gives one for each row.
+    axis int
+
+-- The operations of the kernels, in the order of `Op` in `nd.zig`. `Second` gives the right operand, for copies.
+const Add = 0
+const Sub = 1
+const Mul = 2
+const Div = 3
+const Pow = 4
+const Second = 5
+
+-- An array comes as its buffer, its offset, and the steps between rows and between columns.
+#[bind] -fn binary_(op int, rows int, cols int, a [&]float, ao int, ar int, ac int, b [&]float, bo int, br int,
+    bc int, out [&]float, oo int, or_ int, oc int)
+#[bind] -fn scalar_(op int, rows int, cols int, a [&]float, ao int, ar int, ac int, k float, left bool, out [&]float,
+    oo int, or_ int, oc int)
+#[bind] -fn ramp_(out [&]float, start float, step float)
+#[bind] -fn overlaps_(rows int, cols int, a [&]float, ao int, ar int, ac int, out [&]float, oo int, or_ int,
+    oc int) -> bool
+#[bind] -fn sum_(rows int, cols int, a [&]float, ao int, ar int, ac int) -> float
+#[bind] -fn text_(rows int, cols int, a [&]float, ao int, ar int, ac int) -> str
+#[bind] -fn sum_axis_(axis int, rows int, cols int, a [&]float, ao int, ar int, ac int, out [&]float)
+
+-- The number of elements of a shape.
+-fn count(rows int, cols int) -> int:
+    if rows < 0 or cols < 0:
+        panic('The length of an array cannot be negative.')
+    if cols != 0 and rows > int.max / cols:
+        panic('An array of the shape [%{rows}, %{cols}] is too large.')
+    return rows * cols
+
+-fn wrap(data []%T) -> Nd[T, 1]:
+    return {data: data, offset: 0, dims: {data.len()}, steps: {1}}
+
+-fn wrap(data []%T, rows int, cols int) -> Nd[T, 2]:
+    return {data: data, offset: 0, dims: {rows, cols}, steps: {cols, 1}}
+
+--| Returns a vector with a copy of the numbers: `nd.vector({1, 2.5, 4})`.
+fn vector(xs [&]float) -> Vector:
+    data := []float(xs.len(), 0.0)
+    n := xs.len()
+    binary_(Second, 1, n, xs, 0, 0, 1, xs, 0, 0, 1, data, 0, 0, 1)
+    return wrap(data)
+
+--| Returns a matrix with a copy of the rows: `nd.matrix({{1, 2}, {3, 4}})`. Panics when the rows differ in length.
+fn matrix(rows [&][]float) -> Matrix:
+    cols := if (rows.len() == 0) 0 else rows[0].len()
+    data := []float(count(rows.len(), cols), 0.0)
+    for 0..rows.len() |r|:
+        xs := rows[r]
+        if xs.len() != cols:
+            panic('Row %{r} has %{xs.len()} numbers, row 0 has %{cols}.')
+        binary_(Second, 1, cols, xs, 0, 0, 1, xs, 0, 0, 1, data, r * cols, 0, 1)
+    return wrap(data, rows.len(), cols)
+
+--| Returns a vector of `n` zeros.
+fn zeros(n int) -> Vector:
+    return full(n, 0.0)
+
+--| Returns a matrix of zeros.
+fn zeros(rows int, cols int) -> Matrix:
+    return full(rows, cols, 0.0)
+
+--| Returns a vector of `n` ones.
+fn ones(n int) -> Vector:
+    return full(n, 1.0)
+
+--| Returns a matrix of ones.
+fn ones(rows int, cols int) -> Matrix:
+    return full(rows, cols, 1.0)
+
+--| Returns a vector of `n` times the number `v`.
+fn full(n int, v float) -> Vector:
+    return wrap([]float(count(1, n), v))
+
+--| Returns a matrix with the number `v` in every place.
+fn full(rows int, cols int, v float) -> Matrix:
+    return wrap([]float(count(rows, cols), v), rows, cols)
+
+--| Returns the numbers of a range as a vector: `nd.range(0..3)` is `[0.0  1.0  2.0]`. An empty range gives an empty
+--| vector.
+fn range(r Range) -> Vector:
+    data := []float(max(r.end - r.start, 0), 0.0)
+    ramp_(data, float(r.start), 1.0)
+    return wrap(data)
+
+--| Returns `n` numbers at even distances from `start` to `end`, both included. With `n` 1 it is only `start`.
+fn linspace(start float, end float, n int) -> Vector:
+    data := []float(count(1, n), 0.0)
+    if n > 1:
+        ramp_(data, start, (end - start) / float(n - 1))
+        -- The rounding of the steps must not move the end.
+        data[n - 1] = end
+    else n == 1:
+        data[0] = start
+    return wrap(data)
+
+--| Returns the matrix of `n` x `n` with ones on the diagonal and zeros elsewhere.
+fn identity(n int) -> Matrix:
+    m := zeros(n, n)
+    for 0..n |i|:
+        m.data[i * n + i] = 1.0
+    return m
+
+-- `Vector{1, 2}` and `var v nd.Vector = {1, 2}`.
+#[cond=N == 1 and T == float]
+fn Nd[]::@init_sequence(xs [&]T) -> Self:
+    return vector(xs)
+
+#[cond=N == 2 and T == float]
+fn Nd[]::@init_sequence(rows [&][]T) -> Self:
+    return matrix(rows)
+
+-- A vector is one row for the kernels.
+-fn (&Nd[]) n_rows() -> int:
+    #if N == 1:
+        return 1
+    #else:
+        return self.dims[0]
+
+-fn (&Nd[]) n_cols() -> int:
+    return self.dims[N - 1]
+
+-fn (&Nd[]) row_step() -> int:
+    #if N == 1:
+        return 0
+    #else:
+        return self.steps[0]
+
+-fn (&Nd[]) col_step() -> int:
+    return self.steps[N - 1]
+
+--| The length of each dimension: `{rows, cols}` of a matrix.
+fn (&Nd[]) shape() -> [N]int:
+    return self.dims
+
+--| The number of elements. For a matrix it is the rows times the columns.
+fn (&Nd[]) len() -> int:
+    return self.n_rows() * self.n_cols()
+
+--| The number of rows.
+#[cond=N == 2]
+fn (&Nd[]) rows() -> int:
+    return self.dims[0]
+
+--| The number of columns.
+#[cond=N == 2]
+fn (&Nd[]) cols() -> int:
+    return self.dims[1]
+
+-fn (&Nd[]) shape_text() -> str:
+    #if N == 1:
+        return '[%{self.dims[0]}]'
+    #else:
+        return '[%{self.dims[0]}, %{self.dims[1]}]'
+
+-- The place in `data` of an element.
+#[cond=N == 1]
+-fn (&Nd[]) at(i int) -> int:
+    if i.ugt(self.dims[0] - 1) or self.dims[0] == 0:
+        panic('The index %{i} is out of bounds for %{self.dims[0]} elements.')
+    return self.offset + i * self.steps[0]
+
+#[cond=N == 2]
+-fn (&Nd[]) at(r int, c int) -> int:
+    if r.ugt(self.dims[0] - 1) or self.dims[0] == 0:
+        panic('The row %{r} is out of bounds for the shape %{self.shape_text()}.')
+    if c.ugt(self.dims[1] - 1) or self.dims[1] == 0:
+        panic('The column %{c} is out of bounds for the shape %{self.shape_text()}.')
+    return self.offset + r * self.steps[0] + c * self.steps[1]
+
+--| The number at an index: `v[2]`.
+#[cond=N == 1]
+fn (&Nd[]) @index(i int) -> T:
+    return self.data[self.at(i)]
+
+--| The number at a row and a column: `m[1, 2]`.
+#[cond=N == 2]
+fn (&Nd[]) @index(r int, c int) -> T:
+    return self.data[self.at(r, c)]
+
+--| A view of a part of a vector: `v[1..3]`.
+#[cond=N == 1]
+fn (&Nd[]) @slice(start int, end int) -> Self:
+    w := (start..end).within(self.dims[0])
+    return {data: self.data, offset: self.offset + w.start * self.steps[0], dims: {w.end - w.start}, steps: self.steps}
+
+#[cond=N == 1]
+fn (&Nd[]) @slice(start int) -> Self:
+    return self.@slice(start, self.dims[0])
+
+#[cond=N == 1]
+fn (&Nd[]) @slice() -> Self:
+    return self.*
+
+--| A view of a part of a column: `m[.., 1]`, `m[0..2, 1]`.
+#[cond=N == 2]
+fn (&Nd[]) @index(rs Range, c int) -> Nd[T, 1]:
+    w := rs.within(self.dims[0])
+    col := self.col(c)
+    return {data: self.data, offset: col.offset + w.start * self.steps[0], dims: {w.end - w.start},
+        steps: {self.steps[0]}}
+
+--| A view of a part of a row: `m[1, ..]`, `m[1, 0..2]`.
+#[cond=N == 2]
+fn (&Nd[]) @index(r int, cs Range) -> Nd[T, 1]:
+    w := cs.within(self.dims[1])
+    row := self.row(r)
+    return {data: self.data, offset: row.offset + w.start * self.steps[1], dims: {w.end - w.start},
+        steps: {self.steps[1]}}
+
+--| A view of some rows and columns: `m[1..3, ..]`.
+#[cond=N == 2]
+fn (&Nd[]) @index(rs Range, cs Range) -> Self:
+    w := rs.within(self.dims[0])
+    h := cs.within(self.dims[1])
+    return {data: self.data, offset: self.offset + w.start * self.steps[0] + h.start * self.steps[1],
+        dims: {w.end - w.start, h.end - h.start}, steps: self.steps}
+
+--| A view of the row `r`, the same as `m[r, ..]`.
+#[cond=N == 2]
+fn (&Nd[]) row(r int) -> Nd[T, 1]:
+    if r.ugt(self.dims[0] - 1) or self.dims[0] == 0:
+        panic('The row %{r} is out of bounds for the shape %{self.shape_text()}.')
+    return {data: self.data, offset: self.offset + r * self.steps[0], dims: {self.dims[1]}, steps: {self.steps[1]}}
+
+--| A view of the column `c`, the same as `m[.., c]`.
+#[cond=N == 2]
+fn (&Nd[]) col(c int) -> Nd[T, 1]:
+    if c.ugt(self.dims[1] - 1) or self.dims[1] == 0:
+        panic('The column %{c} is out of bounds for the shape %{self.shape_text()}.')
+    return {data: self.data, offset: self.offset + c * self.steps[1], dims: {self.dims[0]}, steps: {self.steps[0]}}
+
+--| A view with the rows as columns.
+#[cond=N == 2]
+fn (&Nd[]) t() -> Self:
+    return {data: self.data, offset: self.offset, dims: {self.dims[1], self.dims[0]},
+        steps: {self.steps[1], self.steps[0]}}
+
+--| Writes a number: `v[2] = 1.5`.
+#[cond=N == 1]
+fn (&&Nd[]) @set_index(i int, x T):
+    self.data[self.at(i)] = x
+
+--| Writes a number: `m[1, 2] = 1.5`.
+#[cond=N == 2]
+fn (&&Nd[]) @set_index(r int, c int, x T):
+    self.data[self.at(r, c)] = x
+
+#[cond=N == 1]
+-fn (&Nd[]) within(r Range) -> Self:
+    w := r.within(self.dims[0])
+    return self.@slice(w.start, w.end)
+
+--| Writes one number to a part of a vector: `v[0..2] = 0`.
+#[cond=N == 1 and T == float]
+fn (&&Nd[]) @set_index(r Range, x T):
+    self.within(r).fill(x)
+
+#[cond=N == 1 and T == float]
+fn (&&Nd[]) @set_index(r Range, x int):
+    self.within(r).fill(float(x))
+
+--| Writes the numbers of an array of the same shape to a part of a vector: `v[0..2] = a`.
+#[cond=N == 1 and T == float]
+fn (&&Nd[]) @set_index(r Range, a Self):
+    self.within(r).assign(&a)
+
+--| Writes one number to a column: `m[.., 1] = 0`.
+#[cond=N == 2 and T == float]
+fn (&&Nd[]) @set_index(rs Range, c int, x T):
+    self.@index(rs, c).fill(x)
+
+#[cond=N == 2 and T == float]
+fn (&&Nd[]) @set_index(rs Range, c int, x int):
+    self.@index(rs, c).fill(float(x))
+
+--| Writes the numbers of an array of the same shape to a column: `m[.., 1] = a`.
+#[cond=N == 2 and T == float]
+fn (&&Nd[]) @set_index(rs Range, c int, a Nd[T, 1]):
+    self.@index(rs, c).assign(&a)
+
+--| Writes one number to a row: `m[1, ..] = 0`.
+#[cond=N == 2 and T == float]
+fn (&&Nd[]) @set_index(r int, cs Range, x T):
+    self.@index(r, cs).fill(x)
+
+#[cond=N == 2 and T == float]
+fn (&&Nd[]) @set_index(r int, cs Range, x int):
+    self.@index(r, cs).fill(float(x))
+
+--| Writes the numbers of an array of the same shape to a row: `m[1, ..] = a`.
+#[cond=N == 2 and T == float]
+fn (&&Nd[]) @set_index(r int, cs Range, a Nd[T, 1]):
+    self.@index(r, cs).assign(&a)
+
+--| Writes one number to a block: `m[0..2, 1..] = 0`.
+#[cond=N == 2 and T == float]
+fn (&&Nd[]) @set_index(rs Range, cs Range, x T):
+    self.@index(rs, cs).fill(x)
+
+#[cond=N == 2 and T == float]
+fn (&&Nd[]) @set_index(rs Range, cs Range, x int):
+    self.@index(rs, cs).fill(float(x))
+
+--| Writes the numbers of an array of the same shape to a block: `m[0..2, 1..] = a`.
+#[cond=N == 2 and T == float]
+fn (&&Nd[]) @set_index(rs Range, cs Range, a Self):
+    self.@index(rs, cs).assign(&a)
+
+--| Writes `x` to every place.
+#[cond=T == float]
+fn (&Nd[]) fill(x T):
+    scalar_(Second, self.n_rows(), self.n_cols(), self.data, self.offset, self.row_step(), self.col_step(), x, false,
+        self.data, self.offset, self.row_step(), self.col_step())
+
+--| Writes the numbers of `o`, which has the same shape, to the places of this array. `m[.., 0] = v` does this for a
+--| view.
+#[cond=T == float]
+fn (&Nd[]) assign(o &Self):
+    self.apply('assign', Second, o, self.*)
+
+--| Returns an array with its own numbers. Use it before writing to a view when the original must stay as it is, and to
+--| keep a small part of a large array without its memory.
+#[cond=T == float]
+fn (&Nd[]) copy() -> Self:
+    res := self.like()
+    res.assign(self)
+    return res
+
+--| Returns the numbers as a new slice, row by row.
+#[cond=T == float]
+fn (&Nd[]) to_slice() -> []T:
+    return self.copy().data
+
+-- Whether the elements lie side by side in `data`, row by row.
+-fn (&Nd[]) is_dense() -> bool:
+    cols := self.n_cols()
+    return (cols <= 1 or self.col_step() == 1) and (self.n_rows() <= 1 or self.row_step() == cols)
+
+-fn (&Nd[]) check_reshape(len int, to str):
+    if len != self.len():
+        panic('Cannot reshape %{self.len()} elements to %{to}.')
+    if !self.is_dense():
+        panic('Cannot reshape a view whose elements are not side by side. Call `copy()` first.')
+
+--| Returns a view with the same numbers, row by row, as a vector of `n` elements. Panics when `n` is another number of
+--| elements, and for a view that skips elements, such as a column: call `copy()` on it first.
+fn (&Nd[]) reshape(n int) -> Nd[T, 1]:
+    self.check_reshape(n, '[%{n}]')
+    return {data: self.data, offset: self.offset, dims: {n}, steps: {1}}
+
+--| Returns a view with the same numbers, row by row, as a matrix.
+fn (&Nd[]) reshape(rows int, cols int) -> Nd[T, 2]:
+    self.check_reshape(count(rows, cols), '[%{rows}, %{cols}]')
+    return {data: self.data, offset: self.offset, dims: {rows, cols}, steps: {cols, 1}}
+
+-- A new array of the same shape.
+#[cond=T == float]
+-fn (&Nd[]) like() -> Self:
+    #if N == 1:
+        return zeros(self.dims[0])
+    #else:
+        return zeros(self.dims[0], self.dims[1])
+
+-- Writes `self op o` to `out`.
+#[cond=T == float]
+-fn (&Nd[]) apply(verb str, op int, o &Self, out Self):
+    if self.n_rows() != o.n_rows() or self.n_cols() != o.n_cols():
+        panic('Cannot %{verb} arrays of shapes %{self.shape_text()} and %{o.shape_text()}.')
+    -- An operand that shares memory with `out` in another order would change while it is read.
+    if overlaps_(self.n_rows(), self.n_cols(), o.data, o.offset, o.row_step(), o.col_step(), out.data, out.offset,
+            out.row_step(), out.col_step()):
+        own := o.like()
+        binary_(Second, self.n_rows(), self.n_cols(), o.data, o.offset, o.row_step(), o.col_step(), o.data, o.offset,
+            o.row_step(), o.col_step(), own.data, 0, own.row_step(), own.col_step())
+        self.apply(verb, op, &own, out)
+        return
+    binary_(op, self.n_rows(), self.n_cols(), self.data, self.offset, self.row_step(), self.col_step(), o.data, o.offset,
+        o.row_step(), o.col_step(), out.data, out.offset, out.row_step(), out.col_step())
+
+-- Writes `self op k`, or `k op self` with `left`, to `out`.
+#[cond=T == float]
+-fn (&Nd[]) scale(op int, k float, left bool, out Self):
+    scalar_(op, self.n_rows(), self.n_cols(), self.data, self.offset, self.row_step(), self.col_step(), k, left,
+        out.data, out.offset, out.row_step(), out.col_step())
+
+#[cond=T == float]
+-fn (&Nd[]) with_scalar(op int, k float, left bool) -> Self:
+    res := self.like()
+    self.scale(op, k, left, res)
+    return res
+
+#[cond=T == float]
+-fn (&Nd[]) with_array(verb str, op int, o &Self) -> Self:
+    res := self.like()
+    self.apply(verb, op, o, res)
+    return res
+
+--| The array with the sign of each number changed.
+#[cond=T == float]
+fn (&Nd[]) `-`() -> Self:
+    return self.with_scalar(Mul, -1.0, false)
+
+--| `a + b` of each pair of numbers. The shapes must be the same.
+#[cond=T == float]
+fn (&Nd[]) `+`(o &Self) -> Self:
+    return self.with_array('add', Add, o)
+
+--| `a + k` of each number.
+#[cond=T == float]
+fn (&Nd[]) `+`(k T) -> Self:
+    return self.with_scalar(Add, k, false)
+
+#[cond=T == float]
+fn (&Nd[]) `+`(k int) -> Self:
+    return self.with_scalar(Add, float(k), false)
+
+--| `k + a` of each number.
+fn `+`(k float, a Nd[float, %N]) -> Nd[float, N]:
+    return a.with_scalar(Add, k, true)
+
+fn `+`(k int, a Nd[float, %N]) -> Nd[float, N]:
+    return a.with_scalar(Add, float(k), true)
+
+--| `a += b` changes the numbers in place, also those of a view.
+#[cond=T == float]
+fn (&&Nd[]) `+=`(o Self):
+    self.apply('add', Add, &o, self.*)
+
+#[cond=T == float]
+fn (&&Nd[]) `+=`(k T):
+    self.scale(Add, k, false, self.*)
+
+#[cond=T == float]
+fn (&&Nd[]) `+=`(k int):
+    self.scale(Add, float(k), false, self.*)
+
+--| `a - b` of each pair of numbers. The shapes must be the same.
+#[cond=T == float]
+fn (&Nd[]) `-`(o &Self) -> Self:
+    return self.with_array('subtract', Sub, o)
+
+--| `a - k` of each number.
+#[cond=T == float]
+fn (&Nd[]) `-`(k T) -> Self:
+    return self.with_scalar(Sub, k, false)
+
+#[cond=T == float]
+fn (&Nd[]) `-`(k int) -> Self:
+    return self.with_scalar(Sub, float(k), false)
+
+--| `k - a` of each number.
+fn `-`(k float, a Nd[float, %N]) -> Nd[float, N]:
+    return a.with_scalar(Sub, k, true)
+
+fn `-`(k int, a Nd[float, %N]) -> Nd[float, N]:
+    return a.with_scalar(Sub, float(k), true)
+
+--| `a -= b` changes the numbers in place, also those of a view.
+#[cond=T == float]
+fn (&&Nd[]) `-=`(o Self):
+    self.apply('subtract', Sub, &o, self.*)
+
+#[cond=T == float]
+fn (&&Nd[]) `-=`(k T):
+    self.scale(Sub, k, false, self.*)
+
+#[cond=T == float]
+fn (&&Nd[]) `-=`(k int):
+    self.scale(Sub, float(k), false, self.*)
+
+--| `a * b` of each pair of numbers. The shapes must be the same.
+#[cond=T == float]
+fn (&Nd[]) `*`(o &Self) -> Self:
+    return self.with_array('multiply', Mul, o)
+
+--| `a * k` of each number.
+#[cond=T == float]
+fn (&Nd[]) `*`(k T) -> Self:
+    return self.with_scalar(Mul, k, false)
+
+#[cond=T == float]
+fn (&Nd[]) `*`(k int) -> Self:
+    return self.with_scalar(Mul, float(k), false)
+
+--| `k * a` of each number.
+fn `*`(k float, a Nd[float, %N]) -> Nd[float, N]:
+    return a.with_scalar(Mul, k, true)
+
+fn `*`(k int, a Nd[float, %N]) -> Nd[float, N]:
+    return a.with_scalar(Mul, float(k), true)
+
+--| `a *= b` changes the numbers in place, also those of a view.
+#[cond=T == float]
+fn (&&Nd[]) `*=`(o Self):
+    self.apply('multiply', Mul, &o, self.*)
+
+#[cond=T == float]
+fn (&&Nd[]) `*=`(k T):
+    self.scale(Mul, k, false, self.*)
+
+#[cond=T == float]
+fn (&&Nd[]) `*=`(k int):
+    self.scale(Mul, float(k), false, self.*)
+
+--| `a / b` of each pair of numbers. The shapes must be the same.
+#[cond=T == float]
+fn (&Nd[]) `/`(o &Self) -> Self:
+    return self.with_array('divide', Div, o)
+
+--| `a / k` of each number.
+#[cond=T == float]
+fn (&Nd[]) `/`(k T) -> Self:
+    return self.with_scalar(Div, k, false)
+
+#[cond=T == float]
+fn (&Nd[]) `/`(k int) -> Self:
+    return self.with_scalar(Div, float(k), false)
+
+--| `k / a` of each number.
+fn `/`(k float, a Nd[float, %N]) -> Nd[float, N]:
+    return a.with_scalar(Div, k, true)
+
+fn `/`(k int, a Nd[float, %N]) -> Nd[float, N]:
+    return a.with_scalar(Div, float(k), true)
+
+--| `a /= b` changes the numbers in place, also those of a view.
+#[cond=T == float]
+fn (&&Nd[]) `/=`(o Self):
+    self.apply('divide', Div, &o, self.*)
+
+#[cond=T == float]
+fn (&&Nd[]) `/=`(k T):
+    self.scale(Div, k, false, self.*)
+
+#[cond=T == float]
+fn (&&Nd[]) `/=`(k int):
+    self.scale(Div, float(k), false, self.*)
+
+--| `a ** b` of each pair of numbers. The shapes must be the same.
+#[cond=T == float]
+fn (&Nd[]) `**`(o &Self) -> Self:
+    return self.with_array('raise', Pow, o)
+
+--| `a ** k` of each number.
+#[cond=T == float]
+fn (&Nd[]) `**`(k T) -> Self:
+    return self.with_scalar(Pow, k, false)
+
+#[cond=T == float]
+fn (&Nd[]) `**`(k int) -> Self:
+    return self.with_scalar(Pow, float(k), false)
+
+--| `k ** a` of each number.
+fn `**`(k float, a Nd[float, %N]) -> Nd[float, N]:
+    return a.with_scalar(Pow, k, true)
+
+fn `**`(k int, a Nd[float, %N]) -> Nd[float, N]:
+    return a.with_scalar(Pow, float(k), true)
+
+--| The sum of all numbers, 0 for an empty array.
+#[cond=T == float]
+fn (&Nd[]) sum() -> float:
+    return sum_(self.n_rows(), self.n_cols(), self.data, self.offset, self.row_step(), self.col_step())
+
+--| The sum of each column with `{axis: 0}`, or of each row with `{axis: 1}`.
+#[cond=N == 2 and T == float]
+fn (&Nd[]) sum(opts AxisOptions) -> Vector:
+    res := zeros(if (check_axis(opts) == 0) self.dims[1] else self.dims[0])
+    sum_axis_(opts.axis, self.dims[0], self.dims[1], self.data, self.offset, self.steps[0], self.steps[1], res.data)
+    return res
+
+-fn check_axis(opts AxisOptions) -> int:
+    if opts.axis != 0 and opts.axis != 1:
+        panic('The axis of a matrix is 0 or 1, not %{opts.axis}.')
+    return opts.axis
+
+--| The mean of all numbers, NaN for an empty array.
+#[cond=T == float]
+fn (&Nd[]) mean() -> float:
+    return self.sum() / float(self.len())
+
+--| The mean of each column with `{axis: 0}`, or of each row with `{axis: 1}`.
+#[cond=N == 2 and T == float]
+fn (&Nd[]) mean(opts AxisOptions) -> Vector:
+    res := self.sum(opts)
+    res /= float(self.dims[opts.axis])
+    return res
+
+-- `for v |x|:` goes over the numbers of a vector.
+#[cond=N == 1]
+fn (&Nd[]) iterator() -> int:
+    return 0
+
+#[cond=N == 1]
+fn (&Nd[]) next(idx &int) -> ?T:
+    i := idx.*
+    if i >= self.dims[0]:
+        return none
+    idx.* = i + 1
+    return self.data[self.offset + i * self.steps[0]]
+
+--| The numbers with up to 6 significant digits, a line for each row, in columns that line up. A dimension longer than 20
+--| shows its first and last 5 with `...` between them. `print(a)` uses it.
+#[cond=T == float]
+fn (&Nd[]) text() -> str:
+    if self.len() == 0:
+        return '[] of the shape %{self.shape_text()}'
+    return text_(self.n_rows(), self.n_cols(), self.data, self.offset, self.row_step(), self.col_step())

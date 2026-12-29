@@ -21,6 +21,7 @@ pub const pages = [_]Page{
     .{ .name = "io", .text = @embedFile("io.md") },
     .{ .name = "json", .text = @embedFile("json.md") },
     .{ .name = "math", .text = @embedFile("math.md") },
+    .{ .name = "nd", .text = @embedFile("nd.md") },
     .{ .name = "net", .text = @embedFile("net.md") },
     .{ .name = "os", .text = @embedFile("os.md") },
     .{ .name = "path", .text = @embedFile("path.md") },

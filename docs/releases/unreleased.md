@@ -26,6 +26,8 @@
   때마다 함수 몸 전체를 훑었다. 이제 지역 변수마다 그것을 쓰는 블록을 한 번 모아 두고 그 블록만 본다. 만들어지는
   바이트코드는 같다. 스크립트가 시작하기까지의 CPU 시간이 `examples/table_convert.cy` 9.2%, `examples/fmt.cy` 6.7%,
   `examples/word_count.cy` 2.3% 줄었다.
+- `[]T(n, v)`처럼 같은 값으로 채운 리스트를 만들 때, 참조가 없는 원소는 네이티브 코드로 채운다. `[]float(1000000, 0.0)`이 3.1
+  ms에서 0.3 ms로 줄었다.
 - 토큰화가 주석을 한 번에 건너뛰고, 키워드일 수 없는 이름은 키워드 표를 찾지 않는다. 내장 모듈을 읽는 시간이 줄어
   `print(1)`만 하는 스크립트도 1 ~ 2% 빨리 시작한다.
 - 내장 · 표준 모듈의 hook과 런타임 지원 함수(이름이 `@`로 시작하는 것: `Scope.@deinit`, `@scope_new`, 빌림 표시 등)도
@@ -113,6 +115,9 @@
   `notifier`에 주고 `news.changed(path)`로 알린다.
 - `coap`의 요청 payload가 1024바이트를 넘으면 블록으로 나눠 보내고(RFC 7959 Block1), 서버는 `max_payload`(1 MiB)까지 모은다.
 - 새 예제 `examples/sensor_gateway.cy`: CoAP 센서의 값을 관찰해 HTTP로 JSON을 낸다.
+- 새 표준 모듈 `nd`: 1 · 2차원 `float` 배열. `nd.vector`, `nd.matrix`, `nd.zeros` 등으로 만들고 `a + b`, `a * 2`, `m[.., 1] += 10`,
+  `m.mean({axis: 0})`처럼 배열 전체를 네이티브 코드로 계산한다. 범위 인덱스는 원본과 수를 나누는 뷰다. 비교 · 마스크, 순서
+  통계, 행렬곱은 아직 없다(`docs/specs/2026-12-29-nd-array-design.md`).
 - 새 표준 모듈 `cbor`(RFC 8949): `cbor.encode(x)!`, `cbor.decode(T, data)!`, `cbor.parse(data)!`가 `json`과 같은 규칙으로
   값을 옮긴다. `[]byte`는 바이트열로 싣고, 맵의 키는 정수일 수 있다(`v[2]`, `Map[int, T]`). 태그는 번호와 값으로 준다.
   `{deterministic: true}`는 키를 정렬한다. 읽기는 엄격하다: 뒤에 남은 바이트, 겹친 키, 256단계보다 깊은 값은

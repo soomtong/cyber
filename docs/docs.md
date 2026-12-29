@@ -8856,6 +8856,7 @@ fn (&Box[]) dup() -> T:
   * [Binary data.](#binary-data)
   * [CBOR.](#cbor)
   * [CoAP.](#coap)
+  * [Number arrays.](#number-arrays)
   * [Compression.](#compression)
   * [Regular expressions.](#regular-expressions)
   * [Parsing expression grammars.](#parsing-expression-grammars)
@@ -10563,6 +10564,35 @@ m := coap.Message{code: 1, id: 7, options: {{number: coap.UriPath, value: 'temp'
 data := m.encode()!
 print(data.len())                                              --> 9
 print(str(coap.decode(data)!.option(coap.UriPath).?))          --> temp
+```
+
+### Number arrays.
+The `nd` module has arrays of `float` in one or two dimensions, for statistics and other work on many numbers (Python's `numpy`, Rust's `ndarray`). An operation on a whole array runs in native code, many times faster than a loop over a `[]float`:
+```cy
+use nd
+
+trips := nd.matrix({{1.2, 5200}, {3.4, 7900}, {2.0, 6100}})    -- km, fare
+km := trips[.., 0]
+fares := trips[.., 1]
+print(fares / km)                      --> [4333.33  2323.53  3050.0]
+print(trips.mean({axis: 0}))           --> [2.2  6400.0]
+print(fares.sum())                     --> 19200.0
+```
+- `nd.Vector` has one dimension and `nd.Matrix` has two. They are names of `nd.Nd[float, 1]` and `nd.Nd[float, 2]`. The number of dimensions is part of the type, so `m[1]` on a matrix is a compile error: '`Nd[float, 2]` takes 2 indexes in `[]`, found 1.'
+- Make one with `nd.vector`, `nd.matrix`, `nd.zeros`, `nd.ones`, `nd.full`, `nd.range`, `nd.linspace` or `nd.identity`. A literal works where the type is known: `var m nd.Matrix = {{1, 2}, {3, 4}}`.
+- An index with a range is a view that shares the numbers: `m[1, ..]` is a row, `m[.., 0]` a column, `m[0..2, 1..]` a block. `m.t()`, `reshape` and `b := a` share them too. A write to a view changes the original. `a.copy()` has its own numbers.
+- `+ - * / **` work element by element on two arrays of the same shape, or on an array and a number on either side. `+= -= *= /=` change the array in place, also through a view: `m[.., 1] += 10`. Different shapes panic with 'Cannot add arrays of shapes [2, 3] and [3, 2].'
+- `{axis: 0}` goes down the rows and gives a number for each column. `{axis: 1}` gives one for each row.
+
+```cy
+use nd
+
+m := nd.zeros(2, 3)
+m[0, ..] = 1
+m[.., 2] = nd.vector({7, 8})
+print(m)
+--> [1.0  1.0  7.0]
+--> [0.0  0.0  8.0]
 ```
 
 ### Compression.

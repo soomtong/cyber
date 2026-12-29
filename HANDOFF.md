@@ -159,9 +159,9 @@ Homebrew `soomtong/tap/cyber`). 기록은
   `project_rc_pairs_across_calls.md` 끝 절). 다음 후보는 2단계 4번(평가 순서의 숨은 복사)과 5번(매개변수 borrow 추론,
   결정 문서 먼저)이다. 남은 쌍의 대부분이 5번에 걸려 있다. `&str`끼리 `==`가 아직 안 되는 틈도
   계획 문서에 적었다.
-- [ ] numpy 같은 배열 모듈 `nd`: 설계 초안 `docs/specs/2026-12-29-nd-array-design.md`(구현 전). 사용자가 2026-12-29에
-  용도(데이터 처리 스크립트), 차원(1 · 2, 확장 가능), 순수 Zig 커널, 이름 `nd`를 정했다. 7절의 넷(뷰, `==` 마스크,
-  표본 `std`, `Range` step 제외)을 확인받으면 1단계를 시작한다. `random`의 가중치 선택과 비복원 추출은 3단계다.
+- [ ] numpy 같은 배열 모듈 `nd`: 1단계(타입, 인덱스 · 뷰, 산술, 출력, `sum` · `mean`)를 2026-12-29에 구현했다. 설계 · 결정 · 측정은
+  `docs/specs/2026-12-29-nd-array-design.md`. 다음은 2단계(비교 · 마스크, 나머지 축약, 순서 통계, 결측, 수 함수)다. 지금 배열끼리의
+  `==`는 `bool`이고 2단계에서 마스크로 바뀌므로, 그 전에 릴리스하면 깨지는 변경이 된다. tars-agent 반영은 4단계다.
 - [ ] tars-agent: 능력 결과를 닫힌 error set으로 할지 정한다(그쪽 `docs/TODO.md` 60행).
 - [ ] `toml.decode(F, 'x = 1e400')`의 `float` 필드가 `inf`가 된다. `json`과 `csv`는 같은 수에 오류를 낸다. Python의
   `tomllib`은 `inf`다. 오류로 바꿀지 정한다.

@@ -7402,8 +7402,12 @@ fn (&PtrSpan[]) init(o Self):
         @memcpy(as self.ptr, as o.ptr, self.length * type.size(T))
 
 fn (&PtrSpan[]) init(val T):
-    for 0..self.length |i|:
-        @ptr_init(self.ptr + i, val)
+    -- An element with a `@copy` of the program is copied by it, as above.
+    #if type.managed(T) or type.runs_script(T):
+        for 0..self.length |i|:
+            @ptr_init(self.ptr + i, val)
+    #else:
+        @memset(as self.ptr, as *val, type.size(T), self.length)
 
 fn (&PtrSpan[]) set(o Self):
     if o.length != self.length:

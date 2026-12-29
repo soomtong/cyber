@@ -121,6 +121,9 @@
 - 안내의 "Modules" 절은 `doc: the guide names every module, ...`가 검사한다. `docs/api.json`의 모듈이 모두 나오는지,
   목록 머리의 이름이 `use name`으로 컴파일되는지 본다. 모듈마다 `- `name`: ...`로 시작하는 항목이 있어야 한다. 새 표준
   모듈을 더하면 안내에 한 줄을 쓴다.
+- 문서 예제 검사는 Debug 바이너리로 10분이 넘고 ReleaseSafe로는 몇 초다(`check` 한 번이 1.1초 대 0.02초). 같은 소스로 만든
+  ReleaseSafe 바이너리로 `python3 src/tools/check_doc_examples.py --cyber <경로>`와
+  `CYBER=<경로> python3 src/tools/check_std_docs.py`를 돌린다.
 - `core.cy`를 고쳐 줄이 밀리면 기대 출력의 `--core:N:` 위치가 깨진다. 커밋 전에
   `python3 src/tools/remap_core_lines.py`를 한 번 돌린다. HEAD의 core와 diff해 옮기므로 두 번 돌리면 두 번 밀린다.
 - 오류 테스트(`--cytest: error`)의 기대 출력은 Debug CLI 출력에서 경로를 `@MainPath()`로 바꿔 만들고, 마지막 `--` 줄

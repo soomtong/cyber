@@ -21,12 +21,16 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PAGES = os.path.join(ROOT, 'docs', 'std')
-CYBER = os.path.join(ROOT, 'zig-out', 'bin', 'cyber')
+# `CYBER=path` checks with another executable. A ReleaseSafe build is many times faster than a Debug one.
+CYBER = os.path.abspath(os.environ.get('CYBER') or os.path.join(ROOT, 'zig-out', 'bin', 'cyber'))
 # `libc` holds the raw bindings that `os` is built on.
 INTERNAL = {'libc'}
+# The pages are checked side by side.
+JOBS = min(6, os.cpu_count() or 1)
 
 EXCERPT = re.compile(r'^From \[[^\]]+\]\(([^)#]+)\):$')
 LINK = re.compile(r'\]\(([^)#\s]+)(#[^)]*)?\)')
@@ -154,13 +158,15 @@ def main():
         for num, error in errors:
             print('docs/std/README.md:%d: %s' % (num, error))
         failed += len(errors)
-    for name in names:
-        path = os.path.join(PAGES, name + '.md')
-        if not os.path.isfile(path):
+    paths = [os.path.join(PAGES, name + '.md') for name in names]
+    with ThreadPoolExecutor(JOBS) as pool:
+        results = list(pool.map(lambda path: check_page(path) if os.path.isfile(path) else None, paths))
+    for name, result in zip(names, results):
+        if result is None:
             print('docs/std/%s.md: missing' % name)
             failed += 1
             continue
-        for num, error in check_page(path):
+        for num, error in result:
             print('docs/std/%s.md:%d: %s' % (name, num, error))
             failed += 1
     print('%d pages, %d problems' % (len(names), failed))

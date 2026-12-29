@@ -22,10 +22,14 @@ import re
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DOCS = os.path.join(ROOT, 'docs', 'docs.md')
 BASELINE = os.path.join(ROOT, 'docs', 'examples-baseline.tsv')
+
+# The blocks are checked side by side, each by its own process. More would crowd out other work on the machine.
+JOBS = min(6, os.cpu_count() or 1)
 
 MISSING = re.compile(r'(?:Undeclared variable|Cannot find the symbol|Undeclared symbol) `(\w+)`')
 
@@ -76,8 +80,13 @@ def first_error(output, tmp):
     return (output.strip().split('\n') or [''])[0].strip()
 
 
-def check(cyber, source, tmp, modules):
+def check(cyber, source, modules):
     """Returns '' when the block compiles, or the first line of its error."""
+    with tempfile.TemporaryDirectory() as tmp:
+        return check_in(cyber, source, os.path.realpath(tmp), modules)
+
+
+def check_in(cyber, source, tmp, modules):
     # An import from a URL would fetch it.
     if re.search(r"use\s+\w*\s*'https?://", source):
         return 'skipped: imports a URL'
@@ -130,13 +139,12 @@ def main():
 
     failing = {}
     where = {}
-    total = 0
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = os.path.realpath(tmp)
-        for key, line, source in blocks(text):
-            total += 1
+    found = list(blocks(text))
+    total = len(found)
+    with ThreadPoolExecutor(JOBS) as pool:
+        errors = pool.map(lambda block: check(args.cyber, block[2], modules), found)
+        for (key, line, _), error in zip(found, errors):
             where[key] = line
-            error = check(args.cyber, source, tmp, modules)
             if error:
                 failing[key] = error
 

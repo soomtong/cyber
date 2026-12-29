@@ -1,6 +1,6 @@
 # `nd` 배열 모듈 설계
 
-작성일 2026-12-29. 상태: 설계 초안, 구현 전. 7절의 결정을 사용자가 확인하면 1단계를 시작한다.
+작성일 2026-12-29. 상태: 7절을 사용자가 권고대로 확정했다(2026-12-29). 1단계를 구현했고(8절), 다음은 2단계다.
 
 앞선 문서: `docs/decisions/project_std_ndarray_todo.md`(조사), `project_std_ndarray_survey.md`(numpy · Rust `ndarray` ·
 Arraymancer · Zig 비교), `project_index_multi.md`(여러 인덱스).
@@ -77,7 +77,7 @@ type Nd[T Any, const N int]:
     -data    []T
     -offset  int
     -dims    [N]int
-    -strides [N]int      -- 원소 단위
+    -steps   [N]int      -- 원소 단위
 
 type Vector = Nd[float, 1]
 type Matrix = Nd[float, 2]
@@ -110,7 +110,7 @@ numpy처럼 인덱스는 버퍼를 나누는 뷰다. `[]T`의 복사가 버퍼�
 
 | 묶음 | 이름 |
 | --- | --- |
-| 만들기 | `nd.array(xs)` · 중첩 리터럴, `zeros` · `ones` · `full`, `range(0..n)`, `linspace(a, b, n)`, `identity(n)` |
+| 만들기 | `nd.vector(xs)` · `nd.matrix(rows)` · 중첩 리터럴, `zeros` · `ones` · `full`, `range(0..n)`, `linspace(a, b, n)`, `identity(n)` |
 | 표에서 | `nd.from_rows(rows [][]str, opts)` -> `nd.Error!Matrix`, 실패한 행 · 열은 `Diag`에 |
 | 모양 | `shape` · `rows` · `cols` · `len` · `t` · `row` · `col` · `reshape` · `copy` · `to_slice` |
 | 합치기 | `nd.stack_rows` · `stack_cols` |
@@ -148,8 +148,8 @@ numpy처럼 인덱스는 버퍼를 나누는 뷰다. `[]T`의 복사가 버퍼�
 - `src/std/nd.zig`: 커널. 연산을 enum으로 받는 함수 몇 개(`binary_` · `scalar_` · `unary_` · `compare_` · `reduce_` ·
   `matmul_`)로 묶어 바인딩과 바이너리 크기를 줄인다.
 - 결과 버퍼는 Cyber 쪽이 `[]float`로 잡는다. 그래서 메모리 한도(`MemAccount`)가 그대로 걸린다.
-- 긴 커널은 `peg.zig`처럼 중단 요청을 일정 원소마다 본다. fuel은 원소 수에 비례해 줄일지 1단계에서 정한다. 줄이지 않으면
-  행렬곱 한 번이 fuel을 비켜 간다.
+- 원소 수에 비례하는 커널은 중단 요청과 fuel을 보지 않는다(1단계에서 정함). 스크립트가 잡은 메모리만큼만 돌고, 100만 개가 1
+  ms 아래다. `matmul`은 메모리보다 오래 돌 수 있으므로 4단계에서 `peg.zig`처럼 중단 요청을 본다.
 - 행 곱하기 열의 넘침은 할당 전에 검사한다.
 
 단계마다 시험 · 매뉴얼 · `unreleased.md` · 코드 리뷰를 함께 끝낸다.
@@ -166,9 +166,36 @@ numpy처럼 인덱스는 버퍼를 나누는 뷰다. `[]T`의 복사가 버퍼�
 
 차분 시험에는 numpy가 필요하다. 이 기기에는 없으므로 scratchpad의 가상 환경에 두고, 저장소에는 결과값만 넣는다.
 
-## 7. 확인받을 것 (사용자)
+## 7. 결정 (사용자, 2026-12-29: 넷 모두 권고대로)
 
 1. 뷰: 인덱스가 버퍼를 나눈다(4절, 권고). 다른 안은 늘 복사하는 것이다. 안전하지만 `m[.., 1] += 1.0`이 원본을 바꾸지 못한다.
 2. `==`가 마스크를 돌려준다(권고). 다른 안은 `==`만 `bool`로 두고 `eq(b)`로 마스크를 만드는 것이다.
 3. `std` · `var`의 기본이 표본(`n - 1`)이다(권고). 다른 안은 numpy처럼 `n`이다.
 4. `Range` step(`m[(0..10).step_by(2), 0]`)은 1차에서 뺀다(권고). stride가 있어 나중에 더해도 깨지지 않는다.
+
+## 8. 1단계 기록 (2026-12-29)
+
+`src/std/nd.cy` · `nd.zig`. 설계와 달라진 것:
+
+- 만들기 함수를 `nd.vector`와 `nd.matrix` 둘로 나눴다. `nd.array`를 `[&]float`와 `[&][]float`로 오버로드하면 `{{1, 2}, {3, 4}}`가
+  'Cannot make a value of type `float` from this initializer.' 오류다.
+- `@set_index`와 `+=`의 배열 인자는 값으로 받는다. `&Self`면 'Expected argument `&V`, found `V`'다. 뷰의 복사라 원소는 복사하지
+  않는다.
+- 겹치는 입력은 메모리 범위로 보수적으로 판단한다(`overlaps_`). 한 행렬의 두 열도 겹친 것으로 보고 입력을 복사한다.
+- 합은 행마다 pairwise로 더한 뒤 행끼리 다시 반씩 더한다. 뷰와 그 `copy()`의 합이 끝자리까지 같다.
+- 출력은 네이티브다. Cyber로 쓴 첫 판은 `print(m)` 하나에 컴파일이 약 5 ms 늘었다.
+
+측정(ReleaseSafe, 원소 100만 개, 9회 중 최소, 할당 포함):
+
+| 일 | 시간 |
+| --- | --- |
+| Cyber 루프 `zs[i] = xs[i] + ys[i]` | 12.0 ms |
+| `a + b` | 0.59 ms(루프의 1/20) |
+| `c += b` | 0.26 ms |
+| `sum()` · `sum({axis: 0})` | 0.12 · 0.30 ms |
+| `m.t() + m` | 1.29 ms |
+
+`a + b`는 처음에 3.27 ms였고 그 가운데 3.1 ms가 결과 버퍼를 0으로 채우는 시간이었다. core의 `[]T(n, v)`를 네이티브로 채우게 해서
+줄였다. 시작 비용은 `print(1)` 6.1 ms에 견줘 `nd.zeros(2, 3)`가 6.8 ms, 산술 · 축 평균 · 출력을 함께 쓰면 8.3 ms다.
+
+아직 못 한 것: numpy와의 속도 비교(이 기기에 numpy가 없다). 배열끼리의 `==`는 2단계에서 마스크가 된다.

@@ -37,6 +37,7 @@ const glob_mod = @import("std/glob.zig");
 const csv_mod = @import("std/csv.zig");
 const binary_mod = @import("std/binary.zig");
 const cbor_mod = @import("std/cbor.zig");
+const nd_mod = @import("std/nd.zig");
 const compress_mod = @import("std/compress.zig");
 const toml_mod = @import("std/toml.zig");
 const path_mod = @import("std/path.zig");
@@ -2632,6 +2633,7 @@ const mods = std.StaticStringMap(ModuleEntry).initComptime(.{
     .{"csv", ModuleEntry{.bind = &csv_mod.bind}},
     .{"binary", ModuleEntry{.bind = &binary_mod.bind}},
     .{"cbor", ModuleEntry{.bind = &cbor_mod.bind}},
+    .{"nd", ModuleEntry{.bind = &nd_mod.bind}},
     .{"compress", ModuleEntry{.bind = &compress_mod.bind}},
     .{"toml", ModuleEntry{.bind = &toml_mod.bind}},
 });

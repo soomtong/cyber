@@ -25,6 +25,7 @@ test.eq(32, random.token_hex(16).len())
 | `float()`, `uniform(lo, hi)` | A float in `[0, 1)`, or in `[lo, hi)`. |
 | `chance(p)`, `normal(mean, sd)` | `true` with probability `p`; a normal distribution. |
 | `choice(xs)`, `shuffle(&&xs)` | One element or `none`; reorders in place. |
+| `sample(xs, k)`, `weighted(weights)` | `k` elements of different places; an index with a chance in proportion to its weight. |
 | `seed(n)`, `seed_os()` | Makes the sequence of this thread repeat, or random again. |
 | `Rng(n)`, `Rng()` | A generator of its own, with the methods above. |
 | `secure_bytes(n)`, `secure_int(r)` | From the secure source of the system. |
@@ -48,8 +49,10 @@ test.eq(1, random.int(1..2))
 test.eq(-1, random.choice([]int{}) ?else -1)
 ```
 
-`shuffle` changes the list and returns nothing. Pass it as `&&xs`; `random.shuffle(xs)` is a compile error. There is
-no `sample` as in Python: shuffle a copy (`xs.clone()`) and take a slice of it.
+`shuffle` changes the list and returns nothing. Pass it as `&&xs`; `random.shuffle(xs)` is a compile error. To
+leave the list as it is, take `sample(xs, xs.len())`. `sample` panics when `k` is more than the length.
+
+`weighted` gives an index, not an element: `names[random.weighted(weights)]`. It adds up the weights in each call.
 
 ```cy
 use random

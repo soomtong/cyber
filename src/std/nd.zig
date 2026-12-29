@@ -36,6 +36,7 @@ const funcs = [_]struct { []const u8, C.BindFunc }{
     .{ "extreme_", zErrFunc(extremeAll) },
     .{ "arg_extreme_", zErrFunc(argExtreme) },
     .{ "cumsum_", zErrFunc(cumsum) },
+    .{ "histogram_", zErrFunc(histogram) },
     .{ "sort_", zErrFunc(sort) },
     .{ "argsort_", zErrFunc(argsort) },
     .{ "quantile_", zErrFunc(quantile) },
@@ -510,6 +511,25 @@ fn cumsum(t: *cy.Thread) anyerror!C.Ret {
     for (out, 0..) |*x, i| {
         acc += a.ptr[i * a.col_step];
         x.* = acc;
+    }
+    return C.RetOk;
+}
+
+/// `fn histogram_(xs [&]float, edges [&]float, counts [&]int)`: `edges` is sorted, and holds every number between its ends.
+fn histogram(t: *cy.Thread) anyerror!C.Ret {
+    const xs = t.param(cy.heap.Span).items(f64);
+    const edges = t.param(cy.heap.Span).items(f64);
+    const counts = t.param(cy.heap.Span).items(i64);
+    if (counts.len == 0 or edges.len != counts.len + 1) return error.InvalidArgument;
+    const lo = edges[0];
+    const scale = @as(f64, @floatFromInt(counts.len)) / (edges[counts.len] - lo);
+    for (xs) |x| {
+        const at = (x - lo) * scale;
+        var bin: usize = if (at >= 0 and at < @as(f64, @floatFromInt(counts.len))) @intFromFloat(at) else if (at >= 0) counts.len - 1 else 0;
+        // The rounding of the division can miss by one. The edges that the caller sees decide.
+        if (bin > 0 and x < edges[bin]) bin -= 1;
+        if (bin + 1 < counts.len and x >= edges[bin + 1]) bin += 1;
+        counts[bin] += 1;
     }
     return C.RetOk;
 }

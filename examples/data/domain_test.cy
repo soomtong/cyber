@@ -93,8 +93,9 @@ test.eq('{1}', '%{fares.number_cols()}')
 test.eq('a b', '%{fares.groups(0)[0].key} %{fares.groups(0)[1].key}')
 
 -- The last bin takes the greatest value, and values that are all the same make one bin.
-test.eq('{2, 3}', '%{col_stats.Histogram.of({0, 1, 2, 3, 4}, 2).counts}')
-test.eq('{3}', '%{col_stats.Histogram.of({7, 7, 7}, 5).counts}')
+test.eq('{2, 3}', '%{col_stats.histogram({0, 1, 2, 3, 4}, 2).counts}')
+test.eq('{3}', '%{col_stats.histogram({7, 7, 7}, 5).counts}')
+test.eq(4.0, col_stats.histogram({-3e20, 1, 2, 3, 4}, 3).edges[3])
 
 -- table_join: sums are exact, and a sum that is not is refused.
 sum := table_join.Sum{}

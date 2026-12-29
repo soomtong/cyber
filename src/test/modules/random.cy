@@ -90,6 +90,35 @@ n := random.normal(0.0, 1.0)
 t.assert(n == n)
 t.assert(random.next() != random.next())
 
+-- Weights: an index with the weight 0 never comes, and the others come in proportion.
+var w random.Rng = random.Rng(7)
+hits := []int(4, 0)
+for 0..10000:
+    hits[w.weighted({0, 1, 0, 3})] += 1
+t.eq(0, hits[0] + hits[2])
+t.assert(hits[1] > 2200 and hits[1] < 2800)
+t.eq(1, random.weighted({0, 5, 0}))
+
+-- `sample` takes elements of different places and leaves the list.
+deck := []str{'a', 'b', 'c', 'd'}
+hand := w.sample(deck, 4)
+hand.sort()
+t.eq(true, hand == deck)
+t.eq(0, random.sample(deck, 0).len())
+firsts := []int(4, 0)
+for 0..8000:
+    pair := w.sample({0, 1, 2, 3}, 2)
+    t.assert(pair[0] != pair[1])
+    firsts[pair[1]] += 1
+for firsts |n|:
+    t.assert(n > 1800 and n < 2200)
+
+-- The functions of the module and the methods draw alike.
+random.seed(5)
+var same random.Rng = random.Rng(5)
+t.eq(same.weighted({1, 2, 3}), random.weighted({1, 2, 3}))
+t.eq(true, same.sample(deck, 3) == random.sample(deck, 3))
+
 -- `Rng()` is seeded from the system.
 r1 := random.Rng()
 r2 := random.Rng()

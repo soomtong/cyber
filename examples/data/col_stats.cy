@@ -1,5 +1,5 @@
 -- Sums up the number columns of a CSV or TSV table, as `datamash` and the `describe` of pandas do. The domain version
--- of `examples/col_stats.cy`: a `Sample` gives a `Summary` or a `Histogram` as numbers, and lining them up or drawing
+-- of `examples/col_stats.cy`: a `Sample` gives a `Summary` or a histogram as numbers, and lining them up or drawing
 -- them comes after.
 --   cyber examples/data/col_stats.cy trips.csv
 --   cyber examples/data/col_stats.cy -cols=distance,fare -by=city trips.csv
@@ -17,6 +17,7 @@
 -- pretend taxi company from a seeded `random`.
 use csv
 use math
+use nd
 use os
 use random
 use term
@@ -29,7 +30,7 @@ type Table:
     -rows [][]str
 
 -- A cell as a number: a decimal as `float.parse` reads it, so not `1_000` or `0x10`. `inf` and `nan` are out by the
--- bound on the size, which keeps the squares of the differences that `Moments` sums within a `float`.
+-- bound on the size, which keeps the squares of the differences that `std` sums within a `float`.
 fn number(cell str) -> ?float:
     f := float.parse(cell.trim()) !else return none
     return if (math.abs(f) <= 1e150) f else none
@@ -95,74 +96,25 @@ fn (&Sample) describe() -> Summary:
     n := self.values.len()
     if n == 0:
         return {count: 0, missing: self.missing, stats: none}
-    var m Moments = {}
-    for self.values |x|:
-        m.add(x)
-    -- Only the quartiles need the values in order.
-    xs := self.values.clone()
-    xs.sort()
+    xs := nd.vector(self.values)
     return {count: n, missing: self.missing, stats: Stats{
-        mean: m.mean,
-        sd: m.sd(),
-        min: xs[0],
-        q1: quantile(xs, 0.25),
-        median: quantile(xs, 0.5),
-        q3: quantile(xs, 0.75),
-        max: xs.last(),
+        mean: xs.mean(),
+        sd: if (n < 2) none else xs.std(),
+        min: xs.min(),
+        q1: xs.quantile(0.25),
+        median: xs.median(),
+        q3: xs.quantile(0.75),
+        max: xs.max(),
     }}
-
--- A running mean and sum of squared differences from it, by Welford's method. One pass is enough, and the sum does
--- not lose its digits as `Σx² - n·mean²` does when the values are large and close together.
-type Moments:
-    n int = 0
-    mean float = 0.0
-    m2 float = 0.0
-
--- Only numbers change, so a shared borrow `&Moments` is enough.
-fn (&Moments) add(x float):
-    self.n += 1
-    d := x - self.mean
-    self.mean += d / float(self.n)
-    self.m2 += d * (x - self.mean)
-
--- The standard deviation of a sample, with `n - 1` below.
-fn (&Moments) sd() -> ?float:
-    return if (self.n < 2) none else math.sqrt(self.m2 / float(self.n - 1))
-
--- The value at the share `p` of the sorted `xs`, between the two values around it: `p · (n - 1)` is the place in
--- the list, and its fraction says how far to go from one value to the next.
-fn quantile(xs []float, p float) -> float:
-    at := p * float(xs.len() - 1)
-    i := int(at)
-    if i + 1 >= xs.len():
-        return xs[i]
-    return xs[i] + (at - float(i)) * (xs[i + 1] - xs[i])
-
--- How many values are in each bin of the width `step`, from `lo` up. The last bin takes its upper end too.
-type Histogram:
-    lo float
-    step float
-    counts []int
 
 -- More bins than lines on a screen show little, and a huge count would only fill the memory.
 const MaxBins = 1000
 
 -- The histogram of one value or more in 1 bin or more. Values that are all the same make one bin.
-fn Histogram::of(xs []float, bins int) -> Histogram:
-    lo, hi := xs[0], xs[0]
-    for xs |x|:
-        lo, hi = min(lo, x), max(hi, x)
-    n_bins := if (lo == hi) 1 else bins
-    step := (hi - lo) / float(n_bins)
-    counts := []int(n_bins, 0)
-    for xs |x|:
-        i := if (step == 0.0) 0 else min(int((x - lo) / step), n_bins - 1)
-        counts[i] += 1
-    return {lo: lo, step: step, counts: counts}
-
--- The lower end of the bin `i`, which is the upper end of the one before.
-fn (&Histogram) edge(i int) -> float:
-    return self.lo + self.step * float(i)
+fn histogram(xs []float, bins int) -> nd.Histogram:
+    v := nd.vector(xs)
+    lo, hi := v.min(), v.max()
+    return if (lo == hi) {counts: {xs.len()}, edges: nd.vector({lo, hi})} else v.histogram(bins)
 
 -- Sturges' rule: about `log2(n) + 1` bins.
 fn sturges(n int) -> int:
@@ -264,21 +216,21 @@ fn layout(rows [][]str, numeric []bool) -> str:
 
 -- The bars of a histogram, a line for each bin from the least value to the greatest. A bar is made of whole blocks and
 -- an eighth block at its end, so that close counts look different.
-fn (&Histogram) bars(width int) -> str:
-    n_bins := self.counts.len()
+fn bars(h &nd.Histogram, width int) -> str:
+    n_bins := h.counts.len()
     most := 0
-    for self.counts |n|:
+    for h.counts |n|:
         most = max(most, n)
     labels := []str{}
     label_width := 0
     for 0..n_bins |i|:
         to := if (i == n_bins - 1) ']' else ')'
-        labels += '[%{fmt(self.edge(i))}, %{fmt(self.edge(i + 1))}%{to}'
+        labels += '[%{fmt(h.edges[i])}, %{fmt(h.edges[i + 1])}%{to}'
         label_width = max(label_width, labels.last().count())
     bar_width := max(width - label_width - 10, 10)
     eighths := [9]str{'', '▏', '▎', '▍', '▌', '▋', '▊', '▉', '█'}
     lines := []str{}
-    for self.counts |i, n|:
+    for h.counts |i, n|:
         units := n * bar_width * 8 / max(most, 1)
         bar := '█'.repeat(units / 8) + eighths[units % 8]
         lines += '%{labels[i].pad_right(label_width)}  %{str(n).pad_left(str(most).len())} %{bar}'.trim_right()
@@ -323,7 +275,8 @@ fn demo():
     print('')
     print(stats_table(&table, {col_at(&table, 'fare')}, col_at(&table, 'city')))
     print('')
-    print(Histogram.of(sample(table.rows, col_at(&table, 'km')).values, 12).bars(72))
+    distances := histogram(sample(table.rows, col_at(&table, 'km')).values, 12)
+    print(bars(&distances, 72))
 
 fn main():
     args := os.parse_args({'cols', 'by', 'hist', 'bins', 'tsv'})
@@ -348,7 +301,8 @@ fn main():
             bins = int.parse(v) !else fail('`-bins=%{v}` is not a number.')
             if bins < 1 or bins > MaxBins:
                 fail('`-bins=` takes 1 to %{MaxBins}.')
-        print(Histogram.of(xs, bins).bars(term.width()))
+        h := histogram(xs, bins)
+        print(bars(&h, term.width()))
         return
 
     cols := []int{}

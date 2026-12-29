@@ -3154,7 +3154,7 @@ c.inc()         --> 1
 c.add(5)        --> 3
 ```
 
-A type of numbers alone takes `&T` in every method, also in one that changes it, such as a running mean by Welford's method (`examples/col_stats.cy`):
+A type of numbers alone takes `&T` in every method, also in one that changes it, such as a running mean by Welford's method:
 ```cy
 type Moments:
     n    int = 0
@@ -10609,6 +10609,22 @@ print(usual)                                --> [5200.0  7900.0  6100.0]
 print((usual - usual.mean()) / usual.std()) --> [-0.872872  1.09109  -0.218218]
 ```
 
+A table of text, as `csv.parse` gives it, becomes a matrix with `from_rows`. `cols` picks columns by their index and `blank` is the number for an empty cell. A cell that is not a number is `error.Type`, and `nd.Diag` tells the row, the cell and the reason. `sub_row(v)` and its like take a vector with a number for each column, and `sub_col(v)` one with a number for each row:
+```cy
+use math
+use nd
+
+rows := {{'Seoul', '1', '5200'}, {'Busan', '3', '7900'}, {'Daegu', '', '6100'}}
+m := nd.from_rows(rows, {cols: {1, 2}, blank: math.nan})!
+means := m.mean({axis: 0, skip_nan: true})
+print(means)            --> [2.0  6400.0]
+print(m.sub_row(means))
+--> [-1.0  -1200.0]
+--> [ 1.0   1500.0]
+--> [ nan   -300.0]
+print(m[.., 1].histogram(3).counts) --> {2, 0, 1}
+```
+
 ### Compression.
 The `compress` module packs and unpacks data in memory. It does gzip, zlib and raw deflate both ways, and unpacks zstd and xz (Python's `gzip` and `zlib`, Node's `zlib.gzipSync`, Bun's `Bun.gzipSync`).
 
@@ -11320,6 +11336,8 @@ random.uniform(2.0, 5.0)      -- 2.0 up to, but not including, 5.0
 random.chance(0.25)           -- `true` one time in four
 random.normal(170.0, 8.0)     -- normal distribution: mean, standard deviation
 random.choice(names) ?else '' -- an element, `none` when `names` is empty
+random.sample(names, 2)       -- 2 elements of different places
+names[random.weighted({1, 5, 1})] -- the second one five times as often as each other
 random.shuffle(&&names)       -- in place
 ```
 `int` takes a range with an exclusive (`..`) or inclusive (`..=`) end, and every value of the range is equally likely. `random.next()` returns 64 random bits as an `r64`.

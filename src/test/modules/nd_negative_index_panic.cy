@@ -6,10 +6,10 @@ print(v[-1])
 --panic: The index -1 is out of bounds for 2 elements.
 --
 --[trace]
---nd:272:9 Nd.at:
+--nd:362:9 Nd.at:
 --        panic('The index %{i} is out of bounds for %{self.dims[0]} elements.')
 --        ^
---nd:286:22 Nd.@index:
+--nd:376:22 Nd.@index:
 --    return self.data[self.at(i)]
 --                     ^
 --@MainPath():3:7 main:

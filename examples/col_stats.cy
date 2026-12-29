@@ -15,6 +15,7 @@
 -- pretend taxi company from a seeded `random`.
 use csv
 use math
+use nd
 use os
 use random
 use term
@@ -44,59 +45,25 @@ type Stats:
     q3      float
     max     float
 
--- A running mean and sum of squared differences from it, by Welford's method. One pass is enough, and the sum does
--- not lose its digits as `Σx² - n·mean²` does when the values are large and close together.
-type Moments:
-    n    int = 0
-    mean float = 0.0
-    m2   float = 0.0
-
--- Only numbers change, so a shared borrow `&Moments` is enough.
-fn (&Moments) add(x float):
-    self.n += 1
-    d := x - self.mean
-    self.mean += d / float(self.n)
-    self.m2 += d * (x - self.mean)
-
--- The standard deviation of a sample, with `n - 1` below. It is NaN for fewer than two values.
-fn (&Moments) sd() -> float:
-    if self.n < 2:
-        return math.nan
-    return math.sqrt(self.m2 / float(self.n - 1))
-
--- The value at the share `p` of the sorted `xs`, between the two values around it: `p · (n - 1)` is the place in
--- the list, and its fraction says how far to go from one value to the next.
-fn quantile(xs []float, p float) -> float:
-    at := p * float(xs.len() - 1)
-    i := int(at)
-    if i + 1 >= xs.len():
-        return xs[i]
-    return xs[i] + (at - float(i)) * (xs[i + 1] - xs[i])
-
 fn describe(s Sample) -> Stats:
     if s.values.len() == 0:
         return {count: 0, missing: s.missing, mean: math.nan, sd: math.nan, min: math.nan, q1: math.nan,
             median: math.nan, q3: math.nan, max: math.nan}
-    var m Moments = {}
-    for s.values |x|:
-        m.add(x)
-    -- Only the quartiles need the values in order.
-    xs := s.values.clone()
-    xs.sort()
+    xs := nd.vector(s.values)
     return Stats{
         count: xs.len(),
         missing: s.missing,
-        mean: m.mean,
-        sd: m.sd(),
-        min: xs[0],
-        q1: quantile(xs, 0.25),
-        median: quantile(xs, 0.5),
-        q3: quantile(xs, 0.75),
-        max: xs.last(),
+        mean: xs.mean(),
+        sd: xs.std(),
+        min: xs.min(),
+        q1: xs.quantile(0.25),
+        median: xs.median(),
+        q3: xs.quantile(0.75),
+        max: xs.max(),
     }
 
 -- A cell as a number: a decimal as `float.parse` reads it, so not `1_000` or `0x10`. `inf` and `nan` are out by the
--- bound on the size, which keeps the squares of the differences that `Moments` sums within a `float`.
+-- bound on the size, which keeps the squares of the differences that `std` sums within a `float`.
 fn number(cell str) -> ?float:
     f := float.parse(cell.trim()) !else return none
     return if (math.abs(f) <= 1e150) f else none
@@ -210,30 +177,25 @@ fn all_rows(t &Table) -> []int:
 -- The bars of a histogram, a line for each bin from the least value to the greatest. The last bin takes its upper end
 -- too. A bar is made of whole blocks and an eighth block at its end, so that close counts look different.
 fn histogram(xs []float, bins int, width int) -> str:
-    lo, hi := xs[0], xs[0]
-    for xs |x|:
-        lo, hi = min(lo, x), max(hi, x)
+    v := nd.vector(xs)
+    lo, hi := v.min(), v.max()
     -- Values that are all the same make one bin.
-    n_bins := if (lo == hi) 1 else bins
-    counts := []int(n_bins, 0)
-    step := (hi - lo) / float(n_bins)
-    for xs |x|:
-        i := if (step == 0.0) 0 else min(int((x - lo) / step), n_bins - 1)
-        counts[i] += 1
+    h := if (lo == hi) nd.Histogram{counts: {xs.len()}, edges: nd.vector({lo, hi})} else v.histogram(bins)
+    n_bins := h.counts.len()
     most := 0
-    for counts |n|:
+    for h.counts |n|:
         most = max(most, n)
     labels := []str{}
     for 0..n_bins |i|:
         to := if (i == n_bins - 1) ']' else ')'
-        labels += '[%{fmt(lo + step * float(i))}, %{fmt(lo + step * float(i + 1))}%{to}'
+        labels += '[%{fmt(h.edges[i])}, %{fmt(h.edges[i + 1])}%{to}'
     label_width := 0
     for labels |l|:
         label_width = max(label_width, l.count())
     bar_width := max(width - label_width - 10, 10)
     eighths := [9]str{'', '▏', '▎', '▍', '▌', '▋', '▊', '▉', '█'}
     lines := []str{}
-    for counts |i, n|:
+    for h.counts |i, n|:
         units := n * bar_width * 8 / max(most, 1)
         bar := '█'.repeat(units / 8) + eighths[units % 8]
         lines += '%{labels[i].pad_right(label_width)}  %{str(n).pad_left(str(most).len())} %{bar}'.trim_right()

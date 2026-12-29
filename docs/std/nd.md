@@ -27,6 +27,10 @@ test.eq('[2.5  3.5  4.5]', m.mean({axis: 0}).text())
 | `sum`, `mean`, `min`, `max`, `variance`, `std`, `median`, `quantile(p)` | Of all numbers, or with `{axis: 0}` of each column and `{axis: 1}` of each row. |
 | `argmin`, `argmax`, `cumsum`, `sorted`, `argsort` | Of a vector. |
 | `a > 1`, `a == b`, ... | A mask: a `bool` for each number. |
+| `from_rows(rows, {cols, blank})` | A matrix from rows of text, such as those of `csv`. |
+| `add_row(v)`, `sub_col(v)`, ... | `+ - * /` of each row or column with a vector: `add`, `sub`, `mul`, `div`. |
+| `stack_rows(vs)`, `stack_cols(vs)` | A matrix of vectors. |
+| `histogram(bins)` | The `counts` and `edges` of ranges of the same width. |
 | `any`, `all`, `count`, `both`, `either`, `negate` | Of a mask. |
 | `v[mask]`, `v[mask] = 0`, `m.filter_rows(mask)`, `nd.where(mask, a, b)` | Pick or change what a mask selects. |
 | `is_nan`, `drop_nan`, `fill_nan(x)`, `{axis: 0, skip_nan: true}` | Missing numbers, which are NaN. |
@@ -75,6 +79,9 @@ v := nd.vector({3, 1, 4, 1, 5})
 test.eq('[3.0  4.0]', v[(v > 1).both(v < 5)].text())
 test.eq(true, v.equal(v.copy()))
 ```
+
+Shapes do not stretch as in NumPy: `m - v` of a matrix and a vector is a compile error, and `m.sub_row(v)` or
+`m.sub_col(v)` says which way the vector goes.
 
 `std` and `variance` divide by `n - 1`, as pandas and R do. NumPy divides by `n`: pass `{ddof: 0}` for that. A
 matrix takes it with an axis, `m.std({axis: 0, ddof: 0})`. For all numbers of a matrix, make it a vector first:

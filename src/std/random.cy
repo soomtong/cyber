@@ -98,6 +98,47 @@ fn shuffle(xs &&[]%T):
         xs[i], xs[j] = xs[j], xs[i]
         i -= 1
 
+--| Returns an index of `weights`, each with a chance in proportion to its weight: `weighted({1, 3})` is 1 three times in
+--| four. Panics when a weight is negative or not finite, and when no weight is above 0.
+fn weighted(weights [&]float) -> int:
+    total := check_weights(weights)
+    return pick_weight(weights, t_float_() * total)
+
+--| Returns `k` elements of `xs` from different places, in a random order. Panics when `xs` has fewer than `k`.
+fn sample(xs []%T, k int) -> []T:
+    if k < 0 or k > xs.len():
+        panic('Cannot take %{k} of %{xs.len()} elements.')
+    -- The first `k` steps of a shuffle.
+    rest := xs.clone()
+    for 0..k |i|:
+        j := t_range_(i, rest.len())
+        rest[i], rest[j] = rest[j], rest[i]
+    return rest[..k].clone()
+
+-- Returns the sum.
+-fn check_weights(weights [&]float) -> float:
+    total := 0.0
+    for weights |i, w|:
+        if !(w >= 0.0 and math.is_finite(w)):
+            panic('The weight %{w} at the index %{i} is negative or not finite.')
+        total += w
+    if !(total > 0.0 and math.is_finite(total)):
+        panic('The weights must have a finite sum above 0, not %{total}.')
+    return total
+
+-- The index of the weight that covers `at`, a place from 0 up to the sum.
+-fn pick_weight(weights [&]float, at float) -> int:
+    end := 0.0
+    last := 0
+    for weights |i, w|:
+        end += w
+        if w > 0.0:
+            if at < end:
+                return i
+            -- `at` can reach the sum by rounding.
+            last = i
+    return last
+
 --| Seeds the generator of the current thread, so that the values after it are the same in every run. Other
 --| threads keep their own generators.
 fn seed(n int):
@@ -166,6 +207,22 @@ fn (&&Rng) shuffle(xs &&[]%T):
         j := range_(self.state[..], 0, i + 1)
         xs[i], xs[j] = xs[j], xs[i]
         i -= 1
+
+--| Returns an index with a chance in proportion to its weight, like `random.weighted`.
+fn (&&Rng) weighted(weights [&]float) -> int:
+    total := check_weights(weights)
+    return pick_weight(weights, float_(self.state[..]) * total)
+
+--| Returns `k` elements of `xs` from different places, like `random.sample`.
+fn (&&Rng) sample(xs []%T, k int) -> []T:
+    if k < 0 or k > xs.len():
+        panic('Cannot take %{k} of %{xs.len()} elements.')
+    -- The first `k` steps of a shuffle.
+    rest := xs.clone()
+    for 0..k |i|:
+        j := range_(self.state[..], i, rest.len())
+        rest[i], rest[j] = rest[j], rest[i]
+    return rest[..k].clone()
 
 --| Seeds the generator again, like `Rng(n)`.
 fn (&&Rng) seed(n int):

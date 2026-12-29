@@ -61,6 +61,36 @@ type DdofOptions:
     --| As in `SpreadOptions`.
     ddof int = 1
 
+--| The errors of `from_rows`. `Diag` tells where and why.
+type Error error:
+    --| A cell is not a number.
+    case Type
+    --| A row has too few cells, or without `cols` another number of cells than the first row.
+    case FieldCount
+
+--| Where and why `from_rows` failed.
+type Diag:
+    msg str = ''
+    --| The index of the row in the argument, from 0.
+    row int = 0
+    --| The index of the cell in the row, from 0.
+    col int = 0
+
+--| How `from_rows` reads a table.
+type RowOptions:
+    --| The indexes of the columns to read, in the order of the result. Without it all columns are read.
+    cols  ?[]int = none
+    --| The number that an empty cell gives, such as `math.nan`. Without it an empty cell is `error.Type`.
+    blank ?float = none
+
+--| What `histogram` gives.
+type Histogram:
+    --| How many numbers each bin has.
+    counts []int
+    --| The limits of the bins, one more than there are bins. Bin `i` has the numbers from `edges[i]` up to, but not
+    --| including, `edges[i + 1]`. The last bin has its upper limit too.
+    edges  Vector
+
 -- The operations of the kernels, in the order of `Op` in `nd.zig`. `Second` gives the right operand, for copies.
 const Add = 0
 const Sub = 1
@@ -114,6 +144,7 @@ const Ceil = 6
 #[bind] -fn extreme_(greatest bool, rows int, cols int, a [&]float, ao int, ar int, ac int) -> float
 #[bind] -fn arg_extreme_(greatest bool, n int, a [&]float, ao int, ar int, ac int) -> int
 #[bind] -fn cumsum_(n int, a [&]float, ao int, ar int, ac int, out [&]float)
+#[bind] -fn histogram_(xs [&]float, edges [&]float, counts [&]int)
 #[bind] -fn sort_(xs [&]float)
 #[bind] -fn argsort_(xs [&]float, out [&]int)
 #[bind] -fn quantile_(p float, axis int, skip_nan bool, rows int, cols int, a [&]float, ao int, ar int, ac int,
@@ -163,6 +194,65 @@ fn matrix(rows [&][]float) -> Matrix:
             panic('Row %{r} has %{xs.len()} numbers, row 0 has %{cols}.')
         binary_(Second, 1, cols, xs, 0, 0, 1, xs, 0, 0, 1, data, r * cols, 0, 1)
     return wrap(data, rows.len(), cols)
+
+--| Returns the numbers of a table of text, such as the rows of `csv.parse` after the header. A cell is read by
+--| `float.parse`, with the spaces around it left out.
+fn from_rows(rows [][]str, opts RowOptions) -> Error!Matrix:
+    var diag Diag = {}
+    return from_rows(rows, opts, &&diag)
+
+fn from_rows(rows [][]str) -> Error!Matrix:
+    var diag Diag = {}
+    return from_rows(rows, {}, &&diag)
+
+--| Returns the numbers of a table of text. On failure, `diag` tells where and why.
+fn from_rows(rows [][]str, opts RowOptions, diag &&Diag) -> Error!Matrix:
+    width := if (rows.len() == 0) 0 else rows[0].len()
+    cols := opts.cols ?else all_cols(width)
+    for cols |c|:
+        if c < 0:
+            panic('A column index cannot be negative: %{c}.')
+    data := []float(count(rows.len(), cols.len()), 0.0)
+    at := 0
+    for rows |r, row|:
+        if opts.cols == none and row.len() != width:
+            diag.* = {msg: 'The row has %{row.len()} cells, the first row %{width}.', row: r, col: min(row.len(), width)}
+            return error.FieldCount
+        for cols |c|:
+            if c >= row.len():
+                diag.* = {msg: 'The row has %{row.len()} cells and none at the index %{c}.', row: r, col: c}
+                return error.FieldCount
+            cell := row[c].trim()
+            if cell.len() == 0:
+                data[at] = opts.blank ?else:
+                    diag.* = {msg: 'The cell is empty.', row: r, col: c}
+                    return error.Type
+            else:
+                data[at] = float.parse(cell) !else:
+                    diag.* = {msg: '`%{cell}` is not a number.', row: r, col: c}
+                    return error.Type
+            at += 1
+    return wrap(data, rows.len(), cols.len())
+
+-fn all_cols(n int) -> []int:
+    res := []int(n, 0)
+    for 0..n |i|:
+        res[i] = i
+    return res
+
+--| Returns a matrix with the vectors as its rows. Panics when they differ in length.
+fn stack_rows(vs []Vector) -> Matrix:
+    cols := if (vs.len() == 0) 0 else vs[0].len()
+    res := zeros(vs.len(), cols)
+    for vs |i, v|:
+        if v.len() != cols:
+            panic('Vector %{i} has %{v.len()} numbers, vector 0 has %{cols}.')
+        res.row(i).assign(v)
+    return res
+
+--| Returns a matrix with the vectors as its columns. Panics when they differ in length.
+fn stack_cols(vs []Vector) -> Matrix:
+    return stack_rows(vs).t().copy()
 
 --| Returns a vector of `n` zeros.
 fn zeros(n int) -> Vector:
@@ -521,6 +611,59 @@ fn (&Nd[]) reshape(rows int, cols int) -> Nd[T, 2]:
     self.apply(verb, op, o, res)
     return res
 
+-- A matrix of this shape with `v` in every row, without copies of it.
+#[cond=N == 2 and T == float]
+-fn (&Nd[]) each_row(v &Vector) -> Self:
+    if v.dims[0] != self.dims[1]:
+        panic('A vector of %{v.dims[0]} numbers does not fit the rows of the shape %{self.shape_text()}.')
+    return {data: v.data, offset: v.offset, dims: self.dims, steps: {0, v.steps[0]}}
+
+#[cond=N == 2 and T == float]
+-fn (&Nd[]) each_col(v &Vector) -> Self:
+    if v.dims[0] != self.dims[0]:
+        panic('A vector of %{v.dims[0]} numbers does not fit the columns of the shape %{self.shape_text()}.')
+    return {data: v.data, offset: v.offset, dims: self.dims, steps: {v.steps[0], 0}}
+
+--| `row + v` of each row, with a number of `v` for each column.
+#[cond=N == 2 and T == float]
+fn (&Nd[]) add_row(v Vector) -> Self:
+    return self.with_array('add', Add, &self.each_row(&v))
+
+--| `col + v` of each column, with a number of `v` for each row.
+#[cond=N == 2 and T == float]
+fn (&Nd[]) add_col(v Vector) -> Self:
+    return self.with_array('add', Add, &self.each_col(&v))
+
+--| `row - v` of each row, with a number of `v` for each column.
+#[cond=N == 2 and T == float]
+fn (&Nd[]) sub_row(v Vector) -> Self:
+    return self.with_array('subtract', Sub, &self.each_row(&v))
+
+--| `col - v` of each column, with a number of `v` for each row.
+#[cond=N == 2 and T == float]
+fn (&Nd[]) sub_col(v Vector) -> Self:
+    return self.with_array('subtract', Sub, &self.each_col(&v))
+
+--| `row * v` of each row, with a number of `v` for each column.
+#[cond=N == 2 and T == float]
+fn (&Nd[]) mul_row(v Vector) -> Self:
+    return self.with_array('multiply', Mul, &self.each_row(&v))
+
+--| `col * v` of each column, with a number of `v` for each row.
+#[cond=N == 2 and T == float]
+fn (&Nd[]) mul_col(v Vector) -> Self:
+    return self.with_array('multiply', Mul, &self.each_col(&v))
+
+--| `row / v` of each row, with a number of `v` for each column.
+#[cond=N == 2 and T == float]
+fn (&Nd[]) div_row(v Vector) -> Self:
+    return self.with_array('divide', Div, &self.each_row(&v))
+
+--| `col / v` of each column, with a number of `v` for each row.
+#[cond=N == 2 and T == float]
+fn (&Nd[]) div_col(v Vector) -> Self:
+    return self.with_array('divide', Div, &self.each_col(&v))
+
 --| The array with the sign of each number changed.
 #[cond=T == float]
 fn (&Nd[]) `-`() -> Self:
@@ -832,6 +975,25 @@ fn (&Nd[]) quantile(p float, opts AxisOptions) -> Vector:
     if !(p >= 0.0 and p <= 1.0):
         panic('A quantile is for a share from 0 to 1, not %{p}.')
     return p
+
+--| Counts the numbers in `bins` ranges of the same width from the least number to the greatest. NaN is left out. When all
+--| numbers are the same, the ranges cover one half below and above it. Panics without a number, and for an infinite one.
+#[cond=T == float]
+fn (&Nd[]) histogram(bins int) -> Histogram:
+    if bins < 1:
+        panic('A histogram needs at least one bin, not %{bins}.')
+    xs := self.drop_nan()
+    if xs.len() == 0:
+        panic('A histogram needs at least one number.')
+    lo, hi := xs.min(), xs.max()
+    if !math.is_finite(hi - lo):
+        panic('A histogram needs finite numbers, not from %{lo} to %{hi}.')
+    if lo == hi:
+        lo, hi = lo - 0.5, hi + 0.5
+    edges := linspace(lo, hi, bins + 1)
+    counts := []int(bins, 0)
+    histogram_(xs.data, edges.data, counts)
+    return {counts: counts, edges: edges}
 
 --| The numbers from the least to the greatest, with NaN at the end.
 #[cond=N == 1 and T == float]

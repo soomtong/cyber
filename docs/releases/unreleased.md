@@ -118,7 +118,9 @@
 - 새 표준 모듈 `nd`: 1 · 2차원 `float` 배열. `nd.vector`, `nd.matrix`, `nd.zeros` 등으로 만들고 `a + b`, `a * 2`, `m[.., 1] += 10`,
   `m.mean({axis: 0})`처럼 배열 전체를 네이티브 코드로 계산한다. 범위 인덱스는 원본과 수를 나누는 뷰다.
   비교는 마스크를 주고(`v[v > 1]`, `m.filter_rows(m[.., 0] > 1)`), `median` · `quantile` · `std`(표본) 등의 통계와 NaN으로 적은
-  결측(`drop_nan`, `skip_nan`)을 다룬다. 행렬곱은 아직 없다(`docs/specs/2026-12-29-nd-array-design.md`).
+  결측(`drop_nan`, `skip_nan`)을 다룬다. `nd.from_rows(rows, {cols, blank})`가 CSV의 행을 행렬로 바꾸고, `sub_row(v)` 등이 행 ·
+  열마다 벡터를 적용하며, `stack_rows` · `stack_cols` · `histogram`이 있다. 행렬곱은 아직 없다(`docs/specs/2026-12-29-nd-array-design.md`).
+- `random.weighted(weights)`(무게에 비례해 고른 인덱스)와 `random.sample(xs, k)`(서로 다른 자리의 `k`개)를 더했다. `Rng`에도 있다.
 - 새 표준 모듈 `cbor`(RFC 8949): `cbor.encode(x)!`, `cbor.decode(T, data)!`, `cbor.parse(data)!`가 `json`과 같은 규칙으로
   값을 옮긴다. `[]byte`는 바이트열로 싣고, 맵의 키는 정수일 수 있다(`v[2]`, `Map[int, T]`). 태그는 번호와 값으로 준다.
   `{deterministic: true}`는 키를 정렬한다. 읽기는 엄격하다: 뒤에 남은 바이트, 겹친 키, 256단계보다 깊은 값은

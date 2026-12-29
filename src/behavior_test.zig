@@ -1573,6 +1573,11 @@ fn test_modules(run: *Runner) void {
     run.case("modules/cbor.cy");
     run.case("modules/cbor_rfc.cy");
     run.case("modules/nd.cy");
+    run.case("modules/nd_col_shape_panic.cy");
+    run.case("modules/nd_histogram_panic.cy");
+    run.case("modules/nd_row_shape_panic.cy");
+    run.case("modules/nd_stack_panic.cy");
+    run.case("modules/nd_table.cy");
     run.case("modules/nd_filter_rows_panic.cy");
     run.case("modules/nd_mask_bool_error.cy");
     run.case("modules/nd_mask_shape_panic.cy");
@@ -1606,6 +1611,8 @@ fn test_modules(run: *Runner) void {
     run.case("modules/path.cy");
     run.case("modules/random.cy");
     run.case("modules/random_empty_range_panic.cy");
+    run.case("modules/random_sample_panic.cy");
+    run.case("modules/random_weighted_panic.cy");
     run.case("modules/retry.cy");
     run.case("modules/retry_jitter_panic.cy");
     run.case("modules/retry_error_set_error.cy");

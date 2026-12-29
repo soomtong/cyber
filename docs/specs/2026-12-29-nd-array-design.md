@@ -1,6 +1,6 @@
 # `nd` 배열 모듈 설계
 
-작성일 2026-12-29. 상태: 7절을 사용자가 권고대로 확정했다(2026-12-29). 1 · 2단계를 구현했고(8 · 9절), 다음은 3단계다.
+작성일 2026-12-29. 상태: 7절을 사용자가 권고대로 확정했다(2026-12-29). 1 · 2 · 3단계를 구현했고(8 · 9 · 10절), 다음은 4단계다.
 
 앞선 문서: `docs/decisions/project_std_ndarray_todo.md`(조사), `project_std_ndarray_survey.md`(numpy · Rust `ndarray` ·
 Arraymancer · Zig 비교), `project_index_multi.md`(여러 인덱스).
@@ -235,3 +235,18 @@ numpy 2.6.0과의 차분 시험: 무작위 배열 240개(NaN · 같은 값 · �
 분위수가 NaN · inf가 되던 것(numpy와 달리 소수부가 0이면 그 수를 그대로 준다), 오름차순 입력의 위쪽 분위수가 53 ms 걸리던
 피벗(아홉 수의 중앙값으로 바꿔 어느 꼴이든 5 ms 아래). `test.eq(a, b)`나 배열을 담은 구조체의 `==`는 컴파일 오류이고, 문서가
 `equal`을 안내한다. core의 `@eq`는 바꾸지 않았다.
+
+## 10. 3단계 기록 (2026-12-30)
+
+- `from_rows(rows, opts, &&diag)`: 옵션은 `cols`(열 인덱스)와 `blank`(빈 칸의 수)다. 빈 칸은 `blank`를 주지 않으면 `error.Type`이다.
+  조용히 NaN이 되면 결측을 모르고 지나간다. 칸 앞뒤의 스페이스는 뺀다. `cols` 없이 행 길이가 다르면 `error.FieldCount`다.
+- broadcast는 `add_row` · `sub_row` · `mul_row` · `div_row`와 `_col` 넷이다. 벡터를 step 0인 행렬로 보아 복사하지 않는다.
+- `histogram(bins)`은 `Histogram{counts, edges}`를 준다. 수가 놓이는 구간은 돌려준 `edges`가 정한다. 수가 모두 같으면 앞뒤로
+  0.5씩 넓힌다(numpy와 같음).
+- `random.weighted(weights)`와 `random.sample(xs, k)`. `sample`은 목록을 복사해 앞의 `k`개만 섞는다. `weighted`는 부를
+  때마다 합을 구한다(무게 1,000개에 16 us).
+- `examples/col_stats.cy`의 계산을 `nd`로 옮겼다. 이전 판과 100가지 입력에서 비교해 99건이 같고, 1건은 열째 자리의 반올림이 다르다.
+  두 수의 평균이 이제 중앙값과 같게 나온다. 옛 계산은 `-3e20`과 `4`가
+  섞인 열에서 마지막 구간의 끝을 0으로 냈고, `nd`는 최댓값 4를 낸다. 도메인 판 `examples/data/col_stats.cy`도 함께 옮겼다.
+- numpy와의 차분 시험(`histogram`, 행 · 열 산술) 300건이 모두 같다. `from_rows`는 20만 행 × 3열에 75 ms, `histogram`은 100만 개에
+  4.8 ms다.

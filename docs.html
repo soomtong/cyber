@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 1013-eb94be7</span>
+    <span class="version">v0.5.17-dev 1015-f21380b</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="play/tour.html">Tour</a>
@@ -9405,7 +9405,7 @@ fn read_sensor() -&gt; !str:
 <ul>
 <li><code>res.status</code> is written as in HTTP: 205 for 2.05 (Content), 404 for 4.04. A response with any status is a <code>Response</code>. An error means that no response came, or one that cannot be used.</li>
 <li><code>res.payload</code> is the data as bytes, <code>res.text()!</code> reads it as text and <code>res.cbor(T)!</code> as CBOR. <code>res.content_format()</code> tells the format, and <code>res.option(coap.ETag)</code> gives another option.</li>
-<li><code>coap.request(method, url, opts)</code> sends another method, with <code>opts.payload</code> of up to 1024 bytes and its <code>content_format</code>. The methods are <code>'GET'</code>, <code>'POST'</code>, <code>'PUT'</code>, <code>'DELETE'</code>, <code>'FETCH'</code>, <code>'PATCH'</code> and <code>'IPATCH'</code>.</li>
+<li><code>coap.request(method, url, opts)</code> sends another method, with <code>opts.payload</code> and its <code>content_format</code>. A payload of more than 1024 bytes goes in blocks. The methods are <code>'GET'</code>, <code>'POST'</code>, <code>'PUT'</code>, <code>'DELETE'</code>, <code>'FETCH'</code>, <code>'PATCH'</code> and <code>'IPATCH'</code>.</li>
 </ul>
 <p>A <code>Client</code> sends more than one request to a server from one socket, which saves looking up the host each time:</p>
 <pre><code class="language-cy">use cbor
@@ -9461,7 +9461,56 @@ fn main() -&gt; !void:
 <li>A <code>GET</code> or <code>FETCH</code> whose <code>Accept</code> is another format than that of the response is answered with 4.06.</li>
 <li>A request to a multicast group is answered after a random time of up to 5 seconds (<code>leisure</code>), and only when the answer is a 2.xx with a payload. <code>req.multicast</code> tells such a request.</li>
 <li>A request with an option that must be understood is answered with 4.02. List an option in <code>critical</code> when the handler looks at it itself, such as <code>coap.IfMatch</code>.</li>
-<li>Requests with a payload in blocks and observing a resource (RFC 7641) are not there yet.</li>
+<li>A payload that comes in blocks is joined before the handler runs, up to 1 MiB (<code>max_payload</code>). A larger one is answered with 4.13. At most 64 payloads wait for more blocks at a time, 16 of one address, and a further one is answered with 5.03.</li>
+</ul>
+<p><code>coap.observe(url)</code> follows a resource (RFC 7641). The server sends its state now and each time that it changes, so the program does not have to ask again and again:</p>
+<pre><code class="language-cy">use coap
+
+fn watch() -&gt; !void:
+    obs := coap.observe('coap://192.168.1.20/temp')!
+    while obs.next()! |res|:
+        print(res.text()!)
+</code></pre>
+<ul>
+<li><code>next</code> waits for the next state. When the resource changes faster than the program reads, states in between are left out. After a pause, the first state can be an older one, and the last one follows at once.</li>
+<li>It returns <code>none</code> when no more states come: the server does not let the resource be observed, or the last response was an error, such as 4.04.</li>
+<li>After the time for which a state counts (<code>Max-Age</code>, 60 seconds when the server does not say), <code>next</code> asks the server again and returns the answer. So a server that is gone is <code>error.TimedOut</code>, and the program does not wait for ever.</li>
+<li><code>obs.close()</code> tells the server to stop. An observation that goes out of scope does the same.</li>
+</ul>
+<p>A server lets clients observe with a <code>coap.Notifier</code>. It has the paths, and the program calls <code>changed</code> when one of them changes. The server then runs the handler again for each client that observes the path:</p>
+<pre><code class="language-cy">use coap
+use net
+use time
+
+type Room:
+    temp float = 21.5
+
+fn handler(room ^Room) -&gt; coap.Handler:
+    return fn(req &amp;coap.Request) -&gt; !coap.Response:
+        if req.path == '/temp':
+            return coap.text('%{room.temp}')
+        return coap.Response{status: 404}
+
+fn measure(room ^Room, news coap.Notifier):
+    while:
+        time.sleep(time.seconds(10))
+        room.temp += 0.1
+        news.changed('/temp')
+
+fn answer(room ^Room, news coap.Notifier) -&gt; !void:
+    coap.serve(net.udp_bind('0.0.0.0', coap.Port)!, handler(room), {notifier: news})!
+
+fn main() -&gt; !void:
+    room := ^Room{}
+    news := coap.Notifier.new({'/temp'})     -- `'/rooms/*'` stands for all paths that begin like it.
+    scope |s|:
+        s.start(measure, {room, news})
+        s.start(answer, {room, news})
+</code></pre>
+<ul>
+<li>Start the server with <code>s.start</code> too. The fibers of a <code>scope</code> run when its body ends, so a <code>coap.serve</code> in the body would keep <code>measure</code> from running.</li>
+<li>Each client acknowledges a state before it gets the next one. Changes in between are sent as one, with the last state. A client that does not acknowledge, or rejects, is forgotten.</li>
+<li>A handler that sets <code>coap.MaxAge</code> decides how long a state counts. At most 1024 observations are open at a time, 256 of one address. A further client gets the state once.</li>
 </ul>
 <p><code>coap.Message</code> with <code>encode()</code> and <code>coap.decode(data)</code> are the messages alone, for a program with its own socket:</p>
 <pre><code class="language-cy">use coap

@@ -1552,6 +1552,8 @@ fn test_modules(run: *Runner) void {
     run.case("modules/math_abs_int_min_panic.cy");
     run.case("modules/meta.cy");
     run.case("modules/test_eq_panic.cy");
+    run.case("modules/test_eq_near_nan_panic.cy");
+    run.case("modules/test_eq_near_nan_nan_panic.cy");
     run.case("modules/test.cy");
     run.case("modules/json.cy");
     run.case("modules/json_scan_edges.cy");
@@ -1872,6 +1874,8 @@ fn test_concurrency(run: *Runner) void {
 fn test_core(run: *Runner) void {
     run.case("core/Array.cy");
     run.case("core/ArrayStore.cy");
+    run.case("core/Array_ensure_unused_cap.cy");
+    run.case("core/Array_ensure_unused_cap_panic.cy");
     run.case("core/Array_oob_panic.cy");
     run.case("core/Array_neg_oob_panic.cy");
     run.case("core/arithmetic_ops.cy");

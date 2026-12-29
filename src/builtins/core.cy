@@ -2114,9 +2114,9 @@ fn (&&Slice[]) ensure_cap(new_cap int):
     self.reserve_own(new_cap)
 
 -- fn (&&Slice[]) ensure_unused_cap(unused int):
---     cap := self.cap()
---     if cap - self._len < unused:
---         self.ensure_cap(cap + 1)
+--     if unused <= self.cap() - self._len:
+--         return
+--     self.ensure_cap(if (unused > (1 << 60)) unused else self._len + unused)
 
 --| Returns the first index of `needle` in the slice or `none` if not found.
 fn (&Slice[]) index(needle T) -> ?int:
@@ -3405,12 +3405,15 @@ fn (&&Array[]) ensure_cap(new_cap int):
         self.buf = new_buf
         self.header = self.own_msb() || final_cap
 
+--| Makes room for `unused` more elements after the current ones, so that many appends do not move the elements
+--| again. A count of zero or less does nothing.
 fn (&&Array[]) ensure_unused_cap(unused int):
     #if type.runs_script(T):
         _ns := @no_suspend_scope()
-    cap := self.cap()
-    if cap - self.length < unused:
-        self.ensure_cap(cap + 1)
+    if unused <= self.cap() - self.length:
+        return
+    -- No length that fits in memory is that large, and `length + unused` would overflow. The allocation reports it.
+    self.ensure_cap(if (unused > (1 << 60)) unused else self.length + unused)
 
 --| Returns the first index of `needle` in the array or `none` if not found.
 #[cond=type.is_copyable(T)]

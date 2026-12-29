@@ -136,6 +136,19 @@
 ## 그 밖의 고침
 
 - wasm32에서 4 GiB를 넘는 리스트를 만들면 프로세스가 죽는 대신 'OutOfMemory' panic이 난다(N-275).
+- `Array.ensure_unused_cap(n)`이 `n`개의 자리를 더 만들지 않던 것을 고쳤다(N-193). `cap() + 1`만 요구해서 미리 늘리는
+  효과가 없었다. 이제 `len() + n`까지 늘린다. 0 이하는 아무것도 하지 않는다.
+- `time.parse_duration`이 범위 안의 19자리 `ns`(`'1000000000000000000ns'`)를 `error.Range`로 거절하던 것을
+  고쳤다(N-194). 이제 어느 단위든 `87649416h`까지 읽는다. `ns`로는 21자리다.
+- Cyber로 쓴 예제 tokenizer(`src/tokenizer.cy`)가 보간의 `}` 앞 공백을 다음 토큰 앞의 공백으로 보던 것을 고쳤다(N-187).
+  `'%{a } %{xs[0]}'`의 `[`가 `space_left_bracket`이었다. 컴파일러는 N-156에서 고쳤다.
+- macOS에서 `os.file_info(p)!.mode`가 일반 파일 · 심볼릭 링크 · 소켓에 음수이던 것을 고쳤다(N-269). `0o100644`인 파일에서 `mode.fmt(.oct)`가
+  `-77134`였다. `mode_t`를 `i16`으로 읽어 부호가 늘었다. 이제 Linux처럼 `0o100644`다.
+- `test.eq_near`가 NaN을 어떤 값과도 가깝다고 보던 것을 고쳤다(N-270). 깨지는 변경: `test.eq_near(1.0, math.nan)`과
+  `test.eq_near(math.nan, math.nan)`은 이제 실패한다(Python `math.isclose`와 같다). 무한대는 같은 무한대와만 가깝다.
+  같은 두 값은 `epsilon`이 0이나 음수여도 통과한다.
+- 스크립트가 부른 `cli.repl()`의 `.doc`과 `cli.repl_doc(...)`이 'The manual is not available here.'를 내던 것을
+  고쳤다(N-271). 이제 `cyber doc`이 내는 것을 낸다. 라이브러리를 넣은 프로그램에는 매뉴얼이 없어 그대로다.
 - `sink` · `scope` · `const` 파라미터의 타입이 `!`로 시작하면(`fn a(sink x !int)`) 'Expected a parameter name.'으로
   파싱되지 않던 것을 고쳤다(N-263). 수식어가 없을 때처럼 이름 뒤의 스페이스에서 이름이 끝난다. 함수 · 메서드 · 람다의
   파라미터와 함수 타입(`fn(sink !int) -> int`)이 모두 같다.

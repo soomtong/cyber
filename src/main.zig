@@ -35,6 +35,9 @@ pub fn main(init: std.process.Init.Minimal) !void {
     if (!is_wasi) {
         app_debug.attachSegfaultHandler(sig_handler);
     }
+    // The manual is embedded in the CLI: `.doc` of a REPL that a script starts (`cli.repl()`) and `cli.repl_doc`
+    // print it too, not only the REPL of `cyber` (N-271).
+    cli.doc_hook = &replDoc;
 
     if (builtin.target.os.tag == .windows) {
         prevWinConsoleOutputCP = win32.GetConsoleOutputCP();
@@ -265,7 +268,6 @@ fn replDoc(alloc: std.mem.Allocator, args: []const []const u8) anyerror!void {
 
 fn repl(alloc: std.mem.Allocator) !void {
     c.setVerbose(verbose);
-    cli.doc_hook = &replDoc;
 
     const vm: *c.VM = c.vm_initx(alloc);
     defer c.vm_deinit(vm);

@@ -32,6 +32,11 @@ if meta.system() != .windows:
     t.eq(0o600, os.file_info(at('m.txt'))!.mode && 0o777)
     os.set_file_mode(at('m.txt'), 0o640)!
     t.eq(0o640, os.file_info(at('m.txt'))!.mode && 0o777)
+    -- The file type bits are in `mode` too, and the value is not negative (N-269).
+    t.eq(0o100640, os.file_info(at('m.txt'))!.mode)
+    os.create_dir(at('mode_dir'))!
+    t.eq(0o040000, os.file_info(at('mode_dir'))!.mode && 0o170000)
+    os.remove_dir(at('mode_dir'))!
 os.set_file_mode(at('m.txt'), 0o444)!
 t.eq(0, os.file_info(at('m.txt'))!.mode && 0o222)
 -- A file whose only attribute is read-only (`attrib -A`): clearing it leaves no attribute.

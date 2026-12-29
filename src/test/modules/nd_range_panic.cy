@@ -9,7 +9,7 @@ _ = m[0, 2..5]
 --core:217:5 panic_oob:
 --    panic('The index %{x} is out of bounds.')
 --    ^
---core:7021:9 Range.within:
+--core:7024:9 Range.within:
 --        panic_oob(end)
 --        ^
 --nd:318:10 Nd.@index:

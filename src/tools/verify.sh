@@ -52,6 +52,10 @@ repl_stdin() {
   exp=$(printf 'Commands: .exit, .help\n`float` 2.0\n`bool` true')
   got=$(printf '%s\n' "$out" | tail -n +2)
   [ "$got" = "$exp" ] || { echo "unexpected REPL output:"; printf '%s\n' "$out"; return 1; }
+  # A script's `cli.repl_doc` and the `.doc` of its `cli.repl()` print the manual (N-271).
+  out=$(printf '.doc --api test\n.exit\n' | zig-out/bin/cyber src/test/stdin/repl_doc.cy 2>&1) || return 1
+  n=$(printf '%s\n' "$out" | awk '/^-- Module `test` of Cyber/ { n++ } END { print n + 0 }')
+  [ "$n" = "2" ] || { echo "unexpected repl_doc output:"; printf '%s\n' "$out"; return 1; }
 }
 run 15-repl-stdin        repl_stdin
 # A script reads a pipe through `os.input`, `os.read_line`, `os.stdin_lines` and `os.stdin()` (src/test/stdin/stdin.cy).

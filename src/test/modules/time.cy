@@ -637,6 +637,21 @@ t.eq('A duration is at most 87649416h, the days from 0001-01-01 to 9999-12-31.',
 t.eq(9, diag.pos)
 t.eq(error.Range, time.parse_duration('100000000000000000000s', &&diag).unwrap_error())
 t.eq(error.Range, time.parse_duration('9999999999999999h', &&diag).unwrap_error())
+-- A count of `ns` is in range up to the 21 digits of the largest duration, more than an `int` holds (N-194).
+t.eq('277777h46m40s', time.parse_duration('1000000000000000000ns')!.format())
+t.eq('2562047h47m16.854775808s', time.parse_duration('9223372036854775808ns')!.format())
+t.eq('87649416h', time.parse_duration('315537897600000000000ns')!.format())
+t.eq(error.Range, time.parse_duration('315537897600000000001ns', &&diag).unwrap_error())
+t.eq(0, diag.pos)
+t.eq('87649416h', time.parse_duration('315537897600000000us')!.format())
+t.eq(error.Range, time.parse_duration('315537897600000001us').unwrap_error())
+t.eq('87649416h', time.parse_duration('5258964960m')!.format())
+t.eq(error.Range, time.parse_duration('5258964961m').unwrap_error())
+t.eq('2562047h47m21.854775807s', time.parse_duration('9223372036854775807ns5s')!.format())
+t.eq('-2562047h47m16.854775808s', time.parse_duration('-9223372036854775808ns')!.format())
+t.eq(error.Range, time.parse_duration('1h315537897600000000000ns', &&diag).unwrap_error())
+t.eq(2, diag.pos)
+t.eq('1ns', time.parse_duration('0000000000000000000001ns')!.format())
 
 -- sleep waits at least `d` on the monotonic clock. Zero and negative durations return at once.
 start := time.monotonic()

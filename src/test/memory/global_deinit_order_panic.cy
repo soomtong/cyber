@@ -13,7 +13,7 @@ global done []int = {}
 --@MainPath():4:5 D.@deinit:
 --    done << self.id
 --    ^
---core:5161:9 @destruct[D]:
+--core:5164:9 @destruct[D]:
 --        val.@deinit()
 --        ^
 --@MainPath():6:1 @deinit:

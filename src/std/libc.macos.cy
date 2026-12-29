@@ -29,14 +29,14 @@ const DT_LNK     = byte(10)
 const DT_SOCK    = byte(12)
 const DT_WHT     = byte(14)
 
-const IFMT   = i16(0o170000)
-const IFIFO  = i16(0o010000)
-const IFCHR  = i16(0o020000)
-const IFDIR  = i16(0o040000)
-const IFBLK  = i16(0o060000)
-const IFREG  = i16(0o100000)
-const IFLNK  = i16(0o120000)
-const IFSOCK = i16(0o140000)
+const IFMT   = r16(0o170000)
+const IFIFO  = r16(0o010000)
+const IFCHR  = r16(0o020000)
+const IFDIR  = r16(0o040000)
+const IFBLK  = r16(0o060000)
+const IFREG  = r16(0o100000)
+const IFLNK  = r16(0o120000)
+const IFSOCK = r16(0o140000)
 
 #[extern]
 fn fcopyfile(from lc.fd_t, dst lc.fd_t, state copyfile_state_t, flags copyfile_flags_t) -> c_int
@@ -61,8 +61,8 @@ type copyfile_state_t = Ptr[void]
 type dirent cstruct:
     ino     i64
     seekoff i64
-    reclen  i16
-    namlen  i16
+    reclen  r16
+    namlen  r16
     kind    byte
     name    [1024]byte
 
@@ -74,8 +74,9 @@ type ino_t = i64
 
 type Stat cstruct:
     dev   i32
-    mode  i16
-    nlink i16
+    -- `mode_t` is an unsigned 16-bit integer (N-269).
+    mode  r16
+    nlink r16
     ino   ino_t
     uid   uid_t
     gid   gid_t

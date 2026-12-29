@@ -1027,7 +1027,8 @@ fn (&Nd[]) matmul(v Vector) -> Vector:
     return res
 
 --| Counts the numbers in `bins` ranges of the same width from the least number to the greatest. NaN is left out. When all
---| numbers are the same, the ranges cover one half below and above it. Panics without a number, and for an infinite one.
+--| numbers are the same, the ranges cover one half below and above it. Panics without a number, for an
+--| infinite one, and when the greatest minus the least is too large for a `float`.
 #[cond=T == float]
 fn (&Nd[]) histogram(bins int) -> Histogram:
     if bins < 1:
@@ -1036,8 +1037,10 @@ fn (&Nd[]) histogram(bins int) -> Histogram:
     if xs.len() == 0:
         panic('A histogram needs at least one number.')
     lo, hi := xs.min(), xs.max()
-    if !math.is_finite(hi - lo):
+    if !math.is_finite(lo) or !math.is_finite(hi):
         panic('A histogram needs finite numbers, not from %{lo} to %{hi}.')
+    if !math.is_finite(hi - lo):
+        panic('The numbers are too far apart for a histogram: the greatest minus the least does not fit in a `float`.')
     if lo == hi:
         lo, hi = lo - 0.5, hi + 0.5
     edges := linspace(lo, hi, bins + 1)

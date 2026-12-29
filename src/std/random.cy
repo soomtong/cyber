@@ -99,7 +99,8 @@ fn shuffle(xs &&[]%T):
         i -= 1
 
 --| Returns an index of `weights`, each with a chance in proportion to its weight: `weighted({1, 3})` is 1 three times in
---| four. Panics when a weight is negative or not finite, and when no weight is above 0.
+--| four. Panics when a weight is negative or not finite, when no weight is above 0, and
+--| when the sum is too large for a `float`. Weights near the least `float` (below 1e-300) lose precision.
 fn weighted(weights [&]float) -> int:
     total := check_weights(weights)
     return pick_weight(weights, t_float_() * total)

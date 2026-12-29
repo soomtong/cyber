@@ -647,6 +647,10 @@ inline fn multiplyTile(a: []const f64, b: []const f64, depth: usize) [TileRows]V
     return acc;
 }
 
+fn orderOf(x: f64, edge: f64) std.math.Order {
+    return std.math.order(x, edge);
+}
+
 /// `fn histogram_(xs [&]float, edges [&]float, counts [&]int)`: `edges` is sorted, and holds every number between its ends.
 fn histogram(t: *cy.Thread) anyerror!C.Ret {
     const xs = t.param(cy.heap.Span).items(f64);
@@ -654,13 +658,16 @@ fn histogram(t: *cy.Thread) anyerror!C.Ret {
     const counts = t.param(cy.heap.Span).items(i64);
     if (counts.len == 0 or edges.len != counts.len + 1) return error.InvalidArgument;
     const lo = edges[0];
-    const scale = @as(f64, @floatFromInt(counts.len)) / (edges[counts.len] - lo);
+    const width = edges[counts.len] - lo;
+    const num: f64 = @floatFromInt(counts.len);
     for (xs) |x| {
-        const at = (x - lo) * scale;
-        var bin: usize = if (at >= 0 and at < @as(f64, @floatFromInt(counts.len))) @intFromFloat(at) else if (at >= 0) counts.len - 1 else 0;
-        // The rounding of the division can miss by one. The edges that the caller sees decide.
-        if (bin > 0 and x < edges[bin]) bin -= 1;
-        if (bin + 1 < counts.len and x >= edges[bin + 1]) bin += 1;
+        const at = (x - lo) / width * num;
+        var bin: usize = if (at >= 0 and at < num) @intFromFloat(at) else counts.len - 1;
+        // The edges that the caller sees decide. The division can miss by rounding, and by more than one bin when the
+        // range is so narrow that some edges are equal.
+        if ((bin > 0 and x < edges[bin]) or (bin + 1 < counts.len and x >= edges[bin + 1])) {
+            bin = std.sort.upperBound(f64, edges[1..counts.len], x, orderOf);
+        }
         counts[bin] += 1;
     }
     return C.RetOk;

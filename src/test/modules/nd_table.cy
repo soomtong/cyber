@@ -55,6 +55,10 @@ test.eq('{0, 3}', '%{nd.full(3, 7).histogram(2).counts}')
 test.eq('[6.5  7.0  7.5]', nd.full(3, 7).histogram(2).edges.text())
 -- A column with steps between its numbers: 2 and 6.
 test.eq('{1, 0, 1}', '%{a[.., 1].histogram(3).counts}')
+-- A range so narrow that the width of a bin has no inverse, or that some edges are equal.
+test.eq('{1, 1, 1, 1, 1}', '%{nd.vector({1e-310, 2e-310, 3e-310, 4e-310, 5e-310}).histogram(5).counts}')
+test.eq('{0, 0, 1, 0, 0, 0, 0, 1, 0, 1}', '%{nd.vector({1e16, 1e16 + 2.0, 1e16 + 4.0}).histogram(10).counts}')
+test.eq('{0, 0, 2}', '%{nd.full(2, 1e300).histogram(3).counts}')
 -- Each number is in the bin that the edges tell.
 xs := nd.range(0..1001) * 0.1
 g := xs.histogram(77)

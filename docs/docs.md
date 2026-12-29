@@ -10632,7 +10632,7 @@ print(m.sub_row(means))
 --> [-1.0  -1200.0]
 --> [ 1.0   1500.0]
 --> [ nan   -300.0]
-print(m[.., 1].histogram(3).counts) --> {2, 0, 1}
+print(m[.., 1].histogram(3).counts) --> {1, 1, 1}
 ```
 
 ### Compression.

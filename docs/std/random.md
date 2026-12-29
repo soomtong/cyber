@@ -52,7 +52,8 @@ test.eq(-1, random.choice([]int{}) ?else -1)
 `shuffle` changes the list and returns nothing. Pass it as `&&xs`; `random.shuffle(xs)` is a compile error. To
 leave the list as it is, take `sample(xs, xs.len())`. `sample` panics when `k` is more than the length.
 
-`weighted` gives an index, not an element: `names[random.weighted(weights)]`. It adds up the weights in each call.
+`weighted` gives an index, not an element: `names[random.weighted(weights)]`. It adds up the weights in each call
+and panics when the sum is 0 or not finite.
 
 ```cy
 use random

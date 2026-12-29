@@ -1581,6 +1581,7 @@ fn test_modules(run: *Runner) void {
             run.case("concurrency/future_resolver_void.cy");
             run.case("concurrency/spawn_static_panic_msg.cy");
             run.case("concurrency/scope_spawn_nocopy.cy");
+            run.case("concurrency/spawn_unstarted_thread.cy");
             run.case("concurrency/fiber_move_nocopy.cy");
             run.case("concurrency/scope_spawn_cancel_cmd.cy");
             run.case("modules/http.cy");
@@ -1779,7 +1780,6 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/spawn_global_write_panic.cy");
         run.case("concurrency/spawn_global_plain.cy");
         run.case("concurrency/spawn_global_deinit_panic.cy");
-        run.case("concurrency/spawn_unstarted_thread.cy");
         run.case("concurrency/spawn_unstarted_main_panic.cy");
         run.case("concurrency/spawn_send_suspend_panic.cy");
         run.case("concurrency/scope_spawn_send_suspend_panic.cy");

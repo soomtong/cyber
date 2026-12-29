@@ -10550,6 +10550,8 @@ fn main() -> !void:
 - Each client acknowledges a state before it gets the next one. Changes in between are sent as one, with the last state. A client that does not acknowledge, or rejects, is forgotten.
 - A handler that sets `coap.MaxAge` decides how long a state counts. At most 1024 observations are open at a time, 256 of one address. A further client gets the state once.
 
+`examples/sensor_gateway.cy` puts this together with [`http_server`](#http-server): a fiber for each sensor writes its last state into a `^Board`, and the HTTP handler answers from it as JSON. All of them run on one thread, so the board needs no lock. The fiber of the HTTP server returns an error when the server stops, which cancels the fibers that follow the sensors.
+
 `coap.Message` with `encode()` and `coap.decode(data)` are the messages alone, for a program with its own socket:
 ```cy
 use coap

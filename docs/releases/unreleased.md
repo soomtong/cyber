@@ -105,6 +105,7 @@
 - `coap.observe(url)!`은 리소스를 지켜본다(RFC 7641): `while obs.next()! |res|:`. 서버는 `coap.Notifier.new(paths)`를 `serve`의
   `notifier`에 주고 `news.changed(path)`로 알린다.
 - `coap`의 요청 payload가 1024바이트를 넘으면 블록으로 나눠 보내고(RFC 7959 Block1), 서버는 `max_payload`(1 MiB)까지 모은다.
+- 새 예제 `examples/sensor_gateway.cy`: CoAP 센서의 값을 관찰해 HTTP로 JSON을 낸다.
 - 새 표준 모듈 `cbor`(RFC 8949): `cbor.encode(x)!`, `cbor.decode(T, data)!`, `cbor.parse(data)!`가 `json`과 같은 규칙으로
   값을 옮긴다. `[]byte`는 바이트열로 싣고, 맵의 키는 정수일 수 있다(`v[2]`, `Map[int, T]`). 태그는 번호와 값으로 준다.
   `{deterministic: true}`는 키를 정렬한다. 읽기는 엄격하다: 뒤에 남은 바이트, 겹친 키, 256단계보다 깊은 값은

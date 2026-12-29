@@ -2561,6 +2561,7 @@ test "Compile." {
     try compileCase("../examples/whois.cy");
     try compileCase("../examples/port_scanner.cy");
     try compileCase("../examples/site_checker.cy");
+    try compileCase("../examples/sensor_gateway.cy");
     try compileCase("../examples/ip_country.cy");
     try compileCase("../examples/monads.cy");
     try compileCase("../examples/parser_monad.cy");

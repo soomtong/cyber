@@ -251,6 +251,7 @@ Cyber does not have these: list comprehensions, the `lambda` keyword (a lambda i
 - `csv`: `csv.parse(text)! -> [][]str`, `csv.format(rows)`, `csv.decode(Row, text)! -> []Row` by the header, `csv.encode(rows)`. `csv.parse_rows(text)!` gives each row's `line` and `fields`, for `file:line:` messages. Options `{sep: ';', comment: '#', trim: true, crlf: true, keep_blank: true}`.
 - `toml`: `toml.decode(Config, text)!` into a struct (fields with defaults or `?T` may be missing, and `diag.unknown` lists the keys that no field took), `toml.parse(text)! -> toml.Table`, `toml.encode(&cfg)!`. Dates: `time.DateTime`, `time.Date`, `toml.LocalDateTime`, `toml.LocalTime`. Comments are not kept when writing.
 - `binary`: `binary.read(r32, data, at, .big)`, `binary.write(data[..], at, value, .little)`, `binary.append(&&buf, i16(x), .little)`, cursor `r := binary.Reader(data)` with `r.read(r16, .big)!`, `r.take(n)!`, `r.skip(n)!`. Wrap an unsigned result in `int(...)` before printing or math.
+- `cbor`: `cbor.encode(x)! -> []byte`, `cbor.decode(T, data)!`, `cbor.parse(data)! -> cbor.Value`, as in `json`. `v[2]` reads an integer key of a map, `[]byte` is bytes, `cbor.tag(1, v)` makes a tag. `cbor.encode(x, {deterministic: true})!` sorts the keys.
 - `compress`: `compress.gzip(data) -> []byte`, `compress.gunzip(bytes)!`, `compress.unpack(bytes)!` (gzip, zlib, zstd or xz by the first bytes), `compress.pack(.zlib, bytes, 9)`. Text of the result: `str(bytes)`.
 - `regex`: a regular expression engine without backtracking (linear time).
 - `peg`: parsing expression grammars.

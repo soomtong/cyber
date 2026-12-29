@@ -95,6 +95,10 @@
   `ip.is_multicast()`. `net.Datagram`에 `truncated`(버퍼보다 길어 잘림)와 `multicast`(그룹으로 온 것)가 생겼다.
   Linux의 UDP 소켓은 이제 자신이 가입한 그룹의 데이터그램만 받는다. 전에는 같은 컴퓨터의 다른 소켓이 가입한 그룹의 것도 받았다.
 - `net.listen`과 `listen_unix`의 대기 줄이 128에서 4096으로 늘었다(시스템의 한도가 더 낮으면 그 값이다).
+- 새 표준 모듈 `cbor`(RFC 8949): `cbor.encode(x)!`, `cbor.decode(T, data)!`, `cbor.parse(data)!`가 `json`과 같은 규칙으로
+  값을 옮긴다. `[]byte`는 바이트열로 싣고, 맵의 키는 정수일 수 있다(`v[2]`, `Map[int, T]`). 태그는 번호와 값으로 준다.
+  `{deterministic: true}`는 키를 정렬한다. 읽기는 엄격하다: 뒤에 남은 바이트, 겹친 키, 256단계보다 깊은 값은
+  `error.Syntax`다(`docs/decisions/project_cbor.md`).
 - 새 표준 모듈 `http_server`: `http_server.serve(listener, handler, opts)!`가 HTTP/1.1 요청에 답한다. 연결마다 fiber 하나를
   쓰고, 핸들러는 `fn(&Request) -> !Response` 함수나 상태를 캡처한 클로저다. 크기 · 시간 · 연결 수의 한도가 처음부터 켜져
   있고, 신호나 future로 멈추면 진행 중인 요청을 마치고 돌아온다. chunked 요청 본문, 스트리밍 응답, 라우터는 아직 없다.

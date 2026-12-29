@@ -72,6 +72,7 @@ const named_std_mods = [_]StdEntry{
     .{ "glob", .{ .bind_fn = C.mod_bind_glob } },
     .{ "csv", .{ .bind_fn = C.mod_bind_csv } },
     .{ "binary", .{ .bind_fn = C.mod_bind_binary } },
+    .{ "cbor", .{ .bind_fn = C.mod_bind_cbor } },
     .{ "compress", .{ .bind_fn = C.mod_bind_compress } },
     .{ "toml", .{ .bind_fn = C.mod_bind_toml } },
     .{ "libc", .{ .src = @embedFile("std/libc.cy") } },

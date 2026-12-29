@@ -8851,6 +8851,7 @@ fn (&Box[]) dup() -> T:
   * [JSON and TOON.](#json-and-toon)
   * [CSV.](#csv)
   * [Binary data.](#binary-data)
+  * [CBOR.](#cbor)
   * [Compression.](#compression)
   * [Regular expressions.](#regular-expressions)
   * [Parsing expression grammars.](#parsing-expression-grammars)
@@ -10378,6 +10379,53 @@ fn png_header(path str) -> !str:
     length := int(r.read(r32, .big)!)   -- 13
     kind := str(r.take(4)!)             -- IHDR
     return '%{kind} %{length}'
+```
+
+### CBOR.
+The `cbor` module reads and writes CBOR (RFC 8949), a compact binary form of data like that of JSON. Small devices use it, often as the payload of CoAP (Python's `cbor2`, Rust's `ciborium`). Its functions follow those of `json`:
+- `cbor.encode(x)` turns a Cyber value into bytes, and `cbor.decode(T, data)` turns the bytes into a `T`.
+- `cbor.parse(data)` gives a `cbor.Value`, for data whose shape is not known.
+
+```cy
+use cbor
+
+type Reading:
+    name str
+    temp float
+
+data := cbor.encode(Reading{name: 'attic', temp: 21.5})!
+print(data.len())                          --> 20
+print(cbor.decode(Reading, data)!.temp)    --> 21.5
+print(cbor.parse(data)!['name'])           --> Value.str('attic')
+```
+Structs, optionals, enums, choices and default values convert as they do in `json`. A number does not convert to `str`. CBOR has more kinds of data than JSON:
+- `[]byte` is written as bytes, and not as an array of numbers.
+- The keys of a map can be numbers, which devices use to save space. `v[2]` reads the member with the key 2, and a `Map[int, T]` converts too. The fields of a struct are always written with their names.
+- A tag is a number that gives a value a meaning, such as 1 for a time. `cbor.tag(1, value)` makes one, and `v.as_tag()` gives its `number` and `value()`. Nothing is converted by its tag. A tagged value converts to `T` as the value in the tag, so a tagged time reads as an `int`. A tag number must fit `int`.
+- An integer beyond `int` is a `Value.uint` or `Value.nint`, and is not rounded to a float.
+
+```cy
+use cbor
+
+v := cbor.parse({0xa2, 0x00, 0x63, 't', 'm', 'p', 0x02, 0xf9, 0x4d, 0x60})!    -- {0: "tmp", 2: 21.5}
+print(v[0])                                                  --> Value.str('tmp')
+print(v[2].as_float().?)                                     --> 21.5
+print(cbor.parse(cbor.encode(cbor.tag(1, cbor.Value.int(1700000000)))!)!.as_tag().?.number)    --> 1
+```
+- `encode` writes each number and length in its shortest form. A float takes 2, 4 or 8 bytes, whichever is the first to keep its value. `cbor.encode(x, {deterministic: true})` also sorts the keys of maps by their bytes, for data that is signed or compared.
+- `encode` returns `error.Unicode` for a `str` that is not UTF-8. Use `[]byte` for such data.
+- Reading is strict, for input that you do not trust. Bytes after the value, a key that is in a map twice, and values that nest deeper than 256 levels (16 in the key of a map) are `error.Syntax`. Text that is not UTF-8 is `error.Unicode`. A length that goes past the end of the input fails before it takes memory. The value can still take a few hundred times the memory of the input, so limit the size of what you read from a network.
+- Keys that differ in CBOR can be the same in a `Map`: `1` and `1.0` both convert to the `int` 1. That is `error.Type`.
+- A `cbor.Diag` tells why and where: `pos` is the offset of the byte, and `path` the place of a value that did not convert.
+
+```cy
+use cbor
+
+var diag cbor.Diag = {}
+try:
+    _ = cbor.parse({0x82, 0x01, 0x61, 0xff}, &&diag)!
+else |err|:
+    print('%{err} at %{diag.pos}: %{diag.msg}')    --> error.Unicode at 2: The string is not valid UTF-8.
 ```
 
 ### Compression.

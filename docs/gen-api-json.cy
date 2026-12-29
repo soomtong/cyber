@@ -271,6 +271,7 @@ std_mods := []ModulePair{
     {path: '../src/std/glob.cy', section: 'glob'},
     {path: '../src/std/csv.cy', section: 'csv'},
     {path: '../src/std/binary.cy', section: 'binary'},
+    {path: '../src/std/cbor.cy', section: 'cbor'},
     {path: '../src/std/compress.cy', section: 'compress'},
     {path: '../src/std/toml.cy', section: 'toml'},
 }

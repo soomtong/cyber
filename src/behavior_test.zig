@@ -1563,6 +1563,8 @@ fn test_modules(run: *Runner) void {
     run.case("modules/time_error_set_typo_error.cy");
     run.case("modules/time.cy");
     run.case("modules/toon.cy");
+    run.case("modules/cbor.cy");
+    run.case("modules/cbor_rfc.cy");
     run.case("modules/encoding.cy");
     run.case("modules/hash.cy");
     run.case("modules/hash_blake3_hmac_panic.cy");
@@ -1611,6 +1613,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/fiber_offload.cy");
             run.case("concurrency/future_outcome.cy");
             run.case("concurrency/future_resolver_void.cy");
+            run.case("modules/cbor_thread.cy");
             run.case("concurrency/spawn_static_panic_msg.cy");
             run.case("concurrency/scope_spawn_nocopy.cy");
             run.case("concurrency/spawn_unstarted_thread.cy");

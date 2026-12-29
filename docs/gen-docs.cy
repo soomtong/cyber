@@ -809,6 +809,7 @@ fn gen_api_docs(version str) -> !void:
         {path: '../src/std/glob.cy', section: 'glob'},
         {path: '../src/std/csv.cy', section: 'csv'},
         {path: '../src/std/binary.cy', section: 'binary'},
+        {path: '../src/std/cbor.cy', section: 'cbor'},
         {path: '../src/std/compress.cy', section: 'compress'},
     }
 

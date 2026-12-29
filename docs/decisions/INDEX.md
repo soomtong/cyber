@@ -161,6 +161,7 @@
 
 ## 표준 모듈
 
+- [std_module_pages](project_std_module_pages.md) — 표준 모듈 페이지 `docs/std/`: 모듈별 입구(용도 · gotcha · 예제 발췌), `cyber doc --std`, 사이트의 `std/`, 발췌와 코드 블록의 검사
 - [std_json_toon](project_std_json_toon.md) — 표준 모듈 `json` · `toon`
 - [std_path](project_std_path.md) — 표준 모듈 `path`
 - [std_peg](project_std_peg.md) — 표준 모듈 `peg`

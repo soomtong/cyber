@@ -1,0 +1,92 @@
+# term
+
+Colors and styles for terminal output, the size of the terminal, and the number of columns that text takes. It does
+not move the cursor or read single keys. To read a line or a password, use [os](os.md).
+
+```cy
+use term
+use test
+
+line := term.green('ok') + ' build'
+test.eq('ok build', term.strip(line))
+test.assert(term.width() > 0)
+```
+
+## API
+
+| Name | What it does |
+| --- | --- |
+| `red(s)`, `green`, `yellow`, `blue`, `gray`, `bold`, `dim` | `s` in that style, if stdout shows colors. |
+| `style(s, style)`, `style(s, style, .stderr)` | Any combination: `{fg: .cyan, bg: .black, bold: true}`. |
+| `paint(s, style)` | Like `style`, but always writes the codes. |
+| `strip(s)` | `s` without escape codes. |
+| `color_enabled(stream)` | Whether `style` writes codes for `.stdout` or `.stderr`. |
+| `display_width(s)` | The columns that `s` takes, for aligned tables. |
+| `width()`, `size()` | The columns (80 without a terminal), or `?Size`. |
+
+`cyber doc --api term` prints every signature.
+
+## Gotchas
+
+`red`, `bold` and the others decide by stdout. For `eprint`, call `style(s, st, .stderr)`. Otherwise `2> log` can get
+escape codes, or an error message at a terminal loses its color when stdout goes to a pipe.
+
+The decision is about stdout, not about where the string goes. A styled string that you write to a file while stdout is
+a terminal keeps its codes. Use `strip` for files.
+
+`NO_COLOR` turns colors off and wins over `FORCE_COLOR`, which in turn wins over `TERM=dumb`. A test
+that compares colored output must not depend on the terminal: compare with `strip`, or use `paint`.
+
+```cy
+use term
+use test
+
+painted := term.paint('x', {fg: .red})
+test.eq('\x1b[31mx\x1b[39m', painted)
+test.eq('x', term.strip(painted))
+test.eq(1, term.display_width(painted))
+```
+
+`str.len()` counts bytes, so it cannot pad a column, and wide characters such as Hangul take 2 columns. Use
+`display_width`. A tab or another control character counts as 0.
+
+```cy
+use term
+use test
+
+test.eq(6, '한글'.len())
+test.eq(4, term.display_width('한글'))
+test.eq(2, term.display_width('a\tb'))
+```
+
+`size()` is `none` when neither stdout nor stderr is a terminal, as under `cron`, unless `COLUMNS` and `LINES` are
+both set. `width()` then returns `COLUMNS` or 80.
+
+## Real programs
+
+- [col_stats.cy](../../examples/col_stats.cy): aligns a table with `display_width` and draws a histogram as wide as
+  the terminal.
+- [text_diff.cy](../../examples/text_diff.cy): colors a diff, and stays plain in a pipe.
+
+From [examples/col_stats.cy](../../examples/col_stats.cy):
+```cy
+    widths := []int(rows[0].len(), 0)
+    for shown |row|:
+        for row |i, cell|:
+            widths[i] = max(widths[i], term.display_width(cell))
+```
+
+From [examples/col_stats.cy](../../examples/col_stats.cy):
+```cy
+    for shown |row|:
+        cells := []str{}
+        for row |i, cell|:
+            -- Hangul and CJK take two columns each, so the padding goes by the columns, not the code points.
+            pad := ' '.repeat(widths[i] - term.display_width(cell))
+            cells += if (numeric[i]) pad + cell else cell + pad
+        lines += cells.join('  ').trim_right()
+```
+
+## See also
+
+[Terminal colors](../docs.md#terminal-colors) in the manual and [os](os.md).

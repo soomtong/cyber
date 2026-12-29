@@ -1428,7 +1428,7 @@ fn (&REPL) command(line str) -> bool:
         print('  .exit            Leave the REPL.')
         print('  .help            Print this list.')
         print('  .doc [topic]     Print a section of the manual. Without a topic: the topics.')
-        print('                   `.doc --api os` prints the functions of a module.')
+        print('                   `.doc --api os` prints the functions of a module, `.doc --std os` its page.')
         print('  .which <expr>    Show the function that a call picks, or what a name is. Nothing runs.')
         print('  .bc <function>   Print the bytecode of a function.')
         return true

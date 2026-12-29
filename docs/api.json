@@ -2706,7 +2706,7 @@
     {"module": "meta", "name": "unsupported", "sig": "unsupported() -> never", "doc": "Raise compile-time error."},
     {"module": "cli", "name": "repl", "sig": "repl() -> void", "doc": "Starts a REPL session that reads from the terminal. The session runs in its own VM, made by `new_vm()`, so it can import what a script run by `cyber` imports."},
     {"module": "cli", "name": "new_vm", "sig": "new_vm() -> cy.VM", "doc": "Creates a VM that can import what a script run by `cyber` imports: the standard modules of the CLI (`os`, `cli`, `libc`), files and URLs. Its values, globals and types are its own. `cy.VM()` creates a VM that has only the modules of the library."},
-    {"module": "cli", "name": "repl_doc", "sig": "repl_doc(query str) -> void", "doc": "Prints what `cyber doc <query>` prints: a section of the manual, the topics for an empty query, or the functions of a module for `--api <module>`. This is the command `.doc` of the REPL."},
+    {"module": "cli", "name": "repl_doc", "sig": "repl_doc(query str) -> void", "doc": "Prints what `cyber doc <query>` prints: a section of the manual, the topics for an empty query, or the functions of a module for `--api <module>` and its page for `--std <module>`. This is the command `.doc` of the REPL."},
     {"module": "cli", "name": "repl_read_line", "sig": "repl_read_line(prefix str) -> str", "doc": "Reads a line from the CLI for a REPL. This is the default implementation."},
     {"module": "cli", "name": "repl_read_line_", "sig": "repl_read_line_(prefix str) -> Future[str]"},
     {"module": "io", "name": "index_newline", "sig": "index_newline(buf [&const]byte) -> ?int", "doc": "Returns the index of the first `\\n` or `\\r` in `buf`, or `none`. SIMD accelerated."},

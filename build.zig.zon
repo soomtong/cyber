@@ -21,5 +21,6 @@
         "docs/agent-skill.md",
         "docs/agent-recipes.md",
         "docs/api.json",
+        "docs/std",
     },
 }

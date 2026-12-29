@@ -26,7 +26,7 @@ fn new_vm() -> cy.VM:
 #[bind] -fn use_cli_modules(vm Ptr[void]) -> void
 
 --| Prints what `cyber doc <query>` prints: a section of the manual, the topics for an empty query, or the
---| functions of a module for `--api <module>`. This is the command `.doc` of the REPL.
+--| functions of a module for `--api <module>` and its page for `--std <module>`. This is the command `.doc` of the REPL.
 #[bind] fn repl_doc(query str) -> void
 
 --| Reads a line from the CLI for a REPL. This is the default implementation.

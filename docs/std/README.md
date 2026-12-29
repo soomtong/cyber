@@ -1,0 +1,59 @@
+# Standard modules
+
+One page for each module of `std`: what it is for, what goes wrong, and programs that use it. `use <module>` imports
+one. Nothing needs to be installed.
+
+A page is the entry point. [The manual](../docs.md#modules) explains a task at length, and `cyber doc --api <module>`
+prints every signature.
+
+## Files and processes
+
+| Module | For |
+| --- | --- |
+| [os](os.md) | Files, directories, processes, environment, arguments, stdin and signals. |
+| [io](io.md) | Buffered readers, line scanners and other streams. |
+| [path](path.md) | Joining and splitting file paths. |
+| [glob](glob.md) | Finding files by a wildcard pattern. |
+| [term](term.md) | Terminal colors and the width of text on the screen. |
+| [cli](cli.md) | A REPL or a VM inside a script. It does not parse arguments. |
+
+## Network
+
+| Module | For |
+| --- | --- |
+| [http](http.md) | HTTP and HTTPS requests. |
+| [http_server](http_server.md) | An HTTP/1.1 server. |
+| [net](net.md) | TCP, UDP, Unix sockets, DNS and IP addresses. |
+| [url](url.md) | Parsing and building URLs. |
+| [coap](coap.md) | CoAP clients and servers for constrained devices. |
+| [retry](retry.md) | Trying again after a failure, with waits. |
+
+## Data formats
+
+| Module | For |
+| --- | --- |
+| [json](json.md) | JSON and JSON Lines. |
+| [toml](toml.md) | TOML configuration files. |
+| [toon](toon.md) | TOON, a compact text format for data. |
+| [csv](csv.md) | CSV and TSV tables. |
+| [cbor](cbor.md) | CBOR, a binary format. |
+| [binary](binary.md) | Integers and floats inside bytes. |
+| [compress](compress.md) | gzip, zlib, deflate, and reading zstd and xz. |
+| [encoding](encoding.md) | Base64 and hex. |
+| [hash](hash.md) | Digests, HMAC and checksums. |
+
+## Text
+
+| Module | For |
+| --- | --- |
+| [regex](regex.md) | Regular expressions. |
+| [peg](peg.md) | Parsing expression grammars, for input that a regular expression cannot read. |
+
+## Numbers, time and tests
+
+| Module | For |
+| --- | --- |
+| [math](math.md) | Mathematical functions and constants. |
+| [random](random.md) | Random numbers, choices and shuffles. |
+| [time](time.md) | Clocks, durations, dates and time zones. |
+| [test](test.md) | Assertions. |

@@ -123,6 +123,7 @@ jobs:
           zig-out/bin/cyber docs/gen-api-json.cy -version="${{ format('v{0}-dev {1}-{2}', env.SHORT_VERSION, env.BUILD, env.COMMIT) }}" -out=docs/public/api.json
           mv docs/docs.html docs/public/docs.html
           mv docs/api.html docs/public/api.html
+          mv docs/std-html docs/public/std
           cp docs/home.html docs/public/index.html
 
       # The playground is a static page that runs the WASI builds of the CLI and of the language server
@@ -138,6 +139,10 @@ jobs:
         run: |
           cp zig-out/playground/bin/cyber.wasm examples/web-playground/cyber.wasm
           node examples/web-playground/check-tour.mjs
+
+      # The code and the excerpts of the module pages (docs/std) must still hold.
+      - name: Check the module pages.
+        run: python3 src/tools/check_std_docs.py
 
       - name: Assemble playground.
         run: |

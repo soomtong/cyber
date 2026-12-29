@@ -278,7 +278,7 @@ Cyber does not have these: list comprehensions, the `lambda` keyword (a lambda i
 
 An embedding host can refuse a module. Then `use name` fails with 'Failed to load the module `name`.', 'Failed to resolve the module `name`.' or a message from the host. Do not retry it. Use what the host provides.
 
-`cyber doc --api <module>` prints the functions and types of a module with their signatures. An embedding host may give them to you in another way. The manual sections `modules` and `ffi` describe how modules and FFI work.
+`cyber doc --api <module>` prints the functions and types of a module with their signatures. `cyber doc --std <module>` prints what a module is for, what goes wrong and which examples use it. An embedding host may give them to you in another way. The manual sections `modules` and `ffi` describe how modules and FFI work.
 
 ## Errors and Option (instead of exceptions)
 

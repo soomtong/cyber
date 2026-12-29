@@ -6,6 +6,7 @@
 
 -- 1. First generates `api.html` from `api_template.html`.
 -- 2. Generates single `docs.html` from `docs.md`.
+-- 3. Generates `std-html/`, a page for each module page of `docs/std`. The site serves it as `std/`.
 --    CSS/JS are also embedded into the docs.html.
 -- NOTE: docs.md does not handle custom header ids since Github md doesn't support it.
 
@@ -27,6 +28,7 @@ if !import_style:
     css := os.read_file('%{curDir}/style.css')!
     user_css = '<style>%{css}</style>'
 site_js = os.read_file('%{curDir}/site.js')!
+highlight_setup = os.read_file('%{curDir}/highlight-cy.js')!
 
 if !skip_api:
     gen_api_docs(version)!
@@ -34,19 +36,7 @@ if !skip_api:
 src := os.read_file('%{curDir}/docs.md')!
 csrc := str.initz(src)
 
-parser := md.PARSER{
-    enter_block: enterBlock,
-    leave_block: leaveBlock,
-    enter_span: enterSpan,
-    leave_span: leaveSpan,
-    text: text,
-    abi_version: 0,
-    flags: md.FLAG_TABLES,
-}
-res := md.md_parse(csrc.ptr, as csrc.len(), &parser, none)
-if res != 0:
-    eprint('parse error: %{res}')
-    os.exit(1)
+render(csrc)
 
 -- The contents: each chapter (level 1) with its sections (level 2).
 toc_parts := []str{}
@@ -65,6 +55,7 @@ if chapter_open:
 hljsJS := os.read_file('%{curDir}/highlight.min.js')!
 
 toc_links := toc_parts.join('\n')
+manual_out := out
 html := """<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -76,7 +67,7 @@ html := """<!DOCTYPE html>
     %{user_css}
 </head>
 <body data-playground="play/">
-%{topbar('manual', version)}
+%{topbar('manual', version, '')}
 <aside class="sidebar">
     <div class="search">
         <input id="search-input" type="search" placeholder="Search the manual" autocomplete="off" spellcheck="false" aria-label="Search the manual">
@@ -90,100 +81,140 @@ html := """<!DOCTYPE html>
     </nav>
 </aside>
 <main>
-    %{out}
+    %{manual_out}
 </main>
 <script>%{hljsJS}</script>
-<script>
-hljs.registerLanguage('cy', function() {
-    return {
-    keywords: {
-        keyword: [
-            'fn', 'for', 'fiber', 'suspend', 'yield', 'generator', 'use', 'await', 'global', 'const', 'scope', 'sink',
-            'return', 'if', 'else', 'as', 'while', 'var', 'struct', 'cstruct', 'cunion', 'with', 'spawn', 'begin',
-            'break', 'continue', 'switch', 'pass', 'or', 'and', 'not', 'error', 'move', 'panic',
-            'try', 'enum', 'type', 'case', 'trait'
-        ],
-        literal: ['true', 'false', 'none', 'self'],
-        type: [
-            'r8', 'byte', 'r16', 'r32', 'r64', 'i8', 'i16', 'i32', 'i64', 'f32', 'f64', 'float', 'str', 'Array', 'bool', 'int',
-            'Map', 'Set', 'symbol', 'void', 'Self', 'Option', 'Result', 'Future', 'Ptr', 'Dyn', 'Func', 'Any'
-        ],
-    },
-    contains: [
-        {
-            scope: 'string',
-            begin: "\\"", end: "\\""
-        },
-        {
-            scope: 'string',
-            begin: "'", end: "'"
-        },
-        {
-            scope: 'string',
-            begin: "```", end: "```"
-        },
-        {
-            scope: 'string',
-            begin: "`", end: "`"
-        },
-        {
-            scope: 'keyword',
-            begin: '\\\\|',
-            end: '\\\\|',
-            contains: [
-              {
-                scope: 'subst', 
-                match: /[^|]+/,
-              }
-            ]
-        },
-        /*
-        {
-            scope: 'symbol',
-            begin: '.', end: /\\w(?=[^\\w])/
-        },*/
-        {
-            scope: 'output',
-            begin: '\\-\\->', end: '$'
-        },
-        hljs.COMMENT(
-        '\\-\\-', // begin
-        '\\n', // end
-        {
-            contains: [
-            ]
-        }
-        ),
-        hljs.C_NUMBER_MODE,
-    ]
-    };
-})
-hljs.configure({ ignoreUnescapedHTML: true });
-hljs.highlightAll();
-</script>
+<script>%{highlight_setup}</script>
 <script>%{site_js}</script>
 </body>
 </html>"""
 -- print out
 os.write_file('%{curDir}/docs.html', html)!
+gen_std_pages(curDir, version, hljsJS, if (import_style) '<link rel="stylesheet" href="../style.css">' else user_css)!
 print('Done.')
+
+--| Renders Markdown into `out`, and its headings into `navItems`.
+fn render(csrc str):
+    parser := md.PARSER{
+        enter_block: enterBlock,
+        leave_block: leaveBlock,
+        enter_span: enterSpan,
+        leave_span: leaveSpan,
+        text: text,
+        abi_version: 0,
+        flags: md.FLAG_TABLES,
+    }
+    res := md.md_parse(csrc.ptr, as csrc.len(), &parser, none)
+    if res != 0:
+        eprint('parse error: %{res}')
+        os.exit(1)
+
+--| Writes `std-html/<module>.html` for each page of `docs/std`, and `std-html/index.html` for its README.
+--| The pages are one directory below the rest of the site.
+fn gen_std_pages(curDir str, version str, hljs str, css str) -> !void:
+    out_dir := '%{curDir}/std-html'
+    os.create_dir_all(out_dir)!
+
+    names := []str{}
+    for os.read_dir('%{curDir}/std')! |e|:
+        if e.name.ends_with('.md') and e.name != 'README.md':
+            names += e.name[..e.name.len() - 3]
+    names.sort(|a, b| a < b)
+
+    std_page = true
+    pages := []str{'index'}
+    for names |name|:
+        pages += name
+    for pages |page|:
+        source := if (page == 'index') 'README' else page
+        out = ''
+        navItems = {}
+        idCounts = {}
+        render(str.initz(os.read_file('%{curDir}/std/%{source}.md')!))
+
+        -- The contents: every module page, and the sections of this one below its name.
+        toc_parts := []str{}
+        for pages |other|:
+            label := if (other == 'index') 'Modules' else other
+            if other != page:
+                toc_parts += '<li><a href="%{other}.html">%{label}</a></li>'
+                continue
+            top := ''
+            subs := ''
+            for navItems |item|:
+                if item.level == 1:
+                    top = item.id
+                else:
+                    subs += '<li><a href="#%{item.id}">%{item.html}</a></li>'
+            toc_parts += '<li class="open"><a href="#%{top}">%{label}</a><ul>%{subs}</ul></li>'
+        os.write_file('%{out_dir}/%{page}.html', std_html(page, version, toc_parts.join('\n'), hljs, css))!
+    std_page = false
+
+fn std_html(page str, version str, toc_links str, hljs str, css str) -> str:
+    title := if (page == 'index') 'Cyber Modules' else '%{page} - Cyber Modules'
+    return """<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>%{title}</title>
+    <meta name="description" content="The standard modules of Cyber: what each is for, what goes wrong, and programs that use it.">
+    %{theme_script}
+    %{css}
+</head>
+<body>
+%{topbar('modules', version, '../')}
+<aside class="sidebar">
+    <div class="search">
+        <input id="search-input" type="search" placeholder="Search this page" autocomplete="off" spellcheck="false" aria-label="Search this page">
+        <kbd>/</kbd>
+    </div>
+    <div id="search-results" class="search-results"></div>
+    <nav class="toc" aria-label="Contents">
+        <ul>
+        %{toc_links}
+        </ul>
+    </nav>
+</aside>
+<main>
+    %{out}
+</main>
+<script>%{hljs}</script>
+<script>%{highlight_setup}</script>
+<script>%{site_js}</script>
+</body>
+</html>"""
+
+--| A link of a module page as the site serves it. The pages link each other and files of the repository, so that
+--| the same links work on GitHub.
+fn site_href(href str) -> str:
+    if href.contains('://') or href.starts_with('#'):
+        return href
+    if !std_page:
+        return href.replace('std/README.md', 'std/index.html')
+    if href.starts_with('../../'):
+        return 'https://github.com/soomtong/cyber/blob/master/' + href[6..]
+    return href.replace('README.md', 'index.html').replace('.md', '.html')
 
 -- Sets the theme before the first paint: the stored choice, or else the system setting.
 const theme_script = "<script>(function(){var t;try{t=localStorage.getItem('cyber-theme')}catch(e){}if(t!=='light'&&t!=='dark'){t=window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'}document.documentElement.dataset.theme=t})()</script>"
 
---| The bar at the top of each page. `current` is the page that is marked: `manual` or `api`.
-fn topbar(current str, version str) -> str:
+--| The bar at the top of each page. `current` is the page that is marked: `manual`, `modules` or `api`.
+--| `root` leads from the page to the top of the site.
+fn topbar(current str, version str, root str) -> str:
     manual_c := if (current == 'manual') ' class="current"' else ''
     api_c := if (current == 'api') ' class="current"' else ''
+    modules_c := if (current == 'modules') ' class="current"' else ''
     return """<header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
-    <a class="brand" href="index.html">Cyber</a>
+    <a class="brand" href="%{root}index.html">Cyber</a>
     <span class="version">%{version}</span>
     <nav aria-label="Site">
-        <a href="docs.html"%{manual_c}>Manual</a>
-        <a href="play/tour.html">Tour</a>
-        <a href="play/">Playground</a>
-        <a href="api.html"%{api_c}>API</a>
+        <a href="%{root}docs.html"%{manual_c}>Manual</a>
+        <a href="%{root}std/index.html"%{modules_c}>Modules</a>
+        <a href="%{root}play/tour.html">Tour</a>
+        <a href="%{root}play/">Playground</a>
+        <a href="%{root}api.html"%{api_c}>API</a>
         <a href="https://github.com/soomtong/cyber" target="_blank" rel="noopener">GitHub</a>
     </nav>
     <span class="spacer"></span>
@@ -200,6 +231,10 @@ global navItems []NavItem = {}
 global bufContent bool = false
 global user_css str = ''
 global site_js str = ''
+global highlight_setup str = ''
+
+-- Set while the pages of `docs/std` are rendered. Their links are rewritten by `site_href`.
+global std_page bool = false
 
 -- Maps id names to the next unique count from 1.
 -- Mimics Githubs duplicate header id generation.
@@ -407,7 +442,7 @@ fn enterSpan(span_t md.SPANTYPE, detail_p Ptr[void], userdata Ptr[void]) -> i32:
         case md.SPAN_A:
             detail := as[Ptr[md.SPAN_A_DETAIL]] detail_p
 
-            href := get_attr_text(detail.href)
+            var href str = get_attr_text(detail.href)
             title := get_attr_text(detail.title)
 
             if parsing_toc:
@@ -416,7 +451,7 @@ fn enterSpan(span_t md.SPANTYPE, detail_p Ptr[void], userdata Ptr[void]) -> i32:
                 bufContent = true
                 return 0
 
-            out += '<a href="%{href}" title="%{title}">'
+            out += '<a href="%{site_href(href)}" title="%{title}">'
             return 0
         else:
             print('unsupported enter span %{span_t}')
@@ -831,7 +866,7 @@ fn gen_api_docs(version str) -> !void:
     html := template.replace('<!--NAV-->', nav)
     html = html.replace('<!--HEAD-->', head)
     html = html.replace('<!--CONTENT-->', content)
-    html = html.replace('<!--TOPBAR-->', topbar('api', version))
+    html = html.replace('<!--TOPBAR-->', topbar('api', version, ''))
     html = html.replace('<!--SCRIPT-->', '<script>%{site_js}</script>')
 
     os.write_file('%{cur_dir}/api.html', html)!

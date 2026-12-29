@@ -277,6 +277,7 @@ tasks:
       DYLD_LIBRARY_PATH: '{{.MD4C_LIB_DIR}}'
       LD_LIBRARY_PATH: '{{.MD4C_LIB_DIR}}'
     cmds:
+      - rm -rf docs/std-html
       - '{{.BIN}} docs/gen-docs.cy -version="{{.VERSION}}"'
       - '{{.BIN}} docs/gen-api-json.cy'
       - '{{.BIN}} docs/gen-api-json.cy -version="{{.VERSION}}" -out=docs/api-site.json'
@@ -288,6 +289,8 @@ tasks:
       - mkdir -p {{.DOCS_OUT}}
       - mv docs/docs.html {{.DOCS_OUT}}/docs.html
       - mv docs/api.html {{.DOCS_OUT}}/api.html
+      - rm -rf {{.DOCS_OUT}}/std
+      - mv docs/std-html {{.DOCS_OUT}}/std
       - mv docs/api-site.json {{.DOCS_OUT}}/api.json
       - rm -f {{.DOCS_OUT}}/index.html
       - cp docs/home.html {{.DOCS_OUT}}/index.html
@@ -305,6 +308,7 @@ tasks:
         msg: '{{.BIN}} is missing; run `task build`.'
     cmds:
       - python3 src/tools/check_doc_examples.py {{.CLI_ARGS}}
+      - python3 src/tools/check_std_docs.py
 
   tour:check:
     desc: 'Run the lessons of the tour (examples/web-playground/tour.md) on the WebAssembly build. Needs examples/web-playground/cyber.wasm and node.'
@@ -323,7 +327,7 @@ tasks:
   docs:clean:
     desc: 'Remove generated docs output.'
     cmds:
-      - rm -rf {{.DOCS_OUT}} docs/docs.html docs/api.html docs/api.json
+      - rm -rf {{.DOCS_OUT}} docs/std-html docs/docs.html docs/api.html docs/api.json
 
   # --------------------------------------------------------------- playground
 

@@ -5,6 +5,13 @@
 발견 이슈 표는 `docs/study/10-findings-register.md`에, 컴파일러 한계의 결정은
 `docs/decisions/project_compiler_limits.md`에 있다.
 
+## 문서
+
+- 표준 모듈마다 한 장짜리 페이지를 더했다(`docs/std/`, `libc`를 뺀 27개). 용도, 주요 API, 틀리기 쉬운 곳(gotcha), 그 모듈을
+  쓰는 예제를 적는다.
+- `cyber doc --std <module>`이 그 페이지를 출력하고, `cyber doc --std`는 모듈 목록을 낸다.
+- 문서 사이트의 `std/` 아래에 같은 페이지가 있고 상단 메뉴 `Modules`로 들어간다.
+
 ## 성능
 
 - 내장 · 표준 모듈은 함수 본문을 프로그램이 닿을 때만 파싱한다(`docs/decisions/project_lazy_body_parse.md`). 시작 CPU

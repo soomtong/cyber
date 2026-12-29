@@ -17,12 +17,15 @@ pub const skill_head_md = @embedFile("agent_skill_md");
 pub const recipes_md = @embedFile("agent_recipes_md");
 /// `docs/api.json` without whitespace: the functions and types of the core and std modules.
 pub const api_json = @embedFile("api_json");
+/// The module pages of `docs/std`.
+const std_docs = @import("std_docs");
 
 pub const usage =
     \\Usage: cyber doc [topic]
     \\       cyber doc --list
     \\       cyber doc --for-agents
     \\       cyber doc --api [module]
+    \\       cyber doc --std [module]
     \\       cyber doc --skill [dir]
     \\
     \\Prints the manual of this version of Cyber.
@@ -36,6 +39,10 @@ pub const usage =
     \\  --api [module]
     \\                Print the functions and types of a module with their
     \\                signatures, or list the modules without a module name.
+    \\  --std [module]
+    \\                Print the page of a standard module: what it is for, what
+    \\                goes wrong, and programs that use it. Without a module
+    \\                name, list the modules.
     \\  --skill [dir]
     \\                Write the guide for agents as the agent skill `cyber-lang`:
     \\                `<dir>/cyber-lang/` with SKILL.md and references/. The
@@ -314,6 +321,15 @@ pub fn main(alloc: std.mem.Allocator, args: []const []const u8, version: []const
             }
             return write(out.items);
         },
+        .std_page => |module| {
+            const page = stdPage(module) orelse {
+                std.debug.print("error: no page for the module `{s}`. Run `cyber doc --std` for the list.\n", .{module});
+                return 1;
+            };
+            try out.print(alloc, "<!-- docs/std of Cyber {s}. Links are relative to https://github.com/soomtong/cyber/tree/master/docs/std -->\n", .{version});
+            try out.appendSlice(alloc, page);
+            return write(out.items);
+        },
         .topic => |topic| topic,
         .unknown_option => |arg| {
             std.debug.print("error: unknown option `{s}`\n\n{s}", .{ arg, usage });
@@ -354,6 +370,8 @@ const Command = union(enum) {
     list,
     /// `--api` with the module name, or "" for the list of modules.
     api: []const u8,
+    /// `--std` with the module name, or "" for the list of modules.
+    std_page: []const u8,
     /// `--skill` with the directory, or "" to print SKILL.md.
     skill: []const u8,
     /// `--skill --source`: the SKILL.md of the repository.
@@ -390,6 +408,8 @@ fn parseArgs(args: []const []const u8) Command {
             next = .list;
         } else if (std.mem.eql(u8, arg, "--api")) {
             next = .{ .api = "" };
+        } else if (std.mem.eql(u8, arg, "--std")) {
+            next = .{ .std_page = "" };
         } else if (std.mem.eql(u8, arg, "--skill")) {
             next = .{ .skill = "" };
         } else if (std.mem.eql(u8, arg, "--source")) {
@@ -408,6 +428,14 @@ fn parseArgs(args: []const []const u8) Command {
             }
             if (cur == .topic and next == .api and next.api.len == 0) {
                 cmd = .{ .api = cur.topic };
+                continue;
+            }
+            if (cur == .std_page and cur.std_page.len == 0 and next == .topic) {
+                cmd = .{ .std_page = next.topic };
+                continue;
+            }
+            if (cur == .topic and next == .std_page and next.std_page.len == 0) {
+                cmd = .{ .std_page = cur.topic };
                 continue;
             }
             // `--skill dir`: the topic is the directory. The directory comes after the option.
@@ -643,6 +671,15 @@ fn exportSkill(alloc: std.mem.Allocator, toc: *const Toc, guide: *const Toc, dir
     return .{ .done = skill_refs.len + 2 };
 }
 
+/// The page of `module` in `docs/std`, the list of the modules for "", or null for a module without a page.
+fn stdPage(module: []const u8) ?[]const u8 {
+    if (module.len == 0) return std_docs.index;
+    for (std_docs.pages) |page| {
+        if (std.mem.eql(u8, page.name, module)) return page.text;
+    }
+    return null;
+}
+
 /// `cyber doc --api [module]`. Prints the entries of `docs/api.json` for one module: its functions, then its types
 /// with their methods (`fn (&T) m(...)`) and type functions (`fn T::f(...)`). Each signature is followed by the
 /// first line of its doc. Without a module, lists the modules.
@@ -833,6 +870,15 @@ test "doc: every argument is checked." {
     try t.expectEqualStrings("json", parseArgs(&.{ "json", "--api" }).api);
     try t.expectEqualStrings("b", parseArgs(&.{ "--api", "a", "b" }).conflict[1]);
     try t.expect(parseArgs(&.{ "--api", "--list" }) == .conflict);
+
+    try t.expectEqualStrings("", parseArgs(&.{"--std"}).std_page);
+    try t.expectEqualStrings("os", parseArgs(&.{ "--std", "os" }).std_page);
+    try t.expectEqualStrings("os", parseArgs(&.{ "os", "--std" }).std_page);
+    try t.expect(parseArgs(&.{ "--std", "--api" }) == .conflict);
+    try t.expect(stdPage("no-such-module") == null);
+    for (std_docs.pages) |page| {
+        try t.expect(std.mem.startsWith(u8, page.text, "# "));
+    }
 
     try t.expect(parseArgs(&.{"--skill"}) == .skill);
     try t.expectEqualStrings("", parseArgs(&.{"--skill"}).skill);

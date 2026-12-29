@@ -8961,7 +8961,7 @@ ends the program with status 2, like Python `argparse` and Go `flag`. This happe
 usage. `--min=3` gets the hint 'Write `-min` with one hyphen.'
 
 ## Builtin modules.
-Builtin and std modules come with Cyber. See the [API docs](api.html).
+Builtin and std modules come with Cyber. See the [API docs](api.html), and the [module pages](std/README.md) for what each standard module is for and what goes wrong.
 
 ### Reading input.
 The `os` module reads stdin, whether it is a terminal where someone types or a pipe (`cat data.txt | cyber app.cy`). `os.input(prompt)` prints the prompt without a line break and reads a line. Like `read -p` of a shell, it prints the prompt only when stdin is a terminal. A pipe is not asked, and the output stays clean for the next program.
@@ -12781,7 +12781,7 @@ A line that starts with `.` and a command name is a command of the REPL. It is n
 |---|---|
 | `.exit` | Leaves the REPL. |
 | `.help` | Prints this list. |
-| `.doc [topic]` | Prints a section of the manual, like [`cyber doc`](#documentation). `.doc` alone prints the topics, `.doc --api os` the functions of a module. |
+| `.doc [topic]` | Prints a section of the manual, like [`cyber doc`](#documentation). `.doc` alone prints the topics, `.doc --api os` the functions of a module, `.doc --std os` its page. |
 | `.which <expr>` | Shows the function that a call picks, or what a name is. |
 | `.bc <function>` | Prints the bytecode of a function. |
 
@@ -12891,6 +12891,7 @@ cyber doc unwrap-or-panic
 cyber doc --list          # Print every section id, indented by level.
 cyber doc --for-agents    # Print a short guide for coding agents and the topic index.
 cyber doc --api json      # Print the functions and types of the json module.
+cyber doc --std json      # Print what the json module is for, its gotchas and programs that use it.
 cyber doc --skill .claude/skills  # Write the guide as the agent skill `cyber-lang`.
 ```
 
@@ -12916,6 +12917,8 @@ The repository has the `SKILL.md` of the source in `skills/cyber-lang/` (`cyber 
 `cyber doc --api <module>` prints the functions of a module, then its types with their methods (`fn (&T) m(...)`) and type functions (`fn T::f(...)`). Each is printed with its signature and the first line of its doc. `cyber doc --api` lists the modules.
 
 The source is `docs/api.json`, which `docs/gen-api-json.cy` makes from the module sources. The file is in the source tree and in the Zig package, so a host that embeds Cyber can read it at build time. Every entry has a `module` field to filter by. The docs site has the same API as `api.html`.
+
+`cyber doc --std <module>` prints the page of a standard module from `docs/std`: what the module is for, what goes wrong and which [examples](https://github.com/soomtong/cyber/tree/master/examples) use it. `cyber doc --std` lists the modules. The docs site has the same pages under [Modules](std/README.md).
 
 Since `doc` is a command, a script file named `doc` without an extension is run as `cyber ./doc`.
 

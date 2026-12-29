@@ -102,6 +102,9 @@
 
 ## 그 밖의 고침
 
+- `sink` · `scope` · `const` 파라미터의 타입이 `!`로 시작하면(`fn a(sink x !int)`) 'Expected a parameter name.'으로
+  파싱되지 않던 것을 고쳤다(N-263). 수식어가 없을 때처럼 이름 뒤의 스페이스에서 이름이 끝난다. 함수 · 메서드 · 람다의
+  파라미터와 함수 타입(`fn(sink !int) -> int`)이 모두 같다.
 - 페이로드가 메모리를 갖지 않는 choice(`case id int`, `case none`)의 `@deinit`과 `@copy`가 돌지 않던 것을 고쳤다(N-264).
   페이로드가 메모리를 갖는 choice도 `@copy`는 무시되고 페이로드가 그대로 복사되었다. 이제 구조체처럼 프로그램의
   `@copy`와 `@deinit`이 돈다.

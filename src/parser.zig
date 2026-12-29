@@ -828,21 +828,15 @@ pub const Parser = struct {
         } else if (next.tag() == .sink_k) {
             self.advance();
             sink_param = true;
-            name_type = (try self.parseTermExpr(.{})) orelse {
-                return self.reportError("Expected a parameter.", &.{});
-            };
+            name_type = try self.parseParamNameAfterModifier();
         } else if (next.tag() == .scope_k) {
             self.advance();
             scope_param = true;
-            name_type = (try self.parseTermExpr(.{})) orelse {
-                return self.reportError("Expected a parameter.", &.{});
-            };
+            name_type = try self.parseParamNameAfterModifier();
         } else if (next.tag() == .const_k) {
             self.advance();
             const_param = true;
-            name_type = (try self.parseTermExpr(.{})) orelse {
-                return self.reportError("Expected a parameter.", &.{});
-            };
+            name_type = try self.parseParamNameAfterModifier();
         } else if (next.tag() == .ident and self.tokenEnd(self.next_pos) < self.ast.src.len and self.ast.src[self.tokenEnd(self.next_pos)] == ' ') {
             name_type = @ptrCast(try self.newIdentNode(self.next_pos));
             self.advance();
@@ -912,6 +906,20 @@ pub const Parser = struct {
         const params = self.node_stack.items[param_start..];
         try self.checkParamNames(@ptrCast(params));
         return @ptrCast(try self.ast.dupeNodes(params));
+    }
+
+    /// The name of a parameter after `sink`, `scope` or `const`. A name followed by a space is the name, as without the
+    /// modifier: the type after it can start with `!` or `?` (`sink x !int`), which would otherwise continue the name
+    /// as a postfix operator (N-263). Anything else is the type of a parameter of a function type (`fn(scope &T)`).
+    fn parseParamNameAfterModifier(self: *Parser) !*ast.Node {
+        if (self.peek().tag() == .ident and self.tokenEnd(self.next_pos) < self.ast.src.len and self.ast.src[self.tokenEnd(self.next_pos)] == ' ') {
+            const name: *ast.Node = @ptrCast(try self.newIdentNode(self.next_pos));
+            self.advance();
+            return name;
+        }
+        return (try self.parseTermExpr(.{})) orelse {
+            return self.reportError("Expected a parameter.", &.{});
+        };
     }
 
     /// Reports a parameter without a name. A function declaration, a lambda and a template declare their parameters by

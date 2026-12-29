@@ -3616,6 +3616,8 @@ type Pos2 = Vec2
 pos := Pos2{x: 3, y: 4}
 ```
 
+An alias cannot be part of its own target. `type L[K Any] = ?^L[K]` is 'The type alias is used before its target is known: ...'. So is a template alias whose target makes a type with a field that uses the alias (`next L[K]` in `type Node[K Any]:` for `type L[K Any] = ?^Node[K]`). Write the target type in the field, `next ?^Node[K]`.
+
 ## Enums.
 An enum type is an exhaustive type where all possible values are defined by case members.
 ```cy

@@ -137,6 +137,10 @@
   'Cannot find the symbol `Two` in `P`.'였다. 별칭이 모듈 맨 위에 선언되어 있었다. 깨지는 변경: 이제 그 타입의 멤버라
   같은 이름의 멤버(`type P::Two = int`, `fn P::Two()`, enum case)와 겹치면 오류이고, 부모 타입보다 앞에 선언하면
   매개변수 없는 별칭처럼 'Undeclared symbol `P`.'다. 별칭의 대상에서 `Self`는 그 타입이다.
+- 자기를 참조하는 템플릿 타입 별칭(`type L[K Any] = ?^L[K]`)이 컴파일러를 죽이던 것을 고쳤다(N-278). 이제
+  'The type alias is used before its target is known: ...' 오류다. 별칭 대상이 만드는 타입의 필드가 그 별칭을 쓰는
+  경우(`type L[K Any] = ?^Node[K]`와 `Node[K]`의 `next L[K]` 필드)도 크래시 대신 같은 오류다. 필드에는 대상 타입
+  (`next ?^Node[K]`)을 쓴다(N-279).
 - C API: 쓰이지 않던 `cl_vm_freez`를 없앴다(N-199). 0으로 끝나는 문자열을 돌려주는 함수가 없고, 끝의 0을 빼고
   해제해 크기가 맞지 않았다. 바이트는 `cl_vm_freeb`로 해제한다.
 - Cyber로 쓴 예제 tokenizer(`src/tokenizer.cy`)가 보간의 `}` 앞 공백을 다음 토큰 앞의 공백으로 보던 것을 고쳤다(N-187).

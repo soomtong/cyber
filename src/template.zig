@@ -435,7 +435,15 @@ pub fn expand_template2(c: *cy.Chunk, template: *cy.sym.Template, arg_types: []c
 
     const variant = res.value_ptr.*;
     if (variant.failed) return failedInstance(c, node orelse template.decl.child_decl);
-    return variant.data.sym.sym;
+    const sym = variant.data.sym.sym;
+    if (sym.type == .type_alias and !sym.cast(.type_alias).resolved) {
+        // A new alias is resolved as soon as it is made, and one that failed is `failed` above, so one that is not
+        // resolved yet is being resolved. Its target uses it, itself (`type L[K Any] = ?^L[K]`) or through a field of
+        // a type that the target makes and resolves (`next L[K]` in `Node[K]` for `type L[K Any] = ?^Node[K]`). Its
+        // type is not known yet, and returning it crashed the compiler (N-278, N-279).
+        return c.reportError("The type alias is used before its target is known: the target uses the alias, directly or through a field of a type that it makes. Write the target type in its place.", node orelse template.decl.child_decl);
+    }
+    return sym;
 }
 
 /// Whether `instance` failed to expand in an earlier compile of the session. The reports of that compile are

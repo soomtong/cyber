@@ -348,6 +348,10 @@ fn test_functions(run: *Runner) void {
     run.case("functions/lambda_sink_param_closure.cy");
     run.case("functions/lambda_sink_param_generic.cy");
     run.case("functions/call_overload_if_expr_arg.cy");
+    run.case("functions/call_overload_if_expr_literal_round.cy");
+    run.case("functions/call_overload_if_expr_ambiguous_error.cy");
+    run.case("functions/call_overload_neg_lit_ambiguous_error.cy");
+    run.case("functions/call_overload_group_lit_ambiguous_error.cy");
     run.case("functions/func_ct_param_type_error.cy");
     run.case("functions/func_ct_param_dep_type_error.cy");
     run.case("functions/call_overload_ct_param_error.cy");

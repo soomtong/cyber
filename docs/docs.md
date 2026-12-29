@@ -4819,14 +4819,15 @@ An overload that would take the literal as a rune is tried after the others, inc
 
 A compile-time call (`const x = f('a')`) picks the same way among overloads with concrete parameters. An argument that must be wrapped in an option is not an exact match at compile time either. In a `const`, `f('x')` and `k(3)` take `fn f(a str)` and `fn k(a int)` over `fn f(a ?str)` and `fn k(a ?int)`, as at runtime. A constant (`const S = 'abc'`, `const T str = 'x'`) goes to the overload that its literal goes to.
 
+A literal in parentheses (`f(('a'))`, `f(-1)`) and an `if` expression whose branches are names and literals (`f(if (n > 0) 'a' else 'b')`) are checked and picked like the literal of the first branch. So with `fn p(a float)` and `fn p(a ?int)`, `p(if (c) 1 else 2)` is ambiguous like `p(1)`.
+
 The first declared overload that takes the arguments still decides in these cases:
-* The literal is in parentheses (`f(('a'))`).
 * One of the overloads is a template (`fn f(a %T)`) or a compile-time one (`fn f(a type)`), and no overload takes the literal exactly.
 * The choice is between two options (`fn f(a ??str)` and `fn f(a ?str)` in a `const`).
 
 An argument that is a call has a type of its own, and is checked by that type. With `fn get() -> int`, `tag2(get())` to `fn tag2(x ?int)` and `fn tag2(x !int)` is ambiguous in either declaration order ('... Write `tag2(?int(get()))` or `tag2(as[!int] get())`.'). A `fn tag2(x int)` beside `?int` takes it exactly.
 
-A call whose type comes from the parameter (`.circle(2.0)`) and an argument that is a lambda, a block or another expression are not checked. The first overload in the declaration order that takes them is used.
+A call whose type comes from the parameter (`.circle(2.0)`) and an argument that is a lambda, a block or another expression (an `if` expression with a call in a branch) are not checked. The first overload in the declaration order that takes them is used.
 
 When no overload takes the arguments, the call reports the error of the overload that got the furthest through the arguments. If several got as far, it is the error of the first declared one among those. For a literal, that is the error of that overload alone, such as '`none` needs a `?T` type here, found `Int`.' A closure that is passed to overloads that only take a function pointer reports 'Expected argument `fn(int) -> int`, found `Func[fn(int) -> int]`, when calling `fn m(int, fn(int) -> int) -> int`. The lambda captures `k`, so it is a closure, which `fn(int) -> int` cannot hold. ...'
 

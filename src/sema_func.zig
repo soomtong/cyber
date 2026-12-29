@@ -1473,7 +1473,34 @@ fn isProbeSafeArg(node: *ast.Node) bool {
         .ident, .noneLit, .decLit, .binLit, .octLit, .hexLit, .floatLit, .trueLit, .falseLit, .raw_string_lit,
         .string_lit, .sq_string_lit => true,
         .accessExpr => isProbeSafeArg(node.cast(.accessExpr).left),
-        else => false,
+        .group => isProbeSafeArg(node.cast(.group).child),
+        // An `if` expression of such parts takes its type from the parameter like its branches (N-244).
+        .if_expr => {
+            const if_expr = node.cast(.if_expr);
+            return isProbeSafeCond(if_expr.cond) and isProbeSafeArg(if_expr.body) and isProbeSafeArg(if_expr.else_expr);
+        },
+        // A number literal expression (`-1`, `7 / 2`) is a literal too.
+        else => sema_lit.numberLit(node) != null,
+    };
+}
+
+/// The condition of an `if` expression argument that `isProbeSafeArg` takes. It does not depend on the parameter, so
+/// a comparison or a call of names and literals (`n > 0`, `!c`, `ok(n)`) is analyzed once per candidate like the
+/// matching of the call does (N-244).
+fn isProbeSafeCond(node: *ast.Node) bool {
+    return switch (node.type()) {
+        .group => isProbeSafeCond(node.cast(.group).child),
+        .unary_expr => isProbeSafeCond(node.cast(.unary_expr).child),
+        .binExpr => isProbeSafeCond(node.cast(.binExpr).left) and isProbeSafeCond(node.cast(.binExpr).right),
+        .callExpr => {
+            const call = node.cast(.callExpr);
+            if (!isProbeSafeArg(call.callee)) return false;
+            for (call.args.slice()) |arg| {
+                if (!isProbeSafeCond(arg)) return false;
+            }
+            return true;
+        },
+        else => isProbeSafeArg(node),
     };
 }
 
@@ -1483,8 +1510,9 @@ fn isProbeSafeArg(node: *ast.Node) bool {
 /// from them only in parameters that are not ambiguous by design (`interchangeableSigs`).
 ///
 /// Every candidate is matched and undone here. How an argument is matched depends on its form:
-/// - Names and literals are matched as they are. Their type can depend on the parameter (`none`, `'a'`, `1`), and they
-///   can be analyzed once per candidate.
+/// - Names and literals are matched as they are, also in parentheses, as number literal expressions (`-1`) and as the
+///   parts of an `if` expression (N-244). Their type can depend on the parameter (`none`, `'a'`, `1`), and they can be
+///   analyzed once per candidate.
 /// - A call argument (`h(get())`) has a type of its own. It is analyzed once without a target, and each candidate only
 ///   fits that result (O-23).
 /// - A lambda or a block argument is analyzed again for each candidate, so a call with one is not checked.
@@ -3049,7 +3077,8 @@ pub fn literal_fits_exact(node: *ast.Node, param_t: *cy.Type) bool {
         },
         // `7 / 2` is an integer first, like `7`.
         .group, .unary_expr, .binExpr => {
-            if (node.type() == .group and node.cast(.group).child.type() == .if_expr) {
+            // `(if (c) 1 else 2)` and `('a')` are as without the parentheses (N-244).
+            if (node.type() == .group and sema_lit.numberLit(node) == null) {
                 return literal_fits_exact(node.cast(.group).child, param_t);
             }
             if (sema_lit.numberLit(node) != .int) return true;
@@ -3080,8 +3109,22 @@ fn isRuneInt(t: *cy.Type) bool {
     return t.kind() == .int or t.kind() == .raw;
 }
 
+/// The literal that decides how `node` matches a parameter: the first branch of an `if` expression, which gives its
+/// type without a target (`literal_fits_exact`), inside any parentheses (N-244). Otherwise `node`.
+fn literalArg(node: *ast.Node) *ast.Node {
+    var cur = node;
+    while (true) {
+        switch (cur.type()) {
+            .group => cur = cur.cast(.group).child,
+            .if_expr => cur = cur.cast(.if_expr).body,
+            else => return cur,
+        }
+    }
+}
+
 /// A string literal that can be a rune where an integer is expected (`sema_lit.semaStringTarget`).
-fn isRuneableLit(node: *ast.Node) bool {
+fn isRuneableLit(node_: *ast.Node) bool {
+    const node = literalArg(node_);
     return switch (node.type()) {
         .string_lit, .sq_string_lit, .string_multi_lit, .sq_string_multi_lit => true,
         else => false,
@@ -3113,7 +3156,7 @@ fn literalRound(func: *cy.Func, pre_args: []const Argument, end_args: []const *a
             break :b pre_args[i].node;
         } else if (i - pre_args.len < end_args.len) end_args[i - pre_args.len] else break;
         switch (unwrapOptResult(param.get_type()).kind()) {
-            .float => if (sema_lit.numberLit(arg_n) == .int) {
+            .float => if (sema_lit.numberLit(literalArg(arg_n)) == .int) {
                 float = true;
             },
             .int, .raw => if (isRuneableLit(arg_n)) {
@@ -3128,10 +3171,10 @@ fn literalRound(func: *cy.Func, pre_args: []const Argument, end_args: []const *a
 /// Whether an argument is a literal that a parameter could take as its second choice (`literalRound`).
 fn hasLiteralRounds(pre_args: []const Argument, end_args: []const *ast.Node) bool {
     for (pre_args) |arg| {
-        if (arg.type == .standard and (isRuneableLit(arg.node) or sema_lit.numberLit(arg.node) == .int)) return true;
+        if (arg.type == .standard and (isRuneableLit(arg.node) or sema_lit.numberLit(literalArg(arg.node)) == .int)) return true;
     }
     for (end_args) |arg| {
-        if (isRuneableLit(arg) or sema_lit.numberLit(arg) == .int) return true;
+        if (isRuneableLit(arg) or sema_lit.numberLit(literalArg(arg)) == .int) return true;
     }
     return false;
 }

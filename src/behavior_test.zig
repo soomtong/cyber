@@ -1776,6 +1776,8 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/spawn_global_plain.cy");
         run.case("concurrency/spawn_global_deinit_panic.cy");
         run.case("concurrency/spawn_unstarted_thread.cy");
+        run.case("concurrency/spawn_unstarted_main_panic.cy");
+        run.case("concurrency/spawn_send_suspend_panic.cy");
         run.case("concurrency/spawn_send_option.cy");
         run.case("concurrency/spawn_send_choice.cy");
         run.case("concurrency/spawn_send_choice_box_error.cy");

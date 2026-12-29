@@ -272,6 +272,9 @@ pub const VM = struct {
         if (comptime build_config.threads) {
             self.worker_pool.dropUnclaimedResults();
         }
+        // A `spawn` of the main thread that has not started its thread frees it while the types of its values still
+        // exist (N-125).
+        self.main_thread.dropUnstarted();
         // Before the sweep below frees the values that the cleanups stand in for.
         self.runCleanups();
 

@@ -6,7 +6,7 @@
   2026-12-21 ~ 28의 끝낸 일, 성능 작업, 빌림 마감)
 - 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정: `docs/dev-notes.md`
 - 결정: `docs/decisions/INDEX.md`
-- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-257, 머리에 열린 항목 현황, '빌림의 열린 구멍' 절)
+- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-258, 머리에 열린 항목 현황, '빌림의 열린 구멍' 절)
 
 ## 목표
 
@@ -245,6 +245,7 @@ N-220)은 후속 구멍이 잘 나므로 사용자와 범위를 먼저 정한다
 
 - 한도 아래의 리터럴에서 원소마다 호출이 있으면 약 250개부터 'Too many local variables'다. 큰 리터럴은 2026-12-22에
   풀었다(N-127, `project_compiler_limits.md` 끝 절).
+- N-258 `s.spawn`이 `@deinit` 있는 `NoCopy` 인자(`net.Conn`)를 거절한다(컴파일 오류, 전부터 있음). 네트워크 작업에 걸린다
 - N-126 `@send`가 만든 자원의 소유(`Trap`에 owner를 옮기는 `@send`. `File`은 끝)
 - 과부하에서 `http.get`이 가끔 `error.Unknown`을 낸다(재현 불안정, `waitConnected`의 errno 매핑 의심).
 - Linux `connectIp`의 `SOCK_CLOEXEC` 원자성

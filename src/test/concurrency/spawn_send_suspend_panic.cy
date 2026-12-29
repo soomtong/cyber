@@ -1,0 +1,45 @@
+-- The `@send` of an argument of `spawn` cannot suspend in a fiber: the new thread has not started, and a fiber that
+-- stopped there would keep it (N-125).
+
+type W:
+    with NoCopy
+    n int
+
+fn (&W) @send(dst Thread) -> W:
+    suspend
+    return W{n: self.n}
+
+fn take(w W) -> int:
+    return w.n
+
+fn go() -> void:
+    _ = spawn take(W{n: 1})
+
+f := fiber go()
+_ = f.resume()
+
+--cytest: panic
+--panic: Cannot suspend while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element, or while `spawn` or `await` runs a `@send`.
+--
+--[trace]
+--@MainPath():9:5 W.@send:
+--    suspend
+--    ^
+--core:4781:24 @send[W]:
+--                return src.@send(dst)
+--                       ^
+--core:7965:58 @spawn[<FuncSig>]:
+--        @ptr_init(*meta.access(thread_args, param_name), @send(thread, *meta.access(args, param_name)))
+--                                                         ^
+--@MainPath():16:9 go:
+--    _ = spawn take(W{n: 1})
+--        ^
+--core:7636:5 @fiber_entry[<FuncSig>]:
+--    @call(func, args)
+--    ^
+--core:7574:34 Fiber.resume:
+--    return @bitCast(FiberStatus, @fiber_resume(self.state))
+--                                 ^
+--@MainPath():19:5 main:
+--_ = f.resume()
+--    ^

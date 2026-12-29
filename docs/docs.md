@@ -2449,7 +2449,7 @@ A slice key is a compile error, since its `==` compares elements that can change
 
 The hash of a struct key mixes the hashes of its fields, as `==` compares them. A struct that declares its own `==` also declares `fn (&T) hash() -> int`, which the map then uses. With `==` alone the key is a compile error, since two equal keys could hash apart.
 
-The `hash`, `==`, `@copy` and `@deinit` of a key or an element cannot `suspend` or `await` in a fiber while a list, a map, a `Set` or a `Heap` runs them (`remove`, `clear`, `append`, `+=`, `push`, a map lookup): 'Cannot suspend while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element, or while `await` runs the `@send` of a result.' A fiber cancelled there would leave the collection half changed. A `@deinit` that runs when a local goes out of scope can still suspend. Likewise, a method that changes an element of a global in place (`GL[k].append(v)` with an `@index_addr` of the program) finds the place again after the call to put the value back, and the `@index_addr` cannot suspend there: 'Cannot suspend while a call finds the place of a global again to put its value back.' A fiber that they start and resume themselves can suspend, and a wait of a standard module (`time.sleep`, `os.cmd`) blocks the thread there, as in a host call.
+The `hash`, `==`, `@copy` and `@deinit` of a key or an element cannot `suspend` or `await` in a fiber while a list, a map, a `Set` or a `Heap` runs them (`remove`, `clear`, `append`, `+=`, `push`, a map lookup): 'Cannot suspend while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element, or while `spawn` or `await` runs a `@send`.' A fiber cancelled there would leave the collection half changed. A `@deinit` that runs when a local goes out of scope can still suspend. Likewise, a method that changes an element of a global in place (`GL[k].append(v)` with an `@index_addr` of the program) finds the place again after the call to put the value back, and the `@index_addr` cannot suspend there: 'Cannot suspend while a call finds the place of a global again to put its value back.' A fiber that they start and resume themselves can suspend, and a wait of a standard module (`time.sleep`, `os.cmd`) blocks the thread there, as in a host call.
 ```cy
 type Pt(x int, y int)
 seen := Map[Pt, str]{}
@@ -7390,11 +7390,11 @@ fn sum(p Point) -> int:
 
 print(spawn sum(Point{x: 1, y: 2}).await())    --> 3
 ```
-The method can send its fields with their own `@send` (`self.name.@send(dst)`). It cannot `suspend` or `await` when a [fiber](#fibers) receives the value as the result of a thread, because another fiber could then take the same result. That is a panic.
+The method can send its fields with their own `@send` (`self.name.@send(dst)`). It cannot `suspend` or `await` in a [fiber](#fibers), which is a panic. When a fiber receives the value as the result of a thread, another fiber could then take the same result. When `spawn` sends an argument, the new thread has not started, and a fiber that stopped there would keep it.
 
 A resource that the method makes is counted to the thread that runs the method, which is the sending thread. A panic of that thread releases the resource, even though the other thread holds it. So a file or a socket of `net` that the method opens goes on with its own `@send` (`f.@send(dst)`), which counts it to `dst`. An `os.trap` has no such method. When a value makes a trap as it is sent, send it from a thread that does not panic afterwards.
 
-When a panic comes before the new thread starts, such as a panic of the `@send` of a later argument, the values that were already sent are released with the new thread: a file or a socket that they hold is closed.
+When a panic or a stop comes before the new thread starts, such as a panic of the `@send` of a later argument or the end of the program while a thread is in a `@send`, the values that were already sent are released with the new thread: a file or a socket that they hold is closed.
 
 These types are not `Sendable` yet: *Planned Feature*
 * `Array[T]` if `T` is `Sendable`

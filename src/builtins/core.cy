@@ -7713,6 +7713,8 @@ fn (&Scope) start(func funcptr_t[%Sig], sink args FnTuple[Sig]):
 fn (&Scope) spawn(func funcptr_t[%Sig], args FnTuple[Sig]) -> Future[Sig.ret()]:
     @check_sendable(Sig.ret())
     thread := @new_thread()
+    -- Until the thread starts, it belongs to this thread (N-125). A fiber that suspended in a `@send` here would hold it.
+    _ns := @no_suspend_scope()
 
     var thread_args FnTuple[Sig] = undef
     #for 0..Sig.num_params() |i|:
@@ -7951,6 +7953,8 @@ type Thread _
 fn @spawn(func funcptr_t[%Sig], args FnTuple[Sig]) -> Future[Sig.ret()]:
     @check_sendable(Sig.ret())
     thread := @new_thread()
+    -- Until the thread starts, it belongs to this thread (N-125). A fiber that suspended in a `@send` here would hold it.
+    _ns := @no_suspend_scope()
 
     -- TODO: Keep `thread_args` on the stack.
     var thread_args FnTuple[Sig] = undef

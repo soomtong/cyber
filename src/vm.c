@@ -340,8 +340,8 @@ static const char* noSuspendMsg(ZThread* t, Fiber* f, bool await) {
         return await ? "Cannot await while a call finds the place of a global again to put its value back."
             : "Cannot suspend while a call finds the place of a global again to put its value back.";
     }
-    return await ? "Cannot await while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element, or while `await` runs the `@send` of a result."
-        : "Cannot suspend while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element, or while `await` runs the `@send` of a result.";
+    return await ? "Cannot await while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element, or while `spawn` or `await` runs a `@send`."
+        : "Cannot suspend while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element, or while `spawn` or `await` runs a `@send`.";
 }
 
 static void panicStaticMsg(ZThread* t, const char* msg) {

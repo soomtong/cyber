@@ -17,7 +17,7 @@ f := fiber work()
 _ = f.resume()
 
 --cytest: panic
---panic: Cannot suspend while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element, or while `await` runs the `@send` of a result.
+--panic: Cannot suspend while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element, or while `spawn` or `await` runs a `@send`.
 --
 --[trace]
 --@MainPath():13:5 work:

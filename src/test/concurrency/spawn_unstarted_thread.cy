@@ -34,6 +34,14 @@ fn send_then_panic(c net.Conn) -> int:
     f := spawn take(move c, Bad{n: 1})
     return f.await()
 
+fn take_bad(b Bad) -> int:
+    return b.n
+
+-- The same through a scope (`s.spawn`). A `net.Conn` cannot be its argument yet (N-258).
+fn scope_send_panic() -> !void:
+    scope |s|:
+        _ = s.spawn(take_bad, {Bad{n: 2}})
+
 fn keep_spawning() -> int:
     n := 0
     while true:
@@ -52,6 +60,10 @@ fn pair() -> !net.Conn:
 -- The other side reads the end at once: no thread kept the connection.
 a := pair()!
 t.eq(str(a.read_all()!), '')
+switch (spawn scope_send_panic()).outcome():
+    case .done: t.eq('done', 'panicked')
+    case .panicked |msg|: t.eq('bad send', msg)
+    case .cancelled: t.eq('cancelled', 'panicked')
 
 -- The program ends while a thread is in the `@send` of a `spawn`.
 _ = spawn keep_spawning()

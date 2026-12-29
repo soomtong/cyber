@@ -1553,7 +1553,7 @@ pub const no_suspend_global: u32 = 1 << 20;
 fn noSuspendAwaitMsg(t: *cy.Thread, fiber: anytype) []const u8 {
     const diff = t.c.no_suspend -% fiber.no_suspend;
     if (diff & (no_suspend_global - 1) == 0) return "Cannot await while a call finds the place of a global again to put its value back.";
-    return "Cannot await while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element, or while `await` runs the `@send` of a result.";
+    return "Cannot await while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element, or while `spawn` or `await` runs a `@send`.";
 }
 
 /// Counts the calls up the stack that the running fiber cannot suspend in (`vm.h` `ThreadC.no_suspend`).
@@ -2102,7 +2102,8 @@ pub fn start_thread(t: *cy.Thread) !C.Ret {
         t.c.vm.releaseProducer(sync_state);
         return err;
     };
-    // A failure above leaves the thread in `unstarted`, and the panic frees it.
+    // A failure above leaves the thread in `unstarted`, and the panic frees it. A worker can already have run and freed
+    // the thread here: only the pointer is compared.
     t.startedThread(thread);
 
     return C.RetOk;

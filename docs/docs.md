@@ -10443,7 +10443,7 @@ fn read_sensor() -> !str:
 ```
 - `res.status` is written as in HTTP: 205 for 2.05 (Content), 404 for 4.04. A response with any status is a `Response`. An error means that no response came, or one that cannot be used.
 - `res.payload` is the data as bytes, `res.text()!` reads it as text and `res.cbor(T)!` as CBOR. `res.content_format()` tells the format, and `res.option(coap.ETag)` gives another option.
-- `coap.request(method, url, opts)` sends another method, with `opts.payload` and its `content_format`. A payload of more than 1024 bytes goes in blocks. The methods are `'GET'`, `'POST'`, `'PUT'`, `'DELETE'`, `'FETCH'`, `'PATCH'` and `'IPATCH'`.
+- `coap.request(method, url, opts)` sends another method, with `opts.payload` and its `content_format`. A payload of more than 1024 bytes goes in blocks, up to 64 MiB, or less when the server wants smaller blocks. The methods are `'GET'`, `'POST'`, `'PUT'`, `'DELETE'`, `'FETCH'`, `'PATCH'` and `'IPATCH'`.
 
 A `Client` sends more than one request to a server from one socket, which saves looking up the host each time:
 ```cy
@@ -10463,7 +10463,7 @@ fn update(host str) -> !Reading:
 - `error.Reset` means that the server rejected the message.
 - A large response comes in blocks (RFC 7959), and `get` joins them. More than `max_payload` bytes (1 MiB) are `error.TooLarge`. Blocks that do not fit together, as when the resource changes meanwhile, are `error.BadResponse`: ask again.
 - A name uses the first of its addresses. Give an address in the URL to choose another one. A link-local IPv6 address has its network interface after `%25`: `coap://[fe80::1%25en0]/temp`.
-- The messages are not encrypted, and anyone in the network can answer in the name of the server. Use CoAP in a network that you trust. `coaps` and multicast addresses are `error.Unsupported`.
+- The messages are not encrypted, and anyone in the network can answer in the name of the server. Use CoAP in a network that you trust. `coaps`, multicast addresses and `255.255.255.255` are `error.Unsupported`.
 
 `coap.serve(sock, handler, opts)` is a server. It works like [`http_server.serve`](#http-server): a function from a `Request` to a `Response`, on one thread, with a fiber for each request.
 ```cy
@@ -10498,7 +10498,7 @@ fn main() -> !void:
 - Clients look for resources at `/.well-known/core` (RFC 6690). The server answers from `links`, also when the query filters them (`?rt=temperature*`).
 - A `GET` or `FETCH` whose `Accept` is another format than that of the response is answered with 4.06.
 - A request to a multicast group is answered after a random time of up to 5 seconds (`leisure`), and only when the answer is a 2.xx with a payload. `req.multicast` tells such a request.
-- A request with an option that must be understood is answered with 4.02. List an option in `critical` when the handler looks at it itself, such as `coap.IfMatch`.
+- A request with an option that must be understood is answered with 4.02. List an option in `critical` when the handler looks at it itself, such as `coap.IfMatch`. A request with more than 256 options is rejected with a reset, or dropped when it is not confirmable.
 - A payload that comes in blocks is joined before the handler runs, up to 1 MiB (`max_payload`). A larger one is answered with 4.13. At most 64 payloads wait for more blocks at a time, 16 of one address, and a further one is answered with 5.03.
 
 `coap.observe(url)` follows a resource (RFC 7641). The server sends its state now and each time that it changes, so the program does not have to ask again and again:
@@ -10510,7 +10510,7 @@ fn watch() -> !void:
     while obs.next()! |res|:
         print(res.text()!)
 ```
-- `next` waits for the next state. When the resource changes faster than the program reads, states in between are left out. After a pause, the first state can be an older one, and the last one follows at once.
+- `next` waits for the next state. When the resource changes faster than the program reads, states in between are left out. After a pause, the first state can be an older one, and the last one follows at once. After a pause of more than 30 seconds, `next` asks the server again.
 - It returns `none` when no more states come: the server does not let the resource be observed, or the last response was an error, such as 4.04.
 - After the time for which a state counts (`Max-Age`, 60 seconds when the server does not say), `next` asks the server again and returns the answer. So a server that is gone is `error.TimedOut`, and the program does not wait for ever.
 - `obs.close()` tells the server to stop. An observation that goes out of scope does the same.

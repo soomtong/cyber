@@ -252,4 +252,9 @@ scope |s|:
 t.eq('error.TimedOut error.TimedOut error.TimedOut', log.join(' '))
 t.eq(true, time.monotonic() - start < time.millis(2900))
 
+-- Many servers would answer these, each from its own address.
+for {'224.0.1.187', '[ff02::fd]', '255.255.255.255', '[::ffff:255.255.255.255]'} |host|:
+    t.eq(error.Unsupported, coap.get('coap://%{host}/',
+        {timeout: time.millis(300), max_retransmit: 0}).unwrap_error())
+
 --cytest: pass

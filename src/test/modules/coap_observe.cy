@@ -283,6 +283,48 @@ fn test_reject(url str, s ^State, news coap.Notifier) -> !void:
     t.eq(runs, s.runs)
 with_server(test_reject, {ack_timeout: time.millis(20), max_retransmit: 1})!
 
+-- A client that rejects the first answer, which asks for no acknowledgement, is forgotten too (RFC 7641, 3.6).
+fn test_reject_first(url str, s ^State, news coap.Notifier) -> !void:
+    raw := Raw()!
+    raw.port = int.parse(url.split(':')[2])!
+    ask := coap.Message{kind: .non_confirmable, code: 1, id: 1, token: {1}, options: {{number: coap.Observe},
+        {number: coap.UriPath, value: 'n'.to_bytes()}}}
+    raw.send(ask)!
+    first := raw.recv()!
+    t.eq(coap.Kind.non_confirmable, first.kind)
+    t.eq(true, number(&first) >= 0)
+    -- A reset of another message changes nothing.
+    raw.send({kind: .reset, id: (first.id + 1) && 65535})!
+    time.sleep(time.millis(50))
+    news.changed('/n')
+    next := raw.recv()!
+    raw.send({kind: .acknowledgement, id: next.id})!
+    ask.id = 2
+    ask.token = {2}
+    raw.send(ask)!
+    second := raw.recv()!
+    raw.send({kind: .reset, id: second.id})!
+    time.sleep(time.millis(50))
+    runs := s.runs
+    news.changed('/n')
+    last := raw.recv()!
+    t.eq([]byte{1}, last.token)
+    raw.send({kind: .acknowledgement, id: last.id})!
+    time.sleep(time.millis(50))
+    t.eq(runs + 1, s.runs)
+with_server(test_reject_first, {})!
+
+-- The first state is the one when `observe` was called, also when a later one is there already. That `next` asks again
+-- after a pause of 30 seconds takes too long for a test: `docs/study/repro/coap_first_next_pause.cy`.
+fn test_first(url str, s ^State, news coap.Notifier) -> !void:
+    obs := coap.observe(url + '/n')!
+    s.n = 1
+    news.changed('/n')
+    time.sleep(time.millis(50))
+    t.eq('0', obs.next()!.?.text()!)
+    t.eq('1', obs.next()!.?.text()!)
+with_server(test_first, {})!
+
 -- A server that sends notifications out of order.
 fn odd_server(raw Raw) -> !void:
     ask := raw.recv()!

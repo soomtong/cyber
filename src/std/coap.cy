@@ -65,7 +65,8 @@ type CoapError error:
     case Reset
     --| The server answered with an option that must be understood and is not, or with blocks that do not fit together.
     case BadResponse
-    --| The payload of the response is larger than `Options.max_payload`, or that of the request than 64 MiB.
+    --| The payload of the response is larger than `Options.max_payload`, or that of the request takes 65536 blocks or
+    --| more: 64 MiB in blocks of 1024 bytes, and 1 MiB when the server takes only 16 bytes at a time.
     case TooLarge
 
 type Error = os.Error || CoapError
@@ -248,6 +249,10 @@ fn (&Message) encode() -> os.Error![]byte:
 --| Reads a message, which must take all of `data`. The message does not share the bytes of `data`. It keeps the options
 --| that this module does not know.
 fn decode(data []byte) -> DecodeError!Message:
+    return decode_max(data, data.len())
+
+-- One with more than `max_options` options counts as one that is not a message.
+-fn decode_max(data []byte, max_options int) -> DecodeError!Message:
     n := data.len()
     if n < 4 or data[0] >> 6 != 1:
         return error.BadMessage
@@ -281,7 +286,7 @@ fn decode(data []byte) -> DecodeError!Message:
             break
         number += r.extra(head >> 4)!
         len := r.extra(head && 15)!
-        if number > 65535 or len > n - r.pos:
+        if number > 65535 or len > n - r.pos or m.options.len() == max_options:
             return error.BadMessage
         m.options.append(Option{number: number, value: data[r.pos..r.pos + len].clone()})
         r.pos += len
@@ -423,8 +428,10 @@ fn (&Client) close():
     if host.split_once('%') |s|:
         address = s.before
     ip := net.parse_ip(address)!
-    -- Many servers answer such a request, each from its own address.
-    if ip.is_multicast():
+    -- Many servers answer such a request, each from its own address. The broadcast address of a subnet cannot be told
+    -- from that of a host.
+    text := ip.text()
+    if ip.is_multicast() or text == '255.255.255.255' or text == '::ffff:255.255.255.255':
         return error.Unsupported
     var base []Option = {}
     if find(t.options, UriHost) |name|:
@@ -484,16 +491,18 @@ fn (&Client) close():
 -- Sends the payload in blocks and returns the response to the last one, or the first that is an error (RFC 7959, 2.5).
 -fn (&&Client) upload(code int, options []Option, opts Options, end ?time.Duration) -> Error!Response:
     total := opts.payload.len()
-    -- The server joins the blocks of one port, and a port has 65536 message IDs.
-    if self.used + total / MaxPayload + 1 > 65536:
-        self.new_port()!
     szx := 6
     at := 0
     while:
         size := 16 << szx
-        num := at / size
         if total / size >= 65536:
             return error.TooLarge
+        -- The server joins the blocks of one port, and a port has 65536 message IDs. When the server wants smaller
+        -- blocks and the IDs do not last for them, the payload starts over from a new port.
+        if self.used + (total - at + size - 1) / size > 65536:
+            self.new_port()!
+            at = 0
+        num := at / size
         more := at + size < total
         stop := if (more) at + size else total
         sent := options + {uint_option(Block1, (num << 4) || (if (more) 8 else 0) || szx)}
@@ -752,6 +761,7 @@ fn observe(url str, opts Options) -> Error!Observation:
     obs := Observation{cl: move cl, options: options, opts: opts}
     -- That the server is there and knows the resource shows here, and `next` returns this state first.
     obs.register()!
+    obs.read_at = time.monotonic()
     return obs
 
 --| A resource that `observe` follows.
@@ -764,14 +774,18 @@ type Observation:
     -open    bool = true
     -- For how many seconds the last state counts.
     -max_age int = 60
-    -- When `next` last read from the socket, and whether it must ask the server again because of an error.
+    -- When `observe` or `next` last read from the socket, and whether `next` must ask the server again because of an
+    -- error.
     -read_at time.Duration = time.nanos(0)
     -again   bool = false
+    -- Whether `next` returned a state.
+    -started bool = false
 
 --| Returns the state of the resource: first the one when `observe` was called, and then waits for the next change.
 --| When the resource changes faster than the program reads, states in between are left out. The program acknowledges a
 --| state only in `next`, and the server sends the following one after that. So after a pause the first state can be an
---| older one, and the last one follows at once. After a pause of more than 30 seconds `next` asks the server again.
+--| older one, and the last one follows at once. After a pause of more than 30 seconds, also between `observe` and the
+--| first `next`, it asks the server again and returns that state instead.
 --|
 --| It returns `none` after the last state: when the server does not let this resource be observed, or after a response
 --| that is an error, such as 4.04 when the resource went away.
@@ -781,7 +795,7 @@ type Observation:
 --| `error.TimedOut`, after `Options.timeout` at most. A later `next` tries again.
 fn (&&Observation) next() -> Error!?Response:
     tries := 0
-    if self.open and (self.again or self.read_at != time.nanos(0)):
+    if self.open:
         self.catch_up()!
     while:
         res := self.cl.news ?else:
@@ -805,6 +819,7 @@ fn (&&Observation) next() -> Error!?Response:
                 self.register()!
             continue
         self.read_at = time.monotonic()
+        self.started = true
         return full
 
 --| Tells the server to send no more, and closes the socket. An observation that goes out of scope does the same.
@@ -830,7 +845,12 @@ fn (&&Observation) @deinit():
     now := time.monotonic()
     -- The server gives up on a client that acknowledges nothing for a minute.
     if self.again or now - self.read_at > time.seconds(30):
+        -- A state from before the pause is not the answer to the new request.
+        self.cl.news = none
         self.register()!
+        return
+    -- The first state is the one when `observe` was called.
+    if !self.started:
         return
     for 0..1000:
         m := self.cl.receive(time.monotonic() + time.millis(1))! ?else return
@@ -1039,6 +1059,8 @@ type Handler = Func[fn(&Request) -> !Response]
 --|
 --| The server does these on its own:
 --| - It answers a copy of a request with the first answer. The handler runs once.
+--| - It takes a request with more than 256 options for one that is not a CoAP message: a confirmable one is rejected
+--|   with a reset, and another one gets no answer.
 --| - It sends the payload of a `GET` in blocks when it is larger than `MaxPayload` or the client asks for blocks. The
 --|   handler runs for each block. An answer of that size to another method is an error of the handler.
 --| - It joins a payload that comes in blocks, up to `ServeOptions.max_payload` bytes, before the handler runs.
@@ -1172,8 +1194,13 @@ fn (&Ending) @deinit():
     reply   []byte = {}
     -- Set while a late answer waits for its acknowledgement.
     waiter  ?^Waiter = none
+    -- The message ID of the last answer that was sent without waiting for its acknowledgement.
+    sent_id int = -1
 
 -const Lifetime = 247
+-- The most options of a request. One datagram has room for 65,000 empty ones, and nobody else gets an answer while the
+-- server reads them.
+-const MaxOptions = 256
 -- The most answers that wait. They hold no place of a handler, so a client that acknowledges nothing keeps nobody out.
 -const MaxPending = 1024
 -- The most parts of a query for the list of the resources. RFC 6690 has one.
@@ -1240,7 +1267,7 @@ fn (&Ending) @deinit():
 
 -- Reads one datagram.
 -fn take(s ^Server, d &net.Datagram, data []byte):
-    m := decode(data) !else:
+    m := decode_max(data, MaxOptions) !else:
         if data.len() >= 4 and data[0] >> 4 == 4 and !d.multicast:
             send_raw(s, d.host, d.port, empty(.reset, int(data[2]) * 256 + int(data[3])))
         return
@@ -1249,6 +1276,13 @@ fn (&Ending) @deinit():
             if !waiter.done.is_done():
                 waiter.reset = m.kind == .reset
                 waiter.done.complete()
+        else m.kind == .reset:
+            -- The client rejects an answer that waits for no acknowledgement. When it was the first one of an
+            -- observation, the client wants no more (RFC 7641, 3.6).
+            for s.observers.values() |ob|:
+                if ob.ex.sent_id == m.id and ob.ex.port == d.port and ob.ex.host == d.host:
+                    forget_observer(s, ob)
+                    break
         return
     -- A ping, or a response that nobody asked for. A multicast request is never confirmable (RFC 7252, 8.1).
     if m.code == 0 or m.code >= 100 or (d.multicast and m.kind == .confirmable):
@@ -1465,8 +1499,11 @@ fn (&Ending) @deinit():
 
 -- Answers in the acknowledgement, or with a message that needs none.
 -fn answer_now(s ^Server, ex ^Exchange, m &Message, res &Response):
-    ex.reply = if (ex.confirmable) message_for(m, .acknowledgement, m.id, res) else
-        message_for(m, .non_confirmable, next_id(s), res)
+    if ex.confirmable:
+        ex.reply = message_for(m, .acknowledgement, m.id, res)
+    else:
+        ex.sent_id = next_id(s)
+        ex.reply = message_for(m, .non_confirmable, ex.sent_id, res)
     send_raw(s, ex.host, ex.port, ex.reply)
 
 -- Answers after the acknowledgement, until the client acknowledges the answer. When too many answers wait, it is sent
@@ -1474,7 +1511,10 @@ fn (&Ending) @deinit():
 -fn answer_late(s ^Server, ex ^Exchange, m &Message, res &Response) -> bool:
     id := next_id(s)
     data := message_for(m, .confirmable, id, res)
+    -- The IDs start over after 65536 messages, so the one of an earlier answer does not count for ever.
+    ex.sent_id = -1
     if s.pending > MaxPending:
+        ex.sent_id = id
         send_raw(s, ex.host, ex.port, data)
         return true
     key := key_of(ex.host, ex.port, id)

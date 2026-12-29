@@ -226,6 +226,17 @@ fn test_raw(port int, s ^State) -> !void:
     -- An option that must be understood, in a request that asks for no acknowledgement.
     raw.send({kind: .non_confirmable, code: 1, id: 12, options: {{number: 9999}}})!
     t.eq('Kind.reset 0 12 {} ', raw.told()!)
+    -- At most 256 options, so that one datagram does not keep the server busy.
+    many := coap.Message{code: 1, id: 13, options: []coap.Option(256, {number: coap.UriPath})}
+    raw.send(many)!
+    t.eq('Kind.acknowledgement 404 13 {} ', raw.told()!)
+    many.options.append({number: coap.UriPath})
+    many.id = 14
+    raw.send(many)!
+    t.eq('Kind.reset 0 14 {} ', raw.told()!)
+    many.kind = .non_confirmable
+    many.id = 15
+    raw.send(many)!
     -- An unknown method, and a path that is not text.
     raw.send({code: 9, id: 10})!
     t.eq('Kind.acknowledgement 405 10 {} ', raw.told()!)

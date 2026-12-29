@@ -56,13 +56,25 @@ fn check(any str, group str) -> !void:
     b.set_timeout(time.millis(30))!
     t.eq(error.TimedOut, b.recv_from(buf.span()).unwrap_error())
 
+-- Whether the loopback interface carries IPv6 groups. That of the macOS computers of GitHub does not.
+fn has_groups6() -> !bool:
+    s := bind('::', 0, false)!
+    s.set_multicast({iface: Lo, hops: 0})!
+    try:
+        s.join_group('ff02::7779', Lo)!
+        s.send_to('probe', 'ff02::7779', s.port())!
+    else |err|:
+        t.eq(error.Unreachable, err)
+        return false
+    return true
+
 check('0.0.0.0', '239.7.7.7')!
 z := bind('::', 0, false)!
 -- The loopback interface of Linux has no route to an IPv6 group, but it can join one.
 if meta.system() == .linux:
     z.join_group('ff02::7778%' + Lo)!
     z.leave_group('ff02::7778', Lo)!
-else:
+else has_groups6()!:
     check('::', 'ff02::7777')!
     -- A group with a zone names its interface.
     buf := []byte(100, 0)

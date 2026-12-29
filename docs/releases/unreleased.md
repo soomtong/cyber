@@ -110,9 +110,10 @@
   panic하면 상대는 EOF를 받지 못하고 시간 제한까지 기다렸고, 포트는 프로그램이 끝날 때까지 잡혀 있었다. 이제
   `os.File`처럼 닫힌다. 멈춘 스레드(`cl_vm_interrupt`)의 소켓도 닫힌다.
 - 옮긴 필드를 바로 읽으면(`(move w.a).n`, `(move w.o).?.n`, `&(move w.a)`, `'%{(move w.a).n}'`) 옮긴 값이 소멸되지 않고
-  새던 것을 고쳤다(N-253). 옮긴 필드는 이제 지역의 자리가 아니라 호출 결과 같은 값이다. 그 안에 대입하는
-  `(move w.a).n = 3`은 'Cannot assign to a field of a temporary value. Assign the value to a variable first.' 컴파일
-  오류다(깨지는 변경, 전에는 컴파일되고 아무 효과가 없었다).
+  새던 것을 고쳤다(N-253). 옮긴 필드는 이제 지역의 자리가 아니라 호출 결과 같은 값이다. 그 빌림을 지역에 담는
+  `r := &(move w.a)`는 'Cannot borrow a temporary value.', `r := id(&(move w.a))`는 'Cannot assign to local `r` a value
+  that has a shorter lifetime.' 컴파일 오류다(깨지는 변경, 전에는 컴파일되고 샜다). 관리되는 필드가 없는 구조체 필드에
+  대입하는 `(move w.pl).x = 3`도 'Cannot assign to a field of a temporary value. Assign the value to a variable first.'다.
 - 호출 인자로 옮긴 구조체 필드(`move w.a`)가 뒤 인자에서 fiber가 취소되면 새던 것을 고쳤다(N-252).
   `outer(move w.a, sidx(1))`, 바깥 호출의 뒤 인자(`outer(move w.a, take(&&b[sidx(0)], v))`)도 같다. 지역 변수를 옮기는
   `move q`처럼, 필드도 호출이 받을 때까지 취소 정리가 한 번 소멸시킨다. 뒤 인자의 `f()!`가 오류로 돌아갈 때도 그 필드가

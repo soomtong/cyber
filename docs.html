@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 1022-d059d00</span>
+    <span class="version">v0.5.17-dev 1023-521a22a</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -4687,12 +4687,12 @@ print(tag(none))
 <li><code>str</code> against an integer at a string literal argument. A one-character literal is a string first. So <code>v['n']</code> takes the <code>str</code> key over the <code>int</code> index, and <code>f('a')</code> takes <code>fn f(a str)</code> over <code>fn f(a int)</code> in either declaration order.</li>
 </ul>
 <p>An overload that would take the literal as a rune is tried after the others, including inside <code>?T</code> and <code>!T</code>. So <code>f('a')</code> takes <code>fn f(a ?str)</code> over <code>fn f(a int)</code> or <code>fn f(a ?int)</code>, and <code>bool('1')</code> is <code>bool(str)</code>, which is <code>false</code>. The literal is passed as a rune only where no string overload takes it. With both <code>fn f(a ?str)</code> and <code>fn f(a !str)</code>, <code>f('a')</code> is ambiguous.</p>
-<p>A compile-time call (<code>const x = f('a')</code>) picks the same way among overloads with concrete parameters. An argument that must be wrapped in an option is not an exact match at compile time either. In a <code>const</code>, <code>f('x')</code> and <code>k(3)</code> take <code>fn f(a str)</code> and <code>fn k(a int)</code> over <code>fn f(a ?str)</code> and <code>fn k(a ?int)</code>, as at runtime. A constant (<code>const S = 'abc'</code>, <code>const T str = 'x'</code>) goes to the overload that its literal goes to.</p>
+<p>A compile-time call (<code>const x = f('a')</code>) picks the same way among overloads with concrete parameters. An argument that must be wrapped in an option is not an exact match at compile time either. In a <code>const</code>, <code>f('x')</code> and <code>k(3)</code> take <code>fn f(a str)</code> and <code>fn k(a int)</code> over <code>fn f(a ?str)</code> and <code>fn k(a ?int)</code>, as at runtime. A constant (<code>const S = 'abc'</code>, <code>const T str = 'x'</code>) goes to the overload that its literal goes to. A compile-time call is checked for an ambiguous call too: with <code>fn p(a float)</code> and <code>fn p(a ?int)</code>, <code>const E = p(1)</code> is ambiguous like <code>p(1)</code>. A literal that both <code>fn f(a ??str)</code> and <code>fn f(a ?str)</code> take at compile time is ambiguous when <code>??str</code> is declared first.</p>
 <p>A literal in parentheses (<code>f(('a'))</code>, <code>f(-1)</code>) and an <code>if</code> expression whose branches are names and literals (<code>f(if (n &gt; 0) 'a' else 'b')</code>) are checked and picked like the literal of the first branch. So with <code>fn p(a float)</code> and <code>fn p(a ?int)</code>, <code>p(if (c) 1 else 2)</code> is ambiguous like <code>p(1)</code>.</p>
 <p>The first declared overload that takes the arguments still decides in these cases:</p>
 <ul>
 <li>One of the overloads is a template (<code>fn f(a %T)</code>) or a compile-time one (<code>fn f(a type)</code>), and no overload takes the literal exactly.</li>
-<li>The choice is between two options (<code>fn f(a ??str)</code> and <code>fn f(a ?str)</code> in a <code>const</code>).</li>
+<li>A top-level <code>const</code> whose call matches an overload exactly. An overload declared after it that nothing has used yet is not checked, because its parameters can name the constant (<code>const N = f('x')</code> with <code>fn f(a ?[N]int)</code>). In a function body every overload is checked.</li>
 </ul>
 <p>An argument that is a call has a type of its own, and is checked by that type. With <code>fn get() -&gt; int</code>, <code>tag2(get())</code> to <code>fn tag2(x ?int)</code> and <code>fn tag2(x !int)</code> is ambiguous in either declaration order ('... Write <code>tag2(?int(get()))</code> or <code>tag2(as[!int] get())</code>.'). A <code>fn tag2(x int)</code> beside <code>?int</code> takes it exactly.</p>
 <p>A call whose type comes from the parameter (<code>.circle(2.0)</code>) and an argument that is a lambda, a block or another expression (an <code>if</code> expression with a call in a branch) are not checked. The first overload in the declaration order that takes them is used.</p>
@@ -7172,6 +7172,7 @@ scope |s|:
     s.start(nap, {20, log})
 -- The block took about 30 ms. The log is 10, 20, 30.
 </code></pre>
+<p>The fibers of one <code>scope</code> wake in the order of their times. That order does not hold between a <code>scope</code> and a <code>scope</code> inside one of its fibers. Once the inner scope runs, it runs every fiber of its own that is due before the outer scope goes on. So an inner fiber with a later time can run before an outer fiber with an earlier time, when both are due by then.</p>
 <p>A fiber that is <a href="#cancellation" title="">cancelled</a> while it sleeps ends there. Outside a fiber, <code>time.sleep</code> pauses the thread.</p>
 <p><code>time.after(d)</code> returns a <code>Future[void]</code> that the thread completes after <code>d</code>: <code>time.sleep</code> in a fiber is <code>time.after(d).await()</code>. A timer future works where any future does. <code>Future.wait_any</code> of timers returns the first that is due. In the root context, the <code>await</code> of a timer sleeps until the timer is due. A timer that is dropped before it is due is forgotten.</p>
 <p>When every fiber of the thread waits for a timer, the wait sleeps until the next one instead of asking the host (see <a href="#suspending-an-eval" title="">suspending an eval</a> for a wait on both). In a spawned thread, the wait sleeps until the next timer even when some fibers wait for other futures, because a fiber that wakes can complete them. A loop that resumes fibers itself sees the timers at <code>resume</code> and <code>waiting</code>.</p>

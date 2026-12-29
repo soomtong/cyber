@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="../index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 1022-d059d00</span>
+    <span class="version">v0.5.17-dev 1023-521a22a</span>
     <nav aria-label="Site">
         <a href="../docs.html">Manual</a>
         <a href="../std/index.html" class="current">Modules</a>
@@ -756,7 +756,7 @@ fn serve(l net.Listener, stop Future[void]) -&gt; !void:
     http_server.serve(move l, handle, {stop: stop})!
 
 fn client(base str, stop FutureResolver[void]) -&gt; !void:
-    -- The path arrives as it was sent. The query is one string.
+    -- The path arrives as it was sent: %20 is the URL encoding of a space. The query is one string.
     test.eq('GET /a%20b Ada L', http.get(base + '/a%20b?name=Ada+L')!.text()!)
     -- An error of the handler is logged to stderr and answered with 500.
     test.eq(500, http.get(base + '/fail')!.status)

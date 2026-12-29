@@ -900,6 +900,13 @@ fn (&Process) kill():
 
 #[bind] -fn _fd_unguard(id int)
 
+-- For `net`: `_fd_guard`, `_fd_guard_for` and `_fd_unguard` for a socket.
+#[bind] fn _socket_guard(sock int) -> int
+
+#[bind] fn _socket_guard_for(dst Thread, sock int) -> int
+
+#[bind] fn _socket_unguard(id int)
+
 -type CmdRaw:
     out  str
     err  str

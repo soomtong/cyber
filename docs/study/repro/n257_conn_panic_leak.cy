@@ -1,5 +1,5 @@
--- N-257: the socket of a `net.Conn` stays open when the thread that holds it panics. The client gets `error.TimedOut`.
--- Once it is fixed, the client reads the end of the stream (0).
+-- N-257 (fixed 2026-12-29): the socket of a `net.Conn` stayed open when the thread that held it panicked. The client got
+-- `error.TimedOut`. Now it reads the end of the stream (0).
 use net
 use time
 fn conn(c net.Conn) -> int:

@@ -84,6 +84,14 @@
 
 ## 그 밖의 고침
 
+- panic한 스레드의 `net` 소켓(`Conn`, `Listener`, `UdpSocket`)이 닫히지 않던 것을 고쳤다(N-257). `spawn` 스레드가
+  panic하면 상대는 EOF를 받지 못하고 시간 제한까지 기다렸고, 포트는 프로그램이 끝날 때까지 잡혀 있었다. 이제
+  `os.File`처럼 닫힌다. 멈춘 스레드(`cl_vm_interrupt`)의 소켓도 닫힌다.
+- main이 panic할 때, 끝난 `spawn` 스레드의 `await`하지 않은 결과가 쥔 `os.File`을 두 번 닫던 것을 고쳤다. VM을 계속 쓰는
+  호스트에서는 그 사이 같은 번호를 받은 다른 파일이 닫힐 수 있었다. 이제 panic 때 결과의 `@deinit`이 돌아 한 번 닫는다.
+- link-local IPv6 주소에서 받은 `net.Datagram`의 `host`에 zone이 붙는다(`fe80::1%en0`, Windows는 `fe80::1%12`). 전에는
+  zone이 없어 그 주소로 답하면 `error.Unreachable`이었다. `net.resolve`는 전처럼 zone 없이 준다. fiber 안에서 zone이 있는 주소에
+  보내거나 연결할 때 이름처럼 작업자 스레드로 넘기던 것도 고쳤다.
 - `@copy` 없이 `@deinit`만 있는 원소를 리스트 리터럴에 넣으면(`[]R{mkR(1)}`) `@deinit`이 두 번 돌던 것을 고쳤다. 내장
   리스트(`[]T`, `Array[T]`)의 리터럴은 이제 원소를 옮긴다. `@copy`가 있는 원소도 복사가 한 번 줄었다. 프로그램이 부른
   `Slice[T].@init_sequence(span)`은 원소의 `@copy`를 돌려 복사한다. 리터럴 전용 `@lit_*` 함수는 프로그램이 부를 수

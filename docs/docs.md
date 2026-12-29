@@ -6456,7 +6456,7 @@ If `closed` is declared after `conn`, it is gone by then, and the `@deinit` pani
 
 The check is for globals that hold heap values (`str`, `[]T`, `^T`, a struct with one). An `int` global can be used to the end.
 
-On thread panic, no `@deinit` is invoked. The runtime sweeps the heap objects and raw buffers that are still alive (memory only), and the operating system reclaims external resources (files, sockets) when the process exits.
+On thread panic, no `@deinit` is invoked. The runtime sweeps the heap objects and raw buffers that are still alive (memory only). A `@deinit` of your own that releases something outside of the program does not run. The handles of `os.File` and of the sockets of `net` are closed all the same, also when the thread that panics is a spawned one: the other side of its connections reads the end of the stream.
 Embedders that enable `single_run` in `CLEvalConfig` get the same sweep instead of the main block's deinitializers. So a script that relies on `@deinit` for cleanup needs the default `single_run = false`.
 
 ## Shared references.
@@ -7391,7 +7391,7 @@ print(spawn sum(Point{x: 1, y: 2}).await())    --> 3
 ```
 The method can send its fields with their own `@send` (`self.name.@send(dst)`).
 
-A resource that the method makes is counted to the thread that runs the method, which is the sending thread. A panic of that thread releases the resource, even though the other thread holds it. So a file that the method opens goes on with its own `@send` (`f.@send(dst)`), which counts it to `dst`. An `os.trap` has no such method. When a value makes a trap as it is sent, send it from a thread that does not panic afterwards.
+A resource that the method makes is counted to the thread that runs the method, which is the sending thread. A panic of that thread releases the resource, even though the other thread holds it. So a file or a socket of `net` that the method opens goes on with its own `@send` (`f.@send(dst)`), which counts it to `dst`. An `os.trap` has no such method. When a value makes a trap as it is sent, send it from a thread that does not panic afterwards.
 
 These types are not `Sendable` yet: *Planned Feature*
 * `Array[T]` if `T` is `Sendable`
@@ -9456,7 +9456,7 @@ The errors are those of `os.Error`: `HostNotFound`, `TimedOut`, `AddressInUse`, 
 
 An empty name is `error.InvalidArgument`.
 
-`net.resolve(host)` returns the addresses of a name as text (`{'127.0.0.1', '::1'}`), in the order of the system, which often puts IPv6 first. `net.resolve(host, {family: .ipv4})` keeps the addresses of one version (`net.Family`), and a name without one is `error.HostNotFound`.
+`net.resolve(host)` returns the addresses of a name as text (`{'127.0.0.1', '::1'}`), in the order of the system, which often puts IPv6 first. `net.parse_ip` reads them: a link-local IPv6 address comes without its zone. `net.resolve(host, {family: .ipv4})` keeps the addresses of one version (`net.Family`), and a name without one is `error.HostNotFound`.
 
 `net.listen(host, port)` returns a `net.Listener`. The host `'127.0.0.1'` takes connections from this computer alone, and port 0 picks a free port that `port()` tells. `accept()` waits for the next client as long as it takes. After `l.set_timeout(d)` it waits up to that time, and then it is `error.TimedOut`.
 
@@ -9475,7 +9475,7 @@ done.await()!
 ```
 Tasks that `spawn` starts one after another each get a worker thread while the pool has one free. The pool has one thread fewer than the CPUs, and at least 2, so two servers can wait on two threads while the program talks to them. A thread that waits in a socket leaves its place to another ([Worker threads](#worker-threads)), so there can be more threads that wait on the network than CPUs.
 
-A thread that still waits in `accept`, `read`, `write`, `connect`, `recv_from`, `send_to` or an `http` request when the program ends is stopped within about 100 ms. So a server thread that waits for a client does not keep the program from ending, even after a `panic`. A thread that waits this way is also stopped within about 100 ms when a host stops the eval (`cl_vm_interrupt`). To make this possible, a wait is cut into parts of at most 100 ms, and the loop around them stops the thread. A stopped thread does not close its sockets; the end of the process does.
+A thread that still waits in `accept`, `read`, `write`, `connect`, `recv_from`, `send_to` or an `http` request when the program ends is stopped within about 100 ms. So a server thread that waits for a client does not keep the program from ending, even after a `panic`. A thread that waits this way is also stopped within about 100 ms when a host stops the eval (`cl_vm_interrupt`). To make this possible, a wait is cut into parts of at most 100 ms, and the loop around them stops the thread. The sockets of a stopped thread are closed.
 
 These waits are not cut, and a thread in one of them stops when the call returns:
 - a wait for a name: `net.resolve`, and the lookup in `connect`, `listen`, `udp_bind` and `send_to`
@@ -9552,6 +9552,8 @@ print('%{d.size} bytes from %{d.host}:%{d.port}')
 A datagram longer than `buf` is cut to it, and 65535 bytes hold any. Over IPv4 one of more than 65507 bytes cannot be sent (`error.InvalidArgument`).
 
 `send_to` uses the first address of a name that has the version of the socket (IPv4 or IPv6). An IPv6 socket sends to an IPv4 address as `::ffff:a.b.c.d`. An IPv4 socket has no way to an IPv6 address (`error.HostNotFound`). Broadcast to `255.255.255.255` is allowed.
+
+The `host` of a datagram from a link-local IPv6 address has its zone, the interface that the address belongs to: `fe80::1%en0`, or `fe80::1%12` on Windows. So `send_to(data, d.host, d.port)` answers it. `net.parse_ip` takes no zone.
 
 A name in `udp_bind` binds only the first of its addresses that can be bound. `'localhost'` is often `::1`, which a datagram to `127.0.0.1` does not reach, so bind `'127.0.0.1'`.
 

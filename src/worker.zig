@@ -513,15 +513,29 @@ pub const Pool = struct {
     /// Frees the done threads whose futures were neither awaited nor destructed (a main local that the eval
     /// does not release, a future in an object that a panic sweep freed). Called after `stopSpawnedThreads`,
     /// while the compiled code still exists.
-    pub fn dropUnclaimedResults(pool: *Pool, states: []const *cy.sync.FutureSyncState) void {
-        for (states) |sync_state| {
-            if (@atomicLoad(u8, &sync_state.state, .acquire) == 2) {
+    pub fn dropUnclaimedResults(pool: *Pool) void {
+        // The `@deinit` of a result can add and remove states. So the list is read again for each state, until a pass
+        // finds nothing to free.
+        var found = true;
+        while (found) {
+            found = false;
+            var i: usize = 0;
+            while (pool.stateAt(i)) |sync_state| : (i += 1) {
+                if (@atomicLoad(u8, &sync_state.state, .acquire) != 2) continue;
+                found = true;
                 if (pool.claimThreadResult(sync_state)) |msg| {
                     log.tracev("{s}", .{msg});
                     pool.alloc.free(msg);
                 }
             }
         }
+    }
+
+    fn stateAt(pool: *Pool, i: usize) ?*cy.sync.FutureSyncState {
+        const vm = pool.vm;
+        vm.shared_state_mutex.lockUncancelable(stdx.io());
+        defer vm.shared_state_mutex.unlock(stdx.io());
+        return if (i < vm.shared_states.items.len) vm.shared_states.items[i] else null;
     }
 };
 

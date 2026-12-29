@@ -81,13 +81,15 @@ pub fn panic(t: *Thread, err: cy.Value) !void {
     // The frames that hold the borrow marks are gone without the `@deinit` of their marks. A host can use the thread
     // again, and the mark of a map lookup (`core.zig` `mapScans`) would hold for every later statement.
     t.clearBorrowMarks();
-    // The values that the host cleanups stand in for are gone without their `@deinit`. A spawned thread runs only
-    // its own: the other threads still hold theirs (N-59).
-    if (t == t.c.vm.main_thread) {
-        t.c.vm.runCleanups();
-    } else {
-        t.c.vm.runThreadCleanups(t);
+    // The futures went away with the heap of the main thread, so nobody can take the results of the threads that ended.
+    // They are destructed here, before the cleanups: a handle that a cleanup closed first would be closed twice. A VM
+    // that runs on (the REPL) would otherwise keep what they hold, such as a port or a trap.
+    if (comptime build_config.threads) {
+        if (t == t.c.vm.main_thread) t.c.vm.worker_pool.dropUnclaimedResults();
     }
+    // The values that the host cleanups stand in for are gone without their `@deinit`. A thread runs only its own: the
+    // other threads still hold theirs (N-59).
+    t.c.vm.runThreadCleanups(t);
     // Nothing is left on the heap. Give back the pages it grew to, so that a heap that ran into the memory
     // limit starts the next eval empty.
     t.heap.releaseFreePages();

@@ -1572,6 +1572,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/net.cy");
             run.case("modules/net_ip.cy");
             run.case("modules/net_unix_udp.cy");
+            run.case("modules/net_thread_panic.cy");
             run.case("modules/net_stop_blocked.cy");
             run.case("modules/net_fiber.cy");
             run.case("modules/fiber_offload.cy");

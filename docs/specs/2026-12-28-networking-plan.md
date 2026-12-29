@@ -1,6 +1,6 @@
 # 네트워크 계획: HTTP/1.1 서버, CoAP, CBOR
 
-작성일 2026-12-28. 상태: 결정됨(8절), 구현 전. 사용자가 시작하라고 하면 0단계부터 한다.
+작성일 2026-12-28. 상태: 결정됨(8절), 구현 전. 사용자가 시작하라고 하면 0단계부터 한다. 0단계 진행 중(2026-12-29 시작, 버그 먼저).
 
 ## 1. 목표와 정해진 것
 
@@ -41,9 +41,9 @@ B가 유휴 연결에 막히는 것은 연결마다 작업자를 하나 쥐고, 
    감싸면 된다.
 3. spawn 스레드의 panic은 `await`한 쪽도 panic시킨다. future를 버리면 서버는 살지만 panic이 흔적 없이 사라진다. 상태를
    묻는 API가 없어, 지금은 panic을 500으로 바꾸거나 로그할 수 없다.
-4. 버그: 스레드가 panic하면 그 스레드의 `net.Conn`이 닫히지 않는다. 상대는 EOF를 받지 못한다. `os.File`은
+4. 버그(2026-12-29 고침): 스레드가 panic하면 그 스레드의 `net.Conn`이 닫히지 않는다. 상대는 EOF를 받지 못한다. `os.File`은
    `_fd_guard`로 이것을 막지만 `net`은 쓰지 않는다(N-257, `docs/study/repro/n257_conn_panic_leak.cy`).
-5. 버그: IPv6 link-local에서 받은 `Datagram.host`에 zone이 없다. `fe80::1%lo0`에 보내고 받은 주소로 답하면
+5. 버그(2026-12-29 고침): IPv6 link-local에서 받은 `Datagram.host`에 zone이 없다. `fe80::1%lo0`에 보내고 받은 주소로 답하면
    `error.Unreachable`이다.
 6. UDP에는 멀티캐스트 가입, 포트 공유, 잘림 표시가 없다.
 
@@ -92,13 +92,13 @@ http_server.serve_parallel(l, resize_image, {})!
 
 ## 4. `net` 보강
 
-- `net.Conn` · `Listener` · `UdpSocket`에 `_fd_guard`를 단다. `@send`는 `_fd_guard_for`를 쓴다. Windows의 `SOCKET`은
+- (됨, 2026-12-29, `os._socket_guard`) `net.Conn` · `Listener` · `UdpSocket`에 `_fd_guard`를 단다. `@send`는 `_fd_guard_for`를 쓴다. Windows의 `SOCKET`은
   `closesocket`으로 닫아야 하므로 guard에 종류가 필요하다.
 - `udp_bind(host, port, opts)`: 포트 공유 옵션을 둔다.
 - `sock.join_group(group, iface)` · `leave_group`. 보낼 인터페이스 · TTL(hop limit) · loopback 설정을 둔다.
 - `Datagram`에 `truncated`와 받은 목적지가 멀티캐스트인지를 더한다. CoAP 서버는 멀티캐스트 요청에 RST를 보내면 안
   되므로(RFC 7252 8.1) 목적지를 알아야 한다. `recvmsg` · `WSARecvMsg`로 바꾸는 일이다.
-- `Datagram.host`에 zone을 붙인다. `is_name`이 `fe80::1%en0`을 이름으로 보아 fiber에서 작업자로 넘기는 것도 고친다.
+- (됨, 2026-12-29) `Datagram.host`에 zone을 붙인다. `is_name`이 `fe80::1%en0`을 이름으로 보아 fiber에서 작업자로 넘기는 것도 고친다.
 - `listen`의 backlog 128을 키운다.
 
 ## 5. CoAP 설계
@@ -161,7 +161,7 @@ coap.serve(&sock, handle, {})!
 
 | 단계 | 하는 일 | 앞선 단계 |
 | --- | --- | --- |
-| 0. 기반 | 소켓의 `_fd_guard`(2절 4번), panic을 값으로 받는 `Future` API, `Scope.start`의 `NoCopy` `move`, 문서 셋 정정 | 없음 |
+| 0. 기반 | 소켓의 `_fd_guard`(2절 4번, 됨), panic을 값으로 받는 `Future` API, `Scope.start`의 `NoCopy` `move`, 문서 셋 정정 | 없음 |
 | 1. HTTP `serve` | 파서, 연결 층, 한도, 종료, fiber 모델 | 0 |
 | 2. HTTP `serve_parallel` | 요청마다 `spawn`, panic을 500으로, 동시 요청 한도 | 1 |
 | 3. `net` UDP | 4절의 나머지 | 없음 |

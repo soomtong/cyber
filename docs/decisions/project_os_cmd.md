@@ -323,14 +323,15 @@ if res.code != 0:
   - 잠금은 spin이다. 호스트 함수가 어느 스레드에서든 부를 수 있고, wasm에서도 쓴다.
   - 같은 길을 `os.File` · `os.Dir`도 쓴다(2026-11-25, F-210). `open_file` · `create_file` · `open_dir`가 `_fd_guard`로
     핸들을 닫는 정리를 등록하고 `close`가 지운다. 값의 `-guard` 필드에 id를 둔다. 표준 스트림은 등록하지 않는다. 지울
-    때는 목록의 새것부터 찾는다(보통 나중에 연 파일을 먼저 닫는다).
+    때는 id로 이진 탐색한다(2026-12-29).
   - spawn한 스레드의 값(2026-12-21, N-59): 처음에는 spawn 스레드의 panic에서 정리를 부르지 않았다. 그래서 future를
     기다리지 않으면 그 스레드의 `Trap` · `Process` 등이 프로그램 끝까지 남았다. 이제 정리마다 등록한 스레드(`owner`)를
     기록한다.
     - `cl_thread_add_cleanup(t, fn, ctx)`가 `t`를 owner로 등록한다. 표준 모듈은 모두 이것을 쓴다.
       `cl_vm_add_cleanup`으로 등록한 것은 owner가 없다.
     - spawn 스레드의 panic은 그 스레드가 owner인 것만 부른다(`VM.runThreadCleanups`). main의 스윕과 VM 해제는 전처럼
-      전부 부른다.
+      전부 부른다. 그 전에 `await`하지 않은 결과를 먼저 destruct한다(`Pool.dropUnclaimedResults`, 2026-12-29). 순서가
+      반대이면 정리가 닫은 핸들을 결과의 `@deinit`이 다시 닫는다.
     - 스레드 해제(`Thread.deinit`)는 남은 것을 owner 없음으로 넘긴다(`disownThreadCleanups`). 그 스레드 주소에 다음에
       놓이는 스레드의 panic이 부르지 않게 하려는 것이다.
     - 결과를 drop하기 직전에도 owner 없음으로 넘긴다(`Pool.dropThreadResult`). 전에는 본문은 정상으로 끝났는데 결과의

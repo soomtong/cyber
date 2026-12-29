@@ -1,4 +1,5 @@
 use t 'test'
+use meta
 use net
 use os
 use path
@@ -76,3 +77,18 @@ a.close()
 t.eq(error.InvalidArgument, a.send_to('x', '127.0.0.1', 9).unwrap_error())
 
 --cytest: pass
+
+-- The host of a datagram from a link-local address has its zone, so it can be answered. Before, `send_to` to it was
+-- `error.Unreachable`. Only macOS has such an address on the loopback interface (`fe80::1%lo0`).
+if meta.system() == .macos:
+    ll := net.udp_bind('::', 0)!
+    peer := net.udp_bind('::', 0)!
+    ll.set_timeout(time.seconds(5))!
+    peer.set_timeout(time.seconds(5))!
+    ll.send_to('hi', 'fe80::1%lo0', peer.port())!
+    from := peer.recv_from(buf.span())!
+    t.eq('fe80::1%lo0', from.host)
+    peer.send_to('back', from.host, from.port)!
+    t.eq(4, ll.recv_from(buf.span())!.size)
+    -- `resolve` gives addresses that `parse_ip` reads.
+    t.eq({'fe80::1'}, net.resolve('fe80::1%lo0')!)

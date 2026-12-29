@@ -824,6 +824,48 @@ test "A file that a panic sweeps is closed." {
     }
 }
 
+test "A panic of the main thread closes the file in a result that was not awaited, once." {
+    if (is_wasm or builtin.os.tag == .windows) return;
+    const vm = C.vm_initx(zt.alloc);
+    var deinited = false;
+    defer if (!deinited) C.vm_deinit(vm);
+    try init_cli(vm, zt.alloc);
+    defer if (!deinited) deinit_cli(vm);
+    C.setSilent(true);
+    defer C.setSilent(false);
+
+    const fd_path = try std.fmt.allocPrint(zt.alloc, "src/test/assets/result_fd_{}.txt", .{std.c.getpid()});
+    defer zt.alloc.free(fd_path);
+    // `wait_any` waits for the end of the thread and does not take its result.
+    const src = try std.fmt.allocPrint(zt.alloc,
+        \\use os
+        \\fn open(fd_path str) -> os.File:
+        \\    f := os.open_file('README.md') !else panic('open')
+        \\    os.write_file(fd_path, '%{{f.fd}}') !else panic('write')
+        \\    return move f
+        \\fut := spawn open('{s}')
+        \\_ = Future.wait_any({{fut}})
+        \\panic('boom')
+    , .{fd_path});
+    defer zt.alloc.free(src);
+    var res: C.EvalResult = undefined;
+    try zt.eq(C.ErrorPanic, C.vm_evalx(vm, "./src/test/main.cy", src, C.defaultEvalConfig(), &res));
+
+    const text = try std.Io.Dir.cwd().readFileAlloc(stdx.io(), fd_path, zt.alloc, .limited(64));
+    defer zt.alloc.free(text);
+    std.Io.Dir.cwd().deleteFile(stdx.io(), fd_path) catch {};
+    const fd = try std.fmt.parseInt(std.c.fd_t, std.mem.trim(u8, text, " \n"), 10);
+    try zt.eq(-1, std.c.fcntl(fd, std.c.F.GETFD));
+    // Another file gets the number. Before, the end of the VM ran the `@deinit` of the result, which closed it.
+    const other = std.c.dup2(2, fd);
+    try zt.eq(fd, other);
+    defer _ = std.c.close(other);
+    deinited = true;
+    deinit_cli(vm);
+    C.vm_deinit(vm);
+    try zt.expect(std.c.fcntl(other, std.c.F.GETFD) != -1);
+}
+
 test "A stop in a C callback returns zeroes to C and stops the eval when the C call returns." {
     // FFI is on by default where it is supported (`build.zig`); the cli has no option for it.
     if (is_wasm or builtin.target.abi.isMusl() or builtin.os.tag == .windows) return;

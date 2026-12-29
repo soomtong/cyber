@@ -33,6 +33,9 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"_proc_free",     zErrFunc(procFree)},
     .{"_fd_guard",      zErrFunc(fdGuard)},
     .{"_fd_guard_for",  zErrFunc(fdGuardFor)},
+    .{"_socket_guard",  zErrFunc(socketGuard)},
+    .{"_socket_guard_for", zErrFunc(socketGuardFor)},
+    .{"_socket_unguard", zErrFunc(fdUnguard)},
     .{"_fd_unguard",    zErrFunc(fdUnguard)},
     .{"_args",          zErrFunc(_args)},
     .{"_hostname",      zErrFunc(hostname)},
@@ -1364,7 +1367,29 @@ fn fdGuardOn(owner: *C.Thread, fd: i64) i64 {
     return @bitCast(C.thread_add_cleanup(owner, fdCleanup, @ptrFromInt(@as(usize, @intCast(fd)) + 1)));
 }
 
-/// `fn _fd_unguard(id int)`. Removes the cleanup of `_fd_guard`, because the handle is closed as usual.
+/// `fn _socket_guard(sock int) -> int`. `fdGuard` for a socket of `net` (N-257). It is apart from `fdGuard` because
+/// Windows closes a `SOCKET` with `closesocket`.
+pub fn socketGuard(t: *C.Thread) anyerror!C.Ret {
+    const ret = C.thread_ret(t, i64);
+    ret.* = socketGuardOn(t, C.thread_int(t));
+    return C.RetOk;
+}
+
+/// `fn _socket_guard_for(dst Thread, sock int) -> int`. `fdGuardFor` for a socket.
+pub fn socketGuardFor(t: *C.Thread) anyerror!C.Ret {
+    const ret = C.thread_ret(t, i64);
+    const dst = C.thread_param(t, *C.Thread);
+    ret.* = socketGuardOn(dst, C.thread_int(t));
+    return C.RetOk;
+}
+
+fn socketGuardOn(owner: *C.Thread, sock: i64) i64 {
+    if (is_wasm or sock < 0) return 0;
+    return @bitCast(C.thread_add_cleanup(owner, socketCleanup, @ptrFromInt(@as(usize, @intCast(sock)) + 1)));
+}
+
+/// `fn _fd_unguard(id int)` and `fn _socket_unguard(id int)`. Removes the cleanup of `_fd_guard` or `_socket_guard`, because the
+/// handle is closed as usual.
 pub fn fdUnguard(t: *C.Thread) anyerror!C.Ret {
     _ = C.thread_ret(t, void);
     const id = C.thread_int(t);
@@ -1378,6 +1403,17 @@ fn fdCleanup(ctx: ?*anyopaque) callconv(.c) void {
         _ = std.os.windows.ntdll.NtClose(@ptrFromInt(handle));
     } else if (!is_wasm) {
         _ = std.posix.system.close(@intCast(handle));
+    }
+}
+
+extern "ws2_32" fn closesocket(s: usize) callconv(.winapi) c_int;
+
+fn socketCleanup(ctx: ?*anyopaque) callconv(.c) void {
+    const sock = @intFromPtr(ctx) - 1;
+    if (builtin.os.tag == .windows) {
+        _ = closesocket(sock);
+    } else if (!is_wasm) {
+        _ = std.posix.system.close(@intCast(sock));
     }
 }
 

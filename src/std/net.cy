@@ -58,12 +58,18 @@ type Conn:
     with NoCopy
     -sock    Socket
     -timeout ?time.Duration = none
+    -- The id of the cleanup that closes `sock` when the value is swept without `@deinit` (a panic, an interrupt or the
+    -- end of the VM). 0 for none.
+    -guard   int = 0
 
 --| A socket that `accept`s connections. It is closed by `close` or when it goes out of scope.
 type Listener:
     with NoCopy
     -sock    Socket
     -timeout ?time.Duration = none
+    -- The id of the cleanup that closes `sock` when the value is swept without `@deinit` (a panic, an interrupt or the
+    -- end of the VM). 0 for none.
+    -guard   int = 0
 
 --| Connects to `port` of `host`, which is a name, or an IPv4 or IPv6 address. The addresses of a name are tried one by
 --| one until one connects. When none connects, the error of the last one is returned.
@@ -87,11 +93,12 @@ fn connect(host str, port int, opts ConnectOptions) -> os.Error!Conn:
         sock := connect_addr(&addrs[i], left) !else |err|:
             last = err
             continue
-        return Conn{sock: sock}
+        return new_conn(sock)
     return last
 
 --| Returns the IPv4 and IPv6 addresses of `host` as text: `'93.184.215.14'`,
 --| `'2606:2800:21f:cb07:6820:80da:af6b:8b2c'`. When `host` is an address, it is returned in its shortest form.
+--| `parse_ip` reads the results: a link-local IPv6 address comes without its zone (`%eth0`).
 fn resolve(host str) -> os.Error![]str:
     return resolve(host, {})
 
@@ -130,7 +137,7 @@ fn listen(host str, port int) -> os.Error!Listener:
         sock := listen_addr(a) !else |err|:
             last = err
             continue
-        return Listener{sock: sock}
+        return new_listener(sock)
     return last
 
 --| Connects to the Unix domain socket at `path`, such as `/var/run/docker.sock`. The connection is a `Conn`, as a TCP
@@ -166,9 +173,11 @@ fn connect_unix(path str, opts ConnectOptions) -> os.Error!Conn:
                         err = error.NotFound
             return err
         win_nonblocking(s)
-        return Conn{sock: as[int] s}
+        return new_conn(as[int] s)
     #else meta.system() == .macos or meta.system() == .linux:
         fd := new_socket(int(lc.AF_UNIX))!
+        -- Closes the socket when the wait below fails or stops.
+        conn := new_conn(int(fd))
         flags := lc.fcntl(fd, lc.F_GETFL, lc.c_int(0))
         if deadline != none:
             _ = lc.fcntl(fd, lc.F_SETFL, flags || as[lc.c_int] lc.O_NONBLOCK)
@@ -182,7 +191,7 @@ fn connect_unix(path str, opts ConnectOptions) -> os.Error!Conn:
             c.blocking_end()
             if rc == 0:
                 nonblocking(int(fd))
-                return Conn{sock: int(fd)}
+                return move conn
             code := lc.errno()
             if code == lc.EINTR:
                 continue
@@ -191,14 +200,11 @@ fn connect_unix(path str, opts ConnectOptions) -> os.Error!Conn:
                 if code == again or code == in_progress:
                     left := d - time.monotonic()
                     if left.is_negative():
-                        _ = lc.close(fd)
                         return error.TimedOut
                     time.sleep(if (left < time.millis(10)) left else time.millis(10))
                     continue
             -- A file that is not a socket is `ConnectionRefused`: nothing listens there. Linux gives this error itself.
-            var err os.Error = if (code == not_sock) error.ConnectionRefused else os.last_error()
-            _ = lc.close(fd)
-            return err
+            return if (code == not_sock) error.ConnectionRefused else os.last_error()
     #else:
         return error.Unsupported
 
@@ -215,7 +221,7 @@ fn listen_unix(path str) -> os.Error!Listener:
             _ = ws.closesocket(s)
             return os.from_win32_error(int(code))
         nonblocking(as[int] s)
-        return Listener{sock: as[int] s}
+        return new_listener(as[int] s)
     #else meta.system() == .macos or meta.system() == .linux:
         fd := new_socket(int(lc.AF_UNIX))!
         if lc.bind(fd, as *addr[0], lc.socklen_t(addr.len())) != 0:
@@ -228,7 +234,7 @@ fn listen_unix(path str) -> os.Error!Listener:
             _ = os.remove_file(path)
             return err
         nonblocking(int(fd))
-        return Listener{sock: int(fd)}
+        return new_listener(int(fd))
     #else:
         return error.Unsupported
 
@@ -260,8 +266,12 @@ type UdpSocket:
     -sock    Socket
     -family  int
     -timeout ?time.Duration = none
+    -- The id of the cleanup that closes `sock` when the value is swept without `@deinit` (a panic, an interrupt or the
+    -- end of the VM). 0 for none.
+    -guard   int = 0
 
---| A datagram that `recv_from` received: its `size` in the buffer and the address that sent it.
+--| A datagram that `recv_from` received: its `size` in the buffer and the address that sent it. A link-local IPv6
+--| address has its zone (`fe80::1%en0`, or `fe80::1%12` on Windows), so `send_to` can answer to `host`.
 type Datagram:
     size int
     host str
@@ -292,7 +302,7 @@ fn udp_bind(host str, port int) -> os.Error!UdpSocket:
             var on i32 = 1
             _ = ws.setsockopt(s, ws.SOL_SOCKET, ws.SO_BROADCAST, as *on, 4)
             win_nonblocking(s)
-            return UdpSocket{sock: as[int] s, family: a.family}
+            return new_udp(as[int] s, a.family)
         #else meta.system() == .macos or meta.system() == .linux:
             fd := new_socket(a.family, lc.SOCK_DGRAM) !else |err|:
                 last = err
@@ -319,7 +329,7 @@ fn udp_bind(host str, port int) -> os.Error!UdpSocket:
             #else:
                 _ = lc.setsockopt(fd, lc.linux.SOL_SOCKET, lc.linux.SO_BROADCAST, as *on, 4)
             nonblocking(int(fd))
-            return UdpSocket{sock: int(fd), family: a.family}
+            return new_udp(int(fd), a.family)
         #else:
             return error.Unsupported
     return last
@@ -440,7 +450,7 @@ fn (&UdpSocket) recv_from(buf [&]byte) -> os.Error!Datagram:
     for 0..from_len |i|:
         bytes[i] = from[i]
     a := Addr{family: family, bytes: bytes}
-    return {size: n, host: a.text(), port: (int(from[2]) << 8) || int(from[3])}
+    return {size: n, host: a.host(), port: (int(from[2]) << 8) || int(from[3])}
 
 --| The port that the socket is bound to, even when `udp_bind` was given 0.
 fn (&UdpSocket) port() -> int:
@@ -457,6 +467,7 @@ fn (&UdpSocket) set_timeout(timeout ?time.Duration) -> os.Error!void:
 --| Closes the socket. Closing it again does nothing.
 fn (&UdpSocket) close():
     if self.sock != -1:
+        os._socket_unguard(self.guard)
         sock_close(self.sock)
         self.sock = -1
 
@@ -465,7 +476,8 @@ fn (&UdpSocket) @deinit():
 
 --| A socket is sent to another thread (`spawn`) as a new handle to the same socket, as a `Conn` is.
 fn (&UdpSocket) @send(dst Thread) -> UdpSocket:
-    return UdpSocket{sock: sock_dup(self.sock), family: self.family, timeout: self.timeout}
+    sock := sock_dup(self.sock)
+    return UdpSocket{sock: sock, family: self.family, timeout: self.timeout, guard: os._socket_guard_for(dst, sock)}
 
 --| A host and a port: `example.com:43`, `[::1]:8080`.
 type HostPort:
@@ -920,6 +932,7 @@ fn (&Conn) set_timeout(timeout ?time.Duration) -> os.Error!void:
 --| Closes the connection. Closing it again does nothing.
 fn (&Conn) close():
     if self.sock != -1:
+        os._socket_unguard(self.guard)
         sock_close(self.sock)
         self.sock = -1
 
@@ -929,9 +942,26 @@ fn (&Conn) @deinit():
 --| A connection is sent to another thread (`spawn`) as a new handle to the same socket: the thread that sent it
 --| closes its own handle as usual, and the connection stays open until the other thread closes its handle.
 fn (&Conn) @send(dst Thread) -> Conn:
-    return Conn{sock: sock_dup(self.sock), timeout: self.timeout}
+    sock := sock_dup(self.sock)
+    return Conn{sock: sock, timeout: self.timeout, guard: os._socket_guard_for(dst, sock)}
+
+-- A `Conn` that owns the socket `sock`. Every `Conn`, `Listener` and `UdpSocket` is made by such a function or by `@send`,
+-- so that a panic closes the socket.
+-fn new_conn(sock Socket) -> Conn:
+    return Conn{sock: sock, guard: os._socket_guard(sock)}
+
+-- Gives up the socket without closing it.
+-fn (&Conn) release():
+    os._socket_unguard(self.guard)
+    self.sock = -1
 
 -- Listener.
+
+-fn new_listener(sock Socket) -> Listener:
+    return Listener{sock: sock, guard: os._socket_guard(sock)}
+
+-fn new_udp(sock Socket, family int) -> UdpSocket:
+    return UdpSocket{sock: sock, family: family, guard: os._socket_guard(sock)}
 
 --| The port that the listener listens on, even when `listen` was given 0. It is 0 for a Unix socket.
 fn (&Listener) port() -> int:
@@ -941,7 +971,7 @@ fn (&Listener) port() -> int:
 fn (&Listener) accept() -> os.Error!Conn:
     if self.sock == -1:
         return error.InvalidArgument
-    return Conn{sock: sock_accept(self.sock, self.timeout)!}
+    return new_conn(sock_accept(self.sock, self.timeout)!)
 
 --| Limits the time that each `accept` waits for a client. `none` (the start) waits as long as it takes.
 fn (&Listener) set_timeout(timeout ?time.Duration) -> os.Error!void:
@@ -956,6 +986,7 @@ fn (&Listener) set_timeout(timeout ?time.Duration) -> os.Error!void:
 --| `os.remove_file`.
 fn (&Listener) close():
     if self.sock != -1:
+        os._socket_unguard(self.guard)
         sock_close(self.sock)
         self.sock = -1
 
@@ -964,14 +995,15 @@ fn (&Listener) @deinit():
 
 --| A listener is sent to another thread (`spawn`) as a new handle to the same socket, as a `Conn` is.
 fn (&Listener) @send(dst Thread) -> Listener:
-    return Listener{sock: sock_dup(self.sock), timeout: self.timeout}
+    sock := sock_dup(self.sock)
+    return Listener{sock: sock, timeout: self.timeout, guard: os._socket_guard_for(dst, sock)}
 
 -- An address from `getaddrinfo`, copied out of its list.
 -type Addr:
     family int
     bytes  []byte
 
--- The address as text, by `inet_ntop`.
+-- The address as text, by `inet_ntop`, without a zone: `parse_ip` reads it.
 fn (&Addr) text() -> str:
     buf := [64]byte(0)
     -- The address is at offset 4 in a `sockaddr_in` and at offset 8 in a `sockaddr_in6`, on every platform.
@@ -981,6 +1013,30 @@ fn (&Addr) text() -> str:
     #else:
         _ = lc.inet_ntop(lc.c_int(self.family), as *self.bytes[at], *buf[0], 64)
     return c.from_strz(*buf[0])
+
+-- The address as a host to send to: a link-local IPv6 address (`fe80::/10`) means something only on one interface, so it
+-- has its zone. Without it, nothing can be sent back to the address.
+fn (&Addr) host() -> str:
+    text := self.text()
+    if self.family == int(AF_INET) or self.bytes.len() < 28:
+        return text
+    if self.bytes[8] != 0xfe or (self.bytes[9] && 0xc0) != 0x80:
+        return text
+    -- The scope id is at offset 24, in the byte order of the machine.
+    index := (as[Ptr[r32]] *self.bytes[24]).*
+    if index == 0:
+        return text
+    return text + '%' + zone_name(index)
+
+-- The zone of the interface `index`: its name, or its number on Windows, where the names are long and `getaddrinfo`
+-- reads the number.
+-fn zone_name(index r32) -> str:
+    #if meta.system() == .macos or meta.system() == .linux:
+        -- `IF_NAMESIZE` is 16.
+        buf := [16]byte(0)
+        if lc.if_indextoname(index, *buf[0]) != none:
+            return c.from_strz(*buf[0])
+    return str(int(index))
 
 -- `AF_INET` on every platform.
 const AF_INET = 2
@@ -999,7 +1055,9 @@ const AF_INET = 2
 
 -- Whether `host` is a name and not an address.
 -fn is_name(host str) -> bool:
-    _ = parse_ip(host) !else:
+    -- `parse_ip` takes no zone (`fe80::1%en0`), which only an IPv6 address has.
+    end := if (host.contains(':')) host.index('%') ?else host.len() else host.len()
+    _ = parse_ip(host[..end]) !else:
         return true
     return false
 
@@ -1070,7 +1128,7 @@ const AF_INET = 2
     #if meta.system() == .windows:
         s := win_socket(a.family)!
         -- Held by a `Conn` while the fiber waits: a canceled fiber runs only destructors, which close it.
-        held := Conn{sock: as[int] s}
+        held := new_conn(as[int] s)
         var on r32 = 1
         _ = ws.ioctlsocket(s, ws.FIONBIO, &on)
         if ws.connect(s, as *a.bytes[0], i32(a.bytes.len())) != 0:
@@ -1084,12 +1142,12 @@ const AF_INET = 2
                 return os.from_win32_error(int(ws.WSAGetLastError()))
             if so_err != 0:
                 return os.from_win32_error(int(so_err))
-        held.sock = -1
+        held.release()
         return as[int] s
     #else meta.system() == .macos or meta.system() == .linux:
         fd := new_socket(a.family)!
         -- Held by a `Conn` while the fiber waits: a canceled fiber runs only destructors, which close it.
-        held := Conn{sock: int(fd)}
+        held := new_conn(int(fd))
         flags := lc.fcntl(fd, lc.F_GETFL, lc.c_int(0))
         _ = lc.fcntl(fd, lc.F_SETFL, flags || as[lc.c_int] lc.O_NONBLOCK)
         if lc.connect(fd, as *a.bytes[0], lc.socklen_t(a.bytes.len())) != 0:
@@ -1110,7 +1168,7 @@ const AF_INET = 2
                 return os.last_error()
             if so_err != 0:
                 return os.from_errno(int(so_err))
-        held.sock = -1
+        held.release()
         return int(fd)
     #else:
         return error.Unsupported

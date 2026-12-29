@@ -40,9 +40,10 @@ const VMC = extern struct {
     vtables: ?[*]vmc.VTable,
 };
 
-/// Cleanups that hosts registered with `cl_vm_add_cleanup` or `cl_thread_add_cleanup`. They all run when the main
-/// thread's heap is swept (a panic or an interrupt of the eval) and when the VM is deinited. The cleanups of a spawned
-/// thread (`owner`) also run when that thread panics, since its values went away with its heap (N-59). When the thread
+/// Cleanups that hosts registered with `cl_vm_add_cleanup` or `cl_thread_add_cleanup`. They run when the
+/// main thread's heap is swept (a panic or an interrupt of the eval) and when the VM is deinited. The cleanups of a
+/// spawned thread (`owner`) run when that thread panics, since its values went away with its heap (N-59). A result that
+/// was not awaited is destructed first (`Pool.dropUnclaimedResults`), which removes the cleanups of its values. When the thread
 /// is freed, the VM takes over the cleanups that are left. A host function on any thread of the VM may add or remove a
 /// cleanup.
 /// Kept in `VM.data` ("cleanups"), because a field of `VM` would move `VM.c`, whose offset `vm.h` mirrors.
@@ -265,13 +266,14 @@ pub const VM = struct {
         self.stopSpawnedThreads();
         // The scopes of the main thread let go of their threads now: their queues are freed after the states.
         cy.fiber_wait.releaseAllScopeThreads(self.main_thread);
+        // A done thread keeps its result until its future is awaited or destructed. Free the threads whose future was
+        // neither, while their drop functions still exist. The `@deinit` of a `File` or a `Conn` in a result removes its
+        // cleanup, so this comes before the cleanups: a handle that a cleanup closed first would be closed twice.
+        if (comptime build_config.threads) {
+            self.worker_pool.dropUnclaimedResults();
+        }
         // Before the sweep below frees the values that the cleanups stand in for.
         self.runCleanups();
-        // A done thread keeps its result until its future is awaited or destructed. Free the threads whose future was
-        // neither, while their drop functions still exist.
-        if (comptime build_config.threads) {
-            self.worker_pool.dropUnclaimedResults(self.shared_states.items);
-        }
 
         // The REPL result shares its heap objects with an abandoned main local, so it is released before the
         // sweep below frees them.
@@ -557,15 +559,14 @@ pub const VM = struct {
         const cleanups = self.getData(*Cleanups, "cleanups");
         cleanups.lock();
         defer cleanups.unlock();
-        // From the newest: a file is usually closed before the ones opened earlier.
-        var i = cleanups.list.items.len;
-        while (i > 0) {
-            i -= 1;
-            if (cleanups.list.items[i].id == id) {
-                _ = cleanups.list.orderedRemove(i);
-                return;
+        // The ids only grow and the list keeps its order. A server can hold thousands of sockets.
+        const items = cleanups.list.items;
+        const i = std.sort.lowerBound(Cleanups.Cleanup, items, id, struct {
+            fn order(want: u64, item: Cleanups.Cleanup) std.math.Order {
+                return std.math.order(want, item.id);
             }
-        }
+        }.order);
+        if (i < items.len and items[i].id == id) _ = cleanups.list.orderedRemove(i);
     }
 
     /// Runs the registered cleanups, newest first, and forgets them. A cleanup may add or remove others.
@@ -582,7 +583,9 @@ pub const VM = struct {
 
     /// Runs the cleanups that `owner` registered, newest first, and forgets them: its heap was swept.
     /// The others stay. A cleanup may add or remove others.
+    /// For the main thread it also runs those of the VM (no owner), after `dropUnclaimedResults`.
     pub fn runThreadCleanups(self: *VM, owner: *cy.Thread) void {
+        const is_main = owner == self.main_thread;
         // A thread freed after the VM let go of its cleanups (its deinit) has none left: they ran before.
         const cleanups: *Cleanups = @ptrCast(@alignCast(self.data.get("cleanups") orelse return));
         while (true) {
@@ -591,7 +594,8 @@ pub const VM = struct {
             var i = cleanups.list.items.len;
             while (i > 0) {
                 i -= 1;
-                if (cleanups.list.items[i].owner == owner) {
+                const c_owner = cleanups.list.items[i].owner;
+                if (c_owner == owner or (is_main and c_owner == null)) {
                     found = cleanups.list.orderedRemove(i);
                     break;
                 }
@@ -745,8 +749,9 @@ pub const VM = struct {
         t.compact_trace.clearAndFree(t.alloc);
 
         _ = try cy.thread.freeHeapPages(t);
+        if (comptime build_config.threads) self.worker_pool.dropUnclaimedResults();
         // The values that the host cleanups stand in for are gone without their `@deinit`.
-        self.runCleanups();
+        self.runThreadCleanups(t);
         t.heap.releaseFreePages();
         self.dropMainResult(false);
         self.endGlobals();

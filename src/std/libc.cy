@@ -285,6 +285,9 @@ fn poll(fds Ptr[pollfd], n nfds_t, timeout c_int) -> c_int
 #[extern]
 fn inet_ntop(af c_int, src Ptr[void], dst Ptr[byte], size socklen_t) -> Ptr[byte]
 
+#[extern]
+fn if_indextoname(index r32, name Ptr[byte]) -> Ptr[byte]
+
 const SEEK_SET = c_int(0)
 const SEEK_CUR = c_int(1)
 const SEEK_END = c_int(2)

@@ -803,7 +803,7 @@ exec_auto → handleExecResult (src/thread.zig:903) → handleInterrupt (:914)
        ├ recordPanicTrace → allocContextTrace   unwindStack + allocStackTraceCapped. fiber면 resume 지점으로 이어 걷는다
        ├ exitFibers                               root 스택으로 돌아간다
        ├ freeHeapPages (src/thread.zig:312)        힙의 모든 살아 있는 객체를 destroyObject(obj, fatal=true)
-       ├ main이면 VM.runCleanups() (src/vm.zig:567)        cl_vm_add_cleanup으로 등록한 호스트 정리
+       ├ main이면 dropUnclaimedResults · runThreadCleanups(main)      cl_vm_add_cleanup으로 등록한 호스트 정리
        │  spawn 스레드면 VM.runThreadCleanups(t) (:580)    그 스레드가 등록한 것만(0.5.13, N-59)
        └ heap.releaseFreePages()                   한도까지 자란 힙을 돌려준다
 ```

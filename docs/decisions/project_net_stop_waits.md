@@ -52,9 +52,8 @@ program ends are stopped."와 어긋났다. 재현은 `spawn twait(l)`(안에서
   - 사용자 FFI
   - `Threaded`에 태스크를 못 띄웠을 때의 `http`
 - 대가가 있다. 기다리는 스레드가 100 ms마다 깬다. 멈추기까지 최대 약 100 ms가 걸린다.
-- 남은 것이 있다. 멈춘 스레드는 `@deinit` 없이 힙을 버려 소켓을 닫지 않는다. CLI에서는 프로세스 끝이 닫는다. 임베딩
-  호스트가 `cl_vm_interrupt` 뒤 같은 VM으로 다시 돌리면 fd가 새고, 리스너 포트가 묶여 `AddressInUse`가 날 수 있다.
-  `os`의 파일처럼 cleanup을 등록하면 풀린다.
+- 멈춘 스레드는 `@deinit` 없이 힙을 버려 소켓을 닫지 않았다. 2026-12-29에 `os`의 파일처럼 cleanup을 등록해 풀었다(N-257,
+  `os._socket_guard`).
 
 ## 곁에 풀린 것
 

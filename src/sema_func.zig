@@ -1214,8 +1214,12 @@ fn matchFuncSymAll(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Ar
     var best_match_err = FuncMatchError.init(undefined, 0, undefined);
     var best_span = false;
 
-    if (!req_value and func_sym.numFuncs > 1) {
-        try checkAmbiguousCall(c, func_sym, pre_args, end_args, nargs, node);
+    if (func_sym.numFuncs > 1) {
+        if (req_value) {
+            try checkAmbiguousCtCall(c, func_sym, pre_args, end_args, node);
+        } else {
+            try checkAmbiguousCall(c, func_sym, pre_args, end_args, nargs, node);
+        }
     }
 
     // First pass: a candidate whose parameter types match the arguments without implicit conversions wins,
@@ -1484,6 +1488,27 @@ fn isProbeSafeArg(node: *ast.Node) bool {
     };
 }
 
+/// `isProbeSafeArg` without a call anywhere, for `checkAmbiguousCtCall`.
+fn isCtProbeSafeArg(node: *ast.Node) bool {
+    return switch (node.type()) {
+        .group => isCtProbeSafeArg(node.cast(.group).child),
+        .if_expr => {
+            const if_expr = node.cast(.if_expr);
+            return isCtProbeSafeCond(if_expr.cond) and isCtProbeSafeArg(if_expr.body) and isCtProbeSafeArg(if_expr.else_expr);
+        },
+        else => isProbeSafeArg(node),
+    };
+}
+
+fn isCtProbeSafeCond(node: *ast.Node) bool {
+    return switch (node.type()) {
+        .group => isCtProbeSafeCond(node.cast(.group).child),
+        .unary_expr => isCtProbeSafeCond(node.cast(.unary_expr).child),
+        .binExpr => isCtProbeSafeCond(node.cast(.binExpr).left) and isCtProbeSafeCond(node.cast(.binExpr).right),
+        else => isCtProbeSafeArg(node),
+    };
+}
+
 /// The condition of an `if` expression argument that `isProbeSafeArg` takes. It does not depend on the parameter, so
 /// a comparison or a call of names and literals (`n > 0`, `!c`, `ok(n)`) is analyzed once per candidate like the
 /// matching of the call does (N-244).
@@ -1544,6 +1569,70 @@ fn checkAmbiguousCall(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const
         try checkAmbiguousCallArgs(c, func_sym, pre_args, end_args, nargs, node);
     }
     try c.ambiguity_checked.put(c.alloc, key, {});
+}
+
+/// `checkAmbiguousCall` for a compile-time call (N-272). Each candidate is matched with `matchFuncSigCt` and the
+/// arguments that it evaluated are dropped, without calling it.
+/// The candidates are resolved in order as the exact pass of the call does (`matchFuncSymAll`). After one matches
+/// exactly, a candidate that is not resolved yet is left out. Its signature can name the constant being evaluated
+/// (`const N = f('x')` with `fn f(a ?[N]int)` after `fn f(a str)`).
+fn checkAmbiguousCtCall(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Argument, end_args: []const *ast.Node,
+    node: *ast.Node) !void {
+    // Matching a candidate evaluates the arguments. A call could change a local of the compile-time function that
+    // makes the call (`h(bump(&&n))`), so an argument with a call is not evaluated here, and the call is not checked.
+    for (pre_args) |arg| {
+        if (arg.type != .standard or isCtProbeSafeArg(arg.node)) continue;
+        return;
+    }
+    for (end_args) |arg| {
+        if (isCtProbeSafeArg(arg)) continue;
+        return;
+    }
+    const key = AmbiguityKey{ .node = node, .body = bodyId(c), .ct_block_gen = c.ct_block_gen, .resolve_ctx = resolveCtxId(c) };
+    if (c.ambiguity_checked.contains(key)) return;
+    try c.ambiguity_checked.put(c.alloc, key, {});
+
+    const saved_exact = c.ct_exact_pass;
+    defer c.ct_exact_pass = saved_exact;
+    const saved_steps = c.compiler.ct_eval_steps;
+    defer c.compiler.ct_eval_steps = saved_steps;
+    var matched: [8]*cy.Func = undefined;
+    var num_matched: usize = 0;
+    for ([_]bool{ true, false }) |exact| {
+        c.ct_exact_pass = exact;
+        var next: ?*cy.Func = func_sym.first;
+        while (next) |func| : (next = func.next) {
+            if (num_matched == matched.len) break;
+            if (!func.isResolved()) {
+                if (num_matched > 0) continue;
+                try sema_resolve.ensure_resolved_func(c, func, true, node);
+            }
+            // As at run time, a template candidate would make an instance, so the call is not checked.
+            if (func.type == .generic) return;
+            const report_start = c.compiler.reports.items.len;
+            var match_err: FuncMatchError = undefined;
+            // Like the exact pass of the call, a candidate's evaluation of the arguments does not count.
+            defer c.compiler.ct_eval_steps = saved_steps;
+            const res = matchFuncSigCt(c, func.sig, pre_args, end_args, .{ .req_value = true }, &match_err, node) catch |err| {
+                if (err != error.CompileError or c.compiler.ct_limit_reached) return err;
+                for (c.compiler.reports.items[report_start..]) |*report| {
+                    report.deinit(c.alloc);
+                }
+                c.compiler.reports.items.len = report_start;
+                continue;
+            } orelse continue;
+            // The arguments are not passed to a call: each is dropped, as on a mismatch (`matchFuncSigCt`).
+            for (c.valueStack.items[res.arg_start..], c.typeStack.items[res.argt_start..]) |arg, arg_t| {
+                c.heap.destructValue2(arg_t, arg);
+            }
+            c.valueStack.items.len = res.arg_start;
+            c.typeStack.items.len = res.argt_start;
+            matched[num_matched] = func;
+            num_matched += 1;
+        }
+        if (num_matched > 0) break;
+    }
+    try reportIfAmbiguous(c, func_sym, matched[0..num_matched], pre_args, end_args, pre_args, end_args, node);
 }
 
 pub const AmbiguityKey = struct {
@@ -1643,6 +1732,14 @@ fn checkAmbiguousArgs(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, probe_pre: []cons
         }
         if (num_matched > 0) break;
     }
+    return reportIfAmbiguous(c, func_sym, matched[0..num_matched], probe_pre, probe_end, pre_args, end_args, node);
+}
+
+/// Reports the call when the candidates that it matched (`matched`, in declaration order) leave the choice to the
+/// declaration order.
+fn reportIfAmbiguous(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, matched: []*cy.Func, probe_pre: []const Argument,
+    probe_end: []const *ast.Node, pre_args: []const Argument, end_args: []const *ast.Node, node: *ast.Node) !void {
+    const num_matched = matched.len;
     if (num_matched < 2) return;
     // The call picks the first of the earliest round (`matchFuncSymAll`).
     if (hasLiteralRounds(probe_pre, probe_end) and plainRtOverloads(func_sym)) {

@@ -1135,6 +1135,21 @@ pub fn reserveGlobal(c: *cy.Chunk, decl: *ast.GlobalDecl) !?*Sym {
     }
 }
 
+/// Evaluates the value of `const K fn(int) -> int = h`: the function itself, not a pointer to it, as for `const K = h`.
+fn evalFuncConst(c: *cy.Chunk, node: *ast.Node, target_t: *cy.Type) !cy.TypeValue {
+    const res = try cte.evalTarget(c, node, target_t);
+    if (res.type.kind() == .func_sym and res.type.cast(.func_sym).sig == target_t.cast(.func_ptr).sig) return res;
+    defer c.heap.destructValue(res);
+    if (res.type.kind() == .func_sym and res.type.cast(.func_sym).sig.extern_) {
+        return c.reportErrorFmt("An `#[extern]` function does not fit the type of this constant. Leave the type out: `const Name = {}`.", &.{v(c.nodeString(node))}, node);
+    }
+    const exp_name = try c.sema.allocTypeName(target_t);
+    defer c.alloc.free(exp_name);
+    const act_name = try c.sema.allocTypeName(res.type);
+    defer c.alloc.free(act_name);
+    return c.reportErrorFmt("Expected type `{}`, found `{}`.", &.{v(exp_name), v(act_name)}, node);
+}
+
 pub fn resolveConst(c: *cy.Chunk, sym: *cy.sym.Const) !void {
     if (sym.isResolved()) {
         return;
@@ -1153,8 +1168,9 @@ pub fn resolveConst(c: *cy.Chunk, sym: *cy.sym.Const) !void {
         type_ = try cte.eval_type2(c, true, type_n);
         // `isConstEligible` reads whether the type is managed: `const T type = int` panicked in a Debug build (N-280).
         try sema_type.ensure_resolved_type(c, type_, @ptrCast(type_n));
+        const is_func = type_.kind() == .func_ptr and !type_.cast(.func_ptr).sig.extern_;
         // Only allow types that can be expanded at compile-time. `ct_expand.value`
-        if (!type_.isConstEligible()) {
+        if (!is_func and !type_.isConstEligible()) {
             if (type_.isInstanceOf(c.sema.slice_tmpl) and type_n.type() == .slice_type) {
                 try cte.reportSliceConstType(c, type_n.cast(.slice_type), node.right.?);
             }
@@ -1178,18 +1194,33 @@ pub fn resolveConst(c: *cy.Chunk, sym: *cy.sym.Const) !void {
             defer c.alloc.free(name);
             return c.reportErrorFmt("A constant cannot have the type `{}`.", &.{v(name)}, if (node.type != null) @ptrCast(node.type.?) else node.right.?);
         }
-        res = try cte.evalCheck(c, node.right.?, type_);
+        if (is_func) {
+            res = try evalFuncConst(c, node.right.?, type_);
+            type_ = res.type;
+        } else {
+            res = try cte.evalCheck(c, node.right.?, type_);
+        }
     } else {
         res = try cte.eval(c, node.right.?);
         type_ = res.type;
+        if (type_.id() == bt.Void) {
+            return sema_local.reportNoValue(c, node.name.as_name(), node.right.?);
+        }
     }
     errdefer c.heap.destructValue(res);
+    if (type_.kind() == .func_sym) {
+        const func = res.value.asPtr(*cy.Func);
+        if (!cy.sema_call.isFuncValue(func)) {
+            return c.reportErrorFmt("The function `{}` cannot be used as a value.", &.{v(func.name())}, node.right.?);
+        }
+    }
 
     sym.type = type_;
     sym.value = res.value;
 
-    // Compile-time exclusive types do not have cached IR.
-    if (type_.id() == bt.EvalStr) {
+    // Compile-time exclusive types do not have cached IR. The code of a function value is made where it is used, since
+    // the body of the function may not have been checked yet.
+    if (type_.id() == bt.EvalStr or type_.kind() == .func_sym) {
         sym.ir = null;
     } else {
         sym.ir = (try ct_inline.value(c, res, null, node.right.?)).ir;

@@ -64,9 +64,9 @@ f := run(|_|):
     return flaky(5)
 t.eq(f!, 50)
 
--- Without a value, `void`.
+-- Without a value, `void`. A name takes it only with the type written out (N-295).
 log := ^ArrayStore[str]{}
-g := run(|_|):
+var g void = run(|_|):
     log << 'ran'
 t.eq(type.name(type.of(g)), 'void')
 t.eq(log.len(), 1)

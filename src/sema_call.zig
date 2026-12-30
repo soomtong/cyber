@@ -261,6 +261,18 @@ pub fn callSym(c: *cy.Chunk, sym: *Sym, sym_node: *ast.Node, args: []*ast.Node, 
             payload = try sema_move.semaOwn(c, payload, args[0]);
             return sema_init.semaInitCunionCase(c, case.type, case.idx, payload, node);
         },
+        .const_ => {
+            // `const K = h`: `K(1)` is `h(1)`.
+            const const_ = sym.cast(.const_);
+            const src_chunk = c.compiler.chunks.items[const_.head.declNode().src()];
+            try cy.sema_resolve.resolveConst(src_chunk, const_);
+            if (const_.type.kind() == .func_sym) {
+                const func = const_.value.asPtr(*cy.Func);
+                const res = try sema_func.matchFunc(c, func, &.{}, args, req_value, node);
+                if (res.kind == .ct) return res.data.ct;
+                return c.semaCallFuncResult(.{ .func = res.func, .kind = res.kind, .data = res.data }, node);
+            }
+        },
         .choice_case => {
             const case = sym.cast(.choice_case);
             if (case.payload_t == c.sema.void_t) {
@@ -285,17 +297,21 @@ pub fn callSym(c: *cy.Chunk, sym: *Sym, sym_node: *ast.Node, args: []*ast.Node, 
     return c.reportErrorFmt("A symbol of this kind cannot be called: `{}`.", &.{v(sym.type)}, sym_node);
 }
 
+/// Whether `func` can be a value. The others have no runtime function to point to.
+pub fn isFuncValue(func: *cy.Func) bool {
+    return switch (func.type) {
+        .generic, .host_const_eval, .host_builtin, .reserved, .trait, .vm_extern_variant => false,
+        else => true,
+    };
+}
+
 pub fn sema_func_sym(c: *cy.Chunk, func: *cy.Func, prefer_ct_sym: bool, opt_target: ?*cy.Type, node: *ast.Node) !sema.ExprResult {
     const ptr_t = try cy.sema.getFuncPtrType(c, func.sig);
     if (prefer_ct_sym) {
         return sema.ExprResult.initCustom(undefined, .func, ptr_t, .{ .func = func });
     }
-    switch (func.type) {
-        .generic, .host_const_eval, .host_builtin, .reserved, .trait, .vm_extern_variant => {
-            // These have no runtime function to point to.
-            return c.reportErrorFmt("The function `{}` cannot be used as a value.", &.{v(func.name())}, node);
-        },
-        else => {},
+    if (!isFuncValue(func)) {
+        return c.reportErrorFmt("The function `{}` cannot be used as a value.", &.{v(func.name())}, node);
     }
     // A function value is code like a call: a body that failed has no IR to point to.
     try checkCallee(c, func, node);
@@ -1352,7 +1368,9 @@ const PlacePads = struct {
 
 pub fn semaCallFuncResult(c: *cy.Chunk, res: sema_func.FuncResult, node: *ast.Node) !sema.ExprResult {
     // try referenceSym(c, @ptrCast(matcher.sym), node);
-    const out = try sema_call_ir(c, res.func, res.data.rt.args[0..res.data.rt.nargs], node);
+    var out = try sema_call_ir(c, res.func, res.data.rt.args[0..res.data.rt.nargs], node);
+    // A returned borrow points into the `scope` argument, as for a call by name (`matchFuncSym2`).
+    out.data.value.parent_local = res.data.rt.ret_parent_scope_local;
     return cy.sema_alias.endCallMarks(c, out, node);
 }
 

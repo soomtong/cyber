@@ -112,6 +112,12 @@ pub fn localDecl(c: *cy.Chunk, node: *ast.VarDecl) !void {
         try cte.evalCheck(c, node.right, try cte.eval_type2(c, false, type_spec))
     else
         try cte.eval(c, node.right);
+    if (node.typeSpec == null and init.type.id() == bt.Void) {
+        const ctx = sema_resolve.getResolveContext(c);
+        if (ctx.type != .func or cy.compiler.ownerInstance(ctx.data.func) == null) {
+            return sema_local.reportNoValue(c, name, node.right);
+        }
+    }
     try localDecl2(c, name, init.type, init.value, @ptrCast(node));
 }
 

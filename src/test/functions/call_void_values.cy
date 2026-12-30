@@ -10,7 +10,7 @@ fn tick() -> void:
     Count += 1
 
 fn ticks(n int) -> int:
-    v := tick()
+    var v void = tick()
     var w void = tick()
     w = tick()
     _ = v
@@ -24,6 +24,11 @@ fn read(p Ptr[%T]) -> T:
     Count += 100
     return p.*
 
+-- `y := x` is allowed where the type is a type argument (N-295).
+fn keep_named(x %T) -> T:
+    y := x
+    return y
+
 fn opt(x %T) -> ?T:
     return x
 
@@ -31,9 +36,9 @@ fn res(x %T) -> !T:
     return x
 
 fn generic_void() -> int:
-    v := keep(tick())
+    var v void = keep(tick())
     keep(v)
-    u := read(as[Ptr[void]] 8)
+    var u void = read(as[Ptr[void]] 8)
     _ = u
     o := opt(tick())
     if o != none:
@@ -56,4 +61,9 @@ Count = 0
 test.eq(generic_void(), 1123)
 Count = 0
 test.eq(ret_void(), 1)
+Count = 0
+keep_named(tick())
+_ = tick()
+test.eq(2, Count)
+test.eq(3, keep_named(3))
 --cytest: pass

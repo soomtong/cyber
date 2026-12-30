@@ -456,6 +456,8 @@ fn test_functions(run: *Runner) void {
     run.case("functions/call_vector_values.cy");
     run.case("functions/call_globals.cy");
     run.case("functions/call_void_values.cy");
+    run.case("vars/no_value_error.cy");
+    run.case("vars/const_no_value_error.cy");
     run.case("functions/call_empty_values.cy");
     run.case("functions/call_never_assign.cy");
     run.case("functions/call_never_operands.cy");
@@ -519,6 +521,8 @@ fn test_functions(run: *Runner) void {
     run.case("functions/static.cy");
     run.case("functions/struct_funcs.cy");
     run.case("functions/template_functions.cy");
+    run.case("functions/func_const.cy");
+    run.case("functions/func_const_type_error.cy");
     run.case("functions/func_name_own_ret_type_error.cy");
     run.case("functions/func_named_like_type.cy");
     run.case("functions/func_as_param_type_error.cy");
@@ -1237,6 +1241,9 @@ fn test_memory(run: *Runner) void {
     run.case("memory/span_assign_managed_error.cy");
     run.case("memory/const_span.cy");
     run.case("memory/const_span_write_error.cy");
+    run.case("memory/func_template_ret_borrow.cy");
+    run.case("memory/func_template_ret_borrow_error.cy");
+    run.case("memory/func_const_ret_borrow_error.cy");
     run.case("memory/span_lit_elem_temp.cy");
     run.case("memory/span_lit_field_temp_error.cy");
     run.case("memory/span_lit_scope_ret_temp_error.cy");

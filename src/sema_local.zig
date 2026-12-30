@@ -342,6 +342,27 @@ pub fn declareLocal(c: *cy.Chunk, ident: *ast.Node, declType: *cy.Type, hasInit:
     return declareLocalName(c, name, declType, false, hasInit, ident);
 }
 
+/// Reports `k := v(1)` and `const K = v(1)` for a function `v` without a result: the name would hold nothing (N-295).
+/// A `void` that is written out (`var k void = v(1)`, `k := _`) is kept, and so is `r := f(x)` in an instance of a template, where
+/// the type of the result can be a type argument.
+pub fn reportNoValue(c: *cy.Chunk, name: []const u8, right: *ast.Node) anyerror {
+    return c.reportErrorFmt("The expression has no value, so `{}` cannot be declared with it. Write the expression as a statement of its own.", &.{v(name)}, right);
+}
+
+/// Whether the body that is checked belongs to an instance of a template. A lambda belongs to the function around it.
+fn inTemplateInstance(c: *cy.Chunk) bool {
+    var i = c.semaProcs.items.len;
+    while (i > 0) {
+        i -= 1;
+        const proc = c.semaProcs.items[i];
+        if (proc.func) |func| {
+            if (cy.compiler.ownerInstance(func) != null) return true;
+        }
+        if (proc.isStaticFuncBlock) return false;
+    }
+    return false;
+}
+
 pub fn localDecl(c: *cy.Chunk, node: *ast.VarDecl) !void {
     var var_t: *cy.Type = c.sema.void_t;
     var has_target_type = true;
@@ -392,6 +413,10 @@ pub fn localDecl(c: *cy.Chunk, node: *ast.VarDecl) !void {
         try sema_call.checkDroppedSliceResult(c, right.type, node.right);
     }
     try sema_call.checkSliceInPlaceResult(c, right.type, node.right, null, true);
+    if (!has_target_type and node.name.type() != .void_lit and node.right.type() != .void_lit and !inTemplateInstance(c)) {
+        const right_t = if (right.resType == .ct_value) right.data.ct_value.type else right.type;
+        if (right_t.id() == bt.Void) return reportNoValue(c, name, node.right);
+    }
 
     // A field read out of a temporary (`H{c: {1, 2}}.c`) is checked like the temporary itself. `_` ends with the
     // statement, so it can hold a borrow of a temporary.

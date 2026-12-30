@@ -8,6 +8,7 @@ local-variables#3	CompileError: Undeclared variable `pt`.
 var-declaration#1	CompileError: Expected type `float`, found `str`.
 var-declaration#2	CompileError: Undeclared variable `color`.
 var-declaration#3	CompileError: Undeclared variable `verbose`.
+variable-scopes#2	CompileError: The expression has no value, so `x` cannot be declared with it. Write the expression as a statement of its own.
 global-variables#3	CompileError: The initializer of `b` accesses the global `a`. `a` is initialized after `b`.
 global-variables#4	CompileError: Undeclared variable `load_a`.
 global-variables#5	CompileError: The initializer of `a` can reach `load_a`, which accesses the global `b`. `b` is initialized after `a`.
@@ -15,9 +16,9 @@ global-variables#6	CompileError: The initializer of `a` accesses the global `b`.
 constants#3	CompileError: Cannot assign to a part of the constant `Fields`, which is copied at each use. Declare it with `global` to change it.
 constants#6	CompileError: Undeclared variable `host`.
 constants#7	CompileError: Undeclared variable `Fields`.
-constants#8	CompileError: A slice cannot be a constant, because its copies share one buffer. Use a fixed array `[2]str`, or `global` for a value that changes.
-constants#9	CompileError: Undeclared variable `Words`.
-constants#11	CompileError: A path through this function ends without a `return`. Return a value on every path.
+constants#9	CompileError: A slice cannot be a constant, because its copies share one buffer. Use a fixed array `[2]str`, or `global` for a value that changes.
+constants#10	CompileError: Undeclared variable `Words`.
+constants#12	CompileError: A path through this function ends without a `return`. Return a value on every path.
 arithmetic-operators#1	CompileError: A value of the type `int` is not used. Write `_ = 1 + 2` to drop it.
 arithmetic-operators#3	CompileError: Undeclared variable `i`.
 arithmetic-operators#4	CompileError: A value of the type `byte` is not used. Write `_ = n + 2 * 8` to drop it.
@@ -138,7 +139,7 @@ function-union-types#1	CompileError: A value of the type `int` is not used. Writ
 function-calls#1	CompileError: Undeclared variable `dist`.
 function-calls#2	CompileError: A call cannot have named arguments.
 function-templates#2	CompileError: Undeclared variable `add`.
-function-templates#3	CompileError: Undeclared variable `add`.
+function-templates#4	CompileError: Undeclared variable `add`.
 generic-functions#2	CompileError: Undeclared variable `add`.
 infer-parameter#4	CompileError: Cannot find the symbol `Node`.
 infer-parameter#7	CompileError: Cannot infer the template parameter `T` from the lambda for `f`. The arguments before the lambda must give the type of the lambda parameter `x`. Declare the types of the lambda (`fn(x T) -> U: ...`), or declare `%T type` as its own parameter and pass the type in the call.

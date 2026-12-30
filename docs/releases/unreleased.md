@@ -58,8 +58,18 @@
 - `use` 문의 잘못된 첫 토큰 문구가 'Expected a name, `{` or `*` after `use`.'로 바뀌었다. `from ... import` 안내 문구도
   새 문법을 알려 준다.
 
+- 깨지는 변경: 반환값이 없는 함수의 결과로 이름을 선언하면 컴파일 오류다(N-295). `k := log(1)`과 `const K = log(1)`은 'The
+  expression has no value, so `k` cannot be declared with it. Write the expression as a statement of its own.'다. 전에는
+  `void`가 담겼다. 고치는 방법: 호출만 문장으로 쓴다. 타입을 적은 `var k void = log(1)`, `_ = log(1)`, 지역 변수의 `k := _`은 된다.
+  템플릿 안에서 결과 타입이 타입 인자 때문에 `void`인 `y := f(x)`도 된다.
+- 상수에 함수를 담을 수 있다(N-294): `const K = h`, `const K = id[int]`, `const K = P.new`, `const K fn(int) -> int = h`.
+  `K(1)`은 `h(1)`과 같고 컴파일 시간에도 부를 수 있다. 상수 구조체의 필드나 배열의 원소로는 아직 안 된다.
+
 ## 수정
 
+- 타입 인자를 준 함수 템플릿이 돌려준 빌림도 검사한다(N-297). `r := first[int](&p)` 뒤에 `p.xs`를 바꾸면 이름으로 부를 때처럼
+  'This needs exclusive access to `p`, but another borrow of it is alive.'다. 전에는 통과해서 해제된 메모리를 읽었다. 그런 호출의
+  결과를 `scope` 빌림으로 돌려주는 맞는 함수는 'Cannot tell which value the returned borrow points into.'로 거부됐고, 이제 된다.
 - 세션(REPL)에서 실패한 입력의 `use` 별칭이 다음 입력에 남지 않는다(N-289). 전에는 그 이름을 읽으면 'switch on corrupt
   value' panic이나 'Internal error'가 났다.
 - 타입 인자를 준 함수 템플릿을 컴파일 시간에 부를 수 있다(N-293): `const K = id[int](1)`, 배열 길이 `[id[int](3)]int`. 전에는

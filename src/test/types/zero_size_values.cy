@@ -30,7 +30,7 @@ fn boxes() -> int:
 -- A closure that captures a value with no size: the capture is a box of it.
 fn captures() -> int:
     z := [0]int{}
-    v := note()
+    var v void = note()
     g := fn() -> int:
         _ = v
         return z.len() + 2

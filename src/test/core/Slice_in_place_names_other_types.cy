@@ -20,7 +20,7 @@ t.eq(0, m.size())
 
 var b Buf = Buf{n: 1}
 _ = b.clear()
-x := b.clear()
+var x void = b.clear()
 _ = x
 t.eq(0, b.n)
 

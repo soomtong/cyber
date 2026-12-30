@@ -278,6 +278,16 @@ fn foo():
     --> 234
 ```
 
+A call of a function that returns nothing has no value to keep, so declaring a variable or a constant with it is a compile error. Write the call as a statement:
+```cy
+fn log(msg str):
+    print(msg)
+
+x := log('hi')
+--> error: The expression has no value, so `x` cannot be declared with it. Write the expression as a statement of its own.
+```
+A `void` that is written out is allowed (`var x void = log('hi')`), and so is `_ = log('hi')`. Inside a template, `x := f(a)` is also allowed when the result type turns out to be `void` for the type arguments.
+
 ### `global` variables.
 Global variables live until the end of the program and can be accessed from any context (unless they have a private modifier). Globals are considered *unsafe*.
 
@@ -419,6 +429,25 @@ A method that changes its receiver (`fn (&&T)`) and an exclusive borrow `&&C` wo
 ```cy
 Fields[0].rename('x')  --> error: Cannot exclusively borrow a part of the constant `Fields`, which is copied at each use. Declare it with `global` to change it.
 ```
+
+A constant can name a function, also an expanded template or a function of a type. It can be called at compile time too, and it is the function itself where a function value is expected. A type `fn(...) -> R` picks one of several overloads:
+```cy
+fn double(n int) -> int:
+    return n * 2
+
+fn same[T Any](a T) -> T:
+    return a
+
+const Twice = double
+const SameInt = same[int]
+const Typed fn(int) -> int = double
+
+print(Twice(4))         --> 8
+const Ten = Twice(5)
+print(SameInt(Ten))     --> 10
+print(Typed(3))         --> 6
+```
+A function cannot be a field or an element of a constant yet: `const Ops = [2]fn(int) -> int{double, double}` is the error 'Expected type `fn(int) -> int`, found `funcsym(int) -> int`.' Use `global` there. A constant cannot have the type `Func[fn(int) -> int]` or `?fn(int) -> int` either.
 
 A slice cannot be a constant. Its copies share one buffer until it grows, so a change through one copy would show in the others. The error suggests the fixed array of the same length, and the language server offers that edit. Use `global` for a list that changes:
 ```cy

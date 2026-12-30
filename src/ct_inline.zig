@@ -149,6 +149,10 @@ pub fn value(c: *cy.Chunk, val_: cy.TypeValue, target_opt: ?*cy.Type, node: *ast
                 .enum_t => {
                     return c.semaConst(val.value.val, val.type, node);
                 },
+                .func_sym => {
+                    // `const K = h`: the same as the name of the function.
+                    return cy.sema_call.sema_func_sym(c, val.value.asPtr(*cy.Func), false, target_opt, node);
+                },
                 .option => {
                     // A constant used where an option is expected (`var d ?Duration = Timeout`, a `?Duration`
                     // field): `none`, or the payload expanded and wrapped.

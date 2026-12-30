@@ -2458,9 +2458,7 @@ test "Source that stops in the middle is a compile error, not a crash." {
     // A constant that names a function, as `const z = h` on the way to `const z = h()`. The signature of the
     // function used to be read before it was resolved.
     C.vm_reset(vm);
-    try zt.eq(C.ErrorCompile, C.vm_validate(vm, "fn h() -> int:\n    return 4\nconst z = h\n"));
-    try zt.expect(C.vm_compile_error(vm, &err));
-    try zt.expect(std.mem.startsWith(u8, C.from_bytes(err.msg), "A compile-time value of the type "));
+    try zt.eq(C.Success, C.vm_validate(vm, "fn h() -> int:\n    return 4\nconst z = h\n"));
 
     // A lambda that returns a borrow has no signature while its return type is inferred, and the check of the
     // returned borrow used to read the signature. A lambda cannot return a borrow, so it is a compile error once

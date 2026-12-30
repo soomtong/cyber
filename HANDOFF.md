@@ -54,13 +54,29 @@ Homebrew `soomtong/tap/cyber`). 기록은
 - 언어 서버 보강(2026-12-30, 이 Windows PC): Windows 편집기 확인, 타입 정의 · 구현 · 선택 넓히기 · 모듈 링크 · 범위 토큰,
   증분 동기화 · 취소 · 파일 감시, Windows의 검사 대기, VS Code 확장 0.2.0. 설계 문서 21절과 `unreleased.md` '언어 서버' 절에
   있다. destructure import(`use { a, b } from 'mod'`)도 확인했다: 경로 링크(여러 줄)와 중괄호 안 완성을 더했고 나머지는
-  맞았다. 이름을 찾지 못한 `use`(`use q = os.nope`, 중괄호의 항목)는 복구하는 선언이 되어 본문 검사를 막지 않는다
-  (설계 문서 21절 '한계'와 '고침'). cyber.nvim에 새 메서드가 필요한
+  맞았다. 이름을 찾지 못한 `use`(`use q = os.nope`, 중괄호의 항목)와 실패한 함수 시그니처 · 상수는 본문 검사를 막지
+  않는다(설계 문서 21절 '실패한 함수와 상수를 빼고 본문 검사'). 타입 · 전역 · hook의 실패는 여전히 막는다. cyber.nvim에 새 메서드가 필요한
   설정은 없다(기본 LSP 키로 동작). `task`와 Python이 이 PC에 없어 `zig build <step> -Doptimize=Debug`로 돌렸다.
 - tars-agent는 0.5.18(`f176b1e`), cyber.nvim은 `min_lsp_version` 0.5.17(`e5e2b77`)이다. 0.5.18에는 새 문법과 언어 서버
   기능이 없어 cyber.nvim에 옮길 것이 없다.
 
 ## 다음 할 일
+
+### 이어서 할 일: cyber-lsp 본문 검사 (Windows PC, 2026-12-31 중단)
+
+- 상태: '실패한 함수 시그니처 · 상수를 빼고 본문 검사' 구현 · 시험 · 문서 · 리뷰 반영까지 끝났고 커밋 전이다.
+  작업 트리에 `src/compiler.zig` `src/module.zig` `src/sema_resolve.zig` `src/sema_type.zig` `src/lsp/test.zig`와
+  문서 4개가 수정된 채 있다. `lsp-test` 96/96, 리뷰 반영 전 트리로 Debug 전체 테스트 통과.
+- 남은 순서: (1) `sh src/tools/verify.sh zig-out/verify` (2) 통과하면 커밋 후 `origin/master`로 push(사용자 승인 받음).
+  로컬 커밋 `86f109c7`(`.claude/settings.local.json`)도 함께 나간다. (3) push 뒤 'error.Unexpected' 진단 수정.
+- verify 통과 기준(사용자 합의): 이 PC에서 못 도는 6단계만 실패. 09–12는 `wasmtime`이 없고(rc=127),
+  `14-api-json` · `15-repl-stdin`은 변경 없이도 Windows에서 실패한다. 나머지는 rc=0.
+- 이 PC의 함정: 빌드가 가끔 'unable to load "<file>.zig": Unexpected'로 실패한다(Zig 설치의 일시 오류). 그 단계만
+  다시 돌린다. `task`와 Python이 없어 `zig build <step> -Doptimize=Debug`를 직접 쓴다.
+- 'error.Unexpected' 수정 방법: `sema_resolve.resolveFuncVariant`가 `func.type = .userFunc`로 바꾼 뒤 시그니처에서
+  실패해도 함수를 실패로 표시하지 않는다. `resolveChunkSyms`의 함수 루프가 그 인스턴스를 다시 만나
+  `ensure_resolved_func`의 `return error.Unexpected`로 떨어진다. 입구에 `declFailed` 검사와 `errdefer markFuncFailed`를
+  넣는다. 재현: `fn mk[X Any](a X) -> X.Nope`와 `const K = mk[int](1)`.
 
 최적화(JIT 앞의 VM 1 ~ 3단계)가 만든 것으로 알려진 버그는 남아 있지 않다. 최적화를 리뷰하다가 찾은 N-211 ~ N-224는 모두
 전부터 있던 것이고, 사용자가 2026-12-25에 남은 것을 다음 세션으로 넘겼다. 다음 순서로 본다.

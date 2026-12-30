@@ -113,9 +113,11 @@ pub const Compiler = struct {
     /// - A body (the main block, a function, a method) that fails is checked again without the statement that
     ///   failed (`BodyRecover`). Then the next body is checked.
     /// - A declaration that fails (a signature, the fields of a type, the type of a global) is marked in
-    ///   `failed_decls` and the next one is resolved. With an error in a declaration no body is checked, unless
-    ///   every one that failed is a `use` that names a symbol (`blocking_decl_failed`): nothing is half set then, and
-    ///   a body that names the alias fails at that statement.
+    ///   `failed_decls` and the next one is resolved. When a type, a type alias or a global failed, no body is
+    ///   checked (`blocking_decl_failed`): a body cannot be checked against a type that is half set. A function or
+    ///   a const that failed is taken out of its module (`dropFailedDecls`), so the bodies are checked as if it was
+    ///   not declared, and the report that its name is not found is dropped (`dropReportsOfDropped`). A
+    ///   `use` that names a symbol stays, and fails where it is named without another report.
     /// - Syntax errors and the other errors outside of a body end the compile.
     ///
     /// The compile still fails, with every report in `reports`. Kept across `cl_vm_reset` like `report_color`.
@@ -140,8 +142,17 @@ pub const Compiler = struct {
     /// With recovery, the declarations (`*cy.Sym`, `*cy.Func` or `*cy.Type`) that failed to resolve in this
     /// compile. A later use of such a declaration fails without another report (`sema_resolve.declFailed`).
     failed_decls: std.AutoHashMapUnmanaged(*const anyopaque, void) = .empty,
-    /// With recovery, a declaration other than a `use` alias failed to resolve in this compile: no body is checked.
+    /// With recovery, a declaration failed to resolve in this compile that leaves something half set which a body
+    /// could reach: a type or a type alias (`sema_resolve.markTypeFailed`), a global, a function that cannot be taken
+    /// out of its module, or any declaration of a module with an `on_load` callback. No body is checked.
     blocking_decl_failed: bool = false,
+    /// With recovery, the functions and the consts that failed to resolve in this compile.
+    failed_funcs: std.ArrayList(*cy.Func) = .empty,
+    failed_consts: std.ArrayList(*cy.Sym) = .empty,
+    /// The names of the declarations that `dropFailedDecls` took out of their modules, and the number of reports
+    /// then. A later report that a name of them is not found is dropped (`dropReportsOfDropped`).
+    dropped_names: std.StringHashMapUnmanaged(void) = .empty,
+    reports_at_drop: usize = 0,
     /// Template instances that keep a type argument in a buffer and were resolved before that argument was
     /// (`type Tree: kids []Tree`). Checked when the argument turns out to be a borrow type
     /// (`sema_type.resolveStructFields`). Of this compile only.
@@ -457,6 +468,9 @@ pub const Compiler = struct {
             self.ref_calls.deinit(self.alloc);
             self.recover_skip.deinit(self.alloc);
             self.failed_decls.deinit(self.alloc);
+            self.failed_funcs.deinit(self.alloc);
+            self.failed_consts.deinit(self.alloc);
+            self.dropped_names.deinit(self.alloc);
             self.recheck_funcs.deinit(self.alloc);
             self.pending_buffer_args.deinit(self.alloc);
             self.pending_slice_args.deinit(self.alloc);
@@ -576,6 +590,111 @@ pub const Compiler = struct {
     /// Drops the reports that repeat an earlier one. With recovery a function template reports the error of its body
     /// once per instance, at the same place and with the same message. The first report is kept, with the calls
     /// that expanded its instance.
+    /// With recovery: takes the functions and the consts that failed to resolve out of their modules. What a body
+    /// then finds is the program without them, which is a state that the compiler knows. A function that is not a
+    /// plain declaration of a module or of a type (a method of a trait, a default method, an instance of a template,
+    /// a hook) may be held somewhere else: then no body is checked (`blocking_decl_failed`).
+    fn dropFailedDecls(self: *Compiler) !void {
+        for (self.failed_funcs.items) |func| {
+            const plain = func.instance == null and func.default_trait == null and func.type != .trait and
+                func.parent.type == .func;
+            const name = func.name();
+            if (!plain or name.len == 0 or name[0] == '@') {
+                self.blocking_decl_failed = true;
+                return;
+            }
+            // In its module under its name. Checked for every function before one is taken out.
+            const parent = func.parent.parent orelse {
+                self.blocking_decl_failed = true;
+                return;
+            };
+            const mod = parent.getMod() orelse {
+                self.blocking_decl_failed = true;
+                return;
+            };
+            if (mod.getSym(name) != func.parent) {
+                self.blocking_decl_failed = true;
+                return;
+            }
+        }
+        self.reports_at_drop = self.reports.items.len;
+        // Every function of a name that failed is taken out when the first one is.
+        var done: std.AutoHashMapUnmanaged(*cy.sym.FuncSym, void) = .empty;
+        defer done.deinit(self.alloc);
+        // The symbols that nothing is left of.
+        var gone: std.AutoHashMapUnmanaged(*cy.Sym, void) = .empty;
+        defer gone.deinit(self.alloc);
+        for (self.failed_funcs.items) |func| {
+            const sym = func.parent.cast(.func);
+            if ((try done.getOrPut(self.alloc, sym)).found_existing) continue;
+            const mod = (sym.head.parent orelse {
+                self.blocking_decl_failed = true;
+                return;
+            }).getMod() orelse {
+                self.blocking_decl_failed = true;
+                return;
+            };
+            try self.dropped_names.put(self.alloc, func.name(), {});
+            if (!cy.module.dropFailedFuncs(self.alloc, mod, sym, &self.failed_decls)) {
+                self.blocking_decl_failed = true;
+                return;
+            }
+            if (sym.numFuncs == 0) try gone.put(self.alloc, @ptrCast(sym), {});
+        }
+        for (self.failed_consts.items) |sym| {
+            const mod = (sym.parent orelse continue).getMod() orelse continue;
+            try self.dropped_names.put(self.alloc, sym.name(), {});
+            _ = cy.module.dropSym(mod, sym);
+            try gone.put(self.alloc, sym, {});
+        }
+        // A `use` that resolved to a symbol that is gone (`use { f } from 'm'`, `use g = m.f`, `use * 'm'`) still
+        // points to it. It becomes an alias that failed: what names it fails without a report.
+        if (gone.count() == 0) return;
+        for (self.chunks.items) |chunk| {
+            for (chunk.syms.items) |sym| {
+                if (sym.type != .use_alias) continue;
+                const alias = sym.cast(.use_alias);
+                if (!alias.resolved or !gone.contains(alias.sym)) continue;
+                try self.failed_decls.put(self.alloc, alias, {});
+                try self.dropped_names.put(self.alloc, sym.name(), {});
+                alias.resolved = false;
+                alias.sym = sym.parent orelse alias.sym;
+            }
+        }
+    }
+
+    /// Drops the reports after `dropFailedDecls` whose message names, in backquotes, a declaration that was taken
+    /// out: 'Undeclared variable `f`.', 'Cannot find the symbol `+` for `V`.'. The declaration has the report. The
+    /// statement was skipped at that error, so its other errors show once the declaration is fixed.
+    fn dropReportsOfDropped(self: *Compiler) void {
+        if (self.dropped_names.count() == 0) return;
+        var kept: usize = @min(self.reports_at_drop, self.reports.items.len);
+        for (self.reports.items[kept..]) |*report| {
+            var names = false;
+            var iter = self.dropped_names.keyIterator();
+            while (iter.next()) |name| {
+                var from: usize = 0;
+                while (std.mem.findPos(u8, report.msg, from, name.*)) |at| {
+                    from = at + 1;
+                    if (at == 0 or report.msg[at - 1] != '`') continue;
+                    const after = at + name.len;
+                    if (after < report.msg.len and (report.msg[after] == '`' or report.msg[after] == '(')) {
+                        names = true;
+                        break;
+                    }
+                }
+                if (names) break;
+            }
+            if (names) {
+                report.deinit(self.alloc);
+                continue;
+            }
+            self.reports.items[kept] = report.*;
+            kept += 1;
+        }
+        self.reports.items.len = kept;
+    }
+
     fn dropRepeatedReports(self: *Compiler) void {
         var kept: usize = 0;
         for (self.reports.items, 0..) |*report, i| {
@@ -676,6 +795,7 @@ pub const Compiler = struct {
         const res = self.compileInner2(uri, src, config) catch |err_| {
             // A callback that could not return its error ended the compile with a bare `CompileError` or null.
             var err = self.host_error orelse err_;
+            self.dropReportsOfDropped();
             // The memory limit of compile-time evaluation refused an allocation that no evaluated expression
             // reported (`cte.reportEvalMemory`). The allocator refused nothing, so the compile ends in a compile
             // error and the VM is not reset.
@@ -1023,6 +1143,10 @@ pub const Compiler = struct {
         self.config = config;
         self.failed_decls.clearRetainingCapacity();
         self.blocking_decl_failed = false;
+        self.failed_funcs.clearRetainingCapacity();
+        self.failed_consts.clearRetainingCapacity();
+        self.dropped_names.clearRetainingCapacity();
+        self.reports_at_drop = 0;
         self.recheck_funcs.clearRetainingCapacity();
         self.recheck_next = 0;
         self.reached_funcs.clearRetainingCapacity();
@@ -1153,8 +1277,11 @@ pub const Compiler = struct {
         }
         try self.expandLateVariants(mainChunk);
 
-        // With recovery the declarations that failed were skipped. A body could reach one that is half resolved. A
-        // `use` alias that failed is not: it resolves again where it is named, and fails there.
+        // With recovery the declarations that failed were skipped. A body could reach a type that is half resolved.
+        // The functions and the consts that failed are taken out, so that no body reaches them.
+        if (self.recover and self.reports.items.len > 0 and !self.blocking_decl_failed) {
+            try self.dropFailedDecls();
+        }
         if (self.reports.items.len > 0 and (!self.recover or self.blocking_decl_failed)) {
             self.dropRepeatedReports();
             return error.CompileError;
@@ -1714,6 +1841,7 @@ const BodyRecover = struct {
         self.recover_chunk = c;
         return .{ .lens = self.refLens() };
     }
+
 
     fn pass(_: *BodyRecover, self: *Compiler) void {
         self.recover_failed_stmt = null;
@@ -2573,8 +2701,17 @@ fn resolveChunkSyms(c: *cy.Chunk) !void {
             resolveSym(c, sym) catch |err| {
                 if (marks == null or !recoverableDecl(sym)) return err;
                 try recoverBody(c.compiler, c, &marks.?, err);
-                // A failed alias leaves the module complete: the bodies are still checked.
-                if (sym.type != .use_alias) failed = true;
+                switch (sym.type) {
+                    // A failed alias leaves the module complete.
+                    .use_alias => {},
+                    // Taken out of the module before the bodies are checked (`dropFailedDecls`).
+                    .const_ => failed = true,
+                    // A global is also read by the function that initializes the globals of its module.
+                    else => {
+                        failed = true;
+                        c.compiler.blocking_decl_failed = true;
+                    },
+                }
             };
         }
 
@@ -2595,9 +2732,10 @@ fn resolveChunkSyms(c: *cy.Chunk) !void {
         }
     }
 
-    // The module is not complete. The compile ends after the declarations of every chunk are resolved.
+    // The module is not complete. Its callback would read what the declarations did not set, and the bodies need
+    // what the callback sets.
     if (failed) {
-        c.compiler.blocking_decl_failed = true;
+        if (c.on_load != null) c.compiler.blocking_decl_failed = true;
         return;
     }
 

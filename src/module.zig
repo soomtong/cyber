@@ -149,43 +149,39 @@ pub fn dropDeclsFrom(alloc: std.mem.Allocator, mod: *Module, start: u32) void {
     }
 }
 
+/// With recovery: takes the functions of `sym` that `failed` has out of the module `mod`, and `sym` with them when
+/// none is left, so that a body finds the module as if they were not declared. Returns whether `sym` is the symbol
+/// of its name in `mod`: a function that is somewhere else cannot be taken out.
+pub fn dropFailedFuncs(alloc: std.mem.Allocator, mod: *Module, sym: *cy.sym.FuncSym, failed: *const std.AutoHashMapUnmanaged(*const anyopaque, void)) bool {
+    const name = sym.head.name();
+    const entry = mod.symMap.getEntry(name) orelse return false;
+    if (entry.value_ptr.* != @as(*cy.Sym, @ptrCast(sym))) return false;
+    if (dropFuncsOf(alloc, mod, sym, .{ .failed = failed })) {
+        mod.symMap.removeByPtr(entry.key_ptr);
+    }
+    return true;
+}
+
+/// Takes the symbol `sym` out of the module `mod`. Returns whether it was the symbol of its name there.
+pub fn dropSym(mod: *Module, sym: *cy.Sym) bool {
+    const entry = mod.symMap.getEntry(sym.name()) orelse return false;
+    if (entry.value_ptr.* != sym) return false;
+    mod.symMap.removeByPtr(entry.key_ptr);
+    return true;
+}
+
+const DropFuncs = union(enum) {
+    /// The functions that the chunks from this one on declared.
+    from: u32,
+    /// The functions in this set.
+    failed: *const std.AutoHashMapUnmanaged(*const anyopaque, void),
+};
+
 /// Takes out of `sym` what the chunks from `start` on declared. Returns whether nothing of `sym` is left.
 fn dropSymDeclsFrom(alloc: std.mem.Allocator, mod: *Module, sym: *cy.Sym, start: u32) bool {
     switch (sym.type) {
         .func => {
-            const func_sym = sym.cast(.func);
-            if (func_sym.numFuncs == 0) return false;
-            var kept_first: ?*cy.Func = null;
-            var kept_last: ?*cy.Func = null;
-            var num_kept: u16 = 0;
-            var cur: ?*cy.Func = func_sym.first;
-            while (cur) |func| {
-                cur = func.next;
-                const dropped = if (func.decl) |decl| decl.src() >= start else false;
-                if (dropped) {
-                    func.next = null;
-                    removeOverload(&mod.overloadedFuncMap, func);
-                    removeOverload(&mod.overloadedParamsMap, func);
-                    continue;
-                }
-                if (kept_last) |last| {
-                    last.next = func;
-                } else {
-                    kept_first = func;
-                }
-                kept_last = func;
-                func.next = null;
-                num_kept += 1;
-            }
-            if (num_kept == func_sym.numFuncs) return false;
-            func_sym.numFuncs = num_kept;
-            const first = kept_first orelse return true;
-            if (func_sym.first != first) {
-                func_sym.firstFuncSig = if (first.info.resolved) first.sig else null;
-            }
-            func_sym.first = first;
-            func_sym.last = kept_last.?;
-            return false;
+            return dropFuncsOf(alloc, mod, sym.cast(.func), .{ .from = start });
         },
         .variant_func => {
             const variant = sym.cast(.variant_func);
@@ -212,6 +208,46 @@ fn dropSymDeclsFrom(alloc: std.mem.Allocator, mod: *Module, sym: *cy.Sym, start:
             return decl.src() >= start;
         },
     }
+}
+
+/// Unlinks the functions of `func_sym` that `which` names. Returns whether none is left.
+fn dropFuncsOf(alloc: std.mem.Allocator, mod: *Module, func_sym: *cy.sym.FuncSym, which: DropFuncs) bool {
+    _ = alloc;
+    if (func_sym.numFuncs == 0) return false;
+    var kept_first: ?*cy.Func = null;
+    var kept_last: ?*cy.Func = null;
+    var num_kept: u16 = 0;
+    var cur: ?*cy.Func = func_sym.first;
+    while (cur) |func| {
+        cur = func.next;
+        const dropped = switch (which) {
+            .from => |start| if (func.decl) |decl| decl.src() >= start else false,
+            .failed => |failed| failed.contains(func),
+        };
+        if (dropped) {
+            func.next = null;
+            removeOverload(&mod.overloadedFuncMap, func);
+            removeOverload(&mod.overloadedParamsMap, func);
+            continue;
+        }
+        if (kept_last) |last| {
+            last.next = func;
+        } else {
+            kept_first = func;
+        }
+        kept_last = func;
+        func.next = null;
+        num_kept += 1;
+    }
+    if (num_kept == func_sym.numFuncs) return false;
+    func_sym.numFuncs = num_kept;
+    const first = kept_first orelse return true;
+    if (func_sym.first != first) {
+        func_sym.firstFuncSig = if (first.info.resolved) first.sig else null;
+    }
+    func_sym.first = first;
+    func_sym.last = kept_last.?;
+    return false;
 }
 
 fn declSrc(decl: *ast.FuncDecl) u32 {

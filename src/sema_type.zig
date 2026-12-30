@@ -197,7 +197,7 @@ pub fn ensure_resolved_type(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) anye
     }
     // This comes before the check for a struct that is still resolving, because a struct that failed looks like one.
     if (sema_resolve.declFailed(c, type_)) return error.CompileError;
-    errdefer sema_resolve.markDeclFailed(c, type_);
+    errdefer sema_resolve.markTypeFailed(c, type_);
     if (cy.Trace) {
         const name = try c.sema.allocTypeName(type_);
         defer c.alloc.free(name);
@@ -329,7 +329,7 @@ pub fn resolve_type_alias(c: *cy.Chunk, sym: *cy.sym.TypeAlias) anyerror!void {
         return;
     }
     if (sema_resolve.declFailed(c, sym)) return error.CompileError;
-    errdefer sema_resolve.markDeclFailed(c, sym);
+    errdefer sema_resolve.markTypeFailed(c, sym);
     try sema_resolve.pushSymResolveContext(c, @ptrCast(sym), @ptrCast(sym.decl));
     defer sema_resolve.popResolveContext(c);
 
@@ -602,7 +602,7 @@ pub fn resolve_choice_type(c: *cy.Chunk, choice_t: *cy.types.Choice, node: *ast.
     const decl = sym.decl.?.cast(.enumDecl);
     const tag_t = sym.getMod().getSym("Tag").?.cast(.type).type;
     // The tag has the same cases. If it were resolved on its own after a failure, it would report the same error again.
-    errdefer sema_resolve.markDeclFailed(c, tag_t);
+    errdefer sema_resolve.markTypeFailed(c, tag_t);
     // The traits belong to the choice. Its `Tag` has the cases only.
     if (!choice_t.base.isResolved()) {
         try resolve_type_impls(c, &choice_t.base, decl.impls.slice());

@@ -793,12 +793,40 @@ pub fn markDeclFailed(c: *cy.Chunk, decl: *const anyopaque) void {
     c.compiler.failed_decls.put(c.alloc, decl, {}) catch {};
 }
 
+/// `markDeclFailed` for a type or a type alias. A body cannot be checked against a type that is half set (a struct
+/// without its fields has no layout), so no body is checked in this compile.
+pub fn markTypeFailed(c: *cy.Chunk, decl: *const anyopaque) void {
+    if (!c.compiler.recover) return;
+    c.compiler.blocking_decl_failed = true;
+    markDeclFailed(c, decl);
+}
+
+/// `markDeclFailed` for a function. It is taken out of its module before the bodies are checked
+/// (`Compiler.dropFailedDecls`): the calls of a body read the signature of every function of a name.
+fn markFuncFailed(c: *cy.Chunk, func: *cy.Func) void {
+    if (!c.compiler.recover) return;
+    markDeclFailed(c, func);
+    // Without memory the function cannot be taken out later, so the bodies are not checked.
+    c.compiler.failed_funcs.append(c.alloc, func) catch {
+        c.compiler.blocking_decl_failed = true;
+    };
+}
+
+/// `markDeclFailed` for a const, which is taken out of its module like a function (`markFuncFailed`).
+fn markConstFailed(c: *cy.Chunk, sym: *cy.sym.Const) void {
+    if (!c.compiler.recover) return;
+    markDeclFailed(c, sym);
+    c.compiler.failed_consts.append(c.alloc, @ptrCast(sym)) catch {
+        c.compiler.blocking_decl_failed = true;
+    };
+}
+
 pub fn ensure_resolved_func(c: *cy.Chunk, func: *cy.Func, resolve_new_types: bool, node: ?*ast.Node) !void {
     if (func.isResolved()) {
         return;
     }
     if (declFailed(c, func)) return error.CompileError;
-    errdefer markDeclFailed(c, func);
+    errdefer markFuncFailed(c, func);
 
     switch (func.type) {
         .unresolved,
@@ -1109,7 +1137,7 @@ pub fn resolveConst(c: *cy.Chunk, sym: *cy.sym.Const) !void {
         return;
     }
     if (declFailed(c, sym)) return error.CompileError;
-    errdefer markDeclFailed(c, sym);
+    errdefer markConstFailed(c, sym);
     try pushSymResolveContext(c, @ptrCast(sym), null);
     defer popResolveContext(c);
 

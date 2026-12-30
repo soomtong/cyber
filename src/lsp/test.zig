@@ -2879,6 +2879,138 @@ test "The braces of a `use` complete what the module declares, and the path afte
     try t.expectEqual(@as(usize, 0), list.len);
 }
 
+test "A function or a const that fails to resolve does not stop the bodies from being checked." {
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "m.cy", .data = "fn gone(a Nope) -> int:\n    return 1\n\nfn both(a Nope) -> int:\n    return 1\n\nfn both(a int) -> int:\n    return a\n\nconst K = nope\n" });
+    const dir = try tmp.dir.realPathFileAlloc(t.io, ".", t.allocator);
+    defer t.allocator.free(dir);
+
+    var s: Session = undefined;
+    try s.init();
+    defer s.deinit();
+    try s.initialize("[]");
+    const arena = s.arena.allocator();
+    const sep = std.Io.Dir.path.sep_str;
+    const a_uri = try lsp.pathToUri(arena, try std.fmt.allocPrint(arena, "{s}" ++ sep ++ "a.cy", .{dir}));
+
+    const S = struct {
+        /// The lines of the diagnostics that `text` gets in the document, in order.
+        fn lines(session: *Session, uri: []const u8, version: i64, text: []const u8) ![]i64 {
+            try session.change(uri, version, text);
+            var found: std.ArrayList(i64) = .empty;
+            for (try session.flush()) |msg| {
+                if (!std.mem.eql(u8, str(msg, &.{ "params", "uri" }), uri)) continue;
+                found.clearRetainingCapacity();
+                for (items(msg, &.{ "params", "diagnostics" })) |d| {
+                    try found.append(session.arena.allocator(), int(d, &.{ "range", "start", "line" }));
+                }
+            }
+            std.mem.sort(i64, found.items, {}, std.sort.asc(i64));
+            return found.items;
+        }
+    };
+    try s.open(a_uri, 1, "");
+
+    // A signature that fails, with another function of the name: the call once read the signature that was never
+    // set. The statements that name the function have no report, the others are checked.
+    try t.expectEqualSlices(i64, &.{ 0, 10 }, try S.lines(&s, a_uri, 2,
+        \\fn f(a Nope) -> int:
+        \\    return 1
+        \\
+        \\fn f(a int) -> int:
+        \\    return a
+        \\
+        \\fn user() -> int:
+        \\    return f(1) + f('x')
+        \\
+        \\print(f(1))
+        \\print(undeclared)
+        \\print(user())
+        \\
+    ));
+
+    // The only function of a name, a method, an operator and a const.
+    try t.expectEqualSlices(i64, &.{ 0, 5, 8, 11, 21 }, try S.lines(&s, a_uri, 3,
+        \\fn only(a Nope) -> int:
+        \\    return 1
+        \\
+        \\type V:
+        \\    x int
+        \\fn (&V) scale(by Nope) -> V:
+        \\    return V{x: 1}
+        \\
+        \\fn (&V) `+`(o Nope) -> V:
+        \\    return V{x: 1}
+        \\
+        \\const K = nope
+        \\
+        \\fn (&V) twice() -> int:
+        \\    return self.x * 2
+        \\
+        \\v := V{x: 1}
+        \\print(only(1) + K)
+        \\print(v.scale(2).x)
+        \\print((v + v).x)
+        \\print(v.twice())
+        \\print(undeclared)
+        \\
+    ));
+    // The members of the value are known: the method that failed is not one of them.
+    try s.change(a_uri, 4, "type V:\n    x int\nfn (&V) scale(by Nope) -> V:\n    return V{x: 1}\nfn (&V) twice() -> int:\n    return self.x * 2\n\nv := V{x: 1}\nprint(v.");
+    const list = items(try s.requestAt("textDocument/completion", a_uri, 8, 8), &.{ "result", "items" });
+    try t.expect(findItem(list, "twice") != null);
+    try t.expect(findItem(list, "x") != null);
+    try t.expect(findItem(list, "scale") == null);
+
+    // A function and a const of a module that failed, reached by a name, an alias and the module.
+    try t.expectEqualSlices(i64, &.{ 0, 0, 0, 9 }, try S.lines(&s, a_uri, 5,
+        \\use { gone, both, K } from './m.cy'
+        \\use m './m.cy'
+        \\use g = m.gone
+        \\
+        \\print(gone(1) + K)
+        \\print(both(1))
+        \\print(m.gone(1) + m.K)
+        \\print(g(1))
+        \\print(m.both(1))
+        \\print(undeclared)
+        \\
+    ));
+
+    // Only the report that the name is not found is dropped. An error of another name is reported, also in a
+    // statement that has the operator of a method that failed, or a field or a string with the name.
+    try t.expectEqualSlices(i64, &.{ 2, 5, 7, 10, 11 }, try S.lines(&s, a_uri, 9,
+        \\type V:
+        \\    bad int
+        \\fn (&V) `+`(o Nope) -> V:
+        \\    return V{bad: 1}
+        \\fn user() -> int:
+        \\    return 1 + undeclared1
+        \\
+        \\fn bad(a Nope) -> int:
+        \\    return 1
+        \\v := V{bad: 1}
+        \\v.bad = undeclared2
+        \\print('bad' + undeclared3)
+        \\print(bad(1))
+        \\print((v + v).bad)
+        \\
+    ));
+    // With another function of the name left, an error in the arguments is reported.
+    try t.expectEqualSlices(i64, &.{ 0, 4 }, try S.lines(&s, a_uri, 10, "fn f(a Nope) -> int:\n    return 1\nfn f(a int) -> int:\n    return a\nprint(f(undeclared3))\nprint(f(1))\n"));
+    // The initializer of a global is not a body that is checked again without a statement: the compile ends
+    // there, with the report of the declaration only.
+    try t.expectEqualSlices(i64, &.{0}, try S.lines(&s, a_uri, 11, "fn bad(a Nope) -> int:\n    return 1\nglobal g int = bad(1)\nfn user() -> int:\n    return g + undeclared1\nprint(user())\n"));
+
+    // A type or a global that fails still keeps the bodies from being checked: a body cannot be checked against a
+    // type that is half set.
+    try t.expectEqualSlices(i64, &.{1}, try S.lines(&s, a_uri, 6, "type T:\n    x Nope\n\nprint(undeclared)\n"));
+    try t.expectEqualSlices(i64, &.{0}, try S.lines(&s, a_uri, 7, "var g int = nope\n\nprint(undeclared)\n"));
+    // So does a hook, which the compiler calls by its name.
+    try t.expectEqualSlices(i64, &.{2}, try S.lines(&s, a_uri, 8, "type G:\n    x int\nfn (&G) @index(i Nope) -> int:\n    return 1\n\nprint(undeclared)\n"));
+}
+
 test "Formatting keeps the line ends of a document that has `\\r\\n`." {
     var s: Session = undefined;
     try s.init();

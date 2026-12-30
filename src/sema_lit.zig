@@ -562,6 +562,8 @@ pub fn semaFitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, no
                     if (child_t.implementsTrait(target_t.cast(.ref_trait).generic)) {
                         try sema_type.checkDynReceivers(c, child_t, target_t.cast(.ref_trait).generic, node);
                         _ = try sema.getDeinitObjFunc(c, child_t, node);
+                        // `spawn` can send the trait object (`project_dyn_send.md`).
+                        try sema.noteDynObj(c, child_t, node);
                         // The `Dyn` value holds its own count of the reference: a local `^T` stays alive.
                         const owned = try sema_move.semaOwn(c, expr, node);
                         const loc = try c.ir.newExpr(.trait, target_t, node, .{

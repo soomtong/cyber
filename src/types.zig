@@ -95,6 +95,12 @@ pub const Type = extern struct {
 
     deinit_obj: ?*cy.Func = null,
 
+    /// Sends a box of this type that a trait object holds (`@sendObject`, `docs/decisions/project_dyn_send.md`).
+    send_obj: ?*cy.Func = null,
+    /// A trait object holds a box of this type somewhere in the program. Its `send_obj` is made once the program
+    /// can send a trait object (`Sema.send_dyn_fn`), so a program that does not pays nothing.
+    dyn_obj: bool = false,
+
     /// If `null`, the copy constructor is a memcpy.
     copy_ctor: ?*cy.Func = null,
 

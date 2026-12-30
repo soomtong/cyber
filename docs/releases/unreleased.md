@@ -76,16 +76,20 @@
 - 'Expected sendable' 문구가 받는 타입에 `Array`와 `Map`을 더해 적는다.
 - 박스 `^T`를 `spawn`의 인자 · 결과로 보낸다. 받는 스레드의 힙에 새 객체로 복사하고, 두 스레드는 객체를 공유하지
   않는다. `spawn` 한 번의 인자 전체, 또는 결과 하나 안에서는 같은 객체를 가리키던 박스가 받는 쪽에서도 한 객체를
-  가리킨다. 박스의 고리도 고리 그대로 복사되고 끝난다. 클로저, 트레이트 객체 `^Dyn[T]`, `@size` 타입과 `^void`의 박스,
-  `RefChild`는 보내지 않는다.
+  가리킨다. 박스의 고리도 고리 그대로 복사되고 끝난다. 클로저, `@size` 타입과 `^void`의 박스, `RefChild`는 보내지
+  않는다.
 - 사용자 `@send`에서 `dst.send(&self.field)`로 아무 보낼 수 있는 값이나 보낸다. 박스 필드는 이렇게 보낸다. 저장해 둔
   `Thread`로 전송 밖에서 부르면 '`Thread.send` is called outside of a `@send` that `spawn` runs.' panic이다.
 - 인자를 보내는 `@send`가 만든 복사본을 버려도(`_ = dst.send(&self.a)`, `_ = self.s.@send(dst)`) 새 스레드의 힙에서
-  해제한다. 전에는 보내는 스레드가 남의 힙 객체를 제 힙에 해제해, Debug는 abort하고 릴리스 빌드는 힙을 망가뜨렸다(N-293).
+  해제한다. 전에는 보내는 스레드가 남의 힙 객체를 제 힙에 해제해, Debug는 abort하고 릴리스 빌드는 힙을 망가뜨렸다(N-297).
 - 인자를 보내는 사용자 `@send`가 복사본을 반환하는 값 밖에 두거나(global, 원본 박스의 payload), 반환하는 값에 보내는
-  스레드의 값을 넣으면(`self.s + '!'`, 원본 박스, `c += x`로 고친 복사본) `spawn`이 panic한다(N-294). 새 스레드는
+  스레드의 값을 넣으면(`self.s + '!'`, 원본 박스, `c += x`로 고친 복사본) `spawn`이 panic한다(N-298). 새 스레드는
   시작하지 않는다. 인자가 사용자 `@send`에 닿지 않는 `spawn`은 검사하지 않아 비용이 없다.
-- 'Expected sendable' 문구가 박스를 받는 타입에 더하고, 트레이트 객체와 클로저를 못 보낸다고 적는다.
+- 트레이트 객체 `^Dyn[T]`를 `spawn`의 인자 · 결과로 보낸다(`Array[^Dyn[Handler]]`도). 객체는 그 구체 타입의 박스로
+  복사하고, 같은 객체를 `^S`와 `^Dyn[T]`로 함께 보내면 받는 쪽에서도 한 객체다. 구체 타입은 런타임에만 알 수 있어, 보낼
+  수 없는 타입(클로저 필드 등)이면 `spawn`이 'Expected sendable: `S`. A trait object `^Dyn[...]` holds it, so `spawn`
+  finds out only at runtime that it cannot send it.' panic이다. `spawn`하지 않는 프로그램은 시작 비용이 그대로다.
+- 'Expected sendable' 문구가 박스를 받는 타입에 더하고, 클로저를 못 보낸다고 적는다.
 - 넷 이상의 타입이 서로를 담는 고리(`Expr` · `Stmt` · `Block` · `Decl` 같은 구문 트리)도 `spawn`으로 보낸다. 전에는
   'The calls at compile time are nested too deeply.' 컴파일 오류였다.
 

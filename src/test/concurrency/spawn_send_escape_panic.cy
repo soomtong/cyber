@@ -1,5 +1,5 @@
 -- A `@send` of an argument that keeps a copy outside of the value that it returns panics at `spawn`: the copy belongs
--- to the new thread, so this thread cannot keep it (N-294).
+-- to the new thread, so this thread cannot keep it (N-298).
 type Node:
     v int
 
@@ -24,10 +24,10 @@ print(spawn f(B{n: ^Node{v: 3}}).await())
 --panic: A `@send` kept a copy that it made for the new thread outside of the value that it returns.
 --
 --[trace]
---core:8313:9 @send_args[<FuncSig>]:
+--core:8353:9 @send_args[<FuncSig>]:
 --        @send_verify_end()
 --        ^
---core:8330:20 @spawn[<FuncSig>]:
+--core:8370:20 @spawn[<FuncSig>]:
 --    thread_args := @send_args(thread, &args)
 --                   ^
 --@MainPath():21:7 main:

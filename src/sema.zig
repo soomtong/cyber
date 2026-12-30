@@ -1210,6 +1210,9 @@ pub const Sema = struct {
     members_dtor_fn: *cy.Func = undefined,
     eq_fn: *cy.Func = undefined,
     deinit_obj_tmpl: *cy.sym.FuncTemplate = undefined,
+    send_obj_tmpl: *cy.sym.FuncTemplate = undefined,
+    /// `@send_dyn`, which sends a trait object. Once it is reached, every `Type.dyn_obj` gets its `send_obj`.
+    send_dyn_fn: *cy.Func = undefined,
     destruct_box_fn: ?*cy.Func = null,
     /// `@borrow_mark` and `@borrow_check` of the runtime exclusivity check (`sema_alias.zig`).
     borrow_mark_fn: *cy.Func = undefined,
@@ -1843,6 +1846,27 @@ pub fn getDeinitObjFunc(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !*cy.Fun
     };
     try c.ir.reach(func);
     return func;
+}
+
+/// The function that sends a heap object of `type_` that a trait object `^Dyn[T]` holds. The runtime finds it by the
+/// type of the object (`core.getSendObject`), so it is reached like `getDeinitObjFunc`, but only once the program can
+/// send a trait object (`noteDynObj`, `docs/decisions/project_dyn_send.md`).
+pub fn getSendObjFunc(c: *cy.Chunk, type_: *cy.Type, node: ?*ast.Node) !*cy.Func {
+    const func = type_.send_obj orelse b: {
+        const param = cy.Value.initType(type_);
+        const func = try cy.template.expandFuncTemplate(c, c.sema.send_obj_tmpl, &.{c.sema.type_t}, &.{param}, node);
+        type_.send_obj = func;
+        break :b func;
+    };
+    try c.ir.reach(func);
+    return func;
+}
+
+/// A trait object holds a box of `type_`. Its `send_obj` is made now if the program can send a trait object, and
+/// otherwise when it comes to (`Compiler.semaReachedFuncs`).
+pub fn noteDynObj(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !void {
+    type_.dyn_obj = true;
+    if (c.sema.send_dyn_fn.info.reached) _ = try getSendObjFunc(c, type_, node);
 }
 
 pub fn getToPrintStringFunc(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !*cy.Func {

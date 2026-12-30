@@ -117,6 +117,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@freeObject",    cFunc(freeObject)},
     .{"@freePinnedClosure", cFunc(freePinnedClosure)},
     .{"@getDeinitObject", zErrFunc(getDeinitObject)},
+    .{"@getSendObject", zErrFunc(getSendObject)},
     .{"@getTypeDtor",   zErrFunc(getTypeDtor)},
     .{"@new_buffer_undef", zErrFunc(new_buffer_undef)},
     .{"@new_buffer_undef2", zErrFunc(new_buffer_undef2)},
@@ -4273,6 +4274,24 @@ pub fn getDeinitObject(t: *cy.Thread) anyerror!C.Ret {
     };
     const pc = sym.func.static_pc orelse {
         return t.ret_panic("No code was generated for deinitObject.");
+    };
+    ret.* = @intFromPtr(pc);
+    return C.RetOk;
+}
+
+/// `@getSendObject(obj)`: the `@sendObject` of the type of `obj` (`docs/decisions/project_dyn_send.md`).
+pub fn getSendObject(t: *cy.Thread) anyerror!C.Ret {
+    const ret = t.ret(u64);
+    const obj = t.param(*cy.HeapObject);
+    const type_ = t.c.vm.sema.getType(obj.getTypeId());
+    const func_ = type_.send_obj orelse {
+        return t.ret_panic("Missing sendObject.");
+    };
+    const sym = t.c.vm.compiler.genSymMap.get(func_) orelse {
+        return t.ret_panic("No code was generated for sendObject.");
+    };
+    const pc = sym.func.static_pc orelse {
+        return t.ret_panic("No code was generated for sendObject.");
     };
     ret.* = @intFromPtr(pc);
     return C.RetOk;

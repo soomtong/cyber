@@ -25,7 +25,7 @@ m := saved.?.send(&n)
 --panic: `Thread.send` is called outside of a `@send` that `spawn` runs.
 --
 --[trace]
---core:8291:5 Thread.send:
+--core:8331:5 Thread.send:
 --    @send_check(self)
 --    ^
 --@MainPath():22:6 main:

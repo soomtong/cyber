@@ -26,7 +26,7 @@ _ = f.resume()
 --@MainPath():7:5 D.@deinit:
 --    suspend
 --    ^
---core:5476:9 @destruct[D]:
+--core:5516:9 @destruct[D]:
 --        val.@deinit()
 --        ^
 --core:2279:5 Slice.remove:
@@ -35,10 +35,10 @@ _ = f.resume()
 --@MainPath():14:5 work:
 --    L.remove(0)
 --    ^
---core:7973:5 @fiber_entry[<FuncSig>]:
+--core:8013:5 @fiber_entry[<FuncSig>]:
 --    @call(func, args)
 --    ^
---core:7911:34 Fiber.resume:
+--core:7951:34 Fiber.resume:
 --    return @bitCast(FiberStatus, @fiber_resume(self.state))
 --                                 ^
 --@MainPath():20:5 main:

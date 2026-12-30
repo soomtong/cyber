@@ -7432,9 +7432,10 @@ The thread gets a new handle to the same open file at the same position, and clo
 
 Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: `Node`. ...' for a struct with a closure field. The arguments and the result follow the same rules. A type that holds itself through a slice, an `Array`, a `Map` or an option (`Tree{kids []Tree}`) can be sent, and so can types that hold each other in a ring of any length, as the nodes of a syntax tree do (`Expr`, `Stmt`, `Block`, ...). Each type is checked once, so types that all hold each other check quickly too. A nesting of more than about 19 distinct records (about 30 in a release build) is the compile error 'The calls at compile time are nested too deeply. ...'. A list or a map of values that cannot be sent is refused at `spawn` too, such as 'Expected sendable: `Array[Func[fn() -> int]]`. ...'.
 
+A trait object `^Dyn[T]` is sent as a new object of the type behind it, so `Array[^Dyn[Handler]]` can be handed to a worker. One object that the arguments reach both as `^S` and as `^Dyn[T]` arrives as one object. That type is known only at runtime: one that cannot be sent panics at `spawn` with 'Expected sendable: `S`. A trait object `^Dyn[...]` holds it, so `spawn` finds out only at runtime that it cannot send it.'.
+
 These cannot be sent:
 * A closure `Func[...]`: the values that it captured would stay behind.
-* A trait object `^Dyn[T]`: the type of its object is known only at runtime, so `spawn` cannot pick its `@send`.
 * A box of a type whose size differs from value to value (one that declares `@size`), and `^void`.
 * A `RefChild`, whose pointer points into the object of its box.
 

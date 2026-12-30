@@ -1,4 +1,4 @@
--- The check of the copies that a `@send` of an argument made (N-294). A spawned thread whose `spawn` panics there
+-- The check of the copies that a `@send` of an argument made (N-298). A spawned thread whose `spawn` panics there
 -- leaves its thread behind, and the program goes on. A `@send` that only sends its parts passes.
 use t 'test'
 

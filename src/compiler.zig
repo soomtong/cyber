@@ -310,6 +310,8 @@ pub const Compiler = struct {
     /// reached.
     reached_funcs: std.ArrayListUnmanaged(*cy.Func) = .empty,
     reached_next: u32 = 0,
+    /// This compile made the `send_obj` of every `Type.dyn_obj` (`semaReachedFuncs`).
+    dyn_sent: bool = false,
     /// The bodies declared in earlier chunks that this compile checked with its main chunk (`semaReachedFuncs`),
     /// template instance methods among them. Their code is lost with a failed compile, so they are made unchecked
     /// again (`unreachFailed`).
@@ -1151,6 +1153,7 @@ pub const Compiler = struct {
         self.recheck_next = 0;
         self.reached_funcs.clearRetainingCapacity();
         self.reached_next = 0;
+        self.dyn_sent = false;
         self.late_old_funcs.clearRetainingCapacity();
         self.pending_buffer_args.clearRetainingCapacity();
         self.pending_slice_args.clearRetainingCapacity();
@@ -1733,6 +1736,18 @@ fn semaReachedFuncs(self: *Compiler, main: *cy.Chunk, types_start: usize) !void 
             try semaLateBody(main, func);
             progress = true;
         }
+        // The program can send a trait object: the runtime finds the `@sendObject` of each type behind one
+        // (`sema.noteDynObj`). A type that a later body puts behind one gets it there.
+        if (!self.dyn_sent and self.sema.send_dyn_fn.info.reached) {
+            self.dyn_sent = true;
+            progress = true;
+            // By index: a hook can make new types, which `noteDynObj` handles from now on.
+            const n = self.sema.types.items.len;
+            for (0..n) |i| {
+                const type_ = self.sema.types.items[i];
+                if (type_.dyn_obj) _ = try cy.sema.getSendObjFunc(main, type_, null);
+            }
+        }
         // The bodies can have made new types, whose trait methods are reached through vtables.
         if (type_idx < self.sema.types.items.len) {
             progress = true;
@@ -2214,6 +2229,8 @@ fn loadBuiltinChunk(c: *cy.Chunk) !void {
     c.sema.members_dtor_fn = try resolveFirstFunc(c, mod, "@destruct_members");
     c.sema.partial_dtor_fn = try resolveFirstFunc(c, mod, "@partial_destruct");
     c.sema.deinit_obj_tmpl = core.getSym("@deinitObject").?.cast(.func_template);
+    c.sema.send_obj_tmpl = core.getSym("@sendObject").?.cast(.func_template);
+    c.sema.send_dyn_fn = try resolveFirstFunc(c, mod, "@send_dyn");
     c.sema.destruct_box_fn = try resolveFirstFunc(c, mod, "@destructBox");
     c.sema.borrow_mark_fn = try resolveFirstFunc(c, mod, "@borrow_mark");
     c.sema.borrow_mark_dyn_fn = try resolveFirstFunc(c, mod, "@borrow_mark_dyn");

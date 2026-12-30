@@ -4718,6 +4718,10 @@ fn @init_ustr_undef(thread Thread, len int) -> str:
 
 type DeinitFn = fn(Ptr[void]) -> void
 
+-- `@sendObject[T]`: `mode` 0 sends the box `src` to the thread `dst` into `out`, 1 counts its payload for
+-- `@send_verify`.
+type SendObjFn = fn(int, Ptr[void], Ptr[Ptr[void]], Ptr[Ptr[void]]) -> void
+
 type ClosureData:
     padding     int
     numCaptured int
@@ -4884,6 +4888,8 @@ fn @send(dst Thread, src Ptr[%T]) -> T:
                 return @send_bytes(T, src)
         #case .ref |ref_t|:
             return @send_box(ref_t.child, dst, src)
+        #case .ref_trait:
+            return @unsafeCast(T, @send_dyn(dst, as src))
         #case .choice:
             #if meta.has_decl(T, '@send'):
                 return src.@send(dst)
@@ -5067,6 +5073,10 @@ fn @send_visit(T type, seen type) -> type:
             #if ref_t.child == void or meta.has_decl(ref_t.child, '@size'):
                 return SendFail
             return @send_visit(ref_t.child, seen)
+        #case .ref_trait:
+            -- The type of the object is known only at runtime (`@sendObject`), and it can have a `@send` of the
+            -- program, so the transfer is checked (`@send_verify`).
+            return send_note_user(seen)
         #case .choice:
             #if meta.has_decl(T, '@send'):
                 return send_note_user(seen)
@@ -5139,6 +5149,11 @@ fn @send_visit(T type, seen type) -> type:
             obj := (as[Ptr[Ptr[void]]] p).*
             if @send_mark(obj):
                 @send_verify(as[Ptr[ref_t.child]] obj)
+        #case .ref_trait:
+            impl_p := as[Ptr[Ptr[void]]] *meta.access(as[Ptr[TraitStruct]] p, 'impl')
+            if @send_mark(impl_p.*):
+                send_obj := @getSendObject(impl_p.*)
+                send_obj(1, none, impl_p, impl_p)
         #case .choice:
             switch meta.choice_tag(p.*):
                 #for meta.enum_values(T.Tag) |Tag|:
@@ -5153,7 +5168,7 @@ fn @send_visit(T type, seen type) -> type:
             for 0..p.len() |i|:
                 @send_verify(elems + i)
         #else:
-            -- A closure or a trait object in a value of a `@send` of the program: no copy of it exists.
+            -- A closure in a value of a `@send` of the program: no copy of it exists.
             _ = @send_verify_obj(as[Ptr[Ptr[void]]] p)
 
 -- Counts the object that `pp` points to, when there is one.
@@ -5363,6 +5378,31 @@ fn @intToEnumResult(%T type, val int) -> EnumValueError!T:
 --| Returns the function that releases and destroys `obj`, by its runtime type.
 --| Panics if the type has none.
 #[bind] fn @getDeinitObject(obj Ptr[void]) -> ?DeinitFn
+
+--| Returns `@sendObject` for the type of the object.
+#[bind] fn @getSendObject(obj Ptr[void]) -> SendObjFn
+
+-- Sends a trait object: its box by the `@sendObject` of its type, and its vtable as it is, since it is the same on every
+-- thread of the VM. A program that reaches this gets an `@sendObject` for each type behind a trait object.
+-fn @send_dyn(dst Thread, src Ptr[TraitStruct]) -> TraitStruct:
+    var res TraitStruct = undef
+    @ptr_init(*meta.access(res, 'vtable'), src.vtable)
+    impl_p := as[Ptr[Ptr[void]]] *meta.access(src, 'impl')
+    send_obj := @getSendObject(impl_p.*)
+    send_obj(0, @unsafeCast(Ptr[void], dst), impl_p, as[Ptr[Ptr[void]]] *meta.access(res, 'impl'))
+    return res
+
+-- Sends a box of `T` that a trait object `^Dyn[...]` holds, found by the type of the object (`@send`, `@send_verify`,
+-- `docs/decisions/project_dyn_send.md`). The type is known only at runtime, so one that cannot be sent panics here.
+fn @sendObject[T Any](mode int, dst Ptr[void], src Ptr[Ptr[void]], out Ptr[Ptr[void]]):
+    #if !@sendable(^T):
+        panic('Expected sendable: `' + type.name(T) + '`. A trait object `^Dyn[...]` holds it, so `spawn` finds out ' +
+            'only at runtime that it cannot send it.')
+    #else:
+        if mode == 1:
+            @send_verify(as[Ptr[T]] src.*)
+        else:
+            @ptr_init(as[Ptr[^T]] out, @send_box(T, @unsafeCast(Thread, dst), as[Ptr[^T]] src))
 
 --| Returns `@destruct` for the given type.
 #[bind] fn @getTypeDtor(type_id int) -> ?DeinitFn
@@ -8344,7 +8384,7 @@ fn @check_sendable(%T type):
         meta.error('Expected sendable: `' + type.name(T) + '`. `spawn` copies its arguments and its result to the ' +
             'other thread, which takes values without references, `str`, and slices, `Array`s, `Map`s, options, ' +
             'choices, boxes and structs of those. A `NoCopy` struct or choice, or one with `@deinit`, needs a method ' +
-            '`@send(dst Thread) -> Self`. A trait object `^Dyn[T]` and a closure cannot be sent.')
+            '`@send(dst Thread) -> Self`. A closure cannot be sent.')
 
 #[bind]
 fn @new_shared_state() -> Ptr[byte]

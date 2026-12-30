@@ -1891,7 +1891,11 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/spawn_send_type_ring_deinit_error.cy");
         run.case("concurrency/spawn_send_box.cy");
         run.case("concurrency/spawn_send_box_nested.cy");
-        run.case("concurrency/spawn_send_dyn_error.cy");
+        run.case("concurrency/spawn_send_dyn.cy");
+        run.case("concurrency/spawn_send_dyn_unsendable_panic.cy");
+        run.case("concurrency/spawn_send_dyn_unsendable_result_panic.cy");
+        run.case("concurrency/spawn_send_dyn_mix_panic.cy");
+        run.case("concurrency/spawn_send_dyn_escape_panic.cy");
         run.case("concurrency/spawn_send_ref_child_error.cy");
         run.case("concurrency/spawn_send_outside_panic.cy");
         run.case("concurrency/spawn_send_drop_copy.cy");

@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 1033-471ea71</span>
+    <span class="version">v0.5.17-dev 1036-b7d2333</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -1103,6 +1103,7 @@ global b int = a
 <p>Constants are declared with a const evaluated expression:</p>
 <pre><code class="language-cy">const pi float = 3.14159265358979323846264338327950288419716939937510
 </code></pre>
+<p>A type is not a constant value: <code>const T type = int</code> is the error 'A constant cannot have the type <code>type</code>. Declare a type alias: <code>type T = ...</code>.'. Declare a <a href="#type-aliases" title="">type alias</a> instead.</p>
 <p>The type specifier is optional and can be inferred from the expression:</p>
 <pre><code class="language-cy">const empty = ''
 

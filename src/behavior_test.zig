@@ -1662,6 +1662,7 @@ fn test_modules(run: *Runner) void {
             run.case("concurrency/future_resolver_void.cy");
             run.case("modules/cbor_thread.cy");
             run.case("modules/numeric_thread.cy");
+            run.case("modules/numeric_empty_long.cy");
             run.case("concurrency/spawn_static_panic_msg.cy");
             run.case("concurrency/spawn_long_panic_msg.cy");
             run.case("concurrency/scope_spawn_nocopy.cy");

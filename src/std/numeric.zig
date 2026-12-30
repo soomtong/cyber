@@ -100,6 +100,14 @@ fn index(n: i64) !usize {
     return std.math.cast(usize, n) orelse error.InvalidArgument;
 }
 
+/// Reads the rows and columns for a kernel that goes over the elements. An array without elements is 0 x 0 here: its
+/// other dimension can be as long as an `int`, with no memory to bound it, and a loop over that would not end.
+fn shapeOf(t: *cy.Thread) !struct { usize, usize } {
+    const rows = try index(t.param(i64));
+    const cols = try index(t.param(i64));
+    return if (rows == 0 or cols == 0) .{ 0, 0 } else .{ rows, cols };
+}
+
 /// The operations in the order of `Op` in `numeric.cy`.
 const Op = enum(i64) { add, sub, mul, div, pow, second };
 
@@ -176,8 +184,7 @@ fn apply(op: Op, a: View, b: View, out: View) void {
 /// does not overlap it.
 fn binary(t: *cy.Thread) anyerror!C.Ret {
     const op = try opOf(t.param(i64));
-    const rows = try index(t.param(i64));
-    const cols = try index(t.param(i64));
+    const rows, const cols = try shapeOf(t);
     const a = try View.param(t, rows, cols);
     const b = try View.param(t, rows, cols);
     const out = try View.param(t, rows, cols);
@@ -188,8 +195,7 @@ fn binary(t: *cy.Thread) anyerror!C.Ret {
 /// `fn scalar_(op int, rows int, cols int, a..., k float, left bool, out...)`: `out = a op k`, or `k op a` with `left`.
 fn scalar(t: *cy.Thread) anyerror!C.Ret {
     const op = try opOf(t.param(i64));
-    const rows = try index(t.param(i64));
-    const cols = try index(t.param(i64));
+    const rows, const cols = try shapeOf(t);
     const a = try View.param(t, rows, cols);
     var num = t.param(f64);
     const left = t.param(bool);
@@ -213,8 +219,7 @@ fn ramp(t: *cy.Thread) anyerror!C.Ret {
 /// count as an overlap. The same view does not.
 fn overlaps(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(bool);
-    const rows = try index(t.param(i64));
-    const cols = try index(t.param(i64));
+    const rows, const cols = try shapeOf(t);
     const a = try View.param(t, rows, cols);
     const out = try View.param(t, rows, cols);
     ret.* = false;
@@ -296,8 +301,7 @@ fn isEmpty(a: View) bool {
 /// `fn sum_(rows int, cols int, a...) -> float`
 fn sum(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(f64);
-    const rows = try index(t.param(i64));
-    const cols = try index(t.param(i64));
+    const rows, const cols = try shapeOf(t);
     const a = try View.param(t, rows, cols);
     ret.* = if (isEmpty(a)) 0 else sumRows(.{}, a, 0, rows, 0);
     return C.RetOk;
@@ -447,8 +451,7 @@ fn reduceAxis(t: *cy.Thread) anyerror!C.Ret {
 fn varianceAll(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(f64);
     const ddof: f64 = @floatFromInt(t.param(i64));
-    const rows = try index(t.param(i64));
-    const cols = try index(t.param(i64));
+    const rows, const cols = try shapeOf(t);
     const a = try View.param(t, rows, cols);
     ret.* = std.math.nan(f64);
     if (isEmpty(a)) return C.RetOk;
@@ -462,8 +465,7 @@ fn varianceAll(t: *cy.Thread) anyerror!C.Ret {
 fn extremeAll(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(f64);
     const greatest = t.param(bool);
-    const rows = try index(t.param(i64));
-    const cols = try index(t.param(i64));
+    const rows, const cols = try shapeOf(t);
     const a = try View.param(t, rows, cols);
     var res = std.math.nan(f64);
     if (!isEmpty(a)) {
@@ -520,6 +522,7 @@ fn cumsum(t: *cy.Thread) anyerror!C.Ret {
 /// `fn dot_(rows int, cols int, a..., b..., out [&]float)`: the sum of the products of each row of `a` with the row of
 /// `b`. `b` is one row that repeats, with a step of 0 between rows.
 fn dot(t: *cy.Thread) anyerror!C.Ret {
+    // `out` has a number for each row, also when the rows are empty.
     const rows = try index(t.param(i64));
     const cols = try index(t.param(i64));
     const a = try View.param(t, rows, cols);
@@ -836,8 +839,7 @@ fn compareWith(op: Cmp, a: View, b: View, out: Mask) void {
 /// `fn compare_(op int, rows int, cols int, a..., b..., out mask...)`
 fn compare(t: *cy.Thread) anyerror!C.Ret {
     const op = std.enums.fromInt(Cmp, t.param(i64)) orelse return error.InvalidArgument;
-    const rows = try index(t.param(i64));
-    const cols = try index(t.param(i64));
+    const rows, const cols = try shapeOf(t);
     const a = try View.param(t, rows, cols);
     const b = try View.param(t, rows, cols);
     compareWith(op, a, b, try Mask.param(t, rows, cols));
@@ -847,8 +849,7 @@ fn compare(t: *cy.Thread) anyerror!C.Ret {
 /// `fn compare_scalar_(op int, rows int, cols int, a..., k float, out mask...)`
 fn compareScalar(t: *cy.Thread) anyerror!C.Ret {
     const op = std.enums.fromInt(Cmp, t.param(i64)) orelse return error.InvalidArgument;
-    const rows = try index(t.param(i64));
-    const cols = try index(t.param(i64));
+    const rows, const cols = try shapeOf(t);
     const a = try View.param(t, rows, cols);
     var num = t.param(f64);
     const k: View = .{ .ptr = @ptrCast(&num), .rows = rows, .cols = cols, .row_step = 0, .col_step = 0 };
@@ -862,8 +863,7 @@ const Logic = enum(i64) { both, either, same, differ, second };
 /// `fn logic_(op int, rows int, cols int, a mask..., b mask..., out mask...)`
 fn logic(t: *cy.Thread) anyerror!C.Ret {
     const op = std.enums.fromInt(Logic, t.param(i64)) orelse return error.InvalidArgument;
-    const rows = try index(t.param(i64));
-    const cols = try index(t.param(i64));
+    const rows, const cols = try shapeOf(t);
     const a = try Mask.param(t, rows, cols);
     const b = try Mask.param(t, rows, cols);
     const out = try Mask.param(t, rows, cols);
@@ -888,8 +888,7 @@ fn logic(t: *cy.Thread) anyerror!C.Ret {
 /// `fn count_(rows int, cols int, mask...) -> int`: how many elements are true.
 fn countTrue(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(i64);
-    const rows = try index(t.param(i64));
-    const cols = try index(t.param(i64));
+    const rows, const cols = try shapeOf(t);
     const a = try Mask.param(t, rows, cols);
     var res: i64 = 0;
     for (0..rows) |r| {
@@ -902,8 +901,7 @@ fn countTrue(t: *cy.Thread) anyerror!C.Ret {
 /// `fn select_(rows int, cols int, mask..., a..., out [&]float)`: the numbers where the mask is true, row by row. `out`
 /// has room for exactly these.
 fn select(t: *cy.Thread) anyerror!C.Ret {
-    const rows = try index(t.param(i64));
-    const cols = try index(t.param(i64));
+    const rows, const cols = try shapeOf(t);
     const mask = try Mask.param(t, rows, cols);
     const a = try View.param(t, rows, cols);
     const out = t.param(cy.heap.Span).items(f64);
@@ -922,8 +920,7 @@ fn select(t: *cy.Thread) anyerror!C.Ret {
 
 /// `fn where_(rows int, cols int, mask..., a..., b..., out...)`: `a` where the mask is true, else `b`.
 fn where(t: *cy.Thread) anyerror!C.Ret {
-    const rows = try index(t.param(i64));
-    const cols = try index(t.param(i64));
+    const rows, const cols = try shapeOf(t);
     const mask = try Mask.param(t, rows, cols);
     const a = try View.param(t, rows, cols);
     const b = try View.param(t, rows, cols);
@@ -955,8 +952,7 @@ const Unary = enum(i64) { sqrt, exp, ln, abs, round, floor, ceil };
 /// `fn unary_(op int, rows int, cols int, a..., out...)`
 fn unary(t: *cy.Thread) anyerror!C.Ret {
     const op = std.enums.fromInt(Unary, t.param(i64)) orelse return error.InvalidArgument;
-    const rows = try index(t.param(i64));
-    const cols = try index(t.param(i64));
+    const rows, const cols = try shapeOf(t);
     const a = try View.param(t, rows, cols);
     const out = try View.param(t, rows, cols);
     switch (op) {

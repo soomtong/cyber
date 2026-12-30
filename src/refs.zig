@@ -1429,3 +1429,127 @@ fn mentionedUnresolved(main: *cy.Chunk, index: *const RefIndex, name: []const u8
 fn isWordByte(ch: u8) bool {
     return std.ascii.isAlphanumeric(ch) or ch == '_';
 }
+
+/// Finds the declaration of the type of what is at byte offset `pos` of the main source: of a local, a field, a
+/// parameter, any other expression, or of the type that is named there. A borrow, a pointer, an option and a result
+/// lead to the type they hold (`Vec2` for `&Vec2`, `?Vec2` and `!Vec2`). Null if nothing was recorded there or the type
+/// has no declaration in a source (`int`). `detail` is the name of the type. Valid until the next `find` or compile.
+pub fn findTypeDef(compiler: *cy.Compiler, pos: u32) !?Info {
+    if (compiler.refs_main == null) return null;
+    const picked = pick(compiler, pos) orelse return null;
+    const ref = picked.ref;
+    var type_: *cy.Type = switch (ref.kind) {
+        .expr, .local => ref.type orelse return null,
+        .sym => b: {
+            const sym = ref.data.sym;
+            if (sym.type == .field) break :b sym.cast(.field).type;
+            if (picked.type) |expr_t| break :b expr_t;
+            if (sym.type == .type) break :b sym.cast(.type).type;
+            return null;
+        },
+    };
+    while (true) {
+        if (type_.getRefLikeChild()) |child| {
+            type_ = child;
+            continue;
+        }
+        type_ = switch (type_.kind()) {
+            .option => type_.cast(.option).child_t,
+            .result => type_.cast(.result).child_t,
+            else => break,
+        };
+    }
+    if (type_.kind() == .null) return null;
+    const decl = declOf(&type_.sym().head) orelse return null;
+    var info: Info = .{ .pos = ref.pos, .end = ref.end, .kind = .sym };
+    setDef(compiler, &info, decl);
+    if (info.def_uri.len == 0) return null;
+
+    var buf = std.Io.Writer.Allocating.init(compiler.alloc);
+    defer buf.deinit();
+    try writeTypeName(compiler, &buf.writer, type_);
+    compiler.alloc.free(compiler.ref_detail);
+    compiler.ref_detail = "";
+    compiler.ref_detail = try buf.toOwnedSlice();
+    info.detail = compiler.ref_detail;
+    return info;
+}
+
+/// A range of a source. The layout is that of `CLLocation`.
+pub const Location = extern struct {
+    uri_ptr: [*]const u8,
+    uri_len: usize,
+    /// Byte offsets in that source. `end` is exclusive.
+    pos: u32,
+    end: u32,
+};
+
+fn appendLocation(compiler: *cy.Compiler, decl: *ast.Node) !void {
+    var info: Info = .{};
+    setDef(compiler, &info, decl);
+    if (info.def_uri.len == 0) return;
+    for (compiler.ref_locs.items) |loc| {
+        if (loc.pos == info.def_pos and loc.uri_ptr == info.def_uri.ptr) return;
+    }
+    try compiler.ref_locs.append(compiler.alloc, .{
+        .uri_ptr = info.def_uri.ptr,
+        .uri_len = info.def_uri.len,
+        .pos = info.def_pos,
+        .end = info.def_end,
+    });
+}
+
+/// The method of `type_` that implements the trait method `member`. After a compile that failed, a function whose
+/// signature names an unknown type has no signature to compare. The method with the name is then the answer, since
+/// `Type.get_trait_method_impl` reads the signature of every candidate.
+fn traitMethodImpl(type_: *cy.Type, member: cy.types.TraitMember) ?*cy.Func {
+    const func_sym = type_.sym().getMod().getSym(member.func.name()) orelse return null;
+    if (func_sym.type != .func) return null;
+    var all_resolved = member.func.isResolved();
+    var next: ?*cy.Func = func_sym.cast(.func).first;
+    while (next) |func| : (next = func.next) {
+        if (!func.isResolved()) all_resolved = false;
+    }
+    if (all_resolved) return type_.get_trait_method_impl(member);
+    return func_sym.cast(.func).first;
+}
+
+/// Finds what implements the trait or the trait method named at byte offset `pos` of the main source: the
+/// declarations of the types that declare the trait with `with`, or the methods of those types that implement the
+/// method. Only the types of the last compile are known, those of the main source and of the modules it uses.
+/// Empty if `pos` is at neither. Valid until the next call or compile.
+pub fn findImpls(compiler: *cy.Compiler, pos: u32) ![]const Location {
+    const out = &compiler.ref_locs;
+    out.clearRetainingCapacity();
+    if (compiler.refs_main == null) return out.items;
+    const picked = pick(compiler, pos) orelse return out.items;
+    if (picked.ref.kind != .sym) return out.items;
+    const sym = picked.ref.data.sym;
+
+    var trait_sym: *cy.Sym = sym;
+    var method: ?[]const u8 = null;
+    if (sym.type == .func) {
+        trait_sym = sym.parent orelse return out.items;
+        method = sym.name();
+    }
+    if (trait_sym.type != .type) return out.items;
+    const trait_base = trait_sym.cast(.type).type;
+    if (trait_base.kind() != .generic_trait) return out.items;
+    const trait_t = trait_base.cast(.generic_trait);
+
+    for (compiler.sema.types.items[1..]) |type_| {
+        if (type_.kind() == .null or !type_.implementsTrait(trait_t)) continue;
+        const name = method orelse {
+            if (declOf(&type_.sym().head)) |decl| try appendLocation(compiler, decl);
+            continue;
+        };
+        for (trait_t.members()) |member| {
+            if (!std.mem.eql(u8, member.func.name(), name)) continue;
+            const func = traitMethodImpl(type_, member) orelse continue;
+            if (func.decl) |decl| {
+                if (decl.type() != .null and decl.pos() != cy.NullId) try appendLocation(compiler, decl);
+            }
+        }
+    }
+    return out.items;
+}

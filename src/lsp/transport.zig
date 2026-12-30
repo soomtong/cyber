@@ -80,6 +80,17 @@ pub const Reader = struct {
         }
         const io = stdx.io();
         const stdin = std.Io.File.stdin();
+        // What the client has sent already is read before a message is returned, so that the server can see a
+        // `$/cancelRequest` that follows a request (`cancelled`). Later the buffer must not move: the message that is
+        // returned is a slice of it.
+        var drained: usize = 0;
+        while (drained < max_drain and waitReadable(stdin, 0)) {
+            var chunk: [16 * 1024]u8 = undefined;
+            const n = stdin.readStreaming(io, &.{&chunk}) catch break;
+            if (n == 0) break;
+            try self.buf.appendSlice(self.alloc, chunk[0..n]);
+            drained += n;
+        }
         while (true) {
             if (try parseFrame(self.buf.items)) |frame| {
                 self.consumed = frame.body_end;
@@ -97,19 +108,75 @@ pub const Reader = struct {
             try self.buf.appendSlice(self.alloc, chunk[0..n]);
         }
     }
+
+    /// The ids of the requests that the client cancelled in the messages that are buffered behind the one returned
+    /// last, as the JSON text of each id (`7`, `"a"`). The client cancels a request whose answer it no longer needs: the
+    /// completion of a prefix that grew, the tokens of a text that changed.
+    pub fn cancelled(self: *Reader, arena: std.mem.Allocator) ![]const []const u8 {
+        var out: std.ArrayList([]const u8) = .empty;
+        var rest = self.buf.items[self.consumed..];
+        while (true) {
+            const frame = (parseFrame(rest) catch break) orelse break;
+            const body = rest[frame.body_start..frame.body_end];
+            rest = rest[frame.body_end..];
+            if (std.mem.find(u8, body, "$/cancelRequest") == null) continue;
+            const root = std.json.parseFromSliceLeaky(std.json.Value, arena, body, .{}) catch continue;
+            if (root != .object) continue;
+            const method = root.object.get("method") orelse continue;
+            if (method != .string or !std.mem.eql(u8, method.string, "$/cancelRequest")) continue;
+            const params = root.object.get("params") orelse continue;
+            if (params != .object) continue;
+            const id = params.object.get("id") orelse continue;
+            try out.append(arena, try std.json.Stringify.valueAlloc(arena, id, .{}));
+        }
+        return out.items;
+    }
 };
 
+/// The most that `Reader.next` reads ahead of the message it returns.
+const max_drain = 1 << 20;
+
+extern "kernel32" fn PeekNamedPipe(
+    handle: std.os.windows.HANDLE,
+    buffer: ?*anyopaque,
+    buffer_size: u32,
+    bytes_read: ?*u32,
+    total_avail: ?*u32,
+    bytes_left: ?*u32,
+) callconv(.winapi) c_int;
+extern "kernel32" fn Sleep(ms: u32) callconv(.winapi) void;
+
+/// Whether `file` has bytes to read, waiting for them up to `timeout_ms`.
 fn waitReadable(file: std.Io.File, timeout_ms: u32) bool {
     switch (builtin.os.tag) {
-        .windows, .wasi, .freestanding => return false,
+        .windows => {
+            // An editor starts the server with a pipe as stdin, and a pipe can be asked how much it holds. There is
+            // no wait with a timeout for it, so it is asked every few milliseconds. For anything else (a console,
+            // a file) the answer is no: the caller then does not wait, as before.
+            var waited: u32 = 0;
+            while (true) {
+                var avail: u32 = 0;
+                if (PeekNamedPipe(file.handle, null, 0, null, &avail, null) == 0) {
+                    // A pipe that the client closed has to be read for the end of the stream to be seen.
+                    return std.os.windows.GetLastError() == .BROKEN_PIPE;
+                }
+                if (avail > 0) return true;
+                if (waited >= timeout_ms) return false;
+                const step = @min(5, timeout_ms - waited);
+                Sleep(step);
+                waited += step;
+            }
+        },
+        .wasi, .freestanding => return false,
         else => {
             var fds = [_]std.posix.pollfd{.{
                 .fd = file.handle,
                 .events = std.posix.POLL.IN,
                 .revents = 0,
             }};
-            // If the wait itself fails the read decides.
-            const n = std.posix.poll(&fds, @intCast(timeout_ms)) catch return true;
+            // If the wait itself fails the read decides. Not when only asking (no timeout): the read could block
+            // while a whole message is buffered.
+            const n = std.posix.poll(&fds, @intCast(timeout_ms)) catch return timeout_ms != 0;
             return n > 0;
         },
     }

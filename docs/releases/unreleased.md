@@ -10,3 +10,28 @@
 - Windows 설치 프로그램 `cyber-windows-x64-setup.exe`를 릴리스에 더한다. `C:\Program Files\cyberscript`에 설치하고 시스템 PATH에
   더한다(`docs/decisions/project_windows_installer.md`).
 - Windows zip과 설치 프로그램에 언어 서버 `cyber-lsp.exe`를 넣는다.
+
+## 언어 서버
+
+설계와 확인은 `docs/specs/2026-11-12-lsp-design.md` 21절에 있다.
+
+- 타입 정의로 가기(`textDocument/typeDefinition`): 지역 변수 · 매개변수 · 필드 · 식의 타입 선언으로 간다. `&T` · `^T` ·
+  `?T` · `!T`는 안쪽 타입으로 간다. 파일이 없는 타입(`int`, 표준 모듈의 타입)은 답이 없다.
+- 구현으로 가기(`textDocument/implementation`): trait 이름에서는 `with`로 그 trait를 선언한 타입들로, trait 메서드(선언
+  또는 trait를 거친 호출)에서는 그것을 구현한 메서드들로 간다. 문서와 문서가 쓰는 모듈의 타입만 안다.
+- 선택 넓히기(`textDocument/selectionRange`): 단어, 문자열, 괄호 쌍, 줄, 문장과 그 블록, 바깥 블록, 문서 순서로 넓힌다.
+  텍스트만 보므로 컴파일되지 않는 문서에서도 된다.
+- 모듈 경로 링크(`textDocument/documentLink`): `use lib './lib.cy'`의 경로와 URL을 연다.
+- 범위 semantic tokens(`textDocument/semanticTokens/range`): 편집기가 보이는 부분부터 색을 입힌다.
+- 증분 동기화: `didChange`가 바뀐 범위만 보낸다(`textDocumentSync.change` 2). 전체 텍스트를 보내는 클라이언트도 그대로
+  된다.
+- 요청 취소: 이미 도착한 `$/cancelRequest`가 가리키는 요청은 일을 하지 않고 `RequestCancelled`(-32800)로 답한다.
+- 편집기 밖에서 바뀐 파일: 클라이언트가 동적 등록을 지원하면 `**/*.cy`의 `workspace/didChangeWatchedFiles`를 등록한다.
+  `git checkout`이나 다른 프로그램이 바꾼 모듈이 다음 검사에 바로 반영된다.
+- Windows: 입력이 멈출 때까지 검사를 미루는 150 ms 대기가 Windows에서도 동작한다. 전에는 키 입력마다 바로 검사했다.
+- 포맷: `\r\n` 문서는 줄 끝을 유지한다. 전에는 바뀐 것이 없어도 문서 전체를 `\n`으로 바꾸는 편집을 보냈다.
+- 서버가 만드는 파일 URI는 드라이브의 `:`를 그대로 쓴다(`file:///C:/dir/a.cy`, 전에는 `C%3A`).
+- C API: `cl_vm_type_def_at`, `cl_vm_implementations_at`, `CLLocation`을 더한다.
+- VS Code 확장 0.2.0: `cyber-lsp`를 PATH와 설치 폴더(`Program Files\cyberscript`, `/usr/local/bin`, Homebrew)에서 찾는다.
+  명령 "Cyber: Run File"(편집기 제목의 실행 버튼)과 "Cyber: Show Language Server Output", 설정 `cyber.path` ·
+  `cyber.trace.server`, 서버 버전을 보이는 언어 상태 항목, `:`로 끝난 줄 다음의 자동 들여쓰기를 더한다.

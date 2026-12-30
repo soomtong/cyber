@@ -177,6 +177,8 @@ pub const Compiler = struct {
     failed_allocs_at_start: usize = 0,
     /// The ranges that the last `refs.findAll` returned.
     ref_ranges: std.ArrayList(cy.refs.Range) = .empty,
+    /// The result of the last `refs.findImpls`.
+    ref_locs: std.ArrayList(cy.refs.Location) = .empty,
     /// The tokens that the last `refs.tokens` returned.
     ref_tokens: std.ArrayList(cy.refs.Token) = .empty,
     /// Owns the items that the last `refs.members` or `refs.scope` returned.
@@ -442,6 +444,7 @@ pub const Compiler = struct {
         if (!reset) {
             self.refs.deinit(self.alloc);
             self.ref_ranges.deinit(self.alloc);
+            self.ref_locs.deinit(self.alloc);
             self.ref_tokens.deinit(self.alloc);
             self.ref_locals.deinit(self.alloc);
             self.ref_scope_exits.deinit(self.alloc);
@@ -595,6 +598,7 @@ pub const Compiler = struct {
         self.refs.clearRetainingCapacity();
         self.refs_main = null;
         self.ref_ranges.clearRetainingCapacity();
+        self.ref_locs.clearRetainingCapacity();
         self.ref_tokens.clearRetainingCapacity();
         self.ref_locals.clearRetainingCapacity();
         self.ref_scope_exits.clearRetainingCapacity();

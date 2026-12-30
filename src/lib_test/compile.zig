@@ -3023,3 +3023,67 @@ fn matchDecl(lazy: *std.AutoHashMapUnmanaged(u32, BodyInfo), node: *cy.ast.Node,
         else => {},
     }
 }
+
+test "cl_vm_type_def_at finds the declaration of a type and cl_vm_implementations_at what implements a trait." {
+    const vm = C.vm_init();
+    defer C.vm_deinit(vm);
+    C.vm_set_symbol_info(vm, true);
+
+    const src =
+        \\type Shape trait:
+        \\    fn area() -> int
+        \\
+        \\type Square:
+        \\    with Shape
+        \\    side int
+        \\
+        \\fn (&Square) area() -> int:
+        \\    return self.side
+        \\
+        \\fn half(sq &Square, n ?Square) -> int:
+        \\    return sq.side / 2
+        \\
+        \\var shape ^Dyn[Shape] = ^Square{side: 2}
+        \\print(shape.area())
+        \\
+    ;
+    var info: C.SymbolInfo = undefined;
+    var locs: [*c]const C.Location = null;
+    // Before a compile there is nothing to answer with.
+    try zt.expect(!C.vm_type_def_at(vm, 0, &info));
+    try zt.eq(@as(usize, 0), C.vm_implementations_at(vm, 0, &locs));
+
+    var config = C.defaultCompileConfig();
+    config.skip_codegen = true;
+    try zt.eq(C.Success, C.vm_compile(vm, "main", src, config));
+    const square: u32 = @intCast(std.mem.indexOf(u8, src, "type Square").?);
+
+    // A borrow and an option lead to the type inside.
+    try zt.expect(C.vm_type_def_at(vm, @intCast(std.mem.indexOf(u8, src, "sq.side /").?), &info));
+    try zt.eqStr("Square", C.from_bytes(info.detail));
+    try zt.eqStr("main", C.from_bytes(info.def_uri));
+    try zt.eq(square, info.def_pos);
+    try zt.expect(C.vm_type_def_at(vm, @intCast(std.mem.indexOf(u8, src, "n ?Square").?), &info));
+    try zt.eq(square, info.def_pos);
+    // The type of a field that is `int` is declared in a standard module.
+    if (C.vm_type_def_at(vm, @intCast(std.mem.indexOf(u8, src, "side / 2").?), &info)) {
+        try zt.expect(!std.mem.eql(u8, "main", C.from_bytes(info.def_uri)));
+    }
+    // Nothing is recorded in the space between two declarations.
+    try zt.expect(!C.vm_type_def_at(vm, square - 1, &info));
+
+    // The trait, then a call of its method.
+    try zt.eq(@as(usize, 1), C.vm_implementations_at(vm, @intCast(std.mem.indexOf(u8, src, "Shape trait").?), &locs));
+    try zt.eqStr("main", C.from_bytes(locs[0].uri));
+    try zt.eq(square, locs[0].pos);
+    try zt.eq(@as(usize, 1), C.vm_implementations_at(vm, @intCast(std.mem.indexOf(u8, src, "area())").?), &locs));
+    try zt.eq(@as(u32, @intCast(std.mem.indexOf(u8, src, "fn (&Square) area").?)), locs[0].pos);
+    // A type that is not a trait, and a place without a name.
+    try zt.eq(@as(usize, 0), C.vm_implementations_at(vm, square + 5, &locs));
+    try zt.expect(locs == null);
+
+    // After a reset the answers are gone with the compile.
+    C.vm_reset(vm);
+    try zt.expect(!C.vm_type_def_at(vm, 0, &info));
+    try zt.eq(@as(usize, 0), C.vm_implementations_at(vm, 0, &locs));
+}

@@ -2,6 +2,7 @@
 // gets: the extension starts the server, and the providers answer through the language client.
 
 const assert = require('assert');
+const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
 
@@ -329,6 +330,95 @@ test('Every syntax error gets a diagnostic', async () => {
     const syms = await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', hdoc.uri);
     assert.ok(syms.some((s) => s.name === 'a') && syms.some((s) => s.name === 'b'), JSON.stringify(syms.map((s) => s.name)));
     await edit(hdoc, original);
+});
+
+test('Go to type definition and go to implementations', async () => {
+    const folder = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const sdoc = await vscode.workspace.openTextDocument(path.join(folder, 'shapes.cy'));
+    await vscode.window.showTextDocument(sdoc);
+    const line = (loc) => (loc.targetRange || loc.range).start.line;
+    const target = (loc) => (loc.targetUri || loc.uri).toString();
+
+    // A local of a struct type, and a parameter that borrows one.
+    let locs = await until('the type of `sq`', async () => {
+        const l = await vscode.commands.executeCommand('vscode.executeTypeDefinitionProvider', sdoc.uri, positionOf(sdoc, 'sq.area', 1));
+        return l.length > 0 ? l : null;
+    });
+    assert.strictEqual(target(locs[0]), sdoc.uri.toString());
+    assert.strictEqual(line(locs[0]), positionOf(sdoc, 'type Square').line);
+    locs = await vscode.commands.executeCommand('vscode.executeTypeDefinitionProvider', sdoc.uri, positionOf(sdoc, 'r.w + 1'));
+    assert.strictEqual(line(locs[0]), positionOf(sdoc, 'type Rect').line);
+
+    // The trait: the two types. A call through the trait: the two methods.
+    locs = await vscode.commands.executeCommand('vscode.executeImplementationProvider', sdoc.uri, positionOf(sdoc, 'Shape trait', 1));
+    assert.deepStrictEqual(locs.map(line).sort((a, b) => a - b), [positionOf(sdoc, 'type Square').line, positionOf(sdoc, 'type Rect').line]);
+    locs = await vscode.commands.executeCommand('vscode.executeImplementationProvider', sdoc.uri, positionOf(sdoc, 'shape.area', 7));
+    assert.deepStrictEqual(locs.map(line).sort((a, b) => a - b), [positionOf(sdoc, 'fn (&Square) area').line, positionOf(sdoc, 'fn (&Rect) area').line]);
+});
+
+test('Expand selection and the link of a module path', async () => {
+    const folder = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const sdoc = await vscode.workspace.openTextDocument(path.join(folder, 'shapes.cy'));
+    const at = positionOf(sdoc, 'r.w + 1', 2);
+    const chains = await vscode.commands.executeCommand('vscode.executeSelectionRangeProvider', sdoc.uri, [at]);
+    const texts = [];
+    for (let r = chains[0]; r; r = r.parent) texts.push(sdoc.getText(r.range));
+    assert.deepStrictEqual(texts.slice(0, 5), ['w', 'r.w + 1', '(r.w + 1)', 'side: unit.double(r.w + 1)', '{side: unit.double(r.w + 1)}']);
+    assert.ok(texts.some((text) => text.startsWith('fn widest') && text.endsWith('return sq.area()')), JSON.stringify(texts));
+    assert.strictEqual(texts[texts.length - 1], sdoc.getText());
+
+    const links = await vscode.commands.executeCommand('vscode.executeLinkProvider', sdoc.uri);
+    assert.strictEqual(links.length, 1);
+    assert.strictEqual(sdoc.getText(links[0].range), './unit.cy');
+    assert.strictEqual(links[0].target.fsPath.toLowerCase(), path.join(folder, 'unit.cy').toLowerCase());
+});
+
+test('A change that another program writes to a module is seen', async () => {
+    const folder = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const sdoc = await vscode.workspace.openTextDocument(path.join(folder, 'shapes.cy'));
+    await vscode.window.showTextDocument(sdoc);
+    const libFile = path.join(folder, 'unit.cy');
+    const before = fs.readFileSync(libFile, 'utf8');
+    await until('no diagnostics', () => vscode.languages.getDiagnostics(sdoc.uri).filter((d) => d.severity === vscode.DiagnosticSeverity.Error).length === 0);
+    try {
+        // Not through the editor: the file watcher tells the server.
+        fs.writeFileSync(libFile, before.replace('fn double', 'fn triple'));
+        const diags = await until('the error of the renamed function', () => {
+            const d = vscode.languages.getDiagnostics(sdoc.uri).filter((x) => x.message.includes('double'));
+            return d.length > 0 ? d : null;
+        });
+        assert.ok(diags[0].message.includes('Cannot find the symbol `double`'), diags[0].message);
+    } finally {
+        fs.writeFileSync(libFile, before);
+    }
+    await until('the error to go away', () => vscode.languages.getDiagnostics(sdoc.uri).filter((d) => d.severity === vscode.DiagnosticSeverity.Error).length === 0);
+});
+
+test('The commands of the extension and the programs it finds', async () => {
+    const commands = await vscode.commands.getCommands(true);
+    for (const name of ['cyber.restartServer', 'cyber.runFile', 'cyber.showOutput']) {
+        assert.ok(commands.includes(name), name);
+    }
+    const ext = vscode.extensions.all.find((e) => e.packageJSON && e.packageJSON.name === 'cyber' && e.exports && e.exports.serverCommand);
+    assert.ok(ext, 'the extension exports its lookups');
+    // The server of the test is the one the setting names.
+    assert.strictEqual(ext.exports.serverCommand(), vscode.workspace.getConfiguration('cyber').get('lsp.path'));
+    assert.strictEqual(ext.exports.findProgram('no-such-program-of-cyber'), undefined);
+
+    // Run File starts a task that runs the file.
+    const folder = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const ended = new Promise((resolve) => {
+        const sub = vscode.tasks.onDidEndTaskProcess((e) => {
+            if (e.execution.task.definition.type === 'cyber') {
+                sub.dispose();
+                resolve(e);
+            }
+        });
+    });
+    await vscode.commands.executeCommand('cyber.runFile', vscode.Uri.file(path.join(folder, 'lib.cy')));
+    const end = await Promise.race([ended, sleep(20000).then(() => null)]);
+    assert.ok(end, 'the task ended');
+    assert.strictEqual(end.execution.task.definition.file, path.join(folder, 'lib.cy'));
 });
 
 test('The server is restarted by the command and answers again', async () => {

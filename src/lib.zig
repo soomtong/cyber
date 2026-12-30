@@ -653,6 +653,36 @@ export fn cl_vm_symbol_at(vm: *cy.VM, pos: u32, out: *C.SymbolInfo) bool {
     return true;
 }
 
+export fn cl_vm_type_def_at(vm: *cy.VM, pos: u32, out: *C.SymbolInfo) bool {
+    out.* = std.mem.zeroes(C.SymbolInfo);
+    const info = (cy.refs.findTypeDef(vm.compiler, pos) catch return false) orelse return false;
+    out.* = .{
+        .kind = C.SymbolDecl,
+        .pos = info.pos,
+        .end_pos = info.end,
+        .detail = C.to_bytes(info.detail),
+        .has_def = true,
+        .def_uri = C.to_bytes(info.def_uri),
+        .def_pos = info.def_pos,
+        .def_end_pos = info.def_end,
+    };
+    return true;
+}
+
+comptime {
+    std.debug.assert(@sizeOf(C.Location) == @sizeOf(cy.refs.Location));
+    std.debug.assert(@offsetOf(C.Location, "pos") == @offsetOf(cy.refs.Location, "pos"));
+    std.debug.assert(@offsetOf(C.Location, "end_pos") == @offsetOf(cy.refs.Location, "end"));
+}
+
+export fn cl_vm_implementations_at(vm: *cy.VM, pos: u32, out: *[*c]const C.Location) usize {
+    out.* = null;
+    const locs = cy.refs.findImpls(vm.compiler, pos) catch return 0;
+    if (locs.len == 0) return 0;
+    out.* = @ptrCast(locs.ptr);
+    return locs.len;
+}
+
 export fn cl_vm_symbol_refs(vm: *cy.VM, pos: u32, out: *[*c]const C.Range) usize {
     out.* = null;
     const ranges = cy.refs.findAll(vm.compiler, pos) catch return 0;

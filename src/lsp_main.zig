@@ -15,6 +15,7 @@ test {
     _ = @import("lsp/complete.zig");
     _ = @import("lsp/rank.zig");
     _ = @import("lsp/assist.zig");
+    _ = @import("lsp/select.zig");
     _ = @import("lsp/workspace.zig");
     _ = @import("lsp/server.zig");
     _ = @import("lsp/test.zig");
@@ -74,7 +75,13 @@ pub fn main(init: std.process.Init.Minimal) !u8 {
             return 1;
         };
         switch (event) {
-            .message => |body| try server.handle(body),
+            .message => |body| {
+                // A request that the client cancelled in a message that is already here is answered without the work.
+                var arena: std.heap.ArenaAllocator = .init(alloc);
+                defer arena.deinit();
+                const cancelled = try reader.cancelled(arena.allocator());
+                if (cancelled.len == 0 or !try server.cancel(body, cancelled)) try server.handle(body);
+            },
             .idle => try server.flush(),
             .eof => break,
         }

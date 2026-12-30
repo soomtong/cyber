@@ -15,6 +15,7 @@ const complete = @import("complete.zig");
 const rank = @import("rank.zig");
 const workspace = @import("workspace.zig");
 const assist = @import("assist.zig");
+const select = @import("select.zig");
 
 const Value = std.json.Value;
 const Encoding = position.Encoding;
@@ -29,6 +30,7 @@ const ErrorCode = struct {
     const internal_error = -32603;
     const server_not_initialized = -32002;
     const request_failed = -32803;
+    const request_cancelled = -32800;
 };
 
 const Document = struct {
@@ -134,6 +136,8 @@ pub const Server = struct {
 
     encoding: Encoding = .utf16,
     related_information: bool = false,
+    /// The client lets the server register for the files that change outside of the editor.
+    watch_files: bool = false,
     initialized: bool = false,
     shutdown: bool = false,
     exit: bool = false,
@@ -320,6 +324,29 @@ pub const Server = struct {
         };
     }
 
+    /// Answers the request `body` with the error `RequestCancelled` if its id is one of `ids` (each the JSON text of an
+    /// id). Returns false, with nothing done, for any other message: a notification changes the state of the server
+    /// and is never skipped, nor are `initialize` and `shutdown`.
+    pub fn cancel(self: *Server, body: []const u8, ids: []const []const u8) !bool {
+        var arena_state: std.heap.ArenaAllocator = .init(self.alloc);
+        defer arena_state.deinit();
+        const arena = arena_state.allocator();
+        const root = std.json.parseFromSliceLeaky(Value, arena, body, .{}) catch return false;
+        if (root != .object) return false;
+        const id = root.object.get("id") orelse return false;
+        if (id != .integer and id != .string) return false;
+        const method = getStr(root, "method") orelse return false;
+        if (std.mem.eql(u8, method, "initialize") or std.mem.eql(u8, method, "shutdown")) return false;
+        const text = try std.json.Stringify.valueAlloc(arena, id, .{});
+        for (ids) |cancelled| {
+            if (std.mem.eql(u8, cancelled, text)) {
+                try self.replyError(id, ErrorCode.request_cancelled, "The request was cancelled.");
+                return true;
+            }
+        }
+        return false;
+    }
+
     fn dispatch(self: *Server, arena: std.mem.Allocator, method: []const u8, id: ?Value, params: Value) !void {
         if (std.mem.eql(u8, method, "exit")) {
             self.exit = true;
@@ -345,11 +372,10 @@ pub const Server = struct {
         if (std.mem.eql(u8, method, "textDocument/didOpen")) {
             try self.onDidOpen(params);
         } else if (std.mem.eql(u8, method, "textDocument/didChange")) {
-            try self.onDidChange(params);
+            try self.onDidChange(arena, params);
         } else if (std.mem.eql(u8, method, "textDocument/didSave")) {
             // A saved file can be a module of any open document.
-            var iter = self.docs.valueIterator();
-            while (iter.next()) |doc| doc.*.dirty = true;
+            self.markAllDirty();
             self.files_listed = false;
         } else if (std.mem.eql(u8, method, "textDocument/didClose")) {
             try self.onDidClose(params);
@@ -371,8 +397,24 @@ pub const Server = struct {
             try self.onSignatureHelp(arena, id, params);
         } else if (std.mem.eql(u8, method, "workspace/symbol")) {
             try self.onWorkspaceSymbol(arena, id, params);
-        } else if (std.mem.eql(u8, method, "textDocument/semanticTokens/full")) {
+        } else if (std.mem.eql(u8, method, "textDocument/semanticTokens/full") or
+            std.mem.eql(u8, method, "textDocument/semanticTokens/range"))
+        {
             try self.onSemanticTokens(arena, id, params);
+        } else if (std.mem.eql(u8, method, "textDocument/selectionRange")) {
+            try self.onSelectionRange(arena, id, params);
+        } else if (std.mem.eql(u8, method, "textDocument/documentLink")) {
+            try self.onDocumentLink(arena, id, params);
+        } else if (std.mem.eql(u8, method, "textDocument/typeDefinition")) {
+            try self.onTypeDefinition(arena, id, params);
+        } else if (std.mem.eql(u8, method, "textDocument/implementation")) {
+            try self.onImplementation(arena, id, params);
+        } else if (std.mem.eql(u8, method, "initialized")) {
+            try self.onInitialized();
+        } else if (std.mem.eql(u8, method, "workspace/didChangeWatchedFiles")) {
+            // A file that another program wrote can be a module of any open document.
+            self.markAllDirty();
+            self.files_listed = false;
         } else if (std.mem.eql(u8, method, "textDocument/references")) {
             try self.onReferences(arena, id, params);
         } else if (std.mem.eql(u8, method, "textDocument/documentHighlight")) {
@@ -415,6 +457,10 @@ pub const Server = struct {
         if (getPath(params, &.{ "capabilities", "textDocument", "publishDiagnostics", "relatedInformation" })) |v| {
             self.related_information = v == .bool and v.bool;
         }
+        self.watch_files = false;
+        if (getPath(params, &.{ "capabilities", "workspace", "didChangeWatchedFiles", "dynamicRegistration" })) |v| {
+            self.watch_files = v == .bool and v.bool;
+        }
         for (self.roots.items) |root| self.alloc.free(root);
         self.roots.clearRetainingCapacity();
         if (getPath(params, &.{"workspaceFolders"})) |folders| {
@@ -446,9 +492,9 @@ pub const Server = struct {
             try jw.beginObject();
             try jw.objectField("openClose");
             try jw.write(true);
-            // Full sync: every change carries the whole text.
+            // Incremental sync: a change carries the range that it replaces.
             try jw.objectField("change");
-            try jw.write(1);
+            try jw.write(2);
             try jw.objectField("save");
             try jw.write(true);
             try jw.endObject();
@@ -485,7 +531,20 @@ pub const Server = struct {
             try jw.endObject();
             try jw.objectField("full");
             try jw.write(true);
+            try jw.objectField("range");
+            try jw.write(true);
             try jw.endObject();
+            try jw.objectField("selectionRangeProvider");
+            try jw.write(true);
+            try jw.objectField("documentLinkProvider");
+            try jw.beginObject();
+            try jw.objectField("resolveProvider");
+            try jw.write(false);
+            try jw.endObject();
+            try jw.objectField("typeDefinitionProvider");
+            try jw.write(true);
+            try jw.objectField("implementationProvider");
+            try jw.write(true);
             try jw.objectField("completionProvider");
             try jw.beginObject();
             try jw.objectField("triggerCharacters");
@@ -543,16 +602,83 @@ pub const Server = struct {
         try self.setDocument(uri, text, getInt(item, "version"));
     }
 
-    fn onDidChange(self: *Server, params: Value) !void {
+    /// Asks the client to tell when a `.cy` file changes outside of the editor: a `git checkout`, a generator, another
+    /// editor. Without it such a file is read again only after the next document is opened, saved or closed.
+    fn onInitialized(self: *Server) !void {
+        if (!self.watch_files) return;
+        var b: Builder = undefined;
+        b.init(self.alloc);
+        defer b.deinit();
+        const jw = &b.jw;
+        try jw.beginObject();
+        try jw.objectField("jsonrpc");
+        try jw.write("2.0");
+        try jw.objectField("id");
+        try jw.write("cyber-lsp/watch");
+        try jw.objectField("method");
+        try jw.write("client/registerCapability");
+        try jw.objectField("params");
+        try jw.beginObject();
+        try jw.objectField("registrations");
+        try jw.beginArray();
+        try jw.beginObject();
+        try jw.objectField("id");
+        try jw.write("cyber-lsp/watch");
+        try jw.objectField("method");
+        try jw.write("workspace/didChangeWatchedFiles");
+        try jw.objectField("registerOptions");
+        try jw.beginObject();
+        try jw.objectField("watchers");
+        try jw.beginArray();
+        try jw.beginObject();
+        try jw.objectField("globPattern");
+        try jw.write("**/*.cy");
+        try jw.endObject();
+        try jw.endArray();
+        try jw.endObject();
+        try jw.endObject();
+        try jw.endArray();
+        try jw.endObject();
+        try jw.endObject();
+        try self.send(&b);
+    }
+
+    fn markAllDirty(self: *Server) void {
+        var iter = self.docs.valueIterator();
+        while (iter.next()) |doc| doc.*.dirty = true;
+        self.compiled = null;
+    }
+
+    /// Applies the changes in order. A change with a range replaces that range of the text as the changes before it
+    /// left it. A change without one is the whole text.
+    fn onDidChange(self: *Server, arena: std.mem.Allocator, params: Value) !void {
         const item = getPath(params, &.{"textDocument"}) orelse return error.InvalidParams;
         const uri = getStr(item, "uri") orelse return error.InvalidParams;
         const changes = getPath(params, &.{"contentChanges"}) orelse return error.InvalidParams;
         if (changes != .array or changes.array.items.len == 0) return error.InvalidParams;
-        // With full sync the last change is the text.
-        const last = changes.array.items[changes.array.items.len - 1];
-        if (last == .object and last.object.get("range") != null) return error.InvalidParams;
-        const text = getStr(last, "text") orelse return error.InvalidParams;
-        try self.setDocument(uri, text, getInt(item, "version"));
+        // One buffer takes every change: a replace of all matches comes as thousands of changes in one message.
+        var text: std.ArrayList(u8) = .empty;
+        var known = false;
+        if (self.docs.get(uri)) |doc| {
+            try text.appendSlice(arena, doc.text);
+            known = true;
+        }
+        for (changes.array.items) |change| {
+            const new_text = getStr(change, "text") orelse return error.InvalidParams;
+            const range_v = getPath(change, &.{"range"}) orelse {
+                text.clearRetainingCapacity();
+                try text.appendSlice(arena, new_text);
+                known = true;
+                continue;
+            };
+            // A range edit of a document that was never opened has nothing to apply to.
+            if (!known) return error.InvalidParams;
+            const start = positionOffset(text.items, getPath(range_v, &.{"start"}), self.encoding) orelse return error.InvalidParams;
+            const end = positionOffset(text.items, getPath(range_v, &.{"end"}), self.encoding) orelse return error.InvalidParams;
+            if (start > end) return error.InvalidParams;
+            try text.replaceRange(arena, start, end - start, new_text);
+        }
+        try self.setDocument(uri, text.items, getInt(item, "version"));
     }
 
     fn setDocument(self: *Server, uri: []const u8, text: []const u8, version: ?i64) !void {
@@ -1001,13 +1127,7 @@ pub const Server = struct {
 
     /// The byte offset of an LSP position object in the document. Null when it is not one.
     fn offsetAt(self: *Server, doc: *Document, pos_v: ?Value) ?usize {
-        const v = pos_v orelse return null;
-        const line = getInt(v, "line") orelse return null;
-        const character = getInt(v, "character") orelse return null;
-        return position.toOffset(doc.text, .{
-            .line = std.math.cast(u32, line) orelse return null,
-            .character = std.math.cast(u32, character) orelse return null,
-        }, self.encoding);
+        return positionOffset(doc.text, pos_v, self.encoding);
     }
 
     /// Compiles `text` as the source `path` without running it. The VM then no longer holds the compile of a document.
@@ -1116,6 +1236,150 @@ pub const Server = struct {
             .end = self.positionIn(src, info.def_end_pos),
         });
         try jw.endObject();
+        try jw.endObject();
+        try self.send(&b);
+    }
+
+    /// Replies with the declaration of the type of the name or expression at the position: of `Vec2` for a local
+    /// `v &Vec2` or `?Vec2`. Null for a type without a declaration in a file (`int`, a type of a standard module).
+    fn onTypeDefinition(self: *Server, arena: std.mem.Allocator, id: ?Value, params: Value) !void {
+        const doc = try self.docOf(params);
+        const offset = try self.offsetOf(doc, params);
+        if (self.compiled != doc) _ = self.compile(doc);
+        var info: c.SymbolInfo = undefined;
+        if (!c.vm_type_def_at(self.vm, @intCast(offset), &info) or !info.has_def) return self.replyNull(id);
+        const loc: c.Location = .{ .uri = info.def_uri, .pos = info.def_pos, .end_pos = info.def_end_pos };
+        // A type of a standard module has no document to go to.
+        if (self.sourceOf(arena, doc, c.from_bytes(info.def_uri)) == null) return self.replyNull(id);
+
+        var b: Builder = undefined;
+        b.init(self.alloc);
+        defer b.deinit();
+        const jw = &b.jw;
+        try beginReply(jw, id);
+        try jw.objectField("result");
+        try jw.beginArray();
+        try self.writeLocation(arena, jw, doc, loc);
+        try jw.endArray();
+        try jw.endObject();
+        try self.send(&b);
+    }
+
+    /// Replies with the types that implement the trait at the position, or with the methods that implement the trait
+    /// method there. Only the types that the document and its modules declare are known: the document is what was
+    /// compiled.
+    fn onImplementation(self: *Server, arena: std.mem.Allocator, id: ?Value, params: Value) !void {
+        const doc = try self.docOf(params);
+        const offset = try self.offsetOf(doc, params);
+        if (self.compiled != doc) _ = self.compile(doc);
+        var ptr: [*c]const c.Location = null;
+        const len = c.vm_implementations_at(self.vm, @intCast(offset), &ptr);
+        if (len == 0 or ptr == null) return self.replyNull(id);
+
+        var b: Builder = undefined;
+        b.init(self.alloc);
+        defer b.deinit();
+        const jw = &b.jw;
+        try beginReply(jw, id);
+        try jw.objectField("result");
+        try jw.beginArray();
+        for (ptr[0..len]) |loc| try self.writeLocation(arena, jw, doc, loc);
+        try jw.endArray();
+        try jw.endObject();
+        try self.send(&b);
+    }
+
+    /// Writes a place that the compiler names, if it is in a source that the server can read. A standard module has
+    /// no document to go to.
+    fn writeLocation(self: *Server, arena: std.mem.Allocator, jw: *std.json.Stringify, doc: *Document, loc: c.Location) !void {
+        const path = c.from_bytes(loc.uri);
+        const src = self.sourceOf(arena, doc, path) orelse return;
+        if (loc.pos > loc.end_pos or loc.end_pos > src.len) return;
+        const uri = if (std.mem.eql(u8, path, doc.path))
+            doc.uri
+        else if (self.docByPath(path)) |other|
+            other.uri
+        else
+            try pathToUri(arena, path);
+        try jw.beginObject();
+        try jw.objectField("uri");
+        try jw.write(uri);
+        try jw.objectField("range");
+        try writeRange(jw, .{
+            .start = self.positionIn(src, loc.pos),
+            .end = self.positionIn(src, loc.end_pos),
+        });
+        try jw.endObject();
+    }
+
+    /// Replies, for each position, with the ranges that "expand selection" steps through, as a chain from the
+    /// smallest to the whole document (`select.selectionRanges`).
+    fn onSelectionRange(self: *Server, arena: std.mem.Allocator, id: ?Value, params: Value) !void {
+        const doc = try self.docOf(params);
+        const positions = getPath(params, &.{"positions"}) orelse return error.InvalidParams;
+        if (positions != .array) return error.InvalidParams;
+
+        var b: Builder = undefined;
+        b.init(self.alloc);
+        defer b.deinit();
+        const jw = &b.jw;
+        try beginReply(jw, id);
+        try jw.objectField("result");
+        try jw.beginArray();
+        for (positions.array.items) |pos_v| {
+            const offset = self.offsetAt(doc, pos_v) orelse return error.InvalidParams;
+            const ranges = try select.selectionRanges(arena, doc.text, offset);
+            // Each range holds the next larger one as its `parent`. The largest has none.
+            for (ranges, 0..) |range, i| {
+                if (i > 0) try jw.objectField("parent");
+                try jw.beginObject();
+                try jw.objectField("range");
+                try writeRange(jw, .{
+                    .start = self.positionIn(doc.text, range.start),
+                    .end = self.positionIn(doc.text, range.end),
+                });
+            }
+            for (ranges) |_| try jw.endObject();
+        }
+        try jw.endArray();
+        try jw.endObject();
+        try self.send(&b);
+    }
+
+    /// Replies with a link for the path or the url of each `use` statement. A path is relative to the document.
+    fn onDocumentLink(self: *Server, arena: std.mem.Allocator, id: ?Value, params: Value) !void {
+        const doc = try self.docOf(params);
+        const links = try select.useLinks(arena, doc.text);
+
+        var b: Builder = undefined;
+        b.init(self.alloc);
+        defer b.deinit();
+        const jw = &b.jw;
+        try beginReply(jw, id);
+        try jw.objectField("result");
+        try jw.beginArray();
+        for (links) |link| {
+            var target: []const u8 = undefined;
+            if (std.mem.startsWith(u8, link.spec, "http://") or std.mem.startsWith(u8, link.spec, "https://")) {
+                target = link.spec;
+            } else {
+                // A document that has no file has no directory for the path to start from.
+                if (!std.Io.Dir.path.isAbsolute(doc.path)) continue;
+                const dir = std.Io.Dir.path.dirname(doc.path) orelse continue;
+                const path = try std.Io.Dir.path.resolve(arena, &.{ dir, link.spec });
+                target = try pathToUri(arena, path);
+            }
+            try jw.beginObject();
+            try jw.objectField("range");
+            try writeRange(jw, .{
+                .start = self.positionIn(doc.text, link.start),
+                .end = self.positionIn(doc.text, link.end),
+            });
+            try jw.objectField("target");
+            try jw.write(target);
+            try jw.endObject();
+        }
+        try jw.endArray();
         try jw.endObject();
         try self.send(&b);
     }
@@ -1487,6 +1751,13 @@ pub const Server = struct {
         var ptr: [*c]const c.Token = null;
         const len = c.vm_symbol_tokens(self.vm, &ptr);
         const tokens: []const c.Token = if (len == 0 or ptr == null) &.{} else ptr[0..len];
+        // `semanticTokens/range` asks for the tokens that touch a range, which is what an editor shows first.
+        var from: usize = 0;
+        var to: usize = doc.text.len;
+        if (getPath(params, &.{"range"})) |range_v| {
+            from = self.offsetAt(doc, getPath(range_v, &.{"start"})) orelse return error.InvalidParams;
+            to = self.offsetAt(doc, getPath(range_v, &.{"end"})) orelse return error.InvalidParams;
+        }
 
         // Five numbers per token: the line and the start relative to the token before, the length, the type
         // and the modifiers. The tokens come sorted, so the text is walked once.
@@ -1498,6 +1769,7 @@ pub const Server = struct {
         var prev_char: u32 = 0;
         for (tokens) |token| {
             if (token.end_pos > doc.text.len or token.pos < offset) continue;
+            if (token.end_pos < from or token.pos > to) continue;
             const semantic = semanticType(token.kind) orelse continue;
             while (offset < token.pos) : (offset += 1) {
                 if (doc.text[offset] == '\n') {
@@ -2245,7 +2517,23 @@ pub const Server = struct {
         defer if (out.ptr != null) c.vm_freeb(self.vm, c.from_bytes(out));
         // A source with a syntax error is left as it is. The diagnostics already say why.
         if (res != c.FormatOk) return self.replyNull(id);
-        const text = c.from_bytes(out);
+        var text = c.from_bytes(out);
+        // The formatter writes `\n`. A document with `\r\n` keeps its line ends: an editor that does not convert the
+        // edit would otherwise get a file with both, and one that does would see a change where there is none.
+        var crlf: ?[]u8 = null;
+        defer if (crlf) |buf| self.alloc.free(buf);
+        if (usesCrlf(doc.text)) {
+            // A multiline string keeps its own line ends, which already have the `\r`.
+            var buf: std.ArrayList(u8) = .empty;
+            errdefer buf.deinit(self.alloc);
+            try buf.ensureTotalCapacity(self.alloc, text.len + text.len / 16);
+            for (text, 0..) |ch, i| {
+                if (ch == '\n' and (i == 0 or text[i - 1] != '\r')) try buf.append(self.alloc, '\r');
+                try buf.append(self.alloc, ch);
+            }
+            crlf = try buf.toOwnedSlice(self.alloc);
+            text = crlf.?;
+        }
 
         var b: Builder = undefined;
         b.init(self.alloc);
@@ -2488,6 +2776,12 @@ fn applyRename(arena: std.mem.Allocator, text: []const u8, edits: []const c.Rang
     return out.items;
 }
 
+/// Whether the first line of `text` ends with `\r\n`.
+fn usesCrlf(text: []const u8) bool {
+    const nl = std.mem.findScalar(u8, text, '\n') orelse return false;
+    return nl > 0 and text[nl - 1] == '\r';
+}
+
 fn sortRanges(ranges: []c.Range) void {
     std.mem.sort(c.Range, ranges, {}, struct {
         fn lessThan(_: void, x: c.Range, y: c.Range) bool {
@@ -2552,6 +2846,7 @@ fn isNotification(method: []const u8) bool {
     const known = [_][]const u8{
         "exit",
         "initialized",
+        "workspace/didChangeWatchedFiles",
         "textDocument/didOpen",
         "textDocument/didChange",
         "textDocument/didSave",
@@ -2579,6 +2874,17 @@ fn writeRange(jw: *std.json.Stringify, range: Range) !void {
     try jw.objectField("end");
     try writePosition(jw, range.end);
     try jw.endObject();
+}
+
+/// The byte offset of an LSP position object in `text`. Null when it is not one.
+fn positionOffset(text: []const u8, pos_v: ?Value, encoding: Encoding) ?usize {
+    const v = pos_v orelse return null;
+    const line = getInt(v, "line") orelse return null;
+    const character = getInt(v, "character") orelse return null;
+    return position.toOffset(text, .{
+        .line = std.math.cast(u32, line) orelse return null,
+        .character = std.math.cast(u32, character) orelse return null,
+    }, encoding);
 }
 
 fn writePosition(jw: *std.json.Stringify, pos: position.Position) !void {
@@ -2736,9 +3042,11 @@ pub fn pathToUri(alloc: std.mem.Allocator, path: []const u8) ![]u8 {
     errdefer out.deinit(alloc);
     try out.appendSlice(alloc, "file://");
     if (path.len > 0 and path[0] != '/') try out.append(alloc, '/');
-    for (path) |ch| {
+    for (path, 0..) |ch, i| {
         const keep = std.ascii.isAlphanumeric(ch) or switch (ch) {
             '-', '.', '_', '~', '/' => true,
+            // The colon of a drive (`C:\dir`) is written as it is, the way most clients write it.
+            ':' => i == 1 and std.ascii.isAlphabetic(path[0]),
             else => false,
         };
         if (keep) {

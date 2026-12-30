@@ -182,7 +182,12 @@ test "The server follows the lifecycle of the protocol." {
     );
     try t.expectEqualStrings("a", str(out[0], &.{"id"}));
     try t.expectEqualStrings("utf-16", str(out[0], &.{ "result", "capabilities", "positionEncoding" }));
-    try t.expectEqual(@as(i64, 1), int(out[0], &.{ "result", "capabilities", "textDocumentSync", "change" }));
+    try t.expectEqual(@as(i64, 2), int(out[0], &.{ "result", "capabilities", "textDocumentSync", "change" }));
+    try t.expect(get(out[0], &.{ "result", "capabilities", "selectionRangeProvider" }).?.bool);
+    try t.expect(get(out[0], &.{ "result", "capabilities", "typeDefinitionProvider" }).?.bool);
+    try t.expect(get(out[0], &.{ "result", "capabilities", "implementationProvider" }).?.bool);
+    try t.expect(get(out[0], &.{ "result", "capabilities", "semanticTokensProvider", "range" }).?.bool);
+    try t.expect(get(out[0], &.{ "result", "capabilities", "documentLinkProvider" }) != null);
     try t.expect(get(out[0], &.{ "result", "capabilities", "documentFormattingProvider" }).?.bool);
     try t.expect(get(out[0], &.{ "result", "capabilities", "documentRangeFormattingProvider" }).?.bool);
     try t.expect(get(out[0], &.{ "result", "capabilities", "documentSymbolProvider" }).?.bool);
@@ -206,7 +211,7 @@ test "The server follows the lifecycle of the protocol." {
 
     // A request that the server does not know gets an error, a notification is skipped, a reply is ignored.
     out = try s.send(
-        \\{"jsonrpc":"2.0","id":3,"method":"textDocument/typeDefinition","params":{}}
+        \\{"jsonrpc":"2.0","id":3,"method":"textDocument/moniker","params":{}}
     );
     try t.expectEqual(@as(i64, -32601), int(out[0], &.{ "error", "code" }));
     out = try s.send(
@@ -2560,4 +2565,272 @@ test "The else of a switch that takes more than three names of an error set gets
         \\
     );
     try t.expectEqual(@as(usize, 0), actions.len);
+}
+
+test "A change with a range replaces that range of the text." {
+    var s: Session = undefined;
+    try s.init();
+    defer s.deinit();
+    try s.initialize("[]");
+    try s.open(main_uri, 1, "a := 1\nprint(a + nope)\n");
+    var out = try s.flush();
+    try t.expectEqual(@as(usize, 1), items(out[0], &.{ "params", "diagnostics" }).len);
+
+    // Two changes in one message. The second is in positions of the text after the first: `nope` becomes `a`, then
+    // the `1` of the first line becomes `'한'`.
+    out = try s.send(
+        \\{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///cyber-lsp-test/main.cy","version":2},
+        \\"contentChanges":[{"range":{"start":{"line":1,"character":10},"end":{"line":1,"character":14}},"text":"a"},
+        \\{"range":{"start":{"line":0,"character":5},"end":{"line":0,"character":6}},"text":"'한'"}]}}
+    );
+    try t.expectEqual(@as(usize, 0), out.len);
+    out = try s.flush();
+    try t.expectEqual(@as(usize, 1), out.len);
+    try t.expectEqual(@as(i64, 2), int(out[0], &.{ "params", "version" }));
+    try t.expectEqual(@as(usize, 0), items(out[0], &.{ "params", "diagnostics" }).len);
+    const reply = try s.requestAt("textDocument/hover", main_uri, 1, 6);
+    try t.expectEqualStrings("```cyber\na str\n```", str(reply, &.{ "result", "contents", "value" }));
+
+    // A change without a range is the whole text, and a range change after it applies to that.
+    out = try s.send(
+        \\{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///cyber-lsp-test/main.cy","version":3},
+        \\"contentChanges":[{"text":"b := 2\n"},{"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":0}},"text":"print(b + c)\n"}]}}
+    );
+    out = try s.flush();
+    const diags = items(out[0], &.{ "params", "diagnostics" });
+    try t.expectEqual(@as(usize, 1), diags.len);
+    try expectRange(get(diags[0], &.{"range"}).?, 1, 10, 1, 11);
+
+    // A range in a document that is not open, and a range that ends before it starts.
+    out = try s.send(
+        \\{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///none.cy","version":1},
+        \\"contentChanges":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"text":"x"}]}}
+    );
+    try t.expectEqual(@as(usize, 0), out.len);
+    out = try s.send(
+        \\{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///cyber-lsp-test/main.cy","version":4},
+        \\"contentChanges":[{"range":{"start":{"line":0,"character":3},"end":{"line":0,"character":1}},"text":"x"}]}}
+    );
+    try t.expectEqual(@as(usize, 0), out.len);
+}
+
+test "Go to type definition and go to implementation." {
+    var s: Session = undefined;
+    try s.init();
+    defer s.deinit();
+    try s.initialize("[]");
+    try s.open(main_uri, 1,
+        \\type Shape trait:
+        \\    fn area() -> int
+        \\
+        \\type Square:
+        \\    with Shape
+        \\    side int
+        \\
+        \\fn (&Square) area() -> int:
+        \\    return self.side * self.side
+        \\
+        \\type Rect:
+        \\    with Shape
+        \\    w int
+        \\    h int
+        \\    inner ?Square
+        \\
+        \\fn (&Rect) area() -> int:
+        \\    return self.w * self.h
+        \\
+        \\fn first(r &Rect) -> int:
+        \\    sq := Square{side: 2}
+        \\    n := sq.side
+        \\    return n + r.w
+        \\
+        \\var shape ^Dyn[Shape] = ^Square{side: 2}
+        \\print(shape.area())
+        \\
+    );
+    // A local goes to its type, and so does a parameter that borrows.
+    var reply = try s.requestAt("textDocument/typeDefinition", main_uri, 21, 9);
+    var locs = items(reply, &.{"result"});
+    try t.expectEqual(@as(usize, 1), locs.len);
+    try t.expectEqualStrings(main_uri, str(locs[0], &.{"uri"}));
+    try t.expectEqual(@as(i64, 3), int(locs[0], &.{ "range", "start", "line" }));
+    reply = try s.requestAt("textDocument/typeDefinition", main_uri, 22, 15);
+    locs = items(reply, &.{"result"});
+    try t.expectEqual(@as(i64, 10), int(locs[0], &.{ "range", "start", "line" }));
+    // A field with an option type goes to the type inside.
+    reply = try s.requestAt("textDocument/typeDefinition", main_uri, 14, 6);
+    locs = items(reply, &.{"result"});
+    try t.expectEqual(@as(i64, 3), int(locs[0], &.{ "range", "start", "line" }));
+    // `int` has no declaration in a file.
+    reply = try s.requestAt("textDocument/typeDefinition", main_uri, 21, 4);
+    try t.expect(get(reply, &.{"result"}).? == .null);
+
+    // The trait: the types that declare it.
+    reply = try s.requestAt("textDocument/implementation", main_uri, 0, 6);
+    locs = items(reply, &.{"result"});
+    try t.expectEqual(@as(usize, 2), locs.len);
+    try t.expectEqual(@as(i64, 3), int(locs[0], &.{ "range", "start", "line" }));
+    try t.expectEqual(@as(i64, 10), int(locs[1], &.{ "range", "start", "line" }));
+    // A call of a trait method: the methods that implement it.
+    reply = try s.requestAt("textDocument/implementation", main_uri, 25, 13);
+    locs = items(reply, &.{"result"});
+    try t.expectEqual(@as(usize, 2), locs.len);
+    try t.expectEqual(@as(i64, 7), int(locs[0], &.{ "range", "start", "line" }));
+    try t.expectEqual(@as(i64, 16), int(locs[1], &.{ "range", "start", "line" }));
+    // Not a trait.
+    reply = try s.requestAt("textDocument/implementation", main_uri, 3, 6);
+    try t.expect(get(reply, &.{"result"}).? == .null);
+
+    // A signature that names an unknown type is not resolved. The request still answers, in the trait and in a type.
+    try s.change(main_uri, 2,
+        \\type Shape trait:
+        \\    fn area(x Missing) -> int
+        \\
+        \\type Square:
+        \\    with Shape
+        \\    side int
+        \\
+        \\fn (&Square) area(x Nope) -> int:
+        \\    return self.side
+        \\
+    );
+    _ = try s.requestAt("textDocument/implementation", main_uri, 1, 8);
+    _ = try s.requestAt("textDocument/implementation", main_uri, 0, 6);
+    try s.change(main_uri, 3,
+        \\type Shape trait:
+        \\    fn area() -> int
+        \\
+        \\type Square:
+        \\    with Shape
+        \\    side int
+        \\
+        \\fn (&Square) area(x Nope) -> int:
+        \\    return self.side
+        \\
+    );
+    _ = try s.requestAt("textDocument/implementation", main_uri, 1, 8);
+}
+
+test "Selection ranges, document links and the semantic tokens of a range." {
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "b.cy", .data = "fn twice(a int) -> int:\n    return a * 2\n" });
+    const dir = try tmp.dir.realPathFileAlloc(t.io, ".", t.allocator);
+    defer t.allocator.free(dir);
+
+    var s: Session = undefined;
+    try s.init();
+    defer s.deinit();
+    try s.initialize("[]");
+    const arena = s.arena.allocator();
+    const sep = std.Io.Dir.path.sep_str;
+    const a_uri = try lsp.pathToUri(arena, try std.fmt.allocPrint(arena, "{s}" ++ sep ++ "a.cy", .{dir}));
+    const b_uri = try lsp.pathToUri(arena, try std.fmt.allocPrint(arena, "{s}" ++ sep ++ "b.cy", .{dir}));
+    try s.open(a_uri, 1,
+        \\use b './b.cy'
+        \\use os
+        \\
+        \\fn run(n int) -> int:
+        \\    return b.twice(n + 1)
+        \\
+        \\print(run(2))
+        \\
+    );
+
+    var out = try s.send(try std.fmt.allocPrint(arena,
+        \\{{"jsonrpc":"2.0","id":3,"method":"textDocument/selectionRange","params":{{"textDocument":{{"uri":"{s}"}},
+        \\"positions":[{{"line":4,"character":19}},{{"line":1,"character":5}}]}}}}
+    , .{a_uri}));
+    const chains = items(out[0], &.{"result"});
+    try t.expectEqual(@as(usize, 2), chains.len);
+    // `n`, `n + 1`, `(n + 1)`, the statement, the function, the document.
+    try expectRange(get(chains[0], &.{"range"}).?, 4, 19, 4, 20);
+    try expectRange(get(chains[0], &.{ "parent", "range" }).?, 4, 19, 4, 24);
+    try expectRange(get(chains[0], &.{ "parent", "parent", "range" }).?, 4, 18, 4, 25);
+    try expectRange(get(chains[0], &.{ "parent", "parent", "parent", "range" }).?, 4, 4, 4, 25);
+    try expectRange(get(chains[0], &.{ "parent", "parent", "parent", "parent", "range" }).?, 3, 0, 4, 25);
+    try expectRange(get(chains[1], &.{"range"}).?, 1, 4, 1, 6);
+
+    var reply = try s.request("textDocument/documentLink", a_uri);
+    const links = items(reply, &.{"result"});
+    try t.expectEqual(@as(usize, 1), links.len);
+    try expectRange(get(links[0], &.{"range"}).?, 0, 7, 0, 13);
+    try t.expectEqualStrings(b_uri, str(links[0], &.{"target"}));
+
+    // The tokens of the last line only: `print` and `run`.
+    reply = try s.request("textDocument/semanticTokens/full", a_uri);
+    const all = items(reply, &.{ "result", "data" }).len;
+    out = try s.send(try std.fmt.allocPrint(arena,
+        \\{{"jsonrpc":"2.0","id":4,"method":"textDocument/semanticTokens/range","params":{{"textDocument":{{"uri":"{s}"}},
+        \\"range":{{"start":{{"line":6,"character":0}},"end":{{"line":7,"character":0}}}}}}}}
+    , .{a_uri}));
+    const data = items(out[0], &.{ "result", "data" });
+    try t.expect(data.len > 0 and data.len < all);
+    try t.expectEqual(@as(i64, 6), data[0].integer);
+    try t.expectEqual(@as(i64, 0), data[1].integer);
+}
+
+test "Formatting keeps the line ends of a document that has `\\r\\n`." {
+    var s: Session = undefined;
+    try s.init();
+    defer s.deinit();
+    try s.initialize("[]");
+    try s.open(main_uri, 1, "a := 1\r\nprint(a)\r\n");
+    var reply = try s.request("textDocument/formatting", main_uri);
+    try t.expectEqual(@as(usize, 0), items(reply, &.{"result"}).len);
+    try s.change(main_uri, 2, "a:=1\r\nprint(a)\r\n");
+    reply = try s.request("textDocument/formatting", main_uri);
+    try t.expectEqualStrings("a := 1\r\nprint(a)\r\n", str(items(reply, &.{"result"})[0], &.{"newText"}));
+    // The line ends inside a multiline string are the document's own and get no second `\r`.
+    try s.change(main_uri, 3, "s:='''one\r\ntwo\r\n'''\r\nprint(s)\r\n");
+    reply = try s.request("textDocument/formatting", main_uri);
+    try t.expectEqualStrings("s := '''one\r\ntwo\r\n'''\r\nprint(s)\r\n", str(items(reply, &.{"result"})[0], &.{"newText"}));
+}
+
+test "The server registers for the files that change outside of the editor, and a cancelled request is not run." {
+    var s: Session = undefined;
+    try s.init();
+    defer s.deinit();
+    _ = try s.send(
+        \\{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"capabilities":{"workspace":{"didChangeWatchedFiles":{"dynamicRegistration":true}}}}}
+    );
+    var out = try s.send(
+        \\{"jsonrpc":"2.0","method":"initialized","params":{}}
+    );
+    try t.expectEqual(@as(usize, 1), out.len);
+    try t.expectEqualStrings("client/registerCapability", str(out[0], &.{"method"}));
+    const reg = items(out[0], &.{ "params", "registrations" })[0];
+    try t.expectEqualStrings("workspace/didChangeWatchedFiles", str(reg, &.{"method"}));
+    try t.expectEqualStrings("**/*.cy", str(items(reg, &.{ "registerOptions", "watchers" })[0], &.{"globPattern"}));
+    // The reply of the client to the registration needs no answer.
+    out = try s.send(
+        \\{"jsonrpc":"2.0","id":"cyber-lsp/watch","result":null}
+    );
+    try t.expectEqual(@as(usize, 0), out.len);
+
+    try s.open(main_uri, 1, "a := 1\n");
+    _ = try s.flush();
+    try t.expect(!s.server.hasPending());
+    out = try s.send(
+        \\{"jsonrpc":"2.0","method":"workspace/didChangeWatchedFiles","params":{"changes":[{"uri":"file:///cyber-lsp-test/lib.cy","type":2}]}}
+    );
+    try t.expectEqual(@as(usize, 0), out.len);
+    try t.expect(s.server.hasPending());
+
+    // A cancelled request gets the error of the protocol. A notification and a request with another id are run.
+    const hover =
+        \\{"jsonrpc":"2.0","id":5,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///cyber-lsp-test/main.cy"},"position":{"line":0,"character":0}}}
+    ;
+    try t.expect(try s.server.cancel(hover, &.{ "\"5\"", "5" }));
+    out = try s.take();
+    try t.expectEqual(@as(i64, -32800), int(out[0], &.{ "error", "code" }));
+    try t.expectEqual(@as(i64, 5), int(out[0], &.{"id"}));
+    try t.expect(!try s.server.cancel(hover, &.{"6"}));
+    try t.expect(!try s.server.cancel(
+        \\{"jsonrpc":"2.0","method":"textDocument/didSave","params":{}}
+    , &.{"5"}));
+    try t.expect(!try s.server.cancel(
+        \\{"jsonrpc":"2.0","id":5,"method":"shutdown"}
+    , &.{"5"}));
+    try t.expectEqual(@as(usize, 0), (try s.take()).len);
 }

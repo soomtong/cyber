@@ -16,7 +16,12 @@ With the language server running:
   `xs.append(v)`, prefix an unused local with `_`, remove an unused `use`.
 * Inlay hints: the inferred type of `x := expr`, `waits for fibers` after a statement that waits, and the parameter
   names before the arguments of a call to a function with two or more parameters.
-* Go to Definition, within the document and into the modules it uses.
+* Go to Definition, within the document and into the modules it uses. Go to Type Definition from a local, a
+  parameter, a field or an expression to the declaration of its type. Go to Implementations from a trait to the types
+  that declare it, and from a trait method to the methods that implement it.
+* Expand Selection by the structure of the code: the word, the string, each pair of brackets, the line, the
+  statement with its block, the blocks around it.
+* The path of a `use` statement is a link to the module.
 * Find References across the workspace, highlights, and Go to Symbol in Workspace.
 * Rename: a local or a parameter in its function, and a function, type, field or constant in every source of the
   workspace. It is refused, with the reason, when a source that has the name does not compile or has it where the
@@ -56,15 +61,27 @@ Open VS Code, under Extensions click "Install from VSIX..." and pick the generat
 ## Extension Settings
 
 * `cyber.lsp.enabled`: Start the language server. Default `true`.
-* `cyber.lsp.path`: Path of the `cyber-lsp` executable. Empty looks up `cyber-lsp` in `PATH`.
+* `cyber.lsp.path`: Path of the `cyber-lsp` executable. Empty looks it up in `PATH`, then where the installers put
+  it (`Program Files\cyberscript` on Windows, `/usr/local/bin` and the Homebrew folders elsewhere).
+* `cyber.path`: Path of the `cyber` executable that "Cyber: Run File" uses. Empty uses the one next to the server,
+  then the one in `PATH`.
+* `cyber.trace.server`: `messages` or `verbose` logs the messages between the editor and the server.
 
-The command "Cyber: Restart Language Server" starts the server again, for example after rebuilding it.
+## Commands
+
+* "Cyber: Run File" saves the file and runs it with `cyber` in a terminal of the editor. It is also the run button
+  in the title of the editor.
+* "Cyber: Restart Language Server" starts the server again, for example after rebuilding it.
+* "Cyber: Show Language Server Output" opens the output channel of the server.
+
+The language status item (`{}` in the status bar) shows the name and the version of the server that is running.
 
 ## Testing
 
 The tests run the extension in a real VS Code, which is downloaded on first use, against a built server.
 They open a workspace, edit a document and check diagnostics, hover, go to definition, references, rename,
-outline, folding, completion, signature help and formatting through the editor's own commands.
+outline, folding, completion, signature help, formatting, type definitions, implementations, selection ranges,
+links, a module written by another program and the commands of the extension through the editor's own commands.
 
 ```bash
 npm install

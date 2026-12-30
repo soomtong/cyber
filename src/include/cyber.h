@@ -847,6 +847,33 @@ typedef struct CLSymbolInfo {
 /// `detail` and `def_uri` stay valid until the next call of this function, eval, compile, validate or reset.
 bool cl_vm_symbol_at(CLVM* vm, uint32_t pos, CLSymbolInfo* out);
 
+/// Describes the type of what is at byte offset `pos` of the main source, the way `cl_vm_symbol_at` describes a
+/// name: `def_uri`, `def_pos` and `def_end_pos` are the declaration of the type and `detail` is its name. The
+/// type is that of a local, a parameter, a field or any other expression, or the type that is named at `pos`. A
+/// borrow, a pointer, an option and a result lead to the type they hold (`Vec2` for `&Vec2`, `?Vec2`, `!Vec2`).
+/// Returns false and zeroes `out` if nothing was recorded at `pos` or the type has no declaration in a source
+/// (`int`). Needs `cl_vm_set_symbol_info`. The lifetime of the result is that of `cl_vm_symbol_at`, and a call
+/// replaces the result of that function.
+bool cl_vm_type_def_at(CLVM* vm, uint32_t pos, CLSymbolInfo* out);
+
+/// A range of a source. `uri` names the source as the compiler does (see `CLSymbolInfo.def_uri`).
+typedef struct CLLocation {
+    CLBytes uri;
+
+    /// Byte offsets in that source. `end_pos` is exclusive.
+    uint32_t pos;
+    uint32_t end_pos;
+} CLLocation;
+
+/// Finds what implements the trait or the trait method that is named at byte offset `pos` of the main source.
+/// For a trait these are the declarations of the types that declare it with `with`. For a method of a trait these
+/// are the methods of those types that implement it. Only the types of the last compile are known: those of the
+/// main source and of the modules it uses. Returns the number of places and sets `out` to them. Returns 0 and sets
+/// `out` to NULL if `pos` is at neither or nothing implements it. Needs `cl_vm_set_symbol_info`.
+/// The places are owned by the VM and stay valid until the next call of this function, eval, compile, validate or
+/// reset.
+size_t cl_vm_implementations_at(CLVM* vm, uint32_t pos, const CLLocation** out);
+
 /// A range of the main source as byte offsets. `end_pos` is exclusive.
 typedef struct CLRange {
     uint32_t pos;

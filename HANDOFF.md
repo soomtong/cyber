@@ -51,6 +51,11 @@ Homebrew `soomtong/tap/cyber`). 기록은
 - 일하는 방식(사용자 지시, 2026-12-28): 빌림 표시를 넓히는 고침은 리뷰마다 후속 구멍이 나왔다. 사용자가 "고치는 것보다
   생기는 이슈가 많다"며 중요도와 고치기 난이도로 골라 몇 건씩 착수하고, 한 건마다 멈춰 보고하라고 했다. 서브에이전트를
   적극 쓴다(원인 조사, Fable 리뷰).
+- 언어 서버 보강(2026-12-30, 이 Windows PC): Windows 편집기 확인, 타입 정의 · 구현 · 선택 넓히기 · 모듈 링크 · 범위 토큰,
+  증분 동기화 · 취소 · 파일 감시, Windows의 검사 대기, VS Code 확장 0.2.0. 설계 문서 21절과 `unreleased.md` '언어 서버' 절에
+  있다. 남은 것: 다른 PC의 세션이 만드는 destructured import(`use`)가 origin/master에 들어오면 hover · definition · 완성 ·
+  semantic tokens · `select.useLinks`가 새 문법을 받는지 본다(사용자가 알려 주기로 함). cyber.nvim에 새 메서드가 필요한
+  설정은 없다(기본 LSP 키로 동작). `task`와 Python이 이 PC에 없어 `zig build <step> -Doptimize=Debug`로 돌렸다.
 - tars-agent는 0.5.18(`f176b1e`), cyber.nvim은 `min_lsp_version` 0.5.17(`e5e2b77`)이다. 0.5.18에는 새 문법과 언어 서버
   기능이 없어 cyber.nvim에 옮길 것이 없다.
 

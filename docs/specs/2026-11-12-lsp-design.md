@@ -957,6 +957,81 @@ rename은 새 이름이 다른 이름과 겹치는지 보지 않았다("referenc
 확인: `A rename that would change what a name refers to is refused.`,
 `Rename of a declaration across the sources of the workspace.`
 
+## 21. Windows 편집기 확인과 기능 보강 (2026-12-30)
+
+11절에 남은 "실제 편집기 세션"을 Windows에서 확인하고, 빠진 메서드와 프로토콜 품질을 채웠다.
+
+### Windows에서 본 것
+
+- `exts/vscode/test`(VS Code 1.151.1, Windows 11 x64)는 서버를 고치기 전에 18개 모두 통과했다.
+- stdio로 직접 물은 것: `\r\n` 문서, 공백과 한글이 든 폴더, VS Code 꼴의 uri(`file:///c%3A/...`), 저장하지 않은 모듈의
+  편집기 본문. 진단 · hover · definition · references · workspace symbol이 맞았다.
+- 고친 것 셋:
+  - 대기가 없었다. `transport.waitReadable`이 Windows에서 늘 false여서, 바뀐 문서가 있으면 `.idle`이 바로 왔고 키
+    입력마다 검사했다. 편집기는 서버를 파이프로 띄우므로 `PeekNamedPipe`로 5 ms마다 묻는다. 파이프가 아닌 stdin(콘솔,
+    파일)은 전처럼 기다리지 않는다. 20 ms 간격의 변경 20개 뒤에 검사가 한 번 돈다.
+  - 포맷이 `\r\n` 문서를 `\n`으로 바꿨다. 이제 문서의 첫 줄 끝을 따라 포맷 결과를 `\r\n`으로 바꾼다.
+  - `pathToUri`가 드라이브의 `:`를 `%3A`로 썼다. 맞는 uri지만 문자열로 비교하는 클라이언트가 있어 그대로 쓴다.
+- 고치지 않은 것: 열지 않은 uri 철자(`C:` 와 `c%3A`)로 같은 문서를 물으면 'Invalid parameters.'다. 클라이언트는 연
+  uri로 묻는다.
+
+### 더한 메서드
+
+| 메서드 | 어디서 답하는가 |
+| --- | --- |
+| `typeDefinition` | 컴파일러 `refs.findTypeDef`(`cl_vm_type_def_at`). 기록된 참조의 타입에서 `&T` · `^T` · `?T` · `!T`를 벗기고 타입 심볼의 선언을 준다 |
+| `implementation` | 컴파일러 `refs.findImpls`(`cl_vm_implementations_at`). sema의 타입 표에서 그 trait를 구현한 타입을 찾는다. 메서드면 `get_trait_method_impl`의 선언 |
+| `selectionRange` | `select.selectionRanges`. 텍스트만 본다: 단어, 문자열, 괄호 쌍, 줄의 코드, 문장과 블록, 바깥 블록, 문서 |
+| `documentLink` | `select.useLinks`. 들여쓰기 없는 `use` 줄의 따옴표 안. 경로는 문서 폴더 기준으로 푼다 |
+| `semanticTokens/range` | `full`과 같은 토큰에서 범위에 닿는 것만 |
+
+- `implementation`은 문서를 main으로 한 컴파일만 본다. 문서가 쓰지 않는 워크스페이스 파일의 구현 타입은 나오지 않는다.
+  references처럼 파일마다 컴파일하는 방식은 하지 않았다.
+- 제네릭 인스턴스(`[]Vec2`, `Option`이 아닌 템플릿)의 타입 정의는 표준 모듈의 템플릿 선언이라 답이 없다.
+- `selectionRange`는 AST를 쓰지 않는다. 복구 중인 문서에서도 답해야 하고, 들여쓰기가 블록을 정하는 언어라 줄과 괄호로
+  충분했다. 여러 줄에 걸친 식은 괄호 쌍으로만 잡힌다.
+
+### 프로토콜
+
+- 증분 동기화: `onDidChange`가 변경을 순서대로 적용한다. 범위 없는 변경은 전체 텍스트다. 범위는 앞 변경을 적용한 텍스트의
+  위치다. 열지 않은 문서의 범위 변경과 뒤집힌 범위는 'Invalid parameters.'다(알림이라 답은 없다).
+- 취소: 서버는 스레드가 하나라 돌고 있는 요청을 멈추지 못한다. 대신 `Reader.next`가 메시지를 돌려주기 전에 이미 온
+  입력을 읽어 두고(최대 1 MiB), `Reader.cancelled`가 뒤에 선 `$/cancelRequest`의 id를 모은다. 그 id의 요청은
+  `Server.cancel`이 `RequestCancelled`로 답한다. 알림과 `initialize` · `shutdown`은 건너뛰지 않는다.
+- 파일 감시: `initialized` 뒤에 `client/registerCapability`로 `**/*.cy`를 등록한다. 알림이 오면 모든 문서를 다시 검사하고
+  워크스페이스 목록을 버린다. 10절의 "다른 프로그램이 만든 파일은 다음 열기 · 저장 · 닫기 뒤에 보인다"는 등록을 지원하는
+  클라이언트에서는 풀린다.
+
+### VS Code 확장 0.2.0
+
+- 서버 찾기: 설정 → PATH → 설치 폴더(`Program Files\cyberscript`, `/usr/local/bin`, Homebrew). 설치 직후 PATH가 아직 안
+  바뀐 편집기와 데스크톱에서 띄운 macOS 편집기에서도 찾는다.
+- "Cyber: Run File": 파일을 저장하고 `cyber <파일>`을 task로 돌린다. 셸을 거치지 않아 공백 경로에 따옴표가 필요 없다.
+- 언어 상태 항목(서버 이름과 버전, 누르면 재시작), 출력 채널 열기, `cyber.trace.server`, `:` 뒤 줄바꿈의 들여쓰기.
+
+### 리뷰가 찾은 것
+
+독립 리뷰어에게 diff만 주고 읽고 찔러 보게 했다. 확인된 것은 고치고 시험을 붙였다.
+
+- `implementation`이 시그니처에 모르는 타입이 있는 함수에서 죽었다(`fn (&Square) area(x Missing)`, trait 쪽도 같다).
+  해석이 실패한 `Func`은 `sig`가 없는데 `Type.get_trait_method_impl`은 모든 후보의 시그니처를 읽는다. 복구 모드의 서버는
+  실패한 컴파일 뒤에도 묻는다. `refs.traitMethodImpl`이 후보가 모두 해석됐을 때만 그 함수를 부르고, 아니면 이름이 같은
+  첫 함수를 준다.
+- `\r\n` 문서의 포맷이 여러 줄 문자열 안의 `\r\n`을 `\r\r\n`으로 만들었다. 포맷터는 문자열 안의 줄 끝을 그대로 두므로,
+  앞에 `\r`이 없는 `\n`에만 `\r`을 넣는다.
+- `didChange`가 변경마다 텍스트 전체를 새로 만들었다. 변경 5,000개(모두 바꾸기, 다중 커서)에 12초와 1.66 GB가 들었다. 이제
+  버퍼 하나에 적용한다.
+- 그 밖에: `SelectionRange`의 가장 바깥 범위에 `parent: null`을 쓰지 않는다. POSIX에서 미리 읽기의 `poll`이 실패하면 읽지
+  않는다. Run File은 폴더 없는 창에서 `TaskScope.Global`을 쓴다. 상태 항목은 서버가 멈추면 'not running'이 된다.
+- 고치지 않은 것: 혼자 있는 `\r`을 줄 끝으로 세지 않는다(`position.toOffset`, 컴파일러가 줄을 세는 방식과 같다). VS Code는
+  줄 끝을 정규화해서 보낸다. 밀린 메시지가 많을 때 `Reader.cancelled`와 버퍼 당기기가 밀린 양에 비례해 든다.
+
+### 확인
+
+- `lsp-test` 93개(새 시험 다섯과 `select.zig`의 셋), lib 시험 'cl_vm_type_def_at finds the declaration of a type and
+  cl_vm_implementations_at what implements a trait.'
+- `exts/vscode/test` 22개(Windows): 타입 정의와 구현, 선택 넓히기와 링크, 편집기 밖에서 쓴 모듈, 확장의 명령과 Run File.
+
 ## 옛 MEMORY.md 요약 (2026-11-29 옮김)
 
 `MEMORY.md`를 줄이면서 이 문서 본문에 없던 세부가 있어 그 항목을 그대로 옮겼다.

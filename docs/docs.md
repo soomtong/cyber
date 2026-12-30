@@ -12364,6 +12364,10 @@ You can ask about a name in a declaration of the main source in the same way as 
 
 To find the uses of a symbol in the other sources of a project, compile each of them as the main source. Then call `cl_vm_symbol_refs_to(vm, def_uri, def_pos, &ranges)` with the declaration that `cl_vm_symbol_at` reported.
 
+`cl_vm_type_def_at(vm, pos, &info)` answers with the declaration of the type of what is at `pos`: of a local, a parameter, a field or any other expression, or of the type that is named there. It fills the same `CLSymbolInfo`: `def_uri`, `def_pos` and `def_end_pos` are the declaration of the type and `detail` is its name. A borrow, a pointer, an option and a result lead to the type they hold, so `&Vec2`, `?Vec2` and `!Vec2` all answer with `Vec2`. It returns false when nothing was recorded at `pos` or the type has no declaration in a source.
+
+`cl_vm_implementations_at(vm, pos, &locs)` finds what implements the trait or the trait method that is named at `pos`. For a trait these are the declarations of the types that declare it with `with`. For a method of a trait, or a call of one through the trait, these are the methods of those types that implement it. It returns their number and sets `locs` to an array of `CLLocation`, each a source (`uri`) and a range in it (`pos`, `end_pos`). Only the types of the last compile are known: those of the main source and of the modules it uses.
+
 For completion, two functions list items. Each `CLItem` has a `name`, a one line `detail`, a `kind` and an `origin`. The origin tells a local, a name of the main source, a name of another module and a builtin apart, so that a host can put the likely names first:
 
 * `cl_vm_members_at(vm, pos, &items)` lists the members of the expression that ends at `pos`: the fields and methods of its type, or what a module or a type declares. For a value, a function of its type is listed if it has a receiver or its first parameter takes the value (`fn P::twice(p P)`, called as `p.twice()`). `str::from_utf8(slice []byte)` is listed for the type only.

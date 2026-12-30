@@ -155,6 +155,8 @@ Homebrew `soomtong/tap/cyber`). 기록은
 
 ## 사용자 결정 대기
 
+- [ ] Destructure import(`use { cos, pi } from 'math'`): 계획 `docs/specs/2026-12-30-destructure-import-plan.md`. 4절의
+  문법 · 모듈 지정 · 이름 바꾸기 · 재수출을 정한 뒤 착수한다.
 - [ ] 네트워크(HTTP/1.1 서버 두 모델, CoAP 클라이언트 · 서버, CBOR): 계획 `docs/specs/2026-12-28-networking-plan.md`.
   0단계는 2026-12-29에 끝났다(소켓 cleanup N-257, `Datagram.host`의 zone, `Future.outcome()`, fiber로 `NoCopy` 옮기기).
   1단계 `http_server.serve`도 끝났다(`docs/decisions/project_http_server.md`). 2단계 `serve_parallel`도 끝났다. 3단계 `net` UDP(멀티캐스트)도 끝났다. Windows PC에서도 전체 테스트가 통과했다(2026-12-29). 4단계 `cbor`도 끝났다(`docs/decisions/project_cbor.md`). 5단계 `coap`의 코덱과 클라이언트도 끝났다(`docs/decisions/project_coap.md`). 6단계 `coap.serve`도 끝났다. 7단계(Observe, Block1)도 끝났다. 8단계 게이트웨이 예제 `examples/sensor_gateway.cy`도 끝나 네트워크 계획을 모두 마쳤다.

@@ -65,6 +65,16 @@
 - 상수에 함수를 담을 수 있다(N-294): `const K = h`, `const K = id[int]`, `const K = P.new`, `const K fn(int) -> int = h`.
   `K(1)`은 `h(1)`과 같고 컴파일 시간에도 부를 수 있다. 상수 구조체의 필드나 배열의 원소로는 아직 안 된다.
 
+## 동시성
+
+- `Array[T]`와 `Heap[T]`를 `spawn`의 인자 · 결과로 보낸다. 원소를 받는 스레드의 힙에 복사하고, `Heap`은 순서를 그대로
+  둔다. 둘 다 `NoCopy`라 인자는 `move`로 넘긴다.
+- 보낼 수 없는 원소를 담은 `Array` · `Heap` · `Map`(`Array[^Node]`, `Map[str, ^Node]`)은 `spawn`에서 바로 'Expected
+  sendable' 컴파일 오류다. 전에는 결과를 `await`할 때만 오류가 났고, await하지 않으면 컴파일됐다.
+- `[]T`와 `Array[T]`의 원소 타입에 `@send`가 있으면 참조가 없어도 그 `@send`로 보낸다. 전에는 슬라이스가 바이트로
+  복사해 `@send`를 건너뛰었다.
+- 'Expected sendable' 문구가 받는 타입에 `Array`와 `Map`을 더해 적는다.
+
 ## 수정
 
 - 타입 인자를 준 함수 템플릿이 돌려준 빌림도 검사한다(N-297). `r := first[int](&p)` 뒤에 `p.xs`를 바꾸면 이름으로 부를 때처럼

@@ -7394,6 +7394,7 @@ The arguments of `spawn` and the return value of the entry function are sent. Th
 * A struct without references is sent as its bytes.
 * A struct whose fields can all be sent, when it is not declared `NoCopy` and has no `@deinit`. Each field is sent. A struct that is `NoCopy` only through a field, such as one with a `Map` field, is sent this way too.
 * `Map[K, V]` if `K` and `V` can be sent. The keys and the values are copied. A `Map` is `NoCopy`, so an argument moves into the call (`spawn total(move counts)`).
+* `Array[T]` and `Heap[T]` if `T` can be sent. The elements are copied, and a heap keeps its order. Both are `NoCopy` and move into the call like a `Map`.
 * A struct that declares a `@send` method. The thread gets what `@send` returned. A `NoCopy` struct is moved into the call with `move` (`spawn serve(move server)`), and the original is destroyed when it has been sent.
 * `?T` and `!T` if `T` can be sent.
 
@@ -7428,7 +7429,7 @@ The thread gets a new handle to the same open file at the same position, and clo
 
 `s.spawn(func, {args})` of a `scope` block takes and returns the same values. A `NoCopy` value is moved into the tuple: `s.spawn(serve, {move conn})`.
 
-Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: `Node`. ...' for a struct with a box `^Node` field. The arguments and the result follow the same rules. A type that holds itself through a slice (`Tree{kids []Tree}`) can be sent. A box `^T` cannot be sent yet.
+Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: `Node`. ...' for a struct with a box `^Node` field. The arguments and the result follow the same rules. A type that holds itself through a slice, an `Array` or a `Map` (`Tree{kids []Tree}`) can be sent. A list or a map of values that cannot be sent is refused at `spawn` too, such as 'Expected sendable: `Array[^Node]`. ...'. A box `^T` cannot be sent yet.
 
 A choice is sent case by case under the rules of a struct: each case payload must be sendable, and a choice with `@deinit` or `NoCopy` needs its own `@send`. Such a `@send` borrows the payload (`case .name |&s| => Kind.name(s.@send(dst))`): a copy of a received result would retain a string in the heap of the other thread. A result type such as `Check` below carries a string out of the thread:
 ```cy

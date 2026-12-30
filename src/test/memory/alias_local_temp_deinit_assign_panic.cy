@@ -34,10 +34,10 @@ f(h)
 --@MainPath():13:9 T.@deinit:
 --        g.?.xs = {}
 --        ^
---core:5164:9 @destruct[T]:
+--core:5211:9 @destruct[T]:
 --        val.@deinit()
 --        ^
---core:5102:13 @deinitObject[T]:
+--core:5149:13 @deinitObject[T]:
 --            @destruct(T, as obj)
 --            ^
 --@MainPath():24:5 f:

@@ -9,7 +9,7 @@ print(aa.max_by_key(|a| a.len()))
 --    meta.error('`max_by_key` returns a copy of an element, and the element type `' + type.name(T) + '` cannot be copied.')
 --    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `[&]Array[int].max_by_key[int]` here:
---core:3664:12:
+--core:3688:12:
 --    return self[0..].max_by_key(key)
 --           ^~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `Array[Array[int]].max_by_key[int]` here:

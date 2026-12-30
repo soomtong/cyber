@@ -1622,8 +1622,8 @@ fn (&Slice[]) @send(dst Thread) -> Self:
     count := slice_buffer_count(raw)
     count.* = 0
     elems := slice_buffer_elems(T, raw)
-    #if !type.managed(T) and type.is_copyable(T):
-        -- Values without references can be copied as bytes.
+    #if !type.managed(T) and type.is_copyable(T) and !meta.has_decl(T, '@send'):
+        -- Values without references can be copied as bytes, unless their type sends itself.
         @memcpy(as elems, as self.ptr, type.size(T) * n)
         count.* = n
     #else:
@@ -3139,6 +3139,30 @@ fn (&Array[]) @deinit():
             @destruct(T, self.buf + i)
     free(self.buf)
 
+--| Copies the list to the heap of thread `dst`, for `spawn`. The elements are copied with `@send`, or as bytes when
+--| they hold no references and their type has no `@send`. Elements that cannot be sent are a compile error. The copy has as much room as it has
+--| elements, and no borrow of the original goes with it.
+fn (&Array[]) @send(dst Thread) -> Self:
+    @check_sendable(T)
+    n := self.length
+    if n == 0:
+        return {
+            buf: none,
+            length: 0,
+            header: 0,
+        }
+    buf := as[Ptr[T]] @alloc_in(dst, type.size(T) * n)
+    #if !type.managed(T) and type.is_copyable(T) and !meta.has_decl(T, '@send'):
+        @memcpy(as buf, as self.buf, type.size(T) * n)
+    #else:
+        for 0..n |i|:
+            @ptr_init(buf + i, @send(dst, self.buf + i))
+    return {
+        buf: buf,
+        length: n,
+        header: n,
+    }
+
 fn Array[]::@init_sequence(init [&]T) -> Self:
     return Self.from_seq(init, false)
 
@@ -3764,6 +3788,10 @@ type Table:
 type Heap[T Any]:
     with NoCopy
     -items Array[T]
+
+--| Copies the heap to the heap of thread `dst`, for `spawn`. The elements keep their order, so the copy is a heap too.
+fn (&Heap[]) @send(dst Thread) -> Self:
+    return Self{items: self.items.@send(dst)}
 
 fn Heap[]::@init_sequence(init [&]T) -> Self:
     #if !type.is_copyable(T):
@@ -4859,18 +4887,24 @@ fn @sendable_cases(T type, a type, b type) -> bool:
         #else:
             return false
 
--- The element type of `Slice[E]`: the child of its `ptr` field.
+-- The type of the field `name` of the struct `T`.
 #[consteval]
-fn Slice_elem(T type) -> type:
+-fn field_type(T type, name str) -> type:
     #switch type.info(T):
         #case .struct |struct_t|:
             #for 0..struct_t.fields.len() |i|:
                 #field := struct_t.fields[i]
-                #if field.name == 'ptr':
-                    #switch type.info(field.type):
-                        #case .ptr |p|:
-                            return p.child
-    meta.error('Expected a slice: ' + type.name(T))
+                #if field.name == name:
+                    return field.type
+    meta.error('Expected a field `' + name + '` in ' + type.name(T))
+
+-- The element type of a container whose field `name` is a `Ptr[E]`, such as the `ptr` of `Slice[E]`.
+#[consteval]
+-fn ptr_field_elem(T type, name str) -> type:
+    #switch type.info(field_type(T, name)):
+        #case .ptr |p|:
+            return p.child
+    meta.error('Expected a pointer field `' + name + '` in ' + type.name(T))
 
 -- A value without references is sent as its bytes.
 fn @send_bytes(%T type, src Ptr[T]) -> T:
@@ -4882,7 +4916,7 @@ fn @send_bytes(%T type, src Ptr[T]) -> T:
 --| Returns whether `@send` can copy a value of `T` to another thread. These types can be sent:
 --| - a value without references
 --| - a struct with a `@send` method
---| - a slice of values that can be sent
+--| - a slice, an `Array`, a `Heap` or a `Map` of values that can be sent
 --| - a struct whose fields can all be sent, when it is not declared `NoCopy` and has no `@deinit`
 --| - a choice with a `@send` method, or whose case payloads can all be sent under the rules of such a struct
 --| - an option or a result whose payload can be sent
@@ -4900,7 +4934,20 @@ fn @sendable(T type, a type, b type, c type) -> bool:
     #switch type.info(T):
         #case .struct:
             #if type.is_instance_of(T, Slice):
-                return @sendable(Slice_elem(T), a, b, c)
+                return @sendable(ptr_field_elem(T, 'ptr'), a, b, c)
+            -- The containers of core send their elements in their `@send`, so the elements decide.
+            #if type.is_instance_of(T, Array):
+                return @sendable(ptr_field_elem(T, 'buf'), a, b, c)
+            -- A `Heap` and a `Map` are records of one container. They are looked through without taking a place in
+            -- `a`, `b` and `c`, so that types that hold each other through maps still fit there.
+            #if type.is_instance_of(T, Heap):
+                return @sendable(field_type(T, 'items'), a, b, c)
+            #if type.is_instance_of(T, Map):
+                return @sendable(field_type(T, 'base'), a, b, c)
+            #if type.is_instance_of(T, HashMap):
+                #if !@sendable(ptr_field_elem(T, '_keys'), a, b, c):
+                    return false
+                return @sendable(ptr_field_elem(T, 'vals'), a, b, c)
             #if meta.has_decl(T, '@send'):
                 return true
             #if type.managed(T):
@@ -8001,8 +8048,8 @@ fn @spawn(func funcptr_t[%Sig], args FnTuple[Sig]) -> Future[Sig.ret()]:
 fn @check_sendable(%T type):
     #if !@sendable(T):
         meta.error('Expected sendable: `' + type.name(T) + '`. `spawn` copies its arguments and its result to the ' +
-            'other thread, which takes values without references, `str`, and slices, options, choices and structs ' +
-            'of those. A `NoCopy` struct or choice, or one with `@deinit`, needs a method `@send(dst Thread) -> ' +
+            'other thread, which takes values without references, `str`, and slices, `Array`s, `Map`s, options, ' +
+            'choices and structs of those. A `NoCopy` struct or choice, or one with `@deinit`, needs a method `@send(dst Thread) -> ' +
             'Self`; a box `^T` cannot be sent yet.')
 
 #[bind]

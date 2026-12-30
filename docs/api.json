@@ -2836,7 +2836,6 @@
     {"module": "core", "name": "new_slice_buffer", "sig": "new_slice_buffer(T type, cap int) -> ^RawBuffer[byte]", "doc": "Creates a `Slice` buffer with room for `cap` elements and a count of 0. The buffer holds the number of initialized elements in its first 8 bytes, then the elements. Slices that share a buffer can have different lengths, so `Slice.@deinit` destructs as many elements as this count says, not as many as its own length. Ops that resize keep the count equal to the result's length. A `Slice` that owns its buffer (`owns_buffer`) is never a sub-slice, so its count is at `(as[Ptr[int]] ptr)[-1]`. The resize ops read it there because they are a hot path, and this way needs no call. Only managed element types read the count, so the resize ops skip it for the others."},
     {"module": "core", "name": "slice_buffer_count", "sig": "slice_buffer_count(buf Ptr[RawBuffer[byte]]) -> Ptr[int]"},
     {"module": "core", "name": "slice_buffer_elems", "sig": "slice_buffer_elems(T type, buf Ptr[RawBuffer[byte]]) -> Ptr[T]"},
-    {"module": "core", "name": "Slice_elem", "sig": "Slice_elem(T type) -> type"},
     {"module": "core", "name": "AutoHash", "sig": "AutoHash(key K) -> int", "tparams": "[K Any]"},
     {"module": "core", "name": "AutoEq", "sig": "AutoEq(a K, b K) -> bool", "tparams": "[K Any]"},
     {"module": "core", "name": "splitmix64_hash", "sig": "splitmix64_hash(x_ int) -> int"},

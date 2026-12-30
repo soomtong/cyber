@@ -25,19 +25,19 @@ _ = f.resume()
 --@MainPath():9:5 W.@send:
 --    suspend
 --    ^
---core:4784:24 @send[W]:
+--core:4812:24 @send[W]:
 --                return src.@send(dst)
 --                       ^
---core:7989:58 @spawn[<FuncSig>]:
+--core:8036:58 @spawn[<FuncSig>]:
 --        @ptr_init(*meta.access(thread_args, param_name), @send(thread, *meta.access(args, param_name)))
 --                                                         ^
 --@MainPath():16:9 go:
 --    _ = spawn take(W{n: 1})
 --        ^
---core:7660:5 @fiber_entry[<FuncSig>]:
+--core:7707:5 @fiber_entry[<FuncSig>]:
 --    @call(func, args)
 --    ^
---core:7598:34 Fiber.resume:
+--core:7645:34 Fiber.resume:
 --    return @bitCast(FiberStatus, @fiber_resume(self.state))
 --                                 ^
 --@MainPath():19:5 main:

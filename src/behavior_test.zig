@@ -1692,6 +1692,7 @@ fn test_meta(run: *Runner) void {
     run.case("meta/ct_overload_eval_str_arg.cy");
     run.case("meta/ct_overload_eval_str_arg_error.cy");
     run.case("meta/ct_eval_str_arg_deep_error.cy");
+    run.case("meta/ct_struct_i16_field.cy");
     run.case("meta/ct_ex_borrow_method.cy");
     run.case("meta/ct_scope_temp_recv.cy");
     run.case("meta/ct_ex_borrow_const_error.cy");

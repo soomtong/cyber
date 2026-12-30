@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="../index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 1036-b7d2333</span>
+    <span class="version">v0.5.17-dev 1050-60292eb</span>
     <nav aria-label="Site">
         <a href="../docs.html">Manual</a>
         <a href="../std/index.html" class="current">Modules</a>
@@ -720,6 +720,7 @@ main.api table.index-table a:hover {
 <li><a href="json.html">json</a></li>
 <li><a href="math.html">math</a></li>
 <li><a href="net.html">net</a></li>
+<li><a href="numeric.html">numeric</a></li>
 <li><a href="os.html">os</a></li>
 <li><a href="path.html">path</a></li>
 <li><a href="peg.html">peg</a></li>
@@ -752,7 +753,7 @@ test.eq(4, xs.len())
 test.eq(32, random.token_hex(16).len())
 </code></pre>
 <h2 id="api"><a class="anchor" href="#api" aria-hidden="true" tabindex="-1">#</a>API</h2>
-<table><thead><tr><th>Name</th><th>What it does</th></tr></thead><tbody><tr><td><code>int(r)</code></td><td>An integer of a range: <code>int(0..n)</code>, <code>int(1..=6)</code>.</td></tr><tr><td><code>float()</code>, <code>uniform(lo, hi)</code></td><td>A float in <code>[0, 1)</code>, or in <code>[lo, hi)</code>.</td></tr><tr><td><code>chance(p)</code>, <code>normal(mean, sd)</code></td><td><code>true</code> with probability <code>p</code>; a normal distribution.</td></tr><tr><td><code>choice(xs)</code>, <code>shuffle(&amp;&amp;xs)</code></td><td>One element or <code>none</code>; reorders in place.</td></tr><tr><td><code>seed(n)</code>, <code>seed_os()</code></td><td>Makes the sequence of this thread repeat, or random again.</td></tr><tr><td><code>Rng(n)</code>, <code>Rng()</code></td><td>A generator of its own, with the methods above.</td></tr><tr><td><code>secure_bytes(n)</code>, <code>secure_int(r)</code></td><td>From the secure source of the system.</td></tr><tr><td><code>token_hex(n)</code>, <code>uuid4()</code></td><td><code>2 * n</code> hex digits; a random UUID.</td></tr></tbody></table><p><code>cyber doc --api random</code> prints every signature. The manual section is <a href="../docs.html#random-numbers" title="">Random numbers</a>.</p>
+<table><thead><tr><th>Name</th><th>What it does</th></tr></thead><tbody><tr><td><code>int(r)</code></td><td>An integer of a range: <code>int(0..n)</code>, <code>int(1..=6)</code>.</td></tr><tr><td><code>float()</code>, <code>uniform(lo, hi)</code></td><td>A float in <code>[0, 1)</code>, or in <code>[lo, hi)</code>.</td></tr><tr><td><code>chance(p)</code>, <code>normal(mean, sd)</code></td><td><code>true</code> with probability <code>p</code>; a normal distribution.</td></tr><tr><td><code>choice(xs)</code>, <code>shuffle(&amp;&amp;xs)</code></td><td>One element or <code>none</code>; reorders in place.</td></tr><tr><td><code>sample(xs, k)</code>, <code>weighted(weights)</code></td><td><code>k</code> elements of different places; an index with a chance in proportion to its weight.</td></tr><tr><td><code>seed(n)</code>, <code>seed_os()</code></td><td>Makes the sequence of this thread repeat, or random again.</td></tr><tr><td><code>Rng(n)</code>, <code>Rng()</code></td><td>A generator of its own, with the methods above.</td></tr><tr><td><code>secure_bytes(n)</code>, <code>secure_int(r)</code></td><td>From the secure source of the system.</td></tr><tr><td><code>token_hex(n)</code>, <code>uuid4()</code></td><td><code>2 * n</code> hex digits; a random UUID.</td></tr></tbody></table><p><code>cyber doc --api random</code> prints every signature. The manual section is <a href="../docs.html#random-numbers" title="">Random numbers</a>.</p>
 <h2 id="gotchas"><a class="anchor" href="#gotchas" aria-hidden="true" tabindex="-1">#</a>Gotchas</h2>
 <p>The default generator and <code>Rng</code> are not secure: their next values can be found from the values they gave. A seeded
 value is fully predictable. Use the secure functions for anything that must not be guessed.</p>
@@ -764,8 +765,10 @@ use test
 test.eq(1, random.int(1..2))
 test.eq(-1, random.choice([]int{}) ?else -1)
 </code></pre>
-<p><code>shuffle</code> changes the list and returns nothing. Pass it as <code>&amp;&amp;xs</code>; <code>random.shuffle(xs)</code> is a compile error. There is
-no <code>sample</code> as in Python: shuffle a copy (<code>xs.clone()</code>) and take a slice of it.</p>
+<p><code>shuffle</code> changes the list and returns nothing. Pass it as <code>&amp;&amp;xs</code>; <code>random.shuffle(xs)</code> is a compile error. To
+leave the list as it is, take <code>sample(xs, xs.len())</code>. <code>sample</code> panics when <code>k</code> is more than the length.</p>
+<p><code>weighted</code> gives an index, not an element: <code>names[random.weighted(weights)]</code>. It adds up the weights in each call
+and panics when the sum is 0 or not finite.</p>
 <pre><code class="language-cy">use random
 use test
 

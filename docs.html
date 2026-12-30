@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 1036-b7d2333</span>
+    <span class="version">v0.5.17-dev 1050-60292eb</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -3318,7 +3318,7 @@ c := Counter{n: 0, name: 'c', items: {}, tag: Tag{label: 't'}}
 c.inc()         --&gt; 1
 c.add(5)        --&gt; 3
 </code></pre>
-<p>A type of numbers alone takes <code>&amp;T</code> in every method, also in one that changes it, such as a running mean by Welford's method (<code>examples/col_stats.cy</code>):</p>
+<p>A type of numbers alone takes <code>&amp;T</code> in every method, also in one that changes it, such as a running mean by Welford's method:</p>
 <pre><code class="language-cy">type Moments:
     n    int = 0
     mean float = 0.0
@@ -8062,6 +8062,7 @@ fn (&amp;Box[]) dup() -&gt; T:
 <li><a href="#binary-data" title="">Binary data.</a></li>
 <li><a href="#cbor" title="">CBOR.</a></li>
 <li><a href="#coap" title="">CoAP.</a></li>
+<li><a href="#number-arrays" title="">Number arrays.</a></li>
 <li><a href="#compression" title="">Compression.</a></li>
 <li><a href="#regular-expressions" title="">Regular expressions.</a></li>
 <li><a href="#parsing-expression-grammars" title="">Parsing expression grammars.</a></li>
@@ -9526,6 +9527,66 @@ data := m.encode()!
 print(data.len())                                              --&gt; 9
 print(str(coap.decode(data)!.option(coap.UriPath).?))          --&gt; temp
 </code></pre>
+<h3 id="number-arrays"><a class="anchor" href="#number-arrays" aria-hidden="true" tabindex="-1">#</a>Number arrays</h3>
+<p>The <code>numeric</code> module has arrays of <code>float</code> in one or two dimensions, for statistics and other work on many numbers (Python's <code>numpy</code>, Rust's <code>ndarray</code>). Where <code>math</code> works on one number, <code>numeric</code> works on many at once. An operation on a whole array runs in native code, many times faster than a loop over a <code>[]float</code>:</p>
+<pre><code class="language-cy">use numeric
+
+trips := numeric.matrix({{1.2, 5200}, {3.4, 7900}, {2.0, 6100}})    -- km, fare
+km := trips[.., 0]
+fares := trips[.., 1]
+print(fares / km)                      --&gt; [4333.33  2323.53  3050.0]
+print(trips.mean({axis: 0}))           --&gt; [2.2  6400.0]
+print(fares.sum())                     --&gt; 19200.0
+</code></pre>
+<ul>
+<li><code>numeric.Vector</code> has one dimension and <code>numeric.Matrix</code> has two. They are names of <code>numeric.NdArray[float, 1]</code> and <code>numeric.NdArray[float, 2]</code>. The number of dimensions is part of the type, so <code>m[1]</code> on a matrix is a compile error: '<code>NdArray[float, 2]</code> takes 2 indexes in <code>[]</code>, found 1.'</li>
+<li>Make one with <code>numeric.vector</code>, <code>numeric.matrix</code>, <code>numeric.zeros</code>, <code>numeric.ones</code>, <code>numeric.full</code>, <code>numeric.range</code>, <code>numeric.linspace</code> or <code>numeric.identity</code>. A literal works where the type is known: <code>var m numeric.Matrix = {{1, 2}, {3, 4}}</code>.</li>
+<li>An index with a range is a view that shares the numbers: <code>m[1, ..]</code> is a row, <code>m[.., 0]</code> a column, <code>m[0..2, 1..]</code> a block. <code>m.t()</code>, <code>reshape</code> and <code>b := a</code> share them too. A write to a view changes the original. <code>a.copy()</code> has its own numbers.</li>
+<li><code>+ - * / **</code> work element by element on two arrays of the same shape, or on an array and a number on either side. <code>+= -= *= /=</code> change the array in place, also through a view: <code>m[.., 1] += 10</code>. Different shapes panic with 'Cannot add arrays of shapes [2, 3] and [3, 2].'</li>
+<li><code>{axis: 0}</code> goes down the rows and gives a number for each column. <code>{axis: 1}</code> gives one for each row.</li>
+<li><code>sum</code>, <code>mean</code>, <code>min</code>, <code>max</code>, <code>variance</code>, <code>std</code>, <code>median</code> and <code>quantile(p)</code> take all numbers or an axis. <code>std</code> and <code>variance</code> are of a sample, with <code>n - 1</code> below, unless <code>{ddof: 0}</code> says otherwise (for a matrix together with an axis).</li>
+<li>A comparison gives a mask, an array of <code>bool</code>. <code>v[v &gt; 1]</code> picks numbers, <code>v[v &lt; 0] = 0</code> changes them, <code>m.filter_rows(m[.., 0] &gt; 1)</code> picks rows, and <code>numeric.where(mask, a, b)</code> chooses between two. Join masks with <code>both</code>, <code>either</code> and <code>negate</code>. <code>==</code> gives a mask too, so two arrays are the same when <code>a.equal(b)</code>.</li>
+<li>NaN stands for a missing number. It spreads through every operation, unless <code>drop_nan</code>, <code>fill_nan(x)</code> or <code>{axis: 0, skip_nan: true}</code> leaves it out.</li>
+</ul>
+<pre><code class="language-cy">use numeric
+
+m := numeric.zeros(2, 3)
+m[0, ..] = 1
+m[.., 2] = numeric.vector({7, 8})
+print(m)
+--&gt; [1.0  1.0  7.0]
+--&gt; [0.0  0.0  8.0]
+</code></pre>
+<pre><code class="language-cy">use numeric
+
+fares := numeric.vector({5200, 7900, 6100, 31000})
+print(fares.median())                       --&gt; 7000.0
+usual := fares[fares &lt; fares.quantile(0.9)]
+print(usual)                                --&gt; [5200.0  7900.0  6100.0]
+print((usual - usual.mean()) / usual.std()) --&gt; [-0.872872  1.09109  -0.218218]
+</code></pre>
+<p><code>*</code> multiplies the numbers at the same place. <code>v.dot(w)</code> is the sum of those products, and <code>matmul</code> is the product of a matrix with a matrix or a vector:</p>
+<pre><code class="language-cy">use numeric
+
+prices := numeric.matrix({{1200, 800}, {1500, 700}})
+amounts := numeric.vector({2, 3})
+print(prices.matmul(amounts))     --&gt; [4800.0  5100.0]
+print(prices.row(0).dot(amounts)) --&gt; 4800.0
+</code></pre>
+<p>A table of text, as <code>csv.parse</code> gives it, becomes a matrix with <code>from_rows</code>. <code>cols</code> picks columns by their index and <code>blank</code> is the number for an empty cell. A cell that is not a number is <code>error.Type</code>, and <code>numeric.Diag</code> tells the row, the cell and the reason. <code>sub_row(v)</code> and its like take a vector with a number for each column, and <code>sub_col(v)</code> one with a number for each row:</p>
+<pre><code class="language-cy">use math
+use numeric
+
+rows := {{'Seoul', '1', '5200'}, {'Busan', '3', '7900'}, {'Daegu', '', '6100'}}
+m := numeric.from_rows(rows, {cols: {1, 2}, blank: math.nan})!
+means := m.mean({axis: 0, skip_nan: true})
+print(means)            --&gt; [2.0  6400.0]
+print(m.sub_row(means))
+--&gt; [-1.0  -1200.0]
+--&gt; [ 1.0   1500.0]
+--&gt; [ nan   -300.0]
+print(m[.., 1].histogram(3).counts) --&gt; {1, 1, 1}
+</code></pre>
 <h3 id="compression"><a class="anchor" href="#compression" aria-hidden="true" tabindex="-1">#</a>Compression</h3>
 <p>The <code>compress</code> module packs and unpacks data in memory. It does gzip, zlib and raw deflate both ways, and unpacks zstd and xz (Python's <code>gzip</code> and <code>zlib</code>, Node's <code>zlib.gzipSync</code>, Bun's <code>Bun.gzipSync</code>).</p>
 <p><code>compress.gzip(data)</code> and <code>compress.gunzip(data)</code> are the common pair. <code>compress.pack(format, data, level)</code> writes a <code>compress.Format</code> at a level from 1 (fastest) to 9 (smallest), and <code>compress.unpack(format, data)</code> reads one. <code>compress.unpack(data)</code> finds the format from the first bytes (<code>compress.detect</code>), so a script reads <code>.gz</code>, <code>.zst</code> and <code>.xz</code> files alike:</p>
@@ -10109,6 +10170,8 @@ random.uniform(2.0, 5.0)      -- 2.0 up to, but not including, 5.0
 random.chance(0.25)           -- `true` one time in four
 random.normal(170.0, 8.0)     -- normal distribution: mean, standard deviation
 random.choice(names) ?else '' -- an element, `none` when `names` is empty
+random.sample(names, 2)       -- 2 elements of different places
+names[random.weighted({1, 5, 1})] -- the second one five times as often as each other
 random.shuffle(&amp;&amp;names)       -- in place
 </code></pre>
 <p><code>int</code> takes a range with an exclusive (<code>..</code>) or inclusive (<code>..=</code>) end, and every value of the range is equally likely. <code>random.next()</code> returns 64 random bits as an <code>r64</code>.</p>
@@ -10911,7 +10974,7 @@ if (code == CL_ERROR_COMPILE) {
 <p>A host that runs scripts it does not trust bounds the time, the stack and the memory of an eval:</p>
 <ul>
 <li><code>cl_vm_interrupt(vm)</code> asks the running eval to stop at its next checkpoint (a loop back edge or a call). It is safe to call from another thread, for example from a wall clock timer. The eval returns <code>CL_ERROR_INTERRUPT</code> after unwinding like a panic, and the VM can be used again. Each eval clears an earlier request when it starts.</li>
-<li><code>cl_vm_set_fuel(vm, fuel)</code> limits each following eval to <code>fuel</code> checkpoints. An eval that runs out returns <code>CL_ERROR_INTERRUPT</code>. Zero or less removes the limit. Unlike a timer, fuel gives the same result on every run.</li>
+<li><code>cl_vm_set_fuel(vm, fuel)</code> limits each following eval to <code>fuel</code> checkpoints. An eval that runs out returns <code>CL_ERROR_INTERRUPT</code>. Zero or less removes the limit. Unlike a timer, fuel gives the same result on every run. A native function of a standard module counts as the one call, however long it takes, except <code>matmul</code> of <code>numeric</code>, which takes one more checkpoint for each 128 multiplications.</li>
 <li><code>cl_vm_set_stack_limit(vm, bytes)</code> caps the stack of the main thread and of the threads it spawns. The default is 128 MiB. A call that needs more panics with <code>Stack overflow.</code></li>
 <li><code>cl_vm_set_memory_limit(vm, bytes)</code> limits the memory that the VM holds through its allocator. An allocation of the script that does not fit panics with <code>OutOfMemory</code>. <code>cl_vm_memory_used(vm)</code> returns what the VM holds now. To give a script N bytes, a host sets the limit to <code>cl_vm_memory_used(vm) + N</code>.</li>
 </ul>

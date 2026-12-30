@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="../index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 1036-b7d2333</span>
+    <span class="version">v0.5.17-dev 1050-60292eb</span>
     <nav aria-label="Site">
         <a href="../docs.html">Manual</a>
         <a href="../std/index.html" class="current">Modules</a>
@@ -720,6 +720,7 @@ main.api table.index-table a:hover {
 <li><a href="json.html">json</a></li>
 <li><a href="math.html">math</a></li>
 <li><a href="net.html">net</a></li>
+<li><a href="numeric.html">numeric</a></li>
 <li><a href="os.html">os</a></li>
 <li><a href="path.html">path</a></li>
 <li><a href="peg.html">peg</a></li>
@@ -792,7 +793,7 @@ the terminal.</li>
         for row |i, cell|:
             -- Hangul and CJK take two columns each, so the padding goes by the columns, not the code points.
             pad := ' '.repeat(widths[i] - term.display_width(cell))
-            cells += if (numeric[i]) pad + cell else cell + pad
+            cells += if (right_aligned[i]) pad + cell else cell + pad
         lines += cells.join('  ').trim_right()
 </code></pre>
 <h2 id="see-also"><a class="anchor" href="#see-also" aria-hidden="true" tabindex="-1">#</a>See also</h2>

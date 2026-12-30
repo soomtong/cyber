@@ -12,7 +12,7 @@ _ = m[0, 2..5]
 --core:7024:9 Range.within:
 --        panic_oob(end)
 --        ^
---numeric:423:10 NdArray.@index:
+--numeric:553:10 NdArray.@index:
 --    w := cs.within(self.dims[1])
 --         ^
 --@MainPath():3:5 main:

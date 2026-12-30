@@ -120,6 +120,9 @@
   비교는 마스크를 주고(`v[v > 1]`, `m.filter_rows(m[.., 0] > 1)`), `median` · `quantile` · `std`(표본) 등의 통계와 NaN으로 적은
   결측(`drop_nan`, `skip_nan`)을 다룬다. `numeric.from_rows(rows, {cols, blank})`가 CSV의 행을 행렬로 바꾸고, `sub_row(v)` 등이 행 ·
   열마다 벡터를 적용하며, `stack_rows` · `stack_cols` · `histogram`이 있다. 행렬곱은 `matmul`, 벡터의 곱은 `dot`이다(`docs/specs/2026-12-29-nd-array-design.md`).
+  원소는 `int`와 `f32`도 된다. `numeric.vector(int, xs)` · `numeric.zeros(int, n)`로 만들고 `a.to(float)`로 바꾼다. 계산은 그 타입의
+  수 하나와 같은 규칙이라 `int`는 `/`가 몫이고 넘침과 0으로 나누기가 panic이다. `v.take(idx)` · `m.take_rows(idx)` ·
+  `m.take_cols(idx)`는 인덱스 목록의 순서대로 고른다(`m.take_rows(m[.., 0].argsort())`는 첫 열로 정렬한 행).
 - `random.weighted(weights)`(무게에 비례해 고른 인덱스)와 `random.sample(xs, k)`(서로 다른 자리의 `k`개)를 더했다. `Rng`에도 있다.
 - 새 표준 모듈 `cbor`(RFC 8949): `cbor.encode(x)!`, `cbor.decode(T, data)!`, `cbor.parse(data)!`가 `json`과 같은 규칙으로
   값을 옮긴다. `[]byte`는 바이트열로 싣고, 맵의 키는 정수일 수 있다(`v[2]`, `Map[int, T]`). 태그는 번호와 값으로 준다.
@@ -137,6 +140,7 @@
 
 ## 그 밖의 고침
 
+- 밑이 1이나 -1인 정수의 음수 거듭제곱이 0이 되던 것을 고쳤다(N-291). `1 ** -2`와 `(-1) ** -2`는 1, `(-1) ** -3`은 -1이다.
 - x86_64에서 계산으로 생긴 NaN(`0.0 / 0.0`)이 `-nan`으로 찍히던 것을 고쳤다(N-290). 모든 플랫폼에서 `nan`이고,
   `-math.nan`도 `nan`으로 찍힌다.
 - REPL과 `persist_main` 세션에서 `fn main()`이 든 입력이 성공한 뒤 `main` 없는 입력이 모두 'Expected `main` to be a

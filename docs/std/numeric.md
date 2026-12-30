@@ -23,7 +23,9 @@ test.eq('[2.5  3.5  4.5]', m.mean({axis: 0}).text())
 | `range(0..n)`, `linspace(a, b, n)`, `identity(n)` | Numbers in a row, `n` steps from `a` to `b`, the identity matrix. |
 | `m[r, c]`, `m[r, ..]`, `m[.., c]`, `m[a..b, c..d]`, `v[a..b]` | A number, or a view of a part. All can be assigned. |
 | `row(r)`, `col(c)`, `t()`, `reshape(...)` | Views: a row, a column, the transpose, another shape. |
-| `copy()`, `to_slice()` | An array with its own numbers, and a `[]float`. |
+| `v.take(idx)`, `m.take_rows(idx)`, `m.take_cols(idx)` | The numbers, rows or columns at a list of indexes, in that order. |
+| `copy()`, `to_slice()` | An array with its own numbers, and a slice of them. |
+| `vector(int, xs)`, `matrix(int, rows)`, `zeros(int, n)`, `a.to(int)` | Arrays of `int` or `f32` instead of `float`. |
 | `+ - * / **`, `-a`, `+= -= *= /=` | Element by element, with an array of the same shape or a number. |
 | `sum`, `mean`, `min`, `max`, `variance`, `std`, `median`, `quantile(p)` | Of all numbers, or with `{axis: 0}` of each column and `{axis: 1}` of each row. |
 | `argmin`, `argmax`, `cumsum`, `sorted`, `argsort` | Of a vector. |
@@ -42,7 +44,8 @@ test.eq('[2.5  3.5  4.5]', m.mean({axis: 0}).text())
 | `fill(v)`, `assign(a)` | Write to every place. |
 
 `numeric.Vector` and `numeric.Matrix` are the types to write in a signature. They are `NdArray[float, 1]` and
-`NdArray[float, 2]`, where the second argument is the number of dimensions.
+`NdArray[float, 2]`, where the second argument is the number of dimensions. `IntVector`, `IntMatrix`, `F32Vector` and `F32Matrix` are the ones
+for `int` and `f32`.
 
 `cyber doc --api numeric` prints every signature.
 
@@ -63,6 +66,32 @@ test.eq(5.0, m[0, 1])
 own := m[.., 1].copy()
 own += 1
 test.eq(5.0, m[0, 1])
+```
+
+`take`, `take_rows` and a mask give new arrays, not views. Sort the rows of a table by a column with `argsort`:
+
+```cy
+use numeric
+use test
+
+table := numeric.matrix({{5200, 3}, {7900, 1}, {3100, 9}})
+by_price := table.take_rows(table[.., 0].argsort())
+test.eq('[3100.0  5200.0  7900.0]', by_price[.., 0].text())
+test.eq('[9.0  3.0  1.0]', by_price[.., 1].text())
+```
+
+An array of `int` follows the rules of `int`: `/` drops the fraction, and an overflow or a division by zero panics. Arrays
+of two types do not mix. Convert one with `to`. `matmul`, `dot`, `histogram`, `stack_rows`, `stack_cols`, `sqrt`, `exp`,
+`ln`, `round`, `floor`, `ceil` and `close_to` are for `float` only.
+
+```cy
+use numeric
+use test
+
+counts := numeric.vector(int, {7, 2, 9})
+test.eq('[3  1  4]', (counts / 2).text())
+test.eq('[3.5  1.0  4.5]', (counts.to(float) / 2).text())
+test.eq(6.0, counts.mean())
 ```
 
 A view keeps the whole array in memory. Copy a small part of a large array when the rest is no longer needed.

@@ -1,6 +1,6 @@
 # `numeric` 배열 모듈 설계
 
-작성일 2026-12-29. 상태: 7절을 사용자가 권고대로 확정했다(2026-12-29). 네 단계를 모두 구현했다(8 ~ 11절).
+작성일 2026-12-29. 상태: 7절을 사용자가 권고대로 확정했다(2026-12-29). 네 단계를 모두 구현했다(8 ~ 11절). `int` · `f32` 원소와 `take`를 더했다(13절).
 
 앞선 문서: `docs/decisions/project_std_ndarray_todo.md`(조사), `project_std_ndarray_survey.md`(numpy · Rust `ndarray` ·
 Arraymancer · Zig 비교), `project_index_multi.md`(여러 인덱스).
@@ -290,3 +290,25 @@ tars-agent의 세션 모듈은 허용 목록이라 `numeric`을 열지는 거기
 택하지 않은 이름: `array`(core의 `Array`와 겹친다), `matrix`(`matrix.matrix(rows)`처럼 겹치고 1차원 통계에 맞지 않는다),
 `table`(열 이름이 있는 표를 기대하게 한다), `grid`(화면 격자로 읽힌다), `tensor`(더 어렵다), `dimension`(배열이 아니라 배열의
 속성을 가리킨다).
+
+## 13. `take`와 `int` · `f32` 원소 (2026-12-30)
+
+1차 범위 밖이던 둘을 사용자가 릴리스에 넣기로 했다. `argsort`가 인덱스 목록을 주는데 그것을 쓸 방법이 없어, 표를 한 열로
+정렬할 때마다 함수를 직접 써야 했다.
+
+| | 인덱스 목록으로 고르기 | 정수 배열의 넘침 | 정수 배열의 `/` | 다른 타입끼리 |
+| --- | --- | --- | --- | --- |
+| NumPy | `a[idx]`, `np.take` | 조용히 돈다 | `float` | 저절로 넓힌다 |
+| Rust `ndarray` | `select(Axis, &idx)` | debug panic, release는 돈다 | 몫 | 컴파일 오류 |
+| Nim Arraymancer | `index_select`, `t[idx]` | debug 오류 | `div`(몫) | 컴파일 오류 |
+| Zig std | 배열 모듈이 없다 | 안전 모드 panic | `@divTrunc` | 컴파일 오류 |
+
+- 고르기는 메서드 `take` · `take_rows` · `take_cols`다. 결과는 새 배열이다. `v[idx]`는 두지 않았다. 리터럴 `v[{3, 0}]`이 다른
+  인덱스와 섞이고, 범위 인덱스와 달리 뷰가 아니다.
+- 계산은 그 타입의 수 하나와 같다. `int`는 넘침과 0으로 나누기가 panic이고 `/`는 몫이다. `sum`은 128비트로 더해 합계만 맞으면 된다.
+- 타입이 다른 배열끼리와 `int` 배열 옆의 `float`는 컴파일 오류다. `a.to(T)`로 바꾼다. `f32` 배열 옆의 수는 `f32`가 된다(NumPy 2도 같다).
+- 통계는 모두 `float`로 계산한다. `f32`의 `sum`도 `float`다. `f32`의 축약 · 정렬은 `float`로 바꿔 돌린다.
+- 행렬곱과 `sqrt` 같은 함수는 `float`만 받는다. 쓸 일이 생기면 연다.
+
+100만 개의 시간(ReleaseSafe, 최소, ms): `int` 덧셈 0.62, 수 곱하기 0.80, 나누기 0.93, `sum` 0.72, `take` 1.57, `f32` 덧셈 0.39.
+`float` 연산은 전과 같다. 시작 시간은 0.2 ~ 0.5 ms, 실행 파일은 80 KB 늘었다.

@@ -10572,7 +10572,7 @@ print(str(coap.decode(data)!.option(coap.UriPath).?))          --> temp
 ```
 
 ### Number arrays.
-The `numeric` module has arrays of `float` in one or two dimensions, for statistics and other work on many numbers (Python's `numpy`, Rust's `ndarray`). Where `math` works on one number, `numeric` works on many at once. An operation on a whole array runs in native code, many times faster than a loop over a `[]float`:
+The `numeric` module has arrays of numbers in one or two dimensions, for statistics and other work on many numbers (Python's `numpy`, Rust's `ndarray`). Where `math` works on one number, `numeric` works on many at once. An operation on a whole array runs in native code, many times faster than a loop over a `[]float`:
 ```cy
 use numeric
 
@@ -10583,7 +10583,7 @@ print(fares / km)                      --> [4333.33  2323.53  3050.0]
 print(trips.mean({axis: 0}))           --> [2.2  6400.0]
 print(fares.sum())                     --> 19200.0
 ```
-- `numeric.Vector` has one dimension and `numeric.Matrix` has two. They are names of `numeric.NdArray[float, 1]` and `numeric.NdArray[float, 2]`. The number of dimensions is part of the type, so `m[1]` on a matrix is a compile error: '`NdArray[float, 2]` takes 2 indexes in `[]`, found 1.'
+- `numeric.Vector` has one dimension and `numeric.Matrix` has two. They are names of `numeric.NdArray[float, 1]` and `numeric.NdArray[float, 2]`. The number of dimensions is part of the type, so `m[1]` on a matrix is a compile error: write `m[1, ..]` for a row.
 - Make one with `numeric.vector`, `numeric.matrix`, `numeric.zeros`, `numeric.ones`, `numeric.full`, `numeric.range`, `numeric.linspace` or `numeric.identity`. A literal works where the type is known: `var m numeric.Matrix = {{1, 2}, {3, 4}}`.
 - An index with a range is a view that shares the numbers: `m[1, ..]` is a row, `m[.., 0]` a column, `m[0..2, 1..]` a block. `m.t()`, `reshape` and `b := a` share them too. A write to a view changes the original. `a.copy()` has its own numbers.
 - `+ - * / **` work element by element on two arrays of the same shape, or on an array and a number on either side. `+= -= *= /=` change the array in place, also through a view: `m[.., 1] += 10`. Different shapes panic with 'Cannot add arrays of shapes [2, 3] and [3, 2].'
@@ -10622,6 +10622,37 @@ amounts := numeric.vector({2, 3})
 print(prices.matmul(amounts))     --> [4800.0  5100.0]
 print(prices.row(0).dot(amounts)) --> 4800.0
 ```
+
+`take` picks numbers by a list of indexes, in the order of the list. `take_rows` and `take_cols` do it for a matrix. With `argsort`, which gives the indexes in sorted order, they put a whole table in the order of one column:
+```cy
+use numeric
+
+prices := numeric.vector({5200, 7900, 3100, 8800})
+print(prices.take({3, 0, 3}))        --> [8800.0  5200.0  8800.0]
+
+-- price, amount
+table := numeric.matrix({{5200, 3}, {7900, 1}, {3100, 9}, {8800, 2}})
+dear_first := (-table[.., 0]).argsort()
+print(table.take_rows(dear_first[..2]))
+--> [8800.0  2.0]
+--> [7900.0  1.0]
+```
+
+The elements are `float` unless you say otherwise. `int` keeps counts and ids exact, and `f32` takes half the memory with about 7 digits. Name the type first, as in `numeric.vector(int, xs)`, `numeric.matrix(int, rows)`, `numeric.zeros(int, n)`, `ones` and `full`, or convert with `a.to(int)`, as in `numeric.range(0..n).to(int)`. The types are `numeric.IntVector`, `numeric.IntMatrix`, `numeric.F32Vector` and `numeric.F32Matrix`:
+```cy
+use numeric
+
+counts := numeric.vector(int, {7, 2, 9})
+print(counts * 2)                    --> [14  4  18]
+print(counts / 2)                    --> [3  1  4]
+print(counts.sum())                  --> 18
+print(counts.to(float) / 2)          --> [3.5  1.0  4.5]
+print((counts > 5).to(int))          --> [1  0  1]
+```
+- An `int` array calculates like one `int`: `/` drops the fraction, and it panics with 'Integer overflow.' and 'Division by zero.' NumPy wraps around on an overflow and gives floats for `/`.
+- Two arrays of different types do not mix, and neither do an `int` array and a `float`. Convert one side: `counts.to(float) * 1.5`. A number next to an `f32` array takes the type `f32`.
+- `mean`, `std`, `variance`, `median` and `quantile` of any type are `float`. The `sum` of `f32` numbers is a `float` too. `matmul`, `dot`, `histogram`, `stack_rows`, `stack_cols`, `sqrt`, `exp`, `ln`, `round`, `floor`, `ceil` and `close_to` are for `float` arrays only.
+- `to(int)` drops the fraction, and panics for NaN and for a number that does not fit.
 
 A table of text, as `csv.parse` gives it, becomes a matrix with `from_rows`. `cols` picks columns by their index and `blank` is the number for an empty cell. A cell that is not a number is `error.Type`, and `numeric.Diag` tells the row, the cell and the reason. `sub_row(v)` and its like take a vector with a number for each column, and `sub_col(v)` one with a number for each row:
 ```cy

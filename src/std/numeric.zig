@@ -26,10 +26,31 @@ comptime {
 const zErrFunc = cy.core.zErrFunc;
 
 const funcs = [_]struct { []const u8, C.BindFunc }{
-    .{ "binary_", zErrFunc(binary) },
-    .{ "scalar_", zErrFunc(scalar) },
+    .{ "binary_", zErrFunc(binary(f64)) },
+    .{ "binary_f32_", zErrFunc(binary(f32)) },
+    .{ "binary_int_", zErrFunc(binary(i64)) },
+    .{ "scalar_", zErrFunc(scalar(f64)) },
+    .{ "scalar_f32_", zErrFunc(scalar(f32)) },
+    .{ "scalar_int_", zErrFunc(scalar(i64)) },
+    .{ "f32_to_float_", zErrFunc(convert(f32, f64)) },
+    .{ "int_to_float_", zErrFunc(convert(i64, f64)) },
+    .{ "mask_to_float_", zErrFunc(convert(u8, f64)) },
+    .{ "float_to_f32_", zErrFunc(convert(f64, f32)) },
+    .{ "int_to_f32_", zErrFunc(convert(i64, f32)) },
+    .{ "mask_to_f32_", zErrFunc(convert(u8, f32)) },
+    .{ "float_to_int_", zErrFunc(convert(f64, i64)) },
+    .{ "f32_to_int_", zErrFunc(convert(f32, i64)) },
+    .{ "mask_to_int_", zErrFunc(convert(u8, i64)) },
+    .{ "take_", zErrFunc(take(f64)) },
+    .{ "take_f32_", zErrFunc(take(f32)) },
+    .{ "take_int_", zErrFunc(take(i64)) },
+    .{ "reduce_int_", zErrFunc(reduceInt) },
+    .{ "arg_extreme_int_", zErrFunc(argExtremeInt) },
+    .{ "cumsum_int_", zErrFunc(cumsumInt) },
     .{ "ramp_", zErrFunc(ramp) },
-    .{ "overlaps_", zErrFunc(overlaps) },
+    .{ "overlaps_", zErrFunc(overlaps(f64)) },
+    .{ "overlaps_f32_", zErrFunc(overlaps(f32)) },
+    .{ "overlaps_int_", zErrFunc(overlaps(i64)) },
     .{ "sum_", zErrFunc(sum) },
     .{ "reduce_axis_", zErrFunc(reduceAxis) },
     .{ "variance_", zErrFunc(varianceAll) },
@@ -39,17 +60,29 @@ const funcs = [_]struct { []const u8, C.BindFunc }{
     .{ "matmul_", zErrFunc(matmul) },
     .{ "cumsum_", zErrFunc(cumsum) },
     .{ "histogram_", zErrFunc(histogram) },
-    .{ "sort_", zErrFunc(sort) },
-    .{ "argsort_", zErrFunc(argsort) },
+    .{ "sort_", zErrFunc(sort(f64)) },
+    .{ "sort_int_", zErrFunc(sort(i64)) },
+    .{ "argsort_", zErrFunc(argsort(f64)) },
+    .{ "argsort_int_", zErrFunc(argsort(i64)) },
     .{ "quantile_", zErrFunc(quantile) },
-    .{ "compare_", zErrFunc(compare) },
-    .{ "compare_scalar_", zErrFunc(compareScalar) },
+    .{ "compare_", zErrFunc(compare(f64)) },
+    .{ "compare_f32_", zErrFunc(compare(f32)) },
+    .{ "compare_int_", zErrFunc(compare(i64)) },
+    .{ "compare_scalar_", zErrFunc(compareScalar(f64)) },
+    .{ "compare_scalar_f32_", zErrFunc(compareScalar(f32)) },
+    .{ "compare_scalar_int_", zErrFunc(compareScalar(i64)) },
     .{ "logic_", zErrFunc(logic) },
     .{ "count_", zErrFunc(countTrue) },
-    .{ "select_", zErrFunc(select) },
-    .{ "where_", zErrFunc(where) },
+    .{ "select_", zErrFunc(select(f64)) },
+    .{ "select_f32_", zErrFunc(select(f32)) },
+    .{ "select_int_", zErrFunc(select(i64)) },
+    .{ "where_", zErrFunc(where(f64)) },
+    .{ "where_f32_", zErrFunc(where(f32)) },
+    .{ "where_int_", zErrFunc(where(i64)) },
     .{ "unary_", zErrFunc(unary) },
     .{ "text_", zErrFunc(text(f64)) },
+    .{ "text_f32_", zErrFunc(text(f32)) },
+    .{ "text_int_", zErrFunc(text(i64)) },
     .{ "text_mask_", zErrFunc(text(u8)) },
 };
 
@@ -115,49 +148,52 @@ fn opOf(n: i64) !Op {
     return std.enums.fromInt(Op, n) orelse error.InvalidArgument;
 }
 
+/// `T` is a float or a vector of them.
 inline fn eval(comptime op: Op, comptime T: type, a: T, b: T) T {
     return switch (op) {
         .add => a + b,
         .sub => a - b,
         .mul => a * b,
         .div => a / b,
-        .pow => if (T == f64) std.math.pow(f64, a, b) else blk: {
-            const x: [Lanes]f64 = a;
-            const y: [Lanes]f64 = b;
-            var res: [Lanes]f64 = undefined;
-            for (&res, x, y) |*z, i, j| z.* = std.math.pow(f64, i, j);
+        .pow => if (@typeInfo(T) == .float) std.math.pow(T, a, b) else blk: {
+            const E = std.meta.Child(T);
+            const x: [Lanes]E = a;
+            const y: [Lanes]E = b;
+            var res: [Lanes]E = undefined;
+            for (&res, x, y) |*z, i, j| z.* = std.math.pow(E, i, j);
             break :blk res;
         },
         .second => b,
     };
 }
 
-inline fn load(p: [*]const f64, comptime repeat: bool) V {
+inline fn load(comptime T: type, p: [*]const T, comptime repeat: bool) @Vector(Lanes, T) {
     return if (repeat) @splat(p[0]) else p[0..Lanes].*;
 }
 
 /// A row whose numbers lie side by side in `out`, and in `a` and `b` unless one number repeats.
 fn denseRow(
+    comptime T: type,
     comptime op: Op,
     comptime rep_a: bool,
     comptime rep_b: bool,
     n: usize,
-    a: [*]const f64,
-    b: [*]const f64,
-    out: [*]f64,
+    a: [*]const T,
+    b: [*]const T,
+    out: [*]T,
 ) void {
     var i: usize = 0;
     while (i + Lanes <= n) : (i += Lanes) {
-        const x = load(if (rep_a) a else a + i, rep_a);
-        const y = load(if (rep_b) b else b + i, rep_b);
-        out[i..][0..Lanes].* = eval(op, V, x, y);
+        const x = load(T, if (rep_a) a else a + i, rep_a);
+        const y = load(T, if (rep_b) b else b + i, rep_b);
+        out[i..][0..Lanes].* = eval(op, @Vector(Lanes, T), x, y);
     }
     while (i < n) : (i += 1) {
-        out[i] = eval(op, f64, a[if (rep_a) 0 else i], b[if (rep_b) 0 else i]);
+        out[i] = eval(op, T, a[if (rep_a) 0 else i], b[if (rep_b) 0 else i]);
     }
 }
 
-fn apply(op: Op, a: View, b: View, out: View) void {
+fn applyFloat(comptime T: type, op: Op, a: ViewOf(T), b: ViewOf(T), out: ViewOf(T)) void {
     switch (op) {
         inline else => |o| {
             for (0..out.rows) |r| {
@@ -165,14 +201,14 @@ fn apply(op: Op, a: View, b: View, out: View) void {
                 const y = b.row(r);
                 const z = out.row(r);
                 if (out.col_step == 1 and a.col_step == 1 and b.col_step == 1) {
-                    denseRow(o, false, false, out.cols, x, y, z);
+                    denseRow(T, o, false, false, out.cols, x, y, z);
                 } else if (out.col_step == 1 and a.col_step == 1 and b.col_step == 0) {
-                    denseRow(o, false, true, out.cols, x, y, z);
+                    denseRow(T, o, false, true, out.cols, x, y, z);
                 } else if (out.col_step == 1 and a.col_step == 0 and b.col_step == 1) {
-                    denseRow(o, true, false, out.cols, x, y, z);
+                    denseRow(T, o, true, false, out.cols, x, y, z);
                 } else {
                     for (0..out.cols) |c| {
-                        z[c * out.col_step] = eval(o, f64, x[c * a.col_step], y[c * b.col_step]);
+                        z[c * out.col_step] = eval(o, T, x[c * a.col_step], y[c * b.col_step]);
                     }
                 }
             }
@@ -180,28 +216,231 @@ fn apply(op: Op, a: View, b: View, out: View) void {
     }
 }
 
-/// `fn binary_(op int, rows int, cols int, a..., b..., out...)`: `out = a op b`. An input is the same view as `out` or
-/// does not overlap it.
-fn binary(t: *cy.Thread) anyerror!C.Ret {
-    const op = try opOf(t.param(i64));
-    const rows, const cols = try shapeOf(t);
-    const a = try View.param(t, rows, cols);
-    const b = try View.param(t, rows, cols);
-    const out = try View.param(t, rows, cols);
-    apply(op, a, b, out);
+/// What stops a kernel of `int`, in the words of the same operation on two numbers.
+const Fault = enum {
+    overflow,
+    zero_div,
+
+    fn panic(self: Fault, t: *cy.Thread) C.Ret {
+        return t.ret_panic(switch (self) {
+            .overflow => "Integer overflow.",
+            .zero_div => "Division by zero.",
+        });
+    }
+};
+
+/// One row of `int`. The steps are constants for the usual rows, which lets the compiler use vectors.
+inline fn intRow(comptime op: Op, n: usize, a: [*]const i64, a_step: usize, b: [*]const i64, b_step: usize, out: [*]i64, out_step: usize) ?Fault {
+    var lost: u1 = 0;
+    for (0..n) |i| {
+        const x = a[i * a_step];
+        const y = b[i * b_step];
+        out[i * out_step] = switch (op) {
+            .add, .sub, .mul => blk: {
+                const res, const bit = switch (op) {
+                    .add => @addWithOverflow(x, y),
+                    .sub => @subWithOverflow(x, y),
+                    else => @mulWithOverflow(x, y),
+                };
+                lost |= bit;
+                break :blk res;
+            },
+            .div => blk: {
+                if (y == 0) return .zero_div;
+                if (y == -1 and x == std.math.minInt(i64)) return .overflow;
+                break :blk @divTrunc(x, y);
+            },
+            .pow => cy.cte.evalIntPow(i64, x, y) orelse return .overflow,
+            .second => y,
+        };
+    }
+    return if (lost != 0) .overflow else null;
+}
+
+fn applyInt(op: Op, a: ViewOf(i64), b: ViewOf(i64), out: ViewOf(i64)) ?Fault {
+    switch (op) {
+        inline else => |o| for (0..out.rows) |r| {
+            const x = a.row(r);
+            const y = b.row(r);
+            const z = out.row(r);
+            const dense = out.col_step == 1 and a.col_step == 1;
+            const fault = if (dense and b.col_step == 1)
+                intRow(o, out.cols, x, 1, y, 1, z, 1)
+            else if (dense and b.col_step == 0)
+                intRow(o, out.cols, x, 1, y, 0, z, 1)
+            else
+                intRow(o, out.cols, x, a.col_step, y, b.col_step, z, out.col_step);
+            if (fault) |f| return f;
+        },
+    }
+    return null;
+}
+
+fn apply(comptime T: type, t: *cy.Thread, op: Op, a: ViewOf(T), b: ViewOf(T), out: ViewOf(T)) C.Ret {
+    if (T == i64) {
+        if (applyInt(op, a, b, out)) |fault| return fault.panic(t);
+    } else applyFloat(T, op, a, b, out);
     return C.RetOk;
 }
 
-/// `fn scalar_(op int, rows int, cols int, a..., k float, left bool, out...)`: `out = a op k`, or `k op a` with `left`.
-fn scalar(t: *cy.Thread) anyerror!C.Ret {
-    const op = try opOf(t.param(i64));
-    const rows, const cols = try shapeOf(t);
-    const a = try View.param(t, rows, cols);
-    var num = t.param(f64);
-    const left = t.param(bool);
-    const out = try View.param(t, rows, cols);
-    const k: View = .{ .ptr = @ptrCast(&num), .rows = rows, .cols = cols, .row_step = 0, .col_step = 0 };
-    if (left) apply(op, k, a, out) else apply(op, a, k, out);
+/// `fn binary_(op int, rows int, cols int, a..., b..., out...)`: `out = a op b`. An input is the same view as `out` or
+/// does not overlap it.
+fn binary(comptime T: type) fn (*cy.Thread) anyerror!C.Ret {
+    return struct {
+        fn run(t: *cy.Thread) anyerror!C.Ret {
+            const op = try opOf(t.param(i64));
+            const rows, const cols = try shapeOf(t);
+            const a = try ViewOf(T).param(t, rows, cols);
+            const b = try ViewOf(T).param(t, rows, cols);
+            const out = try ViewOf(T).param(t, rows, cols);
+            return apply(T, t, op, a, b, out);
+        }
+    }.run;
+}
+
+/// `fn scalar_(op int, rows int, cols int, a..., k T, left bool, out...)`: `out = a op k`, or `k op a` with `left`.
+fn scalar(comptime T: type) fn (*cy.Thread) anyerror!C.Ret {
+    return struct {
+        fn run(t: *cy.Thread) anyerror!C.Ret {
+            const op = try opOf(t.param(i64));
+            const rows, const cols = try shapeOf(t);
+            const a = try ViewOf(T).param(t, rows, cols);
+            var num = t.param(T);
+            const left = t.param(bool);
+            const out = try ViewOf(T).param(t, rows, cols);
+            const k = repeated(T, &num, rows, cols);
+            return if (left) apply(T, t, op, k, a, out) else apply(T, t, op, a, k, out);
+        }
+    }.run;
+}
+
+/// A view with the number `num` in every place.
+fn repeated(comptime T: type, num: *T, rows: usize, cols: usize) ViewOf(T) {
+    return .{ .ptr = @ptrCast(num), .rows = rows, .cols = cols, .row_step = 0, .col_step = 0 };
+}
+
+/// `fn float_to_int_(rows int, cols int, a..., out [&]int)` and the like: the elements row by row in another type. A mask
+/// gives 0 and 1.
+fn convert(comptime From: type, comptime To: type) fn (*cy.Thread) anyerror!C.Ret {
+    return struct {
+        fn run(t: *cy.Thread) anyerror!C.Ret {
+            const rows, const cols = try shapeOf(t);
+            const a = try ViewOf(From).param(t, rows, cols);
+            const out = t.param(cy.heap.Span).items(To);
+            if (out.len != rows * cols) return error.InvalidArgument;
+            for (0..rows) |r| {
+                const x = a.row(r);
+                for (out[r * cols ..][0..cols], 0..) |*y, c| {
+                    const n = x[c * a.col_step];
+                    y.* = if (@typeInfo(From) == .int)
+                        (if (To == i64) n else @floatFromInt(n))
+                    else if (To == i64) blk: {
+                        if (std.math.isNan(n) or n < -0x1p63 or n >= 0x1p63) {
+                            return t.ret_panic("The float is NaN or out of the range of `int`.");
+                        }
+                        break :blk @intFromFloat(n);
+                    } else @floatCast(n);
+                }
+            }
+            return C.RetOk;
+        }
+    }.run;
+}
+
+/// `fn take_(rows int, cols int, a..., idx [&]int, out [&]T) -> int`: copies the rows with the indexes `idx`, in that
+/// order. Gives the place in `idx` of the first index that is not a row, or -1.
+fn take(comptime T: type) fn (*cy.Thread) anyerror!C.Ret {
+    return struct {
+        fn run(t: *cy.Thread) anyerror!C.Ret {
+            const ret = t.ret(i64);
+            // Not `shapeOf`: the indexes are checked also for rows without a column.
+            const rows = try index(t.param(i64));
+            const cols = try index(t.param(i64));
+            const a = try ViewOf(T).param(t, rows, cols);
+            const idx = t.param(cy.heap.Span).items(i64);
+            const out = t.param(cy.heap.Span).items(T);
+            if (out.len != try std.math.mul(usize, idx.len, cols)) return error.InvalidArgument;
+            for (idx, 0..) |i, n| {
+                if (i < 0 or i >= rows) {
+                    ret.* = @intCast(n);
+                    return C.RetOk;
+                }
+                const x = a.row(@intCast(i));
+                const y = out[n * cols ..][0..cols];
+                if (a.col_step == 1) @memcpy(y, x[0..cols]) else for (y, 0..) |*z, c| z.* = x[c * a.col_step];
+            }
+            ret.* = -1;
+            return C.RetOk;
+        }
+    }.run;
+}
+
+/// `fn reduce_int_(op int, axis int, rows int, cols int, a [&]int..., out [&]int)`: the sum, the least or the greatest
+/// number of each column (axis 0) or row (axis 1), with the operations of `Reduce`. A sum overflows only when the total
+/// does not fit, whatever the order of the numbers.
+fn reduceInt(t: *cy.Thread) anyerror!C.Ret {
+    const op = std.enums.fromInt(Reduce, t.param(i64)) orelse return error.InvalidArgument;
+    const axis = t.param(i64);
+    const rows = try index(t.param(i64));
+    const cols = try index(t.param(i64));
+    const a = try ViewOf(i64).param(t, rows, cols);
+    const out = t.param(cy.heap.Span).items(i64);
+    const by_col = axis == 0;
+    if (out.len != if (by_col) cols else rows) return error.InvalidArgument;
+    const len = if (by_col) rows else cols;
+    if (len == 0) {
+        if (op != .sum and out.len != 0) return error.InvalidArgument;
+        @memset(out, 0);
+        return C.RetOk;
+    }
+    const step = if (by_col) a.row_step else a.col_step;
+    for (out, 0..) |*res, i| {
+        const line = a.ptr + i * (if (by_col) a.col_step else a.row_step);
+        switch (op) {
+            .sum => {
+                var total: i128 = 0;
+                for (0..len) |j| total += line[j * step];
+                res.* = std.math.cast(i64, total) orelse return Fault.overflow.panic(t);
+            },
+            .min, .max => {
+                var best = line[0];
+                for (1..len) |j| best = if (op == .min) @min(best, line[j * step]) else @max(best, line[j * step]);
+                res.* = best;
+            },
+            else => return error.InvalidArgument,
+        }
+    }
+    return C.RetOk;
+}
+
+/// `fn arg_extreme_int_(greatest bool, n int, a [&]int...) -> int`: the index of the first of the equal numbers.
+fn argExtremeInt(t: *cy.Thread) anyerror!C.Ret {
+    const ret = t.ret(i64);
+    const greatest = t.param(bool);
+    const n = try index(t.param(i64));
+    const a = try ViewOf(i64).param(t, 1, n);
+    if (n == 0) return error.InvalidArgument;
+    var best: usize = 0;
+    for (1..n) |i| {
+        const x = a.ptr[i * a.col_step];
+        const y = a.ptr[best * a.col_step];
+        if (if (greatest) x > y else x < y) best = i;
+    }
+    ret.* = @intCast(best);
+    return C.RetOk;
+}
+
+/// `fn cumsum_int_(n int, a [&]int..., out [&]int)`
+fn cumsumInt(t: *cy.Thread) anyerror!C.Ret {
+    const n = try index(t.param(i64));
+    const a = try ViewOf(i64).param(t, 1, n);
+    const out = t.param(cy.heap.Span).items(i64);
+    if (out.len != n) return error.InvalidArgument;
+    var total: i64 = 0;
+    for (out, 0..) |*x, i| {
+        total = std.math.add(i64, total, a.ptr[i * a.col_step]) catch return Fault.overflow.panic(t);
+        x.* = total;
+    }
     return C.RetOk;
 }
 
@@ -217,20 +456,24 @@ fn ramp(t: *cy.Thread) anyerror!C.Ret {
 /// `fn overlaps_(rows int, cols int, a..., out...) -> bool`: whether writing `out` in order could change a number of
 /// `a` before it is read. It compares the memory from the first to the last element, so two columns of one matrix
 /// count as an overlap. The same view does not.
-fn overlaps(t: *cy.Thread) anyerror!C.Ret {
-    const ret = t.ret(bool);
-    const rows, const cols = try shapeOf(t);
-    const a = try View.param(t, rows, cols);
-    const out = try View.param(t, rows, cols);
-    ret.* = false;
-    if (rows == 0 or cols == 0) return C.RetOk;
-    const same = a.ptr == out.ptr and a.row_step == out.row_step and a.col_step == out.col_step;
-    if (!same) {
-        const a_last = a.row(rows - 1) + (cols - 1) * a.col_step;
-        const out_last = out.row(rows - 1) + (cols - 1) * out.col_step;
-        ret.* = @intFromPtr(a.ptr) <= @intFromPtr(out_last) and @intFromPtr(out.ptr) <= @intFromPtr(a_last);
-    }
-    return C.RetOk;
+fn overlaps(comptime T: type) fn (*cy.Thread) anyerror!C.Ret {
+    return struct {
+        fn run(t: *cy.Thread) anyerror!C.Ret {
+            const ret = t.ret(bool);
+            const rows, const cols = try shapeOf(t);
+            const a = try ViewOf(T).param(t, rows, cols);
+            const out = try ViewOf(T).param(t, rows, cols);
+            ret.* = false;
+            if (rows == 0 or cols == 0) return C.RetOk;
+            const same = a.ptr == out.ptr and a.row_step == out.row_step and a.col_step == out.col_step;
+            if (!same) {
+                const a_last = a.row(rows - 1) + (cols - 1) * a.col_step;
+                const out_last = out.row(rows - 1) + (cols - 1) * out.col_step;
+                ret.* = @intFromPtr(a.ptr) <= @intFromPtr(out_last) and @intFromPtr(out.ptr) <= @intFromPtr(a_last);
+            }
+            return C.RetOk;
+        }
+    }.run;
 }
 
 /// `Lanes` numbers that are `step` apart.
@@ -682,33 +925,49 @@ fn histogram(t: *cy.Thread) anyerror!C.Ret {
 }
 
 /// The order of `sorted` and `argsort`: NaN is after every number.
-fn before(_: void, a: f64, b: f64) bool {
-    if (std.math.isNan(b)) return !std.math.isNan(a);
+fn before(_: void, a: anytype, b: @TypeOf(a)) bool {
+    if (@TypeOf(a) != i64 and std.math.isNan(b)) return !std.math.isNan(a);
     return a < b;
 }
 
 /// `fn sort_(xs [&]float)`
-fn sort(t: *cy.Thread) anyerror!C.Ret {
-    std.sort.pdq(f64, t.param(cy.heap.Span).items(f64), {}, before);
-    return C.RetOk;
+fn sort(comptime T: type) fn (*cy.Thread) anyerror!C.Ret {
+    return struct {
+        fn run(t: *cy.Thread) anyerror!C.Ret {
+            std.sort.pdq(T, t.param(cy.heap.Span).items(T), {}, beforeOf(T));
+            return C.RetOk;
+        }
+    }.run;
+}
+
+fn beforeOf(comptime T: type) fn (void, T, T) bool {
+    return struct {
+        fn less(_: void, a: T, b: T) bool {
+            return before({}, a, b);
+        }
+    }.less;
 }
 
 /// `fn argsort_(xs [&]float, out [&]int)`: the indexes of equal numbers stay in order.
-fn argsort(t: *cy.Thread) anyerror!C.Ret {
-    const xs = t.param(cy.heap.Span).items(f64);
-    const out = t.param(cy.heap.Span).items(i64);
-    if (out.len != xs.len) return error.InvalidArgument;
-    for (out, 0..) |*x, i| x.* = @intCast(i);
-    const S = struct {
-        fn less(nums: []const f64, a: i64, b: i64) bool {
-            const x = nums[@intCast(a)];
-            const y = nums[@intCast(b)];
-            // The index decides between equal numbers, which makes the order stable.
-            return if (before({}, x, y)) true else if (before({}, y, x)) false else a < b;
+fn argsort(comptime T: type) fn (*cy.Thread) anyerror!C.Ret {
+    return struct {
+        fn run(t: *cy.Thread) anyerror!C.Ret {
+            const xs = t.param(cy.heap.Span).items(T);
+            const out = t.param(cy.heap.Span).items(i64);
+            if (out.len != xs.len) return error.InvalidArgument;
+            for (out, 0..) |*x, i| x.* = @intCast(i);
+            const S = struct {
+                fn less(nums: []const T, a: i64, b: i64) bool {
+                    const x = nums[@intCast(a)];
+                    const y = nums[@intCast(b)];
+                    // The index decides between equal numbers, which makes the order stable.
+                    return if (before({}, x, y)) true else if (before({}, y, x)) false else a < b;
+                }
+            };
+            std.sort.pdq(i64, out, @as([]const T, xs), S.less);
+            return C.RetOk;
         }
-    };
-    std.sort.pdq(i64, out, @as([]const f64, xs), S.less);
-    return C.RetOk;
+    }.run;
 }
 
 /// Moves the number that is at index `k` in sorted order there, with no greater number before it and no smaller one after
@@ -723,7 +982,7 @@ fn placeNth(xs: []f64, k: usize) void {
         // reverse with one out of place, so the first, middle and last alone would be a bad choice.
         var picks: [9]f64 = undefined;
         for (&picks, 0..) |*x, j| x.* = part[(part.len - 1) / 10 * (j + 1)];
-        std.sort.insertion(f64, &picks, {}, before);
+        std.sort.insertion(f64, &picks, {}, beforeOf(f64));
         const pivot = picks[4];
         // Smaller than the pivot, equal to it, not looked at, greater.
         var lt: usize = 0;
@@ -749,7 +1008,7 @@ fn placeNth(xs: []f64, k: usize) void {
             at -= gt;
         } else return;
     }
-    std.sort.pdq(f64, part, {}, before);
+    std.sort.pdq(f64, part, {}, beforeOf(f64));
 }
 
 /// `fn quantile_(p float, axis int, skip_nan bool, rows int, cols int, a..., tmp [&]float, out [&]float)`: the value at
@@ -805,7 +1064,7 @@ fn quantile(t: *cy.Thread) anyerror!C.Ret {
 /// The comparisons in the order of `Cmp` in `numeric.cy`.
 const Cmp = enum(i64) { lt, le, gt, ge, eq, ne };
 
-inline fn holds(comptime op: Cmp, a: anytype, b: @TypeOf(a)) if (@TypeOf(a) == V) @Vector(Lanes, bool) else bool {
+inline fn holds(comptime op: Cmp, a: anytype, b: @TypeOf(a)) if (@typeInfo(@TypeOf(a)) == .vector) @Vector(Lanes, bool) else bool {
     return switch (op) {
         .lt => a < b,
         .le => a <= b,
@@ -816,7 +1075,7 @@ inline fn holds(comptime op: Cmp, a: anytype, b: @TypeOf(a)) if (@TypeOf(a) == V
     };
 }
 
-fn compareWith(op: Cmp, a: View, b: View, out: Mask) void {
+fn compareWith(comptime T: type, op: Cmp, a: ViewOf(T), b: ViewOf(T), out: Mask) void {
     switch (op) {
         inline else => |o| for (0..out.rows) |r| {
             const x = a.row(r);
@@ -825,8 +1084,8 @@ fn compareWith(op: Cmp, a: View, b: View, out: Mask) void {
             var c: usize = 0;
             if (a.col_step == 1 and b.col_step <= 1 and out.col_step == 1) {
                 while (c + Lanes <= out.cols) : (c += Lanes) {
-                    const j = if (b.col_step == 0) load(y, true) else load(y + c, false);
-                    z[c..][0..Lanes].* = @as(@Vector(Lanes, u8), @intFromBool(holds(o, load(x + c, false), j)));
+                    const j = if (b.col_step == 0) load(T, y, true) else load(T, y + c, false);
+                    z[c..][0..Lanes].* = @as(@Vector(Lanes, u8), @intFromBool(holds(o, load(T, x + c, false), j)));
                 }
             }
             while (c < out.cols) : (c += 1) {
@@ -837,24 +1096,32 @@ fn compareWith(op: Cmp, a: View, b: View, out: Mask) void {
 }
 
 /// `fn compare_(op int, rows int, cols int, a..., b..., out mask...)`
-fn compare(t: *cy.Thread) anyerror!C.Ret {
-    const op = std.enums.fromInt(Cmp, t.param(i64)) orelse return error.InvalidArgument;
-    const rows, const cols = try shapeOf(t);
-    const a = try View.param(t, rows, cols);
-    const b = try View.param(t, rows, cols);
-    compareWith(op, a, b, try Mask.param(t, rows, cols));
-    return C.RetOk;
+fn compare(comptime T: type) fn (*cy.Thread) anyerror!C.Ret {
+    return struct {
+        fn run(t: *cy.Thread) anyerror!C.Ret {
+            const op = std.enums.fromInt(Cmp, t.param(i64)) orelse return error.InvalidArgument;
+            const rows, const cols = try shapeOf(t);
+            const a = try ViewOf(T).param(t, rows, cols);
+            const b = try ViewOf(T).param(t, rows, cols);
+            compareWith(T, op, a, b, try Mask.param(t, rows, cols));
+            return C.RetOk;
+        }
+    }.run;
 }
 
 /// `fn compare_scalar_(op int, rows int, cols int, a..., k float, out mask...)`
-fn compareScalar(t: *cy.Thread) anyerror!C.Ret {
-    const op = std.enums.fromInt(Cmp, t.param(i64)) orelse return error.InvalidArgument;
-    const rows, const cols = try shapeOf(t);
-    const a = try View.param(t, rows, cols);
-    var num = t.param(f64);
-    const k: View = .{ .ptr = @ptrCast(&num), .rows = rows, .cols = cols, .row_step = 0, .col_step = 0 };
-    compareWith(op, a, k, try Mask.param(t, rows, cols));
-    return C.RetOk;
+fn compareScalar(comptime T: type) fn (*cy.Thread) anyerror!C.Ret {
+    return struct {
+        fn run(t: *cy.Thread) anyerror!C.Ret {
+            const op = std.enums.fromInt(Cmp, t.param(i64)) orelse return error.InvalidArgument;
+            const rows, const cols = try shapeOf(t);
+            const a = try ViewOf(T).param(t, rows, cols);
+            var num = t.param(T);
+            const k = repeated(T, &num, rows, cols);
+            compareWith(T, op, a, k, try Mask.param(t, rows, cols));
+            return C.RetOk;
+        }
+    }.run;
 }
 
 /// The operations of two masks in the order of `Logic` in `numeric.cy`. `second` gives the right operand, for copies.
@@ -900,50 +1167,58 @@ fn countTrue(t: *cy.Thread) anyerror!C.Ret {
 
 /// `fn select_(rows int, cols int, mask..., a..., out [&]float)`: the numbers where the mask is true, row by row. `out`
 /// has room for exactly these.
-fn select(t: *cy.Thread) anyerror!C.Ret {
-    const rows, const cols = try shapeOf(t);
-    const mask = try Mask.param(t, rows, cols);
-    const a = try View.param(t, rows, cols);
-    const out = t.param(cy.heap.Span).items(f64);
-    var n: usize = 0;
-    for (0..rows) |r| {
-        for (0..cols) |c| {
-            if (mask.row(r)[c * mask.col_step] == 0) continue;
-            if (n == out.len) return error.OutOfBounds;
-            out[n] = a.row(r)[c * a.col_step];
-            n += 1;
+fn select(comptime T: type) fn (*cy.Thread) anyerror!C.Ret {
+    return struct {
+        fn run(t: *cy.Thread) anyerror!C.Ret {
+            const rows, const cols = try shapeOf(t);
+            const mask = try Mask.param(t, rows, cols);
+            const a = try ViewOf(T).param(t, rows, cols);
+            const out = t.param(cy.heap.Span).items(T);
+            var n: usize = 0;
+            for (0..rows) |r| {
+                for (0..cols) |c| {
+                    if (mask.row(r)[c * mask.col_step] == 0) continue;
+                    if (n == out.len) return error.OutOfBounds;
+                    out[n] = a.row(r)[c * a.col_step];
+                    n += 1;
+                }
+            }
+            if (n != out.len) return error.InvalidArgument;
+            return C.RetOk;
         }
-    }
-    if (n != out.len) return error.InvalidArgument;
-    return C.RetOk;
+    }.run;
 }
 
 /// `fn where_(rows int, cols int, mask..., a..., b..., out...)`: `a` where the mask is true, else `b`.
-fn where(t: *cy.Thread) anyerror!C.Ret {
-    const rows, const cols = try shapeOf(t);
-    const mask = try Mask.param(t, rows, cols);
-    const a = try View.param(t, rows, cols);
-    const b = try View.param(t, rows, cols);
-    const out = try View.param(t, rows, cols);
-    for (0..rows) |r| {
-        const m = mask.row(r);
-        const x = a.row(r);
-        const y = b.row(r);
-        const z = out.row(r);
-        var c: usize = 0;
-        if (mask.col_step == 1 and a.col_step <= 1 and b.col_step <= 1 and out.col_step == 1) {
-            while (c + Lanes <= cols) : (c += Lanes) {
-                const yes = @as(@Vector(Lanes, u8), m[c..][0..Lanes].*) != @as(@Vector(Lanes, u8), @splat(0));
-                const i = if (a.col_step == 0) load(x, true) else load(x + c, false);
-                const j = if (b.col_step == 0) load(y, true) else load(y + c, false);
-                z[c..][0..Lanes].* = @select(f64, yes, i, j);
+fn where(comptime T: type) fn (*cy.Thread) anyerror!C.Ret {
+    return struct {
+        fn run(t: *cy.Thread) anyerror!C.Ret {
+            const rows, const cols = try shapeOf(t);
+            const mask = try Mask.param(t, rows, cols);
+            const a = try ViewOf(T).param(t, rows, cols);
+            const b = try ViewOf(T).param(t, rows, cols);
+            const out = try ViewOf(T).param(t, rows, cols);
+            for (0..rows) |r| {
+                const m = mask.row(r);
+                const x = a.row(r);
+                const y = b.row(r);
+                const z = out.row(r);
+                var c: usize = 0;
+                if (mask.col_step == 1 and a.col_step <= 1 and b.col_step <= 1 and out.col_step == 1) {
+                    while (c + Lanes <= cols) : (c += Lanes) {
+                        const yes = @as(@Vector(Lanes, u8), m[c..][0..Lanes].*) != @as(@Vector(Lanes, u8), @splat(0));
+                        const i = if (a.col_step == 0) load(T, x, true) else load(T, x + c, false);
+                        const j = if (b.col_step == 0) load(T, y, true) else load(T, y + c, false);
+                        z[c..][0..Lanes].* = @select(T, yes, i, j);
+                    }
+                }
+                while (c < cols) : (c += 1) {
+                    z[c * out.col_step] = if (m[c * mask.col_step] != 0) x[c * a.col_step] else y[c * b.col_step];
+                }
             }
+            return C.RetOk;
         }
-        while (c < cols) : (c += 1) {
-            z[c * out.col_step] = if (m[c * mask.col_step] != 0) x[c * a.col_step] else y[c * b.col_step];
-        }
-    }
-    return C.RetOk;
+    }.run;
 }
 
 /// The functions of one number in the order of `Unary` in `numeric.cy`.
@@ -994,9 +1269,9 @@ fn shown(buf: *[MaxShown]?usize, n: usize) []?usize {
     return buf[0 .. 2 * EdgeShown + 1];
 }
 
-/// A number with 6 significant digits, such as `-1.23457e-308`.
+/// A float with 6 significant digits, such as `-1.23457e-308`, or all digits of an `int`.
 const Cell = struct {
-    buf: [16]u8 = undefined,
+    buf: [20]u8 = undefined,
     len: usize,
 };
 
@@ -1019,9 +1294,11 @@ fn text(comptime T: type) fn (*cy.Thread) anyerror!C.Ret {
                 const r = opt_r orelse continue;
                 for (cols, 0..) |opt_c, j| {
                     var float_buf: cy.core.FloatBuf = undefined;
+                    var int_buf: [20]u8 = undefined;
                     const s = if (opt_c) |c| blk: {
                         const x = a.row(r)[c * a.col_step];
                         if (T == u8) break :blk if (x != 0) "true" else "false";
+                        if (T == i64) break :blk std.fmt.bufPrint(&int_buf, "{d}", .{x}) catch unreachable;
                         break :blk cy.core.renderDigits(&float_buf, x, 6);
                     } else "...";
                     cells[i][j].len = s.len;

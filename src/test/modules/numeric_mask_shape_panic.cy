@@ -6,13 +6,13 @@ _ = v[numeric.zeros(2) > 1]
 --panic: Cannot select from arrays of shapes [3] and [2].
 --
 --[trace]
---numeric:594:9 NdArray.check_shape:
+--numeric:777:9 NdArray.check_shape:
 --        panic('Cannot %{verb} arrays of shapes %{self.shape_text()} and %{o.shape_text()}.')
 --        ^
---numeric:1205:5 NdArray.select:
+--numeric:1636:5 NdArray.select:
 --    self.check_shape('select from', &mask)
 --    ^
---numeric:1214:12 NdArray.@index:
+--numeric:1645:12 NdArray.@index:
 --    return self.select(mask)
 --           ^
 --@MainPath():3:5 main:

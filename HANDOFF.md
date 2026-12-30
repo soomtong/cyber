@@ -15,10 +15,9 @@ Cyber fork를 Python · Perl · Shell을 대신하는 스크립트 CLI로 다듬
 
 ## 현재 브랜치
 
-`master`. origin/master는 `53f43a30`이다. 2026-12-30 밤샘 작업은 `task verify`(18단계 rc=0) 뒤 push했고, 그 위에
-`numeric` 머지와 다른 기기의 고침(N-285, N-290, 세션의 `main` N-286 · N-287)이 들어왔다. 로컬 master는 그 위에 push하지
-않은 커밋 둘이 있다: N-281 후속(`12d34323`, `error` · `symbol` 필드와 `meta.log`의 폭별 출력)과 N-283(`70441ab3`). 둘은
-`task test`만 통과했고 verify는 돌리지 않았다(사용자가 push를 미룸). push 전에 origin을 받고 verify를 돌린다.
+`master`. 2026-12-30 밤샘 작업 위에 `numeric` 머지와 다른 기기의 고침(N-285, N-290, 세션의 `main` N-286 · N-287), N-281
+후속(`12d34323`)과 N-283(`70441ab3`), `numeric`의 `take`와 `int` · `f32` 원소, 정수의 음수 거듭제곱(N-291)을 합쳐
+`task verify`를 돌리고 push했다.
 버그 수정은 워크트리 없이 master에서 바로 한다. 릴리스 run이 도는 동안에는 master push가 그 run을 취소하므로(`concurrency: latest`) 릴리스가 끝난 뒤에
 push한다. 최근 릴리스는 0.5.16이다(2026-12-24, 태그 `14595a39`, `build-800-14595a3`, Latest,
 Homebrew `soomtong/tap/cyber`). 기록은

@@ -28,13 +28,13 @@ h.m[K{id: 1}].append('b'.repeat(40))
 --@MainPath():15:9 K.@deinit:
 --        g.?.m = {}
 --        ^
---core:5356:9 @destruct[K]:
+--core:5476:9 @destruct[K]:
 --        val.@deinit()
 --        ^
---core:4296:1 HashMap.@index_addr:
+--core:4310:1 HashMap.@index_addr:
 --fn (scope &HashMap[]) @index_addr(key K) -> scope &V:
 --^
---core:4050:16 Map.@index_addr:
+--core:4064:16 Map.@index_addr:
 --        return self.base.@index_addr(move key)
 --               ^
 --@MainPath():22:1 main:

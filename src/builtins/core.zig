@@ -90,6 +90,10 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@send_enter",    zErrFunc(send_enter)},
     .{"@send_exit",     zErrFunc(send_exit)},
     .{"@send_check",    zErrFunc(send_check)},
+    .{"@send_verify_begin", zErrFunc(send_verify_begin)},
+    .{"@send_mark",     zErrFunc(send_mark)},
+    .{"@send_mark_buf", zErrFunc(send_mark_buf)},
+    .{"@send_verify_end", zErrFunc(send_verify_end)},
     .{"@send_depth",    zErrFunc(send_depth)},
     .{"@send_memo_get", zErrFunc(send_memo_get)},
     .{"@send_memo_put", zErrFunc(send_memo_put)},
@@ -2632,6 +2636,44 @@ pub fn send_check(t: *cy.Thread) !C.Ret {
         return t.ret_panic("`Thread.send` is called with a thread that the running `@send` does not send to.");
     }
     return C.RetOk;
+}
+
+/// `@send_verify_begin()`: the end of the current transfer checks the copies (`project_send_verify.md`).
+pub fn send_verify_begin(t: *cy.Thread) !C.Ret {
+    _ = t.ret(void);
+    if (t.send_memo.top()) |table| table.verifying = true;
+    return C.RetOk;
+}
+
+/// `@send_mark(obj)`: counts a reference to the heap object `obj` in the value that the transfer sends. Returns
+/// whether `obj` is a copy of the transfer that is seen for the first time, whose payload is to be counted too.
+pub fn send_mark(t: *cy.Thread) !C.Ret {
+    const ret = t.ret(bool);
+    const obj = t.param(*cy.HeapObject);
+    ret.* = try t.send_memo.mark(t.alloc, obj);
+    return C.RetOk;
+}
+
+/// `@send_mark_buf(ptr)`: checks that the byte buffer `ptr` of the value that the transfer sends is a copy.
+pub fn send_mark_buf(t: *cy.Thread) !C.Ret {
+    _ = t.ret(void);
+    const ptr = t.param(?[*]align(8) u8) orelse return C.RetOk;
+    try t.send_memo.markBuffer(t.alloc, ptr);
+    return C.RetOk;
+}
+
+/// `@send_verify_end()`: panics when a `@send` kept a copy outside of the value that it returned, or put a value of
+/// this thread in it. The thread that the transfer sends to is then abandoned (`Thread.abandonSendTarget`).
+pub fn send_verify_end(t: *cy.Thread) !C.Ret {
+    _ = t.ret(void);
+    const verdict = t.send_memo.verifyEnd(t.alloc);
+    if (verdict == .ok) return C.RetOk;
+    try t.abandonSendTarget();
+    return t.ret_panic(switch (verdict) {
+        .escaped => "A `@send` kept a copy that it made for the new thread outside of the value that it returns.",
+        .mixed => "A `@send` put a value of this thread into the value that it returns. Send each part with `dst.send`.",
+        .ok => unreachable,
+    });
 }
 
 /// `@send_exit()`: ends the transfer that `@send_enter` started last.

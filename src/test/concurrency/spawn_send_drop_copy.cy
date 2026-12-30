@@ -1,5 +1,5 @@
 -- A `@send` of an argument can drop a copy that it made for the new thread. The copy lives in the heap of the new
--- thread, so the spawning thread frees it there (N-148).
+-- thread, so the spawning thread frees it there (N-293).
 use t 'test'
 
 type Node:

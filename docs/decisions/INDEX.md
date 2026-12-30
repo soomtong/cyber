@@ -220,3 +220,4 @@
 - [case_payload_borrows](project_case_payload_borrows.md) — case payload를 빌린 채 case 바꾸기(N-229 · N-230 · N-231): 대상은 payload에 숫자 아닌 값을 가진 case 타입, span 원소는 빌리는 순간 표시
 - [param_borrow](project_param_borrow.md) [결정] — 관리형 매개변수를 +0으로 받을지(성능 계획 2단계 5번): `^T`처럼 타입으로 정하기(권함) · 본문으로 추론 · `&str` 선언, `#[bind]` 계약, `sink`
 - [consume_members](project_consume_members.md) [결정] — `meta.consume`은 타입의 `@deinit`만 건너뛰고 멤버는 정리한다. 검사는 `move`와 같다
+- [send_verify](project_send_verify.md) — 사용자 `@send`가 만든 인자 복사본의 탈출 · 섞임을 전송 끝에 검사, 위반 시 새 스레드를 VM 끝까지 버림(N-294)

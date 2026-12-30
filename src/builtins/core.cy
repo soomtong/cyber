@@ -63,6 +63,20 @@ fn @send_exit()
 #[bind]
 fn @send_check(dst Thread)
 
+-- The check of the copies that a `@send` of the program made for a transfer of arguments (`@send_verify`,
+-- `docs/decisions/project_send_verify.md`).
+#[bind]
+fn @send_verify_begin()
+
+#[bind]
+fn @send_mark(obj Ptr[void]) -> bool
+
+#[bind]
+fn @send_mark_buf(buf Ptr[void])
+
+#[bind]
+fn @send_verify_end()
+
 #[bind]
 fn @send_depth() -> int
 
@@ -4934,6 +4948,28 @@ fn @sendable(T type) -> bool:
 -type SendFail:
     unused int
 
+-- The entry of `SendSeen` that `@send_visit` adds for a type with a `@send` of the program (`@send_user`).
+-type SendUser:
+    unused int
+
+-- Adds `SendUser` to the types that `@send_visit` has seen.
+#[consteval]
+-fn send_note_user(seen type) -> type:
+    #if seen == SendFail:
+        return SendFail
+    #if @send_seen(SendUser, seen):
+        return seen
+    return SendSeen[SendUser, seen]
+
+-- Whether sending a `T` can run a `@send` of the program, which can keep a copy or mix in a value of this thread.
+-- The `@send` of core does neither, so a transfer without one is not checked (`@send_verify`).
+#[consteval]
+fn @send_user(T type) -> bool:
+    #seen := @send_visit(T, void)
+    #if seen == SendFail:
+        return false
+    return @send_seen(SendUser, seen)
+
 -- The type that the field `i` of a `SendSeen` points to: 0 is the record or choice, 1 the rest. One call deep, to keep
 -- `@send_seen` shallow.
 #[consteval]
@@ -5013,8 +5049,10 @@ fn @send_visit(T type, seen type) -> type:
                 return @send_visit(field_type(T, 'base'), seen)
             #if type.is_instance_of(T, HashMap):
                 return @send_visit(ptr_field_elem(T, 'vals'), @send_visit(ptr_field_elem(T, '_keys'), seen))
-            #if meta.has_decl(T, '@send'):
+            #if T == str:
                 return seen
+            #if meta.has_decl(T, '@send'):
+                return send_note_user(seen)
             #if type.managed(T):
                 return @send_visit_fields(T, seen)
         #case .option |option_t|:
@@ -5031,7 +5069,7 @@ fn @send_visit(T type, seen type) -> type:
             return @send_visit(ref_t.child, seen)
         #case .choice:
             #if meta.has_decl(T, '@send'):
-                return seen
+                return send_note_user(seen)
             #if type.managed(T):
                 return @send_visit_cases(T, seen)
             -- A choice of values with `@deinit` owns a resource too, as a record with `@deinit` does.
@@ -5042,6 +5080,88 @@ fn @send_visit(T type, seen type) -> type:
     #if !type.managed(T) and type.is_copyable(T):
         return seen
     return SendFail
+
+-- Counts the references in a value that a transfer of arguments sends, for `@send_verify_end`: each heap object goes to
+-- `@send_mark`, and the payload of a copy is counted once. A byte buffer goes to `@send_mark_buf`. It follows the layout
+-- that `@send` makes (`docs/decisions/project_send_verify.md`).
+-fn @send_verify(p Ptr[%T]):
+    #if type.managed(T):
+        @send_verify_managed(p)
+
+-fn @send_verify_managed(p Ptr[%T]):
+    #switch type.info(T):
+        #case .struct |struct_t|:
+            #if T == str:
+                _ = @send_verify_obj(as[Ptr[Ptr[void]]] *meta.access(p, 'buf'))
+            #else type.is_instance_of(T, Slice):
+                -- The whole buffer, not only the view: a sub-slice of a copy keeps the other elements alive.
+                if @send_verify_obj(as[Ptr[Ptr[void]]] *meta.access(p, 'buf')):
+                    #E := ptr_field_elem(T, 'ptr')
+                    raw := as[Ptr[RawBuffer[byte]]] (as[Ptr[Ptr[void]]] *meta.access(p, 'buf')).*
+                    elems := slice_buffer_elems(E, raw)
+                    for 0..slice_buffer_count(raw).* |i|:
+                        @send_verify(elems + i)
+            #else type.is_instance_of(T, Array):
+                -- An empty list can still have a buffer.
+                buf := (*meta.access(p, 'buf')).*
+                if buf != none:
+                    @send_mark_buf(as buf)
+                for 0..(*meta.access(p, 'length')).* |i|:
+                    @send_verify(buf + i)
+            #else type.is_instance_of(T, Heap):
+                @send_verify(*meta.access(p, 'items'))
+            #else type.is_instance_of(T, Map):
+                @send_verify(*meta.access(p, 'base'))
+            #else type.is_instance_of(T, HashMap):
+                cap := (*meta.access(p, 'cap')).*
+                if cap > 0:
+                    slots := (*meta.access(p, 'meta')).*
+                    keys := (*meta.access(p, '_keys')).*
+                    vals := (*meta.access(p, 'vals')).*
+                    @send_mark_buf(as slots)
+                    @send_mark_buf(as keys)
+                    @send_mark_buf(as vals)
+                    for 0..cap |i|:
+                        if slots[i] == 1:
+                            @send_verify(keys + i)
+                            @send_verify(vals + i)
+            #else:
+                #for 0..struct_t.fields.len() |i|:
+                    #field := struct_t.fields[i]
+                    @send_verify(*meta.access(p, field.name))
+        #case .option:
+            if !meta.is_none(p):
+                @send_verify(*meta.access_option_payload(p.*))
+        #case .result:
+            if !meta.is_result_error(p):
+                @send_verify(*meta.access_result_payload(p.*))
+        #case .ref |ref_t|:
+            obj := (as[Ptr[Ptr[void]]] p).*
+            if @send_mark(obj):
+                @send_verify(as[Ptr[ref_t.child]] obj)
+        #case .choice:
+            switch meta.choice_tag(p.*):
+                #for meta.enum_values(T.Tag) |Tag|:
+                    case Tag:
+                        @send_verify(*meta.access_choice_case(p.*, Tag))
+        #case .vector |vector_t|:
+            elems := as[Ptr[vector_t.elem]] p
+            for 0..#{vector_t.len} |i|:
+                @send_verify(elems + i)
+        #case .partial_vector |vector_t|:
+            elems := as[Ptr[vector_t.elem]] (@unsafeCast(int, p) + 8)
+            for 0..p.len() |i|:
+                @send_verify(elems + i)
+        #else:
+            -- A closure or a trait object in a value of a `@send` of the program: no copy of it exists.
+            _ = @send_verify_obj(as[Ptr[Ptr[void]]] p)
+
+-- Counts the object that `pp` points to, when there is one.
+-fn @send_verify_obj(pp Ptr[Ptr[void]]) -> bool:
+    obj := pp.*
+    if obj == none:
+        return false
+    return @send_mark(obj)
 
 -- Sends a box `^C`: a new object in the heap of `dst`, filled with the `@send` of the payload. A box that the same
 -- transfer sent before gets its first copy, so two references to one object still share one object there, and a ring
@@ -8183,7 +8303,24 @@ fn (Thread) send(src &%T) -> T:
         #param_name := 'p' + EvalStr(i)
         @check_sendable(param.type)
         @ptr_init(*meta.access(thread_args, param_name), @send(thread, *meta.access(*args, param_name)))
+    -- A `@send` of the program can keep a copy or put a value of this thread in one (`@send_verify`). The check counts
+    -- the references of every argument, since the copies of all of them are in the table of the transfer.
+    #if send_user_from(Sig, 0):
+        @send_verify_begin()
+        #for 0..Sig.num_params() |i|:
+            #param_name := 'p' + EvalStr(i)
+            @send_verify(*meta.access(thread_args, param_name))
+        @send_verify_end()
     return move thread_args
+
+-- Whether a parameter of `Sig` from `i` on can run a `@send` of the program (`@send_user`).
+#[consteval]
+-fn send_user_from(Sig FuncSig, i int) -> bool:
+    #if i == Sig.num_params():
+        return false
+    #if @send_user(Sig.param_at(i).type):
+        return true
+    return send_user_from(Sig, i + 1)
 
 fn @spawn(func funcptr_t[%Sig], args FnTuple[Sig]) -> Future[Sig.ret()]:
     @check_sendable(Sig.ret())

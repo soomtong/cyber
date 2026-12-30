@@ -49,6 +49,9 @@ const VMC = extern struct {
 /// Kept in `VM.data` ("cleanups"), because a field of `VM` would move `VM.c`, whose offset `vm.h` mirrors.
 pub const Cleanups = struct {
     list: std.ArrayList(Cleanup) = .empty,
+    /// The threads that a `spawn` abandoned (`Thread.abandonSendTarget`), under the same lock. They never run. Their
+    /// heaps live until the end of the VM, because the thread that spawned them may hold their objects.
+    abandoned: std.ArrayList(*cy.Thread) = .empty,
     locked: std.atomic.Value(bool) = .init(false),
     next_id: u64 = 1,
 
@@ -86,6 +89,7 @@ pub const VM = struct {
     // Protects `shared_states`.
     // TODO: Make lock-free.
     shared_state_mutex: std.Io.Mutex = .init,
+
 
     /// Functions are relocated at compile-time except extern functions which are generated at runtime.
     funcSyms: std.ArrayList(FuncSymbol),
@@ -287,6 +291,8 @@ pub const VM = struct {
             // the compiler deinit frees the types that give each object's size.
             _ = cy.thread.freeHeapPages(self.main_thread) catch cy.fatal();
         }
+        // Before the types go: the sweep of a heap needs the size of each object.
+        self.freeAbandonedThreads(reset);
 
         if (!reset) {
             const data = self.getData(*cy.core.BuiltinsData, "builtins");
@@ -587,6 +593,30 @@ pub const VM = struct {
     /// Runs the cleanups that `owner` registered, newest first, and forgets them: its heap was swept.
     /// The others stay. A cleanup may add or remove others.
     /// For the main thread it also runs those of the VM (no owner), after `dropUnclaimedResults`.
+    pub fn addAbandonedThread(self: *VM, thread: *cy.Thread) !void {
+        const cleanups = self.getData(*Cleanups, "cleanups");
+        cleanups.lock();
+        defer cleanups.unlock();
+        try cleanups.abandoned.append(self.alloc, thread);
+    }
+
+    /// Frees the abandoned threads, after every heap that could hold their objects let go of them. Their objects are
+    /// freed without their `@deinit`, as at a panic (`freeHeapPages`).
+    fn freeAbandonedThreads(self: *VM, reset: bool) void {
+        // The main thread is the last that could hold their objects, and from here on it frees nothing of theirs.
+        self.main_thread.send_memo.abandoned.clearRetainingCapacity();
+        self.main_thread.send_memo.abandoned_threads.clearRetainingCapacity();
+        self.main_thread.updateSending();
+        const cleanups = self.getData(*Cleanups, "cleanups");
+        for (cleanups.abandoned.items) |thread| {
+            _ = cy.thread.freeHeapPages(thread) catch {};
+            self.runThreadCleanups(thread);
+            thread.deinit(false);
+            self.alloc.destroy(thread);
+        }
+        if (reset) cleanups.abandoned.clearRetainingCapacity() else cleanups.abandoned.deinit(self.alloc);
+    }
+
     pub fn runThreadCleanups(self: *VM, owner: *cy.Thread) void {
         const is_main = owner == self.main_thread;
         // A thread freed after the VM let go of its cleanups (its deinit) has none left: they ran before.

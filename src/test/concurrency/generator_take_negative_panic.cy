@@ -9,7 +9,7 @@ _ = three().take(-1)
 --panic: Expected a count of 0 or more, found -1.
 --
 --[trace]
---core:7704:9 Generator.take:
+--core:7824:9 Generator.take:
 --        panic('Expected a count of 0 or more, found %{n}.')
 --        ^
 --@MainPath():6:5 main:

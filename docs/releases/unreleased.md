@@ -81,8 +81,10 @@
 - 사용자 `@send`에서 `dst.send(&self.field)`로 아무 보낼 수 있는 값이나 보낸다. 박스 필드는 이렇게 보낸다. 저장해 둔
   `Thread`로 전송 밖에서 부르면 '`Thread.send` is called outside of a `@send` that `spawn` runs.' panic이다.
 - 인자를 보내는 `@send`가 만든 복사본을 버려도(`_ = dst.send(&self.a)`, `_ = self.s.@send(dst)`) 새 스레드의 힙에서
-  해제한다. 전에는 보내는 스레드가 남의 힙 객체를 제 힙에 해제해, Debug는 abort하고 릴리스 빌드는 힙을 망가뜨렸다(N-148).
-  복사본을 반환하는 값 밖(global)에 두거나 보내는 스레드에서 고치는 것은 아직 검사하지 않는다(N-149).
+  해제한다. 전에는 보내는 스레드가 남의 힙 객체를 제 힙에 해제해, Debug는 abort하고 릴리스 빌드는 힙을 망가뜨렸다(N-293).
+- 인자를 보내는 사용자 `@send`가 복사본을 반환하는 값 밖에 두거나(global, 원본 박스의 payload), 반환하는 값에 보내는
+  스레드의 값을 넣으면(`self.s + '!'`, 원본 박스, `c += x`로 고친 복사본) `spawn`이 panic한다(N-294). 새 스레드는
+  시작하지 않는다. 인자가 사용자 `@send`에 닿지 않는 `spawn`은 검사하지 않아 비용이 없다.
 - 'Expected sendable' 문구가 박스를 받는 타입에 더하고, 트레이트 객체와 클로저를 못 보낸다고 적는다.
 - 넷 이상의 타입이 서로를 담는 고리(`Expr` · `Stmt` · `Block` · `Decl` 같은 구문 트리)도 `spawn`으로 보낸다. 전에는
   'The calls at compile time are nested too deeply.' 컴파일 오류였다.

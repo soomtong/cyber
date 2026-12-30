@@ -84,9 +84,6 @@ pub const Heap = struct {
     /// value. The compiler then sweeps the heap when it is torn down or reset (`Compiler.deinit`).
     eval_abandoned: bool = false,
 
-    /// The memo of the transfer that this heap's thread runs, while one runs (`send_memo.zig`). A freed object is
-    /// forgotten there.
-    send_memo: ?*cy.send_memo.SendMemo = null,
 
     pub fn init(vm: *cy.VM, thread: ?*cy.Thread, alloc: std.mem.Allocator, sema: *cy.Sema) !Heap {
         var new = Heap{
@@ -275,9 +272,8 @@ pub const Heap = struct {
     }
 
     pub fn freeBigObject(self: *cy.Heap, obj: *HeapObject, len: usize) void {
-        if (self.send_memo) |memo| {
-            memo.forget(obj);
-            if (memo.takeForeign(obj)) |owner| return owner.heap.freeBigObject(obj, len);
+        if (self.c.sending != 0) {
+            if (self.foreignFree(obj)) |owner| return owner.freeBigObject(obj, len);
         }
         const header = obj.bigHeader();
         freePoolObject(self, header.obj());
@@ -307,9 +303,8 @@ pub const Heap = struct {
     /// typeId should be cleared in trace mode since tracking may still hold a reference to the object.
     /// The gc also needs it for now to traverse objects in pages.
     pub fn freePoolObject(self: *Heap, obj: *HeapObject) void {
-        if (self.send_memo) |memo| {
-            memo.forget(obj);
-            if (memo.takeForeign(obj)) |owner| return owner.heap.freePoolObject(obj);
+        if (self.c.sending != 0) {
+            if (self.foreignFree(obj)) |owner| return owner.freePoolObject(obj);
         }
         if (cy.Trace) {
             if (self.objectTraceMap.getPtr(obj)) |trace| {
@@ -371,10 +366,26 @@ pub const Heap = struct {
     /// The heap that counts `obj` in a build with traces: during a transfer the running thread can retain and release a
     /// copy that it made in the heap of another thread (`send_memo.zig`).
     pub fn traceOwner(self: *Heap, obj: *cy.HeapObject) *Heap {
-        if (self.send_memo) |memo| {
-            if (memo.foreignOwner(obj)) |owner| return &owner.heap;
+        if (self.c.sending != 0) {
+            const thread = self.ownThread();
+            if (thread.send_memo.foreignOwner(obj)) |owner| return &owner.heap;
+            if (thread.send_memo.abandoned.get(obj)) |owner| return &owner.heap;
         }
         return self;
+    }
+
+    fn ownThread(self: *Heap) *cy.Thread {
+        return @ptrCast(@alignCast(self.c.thread));
+    }
+
+    /// The heap that frees `obj` instead of this one, which runs a transfer of `spawn` or abandoned a thread
+    /// (`send_memo.zig`, `project_send_verify.md`). Also forgets `obj` in the memo.
+    fn foreignFree(self: *Heap, obj: *cy.HeapObject) ?*Heap {
+        const thread = self.ownThread();
+        thread.send_memo.forget(obj);
+        if (thread.send_memo.takeForeign(obj)) |owner| return &owner.heap;
+        if (thread.send_memo.abandoned.fetchRemove(obj)) |kv| return &kv.value.heap;
+        return null;
     }
 
     pub fn checkRetainDanglingPointer(self: *cy.Heap, obj: *cy.HeapObject) bool {
@@ -1484,8 +1495,12 @@ pub fn free_byte_buffer(self: *Heap, opt_ptr: ?[*]align(8) u8) void {
     // self.alloc.free(header[0..8+size]);
     const e = self.buffers.fetchRemove(ptr) orelse {
         // A copy that a transfer of arguments made in the heap of the new thread (`send_memo.zig`).
-        if (self.send_memo) |memo| {
-            if (memo.bufferOwner(self, ptr)) |owner| return owner.heap.free_byte_buffer(ptr);
+        if (self.c.sending != 0) {
+            const thread = self.ownThread();
+            if (thread.send_memo.bufferOwner(self, ptr)) |owner| return owner.heap.free_byte_buffer(ptr);
+            for (thread.send_memo.abandoned_threads.items) |owner| {
+                if (owner.heap.buffers.contains(ptr)) return owner.heap.free_byte_buffer(ptr);
+            }
         }
         unreachable;
     };

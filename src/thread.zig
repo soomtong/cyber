@@ -536,6 +536,27 @@ pub const Thread = struct {
     /// The boxes that the transfers of `spawn` this thread runs have copied (`send_memo.zig`).
     send_memo: cy.send_memo.SendMemo = .{},
 
+    /// Sends the frees of this thread's heap through `Heap.foreignFree` while a transfer runs or a thread is abandoned.
+    pub fn updateSending(self: *Thread) void {
+        self.heap.c.sending = @intFromBool(self.send_memo.depth() > 0 or self.send_memo.abandoned_threads.items.len > 0);
+    }
+
+    /// Abandons the thread that the current transfer sends to: it does not start, and its heap lives until the end of
+    /// the VM, since this thread may hold its objects (`project_send_verify.md`).
+    pub fn abandonSendTarget(self: *Thread) !void {
+        const table = self.send_memo.top() orelse return;
+        const dst = table.dst;
+        const memo = &self.send_memo;
+        try memo.abandoned_threads.ensureUnusedCapacity(self.alloc, 1);
+        try memo.abandoned.ensureUnusedCapacity(self.alloc, table.foreign.count());
+        try self.c.vm.addAbandonedThread(dst);
+        self.startedThread(dst);
+        var it = table.foreign.keyIterator();
+        while (it.next()) |obj| memo.abandoned.putAssumeCapacity(obj.*, dst);
+        memo.abandoned_threads.appendAssumeCapacity(dst);
+        self.updateSending();
+    }
+
     /// The marks of borrows that are alive (`ThreadC.marks`).
     pub fn borrowMarks(self: *Thread) []BorrowMark {
         return self.c.marks[0..self.c.marks_len];
@@ -632,6 +653,17 @@ pub const Thread = struct {
 
     pub fn deinit(self: *Thread, reset: bool) void {
         if (reset) self.send_memo.clear(self) else self.send_memo.deinit(self);
+        defer {
+            // The VM frees the threads themselves (`VM.freeAbandonedThreads`).
+            if (reset) {
+                self.send_memo.abandoned.clearRetainingCapacity();
+                self.send_memo.abandoned_threads.clearRetainingCapacity();
+            } else {
+                self.send_memo.abandoned.deinit(self.alloc);
+                self.send_memo.abandoned_threads.deinit(self.alloc);
+            }
+            self.updateSending();
+        }
         self.dropUnstarted();
         self.unstarted.deinit(self.alloc);
         self.unstarted = .empty;

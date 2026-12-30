@@ -1895,6 +1895,14 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/spawn_send_ref_child_error.cy");
         run.case("concurrency/spawn_send_outside_panic.cy");
         run.case("concurrency/spawn_send_drop_copy.cy");
+        run.case("concurrency/spawn_send_escape_panic.cy");
+        run.case("concurrency/spawn_send_escape_payload_panic.cy");
+        run.case("concurrency/spawn_send_mix_panic.cy");
+        run.case("concurrency/spawn_send_mix_box_panic.cy");
+        run.case("concurrency/spawn_send_mutate_panic.cy");
+        run.case("concurrency/spawn_send_verify.cy");
+        run.case("concurrency/spawn_send_escape_buffer_panic.cy");
+        run.case("concurrency/spawn_send_mix_empty_panic.cy");
         run.case("concurrency/spawn_large_args.cy");
         run.case("concurrency/spawn_await_twice_nocopy_panic.cy");
         run.case("concurrency/spawn_overload.cy");

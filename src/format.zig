@@ -466,6 +466,8 @@ const Mark = enum(u8) {
     assign_op,
     /// Binary operator inside a range bound such as `-` in `0..n-1`. Its spacing is kept as written.
     keep,
+    /// A brace of `use { a, b } from 'mod'`. It has a space inside.
+    use_brace,
 };
 
 const RoleKind = enum(u8) {
@@ -691,6 +693,12 @@ const Formatter = struct {
         }
 
         switch (t) {
+            .import_stmt => {
+                if (data.name.type() == .seqDestructure) {
+                    self.markAt(data.name.pos(), .use_brace, &.{.left_brace});
+                    self.markAt(data.name.cast(.seqDestructure).end - 1, .use_brace, &.{.right_brace});
+                }
+            },
             .binExpr => {
                 if (data.op == .range or data.op == .reverse_range) {
                     self.keepBinary(data.left);
@@ -1073,6 +1081,10 @@ const Formatter = struct {
         if ((b.tag == .left_bracket or b.tag == .space_left_bracket) and !startsTerm(a)) {
             // After an operand, whitespace before `[` decides between indexing and a new term.
             return keep;
+        } else if (a.mark == .use_brace and a.tag == .left_brace) {
+            want = 1;
+        } else if (b.mark == .use_brace and b.tag == .right_brace) {
+            want = 1;
         } else if (isOpen(a.tag)) {
             want = 0;
         } else if (isClose(b.tag)) {

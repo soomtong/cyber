@@ -1111,7 +1111,8 @@ pub const HintKind = enum(u32) {
     scope_exit = 1,
     /// A local that is declared and never used. The range is the name, `detail` is the name.
     unused_local = 2,
-    /// A `use` whose module is never named. The range is the statement, `detail` is the name of the module.
+    /// A `use` whose module is never named. The range is the statement, `detail` is the name of the module. For an item
+    /// of `use { a, b } from 'mod'` that is never named, the range and `detail` are the item.
     unused_use = 3,
     /// An argument of a call to a function with two or more parameters: the name of its parameter. The range is the
     /// argument, `detail` is the name. Not listed when the argument is a name that ends in the parameter's name.
@@ -1390,23 +1391,37 @@ fn unusedUses(compiler: *cy.Compiler, main: *cy.Chunk, index: *const RefIndex, p
     for (root.stmts.slice()) |stmt| {
         if (stmt.type() != .import_stmt) continue;
         const import = stmt.cast(.import_stmt);
-        // `use * 'x'` brings in names of its own. A `use` with a condition may be skipped on purpose.
-        if (import.name.type() != .ident or import.attrs.len > 0) continue;
-        const name_range = rangeOf(main, import.name) orelse continue;
-        const name = main.src[name_range[0]..name_range[1]];
-        if (name.len == 0 or name[0] == '_') continue;
-        var used = false;
-        for (compiler.refs.items) |ref| {
-            if (ref.kind != .sym or ref.pos == name_range[0]) continue;
-            if (std.mem.eql(u8, main.src[ref.pos..ref.end], name)) {
-                used = true;
-                break;
+        // A `use` with a condition may be skipped on purpose.
+        if (import.attrs.len > 0) continue;
+        if (import.name.type() == .seqDestructure) {
+            // Every item of `use { a, b } from 'mod'` is a name of its own, and its range is the hint.
+            for (import.name.cast(.seqDestructure).args) |item| {
+                const range = rangeOf(main, item) orelse continue;
+                if (unusedName(compiler, main, index, range)) |name| {
+                    try pending.append(compiler.alloc, .{ .pos = range[0], .end = range[1], .kind = .unused_use, .start = range[0], .len = name.len });
+                }
             }
+            continue;
         }
-        if (used or mentionedUnresolved(main, index, name, name_range[1])) continue;
+        // `use * 'x'` brings in names of its own.
+        if (import.name.type() != .ident) continue;
+        const name_range = rangeOf(main, import.name) orelse continue;
+        const name = unusedName(compiler, main, index, name_range) orelse continue;
         const stmt_range = rangeOf(main, stmt) orelse continue;
         try pending.append(compiler.alloc, .{ .pos = stmt_range[0], .end = stmt_range[1], .kind = .unused_use, .start = name_range[0], .len = name.len });
     }
+}
+
+/// Returns the name that a `use` declares at `name_range` when nothing names it.
+fn unusedName(compiler: *cy.Compiler, main: *cy.Chunk, index: *const RefIndex, name_range: anytype) ?[]const u8 {
+    const name = main.src[name_range[0]..name_range[1]];
+    if (name.len == 0 or name[0] == '_') return null;
+    for (compiler.refs.items) |ref| {
+        if (ref.kind != .sym or ref.pos == name_range[0]) continue;
+        if (std.mem.eql(u8, main.src[ref.pos..ref.end], name)) return null;
+    }
+    if (mentionedUnresolved(main, index, name, name_range[1])) return null;
+    return name;
 }
 
 /// Whether `name` is written as a word after `from` at a place that sema did not resolve: a branch of `#if`

@@ -949,7 +949,8 @@ typedef enum {
     /// A local (`x := ...`, `var x T = ...`) that is never used. The range is the name, `detail` is the name.
     /// A name that starts with `_` is not listed.
     CL_HINT_UNUSED_LOCAL = 2,
-    /// A `use` whose module is never named. The range is the statement, `detail` is the name of the module.
+    /// A `use` whose module is never named. The range is the statement, `detail` is the name of the module. For an
+    /// item of `use { a, b } from 'mod'` that is never named, the range and `detail` are the item.
     CL_HINT_UNUSED_USE = 3,
     /// An argument of a call to a function with two or more parameters. The range is the argument, `detail` is
     /// the name of its parameter in the function that the call picked out of the overloads. Not listed when the

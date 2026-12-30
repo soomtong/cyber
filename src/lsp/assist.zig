@@ -36,6 +36,8 @@ pub fn quickFix(alloc: std.mem.Allocator, text: []const u8, start: usize, end: u
         };
     }
     if (std.mem.eql(u8, code, code_unused_use)) {
+        // An item of a brace list shares its statement with the others, so there is no line to remove.
+        if (!std.mem.startsWith(u8, range_text, "use") and !std.mem.startsWith(u8, range_text, "-use")) return null;
         // The whole line of the `use`, with its line break.
         const line_start = if (std.mem.findScalarLast(u8, text[0..start], '\n')) |i| i + 1 else 0;
         const line_end = if (std.mem.findScalarPos(u8, text, end, '\n')) |i| i + 1 else text.len;

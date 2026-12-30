@@ -832,7 +832,11 @@ pub const Server = struct {
                     while (end > start and std.ascii.isWhitespace(doc.text[end - 1])) end -= 1;
                     diag = .{
                         .range = undefined,
-                        .msg = try std.fmt.allocPrint(arena, "The module `{s}` is never used.", .{detail}),
+                        // The range of an item of `use { a, b } from 'mod'` is its name alone.
+                        .msg = if (end - start == detail.len)
+                            try std.fmt.allocPrint(arena, "`{s}` is never used.", .{detail})
+                        else
+                            try std.fmt.allocPrint(arena, "The module `{s}` is never used.", .{detail}),
                         .severity = 2,
                         .code = assist.code_unused_use,
                         .unnecessary = true,

@@ -267,10 +267,9 @@ jobs:
         if: matrix.config.lib
         run: zig build lib ${{ env.ZIG_MODE_FLAG }} ${{ env.ZIG_TARGET_FLAG }} ${{ env.DEV_FLAG }} -Dbuild=${{ env.BUILD }} -Dcommit=${{ env.COMMIT }}
 
-      # The language server goes into the bundle next to the CLI. Not on Windows yet: it builds there but has
-      # not been run (docs/specs/2026-11-12-lsp-design.md).
+      # The language server goes into the bundle next to the CLI.
       - name: Build language server.
-        if: (env.BUILD_HOST == 'ubuntu-24.04' || env.BUILD_HOST == 'macos-26-intel' || env.BUILD_HOST == 'macos-26') && env.BUILD_TARGET != 'wasm32-wasi' && env.BUILD_CMD == 'cli'
+        if: env.BUILD_TARGET != 'wasm32-wasi' && env.BUILD_CMD == 'cli'
         run: zig build lsp ${{ env.ZIG_MODE_FLAG }} ${{ env.ZIG_TARGET_FLAG }} ${{ env.DEV_FLAG }} -Dbuild=${{ env.BUILD }} -Dcommit=${{ env.COMMIT }}
 
       # Remove when zig strip is fixed.
@@ -309,7 +308,7 @@ jobs:
         if: env.BUILD_TARGET == 'x86_64-windows-gnu' && env.BUILD_CMD == 'cli'
         shell: bash
         run: |
-          cd zig-out/bin && 7z a ../../${{env.BIN_ZIP}} cyber.exe
+          cd zig-out/bin && 7z a ../../${{env.BIN_ZIP}} cyber.exe cyber-lsp.exe
 
       # packaging/windows/cyber.iss: installs into Program Files and adds it to the PATH.
       - name: Build installer. (windows)

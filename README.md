@@ -35,7 +35,7 @@ curl -fsSL https://raw.githubusercontent.com/soomtong/cyber/master/install.sh | 
 ```
   The bundle is unpacked into `/usr/local/lib/cyber` and linked as `/usr/local/bin/cyber`.
   Set `CYBER_HOME` and `CYBER_BIN` to use other locations. `sudo` is used only when they are not writable.
-- Install on Windows: run `cyber-windows-x64-setup.exe` from [Downloads](https://github.com/soomtong/cyber/releases). It installs `cyber.exe` into `C:\Program Files\cyberscript` and adds that folder to the system PATH (open a new terminal afterwards). Uninstall it from Windows Settings. The installer is not code signed, so Windows may warn about an unknown publisher.
+- Install on Windows: run `cyber-windows-x64-setup.exe` from [Downloads](https://github.com/soomtong/cyber/releases). It installs `cyber.exe` and the language server `cyber-lsp.exe` into `C:\Program Files\cyberscript` and adds that folder to the system PATH (open a new terminal afterwards). Uninstall it from Windows Settings. The installer is not code signed, so Windows may warn about an unknown publisher.
 - Install from [Downloads](https://github.com/soomtong/cyber/releases). The `cyber` executable is self-contained (bundles before 0.4.7 also need the `src/` directory next to it).
 - Packages
   - Arch Linux User Repository (AUR): [cyber](https://aur.archlinux.org/packages/cyber-bin), [cyber(alternative)](https://aur.archlinux.org/packages/cyberscript)

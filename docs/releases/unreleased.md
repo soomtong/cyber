@@ -9,3 +9,4 @@
 
 - Windows 설치 프로그램 `cyber-windows-x64-setup.exe`를 릴리스에 더한다. `C:\Program Files\cyberscript`에 설치하고 시스템 PATH에
   더한다(`docs/decisions/project_windows_installer.md`).
+- Windows zip과 설치 프로그램에 언어 서버 `cyber-lsp.exe`를 넣는다.

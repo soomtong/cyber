@@ -8,7 +8,7 @@
 - 빌드 번호는 `<major>.<minor-1>` 태그부터 센다(0.4.x는 `0.3`, 0.5.x는 `0.4`). 새 minor를 내기 전에 직전 minor 태그를
   마지막 릴리스 커밋에 찍어 origin에 push한다.
 - CLI는 표준 모듈을 실행 파일에 내장한다. Linux와 macOS(selinux 포함) 번들은 `cyber`와 `cyber-lsp`(0.4.10부터)이고,
-  Windows 번들은 `cyber.exe` 하나다. 번들에 `src/`는 없다.
+  Windows 번들도 `cyber.exe`와 `cyber-lsp.exe`다(0.5.18 다음부터). 번들에 `src/`는 없다.
 - `latest-build.yml`과 `pr-build.yml`은 같은 macOS 레이블 `macos-26`(arm64) · `macos-26-intel`(x64)을 쓴다.
 - 커밋 전 로컬 검증은 `src/tools/verify.sh`(16단계)다. arm64 macOS의 Debug 테스트는 CI에서 빼고 이 스크립트 1단계가
   맡는다.
@@ -418,9 +418,8 @@ Latest Build 세 번을 견줬다(전 `44236296335`, 후 `44329139922` · `44522
   strip한다. `x86_64-selinux-gnu` 번들도 같다.
 - 한 번들에 둔 이유: 서버는 스크립트를 실행하는 `cyber`와 같은 버전이어야 한다(진단이 실행 결과와 같다는 것이 이 서버의
   전제다). 따로 받으면 어긋난다.
-- Windows 번들과 wasi에는 넣지 않는다. Windows용은 교차 컴파일은 되지만(`x86_64-windows-gnu`, 4.6MB) 돌려 본 적이 없다.
-  같은 이유로 `zig build test`는 Windows와 wasm 타깃에서 `lsp-test`를 빼고 돈다(`build.zig`). Windows에서 확인하면 둘 다
-  푼다.
+- wasi 번들에는 넣지 않는다. Windows는 2026-12-30에 실행을 확인해(`lsp-test`, stdio 요청) zip과 설치 프로그램에 넣었고
+  `zig build test`도 `lsp-test`를 돈다. MSVC 타깃(라이브러리만 배포)과 wasm에서는 뺀다(`build.zig`).
 - 2026-11-13 보충(최종 리뷰): `install.sh`는 번들을 `mktemp` 파일로 먼저 받는다. 이전에는 `curl | tar` 앞에서 서버를
   지워, 다운로드가 실패하면 `cyber`는 남고 `cyber-lsp`만 사라졌다. 낡은 심링크는 경로 문자열 비교가 아니라 가리키는 곳이
   없는지로 가린다(`CYBER_HOME`의 표기가 달라도 정리된다).

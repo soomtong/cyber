@@ -392,6 +392,8 @@ tasks:
     cmds:
       - task: build
         vars: { OPT: ReleaseSafe, TARGET: x86_64-windows-gnu, CLI_ARGS: '' }
+      - task: build:lsp
+        vars: { OPT: ReleaseSafe, TARGET: x86_64-windows-gnu, CLI_ARGS: '' }
       - MSYS_NO_PATHCONV=1 "{{.ISCC}}" /DAppVersion={{.SHORT_VERSION}} packaging/windows/cyber.iss
 
   # ---------------------------------------------------------------------- ci

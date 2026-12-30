@@ -1,6 +1,7 @@
-; Windows installer (Inno Setup 6): puts cyber.exe in "Program Files\cyberscript" and adds that folder to the system PATH.
+; Windows installer (Inno Setup 6): puts cyber.exe and cyber-lsp.exe in "Program Files\cyberscript" and adds that folder to the system PATH.
 ;
 ;   zig build cli -Doptimize=ReleaseSafe -Dtarget=x86_64-windows-gnu -Dcpu=baseline
+;   zig build lsp -Doptimize=ReleaseSafe -Dtarget=x86_64-windows-gnu -Dcpu=baseline
 ;   ISCC /DAppVersion=x.y.z packaging\windows\cyber.iss
 ;
 ; To try it without administrator rights and without touching the real PATH, give another registry key:
@@ -51,6 +52,7 @@ Name: addpath; Description: "Add cyber to the PATH"
 
 [Files]
 Source: "{#BinDir}\cyber.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BinDir}\cyber-lsp.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Code]

@@ -188,7 +188,6 @@ LSP의 `Diagnostic`은 `range`(시작 · 끝), `message`, `relatedInformation`(�
 하지 않은 것:
 
 - 증분 동기화(`change: 2`), 범위 포맷, 워크스페이스 폴더.
-- Windows에서의 실행 확인. 경로 구분자 변환은 넣었지만 돌려 보지 않았다.
 - 릴리스 번들 · `install.sh`에 `cyber-lsp` 넣기. 2026-11-13에 Linux · macOS 번들에 넣었다(`project_fork_release_ci.md`의
   "번들에 언어 서버").
 
@@ -504,7 +503,8 @@ completion · signatureHelp 요청 40,476개를 보냈고(ReleaseSafe 서버) �
 - 검사마다 메모리가 느는 것(F-114)과 private 필드 struct의 `print`(F-116)는 2026-11-13에 고쳤다. F-114는 서버가 아니라
   컴파일러의 reset이 컴파일 타임 힙을 비우지 않던 것이다. 이제 300번 검사에 RSS가 변하지 않는다.
 - P5의 나머지: 함수 · 타입의 rename은 2026-11-19에 했다(14절). code action · inlay hint는 12절에 있다.
-- Windows에서의 실행 확인.
+- Windows 실행 확인은 2026-12-30에 했다. `lsp-test`와 stdio 요청이 통과했고 릴리스 zip과 설치 프로그램에 넣었다. 실제
+  편집기 세션은 확인하지 않았다.
 
 ## 12. P5: 코드 지원과 린트 (2026-11-18)
 

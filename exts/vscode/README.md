@@ -31,8 +31,8 @@ Every syntax error is shown. Once there are none, the main block and each functi
 
 ## Requirements
 
-The release bundles for Linux and macOS hold `cyber-lsp` next to `cyber`, and `install.sh` links both into
-`PATH`. Nothing else is needed then. To use a build of your own, build the server from the repository root and
+The release bundles hold `cyber-lsp` next to `cyber`. On Linux and macOS `install.sh` links both into `PATH`,
+and on Windows the installer adds their folder to it. Nothing else is needed then. To use a build of your own, build the server from the repository root and
 put it in `PATH`, or point `cyber.lsp.path` at it:
 
 ```bash

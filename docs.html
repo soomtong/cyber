@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1061-9149993</span>
+    <span class="version">v0.5.18-dev 1063-3b28b1c</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -10209,6 +10209,8 @@ random.shuffle(&amp;&amp;names)       -- in place
 <li>bounds of <code>uniform</code> that are not finite or in the wrong order</li>
 <li>a probability outside <code>0.0</code> to <code>1.0</code></li>
 <li>a standard deviation that is negative, or a mean or standard deviation that is not finite</li>
+<li>a weight of <code>weighted</code> that is negative or not finite, weights with none above 0, or a sum too large for a <code>float</code></li>
+<li>a count of <code>sample</code> below 0 or above the length of the list</li>
 </ul>
 <p><code>random.seed(n)</code> seeds the generator of the current thread, so that the values after it are the same in every run. Each thread has its own generator: a spawned thread is seeded from the system, and a seed of another thread does not make it repeat.</p>
 <p>A <code>random.Rng(n)</code> is a generator of its own with the same methods, and <code>random.Rng()</code> is seeded from the system:</p>

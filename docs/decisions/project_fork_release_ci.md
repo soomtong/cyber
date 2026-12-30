@@ -565,3 +565,12 @@ Latest Build 세 번을 견줬다(전 `44236296335`, 후 `44329139922` · `44522
      `brew upgrade`로 하고 지우지 않았다. tap 클론의 remote가 https라 push는 ssh 주소로 했다.
   5. 리터럴 문법과 언어 서버가 바뀌어 cyber.nvim `min_lsp_version`을 0.5.17로 올렸다(`e5e2b77`).
   - 결론이 `cancelled`인 run은 다른 run에 밀린 것일 수 있다. 재시도하면 그 run을 취소하므로 먼저 `gh run list`를 본다.
+- 0.5.18은 2026-12-30에 `91499938`로 찍었다(`build-1061-9149993`, 에셋 15개). 순서는 다음과 같다.
+  1. 로컬 18단계를 병합본과 릴리스 커밋에서 각각 돌려 rc=0이었다. 병합본을 먼저 push해 CI를 한 바퀴 돌렸다(run
+     52701132213, arm64만 러너 미배정).
+  2. 릴리스 커밋의 run 52706191579는 arm64를 포함해 모두 성공했다. annotated 태그를 push했다.
+  3. 태그 run 52710819979는 arm64만 미배정(steps=0)이라 Release job이 skipped였다. 재시도하지 않고 0.5.17처럼 이 머신의
+     arm64 자산 둘(`-Dbuild=1061`)과 CI 자산 13개로 `gh release create`를 했다. 자산은 CI를 기다리는 동안 미리 만들었다.
+  4. `install.sh 0.5.18`로 설치해 버전, LSP `initialize`, 예제, `cyber check`, `doc --std numeric`, `1 ** -2`를 확인했다.
+  5. Homebrew formula를 올렸다(`soomtong/homebrew-tap` `d7e6965`). `brew audit` · `brew upgrade` · `brew test`가 통과했다.
+  6. 새 문법과 언어 서버 기능이 없어 cyber.nvim은 그대로다.

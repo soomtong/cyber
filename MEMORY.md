@@ -108,7 +108,7 @@
 - [`time`](docs/decisions/project_std_time.md) — 타입 넷, 시스템 zoneinfo, Python 차분 시험
 - [`os.cmd`](docs/decisions/project_os_cmd.md) — 복사되는 `Cmd`, pipefail, 스트리밍 · `detach`
 - [`random`](docs/decisions/project_std_random.md) — 0.5.1, 같은 시드 같은 수열은 매뉴얼의 약속(F-225)
-- [배열 모듈 `numeric`](docs/specs/2026-12-29-nd-array-design.md) — 데이터 처리용 · rank 1과 2 · 순수 Zig 커널. 범위 인덱스는 뷰, `==`는 마스크(2단계), `std`는 표본. 4단계까지 구현됨, `nd`에서 개명(2026-12-30)
+- [배열 모듈 `numeric`](docs/specs/2026-12-29-nd-array-design.md) — 데이터 처리용 · rank 1과 2 · 순수 Zig 커널. 범위 인덱스는 뷰, `==`는 마스크(2단계), `std`는 표본. `int` · `f32` 원소와 `take` 포함, 0.5.18로 나감, `nd`에서 개명(2026-12-30)
 - [`str.lower` · `upper` 유니코드](docs/decisions/project_unicode_case.md) — Python · Rust식 전체 매핑과 Final_Sigma, UCD 18.0.0 표, Python 차분
 - [`os.Dir.walk`](docs/decisions/project_os_walk.md) — Zig식 깊이 우선 `Walker`, 정렬 없음, 링크 따라가지 않음
 - [컬렉션 식 기각](docs/decisions/project_collection_expr.md) — comprehension · `map` · `filter` 대신 `for`, 옛 study 11장 3.7에서 옮김

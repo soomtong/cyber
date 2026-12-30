@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-30): 0.5.16 릴리스 뒤, 등록부 버그 수정
+# HANDOFF (2026-12-30): 0.5.18 릴리스 뒤, 등록부 버그 수정
 
 진행 중인 일과 다음 할 일만 적는다. 그 밖의 내용은 다음 문서에 있다.
 
@@ -19,7 +19,7 @@ Cyber fork를 Python · Perl · Shell을 대신하는 스크립트 CLI로 다듬
 후속(`12d34323`)과 N-283(`70441ab3`), `numeric`의 `take`와 `int` · `f32` 원소, 정수의 음수 거듭제곱(N-291)을 합쳐
 `task verify`를 돌리고 push했다.
 버그 수정은 워크트리 없이 master에서 바로 한다. 릴리스 run이 도는 동안에는 master push가 그 run을 취소하므로(`concurrency: latest`) 릴리스가 끝난 뒤에
-push한다. 최근 릴리스는 0.5.16이다(2026-12-24, 태그 `14595a39`, `build-800-14595a3`, Latest,
+push한다. 최근 릴리스는 0.5.18이다(2026-12-30, 태그 `91499938`, `build-1061-9149993`, Latest,
 Homebrew `soomtong/tap/cyber`). 기록은
 `project_fork_release_ci.md` 끝에 있다. 그 뒤 변경은 `docs/releases/unreleased.md`에 모은다. push는 지시가 있을 때만
 한다.
@@ -43,7 +43,7 @@ Homebrew `soomtong/tap/cyber`). 기록은
     `@copy`), N-263(`sink x !int` 파싱), N-265(람다의 `sink` 파라미터, 깨지는 변경), N-266(람다의 `Func` 파라미터 panic),
     N-244(`if` 식 · 괄호 친 리터럴 인자의 오버로드 리터럴 순서와 모호성 검사, 깨지는 변경), N-272(컴파일 시간 호출의
     모호성 검사, 깨지는 변경)
-- 다음 순서(사용자 지시, 2026-12-30): 배열 모듈 `numeric`이 master에 들어왔다. origin을 받아 버그 수정을 이어 간다.
+- 다음 순서(사용자 지시, 2026-12-30): 배열 모듈 `numeric`이 0.5.18로 나갔다. origin을 받아 버그 수정을 이어 간다.
   새 번호는 N-293부터다(wasm32의 4 GiB 넘는 리스트는 번호가 겹쳐 N-284로 옮겼다).
 - 네트워크(HTTP/1.1 서버, CoAP, CBOR)는 다른 기기의 세션이 했다. 8단계 게이트웨이 예제(`examples/sensor_gateway.cy`)까지
   계획을 모두 마쳐 master에 들어왔다(2026-12-29 `53f0c1f2`, 아래 "사용자 결정 대기"의 네트워크 항목). 그 세션이 등록한
@@ -51,9 +51,8 @@ Homebrew `soomtong/tap/cyber`). 기록은
 - 일하는 방식(사용자 지시, 2026-12-28): 빌림 표시를 넓히는 고침은 리뷰마다 후속 구멍이 나왔다. 사용자가 "고치는 것보다
   생기는 이슈가 많다"며 중요도와 고치기 난이도로 골라 몇 건씩 착수하고, 한 건마다 멈춰 보고하라고 했다. 서브에이전트를
   적극 쓴다(원인 조사, Fable 리뷰).
-- tars-agent는 0.5.16(`a310628`), cyber.nvim은 `min_lsp_version` 0.5.16(`ac0f525`)이다. 2026-12-29의 깨지는
-  변경(N-260, N-254의 멤버 이동, N-265, N-244, N-272, N-274, 2026-12-30의 N-282, N-283의 `?f32` 오버로드 선택)은 이 세션에서 tars-agent에 옮기지 않았다(그 저장소가 이 기기에 없다). 문법 변경은 N-263 하나이고
-  tree-sitter 문법은 이미 받으므로 cyber.nvim에 옮길 것이 없다.
+- tars-agent는 0.5.18(`f176b1e`), cyber.nvim은 `min_lsp_version` 0.5.17(`e5e2b77`)이다. 0.5.18에는 새 문법과 언어 서버
+  기능이 없어 cyber.nvim에 옮길 것이 없다.
 
 ## 다음 할 일
 
@@ -175,9 +174,8 @@ Homebrew `soomtong/tap/cyber`). 기록은
   `project_rc_pairs_across_calls.md` 끝 절). 다음 후보는 2단계 4번(평가 순서의 숨은 복사)과 5번(매개변수 borrow 추론,
   결정 문서 먼저)이다. 남은 쌍의 대부분이 5번에 걸려 있다. `&str`끼리 `==`가 아직 안 되는 틈도
   계획 문서에 적었다.
-- [ ] numpy 같은 배열 모듈 `numeric`: 네 단계를 모두 구현했고 `take`와 `int` · `f32` 원소를 더했다(2026-12-30). 설계 · 결정 · 측정은
-  `docs/specs/2026-12-29-nd-array-design.md`. 단계마다 받은 리뷰도 반영했다. 다음 릴리스에 싣는다. 다른 PC의 버그 수정을 단계마다
-  origin에서 받아 병합한다.
+- [x] numpy 같은 배열 모듈 `numeric`: 0.5.18로 나갔다(2026-12-30). 설계 · 결정 · 측정은
+  `docs/specs/2026-12-29-nd-array-design.md`. `int` · `f32`의 `matmul`과 `sqrt` 등은 쓸 일이 생기면 연다.
 - [ ] tars-agent: 능력 결과를 닫힌 error set으로 할지 정한다(그쪽 `docs/TODO.md` 60행).
 - [ ] `toml.decode(F, 'x = 1e400')`의 `float` 필드가 `inf`가 된다. `json`과 `csv`는 같은 수에 오류를 낸다. Python의
   `tomllib`은 `inf`다. 오류로 바꿀지 정한다.

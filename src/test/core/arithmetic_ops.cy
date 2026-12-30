@@ -32,4 +32,16 @@ fn foo() -> int:
     return 123
 test.eq(1 + foo(), 124)
 
+-- A negative power is `1 / a ** n` without its fraction, so only 1 and -1 give more than 0.
+neg := -2
+test.eq(1, 1 ** neg)
+test.eq(1, (-1) ** neg)
+test.eq(-1, (-1) ** (neg - 1))
+test.eq(-1, (-1) ** (neg + 1))
+test.eq(0, 2 ** neg)
+test.eq(0, (-2) ** neg)
+test.eq(1, i8(-1) ** i8(-2))
+const even_pow = (-1) ** -2
+test.eq(1, even_pow)
+
 --cytest: pass

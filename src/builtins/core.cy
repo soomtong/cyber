@@ -1014,11 +1014,11 @@ fn @asr(x Int[%Bits], amt Int[Bits])
 fn (Int[]) `**`(e Self) -> Self:
     b := self 
     if e < 0:
-        if b == 1 and e == -1:
-            return 1
-        if b == -1 and e == -1:
-            return  -1
-        return 0
+        -- `1 / b ** -e` without its fraction, so only 1 and -1 give more than 0.
+        -- A base of 0 gives 0 too.
+        if b == -1:
+            return if (e && 1 == 0) 1 else -1
+        return if (b == 1) 1 else 0
 
     result := Self(1)
     while:

@@ -3215,13 +3215,12 @@ fn evalIntOp(comptime T: type, c: *cy.Chunk, type_: *cy.Type, l: T, r: T, op: cy
     return TypeValue.init(type_, evalIntValue(type_, @as(U, @bitCast(res))));
 }
 
-/// The value of `Int.**`. A negative exponent gives 0 except for a base of 1, and of -1 with an exponent of -1. Null
-/// when the result does not fit.
+/// The value of `Int.**`. A negative exponent gives `1 / base ** -exp` without its fraction: 0 except for a base of 1 or
+/// -1, also for a base of 0. Null when the result does not fit.
 pub fn evalIntPow(comptime T: type, base: T, exp: T) ?T {
     if (exp < 0) {
-        if (base == 1 and exp == -1) return 1;
-        if (base == -1 and exp == -1) return -1;
-        return 0;
+        if (base == -1) return if (exp & 1 == 0) 1 else -1;
+        return if (base == 1) 1 else 0;
     }
     var b = base;
     var e = exp;

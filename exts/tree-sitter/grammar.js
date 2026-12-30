@@ -245,6 +245,7 @@ module.exports = grammar({
             optional(choice(field('source', $.string), seq('=', field('target', $._expression)))),
           ),
           seq(alias('*', $.wildcard), field('source', $.string)),
+          seq(field('items', $.destructure), 'from', field('source', $.string)),
         ),
       )),
 

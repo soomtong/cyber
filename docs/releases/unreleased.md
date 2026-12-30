@@ -35,3 +35,15 @@
 - VS Code 확장 0.2.0: `cyber-lsp`를 PATH와 설치 폴더(`Program Files\cyberscript`, `/usr/local/bin`, Homebrew)에서 찾는다.
   명령 "Cyber: Run File"(편집기 제목의 실행 버튼)과 "Cyber: Show Language Server Output", 설정 `cyber.path` ·
   `cyber.trace.server`, 서버 버전을 보이는 언어 상태 항목, `:`로 끝난 줄 다음의 자동 들여쓰기를 더한다.
+
+## 언어
+
+- `use { cos, pi } from 'math'`로 모듈의 이름을 바로 가져온다. 함수는 오버로드 전체가 오고 상수 · 전역 · 타입 · 템플릿도
+  된다. 그 모듈이 선언한 이름만 가져온다. `from`은 이 자리에서만 키워드다. 서로 가져오는 모듈도 된다.
+- `use` 문의 잘못된 첫 토큰 문구가 'Expected a name, `{` or `*` after `use`.'로 바뀌었다. `from ... import` 안내 문구도
+  새 문법을 알려 준다.
+
+## 수정
+
+- 세션(REPL)에서 실패한 입력의 `use` 별칭이 다음 입력에 남지 않는다(N-289). 전에는 그 이름을 읽으면 'switch on corrupt
+  value' panic이나 'Internal error'가 났다.

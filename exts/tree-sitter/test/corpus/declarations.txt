@@ -6,6 +6,11 @@ use os
 use t 'test'
 use * 'mod'
 -use math.Vec2 = Vec2
+use { cos, pi } from 'math'
+use {
+    sin,
+} from 'math'
+from := 1
 
 ------------------------------------------------------------
 
@@ -27,7 +32,21 @@ use * 'mod'
     (module_path
       (identifier)
       (identifier))
-    (identifier)))
+    (identifier))
+  (use_statement
+    (destructure
+      (identifier)
+      (identifier))
+    (string
+      (string_content)))
+  (use_statement
+    (destructure
+      (identifier))
+    (string
+      (string_content)))
+  (variable_declaration
+    (identifier)
+    (number)))
 
 ============================================================
 Type with fields and methods

@@ -2751,8 +2751,22 @@ pub const Parser = struct {
             }
             spec = @ptrCast(try self.newLitNode(.sq_string_lit, self.next_pos));
             self.advance();
+        } else if (self.peek().tag() == .left_brace) {
+            // `use { a, b } from 'mod'`. `from` is a word only here, so it stays a name elsewhere.
+            name = @ptrCast(try self.parseSeqDestructure(true));
+            if (self.peek().tag() != .ident or
+                !std.mem.eql(u8, self.ast.src[self.peek().pos()..self.peek().data.end], "from"))
+            {
+                return self.reportError("Expected `from` and a module in quotes, such as `use { cos } from 'math'`.", &.{});
+            }
+            self.advance();
+            if (self.peek().tag() != .sq_string) {
+                return self.reportError("Expected a module in quotes, such as `'./utils.cy'`.", &.{});
+            }
+            spec = @ptrCast(try self.newLitNode(.sq_string_lit, self.next_pos));
+            self.advance();
         } else {
-            return self.reportError("Expected a name or `*` after `use`.", &.{});
+            return self.reportError("Expected a name, `{` or `*` after `use`.", &.{});
         }
 
         const import = try self.ast.newNode(.import_stmt, .{
@@ -2924,7 +2938,7 @@ pub const Parser = struct {
             self.advance();
             token = self.peek();
             if (token.tag() == .left_brace) {
-                each = @ptrCast(try self.parseSeqDestructure());
+                each = @ptrCast(try self.parseSeqDestructure(false));
             } else {
                 each = (try self.parseExpr(.{})) orelse {
                     return self.reportError("Expected a variable name in `|x|`.", &.{});
@@ -3086,7 +3100,7 @@ pub const Parser = struct {
             .{ "function", "Cyber has no `function`. Declare a function with `fn name(a int) -> int:`." },
             .{ "class", "Cyber has no `class`. Declare a type with `type Name:` and fields such as `name str` below it." },
             .{ "import", "Cyber has no `import`. Write `use name`, or `use name 'file.cy'` for a file." },
-            .{ "from", "Cyber has no `from ... import`. Write `use name`, or `use name 'file.cy'` for a file." },
+            .{ "from", "Cyber has no `from ... import`. Write `use { a, b } from 'file.cy'`, or `use name` for a whole module." },
             .{ "raise", "Cyber has no `raise`. Return a failure with `return error.Name` from a function that returns `!T`." },
             .{ "throw", "Cyber has no `throw`. Return a failure with `return error.Name` from a function that returns `!T`." },
             .{ "match", "Cyber has no `match`. Write `switch x:` with a `case value:` line for each case." },
@@ -3459,7 +3473,7 @@ pub const Parser = struct {
                 if (!self.isNameListAhead()) {
                     return self.reportForSwapError(token);
                 }
-                each = @ptrCast(try self.parseSeqDestructure());
+                each = @ptrCast(try self.parseSeqDestructure(false));
             } else {
                 each = (try self.parseExpr(.{})) orelse {
                     return self.reportError("Expected a variable name in `|x|`.", &.{});
@@ -4123,7 +4137,7 @@ pub const Parser = struct {
         }
     }
 
-    fn parseSeqDestructure(self: *Parser) !*ast.SeqDestructure {
+    fn parseSeqDestructure(self: *Parser, require_comma: bool) !*ast.SeqDestructure {
         const start = self.next_pos;
         // Assumes that the next token is the left brace.
         self.advance();
@@ -4159,6 +4173,8 @@ pub const Parser = struct {
                     }
                 } else if (token.tag() == .right_brace) {
                     break :outer;
+                } else if (require_comma) {
+                    return self.reportError("Expected `,` or `}`.", &.{});
                 }
 
                 token = self.peek();

@@ -103,6 +103,8 @@ pub fn addUniqueSym(c: *cy.Chunk, mod: *Module, name: []const u8, sym: *cy.Sym, 
         const existing = res.value_ptr.*;
         if (!isCarriedOverSym(existing)) {
             try reportDupSym(c, existing, name, decl);
+        } else if (sym.type == .use_alias) {
+            sym.cast(.use_alias).replaced = existing.cast(.use_alias);
         }
     }
     res.value_ptr.* = sym;

@@ -48,6 +48,10 @@
   name: (module_path
     (identifier) @local.definition.import .))
 
+(use_statement
+  items: (destructure
+    (identifier) @local.definition.import))
+
 ; References
 
 (identifier) @local.reference

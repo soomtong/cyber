@@ -2201,6 +2201,29 @@ test "cl_vm_symbol_hints lists inferred types, scope exits and unused names." {
     }
 }
 
+test "cl_vm_symbol_hints calls an item of a brace `use` unused on its own." {
+    const vm = C.vm_initx(zt.alloc);
+    defer C.vm_deinit(vm);
+    C.vm_set_symbol_info(vm, true);
+    var config = C.defaultCompileConfig();
+    config.skip_codegen = true;
+    const src: []const u8 =
+        \\use { cos, pi, sin } from 'math'
+        \\print(cos(1.0))
+    ;
+    try zt.eq(C.Success, C.vm_compile(vm, "main", src, config));
+    var hints: [*c]const C.Hint = null;
+    const len = C.vm_symbol_hints(vm, &hints);
+    var unused: usize = 0;
+    for (hints[0..len]) |hint| {
+        if (hint.kind != C.HintUnusedUse) continue;
+        unused += 1;
+        try zt.eqStr(src[hint.pos..hint.end_pos], C.from_bytes(hint.detail));
+        try zt.expect(std.mem.eql(u8, "pi", C.from_bytes(hint.detail)) or std.mem.eql(u8, "sin", C.from_bytes(hint.detail)));
+    }
+    try zt.eq(@as(usize, 2), unused);
+}
+
 test "cl_vm_symbol_hints names the parameters of the function that a call picked." {
     const vm = C.vm_init();
     defer C.vm_deinit(vm);

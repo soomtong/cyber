@@ -72,6 +72,9 @@
 (use_statement
   name: (module_path) @module)
 
+(use_statement
+  "from" @keyword.import)
+
 (attribute
   name: (identifier) @attribute)
 

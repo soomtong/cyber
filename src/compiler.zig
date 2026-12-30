@@ -1072,13 +1072,20 @@ pub const Compiler = struct {
                 var iter = prev_main.sym.getMod().symMap.iterator();
                 while (iter.next()) |e| {
                     const name = e.key_ptr.*;
-                    const sym = e.value_ptr.*;
+                    var sym = e.value_ptr.*;
 
-                    // A failed eval contributes nothing of its own: its functions have no bytecode and its types may
-                    // be half resolved. Neither does a validated source, which never ran (F-05). In both cases the
-                    // aliases inherited from earlier evals are still carried over.
-                    if ((self.last_compile_failed or self.main_discarded) and sym.type != .use_alias) {
-                        continue;
+                    // A failed eval contributes nothing of its own: its functions have no bytecode, its types may be
+                    // half resolved and its `use` aliases may not point anywhere yet. Neither does a validated
+                    // source, which never ran (F-05). In both cases the aliases inherited from earlier evals, the
+                    // ones without a declaration, are still carried over (N-289), also when a `use` of the failed
+                    // eval took the place of one.
+                    if (self.last_compile_failed or self.main_discarded) {
+                        if (sym.type != .use_alias) {
+                            continue;
+                        }
+                        if (sym.cast(.use_alias).decl != null) {
+                            sym = @ptrCast(sym.cast(.use_alias).replaced orelse continue);
+                        }
                     }
                     // A module that a failed compile loaded first is loaded again by the next `use`.
                     if (sym.type == .use_alias and aliasesEvicted(sym.cast(.use_alias))) {

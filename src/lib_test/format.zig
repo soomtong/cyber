@@ -357,6 +357,26 @@ test "fmt: a syntax error is reported with its position." {
     try std.testing.expect(diag.msg.len > 0);
 }
 
+test "fmt: the braces of `use { a, b } from` have a space inside." {
+    try eqFormat(
+        \\use { cos, pi } from 'math'
+        \\use {
+        \\    sin,
+        \\    tan,
+        \\} from 'math'
+        \\xs := []int{1, 2}
+        \\
+    ,
+        \\use {cos,pi}   from 'math'
+        \\use {
+        \\    sin,
+        \\    tan,
+        \\} from 'math'
+        \\xs := []int{ 1, 2 }
+        \\
+    );
+}
+
 test "cl_vm_format()" {
     const vm = C.vm_init();
     defer C.vm_deinit(vm);

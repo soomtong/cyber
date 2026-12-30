@@ -12,7 +12,8 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 - A language status item with the name and the version of the server.
 - The line after one that ends with `:` is indented.
 - With `cyber-lsp` after 0.5.18: Go to Type Definition, Go to Implementations, Expand Selection by structure, links on
-  the paths of `use` statements, and modules that change outside of the editor are checked again.
+  the paths of `use` statements, completion of the names in `use { a, b } from 'mod'`, and modules that change outside
+  of the editor are checked again.
 
 ## [0.1.0]
 

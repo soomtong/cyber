@@ -1026,6 +1026,33 @@ rename은 새 이름이 다른 이름과 겹치는지 보지 않았다("referenc
 - 고치지 않은 것: 혼자 있는 `\r`을 줄 끝으로 세지 않는다(`position.toOffset`, 컴파일러가 줄을 세는 방식과 같다). VS Code는
   줄 끝을 정규화해서 보낸다. 밀린 메시지가 많을 때 `Reader.cancelled`와 버퍼 당기기가 밀린 양에 비례해 든다.
 
+### destructure import (`use { a, b } from 'mod'`)
+
+문법이 들어온 날(2026-12-30, `43c1ce07`) Windows에서 stdio로 물어 확인했다. 그 커밋이 한 것(항목별 unused 힌트, quick fix
+제외, `recordSym`) 덕에 항목의 hover · 정의 · 참조 · `prepareRename` · semantic tokens는 손대지 않고 맞았다. 고친 것은 둘이다.
+
+- 링크: `select.useLinks`가 줄 하나만 보아 여러 줄 목록의 경로를 놓쳤다. `{`부터 `}`까지 줄을 넘어 읽고, 닫히지 않은
+  목록은 다음 문장(들여쓰기 없는 줄)에서 끝낸다. `-use`도 받는다. 표준 모듈 이름(`cli.std_mod_names`)은 `'math'`처럼
+  따옴표 안에 있어도 링크가 아니다. 전에는 `use os 'os'`가 문서 폴더의 `os` 파일을 가리켰다.
+- 완성: 중괄호 안은 `placeOf`가 `value`로 보아 scope의 이름 170여 개를 냈다. `complete.useItems`가 커서가 `use`의
+  중괄호 안인지 텍스트로 판단하고, 문장을 `use cy_lsp_use_items_ 'mod'` + 그 이름만 있는 줄 + 이미 적은 이름의
+  `use { ... } from 'mod'`로 바꾼 사본을 컴파일해 `cl_vm_members_at`으로 모듈의 이름을 받는다. 커서의 단어는 사본에서
+  빠지므로 치는 중인 이름이 오류가 되지 않는다. 적은 이름은 목록에서 뺀다. `from 'mod'`가 없으면 빈 목록이다.
+
+한계: 선언 하나라도 해석에 실패하면 컴파일러가 본문을 검사하지 않는다(`compiler.zig`의 'With recovery the declarations that
+failed were skipped'). 그래서 다른 `use` 문장에 없는 이름이 있으면(`use { co } from 'math'`, `use q = os.nope`) 중괄호 완성과
+`os.` 같은 멤버 완성이 모두 비고, scope 완성만 남는다. destructure import 전에도 같았지만 항목을 치는 동안 자주 만난다.
+고치려면 실패한 별칭만 건너뛰고 본문을 검사해야 한다(컴파일러 쪽 일, 하지 않음).
+
+리뷰가 찾아 고친 것: 닫히지 않은 목록의 마지막 줄에 주석이 있으면 다음 `use`의 링크가 빠졌다. 적은 이름 하나가 모듈에
+없으면(`use { twice, Lim, | }`) 사본의 컴파일이 본문 전에 끝나 목록이 비었다(적은 이름 없이 다시 묻는다). `}` 줄의 맨
+앞에서는 중괄호 안으로 보지 않았다. `use{`는 완성만 되고 링크가 없었다. 남긴 것: `#[cond]`가 거짓인 `use`의 중괄호는
+목록이 빈다.
+
+시험: `lsp-test`의 'The braces of a `use` complete what the module declares, and the path after them is a link.', `complete.zig`의
+'A completion in the braces of a `use` asks for the members of the module.', `select.zig`의 링크 시험, `exts/vscode/test`의
+'The names in the braces of a use: hover, definition, the link of the path and completion'(`braces.cy`).
+
 ### 확인
 
 - `lsp-test` 93개(새 시험 다섯과 `select.zig`의 셋), lib 시험 'cl_vm_type_def_at finds the declaration of a type and

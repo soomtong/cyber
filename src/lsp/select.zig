@@ -229,20 +229,38 @@ pub fn useLinks(arena: std.mem.Allocator, text: []const u8) ![]const Link {
     while (start < text.len) {
         const nl = std.mem.findScalarPos(u8, text, start, '\n') orelse text.len;
         const line = text[start..nl];
-        if (std.mem.startsWith(u8, line, "use ") or std.mem.startsWith(u8, line, "use\t")) {
-            var i: usize = 4;
-            while (i < line.len) : (i += 1) {
-                const ch = line[i];
-                if (ch == '-' and i + 1 < line.len and line[i + 1] == '-') break;
-                if (ch != '\'' and ch != '"') continue;
-                const close = std.mem.findScalarPos(u8, line, i + 1, ch) orelse break;
-                if (close > i + 1) {
-                    try out.append(arena, .{ .start = start + i + 1, .end = start + close, .spec = line[i + 1 .. close] });
-                }
+        start = nl + 1;
+        const word: usize = if (std.mem.startsWith(u8, line, "-use")) 4 else if (std.mem.startsWith(u8, line, "use")) 3 else continue;
+        // `use{ a } from 'mod'` has no space.
+        if (word >= line.len or std.mem.findScalar(u8, " \t{", line[word]) == null) continue;
+        const head = word;
+        // The first quote that is not in a comment. The items of `use { a, b } from 'mod'` can take several lines, and
+        // the path is on the line of the `}`.
+        var i: usize = (nl - line.len) + head;
+        var in_braces = false;
+        while (i < text.len) : (i += 1) {
+            const ch = text[i];
+            if (ch == '\n') {
+                if (!in_braces) break;
+                // A list that is not closed ends where the next statement starts.
+                if (i + 1 < text.len and std.mem.findScalar(u8, " \t\r\n}", text[i + 1]) == null) break;
+            } else if (ch == '-' and i + 1 < text.len and text[i + 1] == '-') {
+                // The line break is looked at next: it can end a list that is not closed.
+                i = (std.mem.findScalarPos(u8, text, i, '\n') orelse text.len) - 1;
+                if (!in_braces) break;
+            } else if (ch == '{') {
+                in_braces = true;
+            } else if (ch == '}') {
+                in_braces = false;
+            } else if (ch == '\'' or ch == '"') {
+                if (in_braces) break;
+                const line_end = std.mem.findScalarPos(u8, text, i, '\n') orelse text.len;
+                const close = std.mem.findScalarPos(u8, text[0..line_end], i + 1, ch) orelse break;
+                if (close > i + 1) try out.append(arena, .{ .start = i + 1, .end = close, .spec = text[i + 1 .. close] });
                 break;
             }
         }
-        start = nl + 1;
+        if (i > start) start = (std.mem.findScalarPos(u8, text, i, '\n') orelse text.len) + 1;
     }
     return out.items;
 }
@@ -315,4 +333,16 @@ test "The modules that `use` statements name with a path." {
     try std.testing.expectEqualStrings("./lib.cy", links[0].spec);
     try std.testing.expectEqualStrings("./lib.cy", text[links[0].start..links[0].end]);
     try std.testing.expectEqualStrings("https://host/web.cy", links[1].spec);
+
+    // The path of a list in braces is after the `}`, which can be lines below the `use`.
+    const braces = "use { a, b } from 'one.cy'\nuse {\n    c,  -- 'no'\n    d,\n} from \"two.cy\"\n-use { e } from 'three.cy'\nuse { f,  -- note\nuse g 'four.cy'\nuse { h } 'five.cy'\nuse{ k } from 'six.cy'\n";
+    const found = try useLinks(arena_state.allocator(), braces);
+    try std.testing.expectEqual(@as(usize, 6), found.len);
+    try std.testing.expectEqualStrings("one.cy", found[0].spec);
+    try std.testing.expectEqualStrings("two.cy", braces[found[1].start..found[1].end]);
+    try std.testing.expectEqualStrings("three.cy", found[2].spec);
+    // A list that is not closed does not hide the statement after it.
+    try std.testing.expectEqualStrings("four.cy", found[3].spec);
+    try std.testing.expectEqualStrings("five.cy", found[4].spec);
+    try std.testing.expectEqualStrings("six.cy", found[5].spec);
 }

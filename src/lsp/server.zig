@@ -1367,6 +1367,8 @@ pub const Server = struct {
             if (std.mem.startsWith(u8, link.spec, "http://") or std.mem.startsWith(u8, link.spec, "https://")) {
                 target = link.spec;
             } else {
+                // `use { cos } from 'math'`: a module of the standard library has no file.
+                if (isStdModule(link.spec)) continue;
                 // A document that has no file has no directory for the path to start from.
                 if (!std.Io.Dir.path.isAbsolute(doc.path)) continue;
                 const dir = std.Io.Dir.path.dirname(doc.path) orelse continue;
@@ -1409,9 +1411,33 @@ pub const Server = struct {
     fn onCompletion(self: *Server, arena: std.mem.Allocator, id: ?Value, params: Value) !void {
         const doc = try self.docOf(params);
         const offset = try self.offsetOf(doc, params);
-        const place = try complete.placeOf(arena, doc.text, offset);
+        // In the braces of `use { a, b } from 'mod'`: what the module declares, without the names that are there.
+        const use_items = try complete.useItems(arena, doc.text, offset, true);
+        const place: complete.Place = if (use_items == null) try complete.placeOf(arena, doc.text, offset) else .none;
 
         var items: []const c.Item = &.{};
+        if (use_items) |use| b: {
+            if (use.text == null) break :b;
+            var ptr: [*c]const c.Item = null;
+            var len: usize = 0;
+            // A name in the braces that the module does not have ends the compile before the members are known.
+            for ([_]bool{ true, false }) |keep_listed| {
+                const patch = if (keep_listed) use else (try complete.useItems(arena, doc.text, offset, false)).?;
+                if (!self.compilePatched(doc, patch.text.?)) continue;
+                len = c.vm_members_at(self.vm, @intCast(patch.pos), &ptr);
+                if (len > 0 and ptr != null) break;
+                if (use.listed.len == 0) break;
+            }
+            if (len == 0 or ptr == null) break :b;
+            var left: std.ArrayList(c.Item) = .empty;
+            next: for (ptr[0..len]) |item| {
+                for (use.listed) |listed| {
+                    if (std.mem.eql(u8, listed, c.from_bytes(item.name))) continue :next;
+                }
+                try left.append(arena, item);
+            }
+            items = left.items;
+        }
         if (place == .use_) items = &std_module_items;
         var attempt: usize = 0;
         while (place != .none and place != .use_ and attempt < complete.num_attempts) : (attempt += 1) {
@@ -1449,13 +1475,20 @@ pub const Server = struct {
             try jw.write(c.from_bytes(item.detail));
             try jw.objectField("sortText");
             // The client compares the texts, so every rank has the same number of digits.
-            try jw.print("\"{x:0>8}\"", .{rank.rank(place, item, typed)});
+            try jw.print("\"{x:0>8}\"", .{rank.rank(if (use_items == null) place else .member, item, typed)});
             try jw.endObject();
         }
         try jw.endArray();
         try jw.endObject();
         try jw.endObject();
         try self.send(&b);
+    }
+
+    fn isStdModule(spec: []const u8) bool {
+        for (cli.std_mod_names) |mod| {
+            if (std.mem.eql(u8, mod, spec)) return true;
+        }
+        return false;
     }
 
     /// What can follow `use`.

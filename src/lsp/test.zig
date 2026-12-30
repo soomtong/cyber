@@ -2770,6 +2770,75 @@ test "Selection ranges, document links and the semantic tokens of a range." {
     try t.expectEqual(@as(i64, 0), data[1].integer);
 }
 
+test "The braces of a `use` complete what the module declares, and the path after them is a link." {
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "b.cy", .data = "const Limit = 3\n\nfn twice(a int) -> int:\n    return a * 2\n\n-fn hidden() -> int:\n    return 1\n\ntype Point:\n    x int\n" });
+    const dir = try tmp.dir.realPathFileAlloc(t.io, ".", t.allocator);
+    defer t.allocator.free(dir);
+
+    var s: Session = undefined;
+    try s.init();
+    defer s.deinit();
+    try s.initialize("[]");
+    const arena = s.arena.allocator();
+    const sep = std.Io.Dir.path.sep_str;
+    const a_uri = try lsp.pathToUri(arena, try std.fmt.allocPrint(arena, "{s}" ++ sep ++ "a.cy", .{dir}));
+    const b_uri = try lsp.pathToUri(arena, try std.fmt.allocPrint(arena, "{s}" ++ sep ++ "b.cy", .{dir}));
+    try s.open(a_uri, 1,
+        \\use {
+        \\    twice,
+        \\    Limit,
+        \\} from './b.cy'
+        \\use { cos, pi } from 'math'
+        \\
+        \\print(twice(Limit) + cos(pi))
+        \\
+    );
+
+    // The path of the file, on the line of the `}`. A module of the standard library has no file.
+    var reply = try s.request("textDocument/documentLink", a_uri);
+    const links = items(reply, &.{"result"});
+    try t.expectEqual(@as(usize, 1), links.len);
+    try expectRange(get(links[0], &.{"range"}).?, 3, 8, 3, 14);
+    try t.expectEqualStrings(b_uri, str(links[0], &.{"target"}));
+
+    // An item is the declaration in the module.
+    reply = try s.requestAt("textDocument/definition", a_uri, 1, 5);
+    try t.expectEqualStrings(b_uri, str(reply, &.{ "result", "uri" }));
+    try t.expectEqual(@as(i64, 2), int(reply, &.{ "result", "range", "start", "line" }));
+
+    // In the braces: the names that the module declares and that are not there yet.
+    try s.change(a_uri, 2, "use {\n    twice,\n    \n} from './b.cy'\n\nprint(twice(1))\n");
+    var list = items(try s.requestAt("textDocument/completion", a_uri, 2, 4), &.{ "result", "items" });
+    try t.expect(findItem(list, "Limit") != null);
+    try t.expect(findItem(list, "Point") != null);
+    try t.expect(findItem(list, "twice") == null);
+    try t.expect(findItem(list, "hidden") == null);
+    try t.expect(findItem(list, "print") == null);
+
+    // With a part of a name, and in a module of the standard library.
+    try s.change(a_uri, 3, "use { twice, Li } from './b.cy'\n\nprint(twice(1))\n");
+    list = items(try s.requestAt("textDocument/completion", a_uri, 0, 15), &.{ "result", "items" });
+    try t.expect(findItem(list, "Limit") != null);
+    try t.expect(findItem(list, "twice") == null);
+    // A name that the module does not have is in the way of the compile, not of the list.
+    try s.change(a_uri, 6, "use { twice, Lim,  } from './b.cy'\n\nprint(twice(1))\n");
+    list = items(try s.requestAt("textDocument/completion", a_uri, 0, 18), &.{ "result", "items" });
+    try t.expect(findItem(list, "Limit") != null);
+    try t.expect(findItem(list, "twice") == null);
+    try s.change(a_uri, 4, "use { twice } from './b.cy'\nuse { co } from 'math'\n\nprint(twice(1))\n");
+    list = items(try s.requestAt("textDocument/completion", a_uri, 1, 8), &.{ "result", "items" });
+    try t.expect(findItem(list, "cos") != null);
+    try t.expect(findItem(list, "pi") != null);
+    try t.expect(findItem(list, "twice") == null);
+
+    // Before the module is written, the names in scope are not offered: none of them can be in the braces.
+    try s.change(a_uri, 5, "use { \n\nprint(1)\n");
+    list = items(try s.requestAt("textDocument/completion", a_uri, 0, 6), &.{ "result", "items" });
+    try t.expectEqual(@as(usize, 0), list.len);
+}
+
 test "Formatting keeps the line ends of a document that has `\\r\\n`." {
     var s: Session = undefined;
     try s.init();

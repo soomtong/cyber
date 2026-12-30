@@ -224,6 +224,104 @@ fn chainReceiverEnd(text: []const u8, dot: usize) ?usize {
     return null;
 }
 
+/// A completion in the braces of `use { a, b } from 'mod'`.
+pub const UseItems = struct {
+    /// The source to compile, where the statement names the module instead: the members of that name are what
+    /// the braces can take. Null while the statement has no `from 'mod'`.
+    text: ?[]u8,
+    /// Where to ask in `text`.
+    pos: usize,
+    /// The names that the braces already have, without the one at the cursor.
+    listed: []const []const u8,
+};
+
+const use_items_name = "cy_lsp_use_items_";
+
+/// Whether `line` starts a statement: it has text and no indent. The `}` of a list closes one.
+fn startsStmt(line: []const u8) bool {
+    return line.len > 0 and std.mem.findScalar(u8, " \t\r}", line[0]) == null;
+}
+
+/// The completion at `offset` if it is in the braces of a `use`. `listed` and `text` are allocated with `alloc`.
+/// With `keep_listed` the names that are there stay declared in `text`, so that the rest of the source means what it
+/// did. One of them that the module does not have fails the compile: then the text without them is the one to ask.
+pub fn useItems(alloc: std.mem.Allocator, text: []const u8, offset_: usize, keep_listed: bool) !?UseItems {
+    const offset = @min(offset_, text.len);
+    if (inComment(text, offset)) return null;
+    // The statement starts at the last line before the cursor that has no indent.
+    var stmt = lineStart(text, offset);
+    while (stmt > 0 and !startsStmt(text[stmt..lineEnd(text, stmt)])) stmt = lineStart(text, stmt - 1);
+    var open = stmt;
+    if (std.mem.startsWith(u8, text[open..], "-")) open += 1;
+    if (!std.mem.startsWith(u8, text[open..], "use")) return null;
+    open += 3;
+    while (open < text.len and (text[open] == ' ' or text[open] == '\t')) open += 1;
+    if (open >= offset or text[open] != '{') return null;
+
+    // The names up to the `}`. The list ends without one where the next statement starts.
+    var listed: std.ArrayList([]const u8) = .empty;
+    errdefer listed.deinit(alloc);
+    const word = wordStart(text, offset);
+    var close: ?usize = null;
+    var i = open + 1;
+    while (i < text.len) {
+        const ch = text[i];
+        if (ch == '}') {
+            if (i < offset) {
+                listed.deinit(alloc);
+                return null;
+            }
+            close = i;
+            break;
+        }
+        if (ch == '\n' and i >= offset and i + 1 < text.len and startsStmt(text[i + 1 .. lineEnd(text, i + 1)])) break;
+        if (ch == '-' and i + 1 < text.len and text[i + 1] == '-') {
+            i = lineEnd(text, i);
+            continue;
+        }
+        if (isIdent(ch)) {
+            const end = wordEnd(text, i);
+            if (i != word) try listed.append(alloc, text[i..end]);
+            i = end;
+            continue;
+        }
+        i += 1;
+    }
+
+    // `} from 'mod'`, on the line of the `}`.
+    const spec: ?[]const u8 = b: {
+        var at = (close orelse break :b null) + 1;
+        const line_end = lineEnd(text, at);
+        while (at < line_end and (text[at] == ' ' or text[at] == '\t')) at += 1;
+        if (!std.mem.startsWith(u8, text[at..line_end], "from")) break :b null;
+        at += 4;
+        while (at < line_end and (text[at] == ' ' or text[at] == '\t')) at += 1;
+        if (at >= line_end or (text[at] != '\'' and text[at] != '"')) break :b null;
+        const quote_end = std.mem.findScalarPos(u8, text[0..line_end], at + 1, text[at]) orelse break :b null;
+        if (quote_end == at + 1) break :b null;
+        break :b text[at .. quote_end + 1];
+    };
+    const names = try listed.toOwnedSlice(alloc);
+    errdefer alloc.free(names);
+    const quoted = spec orelse return .{ .text = null, .pos = 0, .listed = names };
+
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(alloc);
+    try out.appendSlice(alloc, text[0..stmt]);
+    try out.print(alloc, "use {s} {s}\n{s}", .{ use_items_name, quoted, use_items_name });
+    const pos = out.items.len;
+    if (keep_listed and names.len > 0) {
+        try out.appendSlice(alloc, "\nuse { ");
+        for (names, 0..) |name, n| {
+            if (n > 0) try out.appendSlice(alloc, ", ");
+            try out.appendSlice(alloc, name);
+        }
+        try out.print(alloc, " }} from {s}", .{quoted});
+    }
+    try out.appendSlice(alloc, text[lineEnd(text, close.?)..]);
+    return .{ .text = try out.toOwnedSlice(alloc), .pos = pos, .listed = names };
+}
+
 /// The source patched for a completion at `offset`. Null if `attempt` has nothing to try here.
 pub fn patchCompletion(alloc: std.mem.Allocator, text: []const u8, offset_: usize, attempt: usize) !?Patch {
     const offset = @min(offset_, text.len);
@@ -766,6 +864,66 @@ test "The place of a completion is told from the tokens before it." {
     const sigils = try std.mem.concat(t.allocator, u8, &.{ "x := ", &@as([100000]u8, @splat('!')), "a" });
     defer t.allocator.free(sigils);
     try t.expectEqual(.value, try placeOf(t.allocator, sigils, sigils.len));
+}
+
+fn expectUseItems(comptime src: []const u8, expected_text: ?[]const u8, expected_listed: []const []const u8) !void {
+    const t = std.testing;
+    var arena_state: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena_state.deinit();
+    const offset = comptime std.mem.find(u8, src, "|").?;
+    const text = src[0..offset] ++ src[offset + 1 ..];
+    const use = (try useItems(arena_state.allocator(), text, offset, true)) orelse return error.NotInBraces;
+    try t.expectEqual(expected_listed.len, use.listed.len);
+    for (expected_listed, use.listed) |want, have| try t.expectEqualStrings(want, have);
+    if (expected_text) |want| {
+        const have = use.text orelse return error.NoModule;
+        try t.expectEqualStrings(want[0..std.mem.find(u8, want, "|").?], have[0..use.pos]);
+        try t.expectEqualStrings(want[std.mem.find(u8, want, "|").? + 1 ..], have[use.pos..]);
+    } else {
+        try t.expect(use.text == null);
+    }
+}
+
+test "A completion in the braces of a `use` asks for the members of the module." {
+    const t = std.testing;
+    const n = use_items_name;
+
+    try expectUseItems("use { | } from 'math'\nprint(1)", "use " ++ n ++ " 'math'\n" ++ n ++ "|\nprint(1)", &.{});
+    try expectUseItems("use { cos, p|i } from \"math\"\n", "use " ++ n ++ " \"math\"\n" ++ n ++ "|\nuse { cos } from \"math\"\n", &.{"cos"});
+    // Over lines, with a comment, after another statement.
+    try expectUseItems(
+        "x := 1\n-use {\n    a,  -- b\n    |\n    c,\n} from './m.cy'  -- note\ny := 2",
+        "x := 1\nuse " ++ n ++ " './m.cy'\n" ++ n ++ "|\nuse { a, c } from './m.cy'\ny := 2",
+        &.{ "a", "c" },
+    );
+    // Without a module there is nothing to list, and nothing else is listed either.
+    // At the start of the line of the `}`.
+    try expectUseItems("use {\n    a,\n|} from 'm'", "use " ++ n ++ " 'm'\n" ++ n ++ "|\nuse { a } from 'm'", &.{"a"});
+    try expectUseItems("use { a, |", null, &.{"a"});
+    try expectUseItems("use { a, | }\nuse os", null, &.{"a"});
+    try expectUseItems("use { a, |\nuse { b } from 'm.cy'", null, &.{"a"});
+    try expectUseItems("use { | } from ''", null, &.{});
+
+    for ([_][]const u8{
+        "use |",
+        "use os|",
+        "use { a } from 'm|'",
+        "use { a }|",
+        "use { a } from 'm'\nprint(|",
+        "use { a,  -- b|\n} from 'm'",
+        "fn f():\n    x := {|\n",
+        "user { |",
+    }) |src| {
+        const offset = std.mem.find(u8, src, "|").?;
+        const text = try std.mem.concat(t.allocator, u8, &.{ src[0..offset], src[offset + 1 ..] });
+        defer t.allocator.free(text);
+        var arena_state: std.heap.ArenaAllocator = .init(t.allocator);
+        defer arena_state.deinit();
+        if (try useItems(arena_state.allocator(), text, offset, true) != null) {
+            std.debug.print("in braces: {s}\n", .{src});
+            return error.InBraces;
+        }
+    }
 }
 
 test "A completion is asked on source that is patched around the cursor." {

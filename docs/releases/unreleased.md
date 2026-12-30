@@ -21,7 +21,11 @@
   또는 trait를 거친 호출)에서는 그것을 구현한 메서드들로 간다. 문서와 문서가 쓰는 모듈의 타입만 안다.
 - 선택 넓히기(`textDocument/selectionRange`): 단어, 문자열, 괄호 쌍, 줄, 문장과 그 블록, 바깥 블록, 문서 순서로 넓힌다.
   텍스트만 보므로 컴파일되지 않는 문서에서도 된다.
-- 모듈 경로 링크(`textDocument/documentLink`): `use lib './lib.cy'`의 경로와 URL을 연다.
+- 모듈 경로 링크(`textDocument/documentLink`): `use lib './lib.cy'`와 `use { a, b } from './lib.cy'`의 경로와 URL을 연다.
+  중괄호 목록이 여러 줄이어도 된다. 표준 모듈 이름(`'math'`)은 파일이 없어 링크가 아니다.
+- `use { a, b } from 'mod'`의 중괄호 안 완성: 그 모듈이 선언한 이름 가운데 아직 적지 않은 것을 낸다. `from 'mod'`를 쓰기
+  전에는 목록이 비어 있다(전에는 scope의 이름을 모두 냈다). 항목의 hover · 정의로 가기 · 참조 · 이름 바꾸기는 그 모듈의
+  선언을 가리킨다.
 - 범위 semantic tokens(`textDocument/semanticTokens/range`): 편집기가 보이는 부분부터 색을 입힌다.
 - 증분 동기화: `didChange`가 바뀐 범위만 보낸다(`textDocumentSync.change` 2). 전체 텍스트를 보내는 클라이언트도 그대로
   된다.

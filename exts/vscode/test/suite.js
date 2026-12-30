@@ -373,6 +373,36 @@ test('Expand selection and the link of a module path', async () => {
     assert.strictEqual(links[0].target.fsPath.toLowerCase(), path.join(folder, 'unit.cy').toLowerCase());
 });
 
+test('The names in the braces of a use: hover, definition, the link of the path and completion', async () => {
+    const folder = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const bdoc = await vscode.workspace.openTextDocument(path.join(folder, 'braces.cy'));
+    await vscode.window.showTextDocument(bdoc);
+    const unit = path.join(folder, 'unit.cy').toLowerCase();
+
+    // An item is the declaration of the module.
+    const hovers = await until('the hover of an item', async () => {
+        const h = await vscode.commands.executeCommand('vscode.executeHoverProvider', bdoc.uri, positionOf(bdoc, 'double,', 1));
+        return h.length > 0 ? h : null;
+    });
+    assert.ok(hoverText(hovers).includes('fn double(a int) -> int'), hoverText(hovers));
+    const defs = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', bdoc.uri, positionOf(bdoc, 'double,', 1));
+    assert.strictEqual((defs[0].targetUri || defs[0].uri).fsPath.toLowerCase(), unit);
+
+    // The path is on the line of the `}`. `math` is not a file.
+    const links = await vscode.commands.executeCommand('vscode.executeLinkProvider', bdoc.uri);
+    assert.strictEqual(links.length, 1);
+    assert.strictEqual(bdoc.getText(links[0].range), './unit.cy');
+    assert.strictEqual(links[0].range.start.line, 2);
+    assert.strictEqual(links[0].target.fsPath.toLowerCase(), unit);
+
+    // In the braces: what the module declares.
+    const list = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', bdoc.uri, positionOf(bdoc, 'cos, pi', 5));
+    const labels = list.items.map((item) => item.label.label || item.label);
+    assert.ok(labels.includes('sin'), labels.slice(0, 20).join(' '));
+    assert.ok(labels.includes('sqrt'), labels.slice(0, 20).join(' '));
+    assert.ok(!labels.includes('double'), 'a name of the scope is listed in the braces');
+});
+
 test('A change that another program writes to a module is seen', async () => {
     const folder = vscode.workspace.workspaceFolders[0].uri.fsPath;
     const sdoc = await vscode.workspace.openTextDocument(path.join(folder, 'shapes.cy'));

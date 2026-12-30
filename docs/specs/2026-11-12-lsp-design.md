@@ -1054,10 +1054,17 @@ failed were skipped'). 그래서 다른 `use` 문장에 없는 이름이 있으�
 오류가 있는 모듈은 진단이 항목 수 + 1번 나왔다. 복구 중 실패한 load는 다시 하지 않는다(`Chunk.load_failed`): 다음 항목은
 보고 없이 실패하고, chunk 자체의 load가 실패해 전처럼 컴파일이 끝난다.
 
+해 보고 버린 것(2026-12-30): 본문을 막는 선언을 타입 · 타입 별칭으로 좁혀, 실패한 시그니처 · 전역 · 상수 뒤에도 본문을
+검사하게 했다. 오버로드가 있는 이름을 부르면 서버가 죽었다(`fn f(a q.T)`와 `fn f(a int)`, `print(f(1))`:
+`sema_func.matchFuncSig`가 해석되지 않은 함수의 `sig`를 읽어 segfault). 호출 경로는 이름의 모든 함수의 시그니처를
+`ensure_resolved_func` 없이 읽는 곳이 여럿이라(`sema_func.zig`의 `func.next` 루프 여덟 곳) 하나씩 막는 것으로는 안전을
+보일 수 없다. 전역은 초기화 함수를 거쳐 같은 경로다. 그래서 실패한 선언이 `use` 별칭뿐일 때만 본문을 검사하는 규칙을
+그대로 둔다. 실패한 별칭을 시그니처에 쓴 문서는 그 `use`를 고칠 때까지 본문 진단과 멤버 완성이 없다.
+
 리뷰가 찾아 고친 것: 닫히지 않은 목록의 마지막 줄에 주석이 있으면 다음 `use`의 링크가 빠졌다. 적은 이름 하나가 모듈에
 없으면(`use { twice, Lim, | }`) 사본의 컴파일이 본문 전에 끝나 목록이 비었다(적은 이름 없이 다시 묻는다). `}` 줄의 맨
-앞에서는 중괄호 안으로 보지 않았다. `use{`는 완성만 되고 링크가 없었다. 남긴 것: `#[cond]`가 거짓인 `use`의 중괄호는
-목록이 빈다.
+앞에서는 중괄호 안으로 보지 않았다. `use{`는 완성만 되고 링크가 없었다. `#[cond]`가 거짓인 `use`의 중괄호는 목록이
+비었다: 사본에서 모듈을 묻는 `use`를 속성 줄 앞에 두고, 속성은 적은 이름의 `use`에만 남긴다.
 
 시험: `lsp-test`의 'The braces of a `use` complete what the module declares, and the path after them is a link.', `complete.zig`의
 'A completion in the braces of a `use` asks for the members of the module.', `select.zig`의 링크 시험, `exts/vscode/test`의

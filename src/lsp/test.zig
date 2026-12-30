@@ -2845,6 +2845,12 @@ test "The braces of a `use` complete what the module declares, and the path afte
     try t.expectEqual(@as(i64, 2), int(diags[1], &.{ "range", "start", "line" }));
     try t.expectEqual(@as(i64, 5), int(diags[2], &.{ "range", "start", "line" }));
 
+    // A `use` whose condition is false still lists what its module declares.
+    try s.change(a_uri, 20, "#[cond=false]\nuse { twice,  } from './b.cy'\n\nprint(1)\n");
+    list = items(try s.requestAt("textDocument/completion", a_uri, 1, 13), &.{ "result", "items" });
+    try t.expect(findItem(list, "Limit") != null);
+    try t.expect(findItem(list, "twice") == null);
+
     // A module that does not load is not loaded again for the next item: its error is reported once.
     try tmp.dir.writeFile(t.io, .{ .sub_path = "dup.cy", .data = "type A:\n    x int\n\ntype B:\n    x int\n\ntype B:\n    y int\n" });
     try tmp.dir.writeFile(t.io, .{ .sub_path = "syn.cy", .data = "fn f() -> int:\n    return (1\n\nfn g() -> int:\n    return 2\n" });

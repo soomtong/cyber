@@ -307,11 +307,21 @@ pub fn useItems(alloc: std.mem.Allocator, text: []const u8, offset_: usize, keep
 
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(alloc);
-    try out.appendSlice(alloc, text[0..stmt]);
+    // The attributes of the statement (`#[cond=...]`) are on the line before it. The module is asked without them:
+    // a condition that is false would leave nothing to ask. `#[bind] fn f()` on that line is a declaration of its own.
+    var attrs = stmt;
+    if (stmt > 0) {
+        const prev = lineStart(text, stmt - 1);
+        const line = std.mem.trimEnd(u8, text[prev..stmt], " \t\r\n");
+        if (std.mem.startsWith(u8, line, "#[") and std.mem.endsWith(u8, line, "]")) attrs = prev;
+    }
+    try out.appendSlice(alloc, text[0..attrs]);
     try out.print(alloc, "use {s} {s}\n{s}", .{ use_items_name, quoted, use_items_name });
     const pos = out.items.len;
     if (keep_listed and names.len > 0) {
-        try out.appendSlice(alloc, "\nuse { ");
+        try out.append(alloc, '\n');
+        try out.appendSlice(alloc, text[attrs..stmt]);
+        try out.appendSlice(alloc, "use { ");
         for (names, 0..) |name, n| {
             if (n > 0) try out.appendSlice(alloc, ", ");
             try out.appendSlice(alloc, name);
@@ -897,6 +907,14 @@ test "A completion in the braces of a `use` asks for the members of the module."
         &.{ "a", "c" },
     );
     // Without a module there is nothing to list, and nothing else is listed either.
+    // The condition of the statement stays with the names that are there, not with the module that is asked.
+    try expectUseItems(
+        "x := 1\n#[cond=false]\nuse { a, | } from 'm'\ny := 2",
+        "x := 1\nuse " ++ n ++ " 'm'\n" ++ n ++ "|\n#[cond=false]\nuse { a } from 'm'\ny := 2",
+        &.{"a"},
+    );
+    try expectUseItems("#[cond=false]\nuse { | } from 'm'\ny := 2", "use " ++ n ++ " 'm'\n" ++ n ++ "|\ny := 2", &.{});
+    try expectUseItems("#[bind] fn f() -> int\nuse { | } from 'm'", "#[bind] fn f() -> int\nuse " ++ n ++ " 'm'\n" ++ n ++ "|", &.{});
     // At the start of the line of the `}`.
     try expectUseItems("use {\n    a,\n|} from 'm'", "use " ++ n ++ " 'm'\n" ++ n ++ "|\nuse { a } from 'm'", &.{"a"});
     try expectUseItems("use { a, |", null, &.{"a"});

@@ -96,6 +96,10 @@ pub fn copyValueTo(self: *cy.Heap, val_t: *cy.Type, dst: [*]u8, src: [*]const u8
                     self.retain(valueConstCast(src)[0]);
                     valueCast(dst)[0] = valueConstCast(src)[0];
                 },
+                // A distinct raw type: an `error` or `symbol` field of a compile-time struct (N-281).
+                .raw => {
+                    @memcpy(dst[0..val_t.size()], src[0..val_t.size()]);
+                },
                 else => {
                     std.debug.panic("Unsupported: {s} {}", .{val_t.name(), val_t.kind()});
                 },
@@ -623,9 +627,17 @@ pub fn unbox2(self: *cy.Heap, val: Value, type_id: cy.TypeId) !Value {
         bt.F64 => {
             return Value.initFloat64(val.asRefF64());
         },
+        bt.R8,
         bt.I8 => {
             return .{ .val = @intCast(val.asRefByte()) };
         },
+        bt.R16 => {
+            return Value.initR16(val.asPtr(*const u16).*);
+        },
+        bt.I16 => {
+            return Value.initInt16(@bitCast(val.asPtr(*const u16).*));
+        },
+        bt.R32,
         bt.I32 => {
             return .{ .val = @bitCast(val.asRefInt()) };
         },
@@ -1020,6 +1032,13 @@ fn errorSetAsError(self: *const cy.Heap, type_id: cy.TypeId) cy.TypeId {
 /// Assumes `val` is unboxed.
 /// Returns whether the string written can be assumed to be ASCII.
 /// `skip_full_type_names` can be useful when printing a value during teardown.
+/// Writes `cp` in UTF-8, or U+FFFD for a surrogate.
+fn writeCodepoint(w: *std.Io.Writer, cp: u21) !void {
+    var buf: [4]u8 = undefined;
+    const n = std.unicode.utf8Encode(cp, &buf) catch std.unicode.utf8Encode(0xfffd, &buf) catch unreachable;
+    try w.writeAll(buf[0..n]);
+}
+
 pub fn writeValue(self: *const cy.Heap, w: *std.Io.Writer, val_t: cy.TypeId, val: Value, skip_full_type_names: bool) !bool {
     switch (errorSetAsError(self, val_t)) {
         bt.F64 => {
@@ -1053,9 +1072,32 @@ pub fn writeValue(self: *const cy.Heap, w: *std.Io.Writer, val_t: cy.TypeId, val
             try w.print("{}", .{val.asI32()});
             return true;
         },
-        bt.I8 => {
-            try w.print("{}", .{val.asByte()});
+        // As `print` writes them: a signed width as a number, `r16` and `r64` in hex, a `byte` and an `r32` as the
+        // character, in UTF-8 (N-281).
+        bt.I16 => {
+            try w.print("{}", .{val.asI16()});
             return true;
+        },
+        bt.I8 => {
+            try w.print("{}", .{val.asI8()});
+            return true;
+        },
+        bt.R64 => {
+            try w.print("0x{x}", .{@as(u64, @bitCast(val.val))});
+            return true;
+        },
+        bt.R32 => {
+            const cp = val.asU32();
+            try writeCodepoint(w, if (cp <= 0x10ffff) @intCast(cp) else 0xfffd);
+            return cp < 0x80;
+        },
+        bt.R16 => {
+            try w.print("0x{x}", .{val.asU16()});
+            return true;
+        },
+        bt.R8 => {
+            try writeCodepoint(w, val.asByte());
+            return val.asByte() < 0x80;
         },
         bt.EvalStr => {
             try w.writeAll(val.as_eval_str());

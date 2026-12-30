@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1070-b438476</span>
+    <span class="version">v0.5.18-dev 1073-9d16e18</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -10975,6 +10975,8 @@ if (cl_vm_symbol_at(vm, pos, &amp;info)) {
 <p><code>cl_vm_symbol_refs(vm, pos, &amp;ranges)</code> finds the places in the main source that name the same thing as the name at <code>pos</code>. It returns their number and sets <code>ranges</code> to them. The places are the uses and, if the thing is declared in the main source, the name in the declaration. Uses in other modules are not found.</p>
 <p>You can ask about a name in a declaration of the main source in the same way as about a use of it.</p>
 <p>To find the uses of a symbol in the other sources of a project, compile each of them as the main source. Then call <code>cl_vm_symbol_refs_to(vm, def_uri, def_pos, &amp;ranges)</code> with the declaration that <code>cl_vm_symbol_at</code> reported.</p>
+<p><code>cl_vm_type_def_at(vm, pos, &amp;info)</code> answers with the declaration of the type of what is at <code>pos</code>: of a local, a parameter, a field or any other expression, or of the type that is named there. It fills the same <code>CLSymbolInfo</code>: <code>def_uri</code>, <code>def_pos</code> and <code>def_end_pos</code> are the declaration of the type and <code>detail</code> is its name. A borrow, a pointer, an option and a result lead to the type they hold, so <code>&amp;Vec2</code>, <code>?Vec2</code> and <code>!Vec2</code> all answer with <code>Vec2</code>. It returns false when nothing was recorded at <code>pos</code> or the type has no declaration in a source.</p>
+<p><code>cl_vm_implementations_at(vm, pos, &amp;locs)</code> finds what implements the trait or the trait method that is named at <code>pos</code>. For a trait these are the declarations of the types that declare it with <code>with</code>. For a method of a trait, or a call of one through the trait, these are the methods of those types that implement it. It returns their number and sets <code>locs</code> to an array of <code>CLLocation</code>, each a source (<code>uri</code>) and a range in it (<code>pos</code>, <code>end_pos</code>). Only the types of the last compile are known: those of the main source and of the modules it uses.</p>
 <p>For completion, two functions list items. Each <code>CLItem</code> has a <code>name</code>, a one line <code>detail</code>, a <code>kind</code> and an <code>origin</code>. The origin tells a local, a name of the main source, a name of another module and a builtin apart, so that a host can put the likely names first:</p>
 <ul>
 <li><code>cl_vm_members_at(vm, pos, &amp;items)</code> lists the members of the expression that ends at <code>pos</code>: the fields and methods of its type, or what a module or a type declares. For a value, a function of its type is listed if it has a receiver or its first parameter takes the value (<code>fn P::twice(p P)</code>, called as <code>p.twice()</code>). <code>str::from_utf8(slice []byte)</code> is listed for the type only.</li>

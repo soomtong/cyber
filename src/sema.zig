@@ -379,9 +379,6 @@ pub const TryCtx = struct {
     body_block: BlockId,
     /// Hidden `error` local that carries the failure to the `else` block.
     err_local: LocalId,
-    /// For a `try` or `scope` statement. A failing `!` notes the outer locals that the body moved on the way
-    /// (`semaTryExit`).
-    track_moves: bool = false,
     /// The union of the error types of the `!`s in the body. This is the type of the capture of `else |err|`. It is
     /// `null` before the first `!`, and `error` once one of them is an open result.
     err_t: ?*cy.Type = null,

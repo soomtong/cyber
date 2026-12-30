@@ -40,7 +40,13 @@ pub fn reserveTemplate(c: *cy.Chunk, node: *ast.TemplateDecl) !*cy.sym.Template 
             template_t = .custom_t;
         },
         .type_alias_decl => {
-            name_n = node.child_decl.cast(.type_alias_decl).name;
+            const decl = node.child_decl.cast(.type_alias_decl);
+            if (decl.parent != null) {
+                // A member of a type (`type P::Two[K Any] = [2]K`) is declared under it, as without parameters (N-197).
+                const decl_path = try ensureDeclNamePath(c, @ptrCast(c.sym), decl.parent, decl.name);
+                return c.reserveTemplate(decl_path.parent, decl_path.name.name, .type_alias, node);
+            }
+            name_n = decl.name;
             template_t = .type_alias;
         },
         .type_const_decl => {
@@ -489,8 +495,13 @@ pub const ResolveContext = struct {
             if (self.data.sym.type == .type) {
                 return self.data.sym;
             }
-            if (self.data.sym.parent.?.type == .type) {
-                return self.data.sym.parent.?;
+            const parent = self.data.sym.parent.?;
+            if (parent.type == .type) {
+                return parent;
+            }
+            if (parent.type == .template and parent.parent.?.type == .type) {
+                // An instance of a template alias of a type (`type P::Me[K Any] = Self`, N-197).
+                return parent.parent.?;
             }
         }
         return null;

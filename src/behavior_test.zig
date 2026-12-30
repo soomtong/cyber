@@ -1446,6 +1446,13 @@ fn test_types(run: *Runner) void {
     run.case("types/trait_value_receiver_default_error.cy");
     run.case("types/tuple.cy");
     run.case("types/type_alias.cy");
+    run.case("types/type_alias_member_template.cy");
+    run.case("types/type_alias_member_template_dup_error.cy");
+    run.case("types/type_alias_template_recursive.cy");
+    run.case("types/type_alias_template_self_error.cy");
+    run.case("types/type_alias_template_mutual_error.cy");
+    run.case("types/type_alias_template_value_cycle_error.cy");
+    run.case("types/type_alias_template_field_error.cy");
     run.case("types/type_alias_path_decl_error.cy");
     run.case("types/field_assign_hint_error.cy");
     run.case("types/field_assign_method_error.cy");
@@ -1702,6 +1709,11 @@ fn test_meta(run: *Runner) void {
     run.case("meta/ct_overload_ambiguous_error.cy");
     run.case("meta/ct_overload_ambiguous_local_error.cy");
     run.case("meta/ct_overload_nested_option_ambiguous_error.cy");
+    run.case("meta/ct_overload_call_arg_once.cy");
+    run.case("meta/ct_overload_call_arg_ambiguous_error.cy");
+    run.case("meta/ct_eval_steps_overload_call_arg_error.cy");
+    run.case("meta/ct_overload_call_arg_error_once.cy");
+    run.case("meta/ct_overload_call_arg_mismatch_error.cy");
     run.case("meta/ct_ex_borrow_method.cy");
     run.case("meta/ct_scope_temp_recv.cy");
     run.case("meta/ct_ex_borrow_const_error.cy");

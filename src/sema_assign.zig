@@ -367,12 +367,6 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
         }
     }
 
-    if (rec.type.kind() == .struct_t) {
-        // A struct case of a `cunion` (`u.p.y = 9`) is a `.case` expression.
-        if (rec.resType == .value_field and rec.ir.code == .field) {
-            rec.ir.cast(.field).member_cont = true;
-        }
-    }
     const loc = try c.ir.newExpr(.field, field_s.type, access_right_n, .{
         .idx = @intCast(field_s.idx),
         .rec = rec.ir,

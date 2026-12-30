@@ -2140,11 +2140,8 @@ pub fn semaPropagateError(c: *cy.Chunk, err: sema.ExprResult, node: *ast.Node) !
             .id = @intCast(err_local.inner.local.id),
             .right = open_err.ir,
         });
-        if (try_ctx.track_moves) {
-            try semaTryExit(c, try_ctx.body_block, node);
-        } else {
-            try semaBreakTo(c, try_ctx.body_block, node);
-        }
+        // A failing `!` notes the outer locals that the body moved on the way.
+        try semaTryExit(c, try_ctx.body_block, node);
     } else if (proc.func != null) {
         if (noteInferRetExit(c, .bang)) return;
         const ret_t = proc.getReturnType(c.sema);
@@ -2276,7 +2273,7 @@ fn sema_scope_stmt(c: *cy.Chunk, stmt: *ast.ScopeStmt) !void {
                 const ret_t = proc.getReturnType(c.sema);
                 break :b if (cy.sema_err.procErrType(ret_t) != null) ret_t else null;
             };
-            proc.try_ctx = .{ .body_block = @intCast(body_block), .err_local = err_local.id, .track_moves = true, .check_ret = check_ret };
+            proc.try_ctx = .{ .body_block = @intCast(body_block), .err_local = err_local.id, .check_ret = check_ret };
             {
                 try c.scope_blocks.append(c.alloc, .{
                     .local = scope_local.id,
@@ -2704,7 +2701,7 @@ fn sema_try_stmt(c: *cy.Chunk, stmt: *ast.TryStmt) !void {
         const exits_start = c.try_exits.items.len;
         const exit_moves_start = c.try_moves.items.len;
         const prev_ctx = proc.try_ctx;
-        proc.try_ctx = .{ .body_block = @intCast(body_block), .err_local = err_local.id, .track_moves = true };
+        proc.try_ctx = .{ .body_block = @intCast(body_block), .err_local = err_local.id };
         // The outer locals that the body moved on the way to its end, and the slot before its `break`.
         var end_moves: std.ArrayListUnmanaged(sema.LocalId) = .empty;
         defer end_moves.deinit(c.alloc);

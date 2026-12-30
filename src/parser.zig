@@ -1550,36 +1550,6 @@ pub const Parser = struct {
         }
     }
 
-    // Allows `switch`.
-    fn parseOptTypeSpec2(self: *Parser) anyerror!?*ast.Node {
-        const token = self.peek();
-        switch (token.tag()) {
-            // `@extern fn()`
-            .at,
-            .left_paren,
-            .space_left_bracket,
-            .left_bracket,
-            .star,
-            .question,
-            .ampersand,
-            .bang,
-            .caret,
-            .pound,
-            .void_k,
-            .type_k,
-            .error_k,
-            .percent,
-            .switch_k,
-            .fnsym_k,
-            .ident => {
-                return try self.parseTermExpr(.{ .first_expr = true });
-            },
-            else => {
-                return null;
-            },
-        }
-    }
-
     fn parseTypeConstDecl(self: *Parser, start: TokenId, name: *ast.Node, config: TypeDeclConfig) !*ast.TypeConstDecl {
         // Assumes `const`.
         self.advance();

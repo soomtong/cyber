@@ -33,7 +33,7 @@ const F = k(if (true) 'a' else 'b')
 const G = t(int)
 const H = t(3)
 const I = h(n())
--- An argument with a call is not evaluated by the check: the call runs as often as without it.
+-- A call in an argument runs once: the check and the candidates do not run it again (N-274).
 fn bump(n &&int) -> int:
     n.* += 1
     return n.*

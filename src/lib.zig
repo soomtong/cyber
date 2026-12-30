@@ -275,10 +275,6 @@ export fn cl_vm_freeb(vm: *cy.VM, bytes: C.Bytes) void {
     vm.alloc.free(C.from_bytes(bytes));
 }
 
-export fn cl_vm_freez(vm: *cy.VM, str: [*:0]const u8) void {
-    vm.alloc.free(std.mem.sliceTo(str, 0));
-}
-
 export fn clDefaultEvalConfig() C.EvalConfig {
     return .{
         .single_run = false,

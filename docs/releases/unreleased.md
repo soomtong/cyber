@@ -7,5 +7,5 @@
 
 ## 설치
 
-- Windows 설치 프로그램 `cyber-windows-x64-setup.exe`를 릴리스에 더한다. `C:\Program Files\cyber`에 설치하고 시스템 PATH에
+- Windows 설치 프로그램 `cyber-windows-x64-setup.exe`를 릴리스에 더한다. `C:\Program Files\cyberscript`에 설치하고 시스템 PATH에
   더한다(`docs/decisions/project_windows_installer.md`).

@@ -1,4 +1,4 @@
-; Windows installer (Inno Setup 6): puts cyber.exe in "Program Files\cyber" and adds that folder to the system PATH.
+; Windows installer (Inno Setup 6): puts cyber.exe in "Program Files\cyberscript" and adds that folder to the system PATH.
 ;
 ;   zig build cli -Doptimize=ReleaseSafe -Dtarget=x86_64-windows-gnu -Dcpu=baseline
 ;   ISCC /DAppVersion=x.y.z packaging\windows\cyber.iss
@@ -29,7 +29,7 @@ AppName=Cyber
 AppVersion={#AppVersion}
 AppPublisher=soomtong
 AppPublisherURL=https://github.com/soomtong/cyber
-DefaultDirName={autopf}\cyber
+DefaultDirName={autopf}\cyberscript
 ; No choice of folder: it goes on the system PATH, so it must be one that only administrators can write and that
 ; uninstall can take off the PATH again.
 DisableDirPage=yes

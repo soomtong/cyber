@@ -18,7 +18,7 @@
 - [tree_sitter](project_tree_sitter.md) — tree-sitter 문법 (`exts/tree-sitter`)
 - [test_leak_checks](project_test_leak_checks.md) — 메모리 누수는 테스트 실패다
 - [local_vm_test](project_local_vm_test.md) — VMPal 골든 VM의 복제본에서 Linux · Windows의 CI 단계를 로컬로 돌린다(메인 PC만, 원격 CI는 그대로)
-- [windows_installer](project_windows_installer.md) — Windows 설치 프로그램(Inno Setup): `Program Files\cyber`와 시스템 PATH
+- [windows_installer](project_windows_installer.md) — Windows 설치 프로그램(Inno Setup): `Program Files\cyberscript`와 시스템 PATH
 - [test_alloc_stack_traces](project_test_alloc_stack_traces.md) — 테스트 할당자는 할당 위치 스택을 잡지 않는다(`CYBER_TEST_STACK_FRAMES`로 켬): verify 53분 → 9분, CI Debug job 영향
 - [general_purpose](project_general_purpose.md) [검토] — 정적 타입 스크립트에서 범용 언어로: 의존성 관리 · 툴체인 명령 · 컴파일 캐시 · 1.0 약속
 

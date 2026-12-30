@@ -825,6 +825,10 @@ pub fn evalCompare(c: *cy.Chunk, type_: *cy.Type, a: Value, b: Value, node: *ast
             const b_t = b.asPtr(*cy.Type);
             return a_t == b_t;
         },
+        // The payload of a `?str` (N-283).
+        bt.Str => {
+            return std.mem.eql(u8, ctStrBytes(TypeValue.init(type_, a)), ctStrBytes(TypeValue.init(type_, b)));
+        },
         bt.EvalInt,
         bt.R64,
         bt.I64 => {
@@ -857,6 +861,16 @@ pub fn evalCompare(c: *cy.Chunk, type_: *cy.Type, a: Value, b: Value, node: *ast
                 // A distinct raw type: `symbol`, `error`.
                 .raw => {
                     return a.as_raw_lit(type_.cast(.raw).bits) == b.as_raw_lit(type_.cast(.raw).bits);
+                },
+                // `p.z == none`, `p.z == 5` (N-283): equal when both are `none`, or both hold equal payloads.
+                .option => {
+                    const option_t = type_.cast(.option);
+                    const a_v = try c.heap.unwrap_option_or(option_t, a);
+                    defer if (a_v) |val| c.heap.destructValue2(option_t.child_t, val);
+                    const b_v = try c.heap.unwrap_option_or(option_t, b);
+                    defer if (b_v) |val| c.heap.destructValue2(option_t.child_t, val);
+                    if (a_v == null or b_v == null) return a_v == null and b_v == null;
+                    return evalCompare(c, option_t.child_t, a_v.?, b_v.?, node);
                 },
                 else => {
                     const name = try c.sema.allocTypeName(type_);
@@ -2411,9 +2425,11 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
             const lit = node.cast(.special_string_lit);
             _ = lit;
         },
+        // A number literal takes the width of the payload of a `?T` target, as at runtime: `P{z: 5}` for a `z ?i32`
+        // field (N-283). A `!T` target is unwrapped too, but a compile-time value is not wrapped in a result yet.
         .floatLit => {
             const literal = node.cast(.floatLit).value.slice();
-            if (opt_target) |target_t| {
+            if (sema_expr.unaryOperandTarget(opt_target)) |target_t| {
                 if (target_t.id() == bt.F32) {
                     const val = try std.fmt.parseFloat(f32, literal);
                     return Expr.initValue(.{
@@ -2481,7 +2497,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
         },
         .hexLit => {
             const literal = node.cast(.hexLit).asHex();
-            if (opt_target) |target_t| {
+            if (sema_expr.unaryOperandTarget(opt_target)) |target_t| {
                 if (try evalUnsignedLiteral(c, literal, target_t, 16, node)) |res| {
                     return res;
                 }
@@ -2494,7 +2510,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
         },
         .octLit => {
             const literal = node.cast(.octLit).asOct();
-            if (opt_target) |target_t| {
+            if (sema_expr.unaryOperandTarget(opt_target)) |target_t| {
                 if (try evalUnsignedLiteral(c, literal, target_t, 8, node)) |res| {
                     return res;
                 }
@@ -2507,7 +2523,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
         },
         .dec_u => {
             const literal = node.cast(.dec_u).asDecU();
-            if (opt_target) |target_t| {
+            if (sema_expr.unaryOperandTarget(opt_target)) |target_t| {
                 if (try evalUnsignedLiteral(c, literal, target_t, 10, node)) |res| {
                     return res;
                 }
@@ -2520,7 +2536,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
         },
         .decLit => {
             const literal = node.cast(.decLit).value.slice();
-            if (opt_target) |target_t| {
+            if (sema_expr.unaryOperandTarget(opt_target)) |target_t| {
                 if (try evalSignedLiteral(c, literal, target_t, 10, node)) |res| {
                     return res;
                 }
@@ -2967,7 +2983,7 @@ fn eval_un_expr(c: *cy.Chunk, opt_target: ?*cy.Type, unary: *ast.Unary) !Expr {
                 const literal = unary.child.cast(.decLit).value.slice();
                 @memcpy(buf[1..1+literal.len], literal);
                 const neg_literal = buf[0..literal.len+1];
-                if (opt_target) |target_t| {
+                if (sema_expr.unaryOperandTarget(opt_target)) |target_t| {
                     if (try evalSignedLiteral(c, neg_literal, target_t, 10, node)) |res| {
                         return res;
                     }

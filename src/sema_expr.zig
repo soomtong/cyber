@@ -1216,7 +1216,9 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
         .falseLit => return c.semaFalse(node),
         .floatLit => {
             const literal = node.cast(.floatLit).value.slice();
-            if (cstr.target_t) |target_t| {
+            // A `?f32` or `!f32` target reads the literal as an `f32` that is wrapped after, like an integer literal
+            // (N-283).
+            if (unaryOperandTarget(cstr.target_t)) |target_t| {
                 if (target_t.id() == bt.F32) {
                     const val = try sema_lit.semaParseFloat(c, f32, literal, node);
                     return c.semaConst32(@bitCast(val), c.sema.f32_t, node);

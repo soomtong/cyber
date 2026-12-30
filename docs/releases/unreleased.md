@@ -152,6 +152,10 @@
   'Cannot find the symbol `Two` in `P`.'였다. 별칭이 모듈 맨 위에 선언되어 있었다. 깨지는 변경: 이제 그 타입의 멤버라
   같은 이름의 멤버(`type P::Two = int`, `fn P::Two()`, enum case)와 겹치면 오류이고, 부모 타입보다 앞에 선언하면
   매개변수 없는 별칭처럼 'Undeclared symbol `P`.'다. 별칭의 대상에서 `Self`는 그 타입이다.
+- 컴파일 시간에 `?T` 필드 · 지역의 수 리터럴이 `T`가 `int`일 때만 맞던 것을 고쳤다(N-283). `type P: z ?i32`의
+  `P{z: 5}`를 컴파일 시간에 만들면 'Expected type `?i32`, found `int`.'였다. 컴파일 시간 `?T` 비교(`p.z == none`,
+  `p.z == 5`, `p.s == 'ab'`)도 'Unsupported ?int.' 대신 런타임처럼 된다. 런타임에서도 `var g ?f32 = 1.5`가 실패하던
+  것을 고쳤다. 그래서 `fn j(a ?f32)` · `fn j(a ?float)`의 `j(1.5)`는 이제 `?f32`를 고른다(정수의 `?i32`처럼).
 - 컴파일 시간에 `i16` · `r16` 값을 담은 struct · 배열(`Box[i16]{a: 1}`, `const V = [_]i16{1, -2}`)을 만들면 컴파일러가
   'panic: Unsupported: Int .int'로 죽던 것을 고쳤다(N-281). `error` · `symbol` 필드도 같은 panic이었다. `meta.log`는
   `i16` · `r8` · `r16` · `r32` · `r64` 값을 타입 이름 대신 `print`처럼 찍고, `i8`의 음수를 바르게 찍는다.

@@ -1,13 +1,13 @@
-use nd
-print(nd.zeros(0).histogram(3).counts)
+use numeric
+print(numeric.zeros(0).histogram(3).counts)
 
 --cytest: panic
 --panic: A histogram needs at least one number.
 --
 --[trace]
---nd:1039:9 Nd.histogram:
+--numeric:1039:9 NdArray.histogram:
 --        panic('A histogram needs at least one number.')
 --        ^
 --@MainPath():2:7 main:
---print(nd.zeros(0).histogram(3).counts)
+--print(numeric.zeros(0).histogram(3).counts)
 --      ^

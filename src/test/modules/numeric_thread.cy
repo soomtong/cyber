@@ -1,11 +1,11 @@
-use nd
+use numeric
 use t 'test'
 
-fn total(m nd.Matrix) -> nd.Vector:
+fn total(m numeric.Matrix) -> numeric.Vector:
     return m.sum({axis: 0})
 
 -- An array and a view can be sent to a thread. The thread works on a copy.
-m := nd.matrix({{1, 2}, {3, 4}})
+m := numeric.matrix({{1, 2}, {3, 4}})
 fut := spawn total(m)
 t.eq('[4.0  6.0]', fut.await().text())
 part := spawn total(m[1.., ..])

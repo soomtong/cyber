@@ -115,10 +115,10 @@
   `notifier`에 주고 `news.changed(path)`로 알린다.
 - `coap`의 요청 payload가 1024바이트를 넘으면 블록으로 나눠 보내고(RFC 7959 Block1), 서버는 `max_payload`(1 MiB)까지 모은다.
 - 새 예제 `examples/sensor_gateway.cy`: CoAP 센서의 값을 관찰해 HTTP로 JSON을 낸다.
-- 새 표준 모듈 `nd`: 1 · 2차원 `float` 배열. `nd.vector`, `nd.matrix`, `nd.zeros` 등으로 만들고 `a + b`, `a * 2`, `m[.., 1] += 10`,
-  `m.mean({axis: 0})`처럼 배열 전체를 네이티브 코드로 계산한다. 범위 인덱스는 원본과 수를 나누는 뷰다.
+- 새 표준 모듈 `numeric`: 1 · 2차원 `float` 배열. `numeric.vector`, `numeric.matrix`, `numeric.zeros` 등으로 만들고 `a + b`,
+  `a * 2`, `m[.., 1] += 10`, `m.mean({axis: 0})`처럼 배열 전체를 네이티브 코드로 계산한다. 범위 인덱스는 원본과 수를 나누는 뷰다.
   비교는 마스크를 주고(`v[v > 1]`, `m.filter_rows(m[.., 0] > 1)`), `median` · `quantile` · `std`(표본) 등의 통계와 NaN으로 적은
-  결측(`drop_nan`, `skip_nan`)을 다룬다. `nd.from_rows(rows, {cols, blank})`가 CSV의 행을 행렬로 바꾸고, `sub_row(v)` 등이 행 ·
+  결측(`drop_nan`, `skip_nan`)을 다룬다. `numeric.from_rows(rows, {cols, blank})`가 CSV의 행을 행렬로 바꾸고, `sub_row(v)` 등이 행 ·
   열마다 벡터를 적용하며, `stack_rows` · `stack_cols` · `histogram`이 있다. 행렬곱은 `matmul`, 벡터의 곱은 `dot`이다(`docs/specs/2026-12-29-nd-array-design.md`).
 - `random.weighted(weights)`(무게에 비례해 고른 인덱스)와 `random.sample(xs, k)`(서로 다른 자리의 `k`개)를 더했다. `Rng`에도 있다.
 - 새 표준 모듈 `cbor`(RFC 8949): `cbor.encode(x)!`, `cbor.decode(T, data)!`, `cbor.parse(data)!`가 `json`과 같은 규칙으로

@@ -162,7 +162,7 @@ Homebrew `soomtong/tap/cyber`). 기록은
   `project_rc_pairs_across_calls.md` 끝 절). 다음 후보는 2단계 4번(평가 순서의 숨은 복사)과 5번(매개변수 borrow 추론,
   결정 문서 먼저)이다. 남은 쌍의 대부분이 5번에 걸려 있다. `&str`끼리 `==`가 아직 안 되는 틈도
   계획 문서에 적었다.
-- [ ] numpy 같은 배열 모듈 `nd`: 네 단계를 모두 구현했다(2026-12-30). 설계 · 결정 · 측정은
+- [ ] numpy 같은 배열 모듈 `numeric`: 네 단계를 모두 구현했다(2026-12-30). 설계 · 결정 · 측정은
   `docs/specs/2026-12-29-nd-array-design.md`. 단계마다 받은 리뷰도 반영했다. 다음 릴리스에 싣는다. 다른 PC의 버그 수정을 단계마다
   origin에서 받아 병합한다.
 - [ ] tars-agent: 능력 결과를 닫힌 error set으로 할지 정한다(그쪽 `docs/TODO.md` 60행).

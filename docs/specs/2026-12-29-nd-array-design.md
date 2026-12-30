@@ -1,4 +1,4 @@
-# `nd` 배열 모듈 설계
+# `numeric` 배열 모듈 설계
 
 작성일 2026-12-29. 상태: 7절을 사용자가 권고대로 확정했다(2026-12-29). 네 단계를 모두 구현했다(8 ~ 11절).
 
@@ -12,7 +12,7 @@ Arraymancer · Zig 비교), `project_index_multi.md`(여러 인덱스).
 - 용도는 데이터 처리 스크립트다. CSV를 읽어 열별 통계와 변환을 하는 일이 먼저이고, 행렬곱은 기본만 둔다.
 - 차원은 1 · 2차원이고, 나중에 N차원으로 넓힐 수 있게 rank를 타입에 둔다.
 - 커널은 순수 Zig로만 쓴다. 외부 BLAS는 쓰지 않는다.
-- 모듈 이름은 `nd`다.
+- 모듈 이름은 `numeric`이다. 처음에는 `nd`였고 타입은 `Nd`였다. 2026-12-30에 사용자가 바꿨다(아래 12절).
 
 1차 범위 밖: N차원, rank가 다른 암시적 broadcast, 정수 배열로 고르기(fancy 인덱스), `f32` · `int` 원소의 산술, 분해(LU ·
 QR · SVD), 이름 있는 열(데이터프레임), `.npy`, 커널 안의 스레드.
@@ -21,12 +21,12 @@ QR · SVD), 이름 있는 열(데이터프레임), `.npy`, 커널 안의 스레�
 
 ```cy
 use csv
-use nd
+use numeric
 
 rows := csv.parse(text)!
-m := nd.from_rows(rows[1..], {blank: nd.nan})!   -- 빈 칸은 NaN
+m := numeric.from_rows(rows[1..], {blank: numeric.nan})!   -- 빈 칸은 NaN
 km := m[.., 1]
-print(m.mean({axis: 0}))                         -- 열마다의 평균
+print(m.mean({axis: 0}))                                   -- 열마다의 평균
 print(km[km > 5.0].median())
 z := (km - km.mean()) / km.std()
 ```
@@ -37,22 +37,22 @@ Cyber만으로 쓴 프로토타입을 Debug CLI(`521a22ac`)로 돌렸다.
 
 | 가정 | 결과 |
 | --- | --- |
-| `Nd[T Any, const N int]`, `[N]int` 필드, `#[cond=N == 2]` 메서드, 반환 타입 `Nd[T, N - 1]` | 됨 |
-| `type Matrix = Nd[float, 2]` alias, `&nd.Nd[%T, 2]` 추론 | 됨 |
+| `NdArray[T Any, const N int]`, `[N]int` 필드, `#[cond=N == 2]` 메서드, 반환 타입 `NdArray[T, N - 1]` | 됨 |
+| `type Matrix = NdArray[float, 2]` alias, `&numeric.NdArray[%T, 2]` 추론 | 됨 |
 | `m[r, c]`, `m[.., 1]`, `m[1, 1..]`, `m[0, ..] = 9.0`, `m[0, 1] += 3.0`, `v[..2] = 7.0` | 됨 |
 | 뷰에 쓰면 원본이 바뀜(`c := m[.., 1]` 뒤 `c += 1.0`) | 됨 |
 | `{{1, 2}, {3, 4}}` 리터럴(`@init_sequence`, 정수 리터럴도 `float`로) | 됨 |
-| `v > 1.0`이 `Nd[bool, 1]`, `v[v > 1.0]` | 됨 |
-| `if m[.., 0] > 0.0:` | 컴파일 오류 'Expected type `bool`, found `Nd[bool, 1]`.' numpy의 실행 시간 오류보다 낫다 |
+| `v > 1.0`이 `NdArray[bool, 1]`, `v[v > 1.0]` | 됨 |
+| `if m[.., 0] > 0.0:` | 컴파일 오류 'Expected type `bool`, found `NdArray[bool, 1]`.' numpy의 실행 시간 오류보다 낫다 |
 | `spawn`으로 넘기기 | 됨(인자로 넘긴 `Matrix`의 합) |
-| rank가 틀린 `m[1]` | 컴파일 오류 '`Nd[float, 2]` takes 2 indexes in `[]`, found 1.' |
+| rank가 틀린 `m[1]` | 컴파일 오류 '`NdArray[float, 2]` takes 2 indexes in `[]`, found 1.' |
 
 설계를 바꾸는 사실:
 
-1. `*`의 오버로드가 `T`와 `&Self` 둘이면 `v * 2`가 'Cannot apply `*` to `Nd[float, 1]` and `int`.' 오류다. `int` 변수도
+1. `*`의 오버로드가 `T`와 `&Self` 둘이면 `v * 2`가 'Cannot apply `*` to `NdArray[float, 1]` and `int`.' 오류다. `int` 변수도
    같다. `int`를 받는 오버로드를 하나 더 두면 `v * 2` · `v * k` · `v * 2.5` · `v * v`가 모두 된다.
-2. 왼쪽 스칼라(`2 * v`)의 제네릭 함수는 배열을 값으로 받아야 한다(`` fn `*`(k float, a Nd[float, %N]) ``). `&Nd[float, %N]`은
-   'Expected the template `Borrow`, found `Nd`.' 오류다. 값으로 받아도 버퍼를 공유하므로 원소는 복사하지 않는다.
+2. 왼쪽 스칼라(`2 * v`)의 제네릭 함수는 배열을 값으로 받아야 한다(`` fn `*`(k float, a NdArray[float, %N]) ``). `&NdArray[float, %N]`은
+   'Expected the template `Borrow`, found `NdArray`.' 오류다. 값으로 받아도 버퍼를 공유하므로 원소는 복사하지 않는다.
 3. 뷰를 slice를 잘라(`data[start..]`) 만들면 빈 배열이나 끝에서 시작하는 뷰(`m[2.., 1]`)가 범위 밖 panic을 낸다. 그래서
    `offset`을 필드로 둔다.
 4. `Range` 값은 `for`로 순회할 수 없다. 모듈 안에서는 `w.start..w.end`로 쓴다.
@@ -72,22 +72,22 @@ numpy가 없어 견주지 못했다. 비교는 1단계 끝에서 한다.
 ## 3. 타입
 
 ```cy
-type Nd[T Any, const N int]:
+type NdArray[T Any, const N int]:
     with Display
     -data    []T
     -offset  int
     -dims    [N]int
     -steps   [N]int      -- 원소 단위
 
-type Vector = Nd[float, 1]
-type Matrix = Nd[float, 2]
+type Vector = NdArray[float, 1]
+type Matrix = NdArray[float, 2]
 ```
 
 - 필드는 감춘다. 모양과 stride가 어긋나면 커널이 범위 밖을 읽기 때문이다. 읽기는 `shape()` · `rows()` · `cols()` · `len()`로
   한다.
 - 커널은 스스로도 `offset + Σ (dims - 1) * strides`가 버퍼 안인지 호출마다 한 번 검사한다. 메모리 안전을 Cyber 쪽 코드의
   정확성에만 맡기지 않는다.
-- `N`은 1과 2만 받는다. 다른 값은 컴파일 오류로 막는다. 지금은 `Nd[float, 3]`이 메서드 없이 만들어진다.
+- `N`은 1과 2만 받는다. 다른 값은 컴파일 오류로 막는다. 지금은 `NdArray[float, 3]`이 메서드 없이 만들어진다.
 - 원소는 산술에 `float`, 마스크에 `bool`이다. 다른 `T`도 컴파일 오류로 막고, `int`와 `f32`는 다음에 연다.
 - 새로 만든 배열은 행 순서(C order)로 이어진다. 이어진 배열은 SIMD 경로로, 아니면 안쪽 축을 도는 stride 경로로 간다.
 
@@ -110,13 +110,13 @@ numpy처럼 인덱스는 버퍼를 나누는 뷰다. `[]T`의 복사가 버퍼�
 
 | 묶음 | 이름 |
 | --- | --- |
-| 만들기 | `nd.vector(xs)` · `nd.matrix(rows)` · 중첩 리터럴, `zeros` · `ones` · `full`, `range(0..n)`, `linspace(a, b, n)`, `identity(n)` |
-| 표에서 | `nd.from_rows(rows [][]str, opts)` -> `nd.Error!Matrix`, 실패한 행 · 열은 `Diag`에 |
+| 만들기 | `numeric.vector(xs)` · `numeric.matrix(rows)` · 중첩 리터럴, `zeros` · `ones` · `full`, `range(0..n)`, `linspace(a, b, n)`, `identity(n)` |
+| 표에서 | `numeric.from_rows(rows [][]str, opts)` -> `numeric.Error!Matrix`, 실패한 행 · 열은 `Diag`에 |
 | 모양 | `shape` · `rows` · `cols` · `len` · `t` · `row` · `col` · `reshape` · `copy` · `to_slice` |
-| 합치기 | `nd.stack_rows` · `stack_cols` |
+| 합치기 | `numeric.stack_rows` · `stack_cols` |
 | 산술 | `+ - * / **`와 `-a`, 스칼라 양쪽, `+= -= *= /=` |
 | 비교 | `< <= > >= == !=` -> 마스크. 마스크의 `any` · `all` · `count` · `negate` · `both` · `either` |
-| 고르기 | `v[mask]`, `m.filter_rows(mask)`, `nd.where(mask, a, b)` |
+| 고르기 | `v[mask]`, `m.filter_rows(mask)`, `numeric.where(mask, a, b)` |
 | 함수 | `sqrt` · `exp` · `ln` · `abs` · `round` · `clip`(메서드), 그 밖은 `map(f)` |
 | 축약 | `sum` · `mean` · `min` · `max` · `variance` · `std` · `argmin` · `argmax` · `cumsum` |
 | 순서 | `median` · `quantile(p)` · `sorted` · `argsort` · `histogram(bins)` |
@@ -139,13 +139,13 @@ numpy처럼 인덱스는 버퍼를 나누는 뷰다. `[]T`의 복사가 버퍼�
 - `==`는 마스크다. 전체 비교는 `a.equal(b)`, 오차를 둔 비교는 `a.close_to(b)`다.
 - 원소별 `*`와 행렬곱을 헷갈리지 않게 행렬곱은 `matmul`로만 쓴다.
 - 출력은 열을 맞추고 유효 숫자 6자리, 행이나 열이 많으면 가운데를 `...`로 줄인다.
-- 난수로 채우기와 가중치 선택 · 비복원 추출은 `random`에 둔다. `random`이 `nd`를 끌어오면 시작이 느려지므로 `[]float`를
-  돌려주고 `nd.array`로 감싼다.
+- 난수로 채우기와 가중치 선택 · 비복원 추출은 `random`에 둔다. `random`이 `numeric`을 끌어오면 시작이 느려지므로 `[]float`를
+  돌려주고 `numeric.array`로 감싼다.
 
 ## 6. 구현
 
-- `src/std/nd.cy`: 타입, 인덱스, 모양 검사, 오류 문구. 바인딩은 `#[bind] -fn`과 `[&]float` span을 쓴다.
-- `src/std/nd.zig`: 커널. 연산을 enum으로 받는 함수 몇 개(`binary_` · `scalar_` · `unary_` · `compare_` · `reduce_` ·
+- `src/std/numeric.cy`: 타입, 인덱스, 모양 검사, 오류 문구. 바인딩은 `#[bind] -fn`과 `[&]float` span을 쓴다.
+- `src/std/numeric.zig`: 커널. 연산을 enum으로 받는 함수 몇 개(`binary_` · `scalar_` · `unary_` · `compare_` · `reduce_` ·
   `matmul_`)로 묶어 바인딩과 바이너리 크기를 줄인다.
 - 결과 버퍼는 Cyber 쪽이 `[]float`로 잡는다. 그래서 메모리 한도(`MemAccount`)가 그대로 걸린다.
 - 원소 수에 비례하는 커널은 중단 요청과 fuel을 보지 않는다(1단계에서 정함). 스크립트가 잡은 메모리만큼만 돌고, 100만 개가 1
@@ -156,10 +156,10 @@ numpy처럼 인덱스는 버퍼를 나누는 뷰다. `[]T`의 복사가 버퍼�
 
 | 단계 | 내용 | 끝난 기준 |
 | --- | --- | --- |
-| 1 | 타입, 만들기, 인덱스 · 뷰, 산술, 출력, `sum` · `mean` | 100만 개 덧셈이 Cyber 루프의 1/10 이하, `use nd` 시작 비용을 재서 기록 |
+| 1 | 타입, 만들기, 인덱스 · 뷰, 산술, 출력, `sum` · `mean` | 100만 개 덧셈이 Cyber 루프의 1/10 이하, `use numeric` 시작 비용을 재서 기록 |
 | 2 | 비교 · 마스크, 고르기, 나머지 축약, 순서 통계, 결측 | 축약과 순서 통계가 numpy와 차분 시험에서 일치(끝자리 오차 허용) |
-| 3 | `from_rows`, 행 · 열 broadcast, `histogram`, `random` 추가분 | `examples/col_stats.cy`의 계산을 `nd`로 옮긴 예제가 같은 출력을 냄 |
-| 4 | `dot` · `matmul`(블록), 비교 벤치, `docs/std/nd.md`, 에이전트 안내, tars-agent · cyber.nvim 반영 | `task verify` 통과 |
+| 3 | `from_rows`, 행 · 열 broadcast, `histogram`, `random` 추가분 | `examples/col_stats.cy`의 계산을 `numeric`으로 옮긴 예제가 같은 출력을 냄 |
+| 4 | `dot` · `matmul`(블록), 비교 벤치, `docs/std/numeric.md`, 에이전트 안내, tars-agent · cyber.nvim 반영 | `task verify` 통과 |
 
 등록할 자리(`cbor` 기준): `src/compiler.zig`, `src/cli.zig`, `src/capi.zig`, `src/behavior_test.zig`, `src/doc_cli.zig`,
 `docs/gen-docs.cy`, `docs/gen-api-json.cy`, `docs/agent-guide.md`의 "Modules".
@@ -175,10 +175,10 @@ numpy처럼 인덱스는 버퍼를 나누는 뷰다. `[]T`의 복사가 버퍼�
 
 ## 8. 1단계 기록 (2026-12-29)
 
-`src/std/nd.cy` · `nd.zig`. 설계와 달라진 것:
+`src/std/numeric.cy` · `numeric.zig`. 설계와 달라진 것:
 
-- 만들기 함수를 `nd.vector`와 `nd.matrix` 둘로 나눴다. `nd.array`를 `[&]float`와 `[&][]float`로 오버로드하면 `{{1, 2}, {3, 4}}`가
-  'Cannot make a value of type `float` from this initializer.' 오류다.
+- 만들기 함수를 `numeric.vector`와 `numeric.matrix` 둘로 나눴다. `numeric.array`를 `[&]float`와 `[&][]float`로 오버로드하면
+  `{{1, 2}, {3, 4}}`가 'Cannot make a value of type `float` from this initializer.' 오류다.
 - `@set_index`와 `+=`의 배열 인자는 값으로 받는다. `&Self`면 'Expected argument `&V`, found `V`'다. 뷰의 복사라 원소는 복사하지
   않는다.
 - 겹치는 입력은 메모리 범위로 보수적으로 판단한다(`overlaps_`). 한 행렬의 두 열도 겹친 것으로 보고 입력을 복사한다.
@@ -196,7 +196,7 @@ numpy처럼 인덱스는 버퍼를 나누는 뷰다. `[]T`의 복사가 버퍼�
 | `m.t() + m` | 1.29 ms |
 
 `a + b`는 처음에 3.27 ms였고 그 가운데 3.1 ms가 결과 버퍼를 0으로 채우는 시간이었다. core의 `[]T(n, v)`를 네이티브로 채우게 해서
-줄였다. 시작 비용은 `print(1)` 6.1 ms에 견줘 `nd.zeros(2, 3)`가 6.8 ms, 산술 · 축 평균 · 출력을 함께 쓰면 8.3 ms다.
+줄였다. 시작 비용은 `print(1)` 6.1 ms에 견줘 `numeric.zeros(2, 3)`가 6.8 ms, 산술 · 축 평균 · 출력을 함께 쓰면 8.3 ms다.
 
 아직 못 한 것: numpy와의 속도 비교(이 기기에 numpy가 없다). 배열끼리의 `==`는 2단계에서 마스크가 된다.
 
@@ -220,7 +220,7 @@ numpy 2.6.0과의 차분 시험: 무작위 배열 240개(NaN · 같은 값 · �
 
 측정(원소 100만 개, 5회 중 최소, 할당 포함, ms):
 
-| 일 | `nd` | numpy |
+| 일 | `numeric` | numpy |
 | --- | --- | --- |
 | `a + b` · `a += b` | 0.62 · 0.25 | 0.36 · 0.26 |
 | `a * 2 + 1` | 1.05 | 0.33 |
@@ -245,9 +245,9 @@ numpy 2.6.0과의 차분 시험: 무작위 배열 240개(NaN · 같은 값 · �
   0.5씩 넓힌다(numpy와 같음).
 - `random.weighted(weights)`와 `random.sample(xs, k)`. `sample`은 목록을 복사해 앞의 `k`개만 섞는다. `weighted`는 부를
   때마다 합을 구한다(무게 1,000개에 16 us).
-- `examples/col_stats.cy`의 계산을 `nd`로 옮겼다. 이전 판과 100가지 입력에서 비교해 99건이 같고, 1건은 열째 자리의 반올림이 다르다.
+- `examples/col_stats.cy`의 계산을 `numeric`으로 옮겼다. 이전 판과 100가지 입력에서 비교해 99건이 같고, 1건은 열째 자리의 반올림이 다르다.
   두 수의 평균이 이제 중앙값과 같게 나온다. 옛 계산은 `-3e20`과 `4`가
-  섞인 열에서 마지막 구간의 끝을 0으로 냈고, `nd`는 최댓값 4를 낸다. 도메인 판 `examples/data/col_stats.cy`도 함께 옮겼다.
+  섞인 열에서 마지막 구간의 끝을 0으로 냈고, `numeric`은 최댓값 4를 낸다. 도메인 판 `examples/data/col_stats.cy`도 함께 옮겼다.
 - numpy와의 차분 시험(`histogram`, 행 · 열 산술) 300건이 모두 같다. `from_rows`는 20만 행 × 3열에 75 ms, `histogram`은 100만 개에
   4.8 ms다.
 
@@ -268,8 +268,21 @@ numpy 2.6.0과의 차분 시험: 무작위 배열 240개(NaN · 같은 값 · �
 | 200 | 0.76 | 0.08 | 1.40 | 0.008 | 0.005 |
 | 1000 | 99 | 5.5 | | 0.19 | 0.49 |
 
-tars-agent의 세션 모듈은 허용 목록이라 `nd`를 열지는 거기서 정한다(후보로 적음). cyber.nvim은 문법이 그대로라 고칠 것이 없다.
+tars-agent의 세션 모듈은 허용 목록이라 `numeric`을 열지는 거기서 정한다(후보로 적음). cyber.nvim은 문법이 그대로라 고칠 것이 없다.
 
 4단계 리뷰(2026-12-30)는 메모리 안전과 계산에서 결함을 찾지 못했다. 중단 시험이 커널의 검사 없이도 통과하던 것을 시간으로 가르게
-고쳤고, fuel을 세게 했다. 남겨 둔 것: wasm32에서 길이 0과 2^32 이상의 차원을 함께 가진 배열(`nd.zeros(0, 1 << 40)`)의 계산은
+고쳤고, fuel을 세게 했다. 남겨 둔 것: wasm32에서 길이 0과 2^32 이상의 차원을 함께 가진 배열(`numeric.zeros(0, 1 << 40)`)의 계산은
 'Invalid argument.' panic이다.
+
+## 12. 이름을 `nd`에서 `numeric`으로 (2026-12-30)
+
+사용자의 지적: `nd`는 너무 줄인 이름이라, 이 분야를 모르는 사람과 초급자는 뜻을 짐작할 수 없다. 릴리스 전이라 옛 이름은 남기지
+않고 바꿨다. 이 문서의 코드와 본문도 새 이름으로 고쳤고, 파일 이름과 앞선 조사 문서는 그대로 뒀다.
+
+- 모듈은 `numeric`이다. 줄이지 않은 낱말이고 벡터, 행렬, 통계에 모두 맞는다. numpy의 전신인 Python 패키지가 Numeric이었다.
+- 배열 타입은 `Nd[T, N]`에서 `NdArray[T, N]`으로 바꿨다. 보통 쓰는 이름 `Vector` · `Matrix` · `Mask`는 그대로다.
+- `math`와 헷갈릴 수 있어 문서 첫머리에 `math`는 수 하나, `numeric`은 여러 수라고 적었다.
+
+택하지 않은 이름: `array`(core의 `Array`와 겹친다), `matrix`(`matrix.matrix(rows)`처럼 겹치고 1차원 통계에 맞지 않는다),
+`table`(열 이름이 있는 표를 기대하게 한다), `grid`(화면 격자로 읽힌다), `tensor`(더 어렵다), `dimension`(배열이 아니라 배열의
+속성을 가리킨다).

@@ -1,6 +1,6 @@
-//! Kernels of the `nd` module. An array comes as its buffer and a layout: the offset of the first element and the
+//! Kernels of the `numeric` module. An array comes as its buffer and a layout: the offset of the first element and the
 //! steps between rows and between columns, in elements. A vector is one row. Every kernel checks that the layout stays
-//! inside the buffer before it touches an element, so a mistake in `nd.cy` cannot read or write outside of it.
+//! inside the buffer before it touches an element, so a mistake in `numeric.cy` cannot read or write outside of it.
 //!
 //! The kernels take time in proportion to the elements that the script allocated, so they do not look at the interrupt
 //! request of the VM. `matmul` can take much longer than that. It looks, and counts fuel.
@@ -9,7 +9,7 @@ const std = @import("std");
 const cy = @import("../cyber.zig");
 const C = @import("../capi.zig");
 
-pub const Src = @embedFile("nd.cy");
+pub const Src = @embedFile("numeric.cy");
 
 pub fn bind(_: *C.VM, mod: *C.Sym) callconv(.c) C.Bytes {
     cy.core.markBuiltinModule(mod);
@@ -20,7 +20,7 @@ pub fn bind(_: *C.VM, mod: *C.Sym) callconv(.c) C.Bytes {
 }
 
 comptime {
-    @export(&bind, .{ .name = "cl_mod_bind_nd", .linkage = .strong });
+    @export(&bind, .{ .name = "cl_mod_bind_numeric", .linkage = .strong });
 }
 
 const zErrFunc = cy.core.zErrFunc;
@@ -100,7 +100,7 @@ fn index(n: i64) !usize {
     return std.math.cast(usize, n) orelse error.InvalidArgument;
 }
 
-/// The operations in the order of `Op` in `nd.cy`.
+/// The operations in the order of `Op` in `numeric.cy`.
 const Op = enum(i64) { add, sub, mul, div, pow, second };
 
 fn opOf(n: i64) !Op {
@@ -350,7 +350,7 @@ const Lines = struct {
     }
 };
 
-/// The operations of `reduce_` in the order of `Reduce` in `nd.cy`.
+/// The operations of `reduce_` in the order of `Reduce` in `numeric.cy`.
 const Reduce = enum(i64) { sum, mean, variance, min, max };
 
 /// The number of elements that a reduction takes.
@@ -549,7 +549,7 @@ fn dotLine(p: [*]const f64, p_step: usize, q: [*]const f64, q_step: usize, n: us
 }
 
 /// The blocks of `matmul`: `TileRows` x `Lanes` numbers of the result stay in registers, and the parts of `a` and `b`
-/// that they need are copied side by side to stay in the cache. `nd.cy` has the same values for the size of `tmp`.
+/// that they need are copied side by side to stay in the cache. `numeric.cy` has the same values for the size of `tmp`.
 const TileRows = 4;
 const BlockInner = 256;
 const BlockRows = 96;
@@ -799,7 +799,7 @@ fn quantile(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// The comparisons in the order of `Cmp` in `nd.cy`.
+/// The comparisons in the order of `Cmp` in `numeric.cy`.
 const Cmp = enum(i64) { lt, le, gt, ge, eq, ne };
 
 inline fn holds(comptime op: Cmp, a: anytype, b: @TypeOf(a)) if (@TypeOf(a) == V) @Vector(Lanes, bool) else bool {
@@ -856,7 +856,7 @@ fn compareScalar(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// The operations of two masks in the order of `Logic` in `nd.cy`. `second` gives the right operand, for copies.
+/// The operations of two masks in the order of `Logic` in `numeric.cy`. `second` gives the right operand, for copies.
 const Logic = enum(i64) { both, either, same, differ, second };
 
 /// `fn logic_(op int, rows int, cols int, a mask..., b mask..., out mask...)`
@@ -949,7 +949,7 @@ fn where(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-/// The functions of one number in the order of `Unary` in `nd.cy`.
+/// The functions of one number in the order of `Unary` in `numeric.cy`.
 const Unary = enum(i64) { sqrt, exp, ln, abs, round, floor, ceil };
 
 /// `fn unary_(op int, rows int, cols int, a..., out...)`

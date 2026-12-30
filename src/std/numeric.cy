@@ -1,14 +1,14 @@
 use math
 
 --| Arrays of numbers in one or two dimensions. A whole array is added, scaled or summed at once in native code, which
---| is many times faster than a loop over a `[]float`.
+--| is many times faster than a loop over a `[]float`. `math` is for one number, `numeric` for many at once.
 --| - `Vector` has one dimension and `Matrix` has rows and columns.
 --| - An index with a range gives a view: it shares the numbers, so writing to it changes the original.
 --|
 --| ```cy
---| use nd
+--| use numeric
 --|
---| m := nd.matrix({{1, 2, 3}, {4, 5, 6}})
+--| m := numeric.matrix({{1, 2, 3}, {4, 5, 6}})
 --| print(m[1, 2])                     --> 6.0
 --| print(m[.., 0] * 10)               --> [10.0  40.0]
 --| print(m.mean({axis: 0}))           --> [2.5  3.5  4.5]
@@ -17,7 +17,7 @@ use math
 
 --| An array of `N` dimensions, 1 or 2. Make one with `vector`, `matrix`, `zeros` and the like. `b := a` shares the
 --| numbers, as with a slice, and `a.copy()` has its own.
-type Nd[T Any, const N int]:
+type NdArray[T Any, const N int]:
     with Display
     -data   []T
 
@@ -29,13 +29,13 @@ type Nd[T Any, const N int]:
     -steps  [N]int
 
 --| An array of one dimension.
-type Vector = Nd[float, 1]
+type Vector = NdArray[float, 1]
 
 --| An array of rows and columns.
-type Matrix = Nd[float, 2]
+type Matrix = NdArray[float, 2]
 
 --| The answers of a comparison, such as `v > 1`: a `bool` for each number of a vector.
-type Mask = Nd[bool, 1]
+type Mask = NdArray[bool, 1]
 
 --| The dimension that a `sum`, a `median` and the like take away.
 type AxisOptions:
@@ -91,7 +91,7 @@ type Histogram:
     --| including, `edges[i + 1]`. The last bin has its upper limit too.
     edges  Vector
 
--- The operations of the kernels, in the order of `Op` in `nd.zig`. `Second` gives the right operand, for copies.
+-- The operations of the kernels, in the order of `Op` in `numeric.zig`. `Second` gives the right operand, for copies.
 const Add = 0
 const Sub = 1
 const Mul = 2
@@ -99,7 +99,7 @@ const Div = 3
 const Pow = 4
 const Second = 5
 
--- In the order of `Reduce`, `Cmp`, `Logic` and `Unary` in `nd.zig`.
+-- In the order of `Reduce`, `Cmp`, `Logic` and `Unary` in `numeric.zig`.
 const ReduceSum = 0
 const ReduceMean = 1
 const ReduceVar = 2
@@ -127,7 +127,7 @@ const Round = 4
 const Floor = 5
 const Ceil = 6
 
--- The blocks of `matmul_`, as in `nd.zig`.
+-- The blocks of `matmul_`, as in `numeric.zig`.
 const TileRows = 4
 const TileCols = 8
 const BlockInner = 256
@@ -182,20 +182,20 @@ const BlockCols = 512
         panic('An array of the shape [%{rows}, %{cols}] is too large.')
     return rows * cols
 
--fn wrap(data []%T) -> Nd[T, 1]:
+-fn wrap(data []%T) -> NdArray[T, 1]:
     return {data: data, offset: 0, dims: {data.len()}, steps: {1}}
 
--fn wrap(data []%T, rows int, cols int) -> Nd[T, 2]:
+-fn wrap(data []%T, rows int, cols int) -> NdArray[T, 2]:
     return {data: data, offset: 0, dims: {rows, cols}, steps: {cols, 1}}
 
---| Returns a vector with a copy of the numbers: `nd.vector({1, 2.5, 4})`.
+--| Returns a vector with a copy of the numbers: `numeric.vector({1, 2.5, 4})`.
 fn vector(xs [&]float) -> Vector:
     data := []float(xs.len(), 0.0)
     n := xs.len()
     binary_(Second, 1, n, xs, 0, 0, 1, xs, 0, 0, 1, data, 0, 0, 1)
     return wrap(data)
 
---| Returns a matrix with a copy of the rows: `nd.matrix({{1, 2}, {3, 4}})`. Panics when the rows differ in length.
+--| Returns a matrix with a copy of the rows: `numeric.matrix({{1, 2}, {3, 4}})`. Panics when the rows differ in length.
 fn matrix(rows [&][]float) -> Matrix:
     cols := if (rows.len() == 0) 0 else rows[0].len()
     data := []float(count(rows.len(), cols), 0.0)
@@ -293,8 +293,8 @@ fn full(n int, v float) -> Vector:
 fn full(rows int, cols int, v float) -> Matrix:
     return wrap([]float(count(rows, cols), v), rows, cols)
 
---| Returns the numbers of a range as a vector: `nd.range(0..3)` is `[0.0  1.0  2.0]`. An empty range gives an empty
---| vector.
+--| Returns the numbers of a range as a vector: `numeric.range(0..3)` is `[0.0  1.0  2.0]`. An empty range gives
+--| an empty vector.
 fn range(r Range) -> Vector:
     data := []float(max(r.end - r.start, 0), 0.0)
     ramp_(data, float(r.start), 1.0)
@@ -318,53 +318,53 @@ fn identity(n int) -> Matrix:
         m.data[i * n + i] = 1.0
     return m
 
--- `Vector{1, 2}` and `var v nd.Vector = {1, 2}`.
+-- `Vector{1, 2}` and `var v numeric.Vector = {1, 2}`.
 #[cond=N == 1 and T == float]
-fn Nd[]::@init_sequence(xs [&]T) -> Self:
+fn NdArray[]::@init_sequence(xs [&]T) -> Self:
     return vector(xs)
 
 #[cond=N == 2 and T == float]
-fn Nd[]::@init_sequence(rows [&][]T) -> Self:
+fn NdArray[]::@init_sequence(rows [&][]T) -> Self:
     return matrix(rows)
 
 -- A vector is one row for the kernels.
--fn (&Nd[]) n_rows() -> int:
+-fn (&NdArray[]) n_rows() -> int:
     #if N == 1:
         return 1
     #else:
         return self.dims[0]
 
--fn (&Nd[]) n_cols() -> int:
+-fn (&NdArray[]) n_cols() -> int:
     return self.dims[N - 1]
 
--fn (&Nd[]) row_step() -> int:
+-fn (&NdArray[]) row_step() -> int:
     #if N == 1:
         return 0
     #else:
         return self.steps[0]
 
--fn (&Nd[]) col_step() -> int:
+-fn (&NdArray[]) col_step() -> int:
     return self.steps[N - 1]
 
 --| The length of each dimension: `{rows, cols}` of a matrix.
-fn (&Nd[]) shape() -> [N]int:
+fn (&NdArray[]) shape() -> [N]int:
     return self.dims
 
 --| The number of elements. For a matrix it is the rows times the columns.
-fn (&Nd[]) len() -> int:
+fn (&NdArray[]) len() -> int:
     return self.n_rows() * self.n_cols()
 
 --| The number of rows.
 #[cond=N == 2]
-fn (&Nd[]) rows() -> int:
+fn (&NdArray[]) rows() -> int:
     return self.dims[0]
 
 --| The number of columns.
 #[cond=N == 2]
-fn (&Nd[]) cols() -> int:
+fn (&NdArray[]) cols() -> int:
     return self.dims[1]
 
--fn (&Nd[]) shape_text() -> str:
+-fn (&NdArray[]) shape_text() -> str:
     #if N == 1:
         return '[%{self.dims[0]}]'
     #else:
@@ -372,13 +372,13 @@ fn (&Nd[]) cols() -> int:
 
 -- The place in `data` of an element.
 #[cond=N == 1]
--fn (&Nd[]) at(i int) -> int:
+-fn (&NdArray[]) at(i int) -> int:
     if i.ugt(self.dims[0] - 1) or self.dims[0] == 0:
         panic('The index %{i} is out of bounds for %{self.dims[0]} elements.')
     return self.offset + i * self.steps[0]
 
 #[cond=N == 2]
--fn (&Nd[]) at(r int, c int) -> int:
+-fn (&NdArray[]) at(r int, c int) -> int:
     if r.ugt(self.dims[0] - 1) or self.dims[0] == 0:
         panic('The row %{r} is out of bounds for the shape %{self.shape_text()}.')
     if c.ugt(self.dims[1] - 1) or self.dims[1] == 0:
@@ -387,31 +387,31 @@ fn (&Nd[]) cols() -> int:
 
 --| The number at an index: `v[2]`.
 #[cond=N == 1]
-fn (&Nd[]) @index(i int) -> T:
+fn (&NdArray[]) @index(i int) -> T:
     return self.data[self.at(i)]
 
 --| The number at a row and a column: `m[1, 2]`.
 #[cond=N == 2]
-fn (&Nd[]) @index(r int, c int) -> T:
+fn (&NdArray[]) @index(r int, c int) -> T:
     return self.data[self.at(r, c)]
 
 --| A view of a part of a vector: `v[1..3]`.
 #[cond=N == 1]
-fn (&Nd[]) @slice(start int, end int) -> Self:
+fn (&NdArray[]) @slice(start int, end int) -> Self:
     w := (start..end).within(self.dims[0])
     return {data: self.data, offset: self.offset + w.start * self.steps[0], dims: {w.end - w.start}, steps: self.steps}
 
 #[cond=N == 1]
-fn (&Nd[]) @slice(start int) -> Self:
+fn (&NdArray[]) @slice(start int) -> Self:
     return self.@slice(start, self.dims[0])
 
 #[cond=N == 1]
-fn (&Nd[]) @slice() -> Self:
+fn (&NdArray[]) @slice() -> Self:
     return self.*
 
 --| A view of a part of a column: `m[.., 1]`, `m[0..2, 1]`.
 #[cond=N == 2]
-fn (&Nd[]) @index(rs Range, c int) -> Nd[T, 1]:
+fn (&NdArray[]) @index(rs Range, c int) -> NdArray[T, 1]:
     w := rs.within(self.dims[0])
     col := self.col(c)
     return {data: self.data, offset: col.offset + w.start * self.steps[0], dims: {w.end - w.start},
@@ -419,7 +419,7 @@ fn (&Nd[]) @index(rs Range, c int) -> Nd[T, 1]:
 
 --| A view of a part of a row: `m[1, ..]`, `m[1, 0..2]`.
 #[cond=N == 2]
-fn (&Nd[]) @index(r int, cs Range) -> Nd[T, 1]:
+fn (&NdArray[]) @index(r int, cs Range) -> NdArray[T, 1]:
     w := cs.within(self.dims[1])
     row := self.row(r)
     return {data: self.data, offset: row.offset + w.start * self.steps[1], dims: {w.end - w.start},
@@ -427,7 +427,7 @@ fn (&Nd[]) @index(r int, cs Range) -> Nd[T, 1]:
 
 --| A view of some rows and columns: `m[1..3, ..]`.
 #[cond=N == 2]
-fn (&Nd[]) @index(rs Range, cs Range) -> Self:
+fn (&NdArray[]) @index(rs Range, cs Range) -> Self:
     w := rs.within(self.dims[0])
     h := cs.within(self.dims[1])
     return {data: self.data, offset: self.offset + w.start * self.steps[0] + h.start * self.steps[1],
@@ -435,110 +435,110 @@ fn (&Nd[]) @index(rs Range, cs Range) -> Self:
 
 --| A view of the row `r`, the same as `m[r, ..]`.
 #[cond=N == 2]
-fn (&Nd[]) row(r int) -> Nd[T, 1]:
+fn (&NdArray[]) row(r int) -> NdArray[T, 1]:
     if r.ugt(self.dims[0] - 1) or self.dims[0] == 0:
         panic('The row %{r} is out of bounds for the shape %{self.shape_text()}.')
     return {data: self.data, offset: self.offset + r * self.steps[0], dims: {self.dims[1]}, steps: {self.steps[1]}}
 
 --| A view of the column `c`, the same as `m[.., c]`.
 #[cond=N == 2]
-fn (&Nd[]) col(c int) -> Nd[T, 1]:
+fn (&NdArray[]) col(c int) -> NdArray[T, 1]:
     if c.ugt(self.dims[1] - 1) or self.dims[1] == 0:
         panic('The column %{c} is out of bounds for the shape %{self.shape_text()}.')
     return {data: self.data, offset: self.offset + c * self.steps[1], dims: {self.dims[0]}, steps: {self.steps[0]}}
 
 --| A view with the rows as columns.
 #[cond=N == 2]
-fn (&Nd[]) t() -> Self:
+fn (&NdArray[]) t() -> Self:
     return {data: self.data, offset: self.offset, dims: {self.dims[1], self.dims[0]},
         steps: {self.steps[1], self.steps[0]}}
 
 --| Writes a number: `v[2] = 1.5`.
 #[cond=N == 1]
-fn (&&Nd[]) @set_index(i int, x T):
+fn (&&NdArray[]) @set_index(i int, x T):
     self.data[self.at(i)] = x
 
 --| Writes a number: `m[1, 2] = 1.5`.
 #[cond=N == 2]
-fn (&&Nd[]) @set_index(r int, c int, x T):
+fn (&&NdArray[]) @set_index(r int, c int, x T):
     self.data[self.at(r, c)] = x
 
 #[cond=N == 1]
--fn (&Nd[]) within(r Range) -> Self:
+-fn (&NdArray[]) within(r Range) -> Self:
     w := r.within(self.dims[0])
     return self.@slice(w.start, w.end)
 
 --| Writes one number to a part of a vector: `v[0..2] = 0`.
 #[cond=N == 1 and T == float]
-fn (&&Nd[]) @set_index(r Range, x T):
+fn (&&NdArray[]) @set_index(r Range, x T):
     self.within(r).fill(x)
 
 #[cond=N == 1 and T == float]
-fn (&&Nd[]) @set_index(r Range, x int):
+fn (&&NdArray[]) @set_index(r Range, x int):
     self.within(r).fill(float(x))
 
 --| Writes the numbers of an array of the same shape to a part of a vector: `v[0..2] = a`.
 #[cond=N == 1 and T == float]
-fn (&&Nd[]) @set_index(r Range, a Self):
+fn (&&NdArray[]) @set_index(r Range, a Self):
     self.within(r).assign(a)
 
 --| Writes one number to a column: `m[.., 1] = 0`.
 #[cond=N == 2 and T == float]
-fn (&&Nd[]) @set_index(rs Range, c int, x T):
+fn (&&NdArray[]) @set_index(rs Range, c int, x T):
     self.@index(rs, c).fill(x)
 
 #[cond=N == 2 and T == float]
-fn (&&Nd[]) @set_index(rs Range, c int, x int):
+fn (&&NdArray[]) @set_index(rs Range, c int, x int):
     self.@index(rs, c).fill(float(x))
 
 --| Writes the numbers of an array of the same shape to a column: `m[.., 1] = a`.
 #[cond=N == 2 and T == float]
-fn (&&Nd[]) @set_index(rs Range, c int, a Nd[T, 1]):
+fn (&&NdArray[]) @set_index(rs Range, c int, a NdArray[T, 1]):
     self.@index(rs, c).assign(a)
 
 --| Writes one number to a row: `m[1, ..] = 0`.
 #[cond=N == 2 and T == float]
-fn (&&Nd[]) @set_index(r int, cs Range, x T):
+fn (&&NdArray[]) @set_index(r int, cs Range, x T):
     self.@index(r, cs).fill(x)
 
 #[cond=N == 2 and T == float]
-fn (&&Nd[]) @set_index(r int, cs Range, x int):
+fn (&&NdArray[]) @set_index(r int, cs Range, x int):
     self.@index(r, cs).fill(float(x))
 
 --| Writes the numbers of an array of the same shape to a row: `m[1, ..] = a`.
 #[cond=N == 2 and T == float]
-fn (&&Nd[]) @set_index(r int, cs Range, a Nd[T, 1]):
+fn (&&NdArray[]) @set_index(r int, cs Range, a NdArray[T, 1]):
     self.@index(r, cs).assign(a)
 
 --| Writes one number to a block: `m[0..2, 1..] = 0`.
 #[cond=N == 2 and T == float]
-fn (&&Nd[]) @set_index(rs Range, cs Range, x T):
+fn (&&NdArray[]) @set_index(rs Range, cs Range, x T):
     self.@index(rs, cs).fill(x)
 
 #[cond=N == 2 and T == float]
-fn (&&Nd[]) @set_index(rs Range, cs Range, x int):
+fn (&&NdArray[]) @set_index(rs Range, cs Range, x int):
     self.@index(rs, cs).fill(float(x))
 
 --| Writes the numbers of an array of the same shape to a block: `m[0..2, 1..] = a`.
 #[cond=N == 2 and T == float]
-fn (&&Nd[]) @set_index(rs Range, cs Range, a Self):
+fn (&&NdArray[]) @set_index(rs Range, cs Range, a Self):
     self.@index(rs, cs).assign(a)
 
 --| Writes `x` to every place.
 #[cond=T == float]
-fn (&Nd[]) fill(x T):
+fn (&NdArray[]) fill(x T):
     scalar_(Second, self.n_rows(), self.n_cols(), self.data, self.offset, self.row_step(), self.col_step(), x, false,
         self.data, self.offset, self.row_step(), self.col_step())
 
 --| Writes the numbers of `o`, which has the same shape, to the places of this array. `m[.., 0] = v` does this for a
 --| view.
 #[cond=T == float]
-fn (&Nd[]) assign(o Self):
+fn (&NdArray[]) assign(o Self):
     self.apply('assign', Second, &o, self.*)
 
 --| Returns an array with its own numbers. Use it before writing to a view when the original must stay as it is, and to
 --| keep a small part of a large array without its memory.
-fn (&Nd[]) copy() -> Self:
+fn (&NdArray[]) copy() -> Self:
     res := self.like(T)
     #if T == float:
         res.assign(self.*)
@@ -548,15 +548,15 @@ fn (&Nd[]) copy() -> Self:
     return res
 
 --| Returns the numbers as a new slice, row by row.
-fn (&Nd[]) to_slice() -> []T:
+fn (&NdArray[]) to_slice() -> []T:
     return self.copy().data
 
 -- Whether the elements lie side by side in `data`, row by row.
--fn (&Nd[]) is_dense() -> bool:
+-fn (&NdArray[]) is_dense() -> bool:
     cols := self.n_cols()
     return (cols <= 1 or self.col_step() == 1) and (self.n_rows() <= 1 or self.row_step() == cols)
 
--fn (&Nd[]) check_reshape(len int, to str):
+-fn (&NdArray[]) check_reshape(len int, to str):
     if len != self.len():
         panic('Cannot reshape %{self.len()} elements to %{to}.')
     if !self.is_dense():
@@ -564,17 +564,17 @@ fn (&Nd[]) to_slice() -> []T:
 
 --| Returns a view with the same numbers, row by row, as a vector of `n` elements. Panics when `n` is another number of
 --| elements, and for a view that skips elements, such as a column: call `copy()` on it first.
-fn (&Nd[]) reshape(n int) -> Nd[T, 1]:
+fn (&NdArray[]) reshape(n int) -> NdArray[T, 1]:
     self.check_reshape(n, '[%{n}]')
     return {data: self.data, offset: self.offset, dims: {n}, steps: {1}}
 
 --| Returns a view with the same numbers, row by row, as a matrix.
-fn (&Nd[]) reshape(rows int, cols int) -> Nd[T, 2]:
+fn (&NdArray[]) reshape(rows int, cols int) -> NdArray[T, 2]:
     self.check_reshape(count(rows, cols), '[%{rows}, %{cols}]')
     return {data: self.data, offset: self.offset, dims: {rows, cols}, steps: {cols, 1}}
 
 -- A new array of the same shape, with zeros or `false`.
--fn (&Nd[]) like(%U type) -> Nd[U, N]:
+-fn (&NdArray[]) like(%U type) -> NdArray[U, N]:
     n := self.len()
     #if U == float:
         data := []float(n, 0.0)
@@ -586,16 +586,16 @@ fn (&Nd[]) reshape(rows int, cols int) -> Nd[T, 2]:
         return wrap(data, self.dims[0], self.dims[1])
 
 -- A view that gives `k` in every place of the shape.
--fn (&Nd[]) repeat(k float) -> Nd[float, N]:
+-fn (&NdArray[]) repeat(k float) -> NdArray[float, N]:
     return {data: {k}, offset: 0, dims: self.dims, steps: [N]int(0)}
 
--fn (&Nd[]) check_shape(verb str, o &Nd[%U, N]):
+-fn (&NdArray[]) check_shape(verb str, o &NdArray[%U, N]):
     if self.n_rows() != o.n_rows() or self.n_cols() != o.n_cols():
         panic('Cannot %{verb} arrays of shapes %{self.shape_text()} and %{o.shape_text()}.')
 
 -- Writes `self op o` to `out`.
 #[cond=T == float]
--fn (&Nd[]) apply(verb str, op int, o &Self, out Self):
+-fn (&NdArray[]) apply(verb str, op int, o &Self, out Self):
     self.check_shape(verb, o)
     -- An operand that shares memory with `out` in another order would change while it is read.
     if overlaps_(self.n_rows(), self.n_cols(), o.data, o.offset, o.row_step(), o.col_step(), out.data, out.offset,
@@ -610,245 +610,245 @@ fn (&Nd[]) reshape(rows int, cols int) -> Nd[T, 2]:
 
 -- Writes `self op k`, or `k op self` with `left`, to `out`.
 #[cond=T == float]
--fn (&Nd[]) scale(op int, k float, left bool, out Self):
+-fn (&NdArray[]) scale(op int, k float, left bool, out Self):
     scalar_(op, self.n_rows(), self.n_cols(), self.data, self.offset, self.row_step(), self.col_step(), k, left,
         out.data, out.offset, out.row_step(), out.col_step())
 
 #[cond=T == float]
--fn (&Nd[]) with_scalar(op int, k float, left bool) -> Self:
+-fn (&NdArray[]) with_scalar(op int, k float, left bool) -> Self:
     res := self.like(T)
     self.scale(op, k, left, res)
     return res
 
 #[cond=T == float]
--fn (&Nd[]) with_array(verb str, op int, o &Self) -> Self:
+-fn (&NdArray[]) with_array(verb str, op int, o &Self) -> Self:
     res := self.like(T)
     self.apply(verb, op, o, res)
     return res
 
 -- A matrix of this shape with `v` in every row, without copies of it.
 #[cond=N == 2 and T == float]
--fn (&Nd[]) each_row(v &Vector) -> Self:
+-fn (&NdArray[]) each_row(v &Vector) -> Self:
     if v.dims[0] != self.dims[1]:
         panic('A vector of %{v.dims[0]} numbers does not fit the rows of the shape %{self.shape_text()}.')
     return {data: v.data, offset: v.offset, dims: self.dims, steps: {0, v.steps[0]}}
 
 #[cond=N == 2 and T == float]
--fn (&Nd[]) each_col(v &Vector) -> Self:
+-fn (&NdArray[]) each_col(v &Vector) -> Self:
     if v.dims[0] != self.dims[0]:
         panic('A vector of %{v.dims[0]} numbers does not fit the columns of the shape %{self.shape_text()}.')
     return {data: v.data, offset: v.offset, dims: self.dims, steps: {v.steps[0], 0}}
 
 --| `row + v` of each row, with a number of `v` for each column.
 #[cond=N == 2 and T == float]
-fn (&Nd[]) add_row(v Vector) -> Self:
+fn (&NdArray[]) add_row(v Vector) -> Self:
     return self.with_array('add', Add, &self.each_row(&v))
 
 --| `col + v` of each column, with a number of `v` for each row.
 #[cond=N == 2 and T == float]
-fn (&Nd[]) add_col(v Vector) -> Self:
+fn (&NdArray[]) add_col(v Vector) -> Self:
     return self.with_array('add', Add, &self.each_col(&v))
 
 --| `row - v` of each row, with a number of `v` for each column.
 #[cond=N == 2 and T == float]
-fn (&Nd[]) sub_row(v Vector) -> Self:
+fn (&NdArray[]) sub_row(v Vector) -> Self:
     return self.with_array('subtract', Sub, &self.each_row(&v))
 
 --| `col - v` of each column, with a number of `v` for each row.
 #[cond=N == 2 and T == float]
-fn (&Nd[]) sub_col(v Vector) -> Self:
+fn (&NdArray[]) sub_col(v Vector) -> Self:
     return self.with_array('subtract', Sub, &self.each_col(&v))
 
 --| `row * v` of each row, with a number of `v` for each column.
 #[cond=N == 2 and T == float]
-fn (&Nd[]) mul_row(v Vector) -> Self:
+fn (&NdArray[]) mul_row(v Vector) -> Self:
     return self.with_array('multiply', Mul, &self.each_row(&v))
 
 --| `col * v` of each column, with a number of `v` for each row.
 #[cond=N == 2 and T == float]
-fn (&Nd[]) mul_col(v Vector) -> Self:
+fn (&NdArray[]) mul_col(v Vector) -> Self:
     return self.with_array('multiply', Mul, &self.each_col(&v))
 
 --| `row / v` of each row, with a number of `v` for each column.
 #[cond=N == 2 and T == float]
-fn (&Nd[]) div_row(v Vector) -> Self:
+fn (&NdArray[]) div_row(v Vector) -> Self:
     return self.with_array('divide', Div, &self.each_row(&v))
 
 --| `col / v` of each column, with a number of `v` for each row.
 #[cond=N == 2 and T == float]
-fn (&Nd[]) div_col(v Vector) -> Self:
+fn (&NdArray[]) div_col(v Vector) -> Self:
     return self.with_array('divide', Div, &self.each_col(&v))
 
 --| The array with the sign of each number changed.
 #[cond=T == float]
-fn (&Nd[]) `-`() -> Self:
+fn (&NdArray[]) `-`() -> Self:
     return self.with_scalar(Mul, -1.0, false)
 
 --| `a + b` of each pair of numbers. The shapes must be the same.
 #[cond=T == float]
-fn (&Nd[]) `+`(o &Self) -> Self:
+fn (&NdArray[]) `+`(o &Self) -> Self:
     return self.with_array('add', Add, o)
 
 --| `a + k` of each number.
 #[cond=T == float]
-fn (&Nd[]) `+`(k T) -> Self:
+fn (&NdArray[]) `+`(k T) -> Self:
     return self.with_scalar(Add, k, false)
 
 #[cond=T == float]
-fn (&Nd[]) `+`(k int) -> Self:
+fn (&NdArray[]) `+`(k int) -> Self:
     return self.with_scalar(Add, float(k), false)
 
 --| `k + a` of each number.
-fn `+`(k float, a Nd[float, %N]) -> Nd[float, N]:
+fn `+`(k float, a NdArray[float, %N]) -> NdArray[float, N]:
     return a.with_scalar(Add, k, true)
 
-fn `+`(k int, a Nd[float, %N]) -> Nd[float, N]:
+fn `+`(k int, a NdArray[float, %N]) -> NdArray[float, N]:
     return a.with_scalar(Add, float(k), true)
 
 --| `a += b` changes the numbers in place, also those of a view.
 #[cond=T == float]
-fn (&&Nd[]) `+=`(o Self):
+fn (&&NdArray[]) `+=`(o Self):
     self.apply('add', Add, &o, self.*)
 
 #[cond=T == float]
-fn (&&Nd[]) `+=`(k T):
+fn (&&NdArray[]) `+=`(k T):
     self.scale(Add, k, false, self.*)
 
 #[cond=T == float]
-fn (&&Nd[]) `+=`(k int):
+fn (&&NdArray[]) `+=`(k int):
     self.scale(Add, float(k), false, self.*)
 
 --| `a - b` of each pair of numbers. The shapes must be the same.
 #[cond=T == float]
-fn (&Nd[]) `-`(o &Self) -> Self:
+fn (&NdArray[]) `-`(o &Self) -> Self:
     return self.with_array('subtract', Sub, o)
 
 --| `a - k` of each number.
 #[cond=T == float]
-fn (&Nd[]) `-`(k T) -> Self:
+fn (&NdArray[]) `-`(k T) -> Self:
     return self.with_scalar(Sub, k, false)
 
 #[cond=T == float]
-fn (&Nd[]) `-`(k int) -> Self:
+fn (&NdArray[]) `-`(k int) -> Self:
     return self.with_scalar(Sub, float(k), false)
 
 --| `k - a` of each number.
-fn `-`(k float, a Nd[float, %N]) -> Nd[float, N]:
+fn `-`(k float, a NdArray[float, %N]) -> NdArray[float, N]:
     return a.with_scalar(Sub, k, true)
 
-fn `-`(k int, a Nd[float, %N]) -> Nd[float, N]:
+fn `-`(k int, a NdArray[float, %N]) -> NdArray[float, N]:
     return a.with_scalar(Sub, float(k), true)
 
 --| `a -= b` changes the numbers in place, also those of a view.
 #[cond=T == float]
-fn (&&Nd[]) `-=`(o Self):
+fn (&&NdArray[]) `-=`(o Self):
     self.apply('subtract', Sub, &o, self.*)
 
 #[cond=T == float]
-fn (&&Nd[]) `-=`(k T):
+fn (&&NdArray[]) `-=`(k T):
     self.scale(Sub, k, false, self.*)
 
 #[cond=T == float]
-fn (&&Nd[]) `-=`(k int):
+fn (&&NdArray[]) `-=`(k int):
     self.scale(Sub, float(k), false, self.*)
 
 --| `a * b` of each pair of numbers. The shapes must be the same.
 #[cond=T == float]
-fn (&Nd[]) `*`(o &Self) -> Self:
+fn (&NdArray[]) `*`(o &Self) -> Self:
     return self.with_array('multiply', Mul, o)
 
 --| `a * k` of each number.
 #[cond=T == float]
-fn (&Nd[]) `*`(k T) -> Self:
+fn (&NdArray[]) `*`(k T) -> Self:
     return self.with_scalar(Mul, k, false)
 
 #[cond=T == float]
-fn (&Nd[]) `*`(k int) -> Self:
+fn (&NdArray[]) `*`(k int) -> Self:
     return self.with_scalar(Mul, float(k), false)
 
 --| `k * a` of each number.
-fn `*`(k float, a Nd[float, %N]) -> Nd[float, N]:
+fn `*`(k float, a NdArray[float, %N]) -> NdArray[float, N]:
     return a.with_scalar(Mul, k, true)
 
-fn `*`(k int, a Nd[float, %N]) -> Nd[float, N]:
+fn `*`(k int, a NdArray[float, %N]) -> NdArray[float, N]:
     return a.with_scalar(Mul, float(k), true)
 
 --| `a *= b` changes the numbers in place, also those of a view.
 #[cond=T == float]
-fn (&&Nd[]) `*=`(o Self):
+fn (&&NdArray[]) `*=`(o Self):
     self.apply('multiply', Mul, &o, self.*)
 
 #[cond=T == float]
-fn (&&Nd[]) `*=`(k T):
+fn (&&NdArray[]) `*=`(k T):
     self.scale(Mul, k, false, self.*)
 
 #[cond=T == float]
-fn (&&Nd[]) `*=`(k int):
+fn (&&NdArray[]) `*=`(k int):
     self.scale(Mul, float(k), false, self.*)
 
 --| `a / b` of each pair of numbers. The shapes must be the same.
 #[cond=T == float]
-fn (&Nd[]) `/`(o &Self) -> Self:
+fn (&NdArray[]) `/`(o &Self) -> Self:
     return self.with_array('divide', Div, o)
 
 --| `a / k` of each number.
 #[cond=T == float]
-fn (&Nd[]) `/`(k T) -> Self:
+fn (&NdArray[]) `/`(k T) -> Self:
     return self.with_scalar(Div, k, false)
 
 #[cond=T == float]
-fn (&Nd[]) `/`(k int) -> Self:
+fn (&NdArray[]) `/`(k int) -> Self:
     return self.with_scalar(Div, float(k), false)
 
 --| `k / a` of each number.
-fn `/`(k float, a Nd[float, %N]) -> Nd[float, N]:
+fn `/`(k float, a NdArray[float, %N]) -> NdArray[float, N]:
     return a.with_scalar(Div, k, true)
 
-fn `/`(k int, a Nd[float, %N]) -> Nd[float, N]:
+fn `/`(k int, a NdArray[float, %N]) -> NdArray[float, N]:
     return a.with_scalar(Div, float(k), true)
 
 --| `a /= b` changes the numbers in place, also those of a view.
 #[cond=T == float]
-fn (&&Nd[]) `/=`(o Self):
+fn (&&NdArray[]) `/=`(o Self):
     self.apply('divide', Div, &o, self.*)
 
 #[cond=T == float]
-fn (&&Nd[]) `/=`(k T):
+fn (&&NdArray[]) `/=`(k T):
     self.scale(Div, k, false, self.*)
 
 #[cond=T == float]
-fn (&&Nd[]) `/=`(k int):
+fn (&&NdArray[]) `/=`(k int):
     self.scale(Div, float(k), false, self.*)
 
 --| `a ** b` of each pair of numbers. The shapes must be the same.
 #[cond=T == float]
-fn (&Nd[]) `**`(o &Self) -> Self:
+fn (&NdArray[]) `**`(o &Self) -> Self:
     return self.with_array('raise', Pow, o)
 
 --| `a ** k` of each number.
 #[cond=T == float]
-fn (&Nd[]) `**`(k T) -> Self:
+fn (&NdArray[]) `**`(k T) -> Self:
     return self.with_scalar(Pow, k, false)
 
 #[cond=T == float]
-fn (&Nd[]) `**`(k int) -> Self:
+fn (&NdArray[]) `**`(k int) -> Self:
     return self.with_scalar(Pow, float(k), false)
 
 --| `k ** a` of each number.
-fn `**`(k float, a Nd[float, %N]) -> Nd[float, N]:
+fn `**`(k float, a NdArray[float, %N]) -> NdArray[float, N]:
     return a.with_scalar(Pow, k, true)
 
-fn `**`(k int, a Nd[float, %N]) -> Nd[float, N]:
+fn `**`(k int, a NdArray[float, %N]) -> NdArray[float, N]:
     return a.with_scalar(Pow, float(k), true)
 
 --| The sum of all numbers, 0 for an empty array.
 #[cond=T == float]
-fn (&Nd[]) sum() -> float:
+fn (&NdArray[]) sum() -> float:
     return sum_(self.n_rows(), self.n_cols(), self.data, self.offset, self.row_step(), self.col_step())
 
 -- The numbers that `op` gives for each column or row.
 #[cond=N == 2 and T == float]
--fn (&Nd[]) reduce(op int, axis int, ddof int, skip_nan bool) -> Vector:
+-fn (&NdArray[]) reduce(op int, axis int, ddof int, skip_nan bool) -> Vector:
     if axis != 0 and axis != 1:
         panic('The axis of a matrix is 0 or 1, not %{axis}.')
     if (op == ReduceMin or op == ReduceMax) and self.dims[axis] == 0 and self.dims[1 - axis] != 0:
@@ -860,73 +860,73 @@ fn (&Nd[]) sum() -> float:
 
 --| The sum of each column with `{axis: 0}`, or of each row with `{axis: 1}`.
 #[cond=N == 2 and T == float]
-fn (&Nd[]) sum(opts AxisOptions) -> Vector:
+fn (&NdArray[]) sum(opts AxisOptions) -> Vector:
     return self.reduce(ReduceSum, opts.axis, 0, opts.skip_nan)
 
 --| The mean of all numbers, NaN for an empty array.
 #[cond=T == float]
-fn (&Nd[]) mean() -> float:
+fn (&NdArray[]) mean() -> float:
     return self.sum() / float(self.len())
 
 --| The mean of each column or row.
 #[cond=N == 2 and T == float]
-fn (&Nd[]) mean(opts AxisOptions) -> Vector:
+fn (&NdArray[]) mean(opts AxisOptions) -> Vector:
     return self.reduce(ReduceMean, opts.axis, 0, opts.skip_nan)
 
 --| The variance of all numbers as a sample: the sum of the squared distances from the mean, divided by `n - 1`. NaN
 --| for fewer than two numbers.
 #[cond=T == float]
-fn (&Nd[]) variance() -> float:
+fn (&NdArray[]) variance() -> float:
     return variance_(1, self.n_rows(), self.n_cols(), self.data, self.offset, self.row_step(), self.col_step())
 
 --| The variance with another divisor: `v.variance({ddof: 0})` divides by `n`.
 #[cond=N == 1 and T == float]
-fn (&Nd[]) variance(opts DdofOptions) -> float:
+fn (&NdArray[]) variance(opts DdofOptions) -> float:
     return variance_(opts.ddof, 1, self.dims[0], self.data, self.offset, 0, self.steps[0])
 
 --| The variance of each column or row.
 #[cond=N == 2 and T == float]
-fn (&Nd[]) variance(opts SpreadOptions) -> Vector:
+fn (&NdArray[]) variance(opts SpreadOptions) -> Vector:
     return self.reduce(ReduceVar, opts.axis, opts.ddof, opts.skip_nan)
 
 --| The standard deviation of all numbers as a sample, with `n - 1` below. NumPy divides by `n`: use `{ddof: 0}` for
 --| that. A matrix takes `{ddof: 0}` only with an axis, so for all of its numbers write
 --| `m.copy().reshape(m.len()).std({ddof: 0})`.
 #[cond=T == float]
-fn (&Nd[]) std() -> float:
+fn (&NdArray[]) std() -> float:
     return math.sqrt(self.variance())
 
 #[cond=N == 1 and T == float]
-fn (&Nd[]) std(opts DdofOptions) -> float:
+fn (&NdArray[]) std(opts DdofOptions) -> float:
     return math.sqrt(self.variance(opts))
 
 --| The standard deviation of each column or row.
 #[cond=N == 2 and T == float]
-fn (&Nd[]) std(opts SpreadOptions) -> Vector:
+fn (&NdArray[]) std(opts SpreadOptions) -> Vector:
     return self.variance(opts).sqrt()
 
 --| The least number, NaN when one of them is NaN. Panics for an empty array.
 #[cond=T == float]
-fn (&Nd[]) min() -> float:
+fn (&NdArray[]) min() -> float:
     return self.extreme(false)
 
 --| The least number of each column or row.
 #[cond=N == 2 and T == float]
-fn (&Nd[]) min(opts AxisOptions) -> Vector:
+fn (&NdArray[]) min(opts AxisOptions) -> Vector:
     return self.reduce(ReduceMin, opts.axis, 0, opts.skip_nan)
 
 --| The greatest number, NaN when one of them is NaN. Panics for an empty array.
 #[cond=T == float]
-fn (&Nd[]) max() -> float:
+fn (&NdArray[]) max() -> float:
     return self.extreme(true)
 
 --| The greatest number of each column or row.
 #[cond=N == 2 and T == float]
-fn (&Nd[]) max(opts AxisOptions) -> Vector:
+fn (&NdArray[]) max(opts AxisOptions) -> Vector:
     return self.reduce(ReduceMax, opts.axis, 0, opts.skip_nan)
 
 #[cond=T == float]
--fn (&Nd[]) extreme(greatest bool) -> float:
+-fn (&NdArray[]) extreme(greatest bool) -> float:
     if self.len() == 0:
         panic('An empty array has no least or greatest number.')
     return extreme_(greatest, self.n_rows(), self.n_cols(), self.data, self.offset, self.row_step(), self.col_step())
@@ -934,41 +934,41 @@ fn (&Nd[]) max(opts AxisOptions) -> Vector:
 --| The index of the least number, the first one of equals. With a NaN it is the index of the first NaN. Panics for an
 --| empty vector.
 #[cond=N == 1 and T == float]
-fn (&Nd[]) argmin() -> int:
+fn (&NdArray[]) argmin() -> int:
     return self.arg_extreme(false)
 
 --| The index of the greatest number, as `argmin`.
 #[cond=N == 1 and T == float]
-fn (&Nd[]) argmax() -> int:
+fn (&NdArray[]) argmax() -> int:
     return self.arg_extreme(true)
 
 #[cond=N == 1 and T == float]
--fn (&Nd[]) arg_extreme(greatest bool) -> int:
+-fn (&NdArray[]) arg_extreme(greatest bool) -> int:
     if self.dims[0] == 0:
         panic('An empty array has no least or greatest number.')
     return arg_extreme_(greatest, self.dims[0], self.data, self.offset, 0, self.steps[0])
 
 --| The running sum: `[1  2  3]` gives `[1  3  6]`.
 #[cond=N == 1 and T == float]
-fn (&Nd[]) cumsum() -> Self:
+fn (&NdArray[]) cumsum() -> Self:
     res := self.like(T)
     cumsum_(self.dims[0], self.data, self.offset, 0, self.steps[0], res.data)
     return res
 
 --| The middle number, or the mean of the two in the middle. NaN when one of the numbers is NaN, and for an empty array.
 #[cond=T == float]
-fn (&Nd[]) median() -> float:
+fn (&NdArray[]) median() -> float:
     return self.quantile(0.5)
 
 --| The median of each column or row.
 #[cond=N == 2 and T == float]
-fn (&Nd[]) median(opts AxisOptions) -> Vector:
+fn (&NdArray[]) median(opts AxisOptions) -> Vector:
     return self.quantile(0.5, opts)
 
 --| The number below which the share `p` of the numbers lies, from 0 to 1: 0.25 for the first quartile. Between two
 --| numbers it is interpolated, as in NumPy, pandas and R.
 #[cond=T == float]
-fn (&Nd[]) quantile(p float) -> float:
+fn (&NdArray[]) quantile(p float) -> float:
     -- Side by side, all numbers are one row.
     all := self.copy()
     res := []float{0}
@@ -977,7 +977,7 @@ fn (&Nd[]) quantile(p float) -> float:
 
 --| The quantile of each column or row.
 #[cond=N == 2 and T == float]
-fn (&Nd[]) quantile(p float, opts AxisOptions) -> Vector:
+fn (&NdArray[]) quantile(p float, opts AxisOptions) -> Vector:
     if opts.axis != 0 and opts.axis != 1:
         panic('The axis of a matrix is 0 or 1, not %{opts.axis}.')
     res := zeros(self.dims[1 - opts.axis])
@@ -993,7 +993,7 @@ fn (&Nd[]) quantile(p float, opts AxisOptions) -> Vector:
 
 --| The sum of the products of the numbers at the same place. Panics when the lengths differ.
 #[cond=N == 1 and T == float]
-fn (&Nd[]) dot(o Vector) -> float:
+fn (&NdArray[]) dot(o Vector) -> float:
     if o.dims[0] != self.dims[0]:
         panic('`dot` needs vectors of the same length, not %{self.dims[0]} and %{o.dims[0]}.')
     res := []float{0}
@@ -1004,7 +1004,7 @@ fn (&Nd[]) dot(o Vector) -> float:
 --| rounding.
 --| Panics when `self` does not have as many columns as `o` has rows.
 #[cond=N == 2 and T == float]
-fn (&Nd[]) matmul(o Self) -> Self:
+fn (&NdArray[]) matmul(o Self) -> Self:
     rows, inner, cols := self.dims[0], self.dims[1], o.dims[1]
     if o.dims[0] != inner:
         panic('`matmul` needs as many columns as the other matrix has rows, not %{inner} and %{o.dims[0]}.')
@@ -1019,7 +1019,7 @@ fn (&Nd[]) matmul(o Self) -> Self:
 
 --| The product of the matrix and a vector: the `dot` of each row with `v`.
 #[cond=N == 2 and T == float]
-fn (&Nd[]) matmul(v Vector) -> Vector:
+fn (&NdArray[]) matmul(v Vector) -> Vector:
     if v.dims[0] != self.dims[1]:
         panic('`matmul` needs as many columns as the vector has numbers, not %{self.dims[1]} and %{v.dims[0]}.')
     res := zeros(self.dims[0])
@@ -1031,7 +1031,7 @@ fn (&Nd[]) matmul(v Vector) -> Vector:
 --| numbers are the same, the ranges cover one half below and above it. Panics without a number, for an
 --| infinite one, and when the greatest minus the least is too large for a `float`.
 #[cond=T == float]
-fn (&Nd[]) histogram(bins int) -> Histogram:
+fn (&NdArray[]) histogram(bins int) -> Histogram:
     if bins < 1:
         panic('A histogram needs at least one bin, not %{bins}.')
     xs := self.drop_nan()
@@ -1051,20 +1051,20 @@ fn (&Nd[]) histogram(bins int) -> Histogram:
 
 --| The numbers from the least to the greatest, with NaN at the end.
 #[cond=N == 1 and T == float]
-fn (&Nd[]) sorted() -> Self:
+fn (&NdArray[]) sorted() -> Self:
     res := self.copy()
     sort_(res.data)
     return res
 
 --| The indexes that sort the numbers: `v[v.argsort()[0]]` is the least one. Equal numbers keep their order.
 #[cond=N == 1 and T == float]
-fn (&Nd[]) argsort() -> []int:
+fn (&NdArray[]) argsort() -> []int:
     res := []int(self.dims[0], 0)
     argsort_(self.to_slice(), res)
     return res
 
 #[cond=T == float]
--fn (&Nd[]) compare(op int, o &Self) -> Nd[bool, N]:
+-fn (&NdArray[]) compare(op int, o &Self) -> NdArray[bool, N]:
     self.check_shape('compare', o)
     res := self.like(bool)
     compare_(op, self.n_rows(), self.n_cols(), self.data, self.offset, self.row_step(), self.col_step(), o.data,
@@ -1072,7 +1072,7 @@ fn (&Nd[]) argsort() -> []int:
     return res
 
 #[cond=T == float]
--fn (&Nd[]) compare(op int, k float) -> Nd[bool, N]:
+-fn (&NdArray[]) compare(op int, k float) -> NdArray[bool, N]:
     res := self.like(bool)
     compare_scalar_(op, self.n_rows(), self.n_cols(), self.data, self.offset, self.row_step(), self.col_step(), k,
         res.data, 0, res.row_step(), res.col_step())
@@ -1080,106 +1080,106 @@ fn (&Nd[]) argsort() -> []int:
 
 --| `a < b` of each pair of numbers, as a mask.
 #[cond=T == float]
-fn (&Nd[]) `<`(o &Self) -> Nd[bool, N]:
+fn (&NdArray[]) `<`(o &Self) -> NdArray[bool, N]:
     return self.compare(Lt, o)
 
 --| `a < k` of each number, as a mask.
 #[cond=T == float]
-fn (&Nd[]) `<`(k T) -> Nd[bool, N]:
+fn (&NdArray[]) `<`(k T) -> NdArray[bool, N]:
     return self.compare(Lt, k)
 
 #[cond=T == float]
-fn (&Nd[]) `<`(k int) -> Nd[bool, N]:
+fn (&NdArray[]) `<`(k int) -> NdArray[bool, N]:
     return self.compare(Lt, float(k))
 
 --| `a <= b` of each pair of numbers, as a mask.
 #[cond=T == float]
-fn (&Nd[]) `<=`(o &Self) -> Nd[bool, N]:
+fn (&NdArray[]) `<=`(o &Self) -> NdArray[bool, N]:
     return self.compare(Le, o)
 
 --| `a <= k` of each number, as a mask.
 #[cond=T == float]
-fn (&Nd[]) `<=`(k T) -> Nd[bool, N]:
+fn (&NdArray[]) `<=`(k T) -> NdArray[bool, N]:
     return self.compare(Le, k)
 
 #[cond=T == float]
-fn (&Nd[]) `<=`(k int) -> Nd[bool, N]:
+fn (&NdArray[]) `<=`(k int) -> NdArray[bool, N]:
     return self.compare(Le, float(k))
 
 --| `a > b` of each pair of numbers, as a mask.
 #[cond=T == float]
-fn (&Nd[]) `>`(o &Self) -> Nd[bool, N]:
+fn (&NdArray[]) `>`(o &Self) -> NdArray[bool, N]:
     return self.compare(Gt, o)
 
 --| `a > k` of each number, as a mask.
 #[cond=T == float]
-fn (&Nd[]) `>`(k T) -> Nd[bool, N]:
+fn (&NdArray[]) `>`(k T) -> NdArray[bool, N]:
     return self.compare(Gt, k)
 
 #[cond=T == float]
-fn (&Nd[]) `>`(k int) -> Nd[bool, N]:
+fn (&NdArray[]) `>`(k int) -> NdArray[bool, N]:
     return self.compare(Gt, float(k))
 
 --| `a >= b` of each pair of numbers, as a mask.
 #[cond=T == float]
-fn (&Nd[]) `>=`(o &Self) -> Nd[bool, N]:
+fn (&NdArray[]) `>=`(o &Self) -> NdArray[bool, N]:
     return self.compare(Ge, o)
 
 --| `a >= k` of each number, as a mask.
 #[cond=T == float]
-fn (&Nd[]) `>=`(k T) -> Nd[bool, N]:
+fn (&NdArray[]) `>=`(k T) -> NdArray[bool, N]:
     return self.compare(Ge, k)
 
 #[cond=T == float]
-fn (&Nd[]) `>=`(k int) -> Nd[bool, N]:
+fn (&NdArray[]) `>=`(k int) -> NdArray[bool, N]:
     return self.compare(Ge, float(k))
 
 --| `a == b` of each pair of numbers, as a mask. For one `bool` use `equal`.
 #[cond=T == float]
-fn (&Nd[]) `==`(o &Self) -> Nd[bool, N]:
+fn (&NdArray[]) `==`(o &Self) -> NdArray[bool, N]:
     return self.compare(Eq, o)
 
 --| `a == k` of each number, as a mask.
 #[cond=T == float]
-fn (&Nd[]) `==`(k T) -> Nd[bool, N]:
+fn (&NdArray[]) `==`(k T) -> NdArray[bool, N]:
     return self.compare(Eq, k)
 
 #[cond=T == float]
-fn (&Nd[]) `==`(k int) -> Nd[bool, N]:
+fn (&NdArray[]) `==`(k int) -> NdArray[bool, N]:
     return self.compare(Eq, float(k))
 
 --| `a != b` of each pair of numbers, as a mask.
 #[cond=T == float]
-fn (&Nd[]) `!=`(o &Self) -> Nd[bool, N]:
+fn (&NdArray[]) `!=`(o &Self) -> NdArray[bool, N]:
     return self.compare(Ne, o)
 
 --| `a != k` of each number, as a mask.
 #[cond=T == float]
-fn (&Nd[]) `!=`(k T) -> Nd[bool, N]:
+fn (&NdArray[]) `!=`(k T) -> NdArray[bool, N]:
     return self.compare(Ne, k)
 
 #[cond=T == float]
-fn (&Nd[]) `!=`(k int) -> Nd[bool, N]:
+fn (&NdArray[]) `!=`(k int) -> NdArray[bool, N]:
     return self.compare(Ne, float(k))
 
 --| Whether each pair of answers is the same, as a mask.
 #[cond=T == bool]
-fn (&Nd[]) `==`(o &Self) -> Nd[bool, N]:
+fn (&NdArray[]) `==`(o &Self) -> NdArray[bool, N]:
     return self.logic(Same, o)
 
 #[cond=T == bool]
-fn (&Nd[]) `!=`(o &Self) -> Nd[bool, N]:
+fn (&NdArray[]) `!=`(o &Self) -> NdArray[bool, N]:
     return self.logic(Differ, o)
 
 --| Whether both arrays have the same shape and the same numbers. A NaN is not equal to a NaN.
-fn (&Nd[]) equal(o Self) -> bool:
+fn (&NdArray[]) equal(o Self) -> bool:
     if self.n_rows() != o.n_rows() or self.n_cols() != o.n_cols():
         return false
     return (self.* == o).all()
 
 --| Whether both arrays have the same shape and no two numbers are further apart than `tolerance`.
 #[cond=T == float]
-fn (&Nd[]) close_to(o Self, tolerance float) -> bool:
+fn (&NdArray[]) close_to(o Self, tolerance float) -> bool:
     if self.n_rows() != o.n_rows() or self.n_cols() != o.n_cols():
         return false
     -- Equal infinities have no difference.
@@ -1187,21 +1187,21 @@ fn (&Nd[]) close_to(o Self, tolerance float) -> bool:
 
 --| Whether each number is NaN, which stands for a missing number.
 #[cond=T == float]
-fn (&Nd[]) is_nan() -> Nd[bool, N]:
+fn (&NdArray[]) is_nan() -> NdArray[bool, N]:
     return self.* != self.*
 
 --| The numbers that are not NaN, row by row.
 #[cond=T == float]
-fn (&Nd[]) drop_nan() -> Vector:
+fn (&NdArray[]) drop_nan() -> Vector:
     return self.select(self.* == self.*)
 
 --| The array with `x` in the place of each NaN.
 #[cond=T == float]
-fn (&Nd[]) fill_nan(x float) -> Self:
+fn (&NdArray[]) fill_nan(x float) -> Self:
     return where(self.is_nan(), x, self.*)
 
 #[cond=T == float]
--fn (&Nd[]) select(mask Nd[bool, N]) -> Vector:
+-fn (&NdArray[]) select(mask NdArray[bool, N]) -> Vector:
     self.check_shape('select from', &mask)
     out := []float(mask.count(), 0.0)
     select_(self.n_rows(), self.n_cols(), mask.data, mask.offset, mask.row_step(), mask.col_step(), self.data,
@@ -1210,12 +1210,12 @@ fn (&Nd[]) fill_nan(x float) -> Self:
 
 --| The numbers where the mask is true, as a new vector: `v[v > 1]`, `m[m > 1]`. They are not a view.
 #[cond=T == float]
-fn (&Nd[]) @index(mask Nd[bool, N]) -> Vector:
+fn (&NdArray[]) @index(mask NdArray[bool, N]) -> Vector:
     return self.select(mask)
 
 --| Writes `x` where the mask is true: `v[v < 0] = 0`.
 #[cond=T == float]
-fn (&&Nd[]) @set_index(mask Nd[bool, N], x T):
+fn (&&NdArray[]) @set_index(mask NdArray[bool, N], x T):
     self.check_shape('select from', &mask)
     k := self.repeat(x)
     where_(self.n_rows(), self.n_cols(), mask.data, mask.offset, mask.row_step(), mask.col_step(), k.data, 0, 0, 0,
@@ -1223,12 +1223,12 @@ fn (&&Nd[]) @set_index(mask Nd[bool, N], x T):
         self.col_step())
 
 #[cond=T == float]
-fn (&&Nd[]) @set_index(mask Nd[bool, N], x int):
+fn (&&NdArray[]) @set_index(mask NdArray[bool, N], x int):
     self[mask] = float(x)
 
 --| The rows where the mask is true, as a new matrix: `m.filter_rows(m[.., 0] > 1)`.
 #[cond=N == 2 and T == float]
-fn (&Nd[]) filter_rows(mask Mask) -> Self:
+fn (&NdArray[]) filter_rows(mask Mask) -> Self:
     if mask.dims[0] != self.dims[0]:
         panic('The mask has %{mask.dims[0]} elements, the matrix %{self.dims[0]} rows.')
     n := mask.count()
@@ -1240,37 +1240,37 @@ fn (&Nd[]) filter_rows(mask Mask) -> Self:
 
 --| Whether an element is true.
 #[cond=T == bool]
-fn (&Nd[]) any() -> bool:
+fn (&NdArray[]) any() -> bool:
     return self.count() > 0
 
 --| Whether every element is true. An empty mask gives `true`.
 #[cond=T == bool]
-fn (&Nd[]) all() -> bool:
+fn (&NdArray[]) all() -> bool:
     return self.count() == self.len()
 
 --| The number of elements that are true.
 #[cond=T == bool]
-fn (&Nd[]) count() -> int:
+fn (&NdArray[]) count() -> int:
     return count_(self.n_rows(), self.n_cols(), self.data, self.offset, self.row_step(), self.col_step())
 
 --| The mask with `true` and `false` exchanged.
 #[cond=T == bool]
-fn (&Nd[]) negate() -> Self:
+fn (&NdArray[]) negate() -> Self:
     off := self.like(T)
     return self.logic(Same, &off)
 
 --| True where both masks are: `(v > 1).both(v < 5)`.
 #[cond=T == bool]
-fn (&Nd[]) both(o Self) -> Self:
+fn (&NdArray[]) both(o Self) -> Self:
     return self.logic(Both, &o)
 
 --| True where one of the masks is, or both are.
 #[cond=T == bool]
-fn (&Nd[]) either(o Self) -> Self:
+fn (&NdArray[]) either(o Self) -> Self:
     return self.logic(Either, &o)
 
 #[cond=T == bool]
--fn (&Nd[]) logic(op int, o &Self) -> Self:
+-fn (&NdArray[]) logic(op int, o &Self) -> Self:
     self.check_shape('combine', o)
     res := self.like(T)
     logic_(op, self.n_rows(), self.n_cols(), self.data, self.offset, self.row_step(), self.col_step(), o.data, o.offset,
@@ -1278,7 +1278,7 @@ fn (&Nd[]) either(o Self) -> Self:
     return res
 
 -- The array that `where` takes from: an array of the shape of the mask.
--fn choose(mask &Nd[bool, %N], a &Nd[float, N], b &Nd[float, N]) -> Nd[float, N]:
+-fn choose(mask &NdArray[bool, %N], a &NdArray[float, N], b &NdArray[float, N]) -> NdArray[float, N]:
     mask.check_shape('choose from', a)
     mask.check_shape('choose from', b)
     res := mask.like(float)
@@ -1288,25 +1288,25 @@ fn (&Nd[]) either(o Self) -> Self:
     return res
 
 --| The numbers of `a` where the mask is true, and of `b` elsewhere. Each can be an array or one number:
---| `nd.where(v > 0, v, 0)`.
-fn where(mask Nd[bool, %N], a Nd[float, N], b Nd[float, N]) -> Nd[float, N]:
+--| `numeric.where(v > 0, v, 0)`.
+fn where(mask NdArray[bool, %N], a NdArray[float, N], b NdArray[float, N]) -> NdArray[float, N]:
     return choose(&mask, &a, &b)
 
-fn where(mask Nd[bool, %N], a Nd[float, N], b float) -> Nd[float, N]:
+fn where(mask NdArray[bool, %N], a NdArray[float, N], b float) -> NdArray[float, N]:
     k := mask.repeat(b)
     return choose(&mask, &a, &k)
 
-fn where(mask Nd[bool, %N], a float, b Nd[float, N]) -> Nd[float, N]:
+fn where(mask NdArray[bool, %N], a float, b NdArray[float, N]) -> NdArray[float, N]:
     k := mask.repeat(a)
     return choose(&mask, &k, &b)
 
-fn where(mask Nd[bool, %N], a float, b float) -> Nd[float, N]:
+fn where(mask NdArray[bool, %N], a float, b float) -> NdArray[float, N]:
     k := mask.repeat(a)
     l := mask.repeat(b)
     return choose(&mask, &k, &l)
 
 #[cond=T == float]
--fn (&Nd[]) unary(op int) -> Self:
+-fn (&NdArray[]) unary(op int) -> Self:
     res := self.like(T)
     unary_(op, self.n_rows(), self.n_cols(), self.data, self.offset, self.row_step(), self.col_step(), res.data, 0,
         res.row_step(), res.col_step())
@@ -1314,42 +1314,42 @@ fn where(mask Nd[bool, %N], a float, b float) -> Nd[float, N]:
 
 --| The square root of each number, NaN for a negative one.
 #[cond=T == float]
-fn (&Nd[]) sqrt() -> Self:
+fn (&NdArray[]) sqrt() -> Self:
     return self.unary(Sqrt)
 
 --| `e` to the power of each number.
 #[cond=T == float]
-fn (&Nd[]) exp() -> Self:
+fn (&NdArray[]) exp() -> Self:
     return self.unary(Exp)
 
 --| The natural logarithm of each number.
 #[cond=T == float]
-fn (&Nd[]) ln() -> Self:
+fn (&NdArray[]) ln() -> Self:
     return self.unary(Ln)
 
 --| Each number without its sign.
 #[cond=T == float]
-fn (&Nd[]) abs() -> Self:
+fn (&NdArray[]) abs() -> Self:
     return self.unary(Abs)
 
 --| Each number rounded to a whole one, halves away from zero.
 #[cond=T == float]
-fn (&Nd[]) round() -> Self:
+fn (&NdArray[]) round() -> Self:
     return self.unary(Round)
 
 --| Each number rounded down.
 #[cond=T == float]
-fn (&Nd[]) floor() -> Self:
+fn (&NdArray[]) floor() -> Self:
     return self.unary(Floor)
 
 --| Each number rounded up.
 #[cond=T == float]
-fn (&Nd[]) ceil() -> Self:
+fn (&NdArray[]) ceil() -> Self:
     return self.unary(Ceil)
 
 --| The array with the numbers below `lo` raised to it and those above `hi` lowered to it. NaN stays.
 #[cond=T == float]
-fn (&Nd[]) clip(lo float, hi float) -> Self:
+fn (&NdArray[]) clip(lo float, hi float) -> Self:
     if !(lo <= hi):
         panic('`clip` needs a lower limit that is not above the upper one, not %{lo} and %{hi}.')
     return where(self.* < lo, lo, where(self.* > hi, hi, self.*))
@@ -1357,7 +1357,7 @@ fn (&Nd[]) clip(lo float, hi float) -> Self:
 --| The array with `f` of each number. It runs `f` in the script, so arithmetic on the whole array is faster where it can
 --| do the work.
 #[cond=T == float]
-fn (&Nd[]) map(f fn(float) -> float) -> Self:
+fn (&NdArray[]) map(f fn(float) -> float) -> Self:
     res := self.copy()
     for 0..res.data.len() |i|:
         res.data[i] = f(res.data[i])
@@ -1365,11 +1365,11 @@ fn (&Nd[]) map(f fn(float) -> float) -> Self:
 
 -- `for v |x|:` goes over the numbers of a vector.
 #[cond=N == 1]
-fn (&Nd[]) iterator() -> int:
+fn (&NdArray[]) iterator() -> int:
     return 0
 
 #[cond=N == 1]
-fn (&Nd[]) next(idx &int) -> ?T:
+fn (&NdArray[]) next(idx &int) -> ?T:
     i := idx.*
     if i >= self.dims[0]:
         return none
@@ -1378,7 +1378,7 @@ fn (&Nd[]) next(idx &int) -> ?T:
 
 --| The numbers with up to 6 significant digits, a line for each row, in columns that line up. A dimension longer than 20
 --| shows its first and last 5 with `...` between them. `print(a)` uses it.
-fn (&Nd[]) text() -> str:
+fn (&NdArray[]) text() -> str:
     if self.len() == 0:
         return '[] of the shape %{self.shape_text()}'
     #if T == bool:

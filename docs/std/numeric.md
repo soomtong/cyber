@@ -1,13 +1,14 @@
-# nd
+# numeric
 
 Arrays of numbers in one or two dimensions, with arithmetic on whole arrays in native code. It is a small part of what
 `numpy` is in Python. For a few numbers, or for a loop that decides something for each element, a `[]float` is enough.
+The functions of [math](math.md) take one number, those of `numeric` take many at once.
 
 ```cy
-use nd
+use numeric
 use test
 
-m := nd.matrix({{1, 2, 3}, {4, 5, 6}})
+m := numeric.matrix({{1, 2, 3}, {4, 5, 6}})
 test.eq(6.0, m[1, 2])
 test.eq('[10.0  40.0]', (m[.., 0] * 10).text())
 test.eq('[2.5  3.5  4.5]', m.mean({axis: 0}).text())
@@ -17,7 +18,7 @@ test.eq('[2.5  3.5  4.5]', m.mean({axis: 0}).text())
 
 | Name | What it does |
 | --- | --- |
-| `vector(xs)`, `matrix(rows)` | An array with a copy of the numbers. Also `nd.Matrix{{1, 2}, {3, 4}}`. |
+| `vector(xs)`, `matrix(rows)` | An array with a copy of the numbers. Also `numeric.Matrix{{1, 2}, {3, 4}}`. |
 | `zeros`, `ones`, `full(..., v)` | A vector of `n` or a matrix of `rows, cols`, all the same number. |
 | `range(0..n)`, `linspace(a, b, n)`, `identity(n)` | Numbers in a row, `n` steps from `a` to `b`, the identity matrix. |
 | `m[r, c]`, `m[r, ..]`, `m[.., c]`, `m[a..b, c..d]`, `v[a..b]` | A number, or a view of a part. All can be assigned. |
@@ -33,16 +34,17 @@ test.eq('[2.5  3.5  4.5]', m.mean({axis: 0}).text())
 | `histogram(bins)` | The `counts` and `edges` of ranges of the same width. |
 | `v.dot(w)`, `m.matmul(m2)`, `m.matmul(v)` | The product of vectors, matrices, or a matrix and a vector. |
 | `any`, `all`, `count`, `both`, `either`, `negate` | Of a mask. |
-| `v[mask]`, `v[mask] = 0`, `m.filter_rows(mask)`, `nd.where(mask, a, b)` | Pick or change what a mask selects. |
+| `v[mask]`, `v[mask] = 0`, `m.filter_rows(mask)`, `numeric.where(mask, a, b)` | Pick or change what a mask selects. |
 | `is_nan`, `drop_nan`, `fill_nan(x)`, `{axis: 0, skip_nan: true}` | Missing numbers, which are NaN. |
 | `sqrt`, `exp`, `ln`, `abs`, `round`, `floor`, `ceil`, `clip(lo, hi)`, `map(f)` | A function of each number. |
 | `equal(b)`, `close_to(b, tolerance)` | One `bool` for two arrays. |
 | `shape()`, `rows()`, `cols()`, `len()` | The size. `len` is the number of elements. |
 | `fill(v)`, `assign(a)` | Write to every place. |
 
-`nd.Vector` and `nd.Matrix` are the types to write in a signature. They are `Nd[float, 1]` and `Nd[float, 2]`.
+`numeric.Vector` and `numeric.Matrix` are the types to write in a signature. They are `NdArray[float, 1]` and
+`NdArray[float, 2]`, where the second argument is the number of dimensions.
 
-`cyber doc --api nd` prints every signature.
+`cyber doc --api numeric` prints every signature.
 
 ## Gotchas
 
@@ -50,10 +52,10 @@ An index with a range is a view, and so is `b := a`. Writing to it changes the o
 to keep the original.
 
 ```cy
-use nd
+use numeric
 use test
 
-m := nd.zeros(2, 2)
+m := numeric.zeros(2, 2)
 col := m[.., 1]
 col += 5
 test.eq(5.0, m[0, 1])
@@ -73,10 +75,10 @@ A view keeps the whole array in memory. Copy a small part of a large array when 
 `and` and `or` take one `bool` on each side.
 
 ```cy
-use nd
+use numeric
 use test
 
-v := nd.vector({3, 1, 4, 1, 5})
+v := numeric.vector({3, 1, 4, 1, 5})
 test.eq('[3.0  4.0]', v[(v > 1).both(v < 5)].text())
 test.eq(true, v.equal(v.copy()))
 ```
@@ -97,13 +99,13 @@ A mean of an empty array is NaN, and a NaN in the input gives a NaN sum.
 
 ```cy
 use math
-use nd
+use numeric
 use test
 
-test.eq(true, math.is_nan(nd.zeros(0).mean()))
-test.eq(true, math.is_nan(nd.vector({1, math.nan}).sum()))
+test.eq(true, math.is_nan(numeric.zeros(0).mean()))
+test.eq(true, math.is_nan(numeric.vector({1, math.nan}).sum()))
 
-m := nd.matrix({{1, 10}, {math.nan, 20}})
+m := numeric.matrix({{1, 10}, {math.nan, 20}})
 test.eq('[1.0  15.0]', m.mean({axis: 0, skip_nan: true}).text())
 test.eq(1.0, m[.., 0].drop_nan().mean())
 ```

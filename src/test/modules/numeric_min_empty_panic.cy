@@ -1,16 +1,16 @@
-use nd
-_ = nd.zeros(0).min()
+use numeric
+_ = numeric.zeros(0).min()
 
 --cytest: panic
 --panic: An empty array has no least or greatest number.
 --
 --[trace]
---nd:931:9 Nd.extreme:
+--numeric:931:9 NdArray.extreme:
 --        panic('An empty array has no least or greatest number.')
 --        ^
---nd:911:12 Nd.min:
+--numeric:911:12 NdArray.min:
 --    return self.extreme(false)
 --           ^
 --@MainPath():2:5 main:
---_ = nd.zeros(0).min()
+--_ = numeric.zeros(0).min()
 --    ^

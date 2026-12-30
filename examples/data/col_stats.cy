@@ -17,7 +17,7 @@
 -- pretend taxi company from a seeded `random`.
 use csv
 use math
-use nd
+use numeric
 use os
 use random
 use term
@@ -96,7 +96,7 @@ fn (&Sample) describe() -> Summary:
     n := self.values.len()
     if n == 0:
         return {count: 0, missing: self.missing, stats: none}
-    xs := nd.vector(self.values)
+    xs := numeric.vector(self.values)
     return {count: n, missing: self.missing, stats: Stats{
         mean: xs.mean(),
         sd: if (n < 2) none else xs.std(),
@@ -111,10 +111,10 @@ fn (&Sample) describe() -> Summary:
 const MaxBins = 1000
 
 -- The histogram of one value or more in 1 bin or more. Values that are all the same make one bin.
-fn histogram(xs []float, bins int) -> nd.Histogram:
-    v := nd.vector(xs)
+fn histogram(xs []float, bins int) -> numeric.Histogram:
+    v := numeric.vector(xs)
     lo, hi := v.min(), v.max()
-    return if (lo == hi) {counts: {xs.len()}, edges: nd.vector({lo, hi})} else v.histogram(bins)
+    return if (lo == hi) {counts: {xs.len()}, edges: numeric.vector({lo, hi})} else v.histogram(bins)
 
 -- Sturges' rule: about `log2(n) + 1` bins.
 fn sturges(n int) -> int:
@@ -181,7 +181,7 @@ fn stats_table(t &Table, cols []int, by ?int) -> str:
         groups = t.groups(b)
     head += 'column'
     lines := [][]str{head + StatNames[..]}
-    numeric := []bool(head.len(), false) + []bool(StatNames.len(), true)
+    right_aligned := []bool(head.len(), false) + []bool(StatNames.len(), true)
     for groups |g|:
         for cols |c|:
             line := []str{}
@@ -189,11 +189,11 @@ fn stats_table(t &Table, cols []int, by ?int) -> str:
                 line += g.key
             line += t.cols[c]
             lines += line + sample(g.rows, c).describe().cells()
-    return layout(lines, numeric)
+    return layout(lines, right_aligned)
 
 -- Rows of cells as columns that line up: text to the left, numbers to the right. A quoted cell of the table can hold
 -- a line break or a tab, which would break the lines, so they are written as `\n`, `\r` and `\t`.
-fn layout(rows [][]str, numeric []bool) -> str:
+fn layout(rows [][]str, right_aligned []bool) -> str:
     shown := [][]str{}
     for rows |row|:
         cells := []str{}
@@ -210,13 +210,13 @@ fn layout(rows [][]str, numeric []bool) -> str:
         for row |i, cell|:
             -- Hangul and CJK take two columns each, so the padding goes by the columns, not the code points.
             pad := ' '.repeat(widths[i] - term.display_width(cell))
-            cells += if (numeric[i]) pad + cell else cell + pad
+            cells += if (right_aligned[i]) pad + cell else cell + pad
         lines += cells.join('  ').trim_right()
     return lines.join('\n')
 
 -- The bars of a histogram, a line for each bin from the least value to the greatest. A bar is made of whole blocks and
 -- an eighth block at its end, so that close counts look different.
-fn bars(h &nd.Histogram, width int) -> str:
+fn bars(h &numeric.Histogram, width int) -> str:
     n_bins := h.counts.len()
     most := 0
     for h.counts |n|:

@@ -10570,41 +10570,41 @@ print(str(coap.decode(data)!.option(coap.UriPath).?))          --> temp
 ```
 
 ### Number arrays.
-The `nd` module has arrays of `float` in one or two dimensions, for statistics and other work on many numbers (Python's `numpy`, Rust's `ndarray`). An operation on a whole array runs in native code, many times faster than a loop over a `[]float`:
+The `numeric` module has arrays of `float` in one or two dimensions, for statistics and other work on many numbers (Python's `numpy`, Rust's `ndarray`). Where `math` works on one number, `numeric` works on many at once. An operation on a whole array runs in native code, many times faster than a loop over a `[]float`:
 ```cy
-use nd
+use numeric
 
-trips := nd.matrix({{1.2, 5200}, {3.4, 7900}, {2.0, 6100}})    -- km, fare
+trips := numeric.matrix({{1.2, 5200}, {3.4, 7900}, {2.0, 6100}})    -- km, fare
 km := trips[.., 0]
 fares := trips[.., 1]
 print(fares / km)                      --> [4333.33  2323.53  3050.0]
 print(trips.mean({axis: 0}))           --> [2.2  6400.0]
 print(fares.sum())                     --> 19200.0
 ```
-- `nd.Vector` has one dimension and `nd.Matrix` has two. They are names of `nd.Nd[float, 1]` and `nd.Nd[float, 2]`. The number of dimensions is part of the type, so `m[1]` on a matrix is a compile error: '`Nd[float, 2]` takes 2 indexes in `[]`, found 1.'
-- Make one with `nd.vector`, `nd.matrix`, `nd.zeros`, `nd.ones`, `nd.full`, `nd.range`, `nd.linspace` or `nd.identity`. A literal works where the type is known: `var m nd.Matrix = {{1, 2}, {3, 4}}`.
+- `numeric.Vector` has one dimension and `numeric.Matrix` has two. They are names of `numeric.NdArray[float, 1]` and `numeric.NdArray[float, 2]`. The number of dimensions is part of the type, so `m[1]` on a matrix is a compile error: '`NdArray[float, 2]` takes 2 indexes in `[]`, found 1.'
+- Make one with `numeric.vector`, `numeric.matrix`, `numeric.zeros`, `numeric.ones`, `numeric.full`, `numeric.range`, `numeric.linspace` or `numeric.identity`. A literal works where the type is known: `var m numeric.Matrix = {{1, 2}, {3, 4}}`.
 - An index with a range is a view that shares the numbers: `m[1, ..]` is a row, `m[.., 0]` a column, `m[0..2, 1..]` a block. `m.t()`, `reshape` and `b := a` share them too. A write to a view changes the original. `a.copy()` has its own numbers.
 - `+ - * / **` work element by element on two arrays of the same shape, or on an array and a number on either side. `+= -= *= /=` change the array in place, also through a view: `m[.., 1] += 10`. Different shapes panic with 'Cannot add arrays of shapes [2, 3] and [3, 2].'
 - `{axis: 0}` goes down the rows and gives a number for each column. `{axis: 1}` gives one for each row.
 - `sum`, `mean`, `min`, `max`, `variance`, `std`, `median` and `quantile(p)` take all numbers or an axis. `std` and `variance` are of a sample, with `n - 1` below, unless `{ddof: 0}` says otherwise (for a matrix together with an axis).
-- A comparison gives a mask, an array of `bool`. `v[v > 1]` picks numbers, `v[v < 0] = 0` changes them, `m.filter_rows(m[.., 0] > 1)` picks rows, and `nd.where(mask, a, b)` chooses between two. Join masks with `both`, `either` and `negate`. `==` gives a mask too, so two arrays are the same when `a.equal(b)`.
+- A comparison gives a mask, an array of `bool`. `v[v > 1]` picks numbers, `v[v < 0] = 0` changes them, `m.filter_rows(m[.., 0] > 1)` picks rows, and `numeric.where(mask, a, b)` chooses between two. Join masks with `both`, `either` and `negate`. `==` gives a mask too, so two arrays are the same when `a.equal(b)`.
 - NaN stands for a missing number. It spreads through every operation, unless `drop_nan`, `fill_nan(x)` or `{axis: 0, skip_nan: true}` leaves it out.
 
 ```cy
-use nd
+use numeric
 
-m := nd.zeros(2, 3)
+m := numeric.zeros(2, 3)
 m[0, ..] = 1
-m[.., 2] = nd.vector({7, 8})
+m[.., 2] = numeric.vector({7, 8})
 print(m)
 --> [1.0  1.0  7.0]
 --> [0.0  0.0  8.0]
 ```
 
 ```cy
-use nd
+use numeric
 
-fares := nd.vector({5200, 7900, 6100, 31000})
+fares := numeric.vector({5200, 7900, 6100, 31000})
 print(fares.median())                       --> 7000.0
 usual := fares[fares < fares.quantile(0.9)]
 print(usual)                                --> [5200.0  7900.0  6100.0]
@@ -10613,21 +10613,21 @@ print((usual - usual.mean()) / usual.std()) --> [-0.872872  1.09109  -0.218218]
 
 `*` multiplies the numbers at the same place. `v.dot(w)` is the sum of those products, and `matmul` is the product of a matrix with a matrix or a vector:
 ```cy
-use nd
+use numeric
 
-prices := nd.matrix({{1200, 800}, {1500, 700}})
-amounts := nd.vector({2, 3})
+prices := numeric.matrix({{1200, 800}, {1500, 700}})
+amounts := numeric.vector({2, 3})
 print(prices.matmul(amounts))     --> [4800.0  5100.0]
 print(prices.row(0).dot(amounts)) --> 4800.0
 ```
 
-A table of text, as `csv.parse` gives it, becomes a matrix with `from_rows`. `cols` picks columns by their index and `blank` is the number for an empty cell. A cell that is not a number is `error.Type`, and `nd.Diag` tells the row, the cell and the reason. `sub_row(v)` and its like take a vector with a number for each column, and `sub_col(v)` one with a number for each row:
+A table of text, as `csv.parse` gives it, becomes a matrix with `from_rows`. `cols` picks columns by their index and `blank` is the number for an empty cell. A cell that is not a number is `error.Type`, and `numeric.Diag` tells the row, the cell and the reason. `sub_row(v)` and its like take a vector with a number for each column, and `sub_col(v)` one with a number for each row:
 ```cy
 use math
-use nd
+use numeric
 
 rows := {{'Seoul', '1', '5200'}, {'Busan', '3', '7900'}, {'Daegu', '', '6100'}}
-m := nd.from_rows(rows, {cols: {1, 2}, blank: math.nan})!
+m := numeric.from_rows(rows, {cols: {1, 2}, blank: math.nan})!
 means := m.mean({axis: 0, skip_nan: true})
 print(means)            --> [2.0  6400.0]
 print(m.sub_row(means))
@@ -12369,7 +12369,7 @@ if (code == CL_ERROR_COMPILE) {
 A host that runs scripts it does not trust bounds the time, the stack and the memory of an eval:
 
 * `cl_vm_interrupt(vm)` asks the running eval to stop at its next checkpoint (a loop back edge or a call). It is safe to call from another thread, for example from a wall clock timer. The eval returns `CL_ERROR_INTERRUPT` after unwinding like a panic, and the VM can be used again. Each eval clears an earlier request when it starts.
-* `cl_vm_set_fuel(vm, fuel)` limits each following eval to `fuel` checkpoints. An eval that runs out returns `CL_ERROR_INTERRUPT`. Zero or less removes the limit. Unlike a timer, fuel gives the same result on every run. A native function of a standard module counts as the one call, however long it takes, except `matmul` of `nd`, which takes one more checkpoint for each 128 multiplications.
+* `cl_vm_set_fuel(vm, fuel)` limits each following eval to `fuel` checkpoints. An eval that runs out returns `CL_ERROR_INTERRUPT`. Zero or less removes the limit. Unlike a timer, fuel gives the same result on every run. A native function of a standard module counts as the one call, however long it takes, except `matmul` of `numeric`, which takes one more checkpoint for each 128 multiplications.
 * `cl_vm_set_stack_limit(vm, bytes)` caps the stack of the main thread and of the threads it spawns. The default is 128 MiB. A call that needs more panics with `Stack overflow.`
 * `cl_vm_set_memory_limit(vm, bytes)` limits the memory that the VM holds through its allocator. An allocation of the script that does not fit panics with `OutOfMemory`. `cl_vm_memory_used(vm)` returns what the VM holds now. To give a script N bytes, a host sets the limit to `cl_vm_memory_used(vm) + N`.
 

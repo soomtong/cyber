@@ -1,15 +1,15 @@
-use nd
-m := nd.zeros(2, 3)
+use numeric
+m := numeric.zeros(2, 3)
 print(m[1, 3])
 
 --cytest: panic
 --panic: The column 3 is out of bounds for the shape [2, 3].
 --
 --[trace]
---nd:385:9 Nd.at:
+--numeric:385:9 NdArray.at:
 --        panic('The column %{c} is out of bounds for the shape %{self.shape_text()}.')
 --        ^
---nd:396:22 Nd.@index:
+--numeric:396:22 NdArray.@index:
 --    return self.data[self.at(r, c)]
 --                     ^
 --@MainPath():3:7 main:

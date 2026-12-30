@@ -1,5 +1,5 @@
-use nd
-m := nd.zeros(2, 3)
+use numeric
+m := numeric.zeros(2, 3)
 _ = m[0, 2..5]
 
 --cytest: panic
@@ -12,7 +12,7 @@ _ = m[0, 2..5]
 --core:7024:9 Range.within:
 --        panic_oob(end)
 --        ^
---nd:423:10 Nd.@index:
+--numeric:423:10 NdArray.@index:
 --    w := cs.within(self.dims[1])
 --         ^
 --@MainPath():3:5 main:

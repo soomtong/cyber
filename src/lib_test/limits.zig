@@ -871,8 +871,8 @@ test "cl_vm_interrupt stops a matrix product." {
     var res: C.EvalResult = undefined;
     try zt.eq(C.ErrorInterrupt, C.vm_eval(vm,
         \\use mod
-        \\use nd
-        \\a := nd.ones(4000, 4000)
+        \\use numeric
+        \\a := numeric.ones(4000, 4000)
         \\mod.started()
         \\_ = a.matmul(a)
         \\mod.ended()
@@ -890,8 +890,8 @@ test "cl_vm_set_fuel counts the work of a matrix product." {
     defer C.setSilent(false);
 
     const src =
-        \\use nd
-        \\a := nd.ones(200, 200)
+        \\use numeric
+        \\a := numeric.ones(200, 200)
         \\_ = a.matmul(a)
     ;
     var res: C.EvalResult = undefined;

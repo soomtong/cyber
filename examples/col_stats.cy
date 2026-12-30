@@ -15,7 +15,7 @@
 -- pretend taxi company from a seeded `random`.
 use csv
 use math
-use nd
+use numeric
 use os
 use random
 use term
@@ -49,7 +49,7 @@ fn describe(s Sample) -> Stats:
     if s.values.len() == 0:
         return {count: 0, missing: s.missing, mean: math.nan, sd: math.nan, min: math.nan, q1: math.nan,
             median: math.nan, q3: math.nan, max: math.nan}
-    xs := nd.vector(s.values)
+    xs := numeric.vector(s.values)
     return Stats{
         count: xs.len(),
         missing: s.missing,
@@ -106,7 +106,7 @@ fn fmt(x float) -> str:
 
 -- Rows of cells as columns that line up: text to the left, numbers to the right. A quoted cell of the table can hold
 -- a line break or a tab, which would break the lines, so they are written as `\n`, `\r` and `\t`.
-fn layout(rows [][]str, numeric []bool) -> str:
+fn layout(rows [][]str, right_aligned []bool) -> str:
     shown := [][]str{}
     for rows |row|:
         cells := []str{}
@@ -123,7 +123,7 @@ fn layout(rows [][]str, numeric []bool) -> str:
         for row |i, cell|:
             -- Hangul and CJK take two columns each, so the padding goes by the columns, not the code points.
             pad := ' '.repeat(widths[i] - term.display_width(cell))
-            cells += if (numeric[i]) pad + cell else cell + pad
+            cells += if (right_aligned[i]) pad + cell else cell + pad
         lines += cells.join('  ').trim_right()
     return lines.join('\n')
 
@@ -140,7 +140,7 @@ fn stats_table(t &Table, cols []int, by ?int) -> str:
         head += t.cols[b]
     head += 'column'
     rows := [][]str{head + StatNames[..]}
-    numeric := []bool(head.len(), false) + []bool(StatNames.len(), true)
+    right_aligned := []bool(head.len(), false) + []bool(StatNames.len(), true)
     for groups(t, by) |g|:
         for cols |c|:
             row := []str{}
@@ -148,7 +148,7 @@ fn stats_table(t &Table, cols []int, by ?int) -> str:
                 row += g.key
             row += t.cols[c]
             rows += row + stat_cells(describe(sample(t, c, g.rows)))
-    return layout(rows, numeric)
+    return layout(rows, right_aligned)
 
 -- The rows that have the same value in a column.
 type Group:
@@ -177,10 +177,10 @@ fn all_rows(t &Table) -> []int:
 -- The bars of a histogram, a line for each bin from the least value to the greatest. The last bin takes its upper end
 -- too. A bar is made of whole blocks and an eighth block at its end, so that close counts look different.
 fn histogram(xs []float, bins int, width int) -> str:
-    v := nd.vector(xs)
+    v := numeric.vector(xs)
     lo, hi := v.min(), v.max()
     -- Values that are all the same make one bin.
-    h := if (lo == hi) nd.Histogram{counts: {xs.len()}, edges: nd.vector({lo, hi})} else v.histogram(bins)
+    h := if (lo == hi) numeric.Histogram{counts: {xs.len()}, edges: numeric.vector({lo, hi})} else v.histogram(bins)
     n_bins := h.counts.len()
     most := 0
     for h.counts |n|:

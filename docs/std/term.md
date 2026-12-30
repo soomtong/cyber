@@ -83,7 +83,7 @@ From [examples/col_stats.cy](../../examples/col_stats.cy):
         for row |i, cell|:
             -- Hangul and CJK take two columns each, so the padding goes by the columns, not the code points.
             pad := ' '.repeat(widths[i] - term.display_width(cell))
-            cells += if (numeric[i]) pad + cell else cell + pad
+            cells += if (right_aligned[i]) pad + cell else cell + pad
         lines += cells.join('  ').trim_right()
 ```
 

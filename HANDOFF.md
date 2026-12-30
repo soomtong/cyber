@@ -6,7 +6,7 @@
   28의 끝낸 일 · 성능 작업 · 빌림 마감, 맨 끝 절 "2026-12-29 HANDOFF 정리 때 옮긴 항목"에 2026-12-28의 버그 묶음)
 - 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정: `docs/dev-notes.md`
 - 결정: `docs/decisions/INDEX.md`
-- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-293, 머리에 열린 항목 현황, '빌림의 열린 구멍' 절)
+- 발견 이슈: `docs/study/10-findings-register.md`(6절에 N-1 ~ N-296, 머리에 열린 항목 현황, '빌림의 열린 구멍' 절)
 
 ## 목표
 
@@ -44,7 +44,7 @@ Homebrew `soomtong/tap/cyber`). 기록은
     N-244(`if` 식 · 괄호 친 리터럴 인자의 오버로드 리터럴 순서와 모호성 검사, 깨지는 변경), N-272(컴파일 시간 호출의
     모호성 검사, 깨지는 변경)
 - 다음 순서(사용자 지시, 2026-12-30): 배열 모듈 `numeric`이 0.5.18로 나갔다. origin을 받아 버그 수정을 이어 간다.
-  새 번호는 N-293부터다(wasm32의 4 GiB 넘는 리스트는 번호가 겹쳐 N-284로 옮겼다).
+  새 번호는 N-297부터다(wasm32의 4 GiB 넘는 리스트는 번호가 겹쳐 N-284로 옮겼다).
 - 네트워크(HTTP/1.1 서버, CoAP, CBOR)는 다른 기기의 세션이 했다. 8단계 게이트웨이 예제(`examples/sensor_gateway.cy`)까지
   계획을 모두 마쳐 master에 들어왔다(2026-12-29 `53f0c1f2`, 아래 "사용자 결정 대기"의 네트워크 항목). 그 세션이 등록한
   버그는 그 세션이 처리한다.
@@ -73,9 +73,10 @@ Homebrew `soomtong/tap/cyber`). 기록은
 2. 조용히 틀리는 것: N-223(평가 순서), N-275(N-274의 남은 형태: 더 큰 인자 안의 호출과 템플릿 후보),
    N-277(컴파일 시간 `if` 식 인자가 런타임과 다른 후보, 설계 필요), N-273(top-level `const`의 모호성 검사가 다른 곳의
    사용에 따라 달라진다), N-282의 남은 형태(행 끝).
-3. 맞는 프로그램이 panic하거나 거부되는 것: N-220.
-4. 오류 문구와 세션: N-209(타입 오류 대신 'Internal error'), N-210(다시 선언한 타입이 실패하면 앞 타입이 사라짐),
+3. 맞는 프로그램이 panic하거나 거부되는 것: N-220, N-294(함수를 상수에 담기).
+4. 오류 문구와 세션: N-296(컴파일 시간 오류 문구의 내부 이름), N-209(타입 오류 대신 'Internal error'), N-210(다시 선언한 타입이 실패하면 앞 타입이 사라짐),
    N-288(같은 꼴의 함수 · `main`). N-286을 고친 다른 기기의 세션이 등록했다. 손대기 전에 그쪽이 맡는지 사용자에게 묻는다.
+5. 사용자 결정이 먼저인 것: N-295(반환값이 없는 함수의 결과를 이름에 담는 것을 오류로 할지, 깨지는 변경).
 
 - [ ] 2026-12-29의 깨지는 변경을 tars-agent 프롬프트(`prompt/cyber-subset.md` · `.en.md`)와 `docs/TODO.md`에 옮긴다: `@deinit`만 있는 타입은 `NoCopy`(N-260),
   멤버의 멤버를 옮긴 뒤 그 멤버를 통째로 옮기기 거절(N-254), `sink` 람다의 타입과 이동(N-265), `if` 식 · 괄호 친
@@ -251,7 +252,8 @@ Homebrew `soomtong/tap/cyber`). 기록은
 - agent-guide.md의 정렬 예(최상위 `c := &counts`)는 세션에서 거부된다. 세션에서도 되는 예로 바꿀지 볼 만하다.
 - `parse_args`: `-min 3`(띄어 쓴 값)은 `min`이 빈 값이 된다. 사용법(usage) 생성이 없다. 종료 코드 2 경로는 behavior 시험
   밖에 있다.
-- 작은 것: `Slice == Span` 섞기 불가, 내려가는 범위의 `step_by`는 `for` 머리에서만 됨, `Duration.truncate` 없음.
+- 작은 것: `Slice == Span` 섞기 불가, 내려가는 범위의 `step_by`는 `for` 머리에서만 됨, `Duration.truncate` 없음,
+  LSP에서 옵션 값의 `p.` 완성이 빈 목록(`.?`나 `?.`를 제안할 수 있다).
 - 그 밖에: `deny_ffi`의 호스트 계약(`project_deny_ffi.md`), 키 단위 raw 입력(`project_std_stdin.md` 결정 11), wasm의
   `File.write`, `os.cmd`의 시험 `modules/os_cmd.cy`는 Windows에서 건너뛴다(`os_cmd_pipe.cy`는 돈다).
 - 다시 걸리면 볼 마찰(결정 대기 아님): generator 안 `for` 너머 `yield`, generator를 slice로 모으기, slice `map`, 튜플

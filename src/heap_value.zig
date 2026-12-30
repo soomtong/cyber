@@ -38,6 +38,11 @@ pub fn copyValueTo(self: *cy.Heap, val_t: *cy.Type, dst: [*]u8, src: [*]const u8
         bt.F32 => {
             @as(*u32, @ptrCast(@alignCast(dst))).* = @as(*const u32, @ptrCast(@alignCast(src))).*;
         },
+        // A compile-time struct with an `i16` field: `Box[i16]{a: 1}` (N-281).
+        bt.R16,
+        bt.I16 => {
+            @as(*u16, @ptrCast(@alignCast(dst))).* = @as(*const u16, @ptrCast(@alignCast(src))).*;
+        },
         bt.R8,
         bt.I8,
         bt.Bool => {

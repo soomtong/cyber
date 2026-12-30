@@ -2855,7 +2855,23 @@ pub fn semaUnExpr(c: *cy.Chunk, unary: *ast.Unary, expr: sema.Cstr) !sema.ExprRe
                 }
                 return c.semaConst(@bitCast(val), c.sema.i64_t, node);
             } else {
-                child = try c.semaExprTarget(unary.child, neg_target_t);
+                // In the exact pass of an overloaded call (`return_infer_error` without `fit_target`), the operand is
+                // not fit to the parameter either: `h(-x)` with an `int` `x` is not an exact match for `fn h(a float)`
+                // (N-282). Elsewhere the target fits the operand (`var i int = -x32 * 1000000000` widens `x32`).
+                const fit = expr.fit_target or !expr.return_infer_error;
+                child = try c.semaExpr(unary.child, .{
+                    .target_t = neg_target_t,
+                    .reqTypeCstr = false,
+                    .fit_target = fit,
+                    // `- -x` keeps the exact pass for the inner `-`.
+                    .return_infer_error = !fit and isUnaryMinus(unary.child),
+                });
+                if (!fit and child.type.kind() == .raw) {
+                    // A `byte` has no `-`: it is negated as the number of the target, as without the exact pass.
+                    if (neg_target_t) |target_t| {
+                        if (try sema_lit.semaFitTarget(c, child, target_t, unary.child)) |fitted| child = fitted;
+                    }
+                }
             }
 
             try checkNeverOperand(c, child.type, "-", unary.child);
@@ -2982,6 +2998,14 @@ pub fn semaUnExpr(c: *cy.Chunk, unary: *ast.Unary, expr: sema.Cstr) !sema.ExprRe
 
 /// The target type for the operand of a unary operator. A `?T` or `!T` target gives `T`: the operator works on
 /// a `T` and its result is wrapped after. Passing the target as is wraps the operand before the operator sees it.
+fn isUnaryMinus(node: *ast.Node) bool {
+    return switch (node.type()) {
+        .group => isUnaryMinus(node.cast(.group).child),
+        .unary_expr => node.cast(.unary_expr).op == .minus,
+        else => false,
+    };
+}
+
 pub fn unaryOperandTarget(target_opt: ?*cy.Type) ?*cy.Type {
     var target_t = target_opt orelse return null;
     while (true) {

@@ -137,7 +137,7 @@
 
 ## 그 밖의 고침
 
-- wasm32에서 4 GiB를 넘는 리스트를 만들면 프로세스가 죽는 대신 'OutOfMemory' panic이 난다(N-282).
+- wasm32에서 4 GiB를 넘는 리스트를 만들면 프로세스가 죽는 대신 'OutOfMemory' panic이 난다(N-284).
 - `Array.ensure_unused_cap(n)`이 `n`개의 자리를 더 만들지 않던 것을 고쳤다(N-193). `cap() + 1`만 요구해서 미리 늘리는
   효과가 없었다. 이제 `len() + n`까지 늘린다. 0 이하는 아무것도 하지 않는다.
 - `time.parse_duration`이 범위 안의 19자리 `ns`(`'1000000000000000000ns'`)를 `error.Range`로 거절하던 것을
@@ -146,6 +146,18 @@
   'Cannot find the symbol `Two` in `P`.'였다. 별칭이 모듈 맨 위에 선언되어 있었다. 깨지는 변경: 이제 그 타입의 멤버라
   같은 이름의 멤버(`type P::Two = int`, `fn P::Two()`, enum case)와 겹치면 오류이고, 부모 타입보다 앞에 선언하면
   매개변수 없는 별칭처럼 'Undeclared symbol `P`.'다. 별칭의 대상에서 `Self`는 그 타입이다.
+- 컴파일 시간에 `i16` · `r16` 필드가 있는 struct를 만들면(`Box[i16]{a: 1}`) 컴파일러가 'panic: Unsupported: Int
+  .int'로 죽던 것을 고쳤다(N-281).
+- Debug 빌드에서 `const T type = int`가 'panic: Expected resolved type type.'로 죽던 것을 고쳤다(N-280). 이제
+  'A constant cannot have the type `type`. Declare a type alias: `type T = ...`.' 오류다.
+- 오버로드된 컴파일 시간 호출에 `EvalStr` · `EvalBuffer` 인자를 넘기면(`const C = k('ab')`) 컴파일러가
+  'panic: Double free'(ReleaseSafe는 'panic: integer overflow')로 죽던 것을 고쳤다(N-276). 너무 깊은 컴파일 시간
+  재귀로 멈춘 호출의 인자가 새던 것도 고쳤다.
+- 오버로드 호출에서 `-x`(`int`)가 먼저 선언된 `fn h(a float)`를 고르던 것을 고쳤다(N-282). 정확 일치 단계에서
+  단항 `-`가 피연산자를 매개변수 타입으로 바꿨다. 이제 `x`처럼 `fn h(a int)`가 맞는다. 메서드(`v.m(-x)`), `@init`
+  (`V(-x)`), `-v.a`, `-n()`, `-(x * 2)`, `- -x`, `if` 가지의 `-x`도 같고, `k(-x32)`는 `fn k(a i32)`를 고른다.
+  깨지는 변경: `x`가 모호한 자리(`fn p(a float)` · `fn p(a ?int)`)에서는 `p(-x)`, `p(-(x))`, `p(-v.a)`, `p(~x)`,
+  `p(if (c) -x else 0)`도 모호하다는 오류다. 컴파일 시간 호출(`const W = w()`)도 같다. 전에는 첫 후보를 골랐다. 오버로드 밖(`var i int = -x32 * 2`)은 그대로다.
 - 자기를 참조하는 템플릿 타입 별칭(`type L[K Any] = ?^L[K]`)이 컴파일러를 죽이던 것을 고쳤다(N-278). 이제
   'The type alias is used before its target is known: ...' 오류다. 별칭 대상이 만드는 타입의 필드가 그 별칭을 쓰는
   경우(`type L[K Any] = ?^Node[K]`와 `Node[K]`의 `next L[K]` 필드)도 크래시 대신 같은 오류다. 필드에는 대상 타입

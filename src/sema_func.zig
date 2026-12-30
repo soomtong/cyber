@@ -1561,6 +1561,8 @@ fn isProbeSafeArg(node: *ast.Node) bool {
         .string_lit, .sq_string_lit => true,
         .accessExpr => isProbeSafeArg(node.cast(.accessExpr).left),
         .group => isProbeSafeArg(node.cast(.group).child),
+        // A unary operator (`-x`, `!x`, `~x`) of such a part is checked like the part (N-282).
+        .unary_expr => isProbeSafeArg(node.cast(.unary_expr).child),
         // An `if` expression of such parts takes its type from the parameter like its branches (N-244).
         .if_expr => {
             const if_expr = node.cast(.if_expr);
@@ -1575,6 +1577,7 @@ fn isProbeSafeArg(node: *ast.Node) bool {
 fn isCtProbeSafeArg(node: *ast.Node) bool {
     return switch (node.type()) {
         .group => isCtProbeSafeArg(node.cast(.group).child),
+        .unary_expr => isCtProbeSafeArg(node.cast(.unary_expr).child),
         .if_expr => {
             const if_expr = node.cast(.if_expr);
             return isCtProbeSafeCond(if_expr.cond) and isCtProbeSafeArg(if_expr.body) and isCtProbeSafeArg(if_expr.else_expr);
@@ -2137,14 +2140,8 @@ fn matchOverloadedFuncCt(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argumen
             return null;
         };
         defer {
-            const args = c.valueStack.items[res.arg_start..];
-            for (args, 0..) |arg, i| {
-                const arg_t = c.typeStack.items[res.argt_start + i];
-                // Only reference args are owned by the callsite.
-                if (arg_t.isObjectLike()) {
-                    c.heap.destructValue2(arg_t, arg);
-                }
-            }
+            // As for a call that is not overloaded, the callee owns the arguments: the parameters of the body and a
+            // non-generic host function release them. Releasing a reference argument here too freed it twice (N-276).
             c.valueStack.items.len = res.arg_start;
             c.typeStack.items.len = res.argt_start;
         }

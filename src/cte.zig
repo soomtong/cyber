@@ -27,6 +27,10 @@ const EvalStmtResult = struct {
 };
 
 pub fn evalFunc(c: *cy.Chunk, func: *cy.Func, args: []const Value, node: *ast.Node) !Value {
+    // The function owns the arguments from here: a bound one is destructed with the block, and one not bound yet
+    // when the call fails (too deep, N-276) is destructed here.
+    var bound: usize = 0;
+    errdefer for (args[bound..], bound..) |arg, i| c.heap.destructValue2(func.sig.params()[i].get_type(), arg);
     try sema_resolve.pushInlineEvalFuncContext(c, func, node);
     const ctx = sema_resolve.getResolveContext(c);
     ctx.has_ct_params = true;
@@ -49,6 +53,7 @@ pub fn evalFunc(c: *cy.Chunk, func: *cy.Func, args: []const Value, node: *ast.No
         param_node_idx += 1;
         const name = param_node.name_type.as_name();
         try ctx.setCtParam(c.heap, name, params[i].get_type(), arg);
+        bound = i + 1;
         try ctx.ct_locals.append(c.alloc, name);
     }
 

@@ -351,6 +351,8 @@ fn test_functions(run: *Runner) void {
     run.case("functions/call_overload_if_expr_literal_round.cy");
     run.case("functions/call_overload_if_expr_ambiguous_error.cy");
     run.case("functions/call_overload_neg_lit_ambiguous_error.cy");
+    run.case("functions/call_overload_neg_arg.cy");
+    run.case("functions/call_overload_neg_arg_ambiguous_error.cy");
     run.case("functions/call_overload_group_lit_ambiguous_error.cy");
     run.case("functions/func_ct_param_type_error.cy");
     run.case("functions/func_ct_param_dep_type_error.cy");
@@ -1714,6 +1716,11 @@ fn test_meta(run: *Runner) void {
     run.case("meta/ct_eval_steps_overload_call_arg_error.cy");
     run.case("meta/ct_overload_call_arg_error_once.cy");
     run.case("meta/ct_overload_call_arg_mismatch_error.cy");
+    run.case("meta/ct_overload_neg_arg_ambiguous_error.cy");
+    run.case("meta/ct_overload_eval_str_arg.cy");
+    run.case("meta/ct_overload_eval_str_arg_error.cy");
+    run.case("meta/ct_eval_str_arg_deep_error.cy");
+    run.case("meta/ct_struct_i16_field.cy");
     run.case("meta/ct_ex_borrow_method.cy");
     run.case("meta/ct_scope_temp_recv.cy");
     run.case("meta/ct_ex_borrow_const_error.cy");
@@ -2149,6 +2156,7 @@ fn test_vars(run: *Runner) void {
     run.case("vars/const.cy");
     run.case("vars/const_init_rtval_error.cy");
     run.case("vars/const_init_ctval_error.cy");
+    run.case("vars/const_type_type_error.cy");
     run.case("vars/const_write_error.cy");
     run.case("vars/const_struct_str.cy");
     run.case("vars/const_slice_error.cy");

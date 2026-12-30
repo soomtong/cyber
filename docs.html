@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.17-dev 1056-e2eadf3</span>
+    <span class="version">v0.5.17-dev 1060-bd6406c</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -9528,7 +9528,7 @@ print(data.len())                                              --&gt; 9
 print(str(coap.decode(data)!.option(coap.UriPath).?))          --&gt; temp
 </code></pre>
 <h3 id="number-arrays"><a class="anchor" href="#number-arrays" aria-hidden="true" tabindex="-1">#</a>Number arrays</h3>
-<p>The <code>numeric</code> module has arrays of <code>float</code> in one or two dimensions, for statistics and other work on many numbers (Python's <code>numpy</code>, Rust's <code>ndarray</code>). Where <code>math</code> works on one number, <code>numeric</code> works on many at once. An operation on a whole array runs in native code, many times faster than a loop over a <code>[]float</code>:</p>
+<p>The <code>numeric</code> module has arrays of numbers in one or two dimensions, for statistics and other work on many numbers (Python's <code>numpy</code>, Rust's <code>ndarray</code>). Where <code>math</code> works on one number, <code>numeric</code> works on many at once. An operation on a whole array runs in native code, many times faster than a loop over a <code>[]float</code>:</p>
 <pre><code class="language-cy">use numeric
 
 trips := numeric.matrix({{1.2, 5200}, {3.4, 7900}, {2.0, 6100}})    -- km, fare
@@ -9539,7 +9539,7 @@ print(trips.mean({axis: 0}))           --&gt; [2.2  6400.0]
 print(fares.sum())                     --&gt; 19200.0
 </code></pre>
 <ul>
-<li><code>numeric.Vector</code> has one dimension and <code>numeric.Matrix</code> has two. They are names of <code>numeric.NdArray[float, 1]</code> and <code>numeric.NdArray[float, 2]</code>. The number of dimensions is part of the type, so <code>m[1]</code> on a matrix is a compile error: '<code>NdArray[float, 2]</code> takes 2 indexes in <code>[]</code>, found 1.'</li>
+<li><code>numeric.Vector</code> has one dimension and <code>numeric.Matrix</code> has two. They are names of <code>numeric.NdArray[float, 1]</code> and <code>numeric.NdArray[float, 2]</code>. The number of dimensions is part of the type, so <code>m[1]</code> on a matrix is a compile error: write <code>m[1, ..]</code> for a row.</li>
 <li>Make one with <code>numeric.vector</code>, <code>numeric.matrix</code>, <code>numeric.zeros</code>, <code>numeric.ones</code>, <code>numeric.full</code>, <code>numeric.range</code>, <code>numeric.linspace</code> or <code>numeric.identity</code>. A literal works where the type is known: <code>var m numeric.Matrix = {{1, 2}, {3, 4}}</code>.</li>
 <li>An index with a range is a view that shares the numbers: <code>m[1, ..]</code> is a row, <code>m[.., 0]</code> a column, <code>m[0..2, 1..]</code> a block. <code>m.t()</code>, <code>reshape</code> and <code>b := a</code> share them too. A write to a view changes the original. <code>a.copy()</code> has its own numbers.</li>
 <li><code>+ - * / **</code> work element by element on two arrays of the same shape, or on an array and a number on either side. <code>+= -= *= /=</code> change the array in place, also through a view: <code>m[.., 1] += 10</code>. Different shapes panic with 'Cannot add arrays of shapes [2, 3] and [3, 2].'</li>
@@ -9573,6 +9573,35 @@ amounts := numeric.vector({2, 3})
 print(prices.matmul(amounts))     --&gt; [4800.0  5100.0]
 print(prices.row(0).dot(amounts)) --&gt; 4800.0
 </code></pre>
+<p><code>take</code> picks numbers by a list of indexes, in the order of the list. <code>take_rows</code> and <code>take_cols</code> do it for a matrix. With <code>argsort</code>, which gives the indexes in sorted order, they put a whole table in the order of one column:</p>
+<pre><code class="language-cy">use numeric
+
+prices := numeric.vector({5200, 7900, 3100, 8800})
+print(prices.take({3, 0, 3}))        --&gt; [8800.0  5200.0  8800.0]
+
+-- price, amount
+table := numeric.matrix({{5200, 3}, {7900, 1}, {3100, 9}, {8800, 2}})
+dear_first := (-table[.., 0]).argsort()
+print(table.take_rows(dear_first[..2]))
+--&gt; [8800.0  2.0]
+--&gt; [7900.0  1.0]
+</code></pre>
+<p>The elements are <code>float</code> unless you say otherwise. <code>int</code> keeps counts and ids exact, and <code>f32</code> takes half the memory with about 7 digits. Name the type first, as in <code>numeric.vector(int, xs)</code>, <code>numeric.matrix(int, rows)</code>, <code>numeric.zeros(int, n)</code>, <code>ones</code> and <code>full</code>, or convert with <code>a.to(int)</code>, as in <code>numeric.range(0..n).to(int)</code>. The types are <code>numeric.IntVector</code>, <code>numeric.IntMatrix</code>, <code>numeric.F32Vector</code> and <code>numeric.F32Matrix</code>:</p>
+<pre><code class="language-cy">use numeric
+
+counts := numeric.vector(int, {7, 2, 9})
+print(counts * 2)                    --&gt; [14  4  18]
+print(counts / 2)                    --&gt; [3  1  4]
+print(counts.sum())                  --&gt; 18
+print(counts.to(float) / 2)          --&gt; [3.5  1.0  4.5]
+print((counts &gt; 5).to(int))          --&gt; [1  0  1]
+</code></pre>
+<ul>
+<li>An <code>int</code> array calculates like one <code>int</code>: <code>/</code> drops the fraction, and it panics with 'Integer overflow.' and 'Division by zero.' NumPy wraps around on an overflow and gives floats for <code>/</code>.</li>
+<li>Two arrays of different types do not mix, and neither do an <code>int</code> array and a <code>float</code>. Convert one side: <code>counts.to(float) * 1.5</code>. A number next to an <code>f32</code> array takes the type <code>f32</code>.</li>
+<li><code>mean</code>, <code>std</code>, <code>variance</code>, <code>median</code> and <code>quantile</code> of any type are <code>float</code>. The <code>sum</code> of <code>f32</code> numbers is a <code>float</code> too. <code>matmul</code>, <code>dot</code>, <code>histogram</code>, <code>stack_rows</code>, <code>stack_cols</code>, <code>sqrt</code>, <code>exp</code>, <code>ln</code>, <code>round</code>, <code>floor</code>, <code>ceil</code> and <code>close_to</code> are for <code>float</code> arrays only.</li>
+<li><code>to(int)</code> drops the fraction, and panics for NaN and for a number that does not fit.</li>
+</ul>
 <p>A table of text, as <code>csv.parse</code> gives it, becomes a matrix with <code>from_rows</code>. <code>cols</code> picks columns by their index and <code>blank</code> is the number for an empty cell. A cell that is not a number is <code>error.Type</code>, and <code>numeric.Diag</code> tells the row, the cell and the reason. <code>sub_row(v)</code> and its like take a vector with a number for each column, and <code>sub_col(v)</code> one with a number for each row:</p>
 <pre><code class="language-cy">use math
 use numeric

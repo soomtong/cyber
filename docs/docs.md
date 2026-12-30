@@ -5155,6 +5155,15 @@ print(add_int(1, 2))    --> 3
 print(add[float](1, 2)) --> 3.0
 ```
 
+The expanded function can also be called at compile time:
+```cy
+fn square[T Any](n T) -> T:
+    return n * n
+
+const Area = square[int](4)
+print(Area)             --> 16
+```
+
 A call does not infer the template parameters from the arguments. To infer them, declare them in the parameter types with `%` (see [Infer parameter](#infer-parameter)):
 ```cy
 add(1, 2)    --> CompileError: `add` is a function template, so a call does not infer its template parameters. Give them, `add[int](...)`, or declare them in the parameter types with `%`, `fn add(x %T)`.

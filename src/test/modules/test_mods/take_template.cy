@@ -14,3 +14,6 @@ fn push_all[T Any](p Ptr[[]T], a T, b T):
 
 fn total() -> int:
     return store.len()
+
+fn same[T Any](a T) -> T:
+    return a

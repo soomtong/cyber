@@ -1332,7 +1332,12 @@ fn evalCallExpr(c: *cy.Chunk, call: *ast.CallExpr) !Expr {
                 return callSymCt(c, sym, call.callee, call.args.slice(), node);
             },
             .func => {
-                // return c.semaCallFunc(calleeRes.data.func, call.args, @ptrCast(node));
+                // An instance of a function template: `id[int](1)`.
+                const res = try cy.sema_func.matchFunc(c, callee.data.func, &.{}, call.args.slice(), true, node);
+                if (res.kind != .ct) {
+                    return c.reportErrorFmt("Expected a compile-time value.", &.{}, node);
+                }
+                return Expr.initValue(res.data.ct.data.ct_value);
             },
             .value => {
                 // return c.semaCallValue(calleeRes, call.callee, call.args, node);

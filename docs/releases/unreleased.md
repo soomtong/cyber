@@ -62,3 +62,5 @@
 
 - 세션(REPL)에서 실패한 입력의 `use` 별칭이 다음 입력에 남지 않는다(N-289). 전에는 그 이름을 읽으면 'switch on corrupt
   value' panic이나 'Internal error'가 났다.
+- 타입 인자를 준 함수 템플릿을 컴파일 시간에 부를 수 있다(N-293): `const K = id[int](1)`, 배열 길이 `[id[int](3)]int`. 전에는
+  'Unsupported index_expr' 오류였다.

@@ -137,6 +137,9 @@
   'Cannot find the symbol `Two` in `P`.'였다. 별칭이 모듈 맨 위에 선언되어 있었다. 깨지는 변경: 이제 그 타입의 멤버라
   같은 이름의 멤버(`type P::Two = int`, `fn P::Two()`, enum case)와 겹치면 오류이고, 부모 타입보다 앞에 선언하면
   매개변수 없는 별칭처럼 'Undeclared symbol `P`.'다. 별칭의 대상에서 `Self`는 그 타입이다.
+- 오버로드된 컴파일 시간 호출에 `EvalStr` · `EvalBuffer` 인자를 넘기면(`const C = k('ab')`) 컴파일러가
+  'panic: Double free'(ReleaseSafe는 'panic: integer overflow')로 죽던 것을 고쳤다(N-276). 너무 깊은 컴파일 시간
+  재귀로 멈춘 호출의 인자가 새던 것도 고쳤다.
 - 오버로드 호출에서 `-x`(`int`)가 먼저 선언된 `fn h(a float)`를 고르던 것을 고쳤다(N-282). 정확 일치 단계에서
   단항 `-`가 피연산자를 매개변수 타입으로 바꿨다. 이제 `x`처럼 `fn h(a int)`가 맞는다. 메서드(`v.m(-x)`), `@init`
   (`V(-x)`), `-v.a`, `-n()`, `-(x * 2)`, `- -x`, `if` 가지의 `-x`도 같고, `k(-x32)`는 `fn k(a i32)`를 고른다.

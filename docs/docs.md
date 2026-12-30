@@ -12327,7 +12327,9 @@ By default the compiler stops at its first error and the count is 0 or 1. `cl_vm
 * Errors in declarations: every declaration is resolved. When a signature, the fields of a type, the type of a global or of a const, or a type alias fails, it is reported and the next declaration is resolved. A declaration that refers to one that failed fails without a report of its own. With an error in a declaration no body is checked, so the errors in bodies are reported once the declarations are fixed.
 * Errors in bodies: the main block, each function and each method is checked again without the statement that failed. The errors of its other statements are therefore reported too, and the other bodies are still checked. A statement that failed to declare a local (`x := ...`) ends its block, so the uses of the local after it are not reported as undeclared. A body is checked at most ten times.
 
-An error in a top level compile-time statement, a `use` or a template header still ends the compile.
+A `use` that names a symbol that does not exist (`use q = os.nope`, an item of `use { a, b } from 'mod'`) is reported like a declaration, and the bodies are still checked: a statement that names the alias fails without a report of its own. When another kind of declaration failed too, no body is checked.
+
+An error in a top level compile-time statement, a `use` of a module that cannot be loaded or a template header still ends the compile.
 
 With or without recovery, the result of a compile with errors is `CL_ERROR_COMPILE` and nothing is run. The summary and `cl_vm_compile_error` describe the first error.
 

@@ -113,7 +113,9 @@ pub const Compiler = struct {
     /// - A body (the main block, a function, a method) that fails is checked again without the statement that
     ///   failed (`BodyRecover`). Then the next body is checked.
     /// - A declaration that fails (a signature, the fields of a type, the type of a global) is marked in
-    ///   `failed_decls` and the next one is resolved. With an error in a declaration no body is checked.
+    ///   `failed_decls` and the next one is resolved. With an error in a declaration no body is checked, unless
+    ///   every one that failed is a `use` that names a symbol (`blocking_decl_failed`): nothing is half set then, and
+    ///   a body that names the alias fails at that statement.
     /// - Syntax errors and the other errors outside of a body end the compile.
     ///
     /// The compile still fails, with every report in `reports`. Kept across `cl_vm_reset` like `report_color`.
@@ -138,6 +140,8 @@ pub const Compiler = struct {
     /// With recovery, the declarations (`*cy.Sym`, `*cy.Func` or `*cy.Type`) that failed to resolve in this
     /// compile. A later use of such a declaration fails without another report (`sema_resolve.declFailed`).
     failed_decls: std.AutoHashMapUnmanaged(*const anyopaque, void) = .empty,
+    /// With recovery, a declaration other than a `use` alias failed to resolve in this compile: no body is checked.
+    blocking_decl_failed: bool = false,
     /// Template instances that keep a type argument in a buffer and were resolved before that argument was
     /// (`type Tree: kids []Tree`). Checked when the argument turns out to be a borrow type
     /// (`sema_type.resolveStructFields`). Of this compile only.
@@ -1018,6 +1022,7 @@ pub const Compiler = struct {
         defer self.dropCtTemps(0);
         self.config = config;
         self.failed_decls.clearRetainingCapacity();
+        self.blocking_decl_failed = false;
         self.recheck_funcs.clearRetainingCapacity();
         self.recheck_next = 0;
         self.reached_funcs.clearRetainingCapacity();
@@ -1148,8 +1153,9 @@ pub const Compiler = struct {
         }
         try self.expandLateVariants(mainChunk);
 
-        // With recovery the declarations that failed were skipped. A body could reach one that is half resolved.
-        if (self.reports.items.len > 0) {
+        // With recovery the declarations that failed were skipped. A body could reach one that is half resolved. A
+        // `use` alias that failed is not: it resolves again where it is named, and fails there.
+        if (self.reports.items.len > 0 and (!self.recover or self.blocking_decl_failed)) {
             self.dropRepeatedReports();
             return error.CompileError;
         }
@@ -2208,6 +2214,13 @@ pub fn loadChunk(c: *cy.Chunk) !void {
     if (c.loaded) {
         return;
     }
+    // With recovery an alias that fails is given up and the next one is resolved (`recoverableDecl`). When the
+    // failure was the load of its module, the next alias of that module fails without another report, and so does
+    // the load of the chunk itself, which ends the compile.
+    if (c.compiler.recover) {
+        if (c.load_failed) return error.CompileError;
+    }
+    errdefer c.load_failed = true;
     if (c.pending_load_src) {
         // Initialize defaults.
         c.compiler.hasApiError = false;
@@ -2523,8 +2536,14 @@ fn recoverableDecl(sym: *cy.Sym) bool {
     return switch (sym.type) {
         .userVar, .const_, .func, .type => true,
         .type_alias => if (sym.cast(.type_alias).decl) |decl| decl.target.type() != .void_lit else false,
+        // `use q = os.nope` and an item of `use { a } from 'm'`: a name is looked up. An alias of a module loads it.
+        .use_alias => useAliasNamesSym(sym.cast(.use_alias)),
         else => false,
     };
+}
+
+fn useAliasNamesSym(alias: *cy.sym.UseAlias) bool {
+    return alias.decl != null and (alias.member or !alias.resolve_with_sym);
 }
 
 // Resolves symbol signatures:
@@ -2554,7 +2573,8 @@ fn resolveChunkSyms(c: *cy.Chunk) !void {
             resolveSym(c, sym) catch |err| {
                 if (marks == null or !recoverableDecl(sym)) return err;
                 try recoverBody(c.compiler, c, &marks.?, err);
-                failed = true;
+                // A failed alias leaves the module complete: the bodies are still checked.
+                if (sym.type != .use_alias) failed = true;
             };
         }
 
@@ -2576,7 +2596,10 @@ fn resolveChunkSyms(c: *cy.Chunk) !void {
     }
 
     // The module is not complete. The compile ends after the declarations of every chunk are resolved.
-    if (failed) return;
+    if (failed) {
+        c.compiler.blocking_decl_failed = true;
+        return;
+    }
 
     if (c.on_load) |onLoad| {
         onLoad(@ptrCast(c.vm), @ptrCast(c.sym));

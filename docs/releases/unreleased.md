@@ -26,6 +26,9 @@
 - `use { a, b } from 'mod'`의 중괄호 안 완성: 그 모듈이 선언한 이름 가운데 아직 적지 않은 것을 낸다. `from 'mod'`를 쓰기
   전에는 목록이 비어 있다(전에는 scope의 이름을 모두 냈다). 항목의 hover · 정의로 가기 · 참조 · 이름 바꾸기는 그 모듈의
   선언을 가리킨다.
+- 없는 이름을 가리키는 `use`(`use q = os.nope`, `use { a, b } from 'mod'`의 항목)가 있어도 본문을 검사한다. 전에는 그런
+  문장 하나가 문서의 다른 오류와 멤버 완성 · 본문 안의 hover를 모두 막았다. `cyber check`와 `cl_vm_set_error_recovery`도
+  같다: 그 `use`의 오류와 본문의 오류를 함께 낸다. 그 별칭을 쓰는 문장은 따로 보고하지 않는다.
 - 범위 semantic tokens(`textDocument/semanticTokens/range`): 편집기가 보이는 부분부터 색을 입힌다.
 - 증분 동기화: `didChange`가 바뀐 범위만 보낸다(`textDocumentSync.change` 2). 전체 텍스트를 보내는 클라이언트도 그대로
   된다.

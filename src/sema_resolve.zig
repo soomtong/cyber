@@ -204,6 +204,9 @@ pub fn resolveUseAlias(c: *cy.Chunk, sym: *cy.sym.UseAlias) anyerror!void {
     if (sym.resolved) {
         return;
     }
+    // With recovery the alias stays unresolved after its error, and what names it fails without another report.
+    if (declFailed(c, sym)) return error.CompileError;
+    errdefer markDeclFailed(c, sym);
 
     if (sym.member) {
         try resolveMemberAlias(c, sym);

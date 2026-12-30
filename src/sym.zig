@@ -1457,7 +1457,8 @@ pub fn createUseAlias(c: *cy.Chunk, parent: *Sym, name: []const u8, decl: ?*ast.
     const sym = try createSym(c.alloc, .use_alias, .{
         .head = Sym.init(.use_alias, parent, name),
         .decl = decl,
-        .sym = undefined,
+        // Never left undefined: with recovery an alias that failed to resolve stays in its module.
+        .sym = parent,
         .resolved = false,
     });
     sym.head.getMetadata().private = true;

@@ -2827,6 +2827,40 @@ test "The braces of a `use` complete what the module declares, and the path afte
     list = items(try s.requestAt("textDocument/completion", a_uri, 0, 18), &.{ "result", "items" });
     try t.expect(findItem(list, "Limit") != null);
     try t.expect(findItem(list, "twice") == null);
+    // A `use` that fails does not stop the bodies from being checked: the members of a value and of a module, and the
+    // errors of the body, are still there. A statement that names the failed alias has no report of its own.
+    try s.change(a_uri, 7, "use os\nuse { twice, nope } from './b.cy'\nuse q = os.missing\n\nprint(twice(1) + nope + q.x)\nprint(undeclared)\nv := 'a'\nprint(v.");
+    list = items(try s.requestAt("textDocument/completion", a_uri, 7, 8), &.{ "result", "items" });
+    try t.expect(findItem(list, "starts_with") != null);
+    try s.change(a_uri, 8, "use os\nuse { twice, nope } from './b.cy'\nuse q = os.missing\n\nprint(twice(1) + nope + q.x)\nprint(undeclared)\nprint(os.");
+    list = items(try s.requestAt("textDocument/completion", a_uri, 6, 9), &.{ "result", "items" });
+    try t.expect(findItem(list, "read_file") != null);
+    try s.change(a_uri, 9, "use os\nuse { twice, nope } from './b.cy'\nuse q = os.missing\n\nprint(twice(1) + nope + q.x)\nprint(undeclared)\n");
+    var diags: []Value = &.{};
+    for (try s.flush()) |msg| {
+        if (std.mem.eql(u8, str(msg, &.{ "params", "uri" }), a_uri)) diags = items(msg, &.{ "params", "diagnostics" });
+    }
+    try t.expectEqual(@as(usize, 3), diags.len);
+    try t.expectEqual(@as(i64, 1), int(diags[0], &.{ "range", "start", "line" }));
+    try t.expectEqual(@as(i64, 2), int(diags[1], &.{ "range", "start", "line" }));
+    try t.expectEqual(@as(i64, 5), int(diags[2], &.{ "range", "start", "line" }));
+
+    // A module that does not load is not loaded again for the next item: its error is reported once.
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "dup.cy", .data = "type A:\n    x int\n\ntype B:\n    x int\n\ntype B:\n    y int\n" });
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "syn.cy", .data = "fn f() -> int:\n    return (1\n\nfn g() -> int:\n    return 2\n" });
+    inline for (.{ "dup.cy", "syn.cy" }, 0..) |file, n| {
+        try s.change(a_uri, 10 + n, "use { A, B, f } from './" ++ file ++ "'\nuse q = A\n\nprint(undeclared)\n");
+        // Once in this document, and once in the document of the module.
+        var here: usize = 0;
+        for (try s.flush()) |msg| {
+            if (get(msg, &.{ "params", "diagnostics" }) == null) continue;
+            const count = items(msg, &.{ "params", "diagnostics" }).len;
+            try t.expect(count <= 1);
+            if (std.mem.eql(u8, str(msg, &.{ "params", "uri" }), a_uri)) here = count;
+        }
+        try t.expectEqual(@as(usize, 1), here);
+    }
+
     try s.change(a_uri, 4, "use { twice } from './b.cy'\nuse { co } from 'math'\n\nprint(twice(1))\n");
     list = items(try s.requestAt("textDocument/completion", a_uri, 1, 8), &.{ "result", "items" });
     try t.expect(findItem(list, "cos") != null);

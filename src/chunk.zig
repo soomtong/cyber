@@ -524,6 +524,10 @@ pub const Chunk = struct {
 
     reserved_syms: bool = false,
 
+    /// With recovery, `compiler.loadChunk` failed for this chunk: it is parsed or reserved in part. It is not loaded
+    /// a second time, which would parse again over the nodes that its symbols and reports point to.
+    load_failed: bool = false,
+
     
     user_data: ?*anyopaque,
 

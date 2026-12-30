@@ -1042,7 +1042,17 @@ rename은 새 이름이 다른 이름과 겹치는지 보지 않았다("referenc
 한계: 선언 하나라도 해석에 실패하면 컴파일러가 본문을 검사하지 않는다(`compiler.zig`의 'With recovery the declarations that
 failed were skipped'). 그래서 다른 `use` 문장에 없는 이름이 있으면(`use { co } from 'math'`, `use q = os.nope`) 중괄호 완성과
 `os.` 같은 멤버 완성이 모두 비고, scope 완성만 남는다. destructure import 전에도 같았지만 항목을 치는 동안 자주 만난다.
-고치려면 실패한 별칭만 건너뛰고 본문을 검사해야 한다(컴파일러 쪽 일, 하지 않음).
+
+고침(같은 날): 이름을 찾는 `use` 별칭(`use q = os.nope`, 중괄호의 항목)을 복구하는 선언에 넣었다(`recoverableDecl`의
+`useAliasNamesSym`). 실패한 별칭은 `failed_decls`에 들어가 그 이름을 쓰는 곳이 보고 없이 실패하고, 실패한 선언이 별칭뿐이면
+(`blocking_decl_failed`가 꺼져 있으면) 본문을 검사한다. 별칭은 반쯤 해석된 상태가 없어서다(`createUseAlias`의 `.sym`도
+`undefined` 대신 부모를 둔다). 모듈을 여는 `use x 'file.cy'`의 실패는 전처럼 컴파일을 끝낸다. 실패한 별칭을 시그니처나
+전역의 타입에 쓰면 그 선언이 따라 실패하므로 본문은 여전히 검사하지 않는다. 시험은 위 `lsp-test`의 같은 시험에 있다.
+
+리뷰가 찾은 것: 항목의 모듈이 열리지 않을 때(같은 타입을 두 번 선언한 `m.cy`를 `use { A } from './m.cy'`로 가져옴)도
+복구해서 `loadChunk`가 그 chunk를 다시 파싱했고, 첫 파싱의 노드를 가리키는 보고를 만들다 서버가 segfault로 죽었다. 구문
+오류가 있는 모듈은 진단이 항목 수 + 1번 나왔다. 복구 중 실패한 load는 다시 하지 않는다(`Chunk.load_failed`): 다음 항목은
+보고 없이 실패하고, chunk 자체의 load가 실패해 전처럼 컴파일이 끝난다.
 
 리뷰가 찾아 고친 것: 닫히지 않은 목록의 마지막 줄에 주석이 있으면 다음 `use`의 링크가 빠졌다. 적은 이름 하나가 모듈에
 없으면(`use { twice, Lim, | }`) 사본의 컴파일이 본문 전에 끝나 목록이 비었다(적은 이름 없이 다시 묻는다). `}` 줄의 맨

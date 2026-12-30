@@ -54,8 +54,8 @@ Homebrew `soomtong/tap/cyber`). 기록은
 - 언어 서버 보강(2026-12-30, 이 Windows PC): Windows 편집기 확인, 타입 정의 · 구현 · 선택 넓히기 · 모듈 링크 · 범위 토큰,
   증분 동기화 · 취소 · 파일 감시, Windows의 검사 대기, VS Code 확장 0.2.0. 설계 문서 21절과 `unreleased.md` '언어 서버' 절에
   있다. destructure import(`use { a, b } from 'mod'`)도 확인했다: 경로 링크(여러 줄)와 중괄호 안 완성을 더했고 나머지는
-  맞았다. 남은 것: 해석에 실패한 `use`가 하나라도 있으면 본문을 검사하지 않아 멤버 완성이 빈다(설계 문서 21절 '한계',
-  컴파일러 쪽 일). cyber.nvim에 새 메서드가 필요한
+  맞았다. 이름을 찾지 못한 `use`(`use q = os.nope`, 중괄호의 항목)는 복구하는 선언이 되어 본문 검사를 막지 않는다
+  (설계 문서 21절 '한계'와 '고침'). cyber.nvim에 새 메서드가 필요한
   설정은 없다(기본 LSP 키로 동작). `task`와 Python이 이 PC에 없어 `zig build <step> -Doptimize=Debug`로 돌렸다.
 - tars-agent는 0.5.18(`f176b1e`), cyber.nvim은 `min_lsp_version` 0.5.17(`e5e2b77`)이다. 0.5.18에는 새 문법과 언어 서버
   기능이 없어 cyber.nvim에 옮길 것이 없다.

@@ -890,6 +890,15 @@ pub const UseAlias = extern struct {
 
     // When true, resolve with `sym` rather than `decl`.
     resolve_with_sym: bool = false,
+
+    /// An item of `use { a } from 'm'` that is not looked up yet. `sym` is the chunk of the module and the member has
+    /// the name of the alias. The lookup waits until the alias is resolved, so that two modules can import from each
+    /// other.
+    member: bool = false,
+
+    /// The alias of an earlier eval of the session that this `use` took the place of. It comes back when the eval of
+    /// this one fails.
+    replaced: ?*UseAlias = null,
 };
 
 pub const Chunk = extern struct {

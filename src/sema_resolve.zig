@@ -10,6 +10,7 @@ const cte = cy.cte;
 const fmt = cy.fmt;
 const v = fmt.v;
 const module = cy.module;
+const sema_hint = cy.sema_hint;
 const ast = cy.ast;
 const Sym = cy.Sym;
 const Value = cy.Value;
@@ -204,6 +205,10 @@ pub fn resolveUseAlias(c: *cy.Chunk, sym: *cy.sym.UseAlias) anyerror!void {
         return;
     }
 
+    if (sym.member) {
+        try resolveMemberAlias(c, sym);
+    }
+
     if (sym.resolve_with_sym) {
         if (sym.sym.type == .chunk) {
             // Already points to a sym but needs to ensure module is loaded.
@@ -233,6 +238,37 @@ pub fn resolveUseAlias(c: *cy.Chunk, sym: *cy.sym.UseAlias) anyerror!void {
         sym.sym = r_sym;
         sym.resolved = true;
     }
+}
+
+/// Looks up an item of `use { a } from 'm'` among the declarations of `m`.
+fn resolveMemberAlias(c: *cy.Chunk, sym: *cy.sym.UseAlias) anyerror!void {
+    const node = sym.decl.?;
+    try pushSymResolveContext(c, @ptrCast(sym), node);
+    defer popResolveContext(c);
+
+    const chunk_sym = sym.sym.cast(.chunk);
+    try cy.compiler.loadChunk(chunk_sym.chunk);
+
+    const name = sym.head.name();
+    const mod_sym: *cy.Sym = @ptrCast(chunk_sym);
+    const target = chunk_sym.getMod().getSym(name) orelse {
+        const mod_name = try cy.sym.formatSymName(c.sema, &cy.tempBuf, mod_sym, .{ .from = c });
+        const hint = try sema_hint.suggestModuleSym(c, mod_sym, name, node);
+        return c.reportErrorFix("Cannot find the symbol `{}` in `{}`.{}", &.{ v(name), v(mod_name), v(hint) }, node, sema_hint.suggestedFix(c, name, node));
+    };
+    // A name that the module got from a `use` of its own is not one of its declarations.
+    if (target.type == .use_alias or target.type == .module_alias) {
+        const mod_name = try cy.sym.formatSymName(c.sema, &cy.tempBuf, mod_sym, .{ .from = c });
+        return c.reportErrorFmt("Cannot import `{}` from `{}`. The module only has it from a `use`. Import it from the module that declares it.", &.{ v(name), v(mod_name) }, node);
+    }
+    try cy.module.check_sym_visible(c, target, node);
+    if (sym.head.parent == @as(*cy.Sym, @ptrCast(c.sym))) {
+        cy.refs.recordSym(c, node, name, target);
+    }
+
+    sym.sym = target;
+    sym.member = false;
+    sym.resolve_with_sym = true;
 }
 
 pub fn declareUseImport(c: *cy.Chunk, node: *ast.ImportStmt) !void {
@@ -282,7 +318,15 @@ pub fn declareUseImport(c: *cy.Chunk, node: *ast.ImportStmt) !void {
         import_c.importer = @ptrCast(node);
     }
 
-    if (node.name.type() == .all) {
+    if (node.name.type() == .seqDestructure) {
+        // The members are not looked up here: the module may not be loaded, and loading it now would not end
+        // when it imports from this one.
+        for (node.name.cast(.seqDestructure).args) |item| {
+            const alias = try c.reserveUseAlias(@ptrCast(c.sym), item.as_name(), item);
+            alias.sym = @ptrCast(import_c.sym);
+            alias.member = true;
+        }
+    } else if (node.name.type() == .all) {
         // Block on * import until it's symbols have been reserved.
         try cy.compiler.loadChunk(import_c);
 

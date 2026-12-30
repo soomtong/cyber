@@ -1864,3 +1864,34 @@ test "An input after one with a `main` function runs its own statements." {
     try zt.eq(C.ErrorPanic, C.vm_evalx(vm, "repl", "fn main() -> !void:\n  return error.Foo", config, &res));
     try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use test\ntest.eq(3, 1 + 2)", config, &res));
 }
+
+test "The `use` aliases of a failed input are not carried over." {
+    // They may not point anywhere yet: reading one was a panic, and `use a = x` of a name that the failed input
+    // declared was an 'Internal error' later (N-289).
+    const vm = C.vm_initx(zt.alloc);
+    defer C.vm_deinit(vm);
+    C.setSilent(true);
+    defer C.setSilent(false);
+    var config = C.defaultEvalConfig();
+    config.persist_main = true;
+    var res: C.EvalResult = undefined;
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use { pi } from 'math'", config, &res));
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "use q = math.nope", config, &res));
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "use { cos, nope } from 'math'", config, &res));
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "fn b() -> int:\n  return 1\nuse a = b\nx := 1 + 'a'", config, &res));
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "_ = q", config, &res));
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "_ = cos(0.0)", config, &res));
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "_ = a()", config, &res));
+
+    // The aliases of earlier inputs stay, and the names are free.
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use test\nuse { cos } from 'math'\ntest.eq(-1.0, cos(pi))", config, &res));
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "test.eq(-1.0, cos(pi))", config, &res));
+
+    // A failed or validated input that writes a `use` again does not take the earlier one away.
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use math", config, &res));
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "use math\nuse { cos, nope } from 'math'", config, &res));
+    try zt.eq(C.Success, C.vm_validate(vm, "use math\nuse { cos } from 'math'\n_ = cos(math.pi)"));
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "test.eq(-1.0, cos(math.pi))", config, &res));
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "use { cos } from 'math'\n_ = 1 + 'a'", config, &res));
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "test.eq(-1.0, cos(math.pi))", config, &res));
+}

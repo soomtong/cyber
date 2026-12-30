@@ -1517,6 +1517,15 @@ fn test_modules(run: *Runner) void {
 
         run.case("modules/import.cy");
         run.case("modules/import_all.cy");
+        run.case("modules/import_destructure.cy");
+        run.case("modules/import_destructure_cycle.cy");
+        run.case("modules/import_destructure_missing_error.cy");
+        run.case("modules/import_destructure_private_error.cy");
+        run.case("modules/import_destructure_reexport_error.cy");
+        run.case("modules/import_destructure_duplicate_error.cy");
+        run.case("modules/import_destructure_clash_error.cy");
+        run.case("modules/import_destructure_from_error.cy");
+        run.case("modules/import_destructure_comma_error.cy");
         run.case("modules/import_sym_alias.cy");
         run.case("modules/use_dotted_name_error.cy");
         run.case("modules/visibility.cy");

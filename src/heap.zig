@@ -275,7 +275,10 @@ pub const Heap = struct {
     }
 
     pub fn freeBigObject(self: *cy.Heap, obj: *HeapObject, len: usize) void {
-        if (self.send_memo) |memo| memo.forget(obj);
+        if (self.send_memo) |memo| {
+            memo.forget(obj);
+            if (memo.takeForeign(obj)) |owner| return owner.heap.freeBigObject(obj, len);
+        }
         const header = obj.bigHeader();
         freePoolObject(self, header.obj());
         if (cy.Trace) {
@@ -304,7 +307,10 @@ pub const Heap = struct {
     /// typeId should be cleared in trace mode since tracking may still hold a reference to the object.
     /// The gc also needs it for now to traverse objects in pages.
     pub fn freePoolObject(self: *Heap, obj: *HeapObject) void {
-        if (self.send_memo) |memo| memo.forget(obj);
+        if (self.send_memo) |memo| {
+            memo.forget(obj);
+            if (memo.takeForeign(obj)) |owner| return owner.heap.freePoolObject(obj);
+        }
         if (cy.Trace) {
             if (self.objectTraceMap.getPtr(obj)) |trace| {
                 trace.free_ctx = self.c.ctx;
@@ -360,6 +366,15 @@ pub const Heap = struct {
         }
 
         return false;
+    }
+
+    /// The heap that counts `obj` in a build with traces: during a transfer the running thread can retain and release a
+    /// copy that it made in the heap of another thread (`send_memo.zig`).
+    pub fn traceOwner(self: *Heap, obj: *cy.HeapObject) *Heap {
+        if (self.send_memo) |memo| {
+            if (memo.foreignOwner(obj)) |owner| return &owner.heap;
+        }
+        return self;
     }
 
     pub fn checkRetainDanglingPointer(self: *cy.Heap, obj: *cy.HeapObject) bool {
@@ -1467,7 +1482,13 @@ pub fn free_byte_buffer(self: *Heap, opt_ptr: ?[*]align(8) u8) void {
     // const size = @as(*u64, @ptrCast(header)).*;
     // self.num_ex_buffers -= 1;
     // self.alloc.free(header[0..8+size]);
-    const e = self.buffers.fetchRemove(ptr).?;
+    const e = self.buffers.fetchRemove(ptr) orelse {
+        // A copy that a transfer of arguments made in the heap of the new thread (`send_memo.zig`).
+        if (self.send_memo) |memo| {
+            if (memo.bufferOwner(self, ptr)) |owner| return owner.heap.free_byte_buffer(ptr);
+        }
+        unreachable;
+    };
     freeBig(self.alloc, ptr[0..e.value]);
 }
 

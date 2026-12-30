@@ -539,15 +539,17 @@ pub fn retainObjectOpt(self: *cy.Heap, opt: ?*cy.HeapObject) void {
 
 pub inline fn retainObject(self: *cy.Heap, obj: *cy.HeapObject) void {
     if (cy.Trace) {
-        if (self.checkRetainDanglingPointer(obj)) {
+        const h = self.traceOwner(obj);
+        if (h.checkRetainDanglingPointer(obj)) {
             std.debug.panic("retaining dangling pointer: {*}", .{obj});
         }
         log.tracevIf(log_mem, "{} +1, {s}, {*}", .{obj.rc(), self.getType(obj.getTypeId()).name(), obj});
     }
     obj.retain();
     if (cy.Trace) {
-        self.c.refCounts += 1;
-        self.c.numRetains += 1;
+        const h = self.traceOwner(obj);
+        h.c.refCounts += 1;
+        h.c.numRetains += 1;
     }
 }
 
@@ -587,10 +589,11 @@ pub fn release(self: *cy.Heap, val: cy.Value) void {
 /// Returns whether the reference count reached zero.
 pub fn releaseOnly(self: *cy.Heap, obj: *cy.HeapObject) bool {
     if (cy.Trace) {
-        if (self.checkDoubleFree(obj)) {
+        const h = self.traceOwner(obj);
+        if (h.checkDoubleFree(obj)) {
             std.debug.panic("Double free. {*}", .{obj});
         }
-        if (self.c.refCounts == 0) {
+        if (h.c.refCounts == 0) {
             std.debug.panic("Double free. {}", .{obj.getTypeId()});
         }
     }
@@ -599,8 +602,9 @@ pub fn releaseOnly(self: *cy.Heap, obj: *cy.HeapObject) bool {
     }
     obj.release();
     if (cy.Trace) {
-        self.c.refCounts -= 1;
-        self.c.numReleases += 1;
+        const h = self.traceOwner(obj);
+        h.c.refCounts -= 1;
+        h.c.numReleases += 1;
     }
     return obj.rc() == 0;
 }

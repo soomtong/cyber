@@ -1894,6 +1894,7 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/spawn_send_dyn_error.cy");
         run.case("concurrency/spawn_send_ref_child_error.cy");
         run.case("concurrency/spawn_send_outside_panic.cy");
+        run.case("concurrency/spawn_send_drop_copy.cy");
         run.case("concurrency/spawn_large_args.cy");
         run.case("concurrency/spawn_await_twice_nocopy_panic.cy");
         run.case("concurrency/spawn_overload.cy");
@@ -2913,7 +2914,7 @@ fn case2(config: Config) !void {
         const exp = rest[start..end];
 
         // Strip the `--` that starts each line. A `--` inside a line is part of the message.
-        var buf: [1024]u8 = undefined;
+        var buf: [4096]u8 = undefined;
         var len: usize = 0;
         var lines = std.mem.splitScalar(u8, exp, '\n');
         var first = true;
@@ -2943,8 +2944,9 @@ fn case2(config: Config) !void {
         }}.func);
     } else if (std.mem.eql(u8, test_t, "panic")) {
         const start = idx;
-        var buf: [1024]u8 = undefined;
+        var buf: [4096]u8 = undefined;
         const len = std.mem.replacementSize(u8, rest[start..], "\n--", "\n");
+        if (len > buf.len) return error.ExpectedPanicTooLong;
         _ = std.mem.replace(u8, rest[start..], "\n--", "\n", &buf);
         const cur = buf[0..len];
         _ = cur;

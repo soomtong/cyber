@@ -1077,6 +1077,7 @@ uint8_t zHostCallResult(ZThread* t, uint8_t res);
 void z_log(ZThread* t, const char* msg, size_t len);
 bool zCheckDoubleFree(ZThread* t, HeapObject* obj);
 bool zCheckRetainDanglingPointer(ZThread* t, HeapObject* obj);
+ZThread* zTraceOwner(ZThread* t, HeapObject* obj);
 void z_panic_unexpected_choice(ZThread* t, int64_t exp, int64_t act);
 bool zCheckErrSet(ZThread* t, u64 func_or_ret_type, u64 err, u16 mode);
 bool zCheckGlobal(ZThread* t, u64 sym);

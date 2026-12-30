@@ -1608,6 +1608,12 @@ fn zCheckDoubleFree(t: *cy.Thread, obj: *cy.HeapObject) callconv(.c) bool {
     }
 }
 
+/// The thread whose heap counts `obj` in a build with traces (`Heap.traceOwner`).
+fn zTraceOwner(t: *cy.Thread, obj: *cy.HeapObject) callconv(.c) *cy.Thread {
+    const h = t.heap.traceOwner(obj);
+    return @ptrCast(@alignCast(h.c.thread));
+}
+
 fn zCheckRetainDanglingPointer(t: *cy.Thread, obj: *cy.HeapObject) callconv(.c) bool {
     if (cy.Trace) {
         return t.heap.checkRetainDanglingPointer(obj);
@@ -1778,6 +1784,7 @@ comptime {
     @export(&z_dump_thread_inst, .{ .name = "z_dump_thread_inst", .linkage = .strong });
     @export(&zCheckDoubleFree, .{ .name = "zCheckDoubleFree", .linkage = .strong });
     @export(&zCheckRetainDanglingPointer, .{ .name = "zCheckRetainDanglingPointer", .linkage = .strong });
+    @export(&zTraceOwner, .{ .name = "zTraceOwner", .linkage = .strong });
     @export(&zFatal, .{ .name = "zFatal", .linkage = .strong });
     @export(&zEnsureListCap, .{ .name = "zEnsureListCap", .linkage = .strong });
     @export(&zDumpObjectTrace, .{ .name = "zDumpObjectTrace", .linkage = .strong });

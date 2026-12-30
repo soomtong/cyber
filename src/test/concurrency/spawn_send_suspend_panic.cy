@@ -28,9 +28,12 @@ _ = f.resume()
 --core:4841:24 @send[W]:
 --                return src.@send(dst)
 --                       ^
---core:8195:58 @spawn[<FuncSig>]:
---        @ptr_init(*meta.access(thread_args, param_name), @send(thread, *meta.access(args, param_name)))
+--core:8185:58 @send_args[<FuncSig>]:
+--        @ptr_init(*meta.access(thread_args, param_name), @send(thread, *meta.access(*args, param_name)))
 --                                                         ^
+--core:8193:20 @spawn[<FuncSig>]:
+--    thread_args := @send_args(thread, &args)
+--                   ^
 --@MainPath():16:9 go:
 --    _ = spawn take(W{n: 1})
 --        ^

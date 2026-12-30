@@ -95,8 +95,10 @@ static inline bool releaseOnly(ZThread* t, HeapObject* obj) {
 #if TRACE
     char buf_arr[128];
     Bytes buf = (Bytes){buf_arr, sizeof(buf_arr)};
+    // A copy that a transfer made in the heap of another thread is counted there (`send_memo.zig`).
+    ZThread* owner = t->heap.c.sending ? zTraceOwner(t, obj) : t;
 
-    if (zCheckDoubleFree(t, obj)) {
+    if (zCheckDoubleFree(owner, obj)) {
         size_t len = 0;
         len += write_str(buf_rem(buf, len), "double free: ");
         len += z_write_ptr(buf_rem(buf, len), obj);
@@ -128,15 +130,15 @@ static inline bool releaseOnly(ZThread* t, HeapObject* obj) {
 #endif
     head->rc -= 1;
 #if TRACE
-    if (t->heap.c.refCounts == 0) {
+    if (owner->heap.c.refCounts == 0) {
         size_t len = 0;
         len += write_str(buf_rem(buf, len), "Double free. ");
         len += z_write_u64(buf_rem(buf, len), OBJ_TYPEID(head));
         z_log(t, buf_arr, len);
         zFatal();
     }
-    t->heap.c.refCounts -= 1;
-    t->heap.c.numReleases += 1;
+    owner->heap.c.refCounts -= 1;
+    owner->heap.c.numReleases += 1;
 #endif
     return head->rc == 0;
 }
@@ -189,7 +191,8 @@ static inline void retain(ZThread* t, HeapObject* obj) {
     ObjectHeader* head = (ObjectHeader*)((intptr_t)obj - 8); 
 #if TRACE
     char buf_arr[128];
-    if (zCheckRetainDanglingPointer(t, obj)) {
+    ZThread* owner = t->heap.c.sending ? zTraceOwner(t, obj) : t;
+    if (zCheckRetainDanglingPointer(owner, obj)) {
         Bytes buf = (Bytes){buf_arr, sizeof(buf_arr)};
         size_t len = 0;
         len += z_write_ptr(buf_rem(buf, len), obj);
@@ -224,8 +227,8 @@ static inline void retain(ZThread* t, HeapObject* obj) {
 #endif
     head->rc += 1;
 #if TRACE
-    t->heap.c.refCounts += 1;
-    t->heap.c.numRetains += 1;
+    owner->heap.c.refCounts += 1;
+    owner->heap.c.numRetains += 1;
 #endif
 }
 

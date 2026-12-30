@@ -7932,15 +7932,7 @@ fn (&Scope) spawn(func funcptr_t[%Sig], args FnTuple[Sig]) -> Future[Sig.ret()]:
     thread := @new_thread()
     -- Until the thread starts, it belongs to this thread (N-125). A fiber that suspended in a `@send` here would hold it.
     _ns := @no_suspend_scope()
-    -- The arguments are one transfer: a box passed twice is one object on the thread.
-    _tr := @send_scope(thread)
-
-    var thread_args FnTuple[Sig] = undef
-    #for 0..Sig.num_params() |i|:
-        #param := Sig.param_at(i)
-        #param_name := 'p' + EvalStr(i)
-        @check_sendable(param.type)
-        @ptr_init(*meta.access(thread_args, param_name), @send(thread, *meta.access(args, param_name)))
+    thread_args := @send_args(thread, &args)
 
     future := Future(Sig.ret())
     state := @new_shared_state()
@@ -8171,28 +8163,34 @@ type Thread _
 
 --| Copies `src` to the heap of this thread, as `spawn` does, for a `@send` method: `dst.send(&self.next)` sends a box
 --| field. Within one `spawn`, a box that was sent before gets the copy that it got the first time. A value that cannot
---| be sent is a compile error. Put the copy in the value that the method returns: it belongs to the heap of `dst`, so
---| the running thread cannot free it. Calling it outside of the `@send` that `spawn` runs for `dst` is a panic.
+--| be sent is a compile error. The copy belongs to the heap of `dst`: if the method drops it, it is freed there. Do not
+--| keep it outside of the returned value or change it. Calling it outside of the `@send` that `spawn` runs for `dst` is
+--| a panic.
 fn (Thread) send(src &%T) -> T:
     @check_sendable(T)
     @send_check(self)
     return @send(self, as[Ptr[T]] src)
 
-fn @spawn(func funcptr_t[%Sig], args FnTuple[Sig]) -> Future[Sig.ret()]:
-    @check_sendable(Sig.ret())
-    thread := @new_thread()
-    -- Until the thread starts, it belongs to this thread (N-125). A fiber that suspended in a `@send` here would hold it.
-    _ns := @no_suspend_scope()
-    -- The arguments are one transfer: a box passed twice is one object on the thread.
+-- Sends the arguments of `spawn` to `thread`. They are one transfer: a box passed twice is one object on the thread. The
+-- transfer ends here, before the thread starts, so a copy that it frees after that cannot go to the heap of a running
+-- thread (`send_memo.zig`).
+-fn @send_args(thread Thread, args &FnTuple[%Sig]) -> FnTuple[Sig]:
     _tr := @send_scope(thread)
-
     -- TODO: Keep `thread_args` on the stack.
     var thread_args FnTuple[Sig] = undef
     #for 0..Sig.num_params() |i|:
         #param := Sig.param_at(i)
         #param_name := 'p' + EvalStr(i)
         @check_sendable(param.type)
-        @ptr_init(*meta.access(thread_args, param_name), @send(thread, *meta.access(args, param_name)))
+        @ptr_init(*meta.access(thread_args, param_name), @send(thread, *meta.access(*args, param_name)))
+    return move thread_args
+
+fn @spawn(func funcptr_t[%Sig], args FnTuple[Sig]) -> Future[Sig.ret()]:
+    @check_sendable(Sig.ret())
+    thread := @new_thread()
+    -- Until the thread starts, it belongs to this thread (N-125). A fiber that suspended in a `@send` here would hold it.
+    _ns := @no_suspend_scope()
+    thread_args := @send_args(thread, &args)
 
     future := Future(Sig.ret())
     future.inner.shared_state = @new_shared_state()

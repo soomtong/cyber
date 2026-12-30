@@ -24,7 +24,7 @@ g.?.t[1].clear()
 --panic: Cannot change `g.?.t[1]` while a call up the stack borrows it, because the change would be lost. Change it after that call ends.
 --
 --[trace]
---core:8622:9 @taken_check:
+--core:8620:9 @taken_check:
 --        panic("Cannot change `%{what}` while a call up the stack borrows it, because the change would be lost. Change it after that call ends.")
 --        ^
 --@MainPath():21:1 main:

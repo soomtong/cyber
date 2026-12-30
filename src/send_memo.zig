@@ -10,6 +10,12 @@
 //! frees it (`Heap.send_memo`), so a box that a `@send` of the program made, sent and freed cannot be taken for a later
 //! box at the same address. The originals of a result live in the heap of the finished thread, which frees nothing
 //! during the transfer.
+//!
+//! A transfer of arguments makes objects in the heap of the new thread, which has not started yet. A `@send` of the
+//! program can drop such a copy again (`_ = dst.send(&self.a)`), and then the running thread releases it. The table
+//! keeps those objects (`foreign`), so that the running heap frees them in the heap of `dst`, and in a build with traces
+//! counts them there (`Heap.traceOwner`). Byte buffers need no entry: the running heap does not know them
+//! (`Heap.free_byte_buffer`).
 const std = @import("std");
 const cy = @import("cyber.zig");
 
@@ -28,10 +34,13 @@ pub const Table = struct {
     /// From a copy to its original. A copy of a result is in the heap of the running thread, and a `@send` of the
     /// program can drop it again during the transfer (`forget`).
     origs: std.AutoHashMapUnmanaged(*cy.HeapObject, *cy.HeapObject) = .empty,
+    /// The objects that this transfer made in the heap of `dst`, when `dst` is not the running thread.
+    foreign: std.AutoHashMapUnmanaged(*cy.HeapObject, void) = .empty,
 
     fn deinit(self: *Table, alloc: std.mem.Allocator) void {
         self.copies.deinit(alloc);
         self.origs.deinit(alloc);
+        self.foreign.deinit(alloc);
     }
 };
 
@@ -82,6 +91,47 @@ pub const SendMemo = struct {
     pub fn dst(self: *const SendMemo) ?*cy.Thread {
         if (self.tables.items.len == 0) return null;
         return self.tables.items[self.tables.items.len - 1].dst;
+    }
+
+    /// Records `obj`, which the running thread `t` made in the heap of `thread`, when that is the heap of another thread.
+    pub fn addForeign(self: *SendMemo, t: *cy.Thread, thread: *cy.Thread, obj: *cy.HeapObject) !void {
+        if (thread == t or self.tables.items.len == 0) return;
+        const table = &self.tables.items[self.tables.items.len - 1];
+        try table.foreign.put(t.alloc, obj, {});
+    }
+
+    /// The thread in whose heap the current transfers made `obj`, or null.
+    pub fn foreignOwner(self: *const SendMemo, obj: *cy.HeapObject) ?*cy.Thread {
+        var i = self.tables.items.len;
+        while (i > 0) {
+            i -= 1;
+            const table = &self.tables.items[i];
+            if (table.foreign.contains(obj)) return table.dst;
+        }
+        return null;
+    }
+
+    /// The thread of another heap that a current transfer sends to and that holds the byte buffer `ptr`, or null. The
+    /// running heap `heap` asks for a buffer that it does not hold.
+    pub fn bufferOwner(self: *const SendMemo, heap: *const cy.Heap, ptr: [*]align(8) u8) ?*cy.Thread {
+        var i = self.tables.items.len;
+        while (i > 0) {
+            i -= 1;
+            const owner = self.tables.items[i].dst;
+            if (&owner.heap != heap and owner.heap.buffers.contains(ptr)) return owner;
+        }
+        return null;
+    }
+
+    /// Like `foreignOwner`, and forgets `obj`: its heap frees it.
+    pub fn takeForeign(self: *SendMemo, obj: *cy.HeapObject) ?*cy.Thread {
+        var i = self.tables.items.len;
+        while (i > 0) {
+            i -= 1;
+            const table = &self.tables.items[i];
+            if (table.foreign.remove(obj)) return table.dst;
+        }
+        return null;
     }
 
     /// Called by the heap of the running thread when it frees `obj` during a transfer: `obj` can be an original that a

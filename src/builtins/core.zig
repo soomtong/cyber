@@ -2550,7 +2550,10 @@ pub fn new_buffer_undef2(t: *cy.Thread) !C.Ret {
     // More than the address space of a 32-bit target.
     const size = std.math.cast(usize, t.param(u64)) orelse return error.OutOfMemory;
     const len = t.param(i64);
-    ret.* = try newBufferUndef(&thread.heap, type_id, size, len);
+    const obj = try newBufferUndef(&thread.heap, type_id, size, len);
+    errdefer thread.heap.freeObject(obj, size);
+    try t.send_memo.addForeign(t, thread, obj);
+    ret.* = obj;
     return C.RetOk;
 }
 
@@ -2595,6 +2598,8 @@ pub fn new_box_in(t: *cy.Thread) !C.Ret {
     const size: usize = @intCast(t.param(i64));
     const obj = try thread.heap.new_object_undef(type_id, size);
     @memset(@as([*]u8, @ptrCast(obj))[0..size], 0);
+    errdefer thread.heap.freeObject(obj, size);
+    try t.send_memo.addForeign(t, thread, obj);
     ret.* = obj;
     return C.RetOk;
 }

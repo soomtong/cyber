@@ -986,7 +986,7 @@
       "aliases": {}},
     {"module": "core", "name": "Thread", "syntax": "Thread", "kind": "builtin", "doc": "Handle to a thread. Should only be used internally and in `@send` implementations.",
       "methods": [
-        {"name": "send", "recv": "Thread", "sig": "send(src &%T) -> T", "doc": "Copies `src` to the heap of this thread, as `spawn` does, for a `@send` method: `dst.send(&self.next)` sends a box field. Within one `spawn`, a box that was sent before gets the copy that it got the first time. A value that cannot be sent is a compile error. Put the copy in the value that the method returns: it belongs to the heap of `dst`, so the running thread cannot free it. Calling it outside of the `@send` that `spawn` runs for `dst` is a panic."}
+        {"name": "send", "recv": "Thread", "sig": "send(src &%T) -> T", "doc": "Copies `src` to the heap of this thread, as `spawn` does, for a `@send` method: `dst.send(&self.next)` sends a box field. Within one `spawn`, a box that was sent before gets the copy that it got the first time. A value that cannot be sent is a compile error. The copy belongs to the heap of `dst`: if the method drops it, it is freed there. Do not keep it outside of the returned value or change it. Calling it outside of the `@send` that `spawn` runs for `dst` is a panic."}
       ],
       "funcs": [],
       "aliases": {}},

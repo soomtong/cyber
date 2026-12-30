@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1066-4b12db2</span>
+    <span class="version">v0.5.18-dev 1070-b438476</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -10367,12 +10367,15 @@ fn print_c():
 </code></pre>
 <p>This does not imply that circular symbol dependencies are allowed. Different symbols have their own rules for circular dependencies.</p>
 <h3 id="destructure-import"><a class="anchor" href="#destructure-import" aria-hidden="true" tabindex="-1">#</a>Destructure import</h3>
-<p>Modules can also be destructured using the following syntax:</p>
-<blockquote><p><em>Planned Feature</em></p>
-</blockquote><pre><code class="language-cy">use { cos, pi } from 'math'
+<p>Names of a module can be imported directly, without a name for the module. The module is written as a string literal:</p>
+<pre><code class="language-cy">use { cos, pi } from 'math'
 
-print(cos(pi))
+print(cos(pi))     --&gt; -1.0
 </code></pre>
+<p>A list can span lines and end with a comma. A name brings everything that the module declares under it: every overload of a function, a type, a template, a constant or a global. A global stays the global of the module, so an assignment changes it there.</p>
+<p>The module name is not bound. Write <code>use math</code> as well to use <code>math.sin</code>.</p>
+<p>Only a name that the module declares can be imported. A name that the module has from a <code>use</code> of its own is the compile error 'Cannot import <code>x</code> from <code>m</code>. The module only has it from a <code>use</code>. Import it from the module that declares it.'. A missing name, a private name and a name that is already declared are compile errors too.</p>
+<p>Modules can import names from each other. <code>from</code> is a keyword only here. A name cannot be changed in the list: bind a type or a function without overloads to another name with a <a href="#symbol-alias" title="">symbol alias</a>.</p>
 <h2 id="exporting"><a class="anchor" href="#exporting" aria-hidden="true" tabindex="-1">#</a>Exporting</h2>
 <p>All symbols are exported by default without any additional modifiers:</p>
 <pre><code class="language-cy">fn foo():          

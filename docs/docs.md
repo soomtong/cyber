@@ -11391,6 +11391,8 @@ An empty range panics with 'The range 5..5 is empty.'. These arguments panic too
 * bounds of `uniform` that are not finite or in the wrong order
 * a probability outside `0.0` to `1.0`
 * a standard deviation that is negative, or a mean or standard deviation that is not finite
+* a weight of `weighted` that is negative or not finite, weights with none above 0, or a sum too large for a `float`
+* a count of `sample` below 0 or above the length of the list
 
 `random.seed(n)` seeds the generator of the current thread, so that the values after it are the same in every run. Each thread has its own generator: a spawned thread is seeded from the system, and a seed of another thread does not make it repeat.
 

@@ -350,6 +350,8 @@ Constants are declared with a const evaluated expression:
 const pi float = 3.14159265358979323846264338327950288419716939937510
 ```
 
+A type is not a constant value: `const T type = int` is the error 'A constant cannot have the type `type`. Declare a type alias: `type T = ...`.'. Declare a [type alias](#type-aliases) instead.
+
 The type specifier is optional and can be inferred from the expression:
 ```cy
 const empty = ''

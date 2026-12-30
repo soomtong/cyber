@@ -140,7 +140,9 @@
 - 컴파일 시간에 `i16` · `r16` 필드가 있는 struct를 만들면(`Box[i16]{a: 1}`) 컴파일러가 'panic: Unsupported: Int
   .int'로 죽던 것을 고쳤다(N-281).
 - Debug 빌드에서 `const T type = int`가 'panic: Expected resolved type type.'로 죽던 것을 고쳤다(N-280). 이제
-  'A constant cannot have the type `type`. Declare a type alias: `type T = ...`.' 오류다.
+  'A constant cannot have the type `type`. Declare a type alias: `type T = ...`.' 오류다(타입 네임스페이스면
+  `type Box::T = ...`, 함수 본문이면 안내 없음). 타입 선언보다 앞선 typed const(`const A Box = ...` 뒤 `type Box:`)도
+  같은 panic이었는데 이제 된다.
 - 오버로드된 컴파일 시간 호출에 `EvalStr` · `EvalBuffer` 인자를 넘기면(`const C = k('ab')`) 컴파일러가
   'panic: Double free'(ReleaseSafe는 'panic: integer overflow')로 죽던 것을 고쳤다(N-276). 너무 깊은 컴파일 시간
   재귀로 멈춘 호출의 인자가 새던 것도 고쳤다.

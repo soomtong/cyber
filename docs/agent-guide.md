@@ -241,7 +241,7 @@ Cyber does not have these: list comprehensions, the `lambda` keyword (a lambda i
 
 ## Modules
 
-`core` is always loaded. Import the others with `use name`:
+`core` is always loaded. Import the others with `use name`, or import single names with `use { cos, pi } from 'math'`. The modules are:
 
 - `math`, `test`, `io`
 - `os`: files, directories, environment, processes, `os.args()`. `os.parse_args({'min', 'dry'})` reads `-min=3` and `-dry`. Its result has `get`, `contains` and `rest` (with the script path first). The call exits with status 2 on an unknown option, and `--` ends the options. `cli` reads lines and runs the REPL.

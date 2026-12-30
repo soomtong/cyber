@@ -278,7 +278,6 @@ retrying-and-repeating#6	CompileError: Undeclared variable `urls`.
 import-file#1	CompileError: The path `bar.cy` does not exist.
 import-url#1	skipped: imports a URL
 circular-imports#1	CompileError: The path `foo.cy` does not exist.
-destructure-import#1	ParseError: Expected a name or `*` after `use`.
 symbol-alias#1	CompileError: The path `lib/engine.cy` does not exist.
 pointer-indexing#2	CompileError: Undeclared variable `arr`.
 pointer-arithmetic#2	CompileError: Cannot find the symbol `Inst`.

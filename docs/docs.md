@@ -11591,13 +11591,19 @@ fn print_c():
 This does not imply that circular symbol dependencies are allowed. Different symbols have their own rules for circular dependencies.
 
 ### Destructure import.
-Modules can also be destructured using the following syntax:
-> _Planned Feature_
+Names of a module can be imported directly, without a name for the module. The module is written as a string literal:
 ```cy
 use { cos, pi } from 'math'
 
-print(cos(pi))
+print(cos(pi))     --> -1.0
 ```
+A list can span lines and end with a comma. A name brings everything that the module declares under it: every overload of a function, a type, a template, a constant or a global. A global stays the global of the module, so an assignment changes it there.
+
+The module name is not bound. Write `use math` as well to use `math.sin`.
+
+Only a name that the module declares can be imported. A name that the module has from a `use` of its own is the compile error 'Cannot import `x` from `m`. The module only has it from a `use`. Import it from the module that declares it.'. A missing name, a private name and a name that is already declared are compile errors too.
+
+Modules can import names from each other. `from` is a keyword only here. A name cannot be changed in the list: bind a type or a function without overloads to another name with a [symbol alias](#symbol-alias).
 
 ## Exporting.
 All symbols are exported by default without any additional modifiers:

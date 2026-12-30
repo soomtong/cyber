@@ -1073,6 +1073,8 @@ pub fn resolveConst(c: *cy.Chunk, sym: *cy.sym.Const) !void {
     var res: cy.TypeValue = undefined;
     if (node.type) |type_n| {
         type_ = try cte.eval_type2(c, true, type_n);
+        // `isConstEligible` reads whether the type is managed: `const T type = int` panicked in a Debug build (N-280).
+        try sema_type.ensure_resolved_type(c, type_, @ptrCast(type_n));
         // Only allow types that can be expanded at compile-time. `ct_expand.value`
         if (!type_.isConstEligible()) {
             if (type_.isInstanceOf(c.sema.slice_tmpl) and type_n.type() == .slice_type) {
@@ -1080,6 +1082,10 @@ pub fn resolveConst(c: *cy.Chunk, sym: *cy.sym.Const) !void {
             }
             const name = try c.sema.allocTypeName(type_);
             defer c.alloc.free(name);
+            if (type_.id() == bt.Type) {
+                // `const T type = int` (N-280).
+                return c.reportErrorFmt("A constant cannot have the type `type`. Declare a type alias: `type {} = ...`.", &.{v(sym.head.name())}, @ptrCast(type_n));
+            }
             return c.reportErrorFmt("A constant cannot have the type `{}`.", &.{v(name)}, if (node.type != null) @ptrCast(node.type.?) else node.right.?);
         }
         res = try cte.evalCheck(c, node.right.?, type_);

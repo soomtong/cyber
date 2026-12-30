@@ -2127,6 +2127,7 @@ fn test_vars(run: *Runner) void {
     run.case("vars/const.cy");
     run.case("vars/const_init_rtval_error.cy");
     run.case("vars/const_init_ctval_error.cy");
+    run.case("vars/const_type_type_error.cy");
     run.case("vars/const_write_error.cy");
     run.case("vars/const_struct_str.cy");
     run.case("vars/const_slice_error.cy");

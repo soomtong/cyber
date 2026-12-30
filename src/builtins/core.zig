@@ -118,6 +118,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@freePinnedClosure", cFunc(freePinnedClosure)},
     .{"@getDeinitObject", zErrFunc(getDeinitObject)},
     .{"@getSendObject", zErrFunc(getSendObject)},
+    .{"@new_func_in",   zErrFunc(new_func_in)},
     .{"@getTypeDtor",   zErrFunc(getTypeDtor)},
     .{"@new_buffer_undef", zErrFunc(new_buffer_undef)},
     .{"@new_buffer_undef2", zErrFunc(new_buffer_undef2)},
@@ -2603,6 +2604,46 @@ pub fn new_box_in(t: *cy.Thread) !C.Ret {
     const size: usize = @intCast(t.param(i64));
     const obj = try thread.heap.new_object_undef(type_id, size);
     @memset(@as([*]u8, @ptrCast(obj))[0..size], 0);
+    errdefer thread.heap.freeObject(obj, size);
+    try t.send_memo.addForeign(t, thread, obj);
+    ret.* = obj;
+    return C.RetOk;
+}
+
+/// `@new_func_in(thread, src, slots)`: a new function object in the heap of `thread` like `src`, which runs the same
+/// code (`docs/decisions/project_closure_send.md`). A closure gets the copies of its captured values in `slots`, whose
+/// references it takes over.
+pub fn new_func_in(t: *cy.Thread) !C.Ret {
+    const ret = t.ret(*cy.HeapObject);
+    const thread = t.param(*cy.Thread);
+    const src = t.param(*cy.HeapObject);
+    const slots = t.param(?[*]const cy.Value);
+    const type_id = src.getTypeId();
+    var obj: *cy.HeapObject = undefined;
+    var size: usize = 24;
+    switch (src.func.kind) {
+        .bc, .host => {
+            obj = try thread.heap.allocPoolObject(type_id);
+            obj.func = src.func;
+        },
+        .closure => {
+            const n = src.func.data.closure.numCaptured;
+            size = 24 + @as(usize, n) * 8;
+            obj = if (n <= 1) try thread.heap.allocPoolObject(type_id) else try thread.heap.allocBigObject(type_id, (3 + @as(usize, n)) * @sizeOf(cy.Value));
+            obj.func = .{
+                .kind = .closure,
+                .data = .{ .closure = .{
+                    .pc = src.func.data.closure.pc,
+                    .numCaptured = n,
+                    .owned = 0,
+                    .firstCapturedVal = undefined,
+                } },
+            };
+            const vals = obj.func.getCapturedValuesPtr();
+            for (0..n) |i| vals[i] = slots.?[i];
+        },
+        .pinned_closure => return t.ret_panic("A closure that holds a borrow cannot be sent."),
+    }
     errdefer thread.heap.freeObject(obj, size);
     try t.send_memo.addForeign(t, thread, obj);
     ret.* = obj;

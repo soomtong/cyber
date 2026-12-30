@@ -1173,28 +1173,36 @@ test "A spawned function returns only what await can copy." {
     C.setSilent(true);
     defer C.setSilent(false);
     var res: C.EvalResult = undefined;
-    // An option is sent only when its payload can be sent.
+    // An option is sent only when its payload can be sent: `^void` is the handle of an object of unknown type.
     try zt.eq(C.ErrorCompile, C.vm_eval(vm,
-        \\fn opt(n int) -> ?Func[fn() -> int]:
-        \\  return fn() -> int => n
+        \\fn opt(n int) -> ?^void:
+        \\  return none
         \\_ = spawn opt(1)
     , &res));
     {
         const report = C.vm_error_summary(vm);
         defer C.vm_freeb(vm, report);
-        try zt.eq(true, std.mem.startsWith(u8, report, "CompileError: Expected sendable: `?Func[fn() -> int]`."));
+        try zt.eq(true, std.mem.startsWith(u8, report, "CompileError: Expected sendable: `?^void`."));
     }
     // The arguments follow the same rule as the result.
     try zt.eq(C.ErrorCompile, C.vm_eval(vm,
-        \\fn first(a !Func[fn() -> int]) -> int:
+        \\fn first(a !^void) -> int:
         \\  return 1
-        \\_ = spawn first(fn() -> int => 1)
+        \\_ = spawn first(error.Nope)
     , &res));
     {
         const report = C.vm_error_summary(vm);
         defer C.vm_freeb(vm, report);
-        try zt.eq(true, std.mem.startsWith(u8, report, "CompileError: Expected sendable: `!Func[fn() -> int]`."));
+        try zt.eq(true, std.mem.startsWith(u8, report, "CompileError: Expected sendable: `!^void`."));
     }
+    // A closure is sent with what it captured, also in an option.
+    try zt.eq(C.Success, C.vm_eval(vm,
+        \\use test
+        \\fn opt(n int) -> ?Func[fn() -> int]:
+        \\  return fn() -> int => n
+        \\f := spawn opt(4).await().?
+        \\test.eq(4, f())
+    , &res));
     // Boxes are copied into the heap of the other thread.
     try zt.eq(C.Success, C.vm_eval(vm,
         \\use test

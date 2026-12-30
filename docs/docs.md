@@ -7347,7 +7347,7 @@ The entry point can be a lambda in a variable:
 inc := fn(n int) -> int => n + 1
 print(spawn inc(3).await())    --> 4
 ```
-It cannot capture variables, because a closure is not `Sendable`. A lambda that uses a local of the spawning function is the compile error 'A closure cannot be the entry of `spawn`, because what it captures stays with this thread. Pass the values as arguments of a function instead.'
+It cannot capture variables. A lambda that uses a local of the spawning function is the compile error 'A closure cannot be the entry of `spawn`, because what it captures stays with this thread. Pass the values as arguments of a function instead.'. A closure can be an argument: `spawn call(f, 3)` with `fn call(f Func[fn(int) -> int], n int) -> int`.
 
 An overloaded function is chosen by the number of arguments. With `fn get(url str)` and `fn get(url str, opts Options)`, `spawn http.get(url)` runs the first. The types of the arguments do not decide, because the arguments are sent after the function is chosen. Two overloads that take the same number of arguments are therefore the compile error '`spawn show(..)` cannot choose between the overloads of `show` that take 1 argument. ...' Spawn a function of your own that calls the overload you need.
 
@@ -7430,13 +7430,14 @@ The thread gets a new handle to the same open file at the same position, and clo
 
 `s.spawn(func, {args})` of a `scope` block takes and returns the same values. A `NoCopy` value is moved into the tuple: `s.spawn(serve, {move conn})`.
 
-Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: `Node`. ...' for a struct with a closure field. The arguments and the result follow the same rules. A type that holds itself through a slice, an `Array`, a `Map` or an option (`Tree{kids []Tree}`) can be sent, and so can types that hold each other in a ring of any length, as the nodes of a syntax tree do (`Expr`, `Stmt`, `Block`, ...). Each type is checked once, so types that all hold each other check quickly too. A nesting of more than about 19 distinct records (about 30 in a release build) is the compile error 'The calls at compile time are nested too deeply. ...'. A list or a map of values that cannot be sent is refused at `spawn` too, such as 'Expected sendable: `Array[Func[fn() -> int]]`. ...'.
+Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: `Node`. ...' for a struct with a `^void` field. The arguments and the result follow the same rules. A type that holds itself through a slice, an `Array`, a `Map` or an option (`Tree{kids []Tree}`) can be sent, and so can types that hold each other in a ring of any length, as the nodes of a syntax tree do (`Expr`, `Stmt`, `Block`, ...). Each type is checked once, so types that all hold each other check quickly too. A nesting of more than about 19 distinct records (about 30 in a release build) is the compile error 'The calls at compile time are nested too deeply. ...'. A list or a map of values that cannot be sent is refused at `spawn` too, such as 'Expected sendable: `Array[Func[fn() -> int]]`. ...'.
 
-A trait object `^Dyn[T]` is sent as a new object of the type behind it, so `Array[^Dyn[Handler]]` can be handed to a worker. One object that the arguments reach both as `^S` and as `^Dyn[T]` arrives as one object. That type is known only at runtime: one that cannot be sent panics at `spawn` with 'Expected sendable: `S`. A trait object `^Dyn[...]` holds it, so `spawn` finds out only at runtime that it cannot send it.'.
+A trait object `^Dyn[T]` is sent as a new object of the type behind it, so `Array[^Dyn[Handler]]` can be handed to a worker. One object that the arguments reach both as `^S` and as `^Dyn[T]` arrives as one object. That type is known only at runtime: one that cannot be sent panics at `spawn` with 'Expected sendable: `S`. A trait object `^Dyn[...]` or a closure holds it, so `spawn` finds out only at runtime that it cannot send it.'.
+
+A closure `Func[...]` is sent as a new function object that runs the same code, with copies of what it captured. A `^T` that the closure shares with the sending thread is a new box on the other thread, as any box is: a change on one thread is not seen on the other. What a closure captured is known only at runtime: a captured value that cannot be sent panics at `spawn` with 'Expected sendable: `T`. A trait object `^Dyn[...]` or a closure holds it, so `spawn` finds out only at runtime that it cannot send it.'. A function that can hold a borrow (`OpaqueFunc`) cannot be sent.
 
 These cannot be sent:
-* A closure `Func[...]`: the values that it captured would stay behind.
-* A box of a type whose size differs from value to value (one that declares `@size`), and `^void`.
+* A box of a type whose size differs from value to value (one that declares `@size`), `^void`, and a box of a function value (`^Func[...]`). A closure that captured one panics at `spawn`.
 * A `RefChild`, whose pointer points into the object of its box.
 
 Boxes keep their sharing within one transfer. A ring of boxes is copied as a ring, and the copy ends, although a ring is a bug that the [cycle check](#cycle-detection) reports when the thread that holds it ends:
@@ -8450,7 +8451,6 @@ A generator that is destructed before it is done is ended the same way.
 A generator cannot be reset to its entry point. Call the function again for a new generator.
 
 ## Planned concurrency features.
-Sending a closure to a thread is planned (see [`Sendable` values](#sendable-values)).
 
 These are not planned. Use the way that is given:
 

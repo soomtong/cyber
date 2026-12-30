@@ -15,17 +15,17 @@ fn use_it(g Got) -> int:
 _ = spawn use_it(Got.none)
 
 --cytest: error
---CompileError: Expected sendable: `Got`. `spawn` copies its arguments and its result to the other thread, which takes values without references, `str`, and slices, `Array`s, `Map`s, options, choices, boxes and structs of those. A `NoCopy` struct or choice, or one with `@deinit`, needs a method `@send(dst Thread) -> Self`. A closure cannot be sent.
+--CompileError: Expected sendable: `Got`. `spawn` copies its arguments and its result to the other thread, which takes values without references, `str`, and slices, `Array`s, `Map`s, options, choices, boxes and structs of those. A `NoCopy` struct or choice, or one with `@deinit`, needs a method `@send(dst Thread) -> Self`.
 --
---core:8384:9:
+--core:8453:9:
 --        meta.error('Expected sendable: `' + type.name(T) + '`. `spawn` copies its arguments and its result to the ' +
 --        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `@check_sendable[Got]` here:
---core:8344:9:
+--core:8413:9:
 --        @check_sendable(param.type)
 --        ^~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `@send_args[<FuncSig>]` here:
---core:8370:20:
+--core:8439:20:
 --    thread_args := @send_args(thread, &args)
 --                   ^~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `@spawn[<FuncSig>]` here:

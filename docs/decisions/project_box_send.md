@@ -116,7 +116,7 @@ Cyber의 스레드는 격리 힙이라 Rust · Swift · Nim처럼 객체를 옮�
    - 트레이트 객체 `^Dyn[Trait]`(`.ref_trait`): 구체 타입을 컴파일 타임에 알 수 없어 `@send`를 고를 수 없다. 'Expected
      sendable'로 남긴다. 2026-12-31에 타입으로 찾는 hook으로 열었다(`project_dyn_send.md`).
    - 클로저 `Func`(박스로 표시되는 함수 객체): child가 sendable이 아니라 규칙상 자연히 빠진다. 캡처 환경을 보내는 것은
-     별도 문제로 `project_planned_features.md`에 남긴다.
+     별도 문제로 `project_planned_features.md`에 남긴다. 2026-12-31에 열었다(`project_closure_send.md`).
 
 ## 구현에서 바꾼 것
 

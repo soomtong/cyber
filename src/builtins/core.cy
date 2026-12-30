@@ -4890,6 +4890,11 @@ fn @send(dst Thread, src Ptr[%T]) -> T:
             return @send_box(ref_t.child, dst, src)
         #case .ref_trait:
             return @unsafeCast(T, @send_dyn(dst, as src))
+        #case .func |func_t|:
+            #if func_t.kind == .union:
+                return @unsafeCast(T, @send_func(dst, (as[Ptr[Ptr[void]]] src).*, type.id(T)))
+            #else:
+                return @send_bytes(T, src)
         #case .choice:
             #if meta.has_decl(T, '@send'):
                 return src.@send(dst)
@@ -5070,6 +5075,10 @@ fn @send_visit(T type, seen type) -> type:
         #case .ref |ref_t|:
             -- An object whose size differs from value to value cannot be made from its type, and `^void` is the handle of
             -- an object whose type is not known here (`Table`).
+            -- A box of a function value is marked with its own type (`@boxMarkedByRef`), which `@send_box` does not
+            -- make (`project_closure_send.md`).
+            #if @boxMarkedByRef(ref_t.child):
+                return SendFail
             #if ref_t.child == void or meta.has_decl(ref_t.child, '@size'):
                 return SendFail
             return @send_visit(ref_t.child, seen)
@@ -5077,6 +5086,11 @@ fn @send_visit(T type, seen type) -> type:
             -- The type of the object is known only at runtime (`@sendObject`), and it can have a `@send` of the
             -- program, so the transfer is checked (`@send_verify`).
             return send_note_user(seen)
+        #case .func |func_t|:
+            -- What a closure captured is known only at runtime, as for a trait object. A function that can hold a
+            -- borrow (`OpaqueFunc`) cannot be sent.
+            #if func_t.kind == .union:
+                return send_note_user(seen)
         #case .choice:
             #if meta.has_decl(T, '@send'):
                 return send_note_user(seen)
@@ -5149,6 +5163,10 @@ fn @send_visit(T type, seen type) -> type:
             obj := (as[Ptr[Ptr[void]]] p).*
             if @send_mark(obj):
                 @send_verify(as[Ptr[ref_t.child]] obj)
+        #case .func:
+            obj := (as[Ptr[Ptr[void]]] p).*
+            if @send_mark(obj):
+                @send_verify_func(obj)
         #case .ref_trait:
             impl_p := as[Ptr[Ptr[void]]] *meta.access(as[Ptr[TraitStruct]] p, 'impl')
             if @send_mark(impl_p.*):
@@ -5382,6 +5400,9 @@ fn @intToEnumResult(%T type, val int) -> EnumValueError!T:
 --| Returns `@sendObject` for the type of the object.
 #[bind] fn @getSendObject(obj Ptr[void]) -> SendObjFn
 
+-- A new function object in the heap of `dst` like `src` (`@send_func`).
+#[bind] fn @new_func_in(dst Thread, src Ptr[void], slots Ptr[Ptr[void]]) -> Ptr[void]
+
 -- Sends a trait object: its box by the `@sendObject` of its type, and its vtable as it is, since it is the same on every
 -- thread of the VM. A program that reaches this gets an `@sendObject` for each type behind a trait object.
 -fn @send_dyn(dst Thread, src Ptr[TraitStruct]) -> TraitStruct:
@@ -5392,12 +5413,60 @@ fn @intToEnumResult(%T type, val int) -> EnumValueError!T:
     send_obj(0, @unsafeCast(Ptr[void], dst), impl_p, as[Ptr[Ptr[void]]] *meta.access(res, 'impl'))
     return res
 
+-- Whether `T` is a `Func[...]`, a function value that is a heap object.
+#[consteval]
+-fn is_func_union(T type) -> bool:
+    #switch type.info(T):
+        #case .func |func_t|:
+            return func_t.kind == .union
+    return false
+
+-- Sends a function object `Func[...]` (`docs/decisions/project_closure_send.md`): a new object that runs the same code,
+-- and for a closure the copies of what it captured, each sent by the `@sendObject` of the type of its object. Within a
+-- transfer, one object arrives as one object. A program that reaches this gets an `@sendObject` for each type that a
+-- closure captures.
+-fn @send_func(dst Thread, src Ptr[void], tid int) -> Ptr[void]:
+    -- Read without a retain: the object can be in the heap of a finished thread.
+    found := @send_memo_get(src, tid)
+    if found != none:
+        @retain_in(dst, found)
+        return found
+    var copy Ptr[void] = none
+    if meta.get_closure_data(src) |data|:
+        -- Each captured value is sent first, so a panic leaves no closure with a slot that is not set.
+        captured := as[Ptr[Ptr[void]]] *data.captured
+        var slots Array[Ptr[void]] = Array[Ptr[void]](data.numCaptured, none)
+        for 0..data.numCaptured |i|:
+            send_obj := @getSendObject((captured + i).*)
+            send_obj(0, @unsafeCast(Ptr[void], dst), captured + i, slots.buf + i)
+        copy = @new_func_in(dst, src, slots.buf)
+    else:
+        copy = @new_func_in(dst, src, none)
+    @send_memo_put(src, copy, tid)
+    return copy
+
+-- Counts the captured values of a function object for `@send_verify_end`, as `@send_func` sent them.
+-fn @send_verify_func(obj Ptr[void]):
+    if meta.get_closure_data(obj) |data|:
+        captured := as[Ptr[Ptr[void]]] *data.captured
+        for 0..data.numCaptured |i|:
+            slot := (captured + i).*
+            if @send_mark(slot):
+                send_obj := @getSendObject(slot)
+                send_obj(1, none, captured + i, captured + i)
+
 -- Sends a box of `T` that a trait object `^Dyn[...]` holds, found by the type of the object (`@send`, `@send_verify`,
 -- `docs/decisions/project_dyn_send.md`). The type is known only at runtime, so one that cannot be sent panics here.
 fn @sendObject[T Any](mode int, dst Ptr[void], src Ptr[Ptr[void]], out Ptr[Ptr[void]]):
-    #if !@sendable(^T):
-        panic('Expected sendable: `' + type.name(T) + '`. A trait object `^Dyn[...]` holds it, so `spawn` finds out ' +
-            'only at runtime that it cannot send it.')
+    #if is_func_union(T):
+        -- A captured function value: the object is the value.
+        if mode == 1:
+            @send_verify_func(src.*)
+        else:
+            out.* = @send_func(@unsafeCast(Thread, dst), src.*, type.id(T))
+    #else !@sendable(^T):
+        panic('Expected sendable: `' + type.name(T) + '`. A trait object `^Dyn[...]` or a closure holds it, so ' +
+            '`spawn` finds out only at runtime that it cannot send it.')
     #else:
         if mode == 1:
             @send_verify(as[Ptr[T]] src.*)
@@ -8384,7 +8453,7 @@ fn @check_sendable(%T type):
         meta.error('Expected sendable: `' + type.name(T) + '`. `spawn` copies its arguments and its result to the ' +
             'other thread, which takes values without references, `str`, and slices, `Array`s, `Map`s, options, ' +
             'choices, boxes and structs of those. A `NoCopy` struct or choice, or one with `@deinit`, needs a method ' +
-            '`@send(dst Thread) -> Self`. A closure cannot be sent.')
+            '`@send(dst Thread) -> Self`.')
 
 #[bind]
 fn @new_shared_state() -> Ptr[byte]

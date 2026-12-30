@@ -27,10 +27,10 @@ _ = spawn g(W{x: ^Sq{s: 2}})
 --panic: A `@send` put a value of this thread into the value that it returns. Send each part with `dst.send`.
 --
 --[trace]
---core:8353:9 @send_args[<FuncSig>]:
+--core:8422:9 @send_args[<FuncSig>]:
 --        @send_verify_end()
 --        ^
---core:8370:20 @spawn[<FuncSig>]:
+--core:8439:20 @spawn[<FuncSig>]:
 --    thread_args := @send_args(thread, &args)
 --                   ^
 --@MainPath():24:5 main:

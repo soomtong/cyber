@@ -1211,8 +1211,10 @@ pub const Sema = struct {
     eq_fn: *cy.Func = undefined,
     deinit_obj_tmpl: *cy.sym.FuncTemplate = undefined,
     send_obj_tmpl: *cy.sym.FuncTemplate = undefined,
-    /// `@send_dyn`, which sends a trait object. Once it is reached, every `Type.dyn_obj` gets its `send_obj`.
+    /// `@send_dyn` and `@send_func`, which send a trait object and a function object. Once one is reached, every
+    /// `Type.dyn_obj` gets its `send_obj` (`sema.canSendObjects`).
     send_dyn_fn: *cy.Func = undefined,
+    send_func_fn: *cy.Func = undefined,
     destruct_box_fn: ?*cy.Func = null,
     /// `@borrow_mark` and `@borrow_check` of the runtime exclusivity check (`sema_alias.zig`).
     borrow_mark_fn: *cy.Func = undefined,
@@ -1862,11 +1864,16 @@ pub fn getSendObjFunc(c: *cy.Chunk, type_: *cy.Type, node: ?*ast.Node) !*cy.Func
     return func;
 }
 
-/// A trait object holds a box of `type_`. Its `send_obj` is made now if the program can send a trait object, and
-/// otherwise when it comes to (`Compiler.semaReachedFuncs`).
+/// Whether the program can send a trait object or a closure (`Sema.send_dyn_fn`).
+pub fn canSendObjects(s: *const Sema) bool {
+    return s.send_dyn_fn.info.reached or s.send_func_fn.info.reached;
+}
+
+/// A trait object or a closure holds a heap object of `type_`, the type that marks the object. Its `send_obj` is made
+/// now if the program can send one, and otherwise when it comes to (`Compiler.semaReachedFuncs`).
 pub fn noteDynObj(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !void {
     type_.dyn_obj = true;
-    if (c.sema.send_dyn_fn.info.reached) _ = try getSendObjFunc(c, type_, node);
+    if (canSendObjects(c.sema)) _ = try getSendObjFunc(c, type_, node);
 }
 
 pub fn getToPrintStringFunc(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !*cy.Func {

@@ -1768,6 +1768,8 @@ pub fn popLambdaProc(c: *cy.Chunk) !sema.ExprResult {
                 const copy = try sema_expr.sema_copy(c, local, proc.node);
                 copies[i] = try c.ir.newExpr(.lift, info.val_t, proc.node, .{ .child = copy.ir });
                 _ = try sema.getDeinitObjFunc(c, pvar.decl_t, proc.node);
+                // `spawn` can send the closure (`project_closure_send.md`).
+                try sema.noteDynObj(c, pvar.decl_t, proc.node);
                 continue;
             }
             // The function that gets the closure can use the borrow that it holds.
@@ -1777,6 +1779,11 @@ pub fn popLambdaProc(c: *cy.Chunk) !sema.ExprResult {
             // A `^T` and a `Func` are heap objects that the closure retains, like a copy. A borrow and an
             // `OpaqueFunc` (which can hold borrows) pin the closure to this frame.
             const shared = info.val_t.isRefPointer() or (info.val_t.kind() == .func and !info.val_t.cast(.func).opaque_);
+            if (shared) {
+                // The object that the closure holds: the box, marked as `boxMark` says, or the function object.
+                const obj_t = if (info.val_t.isRefPointer()) boxMark(info.val_t) else info.val_t;
+                try sema.noteDynObj(c, obj_t, proc.node);
+            }
             if (!shared and !captures_scope_locals) {
                 captures_scope_locals = true;
                 c.last_closure_capture = pvar.name();

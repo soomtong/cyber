@@ -87,9 +87,14 @@
   시작하지 않는다. 인자가 사용자 `@send`에 닿지 않는 `spawn`은 검사하지 않아 비용이 없다.
 - 트레이트 객체 `^Dyn[T]`를 `spawn`의 인자 · 결과로 보낸다(`Array[^Dyn[Handler]]`도). 객체는 그 구체 타입의 박스로
   복사하고, 같은 객체를 `^S`와 `^Dyn[T]`로 함께 보내면 받는 쪽에서도 한 객체다. 구체 타입은 런타임에만 알 수 있어, 보낼
-  수 없는 타입(클로저 필드 등)이면 `spawn`이 'Expected sendable: `S`. A trait object `^Dyn[...]` holds it, so `spawn`
+  수 없는 타입이면 `spawn`이 'Expected sendable: `S`. A trait object `^Dyn[...]` or a closure holds it, so `spawn`
   finds out only at runtime that it cannot send it.' panic이다. `spawn`하지 않는 프로그램은 시작 비용이 그대로다.
-- 'Expected sendable' 문구가 박스를 받는 타입에 더하고, 클로저를 못 보낸다고 적는다.
+- 클로저 `Func[...]`를 `spawn`의 인자 · 결과로 보낸다(`Array[Func[...]]`, 레코드의 콜백 필드도). 같은 코드를 도는 새
+  함수 객체에 캡처의 복사본을 담는다. 바깥과 공유하던 `^T` 캡처는 받는 스레드에서 새 박스라 한쪽의 변경을 다른 쪽이
+  보지 못한다. 보낼 수 없는 캡처(함수 값의 박스 `^Func[...]` 등)는 위와 같은 panic이고, borrow를 담을 수 있는 `OpaqueFunc`는
+  보내지 않는다. 클로저를
+  `spawn`의 진입으로 쓰는 것은 여전히 컴파일 오류다.
+- 'Expected sendable' 문구가 박스를 받는 타입에 더한다.
 - 넷 이상의 타입이 서로를 담는 고리(`Expr` · `Stmt` · `Block` · `Decl` 같은 구문 트리)도 `spawn`으로 보낸다. 전에는
   'The calls at compile time are nested too deeply.' 컴파일 오류였다.
 

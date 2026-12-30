@@ -2,7 +2,7 @@
 
 작성일 2026-12-31. 기준 HEAD `29b13d2c` 위 작업 트리(`^Dyn` 전송 포함).
 
-상태: 결정(구현 중). 관련 결정 `project_box_send.md`(박스 전송, 전송 표), `project_dyn_send.md`(타입으로 찾는
+상태: 구현됨(2026-12-31). 관련 결정 `project_box_send.md`(박스 전송, 전송 표), `project_dyn_send.md`(타입으로 찾는
 `@sendObject` hook), `project_send_verify.md`(N-298, 사용자 `@send`의 검사).
 
 ## 배경
@@ -71,3 +71,17 @@
 - 보낼 수 없는 캡처는 panic, `OpaqueFunc`는 컴파일 오류.
 - 사용자 `@send`가 원본 클로저를 값에 넣으면 섞임 panic.
 - 기존 '`spawn_send_*_closure_error`' 시험은 통과로 바꾸거나 다른 보낼 수 없는 타입으로 바꾼다.
+
+## 구현에서 정한 것
+
+- 칸 hook은 `^Dyn`과 같은 `@sendObject[T]`이고, T가 `Func[...]`면 칸 값을 `@send_func`로 보낸다. 보낼 수 없는
+  캡처의 panic 문구는 둘에 같게 'A trait object `^Dyn[...]` or a closure holds it, ...'이다.
+- 함수 값의 박스 `^Func[...]`(`^^Func`도)는 보내지 않는다. 그 객체는 `^Func` 타입으로 표시되는데(`@boxMarkedByRef`)
+  `@send_box`는 child 타입으로 표시한 박스를 만든다. `@send_visit`가 `SendFail`로 돌려, 직접 보내면 컴파일 오류이고
+  캡처한 클로저를 보내면 런타임 panic이다. 캡처의 hook 타입은 박스 표시(`sema_local.boxMark`)를 따른다. 그렇지 않으면
+  'Missing sendObject.'였다(리뷰).
+- 클로저 객체는 바인딩 `@new_func_in(dst, src, slots)`가 받는 힙에 만든다. 칸 복사본은 먼저 `Array[Ptr[void]]`에 모은다.
+- 보낼 수 없는 예로 클로저를 쓰던 오류 시험은 `NoCopy` + `@deinit` 타입이나 `^void`로 바꿨다
+  (`spawn_send_array_res_error.cy`, `spawn_send_choice_res_error.cy`, `spawn_send_map_void_error.cy`,
+  `spawn_send_type_ring_void_error.cy`, `spawn_send_type_ring_later_field_error.cy`). 클로저 필드 시험은 통과 시험
+  `spawn_send_closure_field.cy`가 됐다.

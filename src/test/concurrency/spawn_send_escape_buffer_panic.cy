@@ -23,10 +23,10 @@ print(spawn f(W{xs: xs}).await())
 --panic: A `@send` kept a copy that it made for the new thread outside of the value that it returns.
 --
 --[trace]
---core:8353:9 @send_args[<FuncSig>]:
+--core:8422:9 @send_args[<FuncSig>]:
 --        @send_verify_end()
 --        ^
---core:8370:20 @spawn[<FuncSig>]:
+--core:8439:20 @spawn[<FuncSig>]:
 --    thread_args := @send_args(thread, &args)
 --                   ^
 --@MainPath():20:7 main:

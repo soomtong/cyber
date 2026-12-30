@@ -1736,9 +1736,9 @@ fn semaReachedFuncs(self: *Compiler, main: *cy.Chunk, types_start: usize) !void 
             try semaLateBody(main, func);
             progress = true;
         }
-        // The program can send a trait object: the runtime finds the `@sendObject` of each type behind one
-        // (`sema.noteDynObj`). A type that a later body puts behind one gets it there.
-        if (!self.dyn_sent and self.sema.send_dyn_fn.info.reached) {
+        // The program can send a trait object or a closure: the runtime finds the `@sendObject` of each type behind
+        // one and of each captured value (`sema.noteDynObj`). A type that a later body puts there gets it there.
+        if (!self.dyn_sent and cy.sema.canSendObjects(&self.sema)) {
             self.dyn_sent = true;
             progress = true;
             // By index: a hook can make new types, which `noteDynObj` handles from now on.
@@ -2231,6 +2231,7 @@ fn loadBuiltinChunk(c: *cy.Chunk) !void {
     c.sema.deinit_obj_tmpl = core.getSym("@deinitObject").?.cast(.func_template);
     c.sema.send_obj_tmpl = core.getSym("@sendObject").?.cast(.func_template);
     c.sema.send_dyn_fn = try resolveFirstFunc(c, mod, "@send_dyn");
+    c.sema.send_func_fn = try resolveFirstFunc(c, mod, "@send_func");
     c.sema.destruct_box_fn = try resolveFirstFunc(c, mod, "@destructBox");
     c.sema.borrow_mark_fn = try resolveFirstFunc(c, mod, "@borrow_mark");
     c.sema.borrow_mark_dyn_fn = try resolveFirstFunc(c, mod, "@borrow_mark_dyn");

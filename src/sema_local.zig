@@ -571,7 +571,7 @@ pub fn semaMainResultStmt(c: *cy.Chunk, node: *ast.Node) !void {
 }
 
 /// `@mainResult(type_id, addr, borrowed)`: tells the VM where the eval result lives.
-fn semaMainResult(c: *cy.Chunk, val_t: *cy.Type, stack_idx: u32, borrowed: bool, node: *ast.Node) !void {
+pub fn semaMainResult(c: *cy.Chunk, val_t: *cy.Type, stack_idx: u32, borrowed: bool, node: *ast.Node) !void {
     const type_id = try c.semaConst(val_t.id(), c.sema.i64_t, node);
     const local_ref = try sema_expr.semaLocal(c, stack_idx, node);
     const addr = try sema_expr.semaAddressOf(c, local_ref, c.sema.ptr_void_t, node);

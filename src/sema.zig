@@ -981,6 +981,11 @@ pub fn sema_program(c: *cy.Chunk, opt_main_func: ?*cy.Func) !*ir.Stmt {
             _ = try sema_local.declareHiddenLocal(c, "_res", c.sema.void_t, panic_call, node);
         }
 
+        // The locals of earlier inputs of a session come first on the stack, so the VM is told where the result is.
+        if (c.vm.config.persist_main and call_main.type.reg_size() > 0) {
+            try sema_local.semaMainResult(c, call_main.type, main_res.id, false, @ptrCast(main_func.decl.?));
+        }
+
         // Skip deinit of main result.
         c.varStack.items[main_res.id].type = .dead;
 

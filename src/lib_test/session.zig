@@ -1802,3 +1802,65 @@ test "A main local that an earlier eval moved is named as moved." {
         try zt.expect(std.mem.indexOf(u8, report, "Undeclared variable `nope`.") != null);
     }
 }
+
+test "The result of `main` in a session with locals." {
+    // The locals of the earlier inputs lie before the result on the stack. The first of them was taken for the result:
+    // another number, or a `str` made of its bits (N-287).
+    const vm = C.vm_initx(zt.alloc);
+    defer C.vm_deinit(vm);
+    var config = C.defaultEvalConfig();
+    config.persist_main = true;
+    var res: C.EvalResult = undefined;
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "y := 5\nz := {'a' + 'b', 'c'}", config, &res));
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "fn main() -> int:\n  return 42", config, &res));
+    try zt.eq(42, @as(*i64, @ptrCast(res.res)).*);
+    // The VM owns the string and releases it, with the next eval or with the session.
+    for (0..2) |_| {
+        try zt.eq(C.Success, C.vm_evalx(vm, "repl", "fn main() -> str:\n  return 'abc' + '-padding-padding-padding-padding-padding'", config, &res));
+        try zt.eqStr("abc-padding-padding-padding-padding-padding", C.str_bytes(@as(*C.str, @ptrCast(res.res)).*));
+    }
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "fn main() -> !int:\n  return 43", config, &res));
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use test\ntest.eq(5, y)\ntest.eq('ab', z[0])", config, &res));
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "fn main() -> []str:\n  return {'a' + 'x'}", config, &res));
+}
+
+test "An input after one with a `main` function runs its own statements." {
+    // The `main` of an earlier input is carried over as an alias, which was rejected as a `main` that is no function
+    // (N-286).
+    const vm = C.vm_initx(zt.alloc);
+    defer C.vm_deinit(vm);
+    C.setSilent(true);
+    defer C.setSilent(false);
+    var config = C.defaultEvalConfig();
+    config.persist_main = true;
+    var res: C.EvalResult = undefined;
+    const S = struct {
+        fn expectError(vm_: *C.VM, want: []const u8) !void {
+            const report = C.vm_error_summary(vm_);
+            defer C.vm_freeb(vm_, report);
+            try zt.expect(std.mem.indexOf(u8, report, want) != null);
+        }
+    };
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use test\nglobal runs int = 0\nx := 7", config, &res));
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "fn main():\n  runs += 1", config, &res));
+
+    // It does not run again by itself, and the locals from before it are kept. It can be called.
+    try zt.eq(C.Success, C.vm_validate(vm, "test.eq(1, runs)"));
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "test.eq(1, runs)\ntest.eq(7, x)", config, &res));
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "main()\ntest.eq(2, runs)", config, &res));
+
+    // A new `main` is the program of its input, with the rules of a `main`.
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "fn main():\n  runs += 10", config, &res));
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "test.eq(12, runs)", config, &res));
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "fn main():\n  pass\nrun := 1", config, &res));
+    try S.expectError(vm, "A program with a `main` function cannot have statements");
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "fn main(a int):\n  pass", config, &res));
+    try S.expectError(vm, "The `main` function takes no parameters.");
+    try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "repl", "type main:\n  a int", config, &res));
+    try S.expectError(vm, "Expected `main` to be a function.");
+
+    // Neither those nor a `main` that panics end the session.
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "test.eq(12, runs)", config, &res));
+    try zt.eq(C.ErrorPanic, C.vm_evalx(vm, "repl", "fn main() -> !void:\n  return error.Foo", config, &res));
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use test\ntest.eq(3, 1 + 2)", config, &res));
+}

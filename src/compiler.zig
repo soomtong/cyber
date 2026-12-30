@@ -1145,7 +1145,10 @@ pub const Compiler = struct {
 
         // Clear the previous eval's `main`, otherwise a later eval without one is rejected.
         self.main_func = null;
-        if (self.main_chunk.sym.getMod().getSym("main")) |main_func| {
+        if (self.main_chunk.sym.getMod().getSym("main")) |main_func| skip: {
+            // The `main` of an earlier input of the session is carried over as an alias without a declaration. It is a
+            // function that this input can call, not the program of this input.
+            if (main_func.type == .use_alias and main_func.cast(.use_alias).decl == null) break :skip;
             if (main_func.type != .func) {
                 return self.main_chunk.reportError("Expected `main` to be a function.", null);
             }

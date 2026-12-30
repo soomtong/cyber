@@ -12292,7 +12292,7 @@ An error in a top level compile-time statement, a `use` or a template header sti
 
 With or without recovery, the result of a compile with errors is `CL_ERROR_COMPILE` and nothing is run. The summary and `cl_vm_compile_error` describe the first error.
 
-A compile error does not end a session. The next eval or validate compiles on top of what the evals before the failed one left. With `persist_main`, their locals and declarations are still there. Nothing that the failed script declared is kept, including a method that it declared for a type of an earlier eval. When the first compile of a VM fails, the next eval resets the VM.
+A compile error does not end a session. The next eval or validate compiles on top of what the evals before the failed one left. With `persist_main`, their locals and declarations are still there. Nothing that the failed script declared is kept, including a method that it declared for a type of an earlier eval. When the first compile of a VM fails, the next eval resets the VM. A `fn main()` is the program of the eval that declares it. A later eval runs its own statements, and can call that `main` like any other function.
 
 A module that the failed compile loaded for the first time is loaded again by the next `use`. The module loader is called again for such a module. Make it return the same source for the same module.
 

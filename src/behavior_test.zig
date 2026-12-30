@@ -1500,6 +1500,7 @@ fn test_modules(run: *Runner) void {
         run.case("modules/import_not_found_error.cy");
         run.case("modules/import_missing_sym_error.cy");
         run.case("modules/import_rel_path.cy");
+    run.case("modules/import_const_type_type_error.cy");
         run.case("modules/frame_too_large_template_error.cy");
         run.case("modules/free_op_import.cy");
         run.case("modules/import_template_take.cy");
@@ -2157,6 +2158,10 @@ fn test_vars(run: *Runner) void {
     run.case("vars/const_init_rtval_error.cy");
     run.case("vars/const_init_ctval_error.cy");
     run.case("vars/const_type_type_error.cy");
+    run.case("vars/const_type_type_ns_error.cy");
+    run.case("vars/const_type_type_local_error.cy");
+    run.case("vars/const_typed_before_type.cy");
+    run.case("vars/const_typed_self_cycle_error.cy");
     run.case("vars/const_write_error.cy");
     run.case("vars/const_struct_str.cy");
     run.case("vars/const_slice_error.cy");

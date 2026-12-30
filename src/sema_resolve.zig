@@ -1080,12 +1080,24 @@ pub fn resolveConst(c: *cy.Chunk, sym: *cy.sym.Const) !void {
             if (type_.isInstanceOf(c.sema.slice_tmpl) and type_n.type() == .slice_type) {
                 try cte.reportSliceConstType(c, type_n.cast(.slice_type), node.right.?);
             }
+            if (type_.id() == bt.Type) {
+                // `const T type = int` (N-280). A type alias is declared in a module or a type's namespace (`type
+                // Box::T = int`), not in a body or a template's namespace.
+                const decl = node;
+                // A const of a body has an internal name (`T#0`).
+                const local = std.mem.indexOfScalar(u8, sym.head.name(), '#') != null;
+                const parent_s = if (decl.parent) |parent| c.nodeString(parent) else "";
+                if (local or std.mem.indexOfScalar(u8, parent_s, '[') != null) {
+                    return c.reportError("A constant cannot have the type `type`.", @ptrCast(type_n));
+                }
+                const name_s = c.nodeString(decl.name);
+                if (decl.parent != null) {
+                    return c.reportErrorFmt("A constant cannot have the type `type`. Declare a type alias: `type {}::{} = ...`.", &.{v(parent_s), v(name_s)}, @ptrCast(type_n));
+                }
+                return c.reportErrorFmt("A constant cannot have the type `type`. Declare a type alias: `type {} = ...`.", &.{v(name_s)}, @ptrCast(type_n));
+            }
             const name = try c.sema.allocTypeName(type_);
             defer c.alloc.free(name);
-            if (type_.id() == bt.Type) {
-                // `const T type = int` (N-280).
-                return c.reportErrorFmt("A constant cannot have the type `type`. Declare a type alias: `type {} = ...`.", &.{v(sym.head.name())}, @ptrCast(type_n));
-            }
             return c.reportErrorFmt("A constant cannot have the type `{}`.", &.{v(name)}, if (node.type != null) @ptrCast(node.type.?) else node.right.?);
         }
         res = try cte.evalCheck(c, node.right.?, type_);

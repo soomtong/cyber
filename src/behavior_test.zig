@@ -1882,6 +1882,13 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/spawn_send.cy");
         run.case("concurrency/spawn_nocopy_send.cy");
         run.case("concurrency/spawn_send_map.cy");
+        run.case("concurrency/spawn_send_map_box_error.cy");
+        run.case("concurrency/spawn_send_array.cy");
+        run.case("concurrency/spawn_send_array_box_error.cy");
+        run.case("concurrency/spawn_send_type_ring.cy");
+        run.case("concurrency/spawn_send_type_ring_box_error.cy");
+        run.case("concurrency/spawn_send_type_ring_later_field_error.cy");
+        run.case("concurrency/spawn_send_type_ring_deinit_error.cy");
         run.case("concurrency/spawn_large_args.cy");
         run.case("concurrency/spawn_await_twice_nocopy_panic.cy");
         run.case("concurrency/spawn_overload.cy");

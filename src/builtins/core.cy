@@ -4811,7 +4811,7 @@ fn @send(dst Thread, src Ptr[%T]) -> T:
             #if meta.has_decl(T, '@send'):
                 return src.@send(dst)
             #else type.managed(T):
-                -- A record (see `@sendable_fields`): each field is sent. The check is needed here because a user's
+                -- A record (see `@send_visit_fields`): each field is sent. The check is needed here because a user's
                 -- `@send` can send a field of another type, which the check of `spawn` has not seen.
                 @check_sendable(T)
                 var res T = undef
@@ -4843,7 +4843,7 @@ fn @send(dst Thread, src Ptr[%T]) -> T:
             #if meta.has_decl(T, '@send'):
                 return src.@send(dst)
             #else type.managed(T):
-                -- Sent case by case (see `@sendable_cases`). Checked here for the same reason as a record.
+                -- Sent case by case (see `@send_visit_cases`). Checked here for the same reason as a record.
                 @check_sendable(T)
                 switch meta.choice_tag(src.*):
                     #for meta.enum_values(T.Tag) |Tag|:
@@ -4854,38 +4854,6 @@ fn @send(dst Thread, src Ptr[%T]) -> T:
                 return @send_bytes(T, src)
         #else:
             return @send_bytes(T, src)
-
--- A struct of references that has no `@send` is sent field by field when it is a plain record. A plain record is not
--- declared `NoCopy` (such a type owns a resource), has no `@deinit`, and has only fields that can be sent. A record
--- that is `NoCopy` only through a field, such as a `Map`, is sent when that field has a `@send`.
-#[consteval]
-fn @sendable_fields(T type, a type, b type) -> bool:
-    #if type.implements(T, NoCopy) or meta.has_decl(T, '@deinit'):
-        return false
-    #switch type.info(T):
-        #case .struct |struct_t|:
-            #for 0..struct_t.fields.len() |i|:
-                #field := struct_t.fields[i]
-                #if !@sendable(field.type, T, a, b):
-                    return false
-            return true
-        #else:
-            return false
-
--- A choice of references that has no `@send` is sent case by case, under the rules of a plain record: it is not
--- declared `NoCopy`, has no `@deinit`, and the payload of each case can be sent.
-#[consteval]
-fn @sendable_cases(T type, a type, b type) -> bool:
-    #if type.implements(T, NoCopy) or meta.has_decl(T, '@deinit'):
-        return false
-    #switch type.info(T):
-        #case .choice |choice_t|:
-            #for 0..choice_t.cases.len() |i|:
-                #if !@sendable(choice_t.cases[i].type, T, a, b):
-                    return false
-            return true
-        #else:
-            return false
 
 -- The type of the field `name` of the struct `T`.
 #[consteval]
@@ -4922,51 +4890,157 @@ fn @send_bytes(%T type, src Ptr[T]) -> T:
 --| - an option or a result whose payload can be sent
 #[consteval]
 fn @sendable(T type) -> bool:
-    return @sendable(T, void, void, void)
+    return @send_visit(T, void) != SendFail
 
--- `a`, `b` and `c` are the last records or choices on the way down, the nearest first (`void` for none). A type that holds itself
--- through a slice (`Tree{kids []Tree}`, or `A{bs []B}` and `B{as []A}`) comes back to one of them. It is taken as
--- sendable there, because the check of that record higher up looks at its other fields.
+-- The records and choices that `@send_visit` has seen, the latest first: `SendSeen[R, Rest]`, and `void` for none. It
+-- is a chain of types because a compile-time value cannot be a list of types.
+-type SendSeen[R Any, Rest Any]:
+    r    Ptr[R]
+    rest Ptr[Rest]
+
+-- What `@send_visit` returns when a type cannot be sent.
+-type SendFail:
+    unused int
+
+-- The type that the field `i` of a `SendSeen` points to: 0 is the record or choice, 1 the rest. One call deep, to keep
+-- `@send_seen` shallow.
 #[consteval]
-fn @sendable(T type, a type, b type, c type) -> bool:
-    #if T == a or T == b or T == c:
+-fn send_seen_part(S type, i int) -> type:
+    #switch type.info(S):
+        #case .struct |struct_t|:
+            #switch type.info(struct_t.fields[i].type):
+                #case .ptr |p|:
+                    return p.child
+    meta.error('Expected a `SendSeen`: ' + type.name(S))
+
+-- Returns whether the record or choice `T` is in `S`. Inline evaluation has no `while`, so it recurses, and it looks
+-- at eight places a call: each nested compile-time call takes a share of the compiler's stack.
+#[consteval]
+fn @send_seen(T type, S type) -> bool:
+    #if S == void:
+        return false
+    #if send_seen_part(S, 0) == T:
         return true
+    #s2 := send_seen_part(S, 1)
+    #if s2 == void:
+        return false
+    #if send_seen_part(s2, 0) == T:
+        return true
+    #s3 := send_seen_part(s2, 1)
+    #if s3 == void:
+        return false
+    #if send_seen_part(s3, 0) == T:
+        return true
+    #s4 := send_seen_part(s3, 1)
+    #if s4 == void:
+        return false
+    #if send_seen_part(s4, 0) == T:
+        return true
+    #s5 := send_seen_part(s4, 1)
+    #if s5 == void:
+        return false
+    #if send_seen_part(s5, 0) == T:
+        return true
+    #s6 := send_seen_part(s5, 1)
+    #if s6 == void:
+        return false
+    #if send_seen_part(s6, 0) == T:
+        return true
+    #s7 := send_seen_part(s6, 1)
+    #if s7 == void:
+        return false
+    #if send_seen_part(s7, 0) == T:
+        return true
+    #s8 := send_seen_part(s7, 1)
+    #if s8 == void:
+        return false
+    #if send_seen_part(s8, 0) == T:
+        return true
+    return @send_seen(T, send_seen_part(s8, 1))
+
+-- Checks that `T` can be sent, as a walk over the types that it holds. `seen` is the records and choices seen so far.
+-- Returns them with those that `T` adds, or `SendFail`. Each record or choice is checked once: one that is seen again,
+-- such as a type that holds itself through a list (`Tree{kids Array[Tree]}`) or a ring of types that hold each other
+-- (the nodes of a syntax tree), is taken as sendable there. Its own check, which began further up, looks at the rest of
+-- its fields, and a failure anywhere fails the whole walk.
+#[consteval]
+fn @send_visit(T type, seen type) -> type:
     #switch type.info(T):
         #case .struct:
             #if type.is_instance_of(T, Slice):
-                return @sendable(ptr_field_elem(T, 'ptr'), a, b, c)
+                return @send_visit(ptr_field_elem(T, 'ptr'), seen)
             -- The containers of core send their elements in their `@send`, so the elements decide.
             #if type.is_instance_of(T, Array):
-                return @sendable(ptr_field_elem(T, 'buf'), a, b, c)
-            -- A `Heap` and a `Map` are records of one container. They are looked through without taking a place in
-            -- `a`, `b` and `c`, so that types that hold each other through maps still fit there.
+                return @send_visit(ptr_field_elem(T, 'buf'), seen)
             #if type.is_instance_of(T, Heap):
-                return @sendable(field_type(T, 'items'), a, b, c)
+                return @send_visit(field_type(T, 'items'), seen)
             #if type.is_instance_of(T, Map):
-                return @sendable(field_type(T, 'base'), a, b, c)
+                return @send_visit(field_type(T, 'base'), seen)
             #if type.is_instance_of(T, HashMap):
-                #if !@sendable(ptr_field_elem(T, '_keys'), a, b, c):
-                    return false
-                return @sendable(ptr_field_elem(T, 'vals'), a, b, c)
+                return @send_visit(ptr_field_elem(T, 'vals'), @send_visit(ptr_field_elem(T, '_keys'), seen))
             #if meta.has_decl(T, '@send'):
-                return true
+                return seen
             #if type.managed(T):
-                return @sendable_fields(T, a, b)
+                return @send_visit_fields(T, seen)
         #case .option |option_t|:
             #if type.managed(T):
-                return @sendable(option_t.child, a, b, c)
+                return @send_visit(option_t.child, seen)
         #case .result |result_t|:
             #if type.managed(T):
-                return @sendable(result_t.child, a, b, c)
+                return @send_visit(result_t.child, seen)
         #case .choice:
             #if meta.has_decl(T, '@send'):
-                return true
+                return seen
             #if type.managed(T):
-                return @sendable_cases(T, a, b)
+                return @send_visit_cases(T, seen)
             -- A choice of values with `@deinit` owns a resource too, as a record with `@deinit` does.
             #if meta.has_decl(T, '@deinit'):
-                return false
-    return !type.managed(T) and type.is_copyable(T)
+                return SendFail
+    #if seen == SendFail:
+        return SendFail
+    #if !type.managed(T) and type.is_copyable(T):
+        return seen
+    return SendFail
+
+-- A struct of references that has no `@send` is sent field by field when it is a plain record. A plain record is not
+-- declared `NoCopy` (such a type owns a resource), has no `@deinit`, and has only fields that can be sent. A record
+-- that is `NoCopy` only through a field, such as a `Map`, is sent when that field has a `@send`.
+#[consteval]
+fn @send_visit_fields(T type, seen type) -> type:
+    #if seen == SendFail:
+        return SendFail
+    #if @send_seen(T, seen):
+        return seen
+    #if type.implements(T, NoCopy) or meta.has_decl(T, '@deinit'):
+        return SendFail
+    var res type = SendSeen[T, seen]
+    #switch type.info(T):
+        #case .struct |struct_t|:
+            #for 0..struct_t.fields.len() |i|:
+                #field := struct_t.fields[i]
+                res = @send_visit(field.type, res)
+                if res == SendFail:
+                    return SendFail
+    return res
+
+-- A choice of references that has no `@send` is sent case by case, under the rules of a plain record: it is not
+-- declared `NoCopy`, has no `@deinit`, and the payload of each case can be sent.
+#[consteval]
+fn @send_visit_cases(T type, seen type) -> type:
+    #if seen == SendFail:
+        return SendFail
+    #if @send_seen(T, seen):
+        return seen
+    #if type.implements(T, NoCopy) or meta.has_decl(T, '@deinit'):
+        return SendFail
+    var res type = SendSeen[T, seen]
+    #switch type.info(T):
+        #case .choice |choice_t|:
+            #for 0..choice_t.cases.len() |i|:
+                res = @send_visit(choice_t.cases[i].type, res)
+                if res == SendFail:
+                    return SendFail
+    return res
 
 --| Generic copy for any type.
 --| Marked unsafe to allow copying borrow containers.

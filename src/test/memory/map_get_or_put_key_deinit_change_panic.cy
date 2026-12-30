@@ -28,7 +28,7 @@ h.m.get_or_put(K{id: 1}, {}).append("b".repeat(40))
 --@MainPath():15:9 K.@deinit:
 --        g.?.m = {}
 --        ^
---core:5211:9 @destruct[K]:
+--core:5285:9 @destruct[K]:
 --        val.@deinit()
 --        ^
 --core:4279:1 HashMap.get_or_put:

@@ -21,7 +21,7 @@ print('end')
 --panic: Cannot await while a list or a map runs the `hash`, `==`, `@copy` or `@deinit` of an element, or while `spawn` or `await` runs a `@send`.
 --
 --[trace]
---core:7156:5 Future.await:
+--core:7230:5 Future.await:
 --    @await_(as[&FutureValue[T]] self.inner)
 --    ^
 --@MainPath():10:26 W.@send:
@@ -30,16 +30,16 @@ print('end')
 --core:4812:24 @send[W]:
 --                return src.@send(dst)
 --                       ^
---core:8036:58 @spawn[<FuncSig>]:
+--core:8110:58 @spawn[<FuncSig>]:
 --        @ptr_init(*meta.access(thread_args, param_name), @send(thread, *meta.access(args, param_name)))
 --                                                         ^
 --@MainPath():14:12 go:
 --    print((spawn take(W{n: 1})).await())
 --           ^
---core:7707:5 @fiber_entry[<FuncSig>]:
+--core:7781:5 @fiber_entry[<FuncSig>]:
 --    @call(func, args)
 --    ^
---core:7645:34 Fiber.resume:
+--core:7719:34 Fiber.resume:
 --    return @bitCast(FiberStatus, @fiber_resume(self.state))
 --                                 ^
 --@MainPath():16:7 main:

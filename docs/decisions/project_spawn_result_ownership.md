@@ -232,7 +232,8 @@ Sendable 절의 계획 목록에 있던 "`?T` · `!T` if `T` is Sendable"이 이
     필드는 위에서 본다.
   - comptime 평가는 문자열 `contains`를 못 하므로 이름 목록 대신 타입 비교를 쓴다. 깊이 한도를 두는 방법은 정상 중첩이
     resolve 스택(20)에 먼저 걸려서 버렸다.
-  - 레코드 넷 이상을 도는 상호 재귀는 여전히 resolve 한도 오류다.
+  - 레코드 넷 이상을 도는 상호 재귀는 여전히 resolve 한도 오류다. (해결: 이미 본 타입 집합을 `SendSeen` 타입 사슬로 이어받는
+    DFS로 바꿨다. `project_box_send.md` 결정 7)
 - 참조 없는 원소의 slice는 `@memcpy` 한 번으로 보낸다(20 MB `[]byte` 1.5 s → 4 ms, Debug).
 - 레코드 분기의 `@send`도 `@check_sendable`을 건다. 사용자 `@send`가 `self.xs.@send(dst)`로 `@deinit` 원소를 보내던
   구멍을 막는다.

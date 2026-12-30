@@ -74,6 +74,8 @@
 - `[]T`와 `Array[T]`의 원소 타입에 `@send`가 있으면 참조가 없어도 그 `@send`로 보낸다. 전에는 슬라이스가 바이트로
   복사해 `@send`를 건너뛰었다.
 - 'Expected sendable' 문구가 받는 타입에 `Array`와 `Map`을 더해 적는다.
+- 넷 이상의 타입이 서로를 담는 고리(`Expr` · `Stmt` · `Block` · `Decl` 같은 구문 트리)도 `spawn`으로 보낸다. 전에는
+  'The calls at compile time are nested too deeply.' 컴파일 오류였다.
 
 ## 수정
 

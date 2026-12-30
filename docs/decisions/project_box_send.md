@@ -1,6 +1,6 @@
 # 박스 `^T`를 spawn으로 보내기 (2026-12-30)
 
-상태: 검토(결정안, 구현 전). 관련 결정 `project_spawn_result_ownership.md`(`@sendable` 규칙, pull 방식의 결과 전달),
+상태: 검토(결정안, 구현 전). 선행 작업(결정 7)은 구현됨. 관련 결정 `project_spawn_result_ownership.md`(`@sendable` 규칙, pull 방식의 결과 전달),
 `project_ref_cycles.md`(순환은 버그로 보고), `docs/history/concurrency_model_fit.md`(격리 힙, 통신은 `@send` 복사).
 
 ## 배경
@@ -97,11 +97,21 @@ Cyber의 스레드는 격리 힙이라 Rust · Swift · Nim처럼 객체를 옮�
    - 순환을 위해 payload를 채우기 전에 표에 넣은 객체가 있다. panic 쓸기가 이런 객체를 undef인 payload로 destruct하지
      않게 한다. 객체를 만들 때 payload를 0으로 채우고 표에 "채우는 중"을 표시해, 쓸기는 그런 객체를 destruct 없이
      해제한다.
-7. `@sendable`의 재귀 가드를 늘리는 것이 선행 작업이다. 지금 가드는 지나온 레코드 셋(`a` · `b` · `c`)이라 레코드 넷이
-   도는 상호 재귀(`A → B → C → D → A`)는 슬라이스로도 'The calls at compile time are nested too deeply.' 컴파일
-   오류다. 박스의 주 용도인 AST(Expr · Stmt · Block · Decl)가 바로 이 모양이다. 지나온 타입 전체를 담는 방문 목록으로
-   바꾼다. comptime에서 타입 목록을 넘기는 방법(타입 튜플, 또는 컴파일러가 진행 중인 `@sendable` 인스턴스를 참으로
-   보는 방식)은 선행 작업에서 정한다.
+7. `@sendable`의 재귀 가드를 늘리는 것이 선행 작업이었다(2026-12-30 구현). 가드가 지나온 레코드 셋(`a` · `b` · `c`)이라
+   레코드 넷이 도는 상호 재귀(`A → B → C → D → A`)는 슬라이스로도 'The calls at compile time are nested too deeply.'
+   컴파일 오류였다. 박스의 주 용도인 AST(Expr · Stmt · Block · Decl)가 바로 이 모양이다.
+   - comptime 값은 타입 목록이 될 수 없어서, 이미 본 레코드 · choice를 템플릿 타입 사슬 `SendSeen[R, Rest]`(끝은 `void`)로
+     나타낸다. `@send_visit(T, seen)`은 DFS다. 늘어난 집합을 돌려주거나 실패 표시 타입 `SendFail`을 돌려주고, 필드
+     루프가 그 집합을 이어받는다. 이미 본 타입은 그 자리에서 보낼 수 있다고 보고, 그 타입 자신의 검사(위에서 시작한
+     것)가 나머지 필드를 본다. 실패는 어디서든 전체 실패라 건전하다.
+   - 처음에는 지나온 경로(`SendPath`)만 넘겼다. 그러면 같은 타입을 단순 경로 수만큼 다시 검사해서, 레코드 N개가 서로를
+     모두 담으면 컴파일이 폭발했다(리뷰 측정, Debug: K5 31 s, K6 3분 뒤 메모리 부족, 타입 15개 AST 55 s). 방문 집합으로
+     바꾼 뒤에는 타입마다 한 번이다. ReleaseSafe에서 K8 0.09 s, 같은 AST 0.02 s. Debug에서 수 초가 드는 것은 안전
+     할당자가 할당마다 스택을 되감는 비용이고, 기존 spawn 테스트도 같은 수준이다(변경 전후 같은 테스트 시간이 같다).
+   - `@send_seen(T, seen)`은 inline eval에 `while`이 없어 재귀이고, 한 호출에 여덟 칸을 본다. 필드를 읽는 도우미도 한
+     단계(`send_seen_part`)로 줄였다. comptime 호출 하나가 Debug에서 컴파일러 스택을 크게 먹어 깊이가 곧 한계다.
+   - 잰 것: 서로 다른 레코드를 슬라이스로 순환 없이 중첩하는 깊이는 Debug에서 16단계(변경 전)에서 19단계로, ReleaseSafe는
+     30단계 안팎이다. 고리는 변경 전 3타입이 한계였고, 지금은 같은 깊이 한계까지 된다.
 8. 범위에서 뺀다.
    - 트레이트 객체 `^Dyn[Trait]`(`.ref_trait`): 구체 타입을 컴파일 타임에 알 수 없어 `@send`를 고를 수 없다. 'Expected
      sendable'로 남긴다.

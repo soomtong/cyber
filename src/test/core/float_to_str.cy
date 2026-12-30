@@ -73,3 +73,14 @@ m['a'] = 4.0
 test.eq(to_print_string(&m), "{'a': 4.0}")
 
 --cytest: pass
+
+-- A NaN has no sign in its text, whatever the machine that made it: `0.0 / 0.0` sets the sign bit on x86_64 only.
+for {math.nan, -math.nan, math.inf - math.inf} |x|:
+    test.eq(str(x), 'nan')
+    test.eq('%{f32(x)}', 'nan')
+    test.eq(to_print_string([]float{x}), '{nan}')
+    test.eq(x.fmt({places: 2}), 'nan')
+    test.eq(x.fmt({digits: 3}), 'nan')
+    test.eq(x.fmt({exp: true}), 'nan')
+    test.eq(x.fmt({width: 5}), '  nan')
+test.eq(str(-math.inf), '-inf')

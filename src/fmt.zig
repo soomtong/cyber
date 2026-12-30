@@ -13,7 +13,9 @@ pub const float_buf_size = std.fmt.float.bufferSize(.decimal, f64) + 2;
 /// `float.fmt`, value dumps) goes through here so that the text always reads back as a float.
 /// The digits are the shortest that read back as the same value, in plain decimals.
 /// A finite result without a `.` or an exponent gets `.0` appended: `3.0`, `-0.0`. `inf`, `-inf` and `nan` stay as they are.
+/// A NaN has no sign in its text. `0.0 / 0.0` sets the sign bit on x86_64 and not on aarch64.
 pub fn renderFloat(buf: *[float_buf_size]u8, val: anytype) []const u8 {
+    if (std.math.isNan(val)) return "nan";
     const res = std.fmt.float.render(buf[0 .. buf.len - 2], val, .{ .mode = .decimal }) catch unreachable;
     if (!std.math.isFinite(val)) return res;
     if (std.mem.indexOfAny(u8, res, ".eE") != null) return res;
@@ -31,6 +33,8 @@ test "renderFloat" {
     try t.eqStr("inf", renderFloat(&buf, std.math.inf(f64)));
     try t.eqStr("-inf", renderFloat(&buf, -std.math.inf(f64)));
     try t.eqStr("nan", renderFloat(&buf, std.math.nan(f64)));
+    try t.eqStr("nan", renderFloat(&buf, -std.math.nan(f64)));
+    try t.eqStr("nan", renderFloat(&buf, -std.math.nan(f32)));
     try t.eqStr("0.1", renderFloat(&buf, @as(f32, 0.1)));
     try t.eqStr("2.0", renderFloat(&buf, @as(f32, 2)));
     _ = renderFloat(&buf, std.math.floatMax(f64));

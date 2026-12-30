@@ -3691,6 +3691,7 @@ const max_float_digits: i64 = 17;
 /// are dropped, but one digit stays after the point (`.0`), the form of `fmt()`. The longest result, the digits of
 /// `f64` max or of the smallest subnormal, fits in `buf`.
 fn renderSignificant(buf: *[cy.fmt.float_buf_size + max_float_places]u8, val: anytype, n: usize) []const u8 {
+    if (std.math.isNan(val)) return "nan";
     var sci_buf: [64]u8 = undefined;
     const sci = std.fmt.float.render(&sci_buf, val, .{ .mode = .scientific, .precision = n - 1 }) catch unreachable;
     if (!std.math.isFinite(val)) {
@@ -3747,6 +3748,7 @@ fn renderSignificant(buf: *[cy.fmt.float_buf_size + max_float_places]u8, val: an
 /// point, else the shortest digits that read back. With `trim`, the zeros at the end of the mantissa are dropped down to
 /// `.0`, and a mantissa without a point gets `.0`, the form of `fmt()`.
 fn renderExp(buf: *[cy.fmt.float_buf_size + max_float_places]u8, val: anytype, precision: ?usize, trim: bool) []const u8 {
+    if (std.math.isNan(val)) return "nan";
     var sci_buf: [cy.fmt.float_buf_size + max_float_places]u8 = undefined;
     const sci = std.fmt.float.render(&sci_buf, val, .{ .mode = .scientific, .precision = precision }) catch unreachable;
     if (!std.math.isFinite(val)) {
@@ -3821,7 +3823,8 @@ fn floatFmtConfig(t: *cy.Thread, comptime F: type) anyerror!C.Ret {
             digits = renderExp(&buf, val, @intCast(places), false);
         } else {
             // Zig rounds the shortest digits half away from zero, so `2.675` gives `2.68`, as it reads.
-            digits = std.fmt.float.render(&buf, val, .{ .mode = .decimal, .precision = @intCast(places) }) catch unreachable;
+            digits = if (std.math.isNan(val)) "nan" else
+                std.fmt.float.render(&buf, val, .{ .mode = .decimal, .precision = @intCast(places) }) catch unreachable;
         }
     } else if (config.exp.from() orelse false) {
         digits = renderExp(&buf, val, null, true);

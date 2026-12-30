@@ -92,6 +92,7 @@ t.eq('[4.0  1.6  1.0]', (4 / v).text())
 t.eq('[2.0  4.0]', (2 ** numeric.vector({1, 2})).text())
 t.eq('[-1.0  -2.5  -4.0]', (-v).text())
 t.eq('[inf  nan]', (numeric.vector({1, 0}) / 0).text())
+t.eq('[nan  1.0]', numeric.vector({-math.nan, 1}).text())
 y := v.copy()
 y += v
 y -= 1

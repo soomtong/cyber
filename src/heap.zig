@@ -84,6 +84,10 @@ pub const Heap = struct {
     /// value. The compiler then sweeps the heap when it is torn down or reset (`Compiler.deinit`).
     eval_abandoned: bool = false,
 
+    /// The memo of the transfer that this heap's thread runs, while one runs (`send_memo.zig`). A freed object is
+    /// forgotten there.
+    send_memo: ?*cy.send_memo.SendMemo = null,
+
     pub fn init(vm: *cy.VM, thread: ?*cy.Thread, alloc: std.mem.Allocator, sema: *cy.Sema) !Heap {
         var new = Heap{
             .alloc = alloc,
@@ -105,6 +109,7 @@ pub const Heap = struct {
                 .refCounts = 0,
                 .trace_event = 1,
                 .free_head = null,
+                .sending = 0,
             },
         };
 
@@ -270,6 +275,7 @@ pub const Heap = struct {
     }
 
     pub fn freeBigObject(self: *cy.Heap, obj: *HeapObject, len: usize) void {
+        if (self.send_memo) |memo| memo.forget(obj);
         const header = obj.bigHeader();
         freePoolObject(self, header.obj());
         if (cy.Trace) {
@@ -298,6 +304,7 @@ pub const Heap = struct {
     /// typeId should be cleared in trace mode since tracking may still hold a reference to the object.
     /// The gc also needs it for now to traverse objects in pages.
     pub fn freePoolObject(self: *Heap, obj: *HeapObject) void {
+        if (self.send_memo) |memo| memo.forget(obj);
         if (cy.Trace) {
             if (self.objectTraceMap.getPtr(obj)) |trace| {
                 trace.free_ctx = self.c.ctx;

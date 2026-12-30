@@ -6,10 +6,10 @@ _ = m[0, 2..5]
 --panic: The index 5 is out of bounds.
 --
 --[trace]
---core:217:5 panic_oob:
+--core:246:5 panic_oob:
 --    panic('The index %{x} is out of bounds.')
 --    ^
---core:7145:9 Range.within:
+--core:7216:9 Range.within:
 --        panic_oob(end)
 --        ^
 --numeric:553:10 NdArray.@index:

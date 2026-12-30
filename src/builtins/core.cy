@@ -43,6 +43,35 @@ fn alloc(%T type, n int) -> PtrSpan[T]:
 #[bind]
 fn @alloc_in(thread Thread, len int) -> Ptr[byte]
 
+-- A box object in the heap of `thread`, its payload zeroed, for the `@send` of a box `^T`.
+#[bind]
+fn @new_box_in(thread Thread, type_id int, size int) -> Ptr[void]
+
+-- Retains an object of the heap of `thread`, which may not be the thread that runs the call.
+#[bind]
+fn @retain_in(thread Thread, obj Ptr[void])
+
+-- A transfer of `spawn`: the arguments of one `spawn` or one result. Within it, a box that is sent again gets the copy
+-- that it got the first time (`@send_box`). `src/send_memo.zig` keeps the copies for the thread that runs the transfer.
+#[bind]
+fn @send_enter(dst Thread)
+
+#[bind]
+fn @send_exit()
+
+-- Panics unless a transfer to `dst` is running: `Thread.send` is only for a `@send` that `spawn` runs.
+#[bind]
+fn @send_check(dst Thread)
+
+#[bind]
+fn @send_depth() -> int
+
+#[bind]
+fn @send_memo_get(obj Ptr[void], type_id int) -> Ptr[void]
+
+#[bind]
+fn @send_memo_put(obj Ptr[void], copy Ptr[void], type_id int)
+
 fn assert(pred bool):
     if !pred:
         panic('Assertion failed.')
@@ -4839,6 +4868,8 @@ fn @send(dst Thread, src Ptr[%T]) -> T:
                     return @send(dst, payload)
             #else:
                 return @send_bytes(T, src)
+        #case .ref |ref_t|:
+            return @send_box(ref_t.child, dst, src)
         #case .choice:
             #if meta.has_decl(T, '@send'):
                 return src.@send(dst)
@@ -4888,6 +4919,7 @@ fn @send_bytes(%T type, src Ptr[T]) -> T:
 --| - a struct whose fields can all be sent, when it is not declared `NoCopy` and has no `@deinit`
 --| - a choice with a `@send` method, or whose case payloads can all be sent under the rules of such a struct
 --| - an option or a result whose payload can be sent
+--| - a box `^T` whose payload can be sent
 #[consteval]
 fn @sendable(T type) -> bool:
     return @send_visit(T, void) != SendFail
@@ -4969,6 +5001,9 @@ fn @send_visit(T type, seen type) -> type:
         #case .struct:
             #if type.is_instance_of(T, Slice):
                 return @send_visit(ptr_field_elem(T, 'ptr'), seen)
+            -- Its pointer points into the object of its box, which a copy of the box would leave behind.
+            #if type.is_instance_of(T, RefChild):
+                return SendFail
             -- The containers of core send their elements in their `@send`, so the elements decide.
             #if type.is_instance_of(T, Array):
                 return @send_visit(ptr_field_elem(T, 'buf'), seen)
@@ -4988,6 +5023,12 @@ fn @send_visit(T type, seen type) -> type:
         #case .result |result_t|:
             #if type.managed(T):
                 return @send_visit(result_t.child, seen)
+        #case .ref |ref_t|:
+            -- An object whose size differs from value to value cannot be made from its type, and `^void` is the handle of
+            -- an object whose type is not known here (`Table`).
+            #if ref_t.child == void or meta.has_decl(ref_t.child, '@size'):
+                return SendFail
+            return @send_visit(ref_t.child, seen)
         #case .choice:
             #if meta.has_decl(T, '@send'):
                 return seen
@@ -5001,6 +5042,36 @@ fn @send_visit(T type, seen type) -> type:
     #if !type.managed(T) and type.is_copyable(T):
         return seen
     return SendFail
+
+-- Sends a box `^C`: a new object in the heap of `dst`, filled with the `@send` of the payload. A box that the same
+-- transfer sent before gets its first copy, so two references to one object still share one object there, and a ring
+-- of boxes ends (`docs/decisions/project_box_send.md`).
+-fn @send_box(%C type, dst Thread, src Ptr[^C]) -> ^C:
+    -- Read without a retain: the object can be in the heap of a finished thread.
+    obj := (as[Ptr[Ptr[void]]] src).*
+    tid := type.id(C)
+    found := @send_memo_get(obj, tid)
+    if found != none:
+        @retain_in(dst, found)
+        return as[^C] found
+    copy := @new_box_in(dst, tid, type.size(C))
+    -- Recorded before the payload is sent, so a ring that comes back to this box finds the copy.
+    @send_memo_put(obj, copy, tid)
+    @ptr_init(as[Ptr[C]] copy, @send(dst, as[Ptr[C]] obj))
+    return as[^C] copy
+
+-- Holds a transfer of `spawn` open while it lives (`@send_enter`). A panic does not run `@deinit`, so the VM closes
+-- what a panic left open (`VM.prepEval`, `Thread.deinit`).
+-type SendScope_:
+    with NoCopy
+    pad int
+
+fn (&SendScope_) @deinit():
+    @send_exit()
+
+-fn @send_scope(dst Thread) -> SendScope_:
+    @send_enter(dst)
+    return {pad: 0}
 
 -- A struct of references that has no `@send` is sent field by field when it is a plain record. A plain record is not
 -- declared `NoCopy` (such a type owns a resource), has no `@deinit`, and has only fields that can be sent. A record
@@ -7302,6 +7373,7 @@ fn (&Future[]) @take_result():
     -- free it under the first one.
     _hold := @no_suspend_scope()
     #if @sendable(T):
+        _tr := @send_scope(@cur_thread())
         self.inner.data = @send(@cur_thread(), res)
     #else:
         panic('Unexpected spawned result: ' + type.name(T))
@@ -7860,6 +7932,8 @@ fn (&Scope) spawn(func funcptr_t[%Sig], args FnTuple[Sig]) -> Future[Sig.ret()]:
     thread := @new_thread()
     -- Until the thread starts, it belongs to this thread (N-125). A fiber that suspended in a `@send` here would hold it.
     _ns := @no_suspend_scope()
+    -- The arguments are one transfer: a box passed twice is one object on the thread.
+    _tr := @send_scope(thread)
 
     var thread_args FnTuple[Sig] = undef
     #for 0..Sig.num_params() |i|:
@@ -8095,11 +8169,22 @@ type Dyn[T Any] _
 #[bind]
 type Thread _
 
+--| Copies `src` to the heap of this thread, as `spawn` does, for a `@send` method: `dst.send(&self.next)` sends a box
+--| field. Within one `spawn`, a box that was sent before gets the copy that it got the first time. A value that cannot
+--| be sent is a compile error. Put the copy in the value that the method returns: it belongs to the heap of `dst`, so
+--| the running thread cannot free it. Calling it outside of the `@send` that `spawn` runs for `dst` is a panic.
+fn (Thread) send(src &%T) -> T:
+    @check_sendable(T)
+    @send_check(self)
+    return @send(self, as[Ptr[T]] src)
+
 fn @spawn(func funcptr_t[%Sig], args FnTuple[Sig]) -> Future[Sig.ret()]:
     @check_sendable(Sig.ret())
     thread := @new_thread()
     -- Until the thread starts, it belongs to this thread (N-125). A fiber that suspended in a `@send` here would hold it.
     _ns := @no_suspend_scope()
+    -- The arguments are one transfer: a box passed twice is one object on the thread.
+    _tr := @send_scope(thread)
 
     -- TODO: Keep `thread_args` on the stack.
     var thread_args FnTuple[Sig] = undef
@@ -8123,8 +8208,8 @@ fn @check_sendable(%T type):
     #if !@sendable(T):
         meta.error('Expected sendable: `' + type.name(T) + '`. `spawn` copies its arguments and its result to the ' +
             'other thread, which takes values without references, `str`, and slices, `Array`s, `Map`s, options, ' +
-            'choices and structs of those. A `NoCopy` struct or choice, or one with `@deinit`, needs a method `@send(dst Thread) -> ' +
-            'Self`; a box `^T` cannot be sent yet.')
+            'choices, boxes and structs of those. A `NoCopy` struct or choice, or one with `@deinit`, needs a method ' +
+            '`@send(dst Thread) -> Self`. A trait object `^Dyn[T]` and a closure cannot be sent.')
 
 #[bind]
 fn @new_shared_state() -> Ptr[byte]

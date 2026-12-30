@@ -2904,6 +2904,8 @@ fn get(n ^Node) -> int:
 print(spawn get(^Node{v: 1}).await())
 ```
 
+(2026-12-30부터 박스 `^T`도 보낸다. 아래는 그 전의 출력이다. `docs/decisions/project_box_send.md`)
+
 ```text
 CompileError: Expected sendable: `^Node`. `spawn` copies its arguments and its result to the other thread, which takes values without references, `str`, and slices, options and structs of those. A `NoCopy` struct or one with `@deinit` needs a method `@send(dst Thread) -> Self`; a box `^T` cannot be sent yet.
 

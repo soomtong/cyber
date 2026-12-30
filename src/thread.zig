@@ -533,6 +533,9 @@ pub const Thread = struct {
     /// Nobody else frees them before they start (N-125).
     unstarted: std.ArrayListUnmanaged(*Thread) = .empty,
 
+    /// The boxes that the transfers of `spawn` this thread runs have copied (`send_memo.zig`).
+    send_memo: cy.send_memo.SendMemo = .{},
+
     /// The marks of borrows that are alive (`ThreadC.marks`).
     pub fn borrowMarks(self: *Thread) []BorrowMark {
         return self.c.marks[0..self.c.marks_len];
@@ -628,6 +631,7 @@ pub const Thread = struct {
     }
 
     pub fn deinit(self: *Thread, reset: bool) void {
+        if (reset) self.send_memo.clear(self) else self.send_memo.deinit(self);
         self.dropUnstarted();
         self.unstarted.deinit(self.alloc);
         self.unstarted = .empty;

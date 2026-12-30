@@ -1175,38 +1175,41 @@ test "A spawned function returns only what await can copy." {
     var res: C.EvalResult = undefined;
     // An option is sent only when its payload can be sent.
     try zt.eq(C.ErrorCompile, C.vm_eval(vm,
-        \\fn opt(n int) -> ?^int:
-        \\  return ^n
+        \\fn opt(n int) -> ?Func[fn() -> int]:
+        \\  return fn() -> int => n
         \\_ = spawn opt(1)
     , &res));
     {
         const report = C.vm_error_summary(vm);
         defer C.vm_freeb(vm, report);
-        try zt.eq(true, std.mem.startsWith(u8, report, "CompileError: Expected sendable: `?^int`."));
+        try zt.eq(true, std.mem.startsWith(u8, report, "CompileError: Expected sendable: `?Func[fn() -> int]`."));
     }
     // The arguments follow the same rule as the result.
     try zt.eq(C.ErrorCompile, C.vm_eval(vm,
-        \\fn first(a !^int) -> int:
+        \\fn first(a !Func[fn() -> int]) -> int:
         \\  return 1
-        \\_ = spawn first(^1)
+        \\_ = spawn first(fn() -> int => 1)
     , &res));
     {
         const report = C.vm_error_summary(vm);
         defer C.vm_freeb(vm, report);
-        try zt.eq(true, std.mem.startsWith(u8, report, "CompileError: Expected sendable: `!^int`."));
+        try zt.eq(true, std.mem.startsWith(u8, report, "CompileError: Expected sendable: `!Func[fn() -> int]`."));
     }
-    try zt.eq(C.ErrorCompile, C.vm_eval(vm,
+    // Boxes are copied into the heap of the other thread.
+    try zt.eq(C.Success, C.vm_eval(vm,
+        \\use test
         \\type P:
         \\  s ^int
         \\fn mk(n int) -> P:
         \\  return P{s: ^n}
-        \\_ = spawn mk(1)
+        \\fn opt(n int) -> ?^int:
+        \\  return ^n
+        \\fn first(a !^int) -> int:
+        \\  return (a !else ^0).*
+        \\test.eq(1, spawn mk(1).await().s.*)
+        \\test.eq(2, (spawn opt(2).await()).?.*)
+        \\test.eq(3, spawn first(^3).await())
     , &res));
-    {
-        const report = C.vm_error_summary(vm);
-        defer C.vm_freeb(vm, report);
-        try zt.eq(true, std.mem.startsWith(u8, report, "CompileError: Expected sendable: `P`."));
-    }
     // Values without references are copied as they are.
     try zt.eq(C.Success, C.vm_eval(vm,
         \\use test

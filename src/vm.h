@@ -855,6 +855,9 @@ typedef struct Heap {
 
     // The free slots of the object pages (`Heap.freeHead`), a list through `FreeSpan.next`.
     HeapObject* free_head;
+
+    // Nonzero while a transfer of `spawn` runs on the thread: a freed object must reach `Heap.send_memo` (`send_memo.zig`).
+    u64 sending;
 } Heap;
 
 // `ZHeap` and `ZVM` padding is the offset of `c` in the Zig `Heap` and `VM` structs.

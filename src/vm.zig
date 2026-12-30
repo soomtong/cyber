@@ -923,6 +923,8 @@ pub const VM = struct {
 
     pub fn prepEval(self: *VM, buf: *cy.ByteCodeBuffer) !void {
         self.main_thread.free_panic();
+        // A panic in a `@send` of a spawn result leaves its transfer open.
+        self.main_thread.send_memo.clear(self.main_thread);
         self.main_thread.c.panic_type = vmc.PANIC_NONE;
         self.main_thread.objects_at_eval_start = self.main_thread.heap.count_objects();
         self.main_thread.host_retained = false;

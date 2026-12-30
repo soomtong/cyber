@@ -74,6 +74,13 @@
 - `[]T`와 `Array[T]`의 원소 타입에 `@send`가 있으면 참조가 없어도 그 `@send`로 보낸다. 전에는 슬라이스가 바이트로
   복사해 `@send`를 건너뛰었다.
 - 'Expected sendable' 문구가 받는 타입에 `Array`와 `Map`을 더해 적는다.
+- 박스 `^T`를 `spawn`의 인자 · 결과로 보낸다. 받는 스레드의 힙에 새 객체로 복사하고, 두 스레드는 객체를 공유하지
+  않는다. `spawn` 한 번의 인자 전체, 또는 결과 하나 안에서는 같은 객체를 가리키던 박스가 받는 쪽에서도 한 객체를
+  가리킨다. 박스의 고리도 고리 그대로 복사되고 끝난다. 클로저, 트레이트 객체 `^Dyn[T]`, `@size` 타입과 `^void`의 박스,
+  `RefChild`는 보내지 않는다.
+- 사용자 `@send`에서 `dst.send(&self.field)`로 아무 보낼 수 있는 값이나 보낸다. 박스 필드는 이렇게 보낸다. 저장해 둔
+  `Thread`로 전송 밖에서 부르면 '`Thread.send` is called outside of a `@send` that `spawn` runs.' panic이다.
+- 'Expected sendable' 문구가 박스를 받는 타입에 더하고, 트레이트 객체와 클로저를 못 보낸다고 적는다.
 - 넷 이상의 타입이 서로를 담는 고리(`Expr` · `Stmt` · `Block` · `Decl` 같은 구문 트리)도 `spawn`으로 보낸다. 전에는
   'The calls at compile time are nested too deeply.' 컴파일 오류였다.
 

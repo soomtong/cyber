@@ -85,6 +85,14 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     // Utils.
     .{"alloc_",         zErrFunc(alloc)},
     .{"@alloc_in",      zErrFunc(alloc_in)},
+    .{"@new_box_in",    zErrFunc(new_box_in)},
+    .{"@retain_in",     zErrFunc(retain_in)},
+    .{"@send_enter",    zErrFunc(send_enter)},
+    .{"@send_exit",     zErrFunc(send_exit)},
+    .{"@send_check",    zErrFunc(send_check)},
+    .{"@send_depth",    zErrFunc(send_depth)},
+    .{"@send_memo_get", zErrFunc(send_memo_get)},
+    .{"@send_memo_put", zErrFunc(send_memo_put)},
     .{"eprints_",       cFunc(eprints)},
     .{"free",           zErrFunc(free)},
     .{"panic",          zErrFunc(panic)},
@@ -2574,6 +2582,83 @@ pub fn alloc_in(t: *cy.Thread) !C.Ret {
         return C.RetOk;
     }
     ret.* = try thread.heap.new_byte_buffer(size);
+    return C.RetOk;
+}
+
+/// `@new_box_in(thread, type_id, size)`: a box object in the heap of `thread`, its payload zeroed. A `@send` makes the
+/// copy of a box `^T` with it (`send_memo.zig`). The payload is zero until `@send` fills it, so a panic before then
+/// leaves no undefined field behind.
+pub fn new_box_in(t: *cy.Thread) !C.Ret {
+    const ret = t.ret(*cy.HeapObject);
+    const thread = t.param(*cy.Thread);
+    const type_id: cy.TypeId = @intCast(t.param(i64));
+    const size: usize = @intCast(t.param(i64));
+    const obj = try thread.heap.new_object_undef(type_id, size);
+    @memset(@as([*]u8, @ptrCast(obj))[0..size], 0);
+    ret.* = obj;
+    return C.RetOk;
+}
+
+/// `@retain_in(thread, obj)`: retains an object of the heap of `thread`, which may not be the running thread.
+pub fn retain_in(t: *cy.Thread) !C.Ret {
+    _ = t.ret(void);
+    const thread = t.param(*cy.Thread);
+    const obj = t.param(*cy.HeapObject);
+    thread.heap.retainObject(obj);
+    return C.RetOk;
+}
+
+/// `@send_enter(dst)`: starts a transfer of `spawn` to `dst` on the running thread (`send_memo.zig`).
+pub fn send_enter(t: *cy.Thread) !C.Ret {
+    _ = t.ret(void);
+    const dst = t.param(*cy.Thread);
+    try t.send_memo.enter(t, dst);
+    return C.RetOk;
+}
+
+/// `@send_check(dst)`: panics unless the running thread is in a transfer to `dst`.
+pub fn send_check(t: *cy.Thread) !C.Ret {
+    _ = t.ret(void);
+    const dst = t.param(*cy.Thread);
+    const cur = t.send_memo.dst() orelse {
+        return t.ret_panic("`Thread.send` is called outside of a `@send` that `spawn` runs.");
+    };
+    if (cur != dst) {
+        return t.ret_panic("`Thread.send` is called with a thread that the running `@send` does not send to.");
+    }
+    return C.RetOk;
+}
+
+/// `@send_exit()`: ends the transfer that `@send_enter` started last.
+pub fn send_exit(t: *cy.Thread) !C.Ret {
+    _ = t.ret(void);
+    t.send_memo.exit(t);
+    return C.RetOk;
+}
+
+/// `@send_depth()`: the number of transfers that the running thread is in.
+pub fn send_depth(t: *cy.Thread) !C.Ret {
+    const ret = t.ret(i64);
+    ret.* = @intCast(t.send_memo.depth());
+    return C.RetOk;
+}
+
+/// `@send_memo_get(obj, type_id)`: the copy that the current transfer made of the box object `obj`, or none.
+pub fn send_memo_get(t: *cy.Thread) !C.Ret {
+    const ret = t.ret(?*cy.HeapObject);
+    const obj = t.param(*cy.HeapObject);
+    const type_id: cy.TypeId = @intCast(t.param(i64));
+    ret.* = t.send_memo.get(obj, type_id);
+    return C.RetOk;
+}
+
+/// `@send_memo_put(obj, copy, type_id)`: records `copy` as the copy of `obj` in the current transfer.
+pub fn send_memo_put(t: *cy.Thread) !C.Ret {
+    _ = t.ret(void);
+    const obj = t.param(*cy.HeapObject);
+    const copy = t.param(*cy.HeapObject);
+    const type_id: cy.TypeId = @intCast(t.param(i64));
+    try t.send_memo.put(t.alloc, obj, copy, type_id);
     return C.RetOk;
 }
 

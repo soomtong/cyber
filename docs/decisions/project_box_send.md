@@ -1,6 +1,6 @@
 # 박스 `^T`를 spawn으로 보내기 (2026-12-30)
 
-상태: 검토(결정안, 구현 전). 선행 작업(결정 7)은 구현됨. 관련 결정 `project_spawn_result_ownership.md`(`@sendable` 규칙, pull 방식의 결과 전달),
+상태: 구현됨(2026-12-30). 구현에서 결정 3 · 4 · 6을 바꿨다. 아래 "구현에서 바꾼 것" 절이 최종이다. 관련 결정 `project_spawn_result_ownership.md`(`@sendable` 규칙, pull 방식의 결과 전달),
 `project_ref_cycles.md`(순환은 버그로 보고), `docs/history/concurrency_model_fit.md`(격리 힙, 통신은 `@send` 복사).
 
 ## 배경
@@ -117,6 +117,36 @@ Cyber의 스레드는 격리 힙이라 Rust · Swift · Nim처럼 객체를 옮�
      sendable'로 남긴다.
    - 클로저 `Func`(박스로 표시되는 함수 객체): child가 sendable이 아니라 규칙상 자연히 빠진다. 캡처 환경을 보내는 것은
      별도 문제로 `project_planned_features.md`에 남긴다.
+
+## 구현에서 바꾼 것
+
+결정 3 · 4 · 6은 구현하면서 더 단순한 방법으로 바꿨다. 아래가 최종이다.
+
+1. memo는 받는 스레드가 아니라 전송을 돌리는 스레드에 둔다(`src/send_memo.zig`, `Thread.send_memo`). Zig 바인딩은
+   실행 중인 스레드 `t`를 늘 받으므로 `@send`의 시그니처를 바꾸지 않고도 모든 중첩 호출에서 닿는다. 인자는 보내는
+   스레드가, 결과는 받는 스레드가 돌리니 어느 쪽이든 그 스레드만 memo를 만진다. 전송이 겹치면 스택에 표를 하나씩 쌓는다.
+   panic 뒤의 정리도 그 스레드 하나에서 끝난다(`VM.prepEval`, `Thread.deinit`).
+2. 원본을 retain하지 않는다. 대신 전송 중에는 실행 중인 스레드의 힙이 객체를 해제할 때 memo에서 그 주소를
+   지운다(`Heap.send_memo`, `freePoolObject` · `freeBigObject`의 한 줄). 원본을 retain하면 결과 경로에서 원본이 끝난 스레드의
+   힙에 있어, 힙마다 따로인 Debug 추적과 panic 뒤 해제가 엇갈린다. 해제될 수 있는 것은 사용자 `@send`가 만든 임시 박스와,
+   결과 경로에서 사용자 `@send`가 받았다 버린 복사본(받는 스레드의 힙)이다. 둘 다 실행 중인 스레드의 힙에 있으니, 표는
+   원본 → 복사본과 복사본 → 원본을 함께 두고 어느 쪽이 해제돼도 그 쌍을 지운다. 추적을 끈 빌드의 `vm.c` `freeObject`는 풀 객체를 직접 해제하므로, 전송 중에는
+   `Heap.c.sending`을 보고 `zFreePoolObject`로 돌린다(이것이 빠지면 ReleaseSafe에서만 'wrong copy'가 났다). 결과의 원본은 끝난 스레드의 힙에 있고, 그 힙은 전송 동안 아무것도 해제하지
+   않는다. 훅을 끈 빌드에서는 임시 박스 테스트가 'wrong copy 199: 394'로 실패해, 테스트가 실제 주소 재사용을 잡는 것을
+   확인했다.
+3. memo가 두 번째로 돌려줄 때의 retain은 `@retain_in(dst, obj)`로 받는 스레드의 힙에 한다(결정 4 그대로).
+4. 박스 객체는 `@new_box_in(dst, type.id(C), type.size(C))`로 만든다. `.lift`의 방출(`mir_bc.zig`)과 같은 type id ·
+   크기이고, payload는 0으로 채운다. 원본은 `(as[Ptr[Ptr[void]]] src).*`로 retain 없이 읽는다.
+5. 사용자 `@send`에서 박스 필드를 보내는 방법은 `dst.send(&self.field)`다(`fn (Thread) send(src &%T) -> T`). core의
+   `@send`는 스크립트에서 부를 수 없고, `self.next.@send(dst)`는 메서드 호출이 박스를 벗겨 payload 타입의 `@send`를
+   부른다. `dst.send`는 보낼 수 있는 아무 값이나 받는다. 전송마다 표에 `dst`를 적고(`@send_enter(dst)`), `dst.send`는
+   전송 밖이거나 `dst`가 다르면 panic한다(`@send_check`). 그래서 `@send`가 저장해 둔 `Thread`를 나중에 써도 끝난
+   스레드의 힙에 할당하지 않는다.
+6. 더 거부하는 것: `^void`(불투명 핸들, `Table`)와 `RefChild`(포인터가 박스의 객체 안을 가리켜서, 복사하면 다른 힙을
+   가리킨다). 박스 필드를 가진 std 타입은 모두 비공개라 사용자가 `spawn`으로 넘길 수 없다.
+7. 박스를 "보낼 수 없는 예"로 쓰던 오류 테스트는 클로저를 쓰도록 바꿨다(`spawn_send_*_closure_error.cy`).
+8. 남은 구멍: 인자를 보내는 `@send`가 복사본을 버리면(`_ = dst.send(&self.a)`) 보내는 스레드가 받는 스레드 힙의
+   객체를 해제한다. `str.@send`로도 전부터 같았다(findings N-148). 문서는 복사본을 반환하는 값에 넣으라고 적는다.
 
 ## 바뀌는 다른 곳
 

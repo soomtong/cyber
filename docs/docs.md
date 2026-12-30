@@ -7397,6 +7397,7 @@ The arguments of `spawn` and the return value of the entry function are sent. Th
 * `Array[T]` and `Heap[T]` if `T` can be sent. The elements are copied, and a heap keeps its order. Both are `NoCopy` and move into the call like a `Map`.
 * A struct that declares a `@send` method. The thread gets what `@send` returned. A `NoCopy` struct is moved into the call with `move` (`spawn serve(move server)`), and the original is destroyed when it has been sent.
 * `?T` and `!T` if `T` can be sent.
+* A box `^T` if `T` can be sent. The thread gets a new object, a copy in its own heap: the two threads do not share the object, and a change on one thread is not seen on the other. Within one `spawn`, all its arguments together, or within one result, a box that is reached twice gets the same copy, so references that shared one object still share one object there (see below).
 
 A list of records goes to a thread and comes back without more code:
 ```cy
@@ -7429,7 +7430,33 @@ The thread gets a new handle to the same open file at the same position, and clo
 
 `s.spawn(func, {args})` of a `scope` block takes and returns the same values. A `NoCopy` value is moved into the tuple: `s.spawn(serve, {move conn})`.
 
-Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: `Node`. ...' for a struct with a box `^Node` field. The arguments and the result follow the same rules. A type that holds itself through a slice, an `Array`, a `Map` or an option (`Tree{kids []Tree}`) can be sent, and so can types that hold each other in a ring of any length, as the nodes of a syntax tree do (`Expr`, `Stmt`, `Block`, ...). Each type is checked once, so types that all hold each other check quickly too. A nesting of more than about 19 distinct records (about 30 in a release build) is the compile error 'The calls at compile time are nested too deeply. ...'. A list or a map of values that cannot be sent is refused at `spawn` too, such as 'Expected sendable: `Array[^Node]`. ...'. A box `^T` cannot be sent yet.
+Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: `Node`. ...' for a struct with a closure field. The arguments and the result follow the same rules. A type that holds itself through a slice, an `Array`, a `Map` or an option (`Tree{kids []Tree}`) can be sent, and so can types that hold each other in a ring of any length, as the nodes of a syntax tree do (`Expr`, `Stmt`, `Block`, ...). Each type is checked once, so types that all hold each other check quickly too. A nesting of more than about 19 distinct records (about 30 in a release build) is the compile error 'The calls at compile time are nested too deeply. ...'. A list or a map of values that cannot be sent is refused at `spawn` too, such as 'Expected sendable: `Array[Func[fn() -> int]]`. ...'.
+
+These cannot be sent:
+* A closure `Func[...]`: the values that it captured would stay behind.
+* A trait object `^Dyn[T]`: the type of its object is known only at runtime, so `spawn` cannot pick its `@send`.
+* A box of a type whose size differs from value to value (one that declares `@size`), and `^void`.
+* A `RefChild`, whose pointer points into the object of its box.
+
+Boxes keep their sharing within one transfer. A ring of boxes is copied as a ring, and the copy ends, although a ring is a bug that the [cycle check](#cycle-detection) reports when the thread that holds it ends:
+```cy
+type Node:
+    v    int
+    next ?^Node
+
+type Pair:
+    a ^Node
+    b ^Node
+
+fn same(p Pair) -> bool:
+    p.a.v = 9
+    return p.b.v == 9           -- `a` and `b` are one object on this thread too
+
+n := ^Node{v: 1, next: none}
+print(spawn same(Pair{a: n, b: n}).await())    --> true
+print(n.v)                                     --> 1
+```
+A long list of boxes is sent by a recursion as deep as the list: a list of about 20000 nodes is fine, and a much longer one can run out of stack ('Stack overflow.'). Keep a long sequence in a slice or an `Array`.
 
 A choice is sent case by case under the rules of a struct: each case payload must be sendable, and a choice with `@deinit` or `NoCopy` needs its own `@send`. Such a `@send` borrows the payload (`case .name |&s| => Kind.name(s.@send(dst))`): a copy of a received result would retain a string in the heap of the other thread. A result type such as `Check` below carries a string out of the thread:
 ```cy
@@ -7458,7 +7485,7 @@ fn sum(p Point) -> int:
 
 print(spawn sum(Point{x: 1, y: 2}).await())    --> 3
 ```
-The method can send its fields with their own `@send` (`self.name.@send(dst)`). It cannot `suspend` or `await` in a [fiber](#fibers), which is a panic. When a fiber receives the value as the result of a thread, another fiber could then take the same result. When `spawn` sends an argument, the new thread has not started, and a fiber that stopped there would keep it.
+The method can send its fields with their own `@send` (`self.name.@send(dst)`), or with `dst.send(&self.field)`, which sends any value that `spawn` can send. A box field is sent this way: `self.next.@send(dst)` would call the `@send` of the object's type instead. Boxes that `dst.send` sends within one `spawn` keep their sharing too. Put the copy in the value that the method returns: it lives in the heap of `dst`. Calling `dst.send` with a thread kept from an earlier `@send` is the panic '`Thread.send` is called outside of a `@send` that `spawn` runs.'. It cannot `suspend` or `await` in a [fiber](#fibers), which is a panic. When a fiber receives the value as the result of a thread, another fiber could then take the same result. When `spawn` sends an argument, the new thread has not started, and a fiber that stopped there would keep it.
 
 A resource that the method makes is counted to the thread that runs the method, which is the sending thread. A panic of that thread releases the resource, even though the other thread holds it. So a file or a socket of `net` that the method opens goes on with its own `@send` (`f.@send(dst)`), which counts it to `dst`. An `os.trap` has no such method. When a value makes a trap as it is sent, send it from a thread that does not panic afterwards.
 
@@ -8422,7 +8449,7 @@ A generator that is destructed before it is done is ended the same way.
 A generator cannot be reset to its entry point. Call the function again for a new generator.
 
 ## Planned concurrency features.
-More `Sendable` types are planned (see [`Sendable` values](#sendable-values)).
+Sending a closure to a thread is planned (see [`Sendable` values](#sendable-values)).
 
 These are not planned. Use the way that is given:
 

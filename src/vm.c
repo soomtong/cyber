@@ -164,6 +164,10 @@ static inline void freeObject(ZThread* t, HeapObject* obj, size_t size) {
 #if TRACE
         zFreePoolObject(t, obj);
 #else
+        if (t->heap.c.sending) {
+            zFreePoolObject(t, obj);
+            return;
+        }
         // `Heap.freePoolObject`.
         ObjectHeader* head = (ObjectHeader*)((intptr_t)obj - 8);
         head->meta = UINT32_MAX;

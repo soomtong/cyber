@@ -1,0 +1,1 @@
+{ "permissions": { "allow": [ "Bash(zig build *)", "Bash(sh src/tools/verify.sh *)", "Bash(zig-out/bin/cyber *)" ] } }

@@ -137,6 +137,11 @@
   'Cannot find the symbol `Two` in `P`.'였다. 별칭이 모듈 맨 위에 선언되어 있었다. 깨지는 변경: 이제 그 타입의 멤버라
   같은 이름의 멤버(`type P::Two = int`, `fn P::Two()`, enum case)와 겹치면 오류이고, 부모 타입보다 앞에 선언하면
   매개변수 없는 별칭처럼 'Undeclared symbol `P`.'다. 별칭의 대상에서 `Self`는 그 타입이다.
+- 오버로드 호출에서 `-x`(`int`)가 먼저 선언된 `fn h(a float)`를 고르던 것을 고쳤다(N-282). 정확 일치 단계에서
+  단항 `-`가 피연산자를 매개변수 타입으로 바꿨다. 이제 `x`처럼 `fn h(a int)`가 맞는다. 메서드(`v.m(-x)`), `@init`
+  (`V(-x)`), `-v.a`, `-n()`, `-(x * 2)`, `- -x`, `if` 가지의 `-x`도 같고, `k(-x32)`는 `fn k(a i32)`를 고른다.
+  깨지는 변경: `x`가 모호한 자리(`fn p(a float)` · `fn p(a ?int)`)에서는 `p(-x)`, `p(-(x))`, `p(-v.a)`, `p(~x)`,
+  `p(if (c) -x else 0)`도 모호하다는 오류다. 컴파일 시간 호출(`const W = w()`)도 같다. 전에는 첫 후보를 골랐다. 오버로드 밖(`var i int = -x32 * 2`)은 그대로다.
 - 자기를 참조하는 템플릿 타입 별칭(`type L[K Any] = ?^L[K]`)이 컴파일러를 죽이던 것을 고쳤다(N-278). 이제
   'The type alias is used before its target is known: ...' 오류다. 별칭 대상이 만드는 타입의 필드가 그 별칭을 쓰는
   경우(`type L[K Any] = ?^Node[K]`와 `Node[K]`의 `next L[K]` 필드)도 크래시 대신 같은 오류다. 필드에는 대상 타입

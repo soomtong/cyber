@@ -4756,7 +4756,7 @@ print(foo())         --> 4
 print(foo(2))        --> 12
 print(foo(20, 5))    --> 100
 ```
-A call picks the overload whose parameter types match the arguments without implicit conversions, regardless of declaration order. If no overload matches exactly, the call uses the first declared overload that accepts the arguments with implicit conversions (such as `int` to `float`).
+A call picks the overload whose parameter types match the arguments without implicit conversions, regardless of declaration order. If no overload matches exactly, the call uses the first declared overload that accepts the arguments with implicit conversions (such as `int` to `float`). A negated value matches like the value itself: `-x` of an `int` `x` matches `int` first.
 
 An integer literal, or an expression of integer literals such as `7 / 2`, matches `int` parameters first. For example, `float(7 / 2)` is `3.0`, since `float` has an overload for `int`. Here `show` picks by the type of the argument, not by the declaration order:
 ```cy

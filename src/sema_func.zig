@@ -1561,6 +1561,8 @@ fn isProbeSafeArg(node: *ast.Node) bool {
         .string_lit, .sq_string_lit => true,
         .accessExpr => isProbeSafeArg(node.cast(.accessExpr).left),
         .group => isProbeSafeArg(node.cast(.group).child),
+        // A unary operator (`-x`, `!x`, `~x`) of such a part is checked like the part (N-282).
+        .unary_expr => isProbeSafeArg(node.cast(.unary_expr).child),
         // An `if` expression of such parts takes its type from the parameter like its branches (N-244).
         .if_expr => {
             const if_expr = node.cast(.if_expr);
@@ -1575,6 +1577,7 @@ fn isProbeSafeArg(node: *ast.Node) bool {
 fn isCtProbeSafeArg(node: *ast.Node) bool {
     return switch (node.type()) {
         .group => isCtProbeSafeArg(node.cast(.group).child),
+        .unary_expr => isCtProbeSafeArg(node.cast(.unary_expr).child),
         .if_expr => {
             const if_expr = node.cast(.if_expr);
             return isCtProbeSafeCond(if_expr.cond) and isCtProbeSafeArg(if_expr.body) and isCtProbeSafeArg(if_expr.else_expr);

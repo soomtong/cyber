@@ -383,6 +383,17 @@ tasks:
     cmds:
       - bash install.sh {{.CLI_ARGS}}
 
+  installer:windows:
+    desc: 'Build the Windows installer into zig-out/installer (Windows with Inno Setup 6). ISCC= gives the path of ISCC.exe.'
+    vars:
+      ISCC: '{{.ISCC | default "$LOCALAPPDATA/Programs/Inno Setup 6/ISCC.exe"}}'
+      SHORT_VERSION:
+        sh: zig build version
+    cmds:
+      - task: build
+        vars: { OPT: ReleaseSafe, TARGET: x86_64-windows-gnu, CLI_ARGS: '' }
+      - MSYS_NO_PATHCONV=1 "{{.ISCC}}" /DAppVersion={{.SHORT_VERSION}} packaging/windows/cyber.iss
+
   # ---------------------------------------------------------------------- ci
 
   ci:lint:

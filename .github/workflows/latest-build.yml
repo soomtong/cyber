@@ -311,6 +311,17 @@ jobs:
         run: |
           cd zig-out/bin && 7z a ../../${{env.BIN_ZIP}} cyber.exe
 
+      # packaging/windows/cyber.iss: installs into Program Files and adds it to the PATH.
+      - name: Build installer. (windows)
+        if: env.BUILD_TARGET == 'x86_64-windows-gnu' && env.BUILD_CMD == 'cli'
+        shell: pwsh
+        run: |
+          function Find-Iscc { Get-Item "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction Ignore | Select-Object -First 1 }
+          $iscc = Find-Iscc
+          if (-not $iscc) { choco install innosetup -y --no-progress; $iscc = Find-Iscc }
+          & $iscc "/DAppVersion=$($env:SHORT_VERSION.Trim())" "/O$env:GITHUB_WORKSPACE" packaging\windows\cyber.iss
+          exit $LASTEXITCODE
+
       - name: Move. (windows lib)
         if: env.BUILD_TARGET == 'x86_64-windows-gnu' && matrix.config.lib
         run: |
@@ -353,6 +364,7 @@ jobs:
           name: bin-${{ env.BUILD_HOST }}-${{ env.BUILD_TARGET }}-${{ env.BUILD_MODE }}-${{ env.BUILD_CMD }}
           path: |
             ${{ env.BIN_ZIP }}
+            cyber-windows-x64-setup.exe
 
       - name: Save artifact.
         if: env.BUILD_CMD == 'lib' || matrix.config.lib
@@ -540,6 +552,7 @@ jobs:
             cyber-macos-x64.tar.gz
             cyber-macos-arm64.tar.gz
             cyber-windows-x64.zip
+            cyber-windows-x64-setup.exe
             libcyber-windows-gnu-x64.lib
             libcyber-windows-msvc-x64.lib
             libcyber-linux-x64.a
@@ -564,6 +577,7 @@ jobs:
             cyber-macos-x64.tar.gz
             cyber-macos-arm64.tar.gz
             cyber-windows-x64.zip
+            cyber-windows-x64-setup.exe
             libcyber-windows-gnu-x64.lib
             libcyber-windows-msvc-x64.lib
             libcyber-linux-x64.a

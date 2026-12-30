@@ -1086,11 +1086,11 @@ pub fn resolveConst(c: *cy.Chunk, sym: *cy.sym.Const) !void {
                 const decl = node;
                 // A const of a body has an internal name (`T#0`).
                 const local = std.mem.indexOfScalar(u8, sym.head.name(), '#') != null;
-                const parent_s = if (decl.parent) |parent| c.ast.nodeString(parent) else "";
+                const parent_s = if (decl.parent) |parent| c.nodeString(parent) else "";
                 if (local or std.mem.indexOfScalar(u8, parent_s, '[') != null) {
                     return c.reportError("A constant cannot have the type `type`.", @ptrCast(type_n));
                 }
-                const name_s = c.ast.nodeString(decl.name);
+                const name_s = c.nodeString(decl.name);
                 if (decl.parent != null) {
                     return c.reportErrorFmt("A constant cannot have the type `type`. Declare a type alias: `type {}::{} = ...`.", &.{v(parent_s), v(name_s)}, @ptrCast(type_n));
                 }

@@ -1500,6 +1500,7 @@ fn test_modules(run: *Runner) void {
         run.case("modules/import_not_found_error.cy");
         run.case("modules/import_missing_sym_error.cy");
         run.case("modules/import_rel_path.cy");
+    run.case("modules/import_const_type_type_error.cy");
         run.case("modules/frame_too_large_template_error.cy");
         run.case("modules/free_op_import.cy");
         run.case("modules/import_template_take.cy");

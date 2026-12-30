@@ -1,0 +1,44 @@
+-- Padding so that the const sits past the end of the importing script (0).
+-- Padding so that the const sits past the end of the importing script (1).
+-- Padding so that the const sits past the end of the importing script (2).
+-- Padding so that the const sits past the end of the importing script (3).
+-- Padding so that the const sits past the end of the importing script (4).
+-- Padding so that the const sits past the end of the importing script (5).
+-- Padding so that the const sits past the end of the importing script (6).
+-- Padding so that the const sits past the end of the importing script (7).
+-- Padding so that the const sits past the end of the importing script (8).
+-- Padding so that the const sits past the end of the importing script (9).
+-- Padding so that the const sits past the end of the importing script (10).
+-- Padding so that the const sits past the end of the importing script (11).
+-- Padding so that the const sits past the end of the importing script (12).
+-- Padding so that the const sits past the end of the importing script (13).
+-- Padding so that the const sits past the end of the importing script (14).
+-- Padding so that the const sits past the end of the importing script (15).
+-- Padding so that the const sits past the end of the importing script (16).
+-- Padding so that the const sits past the end of the importing script (17).
+-- Padding so that the const sits past the end of the importing script (18).
+-- Padding so that the const sits past the end of the importing script (19).
+-- Padding so that the const sits past the end of the importing script (20).
+-- Padding so that the const sits past the end of the importing script (21).
+-- Padding so that the const sits past the end of the importing script (22).
+-- Padding so that the const sits past the end of the importing script (23).
+-- Padding so that the const sits past the end of the importing script (24).
+-- Padding so that the const sits past the end of the importing script (25).
+-- Padding so that the const sits past the end of the importing script (26).
+-- Padding so that the const sits past the end of the importing script (27).
+-- Padding so that the const sits past the end of the importing script (28).
+-- Padding so that the const sits past the end of the importing script (29).
+-- Padding so that the const sits past the end of the importing script (30).
+-- Padding so that the const sits past the end of the importing script (31).
+-- Padding so that the const sits past the end of the importing script (32).
+-- Padding so that the const sits past the end of the importing script (33).
+-- Padding so that the const sits past the end of the importing script (34).
+-- Padding so that the const sits past the end of the importing script (35).
+-- Padding so that the const sits past the end of the importing script (36).
+-- Padding so that the const sits past the end of the importing script (37).
+-- Padding so that the const sits past the end of the importing script (38).
+-- Padding so that the const sits past the end of the importing script (39).
+type Box:
+    a int
+
+const Box::T type = int

@@ -762,6 +762,9 @@ pub fn resolveFuncVariant(c: *cy.Chunk, func: *cy.Func, resolve_new_types: bool,
     if (func.isResolved()) {
         return;
     }
+    // The function is in `Chunk.funcs` already, so the loop over the declarations of its chunk comes to it again
+    // (`ensure_resolved_func`).
+    errdefer markFuncFailed(c, func);
 
     const decl = func.decl.?.cast(.funcDecl);
     if (ast.findAttr(decl.attrs.slice(), .bind) != null) {

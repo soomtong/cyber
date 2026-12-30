@@ -1087,9 +1087,12 @@ failed were skipped'). 그래서 다른 `use` 문장에 없는 이름이 있으�
 리뷰가 찾은 것(서버를 죽이려는 리뷰, 약 50개 프로그램): 죽거나 멈추는 것은 없었다. 연쇄 오류를 가리는 첫 구현은 실패한
 문장의 텍스트에 빠진 이름이 있으면 그 문장의 보고를 모두 버렸는데, 진짜 오류를 가렸다. `+` 메서드가 실패하면 `+`가 든
 모든 문장이, 같은 이름의 필드나 문자열이 든 문장이, 오버로드가 남은 이름의 호출이 조용해졌고, 문장 안에서 한 번만
-보고되는 템플릿 인스턴스의 오류가 영영 사라졌다. 메시지를 보는 지금 방식으로 바꿨다. 남긴 것: 선언 단계에서 시그니처가
-실패한 함수 템플릿 인스턴스는 'error.Unexpected' 진단을 낸다(이 변경 전부터, `fn mk[X Any](a X) -> X.Nope`와
-`const K = mk[int](1)`).
+보고되는 템플릿 인스턴스의 오류가 영영 사라졌다. 메시지를 보는 지금 방식으로 바꿨다.
+
+템플릿 인스턴스(2026-12-31): 선언 단계에서 시그니처가 실패한 함수 템플릿 인스턴스가 'error.Unexpected' 진단을 하나 더 냈다
+(`fn mk[X Any](a X) -> X.Nope`와 `const K = mk[int](1)`). 인스턴스는 `Chunk.funcs`에 먼저 들어가므로 선언 루프가 다시 만난다.
+`resolveFuncVariant`가 실패한 인스턴스를 `markFuncFailed`로 표시해, 두 번째는 보고 없이 실패한다. 이때 본문을 검사하지 않는
+것은 그대로다(떼어 낼 수 없는 함수).
 
 확인: 실패한 시그니처 · 상수 40가지(오버로드, 유일한 함수, 메서드, 연산자, `main`, 제너레이터, 템플릿 메서드, 함수 값,
 모듈의 함수를 이름 · 별칭 · `use *`로 가져온 것 등)에 대해 식별자마다 hover · 정의 · 타입 정의 · 구현 · 참조 · highlight ·
@@ -1105,6 +1108,14 @@ stop the bodies from being checked.'다.
 시험: `lsp-test`의 'The braces of a `use` complete what the module declares, and the path after them is a link.', `complete.zig`의
 'A completion in the braces of a `use` asks for the members of the module.', `select.zig`의 링크 시험, `exts/vscode/test`의
 'The names in the braces of a use: hover, definition, the link of the path and completion'(`braces.cy`).
+
+### `?.` 뒤의 완성 (2026-12-31)
+
+`p?.|`에서 `.`만 떼면 `p?`가 남아 어느 시도도 파싱되지 않았고 목록이 늘 비었다(hover와 정의는 맞았다).
+`complete.receiverOf`가 `?.`를 알아보고 받는 쪽을 `p.?`로 바꿔 payload의 멤버를 묻는다. `.?.`의 `?`는 받는 쪽의 것이라 그대로
+둔다. `.?`는 옵션의 빌림(`&?T`)을 받지 않지만 `?.`는 받으므로, 원문을 고치는 형태 셋마다 `p.?` 다음에 `p.*.?`로도 묻는다. 줄에
+받는 쪽만 남기는 시도(`receiverStart`)는 `a?.b`와 `a.?`의 `?`를 넘어간다. 시험은 `lsp-test`의 'A completion after `?.` lists the
+members of the payload.'다.
 
 ### 확인
 

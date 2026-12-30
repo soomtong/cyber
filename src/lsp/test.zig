@@ -3003,12 +3003,46 @@ test "A function or a const that fails to resolve does not stop the bodies from 
     // there, with the report of the declaration only.
     try t.expectEqualSlices(i64, &.{0}, try S.lines(&s, a_uri, 11, "fn bad(a Nope) -> int:\n    return 1\nglobal g int = bad(1)\nfn user() -> int:\n    return g + undeclared1\nprint(user())\n"));
 
+    // An instance of a function template that fails for a const has the one report, not 'error.Unexpected' too.
+    try t.expectEqualSlices(i64, &.{0}, try S.lines(&s, a_uri, 12, "fn mk[X Any](a X) -> X.Nope:\n    return a\nconst K = mk[int](1)\nconst L = mk[int](2)\n"));
+
     // A type or a global that fails still keeps the bodies from being checked: a body cannot be checked against a
     // type that is half set.
     try t.expectEqualSlices(i64, &.{1}, try S.lines(&s, a_uri, 6, "type T:\n    x Nope\n\nprint(undeclared)\n"));
     try t.expectEqualSlices(i64, &.{0}, try S.lines(&s, a_uri, 7, "var g int = nope\n\nprint(undeclared)\n"));
     // So does a hook, which the compiler calls by its name.
     try t.expectEqualSlices(i64, &.{2}, try S.lines(&s, a_uri, 8, "type G:\n    x int\nfn (&G) @index(i Nope) -> int:\n    return 1\n\nprint(undeclared)\n"));
+}
+
+test "A completion after `?.` lists the members of the payload." {
+    var s: Session = undefined;
+    try s.init();
+    defer s.deinit();
+    try s.initialize("[]");
+    try s.open(main_uri, 1, "");
+
+    const head = "type P:\n    x int\n    next ?str\nfn (&P) twice() -> int:\n    return self.x * 2\np := ?P(none)\n";
+    const cases = [_]struct { []const u8, u32, []const u8 }{
+        .{ "print(p?.", 6, "twice" },
+        .{ "print(p?.tw", 6, "twice" },
+        .{ "if 1 + p?.", 6, "next" },
+        .{ "x := p\n    ?.", 7, "twice" },
+        .{ "print(p.?.", 6, "twice" },
+        // The payload of a member that is an option itself.
+        .{ "print(p?.next?.", 6, "starts_with" },
+        // `?.` reads an option through a borrow, which `.?` does not.
+        .{ "fn f(q &?P):\n    q?.", 7, "twice" },
+    };
+    for (cases, 2..) |case, version| {
+        const text = try std.mem.concat(s.arena.allocator(), u8, &.{ head, case[0] });
+        try s.change(main_uri, @intCast(version), text);
+        const col = text.len - (std.mem.findScalarLast(u8, text, '\n').? + 1);
+        const list = items(try s.requestAt("textDocument/completion", main_uri, case[1], @intCast(col)), &.{ "result", "items" });
+        errdefer std.debug.print("after: {s}\n", .{case[0]});
+        try t.expect(findItem(list, case[2]) != null);
+        // Of the payload of the last `?.` only.
+        if (std.mem.eql(u8, case[2], "starts_with")) try t.expect(findItem(list, "twice") == null);
+    }
 }
 
 test "Formatting keeps the line ends of a document that has `\\r\\n`." {

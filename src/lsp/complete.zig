@@ -20,7 +20,8 @@ const cy = @import("../cyber.zig");
 /// A name that no script declares. It parses as an expression where a name is expected.
 pub const placeholder = "cy_lsp_placeholder_";
 
-pub const num_attempts = 3;
+/// Three forms of the source, each in two ways to reach the receiver (`patchCompletion`).
+pub const num_attempts = 6;
 
 pub const Kind = enum {
     /// After `expr.`: the members of `expr`.
@@ -151,6 +152,9 @@ fn receiverStart(text: []const u8, end: usize) usize {
         const ch = text[i - 1];
         if (isIdent(ch) or ch == '.') {
             i -= 1;
+        } else if (ch == '?' and ((i < text.len and text[i] == '.') or (i > 1 and text[i - 2] == '.'))) {
+            // `a?.b` and `a.?`.
+            i -= 1;
         } else if (ch == ')' or ch == ']') {
             // Back to the bracket that opens this one.
             var depth: usize = 0;
@@ -207,9 +211,9 @@ fn codeEnd(line: []const u8) usize {
     return end;
 }
 
-/// The end of the receiver of a chain that is continued from the line before. When the `.` at `dot` is the first thing
-/// on its line, this is the end of the code on the last line before it that has code. Blank lines and comment lines
-/// are skipped. Null otherwise.
+/// The end of the receiver of a chain that is continued from the line before. When the `.` or `?.` at `dot` is the
+/// first thing on its line, this is the end of the code on the last line before it that has code. Blank lines and
+/// comment lines are skipped. Null otherwise.
 fn chainReceiverEnd(text: []const u8, dot: usize) ?usize {
     var line_start = lineStart(text, dot);
     for (text[line_start..dot]) |ch| {
@@ -332,6 +336,24 @@ pub fn useItems(alloc: std.mem.Allocator, text: []const u8, offset_: usize, keep
     return .{ .text = try out.toOwnedSlice(alloc), .pos = pos, .listed = names };
 }
 
+/// What is before a member that starts at some place: its receiver and how the receiver is reached.
+const Receiver = struct {
+    /// The end of the receiver in the text.
+    end: usize,
+    /// Whether the member follows `?.`.
+    optional: bool,
+};
+
+fn receiverOf(text: []const u8, start: usize) Receiver {
+    // The `?` of `opt.?.name` belongs to the receiver.
+    const optional = start > 1 and text[start - 2] == '?' and !(start > 2 and text[start - 3] == '.');
+    const dot = if (optional) start - 2 else start - 1;
+    return .{
+        .end = chainReceiverEnd(text, dot) orelse dot,
+        .optional = optional,
+    };
+}
+
 /// The source patched for a completion at `offset`. Null if `attempt` has nothing to try here.
 pub fn patchCompletion(alloc: std.mem.Allocator, text: []const u8, offset_: usize, attempt: usize) !?Patch {
     const offset = @min(offset_, text.len);
@@ -345,15 +367,23 @@ pub fn patchCompletion(alloc: std.mem.Allocator, text: []const u8, offset_: usiz
         if (rec_start < start - 1 and std.ascii.isDigit(text[rec_start])) return null;
     }
 
+    const rec: Receiver = if (kind == .member) receiverOf(text, start) else .{ .end = start, .optional = false };
+    // `opt?.name` is a member of the payload, so the receiver is `opt.?`. `.?` does not take a borrow of an option
+    // (`opt &?T`), which `?.` does: the odd attempts ask for `opt.*.?`.
+    const through_borrow = attempt % 2 == 1;
+    if (through_borrow and !rec.optional) return null;
+    const unwrap = if (!rec.optional) "" else if (through_borrow) ".*.?" else ".?";
+
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(alloc);
     var pos: usize = undefined;
-    switch (attempt) {
+    switch (attempt / 2) {
         0 => switch (kind) {
             .member => {
                 // Without the `.` and the member, the receiver is an expression of its own. A receiver on the line
                 // before a continued chain (`s\n    .le|n`) is joined with what follows the member.
-                try out.appendSlice(alloc, text[0 .. chainReceiverEnd(text, start - 1) orelse start - 1]);
+                try out.appendSlice(alloc, text[0..rec.end]);
+                try out.appendSlice(alloc, unwrap);
                 pos = out.items.len;
                 try out.appendSlice(alloc, text[end..]);
             },
@@ -369,30 +399,30 @@ pub fn patchCompletion(alloc: std.mem.Allocator, text: []const u8, offset_: usiz
             },
         },
         1 => {
-            const head_end = if (kind == .member) chainReceiverEnd(text, start - 1) orelse start - 1 else start;
-            const line_start = lineStart(text, head_end);
-            try out.appendSlice(alloc, text[0..head_end]);
+            const line_start = lineStart(text, rec.end);
+            try out.appendSlice(alloc, text[0..rec.end]);
+            try out.appendSlice(alloc, unwrap);
             pos = out.items.len;
             if (kind == .scope) {
                 try out.appendSlice(alloc, if (start == offset) placeholder else text[start..offset]);
             }
-            try appendClosers(alloc, &out, text[0..head_end], line_start);
+            try appendClosers(alloc, &out, text[0..rec.end], line_start);
             try out.appendSlice(alloc, text[lineEnd(text, offset)..]);
         },
         2 => {
-            const rec_end = if (kind == .member) chainReceiverEnd(text, start - 1) orelse start - 1 else start;
-            const line_start = lineStart(text, rec_end);
+            const line_start = lineStart(text, rec.end);
             var indent = line_start;
             while (indent < text.len and (text[indent] == ' ' or text[indent] == '\t')) indent += 1;
             try out.appendSlice(alloc, text[0..@min(indent, start)]);
             switch (kind) {
                 .member => {
-                    const rec_start = @max(receiverStart(text, rec_end), line_start);
-                    if (rec_start >= rec_end) {
+                    const rec_start = @max(receiverStart(text, rec.end), line_start);
+                    if (rec_start >= rec.end) {
                         out.deinit(alloc);
                         return null;
                     }
-                    try out.appendSlice(alloc, text[rec_start..rec_end]);
+                    try out.appendSlice(alloc, text[rec_start..rec.end]);
+                    try out.appendSlice(alloc, unwrap);
                     pos = out.items.len;
                 },
                 .scope => {
@@ -956,21 +986,31 @@ test "A completion is asked on source that is patched around the cursor." {
     try expectPatch("|", 0, .scope, "|" ++ p);
 
     // The rest of the line is dropped and the brackets are closed.
-    try expectPatch("print(add(v.|, 2 +\ny := 1", 1, .member, "print(add(v|))\ny := 1");
-    try expectPatch("a := [1, f(|\n", 1, .scope, "a := [1, f(|" ++ p ++ ")]\n");
-    try expectPatch("a := to|tal +\n", 1, .scope, "a := |to\n");
+    try expectPatch("print(add(v.|, 2 +\ny := 1", 2, .member, "print(add(v|))\ny := 1");
+    try expectPatch("a := [1, f(|\n", 2, .scope, "a := [1, f(|" ++ p ++ ")]\n");
+    try expectPatch("a := to|tal +\n", 2, .scope, "a := |to\n");
 
     // The line is replaced by the receiver or the name.
-    try expectPatch("    if self.items[i + 1].na|\n    pass", 2, .member, "    self.items[i + 1]|\n    pass");
-    try expectPatch("  return a + b.c.| )", 2, .member, "  b.c|");
-    try expectPatch("    while to|\n", 2, .scope, "    |to\n");
-    try expectPatch("    if |\n", 2, .scope, "    |" ++ p ++ "\n");
+    try expectPatch("    if self.items[i + 1].na|\n    pass", 4, .member, "    self.items[i + 1]|\n    pass");
+    try expectPatch("  return a + b.c.| )", 4, .member, "  b.c|");
+    try expectPatch("    while to|\n", 4, .scope, "    |to\n");
+    try expectPatch("    if |\n", 4, .scope, "    |" ++ p ++ "\n");
+
+    // The members after `?.` are those of the payload. The `?` of `.?` is a part of the receiver.
+    try expectPatch("x := v?.le|n", 0, .member, "x := v.?|");
+    try expectPatch("print(v?.|\n", 2, .member, "print(v.?|)\n");
+    try expectPatch("    if a + v?.b?.c?.d|\n    pass", 4, .member, "    v?.b?.c.?|\n    pass");
+    try expectPatch("    if v.?.b.|\n    pass", 4, .member, "    v.?.b|\n    pass");
+    try expectPatch("x := v?.le|n", 1, .member, "x := v.*.?|");
+    try expectPatch("    if a + v?.|\n    pass", 5, .member, "    v.*.?|\n    pass");
+    try expectPatch("x := v.?.|", 0, .member, "x := v.?|");
+    try expectPatch("x := v\n    ?.le|n()", 0, .member, "x := v.?|()");
 
     // Nothing to complete after a number, and no receiver to keep.
     try t.expectEqual(@as(?Patch, null), try patchCompletion(t.allocator, "x := 12", 7, 0));
     try t.expectEqual(@as(?Patch, null), try patchCompletion(t.allocator, "x := 1.", 7, 0));
-    try t.expectEqual(@as(?Patch, null), try patchCompletion(t.allocator, "x := (.", 7, 2));
-    try t.expectEqual(@as(?Patch, null), try patchCompletion(t.allocator, "x := v.", 7, 3));
+    try t.expectEqual(@as(?Patch, null), try patchCompletion(t.allocator, "x := (.", 7, 4));
+    try t.expectEqual(@as(?Patch, null), try patchCompletion(t.allocator, "x := v.", 7, 6));
     // A name that ends in a digit is still a name.
     const patch = (try patchCompletion(t.allocator, "x := v2.", 8, 0)).?;
     defer t.allocator.free(patch.text);

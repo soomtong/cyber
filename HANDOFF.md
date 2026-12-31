@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-30): 0.5.18 릴리스 뒤, 등록부 버그 수정
+# HANDOFF (2026-12-31): 0.5.18 릴리스 뒤, `redis` 모듈과 등록부 버그 수정
 
 진행 중인 일과 다음 할 일만 적는다. 그 밖의 내용은 다음 문서에 있다.
 
@@ -25,6 +25,18 @@ Homebrew `soomtong/tap/cyber`). 기록은
 한다.
 
 ## 현재 상태
+
+- Redis 클라이언트 `redis` 모듈(2026-12-31, 사용자 지시 "redis 지원, RESP3도"): 백엔드 용도 2단계.
+  `src/std/redis.cy`(`net` 위 Cyber 코드), 시험 `modules/redis_client.cy`(스크립트대로 답하는 가짜 서버, 스레드 묶음),
+  결정 `docs/decisions/project_redis.md`(7개 클라이언트 비교 포함), 매뉴얼 "Redis" 절, `docs/std/redis.md`. `HELLO 3`으로
+  RESP3, 비밀번호 · 권한이 아닌 오류면 RESP2로 내려감. 실제 redis-server 8로 두 프로토콜 · Pub/Sub · 비밀번호 · Unix
+  소켓 · 재연결 · 시간 제한 · ACL `-multi`를 확인했다. Fable 리뷰와 보안 리뷰의 지적(응답 전체 마감, bulk 상한, `HELLO` ·
+  `RESET` 등 거절, `MULTI` 먼저, 구독자 `next_message`가 timeout에 끊기던 것 등)을 반영했다. push는 하지 않았다.
+  - 다음 후보: 연결 풀과 자동 재연결(`http_server.serve`의 fiber들이 함께 쓰려면 필요), client의 `@send`
+    (`serve_parallel`), 예제(JSON API + Redis 레이트 리밋 · 캐시, nginx · systemd 구성은 `project_backend_server.md`),
+    명령별 timeout(`BLPOP`). TLS · Cluster · Sentinel은 범위 밖으로 두었다.
+  - Debug 빌드에서 `use redis`의 컴파일이 약 9초다(`coap` 3초). 절반이 Debug 할당기의 스택 수집이라 Debug 특유다.
+    ReleaseSafe 시간은 재지 않았다.
 
 - 2026-12-28 ~ 29에 등록부의 버그를 차례로 고쳤다. 모두 push했다. 원인과 고침은 등록부 6절의 각 행, 사용자 영향은
   `docs/releases/unreleased.md`에 있다. 2026-12-28의 목록은 history 맨 끝 절에 옮겼다.

@@ -43,27 +43,33 @@ fn (&&Peer) command() -> !?str:
         words += self.line()!.?
     return words.join(' ')
 
+-- A client may close before the server is done with the script: the server goes on to the next one.
 fn serve(l net.Listener, scripts [][]Step) -> !void:
     for scripts |script|:
-        p := Peer{conn: l.accept()!}
-        closed := false
-        for script |step|:
-            if step.want != '':
-                got := p.command()! ?else return
-                if got != step.want:
-                    p.conn.write('-ERR test: want %{step.want}, got %{got}\r\n')!
-                    continue
-            for step.reply |i, piece|:
-                if i > 0 and step.pause > 0:
-                    time.sleep(time.millis(step.pause))
-                p.conn.write(piece)!
-            if step.close:
-                p.conn.close()
-                closed = true
-                break
-        -- Waits for the client to close, so that it reads all.
-        while !closed and p.command()! != none:
+        conn := l.accept()!
+        try:
+            session(move conn, script)!
+        else |err|:
             pass
+
+fn session(conn net.Conn, script []Step) -> !void:
+    p := Peer{conn: move conn}
+    for script |step|:
+        if step.want != '':
+            got := p.command()! ?else return
+            if got != step.want:
+                p.conn.write('-ERR test: want %{step.want}, got %{got}\r\n')!
+                continue
+        for step.reply |i, piece|:
+            if i > 0 and step.pause > 0:
+                time.sleep(time.millis(step.pause))
+            p.conn.write(piece)!
+        if step.close:
+            p.conn.close()
+            return
+    -- Waits for the client to close, so that it reads all.
+    while p.command()! != none:
+        pass
 
 fn ok(want str) -> Step:
     return {want: want, reply: {'+OK\r\n'}}
@@ -113,6 +119,14 @@ scripts := [][]Step{
         says('INCR a', '+QUEUED\r\n'),
         says('INCR l', '+QUEUED\r\n'),
         says('EXEC', '*2\r\n:2\r\n-WRONGTYPE no\r\n'),
+        -- A `MULTI` that fails keeps the commands from being sent: the next command is `PING`.
+        says('MULTI', '-NOPERM this user has no permissions to run the \'multi\' command\r\n'),
+        ok('PING'),
+        -- An error before `EXEC` that does not keep the others from running.
+        ok('MULTI'),
+        says('NOPE x', '-ERR odd\r\n'),
+        says('EXEC', '*0\r\n'),
+        says('SET k v PX 1', '+OK\r\n'),
         -- `keys` follows the cursor and drops a key that comes twice.
         says('SCAN 0 MATCH k:* COUNT 1000', '*2\r\n$2\r\n17\r\n*2\r\n$3\r\nk:1\r\n$3\r\nk:2\r\n'),
         says('SCAN 17 MATCH k:* COUNT 1000', '*2\r\n$1\r\n0\r\n*2\r\n$3\r\nk:2\r\n$3\r\nk:3\r\n'),
@@ -164,16 +178,23 @@ scripts := [][]Step{
         {want: '', reply: {'>4\r\n$8\r\npmessage\r\n$3\r\nn.*\r\n$3\r\nn.a\r\n$1\r\nz\r\n'}},
         -- With RESP3 other commands go on while subscribed.
         says('GET k', '>3\r\n$7\r\nmessage\r\n$2\r\nch\r\n$1\r\nq\r\n$1\r\nv\r\n'),
+        -- A reply that no command waits for.
+        {want: '', reply: {':1\r\n'}},
     },
     -- The server closes the connection in the middle of a reply.
     {
         hello3,
         {want: 'GET a', reply: {'$10\r\nabc'}, close: true},
     },
-    -- A reply that is too late.
+    -- A reply that comes a byte at a time is late as a whole, though each byte comes in time.
     {
         hello3,
-        {want: 'GET slow', reply: {'', '$1\r\nx\r\n'}, pause: 300},
+        {want: 'GET slow', reply: {'$', '1', '\r', '\n', 'x', '\r', '\n'}, pause: 40},
+    },
+    -- A length that does not fit.
+    {
+        hello3,
+        says('GET huge', '$9223372036854775807\r\n'),
     },
 }
 
@@ -210,6 +231,14 @@ t.eq('ERR unknown command \'NOPE\'', r.last_error())
 t.eq(error.Aborted, r.transaction({{'INCR', 'a'}}).unwrap_error())
 tx := r.transaction({{'INCR', 'a'}, {'INCR', 'l'}})!
 t.eq('(integer) 2|(error) WRONGTYPE no', '%{tx[0].text()}|%{tx[1].text()}')
+t.eq(error.NoPermission, r.transaction({{'SET', 'a', '1'}}).unwrap_error())
+r.ping()!
+t.eq(0, r.transaction({{'NOPE', 'x'}})!.len())
+t.eq(error.InvalidArgument, r.transaction({{'WATCH', 'a'}}).unwrap_error())
+t.eq(error.InvalidArgument, r.transaction({{'multi'}}).unwrap_error())
+-- Less than a millisecond is rounded up, not down to 0.
+t.eq(true, r.set('k', 'v', {ttl: time.micros(500)})!)
+t.eq(error.InvalidArgument, r.expire('k', time.millis(0)).unwrap_error())
 t.eq('k:1,k:2,k:3', r.keys('k:*')!.join(','))
 t.eq(false, r.set('k', 'v', {ttl: time.millis(1500), nx: true})!)
 t.eq(true, r.set('k', 'v', {keep_ttl: true, xx: true})!)
@@ -221,6 +250,11 @@ t.eq(error.Closed, r.get('bad').unwrap_error())
 t.eq(error.InvalidArgument, r.call({'subscribe', 'x'}).unwrap_error())
 t.eq(error.InvalidArgument, r.call([]str{}).unwrap_error())
 t.eq(error.InvalidArgument, r.pipeline({{'GET', 'a'}, {'MONITOR'}}).unwrap_error())
+for {'HELLO 2', 'RESET', 'client reply off', 'SYNC', 'PSYNC ? -1'} |cmd|:
+    t.eq(error.InvalidArgument, r.call(cmd.split(' ')).unwrap_error())
+t.eq(error.InvalidArgument, r.call([][]byte{'Client'.to_bytes(), 'Reply'.to_bytes(), 'SKIP'.to_bytes()}).unwrap_error())
+t.eq(error.Closed, r.next_message().unwrap_error())
+t.eq(error.Closed, r.next_message(time.millis(10)).unwrap_error())
 r.close()
 
 -- RESP2.
@@ -263,6 +297,8 @@ m6 := r5.next_message()!
 t.eq('n.a n.* z', '%{m6.channel} %{m6.pattern} %{m6.text()!}')
 t.eq('v', r5.get('k')!.?)
 t.eq('q', r5.next_message()!.text()!)
+t.eq(error.BadReply, r5.next_message().unwrap_error())
+t.eq(error.Closed, r5.get('k').unwrap_error())
 r5.close()
 
 r6 := redis.connect(base)!
@@ -275,6 +311,10 @@ t.eq(error.TimedOut, r7.get('slow').unwrap_error())
 t.eq(error.Closed, r7.get('slow').unwrap_error())
 r7.close()
 
+r8 := redis.connect(base)!
+t.eq(error.BadReply, r8.get('huge').unwrap_error())
+r8.close()
+
 server.await()!
 
 -- URLs that are refused before connecting.
@@ -284,6 +324,7 @@ t.eq(error.InvalidUrl, redis.connect('redis://h/x').unwrap_error())
 t.eq(error.InvalidUrl, redis.connect('redis://h/-1').unwrap_error())
 t.eq(error.InvalidUrl, redis.connect('redis://h?color=red').unwrap_error())
 t.eq(error.InvalidUrl, redis.connect('unix://h/run/r.sock').unwrap_error())
+t.eq(error.InvalidUrl, redis.connect('redis://ann@h').unwrap_error())
 t.eq(error.InvalidArgument, redis.connect('redis://h', {protocol: 4}).unwrap_error())
 
 --cytest: pass

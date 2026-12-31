@@ -8959,6 +8959,7 @@ fn (&Box[]) dup() -> T:
   * [Binary data.](#binary-data)
   * [CBOR.](#cbor)
   * [CoAP.](#coap)
+  * [Redis.](#redis)
   * [Number arrays.](#number-arrays)
   * [Compression.](#compression)
   * [Regular expressions.](#regular-expressions)
@@ -10680,6 +10681,81 @@ data := m.encode()!
 print(data.len())                                              --> 9
 print(str(coap.decode(data)!.option(coap.UriPath).?))          --> temp
 ```
+
+### Redis.
+The `redis` module is a client of Redis and of the servers that speak its protocol, such as Valkey (Python's `redis-py`, Go's `go-redis`). A backend keeps its sessions, caches, counters and queues there, so that each process stays without state:
+```cy
+use redis
+use time
+
+fn count_visit(user str) -> !int:
+    r := redis.connect('redis://127.0.0.1:6379')!
+    n := r.incr('visits:%{user}')!
+    _ = r.expire('visits:%{user}', time.hours(24))!
+    return n
+```
+- The URL is `redis://host:port/db`, with `redis://user:password@host` or `redis://:password@host` for a password (`%` escapes a character in it), or `unix:///run/redis.sock?db=1&password=...` for a Unix socket. `rediss://` is `error.Unsupported`: there is no TLS, so keep the server on the same computer or in a network that you trust.
+- `connect` asks for RESP3, the protocol of Redis 6 and later, and falls back to RESP2 when the server does not have it. `{protocol: 2}` keeps to RESP2. `r.protocol()` tells which one it speaks.
+- `{timeout: time.seconds(5)}` limits the time to connect and to wait for each reply. Without it the client waits as long as it takes. `{name: 'worker-1'}` names the connection for `CLIENT LIST`.
+- `get`, `set`, `del`, `exists`, `incr`, `expire`, `ttl`, `hget`, `hset`, `hdel`, `hgetall`, `lpush`, `rpush`, `lpop`, `rpop`, `lrange`, `publish` and `keys` are the common commands with Cyber types: `get` gives `?str`, `ttl` a `?time.Duration` and `hgetall` a `Map[str, str]`. `get_bytes` and `set(key, bytes)` are for values that are not text.
+- `set(key, value, {ttl: time.seconds(30), nx: true})` stores only a missing key, and returns whether it did, as a lock wants. `xx` stores only a key that is there, and `keep_ttl` keeps its time. A time goes to the server in milliseconds, rounded up, and a time that is not positive is `error.InvalidArgument`.
+- `keys(pattern)` goes over the keys with `SCAN`, which does not block the server as `KEYS` does.
+
+`r.call(args)` sends any command, with the words that `redis-cli` takes, and returns a `redis.Value`:
+```cy
+use redis
+
+fn scores(r &&redis.Client) -> !void:
+    _ = r.call({'ZADD', 'board', '12.5', 'ann', '9', 'bob'})!
+    v := r.call({'ZRANGE', 'board', '0', '-1', 'WITHSCORES'})!
+    print(v.text())               -- [["bob", (double) 9.0], ["ann", (double) 12.5]] with RESP3
+    print(r.call({'ZSCORE', 'board', 'ann'})!.as_float().?)     -- 12.5
+```
+- A `Value` is `null`, `simple` (a status such as `OK`), `error`, `int`, `bulk` (bytes), `array`, and with RESP3 also `double`, `bool`, `big`, `map`, `set` and `push`. `as_str()`, `as_int()`, `as_float()`, `as_bool()`, `as_bytes()`, `as_array()` and `as_map()` read it as an option. `as_float` and `as_map` read the forms of both protocols: a score is a `double` in RESP3 and text in RESP2, and a hash a `map` in RESP3 and a flat `array` in RESP2. `text()` prints it as `redis-cli` does.
+- An error of the server is `Value.error` here, not a failure: `call` fails only when the connection does.
+- `call` does not take the commands whose replies do not come one for each command, or that change the state that the client keeps: those of channels (`SUBSCRIBE`, ...), `HELLO`, `RESET`, `MONITOR`, `SYNC`, `PSYNC` and `CLIENT REPLY` are `error.InvalidArgument`.
+
+The functions with Cyber types turn an error of the server into a failure. The first word of its text picks the error: `error.WrongType` for a key of another kind, `error.Auth` for a missing or wrong password, `error.NoPermission`, `error.NoScript`, `error.ReadOnly` for a replica, `error.Busy` for a server that cannot answer now, and `error.Reply` for the others. `r.last_error()` has the whole text:
+```cy
+use redis
+
+fn name_of(r &&redis.Client, key str) -> !str:
+    name := r.get(key) !else |err|:
+        print('%{err}: %{r.last_error()}')     -- error.WrongType: WRONGTYPE Operation against a key ...
+        return err
+    return name ?else 'nobody'
+```
+
+`r.pipeline(cmds)` sends commands together and returns their replies, which saves a round trip for each. `r.transaction(cmds)` runs them between `MULTI` and `EXEC`, so that no other client runs a command between them:
+```cy
+use redis
+use time
+
+fn hit(r &&redis.Client, ip str) -> !bool:
+    key := 'rate:%{ip}'
+    replies := r.transaction({{'INCR', key}, {'PEXPIRE', key, '60000', 'NX'}})!
+    return replies[0].as_int().? <= 100
+```
+- A command that fails while the transaction runs, such as `INCR` of a list, is a `Value.error` in the replies, and the others still run. A command that the server rejects before (a wrong name or number of arguments) keeps all from running: its error is the failure.
+- After `r.call({'WATCH', key})!`, `transaction` fails with `error.Aborted` and runs nothing when another client changed the key. Read, compute, and try again. `MULTI`, `EXEC`, `DISCARD` and `WATCH` among the commands are `error.InvalidArgument`.
+- `MULTI` goes alone first, and the commands follow only when it succeeded, so they never run outside of the transaction.
+
+`subscribe` and `psubscribe` listen to channels, and `next_message` waits for a message. `next_message(timeout)` returns `none` when none came in time, and the connection stays usable:
+```cy
+use redis
+
+fn listen() -> !void:
+    r := redis.connect('redis://127.0.0.1')!
+    r.subscribe({'orders'})!
+    r.psubscribe({'log.*'})!
+    while:
+        m := r.next_message()!
+        print('%{m.channel}: %{m.text()!}')    -- `m.pattern` is the pattern that matched, or ''.
+```
+- With RESP3 the client still runs other commands while it listens. With RESP2 it takes only `subscribe`, `unsubscribe` and `next_message` (`error.Subscribed`) until it unsubscribes from all, so use a client of its own for that.
+- `next_message` waits as long as it takes: `timeout` of `connect` does not count there. Up to 10000 messages wait to be read (`redis.MaxPushes`), and past that the oldest is dropped.
+
+A `Client` is one connection, and its commands go one after another, so two fibers do not use one client together. When the connection breaks, bytes come that are not a reply, or a reply is too late, the client closes: then each command fails with `error.Closed` until `r.reconnect()`. A command that failed is not sent again, since it may have run. Subscriptions and `WATCH` do not survive a reconnect. `timeout` counts for a whole reply, so a command that waits on the server, such as `BLPOP`, must end before it.
 
 ### Number arrays.
 The `numeric` module has arrays of numbers in one or two dimensions, for statistics and other work on many numbers (Python's `numpy`, Rust's `ndarray`). Where `math` works on one number, `numeric` works on many at once. An operation on a whole array runs in native code, many times faster than a loop over a `[]float`:

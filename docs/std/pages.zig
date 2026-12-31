@@ -27,6 +27,7 @@ pub const pages = [_]Page{
     .{ .name = "path", .text = @embedFile("path.md") },
     .{ .name = "peg", .text = @embedFile("peg.md") },
     .{ .name = "random", .text = @embedFile("random.md") },
+    .{ .name = "redis", .text = @embedFile("redis.md") },
     .{ .name = "regex", .text = @embedFile("regex.md") },
     .{ .name = "retry", .text = @embedFile("retry.md") },
     .{ .name = "term", .text = @embedFile("term.md") },

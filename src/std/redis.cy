@@ -24,9 +24,9 @@ use url
 --| give error replies as `Value.error` instead, and fail only when the connection does.
 --|
 --| A `Client` is one connection. Commands go one after another, so two fibers cannot use one client together. When the
---| connection breaks (`os.Error`, `error.Closed`, `error.BadReply`, or a reply that was too late), the client is closed:
+--| connection breaks (an `os.Error`, bytes that are not a reply, or a reply that was too late), the client is closed:
 --| every command fails with `error.Closed` until `reconnect`. A command that failed is not sent again, since it may have
---| run.
+--| run. A command that waits on the server, such as `BLPOP`, must end before `Options.timeout`.
 --|
 --| There is no TLS (`rediss://`): put the server on this computer or in a trusted network, or use a tunnel.
 
@@ -35,6 +35,14 @@ const Port = 6379
 
 --| Replies stop with `error.BadReply` when arrays, maps and sets nest deeper than this.
 const MaxDepth = 64
+
+--| The longest string of a reply, in bytes: 512 MiB, the longest that Redis takes (`proto-max-bulk-len`). A longer one
+--| is `error.BadReply`.
+const MaxBulk = 512 * 1024 * 1024
+
+--| The most messages that wait for `next_message`. Past it the oldest is dropped, as Redis drops a subscriber that
+--| reads too slowly.
+const MaxPushes = 10000
 
 --| The errors besides those of `os.Error` (`ConnectionRefused`, `TimedOut`, ...).
 type RedisError error:
@@ -69,8 +77,8 @@ type Error = os.Error || RedisError
 
 --| How `connect` connects.
 type Options:
-    --| The longest time to wait for the connection, and for each reply after. A late reply closes the client. `none`
-    --| waits as long as it takes.
+    --| The longest time to wait for the connection, and for each whole reply after. A late reply closes the client.
+    --| `none` waits as long as it takes. `next_message` waits without it.
     timeout  ?time.Duration = none
     --| 3 asks for RESP3 and falls back to RESP2 when the server does not have it. 2 keeps to RESP2.
     protocol int = 3
@@ -249,6 +257,8 @@ type Client:
     -buf      []byte = {}
     -pos      int = 0
     -broken   bool = false
+    -- When the reply that is being read must have come, by the monotonic clock.
+    -deadline ?time.Duration = none
     -failure  str = ''
     -- Pushes that came while a reply was awaited.
     -pushes   []Value = {}
@@ -322,14 +332,14 @@ fn connect(url str, opts Options) -> Error!Client:
                     t.password = p.value
                 else:
                     return error.InvalidUrl
-    if t.db < 0:
+    -- A user without a password would be dropped: `AUTH` takes both.
+    if t.db < 0 or (t.user != none and t.password == none):
         return error.InvalidUrl
     return t
 
 -fn dial(t &Target, opts &Options) -> Error!net.Conn:
     copts := net.ConnectOptions{timeout: opts.timeout}
     conn := (if (t.unix != '') net.connect_unix(t.unix, copts) else net.connect(t.host, t.port, copts))!
-    conn.set_timeout(opts.timeout)!
     return conn
 
 -- Picks the protocol, logs in, names the connection and selects the database.
@@ -343,15 +353,18 @@ fn connect(url str, opts Options) -> Error!Client:
             args += {'AUTH', self.target.user ?else 'default', pw}
         if self.opts.name != '':
             args += {'SETNAME', self.opts.name}
-        reply := self.call(args)!
+        self.send(encode(args))!
+        reply := self.reply()!
         switch reply:
             case .map:
                 self.proto = 3
                 named, authed = true, true
             case .error |msg|:
-                -- Redis before 6 does not know `HELLO`, and a server without RESP3 answers `NOPROTO`.
-                if !msg.starts_with('ERR unknown command') and !msg.starts_with('NOPROTO'):
-                    return self.fail(msg)
+                -- Redis before 6 does not know `HELLO`, and a server without RESP3 answers `NOPROTO`. Servers and
+                -- proxies word that differently, so any error but one of the password falls back to RESP2.
+                switch self.fail(msg):
+                    case error.Auth, error.NoPermission: return self.fail(msg)
+                    else: self.failure = ''
             else:
                 return error.BadReply
     if !authed:
@@ -397,17 +410,24 @@ fn (&&Client) reconnect() -> Error!void:
 --| Sends a command and returns its reply. The arguments are the name and its arguments, as `redis-cli` takes them:
 --| `{'EXPIRE', 'k', '60'}`. An error of the server is `Value.error`, not a failure.
 --|
---| `SUBSCRIBE` and the other commands of channels have their own functions here: `subscribe`, `psubscribe` and
---| `unsubscribe`. They are `error.InvalidArgument` here, and so is an empty command.
+--| Some commands are `error.InvalidArgument` here, and so is an empty command:
+--| - `SUBSCRIBE` and the other commands of channels, which have their own functions: `subscribe`, `psubscribe`,
+--|   `unsubscribe` and `punsubscribe`.
+--| - `HELLO` and `RESET`, which change the protocol and the state that the client keeps. Use `connect` and
+--|   `reconnect`.
+--| - `MONITOR`, `SYNC`, `PSYNC` and `CLIENT REPLY`, whose replies do not come one per command.
 fn (&&Client) call(args []str) -> Error!Value:
-    check_command(args.len(), if (args.len() > 0) args[0] else '')!
+    check_command(args)!
     self.ready()!
     self.send(encode(args))!
     return self.reply()
 
 --| Sends a command whose arguments are bytes, such as a value that is not text.
 fn (&&Client) call(args [][]byte) -> Error!Value:
-    check_command(args.len(), if (args.len() > 0) str(args[0]) else '')!
+    var head []str = {}
+    for args[0..min(2, args.len())] |a|:
+        head += str(a)
+    check_command(head)!
     self.ready()!
     self.send(encode(args))!
     return self.reply()
@@ -417,7 +437,7 @@ fn (&&Client) call(args [][]byte) -> Error!Value:
 fn (&&Client) pipeline(cmds [][]str) -> Error![]Value:
     var out []byte = {}
     for cmds |args|:
-        check_command(args.len(), if (args.len() > 0) args[0] else '')!
+        check_command(args)!
         out += encode(args).span()
     self.ready()!
     if cmds.len() == 0:
@@ -434,36 +454,54 @@ fn (&&Client) pipeline(cmds [][]str) -> Error![]Value:
 --| running: its error is the failure.
 --|
 --| After `call({'WATCH', ...})`, it fails with `error.Aborted` and runs nothing when another client changed a watched
---| key.
+--| key. `MULTI`, `EXEC`, `DISCARD` and `WATCH` among the commands are `error.InvalidArgument`.
 fn (&&Client) transaction(cmds [][]str) -> Error![]Value:
-    all := [][]str{{'MULTI'}}
-    all += cmds
-    all += []str{'EXEC'}
-    replies := self.pipeline(all)!
-    for replies[0..replies.len() - 1] |&r|:
-        switch r.*:
-            case .error |msg|:
-                return self.fail(msg)
+    var out []byte = {}
+    for cmds |args|:
+        check_command(args)!
+        switch args[0].upper():
+            case 'MULTI', 'EXEC', 'DISCARD', 'WATCH':
+                return error.InvalidArgument
             else: pass
-    switch replies.last():
+        out += encode(args).span()
+    out += encode([]str{'EXEC'}).span()
+    -- `MULTI` goes first and alone: when it fails, as for a user that may not run it, the commands would run outside
+    -- of a transaction.
+    _ = self.run({'MULTI'})!
+    self.send(out)!
+    -- The first command that the server rejected. `EXEC` tells whether it kept the others from running: an error such
+    -- as that of `WATCH` inside `MULTI` does not.
+    var rejected ?str = none
+    for 0..cmds.len() |i|:
+        v := self.reply()!
+        switch v:
+            case .error |msg|:
+                if rejected == none:
+                    rejected = msg
+            else: pass
+    switch self.reply()!:
         case .null:
             return error.Aborted
         case .array |a|:
             return a
         case .error |msg|:
-            return self.fail(msg)
+            return self.fail(rejected ?else msg)
         else:
             return error.BadReply
 
--- An empty command, and those of channels: their replies are not one per command.
--fn check_command(n int, name str) -> Error!void:
-    if n == 0:
+-- Rejects an empty command, and those whose replies do not come one per command, or that change the state that the
+-- client keeps.
+-fn check_command(args []str) -> Error!void:
+    if args.len() == 0:
         return error.InvalidArgument
-    switch name.upper():
-        case 'SUBSCRIBE', 'PSUBSCRIBE', 'SSUBSCRIBE', 'UNSUBSCRIBE', 'PUNSUBSCRIBE', 'SUNSUBSCRIBE', 'MONITOR':
+    switch args[0].upper():
+        case 'SUBSCRIBE', 'PSUBSCRIBE', 'SSUBSCRIBE', 'UNSUBSCRIBE', 'PUNSUBSCRIBE', 'SUNSUBSCRIBE', 'MONITOR', 'HELLO',
+            'RESET', 'SYNC', 'PSYNC':
             return error.InvalidArgument
-        else:
-            return
+        case 'CLIENT':
+            if args.len() > 1 and args[1].upper() == 'REPLY':
+                return error.InvalidArgument
+        else: pass
 
 -- Fails when the client is closed, or subscribed with RESP2.
 -fn (&Client) ready() -> Error!void:
@@ -492,6 +530,9 @@ fn (&&Client) transaction(cmds [][]str) -> Error![]Value:
     return out
 
 -fn (&&Client) send(data []byte) -> Error!void:
+    self.conn.set_timeout(self.opts.timeout) !else |err|:
+        self.close()
+        return err
     self.conn.write(data) !else |err|:
         self.close()
         return err
@@ -500,18 +541,26 @@ fn (&&Client) transaction(cmds [][]str) -> Error![]Value:
 -- rest of the reply may still come.
 -fn (&&Client) reply() -> Error!Value:
     while:
-        v := self.read_reply() !else |err|:
+        v := self.read_reply(self.reply_end()) !else |err|:
             self.close()
             return err
         switch v:
             case .push:
-                self.pushes += v
+                self.keep(v)!
             else:
                 return v
 
--- Reads one reply, from the bytes that were read and more from the connection. On a failure, `pos` stays at the start
--- of the reply.
--fn (&&Client) read_reply() -> Error!Value:
+-- When a reply that is awaited from now must have come: `Options.timeout` counts for the whole reply, so that a server
+-- that sends a byte at a time cannot draw it out.
+-fn (&Client) reply_end() -> ?time.Duration:
+    if self.opts.timeout |t|:
+        return time.monotonic() + t
+    return none
+
+-- Reads one reply, from the bytes that were read and more from the connection, until `end` of the monotonic clock. On
+-- a failure, `pos` stays at the start of the reply.
+-fn (&&Client) read_reply(end ?time.Duration) -> Error!Value:
+    self.deadline = end
     if self.pos == self.buf.len():
         self.buf = {}
         self.pos = 0
@@ -646,6 +695,8 @@ fn (&&Client) transaction(cmds [][]str) -> Error![]Value:
 
 -- Reads `n` bytes and the `\r\n` after them.
 -fn (&&Client) read_bytes(n int) -> Error![]byte:
+    if n < 0 or n > MaxBulk:
+        return error.BadReply
     while self.buf.len() - self.pos < n + 2:
         self.fill()!
     if self.buf[self.pos + n] != '\r' or self.buf[self.pos + n + 1] != '\n':
@@ -655,6 +706,13 @@ fn (&&Client) transaction(cmds [][]str) -> Error![]Value:
     return b
 
 -fn (&&Client) fill() -> Error!void:
+    var left ?time.Duration = none
+    if self.deadline |end|:
+        rest := end - time.monotonic()
+        if rest <= time.millis(0):
+            return error.TimedOut
+        left = rest
+    self.conn.set_timeout(left)!
     chunk := [16384]byte(0)
     n := self.conn.read(chunk[..])!
     if n == 0:
@@ -713,6 +771,14 @@ fn (&&Client) transaction(cmds [][]str) -> Error![]Value:
         out += text_of(e)!
     return out
 
+-- A time in milliseconds for the server, rounded up: 0.5 ms is 1 ms, not 0, which would remove the key at once. A time
+-- that is not positive is `error.InvalidArgument`.
+-fn millis(d time.Duration) -> Error!int:
+    if d <= time.millis(0):
+        return error.InvalidArgument
+    ms := d.millis()
+    return if (time.millis(ms) < d) ms + 1 else ms
+
 --| Sends `PING`, to see that the server answers.
 fn (&&Client) ping() -> Error!void:
     self.ok({'PING'})!
@@ -742,7 +808,7 @@ fn (&&Client) set(key str, value []byte) -> Error!void:
 fn (&&Client) set(key str, value str, opts SetOptions) -> Error!bool:
     args := []str{'SET', key, value}
     if opts.ttl |ttl|:
-        args += {'PX', '%{ttl.millis()}'}
+        args += {'PX', '%{millis(ttl)!}'}
     if opts.keep_ttl:
         args += 'KEEPTTL'
     if opts.nx:
@@ -777,7 +843,7 @@ fn (&&Client) incr(key str, by int) -> Error!int:
 
 --| Makes `key` expire after `ttl`, to the millisecond. It returns `false` when there is no such key.
 fn (&&Client) expire(key str, ttl time.Duration) -> Error!bool:
-    return int_of(self.run({'PEXPIRE', key, '%{ttl.millis()}'})!)! == 1
+    return int_of(self.run({'PEXPIRE', key, '%{millis(ttl)!}'})!)! == 1
 
 --| The time until `key` expires, or `none` when it does not expire or is missing.
 fn (&&Client) ttl(key str) -> Error!?time.Duration:
@@ -881,7 +947,7 @@ fn (&&Client) punsubscribe(patterns []str) -> Error!void:
     count := if (patterns) self.patterns.size() else self.channels.size()
     left := if (names.len() > 0) names.len() else max(1, count)
     while left > 0:
-        v := self.read_reply() !else |err|:
+        v := self.read_reply(self.reply_end()) !else |err|:
             self.close()
             return err
         parts := v.as_array() ?else:
@@ -906,17 +972,20 @@ fn (&&Client) punsubscribe(patterns []str) -> Error!void:
                     _ = self.channels.try_remove(name)
             left -= 1
         else:
-            self.pushes += v
+            self.keep(v)!
 
---| Waits for a message of a channel that the client subscribed to.
+--| Waits for a message of a channel that the client subscribed to, as long as it takes: `Options.timeout` does not
+--| count here.
 fn (&&Client) next_message() -> Error!Message:
     while:
         if self.take_message() |m|:
             return m
-        v := self.read_reply() !else |err|:
+        if self.broken:
+            return error.Closed
+        v := self.read_reply(none) !else |err|:
             self.close()
             return err
-        self.pushes += v
+        self.keep(v)!
 
 --| Waits up to `timeout` for a message, and returns `none` when none came. The connection stays open then.
 fn (&&Client) next_message(timeout time.Duration) -> Error!?Message:
@@ -924,23 +993,32 @@ fn (&&Client) next_message(timeout time.Duration) -> Error!?Message:
     while:
         if self.take_message() |m|:
             return m
-        left := end - time.monotonic()
-        if left <= time.millis(0):
+        if self.broken:
+            return error.Closed
+        if end - time.monotonic() <= time.millis(0):
             return none
-        self.conn.set_timeout(left) !else |err|:
-            self.close()
-            return err
-        res := self.read_reply()
-        self.conn.set_timeout(self.opts.timeout) !else |err|:
-            self.close()
-            return err
-        v := res !else |err|:
+        v := self.read_reply(end) !else |err|:
             -- The bytes of a reply that came in part stay in the buffer for the next read.
             if err == error.TimedOut:
                 return none
             self.close()
             return err
-        self.pushes += v
+        self.keep(v)!
+
+-- Keeps a push for `next_message`, up to `MaxPushes`: past it the oldest is dropped. Anything else where only a push
+-- can come is a reply that nobody waits for, so the client closes.
+-fn (&&Client) keep(v Value) -> Error!void:
+    fits := false
+    switch v:
+        case .push: fits = true
+        case .array: fits = self.proto == 2
+        else: pass
+    if !fits:
+        self.close()
+        return error.BadReply
+    if self.pushes.len() >= MaxPushes:
+        self.pushes = self.pushes[1..]
+    self.pushes += v
 
 -- Takes the first message out of the pushes, and drops the pushes before it that are not messages.
 -fn (&&Client) take_message() -> ?Message:

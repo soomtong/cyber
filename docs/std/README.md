@@ -26,6 +26,7 @@ prints every signature.
 | [net](net.md) | TCP, UDP, Unix sockets, DNS and IP addresses. |
 | [url](url.md) | Parsing and building URLs. |
 | [coap](coap.md) | CoAP clients and servers for constrained devices. |
+| [redis](redis.md) | A Redis and Valkey client, RESP3 and RESP2. |
 | [retry](retry.md) | Trying again after a failure, with waits. |
 
 ## Data formats

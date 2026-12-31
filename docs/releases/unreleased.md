@@ -108,6 +108,31 @@
 - 넷 이상의 타입이 서로를 담는 고리(`Expr` · `Stmt` · `Block` · `Decl` 같은 구문 트리)도 `spawn`으로 보낸다. 전에는
   'The calls at compile time are nested too deeply.' 컴파일 오류였다.
 
+## 표준 모듈
+
+- 새 모듈 `redis`: Redis와 같은 프로토콜의 서버(Valkey, KeyDB, Dragonfly)의 클라이언트다. `net` 위의 Cyber 코드다
+  (`docs/decisions/project_redis.md`).
+  - `redis.connect(url, opts)`: `redis://user:pw@host:port/db`, `unix:///path?db=&password=`. `rediss://`는
+    `error.Unsupported`, 비밀번호 없는 user는 `error.InvalidUrl`이다. 연결할 때 `HELLO 3`으로 RESP3를 쓰고, 비밀번호 ·
+    권한이 아닌 오류(Redis 6 전의 'ERR unknown command', `NOPROTO`)면 RESP2로 내려가 `AUTH` · `CLIENT SETNAME`을 보낸다.
+    `{protocol: 2}`는 RESP2만 쓴다.
+  - 타입이 있는 함수: `get` · `get_bytes` · `set`(`SetOptions`의 `ttl` · `nx` · `xx` · `keep_ttl`) · `del` · `exists` ·
+    `incr` · `expire` · `ttl` · `hget` · `hset` · `hdel` · `hgetall` · `lpush` · `rpush` · `lpop` · `rpop` · `lrange` ·
+    `publish` · `keys`(`SCAN`) · `ping`. 서버의 오류 응답은 첫 낱말로 `error.WrongType` · `Auth` · `NoPermission` ·
+    `NoScript` · `ReadOnly` · `Busy` · `Reply`가 되고, 문구는 `last_error()`에 있다.
+  - `call(args)`(`[]str` 또는 `[][]byte`), `pipeline(cmds)`, `transaction(cmds)`는 `redis.Value`를 돌려준다. RESP3의
+    형식(`double` · `bool` · `big` · `map` · `set` · `push`, verbatim은 `bulk`로, attribute는 건너뜀)을 모두 읽는다.
+    서버 오류는 `Value.error`다. `call`은 채널 명령 · `HELLO` · `RESET` · `MONITOR` · `SYNC` · `PSYNC` · `CLIENT REPLY`를
+    `error.InvalidArgument`로 거절한다. `transaction`은 `MULTI`를 먼저 혼자 보내고(실패하면 명령을 보내지 않음),
+    `WATCH`가 막으면 `error.Aborted`다. `ttl` · `expire`는 1 ms 아래를 올리고, 양수가 아닌 시간은
+    `error.InvalidArgument`다.
+  - `subscribe` · `psubscribe` · `unsubscribe` · `punsubscribe`와 `next_message()` · `next_message(timeout)`. RESP3에서는
+    구독 중에도 다른 명령을 쓸 수 있고, RESP2에서는 `error.Subscribed`다. `next_message()`는 `timeout`과 무관하게
+    기다린다. 읽지 않은 메시지는 10000개(`MaxPushes`)까지 두고 넘치면 오래된 것을 버린다.
+  - 연결이 끊기거나 응답이 늦으면 client가 닫히고(`error.Closed`), `reconnect()`로 다시 연다. 실패한 명령은 다시 보내지
+    않는다. `Options.timeout`은 응답 하나 전체에 걸린다. 512 MiB(`MaxBulk`)를 넘는 길이와 64단(`MaxDepth`)보다 깊은 응답은
+    `error.BadReply`다.
+
 ## 수정
 
 - 타입 인자를 준 함수 템플릿이 돌려준 빌림도 검사한다(N-297). `r := first[int](&p)` 뒤에 `p.xs`를 바꾸면 이름으로 부를 때처럼

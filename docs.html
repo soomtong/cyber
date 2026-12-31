@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1162-838a525</span>
+    <span class="version">v0.5.18-dev 1163-96fd73b</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -8015,6 +8015,7 @@ const banner = meta.load('banner.txt')
 print(banner)
 </code></pre>
 <p>The path is relative to the directory of the main source, even in an imported module, and the file must be under that directory. An absolute path, a <code>..</code> that climbs out of the directory or a symbolic link that points out of it is the compile error '<code>meta.load</code> reads files under the directory of the main source. <code>/etc/hosts</code> leaves it. Copy the file next to the script, or pass its contents to the script.'</p>
+<p><code>meta.log(x)</code> prints <code>x</code> to stderr while the code compiles. It runs only at compile time: in a function body, write it as a <code>#</code> statement (<code>#meta.log(n)</code>). A plain <code>meta.log(n)</code> there is the compile error '<code>meta.log</code> runs only at compile time. Write <code>#meta.log(...)</code> to run it when the code compiles.' The argument must be known at compile time, so a local of the function cannot be logged this way. The other compile-time functions that take any type (<code>meta.enum_case</code>, <code>meta.enum_values</code>) are the same, with a hint to compute the value in <code>#{...}</code>.</p>
 <p>A file that cannot be read is the compile error '<code>meta.load</code> cannot read <code>x.txt</code>: FileNotFound.' (a directory: '... <code>sub</code>: IsDir.'). A source that has no directory (an eval with the uri <code>main</code>, stdin) cannot load files. A host that sets <code>deny_ffi</code> keeps a script from using <code>meta.load</code> (see <a href="#denying-c-ffi" title="">Denying C FFI</a>).</p>
 <h2 id="reflection"><a class="anchor" href="#reflection" aria-hidden="true" tabindex="-1">#</a>Reflection</h2>
 <p><code>type.info</code> returns compile-time type info. See <a href="api.html#meta" title=""><code>TypeInfo</code> docs</a>:</p>

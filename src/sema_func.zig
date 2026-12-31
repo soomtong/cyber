@@ -1455,19 +1455,30 @@ const OnceArgForm = enum { plain, calls, target };
 /// the type of the parameter (`{g()}`, a lambda, `as g()`, `none`) is `.target` and is matched per candidate as before.
 /// A number literal is `.plain`: beside a call it takes the type of the call.
 fn onceArgForm(node: *ast.Node) OnceArgForm {
+    return onceArgForm2(node, false);
+}
+
+/// `onceArgForm` of a part. `in_bin` is set below a binary expression.
+fn onceArgForm2(node: *ast.Node, in_bin: bool) OnceArgForm {
     return switch (node.type()) {
         .callExpr => .calls,
         // A number literal beside a call takes the type of the call (`g() + 1`). Alone it has no call.
         .decLit, .hexLit, .octLit, .binLit, .floatLit,
         .ident, .trueLit, .falseLit, .raw_string_lit, .raw_string_multi_lit, .sq_string_lit, .sq_string_multi_lit,
         .string_lit, .string_multi_lit => .plain,
-        .group => onceArgForm(node.cast(.group).child),
-        .unary_expr => onceArgForm(node.cast(.unary_expr).child),
+        .group => onceArgForm2(node.cast(.group).child, in_bin),
+        .unary_expr => b: {
+            // The parameter type widens the operand of `~`, and of `-` below a binary expression
+            // (`-g32() * 1000000000` for an `int`), so its value depends on the parameter.
+            const unary = node.cast(.unary_expr);
+            if (unary.op == .bitwiseNot or (unary.op == .minus and in_bin)) break :b .target;
+            break :b onceArgForm2(unary.child, in_bin);
+        },
         // `as x` converts to the type of the parameter.
         .as_expr => if (node.cast(.as_expr).target == null) .target else onceArgForm(node.cast(.as_expr).expr),
         .accessExpr => onceArgForm(node.cast(.accessExpr).left),
         .unwrap => onceArgForm(node.cast(.unwrap).opt),
-        .binExpr => joinOnceArgForms(&.{ node.cast(.binExpr).left, node.cast(.binExpr).right }),
+        .binExpr => joinOnceArgForms2(&.{ node.cast(.binExpr).left, node.cast(.binExpr).right }, true),
         .index_expr => b: {
             const index = node.cast(.index_expr);
             const left = onceArgForm(index.left);
@@ -1502,8 +1513,12 @@ fn initLitForm(lit: *ast.InitLit) OnceArgForm {
 }
 
 fn joinOnceArgForms(nodes: []const *ast.Node) OnceArgForm {
+    return joinOnceArgForms2(nodes, false);
+}
+
+fn joinOnceArgForms2(nodes: []const *ast.Node, in_bin: bool) OnceArgForm {
     var calls = false;
-    for (nodes) |n| switch (onceArgForm(n)) {
+    for (nodes) |n| switch (onceArgForm2(n, in_bin)) {
         .target => return .target,
         .calls => calls = true,
         .plain => {},
@@ -1742,14 +1757,16 @@ fn isProbeSafeCond(node: *ast.Node) bool {
 fn checkAmbiguousCall(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Argument, end_args: []const *ast.Node,
     nargs: usize, node: *ast.Node) !void {
     var num_calls: usize = 0;
+    // An argument with a call in it whose type does not come from the parameter (`k(g())`, `k((g()))`, `k(g() + 1)`) is
+    // checked by its type, like at compile time (`isCtOnceArg`, N-310).
     for (pre_args) |arg| {
         if (arg.type != .standard or isProbeSafeArg(arg.node)) continue;
-        if (arg.node.type() != .callExpr) return;
+        if (!isCtOnceArg(arg.node)) return;
         num_calls += 1;
     }
     for (end_args) |arg| {
         if (isProbeSafeArg(arg)) continue;
-        if (arg.type() != .callExpr) return;
+        if (!isCtOnceArg(arg)) return;
         num_calls += 1;
     }
     // A template overload can be the one that the call picks, in declaration order like the others. Matching it

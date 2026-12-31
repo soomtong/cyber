@@ -226,6 +226,9 @@
 
 ## 수정
 
+- 괄호 친 호출이나 호출을 품은 식 인자(`k((b3()))`, `k(b3() + 1)`)도 맨 호출 인자(`k(b3())`)처럼 타입으로 모호성을
+  검사한다(N-310, 깨지는 변경). 전에는 `fn k(a int)` · `fn k(a ?byte)`에서 선언 순서로 첫 후보를 골랐다. 컴파일 시간 호출은
+  N-275부터 이미 그랬다.
 - 함수 본문의 `meta.log(x)`가 코드 생성기 내부 오류('Internal error: the code generator does not cover `call of a function` ...')로
   끝나던 것을 분명한 컴파일 오류로 바꿨다(N-315): '`meta.log` runs only at compile time. Write `#meta.log(...)` to run it when
   the code compiles.' 값을 돌려주는 `meta.enum_case` · `meta.enum_values`도 같고(전에는 내부 오류, 'Expected a compile-time value.',

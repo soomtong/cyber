@@ -337,6 +337,8 @@ fn test_functions(run: *Runner) void {
     run.case("functions/call_overload_literal.cy");
     run.case("functions/call_overload_template_literal.cy");
     run.case("functions/call_overload_ambiguous_error.cy");
+    run.case("functions/call_overload_wrapped_call_ambiguous_error.cy");
+    run.case("functions/call_overload_widened_operand.cy");
     run.case("functions/call_overload_call_arg.cy");
     run.case("functions/call_overload_nested_deep.cy");
     run.case("functions/call_overload_literal_mismatch_error.cy");

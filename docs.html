@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1083-8618369</span>
+    <span class="version">v0.5.18-dev 1093-83bc44b</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -6819,7 +6819,7 @@ fn fib(n int) -&gt; int:
 <pre><code class="language-cy">inc := fn(n int) -&gt; int =&gt; n + 1
 print(spawn inc(3).await())    --&gt; 4
 </code></pre>
-<p>It cannot capture variables, because a closure is not <code>Sendable</code>. A lambda that uses a local of the spawning function is the compile error 'A closure cannot be the entry of <code>spawn</code>, because what it captures stays with this thread. Pass the values as arguments of a function instead.'</p>
+<p>It cannot capture variables. A lambda that uses a local of the spawning function is the compile error 'A closure cannot be the entry of <code>spawn</code>, because what it captures stays with this thread. Pass the values as arguments of a function instead.'. A closure can be an argument: <code>spawn call(f, 3)</code> with <code>fn call(f Func[fn(int) -&gt; int], n int) -&gt; int</code>.</p>
 <p>An overloaded function is chosen by the number of arguments. With <code>fn get(url str)</code> and <code>fn get(url str, opts Options)</code>, <code>spawn http.get(url)</code> runs the first. The types of the arguments do not decide, because the arguments are sent after the function is chosen. Two overloads that take the same number of arguments are therefore the compile error '<code>spawn show(..)</code> cannot choose between the overloads of <code>show</code> that take 1 argument. ...' Spawn a function of your own that calls the overload you need.</p>
 <p>A method is named through its type, with the receiver as the first argument: <code>spawn Job.run(job)</code>. <code>spawn job.run()</code> is a compile error. An entry function that takes a borrow (<code>&amp;T</code>) is a compile error too, because the arguments are sent to the new thread.</p>
 <p><code>spawn</code> returns a <code>Future[T]</code>, where <code>T</code> is the return type of the entry function. The <code>Future</code> contains the asynchronous result of the new thread. If the runtime could not dispatch the thread, a panic is raised.</p>
@@ -6855,8 +6855,10 @@ print(spawn total(names).await())    --&gt; 3
 <li>A struct without references is sent as its bytes.</li>
 <li>A struct whose fields can all be sent, when it is not declared <code>NoCopy</code> and has no <code>@deinit</code>. Each field is sent. A struct that is <code>NoCopy</code> only through a field, such as one with a <code>Map</code> field, is sent this way too.</li>
 <li><code>Map[K, V]</code> if <code>K</code> and <code>V</code> can be sent. The keys and the values are copied. A <code>Map</code> is <code>NoCopy</code>, so an argument moves into the call (<code>spawn total(move counts)</code>).</li>
+<li><code>Array[T]</code> and <code>Heap[T]</code> if <code>T</code> can be sent. The elements are copied, and a heap keeps its order. Both are <code>NoCopy</code> and move into the call like a <code>Map</code>.</li>
 <li>A struct that declares a <code>@send</code> method. The thread gets what <code>@send</code> returned. A <code>NoCopy</code> struct is moved into the call with <code>move</code> (<code>spawn serve(move server)</code>), and the original is destroyed when it has been sent.</li>
 <li><code>?T</code> and <code>!T</code> if <code>T</code> can be sent.</li>
+<li>A box <code>^T</code> if <code>T</code> can be sent. The thread gets a new object, a copy in its own heap: the two threads do not share the object, and a change on one thread is not seen on the other. Within one <code>spawn</code>, all its arguments together, or within one result, a box that is reached twice gets the same copy, so references that shared one object still share one object there (see below).</li>
 </ul>
 <p>A list of records goes to a thread and comes back without more code:</p>
 <pre><code class="language-cy">type Found:
@@ -6884,7 +6886,32 @@ done.await()!
 </code></pre>
 <p>The thread gets a new handle to the same open file at the same position, and closes that handle when it is done or panics. The thread that sent the file cannot use it afterwards. A panic of the sending thread leaves the file open for the other thread.</p>
 <p><code>s.spawn(func, {args})</code> of a <code>scope</code> block takes and returns the same values. A <code>NoCopy</code> value is moved into the tuple: <code>s.spawn(serve, {move conn})</code>.</p>
-<p>Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: <code>Node</code>. ...' for a struct with a box <code>^Node</code> field. The arguments and the result follow the same rules. A type that holds itself through a slice (<code>Tree{kids []Tree}</code>) can be sent. A box <code>^T</code> cannot be sent yet.</p>
+<p>Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: <code>Node</code>. ...' for a struct with a <code>^void</code> field. The arguments and the result follow the same rules. A type that holds itself through a slice, an <code>Array</code>, a <code>Map</code> or an option (<code>Tree{kids []Tree}</code>) can be sent, and so can types that hold each other in a ring of any length, as the nodes of a syntax tree do (<code>Expr</code>, <code>Stmt</code>, <code>Block</code>, ...). Each type is checked once, so types that all hold each other check quickly too. A nesting of more than about 19 distinct records (about 30 in a release build) is the compile error 'The calls at compile time are nested too deeply. ...'. A list or a map of values that cannot be sent is refused at <code>spawn</code> too, such as 'Expected sendable: <code>Array[Func[fn() -&gt; int]]</code>. ...'.</p>
+<p>A trait object <code>^Dyn[T]</code> is sent as a new object of the type behind it, so <code>Array[^Dyn[Handler]]</code> can be handed to a worker. One object that the arguments reach both as <code>^S</code> and as <code>^Dyn[T]</code> arrives as one object. That type is known only at runtime: one that cannot be sent panics at <code>spawn</code> with 'Expected sendable: <code>S</code>. A trait object <code>^Dyn[...]</code> or a closure holds it, so <code>spawn</code> finds out only at runtime that it cannot send it.'.</p>
+<p>A closure <code>Func[...]</code> is sent as a new function object that runs the same code, with copies of what it captured. A <code>^T</code> that the closure shares with the sending thread is a new box on the other thread, as any box is: a change on one thread is not seen on the other. What a closure captured is known only at runtime: a captured value that cannot be sent panics at <code>spawn</code> with 'Expected sendable: <code>T</code>. A trait object <code>^Dyn[...]</code> or a closure holds it, so <code>spawn</code> finds out only at runtime that it cannot send it.'. A function that can hold a borrow (<code>OpaqueFunc</code>) cannot be sent.</p>
+<p>These cannot be sent:</p>
+<ul>
+<li>A box of a type whose size differs from value to value (one that declares <code>@size</code>), <code>^void</code>, and a box of a function value (<code>^Func[...]</code>). A closure that captured one panics at <code>spawn</code>.</li>
+<li>A <code>RefChild</code>, whose pointer points into the object of its box.</li>
+</ul>
+<p>Boxes keep their sharing within one transfer. A ring of boxes is copied as a ring, and the copy ends, although a ring is a bug that the <a href="#cycle-detection" title="">cycle check</a> reports when the thread that holds it ends:</p>
+<pre><code class="language-cy">type Node:
+    v    int
+    next ?^Node
+
+type Pair:
+    a ^Node
+    b ^Node
+
+fn same(p Pair) -&gt; bool:
+    p.a.v = 9
+    return p.b.v == 9           -- `a` and `b` are one object on this thread too
+
+n := ^Node{v: 1, next: none}
+print(spawn same(Pair{a: n, b: n}).await())    --&gt; true
+print(n.v)                                     --&gt; 1
+</code></pre>
+<p>A long list of boxes is sent by a recursion as deep as the list: a list of about 20000 nodes is fine, and a much longer one can run out of stack ('Stack overflow.'). Keep a long sequence in a slice or an <code>Array</code>.</p>
 <p>A choice is sent case by case under the rules of a struct: each case payload must be sendable, and a choice with <code>@deinit</code> or <code>NoCopy</code> needs its own <code>@send</code>. Such a <code>@send</code> borrows the payload (<code>case .name |&amp;s| =&gt; Kind.name(s.@send(dst))</code>): a copy of a received result would retain a string in the heap of the other thread. A result type such as <code>Check</code> below carries a string out of the thread:</p>
 <pre><code class="language-cy">type Check enum:
     case up str
@@ -6909,7 +6936,7 @@ fn sum(p Point) -&gt; int:
 
 print(spawn sum(Point{x: 1, y: 2}).await())    --&gt; 3
 </code></pre>
-<p>The method can send its fields with their own <code>@send</code> (<code>self.name.@send(dst)</code>). It cannot <code>suspend</code> or <code>await</code> in a <a href="#fibers" title="">fiber</a>, which is a panic. When a fiber receives the value as the result of a thread, another fiber could then take the same result. When <code>spawn</code> sends an argument, the new thread has not started, and a fiber that stopped there would keep it.</p>
+<p>The method can send its fields with their own <code>@send</code> (<code>self.name.@send(dst)</code>), or with <code>dst.send(&amp;self.field)</code>, which sends any value that <code>spawn</code> can send. A box field is sent this way: <code>self.next.@send(dst)</code> would call the <code>@send</code> of the object's type instead. Boxes that <code>dst.send</code> sends within one <code>spawn</code> keep their sharing too. A copy that the method drops again is freed in the heap of <code>dst</code>, so <code>_ = dst.send(&amp;self.a)</code> is safe, only wasted work. Keep the copy only in the value that the method returns, because the thread that runs the method does not own it. When an argument's <code>@send</code> of the program kept a copy elsewhere (in a global, or in the payload of the original box), <code>spawn</code> panics with 'A <code>@send</code> kept a copy that it made for the new thread outside of the value that it returns.'. When the returned value holds a value of the sending thread (<code>W{s: self.s + '!'}</code>, the original box itself, or a copy that the method changed with <code>c += x</code>), it panics with 'A <code>@send</code> put a value of this thread into the value that it returns. Send each part with <code>dst.send</code>.'. The new thread does not start then. The check runs only for a <code>spawn</code> whose arguments reach a <code>@send</code> of the program, so other spawns cost nothing. Calling <code>dst.send</code> with a thread kept from an earlier <code>@send</code> is the panic '<code>Thread.send</code> is called outside of a <code>@send</code> that <code>spawn</code> runs.'. It cannot <code>suspend</code> or <code>await</code> in a <a href="#fibers" title="">fiber</a>, which is a panic. When a fiber receives the value as the result of a thread, another fiber could then take the same result. When <code>spawn</code> sends an argument, the new thread has not started, and a fiber that stopped there would keep it.</p>
 <p>A resource that the method makes is counted to the thread that runs the method, which is the sending thread. A panic of that thread releases the resource, even though the other thread holds it. So a file or a socket of <code>net</code> that the method opens goes on with its own <code>@send</code> (<code>f.@send(dst)</code>), which counts it to <code>dst</code>. An <code>os.trap</code> has no such method. When a value makes a trap as it is sent, send it from a thread that does not panic afterwards.</p>
 <p>When a panic or a stop comes before the new thread starts, such as a panic of the <code>@send</code> of a later argument or the end of the program while a thread is in a <code>@send</code>, the values that were already sent are released with the new thread: a file or a socket that they hold is closed.</p>
 <p>These types are not <code>Sendable</code> yet: <em>Planned Feature</em></p>
@@ -7713,7 +7740,6 @@ print(gen.status())    --&gt; GeneratorStatus.done
 <p>A generator that is destructed before it is done is ended the same way.</p>
 <p>A generator cannot be reset to its entry point. Call the function again for a new generator.</p>
 <h2 id="planned-concurrency-features"><a class="anchor" href="#planned-concurrency-features" aria-hidden="true" tabindex="-1">#</a>Planned concurrency features</h2>
-<p>More <code>Sendable</code> types are planned (see <a href="#sendable-values" title=""><code>Sendable</code> values</a>).</p>
 <p>These are not planned. Use the way that is given:</p>
 <ul>
 <li>Future chains (<code>then_spawn</code>). A fiber that awaits the future and continues does the same on one thread.</li>

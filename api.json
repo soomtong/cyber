@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.18-dev 1083-8618369",
+  "version": "v0.5.18-dev 1093-83bc44b",
   "types": [
     {"module": "core", "name": "void", "syntax": "void", "kind": "builtin",
       "methods": [],
@@ -985,7 +985,9 @@
       "funcs": [],
       "aliases": {}},
     {"module": "core", "name": "Thread", "syntax": "Thread", "kind": "builtin", "doc": "Handle to a thread. Should only be used internally and in `@send` implementations.",
-      "methods": [],
+      "methods": [
+        {"name": "send", "recv": "Thread", "sig": "send(src &%T) -> T", "doc": "Copies `src` to the heap of this thread, as `spawn` does, for a `@send` method: `dst.send(&self.next)` sends a box field. Within one `spawn`, a box that was sent before gets the copy that it got the first time. A value that cannot be sent is a compile error. The copy belongs to the heap of `dst`: if the method drops it, it is freed there. Do not keep it outside of the returned value or change it. Calling it outside of the `@send` that `spawn` runs for `dst` is a panic."}
+      ],
       "funcs": [],
       "aliases": {}},
     {"module": "core", "name": "Duration", "syntax": "Duration", "kind": "struct", "doc": "A length of time with nanosecond resolution, negative or positive. A day is 86400 seconds. `time.Duration` is this type, and `time.seconds(n)`, `time.millis(n)` and the other functions of `time` make one.",
@@ -2836,7 +2838,6 @@
     {"module": "core", "name": "new_slice_buffer", "sig": "new_slice_buffer(T type, cap int) -> ^RawBuffer[byte]", "doc": "Creates a `Slice` buffer with room for `cap` elements and a count of 0. The buffer holds the number of initialized elements in its first 8 bytes, then the elements. Slices that share a buffer can have different lengths, so `Slice.@deinit` destructs as many elements as this count says, not as many as its own length. Ops that resize keep the count equal to the result's length. A `Slice` that owns its buffer (`owns_buffer`) is never a sub-slice, so its count is at `(as[Ptr[int]] ptr)[-1]`. The resize ops read it there because they are a hot path, and this way needs no call. Only managed element types read the count, so the resize ops skip it for the others."},
     {"module": "core", "name": "slice_buffer_count", "sig": "slice_buffer_count(buf Ptr[RawBuffer[byte]]) -> Ptr[int]"},
     {"module": "core", "name": "slice_buffer_elems", "sig": "slice_buffer_elems(T type, buf Ptr[RawBuffer[byte]]) -> Ptr[T]"},
-    {"module": "core", "name": "Slice_elem", "sig": "Slice_elem(T type) -> type"},
     {"module": "core", "name": "AutoHash", "sig": "AutoHash(key K) -> int", "tparams": "[K Any]"},
     {"module": "core", "name": "AutoEq", "sig": "AutoEq(a K, b K) -> bool", "tparams": "[K Any]"},
     {"module": "core", "name": "splitmix64_hash", "sig": "splitmix64_hash(x_ int) -> int"},

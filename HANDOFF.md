@@ -70,6 +70,9 @@ Homebrew `soomtong/tap/cyber`). 기록은
     모호성 검사, 깨지는 변경)
 - 다음 순서(사용자 지시, 2026-12-31): 문서를 정리한 뒤 남은 버그를 심각도 순으로 고친다. 사용자에게 따로 묻지 말고
   서브에이전트와 상의해 최선으로 정한다(사용자는 기록을 본다). 조용한 오답 N-304부터 시작했다.
+  버그 수정 커밋이 생길 때마다 origin에 push한다(사용자 지시, 2026-12-31). 그 전에 origin을 받아 rebase한다.
+  다음 순서(서브에이전트 조사): N-81(`void` 인자, `sema_move.seqPushEntry`) → N-80(전역 `str` `+`의 왼쪽) → N-275.
+  N-223 · N-136은 빌림 표시를 넓혀야 해 설계가 먼저, N-277 · N-273은 설계가 필요하고 영향이 작다.
 - 앞의 순서(사용자 지시, 2026-12-30): 배열 모듈 `numeric`이 0.5.18로 나갔다. origin을 받아 버그 수정을 이어 간다.
   새 번호는 N-310부터다(wasm32의 4 GiB 넘는 리스트는 번호가 겹쳐 N-284로 옮겼다).
 - 네트워크(HTTP/1.1 서버, CoAP, CBOR)는 다른 기기의 세션이 했다. 8단계 게이트웨이 예제(`examples/sensor_gateway.cy`)까지
@@ -190,6 +193,10 @@ Homebrew `soomtong/tap/cyber`). 기록은
 
 ## 사용자 결정 대기
 
+- [ ] std 보강(Node · Bun에서 가져올 API, 2026-12-31 사용자: "계획 문서만 작성해 다른 세션에서 진행할게"): 계획
+  `docs/specs/2026-12-31-std-node-bun-plan.md`. 1단계(작은 것 10개)와 2단계(중간 9개)를 항목마다 커밋하며 진행한다.
+  순서 · `.env` 자동 읽기 · `crypto` 모듈 · 테스트 러너 꼴 · std와 패키지 경계 등은 계획 7절의 사용자 결정을 기다린다.
+  근거는 `project_std_gap_js_numpy.md` 끝 두 절.
 - [ ] 네트워크(HTTP/1.1 서버 두 모델, CoAP 클라이언트 · 서버, CBOR): 계획 `docs/specs/2026-12-28-networking-plan.md`.
   0단계는 2026-12-29에 끝났다(소켓 cleanup N-257, `Datagram.host`의 zone, `Future.outcome()`, fiber로 `NoCopy` 옮기기).
   1단계 `http_server.serve`도 끝났다(`docs/decisions/project_http_server.md`). 2단계 `serve_parallel`도 끝났다. 3단계 `net` UDP(멀티캐스트)도 끝났다. Windows PC에서도 전체 테스트가 통과했다(2026-12-29). 4단계 `cbor`도 끝났다(`docs/decisions/project_cbor.md`). 5단계 `coap`의 코덱과 클라이언트도 끝났다(`docs/decisions/project_coap.md`). 6단계 `coap.serve`도 끝났다. 7단계(Observe, Block1)도 끝났다. 8단계 게이트웨이 예제 `examples/sensor_gateway.cy`도 끝나 네트워크 계획을 모두 마쳤다.

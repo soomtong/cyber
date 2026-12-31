@@ -195,6 +195,10 @@
   - 2026-12-23부터 zig 0.17.1과 clone(`~/Repository/cyber`)이 있어
     `zig build test -Dtarget=x86_64-windows-gnu -Dcpu=baseline`을 직접 돌린다(Debug 약 6분). 두 모드를 동시에 돌리면
     `fiber_sleep.cy`가 부하로 실패할 수 있다.
+  - Windows에서 실제 Redis를 시험할 때는 Mac의 brew Redis를 역방향 터널로 잇는다:
+    `ssh -f -N -o ExitOnForwardFailure=yes -i ~/.ssh/id_ed25519_godot -R 16390:127.0.0.1:6379 es@192.168.219.111` 뒤
+    Windows에서 `redis://127.0.0.1:16390/15`. brew Redis는 사용자의 것이니 DB 15만 쓰고, `FLUSHALL` · `ACL SETUSER` ·
+    `CLIENT KILL TYPE`은 쓰지 않는다(끊김은 제 연결의 `CLIENT KILL ID n`으로). 끝나면 터널의 ssh를 내린다.
   - 교차 빌드로 할 때는 scratchpad의 `wintest.sh`가 교차 빌드, 전송, 파일별 `timeout 120` 실행을 한다(zsh에서는 파일
     목록을 `${=T}`로). scratchpad가 지워졌으면 다시 만든다.
     `zig build cli -Dtarget=x86_64-windows-gnu -Dcpu=baseline -Doptimize=ReleaseSafe -p <dir>`로 빌드하고, `bin`과

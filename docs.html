@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1142-9666eee</span>
+    <span class="version">v0.5.18-dev 1145-2e3a520</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -9783,7 +9783,8 @@ fn main() -&gt; !void:
 <li>A <code>Pool</code> is a handle: the copy in the closure shares the connections. <code>redis.pool</code> connects once at the start, so that a wrong address or password shows there.</li>
 <li><code>size</code> (10) is the most connections at a time. When all are lent, <code>get</code> waits in its fiber for one to come back, up to <code>wait</code> (5 seconds), and then fails with <code>error.Exhausted</code>. The fibers that wait get one in the order they came, as soon as one comes back. Outside of a fiber nothing could give one back, so <code>get</code> fails at once. A fiber that holds all connections and asks for one more waits for itself.</li>
 <li>A connection goes back only when nothing that a command started is left on the server: one after <code>SELECT</code>, <code>AUTH</code>, <code>CLIENT SETNAME</code> (also inside a <code>transaction</code>), an open <code>MULTI</code> or <code>WATCH</code>, or a subscription is closed instead, as is one that broke or was closed, and one whose reply was not read because its fiber was cancelled. So the next request never gets the database or the user of another one, or the reply of another command.</li>
-<li>An idle connection older than <code>idle_timeout</code> (5 minutes) is closed instead of lent. <code>pool.stats()</code> tells how many are open and idle, for a health check. <code>pool.close()</code> closes them.</li>
+<li>An idle connection older than <code>idle_timeout</code> (5 minutes), or one older than <code>max_lifetime</code> (none by default), is closed instead of lent. <code>pool.stats()</code> tells how many are open and idle, for a health check. <code>pool.close()</code> closes them.</li>
+<li>The three pools of <code>redis</code>, <code>postgres</code> and <code>mysql</code> are made with the <code>pool</code> module, which a module that lends connections of its own can use too: it counts the connections, keeps the idle ones and queues the fibers that wait (see <code>docs/std/pool.md</code>).</li>
 <li><code>http_server.serve</code> runs its handlers as fibers on one thread, so they share one pool. A pool that goes to another thread, as with <code>serve_parallel</code> or <code>spawn</code>, is a new and empty pool there: each request thread of <code>serve_parallel</code> connects for itself. A <code>Client</code> cannot be sent at all.</li>
 </ul>
 <h3 id="postgresql"><a class="anchor" href="#postgresql" aria-hidden="true" tabindex="-1">#</a>PostgreSQL</h3>

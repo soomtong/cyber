@@ -72,6 +72,9 @@ Supabase 등)는 TLS가 사실상 필수다. `net.Conn`의 읽기는 Cyber 쪽 �
   `TlsUnexpectedMessage`다(TLS는 빈 handshake · alert · CCS 조각을 금하고, 1.3 암호 레코드는 태그가 있어 비지 않는다).
   postgres `cancel`은 연결이 TLS였으면 같은 검증으로 TLS를 거친다(libpq 17의 `PQcancelCreate`와 같음). 키를 읽은 사람은
   그 연결의 문장을 취소할 수 있어서다. 끝 0 바이트 없는 ParameterStatus가 slice 범위를 넘던 panic도 고쳤다.
+  Fable 리뷰: `prefer` 연결의 cancel은 루트를 넘기지 않는다(`require` + 루트면 검증하므로 연결보다 엄격해졌다).
+  `cancel(key, timeout)`의 기한은 연결 전부터 잰다. 키를 보낸 뒤 서버가 닫을 때까지 읽는다(libpq와 같음, TLS 1.3 티켓을
+  안 읽고 닫으면 RST로 키가 버려질 수 있다). TLS cancel의 자동 시험은 TLS 가짜 서버가 없어 실제 서버로만 확인했다.
 - alert 종류(`TlsAlert(handshake_failure)`), close_notify(`Session.close`), 시스템 루트 로드 실패 시 다음 세션이 다시 시도,
   만료 · 미지원 인증서만 있는 PEM은 `error.Unsupported`, `new`의 OOM 누수.
 - postgres: `close`가 Terminate를 평문으로 써서 서버가 `wrong version number`를 남겼다. 이제 TLS로 보내고 close_notify를

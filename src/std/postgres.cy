@@ -382,9 +382,10 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
     c.host = cfg.host
     c.port = cfg.port
     if c.tls != none:
-        -- The server took TLS, so the cancel asks for it too: `prefer` becomes `require`.
+        -- The server took TLS, so the cancel asks for it too: `prefer` becomes `require`, which checks nothing
+        -- without roots, as `prefer` did.
         c.cancel_ssl = if (cfg.ssl == .prefer) .require else cfg.ssl
-        c.cancel_root = cfg.ssl_root_cert
+        c.cancel_root = if (cfg.ssl == .prefer) none else cfg.ssl_root_cert
     c.sock.set_timeout(cfg.read_timeout)!
     return Conn{w: ^(move c)}
 
@@ -567,14 +568,15 @@ type CancelKey:
 fn cancel(key CancelKey) -> Error!void:
     cancel(key, none)!
 
---| `cancel` that waits at most `timeout` for the new connection.
+--| `cancel` that waits at most `timeout` in all: for the new connection, its TLS and the end from the server.
 fn cancel(key CancelKey, timeout ?time.Duration) -> Error!void:
+    var deadline ?time.Duration = none
+    if timeout |t|:
+        deadline = time.monotonic() + t
     sock := if (key.host.starts_with('/')) net.connect_unix('%{key.host}/.s.PGSQL.%{key.port}', {timeout: timeout})!
         else net.connect(key.host, key.port, {timeout: timeout})!
     sock.set_timeout(timeout)!
-    c := Wire{sock: move sock, buf: []byte(1024, 0), params: {}}
-    if timeout |t|:
-        c.deadline = time.monotonic() + t
+    c := Wire{sock: move sock, buf: []byte(1024, 0), params: {}, deadline: deadline}
     -- The key goes as the connection went: over TLS, checked the same way, when the connection had TLS. Anyone who
     -- reads the key could cancel its statements.
     if key.ssl != .disable:
@@ -592,6 +594,11 @@ fn cancel(key CancelKey, timeout ?time.Duration) -> Error!void:
         end := session.*.close() !else []byte{}
         if end.len() > 0:
             _ = c.sock.write(end)
+    -- As libpq, it waits for the server to close, so that the cancel cannot hit a later statement. Closing with bytes
+    -- unread, such as a session ticket of TLS 1.3, would also cut the connection before the server read the key.
+    raw := []byte(1024, 0)
+    while:
+        _ = read_sock(&c.sock, c.deadline, raw) !else break
     c.sock.close()
 
 -fn (&&Wire) query(%T type, sql str) -> Error![]T:

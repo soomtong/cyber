@@ -325,7 +325,7 @@ fn handshake(t: *cy.Thread) anyerror!C.Ret {
             tls_like = false;
             break;
         }
-        // An empty record moves the handshake no further, and the client skips it.
+        // An empty record moves the handshake no further (the client would skip it), and TLS forbids it there.
         if (len == 0) return fail(t, s, ret, error.TlsUnexpectedMessage);
         if (s.whole + 5 + len > s.src.items.len) break;
         s.whole += 5 + len;

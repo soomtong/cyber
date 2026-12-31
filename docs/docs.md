@@ -8780,6 +8780,8 @@ print(banner)
 ```
 The path is relative to the directory of the main source, even in an imported module, and the file must be under that directory. An absolute path, a `..` that climbs out of the directory or a symbolic link that points out of it is the compile error '`meta.load` reads files under the directory of the main source. `/etc/hosts` leaves it. Copy the file next to the script, or pass its contents to the script.'
 
+`meta.log(x)` prints `x` to stderr while the code compiles. It runs only at compile time: in a function body, write it as a `#` statement (`#meta.log(n)`). A plain `meta.log(n)` there is the compile error '`meta.log` runs only at compile time. Write `#meta.log(...)` to run it when the code compiles.' The argument must be known at compile time, so a local of the function cannot be logged this way. The other compile-time functions that take any type (`meta.enum_case`, `meta.enum_values`) are the same, with a hint to compute the value in `#{...}`.
+
 A file that cannot be read is the compile error '`meta.load` cannot read `x.txt`: FileNotFound.' (a directory: '... `sub`: IsDir.'). A source that has no directory (an eval with the uri `main`, stdin) cannot load files. A host that sets `deny_ffi` keeps a script from using `meta.load` (see [Denying C FFI](#denying-c-ffi)).
 
 ## Reflection.

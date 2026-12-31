@@ -226,6 +226,11 @@
 
 ## 수정
 
+- 함수 본문의 `meta.log(x)`가 코드 생성기 내부 오류('Internal error: the code generator does not cover `call of a function` ...')로
+  끝나던 것을 분명한 컴파일 오류로 바꿨다(N-315): '`meta.log` runs only at compile time. Write `#meta.log(...)` to run it when
+  the code compiles.' 값을 돌려주는 `meta.enum_case` · `meta.enum_values`도 같고(전에는 내부 오류, 'Expected a compile-time value.',
+  컴파일러 segfault), 힌트는 `#{meta.enum_case(...)}` 꼴이다.
+- 컴파일 시간 함수 안의 `meta.choice_tag`가 payload가 struct인 choice를 새던 것을 고쳤다(N-314).
 - 컴파일 시간 호출에서 추론하는 템플릿 후보가 struct 인자를 받은 뒤 다음 인자에서 맞지 않으면 그 struct가 새던 것을
   고쳤다(N-311). `fn v(a %T, b int)` · `fn v(a %T, b str)`에 `const A = v(mks(), ab())`가 Debug에서 'leaked ...'를 찍었다.
   값 수신자 템플릿 메서드(`fn (Box) get(a %T, b int)`)를 컴파일 시간에 부르면 'Double free.'로 죽던 것도 함께 고쳤다.

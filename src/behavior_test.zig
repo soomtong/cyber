@@ -1755,6 +1755,7 @@ fn test_meta(run: *Runner) void {
     run.case("meta/ct_overload_call_arg_ambiguous_error.cy");
     run.case("meta/ct_overload_call_arg_wide_ambiguous_error.cy");
     run.case("meta/ct_template_mismatch_args_free.cy");
+    run.case("meta/ct_choice_tag_free.cy");
     run.case("meta/ct_eval_steps_overload_call_arg_error.cy");
     run.case("meta/ct_overload_call_arg_error_once.cy");
     run.case("meta/ct_overload_call_arg_mismatch_error.cy");
@@ -1803,6 +1804,8 @@ fn test_meta(run: *Runner) void {
     run.case("meta/get_set.cy"); 
     run.case("meta/init_record.cy"); 
     run.case("meta/log.cy");
+    run.case("meta/log_runtime_error.cy");
+    run.case("meta/enum_case_runtime_error.cy");
     run.case("meta/init_record_error.cy"); 
     run.case("meta/set_panic.cy"); 
     run.case("meta/type.cy");

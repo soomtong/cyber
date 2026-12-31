@@ -363,6 +363,8 @@ pub fn init_choice(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResult)
 
 pub fn choice_tag_eval(c: *cy.Chunk, ctx: *cy.BuiltinContext) !cy.TypeValue {
     const argv = try cte.eval(c, ctx.args[0]);
+    // The tag is a number: the choice is not kept (N-314).
+    defer c.heap.destructValue(argv);
     if (argv.type.kind() != .choice) {
         const name = try c.sema.allocTypeName(argv.type);
         defer c.alloc.free(name);

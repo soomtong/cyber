@@ -321,6 +321,18 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
     }
 
     const func_instance = try genFunc(c, template, &template_ctx, node);
+    // A function that the host runs only at compile time (`meta.log`) has no code to call at run time (N-315).
+    if (func_instance.type == .host_const_eval) {
+        const callee = if (node.type() == .callExpr) c.nodeString(node.cast(.callExpr).callee) else template.head.name();
+        if (func_instance.sig.ret.id() == bt.Void) {
+            return c.reportErrorFmt("`{}` runs only at compile time. Write `#{}(...)` to run it when the code compiles.", &.{
+                v(callee), v(callee),
+            }, node);
+        }
+        return c.reportErrorFmt("`{}` runs only at compile time. Write `#{{}(...)}` to compute it when the code compiles.", &.{
+            v(callee), v(callee),
+        }, node);
+    }
     try cy.sema_alias.markCallArgs(c, func_instance, func_instance.sig.params(), func_instance.sig.scope_param_idx, args[0..arg_idx], borrows.nodes[0..arg_idx], borrows.seqs[0..arg_idx], &.{});
     const scope_idx = func_instance.sig.scope_param_idx;
     // The result of a `scope` return lives as long as the argument of the `scope` parameter

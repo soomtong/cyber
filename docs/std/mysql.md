@@ -2,7 +2,8 @@
 
 A MySQL client that speaks the wire protocol itself, without libmysqlclient. It works with MySQL 8 and 9 and with
 MariaDB. Use it for the database of a backend or to query one from a script. Rows come back as structs, single columns
-or `Row`s, and arguments go apart from the SQL as a prepared statement.
+or `Row`s, and arguments go apart from the SQL as a prepared statement. A server lends connections to its handlers from a
+`Pool`.
 
 ```cy
 use mysql
@@ -30,6 +31,10 @@ fn main() -> !void:
 | `parse_url(url)` | The `Config` of a URL, to change before `connect`. |
 | `exec(sql)`, `exec(sql, args)` | Runs a statement and returns the rows it changed. Without arguments `sql` may hold several. |
 | `query(T, sql, args)`, `query_one(T, sql, args)` | Rows into structs (by column name), a single column type, or `Row`. |
+| `transaction(f)` | Runs `f` between `START TRANSACTION` and `COMMIT`, rolls back on an error. Inside, a savepoint. |
+| `pool(url, opts)`, `pool.get()` | A `Pool` for the fibers of a thread, and a `Conn` lent until it goes out of scope. |
+| `pool.stats()`, `pool.close()`, `pool.last_error()` | Open and idle connections, closing them, and why the last connect failed. |
+| `cancel_key()`, `cancel(key)` | Logs in again and stops what a connection runs with `KILL QUERY`. |
 | `last_insert_id()`, `in_transaction()` | The `AUTO_INCREMENT` id of the last statement, and whether a transaction is open. |
 | `ping()`, `server_version()`, `connection_id()` | Checks the connection, and what the server told at the login. |
 | `last_error()`, `close()` | The `ServerError` of the last failure, and the connection. |
@@ -56,6 +61,17 @@ with the `mysql` client: TLS when the server has it, without checking its certif
 network you do not control, with `ssl-ca=ca.pem` for the CA of the server; without it the roots of the system are
 trusted. `ssl-ca` alone means `VERIFY_CA`. The certificates that MySQL makes itself name no host, so they pass `VERIFY_CA` with their `ca.pem` and not
 `VERIFY_IDENTITY`.
+
+A statement that the server refused does not end a `transaction`, but a deadlock (1213) rolls all of it back, and a
+statement such as `CREATE TABLE` commits it by itself. A transaction that ended before its `COMMIT` is `error.Server`
+with the number 0, since the work of `f` may not be one whole.
+
+`pool.get()` waits in a fiber for a connection when all `size` are lent, up to `wait`, then `error.Exhausted`. A
+connection in a transaction, broken, or left by a fiber that was cancelled goes back closed. The pool does not reset a
+connection: `SET`, user variables, temporary tables and locks stay for the next fiber that borrows it.
+
+A `CancelKey` holds the login of its connection, the password too, since MySQL cancels from another connection. A
+`SLEEP` that is killed returns 1 instead of failing.
 
 `LOAD DATA LOCAL INFILE` is refused: the client sends no file.
 

@@ -64,7 +64,24 @@
   `FLUSH PRIVILEGES` 뒤 평문 TCP 거부 · TLS 전체 인증 · Unix 소켓 전체 인증, 틀린 비밀번호, `REQUIRE SSL` 사용자, 빈
   비밀번호, 없는 DB(1044), `VERIFY_CA`(자동 생성 `ca.pem`), `VERIFY_IDENTITY` 불일치. CI에는 실제 서버 시험이 없다.
 
+## 5단계: 트랜잭션 · 풀 · 취소 (2026-12-31)
+
+- `transaction(f)`는 `postgres`와 같은 꼴(`&OpaqueFunc`, `TxGuard`, savepoint `cyber_<depth>`)이다. 다른 점: MySQL은
+  실패한 문장이 트랜잭션을 중단시키지 않으므로 PG의 `25P02` 검사가 없다. 대신 서버 상태 플래그
+  `SERVER_STATUS_IN_TRANS`로 `f` 뒤에 트랜잭션이 살아 있는지 본다. deadlock(1213, 서버가 전체를 롤백), 암묵 커밋
+  문장(DDL), `f` 안의 `COMMIT`은 모두 이 플래그를 끈다. 이때 `COMMIT`을 보내지 않고 `error.Server`(번호 0)다. 이미
+  사라진 savepoint로 롤백하지 않는다. savepoint 롤백은 `ROLLBACK TO` 뒤 `RELEASE`를 따로 보낸다(인자 없는 문장도
+  여러 문장으로 묶지 않음).
+- 풀은 `postgres`의 풀 코드를 그대로 쓰고(같은 스레드 fiber, `Turn` · `Slot`, `@send`는 빈 풀), 깨끗함 검사만
+  `status && SERVER_STATUS_IN_TRANS == 0`이다. 두 모듈이 같은 코드를 가진다. 공통 `pool` 모듈로 뺄지는 Redis까지 세
+  모듈의 꼴을 본 뒤 정한다.
+- 취소: MySQL에는 PG의 취소 키가 없다. `cancel(key)`는 같은 `Config`로 새로 로그인해 `KILL QUERY <id>`를 보낸다(JDBC
+  `Statement.cancel`, libmysqlclient `mysql_kill`과 같은 길). 그래서 `CancelKey`는 비밀번호를 담는다(문서에 적음).
+  1094(그 연결이 없음)는 오류가 아니다. `SLEEP`은 죽으면 1을 돌려준다(서버 동작).
+- 확인: `src/test/modules/mysql_tx.cy`(커밋, 실패 롤백, savepoint 롤백, DDL로 끝난 트랜잭션, `exec`로 연 트랜잭션 안의
+  savepoint, 취소 두 번과 1094, 풀 공유 · 트랜잭션 중 반납 · 깨진 연결 · `Exhausted` · fiber 밖, 취소된 fiber의
+  트랜잭션). 실제 서버에서 커밋 · 롤백 · savepoint · DDL, `SLEEP(5)`를 300 ms에 취소, 크기 2 풀을 fiber 4개가 나눠 씀.
+
 ## 다음
 
-- 5단계: 트랜잭션(`transaction(f)`, savepoint), `Pool`, `KILL QUERY`로 취소(`postgres`와 같은 꼴).
 - 큰 결과의 스트리밍, 문장 캐시, `caching_sha2`의 RSA 경로, MariaDB의 `client_ed25519`.

@@ -181,6 +181,8 @@
   자리표시는 `?`다. 인자가 있으면 prepared statement(바이너리 행을 MySQL의 텍스트로 바꿈), 없으면 `COM_QUERY`.
   `caching_sha2_password`(서버 캐시가 없을 때의 전체 인증은 TLS나 Unix 소켓 위에서만)와 `mysql_native_password`,
   `ssl-mode`(`PREFERRED`가 기본) · `ssl-ca`, `last_insert_id()`, `ServerError.number`. `LOAD DATA LOCAL`은 거부한다.
+  `transaction(f)`(savepoint, COMMIT 전에 끝난 트랜잭션은 `error.Server`), `pool`(`get`), `cancel`(`KILL QUERY`).
+  인증서를 확인하지 않은 TLS로는 비밀번호 평문을 보내지 않는다(`allow-unverified-password=true`로 허용).
 - 새 모듈 `tls`: 소켓 없이 바이트로 도는 TLS 1.3 · 1.2 클라이언트 세션(`tls.client(host, opts)`, `handshake` · `encrypt` ·
   `decrypt`). 검증은 `.full` · `.ca` · `.none`, 루트는 시스템 것 또는 PEM(`roots`). `docs/decisions/project_tls.md`. 깨진 인증서는 panic이
   아니라 `error.Certificate`다(Zig의 TLS 클라이언트와 인증서 파서를 `src/std/zig_tls/`에 두고 DER 읽기에 경계 검사를 넣음).

@@ -10967,6 +10967,21 @@ Over the network a connection asks for TLS when the server offers it, as the `my
 
 `Config.ssl_ca` (`ssl-ca`) is the PEM file of the roots to trust; without it the roots of the system are trusted. As with `--ssl-ca` of the `mysql` client, roots without a mode mean `VERIFY_CA`, and with `PREFERRED` or `DISABLED` in the URL they are `error.InvalidUrl`. The certificates that MySQL makes itself at the first start (`ca.pem`, `server-cert.pem` in the data directory) name no host, so they pass `VERIFY_CA` with that `ca.pem` and fail `VERIFY_IDENTITY`. A Unix socket never uses TLS. MySQL asks the client for a certificate of its own; the client has none and sends an empty one, which the server takes unless the user was made with `REQUIRE X509`. A certificate that fails is `error.Certificate`.
 
+#### Transactions, pools and cancels.
+`db.transaction(f)` runs `f` between `START TRANSACTION` and `COMMIT`, and rolls back when `f` returns an error. A `transaction` inside `f`, or inside a transaction that `exec('START TRANSACTION')` opened, is a savepoint:
+```cy
+id := db.transaction(fn(tx &&mysql.Conn) -> !int:
+    _ = tx.exec('INSERT INTO orders(total) VALUES (?)', {.int(30)})!
+    id := tx.last_insert_id()
+    _ = tx.exec('UPDATE stock SET n = n - 1 WHERE item = ?', {.int(7)})!
+    return id)!
+```
+Unlike in PostgreSQL, a statement that the server refused does not abort the transaction: `f` may handle its error and go on. A deadlock (1213) is the exception: the server rolls back all of it. A statement that commits by itself, such as `CREATE TABLE`, also ends it. When the transaction ended before its `COMMIT`, `transaction` is `error.Server` with the number 0 and a message that says so, since the work of `f` may not be one whole. A fiber that is cancelled in `f` leaves the transaction on the server, so the next call on the connection is `error.Closed`.
+
+`mysql.pool(url, opts)` lends connections to the fibers of a thread, as `pg.pool` does: `p.get()` gives a `Conn` that goes back when it goes out of scope, waits up to `PoolOptions.wait` for one, then is `error.Exhausted`. A connection in a transaction, broken or left by a cancelled fiber goes back closed. `SET`, user variables, temporary tables and locks stay on a connection for the next fiber.
+
+`db.cancel_key()` gives a value with which `mysql.cancel(key)` logs in again and sends `KILL QUERY` with the id of the connection. The statement then fails with 1317 (a `SLEEP` returns 1 instead), and the connection goes on. The key holds the login of the connection, the password too. `mysql.cancel(key, timeout)` bounds the new connection and its login.
+
 `LOAD DATA LOCAL INFILE` is refused: the client does not offer local files, and a server that asks for one anyway gets an empty file and answers with an error. A connection that broke (`error.Protocol` or an error of the socket) is `error.Closed` for every call after it. WebAssembly has no sockets: `connect` is `error.Unsupported`.
 
 ### TLS sessions.

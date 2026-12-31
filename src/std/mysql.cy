@@ -70,6 +70,8 @@ type MysqlError error:
     case Type
     --| The connection was closed, or broke in an earlier call.
     case Closed
+    --| `Pool.get` found all connections lent, and none came back in `PoolOptions.wait`.
+    case Exhausted
 
 type Error = os.Error || MysqlError || tls.TlsError
 
@@ -180,6 +182,12 @@ fn (&Row) get(name str) -> ?str:
     -raw     []byte = {}
     -- The TLS handshake began, so a failure of `prefer` may try again without TLS.
     -tls_tried bool = false
+    -- The `transaction` calls that are open. It is a reference so that the guard of a cancelled fiber can mark it.
+    -tx      ^TxState = ^TxState{}
+    -- What `cancel` logs in with: the `Config` of the connection.
+    -cfg     ?Config = none
+    -- When a pool opened it, by the monotonic clock.
+    -born    time.Duration = time.millis(0)
     -- The TLS session checked the certificate of the server.
     -tls_verified bool = false
 
@@ -187,11 +195,13 @@ fn (&Row) get(name str) -> ?str:
 fn (&Wire) @send(dst Thread) -> Wire:
     return Wire{sock: dst.send(&self.sock), buf: {}, broken: true}
 
---| A connection to a MySQL server, from `connect`. One connection runs one statement at a time. `close` tells the
---| server and closes it; one that goes out of scope only closes its socket.
+--| A connection to a MySQL server, from `connect` or lent by a `Pool`. One connection runs one statement at a time.
+--| `close` tells the server and closes it. One from `connect` that goes out of scope only closes its socket; a lent one
+--| goes back to its pool, or is closed when it is not clean.
 type Conn:
     with NoCopy
-    -w ^Wire
+    -w    ^Wire
+    -home ?^PoolState = none
 
 --| Closes the connection, telling the server first.
 fn (&&Conn) close():
@@ -252,6 +262,103 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
     if rows.len() == 0:
         return error.NoRows
     return rows[0]
+
+--| Runs `f` in a transaction: `START TRANSACTION`, then `f`, then `COMMIT`. When `f` returns an error, the
+--| transaction is rolled back and the error is returned. A `transaction` inside `f` is a savepoint, which rolls back
+--| only its own part. A statement that the server refused does not end the transaction, unless it was a deadlock
+--| (1213), after which the server rolled back all of it. A transaction that ended before its `COMMIT`, by a deadlock,
+--| by a statement that commits by itself such as `CREATE TABLE`, or by a `COMMIT` in `f`, is `error.Server` with the
+--| number 0 and a message that says so: the work of `f` may not be one whole.
+--|
+--| ```cy
+--| id := db.transaction(fn(tx &&mysql.Conn) -> !int:
+--|     _ = tx.exec('INSERT INTO orders(total) VALUES (?)', {.int(30)})!
+--|     id := tx.last_insert_id()
+--|     _ = tx.exec('UPDATE stock SET n = n - 1 WHERE item = ?', {.int(7)})!
+--|     return id)!
+--| ```
+fn (&&Conn) transaction(f &OpaqueFunc[fn(&&Conn) -> !%R]) -> !R:
+    self.w.*.check_open()!
+    -- Inside another `transaction`, or a transaction that `exec('START TRANSACTION')` opened, this one is a savepoint.
+    nested := self.w.tx.depth > 0 or self.w.status && StatusInTrans != 0
+    name := 'cyber_%{self.w.tx.depth}'
+    _ = self.w.*.exec(if (nested) 'SAVEPOINT ' + name else 'START TRANSACTION')!
+    self.w.tx.depth += 1
+    guard := TxGuard{st: self.w.tx}
+    res := f(self) !else |err|:
+        guard.done = true
+        self.w.tx.depth -= 1
+        self.w.*.roll_back(nested, name)
+        return err
+    guard.done = true
+    self.w.tx.depth -= 1
+    if self.w.status && StatusInTrans == 0:
+        self.w.last = ServerError{message: 'The transaction ended before its `COMMIT`: the server rolled it back (a deadlock), a statement committed it by itself (such as `CREATE TABLE`), or the function ran `COMMIT` or `ROLLBACK`.'}
+        return error.Server
+    _ = self.w.*.exec(if (nested) 'RELEASE SAVEPOINT ' + name else 'COMMIT')!
+    return res
+
+-type TxState:
+    depth     int = 0
+    abandoned bool = false
+
+-- Marks the transaction of a fiber that was cancelled in the function of `transaction`, which runs no `!else`. The
+-- server still holds the transaction, so the next call gives the connection up.
+-type TxGuard:
+    st   ^TxState
+    done bool = false
+
+fn (&TxGuard) @deinit():
+    if !self.done:
+        self.st.depth -= 1
+        self.st.abandoned = true
+
+-- Rolls back a transaction or a savepoint whose function failed. An error of the rollback itself leaves the error of
+-- the function to the caller; a connection that broke cannot roll back and is given up anyway. A savepoint that a
+-- deadlock took with the whole transaction is gone, so its rollback fails, which changes nothing.
+-fn (&&Wire) roll_back(nested bool, name str):
+    if self.broken or (nested and self.status && StatusInTrans == 0):
+        return
+    last := self.last
+    sql := if (nested) 'ROLLBACK TO SAVEPOINT %{name}' else 'ROLLBACK'
+    _ = self.exec(sql) !else |err|:
+        self.last = last
+        return
+    if nested:
+        _ = self.exec('RELEASE SAVEPOINT %{name}') !else 0
+    self.last = last
+
+--| What `cancel` needs to stop the statement that a connection runs: the id of the connection on the server and how
+--| to log in, since MySQL cancels with `KILL QUERY` on another connection. It holds the password of the connection.
+type CancelKey:
+    -id  int
+    -cfg Config
+
+--| The key that cancels the statements of this connection.
+fn (&Conn) cancel_key() -> CancelKey:
+    return CancelKey{id: self.w.id, cfg: self.w.cfg ?else Config{}}
+
+--| Asks the server to stop the statement that the connection of `key` runs: it logs in again and sends
+--| `KILL QUERY id`. The statement then fails with `error.Server` and the number 1317. A statement that already ended
+--| is not an error, and the cancel can come too late; the connection goes on.
+fn cancel(key CancelKey) -> Error!void:
+    cancel(key, none)!
+
+--| `cancel` that waits at most `timeout` for the new connection and its login.
+fn cancel(key CancelKey, timeout ?time.Duration) -> Error!void:
+    var cfg Config = key.cfg
+    if timeout |t|:
+        cfg.connect_timeout = t
+        cfg.read_timeout = t
+    c := connect(cfg)!
+    _ = c.exec('KILL QUERY %{key.id}') !else |err|:
+        -- 1094: the connection is gone, so it runs nothing.
+        if err == error.Server and (c.last_error().?.number == 1094):
+            c.close()
+            return
+        c.close()
+        return err
+    c.close()
 
 --| Asks the server whether the connection is alive.
 fn (&&Conn) ping() -> Error!void:
@@ -389,6 +496,7 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
         return err
     c.deadline = none
     c.sock.set_timeout(cfg.read_timeout)!
+    c.cfg = login
     return Conn{w: ^(move c)}
 
 -fn (&&Wire) close():
@@ -824,7 +932,7 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
         self.status = int(r.read(r16, .little) !else return self.bad('OK'))
 
 -fn (&&Wire) check_open() -> Error!void:
-    if self.busy:
+    if self.busy or self.tx.abandoned:
         self.broken = true
     if self.broken:
         return error.Closed
@@ -1379,3 +1487,237 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
         if body[i] == 0:
             return str(body[at..i])
     return str(body[at..])
+
+--| How a `Pool` lends its connections.
+type PoolOptions:
+    --| The most connections at a time, lent and idle together.
+    size         int = 10
+    --| How long `get` waits for a connection when all of them are lent, before `error.Exhausted`. `none` waits as long
+    --| as it takes. Only a fiber waits: on a thread without fibers nothing could give one back, so `get` fails at once.
+    wait         ?time.Duration = time.seconds(5)
+    --| An idle connection that waited longer than this is closed instead of lent.
+    idle_timeout time.Duration = time.minutes(5)
+    --| A connection older than this is closed instead of lent, so that the server can be changed under the pool.
+    max_lifetime ?time.Duration = none
+
+--| What a pool holds now, for a health check.
+type PoolStats:
+    --| The connections that are lent or idle.
+    open int
+    idle int
+
+--| Connections to one server for the fibers of a thread, such as the handlers of `http_server.serve`. `get` lends a
+--| `Conn`, which goes back to the pool when it goes out of scope. A `Pool` is a handle: copies of it, as in the
+--| closures of handlers, share the connections.
+--|
+--| A pool that is sent to another thread, as by `spawn` or in a handler of `http_server.serve_parallel`, is a new and
+--| empty pool there with the same options: each thread has its own connections.
+type Pool:
+    -st ^PoolState
+
+-type PoolState:
+    cfg      Config
+    opts     PoolOptions
+    idle     []PoolIdle = {}
+    -- The connections that are lent or idle.
+    open     int = 0
+    closed   bool = false
+    -- Why the last connection that the pool opened failed.
+    last     ?ServerError = none
+    waiters  Waiters = {}
+    -- The fibers that were woken for a connection and did not take it yet. The others leave one for each.
+    promised int = 0
+
+-type PoolIdle:
+    w  ^Wire
+    -- When it came back, by the monotonic clock.
+    at time.Duration
+
+-- The fibers that wait for a connection, in the order they came.
+-type Waiters:
+    list []Waiter = {}
+    next int = 0
+
+-type Waiter:
+    id   int
+    wake FutureResolver[void]
+
+-- A pool that is sent has no waiters (`Pool.@send`).
+fn (&Waiters) @send(dst Thread) -> Waiters:
+    return Waiters{}
+
+-- Gives a lent connection back, or closes it when it is not clean: in a transaction, in the middle of an answer, left
+-- by a fiber that was cancelled, broken, or too old. It writes nothing to the socket, since it may run in a fiber that
+-- is being cancelled; the server sees the end of the socket.
+fn (&Conn) @deinit():
+    st := self.home ?else return
+    w := self.w
+    clean := !w.broken and !w.busy and !w.tx.abandoned and w.tx.depth == 0 and w.status && StatusInTrans == 0 and
+        w.start == w.end and !st.closed and !too_old(st, w)
+    if clean and st.idle.len() < st.opts.size:
+        w.last = none
+        st.idle += PoolIdle{w: w, at: time.monotonic()}
+    else:
+        w.broken = true
+        w.sock.close()
+        st.open -= 1
+    wake(st)
+
+-fn too_old(st ^PoolState, w ^Wire) -> bool:
+    if st.opts.max_lifetime |life|:
+        return time.monotonic() - w.born > life
+    return false
+
+-- The connections that can be lent now: the idle ones and the room for new ones.
+-fn free(st ^PoolState) -> int:
+    -- The idle connections that waited too long are under the newer ones.
+    while st.idle.len() > 0 and time.monotonic() - st.idle[0].at > st.opts.idle_timeout:
+        st.idle[0].w.sock.close()
+        st.idle = st.idle[1..]
+        st.open -= 1
+    return st.idle.len() + st.opts.size - st.open
+
+-- Wakes the fibers that wait, first come first, while there is a connection for each, or all when the pool closed.
+-fn wake(st ^PoolState):
+    while st.waiters.list.len() > 0 and (st.closed or free(st) > st.promised):
+        first := st.waiters.list[0]
+        st.waiters.list = st.waiters.list[1..]
+        st.promised += 1
+        first.wake.complete()
+
+-- The place of a fiber in the queue of a pool. However `get` ends, also when the fiber is cancelled, the fiber leaves
+-- the queue, and a connection that was left for it goes to the next one.
+-type Turn:
+    with NoCopy
+    st      ^PoolState
+    id      int
+    settled bool = false
+
+fn (&Turn) @deinit():
+    if self.settled:
+        return
+    st := self.st
+    list := st.waiters.list
+    for list |i, w|:
+        if w.id == self.id:
+            st.waiters.list = list[0..i] + list[i + 1..]
+            return
+    st.promised -= 1
+    wake(st)
+
+-- A connection that a pool counts while it connects, and stops counting when that fails or is cancelled.
+-type Slot:
+    with NoCopy
+    st   ^PoolState
+    kept bool = false
+
+fn (&Slot) @deinit():
+    if !self.kept:
+        self.st.open -= 1
+        wake(self.st)
+
+--| Returns a pool for the server of `text`, a URL of `parse_url`. It connects once at the start, so that a wrong
+--| address or password shows there, and keeps that connection.
+#[runs_script]
+fn pool(text str) -> Error!Pool:
+    return pool(parse_url(text)!, {})
+
+--| A pool for the URL `text` with `opts`.
+#[runs_script]
+fn pool(text str, opts PoolOptions) -> Error!Pool:
+    return pool(parse_url(text)!, opts)
+
+--| A pool that connects with `cfg`.
+#[runs_script]
+fn pool(cfg Config, opts PoolOptions) -> Error!Pool:
+    if opts.size < 1:
+        return error.InvalidArgument
+    p := Pool{st: ^PoolState{cfg: cfg, opts: opts}}
+    _ = p.get()!
+    return p
+
+--| Lends a connection. When all connections are lent, it waits for one to come back, up to `PoolOptions.wait`, and
+--| the fibers that wait get one in the order they came, as soon as one comes back. A fiber that holds all connections
+--| and asks for one more waits for itself.
+#[runs_script]
+fn (&Pool) get() -> Error!Conn:
+    st := self.st
+    if st.closed:
+        return error.Closed
+    if st.waiters.list.len() == 0 and free(st) > st.promised:
+        return lend(st)
+    if !time._in_fiber():
+        return error.Exhausted
+    var end ?time.Duration = none
+    if st.opts.wait |wait|:
+        end = time.monotonic() + wait
+    turn := Turn{st: st, id: st.waiters.next}
+    st.waiters.next += 1
+    first := true
+    while:
+        r := FutureResolver.new(void)
+        me := Waiter{id: turn.id, wake: r}
+        if first:
+            st.waiters.list += me
+        else:
+            -- Woken, and the connection was gone: it waits at the front again.
+            st.waiters.list = []Waiter{me} + st.waiters.list
+        first = false
+        if end |e|:
+            time.await_timeout(r.future(), e - time.monotonic()) !else:
+                return error.Exhausted
+        else:
+            r.future().await()
+        if st.closed:
+            return error.Closed
+        st.promised -= 1
+        turn.settled = true
+        if free(st) > st.promised:
+            return lend(st)
+        turn.settled = false
+
+-- The newest idle connection, which is the likeliest to be open, or a new one.
+-fn lend(st ^PoolState) -> Error!Conn:
+    while st.idle.pop() |idle|:
+        if too_old(st, idle.w):
+            st.open -= 1
+            idle.w.sock.close()
+            continue
+        return Conn{w: idle.w, home: st}
+    slot := Slot{st: st}
+    st.open += 1
+    var why ServerError = {}
+    c := connect(st.cfg, &&why) !else |err|:
+        st.last = why
+        return err
+    slot.kept = true
+    c.w.born = time.monotonic()
+    c.home = st
+    return c
+
+--| Why the last connection that the pool opened failed to connect or to log in.
+fn (&Pool) last_error() -> ?ServerError:
+    return self.st.last
+
+--| The connections that the pool holds now.
+fn (&Pool) stats() -> PoolStats:
+    return {open: self.st.open, idle: self.st.idle.len()}
+
+--| Closes the idle connections, and each lent one when it comes back. `get` is `error.Closed` after it, also for the
+--| fibers that wait.
+fn (&Pool) close():
+    st := self.st
+    st.closed = true
+    idle := st.idle
+    st.idle = {}
+    st.open -= idle.len()
+    for idle |e|:
+        w := e.w
+        w.*.close()
+    wake(st)
+
+--| A pool that is sent to another thread is a new, empty pool there with the same options. A connection cannot be used
+--| by two threads at once.
+fn (&Pool) @send(dst Thread) -> Pool:
+    fresh := ^PoolState{cfg: self.st.cfg, opts: self.st.opts}
+    return Pool{st: dst.send(&fresh)}

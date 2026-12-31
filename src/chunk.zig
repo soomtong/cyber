@@ -289,6 +289,10 @@ pub const Chunk = struct {
     alias_branch_unheld: std.ArrayList(cy.sema_alias.BranchUnheld) = .empty,
     /// The hidden locals of the branch expressions of the statement (`sema_alias.noteBranchResult`), by their IR id.
     alias_branch_locals: std.ArrayList(cy.sema_alias.BranchLocal) = .empty,
+    /// The branch values of the statement that no branch expression has taken yet (`sema_alias.noteBranchValue`).
+    alias_branch_vals: std.ArrayList(cy.sema_alias.BranchVal) = .empty,
+    /// The lists that the branches of a branch expression borrow themselves (`&ys[0]`, `BranchLocal.lists`).
+    alias_branch_lists: std.ArrayList(*cy.ir.Expr) = .empty,
     /// The branch values of the `if` and `switch` expressions and `?else` · `!else` of the statement being analyzed that
     /// borrow into a list or a map that a global holds (`if (c) &G.xs[0] else ...`, `sema_borrow.borrowsIntoGlobalBuffer`).
     /// The branch expression, which reads its value out of a hidden local, takes these entries
@@ -700,6 +704,8 @@ pub const Chunk = struct {
         self.alias_branch_srcs.deinit(self.alloc);
         self.alias_branch_unheld.deinit(self.alloc);
         self.alias_branch_locals.deinit(self.alloc);
+        self.alias_branch_vals.deinit(self.alloc);
+        self.alias_branch_lists.deinit(self.alloc);
         self.alias_global_branch.deinit(self.alloc);
         self.alias_global_created.deinit(self.alloc);
         self.alias_loop_slices.deinit(self.alloc);

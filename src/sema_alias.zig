@@ -3497,13 +3497,17 @@ pub fn restoreSiblingLater(c: *cy.Chunk, s: *SiblingLater) void {
 pub fn noteChainResult(c: *cy.Chunk, start: usize, res: *ir.Expr) !void {
     var u = c.alias_branch_unheld.items.len;
     while (u > 0 and c.alias_branch_unheld.items[u - 1].created >= start) u -= 1;
-    if (u == c.alias_branch_unheld.items.len) return;
-    const unheld = c.alias_branch_unheld.items[u].node;
-    c.alias_branch_unheld.items.len = u;
+    var unheld: ?*ast.Node = null;
+    if (u < c.alias_branch_unheld.items.len) {
+        unheld = c.alias_branch_unheld.items[u].node;
+        c.alias_branch_unheld.items.len = u;
+    }
+    // A place that indexes a list of the result (`(o?.rows_of(&ys[0])).?[0]`) has no list of a branch to mark.
+    _ = try takeBranchLists(c, start);
     if (res.code != .local) return;
     const n: u32 = @intCast(c.alias_created.items.len);
     try c.alias_branch_locals.append(c.alloc, .{ .id = res.cast(.local).id, .decl = declOfIrLocal(c, res), .unheld = unheld,
-        .created = .{ n, n } });
+        .created = .{ n, n }, .lists = null });
 }
 
 pub fn noteBranchResult(c: *cy.Chunk, start: usize, res: *ir.Expr) !void {
@@ -3545,9 +3549,10 @@ pub fn noteBranchResult2(c: *cy.Chunk, start: usize, branch_start: usize, res: *
     const depth = c.semaProcs.items.len;
     const items = c.alias_created.items;
     // The hidden local ends with the statement, before its kept places are marked (`holdSliceBuffers`).
+    const lists = try takeBranchLists(c, start);
     if (res.code == .local) {
         try c.alias_branch_locals.append(c.alloc, .{ .id = res.cast(.local).id, .decl = declOfIrLocal(c, res), .unheld = unheld,
-            .created = .{ @intCast(@min(branch_start, items.len)), @intCast(items.len) } });
+            .created = .{ @intCast(@min(branch_start, items.len)), @intCast(items.len) }, .lists = lists });
     }
     if (res.code == .local) {
         if (hiddenLocalVar(c, res)) |l| l.inner.local.branch_created = .{ @intCast(@min(branch_start, items.len)), @intCast(items.len) };
@@ -3828,7 +3833,39 @@ pub const BranchLocal = struct {
     decl: ?*ir.Stmt,
     created: [2]u32,
     unheld: ?*ast.Node,
+    /// The lists that the branch values borrow (`if (c) &ys[0] else &zs`), as a range of `Chunk.alias_branch_lists`, or
+    /// null when a branch value is no such borrow. A place that indexes the value marks them (N-320).
+    lists: ?[2]u32,
 };
+
+/// The value of a branch (`Chunk.alias_branch_vals`) with the length of `alias_created` when it was noted.
+pub const BranchVal = struct {
+    expr: *ir.Expr,
+    created: u32,
+};
+
+/// Takes the branch values from `start` on and returns the lists that they borrow (`BranchLocal.lists`).
+fn takeBranchLists(c: *cy.Chunk, start: usize) !?[2]u32 {
+    var i = c.alias_branch_vals.items.len;
+    while (i > 0 and c.alias_branch_vals.items[i - 1].created >= start) i -= 1;
+    defer c.alias_branch_vals.items.len = i;
+    const first: u32 = @intCast(c.alias_branch_lists.items.len);
+    if (i == c.alias_branch_vals.items.len) return null;
+    for (c.alias_branch_vals.items[i..]) |val| {
+        var e = val.expr;
+        while (e.code == .lift) e = e.cast(.lift).child;
+        if (e.code == .address_of and isManagedSlice(c, e.cast(.address_of).expr.type)) {
+            try c.alias_branch_lists.append(c.alloc, e.cast(.address_of).expr);
+            continue;
+        }
+        // The value of an inner branch expression (`if (a) (if (b) &xs else &ys) else &zs`).
+        const inner = branchLocal(c, e) orelse return null;
+        const lists = inner.lists orelse return null;
+        var k = lists[0];
+        while (k < lists[1]) : (k += 1) try c.alias_branch_lists.append(c.alloc, c.alias_branch_lists.items[k]);
+    }
+    return .{ first, @intCast(c.alias_branch_lists.items.len) };
+}
 
 /// Reports a branch value that borrows an element at a computed index, when the kept value reads the hidden local
 /// `init` of that branch expression (`v := if (c) &ys[k + 1][0] else ...`). Each branch would have to hold its index,
@@ -3970,18 +4007,6 @@ fn readsStmtLocal(c: *cy.Chunk, expr: *ir.Expr) bool {
             else => return false,
         }
     }
-}
-
-/// The borrows that the branches of a branch expression wrote (`branch_created`), when the slice `expr` is read out of
-/// its hidden local (`(if (c) &ys[0] else &ys[1]).*`).
-fn branchListRange(c: *cy.Chunk, expr: *ir.Expr) ?[2]u32 {
-    var cur = expr;
-    while (cur.code == .deref or cur.code == .address_of) {
-        cur = if (cur.code == .deref) cur.cast(.deref).expr else cur.cast(.address_of).expr;
-    }
-    const range = (branchLocal(c, cur) orelse return null).created;
-    if (range[1] <= range[0]) return null;
-    return range;
 }
 
 /// The local that the place `expr` is in, through fields, derefs and indexes (`(if (c) &a else &b).ns[0]`).
@@ -4232,6 +4257,8 @@ pub const StmtMark = struct {
     branch_srcs: usize,
     branch_unheld: usize,
     branch_locals: usize,
+    branch_vals: usize,
+    branch_lists: usize,
     global_branch: usize,
     global_created: usize,
     local_writes: usize,
@@ -4255,6 +4282,8 @@ pub fn stmtMark(c: *cy.Chunk) StmtMark {
         .branch_srcs = c.alias_branch_srcs.items.len,
         .branch_unheld = c.alias_branch_unheld.items.len,
         .branch_locals = c.alias_branch_locals.items.len,
+        .branch_vals = c.alias_branch_vals.items.len,
+        .branch_lists = c.alias_branch_lists.items.len,
         .global_branch = c.alias_global_branch.items.len,
         .global_created = c.alias_global_created.items.len,
         .local_writes = c.ir.local_writes.items.len,
@@ -4275,6 +4304,8 @@ pub fn resetStmt(c: *cy.Chunk, m: StmtMark) void {
     c.alias_branch_srcs.items.len = @min(c.alias_branch_srcs.items.len, m.branch_srcs);
     c.alias_branch_unheld.items.len = @min(c.alias_branch_unheld.items.len, m.branch_unheld);
     c.alias_branch_locals.items.len = @min(c.alias_branch_locals.items.len, m.branch_locals);
+    c.alias_branch_vals.items.len = @min(c.alias_branch_vals.items.len, m.branch_vals);
+    c.alias_branch_lists.items.len = @min(c.alias_branch_lists.items.len, m.branch_lists);
     c.alias_global_branch.items.len = @min(c.alias_global_branch.items.len, m.global_branch);
     c.alias_global_created.items.len = @min(c.alias_global_created.items.len, m.global_created);
     c.ir.local_writes.items.len = @min(c.ir.local_writes.items.len, m.local_writes);
@@ -4329,6 +4360,7 @@ pub fn noteBranchValue(c: *cy.Chunk, res: sema.ExprResult) !void {
         try c.alias_global_created.append(c.alloc, .{ .expr = res.ir, .proc = c.semaProcs.items.len });
     }
     try sourceLocals2(c, res.ir, &c.alias_branch_srcs, false);
+    try c.alias_branch_vals.append(c.alloc, .{ .expr = res.ir, .created = @intCast(c.alias_created.items.len) });
     // Or the value of an inner branch expression that took such a value (`if (a) (if (b) &ys[k][0] else ...) else ...`).
     const inner: ?*ast.Node = if (res.ir.code == .address_of)
         (if (placeLocalRoot(res.ir.cast(.address_of).expr)) |l| unheldLocal(c, l) else null)
@@ -6255,13 +6287,22 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
         var cur = pl.place;
         while (try sliceOfPlace(c, cur)) |slice| {
             cur = slice;
-            const range = branchListRange(c, slice) orelse continue;
-            for (c.alias_created.items[@min(range[0], c.alias_created.items.len)..@min(range[1], c.alias_created.items.len)]) |e| {
-                if (e.proc != p.proc or !e.slice or e.arg_only or e.call_only or e.expr.code != .address_of) continue;
-                const list = e.expr.cast(.address_of).expr;
-                if (!isManagedSlice(c, list.type)) continue;
+            if (!isManagedSlice(c, slice.type) or !elemType(slice).isManaged()) continue;
+            const root = placeLocalRoot(slice) orelse continue;
+            const branch = branchLocal(c, root) orelse continue;
+            // Only the list that a branch value borrows itself can be marked. A list reached from it (`(if ...).rows`,
+            // `(o?.rows_of(&h)).?`) would need its path on each branch.
+            var base = slice;
+            while (base.code == .deref or base.code == .address_of) {
+                base = if (base.code == .deref) base.cast(.deref).expr else base.cast(.address_of).expr;
+            }
+            const lists = if (base == root) branch.lists else null;
+            const range = lists orelse {
+                return c.reportErrorFmt("`{}` borrows into the elements of a list that a branch expression gives, so the borrow cannot be checked while a local keeps it. Keep the value of the branch expression in a local first.", &.{v(placeText(c, pl.node))}, pl.node);
+            };
+            for (c.alias_branch_lists.items[range[0]..range[1]]) |list| {
                 if (!slicePath(c, list, null)) {
-                    return c.reportErrorFmt("`{}` borrows into the elements of a list at a computed index in a branch, so the borrow cannot be checked while a local keeps it. Compute the index in a statement before this one.", &.{v(c.nodeString(e.expr.node))}, e.expr.node);
+                    return c.reportErrorFmt("`{}` borrows into the elements of a list at a computed index in a branch, so the borrow cannot be checked while a local keeps it. Compute the index in a statement before this one.", &.{v(c.nodeString(list.node))}, list.node);
                 }
                 try places.append(c.alloc, .{ .place = list, .ex = pl.ex, .node = pl.node, .slice = true, .elems = true });
             }
@@ -6281,6 +6322,10 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
     // this block. Marking in the block would end them too early, so the statement is an error.
     const unslotted = hold_slot == null and c.alias_mark_sink == null and blockOf(c, p.target) < c.semaBlocks.items.len - 1;
     var would_mark = false;
+    // The slices marked for the borrow. The places of two branches can be in the same list (`ys` of
+    // `if (c) &&ys[0][0] else &&ys[1][0]`), and a second exclusive mark of it would conflict with the first.
+    var marked: std.ArrayListUnmanaged(*ir.Expr) = .empty;
+    defer marked.deinit(c.alloc);
     for (places.items, 0..) |place, place_idx| {
         try checkNoLaterCall(c, place, p.proc);
         if (c.alias_return == .plain) continue;
@@ -6312,6 +6357,10 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
             // path is not marked rather than panic with 'The map does not have this key.' (N-226).
             if (place_idx >= branch_start and lentKeyPath(slice)) continue;
             if (loopMarksSlice(c, slice, p.target)) continue;
+            if (for (marked.items) |m| {
+                if (samePath(m, slice)) break true;
+            } else false) continue;
+            try marked.append(c.alloc, slice);
             if (hold_slot != null) {
                 try group.append(c.alloc, .{ .range = try sliceBufferArgs(c, slice, true, place.node), .ex = place.ex, .node = place.node });
                 continue;

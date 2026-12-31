@@ -232,6 +232,11 @@
   `switch` 캡처를 인덱스로 쓰는 가지, `?.` 체인, 그런 가지를 품은 값, 그런 가지를 도는 `for`도 같다.
 - 가지 식이 준 리스트를 다시 인덱싱한 자리(`v := &(if (c) &ys[0] else &ys[1])[0].ns[0]`)를 지역 변수가 잡으면 안쪽
   리스트가 표시되지 않아 해제된 메모리를 읽을 수 있었다(N-320). 이제 가지들의 리스트를 표시해 바꾸면 panic한다.
+  가지 값이 리스트를 바로 빌리지 않거나(`r`, 호출 결과, `?else`) 가지 값에서 더 들어간 리스트(`(if ...).p[0]`,
+  `(if ...)[0][0]`)면 '... borrows into the elements of a list that a branch expression gives, ...' 오류다. 가지 식의
+  값을 지역 변수에 먼저 둔다.
+- 두 가지의 자리가 같은 리스트에 있는 배타 빌림(`w := if (c) &&ys[0][0] else &&ys[1][0]`)이 선언에서
+  'Cannot borrow ... exclusively while a local borrows ...'로 panic하던 문제를 고쳤다.
 - 컴파일 시간 매개변수의 인자 같은 컴파일 시간 식이 지역 변수를 읽으면 'Cannot find the symbol `n`.' 대신 '`n` is a
   local, so its value is not known at compile time.'로 알린다(N-313).
 - 지역 변수가 빌림 호출 결과 안의 자리(`v := &inner(&ys[k + 0][0]).*`, `&same(&ys[k + 0][0]).ns[1]`), trait 메서드의

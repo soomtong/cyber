@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1131-7dd3d85</span>
+    <span class="version">v0.5.18-dev 1133-d695bba</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -4689,6 +4689,8 @@ print(f(4))          --&gt; 8
 <li>An enum literal like <code>.red</code> for a type without that member.</li>
 <li>An initializer literal like <code>{1, 2}</code> for <code>int</code>.</li>
 <li>An <a href="#inferred-lambdas" title="">inferred lambda</a> for a parameter that is not a function type or that has another number of parameters.</li>
+<li>An argument that cannot be evaluated at compile time, like a local, a lambda or an initializer <code>{x: 1}</code>, for a compile-time parameter (<code>fn g(%T type, x T)</code>, <code>fn n(%N int)</code>). With <code>fn g(a str, b ?int)</code> beside them, <code>g(s, 3)</code> with a local <code>s</code> takes <code>a str</code>. An argument whose evaluation fails is still a compile error: <code>n(10 / K, 3)</code> with <code>const K = 0</code> reports 'Division by zero.'.</li>
+<li>A type for a runtime parameter, also a type parameter that a template passes on: <code>g(T, 1)</code> in <code>fn wrap(%T type)</code>.</li>
 </ul>
 <p>When more than one overload can take the argument, the call is a compile error unless one of them is more specific (<code>T</code> is more specific than <code>?T</code> and <code>!T</code>):</p>
 <pre><code class="language-cy">type Color enum:

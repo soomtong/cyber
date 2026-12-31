@@ -29,6 +29,14 @@ t.eq(error.InvalidUrl, mysql.parse_url('mysql://a@b/c?ssl-mode=nope').unwrap_err
 t.eq(error.InvalidUrl, mysql.parse_url('mysql://a@b/c?nosuch=1').unwrap_error())
 t.eq(error.InvalidUrl, mysql.parse_url('mysql://a@b/c?socket=rel.sock').unwrap_error())
 t.eq(error.InvalidUrl, mysql.parse_url('mysql://a@h1,h2/c').unwrap_error())
+-- Roots ask for a checked server: `VERIFY_CA` unless a mode was named, and a mode that checks nothing is a mistake.
+t.eq(true, mysql.parse_url('mysql://h?ssl-ca=/ca.pem')!.ssl == .verify_ca)
+t.eq(true, mysql.parse_url('mysql://h?ssl-ca=/ca.pem&ssl-mode=REQUIRED')!.ssl == .require)
+t.eq(error.InvalidUrl, mysql.parse_url('mysql://h?ssl-ca=/ca.pem&ssl-mode=PREFERRED').unwrap_error())
+t.eq(error.InvalidUrl, mysql.parse_url('mysql://h?ssl-mode=DISABLED&ssl-ca=/ca.pem').unwrap_error())
+t.eq(false, mysql.parse_url('mysql://h')!.allow_unverified_password)
+t.eq(true, mysql.parse_url('mysql://h?allow-unverified-password=true')!.allow_unverified_password)
+t.eq(error.InvalidUrl, mysql.parse_url('mysql://h?allow-unverified-password=yes').unwrap_error())
 
 t.eq('ERROR 1062 (23000): Duplicate', mysql.ServerError{number: 1062, code: '23000', message: 'Duplicate'}.text())
 t.eq('no', mysql.ServerError{message: 'no'}.text())

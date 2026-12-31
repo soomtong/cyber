@@ -25,9 +25,13 @@
   RSA 암호화가 없고, 검증 없는 연결에서는 중간자가 자기 키를 줄 수 있어 얻는 것이 적다). `mysql_native_password`(MariaDB,
   MySQL 8의 옛 사용자)와 auth switch(새 nonce)를 받는다. `mysql_clear_password`도 TLS나 소켓 위에서만이다. 그 밖의
   플러그인은 `error.Auth`. 로그인 오류 1044 · 1045 · 1251 · 1524 · 1698은 `error.Auth`, 그 밖은 `error.Server`.
-- 알려진 약점: 검증하지 않는 TLS(`PREFERRED`, `ssl_ca` 없는 `REQUIRED`)에서는 중간자가 전체 인증을 요구해 비밀번호를
-  읽을 수 있다. `mysql` 클라이언트와 같은 동작이고, 막으면 서버 재시작 뒤 기본 설정의 첫 로그인이 모두 실패한다. 문서에
-  적고 `VERIFY_IDENTITY`를 권한다.
+- 비밀번호 평문(전체 인증, `mysql_clear_password`)은 Unix 소켓이나 인증서를 확인한 TLS에서만 보낸다. 검증하지 않는
+  TLS(`PREFERRED`, `ssl_ca` 없는 `REQUIRED`)에서는 중간자가 전체 인증을 요구해 비밀번호를 읽을 수 있어서다(자동 보안
+  리뷰가 짚음). `mysql` 클라이언트는 보내지만, 구멍은 기본으로 막고 `Config.allow_unverified_password`
+  (`allow-unverified-password=true`)로만 연다. 대가: 기본 설정에서는 서버 재시작 뒤 캐시가 빌 때까지 로그인이
+  `error.Auth`다(문구가 `VERIFY_IDENTITY` · `ssl-ca` · 소켓 · 이 옵션을 알려 준다).
+- `ssl-ca`만 주면 `VERIFY_CA`다(`mysql` 클라이언트의 `--ssl-ca`와 같음). URL에서 `PREFERRED` · `DISABLED`와 함께 주면
+  `error.InvalidUrl`, `Config`에서 `prefer`와 함께면 `verify_ca`로 올린다.
 - TLS: 서버가 `CLIENT_SSL`을 알리면 SSLRequest 패킷(능력 플래그만 있는 HandshakeResponse 앞부분) 뒤 `tls` 세션으로
   바꾼다. `ssl-mode`는 `mysql` 클라이언트의 다섯 값(`DISABLED` · `PREFERRED` · `REQUIRED` · `VERIFY_CA` ·
   `VERIFY_IDENTITY`)이고 기본은 `PREFERRED`다. `REQUIRED`에 `ssl_ca`가 있으면 체인을 확인한다(`postgres`와 같음).

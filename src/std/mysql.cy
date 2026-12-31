@@ -108,8 +108,13 @@ type Config:
     --| Whether the connection uses TLS, as `--ssl-mode` of the `mysql` client. A Unix socket never does.
     ssl SslMode = .prefer
     --| The file of the PEM roots that `verify_ca` and `verify_full` trust, as `--ssl-ca`. `none` trusts the roots of the
-    --| system. With `require` the chain is checked against them too.
+    --| system. With `require` the chain is checked against them too, and with `prefer` they mean `verify_ca`, as for the
+    --| `mysql` client.
     ssl_ca ?str = none
+    --| Whether the password itself may go over TLS that checked no certificate (`prefer`, or `require` without
+    --| `ssl_ca`), when the server asks for it: a server in the middle could read it. Without it such a login is
+    --| `error.Auth`.
+    allow_unverified_password bool = false
 
 --| Whether a connection over the network uses TLS.
 type SslMode enum:
@@ -175,6 +180,8 @@ fn (&Row) get(name str) -> ?str:
     -raw     []byte = {}
     -- The TLS handshake began, so a failure of `prefer` may try again without TLS.
     -tls_tried bool = false
+    -- The TLS session checked the certificate of the server.
+    -tls_verified bool = false
 
 -- A wire is not sent. This is for the type to be sendable.
 fn (&Wire) @send(dst Thread) -> Wire:
@@ -260,6 +267,7 @@ fn parse_url(text str) -> Error!Config:
     if u.scheme != 'mysql':
         return error.InvalidUrl
     var cfg Config = {}
+    mode_given := false
     if u.host |h|:
         if h.index(',') != none:
             return error.InvalidUrl
@@ -286,6 +294,7 @@ fn parse_url(text str) -> Error!Config:
                     if secs > 0:
                         cfg.connect_timeout = time.seconds(secs)
                 case 'ssl-mode':
+                    mode_given = true
                     switch e.value.lower():
                         case 'disabled':
                             cfg.ssl = .disable
@@ -301,10 +310,25 @@ fn parse_url(text str) -> Error!Config:
                             return error.InvalidUrl
                 case 'ssl-ca':
                     cfg.ssl_ca = e.value
+                case 'allow-unverified-password':
+                    switch e.value:
+                        case 'true', '1':
+                            cfg.allow_unverified_password = true
+                        case 'false', '0':
+                            cfg.allow_unverified_password = false
+                        else:
+                            return error.InvalidUrl
                 else:
                     return error.InvalidUrl
     if cfg.port < 1 or cfg.port > 65535:
         return error.InvalidUrl
+    -- Roots ask for a checked server, as `--ssl-ca` does for the `mysql` client: `VERIFY_CA` unless another mode that
+    -- uses TLS was named, and a mode without TLS or without a check is a mistake.
+    if cfg.ssl_ca != none:
+        if !mode_given:
+            cfg.ssl = .verify_ca
+        else cfg.ssl == .disable or cfg.ssl == .prefer:
+            return error.InvalidUrl
     return cfg
 
 --| Connects to the URL of `parse_url` and logs in.
@@ -342,10 +366,12 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
         c.deadline = time.monotonic() + t
     var login Config = cfg
     login.user = user
+    if login.ssl == .prefer and login.ssl_ca != none:
+        login.ssl = .verify_ca
     c.login(&login) !else |err|:
         -- As with `postgres`, `prefer` connects again without TLS when the handshake fails. A server in the middle
         -- could as well leave TLS out of its capabilities, so this weakens nothing that `prefer` kept.
-        if cfg.ssl == .prefer and c.tls_tried and c.tls == none and err != error.TimedOut:
+        if login.ssl == .prefer and c.tls_tried and c.tls == none and err != error.TimedOut:
             tls_why := c.last ?else ServerError{message: 'The TLS of the connection failed: %{err}.'}
             c.close()
             var plain Config = cfg
@@ -435,7 +461,7 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
     self.caps = caps
 
     pw := cfg.password ?else ''
-    auth := self.scramble(plugin, pw, nonce)!
+    auth := self.scramble(cfg, plugin, pw, nonce)!
     var out []byte = {}
     binary.append(&&out, r32(caps), .little)
     binary.append(&&out, r32(0x1000000), .little)
@@ -476,7 +502,7 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
                 if data.len() > 0 and data[data.len() - 1] == 0:
                     data = data[0..data.len() - 1]
                 nonce = data
-                self.write_packet(self.scramble(plugin, pw, nonce)!)!
+                self.write_packet(self.scramble(cfg, plugin, pw, nonce)!)!
             case 0x01:
                 if plugin != 'caching_sha2_password' or a.len() < 2:
                     return self.bad('login')
@@ -486,8 +512,7 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
                         pass
                     case 4:
                         -- Full authentication: the password itself, which only a secure connection may carry.
-                        if self.tls == none and !self.unix:
-                            return self.auth_error('The server asks for the password itself (caching_sha2_password), which this client sends only over TLS or a Unix socket. Connect with TLS, or log in once over one so that the server caches the password.')
+                        self.check_secure(cfg, 'caching_sha2_password')!
                         var clear []byte = pw.to_bytes()
                         clear.append(0)
                         self.write_packet(clear)!
@@ -496,8 +521,19 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
             else:
                 return self.bad('login')
 
+-- Whether the password itself may go to the server: over a Unix socket, over TLS that checked the certificate, or
+-- over TLS that did not when `allow_unverified_password` says so.
+-fn (&&Wire) check_secure(cfg &Config, plugin str) -> Error!void:
+    if self.unix or self.tls_verified:
+        return
+    if self.tls == none:
+        return self.auth_error('The server asks for the password itself (%{plugin}), which this client does not send in clear text. Connect over TLS with `ssl-mode=VERIFY_IDENTITY` or `ssl-ca`, or over a Unix socket, or log in once over one so that the server caches the password.')
+    if cfg.allow_unverified_password:
+        return
+    return self.auth_error('The server asks for the password itself (%{plugin}), and the TLS of the connection checked no certificate, so a server in the middle could read it. Use `ssl-mode=VERIFY_IDENTITY` or `ssl-ca`, a Unix socket, or `allow-unverified-password=true`.')
+
 -- The answer to the nonce for `plugin`.
--fn (&&Wire) scramble(plugin str, pw str, nonce [&const]byte) -> Error![]byte:
+-fn (&&Wire) scramble(cfg &Config, plugin str, pw str, nonce [&const]byte) -> Error![]byte:
     switch plugin:
         case 'caching_sha2_password':
             if pw == '':
@@ -517,8 +553,7 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
             m += hash.digest(.sha1, p1).bytes
             return xor(p1, hash.digest(.sha1, m).bytes)
         case 'mysql_clear_password':
-            if self.tls == none and !self.unix:
-                return self.auth_error('The server asks for the password in clear text, which this client sends only over TLS or a Unix socket.')
+            self.check_secure(cfg, plugin)!
             var clear []byte = pw.to_bytes()
             clear.append(0)
             return clear
@@ -563,6 +598,7 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
     session := ^(tls.client(cfg.host, opts) !else |err|:
         self.last = ServerError{message: 'The roots of `ssl_ca` do not load.'}
         return err)
+    self.tls_verified = opts.verify != .none
     self.tls_tried = true
     var got []byte = {}
     raw := []byte(16 * 1024, 0)

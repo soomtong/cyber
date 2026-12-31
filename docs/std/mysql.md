@@ -49,11 +49,12 @@ duplicate key), SQLSTATE `code` and `message`. A column that does not convert to
 and `JSON` read as `str`, `BOOLEAN` reads as `bool` (0 or 1) or `int`, and `BLOB` as `[]byte` or `str`.
 
 The login takes `caching_sha2_password`, the default of MySQL 8 and 9, and `mysql_native_password`. When the server has
-not cached the password, as after a restart, it asks for the password itself, which this client sends only over TLS or
-a Unix socket; over clear TCP that login is `error.Auth`. TLS: over the network `ssl-mode=PREFERRED` is the default, as
+not cached the password, as after a restart, it asks for the password itself, which this client sends only over a Unix
+socket or over TLS that checked the certificate; otherwise that login is `error.Auth`. `allow-unverified-password=true`
+sends it over TLS that checked nothing, as the `mysql` client does, where a server in the middle could read it. TLS: over the network `ssl-mode=PREFERRED` is the default, as
 with the `mysql` client: TLS when the server has it, without checking its certificate. Use `VERIFY_IDENTITY` over a
 network you do not control, with `ssl-ca=ca.pem` for the CA of the server; without it the roots of the system are
-trusted. The certificates that MySQL makes itself name no host, so they pass `VERIFY_CA` with their `ca.pem` and not
+trusted. `ssl-ca` alone means `VERIFY_CA`. The certificates that MySQL makes itself name no host, so they pass `VERIFY_CA` with their `ca.pem` and not
 `VERIFY_IDENTITY`.
 
 `LOAD DATA LOCAL INFILE` is refused: the client sends no file.

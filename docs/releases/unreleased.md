@@ -226,6 +226,12 @@
 
 ## 수정
 
+- 컴파일 시간 매개변수의 인자 같은 컴파일 시간 식이 지역 변수를 읽으면 'Cannot find the symbol `n`.' 대신 '`n` is a
+  local, so its value is not known at compile time.'로 알린다(N-313).
+- 지역 변수가 빌림 호출 결과 안의 자리(`v := &inner(&ys[k + 0][0]).*`, `&same(&ys[k + 0][0]).ns[1]`), trait 메서드의
+  빌림, 빌림 호출 결과의 필드를 잡으면 계산된 인덱스를 잡지 않아, 리스트를
+  나눠 가진 `xs`의 원소를 바꾼 뒤 해제된 메모리를 읽던 것을 고쳤다(N-318). 이제 'Cannot change `xs[0][0]` while a local
+  borrows ...'로 멈춘다.
 - 컴파일 시간에 도는 함수에서 `-` · `~`의 피연산자가 런타임처럼 기대 타입으로 넓혀진다(N-316). `int` 매개변수에 준
   `-g32() * 1000000000`이 런타임은 -3000000000인데 `const W = w()`는 'Integer overflow.'였다.
 - 빌림을 돌려주는 호출 인자가 뒤 인자보다 늦게 돌던 것을 고쳤다(N-223 일부, N-136). `xs[1].join(first(&other), second())`가

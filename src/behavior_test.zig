@@ -1157,6 +1157,10 @@ fn test_memory(run: *Runner) void {
     run.case("memory/slice_share_local_computed_index_two_panic.cy");
     run.case("memory/slice_share_local_computed_index_after_borrow_call.cy");
     run.case("memory/borrow_call_arg_computed_index_panic.cy");
+    run.case("memory/borrow_call_deref_computed_index_panic.cy");
+    run.case("memory/borrow_call_index_computed_index_panic.cy");
+    run.case("memory/borrow_call_field_computed_index_panic.cy");
+    run.case("memory/borrow_trait_call_computed_index_panic.cy");
     run.case("memory/try_payload_arg_release.cy");
     run.case("memory/slice_share_ex_elem_panic.cy");
     run.case("memory/slice_share_after_ex_panic.cy");
@@ -1758,6 +1762,7 @@ fn test_meta(run: *Runner) void {
     run.case("meta/ct_overload_nested_option_ambiguous_error.cy");
     run.case("meta/ct_overload_call_arg_once.cy");
     run.case("meta/ct_neg_operand_widen.cy");
+    run.case("meta/ct_param_local_arg_error.cy");
     run.case("meta/ct_overload_call_arg_ambiguous_error.cy");
     run.case("meta/ct_overload_call_arg_wide_ambiguous_error.cy");
     run.case("meta/ct_template_mismatch_args_free.cy");

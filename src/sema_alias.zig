@@ -3798,8 +3798,48 @@ fn holdElemIndexesIn(c: *cy.Chunk, expr: *ir.Expr, after_code: *bool, node: *ast
             const call = expr.cast(.call);
             for (call.args[0..call.numArgs]) |arg| try holdOperandIndexes(c, arg, after_code, node);
         },
-        .address_of => try holdPlaceIndexes(c, expr, after_code.*, node),
+        .call_trait => {
+            const call = expr.cast(.call_trait);
+            for (call.args[0..call.nargs]) |arg| try holdOperandIndexes(c, arg, after_code, node);
+        },
+        // A field of a value that holds a borrow (`mkw(inner(&ys[k][0])).a`).
+        .field => return holdElemIndexesIn(c, expr.cast(.field).rec, after_code, node),
+        .address_of => {
+            try holdPlaceIndexes(c, expr, after_code.*, node);
+            // A place in the result of a call that returns a borrow (`&inner(&ys[k + 0][0]).*`, N-318).
+            if (placeCallRoot(expr.cast(.address_of).expr)) |call| try holdElemIndexesIn(c, call, after_code, node);
+        },
         else => {},
+    }
+}
+
+/// The call that returns the borrow that the place `expr` is in (`inner(&ys[k][0]).*`, `pick(&a).*.x`, also through
+/// an index: `same(&ys[k][0]).ns[1]`). Null for a place in a local or a global, or behind a hook other than an index.
+fn placeCallRoot(expr: *ir.Expr) ?*ir.Expr {
+    var cur = expr;
+    while (true) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs == 2 and std.mem.eql(u8, call.func.name(), "@index_addr")) {
+                    cur = call.args[0];
+                    continue;
+                }
+                if (std.mem.startsWith(u8, call.func.name(), "@")) return null;
+                if (!isBorrowType(cur.type) and !cur.type.info.borrow_only) return null;
+                return cur;
+            },
+            .call_trait => {
+                if (!isBorrowType(cur.type) and !cur.type.info.borrow_only) return null;
+                return cur;
+            },
+            else => return null,
+        }
     }
 }
 
@@ -3821,8 +3861,18 @@ pub fn hasElemIndexesToHold(c: *cy.Chunk, expr: *ir.Expr) anyerror!bool {
                 if ((isBorrowType(arg.type) or arg.type.info.borrow_only) and try hasElemIndexesToHold(c, arg)) return true;
             }
         },
+        .call_trait => {
+            const call = expr.cast(.call_trait);
+            for (call.args[0..call.nargs]) |arg| {
+                if ((isBorrowType(arg.type) or arg.type.info.borrow_only) and try hasElemIndexesToHold(c, arg)) return true;
+            }
+        },
+        .field => return hasElemIndexesToHold(c, expr.cast(.field).rec),
         .address_of => {
             const place = expr.cast(.address_of).expr;
+            if (placeCallRoot(place)) |call| {
+                if (try hasElemIndexesToHold(c, call)) return true;
+            }
             if ((try sliceOfPlace(c, place)) == null and !isManagedSlice(c, place.type)) return false;
             return !slicePath(c, place, null) and indexesCanBeHeld(place) and hasComputedIndex(place);
         },

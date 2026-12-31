@@ -2960,7 +2960,7 @@ pub fn reportUnevaluable(c: *cy.Chunk, format: []const u8, args: []const cy.fmt.
 /// Reports a name that is not a compile-time symbol. A local of the function is known only at run time.
 fn reportMissingSymbol(c: *cy.Chunk, name: []const u8, node: *ast.Node) anyerror {
     if (sema_local.namesLocal(c, name)) {
-        return reportUnevaluable(c, "Cannot find the symbol `{}`.", &.{v(name)}, node);
+        return reportUnevaluable(c, "`{}` is a local, so its value is not known at compile time.", &.{v(name)}, node);
     }
     return c.reportErrorFmt("Cannot find the symbol `{}`.", &.{v(name)}, node);
 }

@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1152-b7bae3e</span>
+    <span class="version">v0.5.18-dev 1154-63bad73</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -9561,6 +9561,8 @@ print(cbor.parse(cbor.encode(cbor.tag(1, cbor.Value.int(1700000000)))!)!.as_tag(
 <li>Reading is strict, for input that you do not trust. Bytes after the value, a key that is in a map twice, and values that nest deeper than 256 levels (16 in the key of a map) are <code>error.Syntax</code>. Text that is not UTF-8 is <code>error.Unicode</code>. A length that goes past the end of the input fails before it takes memory. The value can still take a few hundred times the memory of the input, so limit the size of what you read from a network.</li>
 <li>Keys that differ in CBOR can be the same in a <code>Map</code>: <code>1</code> and <code>1.0</code> both convert to the <code>int</code> 1. That is <code>error.Type</code>.</li>
 <li>A <code>cbor.Diag</code> tells why and where: <code>pos</code> is the offset of the byte, and <code>path</code> the place of a value that did not convert.</li>
+<li><code>cbor.decode(T, data, {strict: true, ignore_unknown: false}, &amp;&amp;diag)</code> converts strictly, as <code>json</code> does, for a message from a client. <code>strict</code> refuses a float for an integer, also a whole one such as <code>2.0</code>, in a field or a key of a <code>Map</code>; an integer still converts to a float. <code>ignore_unknown: false</code> refuses a member of a map that no struct field takes, also one with a number as its key, with <code>error.UnknownField</code> at its path, before the fields of that struct convert. A key twice is always <code>error.Syntax</code>, and a number never converts to <code>str</code>. These stay as they are with <code>strict</code>: an integer converts to a float, rounded when the float cannot hold it; a tagged value converts as the value in the tag; <code>undefined</code> is <code>none</code> for an optional. <code>cbor.to(T, v, opts)</code> takes the same options.</li>
+<li>A key in <code>diag.path</code> is escaped as in JSON (<code>$["a\"b"]</code>), bytes are shown in hex (<code>$[h'0aff']</code>), and a key longer than 64 bytes is cut with <code>...</code>, so a key from the input cannot make the path long or break a line of a log.</li>
 </ul>
 <pre><code class="language-cy">use cbor
 

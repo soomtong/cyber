@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="../index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1152-b7bae3e</span>
+    <span class="version">v0.5.18-dev 1154-63bad73</span>
     <nav aria-label="Site">
         <a href="../docs.html">Manual</a>
         <a href="../std/index.html" class="current">Modules</a>
@@ -759,7 +759,7 @@ test.eq(21.5, cbor.decode(Reading, data)!.temp)
 test.eq('attic', cbor.parse(data)!['name'].as_str().?)
 </code></pre>
 <h2 id="api"><a class="anchor" href="#api" aria-hidden="true" tabindex="-1">#</a>API</h2>
-<table><thead><tr><th>Name</th><th>What it does</th></tr></thead><tbody><tr><td><code>encode(x)</code>, <code>encode(x, {deterministic: true})</code></td><td>A Cyber value to bytes, with sorted map keys if asked.</td></tr><tr><td><code>decode(T, data)</code>, <code>decode(T, data, &amp;&amp;diag)</code></td><td>Bytes to a type.</td></tr><tr><td><code>parse(data)</code>, <code>to(T, value)</code>, <code>from(x)</code></td><td>Through a <code>cbor.Value</code>, for data of unknown shape.</td></tr><tr><td><code>v['key']</code>, <code>v[2]</code>, <code>v.get(key)</code></td><td>Members of a map (text or integer keys) or elements of an array.</td></tr><tr><td><code>v.as_int()</code>, <code>as_str()</code>, <code>as_bytes()</code>, <code>as_tag()</code></td><td>The payload, or <code>none</code> for another kind.</td></tr><tr><td><code>map(entries)</code>, <code>array(elems)</code>, <code>tag(number, value)</code></td><td>Build values.</td></tr></tbody></table><p><code>cyber doc --api cbor</code> prints every signature.</p>
+<table><thead><tr><th>Name</th><th>What it does</th></tr></thead><tbody><tr><td><code>encode(x)</code>, <code>encode(x, {deterministic: true})</code></td><td>A Cyber value to bytes, with sorted map keys if asked.</td></tr><tr><td><code>decode(T, data)</code>, <code>decode(T, data, &amp;&amp;diag)</code></td><td>Bytes to a type.</td></tr><tr><td><code>decode(T, data, {strict: true, ignore_unknown: false})</code></td><td>No float for an integer, no member that no field takes.</td></tr><tr><td><code>parse(data)</code>, <code>to(T, value)</code>, <code>from(x)</code></td><td>Through a <code>cbor.Value</code>, for data of unknown shape.</td></tr><tr><td><code>v['key']</code>, <code>v[2]</code>, <code>v.get(key)</code></td><td>Members of a map (text or integer keys) or elements of an array.</td></tr><tr><td><code>v.as_int()</code>, <code>as_str()</code>, <code>as_bytes()</code>, <code>as_tag()</code></td><td>The payload, or <code>none</code> for another kind.</td></tr><tr><td><code>map(entries)</code>, <code>array(elems)</code>, <code>tag(number, value)</code></td><td>Build values.</td></tr></tbody></table><p><code>cyber doc --api cbor</code> prints every signature.</p>
 <h2 id="gotchas"><a class="anchor" href="#gotchas" aria-hidden="true" tabindex="-1">#</a>Gotchas</h2>
 <p>A missing member of <code>v['key']</code> is <code>Value.undefined</code>, not <code>null</code>, so <code>is_null()</code> is <code>false</code> for it. Use
 <code>is_undefined()</code> or <code>get</code>. <code>json</code> differs here.</p>

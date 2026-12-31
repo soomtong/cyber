@@ -90,5 +90,6 @@ t.eq('120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b',
 t.eq('c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a',
     hash.pbkdf2(.sha256, 'password', 'salt'.to_bytes(), 4096, 32).hex())
 t.eq(hash.pbkdf2(.sha256, 'password', 'salt', 2, 32), hash.pbkdf2(.sha256, 'password'.to_bytes(), 'salt'.to_bytes(), 2, 32))
+t.eq(hash.pbkdf2(.sha256, 'password', 'salt', 2, 32), hash.pbkdf2(.sha256, 'password'.to_bytes(), 'salt', 2, 32))
 
 --cytest: pass

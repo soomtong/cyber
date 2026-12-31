@@ -10174,9 +10174,9 @@ fn verified(secret str, body str, signature str) -> bool:
 `hash.pbkdf2(alg, password, salt, rounds, length)` derives a key of `length` bytes by PBKDF2 (RFC 8018) with HMAC over `alg`. It is the key of a SCRAM login, such as the one of PostgreSQL, and it can store a password when nothing slower is at hand: OWASP suggests 600000 rounds of `.sha256`. The password and the salt are `str` or bytes. Check a login against a stored key with `matches` or `hash.equal`:
 ```cy
 key := hash.pbkdf2(.sha256, password, salt, 600000, 32)
-ok := hash.equal(&key, &stored)
+ok := key.matches(stored_hex)          -- or hash.equal(key.bytes, stored_bytes)
 ```
-`pbkdf2` panics with `.blake3`, with fewer than 1 round or with a length below 1. The module has no Argon2 or scrypt.
+`pbkdf2` panics with `.blake3`, and with a count of rounds or a length outside 1 to 4294967295. The module has no Argon2 or scrypt.
 
 ### URLs.
 The `url` module reads a URL of RFC 3986 into a `url.Url` and writes one back, as Python's `urllib.parse`, Go's `net/url` and JavaScript's `URL`. The parts keep the percent-encoding of the text, and a part that is not there is `none`. So `text()` (and `print`) gives the same text back:

@@ -59,7 +59,7 @@
 | Node · Bun | 없는 것 | 제안 · 무게 |
 | --- | --- | --- |
 | `crypto.createHash` · `createHmac` · `Bun.hash` · `Bun.CryptoHasher` | SHA-1/256/512 · MD5 · HMAC · BLAKE3 없음(`Wyhash`뿐) | 새 모듈 `hash` 또는 `crypto`: Zig `std.crypto` 바인딩이라 작다. 조각씩 갱신(`update`) · 파일 해시. 체크섬 · 서명 검증 스크립트에 자주 필요 |
-| `Bun.password` · `scrypt` · `pbkdf2` | 없음 | `crypto`에 `pbkdf2` · `argon2`(Zig에 있음). 두 번째 단계 |
+| `Bun.password` · `scrypt` · `pbkdf2` | `hash.pbkdf2`(2026-12-31) | `argon2` · `scrypt`는 없음(Zig에 있음). 두 번째 단계 |
 | `zlib` · `Bun.gzipSync` | 압축 풀기가 `http` 안에만, 압축 없음 | 새 모듈 `compress`: gzip · deflate · zstd 풀기(Zig std), 압축은 Zig std 범위 확인 후. `tar` · `zip` 읽기는 그 다음 |
 | `http.createServer` · `Bun.serve` | HTTP 서버 없음 | `http.serve(addr, handler)`: 연결마다 `spawn`(이벤트 루프 없이). 요청 파서 · keep-alive · 시간 제한 · 크기 상한. 예제(site_checker 가짜 서버)가 이미 손으로 하고 있다. 무거움 |
 | `fetch` 스트리밍 · `FormData` · 쿠키 · 프록시 | 본문을 한 번에만, multipart · 쿠키 · `HTTPS_PROXY` 없음 | 큰 파일 다운로드용 `Response`를 `io.Reader`로, `body_file`. 프록시 환경 변수는 사내 스크립트에서 자주 걸린다 |

@@ -225,3 +225,7 @@ fn pbkdf2(alg Algorithm, password [&const]byte, salt [&const]byte, rounds int, l
     out := []byte(length, 0)
     pbkdf2_(int(alg), password, salt, rounds, out)
     return Digest{bytes: out}
+
+--| PBKDF2 of the bytes `password` with `salt`.
+fn pbkdf2(alg Algorithm, password [&const]byte, salt str, rounds int, length int) -> Digest:
+    return pbkdf2(alg, password, salt.to_bytes(), rounds, length)

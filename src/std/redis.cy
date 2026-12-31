@@ -602,6 +602,7 @@ fn (&Resubscribe) @deinit():
     w.patterns.clear()
     w.watching, w.multi, w.dirty, w.busy = false, false, false, false
     w.used = time.monotonic()
+    w.born = w.used
     w.broken = false
     self.hello()!
     if channels.len() > 0:

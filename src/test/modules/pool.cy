@@ -124,4 +124,35 @@ t.eq(1, idle.len())
 t.eq(k.id, idle[0].id)
 t.eq(0, pool.stats(idle_core).open)
 
+-- A `Core` sent to another thread is empty there, with the same options.
+fn on_thread(core ^pool.Core[^Fake]) -> pool.Stats:
+    t.eq(3, core.opts.size)
+    return pool.stats(core)
+
+sent := ^pool.Core[^Fake]{opts: {size: 3}}
+l1 := borrow(sent, made)!
+l2 := borrow(sent, made)!
+pool.give_back(sent, l2, time.monotonic(), true)
+there := (spawn on_thread(sent)).await()
+t.eq(0, there.open)
+t.eq(0, there.idle)
+t.eq(2, pool.stats(sent).open)
+pool.give_back(sent, l1, time.monotonic(), true)
+
+-- `waiting` counts the fibers in the queue.
+fn peek(core ^pool.Core[^Fake], seen ^[]int) -> !void:
+    time.sleep(time.millis(10))
+    seen.* += pool.stats(core).waiting
+
+busy := ^pool.Core[^Fake]{opts: {size: 1, wait: time.millis(40)}}
+held := borrow(busy, made)!
+seen := ^[]int{}
+got3 := ^[]error{}
+scope |s|:
+    s.start(late, {busy, made, got3})
+    s.start(peek, {busy, seen})
+t.eq({1}, seen.*)
+t.eq(0, pool.stats(busy).waiting)
+pool.give_back(busy, held, time.monotonic(), true)
+
 --cytest: pass

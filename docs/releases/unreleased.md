@@ -189,7 +189,8 @@
 - 새 모듈 `pool`: 연결 풀의 관리(연결 세기, 유휴 연결, 기다리는 fiber의 먼저 온 순서 대기열, `idle_timeout` ·
   `max_lifetime`, 닫기)를 제네릭 `pool.Core[T]`로 뺐다. `redis` · `postgres` · `mysql`의 풀은 이 위에서 돈다. 연결을 만들고
   깨끗한지 보는 일은 각 모듈이 한다(`docs/decisions/project_pool.md`). `redis.PoolOptions`에 `max_lifetime`을 더했다.
-  `postgres` · `mysql`의 `PoolOptions` · `PoolStats`는 `pool.Options` · `pool.Stats`의 별칭이다.
+  `postgres` · `mysql`의 `PoolOptions` · `PoolStats`는 `pool.Options` · `pool.Stats`의 별칭이다. `stats()`에 `waiting`(기다리는
+  fiber 수)이 붙는다.
 - 예제 `examples/tasks_api.cy`: PostgreSQL 위의 JSON API(`/tasks` 목록 · 생성 · 조회 · 수정 · 삭제, `/health`). 요청마다
   `pg.Pool`에서 연결을 빌리고 오류는 모두 JSON(400 · 404 · 405 · 422, DB가 답하지 않으면 503, 로그에 SQLSTATE)이다.
   `DATABASE_URL`을 읽는다. 매뉴얼 "HTTP server"의 systemd 템플릿에 `EnvironmentFile`과 `SIGTERM` 설명을 더했다.

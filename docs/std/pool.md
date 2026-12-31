@@ -47,20 +47,23 @@ test.eq(0, pool.stats(core).open)
 | `get(core)` | An idle connection, or `none` when the caller is to make one. Waits in a fiber while all are lent. |
 | `Slot[T]` | Counts a connection that is being made; set `kept` once it is made. |
 | `give_back(core, conn, born, clean)` | Keeps a clean connection for the next `get`, or drops it. |
-| `forget(core)` | Stops counting a lent connection that the module closed itself. |
 | `close(core)` | Closes the pool and returns the idle connections, which the caller closes. |
-| `stats(core)`, `too_old(core, born)` | Open and idle connections, and whether one made at `born` is past `max_lifetime`. |
+| `stats(core)`, `too_old(core, born)` | Open and idle connections and the fibers that wait, and whether one made at `born` is past `max_lifetime`. |
 
 `cyber doc --api pool` prints every signature.
 
 ## Gotchas
 
-`T` is the handle of a connection, usually a reference such as `^Wire`, with a method `drop_connection()`. The pool
+`T` is the handle of a connection, a reference such as `^Wire` (the list of idle connections copies it), with a method
+`drop_connection()`. The pool
 calls it from `give_back` and `get`, which a cancelled fiber may run in a `@deinit`, so it must close the connection
 without writing to it or waiting.
 
 `get` and making the connection must not be separated by a wait: the pool counts the new connection from the moment
 `get` returns `none`, and only the `Slot` gives that back when making it fails or the fiber is cancelled.
+
+`Options.size` must be at least 1: check it before making a `Core`. A lent connection goes back once; a second
+`give_back` counts it twice.
 
 `give_back` needs the time at which the connection was made, by `time.monotonic()`, for `max_lifetime`. It runs from
 the `@deinit` of the handle that the module lends, so a connection goes back however the borrower's scope ends.

@@ -37,6 +37,14 @@
 - 모듈 안에서는 `use pools 'pool'`로 부른다: 세 모듈 모두 `fn pool(...)`을 가진다.
 - `#[runs_script]`를 쓰려고 `src/std/pool.zig`로 표준 모듈 표시를 했다.
 
+## Fable 리뷰
+
+- 보낸 `Core`가 비지 않았다(문서와 다름): `Waiters`에만 `@send`가 있었다. `Core`에 `@send`(같은 옵션의 빈 것)를 두고
+  시험을 더했다. 세 std 모듈은 보낼 때 새 `Core`를 만들어 영향이 없었다. 자동 보안 리뷰도 같은 것을 짚었다.
+- redis 재연결 때 `born`을 새로 잡는다. `Stats.waiting`(기다리는 fiber 수)을 더했다. `forget`은 `Slot`만 쓰므로 감췄다.
+- 고치지 않음: `get`이 `none`을 돌려주면 바로 `Slot`을 만들어야 하는 약속을 타입으로 강제하는 안(선택 타입
+  `idle(T)` · `make(Slot[T])`). 세 모듈은 지키고 있고, 지금은 문서로 둔다. `size` 검사와 두 번 반납은 문서에 적었다.
+
 ## 확인
 
 - 기존 시험이 그대로 돈다: `postgres_tx.cy`(공유 · 반납 · `Exhausted` · 스레드로 보내기 · 수명 · 취소된 fiber),

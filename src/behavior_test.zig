@@ -1757,6 +1757,7 @@ fn test_meta(run: *Runner) void {
     run.case("meta/ct_overload_ambiguous_local_error.cy");
     run.case("meta/ct_overload_nested_option_ambiguous_error.cy");
     run.case("meta/ct_overload_call_arg_once.cy");
+    run.case("meta/ct_neg_operand_widen.cy");
     run.case("meta/ct_overload_call_arg_ambiguous_error.cy");
     run.case("meta/ct_overload_call_arg_wide_ambiguous_error.cy");
     run.case("meta/ct_template_mismatch_args_free.cy");

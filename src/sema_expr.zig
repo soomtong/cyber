@@ -3534,7 +3534,7 @@ fn fitFloatLitLeft(c: *cy.Chunk, left: *sema.ExprResult, left_n: *ast.Node, righ
 }
 
 /// The operators of the arithmetic branch of `semaBinExpr`: bitwise, `+`, `-`, `*`, `/`, `%` and `**`.
-fn isChainOp(op: cy.BinaryExprOp) bool {
+pub fn isChainOp(op: cy.BinaryExprOp) bool {
     return switch (op) {
         .bitwiseAnd, .bitwiseOr, .bitwiseXor, .bitwiseLeftShift, .bitwiseRightShift,
         .star, .slash, .percent, .pow, .plus, .minus => true,

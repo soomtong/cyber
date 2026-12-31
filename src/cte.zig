@@ -3055,11 +3055,28 @@ fn eval_un_expr(c: *cy.Chunk, opt_target: ?*cy.Type, unary: *ast.Unary) !Expr {
 
             // A number literal expression is computed as the float that is expected (`-(7 / 2)`).
             const neg_t = sema_expr.unaryOperandTarget(opt_target);
-            const child = if (neg_t != null and neg_t.?.kind() == .float and sema_lit.numberLit(unary.child) != null)
+            // An operand that is a `-` or a `~` itself takes the expected type too (`- -m`, `-(-i * 1000000000)`).
+            var child = if (neg_t != null and neg_t.?.kind() == .float and sema_lit.numberLit(unary.child) != null)
                 try evalHint(c, unary.child, neg_t.?)
-            else
+            else if (neg_t != null and isNumberUnary(unary.child)) b: {
+                // `- -x` as the argument of the exact pass keeps the inner `-` in the exact pass too, as at runtime.
+                const saved_arg = c.ct_exact_arg;
+                defer c.ct_exact_arg = saved_arg;
+                if (isExactArg(c, node) and isMinus(unary.child)) c.ct_exact_arg = unary.child;
+                break :b try evalHint(c, unary.child, neg_t.?);
+            } else
                 try eval(c, unary.child);
             defer c.heap.destructValue(child);
+            // The operand takes the expected number type, as at runtime (`sema_expr.semaUnExpr`): `-x32` for an `int`
+            // widens `x32`. The argument of the exact pass of an overloaded call is not converted, except a `byte`,
+            // which has no `-`.
+            if (neg_t) |target_t| {
+                if (child.type.id() != target_t.id() and isEvalNumberType(child.type) and
+                    (!isExactArg(c, node) or child.type.kind() == .raw))
+                {
+                    if (evalNumberCast(child, target_t, true)) |val| child = TypeValue.init(target_t, val);
+                }
+            }
 
             switch (child.type.id()) {
                 bt.F32 => {
@@ -3162,6 +3179,37 @@ fn eval_un_expr(c: *cy.Chunk, opt_target: ?*cy.Type, unary: *ast.Unary) !Expr {
         else => {},
     }
     return c.reportErrorFmt("This compile-time expression is not supported: `{}`.", &.{v(node.type())}, node);
+}
+
+/// Whether `node` is the argument of the exact pass of an overloaded call (`Chunk.ct_exact_arg`), also inside
+/// parentheses (`h((-i))`).
+fn isExactArg(c: *cy.Chunk, node: *ast.Node) bool {
+    var arg = c.ct_exact_arg orelse return false;
+    while (true) {
+        if (arg == node) return true;
+        if (arg.type() != .group) return false;
+        arg = arg.cast(.group).child;
+    }
+}
+
+/// Whether `node` is a `-`, also inside parentheses.
+fn isMinus(node: *ast.Node) bool {
+    return switch (node.type()) {
+        .group => isMinus(node.cast(.group).child),
+        .unary_expr => node.cast(.unary_expr).op == .minus,
+        else => false,
+    };
+}
+
+/// Whether `node` is a `-` or a `~`, whose operand takes the expected type (`eval_un_expr`), or an operator whose left
+/// operand is one (`-g32() * 1000000000 + 1`), as `sema_expr.semaArithLeft` passes the hint down the chain.
+fn isNumberUnary(node: *ast.Node) bool {
+    return switch (node.type()) {
+        .group => isNumberUnary(node.cast(.group).child),
+        .unary_expr => node.cast(.unary_expr).op == .minus or node.cast(.unary_expr).op == .bitwiseNot,
+        .binExpr => sema_expr.isChainOp(node.cast(.binExpr).op) and isNumberUnary(node.cast(.binExpr).left),
+        else => false,
+    };
 }
 
 /// Converts the receiver `recv` between `str` and `EvalStr` for the method `name`. A `str` at compile time has the
@@ -3551,8 +3599,8 @@ fn eval_bin_expr(c: *cy.Chunk, opt_target: ?*cy.Type, left_n: *ast.Node, op: ast
             }
             switch (left_n.type()) {
                 .floatLit => {
-                    // Infer type from right.
-                    var right = try eval(c, right_n);
+                    // Infer type from right. A `-` or a `~` on the right negates a float (`1.5 * -b`).
+                    var right = if (isNumberUnary(right_n)) try evalHint(c, right_n, c.sema.f64_t) else try eval(c, right_n);
                     defer c.heap.destructValue(right);
                     var left = try evalHint(c, left_n, right.type);
                     try evalFitLit(c, &left, left_n, &right, right_n, op);
@@ -3562,7 +3610,10 @@ fn eval_bin_expr(c: *cy.Chunk, opt_target: ?*cy.Type, left_n: *ast.Node, op: ast
                 },
                 else => {},
             }
-            var left = try eval(c, left_n);
+            // The operand of a `-` or a `~` on the left takes the expected type, as at runtime: with an `int` target,
+            // `-g32() * 1000000000` widens `g32()` first (`sema_expr.semaArithLeft`, N-316).
+            const left_t = sema_lit.operandTarget(c, node, op, opt_target);
+            var left = if (left_t != null and isNumberUnary(left_n)) try evalHint(c, left_n, left_t.?) else try eval(c, left_n);
             // An operator method that borrows its receiver for the result keeps the operand (N-36).
             var keep_left = false;
             defer if (keep_left) keepCtTemp(c, left) else c.heap.destructValue(left);

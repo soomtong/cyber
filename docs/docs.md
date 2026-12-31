@@ -8589,6 +8589,7 @@ The operators of the built-in number types give the same value as at runtime:
 * `/` truncates. Integer `/` or `%` by zero is a compile error instead of the runtime panic.
 * `>>` is a logical shift. A shift of the width or more gives `0`.
 * A narrower integer widens to the type of the other operand.
+* The operand of `-` and `~` widens to the expected type, also on the left of a larger expression: for an `int` parameter, `-g32() * 1000000000` of `fn g32() -> i32` is `-3000000000`.
 * An integer and a float mix as they do at runtime: `const r = k * 2.5`, `const r = 2.5 * k` and `const t = k == 7.0` work for an integer constant `k`.
 
 Locals and parameters are variables as at runtime. A parameter can be assigned (`x = x + 3`, `a[1] = n`). A method call works on either (`t.len()` for `t := s + s`). A `&self` or `&&self` method (`p.reset()`, `o.p.set(9)`, `a[0].set(9)`) changes the local or the parameter, including a field or an element of it.

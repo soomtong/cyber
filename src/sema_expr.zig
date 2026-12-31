@@ -1346,6 +1346,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             // Both branches can have an owner. A borrow result lives as long as the owner that goes out of scope first.
             var if_owner: ?sema.LocalId = null;
             const expr_created = c.alias_created.items.len;
+            const expr_vals = c.alias_branch_vals.items.len;
             // The borrows of the branches start here, after those of the condition.
             var branch_created = expr_created;
 
@@ -1456,7 +1457,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             });
 
             const res = try takeHiddenResult(c, res_local.id, node);
-            try cy.sema_alias.noteBranchResult2(c, expr_created, branch_created, res);
+            try cy.sema_alias.noteBranchResult2(c, expr_created, branch_created, expr_vals, res);
             var if_res = sema.ExprResult.initOwned(res);
             if_res.data.value.parent_local = if_owner;
             return if_res;
@@ -1923,6 +1924,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             const unwrap = node.cast(.unwrap_res_or);
 
             const created_start = c.alias_created.items.len;
+            const vals_start = c.alias_branch_vals.items.len;
             const pending_start = c.alias_pending.items.len;
             var res = try c.sema_expr_cstr_template(unwrap.res, c.sema.result_tmpl);
             const sibling_start = cy.sema_alias.siblingStart(c, created_start, pending_start);
@@ -1978,7 +1980,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             });
 
             const ret = try takeHiddenResult(c, dst_local.id, node);
-            try cy.sema_alias.noteBranchResult(c, created_start, ret);
+            try cy.sema_alias.noteBranchResult(c, created_start, vals_start, ret);
             var unwrap_ret = sema.ExprResult.initOwned(ret);
             unwrap_ret.data.value.parent_local = owner;
             return unwrap_ret;
@@ -1986,15 +1988,17 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
         .unwrap_res_or_block => {
             const unwrap = node.cast(.unwrap_res_or_block);
             const created_start = c.alias_created.items.len;
+            const vals_start = c.alias_branch_vals.items.len;
             const res = try c.sema_expr_cstr_template(unwrap.res, c.sema.result_tmpl);
             const ret = try semaUnwrapResElse(c, res, unwrap.res, unwrap.capture, unwrap.else_stmts, .must_not_end, node);
-            try cy.sema_alias.noteBranchResult(c, created_start, ret.ir);
+            try cy.sema_alias.noteBranchResult(c, created_start, vals_start, ret.ir);
             return ret;
         },
         .unwrap_or => {
             const unwrap = node.cast(.unwrap_or);
 
             const created_start = c.alias_created.items.len;
+            const vals_start = c.alias_branch_vals.items.len;
             const pending_start = c.alias_pending.items.len;
             var opt = try semaElseOption(c, unwrap.opt, unwrap.default);
             const sibling_start = cy.sema_alias.siblingStart(c, created_start, pending_start);
@@ -2031,7 +2035,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
 
             c.varStack.items[res_local.id].type = .local;
             const expr = try takeHiddenResult(c, res_local.id, node);
-            try cy.sema_alias.noteBranchResult(c, created_start, expr);
+            try cy.sema_alias.noteBranchResult(c, created_start, vals_start, expr);
             var unwrap_ret = sema.ExprResult.initOwned(expr);
             unwrap_ret.data.value.parent_local = owner;
             return unwrap_ret;
@@ -2040,6 +2044,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             const unwrap = node.cast(.unwrap_or_block);
 
             const created_start = c.alias_created.items.len;
+            const vals_start = c.alias_branch_vals.items.len;
             var opt = try semaElseOption(c, unwrap.opt, null);
             const owner = try sema_borrow.joinBranchOwner(c, null, opt);
             opt = try sema_stmt.semaElseOptionOwner(c, opt, unwrap.opt);
@@ -2069,7 +2074,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             });
 
             const res = try takeHiddenResult(c, res_local.id, node);
-            try cy.sema_alias.noteBranchResult(c, created_start, res);
+            try cy.sema_alias.noteBranchResult(c, created_start, vals_start, res);
             var unwrap_ret = sema.ExprResult.initOwned(res);
             unwrap_ret.data.value.parent_local = owner;
             return unwrap_ret;
@@ -2390,7 +2395,7 @@ pub fn semaIsError(c: *cy.Chunk, rec: sema.ExprResult, node: *ast.Node) !sema.Ex
 /// - A borrow of an option (`o &?str`, `for xs |&o|`) is read in place through the borrow.
 /// - The body is evaluated conditionally, so it cannot move an outer local, like the default of `?else`.
 fn semaOptChain(c: *cy.Chunk, chain: *ast.OptChain, node: *ast.Node) !sema.ExprResult {
-    const chain_created = c.alias_created.items.len;
+    const chain_vals = c.alias_branch_vals.items.len;
     var opt = try c.semaExpr(chain.opt, .{});
     const borrows_opt = switch (opt.type.kind()) {
         .borrow, .ex_borrow => opt.type.getRefLikeChild().?.kind() == .option,
@@ -2500,7 +2505,7 @@ fn semaOptChain(c: *cy.Chunk, chain: *ast.OptChain, node: *ast.Node) !sema.ExprR
     }
     c.varStack.items[res_local.id].type = .local;
     const res = try takeHiddenResult(c, res_local.id, node);
-    try cy.sema_alias.noteChainResult(c, chain_created, res);
+    try cy.sema_alias.noteChainResult(c, chain_vals, res);
     var chain_res = sema.ExprResult.initOwned(res);
     chain_res.data.value.parent_local = owner;
     return chain_res;

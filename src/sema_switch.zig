@@ -299,6 +299,7 @@ pub fn semaSwitchExpr(c: *cy.Chunk, block: *ast.SwitchBlock, cstr: sema.Cstr) !s
     defer case_moves.deinit(c.alloc);
     info.moves = &case_moves;
     const created_start = c.alias_created.items.len;
+    const vals_start = c.alias_branch_vals.items.len;
     try semaSwitchBody(c, &info, block, control);
     if (case_moves.kept.items.len > 0) {
         try sema_stmt.joinBranchMoves(c, @ptrCast(block), 0, case_moves.branches.items, case_moves.kept.items, true);
@@ -318,7 +319,7 @@ pub fn semaSwitchExpr(c: *cy.Chunk, block: *ast.SwitchBlock, cstr: sema.Cstr) !s
 
     const res = (try sema_expr.semaLocal(c, res_local.id, info.node)).ir;
     c.varStack.items[res_local.id].type = .dead;
-    try sema_alias.noteBranchResult(c, created_start, res);
+    try sema_alias.noteBranchResult(c, created_start, vals_start, res);
     var switch_res = sema.ExprResult.initOwned(res);
     switch_res.data.value.parent_local = info.borrow_owner;
     return switch_res;

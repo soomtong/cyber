@@ -283,10 +283,6 @@ pub const Chunk = struct {
     alias_branch_srcs: std.ArrayList(cy.sema.LocalId) = .empty,
     /// Where the entries of `alias_branch_srcs` of the innermost statement being analyzed start.
     alias_stmt_branch_srcs: usize = 0,
-    /// The branch values of the statement being analyzed whose place cannot be marked again at the end of the statement
-    /// (`if (c) &ys[k + 1][0] else ...`, `sema_alias.branchUnmarked`), with the length of `alias_created` when each was
-    /// noted. A local cannot keep the value of a branch expression whose `branch_created` range holds one (N-319).
-    alias_branch_unheld: std.ArrayList(cy.sema_alias.BranchUnheld) = .empty,
     /// The hidden locals of the branch expressions of the statement (`sema_alias.noteBranchResult`), by their IR id.
     alias_branch_locals: std.ArrayList(cy.sema_alias.BranchLocal) = .empty,
     /// The branch values of the statement that no branch expression has taken yet (`sema_alias.noteBranchValue`).
@@ -702,7 +698,6 @@ pub const Chunk = struct {
         self.alias_ptr_subst.deinit(self.alloc);
         self.alias_temp_src.deinit(self.alloc);
         self.alias_branch_srcs.deinit(self.alloc);
-        self.alias_branch_unheld.deinit(self.alloc);
         self.alias_branch_locals.deinit(self.alloc);
         self.alias_branch_vals.deinit(self.alloc);
         self.alias_branch_lists.deinit(self.alloc);

@@ -2093,6 +2093,9 @@ a branch borrows (`v := &(if (c) &ys[0] else &zs)[0].ns[0]`) holds the lists of 
 does not borrow itself (a local borrow `r`, a call, the option of `?else`) or one further inside the branch value
 (`(if (c) w1 else w2).rows[0]`) cannot be found again, and keeping its element is the error '... borrows into the
 elements of a list that a branch expression gives, ...': keep the value of the branch expression in a local first.
+So is a list that a `scope` call returns (`v := &firstl(&ys)[0].ns[0]` is the error '... borrows into the elements of a
+list that cannot be found again after the statement, ...'), while `r := firstl(&ys)` and then `v := &r[0].ns[0]` is
+checked.
 Writing another element of the copy panics too, just as writing another element through the same name is a compile error. A `&&` call panics even when
 the method changes nothing that is managed. Resizing (a shared buffer is copied first, so `ys.clear()`, `ys.remove(0)`
 and `ys << v` leave the elements of `xs` alone) and replacing the whole variable (`xs = {...}`) free no element and

@@ -3486,37 +3486,30 @@ pub fn restoreSiblingLater(c: *cy.Chunk, s: *SiblingLater) void {
     }
 }
 
+/// Takes the branch values of the body of a `?.` chain from the index `vals_start` of `Chunk.alias_branch_vals` on for
+/// its hidden local `res`, since the body is a branch too (N-319). Without this an outer branch expression would take
+/// them.
+pub fn noteChainResult(c: *cy.Chunk, vals_start: usize, res: *ir.Expr) !void {
+    // A place that indexes a list of the result (`(o?.rows_of(&ys[0])).?[0]`) has no list of a branch to mark.
+    const taken = try takeBranchLists(c, vals_start);
+    if (res.code != .local) return;
+    const n: u32 = @intCast(c.alias_created.items.len);
+    try c.alias_branch_locals.append(c.alloc, .{ .id = res.cast(.local).id, .decl = declOfIrLocal(c, res),
+        .unheld = taken.unheld, .created = .{ n, n }, .lists = null });
+}
+
 /// Records the value `res` of an `if` or `switch` expression or of `?else` · `!else`, which is read out of a hidden
 /// local and borrows what its branches borrowed (`Chunk.alias_created` from `start` on). Those borrows were made before
 /// the arguments that come after the value. The value is therefore recorded like a `scope` call (`call_only`), so that
 /// a call that takes it finds a later argument that could change the place (`noteCallOfCreated`,
 /// `take(if (c) first_of(&h) else ..., grow(h2))`).
-/// Takes the branch values from `start` on whose place cannot be marked again (`Chunk.alias_branch_unheld`) for the
-/// hidden local `res` of a `?.` chain, whose body is a branch too (N-319). Without this an outer branch expression
-/// would take them.
-pub fn noteChainResult(c: *cy.Chunk, start: usize, res: *ir.Expr) !void {
-    var u = c.alias_branch_unheld.items.len;
-    while (u > 0 and c.alias_branch_unheld.items[u - 1].created >= start) u -= 1;
-    var unheld: ?*ast.Node = null;
-    if (u < c.alias_branch_unheld.items.len) {
-        unheld = c.alias_branch_unheld.items[u].node;
-        c.alias_branch_unheld.items.len = u;
-    }
-    // A place that indexes a list of the result (`(o?.rows_of(&ys[0])).?[0]`) has no list of a branch to mark.
-    _ = try takeBranchLists(c, start);
-    if (res.code != .local) return;
-    const n: u32 = @intCast(c.alias_created.items.len);
-    try c.alias_branch_locals.append(c.alloc, .{ .id = res.cast(.local).id, .decl = declOfIrLocal(c, res), .unheld = unheld,
-        .created = .{ n, n }, .lists = null });
-}
-
-pub fn noteBranchResult(c: *cy.Chunk, start: usize, res: *ir.Expr) !void {
-    return noteBranchResult2(c, start, start, res);
+pub fn noteBranchResult(c: *cy.Chunk, start: usize, vals_start: usize, res: *ir.Expr) !void {
+    return noteBranchResult2(c, start, start, vals_start, res);
 }
 
 /// `noteBranchResult` for a value whose branches wrote only the borrows from `branch_start` on. The ones before are those
 /// of the condition (`if (first(&xs).n == 0) &a else &b`).
-pub fn noteBranchResult2(c: *cy.Chunk, start: usize, branch_start: usize, res: *ir.Expr) !void {
+pub fn noteBranchResult2(c: *cy.Chunk, start: usize, branch_start: usize, vals_start: usize, res: *ir.Expr) !void {
     if (!res.type.info.borrow_only) return;
     // When a branch borrows into a list or a map that a global holds (`if (c) &G.xs[0] else ...`), the hidden local
     // that the value is read out of borrows there too. An inner expression took the entries of its own branches.
@@ -3538,21 +3531,15 @@ pub fn noteBranchResult2(c: *cy.Chunk, start: usize, branch_start: usize, res: *
             }
         }
     }
-    // The branch values whose place cannot be marked again go to the hidden local (N-319).
-    var u = c.alias_branch_unheld.items.len;
-    while (u > 0 and c.alias_branch_unheld.items[u - 1].created >= start) u -= 1;
-    var unheld: ?*ast.Node = null;
-    if (u < c.alias_branch_unheld.items.len) {
-        unheld = c.alias_branch_unheld.items[u].node;
-        c.alias_branch_unheld.items.len = u;
-    }
+    // The branch values go to the hidden local, which ends with the statement before its kept places are marked
+    // (`holdSliceBuffers`): a value whose place cannot be marked again (N-319) and the lists that they borrow (N-320).
+    const taken = try takeBranchLists(c, vals_start);
     const depth = c.semaProcs.items.len;
     const items = c.alias_created.items;
-    // The hidden local ends with the statement, before its kept places are marked (`holdSliceBuffers`).
-    const lists = try takeBranchLists(c, start);
     if (res.code == .local) {
-        try c.alias_branch_locals.append(c.alloc, .{ .id = res.cast(.local).id, .decl = declOfIrLocal(c, res), .unheld = unheld,
-            .created = .{ @intCast(@min(branch_start, items.len)), @intCast(items.len) }, .lists = lists });
+        try c.alias_branch_locals.append(c.alloc, .{ .id = res.cast(.local).id, .decl = declOfIrLocal(c, res),
+            .unheld = taken.unheld, .created = .{ @intCast(@min(branch_start, items.len)), @intCast(items.len) },
+            .lists = taken.lists });
     }
     if (res.code == .local) {
         if (hiddenLocalVar(c, res)) |l| l.inner.local.branch_created = .{ @intCast(@min(branch_start, items.len)), @intCast(items.len) };
@@ -3819,12 +3806,6 @@ pub fn holdElemIndexes(c: *cy.Chunk, init: *ir.Expr, node: *ast.Node) !void {
     try holdElemIndexesIn(c, init, &after_code, node);
 }
 
-/// A branch value whose place cannot be marked again (`Chunk.alias_branch_unheld`).
-pub const BranchUnheld = struct {
-    node: *ast.Node,
-    created: u32,
-};
-
 /// The hidden local of a branch expression of the statement (`Chunk.alias_branch_locals`): its IR id, the borrows that
 /// its branches wrote as a range of `alias_created`, and a branch value whose place cannot be marked again.
 pub const BranchLocal = struct {
@@ -3838,19 +3819,34 @@ pub const BranchLocal = struct {
     lists: ?[2]u32,
 };
 
-/// The value of a branch (`Chunk.alias_branch_vals`) with the length of `alias_created` when it was noted.
+/// The value of a branch (`Chunk.alias_branch_vals`), and the value itself or an inner branch value whose place cannot
+/// be marked again (`branchUnmarked`).
 pub const BranchVal = struct {
     expr: *ir.Expr,
-    created: u32,
+    unheld: ?*ast.Node,
 };
 
-/// Takes the branch values from `start` on and returns the lists that they borrow (`BranchLocal.lists`).
-fn takeBranchLists(c: *cy.Chunk, start: usize) !?[2]u32 {
-    var i = c.alias_branch_vals.items.len;
-    while (i > 0 and c.alias_branch_vals.items[i - 1].created >= start) i -= 1;
+/// What a branch expression takes from the values of its branches (`takeBranchLists`).
+const TakenBranches = struct {
+    unheld: ?*ast.Node = null,
+    lists: ?[2]u32 = null,
+};
+
+/// Takes the branch values from the index `start` of `Chunk.alias_branch_vals` on, its length when the branch expression
+/// began: the first whose place cannot be marked again (`BranchLocal.unheld`) and the lists that they borrow
+/// (`BranchLocal.lists`).
+fn takeBranchLists(c: *cy.Chunk, start: usize) !TakenBranches {
+    const i = @min(start, c.alias_branch_vals.items.len);
     defer c.alias_branch_vals.items.len = i;
+    var res: TakenBranches = .{};
+    for (c.alias_branch_vals.items[i..]) |val| {
+        if (val.unheld) |node| {
+            res.unheld = node;
+            break;
+        }
+    }
+    if (i == c.alias_branch_vals.items.len) return res;
     const first: u32 = @intCast(c.alias_branch_lists.items.len);
-    if (i == c.alias_branch_vals.items.len) return null;
     for (c.alias_branch_vals.items[i..]) |val| {
         var e = val.expr;
         while (e.code == .lift) e = e.cast(.lift).child;
@@ -3859,12 +3855,13 @@ fn takeBranchLists(c: *cy.Chunk, start: usize) !?[2]u32 {
             continue;
         }
         // The value of an inner branch expression (`if (a) (if (b) &xs else &ys) else &zs`).
-        const inner = branchLocal(c, e) orelse return null;
-        const lists = inner.lists orelse return null;
+        const inner = branchLocal(c, e) orelse return res;
+        const lists = inner.lists orelse return res;
         var k = lists[0];
         while (k < lists[1]) : (k += 1) try c.alias_branch_lists.append(c.alloc, c.alias_branch_lists.items[k]);
     }
-    return .{ first, @intCast(c.alias_branch_lists.items.len) };
+    res.lists = .{ first, @intCast(c.alias_branch_lists.items.len) };
+    return res;
 }
 
 /// Reports a branch value that borrows an element at a computed index, when the kept value reads the hidden local
@@ -4255,7 +4252,6 @@ pub const StmtMark = struct {
     subst: usize,
     temp_src: usize,
     branch_srcs: usize,
-    branch_unheld: usize,
     branch_locals: usize,
     branch_vals: usize,
     branch_lists: usize,
@@ -4280,7 +4276,6 @@ pub fn stmtMark(c: *cy.Chunk) StmtMark {
         .subst = c.alias_ptr_subst.items.len,
         .temp_src = c.alias_temp_src.items.len,
         .branch_srcs = c.alias_branch_srcs.items.len,
-        .branch_unheld = c.alias_branch_unheld.items.len,
         .branch_locals = c.alias_branch_locals.items.len,
         .branch_vals = c.alias_branch_vals.items.len,
         .branch_lists = c.alias_branch_lists.items.len,
@@ -4302,7 +4297,6 @@ pub fn resetStmt(c: *cy.Chunk, m: StmtMark) void {
     c.alias_ptr_subst.items.len = @min(c.alias_ptr_subst.items.len, m.subst);
     c.alias_temp_src.items.len = @min(c.alias_temp_src.items.len, m.temp_src);
     c.alias_branch_srcs.items.len = @min(c.alias_branch_srcs.items.len, m.branch_srcs);
-    c.alias_branch_unheld.items.len = @min(c.alias_branch_unheld.items.len, m.branch_unheld);
     c.alias_branch_locals.items.len = @min(c.alias_branch_locals.items.len, m.branch_locals);
     c.alias_branch_vals.items.len = @min(c.alias_branch_vals.items.len, m.branch_vals);
     c.alias_branch_lists.items.len = @min(c.alias_branch_lists.items.len, m.branch_lists);
@@ -4360,17 +4354,13 @@ pub fn noteBranchValue(c: *cy.Chunk, res: sema.ExprResult) !void {
         try c.alias_global_created.append(c.alloc, .{ .expr = res.ir, .proc = c.semaProcs.items.len });
     }
     try sourceLocals2(c, res.ir, &c.alias_branch_srcs, false);
-    try c.alias_branch_vals.append(c.alloc, .{ .expr = res.ir, .created = @intCast(c.alias_created.items.len) });
     // Or the value of an inner branch expression that took such a value (`if (a) (if (b) &ys[k][0] else ...) else ...`).
     const inner: ?*ast.Node = if (res.ir.code == .address_of)
         (if (placeLocalRoot(res.ir.cast(.address_of).expr)) |l| unheldLocal(c, l) else null)
     else
         unheldLocal(c, res.ir);
-    if (inner) |node| {
-        try c.alias_branch_unheld.append(c.alloc, .{ .node = node, .created = @intCast(c.alias_created.items.len) });
-    } else if (try branchUnmarked(c, res.ir)) {
-        try c.alias_branch_unheld.append(c.alloc, .{ .node = res.ir.node, .created = @intCast(c.alias_created.items.len) });
-    }
+    const unheld = inner orelse if (try branchUnmarked(c, res.ir)) res.ir.node else null;
+    try c.alias_branch_vals.append(c.alloc, .{ .expr = res.ir, .unheld = unheld });
     return noteScopeValue(c, res, false);
 }
 
@@ -6342,6 +6332,11 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
             if (!slicePath(c, slice, null)) {
                 // A span that is not a local (`cs[0..]`) lends the elements of a slice that no other path reaches.
                 if (spanOfSpan(c, slice)) return reportTempSpan(c, place.node);
+                // A list that a `scope` call returns (`&firstl(&ys)[0].ns[0]`) cannot be found again to mark its elements
+                // (N-321). The places of the branches are checked where they are kept (N-319).
+                if (place_idx < branch_start and isManagedSlice(c, slice.type) and elemType(slice).isManaged()) {
+                    return c.reportErrorFmt("`{}` borrows into the elements of a list that cannot be found again after the statement, so the borrow cannot be checked while a local keeps it. Keep the list in a local first.", &.{v(placeText(c, place.node))}, place.node);
+                }
                 continue;
             }
             if (!slicePath(c, slice, writes)) {

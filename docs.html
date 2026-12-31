@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1157-ecacc4d</span>
+    <span class="version">v0.5.18-dev 1159-94cbfd3</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -9637,6 +9637,7 @@ fn main() -&gt; !void:
 </code></pre>
 <ul>
 <li><code>coap.text(text)</code> and <code>coap.cbor(value)!</code> make responses with their content format. <code>coap.Response{status: 204}</code> has none.</li>
+<li><code>req.cbor(T)!</code> reads the payload of a request as CBOR. For a payload from a device you do not control, <code>req.cbor(T, {strict: true, ignore_unknown: false}, &amp;&amp;diag)</code> takes the options of <code>cbor.decode</code>. A handler that returns the error with <code>!</code> answers 5.00, so a bad payload is better answered with 4.00 by the handler: <code>p := req.cbor(T, opts, &amp;&amp;diag) !else: return coap.text('%{diag.path}: %{diag.msg}', 400)</code>. <code>res.cbor(T, opts)</code> takes the options too.</li>
 <li>A client repeats a request when it hears nothing. The server answers the copy with the first answer, and the handler runs once. It remembers the last 4096 requests (<code>max_remembered</code>), each for up to 247 seconds.</li>
 <li>When a handler takes longer than a second (<code>ack_delay</code>), the client is told to wait, and the answer is sent until the client acknowledges it. A handler that computes keeps the server from that, so give long work to a thread: <code>(spawn work(x)).await()</code>.</li>
 <li>The payload of a <code>GET</code> that is larger than 1024 bytes goes out in blocks, and the handler runs for each block. The client sees by an <code>ETag</code> that the payload changed between two blocks.</li>

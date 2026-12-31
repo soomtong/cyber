@@ -78,6 +78,22 @@ t.eq(8080, toml.decode(Config, fixed, closed)!.servers[1].port)
 -- A type error comes first.
 t.eq(error.Type, toml.decode(Config, src.replace('port = 443', 'port = "443"'), closed).unwrap_error())
 t.eq(error.UnknownField, toml.to(Config, toml.Value.table(toml.parse(src)!), closed).unwrap_error())
+-- A misspelled required key is listed also when the missing field is the error: the tables seen so far are.
+t.eq(error.MissingField, toml.decode(Config, src.replace('title = "demo"', 'titel = "demo"'), closed, &&diag).unwrap_error())
+t.eq({'$.titel'}, diag.unknown)
+-- A table's own keys come before those of the tables inside it.
+t.eq(error.UnknownField, toml.decode(Config, 'zzz = 1\n' + src, closed, &&diag).unwrap_error())
+t.eq('$.zzz', diag.path)
+t.eq('demo', toml.decode(Config, src, {})!.title)
+-- In a struct that is a value of a `Map`.
+type Item:
+    n int
+
+t.eq(error.UnknownField, toml.decode(Map[str, Item], '[a]\nn = 1\nq = 2', closed, &&diag).unwrap_error())
+t.eq('$.a.q', diag.path)
+-- A `Diag` used again starts empty.
+_ = toml.to(Item, toml.Value.table(toml.parse('n = 1')!), &&diag)!
+t.eq('', diag.msg)
 
 -- Conversion errors tell where.
 t.eq(error.Type, toml.decode(Config, src.replace('port = 443', 'port = "443"'), &&diag).unwrap_error())

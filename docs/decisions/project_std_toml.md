@@ -154,4 +154,8 @@ TOML 1.1.0(2025-12-18)을 따른다. Python 3.15 `tomllib`도 1.1이다. 1.0과 
 - 끄면 `error.UnknownField`. `json`은 필드 변환 전에 검사하지만 `toml`은 변환이 끝난 뒤 `diag.unknown`의 첫 경로를
   `diag.path`로 준다: 설정 파일은 사람이 고치므로 모르는 키를 한 번에 다 보여 주는 것이 낫다. 그래서 타입 오류가 먼저다.
 - 메시지에는 키를 넣지 않는다(경로가 보여 줌, `json`과 같은 이유).
-- 확인: `src/test/modules/toml.cy`(경로, 둘 다 나열, 고친 문서, 타입 오류가 먼저, `to`).
+- Fable 리뷰: 모르는 키 검사를 필드 변환 앞으로 옮겼다. 필수 키의 철자가 틀리면 `MissingField`와 함께 그 키가
+  `diag.unknown`에 남고(본 데까지), 한 표의 제 키가 안쪽 표의 키보다 앞선다. `to`가 `msg`도 지운다. 정수 → float의
+  반올림을 문서에 적었다.
+- 확인: `src/test/modules/toml.cy`(경로, 둘 다 나열, 고친 문서, 타입 오류가 먼저, `to`, 빠진 필드와 함께 나열, 순서,
+  `Map` 값의 struct, 다시 쓴 `Diag`).

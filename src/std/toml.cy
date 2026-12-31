@@ -57,10 +57,12 @@ type Error error:
     case UnknownField
 
 --| How `decode` and `to` convert. TOML is typed, so the rules are already strict: a string is not a number, a float is
---| not an integer, and a key does not come twice. Only an integer converts to a float.
+--| not an integer, and a key does not come twice. Only an integer converts to a float, rounded to the nearest one when it
+--| has more digits than the float holds.
 type DecodeOptions:
     --| Leaves out a key that no struct field takes and lists it in `diag.unknown`. Off, such a key is
-    --| `error.UnknownField` at its path, once everything else converted, with all of them in `diag.unknown`.
+    --| `error.UnknownField` once everything else converted: `diag.path` is the first of `diag.unknown`, which lists all
+    --| of them, the keys of a table before those of the tables inside it.
     ignore_unknown bool = true
 
 --| The errors of `encode` and `from`.
@@ -1295,7 +1297,7 @@ fn to(%T type, v Value, opts DecodeOptions) -> ConvertError!T:
 
 --| `to` with options. On failure, `diag.msg` tells why and `diag.path` where.
 fn to(%T type, v Value, opts DecodeOptions, diag &&Diag) -> ConvertError!T:
-    diag.path = ''
+    diag.msg, diag.path = '', ''
     diag.unknown = {}
     diag.line, diag.col, diag.pos = 0, 0, 0
     res := to_ref(T, &v, '$', diag) !else |err|:
@@ -1483,6 +1485,15 @@ fn to(%T type, v Value, opts DecodeOptions, diag &&Diag) -> ConvertError!T:
                         -- Fields are initialized one by one. When one fails, it and the rest get zero values
                         -- so that `res` is whole and is destructed as usual.
                         -- A missing key takes the field's default value (`x int = 3`) when it has one.
+                        -- The keys that no field takes are listed first, so that a misspelled key shows also when
+                        -- a field fails, and a table's own keys come before those of the tables inside it.
+                        for t.entries |e|:
+                            known := false
+                            #for 0..info.fields.len() |i|:
+                                if e.key == #{info.fields[i].name}:
+                                    known = true
+                            if !known:
+                                diag.unknown.append(at + key_path(e.key))
                         var res T = undef
                         #for 0..info.fields.len() |i|:
                             begin:
@@ -1498,13 +1509,6 @@ fn to(%T type, v Value, opts DecodeOptions, diag &&Diag) -> ConvertError!T:
                                             @ptr_init(*meta.access(res, rest.name), zero(rest.type))
                                         return err
                                     @ptr_init(*meta.access(res, field.name), elem)
-                        for t.entries |e|:
-                            known := false
-                            #for 0..info.fields.len() |i|:
-                                if e.key == #{info.fields[i].name}:
-                                    known = true
-                            if !known:
-                                diag.unknown.append(at + key_path(e.key))
                         return res
                     else:
                         return mismatch(diag, 'a table', v)

@@ -3019,7 +3019,7 @@
       "methods": [],
       "funcs": [],
       "aliases": {}},
-    {"module": "toml", "name": "DecodeOptions", "syntax": "DecodeOptions", "kind": "struct", "doc": "How `decode` and `to` convert. TOML is typed, so the rules are already strict: a string is not a number, a float is not an integer, and a key does not come twice. Only an integer converts to a float.",
+    {"module": "toml", "name": "DecodeOptions", "syntax": "DecodeOptions", "kind": "struct", "doc": "How `decode` and `to` convert. TOML is typed, so the rules are already strict: a string is not a number, a float is not an integer, and a key does not come twice. Only an integer converts to a float, rounded to the nearest one when it has more digits than the float holds.",
       "methods": [],
       "funcs": [],
       "aliases": {}},

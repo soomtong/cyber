@@ -198,6 +198,10 @@
 
 ## 수정
 
+- 컴파일 시간 매개변수(`%T type`, `%N int`)를 둔 오버로드에 컴파일 시간에 평가할 수 없는 인자(지역 변수, 람다,
+  `{x: 1}`)를 넘기면 다음 오버로드로 간다(N-186). 전에는 `fn g(a str, b ?int)`가 곁에 있어도 `g(s, 3)`이 'Cannot find the
+  symbol `s`.'로 끝났다. 평가하다 실패한 인자(`10 / K`에서 `K`가 0)는 그대로 컴파일 오류다. 템플릿이 타입 매개변수를 오버로드된 호출에 넘기는 `g(T, 1)`도 `%T type` 판으로 간다(N-188). 전에는 'A
+  compile-time value of the type `type` cannot be expanded here.'였다.
 - 타입 인자를 준 함수 템플릿이 돌려준 빌림도 검사한다(N-297). `r := first[int](&p)` 뒤에 `p.xs`를 바꾸면 이름으로 부를 때처럼
   'This needs exclusive access to `p`, but another borrow of it is alive.'다. 전에는 통과해서 해제된 메모리를 읽었다. 그런 호출의
   결과를 `scope` 빌림으로 돌려주는 맞는 함수는 'Cannot tell which value the returned borrow points into.'로 거부됐고, 이제 된다.

@@ -89,4 +89,36 @@ fn call_cap() -> int:
     return cap(|x| k.len() + x, 'abc') * 10 + cap(|x| k.len(), 4)
 test.eq(64, call_cap())
 
+-- An argument that is known only at run time goes on to the next overload too: a local, a lambda, a literal of a
+-- struct (N-186).
+fn rt(%T type, x T) -> int:
+    return 1
+fn rt(a str, b ?int) -> int:
+    return 2
+fn rt(f Func[fn(int) -> int], b ?int) -> int:
+    return f(b ?else 0)
+fn rt(r R, b ?int) -> int:
+    return r.n
+fn call_rt() -> int:
+    s := 'ab'
+    k := 5
+    return rt(s, 3) * 1000 + rt(|x| x + k, 3) + rt(R{n: 100}, 3) + rt(int, 3) * 10000
+test.eq(12108, call_rt())
+
+-- An initializer that a type cannot be made from.
+fn lit(%T type, x int) -> int:
+    return 1
+fn lit(r R, b ?int) -> int:
+    return r.n
+test.eq(7, lit({n: 7}, 3))
+
+-- A template passes its type parameter on to an overloaded call (N-188).
+fn tp(%T type, x int) -> str:
+    return 'type'
+fn tp(a str, b ?int) -> str:
+    return a
+fn wrap(%T type) -> str:
+    return tp(T, 1)
+test.eq('type', wrap(int))
+
 --cytest: pass

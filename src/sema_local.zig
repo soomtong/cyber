@@ -1648,6 +1648,18 @@ pub fn lookupIdent2(self: *cy.Chunk, name: []const u8, node: *ast.Node) !LookupI
     return self.reportErrorFmt("Undeclared variable `{}`.", &.{v(name)}, node);
 }
 
+/// Whether `name` is a local of the function that is being checked, or of a function around a lambda in it.
+pub fn namesLocal(c: *cy.Chunk, name: []const u8) bool {
+    var i = c.semaProcs.items.len;
+    while (i > 0) {
+        i -= 1;
+        const proc = &c.semaProcs.items[i];
+        if (proc.var_cache_entries.contains(name)) return true;
+        if (proc.isStaticFuncBlock) break;
+    }
+    return false;
+}
+
 pub fn lookupStaticIdent(c: *cy.Chunk, name: []const u8, node: *ast.Node) !?LookupIdentResult {
     const res = try lookupStaticIdent2(c, name, node);
     if (c.compiler.record_refs) {

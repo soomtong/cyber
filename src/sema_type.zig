@@ -2202,6 +2202,6 @@ pub fn ensure_eval_eligible_type(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node)
     if (!type_.isConstExpandable()) {
         const name = try c.sema.allocTypeName(type_);
         defer c.alloc.free(name);
-        return c.reportErrorFmt("Expected a type whose values can be made at compile time, found `{}`.", &.{v(name)}, node);
+        return cte.reportUnevaluable(c, "Expected a type whose values can be made at compile time, found `{}`.", &.{v(name)}, node);
     }
 }

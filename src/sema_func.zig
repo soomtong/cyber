@@ -1705,10 +1705,7 @@ fn checkAmbiguousCtCall(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []con
             defer c.compiler.ct_eval_steps = saved_steps + (c.compiler.ct_once_steps - saved_once);
             const res = matchFuncSigCt(c, func.sig, pre_args, end_args, .{ .req_value = true }, &match_err, node) catch |err| {
                 if (err != error.CompileError or c.compiler.ct_limit_reached or hasFailedOnceArg(pre_args)) return err;
-                for (c.compiler.reports.items[report_start..]) |*report| {
-                    report.deinit(c.alloc);
-                }
-                c.compiler.reports.items.len = report_start;
+                c.compiler.dropReportsFrom(report_start);
                 continue;
             } orelse continue;
             // The arguments are not passed to a call: each is dropped, as on a mismatch (`matchFuncSigCt`).
@@ -1776,10 +1773,7 @@ fn checkAmbiguousCallArgs(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []c
             if (err != error.CompileError or c.compiler.ct_limit_reached) return err;
             // The type of the argument depends on the parameter after all (a template that infers from the target), so
             // the call is not checked.
-            for (c.compiler.reports.items[report_start..]) |*report| {
-                report.deinit(c.alloc);
-            }
-            c.compiler.reports.items.len = report_start;
+            c.compiler.dropReportsFrom(report_start);
             return;
         };
         args[i] = .{ .type = .probe_resolved, .data = .{ .pre_resolved = res }, .resolve_t = .null, .res = undefined, .node = arg.node };
@@ -1809,10 +1803,7 @@ fn checkAmbiguousArgs(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, probe_pre: []cons
             const res = tryRtOverload(c, func, probe_pre, probe_end, loc, exact, true, &match_err, node) catch |err| {
                 // A compile-time limit is not a mismatch of the candidate: the next one would only run into it again.
                 if (err != error.CompileError or c.compiler.ct_limit_reached) return err;
-                for (c.compiler.reports.items[report_start..]) |*report| {
-                    report.deinit(c.alloc);
-                }
-                c.compiler.reports.items.len = report_start;
+                c.compiler.dropReportsFrom(report_start);
                 continue;
             };
             if (res != null) {
@@ -2869,7 +2860,8 @@ fn hasViewAttr(template: *cy.sym.FuncTemplate) bool {
 /// That is an argument that does not have the type of the parameter, an inferred lambda whose body does not
 /// have the result type of the parameter, a literal that cannot be made for the parameter, and an argument
 /// whose type does not have the form that the infer parameters are bound from (`inferCtArgs`).
-/// An error inside the argument is reported, and so is an error of the declaration.
+/// An error inside the argument is reported, and so is an error of the declaration. The argument of a compile-time
+/// parameter (`%T type`) is the exception: one that fails to evaluate is `.incompat` (`evalCtArg`).
 fn matchTemplateArg(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, template: *cy.sym.FuncTemplate,
     template_ctx: *sema_resolve.ResolveContext, param_idx: usize, overloaded: bool, comptime sema_func: bool) !Argument {
 
@@ -3036,19 +3028,42 @@ fn matchTemplateArg(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, template
 }
 
 /// Evaluates a compile-time argument for a parameter of type `target_t`. With `overloaded`, an argument of another
-/// type is null instead of a type error.
+/// type is null instead of a type error. So is an argument that cannot be evaluated at compile time, such as a local, a
+/// lambda or an initializer that the parameter's type cannot be made from (N-186): the next overload takes it at run
+/// time. An argument whose evaluation fails (`10 / K` with `K` zero, a call
+/// that panics) is reported, and so is an error that the evaluation runs into outside of the argument, such as a
+/// template that does not expand.
 fn evalCtArg(c: *cy.Chunk, node: *ast.Node, target_t: *cy.Type, overloaded: bool) !?cy.TypeValue {
     if (!overloaded) {
         return try cte.evalCheck(c, node, target_t);
     }
     var cstr = cte.ExprCstr.init_check(target_t);
     cstr.check = false;
-    const val = try cte.exprToValue(c, try cte.evalExpr(c, node, cstr), node);
+    const report_start = c.compiler.reports.items.len;
+    const saved_unevaluable = c.compiler.ct_unevaluable;
+    c.compiler.ct_unevaluable = null;
+    defer c.compiler.ct_unevaluable = saved_unevaluable;
+    const expr = cte.evalExpr(c, node, cstr) catch |err| {
+        if (err != error.CompileError or c.compiler.ct_limit_reached or !isUnevaluableReport(c, report_start, node)) return err;
+        c.compiler.dropReportsFrom(report_start);
+        return null;
+    };
+    const val = try cte.exprToValue(c, expr, node);
     if (val.type.id() != target_t.id()) {
         c.heap.destructValue(val);
         return null;
     }
     return val;
+}
+
+/// Whether the last report since `report_start` says that a part of the argument `arg_n` cannot be evaluated at compile
+/// time (`Compiler.ct_unevaluable`).
+fn isUnevaluableReport(c: *cy.Chunk, report_start: usize, arg_n: *ast.Node) bool {
+    const marked = c.compiler.ct_unevaluable orelse return false;
+    const num_reports = c.compiler.reports.items.len;
+    if (num_reports == 0 or marked.report != num_reports - 1 or marked.report < report_start) return false;
+    const n = marked.node;
+    return n.src() == arg_n.src() and n.pos() >= arg_n.pos() and n.end() <= arg_n.end();
 }
 
 /// Returns `arg` marked as an argument that the overload does not take (`matchTemplateArg`).

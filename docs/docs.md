@@ -4824,6 +4824,8 @@ Some arguments take their type from the parameter. Such an argument does not mat
 * An enum literal like `.red` for a type without that member.
 * An initializer literal like `{1, 2}` for `int`.
 * An [inferred lambda](#inferred-lambdas) for a parameter that is not a function type or that has another number of parameters.
+* An argument that cannot be evaluated at compile time, like a local, a lambda or an initializer `{x: 1}`, for a compile-time parameter (`fn g(%T type, x T)`, `fn n(%N int)`). With `fn g(a str, b ?int)` beside them, `g(s, 3)` with a local `s` takes `a str`. An argument whose evaluation fails is still a compile error: `n(10 / K, 3)` with `const K = 0` reports 'Division by zero.'.
+* A type for a runtime parameter, also a type parameter that a template passes on: `g(T, 1)` in `fn wrap(%T type)`.
 
 When more than one overload can take the argument, the call is a compile error unless one of them is more specific (`T` is more specific than `?T` and `!T`):
 ```cy

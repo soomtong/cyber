@@ -488,11 +488,18 @@ fn semaIdent2(c: *cy.Chunk, cstr: sema.Cstr, prefer_ct_sym: bool, name: []const 
         },
         .ct_var => {
             const var_t = res.ct_var.getType();
+            if (cstr.return_infer_error and !prefer_ct_sym and var_t.id() == bt.Type) {
+                return sema.ExprResult.initInferError(error.CtSymbol);
+            }
             const type_value = TypeValue.init(var_t, res.ct_var.value);
             return ct_inline.value(c, type_value, cstr.target_t, node);
         },
         .ct_value => |ct_value| {
             defer c.heap.destructValue(ct_value);
+            // A type parameter is not a runtime argument either (`g(T, 1)` in a template, N-188).
+            if (cstr.return_infer_error and !prefer_ct_sym and ct_value.type.id() == bt.Type) {
+                return sema.ExprResult.initInferError(error.CtSymbol);
+            }
             return ct_inline.value(c, ct_value, cstr.target_t, node);
         },
     }

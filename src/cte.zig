@@ -580,7 +580,7 @@ fn eval_assign(c: *cy.Chunk, left_n: *ast.Node, right_in: AssignRight, op_opt: ?
         .ident => {
             const name = left_n.as_name();
             const left = try sema_local.lookupStaticIdent(c, name, left_n) orelse {
-                return c.reportErrorFmt("Cannot find the symbol `{}`.", &.{v(name)}, left_n);
+                return reportMissingSymbol(c, name, left_n);
             };
             switch (left) {
                 .capture,
@@ -1283,7 +1283,7 @@ fn evalCallExpr(c: *cy.Chunk, call: *ast.CallExpr) !Expr {
         }
 
         const callee = try sema_local.lookupStaticIdent(c, name, node) orelse {
-            return c.reportErrorFmt("Cannot find the symbol `{}`.", &.{v(name)}, node);
+            return reportMissingSymbol(c, name, node);
         };
         switch (callee) {
             .capture,
@@ -1423,7 +1423,7 @@ pub fn evalCall(c: *cy.Chunk, func: *cy.Func, args: []const Value, node: *ast.No
     // A host function without a compile-time body: `str.upper` runs only at run time.
     const name = try cy.sym.newFuncName(c.sema, c.alloc, func, .{ .from = c });
     defer c.alloc.free(name);
-    return c.reportErrorFmt("`{}` cannot run at compile time.", &.{v(name)}, node);
+    return reportUnevaluable(c, "`{}` cannot run at compile time.", &.{v(name)}, node);
 }
 
 pub const ExprCstr = struct {
@@ -1512,7 +1512,7 @@ pub fn exprToValue(c: *cy.Chunk, expr: Expr, node: *ast.Node) !TypeValue {
             const sym = expr.data.sym;
             switch (sym.type) {
                 .userVar => {
-                    return c.reportErrorFmt("The value of a global variable is not known at compile time.", &.{}, node);
+                    return reportUnevaluable(c, "The value of a global variable is not known at compile time.", &.{}, node);
                 },
                 .func => {
                     const func_sym = sym.cast(.func);
@@ -2039,7 +2039,7 @@ pub fn evalInitStruct(c: *cy.Chunk, struct_t: *cy.types.Struct, init_lit: *ast.I
 fn reportInitUnsupported(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) anyerror!Expr {
     const type_name = try c.sema.allocTypeName(type_);
     defer c.alloc.free(type_name);
-    return c.reportErrorFmt("Cannot make a `{}` from this initializer at compile time.", &.{v(type_name)}, node);
+    return reportUnevaluable(c, "Cannot make a `{}` from this initializer at compile time.", &.{v(type_name)}, node);
 }
 
 /// Mimics `sema_init.semaTupleInit`: `T{a, b}` of a tuple type, such as the newtype `Cents{5}`.
@@ -2944,7 +2944,22 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
         },
         else => {},
     }
-    return c.reportErrorFmt("This compile-time expression is not supported: `{}`.", &.{v(node.type())}, node);
+    return reportUnevaluable(c, "This compile-time expression is not supported: `{}`.", &.{v(node.type())}, node);
+}
+
+/// Reports that the expression at `node` cannot be evaluated at compile time, and notes the report for an overloaded
+/// call (`Compiler.ct_unevaluable`).
+pub fn reportUnevaluable(c: *cy.Chunk, format: []const u8, args: []const cy.fmt.FmtValue, node: *ast.Node) anyerror {
+    c.compiler.ct_unevaluable = .{ .report = c.compiler.reports.items.len, .node = node };
+    return c.reportErrorFmt(format, args, node);
+}
+
+/// Reports a name that is not a compile-time symbol. A local of the function is known only at run time.
+fn reportMissingSymbol(c: *cy.Chunk, name: []const u8, node: *ast.Node) anyerror {
+    if (sema_local.namesLocal(c, name)) {
+        return reportUnevaluable(c, "Cannot find the symbol `{}`.", &.{v(name)}, node);
+    }
+    return c.reportErrorFmt("Cannot find the symbol `{}`.", &.{v(name)}, node);
 }
 
 /// The name of the local `const` whose value is evaluated, when `name` is a local of the function around it.
@@ -2962,7 +2977,7 @@ fn eval_ident(c: *cy.Chunk, name: []const u8, node: *ast.Node) !Expr {
         if (localConstReadsLocal(c, name)) |const_name| {
             return c.reportErrorFmt("The constant `{}` is known at compile time, so it cannot read the local `{}`. Declare it with `{} := ...`.", &.{v(const_name), v(name), v(const_name)}, node);
         }
-        return c.reportErrorFmt("Cannot find the symbol `{}`.", &.{v(name)}, node);
+        return reportMissingSymbol(c, name, node);
     };
     switch (res) {
         .capture,

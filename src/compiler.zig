@@ -182,6 +182,11 @@ pub const Compiler = struct {
     /// A compile-time limit was reported in this compile: the recovery stops (`canGoOn`), since every later
     /// evaluation would report it again.
     ct_limit_reached: bool = false,
+    /// The last report of a compile-time evaluation that failed because the expression cannot be evaluated at compile
+    /// time: it names a local, a global variable or a function without a compile-time body, or it is a lambda or a value
+    /// that cannot be made at compile time (`cte.reportUnevaluable`). An overloaded call then tries the next
+    /// candidate (`sema_func.evalCtArg`, N-186).
+    ct_unevaluable: ?CtUnevaluable = null,
     refs: std.ArrayList(cy.refs.Ref) = .empty,
     /// The text that the last `refs.find` returned.
     ref_detail: []const u8 = "",
@@ -758,6 +763,24 @@ pub const Compiler = struct {
     }
 
     /// Starts the counts for the limits of compile-time work again (`sema_resolve.countInlineEvalStep`).
+    /// Drops the reports from `start` on, of an analysis whose errors are not kept (an overload candidate that is
+    /// probed). A note in `ct_unevaluable` of a dropped report goes with it.
+    pub fn dropReportsFrom(self: *Compiler, start: usize) void {
+        for (self.reports.items[start..]) |*report| {
+            report.deinit(self.alloc);
+        }
+        self.reports.items.len = start;
+        if (self.ct_unevaluable) |marked| {
+            if (marked.report >= start) self.ct_unevaluable = null;
+        }
+    }
+
+    pub const CtUnevaluable = struct {
+        /// The index of the report in `reports`.
+        report: usize,
+        node: *ast.Node,
+    };
+
     pub fn resetCtLimits(self: *Compiler) void {
         self.ct_eval_steps = 0;
         self.ct_eval_work = 0;

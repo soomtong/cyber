@@ -362,6 +362,9 @@ fn test_functions(run: *Runner) void {
     run.case("functions/func_ct_param_dep_type_error.cy");
     run.case("functions/call_overload_ct_param_error.cy");
     run.case("functions/call_overload_ct_param_int_error.cy");
+    run.case("functions/call_overload_ct_param_rt_error.cy");
+    run.case("functions/call_overload_ct_param_eval_error.cy");
+    run.case("functions/call_overload_ct_param_instance_error.cy");
     run.case("functions/call_overload_none_error.cy");
     run.case("functions/lambda_param_count_error.cy");
     run.case("functions/lambda_param_count_less_error.cy");

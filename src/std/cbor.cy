@@ -106,11 +106,13 @@ type EncodeOptions:
     deterministic bool = false
 
 --| How `decode` and `to` convert. A map with a key twice is always `error.Syntax`, and a number is never a string.
+--| These stay as they are with `strict`: an integer converts to a float, rounded when the float cannot hold it, a tag
+--| converts as its value, and `undefined` is `none` for an optional.
 type DecodeOptions:
     --| Refuses a float for an integer, also a whole one such as `2.0`.
     strict bool = false
     --| Leaves out a member of a map that no struct field takes. Off, such a member is `error.UnknownField` at its path,
-    --| before the fields convert.
+    --| before the fields of that struct convert.
     ignore_unknown bool = true
 
 --| Where and why reading or a conversion failed. `pos` is the byte offset in the input, and 0 when a value did not
@@ -323,7 +325,8 @@ fn parse(data []byte) -> ParseError!Value:
 
 --| Reads one CBOR value. On failure, `diag` tells where and why.
 fn parse(data []byte, diag &&Diag) -> ParseError!Value:
-    diag.path = ''
+    diag.msg, diag.path = '', ''
+    diag.pos = 0
     p := Parser{src: data, n: data.len()}
     res := p.value() !else |err|:
         diag.msg = p.msg
@@ -539,7 +542,7 @@ fn to(%T type, v Value, opts DecodeOptions, diag &&Diag) -> ConvertError!T:
         case .nint:
             return no_fit(diag, name, v)
         case .float |f|:
-            if opts.strict and math.is_finite(f):
+            if opts.strict:
                 diag.msg = 'Expected an integer, found a float.'
                 return error.Type
             if f >= -9223372036854775808.0 and f < 9223372036854775808.0:
@@ -715,7 +718,7 @@ fn to(%T type, v Value, opts DecodeOptions, diag &&Diag) -> ConvertError!T:
                         -- so that `res` is whole and is destructed as usual.
                         -- A missing member takes the field's default value (`x int = 3`) when it has one.
                         if !opts.ignore_unknown:
-                            for o.entries |e|:
+                            for o.entries |&e|:
                                 known := false
                                 if e.key.as_str() |name|:
                                     #for 0..info.fields.len() |i|:
@@ -806,11 +809,15 @@ fn to(%T type, v Value, opts DecodeOptions, diag &&Diag) -> ConvertError!T:
         return err
     return res
 
--- Returns `.key` for a plain string key, `["key"]` for another string and `[key]` for another key.
+-- The most bytes of a key that a path shows. A key comes from the input, so a long one does not make a long path.
+const PathKeyMax = 64
+
+-- Returns `.key` for a plain string key, `["key"]` for another string, `[12]` for a number, `[h'0a0b']` for bytes and
+-- `[kind]` for another key. A string is escaped as in JSON, and a key past `PathKeyMax` bytes ends in `...`.
 -fn key_path(key &Value) -> str:
     switch key.*:
         case .str |s|:
-            plain := s.len() > 0
+            plain := s.len() > 0 and s.len() <= PathKeyMax
             for 0..s.len() |i|:
                 c := s[i]
                 if !(str.is_ascii_alpha(c) or c == '_' or (i > 0 and str.is_ascii_digit(c))):
@@ -818,9 +825,46 @@ fn to(%T type, v Value, opts DecodeOptions, diag &&Diag) -> ConvertError!T:
                     break
             if plain:
                 return '.' + s
-            return '["' + s + '"]'
+            n := s.len()
+            more := n > PathKeyMax
+            if more:
+                -- Not in the middle of a UTF-8 sequence.
+                n = PathKeyMax
+                while n > 0 and s[n] && 0xc0 == 0x80:
+                    n -= 1
+            var buf []byte = {byte('[')}
+            buf.append(byte('"'))
+            for 0..n |i|:
+                c := s[i]
+                switch c:
+                    case '"': buf.append('\\"'.span())
+                    case '\\': buf.append('\\\\'.span())
+                    case '\n': buf.append('\\n'.span())
+                    case '\t': buf.append('\\t'.span())
+                    else:
+                        if c < 0x20 or c == 0x7f:
+                            buf.append(('\\u00' + hex2(c)).span())
+                        else:
+                            buf.append(c)
+            if more:
+                buf.append('...'.span())
+            buf.append('"]'.span())
+            return str(buf)
+        case .bytes |b|:
+            var h str = ''
+            for 0..(if (b.len() > PathKeyMax) PathKeyMax else b.len()) |i|:
+                h += hex2(b[i])
+            if b.len() > PathKeyMax:
+                h += '...'
+            return "[h'" + h + "']"
         case .int |i|:
             return '[%{i}]'
+        case .uint:
+            return '[%{number_text(key)}]'
+        case .nint:
+            return '[%{number_text(key)}]'
+        case .float:
+            return '[%{number_text(key)}]'
         else:
             return '[%{key.kind()}]'
 

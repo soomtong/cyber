@@ -2447,7 +2447,7 @@
       "methods": [],
       "funcs": [],
       "aliases": {}},
-    {"module": "cbor", "name": "DecodeOptions", "syntax": "DecodeOptions", "kind": "struct", "doc": "How `decode` and `to` convert. A map with a key twice is always `error.Syntax`, and a number is never a string.",
+    {"module": "cbor", "name": "DecodeOptions", "syntax": "DecodeOptions", "kind": "struct", "doc": "How `decode` and `to` convert. A map with a key twice is always `error.Syntax`, and a number is never a string. These stay as they are with `strict`: an integer converts to a float, rounded when the float cannot hold it, a tag converts as its value, and `undefined` is `none` for an optional.",
       "methods": [],
       "funcs": [],
       "aliases": {}},

@@ -61,4 +61,8 @@ CBOR 읽기는 이미 엄격한 부분이 있다: 두 번 나온 키는 `parse`�
   CBOR는 기계가 쓰는 메시지라 `toml`처럼 다 모아 보여 줄 까닭이 없고 `Diag`에 목록도 없다.
 - 메시지에는 키를 넣지 않는다(`json`과 같은 까닭, 경로가 보여 줌).
 - `to`가 `Diag.msg` · `path` · `pos`를 지운다.
+- Fable 리뷰: 모르는 멤버 검사로 입력이 고른 키가 어떤 struct에서든 `diag.path`에 들어가게 되어, `key_path`가
+  문자열 키를 JSON처럼 이스케이프하고 64바이트(UTF-8 경계)에서 `...`로 자른다. 바이트 키는 `h'..'` 16진수, `uint` ·
+  `nint` · float 키는 그 수를 보인다. `strict`에서도 남는 느슨함(정수 → float 반올림, 태그 풀기, `undefined` →
+  `none`)을 문서에 적었다. coap의 `Request.cbor(T)` · `Response.cbor(T)`에는 옵션 오버로드가 없다(남김).
 - 확인: `src/test/modules/cbor_strict.cy`.

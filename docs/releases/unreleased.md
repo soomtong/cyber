@@ -189,6 +189,8 @@
 - `cbor.DecodeOptions{strict, ignore_unknown}`: `decode(T, data, opts)` · `to(T, v, opts)`. `strict`는 정수 자리의 float
   (`2.0`도)를 거부하고, `ignore_unknown: false`는 필드가 받지 않는 멤버를 새 오류 `error.UnknownField`로 거부한다(필드
   변환 전, 숫자 키도). `cbor.Error` · `cbor.ConvertError`에 이름이 하나 늘었다.
+- `cbor` `diag.path`의 문자열 키는 JSON처럼 이스케이프되고 64바이트에서 `...`로 잘린다. 바이트 키는 `[h'0aff']`, 큰
+  정수 · float 키는 그 수로 보인다(전에는 `[bytes]` · `[integer]` · `[float]`). `parse`가 `Diag.msg` · `pos`도 지운다.
 - `toml.DecodeOptions{ignore_unknown}`: `decode(T, src, opts)` · `to(T, v, opts)`. 끄면 필드가 받지 않는 키가 새 오류
   `error.UnknownField`(`diag.path`는 첫 키, `diag.unknown`은 전부, 다른 변환이 끝난 뒤). TOML은 이미 타입이 엄격해
   `strict`는 없다. `toml.Error` · `toml.ConvertError`에 이름이 하나 늘었다.

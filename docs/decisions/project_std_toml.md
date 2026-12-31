@@ -144,3 +144,14 @@ TOML 1.1.0(2025-12-18)을 따른다. Python 3.15 `tomllib`도 1.1이다. 1.0과 
 - 시험에 두 확인을 더했다. valid마다 `parse(stringify(doc))`가 같은 값인지, 그리고 목록이 218 · 502개 다 돌았는지 본다.
 - 남긴 것이 둘 있다. 헤더와 점 키의 중첩에는 `MaxDepth`가 없다(노드 배열이라 재귀가 아니다, 20만 단계도 읽는다).
   `Table.get`과 `set`은 선형이다(json `Object`와 같음).
+
+## `DecodeOptions` (2026-12-31)
+
+`json.DecodeOptions`(`project_std_json_toon.md` "엄격한 디코드")와 맞췄다. TOML은 타입이 있어 `json`의 `strict`가
+거부하는 것(숫자 → 문자열, `2.0` → 정수, 두 번 나온 키)을 이미 거부하므로 `strict`는 두지 않고 `ignore_unknown`만
+둔다. 정수 → float는 `json`과 같이 허용한다.
+
+- 끄면 `error.UnknownField`. `json`은 필드 변환 전에 검사하지만 `toml`은 변환이 끝난 뒤 `diag.unknown`의 첫 경로를
+  `diag.path`로 준다: 설정 파일은 사람이 고치므로 모르는 키를 한 번에 다 보여 주는 것이 낫다. 그래서 타입 오류가 먼저다.
+- 메시지에는 키를 넣지 않는다(경로가 보여 줌, `json`과 같은 이유).
+- 확인: `src/test/modules/toml.cy`(경로, 둘 다 나열, 고친 문서, 타입 오류가 먼저, `to`).

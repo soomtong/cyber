@@ -31,6 +31,7 @@ test.eq(8080, cfg.server.port)
 | Name | What it does |
 | --- | --- |
 | `decode(T, text)`, `decode(T, text, &&diag)` | Reads a document into a type. `diag` tells where and why. |
+| `decode(T, text, {ignore_unknown: false})` | Refuses a key that no field takes with `error.UnknownField`. |
 | `parse(text)` | Gives a `toml.Table` for a document of unknown shape. |
 | `to(T, value)`, `from(x)` | Converts between a `toml.Value` and a Cyber value. |
 | `encode(x)`, `stringify(table)` | Writes a struct, a `Map` or a `Table` as a document. |
@@ -42,8 +43,8 @@ test.eq(8080, cfg.server.port)
 
 ## Gotchas
 
-A misspelled key is not an error. The field takes its default, or `none`, and the key is listed in
-`diag.unknown`. Check it if a wrong setting must be refused. Keys are not listed for a `Map` or a `Table`, which
+A misspelled key is not an error by default. The field takes its default, or `none`, and the key is listed in
+`diag.unknown`. Check it, or pass `{ignore_unknown: false}`, if a wrong setting must be refused. Keys are not listed for a `Map` or a `Table`, which
 take all of them.
 
 ```cy

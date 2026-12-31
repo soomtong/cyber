@@ -10,20 +10,20 @@ type Mode enum:
 type Server:
     host str
     port int = 8080
-    tls  ?bool
+    tls ?bool
 
 type Backup:
-    at   time.DateTime
+    at time.DateTime
     keep i16
 
 type Config:
-    title    str
-    mode     Mode
-    born     time.Date
-    servers  []Server
-    backup   Backup
-    limits   Map[str, int]
-    note     ?str
+    title str
+    mode Mode
+    born time.Date
+    servers []Server
+    backup Backup
+    limits Map[str, int]
+    note ?str
 
 src := '''
 # A sample.
@@ -63,6 +63,21 @@ t.eq(1024, cfg.limits['mem'])
 t.eq(true, cfg.note == none)
 -- A key that no field takes is listed, so that a misspelled setting can be refused.
 t.eq({'$.servers[1].prot'}, diag.unknown)
+
+-- `ignore_unknown: false` refuses it, at its path, once the rest converted; `diag.unknown` lists every one.
+closed := toml.DecodeOptions{ignore_unknown: false}
+t.eq(error.UnknownField, toml.decode(Config, src, closed, &&diag).unwrap_error())
+t.eq('$.servers[1].prot', diag.path)
+t.eq('No field of the struct takes the key.', diag.msg)
+t.eq(0, diag.line)
+two := src.replace('keep = 7', 'keep = 7\nkeeep = 8')
+t.eq(error.UnknownField, toml.decode(Config, two, closed, &&diag).unwrap_error())
+t.eq({'$.servers[1].prot', '$.backup.keeep'}, diag.unknown)
+fixed := src.replace('prot = 22\n', '')
+t.eq(8080, toml.decode(Config, fixed, closed)!.servers[1].port)
+-- A type error comes first.
+t.eq(error.Type, toml.decode(Config, src.replace('port = 443', 'port = "443"'), closed).unwrap_error())
+t.eq(error.UnknownField, toml.to(Config, toml.Value.table(toml.parse(src)!), closed).unwrap_error())
 
 -- Conversion errors tell where.
 t.eq(error.Type, toml.decode(Config, src.replace('port = 443', 'port = "443"'), &&diag).unwrap_error())
@@ -122,12 +137,12 @@ t.eq(true, v['point'].at(0) == none)
 
 -- encode: plain keys first, then sections; `none` fields are left out; keys that are not bare are quoted.
 type Out:
-    name   str
-    sizes  []int
-    ratio  float
-    owner  ?str
+    name str
+    sizes []int
+    ratio float
+    owner ?str
     server Server
-    extra  Map[str, str]
+    extra Map[str, str]
 
 out := Out{name: 'a "b"', sizes: {1, 2}, ratio: 1.0, owner: none, server: {host: 'h', port: 1, tls: none}, extra: {'two words': 'x'}}
 text := toml.encode(out)!

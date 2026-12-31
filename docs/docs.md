@@ -10505,7 +10505,7 @@ print(toml.encode(&cfg)!)
 --> host = "b.example"
 --> port = 8080
 ```
-- A field reads what `json.decode` reads. A key that is missing takes the field's default value, or `none` for an optional. A key that no field takes is left out and listed in `diag.unknown`, so that a script can refuse a misspelled setting: `if diag.unknown.len() > 0`.
+- A field reads what `json.decode` reads. A key that is missing takes the field's default value, or `none` for an optional. A key that no field takes is left out and listed in `diag.unknown`, so that a script can refuse a misspelled setting: `if diag.unknown.len() > 0`. `toml.decode(T, src, {ignore_unknown: false}, &&diag)` does that itself: once everything else converted, the first such key is `error.UnknownField` at `diag.path`, and `diag.unknown` lists all of them. TOML needs no `strict` as `json` has: a string is never a number, a float never an integer, and a key that comes twice is a syntax error. An integer still converts to a float.
 - An offset date and time (`2026-12-08T09:30:00+09:00`) reads into a `time.DateTime` or a `toml.OffsetDateTime`, and a local date (`2026-12-08`) into a `time.Date`. A local date and time reads into a `toml.LocalDateTime` and a time of day into a `toml.LocalTime`, which `time` does not have.
 - `time.DateTime` leaves out the first and the last day of TOML's range (`0001-01-01T00:00:00Z`). Such a value is `error.Overflow` there, and `toml.OffsetDateTime` holds it.
 - `toml.Value` has a case for each TOML type (`str`, `int`, `float`, `bool`, `datetime`, `local_datetime`, `local_date`, `local_time`, `array`, `table`). `v['key']` and `v[0]` panic when there is no such key or element; `v.get('key')` and `v.at(0)` give `none`.

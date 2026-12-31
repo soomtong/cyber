@@ -44,6 +44,8 @@ type ConvertError error:
     case MissingField
     --| A number does not fit the target type, or a date and time is out of the range of `time`.
     case Overflow
+    --| A key that no struct field takes, with `DecodeOptions.ignore_unknown` off.
+    case UnknownField
 
 --| The errors of `decode`: `ParseError || ConvertError`.
 type Error error:
@@ -52,6 +54,14 @@ type Error error:
     case Type
     case MissingField
     case Overflow
+    case UnknownField
+
+--| How `decode` and `to` convert. TOML is typed, so the rules are already strict: a string is not a number, a float is
+--| not an integer, and a key does not come twice. Only an integer converts to a float.
+type DecodeOptions:
+    --| Leaves out a key that no struct field takes and lists it in `diag.unknown`. Off, such a key is
+    --| `error.UnknownField` at its path, once everything else converted, with all of them in `diag.unknown`.
+    ignore_unknown bool = true
 
 --| The errors of `encode` and `from`.
 type EncodeError error:
@@ -1240,8 +1250,18 @@ fn decode(%T type, src str) -> Error!T:
 --| Parses a TOML document and converts it to `T`. On failure, `diag` tells where and why. `diag.unknown` lists the
 --| keys that no struct field took.
 fn decode(%T type, src str, diag &&Diag) -> Error!T:
+    return decode(T, src, {}, diag)
+
+--| Parses a TOML document and converts it to `T` with `opts`, such as `{ignore_unknown: false}` to refuse a misspelled
+--| setting.
+fn decode(%T type, src str, opts DecodeOptions) -> Error!T:
+    var diag Diag = {}
+    return decode(T, src, opts, &&diag)
+
+--| `decode` with options. On failure, `diag` tells where and why.
+fn decode(%T type, src str, opts DecodeOptions, diag &&Diag) -> Error!T:
     t := parse(src, diag)!
-    return to(T, Value.table(t), diag)
+    return to(T, Value.table(t), opts, diag)
 
 --| Converts a `Value` to `T`, the reverse of `from`. `T` can be one of these types:
 --| - `bool`
@@ -1266,11 +1286,25 @@ fn to(%T type, v Value) -> ConvertError!T:
 
 --| Converts a `Value` to `T`. On failure, `diag.msg` tells why and `diag.path` where, such as `$.servers[1].port`.
 fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
+    return to(T, v, {}, diag)
+
+--| Converts a `Value` to `T` with `opts`.
+fn to(%T type, v Value, opts DecodeOptions) -> ConvertError!T:
+    var diag Diag = {}
+    return to(T, v, opts, &&diag)
+
+--| `to` with options. On failure, `diag.msg` tells why and `diag.path` where.
+fn to(%T type, v Value, opts DecodeOptions, diag &&Diag) -> ConvertError!T:
     diag.path = ''
     diag.unknown = {}
+    diag.line, diag.col, diag.pos = 0, 0, 0
     res := to_ref(T, &v, '$', diag) !else |err|:
         diag.path = '$' + diag.path
         return err
+    if !opts.ignore_unknown and diag.unknown.len() > 0:
+        diag.path = diag.unknown[0]
+        diag.msg = 'No field of the struct takes the key.'
+        return error.UnknownField
     return res
 
 -fn mismatch(diag &&Diag, expected str, v &Value) -> ConvertError:

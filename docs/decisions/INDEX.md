@@ -1,6 +1,6 @@
 # 결정 문서 색인
 
-`docs/decisions/`의 결정 163개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
+`docs/decisions/`의 결정 164개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
 `상태:` 줄이 구현 여부와 사용자 결정을 적는다.
 
 - 표시: [기각] 하지 않기로 함, [미착수] 조사만 함, [검토] 결정 전 검토. 표시가 없으면 결정 · 구현된 것
@@ -50,6 +50,7 @@
 - [type_const_members](project_type_const_members.md) — `type X const:`의 멤버: 조회는 alias처럼, 메서드는 생성 타입만
 - [symbol_visibility](project_symbol_visibility.md) — `-` 가시성 강제
 - [overload_exact_match](project_overload_exact_match.md) — 오버로드 선택: 정확한 타입 일치 우선
+- [ct_overload_static_types](project_ct_overload_static_types.md) — [검토] 컴파일 시간 오버로드: 타입으로 고르고 인자는 한 번 계산
 - [operator_lookup](project_operator_lookup.md) — 모듈 수준 연산자 함수: 양쪽 피연산자 조회
 - [display_trait](project_display_trait.md) — `Display` trait: 사용자 타입의 글꼴
 - [enum_traits](project_enum_traits.md) — enum · choice의 `with Trait`

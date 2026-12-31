@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1154-63bad73</span>
+    <span class="version">v0.5.18-dev 1157-ecacc4d</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -9398,12 +9398,14 @@ row number:<pre><code class="language-cy">for csv.parse_rows('name\n"Ada\nL."\n\
 </code></pre>
 </li>
 <li>A <code>csv.Diag</code> tells the line, the column and why of an error: <code>csv.parse(text, &amp;&amp;diag)</code>. The errors are <code>csv.Error</code>:<ul>
-<li><code>Syntax</code>: a quoted field that does not end, or text after its closing <code>"</code>.</li>
+<li><code>Syntax</code>: a quoted field that does not end, or text after its closing <code>"</code>. With <code>strict</code>, also a field's name twice in the header.</li>
 <li><code>FieldCount</code>, for <code>decode</code>: a row with another number of fields than the header.</li>
 <li><code>MissingField</code>, for <code>decode</code>: no column for a field without a default value or an optional type.</li>
-<li><code>Type</code>, for <code>decode</code>: a cell that does not convert.</li>
+<li><code>Type</code>, for <code>decode</code>: a cell that does not convert. The cell is in <code>diag.msg</code> when it is at most 64 bytes and has no control byte or backtick.</li>
+<li><code>UnknownField</code>, for <code>decode</code> with <code>ignore_unknown: false</code>: a column of the header that no field names.</li>
 </ul>
 </li>
+<li><code>csv.decode(T, text, {strict: true, ignore_unknown: false}, &amp;&amp;diag)</code> reads strictly, as <code>json.decode</code> does, for a file from somewhere else. <code>strict</code>: a bool is <code>true</code> or <code>false</code> (not <code>1</code> or <code>TRUE</code>), and a cell of another type than <code>str</code> or <code>?str</code> has no spaces around it (<code>trim: true</code> drops them before, but not those inside quotes). A field's name twice in the header is then <code>error.Syntax</code>; two columns that no field reads may share a name. <code>ignore_unknown: false</code> refuses a column that no field names with <code>error.UnknownField</code>, before the rows and before a missing column; <code>diag.msg</code> tells its place and <code>diag.column</code> its name, or <code>''</code> for a name that is empty, long or has a control byte. Numbers still read as <code>int.parse</code> and <code>float.parse</code> do, so <code>+1</code>, <code>007</code> and <code>inf</code> pass.</li>
 </ul>
 <h3 id="toml"><a class="anchor" href="#toml" aria-hidden="true" tabindex="-1">#</a>TOML</h3>
 <p>The <code>toml</code> module reads and writes TOML 1.1 documents, the format of configuration files such as <code>Cargo.toml</code> and <code>pyproject.toml</code> (Python's <code>tomllib</code>, Rust's <code>toml</code> crate, Go's <code>BurntSushi/toml</code>). It has the shape of <code>json</code>. <code>toml.decode(T, text)</code> reads a document into a struct, and <code>toml.parse(text)</code> gives a <code>toml.Table</code> to look into. <code>toml.encode(x)</code> writes a struct, a <code>Map</code> or a <code>Table</code> as a document:</p>

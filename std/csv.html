@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="../index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1154-63bad73</span>
+    <span class="version">v0.5.18-dev 1157-ecacc4d</span>
     <nav aria-label="Site">
         <a href="../docs.html">Manual</a>
         <a href="../std/index.html" class="current">Modules</a>
@@ -759,7 +759,7 @@ test.eq(true, cities[1].area == none)
 test.eq('name,population,area\nSeoul,9411000,605.2\n"Busan, KR",3329000,\n', csv.encode(cities))
 </code></pre>
 <h2 id="api"><a class="anchor" href="#api" aria-hidden="true" tabindex="-1">#</a>API</h2>
-<table><thead><tr><th>Name</th><th>What it does</th></tr></thead><tbody><tr><td><code>parse(text)</code>, <code>parse(text, opts, &amp;&amp;diag)</code></td><td>All rows as <code>[][]str</code>, the header included.</td></tr><tr><td><code>parse_rows(text)</code></td><td>Rows with the line where each starts, for messages.</td></tr><tr><td><code>decode(T, text)</code></td><td>The rows after the header as values of the struct <code>T</code>.</td></tr><tr><td><code>format(rows)</code>, <code>format_row(fields)</code></td><td>Rows to text, or one line without its line break.</td></tr><tr><td><code>encode(records)</code></td><td>A header and a line for each struct.</td></tr><tr><td><code>Options{sep, quote, comment, trim, crlf, keep_blank}</code></td><td>The format. <code>{sep: '\t'}</code> is TSV.</td></tr><tr><td><code>Diag{msg, line, column}</code></td><td>Where <code>parse</code> or <code>decode</code> failed.</td></tr></tbody></table><p><code>cyber doc --api csv</code> prints every signature.</p>
+<table><thead><tr><th>Name</th><th>What it does</th></tr></thead><tbody><tr><td><code>parse(text)</code>, <code>parse(text, opts, &amp;&amp;diag)</code></td><td>All rows as <code>[][]str</code>, the header included.</td></tr><tr><td><code>parse_rows(text)</code></td><td>Rows with the line where each starts, for messages.</td></tr><tr><td><code>decode(T, text)</code></td><td>The rows after the header as values of the struct <code>T</code>.</td></tr><tr><td><code>decode(T, text, {strict: true, ignore_unknown: false})</code></td><td>Bool only <code>true</code>/<code>false</code>, no spaces around a non-text cell, no unknown or doubled column.</td></tr><tr><td><code>format(rows)</code>, <code>format_row(fields)</code></td><td>Rows to text, or one line without its line break.</td></tr><tr><td><code>encode(records)</code></td><td>A header and a line for each struct.</td></tr><tr><td><code>Options{sep, quote, comment, trim, crlf, keep_blank, strict, ignore_unknown}</code></td><td>The format. <code>{sep: '\t'}</code> is TSV.</td></tr><tr><td><code>Diag{msg, line, column}</code></td><td>Where <code>parse</code> or <code>decode</code> failed.</td></tr></tbody></table><p><code>cyber doc --api csv</code> prints every signature.</p>
 <h2 id="gotchas"><a class="anchor" href="#gotchas" aria-hidden="true" tabindex="-1">#</a>Gotchas</h2>
 <p><code>parse</code> does not check the width of rows. A short row panics when you index past its end, so compare <code>row.len()</code>
 with the header first. <code>decode</code> checks this (<code>error.FieldCount</code>).</p>

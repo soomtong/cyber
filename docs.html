@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1146-21967c4</span>
+    <span class="version">v0.5.18-dev 1149-cbe7123</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -9228,10 +9228,28 @@ print(x[1].number_text().?)         --&gt; 1.5
 <li>An integer type takes a whole float such as <code>3e2</code>, and a float type takes an integer.</li>
 <li><code>str</code> takes any number as its text, so a large ID can be read whole whatever its size.</li>
 </ul>
+<p>These rules are lenient, for JSON that others wrote. For the body of a request, where a value of the wrong kind is the client's mistake, pass <code>json.DecodeOptions</code> (as Go's <code>DisallowUnknownFields</code>, serde's <code>deny_unknown_fields</code> and pydantic's strict mode do):</p>
+<pre><code class="language-cy">type NewTask:
+    title str
+    count int = 1
+
+opts := json.DecodeOptions{strict: true, ignore_unknown: false}
+var diag json.Diag = {}
+_ = json.decode(NewTask, '{"title": 5}', opts, &amp;&amp;diag)           -- error.Type at `$.title`
+_ = json.decode(NewTask, '{"title": "a", "count": 2.0}', opts)   -- error.Type
+_ = json.decode(NewTask, '{"title": "a", "title": "b"}', opts)   -- error.Syntax
+_ = json.decode(NewTask, '{"title": "a", "id": 9}', opts)        -- error.UnknownField at `$.id`
+</code></pre>
+<ul>
+<li><code>strict</code> refuses a number for a <code>str</code>, a number written with a fraction or an exponent (<code>2.0</code>, <code>1e2</code>) for an integer, and in <code>decode</code> an object with a key that it has twice: two programs could read <code>{"a": 1, "a": 2}</code> differently. An integer for a float still converts. <code>json.parse(src, {unique_keys: true})</code> refuses the twice keys alone.</li>
+<li><code>ignore_unknown: false</code> refuses a member that is not a field of the struct, at its path, so a misspelled member is not silently lost. It is checked before the fields: an object with an unknown member and a missing field is <code>error.UnknownField</code>.</li>
+<li><code>json.to(T, v, opts)</code> takes the same options.</li>
+</ul>
 <p>On failure a <code>json.Diag</code> tells where through <code>path</code>, and <code>to</code> returns a name of <code>json.ConvertError</code>:</p>
 <ul>
 <li><code>error.Type</code>: another kind of value or an unknown case name.</li>
 <li><code>error.MissingField</code>.</li>
+<li><code>error.UnknownField</code>, with <code>ignore_unknown: false</code>.</li>
 <li><code>error.Overflow</code>: a number out of the type's range, such as <code>1e39</code> for <code>f32</code>. A number too small for <code>f32</code> becomes 0 instead.</li>
 </ul>
 <p><code>decode</code> returns <code>json.Error</code>, the names of both <code>json.ParseError</code> and <code>json.ConvertError</code>:</p>

@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="../index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1146-21967c4</span>
+    <span class="version">v0.5.18-dev 1149-cbe7123</span>
     <nav aria-label="Site">
         <a href="../docs.html">Manual</a>
         <a href="../std/index.html" class="current">Modules</a>
@@ -762,7 +762,7 @@ v := json.parse('{"tags": ["a", "b"]}')!
 test.eq('b', v['tags'][1].as_str().?)
 </code></pre>
 <h2 id="api"><a class="anchor" href="#api" aria-hidden="true" tabindex="-1">#</a>API</h2>
-<table><thead><tr><th>Name</th><th>What it does</th></tr></thead><tbody><tr><td><code>parse(src)</code>, <code>parse(src, &amp;&amp;diag)</code></td><td>Text to <code>Value</code>. <code>diag</code> gets the line, column and reason.</td></tr><tr><td><code>decode(T, src)</code>, <code>to(T, value)</code></td><td>Text or <code>Value</code> to a Cyber type. <code>diag.path</code> tells which member failed.</td></tr><tr><td><code>stringify(value)</code>, <code>stringify(value, indent)</code></td><td><code>Value</code> to compact or indented text.</td></tr><tr><td><code>encode(x)</code>, <code>from(x)</code></td><td>A Cyber value to text or to a <code>Value</code>.</td></tr><tr><td><code>v['key']</code>, <code>v[i]</code>, <code>v.get(key)</code>, <code>v.at(i)</code></td><td>Members and elements, with <code>Value.null</code> or <code>none</code> when missing.</td></tr><tr><td><code>v.as_str()</code>, <code>as_int()</code>, <code>as_float()</code>, <code>as_array()</code>, <code>as_object()</code></td><td>The payload, or <code>none</code> for another kind.</td></tr><tr><td><code>o.set(key, value)</code>, <code>get</code>, <code>remove</code>, <code>keys</code></td><td>A <code>json.Object</code>, which keeps the order of its keys.</td></tr><tr><td><code>object(entries)</code>, <code>array(elems)</code>, <code>a.eq(b)</code></td><td>Build values, and compare them by the JSON model.</td></tr></tbody></table><p><code>cyber doc --api json</code> prints every signature.</p>
+<table><thead><tr><th>Name</th><th>What it does</th></tr></thead><tbody><tr><td><code>parse(src)</code>, <code>parse(src, &amp;&amp;diag)</code></td><td>Text to <code>Value</code>. <code>diag</code> gets the line, column and reason.</td></tr><tr><td><code>decode(T, src)</code>, <code>to(T, value)</code></td><td>Text or <code>Value</code> to a Cyber type. <code>diag.path</code> tells which member failed.</td></tr><tr><td><code>decode(T, src, opts)</code>, <code>to(T, value, opts)</code></td><td>With <code>DecodeOptions</code>: <code>strict</code> and <code>ignore_unknown: false</code> for the input of an API.</td></tr><tr><td><code>stringify(value)</code>, <code>stringify(value, indent)</code></td><td><code>Value</code> to compact or indented text.</td></tr><tr><td><code>encode(x)</code>, <code>from(x)</code></td><td>A Cyber value to text or to a <code>Value</code>.</td></tr><tr><td><code>v['key']</code>, <code>v[i]</code>, <code>v.get(key)</code>, <code>v.at(i)</code></td><td>Members and elements, with <code>Value.null</code> or <code>none</code> when missing.</td></tr><tr><td><code>v.as_str()</code>, <code>as_int()</code>, <code>as_float()</code>, <code>as_array()</code>, <code>as_object()</code></td><td>The payload, or <code>none</code> for another kind.</td></tr><tr><td><code>o.set(key, value)</code>, <code>get</code>, <code>remove</code>, <code>keys</code></td><td>A <code>json.Object</code>, which keeps the order of its keys.</td></tr><tr><td><code>object(entries)</code>, <code>array(elems)</code>, <code>a.eq(b)</code></td><td>Build values, and compare them by the JSON model.</td></tr></tbody></table><p><code>cyber doc --api json</code> prints every signature.</p>
 <h2 id="gotchas"><a class="anchor" href="#gotchas" aria-hidden="true" tabindex="-1">#</a>Gotchas</h2>
 <p><code>v['key']</code> never fails. A missing key, a wrong index and indexing a string all give <code>Value.null</code>, so a misspelled
 name looks like a <code>null</code> in the data. Use <code>get</code> to tell them apart. A <code>json.Object</code> has <code>get</code> but no <code>[]</code>.</p>
@@ -804,8 +804,9 @@ test.eq('{"a":1}', json.stringify(v))
 test.eq('{"a":1,"b":2}', json.stringify(json.Value.object(obj)))
 </code></pre>
 <p><code>decode</code> ignores members that no field takes, and unlike <a href="toml.html" title="">toml</a> does not list them. A misspelled optional
-or defaulted member is silently lost. <code>decode</code> also does not turn <code>"5"</code> into an <code>int</code> (<code>error.Type</code>), though a <code>str</code>
-field takes a number as its text.</p>
+or defaulted member is silently lost; <code>{ignore_unknown: false}</code> makes it <code>error.UnknownField</code>. <code>decode</code> also does not
+turn <code>"5"</code> into an <code>int</code> (<code>error.Type</code>), though a <code>str</code> field takes a number as its text and an integer field takes
+<code>2.0</code>. <code>{strict: true}</code> refuses both, and a key that an object has twice, as the body of a request should be read.</p>
 <p>The parser takes strict JSON only: no comments, trailing commas, <code>NaN</code> or byte order mark, and one value per text.
 For JSON Lines, parse each line. Strip a BOM from a file that a Windows editor saved. Nesting is limited to 256
 levels (<code>json.MaxDepth</code>). A duplicate key keeps its first position and takes the last value.</p>

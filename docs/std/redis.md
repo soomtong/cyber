@@ -30,8 +30,10 @@ fn main() -> !void:
 | `get`, `get_bytes`, `set`, `del`, `exists`, `incr`, `expire`, `ttl` | Keys and counters, with Cyber types: `get` gives `?str`. |
 | `hget`, `hset`, `hdel`, `hgetall` | Hashes. `hgetall` gives a `Map[str, str]`. |
 | `lpush`, `rpush`, `lpop`, `rpop`, `lrange` | Lists. |
+| `blpop(keys, wait)`, `brpop(keys, wait)` | The first element of a list, waiting on the server up to `wait`: `?Popped`. |
 | `keys(pattern)`, `ping()`, `publish(channel, message)` | `keys` goes over the keys with `SCAN`. |
 | `call(args)` | Any command, as `{'HSET', 'k', 'f', 'v'}`, with its reply as a `Value`. An error of the server is `Value.error`. |
+| `call(args, timeout)` | A command with a time of its own for its reply, such as `XREAD BLOCK`. |
 | `pipeline(cmds)`, `transaction(cmds)` | Commands together, or as one between `MULTI` and `EXEC`. |
 | `subscribe`, `psubscribe`, `unsubscribe`, `punsubscribe`, `next_message` | Channels. |
 | `Value.as_str()`, `as_int()`, `as_float()`, `as_map()`, `as_array()`, `text()` | Reading a reply of either protocol. |
@@ -53,8 +55,9 @@ When the connection breaks, bytes come that are not a reply, or a reply is later
 the next command connects again, with the subscriptions. A failed command is never sent again, since it may have run.
 A break while a `WATCH` or a `MULTI` holds, or after `SELECT`, `AUTH` or `CLIENT SETNAME`, keeps the client closed
 instead, since a new connection would lose that silently. So does `{reconnect: false}` after any break: every command
-is then `error.Closed` until `r.reconnect()`. `timeout` counts for a whole reply, so `BLPOP` and the like must end before it.
-Without `timeout` the client waits as long as it takes.
+is then `error.Closed` until `r.reconnect()`. `timeout` counts for a whole reply. `blpop` and `brpop` add their `wait`
+to it, and `call(args, timeout)` gives a command a time of its own. Without `timeout` the client waits as long as it
+takes.
 
 One client is one connection, used by one fiber at a time. The handlers of `http_server.serve` take one from a `Pool`
 for each request:
@@ -75,17 +78,18 @@ fn main() -> !void:
 ```
 
 `pool.get()` waits in a fiber for a connection when all `size` are lent, up to `wait`, then `error.Exhausted`. The
-fibers that wait are served in the order they came. Outside of a fiber it fails at once. A connection after `SELECT`, `AUTH`, `CLIENT SETNAME`, an open `MULTI` or `WATCH`, or a
-subscription does not go back to the pool, nor one whose reply was not read because its fiber was cancelled: it is
-closed, so the next request never gets another database, user or reply. A
-pool sent to another thread (`serve_parallel`, `spawn`) is a new, empty one there.
+fibers that wait are served in the order they came, as soon as a connection comes back. Outside of a fiber it fails at
+once. A connection after `SELECT`, `AUTH`, `CLIENT SETNAME`, an open `MULTI` or `WATCH`, or a subscription does not go
+back to the pool, nor one whose reply was not read because its fiber was cancelled: it is closed, so the next request
+never gets another database, user or reply. A pool sent to another thread (`serve_parallel`, `spawn`) is a new, empty
+one there. `examples/api_cache.cy` is a gateway with a cache and a rate limit in Redis.
 
 A reply differs between the protocols: a hash is a `map` in RESP3 and a flat `array` in RESP2, a score a `double` or
 text. `as_map` and `as_float` read both, and so do the functions with Cyber types.
 
 `call` does not take `SUBSCRIBE` and the other commands of channels, `HELLO`, `RESET`, `MONITOR`, `SYNC`, `PSYNC`,
-`CLIENT REPLY`, `QUIT`, `CLIENT TRACKING` and `CLIENT CACHING`: `error.InvalidArgument`. With RESP2 a client that subscribed takes no other commands
-(`error.Subscribed`), so keep one client for the channels.
+`CLIENT REPLY`, `QUIT`, `CLIENT TRACKING` and `CLIENT CACHING`: `error.InvalidArgument`. With RESP2 a client that
+subscribed takes no other commands (`error.Subscribed`), so keep one client for the channels.
 
 `transaction` sends `MULTI` alone first. After `r.call({'WATCH', key})!` it is `error.Aborted` when another client
 changed the key, and nothing ran.

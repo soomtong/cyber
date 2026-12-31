@@ -9628,6 +9628,7 @@ The `net` module connects to servers and listens for clients over TCP. `net.conn
 - `read(buf)` returns the number of bytes that arrived, or 0 once the other side has closed the connection.
 - `read_all()` reads until the other side has closed the connection.
 - `try_read(buf)` does not wait: it returns `none` when nothing has arrived, and otherwise what `read` would. A pool uses it to see that an idle connection is still open.
+- `peer()` returns the address of the other side as a `net.HostPort`: `conn.peer()!.host` is the IP address of a client that `accept` took.
 
 A whois server answers a line with text and closes:
 ```cy
@@ -9952,7 +9953,7 @@ fn handle(req &http_server.Request) -> !http_server.Response:
 
 http_server.serve(net.listen('127.0.0.1', 8080)!, handle, {signals: {.interrupt, .terminate}})!
 ```
-A `Request` has the `method`, the `path`, the `query` after the `?`, the `headers` by name in lower case, and the `body` as bytes. `header(name)` finds a header whatever its case, and `text()` reads the body as UTF-8. The path is not decoded. Split it at `/` first and decode the parts with `url.decode_component`, so that a `%2F` in a name does not become a separator. `url.parse_query(req.query)` reads the query.
+A `Request` has the `method`, the `path`, the `query` after the `?`, the `headers` by name in lower case, the `body` as bytes, and the `remote` address of the client (`req.remote.host`, `req.remote.port`). `header(name)` finds a header whatever its case, and `text()` reads the body as UTF-8. The path is not decoded. Split it at `/` first and decode the parts with `url.decode_component`, so that a `%2F` in a name does not become a separator. `url.parse_query(req.query)` reads the query.
 
 These functions make a `Response`:
 - `text(body, status)` and `json(value, status)`, where the status is 200 when it is left out. `json` encodes a value as `json.encode` does.
@@ -10055,6 +10056,40 @@ The limits are on from the start. Set the options to change them:
 | `shutdown_timeout` | 10 s | the handlers are cancelled (`serve`) or left behind (`serve_parallel`) |
 
 The server is meant for a trusted network, or to run behind a proxy that does TLS, such as nginx. Keep `idle_timeout` longer than that of the proxy (60 seconds in nginx), so that the proxy does not send a request on a connection that the server is closing. A request that two servers could read differently is refused with 400: two lengths, a length together with `Transfer-Encoding`, a space before the colon of a header, a `Host` that is not one. A chunked request body is a 501. nginx turns it into one with a length by default. Streamed responses, `Upgrade` and a router are not there yet. `headers` is a map, so a response has one `Set-Cookie`.
+
+Behind nginx, `req.remote` is the address of nginx. nginx tells the address of the client in a header that it sets, such as `X-Real-IP`. Trust that header only when the request came from nginx, since a client can send it too:
+```cy
+fn client_of(req &http_server.Request) -> str:
+    if req.remote.host == '127.0.0.1':
+        if req.header('X-Real-IP') |ip|:
+            return ip
+    return req.remote.host
+```
+One process uses one CPU with `serve`. To use more, run a process for each port and let nginx share the requests among them. A systemd template starts one for each port, and restarts one that ended:
+```nginx
+upstream api {
+    server 127.0.0.1:8081;
+    server 127.0.0.1:8082;
+    keepalive 32;
+}
+server {
+    listen 443 ssl;
+    location / {
+        proxy_pass http://api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+}
+```
+```ini
+# /etc/systemd/system/api@.service, started with `systemctl enable --now api@8081 api@8082`
+[Service]
+ExecStart=/usr/local/bin/cyber /srv/api/main.cy -listen=127.0.0.1:%i
+Restart=always
+MemoryMax=512M
+```
+The processes share nothing in memory. State that they must share, such as sessions, caches and counts, goes to a store such as [Redis](#redis): `examples/api_cache.cy` keeps a cache and a rate limit there.
 
 ### Base64 and hex.
 The `encoding` module writes bytes as text and reads them back. It has base64 of RFC 4648 and hex, as Python's `base64` and `bytes.hex`, Go's `encoding/base64` and `encoding/hex`, and JavaScript's `Uint8Array.toBase64` and `toHex`. Encoding takes a `str` or bytes (`[]byte`, `[&]byte`, `[&const]byte`) and gives a `str`. Decoding gives `[]byte`, and `str.from_utf8` reads them as text:
@@ -10698,9 +10733,19 @@ fn count_visit(user str) -> !int:
 - The URL is `redis://host:port/db`, with `redis://user:password@host` or `redis://:password@host` for a password (`%` escapes a character in it), or `unix:///run/redis.sock?db=1&password=...` for a Unix socket. `rediss://` is `error.Unsupported`: there is no TLS, so keep the server on the same computer or in a network that you trust.
 - `connect` asks for RESP3, the protocol of Redis 6 and later, and falls back to RESP2 when the server does not have it. `{protocol: 2}` keeps to RESP2. `r.protocol()` tells which one it speaks.
 - `{timeout: time.seconds(5)}` limits the time to connect and to wait for each reply. Without it the client waits as long as it takes. `{name: 'worker-1'}` names the connection for `CLIENT LIST`.
-- `get`, `set`, `del`, `exists`, `incr`, `expire`, `ttl`, `hget`, `hset`, `hdel`, `hgetall`, `lpush`, `rpush`, `lpop`, `rpop`, `lrange`, `publish` and `keys` are the common commands with Cyber types: `get` gives `?str`, `ttl` a `?time.Duration` and `hgetall` a `Map[str, str]`. `get_bytes` and `set(key, bytes)` are for values that are not text.
+- `get`, `set`, `del`, `exists`, `incr`, `expire`, `ttl`, `hget`, `hset`, `hdel`, `hgetall`, `lpush`, `rpush`, `lpop`, `rpop`, `lrange`, `publish` and `keys` are the common commands with Cyber types: `get` gives `?str`, `ttl` a `?time.Duration` and `hgetall` a `Map[str, str]`. `get_bytes`, `set(key, bytes)` and `set(key, bytes, opts)` are for values that are not text.
 - `set(key, value, {ttl: time.seconds(30), nx: true})` stores only a missing key, and returns whether it did, as a lock wants. `xx` stores only a key that is there, and `keep_ttl` keeps its time. A time goes to the server in milliseconds, rounded up, and a time that is not positive is `error.InvalidArgument`.
 - `keys(pattern)` goes over the keys with `SCAN`, which does not block the server as `KEYS` does.
+- `blpop(keys, wait)` and `brpop(keys, wait)` take an element of the first list that has one, and wait on the server up to `wait` when all are empty, so a worker waits for jobs without asking again and again. They give `?redis.Popped`, with the `key` of the list and the `value`, or `none` after `wait`:
+```cy
+use redis
+use time
+
+fn work(r &&redis.Client) -> !void:
+    while:
+        job := r.blpop({'jobs:high', 'jobs:low'}, time.seconds(30))! ?else continue
+        print('%{job.key}: %{job.value}')
+```
 
 `r.call(args)` sends any command, with the words that `redis-cli` takes, and returns a `redis.Value`:
 ```cy
@@ -10756,7 +10801,7 @@ fn listen() -> !void:
 - With RESP3 the client still runs other commands while it listens. With RESP2 it takes only `subscribe`, `unsubscribe` and `next_message` (`error.Subscribed`) until it unsubscribes from all, so use a client of its own for that.
 - `next_message` waits as long as it takes: `timeout` of `connect` does not count there. Up to 10000 messages wait to be read (`redis.MaxPushes`), and past that the oldest is dropped.
 
-A `Client` is one connection, and its commands go one after another, so two fibers do not use one client together. When the connection breaks, bytes come that are not a reply, or a reply is too late, the command fails, and the next command connects again: it logs in, selects the database and subscribes again. The command that failed is not sent again, since it may have run, so a program that wants it again sends it again. A break while a `WATCH` or a `MULTI` of `call` holds, or after a command that changed the connection (`SELECT`, `AUTH`, `CLIENT SETNAME`), keeps the client closed instead, since a new connection would lose that silently: each command is `error.Closed` until `r.reconnect()`. After a pause of more than a second, a command first looks whether the server closed the connection meanwhile (its `timeout`, a restart), and connects again before it sends. `{reconnect: false}` keeps the client closed after a failure instead: each command is then `error.Closed` until `r.reconnect()`. `timeout` counts for a whole reply, so a command that waits on the server, such as `BLPOP`, must end before it.
+A `Client` is one connection, and its commands go one after another, so two fibers do not use one client together. When the connection breaks, bytes come that are not a reply, or a reply is too late, the command fails, and the next command connects again: it logs in, selects the database and subscribes again. The command that failed is not sent again, since it may have run, so a program that wants it again sends it again. A break while a `WATCH` or a `MULTI` of `call` holds, or after a command that changed the connection (`SELECT`, `AUTH`, `CLIENT SETNAME`), keeps the client closed instead, since a new connection would lose that silently: each command is `error.Closed` until `r.reconnect()`. After a pause of more than a second, a command first looks whether the server closed the connection meanwhile (its `timeout`, a restart), and connects again before it sends. `{reconnect: false}` keeps the client closed after a failure instead: each command is then `error.Closed` until `r.reconnect()`. `timeout` counts for a whole reply. `blpop` and `brpop` wait `wait` longer than it, and `call(args, timeout)` gives one command a time of its own, such as `r.call({'XREAD', 'BLOCK', '5000', 'STREAMS', 's', '$'}, time.seconds(6))`, or `none` for as long as it takes.
 
 A server answers many requests at once, so its handlers take a connection from a `redis.Pool` for each request. `pool.get()` lends a `Client`, which goes back to the pool when it goes out of scope:
 ```cy
@@ -10776,7 +10821,7 @@ fn main() -> !void:
     http_server.serve(net.listen('127.0.0.1', 8080)!, handler(pool), {signals: {.interrupt, .terminate}})!
 ```
 - A `Pool` is a handle: the copy in the closure shares the connections. `redis.pool` connects once at the start, so that a wrong address or password shows there.
-- `size` (10) is the most connections at a time. When all are lent, `get` waits in its fiber for one to come back, up to `wait` (5 seconds), and then fails with `error.Exhausted`. The fibers that wait get one in the order they came. Outside of a fiber nothing could give one back, so `get` fails at once. A fiber that holds all connections and asks for one more waits for itself.
+- `size` (10) is the most connections at a time. When all are lent, `get` waits in its fiber for one to come back, up to `wait` (5 seconds), and then fails with `error.Exhausted`. The fibers that wait get one in the order they came, as soon as one comes back. Outside of a fiber nothing could give one back, so `get` fails at once. A fiber that holds all connections and asks for one more waits for itself.
 - A connection goes back only when nothing that a command started is left on the server: one after `SELECT`, `AUTH`, `CLIENT SETNAME` (also inside a `transaction`), an open `MULTI` or `WATCH`, or a subscription is closed instead, as is one that broke or was closed, and one whose reply was not read because its fiber was cancelled. So the next request never gets the database or the user of another one, or the reply of another command.
 - An idle connection older than `idle_timeout` (5 minutes) is closed instead of lent. `pool.stats()` tells how many are open and idle, for a health check. `pool.close()` closes them.
 - `http_server.serve` runs its handlers as fibers on one thread, so they share one pool. A pool that goes to another thread, as with `serve_parallel` or `spawn`, is a new and empty pool there: each request thread of `serve_parallel` connects for itself. A `Client` cannot be sent at all.

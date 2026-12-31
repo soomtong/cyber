@@ -38,8 +38,12 @@ Homebrew `soomtong/tap/cyber`). 기록은
     쉰 연결 probe용 `net.Conn.try_read`. 결정은 `project_redis.md`의 "풀과 재연결". Fable 리뷰 두 번(취소된 fiber의
     응답이 다음 차용자에게 가던 것, 트랜잭션 안 `AUTH` · `SELECT`가 풀로 새던 것 등)을 반영했다. `http_server.serve` ·
     `serve_parallel`과 실제 redis-server로 확인했다.
-  - 다음 후보: 예제(JSON API + Redis 레이트 리밋 · 캐시, nginx · systemd 구성은 `project_backend_server.md`), 명령별
-    timeout(`BLPOP`), 풀 대기를 폴링 대신 깨우기로. TLS · Cluster · Sentinel은 범위 밖으로 두었다.
+  - 그 뒤(사용자: "좋은 후보, 추가해 주세요"): 풀 대기를 `FutureResolver` 깨우기로(빈 `Waiters{}`를 돌려주는
+    `@send`), `call(args, timeout)` · `blpop` · `brpop`, `set(key, bytes, opts)`, 예제 `examples/api_cache.cy`(Redis 캐시 ·
+    레이트 리밋 게이트웨이). 예제의 마찰로 `net.Conn.peer()` · `http_server.Request.remote`를 더하고, 매뉴얼 "HTTP server"
+    절에 nginx `upstream`과 systemd 템플릿을 넣었다. Fable 리뷰(예제의 SSRF · panic, `::ffff:` 주소)를 반영했다.
+  - 다음 후보: DB(PostgreSQL wire 프로토콜, `project_backend_server.md` 2단계 나머지), Redis 장애 동안 건너뛰는 회로 차단기
+    예, 프로세스 한 개의 처리량 측정(`wrk` · `oha`). TLS · Cluster · Sentinel은 범위 밖으로 두었다.
   - Debug 빌드에서 `use redis`의 컴파일이 약 9초다(`coap` 3초). 절반이 Debug 할당기의 스택 수집이라 Debug 특유다.
     ReleaseSafe 시간은 재지 않았다.
 

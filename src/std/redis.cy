@@ -342,6 +342,7 @@ fn (&Client) @deinit():
     else:
         w.conn.close()
         core.open -= 1
+    wake(core)
 
 --| Connections to one server for the fibers of a thread, such as the handlers of `http_server.serve`. `get` lends a
 --| `Client`, which gives the connection back when it goes out of scope. A `Pool` is a handle: copies of it, as in the
@@ -386,28 +387,65 @@ type PoolStats:
     idle int
 
 -type PoolCore:
-    target Target
-    opts   PoolOptions
-    idle   []Idle = {}
+    target   Target
+    opts     PoolOptions
+    idle     []Idle = {}
     -- The connections that are lent or idle.
-    open   int = 0
-    closed bool = false
-    -- The fibers that wait for a connection, first come first served, by their tickets.
-    queue  []int = {}
-    ticket int = 0
+    open     int = 0
+    closed   bool = false
+    waiters  Waiters = {}
+    -- The fibers that were woken for a connection and did not take it yet. The others leave one for each.
+    promised int = 0
 
--- A place in the queue of a pool, which a fiber leaves however `get` ends, also when it is cancelled.
--type Ticket:
-    with NoCopy
-    core ^PoolCore
+-- The fibers that wait for a connection, in the order they came.
+-type Waiters:
+    list []Waiter = {}
+    next int = 0
+
+-type Waiter:
     id   int
+    wake FutureResolver[void]
 
-fn (&Ticket) @deinit():
-    q := self.core.queue
-    for q |i, id|:
-        if id == self.id:
-            self.core.queue = q[0..i] + q[i + 1..]
+-- A pool that is sent has no waiters (`Pool.@send`).
+fn (&Waiters) @send(dst Thread) -> Waiters:
+    return Waiters{}
+
+-- The connections that can be lent now: the idle ones and the room for new ones.
+-fn free(core ^PoolCore) -> int:
+    -- The idle connections that waited too long are under the newer ones.
+    while core.idle.len() > 0 and time.monotonic() - core.idle[0].at > core.opts.idle_timeout:
+        core.idle[0].w.conn.close()
+        core.idle = core.idle[1..]
+        core.open -= 1
+    return core.idle.len() + core.opts.size - core.open
+
+-- Wakes the fibers that wait, first come first, while there is a connection for each, or all when the pool closed.
+-fn wake(core ^PoolCore):
+    while core.waiters.list.len() > 0 and (core.closed or free(core) > core.promised):
+        first := core.waiters.list[0]
+        core.waiters.list = core.waiters.list[1..]
+        core.promised += 1
+        first.wake.complete()
+
+-- The place of a fiber in the queue of a pool. However `get` ends, also when the fiber is cancelled, the fiber leaves
+-- the queue, and a connection that was left for it goes to the next one.
+-type Turn:
+    with NoCopy
+    core    ^PoolCore
+    id      int
+    settled bool = false
+
+fn (&Turn) @deinit():
+    if self.settled:
+        return
+    core := self.core
+    list := core.waiters.list
+    for list |i, w|:
+        if w.id == self.id:
+            core.waiters.list = list[0..i] + list[i + 1..]
             return
+    core.promised -= 1
+    wake(core)
 
 -- A connection that a pool counts while it connects, and stops counting when that fails or is cancelled.
 -type Slot:
@@ -418,6 +456,7 @@ fn (&Ticket) @deinit():
 fn (&Slot) @deinit():
     if !self.kept:
         self.core.open -= 1
+        wake(self.core)
 
 -type Idle:
     w  ^Wire
@@ -438,42 +477,43 @@ fn pool(url str, opts PoolOptions) -> Error!Pool:
     return p
 
 --| Lends a client. When all connections are lent, it waits for one to come back, up to `PoolOptions.wait`, and the
---| fibers that wait get one in the order they came. A connection that broke while it was idle is opened again by the
+--| fibers that wait get one in the order they came, as soon as one comes back. A connection that broke while it was idle is opened again by the
 --| first command. A fiber that holds all connections and asks for one more waits for itself.
 fn (&Pool) get() -> Error!Client:
     core := self.core
     if core.closed:
         return error.Closed
-    if core.queue.len() == 0 and has_room(core):
+    if core.waiters.list.len() == 0 and free(core) > core.promised:
         return lend(core)
     if !time._in_fiber():
         return error.Exhausted
     var end ?time.Duration = none
     if core.opts.wait |wait|:
         end = time.monotonic() + wait
-    ticket := Ticket{core: core, id: core.ticket}
-    core.ticket += 1
-    core.queue += ticket.id
+    turn := Turn{core: core, id: core.waiters.next}
+    core.waiters.next += 1
+    first := true
     while:
+        r := FutureResolver.new(void)
+        me := Waiter{id: turn.id, wake: r}
+        if first:
+            core.waiters.list += me
+        else:
+            -- Woken, and the connection was gone: it waits at the front again.
+            core.waiters.list = []Waiter{me} + core.waiters.list
+        first = false
         if end |e|:
-            if time.monotonic() >= e:
+            time.await_timeout(r.future(), e - time.monotonic()) !else:
                 return error.Exhausted
-        time.sleep(time.millis(1))
+        else:
+            r.future().await()
         if core.closed:
             return error.Closed
-        if core.queue[0] == ticket.id and has_room(core):
-            -- Out of the queue before it connects, so that the next one can take a connection that comes back meanwhile.
-            core.queue = core.queue[1..]
+        core.promised -= 1
+        turn.settled = true
+        if free(core) > core.promised:
             return lend(core)
-
--- Whether a connection can be lent now: an idle one, or room for a new one. It closes the idle connections that are too
--- old, which are under the newer ones.
--fn has_room(core ^PoolCore) -> bool:
-    while core.idle.len() > 0 and time.monotonic() - core.idle[0].at > core.opts.idle_timeout:
-        core.idle[0].w.conn.close()
-        core.idle = core.idle[1..]
-        core.open -= 1
-    return core.idle.len() > 0 or core.open < core.opts.size
+        turn.settled = false
 
 -- The newest idle connection, which is the likeliest to be open, or a new one.
 -fn lend(core ^PoolCore) -> Error!Client:
@@ -490,7 +530,8 @@ fn (&Pool) get() -> Error!Client:
 fn (&Pool) stats() -> PoolStats:
     return {open: self.core.open, idle: self.core.idle.len()}
 
---| Closes the idle connections, and each lent one when it comes back. `get` is `error.Closed` after it.
+--| Closes the idle connections, and each lent one when it comes back. `get` is `error.Closed` after it, also for the
+--| fibers that wait.
 fn (&Pool) close():
     core := self.core
     core.closed = true
@@ -498,6 +539,7 @@ fn (&Pool) close():
         idle.w.conn.close()
     core.open -= core.idle.len()
     core.idle = {}
+    wake(core)
 
 --| A pool that is sent to another thread is a new, empty pool there with the same options. A connection cannot be used
 --| by two threads at once.
@@ -595,7 +637,10 @@ fn (&Pool) @send(dst Thread) -> Pool:
 
 -- The reply of the one command that was sent.
 -fn (&&Client) answer() -> Error!Value:
-    v := self.reply()!
+    return self.answer(self.opts.timeout)
+
+-fn (&&Client) answer(timeout ?time.Duration) -> Error!Value:
+    v := self.reply(timeout)!
     self.w.busy = false
     return v
 
@@ -728,6 +773,19 @@ fn (&&Client) call(args []str) -> Error!Value:
     self.note(args)
     self.send(encode(args))!
     return self.answer()
+
+--| Sends a command and waits up to `timeout` for its reply, in place of `Options.timeout`: for a command that waits on
+--| the server, such as `XREAD BLOCK 5000` or `WAIT`. `none` waits as long as it takes. A reply that is late closes the
+--| connection as for `Options.timeout`. A `timeout` that is not positive is `error.InvalidArgument`.
+fn (&&Client) call(args []str, timeout ?time.Duration) -> Error!Value:
+    if timeout |t|:
+        if t <= time.millis(0):
+            return error.InvalidArgument
+    check_command(args)!
+    self.ready()!
+    self.note(args)
+    self.send(encode(args))!
+    return self.answer(timeout)
 
 --| Sends a command whose arguments are bytes, such as a value that is not text.
 fn (&&Client) call(args [][]byte) -> Error!Value:
@@ -891,8 +949,12 @@ fn (&&Client) transaction(cmds [][]str) -> Error![]Value:
 -- Reads the reply of a command. Pushes before it are kept for `next_message`. A failure closes the connection, since
 -- the rest of the reply may still come.
 -fn (&&Client) reply() -> Error!Value:
+    return self.reply(self.opts.timeout)
+
+-fn (&&Client) reply(timeout ?time.Duration) -> Error!Value:
+    end := end_of(timeout)
     while:
-        v := self.w.*.read_reply(self.reply_end()) !else |err|:
+        v := self.w.*.read_reply(end) !else |err|:
             self.lose()
             return err
         self.w.used = time.monotonic()
@@ -902,10 +964,10 @@ fn (&&Client) transaction(cmds [][]str) -> Error![]Value:
             else:
                 return v
 
--- When a reply that is awaited from now must have come: `Options.timeout` counts for the whole reply, so that a server
--- that sends a byte at a time cannot draw it out.
--fn (&Client) reply_end() -> ?time.Duration:
-    if self.opts.timeout |t|:
+-- When a reply that is awaited from now must have come: a timeout counts for the whole reply, so that a server that
+-- sends a byte at a time cannot draw it out.
+-fn end_of(timeout ?time.Duration) -> ?time.Duration:
+    if timeout |t|:
         return time.monotonic() + t
     return none
 
@@ -1158,16 +1220,23 @@ fn (&&Client) set(key str, value []byte) -> Error!void:
 
 --| Sets `key` to `value` as `opts` asks, and returns whether it was set: `false` when `nx` or `xx` kept it from that.
 fn (&&Client) set(key str, value str, opts SetOptions) -> Error!bool:
-    args := []str{'SET', key, value}
+    return self.set(key, value.to_bytes(), opts)
+
+fn (&&Client) set(key str, value []byte, opts SetOptions) -> Error!bool:
+    var args [][]byte = {'SET'.to_bytes(), key.to_bytes(), value}
     if opts.ttl |ttl|:
-        args += {'PX', '%{millis(ttl)!}'}
+        args += 'PX'.to_bytes()
+        args += '%{millis(ttl)!}'.to_bytes()
     if opts.keep_ttl:
-        args += 'KEEPTTL'
+        args += 'KEEPTTL'.to_bytes()
     if opts.nx:
-        args += 'NX'
+        args += 'NX'.to_bytes()
     if opts.xx:
-        args += 'XX'
-    return !self.run(args)!.is_null()
+        args += 'XX'.to_bytes()
+    v := self.call(args)!
+    switch v:
+        case .error |msg|: return self.fail(msg)
+        else: return !v.is_null()
 
 --| Removes `key`, and returns whether it was there.
 fn (&&Client) del(key str) -> Error!bool:
@@ -1241,6 +1310,45 @@ fn (&&Client) lpop(key str) -> Error!?str:
 fn (&&Client) rpop(key str) -> Error!?str:
     return opt_text(self.run({'RPOP', key})!)
 
+--| An element that `blpop` or `brpop` took, and the list that it came from.
+type Popped:
+    key   str
+    value str
+
+--| Takes the first element of the first list of `keys` that has one, and waits up to `wait` for one when all are empty:
+--| `none` then. The server waits, so a worker can wait for jobs without asking again and again. The reply may take
+--| `wait` longer than `Options.timeout`. Redis before 6 takes whole seconds, so give it a `wait` of whole seconds.
+fn (&&Client) blpop(keys []str, wait time.Duration) -> Error!?Popped:
+    return self.pop_waiting('BLPOP', keys, wait)
+
+--| Takes the last element of the first list of `keys` that has one, as `blpop` does.
+fn (&&Client) brpop(keys []str, wait time.Duration) -> Error!?Popped:
+    return self.pop_waiting('BRPOP', keys, wait)
+
+-fn (&&Client) pop_waiting(cmd str, keys []str, wait time.Duration) -> Error!?Popped:
+    if keys.len() == 0:
+        return error.InvalidArgument
+    ms := millis(wait)!
+    args := []str{cmd}
+    args += keys
+    args += if (ms % 1000 == 0) '%{ms / 1000}' else '%{ms / 1000}.%{(ms % 1000).fmt(.dec, {pad: '0', width: 3})}'
+    var limit ?time.Duration = none
+    if self.opts.timeout |t|:
+        limit = t + time.millis(ms)
+    v := self.call(args, limit)!
+    switch v:
+        case .null:
+            return none
+        case .error |msg|:
+            return self.fail(msg)
+        else: pass
+    parts := v.as_array() ?else return error.BadReply
+    if parts.len() != 2:
+        return error.BadReply
+    key := text_of(parts[0])!
+    value := text_of(parts[1])!
+    return Popped{key: key, value: value}
+
 --| The elements of the list in `key` from `start` to `stop`, both included. A negative index counts from the end:
 --| `lrange(k, 0, -1)` is the whole list.
 fn (&&Client) lrange(key str, start int, stop int) -> Error![]str:
@@ -1303,7 +1411,7 @@ fn (&&Client) punsubscribe(patterns []str) -> Error!void:
     count := if (patterns) self.w.patterns.size() else self.w.channels.size()
     left := if (names.len() > 0) names.len() else max(1, count)
     while left > 0:
-        v := self.w.*.read_reply(self.reply_end()) !else |err|:
+        v := self.w.*.read_reply(end_of(self.opts.timeout)) !else |err|:
             self.lose()
             return err
         parts := v.as_array() ?else:

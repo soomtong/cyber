@@ -78,12 +78,22 @@ v9.24.1, node-redis 6.4.0, Bun 1.5.0).
   기다리던 fiber가 취소되면 그 응답이 다음 차용자에게 간다). 아니면 닫는다. 다른 요청이 다른 DB나 사용자로 명령을
   보내는 일을 막는다. `transaction`이 쓰는 `MULTI` · `EXEC`는 끝나므로 깨끗하다.
 - 빌려 줄 연결은 가장 최근에 돌아온 것부터(LIFO). 살아 있을 가능성이 크고, 남는 연결은 `idle_timeout`(5분)으로 늙어
-  닫힌다. 다 빌려 주면 fiber 안에서는 1 ms씩 자며 `wait`(5초)까지 기다리고 `error.Exhausted`다. fiber 밖에서는 돌려줄
-  코드가 돌 수 없어 바로 실패한다. 기다림을 `FutureResolver`로 하지 않은 것은 그 타입을 보낼 수 없어서 `Pool.@send`가
-  컴파일되지 않기 때문이다. 기다리는 fiber는 번호표(`queue`)로 온 차례대로 받고, 번호표는 `@deinit`이 있는 값이라 취소된
-  fiber도 줄에서 빠진다. 연결하는 동안의 자리도 같은 방식(`Slot`)으로 취소 때 돌려놓는다.
-  한계: 대기는 1 ms 폴링이라 경합 때 넘겨주기가 초당 천 번쯤으로 묶이고, 대기자마다 초당 천 번 깬다. 보낼 수 있는 깨우기
-  수단이 생기면 `@deinit`이 줄의 첫 fiber를 깨우게 바꾼다.
+  닫힌다. 다 빌려 주면 fiber 안에서는 `wait`(5초)까지 기다리고 `error.Exhausted`다. fiber 밖에서는 돌려줄 코드가 돌 수
+  없어 바로 실패한다. 연결하는 동안의 자리는 `@deinit`이 있는 값(`Slot`)으로 취소 때 돌려놓는다.
+- 기다림 (2026-12-31 바꿈): 처음에는 1 ms씩 자며 번호표를 보는 폴링이었다. `FutureResolver`를 보낼 수 없어 `PoolCore`에
+  둘 수 없다고 보았기 때문이다. 대기자 목록 타입 `Waiters`에 빈 `Waiters{}`를 돌려주는 `@send`를 주면 `PoolCore`가 보낼 수
+  있는 타입이 되고, 빈 리스트 리터럴은 버퍼가 없어 `@send` 검사(`project_send_verify.md`)에도 걸리지 않는다. 그래서
+  대기자마다 `FutureResolver`를 줄에 넣고, 연결이 돌아오거나 자리가 나면(`Client.@deinit`, `Slot.@deinit`, `close`) 맨
+  앞부터 깨운다. 깨운 fiber 몫으로 연결 하나를 남겨 두고(`promised`), 새로 온 `get`은 남은 것만 가져간다. 그래서 줄의
+  순서가 지켜진다. 깨운 fiber가 시간을 넘기거나 취소되면 guard(`Turn`)의 `@deinit`이 그 몫을 다음 fiber에게 넘긴다.
+  깨웠는데 연결이 없으면(일어나지 않아야 하나) 줄 맨 앞에 다시 선다. 같은 fiber가 연결을 다 쥔 채 하나 더 청하면 자기를
+  기다린다.
+- 명령별 시간 제한 (2026-12-31): `BLPOP` · `XREAD BLOCK`처럼 서버에서 기다리는 명령은 `Options.timeout`보다 길게 기다려야
+  한다. go-redis는 차단 명령에 읽기 시간을 늘려 주고(`readTimeout = timeout + 10s`), redis-py는 소켓 시간을 그보다 길게
+  두라고만 하고, redis-rs는 연결의 읽기 시간을 바꾼다. 여기서는 `call(args, timeout)`으로 명령 하나에 응답 시간을 주고,
+  타입이 있는 `blpop` · `brpop(keys, wait)`은 `Options.timeout + wait`를 쓴다. 시간을 연결의 상태로 두지 않고 응답을 읽는
+  함수의 인자로 넘기므로, 실패나 취소 뒤에 되돌릴 것이 없다. `wait`는 소수 셋째 자리까지의 초로 보낸다. Redis 6 전은 정수
+  초만 받는다.
 - 다른 스레드로 보낸 풀은 같은 옵션의 빈 풀이다(`Pool.@send`가 새 `^PoolCore`를 `dst.send`로 보냄). 연결을 두 스레드가
   함께 쓸 수 없고, Cyber에는 스레드 사이 공유 메모리가 없다. `serve_parallel`의 요청 스레드마다 연결하고 스레드가 끝나면
   닫는다. 재사용이 필요하면 `serve`를 쓴다. `Client`는 `NoCopy` + `@deinit`에 `@send`가 없어 보낼 수 없다(컴파일 오류,
@@ -110,6 +120,6 @@ v9.24.1, node-redis 6.4.0, Bun 1.5.0).
 
 ## 범위 밖 · 다음
 
-- 명령별 timeout(`BLPOP`), TLS, Cluster(`MOVED` · `ASK`), Sentinel, `SSUBSCRIBE`, client-side caching(`CLIENT TRACKING`의
+- TLS, Cluster(`MOVED` · `ASK`), Sentinel, `SSUBSCRIBE`, client-side caching(`CLIENT TRACKING`의
   `invalidate` push를 읽는 API). 재시도를 원하는 명령에 쓰는 `retry` 모듈과의 조합 예.
 - 정렬 집합 · 스트림 등 타입이 있는 함수는 쓸 일이 생기면 더한다. 지금은 `call`과 `Value`로 된다.

@@ -117,6 +117,11 @@ fn free(hub ^Hub, p ^Peer) -> !void:
                 p.conn.write('+OK\r\n')!
             case 'BLOCK':
                 pass
+            case 'BLPOP q r 1':
+                p.conn.write('*2\r\n$1\r\nr\r\n$1\r\nv\r\n')!
+            case 'BRPOP q 0.250':
+                time.sleep(time.millis(30))
+                p.conn.write('*-1\r\n')!
             case 'HELLO 3':
                 p.conn.write('%1\r\n$5\r\nproto\r\n:3\r\n')!
             case 'PING', 'SELECT 3':
@@ -556,6 +561,57 @@ fn late(p redis.Pool, log ^[]str) -> !void:
     time.sleep(time.millis(5))
 
 t.eq('a got|a done|b got|c got', queue(one)!)
+
+-- A fiber that is cancelled while it waits leaves the queue, and the next one gets the connection.
+fn give_up(p redis.Pool, log ^[]str) -> !void:
+    g := Scope.new()
+    g.start(take, {p, log})
+    g.cancel_after(time.millis(5))
+    g.join()!
+    log.* += 'b gone'
+
+fn skipped(p redis.Pool) -> !str:
+    log := ^[]str{}
+    scope |s|:
+        s.start(hold, {p, log, 30})
+        s.start(give_up, {p, log})
+        s.start(late, {p, log})
+    return log.join('|')
+
+t.eq('a got|b gone|a done|c got', skipped(one)!)
+
+-- The fibers that wait when the pool closes get `error.Closed`.
+fn close_soon(p redis.Pool) -> !void:
+    time.sleep(time.millis(10))
+    p.close()
+
+fn closing(base str) -> !str:
+    p := redis.pool(base, {size: 1})!
+    log := ^[]str{}
+    scope |s|:
+        s.start(hold, {p, log, 30})
+        s.start(take, {p, log})
+        s.start(close_soon, {p})
+    return '%{log.join('|')} %{stats(p)}'
+
+t.eq('a got|b error.Closed|a done 0 0', closing(base)!)
+
+-- Commands that wait on the server: their reply may be later than `Options.timeout`.
+fn waiting(p redis.Pool) -> !void:
+    c := p.get()!
+    t.eq(error.TimedOut, c.call({'BLOCK'}, time.millis(20)).unwrap_error())
+    t.eq(error.InvalidArgument, c.call({'PING'}, time.millis(0)).unwrap_error())
+
+fn popping(base str) -> !void:
+    c := redis.connect(base, {timeout: time.millis(10)})!
+    got := c.blpop({'q', 'r'}, time.seconds(1))!.?
+    t.eq('r v', '%{got.key} %{got.value}')
+    t.eq(true, c.brpop({'q'}, time.millis(250))! == none)
+    t.eq(error.InvalidArgument, c.blpop({}, time.seconds(1)).unwrap_error())
+    t.eq(error.InvalidArgument, c.blpop({'q'}, time.millis(0)).unwrap_error())
+
+waiting(one)!
+popping(base)!
 
 -- A fiber that is cancelled while it waits for a reply does not give the connection back: the reply would come to
 -- the next client.

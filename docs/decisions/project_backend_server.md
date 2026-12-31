@@ -83,13 +83,16 @@ Node · Bun에서는 당연하지만 Cyber에는 없는 것이다. 위에서부�
    `retry`로 할 수 있다.
 1. HTTP/1.1 서버 모듈: 요청 파싱, 응답, keep-alive, 본문 크기 제한, 시간 제한, 요청 단위 panic 격리, graceful shutdown.
    핸들러는 동기 함수다. 상태 없는 작은 서비스(웹훅 수신기, 내부 API) 하나를 nginx 뒤에 둔다.
-2. 저장소: Redis 클라이언트(RESP, `net` 위 Cyber 코드: GET · SET · EXPIRE · INCR · 파이프라인부터)와 DB 하나. Redis 쪽은 `redis` 모듈로 끝났다(2026-12-31, 풀은 남음). 프로세스를
+2. 저장소: Redis 클라이언트(RESP, `net` 위 Cyber 코드: GET · SET · EXPIRE · INCR · 파이프라인부터)와 DB 하나. Redis 쪽은 `redis` 모듈로 끝났다(2026-12-31, 연결 풀 · 자동 재연결 포함). 프로세스를
    여러 개 띄우므로 PostgreSQL이 맞고, SQLite는 한 프로세스에서 쓰기를 직렬화해야 한다.
 3. 운영성: 헬스체크, 구조적 로그, 메모리 상한 재시작, 쿠키 · multipart 파서(없음), 순환 검사 CI 테스트.
 4. 규모: 프로세스 한 개의 처리량과 지연을 `wrk` · `oha`로 재고 프로세스 수를 늘려 본다. netpoller와 C10K는 이 측정에서
    한계가 보일 때 한다(`project_c10k_server_todo.md`).
 
-예제로 JSON API 서버와 nginx · systemd(또는 Docker Compose) 구성을 함께 문서화한다.
+예제로 JSON API 서버와 nginx · systemd(또는 Docker Compose) 구성을 함께 문서화한다. 첫 예제는 `examples/api_cache.cy`(느린 JSON API 앞의
+Redis 캐시 · 클라이언트별 레이트 리밋, 2026-12-31)이고, nginx `upstream`과 포트마다 프로세스를 띄우는 systemd 템플릿은
+매뉴얼 "HTTP server" 절에 있다. 예제에서 드러난 마찰로 `net.Conn.peer()`와 `http_server.Request.remote`(클라이언트 주소),
+`redis`의 `set(key, bytes, opts)`를 더했다.
 
 ## 진행 방식
 
@@ -108,4 +111,4 @@ Node · Bun에서는 당연하지만 Cyber에는 없는 것이다. 위에서부�
 - [ ] 첫 이전 대상 서비스(상태 유무, 외부 의존, 예상 동시 접속).
 - [ ] 프로세스 모델: 한 스레드 fiber 루프에 프로세스 여러 개(공유 상태 가능)인지, 요청마다 `spawn`(요청 격리, 스레드 끝
   순환 검사와 힙 회수)인지. 공유 캐시가 필요 없으면 후자가 장기 실행에 더 안전하다.
-- [x] Redis 클라이언트를 std 모듈로 둘지(`redis`), 예제 코드로 시작할지: std 모듈 `redis`로 구현했다(2026-12-31, RESP3 기본 · RESP2로 내려감, `project_redis.md`). 연결 풀과 자동 재연결은 다음 단계다.
+- [x] Redis 클라이언트를 std 모듈로 둘지(`redis`), 예제 코드로 시작할지: std 모듈 `redis`로 구현했다(2026-12-31, RESP3 기본 · RESP2로 내려감, `project_redis.md`). 연결 풀과 자동 재연결도 넣었다(같은 날).

@@ -118,8 +118,11 @@
     `{protocol: 2}`는 RESP2만 쓴다.
   - 타입이 있는 함수: `get` · `get_bytes` · `set`(`SetOptions`의 `ttl` · `nx` · `xx` · `keep_ttl`) · `del` · `exists` ·
     `incr` · `expire` · `ttl` · `hget` · `hset` · `hdel` · `hgetall` · `lpush` · `rpush` · `lpop` · `rpop` · `lrange` ·
-    `publish` · `keys`(`SCAN`) · `ping`. 서버의 오류 응답은 첫 낱말로 `error.WrongType` · `Auth` · `NoPermission` ·
+    `publish` · `keys`(`SCAN`) · `ping`. `blpop` · `brpop(keys, wait)`은 서버에서 `wait`까지 기다려 `?redis.Popped`
+    (`key` · `value`)를 준다. `set(key, bytes, opts)`로 바이트 값에도 `ttl` 등을 준다. 서버의 오류 응답은 첫 낱말로 `error.WrongType` · `Auth` · `NoPermission` ·
     `NoScript` · `ReadOnly` · `Busy` · `Reply`가 되고, 문구는 `last_error()`에 있다.
+  - `call(args, timeout)`: 명령 하나의 응답 시간을 `Options.timeout` 대신 준다(`XREAD BLOCK` 등, `none`은 끝없이).
+    `blpop` · `brpop`은 `Options.timeout`에 `wait`를 더해 기다린다.
   - `call(args)`(`[]str` 또는 `[][]byte`), `pipeline(cmds)`, `transaction(cmds)`는 `redis.Value`를 돌려준다. RESP3의
     형식(`double` · `bool` · `big` · `map` · `set` · `push`, verbatim은 `bulk`로, attribute는 건너뜀)을 모두 읽는다.
     서버 오류는 `Value.error`다. `call`은 채널 명령 · `HELLO` · `RESET` · `MONITOR` · `SYNC` · `PSYNC` · `CLIENT REPLY` ·
@@ -137,11 +140,17 @@
     `error.BadReply`다.
   - 연결 풀 `redis.pool(url, opts)`와 `pool.get()`: 한 스레드의 fiber들(`http_server.serve`의 핸들러)이 연결을 빌려
     쓴다. 빌린 `Client`는 스코프를 벗어나면 돌아간다. `size`(10)를 다 빌려 주면 fiber는 `wait`(5초)까지 기다리고 그
-    뒤 `error.Exhausted`, fiber 밖에서는 바로 실패한다. 기다리는 fiber는 온 차례대로 받는다. `SELECT` · `AUTH` ·
+    뒤 `error.Exhausted`, fiber 밖에서는 바로 실패한다. 기다리는 fiber는 온 차례대로, 연결이 돌아오는 즉시 받는다. `SELECT` · `AUTH` ·
     `CLIENT SETNAME`(트랜잭션 안 포함) · 열린 `MULTI` · `WATCH` · 구독이 남은 연결, 응답을 기다리다 취소된 fiber의
     연결은 돌려주지 않고 닫는다. `idle_timeout`(5분)을 넘긴 연결은 닫는다. `pool.stats()`, `pool.close()`.
     다른 스레드로 보낸 풀(`serve_parallel`, `spawn`)은 같은 옵션의 빈 풀이 된다.
 - `net.Conn.try_read(buf)`: 기다리지 않고 읽는다. 아무것도 오지 않았으면 `none`, 끝이면 0이다.
+- `net.Conn.peer()`: 상대의 주소(`net.HostPort`). Unix 소켓은 `''`과 0이다.
+- `http_server.Request.remote`: 클라이언트의 주소(`req.remote.host`, `req.remote.port`). nginx 뒤에서는 nginx의 주소라,
+  nginx가 넣는 `X-Real-IP`를 nginx에서 온 요청에서만 믿는다. 매뉴얼 "HTTP server" 절에 nginx `upstream`과 포트마다
+  프로세스를 띄우는 systemd 템플릿을 더했다.
+- 예제 `examples/api_cache.cy`: 느린 JSON API 앞에 Redis 캐시와 클라이언트별 레이트 리밋을 두는 게이트웨이. Redis가
+  내려가면 둘 없이 계속 답한다. 인자 없이는 가짜 upstream으로 시연한다(Redis 서버 필요).
 
 ## 수정
 

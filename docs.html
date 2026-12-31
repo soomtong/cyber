@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1168-ee4b36e</span>
+    <span class="version">v0.5.18-dev 1169-1f60c0e</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -2465,8 +2465,14 @@ t := &amp;xs[0][0]
 v := xs[0..1]
 v[0] = {'z'}   --&gt; panic: Cannot change `v[0]` while a local borrows `xs[0][0]`, which shares its memory, ...
 </code></pre>
-<p>A local or a loop that borrows an element holds all the elements that its slice sees. Writing another element of the
-copy panics too, just as writing another element through the same name is a compile error. A <code>&amp;&amp;</code> call panics even when
+<p>A local or a loop that borrows an element holds all the elements that its slice sees. The element is found again at
+the end of the statement, so its index is kept in the statement too. The same holds for an element that a <code>scope</code> call
+borrows (<code>v := &amp;inner(&amp;ys[k + 1][0]).*</code>). A branch of an <code>if</code> or a <code>switch</code> expression or of <code>?else</code> that borrows an
+element of an inner list at a computed index cannot be kept in a local, since the index of the branch that did not run
+is not known (a computed index of the outermost list, <code>&amp;zs[k + 1].ns[0]</code>, is fine):
+<code>v := if (c) &amp;ys[k + 1][0] else &amp;ys[0][0]</code> is the error '<code>&amp;ys[k + 1][0]</code> borrows into the elements of a list at a
+computed index in a branch, so the borrow cannot be checked while a local keeps it. ...'. Writing another element of
+the copy panics too, just as writing another element through the same name is a compile error. A <code>&amp;&amp;</code> call panics even when
 the method changes nothing that is managed. Resizing (a shared buffer is copied first, so <code>ys.clear()</code>, <code>ys.remove(0)</code>
 and <code>ys &lt;&lt; v</code> leave the elements of <code>xs</code> alone) and replacing the whole variable (<code>xs = {...}</code>) free no element and
 pass. Reordering (<code>sort</code>, <code>sort_by_key</code>, <code>reverse</code>) passes when a borrow holds all the elements that it moves, or none

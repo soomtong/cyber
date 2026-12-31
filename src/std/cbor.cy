@@ -51,6 +51,8 @@ type ConvertError error:
     case MissingField
     --| A number does not fit the target type.
     case Overflow
+    --| A member of a map that no struct field takes, with `DecodeOptions.ignore_unknown` off.
+    case UnknownField
 
 --| The errors of `decode`: `ParseError || ConvertError`.
 type Error error:
@@ -59,6 +61,7 @@ type Error error:
     case Type
     case MissingField
     case Overflow
+    case UnknownField
 
 --| A CBOR value.
 type Value enum:
@@ -101,6 +104,14 @@ type EncodeOptions:
     --| Sorts the keys of maps by their bytes, so that equal values give equal bytes (RFC 8949, 4.2.1). Use it for data
     --| that is signed, hashed or compared.
     deterministic bool = false
+
+--| How `decode` and `to` convert. A map with a key twice is always `error.Syntax`, and a number is never a string.
+type DecodeOptions:
+    --| Refuses a float for an integer, also a whole one such as `2.0`.
+    strict bool = false
+    --| Leaves out a member of a map that no struct field takes. Off, such a member is `error.UnknownField` at its path,
+    --| before the fields convert.
+    ignore_unknown bool = true
 
 --| Where and why reading or a conversion failed. `pos` is the byte offset in the input, and 0 when a value did not
 --| convert. `to` and `decode` set `path` to the place of the value that did not convert, such as `$.users[1].id`.
@@ -345,8 +356,18 @@ fn decode(%T type, data []byte) -> Error!T:
 
 --| Reads CBOR bytes and converts them to `T`. On failure, `diag` tells where and why.
 fn decode(%T type, data []byte, diag &&Diag) -> Error!T:
+    return decode(T, data, {}, diag)
+
+--| Reads CBOR bytes and converts them to `T` with `opts`, such as `{strict: true, ignore_unknown: false}` for a
+--| message from a client.
+fn decode(%T type, data []byte, opts DecodeOptions) -> Error!T:
+    var diag Diag = {}
+    return decode(T, data, opts, &&diag)
+
+--| `decode` with options. On failure, `diag` tells where and why.
+fn decode(%T type, data []byte, opts DecodeOptions, diag &&Diag) -> Error!T:
     v := parse(data, diag)!
-    return to(T, v, diag)
+    return to(T, v, opts, diag)
 
 --| Converts a Cyber value to a `Value`. These types convert:
 --| - `bool`, integers, floats, `str`, `Value`, `Dict` and `Tag`
@@ -465,9 +486,18 @@ fn to(%T type, v Value) -> ConvertError!T:
 
 --| Converts a `Value` to `T`. On failure, `diag.msg` tells why and `diag.path` where, such as `$.users[1].id`.
 fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
-    diag.path = ''
+    return to(T, v, {}, diag)
+
+--| Converts a `Value` to `T` with `opts`.
+fn to(%T type, v Value, opts DecodeOptions) -> ConvertError!T:
+    var diag Diag = {}
+    return to(T, v, opts, &&diag)
+
+--| `to` with options. On failure, `diag.msg` tells why and `diag.path` where.
+fn to(%T type, v Value, opts DecodeOptions, diag &&Diag) -> ConvertError!T:
+    diag.msg, diag.path = '', ''
     diag.pos = 0
-    res := to_ref(T, &v, diag) !else |err|:
+    res := to_ref(T, &v, &opts, diag) !else |err|:
         diag.path = '$' + diag.path
         return err
     return res
@@ -500,7 +530,7 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
         else: return ''
 
 -- Returns a whole number as an `int`. A float must have no fraction and fit `int`.
--fn to_whole(v &Value, name str, diag &&Diag) -> ConvertError!int:
+-fn to_whole(v &Value, name str, opts &DecodeOptions, diag &&Diag) -> ConvertError!int:
     if v.as_int() |i|:
         return i
     switch v.*:
@@ -509,6 +539,9 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
         case .nint:
             return no_fit(diag, name, v)
         case .float |f|:
+            if opts.strict and math.is_finite(f):
+                diag.msg = 'Expected an integer, found a float.'
+                return error.Type
             if f >= -9223372036854775808.0 and f < 9223372036854775808.0:
                 i := @floatToInt(float, f)
                 if float(i) == f:
@@ -532,7 +565,7 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
         #else:
             return false
 
--fn to_ref(%T type, v &Value, diag &&Diag) -> ConvertError!T:
+-fn to_ref(%T type, v &Value, opts &DecodeOptions, diag &&Diag) -> ConvertError!T:
     #if T == Value:
         return v.*
     #else T == Tag:
@@ -543,12 +576,12 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
             switch v.*:
                 case .tag |t|:
                     inner := t.value()
-                    return to_ref(T, &inner, diag)
+                    return to_ref(T, &inner, opts, diag)
                 else: pass
-        return to_plain(T, v, diag)
+        return to_plain(T, v, opts, diag)
 
 -- `v` is a tag only when `keeps_tag(T)`.
--fn to_plain(%T type, v &Value, diag &&Diag) -> ConvertError!T:
+-fn to_plain(%T type, v &Value, opts &DecodeOptions, diag &&Diag) -> ConvertError!T:
     #if T == Dict:
         return v.as_map() ?else:
             return mismatch(diag, 'a map', v)
@@ -574,7 +607,7 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
                 var res T = {}
                 #Elem := type.of(res[0])
                 for 0..a.len() |i|:
-                    elem := to_ref(Elem, &a[i], diag) !else |err|:
+                    elem := to_ref(Elem, &a[i], opts, diag) !else |err|:
                         diag.path = '[%{i}]' + diag.path
                         return err
                     res.append(elem)
@@ -587,7 +620,7 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
                 var res T = {}
                 #Key := type.of(res.keys()[0])
                 for m.entries |e|:
-                    key := to_ref(Key, &e.key, diag) !else |err|:
+                    key := to_ref(Key, &e.key, opts, diag) !else |err|:
                         diag.path = key_path(&e.key) + diag.path
                         diag.msg = 'A key does not convert. ' + diag.msg
                         return err
@@ -597,7 +630,7 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
                         diag.msg = 'Two keys of the map convert to the same key.'
                         return error.Type
                     #Elem := type.of(res[key])
-                    elem := to_ref(Elem, &e.value, diag) !else |err|:
+                    elem := to_ref(Elem, &e.value, opts, diag) !else |err|:
                         diag.path = key_path(&e.key) + diag.path
                         return err
                     res[key] = elem
@@ -607,7 +640,7 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
     #else:
         #switch type.info(T):
             #case .int |info|:
-                i := to_whole(v, #{type.name(T)}, diag)!
+                i := to_whole(v, #{type.name(T)}, opts, diag)!
                 #if info.bits < 64:
                     if i < -(1 << (info.bits - 1)) or i >= (1 << (info.bits - 1)):
                         return no_fit(diag, #{type.name(T)}, v)
@@ -618,10 +651,10 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
                         case .uint |n|:
                             return T(n)
                         case .float |f|:
-                            if f >= 9223372036854775808.0 and f < 18446744073709551616.0:
+                            if !opts.strict and f >= 9223372036854775808.0 and f < 18446744073709551616.0:
                                 return T(r64(f))
                         else: pass
-                i := to_whole(v, #{type.name(T)}, diag)!
+                i := to_whole(v, #{type.name(T)}, opts, diag)!
                 #if info.bits < 64:
                     if i < 0 or i >= (1 << info.bits):
                         return no_fit(diag, #{type.name(T)}, v)
@@ -632,7 +665,7 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
             #case .option |info|:
                 if v.is_null() or v.is_undefined():
                     return none
-                payload := to_ref(info.child, v, diag)!
+                payload := to_ref(info.child, v, opts, diag)!
                 return payload
             #case .enum:
                 s := v.as_str() ?else:
@@ -667,7 +700,7 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
                                 #if meta.CasePayload[T, Case] != void:
                                     if key == #{meta.enum_case(Case).name}:
                                         #Payload := meta.CasePayload[T, Case]
-                                        payload := to_ref(Payload, &o.entries[0].value, diag) !else |err|:
+                                        payload := to_ref(Payload, &o.entries[0].value, opts, diag) !else |err|:
                                             diag.path = key_path(&o.entries[0].key) + diag.path
                                             return err
                                         return meta.init_choice(T, Case, payload)
@@ -681,6 +714,17 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
                         -- Fields are initialized one by one. When one fails, it and the rest get zero values
                         -- so that `res` is whole and is destructed as usual.
                         -- A missing member takes the field's default value (`x int = 3`) when it has one.
+                        if !opts.ignore_unknown:
+                            for o.entries |e|:
+                                known := false
+                                if e.key.as_str() |name|:
+                                    #for 0..info.fields.len() |i|:
+                                        if name == #{info.fields[i].name}:
+                                            known = true
+                                if !known:
+                                    diag.path = key_path(&e.key)
+                                    diag.msg = 'The member is not a field of `%{type.name(T)}`.'
+                                    return error.UnknownField
                         var res T = undef
                         #for 0..info.fields.len() |i|:
                             begin:
@@ -690,7 +734,7 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
                                     #if has_default:
                                         @ptr_init(*meta.access(res, field.name), meta.field_default(T, field.name))
                                 else:
-                                    elem := field_to(field.type, &o, #{field.name}, diag) !else |err|:
+                                    elem := field_to(field.type, &o, #{field.name}, opts, diag) !else |err|:
                                         #for i..info.fields.len() |j|:
                                             #rest := info.fields[j]
                                             @ptr_init(*meta.access(res, rest.name), zero(rest.type))
@@ -750,14 +794,14 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
                 meta.error('`cbor.to` does not support `' + type.name(T) + '`.')
 
 --| Converts the member `name` of `o` to the field type `T`. A missing member is `none` for an optional field.
--fn field_to(%T type, o &Dict, name str, diag &&Diag) -> ConvertError!T:
+-fn field_to(%T type, o &Dict, name str, opts &DecodeOptions, diag &&Diag) -> ConvertError!T:
     idx := o.index_of(name) ?else:
         #if type.is_instance_of(T, Option):
             return none
         #else:
             diag.msg = 'Missing the field `%{name}`.'
             return error.MissingField
-    res := to_ref(T, &o.entries[idx].value, diag) !else |err|:
+    res := to_ref(T, &o.entries[idx].value, opts, diag) !else |err|:
         diag.path = '.' + name + diag.path
         return err
     return res

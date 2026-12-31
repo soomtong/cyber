@@ -48,3 +48,17 @@ Zig std에는 CBOR이 없다.
 - RFC 8949 부록 A의 예제와 그것을 자른 모든 입력, 부록 F의 잘못된 입력.
 - 무작위로 만들고 망가뜨린 입력 약 7.2만 개를 Python으로 따로 쓴 디코더와 견주어 다시 쓴 바이트, 결정적 꼴, 오류
   여부가 모두 같았다. `cbor2`는 받아들인 입력에서 원본과 다시 쓴 것을 같은 값으로 읽었다.
+
+## `DecodeOptions` (2026-12-31)
+
+`json.DecodeOptions`(`project_std_json_toon.md` "엄격한 디코드")와 같은 두 옵션 `strict` · `ignore_unknown`을 둔다.
+CBOR 읽기는 이미 엄격한 부분이 있다: 두 번 나온 키는 `parse`의 `error.Syntax`이고, 숫자는 `str`이 되지 않는다.
+
+- `strict`: 정수 자리의 float를 거부한다. 소수 없는 `2.0`도, `r64` 자리의 큰 float(`1e19`)도, `Map[int, T]`의 키도.
+  정수 → float는 `json` · `toml`과 같이 허용한다. 태그 풀기(`1(170...)` → `int`)는 그대로 둔다: 태그는 값의 뜻일 뿐
+  모양이 바뀌지 않는다.
+- `ignore_unknown: false`: `json`처럼 필드 변환 전에 검사해 첫 모르는 멤버의 경로를 준다(`$.z`, 숫자 키는 `$[7]`).
+  CBOR는 기계가 쓰는 메시지라 `toml`처럼 다 모아 보여 줄 까닭이 없고 `Diag`에 목록도 없다.
+- 메시지에는 키를 넣지 않는다(`json`과 같은 까닭, 경로가 보여 줌).
+- `to`가 `Diag.msg` · `path` · `pos`를 지운다.
+- 확인: `src/test/modules/cbor_strict.cy`.

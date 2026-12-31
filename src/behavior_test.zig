@@ -1608,6 +1608,7 @@ fn test_modules(run: *Runner) void {
     run.case("modules/coap.cy");
     run.case("modules/cbor.cy");
     run.case("modules/cbor_rfc.cy");
+    run.case("modules/cbor_strict.cy");
     run.case("modules/numeric.cy");
     run.case("modules/numeric_dot_shape_panic.cy");
     run.case("modules/numeric_matmul.cy");

@@ -10623,6 +10623,7 @@ print(cbor.parse(cbor.encode(cbor.tag(1, cbor.Value.int(1700000000)))!)!.as_tag(
 - Reading is strict, for input that you do not trust. Bytes after the value, a key that is in a map twice, and values that nest deeper than 256 levels (16 in the key of a map) are `error.Syntax`. Text that is not UTF-8 is `error.Unicode`. A length that goes past the end of the input fails before it takes memory. The value can still take a few hundred times the memory of the input, so limit the size of what you read from a network.
 - Keys that differ in CBOR can be the same in a `Map`: `1` and `1.0` both convert to the `int` 1. That is `error.Type`.
 - A `cbor.Diag` tells why and where: `pos` is the offset of the byte, and `path` the place of a value that did not convert.
+- `cbor.decode(T, data, {strict: true, ignore_unknown: false}, &&diag)` converts strictly, as `json` does, for a message from a client. `strict` refuses a float for an integer, also a whole one such as `2.0`, in a field or a key of a `Map`; an integer still converts to a float. `ignore_unknown: false` refuses a member of a map that no struct field takes, also one with a number as its key, with `error.UnknownField` at its path, before the fields convert. A key twice is always `error.Syntax`, and a number never converts to `str`, so there is nothing else to tighten. `cbor.to(T, v, opts)` takes the same options.
 
 ```cy
 use cbor

@@ -24,6 +24,7 @@ test.eq('attic', cbor.parse(data)!['name'].as_str().?)
 | --- | --- |
 | `encode(x)`, `encode(x, {deterministic: true})` | A Cyber value to bytes, with sorted map keys if asked. |
 | `decode(T, data)`, `decode(T, data, &&diag)` | Bytes to a type. |
+| `decode(T, data, {strict: true, ignore_unknown: false})` | No float for an integer, no member that no field takes. |
 | `parse(data)`, `to(T, value)`, `from(x)` | Through a `cbor.Value`, for data of unknown shape. |
 | `v['key']`, `v[2]`, `v.get(key)` | Members of a map (text or integer keys) or elements of an array. |
 | `v.as_int()`, `as_str()`, `as_bytes()`, `as_tag()` | The payload, or `none` for another kind. |

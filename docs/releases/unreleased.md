@@ -186,6 +186,9 @@
 - `postgres` · `mysql`의 `pool.last_error()`: 마지막 문장이 실패한 `Conn`이 풀로 돌아오면 그 `ServerError`도 남긴다. 전에는
   연결 · 로그인 실패만 남아, `Conn`을 빌린 함수가 `error.Server`로 끝나면 핸들러가 까닭을 읽을 길이 없었다. 다음 `get`이
   지운다. `pool(cfg, opts, &&why)`는 첫 연결이 실패한 까닭을 준다(`connect(cfg, &&why)`와 같음).
+- `cbor.DecodeOptions{strict, ignore_unknown}`: `decode(T, data, opts)` · `to(T, v, opts)`. `strict`는 정수 자리의 float
+  (`2.0`도)를 거부하고, `ignore_unknown: false`는 필드가 받지 않는 멤버를 새 오류 `error.UnknownField`로 거부한다(필드
+  변환 전, 숫자 키도). `cbor.Error` · `cbor.ConvertError`에 이름이 하나 늘었다.
 - `toml.DecodeOptions{ignore_unknown}`: `decode(T, src, opts)` · `to(T, v, opts)`. 끄면 필드가 받지 않는 키가 새 오류
   `error.UnknownField`(`diag.path`는 첫 키, `diag.unknown`은 전부, 다른 변환이 끝난 뒤). TOML은 이미 타입이 엄격해
   `strict`는 없다. `toml.Error` · `toml.ConvertError`에 이름이 하나 늘었다.

@@ -229,6 +229,9 @@
 - `if` · `switch` 식의 가지나 `?else`가 계산된 인덱스로 리스트 원소를 빌리고 지역 변수가 그것을 잡으면
   (`v := if (c) &ys[k + 1][0] else &ys[0][0]`) 표시가 빠져 해제된 메모리를 읽을 수 있었다(N-319). 이제 컴파일 오류다:
   '`&ys[k + 1][0]` borrows into the elements of a list at a computed index in a branch, ...'. 인덱스를 앞 문장에서 계산한다.
+  `switch` 캡처를 인덱스로 쓰는 가지, `?.` 체인, 그런 가지를 품은 값, 그런 가지를 도는 `for`도 같다.
+- 가지 식이 준 리스트를 다시 인덱싱한 자리(`v := &(if (c) &ys[0] else &ys[1])[0].ns[0]`)를 지역 변수가 잡으면 안쪽
+  리스트가 표시되지 않아 해제된 메모리를 읽을 수 있었다(N-320). 이제 가지들의 리스트를 표시해 바꾸면 panic한다.
 - 컴파일 시간 매개변수의 인자 같은 컴파일 시간 식이 지역 변수를 읽으면 'Cannot find the symbol `n`.' 대신 '`n` is a
   local, so its value is not known at compile time.'로 알린다(N-313).
 - 지역 변수가 빌림 호출 결과 안의 자리(`v := &inner(&ys[k + 0][0]).*`, `&same(&ys[k + 0][0]).ns[1]`), trait 메서드의

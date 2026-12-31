@@ -3082,6 +3082,8 @@ fn globalOfPlace(place: *ir.Expr) ?*ir.Expr {
 pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize, global_created: usize) !bool {
     // This includes a value read through the branch value (`(if ...)[0..]`, `(if ...).span()`, `(if ...)[0].tags`,
     // N-49).
+    // A branch whose place cannot be marked again (`for (if (c) &ys[k + 1][0] else ...).ns |&v|`, N-320).
+    if (placeLocalRoot(iterable)) |local| try checkBranchIndexes(c, local);
     if (!readsBranchResult(c, iterable, created, 0)) return false;
     var places: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     defer places.deinit(c.alloc);
@@ -3489,6 +3491,21 @@ pub fn restoreSiblingLater(c: *cy.Chunk, s: *SiblingLater) void {
 /// the arguments that come after the value. The value is therefore recorded like a `scope` call (`call_only`), so that
 /// a call that takes it finds a later argument that could change the place (`noteCallOfCreated`,
 /// `take(if (c) first_of(&h) else ..., grow(h2))`).
+/// Takes the branch values from `start` on whose place cannot be marked again (`Chunk.alias_branch_unheld`) for the
+/// hidden local `res` of a `?.` chain, whose body is a branch too (N-319). Without this an outer branch expression
+/// would take them.
+pub fn noteChainResult(c: *cy.Chunk, start: usize, res: *ir.Expr) !void {
+    var u = c.alias_branch_unheld.items.len;
+    while (u > 0 and c.alias_branch_unheld.items[u - 1].created >= start) u -= 1;
+    if (u == c.alias_branch_unheld.items.len) return;
+    const unheld = c.alias_branch_unheld.items[u].node;
+    c.alias_branch_unheld.items.len = u;
+    if (res.code != .local) return;
+    const n: u32 = @intCast(c.alias_created.items.len);
+    try c.alias_branch_locals.append(c.alloc, .{ .id = res.cast(.local).id, .decl = declOfIrLocal(c, res), .unheld = unheld,
+        .created = .{ n, n } });
+}
+
 pub fn noteBranchResult(c: *cy.Chunk, start: usize, res: *ir.Expr) !void {
     return noteBranchResult2(c, start, start, res);
 }
@@ -3520,15 +3537,18 @@ pub fn noteBranchResult2(c: *cy.Chunk, start: usize, branch_start: usize, res: *
     // The branch values whose place cannot be marked again go to the hidden local (N-319).
     var u = c.alias_branch_unheld.items.len;
     while (u > 0 and c.alias_branch_unheld.items[u - 1].created >= start) u -= 1;
+    var unheld: ?*ast.Node = null;
     if (u < c.alias_branch_unheld.items.len) {
-        const first = c.alias_branch_unheld.items[u];
+        unheld = c.alias_branch_unheld.items[u].node;
         c.alias_branch_unheld.items.len = u;
-        if (res.code == .local) {
-            try c.alias_unheld_locals.append(c.alloc, .{ .node = first.node, .created = res.cast(.local).id });
-        }
     }
     const depth = c.semaProcs.items.len;
     const items = c.alias_created.items;
+    // The hidden local ends with the statement, before its kept places are marked (`holdSliceBuffers`).
+    if (res.code == .local) {
+        try c.alias_branch_locals.append(c.alloc, .{ .id = res.cast(.local).id, .decl = declOfIrLocal(c, res), .unheld = unheld,
+            .created = .{ @intCast(@min(branch_start, items.len)), @intCast(items.len) } });
+    }
     if (res.code == .local) {
         if (hiddenLocalVar(c, res)) |l| l.inner.local.branch_created = .{ @intCast(@min(branch_start, items.len)), @intCast(items.len) };
     }
@@ -3794,29 +3814,49 @@ pub fn holdElemIndexes(c: *cy.Chunk, init: *ir.Expr, node: *ast.Node) !void {
     try holdElemIndexesIn(c, init, &after_code, node);
 }
 
-/// A branch value whose place cannot be marked again (`Chunk.alias_branch_unheld`), or the hidden local of the branch
-/// expression that took it (`Chunk.alias_unheld_locals`, `created` is then the IR id of the local).
+/// A branch value whose place cannot be marked again (`Chunk.alias_branch_unheld`).
 pub const BranchUnheld = struct {
     node: *ast.Node,
     created: u32,
+};
+
+/// The hidden local of a branch expression of the statement (`Chunk.alias_branch_locals`): its IR id, the borrows that
+/// its branches wrote as a range of `alias_created`, and a branch value whose place cannot be marked again.
+pub const BranchLocal = struct {
+    id: u32,
+    /// The declaration of the local, since an IR id is used again after a block ends and in a lambda.
+    decl: ?*ir.Stmt,
+    created: [2]u32,
+    unheld: ?*ast.Node,
 };
 
 /// Reports a branch value that borrows an element at a computed index, when the kept value reads the hidden local
 /// `init` of that branch expression (`v := if (c) &ys[k + 1][0] else ...`). Each branch would have to hold its index,
 /// and the index of the branch that did not run is not known, so the place cannot be marked (N-319).
 fn checkBranchIndexes(c: *cy.Chunk, init: *ir.Expr) !void {
-    const e = unheldLocal(c, init) orelse return;
-    return c.reportErrorFmt("`{}` borrows into the elements of a list at a computed index in a branch, so the borrow cannot be checked while a local keeps it. Compute the index in a statement before this one.", &.{v(c.nodeString(e.node))}, e.node);
+    const node = unheldLocal(c, init) orelse return;
+    return c.reportErrorFmt("`{}` borrows into the elements of a list at a computed index in a branch, so the borrow cannot be checked while a local keeps it. Compute the index in a statement before this one.", &.{v(c.nodeString(node))}, node);
 }
 
-/// The entry of `Chunk.alias_unheld_locals` for the hidden local that `expr` reads.
-fn unheldLocal(c: *cy.Chunk, expr: *ir.Expr) ?BranchUnheld {
+/// The entry of `Chunk.alias_branch_locals` for the hidden local that `expr` reads.
+fn branchLocal(c: *cy.Chunk, expr: *ir.Expr) ?BranchLocal {
     if (expr.code != .local) return null;
     const id = expr.cast(.local).id;
-    for (c.alias_unheld_locals.items) |e| {
-        if (e.created == id) return e;
+    // A local that ended with the statement has no declaration to compare (`holdSliceBuffers`).
+    const decl = declOfIrLocal(c, expr);
+    var i = c.alias_branch_locals.items.len;
+    while (i > 0) {
+        i -= 1;
+        const e = c.alias_branch_locals.items[i];
+        if (e.id != id) continue;
+        if (decl == null or e.decl == null or e.decl == decl) return e;
     }
     return null;
+}
+
+/// The branch value whose place cannot be marked again, of the branch expression whose hidden local `expr` reads.
+fn unheldLocal(c: *cy.Chunk, expr: *ir.Expr) ?*ast.Node {
+    return (branchLocal(c, expr) orelse return null).unheld;
 }
 
 /// Whether the branch value `expr` borrows a place that the end of the statement cannot mark: on the way to the place,
@@ -3846,14 +3886,24 @@ pub fn branchUnmarked(c: *cy.Chunk, expr: *ir.Expr) anyerror!bool {
             }
         },
         .field => return branchUnmarked(c, expr.cast(.field).rec),
+        // The value of an inner branch expression (`W{a: if (b) &ys[k][0] else ...}`).
+        .local => return unheldLocal(c, expr) != null,
+        .deref, .unwrap_nz, .unwrap_addr => {
+            const local = placeLocalRoot(expr) orelse return false;
+            return unheldLocal(c, local) != null;
+        },
         .address_of => {
             const place = expr.cast(.address_of).expr;
             if (placeCallRoot(place)) |call| {
                 if (try branchUnmarked(c, call)) return true;
             }
+            if (placeLocalRoot(place)) |local| {
+                if (unheldLocal(c, local) != null) return true;
+            }
             var cur = place;
             while (try sliceOfPlace(c, cur)) |slice| {
-                if (!slicePath(c, slice, null) and isManagedSlice(c, slice.type) and elemType(slice).isManaged()) return true;
+                if ((!slicePath(c, slice, null) or readsStmtLocal(c, slice)) and isManagedSlice(c, slice.type) and
+                    elemType(slice).isManaged()) return true;
                 cur = slice;
             }
         },
@@ -3883,6 +3933,8 @@ fn holdElemIndexesIn(c: *cy.Chunk, expr: *ir.Expr, after_code: *bool, node: *ast
         // A field of a value that holds a borrow (`mkw(inner(&ys[k][0])).a`).
         .field => return holdElemIndexesIn(c, expr.cast(.field).rec, after_code, node),
         .local => try checkBranchIndexes(c, expr),
+        // `(if (c) opt(&ys[k + 1][0]) else none).?`
+        .deref, .unwrap_nz, .unwrap_addr => if (placeLocalRoot(expr)) |local| try checkBranchIndexes(c, local),
         .address_of => {
             try holdPlaceIndexes(c, expr, after_code.*, node);
             // A place in the result of a call that returns a borrow (`&inner(&ys[k + 0][0]).*`, N-318).
@@ -3892,6 +3944,44 @@ fn holdElemIndexesIn(c: *cy.Chunk, expr: *ir.Expr, after_code: *bool, node: *ast
         },
         else => {},
     }
+}
+
+/// Whether the path `expr` reads a local of a block inside the statement, which ends before the statement marks what
+/// it keeps (`case .a |i| => &ys[i][0]`).
+fn readsStmtLocal(c: *cy.Chunk, expr: *ir.Expr) bool {
+    var cur = expr;
+    while (true) {
+        switch (cur.code) {
+            .local => {
+                const id = liveLocalOfIr(c, cur.cast(.local).id) orelse return true;
+                return blockOf(c, id) >= c.alias_stmt_block;
+            },
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs != 2) return false;
+                if (call.args[1].code == .local and readsStmtLocal(c, call.args[1])) return true;
+                cur = call.args[0];
+            },
+            else => return false,
+        }
+    }
+}
+
+/// The borrows that the branches of a branch expression wrote (`branch_created`), when the slice `expr` is read out of
+/// its hidden local (`(if (c) &ys[0] else &ys[1]).*`).
+fn branchListRange(c: *cy.Chunk, expr: *ir.Expr) ?[2]u32 {
+    var cur = expr;
+    while (cur.code == .deref or cur.code == .address_of) {
+        cur = if (cur.code == .deref) cur.cast(.deref).expr else cur.cast(.address_of).expr;
+    }
+    const range = (branchLocal(c, cur) orelse return null).created;
+    if (range[1] <= range[0]) return null;
+    return range;
 }
 
 /// The local that the place `expr` is in, through fields, derefs and indexes (`(if (c) &a else &b).ns[0]`).
@@ -4141,7 +4231,7 @@ pub const StmtMark = struct {
     temp_src: usize,
     branch_srcs: usize,
     branch_unheld: usize,
-    unheld_locals: usize,
+    branch_locals: usize,
     global_branch: usize,
     global_created: usize,
     local_writes: usize,
@@ -4164,7 +4254,7 @@ pub fn stmtMark(c: *cy.Chunk) StmtMark {
         .temp_src = c.alias_temp_src.items.len,
         .branch_srcs = c.alias_branch_srcs.items.len,
         .branch_unheld = c.alias_branch_unheld.items.len,
-        .unheld_locals = c.alias_unheld_locals.items.len,
+        .branch_locals = c.alias_branch_locals.items.len,
         .global_branch = c.alias_global_branch.items.len,
         .global_created = c.alias_global_created.items.len,
         .local_writes = c.ir.local_writes.items.len,
@@ -4184,7 +4274,7 @@ pub fn resetStmt(c: *cy.Chunk, m: StmtMark) void {
     c.alias_temp_src.items.len = @min(c.alias_temp_src.items.len, m.temp_src);
     c.alias_branch_srcs.items.len = @min(c.alias_branch_srcs.items.len, m.branch_srcs);
     c.alias_branch_unheld.items.len = @min(c.alias_branch_unheld.items.len, m.branch_unheld);
-    c.alias_unheld_locals.items.len = @min(c.alias_unheld_locals.items.len, m.unheld_locals);
+    c.alias_branch_locals.items.len = @min(c.alias_branch_locals.items.len, m.branch_locals);
     c.alias_global_branch.items.len = @min(c.alias_global_branch.items.len, m.global_branch);
     c.alias_global_created.items.len = @min(c.alias_global_created.items.len, m.global_created);
     c.ir.local_writes.items.len = @min(c.ir.local_writes.items.len, m.local_writes);
@@ -4240,12 +4330,12 @@ pub fn noteBranchValue(c: *cy.Chunk, res: sema.ExprResult) !void {
     }
     try sourceLocals2(c, res.ir, &c.alias_branch_srcs, false);
     // Or the value of an inner branch expression that took such a value (`if (a) (if (b) &ys[k][0] else ...) else ...`).
-    const inner: ?BranchUnheld = if (res.ir.code == .address_of)
+    const inner: ?*ast.Node = if (res.ir.code == .address_of)
         (if (placeLocalRoot(res.ir.cast(.address_of).expr)) |l| unheldLocal(c, l) else null)
     else
         unheldLocal(c, res.ir);
-    if (inner) |e| {
-        try c.alias_branch_unheld.append(c.alloc, .{ .node = e.node, .created = @intCast(c.alias_created.items.len) });
+    if (inner) |node| {
+        try c.alias_branch_unheld.append(c.alloc, .{ .node = node, .created = @intCast(c.alias_created.items.len) });
     } else if (try branchUnmarked(c, res.ir)) {
         try c.alias_branch_unheld.append(c.alloc, .{ .node = res.ir.node, .created = @intCast(c.alias_created.items.len) });
     }
@@ -6153,6 +6243,28 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
         for (c.alias_created.items[@min(created, c.alias_created.items.len)..]) |e| {
             if (e.proc != p.proc or !e.slice or e.arg_only or e.call_only) continue;
             try collectSlicePlaces(c, e.expr, &places);
+        }
+    }
+    // A list that a branch expression gave and that the place indexes (`&(if (c) &ys[0] else &ys[1])[0]`, N-320) is
+    // read out of the hidden local of the expression, which ends with the statement. The lists that its branches
+    // borrowed are marked in its place.
+    var kept: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
+    defer kept.deinit(c.alloc);
+    try collectPlaces(c, p.init, &kept);
+    for (kept.items) |pl| {
+        var cur = pl.place;
+        while (try sliceOfPlace(c, cur)) |slice| {
+            cur = slice;
+            const range = branchListRange(c, slice) orelse continue;
+            for (c.alias_created.items[@min(range[0], c.alias_created.items.len)..@min(range[1], c.alias_created.items.len)]) |e| {
+                if (e.proc != p.proc or !e.slice or e.arg_only or e.call_only or e.expr.code != .address_of) continue;
+                const list = e.expr.cast(.address_of).expr;
+                if (!isManagedSlice(c, list.type)) continue;
+                if (!slicePath(c, list, null)) {
+                    return c.reportErrorFmt("`{}` borrows into the elements of a list at a computed index in a branch, so the borrow cannot be checked while a local keeps it. Compute the index in a statement before this one.", &.{v(c.nodeString(e.expr.node))}, e.expr.node);
+                }
+                try places.append(c.alloc, .{ .place = list, .ex = pl.ex, .node = pl.node, .slice = true, .elems = true });
+            }
         }
     }
     // A local of an outer block keeps the marks in its `_hold` local.

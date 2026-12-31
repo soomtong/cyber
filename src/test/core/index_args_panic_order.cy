@@ -14,10 +14,10 @@ t({P{v: 1, s: 'a'}, P{v: 2, s: 'b'}}, {1, 0, 2}, {'x', 'y', 'z'}, 1, 8, 9)
 --panic: The index 8 is out of bounds.
 --
 --[trace]
---core:260:5 panic_oob:
+--core:270:5 panic_oob:
 --    panic('The index %{x} is out of bounds.')
 --    ^
---core:1810:9 Slice.@index_addr:
+--core:1820:9 Slice.@index_addr:
 --        panic_oob(idx)
 --        ^
 --@MainPath():10:16 t:

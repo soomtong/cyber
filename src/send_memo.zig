@@ -20,6 +20,12 @@
 //! The end of a transfer of arguments checks what the `@send` of the program did with the copies
 //! (`docs/decisions/project_send_verify.md`): it counts the references to each copy in the value that it sends (`mark`)
 //! and compares them with the reference counts (`verifyEnd`).
+//!
+//! A transfer of a result runs on the thread that receives it, so what a `@send` of the program makes is already in the
+//! right heap. What is wrong is to keep an object of the finished thread, in the value or anywhere else, or to change
+//! one (N-303). The table then names that thread (`src`). Before the copy it records the reference count of each
+//! object that the original reaches (`src_objs`), and after the copy it walks the original again: a count that changed,
+//! an object that was not there, or one that went missing means that the `@send` kept or changed it.
 const std = @import("std");
 const cy = @import("cyber.zig");
 
@@ -49,6 +55,14 @@ pub const Table = struct {
     dst_buffers: usize = 0,
     /// The value holds an object or a buffer of another heap than `dst`.
     mixed: bool = false,
+    /// For the transfer of a result: the finished thread that it comes from (`setSource`).
+    src: ?*cy.Thread = null,
+    /// The objects that the original of a result reaches, with their reference counts before the copy.
+    src_objs: std.AutoHashMapUnmanaged(*cy.HeapObject, u32) = .empty,
+    /// The second walk of the original, after the copy, runs (`compareSource`).
+    src_compare: bool = false,
+    /// The original changed: a count, an object or a byte buffer is not as it was.
+    src_changed: bool = false,
 
     fn deinit(self: *Table, alloc: std.mem.Allocator) void {
         self.copies.deinit(alloc);
@@ -56,8 +70,10 @@ pub const Table = struct {
         self.foreign.deinit(alloc);
         self.refs.deinit(alloc);
         self.bufs.deinit(alloc);
+        self.src_objs.deinit(alloc);
     }
 };
+
 
 pub const SendMemo = struct {
     tables: std.ArrayListUnmanaged(Table) = .empty,
@@ -155,6 +171,18 @@ pub const SendMemo = struct {
             return false;
         }
         res.value_ptr.* = 1;
+        if (table.src != null) {
+            if (!table.src_compare) {
+                try table.src_objs.put(alloc, obj, obj.rc());
+                return true;
+            }
+            const before = table.src_objs.get(obj) orelse {
+                table.src_changed = true;
+                return false;
+            };
+            if (before != obj.rc()) table.src_changed = true;
+            return true;
+        }
         if (!table.foreign.contains(obj)) {
             table.mixed = true;
             return false;
@@ -165,6 +193,10 @@ pub const SendMemo = struct {
     /// Checks that the byte buffer `ptr` of the value that the current transfer sends is in the heap of `dst`.
     pub fn markBuffer(self: *SendMemo, alloc: std.mem.Allocator, ptr: [*]align(8) u8) !void {
         const table = self.top() orelse return;
+        if (table.src) |src| {
+            if (table.src_compare and !src.heap.buffers.contains(ptr)) table.src_changed = true;
+            return;
+        }
         if (!table.dst.heap.buffers.contains(ptr)) {
             table.mixed = true;
             return;
@@ -172,7 +204,60 @@ pub const SendMemo = struct {
         try table.bufs.put(alloc, ptr, {});
     }
 
-    pub const Verdict = enum { ok, escaped, mixed };
+    /// Names the finished thread that the current transfer of a result comes from, and starts the first walk of the
+    /// original, which records what it reaches (`mark`).
+    pub fn setSource(self: *SendMemo, src: *cy.Thread) void {
+        const table = self.top() orelse return;
+        table.src = src;
+        table.verifying = true;
+    }
+
+    /// Starts the second walk of the original of a result, after the copy.
+    pub fn compareSource(self: *SendMemo, alloc: std.mem.Allocator) void {
+        const table = self.top() orelse return;
+        // The objects that the second walk sees, counted in `refs` again.
+        if (table.refs.count() != table.src_objs.count()) table.src_changed = true;
+        table.refs.clearRetainingCapacity();
+        _ = alloc;
+        table.src_compare = true;
+    }
+
+    /// The finished thread whose object `obj` is, while a transfer of a result runs: an object that its original
+    /// reaches. A `@send` of the program can retain or release one, which counts and frees in that heap
+    /// (`Heap.traceOwner`, `Heap.foreignFree`).
+    pub fn sourceOwner(self: *const SendMemo, obj: *cy.HeapObject) ?*cy.Thread {
+        var i = self.tables.items.len;
+        while (i > 0) {
+            i -= 1;
+            const table = &self.tables.items[i];
+            const src = table.src orelse continue;
+            if (table.src_objs.contains(obj)) return src;
+        }
+        return null;
+    }
+
+    /// Like `sourceOwner`, for a free: the object goes back to its heap, and the original changed.
+    pub fn takeSource(self: *SendMemo, obj: *cy.HeapObject) ?*cy.Thread {
+        var i = self.tables.items.len;
+        while (i > 0) {
+            i -= 1;
+            const table = &self.tables.items[i];
+            const src = table.src orelse continue;
+            if (table.src_objs.remove(obj)) {
+                table.src_changed = true;
+                return src;
+            }
+        }
+        return null;
+    }
+
+    /// Starts the check of the current transfer of arguments (`mark`, `verifyEnd`).
+    pub fn verifyBegin(self: *SendMemo) void {
+        const table = self.top() orelse return;
+        table.verifying = true;
+    }
+
+    pub const Verdict = enum { ok, escaped, mixed, changed };
 
     /// Ends the check of the current transfer (`project_send_verify.md`). A copy with more references than the value
     /// holds was kept somewhere else.
@@ -183,6 +268,11 @@ pub const SendMemo = struct {
             table.refs.clearAndFree(alloc);
             table.bufs.clearAndFree(alloc);
             table.verifying = false;
+        }
+        if (table.src != null) {
+            // The objects that the second walk saw, against those of the first.
+            if (table.refs.count() != table.src_objs.count()) table.src_changed = true;
+            return if (table.src_changed) .changed else .ok;
         }
         if (table.mixed) return .mixed;
         // A buffer has no reference count: the transfer made more of them than the value holds.

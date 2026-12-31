@@ -31,10 +31,10 @@ _ = spawn g(^Holder{n: ^Node{v: 1}})
 --panic: A `@send` kept a copy that it made for the new thread outside of the value that it returns.
 --
 --[trace]
---core:8437:9 @send_args[<FuncSig>]:
+--core:8459:9 @send_args[<FuncSig>]:
 --        @send_verify_end()
 --        ^
---core:8454:20 @spawn[<FuncSig>]:
+--core:8476:20 @spawn[<FuncSig>]:
 --    thread_args := @send_args(thread, &args)
 --                   ^
 --@MainPath():28:5 main:

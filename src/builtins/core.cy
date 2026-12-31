@@ -68,6 +68,16 @@ fn @send_check(dst Thread)
 #[bind]
 fn @send_verify_begin()
 
+-- The transfer of a result names the finished thread, whose values a `@send` must neither keep nor change (N-303).
+#[bind]
+fn @send_result_from(state Ptr[byte])
+
+#[bind]
+fn @send_result_compare()
+
+#[bind]
+fn @send_verify_result_end(state Ptr[byte])
+
 #[bind]
 fn @send_mark(obj Ptr[void]) -> bool
 
@@ -7613,7 +7623,18 @@ fn (&Future[]) @take_result():
     _hold := @no_suspend_scope()
     #if @sendable(T):
         _tr := @send_scope(@cur_thread())
-        self.inner.data = @send(@cur_thread(), res)
+        #if @send_user(T):
+            -- A `@send` of the program can keep or change a value of the finished thread (N-303). The original is
+            -- walked before and after the copy: its objects must have the same counts, and no other ones.
+            @send_result_from(self.inner.shared_state)
+            @send_verify(res)
+            var copy T = @send(@cur_thread(), res)
+            @send_result_compare()
+            @send_verify(res)
+            @send_verify_result_end(self.inner.shared_state)
+            self.inner.data = move copy
+        #else:
+            self.inner.data = @send(@cur_thread(), res)
     #else:
         panic('Unexpected spawned result: ' + type.name(T))
 
@@ -8406,8 +8427,9 @@ type Thread _
 --| be sent is a compile error. The copy belongs to the heap of `dst`: if the method drops it, it is freed there. Do not
 --| keep it outside of the returned value or change it. For the arguments, `spawn` panics when it finds the copy
 --| elsewhere, or a value of this thread in the returned value ('A `@send` kept a copy ...', 'A `@send` put a value of
---| this thread ...'). A result is not checked this way, so the `@send` of a result type must send every field that
---| holds heap values, with this or with the field's own `@send`. Send a box field with this, not with
+--| this thread ...'). For a result, `await` panics when the method kept a value of the finished thread, in the
+--| returned value or elsewhere, or changed one ('A `@send` of a result kept or changed ...'). Send a box field with
+--| this, not with
 --| `self.next.@send(dst)`, which calls the `@send` of the payload's type. Calling it outside of the `@send` that
 --| `spawn` runs for `dst` is a panic.
 fn (Thread) send(src &%T) -> T:

@@ -91,6 +91,9 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@send_exit",     zErrFunc(send_exit)},
     .{"@send_check",    zErrFunc(send_check)},
     .{"@send_verify_begin", zErrFunc(send_verify_begin)},
+    .{"@send_result_from", zErrFunc(send_result_from)},
+    .{"@send_result_compare", zErrFunc(send_result_compare)},
+    .{"@send_verify_result_end", zErrFunc(send_verify_result_end)},
     .{"@send_mark",     zErrFunc(send_mark)},
     .{"@send_mark_buf", zErrFunc(send_mark_buf)},
     .{"@send_verify_end", zErrFunc(send_verify_end)},
@@ -2683,8 +2686,48 @@ pub fn send_check(t: *cy.Thread) !C.Ret {
 /// `@send_verify_begin()`: the end of the current transfer checks the copies (`project_send_verify.md`).
 pub fn send_verify_begin(t: *cy.Thread) !C.Ret {
     _ = t.ret(void);
-    if (t.send_memo.top()) |table| table.verifying = true;
+    t.send_memo.verifyBegin();
     return C.RetOk;
+}
+
+/// `@send_result_compare()`: the copy of the result is made, and the next walk of the original compares (N-303).
+pub fn send_result_compare(t: *cy.Thread) !C.Ret {
+    _ = t.ret(void);
+    t.send_memo.compareSource(t.alloc);
+    return C.RetOk;
+}
+
+/// `@send_result_from(state)`: the current transfer is the result of the finished thread of `state`, and the next walk
+/// of the original records what it reaches (N-303).
+pub fn send_result_from(t: *cy.Thread) !C.Ret {
+    _ = t.ret(void);
+    const sync_state = t.param(*cy.sync.FutureSyncState);
+    const src: *cy.Thread = @ptrCast(@alignCast(sync_state.thread orelse return C.RetOk));
+    t.send_memo.setSource(src);
+    return C.RetOk;
+}
+
+/// `@send_verify_result_end(state)`: panics when a `@send` of the program kept or changed a value of the finished
+/// thread. This thread may hold its objects then, so the finished thread is not freed with its future but abandoned
+/// until the VM ends (`VM.freeAbandonedThreads`).
+pub fn send_verify_result_end(t: *cy.Thread) !C.Ret {
+    _ = t.ret(void);
+    const sync_state = t.param(*cy.sync.FutureSyncState);
+    if (t.send_memo.verifyEnd(t.alloc) == .ok) return C.RetOk;
+    if (sync_state.thread) |ptr| {
+        const src: *cy.Thread = @ptrCast(@alignCast(ptr));
+        // Without the entry the thread would be freed with its future while this thread holds its objects.
+        t.c.vm.addAbandonedThread(src) catch cy.fatal();
+        // The bytes of the result go now. The objects that they reach go with the finished thread.
+        if (sync_state.result) |bytes| t.c.vm.worker_pool.alloc.free(bytes[0..sync_state.result_len]);
+        sync_state.thread = null;
+        sync_state.result = null;
+        sync_state.result_len = 0;
+        // Received: neither the future nor the VM frees the thread now (`Pool.dropFuture`).
+        @atomicStore(u8, &sync_state.state, 5, .release);
+    }
+    return t.ret_panic("A `@send` of a result kept or changed a value of the spawned thread. Send each part with " ++
+        "`dst.send`, and change only the copy.");
 }
 
 /// `@send_mark(obj)`: counts a reference to the heap object `obj` in the value that the transfer sends. Returns
@@ -2714,7 +2757,7 @@ pub fn send_verify_end(t: *cy.Thread) !C.Ret {
     return t.ret_panic(switch (verdict) {
         .escaped => "A `@send` kept a copy that it made for the new thread outside of the value that it returns.",
         .mixed => "A `@send` put a value of this thread into the value that it returns. Send each part with `dst.send`.",
-        .ok => unreachable,
+        .ok, .changed => unreachable,
     });
 }
 

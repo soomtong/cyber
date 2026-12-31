@@ -39,10 +39,10 @@ print(wrap(h).p.*)
 --@MainPath():13:9 T.@deinit:
 --        g.?.xs = {}
 --        ^
---core:5590:9 @destruct[T]:
+--core:5600:9 @destruct[T]:
 --        val.@deinit()
 --        ^
---core:5528:13 @deinitObject[T]:
+--core:5538:13 @deinitObject[T]:
 --            @destruct(T, as obj)
 --            ^
 --@MainPath():28:5 wrap:

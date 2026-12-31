@@ -9,10 +9,10 @@ m['a'].append(rm(&&m))
 --panic: The map does not have this key.
 --
 --[trace]
---core:4315:9 HashMap.@index_addr:
+--core:4325:9 HashMap.@index_addr:
 --        panic('The map does not have this key.')
 --        ^
---core:4066:16 Map.@index_addr:
+--core:4076:16 Map.@index_addr:
 --        return self.base.@index_addr(key)
 --               ^
 --@MainPath():6:1 main:

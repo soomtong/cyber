@@ -370,6 +370,7 @@ pub const Heap = struct {
             const thread = self.ownThread();
             if (thread.send_memo.foreignOwner(obj)) |owner| return &owner.heap;
             if (thread.send_memo.abandoned.get(obj)) |owner| return &owner.heap;
+            if (thread.send_memo.sourceOwner(obj)) |owner| return &owner.heap;
         }
         return self;
     }
@@ -385,6 +386,7 @@ pub const Heap = struct {
         thread.send_memo.forget(obj);
         if (thread.send_memo.takeForeign(obj)) |owner| return &owner.heap;
         if (thread.send_memo.abandoned.fetchRemove(obj)) |kv| return &kv.value.heap;
+        if (thread.send_memo.takeSource(obj)) |owner| return &owner.heap;
         return null;
     }
 

@@ -19,11 +19,11 @@ _ = spawn mk()
 --cytest: error
 --CompileError: Expected sendable: `Tree`. `spawn` copies its arguments and its result to the other thread, which takes values without references, `str`, and slices, `Array`s, `Map`s, options, choices, boxes and structs of those. A `NoCopy` struct or choice, or one with `@deinit`, needs a method `@send(dst Thread) -> Self`.
 --
---core:8468:9:
+--core:8490:9:
 --        meta.error('Expected sendable: `' + type.name(T) + '`. `spawn` copies its arguments and its result to the ' +
 --        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `@check_sendable[Tree]` here:
---core:8450:5:
+--core:8472:5:
 --    @check_sendable(Sig.ret())
 --    ^~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `@spawn[<FuncSig>]` here:

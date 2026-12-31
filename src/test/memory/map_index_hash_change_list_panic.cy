@@ -20,16 +20,16 @@ g[0][K{id: 1}].append('b')
 --@MainPath():9:9 K.hash:
 --        g = {}
 --        ^
---core:5761:28 AutoHash[K]:
+--core:5771:28 AutoHash[K]:
 --                    return key.hash()
 --                           ^
---core:4446:13 HashMap.find_slot:
+--core:4456:13 HashMap.find_slot:
 --    hash := HASH(key)
 --            ^
---core:4313:13 HashMap.@index_addr:
+--core:4323:13 HashMap.@index_addr:
 --    slot := self.find_slot(key)
 --            ^
---core:4066:16 Map.@index_addr:
+--core:4076:16 Map.@index_addr:
 --        return self.base.@index_addr(key)
 --               ^
 --@MainPath():14:1 main:

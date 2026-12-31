@@ -85,6 +85,12 @@
 - 인자를 보내는 사용자 `@send`가 복사본을 반환하는 값 밖에 두거나(global, 원본 박스의 payload), 반환하는 값에 보내는
   스레드의 값을 넣으면(`self.s + '!'`, 원본 박스, `c += x`로 고친 복사본) `spawn`이 panic한다(N-301). 새 스레드는
   시작하지 않는다. 인자가 사용자 `@send`에 닿지 않는 `spawn`은 검사하지 않아 비용이 없다.
+- 결과를 보내는 사용자 `@send`가 끝난 스레드의 값을 쥐거나(반환값의 `R{s: self.s}`, global) 바꾸면(`self.b.s = ...`)
+  `await`가 'A `@send` of a result kept or changed a value of the spawned thread. Send each part with `dst.send`, and
+  change only the copy.' panic이다(N-303). 전에는 Debug에서 VM이 'Retaining untracked heap object'로 죽고 릴리스 빌드는
+  해제될 힙의 값을 쥐거나 힙을 망가뜨렸다. 결과의 `@send`가 받는 스레드에 새로 만든 값은 그대로 된다. 검사는 결과
+  타입이 사용자 `@send` · trait 객체 · 클로저에 닿을 때만 돌고, 원본을 복사 전후로 한 번씩 훑는다. 위반한 스레드는
+  프로그램 끝까지 남는다.
 - 트레이트 객체 `^Dyn[T]`를 `spawn`의 인자 · 결과로 보낸다(`Array[^Dyn[Handler]]`도). 객체는 그 구체 타입의 박스로
   복사하고, 같은 객체를 `^S`와 `^Dyn[T]`로 함께 보내면 받는 쪽에서도 한 객체다. 구체 타입은 런타임에만 알 수 있어, 보낼
   수 없는 타입이면 `spawn`이 'Expected sendable: `S`. A trait object `^Dyn[...]` or a closure holds it, so `spawn`

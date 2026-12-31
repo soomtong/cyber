@@ -33,7 +33,7 @@ fn main() -> !void:
 | `query(T, sql, args)`, `query_one(T, sql, args)` | Rows into structs (by column name), a single column type, or `Row`. |
 | `transaction(f)` | Runs `f` between `START TRANSACTION` and `COMMIT`, rolls back on an error. Inside, a savepoint. |
 | `pool(url, opts)`, `pool.get()` | A `Pool` for the fibers of a thread, and a `Conn` lent until it goes out of scope. |
-| `pool.stats()`, `pool.close()`, `pool.last_error()` | Open and idle connections, closing them, and why the last connect failed. |
+| `pool.stats()`, `pool.close()`, `pool.last_error()` | Open and idle connections, closing them, and why the last connect, or the last statement of a `Conn` that came back, failed. |
 | `cancel_key()`, `cancel(key)` | Logs in again and stops what a connection runs with `KILL QUERY`. |
 | `last_insert_id()`, `in_transaction()` | The `AUTO_INCREMENT` id of the last statement, and whether a transaction is open. |
 | `ping()`, `server_version()`, `connection_id()` | Checks the connection, and what the server told at the login. |

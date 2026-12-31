@@ -258,6 +258,13 @@ http-requests#3	CompileError: Undeclared variable `urls`.
 http-requests#4	CompileError: Undeclared variable `urls`.
 base64-and-hex#2	CompileError: Undeclared variable `jwt`.
 hashes#2	CompileError: Undeclared variable `dir`.
+hashes#4	CompileError: Undeclared variable `password`.
+postgresql#2	CompileError: Cannot find the symbol `pg`.
+transactions#1	CompileError: Undeclared variable `db`.
+pools#1	CompileError: Undeclared variable `pg`.
+pools#2	CompileError: Cannot find the symbol `pg`.
+tls#1	CompileError: Undeclared variable `pg`.
+transactions-pools-and-cancels#1	CompileError: Undeclared variable `db`.
 parsing-expression-grammars#5	CompileError: Undeclared variable `p`.
 paths#1	CompileError: A value of the type `str` is not used. Write `_ = path.base(p)` to drop it.
 globs#1	CompileError: Undeclared variable `lines`.

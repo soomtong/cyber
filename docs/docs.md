@@ -10105,9 +10105,12 @@ server {
 # /etc/systemd/system/api@.service, started with `systemctl enable --now api@8081 api@8082`
 [Service]
 ExecStart=/usr/local/bin/cyber /srv/api/main.cy -listen=127.0.0.1:%i
+# DATABASE_URL=postgres://app:secret@127.0.0.1/tasks, in a file that only root reads
+EnvironmentFile=/etc/api/env
 Restart=always
 MemoryMax=512M
 ```
+A password in `ExecStart` shows in the list of processes, so give the URL of the database in the environment and read it with `os.get_env`. systemd stops a process with `SIGTERM`: `serve` with `{signals: {.interrupt, .terminate}}` finishes the requests in progress first, up to `shutdown_timeout`. nginx sends the request to the next server of the `upstream` when one does not answer. `examples/tasks_api.cy` is a JSON API over [PostgreSQL](#postgresql) made to run this way: a `pg.Pool` per process, JSON errors, `/health`.
 The processes share nothing in memory. State that they must share, such as sessions, caches and counts, goes to a store such as [Redis](#redis): `examples/api_cache.cy` keeps a cache and a rate limit there.
 
 ### Base64 and hex.
@@ -10912,7 +10915,18 @@ http_server.serve(move listener, handler, {})!
 ```
 A copy of a `Pool` is the same pool, so a handler or a fiber can hold one. `pool` connects once at the start, so that a wrong address or password shows there. It keeps up to `size` (10) connections, lent and idle together. When all are lent, `get` waits up to `wait` (5 s) and then is `error.Exhausted`; the fibers that wait get a connection in the order they came, as soon as one comes back. Outside a fiber nothing could give one back, so `get` fails at once. A fiber that holds all connections and asks for one more waits for itself.
 
-A connection comes back only when it is clean. One left in a transaction, broken, or left by a fiber that was cancelled in a statement or a `transaction` is closed instead, without a rollback: closing it ends its transaction on the server. An idle connection older than `idle_timeout` (5 min), or one older than `max_lifetime`, is closed instead of lent. A lent `Conn` that the program closes with `close()` is dropped from the pool. The pool does not reset a connection: what a statement set on it, such as `SET`, `LISTEN`, a temporary table or an advisory lock, stays for the next borrower, so undo it before the `Conn` goes out of scope. An idle connection that the server dropped, as when it restarted, is lent as it is: its first statement fails, and the next `get` opens a new one. `pool.stats()` tells the open and the idle connections, `pool.last_error()` why the last connection that the pool opened failed, and `pool.close()` closes them. A pool that is sent to another thread, as in a handler of `serve_parallel`, is a new and empty pool there with the same options, since a connection cannot be shared between threads.
+A connection comes back only when it is clean. One left in a transaction, broken, or left by a fiber that was cancelled in a statement or a `transaction` is closed instead, without a rollback: closing it ends its transaction on the server. An idle connection older than `idle_timeout` (5 min), or one older than `max_lifetime`, is closed instead of lent. A lent `Conn` that the program closes with `close()` is dropped from the pool. The pool does not reset a connection: what a statement set on it, such as `SET`, `LISTEN`, a temporary table or an advisory lock, stays for the next borrower, so undo it before the `Conn` goes out of scope. An idle connection that the server dropped, as when it restarted, is lent as it is: its first statement fails, and the next `get` opens a new one. `pool.stats()` tells the open and the idle connections, `pool.last_error()` why the last connection that the pool opened failed, and `pool.close()` closes them. A `Conn` whose last statement failed leaves its `ServerError` on the pool as it comes back, so a handler that gets `error.Server` from a function that borrowed the `Conn` reads the reason from `pool.last_error()`:
+```cy
+fn find(pool pg.Pool, id int) -> !Task:
+    db := pool.get()!
+    return db.query_one(Task, 'SELECT id, title FROM tasks WHERE id = $1', {.int(id)})
+
+task := find(pool, 7) !else |err|:
+    if err == error.Server:
+        eprint(pool.last_error().?.code)
+    return err
+```
+Fibers of one thread switch only where one waits, so no other `Conn` comes back in between. A pool that is sent to another thread, as in a handler of `serve_parallel`, is a new and empty pool there with the same options, since a connection cannot be shared between threads.
 
 #### Timeouts and cancel.
 `Config.statement_timeout` makes the server cancel a statement that runs longer, with `error.Server` and SQLSTATE `57014`. It counts whole milliseconds, and a time under one millisecond is one; a time of 0 turns the limit off, and one below 0 or over 24 days is `error.InvalidArgument`. `Config.read_timeout` bounds each wait for the server; past it the call is `error.TimedOut` and the connection is given up. `db.cancel_key()` gives a plain value with which `pg.cancel(key)` asks the server, over a new connection, to cancel what the connection runs. Another fiber or thread can call it while the connection waits. `pg.cancel(key, timeout)` waits at most `timeout` in all, for the new connection and for the server to close it. The cancel goes as the connection went: over TLS with the same check when the connection has TLS (`prefer` then requires it), and in clear text otherwise, since anyone who reads the key could cancel the statements of the connection.

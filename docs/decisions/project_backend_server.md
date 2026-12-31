@@ -93,6 +93,12 @@ Node · Bun에서는 당연하지만 Cyber에는 없는 것이다. 위에서부�
 Redis 캐시 · 클라이언트별 레이트 리밋, 2026-12-31)이고, nginx `upstream`과 포트마다 프로세스를 띄우는 systemd 템플릿은
 매뉴얼 "HTTP server" 절에 있다. 예제에서 드러난 마찰로 `net.Conn.peer()`와 `http_server.Request.remote`(클라이언트 주소),
 `redis`의 `set(key, bytes, opts)`를 더했다.
+두 번째 예제는 `examples/tasks_api.cy`(PostgreSQL 위의 JSON API, 2026-12-31, SQL 클라이언트 계획 6단계)다. 드러난 마찰:
+`Conn`을 빌린 함수가 `error.Server`로 끝나면 그 `Conn`은 이미 돌아가 SQLSTATE를 읽을 수 없었다. 그래서 `postgres` ·
+`mysql`의 풀이 돌아오는 `Conn`의 마지막 문장 오류를 `pool.last_error()`에 남긴다(오류가 값을 싣지 못하는 언어라 Go
+`*pgconn.PgError` · Rust `sqlx::Error::Database` 대신 이 길). 고치지 않고 남긴 것: `json.decode`가 `str` 필드에 숫자를
+글로 받는다(`{"title": 5}`가 `"5"`, 큰 ID를 위한 결정). API 입력 검사에는 느슨하므로 엄격한 옵션이 필요한지 다음 예제에서
+본다. Debug 빌드는 이 예제를 컴파일하는 데 28초 걸린다(ReleaseSafe 0.4초, `api_cache.cy`도 24초): 원래 있던 Debug 속도다.
 
 ## 진행 방식
 

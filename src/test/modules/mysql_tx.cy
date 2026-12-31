@@ -302,6 +302,19 @@ fn autocommit_client(port int) -> !void:
 
 session({Step{sql: 'SET autocommit=0', reply: ok(0, 0, 0)}}, autocommit_client)!
 
+-- A statement that failed on a lent connection: the handler reads why from the pool, after the `Conn` came back.
+fn failing(p mysql.Pool) -> !void:
+    db := p.get()!
+    _ = db.exec('SELECT nope')!
+
+fn pool_error_client(port int) -> !void:
+    p := mysql.pool(cfg(port), {size: 1})!
+    t.eq(error.Server, failing(p).unwrap_error())
+    t.eq(1054, p.last_error().?.number)
+    t.eq(1, p.stats().idle)
+
+session({Step{sql: 'SELECT nope', reply: err(1054, "Unknown column 'nope'")}}, pool_error_client)!
+
 -- A key and a config print without the password.
 key_cfg := mysql.parse_url('mysql://ann:secret@h/db')!
 t.eq(false, '%{key_cfg}'.index('secret') != none)

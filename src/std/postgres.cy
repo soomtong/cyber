@@ -1336,6 +1336,9 @@ fn (&Conn) @deinit():
     w := self.w
     clean := !w.broken and !w.busy and !w.tx.abandoned and w.tx.depth == 0 and w.status == 'I' and
         w.start == w.end and !st.closed and !too_old(st, w)
+    -- A statement that failed just before stays readable from `pool.last_error()`.
+    if w.last |e|:
+        st.last = e
     if clean and st.idle.len() < st.opts.size:
         w.last = none
         st.idle += PoolIdle{w: w, at: time.monotonic()}
@@ -1477,7 +1480,9 @@ fn (&Pool) get() -> Error!Conn:
     c.home = st
     return c
 
---| Why the last connection that the pool opened failed to connect or to log in.
+--| Why the last connection that the pool opened failed to connect or to log in, or why the last statement of a
+--| connection failed, when it was the last that the connection ran before it came back. A handler that got
+--| `error.Server` after its `Conn` went out of scope reads the reason here.
 fn (&Pool) last_error() -> ?ServerError:
     return self.st.last
 

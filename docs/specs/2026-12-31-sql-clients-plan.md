@@ -135,7 +135,7 @@ tx.commit()!                                                   -- commit 없이 
 | 3. TLS 업그레이드 (끝, `project_tls.md`) | `net.Conn`을 연결 중에 TLS로 바꾸기(PG `SSLRequest`, MySQL SSL 패킷). Zig `std.crypto.tls.Client`를 fiber 대기와 잇는 스파이크가 먼저다 | 없음 |
 | 4. `mysql` 연결 · 질의 | 핸드셰이크, caching_sha2 빠른 경로 + Unix 소켓 · TLS 위 전체 인증, prepared statement, 바이너리 행 | 0, (3) |
 | 5. `mysql` 트랜잭션 · 풀 | 2단계와 같은 꼴, `KILL QUERY`로 취소 | 4 |
-| 6. 예제 | `examples/`에 JSON API 서버(`http_server.serve` + `postgres`), nginx 뒤 구성 문서 | 2 |
+| 6. 예제 | `examples/`에 JSON API 서버(`http_server.serve` + `postgres`), nginx 뒤 구성 문서. 끝: `examples/tasks_api.cy`, 매뉴얼 "HTTP server" | 2 |
 
 3단계의 위험: `std.crypto.tls.Client`는 `Io.Reader` · `Io.Writer`를 받는다. 지금 `Conn`의 읽기는 Cyber 쪽의 논블로킹
 소켓과 `fiber_wait`로 기다린다. Zig 쪽에서 막고 기다리면 fiber 서버 전체가 선다. 버퍼를 주고받는 방식(암호문을 넣고 평문을

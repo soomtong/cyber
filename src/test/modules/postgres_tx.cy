@@ -190,6 +190,15 @@ session({
     Step{sql: 'SELECT 3', reply: done('SELECT 5', 'I')},
 }, pool_client)!
 
+-- A statement that failed on a lent connection: the handler reads why from the pool, after the `Conn` came back.
+fn pool_error_client(port int) -> !void:
+    p := pg.pool(cfg(port), {size: 1})!
+    t.eq(error.Server, exec_on(p, 'SELECT nope').unwrap_error())
+    t.eq('42703', p.last_error().?.code)
+    t.eq(1, p.stats().idle)
+
+session({Step{sql: 'SELECT nope', reply: failed('42703', 'I')}}, pool_error_client)!
+
 -- A pool whose connections stay lent: another `get` waits only `wait`.
 fn hold(p pg.Pool, d time.Duration) -> !void:
     db := p.get()!

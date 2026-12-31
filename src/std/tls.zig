@@ -47,6 +47,8 @@ const funcs = [_]struct { []const u8, C.BindFunc }{
 /// The most bytes that a handshake may take. Each attempt reads them all again, so a server that never ends its
 /// handshake would otherwise cost more and more.
 const max_handshake_len = 256 * 1024;
+/// A handshake takes a few attempts: one for each flight of the server that comes in parts.
+const max_handshake_attempts = 64;
 
 const gpa = std.heap.c_allocator;
 const supported = !cy.isWasm;
@@ -103,6 +105,9 @@ const Session = struct {
     /// The end of the whole records in `src`. An attempt runs only when a record came whole, since the client cannot
     /// go further on part of one, and each attempt makes its keys again.
     whole: usize = 0,
+    /// The attempts so far. Each one runs the handshake again from the start and makes its keys again, so a server that
+    /// sends many small records would make the work grow with their square.
+    attempts: u32 = 0,
     client: ?TlsClient = null,
     /// The alert of a server that ended the handshake. After it the client keeps one in `client.alert`.
     alert: tls.Alert = .{ .level = .fatal, .description = .close_notify },
@@ -320,6 +325,8 @@ fn handshake(t: *cy.Thread) anyerror!C.Ret {
             tls_like = false;
             break;
         }
+        // An empty record moves the handshake no further, and the client skips it.
+        if (len == 0) return fail(t, s, ret, error.TlsUnexpectedMessage);
         if (s.whole + 5 + len > s.src.items.len) break;
         s.whole += 5 + len;
     }
@@ -327,6 +334,8 @@ fn handshake(t: *cy.Thread) anyerror!C.Ret {
         ret.* = .{ .out = try newBytes(t, ""), .code = 0 };
         return C.RetOk;
     }
+    s.attempts += 1;
+    if (s.attempts > max_handshake_attempts) return fail(t, s, ret, error.TlsHandshakeTooLong);
     s.pos = 0;
     s.in.seek = 0;
     s.in.end = 0;

@@ -165,7 +165,7 @@
   문장과 따로 보낸다(extended protocol). SCRAM-SHA-256 · MD5 · 평문 비밀번호 로그인, Unix 소켓.
 - `postgres` 2단계: `transaction(f)`(오류면 rollback, 안쪽은 savepoint, 실패한 문장 뒤는 `25P02`), fiber가 나눠 쓰는
   `pool`, `Config.statement_timeout` · `read_timeout`, `cancel_key()`와 `pg.cancel`. 문장이나 트랜잭션 도중 취소된 fiber가
-  남긴 연결은 다음 호출에서 `error.Closed`다. TLS는 아직 없다.
+  남긴 연결은 다음 호출에서 `error.Closed`다.
   - 풀은 `redis` 풀과 같은 꼴이다. `pool.get()`이 `Conn`을 빌려 주고 스코프를 벗어나면 돌려받는다. `PoolOptions`의
     `size`(10) · `wait`(5초, 넘으면 `error.Exhausted`) · `idle_timeout`(5분) · `max_lifetime`, `pool.stats()`,
     `pool.close()`, 만들 때 한 번 연결한다. 기다리는 fiber는 온 차례대로, 연결이 돌아오는 즉시 받는다. 깨끗하지 않은
@@ -174,7 +174,8 @@
   `sslmode` · `sslrootcert`. 기본은 libpq처럼 `prefer`라 TLS가 있는 서버에는 TLS로 붙는다. Unix 소켓은 TLS를 쓰지 않는다.
   인증서 실패는 `error.Certificate`, TLS 없는 서버에 `require`는 `error.Unsupported`. `pool`이 `max_lifetime`이 지난 idle
   연결을 빌려 주기 전에 닫는다. `prefer`는 핸드셰이크가 실패하면 libpq처럼 평문으로 다시 붙는다. `db.close()`는
-  Terminate와 close_notify를 TLS로 보낸다.
+  Terminate와 close_notify를 TLS로 보낸다. `cancel`은 연결이 TLS였으면 같은 검증으로 TLS를 거쳐 키를 보낸다(`prefer`는 이때
+  TLS를 요구). 끝 0 바이트 없는 ParameterStatus는 panic이 아니라 `error.Protocol`이다.
 - 새 모듈 `tls`: 소켓 없이 바이트로 도는 TLS 1.3 · 1.2 클라이언트 세션(`tls.client(host, opts)`, `handshake` · `encrypt` ·
   `decrypt`). 검증은 `.full` · `.ca` · `.none`, 루트는 시스템 것 또는 PEM(`roots`). `docs/decisions/project_tls.md`. 깨진 인증서는 panic이
   아니라 `error.Certificate`다(Zig의 TLS 클라이언트와 인증서 파서를 `src/std/zig_tls/`에 두고 DER 읽기에 경계 검사를 넣음).
@@ -182,7 +183,8 @@
   루트로 준 경우는 예외). leaf의 extKeyUsage에 serverAuth가 없거나, 적용하지 않는 임계 확장이 있거나, 발급자에
   nameConstraints가 있으면(임계 여부와 상관없이) `error.Certificate`다. `.none`은 이런 검사를 하지 않는다. 서버가 정한 RSA 서명 길이, PSS 키 길이,
   이름 없는 alert도 panic이 아니라 오류다. SNI는 모든 검증 모드에서 보낸다(IP 주소 제외). `close()`는 close_notify, alert는 `last_error()`에 종류가 붙는다. 오류 뒤
-  세션은 쓸 수 없고, 256 KiB 넘는 핸드셰이크는 `error.Protocol`이다.
+  세션은 쓸 수 없고, 256 KiB 넘는 핸드셰이크, 64번 넘는 시도(레코드가 다 올 때마다 처음부터 다시 함), 빈 레코드는
+  `error.Protocol`이다.
 
 - `hash.pbkdf2(alg, password, salt, rounds, length)`: PBKDF2(RFC 8018)로 키를 만든다. PostgreSQL의 SCRAM-SHA-256 로그인에
   쓴다(`docs/specs/2026-12-31-sql-clients-plan.md`). `.blake3`, 1 ~ 4294967295 밖의 횟수 · 길이는 panic이다.

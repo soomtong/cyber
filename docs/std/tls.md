@@ -54,7 +54,8 @@ would fall to the system's trust there. TLS 1.2 takes only servers with RSA cert
 `decrypt` keeps the bytes of a record that is not whole for the next call, so give it what the socket read, as it
 came. Records that came with the end of the handshake wait in the session: call `decrypt({})` before reading the socket
 when the server speaks first. After an error, or after `close`, the session takes nothing more (`error.Protocol`). A
-handshake longer than 256 KiB is `error.Protocol`, and `handshake` after the end gives nothing to send.
+handshake longer than 256 KiB or than 64 attempts (a call that completes a record runs the handshake again from the start),
+or with an empty record, is `error.Protocol`, and `handshake` after the end gives nothing to send.
 
 A malformed certificate is `error.Certificate`, like one that is not trusted: Cyber keeps a copy of Zig's client and
 certificate parser whose DER reader checks its bounds, and that takes as an issuer only a CA (basicConstraints, with

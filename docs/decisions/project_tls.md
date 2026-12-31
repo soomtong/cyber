@@ -67,6 +67,11 @@ Supabase 등)는 TLS가 사실상 필수다. `net.Conn`의 읽기는 Cyber 쪽 �
 - 끝난 뒤 `handshake`를 다시 부르면 순번 0의 새 Client로 바뀌어 같은 키 · 논스로 다시 암호화했다. 이제 끝난 세션의
   `handshake`는 보낼 것 없이 `done`이고, 오류가 난 세션은 아무것도 받지 않는다(`TlsSessionFailed`).
 - 핸드셰이크 입력 상한 256 KiB: 시도마다 전부 다시 읽으므로, 끝내지 않는 서버는 비용이 제곱으로 늘었다.
+- 자동 보안 리뷰(2026-12-31, push 뒤): 256 KiB 안에서도 5바이트 레코드를 하나씩 보내면 시도가 수만 번이고 시도마다 키를
+  새로 만든다. 시도를 64번으로 막고(정상 핸드셰이크는 서버 flight가 쪼개져 와도 몇 번), 빈 레코드는 바로
+  `TlsUnexpectedMessage`다(TLS는 빈 handshake · alert · CCS 조각을 금하고, 1.3 암호 레코드는 태그가 있어 비지 않는다).
+  postgres `cancel`은 연결이 TLS였으면 같은 검증으로 TLS를 거친다(libpq 17의 `PQcancelCreate`와 같음). 키를 읽은 사람은
+  그 연결의 문장을 취소할 수 있어서다. 끝 0 바이트 없는 ParameterStatus가 slice 범위를 넘던 panic도 고쳤다.
 - alert 종류(`TlsAlert(handshake_failure)`), close_notify(`Session.close`), 시스템 루트 로드 실패 시 다음 세션이 다시 시도,
   만료 · 미지원 인증서만 있는 PEM은 `error.Unsupported`, `new`의 OOM 누수.
 - postgres: `close`가 Terminate를 평문으로 써서 서버가 `wrong version number`를 남겼다. 이제 TLS로 보내고 close_notify를

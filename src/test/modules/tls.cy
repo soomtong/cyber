@@ -15,6 +15,26 @@ t.eq(0x03, int(step.out[1]))
 t.eq(error.Protocol, s.handshake('HTTP/1.1 400 Bad Request\r\n\r\n'.to_bytes()).unwrap_error())
 t.eq(true, s.last_error() != '')
 
+-- An empty record moves the handshake no further and fails it.
+empty := tls.client('db.example.com', {verify: .none})!
+_ = empty.handshake({})!
+t.eq(error.Protocol, empty.handshake({0x16, 0x03, 0x03, 0x00, 0x00}).unwrap_error())
+t.eq('TlsUnexpectedMessage', empty.last_error())
+
+-- Each record that comes whole runs the handshake again from the start, so a server that sends many small records is
+-- stopped after 64 attempts. These carry a ServerHello of 16 KiB a byte at a time.
+small := tls.client('db.example.com', {verify: .none})!
+_ = small.handshake({})!
+big_hello := []byte{0x02, 0x00, 0x40, 0x00}
+var calls int = 1
+while calls < 100:
+    b := if (calls - 1 < big_hello.len()) big_hello[calls - 1] else byte(0)
+    calls += 1
+    _ = small.handshake({0x16, 0x03, 0x03, 0x00, 0x01, b}) !else:
+        break
+t.eq(65, calls)
+t.eq('TlsHandshakeTooLong', small.last_error())
+
 -- Before the handshake there is nothing to encrypt or decrypt with.
 fresh := tls.client('db.example.com', {verify: .none})!
 t.eq(error.Protocol, fresh.encrypt('x'.to_bytes()).unwrap_error())

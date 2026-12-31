@@ -78,7 +78,8 @@ fn (&Session) @deinit():
     free_(self.h)
 
 --| Adds the bytes `input` from the server and goes on with the handshake. The first call takes none. A handshake
---| longer than 256 KiB is `error.Protocol`. After the end it gives nothing more to send.
+--| longer than 256 KiB or than 64 attempts (each a call that completes a record), or with an empty record, is
+--| `error.Protocol`. After the end it gives nothing more to send.
 fn (&&Session) handshake(input [&const]byte) -> Error!Step:
     r := handshake_(self.h, input)
     if r.code < 0:

@@ -28,8 +28,8 @@ use url
 --| ```
 --|
 --| Arguments go to the server apart from the statement, so a value never changes the SQL. The placeholders are those
---| of PostgreSQL: `$1`, `$2`, ... A failed statement is `error.Server`, and `last_error()` tells why. There is no TLS
---| yet: use it over a Unix socket or a network that you trust.
+--| of PostgreSQL: `$1`, `$2`, ... A failed statement is `error.Server`, and `last_error()` tells why. Over the
+--| network it uses TLS when the server has it (`Config.ssl`).
 
 --| The port of `postgres` URLs without one.
 const Port = 5432
@@ -171,6 +171,9 @@ fn (&Row) get(name str) -> ?str:
     -raw     []byte = {}
     -- The server said `S` and the handshake began, so a failure of `prefer` may try again without TLS.
     -tls_tried bool = false
+    -- How `cancel` reaches the server: with TLS and the same check when the connection has TLS.
+    -cancel_ssl  SslMode = .disable
+    -cancel_root ?str = none
     -- When a pool opened it, by the monotonic clock.
     -born    time.Duration = time.millis(0)
 
@@ -378,6 +381,10 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
     c.deadline = none
     c.host = cfg.host
     c.port = cfg.port
+    if c.tls != none:
+        -- The server took TLS, so the cancel asks for it too: `prefer` becomes `require`.
+        c.cancel_ssl = if (cfg.ssl == .prefer) .require else cfg.ssl
+        c.cancel_root = cfg.ssl_root_cert
     c.sock.set_timeout(cfg.read_timeout)!
     return Conn{w: ^(move c)}
 
@@ -546,13 +553,17 @@ type CancelKey:
     port   int
     -pid    int
     -secret int
+    -ssl    SslMode = .disable
+    -ssl_root_cert ?str = none
 
 -fn (&Wire) cancel_key() -> CancelKey:
-    return CancelKey{host: self.host, port: self.port, pid: self.pid, secret: self.secret}
+    return CancelKey{host: self.host, port: self.port, pid: self.pid, secret: self.secret, ssl: self.cancel_ssl,
+        ssl_root_cert: self.cancel_root}
 
 --| Asks the server to cancel the statement that the connection of `key` runs, over a new connection. The statement
 --| then fails with `error.Server` and SQLSTATE `57014`. The server gives no answer, so a statement that already ended
---| is not an error, and the cancel can come too late.
+--| is not an error, and the cancel can come too late. The new connection has TLS, checked the same way, when the
+--| connection of `key` has TLS.
 fn cancel(key CancelKey) -> Error!void:
     cancel(key, none)!
 
@@ -561,13 +572,27 @@ fn cancel(key CancelKey, timeout ?time.Duration) -> Error!void:
     sock := if (key.host.starts_with('/')) net.connect_unix('%{key.host}/.s.PGSQL.%{key.port}', {timeout: timeout})!
         else net.connect(key.host, key.port, {timeout: timeout})!
     sock.set_timeout(timeout)!
+    c := Wire{sock: move sock, buf: []byte(1024, 0), params: {}}
+    if timeout |t|:
+        c.deadline = time.monotonic() + t
+    -- The key goes as the connection went: over TLS, checked the same way, when the connection had TLS. Anyone who
+    -- reads the key could cancel its statements.
+    if key.ssl != .disable:
+        cfg := Config{host: key.host, port: key.port, ssl: key.ssl, ssl_root_cert: key.ssl_root_cert}
+        c.start_tls(&cfg) !else |err|:
+            c.sock.close()
+            return err
     var out []byte = {}
     binary.append(&&out, i32(16), .big)
     binary.append(&&out, i32(80877102), .big)
     binary.append(&&out, i32(key.pid), .big)
     binary.append(&&out, i32(key.secret), .big)
-    sock.write(out)!
-    sock.close()
+    c.send(out)!
+    if c.tls |session|:
+        end := session.*.close() !else []byte{}
+        if end.len() > 0:
+            _ = c.sock.write(end)
+    c.sock.close()
 
 -fn (&&Wire) query(%T type, sql str) -> Error![]T:
     return self.query(T, sql, {})
@@ -789,6 +814,8 @@ fn cancel(key CancelKey, timeout ?time.Duration) -> Error!void:
                         return self.auth_error('The server asks for a way to log in that this client does not have (%{code}).')
             case 'S':
                 name := cstr(body, 0)
+                if name.len() >= body.len():
+                    return self.protocol_error(kind)
                 self.params[name] = cstr(body, name.len() + 1)
             case 'K':
                 if body.len() < 8:
@@ -1141,6 +1168,8 @@ fn cancel(key CancelKey, timeout ?time.Duration) -> Error!void:
 
 -- The text up to the next 0 byte from `at`.
 -fn cstr(body [&const]byte, at int) -> str:
+    if at >= body.len():
+        return ''
     for at..body.len() |i|:
         if body[i] == 0:
             return str(body[at..i])

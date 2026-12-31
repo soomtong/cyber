@@ -577,7 +577,10 @@ fn seqPushEntry(c: *cy.Chunk, slot: **ir.Expr, owned: bool, weak: bool, node: *a
     const type_ = expr.type;
     // A borrow stays tied to its owner. It is not held in another local.
     if (isBorrowValue(type_)) return seqPushLate(c, slot, node);
-    if (type_.kind() == .void or type_.kind() == .never) return;
+    // A `void` operand that does something (a call, also of a builtin such as `xs.append(1)`) is held like the others,
+    // in a `void` local: it runs before a later operand that is held (N-81).
+    if (type_.kind() == .never) return;
+    if (type_.kind() == .void and seqOrderFree(expr)) return;
     const moved = owned and expr.code == .local and expr.cast(.local).moved;
     try c.seq_pending.append(c.alloc, .{
         .slot = slot,

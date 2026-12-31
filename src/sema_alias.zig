@@ -3803,6 +3803,55 @@ fn holdElemIndexesIn(c: *cy.Chunk, expr: *ir.Expr, after_code: *bool, node: *ast
     }
 }
 
+/// Whether `holdElemIndexes` would hold a computed index inside `expr`: an element of a managed slice that a borrow
+/// argument points to (`inner(&ys[k][0])`).
+pub fn hasElemIndexesToHold(c: *cy.Chunk, expr: *ir.Expr) anyerror!bool {
+    switch (expr.code) {
+        .lift => return hasElemIndexesToHold(c, expr.cast(.lift).child),
+        .init_case => return hasElemIndexesToHold(c, expr.cast(.init_case).child),
+        .init => {
+            const data = expr.cast(.init);
+            for (data.args[0..data.nargs]) |arg| {
+                if ((isBorrowType(arg.type) or arg.type.info.borrow_only) and try hasElemIndexesToHold(c, arg)) return true;
+            }
+        },
+        .call => {
+            const call = expr.cast(.call);
+            for (call.args[0..call.numArgs]) |arg| {
+                if ((isBorrowType(arg.type) or arg.type.info.borrow_only) and try hasElemIndexesToHold(c, arg)) return true;
+            }
+        },
+        .address_of => {
+            const place = expr.cast(.address_of).expr;
+            if ((try sliceOfPlace(c, place)) == null and !isManagedSlice(c, place.type)) return false;
+            return !slicePath(c, place, null) and indexesCanBeHeld(place) and hasComputedIndex(place);
+        },
+        else => {},
+    }
+    return false;
+}
+
+/// Whether the path of the place `expr` has an index that is not a constant (`indexesCanBeHeld`).
+fn hasComputedIndex(expr: *ir.Expr) bool {
+    var cur = expr;
+    while (true) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs != 2) return false;
+                if (!isConst(call.args[1])) return true;
+                cur = call.args[0];
+            },
+            else => return false,
+        }
+    }
+}
+
 /// Follows an operand that holds a borrow (`holdElemIndexesIn`). An operand that runs code once its indexes are held
 /// (a call, an index that is not held) comes before the operands after it.
 fn holdOperandIndexes(c: *cy.Chunk, arg: *ir.Expr, after_code: *bool, node: *ast.Node) !void {

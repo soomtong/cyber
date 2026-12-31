@@ -764,6 +764,59 @@ fn isConstValue(expr: *ir.Expr) bool {
     };
 }
 
+/// Evaluates the late operand `idx` now when it is a call that returns a borrow (`first(&o)`), into a hidden local of the
+/// borrow type (N-223). It would otherwise run after the later operands that are held in locals. The borrow stays tied
+/// to the call for the alias checks (`alias_temp_src`), which already take the borrow of a call as made at its turn.
+/// A place (`&G.xs[i()]`) is not held: it is found after the arguments (N-79, N-248). Returns whether it was held.
+fn holdLateCode(c: *cy.Chunk, idx: usize) !bool {
+    const e = c.seq_pending.items[idx];
+    if (c.place_trial or e.keys or e.var_id != cy.NullId) return false;
+    if (!lateBorrowCall(c, e.orig)) return false;
+    // A computed index of an element that the call borrows is held when a local keeps the borrow
+    // (`sema_alias.holdElemIndexes`). It would be read from the call's arguments after this local holds the call, so
+    // such a call stays in place (`inner(&ys[k + 0][0])`).
+    if (try cy.sema_alias.hasElemIndexesToHold(c, e.orig)) return false;
+    try holdLateCall(c, idx);
+    return true;
+}
+
+/// Whether `expr` is a call of the program that returns a borrow that is not managed. A hook that finds a place
+/// (`@index_addr`) runs after the arguments (N-248).
+fn lateBorrowCall(c: *cy.Chunk, expr: *ir.Expr) bool {
+    if (expr.type.isManaged() or !isBorrowValue(expr.type)) return false;
+    switch (expr.code) {
+        .call => if (std.mem.startsWith(u8, expr.cast(.call).func.name(), "@")) return false,
+        .call_trait => {},
+        else => return false,
+    }
+    return cy.sema_alias.runsCode(c, expr);
+}
+
+fn holdLateCall(c: *cy.Chunk, idx: usize) !void {
+    const e = c.seq_pending.items[idx];
+    if (c.move_undo_depth > 0) try c.slot_undo.append(c.alloc, .{ .slot = e.slot, .orig = e.orig });
+    const temp = try sema_local.declareHiddenLocal(c, "_seq", e.orig.type, sema.ExprResult.init2(e.orig), e.node);
+    const local = &c.varStack.items[temp.id];
+    const decl: *ir.Stmt = @ptrCast(local.inner.local.declIrStart);
+    decl.cast(.declare_local).seq = true;
+    local.type = .dead;
+    const read = try c.ir.newExpr(.local, e.orig.type, e.node, .{ .id = local.inner.local.id });
+    try c.alias_temp_src.append(c.alloc, .{ .local = read, .orig = e.orig });
+    const entry = &c.seq_pending.items[idx];
+    entry.slot.* = read;
+    entry.decl = decl;
+    entry.var_id = @intCast(temp.id);
+    entry.runs = false;
+}
+
+/// The call that a borrow held in `_seq` came from (`holdLateCall`), or `expr` itself.
+fn heldBorrowOrig(c: *cy.Chunk, expr: *ir.Expr) *ir.Expr {
+    if (expr.code != .local or !isBorrowValue(expr.type) or expr.type.isManaged()) return expr;
+    const local = seqLocal(c, expr.cast(.local).id);
+    if (!local.inner.local.hidden or !std.mem.eql(u8, local.name(), "_seq")) return expr;
+    return cy.sema_alias.tempCallOf(c, expr) orelse expr;
+}
+
 /// Evaluates the values that the late operand `idx` reads (`readsValue`) into locals, when an operand after it can
 /// change them. The operand itself stays where it is, but it then reads the values of its turn
 /// (`eat(&zs[k], bump(&&k))`). Before a block, every value is held, since none can be held once the block is analyzed
@@ -1059,6 +1112,8 @@ pub fn seqValidate(c: *cy.Chunk, e: *SeqEntry) void {
     e.slot.* = e.orig;
     e.var_id = cy.NullId;
     e.decl = null;
+    // A late call held in its own local (`holdLateCall`) runs code again where it is used.
+    if (e.late and !e.runs) e.runs = cy.sema_alias.runsCode(c, e.orig);
 }
 
 /// Evaluates the pending operands into locals. Called before a statement or a statement block is added while operands
@@ -1099,8 +1154,10 @@ fn seqFlushEntries(c: *cy.Chunk, end: usize, block: bool) !void {
         const e = &c.seq_pending.items[i];
         if (e.late and seqInBlock(c, e)) {
             // The code of an operand that stays where it is runs later, and can change the values of those after it.
-            if (e.runs) late_code = true;
-            if (!late_code) try holdLateValues(c, i, block);
+            // A call that returns a borrow is evaluated now instead (`holdLateCall`, N-223).
+            if (!late_code and e.runs and !try holdLateCode(c, i)) {
+                late_code = true;
+            } else if (!late_code) try holdLateValues(c, i, block);
             continue;
         }
         if (!seqPendingHere(c, e)) continue;
@@ -1140,8 +1197,9 @@ pub fn seqSettle(c: *cy.Chunk, start: usize) !void {
         seqValidate(c, &c.seq_pending.items[i]);
         const e = &c.seq_pending.items[i];
         if (e.late and seqInBlock(c, e)) {
-            if (e.runs) late_code = true;
-            if (!late_code) try holdLateValues(c, i, false);
+            if (!late_code and e.runs and !try holdLateCode(c, i)) {
+                late_code = true;
+            } else if (!late_code) try holdLateValues(c, i, false);
             continue;
         }
         if (!seqPendingHere(c, e)) continue;
@@ -2230,7 +2288,9 @@ pub fn finishGlobalTake(c: *cy.Chunk, args: []const *ir.Expr, nodes: []const *as
     c.global_take = take;
 
     const path = placePath(c, node) orelse return;
-    for (args, nodes) |arg, arg_n| {
+    for (args, nodes) |arg_, arg_n| {
+        // A borrow that a call returned and that is held in `_seq` (N-223) is still that call.
+        const arg = heldBorrowOrig(c, arg_);
         if (argReadsNoGlobal(arg)) continue;
         if (mentionsPlace(path, arg_n)) {
             const read_src = c.nodeString(path);
@@ -2292,7 +2352,7 @@ pub fn checkGlobalTakeResArgs(c: *cy.Chunk, rec: *ir.Expr, args: []const *ir.Exp
     if (cur.code != .local) return;
     if (!cy.sema_borrow.borrowsIntoGlobalBuffer(c, cur)) return;
     for (args, nodes[1..]) |arg, arg_n| {
-        if (!mayRunScript(c, arg)) continue;
+        if (!mayRunScript(c, heldBorrowOrig(c, arg))) continue;
         return c.reportErrorFmt("`{}` borrows into a list or a map that a global holds, but this argument can run code that changes the global and moves what the borrow points to. Read the argument into a local first.", &.{v(c.nodeString(nodes[0]))}, arg_n);
     }
 }

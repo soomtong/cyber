@@ -1155,7 +1155,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/slice_share_local_computed_index_lit_panic.cy");
     run.case("memory/slice_share_local_computed_index_capture_panic.cy");
     run.case("memory/slice_share_local_computed_index_two_panic.cy");
-    run.case("memory/slice_share_local_computed_index_after_code_error.cy");
+    run.case("memory/slice_share_local_computed_index_after_borrow_call.cy");
+    run.case("memory/borrow_call_arg_computed_index_panic.cy");
     run.case("memory/try_payload_arg_release.cy");
     run.case("memory/slice_share_ex_elem_panic.cy");
     run.case("memory/slice_share_after_ex_panic.cy");
@@ -1205,6 +1206,7 @@ fn test_memory(run: *Runner) void {
     run.case("functions/inline_arg_order.cy");
     run.case("functions/call_void_arg_order.cy");
     run.case("functions/eval_order_global_operator.cy");
+    run.case("functions/eval_order_borrow_call_arg.cy");
     run.case("functions/inline_ptr_args_stack_move.cy");
     run.case("memory/map_index_hash_change_panic.cy");
     run.case("memory/map_index_hash_change_list_panic.cy");

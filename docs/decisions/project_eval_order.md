@@ -293,3 +293,25 @@ bc_gen은 지역 변수, 지역 변수의 필드, borrow 뒤의 자리(`p.*`, `&
 - 시험 `functions/eval_order_global_operator.cy`. `memory/store_place_after_right.cy`의 기대값을 `n1k7`(두 곳) · `m30s7` · `l60m61`로
   바꿨다(옛 값은 이 불일치를 그대로 적은 것이었다).
 
+## 빌림을 돌려주는 호출 인자 (2026-12-31, findings N-223 · N-136)
+
+- 문제: 빌림은 지역 변수에 담지 않아(`seqPushLate`) 호출 자리에 남는다. 호출 앞에 문장이 더해지면(빌림 표시, `finishGlobalTake`의
+  `_place`, 뒤 인자의 `?else` 블록) 뒤의 값 인자는 `_seq`에 먼저 담기고 빌림 호출은 그 뒤에 돈다.
+- 결정(Plan 서브에이전트 설계, 두 단계): 빌림 인자를 '코드'와 '자리 찾기'로 나눈다. 코드는 문장이 더해질 때 제 차례에 돌리고,
+  자리 찾기(내장 · 사용자 `@index_addr`와 `@` 훅, 필드, deref, 전역 꺼내기)는 지금처럼 인자 뒤에 호출 자리에서 한다(N-79 ·
+  N-248).
+- 1단계(이번): 항목 전체가 빌림을 돌려주는 프로그램 호출(관리형 아님, `@` 훅 아님)이면 결과를 빌림 타입의 `_seq`에 담고
+  `alias_temp_src`로 원래 호출에 잇는다(`sema_move.holdLateCode` · `holdLateCall`). alias 모델은 이미 'scope 호출의 빌림은 제
+  차례에 만들어진다'고 본다(`noteCallOfCreated`). 소유자를 뒤 인자가 바꾸는 꼴은 기존 정적 오류와 `laterIn` 오류가 막는다.
+  `finishGlobalTake` · `checkGlobalTakeResArgs`는 그 지역 변수를 원래 호출로 본다(`heldBorrowOrig`). 문장이 없는 호출의
+  바이트코드는 그대로다.
+- 리뷰가 찾은 회귀: 지역 변수가 빌림을 보관하는 문장에서 호출 인자 안의 계산 인덱스(`inner(&ys[k + 0][0])`)는
+  `holdElemIndexes`가 잡아야 하는데, 호출이 `_seq`로 바뀌면 거기서 멈춰 해제된 메모리를 읽었다. 그런 호출(계산 인덱스로
+  관리형 slice 원소를 빌림, `sema_alias.hasElemIndexesToHold`)은 담지 않고 예전처럼 제자리에 둔다. 버려진 오버로드 시도 뒤에는
+  `seqValidate`가 `runs`도 되돌린다.
+- 2단계(남김): 빌림 자리 안의 값(인덱스 · 키 · 리터럴 필드 · 범위 끝)을 차례로 `_seq`에 담고, 하위 빌림 호출도 담는다
+  (`holdCodeIn`). 시제품은 `/private` 임시 사본에서 전체 시험을 통과했지만 IR을 보는 검사 점검이 남았다.
+- N-222의 오류 시험(`elem(&ys[0][0])` 뒤의 `&ys[k + 1][0]`)은 빌림 호출이 먼저 돌아 오류의 전제가 사라져 통과 시험으로 바꿨다
+  (`memory/slice_share_local_computed_index_after_borrow_call.cy`).
+- 시험 `functions/eval_order_borrow_call_arg.cy`.
+

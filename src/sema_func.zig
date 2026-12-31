@@ -1219,8 +1219,8 @@ fn matchFuncSymAll(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Ar
     var best_span = false;
 
     // A call argument of a compile-time call is evaluated once, by the first concrete candidate that gets to it, and
-    // the other concrete candidates fit that value to their parameter. Evaluating it for each candidate ran its effects
-    // again (N-274). A template candidate infers from the argument, so it is given the argument as written.
+    // the other candidates fit that value to their parameter. Evaluating it for each candidate ran its effects again
+    // (N-274). A template candidate infers from the type of the value (N-275).
     var ct_pre = pre_args;
     var ct_end = end_args;
     const ct_once = if (req_value and func_sym.numFuncs > 1) try ctOnceArgs(c, pre_args, end_args) else null;
@@ -1305,7 +1305,7 @@ fn matchFuncSymAll(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Ar
             // A template overload whose parameters are a narrower form of this one's (`Future[%E!%T]` of
             // `Future[%T]`, `?%T` of `%T`) is tried first: the declaration order does not decide.
             if (declInfers(c, func)) {
-                if (try tryNarrower(c, func_sym, func, pre_args, end_args, loc, req_value, node, 0)) |res| {
+                if (try tryNarrower(c, func_sym, func, if (req_value) ct_pre else pre_args, if (req_value) ct_end else end_args, loc, req_value, node, 0)) |res| {
                     return res;
                 }
             }
@@ -1313,8 +1313,7 @@ fn matchFuncSymAll(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Ar
 
             const ct_call = req_value or func.info.const_eval_only;
             if (ct_call) {
-                const once = req_value and func.type != .generic;
-                if (try matchOverloadedFuncCt(c, func, if (once) ct_pre else pre_args, if (once) ct_end else end_args, req_value, &match_err, node)) |res| {
+                if (try matchOverloadedFuncCt(c, func, if (req_value) ct_pre else pre_args, if (req_value) ct_end else end_args, req_value, &match_err, node)) |res| {
                     return .{
                         .func = func,
                         .kind = res.kind,
@@ -1383,6 +1382,44 @@ const CtOnceArgs = struct {
     }
 };
 
+/// The value of the `.ct_once` argument `arg`, evaluated by the first candidate that gets to it. It stays owned by the
+/// slot.
+fn onceArgValue(c: *cy.Chunk, arg: Argument) !cy.TypeValue {
+    const slot = arg.data.once;
+    // Its error was reported, and the call stops with it.
+    if (slot.failed) return error.CompileError;
+    if (slot.val == null) {
+        // The calls inside the argument match as usual, as in `evalCtCallArg`.
+        const saved_exact = c.ct_exact_pass;
+        const saved_arg = c.ct_exact_arg;
+        c.ct_exact_pass = false;
+        c.ct_exact_arg = null;
+        defer {
+            c.ct_exact_pass = saved_exact;
+            c.ct_exact_arg = saved_arg;
+        }
+        // The steps of the slots of a nested call are in the steps of this one.
+        const start_steps = c.compiler.ct_eval_steps;
+        const start_once = c.compiler.ct_once_steps;
+        defer c.compiler.ct_once_steps = start_once + (c.compiler.ct_eval_steps -| start_steps);
+        errdefer slot.failed = true;
+        slot.val = try cte.evalTarget(c, arg.node, null);
+    }
+    return slot.val.?;
+}
+
+/// A copy of the value of the `.ct_once` argument `arg` that fits `param_t`, as the result of a call fits its target,
+/// also only exactly in the exact pass. Null when it does not fit.
+fn fitOnceArg(c: *cy.Chunk, arg: Argument, param_t: *cy.Type) !?cy.TypeValue {
+    const tval = try onceArgValue(c, arg);
+    if (tval.type.id() == param_t.id()) return try c.heap.copy_value(tval);
+    const saved_arg = c.ct_exact_arg;
+    c.ct_exact_arg = if (c.ct_exact_pass) arg.node else null;
+    defer c.ct_exact_arg = saved_arg;
+    const fit = (try cte.evalFitNumber(c, tval, param_t, arg.node)) orelse return null;
+    return cy.TypeValue.init(param_t, fit);
+}
+
 /// Whether the evaluation of a call argument failed.
 fn hasFailedOnceArg(args: []const Argument) bool {
     for (args) |arg| {
@@ -1392,15 +1429,74 @@ fn hasFailedOnceArg(args: []const Argument) bool {
 }
 
 fn isCtOnceArg(node: *ast.Node) bool {
+    return onceArgForm(node) == .calls;
+}
+
+const OnceArgForm = enum { plain, calls, target };
+
+/// Whether the argument `node` calls a function (`.calls`), so it is evaluated once for all the candidates of a call at
+/// compile time (N-274, N-275): `f(g())`, `f(g() + 1)`, `f(-g())`, `f(P{x: g()})`. A form whose value can depend on
+/// the type of the parameter (`{g()}`, a lambda, `as g()`, `none`) is `.target` and is matched per candidate as before.
+/// A number literal is `.plain`: beside a call it takes the type of the call.
+fn onceArgForm(node: *ast.Node) OnceArgForm {
     return switch (node.type()) {
-        .callExpr => true,
-        .group => isCtOnceArg(node.cast(.group).child),
-        else => false,
+        .callExpr => .calls,
+        // A number literal beside a call takes the type of the call (`g() + 1`). Alone it has no call.
+        .decLit, .hexLit, .octLit, .binLit, .floatLit,
+        .ident, .trueLit, .falseLit, .raw_string_lit, .raw_string_multi_lit, .sq_string_lit, .sq_string_multi_lit,
+        .string_lit, .string_multi_lit => .plain,
+        .group => onceArgForm(node.cast(.group).child),
+        .unary_expr => onceArgForm(node.cast(.unary_expr).child),
+        // `as x` converts to the type of the parameter.
+        .as_expr => if (node.cast(.as_expr).target == null) .target else onceArgForm(node.cast(.as_expr).expr),
+        .accessExpr => onceArgForm(node.cast(.accessExpr).left),
+        .unwrap => onceArgForm(node.cast(.unwrap).opt),
+        .binExpr => joinOnceArgForms(&.{ node.cast(.binExpr).left, node.cast(.binExpr).right }),
+        .index_expr => b: {
+            const index = node.cast(.index_expr);
+            const left = onceArgForm(index.left);
+            if (left == .target) break :b .target;
+            const args = joinOnceArgForms(index.args.slice());
+            break :b if (args == .target) .target else if (left == .calls or args == .calls) .calls else .plain;
+        },
+        .init_expr => b: {
+            // A literal with its type (`P{x: g()}`). Its fields take their types from it.
+            const init = node.cast(.init_expr);
+            if (onceArgForm(init.left) != .plain) break :b .target;
+            break :b initLitForm(init.lit);
+        },
+        else => .target,
     };
 }
 
-/// The arguments of an overloaded compile-time call, with each call argument (`f(g())`, `f((g()))`) as `.ct_once`.
-/// Null when no argument is a call.
+/// `onceArgForm` of the fields of a literal whose type is known. A literal in a field takes the type of the field
+/// (`P{xs: {g(), 1}}`).
+fn initLitForm(lit: *ast.InitLit) OnceArgForm {
+    var calls = false;
+    for (lit.args.slice()) |field| {
+        const value = if (field.type() == .keyValue) field.cast(.keyValue).value else field;
+        const form = if (value.type() == .init_lit) initLitForm(value.cast(.init_lit)) else onceArgForm(value);
+        switch (form) {
+            .target => return .target,
+            .calls => calls = true,
+            .plain => {},
+        }
+    }
+    return if (calls) .calls else .plain;
+}
+
+fn joinOnceArgForms(nodes: []const *ast.Node) OnceArgForm {
+    var calls = false;
+    for (nodes) |n| switch (onceArgForm(n)) {
+        .target => return .target,
+        .calls => calls = true,
+        .plain => {},
+    };
+    return if (calls) .calls else .plain;
+}
+
+/// The arguments of an overloaded compile-time call, with each argument that calls a function (`isCtOnceArg`) as
+/// `.ct_once`. Null when there is none.
 fn ctOnceArgs(c: *cy.Chunk, pre_args: []const Argument, end_args: []const *ast.Node) !?CtOnceArgs {
     var num_calls: usize = 0;
     for (pre_args) |arg| {
@@ -2754,7 +2850,10 @@ fn matchTemplateArgCt(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, templa
             try cy.template.check_ct_param_type(c, tparam_t, type_node);
         }
 
-        const ct_value = (try evalCtArg(c, arg.node, tparam_t, overloaded)) orelse return incompatArg(arg);
+        const ct_value = if (arg.type == .ct_once)
+            (try fitOnceArg(c, arg, tparam_t)) orelse return incompatArg(arg)
+        else
+            (try evalCtArg(c, arg.node, tparam_t, overloaded)) orelse return incompatArg(arg);
         var new_arg = arg;
         new_arg.resolve_t = .template;
         new_arg.res = .{ .template = ct_value };
@@ -2803,6 +2902,8 @@ fn matchTemplateArgCt(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, templa
                 if (target_t == c.sema.code_t) {
                     const val = cy.Value.initPtr(arg.node);
                     ct_value = cy.TypeValue.init(c.sema.code_t, val);
+                } else if (arg.type == .ct_once) {
+                    ct_value = (try fitOnceArg(c, arg, target_t)) orelse return incompatArg(arg);
                 } else {
                     ct_value = (try evalCtArg(c, arg.node, target_t, overloaded)) orelse return incompatArg(arg);
                 }
@@ -2814,7 +2915,8 @@ fn matchTemplateArgCt(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, templa
         }
     }
 
-    const ct_value = try cte.eval(c, arg.node);
+    // An argument evaluated once infers from the type of its value (N-275).
+    const ct_value = if (arg.type == .ct_once) try c.heap.copy_value(try onceArgValue(c, arg)) else try cte.eval(c, arg.node);
     var keep = false;
     defer if (!keep) c.heap.destructValue(ct_value);
     const targ = cy.TypeValue.init(c.sema.type_t, Value.initPtr(ct_value.type));
@@ -3155,39 +3257,10 @@ fn matchPreArgCt(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, req_value: 
             out_match.* = true;
             return cy.TypeValue.init(c.sema.code_t, cy.Value.initPtr(arg.node));
         }
-        const slot = arg.data.once;
-        // Its error was reported, and the call stops with it.
-        if (slot.failed) return error.CompileError;
-        if (slot.val == null) {
-            // The calls inside the argument match as usual, as in `evalCtCallArg`.
-            const saved_exact = c.ct_exact_pass;
-            const saved_arg = c.ct_exact_arg;
-            c.ct_exact_pass = false;
-            c.ct_exact_arg = null;
-            defer {
-                c.ct_exact_pass = saved_exact;
-                c.ct_exact_arg = saved_arg;
-            }
-            // The steps of the slots of a nested call are in the steps of this one.
-            const start_steps = c.compiler.ct_eval_steps;
-            const start_once = c.compiler.ct_once_steps;
-            defer c.compiler.ct_once_steps = start_once + (c.compiler.ct_eval_steps -| start_steps);
-            errdefer slot.failed = true;
-            slot.val = try cte.evalTarget(c, arg.node, null);
-        }
-        const tval = slot.val.?;
-        if (tval.type.id() == param_t.id()) {
-            ct_value = try c.heap.copy_value(tval);
-        } else {
-            const saved_arg = c.ct_exact_arg;
-            c.ct_exact_arg = if (c.ct_exact_pass) arg.node else null;
-            defer c.ct_exact_arg = saved_arg;
-            const fit = (try cte.evalFitNumber(c, tval, param_t, arg.node)) orelse {
-                out_match.* = false;
-                return cy.TypeValue.init(tval.type, undefined);
-            };
-            ct_value = cy.TypeValue.init(param_t, fit);
-        }
+        ct_value = (try fitOnceArg(c, arg, param_t)) orelse {
+            out_match.* = false;
+            return cy.TypeValue.init(arg.data.once.val.?.type, undefined);
+        };
     } else if (arg.type == .standard) {
         if (req_value) {
             // As an argument after the receiver, also for one that `ctOnceArgs` moved to the front: a `Code`

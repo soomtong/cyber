@@ -92,7 +92,7 @@ fn wa() -> int:
     x := h1(addf(bump(&&n), 1))
     return n * 100 + x
 
--- Only template candidates: they evaluate the argument as written, once.
+-- Only template candidates: the first evaluates the argument, and each infers from its value (N-275).
 fn t1(a %T) -> int:
     return 1
 fn t1(a %T, b int) -> int:
@@ -102,6 +102,44 @@ fn wt() -> int:
     n := 0
     x := t1(bump(&&n))
     return n * 100 + x
+
+-- A call inside a larger argument runs once too, and a template candidate infers from its value (N-275).
+fn tu(a str) -> int:
+    return -1
+fn tu(a %T) -> int:
+    return 3
+fn ut(a %T) -> int:
+    return 4
+fn ut(a str) -> int:
+    return -1
+type S2:
+    name str
+    tags [2]str
+fn o4(a ?str) -> int:
+    return 50
+fn o4(a ?S2) -> int:
+    return 2
+fn bs(n &&int) -> str:
+    n.* += 1
+    return 'b'
+fn hf(a float) -> int:
+    return 1
+fn hf(a str) -> int:
+    return 2
+fn wide() -> int:
+    n := 0
+    a := h1(bump(&&n) + 0)
+    b := h1(-bump(&&n))
+    c := pp(P{x: bump(&&n)})
+    d := tu(bump(&&n))
+    e := ut(bump(&&n))
+    f := ss(ab() + 'cd')
+    g := h1(mkp().x + bump(&&n))
+    -- A literal in a field takes the type of the field.
+    i := o4(S2{name: bs(&&n), tags: {bs(&&n), 'p'}})
+    -- `as` without a type converts to each parameter, so it is matched by each candidate.
+    j := hf(as mkp().x)
+    return n * 1000 + a + b + c + d + e + f.len() + g + i + j
 
 -- A `Code` parameter takes the expression, which is not evaluated.
 fn c1(a Code) -> int:
@@ -120,6 +158,7 @@ const WN = wn()
 const WM = wm()
 const WT = wt()
 const WA = wa()
+const WIDE = wide()
 const C1 = c1(n3())
 const C2 = c1(n3(), n3())
 const C3 = c2(n3(), 1 + 2)
@@ -129,7 +168,7 @@ const A = f(n3())
 const B = o(n3())
 const C = q(ab())
 const D = pp(mkp())
--- A template candidate is given the argument as written.
+-- A template candidate infers from the value of the argument.
 const E = tt(n3())
 const F = tt(ab())
 const G = ss(ab())
@@ -145,6 +184,8 @@ fn main():
     test.eq(101, wn())
     test.eq(111, WM)
     test.eq(111, wm())
+    test.eq(wide(), WIDE)
+    test.eq(8033, WIDE)
     test.eq(101, WA)
     test.eq(101, wa())
     test.eq(101, WT)

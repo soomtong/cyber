@@ -145,6 +145,10 @@ fn (&Response) text() -> Utf8Error!str:
 fn (&Response) cbor(%T type) -> cbor_.Error!T:
     return cbor_.decode(T, self.payload)
 
+--| The payload converted from CBOR to `T`. On failure, `diag` tells where and why.
+fn (&Response) cbor(%T type, diag &&cbor_.Diag) -> cbor_.Error!T:
+    return cbor_.decode(T, self.payload, diag)
+
 --| The payload converted from CBOR to `T` with `opts`, such as `{strict: true, ignore_unknown: false}`.
 fn (&Response) cbor(%T type, opts cbor_.DecodeOptions) -> cbor_.Error!T:
     return cbor_.decode(T, self.payload, opts)
@@ -1030,12 +1034,17 @@ fn (&Request) text() -> Utf8Error!str:
 fn (&Request) cbor(%T type) -> cbor_.Error!T:
     return cbor_.decode(T, self.payload)
 
+--| The payload converted from CBOR to `T`. On failure, `diag` tells where and why.
+fn (&Request) cbor(%T type, diag &&cbor_.Diag) -> cbor_.Error!T:
+    return cbor_.decode(T, self.payload, diag)
+
 --| The payload converted from CBOR to `T` with `opts`. For a payload from a client, `{strict: true,
 --| ignore_unknown: false}` refuses a float for an integer and a member that no field takes.
 fn (&Request) cbor(%T type, opts cbor_.DecodeOptions) -> cbor_.Error!T:
     return cbor_.decode(T, self.payload, opts)
 
---| The payload converted with `opts`. On failure, `diag` tells where and why, such as `diag.path` for a 4.00 reply.
+--| The payload converted with `opts`. On failure, `diag` tells where and why. A handler that returns the error
+--| answers 5.00, so answer 4.00 itself: `p := req.cbor(T, opts, &&diag) !else: return coap.text(diag.path, 400)`.
 fn (&Request) cbor(%T type, opts cbor_.DecodeOptions, diag &&cbor_.Diag) -> cbor_.Error!T:
     return cbor_.decode(T, self.payload, opts, diag)
 
@@ -1043,6 +1052,7 @@ fn (&Request) cbor(%T type, opts cbor_.DecodeOptions, diag &&cbor_.Diag) -> cbor
 fn text(body str) -> Response:
     return text(body, 205)
 
+--| A response with a text and `status`, such as 400 for 4.00.
 fn text(body str, status int) -> Response:
     return Response{status: status, options: {uint_option(ContentFormat, TextPlain)}, payload: body.to_bytes()}
 

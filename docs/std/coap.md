@@ -38,10 +38,10 @@ scope |s|:
 | `get(url)`, `request(method, url, opts)` | One request. `GET`, `POST`, `PUT`, `DELETE`, `FETCH`, `PATCH`, `IPATCH`. |
 | `connect(url)` | A `Client` with one socket, to send more than one request to a server. |
 | `observe(url)` | An `Observation`. `next()` returns each new state of a resource. |
-| `res.status`, `res.ok()`, `res.text()`, `res.cbor(T)` | The status, whether it is 2.xx, and the payload. |
+| `res.status`, `res.ok()`, `res.text()`, `res.cbor(T[, opts])` | The status, whether it is 2.xx, and the payload. |
 | `serve(sock, handler, opts)` | A server: a function from a `Request` to a `Response`. |
-| `text(body)`, `cbor(value)` | Responses with their content format. |
-| `req.cbor(T, {strict: true, ignore_unknown: false})` | A request payload as CBOR, with the options of `cbor.decode`. |
+| `req.text()`, `req.cbor(T)`, `req.cbor(T, opts, &&diag)` | The payload of a request; `opts` as for `cbor.decode`. |
+| `text(body)`, `text(body, 400)`, `cbor(value)` | Responses with their content format. |
 | `Notifier.new(paths)`, `news.changed(path)` | Lets clients observe the paths of a server. |
 | `decode(data)`, `msg.encode()` | The messages alone, for your own socket. |
 

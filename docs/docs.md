@@ -10701,7 +10701,7 @@ fn main() -> !void:
     })!
 ```
 - `coap.text(text)` and `coap.cbor(value)!` make responses with their content format. `coap.Response{status: 204}` has none.
-- `req.cbor(T)!` reads the payload of a request as CBOR. For a payload from a device you do not control, `req.cbor(T, {strict: true, ignore_unknown: false}, &&diag)` takes the options of `cbor.decode`, and `diag.path` tells the client where in a 4.00 reply. `res.cbor(T, opts)` takes them too.
+- `req.cbor(T)!` reads the payload of a request as CBOR. For a payload from a device you do not control, `req.cbor(T, {strict: true, ignore_unknown: false}, &&diag)` takes the options of `cbor.decode`. A handler that returns the error with `!` answers 5.00, so a bad payload is better answered with 4.00 by the handler: `p := req.cbor(T, opts, &&diag) !else: return coap.text('%{diag.path}: %{diag.msg}', 400)`. `res.cbor(T, opts)` takes the options too.
 - A client repeats a request when it hears nothing. The server answers the copy with the first answer, and the handler runs once. It remembers the last 4096 requests (`max_remembered`), each for up to 247 seconds.
 - When a handler takes longer than a second (`ack_delay`), the client is told to wait, and the answer is sent until the client acknowledges it. A handler that computes keeps the server from that, so give long work to a thread: `(spawn work(x)).await()`.
 - The payload of a `GET` that is larger than 1024 bytes goes out in blocks, and the handler runs for each block. The client sees by an `ETag` that the payload changed between two blocks.

@@ -118,5 +118,12 @@ t.eq(2, sent.cbor(Point)!.y)
 t.eq(error.Type, sent.cbor(Point, {strict: true}, &&diag).unwrap_error())
 t.eq('$.x', diag.path)
 t.eq(error.UnknownField, sent.cbor(Point, {ignore_unknown: false}).unwrap_error())
+t.eq(error.Type, sent.cbor(Point, {strict: true}, &&diag).unwrap_error())
+-- A clean payload, and `diag` without options.
+clean := coap.Response{payload: cbor.encode(Point{x: 1, y: 2})!}
+t.eq(2, clean.cbor(Point, {strict: true, ignore_unknown: false}, &&diag)!.y)
+t.eq('', diag.path)
+t.eq(error.Type, got.cbor(str, &&diag).unwrap_error())
+t.eq('Expected a string, found map.', diag.msg)
 
 --cytest: pass

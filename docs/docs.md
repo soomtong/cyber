@@ -10884,6 +10884,30 @@ db := pg.connect(url, &&why) !else |err|:
 ```
 It logs in with SCRAM-SHA-256, MD5 or a clear password, as the server asks. A SCRAM server must prove that it knows the password too: one that ends the login without its signature is `error.Auth`, and so is one that asks for more than `pg.MaxScramRounds` (1000000) rounds. `connect_timeout` bounds the whole login, not each read. A 0 byte in the user, the database, the password or a statement is `error.InvalidArgument`, since the protocol ends those strings at a 0 byte. A host that starts with `/` is the directory of a Unix socket (`postgres:///shop?host=/tmp`). There is no TLS yet: `sslmode=require` and stronger are `error.InvalidUrl`. Connect over a Unix socket or a network that you trust. One connection runs one statement at a time; a fiber that waits for the server lets the other fibers of its thread run.
 
+#### Transactions.
+`db.transaction(f)` runs `f` between `BEGIN` and `COMMIT`, and rolls back when `f` returns an error. `f` gets the connection and may return a value. It takes a lambda or a closure:
+```cy
+order := db.transaction(fn(tx &&pg.Conn) -> !int:
+    id := tx.query_one(int, 'INSERT INTO orders(total) VALUES ($1) RETURNING id', {.int(30)})!
+    _ = tx.exec('UPDATE stock SET n = n - 1 WHERE item = $1', {.int(7)})!
+    return id)!
+```
+A `transaction` inside `f` is a savepoint: an error rolls back only its part, and the outer one goes on. A statement that the server refused aborts the whole transaction even when `f` handled the error, so the transaction is rolled back and the result is `error.Server` with SQLSTATE `25P02`. A plain `exec('BEGIN')` works too, without these checks.
+
+#### Pools.
+`pg.pool(url, opts)` gives connections that the fibers of a thread share. It connects only when a call finds no free connection, up to `max` (10); a call that finds them all busy waits up to `wait_timeout` (30 s) and then is `error.TimedOut`. `exec`, `query`, `query_one` and `transaction` of a pool take a connection for the call and give it back. `with(f)` keeps one for several statements:
+```cy
+db := pg.pool('postgres://app@localhost/shop', {max: 20})!
+handler := fn(req &http_server.Request) -> !http_server.Response:
+    users := db.query(User, 'SELECT id, name, age FROM users', {})!
+    return http_server.json(users)
+http_server.serve(move listener, handler, {})!
+```
+A copy of a `Pool` is the same pool, so a handler or a fiber can hold one. A connection that comes back in a transaction is rolled back, and one that broke is closed. `idle_timeout` (10 min) and `max_lifetime` close old connections before they are used again. `pool.last_error()` gives the error of the last call that failed, including a failed login. A pool belongs to one thread, so each thread of `serve_parallel` connects for itself: open a connection in the handler, or make a pool in each thread.
+
+#### Timeouts and cancel.
+`Config.statement_timeout` makes the server cancel a statement that runs longer, with `error.Server` and SQLSTATE `57014`. `Config.read_timeout` bounds each wait for the server; past it the call is `error.TimedOut` and the connection is given up. `db.cancel_key()` gives a plain value with which `pg.cancel(key)` asks the server, over a new connection, to cancel what the connection runs. Another fiber or thread can call it while the connection waits.
+
 `exec` gives a count, so a statement that only changes data is written `_ = db.exec(...)!`. A `Config` with an empty `user` takes `PGUSER`, or else `USER`, as libpq does. `db.close()` tells the server that the client leaves; a connection that only goes out of scope closes its socket, which the server logs as a lost client. `COPY` is not supported: `COPY ... FROM STDIN` is `error.Server` and the connection goes on. A statement takes at most 65535 arguments, and more panics. `db.parameter(name)` follows the parameters that the server reports as they change, such as `application_name` after a `SET`.
 
 ### Number arrays.

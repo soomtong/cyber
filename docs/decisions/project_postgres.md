@@ -52,8 +52,30 @@
   인스턴스에서 SCRAM · MD5 · 평문 로그인과 틀린 비밀번호, 인자 · NULL · `bytea` · 유니코드 · 오류 위치. CI에는 실제
   서버 시험이 없다.
 
+## 2단계: 트랜잭션 · 풀 · 취소 (2026-12-31)
+
+- 트랜잭션은 함수를 넘기는 꼴이다(`transaction(f &OpaqueFunc[fn(&&Conn) -> !%R]) -> !R`). `Tx` 값(`&&Conn`을 담고
+  `@deinit`에서 rollback 표시)도 동작했지만, 풀에서 빌린 연결로 `Tx`를 만들면 빌림이 `^Conn` 뒤의 필드를 가리켜 돌려줄
+  수 없었다('Cannot return a borrow of a place behind ...'). 두 경로를 한 꼴로 두려고 Go pgx의 `BeginFunc`, Bun의
+  `sql.begin(fn)` 꼴을 택했다. `fn(...)` 매개변수는 클로저를 받지 못해 `&OpaqueFunc`로 받는다.
+- 안쪽 `transaction`은 `SAVEPOINT cyber_N`이다. `f`가 성공해도 상태가 `E`(실패한 문장)면 `COMMIT` 대신 rollback하고
+  `error.Server` · `25P02`다. `COMMIT`이 조용히 `ROLLBACK`이 되는 PostgreSQL 동작을 숨기지 않는다. rollback 자체가 실패하면
+  `f`의 오류를 돌려준다.
+- 풀은 `Pool{-st ^PoolState}`다. 복사가 같은 풀이라 fiber · 핸들러에 값으로 넘긴다. 연결은 `^Conn`으로 두고, 빌릴 때
+  목록에서 꺼내 돌려줄 때 넣는다. 꺼낸 동안 다른 fiber와 겹치지 않는다. 연결은 필요할 때만 연다(Go `sql.Open`, node `pg`).
+- 빈 연결을 기다리는 데 쓸 fiber 이벤트가 언어에 없어 2 ms마다 다시 본다(`time.sleep`). 이벤트가 생기면 바꾼다.
+  `time.sleep`을 부르므로 풀 메서드에 `#[runs_script]`가 붙는다.
+- 돌려줄 때: 깨진 연결은 닫고 `open`을 줄인다. 트랜잭션 중이면 `ROLLBACK`을 보내고, 실패하면 닫는다. 꺼낼 때
+  `idle_timeout` · `max_lifetime`이 지난 연결은 닫는다. 풀 메서드의 오류 값은 `pool.last_error()`로 읽는다(로그인 실패 포함).
+- 풀은 한 스레드의 것이다(`^PoolState`는 스레드 사이에서 나눌 수 없다). 계획 9절 4번(`serve_parallel`)은 스레드마다
+  연결하거나 풀을 만드는 것으로 정하고 문서화했다.
+- 취소: `Config.statement_timeout`은 startup 매개변수로 서버의 `statement_timeout`을 정한다(서버가 `57014`로 취소).
+  `read_timeout`은 로그인 뒤의 소켓 시간 제한이고, 넘으면 연결을 버린다. `cancel_key()`는 보낼 수 있는 값이고
+  `pg.cancel(key)`는 새 연결로 `CancelRequest`를 보낸다(libpq `PQgetCancel` 꼴). fiber 취소와 잇는 자동 취소는 하지 않았다.
+- `begin`은 예약어라 메서드 이름으로 쓸 수 없다.
+
 ## 다음 후보
 
 - 목록 리터럴의 암시 변환(`{'ann', 31}` → `[]Param`): 언어 기능이라 따로 결정한다.
-- 2단계: 트랜잭션(`Tx`, `@deinit`에서 rollback), 풀, 시간 제한과 `CancelRequest`.
+- fiber 이벤트(대기 · 깨우기)가 생기면 풀의 2 ms 다시 보기를 바꾼다.
 - 큰 결과의 스트리밍, 바이너리 형식, `timestamptz` · `numeric` · `json`의 타입 변환(지금은 `str`으로 읽음).

@@ -1,6 +1,6 @@
 # SQL 클라이언트 계획: PostgreSQL, MySQL
 
-작성일 2026-12-31. 상태: 9절 1 · 2 · 3 · 5 · 6 결정(2026-12-31, 사용자). 0단계(`hash.pbkdf2`)와 1단계(`postgres` 연결 · 질의, `docs/decisions/project_postgres.md`)가 끝났다(2026-12-31). URL은 `url.parse`로 충분해 고치지 않았다.
+작성일 2026-12-31. 상태: 9절 1 · 2 · 3 · 5 · 6 결정(2026-12-31, 사용자). 0단계(`hash.pbkdf2`)와 1단계(`postgres` 연결 · 질의, `docs/decisions/project_postgres.md`)가 끝났다(2026-12-31). URL은 `url.parse`로 충분해 고치지 않았다. 2단계(트랜잭션 · 풀 · 취소)도 끝났다(2026-12-31).
 
 ## 1. 목표와 앞선 결정
 
@@ -171,4 +171,4 @@ ORM · 질의 빌더, 마이그레이션 도구, 컴파일 시간 SQL 검사(sql
 - [x] 5 · 6. TLS는 스파이크를 먼저 하고 되면 이 계획에 넣는다(PG 1 · 2단계 뒤). MySQL 전체 인증은 TLS · Unix 소켓으로
   하고 RSA-OAEP는 하지 않는다.
 - [x] 로컬 MySQL은 4단계에 들어갈 때 `brew services restart mysql@9.7`로 다시 띄워도 된다.
-- [ ] 4. `serve_parallel`의 DB 연결은 2단계(풀)에서 정한다.
+- [x] 4. `serve_parallel`의 DB 연결: 스레드마다 연결하거나 풀을 만든다(2단계, `project_postgres.md`).

@@ -22,5 +22,7 @@ t.eq('TlsNotConnected', fresh.last_error())
 
 -- Roots that are not PEM certificates do not load.
 t.eq(error.Unsupported, tls.client('h', {roots: 'not a certificate'}).unwrap_error())
+-- Empty roots are no roots, not the system's.
+t.eq(error.Unsupported, tls.client('h', {roots: ''}).unwrap_error())
 
 --cytest: pass

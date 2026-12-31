@@ -158,14 +158,18 @@ fn fail(t: *cy.Thread, ret: *RawStep, err: anyerror) !C.Ret {
     return C.RetOk;
 }
 
-/// `fn new_(host [&]byte, verify int, roots [&]byte) -> int`: a session for `host`. `roots` is PEM text of the roots
-/// to trust instead of the system's, or empty. Returns 0 when the roots do not load (the error is not kept).
+/// `fn new_(host [&]byte, verify int, has_roots bool, roots [&]byte) -> int`: a session for `host`. With `has_roots`,
+/// `roots` is PEM text of the roots to trust instead of the system's. Returns 0 when the roots do not load or cannot
+/// be kept to (the error is not kept).
 fn new(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(i64);
     const host = t.param(cy.heap.Span).items(u8);
     const verify: Verify = @enumFromInt(t.param(i64));
+    const has_roots = t.param(bool);
     const pem = t.param(cy.heap.Span).items(u8);
-    if (!supported) {
+    // On Windows a chain that the roots given do not sign goes to the system's trust, which would also replace the
+    // roots of the session (`tryDownloadRootCert`). Roots of its own would then pin nothing.
+    if (!supported or (has_roots and verify != .none and builtin.os.tag == .windows)) {
         ret.* = 0;
         return C.RetOk;
     }
@@ -191,7 +195,7 @@ fn new(t: *cy.Thread) anyerror!C.Ret {
     s.in.buffer = s.in_buf;
     io().random(&s.entropy);
     if (verify != .none) {
-        if (pem.len > 0) {
+        if (has_roots) {
             var b: Certificate.Bundle = .empty;
             addPem(&b, pem, s.now.toSeconds()) catch {
                 b.deinit(gpa);
@@ -276,8 +280,11 @@ fn decrypt(t: *cy.Thread) anyerror!C.Ret {
     const s = sessionOf(t.param(i64));
     const input = t.param(cy.heap.Span).items(u8);
     const c = &(s.client orelse return fail(t, ret, error.TlsNotConnected));
-    if (s.pos == s.src.items.len and s.in.seek == s.in.end) {
-        s.src.clearRetainingCapacity();
+    // The bytes before `pos` are in the buffer of `in` or done with, so they go before the new ones come.
+    if (s.pos > 0) {
+        const rest = s.src.items.len - s.pos;
+        std.mem.copyForwards(u8, s.src.items[0..rest], s.src.items[s.pos..]);
+        s.src.shrinkRetainingCapacity(rest);
         s.pos = 0;
     }
     try s.src.appendSlice(gpa, input);

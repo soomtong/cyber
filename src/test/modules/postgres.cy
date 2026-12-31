@@ -28,7 +28,12 @@ tls_cfg := pg.parse_url('postgres://a@b/c?sslmode=verify-full&sslrootcert=/etc/c
 t.eq(true, tls_cfg.ssl == .verify_full)
 t.eq('/etc/ca.pem', tls_cfg.ssl_root_cert.?)
 t.eq(true, pg.parse_url('postgres://a@b/c?sslmode=allow')!.ssl == .prefer)
-t.eq(true, pg.parse_url('postgres://a@b/c?sslrootcert=system')!.ssl_root_cert == none)
+system := pg.parse_url('postgres://a@b/c?sslrootcert=system')!
+t.eq(true, system.ssl_root_cert == none)
+-- The system's roots ask for a checked server: `verify-full` by default, and a mode that does not check is refused.
+t.eq(true, system.ssl == .verify_full)
+t.eq(true, pg.parse_url('postgres://a@b/c?sslrootcert=system&sslmode=verify-ca')!.ssl == .verify_ca)
+t.eq(error.InvalidUrl, pg.parse_url('postgres://a@b/c?sslmode=require&sslrootcert=system').unwrap_error())
 t.eq(true, pg.parse_url('postgres://a@b/c')!.ssl == .prefer)
 t.eq(error.InvalidUrl, pg.parse_url('postgres://a@b/c?sslmode=nope').unwrap_error())
 t.eq(error.InvalidUrl, pg.parse_url('postgres://a@b/c?nosuch=1').unwrap_error())

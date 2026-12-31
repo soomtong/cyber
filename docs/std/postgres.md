@@ -56,7 +56,8 @@ rolls back and the result is `error.Server` with `25P02`. An `f` that runs `COMM
 
 TLS: over the network `sslmode=prefer` is the default, as with libpq: TLS when the server has it, without checking its
 certificate. Use `verify-full` over a network you do not control, with `sslrootcert=ca.pem` for the CA of a database
-service; without it the roots of the system are trusted. A Unix socket never uses TLS. TLS 1.2 needs a server with an
+service; without it the roots of the system are trusted. `require` with `sslrootcert` checks the chain too, and
+`sslrootcert=system` means `verify-full`, as with libpq. A Unix socket never uses TLS. TLS 1.2 needs a server with an
 RSA certificate; TLS 1.3 takes any.
 
 `pool.get()` waits in a fiber for a connection when all `size` are lent, up to `wait`, then `error.Exhausted`. A

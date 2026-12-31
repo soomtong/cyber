@@ -103,7 +103,8 @@ type Config:
     --| Whether the connection uses TLS, as `sslmode` of libpq. A Unix socket never does.
     ssl SslMode = .prefer
     --| The file of the PEM roots that `verify_ca` and `verify_full` trust, such as the CA of a database service, as
-    --| `sslrootcert` of libpq. `none` trusts the roots of the system.
+    --| `sslrootcert` of libpq. `none` trusts the roots of the system. With `require` the chain is checked against
+    --| them too, as libpq does.
     ssl_root_cert ?str = none
 
 --| Whether a connection over the network uses TLS.
@@ -229,13 +230,16 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
 --| Reads a URL such as `postgres://user:password@host:5432/database?application_name=x` into a `Config`. The user,
 --| the password and the database may be percent-encoded. `host=/tmp` in the query is the directory of a Unix socket.
 --| `sslmode` (`disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`) and `sslrootcert` set `Config.ssl`
---| and `Config.ssl_root_cert`; `allow` is `prefer`.
+--| and `Config.ssl_root_cert`; `allow` is `prefer`. `sslrootcert=system` makes the mode `verify-full`, and with a mode
+--| that does not check the certificate it is `error.InvalidUrl`.
 --| A list of hosts (`h1,h2`) is `error.InvalidUrl` too.
 fn parse_url(text str) -> Error!Config:
     u := url.parse(text) !else return error.InvalidUrl
     if u.scheme != 'postgres' and u.scheme != 'postgresql':
         return error.InvalidUrl
     var cfg Config = {}
+    mode_given := false
+    system_roots := false
     if u.host |h|:
         if h.index(',') != none:
             -- More hosts to try in turn, as libpq takes them, are not supported.
@@ -273,6 +277,7 @@ fn parse_url(text str) -> Error!Config:
                     if secs > 0:
                         cfg.connect_timeout = time.seconds(secs)
                 case 'sslmode':
+                    mode_given = true
                     switch e.value:
                         case 'disable':
                             cfg.ssl = .disable
@@ -289,11 +294,19 @@ fn parse_url(text str) -> Error!Config:
                             return error.InvalidUrl
                 case 'sslrootcert':
                     -- `system` names the roots of the system in libpq 16.
-                    cfg.ssl_root_cert = if (e.value == 'system') none else e.value
+                    system_roots = e.value == 'system'
+                    cfg.ssl_root_cert = if (system_roots) none else e.value
                 else:
                     return error.InvalidUrl
     if cfg.port < 1 or cfg.port > 65535:
         return error.InvalidUrl
+    -- Asking for the system's roots asks for a checked server, as in libpq 16: `verify-full` unless another mode that
+    -- checks was named, and a mode that does not check is a mistake.
+    if system_roots:
+        if !mode_given:
+            cfg.ssl = .verify_full
+        else cfg.ssl != .verify_full and cfg.ssl != .verify_ca:
+            return error.InvalidUrl
     return cfg
 
 --| Connects to the URL of `parse_url` and logs in.
@@ -842,7 +855,8 @@ fn cancel(key CancelKey, timeout ?time.Duration) -> Error!void:
     if answer != 'S':
         return self.protocol_error(answer)
     var opts tls.Options = {verify: .none}
-    if cfg.ssl == .verify_ca or cfg.ssl == .verify_full:
+    -- `require` with roots of its own checks the chain, as libpq does with a root file.
+    if cfg.ssl == .verify_ca or cfg.ssl == .verify_full or (cfg.ssl == .require and cfg.ssl_root_cert != none):
         opts.verify = if (cfg.ssl == .verify_full) .full else .ca
         if cfg.ssl_root_cert |path|:
             pem := os.read_file_bytes(path) !else |err|:

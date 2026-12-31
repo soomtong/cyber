@@ -17,7 +17,7 @@ type TlsError error:
     case Alert
     --| The bytes from the server do not fit TLS, or the session cannot go on.
     case Protocol
-    --| TLS is not available on this platform, or the roots that were given do not load.
+    --| TLS is not available on this platform, or the roots that were given do not load or cannot be kept to.
     case Unsupported
 
 type Error = TlsError
@@ -34,7 +34,8 @@ type Verify enum:
 --| How a session trusts the server.
 type Options:
     verify Verify = .full
-    --| PEM text of the roots to trust instead of the system's, such as the CA of a database service.
+    --| PEM text of the roots to trust instead of the system's, such as the CA of a database service. Text without a
+    --| certificate is `error.Unsupported`, never the system's roots. Windows does not take roots of its own yet.
     roots  ?str = none
 
 --| A step of the handshake: the bytes to send now, and whether the handshake ended.
@@ -58,7 +59,7 @@ type Session:
     out  []byte
     code int
 
-#[bind] -fn new_(host [&const]byte, verify int, roots [&const]byte) -> int
+#[bind] -fn new_(host [&const]byte, verify int, has_roots bool, roots [&const]byte) -> int
 #[bind] -fn free_(h int)
 #[bind] -fn handshake_(h int, input [&const]byte) -> RawStep
 #[bind] -fn decrypt_(h int, input [&const]byte) -> RawStep
@@ -67,7 +68,7 @@ type Session:
 --| A session with the server `host`, the name that its certificate must hold.
 fn client(host str, opts Options) -> Error!Session:
     roots := opts.roots ?else ''
-    h := new_(host.to_bytes(), int(opts.verify), roots.to_bytes())
+    h := new_(host.to_bytes(), int(opts.verify), opts.roots != none, roots.to_bytes())
     if h == 0:
         return error.Unsupported
     return Session{h: h}

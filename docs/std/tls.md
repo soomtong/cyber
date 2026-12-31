@@ -42,7 +42,9 @@ A certificate that is not trusted, has expired or names another host is `error.C
 `CertificateHostMismatch`. `.ca` checks the chain but not the name, and `.none` checks nothing: the traffic is then
 hidden from onlookers, not from a server in the middle.
 
-The system's roots load once, at the first session that needs them. TLS 1.2 takes only servers with RSA certificates
+The system's roots load once, at the first session that needs them. `roots` without a certificate is
+`error.Unsupported`, never the system's roots. Windows does not take roots of its own yet: a chain that they do not sign
+would fall to the system's trust there. TLS 1.2 takes only servers with RSA certificates
 (ECDHE-RSA). There are no client certificates, no session resumption and no ALPN.
 
 `decrypt` keeps the bytes of a record that is not whole for the next call, so give it what the socket read, as it

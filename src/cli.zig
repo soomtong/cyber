@@ -7,6 +7,7 @@ const os_mod = @import("std/os.zig");
 const http_mod = @import("std/http.zig");
 const pg_mod = @import("std/postgres.zig");
 const mysql_mod = @import("std/mysql.zig");
+const pool_mod = @import("std/pool.zig");
 const test_mod = @import("std/test.zig");
 const cache = @import("cache.zig");
 const C = @import("capi.zig");
@@ -85,6 +86,7 @@ const named_std_mods = [_]StdEntry{
     .{ "http", .{ .src = http_mod.Src, .bind_fn = &http_mod.bind } },
     .{ "http_server", .{ .src = @embedFile("std/http_server.cy") } },
     .{ "coap", .{ .src = @embedFile("std/coap.cy") } },
+    .{ "pool", .{ .src = pool_mod.Src, .bind_fn = &pool_mod.bind } },
     .{ "redis", .{ .src = @embedFile("std/redis.cy") } },
     .{ "postgres", .{ .src = pg_mod.Src, .bind_fn = &pg_mod.bind } },
     .{ "mysql", .{ .src = mysql_mod.Src, .bind_fn = &mysql_mod.bind } },

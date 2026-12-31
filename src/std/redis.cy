@@ -1,5 +1,6 @@
 use net
 use os
+use pools 'pool'
 use time
 use url
 
@@ -264,7 +265,7 @@ type Client:
     -- `close` was called: no command connects again until `reconnect`.
     -closed  bool = false
     -- The pool that lent the client, which takes the connection back.
-    -home    ?^PoolCore = none
+    -home    ?^PoolState = none
 
 -- The connection of a client and what it knows of the state of the server for it. A pool keeps it between the clients
 -- that it lends.
@@ -292,6 +293,8 @@ type Client:
     watching bool = false
     multi    bool = false
     dirty    bool = false
+    -- When it connected, by the monotonic clock, for `PoolOptions.max_lifetime`.
+    born     time.Duration = time.monotonic()
 
 -- A wire is not sent: a pool that is sent is a new, empty one (`Pool.@send`). This is for the type to be sendable.
 fn (&Wire) @send(dst Thread) -> Wire:
@@ -333,16 +336,16 @@ fn connect(url str, opts Options) -> Error!Client:
 -- A client of a pool gives its connection back when it can be lent again: not broken, nothing started on the server
 -- (`WATCH`, `MULTI`, `SELECT`, subscriptions), no reply awaited, and nothing left to read.
 fn (&Client) @deinit():
-    core := self.home ?else return
+    st := self.home ?else return
     w := self.w
     clean := !self.closed and !w.broken and !w.busy and !w.watching and !w.multi and !w.dirty and w.pos == w.buf.len() and
         w.pushes.len() == 0 and w.channels.size() + w.patterns.size() == 0
-    if clean and !core.closed and core.idle.len() < core.opts.size:
-        core.idle += Idle{w: w, at: time.monotonic()}
-    else:
-        w.conn.close()
-        core.open -= 1
-    wake(core)
+    pools.give_back(st.core, w, w.born, clean)
+
+-- Closes the socket without writing, for the pool: the connection was idle too long, is too old or came back unclean.
+fn (&Wire) drop_connection():
+    self.broken = true
+    self.conn.close()
 
 --| Connections to one server for the fibers of a thread, such as the handlers of `http_server.serve`. `get` lends a
 --| `Client`, which gives the connection back when it goes out of scope. A `Pool` is a handle: copies of it, as in the
@@ -366,7 +369,7 @@ fn (&Client) @deinit():
 --| A pool that is sent to another thread, as by `spawn` or in a handler of `http_server.serve_parallel`, is a new and
 --| empty pool there with the same options: each thread has its own connections.
 type Pool:
-    -core ^PoolCore
+    -st ^PoolState
 
 --| How a `Pool` lends its connections.
 type PoolOptions:
@@ -377,91 +380,22 @@ type PoolOptions:
     wait         ?time.Duration = time.seconds(5)
     --| An idle connection that waited longer than this is closed instead of lent.
     idle_timeout time.Duration = time.minutes(5)
+    --| A connection older than this is closed instead of lent, so that the server can be changed under the pool.
+    max_lifetime ?time.Duration = none
     --| How each connection connects.
     client       Options = {}
 
---| What a pool holds now, for a health check.
-type PoolStats:
-    --| The connections that are lent or idle.
-    open int
-    idle int
+--| What a pool holds now, for a health check: `open` and `idle`.
+type PoolStats = pools.Stats
 
--type PoolCore:
-    target   Target
-    opts     PoolOptions
-    idle     []Idle = {}
-    -- The connections that are lent or idle.
-    open     int = 0
-    closed   bool = false
-    waiters  Waiters = {}
-    -- The fibers that were woken for a connection and did not take it yet. The others leave one for each.
-    promised int = 0
+-type PoolState:
+    target Target
+    opts   PoolOptions
+    core   ^pools.Core[^Wire]
 
--- The fibers that wait for a connection, in the order they came.
--type Waiters:
-    list []Waiter = {}
-    next int = 0
-
--type Waiter:
-    id   int
-    wake FutureResolver[void]
-
--- A pool that is sent has no waiters (`Pool.@send`).
-fn (&Waiters) @send(dst Thread) -> Waiters:
-    return Waiters{}
-
--- The connections that can be lent now: the idle ones and the room for new ones.
--fn free(core ^PoolCore) -> int:
-    -- The idle connections that waited too long are under the newer ones.
-    while core.idle.len() > 0 and time.monotonic() - core.idle[0].at > core.opts.idle_timeout:
-        core.idle[0].w.conn.close()
-        core.idle = core.idle[1..]
-        core.open -= 1
-    return core.idle.len() + core.opts.size - core.open
-
--- Wakes the fibers that wait, first come first, while there is a connection for each, or all when the pool closed.
--fn wake(core ^PoolCore):
-    while core.waiters.list.len() > 0 and (core.closed or free(core) > core.promised):
-        first := core.waiters.list[0]
-        core.waiters.list = core.waiters.list[1..]
-        core.promised += 1
-        first.wake.complete()
-
--- The place of a fiber in the queue of a pool. However `get` ends, also when the fiber is cancelled, the fiber leaves
--- the queue, and a connection that was left for it goes to the next one.
--type Turn:
-    with NoCopy
-    core    ^PoolCore
-    id      int
-    settled bool = false
-
-fn (&Turn) @deinit():
-    if self.settled:
-        return
-    core := self.core
-    list := core.waiters.list
-    for list |i, w|:
-        if w.id == self.id:
-            core.waiters.list = list[0..i] + list[i + 1..]
-            return
-    core.promised -= 1
-    wake(core)
-
--- A connection that a pool counts while it connects, and stops counting when that fails or is cancelled.
--type Slot:
-    with NoCopy
-    core ^PoolCore
-    kept bool = false
-
-fn (&Slot) @deinit():
-    if !self.kept:
-        self.core.open -= 1
-        wake(self.core)
-
--type Idle:
-    w  ^Wire
-    -- When it came back, by the monotonic clock.
-    at time.Duration
+-fn core_of(opts &PoolOptions) -> ^pools.Core[^Wire]:
+    return ^pools.Core[^Wire]{opts: {size: opts.size, wait: opts.wait, idle_timeout: opts.idle_timeout,
+        max_lifetime: opts.max_lifetime}}
 
 --| Returns a pool for the server of `url`, which is as for `connect`. It connects once at the start, so that a wrong
 --| address or password shows there, and keeps that connection.
@@ -472,7 +406,7 @@ fn pool(url str, opts PoolOptions) -> Error!Pool:
     check_options(&opts.client)!
     if opts.size < 1:
         return error.InvalidArgument
-    p := Pool{core: ^PoolCore{target: parse_target(url)!, opts: opts}}
+    p := Pool{st: ^PoolState{target: parse_target(url)!, opts: opts, core: core_of(&opts)}}
     _ = p.get()!
     return p
 
@@ -480,72 +414,30 @@ fn pool(url str, opts PoolOptions) -> Error!Pool:
 --| fibers that wait get one in the order they came, as soon as one comes back. A connection that broke while it was idle is opened again by the
 --| first command. A fiber that holds all connections and asks for one more waits for itself.
 fn (&Pool) get() -> Error!Client:
-    core := self.core
-    if core.closed:
-        return error.Closed
-    if core.waiters.list.len() == 0 and free(core) > core.promised:
-        return lend(core)
-    if !time._in_fiber():
-        return error.Exhausted
-    var end ?time.Duration = none
-    if core.opts.wait |wait|:
-        end = time.monotonic() + wait
-    turn := Turn{core: core, id: core.waiters.next}
-    core.waiters.next += 1
-    first := true
-    while:
-        r := FutureResolver.new(void)
-        me := Waiter{id: turn.id, wake: r}
-        if first:
-            core.waiters.list += me
-        else:
-            -- Woken, and the connection was gone: it waits at the front again.
-            core.waiters.list = []Waiter{me} + core.waiters.list
-        first = false
-        if end |e|:
-            time.await_timeout(r.future(), e - time.monotonic()) !else:
-                return error.Exhausted
-        else:
-            r.future().await()
-        if core.closed:
-            return error.Closed
-        core.promised -= 1
-        turn.settled = true
-        if free(core) > core.promised:
-            return lend(core)
-        turn.settled = false
-
--- The newest idle connection, which is the likeliest to be open, or a new one.
--fn lend(core ^PoolCore) -> Error!Client:
-    if core.idle.pop() |idle|:
-        return Client{w: idle.w, target: core.target, opts: core.opts.client, home: core}
-    slot := Slot{core: core}
-    core.open += 1
-    c := open_client(&core.target, &core.opts.client)!
+    st := self.st
+    if pools.get(st.core)! |w|:
+        return Client{w: w, target: st.target, opts: st.opts.client, home: st}
+    slot := pools.Slot[^Wire]{core: st.core}
+    c := open_client(&st.target, &st.opts.client)!
     slot.kept = true
-    c.home = core
+    c.home = st
     return c
 
 --| The connections that the pool holds now.
 fn (&Pool) stats() -> PoolStats:
-    return {open: self.core.open, idle: self.core.idle.len()}
+    return pools.stats(self.st.core)
 
 --| Closes the idle connections, and each lent one when it comes back. `get` is `error.Closed` after it, also for the
 --| fibers that wait.
 fn (&Pool) close():
-    core := self.core
-    core.closed = true
-    for core.idle |&idle|:
-        idle.w.conn.close()
-    core.open -= core.idle.len()
-    core.idle = {}
-    wake(core)
+    for pools.close(self.st.core) |w|:
+        w.drop_connection()
 
 --| A pool that is sent to another thread is a new, empty pool there with the same options. A connection cannot be used
 --| by two threads at once.
 fn (&Pool) @send(dst Thread) -> Pool:
-    fresh := ^PoolCore{target: self.core.target, opts: self.core.opts}
-    return Pool{core: dst.send(&fresh)}
+    fresh := ^PoolState{target: self.st.target, opts: self.st.opts, core: core_of(&self.st.opts)}
+    return Pool{st: dst.send(&fresh)}
 
 -fn parse_target(text str) -> Error!Target:
     u := url.parse(text) !else return error.InvalidUrl

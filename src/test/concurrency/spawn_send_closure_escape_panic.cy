@@ -1,4 +1,4 @@
--- A `@send` that keeps a copy of a closure outside of the value that it returns panics at `spawn` (N-298).
+-- A `@send` that keeps a copy of a closure outside of the value that it returns panics at `spawn` (N-301).
 global kept ?Func[fn() -> int] = none
 
 type W:

@@ -1,4 +1,4 @@
--- A `@send` that puts the original closure into the value that it returns panics at `spawn` (N-298).
+-- A `@send` that puts the original closure into the value that it returns panics at `spawn` (N-301).
 type W:
     f Func[fn() -> int]
 

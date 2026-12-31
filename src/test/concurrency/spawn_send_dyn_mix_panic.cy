@@ -1,4 +1,4 @@
--- A `@send` that puts the original trait object into the value that it returns panics at `spawn` (N-298).
+-- A `@send` that puts the original trait object into the value that it returns panics at `spawn` (N-301).
 type Shape trait:
     fn area() -> int
 

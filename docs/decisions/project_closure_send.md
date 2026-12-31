@@ -3,7 +3,7 @@
 작성일 2026-12-31. 기준 HEAD `29b13d2c` 위 작업 트리(`^Dyn` 전송 포함).
 
 상태: 구현됨(2026-12-31). 관련 결정 `project_box_send.md`(박스 전송, 전송 표), `project_dyn_send.md`(타입으로 찾는
-`@sendObject` hook), `project_send_verify.md`(N-298, 사용자 `@send`의 검사).
+`@sendObject` hook), `project_send_verify.md`(N-301, 사용자 `@send`의 검사).
 
 ## 배경
 
@@ -52,7 +52,7 @@
 6. hook을 늦게 닿게 한다(`project_dyn_send.md` 5번).
    - 클로저를 만드는 곳은 캡처 칸의 타입(박스 child 또는 `Func` 타입)에 `noteDynObj`를 부른다.
    - `@send`의 `.func` 몸이 부르는 `@send_func`가 닿아도 `@send_dyn`과 같이 모든 `dyn_obj` 타입의 hook을 닿게 한다.
-7. N-298 검사(`@send_verify`)에 `.func`를 더한다.
+7. N-301 검사(`@send_verify`)에 `.func`를 더한다.
    - 함수 객체를 `@send_mark`하고, 처음 보는 복사본이 클로저면 칸마다 mark한다.
    - 칸 객체가 처음 보는 복사본이면 그 hook(mode 1)으로 payload를 훑는다.
 8. `spawn`의 진입으로 클로저를 쓰는 것('A closure cannot be the entry of `spawn`...')은 그대로 둔다. 진입은 함수

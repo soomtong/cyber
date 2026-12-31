@@ -3,7 +3,7 @@
 작성일 2026-12-31. 기준 HEAD `4e73ecd5`.
 
 상태: 구현됨(2026-12-31). 관련 결정 `project_box_send.md`(박스 전송, 8번에서 `^Dyn`을 범위에서 뺐다),
-`project_send_verify.md`(N-298, 사용자 `@send`의 검사), `project_lazy_hook_bodies.md`(타입으로 찾는 hook).
+`project_send_verify.md`(N-301, 사용자 `@send`의 검사), `project_lazy_hook_bodies.md`(타입으로 찾는 hook).
 
 ## 배경
 
@@ -19,7 +19,7 @@
 - 만드는 곳은 `^S` → `^Dyn[T]` 변환 하나다(`sema_lit.zig`의 `.ref_trait`). 이때 `getDeinitObjFunc(S)`로 해제 hook을
   만들고 닿게 한다. 런타임은 `@getDeinitObject(obj)`가 type id로 hook을 찾아 부른다(`@destructBox`).
 - core.cy에서 런타임 type id를 컴파일 타임 타입으로 바꿀 길이 없고, trait의 구현 타입을 모두 늘어놓는 meta도 없다.
-- N-298의 검사(`@send_verify`)는 `^Dyn` 필드를 모른다. 첫 워드(vtable 번호)를 객체 포인터로 읽어, 번호가 0이면 원본
+- N-301의 검사(`@send_verify`)는 `^Dyn` 필드를 모른다. 첫 워드(vtable 번호)를 객체 포인터로 읽어, 번호가 0이면 원본
   객체의 공유를 놓친다.
 
 ## 결정
@@ -34,9 +34,9 @@
 2. 보내는 쪽 `@send`의 `.ref_trait`: `{vtable 그대로, impl: hook(0, dst, impl)}`. 전송 표의 키가 (객체, `type.id(S)`)라
    `^S`와 `^Dyn[T]`가 같은 객체를 가리키면 복사본도 하나다.
 3. 검사 시점: `@sendable(^Dyn[T])`는 통과시키고, `@send_visit`에 `SendUser`를 더한다. 숨은 S에 사용자 `@send`가 있을 수
-   있어서다. 그래서 `^Dyn`을 보내는 `spawn`은 N-298 검사를 돈다. 보낼 수 없는 S는 런타임 panic이다(1번). 컴파일 타임에
+   있어서다. 그래서 `^Dyn`을 보내는 `spawn`은 N-301 검사를 돈다. 보낼 수 없는 S는 런타임 panic이다(1번). 컴파일 타임에
    막는 것은 전체 프로그램 분석이나 trait 제약 문법이 있어야 해 이번에는 하지 않는다.
-4. 검사(`@send_verify`)에 `.ref_trait`을 더한다: `impl`을 `@send_mark`하고, 처음이면 hook(1)로 payload를 훑는다. N-298의
+4. 검사(`@send_verify`)에 `.ref_trait`을 더한다: `impl`을 `@send_mark`하고, 처음이면 hook(1)로 payload를 훑는다. N-301의
    구멍(4번째 사실)도 이것으로 닫는다.
 5. 컴파일 비용: hook을 변환마다 닿게 하면 `^Dyn`을 쓰는 모든 프로그램이 S마다 `@send_box[S]`와 그 아래 `@send`를 만든다.
    그래서 늦게 닿게 한다.
@@ -63,5 +63,5 @@
 
 - `^Dyn[T]` 인자와 결과, `Array[^Dyn[T]]`, 같은 객체를 `^S`와 `^Dyn[T]`로 함께 보내면 한 객체.
 - 서로 다른 S 둘, S에 사용자 `@send`가 있는 경우, S가 보낼 수 없을 때 panic.
-- 사용자 `@send`가 `^Dyn` 원본을 값에 넣으면 섞임 panic(N-298 구멍).
+- 사용자 `@send`가 `^Dyn` 원본을 값에 넣으면 섞임 panic(N-301 구멍).
 - 받은 쪽에서 메서드 호출, 해제, 누수 없음. Debug · ReleaseSafe.

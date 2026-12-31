@@ -1,5 +1,5 @@
 -- A `@send` of an argument that keeps a copy outside of the value that it returns panics at `spawn`: the copy belongs
--- to the new thread, so this thread cannot keep it (N-298).
+-- to the new thread, so this thread cannot keep it (N-301).
 type Node:
     v int
 

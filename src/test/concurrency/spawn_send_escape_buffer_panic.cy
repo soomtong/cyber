@@ -1,5 +1,5 @@
 -- A list has no reference count: a copy kept in a global is found by the number of buffers that the transfer made
--- (N-298).
+-- (N-301).
 global kept Array[int] = {}
 
 type W:

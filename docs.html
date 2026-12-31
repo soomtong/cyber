@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1170-4e58b07</span>
+    <span class="version">v0.5.18-dev 1171-e5aca84</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -2471,8 +2471,12 @@ borrows (<code>v := &amp;inner(&amp;ys[k + 1][0]).*</code>). A branch of an <cod
 element of an inner list at a computed index cannot be kept in a local, since the index of the branch that did not run
 is not known (a computed index of the outermost list, <code>&amp;zs[k + 1].ns[0]</code>, is fine):
 <code>v := if (c) &amp;ys[k + 1][0] else &amp;ys[0][0]</code> is the error '<code>&amp;ys[k + 1][0]</code> borrows into the elements of a list at a
-computed index in a branch, so the borrow cannot be checked while a local keeps it. ...'. Writing another element of
-the copy panics too, just as writing another element through the same name is a compile error. A <code>&amp;&amp;</code> call panics even when
+computed index in a branch, so the borrow cannot be checked while a local keeps it. ...'. An element of a list that
+a branch borrows (<code>v := &amp;(if (c) &amp;ys[0] else &amp;zs)[0].ns[0]</code>) holds the lists of both branches. A list that a branch
+does not borrow itself (a local borrow <code>r</code>, a call, the option of <code>?else</code>) or one further inside the branch value
+(<code>(if (c) w1 else w2).rows[0]</code>) cannot be found again, and keeping its element is the error '... borrows into the
+elements of a list that a branch expression gives, ...': keep the value of the branch expression in a local first.
+Writing another element of the copy panics too, just as writing another element through the same name is a compile error. A <code>&amp;&amp;</code> call panics even when
 the method changes nothing that is managed. Resizing (a shared buffer is copied first, so <code>ys.clear()</code>, <code>ys.remove(0)</code>
 and <code>ys &lt;&lt; v</code> leave the elements of <code>xs</code> alone) and replacing the whole variable (<code>xs = {...}</code>) free no element and
 pass. Reordering (<code>sort</code>, <code>sort_by_key</code>, <code>reverse</code>) passes when a borrow holds all the elements that it moves, or none

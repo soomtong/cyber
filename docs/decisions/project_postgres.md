@@ -87,6 +87,11 @@
   - `f`가 스스로 `COMMIT` · `ROLLBACK`하면 `25000`이다. 수동 `BEGIN` 안의 `transaction`은 savepoint다. `statement_timeout`은
     1 ms 미만이면 1 ms, 0이면 끔, 범위 밖은 `error.InvalidArgument`다. `pool.last_error()`는 실패만 남긴다. 소켓 연결 실패도
     `why`에 채운다. `cancel(key, timeout)`을 더했다.
+- 두 번째 리뷰로 고친 것: `release`가 `ROLLBACK`에서 취소되면 `open`이 샜다. `Lease.done`을 ROLLBACK 뒤에 세운다. `close`와
+  만료 경로도 소켓 쓰기 전에 센다. 줄 맨 앞이 새 연결을 여는 동안에는 줄에서 빠져, 뒤 호출이 돌아온 연결을 가져간다. 반납이
+  연결의 `last`를 가져가 지워서 옛 오류가 다시 적히지 않는다.
+- 남긴 것: 경합 때 차례마다 최대 2 ms를 쉰다(2 fibers · max 1에서 문장당 약 1.8 ms). 반납이 대기자를 깨우려면 fiber를 깨우는
+  수단이 필요해, 그것이 생길 때 바꾼다. 문서에 적었다.
 
 ## 다음 후보
 

@@ -1077,6 +1077,10 @@ fn (&Opening) @deinit():
     id int = -1
 
 fn (&Waiting) @deinit():
+    self.leave()
+
+-- Leaves the line, if this call is in it.
+-fn (&Waiting) leave():
     if self.id < 0:
         return
     var rest []int = {}
@@ -1190,11 +1194,14 @@ fn (&Pool) open() -> int:
 --| Closes the free connections and makes later calls `error.Closed`. A connection in use is closed when it comes
 --| back.
 fn (&Pool) close():
-    self.st.closed = true
-    for self.st.idle |e|:
+    st := self.st
+    st.closed = true
+    -- The list and the count change before the sockets are written to, which a cancelled fiber may not finish.
+    idle := st.idle
+    st.idle = {}
+    st.open -= idle.len()
+    for idle |e|:
         e.conn.*.close()
-    self.st.open -= self.st.idle.len()
-    self.st.idle = {}
 
 #[runs_script]
 -fn (&Pool) acquire() -> Error!Lease:
@@ -1208,13 +1215,15 @@ fn (&Pool) close():
         if st.waiters.len() == 0 or (wait.id >= 0 and st.waiters[0] == wait.id):
             if st.idle.pop() |e|:
                 if self.expired(&e, now):
-                    e.conn.*.close()
                     st.open -= 1
+                    e.conn.*.close()
                     continue
                 return Lease{st: st, conn: e.conn, created: e.created}
             if st.open < st.opts.max:
                 st.open += 1
                 opening := Opening{st: st}
+                -- The calls behind may take a connection that comes back while this one opens.
+                wait.leave()
                 var why ServerError = {}
                 c := connect(st.cfg, &&why) !else |err|:
                     st.last = why
@@ -1244,15 +1253,18 @@ fn (&Pool) close():
 -fn (&Pool) release(lease &&Lease):
     st := self.st
     c := lease.conn
-    lease.done = true
-    -- Only a failure is kept, so that `last_error()` tells the last error even after calls that went well.
+    -- Only a failure is kept, so that `last_error()` tells the last error even after calls that went well. It is
+    -- taken once, so that a later call on this connection does not bring it back.
     if c.last |err|:
         st.last = err
+        c.last = none
     if !c.broken and c.status != 'I':
-        -- A failed rollback leaves the status as it was, so the connection is closed below.
+        -- A failed rollback leaves the status as it was, so the connection is closed below. Until the lease is done,
+        -- a fiber that is cancelled in the rollback still counts the connection as closed.
         _ = c.*.exec('ROLLBACK') !else -1
+    lease.done = true
     if c.broken or st.closed or c.status != 'I' or c.busy or c.tx.abandoned:
-        c.*.close()
         st.open -= 1
+        c.*.close()
         return
     st.idle.append(PoolIdle{conn: c, created: lease.created, used: time.monotonic()})

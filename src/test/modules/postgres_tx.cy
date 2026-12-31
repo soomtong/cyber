@@ -322,6 +322,32 @@ fn pool_cancel(port int) -> !void:
 
 session({Step{sql: '', reply: {}}, Step{sql: 'SELECT 1', reply: done('SELECT 1', 'I')}}, pool_cancel)!
 
+-- A fiber that is cancelled while the pool rolls back the connection it gave back: the pool still counts it as closed.
+fn begins(p pg.Pool) -> !void:
+    _ = p.with(fn(db &&pg.Conn) -> !int:
+        return db.exec('BEGIN'))!
+
+fn release_cancel(port int) -> !void:
+    p := pg.pool(cfg(port), {max: 1, wait_timeout: time.millis(500)})!
+    scope |s|:
+        s.cancel_after(time.millis(50))
+        s.start(begins, {p})
+    t.eq(0, p.open())
+    t.eq(1, p.exec('SELECT 1')!)
+
+fn mute_rollback_server(l &net.Listener) -> !void:
+    r := Reader{conn: ^l.accept()!}
+    _ = login(&&r)!
+    t.eq('BEGIN', r.query()!)
+    r.conn.write(done('BEGIN', 'T'))!
+    t.eq('ROLLBACK', r.query()!)
+    r2 := Reader{conn: ^l.accept()!}
+    _ = login(&&r2)!
+    t.eq('SELECT 1', r2.query()!)
+    r2.conn.write(done('SELECT 1', 'I'))!
+
+with_listener(mute_rollback_server, release_cancel)!
+
 -- One fiber that runs statements one after another does not starve another one that waits for the connection: the
 -- greedy one keeps at it for 400 ms, and the patient one may wait only 200 ms.
 fn greedy(p pg.Pool) -> !void:

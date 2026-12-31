@@ -36,6 +36,13 @@
   (1000000)까지만 한다. 사용자 · DB · 앱 이름 · 비밀번호 · 문장에 0 바이트가 있으면 보내기 전에 `error.InvalidArgument`다.
   `connect_timeout`은 읽기마다가 아니라 로그인 전체의 기한이다. 서버 메시지의 본문 길이를 읽기 전에 확인한다.
 
+- Fable 리뷰(2026-12-31): SCRAM을 시작한 뒤의 평문 · MD5 요청은 `error.Auth`다. 행의 열 수가 RowDescription과 다르면
+  `error.Protocol`이다. 같은 이름의 열이 둘이면 그 필드에서 `error.Type`이다(JOIN의 `id`). 로그인 뒤의 ParameterStatus로
+  `parameter()`를 갱신한다. `COPY ... FROM STDIN`은 CopyFail을 보내 서버 오류로 끝내고 연결을 살린다. `COPY ... TO STDOUT`의
+  데이터는 버린다. 인자는 u16 한도 65535개까지다. URL의 host를 percent 디코드하고(`%2Ftmp`), 빈 `host=` · `port=`는 기본값,
+  여러 host(`h1,h2`)와 범위 밖 port는 `error.InvalidUrl`이다. `PGUSER` · `USER` 대체는 `connect`로 옮겼다.
+  scope를 벗어난 `Conn`은 Terminate를 보내지 않는다. 취소된 fiber의 소멸자에서 소켓에 쓰면 기다릴 수 있어서다.
+
 ## 확인
 
 - behavior 시험 `src/test/modules/postgres.cy`: loopback의 가짜 서버(같은 스레드의 fiber)가 클라이언트가 보낸 메시지를

@@ -25,6 +25,11 @@ t.eq('bob', sock.user)
 t.eq(error.InvalidUrl, pg.parse_url('mysql://a@b/c').unwrap_error())
 t.eq(error.InvalidUrl, pg.parse_url('postgres://a@b/c?sslmode=require').unwrap_error())
 t.eq(error.InvalidUrl, pg.parse_url('postgres://a@b/c?nosuch=1').unwrap_error())
+t.eq(error.InvalidUrl, pg.parse_url('postgres://a@b/c?port=-1').unwrap_error())
+t.eq(error.InvalidUrl, pg.parse_url('postgres://a@h1,h2/c').unwrap_error())
+t.eq('/tmp', pg.parse_url('postgres://%2Ftmp/c')!.host)
+t.eq(5432, pg.parse_url('postgres://h/c?host=&port=')!.port)
+t.eq('h', pg.parse_url('postgres://h/c?host=')!.host)
 
 -- A message of the server.
 fn msg(kind byte, body [&const]byte) -> []byte:
@@ -185,7 +190,29 @@ fn server_basic(l &net.Listener) -> !void:
         _ = r.next()!
     r.conn.write(msg('1', {}) + msg('2', {}) + row_desc({'n'}) + data_row({none}) + complete('SELECT 1') + ready())!
 
-    t.eq(r.next()!.kind, 'X')
+    -- A parameter that changes in a statement, a COPY that the client refuses, a row with too few values.
+    _ = r.next()!
+    r.conn.write(msg('S', cstr('TimeZone') + cstr('UTC')) + msg('G', []byte{0, 0, 0}) )!
+    f := r.next()!
+    t.eq(f.kind, 'f')
+    r.conn.write(err_resp('57014', 'COPY from stdin failed') + ready())!
+
+    for 0..5:
+        _ = r.next()!
+    r.conn.write(msg('1', {}) + msg('2', {}) + row_desc({'a', 'a'}) + data_row({'1', '2'}) + complete('SELECT 1') + ready())!
+
+    for 0..5:
+        _ = r.next()!
+    r.conn.write(msg('1', {}) + msg('2', {}) + row_desc({'a', 'b'}) + data_row({'1'}) + complete('SELECT 1') + ready())!
+
+    -- The client gave the connection up on the bad row, so `close` sends nothing more.
+    _ = r.next() !else |err|:
+        t.eq(error.ConnectionReset, err)
+        return
+    panic('Expected the connection to end.')
+
+type A:
+    a int
 
 type User:
     id    int
@@ -219,6 +246,11 @@ fn client_basic(port int) -> !void:
     t.eq(error.Type, db.query(int, 'SELECT n', {}).unwrap_error())
     t.eq('Column `n` is `x`, not an `int`.', db.last_error().?.message)
     t.eq(error.Type, db.query(str, 'SELECT n', {}).unwrap_error())
+
+    t.eq(error.Server, db.exec('COPY x FROM STDIN').unwrap_error())
+    t.eq('UTC', db.parameter('TimeZone').?)
+    t.eq(error.Type, db.query(A, 'SELECT 1 AS a, 2 AS a', {}).unwrap_error())
+    t.eq(error.Protocol, db.query(A, 'SELECT a, b', {}).unwrap_error())
     db.close()
 
 fn session(server fn(&net.Listener) -> !void, client fn(int) -> !void) -> !void:
@@ -356,6 +388,18 @@ fn refused(port int) -> !void:
     t.eq('3D000', why.code)
 
 session(refuse, refused)!
+
+fn scram_then_clear(l &net.Listener) -> !void:
+    r := Reader{conn: ^l.accept()!}
+    _ = r.startup()!
+    r.conn.write(auth(10, cstr('SCRAM-SHA-256') + []byte{0}))!
+    _ = r.next()!
+    r.conn.write(auth(3, {}))!
+
+fn no_clear(port int) -> !void:
+    t.eq(error.Auth, pg.connect(pg.Config{port: port, host: '127.0.0.1', user: 'ann', password: 'pw'}).unwrap_error())
+
+session(scram_then_clear, no_clear)!
 
 fn ask_password(l &net.Listener) -> !void:
     r := Reader{conn: ^l.accept()!}

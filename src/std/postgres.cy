@@ -15,7 +15,7 @@ use url
 --| use pg 'postgres'
 --|
 --| db := pg.connect('postgres://app@localhost/shop')!
---| db.exec('INSERT INTO users(name, age) VALUES ($1, $2)', {.str('ann'), .int(31)})!
+--| _ = db.exec('INSERT INTO users(name, age) VALUES ($1, $2)', {.str('ann'), .int(31)})!
 --|
 --| type User:
 --|     id   int
@@ -82,6 +82,7 @@ type Config:
     --| A name or an address. A path that starts with `/` is the directory of a Unix socket, as with libpq.
     host     str = 'localhost'
     port     int = Port
+    --| `''` takes `PGUSER`, or else `USER`, as libpq does.
     user     str = ''
     password ?str = none
     database ?str = none
@@ -113,7 +114,8 @@ fn (&Row) get(name str) -> ?str:
             return self.values[i]
     panic('The row has no column `%{name}`.')
 
---| A connection. It is closed by `close` or when it goes out of scope. One connection runs one statement at a time.
+--| A connection. `close` tells the server and closes it; one that goes out of scope only closes its socket, which
+--| the server takes as a lost client. One connection runs one statement at a time.
 type Conn:
     with NoCopy
     -sock    net.Conn
@@ -131,15 +133,19 @@ type Conn:
 
 --| Reads a URL such as `postgres://user:password@host:5432/database?application_name=x` into a `Config`. The user,
 --| the password and the database may be percent-encoded. `host=/tmp` in the query is the directory of a Unix socket.
---| `sslmode=disable` and `sslmode=prefer` are accepted; other modes are `error.InvalidUrl`, since there is no TLS yet.
+--| `sslmode=disable`, `allow` and `prefer` are accepted; other modes are `error.InvalidUrl`, since there is no TLS yet.
+--| A list of hosts (`h1,h2`) is `error.InvalidUrl` too.
 fn parse_url(text str) -> Error!Config:
     u := url.parse(text) !else return error.InvalidUrl
     if u.scheme != 'postgres' and u.scheme != 'postgresql':
         return error.InvalidUrl
     var cfg Config = {}
     if u.host |h|:
+        if h.index(',') != none:
+            -- More hosts to try in turn, as libpq takes them, are not supported.
+            return error.InvalidUrl
         if h != '':
-            cfg.host = h
+            cfg.host = url.decode_component(h) !else return error.InvalidUrl
     if u.port |p|:
         cfg.port = p
     if u.user |name|:
@@ -153,9 +159,11 @@ fn parse_url(text str) -> Error!Config:
         for q.params |e|:
             switch e.name:
                 case 'host':
-                    cfg.host = e.value
+                    if e.value != '':
+                        cfg.host = e.value
                 case 'port':
-                    cfg.port = int.parse(e.value) !else return error.InvalidUrl
+                    if e.value != '':
+                        cfg.port = int.parse(e.value) !else return error.InvalidUrl
                 case 'user':
                     cfg.user = e.value
                 case 'password':
@@ -173,8 +181,8 @@ fn parse_url(text str) -> Error!Config:
                         return error.InvalidUrl
                 else:
                     return error.InvalidUrl
-    if cfg.user == '':
-        cfg.user = os.get_env('PGUSER') ?else os.get_env('USER') ?else ''
+    if cfg.port < 1 or cfg.port > 65535:
+        return error.InvalidUrl
     return cfg
 
 --| Connects to the URL of `parse_url` and logs in.
@@ -195,7 +203,10 @@ fn connect(cfg Config) -> Error!Conn:
 --| Connects with `cfg`. When the login fails, `why` tells why: the error of the server, such as `28P01` for a wrong
 --| password or `3D000` for a database that does not exist, or a message of the client.
 fn connect(cfg Config, why &&ServerError) -> Error!Conn:
-    if has_nul(cfg.user) or has_nul(cfg.database ?else '') or has_nul(cfg.application_name ?else '') or
+    var user str = cfg.user
+    if user == '':
+        user = os.get_env('PGUSER') ?else os.get_env('USER') ?else ''
+    if has_nul(user) or has_nul(cfg.database ?else '') or has_nul(cfg.application_name ?else '') or
         has_nul(cfg.password ?else ''):
         why.* = ServerError{message: 'The user, the database, the application name or the password holds a 0 byte.'}
         return error.InvalidArgument
@@ -204,7 +215,9 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
     c := Conn{sock: move sock, buf: []byte(16 * 1024, 0), params: {}}
     if cfg.connect_timeout |t|:
         c.deadline = time.monotonic() + t
-    c.startup(&cfg) !else |err|:
+    var login Config = cfg
+    login.user = user
+    c.startup(&login) !else |err|:
         why.* = c.last ?else ServerError{message: 'The connection failed: %{err}.'}
         return err
     c.deadline = none
@@ -218,7 +231,7 @@ fn (&&Conn) close():
     self.broken = true
     self.sock.close()
 
---| The error of the last call that failed with `error.Server`, `error.Auth` or `error.Type`.
+--| The error of the last call that failed with `error.Server`, `error.Type`, `error.Protocol` or `error.InvalidArgument`.
 fn (&Conn) last_error() -> ?ServerError:
     return self.last
 
@@ -258,10 +271,10 @@ fn (&&Conn) exec(sql str) -> Error!int:
                     return self.protocol_error(kind)
                 self.status = body[0]
                 break
-            case 'T', 'D', 'I', 'N', 'S', 'A':
+            case 'T', 'D', 'I':
                 pass
             else:
-                return self.protocol_error(kind)
+                self.other_message(kind, body)!
     if failed:
         return error.Server
     return count
@@ -337,9 +350,9 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
     out.append(0)
     out.append(0)
     binary.append(&&out, i16(0), .big)
-    if args.len() > 0x7fff:
-        panic('A statement takes at most 32767 arguments, found %{args.len()}.')
-    binary.append(&&out, i16(args.len()), .big)
+    if args.len() > 0xffff:
+        panic('A statement takes at most 65535 arguments, found %{args.len()}.')
+    binary.append(&&out, r16(args.len()), .big)
     for args |a|:
         if param_text(a) |text|:
             binary.append(&&out, i32(text.len()), .big)
@@ -380,6 +393,8 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
             case 'D':
                 r := binary.Reader(body)
                 n := int(r.read(i16, .big) !else return self.protocol_error(kind))
+                if n != res.names.len():
+                    return self.protocol_error(kind)
                 var vals []?str = {}
                 for 0..n:
                     len := int(r.read(i32, .big) !else return self.protocol_error(kind))
@@ -398,13 +413,33 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
                     return self.protocol_error(kind)
                 self.status = body[0]
                 break
-            case '1', '2', 'n', 'I', 's', 'N', 'S', 'A':
+            case '1', '2', 'n', 'I', 's':
                 pass
             else:
-                return self.protocol_error(kind)
+                self.other_message(kind, body)!
     if failed:
         return error.Server
     return res
+
+-- A message that can come in any statement: a parameter that changed, a notice, a notification, or the messages of a
+-- `COPY`, which is not supported. A `COPY ... FROM STDIN` is ended with CopyFail, so the server reports an error and
+-- the connection goes on; the data of a `COPY ... TO STDOUT` is dropped.
+-fn (&&Conn) other_message(kind byte, body []byte) -> Error!void:
+    switch kind:
+        case 'S':
+            name := cstr(body, 0)
+            if name.len() < body.len():
+                self.params[name] = cstr(body, name.len() + 1)
+        case 'N', 'A', 'H', 'W', 'd', 'c':
+            pass
+        case 'G':
+            var msg []byte = {}
+            at := begin_msg(&&msg, 'f')
+            add_cstr(&&msg, 'COPY is not supported by the Cyber postgres module.')
+            end_msg(&&msg, at)
+            self.send(msg)!
+        else:
+            return self.protocol_error(kind)
 
 -- The startup message and the login.
 -fn (&&Conn) startup(cfg &Config) -> Error!void:
@@ -443,11 +478,15 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
                             return self.auth_error('The server ended the SCRAM login without proving that it knows the password.')
                         auth_ok = true
                     case 3:
+                        if scram != none:
+                            return self.auth_error('The server asked for a clear password in the middle of a SCRAM login.')
                         pw := cfg.password ?else return self.auth_error('The server asks for a password, and none was given.')
                         self.send_password(pw.to_bytes())!
                     case 5:
                         if body.len() < 8:
                             return self.protocol_error(kind)
+                        if scram != none:
+                            return self.auth_error('The server asked for an MD5 password in the middle of a SCRAM login.')
                         pw := cfg.password ?else return self.auth_error('The server asks for a password, and none was given.')
                         inner := hash.digest(.md5, pw + cfg.user).hex()
                         var salted []byte = inner.to_bytes()
@@ -609,8 +648,9 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
                     var at int = -1
                     for 0..res.names.len() |j|:
                         if res.names[j] == #{field.name}:
+                            if at >= 0:
+                                return self.type_error('The result has two columns `' + #{field.name} + '` for the field of `%{type.name(T)}`. Name them apart with `AS`.')
                             at = j
-                            break
                     if at < 0:
                         return self.type_error('The result has no column `' + #{field.name} + '` for the field of `%{type.name(T)}`.')
                     cols.append(at)

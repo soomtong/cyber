@@ -10853,7 +10853,7 @@ The `postgres` module is a PostgreSQL client that speaks the wire protocol itsel
 use pg 'postgres'
 
 db := pg.connect('postgres://app:secret@localhost/shop')!
-db.exec('INSERT INTO users(name, age) VALUES ($1, $2)', {.str('ann'), .int(31)})!
+_ = db.exec('INSERT INTO users(name, age) VALUES ($1, $2)', {.str('ann'), .int(31)})!
 
 type User:
     id   int
@@ -10867,7 +10867,7 @@ n := db.query_one(int, 'SELECT count(*) FROM users')!
 The arguments are `pg.Param` values (`.null`, `.bool`, `.int`, `.float`, `.str`, `.bytes`) for `$1`, `$2`, ... They go to the server apart from the statement (the extended protocol), so a value never changes the SQL. A `.str` goes as text that the server converts to the type of its column, so a date, a `numeric` or a `uuid` can be given as text.
 
 `query(T, sql, args)` reads every row into a `T`:
-- a struct: each field takes the column of its name. A missing column is `error.Type`, and other columns are left out.
+- a struct: each field takes the column of its name. A missing column is `error.Type`, and so are two columns of the name of a field (name them apart with `AS` in a join). Other columns are left out.
 - a type of one column: `int`, `float`, `bool`, `str` or `[]byte` (`bytea`), or an option of one.
 - `pg.Row`, with the names of the columns and the text of each value, `row.get('name')`.
 
@@ -10883,6 +10883,8 @@ db := pg.connect(url, &&why) !else |err|:
     return err
 ```
 It logs in with SCRAM-SHA-256, MD5 or a clear password, as the server asks. A SCRAM server must prove that it knows the password too: one that ends the login without its signature is `error.Auth`, and so is one that asks for more than `pg.MaxScramRounds` (1000000) rounds. `connect_timeout` bounds the whole login, not each read. A 0 byte in the user, the database, the password or a statement is `error.InvalidArgument`, since the protocol ends those strings at a 0 byte. A host that starts with `/` is the directory of a Unix socket (`postgres:///shop?host=/tmp`). There is no TLS yet: `sslmode=require` and stronger are `error.InvalidUrl`. Connect over a Unix socket or a network that you trust. One connection runs one statement at a time; a fiber that waits for the server lets the other fibers of its thread run.
+
+`exec` gives a count, so a statement that only changes data is written `_ = db.exec(...)!`. A `Config` with an empty `user` takes `PGUSER`, or else `USER`, as libpq does. `db.close()` tells the server that the client leaves; a connection that only goes out of scope closes its socket, which the server logs as a lost client. `COPY` is not supported: `COPY ... FROM STDIN` is `error.Server` and the connection goes on. A statement takes at most 65535 arguments, and more panics. `db.parameter(name)` follows the parameters that the server reports as they change, such as `application_name` after a `SET`.
 
 ### Number arrays.
 The `numeric` module has arrays of numbers in one or two dimensions, for statistics and other work on many numbers (Python's `numpy`, Rust's `ndarray`). Where `math` works on one number, `numeric` works on many at once. An operation on a whole array runs in native code, many times faster than a loop over a `[]float`:

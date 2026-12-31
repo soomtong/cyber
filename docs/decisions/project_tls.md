@@ -85,6 +85,27 @@ Supabase 등)는 TLS가 사실상 필수다. `net.Conn`의 읽기는 Cyber 쪽 �
     `TlsSessionClosed`.
   - 레코드가 하나 이상 다 왔을 때만 핸드셰이크를 다시 해 본다(시도마다 키를 새로 만들므로). 머리가 TLS가 아니면 바로 해 본다.
   - `prefer` 재접속은 남은 `connect_timeout`만 쓰고, 실패하면 TLS 실패 원인도 `why`에 남긴다.
+- 커밋 보안 리뷰(e8a3dcbe)로 더 고친 것. 앞의 다섯은 원본의 결함이다.
+  - Certificate 메시지를 여러 번, 빈 목록으로도 받았다. 빈 목록이면 `.none`에서 서버 공개키가 초기화되지 않은 채 쓰였다.
+    이제 메시지는 하나, 인증서는 하나 이상이다. Windows가 아니면 그 메시지 끝에 신뢰 루트에 닿지 않은 체인은 바로 실패한다.
+  - `legacy_session_id_echo_len + 2 + 1`이 u8에서 넘쳐 panic이었다. 넓혀서 더하고 32바이트를 넘으면 거절한다.
+  - 핸드셰이크 뒤 handshake 레코드의 머리 4바이트를 확인하지 않고 읽었다. TLS 1.2에서 KeyUpdate가 오면 TLS 1.3 공용체
+    필드를 건드려 panic이었다.
+  - RSA-PSS가 패딩 0 중 마지막 바이트만 봤다. 이제 0x01 앞을 모두 본다.
+  - 임계 확장을 무시했다. 읽지 않는 임계 확장(nameConstraints 포함)은 `CertificateCriticalExtensionUnsupported`이고, 그런
+    루트는 묶음에서 빠진다(시스템 루트 전체를 실패시키지 않게). leaf의 extKeyUsage는 serverAuth나 anyExtendedKeyUsage를
+    포함해야 한다.
+  - 묶음의 루트도 CA여야 한다. 시스템 저장소에 CA 아닌 인증서가 있을 수 있어서다. 버전 1 루트와, 서버 인증서를 그대로
+    루트로 준 경우(PostgreSQL에서 흔한 자체 서명 서버 인증서 고정)는 예외다.
+  - 시스템 루트로 example.com, www.google.com, github.com이 그대로 붙는 것을 확인했다.
+  - 이 수정의 Fable 리뷰: 임계 확장 거부를 `parse` 안에 두어 `.none`도 실패했다(회귀). `parse`는 표시만 하고 거부는
+    검증하는 쪽(클라이언트, 묶음)에서 한다. 임계 아닌 nameConstraints도 적용하지 않으므로 그런 발급자와 루트는 받지
+    않는다. 빈 extKeyUsage · keyUsage는 아무것도 허용하지 않고, 길이가 1이 아닌 critical BOOLEAN은 critical이다. 신뢰가
+    선 뒤의 두 번째 Certificate 메시지도 거절한다. 실제 호스트 75개 중 이 변경으로 실패한 곳은 없었고, macOS 시스템 루트
+    158개 중 빠지는 것도 없었다.
+  - 남긴 것(원본 그대로): 루트의 pathLen과 중간 CA의 extKeyUsage는 보지 않는다. leaf의 keyUsage digitalSignature 비트를
+    보지 않는다. 체인 가운데 무관한 인증서가 끼면 실패한다(OpenSSL은 통과). TLS 1.2에서 16 KiB를 넘는 인증서 체인은
+    레코드를 이어 붙이지 않아 실패한다.
 - 남긴 것: `cancel`은 평문이다(취소 키가 보인다). Zig의 KeyUpdate 처리(받으면 자기 것을 보내지 않음)와, 번들 조회가 주체
   이름만 보고 basicConstraints를 보지 않는 것은 원본 그대로다.
 

@@ -183,6 +183,7 @@ pub const InitError = error{
     UnsupportedCertificateVersion,
     CertificateTimeInvalid,
     CertificateHasUnrecognizedObjectId,
+    CertificateCriticalExtensionUnsupported,
     CertificateHasInvalidBitString,
     MessageTooLong,
     NegativeIntoUnsigned,
@@ -465,7 +466,9 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                             return error.TlsUnexpectedMessage;
                         }
                         const legacy_session_id_echo_len = hsd.decode(u8);
-                        try hsd.ensure(legacy_session_id_echo_len + 2 + 1);
+                        // Cyber: widen before adding; a u8 sum would overflow. A session id has at most 32 bytes.
+                        if (legacy_session_id_echo_len > 32) return error.TlsIllegalParameter;
+                        try hsd.ensure(@as(usize, legacy_session_id_echo_len) + 2 + 1);
                         const legacy_session_id_echo = hsd.slice(legacy_session_id_echo_len);
                         const cipher_suite_tag = hsd.decode(tls.CipherSuite);
                         hsd.skip(1); // legacy_compression_method
@@ -608,9 +611,13 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                         if (cipher_state == .application) return error.TlsUnexpectedMessage;
                         switch (handshake_state) {
                             .certificate => {},
-                            .trust_chain_established => break :cert,
+                            // Cyber: a second Certificate message is refused here too.
+                            .trust_chain_established => return error.TlsUnexpectedMessage,
                             else => return error.TlsUnexpectedMessage,
                         }
+                        // Cyber: a server sends one Certificate message. A second would go on from a certificate of
+                        // the first, whose buffer may be reused.
+                        if (cert_buf_index > 0) return error.TlsUnexpectedMessage;
                         switch (handshake_cipher) {
                             inline else => |*p| p.transcript_hash.update(wrapped_handshake),
                         }
@@ -625,6 +632,8 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                             else => unreachable,
                         }
                         const certs_size = hsd.decode(u24);
+                        // Cyber: without a certificate there is no key for the signature of the server.
+                        if (certs_size == 0) return error.TlsCertificateNotVerified;
                         const certs = try hsd.sub(certs_size);
 
                         var certs_decoder = certs;
@@ -651,6 +660,12 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                                     .no_verification => {},
                                     .explicit => try subject.verifyHostName(host),
                                 }
+                                // Cyber: a leaf with extKeyUsage must allow serverAuth (RFC 5280 4.2.1.12), and have no
+                                // critical extension that is not read.
+                                if (options.ca != .no_verification) {
+                                    if (subject.server_auth == false) return error.TlsCertificateNotVerified;
+                                    if (subject.unsupported_critical) return error.CertificateCriticalExtensionUnsupported;
+                                }
 
                                 // Keep track of the public key for the
                                 // certificate_verify message later.
@@ -659,6 +674,8 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                                 // Cyber: an issuer that the server sends must be a CA that may sign certificates, with
                                 // no more CAs below it than its pathLenConstraint allows (RFC 5280 6.1.4).
                                 if (!subject.is_ca or subject.key_cert_sign == false) return error.TlsCertificateNotVerified;
+                                if (subject.unsupported_critical or subject.name_constraints)
+                                    return error.CertificateCriticalExtensionUnsupported;
                                 if (subject.path_len) |n| if (cert_index - 1 > n) return error.TlsCertificateNotVerified;
                                 try prev_cert.verify(subject, now_sec);
                             }
@@ -689,6 +706,10 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                             prev_cert = subject;
                             cert_index += 1;
                         }
+
+                        // Cyber: the one Certificate message ended without a trusted root. Only Windows may still ask
+                        // the system (below); elsewhere the chain fails now.
+                        if (Certificate.Chain == void) return error.TlsCertificateNotVerified;
 
                         if (Certificate.Chain != void) {
                             certs_decoder = certs;
@@ -1262,6 +1283,8 @@ fn readIndirect(c: *Client) Reader.Error!usize {
         .handshake => {
             var ct_i: usize = 0;
             while (true) {
+                // Cyber: the head of a message must be there before it is read.
+                if (cleartext.len - ct_i < 4) return failRead(c, error.TlsDecodeError);
                 const handshake_type: tls.HandshakeType = @fromBackingInt(@intCast(cleartext[ct_i]));
                 ct_i += 1;
                 const handshake_len = mem.readInt(u24, cleartext[ct_i..][0..3], .big);
@@ -1274,6 +1297,8 @@ fn readIndirect(c: *Client) Reader.Error!usize {
                         // This client implementation ignores new session tickets.
                     },
                     .key_update => {
+                        // Cyber: TLS 1.2 has no KeyUpdate, and its cipher has no keys of TLS 1.3 to update.
+                        if (c.tls_version != .tls_1_3) return failRead(c, error.TlsUnexpectedMessage);
                         if (handshake.len != 1) return failRead(c, error.TlsDecodeError);
                         switch (c.application_cipher) {
                             inline else => |*p| {

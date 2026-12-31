@@ -201,6 +201,13 @@ pub const Parsed = struct {
     path_len: ?u32 = null,
     /// Cyber: the keyCertSign bit of keyUsage, or `null` without keyUsage.
     key_cert_sign: ?bool = null,
+    /// Cyber: whether extKeyUsage allows serverAuth (or any use), or `null` without extKeyUsage.
+    server_auth: ?bool = null,
+    /// Cyber: an extension marked critical that this parser does not read (RFC 5280 4.2). The parse succeeds, so that
+    /// a client that checks nothing still connects; one that checks refuses the certificate.
+    unsupported_critical: bool = false,
+    /// Cyber: nameConstraints, critical or not. This client does not apply them, so it takes no issuer with them.
+    name_constraints: bool = false,
 
     pub const PubKeyAlgo = union(AlgorithmCategory) {
         rsaEncryption: void,
@@ -565,6 +572,9 @@ pub fn parse(cert: Certificate) ParseError!Parsed {
     var is_ca = false;
     var path_len: ?u32 = null;
     var key_cert_sign: ?bool = null;
+    var server_auth: ?bool = null;
+    var unsupported_critical = false;
+    var name_constraints = false;
     ext: {
         if (version == .v1)
             break :ext;
@@ -583,11 +593,26 @@ pub fn parse(cert: Certificate) ParseError!Parsed {
             const extension = try der.Element.parse(cert_bytes, ext_i);
             ext_i = extension.slice.end;
             const oid_elem = try der.Element.parse(cert_bytes, extension.slice.start);
+            const critical_elem = try der.Element.parse(cert_bytes, oid_elem.slice.end);
+            // Cyber: note an extension marked critical that is not read here. A BOOLEAN is one byte in DER.
+            const critical = critical_elem.identifier.tag == .boolean and (critical_elem.slice.end - critical_elem.slice.start != 1 or
+                cert_bytes[critical_elem.slice.start] != 0);
+            if (oid_elem.identifier.tag == .object_identifier and
+                mem.eql(u8, cert_bytes[oid_elem.slice.start..oid_elem.slice.end], &.{ 0x55, 0x1D, 0x1E }))
+                name_constraints = true;
             const ext_id = parseExtensionId(cert_bytes, oid_elem) catch |err| switch (err) {
-                error.CertificateHasUnrecognizedObjectId => continue,
+                error.CertificateHasUnrecognizedObjectId => {
+                    if (critical) unsupported_critical = true;
+                    continue;
+                },
                 else => |e| return e,
             };
-            const critical_elem = try der.Element.parse(cert_bytes, oid_elem.slice.end);
+            switch (ext_id) {
+                .subject_alt_name, .basic_constraints, .key_usage, .ext_key_usage => {},
+                else => if (critical) {
+                    unsupported_critical = true;
+                },
+            }
             const ext_bytes_elem = if (critical_elem.identifier.tag != .boolean)
                 critical_elem
             else
@@ -622,9 +647,31 @@ pub fn parse(cert: Certificate) ParseError!Parsed {
                         path_len = v;
                     }
                 },
+                // Cyber: serverAuth (1.3.6.1.5.5.7.3.1) or anyExtendedKeyUsage (2.5.29.37.0) among the purposes.
+                .ext_key_usage => eku: {
+                    // An empty or malformed extKeyUsage allows nothing.
+                    server_auth = false;
+                    if (ext_bytes_elem.slice.start >= ext_bytes_elem.slice.end) break :eku;
+                    const seq = der.Element.parse(cert_bytes, ext_bytes_elem.slice.start) catch break :eku;
+                    if (seq.identifier.tag != .sequence) break :eku;
+                    var i = seq.slice.start;
+                    while (i < seq.slice.end) {
+                        const oid = der.Element.parse(cert_bytes, i) catch break :eku;
+                        i = oid.slice.end;
+                        if (oid.identifier.tag != .object_identifier) continue;
+                        const b = cert_bytes[oid.slice.start..oid.slice.end];
+                        if (mem.eql(u8, b, &.{ 0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x01 }) or
+                            mem.eql(u8, b, &.{ 0x55, 0x1D, 0x25, 0x00 }))
+                        {
+                            server_auth = true;
+                            break :eku;
+                        }
+                    }
+                },
                 // Cyber: keyCertSign is bit 5 of the bit string.
-                .key_usage => if (ext_bytes_elem.slice.start < ext_bytes_elem.slice.end) ku: {
+                .key_usage => ku: {
                     key_cert_sign = false;
+                    if (ext_bytes_elem.slice.start >= ext_bytes_elem.slice.end) break :ku;
                     const bits = der.Element.parse(cert_bytes, ext_bytes_elem.slice.start) catch break :ku;
                     if (bits.identifier.tag != .bitstring or bits.slice.end - bits.slice.start < 2) break :ku;
                     key_cert_sign = cert_bytes[bits.slice.start + 1] & 0x04 != 0;
@@ -653,6 +700,9 @@ pub fn parse(cert: Certificate) ParseError!Parsed {
         .is_ca = is_ca,
         .path_len = path_len,
         .key_cert_sign = key_cert_sign,
+        .server_auth = server_auth,
+        .unsupported_critical = unsupported_critical,
+        .name_constraints = name_constraints,
     };
 }
 
@@ -1178,8 +1228,9 @@ pub const rsa = struct {
             //      zero or if the octet at position emLen - hLen - sLen - 1 (the
             //      leftmost position is "position 1") does not have hexadecimal
             //      value 0x01, output "inconsistent" and stop.
-            if (dbMask[mgf_len - sLen - 2] != 0x00) {
-                return error.InvalidSignature;
+            // Cyber: every octet before the 0x01, not only the last of them, must be zero.
+            for (dbMask[0 .. mgf_len - sLen - 1]) |b| {
+                if (b != 0x00) return error.InvalidSignature;
             }
 
             if (dbMask[mgf_len - sLen - 1] != 0x01) {

@@ -116,4 +116,77 @@ t.eq('TlsBadRsaSignatureBitCount', long_sig.last_error())
 long_name := tls.client('a'.repeat(300), {verify: .none})!
 t.eq(error.Protocol, long_name.handshake({}).unwrap_error())
 
+-- More of RFC 5280: a leaf whose extKeyUsage leaves out serverAuth (ekuleaf, from inter), an issuer with a critical
+-- extension that the client does not apply (ncca has nameConstraints, and signs ncleaf), and a root that is no CA
+-- (noca, which signs nleaf). The very certificate of a server may be its own pinned root (selfleaf).
+ekuleaf := encoding.base64_decode('MIIBTTCB9KADAgECAgECMAoGCCqGSM49BAMCMBAxDjAMBgNVBAMMBWludGVyMCAXDTI2MTIzMTEwMzQ1NVoYDzIxMjYxMjA3MTAzNDU1WjASMRAwDgYDVQQDDAdla3VsZWFmMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEc2pQraChuG7gKILLTS8ys356HAtzyvhVANAcIctVbJ2Vh+7ERM4f3wUj65mbpll0iNtmtwx89cGEUJxhWbA//6M7MDkwDAYDVR0TAQH/BAIwADAUBgNVHREEDTALgglsb2NhbGhvc3QwEwYDVR0lBAwwCgYIKwYBBQUHAwIwCgYIKoZIzj0EAwIDSAAwRQIhAJTp4/exhV+dhj04EINvhfY6PLg7936UEYeQjqUS8lR+AiBhP3W2ps8Ztd9LCO3ucYDtvnYHy6PQk/2z09KO3O27uQ==')!
+ncca := encoding.base64_decode('MIIBTTCB9KADAgECAgECMAoGCCqGSM49BAMCMAwxCjAIBgNVBAMMAVIwIBcNMjYxMjMxMTAzNDU1WhgPMjEyNjEyMDcxMDM0NTVaMA8xDTALBgNVBAMMBG5jY2EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQSEKk8xMhhNOM4wSIBMmh99Xiqrh1n6fmIxH4tLnOF0l+RE3WFaLpX43oqr/FRm6bnSYs1yNPN/TfLjGXDyYVNo0IwQDAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwICBDAdBgNVHR4BAf8EEzARoA8wDYILZXhhbXBsZS5jb20wCgYIKoZIzj0EAwIDSAAwRQIhAJffdVlHdWazPeRdNhw2fUfH9jtkZS394BpIi2K6rbE7AiBJ0zOHTFriFNWyjvkknI1oBOdEr28Yzdo6SUrBJ20lqg==')!
+ncleaf := encoding.base64_decode('MIIBNzCB3aADAgECAgECMAoGCCqGSM49BAMCMA8xDTALBgNVBAMMBG5jY2EwIBcNMjYxMjMxMTAzNDU1WhgPMjEyNjEyMDcxMDM0NTVaMBExDzANBgNVBAMMBm5jbGVhZjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABIRay7vWYyUsLEjCm3sam6VPiAKfRNkZpSBQlKIYuhOzeV1pgiC+FaYdJD95DMQhdnfxcdjwvVxxIUh+TVrmFRajJjAkMAwGA1UdEwEB/wQCMAAwFAYDVR0RBA0wC4IJbG9jYWxob3N0MAoGCCqGSM49BAMCA0kAMEYCIQD59PzFF4YRVNGsawwH5BFi+PFkANRsGZT908leLODqwAIhAJ0s9g1In3pe1cCJinAfSp7wXNFuy67CLNes5EWXZTs7')!
+nleaf := encoding.base64_decode('MIIBNTCB3KADAgECAgECMAoGCCqGSM49BAMCMA8xDTALBgNVBAMMBG5vY2EwIBcNMjYxMjMxMTAzNDU1WhgPMjEyNjEyMDcxMDM0NTVaMBAxDjAMBgNVBAMMBW5sZWFmMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEcj5+h2VAsDCKop2BMvBc19y0qysDyPf7AvQjRc7zay07jGcTH2AyEVI81MzwLTNgxPogvfOKlszyXO4q2r//f6MmMCQwDAYDVR0TAQH/BAIwADAUBgNVHREEDTALgglsb2NhbGhvc3QwCgYIKoZIzj0EAwIDSAAwRQIgbzonlEoXrwpye5MkLBy9P5fgRLvNmNAwSOHaks04niACIQDjpPbxB8elTpHYEBzS+QiWzkdxBgBvNihpjzK6EyRISQ==')!
+noca_pem := '-----BEGIN CERTIFICATE-----\n' +
+    'MIIBPjCB5aADAgECAhRsltPLgVDnM2Wb35ZVdHTuGcOylDAKBggqhkjOPQQDAjAP\n' +
+    'MQ0wCwYDVQQDDARub2NhMCAXDTI2MTIzMTEwMzQ1NVoYDzIxMjYxMjA3MTAzNDU1\n' +
+    'WjAPMQ0wCwYDVQQDDARub2NhMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEif2X\n' +
+    'WMh6oyL0arKLYQSLPlq9GAE6TYfMtpEns10IV3B1HDF+XKN/CYNSK2dBlYAgUBNL\n' +
+    '6WE05pmz51MshLVVtqMdMBswDAYDVR0TAQH/BAIwADALBgNVHQ8EBAMCB4AwCgYI\n' +
+    'KoZIzj0EAwIDSAAwRQIhAMEbchnEMmNfjDnF3WX5coynumUAsDs4q2txLpFXZUiV\n' +
+    'AiAqdApVbV6TAfXjwRofhCbTVaTwWn0XIsGJ9+UWBQf6Pw==\n' +
+    '-----END CERTIFICATE-----\n'
+selfleaf_pem := '-----BEGIN CERTIFICATE-----\n' +
+    'MIIBUTCB+KADAgECAhQd1s9dfwT4MWCU7qam8zErNGhqDjAKBggqhkjOPQQDAjAU\n' +
+    'MRIwEAYDVQQDDAlsb2NhbGhvc3QwIBcNMjYxMjMxMTAzNDU1WhgPMjEyNjEyMDcx\n' +
+    'MDM0NTVaMBQxEjAQBgNVBAMMCWxvY2FsaG9zdDBZMBMGByqGSM49AgEGCCqGSM49\n' +
+    'AwEHA0IABCvX4BViZsdbjrZwk3DB+uyTl987wlJXk2GFSABv0aMiobes5rz3JENy\n' +
+    'Y1ErYoZkSgoiIE9yRkLvIg7VZ88JxnijJjAkMAwGA1UdEwEB/wQCMAAwFAYDVR0R\n' +
+    'BA0wC4IJbG9jYWxob3N0MAoGCCqGSM49BAMCA0gAMEUCIQCyCjgcbjLnYWTY44hs\n' +
+    'dUDMKHpAPVfXQ3P5vCg4VglJawIgc321k7ExNBuFhew93y9olylQXM74oohsYvPs\n' +
+    'Aw4Bp54=\n' +
+    '-----END CERTIFICATE-----\n'
+selfleaf := encoding.base64_decode('MIIBUTCB+KADAgECAhQd1s9dfwT4MWCU7qam8zErNGhqDjAKBggqhkjOPQQDAjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwIBcNMjYxMjMxMTAzNDU1WhgPMjEyNjEyMDcxMDM0NTVaMBQxEjAQBgNVBAMMCWxvY2FsaG9zdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABCvX4BViZsdbjrZwk3DB+uyTl987wlJXk2GFSABv0aMiobes5rz3JENyY1ErYoZkSgoiIE9yRkLvIg7VZ88JxnijJjAkMAwGA1UdEwEB/wQCMAAwFAYDVR0RBA0wC4IJbG9jYWxob3N0MAoGCCqGSM49BAMCA0gAMEUCIQCyCjgcbjLnYWTY44hsdUDMKHpAPVfXQ3P5vCg4VglJawIgc321k7ExNBuFhew93y9olylQXM74oohsYvPsAw4Bp54=')!
+t.eq('error.Certificate TlsCertificateNotVerified', chain_error(test_root, {ekuleaf, inter})!)
+t.eq('error.Certificate CertificateCriticalExtensionUnsupported', chain_error(test_root, {ncleaf, ncca})!)
+t.eq('error.Certificate TlsCertificateNotVerified', chain_error(noca_pem, {nleaf})!)
+t.eq('more', chain_error(selfleaf_pem, {selfleaf})!)
+
+-- nameConstraints that are not critical are not applied either, so ncsoft, which has them, signs no certificate that
+-- is taken. A leaf whose extKeyUsage holds serverAuth among others is (saleaf).
+ncsoft := encoding.base64_decode('MIIBTDCB86ADAgECAgEDMAoGCCqGSM49BAMCMAwxCjAIBgNVBAMMAVIwIBcNMjYxMjMxMTA1MDUzWhgPMjEyNjEyMDcxMDUwNTNaMBExDzANBgNVBAMMBm5jc29mdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABAx8WvDra01RvBFHo9TIFkUFE5eVn0kTWRy+Q2y3o5HI+bBuMh0MVQDau6Av42JohK7RqZ/AeAhGV6FNV57FabqjPzA9MA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgIEMBoGA1UdHgQTMBGgDzANggtleGFtcGxlLmNvbTAKBggqhkjOPQQDAgNIADBFAiAnlg/vAD0mCgfrKW1JayWe9oW5+DUUrr68NfQZ7KU8wgIhAN+vUA/IGvklIj2L1uN1+w2Ziefp/VvgjeegibPG6tyB')!
+nsleaf := encoding.base64_decode('MIIBODCB36ADAgECAgEDMAoGCCqGSM49BAMCMBExDzANBgNVBAMMBm5jc29mdDAgFw0yNjEyMzExMDUwNTNaGA8yMTI2MTIwNzEwNTA1M1owETEPMA0GA1UEAwwGbnNsZWFmMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZd/orZkwKXJz6oZEyEJNnReHlILfLM0iq3p7+ECChVK+vyvblXvnMCu0nO5mA9CIThBDWkajhw5SHfO7+08K9KMmMCQwDAYDVR0TAQH/BAIwADAUBgNVHREEDTALgglsb2NhbGhvc3QwCgYIKoZIzj0EAwIDSAAwRQIhAMblJNnCc0Ll3Miru9gdrXOIhfKvH8Rjg9j7RfGpDNAHAiBO4/vKDOTeWrW9q/Z4BkSDT8W77xJhd+OxyL+ArFvWBw==')!
+saleaf := encoding.base64_decode('MIIBVzCB/aADAgECAgEDMAoGCCqGSM49BAMCMBAxDjAMBgNVBAMMBWludGVyMCAXDTI2MTIzMTEwNTA1M1oYDzIxMjYxMjA3MTA1MDUzWjARMQ8wDQYDVQQDDAZzYWxlYWYwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQoSwDA1yg35HyJesIVE6WIhtp4Jc/b44yaurT2s04TkxTHDqbSWyqVzvv1Ap8DafxpQ7nfKZrGXXBpqhfZQ8+Po0UwQzAMBgNVHRMBAf8EAjAAMBQGA1UdEQQNMAuCCWxvY2FsaG9zdDAdBgNVHSUEFjAUBggrBgEFBQcDAgYIKwYBBQUHAwEwCgYIKoZIzj0EAwIDSQAwRgIhAJiGeYMPt77C3Hrc0bObi2S9IERTceYGIZPNkVTPyRZjAiEA85FbFRiQUmBq2I9S7DUYlAdNUDz3xm3gy5OJA3o7buk=')!
+t.eq('error.Certificate CertificateCriticalExtensionUnsupported', chain_error(test_root, {nsleaf, ncsoft})!)
+t.eq('more', chain_error(test_root, {saleaf, inter})!)
+-- A session that checks nothing takes them all.
+fn unchecked(certs [][]byte) -> !str:
+    s := tls.client('localhost', {verify: .none})!
+    _ = s.handshake({})!
+    step := s.handshake(flight(certs)) !else |err|:
+        return '%{err} %{s.last_error()}'
+    return if (step.done) 'done' else 'more'
+t.eq('more', unchecked({ncca})!)
+t.eq('more', unchecked({ncleaf, ncca})!)
+t.eq('more', unchecked({ekuleaf})!)
+
+-- A server sends one Certificate message, with a certificate in it. A chain that it does not end at a trusted root
+-- fails at once (only Windows asks the system then), so a second message cannot go on from it.
+cert_msg := fn(certs [][]byte) -> []byte:
+    whole := flight(certs)
+    n := whole.len() - 47
+    return []byte{0x16, 0x03, 0x03, byte(n >> 8), byte(n && 0xff)} + whole[47..]
+fn first_error(root str, records [][]byte) -> !str:
+    s := tls.client('localhost', {roots: root})!
+    _ = s.handshake({})!
+    var all []byte = {}
+    for records |r|:
+        all += r
+    step := s.handshake(all) !else |err|:
+        return '%{err} %{s.last_error()}'
+    return if (step.done) 'done' else 'more'
+t.eq('error.Certificate TlsCertificateNotVerified', first_error(test_root, {flight({good})})!)
+t.eq('error.Certificate TlsCertificateNotVerified', first_error(test_root, {flight({good}), cert_msg({inter})})!)
+t.eq('error.Certificate TlsCertificateNotVerified', first_error(test_root, {flight({})})!)
+
+-- A session id longer than 32 bytes is an error; its length was added in a byte and overflowed.
+long_id := []byte{0x02, 0, 0, 38, 0x03, 0x03} + []byte(32, 1) + []byte{0xff, 0xc0, 0x2f, 0}
+t.eq('error.Protocol TlsIllegalParameter', first_error(test_root, {[]byte{0x16, 0x03, 0x03, 0, 42} + long_id})!)
+
 --cytest: pass

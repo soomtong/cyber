@@ -58,7 +58,10 @@ handshake longer than 256 KiB is `error.Protocol`, and `handshake` after the end
 
 A malformed certificate is `error.Certificate`, like one that is not trusted: Cyber keeps a copy of Zig's client and
 certificate parser whose DER reader checks its bounds, and that takes as an issuer only a CA (basicConstraints, with
-its path length). An alert without a name shows its number, such as `TlsAlert(99)`. A call after an error keeps the
+its path length). A leaf whose extKeyUsage leaves out serverAuth, a certificate with a critical extension that the
+client does not apply, and an issuer with nameConstraints, which it does not apply either, are `error.Certificate` (with
+`.none` all of them connect). A root must be a CA too, unless it is of version
+1 or the very certificate of the server, pinned as its own root. An alert without a name shows its number, such as `TlsAlert(99)`. A call after an error keeps the
 first cause in `last_error()`. The name of `client` goes in SNI with every `verify`, except an
 IP address, which RFC 6066 leaves out.
 

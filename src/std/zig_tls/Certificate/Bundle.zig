@@ -41,7 +41,18 @@ pub fn verify(cb: Bundle, subject: Certificate.Parsed, now_sec: i64) VerifyError
     // Every certificate in the bundle is pre-parsed before adding it, ensuring
     // that parsing will succeed here.
     const issuer = issuer_cert.parse() catch unreachable;
+    // Cyber: a root signs only as a CA, unless it is of version 1 (before extensions) or the very certificate of
+    // the server, pinned as its own root. A system store may hold certificates that are no CA.
+    if (!mem.eql(u8, wholeDer(issuer.certificate), wholeDer(subject.certificate)) and issuer.version != .v1 and
+        (!issuer.is_ca or issuer.key_cert_sign == false))
+        return error.CertificateIssuerNotFound;
     try subject.verify(issuer, now_sec);
+}
+
+/// Cyber: the whole DER of a certificate.
+fn wholeDer(c: Certificate) []const u8 {
+    const elem = der.Element.parse(c.buffer, c.index) catch return &.{};
+    return c.buffer[c.index..elem.slice.end];
 }
 
 /// The returned bytes become invalid after calling any of the rescan functions
@@ -305,6 +316,12 @@ pub fn parseCert(cb: *Bundle, gpa: Allocator, decoded_start: u32, now_sec: i64) 
         },
         else => |e| return e,
     };
+    // Cyber: a root with a critical extension that is not read, or with nameConstraints, which are not applied, is
+    // left out, as one that cannot be read.
+    if (parsed_cert.unsupported_critical or parsed_cert.name_constraints) {
+        cb.bytes.items.len = decoded_start;
+        return;
+    }
     if (now_sec > parsed_cert.validity.not_after) {
         // Ignore expired cert.
         cb.bytes.items.len = decoded_start;

@@ -25,6 +25,7 @@ test.eq('name,population,area\nSeoul,9411000,605.2\n"Busan, KR",3329000,\n', csv
 | `parse(text)`, `parse(text, opts, &&diag)` | All rows as `[][]str`, the header included. |
 | `parse_rows(text)` | Rows with the line where each starts, for messages. |
 | `decode(T, text)` | The rows after the header as values of the struct `T`. |
+| `decode(T, text, {strict: true, ignore_unknown: false})` | Cells only as `encode` writes them, no unknown or doubled column. |
 | `format(rows)`, `format_row(fields)` | Rows to text, or one line without its line break. |
 | `encode(records)` | A header and a line for each struct. |
 | `Options{sep, quote, comment, trim, crlf, keep_blank}` | The format. `{sep: '\t'}` is TSV. |

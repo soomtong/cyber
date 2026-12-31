@@ -10461,7 +10461,9 @@ for orders |row|:
   - `Syntax`: a quoted field that does not end, or text after its closing `"`.
   - `FieldCount`, for `decode`: a row with another number of fields than the header.
   - `MissingField`, for `decode`: no column for a field without a default value or an optional type.
-  - `Type`, for `decode`: a cell that does not convert.
+  - `Type`, for `decode`: a cell that does not convert. The cell is in `diag.msg` when it is at most 64 bytes and has no control byte or backtick.
+  - `UnknownField`, for `decode` with `ignore_unknown: false`: a column of the header that no field names.
+- `csv.decode(T, text, {strict: true, ignore_unknown: false}, &&diag)` reads strictly, as `json.decode` does, for a file from somewhere else. `strict` takes a cell only as `encode` writes it: a bool is `true` or `false` (not `1` or `TRUE`), and a cell of another type than `str` has no spaces around it (`trim: true` drops them before). A column twice in the header is then `error.Syntax`. `ignore_unknown: false` refuses a column that no field names with `error.UnknownField`, before the rows and before a missing column, with its name in `diag.column`. A float still reads `inf` and `nan`.
 
 ### TOML.
 The `toml` module reads and writes TOML 1.1 documents, the format of configuration files such as `Cargo.toml` and `pyproject.toml` (Python's `tomllib`, Rust's `toml` crate, Go's `BurntSushi/toml`). It has the shape of `json`. `toml.decode(T, text)` reads a document into a struct, and `toml.parse(text)` gives a `toml.Table` to look into. `toml.encode(x)` writes a struct, a `Map` or a `Table` as a document:

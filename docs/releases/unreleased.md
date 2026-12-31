@@ -186,6 +186,10 @@
 - `postgres` · `mysql`의 `pool.last_error()`: 마지막 문장이 실패한 `Conn`이 풀로 돌아오면 그 `ServerError`도 남긴다. 전에는
   연결 · 로그인 실패만 남아, `Conn`을 빌린 함수가 `error.Server`로 끝나면 핸들러가 까닭을 읽을 길이 없었다. 다음 `get`이
   지운다. `pool(cfg, opts, &&why)`는 첫 연결이 실패한 까닭을 준다(`connect(cfg, &&why)`와 같음).
+- `csv.Options`에 `strict` · `ignore_unknown`(`decode` 전용). `strict`는 bool을 `true` · `false`로만, `str`이 아닌 칸의
+  앞뒤 공백을 거부하고(`trim`이 먼저 지움), 헤더에 두 번 나온 열을 `error.Syntax`로 거부한다. `ignore_unknown: false`는
+  필드가 없는 열을 새 오류 `error.UnknownField`로 거부한다. `csv.Error`에 이름이 하나 늘었다. 변환되지 않은 칸은 64바이트
+  이하이고 제어 문자 · backtick이 없을 때만 `diag.msg`에 들어간다(그 밖은 'The cell is not a `int`.').
 - `cbor.DecodeOptions{strict, ignore_unknown}`: `decode(T, data, opts)` · `to(T, v, opts)`. `strict`는 정수 자리의 float
   (`2.0`도)를 거부하고, `ignore_unknown: false`는 필드가 받지 않는 멤버를 새 오류 `error.UnknownField`로 거부한다(필드
   변환 전, 숫자 키도). `cbor.Error` · `cbor.ConvertError`에 이름이 하나 늘었다.

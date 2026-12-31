@@ -2352,7 +2352,7 @@
       "methods": [],
       "funcs": [],
       "aliases": {}},
-    {"module": "csv", "name": "Error", "syntax": "Error", "kind": "error", "doc": "The errors of `parse` and `decode`. `Diag` tells where and why.\n\nNames: `error.Syntax`, `error.FieldCount`, `error.MissingField`, `error.Type`.",
+    {"module": "csv", "name": "Error", "syntax": "Error", "kind": "error", "doc": "The errors of `parse` and `decode`. `Diag` tells where and why.\n\nNames: `error.Syntax`, `error.FieldCount`, `error.MissingField`, `error.Type`, `error.UnknownField`.",
       "methods": [],
       "funcs": [],
       "aliases": {}},

@@ -34,6 +34,8 @@ type Error error:
     case MissingField
     --| `decode`: a field that does not convert to the type of its struct field.
     case Type
+    --| `decode` with `Options.ignore_unknown` off: a column of the header that no field names.
+    case UnknownField
 
 --| Where and why `parse` or `decode` failed.
 type Diag:
@@ -59,6 +61,12 @@ type Options:
     --| When reading, a blank line is a row of one empty field (`{''}`) instead of being skipped. In a table of one
     --| column, a blank line is an empty cell.
     keep_blank bool = false
+    --| `decode`: a cell must be the text that `encode` writes. A bool is only `true` or `false`, and a cell of
+    --| another type than `str` has no spaces around it (`trim` still drops them first). A column twice in the header
+    --| is `error.Syntax`.
+    strict bool = false
+    --| `decode`: skips a column of the header that no field names. Off, such a column is `error.UnknownField`.
+    ignore_unknown bool = true
 
 --| A row of `parse_rows` and the line, from 1, where it starts. A field with a line break makes the next row start
 --| more than one line later, and a skipped blank or comment line counts too, so `line` is where an editor shows it.
@@ -304,6 +312,24 @@ fn decode(%T type, text str, opts Options, diag &&Diag) -> Error![]T:
     if rows.len() == 0:
         return res
     header := rows[0]
+    if opts.strict:
+        for 1..header.len() |c|:
+            if header[..c].contains(header[c]):
+                diag.line = lines[0]
+                diag.column = header[c]
+                diag.msg = 'The header has a column twice.'
+                return error.Syntax
+    if !opts.ignore_unknown:
+        for header |name|:
+            known := false
+            #for 0..info.fields.len() |i|:
+                if name == #{info.fields[i].name}:
+                    known = true
+            if !known:
+                diag.line = lines[0]
+                diag.column = name
+                diag.msg = 'No field of `%{#{type.name(T)}}` takes the column.'
+                return error.UnknownField
     -- The column of each field, -1 for none.
     var cols []int = {}
     #for 0..info.fields.len() |i|:
@@ -327,10 +353,10 @@ fn decode(%T type, text str, opts Options, diag &&Diag) -> Error![]T:
             diag.line = lines[r]
             diag.msg = 'The row has %{row.len()} fields, but the header has %{header.len()}.'
             return error.FieldCount
-        res += record(T, &row, cols, lines[r], diag)!
+        res += record(T, &row, cols, lines[r], opts.strict, diag)!
     return res
 
--fn record(%T type, row &[]str, cols [&]int, line int, diag &&Diag) -> Error!T:
+-fn record(%T type, row &[]str, cols [&]int, line int, strict bool, diag &&Diag) -> Error!T:
     #info := type.info(T).!struct
     -- Fields are initialized one by one. When one fails, it and the rest get zero values so that `res` is whole
     -- and is destructed as usual.
@@ -346,7 +372,7 @@ fn decode(%T type, text str, opts Options, diag &&Diag) -> Error![]T:
                 #else:
                     @ptr_init(*meta.access(res, field.name), zero(field.type))
             else:
-                elem := cell(field.type, row[col], diag) !else |err|:
+                elem := cell(field.type, row[col], strict, diag) !else |err|:
                     #for i..info.fields.len() |j|:
                         #rest := info.fields[j]
                         @ptr_init(*meta.access(res, rest.name), zero(rest.type))
@@ -356,10 +382,22 @@ fn decode(%T type, text str, opts Options, diag &&Diag) -> Error![]T:
                 @ptr_init(*meta.access(res, field.name), elem)
     return res
 
--fn cell(%T type, s str, diag &&Diag) -> Error!T:
+-fn cell(%T type, s str, strict bool, diag &&Diag) -> Error!T:
     #if T == str:
         return s
-    #else T == bool:
+    #else:
+        if strict and s.len() > 0 and (is_space(s[0]) or is_space(s[s.len() - 1])):
+            diag.msg = 'A cell for `%{#{type.name(T)}}` has spaces around it.'
+            return error.Type
+        return cell_plain(T, s, strict, diag)
+
+-fn cell_plain(%T type, s str, strict bool, diag &&Diag) -> Error!T:
+    #if T == bool:
+        if strict:
+            switch s:
+                case 'true': return true
+                case 'false': return false
+                else: return mismatch(diag, s, #{type.name(T)})
         switch s.trim({' ', '\t'}).lower():
             case 'true', '1':
                 return true
@@ -397,7 +435,7 @@ fn decode(%T type, text str, opts Options, diag &&Diag) -> Error![]T:
             #case .option |info|:
                 if s.len() == 0:
                     return none
-                payload := cell(info.child, s, diag)!
+                payload := cell_plain(info.child, s, strict, diag)!
                 return payload
             #case .enum:
                 name := s.trim({' ', '\t'})
@@ -429,8 +467,14 @@ fn decode(%T type, text str, opts Options, diag &&Diag) -> Error![]T:
 -const float_max = 1.7976931348623157e308
 -const f32_max = 3.4028234663852886e38
 
+-- The cell is in the message when it is short and has no control byte or backtick, as it comes from the input.
 -fn mismatch(diag &&Diag, s str, type_name str) -> Error:
-    diag.msg = '`%{s}` is not a `%{type_name}`.'
+    shown := s.len() <= 64
+    for 0..s.len() |i|:
+        if s[i] < 0x20 or s[i] == 0x7f or s[i] == '`':
+            shown = false
+            break
+    diag.msg = if (shown) '`%{s}` is not a `%{type_name}`.' else 'The cell is not a `%{type_name}`.'
     return error.Type
 
 -fn zero(%T type) -> T:

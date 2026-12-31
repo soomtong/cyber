@@ -26,3 +26,21 @@
   있는 칸을 따옴표로 감싸서 왕복이 된다.
 - 순수 Cyber로 구현한다. 구현 중에 `&&[]T` 매개변수의 `xs.* += x`가 전체를 복사한다는 것을 찾아 언어에서
   고쳤다(`sema_call.isPlainPlace`).
+
+## `strict` · `ignore_unknown` (2026-12-31)
+
+`json` · `toml` · `cbor`의 `DecodeOptions`와 같은 두 이름을 둔다. `csv`는 읽기 · 쓰기가 한 `Options`라 따로 타입을
+만들지 않고 그 안에 둔다(`comment` · `keep_blank`도 읽기 전용이다). 호출 모양 `decode(T, text, {strict: true,
+ignore_unknown: false}, &&diag)`은 다른 모듈과 같다.
+
+- 비교: Rust `csv` + serde는 bool을 `true` · `false`로만 읽고 공백을 지우지 않는다(`Trim` 옵션). Go `strconv.ParseBool`은
+  `1` · `t` · `TRUE` 등을 받는다. Python `csv.DictReader`는 타입이 없고 남는 열은 `restkey`로 모은다. pandas는 `True` ·
+  `TRUE`를 받는다. 지금 기본은 Go · pandas처럼 너그럽고, `strict`는 Rust처럼 `encode`가 쓰는 꼴만 받는다.
+- `strict`: bool은 `true` · `false`만, `str`이 아닌 칸의 앞뒤 공백 거부(`trim: true`면 읽을 때 지워져 통과), 헤더에 두 번
+  나온 열은 `error.Syntax`(기본은 첫 열을 읽어 둘째가 조용히 버려진다). float의 `inf` · `nan`은 그대로 받는다: 값의 범위이지
+  꼴의 문제가 아니다.
+- `ignore_unknown: false`: 필드가 없는 열을 헤더에서 `error.UnknownField`로, 행보다 빠진 열보다 먼저. 철자가 틀린 열은
+  그대로면 빠진 열(`MissingField`)이나 조용한 기본값이 되므로 그 이름을 먼저 보여 준다. 이름은 `diag.column`에 둔다.
+- 변환되지 않은 칸의 글은 입력이라, 64바이트 이하이고 제어 문자 · backtick이 없을 때만 메시지에 넣는다(`json` 키와 같은
+  기준).
+- 확인: `src/test/modules/csv_strict.cy`.

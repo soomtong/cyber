@@ -28,7 +28,9 @@ t.eq(false, items[1].ok)
 t.eq(error.Syntax, csv.decode(Item, loose, strict, &&diag).unwrap_error())
 t.eq(1, diag.line)
 t.eq('count', diag.column)
-t.eq('The header has a column twice.', diag.msg)
+t.eq('The header has the column `count` twice.', diag.msg)
+-- Two columns that no field reads may have the same name, such as two empty ones.
+t.eq(1, csv.decode(Item, 'name,count,ok,x,x,,\na,3,true,1,2,,\n', strict)!.len())
 -- Spaces around a cell that is not a `str`.
 text := 'name,count,ok\n a ,3,true\nb, 4,false\n'
 t.eq(error.Type, csv.decode(Item, text, strict, &&diag).unwrap_error())
@@ -53,7 +55,14 @@ t.eq(Color.blue, csv.decode(Item, 'name,count,ok,color\na,3,true,blue\n', strict
 t.eq(error.UnknownField, csv.decode(Item, 'name,count,ok,note\na,3,true,x\n', closed, &&diag).unwrap_error())
 t.eq(1, diag.line)
 t.eq('note', diag.column)
-t.eq('No field of `Item` takes the column.', diag.msg)
+t.eq('No field of `Item` takes column 4 of the header.', diag.msg)
+-- An empty name, such as from a comma at the end of the header, is told by its place.
+t.eq(error.UnknownField, csv.decode(Item, 'name,count,ok,\na,3,true,\n', closed, &&diag).unwrap_error())
+t.eq('', diag.column)
+t.eq('No field of `Item` takes column 4 of the header.', diag.msg)
+-- A name with a control byte stays out of `diag.column`.
+t.eq(error.UnknownField, csv.decode(Item, 'name,count,ok,"a\x1b[31m"\na,3,true,x\n', closed, &&diag).unwrap_error())
+t.eq('', diag.column)
 -- It comes before a missing column.
 t.eq(error.UnknownField, csv.decode(Item, 'name,cuont,ok\na,3,true\n', closed, &&diag).unwrap_error())
 t.eq('cuont', diag.column)
@@ -61,10 +70,27 @@ t.eq(error.MissingField, csv.decode(Item, 'name,cuont,ok\na,3,true\n').unwrap_er
 -- An optional column may be missing.
 t.eq(2, csv.decode(Item, 'name,count,ok\na,3,true\nb,4,false\n', both)!.len())
 
+-- A `?str` field keeps the cell as it is, spaces too, and an empty cell is `none`.
+type Note:
+    n int
+    text ?str = none
+
+notes := csv.decode(Note, 'n,text\n1, hi \n2,\n', strict)!
+t.eq(' hi ', notes[0].text.?)
+t.eq(true, notes[1].text == none)
+t.eq(' hi ', csv.decode(Note, 'n,text\n1, hi \n')![0].text.?)
+-- The message of an optional names the type of its value.
+t.eq(error.Type, csv.decode(Item, 'name,count,ok,color\na,3,true, red\n', strict, &&diag).unwrap_error())
+t.eq('A cell for `Color` has spaces around it.', diag.msg)
+
 -- A cell that is long or has a control byte stays out of the message.
 t.eq(error.Type, csv.decode(Item, 'name,count,ok\na,"1\n2",true\n', &&diag).unwrap_error())
 t.eq('The cell is not a `int`.', diag.msg)
 t.eq(error.Type, csv.decode(Item, 'name,count,ok\na,' + '9'.repeat(65) + ',true\n', &&diag).unwrap_error())
 t.eq('The cell is not a `int`.', diag.msg)
+t.eq(error.Type, csv.decode(Item, 'name,count,ok\na,1\xc2\x9b,true\n', &&diag).unwrap_error())
+t.eq('The cell is not a `int`.', diag.msg)
+t.eq(error.Type, csv.decode(Item, 'name,count,ok\na,1é,true\n', &&diag).unwrap_error())
+t.eq('`1é` is not a `int`.', diag.msg)
 
 --cytest: pass

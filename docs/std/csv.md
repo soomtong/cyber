@@ -25,10 +25,10 @@ test.eq('name,population,area\nSeoul,9411000,605.2\n"Busan, KR",3329000,\n', csv
 | `parse(text)`, `parse(text, opts, &&diag)` | All rows as `[][]str`, the header included. |
 | `parse_rows(text)` | Rows with the line where each starts, for messages. |
 | `decode(T, text)` | The rows after the header as values of the struct `T`. |
-| `decode(T, text, {strict: true, ignore_unknown: false})` | Cells only as `encode` writes them, no unknown or doubled column. |
+| `decode(T, text, {strict: true, ignore_unknown: false})` | Bool only `true`/`false`, no spaces around a non-text cell, no unknown or doubled column. |
 | `format(rows)`, `format_row(fields)` | Rows to text, or one line without its line break. |
 | `encode(records)` | A header and a line for each struct. |
-| `Options{sep, quote, comment, trim, crlf, keep_blank}` | The format. `{sep: '\t'}` is TSV. |
+| `Options{sep, quote, comment, trim, crlf, keep_blank, strict, ignore_unknown}` | The format. `{sep: '\t'}` is TSV. |
 | `Diag{msg, line, column}` | Where `parse` or `decode` failed. |
 
 `cyber doc --api csv` prints every signature.

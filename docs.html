@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1164-21ec324</span>
+    <span class="version">v0.5.18-dev 1165-bc568d1</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -1261,7 +1261,7 @@ print(n + inc(&amp;n))      --&gt; 7
 print(n)                --&gt; 8
 ys := []int{n, inc(&amp;n)} -- {8, 0}
 </code></pre>
-<p>A reference is read at its turn too. In <code>show(r, set(&amp;&amp;r))</code>, <code>show</code> gets the object that <code>r</code> had before <code>set</code> replaced it, and the object lives until the end of the statement. A result that borrows from it cannot be kept: <code>s := pick(r, set(&amp;&amp;r))</code> is the error 'The result borrows from <code>r</code>, but a later argument of this call can replace <code>r</code>. Compute that argument in a statement before this one.'</p>
+<p>A call that returns a borrow runs at its turn too: in <code>xs[1].join(first(&amp;o), second())</code>, <code>first</code> runs before <code>second</code>. A reference is read at its turn too. In <code>show(r, set(&amp;&amp;r))</code>, <code>show</code> gets the object that <code>r</code> had before <code>set</code> replaced it, and the object lives until the end of the statement. A result that borrows from it cannot be kept: <code>s := pick(r, set(&amp;&amp;r))</code> is the error 'The result borrows from <code>r</code>, but a later argument of this call can replace <code>r</code>. Compute that argument in a statement before this one.'</p>
 <p>A method takes its receiver by borrow, so the receiver is read when the method runs. In <code>s.concat(put(&amp;&amp;s))</code>, the method sees what the argument changed. So does an operator method on the left (<code>a + f(&amp;a)</code> for a type with <code>fn (&amp;A) `+`</code>). A <code>str</code>, a <code>^T</code> or a <code>Func</code> on the left of an operator is still read at its turn when a global holds it or it is behind a <code>^T</code>, since a copy of it costs nothing: <code>Log = Log + note('x')</code> appends to the <code>Log</code> from before <code>note</code> ran, and <code>Name == rename()</code> compares the old name.</p>
 <h3 id="arithmetic-operators"><a class="anchor" href="#arithmetic-operators" aria-hidden="true" tabindex="-1">#</a>Arithmetic operators</h3>
 <p>The following arithmetic operators are supported for <a href="#numbers" title="">numeric data types</a>.

@@ -56,8 +56,9 @@ The server runs until something stops it. Pass `{signals: {.interrupt, .terminat
 progress on Ctrl-C, or `stop` to end it from the program.
 
 In `serve`, a panic in any handler ends the server, and a handler that computes for long keeps every request waiting.
-`serve_parallel` answers a panic with 500 and goes on. Its handler cannot be a closure, and it cannot read a managed
-`global`.
+`serve_parallel` answers a panic with 500 and goes on. Its handler cannot read a managed `global`. A closure works,
+and the thread of each request gets a copy of what it captured, such as a table of routes in a `^Map`. A change to a
+capture stays on that thread, so a counter in a capture does not add up.
 
 To run `serve` and a client in one program, start both with `s.start` in a `scope`. The fibers of a `scope` run after
 its body ends, so a `serve` written in the body keeps them from running.

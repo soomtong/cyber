@@ -4892,7 +4892,7 @@ fn @send(dst Thread, src Ptr[%T]) -> T:
             return @unsafeCast(T, @send_dyn(dst, as src))
         #case .func |func_t|:
             #if func_t.kind == .union:
-                return @unsafeCast(T, @send_func(dst, (as[Ptr[Ptr[void]]] src).*, type.id(T)))
+                return @unsafeCast(T, as[int] @send_func(dst, (as[Ptr[Ptr[void]]] src).*, type.id(T)))
             #else:
                 return @send_bytes(T, src)
         #case .choice:
@@ -5401,7 +5401,7 @@ fn @intToEnumResult(%T type, val int) -> EnumValueError!T:
 #[bind] fn @getSendObject(obj Ptr[void]) -> SendObjFn
 
 -- A new function object in the heap of `dst` like `src` (`@send_func`).
-#[bind] fn @new_func_in(dst Thread, src Ptr[void], slots Ptr[Ptr[void]]) -> Ptr[void]
+#[bind] fn @new_func_in(dst Thread, src Ptr[void], slots Ptr[int]) -> Ptr[void]
 
 -- Sends a trait object: its box by the `@sendObject` of its type, and its vtable as it is, since it is the same on every
 -- thread of the VM. A program that reaches this gets an `@sendObject` for each type behind a trait object.
@@ -5434,11 +5434,13 @@ fn @intToEnumResult(%T type, val int) -> EnumValueError!T:
     var copy Ptr[void] = none
     if meta.get_closure_data(src) |data|:
         -- Each captured value is sent first, so a panic leaves no closure with a slot that is not set.
-        captured := as[Ptr[Ptr[void]]] *data.captured
-        var slots Array[Ptr[void]] = Array[Ptr[void]](data.numCaptured, none)
+        -- The slots are values of 8 bytes, also where a pointer has 4 (wasm32).
+        captured := as[Ptr[int]] *data.captured
+        var slots Array[int] = Array[int](data.numCaptured, 0)
         for 0..data.numCaptured |i|:
-            send_obj := @getSendObject((captured + i).*)
-            send_obj(0, @unsafeCast(Ptr[void], dst), captured + i, slots.buf + i)
+            slot := as[Ptr[Ptr[void]]] (captured + i)
+            send_obj := @getSendObject(slot.*)
+            send_obj(0, @unsafeCast(Ptr[void], dst), slot, as[Ptr[Ptr[void]]] (slots.buf + i))
         copy = @new_func_in(dst, src, slots.buf)
     else:
         copy = @new_func_in(dst, src, none)
@@ -5448,12 +5450,12 @@ fn @intToEnumResult(%T type, val int) -> EnumValueError!T:
 -- Counts the captured values of a function object for `@send_verify_end`, as `@send_func` sent them.
 -fn @send_verify_func(obj Ptr[void]):
     if meta.get_closure_data(obj) |data|:
-        captured := as[Ptr[Ptr[void]]] *data.captured
+        captured := as[Ptr[int]] *data.captured
         for 0..data.numCaptured |i|:
-            slot := (captured + i).*
-            if @send_mark(slot):
-                send_obj := @getSendObject(slot)
-                send_obj(1, none, captured + i, captured + i)
+            slot := as[Ptr[Ptr[void]]] (captured + i)
+            if @send_mark(slot.*):
+                send_obj := @getSendObject(slot.*)
+                send_obj(1, none, slot, slot)
 
 -- Sends a box of `T` that a trait object `^Dyn[...]` holds, found by the type of the object (`@send`, `@send_verify`,
 -- `docs/decisions/project_dyn_send.md`). The type is known only at runtime, so one that cannot be sent panics here.

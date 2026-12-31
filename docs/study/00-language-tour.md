@@ -1475,8 +1475,8 @@ it from when it was created. Declare it with `^T` to share it with the lambda.' 
 캡처라서, 반복 안의 lambda가 마지막 값을 보는 late binding 문제가 있었다. Go 1.22는 `for` 변수를 반복마다 새로 만들어 이
 문제를 고쳤다. Cyber는 값을 복사하므로 문제가 처음부터 없다. 또 C++ `[=]`(`mutable` 없이)처럼 복사본에 대입하는 것을
 막아 "바깥이 바뀐다"는 오해를 컴파일 오류로 바꾼다. Rust는 사용 방식에서 `Fn`/`FnMut`/`FnOnce`를 추론하지만, Cyber는
-지역 변수의 선언 타입(`^T`, `&T`, 값)이 캡처 방식을 정한다. 클로저는 `Sendable`이 아니므로 `spawn`의 진입 함수가 될 수
-없다.
+지역 변수의 선언 타입(`^T`, `&T`, 값)이 캡처 방식을 정한다. 클로저는 이제 인자로 보낼 수 있지만(캡처의 복사본이
+간다, 미릴리스) `spawn`의 진입 함수는 여전히 될 수 없다. `spawn call(f, x)`처럼 넘긴다.
 
 블록 lambda의 결과 추론은 "첫 `return`이 정한다"는 단순한 규칙이라 join(최소 상위 타입)을 계산하지 않는다. 그래서
 `return parse(s)`가 먼저 나오면 뒤에 오는 다른 집합의 `!`가 맞지 않는다. `return 1` 뒤의 `return 1.5`는 'Expected type

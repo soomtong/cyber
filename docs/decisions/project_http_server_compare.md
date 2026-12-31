@@ -28,7 +28,7 @@
 3. fiber가 panic하면 스레드가 panic하고 그 스레드의 fiber가 모두 끝난다(`docs.md` "Fiber panics"). spawn 스레드의
    panic은 `await`한 쪽으로 전해진다. 즉 한 스레드의 fiber 루프는 요청 단위 panic 격리를 줄 수 없고, 요청마다
    `spawn`하면 줄 수 있다. `project_backend_server.md`가 미확인으로 남긴 항목의 답이다.
-4. `spawn`의 진입점은 이름 있는 함수나 캡처 없는 람다다. 클로저는 `Sendable`이 아니고 함수 포인터는 보낼 수 있다.
+4. `spawn`의 진입점은 이름 있는 함수나 캡처 없는 람다다. 클로저는 `Sendable`이 아니고 함수 포인터는 보낼 수 있다. (2026-12-31에 바뀜: 클로저를 인자로 보낼 수 있다, `project_closure_send.md`)
    `Conn`은 `@send`가 있어 `spawn serve(move conn, handler)`로 넘길 수 있다. 그래서 요청마다 `spawn`하는 모드에서는
    캡처하는 클로저를 핸들러로 쓸 수 없다. 공유 상태를 클로저로 쥐는 길이 막혀 있는 셈인데, 이는 배치 전제(상태는 Redis ·
    DB)와 맞는다.

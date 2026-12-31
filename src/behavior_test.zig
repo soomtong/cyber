@@ -1667,6 +1667,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/net_multicast.cy");
             run.case("modules/http_server.cy");
             run.case("modules/http_server_parallel.cy");
+            run.case("modules/http_server_parallel_unsendable_panic.cy");
             run.case("modules/net_thread_panic.cy");
             run.case("modules/net_stop_blocked.cy");
             run.case("modules/net_fiber.cy");
@@ -1905,6 +1906,7 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/spawn_send_outside_panic.cy");
         run.case("concurrency/spawn_send_drop_copy.cy");
         run.case("concurrency/spawn_send_escape_panic.cy");
+        run.case("concurrency/spawn_send_escape_choice_panic.cy");
         run.case("concurrency/spawn_send_escape_payload_panic.cy");
         run.case("concurrency/spawn_send_mix_panic.cy");
         run.case("concurrency/spawn_send_mix_box_panic.cy");

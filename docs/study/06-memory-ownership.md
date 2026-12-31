@@ -1114,7 +1114,8 @@ generator의 프레임은 `yield`에서 힙에 저장되었다가, 소비자가 
 - `Func` 값을 캡처한 람다는 0.5.13부터 `^T` 캡처처럼 참조를 잡아 `Func`가 된다. 전에는 pinned closure(`OpaqueFunc`)가
   되어 `fn compose(f, g F) -> F: return |x| g(f(x))`의 람다를 돌려줄 수 없었다(N-110). `OpaqueFunc` 캡처는 그대로
   pinned다.
-- `spawn`의 진입 함수는 여전히 클로저를 받지 않는다. 클로저는 `Sendable`이 아니다.
+- `spawn`의 진입 함수는 여전히 클로저를 받지 않는다. 클로저를 인자로 보내는 것은 미릴리스 변경으로 된다. 캡처의
+  복사본이 가고, borrow를 담을 수 있는 `OpaqueFunc`는 보내지 않는다(`docs/decisions/project_closure_send.md`).
 
 비교하면 Cyber의 캡처는 Rust의 `move` 클로저, Swift의 캡처 목록 `[x]`, C++의 `[=]`와 같은 계열이다. 공유가 필요하면
 `^T`로 지역 변수 자체를 힙에 두는데, 이것이 Swift, Nim, Go의 참조 캡처에 해당한다. 두 방식은 선언 타입으로 갈린다.

@@ -1262,9 +1262,12 @@ ownership · borrow · 메모리](#6-ownership--borrow--메모리) · [7 코루�
 - 정의: 스레드 경계를 넘길 수 있는 타입의 표지.
 - Cyber: 표지 trait이 아니라 core의 `@check_sendable`이 "`@send`로 복사할 수 있는가"를 compile time에 구조적으로
   판정한다. 보낼 수 있는 것은 참조 없는 값, `str`, `@send`가 있는 구조체, payload를 보낼 수 있는 option이고, 0.5.9부터
-  `[]T`와 레코드도 된다. 레코드는 `@send`와 `@deinit`이 없고, `NoCopy`가 아니며, 필드를 모두 보낼 수 있어야 한다. `^T`는
-  보낼 수 없다('Expected sendable: `^Node`. ...'). 함수 본문의 전역 변수 접근은 보지 않는다. 그 접근은 0.5.11부터 런타임
-  panic으로 막는다(위 항목).
+  `[]T`와 레코드도 된다. 레코드는 `@send`와 `@deinit`이 없고, `NoCopy`가 아니며, 필드를 모두 보낼 수 있어야 한다. 0.5.11에
+  `Map`이, 0.5.18 뒤(미릴리스)에 `Array` · `Heap` · 박스 `^T` · trait 객체 `^Dyn[T]` · 클로저가 더해졌다. 박스는 받는
+  스레드에 새 객체로 가고, `^Dyn`과 클로저는 담은 타입을 런타임에야 알아 보낼 수 없으면 `spawn`이 panic한다. 못 보내는
+  것은 주로 참조를 담은 `[N]T`와 borrow이고, `^void` · `^Func[...]` 같은 박스와 `OpaqueFunc`도 있다(docs.md 'Sendable
+  values' 절, `docs/decisions/project_box_send.md` · `project_dyn_send.md` · `project_closure_send.md`). 함수 본문의 전역
+  변수 접근은 보지 않는다. 그 접근은 0.5.11부터 런타임 panic으로 막는다(위 항목).
 - 처음 설명: [07 3.8 · 4.9](07-coroutines-concurrency.md)
 
 ### reactor / event loop 통합

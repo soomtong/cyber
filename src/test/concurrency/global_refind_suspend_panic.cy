@@ -25,10 +25,10 @@ _ = f.resume()
 --@MainPath():16:5 work:
 --    GL['k'].append('b')
 --    ^
---core:8082:5 @fiber_entry[<FuncSig>]:
+--core:8084:5 @fiber_entry[<FuncSig>]:
 --    @call(func, args)
 --    ^
---core:8020:34 Fiber.resume:
+--core:8022:34 Fiber.resume:
 --    return @bitCast(FiberStatus, @fiber_resume(self.state))
 --                                 ^
 --@MainPath():19:5 main:

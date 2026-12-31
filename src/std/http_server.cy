@@ -111,11 +111,10 @@ fn redirect(location str, status int) -> Response:
     headers['Content-Type'] = content_type
     return Response{status: status, headers: move headers, body: body.to_bytes()}
 
---| What answers a request in `serve`. A function, or a closure that captures the state of the server.
+--| What answers a request. A function, or a closure that captures the state of the server. In `serve_parallel` the
+--| thread of each request gets a copy of what the closure captured, so a change that a handler makes to it is not seen
+--| by the others.
 type Handler = Func[fn(&Request) -> !Response]
-
---| What answers a request in `serve_parallel`. A function without captures, because the threads share no memory.
-type ParallelHandler = fn(&Request) -> !Response
 
 --| Answers the requests that come to `listener` with `handler` until the server is stopped (`Options.signals`,
 --| `Options.stop`). Without either it runs on.
@@ -142,20 +141,29 @@ fn serve(listener net.Listener, handler Handler, opts Options) -> !void:
 --| wait do not count. There is no time limit for a handler: one that never ends keeps its CPU until the program ends.
 --|
 --| The request and the response are copied between the threads, which costs more than the call of `serve` for a
---| handler that answers at once. The handlers share no lists, strings or maps, also not through a `global`. Use
---| `serve` for those.
+--| handler that answers at once. A closure is copied for each request with what it captured, such as a table of
+--| routes: keep that small, because the server copies it before it reads the next request. The handlers share no
+--| lists, strings or maps, also not through a `global` or a captured `^T`: a counter in a capture does not add up. Use
+--| `serve` for those. A closure that captured something that cannot be sent, such as a `^FutureResolver` or a
+--| `^Func[...]`, panics at once, before the server takes a request.
 --|
 --| At most `Options.max_requests` handlers run at a time. The next requests are answered with 503.
 --|
 --| To stop, it does the same as `serve`. A handler that is not done after `Options.shutdown_timeout` loses its
 --| connection. Its thread is not stopped before the program ends, and one that had no turn yet can still start.
-fn serve_parallel(listener net.Listener, handler ParallelHandler, opts Options) -> !void:
+fn serve_parallel(listener net.Listener, handler Handler, opts Options) -> !void:
+    -- What a closure captured is known only at runtime. Sent once here, a capture that cannot be sent panics now and
+    -- not at the first request.
+    (spawn probe(handler)).await()
     serve_with(move listener, Runner.parallel(handler), move opts)!
+
+-fn probe(handler Handler):
+    pass
 
 -- Where a handler runs. The rest of the server is the same for both.
 -type Runner enum:
     case shared   Handler
-    case parallel ParallelHandler
+    case parallel Handler
 
 -fn serve_with(listener net.Listener, runner Runner, opts Options) -> !void:
     check(&opts)!
@@ -405,7 +413,7 @@ fn (&Ending) @deinit():
                     return failed(name, 'the thread was cancelled')
 
 -- The thread of a request.
--fn call(handler ParallelHandler, req Request) -> !Response:
+-fn call(handler Handler, req Request) -> !Response:
     return handler(&req)
 
 -fn checked(name str, answer !Response) -> Response:

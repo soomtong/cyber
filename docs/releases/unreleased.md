@@ -92,8 +92,12 @@
 - 클로저 `Func[...]`를 `spawn`의 인자 · 결과로 보낸다(`Array[Func[...]]`, 레코드의 콜백 필드도). 같은 코드를 도는 새
   함수 객체에 캡처의 복사본을 담는다. 바깥과 공유하던 `^T` 캡처는 받는 스레드에서 새 박스라 한쪽의 변경을 다른 쪽이
   보지 못한다. 보낼 수 없는 캡처(함수 값의 박스 `^Func[...]` 등)는 위와 같은 panic이고, borrow를 담을 수 있는 `OpaqueFunc`는
-  보내지 않는다. 클로저를
-  `spawn`의 진입으로 쓰는 것은 여전히 컴파일 오류다.
+  보내지 않는다. 클로저를 `spawn`의 진입으로 쓰는 것은 여전히 컴파일 오류다.
+- `http_server.serve_parallel`이 `serve`처럼 클로저 핸들러를 받는다. 요청마다 스레드가 캡처의 복사본을 받아, 경로 표 같은
+  설정을 `^Map`에 담아 캡처하면 된다. 전에는 캡처 없는 함수만 받아 표를 핸들러 안에서 매번 만들어야 했다. 핸들러 타입
+  `ParallelHandler`는 없어지고 둘 다 `Handler`다(깨지는 변경: 그 이름을 쓴 코드는 `Handler`로 바꾼다). 캡처의 변경은
+  그 요청의 스레드에만 남아, 캡처한 카운터는 쌓이지 않는다. 보낼 수 없는 캡처(`^FutureResolver` 등)는 첫 요청이 아니라
+  `serve_parallel`을 부를 때 'Expected sendable' panic이다.
 - 'Expected sendable' 문구가 박스를 받는 타입에 더한다.
 - 넷 이상의 타입이 서로를 담는 고리(`Expr` · `Stmt` · `Block` · `Decl` 같은 구문 트리)도 `spawn`으로 보낸다. 전에는
   'The calls at compile time are nested too deeply.' 컴파일 오류였다.

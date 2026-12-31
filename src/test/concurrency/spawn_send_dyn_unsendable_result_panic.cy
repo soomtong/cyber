@@ -26,7 +26,7 @@ _ = spawn make().await()
 --panic: Expected sendable: `Fn`. A trait object `^Dyn[...]` or a closure holds it, so `spawn` finds out only at runtime that it cannot send it.
 --
 --[trace]
---core:5468:9 @sendObject[Fn]:
+--core:5470:9 @sendObject[Fn]:
 --        panic('Expected sendable: `' + type.name(T) + '`. A trait object `^Dyn[...]` or a closure holds it, so ' +
 --        ^
 --core:5413:5 @send_dyn:
@@ -35,13 +35,13 @@ _ = spawn make().await()
 --core:4892:35 @send[^Dyn[Shape]]:
 --            return @unsafeCast(T, @send_dyn(dst, as src))
 --                                  ^
---core:7606:27 Future.@take_result:
+--core:7608:27 Future.@take_result:
 --        self.inner.data = @send(@cur_thread(), res)
 --                          ^
---core:7595:5 Future.@receive:
+--core:7597:5 Future.@receive:
 --    self.@take_result()
 --    ^
---core:7532:9 Future.await:
+--core:7534:9 Future.await:
 --        self.@receive()
 --        ^
 --@MainPath():23:5 main:

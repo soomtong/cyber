@@ -85,3 +85,10 @@
   (`spawn_send_array_res_error.cy`, `spawn_send_choice_res_error.cy`, `spawn_send_map_void_error.cy`,
   `spawn_send_type_ring_void_error.cy`, `spawn_send_type_ring_later_field_error.cy`). 클로저 필드 시험은 통과 시험
   `spawn_send_closure_field.cy`가 됐다.
+
+## 32비트 대상 (2026-12-31)
+
+- 처음 구현은 캡처 슬롯을 `Ptr[Ptr[void]]` 간격으로 읽고 `Array[Ptr[void]]`에 모았다. 슬롯은 8바이트 `Value`라 포인터가
+  4바이트인 wasm32에서는 간격이 어긋나고, `@send`의 `@unsafeCast(T, Ptr[void])`는 크기가 달라 컴파일 오류였다. wasm32에는
+  스레드가 없어 그동안 드러나지 않았고, `http_server.serve_parallel`이 `Func`를 보내면서 `sensor_gateway.cy`의 wasm 컴파일이
+  깨졌다. 슬롯은 `Ptr[int]` 간격으로 읽고 `Array[int]`에 모으며, 함수 값은 `as[int]`을 거쳐 만든다.

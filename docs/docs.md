@@ -7430,7 +7430,7 @@ The thread gets a new handle to the same open file at the same position, and clo
 
 `s.spawn(func, {args})` of a `scope` block takes and returns the same values. A `NoCopy` value is moved into the tuple: `s.spawn(serve, {move conn})`.
 
-Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: `Node`. ...' for a struct with a `^void` field. The arguments and the result follow the same rules. A type that holds itself through a slice, an `Array`, a `Map` or an option (`Tree{kids []Tree}`) can be sent, and so can types that hold each other in a ring of any length, as the nodes of a syntax tree do (`Expr`, `Stmt`, `Block`, ...). Each type is checked once, so types that all hold each other check quickly too. A nesting of more than about 19 distinct records (about 30 in a release build) is the compile error 'The calls at compile time are nested too deeply. ...'. A list or a map of values that cannot be sent is refused at `spawn` too, such as 'Expected sendable: `Array[Func[fn() -> int]]`. ...'.
+Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: `Node`. ...' for a struct with a `^void` field. The arguments and the result follow the same rules. A type that holds itself through a slice, an `Array`, a `Map` or an option (`Tree{kids []Tree}`) can be sent, and so can types that hold each other in a ring of any length, as the nodes of a syntax tree do (`Expr`, `Stmt`, `Block`, ...). Each type is checked once, so types that all hold each other check quickly too. A nesting of more than about 19 distinct records (about 30 in a release build) is the compile error 'The calls at compile time are nested too deeply. ...'. A list or a map of values that cannot be sent is refused at `spawn` too, such as 'Expected sendable: `Array[^void]`. ...'.
 
 A trait object `^Dyn[T]` is sent as a new object of the type behind it, so `Array[^Dyn[Handler]]` can be handed to a worker. One object that the arguments reach both as `^S` and as `^Dyn[T]` arrives as one object. That type is known only at runtime: one that cannot be sent panics at `spawn` with 'Expected sendable: `S`. A trait object `^Dyn[...]` or a closure holds it, so `spawn` finds out only at runtime that it cannot send it.'.
 
@@ -7494,14 +7494,9 @@ A resource that the method makes is counted to the thread that runs the method, 
 When a panic or a stop comes before the new thread starts, such as a panic of the `@send` of a later argument or the end of the program while a thread is in a `@send`, the values that were already sent are released with the new thread: a file or a socket that they hold is closed.
 
 These types are not `Sendable` yet: *Planned Feature*
-* `Array[T]` if `T` is `Sendable`
-* `[N]T` and `[..N]T` with references, if `T` is `Sendable`
-* Choice types with references, if all member payload types are `Sendable`.
-* `^T` if `T` is `Sendable`.
+* `[N]T` and `[..N]T` with references, if `T` is `Sendable`. Use a slice or an `Array`.
 
-Types that don't implement `Sendable` include:
-* Reference types: `^T`, `&T`, `&&T`, `[&]T`, `[&const]T`.
-* Function unions. (Closures are not `Sendable`)
+A borrow cannot be sent: `&T`, `&&T`, `[&]T` and `[&const]T` point into the memory of the sending thread. The arguments of `spawn` that borrow are the compile error 'Cannot borrow a value across threads. ...'.
 
 ### Worker threads.
 Spawned threads run on a pool of operating system threads, the workers, that belongs to the VM. A worker is started when a thread is spawned and no worker is idle, up to one less than the number of CPU cores, and at least 2. A spawned thread that no worker picks up stays queued. When a thread waits in `await` for a thread that is still queued, it runs that one itself and leaves the others to the workers.
@@ -9953,13 +9948,25 @@ The requests, the limits and the way to stop are the same, so a plain function t
 | | `serve` | `serve_parallel` |
 | --- | --- | --- |
 | Handlers run | in turn, on the thread of the server | on threads, on all CPUs |
-| Handler | a function or a closure | a function without captures |
-| Shared state | a captured `^T`, without a lock | no managed values: use a file or a database |
+| Handler | a function or a closure | a function or a closure, whose captures each request gets a copy of |
+| Shared state | a captured `^T`, without a lock | none: a change to a capture stays on its thread. Use a file or a database |
 | A panic in a handler | ends the server | is a 500 for that request |
 | Cost of a request | the call | a thread, and a copy of the request and the response |
 | Use it for | gateways, caches, counters, handlers that wait | computing, converting, code that may panic |
 
-A handler of `serve_parallel` that reads a managed `global`, such as a list of routes, panics, so its request gets a 500. Build such a table in the handler. A text or a number can be a `const`. A `global` number is shared by all threads without a lock, so counting in it can lose a count ([globals and threads](#globals-and-threads)).
+A handler of `serve_parallel` that reads a managed `global`, such as a list of routes, panics, so its request gets a 500. Capture such a table in a closure instead. The thread of each request gets a copy of it, which the server makes before it reads the next request, so keep it small. A change to a capture stays on that thread, so a counter in a capture does not add up: count in `serve`. A capture that cannot be sent, such as a `^FutureResolver`, panics when `serve_parallel` starts. A `Map` is `NoCopy`, so capture it in a box:
+```cy
+routes := ^Map[str, str]{}
+routes.*['/'] = 'home'
+routes.*['/about'] = 'about us'
+
+page := fn(req &http_server.Request) -> !http_server.Response:
+    text := routes.get(req.path) ?else return http_server.text('not found', 404)
+    return http_server.text(text)
+
+http_server.serve_parallel(net.listen('127.0.0.1', 8080)!, page, {signals: {.interrupt, .terminate}})!
+```
+A text or a number can be a `const`. A `global` number is shared by all threads without a lock, so counting in it can lose a count ([globals and threads](#globals-and-threads)).
 
 About as many handlers compute at a time as there are CPUs. The next ones wait for their turn, while handlers that wait for a socket or a timer do not count. A handler has no time limit, and one that never ends keeps its CPU. When that happens on every CPU, no request is answered any more. At most `max_requests` handlers run or wait for their turn, and the next request gets a 503.
 

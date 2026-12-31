@@ -1737,7 +1737,10 @@ completes.'(`canSuspendEval`, `src/vm.zig:1291`, 실험 6.10)와 'Cannot await a
     보낼 수 있는 것이어야 한다.
   - 0.5.11부터 `Map[K, V]`를 보낼 수 있다. 키와 값을 받는 스레드의 힙에 복사하고, `NoCopy`라 인자는 move한다. 스스로
     선언하지 않고 필드 때문에 `NoCopy`인 레코드(`Map` 필드를 가진 `http.Response` 등)도 필드별로 보낸다.
-  - `^T`는 아직 'Expected sendable: `^Node`. ...'다(실험 6.10).
+  - `^T`는 이 장을 쓸 때 'Expected sendable: `^Node`. ...'였다(실험 6.10). 0.5.18 뒤(미릴리스)에 `Array` · `Heap`,
+    박스 `^T`(받는 스레드의 새 객체, 한 전송 안의 공유는 지킨다), `^Dyn[T]`, 클로저(캡처의 복사본)를 보낼 수 있게 됐다.
+    사용자 `@send`가 복사본을 밖에 두거나 보내는 스레드의 값을 섞으면 `spawn`이 panic한다(N-301,
+    `docs/decisions/project_send_verify.md`).
 - 동기 상태(`FutureSyncState`, `src/sync.zig:34`): spawn된 스레드를 누가 해제하는지를 상태 하나로 정한다.
   - 0(진행) → 2(완료) / 3(panic) / 4(interrupt) / 7(취소됨, scope 스레드만. 0.5.13)은 worker의 `cmpxchg`이고, 0 →
     6(버림)은 owner의 `cmpxchg`다. 5(받음)는 owner만 만든다.
@@ -3658,8 +3661,8 @@ timer를 fiber 밖에서 만들어 넘기면(`s.start(wait, {time.after(d)})`) 2
    이것은 `@send`가 있는 `NoCopy` 값의 move다. 06장의 last-use 분석으로 "마지막 사용인 인자"를 자동으로 move-send하면
    Swift의 `sending` 매개변수(SE-0430)와 비슷한 효과가 난다. 다만 Cyber의 스레드는 힙이 다르므로 move가 곧 힙 간
    이전이다. 힙이 스레드 소유라는 불변식을 어떻게 유지하는가가 핵심이다.
-8. `Sendable`의 이름과 실제. 문서는 `Sendable`을 말하지만 구현은 `@check_sendable`의 구조적 판정이다. `^T`는 보낼 수
-   없다. Erlang식 깊은 복사로 `^T`를 보낼지, Swift식 actor 격리를 넣을지는 열려 있다.
+8. `Sendable`의 이름과 실제. 문서는 `Sendable`을 말하지만 구현은 `@check_sendable`의 구조적 판정이다. `^T`는 Erlang식
+   깊은 복사로 보내기로 했다(미릴리스, `docs/decisions/project_box_send.md`). Swift식 actor 격리는 넣지 않았다.
 9. generator 저장 크기. 지금은 함수가 쓰는 레지스터 전부를 `yield`마다 두 번 복사한다. `yield` 지점의 liveness로 복사
    범위를 줄이면 비용이 준다. C#/Rust 변환이 필드 수를 줄이는 것과 같은 정보다. 다만 패드와 포인터 레이아웃이 그 범위를
    알아야 한다. 이득이 생기는 프레임 크기의 문턱은 어디인가. 실험 6.11의 44 → 82 ms가 출발점이다. 0.5.13에서는

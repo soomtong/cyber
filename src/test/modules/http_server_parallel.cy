@@ -99,4 +99,38 @@ fn bad_options() -> !void:
     http_server.serve_parallel(net.listen('127.0.0.1', 0)!, handle, {max_requests: 0})!
 t.eq(error.InvalidArgument, bad_options().unwrap_error())
 
+
+-- A closure answers too. The thread of each request gets a copy of what it captured: the table of routes, and a box
+-- whose change stays on that thread.
+type Hits:
+    n int
+
+fn ask_routes(port int, stop ^FutureResolver[void]) -> !void:
+    for 0..2:
+        t.eq('alpha 1', body(send(port, get('/a'))!))
+    t.eq('beta 1', body(send(port, get('/b'))!))
+    t.eq('404', codes(send(port, get('/c'))!))
+    stop.complete()
+
+fn serve_routes(l net.Listener, stop Future[void], routes ^Map[str, str], hits ^Hits) -> !void:
+    handler := fn(req &http_server.Request) -> !http_server.Response:
+        hits.n += 1
+        text := routes.get(req.path) ?else return http_server.text('no', 404)
+        return http_server.text('%{text} %{hits.n}')
+    http_server.serve_parallel(move l, handler, {stop: stop})!
+
+fn closure() -> !void:
+    routes := ^Map[str, str]{}
+    routes.*['/a'] = 'alpha'
+    routes.*['/b'] = 'beta'
+    hits := ^Hits{n: 0}
+    l := net.listen('127.0.0.1', 0)!
+    port := l.port()
+    stop := ^FutureResolver.new(void)
+    scope |s|:
+        s.start(ask_routes, {port, stop})
+        s.start(serve_routes, {move l, stop.future(), routes, hits})
+    t.eq(0, hits.n)
+closure()!
+
 --cytest: pass

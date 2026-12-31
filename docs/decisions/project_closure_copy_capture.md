@@ -61,7 +61,7 @@
      pinned가 아니다(2026-12-20, N-110. 전에는 pinned가 되어 `fn compose(f, g F) -> F`를 쓸 수 없었다).
    - `OpaqueFunc`를 캡처하면 pinned다.
 6. 캡처 범위는 그대로 바로 위 함수의 지역 변수 하나 층이다. 정적 함수(`fn` 선언)는 여전히 캡처하지 않는다.
-7. `spawn`의 진입 람다는 여전히 캡처할 수 없다(클로저는 `Sendable`이 아니다). 값 캡처로 클로저가 흔해지므로 그 오류를
+7. `spawn`의 진입 람다는 여전히 캡처할 수 없다(당시 클로저는 `Sendable`이 아니었다. 2026-12-31부터 인자로는 보낸다, `project_closure_send.md`). 값 캡처로 클로저가 흔해지므로 그 오류를
    'Expected template `funcptr_t`. Found `Func`.'에서 'A closure can not be the entry of `spawn`: what it captures stays
    with this thread. Pass the values as arguments of a function instead.'로 바꿨다(`sema_call.entrySig`). `fiber:`
    본문은 같은 규칙으로 복사를 캡처한다.

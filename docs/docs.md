@@ -9627,6 +9627,7 @@ The `net` module connects to servers and listens for clients over TCP. `net.conn
 - `write` sends all of a `str` or bytes.
 - `read(buf)` returns the number of bytes that arrived, or 0 once the other side has closed the connection.
 - `read_all()` reads until the other side has closed the connection.
+- `try_read(buf)` does not wait: it returns `none` when nothing has arrived, and otherwise what `read` would. A pool uses it to see that an idle connection is still open.
 
 A whois server answers a line with text and closes:
 ```cy
@@ -10713,7 +10714,7 @@ fn scores(r &&redis.Client) -> !void:
 ```
 - A `Value` is `null`, `simple` (a status such as `OK`), `error`, `int`, `bulk` (bytes), `array`, and with RESP3 also `double`, `bool`, `big`, `map`, `set` and `push`. `as_str()`, `as_int()`, `as_float()`, `as_bool()`, `as_bytes()`, `as_array()` and `as_map()` read it as an option. `as_float` and `as_map` read the forms of both protocols: a score is a `double` in RESP3 and text in RESP2, and a hash a `map` in RESP3 and a flat `array` in RESP2. `text()` prints it as `redis-cli` does.
 - An error of the server is `Value.error` here, not a failure: `call` fails only when the connection does.
-- `call` does not take the commands whose replies do not come one for each command, or that change the state that the client keeps: those of channels (`SUBSCRIBE`, ...), `HELLO`, `RESET`, `MONITOR`, `SYNC`, `PSYNC` and `CLIENT REPLY` are `error.InvalidArgument`.
+- `call` does not take the commands whose replies do not come one for each command, or that change the state that the client keeps: those of channels (`SUBSCRIBE`, ...), `HELLO`, `RESET`, `MONITOR`, `SYNC`, `PSYNC`, `CLIENT REPLY`, `QUIT` (use `close`), and `CLIENT TRACKING` and `CLIENT CACHING`, whose pushes the client does not read, are `error.InvalidArgument`.
 
 The functions with Cyber types turn an error of the server into a failure. The first word of its text picks the error: `error.WrongType` for a key of another kind, `error.Auth` for a missing or wrong password, `error.NoPermission`, `error.NoScript`, `error.ReadOnly` for a replica, `error.Busy` for a server that cannot answer now, and `error.Reply` for the others. `r.last_error()` has the whole text:
 ```cy
@@ -10755,7 +10756,30 @@ fn listen() -> !void:
 - With RESP3 the client still runs other commands while it listens. With RESP2 it takes only `subscribe`, `unsubscribe` and `next_message` (`error.Subscribed`) until it unsubscribes from all, so use a client of its own for that.
 - `next_message` waits as long as it takes: `timeout` of `connect` does not count there. Up to 10000 messages wait to be read (`redis.MaxPushes`), and past that the oldest is dropped.
 
-A `Client` is one connection, and its commands go one after another, so two fibers do not use one client together. When the connection breaks, bytes come that are not a reply, or a reply is too late, the client closes: then each command fails with `error.Closed` until `r.reconnect()`. A command that failed is not sent again, since it may have run. Subscriptions and `WATCH` do not survive a reconnect. `timeout` counts for a whole reply, so a command that waits on the server, such as `BLPOP`, must end before it.
+A `Client` is one connection, and its commands go one after another, so two fibers do not use one client together. When the connection breaks, bytes come that are not a reply, or a reply is too late, the command fails, and the next command connects again: it logs in, selects the database and subscribes again. The command that failed is not sent again, since it may have run, so a program that wants it again sends it again. A break while a `WATCH` or a `MULTI` of `call` holds, or after a command that changed the connection (`SELECT`, `AUTH`, `CLIENT SETNAME`), keeps the client closed instead, since a new connection would lose that silently: each command is `error.Closed` until `r.reconnect()`. After a pause of more than a second, a command first looks whether the server closed the connection meanwhile (its `timeout`, a restart), and connects again before it sends. `{reconnect: false}` keeps the client closed after a failure instead: each command is then `error.Closed` until `r.reconnect()`. `timeout` counts for a whole reply, so a command that waits on the server, such as `BLPOP`, must end before it.
+
+A server answers many requests at once, so its handlers take a connection from a `redis.Pool` for each request. `pool.get()` lends a `Client`, which goes back to the pool when it goes out of scope:
+```cy
+use http_server
+use net
+use redis
+use time
+
+fn handler(pool redis.Pool) -> http_server.Handler:
+    return fn(req &http_server.Request) -> !http_server.Response:
+        r := pool.get()!
+        n := r.incr('hits:%{req.path}')!
+        return http_server.text('%{n}')
+
+fn main() -> !void:
+    pool := redis.pool('redis://127.0.0.1:6379', {size: 20, client: {timeout: time.seconds(2)}})!
+    http_server.serve(net.listen('127.0.0.1', 8080)!, handler(pool), {signals: {.interrupt, .terminate}})!
+```
+- A `Pool` is a handle: the copy in the closure shares the connections. `redis.pool` connects once at the start, so that a wrong address or password shows there.
+- `size` (10) is the most connections at a time. When all are lent, `get` waits in its fiber for one to come back, up to `wait` (5 seconds), and then fails with `error.Exhausted`. The fibers that wait get one in the order they came. Outside of a fiber nothing could give one back, so `get` fails at once. A fiber that holds all connections and asks for one more waits for itself.
+- A connection goes back only when nothing that a command started is left on the server: one after `SELECT`, `AUTH`, `CLIENT SETNAME` (also inside a `transaction`), an open `MULTI` or `WATCH`, or a subscription is closed instead, as is one that broke or was closed, and one whose reply was not read because its fiber was cancelled. So the next request never gets the database or the user of another one, or the reply of another command.
+- An idle connection older than `idle_timeout` (5 minutes) is closed instead of lent. `pool.stats()` tells how many are open and idle, for a health check. `pool.close()` closes them.
+- `http_server.serve` runs its handlers as fibers on one thread, so they share one pool. A pool that goes to another thread, as with `serve_parallel` or `spawn`, is a new and empty pool there: each request thread of `serve_parallel` connects for itself. A `Client` cannot be sent at all.
 
 ### Number arrays.
 The `numeric` module has arrays of numbers in one or two dimensions, for statistics and other work on many numbers (Python's `numpy`, Rust's `ndarray`). Where `math` works on one number, `numeric` works on many at once. An operation on a whole array runs in native code, many times faster than a loop over a `[]float`:

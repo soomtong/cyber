@@ -2,7 +2,7 @@
 
 A client of Redis and of servers that speak its protocol, such as Valkey. Use it for the sessions, caches, counters,
 locks, queues and channels of a backend, or to look at a server from a script. It speaks RESP3 and falls back to RESP2
-for Redis before 6.
+for Redis before 6. A server lends connections to its handlers from a `Pool`.
 
 ```cy
 use redis
@@ -24,7 +24,9 @@ fn main() -> !void:
 
 | Name | What it does |
 | --- | --- |
-| `connect(url)`, `connect(url, opts)` | A `Client`: one connection. `opts` has `timeout`, `protocol` (3 or 2) and `name`. |
+| `connect(url)`, `connect(url, opts)` | A `Client`: one connection. `opts` has `timeout`, `protocol` (3 or 2), `name` and `reconnect`. |
+| `pool(url, opts)`, `pool.get()` | A `Pool` of connections for the fibers of a thread, and a `Client` lent until it goes out of scope. |
+| `pool.stats()`, `pool.close()` | How many connections are open and idle, and closing them. |
 | `get`, `get_bytes`, `set`, `del`, `exists`, `incr`, `expire`, `ttl` | Keys and counters, with Cyber types: `get` gives `?str`. |
 | `hget`, `hset`, `hdel`, `hgetall` | Hashes. `hgetall` gives a `Map[str, str]`. |
 | `lpush`, `rpush`, `lpop`, `rpop`, `lrange` | Lists. |
@@ -47,18 +49,42 @@ A function with a Cyber type turns an error of the server into a failure: `error
 `r.last_error()` has the whole text. `call`, `pipeline` and `transaction` do not fail for it: the reply is
 `Value.error`.
 
-When the connection breaks, bytes come that are not a reply, or a reply is later than `timeout`, the client closes, and
-then every command is `error.Closed` until `r.reconnect()`. A failed command is never sent again, since it may have run.
-`timeout` counts for a whole reply, so `BLPOP` and the like must end before it. Without `timeout` the client waits as
-long as it takes.
+When the connection breaks, bytes come that are not a reply, or a reply is later than `timeout`, the command fails and
+the next command connects again, with the subscriptions. A failed command is never sent again, since it may have run.
+A break while a `WATCH` or a `MULTI` holds, or after `SELECT`, `AUTH` or `CLIENT SETNAME`, keeps the client closed
+instead, since a new connection would lose that silently. So does `{reconnect: false}` after any break: every command
+is then `error.Closed` until `r.reconnect()`. `timeout` counts for a whole reply, so `BLPOP` and the like must end before it.
+Without `timeout` the client waits as long as it takes.
 
-One client is one connection, used by one fiber at a time.
+One client is one connection, used by one fiber at a time. The handlers of `http_server.serve` take one from a `Pool`
+for each request:
+
+```cy
+use http_server
+use net
+use redis
+
+fn handler(pool redis.Pool) -> http_server.Handler:
+    return fn(req &http_server.Request) -> !http_server.Response:
+        r := pool.get()!
+        return http_server.text('%{r.incr('hits')!}')
+
+fn main() -> !void:
+    pool := redis.pool('redis://127.0.0.1', {size: 20})!
+    http_server.serve(net.listen('127.0.0.1', 8080)!, handler(pool), {})!
+```
+
+`pool.get()` waits in a fiber for a connection when all `size` are lent, up to `wait`, then `error.Exhausted`. The
+fibers that wait are served in the order they came. Outside of a fiber it fails at once. A connection after `SELECT`, `AUTH`, `CLIENT SETNAME`, an open `MULTI` or `WATCH`, or a
+subscription does not go back to the pool, nor one whose reply was not read because its fiber was cancelled: it is
+closed, so the next request never gets another database, user or reply. A
+pool sent to another thread (`serve_parallel`, `spawn`) is a new, empty one there.
 
 A reply differs between the protocols: a hash is a `map` in RESP3 and a flat `array` in RESP2, a score a `double` or
 text. `as_map` and `as_float` read both, and so do the functions with Cyber types.
 
-`call` does not take `SUBSCRIBE` and the other commands of channels, `HELLO`, `RESET`, `MONITOR`, `SYNC`, `PSYNC` and
-`CLIENT REPLY`: `error.InvalidArgument`. With RESP2 a client that subscribed takes no other commands
+`call` does not take `SUBSCRIBE` and the other commands of channels, `HELLO`, `RESET`, `MONITOR`, `SYNC`, `PSYNC`,
+`CLIENT REPLY`, `QUIT`, `CLIENT TRACKING` and `CLIENT CACHING`: `error.InvalidArgument`. With RESP2 a client that subscribed takes no other commands
 (`error.Subscribed`), so keep one client for the channels.
 
 `transaction` sends `MULTI` alone first. After `r.call({'WATCH', key})!` it is `error.Aborted` when another client

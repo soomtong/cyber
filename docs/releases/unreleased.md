@@ -122,16 +122,26 @@
     `NoScript` · `ReadOnly` · `Busy` · `Reply`가 되고, 문구는 `last_error()`에 있다.
   - `call(args)`(`[]str` 또는 `[][]byte`), `pipeline(cmds)`, `transaction(cmds)`는 `redis.Value`를 돌려준다. RESP3의
     형식(`double` · `bool` · `big` · `map` · `set` · `push`, verbatim은 `bulk`로, attribute는 건너뜀)을 모두 읽는다.
-    서버 오류는 `Value.error`다. `call`은 채널 명령 · `HELLO` · `RESET` · `MONITOR` · `SYNC` · `PSYNC` · `CLIENT REPLY`를
-    `error.InvalidArgument`로 거절한다. `transaction`은 `MULTI`를 먼저 혼자 보내고(실패하면 명령을 보내지 않음),
+    서버 오류는 `Value.error`다. `call`은 채널 명령 · `HELLO` · `RESET` · `MONITOR` · `SYNC` · `PSYNC` · `CLIENT REPLY` ·
+    `QUIT` · `CLIENT TRACKING` · `CLIENT CACHING`을 `error.InvalidArgument`로 거절한다. `transaction`은 `MULTI`를 먼저 혼자 보내고(실패하면 명령을 보내지 않음),
     `WATCH`가 막으면 `error.Aborted`다. `ttl` · `expire`는 1 ms 아래를 올리고, 양수가 아닌 시간은
     `error.InvalidArgument`다.
   - `subscribe` · `psubscribe` · `unsubscribe` · `punsubscribe`와 `next_message()` · `next_message(timeout)`. RESP3에서는
     구독 중에도 다른 명령을 쓸 수 있고, RESP2에서는 `error.Subscribed`다. `next_message()`는 `timeout`과 무관하게
     기다린다. 읽지 않은 메시지는 10000개(`MaxPushes`)까지 두고 넘치면 오래된 것을 버린다.
-  - 연결이 끊기거나 응답이 늦으면 client가 닫히고(`error.Closed`), `reconnect()`로 다시 연다. 실패한 명령은 다시 보내지
-    않는다. `Options.timeout`은 응답 하나 전체에 걸린다. 512 MiB(`MaxBulk`)를 넘는 길이와 64단(`MaxDepth`)보다 깊은 응답은
+  - 연결이 끊기거나 응답이 늦으면 그 명령이 실패하고, 다음 명령이 다시 연결한다(로그인 · `SELECT` · 구독까지).
+    실패한 명령은 다시 보내지 않는다. `WATCH` · `call`의 `MULTI`가 남았거나 `SELECT` · `AUTH` · `CLIENT SETNAME`을
+    보낸 뒤 끊기면 다시 연결하지 않고 `reconnect()`까지 `error.Closed`다(새 연결이 그것을 조용히 잃으므로). 1초 넘게 쉰
+    연결은 명령 전에 서버가 닫았는지 보고(`net.Conn.try_read`) 먼저 다시 연결한다. `{reconnect: false}`면 전처럼
+    `reconnect()`까지 `error.Closed`다. `Options.timeout`은 응답 하나 전체에 걸린다. 512 MiB(`MaxBulk`)를 넘는 길이와 64단(`MaxDepth`)보다 깊은 응답은
     `error.BadReply`다.
+  - 연결 풀 `redis.pool(url, opts)`와 `pool.get()`: 한 스레드의 fiber들(`http_server.serve`의 핸들러)이 연결을 빌려
+    쓴다. 빌린 `Client`는 스코프를 벗어나면 돌아간다. `size`(10)를 다 빌려 주면 fiber는 `wait`(5초)까지 기다리고 그
+    뒤 `error.Exhausted`, fiber 밖에서는 바로 실패한다. 기다리는 fiber는 온 차례대로 받는다. `SELECT` · `AUTH` ·
+    `CLIENT SETNAME`(트랜잭션 안 포함) · 열린 `MULTI` · `WATCH` · 구독이 남은 연결, 응답을 기다리다 취소된 fiber의
+    연결은 돌려주지 않고 닫는다. `idle_timeout`(5분)을 넘긴 연결은 닫는다. `pool.stats()`, `pool.close()`.
+    다른 스레드로 보낸 풀(`serve_parallel`, `spawn`)은 같은 옵션의 빈 풀이 된다.
+- `net.Conn.try_read(buf)`: 기다리지 않고 읽는다. 아무것도 오지 않았으면 `none`, 끝이면 0이다.
 
 ## 수정
 

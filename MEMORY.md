@@ -12,7 +12,7 @@
 - [fork의 방향](docs/decisions/project_direction.md) — 스크립트 CLI · tars-agent 임베딩 · 백엔드 서버(개인 목표), 바이트코드 VM이 유일한 백엔드(C · LLVM · JIT 없음)
 - [범용화 검토](docs/decisions/project_general_purpose.md) — 의존성 관리 · `cyber test` 등 툴체인 · 컴파일 캐시 · 1.0 약속이 먼저(검토만)
 - [JIT 관문](docs/decisions/project_jit_gate.md) — 구현 전. 계획 `docs/specs/2026-12-24-jit-plan.md`의 1 ~ 3단계(VM 최적화)는 끝남(2026-12-25). 관문은 몫을 셈하는 법(컴파일 포함 여부)부터 정한다. 손으로 맞추는 두 번째 구현 금지
-- [백엔드 서버](docs/decisions/project_backend_server.md) — Node.js · Bun 대체가 목표, nginx · Redis · 프로세스 다중화 뒤의 API 백엔드로 한정(2026-12-09), HTTP 서버 모듈부터. 2단계 Redis 클라이언트는 `redis` 모듈로 구현(2026-12-31, RESP3 기본, [결정](docs/decisions/project_redis.md)), 다음은 연결 풀과 DB
+- [백엔드 서버](docs/decisions/project_backend_server.md) — Node.js · Bun 대체가 목표, nginx · Redis · 프로세스 다중화 뒤의 API 백엔드로 한정(2026-12-09), HTTP 서버 모듈부터. 2단계 Redis 클라이언트는 `redis` 모듈로 구현(2026-12-31, RESP3 기본, 연결 풀 · 자동 재연결, [결정](docs/decisions/project_redis.md)), 다음은 DB
 - [네트워크 계획](docs/specs/2026-12-28-networking-plan.md) — 0~8단계 모두 구현됨(HTTP 서버, UDP, `cbor`, `coap` 클라이언트 · 서버 · Observe), 묶는 예제 `examples/sensor_gateway.cy`. CoAP는 내부망 NoSec으로 클라이언트 · 서버 모두, HTTP 서버는 `serve`(fiber, 공유 상태)와 `serve_parallel`(요청별 스레드, 병렬 · 격리) 두 모델. HTTP 먼저, CoAP도 같은 중요도. CoAP 때 `cbor` 모듈(RFC 8949)도 함께
 - [0.3 → 0.4 재설계 역사](docs/history/cyber_0_3_to_0_4_overview.md) — 세 구간과 기준 커밋, 주제 문서는 `docs/history/`
 - [tree-sitter와 cyber.nvim](docs/decisions/project_tree_sitter.md) — 문법은 `exts/tree-sitter`, 고치면 커밋 뒤 nvim 쪽 `task sync`

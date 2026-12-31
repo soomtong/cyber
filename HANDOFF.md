@@ -32,9 +32,14 @@ Homebrew `soomtong/tap/cyber`). 기록은
   RESP3, 비밀번호 · 권한이 아닌 오류면 RESP2로 내려감. 실제 redis-server 8로 두 프로토콜 · Pub/Sub · 비밀번호 · Unix
   소켓 · 재연결 · 시간 제한 · ACL `-multi`를 확인했다. Fable 리뷰와 보안 리뷰의 지적(응답 전체 마감, bulk 상한, `HELLO` ·
   `RESET` 등 거절, `MULTI` 먼저, 구독자 `next_message`가 timeout에 끊기던 것 등)을 반영했다. push는 하지 않았다.
-  - 다음 후보: 연결 풀과 자동 재연결(`http_server.serve`의 fiber들이 함께 쓰려면 필요), client의 `@send`
-    (`serve_parallel`), 예제(JSON API + Redis 레이트 리밋 · 캐시, nginx · systemd 구성은 `project_backend_server.md`),
-    명령별 timeout(`BLPOP`). TLS · Cluster · Sentinel은 범위 밖으로 두었다.
+  - 연결 풀과 자동 재연결(사용자: "HTTP 서버와 함께 쓰는 전제라 필요"): `redis.pool(url, opts)` · `pool.get()`
+    (빌린 `Client`가 스코프 끝에 돌아감, FIFO 대기, 상태를 바꾼 연결은 닫음, 다른 스레드로 보내면 빈 풀),
+    `Options.reconnect`(다음 명령이 다시 연결 · 재구독, `WATCH` · `MULTI` · `SELECT` 뒤 끊김은 `error.Closed`),
+    쉰 연결 probe용 `net.Conn.try_read`. 결정은 `project_redis.md`의 "풀과 재연결". Fable 리뷰 두 번(취소된 fiber의
+    응답이 다음 차용자에게 가던 것, 트랜잭션 안 `AUTH` · `SELECT`가 풀로 새던 것 등)을 반영했다. `http_server.serve` ·
+    `serve_parallel`과 실제 redis-server로 확인했다.
+  - 다음 후보: 예제(JSON API + Redis 레이트 리밋 · 캐시, nginx · systemd 구성은 `project_backend_server.md`), 명령별
+    timeout(`BLPOP`), 풀 대기를 폴링 대신 깨우기로. TLS · Cluster · Sentinel은 범위 밖으로 두었다.
   - Debug 빌드에서 `use redis`의 컴파일이 약 9초다(`coap` 3초). 절반이 Debug 할당기의 스택 수집이라 Debug 특유다.
     ReleaseSafe 시간은 재지 않았다.
 

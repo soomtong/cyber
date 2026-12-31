@@ -96,10 +96,27 @@ fn follow(hub ^Hub, p ^Peer, script []Step) -> !void:
     while p.*.command()! != none:
         pass
 
--- Answers whatever comes. `WHO` tells which connection it is.
+-- Answers whatever comes. `WHO` tells which connection it is, and `BLOCK` gets no answer.
 fn free(hub ^Hub, p ^Peer) -> !void:
+    queued := -1
     while p.*.command()! |cmd|:
+        if queued >= 0 and cmd != 'EXEC':
+            queued += 1
+            p.conn.write('+QUEUED\r\n')!
+            continue
         switch cmd:
+            case 'MULTI':
+                queued = 0
+                p.conn.write('+OK\r\n')!
+            case 'EXEC':
+                p.conn.write('*%{queued}\r\n' + '+OK\r\n'.repeat(queued))!
+                queued = -1
+            case 'DISCARD':
+                p.conn.write('-ERR DISCARD without MULTI\r\n')!
+            case 'WATCH k':
+                p.conn.write('+OK\r\n')!
+            case 'BLOCK':
+                pass
             case 'HELLO 3':
                 p.conn.write('%1\r\n$5\r\nproto\r\n:3\r\n')!
             case 'PING', 'SELECT 3':
@@ -241,6 +258,15 @@ scripts := [][]Step{
         hello3,
         says('GET huge', '$9223372036854775807\r\n'),
     },
+    -- A break in the `MULTI` of a transaction does not keep the client closed.
+    {
+        hello3,
+        {want: 'MULTI', close: true},
+    },
+    {
+        hello3,
+        ok('PING'),
+    },
     -- A break: the next command connects again and is answered by the next script.
     {
         hello3,
@@ -252,11 +278,15 @@ scripts := [][]Step{
         ok('WATCH k'),
         {want: 'GET k', close: true},
     },
-    -- The `WATCH` is lost, so `transaction` sends nothing. Then a subscription that breaks.
+    -- The `WATCH` is lost, so the client stays closed until `reconnect`. Then a subscription that breaks.
     {
         hello3,
         ok('PING'),
         {want: 'SUBSCRIBE ch', reply: {'>3\r\n$9\r\nsubscribe\r\n$2\r\nch\r\n:1\r\n'}, close: true},
+    },
+    -- A try to connect again that fails keeps the subscription for the next one.
+    {
+        {want: 'HELLO 3', reply: {'-WRONGPASS invalid username-password pair\r\n'}},
     },
     -- It is made again when the client connects again.
     {
@@ -391,17 +421,25 @@ r8 := redis.connect(base)!
 t.eq(error.BadReply, r8.get('huge').unwrap_error())
 r8.close()
 
+b := redis.connect(base)!
+t.eq(error.Closed, b.transaction({{'PING'}}).unwrap_error())
+b.ping()!
+b.close()
+
 -- After a break the next command connects again. The command that failed is not sent again.
 a := redis.connect(base)!
 t.eq(error.Closed, a.get('a').unwrap_error())
 t.eq('x', a.get('a')!.?)
 _ = a.call({'WATCH', 'k'})!
 t.eq(error.Closed, a.get('k').unwrap_error())
-t.eq(error.Aborted, a.transaction({{'INCR', 'k'}}).unwrap_error())
+t.eq(error.Closed, a.transaction({{'INCR', 'k'}}).unwrap_error())
+t.eq(error.Closed, a.ping().unwrap_error())
+a.reconnect()!
 a.ping()!
--- A subscription that breaks: `next_message` tells it once, and then subscribes again on a new connection.
+-- A subscription that breaks: `next_message` tells it, and then subscribes again on a new connection.
 a.subscribe({'ch'})!
 t.eq(error.Closed, a.next_message().unwrap_error())
+t.eq(error.Auth, a.next_message().unwrap_error())
 t.eq('again', a.next_message()!.text()!)
 a.unsubscribe({})!
 -- A connection that the server closed while it was idle is opened again before the command.
@@ -434,6 +472,22 @@ fn with_select(p redis.Pool) -> !void:
     c := p.get()!
     _ = c.call({'SELECT', '3'})!
 
+fn selected(p redis.Pool) -> !void:
+    c := p.get()!
+    t.eq(2, c.transaction({{'SELECT', '3'}, {'PING'}})!.len())
+
+fn watched(p redis.Pool) -> !void:
+    c := p.get()!
+    _ = c.call({'WATCH', 'k'})!
+    t.eq('(error) ERR DISCARD without MULTI', c.call({'DISCARD'})!.text())
+
+-- A transaction ends what it started.
+fn fine(p redis.Pool) -> !void:
+    c := p.get()!
+    t.eq(1, c.transaction({{'PING'}})!.len())
+    t.eq(error.InvalidArgument, c.call({'QUIT'}).unwrap_error())
+    t.eq(error.InvalidArgument, c.call({'client', 'tracking', 'on'}).unwrap_error())
+
 fn closed(p redis.Pool) -> !void:
     c := p.get()!
     c.close()
@@ -448,11 +502,18 @@ two(pool)!
 t.eq('2 2', stats(pool))
 -- The connections go round: the one that came back last goes out first.
 t.eq(who_of(pool)!, who_of(pool)!)
--- A connection that a command changed (`SELECT`), or that was closed, does not go back.
+-- A connection that a command changed (`SELECT`), also in a transaction, or that was closed, does not go back. Nor
+-- does one with a `WATCH` that an `EXEC` or a `DISCARD` without `MULTI` did not end.
 with_select(pool)!
 t.eq('1 1', stats(pool))
+selected(pool)!
+t.eq('0 0', stats(pool))
+watched(pool)!
+t.eq('0 0', stats(pool))
 closed(pool)!
 t.eq('0 0', stats(pool))
+fine(pool)!
+t.eq('1 1', stats(pool))
 
 -- Fibers wait for a connection to come back, up to `wait`.
 fn hold(p redis.Pool, log ^[]str, ms int) -> !void:
@@ -478,6 +539,35 @@ fn turns(p redis.Pool, ms int) -> !str:
 
 one := redis.pool(base, {size: 1, wait: time.seconds(5)})!
 t.eq('a got|a done|b got', turns(one, 50)!)
+
+-- Those that wait get a connection in the order they came.
+fn queue(p redis.Pool) -> !str:
+    log := ^[]str{}
+    scope |s|:
+        s.start(hold, {p, log, 30})
+        s.start(take, {p, log})
+        s.start(late, {p, log})
+    return log.join('|')
+
+fn late(p redis.Pool, log ^[]str) -> !void:
+    time.sleep(time.millis(5))
+    c := p.get()!
+    log.* += 'c got'
+    time.sleep(time.millis(5))
+
+t.eq('a got|a done|b got|c got', queue(one)!)
+
+-- A fiber that is cancelled while it waits for a reply does not give the connection back: the reply would come to
+-- the next client.
+fn block(p redis.Pool) -> !void:
+    c := p.get()!
+    _ = c.call({'BLOCK'})!
+
+g := Scope.new()
+g.start(block, {one})
+g.cancel_after(time.millis(30))
+g.join()!
+t.eq('0 0', stats(one))
 short := redis.pool(base, {size: 1, wait: time.millis(20)})!
 t.eq('a got|b error.Exhausted|a done', turns(short, 100)!)
 
@@ -488,7 +578,7 @@ fn in_thread(p redis.Pool) -> !str:
     return '%{before} %{who(&&c)!}'
 
 t.eq(true, (spawn in_thread(one)).await()!.starts_with('0 0 c'))
-t.eq('1 1', stats(one))
+t.eq('0 0', stats(one))
 
 -- An idle connection older than `idle_timeout` is closed instead of lent.
 aging := redis.pool(base, {idle_timeout: time.millis(5)})!

@@ -23,10 +23,11 @@ use url
 --| kind, `error.Reply` for most others. `last_error()` has the text of the server. `call`, `pipeline` and `transaction`
 --| give error replies as `Value.error` instead, and fail only when the connection does.
 --|
---| A `Client` is one connection. Commands go one after another, so two fibers cannot use one client together. When the
---| connection breaks (an `os.Error`, bytes that are not a reply, or a reply that was too late), the client is closed:
---| every command fails with `error.Closed` until `reconnect`. A command that failed is not sent again, since it may have
---| run. A command that waits on the server, such as `BLPOP`, must end before `Options.timeout`.
+--| A `Client` is one connection. Commands go one after another, so two fibers cannot use one client together: a server
+--| lends one to each request from a `Pool`. When the connection breaks (an `os.Error`, bytes that are not a reply, or a
+--| reply that was too late), the command fails and the next one connects again (`Options.reconnect`). A command that
+--| failed is not sent again, since it may have run. A command that waits on the server, such as `BLPOP`, must end
+--| before `Options.timeout`.
 --|
 --| There is no TLS (`rediss://`): put the server on this computer or in a trusted network, or use a tunnel.
 
@@ -68,7 +69,8 @@ type RedisError error:
     case Aborted
     --| The server sent bytes that are not a reply, or a reply of a kind that the function does not take.
     case BadReply
-    --| The connection is closed: by the server, by `close`, or by an earlier failure. `reconnect` opens it again.
+    --| The connection is closed: by `close`, or by a failure that the client does not mend itself (see
+    --| `Options.reconnect`). `reconnect` opens it again.
     case Closed
     --| A function that gives `str` got bytes that are not UTF-8. Use `get_bytes` or `call`.
     case Unicode
@@ -81,13 +83,15 @@ type Error = os.Error || RedisError
 type Options:
     --| The longest time to wait for the connection, and for each whole reply after. A late reply closes the client.
     --| `none` waits as long as it takes. `next_message` waits without it.
-    timeout  ?time.Duration = none
+    timeout   ?time.Duration = none
     --| 3 asks for RESP3 and falls back to RESP2 when the server does not have it. 2 keeps to RESP2.
-    protocol int = 3
+    protocol  int = 3
     --| A name for the connection, which `CLIENT LIST` shows.
-    name     str = ''
+    name      str = ''
     --| After the connection broke, the next command connects again, with the subscriptions. The command that failed is
-    --| not sent again, since it may have run. With `false` every command is `error.Closed` until `reconnect`.
+    --| not sent again, since it may have run. A break while a `WATCH` or a `MULTI` holds, or after `SELECT`, `AUTH` or
+    --| `CLIENT SETNAME`, is not mended, since a new connection would lose that silently. With `false` no break is.
+    --| Then every command is `error.Closed` until `reconnect`.
     reconnect bool = true
 
 --| A reply. RESP2 has only `null`, `simple`, `error`, `int`, `bulk` and `array`. RESP3 adds the rest: a hash is then a
@@ -253,16 +257,14 @@ fn (&Message) text() -> Utf8Error!str:
 --| One connection to a server, from `connect`, or lent by a `Pool` (`Pool.get`) until it goes out of scope.
 type Client:
     with NoCopy
-    -w          ^Wire
-    -target     Target
-    -opts       Options
-    -failure    str = ''
+    -w       ^Wire
+    -target  Target
+    -opts    Options
+    -failure str = ''
     -- `close` was called: no command connects again until `reconnect`.
-    -closed     bool = false
-    -- The connection broke while a `WATCH` held, so the next `transaction` must not run as if it still held.
-    -lost_watch bool = false
+    -closed  bool = false
     -- The pool that lent the client, which takes the connection back.
-    -home       ?^PoolCore = none
+    -home    ?^PoolCore = none
 
 -- The connection of a client and what it knows of the state of the server for it. A pool keeps it between the clients
 -- that it lends.
@@ -275,6 +277,8 @@ type Client:
     buf      []byte = {}
     pos      int = 0
     broken   bool = false
+    -- A command was sent and its replies were not all read, as when the fiber was cancelled while it waited.
+    busy     bool = false
     -- When the reply that is being read must have come, by the monotonic clock.
     deadline ?time.Duration = none
     -- When the last reply came, by the monotonic clock.
@@ -283,8 +287,8 @@ type Client:
     pushes   []Value = {}
     channels Map[str, bool] = {}
     patterns Map[str, bool] = {}
-    -- What `call` started on the server and did not end: `WATCH`, `MULTI`, and changes such as `SELECT` or `AUTH`
-    -- after which another client must not get the connection.
+    -- What a command started on the server and did not end: `WATCH`, `MULTI`, and changes such as `SELECT` or `AUTH`
+    -- after which another client must not get the connection, and a new connection would not be the same.
     watching bool = false
     multi    bool = false
     dirty    bool = false
@@ -327,11 +331,11 @@ fn connect(url str, opts Options) -> Error!Client:
     return c
 
 -- A client of a pool gives its connection back when it can be lent again: not broken, nothing started on the server
--- (`WATCH`, `MULTI`, `SELECT`, subscriptions), and nothing left to read.
+-- (`WATCH`, `MULTI`, `SELECT`, subscriptions), no reply awaited, and nothing left to read.
 fn (&Client) @deinit():
     core := self.home ?else return
     w := self.w
-    clean := !self.closed and !w.broken and !w.watching and !w.multi and !w.dirty and w.pos == w.buf.len() and
+    clean := !self.closed and !w.broken and !w.busy and !w.watching and !w.multi and !w.dirty and w.pos == w.buf.len() and
         w.pushes.len() == 0 and w.channels.size() + w.patterns.size() == 0
     if clean and !core.closed and core.idle.len() < core.opts.size:
         core.idle += Idle{w: w, at: time.monotonic()}
@@ -388,6 +392,32 @@ type PoolStats:
     -- The connections that are lent or idle.
     open   int = 0
     closed bool = false
+    -- The fibers that wait for a connection, first come first served, by their tickets.
+    queue  []int = {}
+    ticket int = 0
+
+-- A place in the queue of a pool, which a fiber leaves however `get` ends, also when it is cancelled.
+-type Ticket:
+    with NoCopy
+    core ^PoolCore
+    id   int
+
+fn (&Ticket) @deinit():
+    q := self.core.queue
+    for q |i, id|:
+        if id == self.id:
+            self.core.queue = q[0..i] + q[i + 1..]
+            return
+
+-- A connection that a pool counts while it connects, and stops counting when that fails or is cancelled.
+-type Slot:
+    with NoCopy
+    core ^PoolCore
+    kept bool = false
+
+fn (&Slot) @deinit():
+    if !self.kept:
+        self.core.open -= 1
 
 -type Idle:
     w  ^Wire
@@ -407,36 +437,54 @@ fn pool(url str, opts PoolOptions) -> Error!Pool:
     _ = p.get()!
     return p
 
---| Lends a client. When all connections are lent, it waits for one to come back, up to `PoolOptions.wait`. A
---| connection that broke while it was idle is opened again by the first command.
+--| Lends a client. When all connections are lent, it waits for one to come back, up to `PoolOptions.wait`, and the
+--| fibers that wait get one in the order they came. A connection that broke while it was idle is opened again by the
+--| first command. A fiber that holds all connections and asks for one more waits for itself.
 fn (&Pool) get() -> Error!Client:
     core := self.core
+    if core.closed:
+        return error.Closed
+    if core.queue.len() == 0 and has_room(core):
+        return lend(core)
+    if !time._in_fiber():
+        return error.Exhausted
     var end ?time.Duration = none
     if core.opts.wait |wait|:
         end = time.monotonic() + wait
+    ticket := Ticket{core: core, id: core.ticket}
+    core.ticket += 1
+    core.queue += ticket.id
     while:
-        if core.closed:
-            return error.Closed
-        -- The newest idle connection first: it is the likeliest to be open, and the others age out.
-        while core.idle.pop() |idle|:
-            if time.monotonic() - idle.at > core.opts.idle_timeout:
-                idle.w.conn.close()
-                core.open -= 1
-                continue
-            return Client{w: idle.w, target: core.target, opts: core.opts.client, home: core}
-        if core.open < core.opts.size:
-            core.open += 1
-            c := open_client(&core.target, &core.opts.client) !else |err|:
-                core.open -= 1
-                return err
-            c.home = core
-            return c
-        if !time._in_fiber():
-            return error.Exhausted
         if end |e|:
             if time.monotonic() >= e:
                 return error.Exhausted
         time.sleep(time.millis(1))
+        if core.closed:
+            return error.Closed
+        if core.queue[0] == ticket.id and has_room(core):
+            -- Out of the queue before it connects, so that the next one can take a connection that comes back meanwhile.
+            core.queue = core.queue[1..]
+            return lend(core)
+
+-- Whether a connection can be lent now: an idle one, or room for a new one. It closes the idle connections that are too
+-- old, which are under the newer ones.
+-fn has_room(core ^PoolCore) -> bool:
+    while core.idle.len() > 0 and time.monotonic() - core.idle[0].at > core.opts.idle_timeout:
+        core.idle[0].w.conn.close()
+        core.idle = core.idle[1..]
+        core.open -= 1
+    return core.idle.len() > 0 or core.open < core.opts.size
+
+-- The newest idle connection, which is the likeliest to be open, or a new one.
+-fn lend(core ^PoolCore) -> Error!Client:
+    if core.idle.pop() |idle|:
+        return Client{w: idle.w, target: core.target, opts: core.opts.client, home: core}
+    slot := Slot{core: core}
+    core.open += 1
+    c := open_client(&core.target, &core.opts.client)!
+    slot.kept = true
+    c.home = core
+    return c
 
 --| The connections that the pool holds now.
 fn (&Pool) stats() -> PoolStats:
@@ -543,7 +591,13 @@ fn (&Pool) @send(dst Thread) -> Pool:
 -- Sends a command without the checks of `call`, for the client itself.
 -fn (&&Client) raw(args []str) -> Error!Value:
     self.send(encode(args))!
-    return self.reply()
+    return self.answer()
+
+-- The reply of the one command that was sent.
+-fn (&&Client) answer() -> Error!Value:
+    v := self.reply()!
+    self.w.busy = false
+    return v
 
 -fn (&&Client) raw_ok(args []str) -> Error!void:
     switch self.raw(args)!:
@@ -565,33 +619,54 @@ fn (&&Client) close():
     self.closed = true
     self.lose()
 
---| Connects again, as `connect` did. A command does that itself after the connection broke (`Options.reconnect`), so
---| this is for after `close`, or to start anew. Subscriptions are made again. A `WATCH` is lost, so the next
---| `transaction` is `error.Aborted`.
+--| Connects again, as `connect` did, and subscribes again. A command does that itself after the connection broke
+--| (`Options.reconnect`), so this is for after `close`, or after a break that the client does not mend itself: one
+--| while a `WATCH` or a `MULTI` held, or after a command that changed the connection, such as `SELECT`.
 fn (&&Client) reconnect() -> Error!void:
     self.closed = false
     self.redial()!
 
--- Opens a new connection in place of the one that broke, with its subscriptions.
+-- Opens a new connection in place of the one that broke, with its subscriptions. When that fails, or the fiber is
+-- cancelled, the subscriptions are kept for the next try.
 -fn (&&Client) redial() -> Error!void:
     self.lose()
     w := self.w
-    channels := w.channels.keys()
-    patterns := w.patterns.keys()
-    if w.watching:
-        self.lost_watch = true
+    keep := Resubscribe{w: w, channels: w.channels.keys(), patterns: w.patterns.keys()}
+    self.dial_again(keep.channels, keep.patterns)!
+    keep.done = true
+
+-type Resubscribe:
+    with NoCopy
+    w        ^Wire
+    channels []str
+    patterns []str
+    done     bool = false
+
+fn (&Resubscribe) @deinit():
+    if self.done:
+        return
+    w := self.w
+    w.broken = true
+    w.conn.close()
+    w.channels.clear()
+    w.patterns.clear()
+    for self.channels |name|:
+        w.channels[name] = true
+    for self.patterns |name|:
+        w.patterns[name] = true
+
+-fn (&&Client) dial_again(channels []str, patterns []str) -> Error!void:
+    w := self.w
     w.conn = dial(&self.target, &self.opts)!
     w.buf = {}
     w.pos = 0
     w.pushes = {}
     w.channels.clear()
     w.patterns.clear()
-    w.watching, w.multi, w.dirty = false, false, false
+    w.watching, w.multi, w.dirty, w.busy = false, false, false, false
     w.used = time.monotonic()
     w.broken = false
-    self.hello() !else |err|:
-        self.lose()
-        return err
+    self.hello()!
     if channels.len() > 0:
         self.change('SUBSCRIBE', 'subscribe', channels, false, true)!
     if patterns.len() > 0:
@@ -607,23 +682,34 @@ fn (&&Client) reconnect() -> Error!void:
 
 -- Makes the connection ready for a command: it connects again after a failure, and after a pause looks whether the
 -- server closed it meanwhile (its `timeout`, a restart), so that the command does not fail for that.
+--
+-- A new connection would silently lose a `WATCH` or a `MULTI`, or what a command such as `SELECT` changed: after
+-- those, a break keeps the client closed until `reconnect`.
 -fn (&&Client) usable() -> Error!void:
     if self.closed:
         return error.Closed
     w := self.w
-    if !w.broken and w.channels.size() + w.patterns.size() == 0 and w.pos == w.buf.len() and
-        time.monotonic() - w.used > time.millis(ProbeAfterMs):
-        one := [1]byte(0)
-        open := w.conn.try_read(one[..]) !else none
-        -- Bytes that nobody asked for are as bad as the end: the connection is out of step.
-        if open == none:
-            w.used = time.monotonic()
-        else:
+    if !w.broken:
+        if w.busy:
+            -- A reply that nobody reads would come for the next command.
             self.lose()
-    if self.w.broken:
-        if !self.opts.reconnect:
+        else w.channels.size() + w.patterns.size() == 0 and w.pos == w.buf.len() and
+            time.monotonic() - w.used > time.millis(ProbeAfterMs):
+            if w.still_open():
+                w.used = time.monotonic()
+            else:
+                self.lose()
+    if w.broken:
+        if !self.opts.reconnect or w.watching or w.multi or w.dirty:
             return error.Closed
         self.redial()!
+
+-- Whether the server has not closed an idle connection. Bytes that nobody asked for are as bad as the end: the
+-- connection is out of step.
+-fn (&Wire) still_open() -> bool:
+    one := [1]byte(0)
+    got := self.conn.try_read(one[..]) !else return false
+    return got == none
 
 --| Sends a command and returns its reply. The arguments are the name and its arguments, as `redis-cli` takes them:
 --| `{'EXPIRE', 'k', '60'}`. An error of the server is `Value.error`, not a failure.
@@ -634,12 +720,14 @@ fn (&&Client) reconnect() -> Error!void:
 --| - `HELLO` and `RESET`, which change the protocol and the state that the client keeps. Use `connect` and
 --|   `reconnect`.
 --| - `MONITOR`, `SYNC`, `PSYNC` and `CLIENT REPLY`, whose replies do not come one per command.
+--| - `QUIT`, which ends the connection: use `close`. `CLIENT TRACKING` and `CLIENT CACHING`, whose pushes the client
+--|   does not read.
 fn (&&Client) call(args []str) -> Error!Value:
     check_command(args)!
     self.ready()!
     self.note(args)
     self.send(encode(args))!
-    return self.reply()
+    return self.answer()
 
 --| Sends a command whose arguments are bytes, such as a value that is not text.
 fn (&&Client) call(args [][]byte) -> Error!Value:
@@ -650,7 +738,7 @@ fn (&&Client) call(args [][]byte) -> Error!Value:
     self.ready()!
     self.note(head)
     self.send(encode(args))!
-    return self.reply()
+    return self.answer()
 
 --| Sends the commands together and returns their replies, in the same order. It saves the time of a round trip per
 --| command. Other clients may run commands between them: use `transaction` for that.
@@ -668,6 +756,7 @@ fn (&&Client) pipeline(cmds [][]str) -> Error![]Value:
     var replies []Value = {}
     for 0..cmds.len() |i|:
         replies += self.reply()!
+    self.w.busy = false
     return replies
 
 --| Runs the commands as one, between `MULTI` and `EXEC`, and returns their replies. No other client runs a command
@@ -676,8 +765,8 @@ fn (&&Client) pipeline(cmds [][]str) -> Error![]Value:
 --| running: its error is the failure.
 --|
 --| After `call({'WATCH', ...})`, it fails with `error.Aborted` and runs nothing when another client changed a watched
---| key, or when the connection broke since the `WATCH`. `MULTI`, `EXEC`, `DISCARD` and `WATCH` among the commands are
---| `error.InvalidArgument`.
+--| key. When the connection broke since the `WATCH`, it is `error.Closed` until `reconnect`. `MULTI`, `EXEC`, `DISCARD`
+--| and `WATCH` among the commands are `error.InvalidArgument`.
 fn (&&Client) transaction(cmds [][]str) -> Error![]Value:
     var out []byte = {}
     for cmds |args|:
@@ -688,19 +777,25 @@ fn (&&Client) transaction(cmds [][]str) -> Error![]Value:
             else: pass
         out += encode(args).span()
     out += encode([]str{'EXEC'}).span()
-    -- A connection that broke since `WATCH` is opened again here, and that is noted before anything is sent.
-    self.ready()!
-    if self.lost_watch:
-        self.lost_watch = false
-        return error.Aborted
     -- `MULTI` goes first and alone: when it fails, as for a user that may not run it, the commands would run outside
     -- of a transaction.
-    _ = self.run({'MULTI'})!
+    was := self.w.multi
+    _ = self.run({'MULTI'}) !else |err|:
+        self.w.multi = was
+        return err
+    for cmds |args|:
+        self.note(args)
+    return self.exec(out, cmds.len()) !else |err|:
+        -- The connection broke, and the `MULTI` with it. A `WATCH` is still lost.
+        self.w.multi = false
+        return err
+
+-fn (&&Client) exec(out []byte, n int) -> Error![]Value:
     self.send(out)!
     -- The first command that the server rejected. `EXEC` tells whether it kept the others from running: an error such
     -- as that of `WATCH` inside `MULTI` does not.
     var rejected ?str = none
-    for 0..cmds.len() |i|:
+    for 0..n |i|:
         v := self.reply()!
         switch v:
             case .error |msg|:
@@ -708,7 +803,7 @@ fn (&&Client) transaction(cmds [][]str) -> Error![]Value:
                     rejected = msg
             else: pass
     exec := self.reply()!
-    self.w.multi, self.w.watching = false, false
+    self.w.multi, self.w.watching, self.w.busy = false, false, false
     switch exec:
         case .null:
             return error.Aborted
@@ -725,20 +820,20 @@ fn (&&Client) transaction(cmds [][]str) -> Error![]Value:
     switch args[0].upper():
         case 'WATCH':
             w.watching = true
-            self.lost_watch = false
         case 'UNWATCH':
             w.watching = false
-            self.lost_watch = false
         case 'MULTI':
             w.multi = true
         case 'EXEC', 'DISCARD':
-            w.multi, w.watching = false, false
+            -- Without a `MULTI` they are errors, and a `WATCH` holds.
+            if w.multi:
+                w.multi, w.watching = false, false
         case 'AUTH', 'SELECT', 'READONLY', 'READWRITE':
             w.dirty = true
         case 'CLIENT':
             if args.len() > 1:
                 switch args[1].upper():
-                    case 'SETNAME', 'SETINFO', 'TRACKING', 'CACHING', 'NO-EVICT', 'NO-TOUCH':
+                    case 'SETNAME', 'SETINFO', 'NO-EVICT', 'NO-TOUCH':
                         w.dirty = true
                     else: pass
         else: pass
@@ -750,11 +845,13 @@ fn (&&Client) transaction(cmds [][]str) -> Error![]Value:
         return error.InvalidArgument
     switch args[0].upper():
         case 'SUBSCRIBE', 'PSUBSCRIBE', 'SSUBSCRIBE', 'UNSUBSCRIBE', 'PUNSUBSCRIBE', 'SUNSUBSCRIBE', 'MONITOR', 'HELLO',
-            'RESET', 'SYNC', 'PSYNC':
+            'RESET', 'SYNC', 'PSYNC', 'QUIT':
             return error.InvalidArgument
         case 'CLIENT':
-            if args.len() > 1 and args[1].upper() == 'REPLY':
-                return error.InvalidArgument
+            if args.len() > 1:
+                switch args[1].upper():
+                    case 'REPLY', 'TRACKING', 'CACHING': return error.InvalidArgument
+                    else: pass
         else: pass
 
 -- Makes the client ready for a command, and fails when it subscribed with RESP2.
@@ -783,6 +880,7 @@ fn (&&Client) transaction(cmds [][]str) -> Error![]Value:
     return out
 
 -fn (&&Client) send(data []byte) -> Error!void:
+    self.w.busy = true
     self.w.conn.set_timeout(self.opts.timeout) !else |err|:
         self.lose()
         return err
@@ -1193,6 +1291,11 @@ fn (&&Client) punsubscribe(patterns []str) -> Error!void:
 -fn (&&Client) change(cmd str, kind str, names []str, patterns bool, add bool) -> Error!void:
     if add and names.len() == 0:
         return error.InvalidArgument
+    if !add and self.w.broken and !self.closed:
+        -- Nothing to tell the server: the next connection does not subscribe to them. So a subscription that the server
+        -- now refuses can be dropped.
+        self.forget(names, patterns)
+        return
     self.usable()!
     args := []str{cmd}
     args += names
@@ -1207,7 +1310,9 @@ fn (&&Client) punsubscribe(patterns []str) -> Error!void:
             -- With RESP3 an error reply is not a push.
             if v.as_str() == none:
                 switch v:
-                    case .error |msg|: return self.fail(msg)
+                    case .error |msg|:
+                        self.w.busy = false
+                        return self.fail(msg)
                     else: pass
             self.lose()
             return error.BadReply
@@ -1226,6 +1331,21 @@ fn (&&Client) punsubscribe(patterns []str) -> Error!void:
             left -= 1
         else:
             self.keep(v)!
+    self.w.busy = false
+
+-fn (&&Client) forget(names []str, patterns bool):
+    w := self.w
+    if names.len() == 0:
+        if patterns:
+            w.patterns.clear()
+        else:
+            w.channels.clear()
+        return
+    for names |name|:
+        if patterns:
+            _ = w.patterns.try_remove(name)
+        else:
+            _ = w.channels.try_remove(name)
 
 --| Waits for a message of a channel that the client subscribed to, as long as it takes: `Options.timeout` does not
 --| count here.

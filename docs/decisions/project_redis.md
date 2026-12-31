@@ -35,10 +35,8 @@ v9.24.1, node-redis 6.4.0, Bun 1.5.0).
   첫 낱말로 `WrongType` · `Auth` · `NoPermission` · `NoScript` · `ReadOnly` · `Busy` · `Reply`로 바꾸고 문구를
   `last_error()`에 둔다. Cyber의 error에는 payload가 없어서다. `ReadOnly` · `Busy`는 `os.Error`의 같은 이름과 한 값이
   된다. 소켓에서는 EROFS · EBUSY가 나지 않아 그대로 두었다(리뷰가 지적, 해 낮음).
-- 연결 하나가 `Client` 하나다. 연결이 끊기거나 읽을 수 없는 바이트가 오거나 응답이 늦으면 client를 닫고, 그 뒤 명령은
-  `error.Closed`다. 자동 재연결과 재전송은 하지 않는다. 재전송은 멱등이 아닌 명령을 두 번 돌릴 수 있고, 재연결은 `WATCH`
-  와 구독을 조용히 잃어 `WATCH` 없이 트랜잭션을 돌리게 된다. `reconnect()`를 부르게 하고, 자동 처리는 풀(다음 단계)에서
-  정한다.
+- 연결 하나가 `Client` 하나다. 연결이 끊기거나 읽을 수 없는 바이트가 오거나 응답이 늦으면 그 명령이 실패한다. 처음에는
+  그 뒤를 `error.Closed`로 두었으나, HTTP 서버와 함께 쓰는 전제라 자동 재연결을 넣었다(아래 "풀과 재연결").
 - `Options.timeout`은 연결과 응답 하나 전체에 걸리는 마감 시각이다(읽기마다가 아님). 한 바이트씩 흘리는 서버가 응답을
   끝없이 끌지 못하게 한다(보안 리뷰). 쓰기에도 같은 값을 건다. 기본은 `net`과 같이 제한 없음이다. 다른 클라이언트의 5초
   기본은 `BLPOP` 같은 명령을 끊어서 넣지 않았다.
@@ -64,10 +62,54 @@ v9.24.1, node-redis 6.4.0, Bun 1.5.0).
   함께 받으므로 `error.InvalidUrl`이다. `rediss://`는 TLS 소켓이 없어 `error.Unsupported`다.
 - `keys(pattern)`은 `SCAN ... COUNT 1000`을 커서 끝까지 돌리고 겹친 키를 뺀다. `KEYS`는 서버를 막아서 쓰지 않는다.
 
+## 풀과 재연결 (2026-12-31)
+
+사용자: "HTTP 서버와 함께 쓰이는 전제라 연결 풀과 자동 재연결이 있어야 한다."
+
+- 연결의 상태(소켓, 버퍼, 프로토콜, 구독, `WATCH` · `MULTI` · 더러움 표시, 마지막 사용 시각)를 `^Wire`로 떼었다.
+  `Client`는 `^Wire`와 대상 · 옵션 · 빌려 준 풀(`home ?^PoolCore`)을 쥔다. 순환은 없다: 풀 → wire, client → 풀 · wire.
+- `redis.pool(url, opts)`는 복사할 수 있는 핸들 `Pool{core ^PoolCore}`다. 핸들러 클로저가 `NoCopy`를 잡을 수 없어서
+  `Future`처럼 박스를 쥔 핸들로 했다. `pool.get()`이 `Client`를 빌려 주고, client의 `@deinit`이 wire를 돌려준다.
+  빌린 client가 `connect`의 것과 같은 타입이라 명령 API를 따로 두지 않는다(go-redis · redis-py와 달리 빌림이 스코프에
+  묶인다). 만들 때 한 번 연결해 주소 · 비밀번호의 잘못을 바로 드러낸다.
+- 돌려받는 조건: 닫히거나 끊기지 않았고, 읽다 만 바이트 · 큐에 든 push · 구독이 없고, `call`로 연 `WATCH` · `MULTI`가
+  끝났고, 연결의 상태를 바꾸는 명령(`SELECT`, `AUTH`, `READONLY` · `READWRITE`, `CLIENT SETNAME` · `SETINFO` ·
+  `NO-EVICT` · `NO-TOUCH`)을 보내지 않았다(`transaction` 안의 명령도 센다). 보낸 명령의 응답을 다 읽었다(`busy`. 응답을
+  기다리던 fiber가 취소되면 그 응답이 다음 차용자에게 간다). 아니면 닫는다. 다른 요청이 다른 DB나 사용자로 명령을
+  보내는 일을 막는다. `transaction`이 쓰는 `MULTI` · `EXEC`는 끝나므로 깨끗하다.
+- 빌려 줄 연결은 가장 최근에 돌아온 것부터(LIFO). 살아 있을 가능성이 크고, 남는 연결은 `idle_timeout`(5분)으로 늙어
+  닫힌다. 다 빌려 주면 fiber 안에서는 1 ms씩 자며 `wait`(5초)까지 기다리고 `error.Exhausted`다. fiber 밖에서는 돌려줄
+  코드가 돌 수 없어 바로 실패한다. 기다림을 `FutureResolver`로 하지 않은 것은 그 타입을 보낼 수 없어서 `Pool.@send`가
+  컴파일되지 않기 때문이다. 기다리는 fiber는 번호표(`queue`)로 온 차례대로 받고, 번호표는 `@deinit`이 있는 값이라 취소된
+  fiber도 줄에서 빠진다. 연결하는 동안의 자리도 같은 방식(`Slot`)으로 취소 때 돌려놓는다.
+  한계: 대기는 1 ms 폴링이라 경합 때 넘겨주기가 초당 천 번쯤으로 묶이고, 대기자마다 초당 천 번 깬다. 보낼 수 있는 깨우기
+  수단이 생기면 `@deinit`이 줄의 첫 fiber를 깨우게 바꾼다.
+- 다른 스레드로 보낸 풀은 같은 옵션의 빈 풀이다(`Pool.@send`가 새 `^PoolCore`를 `dst.send`로 보냄). 연결을 두 스레드가
+  함께 쓸 수 없고, Cyber에는 스레드 사이 공유 메모리가 없다. `serve_parallel`의 요청 스레드마다 연결하고 스레드가 끝나면
+  닫는다. 재사용이 필요하면 `serve`를 쓴다. `Client`는 `NoCopy` + `@deinit`에 `@send`가 없어 보낼 수 없다(컴파일 오류,
+  클로저가 잡으면 `serve_parallel`이 시작할 때 panic).
+- 자동 재연결(`Options.reconnect`, 기본 켬): 실패한 명령은 다시 보내지 않는다(멱등이 아닐 수 있음. redis-py · go-redis는
+  재시도하지만 "적어도 한 번"이 된다). 다음 명령이 다시 연결해 `HELLO` · `AUTH` · `SELECT`와 구독을 되살린다. 다시
+  연결하다 실패해도 구독 목록은 남겨 다음 시도에서 되살린다.
+- `WATCH`나 `call`의 `MULTI`가 남았거나, 연결 상태를 바꾸는 명령(위 목록)을 보낸 뒤 끊기면 자동으로 다시 연결하지 않고
+  `reconnect()`까지 `error.Closed`다. 처음에는 `WATCH`만 표시해 다음 `transaction`을 `error.Aborted`로 막았으나, 리뷰에서
+  `call`로 한 `MULTI` · `EXEC`가 표시를 지나치고, `SELECT 7` 뒤 재연결이 DB 0에 쓰고, `MULTI` 뒤 재연결이 큐에 넣을 명령을
+  바로 실행하는 것이 드러났다. 새 연결이 조용히 잃는 상태가 있으면 사용자가 알고 다시 열게 한다. `transaction`이 쓰는
+  `MULTI`는 실패하면 함께 끝난 것으로 보고, `MULTI` 자체가 실패하면 표시를 되돌린다. 표시는 보내기 전에 서므로,
+  `WATCH` · `SELECT`를 보내다 끊겨도 `reconnect()`가 필요하다(보수적인 쪽).
+- 다시 연결하다 실패하거나 그 fiber가 취소되면 구독 목록을 되살려 다음 시도에 쓴다(`Resubscribe`의 `@deinit`). 끊긴
+  상태의 `unsubscribe`는 서버에 보내지 않고 목록에서만 지운다. 서버가 거절하게 된 구독(ACL)에서 빠져나올 길이다.
+- `QUIT`(풀로 돌아가 다음 차용자가 닫힌 연결을 받음)과 `CLIENT TRACKING` · `CACHING`(무효화 push를 읽는 API가 없고, 쉬는
+  연결에 온 push를 probe가 끊김으로 봄)은 거절한다.
+- 서버가 쉬는 연결을 닫는 경우(`timeout` 설정, 재시작)에 첫 명령이 실패하지 않게, 1초 넘게 쓰지 않은 연결은 명령 전에
+  `net.Conn.try_read`로 본다. `none`이면 열려 있고, 0 · 바이트 · 오류면 닫고 다시 연결한다. 시스템 호출 하나이고 왕복이
+  없다(redis-py의 `health_check_interval`은 `PING` 왕복). 구독 중이거나 버퍼에 읽을 것이 있으면 보지 않는다. 그
+  사이에 서버가 닫으면 그 명령은 실패한다.
+- `net.Conn.try_read`는 이 일로 더했다(Tokio `try_read`, `MSG_DONTWAIT`의 `recv`). 시간 제한 0은 `set_timeout`이 받지
+  않고, 1 ns는 스레드에서 poll이 1 ms를 기다린다.
+
 ## 범위 밖 · 다음
 
-- 연결 풀과 자동 재연결: `http_server.serve`의 fiber들이 한 client를 함께 쓸 수 없으므로 백엔드에는 풀이 필요하다.
-  `project_backend_server.md`의 "풀이 `^T` 순환을 만들지 않게 인덱스로" 원칙을 따른다.
-- client를 다른 스레드로 보내는 `@send`(`serve_parallel`의 핸들러), 명령별 timeout(`BLPOP`), TLS, Cluster(`MOVED` ·
-  `ASK`), Sentinel, `SSUBSCRIBE`, client-side caching(`CLIENT TRACKING`의 `invalidate` push를 읽는 API).
+- 명령별 timeout(`BLPOP`), TLS, Cluster(`MOVED` · `ASK`), Sentinel, `SSUBSCRIBE`, client-side caching(`CLIENT TRACKING`의
+  `invalidate` push를 읽는 API). 재시도를 원하는 명령에 쓰는 `retry` 모듈과의 조합 예.
 - 정렬 집합 · 스트림 등 타입이 있는 함수는 쓸 일이 생기면 더한다. 지금은 `call`과 `Value`로 된다.

@@ -1,0 +1,289 @@
+use net
+use redis
+use t 'test'
+use time
+
+-- The client against a server that answers each command with bytes from a script: RESP3 and RESP2 replies, replies
+-- in pieces, pushes between replies, and bytes that are not a reply.
+
+-- What the server does for one command: it checks that the command is `want` (its words joined by spaces) and sends
+-- the pieces of `reply`, with `pause` milliseconds before each piece after the first. An empty `want` sends without
+-- waiting for a command. `close` ends the connection after the reply.
+type Step:
+    want  str
+    reply []str = {}
+    pause int = 0
+    close bool = false
+
+type Peer:
+    with NoCopy
+    conn net.Conn
+    buf  []byte = {}
+
+fn (&&Peer) line() -> !?str:
+    while:
+        if self.buf.len() > 0:
+            if self.buf.span().index('\n') |at|:
+                s := str(self.buf[0..at - 1])
+                self.buf = self.buf[at + 1..]
+                return s
+        chunk := [4096]byte(0)
+        n := self.conn.read(chunk[..])!
+        if n == 0:
+            return none
+        self.buf += chunk[0..n]
+
+-- The next command, its words joined by spaces, or `none` when the client closed the connection.
+fn (&&Peer) command() -> !?str:
+    head := self.line()! ?else return none
+    n := int.parse(head[1..])!
+    var words []str = {}
+    for 0..n |i|:
+        _ = self.line()!
+        words += self.line()!.?
+    return words.join(' ')
+
+fn serve(l net.Listener, scripts [][]Step) -> !void:
+    for scripts |script|:
+        p := Peer{conn: l.accept()!}
+        closed := false
+        for script |step|:
+            if step.want != '':
+                got := p.command()! ?else return
+                if got != step.want:
+                    p.conn.write('-ERR test: want %{step.want}, got %{got}\r\n')!
+                    continue
+            for step.reply |i, piece|:
+                if i > 0 and step.pause > 0:
+                    time.sleep(time.millis(step.pause))
+                p.conn.write(piece)!
+            if step.close:
+                p.conn.close()
+                closed = true
+                break
+        -- Waits for the client to close, so that it reads all.
+        while !closed and p.command()! != none:
+            pass
+
+fn ok(want str) -> Step:
+    return {want: want, reply: {'+OK\r\n'}}
+
+fn says(want str, reply str) -> Step:
+    return {want: want, reply: {reply}}
+
+hello3 := says('HELLO 3', '%1\r\n$5\r\nproto\r\n:3\r\n')
+msg := '>3\r\n$7\r\nmessage\r\n$2\r\nch\r\n$2\r\nhi\r\n'
+
+scripts := [][]Step{
+    -- RESP3, with a password, a name and a database.
+    {
+        says('HELLO 3 AUTH ann pw SETNAME me', '%1\r\n$5\r\nproto\r\n:3\r\n'),
+        ok('SELECT 2'),
+        {want: 'GET a', reply: {'$5\r\nhe', 'llo', '\r', '\n'}, pause: 5},
+        -- An attribute is skipped.
+        says('T double', '|1\r\n+ttl\r\n:3\r\n,1.5\r\n'),
+        says('T verbatim', '=8\r\ntxt:abcd\r\n'),
+        says('T big', '(12345678901234567890\r\n'),
+        says('T bool', '#t\r\n'),
+        says('T null', '_\r\n'),
+        says('T set', '~2\r\n:1\r\n+two\r\n'),
+        says('T blob error', '!9\r\nERR oops!\r\n'),
+        says('HGETALL h', '%2\r\n$1\r\na\r\n$1\r\n1\r\n$1\r\nb\r\n$1\r\n2\r\n'),
+        -- A push before the reply is kept for `next_message`.
+        says('T push', msg + ':7\r\n'),
+        says('GET w', '-WRONGTYPE Operation against a key holding the wrong kind of value\r\n'),
+        says('GET ro', '-READONLY You can\'t write against a read only replica.\r\n'),
+        says('T inf', ',-inf\r\n'),
+        says('T nested', '*2\r\n*1\r\n$0\r\n\r\n%1\r\n:1\r\n_\r\n'),
+        -- A pipeline: the commands come together and each gets its reply.
+        says('INCR a', ':1\r\n'),
+        says('NOPE', '-ERR unknown command\r\n'),
+        says('GET a', '$1\r\n1\r\n'),
+        -- A transaction that the server rejects before it runs.
+        ok('MULTI'),
+        says('INCR a', '+QUEUED\r\n'),
+        says('NOPE', '-ERR unknown command \'NOPE\'\r\n'),
+        says('EXEC', '-EXECABORT Transaction discarded because of previous errors.\r\n'),
+        -- One that a `WATCH` aborts.
+        ok('MULTI'),
+        says('INCR a', '+QUEUED\r\n'),
+        says('EXEC', '_\r\n'),
+        -- One that runs, with an error inside.
+        ok('MULTI'),
+        says('INCR a', '+QUEUED\r\n'),
+        says('INCR l', '+QUEUED\r\n'),
+        says('EXEC', '*2\r\n:2\r\n-WRONGTYPE no\r\n'),
+        -- `keys` follows the cursor and drops a key that comes twice.
+        says('SCAN 0 MATCH k:* COUNT 1000', '*2\r\n$2\r\n17\r\n*2\r\n$3\r\nk:1\r\n$3\r\nk:2\r\n'),
+        says('SCAN 17 MATCH k:* COUNT 1000', '*2\r\n$1\r\n0\r\n*2\r\n$3\r\nk:2\r\n$3\r\nk:3\r\n'),
+        says('SET k v PX 1500 NX', '_\r\n'),
+        says('SET k v KEEPTTL XX', '+OK\r\n'),
+        says('PTTL k', ':-1\r\n'),
+        says('PTTL k', ':2500\r\n'),
+        -- Bytes that are not a reply close the client.
+        says('GET bad', '?what\r\n'),
+    },
+    -- A server without `HELLO`: RESP2.
+    {
+        says('HELLO 3 AUTH default pw SETNAME me', '-ERR unknown command \'HELLO\', with args beginning with: \'3\'\r\n'),
+        ok('AUTH pw'),
+        ok('CLIENT SETNAME me'),
+        says('HGETALL h', '*4\r\n$1\r\na\r\n$1\r\n1\r\n$1\r\nb\r\n$1\r\n2\r\n'),
+        says('GET x', '$-1\r\n'),
+        says('BLPOP l 1', '*-1\r\n'),
+        says('ZSCORE z m', '$3\r\n2.5\r\n'),
+        says('EXISTS k', ':1\r\n'),
+        -- With RESP2 the confirmations and the messages are arrays.
+        says('SUBSCRIBE a b', '*3\r\n$9\r\nsubscribe\r\n$1\r\na\r\n:1\r\n*3\r\n$7\r\nmessage\r\n$1\r\na\r\n$1\r\nx\r\n' +
+            '*3\r\n$9\r\nsubscribe\r\n$1\r\nb\r\n:2\r\n'),
+        says('UNSUBSCRIBE', '*3\r\n$11\r\nunsubscribe\r\n$1\r\na\r\n:1\r\n*3\r\n$11\r\nunsubscribe\r\n$1\r\nb\r\n:0\r\n'),
+        says('GET x', '$1\r\ny\r\n'),
+        -- Arrays deeper than `MaxDepth`.
+        says('T deep', '*1\r\n'.repeat(redis.MaxDepth + 2) + ':1\r\n'),
+    },
+    -- A server without RESP3, and no password.
+    {
+        says('HELLO 3', '-NOPROTO unsupported protocol version\r\n'),
+        ok('SELECT 1'),
+        ok('PING'),
+    },
+    -- `HELLO` that does not take the password.
+    {
+        says('HELLO 3 AUTH default bad', '-WRONGPASS invalid username-password pair or user is disabled.\r\n'),
+    },
+    -- `protocol: 2` does not send `HELLO`.
+    {
+        ok('PING'),
+    },
+    -- A message that comes in pieces, around the end of a wait.
+    {
+        hello3,
+        says('SUBSCRIBE ch', '>3\r\n$9\r\nsubscribe\r\n$2\r\nch\r\n:1\r\n'),
+        {want: '', reply: {'>3\r\n$7\r\nmessage\r\n$2\r\nch', '\r\n$2\r\nhi\r\n'}, pause: 150},
+        says('PSUBSCRIBE n.*', '>3\r\n$10\r\npsubscribe\r\n$3\r\nn.*\r\n:2\r\n'),
+        {want: '', reply: {'>4\r\n$8\r\npmessage\r\n$3\r\nn.*\r\n$3\r\nn.a\r\n$1\r\nz\r\n'}},
+        -- With RESP3 other commands go on while subscribed.
+        says('GET k', '>3\r\n$7\r\nmessage\r\n$2\r\nch\r\n$1\r\nq\r\n$1\r\nv\r\n'),
+    },
+    -- The server closes the connection in the middle of a reply.
+    {
+        hello3,
+        {want: 'GET a', reply: {'$10\r\nabc'}, close: true},
+    },
+    -- A reply that is too late.
+    {
+        hello3,
+        {want: 'GET slow', reply: {'', '$1\r\nx\r\n'}, pause: 300},
+    },
+}
+
+l := net.listen('127.0.0.1', 0)!
+port := l.port()
+base := 'redis://127.0.0.1:%{port}'
+server := spawn serve(move l, scripts)
+
+-- RESP3.
+r := redis.connect('redis://ann:pw@127.0.0.1:%{port}/2', {name: 'me'})!
+t.eq(3, r.protocol())
+t.eq('hello', r.get('a')!.?)
+t.eq(1.5, r.call({'T', 'double'})!.as_float().?)
+t.eq('"abcd"', r.call({'T', 'verbatim'})!.text())
+t.eq('(big number) 12345678901234567890', r.call({'T', 'big'})!.text())
+t.eq(true, r.call({'T', 'bool'})!.as_bool().?)
+t.eq(true, r.call({'T', 'null'})!.is_null())
+t.eq('{(integer) 1, two}', r.call({'T', 'set'})!.text())
+t.eq('(error) ERR oops!', r.call({'T', 'blob', 'error'})!.text())
+h := r.hgetall('h')!
+t.eq('1 2', '%{h['a']} %{h['b']}')
+t.eq(7, r.call({'T', 'push'})!.as_int().?)
+m := r.next_message()!
+t.eq('ch  hi', '%{m.channel} %{m.pattern} %{m.text()!}')
+t.eq(error.WrongType, r.get('w').unwrap_error())
+t.eq('WRONGTYPE Operation against a key holding the wrong kind of value', r.last_error())
+t.eq(error.ReadOnly, r.get('ro').unwrap_error())
+t.eq(true, r.call({'T', 'inf'})!.as_float().? < 0.0)
+t.eq('[[""], {(integer) 1: (nil)}]', r.call({'T', 'nested'})!.text())
+replies := r.pipeline({{'INCR', 'a'}, {'NOPE'}, {'GET', 'a'}})!
+t.eq('(integer) 1|(error) ERR unknown command|"1"', '%{replies[0].text()}|%{replies[1].text()}|%{replies[2].text()}')
+t.eq(error.Reply, r.transaction({{'INCR', 'a'}, {'NOPE'}}).unwrap_error())
+t.eq('ERR unknown command \'NOPE\'', r.last_error())
+t.eq(error.Aborted, r.transaction({{'INCR', 'a'}}).unwrap_error())
+tx := r.transaction({{'INCR', 'a'}, {'INCR', 'l'}})!
+t.eq('(integer) 2|(error) WRONGTYPE no', '%{tx[0].text()}|%{tx[1].text()}')
+t.eq('k:1,k:2,k:3', r.keys('k:*')!.join(','))
+t.eq(false, r.set('k', 'v', {ttl: time.millis(1500), nx: true})!)
+t.eq(true, r.set('k', 'v', {keep_ttl: true, xx: true})!)
+t.eq(true, r.ttl('k')! == none)
+t.eq(2500, r.ttl('k')!.?.millis())
+t.eq(error.BadReply, r.get('bad').unwrap_error())
+t.eq(error.Closed, r.get('bad').unwrap_error())
+-- Refused before anything is sent.
+t.eq(error.InvalidArgument, r.call({'subscribe', 'x'}).unwrap_error())
+t.eq(error.InvalidArgument, r.call([]str{}).unwrap_error())
+t.eq(error.InvalidArgument, r.pipeline({{'GET', 'a'}, {'MONITOR'}}).unwrap_error())
+r.close()
+
+-- RESP2.
+r2 := redis.connect('redis://:pw@127.0.0.1:%{port}', {name: 'me'})!
+t.eq(2, r2.protocol())
+h2 := r2.hgetall('h')!
+t.eq('1 2', '%{h2['a']} %{h2['b']}')
+t.eq(true, r2.get('x')! == none)
+t.eq(true, r2.call({'BLPOP', 'l', '1'})!.is_null())
+t.eq(2.5, r2.call({'ZSCORE', 'z', 'm'})!.as_float().?)
+t.eq(true, r2.exists('k')!)
+r2.subscribe({'a', 'b'})!
+t.eq(error.Subscribed, r2.get('x').unwrap_error())
+m2 := r2.next_message()!
+t.eq('a x', '%{m2.channel} %{m2.text()!}')
+r2.unsubscribe({})!
+t.eq('y', r2.get('x')!.?)
+t.eq(error.BadReply, r2.call({'T', 'deep'}).unwrap_error())
+r2.close()
+
+r3 := redis.connect(base + '/1')!
+t.eq(2, r3.protocol())
+r3.ping()!
+r3.close()
+
+t.eq(error.Auth, redis.connect('redis://:bad@127.0.0.1:%{port}').unwrap_error())
+
+r4 := redis.connect(base, {protocol: 2})!
+r4.ping()!
+r4.close()
+
+-- A wait that ends in the middle of a message keeps its first part for the next read.
+r5 := redis.connect(base)!
+r5.subscribe({'ch'})!
+t.eq(true, r5.next_message(time.millis(50))! == none)
+m5 := r5.next_message(time.seconds(5))!.?
+t.eq('ch hi', '%{m5.channel} %{m5.text()!}')
+r5.psubscribe({'n.*'})!
+m6 := r5.next_message()!
+t.eq('n.a n.* z', '%{m6.channel} %{m6.pattern} %{m6.text()!}')
+t.eq('v', r5.get('k')!.?)
+t.eq('q', r5.next_message()!.text()!)
+r5.close()
+
+r6 := redis.connect(base)!
+t.eq(error.Closed, r6.get('a').unwrap_error())
+t.eq(error.Closed, r6.ping().unwrap_error())
+r6.close()
+
+r7 := redis.connect(base, {timeout: time.millis(100)})!
+t.eq(error.TimedOut, r7.get('slow').unwrap_error())
+t.eq(error.Closed, r7.get('slow').unwrap_error())
+r7.close()
+
+server.await()!
+
+-- URLs that are refused before connecting.
+t.eq(error.Unsupported, redis.connect('rediss://h').unwrap_error())
+t.eq(error.InvalidUrl, redis.connect('http://h').unwrap_error())
+t.eq(error.InvalidUrl, redis.connect('redis://h/x').unwrap_error())
+t.eq(error.InvalidUrl, redis.connect('redis://h/-1').unwrap_error())
+t.eq(error.InvalidUrl, redis.connect('redis://h?color=red').unwrap_error())
+t.eq(error.InvalidUrl, redis.connect('unix://h/run/r.sock').unwrap_error())
+t.eq(error.InvalidArgument, redis.connect('redis://h', {protocol: 4}).unwrap_error())
+
+--cytest: pass

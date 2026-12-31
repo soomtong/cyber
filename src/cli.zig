@@ -82,6 +82,7 @@ const named_std_mods = [_]StdEntry{
     .{ "http", .{ .src = http_mod.Src, .bind_fn = &http_mod.bind } },
     .{ "http_server", .{ .src = @embedFile("std/http_server.cy") } },
     .{ "coap", .{ .src = @embedFile("std/coap.cy") } },
+    .{ "redis", .{ .src = @embedFile("std/redis.cy") } },
     .{ "cli", .{ .src = Src, .bind_fn = &bind } },
 };
 

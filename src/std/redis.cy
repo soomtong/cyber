@@ -1,0 +1,964 @@
+use net
+use os
+use time
+use url
+
+--| A client of Redis and of servers that speak its protocol, such as Valkey, KeyDB and Dragonfly. It speaks RESP3 when
+--| the server knows it (Redis 6 and later) and RESP2 otherwise.
+--|
+--| ```cy
+--| use redis
+--| use time
+--|
+--| r := redis.connect('redis://127.0.0.1:6379')!
+--| r.set('greeting', 'hello')!
+--| print(r.get('greeting')!.?)                       --> hello
+--| n := r.incr('visits')!
+--| _ = r.expire('visits', time.minutes(10))!
+--| _ = r.set('lock', 'me', {nx: true, ttl: time.seconds(30)})!
+--| v := r.call({'HSET', 'user:1', 'name', 'Ann'})!   -- Any command, with the reply as a `Value`.
+--| ```
+--|
+--| A function such as `get` turns an error reply of the server into a failure: `error.WrongType` for a key of another
+--| kind, `error.Reply` for most others. `last_error()` has the text of the server. `call`, `pipeline` and `transaction`
+--| give error replies as `Value.error` instead, and fail only when the connection does.
+--|
+--| A `Client` is one connection. Commands go one after another, so two fibers cannot use one client together. When the
+--| connection breaks (`os.Error`, `error.Closed`, `error.BadReply`, or a reply that was too late), the client is closed:
+--| every command fails with `error.Closed` until `reconnect`. A command that failed is not sent again, since it may have
+--| run.
+--|
+--| There is no TLS (`rediss://`): put the server on this computer or in a trusted network, or use a tunnel.
+
+--| The port of a URL without one.
+const Port = 6379
+
+--| Replies stop with `error.BadReply` when arrays, maps and sets nest deeper than this.
+const MaxDepth = 64
+
+--| The errors besides those of `os.Error` (`ConnectionRefused`, `TimedOut`, ...).
+type RedisError error:
+    --| The URL is not `redis://...` or `unix://...`.
+    case InvalidUrl
+    --| The server answered with an error that none of the cases below name. `last_error()` has its text.
+    case Reply
+    --| `WRONGTYPE`: the key holds a value of another kind, such as a list for `get`.
+    case WrongType
+    --| `NOAUTH` or `WRONGPASS`: the server needs a password, or did not take the user and the password.
+    case Auth
+    --| `NOPERM`: the user may not run the command or use the key.
+    case NoPermission
+    --| `NOSCRIPT`: `EVALSHA` names a script that the server does not have.
+    case NoScript
+    --| `READONLY`: the server is a replica.
+    case ReadOnly
+    --| `BUSY`, `LOADING`, `MASTERDOWN` or `TRYAGAIN`: the server cannot answer now. Try again later.
+    case Busy
+    --| `transaction` did not run: a key of `WATCH` changed.
+    case Aborted
+    --| The server sent bytes that are not a reply, or a reply of a kind that the function does not take.
+    case BadReply
+    --| The connection is closed: by the server, by `close`, or by an earlier failure. `reconnect` opens it again.
+    case Closed
+    --| A function that gives `str` got bytes that are not UTF-8. Use `get_bytes` or `call`.
+    case Unicode
+    --| With RESP2, a client that subscribed takes only `subscribe`, `unsubscribe` and `next_message`.
+    case Subscribed
+
+type Error = os.Error || RedisError
+
+--| How `connect` connects.
+type Options:
+    --| The longest time to wait for the connection, and for each reply after. A late reply closes the client. `none`
+    --| waits as long as it takes.
+    timeout  ?time.Duration = none
+    --| 3 asks for RESP3 and falls back to RESP2 when the server does not have it. 2 keeps to RESP2.
+    protocol int = 3
+    --| A name for the connection, which `CLIENT LIST` shows.
+    name     str = ''
+
+--| A reply. RESP2 has only `null`, `simple`, `error`, `int`, `bulk` and `array`. RESP3 adds the rest: a hash is then a
+--| `map`, and a score a `double`. `as_map` and `as_float` read both forms.
+type Value enum:
+    case null
+    --| A short status, such as `OK` or `PONG`.
+    case simple str
+    --| An error, such as `ERR unknown command 'FOO'`. Its first word is a code: `ERR`, `WRONGTYPE`, `NOSCRIPT`, ...
+    case error  str
+    case int    int
+    --| Bytes, such as the value of a key.
+    case bulk   []byte
+    case array  []Value
+    case double float
+    case bool   bool
+    --| An integer that does not fit `int`, in decimal digits.
+    case big    str
+    case map    []Pair
+    case set    []Value
+    --| A message that the server sent without a command, such as one of a channel.
+    case push   []Value
+
+--| A member of `Value.map`.
+type Pair:
+    key   Value
+    value Value
+
+--| Whether the value is `null`, as the reply of `GET` for a missing key.
+fn (&Value) is_null() -> bool:
+    switch self.*:
+        case .null: return true
+        else: return false
+
+--| The text of `bulk` when it is UTF-8, of `simple` and of `big`.
+fn (&Value) as_str() -> ?str:
+    switch self.*:
+        case .bulk |b|:
+            return str.from_utf8(b) !else return none
+        case .simple |s|: return s
+        case .big |s|: return s
+        else: return none
+
+--| The bytes of `bulk` and of `simple`.
+fn (&Value) as_bytes() -> ?[]byte:
+    switch self.*:
+        case .bulk |b|: return b
+        case .simple |s|: return s.to_bytes()
+        else: return none
+
+--| An `int`, or `bulk` and `simple` that are an integer in decimal, as `INCRBY` stores it.
+fn (&Value) as_int() -> ?int:
+    switch self.*:
+        case .int |n|: return n
+        case .bulk |b|:
+            return int.parse(str(b)) !else return none
+        case .simple |s|:
+            return int.parse(s) !else return none
+        else: return none
+
+--| A `double`, an `int`, or `bulk` that is a number, as RESP2 sends a score.
+fn (&Value) as_float() -> ?float:
+    switch self.*:
+        case .double |f|: return f
+        case .int |n|: return float(n)
+        case .bulk |b|:
+            return parse_double(str(b))
+        else: return none
+
+--| A `bool`, or the `int` 0 or 1 that RESP2 sends for one.
+fn (&Value) as_bool() -> ?bool:
+    switch self.*:
+        case .bool |b|: return b
+        case .int |n|:
+            if n == 0 or n == 1:
+                return n == 1
+            return none
+        else: return none
+
+--| The elements of `array`, `set` and `push`.
+fn (&Value) as_array() -> ?[]Value:
+    switch self.*:
+        case .array |a|: return a
+        case .set |a|: return a
+        case .push |a|: return a
+        else: return none
+
+--| The pairs of `map`, or of an `array` of keys and values one after another, as RESP2 sends a hash.
+fn (&Value) as_map() -> ?[]Pair:
+    switch self.*:
+        case .map |m|: return m
+        case .array |a|:
+            if a.len() % 2 != 0:
+                return none
+            var pairs []Pair = {}
+            for 0..a.len() / 2 |i|:
+                pairs += Pair{key: a[2 * i], value: a[2 * i + 1]}
+            return pairs
+        else: return none
+
+--| The value as `redis-cli` prints it, on one line: `"hello"`, `(integer) 3`, `(nil)`, `["a", "b"]`.
+fn (&Value) text() -> str:
+    switch self.*:
+        case .null: return '(nil)'
+        case .simple |s|: return s
+        case .error |s|: return '(error) %{s}'
+        case .int |n|: return '(integer) %{n}'
+        case .bulk |b|: return quote(b)
+        case .double |f|: return '(double) %{f}'
+        case .bool |b|: return '(boolean) %{b}'
+        case .big |s|: return '(big number) %{s}'
+        case .array |a|: return '[%{join(a)}]'
+        case .set |a|: return '{%{join(a)}}'
+        case .push |a|: return '>[%{join(a)}]'
+        case .map |m|:
+            var parts []str = {}
+            for m |&p|:
+                parts += '%{p.key.text()}: %{p.value.text()}'
+            return '{%{parts.join(', ')}}'
+
+-fn join(a []Value) -> str:
+    var parts []str = {}
+    for a |&v|:
+        parts += v.text()
+    return parts.join(', ')
+
+-- Bytes in double quotes, with `\"`, `\\` and `\xHH` for the bytes that do not print.
+-fn quote(b []byte) -> str:
+    var out []byte = {'"'}
+    for b |c|:
+        if c == '"' or c == '\\':
+            out += '\\'
+            out += c
+        else c >= 0x20 and c < 0x7f:
+            out += c
+        else:
+            out += '\\x%{int(c).fmt(.hex, {pad: '0', width: 2})}'.to_bytes().span()
+    out += '"'
+    return str(out)
+
+--| What `set` does besides storing the value.
+type SetOptions:
+    --| The time until the key expires. Without it, the key keeps no time, unless `keep_ttl`.
+    ttl      ?time.Duration = none
+    --| Keeps the time of the key that is replaced.
+    keep_ttl bool = false
+    --| Sets the key only when it is missing (`NX`).
+    nx       bool = false
+    --| Sets the key only when it is there (`XX`).
+    xx       bool = false
+
+--| A message of a channel, which `next_message` gives.
+type Message:
+    channel str
+    --| The pattern of `psubscribe` that the channel matched, or `''` for one of `subscribe`.
+    pattern str = ''
+    payload []byte
+
+--| The payload as text, or `error.Unicode` when it is not UTF-8.
+fn (&Message) text() -> Utf8Error!str:
+    return str.from_utf8(self.payload)
+
+--| One connection to a server.
+type Client:
+    with NoCopy
+    -conn     net.Conn
+    -target   Target
+    -opts     Options
+    -- 2 or 3, after `HELLO`.
+    -proto    int = 2
+    -- The bytes that were read, and where the next reply begins in them.
+    -buf      []byte = {}
+    -pos      int = 0
+    -broken   bool = false
+    -failure  str = ''
+    -- Pushes that came while a reply was awaited.
+    -pushes   []Value = {}
+    -channels Map[str, bool] = {}
+    -patterns Map[str, bool] = {}
+
+-type Target:
+    host     str = ''
+    port     int = Port
+    -- The path of a Unix domain socket, or `''`.
+    unix     str = ''
+    user     ?str = none
+    password ?str = none
+    db       int = 0
+
+--| Connects to the server of `url`, and logs in and selects the database that it names:
+--| - `redis://host`, `redis://host:6380`, `redis://[::1]`
+--| - `redis://:password@host` and `redis://user:password@host` for a password, with `%` escapes in it
+--| - `redis://host/2` for database 2
+--| - `unix:///run/redis.sock`, with `?db=2`, `?user=...` and `?password=...` when needed
+--|
+--| `rediss://` is `error.Unsupported`.
+fn connect(url str) -> Error!Client:
+    return connect(url, {})
+
+fn connect(url str, opts Options) -> Error!Client:
+    if opts.protocol != 2 and opts.protocol != 3:
+        return error.InvalidArgument
+    target := parse_target(url)!
+    conn := dial(&target, &opts)!
+    var c Client = {conn: move conn, target: target, opts: opts}
+    c.hello()!
+    return c
+
+-fn parse_target(text str) -> Error!Target:
+    u := url.parse(text) !else return error.InvalidUrl
+    if u.scheme == 'rediss':
+        return error.Unsupported
+    if u.fragment != none:
+        return error.InvalidUrl
+    var t Target = {}
+    if u.user |user|:
+        if user != '':
+            t.user = url.decode_component(user) !else return error.InvalidUrl
+    if u.password |pw|:
+        t.password = url.decode_component(pw) !else return error.InvalidUrl
+    switch u.scheme:
+        case 'redis':
+            host := u.host ?else return error.InvalidUrl
+            if host == '':
+                return error.InvalidUrl
+            t.host = url.decode_component(host) !else return error.InvalidUrl
+            t.port = u.port ?else Port
+            if u.path != '' and u.path != '/':
+                t.db = int.parse(u.path[1..]) !else return error.InvalidUrl
+        case 'unix':
+            if (u.host ?else '') != '' or u.port != none or u.path == '':
+                return error.InvalidUrl
+            t.unix = url.decode_component(u.path) !else return error.InvalidUrl
+        else:
+            return error.InvalidUrl
+    if u.query |q|:
+        query := url.parse_query(q) !else return error.InvalidUrl
+        for query.params |&p|:
+            switch p.name:
+                case 'db':
+                    t.db = int.parse(p.value) !else return error.InvalidUrl
+                case 'user':
+                    t.user = p.value
+                case 'password':
+                    t.password = p.value
+                else:
+                    return error.InvalidUrl
+    if t.db < 0:
+        return error.InvalidUrl
+    return t
+
+-fn dial(t &Target, opts &Options) -> Error!net.Conn:
+    copts := net.ConnectOptions{timeout: opts.timeout}
+    conn := (if (t.unix != '') net.connect_unix(t.unix, copts) else net.connect(t.host, t.port, copts))!
+    conn.set_timeout(opts.timeout)!
+    return conn
+
+-- Picks the protocol, logs in, names the connection and selects the database.
+-fn (&&Client) hello() -> Error!void:
+    self.proto = 2
+    named := false
+    authed := false
+    if self.opts.protocol == 3:
+        args := []str{'HELLO', '3'}
+        if self.target.password |pw|:
+            args += {'AUTH', self.target.user ?else 'default', pw}
+        if self.opts.name != '':
+            args += {'SETNAME', self.opts.name}
+        reply := self.call(args)!
+        switch reply:
+            case .map:
+                self.proto = 3
+                named, authed = true, true
+            case .error |msg|:
+                -- Redis before 6 does not know `HELLO`, and a server without RESP3 answers `NOPROTO`.
+                if !msg.starts_with('ERR unknown command') and !msg.starts_with('NOPROTO'):
+                    return self.fail(msg)
+            else:
+                return error.BadReply
+    if !authed:
+        if self.target.password |pw|:
+            if self.target.user |user|:
+                self.ok({'AUTH', user, pw})!
+            else:
+                self.ok({'AUTH', pw})!
+    if !named and self.opts.name != '':
+        self.ok({'CLIENT', 'SETNAME', self.opts.name})!
+    if self.target.db != 0:
+        self.ok({'SELECT', '%{self.target.db}'})!
+
+--| The protocol of the connection: 3 for RESP3 and 2 for RESP2.
+fn (&Client) protocol() -> int:
+    return self.proto
+
+--| The text of the last error reply that a function turned into a failure, such as
+--| `WRONGTYPE Operation against a key holding the wrong kind of value`.
+fn (&Client) last_error() -> str:
+    return self.failure
+
+--| Closes the connection. Commands fail with `error.Closed` after it, until `reconnect`.
+fn (&&Client) close():
+    self.broken = true
+    self.conn.close()
+
+--| Connects again, as `connect` did, after a failure or `close`. Subscriptions and `WATCH` are not kept, and messages
+--| that were not read are dropped.
+fn (&&Client) reconnect() -> Error!void:
+    self.close()
+    self.buf = {}
+    self.pos = 0
+    self.pushes = {}
+    self.channels.clear()
+    self.patterns.clear()
+    self.conn = dial(&self.target, &self.opts)!
+    self.broken = false
+    self.hello() !else |err|:
+        self.close()
+        return err
+
+--| Sends a command and returns its reply. The arguments are the name and its arguments, as `redis-cli` takes them:
+--| `{'EXPIRE', 'k', '60'}`. An error of the server is `Value.error`, not a failure.
+--|
+--| `SUBSCRIBE` and the other commands of channels have their own functions here: `subscribe`, `psubscribe` and
+--| `unsubscribe`. They are `error.InvalidArgument` here, and so is an empty command.
+fn (&&Client) call(args []str) -> Error!Value:
+    check_command(args.len(), if (args.len() > 0) args[0] else '')!
+    self.ready()!
+    self.send(encode(args))!
+    return self.reply()
+
+--| Sends a command whose arguments are bytes, such as a value that is not text.
+fn (&&Client) call(args [][]byte) -> Error!Value:
+    check_command(args.len(), if (args.len() > 0) str(args[0]) else '')!
+    self.ready()!
+    self.send(encode(args))!
+    return self.reply()
+
+--| Sends the commands together and returns their replies, in the same order. It saves the time of a round trip per
+--| command. Other clients may run commands between them: use `transaction` for that.
+fn (&&Client) pipeline(cmds [][]str) -> Error![]Value:
+    var out []byte = {}
+    for cmds |args|:
+        check_command(args.len(), if (args.len() > 0) args[0] else '')!
+        out += encode(args).span()
+    self.ready()!
+    if cmds.len() == 0:
+        return {}
+    self.send(out)!
+    var replies []Value = {}
+    for 0..cmds.len() |i|:
+        replies += self.reply()!
+    return replies
+
+--| Runs the commands as one, between `MULTI` and `EXEC`, and returns their replies. No other client runs a command
+--| between them. A command that fails as it runs, such as `INCR` of a list, is `Value.error` in the replies, and the
+--| others still run. A command that the server rejects before (a wrong name or number of arguments) keeps all from
+--| running: its error is the failure.
+--|
+--| After `call({'WATCH', ...})`, it fails with `error.Aborted` and runs nothing when another client changed a watched
+--| key.
+fn (&&Client) transaction(cmds [][]str) -> Error![]Value:
+    all := [][]str{{'MULTI'}}
+    all += cmds
+    all += []str{'EXEC'}
+    replies := self.pipeline(all)!
+    for replies[0..replies.len() - 1] |&r|:
+        switch r.*:
+            case .error |msg|:
+                return self.fail(msg)
+            else: pass
+    switch replies.last():
+        case .null:
+            return error.Aborted
+        case .array |a|:
+            return a
+        case .error |msg|:
+            return self.fail(msg)
+        else:
+            return error.BadReply
+
+-- An empty command, and those of channels: their replies are not one per command.
+-fn check_command(n int, name str) -> Error!void:
+    if n == 0:
+        return error.InvalidArgument
+    switch name.upper():
+        case 'SUBSCRIBE', 'PSUBSCRIBE', 'SSUBSCRIBE', 'UNSUBSCRIBE', 'PUNSUBSCRIBE', 'SUNSUBSCRIBE', 'MONITOR':
+            return error.InvalidArgument
+        else:
+            return
+
+-- Fails when the client is closed, or subscribed with RESP2.
+-fn (&Client) ready() -> Error!void:
+    if self.broken:
+        return error.Closed
+    if self.proto == 2 and self.channels.size() + self.patterns.size() > 0:
+        return error.Subscribed
+
+-- A command in the form of the protocol: `*2\r\n$3\r\nGET\r\n$1\r\nk\r\n`.
+-fn encode(args []str) -> []byte:
+    var out []byte = {}
+    out += '*%{args.len()}\r\n'.to_bytes().span()
+    for args |a|:
+        out += '$%{a.len()}\r\n'.to_bytes().span()
+        out += a.to_bytes().span()
+        out += '\r\n'.to_bytes().span()
+    return out
+
+-fn encode(args [][]byte) -> []byte:
+    var out []byte = {}
+    out += '*%{args.len()}\r\n'.to_bytes().span()
+    for args |a|:
+        out += '$%{a.len()}\r\n'.to_bytes().span()
+        out += a.span()
+        out += '\r\n'.to_bytes().span()
+    return out
+
+-fn (&&Client) send(data []byte) -> Error!void:
+    self.conn.write(data) !else |err|:
+        self.close()
+        return err
+
+-- Reads the reply of a command. Pushes before it are kept for `next_message`. A failure closes the client, since the
+-- rest of the reply may still come.
+-fn (&&Client) reply() -> Error!Value:
+    while:
+        v := self.read_reply() !else |err|:
+            self.close()
+            return err
+        switch v:
+            case .push:
+                self.pushes += v
+            else:
+                return v
+
+-- Reads one reply, from the bytes that were read and more from the connection. On a failure, `pos` stays at the start
+-- of the reply.
+-fn (&&Client) read_reply() -> Error!Value:
+    if self.pos == self.buf.len():
+        self.buf = {}
+        self.pos = 0
+    else self.pos >= 65536:
+        var rest []byte = {}
+        rest += self.buf[self.pos..].span()
+        self.buf = rest
+        self.pos = 0
+    start := self.pos
+    v := self.read_value(0) !else |err|:
+        self.pos = start
+        return err
+    return v
+
+-fn (&&Client) read_value(depth int) -> Error!Value:
+    if depth > MaxDepth:
+        return error.BadReply
+    while:
+        line := self.read_line()!
+        if line.len() == 0:
+            return error.BadReply
+        rest := str(line[1..])
+        switch line[0]:
+            case '+':
+                return Value.simple(str.from_utf8_lossy(line[1..]))
+            case '-':
+                return Value.error(str.from_utf8_lossy(line[1..]))
+            case ':':
+                return Value.int(int.parse(rest) !else return error.BadReply)
+            case '$':
+                n := length(rest)!
+                if n < 0:
+                    return Value.null
+                return Value.bulk(self.read_bytes(n)!)
+            case '*':
+                n := length(rest)!
+                if n < 0:
+                    return Value.null
+                return Value.array(self.read_values(n, depth)!)
+            case '_':
+                if rest != '':
+                    return error.BadReply
+                return Value.null
+            case '#':
+                switch rest:
+                    case 't': return Value.bool(true)
+                    case 'f': return Value.bool(false)
+                    else: return error.BadReply
+            case ',':
+                return Value.double(parse_double(rest) ?else return error.BadReply)
+            case '(':
+                if rest == '' or rest == '-':
+                    return error.BadReply
+                for 0..rest.len() |i|:
+                    c := rest[i]
+                    if (c < '0' or c > '9') and !(i == 0 and (c == '-' or c == '+')):
+                        return error.BadReply
+                return Value.big(rest)
+            case '=':
+                n := length(rest)!
+                b := self.read_bytes(n)!
+                -- The text after its format: `txt:` or `mkd:`.
+                if b.len() < 4 or b[3] != ':':
+                    return error.BadReply
+                return Value.bulk(b[4..])
+            case '!':
+                n := length(rest)!
+                return Value.error(str.from_utf8_lossy(self.read_bytes(n)!))
+            case '%':
+                n := length(rest)!
+                return Value.map(self.read_pairs(n, depth)!)
+            case '~':
+                n := length(rest)!
+                return Value.set(self.read_values(n, depth)!)
+            case '>':
+                n := length(rest)!
+                return Value.push(self.read_values(n, depth)!)
+            case '|':
+                -- Attributes describe the reply after them. They are skipped.
+                n := length(rest)!
+                _ = self.read_pairs(n, depth)!
+            else:
+                return error.BadReply
+
+-fn (&&Client) read_values(n int, depth int) -> Error![]Value:
+    if n < 0:
+        return error.BadReply
+    var out []Value = {}
+    for 0..n |i|:
+        out += self.read_value(depth + 1)!
+    return out
+
+-fn (&&Client) read_pairs(n int, depth int) -> Error![]Pair:
+    if n < 0:
+        return error.BadReply
+    var out []Pair = {}
+    for 0..n |i|:
+        key := self.read_value(depth + 1)!
+        out += Pair{key: key, value: self.read_value(depth + 1)!}
+    return out
+
+-- The length of a bulk string or an aggregate: -1 for the null of RESP2.
+-fn length(text str) -> Error!int:
+    n := int.parse(text) !else return error.BadReply
+    if n < -1 or (text.len() > 1 and text[0] == '0'):
+        return error.BadReply
+    return n
+
+-- A double of RESP3, or a score of RESP2: `1.5`, `inf`, `-inf`, `nan`.
+-fn parse_double(text str) -> ?float:
+    return float.parse(text) !else return none
+
+-- The longest line of a reply: a simple string, an error, or a number.
+-const MaxLine = 1024 * 1024
+
+-- Reads up to `\r\n` and returns the line without it.
+-fn (&&Client) read_line() -> Error![]byte:
+    from := self.pos
+    while:
+        if self.buf.len() > from:
+            if self.buf[from..].span().index('\n') |at|:
+                end := from + at
+                if end == self.pos or self.buf[end - 1] != '\r':
+                    return error.BadReply
+                line := self.buf[self.pos..end - 1]
+                self.pos = end + 1
+                return line
+            from = self.buf.len()
+        if from - self.pos > MaxLine:
+            return error.BadReply
+        self.fill()!
+
+-- Reads `n` bytes and the `\r\n` after them.
+-fn (&&Client) read_bytes(n int) -> Error![]byte:
+    while self.buf.len() - self.pos < n + 2:
+        self.fill()!
+    if self.buf[self.pos + n] != '\r' or self.buf[self.pos + n + 1] != '\n':
+        return error.BadReply
+    b := self.buf[self.pos..self.pos + n]
+    self.pos += n + 2
+    return b
+
+-fn (&&Client) fill() -> Error!void:
+    chunk := [16384]byte(0)
+    n := self.conn.read(chunk[..])!
+    if n == 0:
+        return error.Closed
+    self.buf += chunk[0..n]
+
+-- The failure for an error reply. The first word of the text is its code.
+-fn (&&Client) fail(msg str) -> RedisError:
+    self.failure = msg
+    code := msg
+    if msg.split_once(' ') |s|:
+        code = s.before
+    switch code:
+        case 'WRONGTYPE': return error.WrongType
+        case 'NOAUTH', 'WRONGPASS': return error.Auth
+        case 'NOPERM': return error.NoPermission
+        case 'NOSCRIPT': return error.NoScript
+        case 'READONLY': return error.ReadOnly
+        case 'BUSY', 'LOADING', 'MASTERDOWN', 'TRYAGAIN': return error.Busy
+        else: return error.Reply
+
+-- The reply of a command, with an error reply as a failure.
+-fn (&&Client) run(args []str) -> Error!Value:
+    v := self.call(args)!
+    switch v:
+        case .error |msg|: return self.fail(msg)
+        else: return v
+
+-fn (&&Client) ok(args []str) -> Error!void:
+    _ = self.run(args)!
+
+-fn text_of(v Value) -> Error!str:
+    switch v:
+        case .bulk |b|:
+            return str.from_utf8(b) !else return error.Unicode
+        case .simple |s|: return s
+        else: return error.BadReply
+
+-fn opt_text(v Value) -> Error!?str:
+    if v.is_null():
+        return none
+    return text_of(v)!
+
+-fn int_of(v Value) -> Error!int:
+    switch v:
+        case .int |n|: return n
+        else: return error.BadReply
+
+-fn bool_of(v Value) -> Error!bool:
+    return v.as_bool() ?else return error.BadReply
+
+-fn texts_of(v Value) -> Error![]str:
+    a := v.as_array() ?else return error.BadReply
+    var out []str = {}
+    for a |e|:
+        out += text_of(e)!
+    return out
+
+--| Sends `PING`, to see that the server answers.
+fn (&&Client) ping() -> Error!void:
+    self.ok({'PING'})!
+
+--| The value of `key` as text, or `none` when it is missing.
+fn (&&Client) get(key str) -> Error!?str:
+    return opt_text(self.run({'GET', key})!)
+
+--| The value of `key` as bytes, or `none` when it is missing.
+fn (&&Client) get_bytes(key str) -> Error!?[]byte:
+    v := self.run({'GET', key})!
+    if v.is_null():
+        return none
+    return v.as_bytes() ?else return error.BadReply
+
+--| Sets `key` to `value`. The key loses the time that it had until it expires.
+fn (&&Client) set(key str, value str) -> Error!void:
+    self.ok({'SET', key, value})!
+
+fn (&&Client) set(key str, value []byte) -> Error!void:
+    v := self.call([][]byte{'SET'.to_bytes(), key.to_bytes(), value})!
+    switch v:
+        case .error |msg|: return self.fail(msg)
+        else: return
+
+--| Sets `key` to `value` as `opts` asks, and returns whether it was set: `false` when `nx` or `xx` kept it from that.
+fn (&&Client) set(key str, value str, opts SetOptions) -> Error!bool:
+    args := []str{'SET', key, value}
+    if opts.ttl |ttl|:
+        args += {'PX', '%{ttl.millis()}'}
+    if opts.keep_ttl:
+        args += 'KEEPTTL'
+    if opts.nx:
+        args += 'NX'
+    if opts.xx:
+        args += 'XX'
+    return !self.run(args)!.is_null()
+
+--| Removes `key`, and returns whether it was there.
+fn (&&Client) del(key str) -> Error!bool:
+    return int_of(self.run({'DEL', key})!)! > 0
+
+--| Removes the keys, and returns how many were there.
+fn (&&Client) del(keys []str) -> Error!int:
+    if keys.len() == 0:
+        return 0
+    args := []str{'DEL'}
+    args += keys
+    return int_of(self.run(args)!)
+
+--| Whether `key` is there.
+fn (&&Client) exists(key str) -> Error!bool:
+    return int_of(self.run({'EXISTS', key})!)! > 0
+
+--| Adds 1 to the integer in `key`, from 0 when it is missing, and returns the sum.
+fn (&&Client) incr(key str) -> Error!int:
+    return int_of(self.run({'INCR', key})!)
+
+--| Adds `by`, which may be negative, to the integer in `key`, from 0 when it is missing, and returns the sum.
+fn (&&Client) incr(key str, by int) -> Error!int:
+    return int_of(self.run({'INCRBY', key, '%{by}'})!)
+
+--| Makes `key` expire after `ttl`, to the millisecond. It returns `false` when there is no such key.
+fn (&&Client) expire(key str, ttl time.Duration) -> Error!bool:
+    return int_of(self.run({'PEXPIRE', key, '%{ttl.millis()}'})!)! == 1
+
+--| The time until `key` expires, or `none` when it does not expire or is missing.
+fn (&&Client) ttl(key str) -> Error!?time.Duration:
+    ms := int_of(self.run({'PTTL', key})!)!
+    if ms < 0:
+        return none
+    return time.millis(ms)
+
+--| The field `field` of the hash in `key`, or `none` when it is missing.
+fn (&&Client) hget(key str, field str) -> Error!?str:
+    return opt_text(self.run({'HGET', key, field})!)
+
+--| Sets the field `field` of the hash in `key`, and returns whether the field is new.
+fn (&&Client) hset(key str, field str, value str) -> Error!bool:
+    return int_of(self.run({'HSET', key, field, value})!)! == 1
+
+--| Removes the field `field` of the hash in `key`, and returns whether it was there.
+fn (&&Client) hdel(key str, field str) -> Error!bool:
+    return int_of(self.run({'HDEL', key, field})!)! == 1
+
+--| All the fields of the hash in `key`. A missing key is an empty hash.
+fn (&&Client) hgetall(key str) -> Error!Map[str, str]:
+    v := self.run({'HGETALL', key})!
+    pairs := v.as_map() ?else return error.BadReply
+    var out Map[str, str] = {}
+    for pairs |p|:
+        out[text_of(p.key)!] = text_of(p.value)!
+    return out
+
+--| Puts `value` at the front of the list in `key`, and returns the length of the list.
+fn (&&Client) lpush(key str, value str) -> Error!int:
+    return int_of(self.run({'LPUSH', key, value})!)
+
+--| Puts `value` at the back of the list in `key`, and returns the length of the list.
+fn (&&Client) rpush(key str, value str) -> Error!int:
+    return int_of(self.run({'RPUSH', key, value})!)
+
+--| Takes the first element of the list in `key`, or `none` when it is empty.
+fn (&&Client) lpop(key str) -> Error!?str:
+    return opt_text(self.run({'LPOP', key})!)
+
+--| Takes the last element of the list in `key`, or `none` when it is empty.
+fn (&&Client) rpop(key str) -> Error!?str:
+    return opt_text(self.run({'RPOP', key})!)
+
+--| The elements of the list in `key` from `start` to `stop`, both included. A negative index counts from the end:
+--| `lrange(k, 0, -1)` is the whole list.
+fn (&&Client) lrange(key str, start int, stop int) -> Error![]str:
+    return texts_of(self.run({'LRANGE', key, '%{start}', '%{stop}'})!)
+
+--| Sends `message` to the clients that subscribed to `channel`, and returns how many got it.
+fn (&&Client) publish(channel str, message str) -> Error!int:
+    return int_of(self.run({'PUBLISH', channel, message})!)
+
+--| The keys that match `pattern`, such as `'user:*'`, in no order. It goes over the keys with `SCAN` and does not block
+--| the server as `KEYS` does. A key that is added or removed meanwhile may be left out.
+fn (&&Client) keys(pattern str) -> Error![]str:
+    var seen Map[str, bool] = {}
+    var out []str = {}
+    cursor := '0'
+    while:
+        v := self.run({'SCAN', cursor, 'MATCH', pattern, 'COUNT', '1000'})!
+        parts := v.as_array() ?else return error.BadReply
+        if parts.len() != 2:
+            return error.BadReply
+        cursor = text_of(parts[0])!
+        for texts_of(parts[1])! |k|:
+            if !seen.contains(k):
+                seen[k] = true
+                out += k
+        if cursor == '0':
+            return out
+
+--| Subscribes to the channels. Their messages come from `next_message`. With RESP2 the client then takes no other
+--| commands until it unsubscribes from all (`error.Subscribed`). With RESP3 it does.
+fn (&&Client) subscribe(channels []str) -> Error!void:
+    self.change('SUBSCRIBE', 'subscribe', channels, false, true)!
+
+--| Subscribes to the channels whose names match the patterns, such as `'news.*'`.
+fn (&&Client) psubscribe(patterns []str) -> Error!void:
+    self.change('PSUBSCRIBE', 'psubscribe', patterns, true, true)!
+
+--| Unsubscribes from the channels, or from all channels when `channels` is empty.
+fn (&&Client) unsubscribe(channels []str) -> Error!void:
+    self.change('UNSUBSCRIBE', 'unsubscribe', channels, false, false)!
+
+--| Unsubscribes from the patterns, or from all patterns when `patterns` is empty.
+fn (&&Client) punsubscribe(patterns []str) -> Error!void:
+    self.change('PUNSUBSCRIBE', 'punsubscribe', patterns, true, false)!
+
+-- Sends a command of channels and reads one confirmation per name. When `names` is empty for an unsubscribe, the
+-- server confirms each name that it drops, or sends one confirmation when there are none.
+-fn (&&Client) change(cmd str, kind str, names []str, patterns bool, add bool) -> Error!void:
+    if self.broken:
+        return error.Closed
+    if add and names.len() == 0:
+        return error.InvalidArgument
+    args := []str{cmd}
+    args += names
+    self.send(encode(args))!
+    count := if (patterns) self.patterns.size() else self.channels.size()
+    left := if (names.len() > 0) names.len() else max(1, count)
+    while left > 0:
+        v := self.read_reply() !else |err|:
+            self.close()
+            return err
+        parts := v.as_array() ?else:
+            -- With RESP3 an error reply is not a push.
+            if v.as_str() == none:
+                switch v:
+                    case .error |msg|: return self.fail(msg)
+                    else: pass
+            self.close()
+            return error.BadReply
+        head := (if (parts.len() > 0) parts[0].as_str() else none) ?else ''
+        if head == kind and parts.len() == 3:
+            if parts[1].as_str() |name|:
+                if patterns:
+                    if add:
+                        self.patterns[name] = true
+                    else:
+                        _ = self.patterns.try_remove(name)
+                else add:
+                    self.channels[name] = true
+                else:
+                    _ = self.channels.try_remove(name)
+            left -= 1
+        else:
+            self.pushes += v
+
+--| Waits for a message of a channel that the client subscribed to.
+fn (&&Client) next_message() -> Error!Message:
+    while:
+        if self.take_message() |m|:
+            return m
+        v := self.read_reply() !else |err|:
+            self.close()
+            return err
+        self.pushes += v
+
+--| Waits up to `timeout` for a message, and returns `none` when none came. The connection stays open then.
+fn (&&Client) next_message(timeout time.Duration) -> Error!?Message:
+    end := time.monotonic() + timeout
+    while:
+        if self.take_message() |m|:
+            return m
+        left := end - time.monotonic()
+        if left <= time.millis(0):
+            return none
+        self.conn.set_timeout(left) !else |err|:
+            self.close()
+            return err
+        res := self.read_reply()
+        self.conn.set_timeout(self.opts.timeout) !else |err|:
+            self.close()
+            return err
+        v := res !else |err|:
+            -- The bytes of a reply that came in part stay in the buffer for the next read.
+            if err == error.TimedOut:
+                return none
+            self.close()
+            return err
+        self.pushes += v
+
+-- Takes the first message out of the pushes, and drops the pushes before it that are not messages.
+-fn (&&Client) take_message() -> ?Message:
+    while self.pushes.len() > 0:
+        v := self.pushes[0]
+        self.pushes = if (self.pushes.len() == 1) []Value{} else self.pushes[1..]
+        if message_of(v) |m|:
+            return m
+    return none
+
+-fn message_of(v Value) -> ?Message:
+    parts := v.as_array() ?else return none
+    kind := (if (parts.len() > 0) parts[0].as_str() else none) ?else return none
+    if kind == 'message' and parts.len() == 3:
+        channel := parts[1].as_str() ?else return none
+        return Message{channel: channel, payload: parts[2].as_bytes() ?else return none}
+    if kind == 'pmessage' and parts.len() == 4:
+        pattern := parts[1].as_str() ?else return none
+        channel := parts[2].as_str() ?else return none
+        return Message{channel: channel, pattern: pattern, payload: parts[3].as_bytes() ?else return none}
+    return none

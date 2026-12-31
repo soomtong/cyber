@@ -1674,6 +1674,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/coap_client.cy");
             run.case("modules/coap_server.cy");
             run.case("modules/coap_observe.cy");
+            run.case("modules/redis_client.cy");
             run.case("modules/fiber_offload.cy");
             run.case("concurrency/future_outcome.cy");
             run.case("concurrency/future_resolver_void.cy");

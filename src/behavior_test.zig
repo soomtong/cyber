@@ -1683,6 +1683,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/postgres.cy");
             run.case("modules/tls.cy");
             run.case("modules/postgres_tx.cy");
+            run.case("modules/mysql.cy");
             run.case("modules/fiber_offload.cy");
             run.case("concurrency/future_outcome.cy");
             run.case("concurrency/future_resolver_void.cy");

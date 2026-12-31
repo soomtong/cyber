@@ -202,6 +202,7 @@
 - [std_toml](project_std_toml.md) — `toml` 모듈: TOML 1.1, `json`과 같은 꼴, 지역 날짜시각 타입, 모르는 키 목록
 - [coap](project_coap.md) [구현: 코덱 · 클라이언트 · 서버 · Observe] — `coap` 모듈(RFC 7252): 라이브러리 비교, 시간 제한 · 토큰 · Block2 · 응답 맞추기의 결정
 - [postgres](project_postgres.md) [구현: 1 · 2 · 3단계] — `postgres` 모듈: wire 프로토콜, extended protocol의 text 인자, 행 → struct, `last_error` · `connect(&&why)`, SCRAM, 풀(`get`), TLS(`sslmode`)
+- [mysql](project_mysql.md) [구현: 4단계] — `mysql` 모듈: protocol 41, prepared statement와 바이너리 행 → MySQL 텍스트, caching_sha2(전체 인증은 TLS · 소켓만), `ssl-mode`, LOCAL INFILE 거부
 - [tls](project_tls.md) [구현] — `tls` 모듈: Zig `tls.Client`를 소켓 없이 바이트로, 덜 온 레코드는 소비 없이 다시, 핸드셰이크는 같은 엔트로피로 처음부터 다시 돌림
 - [cbor](project_cbor.md) — `cbor` 모듈(RFC 8949): 다른 언어의 라이브러리 비교와 엄격한 읽기, 정수 키, 태그의 결정
 - [binary](project_binary.md) — `binary` 모듈: 바이트 속 정수 · 실수 읽기 · 쓰기와 `Reader`

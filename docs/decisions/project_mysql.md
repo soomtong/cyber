@@ -1,0 +1,56 @@
+# `mysql` 모듈: wire 프로토콜 클라이언트
+
+2026-12-31. 계획은 `docs/specs/2026-12-31-sql-clients-plan.md`(4단계), 언어 비교는 그 문서 3절. `postgres`
+(`project_postgres.md`)와 같은 꼴로 두고, 다른 점만 적는다.
+
+## 정한 것
+
+- libmysqlclient 없이 protocol 41을 `mysql.cy`에 Cyber로 쓴다. `mysql.zig`는 `postgres.zig`처럼 모듈을 표준 모듈로
+  표시만 한다(행을 struct에 채우는 `@ptr_init`).
+- API는 `postgres`와 같다: `connect(url | cfg [, &&why])`, `exec`, `query(T, ...)`, `query_one`, `Param`, `Row`,
+  `last_error() -> ?ServerError`, `close`. 자리표시는 `?`. 더한 것은 `last_insert_id()`, `in_transaction()`(서버 상태
+  플래그), `ping()`(`COM_PING`), `server_version()`, `connection_id()`. `ServerError`는 MySQL 오류 번호 `number`와
+  SQLSTATE `code`, `message`이고 `text()`는 `mysql` 클라이언트처럼 `ERROR 1062 (23000): ...`다.
+- 인자가 있는 문장은 prepared statement로 보낸다(PREPARE → EXECUTE → CLOSE, 캐시 없음). 인자 타입은 `.int`는
+  LONGLONG, `.float`는 DOUBLE, `.str`는 STRING, `.bytes`는 BLOB, `.bool`은 TINY, `.null`은 NULL 비트맵이다. 인자가 없으면
+  `COM_QUERY`라 여러 문장을 받는다(`CLIENT_MULTI_STATEMENTS`, `postgres`의 simple query와 같은 선택). 인자 수가 자리표시
+  수와 다르면 문장을 닫고 `error.InvalidArgument`다.
+- 바이너리 행은 MySQL이 텍스트 프로토콜로 주는 글자로 바꾼다. 그래서 `Row`와 `str` 읽기가 두 경로에서 같다. 정수(부호
+  없는 `BIGINT`는 10진 변환을 직접), `DATE` · `DATETIME` · `TIMESTAMP`(열의 소수 자리 수만큼), `TIME`(음수, 838시간),
+  `YEAR`(4자리), `DOUBLE`(가장 짧은 자릿수), `FLOAT`(유효 숫자 6자리, MySQL이 그렇게 보임). 지수 표기는 지수가 15 이상이거나
+  -15 미만일 때다(`1e15`, `1.5e-20`, `0.000001`). 실제 서버에서 텍스트 행과 바이너리 행을 21개 타입 · 24개 float 값으로
+  비교해 같았다. `bool`은 `0` · `1`을 읽는다.
+- 인증: `caching_sha2_password` 빠른 경로(SHA-256 XOR 뒤섞기), 전체 인증은 TLS나 Unix 소켓 위에서만 평문 비밀번호를
+  보낸다. 평문 TCP에서 서버가 전체 인증을 요구하면 `error.Auth`와 이유 문구다. RSA 공개 키 교환은 하지 않는다(Zig std에
+  RSA 암호화가 없고, 검증 없는 연결에서는 중간자가 자기 키를 줄 수 있어 얻는 것이 적다). `mysql_native_password`(MariaDB,
+  MySQL 8의 옛 사용자)와 auth switch(새 nonce)를 받는다. `mysql_clear_password`도 TLS나 소켓 위에서만이다. 그 밖의
+  플러그인은 `error.Auth`. 로그인 오류 1044 · 1045 · 1251 · 1524 · 1698은 `error.Auth`, 그 밖은 `error.Server`.
+- 알려진 약점: 검증하지 않는 TLS(`PREFERRED`, `ssl_ca` 없는 `REQUIRED`)에서는 중간자가 전체 인증을 요구해 비밀번호를
+  읽을 수 있다. `mysql` 클라이언트와 같은 동작이고, 막으면 서버 재시작 뒤 기본 설정의 첫 로그인이 모두 실패한다. 문서에
+  적고 `VERIFY_IDENTITY`를 권한다.
+- TLS: 서버가 `CLIENT_SSL`을 알리면 SSLRequest 패킷(능력 플래그만 있는 HandshakeResponse 앞부분) 뒤 `tls` 세션으로
+  바꾼다. `ssl-mode`는 `mysql` 클라이언트의 다섯 값(`DISABLED` · `PREFERRED` · `REQUIRED` · `VERIFY_CA` ·
+  `VERIFY_IDENTITY`)이고 기본은 `PREFERRED`다. `REQUIRED`에 `ssl_ca`가 있으면 체인을 확인한다(`postgres`와 같음).
+  `PREFERRED`는 핸드셰이크가 실패하면 평문으로 다시 붙는다. MySQL은 클라이언트 인증서를 선택적으로 요청해서
+  `zig_tls/Client.zig`에 CertificateRequest 받기를 더했다(`project_tls.md`).
+- URL: `mysql://user:password@host:port/db`, 질의는 `socket` · `ssl-mode` · `ssl-ca` · `connect-timeout`(`mysql`
+  클라이언트 옵션 이름). 모르는 키는 `error.InvalidUrl`. `localhost`는 TCP다(`mysql` 클라이언트는 소켓으로 바꾸지만,
+  URL이 뜻하는 대로 둔다).
+- `LOAD DATA LOCAL INFILE`: `CLIENT_LOCAL_FILES`를 알리지 않는다. 그래도 서버가 파일을 요청하면 빈 패킷으로 끝내고
+  서버의 오류를 돌려준다(악의적 서버가 클라이언트 파일을 읽는 공격을 막음).
+- 패킷은 16 MiB - 1 단위로 나누고 잇는다. 순번이 어긋난 패킷, 길이가 맞지 않는 행 · 열 정의 · OK는 `error.Protocol`이고
+  뒤의 호출은 `error.Closed`다. 문자셋은 `utf8mb4_general_ci`(45).
+
+## 확인
+
+- behavior 시험 `src/test/modules/mysql.cy`: 가짜 서버로 URL, caching_sha2 빠른 경로의 뒤섞기 값, 전체 인증 거부,
+  native auth switch, 로그인 오류, TLS 없는 서버에 `REQUIRED`, 빈 비밀번호, 텍스트 · prepared 질의(인자 인코딩, 바이너리
+  행, NULL 비트맵, CLOSE), 서버 오류 뒤 계속, prepare 오류, 인자 수 불일치, NULL 타입 오류, LOCAL INFILE, 순번 오류.
+- 실제 서버(MySQL 9.7.4, scratchpad의 `mysqld --initialize-insecure`): TLS 1.3 `PREFERRED`, `DISABLED` 빠른 경로,
+  `FLUSH PRIVILEGES` 뒤 평문 TCP 거부 · TLS 전체 인증 · Unix 소켓 전체 인증, 틀린 비밀번호, `REQUIRE SSL` 사용자, 빈
+  비밀번호, 없는 DB(1044), `VERIFY_CA`(자동 생성 `ca.pem`), `VERIFY_IDENTITY` 불일치. CI에는 실제 서버 시험이 없다.
+
+## 다음
+
+- 5단계: 트랜잭션(`transaction(f)`, savepoint), `Pool`, `KILL QUERY`로 취소(`postgres`와 같은 꼴).
+- 큰 결과의 스트리밍, 문장 캐시, `caching_sha2`의 RSA 경로, MariaDB의 `client_ed25519`.

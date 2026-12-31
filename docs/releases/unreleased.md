@@ -176,6 +176,11 @@
   연결을 빌려 주기 전에 닫는다. `prefer`는 핸드셰이크가 실패하면 libpq처럼 평문으로 다시 붙는다. `db.close()`는
   Terminate와 close_notify를 TLS로 보낸다. `cancel`은 연결이 TLS였으면 같은 검증으로 TLS를 거쳐 키를 보낸다(`prefer`는 이때
   TLS를 요구). 끝 0 바이트 없는 ParameterStatus는 panic이 아니라 `error.Protocol`이다.
+- 새 모듈 `mysql`: libmysqlclient 없이 wire 프로토콜(protocol 41)로 MySQL 8 · 9와 MariaDB에 붙는 클라이언트
+  (`docs/decisions/project_mysql.md`). `connect(url)`, `exec` · `query(T, ...)` · `query_one`은 `postgres`와 같은 꼴이고
+  자리표시는 `?`다. 인자가 있으면 prepared statement(바이너리 행을 MySQL의 텍스트로 바꿈), 없으면 `COM_QUERY`.
+  `caching_sha2_password`(서버 캐시가 없을 때의 전체 인증은 TLS나 Unix 소켓 위에서만)와 `mysql_native_password`,
+  `ssl-mode`(`PREFERRED`가 기본) · `ssl-ca`, `last_insert_id()`, `ServerError.number`. `LOAD DATA LOCAL`은 거부한다.
 - 새 모듈 `tls`: 소켓 없이 바이트로 도는 TLS 1.3 · 1.2 클라이언트 세션(`tls.client(host, opts)`, `handshake` · `encrypt` ·
   `decrypt`). 검증은 `.full` · `.ca` · `.none`, 루트는 시스템 것 또는 PEM(`roots`). `docs/decisions/project_tls.md`. 깨진 인증서는 panic이
   아니라 `error.Certificate`다(Zig의 TLS 클라이언트와 인증서 파서를 `src/std/zig_tls/`에 두고 DER 읽기에 경계 검사를 넣음).

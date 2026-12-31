@@ -8975,6 +8975,7 @@ fn (&Box[]) dup() -> T:
   * [CoAP.](#coap)
   * [Redis.](#redis)
   * [PostgreSQL.](#postgresql)
+  * [MySQL.](#mysql)
   * [TLS sessions.](#tls-sessions)
   * [Number arrays.](#number-arrays)
   * [Compression.](#compression)
@@ -10927,6 +10928,48 @@ db := pg.connect('postgres://app:secret@db.example.com/shop?sslmode=verify-full&
 `Config.ssl_root_cert` (`sslrootcert`) is the PEM file of the roots to trust, such as the CA that a database service publishes; without it the roots of the system are trusted. As with libpq, `require` with `ssl_root_cert` checks the chain too, and `sslrootcert=system` makes the mode `verify-full` (a mode that does not check is then `error.InvalidUrl`). Text without a certificate is never taken as the system's roots. On Windows roots of its own are not supported yet (`error.Unsupported`), since a chain they do not sign would fall to the system's trust. A certificate that fails is `error.Certificate` and `why.message` names the cause, such as `CertificateHostMismatch`. A Unix socket never uses TLS. TLS 1.3 takes any server; TLS 1.2 takes one with an RSA certificate. `db.close()` sends the end of the session over TLS. There are no client certificates and no channel binding (`SCRAM-SHA-256-PLUS`). The [`tls`](#tls-sessions) module does the TLS.
 
 `exec` gives a count, so a statement that only changes data is written `_ = db.exec(...)!`. A `Config` with an empty `user` takes `PGUSER`, or else `USER`, as libpq does. `db.close()` tells the server that the client leaves; a connection that only goes out of scope closes its socket, which the server logs as a lost client. `COPY` is not supported: `COPY ... FROM STDIN` is `error.Server` and the connection goes on. A statement takes at most 65535 arguments, and more panics. `db.parameter(name)` follows the parameters that the server reports as they change, such as `application_name` after a `SET`.
+
+### MySQL.
+The `mysql` module is a MySQL client that speaks the wire protocol itself, without libmysqlclient (Go's `go-sql-driver/mysql`, Python's `PyMySQL`, Rust's `mysql_async`). It works with MySQL 8 and 9 and with MariaDB. `connect` takes a URL or a `mysql.Config`:
+```cy
+use mysql
+
+db := mysql.connect('mysql://app:secret@localhost/shop')!
+_ = db.exec('INSERT INTO users(name, age) VALUES (?, ?)', {.str('ann'), .int(31)})!
+id := db.last_insert_id()
+
+type User:
+    id   int
+    name str
+    age  ?int
+
+for db.query(User, 'SELECT id, name, age FROM users WHERE age > ?', {.int(20)})! |u|:
+    print('%{u.id} %{u.name}')
+n := db.query_one(int, 'SELECT COUNT(*) FROM users')!
+```
+The arguments are `mysql.Param` values (`.null`, `.bool`, `.int`, `.float`, `.str`, `.bytes`) for the `?` placeholders. A statement with arguments goes as a prepared statement (`COM_STMT_PREPARE`, then `COM_STMT_EXECUTE` with the values in binary, then `COM_STMT_CLOSE`), so a value never changes the SQL. A statement without arguments goes as text (`COM_QUERY`): `exec(sql)` may then hold several statements separated by `;` and returns the count of the last one. A number of arguments that is not the number of placeholders is `error.InvalidArgument`.
+
+`query(T, sql, args)` reads rows as `postgres` does: into a struct whose fields have the names of the columns (`?T` fields take NULL, two columns of one name are `error.Type`), into a type of one column (`int`, `float`, `bool`, `str`, `[]byte` or an option of one), or into `mysql.Row`, which holds the text of each column. Every value is first the text that MySQL gives for it, also from the binary rows of a prepared statement: `DATETIME` as `2026-12-31 23:59:59.125`, `TIME` as `-25:01:02`, `DECIMAL` and `JSON` as they are, `BIGINT UNSIGNED` up to `18446744073709551615`, `FLOAT` with 6 significant digits. A `bool` reads `0` or `1`, as `BOOLEAN` (`TINYINT(1)`) holds. `query_one` without a row is `error.NoRows`.
+
+A statement that the server refuses is `error.Server`; `db.last_error()` gives a `mysql.ServerError` with the error `number` (1062 for a duplicate key), the SQLSTATE `code` and the `message`, and `text()` prints it as the `mysql` client does (`ERROR 1062 (23000): Duplicate entry ...`). The connection goes on after it. `connect(url, &&why)` fills `why` when the login fails: 1045 (a wrong password) and 1044 (a database that the user may not use) are `error.Auth`.
+
+The login takes `caching_sha2_password`, the default of MySQL 8 and 9, and `mysql_native_password` (MariaDB, and MySQL 8 when a user has it). A server that has the password in its cache takes the scramble of SHA-256. When it has not, as after a restart or a `FLUSH PRIVILEGES`, it asks for the password itself, which the client sends only over TLS or a Unix socket; over clear TCP that login is `error.Auth` with a message that says so. The RSA key exchange that the `mysql` client uses there is not done. `sha256_password` and the other plugins are `error.Auth`.
+
+The URL is `mysql://user:password@host:port/database`, with `%` escapes. The query takes `socket=/tmp/mysql.sock` for a Unix socket (or a host that decodes to a path, `%2Ftmp%2Fmysql.sock`), `ssl-mode`, `ssl-ca` and `connect-timeout` in seconds; an unknown key is `error.InvalidUrl`. `localhost` is TCP, unlike in the `mysql` client, which takes it for the socket. A user of `''` takes `USER`. `Config.read_timeout` bounds each wait for the server; past it the call is `error.TimedOut` and the connection is given up.
+
+#### TLS.
+Over the network a connection asks for TLS when the server offers it, as the `mysql` client does with `--ssl-mode=PREFERRED`: it uses TLS without checking the certificate, and clear text when the server has none or the handshake fails. `Config.ssl` (`ssl-mode` in the URL, in any case) chooses:
+- `.disable` (`DISABLED`): never.
+- `.prefer` (`PREFERRED`): the default.
+- `.require` (`REQUIRED`): TLS, or `error.Unsupported` when the server has none. It does not check the certificate unless `ssl_ca` is given.
+- `.verify_ca` (`VERIFY_CA`): TLS with a certificate that a trusted root signed.
+- `.verify_full` (`VERIFY_IDENTITY`): that, for the host of the URL. Use it over a network you do not control.
+
+`Config.ssl_ca` (`ssl-ca`) is the PEM file of the roots to trust; without it the roots of the system are trusted. The certificates that MySQL makes itself at the first start (`ca.pem`, `server-cert.pem` in the data directory) name no host, so they pass `VERIFY_CA` with that `ca.pem` and fail `VERIFY_IDENTITY`. A Unix socket never uses TLS. MySQL asks the client for a certificate of its own; the client has none and sends an empty one, which the server takes unless the user was made with `REQUIRE X509`. A certificate that fails is `error.Certificate`.
+
+Over TLS that does not check the certificate (`PREFERRED`, `REQUIRED` without `ssl_ca`), a server in the middle can ask for the password itself and read it, as with the `mysql` client. Check the certificate when the network is not yours.
+
+`LOAD DATA LOCAL INFILE` is refused: the client does not offer local files, and a server that asks for one anyway gets an empty file and answers with an error. A connection that broke (`error.Protocol` or an error of the socket) is `error.Closed` for every call after it. WebAssembly has no sockets: `connect` is `error.Unsupported`.
 
 ### TLS sessions.
 The `tls` module is a TLS 1.3 and 1.2 client that works on bytes, with the TLS of Zig's standard library. It owns no socket: the program sends what the session gives and gives it what comes. So a fiber waits for its own socket as it does without TLS, and a protocol that starts in clear text can turn private midway, as PostgreSQL does after `SSLRequest`. [`postgres`](#tls) uses it; [`http`](#http-requests) has its own HTTPS.

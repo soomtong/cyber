@@ -28,6 +28,7 @@ prints every signature.
 | [coap](coap.md) | CoAP clients and servers for constrained devices. |
 | [redis](redis.md) | A Redis and Valkey client, RESP3 and RESP2. |
 | [postgres](postgres.md) | A PostgreSQL client over the wire protocol, with pools and TLS. |
+| [mysql](mysql.md) | A MySQL and MariaDB client over the wire protocol, with TLS. |
 | [tls](tls.md) | TLS client sessions over bytes, for protocols that turn private midway. |
 | [retry](retry.md) | Trying again after a failure, with waits. |
 

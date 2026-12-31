@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-31): 0.5.18 릴리스 뒤, `redis` 모듈과 등록부 버그 수정
+# HANDOFF (2027-01-01): 0.5.18 릴리스 뒤, 백엔드 모듈(`redis` · DB · 풀)과 엄격한 디코드, 등록부 버그 수정
 
 진행 중인 일과 다음 할 일만 적는다. 그 밖의 내용은 다음 문서에 있다.
 
@@ -31,7 +31,7 @@ Homebrew `soomtong/tap/cyber`). 기록은
   결정 `docs/decisions/project_redis.md`(7개 클라이언트 비교 포함), 매뉴얼 "Redis" 절, `docs/std/redis.md`. `HELLO 3`으로
   RESP3, 비밀번호 · 권한이 아닌 오류면 RESP2로 내려감. 실제 redis-server 8로 두 프로토콜 · Pub/Sub · 비밀번호 · Unix
   소켓 · 재연결 · 시간 제한 · ACL `-multi`를 확인했다. Fable 리뷰와 보안 리뷰의 지적(응답 전체 마감, bulk 상한, `HELLO` ·
-  `RESET` 등 거절, `MULTI` 먼저, 구독자 `next_message`가 timeout에 끊기던 것 등)을 반영했다. push는 하지 않았다.
+  `RESET` 등 거절, `MULTI` 먼저, 구독자 `next_message`가 timeout에 끊기던 것 등)을 반영했다. origin에 들어갔다.
   - 연결 풀과 자동 재연결(사용자: "HTTP 서버와 함께 쓰는 전제라 필요"): `redis.pool(url, opts)` · `pool.get()`
     (빌린 `Client`가 스코프 끝에 돌아감, FIFO 대기, 상태를 바꾼 연결은 닫음, 다른 스레드로 보내면 빈 풀),
     `Options.reconnect`(다음 명령이 다시 연결 · 재구독, `WATCH` · `MULTI` · `SELECT` 뒤 끊김은 `error.Closed`),
@@ -42,14 +42,13 @@ Homebrew `soomtong/tap/cyber`). 기록은
     `@send`), `call(args, timeout)` · `blpop` · `brpop`, `set(key, bytes, opts)`, 예제 `examples/api_cache.cy`(Redis 캐시 ·
     레이트 리밋 게이트웨이). 예제의 마찰로 `net.Conn.peer()` · `http_server.Request.remote`를 더하고, 매뉴얼 "HTTP server"
     절에 nginx `upstream`과 systemd 템플릿을 넣었다. Fable 리뷰(예제의 SSRF · panic, `::ffff:` 주소)를 반영했다.
-  - 다음 후보: DB(PostgreSQL wire 프로토콜, `project_backend_server.md` 2단계 나머지), Redis 장애 동안 건너뛰는 회로 차단기
-    예, 프로세스 한 개의 처리량 측정(`wrk` · `oha`). TLS · Cluster · Sentinel은 범위 밖으로 두었다.
+  - 다음 후보: Redis 장애 동안 건너뛰는 회로 차단기 예(DB 클라이언트는 아래 "백엔드 서버" 항목에서 끝남), 프로세스 한 개의 처리량 측정(`wrk` · `oha`). TLS · Cluster · Sentinel은 범위 밖으로 두었다.
   - Debug 빌드에서 `use redis`의 컴파일이 약 9초다(`coap` 3초). 절반이 Debug 할당기의 스택 수집이라 Debug 특유다.
     ReleaseSafe 시간은 재지 않았다.
 
 - 이름 붙인 인자를 계획에서 뺐다(2026-12-31, 사용자: "스크립트 정도는 괜찮지 않을까", `0d6c89d5`). 옵션 struct
   관용구로 대신하고, `f(b: 1)` · `f(b=1)` · `spawn f(b: 1)` · 컴파일 시간 호출이 같은 안내 문구를 낸다.
-  `project_planned_features.md` 끝 절. tars-agent TODO에 다음 빌드 때 고칠 줄을 적었다(`9f166b3`). push는 하지 않았다.
+  `project_planned_features.md` 끝 절. tars-agent TODO에 다음 빌드 때 고칠 줄을 적었다(`9f166b3`). origin에 들어갔다.
 
 - 2026-12-28 ~ 29에 등록부의 버그를 차례로 고쳤다. 모두 push했다. 원인과 고침은 등록부 6절의 각 행, 사용자 영향은
   `docs/releases/unreleased.md`에 있다. 2026-12-28의 목록은 history 맨 끝 절에 옮겼다.
@@ -205,14 +204,20 @@ Homebrew `soomtong/tap/cyber`). 기록은
   1단계 `http_server.serve`도 끝났다(`docs/decisions/project_http_server.md`). 2단계 `serve_parallel`도 끝났다. 3단계 `net` UDP(멀티캐스트)도 끝났다. Windows PC에서도 전체 테스트가 통과했다(2026-12-29). 4단계 `cbor`도 끝났다(`docs/decisions/project_cbor.md`). 5단계 `coap`의 코덱과 클라이언트도 끝났다(`docs/decisions/project_coap.md`). 6단계 `coap.serve`도 끝났다. 7단계(Observe, Block1)도 끝났다. 8단계 게이트웨이 예제 `examples/sensor_gateway.cy`도 끝나 네트워크 계획을 모두 마쳤다.
 - [ ] 백엔드 서버(세 번째 용도, `project_backend_server.md`): 시작 시점, `http` 서버 모듈의 위치, netpoller 시기, DB
   순서
-  - PostgreSQL · MySQL 클라이언트: `docs/specs/2026-12-31-sql-clients-plan.md`. 결정은 9절 끝(PG 먼저, wire 프로토콜,
-    두 모듈, TLS는 스파이크 뒤). 0 · 1 · 2단계 끝(`hash.pbkdf2`, `postgres` 모듈, 트랜잭션 · 풀 · 취소, `project_postgres.md`). 풀은 먼저 들어온 `redis` 꼴(`pool.get()`, `FutureResolver` 깨우기)로 맞췄다. 3단계 TLS도 끝(`tls` 모듈, `sslmode`, `project_tls.md`). 리뷰 세 번(Fable 둘, 자동 보안 리뷰 둘)으로 Zig TLS 클라이언트 · 인증서 파서를 `src/std/zig_tls/`에 복사해 panic 경로와 체인 검사(CA · pathLen · EKU · 임계 확장)를 고쳤다(`e8a3dcbe`, `4a5e1ca4`). 남은 후보: `http`의 HTTPS도 이 사본으로 옮기기, `redis`의 `rediss://`(다른 PC 담당).
-    4 · 5단계 MySQL도 끝(`mysql` 모듈, `project_mysql.md`): protocol 41, prepared statement의 바이너리 행을 MySQL 텍스트로,
-    caching_sha2(전체 인증은 소켓이나 확인한 TLS에서만, `allow-unverified-password`), `ssl-mode`, `transaction` · 풀 ·
-    `KILL QUERY`. MySQL이 TLS에서 클라이언트 인증서를 요청해 `zig_tls`에 CertificateRequest 받기를 더했다. push 뒤 자동
-    보안 리뷰가 짚은 TLS 핸드셰이크 재시도 상한(64), PG `cancel`의 TLS, ParameterStatus 경계도 고쳤다. 공통 풀 모듈 `pool`도 끝(`project_pool.md`, `pool.Core[T]` 위에 세 모듈의 풀). 6단계 예제도 끝(`examples/tasks_api.cy`,
-    PostgreSQL 위 JSON API, 마찰로 `pool.last_error()`가 돌아온 `Conn`의 문장 오류를 남김). `json.DecodeOptions`(엄격 · 모르는 멤버 거부)도 끝. 남은 후보: MySQL RSA 경로 · 메모리 상한 옵션.
-    로컬 확인용 scratch mysqld(127.0.0.1:53306)는 세션 끝에 지웠다. Homebrew mysql@9.7은 root 비밀번호를 몰라 쓰지 않았다.
+  - DB 클라이언트 계획(`docs/specs/2026-12-31-sql-clients-plan.md`) 0 ~ 6단계를 모두 마치고 push했다: `postgres`,
+    `tls`(`src/std/zig_tls/` 사본), `mysql`, 공통 풀 `pool`, 예제 `examples/tasks_api.cy`. 내력은
+    `docs/history/handoff-archive-2026-12.md` 맨 끝 절, 결정은 `project_postgres.md` · `project_tls.md` ·
+    `project_mysql.md` · `project_pool.md`.
+  - 엄격한 디코드 묶음도 마치고 push했다(2026-12-31 ~ 2027-01-01, `94cbfd32`까지): `json.DecodeOptions{strict,
+    ignore_unknown}`, `toml.DecodeOptions{ignore_unknown}`(TOML은 타입이 있어 `strict` 없음), `cbor.DecodeOptions{strict,
+    ignore_unknown}`, `csv.Options`의 `strict` · `ignore_unknown`, coap `Request.cbor` · `Response.cbor`의 옵션 형태.
+    오류 이름 `UnknownField`가 네 모듈에 늘었다. 입력이 고른 키 · 열 · 칸은 64바이트 이하이고 제어 문자 · backtick이
+    없을 때만 메시지에 넣는다. 비교와 모듈마다 다른 점(json은 필드 전에 검사, toml은 다 모아 보여 줌)은
+    `project_std_json_toon.md` "엄격한 디코드", `project_std_toml.md` · `project_cbor.md` · `project_csv.md` 끝 절.
+  - 남은 후보: MySQL RSA 경로 · 메모리 상한 옵션, `http`의 HTTPS를 `zig_tls` 사본으로 옮기기, `redis`의
+    `rediss://`(다른 PC 담당), `toon` · `numeric` 쪽 디코드 옵션은 필요해지면.
+  - tars-agent 프롬프트에 새 모듈(`postgres` · `mysql` · `tls` · `pool`)과 디코드 옵션을 아직 옮기지 않았다. 문법 변경은
+    없어 cyber.nvim에는 옮길 것이 없다.
 - [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보"의 남은 것: 바이트 크기 포매터, `main` 오류의 trace 위치, wasi의
   `os`(지원 대상에서 빼고 컴파일 오류로 막는 안을 제안함), `Result.is_ok()` · `is_error()`
 - [ ] JIT를 시작할지(관문): `docs/specs/2026-12-24-jit-plan.md`. JIT 앞의 VM 최적화(1 ~ 3단계)는 2026-12-25에 마쳤다.

@@ -1557,3 +1557,18 @@ N-220)은 후속 구멍이 잘 나므로 사용자와 범위를 먼저 정한다
 다음 할 일 목록에서 지운 닫힌 항목: N-54(빌림의 열린 구멍), N-56 · N-221 · N-174 · N-175 · N-226 · N-179 · N-180 · N-225 ·
 N-181(같은 절의 닫힌 내력), N-214 · N-263 · N-265 · N-266(맞는 프로그램이 거부됨), N-189 · N-190 · N-191 · N-192 · N-195 ·
 N-196 · N-235(문서를 다듬다 찾은 버그), N-125(시작 안 된 `Thread`).
+
+## 2027-01-01 HANDOFF 정리 때 옮긴 항목
+
+"사용자 결정 대기"의 백엔드 서버 항목에 있던 DB 클라이언트 내력 원문:
+
+- [ ] 백엔드 서버(세 번째 용도, `project_backend_server.md`): 시작 시점, `http` 서버 모듈의 위치, netpoller 시기, DB
+  순서
+  - PostgreSQL · MySQL 클라이언트: `docs/specs/2026-12-31-sql-clients-plan.md`. 결정은 9절 끝(PG 먼저, wire 프로토콜,
+    두 모듈, TLS는 스파이크 뒤). 0 · 1 · 2단계 끝(`hash.pbkdf2`, `postgres` 모듈, 트랜잭션 · 풀 · 취소, `project_postgres.md`). 풀은 먼저 들어온 `redis` 꼴(`pool.get()`, `FutureResolver` 깨우기)로 맞췄다. 3단계 TLS도 끝(`tls` 모듈, `sslmode`, `project_tls.md`). 리뷰 세 번(Fable 둘, 자동 보안 리뷰 둘)으로 Zig TLS 클라이언트 · 인증서 파서를 `src/std/zig_tls/`에 복사해 panic 경로와 체인 검사(CA · pathLen · EKU · 임계 확장)를 고쳤다(`e8a3dcbe`, `4a5e1ca4`). 남은 후보: `http`의 HTTPS도 이 사본으로 옮기기, `redis`의 `rediss://`(다른 PC 담당).
+    4 · 5단계 MySQL도 끝(`mysql` 모듈, `project_mysql.md`): protocol 41, prepared statement의 바이너리 행을 MySQL 텍스트로,
+    caching_sha2(전체 인증은 소켓이나 확인한 TLS에서만, `allow-unverified-password`), `ssl-mode`, `transaction` · 풀 ·
+    `KILL QUERY`. MySQL이 TLS에서 클라이언트 인증서를 요청해 `zig_tls`에 CertificateRequest 받기를 더했다. push 뒤 자동
+    보안 리뷰가 짚은 TLS 핸드셰이크 재시도 상한(64), PG `cancel`의 TLS, ParameterStatus 경계도 고쳤다. 공통 풀 모듈 `pool`도 끝(`project_pool.md`, `pool.Core[T]` 위에 세 모듈의 풀). 6단계 예제도 끝(`examples/tasks_api.cy`,
+    PostgreSQL 위 JSON API, 마찰로 `pool.last_error()`가 돌아온 `Conn`의 문장 오류를 남김). `json.DecodeOptions`(엄격 · 모르는 멤버 거부)도 끝. 남은 후보: MySQL RSA 경로 · 메모리 상한 옵션.
+    로컬 확인용 scratch mysqld(127.0.0.1:53306)는 세션 끝에 지웠다. Homebrew mysql@9.7은 root 비밀번호를 몰라 쓰지 않았다.

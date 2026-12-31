@@ -283,6 +283,13 @@ pub const Chunk = struct {
     alias_branch_srcs: std.ArrayList(cy.sema.LocalId) = .empty,
     /// Where the entries of `alias_branch_srcs` of the innermost statement being analyzed start.
     alias_stmt_branch_srcs: usize = 0,
+    /// The branch values of the statement being analyzed whose place cannot be marked again at the end of the statement
+    /// (`if (c) &ys[k + 1][0] else ...`, `sema_alias.branchUnmarked`), with the length of `alias_created` when each was
+    /// noted. A local cannot keep the value of a branch expression whose `branch_created` range holds one (N-319).
+    alias_branch_unheld: std.ArrayList(cy.sema_alias.BranchUnheld) = .empty,
+    /// The hidden locals of the branch expressions of the statement that took such an entry
+    /// (`sema_alias.noteBranchResult`), by their IR id.
+    alias_unheld_locals: std.ArrayList(cy.sema_alias.BranchUnheld) = .empty,
     /// The branch values of the `if` and `switch` expressions and `?else` · `!else` of the statement being analyzed that
     /// borrow into a list or a map that a global holds (`if (c) &G.xs[0] else ...`, `sema_borrow.borrowsIntoGlobalBuffer`).
     /// The branch expression, which reads its value out of a hidden local, takes these entries
@@ -692,6 +699,8 @@ pub const Chunk = struct {
         self.alias_ptr_subst.deinit(self.alloc);
         self.alias_temp_src.deinit(self.alloc);
         self.alias_branch_srcs.deinit(self.alloc);
+        self.alias_branch_unheld.deinit(self.alloc);
+        self.alias_unheld_locals.deinit(self.alloc);
         self.alias_global_branch.deinit(self.alloc);
         self.alias_global_created.deinit(self.alloc);
         self.alias_loop_slices.deinit(self.alloc);

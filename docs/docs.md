@@ -2082,8 +2082,14 @@ t := &xs[0][0]
 v := xs[0..1]
 v[0] = {'z'}   --> panic: Cannot change `v[0]` while a local borrows `xs[0][0]`, which shares its memory, ...
 ```
-A local or a loop that borrows an element holds all the elements that its slice sees. Writing another element of the
-copy panics too, just as writing another element through the same name is a compile error. A `&&` call panics even when
+A local or a loop that borrows an element holds all the elements that its slice sees. The element is found again at
+the end of the statement, so its index is kept in the statement too. The same holds for an element that a `scope` call
+borrows (`v := &inner(&ys[k + 1][0]).*`). A branch of an `if` or a `switch` expression or of `?else` that borrows an
+element of an inner list at a computed index cannot be kept in a local, since the index of the branch that did not run
+is not known (a computed index of the outermost list, `&zs[k + 1].ns[0]`, is fine):
+`v := if (c) &ys[k + 1][0] else &ys[0][0]` is the error '`&ys[k + 1][0]` borrows into the elements of a list at a
+computed index in a branch, so the borrow cannot be checked while a local keeps it. ...'. Writing another element of
+the copy panics too, just as writing another element through the same name is a compile error. A `&&` call panics even when
 the method changes nothing that is managed. Resizing (a shared buffer is copied first, so `ys.clear()`, `ys.remove(0)`
 and `ys << v` leave the elements of `xs` alone) and replacing the whole variable (`xs = {...}`) free no element and
 pass. Reordering (`sort`, `sort_by_key`, `reverse`) passes when a borrow holds all the elements that it moves, or none

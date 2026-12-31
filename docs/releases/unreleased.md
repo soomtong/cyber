@@ -226,6 +226,9 @@
 
 ## 수정
 
+- `if` · `switch` 식의 가지나 `?else`가 계산된 인덱스로 리스트 원소를 빌리고 지역 변수가 그것을 잡으면
+  (`v := if (c) &ys[k + 1][0] else &ys[0][0]`) 표시가 빠져 해제된 메모리를 읽을 수 있었다(N-319). 이제 컴파일 오류다:
+  '`&ys[k + 1][0]` borrows into the elements of a list at a computed index in a branch, ...'. 인덱스를 앞 문장에서 계산한다.
 - 컴파일 시간 매개변수의 인자 같은 컴파일 시간 식이 지역 변수를 읽으면 'Cannot find the symbol `n`.' 대신 '`n` is a
   local, so its value is not known at compile time.'로 알린다(N-313).
 - 지역 변수가 빌림 호출 결과 안의 자리(`v := &inner(&ys[k + 0][0]).*`, `&same(&ys[k + 0][0]).ns[1]`), trait 메서드의

@@ -3494,7 +3494,7 @@ pub fn noteChainResult(c: *cy.Chunk, start: usize, vals_start: usize, res: *ir.E
     const taken = try takeBranchLists(c, vals_start);
     if (res.code != .local) return;
     const n: u32 = @intCast(c.alias_created.items.len);
-    try c.alias_branch_locals.append(c.alloc, .{ .id = res.cast(.local).id, .decl = declOfIrLocal(c, res),
+    try c.alias_branch_locals.append(c.alloc, .{ .res = res, .id = res.cast(.local).id, .decl = declOfIrLocal(c, res),
         .unheld = taken.unheld, .created = .{ @intCast(@min(start, n)), n }, .lists = null });
 }
 
@@ -3537,7 +3537,7 @@ pub fn noteBranchResult2(c: *cy.Chunk, start: usize, branch_start: usize, vals_s
     const depth = c.semaProcs.items.len;
     const items = c.alias_created.items;
     if (res.code == .local) {
-        try c.alias_branch_locals.append(c.alloc, .{ .id = res.cast(.local).id, .decl = declOfIrLocal(c, res),
+        try c.alias_branch_locals.append(c.alloc, .{ .res = res, .id = res.cast(.local).id, .decl = declOfIrLocal(c, res),
             .unheld = taken.unheld, .created = .{ @intCast(@min(branch_start, items.len)), @intCast(items.len) },
             .lists = taken.lists });
     }
@@ -3809,6 +3809,8 @@ pub fn holdElemIndexes(c: *cy.Chunk, init: *ir.Expr, node: *ast.Node) !void {
 /// The hidden local of a branch expression of the statement (`Chunk.alias_branch_locals`): its IR id, the borrows that
 /// its branches wrote as a range of `alias_created`, and a branch value whose place cannot be marked again.
 pub const BranchLocal = struct {
+    /// The value read out of the local, which the paths that read the value start with.
+    res: *ir.Expr,
     id: u32,
     /// The declaration of the local, since an IR id is used again after a block ends and in a lambda.
     decl: ?*ir.Stmt,
@@ -3875,8 +3877,12 @@ fn checkBranchIndexes(c: *cy.Chunk, init: *ir.Expr) !void {
 /// The entry of `Chunk.alias_branch_locals` for the hidden local that `expr` reads.
 fn branchLocal(c: *cy.Chunk, expr: *ir.Expr) ?BranchLocal {
     if (expr.code != .local) return null;
+    for (c.alias_branch_locals.items) |e| {
+        if (e.res == expr) return e;
+    }
     const id = expr.cast(.local).id;
-    // A local that ended with the statement has no declaration to compare (`holdSliceBuffers`).
+    // A local that ended with the statement has no declaration to compare (`holdSliceBuffers`). A hidden local that the
+    // marks declare after it can have its IR id, which the pointer of the value above tells apart.
     const decl = declOfIrLocal(c, expr);
     var i = c.alias_branch_locals.items.len;
     while (i > 0) {
@@ -5756,6 +5762,30 @@ fn slicePath(c: *cy.Chunk, expr: *ir.Expr, writes: ?usize) bool {
     }
 }
 
+/// Whether the path `expr` reads an entry of a map (`m[key]`, `h.m['a'][0]`).
+fn mapEntryPath(c: *cy.Chunk, expr: *ir.Expr) bool {
+    var cur = expr;
+    while (true) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs != 2) return false;
+                var rec_t = call.args[0].type;
+                if (rec_t.getRefLikeChild()) |child| rec_t = child;
+                const base = rec_t.getBaseType();
+                if (base.isInstanceOf(c.sema.map_tmpl) or base.isInstanceOf(c.sema.hash_map_tmpl)) return true;
+                cur = call.args[0];
+            },
+            else => return false,
+        }
+    }
+}
+
 /// Whether the path `slice` (`slicePath`) reads an element with a managed key that the caller lends (`m[key]` of a `str`
 /// local).
 fn lentKeyPath(slice: *ir.Expr) bool {
@@ -6295,6 +6325,11 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
                 return c.reportErrorFmt("`{}` borrows into the elements of a list that a branch expression gives, so the borrow cannot be checked while a local keeps it. Keep the value of the branch expression in a local first.", &.{v(placeText(c, pl.node))}, pl.node);
             };
             for (c.alias_branch_lists.items[range[0]..range[1]]) |list| {
+                // The key of a map entry is looked up again for the mark, also when its branch did not run
+                // (`if (m.contains(key)) &m[key] else ...`, N-220).
+                if (mapEntryPath(c, list)) {
+                    return c.reportErrorFmt("`{}` borrows into the elements of a list that a branch expression gives, so the borrow cannot be checked while a local keeps it. Keep the value of the branch expression in a local first.", &.{v(placeText(c, pl.node))}, pl.node);
+                }
                 if (!slicePath(c, list, null)) {
                     return c.reportErrorFmt("`{}` borrows into the elements of a list at a computed index in a branch, so the borrow cannot be checked while a local keeps it. Compute the index in a statement before this one.", &.{v(c.nodeString(list.node))}, list.node);
                 }
@@ -6318,7 +6353,7 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
     var would_mark = false;
     // The slices marked for the borrow. The places of two branches can be in the same list (`ys` of
     // `if (c) &&ys[0][0] else &&ys[1][0]`), and a second exclusive mark of it would conflict with the first.
-    var marked: std.ArrayListUnmanaged(*ir.Expr) = .empty;
+    var marked: std.ArrayListUnmanaged(struct { slice: *ir.Expr, ex: bool }) = .empty;
     defer marked.deinit(c.alloc);
     for (places.items, 0..) |place, place_idx| {
         try checkNoLaterCall(c, place, p.proc);
@@ -6349,6 +6384,13 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
             if (!liveSlicePath(c, slice)) {
                 // A span that the statement made (`cs[0..]` in a hidden local) ends with it.
                 if (spanOfSpan(c, slice)) return reportTempSpan(c, place.node);
+                // So does the result of a call that an argument took (`pick(&firstl(&ys)[0])`, N-321). A loop marks its
+                // iterable itself.
+                if (place_idx < branch_start and slice.node.type() == .callExpr and isManagedSlice(c, slice.type) and
+                    elemType(slice).isManaged())
+                {
+                    return c.reportErrorFmt("`{}` borrows into the elements of a list that cannot be found again after the statement, so the borrow cannot be checked while a local keeps it. Keep the list in a local first.", &.{v(placeText(c, place.node))}, place.node);
+                }
                 continue;
             }
             // The mark reads the path of a branch again whichever branch ran (N-220). A map entry with a `str` key is
@@ -6356,10 +6398,11 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
             // path is not marked rather than panic with 'The map does not have this key.' (N-226).
             if (place_idx >= branch_start and lentKeyPath(slice)) continue;
             if (loopMarksSlice(c, slice, p.target)) continue;
+            // A shared mark does not stand for an exclusive one, which is made too (and panics as before).
             if (for (marked.items) |m| {
-                if (samePath(m, slice)) break true;
+                if ((m.ex or !place.ex) and samePath(m.slice, slice)) break true;
             } else false) continue;
-            try marked.append(c.alloc, slice);
+            try marked.append(c.alloc, .{ .slice = slice, .ex = place.ex });
             if (hold_slot != null) {
                 try group.append(c.alloc, .{ .range = try sliceBufferArgs(c, slice, true, place.node), .ex = place.ex, .node = place.node });
                 continue;

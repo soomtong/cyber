@@ -237,7 +237,10 @@
   값을 지역 변수에 먼저 둔다.
 - `scope` 호출이 준 리스트의 원소를 지역 변수가 잡으면(`v := &firstl(&ys)[0].ns[0]`) 원소 버퍼가 표시되지 않아
   해제된 메모리를 읽을 수 있었다(N-321). 이제 '... borrows into the elements of a list that cannot be found again
-  after the statement, ...' 오류다. 리스트를 지역 변수에 먼저 둔다(`r := firstl(&ys)`).
+  after the statement, ...' 오류다. 리스트를 지역 변수에 먼저 둔다(`r := firstl(&ys)`). 다른 호출의 인자로 쓴
+  꼴(`pick(&firstl(&ys)[0])`)과 맵의 지역 변수가 아닌 키(`&m[h.name][0]`)도 같다.
+- 가지 식이 준 리스트의 경로에 맵 항목이 있으면(`&(if (m.contains(key)) &m[key] else &zs)[0]`) 오류다. 표시가
+  안 돈 가지의 키를 다시 찾아 'The map does not have this key.'로 panic할 수 있었다.
 - 가지 식의 조건 안에서 리스트 원소를 빌리고 뒤에 호출이 오면(`if (cnt3(o?.pick(&ys[0][0])) > 0) &a else &b`) 값을
   잡는 지역 변수와 무관한데도 'A later call or change in this statement could replace the element ...' 오류가 나던
   문제를 고쳤다(N-322).

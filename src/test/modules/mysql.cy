@@ -459,4 +459,26 @@ fn nopw_client(port int) -> !void:
 
 session(nopw_server, nopw_client)!
 
+-- A default plugin that the client does not have: it answers as caching_sha2_password. An id of 2^63 or more, as of a
+-- `BIGINT UNSIGNED` column, comes out below 0.
+fn odd_server(l &net.Listener) -> !void:
+    r := Reader{conn: ^l.accept()!}
+    r.conn.write(greeting('sha256_password'))!
+    li := r.login()!
+    t.eq('caching_sha2_password', li.plugin)
+    t.eq(sha2_scramble('secret'), li.auth)
+    r.conn.write(pkt(2, {0x01, 0x03}) + ok(3, 0, 0, 2))!
+    _ = r.command(0x03)!
+    var p []byte = {0, 1, 0xfe}
+    p += []byte(8, 0xff)
+    p += []byte{2, 0, 0, 0}
+    r.conn.write(pkt(1, p))!
+
+fn odd_client(port int) -> !void:
+    db := mysql.connect('mysql://ann:secret@127.0.0.1:%{port}/shop')!
+    t.eq(1, db.exec('INSERT INTO big VALUES ()')!)
+    t.eq(-1, db.last_insert_id())
+
+session(odd_server, odd_client)!
+
 --cytest: pass

@@ -442,6 +442,10 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
     var plugin str = 'mysql_native_password'
     if server_caps && CapPluginAuth != 0 and left(r) > 0:
         plugin = cstr(r.rest(), 0)
+    -- A default plugin of the server that this client does not answer, or the clear one before any check: answer as
+    -- caching_sha2_password, and the server switches to the plugin of the account if it needs another.
+    if plugin != 'caching_sha2_password' and plugin != 'mysql_native_password':
+        plugin = 'caching_sha2_password'
 
     var caps int = CapLongPassword || CapLongFlag || CapProtocol41 || CapTransactions || CapSecureConnection ||
         CapMultiStatements || CapMultiResults || CapPsMultiResults || CapPluginAuth || CapPluginAuthLenenc ||
@@ -470,6 +474,8 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
     add_cstr(&&out, cfg.user)
     if caps && CapPluginAuthLenenc != 0:
         add_lenenc(&&out, auth.len())
+    else auth.len() > 255:
+        return self.auth_error('The answer to the login is longer than 255 bytes, which the server cannot take.')
     else:
         out.append(byte(auth.len()))
     out += auth
@@ -598,7 +604,8 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
     session := ^(tls.client(cfg.host, opts) !else |err|:
         self.last = ServerError{message: 'The roots of `ssl_ca` do not load.'}
         return err)
-    self.tls_verified = opts.verify != .none
+    -- `.ca` against the roots of the system takes any public certificate, for any host, so only roots of its own count.
+    self.tls_verified = opts.verify == .full or (opts.verify == .ca and cfg.ssl_ca != none)
     self.tls_tried = true
     var got []byte = {}
     raw := []byte(16 * 1024, 0)
@@ -647,6 +654,8 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
     kind     int
     flags    int
     decimals int
+    -- The width of the column, which `ZEROFILL` pads to.
+    length   int = 0
 
 -type Result:
     columns []Column = {}
@@ -788,6 +797,7 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
             if deprecate:
                 self.read_ok(p)!
             else:
+                self.status = 0
                 if p.len() >= 5:
                     self.status = int(binary.read(r16, p, 3, .little))
             break
@@ -808,6 +818,8 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
     r.skip(1) !else return self.bad('OK')
     self.affected = lenenc(&&r) !else return self.bad('OK')
     self.insert_id = lenenc(&&r) !else return self.bad('OK')
+    -- A status that does not come is none, so that an old `SERVER_MORE_RESULTS_EXISTS` does not wait for more.
+    self.status = 0
     if left(r) >= 2:
         self.status = int(r.read(r16, .little) !else return self.bad('OK'))
 
@@ -1059,23 +1071,19 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
     var c binary.Reader = r
     return c.rest().len()
 
--- A length-encoded integer; -1 for the NULL of a row (0xfb).
+-- A length-encoded integer. 0xfb, the NULL of a row, is not one: `lenenc_text` takes it.
 -fn lenenc(r &&binary.Reader) -> binary.Error!int:
     b := int(r.read(byte)!)
     if b < 0xfb:
         return b
-    if b == 0xfb:
-        return -1
     if b == 0xfc:
         return int(r.read(r16, .little)!)
     if b == 0xfd:
         lo := int(r.read(r16, .little)!)
         return lo || int(r.read(byte)!) << 16
     if b == 0xfe:
-        v := r.read(int, .little)!
-        if v < 0:
-            return error.EndOfData
-        return v
+        -- 2^63 and more come out below 0, as an unsigned id in an `int`. A length below 0 does not fit, as callers check.
+        return r.read(int, .little)!
     return error.EndOfData
 
 -fn add_lenenc(out &&[]byte, n int):
@@ -1094,9 +1102,10 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
 
 -- A length-encoded string, or `none` for the NULL of a row.
 -fn lenenc_text(r &&binary.Reader) -> binary.Error!?str:
-    n := lenenc(r)!
-    if n < 0:
+    if int(r.read(byte)!) == 0xfb:
         return none
+    r.pos -= 1
+    n := lenenc(r)!
     return str(r.take(n)!)
 
 -- The definition of a column (`ColumnDefinition41`).
@@ -1107,11 +1116,12 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
     name := (lenenc_text(&&r) !else return none) ?else return none
     _ = lenenc_text(&&r) !else return none
     _ = lenenc(&&r) !else return none
-    r.skip(6) !else return none
+    r.skip(2) !else return none
+    length := int(r.read(r32, .little) !else return none)
     kind := int(r.read(byte) !else return none)
     flags := int(r.read(r16, .little) !else return none)
     decimals := int(r.read(byte) !else return none)
-    return Column{name: name, kind: kind, flags: flags, decimals: decimals}
+    return Column{name: name, kind: kind, flags: flags, decimals: decimals, length: length}
 
 -- A row of `COM_QUERY`: a length-encoded string or 0xfb for each column.
 -fn text_row(p []byte, n int) -> ?[]?str:
@@ -1141,8 +1151,19 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
         return none
     return vals
 
--- The text of a binary value, as `COM_QUERY` would give it.
+-- The text of a binary value, as `COM_QUERY` would give it. `ZEROFILL` pads a number to the width of its column.
 -fn binary_text(r &&binary.Reader, c &Column) -> binary.Error!str:
+    t := binary_text2(r, c)!
+    if c.flags && 0x40 != 0 and c.kind != 0x0d and c.length <= 255:
+        switch c.kind:
+            case 0x01, 0x02, 0x03, 0x08, 0x09, 0x04, 0x05:
+                if t.len() < c.length:
+                    return '0'.repeat(c.length - t.len()) + t
+            else:
+                pass
+    return t
+
+-fn binary_text2(r &&binary.Reader, c &Column) -> binary.Error!str:
     unsigned := c.flags && 0x20 != 0
     switch c.kind:
         case 0x01:
@@ -1157,10 +1178,17 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
             v := r.read(int, .little)!
             return if (unsigned) u64_text(v) else str(v)
         case 0x04:
-            -- MySQL shows a `FLOAT` with 6 significant digits.
-            return float_text(str(r.read(f32, .little)!), 6)
+            v := r.read(f32, .little)!
+            -- A column with a fixed number of decimals, such as `FLOAT(7,2)`, shows that many. Otherwise MySQL shows a
+            -- `FLOAT` with 6 significant digits.
+            if c.decimals < 31:
+                return v.fmt({places: c.decimals})
+            return float_text(str(v), 6)
         case 0x05:
-            return float_text(str(r.read(float, .little)!), 17)
+            v := r.read(float, .little)!
+            if c.decimals < 31:
+                return v.fmt({places: c.decimals})
+            return float_text(str(v), 17)
         case 0x07, 0x0a, 0x0c:
             return date_text(r, c.kind, c.decimals)
         case 0x0b:
@@ -1240,7 +1268,7 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
     while first < all.len() and all[first] == '0':
         first += 1
     if first == all.len():
-        return '0'
+        return if (neg) '-0' else '0'
     var exp int = dot - first - 1
     var digits []byte = all[first..].to_bytes()
     if digits.len() > sig:

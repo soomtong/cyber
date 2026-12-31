@@ -45,6 +45,16 @@
 - 패킷은 16 MiB - 1 단위로 나누고 잇는다. 순번이 어긋난 패킷, 길이가 맞지 않는 행 · 열 정의 · OK는 `error.Protocol`이고
   뒤의 호출은 `error.Closed`다. 문자셋은 `utf8mb4_general_ci`(45).
 
+- Fable 리뷰(2026-12-31): 비밀번호를 보내도 되는 검증은 `VERIFY_IDENTITY`, 또는 자기 루트(`ssl_ca`)가 있는 `VERIFY_CA` ·
+  `REQUIRED`다. 시스템 루트의 `VERIFY_CA`는 아무 공개 인증서나 받으므로 세지 않는다. 바이너리 행의 고정 소수 자리
+  `DOUBLE(10,3)` · `FLOAT(7,2)` · `PI()`는 그 자리 수로(`fmt({places})`), `ZEROFILL`은 열 너비로 채우고, `-0`의 부호를
+  지킨다. greeting의 기본 플러그인이 지원 밖(`sha256_password`, `client_ed25519`, 검증 전 `mysql_clear_password`)이면
+  caching_sha2로 답하고 서버의 auth switch를 기다린다(libmysqlclient와 같음). 8바이트 lenenc 2^63 이상은 음수 `int`로
+  받는다(`BIGINT UNSIGNED` 자동 증가 id). OK · EOF에 상태가 없으면 상태를 0으로 둔다(옛 MORE_RESULTS로 기다리지 않게).
+  255바이트 넘는 비-lenenc 인증 응답은 panic 대신 `error.Auth`. 남긴 것: 서버가 정하는 메모리(논리 패킷 1 GiB, 결과
+  전체 버퍼)의 상한 옵션, `CLIENT_MULTI_STATEMENTS` 기본 켬(`postgres` simple query와 같은 선택, 문서에 적음).
+  리뷰어가 가짜 서버 퍼저로 6000 세션을 돌려 panic · 멈춤이 없었다.
+
 ## 확인
 
 - behavior 시험 `src/test/modules/mysql.cy`: 가짜 서버로 URL, caching_sha2 빠른 경로의 뒤섞기 값, 전체 인증 거부,

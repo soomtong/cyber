@@ -23,10 +23,10 @@ _ = f.resume()
 --@MainPath():13:5 work:
 --    M[3] = C{n: 3}
 --    ^
---core:8084:5 @fiber_entry[<FuncSig>]:
+--core:8092:5 @fiber_entry[<FuncSig>]:
 --    @call(func, args)
 --    ^
---core:8022:34 Fiber.resume:
+--core:8030:34 Fiber.resume:
 --    return @bitCast(FiberStatus, @fiber_resume(self.state))
 --                                 ^
 --@MainPath():17:5 main:

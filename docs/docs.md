@@ -7385,6 +7385,42 @@ The destructor of a thread's result runs on that thread too. A `@deinit` that us
 ### `Sendable` values.
 A value can be transferred from one thread to another only if its type implements `Sendable`.
 
+Threads share no memory, so a thread gets its own copy of what it works on. `Sendable` is the rule for what `spawn` can copy. It is what makes threads safe without locks: no two threads can reach the same managed object, so they cannot race on one, and a panic ends only its own thread until an `await` of its future raises it again. Only a global of numbers and a raw `Ptr[T]` are shared ([Globals and threads](#globals-and-threads)). Python gets the same isolation from processes and pickling, and Erlang from messages that copy.
+
+Use it for:
+* Computing on all CPUs. Split the input into shares, send each share to a thread, and add up the results. `examples/tree_size.cy` adds up a directory tree this way.
+* Running code that may panic apart from the rest, and turning its panic into a value with [`outcome`](#how-a-future-ended) (`http_server.serve_parallel` does this for each request).
+* Handing a resource, such as an `os.File` or a socket of `net`, to the thread that works on it.
+
+To wait for many sockets, programs or timers, use [fibers](#fibers) instead: they run on one thread, share its memory and copy nothing.
+
+Write the entry function as a function from its inputs to its result:
+```cy
+fn count_words(lines []str, word str) -> int:
+    n := 0
+    for lines |line|:
+        n += line.count(word)
+    return n
+
+lines := []str{'a b a', 'b a', 'a', 'c d'}
+var parts []Future[int] = {}
+for 0..2 |i|:
+    parts += spawn count_words(lines[i * 2..i * 2 + 2], 'a')    -- Two lines for each thread.
+total := 0
+for Future.await_all(parts) |n|:
+    total += n
+print(total)    --> 4
+```
+
+Keep in mind:
+* A sent value is a copy. A change that the thread makes to it, also through a box `^T` or what a closure captured, is not seen by the sender. Return what the thread found as its result. A box that the thread returns is a new object too, not the one that was sent.
+* Sending costs time and memory in proportion to what the value reaches: every element of a list, every box of a graph, and every value that a closure captured, again for each `spawn`. The result is copied too, by the first `await`. Send each thread its share, not the whole input, and return a summary rather than the data.
+* Two references to one box arrive as one object only within one transfer: the arguments of one `spawn`, or one result. Two `spawn`s that take the same box give each thread its own copy.
+* A `NoCopy` value, such as a `Map`, an `Array` or an `os.File`, moves into the call (`spawn total(move counts)`), and the sender cannot use it afterwards.
+* What a trait object `^Dyn[T]` or a closure holds is known only at runtime. A value in it that cannot be sent is a panic where it is sent, at `spawn` for an argument and at `await` for a result, not a compile error, so run that path once in a test.
+* A spawned thread cannot use a global that holds heap values ([Globals and threads](#globals-and-threads)). Pass the value as an argument.
+* More threads than CPUs do not compute faster: the rest wait in a queue ([Worker threads](#worker-threads)).
+
 The arguments of `spawn` and the return value of the entry function are sent. These types can be sent:
 * Integers of any width: `int`, `i8`, `i16`, `i32`, `byte`, `r16`, `r32`, `r64`.
 * `bool`, `float`, `f32`, `symbol`, `error` and enums.

@@ -13,19 +13,19 @@ http_server.serve_parallel(net.listen('127.0.0.1', 0)!, handler, {})!
 --panic: Expected sendable: `FutureResolver[void]`. A trait object `^Dyn[...]` or a closure holds it, so `spawn` finds out only at runtime that it cannot send it.
 --
 --[trace]
---core:5470:9 @sendObject[FutureResolver[void]]:
+--core:5473:9 @sendObject[FutureResolver[void]]:
 --        panic('Expected sendable: `' + type.name(T) + '`. A trait object `^Dyn[...]` or a closure holds it, so ' +
 --        ^
---core:5443:13 @send_func:
+--core:5446:13 @send_func:
 --            send_obj(0, @unsafeCast(Ptr[void], dst), slot, as[Ptr[Ptr[void]]] (slots.buf + i))
 --            ^
 --core:4895:47 @send[Func[fn(&Request) -> !Response]]:
 --                return @unsafeCast(T, as[int] @send_func(dst, (as[Ptr[Ptr[void]]] src).*, type.id(T)))
 --                                              ^
---core:8416:58 @send_args[<FuncSig>]:
+--core:8429:58 @send_args[<FuncSig>]:
 --        @ptr_init(*meta.access(thread_args, param_name), @send(thread, *meta.access(*args, param_name)))
 --                                                         ^
---core:8441:20 @spawn[<FuncSig>]:
+--core:8454:20 @spawn[<FuncSig>]:
 --    thread_args := @send_args(thread, &args)
 --                   ^
 --http_server:157:6 serve_parallel:

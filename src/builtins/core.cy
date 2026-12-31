@@ -4944,7 +4944,10 @@ fn @send_bytes(%T type, src Ptr[T]) -> T:
 --| - a struct whose fields can all be sent, when it is not declared `NoCopy` and has no `@deinit`
 --| - a choice with a `@send` method, or whose case payloads can all be sent under the rules of such a struct
 --| - an option or a result whose payload can be sent
---| - a box `^T` whose payload can be sent
+--| - a box `^T` whose payload can be sent, which arrives as a new object
+--| - a trait object `^Dyn[T]` and a closure `Func[...]`, whose contents are checked only when they are sent: one that
+--|   holds a value that cannot be sent panics at `spawn`, or at `await` for a result
+--| Borrows (`&T`, `[&]T`), `^void`, a `RefChild` and a function that can hold a borrow (`OpaqueFunc`) cannot be sent.
 #[consteval]
 fn @sendable(T type) -> bool:
     return @send_visit(T, void) != SendFail
@@ -7522,11 +7525,16 @@ fn @notifyFutureComplete(fut &FutureValue[%T])
 #[bind]
 fn @timer_forget(fut &FutureValue[%T])
 
+--| The result of work that goes on elsewhere: a thread of `spawn` or `Scope.spawn`, a timer of `time.after`, a
+--| `FutureResolver`, or a host function. For a thread, the result stays in the heap of that thread until `await` copies
+--| it to the thread that awaits, so it is a copy as the arguments were. Changes that the thread made to its arguments
+--| are not seen by the sender. A `Future` itself cannot be sent to another thread.
 type Future[T Any]:
     inner ^FutureValue[T]
 
 --| Waits for the future and returns its result. A result that cannot be copied (`NoCopy`, such as a `Map` or a record
---| that holds one) moves out, so a second `await` of the same future panics.
+--| that holds one) moves out, so a second `await` of the same future panics. The result of a thread is copied here
+--| with all that it reaches, so a large result costs as much as a large argument.
 #[runs_script]
 fn (&Future[]) await() -> T:
     @await_(as[&FutureValue[T]] self.inner)
@@ -8150,8 +8158,9 @@ fn (&Scope) start(func funcptr_t[%Sig], sink args FnTuple[Sig]):
     @scope_add(self.queue, @start_scope_fiber(@scope_entry[Sig], func, args_size, self.state, move args))
 
 --| Starts a thread that calls `func(args)` and returns its future, like `spawn func(args...)`. The arguments are
---| evaluated and sent now. The thread runs at once, alongside the code that follows. The scope waits for the thread
---| when it joins, even when the future was dropped, so the thread does not outlive the scope.
+--| evaluated and sent now, as copies under the rules of `spawn` (`Sendable` values), and a `NoCopy` one is moved
+--| in: `s.spawn(serve, {move conn})`. The thread runs at once, alongside the code that follows. The scope waits for
+--| the thread when it joins, even when the future was dropped, so the thread does not outlive the scope.
 --| An error that the entry function returns (`E!T`) fails the scope like an error of a fiber. `await` of the future
 --| gives the same result. A panic of the thread panics where the scope joins, unless an `await` saw it first.
 --| When the scope cancels its members (an error, a deadline, `abort`), the thread stops where it waits, like a
@@ -8395,8 +8404,12 @@ type Thread _
 --| Copies `src` to the heap of this thread, as `spawn` does, for a `@send` method: `dst.send(&self.next)` sends a box
 --| field. Within one `spawn`, a box that was sent before gets the copy that it got the first time. A value that cannot
 --| be sent is a compile error. The copy belongs to the heap of `dst`: if the method drops it, it is freed there. Do not
---| keep it outside of the returned value or change it. Calling it outside of the `@send` that `spawn` runs for `dst` is
---| a panic.
+--| keep it outside of the returned value or change it. For the arguments, `spawn` panics when it finds the copy
+--| elsewhere, or a value of this thread in the returned value ('A `@send` kept a copy ...', 'A `@send` put a value of
+--| this thread ...'). A result is not checked this way, so the `@send` of a result type must send every field that
+--| holds heap values, with this or with the field's own `@send`. Send a box field with this, not with
+--| `self.next.@send(dst)`, which calls the `@send` of the payload's type. Calling it outside of the `@send` that
+--| `spawn` runs for `dst` is a panic.
 fn (Thread) send(src &%T) -> T:
     @check_sendable(T)
     @send_check(self)

@@ -15,7 +15,7 @@ print(f.await())
 --panic: The spawned thread was cancelled.
 --
 --[trace]
---core:7532:5 Future.await:
+--core:7540:5 Future.await:
 --    @await_(as[&FutureValue[T]] self.inner)
 --    ^
 --@MainPath():12:7 main:

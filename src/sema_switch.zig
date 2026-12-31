@@ -319,7 +319,8 @@ pub fn semaSwitchExpr(c: *cy.Chunk, block: *ast.SwitchBlock, cstr: sema.Cstr) !s
 
     const res = (try sema_expr.semaLocal(c, res_local.id, info.node)).ir;
     c.varStack.items[res_local.id].type = .dead;
-    try sema_alias.noteBranchResult(c, created_start, vals_start, res);
+    // A capture that borrows from the control (`case .s |&x| => &x[0]`) gives what the control borrowed.
+    try sema_alias.noteBranchResult2(c, created_start, if (captures) created else created_start, vals_start, res);
     var switch_res = sema.ExprResult.initOwned(res);
     switch_res.data.value.parent_local = info.borrow_owner;
     return switch_res;

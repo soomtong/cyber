@@ -1201,6 +1201,42 @@ fn (&Conn) try_read(buf [&]byte) -> os.Error!?int:
         return error.InvalidArgument
     return sock_try_recv(self.sock, buf)
 
+--| The address of the other side: an IP address and a port, such as `127.0.0.1` and 52114. A link-local IPv6 address
+--| has its zone. The other side of a Unix socket has the host `''` and the port 0. A server behind a proxy gets the
+--| address of the proxy: the proxy tells the client's in a header, such as `X-Forwarded-For`.
+fn (&Conn) peer() -> os.Error!HostPort:
+    if self.sock == -1:
+        return error.InvalidArgument
+    buf := [128]byte(0)
+    #if meta.system() == .windows:
+        var len i32 = 128
+        if ws.getpeername(ws.SOCKET(self.sock), as *buf[0], &len) != 0:
+            return os.from_win32_error(int(ws.WSAGetLastError()))
+        return host_port(buf, int(len))
+    #else meta.system() == .macos or meta.system() == .linux:
+        var len lc.socklen_t = 128
+        if lc.getpeername(lc.c_int(self.sock), as *buf[0], &len) != 0:
+            return os.last_error()
+        return host_port(buf, int(len))
+    #else:
+        return error.Unsupported
+
+-- The host and port of a socket address that the system filled in.
+-fn host_port(buf [128]byte, len int) -> HostPort:
+    #if meta.system() == .macos:
+        family := int(buf[1])
+    #else:
+        family := int(buf[0]) || (int(buf[1]) << 8)
+    -- `AF_UNIX` is 1 on every platform.
+    if family == 1:
+        return HostPort{host: '', port: 0}
+    d := datagram(0, buf, len)
+    -- An IPv4 client of a listener on `::` comes as `::ffff:127.0.0.1`. It is told as the IPv4 address, as Go does.
+    host := d.host.strip_prefix('::ffff:') ?else d.host
+    if !host.contains('.'):
+        host = d.host
+    return HostPort{host: host, port: d.port}
+
 --| Reads until the other side closes the connection.
 fn (&Conn) read_all() -> os.Error![]byte:
     var res []byte = {}

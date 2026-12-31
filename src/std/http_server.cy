@@ -64,6 +64,10 @@ type Request:
     --| `cookie` with `; `.
     headers Map[str, str]
     body    []byte = {}
+    --| The address of the client: its IP address and port. Behind a proxy such as nginx it is the address of the
+    --| proxy, which tells the client's in a header that it sets, such as `X-Real-IP` or `X-Forwarded-For`. Trust that
+    --| header only from the proxy: a client can send it too.
+    remote  net.HostPort = {host: '', port: 0}
 
 --| The value of the header `name`, whatever its case.
 fn (&Request) header(name str) -> ?str:
@@ -224,7 +228,9 @@ fn (&Ending) @deinit():
     date_sec int = -1
 
 -type Client:
-    conn net.Conn
+    conn    net.Conn
+    -- The address of the other side, or `''` and 0 when the system could not tell.
+    remote  net.HostPort
     -- The bytes that arrived and were not read as a request yet.
     pending []byte = {}
     -- From the first byte of a request to the end of its response.
@@ -248,7 +254,8 @@ fn (&Ending) @deinit():
             continue
         id := s.next_id
         s.next_id += 1
-        client := ^Client{conn: move conn}
+        remote := conn.peer() !else net.HostPort{host: '', port: 0}
+        client := ^Client{conn: move conn, remote: remote}
         s.clients[id] = client
         s.group.start(serve_client, {s, client, id})
 
@@ -302,7 +309,8 @@ fn (&Ending) @deinit():
             return
         keep := head.keep
         is_head := head.method == 'HEAD'
-        req := Request{method: head.method, path: head.path, query: head.query, headers: move head.headers, body: body}
+        req := Request{method: head.method, path: head.path, query: head.query, headers: move head.headers, body: body,
+            remote: c.remote}
         res := run(s, move req)
         -- A client that sends requests without a pause would keep the other fibers waiting, because its socket is
         -- always ready. This also lets a handler that stopped the server see it stop here.

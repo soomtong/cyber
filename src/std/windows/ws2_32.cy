@@ -153,6 +153,9 @@ fn getsockopt(s SOCKET, level i32, name i32, val Ptr[void], len Ptr[i32]) -> i32
 fn getsockname(s SOCKET, addr Ptr[void], len Ptr[i32]) -> i32
 
 #[extern]
+fn getpeername(s SOCKET, addr Ptr[void], len Ptr[i32]) -> i32
+
+#[extern]
 fn getaddrinfo(node Ptr[byte], service Ptr[byte], hints Ptr[ADDRINFOA], res Ptr[Ptr[ADDRINFOA]]) -> i32
 
 #[extern]

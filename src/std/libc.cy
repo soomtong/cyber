@@ -16,7 +16,7 @@ use meta
 -- `nanosleep`, `clock_gettime`
 #c.include('<time.h>')
 
--- `socket`, `connect`, `bind`, `listen`, `accept`, `send`, `recv`, `setsockopt`, `getsockopt`, `getsockname`
+-- `socket`, `connect`, `bind`, `listen`, `accept`, `send`, `recv`, `setsockopt`, `getsockopt`, `getsockname`, `getpeername`
 #c.include('<sys/socket.h>')
 
 -- `getaddrinfo`, `freeaddrinfo`
@@ -284,6 +284,9 @@ fn getsockopt(fd c_int, level c_int, name c_int, val Ptr[void], len Ptr[socklen_
 
 #[extern]
 fn getsockname(fd c_int, addr Ptr[void], len Ptr[socklen_t]) -> c_int
+
+#[extern]
+fn getpeername(fd c_int, addr Ptr[void], len Ptr[socklen_t]) -> c_int
 
 #[extern]
 fn getaddrinfo(node Ptr[byte], service Ptr[byte], hints Ptr[addrinfo], res Ptr[Ptr[addrinfo]]) -> c_int

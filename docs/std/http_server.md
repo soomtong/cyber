@@ -41,7 +41,7 @@ scope |s|:
 | --- | --- |
 | `serve(listener, handler, opts)` | Runs handlers as fibers on one thread. They can share state without locks. |
 | `serve_parallel(listener, handler, opts)` | Runs each handler on a thread. For work that computes or may panic. |
-| `Request` | `method`, `path`, `query`, `headers`, `body`, `header(name)`, `text()`. |
+| `Request` | `method`, `path`, `query`, `headers`, `body`, `remote` (the client's address), `header(name)`, `text()`. |
 | `Response` | `status` (200), `headers`, `body` (bytes). |
 | `text(body)`, `text(body, status)` | A `text/plain` response. |
 | `json(value)`, `json(value, status)` | A JSON response. |
@@ -59,6 +59,11 @@ In `serve`, a panic in any handler ends the server, and a handler that computes 
 `serve_parallel` answers a panic with 500 and goes on. Its handler cannot read a managed `global`. A closure works,
 and the thread of each request gets a copy of what it captured, such as a table of routes in a `^Map`. A change to a
 capture stays on that thread, so a counter in a capture does not add up.
+
+Behind nginx, `req.remote` is the address of nginx. Read the client's from the header that nginx sets, such as
+`X-Real-IP`, and only when `req.remote` is nginx: a client can send that header too. One process of `serve` uses one
+CPU, so run one for each port and list them in an nginx `upstream` (the manual's [HTTP server](../docs.md#http-server)
+has a systemd template).
 
 To run `serve` and a client in one program, start both with `s.start` in a `scope`. The fibers of a `scope` run after
 its body ends, so a `serve` written in the body keeps them from running.

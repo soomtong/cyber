@@ -35,6 +35,7 @@ scope |s|:
 | `listen(host, port)` | A `Listener`. `accept()` returns a `Conn`, and `port()` the port. |
 | `conn.read(buf)`, `conn.read_all()`, `conn.write(data)` | What has arrived, all until the end, and all of `data`. |
 | `conn.try_read(buf)` | What has arrived without waiting: `none` when nothing has. |
+| `conn.peer()` | The address of the other side, as a `HostPort`. |
 | `conn.set_timeout(d)`, `conn.close_write()`, `conn.close()` | A limit for each wait, the end of writing, and close. |
 | `connect_unix(path)`, `listen_unix(path)` | The same `Conn` and `Listener` over a Unix domain socket. |
 | `udp_bind(host, port)` | A `UdpSocket` with `send_to`, `recv_from`, `join_group` and `set_multicast`. |

@@ -20,6 +20,20 @@ peer.write([]byte{1, 2, 3})!
 t.eq(3, client.read(buf.span())!)
 t.eq(0, client.read(buf[0..0])!)
 
+-- peer() is the address of the other side: the port of the client is the one that the server sees.
+t.eq('127.0.0.1', peer.peer()!.host)
+t.eq(server.port(), client.peer()!.port)
+t.eq(peer.peer()!.port != server.port(), true)
+
+-- An IPv4 client of a listener on `::` is told by its IPv4 address. Skipped where `::` takes no IPv4.
+try:
+    any := net.listen('::', 0)!
+    c6 := net.connect('127.0.0.1', any.port())!
+    p6 := any.accept()!
+    t.eq('127.0.0.1', p6.peer()!.host)
+else |err|:
+    pass
+
 -- try_read() does not wait: none when nothing has arrived, the bytes that have, and 0 at the end.
 t.eq(true, client.try_read(buf.span())! == none)
 peer.write('ab')!
@@ -36,6 +50,7 @@ t.eq(0, client.read(buf.span())!)
 t.eq(0, client.try_read(buf.span())!.?)
 t.eq(error.InvalidArgument, peer.read(buf.span()).unwrap_error())
 t.eq(error.InvalidArgument, peer.try_read(buf.span()).unwrap_error())
+t.eq(error.InvalidArgument, peer.peer().unwrap_error())
 
 -- set_timeout() limits a read.
 c2 := net.connect('localhost', server.port())!

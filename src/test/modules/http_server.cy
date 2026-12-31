@@ -26,6 +26,7 @@ fn handler(hits ^int) -> http_server.Handler:
                 return res
             case '/205': return http_server.Response{status: 205, body: 'abc'.to_bytes()}
             case '/host': return http_server.text(req.header('host') ?else '')
+            case '/remote': return http_server.text('%{req.remote.host} %{req.remote.port > 0}')
             case '/slow':
                 time.sleep(time.millis(80))
                 return http_server.text('slow')
@@ -128,6 +129,8 @@ fn connections(port int) -> !void:
     t.eq('200', codes(send(port, '\r\n' + close('/'))!))
     t.eq(true, body(send(port, close('http://h:1/z?a'))!).starts_with('{"path":"/z","query":"a"'))
     t.eq('h:1', body(send(port, close('http://h:1/host'))!))
+    -- The address of the client.
+    t.eq('127.0.0.1 true', body(send(port, close('/remote'))!))
     -- `Expect: 100-continue`.
     conn = connect(port)!
     conn.write('POST /echo HTTP/1.1\r\nHost: x\r\nExpect: 100-continue\r\nContent-Length: 2\r\nConnection: close\r\n\r\n')!

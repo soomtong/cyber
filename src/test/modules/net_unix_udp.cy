@@ -20,6 +20,8 @@ t.eq(0, l.port())
 t.eq(error.AddressInUse, net.listen_unix(sock).unwrap_error())
 done := spawn serve(l)
 c := net.connect_unix(sock)!
+-- The other side of a Unix socket has no host and no port.
+t.eq(':0', '%{c.peer()!.host}:%{c.peer()!.port}')
 c.write('hi')!
 t.eq('echo hi', str(c.read_all()!))
 t.eq('served', done.await()!)

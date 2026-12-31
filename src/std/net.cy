@@ -1192,6 +1192,15 @@ fn (&Conn) read(buf [&]byte) -> os.Error!int:
         return 0
     return sock_recv(&self.sock, buf, self.timeout)
 
+--| Reads what has already arrived, without waiting: the number of bytes put into `buf`, 0 when the other side has
+--| closed the connection, and `none` when nothing has arrived. A pool uses it to see that an idle connection is still
+--| open before it lends it out. It is like Tokio's `try_read` and a `recv` with `MSG_DONTWAIT`. An empty `buf` is
+--| `error.InvalidArgument`, since it could not tell the end from nothing.
+fn (&Conn) try_read(buf [&]byte) -> os.Error!?int:
+    if self.sock == -1 or buf.length == 0:
+        return error.InvalidArgument
+    return sock_try_recv(self.sock, buf)
+
 --| Reads until the other side closes the connection.
 fn (&Conn) read_all() -> os.Error![]byte:
     var res []byte = {}
@@ -1643,6 +1652,29 @@ const AF_INET = 2
                 wait_until(lc.c_int(sock.*), lc.POLLIN, end)!
                 check_open(sock)!
             else code != lc.EINTR:
+                return os.last_error()
+    #else:
+        return error.Unsupported
+
+-- One `recv` that does not wait: `none` when it would.
+-fn sock_try_recv(sock Socket, buf [&]byte) -> os.Error!?int:
+    #if meta.system() == .windows:
+        len := if (buf.length > 0x7fffffff) 0x7fffffff else buf.length
+        n := ws.recv(ws.SOCKET(sock), as buf.base, i32(len), 0)
+        if n != ws.SOCKET_ERROR:
+            return int(n)
+        if win_would_block():
+            return none
+        return os.from_win32_error(int(ws.WSAGetLastError()))
+    #else meta.system() == .macos or meta.system() == .linux:
+        while:
+            n := lc.recv(lc.c_int(sock), as buf.base, lc.size_t(buf.length), dontwait())
+            if n >= 0:
+                return int(n)
+            code := lc.errno()
+            if would_block(code):
+                return none
+            if code != lc.EINTR:
                 return os.last_error()
     #else:
         return error.Unsupported

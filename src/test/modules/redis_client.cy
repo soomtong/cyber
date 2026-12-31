@@ -4,11 +4,11 @@ use t 'test'
 use time
 
 -- The client against a server that answers each command with bytes from a script: RESP3 and RESP2 replies, replies
--- in pieces, pushes between replies, and bytes that are not a reply.
+-- in pieces, pushes between replies, bytes that are not a reply, and connections that break. Then pools.
 
 -- What the server does for one command: it checks that the command is `want` (its words joined by spaces) and sends
 -- the pieces of `reply`, with `pause` milliseconds before each piece after the first. An empty `want` sends without
--- waiting for a command. `close` ends the connection after the reply.
+-- waiting for a command. `close` ends the connection after the reply. `*` answers the rest from a table (`free`).
 type Step:
     want  str
     reply []str = {}
@@ -18,6 +18,8 @@ type Step:
 type Peer:
     with NoCopy
     conn net.Conn
+    -- The connection is the `id`th that the server accepted.
+    id   int
     buf  []byte = {}
 
 fn (&&Peer) line() -> !?str:
@@ -43,20 +45,44 @@ fn (&&Peer) command() -> !?str:
         words += self.line()!.?
     return words.join(' ')
 
--- A client may close before the server is done with the script: the server goes on to the next one.
-fn serve(l net.Listener, scripts [][]Step) -> !void:
-    for scripts |script|:
-        conn := l.accept()!
-        try:
-            session(move conn, script)!
-        else |err|:
-            pass
+-- The server: the `i`th connection follows `scripts[i]`, and those after the last answer from the table. Each has a
+-- fiber, so that a pool can hold several. `STOP` ends the server.
+type Hub:
+    listener net.Listener
+    scripts  [][]Step
+    group    ^Scope
+    peers    []^Peer = {}
+    stopping bool = false
 
-fn session(conn net.Conn, script []Step) -> !void:
-    p := Peer{conn: move conn}
+fn serve(l net.Listener, scripts [][]Step) -> !void:
+    hub := ^Hub{listener: move l, scripts: scripts, group: ^Scope.new()}
+    hub.group.start(accept_all, {hub})
+    hub.group.join()!
+
+fn accept_all(hub ^Hub) -> !void:
+    while !hub.stopping:
+        conn := hub.listener.accept() !else |err|:
+            if hub.stopping:
+                return
+            return err
+        p := ^Peer{conn: move conn, id: hub.peers.len() + 1}
+        hub.peers += p
+        script := if (p.id <= hub.scripts.len()) hub.scripts[p.id - 1] else []Step{{want: '*'}}
+        hub.group.start(session, {hub, p, script})
+
+-- A client may close before the server is done with the script.
+fn session(hub ^Hub, p ^Peer, script []Step):
+    follow(hub, p, script) !else |err|:
+        pass
+    p.conn.close()
+
+fn follow(hub ^Hub, p ^Peer, script []Step) -> !void:
     for script |step|:
+        if step.want == '*':
+            free(hub, p)!
+            return
         if step.want != '':
-            got := p.command()! ?else return
+            got := p.*.command()! ?else return
             if got != step.want:
                 p.conn.write('-ERR test: want %{step.want}, got %{got}\r\n')!
                 continue
@@ -65,11 +91,30 @@ fn session(conn net.Conn, script []Step) -> !void:
                 time.sleep(time.millis(step.pause))
             p.conn.write(piece)!
         if step.close:
-            p.conn.close()
             return
     -- Waits for the client to close, so that it reads all.
-    while p.command()! != none:
+    while p.*.command()! != none:
         pass
+
+-- Answers whatever comes. `WHO` tells which connection it is.
+fn free(hub ^Hub, p ^Peer) -> !void:
+    while p.*.command()! |cmd|:
+        switch cmd:
+            case 'HELLO 3':
+                p.conn.write('%1\r\n$5\r\nproto\r\n:3\r\n')!
+            case 'PING', 'SELECT 3':
+                p.conn.write('+OK\r\n')!
+            case 'WHO':
+                who := 'c%{p.id}'
+                p.conn.write('$%{who.len()}\r\n%{who}\r\n')!
+            case 'STOP':
+                hub.stopping = true
+                hub.listener.close()
+                for hub.peers |q|:
+                    q.conn.close()
+                return
+            else:
+                p.conn.write('-ERR test: no answer for %{cmd}\r\n')!
 
 fn ok(want str) -> Step:
     return {want: want, reply: {'+OK\r\n'}}
@@ -196,6 +241,36 @@ scripts := [][]Step{
         hello3,
         says('GET huge', '$9223372036854775807\r\n'),
     },
+    -- A break: the next command connects again and is answered by the next script.
+    {
+        hello3,
+        {want: 'GET a', reply: {'$10\r\nabc'}, close: true},
+    },
+    {
+        hello3,
+        says('GET a', '$1\r\nx\r\n'),
+        ok('WATCH k'),
+        {want: 'GET k', close: true},
+    },
+    -- The `WATCH` is lost, so `transaction` sends nothing. Then a subscription that breaks.
+    {
+        hello3,
+        ok('PING'),
+        {want: 'SUBSCRIBE ch', reply: {'>3\r\n$9\r\nsubscribe\r\n$2\r\nch\r\n:1\r\n'}, close: true},
+    },
+    -- It is made again when the client connects again.
+    {
+        hello3,
+        says('SUBSCRIBE ch', '>3\r\n$9\r\nsubscribe\r\n$2\r\nch\r\n:1\r\n' +
+            '>3\r\n$7\r\nmessage\r\n$2\r\nch\r\n$5\r\nagain\r\n'),
+        says('UNSUBSCRIBE', '>3\r\n$11\r\nunsubscribe\r\n$2\r\nch\r\n:0\r\n'),
+        -- The server closes an idle connection, as its `timeout` does.
+        {want: 'PING', reply: {'+OK\r\n'}, close: true},
+    },
+    {
+        hello3,
+        ok('PING'),
+    },
 }
 
 l := net.listen('127.0.0.1', 0)!
@@ -204,7 +279,8 @@ base := 'redis://127.0.0.1:%{port}'
 server := spawn serve(move l, scripts)
 
 -- RESP3.
-r := redis.connect('redis://ann:pw@127.0.0.1:%{port}/2', {name: 'me'})!
+-- `reconnect: false` keeps a client closed after a failure, as these checks want.
+r := redis.connect('redis://ann:pw@127.0.0.1:%{port}/2', {name: 'me', reconnect: false})!
 t.eq(3, r.protocol())
 t.eq('hello', r.get('a')!.?)
 t.eq(1.5, r.call({'T', 'double'})!.as_float().?)
@@ -287,7 +363,7 @@ r4.ping()!
 r4.close()
 
 -- A wait that ends in the middle of a message keeps its first part for the next read.
-r5 := redis.connect(base)!
+r5 := redis.connect(base, {reconnect: false})!
 r5.subscribe({'ch'})!
 t.eq(true, r5.next_message(time.millis(50))! == none)
 m5 := r5.next_message(time.seconds(5))!.?
@@ -301,12 +377,12 @@ t.eq(error.BadReply, r5.next_message().unwrap_error())
 t.eq(error.Closed, r5.get('k').unwrap_error())
 r5.close()
 
-r6 := redis.connect(base)!
+r6 := redis.connect(base, {reconnect: false})!
 t.eq(error.Closed, r6.get('a').unwrap_error())
 t.eq(error.Closed, r6.ping().unwrap_error())
 r6.close()
 
-r7 := redis.connect(base, {timeout: time.millis(100)})!
+r7 := redis.connect(base, {timeout: time.millis(100), reconnect: false})!
 t.eq(error.TimedOut, r7.get('slow').unwrap_error())
 t.eq(error.Closed, r7.get('slow').unwrap_error())
 r7.close()
@@ -315,6 +391,122 @@ r8 := redis.connect(base)!
 t.eq(error.BadReply, r8.get('huge').unwrap_error())
 r8.close()
 
+-- After a break the next command connects again. The command that failed is not sent again.
+a := redis.connect(base)!
+t.eq(error.Closed, a.get('a').unwrap_error())
+t.eq('x', a.get('a')!.?)
+_ = a.call({'WATCH', 'k'})!
+t.eq(error.Closed, a.get('k').unwrap_error())
+t.eq(error.Aborted, a.transaction({{'INCR', 'k'}}).unwrap_error())
+a.ping()!
+-- A subscription that breaks: `next_message` tells it once, and then subscribes again on a new connection.
+a.subscribe({'ch'})!
+t.eq(error.Closed, a.next_message().unwrap_error())
+t.eq('again', a.next_message()!.text()!)
+a.unsubscribe({})!
+-- A connection that the server closed while it was idle is opened again before the command.
+a.ping()!
+time.sleep(time.millis(1100))
+a.ping()!
+a.close()
+t.eq(error.Closed, a.ping().unwrap_error())
+a.reconnect()!
+t.eq('c%{scripts.len() + 1}', a.call({'WHO'})!.as_str().?)
+a.close()
+
+-- Pools. Connections after the scripts answer from the table, and `WHO` names each.
+fn stats(p redis.Pool) -> str:
+    s := p.stats()
+    return '%{s.open} %{s.idle}'
+
+fn who(c &&redis.Client) -> !str:
+    return c.call({'WHO'})!.as_str().?
+
+fn two(p redis.Pool) -> !void:
+    c1 := p.get()!
+    c2 := p.get()!
+    t.eq('2 0', stats(p))
+    -- Nothing could give one back on a thread without fibers.
+    t.eq(error.Exhausted, p.get().unwrap_error())
+    t.eq(true, who(&&c1)! != who(&&c2)!)
+
+fn with_select(p redis.Pool) -> !void:
+    c := p.get()!
+    _ = c.call({'SELECT', '3'})!
+
+fn closed(p redis.Pool) -> !void:
+    c := p.get()!
+    c.close()
+
+fn who_of(p redis.Pool) -> !str:
+    c := p.get()!
+    return who(&&c)
+
+pool := redis.pool(base, {size: 2, wait: time.millis(200)})!
+t.eq('1 1', stats(pool))
+two(pool)!
+t.eq('2 2', stats(pool))
+-- The connections go round: the one that came back last goes out first.
+t.eq(who_of(pool)!, who_of(pool)!)
+-- A connection that a command changed (`SELECT`), or that was closed, does not go back.
+with_select(pool)!
+t.eq('1 1', stats(pool))
+closed(pool)!
+t.eq('0 0', stats(pool))
+
+-- Fibers wait for a connection to come back, up to `wait`.
+fn hold(p redis.Pool, log ^[]str, ms int) -> !void:
+    c := p.get()!
+    log.* += 'a got'
+    time.sleep(time.millis(ms))
+    log.* += 'a done'
+    c.ping()!
+
+fn take(p redis.Pool, log ^[]str) -> !void:
+    c := p.get() !else |err|:
+        log.* += 'b %{err}'
+        return
+    log.* += 'b got'
+    c.ping()!
+
+fn turns(p redis.Pool, ms int) -> !str:
+    log := ^[]str{}
+    scope |s|:
+        s.start(hold, {p, log, ms})
+        s.start(take, {p, log})
+    return log.join('|')
+
+one := redis.pool(base, {size: 1, wait: time.seconds(5)})!
+t.eq('a got|a done|b got', turns(one, 50)!)
+short := redis.pool(base, {size: 1, wait: time.millis(20)})!
+t.eq('a got|b error.Exhausted|a done', turns(short, 100)!)
+
+-- A pool that is sent to another thread is a new, empty one there.
+fn in_thread(p redis.Pool) -> !str:
+    before := stats(p)
+    c := p.get()!
+    return '%{before} %{who(&&c)!}'
+
+t.eq(true, (spawn in_thread(one)).await()!.starts_with('0 0 c'))
+t.eq('1 1', stats(one))
+
+-- An idle connection older than `idle_timeout` is closed instead of lent.
+aging := redis.pool(base, {idle_timeout: time.millis(5)})!
+was := who_of(aging)!
+time.sleep(time.millis(20))
+t.eq(true, who_of(aging)! != was)
+t.eq('1 1', stats(aging))
+
+pool.close()
+t.eq(error.Closed, pool.get().unwrap_error())
+for {one, short, aging} |p|:
+    p.close()
+    t.eq('0 0', stats(p))
+t.eq(error.InvalidArgument, redis.pool(base, {size: 0}).unwrap_error())
+t.eq(error.InvalidArgument, redis.pool(base, {client: {protocol: 4}}).unwrap_error())
+
+stopper := net.connect('127.0.0.1', port)!
+stopper.write('*1\r\n$4\r\nSTOP\r\n')!
 server.await()!
 
 -- URLs that are refused before connecting.

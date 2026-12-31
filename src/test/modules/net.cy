@@ -20,13 +20,22 @@ peer.write([]byte{1, 2, 3})!
 t.eq(3, client.read(buf.span())!)
 t.eq(0, client.read(buf[0..0])!)
 
+-- try_read() does not wait: none when nothing has arrived, the bytes that have, and 0 at the end.
+t.eq(true, client.try_read(buf.span())! == none)
+peer.write('ab')!
+time.sleep(time.millis(20))
+t.eq(2, client.try_read(buf.span())!.?)
+t.eq(error.InvalidArgument, client.try_read(buf[0..0]).unwrap_error())
+
 -- read() is 0 once the other side has closed, and read_all() reads up to then.
 peer.write('bye')!
 peer.close()
 peer.close()
 t.eq('bye', str(client.read_all()!))
 t.eq(0, client.read(buf.span())!)
+t.eq(0, client.try_read(buf.span())!.?)
 t.eq(error.InvalidArgument, peer.read(buf.span()).unwrap_error())
+t.eq(error.InvalidArgument, peer.try_read(buf.span()).unwrap_error())
 
 -- set_timeout() limits a read.
 c2 := net.connect('localhost', server.port())!

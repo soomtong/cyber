@@ -1480,6 +1480,10 @@ pub fn declareLocalConst(c: *cy.Chunk, decl: *ast.ConstDecl) !void {
         .block = block_idx,
         .proc = c.semaProcs.items.len - 1,
     });
+    // The value is evaluated here, where the locals declared before the constant are the ones that it could read
+    // (`cte.localConstReadsLocal`). A local declared after it, or in a lambda that uses it, does not hide a top-level
+    // constant that it reads.
+    try sema_resolve.resolveConst(c, sym.cast(.const_));
 }
 
 /// The index of the first of `local_consts` that the current function sees. A function body that is analyzed in the
@@ -1531,7 +1535,7 @@ pub fn lookupLocalConst(c: *cy.Chunk, ctx_sym: ?*Sym, ctx_func: ?*cy.Func, name:
     return null;
 }
 
-const LookupIdentResult = union(enum) {
+pub const LookupIdentResult = union(enum) {
     static: *Sym,
     ct_value: cy.TypeValue,
     ct_var: *sema_resolve.CtParam,
@@ -1648,16 +1652,38 @@ pub fn lookupIdent2(self: *cy.Chunk, name: []const u8, node: *ast.Node) !LookupI
     return self.reportErrorFmt("Undeclared variable `{}`.", &.{v(name)}, node);
 }
 
-/// Whether `name` is a local of the function that is being checked, or of a function around a lambda in it.
+/// Whether `name` is a local of the function that is being checked, or of a function around a lambda in it. The locals
+/// that `hide_locals_below` hides (in a struct field's default value) are not.
 pub fn namesLocal(c: *cy.Chunk, name: []const u8) bool {
+    const start = c.hide_locals_below orelse 0;
     var i = c.semaProcs.items.len;
-    while (i > 0) {
+    while (i > start) {
         i -= 1;
         const proc = &c.semaProcs.items[i];
         if (proc.var_cache_entries.contains(name)) return true;
         if (proc.isStaticFuncBlock) break;
     }
     return false;
+}
+
+/// Whether a compile-time evaluation reads names as the body that is being checked: its resolve context is the function
+/// of a proc on the stack, or the main block. A runtime local then hides a symbol of the same name, as `lookupIdent2`
+/// finds it first (N-304). A template, a type or a constant that is resolved meanwhile has its own context, and so
+/// does a function that runs at compile time (`is_inline_eval`), whose locals are compile-time ones.
+pub fn ctSeesBodyLocals(c: *cy.Chunk) bool {
+    if (c.semaProcs.items.len == 0 or c.resolve_stack.items.len == 0) return false;
+    const ctx = c.resolve_stack.items[c.resolve_stack.items.len - 1];
+    if (ctx.chunk != c or ctx.is_inline_eval) return false;
+    switch (ctx.type) {
+        .chunk => return true,
+        .func => {
+            for (c.semaProcs.items) |proc| {
+                if (proc.func == ctx.data.func) return true;
+            }
+            return false;
+        },
+        .sym => return false,
+    }
 }
 
 pub fn lookupStaticIdent(c: *cy.Chunk, name: []const u8, node: *ast.Node) !?LookupIdentResult {

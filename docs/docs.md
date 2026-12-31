@@ -484,6 +484,8 @@ fn f(n int) -> int:
 --> error: The constant `K` is known at compile time, so it cannot read the local `n`. Declare it with `K := ...`.
 ```
 
+A local variable hides a top-level constant of the same name also where a value is needed at compile time. With `const s = 5` at the top level and `s := 'abcd'` in the function, `const K = s`, an array length `[s]int` and an argument for a compile-time parameter (`fn g(%N int)`) read the local, so they are compile errors ('The local `s` hides the top-level `s` here, and its value is not known at compile time.'). A `g` with a runtime overload takes that one. A struct field's default value still reads the top-level `s`, and a local named like a type (`str := 'x'`) does not hide the type in a type position.
+
 A local constant hides a top-level constant of the same name in its block only. Two constants of one name in the same block, or a constant with the name of a local variable, are compile errors ('`K` is already declared in this block.', '`k` is already a local variable.'). A local constant cannot belong to a type (`const Shape.Max = 3`). Declare that one at the top level.
 
 ## Reserved identifiers.

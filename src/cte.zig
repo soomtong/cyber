@@ -1282,9 +1282,7 @@ fn evalCallExpr(c: *cy.Chunk, call: *ast.CallExpr) !Expr {
             try sema_expr.checkIntrinsicUse(c, call.callee);
         }
 
-        const callee = try sema_local.lookupStaticIdent(c, name, node) orelse {
-            return reportMissingSymbol(c, name, node);
-        };
+        const callee = try lookupCtIdent(c, name, node);
         switch (callee) {
             .capture,
             .local => {
@@ -2972,13 +2970,34 @@ fn localConstReadsLocal(c: *cy.Chunk, name: []const u8) ?[]const u8 {
     return ctx.data.sym.cast(.const_).decl.?.name.as_name();
 }
 
-fn eval_ident(c: *cy.Chunk, name: []const u8, node: *ast.Node) !Expr {
-    const res = try sema_local.lookupStaticIdent(c, name, node) orelse {
-        if (localConstReadsLocal(c, name)) |const_name| {
-            return c.reportErrorFmt("The constant `{}` is known at compile time, so it cannot read the local `{}`. Declare it with `{} := ...`.", &.{v(const_name), v(name), v(const_name)}, node);
-        }
-        return reportMissingSymbol(c, name, node);
+fn isValueSym(sym: *cy.Sym) bool {
+    return switch (sym.type) {
+        .userVar, .const_, .hostVar, .extern_var, .func, .func_template, .ct_value => true,
+        else => false,
     };
+}
+
+/// `sema_local.lookupStaticIdent` for a name that the evaluated expression reads. A symbol that a runtime local of the
+/// body hides is not found: the local is known only at run time (N-304).
+fn lookupCtIdent(c: *cy.Chunk, name: []const u8, node: *ast.Node) !sema_local.LookupIdentResult {
+    const res = try sema_local.lookupStaticIdent(c, name, node);
+    // A local hides a value of the same name (`const s`, a function), not a type: a type position does not read the
+    // local, as with `str := 'x'` before `var y str`.
+    if (res) |found| {
+        if (found != .static or !isValueSym(found.static)) return found;
+    }
+    if (localConstReadsLocal(c, name)) |const_name| {
+        return c.reportErrorFmt("The constant `{}` is known at compile time, so it cannot read the local `{}`. Declare it with `{} := ...`.", &.{v(const_name), v(name), v(const_name)}, node);
+    }
+    const found = res orelse return reportMissingSymbol(c, name, node);
+    if (sema_local.ctSeesBodyLocals(c) and sema_local.namesLocal(c, name)) {
+        return reportUnevaluable(c, "The local `{}` hides the top-level `{}` here, and its value is not known at compile time.", &.{v(name), v(name)}, node);
+    }
+    return found;
+}
+
+fn eval_ident(c: *cy.Chunk, name: []const u8, node: *ast.Node) !Expr {
+    const res = try lookupCtIdent(c, name, node);
     switch (res) {
         .capture,
         .local => {

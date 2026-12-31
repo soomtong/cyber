@@ -2229,6 +2229,10 @@ fn test_core(run: *Runner) void {
 
 fn test_vars(run: *Runner) void {
     run.case("vars/const.cy");
+    run.case("vars/const_shadowed_by_local.cy");
+    run.case("vars/const_shadowed_by_local_ct_param_error.cy");
+    run.case("vars/const_shadowed_by_local_const_error.cy");
+    run.case("vars/const_shadowed_by_local_array_len_error.cy");
     run.case("vars/const_init_rtval_error.cy");
     run.case("vars/const_init_ctval_error.cy");
     run.case("vars/const_type_type_error.cy");

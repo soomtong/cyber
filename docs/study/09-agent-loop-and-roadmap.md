@@ -1974,7 +1974,7 @@ average 20 ~ 100) 아래서 했으므로 절대값보다 자릿수만 본다.
 | 항목 | 상태(0.5.13) | 에이전트 루프와의 관계 |
 |---|---|---|
 | Optional chaining `a?.b?.c` | 구현됨(0.5.3, `project_optional_chaining.md`. `a?.b` 실행 확인). 0.5.10 판이 Planned로 적은 것은 틀렸다 | JSON 같은 중첩 데이터. 모델이 Python의 `.get()` 사슬 대신 쓸 꼴 |
-| Named parameters · arguments | Planned(매뉴얼 `docs/docs.md`의 표시 그대로) | 인자가 많은 능력 호출의 가독성. tars-agent spec 03의 "생략할 수 있는 인자의 모양"과 이어진다 |
+| Named parameters · arguments | 2026-12-31에 계획에서 뺐다(옵션 struct 관용구, `project_planned_features.md`) | 인자가 많은 능력 호출의 가독성. tars-agent spec 03의 "생략할 수 있는 인자의 모양"과 이어진다 |
 | 더 많은 `Sendable` 타입 | 거의 구현(0.5.9: slice · 레코드, 0.5.11: `Map`, 미릴리스: `Array` · `Heap` · `^T` · `^Dyn[T]` · 클로저). 참조를 담은 `[N]T`가 Planned | 세션은 `deny_spawn`이라 직접 관계는 약하다 |
 | Destructure import `use { cos, pi } from 'math'` | Planned | `from` 문맥 키워드 결정이 남음 |
 | effect R 채널(context) | 설계 문서 없음. 지금은 서비스 trait + `Env` struct 관용구(A안), `HANDOFF.md` 사용자 결정 대기 | 8.2절. "이 스크립트가 쓸 수 있는 능력"을 타입에 싣는 방향 |

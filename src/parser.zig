@@ -4373,6 +4373,22 @@ pub const Parser = struct {
         return self.parseExpr(.{});
     }
 
+    /// The message for `f(name: value)` and `f(name=value)`. Cyber has no named arguments
+    /// (`docs/decisions/project_planned_features.md`): optional settings go in a struct with default field values,
+    /// which the call passes as a literal.
+    pub const named_arg_msg = "Cyber has no named arguments. Pass `{}` by position. A function with optional settings takes a struct with default field values, and the call passes `{{}: ...}`.";
+
+    /// Reports the first named argument of a call, for the calls that the parser checks (`spawn`, `fiber`).
+    fn reportNamedArg(self: *Parser, call: *ast.CallExpr) anyerror {
+        for (call.args.slice()) |arg| {
+            if (arg.type() != .namedArg) continue;
+            const na = arg.cast(.namedArg);
+            const name = self.ast.src[na.name_pos..][0..na.name_len];
+            return self.reportErrorAtSrc(named_arg_msg, &.{ v(name), v(name) }, na.name_pos);
+        }
+        unreachable;
+    }
+
     fn parseCallArgs(self: *Parser, hasNamedArg: *bool) ![]*ast.Node {
         // Assume first token is left paren.
         self.advance();
@@ -4420,6 +4436,15 @@ pub const Parser = struct {
                 for (self.node_stack.items[start..]) |arg| {
                     if (arg.type() != .lambda_multi) continue;
                     return self.reportError("A `,` in an argument list ends the one-line body of a lambda before it. Write the body as an indented block to assign more than one value.", &.{});
+                }
+                // Python's keyword argument `f(a=1)`: the `=` right after a name, not after a `,`.
+                if (tag == .equal and self.node_stack.items.len > start) {
+                    const last = self.node_stack.items[self.node_stack.items.len - 1];
+                    const between = self.ast.src[last.end()..self.peek().pos()];
+                    if (last.type() == .ident and std.mem.trim(u8, between, " \t\r\n").len == 0) {
+                        const name = self.ast.src[last.pos()..last.end()];
+                        return self.reportErrorAtSrc(named_arg_msg, &.{ v(name), v(name) }, last.pos());
+                    }
                 }
             }
             return self.reportError("Expected `)`.", &.{});
@@ -5307,7 +5332,7 @@ pub const Parser = struct {
                     return self.reportErrorAt("Expected a function call after `fiber`.", &.{}, start);
                 };
                 if (child.cast(.callExpr).hasNamedArg) {
-                    return self.reportErrorAt("A `fiber` call cannot have named arguments.", &.{}, start);
+                    return self.reportNamedArg(child.cast(.callExpr));
                 }
                 const node = try self.ast.newNodeErase(.fiber_expr, .{
                     .child = child,
@@ -5326,7 +5351,7 @@ pub const Parser = struct {
                     return self.reportErrorAt("Expected a function call after `spawn`.", &.{}, start);
                 };
                 if (child.cast(.callExpr).hasNamedArg) {
-                    return self.reportErrorAt("A `spawn` call cannot have named arguments.", &.{}, start);
+                    return self.reportNamedArg(child.cast(.callExpr));
                 }
                 const node = try self.ast.newNodeErase(.spawn_expr, .{
                     .child = child,

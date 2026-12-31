@@ -1200,6 +1200,9 @@ fn ungroupNode(node: *ast.Node) *ast.Node {
 
 fn evalCallExpr(c: *cy.Chunk, call: *ast.CallExpr) !Expr {
     const node: *ast.Node = @ptrCast(call);
+    if (call.hasNamedArg) {
+        return sema_call.reportNamedArg(c, call);
+    }
     if (call.callee.type() == .accessExpr) {
         const callee = call.callee.cast(.accessExpr);
 

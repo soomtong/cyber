@@ -45,6 +45,7 @@ Habits from Python, Rust, JavaScript and older Cyber, each with the Cyber form. 
 - `f"{x}"` and `'$(x)'` become `'%{x}'` (`f"{x}"` in a call: 'Expected `)`.'; `'$(x)'` is no error and prints `$(x)`).
 - `a if c else b` and `c ? a : b` become `if (c) a else b` (`a if c else b`: 'Expected the end of the line or file, found ...'; `c ? a : b`: 'Expected `else`.').
 - `x in xs` becomes `xs.contains(x)` (in a call: 'Expected `)`.').
+- `f(a=1)` and `f(a: 1)` become `f(1)`. Optional settings go in a struct whose fields have default values, passed as a literal: `http.get(url, {timeout: time.seconds(10)})`.
 - `len(xs)` becomes `xs.len()` ('Undeclared variable `len`.').
 - `[1, 2, 3]` becomes `{1, 2, 3}`, and an empty list `[]int{}`. `{'a': 1}` becomes `Map[str, int]{a: 1}`.
 - `print(a, b)` becomes `print('%{a} %{b}')` ('Expected `1` arguments, found `2`, when calling the function `fn print(...)`').
@@ -156,7 +157,7 @@ Semantics:
 - Using a call that returns a value as a statement is an error. To discard the value, write `_ = f()`.
 - A call that returns nothing has no value to name. `xs.sort()` sorts in place: write it as a statement. `ys := xs.sort()` is an error.
 - A function that returns a value must return on every path. Otherwise: 'A path through this function ends without a `return`. Return a value on every path.'
-- There are no default parameter values and no keyword arguments. Use overloading.
+- There are no default parameter values and no keyword arguments. Use overloading. For optional settings, take a struct whose fields have default values and pass a literal: `http.get(url, {timeout: time.seconds(10)})`.
 - `return` is not allowed at top level.
 - A list literal without a type takes the type of its first element, and the other elements must have that type: `{1, 'a'}` and `{1.5, 2}` are errors. Write the type: `[]float{1.5, 2}`.
 - A one-character string `'s'` becomes a code point (115) where an integer is expected, without an error: `[]int{1, 'a'}` is `{1, 97}`. If you doubt a variable's type, check it with `var n int = ...`. Among overloads, one that takes a string wins: `bool('1')` calls `bool(str)` and is `false`.
@@ -501,7 +502,7 @@ Most compile errors say how to fix the code, for example 'Did you mean starts_wi
 - 'Expected an operand on the right.': `i++`. Write `i += 1`.
 - 'Expected `]`.': a list comprehension. Write a `for` loop that appends.
 - 'Expected `,`.' in a function declaration: a default parameter value. Remove it and add an overload.
-- 'Expected `)`.' in a call: a keyword argument `f(a=1)`, `x in xs`, `f"{x}"`. Pass arguments by position, write `xs.contains(x)` and `'%{x}'`.
+- 'Expected `)`.' in a call: `x in xs`, `f"{x}"`. Write `xs.contains(x)` and `'%{x}'`.
 - 'Expected an `else` block after the `try` block.': `except` after `try:`. Write `else |e|:`.
 - 'Expected `else`.': Rust's `f()?`, or the ternary `c ? a : b`. Write `f()!`, or `if (c) a else b`.
 - 'Expected a target type or at least one element.': an empty `{}`. Write `[]int{}` or `Map[str, int]{}`.

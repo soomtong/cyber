@@ -1917,10 +1917,20 @@ fn semaEntryCall(c: *cy.Chunk, name: []const u8, call: *ast.CallExpr, node: *ast
     return sema_expr.semaExpr(c, @ptrCast(new_call), .{});
 }
 
+/// Reports the first named argument of a call.
+pub fn reportNamedArg(c: *cy.Chunk, call: *ast.CallExpr) anyerror {
+    for (call.args.slice()) |arg| {
+        if (arg.type() != .namedArg) continue;
+        const name = c.nodeString(arg)[0..arg.cast(.namedArg).name_len];
+        return c.reportErrorFmt(cy.parser.Parser.named_arg_msg, &.{ v(name), v(name) }, arg);
+    }
+    unreachable;
+}
+
 pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.ExprResult {
     const call = node.cast(.callExpr);
     if (call.hasNamedArg) {
-        return c.reportErrorFmt("A call cannot have named arguments.", &.{}, node);
+        return reportNamedArg(c, call);
     }
 
     if (call.callee.type() == .accessExpr) {

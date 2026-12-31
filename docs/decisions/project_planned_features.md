@@ -19,7 +19,7 @@
 | 항목 | 매뉴얼 절 | 이유 |
 | --- | --- | --- |
 | Optional chaining `a?.b?.c` | Optionals | JSON 같은 중첩 데이터를 다루는 스크립트에 필요하다. 이번 질문 목록에 넣지 않아 그대로 둔다. 2026-11-29 구현(0.5.3, `project_optional_chaining.md`), 매뉴얼의 Planned 표시를 지웠다 |
-| Named parameters · arguments | Functions | 인자가 많은 호출의 가독성. `docs/study/09` 로드맵 5단계 |
+| Named parameters · arguments | Functions | 인자가 많은 호출의 가독성. `docs/study/09` 로드맵 5단계. 2026-12-31에 빼는 계획으로 옮겼다(아래 "이름 붙인 인자를 뺀 이유") |
 | `error` set 타입 | Error handling | 0.5의 표준 오류 어휘(설계 원칙 1.7 A)와 이어진다. 2026-11-30 구현(`project_error_sets.md`), 매뉴얼의 Planned 표시를 지웠다 |
 | 더 많은 `Sendable` 타입 | Concurrency | 2026-12-31에 트레이트 객체 `^Dyn[T]`(`project_dyn_send.md`)와 클로저 `Func`(`project_closure_send.md`)까지 열었다. 남은 것은 `OpaqueFunc`와 클로저를 진입으로 쓰는 `spawn`. 박스 `^T`(`project_box_send.md`), `[]T` · `Array` · `Heap` · `Map`, 관리 필드가 있는 레코드 · choice, `@send`를 선언한 타입은 보낸다(`core.cy`의 `@sendable`) |
 | Destructure import | Modules | 꼴을 `use { cos, pi } from 'math'`로 바꿔서 남긴다(전의 꼴은 `use { cos, pi } 'math'`) |
@@ -49,6 +49,7 @@
 | 언어 차원의 SIMD 벡터 타입 | 없음(런타임은 안에서 SIMD를 쓴다) |
 | Sandbox 모드(전역 · 수동 메모리를 막는 언어 모드) | 호스트의 임베딩 옵션: `deny_raw_ptrs`, `deny_ffi`, `deny_spawn`, 모듈 허용 목록, 메모리 · 스택 상한, fuel · interrupt |
 | `os.open_lib` | `#c.bind_lib(path)` 런타임 바인딩 |
+| 이름 붙인 인자 `f(name: value)`(2026-12-31) | 기본값 필드를 둔 옵션 struct를 받고, 호출은 타입 이름 없는 리터럴 `f(x, {name: value})`를 넘긴다. 옵션이 없는 꼴은 인자 수가 다른 오버로드 |
 
 ## 바꾼 것
 
@@ -78,3 +79,30 @@
 - destructure import의 중괄호는 안쪽을 띄운다(`use { cos, pi } from 'math'`, 2026-11-24 사용자 결정). 포매터의 "중괄호
   안쪽은 붙인다"는 규칙의 유일한 예외이고, 구현할 때 `cyber fmt`가 함께 따라야 한다(`project_fmt_brace_style.md` 결정
   절).
+
+## 이름 붙인 인자를 뺀 이유 (사용자, 2026-12-31)
+
+Swift · Objective-C · Win32 API처럼 인자가 길게 늘어지는 API에는 이름 붙인 인자가 쓸모 있지만, 스크립트 CLI의 함수는
+그렇지 않다고 보았다(사용자 말: "우리가 쓰는 스크립트 정도는 괜찮지 않을까").
+
+- kwargs의 쓸모(이름으로 부르기, 순서 무관, 생략하면 기본값)는 옵션 struct 관용구가 이미 준다. std 열 몇 모듈의 `opts`
+  함수 약 50개와 예제가 모두 이 꼴이다(`http.get(url, {timeout: ...})`, `n.fmt(.dec, {sep: ','})`). tars-agent spec 03의
+  "생략할 수 있는 인자"도 같은 꼴이다(필수 인자 + 마지막 옵션 구조체).
+- 남는 것은 필수 인자의 라벨(`dist(x0: 10, ...)`)뿐인데, 가독성 문제이고 할 수 없는 일이 아니다. 같은 타입의 인자를
+  바꿔 넣는 실수는 newtype(`project_branded_types.md`)으로 막는다.
+- 넣는 비용은 버그가 많은 자리에 떨어진다: 오버로드 선택(N-244, N-272, N-274, N-275, N-282), 평가 순서(이름으로
+  순서를 바꿔도 적은 순서대로 평가, N-80 · N-223), 이름이 없는 함수 값 타입 `fn(int, int)`, 인자 수로 오버로드를 고르는
+  `spawn` · `fiber`, cte, LSP · 포매터 · tree-sitter.
+
+바꾼 것:
+
+- 오류 문구: `f(3, b: 1)`(sema와 cte)과 Python 꼴 `f(3, b=1)`(파서)이 같은 문구 'Cyber has no named arguments. Pass
+  `b` by position. A function with optional settings takes a struct with default field values, and the call passes
+  `{b: ...}`.'를 낸다(`Parser.named_arg_msg`, `sema_call.reportNamedArg`). 전에는 'A call cannot have named
+  arguments.', cte는 N-296의 'This compile-time expression is not supported: `namedArg`.', 파서는 'Expected `)`.'였다.
+  `spawn f(a: 1)` · `fiber f(a: 1)`도 파서가 같은 문구를 낸다(전에는 'A `spawn` call cannot have named arguments.').
+  쉼표 뒤의 `=`(`f(a,=1)`)는 이름으로 보지 않고 'Expected `)`.'로 둔다.
+- 알아 둘 것: 타입을 부르는 꼴(`P(x: 1)`)도 같은 문구다. 파서는 callee가 타입인지 모르고, struct는 `P{x: 1}`로 만든다.
+- 파서는 `f(name: value)`를 계속 받는다(`namedArg` 노드). 위 문구를 내려면 필요하고, 포매터도 이 노드를 안다.
+- 매뉴얼 "Named parameters" 절은 옵션 struct 관용구를 보여 주는 절로 바꾸고, "Function calls" 절의 Planned 예를 지웠다.
+- 다시 볼 때: std에 필수 인자가 넷 넘게 같은 타입으로 이어지는 API가 생기면.

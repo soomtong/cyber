@@ -37,7 +37,7 @@ Cyber와 가장 가까운 것은 Deno(URL import라는 같은 출발점)와 Go(�
 | 배포 | `cyber` 하나에 std 내장, Linux · macOS · Windows 번들 | 스크립트 + VM 단일 실행 파일, 컴파일 캐시(`project_precompiled_bytecode.md` 후보 2 · 3) |
 | 큰 프로그램 컴파일 | core · std 본문은 닿을 때만 검사 | 사용자 소스는 실행할 때마다 전부 검사. 모듈 단위 캐시 없음 |
 | 안정성 | 결정 문서, 릴리스 노트, 매뉴얼 | 1.0 호환 약속, 폐기 절차(edition 꼴), std semver |
-| 타입 시스템 | 템플릿 · infer 파라미터 · trait · 동적 디스패치 · error set · optional chaining · newtype · borrow | 템플릿 오류가 인스턴스화 시점에 나옴(정의 시점 trait 제약 검사), named parameters는 Planned |
+| 타입 시스템 | 템플릿 · infer 파라미터 · trait · 동적 디스패치 · error set · optional chaining · newtype · borrow | 템플릿 오류가 인스턴스화 시점에 나옴(정의 시점 trait 제약 검사), named parameters는 계획에서 뺐다(옵션 struct 관용구, 2026-12-31) |
 | 메모리 · 동시성 | ARC, 스레드 끝 순환 탐지, fiber, `scope`, `spawn` | 장기 실행 중 순환 회수 없음(weak reference는 뺌), 스레드 간 공유 메모리 · 채널은 결정으로 뺌 |
 | 도구 | LSP, `cyber fmt`, `cyber doc`, REPL, std `test`, 누수 = 테스트 실패 | CLI 명령은 `eval` · `compile` · `fmt` · `doc` · `help` · `version` · `repl`뿐(`src/main.zig` `Command`). `cyber test` 실행기, 디버거(DAP), 프로파일러, 커버리지 없음 |
 | 표준 라이브러리 | os · io · json · regex · peg · http 클라이언트 · net · csv · toml · compress · hash · url · time · glob · binary 등 | HTTP 서버, DB(SQLite · PostgreSQL), 안전한 난수 토큰 · UUID 같은 서버 보조(SHA-256 · HMAC은 `hash`에 있음) |

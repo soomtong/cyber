@@ -137,7 +137,6 @@ function-pointer-types#5	CompileError: Expected type `fn(int) -> int`, found `Fu
 function-pointer-types#6	ParseError: Expected a method name.
 function-union-types#1	CompileError: A value of the type `int` is not used. Write `_ = func(10, 20)` to drop it.
 function-calls#1	CompileError: Undeclared variable `dist`.
-function-calls#2	CompileError: A call cannot have named arguments.
 function-templates#2	CompileError: Undeclared variable `add`.
 function-templates#4	CompileError: Undeclared variable `add`.
 generic-functions#2	CompileError: Undeclared variable `add`.

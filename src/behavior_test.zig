@@ -161,6 +161,7 @@ fn test_syntax(run: *Runner) void {
     run.case("core/index_lent_receiver_panic_order.cy");
     run.case("memory/elem_ptr_span_loop_panic.cy");
     run.case("concurrency/fiber_sort_callback_loop_panic.cy");
+    run.case("concurrency/spawn_named_arg_error.cy");
     run.case("control_flow/for_step_jump.cy");
     run.case("control_flow/checked_index_negative_panic.cy");
     run.case("control_flow/cmp_jump.cy");
@@ -211,7 +212,6 @@ fn test_syntax(run: *Runner) void {
     run.case("agent_guide/fstring_error.cy");
     run.case("agent_guide/in_operator_error.cy");
     run.case("agent_guide/increment_error.cy");
-    run.case("agent_guide/keyword_arg_error.cy");
     run.case("agent_guide/lambda_error.cy");
     run.case("agent_guide/len_builtin_error.cy");
     run.case("agent_guide/main_call_error.cy");
@@ -325,6 +325,10 @@ fn test_functions(run: *Runner) void {
     run.case("functions/call_closure.cy");
     run.case("functions/call_closure_param_error.cy");
     run.case("functions/call_excess_args_error.cy");
+    run.case("functions/call_named_arg_error.cy");
+    run.case("functions/call_named_arg_ct_error.cy");
+    run.case("functions/call_named_arg_method_error.cy");
+    run.case("functions/call_keyword_arg_error.cy");
     run.case("functions/call_excess_args_overloaded_error.cy");
     run.case("functions/call_overload_incompat_arg_error.cy");
     run.case("functions/call_overload_exact.cy");

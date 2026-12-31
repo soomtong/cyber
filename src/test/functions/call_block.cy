@@ -56,8 +56,6 @@ b = 1 + fooRet2(10, |_|):
     return n
 test.eq(b, 134)
 
--- TODO: Named arguments.
-
 -- TODO: Declare lambda params.
 
 --cytest: pass

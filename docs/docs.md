@@ -4875,7 +4875,29 @@ fn sum(a, b, c int) -> int:
 ```
 
 ## Named parameters.
-> _Planned Feature_
+Cyber has no named arguments and no default parameter values. A call passes its arguments by position. `f(3, b: 1)` and Python's `f(3, b=1)` are the error 'Cyber has no named arguments. Pass `b` by position. ...'
+
+A function with optional settings takes them in a struct whose fields have [default values](#default-field-values). The parameter gives the type, so the call writes a struct literal without the type name, with only the settings it changes, in any order. An [overload](#function-overloading) without the struct gives the defaults:
+```cy
+type Options:
+    width int = 0
+    fill  str = ' '
+
+fn pad(s str, opts Options) -> str:
+    out := s
+    while out.len() < opts.width:
+        out = opts.fill + out
+    return out
+
+fn pad(s str) -> str:
+    return pad(s, {})
+
+print(pad('7', {width: 3, fill: '0'}))  --> 007
+print(pad('7', {fill: '0', width: 3}))  --> 007
+print(pad('7'))                         --> 7
+```
+
+The standard modules take settings this way: `http.get(url, {timeout: time.seconds(10)})`, `n.fmt(.dec, {sep: ','})`, `redis.pool(url, {size: 20})`. A new field with a default value does not break the calls that leave it out. A value that every call must give stays a parameter. When two parameters of the same type are easy to swap, as in `transfer(from, to)`, give them different types with [newtypes](#newtypes).
 
 ## Function values.
 Functions can be assigned to variables or passed around as values:
@@ -5162,12 +5184,6 @@ cs.sort_by_key(|c| c.name)     -- app, db, web
 Functions can be called with arguments wrapped in parentheses:
 ```cy
 d := dist(100, 100, 200, 200)
-```
-
-Named arguments are required for named parameters:
-> _Planned Feature_
-```cy
-d := dist(x0: 10, x1: 20, y0: 30, y1: 40)
 ```
 
 ## Function templates.

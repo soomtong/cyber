@@ -64,6 +64,11 @@
   템플릿 안에서 결과 타입이 타입 인자 때문에 `void`인 `y := f(x)`도 된다.
 - 상수에 함수를 담을 수 있다(N-294): `const K = h`, `const K = id[int]`, `const K = P.new`, `const K fn(int) -> int = h`.
   `K(1)`은 `h(1)`과 같고 컴파일 시간에도 부를 수 있다. 상수 구조체의 필드나 배열의 원소로는 아직 안 된다.
+- 이름 붙인 인자를 계획에서 뺐다. `f(3, b: 1)`, 컴파일 시간의 `const K = f(3, b: 1)`, `spawn f(3, b: 1)`, Python 꼴 `f(3, b=1)`이 모두 'Cyber
+  has no named arguments. Pass `b` by position. A function with optional settings takes a struct with default field
+  values, and the call passes `{b: ...}`.'다. 전에는 'A call cannot have named arguments.', 'This compile-time expression is
+  not supported: `namedArg`.', 'A `spawn` call cannot have named arguments.', 'Expected `)`.'였다. 매뉴얼 "Named parameters"
+  절이 옵션 struct 관용구를 보여 준다(`docs/decisions/project_planned_features.md`).
 
 ## 동시성
 

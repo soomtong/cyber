@@ -58,6 +58,7 @@ Habits from Python, Rust, JavaScript and older Cyber, each with the Cyber form. 
 - `f"{x}"` and `'$(x)'` become `'%{x}'` (`f"{x}"` in a call: 'Expected `)`.'; `'$(x)'` is no error and prints `$(x)`).
 - `a if c else b` and `c ? a : b` become `if (c) a else b` (`a if c else b`: 'Expected the end of the line or file, found ...'; `c ? a : b`: 'Expected `else`.').
 - `x in xs` becomes `xs.contains(x)` (in a call: 'Expected `)`.').
+- `f(a=1)` and `f(a: 1)` become `f(1)`. Optional settings go in a struct whose fields have default values, passed as a literal: `http.get(url, {timeout: time.seconds(10)})`.
 - `len(xs)` becomes `xs.len()` ('Undeclared variable `len`.').
 - `[1, 2, 3]` becomes `{1, 2, 3}`, and an empty list `[]int{}`. `{'a': 1}` becomes `Map[str, int]{a: 1}`.
 - `print(a, b)` becomes `print('%{a} %{b}')` ('Expected `1` arguments, found `2`, when calling the function `fn print(...)`').

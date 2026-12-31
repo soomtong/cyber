@@ -1754,6 +1754,7 @@ fn test_meta(run: *Runner) void {
     run.case("meta/ct_overload_call_arg_once.cy");
     run.case("meta/ct_overload_call_arg_ambiguous_error.cy");
     run.case("meta/ct_overload_call_arg_wide_ambiguous_error.cy");
+    run.case("meta/ct_template_mismatch_args_free.cy");
     run.case("meta/ct_eval_steps_overload_call_arg_error.cy");
     run.case("meta/ct_overload_call_arg_error_once.cy");
     run.case("meta/ct_overload_call_arg_mismatch_error.cy");

@@ -161,14 +161,23 @@ pub fn matchGenericFuncCt(c: *cy.Chunk, template: *cy.sym.FuncTemplate,
     // params and destructs them when its block ends. Destructing them here as well would free a string argument
     // twice (`fn f(x %T)` evaluated with `'abc'`, F-112).
     var called = false;
+    var evaluated = false;
+    // The arguments that are a copy of a receiver's value (`matchTemplateArgCt`). A host function leaves them too.
+    var receiver_copy = std.bit_set.Integer(256).empty;
     defer {
-        if (!called) {
+        if (!evaluated) {
+            // The candidate stopped before the call: each argument is a value of its own, as in `matchFuncSigCt`.
+            // Destructing only the references leaked a struct when a later argument did not match (N-311).
+            for (0..arg_idx) |i| {
+                c.heap.destructValue2(c.typeStack.items[argt_start + i], c.valueStack.items[arg_start + i]);
+            }
+        } else if (!called) {
             for (0..arg_idx) |i| {
                 const arg = c.valueStack.items[arg_start + i];
                 const arg_t = c.typeStack.items[argt_start + i];
 
-                // Only reference args are owned by the callsite.
-                if (arg_t.isObjectLike()) {
+                // Only reference args are owned by the callsite, and the copy of a receiver.
+                if (arg_t.isObjectLike() or receiver_copy.isSet(i)) {
                     c.heap.destructValue2(arg_t, arg);
                 }
             }
@@ -189,6 +198,7 @@ pub fn matchGenericFuncCt(c: *cy.Chunk, template: *cy.sym.FuncTemplate,
         if (final_arg.resolve_t == .ct) {
             c.valueStack.items[arg_start + arg_idx] = final_arg.res.ct.value;
             c.typeStack.items[argt_start + arg_idx] = final_arg.res.ct.type;
+            if (arg.type == .receiver and arg.data.receiver.type.id() == final_arg.res.ct.type.id()) receiver_copy.set(arg_idx);
             arg_idx += 1;
         } else if (final_arg.resolve_t == .template) {
             const name = template.func_params[i].name_type.as_name();
@@ -207,6 +217,7 @@ pub fn matchGenericFuncCt(c: *cy.Chunk, template: *cy.sym.FuncTemplate,
     // Only a function with a body binds the arguments. A function that the host evaluates reads them and
     // leaves them to the callsite.
     called = gen_func.type == .userFunc and gen_func.data.userFunc.eval == null;
+    evaluated = true;
     const res = try cte.evalCall(c, gen_func, ct_args, node);
     return .{
         .func = gen_func,
@@ -2884,7 +2895,9 @@ fn matchTemplateArgCt(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, templa
                     }
                     return c.reportError("TODO", arg.node);
                 } else {
-                    ct_value = arg.data.receiver.data.ct_value;
+                    // A copy, like `matchPreArgCt`: a user function owns its arguments and destructs them. Passing the
+                    // receiver's value itself freed it twice.
+                    ct_value = try c.heap.copy_value(arg.data.receiver.data.ct_value);
                     var new_arg = arg;
                     new_arg.resolve_t = .ct;
                     new_arg.res = .{ .ct = ct_value };

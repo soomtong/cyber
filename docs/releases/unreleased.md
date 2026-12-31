@@ -226,6 +226,9 @@
 
 ## 수정
 
+- 컴파일 시간 호출에서 추론하는 템플릿 후보가 struct 인자를 받은 뒤 다음 인자에서 맞지 않으면 그 struct가 새던 것을
+  고쳤다(N-311). `fn v(a %T, b int)` · `fn v(a %T, b str)`에 `const A = v(mks(), ab())`가 Debug에서 'leaked ...'를 찍었다.
+  값 수신자 템플릿 메서드(`fn (Box) get(a %T, b int)`)를 컴파일 시간에 부르면 'Double free.'로 죽던 것도 함께 고쳤다.
 - 템플릿이 섞인 오버로드도 리터럴의 두 번째 뜻을 마지막에 시도한다(N-312, 깨지는 변경). `fn v(a %T, b int)` ·
   `fn v(a %T, b str)`에서 `v(s, 'y')`가 `'y'`를 rune으로 받아 `b int`를 골랐는데, 이제 템플릿 없는 집합처럼 `b str`을 고른다.
   정수 리터럴과 정수 리터럴 식도 `float`보다 `int` 후보가 먼저다(`n(a %T, b float)`이 먼저 선언돼도 `n(1, 3)`은 `b int`).

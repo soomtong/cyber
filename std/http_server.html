@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="../index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1093-83bc44b</span>
+    <span class="version">v0.5.18-dev 1096-c234a9d</span>
     <nav aria-label="Site">
         <a href="../docs.html">Manual</a>
         <a href="../std/index.html" class="current">Modules</a>
@@ -776,8 +776,9 @@ scope |s|:
 <p>The server runs until something stops it. Pass <code>{signals: {.interrupt, .terminate}}</code> to finish the requests in
 progress on Ctrl-C, or <code>stop</code> to end it from the program.</p>
 <p>In <code>serve</code>, a panic in any handler ends the server, and a handler that computes for long keeps every request waiting.
-<code>serve_parallel</code> answers a panic with 500 and goes on. Its handler cannot be a closure, and it cannot read a managed
-<code>global</code>.</p>
+<code>serve_parallel</code> answers a panic with 500 and goes on. Its handler cannot read a managed <code>global</code>. A closure works,
+and the thread of each request gets a copy of what it captured, such as a table of routes in a <code>^Map</code>. A change to a
+capture stays on that thread, so a counter in a capture does not add up.</p>
 <p>To run <code>serve</code> and a client in one program, start both with <code>s.start</code> in a <code>scope</code>. The fibers of a <code>scope</code> run after
 its body ends, so a <code>serve</code> written in the body keeps them from running.</p>
 <p><code>path</code> is not percent-decoded, and <code>query</code> is one string. Split the path at <code>/</code> first and then decode each part with

@@ -154,6 +154,7 @@ Semantics:
 - Integers and floats are separate types. An arithmetic operator or a comparison with an int and a float converts the int, on either side, and gives a float: `i * f` is `f * i`. Two ints stay ints: `i / 2` is integer division, so write `i / 2.0` for a float. Only an expression made of literals alone follows the expected type: `var x float = 7 / 2` is 3.5, but `var x float = 7 / 2 + i / 2` divides integers. An integer literal expression takes the type of a narrower integer beside it on either side and must fit: `2 * 8 + b` is a `byte`, `100 * 3 + b` and `b + -2` are errors. A float does not convert back: `i += f` and `var n int = i * f` are errors. Write `int(i * f)`. A float always prints with a fraction: `5.0`, not `5`. Convert with `int(f)` to print `5`.
 - A function cannot read a local variable of the outer scope. Pass it as a parameter, or declare a global with `global g int = 0`.
 - Using a call that returns a value as a statement is an error. To discard the value, write `_ = f()`.
+- A call that returns nothing has no value to name. `xs.sort()` sorts in place: write it as a statement. `ys := xs.sort()` is an error.
 - A function that returns a value must return on every path. Otherwise: 'A path through this function ends without a `return`. Return a value on every path.'
 - There are no default parameter values and no keyword arguments. Use overloading.
 - `return` is not allowed at top level.

@@ -76,6 +76,7 @@ const named_std_mods = [_]StdEntry{
     .{ "cbor", .{ .bind_fn = C.mod_bind_cbor } },
     .{ "numeric", .{ .bind_fn = C.mod_bind_numeric } },
     .{ "compress", .{ .bind_fn = C.mod_bind_compress } },
+    .{ "tls", .{ .bind_fn = C.mod_bind_tls } },
     .{ "toml", .{ .bind_fn = C.mod_bind_toml } },
     .{ "libc", .{ .src = @embedFile("std/libc.cy") } },
     .{ "os", .{ .src = os_mod.Src, .bind_fn = &os_mod.bind } },

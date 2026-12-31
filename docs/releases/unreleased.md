@@ -170,6 +170,12 @@
     `size`(10) · `wait`(5초, 넘으면 `error.Exhausted`) · `idle_timeout`(5분) · `max_lifetime`, `pool.stats()`,
     `pool.close()`, 만들 때 한 번 연결한다. 기다리는 fiber는 온 차례대로, 연결이 돌아오는 즉시 받는다. 깨끗하지 않은
     연결(트랜잭션 중, 깨짐, 취소된 fiber가 남김)은 닫는다. 다른 스레드로 보낸 풀은 같은 옵션의 빈 풀이다.
+- `postgres` TLS: `Config.ssl`(`disable` · `prefer` · `require` · `verify_ca` · `verify_full`)과 `ssl_root_cert`, URL의
+  `sslmode` · `sslrootcert`. 기본은 libpq처럼 `prefer`라 TLS가 있는 서버에는 TLS로 붙는다. Unix 소켓은 TLS를 쓰지 않는다.
+  인증서 실패는 `error.Certificate`, TLS 없는 서버에 `require`는 `error.Unsupported`. `pool`이 `max_lifetime`이 지난 idle
+  연결을 빌려 주기 전에 닫는다.
+- 새 모듈 `tls`: 소켓 없이 바이트로 도는 TLS 1.3 · 1.2 클라이언트 세션(`tls.client(host, opts)`, `handshake` · `encrypt` ·
+  `decrypt`). 검증은 `.full` · `.ca` · `.none`, 루트는 시스템 것 또는 PEM(`roots`). `docs/decisions/project_tls.md`.
 
 - `hash.pbkdf2(alg, password, salt, rounds, length)`: PBKDF2(RFC 8018)로 키를 만든다. PostgreSQL의 SCRAM-SHA-256 로그인에
   쓴다(`docs/specs/2026-12-31-sql-clients-plan.md`). `.blake3`, 1 ~ 4294967295 밖의 횟수 · 길이는 panic이다.

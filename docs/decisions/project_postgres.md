@@ -112,6 +112,12 @@
 - 표준 모듈 본문이 `get`을 부르므로 `pool` · `get`에 `#[runs_script]`가 붙는다(`postgres`는 `C.mod_std` 바인드가 있어
   검사를 받는다).
 
+## 3단계: TLS (2026-12-31)
+
+`project_tls.md`. `sslmode` · `sslrootcert`, 기본 `prefer`. 리뷰(14943228)로 `max_lifetime`을 빌려 줄 때도 보고, 풀이
+연결의 세션 상태(`SET`, temp, advisory lock)를 되돌리지 않는 것과 서버가 끊은 idle 연결의 첫 문장이 실패하는 것을 문서에
+적었다.
+
 ## 다음 후보
 
 - 목록 리터럴의 암시 변환(`{'ann', 31}` → `[]Param`): 언어 기능이라 따로 결정한다.

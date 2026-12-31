@@ -39,6 +39,7 @@ const binary_mod = @import("std/binary.zig");
 const cbor_mod = @import("std/cbor.zig");
 const numeric_mod = @import("std/numeric.zig");
 const compress_mod = @import("std/compress.zig");
+const tls_mod = @import("std/tls.zig");
 const toml_mod = @import("std/toml.zig");
 const path_mod = @import("std/path.zig");
 const random_mod = @import("std/random.zig");
@@ -2832,6 +2833,7 @@ const mods = std.StaticStringMap(ModuleEntry).initComptime(.{
     .{"cbor", ModuleEntry{.bind = &cbor_mod.bind}},
     .{"numeric", ModuleEntry{.bind = &numeric_mod.bind}},
     .{"compress", ModuleEntry{.bind = &compress_mod.bind}},
+    .{"tls", ModuleEntry{.bind = &tls_mod.bind}},
     .{"toml", ModuleEntry{.bind = &toml_mod.bind}},
 });
 

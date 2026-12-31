@@ -51,7 +51,12 @@ fn (&&Reader) take(n int) -> ![]byte:
 -- The startup message, with its parameters.
 fn (&&Reader) startup() -> ![]str:
     head := self.take(4)!
-    body := self.take(int(binary.read(i32, head, 0, .big)) - 4)!
+    var body []byte = self.take(int(binary.read(i32, head, 0, .big)) - 4)!
+    -- A client asks for TLS first unless `ssl` is `.disable`; this server has none, as a server with `ssl = off`.
+    if body.len() == 4 and int(binary.read(i32, body, 0, .big)) == 80877103:
+        self.conn.write([]byte{'N'})!
+        head2 := self.take(4)!
+        body = self.take(int(binary.read(i32, head2, 0, .big)) - 4)!
     var out []str = {}
     var start int = 4
     for 4..body.len() |i|:
@@ -216,6 +221,40 @@ fn sent_client(port int) -> !void:
     t.eq(1, p.stats().idle)
 
 session({Step{sql: '', reply: {}}, Step{sql: 'SELECT 1', reply: done('SELECT 1', 'I')}}, sent_client)!
+
+-- An idle connection older than `max_lifetime` is closed instead of lent.
+fn lifetime_client(port int) -> !void:
+    p := pg.pool(cfg(port), {size: 1, max_lifetime: time.millis(30)})!
+    time.sleep(time.millis(60))
+    t.eq(2, exec_on(p, 'SELECT 2')!)
+    t.eq(1, p.stats().open)
+
+session({Step{sql: '', reply: {}}, Step{sql: 'SELECT 2', reply: done('SELECT 2', 'I')}}, lifetime_client)!
+
+-- TLS: a server without it fails `require`; bytes after its `S` came before the TLS, so they are refused; an answer
+-- that is not TLS fails the handshake.
+fn tls_server(l &net.Listener) -> !void:
+    for {'N', 'S!', 'S'} |answer|:
+        r := Reader{conn: ^l.accept()!}
+        req := r.take(8)!
+        t.eq(80877103, int(binary.read(i32, req, 4, .big)))
+        r.conn.write(answer.to_bytes())!
+        if answer == 'S':
+            _ = r.take(5)!                      -- the head of the hello
+            r.conn.write('HTTP/1.1 400 Bad Request\r\n\r\n'.to_bytes())!
+        time.sleep(time.millis(30))
+
+fn tls_client(port int) -> !void:
+    var c pg.Config = cfg(port)
+    c.ssl = .require
+    var why pg.ServerError = {}
+    t.eq(error.Unsupported, pg.connect(c, &&why).unwrap_error())
+    t.eq(true, why.message.contains('TLS'))
+    t.eq(error.Protocol, pg.connect(c, &&why).unwrap_error())
+    t.eq(error.Protocol, pg.connect(c, &&why).unwrap_error())
+    t.eq(true, why.message.contains('handshake'))
+
+with_listener(tls_server, tls_client)!
 
 -- `cancel` sends the key of `BackendKeyData` on a new connection.
 fn cancel_server(l &net.Listener) -> !void:

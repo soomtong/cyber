@@ -6,6 +6,7 @@ use net
 use os
 use random
 use time
+use tls
 use url
 
 --| A PostgreSQL client over the wire protocol (version 3.0), without libpq. `connect` opens one connection; `exec`
@@ -56,7 +57,7 @@ type PgError error:
     --| `Pool.get` found all connections lent, and none came back in `PoolOptions.wait`.
     case Exhausted
 
-type Error = os.Error || PgError
+type Error = os.Error || PgError || tls.TlsError
 
 --| What the server or the client said about the last error of a connection. `code` is the SQLSTATE of the server,
 --| such as `23505` for a duplicate key, and `''` for an error of the client, such as a column of the wrong type.
@@ -99,6 +100,25 @@ type Config:
     --| connection is given up, since the server may still be sending. Use it for a network that can drop, and
     --| `statement_timeout` for a slow statement.
     read_timeout ?time.Duration = none
+    --| Whether the connection uses TLS, as `sslmode` of libpq. A Unix socket never does.
+    ssl SslMode = .prefer
+    --| The file of the PEM roots that `verify_ca` and `verify_full` trust, such as the CA of a database service, as
+    --| `sslrootcert` of libpq. `none` trusts the roots of the system.
+    ssl_root_cert ?str = none
+
+--| Whether a connection over the network uses TLS.
+type SslMode enum:
+    --| Never.
+    case disable
+    --| TLS when the server has it, without checking its certificate. The default, as with libpq.
+    case prefer
+    --| TLS, without checking the certificate: private from onlookers, not from a server in the middle.
+    case require
+    --| TLS with a certificate that a trusted root signed, for any host name.
+    case verify_ca
+    --| TLS with a certificate that a trusted root signed for the host name of `Config.host`. Use it over a network
+    --| you do not control.
+    case verify_full
 
 --| An argument of a statement. A `str` goes as text, which the server converts to the type of the column, such as a
 --| date or a `numeric`.
@@ -123,8 +143,7 @@ fn (&Row) get(name str) -> ?str:
             return self.values[i]
     panic('The row has no column `%{name}`.')
 
---| A connection. `close` tells the server and closes it; one that goes out of scope only closes its socket, which
---| the server takes as a lost client. One connection runs one statement at a time.
+-- The state of a connection, which a `Conn` holds in a box so that a pool can keep it.
 -type Wire:
     with NoCopy
     -sock    net.Conn
@@ -146,6 +165,9 @@ fn (&Row) get(name str) -> ?str:
     -busy    bool = false
     -- The `transaction` calls that are open. It is a reference so that the guard of a cancelled fiber can mark it.
     -tx      ^TxState = ^TxState{}
+    -- The TLS session after `start_tls`, and the buffer of the records that come.
+    -tls     ?^tls.Session = none
+    -raw     []byte = {}
     -- When a pool opened it, by the monotonic clock.
     -born    time.Duration = time.millis(0)
 
@@ -153,8 +175,9 @@ fn (&Row) get(name str) -> ?str:
 fn (&Wire) @send(dst Thread) -> Wire:
     return Wire{sock: dst.send(&self.sock), buf: {}, params: {}, broken: true}
 
---| A connection to a PostgreSQL server, from `connect` or lent by a `Pool`. A lent one goes back to its pool when it
---| goes out of scope.
+--| A connection to a PostgreSQL server, from `connect` or lent by a `Pool`. One connection runs one statement at a
+--| time. `close` tells the server and closes it. One from `connect` that goes out of scope only closes its socket,
+--| which the server takes as a lost client; a lent one goes back to its pool, or is closed when it is not clean.
 type Conn:
     with NoCopy
     -w    ^Wire
@@ -191,10 +214,6 @@ fn (&&Conn) exec(sql str, args [&const]Param) -> Error!int:
 fn (&&Conn) query(%T type, sql str, args [&const]Param) -> Error![]T:
     return self.w.*.query(T, sql, args)
 
---| The key that cancels the statements of this connection.
-fn (&Conn) cancel_key() -> CancelKey:
-    return self.w.*.cancel_key()
-
 --| Runs `sql` without arguments and reads the rows into values of `T`.
 fn (&&Conn) query(%T type, sql str) -> Error![]T:
     return self.w.*.query(T, sql)
@@ -209,7 +228,8 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
 
 --| Reads a URL such as `postgres://user:password@host:5432/database?application_name=x` into a `Config`. The user,
 --| the password and the database may be percent-encoded. `host=/tmp` in the query is the directory of a Unix socket.
---| `sslmode=disable`, `allow` and `prefer` are accepted; other modes are `error.InvalidUrl`, since there is no TLS yet.
+--| `sslmode` (`disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`) and `sslrootcert` set `Config.ssl`
+--| and `Config.ssl_root_cert`; `allow` is `prefer`.
 --| A list of hosts (`h1,h2`) is `error.InvalidUrl` too.
 fn parse_url(text str) -> Error!Config:
     u := url.parse(text) !else return error.InvalidUrl
@@ -253,8 +273,23 @@ fn parse_url(text str) -> Error!Config:
                     if secs > 0:
                         cfg.connect_timeout = time.seconds(secs)
                 case 'sslmode':
-                    if e.value != 'disable' and e.value != 'prefer' and e.value != 'allow':
-                        return error.InvalidUrl
+                    switch e.value:
+                        case 'disable':
+                            cfg.ssl = .disable
+                        -- `allow` tries without TLS first in libpq; TLS when the server has it is no less safe.
+                        case 'allow', 'prefer':
+                            cfg.ssl = .prefer
+                        case 'require':
+                            cfg.ssl = .require
+                        case 'verify-ca':
+                            cfg.ssl = .verify_ca
+                        case 'verify-full':
+                            cfg.ssl = .verify_full
+                        else:
+                            return error.InvalidUrl
+                case 'sslrootcert':
+                    -- `system` names the roots of the system in libpq 16.
+                    cfg.ssl_root_cert = if (e.value == 'system') none else e.value
                 else:
                     return error.InvalidUrl
     if cfg.port < 1 or cfg.port > 65535:
@@ -299,6 +334,10 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
     c := Wire{sock: move sock, buf: []byte(16 * 1024, 0), params: {}}
     if cfg.connect_timeout |t|:
         c.deadline = time.monotonic() + t
+    if cfg.ssl != .disable and !cfg.host.starts_with('/'):
+        c.start_tls(&cfg) !else |err|:
+            why.* = c.last ?else ServerError{message: 'The TLS of the connection failed: %{err}.'}
+            return err
     var login Config = cfg
     login.user = user
     c.startup(&login) !else |err|:
@@ -388,6 +427,10 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
         return self.type_error('Expected 1 column for `%{type.name(T)}`, found %{res.names.len()}.')
     for res.rows |vals|:
         out.append(self.decode(T, res, 0, vals[0])!)
+
+--| The key that cancels the statements of this connection.
+fn (&Conn) cancel_key() -> CancelKey:
+    return self.w.*.cancel_key()
 
 --| Runs `f` in a transaction: `BEGIN`, then `f`, then `COMMIT`. When `f` returns an error, the transaction is rolled
 --| back and the error is returned. A `transaction` inside `f` is a savepoint, which rolls back only its own part. A
@@ -752,9 +795,81 @@ fn cancel(key CancelKey, timeout ?time.Duration) -> Error!void:
         return error.Closed
 
 -fn (&&Wire) send(data [&const]byte) -> Error!void:
+    if self.tls |session|:
+        out := session.*.encrypt(data) !else |err|:
+            self.broken = true
+            return err
+        self.sock.write(out) !else |err|:
+            self.broken = true
+            return err
+        return
     self.sock.write(data) !else |err|:
         self.broken = true
         return err
+
+-- Reads what the socket has into `into`, waiting during the login only for what is left of `connect_timeout`, so
+-- that a server that sends a byte at a time cannot draw it out. The end of the socket is `error.Protocol`. The caller
+-- gives the connection up on an error.
+-fn read_sock(sock &net.Conn, deadline ?time.Duration, into [&]byte) -> Error!int:
+    if deadline |d|:
+        left := d - time.monotonic()
+        if left <= time.millis(0):
+            return error.TimedOut
+        sock.set_timeout(left)!
+    got := sock.read(into)!
+    if got == 0:
+        return error.Protocol
+    return got
+
+-- Asks the server for TLS (`SSLRequest`) and makes the handshake. A server without TLS answers `N`, which is
+-- enough for `prefer`.
+-fn (&&Wire) start_tls(cfg &Config) -> Error!void:
+    var req []byte = {}
+    binary.append(&&req, i32(8), .big)
+    binary.append(&&req, i32(80877103), .big)
+    self.send(req)!
+    self.fill(1)!
+    answer := self.buf[self.start]
+    self.start += 1
+    -- Bytes after the answer came before the TLS, so anyone on the way could have put them there (CVE-2021-23222).
+    if self.end > self.start:
+        return self.protocol_error(answer)
+    if answer == 'N':
+        if cfg.ssl == .prefer:
+            return
+        self.last = ServerError{message: 'The server does not take TLS, which the `ssl` of the connection asks for.'}
+        return error.Unsupported
+    if answer != 'S':
+        return self.protocol_error(answer)
+    var opts tls.Options = {verify: .none}
+    if cfg.ssl == .verify_ca or cfg.ssl == .verify_full:
+        opts.verify = if (cfg.ssl == .verify_full) .full else .ca
+        if cfg.ssl_root_cert |path|:
+            pem := os.read_file_bytes(path) !else |err|:
+                self.last = ServerError{message: 'The roots of `ssl_root_cert` (%{path}) do not read: %{err}.'}
+                return err
+            opts.roots = str(pem)
+    session := ^(tls.client(cfg.host, opts) !else |err|:
+        self.last = ServerError{message: 'The roots of `ssl_root_cert` do not load.'}
+        return err)
+    var got []byte = {}
+    raw := []byte(16 * 1024, 0)
+    while:
+        step := session.*.handshake(got) !else |err|:
+            self.broken = true
+            self.last = ServerError{message: 'The TLS handshake failed: %{session.last_error()}.'}
+            return err
+        if step.out.len() > 0:
+            self.sock.write(step.out) !else |err|:
+                self.broken = true
+                return err
+        if step.done:
+            break
+        n := read_sock(&self.sock, self.deadline, raw) !else |err|:
+            self.broken = true
+            return err
+        got = raw[0..n]
+    self.tls = session
 
 -- A message of the server.
 -type Msg:
@@ -788,23 +903,27 @@ fn cancel(key CancelKey, timeout ?time.Duration) -> Error!void:
     if n > self.buf.len():
         self.buf += []byte(n - self.buf.len(), 0)
     while self.end < n:
-        -- During the login every read waits only for what is left of `connect_timeout`, so a server that sends a
-        -- byte at a time cannot draw it out.
-        if self.deadline |d|:
-            left := d - time.monotonic()
-            if left <= time.millis(0):
-                self.broken = true
-                return error.TimedOut
-            self.sock.set_timeout(left) !else |err|:
+        if self.tls |session|:
+            if self.raw.len() == 0:
+                self.raw = []byte(16 * 1024 + 64, 0)
+            got := read_sock(&self.sock, self.deadline, self.raw) !else |err|:
                 self.broken = true
                 return err
-        got := self.sock.read(self.buf[self.end..]) !else |err|:
-            self.broken = true
-            return err
-        if got == 0:
-            self.broken = true
-            return error.Protocol
-        self.end += got
+            plain := session.*.decrypt(self.raw[0..got]) !else |err|:
+                self.broken = true
+                return err
+            if plain.closed:
+                self.broken = true
+                return error.Protocol
+            if self.end + plain.data.len() > self.buf.len():
+                self.buf += []byte(self.end + plain.data.len() - self.buf.len(), 0)
+            for plain.data |i, b|:
+                self.buf[self.end + i] = b
+            self.end += plain.data.len()
+        else:
+            self.end += read_sock(&self.sock, self.deadline, self.buf[self.end..]) !else |err|:
+                self.broken = true
+                return err
 
 -fn (&&Wire) protocol_error(kind byte) -> Error:
     self.broken = true
@@ -1209,10 +1328,12 @@ fn (&Slot) @deinit():
 fn pool(text str) -> Error!Pool:
     return pool(parse_url(text)!, {})
 
+--| A pool for the URL `text` with `opts`.
 #[runs_script]
 fn pool(text str, opts PoolOptions) -> Error!Pool:
     return pool(parse_url(text)!, opts)
 
+--| A pool that connects with `cfg`.
 #[runs_script]
 fn pool(cfg Config, opts PoolOptions) -> Error!Pool:
     if opts.size < 1:
@@ -1263,7 +1384,11 @@ fn (&Pool) get() -> Error!Conn:
 
 -- The newest idle connection, which is the likeliest to be open, or a new one.
 -fn lend(st ^PoolState) -> Error!Conn:
-    if st.idle.pop() |idle|:
+    while st.idle.pop() |idle|:
+        if too_old(st, idle.w):
+            st.open -= 1
+            idle.w.sock.close()
+            continue
         return Conn{w: idle.w, home: st}
     slot := Slot{st: st}
     st.open += 1

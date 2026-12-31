@@ -65,6 +65,7 @@ pub const mod_bind_binary = c.cl_mod_bind_binary;
 pub const mod_bind_cbor = c.cl_mod_bind_cbor;
 pub const mod_bind_numeric = c.cl_mod_bind_numeric;
 pub const mod_bind_compress = c.cl_mod_bind_compress;
+pub const mod_bind_tls = c.cl_mod_bind_tls;
 pub const mod_bind_toml = c.cl_mod_bind_toml;
 pub const mod_set_fallback_func = c.cl_mod_set_fallback_func;
 pub const mod_lazy_bodies = c.cl_mod_lazy_bodies;

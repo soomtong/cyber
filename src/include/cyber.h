@@ -1226,6 +1226,7 @@ CLBytes cl_mod_bind_binary(CLVM* vm, CLSym* mod);
 CLBytes cl_mod_bind_cbor(CLVM* vm, CLSym* mod);
 CLBytes cl_mod_bind_numeric(CLVM* vm, CLSym* mod);
 CLBytes cl_mod_bind_compress(CLVM* vm, CLSym* mod);
+CLBytes cl_mod_bind_tls(CLVM* vm, CLSym* mod);
 CLBytes cl_mod_bind_toml(CLVM* vm, CLSym* mod);
 
 // -----------------------------------

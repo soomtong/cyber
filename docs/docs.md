@@ -8975,6 +8975,7 @@ fn (&Box[]) dup() -> T:
   * [CoAP.](#coap)
   * [Redis.](#redis)
   * [PostgreSQL.](#postgresql)
+  * [TLS sessions.](#tls-sessions)
   * [Number arrays.](#number-arrays)
   * [Compression.](#compression)
   * [Regular expressions.](#regular-expressions)
@@ -10908,12 +10909,47 @@ http_server.serve(move listener, handler, {})!
 ```
 A copy of a `Pool` is the same pool, so a handler or a fiber can hold one. `pool` connects once at the start, so that a wrong address or password shows there. It keeps up to `size` (10) connections, lent and idle together. When all are lent, `get` waits up to `wait` (5 s) and then is `error.Exhausted`; the fibers that wait get a connection in the order they came, as soon as one comes back. Outside a fiber nothing could give one back, so `get` fails at once. A fiber that holds all connections and asks for one more waits for itself.
 
-A connection comes back only when it is clean. One left in a transaction, broken, or left by a fiber that was cancelled in a statement or a `transaction` is closed instead, without a rollback: closing it ends its transaction on the server. An idle connection older than `idle_timeout` (5 min), or one older than `max_lifetime`, is closed instead of lent. `pool.stats()` tells the open and the idle connections, `pool.last_error()` why the last connection that the pool opened failed, and `pool.close()` closes them. A pool that is sent to another thread, as in a handler of `serve_parallel`, is a new and empty pool there with the same options, since a connection cannot be shared between threads.
+A connection comes back only when it is clean. One left in a transaction, broken, or left by a fiber that was cancelled in a statement or a `transaction` is closed instead, without a rollback: closing it ends its transaction on the server. An idle connection older than `idle_timeout` (5 min), or one older than `max_lifetime`, is closed instead of lent. A lent `Conn` that the program closes with `close()` is dropped from the pool. The pool does not reset a connection: what a statement set on it, such as `SET`, `LISTEN`, a temporary table or an advisory lock, stays for the next borrower, so undo it before the `Conn` goes out of scope. An idle connection that the server dropped, as when it restarted, is lent as it is: its first statement fails, and the next `get` opens a new one. `pool.stats()` tells the open and the idle connections, `pool.last_error()` why the last connection that the pool opened failed, and `pool.close()` closes them. A pool that is sent to another thread, as in a handler of `serve_parallel`, is a new and empty pool there with the same options, since a connection cannot be shared between threads.
 
 #### Timeouts and cancel.
-`Config.statement_timeout` makes the server cancel a statement that runs longer, with `error.Server` and SQLSTATE `57014`. It counts whole milliseconds, and a time under one millisecond is one; a time of 0 turns the limit off, and one below 0 or over 24 days is `error.InvalidArgument`. `Config.read_timeout` bounds each wait for the server; past it the call is `error.TimedOut` and the connection is given up. `db.cancel_key()` gives a plain value with which `pg.cancel(key)` asks the server, over a new connection, to cancel what the connection runs. Another fiber or thread can call it while the connection waits. `pg.cancel(key, timeout)` waits at most `timeout` for the new connection.
+`Config.statement_timeout` makes the server cancel a statement that runs longer, with `error.Server` and SQLSTATE `57014`. It counts whole milliseconds, and a time under one millisecond is one; a time of 0 turns the limit off, and one below 0 or over 24 days is `error.InvalidArgument`. `Config.read_timeout` bounds each wait for the server; past it the call is `error.TimedOut` and the connection is given up. `db.cancel_key()` gives a plain value with which `pg.cancel(key)` asks the server, over a new connection, to cancel what the connection runs. Another fiber or thread can call it while the connection waits. `pg.cancel(key, timeout)` waits at most `timeout` for the new connection. The cancel goes in clear text, as servers take it.
+
+#### TLS.
+Over the network a connection asks the server for TLS first, as libpq does with `sslmode=prefer`: it uses TLS when the server has it, without checking the certificate, and clear text when the server has none. `Config.ssl` (or `sslmode` in the URL) chooses:
+- `.disable` (`disable`): never.
+- `.prefer` (`prefer`, and `allow`): the default.
+- `.require` (`require`): TLS or `error.Unsupported`, without checking the certificate. It hides the traffic from onlookers, not from a server in the middle.
+- `.verify_ca` (`verify-ca`): the certificate must come from a trusted root, for any host name.
+- `.verify_full` (`verify-full`): also for the host name of `Config.host`. Use it over a network that you do not control.
+```cy
+db := pg.connect('postgres://app:secret@db.example.com/shop?sslmode=verify-full&sslrootcert=/etc/ssl/db-ca.pem')!
+```
+`Config.ssl_root_cert` (`sslrootcert`) is the PEM file of the roots to trust, such as the CA that a database service publishes; without it the roots of the system are trusted (`sslrootcert=system` says the same). A certificate that fails is `error.Certificate` and `why.message` names the cause, such as `CertificateHostMismatch`. A Unix socket never uses TLS. TLS 1.3 takes any server; TLS 1.2 takes one with an RSA certificate. There are no client certificates and no channel binding (`SCRAM-SHA-256-PLUS`). The [`tls`](#tls-sessions) module does the TLS.
 
 `exec` gives a count, so a statement that only changes data is written `_ = db.exec(...)!`. A `Config` with an empty `user` takes `PGUSER`, or else `USER`, as libpq does. `db.close()` tells the server that the client leaves; a connection that only goes out of scope closes its socket, which the server logs as a lost client. `COPY` is not supported: `COPY ... FROM STDIN` is `error.Server` and the connection goes on. A statement takes at most 65535 arguments, and more panics. `db.parameter(name)` follows the parameters that the server reports as they change, such as `application_name` after a `SET`.
+
+### TLS sessions.
+The `tls` module is a TLS 1.3 and 1.2 client that works on bytes, with the TLS of Zig's standard library. It owns no socket: the program sends what the session gives and gives it what comes. So a fiber waits for its own socket as it does without TLS, and a protocol that starts in clear text can turn private midway, as PostgreSQL does after `SSLRequest`. [`postgres`](#tls) uses it; [`http`](#http-requests) has its own HTTPS.
+```cy
+use net
+use tls
+
+fn main() -> !void:
+    sock := net.connect('example.com', 443)!
+    s := tls.client('example.com', {})!
+    var got []byte = {}
+    buf := []byte(16384, 0)
+    while:
+        step := s.handshake(got)!
+        sock.write(step.out)!
+        if step.done:
+            break
+        got = buf[0..sock.read(buf)!]
+    sock.write(s.encrypt('GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n'.to_bytes())!)!
+    plain := s.decrypt(buf[0..sock.read(buf)!])!
+    print(str(plain.data).split('\r\n')[0])          --> HTTP/1.1 200 OK
+```
+`tls.client(host, opts)` checks the chain of certificates up to a trusted root and the host name (`verify: .full`). `.ca` checks the chain only, and `.none` nothing. `opts.roots` is PEM text of the roots to trust instead of the system's, which load once at the first session that needs them. `decrypt` keeps the bytes of a record that is not whole yet for the next call. A certificate that fails is `error.Certificate`, an alert of the server `error.Alert`, and bytes that are not TLS `error.Protocol`; `s.last_error()` names the cause. There are no client certificates, no session resumption and no ALPN. WebAssembly has no TLS: `client` is `error.Unsupported`.
 
 ### Number arrays.
 The `numeric` module has arrays of numbers in one or two dimensions, for statistics and other work on many numbers (Python's `numpy`, Rust's `ndarray`). Where `math` works on one number, `numeric` works on many at once. An operation on a whole array runs in native code, many times faster than a loop over a `[]float`:

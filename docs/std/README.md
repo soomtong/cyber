@@ -27,6 +27,8 @@ prints every signature.
 | [url](url.md) | Parsing and building URLs. |
 | [coap](coap.md) | CoAP clients and servers for constrained devices. |
 | [redis](redis.md) | A Redis and Valkey client, RESP3 and RESP2. |
+| [postgres](postgres.md) | A PostgreSQL client over the wire protocol, with pools and TLS. |
+| [tls](tls.md) | TLS client sessions over bytes, for protocols that turn private midway. |
 | [retry](retry.md) | Trying again after a failure, with waits. |
 
 ## Data formats

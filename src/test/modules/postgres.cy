@@ -23,7 +23,14 @@ t.eq('/tmp', sock.host)
 t.eq(5432, sock.port)
 t.eq('bob', sock.user)
 t.eq(error.InvalidUrl, pg.parse_url('mysql://a@b/c').unwrap_error())
-t.eq(error.InvalidUrl, pg.parse_url('postgres://a@b/c?sslmode=require').unwrap_error())
+t.eq(true, sock.ssl == .disable)
+tls_cfg := pg.parse_url('postgres://a@b/c?sslmode=verify-full&sslrootcert=/etc/ca.pem')!
+t.eq(true, tls_cfg.ssl == .verify_full)
+t.eq('/etc/ca.pem', tls_cfg.ssl_root_cert.?)
+t.eq(true, pg.parse_url('postgres://a@b/c?sslmode=allow')!.ssl == .prefer)
+t.eq(true, pg.parse_url('postgres://a@b/c?sslrootcert=system')!.ssl_root_cert == none)
+t.eq(true, pg.parse_url('postgres://a@b/c')!.ssl == .prefer)
+t.eq(error.InvalidUrl, pg.parse_url('postgres://a@b/c?sslmode=nope').unwrap_error())
 t.eq(error.InvalidUrl, pg.parse_url('postgres://a@b/c?nosuch=1').unwrap_error())
 t.eq(error.InvalidUrl, pg.parse_url('postgres://a@b/c?port=-1').unwrap_error())
 t.eq(error.InvalidUrl, pg.parse_url('postgres://a@h1,h2/c').unwrap_error())
@@ -110,7 +117,13 @@ fn (&&Reader) take(n int) -> ![]byte:
 -- The startup message: its length comes first, without a kind.
 fn (&&Reader) startup() -> ![]byte:
     head := self.take(4)!
-    return self.take(int(binary.read(i32, head, 0, .big)) - 4)!
+    body := self.take(int(binary.read(i32, head, 0, .big)) - 4)!
+    -- A client asks for TLS first unless `ssl` is `.disable`; this server has none, as a server with `ssl = off`.
+    if body.len() == 4 and int(binary.read(i32, body, 0, .big)) == 80877103:
+        self.conn.write([]byte{'N'})!
+        head2 := self.take(4)!
+        return self.take(int(binary.read(i32, head2, 0, .big)) - 4)!
+    return body
 
 fn (&&Reader) next() -> !Sent:
     head := self.take(5)!

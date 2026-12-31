@@ -132,7 +132,7 @@ tx.commit()!                                                   -- commit 없이 
 | 0. 기반 | `hash.pbkdf2`, 비교 문서 `project_sql_clients_compare.md`, URL(`postgres://` · `mysql://`) 파싱을 `url`로 | 없음 |
 | 1. `postgres` 연결 · 질의 | 시작, trust · cleartext · MD5 · SCRAM, extended protocol, text 형식 변환, 행 → struct, 오류 값 | 0 |
 | 2. `postgres` 트랜잭션 · 풀 · 취소 | `Tx`, 풀, 시간 제한과 `CancelRequest`, `LISTEN`/`NOTIFY`는 범위 밖 | 1 |
-| 3. TLS 업그레이드 | `net.Conn`을 연결 중에 TLS로 바꾸기(PG `SSLRequest`, MySQL SSL 패킷). Zig `std.crypto.tls.Client`를 fiber 대기와 잇는 스파이크가 먼저다 | 없음 |
+| 3. TLS 업그레이드 (끝, `project_tls.md`) | `net.Conn`을 연결 중에 TLS로 바꾸기(PG `SSLRequest`, MySQL SSL 패킷). Zig `std.crypto.tls.Client`를 fiber 대기와 잇는 스파이크가 먼저다 | 없음 |
 | 4. `mysql` 연결 · 질의 | 핸드셰이크, caching_sha2 빠른 경로 + Unix 소켓 · TLS 위 전체 인증, prepared statement, 바이너리 행 | 0, (3) |
 | 5. `mysql` 트랜잭션 · 풀 | 2단계와 같은 꼴, `KILL QUERY`로 취소 | 4 |
 | 6. 예제 | `examples/`에 JSON API 서버(`http_server.serve` + `postgres`), nginx 뒤 구성 문서 | 2 |

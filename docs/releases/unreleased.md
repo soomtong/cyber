@@ -184,7 +184,7 @@
   nameConstraints가 있으면(임계 여부와 상관없이) `error.Certificate`다. `.none`은 이런 검사를 하지 않는다. 서버가 정한 RSA 서명 길이, PSS 키 길이,
   이름 없는 alert도 panic이 아니라 오류다. SNI는 모든 검증 모드에서 보낸다(IP 주소 제외). `close()`는 close_notify, alert는 `last_error()`에 종류가 붙는다. 오류 뒤
   세션은 쓸 수 없고, 256 KiB 넘는 핸드셰이크, 64번 넘는 시도(레코드가 다 올 때마다 처음부터 다시 함), 빈 레코드는
-  `error.Protocol`이다.
+  `error.Protocol`이다. 클라이언트 인증서를 요청하는 서버(MySQL)에는 빈 Certificate로 답한다(TLS 1.3 · 1.2).
 
 - `hash.pbkdf2(alg, password, salt, rounds, length)`: PBKDF2(RFC 8018)로 키를 만든다. PostgreSQL의 SCRAM-SHA-256 로그인에
   쓴다(`docs/specs/2026-12-31-sql-clients-plan.md`). `.blake3`, 1 ~ 4294967295 밖의 횟수 · 길이는 panic이다.

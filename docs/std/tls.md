@@ -49,7 +49,9 @@ hidden from onlookers, not from a server in the middle.
 The system's roots load once, at the first session that needs them. `roots` without a certificate is
 `error.Unsupported`, never the system's roots. Windows does not take roots of its own yet: a chain that they do not sign
 would fall to the system's trust there. TLS 1.2 takes only servers with RSA certificates
-(ECDHE-RSA). There are no client certificates, no session resumption and no ALPN.
+(ECDHE-RSA). There are no client certificates: a server that asks for one,
+as MySQL does, gets an empty Certificate message, which it takes unless it requires one. There is no session resumption
+and no ALPN.
 
 `decrypt` keeps the bytes of a record that is not whole for the next call, so give it what the socket read, as it
 came. Records that came with the end of the handshake wait in the session: call `decrypt({})` before reading the socket

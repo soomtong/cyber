@@ -130,3 +130,16 @@ Supabase 등)는 TLS가 사실상 필수다. `net.Conn`의 읽기는 Cyber 쪽 �
 - `http`의 HTTPS를 `zig_tls` 사본으로 옮겨 깨진 인증서 panic을 막는다.
 - `redis`의 `rediss://`(다른 PC에서 만든 모듈). 같은 세션을 `Wire`의 읽기 · 쓰기에 끼우면 된다.
 - MySQL(계획 4단계)의 SSL 패킷 뒤 TLS, caching_sha2 전체 인증.
+
+## CertificateRequest (2026-12-31, MySQL 단계)
+
+- MySQL 서버는 `ssl_ca`가 있으면(자동 생성 인증서도) 클라이언트 인증서를 선택적으로 요청한다(CertificateRequest). Zig의
+  TLS 클라이언트는 이 메시지를 모르고 `TlsUnexpectedMessage`로 끝냈다. `zig_tls/Client.zig`에 받기를 더했다.
+  - TLS 1.3: EncryptedExtensions 뒤, 서버 Certificate 전에만 받는다. context는 비어야 한다. 서버 Finished 뒤 빈
+    Certificate(context 0, 목록 0)를 client handshake 키의 순번 0 레코드로 보내고 Finished는 순번 1이다. 트랜스크립트에도
+    넣는다. 응용 트래픽 키는 서버 Finished까지의 해시로 만든다(RFC 8446 7.1).
+  - TLS 1.2: ServerKeyExchange 뒤에만 받는다. ClientKeyExchange 앞에 빈 Certificate 레코드를 보내고 트랜스크립트에 넣는다.
+  - 두 번째 CertificateRequest는 거부한다. 클라이언트 인증서를 보내는 기능은 없다.
+- 확인: MySQL 9.7.4 scratch 서버(TLS 1.3), `openssl s_server -verify 1`(선택)과 `-Verify 1`(필수)로 TLS 1.3 · 1.2.
+  선택이면 통과하고, 필수면 서버 alert(`certificate_required`, `handshake_failure`)다. 가짜 서버로 핸드셰이크를 끝까지
+  재현하는 시험은 없다.

@@ -338,6 +338,8 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
         finished,
     };
     var handshake_state: HandshakeState = .hello;
+    // Cyber: the server asked for a certificate of the client (CertificateRequest).
+    var cert_requested = false;
     var handshake_cipher: tls.HandshakeCipher = undefined;
     var main_cert_pub_key: CertificatePublicKey = undefined;
     var tls12_negotiated_group: ?tls.NamedGroup = null;
@@ -780,10 +782,17 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                             int(u16, @backingInt(tls.ProtocolVersion.tls_1_2)) ++
                             array(u16, tls.ChangeCipherSpecType, .{.change_cipher_spec});
                         const pre_master_secret = key_share.getSharedSecret().?;
+                        // Cyber: the empty Certificate message of the client, when the server asked for one.
+                        const empty_cert = [_]u8{ @backingInt(tls.HandshakeType.certificate), 0, 0, 3, 0, 0, 0 };
+                        const empty_cert_record = .{@backingInt(tls.ContentType.handshake)} ++
+                            int(u16, @backingInt(tls.ProtocolVersion.tls_1_2)) ++
+                            int(u16, empty_cert.len) ++ empty_cert;
+                        const cert_part: []const u8 = if (cert_requested) &empty_cert_record else &.{};
                         switch (handshake_cipher) {
                             inline else => |*p| {
                                 const P = @TypeOf(p.*).A;
                                 p.transcript_hash.update(wrapped_handshake);
+                                if (cert_requested) p.transcript_hash.update(&empty_cert);
                                 p.transcript_hash.update(client_key_exchange_prefix[tls.record_header_len..]);
                                 p.transcript_hash.update(public_key_bytes);
                                 const master_secret = hmacExpandLabel(P.Hmac, pre_master_secret, &.{
@@ -839,7 +848,8 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                                     nonce,
                                     pv.app_cipher.client_write_key,
                                 );
-                                var all_msgs_vec: [4][]const u8 = .{
+                                var all_msgs_vec: [5][]const u8 = .{
+                                    cert_part,
                                     &client_key_exchange_prefix,
                                     public_key_bytes,
                                     &client_change_cipher_spec_msg,
@@ -852,6 +862,30 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                         write_seq += 1;
                         pending_cipher_state = .application;
                         handshake_state = .finished;
+                    },
+                    // Cyber: a server may ask for a certificate of the client, as MySQL does. The client has none and
+                    // answers with an empty Certificate message, which a server takes unless it requires one.
+                    .certificate_request => {
+                        if (cert_requested) return error.TlsUnexpectedMessage;
+                        switch (tls_version) {
+                            .tls_1_3 => {
+                                // Before the Certificate of the server. The context is empty in the handshake.
+                                if (cipher_state != .handshake) return error.TlsUnexpectedMessage;
+                                if (handshake_state != .certificate or cert_buf_index > 0) return error.TlsUnexpectedMessage;
+                                try hsd.ensure(1);
+                                if (hsd.decode(u8) != 0) return error.TlsIllegalParameter;
+                            },
+                            .tls_1_2 => {
+                                // After the ServerKeyExchange.
+                                if (cipher_state != .cleartext) return error.TlsUnexpectedMessage;
+                                if (handshake_state != .server_hello_done) return error.TlsUnexpectedMessage;
+                            },
+                            else => unreachable,
+                        }
+                        switch (handshake_cipher) {
+                            inline else => |*p| p.transcript_hash.update(wrapped_handshake),
+                        }
+                        cert_requested = true;
                     },
                     .certificate_verify => {
                         if (tls_version != .tls_1_3) return error.TlsUnexpectedMessage;
@@ -890,8 +924,31 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                                     p.transcript_hash.update(wrapped_handshake);
                                     const expected_server_verify_data = tls.hmac(P.Hmac, &finished_digest, pv.server_finished_key);
                                     if (!std.crypto.timing_safe.eql([P.Hmac.mac_length]u8, expected_server_verify_data, hsd.array(P.Hmac.mac_length).*)) return error.TlsDecryptError;
-                                    const handshake_hash = p.transcript_hash.finalResult();
-                                    const verify_data = tls.hmac(P.Hmac, &handshake_hash, pv.client_finished_key);
+                                    // The traffic secrets take the transcript up to the Finished of the server.
+                                    const handshake_hash = p.transcript_hash.peek();
+                                    // Cyber: the empty Certificate message of the client, when the server asked
+                                    // for one, goes before its Finished, in the transcript too.
+                                    const empty_cert = [_]u8{ @backingInt(tls.HandshakeType.certificate), 0, 0, 4, 0, 0, 0, 0 };
+                                    const cert_cleartext = empty_cert ++ .{@backingInt(tls.ContentType.handshake)};
+                                    var cert_msg = .{@backingInt(tls.ContentType.application_data)} ++
+                                        int(u16, @backingInt(tls.ProtocolVersion.tls_1_2)) ++
+                                        array(u16, u8, @as([cert_cleartext.len + P.AEAD.tag_length]u8, undefined));
+                                    var finished_nonce = pv.client_handshake_iv;
+                                    if (cert_requested) {
+                                        p.transcript_hash.update(&empty_cert);
+                                        P.AEAD.encrypt(
+                                            cert_msg[tls.record_header_len..][0..cert_cleartext.len],
+                                            cert_msg[cert_msg.len - P.AEAD.tag_length ..],
+                                            &cert_cleartext,
+                                            cert_msg[0..tls.record_header_len],
+                                            pv.client_handshake_iv,
+                                            pv.client_handshake_key,
+                                        );
+                                        // The second record of the client: sequence number 1.
+                                        finished_nonce[finished_nonce.len - 1] ^= 1;
+                                    }
+                                    const cert_part: []const u8 = if (cert_requested) &cert_msg else &.{};
+                                    const verify_data = tls.hmac(P.Hmac, &p.transcript_hash.peek(), pv.client_finished_key);
                                     const out_cleartext = .{@backingInt(tls.HandshakeType.finished)} ++
                                         array(u24, u8, verify_data) ++
                                         .{@backingInt(tls.ContentType.handshake)};
@@ -905,11 +962,11 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                                     const ad = finished_msg[0..tls.record_header_len];
                                     const ciphertext = finished_msg[tls.record_header_len..][0..out_cleartext.len];
                                     const auth_tag = finished_msg[finished_msg.len - P.AEAD.tag_length ..];
-                                    const nonce = pv.client_handshake_iv;
-                                    P.AEAD.encrypt(ciphertext, auth_tag, &out_cleartext, ad, nonce, pv.client_handshake_key);
+                                    P.AEAD.encrypt(ciphertext, auth_tag, &out_cleartext, ad, finished_nonce, pv.client_handshake_key);
 
-                                    var all_msgs_vec: [2][]const u8 = .{
+                                    var all_msgs_vec: [3][]const u8 = .{
                                         &client_change_cipher_spec_msg,
+                                        cert_part,
                                         &finished_msg,
                                     };
                                     try output.writeVecAll(&all_msgs_vec);

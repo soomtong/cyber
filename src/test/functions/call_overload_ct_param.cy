@@ -121,4 +121,13 @@ fn wrap(%T type) -> str:
     return tp(T, 1)
 test.eq('type', wrap(int))
 
+-- The value overload is declared first (N-292).
+fn fv(n int, v float) -> int:
+    return 1
+fn fv(%T type, n int) -> int:
+    return 2
+fn gv(%T type) -> int:
+    return fv(T, 3)
+test.eq(2, gv(int))
+
 --cytest: pass

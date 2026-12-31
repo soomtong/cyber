@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1166-ec65816</span>
+    <span class="version">v0.5.18-dev 1167-7bd6305</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -7861,6 +7861,7 @@ res := #{fib(25)}
 <li><code>/</code> truncates. Integer <code>/</code> or <code>%</code> by zero is a compile error instead of the runtime panic.</li>
 <li><code>&gt;&gt;</code> is a logical shift. A shift of the width or more gives <code>0</code>.</li>
 <li>A narrower integer widens to the type of the other operand.</li>
+<li>The operand of <code>-</code> and <code>~</code> widens to the expected type, also on the left of a larger expression: for an <code>int</code> parameter, <code>-g32() * 1000000000</code> of <code>fn g32() -&gt; i32</code> is <code>-3000000000</code>.</li>
 <li>An integer and a float mix as they do at runtime: <code>const r = k * 2.5</code>, <code>const r = 2.5 * k</code> and <code>const t = k == 7.0</code> work for an integer constant <code>k</code>.</li>
 </ul>
 <p>Locals and parameters are variables as at runtime. A parameter can be assigned (<code>x = x + 3</code>, <code>a[1] = n</code>). A method call works on either (<code>t.len()</code> for <code>t := s + s</code>). A <code>&amp;self</code> or <code>&amp;&amp;self</code> method (<code>p.reset()</code>, <code>o.p.set(9)</code>, <code>a[0].set(9)</code>) changes the local or the parameter, including a field or an element of it.</p>

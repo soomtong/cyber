@@ -67,10 +67,12 @@ statement such as `CREATE TABLE` commits it by itself. A transaction that ended 
 with the number 0, since the work of `f` may not be one whole.
 
 `pool.get()` waits in a fiber for a connection when all `size` are lent, up to `wait`, then `error.Exhausted`. A
-connection in a transaction, broken, or left by a fiber that was cancelled goes back closed. The pool does not reset a
-connection: `SET`, user variables, temporary tables and locks stay for the next fiber that borrows it.
+connection in a transaction, with autocommit turned off, broken, or left by a fiber that was cancelled goes back closed.
+The pool does not reset a connection: `SET`, user variables, temporary tables and locks stay for the next fiber that
+borrows it.
 
-A `CancelKey` holds the login of its connection, the password too, since MySQL cancels from another connection. A
+A `CancelKey` holds the login of its connection, the password too, since MySQL cancels from another connection; it
+prints without it, as a `Config` does. `cancel(key)` waits at most 10 seconds. A
 `SLEEP` that is killed returns 1 instead of failing.
 
 `LOAD DATA LOCAL INFILE` is refused: the client sends no file.

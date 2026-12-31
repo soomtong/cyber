@@ -49,6 +49,7 @@ const CapDeprecateEof = 0x1000000
 
 -- Status flags of the server.
 const StatusInTrans = 0x1
+const StatusAutocommit = 0x2
 const StatusMoreResults = 0x8
 
 -- utf8mb4_general_ci, which MySQL 5.5 and later and MariaDB know.
@@ -92,8 +93,9 @@ fn (&ServerError) text() -> str:
         return 'ERROR %{self.number}: %{self.message}'
     return 'ERROR %{self.number} (%{self.code}): %{self.message}'
 
---| How to connect. `parse_url` makes one from a URL.
+--| How to connect. `parse_url` makes one from a URL. It prints without its password.
 type Config:
+    with Display
     --| A name or an address. A path that starts with `/` is a Unix socket, such as `/tmp/mysql.sock`. `localhost` is
     --| TCP, unlike in the `mysql` client.
     host     str = 'localhost'
@@ -117,6 +119,11 @@ type Config:
     --| `ssl_ca`), when the server asks for it: a server in the middle could read it. Without it such a login is
     --| `error.Auth`.
     allow_unverified_password bool = false
+
+--| The config without its password, so that a log does not show it.
+fn (&Config) text() -> str:
+    pw := if (self.password != none) '***' else 'none'
+    return 'Config{host: %{self.host}, port: %{self.port}, user: %{self.user}, password: %{pw}, database: %{self.database}, ssl: %{self.ssl}}'
 
 --| Whether a connection over the network uses TLS.
 type SslMode enum:
@@ -188,6 +195,8 @@ fn (&Row) get(name str) -> ?str:
     -cfg     ?Config = none
     -- When a pool opened it, by the monotonic clock.
     -born    time.Duration = time.millis(0)
+    -- The autocommit of the session after the login, which a pool expects back.
+    -login_autocommit bool = true
     -- The TLS session checked the certificate of the server.
     -tls_verified bool = false
 
@@ -331,8 +340,13 @@ fn (&TxGuard) @deinit():
 --| What `cancel` needs to stop the statement that a connection runs: the id of the connection on the server and how
 --| to log in, since MySQL cancels with `KILL QUERY` on another connection. It holds the password of the connection.
 type CancelKey:
+    with Display
     -id  int
     -cfg Config
+
+--| `CancelKey(id)`, without the login that it holds.
+fn (&CancelKey) text() -> str:
+    return 'CancelKey(%{self.id})'
 
 --| The key that cancels the statements of this connection.
 fn (&Conn) cancel_key() -> CancelKey:
@@ -342,15 +356,21 @@ fn (&Conn) cancel_key() -> CancelKey:
 --| `KILL QUERY id`. The statement then fails with `error.Server` and the number 1317. A statement that already ended
 --| is not an error, and the cancel can come too late; the connection goes on.
 fn cancel(key CancelKey) -> Error!void:
-    cancel(key, none)!
+    cancel(key, time.seconds(10))!
 
---| `cancel` that waits at most `timeout` for the new connection and its login.
-fn cancel(key CancelKey, timeout ?time.Duration) -> Error!void:
+--| `cancel` that waits at most `timeout` in all, for the new connection, its login and the `KILL QUERY`. `cancel(key)`
+--| waits at most 10 seconds. The new login counts against `max_connections` of the server; behind a proxy that sends
+--| logins to several servers, it may reach another server, where the id names another connection.
+fn cancel(key CancelKey, timeout time.Duration) -> Error!void:
+    end := time.monotonic() + timeout
     var cfg Config = key.cfg
-    if timeout |t|:
-        cfg.connect_timeout = t
-        cfg.read_timeout = t
+    cfg.connect_timeout = timeout
     c := connect(cfg)!
+    left := end - time.monotonic()
+    if left <= time.millis(0):
+        c.close()
+        return error.TimedOut
+    c.w.sock.set_timeout(left)!
     _ = c.exec('KILL QUERY %{key.id}') !else |err|:
         -- 1094: the connection is gone, so it runs nothing.
         if err == error.Server and (c.last_error().?.number == 1094):
@@ -489,14 +509,21 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
                     why.* = tls_why
                     return error.TimedOut
                 plain.connect_timeout = left
-            return connect(plain, why) !else |err2|:
+            conn := connect(plain, why) !else |err2|:
                 why.message = '%{tls_why.message} Without TLS: %{why.message}'
                 return err2
+            -- `cancel` logs in with the whole `connect_timeout`, not what was left of it here.
+            if conn.w.cfg |c2|:
+                var whole Config = c2
+                whole.connect_timeout = cfg.connect_timeout
+                conn.w.cfg = whole
+            return conn
         why.* = c.last ?else ServerError{message: 'The connection failed: %{err}.'}
         return err
     c.deadline = none
     c.sock.set_timeout(cfg.read_timeout)!
     c.cfg = login
+    c.login_autocommit = c.status && StatusAutocommit != 0
     return Conn{w: ^(move c)}
 
 -fn (&&Wire) close():
@@ -748,9 +775,7 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
     if p.len() == 0:
         return self.bad('ping')
     if p[0] == 0xff:
-        self.last = parse_err(p)
-        self.busy = false
-        return error.Server
+        return self.server_error(p)
     if p[0] != 0x00:
         return self.bad('ping')
     self.read_ok(p)!
@@ -796,9 +821,7 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
     self.write_packet(msg)!
     p := self.read_packet()!
     if p.len() > 0 and p[0] == 0xff:
-        self.last = parse_err(p)
-        self.busy = false
-        return error.Server
+        return self.server_error(p)
     if p.len() < 12 or p[0] != 0x00:
         return self.bad('prepare')
     id := int(binary.read(r32, p, 1, .little))
@@ -865,9 +888,7 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
                 self.read_ok(p)!
                 res.count = self.affected
             case 0xff:
-                self.last = parse_err(p)
-                self.busy = false
-                return error.Server
+                return self.server_error(p)
             case 0xfb:
                 -- `LOAD DATA LOCAL INFILE` asks for a file of the client. This client sends none: the empty packet
                 -- ends the transfer, and the server answers with an error or an OK.
@@ -910,9 +931,7 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
                     self.status = int(binary.read(r16, p, 3, .little))
             break
         if p[0] == 0xff:
-            self.last = parse_err(p)
-            self.busy = false
-            return error.Server
+            return self.server_error(p)
         if keep:
             row := (if (binary_rows) binary_row(p, &cols) else text_row(p, n)) ?else return self.bad('row')
             rows.append(row)
@@ -930,6 +949,16 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
     self.status = 0
     if left(r) >= 2:
         self.status = int(r.read(r16, .little) !else return self.bad('OK'))
+
+-- An ERR packet of a statement. It carries no status, so the errors that roll back the whole transaction (a deadlock,
+-- a full lock table, an XA deadlock) end it here, as the server did.
+-fn (&&Wire) server_error(p [&const]byte) -> Error:
+    err := parse_err(p)
+    self.last = err
+    self.busy = false
+    if err.number == 1213 or err.number == 1206 or err.number == 1614:
+        self.status = self.status && ~StatusInTrans
+    return error.Server
 
 -fn (&&Wire) check_open() -> Error!void:
     if self.busy or self.tx.abandoned:
@@ -1553,6 +1582,7 @@ fn (&Conn) @deinit():
     st := self.home ?else return
     w := self.w
     clean := !w.broken and !w.busy and !w.tx.abandoned and w.tx.depth == 0 and w.status && StatusInTrans == 0 and
+        (w.status && StatusAutocommit != 0) == w.login_autocommit and
         w.start == w.end and !st.closed and !too_old(st, w)
     if clean and st.idle.len() < st.opts.size:
         w.last = none

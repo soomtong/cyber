@@ -189,8 +189,12 @@ Homebrew `soomtong/tap/cyber`). 기록은
   순서
   - PostgreSQL · MySQL 클라이언트: `docs/specs/2026-12-31-sql-clients-plan.md`. 결정은 9절 끝(PG 먼저, wire 프로토콜,
     두 모듈, TLS는 스파이크 뒤). 0 · 1 · 2단계 끝(`hash.pbkdf2`, `postgres` 모듈, 트랜잭션 · 풀 · 취소, `project_postgres.md`). 풀은 먼저 들어온 `redis` 꼴(`pool.get()`, `FutureResolver` 깨우기)로 맞췄다. 3단계 TLS도 끝(`tls` 모듈, `sslmode`, `project_tls.md`). 리뷰 세 번(Fable 둘, 자동 보안 리뷰 둘)으로 Zig TLS 클라이언트 · 인증서 파서를 `src/std/zig_tls/`에 복사해 panic 경로와 체인 검사(CA · pathLen · EKU · 임계 확장)를 고쳤다(`e8a3dcbe`, `4a5e1ca4`). 남은 후보: `http`의 HTTPS도 이 사본으로 옮기기, `redis`의 `rediss://`(다른 PC 담당).
-    다음은 MySQL(4단계, TLS 위 caching_sha2 전체 인증 포함). MySQL 단계에서 `brew services restart mysql@9.7`은 허락받음. Redis
-    클라이언트는 다른 기기에서 진행 중이다(2026-12-31). 풀 · URL 꼴은 먼저 합쳐진 쪽을 따른다.
+    4 · 5단계 MySQL도 끝(`mysql` 모듈, `project_mysql.md`): protocol 41, prepared statement의 바이너리 행을 MySQL 텍스트로,
+    caching_sha2(전체 인증은 소켓이나 확인한 TLS에서만, `allow-unverified-password`), `ssl-mode`, `transaction` · 풀 ·
+    `KILL QUERY`. MySQL이 TLS에서 클라이언트 인증서를 요청해 `zig_tls`에 CertificateRequest 받기를 더했다. push 뒤 자동
+    보안 리뷰가 짚은 TLS 핸드셰이크 재시도 상한(64), PG `cancel`의 TLS, ParameterStatus 경계도 고쳤다. 남은 후보: 6단계
+    예제(JSON API 서버), 세 모듈(redis · postgres · mysql)의 같은 풀 코드를 공통 모듈로, MySQL RSA 경로 · 메모리 상한 옵션.
+    로컬 확인용 scratch mysqld(127.0.0.1:53306)는 세션 끝에 지웠다. Homebrew mysql@9.7은 root 비밀번호를 몰라 쓰지 않았다.
 - [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보"의 남은 것: 바이트 크기 포매터, `main` 오류의 trace 위치, wasi의
   `os`(지원 대상에서 빼고 컴파일 오류로 막는 안을 제안함), `Result.is_ok()` · `is_error()`
 - [ ] JIT를 시작할지(관문): `docs/specs/2026-12-24-jit-plan.md`. JIT 앞의 VM 최적화(1 ~ 3단계)는 2026-12-25에 마쳤다.

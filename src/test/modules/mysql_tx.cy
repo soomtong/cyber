@@ -270,4 +270,41 @@ session({
     Step{sql: 'INSERT 1', reply: ok(1, 1, InTx)},
 }, cancelled)!
 
+-- A deadlock (1213) rolls back the whole transaction; its ERR has no status, so the client ends the transaction
+-- itself: a function that handled the error gets `error.Server`, and no `COMMIT` goes out.
+fn deadlock_client(port int) -> !void:
+    db := mysql.connect(cfg(port))!
+    t.eq(error.Server, db.transaction(fn(tx &&mysql.Conn) -> !int:
+        _ = tx.exec('UPDATE a')!
+        _ = tx.exec('UPDATE b') !else 0
+        return 7).unwrap_error())
+    t.eq(true, db.last_error().?.message.starts_with('The transaction ended before its `COMMIT`'))
+    t.eq(false, db.in_transaction())
+    t.eq(0, db.exec('SELECT 1')!)
+
+session({
+    Step{sql: 'START TRANSACTION', reply: ok(0, 0, InTx)},
+    Step{sql: 'UPDATE a', reply: ok(1, 0, InTx)},
+    Step{sql: 'UPDATE b', reply: err(1213, 'Deadlock found when trying to get lock')},
+    Step{sql: 'SELECT 1', reply: ok(0, 0, Idle)},
+}, deadlock_client)!
+
+-- A connection that comes back with autocommit turned off is closed: the next borrower's writes would wait for a
+-- `COMMIT` that never comes.
+fn autocommit_off(p mysql.Pool) -> !void:
+    db := p.get()!
+    _ = db.exec('SET autocommit=0')!
+
+fn autocommit_client(port int) -> !void:
+    p := mysql.pool(cfg(port), {size: 1})!
+    autocommit_off(p)!
+    t.eq(0, p.stats().open)
+
+session({Step{sql: 'SET autocommit=0', reply: ok(0, 0, 0)}}, autocommit_client)!
+
+-- A key and a config print without the password.
+key_cfg := mysql.parse_url('mysql://ann:secret@h/db')!
+t.eq(false, '%{key_cfg}'.index('secret') != none)
+t.eq(true, '%{key_cfg}'.index('password: ***') != none)
+
 --cytest: pass

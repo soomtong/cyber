@@ -82,6 +82,14 @@
   savepoint, 취소 두 번과 1094, 풀 공유 · 트랜잭션 중 반납 · 깨진 연결 · `Exhausted` · fiber 밖, 취소된 fiber의
   트랜잭션). 실제 서버에서 커밋 · 롤백 · savepoint · DDL, `SLEEP(5)`를 300 ms에 취소, 크기 2 풀을 fiber 4개가 나눠 씀.
 
+- Fable 리뷰(5단계): 풀은 autocommit이 로그인 때와 다른 연결도 닫는다(`SET autocommit=0` 뒤 IN_TRANS가 아직 꺼져 있어
+  깨끗해 보였고, 다음 사람의 쓰기가 반납 때 롤백됐다). ERR 패킷에는 상태가 없으므로 1213 · 1206 · 1614(트랜잭션 전체
+  롤백)면 클라이언트가 IN_TRANS를 끈다. 그래서 `f`가 deadlock을 삼켜도 `COMMIT` 대신 `error.Server`다. `prefer`가 평문으로
+  다시 붙은 연결의 `CancelKey`는 줄어든 남은 시간이 아니라 원래 `connect_timeout`을 쓴다. `cancel(key)`는 10초,
+  `cancel(key, t)`는 연결 · 로그인 · `KILL QUERY`를 합쳐 `t`다. `CancelKey`는 `CancelKey(id)`로, `Config`는 비밀번호를
+  `***`로 출력한다(기본 포매터가 private 필드도 찍었다). `COM_RESET_CONNECTION`은 하지 않는다(반납 소멸자에서 소켓에 쓰지
+  않는 `postgres`와 같은 선택). 문서에 남는 세션 상태를 적었다.
+
 ## 다음
 
 - 큰 결과의 스트리밍, 문장 캐시, `caching_sha2`의 RSA 경로, MariaDB의 `client_ed25519`.

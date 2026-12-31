@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="../index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1149-cbe7123</span>
+    <span class="version">v0.5.18-dev 1151-a4b70f0</span>
     <nav aria-label="Site">
         <a href="../docs.html">Manual</a>
         <a href="../std/index.html" class="current">Modules</a>
@@ -767,10 +767,10 @@ test.eq('demo', cfg.title)
 test.eq(8080, cfg.server.port)
 </code></pre>
 <h2 id="api"><a class="anchor" href="#api" aria-hidden="true" tabindex="-1">#</a>API</h2>
-<table><thead><tr><th>Name</th><th>What it does</th></tr></thead><tbody><tr><td><code>decode(T, text)</code>, <code>decode(T, text, &amp;&amp;diag)</code></td><td>Reads a document into a type. <code>diag</code> tells where and why.</td></tr><tr><td><code>parse(text)</code></td><td>Gives a <code>toml.Table</code> for a document of unknown shape.</td></tr><tr><td><code>to(T, value)</code>, <code>from(x)</code></td><td>Converts between a <code>toml.Value</code> and a Cyber value.</td></tr><tr><td><code>encode(x)</code>, <code>stringify(table)</code></td><td>Writes a struct, a <code>Map</code> or a <code>Table</code> as a document.</td></tr><tr><td><code>table.get(key)</code>, <code>set</code>, <code>remove</code>, <code>keys</code></td><td>The entries of a <code>Table</code>, in the order of the document.</td></tr><tr><td><code>v.get(key)</code>, <code>v.at(i)</code>, <code>v['key']</code>, <code>v[0]</code></td><td>Members of a <code>Value</code>. The <code>[]</code> forms panic when there is none.</td></tr><tr><td><code>LocalDateTime</code>, <code>LocalTime</code>, <code>OffsetDateTime</code></td><td>The date and time types that <code>time</code> does not have.</td></tr></tbody></table><p><code>cyber doc --api toml</code> prints every signature.</p>
+<table><thead><tr><th>Name</th><th>What it does</th></tr></thead><tbody><tr><td><code>decode(T, text)</code>, <code>decode(T, text, &amp;&amp;diag)</code></td><td>Reads a document into a type. <code>diag</code> tells where and why.</td></tr><tr><td><code>decode(T, text, {ignore_unknown: false})</code></td><td>Refuses a key that no field takes: <code>error.UnknownField</code>.</td></tr><tr><td><code>parse(text)</code></td><td>Gives a <code>toml.Table</code> for a document of unknown shape.</td></tr><tr><td><code>to(T, value)</code>, <code>from(x)</code></td><td>Converts between a <code>toml.Value</code> and a Cyber value.</td></tr><tr><td><code>encode(x)</code>, <code>stringify(table)</code></td><td>Writes a struct, a <code>Map</code> or a <code>Table</code> as a document.</td></tr><tr><td><code>table.get(key)</code>, <code>set</code>, <code>remove</code>, <code>keys</code></td><td>The entries of a <code>Table</code>, in the order of the document.</td></tr><tr><td><code>v.get(key)</code>, <code>v.at(i)</code>, <code>v['key']</code>, <code>v[0]</code></td><td>Members of a <code>Value</code>. The <code>[]</code> forms panic when there is none.</td></tr><tr><td><code>LocalDateTime</code>, <code>LocalTime</code>, <code>OffsetDateTime</code></td><td>The date and time types that <code>time</code> does not have.</td></tr></tbody></table><p><code>cyber doc --api toml</code> prints every signature.</p>
 <h2 id="gotchas"><a class="anchor" href="#gotchas" aria-hidden="true" tabindex="-1">#</a>Gotchas</h2>
-<p>A misspelled key is not an error. The field takes its default, or <code>none</code>, and the key is listed in
-<code>diag.unknown</code>. Check it if a wrong setting must be refused. Keys are not listed for a <code>Map</code> or a <code>Table</code>, which
+<p>A misspelled key is not an error by default. The field takes its default, or <code>none</code>, and the key is listed in
+<code>diag.unknown</code>. Check it, or pass <code>{ignore_unknown: false}</code>, if a wrong setting must be refused. Keys are not listed for a <code>Map</code> or a <code>Table</code>, which
 take all of them.</p>
 <pre><code class="language-cy">use test
 use toml

@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1149-cbe7123</span>
+    <span class="version">v0.5.18-dev 1151-a4b70f0</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -9447,7 +9447,7 @@ print(toml.encode(&amp;cfg)!)
 --&gt; port = 8080
 </code></pre>
 <ul>
-<li>A field reads what <code>json.decode</code> reads. A key that is missing takes the field's default value, or <code>none</code> for an optional. A key that no field takes is left out and listed in <code>diag.unknown</code>, so that a script can refuse a misspelled setting: <code>if diag.unknown.len() &gt; 0</code>.</li>
+<li>A field reads what <code>json.decode</code> reads. A key that is missing takes the field's default value, or <code>none</code> for an optional. A key that no field takes is left out and listed in <code>diag.unknown</code>, so that a script can refuse a misspelled setting: <code>if diag.unknown.len() &gt; 0</code>. <code>toml.decode(T, src, {ignore_unknown: false}, &amp;&amp;diag)</code> does that itself: once everything else converted, it is <code>error.UnknownField</code> with the first of <code>diag.unknown</code> in <code>diag.path</code>. <code>diag.unknown</code> lists the keys of a table before those of the tables inside it, and is filled for the tables seen so far also when a field fails, so a misspelled required key shows next to its <code>error.MissingField</code>. TOML needs no <code>strict</code> as <code>json</code> has: a string is never a number, a float never an integer, and a key that comes twice is a syntax error. An integer still converts to a float, rounded when it has more digits than the float holds (<code>9007199254740993</code> reads as <code>9007199254740992.0</code>).</li>
 <li>An offset date and time (<code>2026-12-08T09:30:00+09:00</code>) reads into a <code>time.DateTime</code> or a <code>toml.OffsetDateTime</code>, and a local date (<code>2026-12-08</code>) into a <code>time.Date</code>. A local date and time reads into a <code>toml.LocalDateTime</code> and a time of day into a <code>toml.LocalTime</code>, which <code>time</code> does not have.</li>
 <li><code>time.DateTime</code> leaves out the first and the last day of TOML's range (<code>0001-01-01T00:00:00Z</code>). Such a value is <code>error.Overflow</code> there, and <code>toml.OffsetDateTime</code> holds it.</li>
 <li><code>toml.Value</code> has a case for each TOML type (<code>str</code>, <code>int</code>, <code>float</code>, <code>bool</code>, <code>datetime</code>, <code>local_datetime</code>, <code>local_date</code>, <code>local_time</code>, <code>array</code>, <code>table</code>). <code>v['key']</code> and <code>v[0]</code> panic when there is no such key or element; <code>v.get('key')</code> and <code>v.at(0)</code> give <code>none</code>.</li>
@@ -9455,7 +9455,7 @@ print(toml.encode(&amp;cfg)!)
 <li><code>encode</code> writes the plain keys of a table first, then its tables as <code>[a.b]</code> sections and its arrays of tables as <code>[[a.c]]</code> sections. Comments and the layout of a document that was read are not kept, so a script that changes a file and writes it back drops its comments.</li>
 <li><code>toml.stringify(table)</code> writes a <code>Table</code>. It is <code>error.Type</code> for what a document cannot hold, such as a key twice in a table made by hand.</li>
 <li>A byte order mark at the start of a document is left out. The year 0000 and a leap second (<code>23:59:60</code>) are syntax errors: <code>time</code> does not hold them.</li>
-<li>The errors are <code>toml.ParseError</code> (<code>Syntax</code>, <code>Unicode</code>), <code>toml.ConvertError</code> (<code>Type</code>, <code>MissingField</code>, <code>Overflow</code>), <code>toml.Error</code> (both, of <code>decode</code>) and <code>toml.EncodeError</code> (<code>Type</code>).</li>
+<li>The errors are <code>toml.ParseError</code> (<code>Syntax</code>, <code>Unicode</code>), <code>toml.ConvertError</code> (<code>Type</code>, <code>MissingField</code>, <code>Overflow</code>, <code>UnknownField</code>), <code>toml.Error</code> (both, of <code>decode</code>) and <code>toml.EncodeError</code> (<code>Type</code>).</li>
 <li>For a key or a table defined twice, <code>diag.msg</code> tells where it was defined first, such as '<code>server</code> is already a table defined at line 3.', and <code>diag.line</code> and <code>diag.col</code> are the place of the second definition. Each call clears the <code>Diag</code> it is given.</li>
 <li><code>use toml</code> loads <code>time</code> too: it adds about 3 ms to the start of a script.</li>
 </ul>

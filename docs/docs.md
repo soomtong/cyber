@@ -8974,6 +8974,7 @@ fn (&Box[]) dup() -> T:
   * [CBOR.](#cbor)
   * [CoAP.](#coap)
   * [Redis.](#redis)
+  * [PostgreSQL.](#postgresql)
   * [Number arrays.](#number-arrays)
   * [Compression.](#compression)
   * [Regular expressions.](#regular-expressions)
@@ -10846,6 +10847,42 @@ fn main() -> !void:
 - A connection goes back only when nothing that a command started is left on the server: one after `SELECT`, `AUTH`, `CLIENT SETNAME` (also inside a `transaction`), an open `MULTI` or `WATCH`, or a subscription is closed instead, as is one that broke or was closed, and one whose reply was not read because its fiber was cancelled. So the next request never gets the database or the user of another one, or the reply of another command.
 - An idle connection older than `idle_timeout` (5 minutes) is closed instead of lent. `pool.stats()` tells how many are open and idle, for a health check. `pool.close()` closes them.
 - `http_server.serve` runs its handlers as fibers on one thread, so they share one pool. A pool that goes to another thread, as with `serve_parallel` or `spawn`, is a new and empty pool there: each request thread of `serve_parallel` connects for itself. A `Client` cannot be sent at all.
+### PostgreSQL.
+The `postgres` module is a PostgreSQL client that speaks the wire protocol itself, without libpq (Go's `pgx`, Python's `asyncpg`, Zig's `pg.zig`). `connect` takes a URL as libpq does, or a `pg.Config`:
+```cy
+use pg 'postgres'
+
+db := pg.connect('postgres://app:secret@localhost/shop')!
+db.exec('INSERT INTO users(name, age) VALUES ($1, $2)', {.str('ann'), .int(31)})!
+
+type User:
+    id   int
+    name str
+    age  ?int
+
+for db.query(User, 'SELECT id, name, age FROM users WHERE age > $1', {.int(20)})! |u|:
+    print('%{u.id} %{u.name}')
+n := db.query_one(int, 'SELECT count(*) FROM users')!
+```
+The arguments are `pg.Param` values (`.null`, `.bool`, `.int`, `.float`, `.str`, `.bytes`) for `$1`, `$2`, ... They go to the server apart from the statement (the extended protocol), so a value never changes the SQL. A `.str` goes as text that the server converts to the type of its column, so a date, a `numeric` or a `uuid` can be given as text.
+
+`query(T, sql, args)` reads every row into a `T`:
+- a struct: each field takes the column of its name. A missing column is `error.Type`, and other columns are left out.
+- a type of one column: `int`, `float`, `bool`, `str` or `[]byte` (`bytea`), or an option of one.
+- `pg.Row`, with the names of the columns and the text of each value, `row.get('name')`.
+
+SQL NULL goes into an option as `none`, and into another type it is `error.Type`. A column of another type, such as a `timestamptz` or a `numeric`, can be read as `str`. `query_one` gives the first row, and `error.NoRows` when there is none. `exec(sql)` without arguments may hold several statements, and gives the number of rows that the last one changed.
+
+A statement that the server refuses is `error.Server`. `db.last_error()` then gives a `pg.ServerError` with the SQLSTATE `code` (`23505` for a duplicate key), the `message`, and the `detail`, `hint` and `position` when the server sent them. The connection stays usable. `error.Type` fills `last_error()` too, with an empty `code`. A connection that broke is `error.Protocol` or an `os.Error`, and every later call on it is `error.Closed`.
+
+A login that fails is `error.Auth` (or `error.Server` for a database that does not exist). Since there is no connection to ask, `connect(url, &&why)` fills a `pg.ServerError`:
+```cy
+var why pg.ServerError = {}
+db := pg.connect(url, &&why) !else |err|:
+    print('%{err}: %{why.message}')
+    return err
+```
+It logs in with SCRAM-SHA-256, MD5 or a clear password, as the server asks. A host that starts with `/` is the directory of a Unix socket (`postgres:///shop?host=/tmp`). There is no TLS yet: `sslmode=require` and stronger are `error.InvalidUrl`. Connect over a Unix socket or a network that you trust. One connection runs one statement at a time; a fiber that waits for the server lets the other fibers of its thread run.
 
 ### Number arrays.
 The `numeric` module has arrays of numbers in one or two dimensions, for statistics and other work on many numbers (Python's `numpy`, Rust's `ndarray`). Where `math` works on one number, `numeric` works on many at once. An operation on a whole array runs in native code, many times faster than a loop over a `[]float`:

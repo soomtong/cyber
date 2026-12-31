@@ -1,0 +1,796 @@
+use binary
+use encoding
+use hash
+use meta
+use net
+use os
+use random
+use time
+use url
+
+--| A PostgreSQL client over the wire protocol (version 3.0), without libpq. `connect` opens one connection; `exec`
+--| runs a statement, and `query` reads rows into a struct, a scalar or a `Row`.
+--|
+--| ```cy
+--| use pg 'postgres'
+--|
+--| db := pg.connect('postgres://app@localhost/shop')!
+--| db.exec('INSERT INTO users(name, age) VALUES ($1, $2)', {.str('ann'), .int(31)})!
+--|
+--| type User:
+--|     id   int
+--|     name str
+--|     age  ?int
+--|
+--| for db.query(User, 'SELECT id, name, age FROM users WHERE age > $1', {.int(20)})! |u|:
+--|     print('%{u.id} %{u.name}')
+--| ```
+--|
+--| Arguments go to the server apart from the statement, so a value never changes the SQL. The placeholders are those
+--| of PostgreSQL: `$1`, `$2`, ... A failed statement is `error.Server`, and `last_error()` tells why. There is no TLS
+--| yet: use it over a Unix socket or a network that you trust.
+
+--| The port of `postgres` URLs without one.
+const Port = 5432
+
+--| The errors of a connection besides those of `os.Error` (`ConnectionRefused`, `TimedOut`, ...).
+type PgError error:
+    --| The URL is not `postgres://...` or `postgresql://...`, or one of its parameters is not known.
+    case InvalidUrl
+    --| The server refused the login, or asked for a way to log in that this client does not have.
+    case Auth
+    --| The server reported an error for the statement. `last_error()` tells which.
+    case Server
+    --| The server sent a message that does not fit the protocol, or closed the connection.
+    case Protocol
+    --| `query_one` or `query_value` found no row.
+    case NoRows
+    --| A column does not convert to the type that was asked for, or a column of a struct field is missing.
+    case Type
+    --| The connection was closed, or broke in an earlier call.
+    case Closed
+
+type Error = os.Error || PgError
+
+--| What the server or the client said about the last error of a connection. `code` is the SQLSTATE of the server,
+--| such as `23505` for a duplicate key, and `''` for an error of the client, such as a column of the wrong type.
+type ServerError:
+    with Display
+    severity str = ''
+    code     str = ''
+    message  str = ''
+    detail   ?str = none
+    hint     ?str = none
+    --| Where in the statement the error is, counting characters from 1.
+    position ?int = none
+
+--| `severity code: message`, such as `ERROR 23505: duplicate key value violates unique constraint "users_pkey"`.
+fn (&ServerError) text() -> str:
+    var s str = ''
+    if self.severity != '':
+        s += self.severity + ' '
+    if self.code != '':
+        s += self.code + ': '
+    return s + self.message
+
+--| How to connect. `parse_url` makes one from a URL.
+type Config:
+    --| A name or an address. A path that starts with `/` is the directory of a Unix socket, as with libpq.
+    host     str = 'localhost'
+    port     int = Port
+    user     str = ''
+    password ?str = none
+    database ?str = none
+    --| The name that `pg_stat_activity` shows for the connection.
+    application_name ?str = none
+    --| The longest time to wait for the connection and the login. `none` waits as long as the OS does.
+    connect_timeout ?time.Duration = none
+
+--| An argument of a statement. A `str` goes as text, which the server converts to the type of the column, such as a
+--| date or a `numeric`.
+type Param enum:
+    case null
+    case bool  bool
+    case int   int
+    case float float
+    case str   str
+    case bytes []byte
+
+--| One row of a `query(Row, ...)`, with the names of the columns. A value is `none` for SQL NULL and otherwise the text
+--| that PostgreSQL gives for it.
+type Row:
+    columns []str
+    values  []?str
+
+--| Returns the text of the column `name`, or `none` for NULL. Panics when there is no such column.
+fn (&Row) get(name str) -> ?str:
+    for 0..self.columns.len() |i|:
+        if self.columns[i] == name:
+            return self.values[i]
+    panic('The row has no column `%{name}`.')
+
+--| A connection. It is closed by `close` or when it goes out of scope. One connection runs one statement at a time.
+type Conn:
+    with NoCopy
+    -sock    net.Conn
+    -buf     []byte
+    -start   int = 0
+    -end     int = 0
+    -params  Map[str, str]
+    -pid     int = 0
+    -secret  int = 0
+    -status  byte = 'I'
+    -broken  bool = false
+    -last    ?ServerError = none
+
+--| Reads a URL such as `postgres://user:password@host:5432/database?application_name=x` into a `Config`. The user,
+--| the password and the database may be percent-encoded. `host=/tmp` in the query is the directory of a Unix socket.
+--| `sslmode=disable` and `sslmode=prefer` are accepted; other modes are `error.InvalidUrl`, since there is no TLS yet.
+fn parse_url(text str) -> Error!Config:
+    u := url.parse(text) !else return error.InvalidUrl
+    if u.scheme != 'postgres' and u.scheme != 'postgresql':
+        return error.InvalidUrl
+    var cfg Config = {}
+    if u.host |h|:
+        if h != '':
+            cfg.host = h
+    if u.port |p|:
+        cfg.port = p
+    if u.user |name|:
+        cfg.user = url.decode_component(name) !else return error.InvalidUrl
+    if u.password |pw|:
+        cfg.password = url.decode_component(pw) !else return error.InvalidUrl
+    if u.path.len() > 1:
+        cfg.database = url.decode_component(u.path[1..]) !else return error.InvalidUrl
+    if u.query != none:
+        q := u.params() !else return error.InvalidUrl
+        for q.params |e|:
+            switch e.name:
+                case 'host':
+                    cfg.host = e.value
+                case 'port':
+                    cfg.port = int.parse(e.value) !else return error.InvalidUrl
+                case 'user':
+                    cfg.user = e.value
+                case 'password':
+                    cfg.password = e.value
+                case 'dbname':
+                    cfg.database = e.value
+                case 'application_name':
+                    cfg.application_name = e.value
+                case 'connect_timeout':
+                    secs := int.parse(e.value) !else return error.InvalidUrl
+                    if secs > 0:
+                        cfg.connect_timeout = time.seconds(secs)
+                case 'sslmode':
+                    if e.value != 'disable' and e.value != 'prefer' and e.value != 'allow':
+                        return error.InvalidUrl
+                else:
+                    return error.InvalidUrl
+    if cfg.user == '':
+        cfg.user = os.get_env('PGUSER') ?else os.get_env('USER') ?else ''
+    return cfg
+
+--| Connects to the URL of `parse_url` and logs in.
+fn connect(text str) -> Error!Conn:
+    var why ServerError = {}
+    return connect(parse_url(text)!, &&why)
+
+--| Connects to the URL of `parse_url`. When the login fails, `why` tells why, as `last_error()` does for a statement.
+fn connect(text str, why &&ServerError) -> Error!Conn:
+    return connect(parse_url(text)!, why)
+
+--| Connects with `cfg` and logs in. It logs in with the password in clear text, MD5 or SCRAM-SHA-256, as the server
+--| asks.
+fn connect(cfg Config) -> Error!Conn:
+    var why ServerError = {}
+    return connect(cfg, &&why)
+
+--| Connects with `cfg`. When the login fails, `why` tells why: the error of the server, such as `28P01` for a wrong
+--| password or `3D000` for a database that does not exist, or a message of the client.
+fn connect(cfg Config, why &&ServerError) -> Error!Conn:
+    sock := if (cfg.host.starts_with('/')) net.connect_unix('%{cfg.host}/.s.PGSQL.%{cfg.port}', {timeout: cfg.connect_timeout})!
+        else net.connect(cfg.host, cfg.port, {timeout: cfg.connect_timeout})!
+    sock.set_timeout(cfg.connect_timeout)!
+    c := Conn{sock: move sock, buf: []byte(16 * 1024, 0), params: {}}
+    c.startup(&cfg) !else |err|:
+        why.* = c.last ?else ServerError{message: 'The connection failed: %{err}.'}
+        return err
+    c.sock.set_timeout(none)!
+    return move c
+
+--| Closes the connection, telling the server first.
+fn (&&Conn) close():
+    if !self.broken:
+        _ = self.sock.write([]byte{'X', 0, 0, 0, 4})
+    self.broken = true
+    self.sock.close()
+
+--| The error of the last call that failed with `error.Server`, `error.Auth` or `error.Type`.
+fn (&Conn) last_error() -> ?ServerError:
+    return self.last
+
+--| A parameter that the server reported, such as `server_version`, `TimeZone` or `client_encoding`.
+fn (&Conn) parameter(name str) -> ?str:
+    return self.params.get(name)
+
+--| Whether a transaction is open: `'I'` for none, `'T'` in one and `'E'` in one that failed.
+fn (&Conn) transaction_status() -> byte:
+    return self.status
+
+--| Runs `sql` and returns the number of rows it changed, as the command tag of the server says (0 for a statement
+--| without a count). Without arguments, `sql` may hold several statements separated by `;`.
+fn (&&Conn) exec(sql str) -> Error!int:
+    self.check_open()!
+    self.last = none
+    msg := []byte{'Q', 0, 0, 0, 0}
+    msg += sql.to_bytes()
+    msg.append(0)
+    set_len(&&msg)
+    self.send(msg)!
+    var count int = 0
+    var failed bool = false
+    while:
+        m := self.read_message()!
+        kind := m.kind
+        body := m.body
+        switch kind:
+            case 'C':
+                count = tag_count(cstr(body, 0))
+            case 'E':
+                self.last = parse_error(body)
+                failed = true
+            case 'Z':
+                self.status = body[0]
+                break
+            case 'T', 'D', 'I', 'N', 'S', 'A':
+                pass
+            else:
+                return self.protocol_error(kind)
+    if failed:
+        return error.Server
+    return count
+
+--| Runs `sql` with `args` for `$1`, `$2`, ... and returns the number of rows it changed.
+fn (&&Conn) exec(sql str, args [&const]Param) -> Error!int:
+    res := self.run(sql, args)!
+    return res.count
+
+--| Runs `sql` with `args` and reads the rows into values of `T`: a struct whose fields have the names of the columns,
+--| a type of one column (`int`, `float`, `bool`, `str`, `[]byte` or an option of one), or `Row`. A field or a value of
+--| an option type takes SQL NULL as `none`.
+fn (&&Conn) query(%T type, sql str, args [&const]Param) -> Error![]T:
+    res := self.run(sql, args)!
+    var out []T = {}
+    #if T == Row:
+        for res.rows |vals|:
+            out.append(Row{columns: res.names, values: vals})
+    #else T == str or T == []byte:
+        self.decode_column(T, &res, &&out)!
+    #else:
+        #switch type.info(T):
+            #case .struct:
+                cols := self.field_columns(T, &res)!
+                for res.rows |vals|:
+                    out.append(self.decode_struct(T, &res, &cols, &vals)!)
+            #else:
+                self.decode_column(T, &res, &&out)!
+    return out
+
+-fn (&&Conn) decode_column(%T type, res &Result, out &&[]T) -> Error!void:
+    if res.names.len() != 1:
+        return self.type_error('Expected 1 column for `%{type.name(T)}`, found %{res.names.len()}.')
+    for res.rows |vals|:
+        out.append(self.decode(T, res, 0, vals[0])!)
+
+--| Runs `sql` without arguments and reads the rows into values of `T`.
+fn (&&Conn) query(%T type, sql str) -> Error![]T:
+    return self.query(T, sql, {})
+
+--| Like `query`, for the first row. It is `error.NoRows` when there is none.
+fn (&&Conn) query_one(%T type, sql str, args [&const]Param) -> Error!T:
+    rows := self.query(T, sql, args)!
+    if rows.len() == 0:
+        return error.NoRows
+    return rows[0]
+
+--| Like `query`, for the first row of a statement without arguments.
+fn (&&Conn) query_one(%T type, sql str) -> Error!T:
+    return self.query_one(T, sql, {})
+
+-- What a statement of the extended protocol gave back.
+-type Result:
+    names []str
+    oids  []int
+    rows  [][]?str
+    count int = 0
+
+-fn (&&Conn) run(sql str, args [&const]Param) -> Error!Result:
+    self.check_open()!
+    self.last = none
+    var out []byte = {}
+    -- Parse: an unnamed statement, the types of the parameters left to the server.
+    p_at := begin_msg(&&out, 'P')
+    out.append(0)
+    out += sql.to_bytes()
+    out.append(0)
+    binary.append(&&out, i16(0), .big)
+    end_msg(&&out, p_at)
+    -- Bind: all parameters and results as text.
+    b_at := begin_msg(&&out, 'B')
+    out.append(0)
+    out.append(0)
+    binary.append(&&out, i16(0), .big)
+    if args.len() > 0x7fff:
+        panic('A statement takes at most 32767 arguments, found %{args.len()}.')
+    binary.append(&&out, i16(args.len()), .big)
+    for args |a|:
+        if param_text(a) |text|:
+            binary.append(&&out, i32(text.len()), .big)
+            out += text
+        else:
+            binary.append(&&out, i32(-1), .big)
+    binary.append(&&out, i16(0), .big)
+    end_msg(&&out, b_at)
+    -- Describe the portal, execute it to the end, and sync.
+    d_at := begin_msg(&&out, 'D')
+    out.append('P')
+    out.append(0)
+    end_msg(&&out, d_at)
+    e_at := begin_msg(&&out, 'E')
+    out.append(0)
+    binary.append(&&out, i32(0), .big)
+    end_msg(&&out, e_at)
+    out += []byte{'S', 0, 0, 0, 4}
+    self.send(out)!
+
+    var res Result = {names: {}, oids: {}, rows: {}}
+    var failed bool = false
+    while:
+        m := self.read_message()!
+        kind := m.kind
+        body := m.body
+        switch kind:
+            case 'T':
+                r := binary.Reader(body)
+                n := int(r.read(i16, .big) !else return self.protocol_error(kind))
+                for 0..n:
+                    name := r.take_until(0) !else return self.protocol_error(kind)
+                    r.skip(6) !else return self.protocol_error(kind)
+                    oid := r.read(i32, .big) !else return self.protocol_error(kind)
+                    r.skip(8) !else return self.protocol_error(kind)
+                    res.names.append(str(name))
+                    res.oids.append(int(oid))
+            case 'D':
+                r := binary.Reader(body)
+                n := int(r.read(i16, .big) !else return self.protocol_error(kind))
+                var vals []?str = {}
+                for 0..n:
+                    len := int(r.read(i32, .big) !else return self.protocol_error(kind))
+                    if len < 0:
+                        vals.append(none)
+                    else:
+                        vals.append(str(r.take(len) !else return self.protocol_error(kind)))
+                res.rows.append(vals)
+            case 'C':
+                res.count = tag_count(cstr(body, 0))
+            case 'E':
+                self.last = parse_error(body)
+                failed = true
+            case 'Z':
+                self.status = body[0]
+                break
+            case '1', '2', 'n', 'I', 's', 'N', 'S', 'A':
+                pass
+            else:
+                return self.protocol_error(kind)
+    if failed:
+        return error.Server
+    return res
+
+-- The startup message and the login.
+-fn (&&Conn) startup(cfg &Config) -> Error!void:
+    var out []byte = {0, 0, 0, 0}
+    binary.append(&&out, i32(196608), .big)
+    add_cstr(&&out, 'user')
+    add_cstr(&&out, cfg.user)
+    if cfg.database |db|:
+        add_cstr(&&out, 'database')
+        add_cstr(&&out, db)
+    if cfg.application_name |name|:
+        add_cstr(&&out, 'application_name')
+        add_cstr(&&out, name)
+    add_cstr(&&out, 'client_encoding')
+    add_cstr(&&out, 'UTF8')
+    out.append(0)
+    binary.write(out.span(), 0, i32(out.len()), .big)
+    self.send(out)!
+
+    var scram ?Scram = none
+    while:
+        m := self.read_message()!
+        kind := m.kind
+        body := m.body
+        switch kind:
+            case 'R':
+                code := int(binary.read(i32, body, 0, .big))
+                switch code:
+                    case 0:
+                        pass
+                    case 3:
+                        pw := cfg.password ?else return self.auth_error('The server asks for a password, and none was given.')
+                        self.send_password(pw.to_bytes())!
+                    case 5:
+                        pw := cfg.password ?else return self.auth_error('The server asks for a password, and none was given.')
+                        inner := hash.digest(.md5, pw + cfg.user).hex()
+                        var salted []byte = inner.to_bytes()
+                        salted += body[4..8]
+                        self.send_password(('md5' + hash.digest(.md5, salted).hex()).to_bytes())!
+                    case 10:
+                        pw := cfg.password ?else return self.auth_error('The server asks for a password, and none was given.')
+                        if !has_mechanism(body[4..], 'SCRAM-SHA-256'):
+                            return self.auth_error('The server offers no SASL mechanism that this client has.')
+                        s := Scram{password: pw, nonce: encoding.base64_encode(random.secure_bytes(18))}
+                        first := s.client_first()
+                        var msg []byte = {}
+                        at_msg := begin_msg(&&msg, 'p')
+                        add_cstr(&&msg, 'SCRAM-SHA-256')
+                        binary.append(&&msg, i32(first.len()), .big)
+                        msg += first.to_bytes()
+                        end_msg(&&msg, at_msg)
+                        self.send(msg)!
+                        scram = s
+                    case 11:
+                        s := scram ?else return self.protocol_error(kind)
+                        final := s.client_final(str(body[4..])) ?else:
+                            return self.auth_error('The server sent a SCRAM message that does not fit the exchange.')
+                        var msg []byte = {}
+                        at_msg := begin_msg(&&msg, 'p')
+                        msg += final.to_bytes()
+                        end_msg(&&msg, at_msg)
+                        self.send(msg)!
+                        scram = s
+                    case 12:
+                        s := scram ?else return self.protocol_error(kind)
+                        if !s.verify_server(str(body[4..])):
+                            return self.auth_error('The server did not prove that it knows the password.')
+                    else:
+                        return self.auth_error('The server asks for a way to log in that this client does not have (%{code}).')
+            case 'S':
+                name := cstr(body, 0)
+                self.params[name] = cstr(body, name.len() + 1)
+            case 'K':
+                self.pid = int(binary.read(i32, body, 0, .big))
+                self.secret = int(binary.read(i32, body, 4, .big))
+            case 'E':
+                err := parse_error(body)
+                self.last = err
+                self.broken = true
+                if err.code.starts_with('28'):
+                    return error.Auth
+                return error.Server
+            case 'N':
+                pass
+            case 'Z':
+                self.status = body[0]
+                return
+            else:
+                return self.protocol_error(kind)
+
+-fn (&&Conn) send_password(pw [&const]byte) -> Error!void:
+    var msg []byte = {}
+    at_msg := begin_msg(&&msg, 'p')
+    msg += pw
+    msg.append(0)
+    end_msg(&&msg, at_msg)
+    self.send(msg)!
+
+-fn (&Conn) check_open() -> Error!void:
+    if self.broken:
+        return error.Closed
+
+-fn (&&Conn) send(data [&const]byte) -> Error!void:
+    self.sock.write(data) !else |err|:
+        self.broken = true
+        return err
+
+-- A message of the server.
+-type Msg:
+    kind byte
+    body []byte
+
+-- Reads one message: its kind and its body.
+-fn (&&Conn) read_message() -> Error!Msg:
+    self.fill(5)!
+    kind := self.buf[self.start]
+    len := int(binary.read(i32, self.buf, self.start + 1, .big))
+    if len < 4 or len > 1 << 30:
+        self.broken = true
+        return error.Protocol
+    self.start += 5
+    self.fill(len - 4)!
+    body := self.buf[self.start..self.start + len - 4]
+    self.start += len - 4
+    return Msg{kind: kind, body: body}
+
+-- Makes `n` bytes ready from `start`.
+-fn (&&Conn) fill(n int) -> Error!void:
+    if self.end - self.start >= n:
+        return
+    if self.start > 0:
+        rest := self.end - self.start
+        for 0..rest |i|:
+            self.buf[i] = self.buf[self.start + i]
+        self.start = 0
+        self.end = rest
+    if n > self.buf.len():
+        self.buf += []byte(n - self.buf.len(), 0)
+    while self.end < n:
+        got := self.sock.read(self.buf[self.end..]) !else |err|:
+            self.broken = true
+            return err
+        if got == 0:
+            self.broken = true
+            return error.Protocol
+        self.end += got
+
+-fn (&&Conn) protocol_error(kind byte) -> Error:
+    self.broken = true
+    self.last = ServerError{message: 'The server sent a message of kind `%{str([]byte{kind})}` out of turn.'}
+    return error.Protocol
+
+-fn (&&Conn) auth_error(msg str) -> Error:
+    self.broken = true
+    self.last = ServerError{message: msg}
+    return error.Auth
+
+-fn (&&Conn) type_error(msg str) -> Error:
+    self.last = ServerError{message: msg}
+    return error.Type
+
+-- The column of each field of `T`.
+-fn (&&Conn) field_columns(%T type, res &Result) -> Error![]int:
+    var cols []int = {}
+    #switch type.info(T):
+        #case .struct |info|:
+            #for 0..info.fields.len() |i|:
+                begin:
+                    #field := info.fields[i]
+                    var at int = -1
+                    for 0..res.names.len() |j|:
+                        if res.names[j] == #{field.name}:
+                            at = j
+                            break
+                    if at < 0:
+                        return self.type_error('The result has no column `' + #{field.name} + '` for the field of `%{type.name(T)}`.')
+                    cols.append(at)
+        #else:
+            meta.error('Expected a struct.')
+    return cols
+
+-fn (&&Conn) decode_struct(%T type, res &Result, cols &[]int, vals &[]?str) -> Error!T:
+    -- Fields are made one by one. When one fails, it and the rest get zero values, so that `row` is whole and is
+    -- destructed as usual.
+    var row T = undef
+    #switch type.info(T):
+        #case .struct |info|:
+            #for 0..info.fields.len() |i|:
+                begin:
+                    #field := info.fields[i]
+                    v := self.decode(field.type, res, cols[i], vals[cols[i]]) !else |err|:
+                        #for i..info.fields.len() |j|:
+                            #rest := info.fields[j]
+                            @ptr_init(*meta.access(row, rest.name), zero_of(rest.type))
+                        return err
+                    @ptr_init(*meta.access(row, field.name), v)
+        #else:
+            meta.error('Expected a struct.')
+    return row
+
+-- A value of `T` from the text of column `col`, or from NULL.
+-fn (&&Conn) decode(%T type, res &Result, col int, text ?str) -> Error!T:
+    #switch type.info(T):
+        #case .option |info|:
+            if text |t|:
+                v := self.decode(info.child, res, col, t)!
+                return v
+            return none
+        #else:
+            t := text ?else:
+                return self.type_error('Column `%{res.names[col]}` is NULL, which `%{type.name(T)}` cannot hold: use `?%{type.name(T)}`.')
+            return self.decode_text(T, res, col, t)
+
+-fn (&&Conn) decode_text(%T type, res &Result, col int, t str) -> Error!T:
+    #if T == str:
+        return t
+    #else T == bool:
+        if t == 't':
+            return true
+        if t == 'f':
+            return false
+        return self.type_error('Column `%{res.names[col]}` is `%{t}`, not a `bool`.')
+    #else T == int:
+        return int.parse(t) !else:
+            return self.type_error('Column `%{res.names[col]}` is `%{t}`, not an `int`.')
+    #else T == float:
+        return parse_float(t) ?else:
+            return self.type_error('Column `%{res.names[col]}` is `%{t}`, not a `float`.')
+    #else T == []byte:
+        if !t.starts_with('\\x'):
+            return self.type_error('Column `%{res.names[col]}` is not `bytea` in hex.')
+        return encoding.hex_decode(t[2..]) !else:
+            return self.type_error('Column `%{res.names[col]}` is not `bytea` in hex.')
+    #else:
+        meta.error('`postgres` cannot read a column into `' + type.name(T) + '`.')
+
+-- A SCRAM-SHA-256 exchange (RFC 5802, RFC 7677) without channel binding. The user name is empty: PostgreSQL takes
+-- the one of the startup message.
+-type Scram:
+    password    str
+    nonce       str
+    first_bare  str = ''
+    auth        str = ''
+    server_key  []byte = {}
+
+-fn (&&Scram) client_first() -> str:
+    self.first_bare = 'n=,r=' + self.nonce
+    return 'n,,' + self.first_bare
+
+-- The client's final message for the server's first, or `none` when that does not fit.
+-fn (&&Scram) client_final(server_first str) -> ?str:
+    var nonce str = ''
+    var salt str = ''
+    var iters int = 0
+    for server_first.split(',') |part|:
+        if part.starts_with('r='):
+            nonce = part[2..]
+        else part.starts_with('s='):
+            salt = part[2..]
+        else part.starts_with('i='):
+            iters = int.parse(part[2..]) !else return none
+    if !nonce.starts_with(self.nonce) or nonce.len() == self.nonce.len() or salt == '' or iters < 1:
+        return none
+    salt_bytes := encoding.base64_decode(salt) !else return none
+    salted := hash.pbkdf2(.sha256, self.password, salt_bytes, iters, 32)
+    client_key := hash.hmac(.sha256, salted.bytes, 'Client Key')
+    stored_key := hash.digest(.sha256, client_key.bytes)
+    without_proof := 'c=biws,r=' + nonce
+    self.auth = self.first_bare + ',' + server_first + ',' + without_proof
+    sig := hash.hmac(.sha256, stored_key.bytes, self.auth)
+    proof := []byte(32, 0)
+    for 0..32 |i|:
+        proof[i] = client_key.bytes[i] ~ sig.bytes[i]
+    self.server_key = hash.hmac(.sha256, salted.bytes, 'Server Key').bytes
+    return without_proof + ',p=' + encoding.base64_encode(proof)
+
+-fn (&Scram) verify_server(server_final str) -> bool:
+    if !server_final.starts_with('v=') or self.auth == '':
+        return false
+    want := hash.hmac(.sha256, self.server_key, self.auth)
+    got := encoding.base64_decode(server_final[2..].trim()) !else return false
+    return hash.equal(want.bytes, got)
+
+-fn has_mechanism(list [&const]byte, name str) -> bool:
+    var start int = 0
+    for 0..list.len() |i|:
+        if list[i] == 0:
+            if i == start:
+                return false
+            if str(list[start..i]) == name:
+                return true
+            start = i + 1
+    return false
+
+-- Starts a message of `kind` with room for its length, and returns where it starts for `end_msg`.
+-fn begin_msg(out &&[]byte, kind byte) -> int:
+    at := out.len()
+    out.append(kind)
+    binary.append(out, i32(0), .big)
+    return at
+
+-- Writes the length of the message that starts at `at`.
+-fn end_msg(out &&[]byte, at int):
+    binary.write(out.span(), at + 1, i32(out.len() - at - 1), .big)
+
+-- Writes the length of a message that starts at 0 with its kind.
+-fn set_len(msg &&[]byte):
+    binary.write(msg.span(), 1, i32(msg.len() - 1), .big)
+
+-fn add_cstr(out &&[]byte, s str):
+    out.* += s.to_bytes()
+    out.append(0)
+
+-- The text up to the next 0 byte from `at`.
+-fn cstr(body [&const]byte, at int) -> str:
+    for at..body.len() |i|:
+        if body[i] == 0:
+            return str(body[at..i])
+    return str(body[at..])
+
+-- The count at the end of a command tag such as `INSERT 0 3` or `UPDATE 2`, 0 for a tag without one.
+-fn tag_count(tag str) -> int:
+    sp := tag.index_rune(' ') ?else return 0
+    var last int = sp
+    for sp..tag.len() |i|:
+        if tag[i] == ' ':
+            last = i
+    return int.parse(tag[last + 1..]) !else 0
+
+-fn parse_error(body [&const]byte) -> ServerError:
+    var e ServerError = {}
+    var at int = 0
+    while at < body.len() and body[at] != 0:
+        code := body[at]
+        value := cstr(body, at + 1)
+        at += value.len() + 2
+        switch code:
+            case 'V':
+                e.severity = value
+            case 'S':
+                if e.severity == '':
+                    e.severity = value
+            case 'C':
+                e.code = value
+            case 'M':
+                e.message = value
+            case 'D':
+                e.detail = value
+            case 'H':
+                e.hint = value
+            case 'P':
+                e.position = int.parse(value) !else none
+            else:
+                pass
+    return e
+
+-- The text of an argument, or `none` for NULL.
+-fn param_text(p Param) -> ?[]byte:
+    switch p:
+        case .null:
+            return none
+        case .bool |b|:
+            return (if (b) 't' else 'f').to_bytes()
+        case .int |i|:
+            return str(i).to_bytes()
+        case .float |f|:
+            if f != f:
+                return 'NaN'.to_bytes()
+            if f == 1.0 / 0.0:
+                return 'Infinity'.to_bytes()
+            if f == -1.0 / 0.0:
+                return '-Infinity'.to_bytes()
+            return f.fmt().to_bytes()
+        case .str |s|:
+            return s.to_bytes()
+        case .bytes |b|:
+            return ('\\x' + encoding.hex_encode(b)).to_bytes()
+
+-fn parse_float(t str) -> ?float:
+    switch t:
+        case 'NaN':
+            return 0.0 / 0.0
+        case 'Infinity':
+            return 1.0 / 0.0
+        case '-Infinity':
+            return -1.0 / 0.0
+        else:
+            return float.parse(t) !else none
+
+-- A value of `T` to fill a struct that failed part way.
+-fn zero_of(%T type) -> T:
+    #if T == str:
+        return ''
+    #else T == bool:
+        return false
+    #else T == int:
+        return 0
+    #else T == float:
+        return 0.0
+    #else T == []byte:
+        return {}
+    #else:
+        #switch type.info(T):
+            #case .option:
+                return none
+            #else:
+                meta.error('`postgres` cannot read a column into `' + type.name(T) + '`.')

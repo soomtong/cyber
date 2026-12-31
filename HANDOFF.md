@@ -187,7 +187,9 @@ Homebrew `soomtong/tap/cyber`). 기록은
   1단계 `http_server.serve`도 끝났다(`docs/decisions/project_http_server.md`). 2단계 `serve_parallel`도 끝났다. 3단계 `net` UDP(멀티캐스트)도 끝났다. Windows PC에서도 전체 테스트가 통과했다(2026-12-29). 4단계 `cbor`도 끝났다(`docs/decisions/project_cbor.md`). 5단계 `coap`의 코덱과 클라이언트도 끝났다(`docs/decisions/project_coap.md`). 6단계 `coap.serve`도 끝났다. 7단계(Observe, Block1)도 끝났다. 8단계 게이트웨이 예제 `examples/sensor_gateway.cy`도 끝나 네트워크 계획을 모두 마쳤다.
 - [ ] 백엔드 서버(세 번째 용도, `project_backend_server.md`): 시작 시점, `http` 서버 모듈의 위치, netpoller 시기, DB
   순서
-  - PostgreSQL · MySQL 클라이언트 계획: `docs/specs/2026-12-31-sql-clients-plan.md`(9절 결정 여섯 개 대기). Redis
+  - PostgreSQL · MySQL 클라이언트: `docs/specs/2026-12-31-sql-clients-plan.md`. 결정은 9절 끝(PG 먼저, wire 프로토콜,
+    두 모듈, TLS는 스파이크 뒤). 0 · 1단계 끝(`hash.pbkdf2`, `postgres` 모듈, `project_postgres.md`). 다음은 2단계(트랜잭션 ·
+    풀 · 취소), 그다음 3단계 TLS 스파이크. MySQL 단계에서 `brew services restart mysql@9.7`은 허락받음. Redis
     클라이언트는 다른 기기에서 진행 중이다(2026-12-31). 풀 · URL 꼴은 먼저 합쳐진 쪽을 따른다.
 - [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보"의 남은 것: 바이트 크기 포매터, `main` 오류의 trace 위치, wasi의
   `os`(지원 대상에서 빼고 컴파일 오류로 막는 안을 제안함), `Result.is_ok()` · `is_error()`

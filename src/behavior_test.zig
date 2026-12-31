@@ -1600,6 +1600,7 @@ fn test_modules(run: *Runner) void {
     run.case("modules/time.cy");
     run.case("modules/toon.cy");
     run.case("modules/coap.cy");
+    run.case("modules/postgres.cy");
     run.case("modules/cbor.cy");
     run.case("modules/cbor_rfc.cy");
     run.case("modules/numeric.cy");

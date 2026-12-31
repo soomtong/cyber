@@ -275,6 +275,7 @@ std_mods := []ModulePair{
     {path: '../src/std/numeric.cy', section: 'numeric'},
     {path: '../src/std/coap.cy', section: 'coap'},
     {path: '../src/std/redis.cy', section: 'redis'},
+    {path: '../src/std/postgres.cy', section: 'postgres'},
     {path: '../src/std/compress.cy', section: 'compress'},
     {path: '../src/std/toml.cy', section: 'toml'},
 }

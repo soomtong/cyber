@@ -160,6 +160,11 @@
   프로세스를 띄우는 systemd 템플릿을 더했다.
 - 예제 `examples/api_cache.cy`: 느린 JSON API 앞에 Redis 캐시와 클라이언트별 레이트 리밋을 두는 게이트웨이. Redis가
   내려가면 둘 없이 계속 답한다. 인자 없이는 가짜 upstream으로 시연한다(Redis 서버 필요).
+- 새 모듈 `postgres`: libpq 없이 wire 프로토콜로 PostgreSQL에 붙는 클라이언트(`docs/specs/2026-12-31-sql-clients-plan.md`
+  1단계). `connect(url)`, `exec`, `query(T, sql, args)`로 행을 struct · 한 열 타입 · `Row`로 읽는다. 인자는 `pg.Param`으로
+  문장과 따로 보낸다(extended protocol). SCRAM-SHA-256 · MD5 · 평문 비밀번호 로그인, Unix 소켓. TLS · 트랜잭션 · 풀은
+  아직 없다.
+
 - `hash.pbkdf2(alg, password, salt, rounds, length)`: PBKDF2(RFC 8018)로 키를 만든다. PostgreSQL의 SCRAM-SHA-256 로그인에
   쓴다(`docs/specs/2026-12-31-sql-clients-plan.md`). `.blake3`, 1 ~ 4294967295 밖의 횟수 · 길이는 panic이다.
 

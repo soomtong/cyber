@@ -1,0 +1,47 @@
+# `postgres` 모듈: wire 프로토콜 클라이언트
+
+2026-12-31. 계획은 `docs/specs/2026-12-31-sql-clients-plan.md`(1단계), 언어 비교는 그 문서 3절. 사용자 결정은 그 문서 9절
+끝에 있다.
+
+## 정한 것
+
+- libpq 없이 protocol 3.0을 `postgres.cy`에 Cyber로 쓴다. 암호는 `hash`(`pbkdf2`는 이번에 더함)와
+  `random.secure_bytes`를 쓴다. 소켓은 `net.Conn`이라 fiber 안에서는 그 fiber만 기다린다.
+- `postgres.zig`는 함수 없이 모듈을 표준 모듈로 표시만 한다(`C.mod_std`). 행을 struct에 필드별로 채우는
+  `@ptr_init` · `meta.access`가 표준 모듈에서만 되기 때문이다(`json.to`와 같은 꼴).
+- 인자가 있는 문장은 extended protocol(Parse · Bind · Describe · Execute · Sync를 한 번에)로 보낸다. 이름 없는 문장이라
+  캐시가 없다. 인자와 결과는 모두 text 형식이고, 인자의 타입은 서버가 정한다(OID 0). 인자 없는 `exec(sql)`은 simple
+  query라 여러 문장을 받는다.
+- 인자는 합 타입 `Param`의 목록(`{.str('ann'), .int(31)}`)이다. `{'ann', 31}`은 지금 언어로 안 된다. 목록 리터럴의
+  원소를 대상 타입의 `@init`으로 바꾸는 암시 변환이 없어서다. 쓰다 보면 마찰이 클 수 있어 다음 후보로 둔다(아래).
+- `query(T, ...)`의 `T`는 struct(열 이름 = 필드 이름, 남는 열은 무시, 없는 열은 `error.Type`), 한 열 타입(`int`,
+  `float`, `bool`, `str`, `[]byte`와 그 옵션), `Row`다. NULL은 옵션에만 들어간다. `str`과 `[]byte`는 타입 정보로는
+  struct라서 struct 분기보다 먼저 한 열 타입으로 고른다.
+- 오류는 닫힌 `PgError`와 `os.Error`의 합이다. 서버 오류의 자세한 값은 `last_error() -> ?ServerError`로 읽는다.
+  `error.Type`도 같은 곳에 문구를 둔다(`code`가 빈 값). 연결이 깨지면(`error.Protocol`, 소켓 오류) 뒤의 호출은 모두
+  `error.Closed`다. 서버 오류 뒤에는 `ReadyForQuery`까지 읽으므로 연결을 계속 쓴다.
+- `connect`가 실패하면 연결 값이 없어 `last_error()`를 부를 수 없다. `connect(url, &&why ServerError)` 오버로드로 이유를
+  돌려준다(`json.to`의 `&&Diag`와 같은 꼴). 로그인 오류는 SQLSTATE `28xxx`면 `error.Auth`, 그 밖(`3D000` 등)은
+  `error.Server`다.
+- 인증: 평문(3), MD5(5), SCRAM-SHA-256(10 · 11 · 12). SCRAM의 사용자 이름은 빈 값(`n=`)으로 보낸다. PostgreSQL은 startup의
+  이름을 쓴다. 서버 서명을 확인하지 못하면 `error.Auth`다. SASLprep은 하지 않는다(ASCII 밖 비밀번호는 UTF-8 그대로,
+  실제 서버에서 `pässword`로 확인함).
+- URL은 `url.parse`로 읽는다. `postgres` · `postgresql` 스킴, 질의의 `host`(`/`로 시작하면 Unix 소켓 디렉터리) · `port`
+  · `user` · `password` · `dbname` · `application_name` · `connect_timeout` · `sslmode`를 받는다. TLS가 없어서
+  `sslmode`는 `disable` · `allow` · `prefer`만 받는다. 모르는 매개변수는 `error.InvalidUrl`이다(오타를 조용히 넘기지
+  않음). 사용자가 없으면 `PGUSER`, 그다음 `USER`.
+
+## 확인
+
+- behavior 시험 `src/test/modules/postgres.cy`: loopback의 가짜 서버(같은 스레드의 fiber)가 클라이언트가 보낸 메시지를
+  확인하고 답한다. startup, simple · extended 질의와 인자의 text, 행 변환, 서버 오류 뒤 계속 쓰기, `error.Type`,
+  SCRAM(증명 확인과 틀린 서버 서명), 로그인 중 서버 오류의 `why`, 비밀번호 없음, 끊긴 연결.
+- 실제 서버(Homebrew PostgreSQL 18.6): trust(Unix 소켓 · TCP), scratchpad에 `initdb --auth=scram-sha-256`으로 띄운
+  인스턴스에서 SCRAM · MD5 · 평문 로그인과 틀린 비밀번호, 인자 · NULL · `bytea` · 유니코드 · 오류 위치. CI에는 실제
+  서버 시험이 없다.
+
+## 다음 후보
+
+- 목록 리터럴의 암시 변환(`{'ann', 31}` → `[]Param`): 언어 기능이라 따로 결정한다.
+- 2단계: 트랜잭션(`Tx`, `@deinit`에서 rollback), 풀, 시간 제한과 `CancelRequest`.
+- 큰 결과의 스트리밍, 바이너리 형식, `timestamptz` · `numeric` · `json`의 타입 변환(지금은 `str`으로 읽음).

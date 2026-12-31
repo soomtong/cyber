@@ -1,0 +1,324 @@
+use t 'test'
+use binary
+use encoding
+use hash
+use net
+use pg 'postgres'
+
+-- `postgres` against a fake server on loopback. The server and the client are fibers of one thread. The server reads
+-- what the client sends and checks it, then answers as PostgreSQL would.
+
+-- parse_url.
+cfg := pg.parse_url('postgres://ann:p%40ss@db.local:6543/shop%20x?application_name=app&connect_timeout=5')!
+t.eq('db.local', cfg.host)
+t.eq(6543, cfg.port)
+t.eq('ann', cfg.user)
+t.eq('p@ss', cfg.password.?)
+t.eq('shop x', cfg.database.?)
+t.eq('app', cfg.application_name.?)
+t.eq(true, cfg.connect_timeout != none)
+sock := pg.parse_url('postgresql:///shop?host=/tmp&user=bob&sslmode=disable')!
+t.eq('/tmp', sock.host)
+t.eq(5432, sock.port)
+t.eq('bob', sock.user)
+t.eq(error.InvalidUrl, pg.parse_url('mysql://a@b/c').unwrap_error())
+t.eq(error.InvalidUrl, pg.parse_url('postgres://a@b/c?sslmode=require').unwrap_error())
+t.eq(error.InvalidUrl, pg.parse_url('postgres://a@b/c?nosuch=1').unwrap_error())
+
+-- A message of the server.
+fn msg(kind byte, body [&const]byte) -> []byte:
+    var out []byte = {kind}
+    binary.append(&&out, i32(body.len() + 4), .big)
+    out += body
+    return out
+
+fn cstr(s str) -> []byte:
+    var out []byte = s.to_bytes()
+    out.append(0)
+    return out
+
+fn auth(code int, rest [&const]byte) -> []byte:
+    var body []byte = {}
+    binary.append(&&body, i32(code), .big)
+    body += rest
+    return msg('R', body)
+
+fn ready() -> []byte:
+    return msg('Z', []byte{'I'})
+
+fn row_desc(names [&const]str) -> []byte:
+    var body []byte = {}
+    binary.append(&&body, i16(names.len()), .big)
+    for names |n|:
+        body += cstr(n)
+        body += []byte(18, 0)
+    return msg('T', body)
+
+fn data_row(vals [&const]?str) -> []byte:
+    var body []byte = {}
+    binary.append(&&body, i16(vals.len()), .big)
+    for vals |v|:
+        if v |s|:
+            binary.append(&&body, i32(s.len()), .big)
+            body += s.to_bytes()
+        else:
+            binary.append(&&body, i32(-1), .big)
+    return msg('D', body)
+
+fn complete(tag str) -> []byte:
+    return msg('C', cstr(tag))
+
+fn err_resp(code str, text str) -> []byte:
+    var body []byte = {}
+    body += cstr('SERROR')
+    body += cstr('VERROR')
+    body += cstr('C' + code)
+    body += cstr('M' + text)
+    body += cstr('P7')
+    body.append(0)
+    return msg('E', body)
+
+-- What the client sent: the messages after the startup, each as its kind and body.
+type Sent:
+    kind byte
+    body []byte
+
+type Reader:
+    conn ^net.Conn
+    buf  []byte = {}
+
+fn (&&Reader) need(n int) -> !void:
+    chunk := [256]byte(0)
+    while self.buf.len() < n:
+        k := self.conn.read(chunk[..])!
+        if k == 0:
+            return error.ConnectionReset
+        self.buf += chunk[0..k]
+
+fn (&&Reader) take(n int) -> ![]byte:
+    self.need(n)!
+    out := self.buf[0..n]
+    self.buf = self.buf[n..]
+    return out
+
+-- The startup message: its length comes first, without a kind.
+fn (&&Reader) startup() -> ![]byte:
+    head := self.take(4)!
+    return self.take(int(binary.read(i32, head, 0, .big)) - 4)!
+
+fn (&&Reader) next() -> !Sent:
+    head := self.take(5)!
+    body := self.take(int(binary.read(i32, head, 1, .big)) - 4)!
+    return Sent{kind: head[0], body: body}
+
+-- The C strings of `body` from `at`.
+fn words(body [&const]byte, at int) -> []str:
+    var out []str = {}
+    var start int = at
+    for at..body.len() |i|:
+        if body[i] == 0:
+            out.append(str(body[start..i]))
+            start = i + 1
+    return out
+
+fn hello(r &&Reader) -> !void:
+    st := r.startup()!
+    t.eq(196608, int(binary.read(i32, st, 0, .big)))
+    w := words(st, 4)
+    t.eq('user', w[0])
+    t.eq('ann', w[1])
+    t.eq('database', w[2])
+    t.eq('shop', w[3])
+    out := auth(0, {})
+    out += msg('S', cstr('server_version') + cstr('18.6'))
+    out += msg('K', []byte{0, 0, 0, 7, 0, 0, 0, 9})
+    out += ready()
+    r.conn.write(out)!
+
+-- A session: the login, a simple statement, a statement with arguments, a failed one and one after it.
+fn server_basic(l &net.Listener) -> !void:
+    r := Reader{conn: ^l.accept()!}
+    hello(&&r)!
+
+    q := r.next()!
+    t.eq(q.kind, 'Q')
+    t.eq('CREATE TABLE x(); INSERT 1', words(q.body, 0)[0])
+    r.conn.write(complete('CREATE TABLE') + complete('INSERT 0 3') + ready())!
+
+    p := r.next()!
+    t.eq(p.kind, 'P')
+    t.eq(words(p.body, 0)[0..2], {'', 'SELECT $1, $2, $3, $4, $5, $6'})
+    b := r.next()!
+    t.eq(b.kind, 'B')
+    br := binary.Reader(b.body)
+    _ = br.take(2)!
+    t.eq(0, int(br.read(i16, .big)!))
+    t.eq(6, int(br.read(i16, .big)!))
+    var args []?str = {}
+    for 0..6:
+        n := int(br.read(i32, .big)!)
+        if n < 0:
+            args.append(none)
+        else:
+            args.append(str(br.take(n)!))
+    t.eq(args, {'31', 't', none, '\\x01ff', 'é', '-1.5'})
+    t.eq(r.next()!.kind, 'D')
+    t.eq(r.next()!.kind, 'E')
+    t.eq(r.next()!.kind, 'S')
+    var out []byte = msg('1', {}) + msg('2', {})
+    out += row_desc({'id', 'name', 'age', 'ok', 'score', 'data'})
+    out += data_row({'1', 'ann', '31', 't', '1.5', '\\x01ff'})
+    out += data_row({'2', 'bob', none, 'f', 'NaN', none})
+    out += complete('SELECT 2') + ready()
+    r.conn.write(out)!
+
+    for 0..5:
+        _ = r.next()!
+    r.conn.write(msg('1', {}) + err_resp('42P01', 'relation "nope" does not exist') + ready())!
+
+    for 0..5:
+        _ = r.next()!
+    r.conn.write(msg('1', {}) + msg('2', {}) + row_desc({'n'}) + data_row({'x'}) + complete('SELECT 1') + ready())!
+
+    for 0..5:
+        _ = r.next()!
+    r.conn.write(msg('1', {}) + msg('2', {}) + row_desc({'n'}) + data_row({none}) + complete('SELECT 1') + ready())!
+
+    t.eq(r.next()!.kind, 'X')
+
+type User:
+    id    int
+    name  str
+    age   ?int
+    ok    bool
+    score float
+    data  ?[]byte
+
+fn client_basic(port int) -> !void:
+    db := pg.connect(pg.Config{port: port, host: '127.0.0.1', user: 'ann', database: 'shop'})!
+    t.eq('18.6', db.parameter('server_version').?)
+    t.eq(3, db.exec('CREATE TABLE x(); INSERT 1')!)
+    users := db.query(User, 'SELECT $1, $2, $3, $4, $5, $6',
+        {.int(31), .bool(true), .null, .bytes({1, 255}), .str('é'), .float(-1.5)})!
+    t.eq(2, users.len())
+    t.eq('ann', users[0].name)
+    t.eq(31, users[0].age.?)
+    t.eq(users[0].data.?, {1, 255})
+    t.eq(true, users[1].age == none)
+    t.eq(false, users[1].ok)
+    t.eq(true, users[1].score != users[1].score)
+
+    t.eq(error.Server, db.exec('SELECT * FROM nope', {}).unwrap_error())
+    e := db.last_error().?
+    t.eq('42P01', e.code)
+    t.eq('ERROR', e.severity)
+    t.eq(7, e.position.?)
+    t.eq('ERROR 42P01: relation "nope" does not exist', e.text())
+
+    t.eq(error.Type, db.query(int, 'SELECT n', {}).unwrap_error())
+    t.eq('Column `n` is `x`, not an `int`.', db.last_error().?.message)
+    t.eq(error.Type, db.query(str, 'SELECT n', {}).unwrap_error())
+    db.close()
+
+fn session(server fn(&net.Listener) -> !void, client fn(int) -> !void) -> !void:
+    l := net.listen('127.0.0.1', 0)!
+    port := l.port()
+    scope |s|:
+        s.start(server, {&l})
+        s.start(client, {port})
+
+session(server_basic, client_basic)!
+
+-- SCRAM-SHA-256: the server checks the proof of the client, and the client checks the signature of the server.
+fn scram_server(l &net.Listener, good_sig bool) -> !void:
+    r := Reader{conn: ^l.accept()!}
+    _ = r.startup()!
+    r.conn.write(auth(10, cstr('SCRAM-SHA-256-PLUS') + cstr('SCRAM-SHA-256') + []byte{0}))!
+    first := r.next()!
+    t.eq(first.kind, 'p')
+    t.eq('SCRAM-SHA-256', words(first.body, 0)[0])
+    client_first := str(first.body[18..])
+    t.eq(true, client_first.starts_with('n,,n=,r='))
+    bare := client_first[3..]
+    nonce := bare[5..] + 'srv'
+    salt := 'saltsalt'.to_bytes()
+    server_first := 'r=%{nonce},s=%{encoding.base64_encode(salt)},i=4096'
+    r.conn.write(auth(11, server_first.to_bytes()))!
+
+    final := str(r.next()!.body)
+    without := 'c=biws,r=' + nonce
+    t.eq(true, final.starts_with(without + ',p='))
+    salted := hash.pbkdf2(.sha256, 'pw', salt, 4096, 32)
+    client_key := hash.hmac(.sha256, salted.bytes, 'Client Key')
+    stored := hash.digest(.sha256, client_key.bytes)
+    auth_msg := bare + ',' + server_first + ',' + without
+    sig := hash.hmac(.sha256, stored.bytes, auth_msg)
+    proof := encoding.base64_decode(final[without.len() + 3..])!
+    for 0..32 |i|:
+        t.eq(client_key.bytes[i], proof[i] ~ sig.bytes[i])
+    server_key := hash.hmac(.sha256, salted.bytes, 'Server Key')
+    var server_sig []byte = hash.hmac(.sha256, server_key.bytes, auth_msg).bytes
+    if !good_sig:
+        server_sig[0] = server_sig[0] ~ 1
+    out := auth(12, ('v=' + encoding.base64_encode(server_sig)).to_bytes())
+    if good_sig:
+        r.conn.write(out + auth(0, {}) + ready())!
+    else:
+        r.conn.write(out)!
+
+fn scram_good(l &net.Listener) -> !void:
+    scram_server(l, true)!
+
+fn scram_bad(l &net.Listener) -> !void:
+    scram_server(l, false)!
+
+fn scram_client(port int) -> !void:
+    db := pg.connect(pg.Config{port: port, host: '127.0.0.1', user: 'ann', password: 'pw'})!
+    t.eq(db.transaction_status(), 'I')
+
+fn scram_client_bad(port int) -> !void:
+    var why pg.ServerError = {}
+    t.eq(error.Auth, pg.connect(pg.Config{port: port, host: '127.0.0.1', user: 'ann', password: 'pw'}, &&why).unwrap_error())
+    t.eq('The server did not prove that it knows the password.', why.message)
+
+session(scram_good, scram_client)!
+session(scram_bad, scram_client_bad)!
+
+-- A server that asks for a password when none was given, and one that closes the connection in a statement.
+fn refuse(l &net.Listener) -> !void:
+    r := Reader{conn: ^l.accept()!}
+    _ = r.startup()!
+    r.conn.write(err_resp('3D000', 'database "shop" does not exist'))!
+
+fn refused(port int) -> !void:
+    var why pg.ServerError = {}
+    t.eq(error.Server, pg.connect(pg.Config{port: port, host: '127.0.0.1', user: 'ann'}, &&why).unwrap_error())
+    t.eq('3D000', why.code)
+
+session(refuse, refused)!
+
+fn ask_password(l &net.Listener) -> !void:
+    r := Reader{conn: ^l.accept()!}
+    _ = r.startup()!
+    r.conn.write(auth(3, {}))!
+
+fn no_password(port int) -> !void:
+    t.eq(error.Auth, pg.connect(pg.Config{port: port, host: '127.0.0.1', user: 'ann'}).unwrap_error())
+
+session(ask_password, no_password)!
+
+fn hang_up(l &net.Listener) -> !void:
+    r := Reader{conn: ^l.accept()!}
+    _ = r.startup()!
+    r.conn.write(auth(0, {}) + ready())!
+    _ = r.next()!
+    r.conn.close()
+
+fn broken(port int) -> !void:
+    db := pg.connect(pg.Config{port: port, host: '127.0.0.1', user: 'ann'})!
+    t.eq(error.Protocol, db.exec('SELECT 1').unwrap_error())
+    t.eq(error.Closed, db.exec('SELECT 1').unwrap_error())
+
+session(hang_up, broken)!
+
+--cytest: pass

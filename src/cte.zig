@@ -2894,6 +2894,11 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
                     }
                     const sym = try c.getResolvedSymOrFail(parent.data.sym, name, access_expr.right);
                     try c.checkResolvedSymIsDistinct(sym, access_expr.right);
+                    // A local that hides the module or type also hides its values (`m.k` with `m := T2{k: 1}`), not its
+                    // types (`var v m.T`).
+                    if (access_expr.left.type() == .ident and (isValueSym(sym) or sym.type == .enum_case or sym.type == .choice_case)) {
+                        try checkHiddenByLocal(c, access_expr.left.as_name(), access_expr.left);
+                    }
                     if (sym.type == .const_) {
                         const const_ = sym.cast(.const_);
                         try sema_resolve.resolveConst(c, const_);
@@ -2990,10 +2995,15 @@ fn lookupCtIdent(c: *cy.Chunk, name: []const u8, node: *ast.Node) !sema_local.Lo
         return c.reportErrorFmt("The constant `{}` is known at compile time, so it cannot read the local `{}`. Declare it with `{} := ...`.", &.{v(const_name), v(name), v(const_name)}, node);
     }
     const found = res orelse return reportMissingSymbol(c, name, node);
+    try checkHiddenByLocal(c, name, node);
+    return found;
+}
+
+/// Reports `name` when a runtime local of the body that is being checked hides the symbol of that name (N-304).
+fn checkHiddenByLocal(c: *cy.Chunk, name: []const u8, node: *ast.Node) !void {
     if (sema_local.ctSeesBodyLocals(c) and sema_local.namesLocal(c, name)) {
         return reportUnevaluable(c, "The local `{}` hides the top-level `{}` here, and its value is not known at compile time.", &.{v(name), v(name)}, node);
     }
-    return found;
 }
 
 fn eval_ident(c: *cy.Chunk, name: []const u8, node: *ast.Node) !Expr {

@@ -80,6 +80,29 @@ fn rec(n int) -> int:
     return 0
 test.eq(8, rec(1))
 
+-- A local that hides a type also hides the values under it, not the type itself.
+type Q:
+    n int
+const Q::k = 7
+type T2:
+    k int
+type E enum:
+    case a
+    case b
+fn gk(%N int, x int) -> int:
+    return N
+fn gk(n int, x ?int) -> int:
+    return n * 100
+fn ge(%V E) -> int:
+    return 1
+fn ge(e int) -> int:
+    return e
+fn member() -> int:
+    Q := T2{k: 1}
+    E := 30
+    return gk(Q.k, 0) + ge(E)
+test.eq(130, member())
+
 -- A type position is not hidden by a local.
 fn type_pos(str str) -> int:
     var y str = 'de'

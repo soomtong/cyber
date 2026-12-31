@@ -64,5 +64,5 @@ CBOR 읽기는 이미 엄격한 부분이 있다: 두 번 나온 키는 `parse`�
 - Fable 리뷰: 모르는 멤버 검사로 입력이 고른 키가 어떤 struct에서든 `diag.path`에 들어가게 되어, `key_path`가
   문자열 키를 JSON처럼 이스케이프하고 64바이트(UTF-8 경계)에서 `...`로 자른다. 바이트 키는 `h'..'` 16진수, `uint` ·
   `nint` · float 키는 그 수를 보인다. `strict`에서도 남는 느슨함(정수 → float 반올림, 태그 풀기, `undefined` →
-  `none`)을 문서에 적었다. coap의 `Request.cbor(T)` · `Response.cbor(T)`에는 옵션 오버로드가 없다(남김).
+  `none`)을 문서에 적었다. coap의 `Request.cbor(T)` · `Response.cbor(T)`에 `(T, opts[, diag])` 오버로드를 더했다(2027-01-01).
 - 확인: `src/test/modules/cbor_strict.cy`.

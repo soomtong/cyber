@@ -41,6 +41,7 @@ scope |s|:
 | `res.status`, `res.ok()`, `res.text()`, `res.cbor(T)` | The status, whether it is 2.xx, and the payload. |
 | `serve(sock, handler, opts)` | A server: a function from a `Request` to a `Response`. |
 | `text(body)`, `cbor(value)` | Responses with their content format. |
+| `req.cbor(T, {strict: true, ignore_unknown: false})` | A request payload as CBOR, with the options of `cbor.decode`. |
 | `Notifier.new(paths)`, `news.changed(path)` | Lets clients observe the paths of a server. |
 | `decode(data)`, `msg.encode()` | The messages alone, for your own socket. |
 

@@ -1,3 +1,4 @@
+use cbor
 use coap
 use encoding
 use t 'test'
@@ -24,12 +25,12 @@ t.eq('22.3 C', str(res.payload))
 
 -- Options are written in the order of their numbers, and those with one number keep their order.
 m := coap.Message{kind: .non_confirmable, code: 2, id: 65535, token: {1, 2, 3, 4, 5, 6, 7, 8}, payload: {0xff},
-        options: {
-    {number: coap.UriQuery, value: 'b'.to_bytes()},
-    {number: coap.UriPath, value: 'x'.to_bytes()},
-    {number: coap.UriPath, value: 'a'.to_bytes()},
-    {number: coap.UriQuery, value: 'a'.to_bytes()},
-}}
+    options: {
+        {number: coap.UriQuery, value: 'b'.to_bytes()},
+        {number: coap.UriPath, value: 'x'.to_bytes()},
+        {number: coap.UriPath, value: 'a'.to_bytes()},
+        {number: coap.UriQuery, value: 'a'.to_bytes()},
+    }}
 t.eq('5802ffff0102030405060708b178016141620161ffff', encoding.hex_encode(m.encode()!))
 
 -- The edges of the delta and the length: 12, 13, 268, 269 and the largest.
@@ -95,9 +96,27 @@ t.eq_slice([]byte{'b'}, own.payload)
 
 -- A URL that cannot be asked fails before anything is sent.
 for {'http://127.0.0.1/', 'coap:///x', 'coap://127.0.0.1/a#b', 'coap://u@127.0.0.1/', '127.0.0.1/x',
-        'coap://127.0.0.1/%zz', 'coap://127.0.0.1/%ff', 'coap://127.0.0.1/a/../b', 'coap://127.0.0.1:0/',
-        'coap://127.0.0.1/' + 'x'.repeat(256)} |u|:
+    'coap://127.0.0.1/%zz', 'coap://127.0.0.1/%ff', 'coap://127.0.0.1/a/../b', 'coap://127.0.0.1:0/',
+    'coap://127.0.0.1/' + 'x'.repeat(256)} |u|:
     t.eq(error.InvalidUrl, coap.get(u).unwrap_error())
 t.eq(error.Unsupported, coap.get('coaps://127.0.0.1/').unwrap_error())
+
+-- The payload as CBOR, with decode options.
+type Point:
+    x int
+    y int
+
+body := cbor.encode(cbor.map({{key: cbor.Value.str('x'), value: cbor.Value.float(1.0)}, {key: cbor.Value.str('y'), value: cbor.Value.int(2)}, {key: cbor.Value.str('z'), value: cbor.Value.int(3)}}))!
+got := coap.Response{payload: body}
+t.eq(1, got.cbor(Point)!.x)
+t.eq(error.Type, got.cbor(Point, {strict: true}).unwrap_error())
+var diag cbor.Diag = {}
+t.eq(error.UnknownField, got.cbor(Point, {ignore_unknown: false}, &&diag).unwrap_error())
+t.eq('$.z', diag.path)
+sent := coap.Request{method: 'POST', path: '/p', query: {}, options: {}, payload: body, host: '127.0.0.1', port: 1, multicast: false}
+t.eq(2, sent.cbor(Point)!.y)
+t.eq(error.Type, sent.cbor(Point, {strict: true}, &&diag).unwrap_error())
+t.eq('$.x', diag.path)
+t.eq(error.UnknownField, sent.cbor(Point, {ignore_unknown: false}).unwrap_error())
 
 --cytest: pass

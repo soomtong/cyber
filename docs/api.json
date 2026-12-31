@@ -2683,6 +2683,8 @@
         {"name": "ok", "recv": "&Response", "sig": "ok() -> bool", "doc": "Whether the status is 2.xx."},
         {"name": "text", "recv": "&Response", "sig": "text() -> Utf8Error!str", "doc": "The payload as text, or `error.Unicode` when it is not UTF-8."},
         {"name": "cbor", "recv": "&Response", "sig": "cbor(T type) -> cbor_.Error!T", "doc": "The payload converted from CBOR to `T`, see `cbor.decode`."},
+        {"name": "cbor", "recv": "&Response", "sig": "cbor(T type, opts cbor_.DecodeOptions) -> cbor_.Error!T", "doc": "The payload converted from CBOR to `T` with `opts`, such as `{strict: true, ignore_unknown: false}`."},
+        {"name": "cbor", "recv": "&Response", "sig": "cbor(T type, opts cbor_.DecodeOptions, diag &&cbor_.Diag) -> cbor_.Error!T", "doc": "The payload converted with `opts`. On failure, `diag` tells where and why."},
         {"name": "content_format", "recv": "&Response", "sig": "content_format() -> ?int", "doc": "The format of the payload, such as `coap.Cbor`."},
         {"name": "option", "recv": "&Response", "sig": "option(number int) -> ?[]byte", "doc": "The value of the first option `number`."}
       ],
@@ -2726,7 +2728,9 @@
         {"name": "option", "recv": "&Request", "sig": "option(number int) -> ?[]byte", "doc": "The value of the first option `number`."},
         {"name": "content_format", "recv": "&Request", "sig": "content_format() -> ?int", "doc": "The format of the payload, such as `coap.Cbor`."},
         {"name": "text", "recv": "&Request", "sig": "text() -> Utf8Error!str", "doc": "The payload as text, or `error.Unicode` when it is not UTF-8."},
-        {"name": "cbor", "recv": "&Request", "sig": "cbor(T type) -> cbor_.Error!T", "doc": "The payload converted from CBOR to `T`, see `cbor.decode`."}
+        {"name": "cbor", "recv": "&Request", "sig": "cbor(T type) -> cbor_.Error!T", "doc": "The payload converted from CBOR to `T`, see `cbor.decode`."},
+        {"name": "cbor", "recv": "&Request", "sig": "cbor(T type, opts cbor_.DecodeOptions) -> cbor_.Error!T", "doc": "The payload converted from CBOR to `T` with `opts`. For a payload from a client, `{strict: true, ignore_unknown: false}` refuses a float for an integer and a member that no field takes."},
+        {"name": "cbor", "recv": "&Request", "sig": "cbor(T type, opts cbor_.DecodeOptions, diag &&cbor_.Diag) -> cbor_.Error!T", "doc": "The payload converted with `opts`. On failure, `diag` tells where and why, such as `diag.path` for a 4.00 reply."}
       ],
       "funcs": [],
       "aliases": {}},

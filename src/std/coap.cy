@@ -145,6 +145,14 @@ fn (&Response) text() -> Utf8Error!str:
 fn (&Response) cbor(%T type) -> cbor_.Error!T:
     return cbor_.decode(T, self.payload)
 
+--| The payload converted from CBOR to `T` with `opts`, such as `{strict: true, ignore_unknown: false}`.
+fn (&Response) cbor(%T type, opts cbor_.DecodeOptions) -> cbor_.Error!T:
+    return cbor_.decode(T, self.payload, opts)
+
+--| The payload converted with `opts`. On failure, `diag` tells where and why.
+fn (&Response) cbor(%T type, opts cbor_.DecodeOptions, diag &&cbor_.Diag) -> cbor_.Error!T:
+    return cbor_.decode(T, self.payload, opts, diag)
+
 --| The format of the payload, such as `coap.Cbor`.
 fn (&Response) content_format() -> ?int:
     return find_uint(self.options, ContentFormat, 2)
@@ -1021,6 +1029,15 @@ fn (&Request) text() -> Utf8Error!str:
 --| The payload converted from CBOR to `T`, see `cbor.decode`.
 fn (&Request) cbor(%T type) -> cbor_.Error!T:
     return cbor_.decode(T, self.payload)
+
+--| The payload converted from CBOR to `T` with `opts`. For a payload from a client, `{strict: true,
+--| ignore_unknown: false}` refuses a float for an integer and a member that no field takes.
+fn (&Request) cbor(%T type, opts cbor_.DecodeOptions) -> cbor_.Error!T:
+    return cbor_.decode(T, self.payload, opts)
+
+--| The payload converted with `opts`. On failure, `diag` tells where and why, such as `diag.path` for a 4.00 reply.
+fn (&Request) cbor(%T type, opts cbor_.DecodeOptions, diag &&cbor_.Diag) -> cbor_.Error!T:
+    return cbor_.decode(T, self.payload, opts, diag)
 
 --| A response with a text.
 fn text(body str) -> Response:

@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="../index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1122-2e7395e</span>
+    <span class="version">v0.5.18-dev 1131-7dd3d85</span>
     <nav aria-label="Site">
         <a href="../docs.html">Manual</a>
         <a href="../std/index.html" class="current">Modules</a>
@@ -719,6 +719,7 @@ main.api table.index-table a:hover {
 <li><a href="io.html">io</a></li>
 <li><a href="json.html">json</a></li>
 <li><a href="math.html">math</a></li>
+<li><a href="mysql.html">mysql</a></li>
 <li><a href="net.html">net</a></li>
 <li><a href="numeric.html">numeric</a></li>
 <li><a href="os.html">os</a></li>
@@ -775,11 +776,14 @@ hidden from onlookers, not from a server in the middle.</p>
 <p>The system's roots load once, at the first session that needs them. <code>roots</code> without a certificate is
 <code>error.Unsupported</code>, never the system's roots. Windows does not take roots of its own yet: a chain that they do not sign
 would fall to the system's trust there. TLS 1.2 takes only servers with RSA certificates
-(ECDHE-RSA). There are no client certificates, no session resumption and no ALPN.</p>
+(ECDHE-RSA). There are no client certificates: a server that asks for one,
+as MySQL does, gets an empty Certificate message, which it takes unless it requires one. There is no session resumption
+and no ALPN.</p>
 <p><code>decrypt</code> keeps the bytes of a record that is not whole for the next call, so give it what the socket read, as it
 came. Records that came with the end of the handshake wait in the session: call <code>decrypt({})</code> before reading the socket
 when the server speaks first. After an error, or after <code>close</code>, the session takes nothing more (<code>error.Protocol</code>). A
-handshake longer than 256 KiB is <code>error.Protocol</code>, and <code>handshake</code> after the end gives nothing to send.</p>
+handshake longer than 256 KiB or than 64 attempts (a call that completes a record runs the handshake again from the start),
+or with an empty record, is <code>error.Protocol</code>, and <code>handshake</code> after the end gives nothing to send.</p>
 <p>A malformed certificate is <code>error.Certificate</code>, like one that is not trusted: Cyber keeps a copy of Zig's client and
 certificate parser whose DER reader checks its bounds, and that takes as an issuer only a CA (basicConstraints, with
 its path length). A leaf whose extKeyUsage leaves out serverAuth, a certificate with a critical extension that the

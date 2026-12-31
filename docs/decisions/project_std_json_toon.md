@@ -189,9 +189,9 @@ ReleaseFast에서 1.5 MB JSON(객체 1만 개)의 파싱이 약 0.15초, 직렬�
 
 | | 타입 엄격 | 모르는 멤버 | 두 번 나온 키 |
 | --- | --- | --- | --- |
-| Rust serde | 기본 엄격(숫자 → 문자열 없음) | 무시, `deny_unknown_fields` | 오류 |
+| Rust serde | 기본 엄격(숫자 → 문자열 없음) | 무시, `deny_unknown_fields` | derive한 struct는 오류, map은 마지막 값 |
 | Go `encoding/json` | 엄격, `,string` 태그 | 무시, `DisallowUnknownFields` | 마지막 값 |
-| pydantic v2 | 느슨(lax) 기본, `strict` | 무시, `extra='forbid'` | 마지막 값 |
+| pydantic v2 | lax 기본(그래도 숫자 → `str`은 거부), `strict` | 무시, `extra='forbid'` | 마지막 값 |
 | Zig `std.json` | 엄격 | 기본 오류, `ignore_unknown_fields` | 기본 오류(`duplicate_field_behavior`) |
 | Nim `std/json` `to` | 엄격 | 무시 | 마지막 값 |
 
@@ -202,4 +202,9 @@ ReleaseFast에서 1.5 MB JSON(객체 1만 개)의 파싱이 약 0.15초, 직렬�
   모두가 허용하므로 둔다.
 - `ignore_unknown: false`: 새 오류 `UnknownField`, `diag.path`는 그 멤버. 오류 집합에 이름이 하나 늘었다(1.0 전이라 바로).
 - 파서에는 `ParseOptions.unique_keys`를 더했다. 16개 넘는 객체의 색인을 그대로 쓴다.
+- `toon.DecodeOptions.strict`는 기본이 켜짐이고 `json`은 꺼짐이다: TOON은 이 모듈이 처음 읽는 꼴이고, JSON은 남이 쓴
+  큰 생태계라 지금의 느슨함에 기대는 코드가 있다.
+- Fable 리뷰: 두 번 나온 키를 값보다 먼저 검사해 위치가 키를 가리킨다. 입력이 고른 키는 64바이트를 넘거나 제어 문자 ·
+  backtick이 있으면 메시지에 넣지 않는다(`diag.path`가 따옴표로 보여 줌). 다시 쓰는 `Diag`의 `path` · `line` · `col`을
+  `parse` · `to`가 지운다. 모르는 멤버 검사가 필드 변환보다 먼저라 빠진 필드보다 이긴다(문서에 적음).
 - 확인: `src/test/modules/json_strict.cy`.

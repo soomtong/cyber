@@ -365,6 +365,7 @@ fn parse(src str, opts ParseOptions) -> ParseError!Value:
     return parse(src, opts, &&diag)
 
 fn parse(src str, opts ParseOptions, diag &&Diag) -> ParseError!Value:
+    diag.path = ''
     if !str.is_utf8(src.span()):
         diag.msg = 'The input is not valid UTF-8.'
         return error.Unicode
@@ -528,6 +529,7 @@ fn to(%T type, v Value, opts DecodeOptions) -> ConvertError!T:
 --| `to` with options. On failure, `diag.msg` tells why and `diag.path` where.
 fn to(%T type, v Value, opts DecodeOptions, diag &&Diag) -> ConvertError!T:
     diag.path = ''
+    diag.line, diag.col, diag.pos = 0, 0, 0
     res := to_ref(T, &v, &opts, diag) !else |err|:
         diag.path = '$' + diag.path
         return err
@@ -784,7 +786,7 @@ fn to(%T type, v Value, opts DecodeOptions, diag &&Diag) -> ConvertError!T:
                         if !opts.ignore_unknown:
                             for o.entries |e|:
                                 if !is_field(T, e.key):
-                                    diag.msg = '`%{e.key}` is not a field of `%{type.name(T)}`.'
+                                    diag.msg = 'The member %{quoted_key(e.key)}is not a field of `%{type.name(T)}`.'
                                     diag.path = key_path(e.key)
                                     return error.UnknownField
                         var res T = undef
@@ -878,6 +880,16 @@ fn to(%T type, v Value, opts DecodeOptions, diag &&Diag) -> ConvertError!T:
     return res
 
 --| Returns `.key` for a plain key and `["key"]` for another one.
+-- A key that the input chose, quoted with a space after it for a message, or nothing when it is long or holds a byte
+-- that would break the message: `diag.path` shows it in any case.
+-fn quoted_key(key str) -> str:
+    if key.len() > 64:
+        return ''
+    for 0..key.len() |i|:
+        if key[i] < 0x20 or key[i] == '`' or key[i] == 0x7f:
+            return ''
+    return '`%{key}` '
+
 -fn key_path(key str) -> str:
     plain := key.len() > 0
     for 0..key.len() |i|:
@@ -1202,6 +1214,11 @@ fn (&&Parser) object() -> ParseError!Value:
         if self.peek() != '"':
             return self.fail('Expected a string key in an object, found %{self.found()}.')
         key := self.string()!
+        if self.unique_keys:
+            -- The index exists once the object has more than 16 entries.
+            dup := if (index.size() == 0) obj.contains(key) else index.contains(key)
+            if dup:
+                return self.fail('The key %{quoted_key(key)}comes twice in an object.')
         self.skip_ws()
         if self.peek() != ':':
             return self.fail('Expected `:` after an object key, found %{self.found()}.')
@@ -1210,11 +1227,6 @@ fn (&&Parser) object() -> ParseError!Value:
         val := self.value()!
         -- A duplicate key keeps its first position and takes the last value.
         n := obj.entries.len()
-        if self.unique_keys:
-            -- The index exists once the object has more than 16 entries.
-            dup := if (index.size() == 0) obj.contains(key) else index.contains(key)
-            if dup:
-                return self.fail('The key `%{key}` comes twice in an object.')
         if n < 16:
             obj.set(key, val)
         else:

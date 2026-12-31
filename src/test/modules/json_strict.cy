@@ -54,7 +54,7 @@ type List:
 closed := json.DecodeOptions{ignore_unknown: false}
 t.eq(error.UnknownField, json.decode(Task, '{"title": "a", "id": 9}', closed, &&diag).unwrap_error())
 t.eq('$.id', diag.path)
-t.eq('`id` is not a field of `Task`.', diag.msg)
+t.eq('The member `id` is not a field of `Task`.', diag.msg)
 t.eq(error.UnknownField, json.decode(List, '{"name": "n", "tasks": [{"title": "a"}, {"title": "b", "x": 1}]}', closed,
     &&diag).unwrap_error())
 t.eq('$.tasks[1].x', diag.path)
@@ -63,5 +63,48 @@ t.eq('5', json.decode(Task, '{"title": 5}', closed)!.title)
 -- `to` takes the options too.
 t.eq(error.Type, json.to(str, json.Value.int(5), strict).unwrap_error())
 t.eq('5', json.to(str, json.Value.int(5))!)
+
+-- The key that comes twice is found at the key, escaped or not, also as the 16th and 17th entry.
+t.eq(error.Syntax, json.decode(Task, '{"title": "a",\n "t\\u0069tle": {"big": [1, 2, 3]}}', strict, &&diag).unwrap_error())
+t.eq(2, diag.line)
+t.eq(14, diag.col)
+for {15, 16} |n|:
+    var obj str = '{'
+    for 0..n |i|:
+        obj += '"k%{i}": %{i}, '
+    obj += '"k0": 0}'
+    t.eq(error.Syntax, json.decode(Map[str, int], obj, strict).unwrap_error())
+
+-- A key that would break the message is left out of it; the path still has it.
+t.eq(error.UnknownField, json.decode(Task, '{"title": "a", "x`y": 1}', closed, &&diag).unwrap_error())
+t.eq('The member is not a field of `Task`.', diag.msg)
+t.eq('$["x`y"]', diag.path)
+
+-- An unknown member inside a map value or a choice payload, and before a missing field.
+type Shape enum:
+    case box Task
+    case none
+
+t.eq(error.UnknownField, json.decode(Map[str, Task], '{"a": {"title": "t", "q": 1}}', closed, &&diag).unwrap_error())
+t.eq('$.a.q', diag.path)
+t.eq(error.UnknownField, json.decode(Shape, '{"box": {"title": "t", "q": 1}}', closed, &&diag).unwrap_error())
+t.eq('$.box.q', diag.path)
+t.eq(error.UnknownField, json.decode(Task, '{"q": 1}', closed).unwrap_error())
+
+-- Strict for small integer types, and `to` with a number kept exact.
+t.eq(error.Type, json.decode(i8, '2.0', strict).unwrap_error())
+t.eq(error.Type, json.decode(byte, '1e1', strict).unwrap_error())
+exact := json.parse('2.0', json.ParseOptions{exact: true})!
+t.eq(error.Type, json.to(int, exact, strict, &&diag).unwrap_error())
+t.eq('Expected an integer, found `2.0`.', diag.msg)
+t.eq(2, json.to(int, exact)!)
+
+-- A `Diag` used again does not keep the place of the last failure.
+_ = json.decode(Task, '{"title": ', &&diag)
+t.eq(true, diag.line > 0)
+_ = json.decode(Task, '{"title": 5}', strict, &&diag)
+t.eq(0, diag.line)
+_ = json.decode(Task, '{"title": "a", "title": "b"}', strict, &&diag)
+t.eq('', diag.path)
 
 --cytest: pass

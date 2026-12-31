@@ -10293,7 +10293,7 @@ _ = json.decode(NewTask, '{"title": "a", "title": "b"}', opts)   -- error.Syntax
 _ = json.decode(NewTask, '{"title": "a", "id": 9}', opts)        -- error.UnknownField at `$.id`
 ```
 - `strict` refuses a number for a `str`, a number written with a fraction or an exponent (`2.0`, `1e2`) for an integer, and in `decode` an object with a key that it has twice: two programs could read `{"a": 1, "a": 2}` differently. An integer for a float still converts. `json.parse(src, {unique_keys: true})` refuses the twice keys alone.
-- `ignore_unknown: false` refuses a member that is not a field of the struct, at its path, so a misspelled member is not silently lost.
+- `ignore_unknown: false` refuses a member that is not a field of the struct, at its path, so a misspelled member is not silently lost. It is checked before the fields: an object with an unknown member and a missing field is `error.UnknownField`.
 - `json.to(T, v, opts)` takes the same options.
 
 On failure a `json.Diag` tells where through `path`, and `to` returns a name of `json.ConvertError`:

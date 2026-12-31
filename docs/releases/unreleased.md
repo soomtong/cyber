@@ -165,7 +165,8 @@
   문장과 따로 보낸다(extended protocol). SCRAM-SHA-256 · MD5 · 평문 비밀번호 로그인, Unix 소켓.
 - `postgres` 2단계: `transaction(f)`(오류면 rollback, 안쪽은 savepoint, 실패한 문장 뒤는 `25P02`), fiber가 나눠 쓰는
   `pool`(`max` · `wait_timeout` · `idle_timeout` · `max_lifetime`), `Config.statement_timeout` · `read_timeout`,
-  `cancel_key()`와 `pg.cancel`. TLS는 아직 없다.
+  `cancel_key()`와 `pg.cancel`. 문장이나 트랜잭션 도중 취소된 fiber가 남긴 연결은 다음 호출에서 `error.Closed`다.
+  풀은 기다리는 순서대로 연결을 준다. TLS는 아직 없다.
 
 - `hash.pbkdf2(alg, password, salt, rounds, length)`: PBKDF2(RFC 8018)로 키를 만든다. PostgreSQL의 SCRAM-SHA-256 로그인에
   쓴다(`docs/specs/2026-12-31-sql-clients-plan.md`). `.blake3`, 1 ~ 4294967295 밖의 횟수 · 길이는 panic이다.

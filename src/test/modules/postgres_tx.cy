@@ -236,4 +236,120 @@ fn impatient(port int) -> !void:
 
 with_listener(mute, impatient)!
 
+-- A function that ends the transaction itself, a `transaction` inside one that `exec('BEGIN')` opened, and a
+-- `statement_timeout` under a millisecond.
+fn self_end(port int) -> !void:
+    var c pg.Config = cfg(port)
+    c.statement_timeout = time.micros(500)
+    db := pg.connect(c)!
+    t.eq(error.Server, db.transaction(fn(tx &&pg.Conn) -> !int:
+        return tx.exec('ROLLBACK')).unwrap_error())
+    t.eq('25000', db.last_error().?.code)
+    _ = db.exec('BEGIN')!
+    t.eq(error.Boom, db.transaction(fn(tx &&pg.Conn) -> !int:
+        return error.Boom).unwrap_error())
+    t.eq(db.transaction_status(), 'T')
+
+fn self_end_server(l &net.Listener) -> !void:
+    r := Reader{conn: ^l.accept()!}
+    params := login(&&r)!
+    t.eq({'statement_timeout', '1'}, params[2..4])
+    for {
+        Step{sql: 'BEGIN', reply: done('BEGIN', 'T')},
+        Step{sql: 'ROLLBACK', reply: done('ROLLBACK', 'I')},
+        Step{sql: 'BEGIN', reply: done('BEGIN', 'T')},
+        Step{sql: 'SAVEPOINT cyber_0', reply: done('SAVEPOINT', 'T')},
+        Step{sql: 'ROLLBACK TO SAVEPOINT cyber_0; RELEASE SAVEPOINT cyber_0', reply: done('ROLLBACK', 'T')},
+    } |step|:
+        t.eq(step.sql, r.query()!)
+        r.conn.write(step.reply)!
+
+with_listener(self_end_server, self_end)!
+
+-- A fiber that is cancelled runs no `!else`, only destructors. The connection it used must not be used again as if
+-- nothing happened: in the middle of a statement the rest of the answer is still to come, and in a transaction the
+-- server still holds it.
+fn stuck_statement(db &&pg.Conn) -> !void:
+    _ = db.exec('SELECT slow')!
+
+fn stuck_transaction(db &&pg.Conn) -> !void:
+    _ = db.transaction(fn(tx &&pg.Conn) -> !int:
+        _ = tx.exec('INSERT 1')!
+        time.sleep(time.seconds(5))
+        return 0)!
+
+fn cancelled(port int) -> !void:
+    db := pg.connect(cfg(port))!
+    scope |s|:
+        s.cancel_after(time.millis(50))
+        s.start(stuck_statement, {&&db})
+    t.eq(error.Closed, db.query_one(int, 'SELECT 42').unwrap_error())
+
+    db2 := pg.connect(cfg(port))!
+    scope |s|:
+        s.cancel_after(time.millis(50))
+        s.start(stuck_transaction, {&&db2})
+    t.eq(error.Closed, db2.exec('SELECT 1').unwrap_error())
+
+fn slow_server(l &net.Listener) -> !void:
+    r := Reader{conn: ^l.accept()!}
+    _ = login(&&r)!
+    t.eq('SELECT slow', r.query()!)
+    time.sleep(time.millis(150))
+    r.conn.write(done('SELECT 1', 'I'))!
+    r2 := Reader{conn: ^l.accept()!}
+    _ = login(&&r2)!
+    t.eq('BEGIN', r2.query()!)
+    r2.conn.write(done('BEGIN', 'T'))!
+    t.eq('INSERT 1', r2.query()!)
+    r2.conn.write(done('INSERT 0 1', 'T'))!
+
+with_listener(slow_server, cancelled)!
+
+-- A pool whose fiber is cancelled with a connection out: the pool counts it as closed and opens another.
+fn holder(p pg.Pool) -> !void:
+    _ = p.with(fn(db &&pg.Conn) -> !int:
+        time.sleep(time.seconds(5))
+        return 0)!
+
+fn pool_cancel(port int) -> !void:
+    p := pg.pool(cfg(port), {max: 1, wait_timeout: time.millis(500)})!
+    scope |s|:
+        s.cancel_after(time.millis(50))
+        s.start(holder, {p})
+    t.eq(0, p.open())
+    t.eq(1, p.exec('SELECT 1')!)
+
+session({Step{sql: '', reply: {}}, Step{sql: 'SELECT 1', reply: done('SELECT 1', 'I')}}, pool_cancel)!
+
+-- One fiber that runs statements one after another does not starve another one that waits for the connection: the
+-- greedy one keeps at it for 400 ms, and the patient one may wait only 200 ms.
+fn greedy(p pg.Pool) -> !void:
+    start := time.monotonic()
+    while time.monotonic() - start < time.millis(400):
+        _ = p.exec('SELECT 1')!
+
+fn patient(p pg.Pool, log ^ArrayStore[int]) -> !void:
+    time.sleep(time.millis(5))
+    log << p.exec('SELECT 1')!
+
+fn fair(port int) -> !void:
+    p := pg.pool(cfg(port), {max: 1, wait_timeout: time.millis(200)})!
+    log := ^ArrayStore[int]{}
+    scope |s|:
+        s.start(greedy, {p})
+        s.start(patient, {p, log})
+    t.eq(1, log.len())
+
+fn many_server(l &net.Listener) -> !void:
+    r := Reader{conn: ^l.accept()!}
+    _ = login(&&r)!
+    while:
+        q := r.query() !else |err|:
+            return
+        t.eq('SELECT 1', q)
+        r.conn.write(done('SELECT 1', 'I'))!
+
+with_listener(many_server, fair)!
+
 --cytest: pass

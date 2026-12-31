@@ -139,8 +139,11 @@ type Conn:
     -last    ?ServerError = none
     -host    str = ''
     -port    int = 0
-    -- How many `transaction` calls are open, the outer one with `BEGIN` and the inner ones with savepoints.
-    -depth   int = 0
+    -- A statement was sent and its `ReadyForQuery` has not come yet. A fiber that was cancelled in a statement leaves
+    -- it set, and the next call gives the connection up: the rest of the old answer is still on the way.
+    -busy    bool = false
+    -- The `transaction` calls that are open. It is a reference so that the guard of a cancelled fiber can mark it.
+    -tx      ^TxState = ^TxState{}
 
 --| Reads a URL such as `postgres://user:password@host:5432/database?application_name=x` into a `Config`. The user,
 --| the password and the database may be percent-encoded. `host=/tmp` in the query is the directory of a Unix socket.
@@ -221,8 +224,16 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
         has_nul(cfg.password ?else ''):
         why.* = ServerError{message: 'The user, the database, the application name or the password holds a 0 byte.'}
         return error.InvalidArgument
-    sock := if (cfg.host.starts_with('/')) net.connect_unix('%{cfg.host}/.s.PGSQL.%{cfg.port}', {timeout: cfg.connect_timeout})!
-        else net.connect(cfg.host, cfg.port, {timeout: cfg.connect_timeout})!
+    if cfg.statement_timeout |st|:
+        if st < time.millis(0) or st.millis() > 0x7fffffff:
+            why.* = ServerError{message: 'The `statement_timeout` is %{st}, out of 0 to 24 days.'}
+            return error.InvalidArgument
+    sock := if (cfg.host.starts_with('/')) net.connect_unix('%{cfg.host}/.s.PGSQL.%{cfg.port}', {timeout: cfg.connect_timeout}) !else |err|:
+            why.* = ServerError{message: 'The connection failed: %{err}.'}
+            return err
+        else net.connect(cfg.host, cfg.port, {timeout: cfg.connect_timeout}) !else |err|:
+            why.* = ServerError{message: 'The connection failed: %{err}.'}
+            return err
     c := Conn{sock: move sock, buf: []byte(16 * 1024, 0), params: {}}
     if cfg.connect_timeout |t|:
         c.deadline = time.monotonic() + t
@@ -262,6 +273,7 @@ fn (&&Conn) exec(sql str) -> Error!int:
     self.check_open()!
     self.last = none
     self.check_sql(sql)!
+    self.busy = true
     msg := []byte{'Q', 0, 0, 0, 0}
     msg += sql.to_bytes()
     msg.append(0)
@@ -283,6 +295,7 @@ fn (&&Conn) exec(sql str) -> Error!int:
                 if body.len() < 1:
                     return self.protocol_error(kind)
                 self.status = body[0]
+                self.busy = false
                 break
             case 'T', 'D', 'I':
                 pass
@@ -337,36 +350,60 @@ fn (&&Conn) query(%T type, sql str, args [&const]Param) -> Error![]T:
 --| ```
 fn (&&Conn) transaction(f &OpaqueFunc[fn(&&Conn) -> !%R]) -> !R:
     self.check_open()!
-    name := 'cyber_%{self.depth}'
-    _ = self.exec(if (self.depth == 0) 'BEGIN' else 'SAVEPOINT ' + name)!
-    self.depth += 1
-    res := f(self) !else |err|:
-        self.depth -= 1
-        self.end_transaction(false, name)
-        return err
-    self.depth -= 1
     if self.status == 'E':
-        self.end_transaction(false, name)
+        self.last = ServerError{severity: 'ERROR', code: '25P02',
+            message: 'The transaction of the connection has failed: roll it back before a new one.'}
+        return error.Server
+    -- Inside another `transaction`, or a transaction that `exec('BEGIN')` opened, this one is a savepoint.
+    nested := self.tx.depth > 0 or self.status == 'T'
+    name := 'cyber_%{self.tx.depth}'
+    _ = self.exec(if (nested) 'SAVEPOINT ' + name else 'BEGIN')!
+    self.tx.depth += 1
+    guard := TxGuard{st: self.tx}
+    res := f(self) !else |err|:
+        guard.done = true
+        self.tx.depth -= 1
+        self.roll_back(nested, name)
+        return err
+    guard.done = true
+    self.tx.depth -= 1
+    if self.status == 'I':
+        self.last = ServerError{severity: 'ERROR', code: '25000',
+            message: 'The function of `transaction` ended the transaction itself with `COMMIT` or `ROLLBACK`.'}
+        return error.Server
+    if self.status == 'E':
+        self.roll_back(nested, name)
         self.last = ServerError{severity: 'ERROR', code: '25P02',
             message: 'A statement in the transaction failed, so it was rolled back instead of committed.'}
         return error.Server
-    _ = self.exec(if (self.depth == 0) 'COMMIT' else 'RELEASE SAVEPOINT ' + name)!
+    _ = self.exec(if (nested) 'RELEASE SAVEPOINT ' + name else 'COMMIT')!
     return res
+
+-type TxState:
+    depth     int = 0
+    abandoned bool = false
+
+-- Marks the transaction of a fiber that was cancelled in the function of `transaction`, which runs no `!else`. The
+-- server still holds the transaction, so the next call gives the connection up.
+-type TxGuard:
+    st   ^TxState
+    done bool = false
+
+fn (&TxGuard) @deinit():
+    if !self.done:
+        self.st.depth -= 1
+        self.st.abandoned = true
 
 -- Rolls back a transaction or a savepoint whose function failed. An error of the rollback itself leaves the error of
 -- the function to the caller; a connection that broke cannot roll back and is given up anyway.
--fn (&&Conn) end_transaction(commit bool, name str):
+-fn (&&Conn) roll_back(nested bool, name str):
     if self.broken:
         return
     last := self.last
-    if self.depth == 0:
-        _ = self.exec('ROLLBACK') !else |err|:
-            self.last = last
-            return
-    else:
-        _ = self.exec('ROLLBACK TO SAVEPOINT %{name}; RELEASE SAVEPOINT %{name}') !else |err|:
-            self.last = last
-            return
+    sql := if (nested) 'ROLLBACK TO SAVEPOINT %{name}; RELEASE SAVEPOINT %{name}' else 'ROLLBACK'
+    _ = self.exec(sql) !else |err|:
+        self.last = last
+        return
     self.last = last
 
 --| What `cancel` needs to stop the statement that a connection runs. It is a plain value, so another fiber or a
@@ -385,8 +422,13 @@ fn (&Conn) cancel_key() -> CancelKey:
 --| then fails with `error.Server` and SQLSTATE `57014`. The server gives no answer, so a statement that already ended
 --| is not an error, and the cancel can come too late.
 fn cancel(key CancelKey) -> Error!void:
-    sock := if (key.host.starts_with('/')) net.connect_unix('%{key.host}/.s.PGSQL.%{key.port}')!
-        else net.connect(key.host, key.port)!
+    cancel(key, none)!
+
+--| `cancel` that waits at most `timeout` for the new connection.
+fn cancel(key CancelKey, timeout ?time.Duration) -> Error!void:
+    sock := if (key.host.starts_with('/')) net.connect_unix('%{key.host}/.s.PGSQL.%{key.port}', {timeout: timeout})!
+        else net.connect(key.host, key.port, {timeout: timeout})!
+    sock.set_timeout(timeout)!
     var out []byte = {}
     binary.append(&&out, i32(16), .big)
     binary.append(&&out, i32(80877102), .big)
@@ -421,6 +463,7 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
     self.check_open()!
     self.last = none
     self.check_sql(sql)!
+    self.busy = true
     var out []byte = {}
     -- Parse: an unnamed statement, the types of the parameters left to the server.
     p_at := begin_msg(&&out, 'P')
@@ -496,6 +539,7 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
                 if body.len() < 1:
                     return self.protocol_error(kind)
                 self.status = body[0]
+                self.busy = false
                 break
             case '1', '2', 'n', 'I', 's':
                 pass
@@ -539,7 +583,9 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
         add_cstr(&&out, name)
     if cfg.statement_timeout |st|:
         add_cstr(&&out, 'statement_timeout')
-        add_cstr(&&out, str(st.millis()))
+        -- 0 turns the limit off, so a time under a millisecond is one millisecond.
+        ms := st.millis()
+        add_cstr(&&out, str(if (ms == 0 and st > time.millis(0)) 1 else ms))
     add_cstr(&&out, 'client_encoding')
     add_cstr(&&out, 'UTF8')
     out.append(0)
@@ -651,7 +697,9 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
         self.last = ServerError{message: 'The statement holds a 0 byte.'}
         return error.InvalidArgument
 
--fn (&Conn) check_open() -> Error!void:
+-fn (&&Conn) check_open() -> Error!void:
+    if self.busy or self.tx.abandoned:
+        self.broken = true
     if self.broken:
         return error.Closed
 
@@ -1001,6 +1049,42 @@ type Pool:
     created time.Duration
     used    time.Duration
 
+-- A connection that is out of the pool. When its fiber is cancelled it is destructed without `release`, and the pool
+-- counts it as closed: its socket closes with it.
+-type Lease:
+    with NoCopy
+    st      ^PoolState
+    conn    ^Conn
+    created time.Duration
+    done    bool = false
+
+fn (&Lease) @deinit():
+    if !self.done:
+        self.st.open -= 1
+
+-- A connection that `acquire` is opening, counted in `open` before it is there.
+-type Opening:
+    st   ^PoolState
+    done bool = false
+
+fn (&Opening) @deinit():
+    if !self.done:
+        self.st.open -= 1
+
+-- A place in the line of the calls that wait for a connection. A call takes one only when nobody waits before it.
+-type Waiting:
+    st ^PoolState
+    id int = -1
+
+fn (&Waiting) @deinit():
+    if self.id < 0:
+        return
+    var rest []int = {}
+    for self.st.waiters |w|:
+        if w != self.id:
+            rest.append(w)
+    self.st.waiters = rest
+
 -type PoolState:
     cfg    Config
     opts   PoolOptions
@@ -1008,6 +1092,9 @@ type Pool:
     open   int = 0
     closed bool = false
     last   ?ServerError = none
+    -- The tickets of the calls that wait, in their order, and the next ticket.
+    waiters []int = {}
+    ticket  int = 0
 
 --| A pool for the URL of `parse_url`.
 fn pool(text str) -> Error!Pool:
@@ -1027,51 +1114,51 @@ fn pool(cfg Config, opts PoolOptions) -> Error!Pool:
 --| in a transaction is rolled back first; one that broke is closed.
 #[runs_script]
 fn (&Pool) with(f &OpaqueFunc[fn(&&Conn) -> !%R]) -> !R:
-    entry := self.acquire()!
-    res := f(&&entry.conn.*) !else |err|:
-        self.release(entry)
+    lease := self.acquire()!
+    res := f(&&lease.conn.*) !else |err|:
+        self.release(&&lease)
         return err
-    self.release(entry)
+    self.release(&&lease)
     return res
 
 --| Runs `f` in a transaction on a connection of the pool, as `Conn.transaction` does.
 #[runs_script]
 fn (&Pool) transaction(f &OpaqueFunc[fn(&&Conn) -> !%R]) -> !R:
-    entry := self.acquire()!
-    res := entry.conn.*.transaction(f) !else |err|:
-        self.release(entry)
+    lease := self.acquire()!
+    res := lease.conn.*.transaction(f) !else |err|:
+        self.release(&&lease)
         return err
-    self.release(entry)
+    self.release(&&lease)
     return res
 
 --| `exec` on a connection of the pool.
 #[runs_script]
 fn (&Pool) exec(sql str) -> Error!int:
-    entry := self.acquire()!
-    res := entry.conn.*.exec(sql) !else |err|:
-        self.release(entry)
+    lease := self.acquire()!
+    res := lease.conn.*.exec(sql) !else |err|:
+        self.release(&&lease)
         return err
-    self.release(entry)
+    self.release(&&lease)
     return res
 
 --| `exec` with arguments on a connection of the pool.
 #[runs_script]
 fn (&Pool) exec(sql str, args [&const]Param) -> Error!int:
-    entry := self.acquire()!
-    res := entry.conn.*.exec(sql, args) !else |err|:
-        self.release(entry)
+    lease := self.acquire()!
+    res := lease.conn.*.exec(sql, args) !else |err|:
+        self.release(&&lease)
         return err
-    self.release(entry)
+    self.release(&&lease)
     return res
 
 --| `query` on a connection of the pool. A server error leaves its `ServerError` in `last_error()`.
 #[runs_script]
 fn (&Pool) query(%T type, sql str, args [&const]Param) -> Error![]T:
-    entry := self.acquire()!
-    res := entry.conn.*.query(T, sql, args) !else |err|:
-        self.release(entry)
+    lease := self.acquire()!
+    res := lease.conn.*.query(T, sql, args) !else |err|:
+        self.release(&&lease)
         return err
-    self.release(entry)
+    self.release(&&lease)
     return res
 
 --| `query` without arguments on a connection of the pool.
@@ -1110,27 +1197,34 @@ fn (&Pool) close():
     self.st.idle = {}
 
 #[runs_script]
--fn (&Pool) acquire() -> Error!PoolIdle:
+-fn (&Pool) acquire() -> Error!Lease:
     st := self.st
-    var start time.Duration = time.monotonic()
+    start := time.monotonic()
+    wait := Waiting{st: st}
     while:
         if st.closed:
             return error.Closed
         now := time.monotonic()
-        if st.idle.pop() |e|:
-            if self.expired(&e, now):
-                e.conn.*.close()
-                st.open -= 1
-                continue
-            return e
-        if st.open < st.opts.max:
-            st.open += 1
-            var why ServerError = {}
-            c := connect(st.cfg, &&why) !else |err|:
-                st.open -= 1
-                st.last = why
-                return err
-            return PoolIdle{conn: ^(move c), created: now, used: now}
+        if st.waiters.len() == 0 or (wait.id >= 0 and st.waiters[0] == wait.id):
+            if st.idle.pop() |e|:
+                if self.expired(&e, now):
+                    e.conn.*.close()
+                    st.open -= 1
+                    continue
+                return Lease{st: st, conn: e.conn, created: e.created}
+            if st.open < st.opts.max:
+                st.open += 1
+                opening := Opening{st: st}
+                var why ServerError = {}
+                c := connect(st.cfg, &&why) !else |err|:
+                    st.last = why
+                    return err
+                opening.done = true
+                return Lease{st: st, conn: ^(move c), created: now}
+        if wait.id < 0:
+            wait.id = st.ticket
+            st.ticket += 1
+            st.waiters.append(wait.id)
         if st.opts.wait_timeout |t|:
             if now - start >= t:
                 st.last = ServerError{message: 'All %{st.opts.max} connections of the pool stayed busy for %{t}.'}
@@ -1147,15 +1241,18 @@ fn (&Pool) close():
             return true
     return false
 
--fn (&Pool) release(e PoolIdle):
+-fn (&Pool) release(lease &&Lease):
     st := self.st
-    c := e.conn
-    st.last = c.last
+    c := lease.conn
+    lease.done = true
+    -- Only a failure is kept, so that `last_error()` tells the last error even after calls that went well.
+    if c.last |err|:
+        st.last = err
     if !c.broken and c.status != 'I':
         -- A failed rollback leaves the status as it was, so the connection is closed below.
         _ = c.*.exec('ROLLBACK') !else -1
-    if c.broken or st.closed or c.status != 'I':
+    if c.broken or st.closed or c.status != 'I' or c.busy or c.tx.abandoned:
         c.*.close()
         st.open -= 1
         return
-    st.idle.append(PoolIdle{conn: c, created: e.created, used: time.monotonic()})
+    st.idle.append(PoolIdle{conn: c, created: lease.created, used: time.monotonic()})

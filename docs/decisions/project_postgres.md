@@ -73,6 +73,20 @@
   `read_timeout`은 로그인 뒤의 소켓 시간 제한이고, 넘으면 연결을 버린다. `cancel_key()`는 보낼 수 있는 값이고
   `pg.cancel(key)`는 새 연결로 `CancelRequest`를 보낸다(libpq `PQgetCancel` 꼴). fiber 취소와 잇는 자동 취소는 하지 않았다.
 - `begin`은 예약어라 메서드 이름으로 쓸 수 없다.
+- Fable 리뷰(2026-12-31)로 고친 것. fiber 취소는 오류가 아니라 멈춘 자리에서 끝나고 지역 값만 소멸하므로 `!else` 정리가
+  돌지 않는다. 그래서 정리는 `@deinit` 가드로 한다.
+  - 풀: 빌린 연결은 `Lease`(`@deinit`에서 `open`을 줄임), 여는 중인 연결은 `Opening`이 센다. 전에는 취소 한 번에 `open`이
+    남아 풀이 고갈됐다.
+  - 트랜잭션: `TxGuard`가 `^TxState`에 `abandoned`를 적고, 다음 호출은 연결을 버린다(`error.Closed`). 전에는 깊이가 남아
+    다음 `transaction`이 `BEGIN` 대신 savepoint를 보내고, 성공을 돌려주면서 커밋하지 않았다.
+  - 문장(1단계부터 있던 것): 보낸 뒤 `ReadyForQuery`까지 `busy`를 세운다. 남아 있으면 다음 호출에서 연결을 버린다.
+    전에는 앞 문장의 남은 응답을 다음 질의의 답으로 읽었다(`SELECT 43`이 42를 돌려줌). 연결을 버리는 쪽을 택한 것은,
+    남은 응답을 읽어 넘기면 취소된 문장이 서버에서 끝날 때까지 기다려야 하기 때문이다.
+  - 대기 순서: 기다리는 호출에 번호를 주고 맨 앞만 연결을 가져간다(`Waiting`, 취소되면 `@deinit`에서 줄에서 빠짐).
+    전에는 쉬지 않고 문장을 돌리는 fiber 하나가 2 ms마다 깨는 다른 fiber를 굶겼다.
+  - `f`가 스스로 `COMMIT` · `ROLLBACK`하면 `25000`이다. 수동 `BEGIN` 안의 `transaction`은 savepoint다. `statement_timeout`은
+    1 ms 미만이면 1 ms, 0이면 끔, 범위 밖은 `error.InvalidArgument`다. `pool.last_error()`는 실패만 남긴다. 소켓 연결 실패도
+    `why`에 채운다. `cancel(key, timeout)`을 더했다.
 
 ## 다음 후보
 

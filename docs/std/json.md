@@ -27,6 +27,7 @@ test.eq('b', v['tags'][1].as_str().?)
 | --- | --- |
 | `parse(src)`, `parse(src, &&diag)` | Text to `Value`. `diag` gets the line, column and reason. |
 | `decode(T, src)`, `to(T, value)` | Text or `Value` to a Cyber type. `diag.path` tells which member failed. |
+| `decode(T, src, opts)`, `to(T, value, opts)` | With `DecodeOptions`: `strict` and `ignore_unknown: false` for the input of an API. |
 | `stringify(value)`, `stringify(value, indent)` | `Value` to compact or indented text. |
 | `encode(x)`, `from(x)` | A Cyber value to text or to a `Value`. |
 | `v['key']`, `v[i]`, `v.get(key)`, `v.at(i)` | Members and elements, with `Value.null` or `none` when missing. |
@@ -89,8 +90,9 @@ test.eq('{"a":1,"b":2}', json.stringify(json.Value.object(obj)))
 ```
 
 `decode` ignores members that no field takes, and unlike [toml](toml.md) does not list them. A misspelled optional
-or defaulted member is silently lost. `decode` also does not turn `"5"` into an `int` (`error.Type`), though a `str`
-field takes a number as its text.
+or defaulted member is silently lost; `{ignore_unknown: false}` makes it `error.UnknownField`. `decode` also does not
+turn `"5"` into an `int` (`error.Type`), though a `str` field takes a number as its text and an integer field takes
+`2.0`. `{strict: true}` refuses both, and a key that an object has twice, as the body of a request should be read.
 
 The parser takes strict JSON only: no comments, trailing commas, `NaN` or byte order mark, and one value per text.
 For JSON Lines, parse each line. Strip a BOM from a file that a Windows editor saved. Nesting is limited to 256

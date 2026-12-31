@@ -10279,9 +10279,27 @@ An object keeps its keys in insertion order. A duplicate key keeps its first pos
 - An integer type takes a whole float such as `3e2`, and a float type takes an integer.
 - `str` takes any number as its text, so a large ID can be read whole whatever its size.
 
+These rules are lenient, for JSON that others wrote. For the body of a request, where a value of the wrong kind is the client's mistake, pass `json.DecodeOptions` (as Go's `DisallowUnknownFields`, serde's `deny_unknown_fields` and pydantic's strict mode do):
+```cy
+type NewTask:
+    title str
+    count int = 1
+
+opts := json.DecodeOptions{strict: true, ignore_unknown: false}
+var diag json.Diag = {}
+_ = json.decode(NewTask, '{"title": 5}', opts, &&diag)           -- error.Type at `$.title`
+_ = json.decode(NewTask, '{"title": "a", "count": 2.0}', opts)   -- error.Type
+_ = json.decode(NewTask, '{"title": "a", "title": "b"}', opts)   -- error.Syntax
+_ = json.decode(NewTask, '{"title": "a", "id": 9}', opts)        -- error.UnknownField at `$.id`
+```
+- `strict` refuses a number for a `str`, a number written with a fraction or an exponent (`2.0`, `1e2`) for an integer, and in `decode` an object with a key that it has twice: two programs could read `{"a": 1, "a": 2}` differently. An integer for a float still converts. `json.parse(src, {unique_keys: true})` refuses the twice keys alone.
+- `ignore_unknown: false` refuses a member that is not a field of the struct, at its path, so a misspelled member is not silently lost.
+- `json.to(T, v, opts)` takes the same options.
+
 On failure a `json.Diag` tells where through `path`, and `to` returns a name of `json.ConvertError`:
 - `error.Type`: another kind of value or an unknown case name.
 - `error.MissingField`.
+- `error.UnknownField`, with `ignore_unknown: false`.
 - `error.Overflow`: a number out of the type's range, such as `1e39` for `f32`. A number too small for `f32` becomes 0 instead.
 
 `decode` returns `json.Error`, the names of both `json.ParseError` and `json.ConvertError`:

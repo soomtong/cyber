@@ -18,7 +18,7 @@ constants#6	CompileError: Undeclared variable `host`.
 constants#7	CompileError: Undeclared variable `Fields`.
 constants#9	CompileError: A slice cannot be a constant, because its copies share one buffer. Use a fixed array `[2]str`, or `global` for a value that changes.
 constants#10	CompileError: Undeclared variable `Words`.
-constants#12	CompileError: A path through this function ends without a `return`. Return a value on every path.
+constants#12	CompileError: The constant `K` is known at compile time, so it cannot read the local `n`. Declare it with `K := ...`.
 arithmetic-operators#1	CompileError: A value of the type `int` is not used. Write `_ = 1 + 2` to drop it.
 arithmetic-operators#3	CompileError: Undeclared variable `i`.
 arithmetic-operators#4	CompileError: A value of the type `byte` is not used. Write `_ = n + 2 * 8` to drop it.

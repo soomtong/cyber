@@ -1598,6 +1598,7 @@ fn test_modules(run: *Runner) void {
     run.case("modules/peg_error_switch_missing_error.cy");
     run.case("modules/peg_error_propagate_error.cy");
     run.case("modules/json_error_set.cy");
+    run.case("modules/json_strict.cy");
     run.case("modules/json_error_set_typo_error.cy");
     run.case("modules/json_error_set_propagate_error.cy");
     run.case("modules/time_error_set.cy");

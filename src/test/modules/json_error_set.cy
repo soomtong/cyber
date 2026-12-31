@@ -20,13 +20,14 @@ type Point:
     y int
 
 fn decode_kind(src str) -> str:
-    _ = json.decode(Point, src) !else |err|:
+    _ = json.decode(Point, src, {ignore_unknown: false}) !else |err|:
         switch err:
             case error.Syntax: return 'syntax'
             case error.Unicode: return 'unicode'
             case error.Type: return 'type'
             case error.MissingField: return 'missing'
             case error.Overflow: return 'overflow'
+            case error.UnknownField: return 'unknown'
     return 'ok'
 
 t.eq('ok', decode_kind('{"x": 1, "y": 2}'))
@@ -34,6 +35,7 @@ t.eq('syntax', decode_kind('{"x": 1'))
 t.eq('type', decode_kind('{"x": 1, "y": true}'))
 t.eq('missing', decode_kind('{"x": 1}'))
 t.eq('overflow', decode_kind('{"x": 1, "y": 1e300}'))
+t.eq('unknown', decode_kind('{"x": 1, "y": 2, "z": 3}'))
 
 -- `json.ConvertError` is the set of `to`.
 fn to_kind(v json.Value) -> str:
@@ -42,6 +44,7 @@ fn to_kind(v json.Value) -> str:
             case error.Type: return 'type'
             case error.MissingField: return 'missing'
             case error.Overflow: return 'overflow'
+            case error.UnknownField: return 'unknown'
     return 'ok'
 
 t.eq('ok', to_kind(json.Value.int(5)))

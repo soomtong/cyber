@@ -98,9 +98,8 @@ Redis 캐시 · 클라이언트별 레이트 리밋, 2026-12-31)이고, nginx `u
 `mysql`의 풀이 돌아오는 `Conn`의 마지막 문장 오류를 `pool.last_error()`에 남긴다(오류가 값을 싣지 못하는 언어라 Go
 `*pgconn.PgError` · Rust `sqlx::Error::Database` 대신 이 길). Fable 리뷰로 `get`이 빌려줄 때 지우게 했다(남은 옛 오류를
 다른 요청이 읽던 것). `pg.pool`이 첫 연결에서 실패하면 까닭을 잃던 것도 `pool(cfg, opts, &&why)`로 고쳤다. 예제는 SQLSTATE
-22 · 23을 400으로, 그 밖을 503으로 답하고 로그에 비밀번호를 쓰지 않는다. 고치지 않고 남긴 것: `json.decode`가 `str` 필드에 숫자를
-글로 받는다(`{"title": 5}`가 `"5"`, 큰 ID를 위한 결정). API 입력 검사에는 느슨하므로 엄격한 옵션이 필요한지 다음 예제에서
-본다. Debug 빌드는 이 예제를 컴파일하는 데 28초 걸린다(ReleaseSafe 0.4초, `api_cache.cy`도 24초): 원래 있던 Debug 속도다.
+22 · 23을 400으로, 그 밖을 503으로 답하고 로그에 비밀번호를 쓰지 않는다. `json.decode`가 `str` 필드에 숫자를 글로 받던 것(`{"title": 5}`가
+`"5"`, 큰 ID를 위한 결정)은 기본을 두고 `json.DecodeOptions{strict, ignore_unknown}`을 더해 풀었다(`project_std_json_toon.md`). Debug 빌드는 이 예제를 컴파일하는 데 28초 걸린다(ReleaseSafe 0.4초, `api_cache.cy`도 24초): 원래 있던 Debug 속도다.
 
 ## 진행 방식
 

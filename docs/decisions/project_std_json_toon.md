@@ -181,3 +181,25 @@ ReleaseFast에서 1.5 MB JSON(객체 1만 개)의 파싱이 약 0.15초, 직렬�
   이제 `sema_init.semaFieldDefault`가 struct 심볼의 해석 문맥(`pushSymResolveContext`)을 쌓고,
   `Chunk.hide_locals_below`로 그때까지의 proc 지역 변수를 감춘다(`lookupIdent2`). 기본값 안의 람다는 자기 지역 변수를
   본다. 컴파일 타임 리터럴(`cte`)도 같은 문맥을 쌓는다.
+
+## 엄격한 디코드 (2026-12-31)
+
+`examples/tasks_api.cy`에서 `{"title": 5}`가 제목 `"5"`가 되었다. 기본 규칙(숫자 → `str`, 정수형이 `2.0`을 받음, 모르는
+멤버 무시, 두 번 나온 키는 마지막 값)은 남이 쓴 JSON을 읽는 데 맞으므로 두고, 옵션을 더했다.
+
+| | 타입 엄격 | 모르는 멤버 | 두 번 나온 키 |
+| --- | --- | --- | --- |
+| Rust serde | 기본 엄격(숫자 → 문자열 없음) | 무시, `deny_unknown_fields` | 오류 |
+| Go `encoding/json` | 엄격, `,string` 태그 | 무시, `DisallowUnknownFields` | 마지막 값 |
+| pydantic v2 | 느슨(lax) 기본, `strict` | 무시, `extra='forbid'` | 마지막 값 |
+| Zig `std.json` | 엄격 | 기본 오류, `ignore_unknown_fields` | 기본 오류(`duplicate_field_behavior`) |
+| Nim `std/json` `to` | 엄격 | 무시 | 마지막 값 |
+
+- `DecodeOptions{strict bool = false, ignore_unknown bool = true}`. 둘을 나눈 것은 serde · Go · pydantic처럼 "타입이
+  틀림"과 "앞으로 생길 멤버"가 다른 결정이어서다. 요청 본문에는 둘 다 켠다.
+- `strict`: `str`은 문자열만, 정수형은 분수 · 지수 없이 쓴 수만(`Value.float`이면 거부, 원문이 없어 메시지는 "a number
+  with a fraction or an exponent"), `decode`에서 두 번 나온 키는 `error.Syntax`(파서 차이 공격을 막음). 정수 → float는
+  모두가 허용하므로 둔다.
+- `ignore_unknown: false`: 새 오류 `UnknownField`, `diag.path`는 그 멤버. 오류 집합에 이름이 하나 늘었다(1.0 전이라 바로).
+- 파서에는 `ParseOptions.unique_keys`를 더했다. 16개 넘는 객체의 색인을 그대로 쓴다.
+- 확인: `src/test/modules/json_strict.cy`.

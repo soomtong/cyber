@@ -121,12 +121,13 @@ fn not_allowed(allow str) -> http_server.Response:
     res.headers['Allow'] = allow
     return res
 
--- The body as `T`. On failure `diag` tells where it went wrong.
+-- The body as `T`. On failure `diag` tells where it went wrong. Strict, since a wrong body is the client's mistake: a
+-- number is not a title, a key does not come twice, and a member that is not a field is refused.
 fn body_of(%T type, req &http_server.Request, diag &&json.Diag) -> !T:
     text := req.text() !else |err|:
         diag.msg = 'It is not UTF-8.'
         return err
-    return json.decode(T, text, diag)
+    return json.decode(T, text, {strict: true, ignore_unknown: false}, diag)
 
 fn bad_body(diag &json.Diag) -> http_server.Response:
     -- `$` is the whole body: a member that is missing.

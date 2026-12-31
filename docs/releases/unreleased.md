@@ -186,6 +186,10 @@
 - `postgres` · `mysql`의 `pool.last_error()`: 마지막 문장이 실패한 `Conn`이 풀로 돌아오면 그 `ServerError`도 남긴다. 전에는
   연결 · 로그인 실패만 남아, `Conn`을 빌린 함수가 `error.Server`로 끝나면 핸들러가 까닭을 읽을 길이 없었다. 다음 `get`이
   지운다. `pool(cfg, opts, &&why)`는 첫 연결이 실패한 까닭을 준다(`connect(cfg, &&why)`와 같음).
+- `json.DecodeOptions`: `decode(T, src, opts)` · `to(T, v, opts)`. `strict`는 `str` 필드의 숫자, 정수 필드의 `2.0` · `1e2`,
+  `decode`에서 두 번 나오는 키(`error.Syntax`)를 거부한다. `ignore_unknown: false`는 필드가 아닌 멤버를 새 오류
+  `error.UnknownField`로 거부한다(`json.Error` · `json.ConvertError`에 더해져, 이 집합을 빠짐없이 `switch`하던 코드는 case가
+  하나 더 필요하다). `ParseOptions.unique_keys`. 기본은 지금처럼 느슨하다. `examples/tasks_api.cy`가 요청 본문에 쓴다.
 - 새 모듈 `pool`: 연결 풀의 관리(연결 세기, 유휴 연결, 기다리는 fiber의 먼저 온 순서 대기열, `idle_timeout` ·
   `max_lifetime`, 닫기)를 제네릭 `pool.Core[T]`로 뺐다. `redis` · `postgres` · `mysql`의 풀은 이 위에서 돈다. 연결을 만들고
   깨끗한지 보는 일은 각 모듈이 한다(`docs/decisions/project_pool.md`). `redis.PoolOptions`에 `max_lifetime`을 더했다.

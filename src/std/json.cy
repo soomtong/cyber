@@ -37,6 +37,8 @@ type ConvertError error:
     case MissingField
     --| A number does not fit the target type.
     case Overflow
+    --| A member that is not a field of the struct, with `DecodeOptions.ignore_unknown` off.
+    case UnknownField
 
 --| The errors of `decode`: `ParseError || ConvertError`.
 type Error error:
@@ -45,6 +47,7 @@ type Error error:
     case Type
     case MissingField
     case Overflow
+    case UnknownField
 
 --| A JSON value. `parse` picks the case of a number:
 --| - A number without a fraction or an exponent is an `int` when it fits, and a `number` otherwise.
@@ -74,6 +77,19 @@ type Object:
 type ParseOptions:
     --| Keeps every number with a fraction or an exponent as `Value.number` instead of `float`.
     exact bool = false
+    --| Refuses an object with a key that it has twice, as `{"a": 1, "a": 2}`, with `error.Syntax`. Without it the last
+    --| value wins, and two programs that read the text may not agree on it.
+    unique_keys bool = false
+
+--| How `decode` and `to` convert. The default is lenient, for reading JSON that others wrote; `strict` is for the
+--| input of an API, where a value of the wrong kind is the client's mistake.
+type DecodeOptions:
+    --| Refuses what the lenient rules accept: a number for a `str`, a number written with a fraction or an exponent
+    --| (`1.0`, `1e2`) for an integer, and, in `decode`, an object with a key that it has twice. An integer for a float
+    --| still converts.
+    strict         bool = false
+    --| Ignores a member that is not a field of the struct. Off, such a member is `error.UnknownField`.
+    ignore_unknown bool = true
 
 --| Where and why parsing or a conversion failed. `line` and `col` start at 1, and `col` counts bytes.
 --| Both are 0 for `error.Unicode`, and when a value did not convert.
@@ -352,7 +368,7 @@ fn parse(src str, opts ParseOptions, diag &&Diag) -> ParseError!Value:
     if !str.is_utf8(src.span()):
         diag.msg = 'The input is not valid UTF-8.'
         return error.Unicode
-    p := Parser{src: src, n: src.len(), exact: opts.exact}
+    p := Parser{src: src, n: src.len(), exact: opts.exact, unique_keys: opts.unique_keys}
     p.skip_ws()
     res := p.value() !else |err|:
         p.report(diag)
@@ -463,12 +479,21 @@ fn from(x %T) -> Value:
 --| Parses a JSON text and converts it to `T`, see `to`.
 fn decode(%T type, src str) -> Error!T:
     var diag Diag = {}
-    return decode(T, src, &&diag)
+    return decode(T, src, {}, &&diag)
 
 --| Parses a JSON text and converts it to `T`. On failure, `diag` tells where and why.
 fn decode(%T type, src str, diag &&Diag) -> Error!T:
-    v := parse(src, diag)!
-    return to(T, v, diag)
+    return decode(T, src, {}, diag)
+
+--| Parses a JSON text and converts it to `T` with `opts`, such as `{strict: true}` for the body of a request.
+fn decode(%T type, src str, opts DecodeOptions) -> Error!T:
+    var diag Diag = {}
+    return decode(T, src, opts, &&diag)
+
+--| `decode` with options. On failure, `diag` tells where and why.
+fn decode(%T type, src str, opts DecodeOptions, diag &&Diag) -> Error!T:
+    v := parse(src, ParseOptions{unique_keys: opts.strict}, diag)!
+    return to(T, v, opts, diag)
 
 --| Converts a `Value` to `T`, the reverse of `from`. `T` can be one of these types:
 --| - `bool`
@@ -486,15 +511,24 @@ fn decode(%T type, src str, diag &&Diag) -> Error!T:
 --| value of the field, or `none` for an optional without one. Members that are not fields are ignored.
 --|
 --| Returns `error.Type` for a value of another kind or an unknown case name, and `error.MissingField` for a missing
---| field.
+--| field. `DecodeOptions` makes the rules stricter.
 fn to(%T type, v Value) -> ConvertError!T:
     var diag Diag = {}
-    return to(T, v, &&diag)
+    return to(T, v, {}, &&diag)
 
 --| Converts a `Value` to `T`. On failure, `diag.msg` tells why and `diag.path` where, such as `$.users[1].id`.
 fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
+    return to(T, v, {}, diag)
+
+--| Converts a `Value` to `T` with `opts`.
+fn to(%T type, v Value, opts DecodeOptions) -> ConvertError!T:
+    var diag Diag = {}
+    return to(T, v, opts, &&diag)
+
+--| `to` with options. On failure, `diag.msg` tells why and `diag.path` where.
+fn to(%T type, v Value, opts DecodeOptions, diag &&Diag) -> ConvertError!T:
     diag.path = ''
-    res := to_ref(T, &v, diag) !else |err|:
+    res := to_ref(T, &v, &opts, diag) !else |err|:
         diag.path = '$' + diag.path
         return err
     return res
@@ -517,6 +551,23 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
 -fn mismatch(diag &&Diag, expected str, v &Value) -> ConvertError:
     diag.msg = 'Expected %{expected}, found %{v.kind()}.'
     return error.Type
+
+-- In strict mode an integer is written without a fraction or an exponent.
+-fn strict_whole(v &Value, diag &&Diag) -> ConvertError!void:
+    switch v.*:
+        case .int:
+            return
+        case .number |s|:
+            if !s.contains('.') and !s.contains('e') and !s.contains('E'):
+                return
+            diag.msg = 'Expected an integer, found `%{s}`.'
+            return error.Type
+        case .float:
+            -- The text is gone, and `2.0` would print as `2`.
+            diag.msg = 'Expected an integer, found a number with a fraction or an exponent.'
+            return error.Type
+        else:
+            return mismatch(diag, 'an integer', v)
 
 --| Returns a whole number as an `int`. A float must have no fraction and fit `int`.
 -fn to_whole(v &Value, diag &&Diag) -> ConvertError!int:
@@ -576,7 +627,7 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
         else:
             return none
 
--fn to_ref(%T type, v &Value, diag &&Diag) -> ConvertError!T:
+-fn to_ref(%T type, v &Value, opts &DecodeOptions, diag &&Diag) -> ConvertError!T:
     #if T == Value:
         return v.*
     #else T == Object:
@@ -596,8 +647,12 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
             case .str |s|:
                 return s
             case .number |s|:
+                if opts.strict:
+                    return mismatch(diag, 'a string', v)
                 return s
             else:
+                if opts.strict:
+                    return mismatch(diag, 'a string', v)
                 -- A number converts to its text, so that a large ID can be read as `str` whatever its size.
                 return v.number_text() ?else:
                     return mismatch(diag, 'a string', v)
@@ -627,7 +682,7 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
                 var res T = {}
                 #Elem := type.of(res[0])
                 for 0..a.len() |i|:
-                    elem := to_ref(Elem, &a[i], diag) !else |err|:
+                    elem := to_ref(Elem, &a[i], opts, diag) !else |err|:
                         diag.path = '[%{i}]' + diag.path
                         return err
                     res.append(elem)
@@ -642,7 +697,7 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
                     meta.error('`json.to` supports a `Map` with `str` keys, found `' + type.name(T) + '`.')
                 #Elem := type.of(res[''])
                 for o.entries |e|:
-                    elem := to_ref(Elem, &e.value, diag) !else |err|:
+                    elem := to_ref(Elem, &e.value, opts, diag) !else |err|:
                         diag.path = key_path(e.key) + diag.path
                         return err
                     res[e.key] = elem
@@ -652,6 +707,8 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
     #else:
         #switch type.info(T):
             #case .int |info|:
+                if opts.strict:
+                    strict_whole(v, diag)!
                 i := to_whole(v, diag)!
                 #if info.bits < 64:
                     if i < -(1 << (info.bits - 1)) or i >= (1 << (info.bits - 1)):
@@ -659,6 +716,8 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
                         return error.Overflow
                 return T(i)
             #case .raw |info|:
+                if opts.strict:
+                    strict_whole(v, diag)!
                 #if info.bits == 64:
                     if to_big_r64(v, diag)! |r|:
                         return r
@@ -675,7 +734,7 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
             #case .option |info|:
                 if v.is_null():
                     return none
-                payload := to_ref(info.child, v, diag)!
+                payload := to_ref(info.child, v, opts, diag)!
                 return payload
             #case .enum:
                 s := v.as_str() ?else:
@@ -708,7 +767,7 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
                                 #Tag := meta.enum_values(T.Tag)[i]
                                 #if meta.CasePayload[T, Tag] != void:
                                     if key == #{meta.enum_case(Tag).name}:
-                                        payload := to_ref(meta.CasePayload[T, Tag], &o.entries[0].value, diag) !else |err|:
+                                        payload := to_ref(meta.CasePayload[T, Tag], &o.entries[0].value, opts, diag) !else |err|:
                                             diag.path = key_path(key) + diag.path
                                             return err
                                         return meta.init_choice(T, Tag, payload)
@@ -722,6 +781,12 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
                         -- Fields are initialized one by one. When one fails, it and the rest get zero values
                         -- so that `res` is whole and is destructed as usual.
                         -- A missing member takes the field's default value (`x int = 3`) when it has one.
+                        if !opts.ignore_unknown:
+                            for o.entries |e|:
+                                if !is_field(T, e.key):
+                                    diag.msg = '`%{e.key}` is not a field of `%{type.name(T)}`.'
+                                    diag.path = key_path(e.key)
+                                    return error.UnknownField
                         var res T = undef
                         #for 0..info.fields.len() |i|:
                             begin:
@@ -731,7 +796,7 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
                                     #if has_default:
                                         @ptr_init(*meta.access(res, field.name), meta.field_default(T, field.name))
                                 else:
-                                    elem := field_to(field.type, &o, #{field.name}, diag) !else |err|:
+                                    elem := field_to(field.type, &o, #{field.name}, opts, diag) !else |err|:
                                         #for i..info.fields.len() |j|:
                                             #rest := info.fields[j]
                                             @ptr_init(*meta.access(res, rest.name), zero(rest.type))
@@ -742,6 +807,17 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
                         return mismatch(diag, 'an object', v)
             #else:
                 meta.error('`json.to` does not support `' + type.name(T) + '`.')
+
+-- Whether `name` is a field of the struct `T`.
+-fn is_field(%T type, name str) -> bool:
+    #switch type.info(T):
+        #case .struct |info|:
+            #for 0..info.fields.len() |i|:
+                if name == #{info.fields[i].name}:
+                    return true
+            return false
+        #else:
+            return false
 
 --| Returns a value of a type that `to` supports, to fill a struct that failed part way.
 -fn zero(%T type) -> T:
@@ -789,14 +865,14 @@ fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
                 meta.error('`json.to` does not support `' + type.name(T) + '`.')
 
 --| Converts the member `name` of `o` to the field type `T`. A missing member is `none` for an optional field.
--fn field_to(%T type, o &Object, name str, diag &&Diag) -> ConvertError!T:
+-fn field_to(%T type, o &Object, name str, opts &DecodeOptions, diag &&Diag) -> ConvertError!T:
     idx := o.index_of(name) ?else:
         #if type.is_instance_of(T, Option):
             return none
         #else:
             diag.msg = 'Missing the field `%{name}`.'
             return error.MissingField
-    res := to_ref(T, &o.entries[idx].value, diag) !else |err|:
+    res := to_ref(T, &o.entries[idx].value, opts, diag) !else |err|:
         diag.path = key_path(name) + diag.path
         return err
     return res
@@ -1014,6 +1090,7 @@ fn (&&Writer) value(v &Value, depth int):
     -- `src.len()`, read once. A byte at `pos < n` is read through `src.ptr`, without the bounds check of `src[pos]`.
     n     int
     exact bool = false
+    unique_keys bool = false
     pos   int = 0
     depth int = 0
     msg   str = ''
@@ -1133,6 +1210,11 @@ fn (&&Parser) object() -> ParseError!Value:
         val := self.value()!
         -- A duplicate key keeps its first position and takes the last value.
         n := obj.entries.len()
+        if self.unique_keys:
+            -- The index exists once the object has more than 16 entries.
+            dup := if (index.size() == 0) obj.contains(key) else index.contains(key)
+            if dup:
+                return self.fail('The key `%{key}` comes twice in an object.')
         if n < 16:
             obj.set(key, val)
         else:

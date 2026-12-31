@@ -204,6 +204,7 @@
 - [coap](project_coap.md) [구현: 코덱 · 클라이언트 · 서버 · Observe] — `coap` 모듈(RFC 7252): 라이브러리 비교, 시간 제한 · 토큰 · Block2 · 응답 맞추기의 결정
 - [postgres](project_postgres.md) [구현: 1 · 2 · 3단계] — `postgres` 모듈: wire 프로토콜, extended protocol의 text 인자, 행 → struct, `last_error` · `connect(&&why)`, SCRAM, 풀(`get`), TLS(`sslmode`)
 - [mysql](project_mysql.md) [구현: 4 · 5단계] — `mysql` 모듈: protocol 41, prepared statement와 바이너리 행 → MySQL 텍스트, caching_sha2(전체 인증은 TLS · 소켓만), `ssl-mode`, LOCAL INFILE 거부, `transaction` · 풀 · `KILL QUERY`
+- [sqlite](project_sqlite.md) [구현] — `sqlite` 모듈: amalgamation 3.55 내장(Zig 바인딩), `postgres` 꼴 API, `?` · `$1`, 제 타입에서만 변환, `busy_timeout` · `foreign_keys` 기본, 블로킹 호출
 - [pool](project_pool.md) [구현] — `pool` 모듈: 세 클라이언트 풀의 공통 관리(`Core[T]`, `get` · `give_back` · `Slot`, 대기열 · 수명), deadpool · puddle · generic-pool 비교
 - [tls](project_tls.md) [구현] — `tls` 모듈: Zig `tls.Client`를 소켓 없이 바이트로, 덜 온 레코드는 소비 없이 다시, 핸드셰이크는 같은 엔트로피로 처음부터 다시 돌림
 - [cbor](project_cbor.md) — `cbor` 모듈(RFC 8949): 다른 언어의 라이브러리 비교와 엄격한 읽기, 정수 키, 태그의 결정

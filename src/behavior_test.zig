@@ -1727,6 +1727,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/postgres_tx.cy");
             run.case("modules/mysql.cy");
             run.case("modules/mysql_tx.cy");
+            run.case("modules/sqlite.cy");
             run.case("modules/pool.cy");
             run.case("modules/fiber_offload.cy");
             run.case("concurrency/future_outcome.cy");

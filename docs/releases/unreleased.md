@@ -119,6 +119,11 @@
 
 ## 표준 모듈
 
+- 새 모듈 `sqlite`: SQLite 3.55를 amalgamation으로 내장한다(바이너리 약 1.4 MB 증가, wasm 빌드에는 없음). API는
+  `postgres` · `mysql`과 같다: `sqlite.open(path)`(`':memory:'`, `file:` URI), `exec` · `query` · `query_one` ·
+  `transaction` · `pool`, `last_insert_id()`, `in_transaction()`, `last_error()`. 자리표시는 `?`와 `$1`. 열은 제 타입에서만
+  바뀌고(텍스트는 `int`가 아님), 잠금 대기가 `busy_timeout`(5초)을 넘으면 `error.Busy`. `foreign_keys`는 기본으로 켠다.
+
 - 새 모듈 `redis`: Redis와 같은 프로토콜의 서버(Valkey, KeyDB, Dragonfly)의 클라이언트다. `net` 위의 Cyber 코드다
   (`docs/decisions/project_redis.md`).
   - `redis.connect(url, opts)`: `redis://user:pw@host:port/db`, `unix:///path?db=&password=`. `rediss://`는

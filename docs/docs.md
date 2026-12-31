@@ -9001,6 +9001,7 @@ fn (&Box[]) dup() -> T:
   * [Redis.](#redis)
   * [PostgreSQL.](#postgresql)
   * [MySQL.](#mysql)
+  * [SQLite.](#sqlite)
   * [TLS sessions.](#tls-sessions)
   * [Number arrays.](#number-arrays)
   * [Compression.](#compression)
@@ -11046,6 +11047,37 @@ Unlike in PostgreSQL, a statement that the server refused does not abort the tra
 `db.cancel_key()` gives a value with which `mysql.cancel(key)` logs in again and sends `KILL QUERY` with the id of the connection. The statement then fails with 1317 (a `SLEEP` returns 1 instead), and the connection goes on. The key holds the login of the connection, the password too; it prints as `CancelKey(id)`, and a `Config` prints its password as `***`. `mysql.cancel(key)` waits at most 10 seconds and `mysql.cancel(key, timeout)` at most `timeout`, for the new connection, its login and the `KILL QUERY`. The new login counts against `max_connections`, and behind a proxy that spreads logins over several servers it may reach another one, where the id names another connection.
 
 `LOAD DATA LOCAL INFILE` is refused: the client does not offer local files, and a server that asks for one anyway gets an empty file and answers with an error. A connection that broke (`error.Protocol` or an error of the socket) is `error.Closed` for every call after it. WebAssembly has no sockets: `connect` is `error.Unsupported`.
+
+### SQLite.
+The `sqlite` module is SQLite 3.55, built into Cyber from its amalgamation, so nothing is installed and every system has the same version (Python's `sqlite3`, Bun's `bun:sqlite`, Rust's `rusqlite` with `bundled`). Its API is that of `postgres` and `mysql`: `open` gives a `Conn`, `exec` runs a statement, and `query` reads rows into a struct, a single column type, a `sqlite.Value` or a `sqlite.Row`.
+```cy
+use sqlite
+
+db := sqlite.open(':memory:')!
+_ = db.exec('CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, age INTEGER)')!
+_ = db.exec('INSERT INTO users(name, age) VALUES (?, ?)', {.str('ann'), .int(31)})!
+_ = db.exec('INSERT INTO users(name, age) VALUES ($2, $1)', {.int(40), .str('bob')})!
+print(db.last_insert_id())                                      --> 2
+
+type User:
+    id   int
+    name str
+    age  ?int
+
+for db.query(User, 'SELECT id, name, age FROM users ORDER BY id')! |u|:
+    print('%{u.id} %{u.name}')                                  --> 1 ann
+                                                                --> 2 bob
+print(db.query_one(int, 'SELECT count(*) FROM users')!)        --> 2
+```
+- `sqlite.open(path)` opens a database file, or makes it. `':memory:'` is a database in memory that ends with the connection, and a `file:` URI takes SQLite's parameters (`file:app.db?mode=ro`). `sqlite.open(path, {readonly: true})`, `{create: false}` and `&&why` for the `ServerError` of a failure.
+- The arguments are `sqlite.Param` values (`.null`, `.bool`, `.int`, `.float`, `.str`, `.bytes`). `?` takes the next one and `$1`, `$2`, ... one by its number, so SQL written for `postgres` runs as it is. A named placeholder (`:x`) and a number of arguments other than that of the placeholders are `error.Server`. A statement with arguments, and every `query`, is one statement; `exec(sql)` without arguments runs each statement of a schema.
+- SQLite keeps a type with each value, and a column converts only from its own: `int` from an integer, `float` from a number, `bool` from 0 or 1, `str` from text and `[]byte` from a blob. Anything else is `error.Type` with a message such as 'Column `name` is text, not a `int`.'. A `?T` field takes NULL as `none`. `sqlite.Value` and `Row` keep any value as it is.
+- A refused statement is `error.Server`. `db.last_error()` gives a `sqlite.ServerError` with the extended `code` (2067 for a duplicate key, 787 for a foreign key, 1 for a syntax error; `code && 0xff` is the primary code), the `message`, and the `offset` in the SQL of a syntax error. `text()` is 'UNIQUE constraint failed: users.name (2067)'.
+- `Options.foreign_keys` turns on the checks of `REFERENCES`, which SQLite leaves off by default. `Options.busy_timeout` (5 s) is how long a statement waits for a lock that another connection holds before it is `error.Busy`; `none` does not wait.
+- `db.transaction(f)` runs `f` between `BEGIN` and `COMMIT` and rolls back when `f` returns an error; inside, it is a savepoint. As in MySQL and unlike in PostgreSQL, a failed statement does not end the transaction, so `f` may handle it and go on. A transaction that SQLite rolled back by itself, or that `f` ended, is `error.Server`.
+- `sqlite.pool(path)` lends connections to the fibers of a thread, and a pool sent to another thread is a new one there, as with `postgres.pool`.
+- A call runs to its end on the thread and does not let other fibers run while it waits for the disk or a lock. One process writes at a time: a server that writes from many handlers keeps its statements short and may use `PRAGMA journal_mode = WAL`, so that readers do not wait for the writer. A backend of many processes is better served by `postgres`.
+- SQLite is built with `SQLITE_THREADSAFE=2` (a connection is used by one thread at a time), without loading extensions from files, without strings in double quotes as identifiers, and with FTS5, R*Tree and the math functions. It adds about 1.4 MB to the program. The wasm build has no SQLite: `open` is `error.Server`.
 
 ### TLS sessions.
 The `tls` module is a TLS 1.3 and 1.2 client that works on bytes, with the TLS of Zig's standard library. It owns no socket: the program sends what the session gives and gives it what comes. So a fiber waits for its own socket as it does without TLS, and a protocol that starts in clear text can turn private midway, as PostgreSQL does after `SSLRequest`. [`postgres`](#tls) uses it; [`http`](#http-requests) has its own HTTPS.

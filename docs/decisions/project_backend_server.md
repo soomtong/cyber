@@ -73,7 +73,7 @@ Node · Bun에서는 당연하지만 Cyber에는 없는 것이다. 위에서부�
 4. 암호: SHA-256 · HMAC(세션 · JWT 서명), 안전한 난수 토큰, base64 · hex, UUID. Zig `std.crypto`에 있다.
 5. TLS 서버: Zig std에는 TLS 클라이언트(`std.crypto.tls.Client`)뿐이다. 처음에는 앞에 리버스 프록시(Caddy · nginx)를
    둔다.
-6. 데이터베이스: SQLite(FFI 또는 내장), PostgreSQL wire 프로토콜(`net` 위 Cyber 코드로 가능).
+6. 데이터베이스: SQLite(FFI 또는 내장), PostgreSQL wire 프로토콜(`net` 위 Cyber 코드로 가능). 2027-01-01 기준 셋 다 있다: `postgres` · `mysql`(wire), `sqlite`(amalgamation 내장, `project_sqlite.md`).
 7. WebSocket, 정적 파일 서빙, 구조적 로그, 시그널을 받은 graceful shutdown.
 8. 패키지 · 의존성 관리. npm 생태계를 대신할 길이 없다. 지금은 `use 'path.cy'`와 std가 전부다.
 

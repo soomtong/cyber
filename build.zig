@@ -331,6 +331,11 @@ fn link_cli_deps(b: *std.Build, cli: *std.Build.Module, vmc: *std.Build.Module, 
     cli.addImport("vmc", vmc);
     cli.addImport("cyber_c", create_cyber_c_mod(b));
 
+    // The `sqlite` module (`src/std/sqlite.zig`). wasm has no SQLite.
+    if (!rtarget.result.cpu.arch.isWasm()) {
+        cli.addCSourceFile(.{ .file = b.path("lib/sqlite/sqlite3.c"), .flags = &sqlite_flags });
+    }
+
     const stdx = b.createModule(.{
         .root_source_file = b.path("src/stdx/stdx.zig"),
     });
@@ -345,6 +350,24 @@ fn link_cli_deps(b: *std.Build, cli: *std.Build.Module, vmc: *std.Build.Module, 
         });
     }
 }
+
+/// How SQLite is built (https://sqlite.org/compile.html). Each connection is used by one thread at a time, so
+/// `SQLITE_THREADSAFE=2` keeps the locks that the shared state needs and leaves out those of a connection. Extensions
+/// are not loaded from files, and a string in double quotes is never an identifier.
+const sqlite_flags = [_][]const u8{
+    "-DSQLITE_THREADSAFE=2",
+    "-DSQLITE_DQS=0",
+    "-DSQLITE_DEFAULT_MEMSTATUS=0",
+    "-DSQLITE_OMIT_LOAD_EXTENSION",
+    "-DSQLITE_OMIT_DEPRECATED",
+    "-DSQLITE_OMIT_SHARED_CACHE",
+    "-DSQLITE_LIKE_DOESNT_MATCH_BLOBS",
+    "-DSQLITE_USE_URI=1",
+    "-DSQLITE_ENABLE_FTS5",
+    "-DSQLITE_ENABLE_MATH_FUNCTIONS",
+    "-DSQLITE_ENABLE_RTREE",
+    "-fno-sanitize=undefined",
+};
 
 /// Translates a C header with the translate-c package, which replaces `b.addTranslateC`
 /// (deprecated in Zig 0.17). `Translator.mod` imports the helpers that the translated code uses.

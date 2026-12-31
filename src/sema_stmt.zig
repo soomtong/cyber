@@ -675,6 +675,8 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                 var slice_marks: [2]sema.LocalId = .{ 0, 0 };
                 // The mark under which no element of the iterated buffer is replaced while the loop runs.
                 var buffer_mark: ?sema.LocalId = null;
+                // The buffer of a slice whose path cannot be read again is marked through the hidden local below.
+                var late_buffer = false;
                 if (iterable_expr.ir.code == .address_of) {
                     loop_mark = try cy.sema_alias.markLoop(c, iterable_expr.ir.cast(.address_of).expr, iterable_n);
                     // A capture that borrows an element (`for xs |&x|`) points into the buffer that copies of the
@@ -685,8 +687,10 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                         slice_marks[0] = @intCast(c.varStack.items.len);
                         // A value capture of an element that is not managed is a copy (N-229).
                         const by_value = stmt.each.?.type() != .borrow;
-                        buffer_mark = try cy.sema_alias.markLoopSlice(c, iterable_expr.ir.cast(.address_of).expr, by_value, iterable_n);
+                        const place = iterable_expr.ir.cast(.address_of).expr;
+                        buffer_mark = try cy.sema_alias.markLoopSlice(c, place, by_value, iterable_n);
                         slice_marks[1] = @intCast(c.varStack.items.len);
+                        late_buffer = cy.sema_alias.loopSliceUnmarked(c, place);
                     }
                 }
                 const deep_iter = if (iterable_init.type.isRefPointer())
@@ -700,6 +704,16 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                 const iterable_v = try sema_local.declareHiddenLocal(c, "_iterable", iterable_expr.type, iterable_expr, iterable_n);
                 if (!branch_iter) try cy.sema_alias.markLoopCalls(c, iter_ir, true);
                 try cy.sema_alias.markLiteralBorrows(c, iter_ir, true);
+                if (late_buffer) {
+                    // The hidden local borrows the slice (`for rows[k - 1] |&r|`, `for firstl(&ys) |&it|`, N-324). Its
+                    // marks join the range of the marks above, which holds only marks besides the hidden local.
+                    const ref = try sema_expr.semaLocal(c, iterable_v.id, iterable_n);
+                    const child_t = iterable_expr.type.getRefLikeChild().?;
+                    const target = try c.ir.newExpr(.deref, child_t, iterable_n, .{ .expr = ref.ir });
+                    const by_value = stmt.each.?.type() != .borrow;
+                    buffer_mark = try cy.sema_alias.markLoopSlice(c, target, by_value, iterable_n);
+                    slice_marks[1] = @intCast(c.varStack.items.len);
+                }
                 if (iterable_init.type.isRefPointer()) {
                     // The target of a reference (`for l |x|` of `l ^[]str`) can be changed by another name in the loop.
                     const ref = try sema_expr.semaLocal(c, iterable_v.id, iterable_n);

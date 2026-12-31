@@ -2190,7 +2190,9 @@ fn run(steps &[]Func[fn(int) -> int]) -> int:
 ```
 With `ys := G` and `run(&ys)`, a step that assigns `G[0]` panics with 'Cannot change `G[0]` while a call or a loop up
 the stack borrows `steps`, ...'. The same holds for a loop over a global (`for G |step|`) while another global or a local
-that shares the buffer is changed. Change the list after the loop, or loop over a copy of the elements. Because of the
+that shares the buffer is changed, and for a loop over a list that a `scope` call returns or that a computed index
+reaches (`for firstl(&ys) |&it|`, `for rows[k - 1] |&r|`). Change the list after the loop, or loop over a copy of the
+elements. Because of the
 mark, the capture does not take a reference of its own to the element: a loop that only reads, calls or borrows the
 element does no reference counting for it.
 

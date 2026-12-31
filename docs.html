@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1135-207096f</span>
+    <span class="version">v0.5.18-dev 1141-d12072b</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -1211,6 +1211,7 @@ print(Words)        --&gt; error: Undeclared variable `Words`.
     const K = n * 2
 --&gt; error: The constant `K` is known at compile time, so it cannot read the local `n`. Declare it with `K := ...`.
 </code></pre>
+<p>A local variable hides a top-level constant of the same name also where a value is needed at compile time. With <code>const s = 5</code> at the top level and <code>s := 'abcd'</code> in the function, <code>const K = s</code>, an array length <code>[s]int</code> and an argument for a compile-time parameter (<code>fn g(%N int)</code>) read the local, so they are compile errors ('The local <code>s</code> hides the top-level <code>s</code> here, and its value is not known at compile time.'). A <code>g</code> with a runtime overload takes that one. A struct field's default value still reads the top-level <code>s</code>, and a local named like a type (<code>str := 'x'</code>) does not hide the type in a type position.</p>
 <p>A local constant hides a top-level constant of the same name in its block only. Two constants of one name in the same block, or a constant with the name of a local variable, are compile errors ('<code>K</code> is already declared in this block.', '<code>k</code> is already a local variable.'). A local constant cannot belong to a type (<code>const Shape.Max = 3</code>). Declare that one at the top level.</p>
 <h2 id="reserved-identifiers"><a class="anchor" href="#reserved-identifiers" aria-hidden="true" tabindex="-1">#</a>Reserved identifiers</h2>
 <h3 id="keywords"><a class="anchor" href="#keywords" aria-hidden="true" tabindex="-1">#</a>Keywords</h3>

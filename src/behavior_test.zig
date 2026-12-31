@@ -1600,7 +1600,6 @@ fn test_modules(run: *Runner) void {
     run.case("modules/time.cy");
     run.case("modules/toon.cy");
     run.case("modules/coap.cy");
-    run.case("modules/postgres.cy");
     run.case("modules/cbor.cy");
     run.case("modules/cbor_rfc.cy");
     run.case("modules/numeric.cy");
@@ -1681,6 +1680,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/coap_server.cy");
             run.case("modules/coap_observe.cy");
             run.case("modules/redis_client.cy");
+            run.case("modules/postgres.cy");
             run.case("modules/fiber_offload.cy");
             run.case("concurrency/future_outcome.cy");
             run.case("concurrency/future_resolver_void.cy");

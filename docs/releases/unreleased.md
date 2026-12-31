@@ -238,7 +238,8 @@
 - `scope` 호출이 준 리스트의 원소를 지역 변수가 잡으면(`v := &firstl(&ys)[0].ns[0]`) 원소 버퍼가 표시되지 않아
   해제된 메모리를 읽을 수 있었다(N-321). 이제 '... borrows into the elements of a list that cannot be found again
   after the statement, ...' 오류다. 리스트를 지역 변수에 먼저 둔다(`r := firstl(&ys)`). 다른 호출의 인자로 쓴
-  꼴(`pick(&firstl(&ys)[0])`)과 맵의 지역 변수가 아닌 키(`&m[h.name][0]`)도 같다.
+  꼴(`pick(&firstl(&ys)[0])`), 맵의 지역 변수가 아닌 키(`&m[h.name][0]`), 안쪽 리스트의 span을 돌려주는 호출
+  (`&spi(&ys)[0].ns[0]`, `spi`가 `a[0].span()`)도 같다(N-323).
 - `for`가 `scope` 호출이 준 리스트나 계산 인덱스의 리스트를 돌면(`for firstl(&ys) |&it|`, `for rows[k - 1] |&r|`)
   그 버퍼가 표시되지 않아, 본문에서 복사본으로 원소를 바꾸면 캡처에서 빌린 자리가 해제된 메모리를 읽을 수 있었다
   (N-324). 이제 루프가 버퍼를 표시해 그런 쓰기는 panic한다.

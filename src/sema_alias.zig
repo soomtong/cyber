@@ -5762,6 +5762,16 @@ fn slicePath(c: *cy.Chunk, expr: *ir.Expr, writes: ?usize) bool {
     }
 }
 
+/// Whether the elements of the span `span` that a `scope` call returned are those of a list that the call borrows and
+/// that `places` marks (`xs` of `xs.span()`). A span of the elements of an inner list (`a[0].span()`) is not (N-323).
+fn spanElemsMarked(c: *cy.Chunk, span: *ir.Expr, places: []const BorrowedPlace) bool {
+    const elem_t = elemType(span);
+    for (places) |q| {
+        if (isManagedSlice(c, q.place.type) and elemType(q.place) == elem_t) return true;
+    }
+    return false;
+}
+
 /// Whether the path `expr` reads an entry of a map (`m[key]`, `h.m['a'][0]`).
 fn mapEntryPath(c: *cy.Chunk, expr: *ir.Expr) bool {
     var cur = expr;
@@ -6394,7 +6404,8 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
                 if (spanOfSpan(c, slice)) return reportTempSpan(c, place.node);
                 // So does the result of a call that an argument took (`pick(&firstl(&ys)[0])`, N-321). A loop marks its
                 // iterable itself.
-                if (place_idx < branch_start and slice.node.type() == .callExpr and isManagedSlice(c, slice.type) and
+                if (place_idx < branch_start and (slice.node.type() == .callExpr or tempCallUnder(c, slice) != null) and
+                    (isManagedSlice(c, slice.type) or (isMarkedSpan(c, slice.type) and !spanElemsMarked(c, slice, places.items))) and
                     elemType(slice).isManaged())
                 {
                     return c.reportErrorFmt("`{}` borrows into the elements of a list that cannot be found again after the statement, so the borrow cannot be checked while a local keeps it. Keep the list in a local first.", &.{v(placeText(c, place.node))}, place.node);

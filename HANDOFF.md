@@ -47,6 +47,10 @@ Homebrew `soomtong/tap/cyber`). 기록은
   - Debug 빌드에서 `use redis`의 컴파일이 약 9초다(`coap` 3초). 절반이 Debug 할당기의 스택 수집이라 Debug 특유다.
     ReleaseSafe 시간은 재지 않았다.
 
+- 이름 붙인 인자를 계획에서 뺐다(2026-12-31, 사용자: "스크립트 정도는 괜찮지 않을까", `0d6c89d5`). 옵션 struct
+  관용구로 대신하고, `f(b: 1)` · `f(b=1)` · `spawn f(b: 1)` · 컴파일 시간 호출이 같은 안내 문구를 낸다.
+  `project_planned_features.md` 끝 절. tars-agent TODO에 다음 빌드 때 고칠 줄을 적었다(`9f166b3`). push는 하지 않았다.
+
 - 2026-12-28 ~ 29에 등록부의 버그를 차례로 고쳤다. 모두 push했다. 원인과 고침은 등록부 6절의 각 행, 사용자 영향은
   `docs/releases/unreleased.md`에 있다. 2026-12-28의 목록은 history 맨 끝 절에 옮겼다.
   - 2026-12-30(밤샘, 사용자 지시 "버그 결함 목록을 검토하고 계속 수정"): N-274(컴파일 시간 오버로드 호출의 인자를 한 번만

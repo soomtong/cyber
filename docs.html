@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1096-c234a9d</span>
+    <span class="version">v0.5.18-dev 1102-8fe2ed9</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -8147,6 +8147,7 @@ fn (&amp;Box[]) dup() -&gt; T:
 <li><a href="#binary-data" title="">Binary data.</a></li>
 <li><a href="#cbor" title="">CBOR.</a></li>
 <li><a href="#coap" title="">CoAP.</a></li>
+<li><a href="#redis" title="">Redis.</a></li>
 <li><a href="#number-arrays" title="">Number arrays.</a></li>
 <li><a href="#compression" title="">Compression.</a></li>
 <li><a href="#regular-expressions" title="">Regular expressions.</a></li>
@@ -8693,6 +8694,8 @@ while:
 <li><code>write</code> sends all of a <code>str</code> or bytes.</li>
 <li><code>read(buf)</code> returns the number of bytes that arrived, or 0 once the other side has closed the connection.</li>
 <li><code>read_all()</code> reads until the other side has closed the connection.</li>
+<li><code>try_read(buf)</code> does not wait: it returns <code>none</code> when nothing has arrived, and otherwise what <code>read</code> would. A pool uses it to see that an idle connection is still open.</li>
+<li><code>peer()</code> returns the address of the other side as a <code>net.HostPort</code>: <code>conn.peer()!.host</code> is the IP address of a client that <code>accept</code> took.</li>
 </ul>
 <p>A whois server answers a line with text and closes:</p>
 <pre><code class="language-cy">use net
@@ -8963,7 +8966,7 @@ fn handle(req &amp;http_server.Request) -&gt; !http_server.Response:
 
 http_server.serve(net.listen('127.0.0.1', 8080)!, handle, {signals: {.interrupt, .terminate}})!
 </code></pre>
-<p>A <code>Request</code> has the <code>method</code>, the <code>path</code>, the <code>query</code> after the <code>?</code>, the <code>headers</code> by name in lower case, and the <code>body</code> as bytes. <code>header(name)</code> finds a header whatever its case, and <code>text()</code> reads the body as UTF-8. The path is not decoded. Split it at <code>/</code> first and decode the parts with <code>url.decode_component</code>, so that a <code>%2F</code> in a name does not become a separator. <code>url.parse_query(req.query)</code> reads the query.</p>
+<p>A <code>Request</code> has the <code>method</code>, the <code>path</code>, the <code>query</code> after the <code>?</code>, the <code>headers</code> by name in lower case, the <code>body</code> as bytes, and the <code>remote</code> address of the client (<code>req.remote.host</code>, <code>req.remote.port</code>). <code>header(name)</code> finds a header whatever its case, and <code>text()</code> reads the body as UTF-8. The path is not decoded. Split it at <code>/</code> first and decode the parts with <code>url.decode_component</code>, so that a <code>%2F</code> in a name does not become a separator. <code>url.parse_query(req.query)</code> reads the query.</p>
 <p>These functions make a <code>Response</code>:</p>
 <ul>
 <li><code>text(body, status)</code> and <code>json(value, status)</code>, where the status is 200 when it is left out. <code>json</code> encodes a value as <code>json.encode</code> does.</li>
@@ -9031,6 +9034,36 @@ http_server.serve(net.listen('127.0.0.1', 8080)!, stoppable(stop), {stop: stop.f
 <p>When <code>stop</code> is the future of a <code>spawn</code>, a panic of that thread comes out of <code>serve</code>. When the fiber that runs <code>serve</code> is cancelled, the listener and the connections close.</p>
 <p>The limits are on from the start. Set the options to change them:</p>
 <table><thead><tr><th>Option</th><th>Default</th><th>Past it</th></tr></thead><tbody><tr><td><code>max_head_bytes</code></td><td>16 KiB</td><td>431</td></tr><tr><td><code>max_body_bytes</code></td><td>1 MiB</td><td>413</td></tr><tr><td><code>max_connections</code></td><td>1024</td><td>the next ones wait to be accepted</td></tr><tr><td><code>head_timeout</code></td><td>10 s</td><td>408</td></tr><tr><td><code>body_timeout</code></td><td>30 s</td><td>408</td></tr><tr><td><code>write_timeout</code></td><td>30 s without progress</td><td>the connection closes</td></tr><tr><td><code>idle_timeout</code></td><td>75 s</td><td>the connection closes</td></tr><tr><td><code>max_requests</code></td><td>256 (<code>serve_parallel</code> only)</td><td>503</td></tr><tr><td><code>shutdown_timeout</code></td><td>10 s</td><td>the handlers are cancelled (<code>serve</code>) or left behind (<code>serve_parallel</code>)</td></tr></tbody></table><p>The server is meant for a trusted network, or to run behind a proxy that does TLS, such as nginx. Keep <code>idle_timeout</code> longer than that of the proxy (60 seconds in nginx), so that the proxy does not send a request on a connection that the server is closing. A request that two servers could read differently is refused with 400: two lengths, a length together with <code>Transfer-Encoding</code>, a space before the colon of a header, a <code>Host</code> that is not one. A chunked request body is a 501. nginx turns it into one with a length by default. Streamed responses, <code>Upgrade</code> and a router are not there yet. <code>headers</code> is a map, so a response has one <code>Set-Cookie</code>.</p>
+<p>Behind nginx, <code>req.remote</code> is the address of nginx. nginx tells the address of the client in a header that it sets, such as <code>X-Real-IP</code>. Trust that header only when the request came from nginx, since a client can send it too:</p>
+<pre><code class="language-cy">fn client_of(req &amp;http_server.Request) -&gt; str:
+    if req.remote.host == '127.0.0.1':
+        if req.header('X-Real-IP') |ip|:
+            return ip
+    return req.remote.host
+</code></pre>
+<p>One process uses one CPU with <code>serve</code>. To use more, run a process for each port and let nginx share the requests among them. A systemd template starts one for each port, and restarts one that ended:</p>
+<pre><code class="language-nginx">upstream api {
+    server 127.0.0.1:8081;
+    server 127.0.0.1:8082;
+    keepalive 32;
+}
+server {
+    listen 443 ssl;
+    location / {
+        proxy_pass http://api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+}
+</code></pre>
+<pre><code class="language-ini"># /etc/systemd/system/api@.service, started with `systemctl enable --now api@8081 api@8082`
+[Service]
+ExecStart=/usr/local/bin/cyber /srv/api/main.cy -listen=127.0.0.1:%i
+Restart=always
+MemoryMax=512M
+</code></pre>
+<p>The processes share nothing in memory. State that they must share, such as sessions, caches and counts, goes to a store such as <a href="#redis" title="">Redis</a>: <code>examples/api_cache.cy</code> keeps a cache and a rate limit there.</p>
 <h3 id="base64-and-hex"><a class="anchor" href="#base64-and-hex" aria-hidden="true" tabindex="-1">#</a>Base64 and hex</h3>
 <p>The <code>encoding</code> module writes bytes as text and reads them back. It has base64 of RFC 4648 and hex, as Python's <code>base64</code> and <code>bytes.hex</code>, Go's <code>encoding/base64</code> and <code>encoding/hex</code>, and JavaScript's <code>Uint8Array.toBase64</code> and <code>toHex</code>. Encoding takes a <code>str</code> or bytes (<code>[]byte</code>, <code>[&amp;]byte</code>, <code>[&amp;const]byte</code>) and gives a <code>str</code>. Decoding gives <code>[]byte</code>, and <code>str.from_utf8</code> reads them as text:</p>
 <pre><code class="language-cy">use encoding
@@ -9623,6 +9656,110 @@ data := m.encode()!
 print(data.len())                                              --&gt; 9
 print(str(coap.decode(data)!.option(coap.UriPath).?))          --&gt; temp
 </code></pre>
+<h3 id="redis"><a class="anchor" href="#redis" aria-hidden="true" tabindex="-1">#</a>Redis</h3>
+<p>The <code>redis</code> module is a client of Redis and of the servers that speak its protocol, such as Valkey (Python's <code>redis-py</code>, Go's <code>go-redis</code>). A backend keeps its sessions, caches, counters and queues there, so that each process stays without state:</p>
+<pre><code class="language-cy">use redis
+use time
+
+fn count_visit(user str) -&gt; !int:
+    r := redis.connect('redis://127.0.0.1:6379')!
+    n := r.incr('visits:%{user}')!
+    _ = r.expire('visits:%{user}', time.hours(24))!
+    return n
+</code></pre>
+<ul>
+<li>The URL is <code>redis://host:port/db</code>, with <code>redis://user:password@host</code> or <code>redis://:password@host</code> for a password (<code>%</code> escapes a character in it), or <code>unix:///run/redis.sock?db=1&amp;password=...</code> for a Unix socket. <code>rediss://</code> is <code>error.Unsupported</code>: there is no TLS, so keep the server on the same computer or in a network that you trust.</li>
+<li><code>connect</code> asks for RESP3, the protocol of Redis 6 and later, and falls back to RESP2 when the server does not have it. <code>{protocol: 2}</code> keeps to RESP2. <code>r.protocol()</code> tells which one it speaks.</li>
+<li><code>{timeout: time.seconds(5)}</code> limits the time to connect and to wait for each reply. Without it the client waits as long as it takes. <code>{name: 'worker-1'}</code> names the connection for <code>CLIENT LIST</code>.</li>
+<li><code>get</code>, <code>set</code>, <code>del</code>, <code>exists</code>, <code>incr</code>, <code>expire</code>, <code>ttl</code>, <code>hget</code>, <code>hset</code>, <code>hdel</code>, <code>hgetall</code>, <code>lpush</code>, <code>rpush</code>, <code>lpop</code>, <code>rpop</code>, <code>lrange</code>, <code>publish</code> and <code>keys</code> are the common commands with Cyber types: <code>get</code> gives <code>?str</code>, <code>ttl</code> a <code>?time.Duration</code> and <code>hgetall</code> a <code>Map[str, str]</code>. <code>get_bytes</code>, <code>set(key, bytes)</code> and <code>set(key, bytes, opts)</code> are for values that are not text.</li>
+<li><code>set(key, value, {ttl: time.seconds(30), nx: true})</code> stores only a missing key, and returns whether it did, as a lock wants. <code>xx</code> stores only a key that is there, and <code>keep_ttl</code> keeps its time. A time goes to the server in milliseconds, rounded up, and a time that is not positive is <code>error.InvalidArgument</code>.</li>
+<li><code>keys(pattern)</code> goes over the keys with <code>SCAN</code>, which does not block the server as <code>KEYS</code> does.</li>
+<li><code>blpop(keys, wait)</code> and <code>brpop(keys, wait)</code> take an element of the first list that has one, and wait on the server up to <code>wait</code> when all are empty, so a worker waits for jobs without asking again and again. They give <code>?redis.Popped</code>, with the <code>key</code> of the list and the <code>value</code>, or <code>none</code> after <code>wait</code>:</li>
+</ul>
+<pre><code class="language-cy">use redis
+use time
+
+fn work(r &amp;&amp;redis.Client) -&gt; !void:
+    while:
+        job := r.blpop({'jobs:high', 'jobs:low'}, time.seconds(30))! ?else continue
+        print('%{job.key}: %{job.value}')
+</code></pre>
+<p><code>r.call(args)</code> sends any command, with the words that <code>redis-cli</code> takes, and returns a <code>redis.Value</code>:</p>
+<pre><code class="language-cy">use redis
+
+fn scores(r &amp;&amp;redis.Client) -&gt; !void:
+    _ = r.call({'ZADD', 'board', '12.5', 'ann', '9', 'bob'})!
+    v := r.call({'ZRANGE', 'board', '0', '-1', 'WITHSCORES'})!
+    print(v.text())               -- [["bob", (double) 9.0], ["ann", (double) 12.5]] with RESP3
+    print(r.call({'ZSCORE', 'board', 'ann'})!.as_float().?)     -- 12.5
+</code></pre>
+<ul>
+<li>A <code>Value</code> is <code>null</code>, <code>simple</code> (a status such as <code>OK</code>), <code>error</code>, <code>int</code>, <code>bulk</code> (bytes), <code>array</code>, and with RESP3 also <code>double</code>, <code>bool</code>, <code>big</code>, <code>map</code>, <code>set</code> and <code>push</code>. <code>as_str()</code>, <code>as_int()</code>, <code>as_float()</code>, <code>as_bool()</code>, <code>as_bytes()</code>, <code>as_array()</code> and <code>as_map()</code> read it as an option. <code>as_float</code> and <code>as_map</code> read the forms of both protocols: a score is a <code>double</code> in RESP3 and text in RESP2, and a hash a <code>map</code> in RESP3 and a flat <code>array</code> in RESP2. <code>text()</code> prints it as <code>redis-cli</code> does.</li>
+<li>An error of the server is <code>Value.error</code> here, not a failure: <code>call</code> fails only when the connection does.</li>
+<li><code>call</code> does not take the commands whose replies do not come one for each command, or that change the state that the client keeps: those of channels (<code>SUBSCRIBE</code>, ...), <code>HELLO</code>, <code>RESET</code>, <code>MONITOR</code>, <code>SYNC</code>, <code>PSYNC</code>, <code>CLIENT REPLY</code>, <code>QUIT</code> (use <code>close</code>), and <code>CLIENT TRACKING</code> and <code>CLIENT CACHING</code>, whose pushes the client does not read, are <code>error.InvalidArgument</code>.</li>
+</ul>
+<p>The functions with Cyber types turn an error of the server into a failure. The first word of its text picks the error: <code>error.WrongType</code> for a key of another kind, <code>error.Auth</code> for a missing or wrong password, <code>error.NoPermission</code>, <code>error.NoScript</code>, <code>error.ReadOnly</code> for a replica, <code>error.Busy</code> for a server that cannot answer now, and <code>error.Reply</code> for the others. <code>r.last_error()</code> has the whole text:</p>
+<pre><code class="language-cy">use redis
+
+fn name_of(r &amp;&amp;redis.Client, key str) -&gt; !str:
+    name := r.get(key) !else |err|:
+        print('%{err}: %{r.last_error()}')     -- error.WrongType: WRONGTYPE Operation against a key ...
+        return err
+    return name ?else 'nobody'
+</code></pre>
+<p><code>r.pipeline(cmds)</code> sends commands together and returns their replies, which saves a round trip for each. <code>r.transaction(cmds)</code> runs them between <code>MULTI</code> and <code>EXEC</code>, so that no other client runs a command between them:</p>
+<pre><code class="language-cy">use redis
+use time
+
+fn hit(r &amp;&amp;redis.Client, ip str) -&gt; !bool:
+    key := 'rate:%{ip}'
+    replies := r.transaction({{'INCR', key}, {'PEXPIRE', key, '60000', 'NX'}})!
+    return replies[0].as_int().? &lt;= 100
+</code></pre>
+<ul>
+<li>A command that fails while the transaction runs, such as <code>INCR</code> of a list, is a <code>Value.error</code> in the replies, and the others still run. A command that the server rejects before (a wrong name or number of arguments) keeps all from running: its error is the failure.</li>
+<li>After <code>r.call({'WATCH', key})!</code>, <code>transaction</code> fails with <code>error.Aborted</code> and runs nothing when another client changed the key. Read, compute, and try again. <code>MULTI</code>, <code>EXEC</code>, <code>DISCARD</code> and <code>WATCH</code> among the commands are <code>error.InvalidArgument</code>.</li>
+<li><code>MULTI</code> goes alone first, and the commands follow only when it succeeded, so they never run outside of the transaction.</li>
+</ul>
+<p><code>subscribe</code> and <code>psubscribe</code> listen to channels, and <code>next_message</code> waits for a message. <code>next_message(timeout)</code> returns <code>none</code> when none came in time, and the connection stays usable:</p>
+<pre><code class="language-cy">use redis
+
+fn listen() -&gt; !void:
+    r := redis.connect('redis://127.0.0.1')!
+    r.subscribe({'orders'})!
+    r.psubscribe({'log.*'})!
+    while:
+        m := r.next_message()!
+        print('%{m.channel}: %{m.text()!}')    -- `m.pattern` is the pattern that matched, or ''.
+</code></pre>
+<ul>
+<li>With RESP3 the client still runs other commands while it listens. With RESP2 it takes only <code>subscribe</code>, <code>unsubscribe</code> and <code>next_message</code> (<code>error.Subscribed</code>) until it unsubscribes from all, so use a client of its own for that.</li>
+<li><code>next_message</code> waits as long as it takes: <code>timeout</code> of <code>connect</code> does not count there. Up to 10000 messages wait to be read (<code>redis.MaxPushes</code>), and past that the oldest is dropped.</li>
+</ul>
+<p>A <code>Client</code> is one connection, and its commands go one after another, so two fibers do not use one client together. When the connection breaks, bytes come that are not a reply, or a reply is too late, the command fails, and the next command connects again: it logs in, selects the database and subscribes again. The command that failed is not sent again, since it may have run, so a program that wants it again sends it again. A break while a <code>WATCH</code> or a <code>MULTI</code> of <code>call</code> holds, or after a command that changed the connection (<code>SELECT</code>, <code>AUTH</code>, <code>CLIENT SETNAME</code>), keeps the client closed instead, since a new connection would lose that silently: each command is <code>error.Closed</code> until <code>r.reconnect()</code>. After a pause of more than a second, a command first looks whether the server closed the connection meanwhile (its <code>timeout</code>, a restart), and connects again before it sends. <code>{reconnect: false}</code> keeps the client closed after a failure instead: each command is then <code>error.Closed</code> until <code>r.reconnect()</code>. <code>timeout</code> counts for a whole reply. <code>blpop</code> and <code>brpop</code> wait <code>wait</code> longer than it, and <code>call(args, timeout)</code> gives one command a time of its own, such as <code>r.call({'XREAD', 'BLOCK', '5000', 'STREAMS', 's', '$'}, time.seconds(6))</code>, or <code>none</code> for as long as it takes.</p>
+<p>A server answers many requests at once, so its handlers take a connection from a <code>redis.Pool</code> for each request. <code>pool.get()</code> lends a <code>Client</code>, which goes back to the pool when it goes out of scope:</p>
+<pre><code class="language-cy">use http_server
+use net
+use redis
+use time
+
+fn handler(pool redis.Pool) -&gt; http_server.Handler:
+    return fn(req &amp;http_server.Request) -&gt; !http_server.Response:
+        r := pool.get()!
+        n := r.incr('hits:%{req.path}')!
+        return http_server.text('%{n}')
+
+fn main() -&gt; !void:
+    pool := redis.pool('redis://127.0.0.1:6379', {size: 20, client: {timeout: time.seconds(2)}})!
+    http_server.serve(net.listen('127.0.0.1', 8080)!, handler(pool), {signals: {.interrupt, .terminate}})!
+</code></pre>
+<ul>
+<li>A <code>Pool</code> is a handle: the copy in the closure shares the connections. <code>redis.pool</code> connects once at the start, so that a wrong address or password shows there.</li>
+<li><code>size</code> (10) is the most connections at a time. When all are lent, <code>get</code> waits in its fiber for one to come back, up to <code>wait</code> (5 seconds), and then fails with <code>error.Exhausted</code>. The fibers that wait get one in the order they came, as soon as one comes back. Outside of a fiber nothing could give one back, so <code>get</code> fails at once. A fiber that holds all connections and asks for one more waits for itself.</li>
+<li>A connection goes back only when nothing that a command started is left on the server: one after <code>SELECT</code>, <code>AUTH</code>, <code>CLIENT SETNAME</code> (also inside a <code>transaction</code>), an open <code>MULTI</code> or <code>WATCH</code>, or a subscription is closed instead, as is one that broke or was closed, and one whose reply was not read because its fiber was cancelled. So the next request never gets the database or the user of another one, or the reply of another command.</li>
+<li>An idle connection older than <code>idle_timeout</code> (5 minutes) is closed instead of lent. <code>pool.stats()</code> tells how many are open and idle, for a health check. <code>pool.close()</code> closes them.</li>
+<li><code>http_server.serve</code> runs its handlers as fibers on one thread, so they share one pool. A pool that goes to another thread, as with <code>serve_parallel</code> or <code>spawn</code>, is a new and empty pool there: each request thread of <code>serve_parallel</code> connects for itself. A <code>Client</code> cannot be sent at all.</li>
+</ul>
 <h3 id="number-arrays"><a class="anchor" href="#number-arrays" aria-hidden="true" tabindex="-1">#</a>Number arrays</h3>
 <p>The <code>numeric</code> module has arrays of numbers in one or two dimensions, for statistics and other work on many numbers (Python's <code>numpy</code>, Rust's <code>ndarray</code>). Where <code>math</code> works on one number, <code>numeric</code> works on many at once. An operation on a whole array runs in native code, many times faster than a loop over a <code>[]float</code>:</p>
 <pre><code class="language-cy">use numeric

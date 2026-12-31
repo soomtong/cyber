@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="../index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1096-c234a9d</span>
+    <span class="version">v0.5.18-dev 1102-8fe2ed9</span>
     <nav aria-label="Site">
         <a href="../docs.html">Manual</a>
         <a href="../std/index.html" class="current">Modules</a>
@@ -725,6 +725,7 @@ main.api table.index-table a:hover {
 <li><a href="path.html">path</a></li>
 <li><a href="peg.html">peg</a></li>
 <li><a href="random.html">random</a></li>
+<li><a href="redis.html">redis</a></li>
 <li><a href="regex.html">regex</a></li>
 <li><a href="retry.html">retry</a></li>
 <li><a href="term.html">term</a></li>
@@ -763,7 +764,7 @@ scope |s|:
     s.start(client, {port})
 </code></pre>
 <h2 id="api"><a class="anchor" href="#api" aria-hidden="true" tabindex="-1">#</a>API</h2>
-<table><thead><tr><th>Name</th><th>What it does</th></tr></thead><tbody><tr><td><code>connect(host, port)</code>, <code>connect(host, port, {timeout: d})</code></td><td>A TCP <code>Conn</code> to a name or an address.</td></tr><tr><td><code>listen(host, port)</code></td><td>A <code>Listener</code>. <code>accept()</code> returns a <code>Conn</code>, and <code>port()</code> the port.</td></tr><tr><td><code>conn.read(buf)</code>, <code>conn.read_all()</code>, <code>conn.write(data)</code></td><td>What has arrived, all until the end, and all of <code>data</code>.</td></tr><tr><td><code>conn.set_timeout(d)</code>, <code>conn.close_write()</code>, <code>conn.close()</code></td><td>A limit for each wait, the end of writing, and close.</td></tr><tr><td><code>connect_unix(path)</code>, <code>listen_unix(path)</code></td><td>The same <code>Conn</code> and <code>Listener</code> over a Unix domain socket.</td></tr><tr><td><code>udp_bind(host, port)</code></td><td>A <code>UdpSocket</code> with <code>send_to</code>, <code>recv_from</code>, <code>join_group</code> and <code>set_multicast</code>.</td></tr><tr><td><code>resolve(name)</code></td><td>The IPv4 and IPv6 addresses of a host, as text.</td></tr><tr><td><code>split_host_port(s)</code>, <code>join_host_port(host, port)</code></td><td>Reads and writes <code>host:port</code>, with <code>[::1]:80</code> for IPv6.</td></tr><tr><td><code>parse_ip(s)</code>, <code>parse_prefix(s)</code></td><td>An <code>IpAddr</code> that compares and steps, and a network that <code>contains</code> it.</td></tr></tbody></table><p><code>cyber doc --api net</code> prints every signature.</p>
+<table><thead><tr><th>Name</th><th>What it does</th></tr></thead><tbody><tr><td><code>connect(host, port)</code>, <code>connect(host, port, {timeout: d})</code></td><td>A TCP <code>Conn</code> to a name or an address.</td></tr><tr><td><code>listen(host, port)</code></td><td>A <code>Listener</code>. <code>accept()</code> returns a <code>Conn</code>, and <code>port()</code> the port.</td></tr><tr><td><code>conn.read(buf)</code>, <code>conn.read_all()</code>, <code>conn.write(data)</code></td><td>What has arrived, all until the end, and all of <code>data</code>.</td></tr><tr><td><code>conn.try_read(buf)</code></td><td>What has arrived without waiting: <code>none</code> when nothing has.</td></tr><tr><td><code>conn.peer()</code></td><td>The address of the other side, as a <code>HostPort</code>.</td></tr><tr><td><code>conn.set_timeout(d)</code>, <code>conn.close_write()</code>, <code>conn.close()</code></td><td>A limit for each wait, the end of writing, and close.</td></tr><tr><td><code>connect_unix(path)</code>, <code>listen_unix(path)</code></td><td>The same <code>Conn</code> and <code>Listener</code> over a Unix domain socket.</td></tr><tr><td><code>udp_bind(host, port)</code></td><td>A <code>UdpSocket</code> with <code>send_to</code>, <code>recv_from</code>, <code>join_group</code> and <code>set_multicast</code>.</td></tr><tr><td><code>resolve(name)</code></td><td>The IPv4 and IPv6 addresses of a host, as text.</td></tr><tr><td><code>split_host_port(s)</code>, <code>join_host_port(host, port)</code></td><td>Reads and writes <code>host:port</code>, with <code>[::1]:80</code> for IPv6.</td></tr><tr><td><code>parse_ip(s)</code>, <code>parse_prefix(s)</code></td><td>An <code>IpAddr</code> that compares and steps, and a network that <code>contains</code> it.</td></tr></tbody></table><p><code>cyber doc --api net</code> prints every signature.</p>
 <h2 id="gotchas"><a class="anchor" href="#gotchas" aria-hidden="true" tabindex="-1">#</a>Gotchas</h2>
 <p>There is no time limit unless you give one. <code>connect</code> waits as long as the system does, often more than a minute, and
 <code>read</code>, <code>write</code> and <code>accept</code> wait without end.</p>

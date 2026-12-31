@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="../index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1096-c234a9d</span>
+    <span class="version">v0.5.18-dev 1102-8fe2ed9</span>
     <nav aria-label="Site">
         <a href="../docs.html">Manual</a>
         <a href="../std/index.html" class="current">Modules</a>
@@ -725,6 +725,7 @@ main.api table.index-table a:hover {
 <li><a href="path.html">path</a></li>
 <li><a href="peg.html">peg</a></li>
 <li><a href="random.html">random</a></li>
+<li><a href="redis.html">redis</a></li>
 <li><a href="regex.html">regex</a></li>
 <li><a href="retry.html">retry</a></li>
 <li><a href="term.html">term</a></li>
@@ -771,7 +772,7 @@ scope |s|:
     s.start(client, {base, stop})
 </code></pre>
 <h2 id="api"><a class="anchor" href="#api" aria-hidden="true" tabindex="-1">#</a>API</h2>
-<table><thead><tr><th>Name</th><th>What it does</th></tr></thead><tbody><tr><td><code>serve(listener, handler, opts)</code></td><td>Runs handlers as fibers on one thread. They can share state without locks.</td></tr><tr><td><code>serve_parallel(listener, handler, opts)</code></td><td>Runs each handler on a thread. For work that computes or may panic.</td></tr><tr><td><code>Request</code></td><td><code>method</code>, <code>path</code>, <code>query</code>, <code>headers</code>, <code>body</code>, <code>header(name)</code>, <code>text()</code>.</td></tr><tr><td><code>Response</code></td><td><code>status</code> (200), <code>headers</code>, <code>body</code> (bytes).</td></tr><tr><td><code>text(body)</code>, <code>text(body, status)</code></td><td>A <code>text/plain</code> response.</td></tr><tr><td><code>json(value)</code>, <code>json(value, status)</code></td><td>A JSON response.</td></tr><tr><td><code>redirect(location)</code>, <code>redirect(location, status)</code></td><td>A 302, or another 3xx.</td></tr><tr><td><code>Options</code></td><td><code>signals</code>, <code>stop</code>, and limits on sizes, times and connections.</td></tr></tbody></table><p><code>cyber doc --api http_server</code> prints every signature.</p>
+<table><thead><tr><th>Name</th><th>What it does</th></tr></thead><tbody><tr><td><code>serve(listener, handler, opts)</code></td><td>Runs handlers as fibers on one thread. They can share state without locks.</td></tr><tr><td><code>serve_parallel(listener, handler, opts)</code></td><td>Runs each handler on a thread. For work that computes or may panic.</td></tr><tr><td><code>Request</code></td><td><code>method</code>, <code>path</code>, <code>query</code>, <code>headers</code>, <code>body</code>, <code>remote</code> (the client's address), <code>header(name)</code>, <code>text()</code>.</td></tr><tr><td><code>Response</code></td><td><code>status</code> (200), <code>headers</code>, <code>body</code> (bytes).</td></tr><tr><td><code>text(body)</code>, <code>text(body, status)</code></td><td>A <code>text/plain</code> response.</td></tr><tr><td><code>json(value)</code>, <code>json(value, status)</code></td><td>A JSON response.</td></tr><tr><td><code>redirect(location)</code>, <code>redirect(location, status)</code></td><td>A 302, or another 3xx.</td></tr><tr><td><code>Options</code></td><td><code>signals</code>, <code>stop</code>, and limits on sizes, times and connections.</td></tr></tbody></table><p><code>cyber doc --api http_server</code> prints every signature.</p>
 <h2 id="gotchas"><a class="anchor" href="#gotchas" aria-hidden="true" tabindex="-1">#</a>Gotchas</h2>
 <p>The server runs until something stops it. Pass <code>{signals: {.interrupt, .terminate}}</code> to finish the requests in
 progress on Ctrl-C, or <code>stop</code> to end it from the program.</p>
@@ -779,6 +780,10 @@ progress on Ctrl-C, or <code>stop</code> to end it from the program.</p>
 <code>serve_parallel</code> answers a panic with 500 and goes on. Its handler cannot read a managed <code>global</code>. A closure works,
 and the thread of each request gets a copy of what it captured, such as a table of routes in a <code>^Map</code>. A change to a
 capture stays on that thread, so a counter in a capture does not add up.</p>
+<p>Behind nginx, <code>req.remote</code> is the address of nginx. Read the client's from the header that nginx sets, such as
+<code>X-Real-IP</code>, and only when <code>req.remote</code> is nginx: a client can send that header too. One process of <code>serve</code> uses one
+CPU, so run one for each port and list them in an nginx <code>upstream</code> (the manual's <a href="../docs.html#http-server" title="">HTTP server</a>
+has a systemd template).</p>
 <p>To run <code>serve</code> and a client in one program, start both with <code>s.start</code> in a <code>scope</code>. The fibers of a <code>scope</code> run after
 its body ends, so a <code>serve</code> written in the body keeps them from running.</p>
 <p><code>path</code> is not percent-decoded, and <code>query</code> is one string. Split the path at <code>/</code> first and then decode each part with

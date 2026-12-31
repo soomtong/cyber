@@ -98,7 +98,21 @@ t.eq(error.Server, db.query(int, '  ').unwrap_error())
 -- A value never changes the SQL.
 t.eq(0, db.query(int, 'SELECT id FROM users WHERE name = ?', {.str("x' OR 1=1 --")})!.len())
 
--- Foreign keys are checked.
+-- Placeholders that name no argument, or a mix of kinds.
+t.eq(error.Server, db.query(int, 'SELECT $0', {.int(1)}).unwrap_error())
+t.eq('The placeholder `$0` names no argument: they start at `$1`.', db.last_error().?.message)
+t.eq(error.Server, db.query(int, 'SELECT $1_0', {.int(1)}).unwrap_error())
+t.eq(error.Server, db.query(int, 'SELECT $1 + ?', {.int(1), .int(2)}).unwrap_error())
+t.eq('The statement mixes `?` with numbered placeholders: use one kind.', db.last_error().?.message)
+t.eq(error.Server, db.query(int, 'SELECT ?3', {.int(1), .int(2), .int(3)}).unwrap_error())
+t.eq('The statement has fewer placeholders than arguments.', db.last_error().?.message)
+t.eq(5, db.query_one(int, 'SELECT ?2 - ?1 + ?2', {.int(1), .int(3)})!)
+t.eq(4, db.query_one(int, 'SELECT $2 * $2 + $1', {.int(0), .int(2)})!)
+-- An error found before the statement runs leaves the database as it was.
+t.eq(error.Server, db.exec('INSERT INTO users(name) VALUES (?); DELETE FROM users', {.str('dan')}).unwrap_error())
+t.eq(error.Server, db.exec('INSERT INTO users(name) VALUES (?)', {.str('dan'), .int(1)}).unwrap_error())
+t.eq(3, db.query_one(int, 'SELECT count(*) FROM users')!)
+
 t.eq(error.Server, db.exec('INSERT INTO pets(owner, name) VALUES (?, ?)', {.int(99), .str('rex')}).unwrap_error())
 t.eq(787, db.last_error().?.code)
 
@@ -135,6 +149,27 @@ ended := db.transaction(fn(tx &&sqlite.Conn) -> !void:
     return)
 t.eq(error.Server, ended.unwrap_error())
 t.eq(false, db.in_transaction())
+
+-- The changes count the rows of the statement, not those of a cascade, and 0 for a schema statement.
+_ = db.exec('CREATE TABLE p(id INTEGER PRIMARY KEY); CREATE TABLE ch(p INTEGER REFERENCES p(id) ON DELETE CASCADE)')!
+_ = db.exec('INSERT INTO p VALUES (1), (2); INSERT INTO ch VALUES (1), (1), (1)')!
+t.eq(1, db.exec('DELETE FROM p WHERE id = ?', {.int(1)})!)
+t.eq(0, db.exec('CREATE TABLE q(x)')!)
+t.eq(0, db.query_one(int, 'SELECT count(*) FROM ch')!)
+
+-- A `COMMIT` that fails, here for a deferred foreign key, rolls the transaction back.
+_ = db.exec('CREATE TABLE d(p INTEGER REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)')!
+bad := db.transaction(fn(tx &&sqlite.Conn) -> !void:
+    _ = tx.exec('INSERT INTO d VALUES (99)')!
+    return)
+t.eq(error.Server, bad.unwrap_error())
+t.eq(787, db.last_error().?.code)
+t.eq(false, db.in_transaction())
+_ = db.transaction(fn(tx &&sqlite.Conn) -> !void:
+    _ = tx.exec('INSERT INTO d VALUES (2)')!
+    return)!
+t.eq(false, db.in_transaction())
+t.eq(1, db.query_one(int, 'SELECT count(*) FROM d')!)
 
 -- A closed connection.
 db.close()
@@ -189,6 +224,8 @@ t.eq(1, (spawn count_in(p)).await())
 p.close()
 t.eq(error.Closed, p.get().unwrap_error())
 t.eq(error.InvalidArgument, sqlite.pool(path, {}, {size: 0}).unwrap_error())
+t.eq(error.InvalidArgument, sqlite.pool(':memory:').unwrap_error())
+t.eq(error.InvalidArgument, sqlite.open('a\0b').unwrap_error())
 
 a.close()
 b.close()

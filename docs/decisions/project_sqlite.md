@@ -31,23 +31,36 @@
   돌려준다. 인자도 바이트로 받는다(태그 + 값). 타입과 변환은 Cyber 쪽(`sqlite.cy`)에 둔다. statement 객체를 Cyber에
   드러내지 않아 수명 문제가 없다. 결과를 한꺼번에 모으므로 아주 큰 결과는 메모리에 다 올라간다(`postgres`도 같다).
 - 자리표시: `?`는 다음 인자, `$1` · `?1`은 번호의 인자. `postgres`에 쓴 SQL이 그대로 돈다. SQLite에서 `$1`은 이름 있는
-  자리표시라 나타난 순서로 번호가 붙으므로, 이름에서 번호를 읽어 묶는다. `:x` · `@x` · `$x`는 `error.Server`. 인자가
-  남거나 모자라면 `error.Server`(SQLite는 남는 인자를 조용히 둔다).
+  자리표시라 나타난 순서로 번호가 붙으므로, 이름에서 번호를 읽어 묶는다(숫자만, `$0`은 오류). `:x` · `@x` · `$x`는
+  `error.Server`. `?`와 번호 자리표시를 섞으면 오류다: SQLite는 `?`에 앞선 가장 큰 번호 + 1을 주므로 자리가 뜻하는 인자와
+  다르다. `?3`만 있으면 1 · 2는 이름 없는 빈자리라 묶지 않고, 쓰이지 않은 인자가 오류가 된다. 인자가 남거나 모자라면
+  `error.Server`(SQLite는 남는 인자를 조용히 둔다). 이 검사와 문장이 하나인지는 실행 전에 본다(뒤 문장도 미리 준비해 본다).
 - 문장 수: 인자가 있는 `exec`와 모든 `query`는 문장 하나. `exec(sql)`은 스키마처럼 여러 문장을 돈다(`postgres`와 같음).
+  암묵 트랜잭션은 없어 실패한 문장 앞의 것은 남는다.
+- 바뀐 행 수: 문장마다 `sqlite3_changes64`(트리거 · cascade 제외, 다른 DB의 affected rows와 같음). 그 값은 마지막
+  DML의 것이 남으므로 `total_changes64`가 그대로면 0으로 센다(`CREATE TABLE` 등).
 - 변환: SQLite는 값마다 타입을 가진다. 열은 제 타입에서만 바뀐다: `int` ← 정수, `float` ← 수, `bool` ← 0 · 1, `str` ←
   텍스트, `[]byte` ← blob. 그 밖은 `error.Type`. Go처럼 문자를 수로 바꾸지 않는다: 열 선언과 다른 값이 들어간 것을 조용히
   넘기지 않는다(`rusqlite`와 같음). `sqlite.Value` · `Row`는 무엇이든 그대로.
 - 오류 이름은 `postgres` · `mysql`과 같게 `error.Server`(SQLite가 거부), `last_error() -> ?ServerError`. 서버가 없지만
   같은 꼴이 세 모듈을 바꿔 쓰기 쉽게 한다. `ServerError`는 확장 결과 코드(`code`), `message`, 구문 오류의 `offset`.
-  `error.Busy`를 따로 둔다: 잠금은 다시 해 볼 수 있는 유일한 흔한 오류다(5 · 6, 확장 코드 포함).
+  `error.Busy`를 따로 둔다: 잠금은 다시 해 볼 수 있는 유일한 흔한 오류다(5와 그 확장 코드). 6(`SQLITE_LOCKED`)은 같은
+  연결 안의 충돌이라 기다려도 풀리지 않아 `error.Server`.
 - 기본값: `busy_timeout` 5초(SQLite 기본은 0이라 두 연결이 바로 `SQLITE_BUSY`), `foreign_keys` 켬(SQLite 기본은 끔,
   Python도 끔. 꺼 두면 `REFERENCES`가 조용히 무시된다).
-- 트랜잭션: `BEGIN` / `SAVEPOINT`, MySQL처럼 실패한 문장이 트랜잭션을 끝내지 않는다. SQLite가 스스로 롤백했거나(autocommit
-  으로 돌아옴) 함수가 끝냈으면 `error.Server`.
+- 트랜잭션: `BEGIN IMMEDIATE` / `SAVEPOINT`. deferred `BEGIN`은 읽다가 쓰기로 올릴 때 busy handler를 거치지 않고 바로
+  `SQLITE_BUSY`라 `busy_timeout`이 소용없다(rusqlite 기본은 deferred, 여기서는 쓰기용 트랜잭션이 흔해 IMMEDIATE). 읽기 전용
+  연결은 `BEGIN`. MySQL처럼 실패한 문장이 트랜잭션을 끝내지 않는다. SQLite가 스스로 롤백했거나(autocommit으로 돌아옴)
+  함수가 끝냈으면 `error.Server`. `COMMIT`이 실패하면(지연 외래 키, 잠금) SQLite는 트랜잭션을 연 채로 두므로 롤백한다.
+  취소된 fiber가 남긴 트랜잭션은 다음 `transaction`이 먼저 롤백한다. autocommit 여부는 결과 바이트에 함께 온다(오류 때도).
 - 블로킹: 호출은 스레드에서 끝까지 돈다. 로컬 파일이라 대개 짧고, 잠금 대기는 `busy_timeout`만큼 스레드를 막는다. fiber로
   넘기려면 작업 스레드가 필요해 지금은 하지 않는다(문서에 적음). 한 프로세스만 쓰므로 여러 프로세스 백엔드는 `postgres`.
 - 풀: `pool` 모듈의 `Core[^Wire]` 위에 `postgres`와 같은 꼴. 보낸 풀은 빈 새 풀. 트랜잭션 안이거나 취소된 fiber가 남긴
-  연결은 닫는다.
+  연결은 닫는다. `':memory:'` · `''` · `mode=memory`는 연결마다 다른 DB라 거부한다(`SQLITE_OMIT_SHARED_CACHE`로
+  `cache=shared`도 없음).
+- 경로에 NUL이 있으면 C에서 잘려 다른 파일이 열리므로 `error.InvalidArgument`.
+- 빌드: `link_cli_deps`를 거치는 산출물(cyber, lsp, behavior_test, trace_test)마다 amalgamation을 컴파일한다. libcyber는
+  `cli.zig`를 쓰지 않아 영향이 없다.
 - 정리: `Conn`이 `@deinit` 없이 쓸려 가면(panic) `thread_add_cleanup`의 정리가 `sqlite3_close_v2`를 부른다.
 
 ## 남은 것

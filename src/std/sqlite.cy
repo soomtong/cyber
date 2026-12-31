@@ -32,7 +32,7 @@ type SqliteError error:
     --| SQLite reported an error for the statement, or could not open the database. `last_error()` tells which.
     case Server
     --| The database is locked by another connection, and stayed locked for `Options.busy_timeout`. `last_error()`
-    --| has the code (5 or 6).
+    --| has the code (5, or an extended code of it).
     case Busy
     --| `query_one` found no row.
     case NoRows
@@ -42,7 +42,8 @@ type SqliteError error:
     case Closed
     --| `Pool.get` found all connections lent, and none came back in `PoolOptions.wait`.
     case Exhausted
-    --| `PoolOptions.size` is less than 1.
+    --| `PoolOptions.size` is less than 1, a pool was asked for a database in memory, a path has a NUL byte, or a value
+    --| is 4 GiB or more.
     case InvalidArgument
 
 type Error = SqliteError
@@ -119,6 +120,8 @@ fn version() -> str:
     -last_id int = 0
     -- No transaction is open, as SQLite said after the last call.
     -autocommit bool = true
+    -- `transaction` begins with `BEGIN IMMEDIATE`, which a read-only connection cannot.
+    -immediate bool = true
     -tx ^TxState = ^TxState{}
     -- When a pool opened it, by the monotonic clock.
     -born time.Duration = time.millis(0)
@@ -173,6 +176,9 @@ fn open(path str, opts Options, why &&ServerError) -> Error!Conn:
     if opts.busy_timeout |d|:
         busy = d.millis()
     db := _open(path, flags, busy)
+    if db == -1:
+        why.* = ServerError{message: 'The path has a NUL byte.'}
+        return error.InvalidArgument
     if db == 0:
         why.* = ServerError{code: 7, message: if (version() == '') 'This build of Cyber has no SQLite.' else 'out of memory'}
         return error.Server
@@ -181,7 +187,7 @@ fn open(path str, opts Options, why &&ServerError) -> Error!Conn:
         why.* = ServerError{code: code, message: _errmsg(db)}
         _close(db)
         return error.Server
-    c := Conn{w: ^Wire{db: db, guard: _guard(db)}}
+    c := Conn{w: ^Wire{db: db, guard: _guard(db), immediate: !opts.readonly}}
     if opts.foreign_keys:
         _ = c.exec('PRAGMA foreign_keys = ON') !else |err|:
             why.* = c.w.last ?else ServerError{message: 'The connection failed: %{err}.'}
@@ -258,10 +264,18 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
 --| ```
 fn (&&Conn) transaction(f &OpaqueFunc[fn(&&Conn) -> !%R]) -> !R:
     self.w.*.check_open()!
+    -- A fiber that was cancelled in the function of a `transaction` left it open: roll it back, so that this one does
+    -- not become a savepoint in it and commit nothing.
+    if self.w.tx.abandoned and self.w.tx.depth == 0:
+        self.w.tx.abandoned = false
+        self.w.*.roll_back(false, '')
     -- Inside another `transaction`, or a transaction that `exec('BEGIN')` opened, this one is a savepoint.
     nested := self.w.tx.depth > 0 or !self.w.autocommit
     name := 'cyber_%{self.w.tx.depth}'
-    _ = self.exec(if (nested) 'SAVEPOINT ' + name else 'BEGIN')!
+    -- `BEGIN IMMEDIATE` takes the write lock at once, so that `busy_timeout` applies: a deferred `BEGIN` that reads
+    -- and then writes is `error.Busy` at once when another connection wrote in between.
+    start := if (self.w.immediate) 'BEGIN IMMEDIATE' else 'BEGIN'
+    _ = self.exec(if (nested) 'SAVEPOINT ' + name else start)!
     self.w.tx.depth += 1
     guard := TxGuard{st: self.w.tx}
     res := f(self) !else |err|:
@@ -274,7 +288,10 @@ fn (&&Conn) transaction(f &OpaqueFunc[fn(&&Conn) -> !%R]) -> !R:
     if self.w.autocommit:
         self.w.last = ServerError{message: 'The transaction ended before `transaction` could commit it: by `COMMIT` or `ROLLBACK` in the function, or by SQLite after an error.'}
         return error.Server
-    _ = self.exec(if (nested) 'RELEASE ' + name else 'COMMIT')!
+    -- SQLite keeps the transaction open when `COMMIT` fails, as for a deferred foreign key.
+    _ = self.exec(if (nested) 'RELEASE ' + name else 'COMMIT') !else |err|:
+        self.w.*.roll_back(nested, name)
+        return err
     return res
 
 -type TxState:
@@ -332,24 +349,27 @@ fn (&TxGuard) @deinit():
                 buf.append(byte(2))
                 binary.append(&&buf, f, .little)
             case .str |s|:
+                if s.len() > 0xffffffff:
+                    return self.type_arg()
                 buf.append(byte(3))
                 binary.append(&&buf, r32(s.len()), .little)
                 buf.append(s.span())
             case .bytes |b|:
+                if b.len() > 0xffffffff:
+                    return self.type_arg()
                 buf.append(byte(4))
                 binary.append(&&buf, r32(b.len()), .little)
-                for b |x|:
-                    buf.append(x)
+                buf.append(b.span())
     out := _run(self.db, sql, buf, mode)
     if out[0] == 1:
         code := binary.read(int, out, 1, .little)
         off := binary.read(int, out, 9, .little)
-        n := int(binary.read(r32, out, 17, .little))
-        self.last = ServerError{code: code, message: str(out[21..21 + n]), offset: if (off >= 0) off else none}
-        self.autocommit = _autocommit(self.db)
-        -- SQLITE_BUSY and SQLITE_LOCKED, with their extended codes.
-        p := code && 0xff
-        if p == 5 or p == 6:
+        self.autocommit = out[17] == 1
+        n := int(binary.read(r32, out, 18, .little))
+        self.last = ServerError{code: code, message: str(out[22..22 + n]), offset: if (off >= 0) off else none}
+        -- SQLITE_BUSY, with its extended codes. SQLITE_LOCKED (6) is a conflict in the connection itself, which
+        -- waiting does not end.
+        if code && 0xff == 5:
             return error.Busy
         return error.Server
     var res Result = {}
@@ -384,10 +404,9 @@ fn (&TxGuard) @deinit():
                 res.cells.append(Value.null)
     return res
 
--- Whether no transaction is open, asked of SQLite after an error.
--fn _autocommit(db int) -> bool:
-    out := _run(db, 'SELECT 1 WHERE 0', {}, 1)
-    return out[0] == 0 and out[17] == 1
+-fn (&&Wire) type_arg() -> Error:
+    self.last = ServerError{message: 'A value of an argument is 4 GiB or more.'}
+    return error.InvalidArgument
 
 -fn (&&Wire) type_error(msg str) -> Error:
     self.last = ServerError{message: msg}
@@ -589,6 +608,10 @@ fn pool(path str, opts Options, pool_opts PoolOptions) -> Error!Pool:
 #[runs_script]
 fn pool(path str, opts Options, pool_opts PoolOptions, why &&ServerError) -> Error!Pool:
     if pool_opts.size < 1:
+        return error.InvalidArgument
+    -- Each connection would have its own database, which goes when the pool closes the connection.
+    if path == '' or path == ':memory:' or path.starts_with('file::memory:') or path.contains('mode=memory'):
+        why.* = ServerError{message: 'A pool needs a database file: each connection to `%{path}` would have its own database.'}
         return error.InvalidArgument
     p := Pool{st: ^PoolState{path: path, opts: opts, core: ^pools.Core[^Wire]{opts: pool_opts}}}
     _ = p.get() !else |err|:

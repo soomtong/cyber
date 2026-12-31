@@ -40,9 +40,11 @@ fn main() -> !void:
 ## Gotchas
 
 A placeholder is `?`, which takes the next argument, or `$1`, `$2`, ... which take one by its number, so SQL written for
-`postgres` runs as it is. A named one (`:x`, `@x`) is `error.Server`, and so is a number of arguments other than that of
-the placeholders. A statement with arguments, and every `query`, is one statement; `exec(sql)` without arguments runs
-all of them.
+`postgres` runs as it is. A named one (`:x`, `@x`), a mix of `?` and numbered ones, and a number of arguments other than
+that of the placeholders are `error.Server`, found before the statement runs. A statement with arguments, and every
+`query`, is one statement; `exec(sql)` without arguments runs all of them, one after the other, so the statements before
+one that fails stay done. `exec` counts the rows that the statement changed, without those that triggers or `ON DELETE
+CASCADE` changed.
 
 SQLite keeps a type with each value, and a column converts only from its own: `int` from an integer, `float` from a
 number, `bool` from 0 or 1, `str` from text, `[]byte` from a blob. Anything else is `error.Type`, such as text in an
@@ -50,13 +52,18 @@ number, `bool` from 0 or 1, `str` from text, `[]byte` from a blob. Anything else
 
 A statement that SQLite refuses is `error.Server`, and `db.last_error()` has the extended `code` (2067 for a duplicate
 key, 787 for a foreign key, 1 for a syntax error; `code && 0xff` is the primary one) and, for a syntax error, the
-`offset` in the SQL. A database that another connection keeps locked past `busy_timeout` is `error.Busy`.
+`offset` in the SQL. A database that another connection keeps locked past `busy_timeout` is `error.Busy` (code 5).
 
 A call runs to its end on the thread: it does not let other fibers run while it waits for the disk or a lock. A server
 that writes from many handlers keeps statements short, or uses `PRAGMA journal_mode = WAL` so that readers do not wait
 for a writer. One process writes at a time; for a backend of many processes use `postgres`.
 
-A failed statement does not end a `transaction`: the function may handle the error and go on, and the rest is committed.
-When SQLite rolled the transaction back by itself, the result is `error.Server`.
+`transaction` begins with `BEGIN IMMEDIATE`, which takes the write lock at once, so that it waits up to `busy_timeout`
+for another writer (a read-only connection uses `BEGIN`). A failed statement does not end a `transaction`: the function
+may handle the error and go on, and the rest is committed. When SQLite rolled the transaction back by itself, the result
+is `error.Server`; a `COMMIT` that fails, as for a deferred foreign key, rolls it back.
+
+A pool needs a database file: `sqlite.pool(':memory:')` is `error.InvalidArgument`, since each connection would have a
+database of its own.
 
 The wasm build of Cyber has no SQLite: `open` is `error.Server`.

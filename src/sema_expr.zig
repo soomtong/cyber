@@ -2395,6 +2395,7 @@ pub fn semaIsError(c: *cy.Chunk, rec: sema.ExprResult, node: *ast.Node) !sema.Ex
 /// - A borrow of an option (`o &?str`, `for xs |&o|`) is read in place through the borrow.
 /// - The body is evaluated conditionally, so it cannot move an outer local, like the default of `?else`.
 fn semaOptChain(c: *cy.Chunk, chain: *ast.OptChain, node: *ast.Node) !sema.ExprResult {
+    const chain_created = c.alias_created.items.len;
     const chain_vals = c.alias_branch_vals.items.len;
     var opt = try c.semaExpr(chain.opt, .{});
     const borrows_opt = switch (opt.type.kind()) {
@@ -2505,7 +2506,7 @@ fn semaOptChain(c: *cy.Chunk, chain: *ast.OptChain, node: *ast.Node) !sema.ExprR
     }
     c.varStack.items[res_local.id].type = .local;
     const res = try takeHiddenResult(c, res_local.id, node);
-    try cy.sema_alias.noteChainResult(c, chain_vals, res);
+    try cy.sema_alias.noteChainResult(c, chain_created, chain_vals, res);
     var chain_res = sema.ExprResult.initOwned(res);
     chain_res.data.value.parent_local = owner;
     return chain_res;

@@ -3489,13 +3489,13 @@ pub fn restoreSiblingLater(c: *cy.Chunk, s: *SiblingLater) void {
 /// Takes the branch values of the body of a `?.` chain from the index `vals_start` of `Chunk.alias_branch_vals` on for
 /// its hidden local `res`, since the body is a branch too (N-319). Without this an outer branch expression would take
 /// them.
-pub fn noteChainResult(c: *cy.Chunk, vals_start: usize, res: *ir.Expr) !void {
+pub fn noteChainResult(c: *cy.Chunk, start: usize, vals_start: usize, res: *ir.Expr) !void {
     // A place that indexes a list of the result (`(o?.rows_of(&ys[0])).?[0]`) has no list of a branch to mark.
     const taken = try takeBranchLists(c, vals_start);
     if (res.code != .local) return;
     const n: u32 = @intCast(c.alias_created.items.len);
     try c.alias_branch_locals.append(c.alloc, .{ .id = res.cast(.local).id, .decl = declOfIrLocal(c, res),
-        .unheld = taken.unheld, .created = .{ n, n }, .lists = null });
+        .unheld = taken.unheld, .created = .{ @intCast(@min(start, n)), n }, .lists = null });
 }
 
 /// Records the value `res` of an `if` or `switch` expression or of `?else` · `!else`, which is read out of a hidden
@@ -6261,8 +6261,12 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
     if (places.items.len == 0 or readsGoneLocal(c, p.init, 0)) {
         branch_start = places.items.len;
         // For a value read out of a hidden local of the statement (`if (c) &xs[0] else &ys[0]`), take what its branches
-        // borrowed.
-        for (c.alias_created.items[@min(created, c.alias_created.items.len)..]) |e| {
+        // borrowed. The borrows of its condition (`if (cnt(&(if ...).ns[0]) > 0) ...`) are not kept (N-322).
+        var range: [2]usize = .{ created, c.alias_created.items.len };
+        if (placeLocalRoot(p.init)) |root| {
+            if (branchLocal(c, root)) |branch| range = .{ branch.created[0], branch.created[1] };
+        }
+        for (c.alias_created.items[@min(range[0], c.alias_created.items.len)..@min(range[1], c.alias_created.items.len)]) |e| {
             if (e.proc != p.proc or !e.slice or e.arg_only or e.call_only) continue;
             try collectSlicePlaces(c, e.expr, &places);
         }

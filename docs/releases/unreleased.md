@@ -238,6 +238,9 @@
 - `scope` 호출이 준 리스트의 원소를 지역 변수가 잡으면(`v := &firstl(&ys)[0].ns[0]`) 원소 버퍼가 표시되지 않아
   해제된 메모리를 읽을 수 있었다(N-321). 이제 '... borrows into the elements of a list that cannot be found again
   after the statement, ...' 오류다. 리스트를 지역 변수에 먼저 둔다(`r := firstl(&ys)`).
+- 가지 식의 조건 안에서 리스트 원소를 빌리고 뒤에 호출이 오면(`if (cnt3(o?.pick(&ys[0][0])) > 0) &a else &b`) 값을
+  잡는 지역 변수와 무관한데도 'A later call or change in this statement could replace the element ...' 오류가 나던
+  문제를 고쳤다(N-322).
 - 두 가지의 자리가 같은 리스트에 있는 배타 빌림(`w := if (c) &&ys[0][0] else &&ys[1][0]`)이 선언에서
   'Cannot borrow ... exclusively while a local borrows ...'로 panic하던 문제를 고쳤다.
 - 컴파일 시간 매개변수의 인자 같은 컴파일 시간 식이 지역 변수를 읽으면 'Cannot find the symbol `n`.' 대신 '`n` is a

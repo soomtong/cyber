@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.18-dev 1133-d695bba",
+  "version": "v0.5.18-dev 1135-207096f",
   "types": [
     {"module": "core", "name": "void", "syntax": "void", "kind": "builtin",
       "methods": [],
@@ -2885,7 +2885,7 @@
     {"module": "postgres", "name": "Pool", "syntax": "Pool", "kind": "struct", "doc": "Connections to one server for the fibers of a thread, such as the handlers of `http_server.serve`. `get` lends a `Conn`, which goes back to the pool when it goes out of scope. A `Pool` is a handle: copies of it, as in the closures of handlers, share the connections.  A pool that is sent to another thread, as by `spawn` or in a handler of `http_server.serve_parallel`, is a new and empty pool there with the same options: each thread has its own connections.",
       "methods": [
         {"name": "get", "recv": "&Pool", "sig": "get() -> Error!Conn", "doc": "Lends a connection. When all connections are lent, it waits for one to come back, up to `PoolOptions.wait`, and the fibers that wait get one in the order they came, as soon as one comes back. A fiber that holds all connections and asks for one more waits for itself."},
-        {"name": "last_error", "recv": "&Pool", "sig": "last_error() -> ?ServerError", "doc": "Why the last connection that the pool opened failed to connect or to log in."},
+        {"name": "last_error", "recv": "&Pool", "sig": "last_error() -> ?ServerError", "doc": "Why the last `get` failed to connect or to log in, or why the last statement of the `Conn` that came back last failed. `none` when that `Conn` came back after a statement that went well, or `get` lent one since. A handler that got `error.Server` after its `Conn` went out of scope reads the reason here, before it waits for anything."},
         {"name": "stats", "recv": "&Pool", "sig": "stats() -> PoolStats", "doc": "The connections that the pool holds now."},
         {"name": "close", "recv": "&Pool", "sig": "close()", "doc": "Closes the idle connections, and each lent one when it comes back. `get` is `error.Closed` after it, also for the fibers that wait."}
       ],
@@ -2958,7 +2958,7 @@
     {"module": "mysql", "name": "Pool", "syntax": "Pool", "kind": "struct", "doc": "Connections to one server for the fibers of a thread, such as the handlers of `http_server.serve`. `get` lends a `Conn`, which goes back to the pool when it goes out of scope. A `Pool` is a handle: copies of it, as in the closures of handlers, share the connections.  A pool that is sent to another thread, as by `spawn` or in a handler of `http_server.serve_parallel`, is a new and empty pool there with the same options: each thread has its own connections.",
       "methods": [
         {"name": "get", "recv": "&Pool", "sig": "get() -> Error!Conn", "doc": "Lends a connection. When all connections are lent, it waits for one to come back, up to `PoolOptions.wait`, and the fibers that wait get one in the order they came, as soon as one comes back. A fiber that holds all connections and asks for one more waits for itself."},
-        {"name": "last_error", "recv": "&Pool", "sig": "last_error() -> ?ServerError", "doc": "Why the last connection that the pool opened failed to connect or to log in."},
+        {"name": "last_error", "recv": "&Pool", "sig": "last_error() -> ?ServerError", "doc": "Why the last `get` failed to connect or to log in, or why the last statement of the `Conn` that came back last failed. `none` when that `Conn` came back after a statement that went well, or `get` lent one since. A handler that got `error.Server` after its `Conn` went out of scope reads the reason here, before it waits for anything."},
         {"name": "stats", "recv": "&Pool", "sig": "stats() -> PoolStats", "doc": "The connections that the pool holds now."},
         {"name": "close", "recv": "&Pool", "sig": "close()", "doc": "Closes the idle connections, and each lent one when it comes back. `get` is `error.Closed` after it, also for the fibers that wait."}
       ],
@@ -3631,6 +3631,7 @@
     {"module": "postgres", "name": "pool", "sig": "pool(text str) -> Error!Pool", "doc": "Returns a pool for the server of `text`, a URL of `parse_url`. It connects once at the start, so that a wrong address or password shows there, and keeps that connection."},
     {"module": "postgres", "name": "pool", "sig": "pool(text str, opts PoolOptions) -> Error!Pool", "doc": "A pool for the URL `text` with `opts`."},
     {"module": "postgres", "name": "pool", "sig": "pool(cfg Config, opts PoolOptions) -> Error!Pool", "doc": "A pool that connects with `cfg`."},
+    {"module": "postgres", "name": "pool", "sig": "pool(cfg Config, opts PoolOptions, why &&ServerError) -> Error!Pool", "doc": "A pool that connects with `cfg`. When its first connection fails, `why` tells why, as with `connect(cfg, why)`."},
     {"module": "mysql", "name": "cancel", "sig": "cancel(key CancelKey) -> Error!void", "doc": "Asks the server to stop the statement that the connection of `key` runs: it logs in again and sends `KILL QUERY id`. The statement then fails with `error.Server` and the number 1317. A statement that already ended is not an error, and the cancel can come too late; the connection goes on."},
     {"module": "mysql", "name": "cancel", "sig": "cancel(key CancelKey, timeout time.Duration) -> Error!void", "doc": "`cancel` that waits at most `timeout` in all, for the new connection, its login and the `KILL QUERY`. `cancel(key)` waits at most 10 seconds. The new login counts against `max_connections` of the server; behind a proxy that sends logins to several servers, it may reach another server, where the id names another connection."},
     {"module": "mysql", "name": "parse_url", "sig": "parse_url(text str) -> Error!Config", "doc": "Reads a URL such as `mysql://user:password@host:3306/database?ssl-mode=VERIFY_IDENTITY` into a `Config`. The user, the password and the database may be percent-encoded. A host that decodes to a path, such as `%2Ftmp%2Fmysql.sock`, or `socket=/tmp/mysql.sock` in the query is a Unix socket. `ssl-mode` takes the values of the `mysql` client (`DISABLED`, `PREFERRED`, `REQUIRED`, `VERIFY_CA`, `VERIFY_IDENTITY`, in any case), `ssl-ca` the file of the roots, and `connect-timeout` seconds."},
@@ -3641,6 +3642,7 @@
     {"module": "mysql", "name": "pool", "sig": "pool(text str) -> Error!Pool", "doc": "Returns a pool for the server of `text`, a URL of `parse_url`. It connects once at the start, so that a wrong address or password shows there, and keeps that connection."},
     {"module": "mysql", "name": "pool", "sig": "pool(text str, opts PoolOptions) -> Error!Pool", "doc": "A pool for the URL `text` with `opts`."},
     {"module": "mysql", "name": "pool", "sig": "pool(cfg Config, opts PoolOptions) -> Error!Pool", "doc": "A pool that connects with `cfg`."},
+    {"module": "mysql", "name": "pool", "sig": "pool(cfg Config, opts PoolOptions, why &&ServerError) -> Error!Pool", "doc": "A pool that connects with `cfg`. When its first connection fails, `why` tells why, as with `connect(cfg, why)`."},
     {"module": "tls", "name": "client", "sig": "client(host str, opts Options) -> Error!Session", "doc": "A session with the server `host`, the name that its certificate must hold."},
     {"module": "compress", "name": "gzip", "sig": "gzip(data str) -> []byte", "doc": "Returns `data` packed as gzip at level 6."},
     {"module": "compress", "name": "gzip", "sig": "gzip(data [&const]byte) -> []byte", "doc": "Returns the bytes of `data` packed as gzip at level 6."},

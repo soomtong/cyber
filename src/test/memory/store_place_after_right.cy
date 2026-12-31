@@ -53,9 +53,10 @@ fn swap_list() -> int:
 RL[0] = swap_list()
 test.eq(RL.*, []int{7, 8})
 
--- A builtin call reads its borrowed operand after the call on the right.
+-- A method reads its borrowed receiver after the call on the right. The left operand of an operator is read at its
+-- turn when it is a `str` behind a reference (N-80).
 R = mk(1)
-test.eq(R.s + swap_str(), 'n200k7')
+test.eq(R.s + swap_str(), 'n1k7')
 R = mk(1)
 test.eq(R.s.replace('n', swap_str()), 'k7200')
 
@@ -162,11 +163,13 @@ GG.l[zero()].o.?.s = 's%{swapg(20)}'
 test.eq(GG.l[0].o.?.s, 's7')
 GG.m[key(1)].o.?.v += swapg(30)
 test.eq(GG.m['a1'].o.?.v, 27)
+-- The old value is read first, like the `int` above (N-80), and the result goes to the new place.
 GG.m[key(1)].o.?.s += 's%{swapg(40)}'
-test.eq(GG.m['a1'].o.?.s, 'm40s7')
+test.eq(GG.m['a1'].o.?.s, 'm30s7')
 GG.m[key(swapg(50) - 6)].o.?.s = 'k'
 test.eq(GG.m['a1'].o.?.s, 'k')
-test.eq(GG.l[swapg(60) - 7].o.?.s + GG.m[key(swapg(61) - 6)].o.?.s, 'l61m61')
+-- The left `str` is read at its turn, before the right operand replaces `GG` (N-80).
+test.eq(GG.l[swapg(60) - 7].o.?.s + GG.m[key(swapg(61) - 6)].o.?.s, 'l60m61')
 
 -- A list below a key that is a call: the key is taken once by each use of the place.
 type L:
@@ -217,7 +220,8 @@ fn local_ref():
     p.xs[0] = renew(&&p)
     test.eq(p.xs, []int{7, 100})
     p = mk(1)
-    test.eq(p.s + 'k%{renew(&&p)}', 'n100k7')
+    -- The left `str` behind the reference is read at its turn (N-80). The method below reads its receiver after.
+    test.eq(p.s + 'k%{renew(&&p)}', 'n1k7')
     p = mk(1)
     test.eq(p.xs.contains(renew(&&p)), false)
 local_ref()

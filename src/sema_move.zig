@@ -515,7 +515,9 @@ fn laterMayChange(c: *cy.Chunk, expr: *ir.Expr, root: PlaceRoot, later: []const 
         return false;
     }
     const runs = for (later) |n| {
-        if (runsCode(c, n, !managed or borrowed)) break true;
+        // A user operator (`x - 1` with `` fn (&A) `-` ``) runs code too, and can change a place that no local guards.
+        const shared = root == .indirect or (root == .behind and isSharedPointer(c, root.behind));
+        if (runsCode(c, n, !managed or borrowed or shared)) break true;
     } else false;
     if (!runs) return false;
     const id = switch (root) {
@@ -1007,6 +1009,22 @@ fn seqHoldNow(c: *cy.Chunk, later: []const *ast.Node, always: bool) !void {
     try seqHold(c, idx);
 }
 
+/// Reads the left operand of an `&self` operator method (`Name + f()`) before the right one when the right one can
+/// change it: a `str`, `^T` or `Func` in a global or behind a `^T`, which no borrow check guards (N-80). A `NoCopy`
+/// value is not copied, so it is still read after the right one. A local is
+/// guarded by the exclusive borrow check instead (`s + f(&&s)`), as for a method receiver.
+pub fn seqHoldOperatorLeft(c: *cy.Chunk, left: *sema.ExprResult, right_n: *ast.Node, node: *ast.Node) !void {
+    if (isTempValue(left.*) or !left.type.isManaged() or !left.type.lentByCaller()) return;
+    if (left.resType != .varSym) switch (placeRoot(left.ir)) {
+        .indirect => {},
+        .behind => |id| if (!isSharedPointer(c, id)) return,
+        else => return,
+    };
+    const start = c.seq_pending.items.len;
+    defer seqPop(c, start);
+    try seqPushValue(c, left, &.{right_n}, node);
+}
+
 /// Registers an operand that the consumer reads by value (the left operand of a binary expression). A place is
 /// registered too: it is evaluated early when a later operand can change it (`seqMayChange`). `later` are the operands
 /// that are analyzed after it.
@@ -1014,8 +1032,9 @@ pub fn seqPushValue(c: *cy.Chunk, res: *sema.ExprResult, later: []const *ast.Nod
     if (isTempValue(res.*)) return seqPush(c, &res.ir, res.owned, node);
     switch (res.resType) {
         .value, .value_local, .value_field => {},
-        // The borrow of a managed global is guarded where it is taken (`sema_alias`).
-        .varSym => if (res.type.isManaged()) return,
+        // A managed global is read before a later operand changes it when a copy costs a retain (`str`, `^T`, N-80).
+        // The borrow of another one is guarded where it is taken (`sema_alias`).
+        .varSym => if (res.type.isManaged() and !res.type.lentByCaller()) return,
         else => return,
     }
     if (placeRoot(res.ir) == .none) return seqPushLate(c, &res.ir, node);

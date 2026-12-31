@@ -1201,6 +1201,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/coalesce_ptr_stack_move.cy");
     run.case("functions/inline_arg_order.cy");
     run.case("functions/call_void_arg_order.cy");
+    run.case("functions/eval_order_global_operator.cy");
     run.case("functions/inline_ptr_args_stack_move.cy");
     run.case("memory/map_index_hash_change_panic.cy");
     run.case("memory/map_index_hash_change_list_panic.cy");

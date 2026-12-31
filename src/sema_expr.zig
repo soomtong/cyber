@@ -4009,6 +4009,7 @@ fn semaOpMethod(c: *cy.Chunk, sym: *cy.sym.FuncSym, left_n: *ast.Node, left: *se
             Argument.initReceiver(left_n, left.*), Argument.initReceiver(right_n, right),
         }, node);
     }
+    try sema_move.seqHoldOperatorLeft(c, left, right_n, left_n);
     return c.semaCallFuncSymRec(sym, left_n, left.*, &.{ right_n }, false, node);
 }
 

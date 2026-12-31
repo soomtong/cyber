@@ -271,3 +271,25 @@ bc_gen은 지역 변수, 지역 변수의 필드, borrow 뒤의 자리(`p.*`, `&
 테스트 `memory/arg_replaced_by_later_arg`(`_error`), `functions/eval_order_flushed_arg`,
 `concurrency/fiber_cancel_replaced_arg`, `core/Slice_global_take_arg_paren_error`,
 `core/Slice_global_take_arg_chain_error`.
+
+## 연산자 왼쪽의 전역 `str` (2026-12-31, findings N-80)
+
+- 문제: `Name = Name + cat(Name, rename())`에서 `rename`이 전역 `Name`을 바꾸면 왼쪽이 새 값을 읽었다(`zzza3`). `+` · `<`는
+  `&self` 연산자 메서드라 수신자 규칙(인자 뒤에 읽음)을 따르고, `==` · `!=`는 값 피연산자 경로(`seqPushValue`)가 관리형
+  전역을 일부러 뺐다(N-38). 지역 변수는 배타성 오류(N-39)가 지키지만 전역과 `^T` 뒤의 자리는 지키는 검사가 없다.
+- 결정: 복사가 retain 하나인 타입(`Type.lentByCaller`: `str`, `^T`, `Func`, 그런 필드만 가진 struct)의 전역이나 `^T` 뒤의
+  자리가 연산자 왼쪽이면 제 차례에 읽는다. `seqPushValue`의 `.varSym` 제외를 그 타입에서 풀고, `semaOpMethod`가
+  `sema_move.seqHoldOperatorLeft`로 왼쪽을 값 피연산자로 등록해 뒤 피연산자를 미리 본다(`seqHoldNow`). 오른쪽이 코드를
+  돌리지 않으면 바이트코드는 그대로다.
+- 규칙이 갈리는 것: 메서드 호출(`Name.concat(f())`, `R.s.replace('n', f())`)은 수신자를 인자 뒤에 읽는다. N-39 때 같은 이유로
+  '연산자 메서드만 미리 읽는 안'을 버렸지만, 그것은 지역 변수 이야기였다(배타성 오류로 막힘). 전역은 막을 길이 없어 조용히
+  틀리고, `Log = Log + note()`는 스크립트에서 흔한 꼴이라 맞게 도는 쪽을 골랐다(서브에이전트 조사 뒤 결정, 사용자는 묻지 말고
+  정하라고 함). 큰 관리형 값(`[]T` 전역의 `==`)은 깊은 복사가 들어 예전 규칙에 둔다.
+- 리뷰에서 넓힘: 지역 변수의 `^T` 뒤(`h.a + mut(h)`, `.behind`이고 `isSharedPointer`)도 같고, 오른쪽이 호출 문법 없는 사용자
+  연산자(`Name + (x - 1)`)여도 미리 본다(`laterMayChange`가 이런 뿌리에서 연산자를 코드로 친다). `NoCopy` 값은 복사하지
+  않아 예전처럼 오른쪽 뒤에 읽는다.
+- 복합 대입(`Name += f()`)도 옛 값을 먼저 읽는다. `int`는 이미 그랬다(`N += inc()`가 2, `GG.m[k()].o.?.v += swapg(30)`이
+  옛 `v`에 더함). 결과를 넣을 자리는 N-79대로 오른쪽 뒤에 찾는다.
+- 시험 `functions/eval_order_global_operator.cy`. `memory/store_place_after_right.cy`의 기대값을 `n1k7`(두 곳) · `m30s7` · `l60m61`로
+  바꿨다(옛 값은 이 불일치를 그대로 적은 것이었다).
+

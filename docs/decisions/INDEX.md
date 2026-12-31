@@ -173,7 +173,7 @@
 - [std_time](project_std_time.md) — 표준 모듈 `time`
 - [std_ndarray_todo](project_std_ndarray_todo.md) — numpy 같은 배열 모듈 `numeric`: 조사와 정한 것, 설계는 `docs/specs/2026-12-29-nd-array-design.md`(구현됨, 2026-12-30)
 - [std_ndarray_survey](project_std_ndarray_survey.md) [검토] — numpy · Rust `ndarray` · Zig · Arraymancer 비교, 언어 준비 상태(2026-12-21 준비 끝)
-- [std_gap_js_numpy](project_std_gap_js_numpy.md) [검토] — JavaScript · Node/Bun · numpy 대비 빠진 API
+- [std_gap_js_numpy](project_std_gap_js_numpy.md) [검토] — JavaScript · Node/Bun · numpy 대비 빠진 API, 끝 절에 Node v26 색인 재검토(2026-12-31)
 - [janet_api_review](project_janet_api_review.md) [검토] — Janet API에서 참고할 모듈 · 기능
 - [os_cmd](project_os_cmd.md) — `os.cmd`: 명령을 값으로
 - [os_error_names](project_os_error_names.md) — OS 오류의 표준 이름

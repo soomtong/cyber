@@ -160,3 +160,60 @@ JS · Python 코드를 옮길 때 `xs.map(f)`는 세 줄 루프가 된다. 그�
 - 패키지 매니저 · 레지스트리는 범위 밖으로 둘지.
 - numpy 쪽은 `project_std_ndarray_todo.md`의 "정할 것"(용도, 차원, 외부 BLAS, 모듈 이름)에 더해 두 가지를 정한다. 비교
   연산자가 배열을 돌려줄 수 있게 할지와 행렬곱의 표기다.
+
+## Node v26 API 목록 재검토 (2026-12-31)
+
+2026-12-31 사용자: "https://nodejs.org/docs/latest/api/ 여기는 nodejs std 모듈이라고 할 수 있는 내장 api 목록이야. 우리 std
+에 가져올만한 게 있는지 검토해." Node v26.15.1 색인 68개 항목을 2026-12-31 master(`f4aed5e5`)의 std와 대조했다. 위 표에서
+이미 다룬 것은 되풀이하지 않는다.
+
+### 이미 있는 것 (12-07 이후 늘어난 것 포함)
+
+`fs` · `path` · `process` · `child_process` · `os`(일부) · `net` · `dgram`(`net.udp_bind`) · `tls` · `http` · `https`
+(클라이언트, 서버 `http_server`) · `url` · `querystring`(`url.parse_query`) · `zlib`(`compress`) · `crypto`(`hash`의 해시 ·
+HMAC · pbkdf2 · `equal`) · `buffer`(`binary` · `encoding`) · `readline`(줄 입력) · `tty`(`term`) · `timers`(`time.after` ·
+`sleep`) · `worker_threads`(`spawn`) · `vm`(`cli.new_vm`) · `repl` · `FFI`(`#c.bind_lib`) · `util.parseArgs` ·
+`util.styleText` · `util.inspect`(`dump`) · 신호(`os.trap`) · `fs.watch` · `fs.glob` · `crypto.randomUUID`(`random.uuid4`).
+DB는 Node에 `sqlite`만 있는데 Cyber는 `postgres` · `mysql` · `redis`가 있다.
+
+### 범위 밖
+
+Async hooks · AsyncLocalStorage, Cluster, Domain, Events(위 표의 결정), HTTP/2, Inspector · Debugger · Trace events ·
+Diagnostics Channel · Report · V8, 모듈 체계(CommonJS · ESM · `node:module` · Packages · TypeScript), Punycode(폐기됨),
+WASI, Web Streams · Iterable Streams(`io.Reader` · `Writer`로 충분), C++ addons · Node-API · embedder, Web Crypto(아래
+`crypto` 확장과 겹침), Intl 전체, String decoder.
+
+### 빠진 것
+
+| Node | 지금 | 제안 | 무게 |
+| --- | --- | --- | --- |
+| `process.loadEnvFile` · `util.parseEnv` · `--env-file` | 없음 | `os.load_env_file(path)` · `os.parse_env(text) -> Map`. python-dotenv 자리 | 작음 |
+| `console.table` · `console.time` | 없음 | `term.table(rows)`(`display_width`로 열 맞춤). 데이터 스크립트 출력 | 작음 |
+| `readline.cursorTo` · `clearLine` · `tty.getColorDepth` | 없음 | `term`에 커서 이동 · 줄 지우기 · 진행 표시줄. raw 키 입력은 12월에 뺀 결정(`project_std_stdin.md` 11)을 다시 물을지 | 작음 |
+| `setInterval` | 없음 | `time.every(d)` generator(Go `Ticker`) | 작음 |
+| `os.uptime` · `loadavg` · `totalmem` · `freemem` · `userInfo` · `process.memoryUsage` · `fs.statfs` | `num_cpus` · `hostname` · `home_dir`뿐 | 시스템 정보 함수 묶음. 디스크 여유 경고 같은 cron 스크립트용. 플랫폼 셋 | 작음 ~ 중간 |
+| `util.MIMEType`, 확장자 → MIME | 없음 | 정적 파일 서빙(`project_backend_server.md` 7)에 필요한 표 | 작음 |
+| UUID v7 | `uuid4`만 | `random.uuid7()`. DB 키용 | 아주 작음 |
+| `node:test`(`describe` · `it` · `skip` · `only` · 필터 · 결과 보고) · `assert.deepStrictEqual`의 차이 출력 · 스냅숏 | `test`는 단언만, 첫 실패에서 멈춤 | `cyber test` 또는 `test.run`: 이름 붙인 케이스, 실패 모아 보고, 종료 코드, 필터. 구조값 비교 실패에 diff | 중간 |
+| `util.diff` | 없음 | `diff` 모듈(Myers, unified 출력, Python `difflib`). 위 테스트 출력과 설정 비교 스크립트가 같이 쓴다 | 중간 |
+| Benchmark runner (v26) · `perf_hooks` | 없음 | 테스트 러너와 같은 틀에 `bench`. 반복 · 워밍업 · 통계 | 중간 |
+| `crypto` 나머지 | 해시 · HMAC · pbkdf2 | Zig std에 다 있다: AEAD(AES-GCM · ChaCha20-Poly1305), Ed25519 · ECDSA 서명 · 검증, `scrypt` · `argon2` · `bcrypt`, `hkdf`. 비밀 파일 암호화 · JWT · 패스워드 해시 | 중간 |
+| `dns.resolveMx` · `resolveTxt` · `resolveSrv` · `reverse` | `getaddrinfo`만 | UDP가 생겼으니 `coap`처럼 Cyber 코드로 DNS 질의 가능 | 중간 |
+| 전역 `WebSocket` 클라이언트 | 없음 | `http` 위 클라이언트. 봇 · 실시간 피드. 서버 쪽은 `project_backend_server.md` 7 | 중간 |
+| `zlib` brotli · zstd 압축 | zstd · xz는 풀기만, brotli 없음 | Zig std에 zstd 압축 · brotli가 없어 C 라이브러리가 필요. 쓰임을 보고 | 중간(빌드) |
+| `node:sqlite` | 없음 | 12-07의 미정 항목 그대로. 서버 DB는 생겼으니 남은 이유는 단일 파일 DB(로그 적재 · 캐시 · 데이터 정리). C amalgamation 약 1.5 MB | 큼 |
+| Single executable applications · Virtual File System(v26) | 없음 | 스크립트 + VM 실행 파일 하나, 안의 자산을 읽는 VFS. `project_general_purpose.md` 배포 줄의 빈 곳과 같다 | 큼 |
+| Permissions(`--permission` · `--allow-fs-read` · `--allow-net` · `--allow-child-process`) | 임베딩 옵션(`deny_ffi` 등)만, CLI 플래그 없음 | CLI 권한 플래그. URL import 스크립트를 돌릴 때. `project_agent_skill.md`의 같은 후보 | 중간 ~ 큼 |
+
+### 우선순위 제안
+
+1. 작은 것: `.env`, `term.table` · 커서 · 진행 표시줄, `time.every`, 시스템 정보, MIME 표, `uuid7`.
+2. 중간: 테스트 러너 + `diff`(+ `bench`), `crypto` 확장, DNS 질의, WebSocket 클라이언트.
+3. 큰 결정: `sqlite`, 단일 실행 파일 + VFS, CLI 권한 플래그.
+
+### 정할 것 (사용자)
+
+- 위 순서로 갈지, 백엔드 다음 후보(PostgreSQL 다음 일, 회로 차단기 예)와 어느 것을 먼저 할지.
+- `hash`를 넓힐지, 암호 · 서명을 `crypto` 모듈로 따로 둘지.
+- 테스트 러너를 CLI 서브커맨드(`cyber test`)로 둘지 `test` 모듈 함수로 둘지.
+- raw 키 입력을 다시 넣을지, `sqlite`를 실을지, 단일 실행 파일을 언제 설계할지.

@@ -64,6 +64,7 @@ type Session:
 #[bind] -fn handshake_(h int, input [&const]byte) -> RawStep
 #[bind] -fn decrypt_(h int, input [&const]byte) -> RawStep
 #[bind] -fn encrypt_(h int, data [&const]byte) -> RawStep
+#[bind] -fn end_(h int) -> RawStep
 
 --| A session with the server `host`, the name that its certificate must hold.
 fn client(host str, opts Options) -> Error!Session:
@@ -76,7 +77,8 @@ fn client(host str, opts Options) -> Error!Session:
 fn (&Session) @deinit():
     free_(self.h)
 
---| Adds the bytes `input` from the server and goes on with the handshake. The first call takes none.
+--| Adds the bytes `input` from the server and goes on with the handshake. The first call takes none. A handshake
+--| longer than 256 KiB is `error.Protocol`. After the end it gives nothing more to send.
 fn (&&Session) handshake(input [&const]byte) -> Error!Step:
     r := handshake_(self.h, input)
     if r.code < 0:
@@ -99,18 +101,30 @@ fn (&&Session) encrypt(data [&const]byte) -> Error![]byte:
         return self.failed(r.out)
     return r.out
 
+--| The alert that tells the server the session ends (close_notify), to send before the socket closes. The session
+--| takes nothing after it.
+fn (&&Session) close() -> Error![]byte:
+    r := end_(self.h)
+    if r.code < 0:
+        return self.failed(r.out)
+    return r.out
+
 --| Whether the handshake ended.
 fn (&Session) connected() -> bool:
     return self.done
 
---| The name of the last error, such as `CertificateExpired` or `TlsAlert`.
+--| The name of the last error, such as `CertificateExpired` or `TlsAlert(handshake_failure)`. After an error the
+--| session takes nothing more.
 fn (&Session) last_error() -> str:
     return self.why
 
 -fn (&&Session) failed(name []byte) -> Error:
+    -- A call to a session that failed keeps the first cause as `last_error`.
+    if str(name) == 'TlsSessionFailed' and self.why != '':
+        return error.Protocol
     self.why = str(name)
     if self.why.starts_with('Certificate') or self.why == 'TlsCertificateNotVerified':
         return error.Certificate
-    if self.why == 'TlsAlert':
+    if self.why.starts_with('TlsAlert'):
         return error.Alert
     return error.Protocol

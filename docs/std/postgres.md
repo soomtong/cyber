@@ -55,7 +55,7 @@ A statement that failed in a `transaction` aborts it on the server, even when `f
 rolls back and the result is `error.Server` with `25P02`. An `f` that runs `COMMIT` or `ROLLBACK` itself gets `25000`.
 
 TLS: over the network `sslmode=prefer` is the default, as with libpq: TLS when the server has it, without checking its
-certificate. Use `verify-full` over a network you do not control, with `sslrootcert=ca.pem` for the CA of a database
+certificate, and clear text when the server has none or the handshake fails. Use `verify-full` over a network you do not control, with `sslrootcert=ca.pem` for the CA of a database
 service; without it the roots of the system are trusted. `require` with `sslrootcert` checks the chain too, and
 `sslrootcert=system` means `verify-full`, as with libpq. A Unix socket never uses TLS. TLS 1.2 needs a server with an
 RSA certificate; TLS 1.3 takes any.

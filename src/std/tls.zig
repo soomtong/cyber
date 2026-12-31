@@ -1,5 +1,5 @@
-//! Binds the `tls` module: a TLS client session of Zig's `std.crypto.tls.Client` that works on bytes, without a
-//! socket. The program moves the bytes between the session and its connection, so that a fiber waits for the socket
+//! Binds the `tls` module: a TLS client session of Zig's TLS client that works on bytes, without a socket. The client
+//! and the certificate parser are vendored in `zig_tls/`, with bounds checks in the DER parser. The program moves the bytes between the session and its connection, so that a fiber waits for the socket
 //! as it does without TLS (`docs/decisions/project_tls.md`).
 //!
 //! - Records: the client reads its input through `In`, whose `stream` fails with `error.ReadFailed` when the bytes
@@ -15,7 +15,8 @@ const builtin = @import("builtin");
 const cy = @import("../cyber.zig");
 const C = @import("../capi.zig");
 const tls = std.crypto.tls;
-const Certificate = std.crypto.Certificate;
+const TlsClient = @import("zig_tls/Client.zig");
+const Certificate = @import("zig_tls/Certificate.zig");
 const Io = std.Io;
 
 pub const Src = @embedFile("tls.cy");
@@ -40,7 +41,12 @@ const funcs = [_]struct { []const u8, C.BindFunc }{
     .{ "handshake_", zErrFunc(handshake) },
     .{ "decrypt_", zErrFunc(decrypt) },
     .{ "encrypt_", zErrFunc(encrypt) },
+    .{ "end_", zErrFunc(endSession) },
 };
+
+/// The most bytes that a handshake may take. Each attempt reads them all again, so a server that never ends its
+/// handshake would otherwise cost more and more.
+const max_handshake_len = 256 * 1024;
 
 const gpa = std.heap.c_allocator;
 const supported = !cy.isWasm;
@@ -74,7 +80,7 @@ fn io() Io {
 }
 
 const Session = struct {
-    entropy: [tls.Client.Options.entropy_len]u8,
+    entropy: [TlsClient.Options.entropy_len]u8,
     now: Io.Timestamp,
     host: []u8,
     verify: Verify,
@@ -94,9 +100,18 @@ const Session = struct {
     write_buf: []u8,
     /// How many bytes of the handshake's output were given to send.
     sent: usize = 0,
-    client: ?tls.Client = null,
+    /// The end of the whole records in `src`. An attempt runs only when a record came whole, since the client cannot
+    /// go further on part of one, and each attempt makes its keys again.
+    whole: usize = 0,
+    client: ?TlsClient = null,
+    /// The alert of a server that ended the handshake. After it the client keeps one in `client.alert`.
+    alert: tls.Alert = .{ .level = .fatal, .description = .close_notify },
+    /// After an error the session takes nothing more: its state may be half changed.
+    failed: bool = false,
+    /// `end_` sent close_notify: the session takes nothing more either.
+    closed: bool = false,
 
-    fn options(s: *Session) tls.Client.Options {
+    fn options(s: *Session) TlsClient.Options {
         return .{
             .host = if (s.verify == .full) .{ .explicit = s.host } else .no_verification,
             .ca = switch (s.verify) {
@@ -110,6 +125,9 @@ const Session = struct {
             .write_buffer = s.write_buf,
             .entropy = &s.entropy,
             .realtime_now = s.now,
+            .alert = &s.alert,
+            // RFC 6066 has no SNI for an address.
+            .server_name = if (isAddress(s.host)) "" else s.host,
         };
     }
 
@@ -124,6 +142,19 @@ const Session = struct {
         gpa.destroy(s);
     }
 };
+
+/// The name of an alert. Its enum is open: a server may send a number that has no name.
+fn alertName(buf: []u8, alert: tls.Alert) []const u8 {
+    if (std.enums.tagName(tls.Alert.Description, alert.description)) |name|
+        return std.fmt.bufPrint(buf, "TlsAlert({s})", .{name}) catch "TlsAlert";
+    return std.fmt.bufPrint(buf, "TlsAlert({d})", .{@intFromEnum(alert.description)}) catch "TlsAlert";
+}
+
+fn isAddress(host: []const u8) bool {
+    if (std.mem.indexOfScalar(u8, host, ':') != null) return true;
+    for (host) |b| if (!std.ascii.isDigit(b) and b != '.') return false;
+    return host.len > 0;
+}
 
 fn inStream(r: *Io.Reader, w: *Io.Writer, limit: Io.Limit) Io.Reader.StreamError!usize {
     const s: *Session = @alignCast(@fieldParentPtr("in", r));
@@ -153,8 +184,15 @@ fn newBytes(t: *cy.Thread, bytes: []const u8) !cy.heap.Slice {
     return res;
 }
 
-fn fail(t: *cy.Thread, ret: *RawStep, err: anyerror) !C.Ret {
-    ret.* = .{ .out = try newBytes(t, @errorName(err)), .code = -1 };
+fn fail(t: *cy.Thread, s: *Session, ret: *RawStep, err: anyerror) !C.Ret {
+    // A call before the handshake changed nothing.
+    if (err != error.TlsNotConnected) s.failed = true;
+    var buf: [96]u8 = undefined;
+    const name = if (err == error.TlsAlert)
+        alertName(&buf, if (s.client) |c| c.alert orelse s.alert else s.alert)
+    else
+        @errorName(err);
+    ret.* = .{ .out = try newBytes(t, name), .code = -1 };
     return C.RetOk;
 }
 
@@ -175,10 +213,18 @@ fn new(t: *cy.Thread) anyerror!C.Ret {
     }
     const s = try gpa.create(Session);
     errdefer gpa.destroy(s);
+    const host_copy = try gpa.dupe(u8, host);
+    errdefer gpa.free(host_copy);
+    const in_buf = try gpa.alloc(u8, TlsClient.min_buffer_len);
+    errdefer gpa.free(in_buf);
+    const read_buf = try gpa.alloc(u8, TlsClient.min_buffer_len);
+    errdefer gpa.free(read_buf);
+    const write_buf = try gpa.alloc(u8, TlsClient.min_buffer_len);
+    errdefer gpa.free(write_buf);
     s.* = .{
         .entropy = undefined,
         .now = Io.Clock.real.now(io()),
-        .host = try gpa.dupe(u8, host),
+        .host = host_copy,
         .verify = verify,
         .own_roots = null,
         .in = .{
@@ -187,10 +233,10 @@ fn new(t: *cy.Thread) anyerror!C.Ret {
             .seek = 0,
             .end = 0,
         },
-        .in_buf = try gpa.alloc(u8, tls.Client.min_buffer_len),
+        .in_buf = in_buf,
         .out = .init(gpa),
-        .read_buf = try gpa.alloc(u8, tls.Client.min_buffer_len),
-        .write_buf = try gpa.alloc(u8, tls.Client.min_buffer_len),
+        .read_buf = read_buf,
+        .write_buf = write_buf,
     };
     s.in.buffer = s.in_buf;
     io().random(&s.entropy);
@@ -207,9 +253,11 @@ fn new(t: *cy.Thread) anyerror!C.Ret {
         } else {
             try roots_lock.lock(io());
             defer roots_lock.unlock(io());
+            // A load that failed is tried again by the next session, instead of failing every check after it.
             if (!roots_loaded) {
-                roots.rescan(gpa, io(), s.now) catch {};
-                roots_loaded = true;
+                if (roots.rescan(gpa, io(), s.now)) {
+                    roots_loaded = true;
+                } else |_| {}
             }
         }
     }
@@ -232,8 +280,10 @@ fn addPem(b: *Certificate.Bundle, pem: []const u8, now_sec: i64) !void {
         const at: u32 = @intCast(b.bytes.items.len);
         const n = try decoder.decode(b.bytes.allocatedSlice()[at..], body);
         b.bytes.items.len += n;
+        const before = b.map.count();
         try b.parseCert(gpa, at, now_sec);
-        found = true;
+        // `parseCert` drops an expired certificate, or one of a kind it does not know, without an error.
+        if (b.map.count() > before) found = true;
         rest = rest[z + end.len ..];
     }
     if (!found) return error.NoCertificate;
@@ -252,21 +302,45 @@ fn handshake(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(RawStep);
     const s = sessionOf(t.param(i64));
     const input = t.param(cy.heap.Span).items(u8);
+    if (s.failed) return fail(t, s, ret, if (s.closed) error.TlsSessionClosed else error.TlsSessionFailed);
+    // A new attempt after the end would start the keys again from 0 and use their nonces twice.
+    if (s.client != null) {
+        ret.* = .{ .out = try newBytes(t, ""), .code = 1 };
+        return C.RetOk;
+    }
+    if (s.src.items.len + input.len > max_handshake_len) return fail(t, s, ret, error.TlsHandshakeTooLong);
     try s.src.appendSlice(gpa, input);
+    const whole = s.whole;
+    var tls_like = true;
+    while (s.whole + 5 <= s.src.items.len) {
+        const head = s.src.items[s.whole..][0..5];
+        const len = std.mem.readInt(u16, head[3..5], .big);
+        // A head that is not of TLS goes to the client at once, which fails on it.
+        if (head[0] < 20 or head[0] > 23 or head[1] != 3 or len > (1 << 14) + 256) {
+            tls_like = false;
+            break;
+        }
+        if (s.whole + 5 + len > s.src.items.len) break;
+        s.whole += 5 + len;
+    }
+    if (tls_like and s.sent > 0 and s.whole == whole) {
+        ret.* = .{ .out = try newBytes(t, ""), .code = 0 };
+        return C.RetOk;
+    }
     s.pos = 0;
     s.in.seek = 0;
     s.in.end = 0;
     s.starved = false;
     s.out.clearRetainingCapacity();
-    const done = if (tls.Client.init(&s.in, &s.out.writer, s.options())) |c| blk: {
+    const done = if (TlsClient.init(&s.in, &s.out.writer, s.options())) |c| blk: {
         s.client = c;
         break :blk true;
     } else |err| blk: {
-        if (!s.starved) return fail(t, ret, err);
+        if (!s.starved) return fail(t, s, ret, err);
         break :blk false;
     };
     const written = s.out.written();
-    if (written.len < s.sent) return fail(t, ret, error.TlsHandshakeNotRepeatable);
+    if (written.len < s.sent) return fail(t, s, ret, error.TlsHandshakeNotRepeatable);
     ret.* = .{ .out = try newBytes(t, written[s.sent..]), .code = if (done) 1 else 0 };
     s.sent = written.len;
     s.out.clearRetainingCapacity();
@@ -279,7 +353,8 @@ fn decrypt(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(RawStep);
     const s = sessionOf(t.param(i64));
     const input = t.param(cy.heap.Span).items(u8);
-    const c = &(s.client orelse return fail(t, ret, error.TlsNotConnected));
+    if (s.failed) return fail(t, s, ret, if (s.closed) error.TlsSessionClosed else error.TlsSessionFailed);
+    const c = &(s.client orelse return fail(t, s, ret, error.TlsNotConnected));
     // The bytes before `pos` are in the buffer of `in` or done with, so they go before the new ones come.
     if (s.pos > 0) {
         const rest = s.src.items.len - s.pos;
@@ -296,7 +371,7 @@ fn decrypt(t: *cy.Thread) anyerror!C.Ret {
         c.reader.fillMore() catch |err| switch (err) {
             error.ReadFailed => {
                 if (s.starved) break;
-                return fail(t, ret, c.read_err orelse err);
+                return fail(t, s, ret, c.read_err orelse err);
             },
             error.EndOfStream => {
                 code = 2;
@@ -317,10 +392,25 @@ fn encrypt(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(RawStep);
     const s = sessionOf(t.param(i64));
     const data = t.param(cy.heap.Span).items(u8);
-    const c = &(s.client orelse return fail(t, ret, error.TlsNotConnected));
-    c.writer.writeAll(data) catch |err| return fail(t, ret, err);
-    c.writer.flush() catch |err| return fail(t, ret, err);
+    if (s.failed) return fail(t, s, ret, if (s.closed) error.TlsSessionClosed else error.TlsSessionFailed);
+    const c = &(s.client orelse return fail(t, s, ret, error.TlsNotConnected));
+    c.writer.writeAll(data) catch |err| return fail(t, s, ret, err);
+    c.writer.flush() catch |err| return fail(t, s, ret, err);
     ret.* = .{ .out = try newBytes(t, s.out.written()), .code = 0 };
     s.out.clearRetainingCapacity();
+    return C.RetOk;
+}
+
+/// `fn end_(handle int) -> RawStep`: the close_notify alert to send before the socket closes.
+fn endSession(t: *cy.Thread) anyerror!C.Ret {
+    const ret = t.ret(RawStep);
+    const s = sessionOf(t.param(i64));
+    if (s.failed) return fail(t, s, ret, if (s.closed) error.TlsSessionClosed else error.TlsSessionFailed);
+    const c = &(s.client orelse return fail(t, s, ret, error.TlsNotConnected));
+    c.end() catch |err| return fail(t, s, ret, err);
+    ret.* = .{ .out = try newBytes(t, s.out.written()), .code = 0 };
+    s.out.clearRetainingCapacity();
+    s.failed = true;
+    s.closed = true;
     return C.RetOk;
 }

@@ -169,6 +169,8 @@ fn (&Row) get(name str) -> ?str:
     -- The TLS session after `start_tls`, and the buffer of the records that come.
     -tls     ?^tls.Session = none
     -raw     []byte = {}
+    -- The server said `S` and the handshake began, so a failure of `prefer` may try again without TLS.
+    -tls_tried bool = false
     -- When a pool opened it, by the monotonic clock.
     -born    time.Duration = time.millis(0)
 
@@ -349,6 +351,23 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
         c.deadline = time.monotonic() + t
     if cfg.ssl != .disable and !cfg.host.starts_with('/'):
         c.start_tls(&cfg) !else |err|:
+            -- As libpq, `prefer` connects again without TLS when the handshake fails. A server in the middle could
+            -- as well answer `N`, so this weakens nothing that `prefer` kept.
+            if cfg.ssl == .prefer and c.tls_tried and err != error.TimedOut:
+                tls_why := c.last ?else ServerError{message: 'The TLS of the connection failed: %{err}.'}
+                c.close()
+                var plain Config = cfg
+                plain.ssl = .disable
+                -- The second try has what is left of `connect_timeout`.
+                if c.deadline |d|:
+                    left := d - time.monotonic()
+                    if left <= time.millis(0):
+                        why.* = tls_why
+                        return error.TimedOut
+                    plain.connect_timeout = left
+                return connect(plain, why) !else |err2|:
+                    why.message = '%{tls_why.message} Without TLS: %{why.message}'
+                    return err2
             why.* = c.last ?else ServerError{message: 'The TLS of the connection failed: %{err}.'}
             return err
     var login Config = cfg
@@ -364,7 +383,13 @@ fn connect(cfg Config, why &&ServerError) -> Error!Conn:
 
 -fn (&&Wire) close():
     if !self.broken:
-        _ = self.sock.write([]byte{'X', 0, 0, 0, 4})
+        _ = self.send([]byte{'X', 0, 0, 0, 4})
+    if !self.broken:
+        if self.tls |session|:
+            -- close_notify, so that the server sees the end of the session and not a cut.
+            out := session.*.close() !else []byte{}
+            if out.len() > 0:
+                _ = self.sock.write(out)
     self.broken = true
     self.sock.close()
 
@@ -866,6 +891,7 @@ fn cancel(key CancelKey, timeout ?time.Duration) -> Error!void:
     session := ^(tls.client(cfg.host, opts) !else |err|:
         self.last = ServerError{message: 'The roots of `ssl_root_cert` do not load.'}
         return err)
+    self.tls_tried = true
     var got []byte = {}
     raw := []byte(16 * 1024, 0)
     while:

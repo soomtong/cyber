@@ -256,6 +256,26 @@ fn tls_client(port int) -> !void:
 
 with_listener(tls_server, tls_client)!
 
+-- `prefer` connects again without TLS when the handshake fails, as libpq does, and asks for no TLS the second time.
+fn prefer_server(l &net.Listener) -> !void:
+    r := Reader{conn: ^l.accept()!}
+    _ = r.take(8)!
+    r.conn.write('S'.to_bytes())!
+    _ = r.take(5)!
+    r.conn.write('HTTP/1.1 400 Bad Request\r\n\r\n'.to_bytes())!
+    again := Reader{conn: ^l.accept()!}
+    head := again.take(8)!
+    t.eq(196608, int(binary.read(i32, head, 4, .big)))       -- the startup message, protocol 3.0
+    again.buf = head + again.buf
+    _ = login(&&again)!
+    t.eq('X', str(again.take(5)![0..1]))
+
+fn prefer_client(port int) -> !void:
+    db := pg.connect(cfg(port))!
+    db.close()
+
+with_listener(prefer_server, prefer_client)!
+
 -- `cancel` sends the key of `BackendKeyData` on a new connection.
 fn cancel_server(l &net.Listener) -> !void:
     r := Reader{conn: ^l.accept()!}

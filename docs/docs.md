@@ -10917,14 +10917,14 @@ A connection comes back only when it is clean. One left in a transaction, broken
 #### TLS.
 Over the network a connection asks the server for TLS first, as libpq does with `sslmode=prefer`: it uses TLS when the server has it, without checking the certificate, and clear text when the server has none. `Config.ssl` (or `sslmode` in the URL) chooses:
 - `.disable` (`disable`): never.
-- `.prefer` (`prefer`, and `allow`): the default.
+- `.prefer` (`prefer`, and `allow`): the default. A handshake that fails, as with a server that Zig's TLS does not take, connects again in clear text, as libpq does.
 - `.require` (`require`): TLS or `error.Unsupported`, without checking the certificate. It hides the traffic from onlookers, not from a server in the middle.
 - `.verify_ca` (`verify-ca`): the certificate must come from a trusted root, for any host name.
 - `.verify_full` (`verify-full`): also for the host name of `Config.host`. Use it over a network that you do not control.
 ```cy
 db := pg.connect('postgres://app:secret@db.example.com/shop?sslmode=verify-full&sslrootcert=/etc/ssl/db-ca.pem')!
 ```
-`Config.ssl_root_cert` (`sslrootcert`) is the PEM file of the roots to trust, such as the CA that a database service publishes; without it the roots of the system are trusted. As with libpq, `require` with `ssl_root_cert` checks the chain too, and `sslrootcert=system` makes the mode `verify-full` (a mode that does not check is then `error.InvalidUrl`). Text without a certificate is never taken as the system's roots. On Windows roots of its own are not supported yet (`error.Unsupported`), since a chain they do not sign would fall to the system's trust. A certificate that fails is `error.Certificate` and `why.message` names the cause, such as `CertificateHostMismatch`. A Unix socket never uses TLS. TLS 1.3 takes any server; TLS 1.2 takes one with an RSA certificate. There are no client certificates and no channel binding (`SCRAM-SHA-256-PLUS`). The [`tls`](#tls-sessions) module does the TLS.
+`Config.ssl_root_cert` (`sslrootcert`) is the PEM file of the roots to trust, such as the CA that a database service publishes; without it the roots of the system are trusted. As with libpq, `require` with `ssl_root_cert` checks the chain too, and `sslrootcert=system` makes the mode `verify-full` (a mode that does not check is then `error.InvalidUrl`). Text without a certificate is never taken as the system's roots. On Windows roots of its own are not supported yet (`error.Unsupported`), since a chain they do not sign would fall to the system's trust. A certificate that fails is `error.Certificate` and `why.message` names the cause, such as `CertificateHostMismatch`. A Unix socket never uses TLS. TLS 1.3 takes any server; TLS 1.2 takes one with an RSA certificate. `db.close()` sends the end of the session over TLS. There are no client certificates and no channel binding (`SCRAM-SHA-256-PLUS`). The [`tls`](#tls-sessions) module does the TLS.
 
 `exec` gives a count, so a statement that only changes data is written `_ = db.exec(...)!`. A `Config` with an empty `user` takes `PGUSER`, or else `USER`, as libpq does. `db.close()` tells the server that the client leaves; a connection that only goes out of scope closes its socket, which the server logs as a lost client. `COPY` is not supported: `COPY ... FROM STDIN` is `error.Server` and the connection goes on. A statement takes at most 65535 arguments, and more panics. `db.parameter(name)` follows the parameters that the server reports as they change, such as `application_name` after a `SET`.
 
@@ -10946,10 +10946,13 @@ fn main() -> !void:
             break
         got = buf[0..sock.read(buf)!]
     sock.write(s.encrypt('GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n'.to_bytes())!)!
-    plain := s.decrypt(buf[0..sock.read(buf)!])!
+    -- The first records may hold no data, such as the tickets of TLS 1.3.
+    var plain tls.Plain = s.decrypt({})!
+    while plain.data.len() == 0 and !plain.closed:
+        plain = s.decrypt(buf[0..sock.read(buf)!])!
     print(str(plain.data).split('\r\n')[0])          --> HTTP/1.1 200 OK
 ```
-`tls.client(host, opts)` checks the chain of certificates up to a trusted root and the host name (`verify: .full`). `.ca` checks the chain only, and `.none` nothing. `opts.roots` is PEM text of the roots to trust instead of the system's, which load once at the first session that needs them. `decrypt` keeps the bytes of a record that is not whole yet for the next call. A certificate that fails is `error.Certificate`, an alert of the server `error.Alert`, and bytes that are not TLS `error.Protocol`; `s.last_error()` names the cause. There are no client certificates, no session resumption and no ALPN. WebAssembly has no TLS: `client` is `error.Unsupported`.
+`tls.client(host, opts)` checks the chain of certificates up to a trusted root and the host name (`verify: .full`). `.ca` checks the chain only, and `.none` nothing. `opts.roots` is PEM text of the roots to trust instead of the system's, which load once at the first session that needs them. `decrypt` keeps the bytes of a record that is not whole yet for the next call, and `decrypt({})` gives records that came with the end of the handshake. `s.close()` gives the close_notify alert to send last. A certificate that fails or is malformed, or an issuer that is not a CA, is `error.Certificate`, an alert of the server `error.Alert` (`s.last_error()` is then such as `TlsAlert(handshake_failure)`), and bytes that are not TLS `error.Protocol`; `s.last_error()` names the cause. After an error the session takes nothing more. The name of `client` goes in SNI with every `verify`, except an IP address. There are no client certificates, no session resumption and no ALPN. WebAssembly has no TLS: `client` is `error.Unsupported`.
 
 ### Number arrays.
 The `numeric` module has arrays of numbers in one or two dimensions, for statistics and other work on many numbers (Python's `numpy`, Rust's `ndarray`). Where `math` works on one number, `numeric` works on many at once. An operation on a whole array runs in native code, many times faster than a loop over a `[]float`:

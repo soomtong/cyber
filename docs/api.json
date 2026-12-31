@@ -2913,11 +2913,12 @@
       "aliases": {}},
     {"module": "tls", "name": "Session", "syntax": "Session", "kind": "struct", "doc": "A TLS client session.",
       "methods": [
-        {"name": "handshake", "recv": "&&Session", "sig": "handshake(input [&const]byte) -> Error!Step", "doc": "Adds the bytes `input` from the server and goes on with the handshake. The first call takes none."},
+        {"name": "handshake", "recv": "&&Session", "sig": "handshake(input [&const]byte) -> Error!Step", "doc": "Adds the bytes `input` from the server and goes on with the handshake. The first call takes none. A handshake longer than 256 KiB is `error.Protocol`. After the end it gives nothing more to send."},
         {"name": "decrypt", "recv": "&&Session", "sig": "decrypt(input [&const]byte) -> Error!Plain", "doc": "Adds the bytes `input` from the server and returns the plaintext of the whole records among them. Bytes of a record that is not whole yet wait for the next call."},
         {"name": "encrypt", "recv": "&&Session", "sig": "encrypt(data [&const]byte) -> Error![]byte", "doc": "The records to send for `data`."},
+        {"name": "close", "recv": "&&Session", "sig": "close() -> Error![]byte", "doc": "The alert that tells the server the session ends (close_notify), to send before the socket closes. The session takes nothing after it."},
         {"name": "connected", "recv": "&Session", "sig": "connected() -> bool", "doc": "Whether the handshake ended."},
-        {"name": "last_error", "recv": "&Session", "sig": "last_error() -> str", "doc": "The name of the last error, such as `CertificateExpired` or `TlsAlert`."}
+        {"name": "last_error", "recv": "&Session", "sig": "last_error() -> str", "doc": "The name of the last error, such as `CertificateExpired` or `TlsAlert(handshake_failure)`. After an error the session takes nothing more."}
       ],
       "funcs": [],
       "aliases": {}},

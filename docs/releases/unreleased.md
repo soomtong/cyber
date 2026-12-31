@@ -173,9 +173,14 @@
 - `postgres` TLS: `Config.ssl`(`disable` · `prefer` · `require` · `verify_ca` · `verify_full`)과 `ssl_root_cert`, URL의
   `sslmode` · `sslrootcert`. 기본은 libpq처럼 `prefer`라 TLS가 있는 서버에는 TLS로 붙는다. Unix 소켓은 TLS를 쓰지 않는다.
   인증서 실패는 `error.Certificate`, TLS 없는 서버에 `require`는 `error.Unsupported`. `pool`이 `max_lifetime`이 지난 idle
-  연결을 빌려 주기 전에 닫는다.
+  연결을 빌려 주기 전에 닫는다. `prefer`는 핸드셰이크가 실패하면 libpq처럼 평문으로 다시 붙는다. `db.close()`는
+  Terminate와 close_notify를 TLS로 보낸다.
 - 새 모듈 `tls`: 소켓 없이 바이트로 도는 TLS 1.3 · 1.2 클라이언트 세션(`tls.client(host, opts)`, `handshake` · `encrypt` ·
-  `decrypt`). 검증은 `.full` · `.ca` · `.none`, 루트는 시스템 것 또는 PEM(`roots`). `docs/decisions/project_tls.md`.
+  `decrypt`). 검증은 `.full` · `.ca` · `.none`, 루트는 시스템 것 또는 PEM(`roots`). `docs/decisions/project_tls.md`. 깨진 인증서는 panic이
+  아니라 `error.Certificate`다(Zig의 TLS 클라이언트와 인증서 파서를 `src/std/zig_tls/`에 두고 DER 읽기에 경계 검사를 넣음).
+  서버가 보낸 중간 인증서는 CA여야 한다(basicConstraints · keyUsage · pathLen). 서버가 정한 RSA 서명 길이, PSS 키 길이,
+  이름 없는 alert도 panic이 아니라 오류다. SNI는 모든 검증 모드에서 보낸다(IP 주소 제외). `close()`는 close_notify, alert는 `last_error()`에 종류가 붙는다. 오류 뒤
+  세션은 쓸 수 없고, 256 KiB 넘는 핸드셰이크는 `error.Protocol`이다.
 
 - `hash.pbkdf2(alg, password, salt, rounds, length)`: PBKDF2(RFC 8018)로 키를 만든다. PostgreSQL의 SCRAM-SHA-256 로그인에
   쓴다(`docs/specs/2026-12-31-sql-clients-plan.md`). `.blake3`, 1 ~ 4294967295 밖의 횟수 · 길이는 panic이다.

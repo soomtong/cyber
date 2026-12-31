@@ -1,6 +1,6 @@
 # tls
 
-A TLS 1.3 and 1.2 client session that works on bytes, with the TLS of Zig's standard library. It owns no socket: the
+A TLS 1.3 and 1.2 client session that works on bytes, with the TLS client of Zig's standard library. It owns no socket: the
 program sends what the session gives and gives it what comes. So a fiber waits for its own socket as it does without
 TLS, and a protocol that starts in clear text, such as PostgreSQL's `SSLRequest`, can turn private midway. Most
 programs use it through a module: [postgres](postgres.md) does with `sslmode`, and [http](http.md) has its own HTTPS.
@@ -21,7 +21,10 @@ fn main() -> !void:
             break
         got = buf[0..sock.read(buf)!]
     sock.write(s.encrypt('GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n'.to_bytes())!)!
-    plain := s.decrypt(buf[0..sock.read(buf)!])!
+    -- The first records may hold no data, such as the tickets of TLS 1.3.
+    var plain tls.Plain = s.decrypt({})!
+    while plain.data.len() == 0 and !plain.closed:
+        plain = s.decrypt(buf[0..sock.read(buf)!])!
     print(str(plain.data).split('\r\n')[0])          -- HTTP/1.1 200 OK
 ```
 
@@ -33,7 +36,8 @@ fn main() -> !void:
 | `handshake(input)` | Adds the bytes from the server and goes on: a `Step` with the bytes to send and `done`. The first call takes none. |
 | `encrypt(data)` | The records to send for `data`. |
 | `decrypt(input)` | The plaintext of the whole records among the bytes so far, and whether the server closed the session. |
-| `connected()`, `last_error()` | Whether the handshake ended, and the name of the last error. |
+| `close()` | The close_notify alert to send before the socket closes. |
+| `connected()`, `last_error()` | Whether the handshake ended, and the name of the last error, such as `TlsAlert(handshake_failure)`. |
 
 ## Gotchas
 
@@ -48,7 +52,15 @@ would fall to the system's trust there. TLS 1.2 takes only servers with RSA cert
 (ECDHE-RSA). There are no client certificates, no session resumption and no ALPN.
 
 `decrypt` keeps the bytes of a record that is not whole for the next call, so give it what the socket read, as it
-came. A failed handshake or decrypt leaves the session unusable.
+came. Records that came with the end of the handshake wait in the session: call `decrypt({})` before reading the socket
+when the server speaks first. After an error, or after `close`, the session takes nothing more (`error.Protocol`). A
+handshake longer than 256 KiB is `error.Protocol`, and `handshake` after the end gives nothing to send.
+
+A malformed certificate is `error.Certificate`, like one that is not trusted: Cyber keeps a copy of Zig's client and
+certificate parser whose DER reader checks its bounds, and that takes as an issuer only a CA (basicConstraints, with
+its path length). An alert without a name shows its number, such as `TlsAlert(99)`. A call after an error keeps the
+first cause in `last_error()`. The name of `client` goes in SNI with every `verify`, except an
+IP address, which RFC 6066 leaves out.
 
 WebAssembly has no TLS: `client` is `error.Unsupported`.
 

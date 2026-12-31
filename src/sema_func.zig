@@ -1172,17 +1172,6 @@ fn bodyId(c: *cy.Chunk) u64 {
     return hasher.final();
 }
 
-/// Whether every overload is a runtime function without template parameters. `matchFuncSymAll` then tries each of
-/// them in its exact pass and then in its passes with conversions, and nothing else.
-fn plainRtOverloads(func_sym: *cy.sym.FuncSym) bool {
-    var next: ?*cy.Func = func_sym.first;
-    while (next) |func| : (next = func.next) {
-        if (func.info.const_eval_only) return false;
-        if (func.type == .generic or func.type == .unresolved) return false;
-    }
-    return true;
-}
-
 /// `matchFuncSymAll` with only `func` as the candidate, in the same passes. Returns null when `func` does not match.
 /// With a known `pass`, only that pass is tried, because the passes before it failed the last time with the same
 /// arguments. `pass` is set to the pass that matched.
@@ -1284,19 +1273,23 @@ fn matchFuncSymAll(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Ar
 
     // A candidate that would take a string literal as a rune, or an integer literal expression as a float, comes after
     // the others in each pass (findings N-32, N-150).
-    // These rounds are not used with a template overload. It would take the literal as `str` before a concrete
-    // overload (`byte('/')` and `Raw[]::@init(x %T)`), and such a set declares the order that it means.
-    // A compile-time call has the rounds too, after its exact pass, which resolved the candidates.
-    const lit_rounds: []const u2 = if (hasLiteralRounds(pre_args, end_args) and plainRtOverloads(func_sym))
-        &.{ 0, 1, 2, 3 } else &.{0};
+    // A set with template overloads has the rounds too, but only for the literals whose parameter type every candidate
+    // declares (N-312). Where a template infers it, the template would take the literal as `str` before a concrete
+    // overload (`byte('/')` and `Raw[]::@init(x %T)`), and such a set declares the order that it means
+    // (`literalRoundPositions`). A compile-time call has the rounds too, after its exact pass, which resolved the
+    // candidates.
+    const lit_pos = literalRoundPositions(func_sym, pre_args, end_args);
+    const lit_rounds: []const u2 = if (lit_pos != null) &.{ 0, 1, 2, 3 } else &.{0};
     for ([_]bool{ false, true }) |span| for (lit_rounds) |lit_round| {
         if (span and req_value) break;
         c.no_span_args = if (span) null else CallArgs{ .pre = pre_args, .end = end_args };
         var next: ?*cy.Func = func_sym.first;
         while (next) |func| {
-            if (lit_rounds.len > 1 and literalRound(func, pre_args, end_args) != lit_round) {
-                next = func.next;
-                continue;
+            if (lit_pos) |pos| {
+                if (literalRound(func, pos, pre_args, end_args) != lit_round) {
+                    next = func.next;
+                    continue;
+                }
             }
             if (span and func.info.const_eval_only) {
                 next = func.next;
@@ -1919,10 +1912,10 @@ fn reportIfAmbiguous(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, matched: []*cy.Fun
     const num_matched = matched.len;
     if (num_matched < 2) return;
     // The call picks the first of the earliest round (`matchFuncSymAll`).
-    if (hasLiteralRounds(probe_pre, probe_end) and plainRtOverloads(func_sym)) {
+    if (literalRoundPositions(func_sym, probe_pre, probe_end)) |pos| {
         var pick: usize = 0;
         for (matched[1..num_matched], 1..) |func, i| {
-            if (literalRound(func, probe_pre, probe_end) < literalRound(matched[pick], probe_pre, probe_end)) pick = i;
+            if (literalRound(func, pos, probe_pre, probe_end) < literalRound(matched[pick], pos, probe_pre, probe_end)) pick = i;
         }
         const func = matched[pick];
         std.mem.copyBackwards(*cy.Func, matched[1 .. pick + 1], matched[0..pick]);
@@ -3450,8 +3443,8 @@ fn unwrapOptResult(t: *cy.Type) *cy.Type {
 /// - 2 for a string literal as a rune for an integer (findings N-32)
 /// - 1 for an integer literal expression as a float (`7 / 2`, findings N-150)
 /// So a string literal decides before a number.
-fn literalRound(func: *cy.Func, pre_args: []const Argument, end_args: []const *ast.Node) u2 {
-    if (func.type == .generic or func.type == .unresolved) return 0;
+fn literalRound(func: *cy.Func, pos: LitPositions, pre_args: []const Argument, end_args: []const *ast.Node) u2 {
+    if (func.type == .unresolved) return 0;
     var rune = false;
     var float = false;
     const params = func.sig.params();
@@ -3460,6 +3453,7 @@ fn literalRound(func: *cy.Func, pre_args: []const Argument, end_args: []const *a
             if (pre_args[i].type != .standard) continue;
             break :b pre_args[i].node;
         } else if (i - pre_args.len < end_args.len) end_args[i - pre_args.len] else break;
+        if (!pos.isSet(i)) continue;
         switch (unwrapOptResult(param.get_type()).kind()) {
             .float => if (sema_lit.numberLit(literalArg(arg_n)) == .int) {
                 float = true;
@@ -3471,6 +3465,58 @@ fn literalRound(func: *cy.Func, pre_args: []const Argument, end_args: []const *a
         }
     }
     return @as(u2, @intFromBool(rune)) * 2 + @intFromBool(float);
+}
+
+const LitPositions = std.bit_set.Integer(256);
+
+/// The positions of the literal arguments that decide the rounds (`literalRound`). A position where a template
+/// candidate infers the parameter type (`%T`, `?T` of an inferred `T`, a generic trait, a compile-time parameter) is
+/// left out: the template takes the literal as its own type, and the declaration order decides there (`byte('/')`).
+/// Null when no position is left, or when a candidate is compile-time only or not resolved.
+fn literalRoundPositions(func_sym: *cy.sym.FuncSym, pre_args: []const Argument, end_args: []const *ast.Node) ?LitPositions {
+    if (!hasLiteralRounds(pre_args, end_args)) return null;
+    const nargs = pre_args.len + end_args.len;
+    if (nargs > 256) return null;
+    var pos: LitPositions = .empty;
+    for (0..nargs) |i| {
+        const arg_n = if (i < pre_args.len) b: {
+            if (pre_args[i].type != .standard) continue;
+            break :b pre_args[i].node;
+        } else end_args[i - pre_args.len];
+        if (isRuneableLit(arg_n) or sema_lit.numberLit(literalArg(arg_n)) == .int) pos.set(i);
+    }
+    var next: ?*cy.Func = func_sym.first;
+    while (next) |func| : (next = func.next) {
+        // A candidate that cannot take this many arguments does not count (`fn x(t type)` beside `fn x(a %T, b str)`).
+        if (declParamCount(func)) |n| if (n != nargs) continue;
+        if (func.info.const_eval_only) return null;
+        switch (func.type) {
+            .unresolved => return null,
+            .generic => {},
+            else => continue,
+        }
+        const template = func.data.generic;
+        const params = func.sig.params();
+        if (params.len != nargs or template.func_params.len != nargs) continue;
+        for (params, 0..) |param, i| {
+            const t = param.get_type();
+            if (template.func_params[i].template_param or t.id() == bt.Infer or t.id() == bt.Dependent or t.is_generic()) {
+                pos.unset(i);
+            }
+        }
+    }
+    if (pos.count() == 0) return null;
+    return pos;
+}
+
+/// The number of parameters that the declaration of the function `func` has. Null for a method, or when it is not
+/// known from a declaration.
+fn declParamCount(func: *cy.Func) ?usize {
+    const decl = func.decl orelse return null;
+    if (decl.type() != .funcDecl) return null;
+    const func_decl = decl.cast(.funcDecl);
+    if (func_decl.parent != null) return null;
+    return func_decl.params.slice().len;
 }
 
 /// Whether an argument is a literal that a parameter could take as its second choice (`literalRound`).

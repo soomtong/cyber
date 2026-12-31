@@ -224,3 +224,23 @@ overload 선언 순서(N-150), `const` 여부(N-152)가 오류 없이 값을 바
 읽었다.
 
 시험: `core/number_literal_narrow.cy`, `_error.cy`, `_const_error.cy`, `_left_error.cy`, `_negative_raw_error.cy`.
+
+## 템플릿이 섞인 오버로드 (2026-12-31, findings N-312)
+
+- 문제: 리터럴 라운드(N-32의 rune, N-150의 float)는 템플릿이나 컴파일 타임 오버로드가 하나라도 있으면 꺼졌다
+  (`plainRtOverloads`). 그래서 `fn v(a %T, b int)` · `fn v(a %T, b str)`의 `v(s, 'y')`는 `'y'`를 rune으로 받아 `b int`를
+  골랐다. 템플릿 없는 `vi(1, 'y')`는 `b str`이다.
+- 결정: 라운드를 인자 자리마다 정한다(`sema_func.literalRoundPositions`). 템플릿 후보가 그 자리의 타입을 추론하면
+  (`%T`, 추론한 `T`의 `?T` 같은 `Dependent`, 제네릭 trait, `%N int` 같은 컴파일 타임 매개변수) 그 자리는 세지 않는다. 템플릿은
+  리터럴을 제 타입(`str`)으로 받으니 선언 순서가 정한다(`byte('/')`, `Raw[]::@init(x %T)`). 모든 후보가 타입을 적은 자리는
+  템플릿 없는 집합과 같이 센다. 컴파일 타임 전용 후보나 아직 풀리지 않은 후보가 있으면 예전처럼 라운드를 쓰지 않는다.
+- float 라운드까지 넓혔다(Plan 서브에이전트 조사 뒤 결정). `numeric`의 스칼라 왼쪽 연산자(`k float|int, a NdArray`)에서
+  `(7 / 2) + a`가 `4.5`에서 `4.0`이 되어 `a + (7 / 2)`와 같아진다(`-` · `*` · `/` · `**`, `f32` 배열도 같다). 표준
+  모듈에서 값이 바뀌는 곳은 이 연산자들뿐이었다. 템플릿 집합의 맨 정수 리터럴도 `int` 후보가 먼저다(`n(1, 3)`).
+- 인자 수가 다른 함수 후보는 세지 않는다(`declParamCount`): `fn x(t type)`가 곁에 있어도 `x(1, 'y')`는 `b str`이다(리뷰).
+  메서드는 선언의 매개변수 수를 믿지 않아 예전처럼 컴파일 타임 후보가 있으면 라운드를 끈다.
+- 남김: `?str` · `!str`만 다른 템플릿 쌍은 모호성 검사가 템플릿 후보를 보지 않아 먼저 선언한 쪽을 고른다. 리터럴을 받을 수
+  없는 제네릭 컨테이너 자리(`[]%T`, `NdArray[f32, N]`)도 '추론하는 자리'로 빠진다(`b(true, 3, []int{1})`이 선언 순서로
+  `float` 판). `numeric.where(m, 7 / 2, f)`는 `float` 후보뿐이라 `3.5`다(N-150 성격).
+- 시험 `functions/call_overload_template_literal.cy`, `modules/numeric.cy` 끝.
+

@@ -184,4 +184,9 @@ tall := numeric.zeros(21, 1).text().split('\n')
 t.eq(11, tall.len())
 t.eq('...', tall[5])
 
+-- An integer literal expression is an `int` on either side of an array operator (N-312, N-150).
+ones3 := numeric.ones(float, 3)
+t.eq('[4.0  4.0  4.0]', ((7 / 2) + ones3).text())
+t.eq('[4.0  4.0  4.0]', (ones3 + (7 / 2)).text())
+
 --cytest: pass

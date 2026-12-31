@@ -93,8 +93,26 @@
 - 남긴 것: 경합 때 차례마다 최대 2 ms를 쉰다(2 fibers · max 1에서 문장당 약 1.8 ms). 반납이 대기자를 깨우려면 fiber를 깨우는
   수단이 필요해, 그것이 생길 때 바꾼다. 문서에 적었다.
 
+## 풀을 `redis` 관례로 맞춤 (2026-12-31)
+
+다른 PC에서 만든 `redis`가 먼저 들어왔다(`project_redis.md`). 풀과 URL은 먼저 들어온 쪽을 따르기로 했으므로 바꿨다.
+
+- `pool.get()`이 `Conn`을 빌려 주고 `Conn.@deinit`이 돌려받는다. 위의 `with(f)`와 풀의 `exec` · `query` · `query_one` ·
+  `transaction`은 지웠다. 빌린 연결이 `connect`의 것과 같은 타입이라 API가 하나다. 그러려고 연결의 상태를 `-type Wire`로
+  떼어 `Conn{-w ^Wire, -home ?^PoolState}`가 쥔다(`redis`의 `Client` · `Wire`와 같은 꼴). `Conn`의 공개 메서드는 `Wire`로
+  넘긴다.
+- 기다림은 `redis`처럼 `FutureResolver` 줄(`Waiters`, `Turn`, `Slot`, `promised`)로 깨운다. 2 ms 폴링과 `Lease` ·
+  `Opening` · `Waiting`은 지웠다. 실제 PG 18, Debug, fiber마다 `SELECT 1` 300회: 2 fibers · size 1이 1.10초에서 0.45초,
+  4 · 2가 1.59초에서 0.85초. 8 · 4는 1.7초로 그대로다(연결 4개에서도 4 · 4가 1 · 1의 네 배라, fiber I/O 쪽 비용이다).
+- 돌려받을 때 `ROLLBACK`을 보내지 않고 닫는다. `@deinit`은 취소되는 fiber에서도 돌므로 소켓에 쓰거나 기다리지 않는다.
+  닫으면 서버가 트랜잭션을 끝낸다. 위의 "두 번째 리뷰" 문제(반납 중 ROLLBACK에서 취소)는 이것으로 없어졌다.
+- 옵션 이름 `size` · `wait` · `idle_timeout`(5분)과 `error.Exhausted`, `stats()`, 만들 때 한 번 연결, fiber 밖에서는 바로
+  실패, 다른 스레드로 보낸 풀은 빈 풀(`Pool.@send`)도 `redis`와 같다. `max_lifetime`과 `last_error()`(연결 실패의
+  `ServerError`)는 postgres에만 있다. 계획 9절 4번(`serve_parallel`)은 이 `@send`로 풀렸다.
+- 표준 모듈 본문이 `get`을 부르므로 `pool` · `get`에 `#[runs_script]`가 붙는다(`postgres`는 `C.mod_std` 바인드가 있어
+  검사를 받는다).
+
 ## 다음 후보
 
 - 목록 리터럴의 암시 변환(`{'ann', 31}` → `[]Param`): 언어 기능이라 따로 결정한다.
-- fiber 이벤트(대기 · 깨우기)가 생기면 풀의 2 ms 다시 보기를 바꾼다.
 - 큰 결과의 스트리밍, 바이너리 형식, `timestamptz` · `numeric` · `json`의 타입 변환(지금은 `str`으로 읽음).

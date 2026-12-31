@@ -140,58 +140,82 @@ session({
     Step{sql: 'ROLLBACK', reply: done('ROLLBACK', 'I')},
 }, tx_client)!
 
+-- Runs one statement on a connection that the pool lends.
+fn exec_on(p pg.Pool, sql str) -> !int:
+    db := p.get()!
+    return db.exec(sql)
+
 -- A pool of one connection: two fibers share it, one after the other.
 fn pool_user(p pg.Pool, log ^ArrayStore[int]) -> !void:
-    log << p.exec('SELECT 1')!
+    log << exec_on(p, 'SELECT 1')!
+
+fn begin_on(p pg.Pool) -> !void:
+    db := p.get()!
+    _ = db.exec('BEGIN')!
 
 fn pool_client(port int) -> !void:
-    p := pg.pool(cfg(port), {max: 1})!
+    p := pg.pool(cfg(port), {size: 1})!
     log := ^ArrayStore[int]{}
     scope |s|:
         s.start(pool_user, {p, log})
         s.start(pool_user, {p, log})
     t.eq(2, log.len())
-    t.eq(1, p.open())
+    t.eq(1, p.stats().open)
+    t.eq(1, p.stats().idle)
 
-    -- A connection that a function left in a transaction is rolled back before it goes back.
-    _ = p.with(fn(db &&pg.Conn) -> !int:
-        return db.exec('BEGIN'))!
-    t.eq(1, p.open())
+    -- A connection that comes back in a transaction is closed, not lent again.
+    begin_on(p)!
+    t.eq(0, p.stats().open)
 
     -- A connection that broke is closed, and the next call opens a new one.
-    t.eq(error.Protocol, p.exec('SELECT 2').unwrap_error())
-    t.eq(0, p.open())
-    t.eq(5, p.exec('SELECT 3')!)
+    t.eq(error.Protocol, exec_on(p, 'SELECT 2').unwrap_error())
+    t.eq(0, p.stats().open)
+    t.eq(5, exec_on(p, 'SELECT 3')!)
     p.close()
-    t.eq(error.Closed, p.exec('SELECT 4').unwrap_error())
+    t.eq(0, p.stats().open)
+    t.eq(error.Closed, exec_on(p, 'SELECT 4').unwrap_error())
 
 session({
     Step{sql: 'SELECT 1', reply: done('SELECT 1', 'I')},
     Step{sql: 'SELECT 1', reply: done('SELECT 1', 'I')},
     Step{sql: 'BEGIN', reply: done('BEGIN', 'T')},
-    Step{sql: 'ROLLBACK', reply: done('ROLLBACK', 'I')},
+    Step{sql: '', reply: {}},
     Step{sql: 'SELECT 2', reply: msg('?', {})},
     Step{sql: '', reply: {}},
     Step{sql: 'SELECT 3', reply: done('SELECT 5', 'I')},
 }, pool_client)!
 
--- A pool whose connections stay busy: a second call waits only `wait_timeout`.
-fn hold(p pg.Pool) -> !void:
-    _ = p.with(fn(db &&pg.Conn) -> !int:
-        time.sleep(time.millis(150))
-        return 0)!
+-- A pool whose connections stay lent: another `get` waits only `wait`.
+fn hold(p pg.Pool, d time.Duration) -> !void:
+    db := p.get()!
+    time.sleep(d)
 
 fn wait_out(p pg.Pool) -> !void:
     time.sleep(time.millis(20))
-    t.eq(error.TimedOut, p.exec('SELECT 1').unwrap_error())
+    t.eq(error.Exhausted, exec_on(p, 'SELECT 1').unwrap_error())
 
 fn busy_client(port int) -> !void:
-    p := pg.pool(cfg(port), {max: 1, wait_timeout: time.millis(50)})!
+    p := pg.pool(cfg(port), {size: 1, wait: time.millis(50)})!
     scope |s|:
-        s.start(hold, {p})
+        s.start(hold, {p, time.millis(150)})
         s.start(wait_out, {p})
+    -- Outside a fiber nothing could give a connection back, so `get` does not wait.
+    db := p.get()!
+    t.eq(error.Exhausted, p.get().unwrap_error())
 
 session({Step{sql: '', reply: {}}}, busy_client)!
+
+-- A pool that is sent to another thread is a new, empty one there, which connects for itself.
+fn in_thread(p pg.Pool) -> !str:
+    before := '%{p.stats().open} %{p.stats().idle}'
+    return '%{before} %{exec_on(p, 'SELECT 1')!}'
+
+fn sent_client(port int) -> !void:
+    p := pg.pool(cfg(port), {size: 1})!
+    t.eq('0 0 1', (spawn in_thread(p)).await()!)
+    t.eq(1, p.stats().idle)
+
+session({Step{sql: '', reply: {}}, Step{sql: 'SELECT 1', reply: done('SELECT 1', 'I')}}, sent_client)!
 
 -- `cancel` sends the key of `BackendKeyData` on a new connection.
 fn cancel_server(l &net.Listener) -> !void:
@@ -306,61 +330,62 @@ fn slow_server(l &net.Listener) -> !void:
 
 with_listener(slow_server, cancelled)!
 
--- A pool whose fiber is cancelled with a connection out: the pool counts it as closed and opens another.
-fn holder(p pg.Pool) -> !void:
-    _ = p.with(fn(db &&pg.Conn) -> !int:
-        time.sleep(time.seconds(5))
-        return 0)!
+-- A fiber that is cancelled in a statement on a lent connection: the pool closes that connection and opens another.
+fn stuck_on(p pg.Pool) -> !void:
+    db := p.get()!
+    _ = db.exec('SELECT slow')!
 
 fn pool_cancel(port int) -> !void:
-    p := pg.pool(cfg(port), {max: 1, wait_timeout: time.millis(500)})!
+    p := pg.pool(cfg(port), {size: 1, wait: time.millis(500)})!
     scope |s|:
         s.cancel_after(time.millis(50))
-        s.start(holder, {p})
-    t.eq(0, p.open())
-    t.eq(1, p.exec('SELECT 1')!)
+        s.start(stuck_on, {p})
+    t.eq(0, p.stats().open)
+    t.eq(1, exec_on(p, 'SELECT 1')!)
 
-session({Step{sql: '', reply: {}}, Step{sql: 'SELECT 1', reply: done('SELECT 1', 'I')}}, pool_cancel)!
-
--- A fiber that is cancelled while the pool rolls back the connection it gave back: the pool still counts it as closed.
-fn begins(p pg.Pool) -> !void:
-    _ = p.with(fn(db &&pg.Conn) -> !int:
-        return db.exec('BEGIN'))!
-
-fn release_cancel(port int) -> !void:
-    p := pg.pool(cfg(port), {max: 1, wait_timeout: time.millis(500)})!
-    scope |s|:
-        s.cancel_after(time.millis(50))
-        s.start(begins, {p})
-    t.eq(0, p.open())
-    t.eq(1, p.exec('SELECT 1')!)
-
-fn mute_rollback_server(l &net.Listener) -> !void:
+fn slow_pool_server(l &net.Listener) -> !void:
     r := Reader{conn: ^l.accept()!}
     _ = login(&&r)!
-    t.eq('BEGIN', r.query()!)
-    r.conn.write(done('BEGIN', 'T'))!
-    t.eq('ROLLBACK', r.query()!)
+    t.eq('SELECT slow', r.query()!)
     r2 := Reader{conn: ^l.accept()!}
     _ = login(&&r2)!
     t.eq('SELECT 1', r2.query()!)
     r2.conn.write(done('SELECT 1', 'I'))!
 
-with_listener(mute_rollback_server, release_cancel)!
+with_listener(slow_pool_server, pool_cancel)!
+
+-- A fiber that is cancelled while it waits for a connection leaves the line, and one that holds a connection without
+-- a statement gives it back: the next `get` takes it at once.
+fn wait_get(p pg.Pool) -> !void:
+    time.sleep(time.millis(5))
+    db := p.get()!
+
+fn waiter_cancel(port int) -> !void:
+    p := pg.pool(cfg(port), {size: 1, wait: time.seconds(5)})!
+    scope |s|:
+        s.cancel_after(time.millis(50))
+        s.start(hold, {p, time.seconds(5)})
+        s.start(wait_get, {p})
+    t.eq(1, p.stats().idle)
+    start := time.monotonic()
+    t.eq(1, exec_on(p, 'SELECT 1')!)
+    t.eq(true, time.monotonic() - start < time.millis(40))
+
+session({Step{sql: 'SELECT 1', reply: done('SELECT 1', 'I')}}, waiter_cancel)!
 
 -- One fiber that runs statements one after another does not starve another one that waits for the connection: the
 -- greedy one keeps at it for 400 ms, and the patient one may wait only 200 ms.
 fn greedy(p pg.Pool) -> !void:
     start := time.monotonic()
     while time.monotonic() - start < time.millis(400):
-        _ = p.exec('SELECT 1')!
+        _ = exec_on(p, 'SELECT 1')!
 
 fn patient(p pg.Pool, log ^ArrayStore[int]) -> !void:
     time.sleep(time.millis(5))
-    log << p.exec('SELECT 1')!
+    log << exec_on(p, 'SELECT 1')!
 
 fn fair(port int) -> !void:
-    p := pg.pool(cfg(port), {max: 1, wait_timeout: time.millis(200)})!
+    p := pg.pool(cfg(port), {size: 1, wait: time.millis(200)})!
     log := ^ArrayStore[int]{}
     scope |s|:
         s.start(greedy, {p})

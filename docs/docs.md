@@ -10897,15 +10897,18 @@ A `transaction` inside `f` is a savepoint: an error rolls back only its part, an
 A fiber that is cancelled in a statement or in the `f` of a `transaction` runs no `!else`, so the connection is left in the middle of an answer or of a transaction. The next call on it is `error.Closed`; connect again.
 
 #### Pools.
-`pg.pool(url, opts)` gives connections that the fibers of a thread share. It connects only when a call finds no free connection, up to `max` (10); a call that finds them all busy waits up to `wait_timeout` (30 s) and then is `error.TimedOut`. `exec`, `query`, `query_one` and `transaction` of a pool take a connection for the call and give it back. `with(f)` keeps one for several statements:
+`pg.pool(url, opts)` gives connections to the fibers of a thread, such as the handlers of `http_server.serve`, as the [`redis`](#redis) pool does. `pool.get()` lends a `Conn`, which goes back to the pool when it goes out of scope:
 ```cy
-db := pg.pool('postgres://app@localhost/shop', {max: 20})!
+db := pg.pool('postgres://app@localhost/shop', {size: 20})!
 handler := fn(req &http_server.Request) -> !http_server.Response:
-    users := db.query(User, 'SELECT id, name, age FROM users', {})!
+    c := db.get()!
+    users := c.query(User, 'SELECT id, name, age FROM users', {})!
     return http_server.json(users)
 http_server.serve(move listener, handler, {})!
 ```
-A copy of a `Pool` is the same pool, so a handler or a fiber can hold one. A connection that comes back in a transaction is rolled back, and one that broke is closed, as is one whose fiber was cancelled while it was out. The calls that wait get the connections in the order they came. A call that waits looks for a free connection every 2 ms, so when more fibers than `max` take turns, each turn can cost up to 2 ms; a `max` as large as the fibers that use the pool at once avoids it. A call on the pool inside `with` waits for a second connection, so with `max: 1` it waits until `wait_timeout`. `idle_timeout` (10 min) and `max_lifetime` close old connections before they are used again. `pool.last_error()` gives the error of the last call that failed, including a failed login or connection, and keeps it through the calls that go well. Read it right after the call, before the fiber waits again, since another fiber can fail meanwhile. A pool belongs to one thread, so each thread of `serve_parallel` connects for itself: open a connection in the handler, or make a pool in each thread.
+A copy of a `Pool` is the same pool, so a handler or a fiber can hold one. `pool` connects once at the start, so that a wrong address or password shows there. It keeps up to `size` (10) connections, lent and idle together. When all are lent, `get` waits up to `wait` (5 s) and then is `error.Exhausted`; the fibers that wait get a connection in the order they came, as soon as one comes back. Outside a fiber nothing could give one back, so `get` fails at once. A fiber that holds all connections and asks for one more waits for itself.
+
+A connection comes back only when it is clean. One left in a transaction, broken, or left by a fiber that was cancelled in a statement or a `transaction` is closed instead, without a rollback: closing it ends its transaction on the server. An idle connection older than `idle_timeout` (5 min), or one older than `max_lifetime`, is closed instead of lent. `pool.stats()` tells the open and the idle connections, `pool.last_error()` why the last connection that the pool opened failed, and `pool.close()` closes them. A pool that is sent to another thread, as in a handler of `serve_parallel`, is a new and empty pool there with the same options, since a connection cannot be shared between threads.
 
 #### Timeouts and cancel.
 `Config.statement_timeout` makes the server cancel a statement that runs longer, with `error.Server` and SQLSTATE `57014`. It counts whole milliseconds, and a time under one millisecond is one; a time of 0 turns the limit off, and one below 0 or over 24 days is `error.InvalidArgument`. `Config.read_timeout` bounds each wait for the server; past it the call is `error.TimedOut` and the connection is given up. `db.cancel_key()` gives a plain value with which `pg.cancel(key)` asks the server, over a new connection, to cancel what the connection runs. Another fiber or thread can call it while the connection waits. `pg.cancel(key, timeout)` waits at most `timeout` for the new connection.

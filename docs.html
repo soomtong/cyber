@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1160-4a519eb</span>
+    <span class="version">v0.5.18-dev 1161-8cd2736</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -4722,7 +4722,7 @@ print(tag(none))
 <p>A literal in parentheses (<code>f(('a'))</code>, <code>f(-1)</code>) and an <code>if</code> expression whose branches are names and literals (<code>f(if (n &gt; 0) 'a' else 'b')</code>) are checked and picked like the literal of the first branch. So with <code>fn p(a float)</code> and <code>fn p(a ?int)</code>, <code>p(if (c) 1 else 2)</code> is ambiguous like <code>p(1)</code>.</p>
 <p>The first declared overload that takes the arguments still decides in these cases:</p>
 <ul>
-<li>One of the overloads is a template (<code>fn f(a %T)</code>) or a compile-time one (<code>fn f(a type)</code>), and no overload takes the literal exactly.</li>
+<li>A template overload infers the type of the literal's parameter (<code>fn f(a %T)</code>, <code>fn h(a %T, b T)</code>, a <code>%N int</code> parameter), or one of the overloads is a compile-time one (<code>fn f(a type)</code>), and no overload takes the literal exactly. Where every overload declares the type of the literal's parameter, a set with templates picks like one without: with <code>fn v(a %T, b int)</code> and <code>fn v(a %T, b str)</code>, <code>v(s, 'y')</code> takes <code>b str</code>, and <code>g(x, 7 / 2)</code> takes <code>fn g(a %T, b int)</code> over <code>fn g(a %T, b float)</code>. A pair of templates that differ in <code>?str</code> and <code>!str</code> is not checked for an ambiguous call: the first declared one is taken.</li>
 <li>A top-level <code>const</code> whose call matches an overload exactly. An overload declared after it that nothing has used yet is not checked, because its parameters can name the constant (<code>const N = f('x')</code> with <code>fn f(a ?[N]int)</code>). In a function body every overload is checked.</li>
 </ul>
 <p>An argument that is a call has a type of its own, and is checked by that type. With <code>fn get() -&gt; int</code>, <code>tag2(get())</code> to <code>fn tag2(x ?int)</code> and <code>fn tag2(x !int)</code> is ambiguous in either declaration order ('... Write <code>tag2(?int(get()))</code> or <code>tag2(as[!int] get())</code>.'). A <code>fn tag2(x int)</code> beside <code>?int</code> takes it exactly.</p>

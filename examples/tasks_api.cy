@@ -14,7 +14,7 @@
 --   curl -i -d '{"title": "Write the report"}' http://127.0.0.1:8080/tasks
 --   cyber examples/tasks_api.cy -db=postgres://app:secret@127.0.0.1/tasks
 -- Without `-listen` it serves on a free port, makes the requests that a client would, shows the answers and deletes
--- the tasks that it made. `-db` takes the place of `DATABASE_URL`.
+-- the tasks that it made when they all went well. `-db` takes the place of `DATABASE_URL`.
 use http
 use http_server
 use json
@@ -65,6 +65,9 @@ fn problem(text str, status int) -> http_server.Response:
 fn title_problem(title str) -> ?str:
     if title.len() == 0:
         return 'The title is empty.'
+    -- PostgreSQL keeps no 0 byte in `text`.
+    if title.index('\0') != none:
+        return 'The title holds a 0 byte.'
     if title.count() > max_title:
         return 'The title is longer than %{max_title} characters.'
     return none
@@ -74,15 +77,20 @@ fn title_problem(title str) -> ?str:
 fn handler(pool pg.Pool) -> http_server.Handler:
     return fn(req &http_server.Request) -> !http_server.Response:
         return route(pool, req) !else |err|:
-            -- The database refused or did not answer. The client learns no more than that; the log has the reason.
+            -- The client learns no more than this; the log has the reason. Read before anything waits.
+            why := pool.last_error()
             eprint('%{req.method} %{req.path}: %{err}')
-            if err == error.Server:
-                if pool.last_error() |e|:
-                    eprint('  %{e.code} %{e.message}')
+            if why |e|:
+                eprint('  %{e.code} %{e.message}')
+                -- Classes 22 and 23: a value that the database refuses, such as a number out of range.
+                if err == error.Server and (e.code.starts_with('22') or e.code.starts_with('23')):
+                    return problem('The database refused a value of the request.', 400)
             return problem('The database is not available.', 503)
 
 fn route(pool pg.Pool, req &http_server.Request) -> !http_server.Response:
     if req.path == '/health':
+        if req.method != 'GET' and req.method != 'HEAD':
+            return not_allowed('GET, HEAD')
         db := pool.get()!
         _ = db.query_one(int, 'SELECT 1')!
         return http_server.json(Health{status: 'ok'})
@@ -90,7 +98,7 @@ fn route(pool pg.Pool, req &http_server.Request) -> !http_server.Response:
         switch req.method:
             case 'GET', 'HEAD': return list(pool, req)
             case 'POST': return create(pool, req)
-            else: return not_allowed('GET, POST')
+            else: return not_allowed('GET, HEAD, POST')
     rest := req.path.strip_prefix('/tasks/') ?else return problem('Not found.', 404)
     -- `/tasks/12`: a number without a sign, so `/tasks/+1` or `/tasks/1/x` is not one.
     id := id_of(rest) ?else return problem('Not found.', 404)
@@ -98,7 +106,7 @@ fn route(pool pg.Pool, req &http_server.Request) -> !http_server.Response:
         case 'GET', 'HEAD': return show(pool, id)
         case 'PATCH': return change(pool, id, req)
         case 'DELETE': return remove(pool, id)
-        else: return not_allowed('GET, PATCH, DELETE')
+        else: return not_allowed('GET, HEAD, PATCH, DELETE')
 
 fn id_of(text str) -> ?int:
     if text.len() == 0 or text.len() > 18:
@@ -116,7 +124,7 @@ fn not_allowed(allow str) -> http_server.Response:
 -- The body as `T`. On failure `diag` tells where it went wrong.
 fn body_of(%T type, req &http_server.Request, diag &&json.Diag) -> !T:
     text := req.text() !else |err|:
-        diag.msg = 'it is not UTF-8'
+        diag.msg = 'It is not UTF-8.'
         return err
     return json.decode(T, text, diag)
 
@@ -132,12 +140,15 @@ fn list(pool pg.Pool, req &http_server.Request) -> !http_server.Response:
         limit = int.parse(text) !else 0
         if limit < 1 or limit > 200:
             return problem('Expected a `limit` from 1 to 200, found `%{text}`.', 400)
-    db := pool.get()!
+    var done ?bool = none
     if q.get('done') |text|:
         if text != 'true' and text != 'false':
             return problem('Expected `done=true` or `done=false`, found `%{text}`.', 400)
+        done = text == 'true'
+    db := pool.get()!
+    if done |d|:
         return http_server.json(db.query(Task, 'SELECT %{columns} FROM tasks WHERE done = $1 ORDER BY id DESC LIMIT $2',
-            {.bool(text == 'true'), .int(limit)})!)
+            {.bool(d), .int(limit)})!)
     return http_server.json(db.query(Task, 'SELECT %{columns} FROM tasks ORDER BY id DESC LIMIT $1', {.int(limit)})!)
 
 fn create(pool pg.Pool, req &http_server.Request) -> !http_server.Response:
@@ -244,13 +255,15 @@ fn open(db_url str) -> pg.Pool:
         os.exit(2)
     cfg.connect_timeout = time.seconds(2)
     cfg.read_timeout = time.seconds(10)
-    pool := pg.pool(cfg, {size: 10}) !else |err|:
-        eprint('Could not open a pool for `%{db_url}`: %{err}')
+    -- Without the password, which a log should not show.
+    at := '`%{cfg.database}` at %{cfg.host}:%{cfg.port}'
+    var why pg.ServerError = {}
+    pool := pg.pool(cfg, {size: 10}, &&why) !else |err|:
+        eprint('Could not reach the database %{at}: %{why.message}')
+        eprint('Start PostgreSQL, or give its URL in `DATABASE_URL` or with `-db=postgres://user:password@host/database`.')
         os.exit(1)
     db := pool.get() !else |err|:
-        eprint('Could not reach the database at `%{db_url}`: %{err}')
-        if pool.last_error() |e|:
-            eprint(e.message)
+        eprint('Could not reach the database %{at}: %{err}')
         os.exit(1)
     _ = db.exec(schema) !else |err|:
         eprint('Could not make the table `tasks`: %{err}')

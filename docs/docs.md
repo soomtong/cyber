@@ -10922,11 +10922,11 @@ fn find(pool pg.Pool, id int) -> !Task:
     return db.query_one(Task, 'SELECT id, title FROM tasks WHERE id = $1', {.int(id)})
 
 task := find(pool, 7) !else |err|:
-    if err == error.Server:
-        eprint(pool.last_error().?.code)
+    if pool.last_error() |e|:
+        eprint('%{e.code} %{e.message}')
     return err
 ```
-Fibers of one thread switch only where one waits, so no other `Conn` comes back in between. A pool that is sent to another thread, as in a handler of `serve_parallel`, is a new and empty pool there with the same options, since a connection cannot be shared between threads.
+Fibers of one thread switch only where one waits, so no other `Conn` comes back in between: read it before anything waits. The next `get` clears it, and a `Conn` that comes back after a statement that went well leaves `none`. `pg.pool(cfg, opts, &&why)` tells why the first connection of a pool failed, as `connect(cfg, &&why)` does. An idle connection that the server dropped fails the request that borrows it, and nginx does not send a request that got 503 to another server by default. A pool that is sent to another thread, as in a handler of `serve_parallel`, is a new and empty pool there with the same options, since a connection cannot be shared between threads.
 
 #### Timeouts and cancel.
 `Config.statement_timeout` makes the server cancel a statement that runs longer, with `error.Server` and SQLSTATE `57014`. It counts whole milliseconds, and a time under one millisecond is one; a time of 0 turns the limit off, and one below 0 or over 24 days is `error.InvalidArgument`. `Config.read_timeout` bounds each wait for the server; past it the call is `error.TimedOut` and the connection is given up. `db.cancel_key()` gives a plain value with which `pg.cancel(key)` asks the server, over a new connection, to cancel what the connection runs. Another fiber or thread can call it while the connection waits. `pg.cancel(key, timeout)` waits at most `timeout` in all, for the new connection and for the server to close it. The cancel goes as the connection went: over TLS with the same check when the connection has TLS (`prefer` then requires it), and in clear text otherwise, since anyone who reads the key could cancel the statements of the connection.

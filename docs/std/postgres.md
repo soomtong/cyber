@@ -34,7 +34,7 @@ fn main() -> !void:
 | `exec(sql)`, `exec(sql, args)` | Runs a statement and returns the rows it changed. Without arguments `sql` may hold several. |
 | `query(T, sql, args)`, `query_one(T, sql, args)` | Rows into structs (by column name), a single column type, or `Row`. |
 | `transaction(f)` | Runs `f` between `BEGIN` and `COMMIT`, rolls back on an error. Inside, a savepoint. |
-| `pool(url, opts)`, `pool.get()` | A `Pool` for the fibers of a thread, and a `Conn` lent until it goes out of scope. |
+| `pool(url, opts)`, `pool(cfg, opts, &&why)`, `pool.get()` | A `Pool` for the fibers of a thread, and a `Conn` lent until it goes out of scope. |
 | `pool.stats()`, `pool.close()`, `pool.last_error()` | Open and idle connections, closing them, and why the last connect, or the last statement of a `Conn` that came back, failed. |
 | `cancel_key()`, `cancel(key)` | Asks the server, over a new connection, to cancel what a connection runs. |
 | `last_error()`, `parameter(name)`, `transaction_status()`, `close()` | The `ServerError` of the last failure, and the connection. |

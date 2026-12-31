@@ -1415,10 +1415,18 @@ fn pool(text str, opts PoolOptions) -> Error!Pool:
 --| A pool that connects with `cfg`.
 #[runs_script]
 fn pool(cfg Config, opts PoolOptions) -> Error!Pool:
+    var why ServerError = {}
+    return pool(cfg, opts, &&why)
+
+--| A pool that connects with `cfg`. When its first connection fails, `why` tells why, as with `connect(cfg, why)`.
+#[runs_script]
+fn pool(cfg Config, opts PoolOptions, why &&ServerError) -> Error!Pool:
     if opts.size < 1:
         return error.InvalidArgument
     p := Pool{st: ^PoolState{cfg: cfg, opts: opts}}
-    _ = p.get()!
+    _ = p.get() !else |err|:
+        why.* = p.st.last ?else ServerError{message: 'The connection failed: %{err}.'}
+        return err
     return p
 
 --| Lends a connection. When all connections are lent, it waits for one to come back, up to `PoolOptions.wait`, and
@@ -1468,6 +1476,8 @@ fn (&Pool) get() -> Error!Conn:
             st.open -= 1
             idle.w.sock.close()
             continue
+        -- A failure from before this loan is not this borrower's.
+        st.last = none
         return Conn{w: idle.w, home: st}
     slot := Slot{st: st}
     st.open += 1
@@ -1478,11 +1488,12 @@ fn (&Pool) get() -> Error!Conn:
     slot.kept = true
     c.w.born = time.monotonic()
     c.home = st
+    st.last = none
     return c
 
---| Why the last connection that the pool opened failed to connect or to log in, or why the last statement of a
---| connection failed, when it was the last that the connection ran before it came back. A handler that got
---| `error.Server` after its `Conn` went out of scope reads the reason here.
+--| Why the last `get` failed to connect or to log in, or why the last statement of the `Conn` that came back last
+--| failed. `none` when that `Conn` came back after a statement that went well, or `get` lent one since. A handler that
+--| got `error.Server` after its `Conn` went out of scope reads the reason here, before it waits for anything.
 fn (&Pool) last_error() -> ?ServerError:
     return self.st.last
 

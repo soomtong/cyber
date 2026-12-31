@@ -198,8 +198,9 @@ Homebrew `soomtong/tap/cyber`). 기록은
     4 · 5단계 MySQL도 끝(`mysql` 모듈, `project_mysql.md`): protocol 41, prepared statement의 바이너리 행을 MySQL 텍스트로,
     caching_sha2(전체 인증은 소켓이나 확인한 TLS에서만, `allow-unverified-password`), `ssl-mode`, `transaction` · 풀 ·
     `KILL QUERY`. MySQL이 TLS에서 클라이언트 인증서를 요청해 `zig_tls`에 CertificateRequest 받기를 더했다. push 뒤 자동
-    보안 리뷰가 짚은 TLS 핸드셰이크 재시도 상한(64), PG `cancel`의 TLS, ParameterStatus 경계도 고쳤다. 남은 후보: 6단계
-    예제(JSON API 서버), 세 모듈(redis · postgres · mysql)의 같은 풀 코드를 공통 모듈로, MySQL RSA 경로 · 메모리 상한 옵션.
+    보안 리뷰가 짚은 TLS 핸드셰이크 재시도 상한(64), PG `cancel`의 TLS, ParameterStatus 경계도 고쳤다. 6단계 예제도 끝(`examples/tasks_api.cy`,
+    PostgreSQL 위 JSON API, 마찰로 `pool.last_error()`가 돌아온 `Conn`의 문장 오류를 남김). 남은 후보: `json.decode`의
+    엄격한 옵션(`str` 필드가 숫자를 받음), 세 모듈(redis · postgres · mysql)의 같은 풀 코드를 공통 모듈로, MySQL RSA 경로 · 메모리 상한 옵션.
     로컬 확인용 scratch mysqld(127.0.0.1:53306)는 세션 끝에 지웠다. Homebrew mysql@9.7은 root 비밀번호를 몰라 쓰지 않았다.
 - [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보"의 남은 것: 바이트 크기 포매터, `main` 오류의 trace 위치, wasi의
   `os`(지원 대상에서 빼고 컴파일 오류로 막는 안을 제안함), `Result.is_ok()` · `is_error()`

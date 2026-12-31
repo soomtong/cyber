@@ -184,7 +184,8 @@
   `transaction(f)`(savepoint, COMMIT 전에 끝난 트랜잭션은 `error.Server`), `pool`(`get`), `cancel`(`KILL QUERY`).
   인증서를 확인하지 않은 TLS로는 비밀번호 평문을 보내지 않는다(`allow-unverified-password=true`로 허용).
 - `postgres` · `mysql`의 `pool.last_error()`: 마지막 문장이 실패한 `Conn`이 풀로 돌아오면 그 `ServerError`도 남긴다. 전에는
-  연결 · 로그인 실패만 남아, `Conn`을 빌린 함수가 `error.Server`로 끝나면 핸들러가 까닭을 읽을 길이 없었다.
+  연결 · 로그인 실패만 남아, `Conn`을 빌린 함수가 `error.Server`로 끝나면 핸들러가 까닭을 읽을 길이 없었다. 다음 `get`이
+  지운다. `pool(cfg, opts, &&why)`는 첫 연결이 실패한 까닭을 준다(`connect(cfg, &&why)`와 같음).
 - 예제 `examples/tasks_api.cy`: PostgreSQL 위의 JSON API(`/tasks` 목록 · 생성 · 조회 · 수정 · 삭제, `/health`). 요청마다
   `pg.Pool`에서 연결을 빌리고 오류는 모두 JSON(400 · 404 · 405 · 422, DB가 답하지 않으면 503, 로그에 SQLSTATE)이다.
   `DATABASE_URL`을 읽는다. 매뉴얼 "HTTP server"의 systemd 템플릿에 `EnvironmentFile`과 `SIGTERM` 설명을 더했다.

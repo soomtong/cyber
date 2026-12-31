@@ -196,8 +196,19 @@ fn pool_error_client(port int) -> !void:
     t.eq(error.Server, exec_on(p, 'SELECT nope').unwrap_error())
     t.eq('42703', p.last_error().?.code)
     t.eq(1, p.stats().idle)
+    -- The next loan clears it: the error was not this borrower's.
+    t.eq(1, exec_on(p, 'SELECT 1')!)
+    t.eq(true, p.last_error() == none)
 
-session({Step{sql: 'SELECT nope', reply: failed('42703', 'I')}}, pool_error_client)!
+session({
+    Step{sql: 'SELECT nope', reply: failed('42703', 'I')},
+    Step{sql: 'SELECT 1', reply: done('SELECT 1', 'I')},
+}, pool_error_client)!
+
+-- A pool whose first connection fails tells why.
+var pool_why pg.ServerError = {}
+t.eq(error.ConnectionRefused, pg.pool(cfg(1), {}, &&pool_why).unwrap_error())
+t.eq('The connection failed: error.ConnectionRefused.', pool_why.message)
 
 -- A pool whose connections stay lent: another `get` waits only `wait`.
 fn hold(p pg.Pool, d time.Duration) -> !void:

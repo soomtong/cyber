@@ -312,6 +312,10 @@ fn pool_error_client(port int) -> !void:
     t.eq(error.Server, failing(p).unwrap_error())
     t.eq(1054, p.last_error().?.number)
     t.eq(1, p.stats().idle)
+    -- A pool whose first connection fails tells why.
+    var why mysql.ServerError = {}
+    t.eq(error.ConnectionRefused, mysql.pool(cfg(1), {}, &&why).unwrap_error())
+    t.eq('The connection failed: error.ConnectionRefused.', why.message)
 
 session({Step{sql: 'SELECT nope', reply: err(1054, "Unknown column 'nope'")}}, pool_error_client)!
 

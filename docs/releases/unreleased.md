@@ -160,6 +160,8 @@
   프로세스를 띄우는 systemd 템플릿을 더했다.
 - 예제 `examples/api_cache.cy`: 느린 JSON API 앞에 Redis 캐시와 클라이언트별 레이트 리밋을 두는 게이트웨이. Redis가
   내려가면 둘 없이 계속 답한다. 인자 없이는 가짜 upstream으로 시연한다(Redis 서버 필요).
+- `hash.pbkdf2(alg, password, salt, rounds, length)`: PBKDF2(RFC 8018)로 키를 만든다. PostgreSQL의 SCRAM-SHA-256 로그인에
+  쓴다(`docs/specs/2026-12-31-sql-clients-plan.md`). `.blake3`, 1보다 작은 횟수 · 길이는 panic이다.
 
 ## 수정
 

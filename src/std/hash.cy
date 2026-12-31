@@ -71,6 +71,7 @@ fn equal(a [&const]byte, b [&const]byte) -> bool:
 #[bind] -fn update_bytes_(alg int, state [&]int, data [&const]byte)
 #[bind] -fn final_(alg int, state [&]int, out [&]byte)
 #[bind] -fn hmac_(alg int, key [&const]byte, msg [&const]byte, out [&]byte)
+#[bind] -fn pbkdf2_(alg int, password [&const]byte, salt [&const]byte, rounds int, out [&]byte)
 #[bind] -fn equal_(a [&const]byte, b [&const]byte) -> bool
 
 --| A hash of data that comes in parts, such as a file read in blocks or a stream. Call `update` with each part, then
@@ -197,4 +198,30 @@ fn hmac(alg Algorithm, key [&const]byte, msg [&const]byte) -> Digest:
         panic('HMAC is not defined for BLAKE3, which has a keyed mode of its own.')
     out := []byte(digest_len_(int(alg)), 0)
     hmac_(int(alg), key, msg, out)
+    return Digest{bytes: out}
+
+--| A key of `length` bytes derived from `password` and `salt` by PBKDF2 (RFC 8018) with HMAC over `alg`, repeated
+--| `rounds` times. It is the key of SCRAM logins and of stored passwords. More rounds make guessing slower: OWASP
+--| suggests 600000 with `.sha256` for stored passwords. Compare the key of a login with `matches`. It is like Python's
+--| `hashlib.pbkdf2_hmac`, Go's `pbkdf2.Key` and Node's `crypto.pbkdf2Sync`.
+--|
+--| print(hash.pbkdf2(.sha256, 'password', 'salt', 1, 32).hex())
+--| --> 120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b
+fn pbkdf2(alg Algorithm, password str, salt str, rounds int, length int) -> Digest:
+    return pbkdf2(alg, password.to_bytes(), salt.to_bytes(), rounds, length)
+
+--| PBKDF2 of `password` with the bytes `salt`, such as the salt of a SCRAM login.
+fn pbkdf2(alg Algorithm, password str, salt [&const]byte, rounds int, length int) -> Digest:
+    return pbkdf2(alg, password.to_bytes(), salt, rounds, length)
+
+--| PBKDF2 of the bytes `password` with the bytes `salt`, such as a salt from `encoding.base64_decode`.
+fn pbkdf2(alg Algorithm, password [&const]byte, salt [&const]byte, rounds int, length int) -> Digest:
+    if alg == .blake3:
+        panic('PBKDF2 is not defined for BLAKE3, which has no HMAC.')
+    if rounds < 1 or rounds > 0xffffffff:
+        panic('Expected 1 to 4294967295 rounds, found %{rounds}.')
+    if length < 1 or length > 0xffffffff:
+        panic('Expected a length of 1 to 4294967295 bytes, found %{length}.')
+    out := []byte(length, 0)
+    pbkdf2_(int(alg), password, salt, rounds, out)
     return Digest{bytes: out}

@@ -78,4 +78,17 @@ t.eq(false, hash.equal([]byte{1, 2}, []byte{1, 3}))
 t.eq(false, hash.equal([]byte{1, 2}, []byte{1}))
 t.eq(true, hash.Digest{bytes: {1, 2}}.matches(' 01 02\n'))
 
+-- PBKDF2: the HMAC-SHA1 vectors of RFC 6070 and the HMAC-SHA256 vectors of the same inputs, with a salt in bytes.
+t.eq('0c60c80f961f0e71f3a9b524af6012062fe037a6', hash.pbkdf2(.sha1, 'password', 'salt', 1, 20).hex())
+t.eq('ea6c014dc72d6f8ccd1ed92ace1d41f0d8de8957', hash.pbkdf2(.sha1, 'password', 'salt', 2, 20).hex())
+t.eq('4b007901b765489abead49d926f721d065a429c1', hash.pbkdf2(.sha1, 'password', 'salt', 4096, 20).hex())
+t.eq('3d2eec4fe41c849b80c8d83662c0e44a8b291a964cf2f07038',
+    hash.pbkdf2(.sha1, 'passwordPASSWORDpassword', 'saltSALTsaltSALTsaltSALTsaltSALTsalt', 4096, 25).hex())
+t.eq('56fa6aa75548099dcc37d7f03425e0c3', hash.pbkdf2(.sha1, 'pass\0word', 'sa\0lt', 4096, 16).hex())
+t.eq('120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b',
+    hash.pbkdf2(.sha256, 'password', 'salt', 1, 32).hex())
+t.eq('c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a',
+    hash.pbkdf2(.sha256, 'password', 'salt'.to_bytes(), 4096, 32).hex())
+t.eq(hash.pbkdf2(.sha256, 'password', 'salt', 2, 32), hash.pbkdf2(.sha256, 'password'.to_bytes(), 'salt'.to_bytes(), 2, 32))
+
 --cytest: pass

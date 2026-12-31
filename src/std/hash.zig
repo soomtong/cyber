@@ -31,6 +31,7 @@ const funcs = [_]struct { []const u8, C.BindFunc }{
     .{ "update_bytes_", zErrFunc(updateBytes) },
     .{ "final_", zErrFunc(final) },
     .{ "hmac_", zErrFunc(hmac) },
+    .{ "pbkdf2_", zErrFunc(pbkdf2) },
     .{ "equal_", zErrFunc(equal) },
 };
 
@@ -160,6 +161,24 @@ fn hmac(t: *cy.Thread) anyerror!C.Ret {
             const M = crypto.auth.hmac.Hmac(T);
             if (out.len != M.mac_length) return error.BadState;
             M.create(out[0..M.mac_length], msg, key);
+            return C.RetOk;
+        }
+    }
+    return error.BadAlgorithm;
+}
+
+/// `fn pbkdf2_(alg int, password [&]byte, salt [&]byte, rounds int, out [&]byte)`: PBKDF2 of RFC 8018 with HMAC over
+/// the algorithm, filling all of `out`. `hash.cy` checks `rounds` and the length of `out`.
+fn pbkdf2(t: *cy.Thread) anyerror!C.Ret {
+    const alg = t.param(i64);
+    const password = t.param(cy.heap.Span).items(u8);
+    const salt = t.param(cy.heap.Span).items(u8);
+    const rounds = t.param(i64);
+    const out = t.param(cy.heap.Span).items(u8);
+    if (rounds < 1 or rounds > std.math.maxInt(u32)) return error.BadState;
+    inline for (Algs, 0..) |T, i| {
+        if (i != Blake3Index and alg == i) {
+            try crypto.pwhash.pbkdf2(out, password, salt, @intCast(rounds), crypto.auth.hmac.Hmac(T));
             return C.RetOk;
         }
     }

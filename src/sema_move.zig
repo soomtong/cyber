@@ -771,13 +771,90 @@ fn isConstValue(expr: *ir.Expr) bool {
 fn holdLateCode(c: *cy.Chunk, idx: usize) !bool {
     const e = c.seq_pending.items[idx];
     if (c.place_trial or e.keys or e.var_id != cy.NullId) return false;
-    if (!lateBorrowCall(c, e.orig)) return false;
-    // A computed index of an element that the call borrows is held when a local keeps the borrow
-    // (`sema_alias.holdElemIndexes`). It would be read from the call's arguments after this local holds the call, so
-    // such a call stays in place (`inner(&ys[k + 0][0])`).
-    if (try cy.sema_alias.hasElemIndexesToHold(c, e.orig)) return false;
-    try holdLateCall(c, idx);
-    return true;
+    if (lateBorrowCall(c, e.orig)) {
+        // A computed index of an element that the call borrows is held when a local keeps the borrow
+        // (`sema_alias.holdElemIndexes`). It would be read from the call's arguments after this local holds the call,
+        // so such a call stays in place (`inner(&ys[k + 0][0])`).
+        if (try cy.sema_alias.hasElemIndexesToHold(c, e.orig)) return false;
+        try holdLateCall(c, idx);
+        return true;
+    }
+    // The values in the path of a place (`&rs[pr(0)]`, `P2{p: &zs[k], r: next(&&k)}`) are held in their order, up to
+    // a part that cannot be held. The place itself is found where it is used.
+    var stopped = false;
+    try holdCodeIn(c, e.slot, &stopped);
+    const still = cy.sema_alias.runsCode(c, e.slot.*);
+    c.seq_pending.items[idx].runs = still;
+    return !still;
+}
+
+/// `holdLateCall` for a call inside a late operand. Undone with the operand's attempt (`slot_undo`).
+fn holdCallSlot(c: *cy.Chunk, slot: **ir.Expr) !void {
+    const expr = slot.*;
+    if (c.move_undo_depth > 0) try c.slot_undo.append(c.alloc, .{ .slot = slot, .orig = expr });
+    const temp = try sema_local.declareHiddenLocal(c, "_seq", expr.type, sema.ExprResult.init2(expr), expr.node);
+    const local = &c.varStack.items[temp.id];
+    const decl: *ir.Stmt = @ptrCast(local.inner.local.declIrStart);
+    decl.cast(.declare_local).seq = true;
+    local.type = .dead;
+    const read = try c.ir.newExpr(.local, expr.type, expr.node, .{ .id = local.inner.local.id });
+    try c.alias_temp_src.append(c.alloc, .{ .local = read, .orig = expr });
+    slot.* = read;
+}
+
+/// Holds the parts of `slot` in their order of evaluation (`holdLateCode`). Stops at a part that runs code and cannot
+/// be held: a hook that finds a place, a call that returns a managed value, a trait call.
+fn holdCodeIn(c: *cy.Chunk, slot: **ir.Expr, stopped: *bool) anyerror!void {
+    if (stopped.*) return;
+    const expr = slot.*;
+    switch (expr.code) {
+        .field => return holdCodeIn(c, &expr.cast(.field).rec, stopped),
+        .deref => return holdCodeIn(c, &expr.cast(.deref).expr, stopped),
+        .unwrap_nz => return holdCodeIn(c, &expr.cast(.unwrap_nz).option, stopped),
+        .unwrap_addr => return holdCodeIn(c, &expr.cast(.unwrap_addr).choice, stopped),
+        .address_of => return holdCodeIn(c, &expr.cast(.address_of).expr, stopped),
+        .trait => return holdCodeIn(c, &expr.cast(.trait).ref, stopped),
+        .lift => return holdCodeIn(c, &expr.cast(.lift).child, stopped),
+        .init_case => return holdCodeIn(c, &expr.cast(.init_case).child, stopped),
+        .init => {
+            const init = expr.cast(.init);
+            for (0..init.nargs) |i| try holdCodePart(c, @constCast(&init.args[i]), stopped);
+        },
+        .call, .call_trait => {
+            if (lateBorrowCall(c, expr)) {
+                if (try cy.sema_alias.hasElemIndexesToHold(c, expr)) {
+                    stopped.* = true;
+                    return;
+                }
+                return holdCallSlot(c, slot);
+            }
+            if (expr.code == .call_trait) {
+                stopped.* = true;
+                return;
+            }
+            const call = expr.cast(.call);
+            if (!cy.sema_alias.builtinIndex(c, call.func) or cy.sema_call.mapEntryRunsScript(call.func)) {
+                stopped.* = true;
+                return;
+            }
+            if (call.numArgs == 0) return;
+            try holdCodeIn(c, @constCast(&call.args[0]), stopped);
+            for (1..call.numArgs) |i| try holdCodePart(c, @constCast(&call.args[i]), stopped);
+        },
+        else => if (cy.sema_alias.runsCode(c, expr)) {
+            stopped.* = true;
+        },
+    }
+}
+
+fn holdCodePart(c: *cy.Chunk, slot: **ir.Expr, stopped: *bool) !void {
+    if (stopped.*) return;
+    if (isBorrowValue(slot.*.type)) return holdCodeIn(c, slot, stopped);
+    if (slot.*.type.isManaged()) {
+        if (cy.sema_alias.runsCode(c, slot.*)) stopped.* = true;
+        return;
+    }
+    if (partReadsValue(slot.*)) return holdLateValue(c, slot, null);
 }
 
 /// Whether `expr` is a call of the program that returns a borrow that is not managed. A hook that finds a place
@@ -2011,6 +2088,12 @@ pub fn undoMoves(c: *cy.Chunk, mark: UndoMark, var_start: usize) void {
         si -= 1;
         const u = c.slot_undo.items[si];
         u.slot.* = u.orig;
+    }
+    // A late operand whose parts a failed candidate held runs code again where it is used (`holdLateCode`).
+    if (c.slot_undo.items.len > mark.slots) {
+        for (c.seq_pending.items) |*e| {
+            if (e.late and !e.runs and !e.keys and e.var_id == cy.NullId) e.runs = cy.sema_alias.runsCode(c, e.slot.*);
+        }
     }
     c.slot_undo.items.len = mark.slots;
     var i = c.move_undo.items.len;

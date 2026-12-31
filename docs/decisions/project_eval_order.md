@@ -309,8 +309,12 @@ bc_gen은 지역 변수, 지역 변수의 필드, borrow 뒤의 자리(`p.*`, `&
   `holdElemIndexes`가 잡아야 하는데, 호출이 `_seq`로 바뀌면 거기서 멈춰 해제된 메모리를 읽었다. 그런 호출(계산 인덱스로
   관리형 slice 원소를 빌림, `sema_alias.hasElemIndexesToHold`)은 담지 않고 예전처럼 제자리에 둔다. 버려진 오버로드 시도 뒤에는
   `seqValidate`가 `runs`도 되돌린다.
-- 2단계(남김): 빌림 자리 안의 값(인덱스 · 키 · 리터럴 필드 · 범위 끝)을 차례로 `_seq`에 담고, 하위 빌림 호출도 담는다
-  (`holdCodeIn`). 시제품은 `/private` 임시 사본에서 전체 시험을 통과했지만 IR을 보는 검사 점검이 남았다.
+- 2단계(2027-01-01): 빌림 자리 안의 값(인덱스 · 키 · 리터럴 필드)을 차례로 `_seq`에 담고, 경로 안의 빌림 호출도 담는다
+  (`holdCodeIn`). 담을 수 없는 부분(사용자 `@index_addr`, 관리형 결과의 호출, trait 호출, 잡아야 할 계산 인덱스가 있는
+  빌림 호출)에서 멈추고, 그 앞까지 담은 것은 둔다. 다 담기면 항목은 코드를 돌리지 않는 것으로 본다. 버려진 오버로드 후보가
+  담은 슬롯은 `slot_undo`로 되돌리고, `undoMoves`가 그 항목의 `runs`를 다시 계산한다. 리뷰는 정적 오류 · panic · 누수가 전과
+  같음을 확인했다. 남은 꼴: 수신자가 빌림 호출(`first(&o).both(maybe() ?else 1)`), 빌림 호출 결과 뒤의 자리. 시험
+  `functions/eval_order_borrow_place_parts.cy`.
 - N-222의 오류 시험(`elem(&ys[0][0])` 뒤의 `&ys[k + 1][0]`)은 빌림 호출이 먼저 돌아 오류의 전제가 사라져 통과 시험으로 바꿨다
   (`memory/slice_share_local_computed_index_after_borrow_call.cy`).
 - 시험 `functions/eval_order_borrow_call_arg.cy`.

@@ -563,7 +563,7 @@ print(n)                --> 8
 ys := []int{n, inc(&n)} -- {8, 0}
 ```
 
-A call that returns a borrow runs at its turn too: in `xs[1].join(first(&o), second())`, `first` runs before `second`. A reference is read at its turn too. In `show(r, set(&&r))`, `show` gets the object that `r` had before `set` replaced it, and the object lives until the end of the statement. A result that borrows from it cannot be kept: `s := pick(r, set(&&r))` is the error 'The result borrows from `r`, but a later argument of this call can replace `r`. Compute that argument in a statement before this one.'
+A call that returns a borrow runs at its turn too: in `xs[1].join(first(&o), second())`, `first` runs before `second`. So does an index or a key in the place of a borrow: `twor(&rs[pr(0)], pr(1))` calls `pr(0)` first. A reference is read at its turn too. In `show(r, set(&&r))`, `show` gets the object that `r` had before `set` replaced it, and the object lives until the end of the statement. A result that borrows from it cannot be kept: `s := pick(r, set(&&r))` is the error 'The result borrows from `r`, but a later argument of this call can replace `r`. Compute that argument in a statement before this one.'
 
 A method takes its receiver by borrow, so the receiver is read when the method runs. In `s.concat(put(&&s))`, the method sees what the argument changed. So does an operator method on the left (`a + f(&a)` for a type with `` fn (&A) `+` ``). A `str`, a `^T` or a `Func` on the left of an operator is still read at its turn when a global holds it or it is behind a `^T`, since a copy of it costs nothing: `Log = Log + note('x')` appends to the `Log` from before `note` ran, and `Name == rename()` compares the old name.
 

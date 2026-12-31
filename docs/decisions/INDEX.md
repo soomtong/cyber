@@ -224,3 +224,4 @@
 - [send_verify](project_send_verify.md) — 사용자 `@send`가 만든 인자 복사본의 탈출 · 섞임을 전송 끝에 검사, 위반 시 새 스레드를 VM 끝까지 버림(N-301)
 - [dyn_send](project_dyn_send.md) — 트레이트 객체 `^Dyn[T]` 전송: 타입으로 찾는 `@sendObject[S]` hook, 보낼 수 없는 S는 런타임 panic
 - [closure_send](project_closure_send.md) — 클로저 `Func[...]` 전송: 새 함수 객체, 캡처 칸은 칸 객체의 type id로 찾는 `@sendObject` hook, 전송 표로 공유 보존
+- [vector_send](project_vector_send.md) — 벡터 `[N]T` · `[..N]T` 전송: 원소별 `@send`, 부분 벡터는 길이까지, 크기 0 벡터 `@copy` 수정

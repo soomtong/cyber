@@ -7447,6 +7447,7 @@ The arguments of `spawn` and the return value of the entry function are sent. Th
 * A struct whose fields can all be sent, when it is not declared `NoCopy` and has no `@deinit`. Each field is sent. A struct that is `NoCopy` only through a field, such as one with a `Map` field, is sent this way too.
 * `Map[K, V]` if `K` and `V` can be sent. The keys and the values are copied. A `Map` is `NoCopy`, so an argument moves into the call (`spawn total(move counts)`).
 * `Array[T]` and `Heap[T]` if `T` can be sent. The elements are copied, and a heap keeps its order. Both are `NoCopy` and move into the call like a `Map`.
+* A vector `[N]T` and a partial vector `[..N]T` if `T` can be sent. Each element is sent, and a partial vector sends the elements up to its length. A vector without references is sent as its bytes. A vector of `NoCopy` elements, such as `[2]Map[str, int]`, moves into the call like a `Map`.
 * A struct that declares a `@send` method. The thread gets what `@send` returned. A `NoCopy` struct is moved into the call with `move` (`spawn serve(move server)`), and the original is destroyed when it has been sent.
 * `?T` and `!T` if `T` can be sent.
 * A box `^T` if `T` can be sent. The thread gets a new object, a copy in its own heap: the two threads do not share the object, and a change on one thread is not seen on the other. Within one `spawn`, all its arguments together, or within one result, a box that is reached twice gets the same copy, so references that shared one object still share one object there (see below).
@@ -7544,9 +7545,6 @@ The method can send its fields with their own `@send` (`self.name.@send(dst)`), 
 A resource that the method makes is counted to the thread that runs the method, which is the sending thread. A panic of that thread releases the resource, even though the other thread holds it. So a file or a socket of `net` that the method opens goes on with its own `@send` (`f.@send(dst)`), which counts it to `dst`. An `os.trap` has no such method. When a value makes a trap as it is sent, send it from a thread that does not panic afterwards.
 
 When a panic or a stop comes before the new thread starts, such as a panic of the `@send` of a later argument or the end of the program while a thread is in a `@send`, the values that were already sent are released with the new thread: a file or a socket that they hold is closed.
-
-These types are not `Sendable` yet: *Planned Feature*
-* `[N]T` and `[..N]T` with references, if `T` is `Sendable`. Use a slice or an `Array`.
 
 A borrow cannot be sent: `&T`, `&&T`, `[&]T` and `[&const]T` point into the memory of the sending thread. The arguments of `spawn` that borrow are the compile error 'Cannot borrow a value across threads. ...'.
 

@@ -90,6 +90,10 @@
 - 인자를 보내는 사용자 `@send`가 복사본을 반환하는 값 밖에 두거나(global, 원본 박스의 payload), 반환하는 값에 보내는
   스레드의 값을 넣으면(`self.s + '!'`, 원본 박스, `c += x`로 고친 복사본) `spawn`이 panic한다(N-301). 새 스레드는
   시작하지 않는다. 인자가 사용자 `@send`에 닿지 않는 `spawn`은 검사하지 않아 비용이 없다.
+- 참조를 담은 벡터 `[N]T`와 부분 벡터 `[..N]T`를 `spawn`의 인자 · 결과로 보낸다(`[3]str`, `[2]^Node`, `[..4]Found`).
+  원소마다 `@send`를 부르고, 부분 벡터는 길이까지만 보낸다. 원소를 보낼 수 없으면 전처럼 'Expected sendable' 컴파일
+  오류이고, 그 문구의 목록에 vectors가 더해졌다. 크기 0인 `[0]str`을 인자로 넘기면 'Internal error: the code generator
+  does not cover `bitcast` of `Vector`'로 멈추던 것도 고쳤다.
 - 결과를 보내는 사용자 `@send`가 끝난 스레드의 값을 쥐거나(반환값의 `R{s: self.s}`, global) 바꾸면(`self.b.s = ...`)
   `await`가 'A `@send` of a result kept or changed a value of the spawned thread. Send each part with `dst.send`, and
   change only the copy.' panic이다(N-303). 전에는 Debug에서 VM이 'Retaining untracked heap object'로 죽고 릴리스 빌드는

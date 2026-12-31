@@ -30,19 +30,19 @@ _ = spawn g(^Node{v: 1}, 'a'.repeat(40), ^Fn{r: ^Res{fd: 3}})
 --panic: Expected sendable: `Fn`. A trait object `^Dyn[...]` or a closure holds it, so `spawn` finds out only at runtime that it cannot send it.
 --
 --[trace]
---core:5483:9 @sendObject[Fn]:
+--core:5520:9 @sendObject[Fn]:
 --        panic('Expected sendable: `' + type.name(T) + '`. A trait object `^Dyn[...]` or a closure holds it, so ' +
 --        ^
---core:5426:5 @send_dyn:
+--core:5463:5 @send_dyn:
 --    send_obj(0, @unsafeCast(Ptr[void], dst), impl_p, as[Ptr[Ptr[void]]] *meta.access(res, 'impl'))
 --    ^
 --core:4902:35 @send[^Dyn[Shape]]:
 --            return @unsafeCast(T, @send_dyn(dst, as src))
 --                                  ^
---core:8451:58 @send_args[<FuncSig>]:
+--core:8488:58 @send_args[<FuncSig>]:
 --        @ptr_init(*meta.access(thread_args, param_name), @send(thread, *meta.access(*args, param_name)))
 --                                                         ^
---core:8476:20 @spawn[<FuncSig>]:
+--core:8513:20 @spawn[<FuncSig>]:
 --    thread_args := @send_args(thread, &args)
 --                   ^
 --@MainPath():27:5 main:

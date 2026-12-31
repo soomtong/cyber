@@ -28,10 +28,10 @@ print(spawn f(Msg.node(^Node{v: 3})).await())
 --panic: A `@send` kept a copy that it made for the new thread outside of the value that it returns.
 --
 --[trace]
---core:8459:9 @send_args[<FuncSig>]:
+--core:8496:9 @send_args[<FuncSig>]:
 --        @send_verify_end()
 --        ^
---core:8476:20 @spawn[<FuncSig>]:
+--core:8513:20 @spawn[<FuncSig>]:
 --    thread_args := @send_args(thread, &args)
 --                   ^
 --@MainPath():25:7 main:

@@ -243,4 +243,5 @@ Sendable 절의 계획 목록에 있던 "`?T` · `!T` if `T` is Sendable"이 이
 - 오류 문구는 'Expected sendable: `T`. `spawn` copies its arguments and its result to the other thread, which takes
   values without references, `str`, and slices, options and structs of those. A `NoCopy` struct, one with `@deinit` or
   one with a box `^T` field needs a method `@send(dst Thread) -> Self`.'이다. 전에는 타입 이름뿐이었다.
-- 남은 계획: `Array` · `Map` · `Set`, 참조를 가진 `[N]T`, 참조 payload를 가진 choice.
+- 남은 계획: `Array` · `Map` · `Set`, 참조를 가진 `[N]T`, 참조 payload를 가진 choice. (뒤에 모두 구현됨. `[N]T`는
+  `project_vector_send.md`)

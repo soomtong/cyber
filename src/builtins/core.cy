@@ -4905,6 +4905,32 @@ fn @send(dst Thread, src Ptr[%T]) -> T:
                 return @unsafeCast(T, as[int] @send_func(dst, (as[Ptr[Ptr[void]]] src).*, type.id(T)))
             #else:
                 return @send_bytes(T, src)
+        #case .vector |vector_t|:
+            #if type.managed(T):
+                -- Each element is sent (see `@send_visit`). Checked here for the same reason as a record.
+                @check_sendable(T)
+                res := as[T] undef
+                src_elems := as[Ptr[vector_t.elem]] src
+                dst_elems := as[Ptr[vector_t.elem]] *res
+                for 0..#{vector_t.len} |i|:
+                    @ptr_init(dst_elems + i, @send(dst, src_elems + i))
+                return move res
+            #else:
+                return @send_bytes(T, src)
+        #case .partial_vector |vector_t|:
+            #if type.managed(T):
+                @check_sendable(T)
+                -- The length grows with each element, as in `@copy`.
+                res := as[T] undef
+                res.set_length(0)
+                var src_elems Ptr[vector_t.elem] = as (@unsafeCast(int, src) + 8)
+                var dst_elems Ptr[vector_t.elem] = as (@unsafeCast(int, *res) + 8)
+                for 0..src.len() |i|:
+                    @ptr_init(dst_elems + i, @send(dst, src_elems + i))
+                    res.set_length(i + 1)
+                return move res
+            #else:
+                return @send_bytes(T, src)
         #case .choice:
             #if meta.has_decl(T, '@send'):
                 return src.@send(dst)
@@ -4950,7 +4976,7 @@ fn @send_bytes(%T type, src Ptr[T]) -> T:
 --| Returns whether `@send` can copy a value of `T` to another thread. These types can be sent:
 --| - a value without references
 --| - a struct with a `@send` method
---| - a slice, an `Array`, a `Heap` or a `Map` of values that can be sent
+--| - a slice, an `Array`, a `Heap`, a `Map`, a vector `[N]T` or a partial vector `[..N]T` of values that can be sent
 --| - a struct whose fields can all be sent, when it is not declared `NoCopy` and has no `@deinit`
 --| - a choice with a `@send` method, or whose case payloads can all be sent under the rules of such a struct
 --| - an option or a result whose payload can be sent
@@ -5099,6 +5125,13 @@ fn @send_visit(T type, seen type) -> type:
             -- The type of the object is known only at runtime (`@sendObject`), and it can have a `@send` of the
             -- program, so the transfer is checked (`@send_verify`).
             return send_note_user(seen)
+        -- A vector holds its elements in place, and `@send` sends each of them, so the element decides.
+        #case .vector |vector_t|:
+            #if type.managed(T):
+                return @send_visit(vector_t.elem, seen)
+        #case .partial_vector |vector_t|:
+            #if type.managed(T):
+                return @send_visit(vector_t.elem, seen)
         #case .func |func_t|:
             -- What a closure captured is known only at runtime, as for a trait object. A function that can hold a
             -- borrow (`OpaqueFunc`) cannot be sent.
@@ -5311,9 +5344,13 @@ fn @copy(src Ptr[%T]) -> T:
             --     new.len = i + 1
             -- return move new.arr
 
-            -- Cast to Vector in case it's a distinct type.
-            res := @unsafeCast(Ptr[[vector_t.len]vector_t.elem], src).@copy()
-            return @bitCast(T, move res)
+            -- A vector of no elements has no bits to cast (`[0]str`).
+            #if vector_t.len == 0:
+                return as[T] undef
+            #else:
+                -- Cast to Vector in case it's a distinct type.
+                res := @unsafeCast(Ptr[[vector_t.len]vector_t.elem], src).@copy()
+                return @bitCast(T, move res)
 
         #case .partial_vector |vector_t|:
             -- The length grows with each element, so an unwind (a canceled fiber) destructs only the copied ones.
@@ -8488,9 +8525,9 @@ fn @spawn(func funcptr_t[%Sig], args FnTuple[Sig]) -> Future[Sig.ret()]:
 fn @check_sendable(%T type):
     #if !@sendable(T):
         meta.error('Expected sendable: `' + type.name(T) + '`. `spawn` copies its arguments and its result to the ' +
-            'other thread, which takes values without references, `str`, and slices, `Array`s, `Map`s, options, ' +
-            'choices, boxes and structs of those. A `NoCopy` struct or choice, or one with `@deinit`, needs a method ' +
-            '`@send(dst Thread) -> Self`.')
+            'other thread, which takes values without references, `str`, and slices, `Array`s, `Map`s, vectors, ' +
+            'options, choices, boxes and structs of those. A `NoCopy` struct or choice, or one with `@deinit`, ' +
+            'needs a method `@send(dst Thread) -> Self`.')
 
 #[bind]
 fn @new_shared_state() -> Ptr[byte]

@@ -1917,6 +1917,10 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/spawn_send_result_keep_panic.cy");
         run.case("concurrency/spawn_send_result_change_panic.cy");
         run.case("concurrency/spawn_send_result_verify.cy");
+        run.case("concurrency/spawn_send_vector.cy");
+        run.case("concurrency/spawn_send_vector_res_error.cy");
+        run.case("concurrency/spawn_send_vector_mix_panic.cy");
+        run.case("concurrency/spawn_send_vector_result_mix_panic.cy");
         run.case("concurrency/spawn_send_escape_payload_panic.cy");
         run.case("concurrency/spawn_send_mix_panic.cy");
         run.case("concurrency/spawn_send_mix_box_panic.cy");

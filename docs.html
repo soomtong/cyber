@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1103-9d68ed9</span>
+    <span class="version">v0.5.18-dev 1105-8fefa16</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -4732,8 +4732,27 @@ print(tag(none))
     return a + b + c
 </code></pre>
 <h2 id="named-parameters"><a class="anchor" href="#named-parameters" aria-hidden="true" tabindex="-1">#</a>Named parameters</h2>
-<blockquote><p><em>Planned Feature</em></p>
-</blockquote><h2 id="function-values"><a class="anchor" href="#function-values" aria-hidden="true" tabindex="-1">#</a>Function values</h2>
+<p>Cyber has no named arguments and no default parameter values. A call passes its arguments by position. <code>f(3, b: 1)</code> and Python's <code>f(3, b=1)</code> are the error 'Cyber has no named arguments. Pass <code>b</code> by position. ...'</p>
+<p>A function with optional settings takes them in a struct whose fields have <a href="#default-field-values" title="">default values</a>. The parameter gives the type, so the call writes a struct literal without the type name, with only the settings it changes, in any order. An <a href="#function-overloading" title="">overload</a> without the struct gives the defaults:</p>
+<pre><code class="language-cy">type Options:
+    width int = 0
+    fill  str = ' '
+
+fn pad(s str, opts Options) -&gt; str:
+    out := s
+    while out.len() &lt; opts.width:
+        out = opts.fill + out
+    return out
+
+fn pad(s str) -&gt; str:
+    return pad(s, {})
+
+print(pad('7', {width: 3, fill: '0'}))  --&gt; 007
+print(pad('7', {fill: '0', width: 3}))  --&gt; 007
+print(pad('7'))                         --&gt; 7
+</code></pre>
+<p>The standard modules take settings this way: <code>http.get(url, {timeout: time.seconds(10)})</code>, <code>n.fmt(.dec, {sep: ','})</code>, <code>redis.pool(url, {size: 20})</code>. A new field with a default value does not break the calls that leave it out. A value that every call must give stays a parameter. When two parameters of the same type are easy to swap, as in <code>transfer(from, to)</code>, give them different types with <a href="#newtypes" title="">newtypes</a>.</p>
+<h2 id="function-values"><a class="anchor" href="#function-values" aria-hidden="true" tabindex="-1">#</a>Function values</h2>
 <p>Functions can be assigned to variables or passed around as values:</p>
 <pre><code class="language-cy">-- Assigning to a local variable.
 bar := dist
@@ -4955,10 +4974,6 @@ cs.sort_by_key(|c| c.name)     -- app, db, web
 <h2 id="function-calls"><a class="anchor" href="#function-calls" aria-hidden="true" tabindex="-1">#</a>Function calls</h2>
 <p>Functions can be called with arguments wrapped in parentheses:</p>
 <pre><code class="language-cy">d := dist(100, 100, 200, 200)
-</code></pre>
-<p>Named arguments are required for named parameters:</p>
-<blockquote><p><em>Planned Feature</em></p>
-</blockquote><pre><code class="language-cy">d := dist(x0: 10, x1: 20, y0: 30, y1: 40)
 </code></pre>
 <h2 id="function-templates"><a class="anchor" href="#function-templates" aria-hidden="true" tabindex="-1">#</a>Function templates</h2>
 <p>Function declarations become function templates if they have template parameters:</p>

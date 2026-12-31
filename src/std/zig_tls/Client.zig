@@ -676,6 +676,8 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                                 if (!subject.is_ca or subject.key_cert_sign == false) return error.TlsCertificateNotVerified;
                                 if (subject.unsupported_critical or subject.name_constraints)
                                     return error.CertificateCriticalExtensionUnsupported;
+                                // An issuer whose extKeyUsage leaves out serverAuth signs no server certificate.
+                                if (subject.server_auth == false) return error.TlsCertificateNotVerified;
                                 if (subject.path_len) |n| if (cert_index - 1 > n) return error.TlsCertificateNotVerified;
                                 try prev_cert.verify(subject, now_sec);
                             }
@@ -693,7 +695,8 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                                 .bundle => |ca| if (verify: {
                                     try ca.lock.lockShared(ca.io);
                                     defer ca.lock.unlockShared(ca.io);
-                                    break :verify ca.bundle.verify(subject, now_sec);
+                                    // Cyber: `cert_index` CAs come below the root, for its pathLenConstraint.
+                                    break :verify ca.bundle.verifyBelow(subject, now_sec, cert_index);
                                 }) {
                                     handshake_state = .trust_chain_established;
                                     break :cert;

@@ -33,6 +33,12 @@ pub const VerifyError = Certificate.Parsed.VerifyError || error{
 };
 
 pub fn verify(cb: Bundle, subject: Certificate.Parsed, now_sec: i64) VerifyError!void {
+    return cb.verifyBelow(subject, now_sec, 0);
+}
+
+/// Cyber: `verify` for a subject with `cas_below` CAs under it in the chain, so that the root's pathLenConstraint and
+/// extKeyUsage apply too.
+pub fn verifyBelow(cb: Bundle, subject: Certificate.Parsed, now_sec: i64, cas_below: usize) VerifyError!void {
     const bytes_index = cb.find(subject.issuer()) orelse return error.CertificateIssuerNotFound;
     const issuer_cert: Certificate = .{
         .buffer = cb.bytes.items,
@@ -43,9 +49,13 @@ pub fn verify(cb: Bundle, subject: Certificate.Parsed, now_sec: i64) VerifyError
     const issuer = issuer_cert.parse() catch unreachable;
     // Cyber: a root signs only as a CA, unless it is of version 1 (before extensions) or the very certificate of
     // the server, pinned as its own root. A system store may hold certificates that are no CA.
-    if (!mem.eql(u8, wholeDer(issuer.certificate), wholeDer(subject.certificate)) and issuer.version != .v1 and
-        (!issuer.is_ca or issuer.key_cert_sign == false))
-        return error.CertificateIssuerNotFound;
+    // Its pathLenConstraint bounds the CAs below it, and an extKeyUsage without serverAuth signs no server.
+    if (!mem.eql(u8, wholeDer(issuer.certificate), wholeDer(subject.certificate))) {
+        if (issuer.version != .v1 and (!issuer.is_ca or issuer.key_cert_sign == false))
+            return error.CertificateIssuerNotFound;
+        if (issuer.path_len) |n| if (cas_below > n) return error.CertificateIssuerNotFound;
+        if (issuer.server_auth == false) return error.CertificateIssuerNotFound;
+    }
     try subject.verify(issuer, now_sec);
 }
 

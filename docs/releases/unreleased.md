@@ -178,7 +178,7 @@
 - 새 모듈 `tls`: 소켓 없이 바이트로 도는 TLS 1.3 · 1.2 클라이언트 세션(`tls.client(host, opts)`, `handshake` · `encrypt` ·
   `decrypt`). 검증은 `.full` · `.ca` · `.none`, 루트는 시스템 것 또는 PEM(`roots`). `docs/decisions/project_tls.md`. 깨진 인증서는 panic이
   아니라 `error.Certificate`다(Zig의 TLS 클라이언트와 인증서 파서를 `src/std/zig_tls/`에 두고 DER 읽기에 경계 검사를 넣음).
-  서버가 보낸 중간 인증서와 루트는 CA여야 한다(basicConstraints · keyUsage · pathLen, 버전 1 루트와 서버 인증서를 그대로
+  서버가 보낸 중간 인증서와 루트는 CA여야 한다(basicConstraints · keyUsage · pathLen · extKeyUsage, 버전 1 루트와 서버 인증서를 그대로
   루트로 준 경우는 예외). leaf의 extKeyUsage에 serverAuth가 없거나, 적용하지 않는 임계 확장이 있거나, 발급자에
   nameConstraints가 있으면(임계 여부와 상관없이) `error.Certificate`다. `.none`은 이런 검사를 하지 않는다. 서버가 정한 RSA 서명 길이, PSS 키 길이,
   이름 없는 alert도 panic이 아니라 오류다. SNI는 모든 검증 모드에서 보낸다(IP 주소 제외). `close()`는 close_notify, alert는 `last_error()`에 종류가 붙는다. 오류 뒤

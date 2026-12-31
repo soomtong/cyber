@@ -188,7 +188,7 @@ Homebrew `soomtong/tap/cyber`). 기록은
 - [ ] 백엔드 서버(세 번째 용도, `project_backend_server.md`): 시작 시점, `http` 서버 모듈의 위치, netpoller 시기, DB
   순서
   - PostgreSQL · MySQL 클라이언트: `docs/specs/2026-12-31-sql-clients-plan.md`. 결정은 9절 끝(PG 먼저, wire 프로토콜,
-    두 모듈, TLS는 스파이크 뒤). 0 · 1 · 2단계 끝(`hash.pbkdf2`, `postgres` 모듈, 트랜잭션 · 풀 · 취소, `project_postgres.md`). 풀은 먼저 들어온 `redis` 꼴(`pool.get()`, `FutureResolver` 깨우기)로 맞췄다. 3단계 TLS도 끝(`tls` 모듈, `sslmode`, `project_tls.md`).
+    두 모듈, TLS는 스파이크 뒤). 0 · 1 · 2단계 끝(`hash.pbkdf2`, `postgres` 모듈, 트랜잭션 · 풀 · 취소, `project_postgres.md`). 풀은 먼저 들어온 `redis` 꼴(`pool.get()`, `FutureResolver` 깨우기)로 맞췄다. 3단계 TLS도 끝(`tls` 모듈, `sslmode`, `project_tls.md`). 리뷰 세 번(Fable 둘, 자동 보안 리뷰 둘)으로 Zig TLS 클라이언트 · 인증서 파서를 `src/std/zig_tls/`에 복사해 panic 경로와 체인 검사(CA · pathLen · EKU · 임계 확장)를 고쳤다(`e8a3dcbe`, `4a5e1ca4`). 남은 후보: `http`의 HTTPS도 이 사본으로 옮기기, `redis`의 `rediss://`(다른 PC 담당).
     다음은 MySQL(4단계, TLS 위 caching_sha2 전체 인증 포함). MySQL 단계에서 `brew services restart mysql@9.7`은 허락받음. Redis
     클라이언트는 다른 기기에서 진행 중이다(2026-12-31). 풀 · URL 꼴은 먼저 합쳐진 쪽을 따른다.
 - [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보"의 남은 것: 바이트 크기 포매터, `main` 오류의 trace 위치, wasi의

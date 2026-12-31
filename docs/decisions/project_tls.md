@@ -103,7 +103,9 @@ Supabase 등)는 TLS가 사실상 필수다. `net.Conn`의 읽기는 Cyber 쪽 �
     않는다. 빈 extKeyUsage · keyUsage는 아무것도 허용하지 않고, 길이가 1이 아닌 critical BOOLEAN은 critical이다. 신뢰가
     선 뒤의 두 번째 Certificate 메시지도 거절한다. 실제 호스트 75개 중 이 변경으로 실패한 곳은 없었고, macOS 시스템 루트
     158개 중 빠지는 것도 없었다.
-  - 남긴 것(원본 그대로): 루트의 pathLen과 중간 CA의 extKeyUsage는 보지 않는다. leaf의 keyUsage digitalSignature 비트를
+  - 커밋 보안 리뷰(4a5e1ca4): 루트의 pathLen과 extKeyUsage, 중간 CA의 extKeyUsage도 본다. 루트 아래 CA 수를
+    `Bundle.verifyBelow`에 넘긴다. 서버 인증서를 그대로 루트로 준 경우는 여전히 예외다.
+  - 남긴 것(원본 그대로): leaf의 keyUsage digitalSignature 비트를
     보지 않는다. 체인 가운데 무관한 인증서가 끼면 실패한다(OpenSSL은 통과). TLS 1.2에서 16 KiB를 넘는 인증서 체인은
     레코드를 이어 붙이지 않아 실패한다.
 - 남긴 것: `cancel`은 평문이다(취소 키가 보인다). Zig의 KeyUpdate 처리(받으면 자기 것을 보내지 않음)와, 번들 조회가 주체

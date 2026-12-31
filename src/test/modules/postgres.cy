@@ -4,6 +4,7 @@ use encoding
 use hash
 use net
 use pg 'postgres'
+use time
 
 -- `postgres` against a fake server on loopback. The server and the client are fibers of one thread. The server reads
 -- what the client sends and checks it, then answers as PostgreSQL would.
@@ -230,7 +231,13 @@ fn session(server fn(&net.Listener) -> !void, client fn(int) -> !void) -> !void:
 session(server_basic, client_basic)!
 
 -- SCRAM-SHA-256: the server checks the proof of the client, and the client checks the signature of the server.
-fn scram_server(l &net.Listener, good_sig bool) -> !void:
+-- How the fake SCRAM server ends: as it should, with a wrong signature, or with no signature at all.
+type ScramEnd enum:
+    case good
+    case bad_sig
+    case no_sig
+
+fn scram_server(l &net.Listener, end ScramEnd) -> !void:
     r := Reader{conn: ^l.accept()!}
     _ = r.startup()!
     r.conn.write(auth(10, cstr('SCRAM-SHA-256-PLUS') + cstr('SCRAM-SHA-256') + []byte{0}))!
@@ -258,19 +265,32 @@ fn scram_server(l &net.Listener, good_sig bool) -> !void:
         t.eq(client_key.bytes[i], proof[i] ~ sig.bytes[i])
     server_key := hash.hmac(.sha256, salted.bytes, 'Server Key')
     var server_sig []byte = hash.hmac(.sha256, server_key.bytes, auth_msg).bytes
-    if !good_sig:
-        server_sig[0] = server_sig[0] ~ 1
-    out := auth(12, ('v=' + encoding.base64_encode(server_sig)).to_bytes())
-    if good_sig:
-        r.conn.write(out + auth(0, {}) + ready())!
-    else:
-        r.conn.write(out)!
+    switch end:
+        case .good:
+            r.conn.write(auth(12, ('v=' + encoding.base64_encode(server_sig)).to_bytes()) + auth(0, {}) + ready())!
+        case .bad_sig:
+            server_sig[0] = server_sig[0] ~ 1
+            r.conn.write(auth(12, ('v=' + encoding.base64_encode(server_sig)).to_bytes()))!
+        case .no_sig:
+            r.conn.write(auth(0, {}) + ready())!
 
 fn scram_good(l &net.Listener) -> !void:
-    scram_server(l, true)!
+    scram_server(l, .good)!
 
 fn scram_bad(l &net.Listener) -> !void:
-    scram_server(l, false)!
+    scram_server(l, .bad_sig)!
+
+fn scram_skip(l &net.Listener) -> !void:
+    scram_server(l, .no_sig)!
+
+-- A server that asks for more rounds than `MaxScramRounds`.
+fn scram_slow(l &net.Listener) -> !void:
+    r := Reader{conn: ^l.accept()!}
+    _ = r.startup()!
+    r.conn.write(auth(10, cstr('SCRAM-SHA-256') + []byte{0}))!
+    first := r.next()!
+    nonce := str(first.body[18..])[8..] + 'srv'
+    r.conn.write(auth(11, 'r=%{nonce},s=c2FsdA==,i=%{pg.MaxScramRounds + 1}'.to_bytes()))!
 
 fn scram_client(port int) -> !void:
     db := pg.connect(pg.Config{port: port, host: '127.0.0.1', user: 'ann', password: 'pw'})!
@@ -281,8 +301,48 @@ fn scram_client_bad(port int) -> !void:
     t.eq(error.Auth, pg.connect(pg.Config{port: port, host: '127.0.0.1', user: 'ann', password: 'pw'}, &&why).unwrap_error())
     t.eq('The server did not prove that it knows the password.', why.message)
 
+fn scram_client_skip(port int) -> !void:
+    var why pg.ServerError = {}
+    t.eq(error.Auth, pg.connect(pg.Config{port: port, host: '127.0.0.1', user: 'ann', password: 'pw'}, &&why).unwrap_error())
+    t.eq('The server ended the SCRAM login without proving that it knows the password.', why.message)
+
+fn scram_client_slow(port int) -> !void:
+    var why pg.ServerError = {}
+    t.eq(error.Auth, pg.connect(pg.Config{port: port, host: '127.0.0.1', user: 'ann', password: 'pw'}, &&why).unwrap_error())
+    t.eq('The server sent a SCRAM message that does not fit the exchange.', why.message)
+
 session(scram_good, scram_client)!
 session(scram_bad, scram_client_bad)!
+session(scram_skip, scram_client_skip)!
+session(scram_slow, scram_client_slow)!
+
+-- A server that is ready before any login, and one that never answers within `connect_timeout`.
+fn ready_early(l &net.Listener) -> !void:
+    r := Reader{conn: ^l.accept()!}
+    _ = r.startup()!
+    r.conn.write(ready())!
+
+fn early(port int) -> !void:
+    t.eq(error.Protocol, pg.connect(pg.Config{port: port, host: '127.0.0.1', user: 'ann'}).unwrap_error())
+
+session(ready_early, early)!
+
+fn silent(l &net.Listener) -> !void:
+    r := Reader{conn: ^l.accept()!}
+    _ = r.startup()!
+    _ = r.next() !else |err|:
+        return
+
+fn timed_out(port int) -> !void:
+    t.eq(error.TimedOut, pg.connect(pg.Config{port: port, host: '127.0.0.1', user: 'ann',
+        connect_timeout: time.millis(100)}).unwrap_error())
+
+session(silent, timed_out)!
+
+-- A 0 byte would end a C string of the protocol early, so it is refused before anything is sent.
+var nul_why pg.ServerError = {}
+t.eq(error.InvalidArgument, pg.connect(pg.Config{port: 1, host: '127.0.0.1', user: 'ann\0x'}, &&nul_why).unwrap_error())
+t.eq('The user, the database, the application name or the password holds a 0 byte.', nul_why.message)
 
 -- A server that asks for a password when none was given, and one that closes the connection in a statement.
 fn refuse(l &net.Listener) -> !void:
@@ -316,6 +376,8 @@ fn hang_up(l &net.Listener) -> !void:
 
 fn broken(port int) -> !void:
     db := pg.connect(pg.Config{port: port, host: '127.0.0.1', user: 'ann'})!
+    t.eq(error.InvalidArgument, db.exec('SELECT 1\0; DROP TABLE x').unwrap_error())
+    t.eq(error.InvalidArgument, db.exec('SELECT 1\0', {}).unwrap_error())
     t.eq(error.Protocol, db.exec('SELECT 1').unwrap_error())
     t.eq(error.Closed, db.exec('SELECT 1').unwrap_error())
 

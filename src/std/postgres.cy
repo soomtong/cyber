@@ -33,6 +33,10 @@ use url
 --| The port of `postgres` URLs without one.
 const Port = 5432
 
+--| The most rounds of SCRAM that `connect` does for a server. A server that asks for more is refused with
+--| `error.Auth`: PostgreSQL asks for 4096 unless `scram_iterations` is set higher.
+const MaxScramRounds = 1000000
+
 --| The errors of a connection besides those of `os.Error` (`ConnectionRefused`, `TimedOut`, ...).
 type PgError error:
     --| The URL is not `postgres://...` or `postgresql://...`, or one of its parameters is not known.
@@ -121,6 +125,8 @@ type Conn:
     -secret  int = 0
     -status  byte = 'I'
     -broken  bool = false
+    -- The monotonic time by which the login must end, while it goes on.
+    -deadline ?time.Duration = none
     -last    ?ServerError = none
 
 --| Reads a URL such as `postgres://user:password@host:5432/database?application_name=x` into a `Config`. The user,
@@ -189,13 +195,19 @@ fn connect(cfg Config) -> Error!Conn:
 --| Connects with `cfg`. When the login fails, `why` tells why: the error of the server, such as `28P01` for a wrong
 --| password or `3D000` for a database that does not exist, or a message of the client.
 fn connect(cfg Config, why &&ServerError) -> Error!Conn:
+    if has_nul(cfg.user) or has_nul(cfg.database ?else '') or has_nul(cfg.application_name ?else '') or
+        has_nul(cfg.password ?else ''):
+        why.* = ServerError{message: 'The user, the database, the application name or the password holds a 0 byte.'}
+        return error.InvalidArgument
     sock := if (cfg.host.starts_with('/')) net.connect_unix('%{cfg.host}/.s.PGSQL.%{cfg.port}', {timeout: cfg.connect_timeout})!
         else net.connect(cfg.host, cfg.port, {timeout: cfg.connect_timeout})!
-    sock.set_timeout(cfg.connect_timeout)!
     c := Conn{sock: move sock, buf: []byte(16 * 1024, 0), params: {}}
+    if cfg.connect_timeout |t|:
+        c.deadline = time.monotonic() + t
     c.startup(&cfg) !else |err|:
         why.* = c.last ?else ServerError{message: 'The connection failed: %{err}.'}
         return err
+    c.deadline = none
     c.sock.set_timeout(none)!
     return move c
 
@@ -223,6 +235,7 @@ fn (&Conn) transaction_status() -> byte:
 fn (&&Conn) exec(sql str) -> Error!int:
     self.check_open()!
     self.last = none
+    self.check_sql(sql)!
     msg := []byte{'Q', 0, 0, 0, 0}
     msg += sql.to_bytes()
     msg.append(0)
@@ -241,6 +254,8 @@ fn (&&Conn) exec(sql str) -> Error!int:
                 self.last = parse_error(body)
                 failed = true
             case 'Z':
+                if body.len() < 1:
+                    return self.protocol_error(kind)
                 self.status = body[0]
                 break
             case 'T', 'D', 'I', 'N', 'S', 'A':
@@ -308,6 +323,7 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
 -fn (&&Conn) run(sql str, args [&const]Param) -> Error!Result:
     self.check_open()!
     self.last = none
+    self.check_sql(sql)!
     var out []byte = {}
     -- Parse: an unnamed statement, the types of the parameters left to the server.
     p_at := begin_msg(&&out, 'P')
@@ -378,6 +394,8 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
                 self.last = parse_error(body)
                 failed = true
             case 'Z':
+                if body.len() < 1:
+                    return self.protocol_error(kind)
                 self.status = body[0]
                 break
             case '1', '2', 'n', 'I', 's', 'N', 'S', 'A':
@@ -407,26 +425,37 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
     self.send(out)!
 
     var scram ?Scram = none
+    var scram_done bool = false
+    var auth_ok bool = false
     while:
         m := self.read_message()!
         kind := m.kind
         body := m.body
         switch kind:
             case 'R':
+                if body.len() < 4 or auth_ok:
+                    return self.protocol_error(kind)
                 code := int(binary.read(i32, body, 0, .big))
                 switch code:
                     case 0:
-                        pass
+                        -- A server that ends SCRAM without its signature has not shown that it knows the password.
+                        if scram != none and !scram_done:
+                            return self.auth_error('The server ended the SCRAM login without proving that it knows the password.')
+                        auth_ok = true
                     case 3:
                         pw := cfg.password ?else return self.auth_error('The server asks for a password, and none was given.')
                         self.send_password(pw.to_bytes())!
                     case 5:
+                        if body.len() < 8:
+                            return self.protocol_error(kind)
                         pw := cfg.password ?else return self.auth_error('The server asks for a password, and none was given.')
                         inner := hash.digest(.md5, pw + cfg.user).hex()
                         var salted []byte = inner.to_bytes()
                         salted += body[4..8]
                         self.send_password(('md5' + hash.digest(.md5, salted).hex()).to_bytes())!
                     case 10:
+                        if scram != none:
+                            return self.protocol_error(kind)
                         pw := cfg.password ?else return self.auth_error('The server asks for a password, and none was given.')
                         if !has_mechanism(body[4..], 'SCRAM-SHA-256'):
                             return self.auth_error('The server offers no SASL mechanism that this client has.')
@@ -452,14 +481,17 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
                         scram = s
                     case 12:
                         s := scram ?else return self.protocol_error(kind)
-                        if !s.verify_server(str(body[4..])):
+                        if scram_done or !s.verify_server(str(body[4..])):
                             return self.auth_error('The server did not prove that it knows the password.')
+                        scram_done = true
                     else:
                         return self.auth_error('The server asks for a way to log in that this client does not have (%{code}).')
             case 'S':
                 name := cstr(body, 0)
                 self.params[name] = cstr(body, name.len() + 1)
             case 'K':
+                if body.len() < 8:
+                    return self.protocol_error(kind)
                 self.pid = int(binary.read(i32, body, 0, .big))
                 self.secret = int(binary.read(i32, body, 4, .big))
             case 'E':
@@ -472,6 +504,8 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
             case 'N':
                 pass
             case 'Z':
+                if !auth_ok or body.len() < 1:
+                    return self.protocol_error(kind)
                 self.status = body[0]
                 return
             else:
@@ -484,6 +518,12 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
     msg.append(0)
     end_msg(&&msg, at_msg)
     self.send(msg)!
+
+-- The statement goes as a C string, so a 0 byte would end it early.
+-fn (&&Conn) check_sql(sql str) -> Error!void:
+    if has_nul(sql):
+        self.last = ServerError{message: 'The statement holds a 0 byte.'}
+        return error.InvalidArgument
 
 -fn (&Conn) check_open() -> Error!void:
     if self.broken:
@@ -526,6 +566,16 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
     if n > self.buf.len():
         self.buf += []byte(n - self.buf.len(), 0)
     while self.end < n:
+        -- During the login every read waits only for what is left of `connect_timeout`, so a server that sends a
+        -- byte at a time cannot draw it out.
+        if self.deadline |d|:
+            left := d - time.monotonic()
+            if left <= time.millis(0):
+                self.broken = true
+                return error.TimedOut
+            self.sock.set_timeout(left) !else |err|:
+                self.broken = true
+                return err
         got := self.sock.read(self.buf[self.end..]) !else |err|:
             self.broken = true
             return err
@@ -648,6 +698,9 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
             salt = part[2..]
         else part.starts_with('i='):
             iters = int.parse(part[2..]) !else return none
+            -- A server could ask for so many rounds that the login never ends. PostgreSQL uses 4096.
+            if iters > MaxScramRounds:
+                return none
     if !nonce.starts_with(self.nonce) or nonce.len() == self.nonce.len() or salt == '' or iters < 1:
         return none
     salt_bytes := encoding.base64_decode(salt) !else return none
@@ -695,6 +748,10 @@ fn (&&Conn) query_one(%T type, sql str) -> Error!T:
 -- Writes the length of a message that starts at 0 with its kind.
 -fn set_len(msg &&[]byte):
     binary.write(msg.span(), 1, i32(msg.len() - 1), .big)
+
+-- Whether `s` holds a 0 byte, which would end a C string of the protocol early.
+-fn has_nul(s str) -> bool:
+    return s.index(byte(0)) != none
 
 -fn add_cstr(out &&[]byte, s str):
     out.* += s.to_bytes()

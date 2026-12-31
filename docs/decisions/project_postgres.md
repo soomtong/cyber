@@ -31,6 +31,11 @@
   `sslmode`는 `disable` · `allow` · `prefer`만 받는다. 모르는 매개변수는 `error.InvalidUrl`이다(오타를 조용히 넘기지
   않음). 사용자가 없으면 `PGUSER`, 그다음 `USER`.
 
+- 보안 리뷰(2026-12-31, 자동 리뷰가 찾음): SCRAM을 시작한 서버가 SASLFinal 없이 `AuthenticationOk`를 보내면 `error.Auth`다
+  (libpq와 같음). `AuthenticationOk` 전의 `ReadyForQuery`는 `error.Protocol`이다. SCRAM 반복 횟수는 `MaxScramRounds`
+  (1000000)까지만 한다. 사용자 · DB · 앱 이름 · 비밀번호 · 문장에 0 바이트가 있으면 보내기 전에 `error.InvalidArgument`다.
+  `connect_timeout`은 읽기마다가 아니라 로그인 전체의 기한이다. 서버 메시지의 본문 길이를 읽기 전에 확인한다.
+
 ## 확인
 
 - behavior 시험 `src/test/modules/postgres.cy`: loopback의 가짜 서버(같은 스레드의 fiber)가 클라이언트가 보낸 메시지를

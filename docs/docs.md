@@ -10882,7 +10882,7 @@ db := pg.connect(url, &&why) !else |err|:
     print('%{err}: %{why.message}')
     return err
 ```
-It logs in with SCRAM-SHA-256, MD5 or a clear password, as the server asks. A host that starts with `/` is the directory of a Unix socket (`postgres:///shop?host=/tmp`). There is no TLS yet: `sslmode=require` and stronger are `error.InvalidUrl`. Connect over a Unix socket or a network that you trust. One connection runs one statement at a time; a fiber that waits for the server lets the other fibers of its thread run.
+It logs in with SCRAM-SHA-256, MD5 or a clear password, as the server asks. A SCRAM server must prove that it knows the password too: one that ends the login without its signature is `error.Auth`, and so is one that asks for more than `pg.MaxScramRounds` (1000000) rounds. `connect_timeout` bounds the whole login, not each read. A 0 byte in the user, the database, the password or a statement is `error.InvalidArgument`, since the protocol ends those strings at a 0 byte. A host that starts with `/` is the directory of a Unix socket (`postgres:///shop?host=/tmp`). There is no TLS yet: `sslmode=require` and stronger are `error.InvalidUrl`. Connect over a Unix socket or a network that you trust. One connection runs one statement at a time; a fiber that waits for the server lets the other fibers of its thread run.
 
 ### Number arrays.
 The `numeric` module has arrays of numbers in one or two dimensions, for statistics and other work on many numbers (Python's `numpy`, Rust's `ndarray`). Where `math` works on one number, `numeric` works on many at once. An operation on a whole array runs in native code, many times faster than a loop over a `[]float`:

@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1080-29b13d2</span>
+    <span class="version">v0.5.18-dev 1081-113407e</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -1052,6 +1052,14 @@ name = if (verbose) 'long name' else 'name'
     print(a)
     --&gt; 234
 </code></pre>
+<p>A call of a function that returns nothing has no value to keep, so declaring a variable or a constant with it is a compile error. Write the call as a statement:</p>
+<pre><code class="language-cy">fn log(msg str):
+    print(msg)
+
+x := log('hi')
+--&gt; error: The expression has no value, so `x` cannot be declared with it. Write the expression as a statement of its own.
+</code></pre>
+<p>A <code>void</code> that is written out is allowed (<code>var x void = log('hi')</code>), and so is <code>_ = log('hi')</code>. Inside a template, <code>x := f(a)</code> is also allowed when the result type turns out to be <code>void</code> for the type arguments.</p>
 <h3 id="global-variables"><a class="anchor" href="#global-variables" aria-hidden="true" tabindex="-1">#</a><code>global</code> variables</h3>
 <p>Global variables live until the end of the program and can be accessed from any context (unless they have a private modifier). Globals are considered <em>unsafe</em>.</p>
 <p>Global variables are declared with <code>global</code> and require a type specifier:</p>
@@ -1159,6 +1167,23 @@ conn := net.connect(host, 43, {timeout: Timeout})!
 <p>A method that changes its receiver (<code>fn (&amp;&amp;T)</code>) and an exclusive borrow <code>&amp;&amp;C</code> would change a copy too, so both are compile errors on a constant or a part of it. Copy the constant to a local (<code>f := Fields[0]</code>) to change the copy:</p>
 <pre><code class="language-cy">Fields[0].rename('x')  --&gt; error: Cannot exclusively borrow a part of the constant `Fields`, which is copied at each use. Declare it with `global` to change it.
 </code></pre>
+<p>A constant can name a function, also an expanded template or a function of a type. It can be called at compile time too, and it is the function itself where a function value is expected. A type <code>fn(...) -&gt; R</code> picks one of several overloads:</p>
+<pre><code class="language-cy">fn double(n int) -&gt; int:
+    return n * 2
+
+fn same[T Any](a T) -&gt; T:
+    return a
+
+const Twice = double
+const SameInt = same[int]
+const Typed fn(int) -&gt; int = double
+
+print(Twice(4))         --&gt; 8
+const Ten = Twice(5)
+print(SameInt(Ten))     --&gt; 10
+print(Typed(3))         --&gt; 6
+</code></pre>
+<p>A function cannot be a field or an element of a constant yet: <code>const Ops = [2]fn(int) -&gt; int{double, double}</code> is the error 'Expected type <code>fn(int) -&gt; int</code>, found <code>funcsym(int) -&gt; int</code>.' Use <code>global</code> there. A constant cannot have the type <code>Func[fn(int) -&gt; int]</code> or <code>?fn(int) -&gt; int</code> either.</p>
 <p>A slice cannot be a constant. Its copies share one buffer until it grows, so a change through one copy would show in the others. The error suggests the fixed array of the same length, and the language server offers that edit. Use <code>global</code> for a list that changes:</p>
 <pre><code class="language-cy">const names = []str{'a', 'b'}
 --&gt; error: A slice cannot be a constant, because its copies share one buffer. Use a fixed array `[2]str`, ...

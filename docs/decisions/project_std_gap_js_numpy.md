@@ -217,3 +217,65 @@ WASI, Web Streams · Iterable Streams(`io.Reader` · `Writer`로 충분), C++ ad
 - `hash`를 넓힐지, 암호 · 서명을 `crypto` 모듈로 따로 둘지.
 - 테스트 러너를 CLI 서브커맨드(`cyber test`)로 둘지 `test` 모듈 함수로 둘지.
 - raw 키 입력을 다시 넣을지, `sqlite`를 실을지, 단일 실행 파일을 언제 설계할지.
+
+## Bun 레퍼런스 재검토 (2026-12-31)
+
+2026-12-31 사용자: "https://bun.com/reference 여기는 bun 레퍼런스야. 마찬가지로 std 모듈이지. 이곳도 참고해. 알다시피
+bun 은 better nodejs 지향이라 더 쓸만한게 있을지도 몰라." Bun v1.5.0 레퍼런스의 `bun` 모듈(함수 49 · 클래스 28 · 변수 22
+· 이름공간 26)과 `bun:*` 모듈을 보았다. `node:*` 항목은 위 Node 절과 같으므로 Node에 없고 Bun에만 있는 것만 적는다.
+
+### 이미 있는 것
+
+`Bun.serve`(`http_server`) · `file` · `write`(`os`) · `spawn`(`os.cmd`) · `Glob`(`glob`) · `hash` · `CryptoHasher` ·
+`sha`(`hash`) · `TOML`(`toml`) · `SQL`의 PostgreSQL · MySQL(`postgres` · `mysql`) · `redis` · `stringWidth`
+(`term.display_width`) · `stripANSI`(`term.strip`) · `inspect`(`dump`) · `sleep` · `nanoseconds`(`time`) · `gzipSync` ·
+`deflateSync`(`compress`) · `zstdDecompress`(`compress.unpack`) · `listen` · `connect` · `udpSocket`(`net`) · `Worker`
+(`spawn`) · `argv` · `env` · `stdin`(`os`).
+
+### 범위 밖
+
+JS 도구(`Transpiler` · `build` · `plugin` · `bun:bundle` · `bun:jsc` · `ModuleGraph` · `resolve` · `FileSystemRouter` ·
+`Security`), `Image`(코덱이 크다), `WebView`, `node:quic`, `peek` · `gc` · `generateHeapSnapshot` · `ArrayBufferSink` 같은
+JS 런타임 보조.
+
+### 빠진 것 (Bun에만 있는 것)
+
+| Bun | 지금 | 제안 | 무게 |
+| --- | --- | --- | --- |
+| `Bun.which` | 없음(`os.cmd`가 안에서만 `PATH`를 찾음) | `os.which(name) -> ?str`. 셸의 `command -v` | 아주 작음 |
+| `Bun.JSONL` | 없음 | `json.parse_lines` · 줄 단위 반복자. 로그 · 데이터 덤프 | 작음 |
+| `Bun.JSONC` · `JSON5` | 없음 | `json.parse`에 주석 · 끝 쉼표 옵션(JSONC). JSON5는 뒤로 | 작음 |
+| `Bun.semver` | 없음(12-07 "쓰임 보고") | `semver.parse` · `order` · `satisfies`. 릴리스 · 설치 스크립트 | 작음 |
+| `Bun.wrapAnsi` · `sliceAnsi` | 없음 | `term.wrap(text, width)` · `term.slice`(표시 너비 기준, ANSI 유지). CLI 도움말 · 표 | 작음 |
+| `Bun.color` | `term.Color` 이름 색만 | hex · rgb → 256색 · truecolor | 작음, 가치 낮음 |
+| `Bun.escapeHTML` | 없음 | `encoding.escape_html`. HTML 보고서 · 서버 응답 | 아주 작음 |
+| `Bun.randomUUIDv5` · `v7` | `uuid4`만 | `random.uuid5(ns, name)` · `uuid7()` | 아주 작음 |
+| `Bun.Cookie` · `CookieMap` · `CSRF` | `http_server`가 `Cookie` 헤더를 잇기만 | 쿠키 파싱 · `Set-Cookie` 만들기, CSRF 토큰(`hash.hmac` 위). 백엔드 보조 | 작음 |
+| `Bun.deepEquals` · `deepMatch` · `bun:test`(`expect` · mock · snapshot) | 단언만 | Node 절의 테스트 러너와 같은 항목 | 중간 |
+| `Bun.diff`(만들기 · 파싱 · 적용) | 없음 | Node 절의 `diff`에 patch 적용까지 | 중간 |
+| `Bun.Archive`(tar · tar.gz · zip 만들기 · 풀기) | 없음 | `archive` 모듈. Zig std에 tar 읽기 · 쓰기와 zip 풀기가 있고, zip 쓰기는 `compress`의 deflate 위에 짠다. 백업 · 배포 스크립트 | 중간 |
+| `Bun.cron` | 없음(`retry` · `time.after`) | cron 식 파싱과 다음 시각 계산, 프로세스 안 예약. OS 등록(crontab · launchd · 작업 스케줄러)은 둘째 | 작음 ~ 중간 |
+| `Bun.Terminal`(PTY) | 없음 | 대화형 프로그램을 몰기(Perl `Expect` · Python `pexpect` 자리). `posix_openpt` · Windows ConPTY | 중간 |
+| `Bun.secrets` | 없음 | OS 자격 증명 저장소(Keychain · libsecret · Credential Manager)에 토큰 보관. Linux는 D-Bus라 무겁다 | 중간 ~ 큼 |
+| `Bun.markdown` | 없음 | Markdown → HTML · ANSI. 보고서 · CLI 도움말. CommonMark 전체는 크다 | 중간 |
+| `Bun.XML` | 없음 | `xml.parse` · `stringify`(XML 1.0, DTD 없음). plist · pom.xml · RSS. Python은 std에 있다 | 중간 |
+| `Bun.S3Client` · `s3` | 없음 | SigV4 서명(`hash` 위) + `http`. 백업 스크립트에서 `aws` CLI 자리 | 중간 |
+| `Bun.mmap` | 없음 | 큰 파일을 복사 없이. 쓰임 보고 | 작음, 뒤로 |
+| `Bun.$` | 없음(12-07 미정) | Bun의 대표 기능. 셸 대체가 목표라 다시 물을 만하다. 따옴표 함정은 보간 값을 늘 한 인자로 넘겨 피한다(Bun의 방식) | 큼 |
+| `bun build --compile` · `embeddedFiles` · `isStandaloneExecutable` | 없음 | Node 절의 단일 실행 파일 + VFS와 같다 | 큼 |
+| `bun:sqlite` · `Bun.SQL`(PostgreSQL · MySQL · SQLite를 한 클라이언트로) | 모듈이 따로 | `sqlite`(Node 절)와 함께, 세 DB가 공유하는 트레이트를 둘지 | 큼 |
+
+### 우선순위 제안 (Node 절과 합친 것)
+
+1. 작은 것: `.env`, `os.which`, `json` 줄 단위 · 주석 옵션, `semver`, `term.table` · `wrap` · `slice` · 커서 · 진행
+   표시줄, `time.every`, 시스템 정보, MIME 표 · `escape_html`, `uuid5` · `uuid7`, 쿠키 · CSRF.
+2. 중간: 테스트 러너 + `diff`(+ `bench`), `archive`, `cron`, `crypto` 확장, DNS 질의, WebSocket 클라이언트, PTY, `xml`,
+   S3.
+3. 큰 결정: `Bun.$` 꼴 셸 명령, 단일 실행 파일 + VFS, `sqlite`(+ DB 공통 트레이트), CLI 권한 플래그, `secrets`,
+   `markdown`.
+
+### 정할 것 (사용자, Node 절에 더해)
+
+- `Bun.$` 꼴 셸 명령을 넣을지(12-07부터 미정).
+- `archive` · `xml` · `markdown` · S3를 std에 둘지, 공식 패키지(URL import)로 뺄지.
+- DB 세 모듈이 공유하는 질의 트레이트를 둘지.

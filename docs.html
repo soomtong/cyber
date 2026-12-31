@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1167-7bd6305</span>
+    <span class="version">v0.5.18-dev 1168-ee4b36e</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -5170,7 +5170,7 @@ print(r)                                   --&gt; str big
 <li>An argument does not have the type of its parameter (<code>2</code> for <code>y str</code>).</li>
 <li>The type of an argument does not have the form that the parameter declares. Examples are a function or a lambda that returns <code>float</code> for <code>f fn(T) -&gt; ?%U</code> (the same goes for <code>!%U</code>, <code>[]%U</code> and <code>Map[%K, int]</code>), and a closure for <code>f fn(T) -&gt; %U</code>.</li>
 <li>The lambda has another number of parameters than the function type.</li>
-<li>The argument of a template parameter is a compile-time value of another type (<code>'ab'</code> for <code>%T type</code> or <code>%N int</code>). An argument that cannot be evaluated at compile time, like a local, a lambda or a <code>{...}</code> literal, is an error there and does not go on to the next overload.</li>
+<li>The argument of a template parameter is a compile-time value of another type (<code>'ab'</code> for <code>%T type</code> or <code>%N int</code>). An argument that cannot be evaluated at compile time, like a local, a lambda or a <code>{...}</code> literal, is an error there and does not go on to the next overload. A local is '<code>n</code> is a local, so its value is not known at compile time.'</li>
 </ul>
 <pre><code class="language-cy">fn opt(x %T, f fn(T) -&gt; ?%U) -&gt; str:
     return 'option'

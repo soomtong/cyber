@@ -867,6 +867,11 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                     // answers with an empty Certificate message, which a server takes unless it requires one.
                     .certificate_request => {
                         if (cert_requested) return error.TlsUnexpectedMessage;
+                        // Both states come after the ServerHello, which sets `tls_version`.
+                        switch (handshake_state) {
+                            .certificate, .server_hello_done => {},
+                            else => return error.TlsUnexpectedMessage,
+                        }
                         switch (tls_version) {
                             .tls_1_3 => {
                                 // Before the Certificate of the server. The context is empty in the handshake.
@@ -880,7 +885,7 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                                 if (cipher_state != .cleartext) return error.TlsUnexpectedMessage;
                                 if (handshake_state != .server_hello_done) return error.TlsUnexpectedMessage;
                             },
-                            else => unreachable,
+                            else => return error.TlsUnexpectedMessage,
                         }
                         switch (handshake_cipher) {
                             inline else => |*p| p.transcript_hash.update(wrapped_handshake),

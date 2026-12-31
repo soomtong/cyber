@@ -242,3 +242,9 @@ long_id := []byte{0x02, 0, 0, 38, 0x03, 0x03} + []byte(32, 1) + []byte{0xff, 0xc
 t.eq('error.Protocol TlsIllegalParameter', first_error(test_root, {[]byte{0x16, 0x03, 0x03, 0, 42} + long_id})!)
 
 --cytest: pass
+
+-- A CertificateRequest before the ServerHello is out of turn.
+early := tls.client('db.example.com', {verify: .none})!
+_ = early.handshake({})!
+t.eq(error.Protocol, early.handshake({0x16, 0x03, 0x03, 0x00, 0x05, 0x0d, 0x00, 0x00, 0x01, 0x00}).unwrap_error())
+t.eq('TlsUnexpectedMessage', early.last_error())

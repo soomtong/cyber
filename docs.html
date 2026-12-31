@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1105-8fefa16</span>
+    <span class="version">v0.5.18-dev 1122-2e7395e</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -6905,6 +6905,7 @@ print(total)    --&gt; 4
 <li>A struct whose fields can all be sent, when it is not declared <code>NoCopy</code> and has no <code>@deinit</code>. Each field is sent. A struct that is <code>NoCopy</code> only through a field, such as one with a <code>Map</code> field, is sent this way too.</li>
 <li><code>Map[K, V]</code> if <code>K</code> and <code>V</code> can be sent. The keys and the values are copied. A <code>Map</code> is <code>NoCopy</code>, so an argument moves into the call (<code>spawn total(move counts)</code>).</li>
 <li><code>Array[T]</code> and <code>Heap[T]</code> if <code>T</code> can be sent. The elements are copied, and a heap keeps its order. Both are <code>NoCopy</code> and move into the call like a <code>Map</code>.</li>
+<li>A vector <code>[N]T</code> and a partial vector <code>[..N]T</code> if <code>T</code> can be sent. Each element is sent, and a partial vector sends the elements up to its length. A vector without references is sent as its bytes. A vector of <code>NoCopy</code> elements, such as <code>[2]Map[str, int]</code>, moves into the call like a <code>Map</code>.</li>
 <li>A struct that declares a <code>@send</code> method. The thread gets what <code>@send</code> returned. A <code>NoCopy</code> struct is moved into the call with <code>move</code> (<code>spawn serve(move server)</code>), and the original is destroyed when it has been sent.</li>
 <li><code>?T</code> and <code>!T</code> if <code>T</code> can be sent.</li>
 <li>A box <code>^T</code> if <code>T</code> can be sent. The thread gets a new object, a copy in its own heap: the two threads do not share the object, and a change on one thread is not seen on the other. Within one <code>spawn</code>, all its arguments together, or within one result, a box that is reached twice gets the same copy, so references that shared one object still share one object there (see below).</li>
@@ -6988,10 +6989,6 @@ print(spawn sum(Point{x: 1, y: 2}).await())    --&gt; 3
 <p>The method can send its fields with their own <code>@send</code> (<code>self.name.@send(dst)</code>), or with <code>dst.send(&amp;self.field)</code>, which sends any value that <code>spawn</code> can send. A box field is sent this way: <code>self.next.@send(dst)</code> would call the <code>@send</code> of the object's type instead. Boxes that <code>dst.send</code> sends within one <code>spawn</code> keep their sharing too. A copy that the method drops again is freed in the heap of <code>dst</code>, so <code>_ = dst.send(&amp;self.a)</code> is safe, only wasted work. Keep the copy only in the value that the method returns, because the thread that runs the method does not own it. When an argument's <code>@send</code> of the program kept a copy elsewhere (in a global, or in the payload of the original box), <code>spawn</code> panics with 'A <code>@send</code> kept a copy that it made for the new thread outside of the value that it returns.'. When the returned value holds a value of the sending thread (<code>W{s: self.s + '!'}</code>, the original box itself, or a copy that the method changed with <code>c += x</code>), it panics with 'A <code>@send</code> put a value of this thread into the value that it returns. Send each part with <code>dst.send</code>.'. The new thread does not start then. The <code>@send</code> of a result runs on the thread that awaits it, so what it makes there belongs to that thread. It must not keep a value of the finished thread, in the returned value (<code>R{s: self.s}</code>) or in a global, and must not change one (<code>self.b.s = ...</code>): <code>await</code> panics with 'A <code>@send</code> of a result kept or changed a value of the spawned thread. Send each part with <code>dst.send</code>, and change only the copy.'. The awaiting thread panics then, also in <code>outcome</code>, and the finished thread is kept until the program ends, because the awaiting thread may hold its values. The check walks the result before and after the copy, only for a result type that reaches a <code>@send</code> of the program, a trait object or a closure. The check runs only for a <code>spawn</code> whose arguments reach a <code>@send</code> of the program, so other spawns cost nothing. Calling <code>dst.send</code> with a thread kept from an earlier <code>@send</code> is the panic '<code>Thread.send</code> is called outside of a <code>@send</code> that <code>spawn</code> runs.'. It cannot <code>suspend</code> or <code>await</code> in a <a href="#fibers" title="">fiber</a>, which is a panic. When a fiber receives the value as the result of a thread, another fiber could then take the same result. When <code>spawn</code> sends an argument, the new thread has not started, and a fiber that stopped there would keep it.</p>
 <p>A resource that the method makes is counted to the thread that runs the method, which is the sending thread. A panic of that thread releases the resource, even though the other thread holds it. So a file or a socket of <code>net</code> that the method opens goes on with its own <code>@send</code> (<code>f.@send(dst)</code>), which counts it to <code>dst</code>. An <code>os.trap</code> has no such method. When a value makes a trap as it is sent, send it from a thread that does not panic afterwards.</p>
 <p>When a panic or a stop comes before the new thread starts, such as a panic of the <code>@send</code> of a later argument or the end of the program while a thread is in a <code>@send</code>, the values that were already sent are released with the new thread: a file or a socket that they hold is closed.</p>
-<p>These types are not <code>Sendable</code> yet: <em>Planned Feature</em></p>
-<ul>
-<li><code>[N]T</code> and <code>[..N]T</code> with references, if <code>T</code> is <code>Sendable</code>. Use a slice or an <code>Array</code>.</li>
-</ul>
 <p>A borrow cannot be sent: <code>&amp;T</code>, <code>&amp;&amp;T</code>, <code>[&amp;]T</code> and <code>[&amp;const]T</code> point into the memory of the sending thread. The arguments of <code>spawn</code> that borrow are the compile error 'Cannot borrow a value across threads. ...'.</p>
 <h3 id="worker-threads"><a class="anchor" href="#worker-threads" aria-hidden="true" tabindex="-1">#</a>Worker threads</h3>
 <p>Spawned threads run on a pool of operating system threads, the workers, that belongs to the VM. A worker is started when a thread is spawned and no worker is idle, up to one less than the number of CPU cores, and at least 2. A spawned thread that no worker picks up stays queued. When a thread waits in <code>await</code> for a thread that is still queued, it runs that one itself and leaves the others to the workers.</p>
@@ -8163,6 +8160,8 @@ fn (&amp;Box[]) dup() -&gt; T:
 <li><a href="#cbor" title="">CBOR.</a></li>
 <li><a href="#coap" title="">CoAP.</a></li>
 <li><a href="#redis" title="">Redis.</a></li>
+<li><a href="#postgresql" title="">PostgreSQL.</a></li>
+<li><a href="#tls-sessions" title="">TLS sessions.</a></li>
 <li><a href="#number-arrays" title="">Number arrays.</a></li>
 <li><a href="#compression" title="">Compression.</a></li>
 <li><a href="#regular-expressions" title="">Regular expressions.</a></li>
@@ -9133,7 +9132,12 @@ print(h.finish())
 <pre><code class="language-cy">fn verified(secret str, body str, signature str) -&gt; bool:
     return hash.hmac(.sha256, secret, body).matches(signature.strip_prefix('sha256=') ?else '')
 </code></pre>
-<p><code>hmac</code> with <code>.blake3</code> panics: BLAKE3 has a keyed mode of its own. The module does not hash passwords, which need a slow function such as Argon2.</p>
+<p><code>hmac</code> with <code>.blake3</code> panics: BLAKE3 has a keyed mode of its own.</p>
+<p><code>hash.pbkdf2(alg, password, salt, rounds, length)</code> derives a key of <code>length</code> bytes by PBKDF2 (RFC 8018) with HMAC over <code>alg</code>. It is the key of a SCRAM login, such as the one of PostgreSQL, and it can store a password when nothing slower is at hand: OWASP suggests 600000 rounds of <code>.sha256</code>. The password and the salt are <code>str</code> or bytes. Check a login against a stored key with <code>matches</code> or <code>hash.equal</code>:</p>
+<pre><code class="language-cy">key := hash.pbkdf2(.sha256, password, salt, 600000, 32)
+ok := key.matches(stored_hex)          -- or hash.equal(key.bytes, stored_bytes)
+</code></pre>
+<p><code>pbkdf2</code> panics with <code>.blake3</code>, and with a count of rounds or a length outside 1 to 4294967295. The module has no Argon2 or scrypt.</p>
 <h3 id="urls"><a class="anchor" href="#urls" aria-hidden="true" tabindex="-1">#</a>URLs</h3>
 <p>The <code>url</code> module reads a URL of RFC 3986 into a <code>url.Url</code> and writes one back, as Python's <code>urllib.parse</code>, Go's <code>net/url</code> and JavaScript's <code>URL</code>. The parts keep the percent-encoding of the text, and a part that is not there is <code>none</code>. So <code>text()</code> (and <code>print</code>) gives the same text back:</p>
 <pre><code class="language-cy">use url
@@ -9775,6 +9779,97 @@ fn main() -&gt; !void:
 <li>An idle connection older than <code>idle_timeout</code> (5 minutes) is closed instead of lent. <code>pool.stats()</code> tells how many are open and idle, for a health check. <code>pool.close()</code> closes them.</li>
 <li><code>http_server.serve</code> runs its handlers as fibers on one thread, so they share one pool. A pool that goes to another thread, as with <code>serve_parallel</code> or <code>spawn</code>, is a new and empty pool there: each request thread of <code>serve_parallel</code> connects for itself. A <code>Client</code> cannot be sent at all.</li>
 </ul>
+<h3 id="postgresql"><a class="anchor" href="#postgresql" aria-hidden="true" tabindex="-1">#</a>PostgreSQL</h3>
+<p>The <code>postgres</code> module is a PostgreSQL client that speaks the wire protocol itself, without libpq (Go's <code>pgx</code>, Python's <code>asyncpg</code>, Zig's <code>pg.zig</code>). <code>connect</code> takes a URL as libpq does, or a <code>pg.Config</code>:</p>
+<pre><code class="language-cy">use pg 'postgres'
+
+db := pg.connect('postgres://app:secret@localhost/shop')!
+_ = db.exec('INSERT INTO users(name, age) VALUES ($1, $2)', {.str('ann'), .int(31)})!
+
+type User:
+    id   int
+    name str
+    age  ?int
+
+for db.query(User, 'SELECT id, name, age FROM users WHERE age &gt; $1', {.int(20)})! |u|:
+    print('%{u.id} %{u.name}')
+n := db.query_one(int, 'SELECT count(*) FROM users')!
+</code></pre>
+<p>The arguments are <code>pg.Param</code> values (<code>.null</code>, <code>.bool</code>, <code>.int</code>, <code>.float</code>, <code>.str</code>, <code>.bytes</code>) for <code>$1</code>, <code>$2</code>, ... They go to the server apart from the statement (the extended protocol), so a value never changes the SQL. A <code>.str</code> goes as text that the server converts to the type of its column, so a date, a <code>numeric</code> or a <code>uuid</code> can be given as text.</p>
+<p><code>query(T, sql, args)</code> reads every row into a <code>T</code>:</p>
+<ul>
+<li>a struct: each field takes the column of its name. A missing column is <code>error.Type</code>, and so are two columns of the name of a field (name them apart with <code>AS</code> in a join). Other columns are left out.</li>
+<li>a type of one column: <code>int</code>, <code>float</code>, <code>bool</code>, <code>str</code> or <code>[]byte</code> (<code>bytea</code>), or an option of one.</li>
+<li><code>pg.Row</code>, with the names of the columns and the text of each value, <code>row.get('name')</code>.</li>
+</ul>
+<p>SQL NULL goes into an option as <code>none</code>, and into another type it is <code>error.Type</code>. A column of another type, such as a <code>timestamptz</code> or a <code>numeric</code>, can be read as <code>str</code>. <code>query_one</code> gives the first row, and <code>error.NoRows</code> when there is none. <code>exec(sql)</code> without arguments may hold several statements, and gives the number of rows that the last one changed.</p>
+<p>A statement that the server refuses is <code>error.Server</code>. <code>db.last_error()</code> then gives a <code>pg.ServerError</code> with the SQLSTATE <code>code</code> (<code>23505</code> for a duplicate key), the <code>message</code>, and the <code>detail</code>, <code>hint</code> and <code>position</code> when the server sent them. The connection stays usable. <code>error.Type</code> fills <code>last_error()</code> too, with an empty <code>code</code>. A connection that broke is <code>error.Protocol</code> or an <code>os.Error</code>, and every later call on it is <code>error.Closed</code>.</p>
+<p>A login that fails is <code>error.Auth</code> (or <code>error.Server</code> for a database that does not exist). Since there is no connection to ask, <code>connect(url, &amp;&amp;why)</code> fills a <code>pg.ServerError</code>:</p>
+<pre><code class="language-cy">var why pg.ServerError = {}
+db := pg.connect(url, &amp;&amp;why) !else |err|:
+    print('%{err}: %{why.message}')
+    return err
+</code></pre>
+<p>It logs in with SCRAM-SHA-256, MD5 or a clear password, as the server asks. A SCRAM server must prove that it knows the password too: one that ends the login without its signature is <code>error.Auth</code>, and so is one that asks for more than <code>pg.MaxScramRounds</code> (1000000) rounds. <code>connect_timeout</code> bounds the whole login, not each read. A 0 byte in the user, the database, the password or a statement is <code>error.InvalidArgument</code>, since the protocol ends those strings at a 0 byte. A host that starts with <code>/</code> is the directory of a Unix socket (<code>postgres:///shop?host=/tmp</code>). There is no TLS yet: <code>sslmode=require</code> and stronger are <code>error.InvalidUrl</code>. Connect over a Unix socket or a network that you trust. One connection runs one statement at a time; a fiber that waits for the server lets the other fibers of its thread run.</p>
+<h4 id="transactions"><a class="anchor" href="#transactions" aria-hidden="true" tabindex="-1">#</a>Transactions</h4>
+<p><code>db.transaction(f)</code> runs <code>f</code> between <code>BEGIN</code> and <code>COMMIT</code>, and rolls back when <code>f</code> returns an error. <code>f</code> gets the connection and may return a value. It takes a lambda or a closure:</p>
+<pre><code class="language-cy">order := db.transaction(fn(tx &amp;&amp;pg.Conn) -&gt; !int:
+    id := tx.query_one(int, 'INSERT INTO orders(total) VALUES ($1) RETURNING id', {.int(30)})!
+    _ = tx.exec('UPDATE stock SET n = n - 1 WHERE item = $1', {.int(7)})!
+    return id)!
+</code></pre>
+<p>A <code>transaction</code> inside <code>f</code> is a savepoint: an error rolls back only its part, and the outer one goes on. So is a <code>transaction</code> in a transaction that <code>exec('BEGIN')</code> opened. A statement that the server refused aborts the whole transaction even when <code>f</code> handled the error, so the transaction is rolled back and the result is <code>error.Server</code> with SQLSTATE <code>25P02</code>. An <code>f</code> that ends the transaction itself with <code>exec('COMMIT')</code> or <code>exec('ROLLBACK')</code> gets <code>error.Server</code> with SQLSTATE <code>25000</code>, though what its <code>COMMIT</code> committed stays.</p>
+<p>A fiber that is cancelled in a statement or in the <code>f</code> of a <code>transaction</code> runs no <code>!else</code>, so the connection is left in the middle of an answer or of a transaction. The next call on it is <code>error.Closed</code>; connect again.</p>
+<h4 id="pools"><a class="anchor" href="#pools" aria-hidden="true" tabindex="-1">#</a>Pools</h4>
+<p><code>pg.pool(url, opts)</code> gives connections to the fibers of a thread, such as the handlers of <code>http_server.serve</code>, as the <a href="#redis" title=""><code>redis</code></a> pool does. <code>pool.get()</code> lends a <code>Conn</code>, which goes back to the pool when it goes out of scope:</p>
+<pre><code class="language-cy">db := pg.pool('postgres://app@localhost/shop', {size: 20})!
+handler := fn(req &amp;http_server.Request) -&gt; !http_server.Response:
+    c := db.get()!
+    users := c.query(User, 'SELECT id, name, age FROM users', {})!
+    return http_server.json(users)
+http_server.serve(move listener, handler, {})!
+</code></pre>
+<p>A copy of a <code>Pool</code> is the same pool, so a handler or a fiber can hold one. <code>pool</code> connects once at the start, so that a wrong address or password shows there. It keeps up to <code>size</code> (10) connections, lent and idle together. When all are lent, <code>get</code> waits up to <code>wait</code> (5 s) and then is <code>error.Exhausted</code>; the fibers that wait get a connection in the order they came, as soon as one comes back. Outside a fiber nothing could give one back, so <code>get</code> fails at once. A fiber that holds all connections and asks for one more waits for itself.</p>
+<p>A connection comes back only when it is clean. One left in a transaction, broken, or left by a fiber that was cancelled in a statement or a <code>transaction</code> is closed instead, without a rollback: closing it ends its transaction on the server. An idle connection older than <code>idle_timeout</code> (5 min), or one older than <code>max_lifetime</code>, is closed instead of lent. A lent <code>Conn</code> that the program closes with <code>close()</code> is dropped from the pool. The pool does not reset a connection: what a statement set on it, such as <code>SET</code>, <code>LISTEN</code>, a temporary table or an advisory lock, stays for the next borrower, so undo it before the <code>Conn</code> goes out of scope. An idle connection that the server dropped, as when it restarted, is lent as it is: its first statement fails, and the next <code>get</code> opens a new one. <code>pool.stats()</code> tells the open and the idle connections, <code>pool.last_error()</code> why the last connection that the pool opened failed, and <code>pool.close()</code> closes them. A pool that is sent to another thread, as in a handler of <code>serve_parallel</code>, is a new and empty pool there with the same options, since a connection cannot be shared between threads.</p>
+<h4 id="timeouts-and-cancel"><a class="anchor" href="#timeouts-and-cancel" aria-hidden="true" tabindex="-1">#</a>Timeouts and cancel</h4>
+<p><code>Config.statement_timeout</code> makes the server cancel a statement that runs longer, with <code>error.Server</code> and SQLSTATE <code>57014</code>. It counts whole milliseconds, and a time under one millisecond is one; a time of 0 turns the limit off, and one below 0 or over 24 days is <code>error.InvalidArgument</code>. <code>Config.read_timeout</code> bounds each wait for the server; past it the call is <code>error.TimedOut</code> and the connection is given up. <code>db.cancel_key()</code> gives a plain value with which <code>pg.cancel(key)</code> asks the server, over a new connection, to cancel what the connection runs. Another fiber or thread can call it while the connection waits. <code>pg.cancel(key, timeout)</code> waits at most <code>timeout</code> for the new connection. The cancel goes in clear text, as servers take it.</p>
+<h4 id="tls"><a class="anchor" href="#tls" aria-hidden="true" tabindex="-1">#</a>TLS</h4>
+<p>Over the network a connection asks the server for TLS first, as libpq does with <code>sslmode=prefer</code>: it uses TLS when the server has it, without checking the certificate, and clear text when the server has none. <code>Config.ssl</code> (or <code>sslmode</code> in the URL) chooses:</p>
+<ul>
+<li><code>.disable</code> (<code>disable</code>): never.</li>
+<li><code>.prefer</code> (<code>prefer</code>, and <code>allow</code>): the default. A handshake that fails, as with a server that Zig's TLS does not take, connects again in clear text, as libpq does.</li>
+<li><code>.require</code> (<code>require</code>): TLS or <code>error.Unsupported</code>, without checking the certificate. It hides the traffic from onlookers, not from a server in the middle.</li>
+<li><code>.verify_ca</code> (<code>verify-ca</code>): the certificate must come from a trusted root, for any host name.</li>
+<li><code>.verify_full</code> (<code>verify-full</code>): also for the host name of <code>Config.host</code>. Use it over a network that you do not control.</li>
+</ul>
+<pre><code class="language-cy">db := pg.connect('postgres://app:secret@db.example.com/shop?sslmode=verify-full&amp;sslrootcert=/etc/ssl/db-ca.pem')!
+</code></pre>
+<p><code>Config.ssl_root_cert</code> (<code>sslrootcert</code>) is the PEM file of the roots to trust, such as the CA that a database service publishes; without it the roots of the system are trusted. As with libpq, <code>require</code> with <code>ssl_root_cert</code> checks the chain too, and <code>sslrootcert=system</code> makes the mode <code>verify-full</code> (a mode that does not check is then <code>error.InvalidUrl</code>). Text without a certificate is never taken as the system's roots. On Windows roots of its own are not supported yet (<code>error.Unsupported</code>), since a chain they do not sign would fall to the system's trust. A certificate that fails is <code>error.Certificate</code> and <code>why.message</code> names the cause, such as <code>CertificateHostMismatch</code>. A Unix socket never uses TLS. TLS 1.3 takes any server; TLS 1.2 takes one with an RSA certificate. <code>db.close()</code> sends the end of the session over TLS. There are no client certificates and no channel binding (<code>SCRAM-SHA-256-PLUS</code>). The <a href="#tls-sessions" title=""><code>tls</code></a> module does the TLS.</p>
+<p><code>exec</code> gives a count, so a statement that only changes data is written <code>_ = db.exec(...)!</code>. A <code>Config</code> with an empty <code>user</code> takes <code>PGUSER</code>, or else <code>USER</code>, as libpq does. <code>db.close()</code> tells the server that the client leaves; a connection that only goes out of scope closes its socket, which the server logs as a lost client. <code>COPY</code> is not supported: <code>COPY ... FROM STDIN</code> is <code>error.Server</code> and the connection goes on. A statement takes at most 65535 arguments, and more panics. <code>db.parameter(name)</code> follows the parameters that the server reports as they change, such as <code>application_name</code> after a <code>SET</code>.</p>
+<h3 id="tls-sessions"><a class="anchor" href="#tls-sessions" aria-hidden="true" tabindex="-1">#</a>TLS sessions</h3>
+<p>The <code>tls</code> module is a TLS 1.3 and 1.2 client that works on bytes, with the TLS of Zig's standard library. It owns no socket: the program sends what the session gives and gives it what comes. So a fiber waits for its own socket as it does without TLS, and a protocol that starts in clear text can turn private midway, as PostgreSQL does after <code>SSLRequest</code>. <a href="#tls" title=""><code>postgres</code></a> uses it; <a href="#http-requests" title=""><code>http</code></a> has its own HTTPS.</p>
+<pre><code class="language-cy">use net
+use tls
+
+fn main() -&gt; !void:
+    sock := net.connect('example.com', 443)!
+    s := tls.client('example.com', {})!
+    var got []byte = {}
+    buf := []byte(16384, 0)
+    while:
+        step := s.handshake(got)!
+        sock.write(step.out)!
+        if step.done:
+            break
+        got = buf[0..sock.read(buf)!]
+    sock.write(s.encrypt('GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n'.to_bytes())!)!
+    -- The first records may hold no data, such as the tickets of TLS 1.3.
+    var plain tls.Plain = s.decrypt({})!
+    while plain.data.len() == 0 and !plain.closed:
+        plain = s.decrypt(buf[0..sock.read(buf)!])!
+    print(str(plain.data).split('\r\n')[0])          --&gt; HTTP/1.1 200 OK
+</code></pre>
+<p><code>tls.client(host, opts)</code> checks the chain of certificates up to a trusted root and the host name (<code>verify: .full</code>). <code>.ca</code> checks the chain only, and <code>.none</code> nothing. <code>opts.roots</code> is PEM text of the roots to trust instead of the system's, which load once at the first session that needs them. <code>decrypt</code> keeps the bytes of a record that is not whole yet for the next call, and <code>decrypt({})</code> gives records that came with the end of the handshake. <code>s.close()</code> gives the close_notify alert to send last. A certificate that fails or is malformed, or an issuer that is not a CA, is <code>error.Certificate</code>, an alert of the server <code>error.Alert</code> (<code>s.last_error()</code> is then such as <code>TlsAlert(handshake_failure)</code>), and bytes that are not TLS <code>error.Protocol</code>; <code>s.last_error()</code> names the cause. After an error the session takes nothing more. The name of <code>client</code> goes in SNI with every <code>verify</code>, except an IP address. There are no client certificates, no session resumption and no ALPN. WebAssembly has no TLS: <code>client</code> is <code>error.Unsupported</code>.</p>
 <h3 id="number-arrays"><a class="anchor" href="#number-arrays" aria-hidden="true" tabindex="-1">#</a>Number arrays</h3>
 <p>The <code>numeric</code> module has arrays of numbers in one or two dimensions, for statistics and other work on many numbers (Python's <code>numpy</code>, Rust's <code>ndarray</code>). Where <code>math</code> works on one number, <code>numeric</code> works on many at once. An operation on a whole array runs in native code, many times faster than a loop over a <code>[]float</code>:</p>
 <pre><code class="language-cy">use numeric

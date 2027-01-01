@@ -3966,8 +3966,12 @@ pub const BranchCond = struct {
     decl: ?*ir.Stmt = null,
     mask: u64 = 0,
     value: u64 = 0,
+    /// A branch expression around the borrow had no field (`beginBranchTag`), so the fields of the inner ones can be
+    /// left from an earlier run. The path is read as if there were no condition.
+    untagged: bool = false,
 
     fn add(self: *BranchCond, other: BranchCond) void {
+        if (other.untagged) self.untagged = true;
         if (other.mask == 0) return;
         if (self.mask != 0 and self.tag != other.tag) return;
         self.tag = other.tag;
@@ -3983,6 +3987,9 @@ pub const BranchTagLocal = struct {
     id: sema.LocalId,
     decl: *ir.Stmt,
     used: u8,
+    /// The hidden locals that a guarded mark reads its address and size into (`guardRange`), declared with the tag.
+    addr: sema.LocalId,
+    size: sema.LocalId,
 };
 
 /// The field of a branch expression in a `_branch` local.
@@ -4000,6 +4007,12 @@ fn tagLocalLive(c: *cy.Chunk, id: sema.LocalId, decl: ?*ir.Stmt) bool {
 
 /// The `_branch` local of the function being analyzed that is in scope and has a free field.
 fn liveBranchTag(c: *cy.Chunk) ?*BranchTagLocal {
+    const t = latestBranchTag(c) orelse return null;
+    return if (t.used < 16) t else null;
+}
+
+/// The last `_branch` local of the function being analyzed that is in scope.
+fn latestBranchTag(c: *cy.Chunk) ?*BranchTagLocal {
     const depth = c.semaProcs.items.len;
     var i = c.alias_branch_tags.items.len;
     while (i > 0) {
@@ -4010,7 +4023,7 @@ fn liveBranchTag(c: *cy.Chunk) ?*BranchTagLocal {
             _ = c.alias_branch_tags.orderedRemove(i);
             continue;
         }
-        return if (t.used < 16) t else null;
+        return t;
     }
     return null;
 }
@@ -4020,13 +4033,31 @@ fn liveBranchTag(c: *cy.Chunk) ?*BranchTagLocal {
 /// keeps a branch value are made after the statement, once its hidden locals are gone (`holdSliceBuffers`).
 pub fn prepareBranchTag(c: *cy.Chunk, node: *ast.Node) !void {
     if (c.semaProcs.items.len == 0 or c.semaBlocks.items.len == 0) return;
-    if (liveBranchTag(c) != null) return;
+    const latest = latestBranchTag(c);
+    const live = if (latest) |t| (if (t.used < 16) t else null) else null;
+    // A local with fewer free fields than the statement could take is not used for it: an inner expression without a
+    // field would keep only the fields of the outer ones.
+    if (live) |t| if (t.used == 0) return;
     const text = cy.sema_stmt.ownText(c, node) orelse return;
-    if (cy.sema_stmt.countNames(text, "else") == 0 and cy.sema_stmt.countNames(text, "switch") == 0) return;
-    const zero = try sema_lit.semaConst(c, 0, c.sema.i64_t, node);
-    const local = try sema_local.declareHiddenLocal(c, "_branch", c.sema.i64_t, zero, node);
+    const need = cy.sema_stmt.countNames(text, "else") + cy.sema_stmt.countNames(text, "switch");
+    if (need == 0) return;
+    if (live) |t| if (16 - t.used >= @min(need, 16)) return;
+    // The locals of the address and the size of a tag still in scope are used again.
+    var scratch: ?[2]sema.LocalId = null;
+    if (latest) |t| {
+        t.used = 16;
+        scratch = .{ t.addr, t.size };
+    }
+    const i64_t = c.sema.i64_t;
+    const local = try sema_local.declareHiddenLocal(c, "_branch", i64_t, try sema_lit.semaConst(c, 0, i64_t, node), node);
+    if (scratch == null) {
+        const addr = try sema_local.declareHiddenLocal(c, "_baddr", i64_t, try sema_lit.semaConst(c, 0, i64_t, node), node);
+        const size = try sema_local.declareHiddenLocal(c, "_bsize", i64_t, try sema_lit.semaConst(c, 0, i64_t, node), node);
+        scratch = .{ addr.id, size.id };
+    }
     const decl = c.varStack.items[local.id].inner.local.declIrStart;
-    try c.alias_branch_tags.append(c.alloc, .{ .proc = c.semaProcs.items.len, .id = local.id, .decl = decl, .used = 0 });
+    try c.alias_branch_tags.append(c.alloc, .{ .proc = c.semaProcs.items.len, .id = local.id, .decl = decl, .used = 0,
+        .addr = scratch.?[0], .size = scratch.?[1] });
 }
 
 /// Takes a field of the `_branch` local (`prepareBranchTag`) for a branch expression with `n` branches. Null when the
@@ -4042,8 +4073,16 @@ pub fn beginBranchTag(c: *cy.Chunk, n: usize, target_t: ?*cy.Type) ?BranchTag {
 /// Ends the branch `leaf` (from 1) of a branch expression with the field `tag_`: sets the field after the branch's value
 /// and adds it to the condition of what the branch borrowed from `created_start` of `Chunk.alias_created` and
 /// `vals_start` of `Chunk.alias_branch_vals` on.
-pub fn endBranchTag(c: *cy.Chunk, tag_: ?BranchTag, leaf: usize, res_t: *cy.Type, created_start: usize, vals_start: usize, node: *ast.Node) !void {
-    const tag = tag_ orelse return;
+pub fn endBranchTag(c: *cy.Chunk, tag_ptr: *?BranchTag, leaf: usize, res_t: *cy.Type, created_start: usize, vals_start: usize, node: *ast.Node) !void {
+    const tag = tag_ptr.* orelse return markUntagged(c, res_t, created_start, vals_start);
+    if (!res_t.info.borrow_only) {
+        // The value is no borrow: the field goes back when no expression took a later one.
+        tag_ptr.* = null;
+        for (c.alias_branch_tags.items) |*t| {
+            if (t.id == tag.id and t.decl == tag.decl and t.used > 0 and @as(usize, t.used - 1) * 4 == tag.shift) t.used -= 1;
+        }
+        return;
+    }
     if (!res_t.info.borrow_only or !c.block().endReachable) return;
     if (!tagLocalLive(c, tag.id, tag.decl)) return;
     const mask = @as(u64, 0xF) << tag.shift;
@@ -4059,7 +4098,7 @@ pub fn endBranchTag(c: *cy.Chunk, tag_: ?BranchTag, leaf: usize, res_t: *cy.Type
     const leaf_v = try sema_lit.semaConst(c, value, i64_t, node);
     const set = try c.ir.newExpr(.or_op, i64_t, node, .{ .left = cleared, .right = leaf_v.ir });
     _ = try c.ir.pushStmt(.set_local, node, .{ .id = ir_id, .right = set });
-    if (over) return;
+    if (over) return markUntagged(c, res_t, created_start, vals_start);
     const cond: BranchCond = .{ .tag = tag.id, .decl = tag.decl, .mask = mask, .value = value };
     const depth = c.semaProcs.items.len;
     for (c.alias_created.items[@min(created_start, c.alias_created.items.len)..]) |*e| {
@@ -4068,14 +4107,40 @@ pub fn endBranchTag(c: *cy.Chunk, tag_: ?BranchTag, leaf: usize, res_t: *cy.Type
     for (c.alias_branch_vals.items[@min(vals_start, c.alias_branch_vals.items.len)..]) |*bv| bv.cond.add(cond);
 }
 
+/// Marks what a branch of a borrow expression without a field borrowed (`BranchCond.untagged`).
+fn markUntagged(c: *cy.Chunk, res_t: *cy.Type, created_start: usize, vals_start: usize) void {
+    if (!res_t.info.borrow_only) return;
+    const depth = c.semaProcs.items.len;
+    for (c.alias_created.items[@min(created_start, c.alias_created.items.len)..]) |*e| {
+        if (e.proc == depth) e.cond.untagged = true;
+    }
+    for (c.alias_branch_vals.items[@min(vals_start, c.alias_branch_vals.items.len)..]) |*bv| bv.cond.untagged = true;
+}
+
 /// The memory `range` when the branches `cond` ran, else an empty range: the address and the size are read into hidden
 /// locals inside an `if` on the `_branch` local, so the path of a branch that did not run is not read.
-fn guardRange(c: *cy.Chunk, range: [2]*ir.Expr, cond: BranchCond, node: *ast.Node) ![2]*ir.Expr {
+/// A mark made at once reads the locals declared with the tag. One whose range is read later (a `_hold` group, `fresh`)
+/// gets its own.
+fn guardRange(c: *cy.Chunk, range: [2]*ir.Expr, cond: BranchCond, fresh: bool, node: *ast.Node) ![2]*ir.Expr {
     const i64_t = c.sema.i64_t;
-    const zero_a = try sema_lit.semaConst(c, 0, i64_t, node);
-    const addr = try sema_local.declareHiddenLocal(c, "_baddr", i64_t, zero_a, node);
-    const zero_s = try sema_lit.semaConst(c, 0, i64_t, node);
-    const size = try sema_local.declareHiddenLocal(c, "_bsize", i64_t, zero_s, node);
+    var addr_id: u8 = undefined;
+    var size_id: u8 = undefined;
+    const scratch: ?BranchTagLocal = if (fresh) null else for (c.alias_branch_tags.items) |t| {
+        if (t.id == cond.tag and t.decl == cond.decl) break t;
+    } else null;
+    if (scratch) |t| {
+        addr_id = @intCast(c.varStack.items[t.addr].inner.local.id);
+        size_id = @intCast(c.varStack.items[t.size].inner.local.id);
+        const zero_a = try sema_lit.semaConst(c, 0, i64_t, node);
+        _ = try c.ir.pushStmt(.set_local, node, .{ .id = addr_id, .right = zero_a.ir });
+        const zero_s = try sema_lit.semaConst(c, 0, i64_t, node);
+        _ = try c.ir.pushStmt(.set_local, node, .{ .id = size_id, .right = zero_s.ir });
+    } else {
+        const zero_a = try sema_lit.semaConst(c, 0, i64_t, node);
+        addr_id = @intCast((try sema_local.declareHiddenLocal(c, "_baddr", i64_t, zero_a, node)).ir_id);
+        const zero_s = try sema_lit.semaConst(c, 0, i64_t, node);
+        size_id = @intCast((try sema_local.declareHiddenLocal(c, "_bsize", i64_t, zero_s, node)).ir_id);
+    }
     const tag_id = c.varStack.items[cond.tag].inner.local.id;
     const cur = try c.ir.newExpr(.local, i64_t, node, .{ .id = tag_id });
     const mask = try sema_lit.semaConst(c, cond.mask, i64_t, node);
@@ -4085,19 +4150,19 @@ fn guardRange(c: *cy.Chunk, range: [2]*ir.Expr, cond: BranchCond, node: *ast.Nod
         .leftT = i64_t, .rightT = i64_t, .op = .equal_equal, .left = field, .right = value.ir,
     });
     _ = try sema_local.pushBlock(c, node);
-    _ = try c.ir.pushStmt(.set_local, node, .{ .id = @intCast(addr.ir_id), .right = range[0] });
-    _ = try c.ir.pushStmt(.set_local, node, .{ .id = @intCast(size.ir_id), .right = range[1] });
+    _ = try c.ir.pushStmt(.set_local, node, .{ .id = addr_id, .right = range[0] });
+    _ = try c.ir.pushStmt(.set_local, node, .{ .id = size_id, .right = range[1] });
     const stmts = try sema_local.popBlock2(c, false);
     _ = try c.ir.pushStmt(.if_block, node, .{ .cond_expr = test_, .body_head = stmts.first });
     return .{
-        try c.ir.newExpr(.local, i64_t, node, .{ .id = @intCast(addr.ir_id) }),
-        try c.ir.newExpr(.local, i64_t, node, .{ .id = @intCast(size.ir_id) }),
+        try c.ir.newExpr(.local, i64_t, node, .{ .id = addr_id }),
+        try c.ir.newExpr(.local, i64_t, node, .{ .id = size_id }),
     };
 }
 
 /// Whether the mark of a place under `cond` can read the `_branch` local.
 fn condUsable(c: *cy.Chunk, cond: BranchCond) bool {
-    return cond.mask != 0 and tagLocalLive(c, cond.tag, cond.decl);
+    return cond.mask != 0 and !cond.untagged and tagLocalLive(c, cond.tag, cond.decl);
 }
 
 /// The list whose elements the span `expr` that a call returned is of: the `scope` argument `&list` of the call, when its
@@ -7001,7 +7066,7 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
                 continue;
             }
             var range = try sliceBufferArgs(c, slice, true, place.node);
-            if (guarded) range = try guardRange(c, range, place.cond, place.node);
+            if (guarded) range = try guardRange(c, range, place.cond, hold_slot != null, place.node);
             if (hold_slot != null) {
                 try group.append(c.alloc, .{ .range = range, .ex = place.ex, .node = place.node });
                 continue;

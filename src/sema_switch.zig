@@ -512,7 +512,7 @@ fn semaSwitchElseCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt) !*ir
             .right = expr.ir,
         });
         info.branch_no += 1;
-        try sema_alias.endBranchTag(c, info.branch_tag, info.branch_no, expr.type, case_created, case_vals, body);
+        try sema_alias.endBranchTag(c, &info.branch_tag, info.branch_no, expr.type, case_created, case_vals, body);
     } else {
         try semaExprCaseBlock(c, info, case);
     }
@@ -649,7 +649,7 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
             .right = body_expr.ir,
         });
         info.branch_no += 1;
-        try sema_alias.endBranchTag(c, info.branch_tag, info.branch_no, body_expr.type, case_created, case_vals, body);
+        try sema_alias.endBranchTag(c, &info.branch_tag, info.branch_no, body_expr.type, case_created, case_vals, body);
     } else if (case.body_kind == .fallthrough) {
         // nop.
     } else if (case.body_kind == .block) {

@@ -1357,7 +1357,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             var kept: std.ArrayListUnmanaged(sema.LocalId) = .empty;
             defer kept.deinit(c.alloc);
             // The branches set their number in a field of a `_branch` local (`sema_alias.BranchCond`, N-220).
-            const tag = cy.sema_alias.beginBranchTag(c, 2, if (cstr.join_hint) null else cstr.target_t);
+            var tag = cy.sema_alias.beginBranchTag(c, 2, if (cstr.join_hint) null else cstr.target_t);
             const outer = try sema_local.pushBlock(c, node);
             c.semaBlocks.items[outer].move_branch = .if_cond;
             const outer_start = c.semaBlocks.items[outer].varStart;
@@ -1401,7 +1401,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                         .right = body.ir,
                     });
                     body_end_reachable = c.block().endReachable;
-                    try cy.sema_alias.endBranchTag(c, tag, 1, target_t, created_start, body_vals, if_expr.body);
+                    try cy.sema_alias.endBranchTag(c, &tag, 1, target_t, created_start, body_vals, if_expr.body);
                     try sema_stmt.semaBreakTo(c, outer, if_expr.body);
                 }
                 const if_stmts = try sema_local.popBlock2(c, false);
@@ -1442,7 +1442,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                     .id = @intCast(res_local.ir_id),
                     .right = else_body.ir,
                 });
-                try cy.sema_alias.endBranchTag(c, tag, 2, target_t, else_created, else_vals, if_expr.else_expr);
+                try cy.sema_alias.endBranchTag(c, &tag, 2, target_t, else_created, else_vals, if_expr.else_expr);
                 c.semaBlocks.items[outer].move_branch = .if_outer;
                 try sema_stmt.endIfBranch(c, &branches, &kept, null, c.block().endReachable, else_moves_start, outer_start,
                     c.varStack.items.len);
@@ -1950,8 +1950,8 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             const cond = try c.semaIsError(res, node);
             // The field of a `_branch` local is 1 for the payload, then 2 once the default ran (`sema_alias.BranchCond`).
             const res_t = opt_t orelse payload_t;
-            const tag = cy.sema_alias.beginBranchTag(c, 2, res_t);
-            try cy.sema_alias.endBranchTag(c, tag, 1, res_t, c.alias_created.items.len, c.alias_branch_vals.items.len, node);
+            var tag = cy.sema_alias.beginBranchTag(c, 2, res_t);
+            try cy.sema_alias.endBranchTag(c, &tag, 1, res_t, c.alias_created.items.len, c.alias_branch_vals.items.len, node);
 
             const outer = try sema_local.pushBlock(c, node);
             {
@@ -1971,7 +1971,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                         .id = @intCast(dst_local.ir_id),
                         .right = else_body.ir,
                     });
-                    try cy.sema_alias.endBranchTag(c, tag, 2, res_t, def_created, def_vals, unwrap.default);
+                    try cy.sema_alias.endBranchTag(c, &tag, 2, res_t, def_created, def_vals, unwrap.default);
                     try sema_stmt.semaBreakTo(c, outer, unwrap.default);
                 }
                 const stmts = try sema_local.popBlock2(c, false);
@@ -2026,8 +2026,8 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             // NOTE: Prevent else block from releasing a uninited local.
             c.varStack.items[res_local.id].type = .dead;
             // The field of a `_branch` local is 1 for the payload, then 2 once the default ran (`sema_alias.BranchCond`).
-            const tag = cy.sema_alias.beginBranchTag(c, 2, payload_t);
-            try cy.sema_alias.endBranchTag(c, tag, 1, payload_t, c.alias_created.items.len, c.alias_branch_vals.items.len, node);
+            var tag = cy.sema_alias.beginBranchTag(c, 2, payload_t);
+            try cy.sema_alias.endBranchTag(c, &tag, 1, payload_t, c.alias_created.items.len, c.alias_branch_vals.items.len, node);
 
             const outer = try sema_local.pushBlock(c, node);
             {
@@ -2046,7 +2046,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                     .id = @intCast(res_local.ir_id),
                     .right = else_body.ir,
                 });
-                try cy.sema_alias.endBranchTag(c, tag, 2, payload_t, def_created, def_vals, unwrap.default);
+                try cy.sema_alias.endBranchTag(c, &tag, 2, payload_t, def_created, def_vals, unwrap.default);
             }
             const block = try sema_local.popBlock(c);
             _ = try c.ir.pushStmt(.block, node, .{

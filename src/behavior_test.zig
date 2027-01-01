@@ -1238,6 +1238,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_scope_ex_result_payload_panic.cy");
     run.case("memory/borrow_branch_index_guard_panic.cy");
     run.case("memory/borrow_branch_switch_guard_panic.cy");
+    run.case("memory/borrow_branch_tag_fields.cy");
     run.case("memory/borrow_trait_default_scope_branch_panic.cy");
     run.case("memory/borrow_trait_call_computed_index_panic.cy");
     run.case("memory/try_payload_arg_release.cy");

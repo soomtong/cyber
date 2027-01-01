@@ -1269,6 +1269,9 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_scope_arg_reassign_same_stmt_error.cy");
     run.case("memory/borrow_scope_arg_reassign_field_error.cy");
     run.case("memory/borrow_scope_arg_reassign_unwrap_error.cy");
+    run.case("memory/borrow_scope_ex_keep_same_stmt.cy");
+    run.case("memory/borrow_scope_arg_reassign_target_value_error.cy");
+    run.case("memory/borrow_scope_arg_reassign_target_field_error.cy");
     run.case("memory/borrow_switch_scope_result_inner_list_error.cy");
     run.case("memory/borrow_switch_scope_result_case_list_error.cy");
     run.case("memory/borrow_branch_else_inner_list_scope_arg_error.cy");
@@ -1277,6 +1280,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_literal_vector_elem_branch_panic.cy");
     run.case("memory/borrow_literal_part_elem_panic.cy");
     run.case("memory/borrow_branch_else_recursive_scope_arg_error.cy");
+    run.case("memory/borrow_branch_else_inner_same_elem_error.cy");
     run.case("memory/borrow_literal_recv_elem_panic.cy");
     run.case("memory/borrow_literal_field_read_elem_panic.cy");
     run.case("memory/borrow_literal_arg_elem_panic.cy");

@@ -651,7 +651,7 @@ pub fn popProc2(self: *cy.Chunk, destruct_locals: bool) !cy.ir.StmtBlock {
 /// Drops the entries of `ir.Buffer.local_writes` and `borrow_roots` that `proc` added. The ids in them would name other
 /// locals in the function around a lambda.
 pub fn dropProcBorrows(c: *cy.Chunk, proc: *const sema.Proc) void {
-    c.ir.local_writes.items.len = @min(c.ir.local_writes.items.len, proc.local_writes_start);
+    c.ir.truncLocalWrites(proc.local_writes_start);
     c.ir.borrow_roots.items.len = @min(c.ir.borrow_roots.items.len, proc.borrow_roots_start);
     c.ir.lent = proc.saved_lent;
     c.ir.lent_write = proc.saved_lent_write;

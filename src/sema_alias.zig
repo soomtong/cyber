@@ -4773,7 +4773,14 @@ fn appendCallLists(c: *cy.Chunk, call: *ir.Expr, elem_t: *cy.Type, cond: BranchC
     var found = false;
     for (lent.items) |q| {
         if (!isManagedSlice(c, q.place.type) and !isMarkedSpan(c, q.place.type)) continue;
-        if (elemType(q.place) != elem_t or readsStmtLocal(c, q.place)) continue;
+        if (elemType(q.place) != elem_t) {
+            // A list whose elements hold lists of `elem_t` (`outs` of `&s.outs[0].its`) can give an inner one, which
+            // no mark of a lent list covers (N-361 review).
+            if (holdsListOf(c, elemType(q.place), elem_t, 0)) return false;
+            continue;
+        }
+        // A list read through a local of the statement cannot be marked again.
+        if (readsStmtLocal(c, q.place)) return false;
         try c.alias_branch_lists.append(c.alloc, .{ .expr = q.place, .cond = cond });
         found = true;
     }
@@ -5456,7 +5463,7 @@ pub fn resetStmt(c: *cy.Chunk, m: StmtMark) void {
     c.alias_branch_calls.items.len = @min(c.alias_branch_calls.items.len, m.branch_calls);
     c.alias_global_branch.items.len = @min(c.alias_global_branch.items.len, m.global_branch);
     c.alias_global_created.items.len = @min(c.alias_global_created.items.len, m.global_created);
-    c.ir.local_writes.items.len = @min(c.ir.local_writes.items.len, m.local_writes);
+    c.ir.truncLocalWrites(m.local_writes);
     c.alias_kept_temps.items.len = @min(c.alias_kept_temps.items.len, m.kept_temps);
 }
 
@@ -6877,15 +6884,58 @@ fn caseFactor(c: *cy.Chunk, slice: *ir.Expr, unsubst: bool, node: *ast.Node) !?*
 
 
 /// Whether the local that the path `expr` starts from is in `c.ir.local_writes[writes..]`: the statement assigned it.
-fn rootWritten(c: *cy.Chunk, expr: *ir.Expr, writes: usize) bool {
+/// Only an assignment counts, not an exclusive borrow (`firstm(&&xs)`), and a field that the path does not go through
+/// (`h.n` for `h.items`) does not count either. An assignment of the whole local `target` when it is a borrow is the
+/// borrow that the statement keeps (`cur = &cur.kids[0]`), marked where it is taken. A value that holds borrows
+/// (`v = V{p: &c, r: &first(v.p).ns[0]}`) counts.
+fn rootWritten(c: *cy.Chunk, expr: *ir.Expr, writes: usize, target: u8) bool {
     const root = placeLocalRoot(expr) orelse return false;
     if (root.code != .local) return false;
     const id = root.cast(.local).id;
     // A hidden local of the statement is set by it.
     const local = liveLocalOfIr(c, id) orelse return false;
     if (c.varStack.items[local].inner.local.hidden) return false;
-    for (c.ir.local_writes.items[@min(writes, c.ir.local_writes.items.len)..]) |w| {
-        if (w == id) return true;
+    const items = c.ir.local_writes.items;
+    const infos = c.ir.local_write_infos.items;
+    const borrow_target = switch (c.varStack.items[local].decl_t.kind()) {
+        .borrow, .ex_borrow, .pointer => true,
+        else => false,
+    };
+    var i = @min(writes, items.len);
+    while (i < items.len) : (i += 1) {
+        if (items[i] != id) continue;
+        const info: ir.LocalWrite = if (i < infos.len) infos[i] else .{ .kind = .whole };
+        switch (info.kind) {
+            .ex_borrow => continue,
+            .whole => if (id == target and borrow_target) continue,
+            .part => {},
+        }
+        const place = info.place orelse return true;
+        if (pathHas(expr, place)) return true;
+    }
+    return false;
+}
+
+/// Whether the path `expr` can go through the place `part` (`h.p` of `h.p.*[0]`, `hs[i].p` of `hs[0].p.*[0]`).
+fn pathHas(expr: *ir.Expr, part: *ir.Expr) bool {
+    var cur = expr;
+    var n: usize = 0;
+    while (n < 64) : (n += 1) {
+        if (mayBeSamePath(cur, part, 0)) return true;
+        cur = switch (cur.code) {
+            .field => cur.cast(.field).rec,
+            .deref => cur.cast(.deref).expr,
+            .address_of => cur.cast(.address_of).expr,
+            .unwrap_nz => cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur.cast(.unwrap_addr).choice,
+            .case => cur.cast(.case).child,
+            .call => blk: {
+                const call = cur.cast(.call);
+                if (call.numArgs == 0) return false;
+                break :blk call.args[0];
+            },
+            else => return false,
+        };
     }
     return false;
 }
@@ -7681,6 +7731,29 @@ fn loopMarksSlice(c: *cy.Chunk, slice: *ir.Expr, target: sema.LocalId) bool {
 }
 
 /// Whether the paths `a` and `b` (`slicePath`) read the same place.
+/// `samePath`, where two indexes that are not both constants can be equal.
+fn mayBeSamePath(a: *ir.Expr, b: *ir.Expr, depth: usize) bool {
+    if (depth > 64) return true;
+    if (a.code != b.code) return false;
+    return switch (a.code) {
+        .field => a.cast(.field).idx == b.cast(.field).idx and mayBeSamePath(a.cast(.field).rec, b.cast(.field).rec, depth + 1),
+        .deref => mayBeSamePath(a.cast(.deref).expr, b.cast(.deref).expr, depth + 1),
+        .address_of => mayBeSamePath(a.cast(.address_of).expr, b.cast(.address_of).expr, depth + 1),
+        .unwrap_nz => mayBeSamePath(a.cast(.unwrap_nz).option, b.cast(.unwrap_nz).option, depth + 1),
+        .unwrap_addr => a.cast(.unwrap_addr).tag == b.cast(.unwrap_addr).tag and
+            mayBeSamePath(a.cast(.unwrap_addr).choice, b.cast(.unwrap_addr).choice, depth + 1),
+        .call => {
+            const ca = a.cast(.call);
+            const cb = b.cast(.call);
+            if (ca.func != cb.func or ca.numArgs != cb.numArgs or ca.numArgs == 0) return false;
+            if (!mayBeSamePath(ca.args[0], cb.args[0], depth + 1)) return false;
+            if (ca.numArgs == 2 and isConst(ca.args[1]) and isConst(cb.args[1])) return samePath(ca.args[1], cb.args[1]);
+            return true;
+        },
+        else => samePath(a, b),
+    };
+}
+
 fn samePath(a: *ir.Expr, b: *ir.Expr) bool {
     if (a.code != b.code) return false;
     return switch (a.code) {
@@ -7789,7 +7862,7 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
                 }
                 // A local that the statement assigns after the branch expression (`v, o = &first(o ?else &a).ns[0], none`)
                 // holds another list when the path is read again.
-                if (!slicePath(c, list, writes) or rootWritten(c, list, writes)) {
+                if (!slicePath(c, list, writes) or rootWritten(c, list, writes, p.target_ir)) {
                     return c.reportErrorFmt("`{}` borrows into the elements of a list in a branch that cannot be found again after the statement (a computed index or a call), so the borrow cannot be checked while a local keeps it. Compute the index or the list in a statement before this one.", &.{v(c.nodeString(list.node))}, list.node);
                 }
                 try places.append(c.alloc, .{ .place = list, .ex = pl.ex, .node = pl.node, .slice = true, .elems = true, .cond = blist.cond });
@@ -7853,9 +7926,8 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
                 continue;
             }
             // The local that the path starts from holds another value after the statement (`v, p = &first(p).ns[0], &c`),
-            // so the mark would read another list. The local that keeps the borrow itself
-            // (`cur = &cur.kids[0]`) is marked where the borrow is taken, through what it held before.
-            if (rootWritten(c, slice, writes) and !rootIsLocal(slice, p.target_ir)) {
+            // so the mark would read another list (`rootWritten`).
+            if (rootWritten(c, slice, writes, p.target_ir)) {
                 return c.reportErrorFmt("`{}` keeps a borrow into the elements of a list that `{}` reaches, which the same statement changes, so the list cannot be checked after it. Change `{}` in another statement.", &.{v(placeText(c, place.node)), v(rootName(c, slice)), v(rootName(c, slice))}, place.node);
             }
             // The mark reads the path of a branch again whichever branch ran (N-220). A map entry with a `str` key is

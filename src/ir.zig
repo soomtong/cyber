@@ -480,6 +480,13 @@ pub fn isPlainType(type_: *cy.Type) bool {
 }
 
 /// The IR id of the local at the root of a place: `x`, `x.a.b`, `p.*`, `p.a` of a borrow `p`.
+/// What an entry of `Buffer.local_writes` does to its local.
+pub const LocalWrite = struct {
+    kind: enum { ex_borrow, whole, part },
+    /// The field that a `part` write assigns (`h.p` of `h.p = &c`). Null for a write of the whole local.
+    place: ?*Expr = null,
+};
+
 /// The local that the place `expr` is a part of, through fields, dereferences, unwraps, payloads and elements, as
 /// `sema_alias.placeLocalRoot` finds it.
 fn writeRoot(expr: *Expr) ?u8 {
@@ -915,6 +922,8 @@ pub const Buffer = struct {
     /// exclusively (`&&i`), in order. A path that is read again after the statement cannot trust such a local as an
     /// index (`sema_alias.slicePath`) or as its start (`sema_alias.rootWritten`).
     local_writes: std.ArrayListUnmanaged(u8) = .empty,
+    /// For each entry of `local_writes`, what it writes (`sema_alias.rootWritten`).
+    local_write_infos: std.ArrayListUnmanaged(LocalWrite) = .empty,
 
     /// The IR ids of the parameters of the current proc that the caller lends and that hold their value (a `str`, a
     /// struct: `Type.lentValue`), and the first node that writes one of them or a member of it. `sema_local.lendParams`
@@ -1055,7 +1064,7 @@ pub const Buffer = struct {
                         .replaces = (data.expr.code == .local or member_of_value) and type_.kind() != .borrow,
                         .shared = type_.kind() == .borrow,
                     });
-                    if (type_.kind() == .ex_borrow) try self.local_writes.append(self.alloc, id);
+                    if (type_.kind() == .ex_borrow) try self.addLocalWrite(id, .{ .kind = .ex_borrow });
                 }
             },
             .local => if (!isPlainType(type_)) try self.borrow_roots.append(self.alloc, .{ .id = data.id, .read = true }),
@@ -1071,13 +1080,25 @@ pub const Buffer = struct {
         return @ptrCast(new);
     }
 
+    fn addLocalWrite(self: *Buffer, id: u8, info: LocalWrite) !void {
+        try self.local_writes.append(self.alloc, id);
+        try self.local_write_infos.append(self.alloc, info);
+    }
+
+    /// Drops the entries of `local_writes` from `len` on.
+    pub fn truncLocalWrites(self: *Buffer, len: usize) void {
+        self.local_writes.items.len = @min(self.local_writes.items.len, len);
+        self.local_write_infos.items.len = @min(self.local_write_infos.items.len, len);
+    }
+
     pub fn newStmt(self: *Buffer, comptime code: StmtCode, node: *ast.Node, data: StmtImpl(code)) !*Stmt {
         if (code == .release) try self.reach(data.deinit_obj);
-        if (code == .set_local) try self.local_writes.append(self.alloc, data.id);
+        if (code == .set_local) try self.addLocalWrite(data.id, .{ .kind = .whole });
         // A part of a local (`h.p = &c`, `h.o.?.p = &c`, `hs[0].p = &c`, `p.* = v`): a path through it reads another value
         // afterwards.
-        if (code == .set_field) if (writeRoot(data.field)) |id| try self.local_writes.append(self.alloc, id);
-        if (code == .set_deref) if (writeRoot(data.ptr)) |id| try self.local_writes.append(self.alloc, id);
+        if (code == .set_field) if (writeRoot(data.field)) |id| try self.addLocalWrite(id, .{ .kind = .part, .place = data.field });
+        // A write through a pointer into the local is taken as a write of all of it.
+        if (code == .set_deref) if (writeRoot(data.ptr)) |id| try self.addLocalWrite(id, .{ .kind = .part });
         if (code == .set_field and self.lent_write == null and data.field.type.isManaged()) {
             if (valueRoot(data.field)) |id| {
                 if (self.lent.isSet(id)) self.lent_write = node;

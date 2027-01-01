@@ -401,7 +401,8 @@
   &first(o ?else &a).ns[0], none`) 표시가 문장 뒤의 다른 리스트를 읽어, 원래 리스트를 사본으로 바꿀 때 해제된 메모리를
   읽거나 맞는 프로그램이 panic했다. 이제 컴파일 오류다('`p` keeps a borrow into the elements of a list that `p`
   reaches, which the same statement changes, ...'). 지역의 필드를 바꾸는 꼴(`v, h.p = &first(h.p).ns[0], &c`)도
-  같다. 지역을 다른 문장에서 바꾼다.
+  같다. 지역을 다른 문장에서 바꾼다. 빌림이 지나지 않는 필드(`v, h.n = &h.items[0].ns[0], 7`)와 `&&xs` 인자
+  (`it := firstm(&&xs)`)는 바꾸는 것으로 치지 않는다.
 - 루프나 `switch` case가 `scope` 호출 결과 안 리스트의 원소를 읽으면(`for fh(&hs).its[0].ns.span() |v|`, `switch
   xc(&x).cs[0]:`의 `|&it|`) 그 원소를 사본으로 바꿀 때 해제된 메모리를 읽었다(N-358). 지역이 잡는 꼴과 같이 컴파일
   오류다('... is in the elements of a list that cannot be found again after the statement, ...'). 리스트를 먼저 지역에

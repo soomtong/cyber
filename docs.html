@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1188-2856018</span>
+    <span class="version">v0.5.18-dev 1189-b665215</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -2482,8 +2482,9 @@ elements of a list that a branch expression gives, ...': keep the value of the b
 So is a list that a <code>scope</code> call returns (<code>v := &amp;firstl(&amp;ys)[0].ns[0]</code> is the error '... borrows into the elements of a
 list that cannot be found again after the statement, ...'), while <code>r := firstl(&amp;ys)</code> and then <code>v := &amp;r[0].ns[0]</code> is
 checked. A call marks only the outer lists that its <code>scope</code> argument lends, so a local or a loop cannot keep what a
-<code>scope</code> function returns from a list inside an element of such a list (<code>fn (scope &amp;H) fst() -&gt; scope &amp;It: return &amp;self.es[0].items[0]</code>, <code>a[0].kids.span()</code>): <code>v := h.fst()</code> is the error '<code>h.fst()</code> can borrow into a list inside an
-element of a list that <code>fst</code> is lent, which the call does not mark, ...'. The function's <code>return</code> decides it, also
+<code>scope</code> function returns from a list inside an element of such a list (<code>fn (scope &amp;H) fst() -&gt; scope &amp;It: return &amp;self.es[0].items[0]</code>, <code>a[0].kids.span()</code>, a list in a vector field <code>&amp;self.vs[0][0]</code>): <code>v := h.fst()</code> is the error
+'<code>h.fst()</code> can borrow into a list inside an element of a list or a vector that <code>fst</code> is lent, which the call does not
+mark, ...'. The function's <code>return</code> decides it, also
 through another <code>scope</code> call that it returns. A call whose result is not kept (<code>print(h.fst().ns[0])</code>) is fine, and
 <code>its := h.es[0].items</code> then <code>v := &amp;its[0]</code> is checked.
 Writing another element of the copy panics too, just as writing another element through the same name is a compile error. A <code>&amp;&amp;</code> call panics even when

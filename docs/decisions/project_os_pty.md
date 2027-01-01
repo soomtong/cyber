@@ -54,8 +54,9 @@
     무시)이나 `nohup`(SIGHUP 무시)에서 띄워도 Ctrl-C · hangup이 먹게 하려는 것이다(node-pty와 같다). slave와 errno
     파이프는 0..2면 3 이상으로 옮긴다(stdio를 닫은 임베딩 호스트). Linux는 errno 파이프를 `pipe2(O_CLOEXEC)`로 연다.
     다른 대기자가 먼저 거두면(`ECHILD`) `wait`는 `error.Unknown`이고 pid에 신호를 보내지 않는다.
-13. 보안 리뷰 뒤: 신호는 `stopProgram`을 거친다. 아직 거두지 않은 자식이면(pid가 재사용될 수 없다) `WNOHANG`으로
-    한 번 더 보고, 끝났으면 거두고 신호를 보내지 않으며, `ECHILD`면 `lost`로 둔다. 시간 제한은 프로그램이 거둬졌어도
+13. 보안 리뷰 뒤: 신호는 `stopProgram`을 거친다. 아직 거두지 않은 자식이면(끝났어도 좀비가 pid와 그룹 id를 잡고 있어
+    재사용될 수 없다) `waitid(WNOWAIT)`로 거두지 않고 보고, `ECHILD`면 `lost`로 두고 신호를 보내지 않으며, 아니면
+    그룹에 `SIGKILL`을 보낸다. 끝난 프로그램이 그룹에 남긴 자손도 멈추고, 코드는 나중에 거둘 때 얻는다. 시간 제한은 프로그램이 거둬졌어도
     출력이 끝나기 전에는 살아 있다(남은 자손의 출력). `wait_code`의 마지막 버리기는 10 MiB까지. 대기 버퍼는 drain마다
     읽은 앞부분을 지워 목록 길이가 상한을 넘지 않는다.
 14. 구현: `std.process.spawn`에는 `setsid` · `TIOCSCTTY` 훅이 없어 `os_pty.zig`가 직접 fork · exec한다. fork 전에

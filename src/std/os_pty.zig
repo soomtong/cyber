@@ -78,23 +78,31 @@ fn overTime(p: *Pty) bool {
     return true;
 }
 
-/// Stops the process group of the program while the program was not reaped. Its pid cannot name another process
-/// then, since an unreaped child keeps it. A program that ended meanwhile is reaped instead, and one that another
-/// waiter of this process reaped (`ECHILD`) is not signalled.
+/// Stops the process group of the program while the program was not reaped. An unreaped child keeps its pid and
+/// the id of its group, even when it ended, so neither can name another process. The look (`WNOWAIT`) does not reap,
+/// so the processes that an ended program left in its group are stopped too, and the code is taken later. A program
+/// that another waiter of this process reaped (`ECHILD`) is not signalled.
 fn stopProgram(p: *Pty) void {
     if (!p.running()) return;
-    var status: c_int = 0;
-    const r = std.c.waitpid(p.pid, &status, std.c.W.NOHANG);
-    if (r == p.pid) {
-        p.code = codeOf(@bitCast(status));
-        return;
-    }
-    if (r < 0 and errno() == @intFromEnum(posix.E.CHILD)) {
-        p.lost = true;
-        return;
+    var info: std.c.siginfo_t = std.mem.zeroes(std.c.siginfo_t);
+    while (true) {
+        if (waitid(p_pid, @intCast(p.pid), &info, w_exited | std.c.W.NOHANG | w_nowait) == 0) break;
+        const e = errno();
+        if (e == @intFromEnum(posix.E.INTR)) continue;
+        if (e == @intFromEnum(posix.E.CHILD)) {
+            p.lost = true;
+            return;
+        }
+        break;
     }
     killGroup(p.pid);
 }
+
+/// `waitid`, which `std.c` does not declare, and its constants (the same `P_PID` and `WEXITED` on Linux and macOS).
+extern "c" fn waitid(idtype: c_uint, id: c_uint, info: *std.c.siginfo_t, options: c_int) c_int;
+const p_pid: c_uint = 1;
+const w_exited: c_int = 4;
+const w_nowait: c_int = if (builtin.os.tag == .linux) 0x01000000 else 0x20;
 
 /// `SIGKILL` to the process group of the program, which is its own (`setsid`), and to the program itself in case it
 /// has not called `setsid` yet.

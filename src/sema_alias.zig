@@ -1764,13 +1764,9 @@ fn collectBranchPlaces(c: *cy.Chunk, val: *ir.Expr, for_call: bool, node: *ast.N
 /// only when its branch ran (`guardRange`). A branch without a usable condition is not marked.
 fn markBranchArg(c: *cy.Chunk, later_call: bool, arg: *ir.Expr, node: *ast.Node, key: usize) !void {
     if (!arg.type.info.borrow_only and !isBorrowType(arg.type)) return;
-    var val = arg;
-    while (val.code == .lift) val = val.cast(.lift).child;
-    if (val.code != .local) return;
-    if (branchLocalOf(c, val) == null) return;
     var places: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     defer places.deinit(c.alloc);
-    try collectBranchPlaces(c, val, true, node, &places);
+    try collectArgBranchPlaces(c, arg, node, &places, 0);
     if (places.items.len == 0) return;
     // The branch value is computed before the arguments after it, which could change the place before the call gets
     // it (`gi(if (k == 1) &xs[0].ns[0] else &d, clob())`). A borrow `&p` is taken after them instead (F-260). The
@@ -1829,6 +1825,22 @@ fn markBranchArg(c: *cy.Chunk, later_call: bool, arg: *ir.Expr, node: *ast.Node,
         if (guarded) range = try guardRange(c, range, job.cond, false, node);
         const id = try markRange(c, range, false, false, node, .initTemp());
         try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
+    }
+}
+
+/// The places of the branch values that the argument `arg` is or builds (`V{r: if (k == 1) &xs[0].ns[0] else &d}`,
+/// N-356).
+fn collectArgBranchPlaces(c: *cy.Chunk, arg: *ir.Expr, node: *ast.Node, out: *std.ArrayListUnmanaged(BorrowedPlace), depth: usize) !void {
+    if (depth > 16) return;
+    switch (arg.code) {
+        .lift => try collectArgBranchPlaces(c, arg.cast(.lift).child, node, out, depth + 1),
+        .init_case => try collectArgBranchPlaces(c, arg.cast(.init_case).child, node, out, depth + 1),
+        .init => {
+            const init = arg.cast(.init);
+            for (init.args[0..init.nargs]) |a| try collectArgBranchPlaces(c, a, node, out, depth + 1);
+        },
+        .local => if (branchLocalOf(c, arg) != null) try collectBranchPlaces(c, arg, true, node, out),
+        else => {},
     }
 }
 
@@ -4566,6 +4578,13 @@ fn heldListOf(c: *cy.Chunk, e: *ir.Expr, cond: BranchCond) !?*ir.Expr {
             const loc = try c.ir.newExpr(.unwrap_addr, try sema.getPtrType(c, t), e.node, .{ .choice = addr, .tag = 1 });
             cur = try c.ir.newExpr(.deref, t, e.node, .{ .expr = loc });
         }
+    } else if (t.kind() == .result) {
+        if (!condUsable(c, cond)) return null;
+        // As `r!` reads the payload (`sema_access.semaUnwrapResultNoCheck`).
+        const res_t = t;
+        t = t.cast(.result).child_t;
+        const field = try c.ir.newExpr(.field, t, e.node, .{ .idx = 1, .rec = cur });
+        cur = try c.ir.newExpr(.case, t, e.node, .{ .child = field, .union_t = res_t, .case = 1 });
     }
     if (t.kind() != .borrow) return null;
     const child = t.cast(.borrow).child_t;

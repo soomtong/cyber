@@ -9033,6 +9033,7 @@ fn (&Box[]) dup() -> T:
   * [Files and directories.](#files-and-directories)
   * [TCP connections.](#tcp-connections)
   * [Unix sockets and UDP.](#unix-sockets-and-udp)
+  * [DNS queries.](#dns-queries)
   * [HTTP requests.](#http-requests)
   * [HTTP server.](#http-server)
   * [Base64 and hex.](#base64-and-hex)
@@ -9982,6 +9983,31 @@ while:
 - `{reuse_port: true}` lets several programs of one computer bind the port of a group. Each of them gets a datagram to the group, but only one gets a datagram to the computer.
 - `sock.set_multicast({iface: 'en0', hops: 4, loopback: false})` sets how the socket sends to groups: from which interface, how many routers may pass the datagram on (1 by default, which stays in the local network), and whether this computer gets it too. An option that is left out goes back to its default. These settings are for groups of the version of the socket, so send to an IPv4 group from a socket on `'0.0.0.0'`. On Windows `loopback` counts on the socket that receives.
 - `ip.is_multicast()` of an [`IpAddr`](#ip-addresses) tells whether an address is a group.
+
+### DNS queries.
+The `dns` module asks DNS servers for the records that `net.resolve` does not give: the mail servers of a domain, its text records, services, aliases, name servers and the names of an address. It is like Node's `dns.resolveMx`, Go's `net.LookupMX` and Python's `dnspython`:
+```cy
+use dns
+
+for dns.mx('gmail.com')! |m|:
+    print('%{m.pref} %{m.host}')       --> 5 gmail-smtp-in.l.google.com
+print(dns.txt('example.com')!)          -- {'v=spf1 -all', ...}
+print(dns.reverse('8.8.8.8')!)          --> {'dns.google'}
+```
+- `dns.mx(name)` gives `dns.Mx{host, pref}` sorted by `pref`, and `dns.srv(name)` gives `dns.Srv{target, port, priority, weight}` sorted by `priority`, then by `weight` from high to low.
+- `dns.txt(name)` joins the strings of each record, so a long SPF or DKIM record comes whole.
+- `dns.cname(name)` gives the name that `name` is an alias of, or `none`. `dns.ns(name)` gives the name servers of a zone, and `dns.a(name)` and `dns.aaaa(name)` the addresses from DNS alone.
+- `dns.reverse(ip)` gives the names of an address from its PTR records.
+- `dns.query(name, .soa)` gives each record of the answer as a `dns.Record` with `name`, `kind`, `ttl` and `value` as `dig` writes it (`10 mail.example.com` for an MX). An alias gives its CNAME records too. `dns.query(name, 65)` asks for a type by its number, and the data of a type that the module does not know is `\# <length> <hex>`.
+
+Names in answers have no final dot. A name is absolute, so the search domains of the system are not added, and a name of another script needs its `xn--` form. A name that does not exist is `error.HostNotFound`, while a name without records of the type gives an empty list. `error.ServerFailure`, `error.Refused`, `error.BadResponse` and `error.InvalidName` are the `dns.DnsError` cases.
+
+The servers come from the `nameserver` lines of `/etc/resolv.conf`, or from the network settings on Windows (`dns.servers()` lists them). A `dns.Options` names others and sets the wait:
+```cy
+opts := dns.Options{servers: {'1.1.1.1', '[2606:4700:4700::1111]:53'}, timeout: time.seconds(2), attempts: 3}
+print(dns.a('example.com', opts)!)
+```
+A query goes over UDP from a random port with a random id, and an answer from another address or with another id is dropped. An answer that does not fit is asked again over TCP, and `{tcp: true}` asks over TCP from the start. A server that fails or does not answer in `timeout` (for its UDP and TCP queries together) passes the query to the next one, `attempts` times around the list, and then the query ends in the last error, such as `error.TimedOut`.
 
 ### IP addresses.
 `net.parse_ip(text)` reads an IPv4 address (`192.0.2.1`) or an IPv6 address (`2001:db8::1`, `::ffff:192.0.2.1`) into a `net.IpAddr`, as Go's `netip.ParseAddr` and Python's `ipaddress.ip_address`. A part with a leading zero (`01.2.3.4`), a zone (`fe80::1%eth0`) and anything else are `error.InvalidArgument`. `text()` and `str(ip)` write the address back in the short form of RFC 5952: lower case, with the longest run of zero groups as `::`.

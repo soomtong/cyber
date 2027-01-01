@@ -68,4 +68,5 @@ prints every signature.
 | [random](random.md) | Random numbers, choices and shuffles. |
 | [time](time.md) | Clocks, durations, dates and time zones. |
 | [cron](cron.md) | Cron expressions: the next matching time, and waits for it. |
+| [dns](dns.md) | DNS queries: MX, TXT, SRV, CNAME, NS and reverse names. |
 | [test](test.md) | Assertions, a runner of named cases and benchmarks. |

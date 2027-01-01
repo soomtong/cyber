@@ -277,7 +277,7 @@
 - [ ] 4.2 `archive`(결정 대기)
 - [x] 4.3 `cron`(2027-01-01, 파싱 · `next` · `wait`, `project_std_cron.md`. OS 등록은 셋째 단계로 남김)
 - [x] 4.4 `crypto` 확장(2027-01-01, 새 모듈, `project_std_crypto.md`. 비밀번호로 키 만들기는 남김)
-- [ ] 4.5 DNS 질의
+- [x] 4.5 DNS 질의(2027-01-01, 새 모듈 `dns`, `project_std_dns.md`. Windows 서버 목록은 Windows PC에서 확인 남음)
 - [ ] 4.6 WebSocket 클라이언트
 - [ ] 4.7 PTY
 - [ ] 4.8 `xml`(결정 대기)

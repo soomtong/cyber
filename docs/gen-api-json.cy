@@ -280,6 +280,7 @@ std_mods := []ModulePair{
     {path: '../src/std/diff.cy', section: 'diff'},
     {path: '../src/std/cron.cy', section: 'cron'},
     {path: '../src/std/crypto.cy', section: 'crypto'},
+    {path: '../src/std/dns.cy', section: 'dns'},
     {path: '../src/std/redis.cy', section: 'redis'},
     {path: '../src/std/postgres.cy', section: 'postgres'},
     {path: '../src/std/mysql.cy', section: 'mysql'},

@@ -375,6 +375,8 @@
 - 원소 안 리스트나 원소 payload로의 배타 빌림을 인자로 넘기면(`setN(&&xs[0].ns[0])`, `setE(&&t.es[0].?)`) callee가
   사본으로 그 원소를 바꿔 해제된 메모리를 읽던 구멍을 막았다(N-354). 바깥 리스트의 그 원소를 호출 동안 표시한다.
   자리가 바로 든 리스트(`&&xs[i]`, `&&xs[i].n`)는 전처럼 표시하지 않는다.
+- struct를 빌리는 가지 식을 `scope` 인자로 받은 결과를 지역이나 루프가 소비하면(`v := &d0(if (k == 0) &c else
+  &e).ns[0]`, `for dsp(if (k == 0) &c else &e) |v|`) struct 안 리스트가 표시되지 않던 구멍을 막았다(N-357).
 - `scope` 결과를 바로 인자로 넘기는 꼴의 남은 구멍을 막았다(N-353): builtin이 겹친 자리(`t.fit().ns.span()[1..]`),
   옵션 · 컨테이너 결과(`ho(t.fit())`, `hv(t.vw())`), 빌림 수신자(`hn(t.n0())` of `t &P`). 빌려 준 리스트의 원소 안
   리스트로 빌리는 결과는 지역 변수처럼 '`t.g()` can borrow into a list inside an element ..., so the borrow cannot be

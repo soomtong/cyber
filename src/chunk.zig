@@ -292,6 +292,9 @@ pub const Chunk = struct {
     alias_branch_vals: std.ArrayList(cy.sema_alias.BranchVal) = .empty,
     /// The lists that the branches of a branch expression borrow themselves (`&ys[0]`, `BranchLocal.lists`).
     alias_branch_lists: std.ArrayList(cy.sema_alias.BranchList) = .empty,
+    /// The borrows of places that are not lists that branch values are (`&c` of `if (k == 0) &c else &e`,
+    /// `sema_alias.BranchLocal.borrows`).
+    alias_branch_borrows: std.ArrayList(cy.sema_alias.BranchList) = .empty,
     /// The hidden `_branch` locals whose fields the branches of a branch expression set (`sema_alias.BranchCond`).
     alias_branch_tags: std.ArrayList(cy.sema_alias.BranchTagLocal) = .empty,
     /// `sema_alias.collectSlicePlaces` adds the places of a branch expression that a `scope` call is lent, for a local
@@ -711,6 +714,7 @@ pub const Chunk = struct {
         self.alias_branch_locals.deinit(self.alloc);
         self.alias_branch_vals.deinit(self.alloc);
         self.alias_branch_lists.deinit(self.alloc);
+        self.alias_branch_borrows.deinit(self.alloc);
         self.alias_branch_tags.deinit(self.alloc);
         self.alias_branch_calls.deinit(self.alloc);
         self.alias_global_branch.deinit(self.alloc);

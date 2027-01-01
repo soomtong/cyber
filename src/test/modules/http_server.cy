@@ -229,24 +229,36 @@ with_server(times, {
 })!
 
 -- Stopping. The request in progress gets its answer, and a connection without one is closed.
-fn ask_slow(port int) -> str:
-    return refused(port, get('/slow', ''))
-
-fn hold(port int) -> !str:
+-- Opens a connection and sends `req` before the server runs. It waits in the queue of the listener until `serve` takes
+-- it, so a stop that comes soon after the start finds it there. A thread that connected by itself could come after the
+-- stop on a busy computer, and find the port closed.
+fn queued(port int, req str) -> !net.Conn:
     conn := connect(port)!
-    conn.write(get('/', ''))!
+    conn.write(req)!
+    return conn
+
+-- The codes of the first answer on `conn`, or the error of the read.
+fn first_codes(conn net.Conn) -> str:
+    buf := []byte(4096, 0)
+    n := conn.read(buf.span()) !else |err| return '%{err}'
+    return codes(str(buf[0..n]))
+
+-- The codes of the answers on `conn` until the server closes it.
+fn all_codes(conn net.Conn) -> str:
     return codes(rest(&conn))
 
 fn stops() -> !void:
     l := net.listen('127.0.0.1', 0)!
     port := l.port()
-    slow := spawn ask_slow(port)
-    idle := spawn hold(port)
+    slow_conn := queued(port, get('/slow', ''))!
+    idle_conn := queued(port, get('/', ''))!
+    slow := spawn first_codes(move slow_conn)
+    idle := spawn all_codes(move idle_conn)
     start := time.monotonic()
     http_server.serve(move l, handler(^int(0)), {stop: time.after(time.millis(40))})!
     t.eq(true, time.monotonic() - start < time.seconds(5))
     t.eq('200', slow.await())
-    t.eq('200', idle.await()!)
+    t.eq('200', idle.await())
     t.eq(error.ConnectionRefused, net.connect('127.0.0.1', port).unwrap_error())
 stops()!
 
@@ -257,7 +269,8 @@ fn late(req &http_server.Request) -> !http_server.Response:
 
 fn stops_hard() -> !void:
     l := net.listen('127.0.0.1', 0)!
-    slow := spawn ask_slow(l.port())
+    slow_conn := queued(l.port(), get('/slow', ''))!
+    slow := spawn first_codes(move slow_conn)
     start := time.monotonic()
     http_server.serve(move l, late, {stop: time.after(time.millis(40)), shutdown_timeout: time.millis(30)})!
     t.eq(true, time.monotonic() - start < time.seconds(5))
@@ -271,11 +284,12 @@ fn serve_all(l net.Listener) -> !void:
 fn cancelled() -> !void:
     l := net.listen('127.0.0.1', 0)!
     port := l.port()
-    held := spawn hold(port)
+    held_conn := queued(port, get('/', ''))!
+    held := spawn all_codes(move held_conn)
     scope |s|:
         s.start(serve_all, {move l})
         s.cancel_after(time.millis(60))
-    t.eq('200', held.await()!)
+    t.eq('200', held.await())
     t.eq(error.ConnectionRefused, net.connect('127.0.0.1', port).unwrap_error())
 cancelled()!
 

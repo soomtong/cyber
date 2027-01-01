@@ -1780,16 +1780,18 @@ fn collectBranchArgSlices(c: *cy.Chunk, val: *ir.Expr, res_t: *cy.Type, keep: bo
         const from = out.items.len;
         // An option or a result in a local (`oc ?else &e` of `oc ?&D`), read when its branch ran.
         const kind = b.expr.type.kind();
-        const val_expr = if (kind == .option or kind == .result) (try heldPayload(c, b.expr, b.cond)) orelse b.expr else b.expr;
-        try collectArgSlices(c, val_expr, res_t, out);
-        // A place that cannot be found again after the statement (`&cl[k + 0]`) would be left unmarked. An option or a
-        // result read out of a local is left to `checkBranchArgLists`.
-        if (keep and out.items.len == from and val_expr == b.expr) {
+        const held = if (kind == .option or kind == .result) try heldPayload(c, b.expr, b.cond) else null;
+        try collectArgSlices(c, held orelse b.expr, res_t, out);
+        // A place that cannot be found again after the statement (`&cl[k + 0]`, also one part of a literal) would be
+        // left unmarked, and so would the payload of an option that is not in a local (`h.oc ?else &e`). The payload
+        // of a result in a local is left to `holdSliceBuffers`, and what a `scope` call gives to the lists of the branch
+        // (`appendCallLists`, `lentList`).
+        if (keep and held == null and !isScopeCallValue(c, b.expr)) {
             var all: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
             defer all.deinit(c.alloc);
-            try collectArgSlices2(c, val_expr, res_t, &all, false);
-            if (all.items.len > 0) {
-                return c.reportErrorFmt("A branch borrows `{}`, which cannot be found again after the statement, so what the call returns from it cannot be checked. Keep the borrow in a local first.", &.{v(placeText(c, b.expr.node))}, b.expr.node);
+            try collectArgSlices2(c, try payloadRead(c, b.expr), res_t, &all, false);
+            if (all.items.len > out.items.len - from) {
+                return c.reportErrorFmt("A branch of `{}` borrows a place that cannot be found again after the statement, so what the call returns from it cannot be checked. Keep the value of the branch expression in a local first.", &.{v(placeText(c, val.node))}, val.node);
             }
         }
         for (out.items[from..]) |*pl| {
@@ -4948,10 +4950,33 @@ fn heldPayload(c: *cy.Chunk, e: *ir.Expr, cond: BranchCond) !?*ir.Expr {
     if (e.code != .local or branchLocal(c, e) != null or tempSrc(c, e) != null) return null;
     const id = liveLocalOfIr(c, e.cast(.local).id) orelse return null;
     if (c.varStack.items[id].inner.local.hidden) return null;
+    const kind = e.type.kind();
+    if ((kind == .option or kind == .result) and !condUsable(c, cond)) return null;
+    return try payloadRead(c, e);
+}
+
+/// Whether `e` is what a `scope` call returns and it borrows a list (`fl(&b, n)` of `scope !&[]It` as the value side of
+/// `!else`), which the lists of the branch take (`appendCallLists`). A call that gives a borrow of a struct
+/// (`fd(&cl, 0)` of `scope ?&D`) can point into an element of the list it is lent, at an index that is not known.
+fn isScopeCallValue(c: *cy.Chunk, e_: *ir.Expr) bool {
+    var e = e_;
+    while (e.code == .lift) e = e.cast(.lift).child;
+    if (!((e.code == .call or e.code == .call_trait) and scopeCalleeOf(c, e) != null)) return false;
+    var t = e.type;
+    switch (t.kind()) {
+        .option => t = t.cast(.option).child_t,
+        .result => t = t.cast(.result).child_t,
+        else => {},
+    }
+    const child = t.getRefLikeChild() orelse return false;
+    return isBorrowType(t) and isManagedSlice(c, child);
+}
+
+/// The payload of the option or result `e`, read as `o.?` or `r!` read it. Another value is returned as it is.
+fn payloadRead(c: *cy.Chunk, e: *ir.Expr) !*ir.Expr {
     var cur = e;
     var t = e.type;
     if (t.kind() == .option) {
-        if (!condUsable(c, cond)) return null;
         const opt = t.cast(.option);
         t = opt.child_t;
         if (opt.zero_union) {
@@ -4963,7 +4988,6 @@ fn heldPayload(c: *cy.Chunk, e: *ir.Expr, cond: BranchCond) !?*ir.Expr {
             cur = try c.ir.newExpr(.deref, t, e.node, .{ .expr = loc });
         }
     } else if (t.kind() == .result) {
-        if (!condUsable(c, cond)) return null;
         // As `r!` reads the payload (`sema_access.semaUnwrapResultNoCheck`).
         const res_t = t;
         t = t.cast(.result).child_t;

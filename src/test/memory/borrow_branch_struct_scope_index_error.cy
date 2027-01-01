@@ -28,9 +28,9 @@ fn main():
     print(v.*)
 
 --cytest: error
---CompileError: A branch borrows `cl[k + 0]`, which cannot be found again after the statement, so what the call returns from it cannot be checked. Keep the borrow in a local first.
+--CompileError: A branch of `if (k == 0) &cl[k + 0] else &e` borrows a place that cannot be found again after the statement, so what the call returns from it cannot be checked. Keep the value of the branch expression in a local first.
 --
---@MainPath():24:26:
+--@MainPath():24:14:
 --    v := &d0(if (k == 0) &cl[k + 0] else &e).ns[0]
---                         ^~~~~~~~~~
+--             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --

@@ -29,6 +29,7 @@ const funcs = [_]struct { []const u8, C.BindFunc }{
     .{ "ansi_", zErrFunc(ansi) },
     .{ "size_", zErrFunc(size) },
     .{ "display_width_", zErrFunc(displayWidth) },
+    .{ "cell_", zErrFunc(cell) },
 };
 
 comptime {
@@ -108,64 +109,77 @@ fn escapeEnd(s: []const u8, i: usize) usize {
     return i;
 }
 
-/// The columns that `s` takes in a terminal (`codepointWidth` of each code point). Escape sequences take none, and a
-/// byte that is not valid UTF-8 takes one. Two sequences of emoji change the width of the code point before them:
+/// The columns that `s` takes in a terminal: the sum of the widths of its units (`cellAt`), so that `term.wrap` and
+/// `term.slice` measure as `display_width` does. Escape sequences take none, and a byte that is not valid UTF-8 takes
+/// one. Two sequences of emoji change the width of the character before them:
 /// - A skin tone modifier (U+1F3FB to U+1F3FF) after a wide character joins it and takes 0.
 /// - The variation selector 16 (U+FE0F) after a character of 1 column asks for its emoji form, which takes 2.
 pub fn textWidth(s: []const u8) usize {
     var w: usize = 0;
     var i: usize = 0;
-    // The width of the last code point that was counted, for the emoji sequences.
-    var prev: u2 = 0;
     while (i < s.len) {
         const b = s[i];
-        if (b >= 0x20 and b < 0x7f) {
+        // Printable ASCII that no code point after it changes.
+        if (b >= 0x20 and b < 0x7f and (i + 1 == s.len or s[i + 1] < 0x80)) {
             w += 1;
             i += 1;
-            prev = 1;
             continue;
         }
-        if (b == 0x1b) {
-            const end = escapeEnd(s, i);
-            if (end > i) {
-                i = end;
-                continue;
-            }
-        }
-        const n = std.unicode.utf8ByteSequenceLength(b) catch {
-            w += 1;
-            i += 1;
-            prev = 1;
-            continue;
-        };
-        if (i + n > s.len) {
-            w += 1;
-            i += 1;
-            prev = 1;
-            continue;
-        }
-        const cp = std.unicode.utf8Decode(s[i..][0..n]) catch {
-            w += 1;
-            i += 1;
-            prev = 1;
-            continue;
-        };
-        i += n;
-        if (cp >= 0x1f3fb and cp <= 0x1f3ff and prev == 2) {
-            prev = 0;
-            continue;
-        }
-        if (cp == 0xfe0f) {
-            if (prev == 1) w += 1;
-            prev = 0;
-            continue;
-        }
-        const cw = codepointWidth(cp);
-        w += cw;
-        // A combining mark leaves the character before it as it was, so that `❤` + a mark + VS16 still widens.
-        if (cw != 0) prev = cw;
+        const c = cellAt(s, i);
+        if (c.kind != 3) w += c.kind;
+        i = c.end;
     }
     return w;
+}
+
+/// Decodes the code point at `i`, or returns null for a byte that is not valid UTF-8.
+fn decodeAt(s: []const u8, i: usize) ?struct { cp: u21, n: usize } {
+    const n = std.unicode.utf8ByteSequenceLength(s[i]) catch return null;
+    if (i + n > s.len) return null;
+    const cp = std.unicode.utf8Decode(s[i..][0..n]) catch return null;
+    return .{ .cp = cp, .n = n };
+}
+
+/// The unit of text that starts at `i`, as `textWidth` counts it: an escape sequence, or a character with the zero-width
+/// code points after it (combining marks, a skin tone after a wide character, VS16). Returns the index after the unit
+/// and its columns, 0 to 2, or 3 for an escape sequence.
+pub fn cellAt(s: []const u8, i: usize) struct { end: usize, kind: u2 } {
+    // An ESC that starts no sequence is a unit of its own too, which takes no columns.
+    if (s[i] == 0x1b) return .{ .end = @max(escapeEnd(s, i), i + 1), .kind = 3 };
+    const d = decodeAt(s, i) orelse return .{ .end = i + 1, .kind = 1 };
+    var w = codepointWidth(d.cp);
+    var j = i + d.n;
+    // A control character stands alone. Other characters take the zero-width code points after them.
+    if (d.cp < 0x20 or (d.cp >= 0x7f and d.cp < 0xa0)) return .{ .end = j, .kind = w };
+    var toned = false;
+    while (j < s.len and s[j] >= 0x80) {
+        const e = decodeAt(s, j) orelse break;
+        if (e.cp >= 0x1f3fb and e.cp <= 0x1f3ff and w == 2 and !toned) {
+            toned = true;
+            j += e.n;
+        } else if (e.cp == 0xfe0f) {
+            if (w == 1) w = 2;
+            j += e.n;
+        } else if (e.cp >= 0x300 and codepointWidth(e.cp) == 0 and e.cp != 0x2028 and e.cp != 0x2029) {
+            j += e.n;
+        } else break;
+    }
+    return .{ .end = j, .kind = w };
+}
+
+/// `fn cell_(text str, i int) -> int`: the unit at byte `i` as its end times 4 plus its kind (see `cellAt`).
+fn cell(t: *cy.Thread) anyerror!C.Ret {
+    const ret = t.ret(i64);
+    const text = t.param(cy.heap.Str).slice();
+    const i = t.param(i64);
+    if (i < 0 or i >= text.len) {
+        // Past the end: an empty escape at the end, so that a loop stops.
+        ret.* = @as(i64, @intCast(text.len)) * 4 + 3;
+        return C.RetOk;
+    }
+    const c = cellAt(text, @intCast(i));
+    ret.* = @as(i64, @intCast(c.end)) * 4 + c.kind;
+    return C.RetOk;
 }
 
 /// `fn display_width_(text str) -> int`

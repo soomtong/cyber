@@ -1732,6 +1732,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/hash_file.cy");
             run.case("modules/term.cy");
             run.case("modules/term_display_width.cy");
+            run.case("modules/term_layout.cy");
             run.case("modules/glob_files.cy");
             run.case("modules/net.cy");
             run.case("modules/net_ip.cy");

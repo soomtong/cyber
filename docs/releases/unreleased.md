@@ -119,6 +119,11 @@
 
 ## 표준 모듈
 
+- `term`: `wrap(s, width)` · `slice(s, start, end)` · `truncate(s, width)`가 표시 너비로 텍스트를 맞추고 스타일을
+  유지한다(줄이 바뀌면 다시 연다). `table(rows, {align, header, border})`는 열을 맞춘 텍스트를 돌려준다.
+  `progress(total, label)`는 stderr가 터미널일 때만 진행 표시줄을 그린다. 커서 · 지우기 escape(`clear_line`,
+  `cursor_up` 등)와 `interactive(stream)`을 더했다. `display_width`는 같은 글자 단위로 다시 세어 `☝️🏻`(VS16 뒤 피부색)가
+  2이고, `strip`은 잘못된 UTF-8 바이트가 있어도 escape를 지운다.
 - 새 모듈 `semver`: SemVer 2.0.0 버전을 읽고(`semver.parse`) 연산자 · `order`로 비교한다(build 메타데이터는 빼고). npm
   범위(`^` `~` `1.x` `1.2 - 2` `||`)를 `satisfies` · `parse_range` · `max_satisfying`으로 검사한다. 프리릴리스는
   범위가 같은 세 숫자의 프리릴리스를 적을 때만 든다.

@@ -23,6 +23,12 @@ test.assert(term.width() > 0)
 | `color_enabled(stream)` | Whether `style` writes codes for `.stdout` or `.stderr`. |
 | `display_width(s)` | The columns that `s` takes, for aligned tables. |
 | `width()`, `size()` | The columns (80 without a terminal), or `?Size`. |
+| `wrap(s, width)` | `s` with line breaks so that no line is wider; styles open again on each line. |
+| `slice(s, start, end)`, `truncate(s, width)` | Columns of `s`, or `s` cut with `…`, with its styles. |
+| `table(rows)`, `table(rows, {align, header, border})` | Rows lined up in columns, as text. |
+| `progress(total, label)` | A progress bar on stderr: `add(n)`, `set(n)`, `finish()`, `line(width)`. |
+| `interactive(stream)` | Whether the stream is a terminal that takes escape codes. |
+| `clear_line()`, `cursor_up(n)`, `hide_cursor()` ... | Escape codes to move the cursor and clear. |
 
 `cyber doc --api term` prints every signature.
 
@@ -58,6 +64,22 @@ test.eq(6, '한글'.len())
 test.eq(4, term.display_width('한글'))
 test.eq(2, term.display_width('a\tb'))
 ```
+
+`wrap` and `table` count a tab as 0 columns too. Replace tabs with spaces first, as `s.replace('\t', '    ')`.
+
+`slice` fills the columns of a wide character that an edge cuts with spaces, so the result keeps its width;
+`truncate` leaves the character out, and may be one column narrower.
+
+```cy
+use term
+use test
+
+test.eq(' b', term.slice('a한b', 2, 4))
+test.eq('a…', term.truncate('a한글', 3))
+```
+
+A `Progress` redraws its line with `\r`. Something else written to stderr between its updates breaks the line;
+call `finish` first.
 
 `size()` is `none` when neither stdout nor stderr is a terminal, as under `cron`, unless `COLUMNS` and `LINES` are
 both set. `width()` then returns `COLUMNS` or 80.

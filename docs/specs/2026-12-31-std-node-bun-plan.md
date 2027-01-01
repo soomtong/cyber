@@ -267,7 +267,7 @@
 - [x] 3.2 `os.which`(2027-01-01, `project_os_cmd.md` 끝 절. `os.cmd`도 현재 `PATH`로 찾게 고침. Windows PC 확인 남음)
 - [x] 3.3 `json` 줄 단위 · 주석(2027-01-01, `project_std_json_toon.md` 끝 절. 반복자 대신 `io.Scanner` + `parse`)
 - [x] 3.4 `semver`(2027-01-01, `project_std_semver.md`)
-- [ ] 3.5 `term` 확장
+- [x] 3.5 `term`(2027-01-01, `project_term_layout.md`) 확장
 - [ ] 3.6 `time.every`
 - [ ] 3.7 시스템 정보
 - [ ] 3.8 MIME · `escape_html`

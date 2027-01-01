@@ -9397,6 +9397,40 @@ print(term.display_width(cell))                         --> 4
 print(cell + ' '.repeat(8 - term.display_width(cell)) + '|')  -- pads to 8 columns
 ```
 
+### Text in columns.
+`term.wrap`, `term.slice` and `term.truncate` fit text to a number of columns as `display_width` counts them, and keep its styles: a style that goes on past a line break is turned off at the end of the line and on again on the next, so each line shows right alone:
+```cy
+use term
+
+print(term.wrap('Fits text to the width of the terminal, at spaces.', 20))
+--> Fits text to the
+--> width of the
+--> terminal, at spaces.
+print(term.truncate('a-very-long-file-name.txt', 12))   --> a-very-long…
+print(term.slice(term.red('hello'), 1, 3))              -- `el`, in red
+```
+`term.table(rows)` lines up rows in columns with the first row as the header, and returns the text, so that a test can compare it. `align` sets how each column lines up, and `border: true` draws box lines as Node's `console.table` does:
+```cy
+use term
+
+print(term.table({{'file', 'lines'}, {'main.cy', '120'}, {'util.cy', '8'}}, {align: {.left, .right}}))
+--> file     lines
+--> -------  -----
+--> main.cy    120
+--> util.cy      8
+```
+`term.progress(total, label)` draws a bar on stderr, and only when stderr is a terminal (`term.interactive(.stderr)`), so a log or a pipe gets nothing:
+```cy
+use term
+
+files := {'a', 'b', 'c'}
+bar := term.progress(files.len(), 'copying')
+for files |f|:
+    bar.add(1)
+bar.finish()
+```
+`term.clear_line()`, `term.cursor_up(n)`, `term.hide_cursor()` and the like return escape codes to print, for a display of your own. Print them only when `term.interactive(stream)` is true. Unlike `color_enabled`, it ignores `NO_COLOR`, which is about colors.
+
 ### Signals.
 A Ctrl-C (SIGINT) or a `kill` (SIGTERM) ends a script at once. To finish the work first, for example to save state or remove a temporary file, catch the signals with `os.trap`. While the `Trap` lives, its signals do not end the process. `trap.try_wait()` returns the next signal that came, or `none`, without waiting, and `trap.wait()` waits for one. When the `Trap` goes away, the signals act as before it, even when a panic ends the eval or the spawned thread that made it.
 ```cy

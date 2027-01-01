@@ -3127,6 +3127,16 @@ pub fn collectCaptureMarks(c: *cy.Chunk, control: *SwitchControl, place: *ir.Exp
         if (!evaluated) _ = try markLoopBranches(c, control.expr, created, global_created, control.node);
         return;
     }
+    // The lists that a `scope` call of the control lends, also through a borrow receiver (`t.c0()` of `t &H`) or a
+    // nested call (`idc(t.c0())`), as for an argument (`markCallLists`, N-355).
+    if (!evaluated) {
+        if (tempCallUnder(c, control.expr)) |call| {
+            if (scopeCalleeOf(c, call) != null) {
+                const ex_t = if (call.type.kind() == .ex_borrow) call.type.getRefLikeChild() else null;
+                try markCallLists(c, call, false, null, ex_t, control.node, null);
+            }
+        }
+    }
     try markScopeCalls(c, control.expr, evaluated);
     if (evaluated) return;
     if (globalOfPlace(place) == null) _ = try markLoopGlobalCall(c, control.expr, control.node);

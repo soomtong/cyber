@@ -85,11 +85,11 @@ fn main():
     ys := lists()
     show(&&xs[change(&&ys)], &ys[1][0])
 
-    -- The other argument is not a branch of the `if` expression.
+    -- The other argument is not a branch of the `if` expression. A later argument that calls is an error (N-234).
     c := true
-    copy(if (c) &ys[0][0] else none, cell(&&xs[1], 0))
+    copy(if (c) &ys[0][0] else none, &&xs[1][0])
     print(xs[1][0].s)
-    hold(if (c) Holder{p: &ys[0][1]} else Holder{p: &ys[2][0]}, cell(&&xs[1], 1))
+    hold(if (c) Holder{p: &ys[0][1]} else Holder{p: &ys[2][0]}, &&xs[1][1])
     link(if (c) &&xs[1][0] else &&xs[2][0], if (c) &ys[0][0] else &ys[2][0])
     print(xs[1][0].s)
 

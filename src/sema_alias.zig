@@ -495,6 +495,8 @@ pub const CallMark = struct {
 pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncParam, scope_param: u8, args: []*ir.Expr,
     nodes: []const *ast.Node, seqs: []const ArgSeq, skip: []const bool) !void {
     const script_: bool = callMayRunScript(c, callee, args, skip);
+    // The calls that the arguments made, before the marks below add their own (`markBranchArg`).
+    const calls_end = c.ir.call_count;
     // The destructors of the temporaries (`@destruct`) run when the statement ends. A hook that the program defines
     // (`C(5)` of its `@init`) is a function like another.
     const hook = if (callee) |f| std.mem.startsWith(u8, f.name(), "@") and !definedByProgram(c, f) else false;
@@ -664,7 +666,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
         }
     }
     for (slice_args.items) |a| try markArgSlices(c, args[0..a.idx], a.place, a.node, key);
-    for (branch_args.items) |a| try markBranchArg(c, args, a.idx, a.arg, a.node, key);
+    for (branch_args.items) |a| try markBranchArg(c, seqs[a.idx].calls != calls_end, a.arg, a.node, key);
     if (!script_ and scope_idx < args.len and scope_idx < nodes.len) {
         if (callee) |func| {
             if (cy.sema_call.mapEntryRunsScript(func)) try markMapEntry(c, &args[scope_idx], nodes[scope_idx], key);
@@ -1752,7 +1754,7 @@ fn collectBranchPlaces(c: *cy.Chunk, val: *ir.Expr, for_call: bool, node: *ast.N
     }
     if (branch.lists) |range| {
         for (c.alias_branch_lists.items[range[0]..range[1]]) |blist| {
-            try out.append(c.alloc, .{ .place = blist.expr, .ex = false, .node = node, .slice = true, .elems = true, .cond = blist.cond });
+            try out.append(c.alloc, .{ .place = blist.expr, .ex = false, .node = node, .slice = true, .elems = true, .cond = blist.cond, .own_list = true });
         }
     }
 }
@@ -1760,7 +1762,7 @@ fn collectBranchPlaces(c: *cy.Chunk, val: *ir.Expr, for_call: bool, node: *ast.N
 /// Marks, while the call `key` runs, the lists that a branch expression passed as an argument borrows into
 /// (`g(if (b) &xs[i].ns[0] else &d)`, `gs(if (b) xs[i].ns.span() else ds.span())`, N-234). Each mark reads its path
 /// only when its branch ran (`guardRange`). A branch without a usable condition is not marked.
-fn markBranchArg(c: *cy.Chunk, args: []const *ir.Expr, idx: usize, arg: *ir.Expr, node: *ast.Node, key: usize) !void {
+fn markBranchArg(c: *cy.Chunk, later_call: bool, arg: *ir.Expr, node: *ast.Node, key: usize) !void {
     if (!arg.type.info.borrow_only and !isBorrowType(arg.type)) return;
     var val = arg;
     while (val.code == .lift) val = val.cast(.lift).child;
@@ -1771,18 +1773,29 @@ fn markBranchArg(c: *cy.Chunk, args: []const *ir.Expr, idx: usize, arg: *ir.Expr
     try collectBranchPlaces(c, val, true, node, &places);
     if (places.items.len == 0) return;
     // The branch value is computed before the arguments after it, which could change the place before the call gets
-    // it (`gi(if (k == 1) &xs[0].ns[0] else &d, clob())`). A borrow `&p` is taken after them instead (F-260).
-    for (args[idx + 1 ..]) |later| {
-        if (runsCode(c, later)) {
-            return c.reportErrorFmt("`{}` borrows into the elements of a list from a branch expression, but a later argument of this call could change the place before the call gets the borrow. Compute that argument in a statement before this one.", &.{v(c.nodeString(node))}, node);
-        }
+    // it (`gi(if (k == 1) &xs[0].ns[0] else &d, clob())`). A borrow `&p` is taken after them instead (F-260). The
+    // count of calls after the argument was analyzed (`ArgSeq.calls`) tells, also for an argument that `seqFlush`
+    // moved into a hidden local.
+    if (later_call) {
+        return c.reportErrorFmt("`{}` borrows into the elements of a list from a branch expression, but a later argument of this call could change the place before the call gets the borrow. Compute that argument in a statement before this one.", &.{v(c.nodeString(node))}, node);
     }
     var marked: std.ArrayListUnmanaged(struct { slice: *ir.Expr, cond: BranchCond }) = .empty;
     defer marked.deinit(c.alloc);
     for (places.items) |place| {
         // As for a plain argument (`markArgSlices`): the element that holds the place in each list above it, not the
         // list that the value is or spans (`gl(if (k == 0) &a else &b)`, `a.span()`), whose own elements the callee
-        // reads again.
+        // reads again. A list whose elements a `scope` call lends (`&items(&rs)[0].ns[0]`) is marked whole.
+        if (place.elems and !place.own_list and (isManagedSlice(c, place.place.type) or isMarkedSpan(c, place.place.type)) and
+            slicePath(c, place.place, null))
+        {
+            if (!pathLocalsLive(c, place.place, 0)) {
+                return c.reportErrorFmt("`{}` borrows into the elements of a list through a local of a branch that has ended, so the borrow cannot be checked while the call that takes it runs. Keep the value of the branch expression in a local first.", &.{v(c.nodeString(place.place.node))}, place.place.node);
+            }
+            var range = try sliceBufferArgs(c, place.place, false, node);
+            if (condUsable(c, place.cond)) range = try guardRange(c, range, place.cond, false, node);
+            const id = try markRange(c, range, false, false, node, .initTemp());
+            try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
+        }
         var cur = place.place;
         while (try elemOfPlace(c, cur)) |elem| {
             cur = elem.slice;
@@ -5569,6 +5582,9 @@ const BorrowedPlace = struct {
     declared: bool = false,
     /// The branches that ran when the place was borrowed (`BranchCond`).
     cond: BranchCond = .{},
+    /// With `elems`: the place is the list that a branch value is or spans itself (`BranchLocal.lists`), not one whose
+    /// elements a `scope` call lends.
+    own_list: bool = false,
 };
 
 /// Adds to `out` the places that the value `expr` borrows: `&p`, the receiver of a `scope` call, and those in a struct

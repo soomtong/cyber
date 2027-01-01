@@ -3588,35 +3588,11 @@ pub const CaptureMark = union(enum) {
 };
 
 /// The control of a `switch` that a capture borrows from: the marks to make in the cases with such a capture.
-/// Whether the `switch` control `place` is in the memory of a vector, with no run-time marks: an element of a vector in
-/// place (`arr[0]`, `w.arr[0]`, `a[0]` of `a &[2]C`), also a field or a payload of one, that holds a case. A span of the
-/// vector can reorder or replace the elements (`sp.reverse()`, `arr.reverse()`), and it checks the marks of the elements.
-pub fn vectorCasePlace(c: *cy.Chunk, place: *ir.Expr) bool {
-    if (!place.type.holdsUnsafeCase(0)) return false;
-    var cur = place;
-    var n: usize = 0;
-    while (n < 64) : (n += 1) {
-        switch (cur.code) {
-            .field => cur = cur.cast(.field).rec,
-            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
-            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
-            .deref => {
-                const inner = cur.cast(.deref).expr;
-                if (inner.code != .call) return false;
-                const call = inner.cast(.call);
-                if (call.numArgs == 0 or !builtinIndex(c, call.func)) return false;
-                const rec_t = call.args[0].type.getRefLikeChild() orelse call.args[0].type;
-                if (rec_t.kind() == .vector or rec_t.kind() == .partial_vector) return true;
-                return false;
-            },
-            else => return false,
-        }
-    }
-    return false;
-}
-
 /// Marks the memory of the `switch` control, the target of its hidden local `anchor` (`control.*`), for a capture by
-/// borrow (`markCapture`), when it is an element of a vector (`vectorCasePlace`, N-233).
+/// borrow (`markCapture`) of a control that holds a case (N-233). The control can be in the memory of a vector
+/// (`arr[0]`, `e.*` of `e := &arr[0]`, `arr[0].!inner`), which has no marks of its own, and a span of it can reorder or
+/// replace the element (`sp.reverse()`). The mark covers only the control, and a write that checks no marks (a local
+/// that holds the control) is not affected.
 pub fn addControlMark(c: *cy.Chunk, control: *SwitchControl, anchor: *ir.Expr) !void {
     try control.marks.append(c.alloc, .{ .place = .{ .anchor = anchor, .ex = false, .node = control.node } });
 }

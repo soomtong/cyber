@@ -1884,8 +1884,9 @@ print(arr[..])      --> {1, 2, 3, 4, 5}
 print(arr[1..=2])   --> {2, 3}
 ```
 
-A capture by borrow of a case payload in an element of a vector (`switch arr[0]: case .s |&x|` of `[2]C` for a `C`
-with payloads) marks the element until the last use of the capture, as a borrow into the buffer of a list does. A span
+A capture by borrow of a case payload (`switch arr[0]: case .s |&x|` of `[2]C` for a `C` with payloads) marks the
+memory of the control until the last use of the capture, as a borrow into the buffer of a list does. The control can
+be read through a borrow (`switch e.*` of `e := &arr[0]`) or be a payload itself (`arr[0].!inner`, `arr[0].?`). A span
 of the vector that reorders or replaces that element meanwhile (`sp.reverse()`, `arr.reverse()`, `rev(arr)` for a
 `[&]C` parameter) panics: 'Cannot change `the order of the elements` while a local borrows `arr[0]`, ...'.
 

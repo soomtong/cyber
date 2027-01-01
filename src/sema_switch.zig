@@ -175,6 +175,19 @@ fn capturesBorrow(block: *ast.SwitchBlock, control_t: *cy.Type) bool {
     return false;
 }
 
+/// Whether a case captures the payload by borrow (`|&x|`), which points into the control itself.
+fn capturesRef(block: *ast.SwitchBlock) bool {
+    for (block.cases.slice()) |case_n| {
+        if (case_n.type() != .case_stmt) return true;
+        const case = case_n.cast(.case_stmt);
+        if (case.kind != .case) continue;
+        if (case.data.case.capture) |capture| {
+            if (capture.type() == .borrow) return true;
+        }
+    }
+    return false;
+}
+
 pub fn semaSwitchStmt(c: *cy.Chunk, block: *ast.SwitchBlock) !void {
     const var_start = c.varStack.items.len;
     // Determine the control type first.
@@ -194,7 +207,9 @@ pub fn semaSwitchStmt(c: *cy.Chunk, block: *ast.SwitchBlock) !void {
     if (captures) try sema_alias.collectCaptureMarks(c, &alias_control, control_place, created, global_created, true);
     var control = try sema_expr.semaLocal(c, control_local.id, block.expr);
     control = try sema_expr.semaDeref(c, control, block.expr);
-    if (captures and sema_alias.vectorCasePlace(c, control_place)) try sema_alias.addControlMark(c, &alias_control, control.ir);
+    if (captures and capturesRef(block) and control_place.type.holdsUnsafeCase(0)) {
+        try sema_alias.addControlMark(c, &alias_control, control.ir);
+    }
 
     var info = try SwitchInfo.init(c, block.expr, control, false, .{}, @ptrCast(block));
     defer info.deinit(c.alloc);
@@ -285,7 +300,9 @@ pub fn semaSwitchExpr(c: *cy.Chunk, block: *ast.SwitchBlock, cstr: sema.Cstr) !s
     if (captures) try sema_alias.collectCaptureMarks(c, &alias_control, control_place, created, global_created, true);
     var control = try sema_expr.semaLocal(c, control_local.id, block.expr);
     control = try sema_expr.semaDeref(c, control, block.expr);
-    if (captures and sema_alias.vectorCasePlace(c, control_place)) try sema_alias.addControlMark(c, &alias_control, control.ir);
+    if (captures and capturesRef(block) and control_place.type.holdsUnsafeCase(0)) {
+        try sema_alias.addControlMark(c, &alias_control, control.ir);
+    }
 
     var info = try SwitchInfo.init(c, block.expr, control, true, cstr, @ptrCast(block));
     defer info.deinit(c.alloc);

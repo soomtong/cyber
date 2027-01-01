@@ -2089,8 +2089,10 @@ element of an inner list at a computed index cannot be kept in a local, since th
 is not known (a computed index of the outermost list, `&zs[k + 1].ns[0]`, is fine):
 `v := if (c) &ys[k + 1][0] else &ys[0][0]` is the error '`&ys[k + 1][0]` borrows into the elements of a list in a
 branch that cannot be found again after the statement (a computed index or a call), ...'. So is a list that a `scope`
-call returns in a branch. An element of a list that
-a branch borrows (`v := &(if (c) &ys[0] else &zs)[0].ns[0]`) holds the lists of both branches. A list that a branch
+call returns in a branch, a `scope` call in a branch that lends a list at such an index (`&pk(&ys[i]).ns[0]` with the
+capture `i` of a `switch` case), and a span in a branch of an inner list (`(if (c) spi(&ys) else spi(&zs))[0]`, where
+`spi` returns `a[0].span()`). An element of a list that a branch borrows (`v := &(if (c) &ys[0] else &zs)[0].ns[0]`)
+or spans (`v := &(if (c) ys[0].span() else zs[0].span())[0].ns[0]`) holds the lists of both branches. A list that a branch
 does not borrow itself (a local borrow `r`, a call, the option of `?else`) or one further inside the branch value
 (`(if (c) w1 else w2).rows[0]`) cannot be found again, and keeping its element is the error '... borrows into the
 elements of a list that a branch expression gives, ...': keep the value of the branch expression in a local first.

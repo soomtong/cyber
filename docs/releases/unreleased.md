@@ -241,7 +241,9 @@
   꼴(`pick(&firstl(&ys)[0])`), 맵의 지역 변수가 아닌 키(`&m[h.name][0]`), 안쪽 리스트의 span을 돌려주는 호출
   (`&spi(&ys)[0].ns[0]`, `spi`가 `a[0].span()`)도 같다(N-323). 가지 안의 같은 꼴은 '... borrows into the elements
   of a list in a branch that cannot be found again after the statement (a computed index or a call), ...' 오류다(계산
-  인덱스의 가지 오류도 이 문구로 바뀌었다).
+  인덱스의 가지 오류도 이 문구로 바뀌었다). 가지 안에서 `switch` 캡처나 계산 인덱스의 리스트를 빌려주는 `scope` 호출
+  (`&pk(&ys[i]).ns[0]`)과 안쪽 리스트의 span을 주는 가지(`(if (c) spi(&ys) else spi(&zs))[0]`)도 이 오류다. 가지가 주는
+  리스트의 span(`(if (c) ys[0].span() else zs[0].span())[0]`)은 그 리스트를 표시해, 복사본으로 원소를 바꾸면 panic한다.
 - `for`가 `scope` 호출이 준 리스트나 계산 인덱스의 리스트를 돌면(`for firstl(&ys) |&it|`, `for rows[k - 1] |&r|`)
   그 버퍼가 표시되지 않아, 본문에서 복사본으로 원소를 바꾸면 캡처에서 빌린 자리가 해제된 메모리를 읽을 수 있었다
   (N-324). 이제 루프가 버퍼를 표시해 그런 쓰기는 panic한다.

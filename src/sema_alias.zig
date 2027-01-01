@@ -3828,6 +3828,18 @@ pub const BranchVal = struct {
     unheld: ?*ast.Node,
 };
 
+/// The list whose elements the span `expr` that a call returned is of: the `scope` argument `&list` of the call, when its
+/// elements are those of the span (`ys[0].span()`). A list of the same elements inside them is not told apart (N-325).
+fn spannedList(c: *cy.Chunk, expr: *ir.Expr) ?*ir.Expr {
+    if (expr.code != .call or !isMarkedSpan(c, expr.type)) return null;
+    var arg = scopeArgOf(expr) orelse return null;
+    arg = copiedFrom(c, arg);
+    if (arg.code != .address_of) return null;
+    const list = arg.cast(.address_of).expr;
+    if (!isManagedSlice(c, list.type) or elemType(list) != elemType(expr)) return null;
+    return list;
+}
+
 /// What a branch expression takes from the values of its branches (`takeBranchLists`).
 const TakenBranches = struct {
     unheld: ?*ast.Node = null,
@@ -3854,6 +3866,11 @@ fn takeBranchLists(c: *cy.Chunk, start: usize) !TakenBranches {
         while (e.code == .lift) e = e.cast(.lift).child;
         if (e.code == .address_of and isManagedSlice(c, e.cast(.address_of).expr.type)) {
             try c.alias_branch_lists.append(c.alloc, e.cast(.address_of).expr);
+            continue;
+        }
+        // A span of the elements of a list (`ys[0].span()`).
+        if (spannedList(c, e)) |list| {
+            try c.alias_branch_lists.append(c.alloc, list);
             continue;
         }
         // The value of an inner branch expression (`if (a) (if (b) &xs else &ys) else &zs`).
@@ -3894,9 +3911,23 @@ fn branchLocal(c: *cy.Chunk, expr: *ir.Expr) ?BranchLocal {
     return null;
 }
 
+/// `branchLocal` for a hidden local of the statement that copies the one of a branch expression (a span made
+/// addressable to index it, `(if (c) ys[0].span() else ...)[0]`, `Chunk.alias_temp_src`).
+fn branchLocalOf(c: *cy.Chunk, expr: *ir.Expr) ?BranchLocal {
+    var cur = expr;
+    var n: usize = 0;
+    while (n < 8) : (n += 1) {
+        if (branchLocal(c, cur)) |b| return b;
+        if (cur.code != .local) return null;
+        const src = tempSrc(c, cur) orelse return null;
+        cur = placeLocalRoot(src) orelse return null;
+    }
+    return null;
+}
+
 /// The branch value whose place cannot be marked again, of the branch expression whose hidden local `expr` reads.
 fn unheldLocal(c: *cy.Chunk, expr: *ir.Expr) ?*ast.Node {
-    return (branchLocal(c, expr) orelse return null).unheld;
+    return (branchLocalOf(c, expr) orelse return null).unheld;
 }
 
 /// Whether the branch value `expr` borrows a place that the end of the statement cannot mark: on the way to the place,
@@ -3918,12 +3949,15 @@ pub fn branchUnmarked(c: *cy.Chunk, expr: *ir.Expr) anyerror!bool {
             for (call.args[0..call.numArgs]) |arg| {
                 if ((isBorrowType(arg.type) or arg.type.info.borrow_only) and try branchUnmarked(c, arg)) return true;
             }
+            if (try lentListUnmarked(c, expr)) return true;
+            if (isMarkedSpan(c, expr.type) and elemType(expr).isManaged() and !try spanElemsMarked(c, expr)) return true;
         },
         .call_trait => {
             const call = expr.cast(.call_trait);
             for (call.args[0..call.nargs]) |arg| {
                 if ((isBorrowType(arg.type) or arg.type.info.borrow_only) and try branchUnmarked(c, arg)) return true;
             }
+            if (try lentListUnmarked(c, expr)) return true;
         },
         .field => return branchUnmarked(c, expr.cast(.field).rec),
         // The value of an inner branch expression (`W{a: if (b) &ys[k][0] else ...}`).
@@ -3936,6 +3970,10 @@ pub fn branchUnmarked(c: *cy.Chunk, expr: *ir.Expr) anyerror!bool {
             const place = expr.cast(.address_of).expr;
             if (placeCallRoot(place)) |call| {
                 if (try branchUnmarked(c, call)) return true;
+            }
+            // A `scope` call whose result a hidden local holds (`&spx(&ys[i])[0]`).
+            if (tempCallUnder(c, place)) |call| {
+                if (try lentListUnmarked(c, call)) return true;
             }
             if (placeLocalRoot(place)) |local| {
                 if (unheldLocal(c, local) != null) return true;
@@ -3951,6 +3989,28 @@ pub fn branchUnmarked(c: *cy.Chunk, expr: *ir.Expr) anyerror!bool {
             }
         },
         else => {},
+    }
+    return false;
+}
+
+/// Whether the `scope` call `call` in a branch lends a list whose elements own memory at a path that cannot be read again
+/// after the statement (`spx(&ys[i])` with the capture `i` of a `switch` case), so the list that the result borrows
+/// into is not marked.
+fn lentListUnmarked(c: *cy.Chunk, call: *ir.Expr) !bool {
+    if (!call.type.info.borrow_only and !isBorrowType(call.type)) return false;
+    const arg = scopeArgOf(call) orelse return false;
+    var lent: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
+    defer lent.deinit(c.alloc);
+    // `collectArgSlices` leaves out a path that is not `slicePath` (`&ys[k + 1]`), so look at the argument first.
+    var place = copiedFrom(c, arg);
+    if (place.code == .address_of) place = place.cast(.address_of).expr;
+    if ((isManagedSlice(c, place.type) or isMarkedSpan(c, place.type)) and elemType(place).isManaged() and
+        (!slicePath(c, place, null) or readsStmtLocal(c, place))) return true;
+    try collectArgSlices(c, arg, call.type, &lent);
+    for (lent.items) |q| {
+        if (!isManagedSlice(c, q.place.type) and !isMarkedSpan(c, q.place.type)) continue;
+        if (!elemType(q.place).isManaged()) continue;
+        if (readsStmtLocal(c, q.place)) return true;
     }
     return false;
 }
@@ -4400,7 +4460,9 @@ fn noteScopeValue(c: *cy.Chunk, res: sema.ExprResult, call_only: bool) !void {
         }
         return;
     }
-    if (cur.code != .call and cur.code != .call_trait) return;
+    // A place in what a `scope` call returned (`&pk(&ys[0]).ns[0]`) records what the call borrows.
+    const in_call = cur.code == .address_of and tempCallUnder(c, cur.cast(.address_of).expr) != null;
+    if (cur.code != .call and cur.code != .call_trait and !in_call) return;
     var slices: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     defer slices.deinit(c.alloc);
     try collectSlicePlaces(c, cur, &slices);
@@ -4419,6 +4481,7 @@ fn noteScopeValue(c: *cy.Chunk, res: sema.ExprResult, call_only: bool) !void {
         }
         try c.alias_created.append(c.alloc, entry);
     }
+    if (in_call) return;
     const rec = (try scopeReceiver(c, cur)) orelse return;
     // A place reached through a pointer that the compiler made (`n?.name_ref()` borrows `n` through one) is a
     // place of a local, which the borrow checker counts.
@@ -6340,9 +6403,13 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
         var cur = pl.place;
         while (try sliceOfPlace(c, cur)) |slice| {
             cur = slice;
-            if (!isManagedSlice(c, slice.type) or !elemType(slice).isManaged()) continue;
+            if (!isManagedSlice(c, slice.type) and !isMarkedSpan(c, slice.type)) continue;
+            if (!elemType(slice).isManaged()) continue;
             const root = placeLocalRoot(slice) orelse continue;
-            const branch = branchLocal(c, root) orelse continue;
+            const branch = branchLocalOf(c, root) orelse continue;
+            // A span that a branch gives marks the lists that its branches span (`ys[0].span()`, `takeBranchLists`). Other
+            // spans are marked through what their `scope` calls borrow (`hh.items()`, N-48).
+            if (!isManagedSlice(c, slice.type) and branch.lists == null) continue;
             // Only the list that a branch value borrows itself can be marked. A list reached from it (`(if ...).rows`,
             // `(o?.rows_of(&h)).?`) would need its path on each branch.
             var base = slice;

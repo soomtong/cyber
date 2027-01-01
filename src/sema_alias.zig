@@ -9319,6 +9319,8 @@ fn unsubstPlace(c: *cy.Chunk, place: *ir.Expr) !*ir.Expr {
         error.Unexpected => return place,
         else => return err,
     };
+    // A variable that a lambda captured (`p.fm()` in `fn(): r := p.fm()`, N-351).
+    if (substOrig(c, root).code == .captured) return orig;
     const orig_root = placeLocalRoot(orig) orelse return place;
     if (orig_root.code != .local) return place;
     const id = liveLocalOfIr(c, orig_root.cast(.local).id) orelse return place;

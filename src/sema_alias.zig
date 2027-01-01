@@ -1750,11 +1750,14 @@ fn collectBranchPlaces(c: *cy.Chunk, val: *ir.Expr, for_call: bool, node: *ast.N
         if (e.proc != depth or !e.slice or (e.arg_only and !for_call) or e.call_only) continue;
         const from = out.items.len;
         try collectSlicePlaces(c, e.expr, out);
-        for (out.items[from..]) |*pl| pl.cond = e.cond;
+        for (out.items[from..]) |*pl| {
+            pl.cond = e.cond;
+            pl.branch_res = val;
+        }
     }
     if (branch.lists) |range| {
         for (c.alias_branch_lists.items[range[0]..range[1]]) |blist| {
-            try out.append(c.alloc, .{ .place = blist.expr, .ex = false, .node = node, .slice = true, .elems = true, .cond = blist.cond, .own_list = true });
+            try out.append(c.alloc, .{ .place = blist.expr, .ex = false, .node = node, .slice = true, .elems = true, .cond = blist.cond, .own_list = true, .branch_res = val });
         }
     }
 }
@@ -1785,7 +1788,7 @@ fn markBranchArg(c: *cy.Chunk, later_call: bool, arg: *ir.Expr, node: *ast.Node,
         // list that the value is or spans (`gl(if (k == 0) &a else &b)`, `a.span()`), whose own elements the callee
         // reads again. A list whose elements a `scope` call lends (`&items(&rs)[0].ns[0]`) is marked whole.
         if (lentList(c, place)) {
-            try checkBranchPath(c, place.place, "call that takes it");
+            try checkBranchPath(c, place, place.place, "call that takes it");
             try jobs.append(c.alloc, .{ .slice = place.place, .cond = place.cond });
         }
         var cur = place.place;
@@ -1796,8 +1799,8 @@ fn markBranchArg(c: *cy.Chunk, later_call: bool, arg: *ir.Expr, node: *ast.Node,
                 try checkBranchIndex(c, place, slice, "call that takes it");
                 continue;
             }
-            if (lent and hiddenGoneRoot(c, slice)) continue;
-            try checkBranchPath(c, slice, "call that takes it");
+            if (lent and isLocalPath(slice) and hiddenGoneRoot(c, slice, branchLimit(c, place))) continue;
+            try checkBranchPath(c, place, slice, "call that takes it");
             // Narrowed to the element when its index is a local or a constant, as a plain argument is.
             const index: ?*ir.Expr = if (elem.index) |index| (if (index.code == .const64 or (index.code == .local and plainLiveLocal(c, index))) index else null) else null;
             try jobs.append(c.alloc, .{ .slice = slice, .cond = place.cond, .index = index });
@@ -1863,17 +1866,22 @@ fn lendsLists(places: []const BorrowedPlace) bool {
     return false;
 }
 
-/// Reports a path of a branch that reads a local which has ended (a capture, the hidden local of an inner branch).
-fn checkBranchPath(c: *cy.Chunk, slice: *ir.Expr, comptime what: []const u8) !void {
-    if (pathLocalsLive(c, slice, 0)) return;
-    return c.reportErrorFmt("`{}` borrows into the elements of a list through a local of a branch that has ended, so the borrow cannot be checked while the " ++ what ++ " runs. Keep the value of the branch expression in a local first.", &.{v(c.nodeString(slice.node))}, slice.node);
+/// Reports a path of a branch that reads a local which has ended (a capture, the hidden local of an inner branch). The
+/// IR id of such a local can be taken by a local declared after the branch expression (another branch value of the
+/// statement, a mark), so a local counts only when it was declared before the hidden local of the branch
+/// (`BorrowedPlace.branch_res`).
+fn checkBranchPath(c: *cy.Chunk, place: BorrowedPlace, slice: *ir.Expr, comptime what: []const u8) !void {
+    if (pathLocalsLive(c, slice, branchLimit(c, place), 0)) return;
+    const what_text = if (c.alias_mark_sink != null and std.mem.eql(u8, what, "loop")) "case" else what;
+    return c.reportErrorFmt("`{}` borrows into the elements of a list through a local of a branch that has ended, so the borrow cannot be checked while the {} runs. Keep the value of the branch expression in a local first.", &.{ v(c.nodeString(slice.node)), v(what_text) }, slice.node);
 }
 
 /// Reports a list of a branch that cannot be found again (a computed index or a call, N-319). The body of a `?.`
 /// chain has no field and is left unmarked, as before.
 fn checkBranchIndex(c: *cy.Chunk, place: BorrowedPlace, slice: *ir.Expr, comptime what: []const u8) !void {
     if ((place.cond.mask == 0 and !place.cond.untagged) or !isManagedSlice(c, slice.type) or !elemType(slice).isManaged()) return;
-    return c.reportErrorFmt("`{}` borrows into the elements of a list in a branch that cannot be found again (a computed index or a call), so the borrow cannot be checked while the " ++ what ++ " runs. Compute the index or the list in a statement before this one.", &.{v(c.nodeString(slice.node))}, slice.node);
+    const what_text = if (c.alias_mark_sink != null and std.mem.eql(u8, what, "loop")) "case" else what;
+    return c.reportErrorFmt("`{}` borrows into the elements of a list in a branch that cannot be found again (a computed index or a call), so the borrow cannot be checked while the {} runs. Compute the index or the list in a statement before this one.", &.{ v(c.nodeString(slice.node)), v(what_text) }, slice.node);
 }
 
 /// Marks the `unmarkedPlacesUnder` of `place`.
@@ -3350,7 +3358,10 @@ pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize, global
     // The lists that hold the places of the branches, which the iterator reads (`for (if (k == 0) xs[0].ns.span() else
     // ys.span()) |v|`, N-338), as for a loop over the place itself (`markOuterSlices`). For a `switch`, the cases that
     // borrow from the control mark them (`markCapture`, N-340).
-    if (branchLocalUnder(c, iterable)) |local| try markBranchOuterSlices(c, local, node);
+    // `collectCaptureMarks` has marked those of a `switch` control.
+    if (c.alias_mark_sink == null) {
+        if (branchLocalUnder(c, iterable)) |local| try markBranchOuterSlices(c, local, node);
+    }
     if (!readsBranchResult(c, iterable, created, 0)) return false;
     var places: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     defer places.deinit(c.alloc);
@@ -4371,19 +4382,22 @@ fn sameCond(a: BranchCond, b: BranchCond) bool {
 }
 
 /// Whether every local that the path `expr` reads, also in an index, is in scope.
-fn pathLocalsLive(c: *cy.Chunk, expr: *ir.Expr, depth: usize) bool {
+fn pathLocalsLive(c: *cy.Chunk, expr: *ir.Expr, limit: ?usize, depth: usize) bool {
     if (depth > 32) return false;
     return switch (expr.code) {
-        .local => liveLocalOfIr(c, expr.cast(.local).id) != null,
-        .address_of => pathLocalsLive(c, expr.cast(.address_of).expr, depth + 1),
-        .field => pathLocalsLive(c, expr.cast(.field).rec, depth + 1),
-        .deref => pathLocalsLive(c, expr.cast(.deref).expr, depth + 1),
-        .unwrap_nz => pathLocalsLive(c, expr.cast(.unwrap_nz).option, depth + 1),
-        .unwrap_addr => pathLocalsLive(c, expr.cast(.unwrap_addr).choice, depth + 1),
+        .local => blk: {
+            const id = liveLocalOfIr(c, expr.cast(.local).id) orelse break :blk false;
+            break :blk if (limit) |l| id < l else true;
+        },
+        .address_of => pathLocalsLive(c, expr.cast(.address_of).expr, limit, depth + 1),
+        .field => pathLocalsLive(c, expr.cast(.field).rec, limit, depth + 1),
+        .deref => pathLocalsLive(c, expr.cast(.deref).expr, limit, depth + 1),
+        .unwrap_nz => pathLocalsLive(c, expr.cast(.unwrap_nz).option, limit, depth + 1),
+        .unwrap_addr => pathLocalsLive(c, expr.cast(.unwrap_addr).choice, limit, depth + 1),
         .call => blk: {
             const call = expr.cast(.call);
             for (call.args[0..call.numArgs]) |arg| {
-                if (!pathLocalsLive(c, arg, depth + 1)) break :blk false;
+                if (!pathLocalsLive(c, arg, limit, depth + 1)) break :blk false;
             }
             break :blk true;
         },
@@ -5721,6 +5735,8 @@ const BorrowedPlace = struct {
     /// With `elems`: the place is the list that a branch value is or spans itself (`BranchLocal.lists`), not one whose
     /// elements a `scope` call lends.
     own_list: bool = false,
+    /// The hidden local of the branch expression that gave the place (`collectBranchPlaces`).
+    branch_res: ?*ir.Expr = null,
 };
 
 /// Adds to `out` the places that the value `expr` borrows: `&p`, the receiver of a `scope` call, and those in a struct
@@ -7201,7 +7217,7 @@ fn markBranchOuterSlices(c: *cy.Chunk, val: *ir.Expr, node: *ast.Node) !void {
         // A list whose elements a `scope` call of a branch lends (`firsts(&xs).ns.span()`): the whole list, as the
         // call marks it (`markBranchArg`), and the lists that hold it.
         if (lentList(c, place)) {
-            try checkBranchPath(c, place.place, "loop");
+            try checkBranchPath(c, place, place.place, "loop");
             try jobs.append(c.alloc, .{ .slice = place.place, .cond = place.cond });
         }
         var cur = place.place;
@@ -7214,8 +7230,8 @@ fn markBranchOuterSlices(c: *cy.Chunk, val: *ir.Expr, node: *ast.Node) !void {
             }
             // The result of a `scope` call of the branch in the hidden local of the branch, which has ended: the lists
             // that the call lends are marked whole above.
-            if (lent and hiddenGoneRoot(c, slice)) continue;
-            try checkBranchPath(c, slice, "loop");
+            if (lent and isLocalPath(slice) and hiddenGoneRoot(c, slice, branchLimit(c, place))) continue;
+            try checkBranchPath(c, place, slice, "loop");
             try jobs.append(c.alloc, .{ .slice = slice, .cond = place.cond });
         }
     }
@@ -7240,12 +7256,39 @@ fn markBranchOuterSlices(c: *cy.Chunk, val: *ir.Expr, node: *ast.Node) !void {
 
 const BranchMarked = struct { slice: *ir.Expr, cond: BranchCond, index: ?*ir.Expr = null };
 
+/// The position in the stack of the hidden local of the branch expression that gave `place`: the locals that a path of
+/// the branch reads must be below it (`checkBranchPath`).
+fn branchLimit(c: *cy.Chunk, place: BorrowedPlace) ?usize {
+    const res = place.branch_res orelse return null;
+    // Found by its declaration: the call that takes the value can have moved it (`.dead`), and its IR id taken again.
+    const decl = (branchLocalOf(c, res) orelse return null).decl orelse return null;
+    var i = c.varStack.items.len;
+    while (i > c.proc().varStart) {
+        i -= 1;
+        const local = &c.varStack.items[i];
+        if ((local.type == .local or local.type == .dead) and @as(*ir.Stmt, @ptrCast(local.inner.local.declIrStart)) == decl) return i;
+    }
+    return null;
+}
+
+/// Whether `expr` is a local itself, through `.*` and `&` (not a place inside it).
+fn isLocalPath(expr: *ir.Expr) bool {
+    var cur = expr;
+    while (cur.code == .deref or cur.code == .address_of) {
+        cur = if (cur.code == .deref) cur.cast(.deref).expr else cur.cast(.address_of).expr;
+    }
+    return cur.code == .local;
+}
+
 /// Whether the path `expr` starts at the result of a call of a branch (`items(&xs)` of `items(&xs)[0].ns.span()`),
 /// kept in a hidden local of the branch that has ended. Its entry can be gone from the stack, so the local is known by
 /// its node, the call; a capture or a local of the program is a name.
-fn hiddenGoneRoot(c: *cy.Chunk, expr: *ir.Expr) bool {
+fn hiddenGoneRoot(c: *cy.Chunk, expr: *ir.Expr, limit: ?usize) bool {
     const root = placeLocalRoot(expr) orelse return false;
-    if (liveLocalOfIr(c, root.cast(.local).id) != null) return false;
+    if (liveLocalOfIr(c, root.cast(.local).id)) |id| {
+        // Its IR id taken by a local declared after the branch expression.
+        if (limit == null or id < limit.?) return false;
+    }
     return root.node.type() == .callExpr;
 }
 

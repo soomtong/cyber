@@ -480,6 +480,31 @@ pub fn isPlainType(type_: *cy.Type) bool {
 }
 
 /// The IR id of the local at the root of a place: `x`, `x.a.b`, `p.*`, `p.a` of a borrow `p`.
+/// The local that the place `expr` is a part of, through fields, dereferences, unwraps, payloads and elements, as
+/// `sema_alias.placeLocalRoot` finds it.
+fn writeRoot(expr: *Expr) ?u8 {
+    var cur = expr;
+    var n: usize = 0;
+    while (n < 64) : (n += 1) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .case => cur = cur.cast(.case).child,
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs == 0 or !std.mem.startsWith(u8, call.func.name(), "@index")) return null;
+                cur = call.args[0];
+            },
+            .local => return cur.cast(.local).id,
+            else => return null,
+        }
+    }
+    return null;
+}
+
 pub fn rootLocal(expr: *Expr) ?u8 {
     var cur = expr;
     while (true) {
@@ -1049,8 +1074,10 @@ pub const Buffer = struct {
     pub fn newStmt(self: *Buffer, comptime code: StmtCode, node: *ast.Node, data: StmtImpl(code)) !*Stmt {
         if (code == .release) try self.reach(data.deinit_obj);
         if (code == .set_local) try self.local_writes.append(self.alloc, data.id);
-        // A field of a local is a part of it (`h.p = &c`): a path through that field reads another value afterwards.
-        if (code == .set_field) if (rootLocal(data.field)) |id| try self.local_writes.append(self.alloc, id);
+        // A part of a local (`h.p = &c`, `h.o.?.p = &c`, `hs[0].p = &c`, `p.* = v`): a path through it reads another value
+        // afterwards.
+        if (code == .set_field) if (writeRoot(data.field)) |id| try self.local_writes.append(self.alloc, id);
+        if (code == .set_deref) if (writeRoot(data.ptr)) |id| try self.local_writes.append(self.alloc, id);
         if (code == .set_field and self.lent_write == null and data.field.type.isManaged()) {
             if (valueRoot(data.field)) |id| {
                 if (self.lent.isSet(id)) self.lent_write = node;

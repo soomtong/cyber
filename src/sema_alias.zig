@@ -570,6 +570,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
                 }
                 // Borrows that a struct literal or an option holds (`usew(W{p: &m.*})`, `&m.*` for `n ?&M`, N-18).
                 if (!script_) continue;
+                try markBranchArg(c, arg, node, key);
                 // What a `scope` call on a borrow returned, or a literal that holds such a result (`hv(V{r: t.fit()})`,
                 // `hv(t.vw())` of `t &P`, N-353).
                 if (i != scope_idx and arg.type.info.borrow_only) try markScopeResultLists(c, arg, null, null, node, key);
@@ -605,6 +606,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
         }
         if (!from_ptr and arg.code != .address_of) {
             if (script_) try checkBranchArg(c, arg);
+            if (script_ and !ex) try markBranchArg(c, arg, node, key);
             // For a borrow that a `scope` call returned (`use(first(&h), h)`), mark the places that the call borrows.
             if (try scopeReceiver(c, arg)) |rec| {
                 if (script == null) script = callMayRunScript(c, callee, args, skip);
@@ -1726,6 +1728,63 @@ fn markCallLists(c: *cy.Chunk, val: *ir.Expr, span: bool, marked: ?*ir.Expr, ex_
             if (ex_t) |t| if ((slice.type.id() == t.id() or mayHold(c, t, slice.type, 0)) and !payloadElem(elemType(slice))) continue;
             const id = try markSliceBuffer(c, slice, false, false, false, node, if (key != null) .initTemp() else null);
             if (id != cy.NullId) if (key) |k| try c.call_marks.append(c.alloc, .{ .key = k, .id = id });
+        }
+    }
+}
+
+/// Adds to `out` the places in the elements of managed slices that the branches of the branch expression read out of
+/// the hidden local `val` borrow, and the lists that they borrow themselves, each with the condition of its branch.
+/// Those without a usable condition (`condUsable`) are left out: their paths cannot be read only when they ran.
+fn collectBranchPlaces(c: *cy.Chunk, val: *ir.Expr, for_call: bool, node: *ast.Node, out: *std.ArrayListUnmanaged(BorrowedPlace)) anyerror!void {
+    const branch = branchLocalOf(c, val) orelse return;
+    const depth = c.semaProcs.items.len;
+    const items = c.alias_created.items;
+    for (items[@min(branch.created[0], items.len)..@min(branch.created[1], items.len)]) |e| {
+        // The call that takes the value made its borrows end with it (`clearBranchCreated`).
+        if (e.proc != depth or !e.slice or (e.arg_only and !for_call) or e.call_only) continue;
+        if (!condUsable(c, e.cond)) continue;
+        const from = out.items.len;
+        try collectSlicePlaces(c, e.expr, out);
+        for (out.items[from..]) |*pl| pl.cond = e.cond;
+    }
+    if (branch.lists) |range| {
+        for (c.alias_branch_lists.items[range[0]..range[1]]) |blist| {
+            if (!condUsable(c, blist.cond)) continue;
+            try out.append(c.alloc, .{ .place = blist.expr, .ex = false, .node = node, .slice = true, .elems = true, .cond = blist.cond });
+        }
+    }
+}
+
+/// Marks, while the call `key` runs, the lists that a branch expression passed as an argument borrows into
+/// (`g(if (b) &xs[i].ns[0] else &d)`, `gs(if (b) xs[i].ns.span() else ds.span())`, N-234). Each mark reads its path
+/// only when its branch ran (`guardRange`). A branch without a usable condition is not marked.
+fn markBranchArg(c: *cy.Chunk, arg: *ir.Expr, node: *ast.Node, key: usize) !void {
+    if (!arg.type.info.borrow_only and !isBorrowType(arg.type)) return;
+    var val = arg;
+    while (val.code == .lift) val = val.cast(.lift).child;
+    if (val.code != .local) return;
+    if (branchLocalOf(c, val) == null) return;
+    var places: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
+    defer places.deinit(c.alloc);
+    try collectBranchPlaces(c, val, true, node, &places);
+    var marked: std.ArrayListUnmanaged(struct { slice: *ir.Expr, cond: BranchCond }) = .empty;
+    defer marked.deinit(c.alloc);
+    for (places.items) |place| {
+        var cur = place.place;
+        var elems = place.elems;
+        while (if (elems) cur else try sliceOfPlace(c, cur)) |slice| {
+            elems = false;
+            cur = slice;
+            if (!isManagedSlice(c, slice.type) and !isMarkedSpan(c, slice.type)) continue;
+            if (!slicePath(c, slice, null)) continue;
+            if (for (marked.items) |m| {
+                if (samePath(m.slice, slice) and m.cond.mask == place.cond.mask and m.cond.value == place.cond.value) break true;
+            } else false) continue;
+            try marked.append(c.alloc, .{ .slice = slice, .cond = place.cond });
+            var range = try sliceBufferArgs(c, slice, false, node);
+            range = try guardRange(c, range, place.cond, false, node);
+            const id = try markRange(c, range, false, false, node, .initTemp());
+            try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
         }
     }
 }
@@ -3494,7 +3553,11 @@ fn noteCallOfCreated(c: *cy.Chunk, callee: ?*cy.Func, scope_param: u8, args: []c
         if (i < skip.len and skip[i]) continue;
         const arg_only = if (callee != null or scope_param != cy.NullU8) scope_param != i else false;
         switch (arg.code) {
-            .call, .local => clearCreated(c, arg.node, depth, script, arg_only),
+            .local => {
+                clearCreated(c, arg.node, depth, script, arg_only);
+                clearBranchCreated(c, arg, depth, script);
+            },
+            .call => clearCreated(c, arg.node, depth, script, arg_only),
             // The borrows that a value argument holds (`pick(W{p: &m.*})`, `usem(W{p: &m.*}.p)`): the call marks them
             // while it runs too (`wrappedPlaces`, N-19, N-20).
             .init, .init_case, .lift, .field, .deref, .unwrap_nz, .address_of => clearWrapped(c, arg, depth, script, arg_only),
@@ -3537,6 +3600,19 @@ fn clearCreated(c: *cy.Chunk, node: *ast.Node, depth: usize, script: bool, arg_o
         if (e.proc != depth or e.expr.node != node) continue;
         if (script) e.later = e.later_arg;
         if (arg_only) e.arg_only = true;
+    }
+}
+
+/// `clearCreated` for the borrows of the branches of a branch expression passed as an argument, which the call marks
+/// while it runs when their condition is usable (`markBranchArg`, N-234). An exclusive one is not marked. They stay
+/// borrows of the statement (no `arg_only`): `checkArgBorrows` compares them with the other arguments (`collectBranch`).
+fn clearBranchCreated(c: *cy.Chunk, arg: *ir.Expr, depth: usize, script: bool) void {
+    if (arg.type.kind() == .ex_borrow) return;
+    const branch = branchLocalOf(c, arg) orelse return;
+    const items = c.alias_created.items;
+    for (items[@min(branch.created[0], items.len)..@min(branch.created[1], items.len)]) |*e| {
+        if (e.proc != depth or !e.slice or !condUsable(c, e.cond)) continue;
+        if (script) e.later = e.later_arg;
     }
 }
 
@@ -6928,7 +7004,12 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
     // A `return` gives the borrow to the caller, which `Func.scope_inner` tells about.
     c.alias_note_keeps = p.target != cy.NullId or c.alias_return == .none;
     defer c.alias_note_keeps = saved_keeps;
-    try collectSlicePlaces(c, p.init, &places);
+    c.alias_branch_places = true;
+    collectSlicePlaces(c, p.init, &places) catch |err| {
+        c.alias_branch_places = false;
+        return err;
+    };
+    c.alias_branch_places = false;
     // The places from the branches start here.
     var branch_start: usize = std.math.maxInt(usize);
     if (places.items.len == 0 or readsGoneLocal(c, p.init, 0)) {
@@ -7151,6 +7232,9 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
                 if (c.alias_note_keeps and expr.type.info.borrow_only) try noteScopeKeep(c, expr, isMarkedSpan(c, expr.type));
                 try collectSlicePlaces(c, call.args[idx], out);
                 try collectArgSlices(c, call.args[idx], expr.type, out);
+                // A branch expression as the argument (`first(if (k == 0) &a else &b)`, N-336), for a local that keeps
+                // the result: the marks read the paths of the branch that ran (`holdSliceBuffers`).
+                if (c.alias_branch_places) try collectBranchPlaces(c, copiedFrom(c, call.args[idx]), false, expr.node, out);
             }
             if (call.numArgs == 1 and call.args[0].code == .init and call.args[0].type.kind() == .option) {
                 try collectSlicePlaces(c, call.args[0], out);

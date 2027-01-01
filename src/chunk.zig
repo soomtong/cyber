@@ -294,6 +294,9 @@ pub const Chunk = struct {
     alias_branch_lists: std.ArrayList(cy.sema_alias.BranchList) = .empty,
     /// The hidden `_branch` locals whose fields the branches of a branch expression set (`sema_alias.BranchCond`).
     alias_branch_tags: std.ArrayList(cy.sema_alias.BranchTagLocal) = .empty,
+    /// `sema_alias.collectSlicePlaces` adds the places of a branch expression that a `scope` call is lent, for a local
+    /// that keeps its result (`holdSliceBuffers`).
+    alias_branch_places: bool = false,
     /// The `scope` calls of a program function that branch values are (`sema_alias.BranchLocal.calls`).
     alias_branch_calls: std.ArrayList(*cy.ir.Expr) = .empty,
     /// The branch values of the `if` and `switch` expressions and `?else` · `!else` of the statement being analyzed that

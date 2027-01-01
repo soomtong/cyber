@@ -2094,7 +2094,9 @@ A local or a loop that borrows an element holds all the elements that its slice 
 the end of the statement, so its index is kept in the statement too. The same holds for an element that a `scope` call
 borrows (`v := &inner(&ys[k + 1][0]).*`). The paths of a branch expression are read again only for the branch that
 ran: `o := if (i < 1) &xs[i][0] else &d` with `i` 9 does not read `xs[9]`, and a map entry of a branch
-(`&(if (m.contains(key)) &m[key] else &zs)[0].ns[0]`) is looked up only when that branch ran. A branch of an `if` or a `switch` expression or of `?else` that borrows an
+(`&(if (m.contains(key)) &m[key] else &zs)[0].ns[0]`) is looked up only when that branch ran. The same holds for a
+branch expression passed straight to a call (`g(if (b) &xs[i].ns[0] else &d)`), which marks the lists of the branch
+that ran while the call runs, and for one lent to a `scope` call (`v := &first(if (k == 0) &a else &b).ns[0]`). A branch of an `if` or a `switch` expression or of `?else` that borrows an
 element of an inner list at a computed index cannot be kept in a local, since the index of the branch that did not run
 is not known (a computed index of the outermost list, `&zs[k + 1].ns[0]`, is fine):
 `v := if (c) &ys[k + 1][0] else &ys[0][0]` is the error '`&ys[k + 1][0]` borrows into the elements of a list in a

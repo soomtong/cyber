@@ -345,6 +345,9 @@
   `o := if (i < 1) &xs[i][0] else &d`가 `i`가 9일 때 'The index 9 is out of bounds.'로 죽었다. 이제 각 갈래가 끝날 때 숨은
   `_branch` 지역에 번호를 쓰고, 표시는 그 갈래가 돌았을 때만 경로를 읽는다(`if` · `switch` 식, `?else` · `!else`). 가지가
   맵 항목을 빌리는 꼴(`&(if (m.contains(key)) &m[key] else &zs)[0].ns[0]`)도 오류(N-320) 대신 받는다.
+- 가지 식을 인자로 바로 넘기면(`g(if (b) &xs[i].ns[0] else &d)`, span도) 표시가 없어 callee가 사본으로 바꾸면 해제된
+  메모리를 읽던 구멍을 막았다(N-234). `scope` 호출의 인자가 가지 식인 꼴(`v := &first(if (k == 0) &a else &b).ns[0]`)도
+  같다(N-336). 둘 다 그 갈래가 돌았을 때만 경로를 읽는다.
 - `scope` 결과를 바로 인자로 넘기는 꼴의 남은 구멍을 막았다(N-353): builtin이 겹친 자리(`t.fit().ns.span()[1..]`),
   옵션 · 컨테이너 결과(`ho(t.fit())`, `hv(t.vw())`), 빌림 수신자(`hn(t.n0())` of `t &P`). 빌려 준 리스트의 원소 안
   리스트로 빌리는 결과는 지역 변수처럼 '`t.g()` can borrow into a list inside an element ..., so the borrow cannot be

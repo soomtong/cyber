@@ -2132,7 +2132,8 @@ of a list that cannot be found again after the statement, so it cannot be checke
 `fstp(gq.?)` of `gq ?^P` or `fstp(gh.r)` of a field, for `gp ^P`, where `fstp` returns `&t.rows[0][1]`): the call holds a copy of the reference that ends with the statement.
 Keep the reference in a local first (`q := gp`, then `r := fstp(q)`). A call marks only the outer lists that its `scope` argument lends, so a local or a loop cannot keep what a
 `scope` function returns from a list inside an element of such a list (`fn (scope &H) fst() -> scope &It: return
-&self.es[0].items[0]`, `a[0].kids.span()`, a list in a vector field `&self.vs[0][0]`): `v := h.fst()` is the error
+&self.es[0].items[0]`, `a[0].kids.span()`, a list in a vector field `&self.vs[0][0]` or in a map value
+`&self.m['a'][0]`): `v := h.fst()` is the error
 '`h.fst()` can borrow into a list inside an element of a list or a vector that `fst` is lent, which the call does not
 mark, ...'. So is a loop or a `switch` over the result (`for h.fst().ns |&v|`, `switch h.fst():`). A loop over a span
 that the call returns marks the buffer that the span points into, so it is refused only when the owner of that buffer

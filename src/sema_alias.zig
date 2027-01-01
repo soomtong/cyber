@@ -9374,7 +9374,13 @@ fn inVector(c: *cy.Chunk, list: *ir.Expr) !bool {
                     cur = inner;
                     continue;
                 }
-                const container = (try sliceOfElem(c, inner.cast(.call))) orelse return false;
+                const call = inner.cast(.call);
+                // A value of a map (`self.m['a']`): a call does not know how many entries to mark (N-240).
+                if (call.numArgs > 0 and builtinIndex(c, call.func)) {
+                    const rec_t = call.args[0].type.getRefLikeChild() orelse call.args[0].type;
+                    if (rec_t.isInstanceOf(c.sema.map_tmpl) or rec_t.isInstanceOf(c.sema.hash_map_tmpl)) return true;
+                }
+                const container = (try sliceOfElem(c, call)) orelse return false;
                 switch (container.type.kind()) {
                     .vector, .partial_vector => return true,
                     else => return false,

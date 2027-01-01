@@ -431,6 +431,9 @@
   프로그램 코드를 돌리지 않고 리스트를 바꾸지 않는 builtin 함수(`str` 복사, 리스트 리터럴, `ys.len()`,
   `name + 'x'`, plain 값의 문자열 템플릿)는 세지 않는다. 리스트를 바꿀 수 있는 builtin(`o: xs.pop()`)은 센다.
   리터럴 필드는 적은 순서가 아니라 타입이 선언한 순서로 돌므로, 타입이 가지 필드보다 먼저 선언한 필드는 괜찮다.
+- `scope` 호출이 인자의 맵 값 안 리스트 원소를 빌려 주면(`fn (scope &T) fst() -> scope &int: return
+  &self.m['a'][0][1]`) 그 원소를 표시하지 않아 사본의 쓰기 뒤 해제된 메모리를 읽던 구멍을 막았다(N-240). 벡터 꼴처럼
+  '... can borrow into a list inside an element of a list or a vector that `fst` is lent, ...' 오류다.
 - `scope` 함수가 인자의 옵션 · case 필드에 든 빌림을 돌려주면(`fn hodd(scope h &HH) -> scope &D: return h.od.?`,
   `od ?&D`) 그 빌림 너머의 리스트를 어느 호출도 표시하지 않아, 결과 안으로 빌린 지역(`v := &dd(hodd(&h)).ns[0]`,
   `&self.q.?.rows[0][1]`를 돌려주는 `t.fst()`)이 사본의 원소 교체 뒤 해제된 메모리를 읽던 구멍을 막았다(N-365).

@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.18-dev 1189-b665215",
+  "version": "v0.5.18-dev 1190-0899374",
   "types": [
     {"module": "core", "name": "void", "syntax": "void", "kind": "builtin",
       "methods": [],
@@ -3533,6 +3533,8 @@
     {"module": "random", "name": "secure_bytes", "sig": "secure_bytes(n int) -> []byte", "doc": "Returns `n` secure random bytes, for keys and tokens. They come from the secure source of the system, which does not keep a generator in the process. Panics when the system has no secure source."},
     {"module": "random", "name": "secure_int", "sig": "secure_int(r Range) -> int", "doc": "Returns an integer of the range from the secure source, every value equally likely. Use it for a password, a code or a choice that must not be guessed. An empty range panics."},
     {"module": "random", "name": "uuid4", "sig": "uuid4() -> str", "doc": "Returns a random UUID of version 4 (RFC 9562) from the secure source, in its usual form of 36 lower-case characters: `'1b4e28ba-2fa1-41d2-883f-0016d3cca427'`. It is like Python's `uuid.uuid4()` and JavaScript's `crypto.randomUUID()`."},
+    {"module": "random", "name": "uuid7", "sig": "uuid7() -> str", "doc": "Returns a UUID of version 7 (RFC 9562): 48 bits of Unix milliseconds, then a counter and secure random bits, in the form of `uuid4`: `'019b7a2c-3f10-7c4e-9a61-5d0b2e8f4c17'`. They sort by the time they were made, so they suit the keys of a database, whose index grows at its end. The UUIDs of one process increase in the order they are made, also across threads and when the clock goes back: in the same millisecond a 42-bit counter goes up, as in Python 3.14's `uuid.uuid7()`. Like Bun's `randomUUIDv7()` and Rust's `Uuid::now_v7()`. The time in it tells when the UUID was made, so use `uuid4` where that must not be known."},
+    {"module": "random", "name": "uuid5", "sig": "uuid5(namespace str, name str) -> str", "doc": "Returns the UUID of version 5 (RFC 9562) of `name` in the namespace `namespace`, a UUID such as `random.ns_dns`: the same UUID for the same two, made from their SHA-1. `random.uuid5(random.ns_dns, 'python.org')` is `'886313e1-3b8a-5372-9b90-0c9aee199e5d'`, as Python's `uuid.uuid5(uuid.NAMESPACE_DNS, 'python.org')`. The namespace comes first, as in Python and Rust (Bun's `randomUUIDv5` takes the name first). It is 36 characters with hex digits of either case; another form panics."},
     {"module": "random", "name": "token_hex", "sig": "token_hex(n int) -> str", "doc": "Returns `n` secure random bytes as `2 * n` lowercase hex digits: `token_hex(16)` is a 32-digit token."},
     {"module": "retry", "name": "spaced", "sig": "spaced(d time.Duration) -> Policy", "doc": "Returns a policy that waits `d` before every retry, measured from the end of the last try."},
     {"module": "retry", "name": "exponential", "sig": "exponential(base time.Duration) -> Policy", "doc": "Returns a policy that waits `base` before the first retry, and twice the last wait before each next one. `exponential(time.millis(100))` waits 100 ms, then 200 ms, then 400 ms, and so on. Use `cap` to bound the wait."},

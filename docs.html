@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1189-b665215</span>
+    <span class="version">v0.5.18-dev 1190-0899374</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -10744,6 +10744,11 @@ random.token_hex(16)          -- 32 hex digits
 random.uuid4()                -- '1b4e28ba-2fa1-41d2-883f-0016d3cca427'
 </code></pre>
 <p>They panic when the system has no secure source. <code>uuid4</code> is a UUID of version 4 (RFC 9562), like Python's <code>uuid.uuid4()</code> and JavaScript's <code>crypto.randomUUID()</code>.</p>
+<p>Two more versions of RFC 9562 have their uses:</p>
+<pre><code class="language-cy">order_id := random.uuid7()                       -- '019b7a2c-3f10-7c4e-9a61-5d0b2e8f4c17'
+host_id := random.uuid5(random.ns_dns, 'www.example.com') -- '2ed6657d-e927-568b-95e1-2665a8aea6a2'
+</code></pre>
+<p>A <code>uuid7</code> starts with the time in milliseconds, so the UUIDs sort by when they were made, and the index of a database key grows at its end. The UUIDs of one process increase in the order they are made, also across threads and when the clock goes back: in the same millisecond a 42-bit counter goes up, as in Python 3.14's <code>uuid.uuid7()</code>. The rest is from the secure source, but the time in it is not secret. <code>uuid5</code> is the same UUID for the same namespace and name, from their SHA-1, as Python's <code>uuid.uuid5</code>. The namespace comes first and is a UUID: <code>random.ns_dns</code>, <code>ns_url</code>, <code>ns_oid</code>, <code>ns_x500</code>, or one of your own. Another form panics: 'Expected a UUID of 36 characters, such as <code>random.ns_dns</code>, for the namespace.'</p>
 <p><code>math.random()</code> was moved: write <code>random.float()</code>.</p>
 <h3 id="retrying-and-repeating"><a class="anchor" href="#retrying-and-repeating" aria-hidden="true" tabindex="-1">#</a>Retrying and repeating</h3>
 <p>The <code>retry</code> module calls a function again after a wait. A <code>retry.Policy</code> says how long each wait is and when to give up. <code>retry.run</code> calls the function until it succeeds and returns its value. When the policy gives up, <code>retry.run</code> returns the last error:</p>

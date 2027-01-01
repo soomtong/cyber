@@ -642,6 +642,8 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             if (ex and !args_checked) try checkSliceElemWrite(c, place, null, node);
             if (!from_ptr) try markPlacesUnder(c, place, node, key, i == scope_idx);
             try markArg(c, .{ .place = place, .ex = ex, .node = node }, node, key, i == scope_idx);
+            // A place read through what a `scope` call returned (`h(&t.fm().*)`).
+            if (!from_ptr and i != scope_idx and place.code == .deref) try markScopeResultLists(c, place.cast(.deref).expr, ex, node, key);
             if (!ex and !from_ptr and (try sliceOfPlace(c, place)) != null) try slice_args.append(c.alloc, .{ .place = place, .node = node, .idx = i });
         } else {
             // The builtin runs with its other arguments after the check, so only the marks on the way to the place
@@ -1627,6 +1629,36 @@ fn markReceiver(c: *cy.Chunk, rec: ScopeReceiver, val: *ir.Expr, node: *ast.Node
         // (`ini(cs[1..])`, `f(xs)`) marks none, as a span local does: the callee can write through it.
         if ((isMarkedSpan(c, place.type) or isManagedSlice(c, place.type)) and !spanOfElems(c, val, place) and slicePath(c, place, null)) {
             const id = try markSliceBuffer(c, place, rec.ex, false, false, node, .initTemp());
+            if (id != cy.NullId) try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
+        }
+    }
+    // As the `scope` argument of the call, what keeps the result of that call checks it (`s := spanit(h.e0())`).
+    if (!scope_arg) try markScopeResultLists(c, val, rec.ex, node, key);
+}
+
+/// Marks the buffers of the lists that the result of the `scope` call `val` borrows into (`h(1, t.fm())` of
+/// `&self.rows[0][1]`) while the call with the key `key` runs, as a local that keeps it does (`holdSliceBuffers`). A
+/// copy of a list could otherwise free the element while the call runs (N-241). A span of the elements of a list leaves
+/// that list alone, since the callee can write the elements through it (`ini(cs[1..])`), and marks the lists around it
+/// (`hs(t.fs())` of `self.rows[0].span()`).
+fn markScopeResultLists(c: *cy.Chunk, val: *ir.Expr, ex: bool, node: *ast.Node, key: usize) !void {
+    if (val.code != .call and val.code != .call_trait) return;
+    if (scopeCalleeOf(c, val) == null) return;
+    const span = val.type.isInstanceOf(c.sema.span_tmpl) or val.type.isInstanceOf(c.sema.const_span_tmpl);
+    if (!span and !isBorrowType(val.type)) return;
+    var slices: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
+    defer slices.deinit(c.alloc);
+    try collectSlicePlaces(c, val, &slices);
+    for (slices.items) |sp| {
+        var cur = sp.place;
+        // A span of the elements of the list itself, not of a list inside its elements.
+        const own_elems = span and sp.place.type.isInstanceOf(c.sema.slice_tmpl) and elemType(sp.place).id() == elemType(val).id();
+        var elems = sp.elems and !own_elems;
+        while (if (elems) cur else try sliceOfPlace(c, cur)) |slice| {
+            elems = false;
+            cur = slice;
+            if (!slicePath(c, slice, null) or !liveSlicePath(c, slice)) continue;
+            const id = try markSliceBuffer(c, slice, ex, false, false, node, .initTemp());
             if (id != cy.NullId) try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
         }
     }
@@ -6109,6 +6141,39 @@ fn liveSlicePath(c: *cy.Chunk, expr: *ir.Expr) bool {
     return livePlace(c, cur);
 }
 
+/// Whether the path `expr` starts at the hidden copy of a reference that a global holds (`fstp(G)` for `G ^P`,
+/// `sema_borrow.holdRefTarget`). The copy ends with the statement, so the path cannot be read again after it.
+fn globalRefCopyRoot(c: *cy.Chunk, expr: *ir.Expr) bool {
+    var cur = expr;
+    var n: usize = 0;
+    while (n < 64) : (n += 1) {
+        switch (cur.code) {
+            // An index of the path, or `@borrow_mark` of the pointer that a call holds (`holdPointer`).
+            .call => {
+                if (cur.cast(.call).numArgs == 0) return false;
+                cur = cur.cast(.call).args[0];
+            },
+            .address_of => cur = cur.cast(.address_of).expr,
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .bitcast => cur = cur.cast(.bitcast).expr,
+            .local => {
+                if (!cur.type.isRefPointer()) return false;
+                const id = liveLocalOfIr(c, cur.cast(.local).id) orelse return false;
+                const local = c.varStack.items[id];
+                if (!local.inner.local.hidden) return false;
+                cur = local.inner.local.declIrStart.cast(.declare_local).init orelse return false;
+            },
+            .retain => cur = cur.cast(.retain).expr,
+            .global => return cur.type.isRefPointer(),
+            else => return false,
+        }
+    }
+    return false;
+}
+
 /// Checks before a write that frees an element of the managed slice `slice_` (`xs[0] = v`, `xs[0].tags = {}`) that no
 /// local, call or loop borrows into the elements that the slice sees. A runtime check is needed because a copy or a
 /// range of the slice (`ys := xs`, `v := xs[0..1]`) shares the buffer, while the borrow checker counts borrows by name
@@ -6667,8 +6732,8 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
                 // A span that the statement made (`cs[0..]` in a hidden local) ends with it.
                 if (spanOfSpan(c, slice)) return reportTempSpan(c, place.node);
                 // So does the result of a call that an argument took (`pick(&firstl(&ys)[0])`, N-321). A loop marks its
-                // iterable itself.
-                if (place_idx < branch_start and (slice.node.type() == .callExpr or tempCallUnder(c, slice) != null) and
+                // iterable itself. So does the copy of a reference that a global holds (`fstp(G)` for `G ^P`, N-241).
+                if (place_idx < branch_start and (slice.node.type() == .callExpr or tempCallUnder(c, slice) != null or globalRefCopyRoot(c, slice)) and
                     (isManagedSlice(c, slice.type) or (isMarkedSpan(c, slice.type) and !try spanElemsMarked(c, slice))) and
                     elemType(slice).isManaged())
                 {
@@ -7100,7 +7165,8 @@ pub fn noteScopeReturn(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, expr: 
 /// type of the parameter (`Func.scope_inner`).
 pub fn noteScopeParamWrite(c: *cy.Chunk, id: sema.LocalId) void {
     const param = scopeParam(c) orelse return;
-    if (param != id) return;
+    // `self` of a default method views the receiver (`Proc.default_self`).
+    if (param != id and id != c.proc().default_self) return;
     const func = c.proc().func.?;
     if (func.scope_inner_deep and func.scope_elem) return;
     if (func.decl) |decl| {

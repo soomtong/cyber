@@ -299,7 +299,14 @@
   which no call marks, ...' 오류다. `e := h.e0()`로 먼저 받으면 검사된다.
 - trait의 default method가 `scope` 결과를 돌려주면(`fn via() -> scope &It: return self.fst()`) 타입에 복사한 메서드가
   수신자를 `scope` 매개변수로 두지 않아, `v := b.via()`가 `b`의 리스트를 표시하지 않았다(N-335). 이제 `b.fst()`와
-  같이 표시하고, 본문의 `return`은 `self`가 빌리는 것을 가리켜야 한다.
+  같이 표시하고, 본문의 `return`은 `self`가 빌리는 것을 가리켜야 한다. 다른 `scope` 매개변수를 둔 default method
+  (`fn via(scope o &It) -> scope &It`)는 `return self.fst()`가 '... must point to what the `scope` parameter `o`
+  borrows.' 오류다(보안 리뷰).
+- `scope` 호출이 돌려준 빌림을 지역 변수에 담지 않고 바로 인자로 넘기면(`h(1, t.fm())`, `h(&t.fm().*)`, span
+  `hs(t.fs())`) 그 빌림이 든 리스트를 호출 동안 표시하지 않아, callee가 사본으로 원소를 바꾸면 해제된 메모리를
+  읽었다(N-241). 이제 지역 변수처럼 표시해 panic한다. 전역 참조를 `scope` 인자로 넘긴 결과를 지역 변수에 담으면
+  (`r := fstp(gp)`, `gp ^P`) 호출이 잡은 참조 사본이 문장과 함께 끝나 표시할 수 없었다. 이제 '`gp` borrows into the
+  elements of a list that cannot be found again after the statement, ...' 오류다. `q := gp`로 먼저 받으면 검사된다.
 - 가지 span을 `scope` 호출에 넘기거나(`first(if (k == 0) cube[k + 1].span() else ...)`, N-329 회귀) 가지 식을 `switch`가
   잡거나(`switch (if (k == 0) d.ch() else ...)`, N-332), 원소 필드 리스트의 span을 값으로 도는 루프(`for
   xs[0].ns.span() |v|`, N-334)가 빠져 있었다. 이제 오류이거나 panic한다. 빌림 루프처럼 버퍼 전체를 표시하므로, 도는

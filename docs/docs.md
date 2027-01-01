@@ -2071,7 +2071,9 @@ for a slice whose elements are managed. The cases are:
 - A variable keeps a borrow into the elements (`t := &xs[0][0]`). This includes a variable of an outer block that an
   inner block assigns (`if c: best = &xs[i][0]`) and a copy of such a variable (`other := best`).
 - A `for xs |x|` or `for xs |&x|` loop runs.
-- A call runs that got a borrow into an element as an argument (`go(&xs[0][0], xs)`).
+- A call runs that got a borrow into an element as an argument (`go(&xs[0][0], xs)`). This includes a borrow that a
+  `scope` call returns and that is passed on as it is (`h(1, t.fm())`, `h(&t.fm().*)`, a span `hs(t.fs())` of
+  `self.rows[0].span()`). A span of the list's own elements still lets the callee write them (`hw(t.fs())`).
 
 Writing an element of a slice that sees marked elements then panics (`ys[0] = v` of `ys := xs`, `v[0] = v` of
 `v := xs[0..1]`, `es[0] = v` in a function that got `xs`). So does a write into a slice that a call or a map returns
@@ -2102,7 +2104,9 @@ does not borrow itself (a local borrow `r`, a call, the option or the default sp
 elements of a list that a branch expression gives, ...': keep the value of the branch expression in a local first.
 So is a list that a `scope` call returns (`v := &firstl(&ys)[0].ns[0]` is the error '... borrows into the elements of a
 list that cannot be found again after the statement, ...'), while `r := firstl(&ys)` and then `v := &r[0].ns[0]` is
-checked. A call marks only the outer lists that its `scope` argument lends, so a local or a loop cannot keep what a
+checked. So is a list behind a reference that a global holds, lent to a `scope` call (`r := fstp(gp)` or `fstp(&gp.*)`
+of `gp ^P`, where `fstp` returns `&t.rows[0][1]`): the call holds a copy of the reference that ends with the statement.
+Keep the reference in a local first (`q := gp`, then `r := fstp(q)`). A call marks only the outer lists that its `scope` argument lends, so a local or a loop cannot keep what a
 `scope` function returns from a list inside an element of such a list (`fn (scope &H) fst() -> scope &It: return
 &self.es[0].items[0]`, `a[0].kids.span()`, a list in a vector field `&self.vs[0][0]`): `v := h.fst()` is the error
 '`h.fst()` can borrow into a list inside an element of a list or a vector that `fst` is lent, which the call does not
@@ -4082,7 +4086,9 @@ print(s.describe())       --> circle with area 3.14
 ```
 The default method can be called on the implementing type and through a `Dyn` value. A default method with a `scope`
 result (`fn via() -> scope &It: return self.fst()`) borrows from the receiver: `v := b.via()` marks what `b` lends, like
-`b.fst()`, and its `return` must point to what `self` borrows.
+`b.fst()`, and its `return` must point to what `self` borrows. With another `scope` parameter (`fn via(scope o &It) ->
+scope &It`), the `return` must point to what that parameter borrows, so `return self.fst()` is the error 'The returned
+borrow must point to what the `scope` parameter `o` borrows.'.
 
 A type overrides a default method when it declares a method with the same name and the same signature:
 ```cy

@@ -15,13 +15,13 @@ dyn.*.join()!
 --@MainPath():5:5 bad:
 --    s.* = Scope.new()
 --    ^
---core:8433:9 @scope_entry[<FuncSig>]:
+--core:8442:9 @scope_entry[<FuncSig>]:
 --        @call(func, args)
 --        ^
---core:8380:34 Scope.run:
+--core:8389:34 Scope.run:
 --        if @bitCast(FiberStatus, @fiber_resume(child)) == .done:
 --                                 ^
---core:8270:5 Scope.join:
+--core:8279:5 Scope.join:
 --    self.run()
 --    ^
 --@MainPath():9:1 main:

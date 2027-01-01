@@ -66,4 +66,4 @@ prints every signature.
 | [numeric](numeric.md) | Arrays of numbers in one or two dimensions. |
 | [random](random.md) | Random numbers, choices and shuffles. |
 | [time](time.md) | Clocks, durations, dates and time zones. |
-| [test](test.md) | Assertions. |
+| [test](test.md) | Assertions, a runner of named cases and benchmarks. |

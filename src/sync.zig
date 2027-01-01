@@ -69,6 +69,10 @@ pub const FutureSyncState = extern struct {
     index: usize = 0,
     panic_msg_ptr: ?[*]const u8 = null,
     panic_msg_len: usize = 0,
+    /// The stack trace of a thread that panicked, as a panic report writes its frames (`Future.panic_trace`). Freed
+    /// with the message.
+    panic_trace_ptr: ?[*]const u8 = null,
+    panic_trace_len: usize = 0,
 
     /// Set by the producer before the transition to 2. A `*cy.Thread` that finished its entry function.
     thread: ?*anyopaque = null,
@@ -83,6 +87,11 @@ pub const FutureSyncState = extern struct {
     pub fn panic_msg(self: *const FutureSyncState) ?[]const u8 {
         const ptr = self.panic_msg_ptr orelse return null;
         return ptr[0..self.panic_msg_len];
+    }
+
+    pub fn panic_trace(self: *const FutureSyncState) ?[]const u8 {
+        const ptr = self.panic_trace_ptr orelse return null;
+        return ptr[0..self.panic_trace_len];
     }
 };
 

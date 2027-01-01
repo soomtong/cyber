@@ -46,7 +46,7 @@ fn realNs(t: *cy.Thread) anyerror!C.Ret {
 }
 
 /// `fn mono_ns_() -> int`: nanoseconds of a clock that never goes back. The origin is not specified.
-fn monoNs(t: *cy.Thread) anyerror!C.Ret {
+pub fn monoNs(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(i64);
     ret.* = clockNs(.awake);
     return C.RetOk;

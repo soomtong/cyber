@@ -10,4 +10,8 @@ t.eq_near(math.inf, math.inf)
 t.eq_near(-math.inf, -math.inf)
 t.eq_near(1.0, 1.5, 1.0)
 
+
+-- eq() of a type that is not copied, such as a map, borrows both values to print them.
+t.eq(Map[str, int]{'a': 1}, Map[str, int]{'a': 1})
+
 --cytest: pass

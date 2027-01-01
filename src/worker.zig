@@ -350,14 +350,20 @@ pub const Pool = struct {
                     // 7 for a thread of a scope that ended because the scope cancelled it (`@thread_cancelled`).
                     const failed: u8 = if (sync_state.cancelled != 0) 7 else if (err == error.Interrupted) 4 else 3;
                     var msg: ?[]const u8 = null;
+                    var trace: ?[]const u8 = null;
                     if (failed == 3) {
                         if (thread.panic_text()) |thread_msg| {
                             msg = pool.alloc.dupe(u8, thread_msg) catch null;
                         }
+                        trace = allocPanicTrace(pool.alloc, thread);
                     }
                     if (msg) |m| {
                         sync_state.panic_msg_ptr = m.ptr;
                         sync_state.panic_msg_len = m.len;
+                    }
+                    if (trace) |tr| {
+                        sync_state.panic_trace_ptr = tr.ptr;
+                        sync_state.panic_trace_len = tr.len;
                     }
                     sync_state.outcome = failed;
                     if (@cmpxchgStrong(u8, &sync_state.state, 0, failed, .acq_rel, .monotonic) != null) {
@@ -368,6 +374,11 @@ pub const Pool = struct {
                             sync_state.panic_msg_len = 0;
                             pool.alloc.free(m);
                         };
+                        if (trace) |tr| {
+                            sync_state.panic_trace_ptr = null;
+                            sync_state.panic_trace_len = 0;
+                            pool.alloc.free(tr);
+                        }
                     }
                     thread.deinit(false);
                     pool.alloc.destroy(thread);
@@ -610,3 +621,11 @@ pub const Worker = struct {
         }
     }
 };
+
+/// The frames of the panic of `thread`, as the report of a panic writes them, or null without memory for them.
+fn allocPanicTrace(alloc: std.mem.Allocator, thread: *cy.Thread) ?[]const u8 {
+    var buf = std.Io.Writer.Allocating.init(alloc);
+    defer buf.deinit();
+    cy.debug.writeStackFrames(thread.c.vm, &buf.writer, thread.stack_trace.frames) catch return null;
+    return buf.toOwnedSlice() catch null;
+}

@@ -119,6 +119,13 @@
 
 ## 표준 모듈
 
+- 테스트 러너: `test.run({test.it('name', fn), ...})`가 케이스마다 스레드를 따로 써서 panic을 그 케이스에 가두고,
+  실패한 줄과 센 수를 찍고, 실패가 있으면 끝에 panic한다. `skip`, `only`(쓰면 실행이 실패), `on_main`(global을 쓰는
+  케이스), `bench`(`-bench`에서만, 중앙값)가 있다. 여러 줄이 되는 값(구조체, 리스트, 줄바꿈 있는 텍스트)의 `eq` 실패는
+  다른 줄만 unified 모양으로 보인다. `case`가 예약어라 이름은 `it`이다. 새 서브커맨드 `cyber test [경로...] [-filter
+  text] [-bench]`는 `*_test.cy`를 찾아 파일마다 프로세스를 따로 띄우고 센 수를 모은다. 깨지는 변경: 확장자 없는
+  `test`라는 스크립트는 `cyber ./test`로 돌린다. `test` 모듈의 panic trace 줄 번호가 바뀌었다.
+- `Future.panic_trace()`: panic한 스레드의 스택 프레임을 panic 보고와 같은 모양의 텍스트로 준다.
 - 새 모듈 `diff`: Myers 최단 편집(`lines`, `items`), unified 패치 만들기 · 읽기 · 적용(`unified`, `parse`, `apply`).
 - `http_server`에 쿠키와 CSRF를 더했다: `req.cookie(name)` · `req.cookies()`, `Cookie`(`http_only`, `same_site: .lax`가
   기본) · `res.set_cookie(c)`(쿠키마다 `Set-Cookie` 한 줄), `csrf_token(secret, session)` · `csrf_verify`. 깨지는 변경:

@@ -1,12 +1,12 @@
 #!/bin/sh
-# 18-step verification to run before a commit that changes src/. Sequential, about 9 minutes
+# 19-step verification to run before a commit that changes src/. Sequential, about 9 minutes
 # (docs/decisions/project_test_alloc_stack_traces.md).
 # usage: verify.sh [log dir]   (default: zig-out/verify)
 # Prints "<step> rc=N" per step and exits 1 if a step failed. The log of a step is <log dir>/<step>.log.
 # - Needs wasmtime for steps 9 to 12.
 # - Do not run it together with benchmarks or another test run, and do not edit src/ while it runs:
 #   a later step would compile the edited source.
-# - Steps 13 to 18 use a ReleaseSafe zig-out/bin/cyber, which does not report leaks ('unreleased refcount'). At the
+# - Steps 13 to 19 use a ReleaseSafe zig-out/bin/cyber, which does not report leaks ('unreleased refcount'). At the
 #   end the script builds it again as Debug, which does, so that a leak check after verify can find them.
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root" || exit 1
@@ -71,6 +71,8 @@ run 16-script-stdin      script_stdin
 run 17-deterministic     src/tools/check_deterministic.sh
 # An arm64 macOS build uses `memset` and `memcpy` of the system, not the slower ones of Zig.
 run 18-system-mem        src/tools/check_system_mem.sh
+# `cyber test` finds the test files, runs each in a process of its own and sums up their counts.
+run 19-test-cli          src/tools/check_test_cli.sh
 zig build cli > "$L/debug-cli.log" 2>&1 || { echo "Debug CLI build failed, see $L/debug-cli.log"; fail=1; }
 if [ $fail -eq 0 ]; then echo "DONE all steps rc=0"; else echo "FAILED see $L"; fi
 exit $fail

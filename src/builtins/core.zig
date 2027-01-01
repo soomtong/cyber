@@ -171,6 +171,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@thread_state", zErrFunc(thread_state)},
     .{"@await_waits_cancel", zErrFunc(await_waits_cancel)},
     .{"@thread_panic_msg", zErrFunc(thread_panic_msg)},
+    .{"@thread_panic_trace", zErrFunc(thread_panic_trace)},
     .{"@future_drop",   zErrFunc(future_drop)},
     .{"@timer_forget",  zErrFunc(timer_forget)},
     .{"@fd_wait",       zErrFunc(fd_wait)},
@@ -2208,6 +2209,15 @@ pub fn thread_panic_msg(t: *cy.Thread) !C.Ret {
     const sync_state = t.param(*cy.sync.FutureSyncState);
     // There is no message when there was no memory for it.
     ret.* = try t.heap.init_str(sync_state.panic_msg() orelse "Spawned thread did not finish.");
+    return C.RetOk;
+}
+
+pub fn thread_panic_trace(t: *cy.Thread) !C.Ret {
+    const ret = t.ret(cy.heap.Str);
+    const sync_state = t.param(*cy.sync.FutureSyncState);
+    // The producer writes the trace before the state becomes 3, so it is read only then.
+    const done = @atomicLoad(u8, &sync_state.state, .acquire) == 3;
+    ret.* = try t.heap.init_str(if (done) sync_state.panic_trace() orelse "" else "");
     return C.RetOk;
 }
 

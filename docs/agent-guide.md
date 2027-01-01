@@ -13,7 +13,7 @@ While you write:
 - `cyber main.cy` compiles and runs a program. A compile error is reported before anything runs, with the file, line and column.
 - When you are not sure that a construct or a method exists, run a small file first. There is no `cyber -e 'code'` as in `python -c`: write the file.
 - `cyber doc <id>` prints a section of the manual, and `cyber doc --list` lists the ids. `cyber doc --api <module>` prints the functions and types of a module.
-- For tests, write `use test` and call `test.eq(expected, actual)`. A failed check ends the program with a panic and a non-zero exit code.
+- For tests, write a file named `*_test.cy` with `use test`: functions `fn adds() -> !void:` that call `test.eq(expected, actual)`, given to `test.run({test.it('adds', adds)})`. `cyber test` runs every such file, each case on a thread of its own, and exits with 1 when a case failed; `cyber test -filter adds` runs some. `case` is a keyword, so the function is `test.it`. A case that uses a `global` holding a list or a text needs `test.on_main`.
 
 Before you finish:
 

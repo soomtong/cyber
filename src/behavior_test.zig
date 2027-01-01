@@ -1679,6 +1679,10 @@ fn test_modules(run: *Runner) void {
     run.case("modules/test_eq_near_nan_panic.cy");
     run.case("modules/test_eq_near_nan_nan_panic.cy");
     run.case("modules/test.cy");
+    run.case("modules/test_eq_diff_panic.cy");
+    run.case("modules/test_eq_text_diff_panic.cy");
+    run.case("modules/test_run.cy");
+    run.case("modules/test_run_only_panic.cy");
     run.case("modules/json.cy");
     run.case("modules/json_scan_edges.cy");
     run.case("modules/peg.cy");
@@ -1802,6 +1806,8 @@ fn test_modules(run: *Runner) void {
             run.case("modules/numeric_thread.cy");
             run.case("modules/numeric_empty_long.cy");
             run.case("concurrency/spawn_static_panic_msg.cy");
+            run.case("concurrency/future_panic_trace.cy");
+            run.case("modules/test_run_fail_panic.cy");
             run.case("concurrency/spawn_long_panic_msg.cy");
             run.case("concurrency/scope_spawn_nocopy.cy");
             run.case("concurrency/spawn_unstarted_thread.cy");

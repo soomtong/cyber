@@ -22,10 +22,10 @@ http_server.serve_parallel(net.listen('127.0.0.1', 0)!, handler, {})!
 --core:4905:47 @send[Func[fn(&Request) -> !Response]]:
 --                return @unsafeCast(T, as[int] @send_func(dst, (as[Ptr[Ptr[void]]] src).*, type.id(T)))
 --                                              ^
---core:8488:58 @send_args[<FuncSig>]:
+--core:8497:58 @send_args[<FuncSig>]:
 --        @ptr_init(*meta.access(thread_args, param_name), @send(thread, *meta.access(*args, param_name)))
 --                                                         ^
---core:8513:20 @spawn[<FuncSig>]:
+--core:8522:20 @spawn[<FuncSig>]:
 --    thread_args := @send_args(thread, &args)
 --                   ^
 --http_server:301:6 serve_parallel:

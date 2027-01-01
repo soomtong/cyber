@@ -12,12 +12,14 @@ const fmt = @import("fmt.zig");
 const format_cli = @import("format_cli.zig");
 const doc_cli = @import("doc_cli.zig");
 const check_cli = @import("check_cli.zig");
+const test_cli = @import("test_cli.zig");
 const is_wasi = builtin.target.os.tag == .wasi;
 
 test {
     std.testing.refAllDecls(cli);
     _ = doc_cli;
     _ = check_cli;
+    if (!is_wasi) _ = test_cli;
 }
 
 var verbose = false;
@@ -110,6 +112,11 @@ pub fn main(init: std.process.Init.Minimal) !void {
                     cmd = .check;
                     i += 1;
                     break;
+                } else if (std.mem.eql(u8, arg, "test")) {
+                    // The rest of the arguments belong to `cyber test`.
+                    cmd = .@"test";
+                    i += 1;
+                    break;
                 } else if (std.mem.eql(u8, arg, "doc")) {
                     // The rest of the arguments belong to `cyber doc`.
                     cmd = .doc;
@@ -157,6 +164,17 @@ pub fn main(init: std.process.Init.Minimal) !void {
                 exit(code);
             }
         },
+        .@"test" => {
+            if (is_wasi) {
+                // A test file runs in a process of its own, and WASI cannot start one.
+                std.debug.print("error: `cyber test` is not supported on WASI. Run a test file with `cyber file_test.cy`.\n", .{});
+                exit(1);
+            }
+            const code = try test_cli.main(alloc, args[@min(i, args.len)..]);
+            if (code != 0) {
+                exit(code);
+            }
+        },
         .doc => {
             const code = try doc_cli.main(alloc, args[@min(i, args.len)..], c.version());
             if (code != 0) {
@@ -187,6 +205,7 @@ const Command = enum {
     compile,
     fmt,
     check,
+    @"test",
     doc,
     help,
     version,
@@ -458,6 +477,7 @@ fn help() void {
         \\  cyber compile [source]  Compile and dump the code.
         \\  cyber check path...     Compile without running and print the errors. See `cyber check --help`.
         \\  cyber fmt [path...]     Reformat source files in place. See `cyber fmt --help`.
+        \\  cyber test [path...]    Run the `*_test.cy` files, each in a process of its own. See `cyber test --help`.
         \\  cyber doc [topic]       Print the manual. `cyber doc --for-agents` prints a guide for agents,
         \\                          `cyber doc --skill <dir>` writes it as an agent skill.
         \\  cyber help              Print usage.

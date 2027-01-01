@@ -1,7 +1,8 @@
 # test
 
-Assertions that panic when they fail. Use it to check a script's own rules in a second script, run with
-`cyber domain_test.cy`. There is no test runner: for a failure that a user should see, return an error instead.
+Assertions that panic when they fail, and a runner of named cases. Use it to check a script's own rules in a second
+script, `domain_test.cy`, that `cyber test` finds and runs. For a failure that a user should see, return an error
+instead.
 
 ```cy
 use test
@@ -12,23 +13,92 @@ test.eq_near(0.3, 0.1 + 0.2)
 test.eq([]int{1, 2}, []int{1, 2})
 ```
 
+A test file gives its cases to `run`:
+
+```cy
+use test
+
+fn adds() -> !void:
+    test.eq(4, 2 + 2)
+
+fn parses() -> !void:
+    test.eq(42, int.parse('42')!)
+
+test.run({
+    test.it('adds', adds),
+    test.it('parses', parses),
+})
+```
+
+```text
+ok    adds (1.02 ms)
+ok    parses (0.98 ms)
+
+2 passed, 0 failed (2.31 ms)
+```
+
+A failed case prints its message and the line of the test file where it failed:
+
+```text
+FAIL  parses (1.10 ms)
+      Expected `42`, found `41`.
+      at /work/parse_test.cy:7:5 parses
+        test.eq(42, int.parse('41')!)
+```
+
+`cyber test` runs every `*_test.cy` file below the current directory, each in a process of its own:
+
+```bash
+cyber test
+cyber test src -filter parse
+cyber test -bench
+```
+
 ## API
 
 | Name | What it does |
 | --- | --- |
 | `assert(pred)` | Panics if `pred` is `false`. It takes no message. |
-| `eq(exp, act)` | Panics if the two values are not equal. Both have the same type. |
+| `eq(exp, act)` | Panics if the two values are not equal. Both have the same type. Values of more than one line show the lines that differ. |
 | `eq_near(exp, act)`, `eq_near(exp, act, eps)` | Compares floats within `eps`, 1e-5 by default. |
 | `eq_span(exp, act)` | Compares two spans and reports the first element that differs. |
 | `eq_type(exp, act)` | Compares two types at compile time. |
 | `fail()`, `fail(msg)` | Panics with 'AssertError'. |
+| `it(name, fn)` | A case of `run`. It fails when it panics or returns an error. |
+| `skip(name, fn)` | A case that `run` leaves out and counts. |
+| `only(name, fn)` | A case that runs with the other `only` cases while the rest are left out. The run then fails. |
+| `on_main(name, fn)` | A case that runs on the main thread, for code that uses a `global` of heap values. |
+| `bench(name, fn)` | A benchmark: the median time of one call. Runs only with `cyber test -bench`. |
+| `run(cases)` | Runs the cases, prints a line for each and the counts, and panics at the end if a case failed. |
 
 `cyber doc --api test` prints every signature.
 
 ## Gotchas
 
-The first failed assertion ends the program with exit status 1. The assertions after it do not run, and no count of
-passed tests is printed.
+Outside `run`, the first failed assertion ends the program with exit status 1, and the assertions after it do not run.
+Inside `run` it ends only its case.
+
+`run` runs each case on a thread of its own, so a case cannot read a `global` that holds heap values, such as a list
+or a text: the case fails with 'A spawned thread cannot use the global ...'. Make it `on_main`, where a panic ends the
+run, or pass the value in a closure, which gets a copy. On WASI, which has no threads, every case runs on the main
+thread.
+
+`test.case` cannot be written: `case` is a keyword. The function is `it`, as in Jest and Bun.
+
+`cyber test -filter text` runs the cases whose name contains `text`. A file run on its own reads the filter from the
+variable `CYTEST_FILTER`, and `CYTEST_BENCH=1` runs the benchmarks.
+
+`cyber test` gives each file an empty standard input, and waits for a file as long as it runs: there is no time
+limit. A case that never returns stops the run.
+
+A `test.run` inside a case reports like a file run on its own, and a failure there fails the outer case. A file can
+call `run` more than once, and `cyber test` adds up the counts, but the first `run` with a failure ends the file.
+`bench` cases run with `-bench` even when the run has `only` cases.
+
+A benchmark calls the function in batches that grow until one takes about 10 ms, then for about a second, at most 100 batches,
+and prints the median time of a
+call with the spread of the batches. The function runs on the main thread, and its result is not kept, so a call whose
+result is never used still runs: the compiler does not remove it.
 
 The expected value comes first: `eq(exp, act)`. The message is 'Expected `3`, found `4`.', so swapped arguments give
 a misleading report.

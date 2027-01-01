@@ -8,13 +8,13 @@ t.eq_near(1.0, math.nan)
 --panic: AssertError: Expected `1.0` within `0.00001`, found `nan`.
 --
 --[trace]
---test:55:5 fail:
+--test:93:5 fail:
 --    panic('AssertError: ' + msg)
 --    ^
---test:49:9 eq_near:
+--test:87:9 eq_near:
 --        fail('Expected `%{exp}` within `%{epsilon}`, found `%{act}`.')
 --        ^
---test:41:5 eq_near:
+--test:79:5 eq_near:
 --    eq_near(exp, act, 1e-5)
 --    ^
 --@MainPath():5:1 main:

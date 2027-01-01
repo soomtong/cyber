@@ -13550,6 +13550,7 @@ A value made in Cyber has its padding zeroed: the bytes that no field covers are
 
 * [Run program.](#run-program)
 * [Check source.](#check-source)
+* [Run tests.](#run-tests)
 * [Help.](#help)
 * [REPL.](#repl)
 * [Format source.](#format-source)
@@ -13583,6 +13584,39 @@ The exit code is 1 when a file does not compile or cannot be read, or when a dir
 A script named `check` without an extension is run as `cyber ./check`.
 
 `cyber compile` also compiles without running, but it prints the bytecode. `cyber check` is meant for scripts, editors and coding agents that only need to know whether the code compiles.
+
+## Run tests.
+A test file gives named cases to `test.run`. Each case is a function that fails when it panics, as a failed assertion does, or returns an error:
+```cy
+use test
+
+fn adds() -> !void:
+    test.eq(4, 2 + 2)
+
+fn parses() -> !void:
+    test.eq(42, int.parse('42')!)
+
+test.run({
+    test.it('adds', adds),
+    test.it('parses', parses),
+})
+```
+
+`run` runs each case on a thread of its own, so a panic ends only its case, and prints a line per case and the counts. A failed case shows its message and the line of the test file where it failed. When a case failed, `run` panics at the end, so the exit code is 1. `eq` of values that take more than one line, such as structs, lists and texts with line breaks, shows the lines that differ.
+
+`test.skip` leaves a case out and counts it. `test.only` runs the `only` cases and leaves out the rest, and the run fails at the end, so that an `only` does not pass in CI by accident. `test.on_main` runs a case on the main thread, for code that uses a `global` that holds heap values, which a spawned thread cannot read. A panic there ends the run. `test.bench` is a benchmark, which runs only with `-bench`. On WASI, which has no threads, every case runs on the main thread.
+
+`cyber test` runs the test files, each in a process of its own, and sums up their counts:
+```bash
+cyber test                    # Every `*_test.cy` file under the current directory.
+cyber test src tools/a.cy     # Under `src`, and `tools/a.cy` whatever its name.
+cyber test -filter parse      # Only the cases whose name contains `parse`.
+cyber test -bench             # The benchmarks too.
+```
+
+A directory is searched like `cyber fmt` searches, for files named `*_test.cy`. Each file's lines are printed under its path. A file that does not compile or panics outside a case fails alone, and the next file still runs. A file of top-level assertions without `test.run` passes when it exits with 0. The exit code is 1 when a file failed or no test file was found, and 2 for a wrong argument. One file also runs on its own, `cyber parse_test.cy`, with the same lines.
+
+A script named `test` without an extension is run as `cyber ./test`.
 
 ## Help.
 To see more options and commands, print the help screen:

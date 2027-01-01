@@ -12,11 +12,11 @@ _ = spawn mk()
 --cytest: error
 --CompileError: Expected sendable: `Owned`. `spawn` copies its arguments and its result to the other thread, which takes values without references, `str`, and slices, `Array`s, `Map`s, vectors, options, choices, boxes and structs of those. A `NoCopy` struct or choice, or one with `@deinit`, needs a method `@send(dst Thread) -> Self`.
 --
---core:8527:9:
+--core:8536:9:
 --        meta.error('Expected sendable: `' + type.name(T) + '`. `spawn` copies its arguments and its result to the ' +
 --        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `@check_sendable[Owned]` here:
---core:8509:5:
+--core:8518:5:
 --    @check_sendable(Sig.ret())
 --    ^~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `@spawn[<FuncSig>]` here:

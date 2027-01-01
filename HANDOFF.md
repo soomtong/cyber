@@ -215,10 +215,10 @@ Homebrew `soomtong/tap/cyber`). 기록은
   먼저 보던 동작도 고침). 3.1 `.env`(`os.load_env_file` · `os.parse_env`, `project_dotenv.md`)도 마쳤다. Windows PC에서
   `modules/os_cmd.cy`의 `run_windows()`와 `modules/os_env.cy`를 확인했다(`PATHEXT` 확장자를 소문자로 붙이게 고침). 남은 것:
   tars-agent 동기화(사무실 PC에 저장소 없음). 3.9 `random.uuid7` · `uuid5`도 마쳤다. 3.3 `json` JSONC 옵션 · `parse_lines` ·
-  `decode_lines`도 마쳤다. 3.4 `semver`도 마쳤다. 3.5 `term` 확장도 마쳤다. 3.6 `time.every`도 마쳤다. 3.8 `mime` 모듈 · `encoding.escape_html`도 마쳤다. 3.7 `os` 시스템 정보도 마쳤다. 3.10 쿠키 · CSRF도 마쳐 1단계가 끝났다. 다음은 4.1 테스트 러너 + `diff` + `bench`. `diff` 모듈은 마쳤다. 러너는 `cyber test` 서브커맨드인지 `test.run`인지 사용자 결정(계획 7절 4번)이 먼저다.
+  `decode_lines`도 마쳤다. 3.4 `semver`도 마쳤다. 3.5 `term` 확장도 마쳤다. 3.6 `time.every`도 마쳤다. 3.8 `mime` 모듈 · `encoding.escape_html`도 마쳤다. 3.7 `os` 시스템 정보도 마쳤다. 3.10 쿠키 · CSRF도 마쳐 1단계가 끝났다. 4.1 테스트 러너도 마쳤다(`diff` 모듈, `test.run` · `it` · `skip` · `only` · `on_main` · `bench`, `cyber test`, `Future.panic_trace`, verify 19단계). 다음은 4.4(`crypto` 모듈 여부는 7절 3번 결정 대기), 4.3, 4.5 순.
   CI `Latest Build`: Windows 링크 실패(`lib_standalone_test`에 `crypt32` 빠짐)를 `0d899c99`에서 고쳤다. macOS에서
   `modules/postgres_tx.cy` 483행 `with_listener(many_server, fair)`가 `error.Exhausted`로 한 번 흔들렸다(부하 탓으로 보임, 재현 안 함).
-  순서 · `.env` 자동 읽기 · `crypto` 모듈 · 테스트 러너 꼴 · std와 패키지 경계 등은 계획 7절의 사용자 결정을 기다린다.
+  순서 · `.env` 자동 읽기 · `crypto` 모듈 · std와 패키지 경계 등은 계획 7절의 사용자 결정을 기다린다.
   근거는 `project_std_gap_js_numpy.md` 끝 두 절.
 - [ ] 네트워크(HTTP/1.1 서버 두 모델, CoAP 클라이언트 · 서버, CBOR): 계획 `docs/specs/2026-12-28-networking-plan.md`.
   0단계는 2026-12-29에 끝났다(소켓 cleanup N-257, `Datagram.host`의 zone, `Future.outcome()`, fiber로 `NoCopy` 옮기기).

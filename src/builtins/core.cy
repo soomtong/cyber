@@ -7635,6 +7635,15 @@ fn (&Future[]) outcome() -> Outcome[T]:
             pass
     return self.@done_outcome()
 
+--| The stack trace of the spawned thread, after its `outcome` was `.panicked`: a line `module:line:col function:` for
+--| each frame, the innermost first, with the source line under it. It is `''` when the thread did not panic, and when
+--| its panic came from a cycle or a destructor after it returned. A test runner shows it to tell where a case failed.
+fn (&Future[]) panic_trace() -> str:
+    state := self.inner.shared_state
+    if state == none:
+        return ''
+    return @thread_panic_trace(state)
+
 #[runs_script]
 fn (&Future[]) @done_outcome() -> Outcome[T]:
     #if T == void:
@@ -8628,6 +8637,10 @@ fn @await_waits_cancel(fut Ptr[void]) -> bool
 -- The panic message of a thread in state 3.
 #[bind]
 fn @thread_panic_msg(shared_state Ptr[byte]) -> str
+
+-- The frames of the panic of a thread in state 3, or `''`.
+#[bind]
+fn @thread_panic_trace(shared_state Ptr[byte]) -> str
 
 -- Called when the owner destructs a spawned thread's future. When the thread is done, frees the thread and its result.
 -- Otherwise, tells the thread to free them itself when it ends. Does nothing for a future without a shared state.

@@ -35,10 +35,10 @@ _ = spawn make().await()
 --core:5159:9 @send_verify[^Dyn[Shape]]:
 --        @send_verify_managed(p)
 --        ^
---core:7667:13 Future.@take_result:
+--core:7676:13 Future.@take_result:
 --            @send_verify(res)
 --            ^
---core:7652:5 Future.@receive:
+--core:7661:5 Future.@receive:
 --    self.@take_result()
 --    ^
 --core:7589:9 Future.await:

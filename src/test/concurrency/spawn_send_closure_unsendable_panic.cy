@@ -25,10 +25,10 @@ _ = spawn call(fn() -> int => r.fd)
 --core:4905:47 @send[Func[fn() -> int]]:
 --                return @unsafeCast(T, as[int] @send_func(dst, (as[Ptr[Ptr[void]]] src).*, type.id(T)))
 --                                              ^
---core:8488:58 @send_args[<FuncSig>]:
+--core:8497:58 @send_args[<FuncSig>]:
 --        @ptr_init(*meta.access(thread_args, param_name), @send(thread, *meta.access(*args, param_name)))
 --                                                         ^
---core:8513:20 @spawn[<FuncSig>]:
+--core:8522:20 @spawn[<FuncSig>]:
 --    thread_args := @send_args(thread, &args)
 --                   ^
 --@MainPath():13:5 main:

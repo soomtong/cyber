@@ -363,6 +363,9 @@ pub const VM = struct {
             if (state.panic_msg()) |msg| {
                 self.alloc.free(msg);
             }
+            if (state.panic_trace()) |trace| {
+                self.alloc.free(trace);
+            }
             self.alloc.destroy(state);
         }
         if (reset) {
@@ -550,6 +553,9 @@ pub const VM = struct {
         }
         if (state.panic_msg()) |msg| {
             self.alloc.free(msg);
+        }
+        if (state.panic_trace()) |trace| {
+            self.alloc.free(trace);
         }
         self.alloc.destroy(state);
     }

@@ -4,6 +4,8 @@
 *.c text eol=lf
 *.txt text eol=lf
 *.cy text eol=lf
+*.json text eol=lf
+*.sh text eol=lf
 
 *.cy linguist-language=Text
 **.cy linguist-language=Text

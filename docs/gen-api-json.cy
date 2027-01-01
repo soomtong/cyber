@@ -27,7 +27,8 @@ use meta
 
 args := os.parse_args({'version', 'out'})
 version := args.get('version') ?else 'source'
-cur_dir := path.dir(meta.mod_uri())
+-- `path` splits at `/` only, and on Windows the path of this script has `\`.
+cur_dir := path.dir(if (meta.system() == .windows) meta.mod_uri().replace('\\', '/') else meta.mod_uri())
 out_path := args.get('out') ?else '%{cur_dir}/api.json'
 
 type ModulePair:

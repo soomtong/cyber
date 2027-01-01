@@ -266,6 +266,7 @@
 
 ## 수정
 
+- Windows의 REPL이 파이프로 받은 입력에도 프롬프트 `> `를 찍었다. 이제 POSIX(linenoise)처럼 터미널일 때만 찍는다.
 - `if` · `switch` 식의 가지나 `?else`가 계산된 인덱스로 리스트 원소를 빌리고 지역 변수가 그것을 잡으면
   (`v := if (c) &ys[k + 1][0] else &ys[0][0]`) 표시가 빠져 해제된 메모리를 읽을 수 있었다(N-319). 이제 컴파일 오류다:
   '`&ys[k + 1][0]` borrows into the elements of a list in a branch that cannot be found again after the statement (a computed index or a call), ...'. 인덱스를 앞 문장에서 계산한다.

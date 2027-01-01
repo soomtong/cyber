@@ -48,7 +48,10 @@ run 14-api-json          api_fresh
 # `math` binds extern functions in a second eval of the session (F-203). The first line of the output has the version
 # and is not compared.
 repl_stdin() {
-  out=$(printf 'use math\nmath.sqrt(4.0)\nuse os\nos.cwd()!.len() > 0\nuse cli\nuse libc\n.exit\n' | zig-out/bin/cyber 2>&1) || return 1
+  # `libc` is for POSIX only: Windows leaves it out, as the behavior tests leave out modules/libc.cy.
+  libc='use libc\n'
+  case $(uname -s) in MINGW*|MSYS*|CYGWIN*) libc='' ;; esac
+  out=$(printf "use math\nmath.sqrt(4.0)\nuse os\nos.cwd()!.len() > 0\nuse cli\n${libc}.exit\n" | zig-out/bin/cyber 2>&1) || return 1
   exp=$(printf 'Commands: .exit, .help\n`float` 2.0\n`bool` true')
   got=$(printf '%s\n' "$out" | tail -n +2)
   [ "$got" = "$exp" ] || { echo "unexpected REPL output:"; printf '%s\n' "$out"; return 1; }

@@ -22,7 +22,8 @@ version := args.get('version') ?else 'DEV'
 skip_api := args.contains('skip-api')
 import_style := args.get('import-style') != none
 
-curDir := path.dir(meta.mod_uri())
+-- `path` splits at `/` only, and on Windows the path of this script has `\`.
+curDir := path.dir(if (meta.system() == .windows) meta.mod_uri().replace('\\', '/') else meta.mod_uri())
 user_css = '<link rel="stylesheet" href="./style.css">'
 if !import_style:
     css := os.read_file('%{curDir}/style.css')!
@@ -850,7 +851,7 @@ fn gen_api_docs(version str) -> !void:
         {path: '../src/std/compress.cy', section: 'compress'},
     }
 
-    cur_dir := path.dir(meta.mod_uri())
+    cur_dir := path.dir(if (meta.system() == .windows) meta.mod_uri().replace('\\', '/') else meta.mod_uri())
     template := os.read_file('%{cur_dir}/api_template.html')!
 
     nav := ''

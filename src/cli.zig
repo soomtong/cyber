@@ -623,11 +623,14 @@ pub const FallbackReadLine = struct {
 
     pub fn read(ptr: *anyopaque, prefix: [:0]const u8) anyerror![]const u8 {
         const self: *@This() = @ptrCast(@alignCast(ptr));
-        try std.Io.File.stdout().writeStreamingAll(stdx.io(), prefix);
+        const stdin = std.Io.File.stdin();
+        // As linenoise does, the prompt goes only to a terminal: input from a pipe gets none.
+        if (stdin.isTty(stdx.io()) catch false) {
+            try std.Io.File.stdout().writeStreamingAll(stdx.io(), prefix);
+        }
         // Read one line, one byte at a time, so no input past the newline is consumed.
         var line: std.ArrayList(u8) = .empty;
         errdefer line.deinit(self.alloc);
-        const stdin = std.Io.File.stdin();
         while (true) {
             var byte: [1]u8 = undefined;
             const n = stdin.readStreaming(stdx.io(), &.{&byte}) catch |err| {

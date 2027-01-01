@@ -1917,7 +1917,7 @@ fn checkBranchPath(c: *cy.Chunk, place: BorrowedPlace, slice: *ir.Expr, comptime
 /// Reports a list of a branch that cannot be found again (a computed index or a call, N-319). The body of a `?.`
 /// chain has no field and is left unmarked, as before.
 fn checkBranchIndex(c: *cy.Chunk, place: BorrowedPlace, slice: *ir.Expr, comptime what: []const u8) !void {
-    if ((place.cond.mask == 0 and !place.cond.untagged) or !isManagedSlice(c, slice.type) or !elemType(slice).isManaged()) return;
+    if ((place.cond.mask == 0 and !place.cond.untagged) or !isManagedSlice(c, slice.type)) return;
     const what_text = if (c.alias_mark_sink != null and std.mem.eql(u8, what, "loop")) "case" else what;
     return c.reportErrorFmt("`{}` borrows into the elements of a list in a branch that cannot be found again (a computed index or a call), so the borrow cannot be checked while the {} runs. Compute the index or the list in a statement before this one.", &.{ v(c.nodeString(slice.node)), v(what_text) }, slice.node);
 }
@@ -7374,7 +7374,8 @@ fn markOuterSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
             // A list in what a `scope` call returned (`fh(&hs).its` of `for fh(&hs).its[0].ns.span() |v|`) holds what the
             // loop reads in an element, and it cannot be found again to mark that element (N-358), as for a local
             // (N-321).
-            if (isManagedSlice(c, slice.type) and elemType(slice).isManaged()) {
+            // An element that holds a case in place counts too (`Type.isBorrowMarked`).
+            if (isManagedSlice(c, slice.type)) {
                 if (tempCallUnder(c, slice)) |call| if (scopeCalleeOf(c, call) != null and !isResultOf(c, slice, call)) {
                     return c.reportErrorFmt("`{}` is in the elements of a list that cannot be found again after the statement, so it cannot be checked while a loop or a case reads it. Keep the list in a local first.", &.{v(c.nodeString(place.node))}, place.node);
                 };
@@ -7707,7 +7708,7 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
                 if (spanOfSpan(c, slice)) return reportTempSpan(c, place.node);
                 // A list that a `scope` call returns (`&firstl(&ys)[0].ns[0]`) cannot be found again to mark its elements
                 // (N-321). The places of the branches are checked where they are kept (N-319).
-                if (place_idx < branch_start and isManagedSlice(c, slice.type) and elemType(slice).isManaged()) {
+                if (place_idx < branch_start and isManagedSlice(c, slice.type)) {
                     return c.reportErrorFmt("`{}` borrows into the elements of a list that cannot be found again after the statement, so the borrow cannot be checked while a local keeps it. Keep the list in a local first.", &.{v(placeText(c, place.node))}, place.node);
                 }
                 continue;
@@ -7721,8 +7722,7 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
                 // So does the result of a call that an argument took (`pick(&firstl(&ys)[0])`, N-321). A loop marks its
                 // iterable itself. So does the copy of a reference that a global holds (`fstp(G)` for `G ^P`, N-241).
                 if (place_idx < branch_start and (slice.node.type() == .callExpr or tempCallUnder(c, slice) != null or globalRefCopyRoot(c, slice)) and
-                    (isManagedSlice(c, slice.type) or (isMarkedSpan(c, slice.type) and !try spanElemsMarked(c, slice))) and
-                    elemType(slice).isManaged())
+                    (isManagedSlice(c, slice.type) or (isMarkedSpan(c, slice.type) and !try spanElemsMarked(c, slice))))
                 {
                     return c.reportErrorFmt("`{}` borrows into the elements of a list that cannot be found again after the statement, so the borrow cannot be checked while a local keeps it. Keep the list in a local first.", &.{v(placeText(c, place.node))}, place.node);
                 }

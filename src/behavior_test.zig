@@ -1270,6 +1270,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_scope_arg_reassign_field_error.cy");
     run.case("memory/borrow_scope_arg_reassign_unwrap_error.cy");
     run.case("memory/borrow_switch_scope_result_inner_list_error.cy");
+    run.case("memory/borrow_switch_scope_result_case_list_error.cy");
     run.case("memory/borrow_loop_scope_result_inner_list_error.cy");
     run.case("memory/borrow_branch_else_reassign_same_stmt_error.cy");
     run.case("memory/borrow_branch_struct_scope_trait_panic.cy");

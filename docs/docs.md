@@ -2241,7 +2241,9 @@ Change the list after the loop, or loop over a copy of the elements. Because of 
 mark, the capture does not take a reference of its own to the element: a loop that only reads, calls or borrows the
 element does no reference counting for it.
 
-A borrow argument marks the element that it borrows while the call runs. The function can write the other elements
+A borrow argument marks the element that it borrows while the call runs. So does a borrow that a value argument holds:
+a literal (`gv(V{r: &xs[0].ns[0]})`), a field read out of one (`gr(V{r: &xs[0].ns[0]}.r)`), a converted one
+(`gov(?V(V{..}))`) and a literal receiver (`V{r: &xs[0].ns[0]}.show()`). The function can write the other elements
 of a copy (`v[1] = w` in `go(&xs[0][0], xs)`), but not the borrowed one:
 ```cy
 fn go(s &str, v [][]str):

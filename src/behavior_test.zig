@@ -1272,6 +1272,10 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_switch_scope_result_inner_list_error.cy");
     run.case("memory/borrow_switch_scope_result_case_list_error.cy");
     run.case("memory/borrow_branch_else_inner_list_scope_arg_error.cy");
+    run.case("memory/borrow_literal_conv_branch_panic.cy");
+    run.case("memory/borrow_literal_recv_elem_panic.cy");
+    run.case("memory/borrow_literal_field_read_elem_panic.cy");
+    run.case("memory/borrow_literal_arg_elem_panic.cy");
     run.case("memory/borrow_branch_else_field_scope_arg_error.cy");
     run.case("memory/borrow_loop_scope_result_inner_list_error.cy");
     run.case("memory/borrow_branch_else_reassign_same_stmt_error.cy");

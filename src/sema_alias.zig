@@ -534,7 +534,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
     const args_checked = script_ and try checkArgBorrows(c, params, args, nodes, seqs, skip, key);
     // The shared borrows into the elements of managed slices, marked after the checks of the exclusive arguments. The
     // arguments are compared with each other by `checkArgBorrows`.
-    var slice_args: std.ArrayListUnmanaged(struct { place: *ir.Expr, node: *ast.Node, idx: usize }) = .empty;
+    var slice_args: std.ArrayListUnmanaged(SliceArg) = .empty;
     defer slice_args.deinit(c.alloc);
     // The exclusive borrows of elements, whose outer lists are marked (`markExArgOuter`, N-354).
     var ex_slice_args: std.ArrayListUnmanaged(struct { place: *ir.Expr, node: *ast.Node, idx: usize }) = .empty;
@@ -590,6 +590,8 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
                     try wrappedPlaces(c, base, &w);
                 } else try wrappedPlaces(c, slot, &w);
                 for (w.places.items) |p| try markArg(c, p, node, key, i == scope_idx);
+                // Borrows into the elements of lists in the value (`gv(V{r: &xs[0].ns[0]})`, N-363), as an argument `&p`.
+                try addLiteralSlices(c, arg, node, i, &slice_args);
                 continue;
             },
         };
@@ -609,6 +611,10 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             if (lent_slot) |lent| {
                 try wrappedPlaces(c, lent, &w);
                 for (w.places.items) |p| try markArg(c, p, node, key, i == scope_idx);
+                // The borrows into the elements of lists that the literal holds (`V{r: &xs[0].ns[0]}.show()` of
+                // `fn (&V) show()`, N-363), also from a branch.
+                try addLiteralSlices(c, arg, node, i, &slice_args);
+                if (!ex) try branch_args.append(c.alloc, .{ .arg = arg, .node = node, .idx = i });
                 continue;
             }
         }
@@ -627,6 +633,8 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
                 // marked as for a local that keeps the result (N-353).
                 try markScopeResultLists(c, arg, null, if (arg.type.kind() == .ex_borrow) arg.type.getRefLikeChild() else null, node, key);
             }
+            // A borrow read out of a literal (`gr(V{r: &xs[0].ns[0]}.r)`, N-363).
+            if (script_) try addLiteralSlices(c, arg, node, i, &slice_args);
             continue;
         }
         if (script == null) script = callMayRunScript(c, callee, args, skip);
@@ -1901,9 +1909,81 @@ fn collectArgBranchPlaces(c: *cy.Chunk, arg: *ir.Expr, node: *ast.Node, out: *st
             const init = arg.cast(.init);
             for (init.args[0..init.nargs]) |a| try collectArgBranchPlaces(c, a, node, out, depth + 1);
         },
-        .local => if (branchLocalOf(c, arg) != null) try collectBranchPlaces(c, arg, true, node, out),
+        .local => if (branchLocalOf(c, arg) != null) {
+            try collectBranchPlaces(c, arg, true, node, out);
+        } else if (hiddenInit(c, arg)) |init| try collectArgBranchPlaces(c, init, node, out, depth + 1),
         // A trait object of a borrow (`&Dyn[T]`) holds the borrow.
         .trait => if (arg.type.kind() == .borrow_trait) try collectArgBranchPlaces(c, arg.cast(.trait).ref, node, out, depth + 1),
+        // A field read out of a literal (`V{r: if ...}.r`), the literal of a receiver (`&V{..}`) and a builtin
+        // conversion (`?V(V{..})`, N-363).
+        .field => try collectArgBranchPlaces(c, arg.cast(.field).rec, node, out, depth + 1),
+        .address_of => {
+            const place = arg.cast(.address_of).expr;
+            if (place.code == .init or place.code == .local or place.code == .field) try collectArgBranchPlaces(c, place, node, out, depth + 1);
+        },
+        .call => {
+            const call = arg.cast(.call);
+            if (call.numArgs == 1 and !definedByProgram(c, call.func) and call.args[0].type.info.borrow_only) {
+                try collectArgBranchPlaces(c, call.args[0], node, out, depth + 1);
+            }
+        },
+        else => {},
+    }
+}
+
+/// What the hidden local `local` of the statement holds: its source (`tempSrc`) or the value it was declared with.
+fn hiddenInit(c: *cy.Chunk, local: *ir.Expr) ?*ir.Expr {
+    if (tempSrc(c, local)) |src| return src;
+    const id = liveLocalOfIr(c, local.cast(.local).id) orelse return null;
+    const l = c.varStack.items[id];
+    if (!l.inner.local.hidden) return null;
+    return l.inner.local.declIrStart.cast(.declare_local).init;
+}
+
+/// An argument of `markCallArgs` whose place is in the elements of a managed slice (`markArgSlices`).
+const SliceArg = struct { place: *ir.Expr, node: *ast.Node, idx: usize };
+
+/// Adds to `out` the places of the borrows `&p` into the elements of lists that the value `arg` holds, for the argument
+/// `idx`: the fields of a literal (`V{r: &xs[0].ns[0]}`), also one read out of it (`V{..}.r`), the literal of a receiver
+/// (`&V{..}` of `V{..}.show()`) and a builtin conversion (`?V(V{..})`, N-363). The call marks them as it marks an
+/// argument `&p` (`markArgSlices`).
+fn addLiteralSlices(c: *cy.Chunk, arg: *ir.Expr, node: *ast.Node, idx: usize, out: anytype) !void {
+    var places: std.ArrayListUnmanaged(*ir.Expr) = .empty;
+    defer places.deinit(c.alloc);
+    try literalSlices(c, arg, &places, 0, false);
+    for (places.items) |place| try out.append(c.alloc, .{ .place = place, .node = node, .idx = idx });
+}
+
+fn literalSlices(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(*ir.Expr), depth: usize, in_value: bool) !void {
+    if (depth > 16) return;
+    switch (expr.code) {
+        .init => {
+            const init = expr.cast(.init);
+            for (init.args[0..init.nargs]) |a| try literalSlices(c, a, out, depth + 1, true);
+        },
+        .init_case => try literalSlices(c, expr.cast(.init_case).child, out, depth + 1, true),
+        .lift => try literalSlices(c, expr.cast(.lift).child, out, depth + 1, in_value),
+        .field => try literalSlices(c, expr.cast(.field).rec, out, depth + 1, in_value),
+        .trait => try literalSlices(c, expr.cast(.trait).ref, out, depth + 1, in_value),
+        .address_of => {
+            const place = expr.cast(.address_of).expr;
+            // A borrow that the value holds. The argument `&p` itself is marked by `markCallArgs`.
+            if (in_value and (try sliceOfPlace(c, place)) != null) {
+                try out.append(c.alloc, place);
+                return;
+            }
+            // The literal of a receiver (`&V{..}`), or a part of it.
+            try literalSlices(c, place, out, depth + 1, in_value);
+        },
+        // The hidden local that holds a literal for a receiver or a field read (`V{..}.show()`, `V{..}.r`).
+        .local => if (hiddenInit(c, expr)) |init| try literalSlices(c, init, out, depth + 1, in_value),
+        .call => {
+            // A builtin conversion of a value (`?V(V{..})`).
+            const call = expr.cast(.call);
+            if (call.numArgs == 1 and !definedByProgram(c, call.func) and call.args[0].type.info.borrow_only) {
+                try literalSlices(c, call.args[0], out, depth + 1, in_value);
+            }
+        },
         else => {},
     }
 }

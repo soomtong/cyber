@@ -2115,6 +2115,9 @@ its list must be found again, so `if (c) cube[k + 1][0].span() else ...` cannot 
 does not borrow itself (a local borrow `r`, a call, the option or the default span of `?else`) or one further inside the branch value
 (`(if (c) w1 else w2).rows[0]`) cannot be found again, and keeping its element is the error '... borrows into the
 elements of a list that a branch expression gives, ...': keep the value of the branch expression in a local first.
+The same holds for such a branch given to a `scope` call whose result a local or a loop keeps (`v := &first(h.o ?else
+&a).ns[0]` of an option field `h.o`, `os[1] ?else &a`, `inner(&os, n) ?else &a` of a call that returns an inner list):
+'... gives a list that a branch expression cannot tell, so what the call returns from it cannot be checked.'.
 So is a list that a `scope` call returns (`v := &firstl(&ys)[0].ns[0]` is the error '... borrows into the elements of a
 list that cannot be found again after the statement, ...'), while `r := firstl(&ys)` and then `v := &r[0].ns[0]` is
 checked. A loop or a `switch` case that reads an element of a list in what a `scope` call returned is the same error

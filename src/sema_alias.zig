@@ -1800,6 +1800,27 @@ fn collectBranchPlaces(c: *cy.Chunk, val: *ir.Expr, for_call: bool, node: *ast.N
     }
 }
 
+/// Reports a branch expression as the `scope` argument `arg` whose lists are not known (`h.o ?else &a` of an option
+/// field, `os[1] ?else &a`, N-359): it lends the call lists that no mark can find, as an index of the value does
+/// (`(h.o ?else &a)[0]`). A branch value at a computed index is the error of `checkBranchIndexes` (N-319).
+fn checkBranchArgLists(c: *cy.Chunk, arg: *ir.Expr) !void {
+    const val = copiedFrom(c, arg);
+    const branch = branchLocalOf(c, val) orelse return;
+    if (branch.lists != null or branch.unheld != null or !givesList(c, val.type)) return;
+    return c.reportErrorFmt("`{}` gives a list that a branch expression cannot tell, so what the call returns from it cannot be checked. Keep the value of the branch expression in a local first.", &.{v(c.nodeString(val.node))}, val.node);
+}
+
+/// Whether a value of type `t` borrows or spans a list whose elements a borrow can point into (`&[]T`, `[&]T`, also in
+/// an option or a result).
+fn givesList(c: *cy.Chunk, t_: *cy.Type) bool {
+    var t = t_;
+    if (t.kind() == .option) t = t.cast(.option).child_t;
+    if (t.kind() == .result) t = t.cast(.result).child_t;
+    if (isMarkedSpan(c, t)) return true;
+    if (t.kind() != .borrow and t.kind() != .ex_borrow) return false;
+    return isManagedSlice(c, t.getRefLikeChild().?);
+}
+
 /// Marks, while the call `key` runs, the lists that a branch expression passed as an argument borrows into
 /// (`g(if (b) &xs[i].ns[0] else &d)`, `gs(if (b) xs[i].ns.span() else ds.span())`, N-234). Each mark reads its path
 /// only when its branch ran (`guardRange`). A branch without a usable condition is not marked.
@@ -3198,6 +3219,7 @@ fn markLoopArgSlices(c: *cy.Chunk, call: *ir.Expr) !void {
     // A branch expression as the argument (`for dsp(if (k == 0) &c else &e) |v|`): the lists of the branch that ran
     // (N-357).
     const arg = copiedFrom(c, scope_arg);
+    try checkBranchArgLists(c, arg);
     try collectBranchPlaces(c, arg, false, call.node, &slices);
     try collectBranchArgSlices(c, arg, call.type, call.node, &slices);
     for (slices.items) |s| {
@@ -7827,6 +7849,7 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
                 try collectSlicePlaces(c, call.args[call.scope_idx], out);
                 try collectArgSlices(c, call.args[call.scope_idx], expr.type, out);
                 if (c.alias_branch_places) {
+                    try checkBranchArgLists(c, call.args[call.scope_idx]);
                     try collectBranchPlaces(c, copiedFrom(c, call.args[call.scope_idx]), false, expr.node, out);
                     try collectBranchArgSlices(c, copiedFrom(c, call.args[call.scope_idx]), expr.type, expr.node, out);
                 }
@@ -7845,6 +7868,7 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
                 // A branch expression as the argument (`first(if (k == 0) &a else &b)`, N-336), for a local that keeps
                 // the result: the marks read the paths of the branch that ran (`holdSliceBuffers`).
                 if (c.alias_branch_places) {
+                    try checkBranchArgLists(c, call.args[idx]);
                     try collectBranchPlaces(c, copiedFrom(c, call.args[idx]), false, expr.node, out);
                     try collectBranchArgSlices(c, copiedFrom(c, call.args[idx]), expr.type, expr.node, out);
                 }

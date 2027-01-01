@@ -2098,7 +2098,8 @@ ran: `o := if (i < 1) &xs[i][0] else &d` with `i` 9 does not read `xs[9]`, and a
 branch expression passed straight to a call (`g(if (b) &xs[i].ns[0] else &d)`), which marks the lists of the branch
 that ran while the call runs, for one lent to a `scope` call (`v := &first(if (k == 0) &a else &b).ns[0]`), and for
 a loop over the value of a branch (`for (if (k == 0) xs[0].ns.span() else d.span()) |v|` marks `xs` only when the first
-branch ran). A branch of an `if` or a `switch` expression or of `?else` that borrows an
+branch ran), and for a `switch` over it whose case borrows from the control
+(`switch (if (k == 0) &cs[0] else &cd).*: case .a |&it|`). A branch of an `if` or a `switch` expression or of `?else` that borrows an
 element of an inner list at a computed index cannot be kept in a local, since the index of the branch that did not run
 is not known (a computed index of the outermost list, `&zs[k + 1].ns[0]`, is fine):
 `v := if (c) &ys[k + 1][0] else &ys[0][0]` is the error '`&ys[k + 1][0]` borrows into the elements of a list in a

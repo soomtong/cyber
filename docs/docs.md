@@ -6514,6 +6514,13 @@ A borrow that can come from one of several branches (`if (c) &y else &a[0]`) bor
 
 A case capture of a `switch` borrows what the control borrows. A value capture `|p|` of a borrow payload borrows the value that the control borrows from. A borrow capture `|&v|` borrows the local that holds the control. A borrow of a case local cannot leave the case: `case .one |n| => &n` is the compile error 'The result of `switch` cannot outlive `n`.'
 
+An option or a choice that holds only borrows (`?&int`, `?P` of `type P: a &int`, `case r &int`) counts as the
+borrows that it holds, so an assignment to it is not checked against a borrow of its own payload. Such a borrow is
+an error: `p := &w.?` of `w ?&int` is 'Cannot borrow the payload of `w` in place: the payload is or holds a borrow,
+and an assignment to `w` is not checked against a borrow of its payload. Copy the payload instead (`w.?`).', and
+`case .r |&x|` is 'Cannot capture the payload of `b` by borrow: ... Capture it by value: `|x|`.'. Copy the payload:
+`p := w.?` is the borrow itself. A payload of plain data (`case num int`) can still be borrowed.
+
 A borrow of a place in a borrow container (`&&r`, `&r.p`) points into the container. So it cannot outlive the container either, even when the local that the container borrows from lives longer.
 
 A copy of a borrow that is read out of a container (`p = r.p`, `p = xs[i]`, `p = r.inner.p`, an option field `r.o`) borrows what the container borrows instead. It can outlive the container, but not the locals that the container borrows, and it keeps all of them borrowed.

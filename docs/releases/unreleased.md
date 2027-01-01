@@ -408,6 +408,11 @@
   else ..`)도 돈 갈래의 자리를 표시한다. 인자의 옵션 · case에 든 빌림을 돌려주는 가지 안 `scope` 호출
   (`hod(&h) ?else &e`의 `return h.od`)은 함수의 반환으로 판정해 오류다('`hod(&h)` in a branch of `...` can return a
   borrow that its argument holds in an option or a case, ...').
+- 빌림만 담는 옵션 · choice의 payload 칸을 빌린 뒤(`p := &w.?`의 `w ?&int`, `switch b: case .r |&x|`) 그 값에
+  다른 case를 쓰면(`w = none`) 빌림이 사라진 payload를 가리켜 segfault하던 구멍을 막았다(N-232). 이제 컴파일
+  오류다('Cannot borrow the payload of `w` in place: the payload is or holds a borrow, ...', 'Cannot capture the
+  payload of `b` by borrow: ...'). payload를 복사한다(`p := w.?`, `|x|`). plain data payload(`case num int`)는
+  그대로 빌릴 수 있다.
 - 리터럴 인자 안의 가지 식이 리스트 원소를 빌리고 그 뒤 필드가 코드를 돌리면(`gvnn(VN{r: if (k == 1) &xs[0].ns[0]
   else &d, n: clob()})`, 바깥 리터럴의 뒤 필드도) 가지 값을 먼저 계산해 `clob()`이 바꾼 원소를 읽던 구멍을 막았다
   (N-362). 뒤 인자와 같은 꼴의 오류다('... but later code of the same argument, such as a later field of a literal,

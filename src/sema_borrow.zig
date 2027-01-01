@@ -2705,8 +2705,44 @@ pub fn semaViewArg(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !sema.Ex
     return res;
 }
 
+/// Whether a write of a value of type `t` is not checked against a borrow of its payload (`sema_assign.staticCaseCheck`
+/// is false) although the payload holds a borrow: an option or a choice that holds only borrows (`?&int`, `?P2` of
+/// `P2{a &int}`, `case r &int`). The borrow checker takes such a value as the borrows that it holds (N-232).
+pub fn uncheckedBorrowPayload(t_: *cy.Type) bool {
+    const t = if (isBorrowType(t_)) t_.getRefLikeChild() orelse t_ else t_;
+    if (t.isManaged() or !t.info.borrow_only or t.kind() == .struct_t) return false;
+    return t.holdsUnsafeCase(0);
+}
+
+/// The option or the choice whose payload `expr` reads in place (`w.?`, the payload of `b` in a `switch`), if any.
+fn payloadContainer(expr: *ir.Expr) ?*ir.Expr {
+    switch (expr.code) {
+        .unwrap_nz => return expr.cast(.unwrap_nz).option,
+        .case => return expr.cast(.case).child,
+        .deref => {
+            const inner = expr.cast(.deref).expr;
+            if (inner.code != .unwrap_addr) return null;
+            const choice = inner.cast(.unwrap_addr).choice;
+            return if (choice.code == .address_of) choice.cast(.address_of).expr else choice;
+        },
+        else => return null,
+    }
+}
+
+/// Rejects a borrow of the payload of `child` in place when an assignment to its option or choice is not checked
+/// against it (`uncheckedBorrowPayload`): `p := &w.?` then `w = none` would leave `p` pointing at a payload that is gone.
+fn checkPayloadSlotBorrow(c: *cy.Chunk, child: *ir.Expr, node: *ast.Node) !void {
+    const container = payloadContainer(child) orelse return;
+    // A payload of plain data reads as some value of its type after another case is written.
+    if (!uncheckedBorrowPayload(container.type) or child.type.isPlainData(0)) return;
+    const payload = trimBorrowText(c.nodeString(node));
+    const name = if (std.mem.endsWith(u8, payload, ".?")) payload[0 .. payload.len - 2] else c.nodeString(container.node);
+    return c.reportErrorFmt("Cannot borrow the payload of `{}` in place: the payload is or holds a borrow, and an assignment to `{}` is not checked against a borrow of its payload. Copy the payload instead (`{}`).", &.{ v(name), v(name), v(payload) }, node);
+}
+
 pub fn semaBorrow(c: *cy.Chunk, child: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
     try sema_access.checkPartialMoveWhole(c, child, "borrow", node);
+    try checkPayloadSlotBorrow(c, child.ir, node);
     // Assign expression to a temp to extend the lifetime.
     const eff_child = try sema_move.semaEnsureAddressable(c, child, node);
     const borrow_t = try sema.getBorrowType(c, eff_child.type);

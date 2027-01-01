@@ -467,7 +467,7 @@ pub const Type = extern struct {
     /// Whether the bits of another value read as a value of this type without reaching memory: a number, a `bool`, an
     /// `enum` (a `switch` compares its tag, the VM has no jump table), an `error` or a `symbol` (an index of a name whose
     /// lookups check the range, `Heap.getSymbolName`), `void`, or a struct or a fixed-size array of them.
-    fn isPlainData(self: *Type, depth: u32) bool {
+    pub fn isPlainData(self: *Type, depth: u32) bool {
         if (depth > 32) return false;
         switch (self.kind()) {
             .int, .float, .raw, .bool, .enum_t, .void, .null => return true,

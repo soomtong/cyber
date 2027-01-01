@@ -1888,6 +1888,9 @@ fn branchPartRoot(c: *cy.Chunk, val: *ir.Expr) ?*ir.Expr {
             .field => cur = cur.cast(.field).rec,
             .deref => cur = cur.cast(.deref).expr,
             .address_of => cur = cur.cast(.address_of).expr,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .case => cur = cur.cast(.case).child,
             .local => {
                 if (cur == val) return null;
                 const root = copiedFrom(c, cur);
@@ -8605,9 +8608,17 @@ fn casePlaceArg(c: *cy.Chunk, call: *ir.Expr) bool {
         if (branchLocalOf(c, cur)) |branch| {
             const borrows = c.alias_branch_borrows.items;
             for (borrows[@min(branch.borrows[0], borrows.len)..@min(branch.borrows[1], borrows.len)]) |b| {
-                const e = copiedFrom(c, b.expr);
+                var e = copiedFrom(c, b.expr);
+                var et = e.type;
+                // A borrow of an option place (`&h.od` for `scope o &?&D`) lends what the place holds.
+                if (e.code == .address_of) {
+                    e = e.cast(.address_of).expr;
+                    et = e.type;
+                } else if (isBorrowType(et)) {
+                    et = et.getRefLikeChild() orelse return true;
+                }
                 if (isNoneLit(e) or literalPayload(c, e) != null or e.code == .init) continue;
-                if (unfollowedCaseType(c, e.type)) return true;
+                if (unfollowedCaseType(c, et)) return true;
             }
             return false;
         }
@@ -8716,7 +8727,11 @@ pub fn checkScopeKeeps(compiler: *cy.Compiler) !void {
             // The call is lent the option parameter of `from` itself (`d3(p)`).
             if (e.arg_param) {
                 if (calleeFlag(compiler, first, .case_param) and setFlag(e.from, "case_param")) changed = true;
-                if (calleeFlag(compiler, first, .case_param_ref) and setFlag(e.from, "case_param_ref")) changed = true;
+                if (calleeFlag(compiler, first, .case_param_ref)) {
+                    if (setFlag(e.from, "case_param_ref")) changed = true;
+                    // A borrow into what the call returned out of the payload (`&g(p).items[0]`).
+                    if ((into or e.through) and setFlag(e.from, "case_param")) changed = true;
+                }
             }
         }
     }
@@ -8892,6 +8907,44 @@ fn caseBorrowPath(c: *cy.Chunk, param: sema.LocalId, place: *ir.Expr) CaseWalk {
         }
     }
     return res;
+}
+
+const ArgCaseParts = struct {
+    case: bool = false,
+    param_payload: bool = false,
+};
+
+/// What the parts of the literal `expr` that a `scope` call is lent read out of an option or a case payload
+/// (`caseBorrowPath`), as for an argument that is such a read itself.
+fn literalCaseParts(c: *cy.Chunk, param: sema.LocalId, expr_: *ir.Expr, out: *ArgCaseParts, depth: usize) void {
+    if (depth > 16) {
+        out.case = true;
+        return;
+    }
+    const expr = copiedFrom(c, expr_);
+    if (literalPayload(c, expr)) |payload| return literalCaseParts(c, param, payload, out, depth + 1);
+    switch (expr.code) {
+        .lift => return literalCaseParts(c, param, expr.cast(.lift).child, out, depth + 1),
+        .init_case => return literalCaseParts(c, param, expr.cast(.init_case).child, out, depth + 1),
+        .init => {
+            const init = expr.cast(.init);
+            for (init.args[0..init.nargs]) |part| {
+                if (part.type.info.borrow_only or isBorrowType(part.type)) literalCaseParts(c, param, part, out, depth + 1);
+            }
+        },
+        else => {
+            const place = if (expr.code == .address_of) expr.cast(.address_of).expr else expr;
+            const place_t = if (expr.code != .address_of and isBorrowType(place.type)) place.type.getRefLikeChild() orelse place.type else place.type;
+            const w = caseBorrowPath(c, param, place);
+            if (isParamRead(c, param, place) and unfollowedCaseType(c, place_t)) {
+                out.param_payload = true;
+            } else if (w.case or unfollowedCaseType(c, place_t)) {
+                out.case = true;
+            } else if (w.param_payload) {
+                out.param_payload = true;
+            }
+        },
+    }
 }
 
 /// Whether `expr` is the parameter `param` itself, what it borrows (`p.*`), or its address (`p.?` of an option).
@@ -9106,15 +9159,23 @@ fn callInner(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, call: *ir.Expr, 
             const av = copiedFrom(c, a);
             const place = if (av.code == .address_of) av.cast(.address_of).expr else av;
             const place_t = if (av.code != .address_of and isBorrowType(place.type)) place.type.getRefLikeChild() orelse place.type else place.type;
-            const w = caseBorrowPath(c, param, place);
             const lit = literalPayload(c, place) != null or place.code == .init;
             if (isParamRead(c, param, place) and unfollowedCaseType(c, place_t)) {
                 edge.arg_param = true;
                 c.compiler.scope_chain.items[chain[0]].case_place_arg = false;
-            } else if (w.case or (!lit and unfollowedCaseType(c, place_t))) {
-                edge.arg_case = true;
-            } else if (w.param_payload) {
-                edge.arg_param_payload = true;
+            } else if (lit) {
+                // A literal made in the call holds what its parts read (`?P2(P2{a: h.od.?, ..})`).
+                var parts: ArgCaseParts = .{};
+                literalCaseParts(c, param, place, &parts, 0);
+                edge.arg_case = parts.case;
+                edge.arg_param_payload = parts.param_payload;
+            } else {
+                const w = caseBorrowPath(c, param, place);
+                if (w.case or unfollowedCaseType(c, place_t)) {
+                    edge.arg_case = true;
+                } else if (w.param_payload) {
+                    edge.arg_param_payload = true;
+                }
             }
         }
         try c.compiler.scope_edges.append(c.alloc, edge);

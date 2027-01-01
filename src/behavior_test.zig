@@ -1323,6 +1323,9 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_scope_case_param_place_error.cy");
     run.case("memory/borrow_scope_case_inner_error.cy");
     run.case("memory/borrow_scope_case_ref_chain_error.cy");
+    run.case("memory/borrow_scope_case_param_ref_into_error.cy");
+    run.case("memory/borrow_scope_case_literal_part_error.cy");
+    run.case("memory/borrow_scope_case_branch_place_error.cy");
     run.case("memory/borrow_scope_case_literal_wrap_panic.cy");
     run.case("memory/borrow_branch_literal_part_read_panic.cy");
     run.case("memory/borrow_scope_case_param_payload_forward_error.cy");

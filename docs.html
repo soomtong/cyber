@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1190-0899374</span>
+    <span class="version">v0.5.18-dev 1191-937d2a9</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -2574,8 +2574,8 @@ fn run(steps &amp;[]Func[fn(int) -&gt; int]) -&gt; int:
 <p>With <code>ys := G</code> and <code>run(&amp;ys)</code>, a step that assigns <code>G[0]</code> panics with 'Cannot change <code>G[0]</code> while a call or a loop up
 the stack borrows <code>steps</code>, ...'. The same holds for a loop over a global (<code>for G |step|</code>) while another global or a local
 that shares the buffer is changed, and for a loop over a list that a <code>scope</code> call returns or that a computed index
-reaches (<code>for firstl(&amp;ys) |&amp;it|</code>, <code>for rows[k - 1] |&amp;r|</code>). Change the list after the loop, or loop over a copy of the
-elements. Because of the
+reaches (<code>for firstl(&amp;ys) |&amp;it|</code>, <code>for rows[k - 1] |&amp;r|</code>), or over a span of such a list (<code>for rows[k - 1].span() |r|</code>,
+a span that a trait method returns). Change the list after the loop, or loop over a copy of the elements. Because of the
 mark, the capture does not take a reference of its own to the element: a loop that only reads, calls or borrows the
 element does no reference counting for it.</p>
 <p>A borrow argument marks the element that it borrows while the call runs. The function can write the other elements

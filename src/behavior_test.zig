@@ -726,6 +726,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_generic_arg_branch_error.cy");
     run.case("memory/borrow_generic_method_arg_error.cy");
     run.case("memory/borrow_switch_capture.cy");
+    run.case("memory/borrow_arg_after_scope_call_change.cy");
+    run.case("memory/borrow_arg_after_scope_call_panic.cy");
     run.case("memory/borrow_option_borrow_payload_field_error.cy");
     run.case("memory/borrow_switch_borrow_payload_capture_error.cy");
     run.case("memory/borrow_option_borrow_payload_slot_error.cy");

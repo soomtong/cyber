@@ -1301,6 +1301,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_branch_struct_scope_literal_index_error.cy");
     run.case("memory/borrow_branch_struct_scope_call_opt_error.cy");
     run.case("memory/borrow_branch_struct_scope_literal_part_error.cy");
+    run.case("memory/borrow_branch_struct_scope_literal_opt_error.cy");
     run.case("memory/borrow_branch_struct_scope_result_error.cy");
     run.case("memory/borrow_branch_struct_scope_call_struct_panic.cy");
     run.case("memory/borrow_branch_struct_scope_none_panic.cy");

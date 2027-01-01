@@ -1790,7 +1790,10 @@ fn collectBranchArgSlices(c: *cy.Chunk, val: *ir.Expr, res_t: *cy.Type, keep: bo
 }
 
 fn collectBranchArgSlices2(c: *cy.Chunk, val: *ir.Expr, res_t: *cy.Type, keep: bool, out: *std.ArrayListUnmanaged(BorrowedPlace), depth: usize) anyerror!void {
-    if (depth > 8) return;
+    if (depth > 8) {
+        if (!keep) return;
+        return c.reportErrorFmt("`{}` nests branch expressions in literals too deeply to check what the call returns from it. Keep a part in a local first.", &.{v(placeText(c, val.node))}, val.node);
+    }
     const branch = branchLocalOf(c, val) orelse {
         // A literal whose part is a branch expression (`d2(P2{a: &c, b: if (k == 0) &cl[0] else &e})`).
         const lit = literalOf(c, val) orelse return;
@@ -1864,12 +1867,14 @@ fn isNoneLit(e: *ir.Expr) bool {
     }
 }
 
-/// The literal that `e` is or that the hidden local `e` of the statement holds.
+/// The literal that `e` is or that the hidden local `e` of the statement holds, also as the payload of an option, a
+/// choice case or a builtin conversion made with it (`?P2(P2{..})`).
 fn literalOf(c: *cy.Chunk, e_: *ir.Expr) ?*ir.Expr {
     var e = e_;
     if (e.code == .local) e = hiddenInit(c, e) orelse return null;
+    if (literalPayload(c, e)) |payload| e = payload;
     while (e.code == .lift) e = e.cast(.lift).child;
-    return if (e.code == .init) e else null;
+    return if (e.code == .init and e.type.kind() != .option) e else null;
 }
 
 /// The payload of an option or a result that is made where it is given (`?P2(P2{..})`, a builtin conversion, or `V{..}`

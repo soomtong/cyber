@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1182-b8f81fb</span>
+    <span class="version">v0.5.18-dev 1185-65a01a7</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -8376,6 +8376,11 @@ if res.code != 0:
 os.cmd({'make'}).stdout_file('build.log').stderr_append('errors.log').timeout(time.minutes(1)).run()!
 </code></pre>
 <p>There is no shell. An argument reaches the program as it is, with its spaces, quotes and <code>$</code>, so a file name or other text from outside cannot turn into more arguments or another command. The list of arguments is built like any list: <code>os.cmd([]str{'grep', '-n', pattern} + files)</code>.</p>
+<p>A program name without a <code>/</code> is looked up in <code>PATH</code> as it is when the command starts, so a <code>PATH</code> that <code>os.set_env</code> set counts. Empty entries of <code>PATH</code> are skipped, and the current directory is looked in only when <code>PATH</code> names it (<code>.</code>), on Windows too. A relative entry is taken in the directory that <code>dir</code> gives. A program that is not found is <code>error.NotFound</code> and one that may not be executed <code>error.PermissionDenied</code>, before any program of a pipeline starts. <code>os.which(name) -&gt; ?str</code> returns the path that <code>os.cmd</code> would run, or <code>none</code>, like <code>which</code> in the shell:</p>
+<pre><code class="language-cy">if os.which('rg') == none:
+    panic('This script needs ripgrep (rg).')
+</code></pre>
+<p>On Windows <code>which</code> and <code>cmd</code> try the extensions of <code>PATHEXT</code> that can be run (<code>.com</code>, <code>.exe</code>, <code>.bat</code>, <code>.cmd</code>) in its order. A name with a path separator is a path: <code>which</code> returns it as it is when it names a file that may be executed, and <code>none</code> for a directory.</p>
 <table><thead><tr><th>Method</th><th>Starts the command and</th></tr></thead><tbody><tr><td><code>run() -&gt; RunError!void</code></td><td>waits for it. stdin, stdout and stderr are those of this process.</td></tr><tr><td><code>read() -&gt; RunError!str</code></td><td>returns the stdout of the last program. stderr is that of this process.</td></tr><tr><td><code>run_status() -&gt; CmdError!ExecResult</code></td><td>returns the stdout of the last program, the stderr of all programs and the exit code (<code>out</code>, <code>err</code>, <code>code</code>).</td></tr></tbody></table><p><code>run</code> and <code>read</code> return <code>error.ExitStatus</code> when a program ends with an exit code other than 0 or is stopped by a signal. With <code>run_status</code> that is not an error. Its <code>code</code> is 0 when every program succeeded, and otherwise the code of the last program that failed. For a program that a signal stopped, the code is 128 plus the signal number.</p>
 <p>A pipeline fails when any of its programs fails. A program that is stopped because the next one closed its input counts as succeeded, like <code>yes</code> in front of <code>head -1</code>.</p>
 <p>When a program cannot be started, all three methods return an <a href="#os-errors" title="">OS error</a>: <code>error.NotFound</code> for a missing program or working directory, <code>error.PermissionDenied</code>, or <code>error.InvalidArgument</code> for an empty list of arguments.</p>
@@ -8418,6 +8423,25 @@ print('%{failed} of %{procs.len()} failed')
 <pre><code class="language-cy">pid := os.cmd({'python3', '-m', 'http.server', '8000'}).stdout_file('out.log').stderr_file('err.log').detach()!
 </code></pre>
 <p>The older <code>os.exec(args)</code> runs one program and returns its <code>ExecResult</code>, like <code>os.cmd(args).run_status()</code>. It panics when the program cannot be started or run to its end, as when its output is too big.</p>
+<h3 id="environment-variables"><a class="anchor" href="#environment-variables" aria-hidden="true" tabindex="-1">#</a>Environment variables</h3>
+<p><code>os.get_env(name)</code> returns a variable or <code>none</code>, and <code>os.set_env(name, value)</code> and <code>os.unset_env(name)</code> change the environment of this process, which <code>os.cmd</code> passes on. <code>os.load_env_file(path)</code> sets the variables of a <code>.env</code> file, as Node's <code>process.loadEnvFile</code> and python-dotenv do. A variable that is already set keeps its value, so the real environment wins over the file; <code>{override: true}</code> turns that around:</p>
+<pre><code class="language-cy">try:
+    os.load_env_file('.env')!
+else |err|:
+    if err != error.NotFound:
+        panic('Cannot read .env: %{err}')
+url := os.get_env('DATABASE_URL') ?else 'postgres://127.0.0.1/dev'
+</code></pre>
+<p><code>os.parse_env(text)</code> returns the variables as a <code>Map[str, str]</code> without setting them. The file has one <code>NAME=value</code> a line:</p>
+<pre><code class="language-sh"># A comment line.
+export PORT = 8080        # `export` and the spaces are dropped; a ` #` starts a comment.
+GREETING="Hello\nworld"   # `\n`, `\r`, `\t`, `\\` and `\"` in double quotes.
+PATTERN='C:\dir\*.txt'    # Single quotes and backticks keep the text as it is.
+KEY="-----BEGIN KEY-----
+abc
+-----END KEY-----"
+</code></pre>
+<p>A <code>#</code> without a space before it is part of the value (<code>URL=http://h/#top</code>), unlike Node. <code>${NAME}</code> is not expanded. Anything else, such as a line without <code>=</code>, a quote that does not end or a NUL byte in a value, is <code>error.Syntax</code>, and nothing is set; an <code>os.EnvDiag</code> as the last argument gets the line and the message ('Expected <code>=</code> after the name on line 2.').</p>
 <h3 id="terminal-colors"><a class="anchor" href="#terminal-colors" aria-hidden="true" tabindex="-1">#</a>Terminal colors</h3>
 <p>The <code>term</code> module styles text for a terminal. It has <code>term.red(text)</code>, <code>green</code>, <code>yellow</code>, <code>blue</code>, <code>gray</code>, <code>bold</code> and <code>dim</code>, and <code>term.style(text, {fg: .cyan, bg: .black, bold: true, dim: false, italic: false, underline: false})</code> for the rest. A style is written only when the output goes to a terminal that shows it. <code>cyber app.cy &gt; out.txt</code> and a pipe therefore get plain text, as with Node's <code>util.styleText</code>.</p>
 <p>Environment variables can change this. <code>NO_COLOR</code> (set and not empty) turns colors off, and <code>FORCE_COLOR</code> (set, not empty and not <code>0</code>) turns them on (no-color.org). <code>TERM=dumb</code> turns them off. <code>NO_COLOR</code> is looked at first, then <code>FORCE_COLOR</code>, then <code>TERM</code>.</p>

@@ -53,6 +53,8 @@
 
 ## 언어
 
+- 함수 · 람다 · 클로저가 `?Func[F]`에도 들어간다. `Func[F]`로 바꾼 뒤 옵션으로 감싼다(`on_value ?Func[fn(int) -> int] = none`
+  필드에 `twice`). 전에는 'Expected type `?Func[...]`, found `fn(...)`'였다.
 - `use { cos, pi } from 'math'`로 모듈의 이름을 바로 가져온다. 함수는 오버로드 전체가 오고 상수 · 전역 · 타입 · 템플릿도
   된다. 그 모듈이 선언한 이름만 가져온다. `from`은 이 자리에서만 키워드다. 서로 가져오는 모듈도 된다.
 - `use` 문의 잘못된 첫 토큰 문구가 'Expected a name, `{` or `*` after `use`.'로 바뀌었다. `from ... import` 안내 문구도
@@ -118,6 +120,13 @@
   'The calls at compile time are nested too deeply.' 컴파일 오류였다.
 
 ## 표준 모듈
+
+- `http_server`: 스트리밍 응답 `Response.stream`(chunked, 연결의 fiber에서 도는 함수가 `Stream.write`), SSE
+  `http_server.events(fn)`과 `Stream.event` · `comment` · `stopping`, 101 뒤에 연결을 넘기는 `Response.takeover`.
+- `websocket.upgrade(req, handler[, UpgradeOptions])`: `http_server` 요청을 WebSocket으로 받는 서버 쪽. 서브프로토콜
+  선택, 마스킹 없는 프레임 거부(1002), handler가 끝나면 1000 · 실패하면 1011.
+- `websocket`: `recv`의 자동 pong도 `recv`의 대기(없으면 2초) 안에서 쓴다. 읽지 않는 상대가 `recv`를 붙들 수 없다.
+- `net.Conn.take()`: 소켓을 새 `Conn`으로 옮기고 원래 것은 닫힌 상태로 둔다.
 
 - 새 모듈 `websocket`: `ws://` · `wss://` 클라이언트. `connect`, `send`(텍스트 · 바이너리), 닫히면 `none`을 주는
   `recv`(자동 pong, 조각 재조립, 크기 상한 `max_message`), `ping`, `close(code, reason)`, `set_timeout`, 핸드셰이크 실패

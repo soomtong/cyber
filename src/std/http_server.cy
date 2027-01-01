@@ -24,7 +24,9 @@ use time
 --|
 --| The server is meant to run in a trusted network or behind a proxy such as nginx, which does TLS and HTTP/2. It has
 --| limits on sizes, times and connections, and rejects requests that a proxy and the server could read differently.
---| It does not have chunked request bodies (501), streamed responses, `Upgrade` or a router.
+--| A response can go on after its head: `Response.stream` writes the body in pieces, as `events` does for server-sent
+--| events, and `Response.takeover` gets the connection after a 101, as `websocket.upgrade` does for a WebSocket. It
+--| does not have chunked request bodies (501) or a router.
 
 --| The limits of a server, and how it stops.
 type Options:
@@ -216,6 +218,117 @@ type Response:
     --| The cookies to set, each with a `Set-Cookie` header of its own. A `Set-Cookie` in `headers` is an error of the
     --| handler: a header that comes more than once cannot be a key of the map.
     cookies []Cookie = {}
+    --| A function that writes the body after the head, in pieces, instead of `body`: for a response that goes on, such
+    --| as the server-sent events of `events`. The server sends it with `Transfer-Encoding: chunked` (to HTTP/1.0
+    --| without a length, and closes the connection after it) and calls it in the fiber of the connection, also in
+    --| `serve_parallel`, where its panic ends the server too. A `HEAD` request gets the head alone.
+    stream  ?Func[fn(&&Stream) -> !void] = none
+    --| For a response with the status 101: a function that gets the connection after the head, with the bytes that the
+    --| client sent after its request. The server leaves the connection to it, and it runs in the fiber of the
+    --| connection. The server writes `Connection: Upgrade`; the handler gives `Upgrade`. An HTTP/1.0 request gets 400
+    --| instead. `websocket.upgrade` makes such a response. The function runs on the server thread also in
+    --| `serve_parallel`, so its panic ends the server, and when the server stops it is cancelled after
+    --| `Options.shutdown_timeout`.
+    takeover ?Func[fn(sink net.Conn, []byte) -> !void] = none
+
+--| The body of a response that `Response.stream` writes. Each `write` goes out at once as a chunk, within
+--| `Options.write_timeout`. A write fails when the client left, and the function should return that error.
+type Stream:
+    with NoCopy
+    -server  ^Server
+    -client  ^Client
+    -chunked bool
+    -broken  bool = false
+
+--| Writes `text` to the client.
+fn (&&Stream) write(text str) -> !void:
+    self.write(text.span())!
+
+--| Writes `data` to the client. Empty data writes nothing.
+fn (&&Stream) write(data [&const]byte) -> !void:
+    if data.len() == 0:
+        return
+    if self.broken:
+        return error.Closed
+    var out []byte = {}
+    if self.chunked:
+        out += '%{data.len().fmt(.hex)}\r\n'.to_bytes()
+    out += data
+    if self.chunked:
+        out += '\r\n'.to_bytes()
+    self.put(out.span()) !else |err|:
+        self.broken = true
+        return err
+
+-fn (&Stream) put(data [&const]byte) -> !void:
+    self.client.conn.set_timeout(self.server.opts.write_timeout)!
+    self.client.conn.write(data)!
+
+--| Whether the server is stopping. A function that writes until the client leaves can return then; after
+--| `Options.shutdown_timeout` it is cancelled where it waits.
+fn (&Stream) stopping() -> bool:
+    return self.server.stopping
+
+--| A server-sent event, for `Stream.event`.
+type Event:
+    --| The data. Each line of it becomes a `data:` line, and the client joins them with `\n`.
+    data  str
+    --| The type of the event (`event:`), which the `addEventListener` of a browser takes. `''` is `message`.
+    event str = ''
+    --| The id (`id:`), which a client that connects again sends back in `Last-Event-ID`.
+    id    ?str = none
+    --| How long a client waits before it connects again (`retry:`).
+    retry ?time.Duration = none
+
+--| Writes a server-sent event with `data`, of the type `message`.
+fn (&&Stream) event(data str) -> !void:
+    self.event(Event{data: data})!
+
+--| Writes a server-sent event. An `event` or `id` with a line break or a NUL, and a negative `retry`, are
+--| `error.InvalidArgument`, and nothing is written.
+fn (&&Stream) event(e Event) -> !void:
+    var out []str = {}
+    if e.event.len() > 0:
+        check_field(e.event)!
+        out << 'event: %{e.event}\n'
+    if e.id |id|:
+        check_field(id)!
+        out << 'id: %{id}\n'
+    if e.retry |retry|:
+        if retry < time.millis(0):
+            return error.InvalidArgument
+        out << 'retry: %{retry.millis()}\n'
+    for lines_of(e.data) |line|:
+        out << 'data: %{line}\n'
+    out << '\n'
+    self.write(out.join(''))!
+
+--| Writes a comment, which clients drop: a keep-alive for a proxy that closes idle connections, with `comment('')`.
+fn (&&Stream) comment(text str) -> !void:
+    var out []str = {}
+    for lines_of(text) |line|:
+        out << if (line.len() > 0) ': %{line}\n' else ':\n'
+    self.write(out.join(''))!
+
+-- A line break would begin another field, and a NUL is dropped by clients.
+-fn check_field(value str) -> !void:
+    if value.contains('\r') or value.contains('\n') or value.contains('\x00'):
+        return error.InvalidArgument
+
+-- The lines of `text`, split at `\r\n`, `\r` and `\n` as a client of server-sent events splits them.
+-fn lines_of(text str) -> []str:
+    return text.replace('\r\n', '\n').replace('\r', '\n').split('\n')
+
+--| A response of server-sent events (`text/event-stream`): `handler` writes them with `Stream.event` until the client
+--| leaves or it returns. The response is not cached, and `X-Accel-Buffering: no` keeps nginx from holding it back. A
+--| client that connects again sends the id of the last event in the header `Last-Event-ID`.
+fn events(handler Func[fn(&&Stream) -> !void]) -> Response:
+    var headers Map[str, str] = {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        'X-Accel-Buffering': 'no',
+    }
+    return Response{headers: move headers, stream: handler}
 
 --| Adds `cookie` to the cookies that the response sets.
 fn (&&Response) set_cookie(cookie Cookie):
@@ -449,14 +562,40 @@ fn (&Ending) @deinit():
             return
         keep := head.keep
         is_head := head.method == 'HEAD'
+        is_11 := head.is_11
+        name := '%{head.method} %{head.path}'
         req := Request{method: head.method, path: head.path, query: head.query, headers: move head.headers, body: body,
             remote: c.remote}
         res := run(s, move req)
+        if res.takeover != none and !is_11:
+            -- HTTP/1.0 has no upgrade (RFC 9110, 7.8).
+            res = text('Bad Request', 400)
         -- A client that sends requests without a pause would keep the other fibers waiting, because its socket is
         -- always ready. This also lets a handler that stopped the server see it stop here.
         suspend
         keep = keep and !s.stopping
-        send(s, c, &res, is_head, keep)!
+        if res.stream != none and !is_11:
+            -- Without chunks, the end of the body is the end of the connection.
+            keep = false
+        send(s, c, &res, is_head, keep, is_11)!
+        if res.takeover |take|:
+            conn := c.conn.take()
+            pending := c.pending
+            c.pending = {}
+            take(move conn, pending) !else |err|:
+                log('%{name}: %{str(err).escape()}')
+            return
+        if res.stream |stream|:
+            if !is_head:
+                w := Stream{server: s, client: c, chunked: is_11}
+                stream(&&w) !else |err|:
+                    -- The client left, or the function failed. The connection ends without the last chunk, so that
+                    -- the client knows that the body was cut.
+                    if !w.broken:
+                        log('%{name}: %{str(err).escape()}')
+                    return
+                if is_11:
+                    w.put('0\r\n\r\n'.span())!
         -- The server may have been stopped while the response was sent.
         if !keep or s.stopping:
             finish(c)!
@@ -578,8 +717,24 @@ fn (&Ending) @deinit():
 
 -- Why a response cannot be sent. A line break in a header would let a value from outside write a response of its own.
 -fn bad_response(res &Response) -> ?str:
-    if res.status < 200 or res.status > 599:
+    if res.takeover != none:
+        if res.status != 101:
+            return 'a response with `takeover` has the status 101, found %{res.status}'
+        if res.stream != none or res.body.len() > 0:
+            return 'a response with `takeover` has no body'
+        has_upgrade := false
+        for res.headers |e|:
+            if e.key.lower() == 'upgrade':
+                has_upgrade = true
+        if !has_upgrade:
+            return 'a response with `takeover` needs an `Upgrade` header'
+    else res.status < 200 or res.status > 599:
         return 'the status %{res.status} is not one of a response'
+    if res.stream != none:
+        if res.body.len() > 0:
+            return 'a response with `stream` has no `body`'
+        if res.status == 204 or res.status == 205 or res.status == 304:
+            return 'a response with the status %{res.status} has no body to stream'
     var names Set[str] = {}
     for res.headers |e|:
         if !is_token(e.key):
@@ -602,6 +757,9 @@ fn (&Ending) @deinit():
     return none
 
 -fn send(s ^Server, c ^Client, res &Response, is_head bool, keep bool) -> !void:
+    send(s, c, res, is_head, keep, true)!
+
+-fn send(s ^Server, c ^Client, res &Response, is_head bool, keep bool, is_11 bool) -> !void:
     var head []str = {'HTTP/1.1 %{res.status} %{reason(res.status)}\r\n'}
     has_date := false
     for res.headers |e|:
@@ -614,11 +772,17 @@ fn (&Ending) @deinit():
         head << 'Date: %{now_date(s)}\r\n'
     -- A 204, a 205 and a 304 have no body. Only the 205 tells its length then (RFC 9110, 8.6 and 15.3.6).
     empty := res.status == 204 or res.status == 205 or res.status == 304
-    if res.status == 205:
-        head << 'Content-Length: 0\r\n'
-    else !empty:
-        head << 'Content-Length: %{res.body.len()}\r\n'
-    head << if (keep) 'Connection: keep-alive\r\n\r\n' else 'Connection: close\r\n\r\n'
+    if res.takeover != none:
+        head << 'Connection: Upgrade\r\n\r\n'
+    else:
+        if res.status == 205:
+            head << 'Content-Length: 0\r\n'
+        else res.stream != none:
+            if is_11:
+                head << 'Transfer-Encoding: chunked\r\n'
+        else !empty:
+            head << 'Content-Length: %{res.body.len()}\r\n'
+        head << if (keep) 'Connection: keep-alive\r\n\r\n' else 'Connection: close\r\n\r\n'
     out := head.join('').to_bytes()
     if !empty and !is_head:
         out += res.body
@@ -683,6 +847,8 @@ fn (&Ending) @deinit():
     length  int
     -- Whether the client waits for `100 Continue` before it sends the body.
     expects bool
+    -- Whether the request is HTTP/1.1, which takes a chunked response.
+    is_11   bool
 
 -- Reads the text of a head without the empty line at its end. What a proxy could read in another way is refused, so
 -- that no request hides in the body of another one (request smuggling, RFC 9112 11.2).
@@ -748,6 +914,7 @@ fn (&Ending) @deinit():
         keep: !close and (is_11 or keep_alive),
         length: length,
         expects: expects,
+        is_11: is_11,
     }
 
 -type Target:
@@ -831,6 +998,7 @@ fn (&Ending) @deinit():
 -- The text after the status code (RFC 9110, 15).
 -fn reason(status int) -> str:
     return switch status:
+        case 101 => 'Switching Protocols'
         case 200 => 'OK'
         case 201 => 'Created'
         case 202 => 'Accepted'
@@ -853,6 +1021,7 @@ fn (&Ending) @deinit():
         case 413 => 'Content Too Large'
         case 415 => 'Unsupported Media Type'
         case 422 => 'Unprocessable Content'
+        case 426 => 'Upgrade Required'
         case 429 => 'Too Many Requests'
         case 431 => 'Request Header Fields Too Large'
         case 500 => 'Internal Server Error'

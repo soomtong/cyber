@@ -1,5 +1,6 @@
 use encoding
 use hash
+use http_server
 use net
 use t 'test'
 use time
@@ -280,5 +281,114 @@ t.eq('offered\nheader\npong p1\npong p2\nping hi\nclose 1000\nmasked 8 1002\nbig
 -- URLs that cannot be used.
 t.eq('error.InvalidUrl: Expected a `ws://` or `wss://` URL, found the scheme `http`.', connect_error('http://example.com/'))
 t.eq('error.InvalidUrl: A WebSocket URL has no fragment (`#...`).', connect_error('ws://example.com/#x'))
+
+-- The side of a server: `upgrade` in a handler of `http_server`.
+
+fn chat(ws &&websocket.WebSocket) -> !void:
+    ws.send('hello %{ws.protocol()}')!
+    while ws.recv()! |msg|:
+        if msg.kind == .binary:
+            ws.send(msg.data)!
+        else msg.text() == 'fail':
+            return error.InvalidArgument
+        else msg.text() == 'bye':
+            return
+        else:
+            ws.send('echo ' + msg.text())!
+
+fn handle(req &http_server.Request) -> !http_server.Response:
+    return websocket.upgrade(req, chat, {protocols: {'v2', 'v1'}, max_message: 100})
+
+-- A request by hand, and the head of the answer.
+fn raw_request(port int, extra str) -> !str:
+    conn := net.connect('127.0.0.1', port)!
+    conn.set_timeout(time.seconds(10))!
+    conn.write('GET /ws HTTP/1.1\r\nHost: x\r\nConnection: close\r\n' + extra + '\r\n')!
+    buf := []byte(4096, 0)
+    n := conn.read(buf.span())!
+    return str(buf[0..n]).split('\r\n')[0]
+
+fn raw_head(port int, extra str) -> !str:
+    conn := net.connect('127.0.0.1', port)!
+    conn.set_timeout(time.seconds(10))!
+    conn.write('GET /ws HTTP/1.1\r\nHost: x\r\nConnection: close\r\n' + extra + '\r\n')!
+    buf := []byte(4096, 0)
+    n := conn.read(buf.span())!
+    return str(buf[0..n])
+
+fn ws_client(port int) -> !void:
+    base := 'ws://127.0.0.1:%{port}/ws'
+    ws := websocket.connect(base, {protocols: {'v1', 'v2'}})!
+    t.eq('v2', ws.protocol())
+    t.eq('hello v2', ws.recv()!.?.text())
+    ws.send('hi')!
+    t.eq('echo hi', ws.recv()!.?.text())
+    ws.send([]byte{9, 8})!
+    t.eq([]byte{9, 8}, ws.recv()!.?.data)
+    ws.ping()!
+    ws.send('y'.repeat(200))!
+    -- Past the `max_message` of the server, which closes with 1009.
+    t.assert(ws.recv()! == none)
+    t.eq(1009, ws.close_code())
+
+    plain := websocket.connect(base)!
+    t.eq('', plain.protocol())
+    t.eq('hello ', plain.recv()!.?.text())
+    plain.send('bye')!
+    t.assert(plain.recv()! == none)
+    t.eq(1000, plain.close_code())
+
+    failing := websocket.connect(base)!
+    _ = failing.recv()!
+    failing.send('fail')!
+    t.assert(failing.recv()! == none)
+    t.eq(1011, failing.close_code())
+
+    closing := websocket.connect(base)!
+    _ = closing.recv()!
+    closing.close(4000, 'done')!
+    t.eq(4000, closing.close_code())
+
+    key := 'Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n'
+    t.eq('HTTP/1.1 101 Switching Protocols', raw_request(port, key + 'Sec-WebSocket-Version: 13\r\n')!)
+    t.eq('HTTP/1.1 426 Upgrade Required', raw_request(port, key + 'Sec-WebSocket-Version: 8\r\n')!)
+    t.eq(true, raw_head(port, key + 'Sec-WebSocket-Version: 8\r\n')!.contains('\r\nUpgrade: websocket\r\n'))
+    -- A page of another site gets 403; one of this host, and a client that is not a browser, get the WebSocket.
+    v13 := key + 'Sec-WebSocket-Version: 13\r\n'
+    t.eq('HTTP/1.1 403 Forbidden', raw_request(port, v13 + 'Origin: http://evil.example\r\n')!)
+    t.eq('HTTP/1.1 101 Switching Protocols', raw_request(port, v13 + 'Origin: http://x\r\n')!)
+    t.eq('HTTP/1.1 101 Switching Protocols', raw_request(port, v13 + 'Origin: http://X:80\r\n')!)
+    -- Behind a proxy that does TLS, a page of `https://x` reaches the server as `Host: x`.
+    t.eq('HTTP/1.1 101 Switching Protocols', raw_request(port, v13 + 'Origin: https://x\r\n')!)
+    t.eq('HTTP/1.1 403 Forbidden', raw_request(port, v13 + 'Origin: http://x:8080\r\n')!)
+    t.eq('HTTP/1.1 403 Forbidden', raw_request(port, v13 + 'Origin: null\r\n')!)
+    t.eq('HTTP/1.1 400 Bad Request', raw_request(port, 'Sec-WebSocket-Version: 13\r\n')!)
+    t.eq('HTTP/1.1 400 Bad Request', raw_request(port, 'Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: c2hvcnQ=\r\nSec-WebSocket-Version: 13\r\n')!)
+
+    -- A client frame without a mask is closed with 1002.
+    conn := net.connect('127.0.0.1', port)!
+    conn.set_timeout(time.seconds(10))!
+    conn.write('GET /ws HTTP/1.1\r\nHost: x\r\n' + key + 'Sec-WebSocket-Version: 13\r\n\r\n')!
+    var got []byte = {}
+    buf := []byte(4096, 0)
+    while !str(got).contains('hello '):
+        n := conn.read(buf.span())!
+        got += buf[0..n]
+    conn.write([]byte{0x81, 0x01, 0x61})!
+    var rest []byte = {}
+    while:
+        n := conn.read(buf.span()) !else 0
+        if n == 0:
+            break
+        rest += buf[0..n]
+    t.eq([]byte{0x88, 0x02, 0x03, 0xea}, rest)
+
+fn run_ws_client(port int):
+    ws_client(port) !else |err|:
+        panic('client: %{err}')
+
+hl := net.listen('127.0.0.1', 0)!
+stop := spawn run_ws_client(hl.port())
+http_server.serve(move hl, handle, {stop: stop})!
 
 --cytest: pass

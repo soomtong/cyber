@@ -42,7 +42,8 @@ scope |s|:
 | `serve(listener, handler, opts)` | Runs handlers as fibers on one thread. They can share state without locks. |
 | `serve_parallel(listener, handler, opts)` | Runs each handler on a thread. For work that computes or may panic. |
 | `Request` | `method`, `path`, `query`, `headers`, `body`, `remote` (the client's address), `header(name)`, `text()`, `cookie(name)`, `cookies()`. |
-| `Response` | `status` (200), `headers`, `body` (bytes), `cookies`, `set_cookie(cookie)`, `delete_cookie(name)`. |
+| `Response` | `status` (200), `headers`, `body` (bytes), `cookies`, `set_cookie(cookie)`, `delete_cookie(name)`, `stream`, `takeover`. |
+| `events(fn)`, `Stream`, `Event` | Server-sent events: `w.event(data)`, `w.event(Event{data, event, id, retry})`, `w.comment(text)`, `w.write(bytes)`, `w.stopping()`. |
 | `Cookie`, `SameSite` | A cookie to set: `name`, `value`, `path`, `domain`, `max_age`, `secure`, `http_only`, `same_site`. |
 | `csrf_token(secret, session)`, `csrf_verify(token, secret, session)` | A signed token against cross-site request forgery. |
 | `text(body)`, `text(body, status)` | A `text/plain` response. |
@@ -84,7 +85,14 @@ sets `Content-Length`, `Transfer-Encoding` or `Connection`, or has a line break 
 is a map, so a response has only one `Set-Cookie`.
 
 The limits are on by default: a request body over 1 MiB is a 413 (`max_body_bytes`), a head over 16 KiB a 431, a body
-that takes over 30 s a 408. A chunked request body is a 501. There are no streamed responses, `Upgrade`, TLS or router.
+that takes over 30 s a 408. A chunked request body is a 501. There is no TLS or router.
+
+A response with `stream` is written as chunks after its head, by a function that runs in the fiber of the connection,
+also in `serve_parallel`. `events(fn)` is one of server-sent events. A write fails when the client left; return that
+error, and the server does not log it. A `HEAD` request gets the head alone. An event `id` or `event` with a line
+break is `error.InvalidArgument`. The function runs on the server thread also in `serve_parallel`, so its panic ends
+the server. For a WebSocket, use `websocket.upgrade`,
+which answers with 101 and `takeover`.
 
 `'127.0.0.1'` takes connections from this computer only. `'0.0.0.0'` exposes the server to the network, and nothing
 checks who is calling unless the handler does.

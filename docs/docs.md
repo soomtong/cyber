@@ -5219,6 +5219,18 @@ var func Func[fn(int, int) -> int] = |a, b| a + b + c.*
 func(10, 20)       --> 35
 ```
 
+An option `?Func[FN]` takes them too, as an optional callback in a field: a function, a lambda or a closure becomes the `Func[FN]` and then the payload, like a value of `?T`:
+```cy
+fn twice(x int) -> int:
+    return x * 2
+
+type Hooks:
+    on_value ?Func[fn(int) -> int] = none
+
+h := Hooks{on_value: twice}
+print(h.on_value.?(4))    --> 8
+```
+
 A parameter of type `&OpaqueFunc[FN]` (such as the `less` function of `sort`) takes a function, a lambda, or any closure. The function is called through the borrow like a function value: `less(a, b)` is `less.*(a, b)`. A closure that is passed this way is borrowed, so it cannot be moved away or passed as `&&f` while the borrow is alive. A `Map` is `NoCopy`, so borrow it before a comparator uses it:
 ```cy
 weights := []int{30, 10, 20}
@@ -10028,6 +10040,27 @@ print(ws.close_code())             -- such as 1000
 
 A server that breaks the protocol (a masked frame, a text message that is not UTF-8) closes the connection with code 1002 or 1007 and gives `error.Protocol`. A connection that ends without a close frame gives `error.Closed`, with `close_code()` 1006.
 
+On the side of a server, `websocket.upgrade(req, handler)` answers a request of [`http_server`](#http-server) with 101 and gives the connection to `handler` as the same `WebSocket`, in the fiber of the connection:
+```cy
+use http_server
+use net
+use websocket
+
+fn chat(ws &&websocket.WebSocket) -> !void:
+    while ws.recv()! |msg|:
+        ws.send('echo ' + msg.text())!
+
+fn handle(req &http_server.Request) -> !http_server.Response:
+    if req.path == '/chat':
+        return websocket.upgrade(req, chat, {protocols: {'chat.v1'}})
+    return http_server.text('not found', 404)
+```
+A request that is not a WebSocket request gets 400, and one of another version 426. The server does not mask its frames and closes on a client frame without a mask (1002). When the handler returns, the connection is closed with 1000; when it fails while the connection is open, with 1011, and the server logs the error. `UpgradeOptions.protocols` lists the subprotocols in order of preference, and `max_message` limits a message as for a client. `write_timeout` (30 s) bounds each `send`, so that a client that does not read cannot hold the handler. `recv` waits as long as it takes; a handler that should notice a client that vanished calls `set_timeout`.
+
+A browser sends WebSocket requests to any site with the cookies of the user, so a page of another site could talk to the server as that user (cross-site WebSocket hijacking). `upgrade` answers 403 to a request whose `Origin` is not the host of its `Host` header; `UpgradeOptions.origins` lists the others that may connect, such as `{'https://app.example.com'}`, or `{'*'}` for any. A request without `Origin` does not come from a browser and is taken.
+
+The handler runs on the server thread also in `serve_parallel`, so a panic in it ends the server. When the server stops, a WebSocket that is still open is dropped after `shutdown_timeout`, without a close frame.
+
 ### IP addresses.
 `net.parse_ip(text)` reads an IPv4 address (`192.0.2.1`) or an IPv6 address (`2001:db8::1`, `::ffff:192.0.2.1`) into a `net.IpAddr`, as Go's `netip.ParseAddr` and Python's `ipaddress.ip_address`. A part with a leading zero (`01.2.3.4`), a zone (`fe80::1%eth0`) and anything else are `error.InvalidArgument`. `text()` and `str(ip)` write the address back in the short form of RFC 5952: lower case, with the longest run of zero groups as `::`.
 
@@ -10314,7 +10347,7 @@ The limits are on from the start. Set the options to change them:
 | `max_requests` | 256 (`serve_parallel` only) | 503 |
 | `shutdown_timeout` | 10 s | the handlers are cancelled (`serve`) or left behind (`serve_parallel`) |
 
-The server is meant for a trusted network, or to run behind a proxy that does TLS, such as nginx. Keep `idle_timeout` longer than that of the proxy (60 seconds in nginx), so that the proxy does not send a request on a connection that the server is closing. A request that two servers could read differently is refused with 400: two lengths, a length together with `Transfer-Encoding`, a space before the colon of a header, a `Host` that is not one. A chunked request body is a 501. nginx turns it into one with a length by default. Streamed responses, `Upgrade` and a router are not there yet.
+The server is meant for a trusted network, or to run behind a proxy that does TLS, such as nginx. Keep `idle_timeout` longer than that of the proxy (60 seconds in nginx), so that the proxy does not send a request on a connection that the server is closing. A request that two servers could read differently is refused with 400: two lengths, a length together with `Transfer-Encoding`, a space before the colon of a header, a `Host` that is not one. A chunked request body is a 501. nginx turns it into one with a length by default. There is no router.
 
 Behind nginx, `req.remote` is the address of nginx. nginx tells the address of the client in a header that it sets, such as `X-Real-IP`. Trust that header only when the request came from nginx, since a client can send it too:
 ```cy
@@ -10399,6 +10432,35 @@ fn file(p str) -> !http_server.Response:
     return {headers: move headers, body: os.read_file_bytes(p)!}
 ```
 `escape_html` is for the text of an element and for an attribute value in quotes. It does not make text safe inside `<script>`, `<style>` or an attribute without quotes, and it does not check a URL in `href` (a `javascript:` URL stays one). A server that sends files that users uploaded also sends `X-Content-Type-Options: nosniff`.
+
+#### Streamed responses and server-sent events.
+A response with `stream` instead of `body` goes on after its head. The server writes the head, then calls the function in the fiber of the connection (also in `serve_parallel`), and each `write` goes out at once as a chunk (`Transfer-Encoding: chunked`; to HTTP/1.0 without a length, and the connection closes after it). `http_server.events(fn)` is such a response of server-sent events (`text/event-stream`), which a browser reads with `EventSource`:
+```cy
+use http_server
+use net
+use time
+
+fn clock(w &&http_server.Stream) -> !void:
+    -- Until the client leaves: a write fails then, and the error ends the function.
+    while !w.stopping():
+        w.event(http_server.Event{data: time.now().unix().fmt(), event: 'tick', id: '1'})!
+        time.sleep(time.seconds(1))
+
+fn handle(req &http_server.Request) -> !http_server.Response:
+    if req.path == '/clock':
+        return http_server.events(clock)
+    return http_server.text('not found', 404)
+```
+- `w.event(data)` and `w.event(Event{data, event, id, retry})` write an event. Each line of `data` becomes a `data:` line. An `event` or `id` with a line break or a NUL is `error.InvalidArgument`, since it would begin another field. A client that connects again sends the last id in `Last-Event-ID`, which `req.header('last-event-id')` reads.
+- `w.comment('')` writes a line that clients drop, to keep a proxy from closing an idle connection. `w.write(text)` writes raw bytes for other streamed bodies.
+- The response is not cached, and `X-Accel-Buffering: no` keeps nginx from holding it back.
+- A write that fails because the client left is not logged; another error of the function is. Either way the connection ends without the last chunk, so the client knows that the body was cut.
+- A streamed connection counts in `max_connections`, and when the server stops it is cancelled after `shutdown_timeout`. `w.stopping()` tells a loop to end sooner.
+- The function runs on the server thread also in `serve_parallel`, so a panic in it ends the server.
+
+A fiber that waits for events from elsewhere waits on a `Future` or in `time.sleep`; handlers share memory in `serve`, so a `^T` that other handlers change is how they reach it.
+
+`Response.takeover` is lower: with the status 101 and an `Upgrade` header, a function gets the connection after the head, with the bytes that came after the request, and the server leaves the connection to it. An HTTP/1.0 request gets 400 instead. [`websocket.upgrade`](#websocket-clients) answers a WebSocket request this way.
 
 ### Base64 and hex.
 The `encoding` module writes bytes as text and reads them back. It has base64 of RFC 4648 and hex, as Python's `base64` and `bytes.hex`, Go's `encoding/base64` and `encoding/hex`, and JavaScript's `Uint8Array.toBase64` and `toHex`. Encoding takes a `str` or bytes (`[]byte`, `[&]byte`, `[&const]byte`) and gives a `str`. Decoding gives `[]byte`, and `str.from_utf8` reads them as text:

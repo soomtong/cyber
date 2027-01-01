@@ -1285,6 +1285,14 @@ fn (&Conn) close():
 fn (&Conn) @deinit():
     self.close()
 
+--| Moves the socket to a new `Conn`, which keeps the timeout, and leaves this one closed. For code that hands a
+--| connection on while the value that held it stays where it is, such as the client of an `http_server` after a 101.
+fn (&Conn) take() -> Conn:
+    sock := self.sock
+    timeout := self.timeout
+    self.release()
+    return Conn{sock: sock, timeout: timeout, guard: if (sock != -1) os._socket_guard(sock) else 0}
+
 --| A connection is sent to another thread (`spawn`) as a new handle to the same socket: the thread that sent it
 --| closes its own handle as usual, and the connection stays open until the other thread closes its handle.
 fn (&Conn) @send(dst Thread) -> Conn:

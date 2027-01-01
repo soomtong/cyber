@@ -423,6 +423,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/inline_loop_panic.cy");
     run.case("functions/inline_addr_param.cy");
     run.case("functions/func_type.cy");
+    run.case("functions/func_union_option.cy");
     run.case("functions/func_type_closure_error.cy");
     run.case("functions/func_type_error.cy");
     run.case("functions/func_type_inline.cy");
@@ -1820,6 +1821,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/net_multicast.cy");
             run.case("modules/http_server.cy");
             run.case("modules/http_server_cookie.cy");
+            run.case("modules/http_server_stream.cy");
             run.case("modules/http_server_parallel.cy");
             run.case("modules/http_server_parallel_unsendable_panic.cy");
             run.case("modules/net_thread_panic.cy");

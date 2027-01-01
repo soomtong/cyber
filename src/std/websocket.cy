@@ -1,5 +1,6 @@
 use encoding
 use hash
+use http_server
 use net
 use os
 use random
@@ -19,6 +20,7 @@ use url
 --| ws.close()!
 --| ```
 --| `recv` answers the pings of the server and gives `none` when the server closes, with its code in `close_code()`.
+--| On the side of a server, `upgrade` answers a request of `http_server` and gives the same `WebSocket` to a handler.
 --| A message comes whole: the frames of one are joined, up to `Options.max_message` bytes. It is like Python's
 --| `websockets.sync.client`, Go's `nhooyr.io/websocket` and the `WebSocket` of Node and Bun, without events: a fiber
 --| that calls `recv` waits without blocking others.
@@ -100,6 +102,10 @@ type WebSocket:
     -code     int = 0
     -reason   str = ''
     -chosen   str = ''
+    -- Whether this is the side of a server, which does not mask its frames and takes only masked ones.
+    -server   bool = false
+    -- The longest time of a write without a deadline of its own, for a server.
+    -send_timeout ?time.Duration = none
 
 --| The GUID of RFC 6455 that the server appends to the key.
 -const Guid = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
@@ -378,7 +384,12 @@ fn (&&WebSocket) recv() -> Error!?Message:
         switch f.op:
             case 9:
                 if !self.sent_close:
-                    self.send_frame(10, f.data)!
+                    -- The pong takes 2 seconds at most, so that a peer that does not read cannot hold `recv`. It is not
+                    -- bound to the wait of `recv`, which may have passed while pings that came already were read.
+                    self.write_deadline = time.monotonic() + time.seconds(2)
+                    sent := self.send_frame(10, f.data)
+                    self.write_deadline = none
+                    sent!
                 continue
             case 10:
                 continue
@@ -446,8 +457,9 @@ fn (&&WebSocket) close(code int, reason str) -> Error!void:
     self.fill(2)!
     b0 := int(self.buf[self.start])
     b1 := int(self.buf[self.start + 1])
-    -- Reserved bits need an extension, and a server does not mask.
-    if b0 && 0x70 != 0 or b1 && 0x80 != 0:
+    -- Reserved bits need an extension. A client masks its frames and a server does not.
+    masked := b1 && 0x80 != 0
+    if b0 && 0x70 != 0 or masked != self.server:
         return self.fail(1002, error.Protocol)
     op := b0 && 0x0f
     fin := b0 && 0x80 != 0
@@ -473,9 +485,15 @@ fn (&&WebSocket) close(code int, reason str) -> Error!void:
             return self.fail(1002, error.Protocol)
     else len > budget:
         return self.fail(1009, error.TooLarge)
+    key := head
+    if masked:
+        head += 4
     self.fill(head + len)!
     var data []byte = {}
     data += self.buf[self.start + head..self.start + head + len]
+    if masked:
+        for 0..len |i|:
+            data[i] = data[i] ~ self.buf[self.start + key + (i && 3)]
     self.start += head + len
     return Frame{fin: fin, op: op, data: data}
 
@@ -530,28 +548,32 @@ fn (&&WebSocket) close(code int, reason str) -> Error!void:
     self.msg_data = {}
     self.sock.close()
 
--- Sends one frame, masked with a new key as a client must.
+-- Sends one frame. A client masks it with a new key, as it must; a server does not.
 -fn (&&WebSocket) send_frame(op int, data [&const]byte) -> Error!void:
     if self.done or (self.sent_close and op != 8):
         return error.Closed
     var f []byte = {byte(0x80 || op)}
+    bit := if (self.server) 0 else 0x80
     n := data.len()
     if n < 126:
-        f << byte(0x80 || n)
+        f << byte(bit || n)
     else n < 65536:
-        f << byte(0x80 || 126)
+        f << byte(bit || 126)
         f << byte(n >> 8)
         f << byte(n && 0xff)
     else:
-        f << byte(0x80 || 127)
+        f << byte(bit || 127)
         for 0..8 |i|:
             f << byte((n >> (56 - 8 * i)) && 0xff)
-    mask := random.secure_bytes(4)
-    f += mask
-    start := f.len()
-    f += data
-    for 0..n |i|:
-        f[start + i] = f[start + i] ~ mask[i && 3]
+    if self.server:
+        f += data
+    else:
+        mask := random.secure_bytes(4)
+        f += mask
+        start := f.len()
+        f += data
+        for 0..n |i|:
+            f[start + i] = f[start + i] ~ mask[i && 3]
     self.write_raw(f)!
 
 -- Writes within `write_deadline`. A failed write ends the connection, since a frame may be cut.
@@ -561,7 +583,8 @@ fn (&&WebSocket) close(code int, reason str) -> Error!void:
         return err
 
 -fn (&&WebSocket) write_out(data []byte) -> Error!void:
-    self.sock.set_timeout(left(self.write_deadline)!)!
+    deadline := if (self.write_deadline != none) self.write_deadline else deadline_of(self.send_timeout)
+    self.sock.set_timeout(left(deadline)!)!
     if self.session |s|:
         self.sock.write(s.*.encrypt(data)!)!
     else:
@@ -637,3 +660,128 @@ fn (&&WebSocket) close(code int, reason str) -> Error!void:
         n := self.read_sock(raw[..])!
         got = raw[0..n]
     self.session = session
+
+-- The side of a server.
+
+--| How `upgrade` takes a WebSocket.
+type UpgradeOptions:
+    --| The subprotocols that the server speaks, in order of preference. The first of them that the client offers is
+    --| chosen, and `protocol()` tells it. Without one that the client offers, none is chosen.
+    protocols   []str = {}
+    --| The most bytes of one message that `recv` takes, 16 MiB by default.
+    max_message int = 16 << 20
+    --| The origins that may connect: `Origin` values such as `'https://example.com'`, or `'*'` for any. Empty, the
+    --| default, takes a request whose `Origin` has the host of its `Host` header, and one without `Origin` (not from a
+    --| browser). Others get 403, so that a page of another site cannot use the cookies of a user on this server
+    --| (cross-site WebSocket hijacking).
+    origins     []str = {}
+    --| The longest time of one `send`, so that a client that does not read cannot hold the handler. `none` waits as
+    --| long as it takes.
+    write_timeout ?time.Duration = time.seconds(30)
+
+--| Answers a WebSocket request of `http_server` (RFC 6455, 4.2): a 101 response after which `handler` gets the
+--| connection, in the fiber of the connection. A request that is not one gets 400, and one of another version 426.
+--| When `handler` returns, the connection is closed with 1000. When it fails while the connection is open, it is closed
+--| with 1011 and the server logs the error; an error of a connection that already ended is not logged. A request with
+--| an `Origin` of another site gets 403 unless `UpgradeOptions.origins` lists it.
+--|
+--| The handler runs in a fiber of the server thread, also in `serve_parallel`, so its panic ends the server. When the
+--| server stops, the connection is dropped after `Options.shutdown_timeout`, without a close frame.
+--| ```cy
+--| fn handle(req &http_server.Request) -> !http_server.Response:
+--|     if req.path == '/chat':
+--|         return websocket.upgrade(req, chat)
+--|     return http_server.text('not found', 404)
+--|
+--| fn chat(ws &&websocket.WebSocket) -> !void:
+--|     while ws.recv()! |msg|:
+--|         ws.send(msg.text())!
+--| ```
+fn upgrade(req &http_server.Request, handler Func[fn(&&WebSocket) -> !void]) -> http_server.Response:
+    return upgrade(req, handler, {})
+
+fn upgrade(req &http_server.Request, handler Func[fn(&&WebSocket) -> !void], opts UpgradeOptions) -> http_server.Response:
+    if opts.max_message < 1:
+        panic('Expected a `max_message` above 0, found %{opts.max_message}.')
+    check_protocols(&opts.protocols)
+    if req.method != 'GET':
+        return http_server.text('Bad Request', 400)
+    if !has_token(req.header('upgrade') ?else '', 'websocket') or !has_token(req.header('connection') ?else '', 'upgrade'):
+        return http_server.text('Bad Request', 400)
+    if (req.header('sec-websocket-version') ?else '') != '13':
+        res := http_server.text('Upgrade Required', 426)
+        res.headers['Upgrade'] = 'websocket'
+        res.headers['Sec-WebSocket-Version'] = '13'
+        return res
+    if !origin_allowed(req, &opts.origins):
+        return http_server.text('Forbidden', 403)
+    key := req.header('sec-websocket-key') ?else ''
+    raw := encoding.base64_decode(key) !else:
+        return http_server.text('Bad Request', 400)
+    if raw.len() != 16:
+        return http_server.text('Bad Request', 400)
+    chosen := ''
+    offered := (req.header('sec-websocket-protocol') ?else '').split(',')
+    for opts.protocols |p|:
+        for offered |o|:
+            if chosen == '' and o.trim() == p:
+                chosen = p
+    var headers Map[str, str] = {
+        'Upgrade': 'websocket',
+        'Sec-WebSocket-Accept': encoding.base64_encode(hash.sha1(key + Guid).bytes),
+    }
+    if chosen != '':
+        headers['Sec-WebSocket-Protocol'] = chosen
+    max := opts.max_message
+    send_timeout := opts.write_timeout
+    return {status: 101, headers: move headers,
+        takeover: fn(sink conn net.Conn, pending []byte) -> !void => serve_socket(move conn, pending, max, send_timeout, chosen, handler)}
+
+-fn origin_allowed(req &http_server.Request, origins &[]str) -> bool:
+    origin := req.header('origin') ?else return true
+    if origins.len() > 0:
+        for origins |o|:
+            if o == '*' or o.lower() == origin.lower():
+                return true
+        return false
+    -- The host and port of the origin against the `Host` header. A `Host` without a port takes an origin without one
+    -- too, of either scheme, since a proxy in front may do TLS.
+    u := url.parse(origin) !else return false
+    host := u.host ?else return false
+    default_port := if (u.scheme == 'https') 443 else 80
+    host_text := (if (host.contains(':')) '[%{host}]' else host).lower()
+    want := (req.header('host') ?else '').lower()
+    if want == host_text:
+        return u.port == none or u.port == default_port
+    port := u.port ?else default_port
+    return want == host_text + ':%{port}'
+
+
+-fn is_connection_error(err error) -> bool:
+    return err == error.Closed or err == error.Protocol or err == error.TooLarge or err == error.TimedOut or
+        err == error.ConnectionReset or err == error.BrokenPipe
+
+-- Whether the comma list `value` has `token`, in any case.
+-fn has_token(value str, token str) -> bool:
+    for value.split(',') |t|:
+        if t.trim().lower() == token:
+            return true
+    return false
+
+-fn serve_socket(sink conn net.Conn, pending []byte, max int, send_timeout ?time.Duration, chosen str,
+        handler Func[fn(&&WebSocket) -> !void]) -> !void:
+    var buf []byte = {}
+    buf += pending
+    if buf.len() < 4096:
+        buf += []byte(4096 - buf.len(), 0)
+    ws := WebSocket{sock: move conn, buf: buf, end: pending.len(), max: max, chosen: chosen, server: true,
+        send_timeout: send_timeout}
+    handler(&&ws) !else |err|:
+        -- An error of a connection that ended, by the client or for its breach of the protocol, is no failure of the
+        -- handler, and the server does not log it.
+        if ws.done and is_connection_error(err):
+            return
+        _ = ws.fail(1011, error.Closed)
+        return err
+    ws.close() !else:
+        pass

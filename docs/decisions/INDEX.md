@@ -247,3 +247,4 @@
 - [std_crypto](project_std_crypto.md) — 새 모듈 `crypto`: 무작위 nonce `seal` · `open`, Ed25519 · P-256, argon2id 기본 비밀번호 해시와 비용 한도, hkdf
 - [std_dns](project_std_dns.md) — 새 모듈 `dns`: 타입별 질의와 `query`, resolv.conf · Windows 서버, TCP 재질의, 압축 포인터 · 위조 답 방어
 - [std_websocket](project_std_websocket.md) — 새 모듈 `websocket`: `recv`로 당겨 받기, 자동 pong, close 코드 규칙, 크기 상한 · 마스킹 · UTF-8 검사
+- [http_server_stream](project_http_server_stream.md) — `http_server` 스트리밍 응답 `Response.stream`, SSE `events`, 101 뒤 `takeover`와 `websocket.upgrade`

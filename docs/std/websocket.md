@@ -37,8 +37,24 @@ print(ws.close_code())
 | `ws.close()`, `ws.close(code, reason)` | A close frame, then the socket. |
 | `ws.set_timeout(t)` | How long `recv` waits before `error.TimedOut`. |
 | `ws.protocol()`, `ws.close_code()`, `ws.close_reason()` | The chosen subprotocol, and the close of the server. |
+| `upgrade(req, handler)`, `upgrade(req, handler, opts)` | The side of a server: answers an `http_server` request and gives `handler` the connection. |
+| `UpgradeOptions{protocols, max_message, origins, write_timeout}` | The subprotocols of the server in order of preference, the largest message, the origins that may connect, the time of a `send`. |
 
 `cyber doc --api websocket` prints every signature.
+
+A server:
+
+```cy
+use http_server
+use websocket
+
+fn chat(ws &&websocket.WebSocket) -> !void:
+    while ws.recv()! |msg|:
+        ws.send('echo ' + msg.text())!
+
+fn handle(req &http_server.Request) -> !http_server.Response:
+    return websocket.upgrade(req, chat)
+```
 
 ## Gotchas
 
@@ -66,6 +82,13 @@ seconds.
 
 Redirects are not followed, and extensions such as compression are not offered. A server that chooses a subprotocol
 or an extension that the request did not offer fails the handshake.
+
+On the side of a server, the handler runs in the fiber of the connection. When it returns the connection is closed
+with 1000, and when it fails while the connection is open, with 1011 and a line in the log of the server. A client
+frame without a mask closes the connection with 1002. A request that is not a WebSocket request gets 400, one of
+another version 426, and one with an `Origin` of another site 403 unless `origins` lists it. `send` takes
+`write_timeout` (30 s) at most. The handler runs on the server thread also in `serve_parallel`, so its panic ends the
+server, and when the server stops an open WebSocket is dropped after `shutdown_timeout`.
 
 The headers that the handshake sets (`Host`, `Upgrade`, `Connection`, `Sec-WebSocket-*`) cannot be in
 `Options.headers`. The user and password of the URL become `Authorization: Basic`.

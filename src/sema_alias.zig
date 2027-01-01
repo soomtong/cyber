@@ -1721,8 +1721,9 @@ fn markCallLists(c: *cy.Chunk, val: *ir.Expr, span: bool, marked: ?*ir.Expr, ex_
             if (!slicePath(c, slice, null)) continue;
             if (marked) |m| if (samePath(slice, m)) continue;
             // The exclusive target is in the list or is the list (`checkScopeKeeps` refuses one in an inner list), which
-            // the callee may change through it.
-            if (ex_t) |t| if (slice.type.id() == t.id() or mayHold(c, t, slice.type, 0)) continue;
+            // the callee may change through it. A target in the payload of an element (`&&self.es[0].?` of `es []?E`)
+            // is freed when the element's case changes (`ge[0] = none`), so that list stays marked.
+            if (ex_t) |t| if ((slice.type.id() == t.id() or mayHold(c, t, slice.type, 0)) and !payloadElem(elemType(slice))) continue;
             const id = try markSliceBuffer(c, slice, false, false, false, node, if (key != null) .initTemp() else null);
             if (id != cy.NullId) if (key) |k| try c.call_marks.append(c.alloc, .{ .key = k, .id = id });
         }
@@ -7548,6 +7549,14 @@ fn inVector(c: *cy.Chunk, list: *ir.Expr) !bool {
         }
     }
     return false;
+}
+
+/// Whether an element of type `t` has a payload that a write of the element can free: an option or a choice.
+fn payloadElem(t: *cy.Type) bool {
+    return switch (t.kind()) {
+        .option, .choice => true,
+        else => false,
+    };
 }
 
 /// Whether a value of type `t` can hold a list or a span of `elem_t` (`N` of `type N: kids []N` for `N`).

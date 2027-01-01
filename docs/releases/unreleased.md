@@ -407,8 +407,8 @@
   오류다('... is in the elements of a list that cannot be found again after the statement, ...'). 리스트를 먼저 지역에
   둔다.
 - 리스트를 알 수 없는 가지 식(옵션 필드 `h.o ?else &a`, 원소 `os[1] ?else &a`, 안쪽 리스트를 주는 호출 `inner(&os,
-  n) ?else &a`)을 `scope` 호출에 넘기고 결과를 지역이나 루프가 잡으면 표시가 빠져 해제된 메모리를 읽었다(N-359 ·
-  N-360). 이제 컴파일 오류다('... gives a list that a branch expression cannot tell, ...'). 가지 식의 값을 먼저 지역에
+  n) ?else &a`, 재귀 원소 타입의 호출 `kidsof(&ns, n) ?else &da`)을 `scope` 호출에 넘기고 결과를 지역이나 루프가
+  잡으면 표시가 빠져 해제된 메모리를 읽었다(N-359 · N-360 · N-361). 이제 컴파일 오류다('... gives a list that a branch expression cannot tell, ...'). 가지 식의 값을 먼저 지역에
   둔다.
 - 리스트 원소 빌림을 담은 리터럴을 값 인자로 넘기면(`gv(V{r: &xs[0].ns[0]})`) 호출 동안 원소가 표시되지 않아, callee가
   사본으로 원소를 바꾸면 해제된 메모리를 읽었다(N-363). 이제 `&xs[0].ns[0]` 인자처럼 표시한다. 리터럴에서 읽은 필드

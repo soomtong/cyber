@@ -4853,7 +4853,10 @@ fn takeBranchLists(c: *cy.Chunk, start: usize) !TakenBranches {
         // `fl(scope xs &[]It, n int) -> scope !&[]It`): the lists that it lends (N-356).
         if ((e.code == .call or e.code == .call_trait) and scopeArgOf(e) != null) {
             if (listBorrowElem(c, e.type)) |elem_t| {
-                if (try appendCallLists(c, e, elem_t, val.cond)) continue;
+                // An element that can hold a list of its own type (`type N: kids []N`) lets the call return an inner
+                // list (`&xs[0].kids`), which no mark of the lent list covers (N-361, as N-344). A span is refused
+                // where it is kept (`Func.scope_inner`).
+                if (!holdsListOf(c, elem_t, elem_t, 0) and try appendCallLists(c, e, elem_t, val.cond)) continue;
                 return res;
             }
         }

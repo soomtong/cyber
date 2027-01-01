@@ -886,8 +886,9 @@ pub const Buffer = struct {
     /// (`sema_move.seqMayChange`).
     borrow_roots: std.ArrayListUnmanaged(BorrowRoot) = .empty,
 
-    /// The IR ids of the locals that a statement assigns (`set_local`) or borrows exclusively (`&&i`), in order. A
-    /// path that is read again after the statement cannot trust such a local as an index (`sema_alias.slicePath`).
+    /// The IR ids of the locals that a statement assigns (`set_local`), assigns a field of (`set_field`) or borrows
+    /// exclusively (`&&i`), in order. A path that is read again after the statement cannot trust such a local as an
+    /// index (`sema_alias.slicePath`) or as its start (`sema_alias.rootWritten`).
     local_writes: std.ArrayListUnmanaged(u8) = .empty,
 
     /// The IR ids of the parameters of the current proc that the caller lends and that hold their value (a `str`, a
@@ -1048,6 +1049,8 @@ pub const Buffer = struct {
     pub fn newStmt(self: *Buffer, comptime code: StmtCode, node: *ast.Node, data: StmtImpl(code)) !*Stmt {
         if (code == .release) try self.reach(data.deinit_obj);
         if (code == .set_local) try self.local_writes.append(self.alloc, data.id);
+        // A field of a local is a part of it (`h.p = &c`): a path through that field reads another value afterwards.
+        if (code == .set_field) if (rootLocal(data.field)) |id| try self.local_writes.append(self.alloc, id);
         if (code == .set_field and self.lent_write == null and data.field.type.isManaged()) {
             if (valueRoot(data.field)) |id| {
                 if (self.lent.isSet(id)) self.lent_write = node;

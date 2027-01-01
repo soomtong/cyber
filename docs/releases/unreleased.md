@@ -400,7 +400,8 @@
 - 빌림을 지역에 두는 문장이 그 빌림의 리스트에 이르는 지역도 바꾸면(`v, p = &first(p).ns[0], &c`, `v, o =
   &first(o ?else &a).ns[0], none`) 표시가 문장 뒤의 다른 리스트를 읽어, 원래 리스트를 사본으로 바꿀 때 해제된 메모리를
   읽거나 맞는 프로그램이 panic했다. 이제 컴파일 오류다('`p` keeps a borrow into the elements of a list that `p`
-  reaches, which the same statement changes, ...'). 지역을 다른 문장에서 바꾼다.
+  reaches, which the same statement changes, ...'). 지역의 필드를 바꾸는 꼴(`v, h.p = &first(h.p).ns[0], &c`)도
+  같다. 지역을 다른 문장에서 바꾼다.
 - `scope` 결과를 바로 인자로 넘기는 꼴의 남은 구멍을 막았다(N-353): builtin이 겹친 자리(`t.fit().ns.span()[1..]`),
   옵션 · 컨테이너 결과(`ho(t.fit())`, `hv(t.vw())`), 빌림 수신자(`hn(t.n0())` of `t &P`). 빌려 준 리스트의 원소 안
   리스트로 빌리는 결과는 지역 변수처럼 '`t.g()` can borrow into a list inside an element ..., so the borrow cannot be

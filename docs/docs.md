@@ -2251,7 +2251,7 @@ When there is no mark, the check of a write is one branch.
 
 A statement that keeps a borrow and changes its index local (`t, i = &rows[i][0], 1`) is a compile error. Change the
 index in another statement. So is one that changes the local that the list is reached from (`v, p = &first(p).ns[0],
-&c`, also `v, o = &first(o ?else &a).ns[0], none`): '`p` keeps a borrow into the elements of a list that `p`
+&c`, also `v, o = &first(o ?else &a).ns[0], none` and `v, h.p = &first(h.p).ns[0], &c`): '`p` keeps a borrow into the elements of a list that `p`
 reaches, which the same statement changes, so the list cannot be checked after it.'
 
 A call that gets a borrow into the elements of a slice together with a `&&` borrow (`show(&ys[1][0], &&xs[1])` of

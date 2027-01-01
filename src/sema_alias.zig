@@ -4047,7 +4047,10 @@ pub fn endBranchTag(c: *cy.Chunk, tag_: ?BranchTag, leaf: usize, res_t: *cy.Type
     if (!res_t.info.borrow_only or !c.block().endReachable) return;
     if (!tagLocalLive(c, tag.id, tag.decl)) return;
     const mask = @as(u64, 0xF) << tag.shift;
-    const value = @as(u64, leaf) << tag.shift;
+    // A `switch` whose cases a `#for` makes can have more branches than a field holds. Such a branch clears the field,
+    // so that no earlier number matches, and its borrows keep no condition (their paths are read again as before).
+    const over = leaf > 15;
+    const value = if (over) 0 else @as(u64, leaf) << tag.shift;
     const i64_t = c.sema.i64_t;
     const ir_id = c.varStack.items[tag.id].inner.local.id;
     const cur = try c.ir.newExpr(.local, i64_t, node, .{ .id = ir_id });
@@ -4056,6 +4059,7 @@ pub fn endBranchTag(c: *cy.Chunk, tag_: ?BranchTag, leaf: usize, res_t: *cy.Type
     const leaf_v = try sema_lit.semaConst(c, value, i64_t, node);
     const set = try c.ir.newExpr(.or_op, i64_t, node, .{ .left = cleared, .right = leaf_v.ir });
     _ = try c.ir.pushStmt(.set_local, node, .{ .id = ir_id, .right = set });
+    if (over) return;
     const cond: BranchCond = .{ .tag = tag.id, .decl = tag.decl, .mask = mask, .value = value };
     const depth = c.semaProcs.items.len;
     for (c.alias_created.items[@min(created_start, c.alias_created.items.len)..]) |*e| {

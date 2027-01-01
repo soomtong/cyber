@@ -263,7 +263,7 @@
 
 ## 8. 진행 기록
 
-- [ ] 3.1 `.env`
+- [x] 3.1 `.env`(2027-01-01, `project_dotenv.md`. 자동 읽기는 하지 않음)
 - [x] 3.2 `os.which`(2027-01-01, `project_os_cmd.md` 끝 절. `os.cmd`도 현재 `PATH`로 찾게 고침. Windows PC 확인 남음)
 - [ ] 3.3 `json` 줄 단위 · 주석
 - [ ] 3.4 `semver`

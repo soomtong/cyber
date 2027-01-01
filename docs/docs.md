@@ -9317,6 +9317,28 @@ pid := os.cmd({'python3', '-m', 'http.server', '8000'}).stdout_file('out.log').s
 
 The older `os.exec(args)` runs one program and returns its `ExecResult`, like `os.cmd(args).run_status()`. It panics when the program cannot be started or run to its end, as when its output is too big.
 
+### Environment variables.
+`os.get_env(name)` returns a variable or `none`, and `os.set_env(name, value)` and `os.unset_env(name)` change the environment of this process, which `os.cmd` passes on. `os.load_env_file(path)` sets the variables of a `.env` file, as Node's `process.loadEnvFile` and python-dotenv do. A variable that is already set keeps its value, so the real environment wins over the file; `{override: true}` turns that around:
+```cy
+try:
+    os.load_env_file('.env')!
+else |err|:
+    if err != error.NotFound:
+        panic('Cannot read .env: %{err}')
+url := os.get_env('DATABASE_URL') ?else 'postgres://127.0.0.1/dev'
+```
+`os.parse_env(text)` returns the variables as a `Map[str, str]` without setting them. The file has one `NAME=value` a line:
+```sh
+# A comment line.
+export PORT = 8080        # `export` and the spaces are dropped; a ` #` starts a comment.
+GREETING="Hello\nworld"   # `\n`, `\r`, `\t`, `\\` and `\"` in double quotes.
+PATTERN='C:\dir\*.txt'    # Single quotes and backticks keep the text as it is.
+KEY="-----BEGIN KEY-----
+abc
+-----END KEY-----"
+```
+A `#` without a space before it is part of the value (`URL=http://h/#top`), unlike Node. `${NAME}` is not expanded. Anything else, such as a line without `=`, a quote that does not end or a NUL byte in a value, is `error.Syntax`, and nothing is set; an `os.EnvDiag` as the last argument gets the line and the message ('Expected `=` after the name on line 2.').
+
 ### Terminal colors.
 The `term` module styles text for a terminal. It has `term.red(text)`, `green`, `yellow`, `blue`, `gray`, `bold` and `dim`, and `term.style(text, {fg: .cyan, bg: .black, bold: true, dim: false, italic: false, underline: false})` for the rest. A style is written only when the output goes to a terminal that shows it. `cyber app.cy > out.txt` and a pipe therefore get plain text, as with Node's `util.styleText`.
 

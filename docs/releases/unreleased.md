@@ -119,6 +119,10 @@
 
 ## 표준 모듈
 
+- `os.load_env_file(path)` · `os.parse_env(text)`: `.env` 파일을 읽는다(Node `process.loadEnvFile` · `util.parseEnv`,
+  python-dotenv). 이미 있는 변수는 덮지 않고, `{override: true}`면 덮는다. `export ` 접두, `#` 주석, 작은따옴표 ·
+  backtick(그대로) · 큰따옴표(`\n` 등 이스케이프, 여러 줄)를 읽는다. `${VAR}`는 치환하지 않는다. 그 밖의 꼴은
+  'error.Syntax'이고 아무것도 설정하지 않는다. `os.EnvDiag`가 줄 번호와 메시지를 준다. CLI가 `.env`를 저절로 읽지는 않는다.
 - `os.which(name) -> ?str`: `os.cmd`가 돌릴 프로그램의 경로를 돌려준다(셸 `which`, Bun `Bun.which`, Python
   `shutil.which`). 없으면 `none`. `PATH`의 빈 항목은 건너뛰고, 현재 디렉터리는 `PATH`가 `.`로 가리킬 때만 본다(Windows도).
   Windows는 `PATHEXT`에서 돌릴 수 있는 확장자(`.com` · `.exe` · `.bat` · `.cmd`)를 그 순서로 붙여 본다.

@@ -29,8 +29,9 @@ test.eq(false, os.file_exists('out'))
 | `file_info(p)`, `link_info(p)`, `file_exists(p)` | Size, kind, times. `link_info` does not follow a link. |
 | `args()`, `parse_args(opts)`, `exit(code)` | The command line and the exit status. |
 | `get_env`, `set_env`, `home_dir`, `cache_dir`, `make_temp_dir` | The environment and the usual directories. |
+| `load_env_file(path)`, `parse_env(text)` | A `.env` file. Set variables keep their values unless `{override: true}`. |
 | `read_line`, `input(prompt)`, `read_stdin`, `stdin_lines` | Standard input. |
-| `cmd(args)` | Another program. `.run()`, `.read()`, `.run_status()`, `.start()`, `.detach()`, `.pipe()`. |
+| `cmd(args)`, `which(name)` | Another program. `.run()`, `.read()`, `.run_status()`, `.start()`, `.detach()`, `.pipe()`. `which` finds it in `PATH`. |
 | `trap(signals)`, `watch(path)` | Catch Ctrl-C and `kill`, or wait for file changes. |
 
 `cyber doc --api os` prints every signature.
@@ -75,7 +76,8 @@ while `run` passes on the stdin of the script. `os.exec` panics when the program
 and `3` is a plain argument. `--min=3` and an unknown option print a message and exit with status 2.
 
 `get_env` returns `none` for a variable that is not set and `''` for one that is set to nothing. `get_env_all` works
-only on Windows and panics elsewhere.
+only on Windows and panics elsewhere. `load_env_file` does not expand `${NAME}`, and a file with a syntax error sets
+nothing.
 
 `write_file` empties the file and then writes, so a script that stops halfway leaves a partial file. Write to a
 second name and `rename` it over the first. `rename` replaces a file without a question and does not cross file

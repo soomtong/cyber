@@ -2095,6 +2095,194 @@ fn unset_env(key str) -> Error!void:
         if lc.unsetenv(ckey.ptr) != 0:
             return last_error()
 
+--| The error of `parse_env` and `load_env_file`: the text is not a valid `.env` file.
+type EnvError error:
+    case Syntax
+
+--| The errors of `load_env_file`: those of reading the file and setting a variable, and `Syntax`.
+type LoadEnvError = Error || Utf8Error || EnvError
+
+--| Where and why `parse_env` or `load_env_file` failed.
+type EnvDiag:
+    msg  str = ''
+    --| The line, from 1, where the error is.
+    line int = 0
+
+--| How `load_env_file` sets the variables.
+type EnvFileOptions:
+    --| Replaces a variable that is already set. Off, as with Node's `--env-file` and python-dotenv, the environment
+    --| wins over the file.
+    override bool = false
+
+--| Returns the variables of the `.env` text `text`, as Node's `util.parseEnv` and python-dotenv's `dotenv_values` do.
+--| A `#` without a space before it is part of the value (`URL=http://h/#top`), as in python-dotenv; Node cuts there.
+--| - One `NAME=value` a line. Spaces around the name, the `=` and the value are dropped, and `export ` in front is
+--|   allowed. A name is letters, digits, `_`, `.` and `-`, and does not start with a digit, `.` or `-`.
+--| - A blank line and a line that starts with `#` are skipped. After a value without quotes, a `#` with a space or
+--|   a tab before it starts a comment, so `A= # note` is `''`.
+--| - A value in `'...'` or `` `...` `` is taken as it is. One in `"..."` has the escapes `\n`, `\r`, `\t`, `\\` and
+--|   `\"`; another `\` stays. A quoted value can span lines, and a `#` comment may follow it.
+--| - `${NAME}` is not expanded. A name that comes again replaces the earlier value.
+--| Anything else, such as a line without `=`, a quote that does not end or a NUL byte in a value, is `error.Syntax`.
+fn parse_env(text str) -> EnvError!Map[str, str]:
+    var diag EnvDiag = {}
+    return parse_env(text, &&diag)
+
+--| Returns the variables of the `.env` text `text`. On failure, `diag` tells where and why.
+fn parse_env(text str, diag &&EnvDiag) -> EnvError!Map[str, str]:
+    diag.* = {}
+    var vars Map[str, str] = {}
+    n := text.len()
+    i := if (text.starts_with('\xef\xbb\xbf')) 3 else 0
+    line := 1
+    while i < n:
+        i = env_skip_blank(text, i)
+        if i >= n:
+            break
+        b := text[i]
+        if b == '\n' or b == '\r':
+            i = env_line_end(text, i)
+            line += 1
+            continue
+        if b == '#':
+            i = env_line_end(text, i + (text[i..].index_newline() ?else n - i))
+            line += 1
+            continue
+        if text[i..].starts_with('export ') or text[i..].starts_with('export\t'):
+            i = env_skip_blank(text, i + 7)
+        start := i
+        if i < n and (text[i] == '_' or (text[i] >= 'a' and text[i] <= 'z') or (text[i] >= 'A' and text[i] <= 'Z')):
+            while i < n and env_name_byte(text[i]):
+                i += 1
+        name := text[start..i]
+        if name.len() == 0:
+            diag.line = line
+            diag.msg = 'Expected a variable name on line %{line}.'
+            return error.Syntax
+        i = env_skip_blank(text, i)
+        if i >= n or text[i] != '=':
+            diag.line = line
+            -- The name is left out: a line without `=` may be a secret pasted alone.
+            diag.msg = 'Expected `=` after the name on line %{line}.'
+            return error.Syntax
+        i = env_skip_blank(text, i + 1)
+        var value str = ''
+        if i < n and (text[i] == '"' or text[i] == '\'' or text[i] == '`'):
+            quote := text[i]
+            start_line := line
+            i += 1
+            -- The parts of the value between its escapes and `\r\n` breaks, joined at the end.
+            var parts []str = {}
+            seg := i
+            while:
+                if i >= n:
+                    diag.line = start_line
+                    diag.msg = 'The quoted value of %{env_name_text(name)} that starts on line %{start_line} does not end.'
+                    return error.Syntax
+                c := text[i]
+                if c == quote:
+                    parts += text[seg..i]
+                    i += 1
+                    break
+                if c == '\\' and quote == '"' and i + 1 < n:
+                    esc := env_escape(text[i + 1])
+                    if esc.len() > 0:
+                        parts += text[seg..i]
+                        parts += esc
+                        i += 2
+                        seg = i
+                        continue
+                if c == '\r' and i + 1 < n and text[i + 1] == '\n':
+                    -- A file saved with `\r\n` gives `\n` in the value.
+                    parts += text[seg..i]
+                    i += 1
+                    seg = i
+                    continue
+                if c == '\n' or c == '\r':
+                    line += 1
+                i += 1
+            value = if (parts.len() == 1) parts[0] else parts.join('')
+            i = env_skip_blank(text, i)
+            if i < n and text[i] == '#':
+                i += text[i..].index_newline() ?else n - i
+            else i < n and text[i] != '\n' and text[i] != '\r':
+                diag.line = line
+                diag.msg = 'Expected the end of the line after the quoted value of %{env_name_text(name)} on line %{line}.'
+                return error.Syntax
+        else:
+            end := i + (text[i..].index_newline() ?else n - i)
+            cut := end
+            for i..end |j|:
+                -- `text[j - 1]` is at least the `=`. A value that is only ` # ...` is empty.
+                if text[j] == '#' and (text[j - 1] == ' ' or text[j - 1] == '\t'):
+                    cut = j
+                    break
+            value = text[i..cut].trim({' ', '\t'})
+            i = end
+        if value.index(byte(0)) != none:
+            diag.line = line
+            diag.msg = 'The value of %{env_name_text(name)} on line %{line} has a NUL byte, which no environment variable can hold.'
+            return error.Syntax
+        vars[name] = value
+        if i < n:
+            i = env_line_end(text, i)
+            line += 1
+    return vars
+
+-- The name for a message: `NAME` in backticks, or `a variable` when it is longer than 64 bytes and may be a secret.
+-fn env_name_text(name str) -> str:
+    if name.len() > 64:
+        return 'a variable'
+    return '`%{name}`'
+
+-fn env_skip_blank(text str, i int) -> int:
+    j := i
+    while j < text.len() and (text[j] == ' ' or text[j] == '\t'):
+        j += 1
+    return j
+
+-- The index after the line break at `i` (`\n`, `\r\n` or `\r`).
+-fn env_line_end(text str, i int) -> int:
+    if i < text.len() and text[i] == '\r' and i + 1 < text.len() and text[i + 1] == '\n':
+        return i + 2
+    return i + 1
+
+-fn env_name_byte(b byte) -> bool:
+    return (b >= 'a' and b <= 'z') or (b >= 'A' and b <= 'Z') or (b >= '0' and b <= '9') or b == '_' or b == '.' or b == '-'
+
+-- The text of the escape `\b` in a `"..."` value, or `''` when `b` does not make one.
+-fn env_escape(b byte) -> str:
+    switch b:
+        case 'n': return '\n'
+        case 'r': return '\r'
+        case 't': return '\t'
+        case '\\': return '\\'
+        case '"': return '"'
+        else: return ''
+
+--| Reads the `.env` file at `path` and sets its variables in the environment of this process, as Node's
+--| `process.loadEnvFile` and python-dotenv's `load_dotenv` do. A variable that is already set keeps its value. The
+--| syntax is that of `parse_env`. Nothing is set when the file has a syntax error. When `set_env` fails (a value over
+--| 32767 characters on Windows), the variables before it in no set order stay set.
+fn load_env_file(path str) -> LoadEnvError!void:
+    var diag EnvDiag = {}
+    return load_env_file(path, {}, &&diag)
+
+--| Reads the `.env` file at `path` and sets its variables, with `opts` (`{override: true}` replaces set variables).
+fn load_env_file(path str, opts EnvFileOptions) -> LoadEnvError!void:
+    var diag EnvDiag = {}
+    return load_env_file(path, opts, &&diag)
+
+--| Reads the `.env` file at `path` and sets its variables. On a syntax error, `diag` tells where and why.
+fn load_env_file(path str, opts EnvFileOptions, diag &&EnvDiag) -> LoadEnvError!void:
+    diag.* = {}
+    text := read_file(path)!
+    vars := parse_env(text, diag)!
+    for vars |entry|:
+        if !opts.override and get_env(entry.key) != none:
+            continue
+        set_env(entry.key, entry.value)!
+
 --| Adds the text `contents` at the end of the file at `path`, which is created if it is missing. Add bytes with
 --| `append_file_bytes`.
 fn append_file(path str, contents str) -> Error!void:

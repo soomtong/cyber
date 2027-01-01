@@ -2130,6 +2130,23 @@ fn collectArgBranchPlaces(c: *cy.Chunk, arg: *ir.Expr, node: *ast.Node, out: *st
 }
 
 /// What the hidden local `local` of the statement holds: its source (`tempSrc`) or the value it was declared with.
+/// Whether the value `e` is read out of a literal that the statement made (`W{s: cs.span()}.s`), also through hidden
+/// locals of the statement.
+fn literalTempRoot(c: *cy.Chunk, e: *ir.Expr) bool {
+    var cur = e;
+    var n: usize = 0;
+    while (n < 32) : (n += 1) {
+        switch (cur.code) {
+            .init, .init_case => return true,
+            .field => cur = cur.cast(.field).rec,
+            .lift => cur = cur.cast(.lift).child,
+            .local => cur = hiddenInit(c, cur) orelse return false,
+            else => return literalPayload(c, cur) != null,
+        }
+    }
+    return false;
+}
+
 /// `tempSrc` for other modules.
 pub fn tempSrcPub(c: *cy.Chunk, local: *ir.Expr) ?*ir.Expr {
     return tempSrc(c, local);
@@ -8243,7 +8260,8 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
                 if (spanOfSpan(c, slice)) return reportTempSpan(c, place.node);
                 // So does the result of a call that an argument took (`pick(&firstl(&ys)[0])`, N-321). A loop marks its
                 // iterable itself. So does the copy of a reference that a global holds (`fstp(G)` for `G ^P`, N-241).
-                if (place_idx < branch_start and (slice.node.type() == .callExpr or tempCallUnder(c, slice) != null or globalRefCopyRoot(c, slice)) and
+                // So does a field of a literal that the statement made (`&W{s: cs.span()}.s[0][0]`, N-233).
+                if (place_idx < branch_start and (slice.node.type() == .callExpr or tempCallUnder(c, slice) != null or globalRefCopyRoot(c, slice) or literalTempRoot(c, slice)) and
                     (isManagedSlice(c, slice.type) or (isMarkedSpan(c, slice.type) and !try spanElemsMarked(c, slice))))
                 {
                     return c.reportErrorFmt("`{}` borrows into the elements of a list that cannot be found again after the statement, so the borrow cannot be checked while a local keeps it. Keep the list in a local first.", &.{v(placeText(c, place.node))}, place.node);

@@ -727,6 +727,11 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_generic_method_arg_error.cy");
     run.case("memory/borrow_switch_capture.cy");
     run.case("memory/borrow_vector_case_span.cy");
+    run.case("memory/borrow_literal_span_field_elem.cy");
+    run.case("memory/borrow_literal_span_field_elem_error.cy");
+    run.case("memory/borrow_vector_case_span_arg_error.cy");
+    run.case("memory/borrow_vector_case_temp_span_error.cy");
+    run.case("memory/borrow_vector_case_reverse_error.cy");
     run.case("memory/borrow_vector_case_span_field_error.cy");
     run.case("memory/borrow_vector_case_span_capture_error.cy");
     run.case("memory/borrow_arg_after_scope_call_change.cy");

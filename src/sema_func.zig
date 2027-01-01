@@ -692,6 +692,7 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
             return null;
         }
         if (arg.type == .receiver and sig.scope_param_idx == i) try checkScopeReceiver(c, callee, arg_res.ir, param.get_type());
+        if (arg.type == .receiver) try checkCaseVectorReorder(c, callee, arg_res, arg.node);
         if (capture_param_scope and sig.scope_param_idx == i) {
             ret_parent_scope_local = arg_res.recParentLocal();
             scope_arg_idx = arg_idx;
@@ -3385,6 +3386,23 @@ fn checkScopeReceiver(c: *cy.Chunk, callee: ?*cy.Func, rec_ir: *ir.Expr, param_t
         if (cy.sema_alias.builtinFunc(c, f, "@index") or cy.sema_alias.builtinFunc(c, f, "@index_addr")) return;
     }
     try sema_borrow.checkPayloadSlotBorrow(c, rec, rec.node, false);
+}
+
+/// A borrow into a case payload of an element of a vector (`switch arr[0]: case .s |&x|`) has no mark, unlike one into
+/// the buffer of a list. A span of the vector (`arr[..]`, `arr.span()`, `f(arr)` for `[&]T`) and a method that
+/// reorders the elements in place (`arr.reverse()`) could change the case under it, so they need exclusive access to
+/// the vector when its elements hold a case (N-233).
+fn checkCaseVectorReorder(c: *cy.Chunk, callee: ?*cy.Func, rec: sema.ExprResult, node: *ast.Node) !void {
+    const f = callee orelse return;
+    const rec_t = rec.type.getRefLikeChild() orelse rec.type;
+    if (rec_t.kind() != .vector) return;
+    if (!rec_t.cast(.vector).elem_t.holdsUnsafeCase(0)) return;
+    const names = [_][]const u8{ "@slice", "span", "reverse", "sort", "sort_by_key" };
+    for (names) |name| {
+        if (!cy.sema_alias.builtinFunc(c, f, name)) continue;
+        if (rec.recParentLocal()) |local| try sema_borrow.checkExclusiveBorrowOf(c, local, node);
+        return;
+    }
 }
 
 fn matchArg(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, overloaded: bool, exact: bool, out_match: *bool) !sema.ExprResult {

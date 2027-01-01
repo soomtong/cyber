@@ -1884,10 +1884,13 @@ print(arr[..])      --> {1, 2, 3, 4, 5}
 print(arr[1..=2])   --> {2, 3}
 ```
 
-A span kept in a local of a vector whose elements hold a case (`sp := arr[..]` of `[2]C` for a `C` with payloads)
-is an exclusive borrow of the vector, because it can reorder the elements under a borrow of a payload
-(`case .s |&x|`) that nothing else checks. While `sp` is alive, another borrow of `arr` is 'Cannot borrow `arr` while
-an exclusive borrow of it is alive.'.
+A borrow of a case payload in an element of a vector (`switch arr[0]: case .s |&x|`) has no run-time mark, unlike one
+in the buffer of a list. So when the elements hold a case (`[2]C` for a `C` with payloads), a span of the vector
+(`arr[..]`, `arr.span()`, `rev(arr)` for a `[&]C` parameter) and a method that reorders it in place (`arr.reverse()`,
+`sort`, `sort_by_key`) need exclusive access to it: while a borrow of `arr` is alive they are 'This needs exclusive
+access to `arr`, but another borrow of it is alive.'. A span kept in a local (`sp := arr[..]`) is an exclusive borrow
+of the vector, and another borrow of `arr` while `sp` is alive is 'Cannot borrow `arr` while an exclusive borrow of
+it is alive.'.
 
 The start, the end, or both can be omitted. A missing start is `0` and a missing end is the length. A range without a start or an end is valid only as a slice index. Anywhere else (`r := ..3`, `for ..3 |i|`, `case ..5`) it is a compile error.
 

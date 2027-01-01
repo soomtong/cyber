@@ -269,7 +269,7 @@
 - [x] 3.4 `semver`(2027-01-01, `project_std_semver.md`)
 - [x] 3.5 `term`(2027-01-01, `project_term_layout.md`) 확장
 - [x] 3.6 `time.every`(2027-01-01, `project_time_every.md`)
-- [ ] 3.7 시스템 정보
+- [x] 3.7 시스템 정보(2027-01-01, `project_os_sysinfo.md`)
 - [x] 3.8 MIME(2027-01-01, `project_mime_escape_html.md`) · `escape_html`
 - [x] 3.9 `uuid5` · `uuid7`(2027-01-01, `project_std_random.md` 끝 절)
 - [ ] 3.10 쿠키 · CSRF(헤더 여러 줄 먼저)

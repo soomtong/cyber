@@ -1519,6 +1519,111 @@ fn num_cpus() -> int:
     #else:
         panic('`num_cpus` is not supported on this platform.')
 
+--| Returns the seconds since the system started, as `uptime` tells, with the time that it slept. On Windows a shut
+--| down with Fast Startup does not start it again.
+--| Like Node's `os.uptime()` and psutil's `boot_time`.
+--| Returns `error.Unsupported` where the system does not tell, as on WASI. So do `memory`, `process_memory` and
+--| `disk_usage`, also on Linux without `/proc`.
+fn uptime() -> Error!int:
+    out := sys_info(0, '')!
+    return out[0]
+
+--| The memory of the machine, in bytes. See `memory`.
+type Memory:
+    --| All the memory.
+    total int
+
+    --| What programs can still get without swapping: Linux's `MemAvailable`, the free and inactive pages on macOS (as
+    --| psutil counts them), and `ullAvailPhys` on Windows.
+    available int
+
+--| Returns the memory of the machine, like Node's `os.totalmem()` and `os.freemem()` and psutil's `virtual_memory`.
+--| It is the memory of the machine, not the limit of a container.
+fn memory() -> Error!Memory:
+    out := sys_info(1, '')!
+    return {total: out[0], available: out[1]}
+
+--| Returns the memory that this process holds, in bytes: its resident set (RSS), the working set on Windows. Like
+--| Node's `process.memoryUsage().rss` and psutil's `memory_info().rss`.
+fn process_memory() -> Error!int:
+    out := sys_info(2, '')!
+    return out[0]
+
+--| The space of a file system, in bytes. See `disk_usage`.
+type DiskUsage:
+    --| The size of the file system.
+    total int
+
+    --| The space that is not used.
+    free int
+
+    --| The space that this user can use. It is less than `free` when the system keeps some for root.
+    available int
+
+--| Returns the space of the file system that holds `path`, a file or a directory. Like Python's `shutil.disk_usage`
+--| and Node's `fs.statfs`, with the numbers as bytes.
+--| Returns an error in these cases:
+--| - `error.NotFound` when `path` does not exist
+--| - `error.PermissionDenied` when a directory on the way may not be searched
+--| - `error.NotADirectory` when a part of `path` before the end is a file
+--| - `error.InvalidArgument` when `path` has a NUL byte
+fn disk_usage(path str) -> Error!DiskUsage:
+    out := sys_info(3, path)!
+    return {total: out[0], free: out[1], available: out[2]}
+
+--| The load of the system: the average number of processes that ran or waited for a CPU over 1, 5 and 15 minutes.
+--| On Linux those waiting for a disk count too. See `load_avg`.
+type LoadAvg:
+    one     float
+    five    float
+    fifteen float
+
+--| Returns the load of the system, like Node's `os.loadavg()` and Python's `os.getloadavg()`, or `none` where the
+--| system has none, as on Windows.
+--| A load above `num_cpus()` means that processes wait for a CPU.
+fn load_avg() -> ?LoadAvg:
+    out := sys_info(5, '') !else return none
+    return {one: float(out[0]) / 1000000.0, five: float(out[1]) / 1000000.0, fifteen: float(out[2]) / 1000000.0}
+
+--| The user that runs the process. See `user`.
+type User:
+    --| The name of the user, or `''` when it is not known.
+    name str
+
+    --| The user and group ids, or `none` on Windows and WASI.
+    uid ?int
+    gid ?int
+
+--| Returns the user that runs the process, like Node's `os.userInfo()` and Python's `getpass.getuser()`. The name is
+--| the user database's (`getpwuid_r`) and, when it has none, as in a container with an unknown id, `USER` or
+--| `LOGNAME`. On Windows it is `USERNAME`.
+fn user() -> User:
+    #if meta.system() == .windows:
+        return {name: get_env('USERNAME') ?else '', uid: none, gid: none}
+    #else:
+        name := _user_name()
+        if name.len() == 0:
+            name = get_env('USER') ?else ''
+        if name.len() == 0:
+            name = get_env('LOGNAME') ?else ''
+        out := sys_info(4, '') !else return {name: name, uid: none, gid: none}
+        return {name: name, uid: out[0], gid: out[1]}
+
+-fn sys_info(op int, path str) -> Error![]int:
+    var out []int = {0, 0, 0}
+    code := _sys_info(op, path, out.span())
+    if code == 0:
+        return out
+    if code == -1:
+        return error.Unsupported
+    #if meta.system() == .windows:
+        return from_win32_error(code)
+    #else:
+        return from_errno(code)
+
+#[bind] -fn _sys_info(op int, path str, out [&]int) -> int
+#[bind] -fn _user_name() -> str
+
 fn open_dir(path str) -> Error!Dir:
     return open_dir(path, true)
 

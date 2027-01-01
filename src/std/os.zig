@@ -10,6 +10,7 @@ const zErrFunc = cli.zErrFunc;
 const Symbol = bindings.Symbol;
 // const ffi = @import("os_ffi.zig");
 const os_watch = @import("os_watch.zig");
+const os_sysinfo = @import("os_sysinfo.zig");
 const is_wasm = builtin.target.cpu.arch.isWasm();
 
 const log = std.log.scoped(.os);
@@ -50,6 +51,8 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"_watch_fd",      zErrFunc(os_watch.watchFd)},
     .{"_watch_is_file", zErrFunc(os_watch.watchIsFile)},
     .{"_watch_read",    zErrFunc(os_watch.watchRead)},
+    .{"_sys_info",      zErrFunc(os_sysinfo.sysInfo)},
+    .{"_user_name",     zErrFunc(os_sysinfo.userName)},
 };
 
 const types = [_]struct{[]const u8, C.BindType}{

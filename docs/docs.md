@@ -9602,6 +9602,31 @@ To list the files whose paths fit a pattern such as `src/**/*.cy`, see [Globs](#
 
 `os.hostname()` returns the name of the computer. `os.home_dir()` returns the home directory of the user (`HOME`, and `USERPROFILE` on Windows), or `none` when it is not set, like Go's `os.UserHomeDir`. Outside Windows, a `HOME` that is not an absolute path also gives `none`.
 
+The system tells about itself, like Node's `os.totalmem()` and `os.loadavg()` and Python's `shutil.disk_usage`:
+- `os.uptime()` gives the seconds since the system started.
+- `os.memory()` gives the `total` and `available` memory of the machine in bytes, and `os.process_memory()` the memory that this process holds (its RSS).
+- `os.disk_usage(path)` gives the `total`, `free` and `available` bytes of the file system that holds `path`. `available` is what this user can still write, and is less than `free` when the system keeps some for root.
+- `os.load_avg()` gives the load over 1, 5 and 15 minutes, or `none` on Windows.
+- `os.user()` gives the `name` of the user and its `uid` and `gid`, which are `none` on Windows.
+
+A script that cron runs every hour can warn when a disk or the memory runs low:
+```cy
+use os
+
+disk := os.disk_usage('/')!
+if disk.available < disk.total / 10:
+    print('/ has %{disk.available / (1024 * 1024 * 1024)} GiB left')
+
+mem := os.memory()!
+if mem.available < mem.total / 20:
+    print('%{os.hostname()} has %{mem.available / (1024 * 1024)} MiB of memory left')
+
+if os.load_avg() |load|:
+    if load.five > float(os.num_cpus()):
+        print('the load is %{load.five}')
+```
+`memory` is that of the machine, also in a container with a limit of its own.
+
 `os.cache_dir()` returns the directory for data that a program keeps between runs and that can be made again, such as downloads. The directory depends on the system, as with Go's `os.UserCacheDir`:
 - On macOS it is `~/Library/Caches`.
 - On Windows it is `LocalAppData`.

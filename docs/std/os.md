@@ -33,6 +33,7 @@ test.eq(false, os.file_exists('out'))
 | `read_line`, `input(prompt)`, `read_stdin`, `stdin_lines` | Standard input. |
 | `cmd(args)`, `which(name)` | Another program. `.run()`, `.read()`, `.run_status()`, `.start()`, `.detach()`, `.pipe()`. `which` finds it in `PATH`. |
 | `trap(signals)`, `watch(path)` | Catch Ctrl-C and `kill`, or wait for file changes. |
+| `uptime`, `memory`, `process_memory`, `disk_usage(p)`, `load_avg`, `user` | What the system tells about itself. |
 
 `cyber doc --api os` prints every signature.
 

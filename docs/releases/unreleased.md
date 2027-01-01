@@ -119,6 +119,8 @@
 
 ## 표준 모듈
 
+- `os`에 시스템 정보를 더했다: `uptime`, `memory`(`total`, `available`), `process_memory`(RSS), `disk_usage(path)`
+  (`total`, `free`, `available`), `load_avg`(Windows는 `none`), `user`(`name`, `uid`, `gid`).
 - 새 모듈 `mime`: `mime.from_path(path)` · `mime.from_ext(ext)`가 확장자로 `Content-Type`을 준다(텍스트는
   `charset=utf-8`, 모르면 `application/octet-stream`, 약 90개).
   `encoding.escape_html(s)`: `& < > " '`를 엔티티로 바꾼다.

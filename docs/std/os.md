@@ -32,6 +32,7 @@ test.eq(false, os.file_exists('out'))
 | `load_env_file(path)`, `parse_env(text)` | A `.env` file. Set variables keep their values unless `{override: true}`. |
 | `read_line`, `input(prompt)`, `read_stdin`, `stdin_lines` | Standard input. |
 | `cmd(args)`, `which(name)` | Another program. `.run()`, `.read()`, `.run_status()`, `.start()`, `.detach()`, `.pipe()`. `which` finds it in `PATH`. |
+| `cmd(args).start_pty(opts)` | A `Pty`: the program in a pseudo terminal, with `read`, `write`, `resize`, `wait`. |
 | `trap(signals)`, `watch(path)` | Catch Ctrl-C and `kill`, or wait for file changes. |
 | `uptime`, `memory`, `process_memory`, `disk_usage(p)`, `load_avg`, `user` | What the system tells about itself. |
 
@@ -72,6 +73,10 @@ test.eq(1, os.cmd({'false'}).run_status()!.code)
 A command has no time limit unless you add `timeout(d)`. Captured stdout and stderr are limited to 10 MiB each
 (`error.TooBig`). Without `stdin(text)` or `stdin_file`, `read` and `run_status` give the program an empty input,
 while `run` passes on the stdin of the script. `os.exec` panics when the program cannot be started, so prefer `cmd`.
+
+A `Pty` echoes what `write` sends, so the input comes back in `read`, and its line breaks are `\r\n`. `read` gives
+chunks, not lines: wait for a prompt with `read(timeout)` in a loop. On Linux a program that leaves a process behind keeps
+the output open, but `wait` returns when the program itself ends. `start_pty` is `error.Unsupported` on Windows for now.
 
 `os.args()[0]` is the script. `parse_args` names have no hyphen, and a value needs `=`: with `-min 3`, `min` is `''`
 and `3` is a plain argument. `--min=3` and an unknown option print a message and exit with status 2.

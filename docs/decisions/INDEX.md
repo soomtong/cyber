@@ -248,3 +248,4 @@
 - [std_dns](project_std_dns.md) — 새 모듈 `dns`: 타입별 질의와 `query`, resolv.conf · Windows 서버, TCP 재질의, 압축 포인터 · 위조 답 방어
 - [std_websocket](project_std_websocket.md) — 새 모듈 `websocket`: `recv`로 당겨 받기, 자동 pong, close 코드 규칙, 크기 상한 · 마스킹 · UTF-8 검사
 - [http_server_stream](project_http_server_stream.md) — `http_server` 스트리밍 응답 `Response.stream`, SSE `events`, 101 뒤 `takeover`와 `websocket.upgrade`
+- [os_pty](project_os_pty.md) — `os.Cmd.start_pty` → `os.Pty`: 새 세션 · 제어 터미널로 fork · exec, 청크 `read`와 `read(timeout)`, hangup 뒤 그룹 `SIGKILL`, `expect`는 패키지

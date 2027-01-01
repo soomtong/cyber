@@ -9263,7 +9263,7 @@ if out.is_terminal():
 ```
 
 ### Running programs.
-`os.cmd` makes a command: a program and its arguments. A `Cmd` is a value. Its methods return a new command, and nothing starts until a method such as `run`, `read`, `run_status` or `start` is called:
+`os.cmd` makes a command: a program and its arguments. A `Cmd` is a value. Its methods return a new command, and nothing starts until a method such as `run`, `read`, `run_status`, `start` or `start_pty` is called:
 ```cy
 use os
 
@@ -9384,6 +9384,38 @@ On Windows, a file that is added to (`stdout_append`, `stderr_append`) or that t
 ```cy
 pid := os.cmd({'python3', '-m', 'http.server', '8000'}).stdout_file('out.log').stderr_file('err.log').detach()!
 ```
+
+#### Programs in a terminal.
+
+Some programs act differently when their output is not a terminal. They leave out colors and progress, buffer their output, or refuse to run (`ssh` asking for a password, `sudo`, a REPL). `start_pty(opts) -> CmdError!Pty` starts the command with a new pseudo terminal as its stdin, stdout and stderr, as Python's `pty.spawn`, Node's `node-pty` and Rust's `portable-pty` do. The program sees a terminal (`isatty`), and what `write` sends reaches it as if it was typed:
+```cy
+t := os.cmd({'python3', '-q'}).start_pty({cols: 100, rows: 30})!
+prompt := t.read(time.seconds(5))!
+t.write('print(6 * 7)\n')!
+t.write('exit()\n')!
+out := t.read_all()!
+t.wait()!
+```
+
+| Method | |
+|---|---|
+| `read() -> CmdError!?str` | waits for output and returns what came, at most 64 KiB, or `none` at the end of the output. |
+| `read(timeout) -> CmdError!?str` | the same, but returns `''` when nothing came in `timeout`. A `timeout` of 0 takes what is there. |
+| `read_all() -> CmdError!str` | returns the rest of the output. Over 10 MiB is `error.TooBig`. |
+| `write(text) -> CmdError!void` | types `text` and waits until all of it was taken. |
+| `resize(cols, rows) -> CmdError!void` | sets the size of the terminal. The program gets `SIGWINCH`. |
+| `wait() -> RunError!void` | waits for the end, with the errors of `run`. Output that was not read is dropped. |
+| `wait_code() -> CmdError!int` | waits for the end and returns the exit code, 128 plus the signal for a signal. |
+| `kill()` | stops the process group of the program (`SIGKILL`). |
+| `pid() -> int` | the process id of the program, which is also that of its process group and session. |
+
+The terminal starts as a terminal does. It echoes what is written, so the input comes back in the output, and the line breaks of the program come as `\r\n`. stdout and stderr are one stream, in the order they were written. `read` returns what is there, not lines, because a prompt has no line break. A chunk can end inside a UTF-8 sequence, so join the chunks before you look at characters. `'\x03'` is Ctrl-C, which the terminal turns into `SIGINT` for the program, and `'\x04'` at the start of a line is Ctrl-D, the end of the input. A terminal cannot close its input like a pipe.
+
+`opts` is a `PtyOptions` with `cols` and `rows`, 80 and 24 when left out (`start_pty()`), each from 1 to 65535. `TERM` is `xterm-256color`, because this terminal is the one of the program, not the terminal of this process. `env('TERM', 'dumb')` asks for plain output. `dir`, `env` and `timeout` apply as they do for `start`, and the time limit counts from `start_pty`: once it passes, `read`, `write` and `wait` stop the program and return `error.TimedOut`. A command with more than one program (`pipe`), or with a stream that goes to text or a file (`stdin`, `stdout_file`, `stderr_to_stdout`, ...), is `error.InvalidArgument`, since the terminal takes all three streams.
+
+On Linux the output ends when every process that has the terminal closed it, so a program that leaves a process behind (`sleep 60 &`) keeps `read` waiting. On macOS it ends with the program. `wait` returns when the program itself ends. A `write` that waits for room keeps what the program writes meanwhile for the next `read`, so a long input does not stall on output that nobody read, up to 10 MiB (`error.TooBig`). The terminal may drop part of the echo of a long input. A `Pty` is not copied. When it goes away while the program runs, the terminal is hung up and the process group of the program is stopped, even when the eval ends with a panic or an interrupt. In a fiber, only the fiber waits for the terminal.
+
+The program is in a session of its own, with the terminal as its controlling terminal, so a Ctrl-C at the terminal of this process does not reach it. On Windows and in wasm `start_pty` is `error.Unsupported` for now. Matching the output against patterns (`expect`), a screen that the escape sequences draw, and raw mode are left to packages.
 
 The older `os.exec(args)` runs one program and returns its `ExecResult`, like `os.cmd(args).run_status()`. It panics when the program cannot be started or run to its end, as when its output is too big.
 

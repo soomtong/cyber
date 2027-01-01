@@ -1892,6 +1892,7 @@ fn test_modules(run: *Runner) void {
             run.case("concurrency/spawn_send_file.cy");
             run.case("modules/os_cmd.cy");
             run.case("modules/os_cmd_pipe.cy");
+            run.case("modules/os_pty.cy");
             run.case("modules/os_env.cy");
             run.case("modules/cli_os.cy");
             // The error sets of `os` (os.Error, os.CmdError, os.RunError).

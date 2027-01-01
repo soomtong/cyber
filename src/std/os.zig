@@ -11,6 +11,7 @@ const Symbol = bindings.Symbol;
 // const ffi = @import("os_ffi.zig");
 const os_watch = @import("os_watch.zig");
 const os_sysinfo = @import("os_sysinfo.zig");
+const os_pty = @import("os_pty.zig");
 const is_wasm = builtin.target.cpu.arch.isWasm();
 
 const log = std.log.scoped(.os);
@@ -46,6 +47,11 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"_trap_wait",     zErrFunc(trapWait)},
     .{"_pid",           zErrFunc(pid)},
     .{"_send_signal",   zErrFunc(sendSignal)},
+    .{"_pty_start",     zErrFunc(os_pty.ptyStart)},
+    .{"_pty_read",      zErrFunc(os_pty.ptyRead)},
+    .{"_pty_write",     zErrFunc(os_pty.ptyWrite)},
+    .{"_pty_op",        zErrFunc(os_pty.ptyOp)},
+    .{"_pty_free",      zErrFunc(os_pty.ptyFree)},
     .{"_watch_new",     zErrFunc(os_watch.watchNew)},
     .{"_watch_free",    zErrFunc(os_watch.watchFree)},
     .{"_watch_fd",      zErrFunc(os_watch.watchFd)},
@@ -142,7 +148,7 @@ fn cacheUrl(t: *C.Thread) anyerror!C.Ret {
 const inherits_current_env = builtin.os.tag == .windows;
 
 /// The environment of this process as it is now.
-fn currentEnvMap(alloc: std.mem.Allocator) !std.process.Environ.Map {
+pub fn currentEnvMap(alloc: std.mem.Allocator) !std.process.Environ.Map {
     const environ: std.process.Environ = .{ .block = stdx.processEnvironBlock() };
     return environ.createMap(alloc);
 }
@@ -154,7 +160,7 @@ const cmd_output_limit = 1024 * 1024 * 10;
 
 /// What `_cmd_run` returns. `fail` is a `CmdFail`: the pipeline did not start or its output could not be read.
 /// `code` is 0 when every stage succeeded and otherwise the status of the last stage that failed.
-const CmdRaw = extern struct {
+pub const CmdRaw = extern struct {
     out: C.str,
     err: C.str,
     code: i64,
@@ -162,7 +168,7 @@ const CmdRaw = extern struct {
 };
 
 /// Mirrored by `cmd_error` in `os.cy`.
-const CmdFail = enum(i64) {
+pub const CmdFail = enum(i64) {
     none = 0,
     not_found = 1,
     permission_denied = 2,
@@ -185,6 +191,10 @@ const CmdFail = enum(i64) {
     would_block = 13,
     /// A read of stdin in a fiber found another thread reading it: the fiber sleeps a little and calls again.
     stdin_busy = 14,
+    /// A write to a terminal that was hung up (`os.Pty`).
+    broken_pipe = 15,
+    /// Not on this system (`os.Pty` on Windows and wasm).
+    unsupported = 16,
 };
 
 /// Returns the `CmdFail` of `err`. `.interrupted` is returned only when the checkpoint of `t` stops it, because the
@@ -246,7 +256,7 @@ const ProgramSearch = union(enum) {
 
 /// Whether `os.cmd` and `os.which` look the program `name` up in `PATH`: it has no path separator (nor a drive on
 /// Windows). A name with one is a path.
-fn searchesPath(name: []const u8) bool {
+pub fn searchesPath(name: []const u8) bool {
     if (builtin.os.tag == .windows) return std.mem.indexOfAny(u8, name, "/\\:") == null;
     return std.mem.indexOfScalar(u8, name, '/') == null;
 }
@@ -272,7 +282,7 @@ fn windowsRunnableExt(ext: []const u8) bool {
 /// The path found is the one to give `spawn` with `.explicit` in the current directory. On POSIX that directory is
 /// `cwd` by then (the child changes to it before `execve`), so a relative entry stays relative. On Windows it is
 /// the directory of this process, so the path has `cwd` in front.
-fn findProgram(arena: std.mem.Allocator, io: std.Io, name: []const u8, path_var: []const u8, pathext: []const u8, cwd: []const u8) !ProgramSearch {
+pub fn findProgram(arena: std.mem.Allocator, io: std.Io, name: []const u8, path_var: []const u8, pathext: []const u8, cwd: []const u8) !ProgramSearch {
     const list_sep: u8 = if (builtin.os.tag == .windows) ';' else ':';
     var denied = false;
     var it = std.mem.tokenizeScalar(u8, path_var, list_sep);
@@ -335,11 +345,11 @@ fn isFileAt(io: std.Io, path: []const u8) bool {
 
 /// The `PATH` and `PATHEXT` of this process as they are now, so that `os.set_env` counts. Zig's `spawn` reads the
 /// `PATH` that the `Io` instance read the first time it spawned, on the other systems than Windows.
-const ProgramEnv = struct {
+pub const ProgramEnv = struct {
     path: []const u8,
     pathext: []const u8,
 
-    fn get(arena: std.mem.Allocator, env: ?*const std.process.Environ.Map) !ProgramEnv {
+    pub fn get(arena: std.mem.Allocator, env: ?*const std.process.Environ.Map) !ProgramEnv {
         var owned: ?std.process.Environ.Map = null;
         const map = env orelse blk: {
             owned = try currentEnvMap(arena);
@@ -401,7 +411,7 @@ const CmdOutput = struct {
     code: i64 = 0,
 };
 
-fn cmdFail(err: anyerror) CmdFail {
+pub fn cmdFail(err: anyerror) CmdFail {
     return switch (err) {
         error.FileNotFound => .not_found,
         error.AccessDenied, error.PermissionDenied => .permission_denied,
@@ -603,7 +613,7 @@ fn cmdDoNothingSignalHandler(_: std.posix.SIG) callconv(.c) void {}
 /// signal. Its write fails and it ends with an error status, so the pipeline would fail. For this process the handler
 /// is the same as ignoring the signal: a write to a closed pipe returns an error. `std.Io.Threaded.init` does the same
 /// for the processes it starts. The default action and a handler of the host are left alone.
-fn cmdLetStagesGetSigpipe() void {
+pub fn cmdLetStagesGetSigpipe() void {
     if (builtin.os.tag == .windows) return;
     var old: std.posix.Sigaction = undefined;
     std.posix.sigaction(.PIPE, null, &old);

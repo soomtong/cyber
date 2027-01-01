@@ -1,0 +1,64 @@
+# `os.Cmd.start_pty`: 의사 터미널로 프로그램 띄우기
+
+2027-01-02. 계획 `docs/specs/2026-12-31-std-node-bun-plan.md` 4.7. 사용자 결정: PTY 실행은 std `os`에 내장, `expect` 같은
+대화 자동화 · VT 화면 에뮬레이션 · 녹화는 나중에 공식 패키지로.
+
+## 비교
+
+| | 위치 | 모양 |
+| --- | --- | --- |
+| Python | stdlib `pty`(Unix만), `os.openpty` | `pty.fork()` · `pty.spawn(argv)`, 창 크기는 `fcntl.ioctl(TIOCSWINSZ)`. `pexpect`(서드파티)가 `spawn(cmd, dimensions=)` · `expect` · `setwinsize` |
+| Node | 코어에 없음, `node-pty` 네이티브 애드온 | `spawn(file, args, {name, cols, rows, cwd, env})`, `onData` · `write` · `resize` · `kill` · `onExit`, Windows는 ConPTY |
+| Bun | `Bun.spawn`의 `terminal` 옵션(기억 기준) | `{cols, rows, data(term, bytes)}` 콜백, `terminal.write` · `resize` |
+| Rust | `portable-pty`(wezterm) | `openpty(PtySize)` → `slave.spawn_command(CommandBuilder)`, `try_clone_reader` · `take_writer` · `resize`, `child.wait` · `kill` |
+| Go | `creack/pty` | `pty.Start(cmd)` · `StartWithSize` · `Setsize`, 돌려받는 것은 `*os.File` |
+| Zig · Nim | std에 없음 | `openpty` · `forkpty`를 직접 부른다 |
+| Perl | `IO::Pty` · `Expect`(CPAN) | `Expect->spawn`, `expect(timeout, pattern)` |
+
+공통점: 띄우기 · 읽기 · 쓰기 · 창 크기 · 기다리기 · 죽이기가 한 묶음이고, `expect`는 그 위의 별도 층이다. 다들 바깥에 두는
+이유는 플랫폼별 네이티브 코드인데, Cyber는 프로세스 생성이 이미 std `os` 안(`os.zig`)에 있어 그 비용이 작다.
+
+## 결정
+
+1. 입구는 `Cmd`의 시작 메서드다: `os.cmd(args).dir(d).env(k, v).timeout(t).start_pty({cols: 100, rows: 30})` →
+   `os.Pty`. `start` · `detach`와 같은 줄에 놓여 `dir` · `env` · `timeout`을 그대로 쓴다. 이름을 `pty`가 아니라
+   `start_pty`로 한 것은 `pipe` · `dir` 같은 빌더 메서드와 구별하려고다. 인자 없는 `start_pty()`는 80x24.
+2. 단계는 하나만 받는다. `pipe`로 이은 명령, `stdin` · `stdin_file`, `stdout_file` · `stdout_append`, `stderr_file` ·
+   `stderr_append` · `stderr_to_stdout`은 `error.InvalidArgument`: 터미널이 stdin · stdout · stderr 셋을 다 맡는다.
+3. 터미널 기본값은 손대지 않는다. 입력은 되울리고(echo) 출력의 `\n`은 `\r\n`이 된다. stdout과 stderr는 한 흐름이다.
+   문서에 적고, 시험도 그대로 기대한다.
+4. `TERM`은 `xterm-256color`로 준다. 이 프로세스의 `TERM`이 아니라 이 PTY가 자식의 터미널이기 때문이다(`node-pty`의
+   `name`, wezterm과 같은 생각). `env('TERM', ...)`로 바꾼다. 나머지 환경은 `os.cmd`처럼 지금 이 프로세스의 것.
+5. `read()`는 줄이 아니라 온 만큼(최대 64 KiB)을 준다. 프롬프트는 줄바꿈 없이 오기 때문이다. 끝이면 `none`: Linux의
+   `EIO`와 macOS의 0바이트를 같게 본다. Linux는 자손이 slave를 쥐고 있으면 그것까지 닫혀야 끝이고(파이프와 같다),
+   macOS는 세션 리더가 끝나면 터미널을 회수해 바로 끝난다(리뷰가 확인).
+   `read(d)`는 `d` 동안 아무것도 안 오면 `''`을 준다. `expect`를 패키지로 짜는 데 필요한 최소한이다. `read_all()`은
+   끝까지 모으고 10 MiB를 넘으면 `error.TooBig`(`Process`와 같다).
+6. `write(text)`는 다 쓸 때까지 기다린다. 자리를 기다리는 동안 master를 읽어 `Pty` 안 대기 버퍼(10 MiB, 넘으면
+   `error.TooBig`)에 쌓고 다음 `read`가 그것부터 준다. 안 그러면 echo와 출력이 터미널을 채워 macOS에서는 1~2 KiB
+   입력에도 영원히 멈춘다(리뷰 재현). 자식이 끝난 뒤의 쓰기는 `error.BrokenPipe`. 입력 끝은 메서드를 두지 않고
+   `'\x04'`(Ctrl-D, 정규 모드의 줄 머리에서)를 쓰라고 적는다. 터미널에는 파이프의 반쪽 닫기가 없다.
+7. `resize(cols, rows)`: `TIOCSWINSZ`, 커널이 전경 프로세스 그룹에 `SIGWINCH`를 보낸다. 1..65535 밖은
+   `error.InvalidArgument`.
+8. `wait()` · `wait_code()`는 `Process`처럼 읽지 않은 출력을 읽어 버리며 기다린다. 자식이 꽉 찬 터미널 버퍼에 막히지
+   않게 하려는 것이다. 출력이 끝났는데 자손이 slave를 쥐고 있어도 직속 자식이 끝나면 돌아온다. 코드는 종료 코드,
+   신호면 128 + 번호. `wait`는 0이 아니면 `error.ExitStatus`.
+9. 정리: `kill()`은 프로세스 그룹에 `SIGKILL`(자식은 `setsid`로 새 세션 · 그룹의 우두머리다). 값이 사라질 때(패닉 ·
+   VM 끝 · `cl_vm_interrupt` 포함, `C.thread_add_cleanup`) 아직 돌면 master를 닫아 hangup을 보내고, 그룹에
+   `SIGKILL`을 보내고, 거둔다. 세션의 다른 그룹(셸의 작업 제어)은 hangup의 `SIGHUP`이 맡는다. `Process`의 "값이 사라지면
+   멈춘다"와 같은 약속이다.
+10. 시간 제한: `timeout(d)`는 `start_pty`부터 센다. 넘으면 다음 `read` · `write` · `wait`가 자식을 죽이고
+    `error.TimedOut`을 낸다(`Process`와 같다).
+11. fiber: 기다림은 `net`처럼 fiber만 멈춘다(`@fd_wait`). fiber 밖에서는 100 ms 조각으로 기다려 VM 정지 요청을 본다.
+12. 자식은 모든 신호를 막은 채 disposition을 `SIG_DFL`로 되돌리고 마스크를 비운다. 백그라운드 셸 작업(SIGINT
+    무시)이나 `nohup`(SIGHUP 무시)에서 띄워도 Ctrl-C · hangup이 먹게 하려는 것이다(node-pty와 같다). slave와 errno
+    파이프는 0..2면 3 이상으로 옮긴다(stdio를 닫은 임베딩 호스트). Linux는 errno 파이프를 `pipe2(O_CLOEXEC)`로 연다.
+    다른 대기자가 먼저 거두면(`ECHILD`) `wait`는 `error.Unknown`이고 pid에 신호를 보내지 않는다.
+13. 구현: `std.process.spawn`에는 `setsid` · `TIOCSCTTY` 훅이 없어 `os_pty.zig`가 직접 fork · exec한다. fork 전에
+    argv · envp · 경로를 다 만들고(자식은 async-signal-safe 호출만), `/dev/ptmx`와 slave를 `O_CLOEXEC`로 부모에서
+    연다. 자식은 신호 마스크를 비우고 `setsid` → `ioctl(TIOCSCTTY)` → `dup2` 0 · 1 · 2 → `chdir` → `execve`, 실패하면
+    `O_CLOEXEC` 파이프로 errno를 알린다. 프로그램 찾기는 `os.cmd`의 `findProgram`(지금의 `PATH`)을 같이 쓴다.
+14. Windows는 ConPTY(`CreatePseudoConsole` + `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`)로 따로 만든다(다음 단계). 그
+    전까지는 `error.Unsupported`. wasm도 `error.Unsupported`.
+15. 패키지로 미룬 것: `expect(pattern)` · `sendline` 같은 대화 자동화, VT 파서와 화면 버퍼, 녹화(asciicast), raw 모드
+    토글(`termios`).

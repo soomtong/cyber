@@ -897,6 +897,234 @@ fn (&Process) kill():
 -fn (&Process) op(op int) -> CmdRaw:
     return proc_op(self.id, op)
 
+--| The size of the terminal that `Cmd.start_pty` makes, in columns and rows. Each is from 1 to 65535.
+type PtyOptions:
+    cols int = 80
+    rows int = 24
+
+--| Starts the command with a pseudo terminal of 80 columns and 24 rows. See `start_pty(opts)`.
+#[runs_script]
+fn (&Cmd) start_pty() -> CmdError!Pty:
+    return self.start_pty(PtyOptions{})
+
+--| Starts the command with a new pseudo terminal as its stdin, stdout and stderr, and returns it while it runs. The
+--| program sees a terminal (`isatty`), so it prints prompts, colors and progress as it does for a person, and reads
+--| what `Pty.write` types. Like Python's `pty.spawn`, Node's `node-pty` and Rust's `portable-pty`.
+--| The terminal is left as a terminal starts: it echoes what is written, and a line break of the program comes as
+--| `\r\n`. stdout and stderr are one stream. `TERM` is `xterm-256color`, because this terminal and not that of this
+--| process is the one of the program. `env('TERM', ...)` sets another. The directory and the other variables are those
+--| of `dir` and `env`, and the time limit of `timeout` counts from this call.
+--| The program is in a session and process group of its own, with the terminal as its controlling terminal.
+--| Returns `error.InvalidArgument` for a command with more than one stage (`pipe`), for a stream that a method sent to
+--| text or a file (`stdin`, `stdin_file`, `stdout_file`, `stderr_file`, `stderr_to_stdout`, ...), and for a size out of
+--| range. Returns the errors of `run` when the program cannot be started, and `error.Unsupported` on Windows and in
+--| wasm.
+--| Sample usage:
+--| ```cy
+--| t := os.cmd({'python3', '-q'}).start_pty({cols: 100, rows: 30})!
+--| t.write('print(6 * 7)\n')!
+--| t.write('exit()\n')!
+--| out := t.read_all()!
+--| t.wait()!
+--| ```
+#[runs_script]
+fn (&Cmd) start_pty(opts PtyOptions) -> CmdError!Pty:
+    if self.stages.len() != 1 or self.in_io != 0 or self.out_io != 0 or self.stages[0].err_io != 0:
+        return error.InvalidArgument
+    if self.limit_ms < 0:
+        return error.InvalidArgument
+    stage := self.stages[0]
+    size := []int{opts.cols, opts.rows, self.limit_ms}
+    -- The start waits for the `execve` of the program.
+    c.blocking_begin()
+    raw := _pty_start(stage.args.span(), stage.dir, stage.env.span(), size.span())
+    c.blocking_end()
+    if raw.fail != 0:
+        return cmd_error(raw.fail)
+    return {id: raw.code, fd: _pty_op(raw.code, 0, 0, 0).code}
+
+--| A program that runs with a pseudo terminal, which `Cmd.start_pty` returns. What it writes is read with `read`, what
+--| it reads is written with `write`, and `wait` or `wait_code` waits for its end.
+--| When the value goes away while the program runs, the terminal is hung up and the process group of the program is
+--| stopped (`SIGKILL`). This happens even when the eval ends with a panic or the host asks the VM to stop
+--| (`cl_vm_interrupt`). Once `wait` saw the end of the program, only the hangup reaches the processes that it left
+--| behind, since its process id may name another process by then. In a fiber only the fiber waits, as for `net`.
+type Pty:
+    with NoCopy
+    -id int
+    -- The master side, for a fiber to wait on.
+    -fd int
+
+fn (&Pty) @deinit():
+    _pty_free(self.id)
+
+--| Returns what the program wrote since the last read, at most 64 KiB, or `none` when the output ended. On macOS it
+--| ends when the program ends. On Linux it ends when every process that has the terminal closed it, so a process
+--| that the program left behind keeps it open. Waits until something comes. A chunk can end inside a UTF-8
+--| sequence, so join the chunks before looking at characters.
+--| Returns `error.TimedOut` when the time limit of the command passed, and stops the program then.
+#[runs_script]
+fn (&Pty) read() -> CmdError!?str:
+    while:
+        raw := self.read_part(PtyLookMs)
+        if raw.fail != 0:
+            return cmd_error(raw.fail)
+        if raw.code == 0:
+            return none
+        if raw.out.len() > 0:
+            return raw.out
+
+--| Like `read()`, but waits at most `timeout` and returns `''` when nothing came by then. A `timeout` of 0 takes only
+--| what is already there. This is what a loop that waits for a prompt needs.
+#[runs_script]
+fn (&Pty) read(timeout Duration) -> CmdError!?str:
+    secs := timeout.secs()
+    end := if (timeout.is_negative()) @mono_ns() else if (secs >= 4_000_000_000) 9_000_000_000_000_000_000 else @mono_ns() + secs * 1_000_000_000 + timeout.subsec_nanos()
+    while:
+        left := end - @mono_ns()
+        var ms int = 0
+        if left > 0:
+            ms = (left + 999_999) / 1_000_000
+            if ms > PtyLookMs:
+                ms = PtyLookMs
+        raw := self.read_part(ms)
+        if raw.fail != 0:
+            return cmd_error(raw.fail)
+        if raw.code == 0:
+            return none
+        if raw.out.len() > 0:
+            return raw.out
+        if left <= 0:
+            return ''
+
+--| Returns the rest of what the program writes, until the output ends.
+--| Returns `error.TimedOut` when the time limit of the command passed, and `error.TooBig` when the rest is over
+--| 10 MiB.
+#[runs_script]
+fn (&Pty) read_all() -> CmdError!str:
+    var parts []str = {}
+    var n int = 0
+    while self.read()! |chunk|:
+        n += chunk.len()
+        if n > PtyReadAllMax:
+            return error.TooBig
+        parts += chunk
+    return parts.join('')
+
+--| Writes `text` to the terminal, as if it was typed, and waits until all of it was taken. A line goes to a program
+--| that reads lines when it ends with `\n` (or `\r`). While it waits for room, what the program writes is kept for the
+--| next reads, so a long input does not stall on output that nobody read yet. The echo of a long input can be cut
+--| short by the terminal. `'\x03'` is Ctrl-C, which the terminal turns into `SIGINT` for the
+--| program, and `'\x04'` at the start of a line is Ctrl-D, the end of the input.
+--| Returns `error.BrokenPipe` when the terminal was hung up, `error.TimedOut` when the time limit of the command
+--| passed, and `error.TooBig` when the output kept meanwhile is over 10 MiB.
+#[runs_script]
+fn (&Pty) write(text str) -> CmdError!void:
+    var rest str = text
+    while rest.len() > 0:
+        raw := self.write_part(rest)
+        if raw.fail == 0 and raw.code == 0 and @in_fiber():
+            -- Room or output: the host function keeps output that fills the terminal for the reads.
+            await_fd_up_to(self.fd, PtyPollIn || PtyPollOut, PtyLookMs * 1_000_000)
+            continue
+        if raw.fail != 0:
+            return cmd_error(raw.fail)
+        rest = rest[raw.code..]
+
+--| Sets the size of the terminal to `cols` columns and `rows` rows. The foreground process group of the terminal gets
+--| `SIGWINCH`, so that a full screen program draws itself again. Returns `error.InvalidArgument` for a size out of
+--| range (1 to 65535).
+fn (&Pty) resize(cols int, rows int) -> CmdError!void:
+    raw := _pty_op(self.id, 4, cols, rows)
+    if raw.fail != 0:
+        return cmd_error(raw.fail)
+
+--| Waits for the program to end. Output that was not read is read and dropped, so that the program does not wait for
+--| room in the terminal. It returns when the program ends, even when a process that it started holds the terminal on.
+--| Returns `error.ExitStatus` when the program ends with an exit code other than 0 or is stopped by a signal,
+--| including one from `kill`, and `error.TimedOut` when the time limit of the command passed. Waiting again returns
+--| the same.
+#[runs_script]
+fn (&Pty) wait() -> RunError!void:
+    code := self.wait_code()!
+    if code != 0:
+        return error.ExitStatus
+
+--| Like `wait`, but returns the exit code instead of `error.ExitStatus`. For a program that a signal stopped it is 128
+--| plus the signal number.
+#[runs_script]
+fn (&Pty) wait_code() -> CmdError!int:
+    var ended bool = false
+    while:
+        st := _pty_op(self.id, 2, 0, 0)
+        if st.fail != 0:
+            return cmd_error(st.fail)
+        if st.code >= 0:
+            -- What is still there is dropped without waiting.
+            while !ended:
+                raw := self.read_part(0)
+                if raw.fail != 0 or raw.code == 0 or raw.out.len() == 0:
+                    break
+            return st.code
+        if !ended:
+            raw := self.read_part(PtyEndLookMs)
+            if raw.fail != 0:
+                return cmd_error(raw.fail)
+            if raw.code == 0:
+                ended = true
+        else @in_fiber():
+            @fiber_sleep(PtyEndLookMs * 1_000_000)
+        else:
+            sleep(PtyEndLookMs * 1_000_000) !else: pass
+
+--| Returns the process id of the program. It is also the id of its process group and its session.
+fn (&Pty) pid() -> int:
+    return _pty_op(self.id, 1, 0, 0).code
+
+--| Stops the process group of the program (`SIGKILL`). Does nothing after the program ended and was waited for.
+--| After a kill, `read` returns what came before, and `wait` returns `error.ExitStatus`.
+fn (&Pty) kill():
+    _ = _pty_op(self.id, 3, 0, 0)
+
+-- One part of a write: what the terminal takes now. Outside a fiber it waits up to 100 ms for room.
+-fn (&Pty) write_part(text str) -> CmdRaw:
+    if @in_fiber():
+        return _pty_write(self.id, text, 0)
+    c.blocking_begin()
+    raw := _pty_write(self.id, text, PtyLookMs)
+    c.blocking_end()
+    return raw
+
+-- One part of a read: what is there, waiting up to `ms` when nothing is. Outside a fiber the wait is in the host
+-- function, at most 100 ms, so that the loop of the caller looks at the stop request of the VM.
+#[runs_script]
+-fn (&Pty) read_part(ms int) -> CmdRaw:
+    if @in_fiber():
+        raw := _pty_read(self.id, 0)
+        if raw.fail != 0 or raw.code == 0 or raw.out.len() > 0 or ms == 0:
+            return raw
+        await_fd_up_to(self.fd, PtyPollIn, ms * 1_000_000)
+        return _pty_read(self.id, 0)
+    c.blocking_begin()
+    raw := _pty_read(self.id, ms)
+    c.blocking_end()
+    return raw
+
+-- The longest that one wait for the terminal lasts, in ms.
+-const PtyLookMs = 100
+-- How often `wait_code` looks whether the program ended once the output ended, in ms.
+-const PtyEndLookMs = 10
+-const PtyReadAllMax = 10 * 1024 * 1024
+-- `POLLIN` and `POLLOUT`, the same on Linux and macOS.
+-const PtyPollIn = 1
+-const PtyPollOut = 4
+
+#[bind] -fn _pty_start(args [&]str, dir str, envs [&]str, opts [&]int) -> CmdRaw
+#[bind] -fn _pty_read(id int, ms int) -> CmdRaw
+#[bind] -fn _pty_write(id int, text str, ms int) -> CmdRaw
+#[bind] -fn _pty_op(id int, op int, a int, b int) -> CmdRaw
+#[bind] -fn _pty_free(id int)
+
 -- As in `cmd_run`, the loop lets the VM stop when the host function returns `CmdFail.interrupted`.
 -fn proc_op(id int, op int) -> CmdRaw:
     while:
@@ -950,6 +1178,8 @@ fn (&Process) kill():
         case 10: return error.TimedOut
         -- 11 never comes here: the loops of `cmd_run` and `proc_op` stop at their checkpoint.
         case 12: return error.Interrupted
+        case 15: return error.BrokenPipe
+        case 16: return error.Unsupported
         else: return error.Unknown
 
 #[bind] -fn _cmd_run(args [&]str, counts [&]int, dirs [&]str, envs [&]str, errs [&]str, texts [&]str, opts [&]int,
@@ -1441,8 +1671,13 @@ fn (&Watcher) try_wait() -> Error!?[]Change:
 -- In a fiber: waits until `fd` is readable or `ns` passed.
 #[runs_script]
 -fn await_fd_up_to(fd int, ns int):
+    await_fd_up_to(fd, 1, ns)
+
+-- In a fiber: waits until `fd` is ready for `events` (`POLLIN` 1, `POLLOUT` 4) or `ns` passed.
+#[runs_script]
+-fn await_fd_up_to(fd int, events int, ns int):
     ready := Future(void)
-    @fd_wait(as[&FutureValue[void]] ready.inner, fd, 1)
+    @fd_wait(as[&FutureValue[void]] ready.inner, fd, events)
     timer := Future(void)
     @timer_add(as[&FutureValue[void]] timer.inner, ns)
     var list [2]Ptr[void] = {as[Ptr[void]] ready.inner, as[Ptr[void]] timer.inner}

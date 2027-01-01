@@ -121,6 +121,10 @@
 
 ## 표준 모듈
 
+- `os.Cmd.start_pty(opts)` → `os.Pty`: 의사 터미널로 프로그램을 띄운다(macOS · Linux). `read` · `read(timeout)` ·
+  `read_all` · `write` · `resize` · `wait` · `wait_code` · `kill` · `pid`. `TERM=xterm-256color`, 값이 사라지면
+  hangup 뒤 프로세스 그룹에 `SIGKILL`. Windows(ConPTY)는 아직 `error.Unsupported`.
+
 - `sqlite.Options.wal`: 열 때 `journal_mode = WAL`과 `synchronous = NORMAL`. WAL이 안 되는 DB(메모리)는 `error.Server`.
   매뉴얼 SQLite 절에 Litestream 운영 예(systemd, `replicate -exec`, `restore`)를 더했다.
 

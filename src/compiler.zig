@@ -315,7 +315,8 @@ pub const Compiler = struct {
     /// is checked (N-325).
     scope_edges: std.ArrayListUnmanaged(cy.sema_alias.ScopeEdge) = .empty,
     scope_keeps: std.ArrayListUnmanaged(cy.sema_alias.ScopeKeep) = .empty,
-    scope_pairs: std.ArrayListUnmanaged(cy.sema_alias.ScopePair) = .empty,
+    /// The chains of `scope` calls that `scope_edges` and `scope_keeps` name (`sema_alias.ChainItem`).
+    scope_chain: std.ArrayListUnmanaged(cy.sema_alias.ChainItem) = .empty,
     /// The functions that this compile's IR first refers to, in order (`FuncInfo.reached`). `semaReachedFuncs`
     /// checks the bodies that `Chunk.lazy_bodies` left. A failed compile takes the mark back from those it did
     /// not check (`unreachFailed`), so that the next compile does not check a body that only the failed source
@@ -488,7 +489,7 @@ pub const Compiler = struct {
             self.recheck_funcs.deinit(self.alloc);
             self.scope_edges.deinit(self.alloc);
             self.scope_keeps.deinit(self.alloc);
-            self.scope_pairs.deinit(self.alloc);
+            self.scope_chain.deinit(self.alloc);
             self.pending_buffer_args.deinit(self.alloc);
             self.pending_slice_args.deinit(self.alloc);
             self.ref_hints.deinit(self.alloc);
@@ -1186,7 +1187,7 @@ pub const Compiler = struct {
         self.recheck_next = 0;
         self.scope_edges.clearRetainingCapacity();
         self.scope_keeps.clearRetainingCapacity();
-        self.scope_pairs.clearRetainingCapacity();
+        self.scope_chain.clearRetainingCapacity();
         self.reached_funcs.clearRetainingCapacity();
         self.reached_next = 0;
         self.dyn_sent = false;

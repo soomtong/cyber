@@ -69,12 +69,16 @@ span 값을 그대로 잡은 지역 변수는, 뒤 문장에서 그것을 거쳐
 
 - `Func.scope_elem`: 빌려준 리스트의 원소 자리나 그 안을 돌려줄 수 있다(`&self.es[0]`, `self.es.span()`, 따라가지 못한
   부분, 매개변수 재대입).
-- 간선 `ScopeEdge.elem_level`: `from`이 `to`의 결과 안으로 빌릴 때, `to`가 `scope_elem`이면 결과 안의 리스트가 모두
+- 간선과 keep은 호출 하나가 아니라 호출 사슬을 기록한다(`Compiler.scope_chain`, `appendChain`): 바깥 호출과, 그
+  인자가 결과이거나 그 안의 자리인 호출들(`it0(id(self.e0()))`, `self.e0().sub()`). 사이의 builtin(`[0]`)은 결과 안의
+  자리로 센다(`direct` 거짓).
+- `chainState`가 안쪽 호출부터 접는다. 앞의 결과가 `scope_elem`이면 바깥 호출이 빌리는 리스트는 원소 안에 있으므로,
+  바깥 호출이 `scope_elem`이거나 결과 안의 자리를 넘기면 `inner`, `scope_inner`이거나 결과 안의 자리를 넘기면 `deep`.
+  앞의 결과가 `inner`면 바깥 결과는 그 메모리 안이라 `deep`으로 본다(보수적).
+- 간선 `ScopeEdge.elem_level`: `from`이 사슬의 결과 안으로 빌릴 때, 사슬이 `scope_elem`이면 결과 안의 리스트가 모두
   표시되지 않는다고 보고 잰 단계(`innerChain`의 `root_elem`)를 `from`에 더한다.
-- `ScopePair{from, inner, outer, direct}`: `from`이 `outer(inner(..))`를 돌려준다. `inner`가 `scope_elem`이면 `outer`가
-  빌리는 리스트는 원소 안에 있으므로, `outer`가 `scope_elem`이면 `slot`, `scope_inner`이거나 결과 안의 자리를 넘기면
-  (`!direct`) `deep`이다(`pairLevel`).
-- 호출 쪽 keep도 같은 짝을 `ScopeKeep.via`로 기록한다. 그대로 잡는 span(`spanit(h.e0())`)은 `deep`일 때만 오류다.
+- 그대로 잡는 span(`spanit(h.e0())`)은 `deep`일 때만 오류다.
+- 벡터의 원소(`&self.vs[0]`)를 돌려주는 것도 `scope_elem`이다.
 
 ## 남은 것
 

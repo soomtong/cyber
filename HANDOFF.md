@@ -1,4 +1,4 @@
-# HANDOFF (2027-01-01): 0.5.18 릴리스 뒤, 백엔드 모듈(`redis` · DB · 풀)과 엄격한 디코드, 등록부 버그 수정
+# HANDOFF (2027-01-01): 0.5.18 릴리스 뒤, 백엔드 모듈(`redis` · DB · `sqlite` · 풀)과 엄격한 디코드, 등록부 버그 수정
 
 진행 중인 일과 다음 할 일만 적는다. 그 밖의 내용은 다음 문서에 있다.
 
@@ -228,10 +228,19 @@ Homebrew `soomtong/tap/cyber`). 기록은
     오류 이름 `UnknownField`가 네 모듈에 늘었다. 입력이 고른 키 · 열 · 칸은 64바이트 이하이고 제어 문자 · backtick이
     없을 때만 메시지에 넣는다. 비교와 모듈마다 다른 점(json은 필드 전에 검사, toml은 다 모아 보여 줌)은
     `project_std_json_toon.md` "엄격한 디코드", `project_std_toml.md` · `project_cbor.md` · `project_csv.md` 끝 절.
+  - `sqlite` 모듈을 더하고 push했다(2027-01-01, 사용자: "Sqlite 지원하자", `b8f81fb3`까지). 사용자 선택은 amalgamation
+    내장과 `postgres` 꼴 API. `lib/sqlite/`에 3.55.0(해시는 `lib/versions.txt`), `build.zig`의 `link_cli_deps`에서
+    wasm을 빼고 컴파일, 바인딩은 `src/std/sqlite.zig`(문장 하나를 돌려 결과를 바이트로), API는 `src/std/sqlite.cy`,
+    시험 `modules/sqlite.cy`, 결정 `project_sqlite.md`, `docs/std/sqlite.md`, 매뉴얼 "SQLite" 절. 자리표시 `?` · `$1`,
+    제 타입에서만 변환, `busy_timeout` 5초 · `foreign_keys` 켬, `transaction`은 `BEGIN IMMEDIATE`, 호출은 스레드를
+    막는다. Fable 리뷰(`$0` 오버플로, 실패한 `COMMIT`의 좀비 트랜잭션, 실행 전 검사, cascade를 뺀 변경 수, 풀의
+    `:memory:` 거부)와 보안 리뷰(경로의 NUL)를 반영했다. `task verify` 18/18은 rebase 전, rebase 뒤 전체 시험 2444/2444.
   - 남은 후보: MySQL RSA 경로 · 메모리 상한 옵션, `http`의 HTTPS를 `zig_tls` 사본으로 옮기기, `redis`의
-    `rediss://`(다른 PC 담당), `toon` · `numeric` 쪽 디코드 옵션은 필요해지면.
-  - tars-agent 프롬프트에 새 모듈(`postgres` · `mysql` · `tls` · `pool`)과 디코드 옵션을 아직 옮기지 않았다. 문법 변경은
-    없어 cyber.nvim에는 옮길 것이 없다.
+    `rediss://`(다른 PC 담당), `toon` · `numeric` 쪽 디코드 옵션은 필요해지면. `sqlite` 쪽은 한 줄씩 읽는 커서,
+    prepared statement 캐시, 사용자 함수, 백업 API, `sqlite3_interrupt`, 작업 스레드로 넘겨 fiber를 막지 않기,
+    amalgamation을 산출물마다 컴파일하지 않게 정적 라이브러리 하나로 묶기(빌드 시간), 세 DB 모듈의 공통 트레이트.
+  - tars-agent 프롬프트에 새 모듈(`postgres` · `mysql` · `sqlite` · `tls` · `pool`)과 디코드 옵션을 아직 옮기지 않았다.
+    문법 변경은 없어 cyber.nvim에는 옮길 것이 없다.
 - [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보"의 남은 것: 바이트 크기 포매터, `main` 오류의 trace 위치, wasi의
   `os`(지원 대상에서 빼고 컴파일 오류로 막는 안을 제안함), `Result.is_ok()` · `is_error()`
 - [ ] JIT를 시작할지(관문): `docs/specs/2026-12-24-jit-plan.md`. JIT 앞의 VM 최적화(1 ~ 3단계)는 2026-12-25에 마쳤다.

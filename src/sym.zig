@@ -1015,7 +1015,11 @@ pub const ScopeSummary = packed struct(u8) {
     /// parameter itself (`&p.?.b.its[0]` of `scope p ?P2`). A call follows that payload only for a local or a literal
     /// that it passes, not for a place (`d3(h.op)`).
     case_param: bool = false,
-    _pad: u2 = 0,
+    /// Whether it can return a borrow that it reads out of the payload of its option parameter itself, or that option
+    /// (`return o.?`, `return o` of `scope o ?&D`). A call lent a field or a local option then returns a borrow that it
+    /// does not follow, as for `case_ref`.
+    case_param_ref: bool = false,
+    _pad: u1 = 0,
 };
 
 pub const FuncConfig = struct {

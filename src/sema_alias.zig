@@ -1804,6 +1804,8 @@ fn collectBranchArgSlices2(c: *cy.Chunk, val: *ir.Expr, res_t: *cy.Type, keep: b
             const pv = copiedFrom(c, payload);
             if (pv.code == .local and branchLocalOf(c, pv) != null) return collectBranchArgSlices2(c, pv, res_t, keep, out, depth + 1);
         }
+        // A part read out of a branch expression (`(if (j == 0) P2{..} else P2{..}).b`): what every branch holds.
+        if (branchPartRoot(c, val)) |root| return collectBranchArgSlices2(c, root, res_t, keep, out, depth + 1);
         // A literal whose part is a branch expression (`d2(P2{a: &c, b: if (k == 0) &cl[0] else &e})`).
         const lit = literalOf(c, val) orelse return;
         const init = lit.cast(.init);
@@ -1875,6 +1877,27 @@ fn collectBranchArgSlices2(c: *cy.Chunk, val: *ir.Expr, res_t: *cy.Type, keep: b
         // ..`): its places keep the condition of their own branch, which is inside this one.
         if (call_arg == null) try collectBranchArgSlices2(c, val_expr, res_t, keep, out, depth + 1);
     }
+}
+
+/// The hidden local of a branch expression that `val` reads a part of (`(if ...).b`, `(if ...).*.b`), not `val` itself.
+fn branchPartRoot(c: *cy.Chunk, val: *ir.Expr) ?*ir.Expr {
+    var cur = val;
+    var n: usize = 0;
+    while (n < 32) : (n += 1) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .local => {
+                if (cur == val) return null;
+                const root = copiedFrom(c, cur);
+                if (root.code == .local and branchLocalOf(c, root) != null) return root;
+                return null;
+            },
+            else => return null,
+        }
+    }
+    return null;
 }
 
 /// Whether `e` is `none` of an option (`sema_expr.semaNone`).
@@ -8378,6 +8401,8 @@ pub const ScopeEdge = struct {
     arg_case: bool = false,
     /// The outermost call is lent the option that is the `scope` parameter of `from` itself (`d3(p)`).
     arg_param: bool = false,
+    /// The outermost call is lent a borrow that `from` reads out of the payload of its own option parameter (`dd(p.?)`).
+    arg_param_payload: bool = false,
 };
 
 /// A `scope` call of a chain (`ScopeEdge.chain`). `direct`: its argument is the result of the next call itself, not a
@@ -8456,7 +8481,7 @@ fn chainState(compiler: *cy.Compiler, chain: [2]u32) ChainState {
         .elem = calleeFlag(compiler, last, .elem),
         .inner = calleeFlag(compiler, last, .inner),
         .deep = calleeFlag(compiler, last, .deep),
-        .case_ref = calleeFlag(compiler, last, .case_ref),
+        .case_ref = calleeFlag(compiler, last, .case_ref) or (items[items.len - 1].case_place_arg and calleeFlag(compiler, last, .case_param_ref)),
         .case_inner = calleeFlag(compiler, last, .case_inner) or (items[items.len - 1].case_place_arg and calleeFlag(compiler, last, .case_param)),
     };
     var i = items.len - 1;
@@ -8467,7 +8492,7 @@ fn chainState(compiler: *cy.Compiler, chain: [2]u32) ChainState {
         const inner = calleeFlag(compiler, it.callee, .inner);
         const deep = calleeFlag(compiler, it.callee, .deep);
         const prev = s;
-        const case_ref = calleeFlag(compiler, it.callee, .case_ref);
+        const case_ref = calleeFlag(compiler, it.callee, .case_ref) or (it.case_place_arg and calleeFlag(compiler, it.callee, .case_param_ref));
         const case_inner = calleeFlag(compiler, it.callee, .case_inner) or (it.case_place_arg and calleeFlag(compiler, it.callee, .case_param));
         s = .{
             .elem = elem or prev.elem,
@@ -8575,8 +8600,17 @@ fn casePlaceArg(c: *cy.Chunk, call: *ir.Expr) bool {
     if (!unfollowedCaseType(c, t)) return false;
     cur = substOrig(c, cur);
     if (cur.code == .local) {
-        // The branches of a branch expression are followed each (`collectBranchArgSlices2`).
-        if (branchLocalOf(c, cur) != null) return false;
+        // The branches of a branch expression are followed each when a local keeps what the call returns
+        // (`collectBranchArgSlices2`), but not for a loop or an argument: only `none` and literals are.
+        if (branchLocalOf(c, cur)) |branch| {
+            const borrows = c.alias_branch_borrows.items;
+            for (borrows[@min(branch.borrows[0], borrows.len)..@min(branch.borrows[1], borrows.len)]) |b| {
+                const e = copiedFrom(c, b.expr);
+                if (isNoneLit(e) or literalPayload(c, e) != null or e.code == .init) continue;
+                if (unfollowedCaseType(c, e.type)) return true;
+            }
+            return false;
+        }
         cur = hiddenInit(c, cur) orelse return true;
     }
     return literalPayload(c, cur) == null and cur.code != .init;
@@ -8596,7 +8630,7 @@ fn calleeInner(compiler: *cy.Compiler, callee: ScopeCallee, deep: bool) bool {
     return calleeFlag(compiler, callee, if (deep) .deep else .inner);
 }
 
-const ScopeFlag = enum { inner, deep, elem, case_ref, case_inner, case_param };
+const ScopeFlag = enum { inner, deep, elem, case_ref, case_inner, case_param, case_param_ref };
 
 fn funcFlag(f: *cy.Func, flag: ScopeFlag) bool {
     return switch (flag) {
@@ -8606,6 +8640,7 @@ fn funcFlag(f: *cy.Func, flag: ScopeFlag) bool {
         .case_ref => f.scope.case_ref,
         .case_inner => f.scope.case_inner,
         .case_param => f.scope.case_param,
+        .case_param_ref => f.scope.case_param_ref,
     };
 }
 
@@ -8666,40 +8701,22 @@ pub fn checkScopeKeeps(compiler: *cy.Compiler) !void {
                 changed = true;
             }
             // The call is lent a borrow out of an option (`dd(h.od.?)`): what it returns is behind that borrow, and a
-            // list that it returns into (`&p.its[0]`) is behind it too.
+            // list that it returns into (`&p.its[0]`) is behind it too. Out of the option parameter of `from` itself
+            // (`dd(p.?)`), the caller follows it only for a literal (`Func.scope.case_param`).
+            const first = compiler.scope_chain.items[e.chain[0]].callee;
+            const into = s.elem or s.inner or s.deep or e.through or calleeFlag(compiler, first, .case_param);
             if (e.arg_case) {
-                if (!e.from.scope.case_ref) {
-                    e.from.scope.case_ref = true;
-                    changed = true;
-                }
-                const first = compiler.scope_chain.items[e.chain[0]].callee;
-                const into = s.elem or s.inner or s.deep or e.through or calleeFlag(compiler, first, .case_param);
-                if (into and !e.from.scope.case_inner) {
-                    e.from.scope.case_inner = true;
-                    changed = true;
-                }
+                if (setFlag(e.from, "case_ref")) changed = true;
+                if (into and setFlag(e.from, "case_inner")) changed = true;
             }
-            if (e.arg_param and calleeFlag(compiler, compiler.scope_chain.items[e.chain[0]].callee, .case_param) and !e.from.scope.case_param) {
-                e.from.scope.case_param = true;
-                changed = true;
+            if (e.arg_param_payload) {
+                if (setFlag(e.from, "case_param_ref")) changed = true;
+                if (into and setFlag(e.from, "case_param")) changed = true;
             }
-            // The call is lent a borrow out of an option (`dd(h.od.?)`): what it returns is behind that borrow, and a
-            // list that it returns into (`&p.its[0]`) is behind it too.
-            if (e.arg_case) {
-                if (!e.from.scope.case_ref) {
-                    e.from.scope.case_ref = true;
-                    changed = true;
-                }
-                const first = compiler.scope_chain.items[e.chain[0]].callee;
-                const into = s.elem or s.inner or s.deep or e.through or calleeFlag(compiler, first, .case_param);
-                if (into and !e.from.scope.case_inner) {
-                    e.from.scope.case_inner = true;
-                    changed = true;
-                }
-            }
-            if (e.arg_param and calleeFlag(compiler, compiler.scope_chain.items[e.chain[0]].callee, .case_param) and !e.from.scope.case_param) {
-                e.from.scope.case_param = true;
-                changed = true;
+            // The call is lent the option parameter of `from` itself (`d3(p)`).
+            if (e.arg_param) {
+                if (calleeFlag(compiler, first, .case_param) and setFlag(e.from, "case_param")) changed = true;
+                if (calleeFlag(compiler, first, .case_param_ref) and setFlag(e.from, "case_param_ref")) changed = true;
             }
         }
     }
@@ -8734,6 +8751,13 @@ pub fn checkScopeKeeps(compiler: *cy.Compiler) !void {
     }
 }
 
+/// Sets the flag `name` of `Func.scope` and tells whether it was not set.
+fn setFlag(f: *cy.Func, comptime name: []const u8) bool {
+    if (@field(f.scope, name)) return false;
+    @field(f.scope, name) = true;
+    return true;
+}
+
 fn maxLevel(a: InnerLevel, b: InnerLevel) InnerLevel {
     return if (@intFromEnum(a) >= @intFromEnum(b)) a else b;
 }
@@ -8748,11 +8772,13 @@ const ReturnAcc = struct {
     case_ref: bool = false,
     case_inner: bool = false,
     case_param: bool = false,
+    case_param_ref: bool = false,
     /// A part whose way to the parameter is not followed, judged by the type of the parameter.
     unknown: bool = false,
 
     fn caseWalk(self: *ReturnAcc, w: CaseWalk) void {
         if (w.param) self.case_param = true;
+        if (w.param_payload and !w.param) self.case_param_ref = true;
         if (!w.case) return;
         self.case_ref = true;
         if (w.list_above) self.case_inner = true;
@@ -8774,7 +8800,7 @@ const ReturnAcc = struct {
 /// it does not mark (`Func.scope.inner`, `Func.scope.inner_deep`). A part of the value whose way to the `scope`
 /// parameter `param` is not followed here (a local, a branch expression) is judged by the type of the parameter.
 pub fn noteScopeReturn(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, expr: *ir.Expr) !void {
-    if (func.scope.inner_deep and func.scope.elem and func.scope.case_inner) return;
+    if (func.scope.inner_deep and func.scope.elem and func.scope.case_inner and func.scope.case_param_ref) return;
     // A builtin (`span()`, `first()`) returns a part of its argument itself, which the argument at the call shows. An
     // instance of a builtin template is checked in the chunk that made it.
     if (func.decl) |decl| {
@@ -8789,6 +8815,8 @@ pub fn noteScopeReturn(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, expr: 
         if (typeCaseBorrow(c, c.varStack.items[param].decl_t, 0)) {
             acc.case_ref = true;
             acc.case_inner = true;
+            acc.case_param = true;
+            acc.case_param_ref = true;
         }
     }
     if (acc.inner) func.scope.inner = true;
@@ -8797,6 +8825,7 @@ pub fn noteScopeReturn(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, expr: 
     if (acc.case_ref) func.scope.case_ref = true;
     if (acc.case_inner) func.scope.case_inner = true;
     if (acc.case_param) func.scope.case_param = true;
+    if (acc.case_param_ref) func.scope.case_param_ref = true;
 }
 
 /// What `caseBorrowPath` found on the way from a place to its root.
@@ -8807,6 +8836,8 @@ const CaseWalk = struct {
     list_above: bool = false,
     /// It goes into a list behind a borrow in the payload of the parameter itself (`p.?.b.its[0]`).
     param: bool = false,
+    /// It reads a borrow out of the payload of the parameter itself (`p.?`, `p.?.b`).
+    param_payload: bool = false,
 };
 
 /// Whether the place `place` is read through a borrow in an option or a case payload, which a call does not follow
@@ -8829,7 +8860,10 @@ fn caseBorrowPath(c: *cy.Chunk, param: sema.LocalId, place: *ir.Expr) CaseWalk {
                     if (!isParamRead(c, param, next)) {
                         res.case = true;
                         if (list_seen) res.list_above = true;
-                    } else if (list_seen) res.param = true;
+                    } else {
+                        res.param_payload = true;
+                        if (list_seen) res.param = true;
+                    }
                 }
                 cur = next;
             },
@@ -8840,7 +8874,10 @@ fn caseBorrowPath(c: *cy.Chunk, param: sema.LocalId, place: *ir.Expr) CaseWalk {
                         if (!isParamRead(c, param, next)) {
                             res.case = true;
                             if (list_seen) res.list_above = true;
-                        } else if (list_seen) res.param = true;
+                        } else {
+                            res.param_payload = true;
+                            if (list_seen) res.param = true;
+                        }
                     }
                 }
                 cur = next;
@@ -8874,7 +8911,7 @@ fn isParamRead(c: *cy.Chunk, param: sema.LocalId, expr: *ir.Expr) bool {
 /// Whether a payload of type `t` is a borrow, or holds borrows without owning memory, which `collectHeldSlices` does
 /// not follow.
 fn unfollowedPayload(t: *cy.Type) bool {
-    return !t.isManaged() and (isBorrowType(t) or t.info.borrow_only);
+    return isBorrowType(t) or t.info.borrow_only;
 }
 
 /// Whether an option or a case payload of type `t` is such a borrow that can lead to a list (`?&Q` with
@@ -8932,7 +8969,7 @@ pub fn noteScopeParamWrite(c: *cy.Chunk, id: sema.LocalId) void {
     // `self` of a default method views the receiver (`Proc.default_self`).
     if (param != id and id != c.proc().default_self) return;
     const func = c.proc().func.?;
-    if (func.scope.inner_deep and func.scope.elem and func.scope.case_inner) return;
+    if (func.scope.inner_deep and func.scope.elem and func.scope.case_inner and func.scope.case_param_ref) return;
     if (func.decl) |decl| {
         if (c.compiler.chunks.items[decl.src()].is_builtin) return;
     }
@@ -8946,6 +8983,8 @@ pub fn noteScopeParamWrite(c: *cy.Chunk, id: sema.LocalId) void {
     if (typeCaseBorrow(c, c.varStack.items[param].decl_t, 0)) {
         func.scope.case_ref = true;
         func.scope.case_inner = true;
+        func.scope.case_param = true;
+        func.scope.case_param_ref = true;
     }
 }
 
@@ -8999,11 +9038,17 @@ fn returnInner(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, expr_: *ir.Exp
             if (tempCallUnder(c, expr)) |call| return callInner(c, func, param, call, false, .none, acc, depth);
             // A borrow read out of an option or a case payload (`self.q.?`), or such an option itself (`return h.od`).
             acc.caseWalk(caseBorrowPath(c, param, expr));
-            if (unfollowedCaseType(c, expr.type) and !isParamRead(c, param, expr)) acc.case_ref = true;
+            if (unfollowedCaseType(c, expr.type)) {
+                if (isParamRead(c, param, expr)) acc.case_param_ref = true else acc.case_ref = true;
+            }
             placeRootInner(c, param, expr, acc);
         },
         .local => {
-            if (isLocalRead(c, expr, param)) return;
+            if (isLocalRead(c, expr, param)) {
+                // The option parameter itself (`return o`): the caller follows its payload only for a literal.
+                if (unfollowedCaseType(c, expr.type)) acc.case_param_ref = true;
+                return;
+            }
             if (tempSrc(c, expr)) |src| return returnInner(c, func, param, src, acc, depth + 1);
             acc.unknown = true;
         },
@@ -9061,11 +9106,15 @@ fn callInner(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, call: *ir.Expr, 
             const av = copiedFrom(c, a);
             const place = if (av.code == .address_of) av.cast(.address_of).expr else av;
             const place_t = if (av.code != .address_of and isBorrowType(place.type)) place.type.getRefLikeChild() orelse place.type else place.type;
+            const w = caseBorrowPath(c, param, place);
+            const lit = literalPayload(c, place) != null or place.code == .init;
             if (isParamRead(c, param, place) and unfollowedCaseType(c, place_t)) {
                 edge.arg_param = true;
                 c.compiler.scope_chain.items[chain[0]].case_place_arg = false;
-            } else if (caseBorrowPath(c, param, place).case or unfollowedCaseType(c, place_t)) {
+            } else if (w.case or (!lit and unfollowedCaseType(c, place_t))) {
                 edge.arg_case = true;
+            } else if (w.param_payload) {
+                edge.arg_param_payload = true;
             }
         }
         try c.compiler.scope_edges.append(c.alloc, edge);

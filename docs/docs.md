@@ -2145,7 +2145,9 @@ would be any bytes. So a local cannot keep a borrow into a list behind such a bo
 returns `&self.q.?.rows[0][1]`): it is the error '`dd(hodd(&h))` can borrow into a list behind a borrow that an option
 or a case holds in what it is lent, which the call does not mark, ...'. A function that borrows through the payload of
 its own option parameter (`fn d3(scope p ?P2) -> scope &It: return &p.?.b.its[0]`) takes an option literal made in the
-call (`d3(?P2(P2{a: &c, b: &c}))`), not one in a field or a local (`d3(h.op)`). Take the borrow out into a local first
+call (`d3(?P2(P2{a: &c, b: &c}))`), not one in a field or a local (`d3(h.op)`), and so does one that returns such a
+payload (`fn unw(scope o ?&D) -> scope &D: return o.?`, then `&dd(unw(h.od)).ns[0]`). A payload that owns memory too
+counts when it holds a borrow (`h.o.?.d` of `o ?HB` for `HB{d &D, xs []int}`). Take the borrow out into a local first
 (`d := h.od.?`, then `v := &dd(d).ns[0]`). In a branch, a `scope` call that can return such a borrow
 (`hod(&h) ?else &e` of `return h.od`) is the error '`hod(&h)` in a branch of `hod(&h) ?else &e` can return a borrow
 that its argument holds in an option or a case, ...'.

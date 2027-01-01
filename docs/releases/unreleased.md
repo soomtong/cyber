@@ -419,7 +419,10 @@
   이제 '`dd(hodd(&h))` can borrow into a list behind a borrow that an option or a case holds in what it is lent, which
   the call does not mark, ...' 컴파일 오류다. 옵션 매개변수 자신의 payload 안으로 빌리는 함수(`fn d3(scope p ?P2)`의
   `&p.?.b.its[0]`)는 그 자리에서 만든 리터럴(`d3(?P2(P2{..}))`)만 받고, 필드나 지역의 옵션(`d3(h.op)`, `d3(op)`)은
-  같은 오류다. 그 빌림을 먼저 지역에 꺼낸다(`d := h.od.?`, 그다음 `&dd(d).ns[0]`).
+  같은 오류다. 그 빌림을 먼저 지역에 꺼낸다(`d := h.od.?`, 그다음 `&dd(d).ns[0]`). 자기 옵션 매개변수의 payload를
+  돌려주는 함수(`fn unw(scope o ?&D) -> scope &D: return o.?`)에 필드 · 지역의 옵션을 넘긴 꼴(`&dd(unw(h.od)).ns[0]`,
+  가지 안 `unw(h.od)`)과, 메모리를 가진 payload 안의 빌림(`o ?HB`, `HB{d &D, xs []int}`의 `h.o.?.d`)도 같다. 가지
+  값인 리터럴의 필드 읽기(`(if (j == 0) P2{..} else P2{..}).b`)는 가지들이 담은 것을 표시한다.
 - 함수가 `scope` 인자 안의 빌림을 다른 빌림 인자 뒤에 저장하면(`fn sts(dst &&Bp, scope xs &[]It)`의 `dst.p =
   &xs[0].ns[0]`) 호출자가 `xs`로 넘긴 리스트를 표시하지 않아, 사본으로 원소를 바꾸면 `dst`가 해제된 메모리를 읽던
   구멍을 막았다. `dst` 뒤 지역이 쓰이는 동안 리스트를 표시한다. `dst`가 원소 안을 가리킬 수 없는 빌림만 담으면

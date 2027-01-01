@@ -1311,7 +1311,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_branch_literal_later_str_error.cy");
     run.case("memory/borrow_branch_literal_decl_order_error.cy");
     run.case("memory/borrow_branch_literal_later_code_error.cy");
-    run.case("memory/borrow_branch_scope_call_local_option_panic.cy");
+    run.case("memory/borrow_branch_scope_call_local_option_error.cy");
     run.case("memory/borrow_branch_scope_call_no_case_panic.cy");
     run.case("memory/borrow_branch_literal_nested_list_panic.cy");
     run.case("memory/borrow_branch_literal_nested_branch_panic.cy");
@@ -1320,6 +1320,12 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_scope_case_param_place_error.cy");
     run.case("memory/borrow_scope_case_inner_error.cy");
     run.case("memory/borrow_scope_case_ref_chain_error.cy");
+    run.case("memory/borrow_scope_case_literal_wrap_panic.cy");
+    run.case("memory/borrow_branch_literal_part_read_panic.cy");
+    run.case("memory/borrow_scope_case_param_payload_forward_error.cy");
+    run.case("memory/borrow_scope_case_param_ref_chain_error.cy");
+    run.case("memory/borrow_branch_scope_case_managed_payload_error.cy");
+    run.case("memory/borrow_branch_scope_case_param_ref_error.cy");
     run.case("memory/borrow_scope_case_param_forward_error.cy");
     run.case("memory/borrow_scope_case_param_forward_panic.cy");
     run.case("memory/borrow_scope_case_param_return_place_error.cy");

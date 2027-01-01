@@ -1,5 +1,5 @@
--- A `scope` call in a branch that unwraps the option parameter it is lent (`unw(oc)` of `oc := ?&D(&c)`) marks what
--- the local lends (N-365).
+-- A `scope` call in a branch that unwraps the option parameter it is lent (`unw(oc)` of `oc := ?&D(&c)`) is an error: a
+-- call does not follow the payload of an option in a local, which can hold a copy of one in a field (N-365 review).
 type It:
     ns []int
 fn mk(n int) -> It:
@@ -124,11 +124,10 @@ fn main():
     junk := []int{7777, 7777, 7777, 7777, 7777, 7777, 7777, 7777}
     print(v.*)
 
---cytest: panic
---panic: Cannot change `t[0]` while a local borrows `c`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
+--cytest: error
+--CompileError: `unw(oc)` in a branch of `if (k == 0) unw(oc) else &e` can return a borrow that its argument holds in an option or a case, which the checks cannot follow, so what the call returns from it cannot be checked. Keep the value of the branch expression in a local first.
 --
---[trace]
---@MainPath():123:5 main:
---    t[0] = mk(100)
---    ^
---@MainPath(): main
+--@MainPath():122:14:
+--    v := &dd(if (k == 0) unw(oc) else &e).ns[0]
+--             ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+--

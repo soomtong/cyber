@@ -99,6 +99,14 @@ span 값을 그대로 잡은 지역 변수는, 뒤 문장에서 그것을 거쳐
   넘기면(`return d3(p)`, `ScopeEdge.arg_param`) `case_param`을 전한다.
 - 가지 안 `scope` 호출(`hod(&h) ?else &e`)은 `ScopeKeep.branch_call`로 기록해 `case_ref`면 오류다. 전에는 인자 타입에
   옵션 빌림이 있으면 막았는데(af28345a), 함수가 그것을 돌려주지 않는 꼴(`getd(&h)`)까지 막아 요약으로 바꿨다.
+- `case_param_ref`(리뷰 반영): 자기 옵션 매개변수의 payload에서 읽은 빌림이나 그 옵션 자체를 돌려준다
+  (`return o.?`, `return o`). 사슬의 호출이 필드 · 지역의 옵션을 받으면 그 단계가 `case_ref`다. 간선은 자기
+  payload에서 꺼내 넘기면(`return d2(p.?)`, `ScopeEdge.arg_param_payload`) `case_param_ref`, 그 안으로 빌리면
+  `case_param`을 전한다. 인자가 그 자리 리터럴이면(`d3(?P2(p))`) 따라가므로 세지 않는다.
+- 관리 payload도 빌림을 담으면(`?HB`, `HB{d &D, xs []int}`) 그 빌림은 따라가지 않는 것으로 본다
+  (`unfollowedPayload`).
+- 지역의 옵션은 선언 뒤 필드의 사본을 담을 수 있어 리터럴로 초기화했어도 자리로 본다(`unw3(oc)`는 오류, 닫힌 쪽
+  과잉 거부). trait 메서드는 모든 구현의 표지를 합친다.
 - 남은 것: 맵 값 안 리스트(N-240). 가지 없이 지역에 잡는 것은 요약으로 막지만, 갈래를 확인하며 따라가는 표시(옵션이
   some일 때만 payload 너머를 표시)가 있으면 오류 대신 표시할 수 있다.
 

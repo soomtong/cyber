@@ -265,7 +265,7 @@
 
 - [x] 3.1 `.env`(2027-01-01, `project_dotenv.md`. 자동 읽기는 하지 않음)
 - [x] 3.2 `os.which`(2027-01-01, `project_os_cmd.md` 끝 절. `os.cmd`도 현재 `PATH`로 찾게 고침. Windows PC 확인 남음)
-- [ ] 3.3 `json` 줄 단위 · 주석
+- [x] 3.3 `json` 줄 단위 · 주석(2027-01-01, `project_std_json_toon.md` 끝 절. 반복자 대신 `io.Scanner` + `parse`)
 - [ ] 3.4 `semver`
 - [ ] 3.5 `term` 확장
 - [ ] 3.6 `time.every`

@@ -80,6 +80,12 @@ type ParseOptions:
     --| Refuses an object with a key that it has twice, as `{"a": 1, "a": 2}`, with `error.Syntax`. Without it the last
     --| value wins, and two programs that read the text may not agree on it.
     unique_keys bool = false
+    --| Skips `// ...` and `/* ... */` comments where white space may be, as JSONC (the settings of VS Code,
+    --| `tsconfig.json`) and Bun's `JSONC` allow. A `//` comment ends at `\n`. A `/*` without its `*/` is
+    --| `error.Syntax`.
+    comments bool = false
+    --| Allows a `,` after the last element of an array or the last member of an object, as JSONC does.
+    trailing_commas bool = false
 
 --| How `decode` and `to` convert. The default is lenient, for reading JSON that others wrote; `strict` is for the
 --| input of an API, where a value of the wrong kind is the client's mistake.
@@ -90,9 +96,15 @@ type DecodeOptions:
     strict         bool = false
     --| Ignores a member that is not a field of the struct. Off, such a member is `error.UnknownField`.
     ignore_unknown bool = true
+    --| `decode` and `decode_lines`: skips comments, as `ParseOptions.comments` does, for a settings file.
+    comments       bool = false
+    --| `decode` and `decode_lines`: allows a `,` after the last element or member, as `ParseOptions.trailing_commas`
+    --| does.
+    trailing_commas bool = false
 
 --| Where and why parsing or a conversion failed. `line` and `col` start at 1, and `col` counts bytes.
---| Both are 0 for `error.Unicode`, and when a value did not convert.
+--| Both are 0 for `error.Unicode`, and when a value did not convert; `decode_lines` then sets `line` to the line of
+--| the record.
 --| `to` and `decode` set `path` to the place of the value that did not convert, such as `$.users[1].id`.
 type Diag:
     msg  str = ''
@@ -369,16 +381,90 @@ fn parse(src str, opts ParseOptions, diag &&Diag) -> ParseError!Value:
     if !str.is_utf8(src.span()):
         diag.msg = 'The input is not valid UTF-8.'
         return error.Unicode
-    p := Parser{src: src, n: src.len(), exact: opts.exact, unique_keys: opts.unique_keys}
-    p.skip_ws()
-    res := p.value() !else |err|:
+    p := Parser{src: src, n: src.len(), exact: opts.exact, unique_keys: opts.unique_keys, comments: opts.comments,
+        trailing_commas: opts.trailing_commas}
+    -- A UTF-8 byte order mark, which Windows editors write, is not part of the text.
+    if src.starts_with('\xef\xbb\xbf'):
+        p.pos = 3
+    res := p.whole() !else |err|:
         p.report(diag)
         return err
-    p.skip_ws()
-    if p.pos < src.len():
-        p.msg = 'Expected the end of input after the value, found %{describe(src[p.pos])}.'
-        p.report(diag)
-        return error.Syntax
+    return res
+
+--| Parses JSON Lines (`.jsonl`, NDJSON): a JSON value on each line, as log files and data exports write them, like
+--| Bun's `JSONL.parse`. Lines end with `\n` or `\r\n`. A blank line is skipped, and neither a value nor a `/* */`
+--| comment can span lines. A UTF-8 byte order mark at the start is skipped, as `parse` does.
+--| On failure `diag.line` is the line in `src`. For a file too large to hold, read it a line at a time with
+--| `io.Scanner` and `parse` each line.
+fn parse_lines(src str) -> ParseError![]Value:
+    var diag Diag = {}
+    return parse_lines(src, ParseOptions{}, &&diag)
+
+--| Parses JSON Lines. On failure, `diag` tells where and why.
+fn parse_lines(src str, diag &&Diag) -> ParseError![]Value:
+    return parse_lines(src, ParseOptions{}, diag)
+
+--| Parses JSON Lines with the options of `parse`, which apply to each line.
+fn parse_lines(src str, opts ParseOptions) -> ParseError![]Value:
+    var diag Diag = {}
+    return parse_lines(src, opts, &&diag)
+
+fn parse_lines(src str, opts ParseOptions, diag &&Diag) -> ParseError![]Value:
+    var lines []int = {}
+    return parse_lines_at(src, opts, diag, &&lines)
+
+--| Parses JSON Lines and converts each value to `T`, as `decode` does: `decode_lines(Event, text)` for a log of
+--| events. On failure `diag.line` is the line in `src`, also when a value did not convert.
+fn decode_lines(%T type, src str) -> Error![]T:
+    var diag Diag = {}
+    return decode_lines(T, src, {}, &&diag)
+
+--| Parses JSON Lines and converts each value to `T`. On failure, `diag` tells where and why.
+fn decode_lines(%T type, src str, diag &&Diag) -> Error![]T:
+    return decode_lines(T, src, {}, diag)
+
+--| Parses JSON Lines and converts each value to `T` with `opts`.
+fn decode_lines(%T type, src str, opts DecodeOptions) -> Error![]T:
+    var diag Diag = {}
+    return decode_lines(T, src, opts, &&diag)
+
+fn decode_lines(%T type, src str, opts DecodeOptions, diag &&Diag) -> Error![]T:
+    var lines []int = {}
+    popts := ParseOptions{unique_keys: opts.strict, comments: opts.comments, trailing_commas: opts.trailing_commas}
+    values := parse_lines_at(src, popts, diag, &&lines)!
+    var res []T = {}
+    res.ensure_cap(values.len())
+    for values |i, v|:
+        res += to(T, v, opts, diag) !else |err|:
+            diag.line = lines[i]
+            return err
+    return res
+
+-- Parses JSON Lines and adds the line of each value to `lines`.
+-fn parse_lines_at(src str, opts ParseOptions, diag &&Diag, lines &&[]int) -> ParseError![]Value:
+    diag.* = {}
+    if !str.is_utf8(src.span()):
+        diag.msg = 'The input is not valid UTF-8.'
+        return error.Unicode
+    var res []Value = {}
+    n := src.len()
+    start := if (src.starts_with('\xef\xbb\xbf')) 3 else 0
+    line := 1
+    while start < n:
+        end := start + (src[start..].index(byte('\n')) ?else n - start)
+        p := Parser{src: src[start..end], n: end - start, exact: opts.exact, unique_keys: opts.unique_keys,
+            comments: opts.comments, trailing_commas: opts.trailing_commas, one_line: true}
+        p.skip_ws()
+        if p.pos < p.n or p.comment_msg.len() > 0:
+            v := p.whole() !else |err|:
+                p.report(diag)
+                diag.line = line
+                diag.pos += start
+                return err
+            res += v
+            lines.* += line
+        start = end + 1
+        line += 1
     return res
 
 --| Returns compact JSON text. NaN and infinite floats become `null`.
@@ -493,7 +579,8 @@ fn decode(%T type, src str, opts DecodeOptions) -> Error!T:
 
 --| `decode` with options. On failure, `diag` tells where and why.
 fn decode(%T type, src str, opts DecodeOptions, diag &&Diag) -> Error!T:
-    v := parse(src, ParseOptions{unique_keys: opts.strict}, diag)!
+    v := parse(src, ParseOptions{unique_keys: opts.strict, comments: opts.comments, trailing_commas: opts.trailing_commas},
+        diag)!
     return to(T, v, opts, diag)
 
 --| Converts a `Value` to `T`, the reverse of `from`. `T` can be one of these types:
@@ -1103,6 +1190,12 @@ fn (&&Writer) value(v &Value, depth int):
     n     int
     exact bool = false
     unique_keys bool = false
+    comments bool = false
+    trailing_commas bool = false
+    -- The error of a comment that `skip_ws` stopped at. See `comment`.
+    comment_msg str = ''
+    -- `src` is a line of `parse_lines`.
+    one_line bool = false
     pos   int = 0
     depth int = 0
     msg   str = ''
@@ -1120,8 +1213,17 @@ fn (&&Parser) report(diag &&Diag):
     diag.col = self.pos - line_start + 1
 
 fn (&&Parser) fail(msg str) -> ParseError:
-    self.msg = msg
+    self.msg = if (self.comment_msg.len() > 0) self.comment_msg else msg
     return error.Syntax
+
+-- The value that is all of the text, with white space (and comments) around it.
+fn (&&Parser) whole() -> ParseError!Value:
+    self.skip_ws()
+    res := self.value()!
+    self.skip_ws()
+    if self.pos < self.n:
+        return self.fail('Expected %{self.end_name()} after the value, found %{describe(self.src[self.pos])}.')
+    return res
 
 fn (&Parser) peek() -> byte:
     if self.pos < self.n:
@@ -1131,15 +1233,40 @@ fn (&Parser) peek() -> byte:
 fn (&Parser) found() -> str:
     if self.pos < self.src.len():
         return describe(self.src[self.pos])
-    return 'the end of input'
+    return self.end_name()
 
-fn (&Parser) skip_ws():
+-- The end of the text: the end of a line for `parse_lines`.
+fn (&Parser) end_name() -> str:
+    return if (self.one_line) 'the end of the line' else 'the end of input'
+
+fn (&&Parser) skip_ws():
     while self.pos < self.n:
         c := self.src.ptr[self.pos]
         if c == ' ' or c == '\n' or c == '\r' or c == '\t':
             self.pos += 1
+        else c == '/' and self.comments:
+            if !self.comment():
+                return
         else:
             return
+
+-- Skips the comment at `pos`, a `//` to the end of the line or a `/* ... */`. A `/` that does not start one, or a
+-- `/*` without its end, stays at `pos` with the message in `comment_msg`: the caller fails on the `/`, and `fail`
+-- takes that message.
+fn (&&Parser) comment() -> bool:
+    next := if (self.pos + 1 < self.n) self.src.ptr[self.pos + 1] else byte(0)
+    if next == '/':
+        -- Only `\n` ends it, as only `\n` counts as a line for `Diag.line` and `parse_lines`.
+        self.pos += self.src[self.pos..].index(byte('\n')) ?else self.n - self.pos
+        return true
+    if next == '*':
+        end := self.src[self.pos + 2..].index('*/') ?else:
+            self.comment_msg = if (self.one_line) 'The comment `/*` does not end with `*/` on its line.' else 'The comment `/*` does not end with `*/`.'
+            return false
+        self.pos += end + 4
+        return true
+    self.comment_msg = 'Found a `/` that does not start a comment (`//` or `/*`).'
+    return false
 
 fn (&&Parser) value() -> ParseError!Value:
     switch self.peek():
@@ -1162,6 +1289,8 @@ fn (&&Parser) value() -> ParseError!Value:
             c := self.peek()
             if c == '-' or (c >= '0' and c <= '9'):
                 return self.number()
+            if c == '/' and !self.comments:
+                return self.fail('Expected a value, found `/`. JSON has no comments; `ParseOptions{comments: true}` skips them.')
             return self.fail('Expected a value, found %{self.found()}.')
 
 fn (&&Parser) word(w str) -> ParseError!void:
@@ -1186,6 +1315,12 @@ fn (&&Parser) array() -> ParseError!Value:
         return Value.array(arr)
     while:
         self.skip_ws()
+        if self.peek() == ']' and arr.len() > 0:
+            if !self.trailing_commas:
+                return self.fail('Expected a value after `,`, found `]`. `ParseOptions{trailing_commas: true}` allows a `,` at the end.')
+            self.pos += 1
+            self.depth -= 1
+            return Value.array(arr)
         arr.append(self.value()!)
         self.skip_ws()
         c := self.peek()
@@ -1211,6 +1346,12 @@ fn (&&Parser) object() -> ParseError!Value:
         return Value.object(obj)
     while:
         self.skip_ws()
+        if self.peek() == '}' and obj.entries.len() > 0:
+            if !self.trailing_commas:
+                return self.fail('Expected a string key after `,`, found `}`. `ParseOptions{trailing_commas: true}` allows a `,` at the end.')
+            self.pos += 1
+            self.depth -= 1
+            return Value.object(obj)
         if self.peek() != '"':
             return self.fail('Expected a string key in an object, found %{self.found()}.')
         key := self.string()!
@@ -1330,9 +1471,11 @@ fn (&&Parser) string() -> ParseError!str:
                 buf.append(str.init_rune(cp).span())
                 continue
             else:
+                if self.pos >= self.n:
+                    return self.fail('Expected `"` to end the string, found %{self.end_name()}.')
                 return self.fail('Unknown escape `\\%{str.init_rune(int(self.peek()))}`.')
         self.pos += 1
-    return self.fail('Expected `"` to end the string, found the end of input.')
+    return self.fail('Expected `"` to end the string, found %{self.end_name()}.')
 
 -- Returns the index of the first byte at or after `from` that is `"`, `\\` or below 0x20, or `s.len()`.
 #[bind] -fn scan_plain(s &str, from int) -> int

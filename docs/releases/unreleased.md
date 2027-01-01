@@ -119,6 +119,10 @@
 
 ## 표준 모듈
 
+- `json`: `ParseOptions` · `DecodeOptions`의 `comments`(`//` · `/* */`)와 `trailing_commas`로 JSONC 설정 파일을 읽는다.
+  옵션 없이 만나면 메시지가 옵션 이름을 알려 준다. `json.parse_lines(src)` · `json.decode_lines(T, src)`는 JSON Lines
+  (NDJSON)를 읽고, `diag.line`이 파일의 줄이다. 줄 단위 메시지는 'the end of the line'이다. `parse`도 맨 앞 UTF-8 BOM을 건너뛴다(전에는
+  'found byte 0xef'). `\`로 끝나는 문자열의 메시지가 NUL 문자를 찍던 것을 고쳤다.
 - `random.uuid7()` · `random.uuid5(namespace, name)`와 이름공간 상수 `random.ns_dns` · `ns_url` · `ns_oid` · `ns_x500`
   (RFC 9562, Python `uuid`, Bun `randomUUIDv7` · `randomUUIDv5`). `uuid7`은 밀리초 타임스탬프 뒤에 42비트 카운터를 두어
   한 프로세스 안에서는 스레드가 달라도 늘 커진다(Python 3.14와 같은 꼴). `uuid5`는 namespace가 먼저이고(Bun과 반대),

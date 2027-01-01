@@ -208,3 +208,45 @@ ReleaseFast에서 1.5 MB JSON(객체 1만 개)의 파싱이 약 0.15초, 직렬�
   backtick이 있으면 메시지에 넣지 않는다(`diag.path`가 따옴표로 보여 줌). 다시 쓰는 `Diag`의 `path` · `line` · `col`을
   `parse` · `to`가 지운다. 모르는 멤버 검사가 필드 변환보다 먼저라 빠진 필드보다 이긴다(문서에 적음).
 - 확인: `src/test/modules/json_strict.cy`.
+
+## JSONC 옵션 · JSON Lines (2027-01-01)
+
+계획 `docs/specs/2026-12-31-std-node-bun-plan.md` 3.3.
+
+### 비교
+
+| | 주석 · 끝 쉼표 | JSON Lines |
+| --- | --- | --- |
+| Bun | `Bun.JSONC.parse`(주석 · 끝 쉼표) | `Bun.JSONL.parse`(배열), 조각 단위 파싱 |
+| Node | 없음 | 없음(줄 루프) |
+| Python | 없음(`commentjson` 등 패키지) | 없음(줄 루프 + `json.loads`) |
+| Rust | `serde_jsonc`, `json5` 크레이트 | `serde_json::Deserializer::into_iter`(공백으로 나뉜 값 흐름) |
+| Go | `tailscale/hujson`(표준화 뒤 파싱) | `json.Decoder`의 값 흐름 |
+| Zig · Nim | 없음 | 없음 |
+| VS Code `jsonc-parser` | `allowTrailingComma` 옵션, 주석은 늘 허용 | |
+
+### 정한 것
+
+1. `ParseOptions`와 `DecodeOptions`에 `comments` · `trailing_commas`를 따로 둔다. `json.parse_jsonc` 같은 함수를 따로 두지
+   않는다. 둘 다 기본은 끈다. 설정 파일은 `decode`로 읽으므로 `DecodeOptions`에도 둔다.
+2. 주석은 `//`(`\n`까지)와 `/* */`(중첩 없음)이다. `//`를 `\r` 단독에서도 끝내면(jsonc-parser) `Diag.line`과
+   `parse_lines`가 세는 줄과 어긋나서 `\n`만 본다. 줄 단위에서 `/*`는 그 줄 안에서 닫혀야 한다. 공백이 올 수 있는 곳에만 온다. `/*`가 닫히지 않으면
+   `error.Syntax`다. JSON5(따옴표 없는 키, 작은따옴표, `NaN`)는 하지 않는다.
+3. 끝 쉼표는 값이나 멤버가 하나 이상 있을 때만이다. `[,]` · `[1,,]` · `{,}`는 여전히 오류다.
+4. 옵션 없이 주석이나 끝 쉼표를 만나면 메시지가 그 옵션 이름을 알려 준다.
+5. 속도: `skip_ws`는 오류를 돌려주지 않게 두었다. 오류를 돌려주게 하면 `bench/json/roundtrip.cy`가 6.7% 느려졌다. 닫히지
+   않은 주석은 `pos`를 `/`에 두고 메시지를 `comment_msg`에 남긴다. 그 `/`에서 바로 실패하는 `fail`이 그 메시지를 쓴다.
+   바꾼 뒤 본문 시간은 같다.
+6. `parse_lines(src)` · `decode_lines(T, src)`: `\n`으로 나누고(`\r\n`의 `\r`은 공백), 빈 줄과 주석만 있는 줄은
+   건너뛴다. 값이 줄을 넘을 수 없다. `diag.line`은 파일의 줄이고, `decode_lines`는 변환 실패에도 그 레코드의 줄을 넣는다.
+   메시지는 'the end of input' 대신 'the end of the line'이라고 쓴다.
+7. 맨 앞 UTF-8 BOM은 `parse`와 `parse_lines`가 건너뛴다(Windows 편집기, `csv` · `.env`와 같다). 전에는 'found byte
+   0xef' 오류였다.
+8. 큰 파일용 반복자는 두지 않았다. `io.Scanner(&file).next_line(limit)` 뒤에 줄마다 `json.parse`를 부르면 되고, 줄 길이
+   상한도 `next_line`이 맡는다. 매뉴얼에 그 꼴을 적었다. 같은 일을 하는 타입을 하나 더 두지 않으려는 것이다.
+
+### 확인
+
+- behavior 테스트 `modules/json_lines.cy`: 주석 · 끝 쉼표의 허용과 메시지, 닫히지 않은 주석의 열, 빈 쉼표, `decode`의
+  두 옵션, `parse_lines`의 `\r\n` · 빈 줄 · 주석 줄, 줄 · 열 · `pos`, UTF-8 오류, `decode_lines`의 변환 실패 줄과 경로,
+  `ignore_unknown: false`.

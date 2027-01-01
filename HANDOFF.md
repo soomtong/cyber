@@ -214,7 +214,7 @@ Homebrew `soomtong/tap/cyber`). 기록은
   2027-01-01: 3.2 `os.which`를 마쳤다(`os.cmd`가 `os.set_env`로 바꾼 `PATH`를 못 보던 버그, Windows에서 현재 디렉터리를
   먼저 보던 동작도 고침). 3.1 `.env`(`os.load_env_file` · `os.parse_env`, `project_dotenv.md`)도 마쳤다. 남은 것:
   Windows PC 확인(`modules/os_cmd.cy`의 `run_windows()`, `modules/os_env.cy`), tars-agent 동기화(사무실 PC에 저장소
-  없음). 3.9 `random.uuid7` · `uuid5`도 마쳤다. 다음은 3.3 `json` 줄 단위 · 주석.
+  없음). 3.9 `random.uuid7` · `uuid5`도 마쳤다. 3.3 `json` JSONC 옵션 · `parse_lines` · `decode_lines`도 마쳤다. 다음은 3.4 `semver`.
   CI `Latest Build`: Windows 링크 실패(`lib_standalone_test`에 `crypt32` 빠짐)를 `0d899c99`에서 고쳤다. macOS에서
   `modules/postgres_tx.cy` 483행 `with_listener(many_server, fair)`가 `error.Exhausted`로 한 번 흔들렸다(부하 탓으로 보임, 재현 안 함).
   순서 · `.env` 자동 읽기 · `crypto` 모듈 · 테스트 러너 꼴 · std와 패키지 경계 등은 계획 7절의 사용자 결정을 기다린다.

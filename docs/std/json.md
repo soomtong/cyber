@@ -28,6 +28,8 @@ test.eq('b', v['tags'][1].as_str().?)
 | `parse(src)`, `parse(src, &&diag)` | Text to `Value`. `diag` gets the line, column and reason. |
 | `decode(T, src)`, `to(T, value)` | Text or `Value` to a Cyber type. `diag.path` tells which member failed. |
 | `decode(T, src, opts)`, `to(T, value, opts)` | With `DecodeOptions`: `strict` and `ignore_unknown: false` for the input of an API. |
+| `parse(src, {comments: true, trailing_commas: true})` | JSONC, as settings files write it. `DecodeOptions` has both too. |
+| `parse_lines(src)`, `decode_lines(T, src)` | JSON Lines (NDJSON): a value on each line; `diag.line` is the line. |
 | `stringify(value)`, `stringify(value, indent)` | `Value` to compact or indented text. |
 | `encode(x)`, `from(x)` | A Cyber value to text or to a `Value`. |
 | `v['key']`, `v[i]`, `v.get(key)`, `v.at(i)` | Members and elements, with `Value.null` or `none` when missing. |

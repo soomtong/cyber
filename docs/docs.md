@@ -10363,6 +10363,44 @@ On failure a `json.Diag` tells where through `path`, and `to` returns a name of 
 - `error.UnknownField`, with `ignore_unknown: false`.
 - `error.Overflow`: a number out of the type's range, such as `1e39` for `f32`. A number too small for `f32` becomes 0 instead.
 
+A settings file in JSONC, as VS Code and `tsconfig.json` write them, has comments and a `,` after the last element. `comments` and `trailing_commas` of `ParseOptions` and `DecodeOptions` allow them, each on its own:
+```cy
+type Settings:
+    name  str
+    ports []int
+text := '{\n  // the service\n  "name": "api",\n  "ports": [80, 443,], /* TLS */\n}'
+cfg := json.decode(Settings, text, {comments: true, trailing_commas: true})!
+```
+Without them a comment is 'Expected a value, found `/`. JSON has no comments; `ParseOptions{comments: true}` skips them.' and a `,` at the end names `trailing_commas`. A `/*` without its `*/` is `error.Syntax`.
+
+JSON Lines (`.jsonl`, NDJSON) has a value on each line, as logs and data exports write them. `json.parse_lines(text)` returns a `[]Value` and `json.decode_lines(T, text)` a `[]T`. Blank lines are skipped, and `diag.line` is the line in the text, also when a record does not convert:
+```cy
+type Event:
+    id   int
+    kind str
+events := json.decode_lines(Event, '{"id": 1, "kind": "start"}\n{"id": 2, "kind": "stop"}\n')!
+print(events.len())   --> 2
+```
+For a file too large to hold, read it a line at a time with `io.Scanner` and `json.parse` each line. `next_line(limit)` cuts a line that has no end:
+```cy
+type Event:
+    id   int
+    kind str
+
+file := os.open_file('events.jsonl', .read)!
+scanner := io.Scanner(&file)
+line_no := 0
+while scanner.next_line(1024 * 1024)! |line|:
+    line_no += 1
+    text := str(line)
+    if text.trim().len() == 0:
+        continue
+    var diag json.Diag = {}
+    ev := json.decode(Event, text, {}, &&diag) !else |err|:
+        panic('events.jsonl:%{line_no}: %{diag.msg}')
+    print(ev.kind)
+```
+
 `decode` returns `json.Error`, the names of both `json.ParseError` and `json.ConvertError`:
 ```cy
 type User:

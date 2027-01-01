@@ -271,9 +271,9 @@ globs#1	CompileError: Undeclared variable `lines`.
 math#2	CompileError: Undeclared variable `points`.
 math#3	CompileError: Undeclared variable `dlat`.
 dates-and-times#3	CompileError: Undeclared variable `work`.
-dates-and-times#12	CompileError: Undeclared variable `ny`.
 dates-and-times#13	CompileError: Undeclared variable `ny`.
-dates-and-times#16	CompileError: Undeclared variable `ny`.
+dates-and-times#14	CompileError: Undeclared variable `ny`.
+dates-and-times#17	CompileError: Undeclared variable `ny`.
 random-numbers#1	CompileError: A value of the type `int` is not used. Write `_ = random.int(1..=6)` to drop it.
 random-numbers#3	CompileError: A value of the type `[]byte` is not used. Write `_ = random.secure_bytes(32)` to drop it.
 retrying-and-repeating#1	CompileError: The symbol `url` cannot be used as a value at run time.

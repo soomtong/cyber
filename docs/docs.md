@@ -11835,6 +11835,15 @@ print(time.parse_duration('2.5s')!.millis())    --> 2500
 time.sleep(time.millis(200))
 ```
 
+`time.every(d)` is a generator that yields at once and then every `d`, like tokio's `interval`. Go's `time.Ticker` and Node's `setInterval` tick first after `d`. The value is the number of the tick on the schedule: 0, 1, 2 and so on. The ticks stay on the schedule from the start, so the time that the body takes does not push them later. A body that takes longer than `d` misses ticks: they are dropped, and the next tick comes at once with the number of the latest one that is due, so a jump in the numbers tells how many were missed. Stop with `break`, or take a number of ticks:
+```cy
+use time
+
+for time.every(time.millis(10)).take(3) |n|:
+    print('tick %{n}')   --> tick 0, tick 1, tick 2
+```
+Inside a fiber only the fiber waits, so each fiber of a `scope` can run its own ticker, and a ticker that is always late still gives the other fibers a turn. A `d` of 0 or less panics with 'Expected a duration over 0, found 0s.'.
+
 A `Time` has no calendar fields. `t.utc()` and `t.to_offset(minutes)` return a `DateTime`, which has `year()`, `month()` (1 to 12), `day()`, `hour()`, `minute()`, `second()`, `nanosecond()`, `offset()`, `weekday()`, `day_of_year()` and `date()`.
 
 These methods and functions convert a value:

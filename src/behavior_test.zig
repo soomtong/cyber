@@ -1668,6 +1668,8 @@ fn test_modules(run: *Runner) void {
     run.case("modules/time_error_set.cy");
     run.case("modules/time_error_set_typo_error.cy");
     run.case("modules/time.cy");
+    run.case("modules/time_every.cy");
+    run.case("modules/time_every_zero_panic.cy");
     run.case("modules/toon.cy");
     run.case("modules/coap.cy");
     run.case("modules/semver.cy");

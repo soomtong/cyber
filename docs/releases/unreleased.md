@@ -119,6 +119,8 @@
 
 ## 표준 모듈
 
+- `time.every(d)`: 곧바로, 그다음 `d`마다 틱을 내는 생성기다. 값은 시작부터 센 틱 번호이고, 본문이 늦어 놓친 틱은
+  버린다(Go `time.Ticker`와 같다). fiber 안에서는 그 fiber만 기다린다. `d`가 0 이하면 panic이다.
 - `term`: `wrap(s, width)` · `slice(s, start, end)` · `truncate(s, width)`가 표시 너비로 텍스트를 맞추고 스타일을
   유지한다(줄이 바뀌면 다시 연다). `table(rows, {align, header, border})`는 열을 맞춘 텍스트를 돌려준다.
   `progress(total, label)`는 stderr가 터미널일 때만 진행 표시줄을 그린다. 커서 · 지우기 escape(`clear_line`,

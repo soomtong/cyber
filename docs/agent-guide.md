@@ -265,7 +265,7 @@ Cyber does not have these: list comprehensions, the `lambda` keyword (a lambda i
 - `compress`: `compress.gzip(data) -> []byte`, `compress.gunzip(bytes)!`, `compress.unpack(bytes)!` (gzip, zlib, zstd or xz by the first bytes), `compress.pack(.zlib, bytes, 9)`. Text of the result: `str(bytes)`.
 - `regex`: a regular expression engine without backtracking (linear time).
 - `peg`: parsing expression grammars.
-- `time`: clocks, durations, dates and IANA time zones.
+- `time`: clocks, durations, dates and IANA time zones. `for time.every(time.minutes(1)) |n|:` runs a body every minute on a fixed schedule (missed ticks are dropped; `n` numbers the tick).
 - `random`: `random.int(1..=6)` (the range decides the bounds), `random.float()`, `random.choice(xs)` gives `?T`, `random.sample(xs, k)`, `random.weighted(weights)` gives an index, `random.shuffle(&&xs)`, `random.seed(42)` for a run that repeats. For secrets: `random.secure_int(r)`, `random.token_hex(16)`, `random.uuid4()`. `random.uuid7()` sorts by time (database keys), `random.uuid5(random.ns_dns, name)` is the same for the same name.
 - `semver`: `semver.satisfies(version_text, '>=18')!` checks a tool's version against an npm range (`^1.2`, `~1.2.3`, `1.x`, `>=1 <2`, `||`). `semver.parse(s)!` needs all three numbers; versions compare with `<` and `==` (build metadata ignored). `semver.max_satisfying(tags[..], '^1.2')!` picks a release.
 - `retry`: `retry.run(retry.exponential(time.millis(100)).times(5), |_| http.get(url))!` calls again after an error and waits as the policy says. When the policy gives up, the call returns the last error. Policies: `spaced`, `exponential`, `fixed`, with `times`, `up_to`, `cap`.

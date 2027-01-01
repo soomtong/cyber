@@ -26,6 +26,7 @@ test.eq(47, time.date(2027, 1, 1)! - dt.date())
 | `add_days`, `add_months`, `add_years`, `add(d)` | Moves a date or a time. |
 | `nanos(n)` to `days(n)`, `parse_duration(s)` | Makes a `Duration`; `d.secs()`, `d.millis()`, `d.round(m)` read it. |
 | `sleep(d)`, `after(d)`, `await_timeout(fut, d)` | Pauses, or waits for a future with a limit. |
+| `every(d)` | A generator that ticks at once and then every `d`; missed ticks are dropped. |
 | `zone(name)`, `local()`, `t.to_zone(z)`, `parse_zoned(s)` | IANA time zones. Offsets are minutes east of UTC. |
 
 `cyber doc --api time` prints every signature. The manual has the format specifiers and the zone rules:

@@ -268,7 +268,7 @@
 - [x] 3.3 `json` 줄 단위 · 주석(2027-01-01, `project_std_json_toon.md` 끝 절. 반복자 대신 `io.Scanner` + `parse`)
 - [x] 3.4 `semver`(2027-01-01, `project_std_semver.md`)
 - [x] 3.5 `term`(2027-01-01, `project_term_layout.md`) 확장
-- [ ] 3.6 `time.every`
+- [x] 3.6 `time.every`(2027-01-01, `project_time_every.md`)
 - [ ] 3.7 시스템 정보
 - [ ] 3.8 MIME · `escape_html`
 - [x] 3.9 `uuid5` · `uuid7`(2027-01-01, `project_std_random.md` 끝 절)

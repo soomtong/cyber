@@ -423,6 +423,53 @@ fn sleep(d Duration):
         else:
             sleep_ns_(left._nsec())
 
+--| Yields at once and then every `d`, measured by the monotonic clock from the first tick, like tokio's `interval`
+--| with `MissedTickBehavior::Skip` (Go's `time.Ticker` and Node's `setInterval` tick first after `d`). The value is
+--| the number of the tick on the schedule: 0 at the start, then 1 after `d`, 2 after `2 * d`. The ticks stay on that
+--| schedule, so the time that the loop body takes does not push them later. When the body takes longer than `d`, the
+--| ticks that it missed are dropped: the next one comes at once with the number of the latest due tick, so a jump in
+--| the numbers tells how many were missed. Inside a fiber only the fiber waits, as with `sleep`, and a late tick still
+--| gives the other fibers a turn. Outside a fiber a `d` shorter than the body never sleeps. A `d` of 0 or less panics.
+--| ```cy
+--| for time.every(time.minutes(1)) |n|:
+--|     check_sites()
+--|     if n == 59:
+--|         break
+--| for time.every(time.millis(100)).take(3):
+--|     print('tick')
+--| ```
+#[runs_script]
+fn every(d Duration) -> ^Generator[fn(Duration) -> int]:
+    if d._sec() < 0 or (d._sec() == 0 and d._nsec() == 0):
+        panic('Expected a duration over 0, found %{d}.')
+    return ticks(d)
+
+#[runs_script]
+-generator fn ticks(d Duration) -> int:
+    start := monotonic()
+    k := 0
+    while:
+        yield k
+        next := k + 1
+        elapsed := monotonic() - start
+        due := d * next
+        if elapsed >= due:
+            -- Late: tick at once, with the number of the latest tick that is due. A fiber still gives the others of
+            -- its thread a turn, and sees a cancel, as it does at each sleep.
+            if in_fiber_():
+                after(nanos(0)).await()
+            k = max(next, ticks_in(elapsed, d))
+        else:
+            sleep(due - elapsed)
+            k = next
+
+-- The number of whole `d` in `elapsed`, both over 0.
+-fn ticks_in(elapsed Duration, d Duration) -> int:
+    d_ns := sat_ns(d)
+    if d_ns <= 0:
+        return 0
+    return sat_ns(elapsed) / d_ns
+
 --| Returns a future that is completed after `d`, measured by the monotonic clock. A negative or zero `d` is due at
 --| once. Awaiting it in a fiber suspends only the fiber. Elsewhere the thread sleeps until then.
 --| The future does not need to be awaited: one that is dropped before its time is forgotten.

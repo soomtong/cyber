@@ -684,7 +684,7 @@ main.api table.index-table a:hover {
 <header class="topbar">
     <button id="menu-button" class="icon-button" type="button" aria-label="Contents">&#9776;</button>
     <a class="brand" href="index.html">Cyber</a>
-    <span class="version">v0.5.18-dev 1180-a977a46</span>
+    <span class="version">v0.5.18-dev 1182-b8f81fb</span>
     <nav aria-label="Site">
         <a href="docs.html" class="current">Manual</a>
         <a href="std/index.html">Modules</a>
@@ -8185,6 +8185,7 @@ fn (&amp;Box[]) dup() -&gt; T:
 <li><a href="#redis" title="">Redis.</a></li>
 <li><a href="#postgresql" title="">PostgreSQL.</a></li>
 <li><a href="#mysql" title="">MySQL.</a></li>
+<li><a href="#sqlite" title="">SQLite.</a></li>
 <li><a href="#tls-sessions" title="">TLS sessions.</a></li>
 <li><a href="#number-arrays" title="">Number arrays.</a></li>
 <li><a href="#compression" title="">Compression.</a></li>
@@ -9951,6 +9952,37 @@ n := db.query_one(int, 'SELECT COUNT(*) FROM users')!
 <p><code>mysql.pool(url, opts)</code> lends connections to the fibers of a thread, as <code>pg.pool</code> does: <code>p.get()</code> gives a <code>Conn</code> that goes back when it goes out of scope, waits up to <code>PoolOptions.wait</code> for one, then is <code>error.Exhausted</code>. A connection in a transaction, with autocommit other than at its login (<code>SET autocommit=0</code>), broken or left by a cancelled fiber goes back closed. <code>SET</code>, user variables, temporary tables, <code>LOCK TABLES</code> and <code>GET_LOCK</code> stay on a connection for the next fiber, so undo them before the <code>Conn</code> goes out of scope.</p>
 <p><code>db.cancel_key()</code> gives a value with which <code>mysql.cancel(key)</code> logs in again and sends <code>KILL QUERY</code> with the id of the connection. The statement then fails with 1317 (a <code>SLEEP</code> returns 1 instead), and the connection goes on. The key holds the login of the connection, the password too; it prints as <code>CancelKey(id)</code>, and a <code>Config</code> prints its password as <code>***</code>. <code>mysql.cancel(key)</code> waits at most 10 seconds and <code>mysql.cancel(key, timeout)</code> at most <code>timeout</code>, for the new connection, its login and the <code>KILL QUERY</code>. The new login counts against <code>max_connections</code>, and behind a proxy that spreads logins over several servers it may reach another one, where the id names another connection.</p>
 <p><code>LOAD DATA LOCAL INFILE</code> is refused: the client does not offer local files, and a server that asks for one anyway gets an empty file and answers with an error. A connection that broke (<code>error.Protocol</code> or an error of the socket) is <code>error.Closed</code> for every call after it. WebAssembly has no sockets: <code>connect</code> is <code>error.Unsupported</code>.</p>
+<h3 id="sqlite"><a class="anchor" href="#sqlite" aria-hidden="true" tabindex="-1">#</a>SQLite</h3>
+<p>The <code>sqlite</code> module is SQLite 3.55, built into Cyber from its amalgamation, so nothing is installed and every system has the same version (Python's <code>sqlite3</code>, Bun's <code>bun:sqlite</code>, Rust's <code>rusqlite</code> with <code>bundled</code>). Its API is that of <code>postgres</code> and <code>mysql</code>: <code>open</code> gives a <code>Conn</code>, <code>exec</code> runs a statement, and <code>query</code> reads rows into a struct, a single column type, a <code>sqlite.Value</code> or a <code>sqlite.Row</code>.</p>
+<pre><code class="language-cy">use sqlite
+
+db := sqlite.open(':memory:')!
+_ = db.exec('CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, age INTEGER)')!
+_ = db.exec('INSERT INTO users(name, age) VALUES (?, ?)', {.str('ann'), .int(31)})!
+_ = db.exec('INSERT INTO users(name, age) VALUES ($2, $1)', {.int(40), .str('bob')})!
+print(db.last_insert_id())                                      --&gt; 2
+
+type User:
+    id   int
+    name str
+    age  ?int
+
+for db.query(User, 'SELECT id, name, age FROM users ORDER BY id')! |u|:
+    print('%{u.id} %{u.name}')                                  --&gt; 1 ann
+                                                                --&gt; 2 bob
+print(db.query_one(int, 'SELECT count(*) FROM users')!)        --&gt; 2
+</code></pre>
+<ul>
+<li><code>sqlite.open(path)</code> opens a database file, or makes it. <code>':memory:'</code> is a database in memory that ends with the connection, and a <code>file:</code> URI takes SQLite's parameters (<code>file:app.db?mode=ro</code>). <code>sqlite.open(path, {readonly: true})</code>, <code>{create: false}</code> and <code>&amp;&amp;why</code> for the <code>ServerError</code> of a failure.</li>
+<li>The arguments are <code>sqlite.Param</code> values (<code>.null</code>, <code>.bool</code>, <code>.int</code>, <code>.float</code>, <code>.str</code>, <code>.bytes</code>). <code>?</code> takes the next one and <code>$1</code>, <code>$2</code>, ... one by its number, so SQL written for <code>postgres</code> runs as it is. A named placeholder (<code>:x</code>), a mix of <code>?</code> and numbered ones, and a number of arguments other than that of the placeholders are <code>error.Server</code>, before the statement runs. A statement with arguments, and every <code>query</code>, is one statement; <code>exec(sql)</code> without arguments runs each statement of a schema, and those before one that fails stay done. <code>exec</code> returns the rows that the statement changed, without those of triggers and cascades.</li>
+<li>SQLite keeps a type with each value, and a column converts only from its own: <code>int</code> from an integer, <code>float</code> from a number, <code>bool</code> from 0 or 1, <code>str</code> from text and <code>[]byte</code> from a blob. Anything else is <code>error.Type</code> with a message such as 'Column <code>name</code> is text, not a <code>int</code>.'. A <code>?T</code> field takes NULL as <code>none</code>. <code>sqlite.Value</code> and <code>Row</code> keep any value as it is.</li>
+<li>A refused statement is <code>error.Server</code>. <code>db.last_error()</code> gives a <code>sqlite.ServerError</code> with the extended <code>code</code> (2067 for a duplicate key, 787 for a foreign key, 1 for a syntax error; <code>code &amp;&amp; 0xff</code> is the primary code), the <code>message</code>, and the <code>offset</code> in the SQL of a syntax error. <code>text()</code> is 'UNIQUE constraint failed: users.name (2067)'.</li>
+<li><code>Options.foreign_keys</code> turns on the checks of <code>REFERENCES</code>, which SQLite leaves off by default. <code>Options.busy_timeout</code> (5 s) is how long a statement waits for a lock that another connection holds before it is <code>error.Busy</code> (code 5); <code>none</code> does not wait.</li>
+<li><code>db.transaction(f)</code> runs <code>f</code> between <code>BEGIN IMMEDIATE</code> and <code>COMMIT</code> and rolls back when <code>f</code> returns an error; inside, it is a savepoint. <code>IMMEDIATE</code> takes the write lock at the start, so that waiting for another writer follows <code>busy_timeout</code> (a read-only connection uses <code>BEGIN</code>). As in MySQL and unlike in PostgreSQL, a failed statement does not end the transaction, so <code>f</code> may handle it and go on. A transaction that SQLite rolled back by itself, or that <code>f</code> ended, is <code>error.Server</code>, and a <code>COMMIT</code> that fails, as for a deferred foreign key, is rolled back.</li>
+<li><code>sqlite.pool(path)</code> lends connections to the fibers of a thread, and a pool sent to another thread is a new one there, as with <code>postgres.pool</code>. It needs a file: <code>':memory:'</code> is <code>error.InvalidArgument</code>, since each connection would have its own database.</li>
+<li>A call runs to its end on the thread and does not let other fibers run while it waits for the disk or a lock. One process writes at a time: a server that writes from many handlers keeps its statements short and may use <code>PRAGMA journal_mode = WAL</code>, so that readers do not wait for the writer. A backend of many processes is better served by <code>postgres</code>.</li>
+<li>SQLite is built with <code>SQLITE_THREADSAFE=2</code> (a connection is used by one thread at a time), without loading extensions from files, without strings in double quotes as identifiers, and with FTS5, R*Tree and the math functions. It adds about 1.4 MB to the program. The wasm build has no SQLite: <code>open</code> is <code>error.Server</code>.</li>
+</ul>
 <h3 id="tls-sessions"><a class="anchor" href="#tls-sessions" aria-hidden="true" tabindex="-1">#</a>TLS sessions</h3>
 <p>The <code>tls</code> module is a TLS 1.3 and 1.2 client that works on bytes, with the TLS of Zig's standard library. It owns no socket: the program sends what the session gives and gives it what comes. So a fiber waits for its own socket as it does without TLS, and a protocol that starts in clear text can turn private midway, as PostgreSQL does after <code>SSLRequest</code>. <a href="#tls" title=""><code>postgres</code></a> uses it; <a href="#http-requests" title=""><code>http</code></a> has its own HTTPS.</p>
 <pre><code class="language-cy">use net

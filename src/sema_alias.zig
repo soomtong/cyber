@@ -6597,8 +6597,10 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
 /// once every body is checked.
 pub const ScopeCallee = union(enum) {
     func: *cy.Func,
-    trait: struct { trait: *cy.types.GenericTrait, idx: u32 },
+    trait: TraitMethod,
 };
+
+pub const TraitMethod = struct { trait: *cy.types.GenericTrait, idx: u32 };
 
 /// `from` returns what a call of `to` returns, or a borrow into its memory (`Func.scope_inner`).
 pub const ScopeEdge = struct {
@@ -6644,17 +6646,20 @@ fn noteScopeKeep(c: *cy.Chunk, call: *ir.Expr) !void {
 fn calleeInner(callee: ScopeCallee) bool {
     switch (callee) {
         .func => |f| return f.scope_inner,
-        .trait => |tr| {
-            const members = tr.trait.members();
-            if (tr.idx >= members.len) return false;
-            var it = tr.trait.zimpls().keyIterator();
-            while (it.next()) |t| {
-                const f = t.*.get_trait_method_impl(members[tr.idx]) orelse continue;
-                if (f.scope_inner) return true;
-            }
-            return false;
-        },
+        .trait => |tr| return innerImpl(tr) != null,
     }
+}
+
+/// An implementation of the trait method `tr` that has `Func.scope_inner`.
+fn innerImpl(tr: TraitMethod) ?*cy.Func {
+    const members = tr.trait.members();
+    if (tr.idx >= members.len) return null;
+    var it = tr.trait.zimpls().keyIterator();
+    while (it.next()) |t| {
+        const f = t.*.get_trait_method_impl(members[tr.idx]) orelse continue;
+        if (f.scope_inner) return f;
+    }
+    return null;
 }
 
 /// Rejects a local or a loop that keeps what a `scope` call returns when the function can return a borrow into a list
@@ -6708,6 +6713,22 @@ pub fn noteScopeReturn(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, expr: 
             if (typeInner(c, param_t, target_t, false, 0)) func.scope_inner = true;
         },
     }
+}
+
+/// An assignment to the local `id`. When it is the `scope` parameter, a read of it in a `return` is no longer the
+/// argument (`t = &t.kids[0]`), also for a `return` before the assignment in a loop. The function is then judged by the
+/// type of the parameter (`Func.scope_inner`).
+pub fn noteScopeParamWrite(c: *cy.Chunk, id: sema.LocalId) void {
+    const param = scopeParam(c) orelse return;
+    if (param != id) return;
+    const func = c.proc().func.?;
+    if (func.scope_inner) return;
+    if (func.decl) |decl| {
+        if (c.compiler.chunks.items[decl.src()].is_builtin) return;
+    }
+    const ret_t = func.sig.ret;
+    const target_t = ret_t.getRefLikeChild() orelse ret_t;
+    if (typeInner(c, c.varStack.items[param].decl_t, target_t, false, 0)) func.scope_inner = true;
 }
 
 fn isLocalRead(c: *cy.Chunk, expr: *ir.Expr, id: sema.LocalId) bool {
@@ -6822,7 +6843,7 @@ fn innerChain(c: *cy.Chunk, place: *ir.Expr, elems: bool) !bool {
 /// Whether a value of type `t` can hold, inside an element of a list, a list whose elements own memory and can hold a
 /// `target_t` (`[][]It`, `[]E` with `E{items []It}`, a recursive `Tree{kids []Tree}`).
 fn typeInner(c: *cy.Chunk, t: *cy.Type, target_t: *cy.Type, in_elem: bool, depth: usize) bool {
-    if (depth > 8) return in_elem;
+    if (depth > 8) return true;
     if (t.getRefLikeChild()) |child| {
         if (isBorrowType(t) or t.isRefPointer()) return typeInner(c, child, target_t, in_elem, depth + 1);
     }
@@ -6832,12 +6853,25 @@ fn typeInner(c: *cy.Chunk, t: *cy.Type, target_t: *cy.Type, in_elem: bool, depth
         return typeInner(c, elem_t, target_t, true, depth + 1);
     }
     switch (t.kind()) {
+        .int, .float, .raw, .enum_t, .void, .never, .func_ptr, .func, .func_sym, .pointer => return false,
         .option => return typeInner(c, t.cast(.option).child_t, target_t, in_elem, depth + 1),
+        // The elements are in the memory of the vector.
+        .vector => return typeInner(c, t.cast(.vector).elem_t, target_t, in_elem, depth + 1),
+        .partial_vector => return typeInner(c, t.cast(.partial_vector).elem_t, target_t, in_elem, depth + 1),
         .struct_t => {
-            const fields = t.fields() orelse return false;
-            for (fields) |f| {
-                if (!f.type.isManaged() and !f.type.info.borrow_only) continue;
-                if (typeInner(c, f.type, target_t, in_elem, depth + 1)) return true;
+            if (t.fields()) |fields| {
+                for (fields) |f| {
+                    if (!f.type.isManaged() and !f.type.info.borrow_only) continue;
+                    if (typeInner(c, f.type, target_t, in_elem, depth + 1)) return true;
+                }
+            } else if (t.isManaged()) return true;
+            // A container that keeps its elements behind a raw pointer (`Map[K, V]`, `Array[T]`): its type arguments
+            // are in its elements.
+            if (t.sym().instance) |inst| {
+                for (inst.params, inst.param_types) |param, kind_t| {
+                    if (kind_t.id() != bt.Type) continue;
+                    if (typeInner(c, param.asPtr(*cy.Type), target_t, true, depth + 1)) return true;
+                }
             }
             return false;
         },
@@ -6847,7 +6881,7 @@ fn typeInner(c: *cy.Chunk, t: *cy.Type, target_t: *cy.Type, in_elem: bool, depth
             }
             return false;
         },
-        else => return false,
+        else => return t.isManaged(),
     }
 }
 

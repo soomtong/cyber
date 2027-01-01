@@ -1222,6 +1222,7 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                 const svar = &c.varStack.items[id];
                 // A value assigned as a whole is no copy of an element (`checkElemCopyWrite`).
                 svar.elem_copy = false;
+                cy.sema_alias.noteScopeParamWrite(c, id);
                 if (svar.inner.local.isParam and svar.inner.local.lent) {
                     // `sema_local.lendParams` copies a param that the source replaces, so a lent one is not written.
                     return c.reportError("Internal error: a lent parameter is written.", node);

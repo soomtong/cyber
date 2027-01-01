@@ -59,6 +59,7 @@ pub const mod_bind_encoding = c.cl_mod_bind_encoding;
 pub const mod_bind_hash = c.cl_mod_bind_hash;
 pub const mod_bind_url = c.cl_mod_bind_url;
 pub const mod_bind_term = c.cl_mod_bind_term;
+pub const mod_bind_diff = c.cl_mod_bind_diff;
 pub const mod_bind_glob = c.cl_mod_bind_glob;
 pub const mod_bind_csv = c.cl_mod_bind_csv;
 pub const mod_bind_binary = c.cl_mod_bind_binary;

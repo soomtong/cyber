@@ -119,6 +119,7 @@
 
 ## 표준 모듈
 
+- 새 모듈 `diff`: Myers 최단 편집(`lines`, `items`), unified 패치 만들기 · 읽기 · 적용(`unified`, `parse`, `apply`).
 - `http_server`에 쿠키와 CSRF를 더했다: `req.cookie(name)` · `req.cookies()`, `Cookie`(`http_only`, `same_site: .lax`가
   기본) · `res.set_cookie(c)`(쿠키마다 `Set-Cookie` 한 줄), `csrf_token(secret, session)` · `csrf_verify`. 깨지는 변경:
   `headers`의 `Set-Cookie`는 이제 핸들러 오류(500)다. `cookies`를 쓴다.

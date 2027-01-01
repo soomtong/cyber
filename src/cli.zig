@@ -73,6 +73,7 @@ const named_std_mods = [_]StdEntry{
     .{ "hash", .{ .bind_fn = C.mod_bind_hash } },
     .{ "url", .{ .bind_fn = C.mod_bind_url } },
     .{ "term", .{ .bind_fn = C.mod_bind_term } },
+    .{ "diff", .{ .bind_fn = C.mod_bind_diff } },
     .{ "glob", .{ .bind_fn = C.mod_bind_glob } },
     .{ "csv", .{ .bind_fn = C.mod_bind_csv } },
     .{ "binary", .{ .bind_fn = C.mod_bind_binary } },

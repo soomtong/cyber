@@ -13,6 +13,7 @@ pub const pages = [_]Page{
     .{ .name = "coap", .text = @embedFile("coap.md") },
     .{ .name = "semver", .text = @embedFile("semver.md") },
     .{ .name = "mime", .text = @embedFile("mime.md") },
+    .{ .name = "diff", .text = @embedFile("diff.md") },
     .{ .name = "compress", .text = @embedFile("compress.md") },
     .{ .name = "csv", .text = @embedFile("csv.md") },
     .{ .name = "encoding", .text = @embedFile("encoding.md") },

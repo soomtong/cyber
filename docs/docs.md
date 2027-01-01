@@ -9445,6 +9445,38 @@ bar.finish()
 ```
 `term.clear_line()`, `term.cursor_up(n)`, `term.hide_cursor()` and the like return escape codes to print, for a display of your own. Print them only when `term.interactive(stream)` is true. Unlike `color_enabled`, it ignores `NO_COLOR`, which is about colors.
 
+### Differences.
+The `diff` module finds the lines that two texts do not share, with the shortest edit script as `git diff` finds it. `diff.unified(a, b)` writes it in the format of `diff -u`, and `diff.apply(text, patch)` applies such a patch, one that `diff`, `git diff` or `unified` wrote:
+```cy
+use diff
+use os
+
+old := os.read_file('config.toml')!
+new := old.replace('debug = true', 'debug = false')
+patch := diff.unified(old, new, {from: 'a/config.toml', to: 'b/config.toml'})
+if patch.len() == 0:
+    print('no change')
+else:
+    print(patch)                  -- what a dry run would change
+    os.write_file('config.toml', diff.apply(old, patch)!)!
+```
+`{context: 1}` gives fewer lines around each change. `diff.parse(patch)` reads a patch into a `Patch` for each file, with its hunks and lines, and `apply` takes one `Patch` too. A hunk must find its lines as they are, at its place or further on: a patch that no longer fits is `error.Mismatch`, and `&&diag` says which hunk.
+
+`diff.lines(a, b)` gives the edits themselves: runs of lines that are `equal`, that `delete` removes from `a` or that `insert` adds from `b`, as ranges of `diff.split_lines(a)` and `diff.split_lines(b)`. `diff.items(a, b)` does the same for two lists:
+```cy
+use diff
+
+old := []str{'alice', 'bob', 'carol'}
+new := []str{'alice', 'carol', 'dave'}
+for diff.items(old, new) |e|:
+    switch e.op:
+        case .delete: print('- %{old[e.a_start..e.a_end].join(', ')}')
+        case .insert: print('+ %{new[e.b_start..e.b_end].join(', ')}')
+        case .equal: pass
+--> - bob
+--> + dave
+```
+
 ### Signals.
 A Ctrl-C (SIGINT) or a `kill` (SIGTERM) ends a script at once. To finish the work first, for example to save state or remove a temporary file, catch the signals with `os.trap`. While the `Trap` lives, its signals do not end the process. `trap.try_wait()` returns the next signal that came, or `none`, without waiting, and `trap.wait()` waits for one. When the `Trap` goes away, the signals act as before it, even when a panic ends the eval or the spawned thread that made it.
 ```cy

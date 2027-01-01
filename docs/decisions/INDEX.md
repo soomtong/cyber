@@ -172,6 +172,7 @@
 - [std_peg](project_std_peg.md) — 표준 모듈 `peg`
 - [std_random](project_std_random.md) — 표준 모듈 `random` (0.5.1)
 - [std_semver](project_std_semver.md) — 표준 모듈 `semver`, npm 범위 문법
+- [std_diff](project_std_diff.md) — 새 모듈 `diff`: Myers 편집, unified 패치 만들기 · 읽기 · 적용
 - [http_cookie_csrf](project_http_cookie_csrf.md) — `http_server`의 쿠키(`Response.cookies`) · CSRF 토큰
 - [os_sysinfo](project_os_sysinfo.md) — `os.uptime` · `memory` · `process_memory` · `disk_usage` · `load_avg` · `user`
 - [mime_escape_html](project_mime_escape_html.md) — 새 모듈 `mime`(확장자 → 타입), `encoding.escape_html`

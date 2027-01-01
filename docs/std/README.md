@@ -49,6 +49,7 @@ prints every signature.
 | [mime](mime.md) | Media types of files by their extension. |
 | [hash](hash.md) | Digests, HMAC and checksums. |
 | [semver](semver.md) | Semantic versions and npm version ranges. |
+| [diff](diff.md) | Differences of texts and lists, unified patches. |
 
 ## Text
 

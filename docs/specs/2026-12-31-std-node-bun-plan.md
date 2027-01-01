@@ -273,7 +273,7 @@
 - [x] 3.8 MIME(2027-01-01, `project_mime_escape_html.md`) · `escape_html`
 - [x] 3.9 `uuid5` · `uuid7`(2027-01-01, `project_std_random.md` 끝 절)
 - [x] 3.10 쿠키 · CSRF(2027-01-01, `project_http_cookie_csrf.md`)
-- [ ] 4.1 테스트 러너 + `diff` + `bench`
+- [ ] 4.1 테스트 러너 + `diff` + `bench`(`diff` 모듈 2027-01-01, `project_std_diff.md`. 러너 · `bench`는 7절 4번 결정 대기)
 - [ ] 4.2 `archive`(결정 대기)
 - [ ] 4.3 `cron`
 - [ ] 4.4 `crypto` 확장

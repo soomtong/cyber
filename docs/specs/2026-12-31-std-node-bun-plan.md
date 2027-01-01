@@ -275,7 +275,7 @@
 - [x] 3.10 쿠키 · CSRF(2027-01-01, `project_http_cookie_csrf.md`)
 - [x] 4.1 테스트 러너 + `diff` + `bench`(2027-01-01, `project_std_diff.md` · `project_test_runner.md`)
 - [ ] 4.2 `archive`(결정 대기)
-- [ ] 4.3 `cron`
+- [x] 4.3 `cron`(2027-01-01, 파싱 · `next` · `wait`, `project_std_cron.md`. OS 등록은 셋째 단계로 남김)
 - [ ] 4.4 `crypto` 확장
 - [ ] 4.5 DNS 질의
 - [ ] 4.6 WebSocket 클라이언트

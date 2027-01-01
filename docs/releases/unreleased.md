@@ -119,6 +119,8 @@
 
 ## 표준 모듈
 
+- 새 모듈 `cron`: 5필드 cron 식과 별칭(`@daily` 등) 파싱, `Schedule.next(after)`(시간대의 DST는 Vixie cron 규칙),
+  `matches`, 프로세스 안 대기 `wait(zone)`.
 - 테스트 러너: `test.run({test.it('name', fn), ...})`가 케이스마다 스레드를 따로 써서 panic을 그 케이스에 가두고,
   실패한 줄과 센 수를 찍고, 실패가 있으면 끝에 panic한다. `skip`, `only`(쓰면 실행이 실패), `on_main`(global을 쓰는
   케이스), `bench`(`-bench`에서만, 중앙값)가 있다. 여러 줄이 되는 값(구조체, 리스트, 줄바꿈 있는 텍스트)의 `eq` 실패는

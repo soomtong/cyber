@@ -90,6 +90,7 @@ const named_std_mods = [_]StdEntry{
     .{ "coap", .{ .src = @embedFile("std/coap.cy") } },
     .{ "semver", .{ .src = @embedFile("std/semver.cy") } },
     .{ "mime", .{ .src = @embedFile("std/mime.cy") } },
+    .{ "cron", .{ .src = @embedFile("std/cron.cy") } },
     .{ "pool", .{ .src = pool_mod.Src, .bind_fn = &pool_mod.bind } },
     .{ "redis", .{ .src = @embedFile("std/redis.cy") } },
     .{ "postgres", .{ .src = pg_mod.Src, .bind_fn = &pg_mod.bind } },

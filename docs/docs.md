@@ -9047,6 +9047,7 @@ fn (&Box[]) dup() -> T:
   * [Globs.](#globs)
   * [Math.](#math)
   * [Dates and times.](#dates-and-times)
+  * [Cron schedules.](#cron-schedules)
   * [Random numbers.](#random-numbers)
   * [Retrying and repeating.](#retrying-and-repeating)
 * [Importing.](#importing)
@@ -12155,6 +12156,33 @@ else |err|:
             print('not a date')
         case .Range:
             print('out of range')                        --> out of range
+```
+
+### Cron schedules.
+The `cron` module reads the five fields of a crontab line and finds the next time that matches, in a time zone or at an offset:
+```cy
+use cron
+use time
+
+s := cron.parse('30 9 * * mon-fri')!
+kst := time.zone_from_posix('KST-9')!
+print(s.next(kst.datetime(2027, 1, 1, 12, 0, 0)!).?)   -- 2027-01-04T09:30:00+09:00
+print(s.matches(kst.datetime(2027, 1, 4, 9, 30, 0)!))    -- true
+```
+The fields are minute, hour, day of the month, month (`1`-`12` or `jan`-`dec`) and day of the week (`0`-`7` or `sun`-`sat`, where 0 and 7 are Sunday), as in Vixie cron. A field is a list of `*`, `n` or `a-b`, each with an optional `/step`. `@yearly`, `@monthly`, `@weekly`, `@daily` and `@hourly` stand for a whole line, and `@reboot` is an error. When both day fields are restricted, a day matches when either does: `0 0 1,15 * fri` runs on the 1st, the 15th and every Friday. `cron.parse(expr, &&diag)` tells where an expression is wrong.
+
+`next(after)` is the first time after `after`, or `none` when there is none within 40 years (`0 0 30 2 *`). When the clocks go forward, a fixed time that is skipped (`30 2 * * *`) runs at the change, and a schedule whose minute or hour field starts with `*` skips it. When the clocks go back, a fixed time runs once, at the first of the two, and a wildcard schedule runs at both. These are the rules of Vixie cron. `matches(dt)` looks at the date and time of day only, without these rules.
+
+`s.wait(zone)` sleeps until the next time and returns it. It looks at the clock of the system every minute: a clock that is set forward ends the wait sooner, and one that is set back makes it look for the next time again. Inside a fiber only the fiber waits:
+```cy
+use cron
+use time
+
+fn nightly() -> !void:
+    s := cron.parse('0 3 * * *')!
+    utc := time.zone('UTC')!
+    while s.wait(utc) |at|:
+        print('backup at %{at}')
 ```
 
 ### Random numbers.

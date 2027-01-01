@@ -1736,6 +1736,7 @@ fn test_modules(run: *Runner) void {
     run.case("modules/encoding.cy");
     run.case("modules/mime.cy");
     run.case("modules/diff.cy");
+    run.case("modules/cron.cy");
     run.case("modules/hash.cy");
     run.case("modules/hash_blake3_hmac_panic.cy");
     run.case("modules/hash_pbkdf2_rounds_panic.cy");

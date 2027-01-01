@@ -66,4 +66,5 @@ prints every signature.
 | [numeric](numeric.md) | Arrays of numbers in one or two dimensions. |
 | [random](random.md) | Random numbers, choices and shuffles. |
 | [time](time.md) | Clocks, durations, dates and time zones. |
+| [cron](cron.md) | Cron expressions: the next matching time, and waits for it. |
 | [test](test.md) | Assertions, a runner of named cases and benchmarks. |

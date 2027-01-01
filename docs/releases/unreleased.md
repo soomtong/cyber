@@ -392,7 +392,10 @@
   자리가 바로 든 리스트(`&&xs[i]`, `&&xs[i].n`)는 전처럼 표시하지 않는다.
 - struct를 빌리는 가지 식을 `scope` 인자로 받은 결과를 지역이나 루프가 소비하면(`v := &d0(if (k == 0) &c else
   &e).ns[0]`, `for dsp(if (k == 0) &c else &e) |v|`) struct 안 리스트가 표시되지 않던 구멍을 막았다(N-357).
-  중첩 가지, 빌림을 담은 지역인 가지 값(`pc`), `scope` trait 메서드도 같다.
+  중첩 가지, 빌림을 담은 지역인 가지 값(`pc`), `scope` trait 메서드, 옵션 지역의 `?else`(`oc ?else &e`)도 같다.
+  계산한 인덱스의 원소를 빌리는 가지(`&d0(if (k == 0) &cl[k + 0] else &e).ns[0]`)는 문장 뒤에 다시 찾을 수 없어
+  컴파일 오류다('A branch borrows `cl[k + 0]`, which cannot be found again after the statement, ...'). 빌림을 먼저
+  지역에 둔다.
 - 함수가 `scope` 인자 안의 빌림을 다른 빌림 인자 뒤에 저장하면(`fn sts(dst &&Bp, scope xs &[]It)`의 `dst.p =
   &xs[0].ns[0]`) 호출자가 `xs`로 넘긴 리스트를 표시하지 않아, 사본으로 원소를 바꾸면 `dst`가 해제된 메모리를 읽던
   구멍을 막았다. `dst` 뒤 지역이 쓰이는 동안 리스트를 표시한다. `dst`가 원소 안을 가리킬 수 없는 빌림만 담으면

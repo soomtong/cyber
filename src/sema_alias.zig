@@ -1771,13 +1771,27 @@ fn markCallLists(c: *cy.Chunk, val: *ir.Expr, span: bool, marked: ?*ir.Expr, ex_
 /// Adds to `out` the lists that a `scope` call returning `res_t` is lent through the branch expression `val` given as
 /// its argument, each with the condition of its branch: the lists in a struct that a branch borrows
 /// (`d0(if (k == 0) &c else &e)` lends `c.its`, N-357), as `collectArgSlices` finds them for a plain argument.
-fn collectBranchArgSlices(c: *cy.Chunk, val: *ir.Expr, res_t: *cy.Type, node: *ast.Node, out: *std.ArrayListUnmanaged(BorrowedPlace)) !void {
-    _ = node;
+/// With `keep`, what the call returns is kept after the statement, so a place that cannot be found again then is an
+/// error. A loop marks its argument while it runs.
+fn collectBranchArgSlices(c: *cy.Chunk, val: *ir.Expr, res_t: *cy.Type, keep: bool, out: *std.ArrayListUnmanaged(BorrowedPlace)) !void {
     const branch = branchLocalOf(c, val) orelse return;
     const borrows = c.alias_branch_borrows.items;
     for (borrows[@min(branch.borrows[0], borrows.len)..@min(branch.borrows[1], borrows.len)]) |b| {
         const from = out.items.len;
-        try collectArgSlices(c, b.expr, res_t, out);
+        // An option or a result in a local (`oc ?else &e` of `oc ?&D`), read when its branch ran.
+        const kind = b.expr.type.kind();
+        const val_expr = if (kind == .option or kind == .result) (try heldPayload(c, b.expr, b.cond)) orelse b.expr else b.expr;
+        try collectArgSlices(c, val_expr, res_t, out);
+        // A place that cannot be found again after the statement (`&cl[k + 0]`) would be left unmarked. An option or a
+        // result read out of a local is left to `checkBranchArgLists`.
+        if (keep and out.items.len == from and val_expr == b.expr) {
+            var all: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
+            defer all.deinit(c.alloc);
+            try collectArgSlices2(c, val_expr, res_t, &all, false);
+            if (all.items.len > 0) {
+                return c.reportErrorFmt("A branch borrows `{}`, which cannot be found again after the statement, so what the call returns from it cannot be checked. Keep the borrow in a local first.", &.{v(placeText(c, b.expr.node))}, b.expr.node);
+            }
+        }
         for (out.items[from..]) |*pl| {
             pl.cond = b.cond;
             pl.branch_res = val;
@@ -3320,7 +3334,7 @@ fn markLoopArgSlices(c: *cy.Chunk, call: *ir.Expr) !void {
     const arg = copiedFrom(c, scope_arg);
     try checkBranchArgLists(c, arg);
     try collectBranchPlaces(c, arg, false, call.node, &slices);
-    try collectBranchArgSlices(c, arg, call.type, call.node, &slices);
+    try collectBranchArgSlices(c, arg, call.type, false, &slices);
     for (slices.items) |s| {
         if (s.cond.mask != 0 and condUsable(c, s.cond)) {
             if (!slicePath(c, s.place, null)) continue;
@@ -4920,6 +4934,17 @@ fn listBorrowElem(c: *cy.Chunk, t_: *cy.Type) ?*cy.Type {
 /// The list that the local of the program `e` borrows (`o` of `o &[]It` or `o ?&[]It`), when the branch of `cond`
 /// can be told apart: the option is unwrapped only when that branch ran (`guardRange`).
 fn heldListOf(c: *cy.Chunk, e: *ir.Expr, cond: BranchCond) !?*ir.Expr {
+    const cur = (try heldPayload(c, e, cond)) orelse return null;
+    const t = cur.type;
+    if (t.kind() != .borrow) return null;
+    const child = t.cast(.borrow).child_t;
+    if (!isManagedSlice(c, child)) return null;
+    return try c.ir.newExpr(.deref, child, e.node, .{ .expr = cur });
+}
+
+/// The value that the local `e` of the program holds, read out of an option or a result, when the branch that reads it
+/// ran (`cond`): `o.?` of `o ?&[]It` or `oc ?&D` as the option side of `?else`.
+fn heldPayload(c: *cy.Chunk, e: *ir.Expr, cond: BranchCond) !?*ir.Expr {
     if (e.code != .local or branchLocal(c, e) != null or tempSrc(c, e) != null) return null;
     const id = liveLocalOfIr(c, e.cast(.local).id) orelse return null;
     if (c.varStack.items[id].inner.local.hidden) return null;
@@ -4945,10 +4970,7 @@ fn heldListOf(c: *cy.Chunk, e: *ir.Expr, cond: BranchCond) !?*ir.Expr {
         const field = try c.ir.newExpr(.field, t, e.node, .{ .idx = 1, .rec = cur });
         cur = try c.ir.newExpr(.case, t, e.node, .{ .child = field, .union_t = res_t, .case = 1 });
     }
-    if (t.kind() != .borrow) return null;
-    const child = t.cast(.borrow).child_t;
-    if (!isManagedSlice(c, child)) return null;
-    return try c.ir.newExpr(.deref, child, e.node, .{ .expr = cur });
+    return cur;
 }
 
 /// Reports a branch value that borrows an element at a computed index, when the kept value reads the hidden local
@@ -7807,7 +7829,7 @@ fn collectLentSlices(c: *cy.Chunk, init: *ir.Expr, lend_t: *cy.Type, out: *std.A
     const val = copiedFrom(c, init);
     for (targets.items) |t| {
         try collectArgSlices(c, init, t, out);
-        try collectBranchArgSlices(c, val, t, init.node, out);
+        try collectBranchArgSlices(c, val, t, true, out);
     }
     if (branchLocalOf(c, val) != null) {
         try checkBranchArgLists(c, val);
@@ -8099,7 +8121,7 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
                 if (c.alias_branch_places) {
                     try checkBranchArgLists(c, call.args[call.scope_idx]);
                     try collectBranchPlaces(c, copiedFrom(c, call.args[call.scope_idx]), false, expr.node, out);
-                    try collectBranchArgSlices(c, copiedFrom(c, call.args[call.scope_idx]), expr.type, expr.node, out);
+                    try collectBranchArgSlices(c, copiedFrom(c, call.args[call.scope_idx]), expr.type, true, out);
                 }
             }
         },
@@ -8118,7 +8140,7 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
                 if (c.alias_branch_places) {
                     try checkBranchArgLists(c, call.args[idx]);
                     try collectBranchPlaces(c, copiedFrom(c, call.args[idx]), false, expr.node, out);
-                    try collectBranchArgSlices(c, copiedFrom(c, call.args[idx]), expr.type, expr.node, out);
+                    try collectBranchArgSlices(c, copiedFrom(c, call.args[idx]), expr.type, true, out);
                 }
             }
             if (call.numArgs == 1 and call.args[0].code == .init and call.args[0].type.kind() == .option) {

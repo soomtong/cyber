@@ -1,0 +1,36 @@
+-- A branch that borrows a struct at a computed index (`&cl[k + 0]`) as the `scope` argument of a call whose result
+-- a local keeps cannot be found again after the statement, so it is an error (N-357 review).
+type It:
+    ns []int
+fn mk(n int) -> It:
+    return It{ns: {n, n + 1, n + 2, n + 3, n + 4, n + 5, n + 6, n + 7}}
+type D:
+    its []It
+fn md() -> D:
+    return D{its: {mk(1), mk(2)}}
+fn d0(scope c &D) -> scope &It:
+    return &c.its[0]
+fn dsp(scope c &D) -> scope [&]int:
+    return c.its[0].ns.span()
+fn first(scope xs &[]It) -> scope &It:
+    return &xs[0]
+global gi []It = {}
+global gb []It = {}
+fn main():
+    c := md()
+    e := md()
+    cl := []D{md(), md()}
+    k := 0
+    v := &d0(if (k == 0) &cl[k + 0] else &e).ns[0]
+    t := cl[0].its
+    t[0] = mk(100)
+    junk := []int{7777, 7777, 7777, 7777, 7777, 7777, 7777, 7777}
+    print(v.*)
+
+--cytest: error
+--CompileError: A branch borrows `cl[k + 0]`, which cannot be found again after the statement, so what the call returns from it cannot be checked. Keep the borrow in a local first.
+--
+--@MainPath():24:26:
+--    v := &d0(if (k == 0) &cl[k + 0] else &e).ns[0]
+--                         ^~~~~~~~~~
+--

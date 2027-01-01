@@ -6770,6 +6770,8 @@ pub const ScopeEdge = struct {
 pub const ChainItem = struct {
     callee: ScopeCallee,
     direct: bool,
+    /// The chain goes on past the calls that `appendChain` follows: nothing is known of the rest.
+    truncated: bool = false,
 };
 
 /// A local or a loop keeps what a chain of `scope` calls returns, or a borrow into its memory (`Compiler.scope_keeps`).
@@ -6790,7 +6792,11 @@ fn appendChain(c: *cy.Chunk, call: *ir.Expr) ![2]u32 {
     var cur = call;
     var direct = true;
     var n: usize = 0;
-    while (n < 16) : (n += 1) {
+    while (true) : (n += 1) {
+        if (n == 256) {
+            if (chain.items.len > start) chain.items[chain.items.len - 1].truncated = true;
+            break;
+        }
         if (scopeCalleeOf(c, cur)) |callee| {
             if (chain.items.len > start) chain.items[chain.items.len - 1].direct = direct;
             try chain.append(c.alloc, .{ .callee = callee, .direct = true });
@@ -6818,6 +6824,7 @@ const ChainState = struct {
 fn chainState(compiler: *cy.Compiler, chain: [2]u32) ChainState {
     const items = compiler.scope_chain.items[chain[0]..chain[1]];
     if (items.len == 0) return .{ .elem = false, .inner = false, .deep = false };
+    if (items[items.len - 1].truncated) return .{ .elem = true, .inner = true, .deep = true };
     const last = items[items.len - 1].callee;
     var s: ChainState = .{
         .elem = calleeFlag(compiler, last, .elem),

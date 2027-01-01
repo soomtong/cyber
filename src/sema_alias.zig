@@ -7364,13 +7364,16 @@ const InnerLevel = enum { none, slot, deep };
 /// elements are borrowed: `a[0]` of `a[0].span()`) is in an element of another list or of a vector, where a call
 /// that marks only the outer lists of its argument leaves it unmarked. `.deep`: so is a list further out, the owner of
 /// the buffer of the first (`es[0].items[0].ns`, `a[0].b[0]` of `a[0].b[0].span()`). With `root_elem`, `place` is in
-/// what a `scope` call returned into an element of a list, so every list on the way is unmarked (N-330).
+/// what a `scope` call returned into an element of a list, so every list on the way is unmarked (N-330). A span that
+/// the call returns is not: its elements are those of a list that the call lends (`&self.all()[0]` of
+/// `self.es.span()`), and what the call itself returns is judged by its own summary.
 fn innerChain(c: *cy.Chunk, place: *ir.Expr, elems: bool, root_elem: bool) !InnerLevel {
     var res: InnerLevel = .none;
     var first = true;
     if (elems) {
         if (!isManagedSlice(c, place.type) and !isMarkedSpan(c, place.type)) return .none;
-        if (elemType(place).isManaged() and (root_elem or (try sliceOfPlace(c, place)) != null or try inVector(c, place))) res = .slot;
+        const in_root = root_elem and !isCallResult(c, place);
+        if (elemType(place).isManaged() and (in_root or (try sliceOfPlace(c, place)) != null or try inVector(c, place))) res = .slot;
         first = false;
     }
     var cur = place;
@@ -7380,7 +7383,7 @@ fn innerChain(c: *cy.Chunk, place: *ir.Expr, elems: bool, root_elem: bool) !Inne
         n += 1;
         cur = slice;
         if (!elemType(slice).isManaged()) continue;
-        const unmarked = root_elem or (try sliceOfPlace(c, slice)) != null or try inVector(c, slice);
+        const unmarked = (root_elem and !isCallResult(c, slice)) or (try sliceOfPlace(c, slice)) != null or try inVector(c, slice);
         if (first) {
             first = false;
             if (unmarked) res = .slot;
@@ -7389,6 +7392,24 @@ fn innerChain(c: *cy.Chunk, place: *ir.Expr, elems: bool, root_elem: bool) !Inne
         if (unmarked) return .deep;
     }
     return res;
+}
+
+/// Whether `expr` is the result of a `scope` call of the program itself, also kept in a hidden local of the statement
+/// (`self.all()` of `&self.all()[0]`). A builtin call on it (`self.e0().items.span()`) is not.
+fn isCallResult(c: *cy.Chunk, expr: *ir.Expr) bool {
+    var cur = expr;
+    var n: usize = 0;
+    while (n < 16) : (n += 1) {
+        cur = substOrig(c, cur);
+        switch (cur.code) {
+            .call, .call_trait => return scopeCalleeOf(c, cur) != null,
+            .deref => cur = cur.cast(.deref).expr,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .local => cur = tempSrc(c, cur) orelse return false,
+            else => return false,
+        }
+    }
+    return false;
 }
 
 /// Whether the list `list` is in an element of a vector before any list (`vs[0]` of `e.vs[0]`). A call does not mark

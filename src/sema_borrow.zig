@@ -90,7 +90,7 @@ pub fn checkReturnOwners(c: *cy.Chunk, expr: sema.ExprResult, pending_start: usi
     try cy.sema_alias.noteScopeReturn(c, func, param, expr.ir);
 
     if (borrowOwner(c, expr)) |owner| {
-        if (owner != param and owner != proc.default_self) return reportReturnOwner(c, param, node);
+        if (!isScopeOwner(proc, owner, param)) return reportReturnOwner(c, param, node);
     } else if (isBorrowType(expr.type)) {
         return c.reportError("Cannot tell which value the returned borrow points into.", node);
     }
@@ -105,16 +105,22 @@ pub fn checkReturnOwners(c: *cy.Chunk, expr: sema.ExprResult, pending_start: usi
         while (cur < c.varStack.items.len and depth < 16) : (depth += 1) {
             for (c.borrow_loans.items) |loan| {
                 if (loan.local != cur) continue;
-                if (borrowOwnerOf(c, loan.owner) != param) return reportReturnOwner(c, param, node);
+                if (!isScopeOwner(proc, borrowOwnerOf(c, loan.owner), param)) return reportReturnOwner(c, param, node);
             }
             cur = c.varStack.items[cur].borrow_via;
         }
     }
     for (c.borrow_pending.items[pending_start..]) |p| {
         if (p.owner >= c.varStack.items.len) continue;
-        if (p.place or borrowOwnerOf(c, p.owner) != param) return reportReturnOwner(c, param, node);
+        if (p.place or !isScopeOwner(proc, borrowOwnerOf(c, p.owner), param)) return reportReturnOwner(c, param, node);
     }
     try cy.sema_alias.checkReturnHops(c, expr, pending_start, param, node);
+}
+
+/// Whether `owner` is the `scope` parameter `param`, or `self` of a default method, which views the receiver
+/// (`sema.Proc.default_self`).
+fn isScopeOwner(proc: *sema.Proc, owner: sema.LocalId, param: sema.LocalId) bool {
+    return owner == param or (proc.default_self != cy.NullId and owner == proc.default_self);
 }
 
 /// `placeStart` for a returned value that is not a borrow of a place in a local (`pointsIntoFrame`). When a `scope`
@@ -243,7 +249,9 @@ pub fn pointsIntoFrame(c: *cy.Chunk, expr: sema.ExprResult) bool {
 }
 
 fn reportReturnOwner(c: *cy.Chunk, param: sema.LocalId, node: *ast.Node) anyerror {
-    const param_name = c.varStack.items[param].name();
+    var param_name = c.varStack.items[param].name();
+    // The receiver of a default method, which its body names `self`.
+    if (std.mem.eql(u8, param_name, "$self")) param_name = "self";
     return c.reportErrorFmt("The returned borrow must point to what the `scope` parameter `{}` borrows.", &.{v(param_name)}, node);
 }
 

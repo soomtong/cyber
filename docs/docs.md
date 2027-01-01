@@ -9233,7 +9233,7 @@ if os.which('rg') == none:
     panic('This script needs ripgrep (rg).')
 ```
 
-On Windows `which` and `cmd` try the extensions of `PATHEXT` that can be run (`.com`, `.exe`, `.bat`, `.cmd`) in its order. A name with a path separator is a path: `which` returns it as it is when it names a file that may be executed, and `none` for a directory.
+On Windows `which` and `cmd` try the extensions of `PATHEXT` that can be run (`.com`, `.exe`, `.bat`, `.cmd`) in its order, and add the one found in lower case, as Go does: `which('cmd')` and `which('cmd.exe')` give the same path. A name with a path separator is a path: `which` returns it as it is when it names a file that may be executed, and `none` for a directory.
 
 | Method | Starts the command and |
 |---|---|

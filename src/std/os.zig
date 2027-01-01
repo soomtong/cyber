@@ -301,6 +301,9 @@ fn programAt(arena: std.mem.Allocator, io: std.Io, path: []const u8, pathext: []
         while (it.next()) |next_ext| {
             if (!windowsRunnableExt(next_ext)) continue;
             const candidate = try std.mem.concat(arena, u8, &.{ path, next_ext });
+            // The extension goes in lower case, as Go does with `PATHEXT` (`.COM;.EXE;...` by default): `cmd` gives
+            // the same path as `cmd.exe`.
+            _ = std.ascii.lowerString(candidate[path.len..], next_ext);
             if (isFileAt(io, candidate)) return .{ .found = candidate };
         }
         return .not_found;

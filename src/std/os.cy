@@ -543,7 +543,8 @@ type Cmd:
 --| A name without a path separator is looked up in the directories of `PATH` as it is now (`os.set_env` counts), in
 --| order. Empty entries are skipped, and the current directory is looked in only when `PATH` names it (`.`), on
 --| Windows too. A candidate is a file (after links) that may be executed; on Windows a file with an extension of
---| `PATHEXT` that `os.cmd` can run (`.com`, `.exe`, `.bat`, `.cmd`), tried in the order of `PATHEXT`.
+--| `PATHEXT` that `os.cmd` can run (`.com`, `.exe`, `.bat`, `.cmd`), tried in the order of `PATHEXT` and
+--| added in lower case, as Go does: `which('cmd')` and `which('cmd.exe')` give the same path.
 --| A name with a separator is a path, returned as it is when it names such a file.
 fn which(name str) -> ?str:
     path := _which(name)

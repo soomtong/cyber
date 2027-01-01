@@ -465,4 +465,6 @@ if res.code != 0:
 - `modules/os_cmd.cy`: `which`의 결과, 빈 항목, 첫 항목 우선, 같은 이름의 디렉터리 · 권한 없는 파일 건너뛰기, 상대 항목과
   `dir`, `set_env` 뒤의 `cmd`.
 - `use os` 스크립트의 시작 시간은 5.6 ms → 5.7 ms(잡음 안쪽, ReleaseSafe, hyperfine 40회).
-- Windows는 크로스 컴파일만 했다. Windows PC에서 `PATHEXT`와 현재 디렉터리를 확인해야 한다.
+- Windows PC(Windows 11, 2027-01-01)에서 `run_windows()`를 돌렸다. 기본 `PATHEXT`가 대문자(`.COM;.EXE;...`)라
+  `which('cmd')`가 `cmd.EXE`를 돌려 `which('cmd.exe')`와 달랐다. Go처럼 붙이는 확장자를 소문자로 바꿔 통과한다.
+  이름에 적어 준 확장자는 적은 대로 둔다(`which('cmd.EXE')`는 `cmd.EXE`).

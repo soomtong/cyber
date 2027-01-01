@@ -1884,6 +1884,11 @@ print(arr[..])      --> {1, 2, 3, 4, 5}
 print(arr[1..=2])   --> {2, 3}
 ```
 
+A span kept in a local of a vector whose elements hold a case (`sp := arr[..]` of `[2]C` for a `C` with payloads)
+is an exclusive borrow of the vector, because it can reorder the elements under a borrow of a payload
+(`case .s |&x|`) that nothing else checks. While `sp` is alive, another borrow of `arr` is 'Cannot borrow `arr` while
+an exclusive borrow of it is alive.'.
+
 The start, the end, or both can be omitted. A missing start is `0` and a missing end is the length. A range without a start or an end is valid only as a slice index. Anywhere else (`r := ..3`, `for ..3 |i|`, `case ..5`) it is a compile error.
 
 `a[i..=j]` includes the end: it is `a[i..j+1]`. A decreasing range (`..>`, `..>=`) cannot be a slice index.
@@ -6514,14 +6519,16 @@ A borrow that can come from one of several branches (`if (c) &y else &a[0]`) bor
 
 A case capture of a `switch` borrows what the control borrows. A value capture `|p|` of a borrow payload borrows the value that the control borrows from. A borrow capture `|&v|` borrows the local that holds the control. A borrow of a case local cannot leave the case: `case .one |n| => &n` is the compile error 'The result of `switch` cannot outlive `n`.'
 
-An option or a choice that holds only borrows (`?&int`, `?P` of `type P: a &int`, `case r &int`) counts as the
-borrows that it holds, so an assignment to it is not checked against a borrow of its own payload. Such a borrow is
-an error: `p := &w.?` of `w ?&int` is 'Cannot borrow `w.?` in place: it is or holds a borrow in the payload of an
-option or a choice that holds only borrows, and an assignment to that option or choice is not checked against a borrow
-of its payload. Copy it instead.'. So is a place further inside the payload (`&w.?.a`, an element of a vector in it)
-and a method that takes `&self` of such a payload (`w.?.slot()`). `case .r |&x|` is 'Cannot capture the payload of `b`
-by borrow: ... Capture it by value: `|x|`.'. Copy the payload: `p := w.?` is the borrow itself. A payload of plain
-data (`case num int`) can still be borrowed.
+An option or a choice that holds borrows and no managed value (`?&int`, `?P` of `type P: a &int`, `case r &int`)
+counts as the borrows that it holds, so an assignment to it is not checked against a borrow of its own payload. Such
+a borrow is an error: `p := &w.?` of `w ?&int` is 'Cannot borrow `w.?` in place: it is in the payload of an option or
+a choice that holds borrows and no managed value, and an assignment to that option or choice is not checked against a
+borrow of its payload. Copy it instead.'. So is a place further inside the payload (`&w.?.a`, an element of a vector
+in it), a span of a vector in it (`w.?[..]`) and a `scope &self` method of the payload (`w.?.slot()`, also
+`w?.slot()`). `case .r |&x|` is 'Cannot capture the payload of `b` by borrow: ... Capture it by value: `|x|`.'. Copy
+the payload: `p := w.?` is the borrow itself. A `&self` method that returns no borrow (`w.?.get()`) and an element
+read (`w.?[0]`) are fine. A place of plain data in the payload (`case num int`) can still be borrowed shared, but not
+exclusively: `p := &&b.!n` then `b = B.r(&m)` would write over the borrow of the other case.
 
 A borrow of a place in a borrow container (`&&r`, `&r.p`) points into the container. So it cannot outlive the container either, even when the local that the container borrows from lives longer.
 
@@ -6878,7 +6885,8 @@ These rules apply to borrows that a local or a statement keeps:
     - So does a later field of a literal that holds such a branch expression, also of an outer literal
       (`gvnn(VN{r: if (k == 1) &xs[0].ns[0] else &d, n: clob()})`): '... but later code of the same argument, such as a
       later field of a literal, could change the place before the call gets the borrow. ...'. Any code of the same argument that runs after the branch
-      expression counts. The fields of a literal run in the order that the type declares them, not the order they are
+      expression counts, except a builtin function that can run no code of the program (a copy of a `str`, a list
+      literal, `ys.len()`, `name + 'x'`, a string template of plain values). The fields of a literal run in the order that the type declares them, not the order they are
       written in, so a field that the type declares before the branch field runs first and is fine.
     - A borrow `&h.xs[0]` as an argument by itself is taken after the other arguments, so it does not have this problem.
     - Any later call that can run code of the program counts, even one that does not change the place

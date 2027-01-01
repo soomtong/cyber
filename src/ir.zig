@@ -996,6 +996,23 @@ pub const Buffer = struct {
         return true;
     }
 
+    /// Whether `func` is a function of a builtin module that can run no code of the program: no type argument around it
+    /// carries code (`builtinInstanceRunsNone`), and no parameter is of a type whose hooks or functions it could call
+    /// (`typeRunsScript`), such as a lambda, a trait or a type of the program (`name + 'x'`, `ys.len()` of `[]int`).
+    fn builtinRunsNone(self: *Buffer, func: *cy.Func) bool {
+        const comp = self.compiler orelse return false;
+        const decl = func.decl orelse return false;
+        const chunk = comp.chunks.items[decl.src()];
+        if (!chunk.is_builtin) return false;
+        if (!cy.sema_call.builtinInstanceRunsNone(chunk, func)) return false;
+        for (func.sig.params()) |param| {
+            var path: cy.sema_call.TypePath = .{};
+            if (cy.sema_call.typeRunsScript(param.get_type(), &path)) return false;
+        }
+        var path: cy.sema_call.TypePath = .{};
+        return !cy.sema_call.typeRunsScript(func.sig.ret, &path);
+    }
+
     /// Whether the release of a temporary (`@destruct` of `args`) can run code of the program, such as a `@deinit`.
     fn destructRunsProgram(self: *Buffer, args: []const *Expr) bool {
         const comp = self.compiler orelse return true;
@@ -1069,7 +1086,7 @@ pub const Buffer = struct {
                     self.call_count +%= 1;
                     if (!std.mem.eql(u8, data.func.name(), "@destruct")) {
                         self.key_call_count +%= 1;
-                        if (!self.builtinInit(data.func)) self.code_call_count +%= 1;
+                        if (!self.builtinInit(data.func) and !self.builtinRunsNone(data.func)) self.code_call_count +%= 1;
                     } else if (self.destructRunsProgram(data.args[0..data.numArgs])) self.code_call_count +%= 1;
                 }
             },

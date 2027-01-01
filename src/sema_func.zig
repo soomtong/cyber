@@ -688,6 +688,18 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
             match_err.rematch = arg_res.resType == .infer_error;
             return null;
         }
+        if (arg.type == .receiver and sig.scope_param_idx == i and arg_res.ir.code == .address_of and
+            param.get_type().kind() == .borrow)
+        {
+            // A `scope &self` method of a payload in place returns a borrow into it (`w.?.slot()`). A method of a span
+            // borrows into its buffer, not the span itself (`o.?.span()` of `o ?[&]int`). An element access (`w.?[0]`)
+            // is checked where a borrow of it is taken (`&w.?[0]`).
+            const rec = arg_res.ir.cast(.address_of).expr;
+            const elem_access = if (callee) |f| std.mem.eql(u8, f.name(), "@index") or std.mem.eql(u8, f.name(), "@index_addr") else false;
+            if (!elem_access and !rec.type.isInstanceOf(c.sema.span_tmpl) and !rec.type.isInstanceOf(c.sema.const_span_tmpl)) {
+                try sema_borrow.checkPayloadSlotBorrow(c, rec, rec.node, false);
+            }
+        }
         if (capture_param_scope and sig.scope_param_idx == i) {
             ret_parent_scope_local = arg_res.recParentLocal();
             scope_arg_idx = arg_idx;
@@ -2521,11 +2533,6 @@ fn resolveRtArg(c: *cy.Chunk, arg: Argument, node: *ast.Node, opt_target: ?sema.
                     const target_child_t = target_t.cast(.borrow).child_t;
                     if (arg.data.receiver.type == target_child_t) {
                         // Implicit T -> &T
-                        // A method of a span borrows into its buffer, not the span itself (`o.?[1]` of `o ?[&]int`).
-                        const rt = arg.data.receiver.type;
-                        if (!rt.isInstanceOf(c.sema.span_tmpl) and !rt.isInstanceOf(c.sema.const_span_tmpl)) {
-                            try sema_borrow.checkPayloadSlotBorrow(c, arg.data.receiver.ir, node);
-                        }
                         const rec = try sema_move.semaManage(c, arg.data.receiver, node);
                         const addressable = try sema_move.semaEnsureAddressable(c, rec, node);
                         if (addressable.recParentLocal()) |parent_local| {

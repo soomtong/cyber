@@ -8,7 +8,7 @@ fn main():
     print(p.*.*)
 
 --cytest: error
---CompileError: Cannot borrow `w.?` in place: it is or holds a borrow in the payload of an option or a choice that holds only borrows, and an assignment to that option or choice is not checked against a borrow of its payload. Copy it instead.
+--CompileError: Cannot borrow `w.?` in place: it is in the payload of an option or a choice that holds borrows and no managed value, and an assignment to that option or choice is not checked against a borrow of its payload. Copy it instead.
 --
 --@MainPath():6:10:
 --    p := &w.?

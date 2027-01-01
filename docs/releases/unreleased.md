@@ -410,14 +410,22 @@
   borrow that its argument holds in an option or a case, ...').
 - 빌림만 담는 옵션 · choice의 payload 칸을 빌린 뒤(`p := &w.?`의 `w ?&int`, `switch b: case .r |&x|`) 그 값에
   다른 case를 쓰면(`w = none`) 빌림이 사라진 payload를 가리켜 segfault하던 구멍을 막았다(N-232). 이제 컴파일
-  오류다('Cannot borrow `w.?` in place: it is or holds a borrow in the payload of an option or a choice that holds
-  only borrows, ...', 'Cannot capture the payload of `b` by borrow: ...'). payload 안쪽 자리(`&w.?.a`, 안의 벡터
-  원소), `&&w.?`, `&self` 메서드 수신자(`w.?.slot()`)도 같다. payload를 복사한다(`p := w.?`, `|x|`). plain data
-  payload(`case num int`)는 그대로 빌릴 수 있다.
+  오류다('Cannot borrow `w.?` in place: it is in the payload of an option or a choice that holds borrows and no
+  managed value, ...', 'Cannot capture the payload of `b` by borrow: ...'). payload 안쪽 자리(`&w.?.a`, 안의 벡터
+  원소), `&&w.?`, 안 벡터의 span(`w.?[..]`), `scope &self` 메서드 수신자(`w.?.slot()`, `w?.slot()`)도 같다.
+  payload를 복사한다(`p := w.?`, `|x|`). 빌림을 돌려주지 않는 `&self` 메서드(`w.?.get()`)와 원소 읽기(`w.?[0]`)는
+  괜찮다. plain data 자리(`case num int`)는 공유로는 빌릴 수 있지만 배타로는 안 된다(`&&b.!n` 뒤 `b = B.r(&m)`이
+  다른 case의 빌림 위에 정수를 쓴다).
+- case를 담는 원소의 고정 크기 배열 span(`sp := arr[..]`의 `[2]C`)을 든 채 원소의 case payload를 빌리고
+  (`switch arr[0]: case .s |&x|`) span으로 원소를 바꾸면(`sp.reverse()`) segfault하던 구멍을 막았다(N-233의 한
+  꼴). 그런 span은 이제 배타 빌림이라, 살아 있는 동안 배열을 따로 빌리면 'Cannot borrow `arr` while an exclusive
+  borrow of it is alive.'다. 리스트 버퍼 위 span은 원소 빌림이 런타임 표시로 잡혀 그대로다.
 - 리터럴 인자 안의 가지 식이 리스트 원소를 빌리고 그 뒤 필드가 코드를 돌리면(`gvnn(VN{r: if (k == 1) &xs[0].ns[0]
   else &d, n: clob()})`, 바깥 리터럴의 뒤 필드도) 가지 값을 먼저 계산해 `clob()`이 바꾼 원소를 읽던 구멍을 막았다
   (N-362). 뒤 인자와 같은 꼴의 오류다('... but later code of the same argument, such as a later field of a literal,
   could change the place before the call gets the borrow. ...'). 가지 식 뒤에 분석된 호출은 IR 모양과 상관없이 센다.
+  프로그램 코드를 돌릴 수 없는 builtin 함수(`str` 복사, 리스트 리터럴, `ys.len()`, `name + 'x'`, plain 값의 문자열
+  템플릿)는 세지 않는다.
   리터럴 필드는 적은 순서가 아니라 타입이 선언한 순서로 돌므로, 타입이 가지 필드보다 먼저 선언한 필드는 괜찮다.
 - `scope` 함수가 인자의 옵션 · case 필드에 든 빌림을 돌려주면(`fn hodd(scope h &HH) -> scope &D: return h.od.?`,
   `od ?&D`) 그 빌림 너머의 리스트를 어느 호출도 표시하지 않아, 결과 안으로 빌린 지역(`v := &dd(hodd(&h)).ns[0]`,

@@ -2130,6 +2130,11 @@ fn collectArgBranchPlaces(c: *cy.Chunk, arg: *ir.Expr, node: *ast.Node, out: *st
 }
 
 /// What the hidden local `local` of the statement holds: its source (`tempSrc`) or the value it was declared with.
+/// `tempSrc` for other modules.
+pub fn tempSrcPub(c: *cy.Chunk, local: *ir.Expr) ?*ir.Expr {
+    return tempSrc(c, local);
+}
+
 fn hiddenInit(c: *cy.Chunk, local: *ir.Expr) ?*ir.Expr {
     if (tempSrc(c, local)) |src| return src;
     const id = liveLocalOfIr(c, local.cast(.local).id) orelse return null;
